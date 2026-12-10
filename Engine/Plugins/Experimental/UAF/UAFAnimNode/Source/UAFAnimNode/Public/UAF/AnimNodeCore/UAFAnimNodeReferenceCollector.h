@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -25,7 +26,7 @@ namespace UE::UAF
 
 		// Registers the provided anim node with the GC system
 		// Once registered, TUAFAnimNode<T>::AddReferencedObjects will be called on it during GC
-		UE_API void RegisterWithGC(FUAFAnimNode* AnimNode, AddReferencedObjectsFn GCFn);
+		UE_API void RegisterWithGC(FUAFAnimNode* AnimNode, bool bReplace, AddReferencedObjectsFn GCFn);
 
 		// Unregisters the provided anim node from the GC system
 		UE_API void UnregisterWithGC(FUAFAnimNode* AnimNode);

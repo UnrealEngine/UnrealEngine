@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -7,6 +8,7 @@
 
 #include "IDisplayClusterModularFeatureMediaInitializer.h"
 
+class ADisplayClusterRootActor;
 class UDisplayClusterConfigurationClusterNode;
 class UDisplayClusterConfigurationViewport;
 class UDisplayClusterICVFXCameraComponent;
@@ -44,16 +46,8 @@ protected:
 
 private:
 
-	/** Helper data provider for ICVFX cameras. */
-	bool GetOwnerData(const UDisplayClusterICVFXCameraComponent* ICVFXCameraComponent, FMediaObjectOwnerInfo& OutOwnerInfo) const;
-
-	/** Helper data provider for viewports. */
-	bool GetOwnerData(const UDisplayClusterConfigurationViewport* ViewportCfg, FMediaObjectOwnerInfo& OutOwnerInfo) const;
-
-	/** Helper data provider for cluster nodes. */
-	bool GetOwnerData(const UDisplayClusterConfigurationClusterNode* NodeCfg, FMediaObjectOwnerInfo& OutOwnerInfo) const;
-
-private:
+	/** Helper data provider for the bloom map, the only media in the root actor's own details. */
+	bool GetOwnerData(const ADisplayClusterRootActor* RootActor, FMediaObjectOwnerInfo& OutOwnerInfo) const;
 
 	/** Handles media source/output change callbacks */
 	void OnMediaObjectChanged();
@@ -65,6 +59,9 @@ protected:
 
 	/** MediaSource or MediaOutput property handle, depending on the child implementation. */
 	TSharedPtr<IPropertyHandle> MediaObjectHandle;
+
+	/** Whether the media is an ICVFX camera's seamless bloom map's (its Bloom Map) rather than the camera's own. */
+	bool bBloomCameraMapMedia = false;
 };
 
 

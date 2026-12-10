@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -217,7 +218,7 @@ public:
 	UE_API void Cleanup();
 
 	/** Starts generation from a local (vs. remote) standpoint. Will not be replicated. Will be delayed. */
-	UFUNCTION(BlueprintCallable, Category = PCG)
+	UFUNCTION(BlueprintCallable, Category = PCG, meta = (ScriptNoExport))
 	UE_API void GenerateLocal(bool bForce);
 
 	/** Requests the component to generate only on the specified grid level (all grid levels if EPCGHiGenGrid::Uninitialized). */
@@ -249,7 +250,7 @@ public:
 	UE_API void CleanupLocalImmediate(bool bRemoveComponents, bool bCleanupLocalComponents = false);
 
 	/** Networked generation call that also activates the component as needed */
-	UFUNCTION(BlueprintCallable, NetMulticast, Reliable, Category = PCG)
+	UFUNCTION(BlueprintCallable, NetMulticast, Reliable, Category = PCG, meta = (ScriptNoExport))
 	UE_API void Generate(bool bForce);
 
 	/** Networked cleanup call */

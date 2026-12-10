@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "NearestNeighborStatsTool.h"
 
@@ -62,20 +63,18 @@ namespace UE::NearestNeighborModel
 						if (UNearestNeighborStatsData* StatsData = Cast<UNearestNeighborStatsData>(&Data))
 						{
 							UNearestNeighborTrainingModel* TrainingModel = FHelpers::NewDerivedObject<UNearestNeighborTrainingModel>();
+							if (!TrainingModel)
+							{
+								return FReply::Handled();
+							}
 							TrainingModel->Init(EditorModel.Get());
-							const int32 ResultInt = TrainingModel->GetNeighborStats(StatsData);
-							const EOpFlag Result = ToOpFlag(ResultInt);
+							const bool bSucceeded = TrainingModel->GetNeighborStats(StatsData);
+							TrainingModel->Release();
 							const FText WindowTitle = LOCTEXT("NeighborStatsWindowTitle", "Stats Results");
-							if (OpFlag::HasError(Result))
+							if (!bSucceeded)
 							{
 								FMessageDialog::Open(EAppMsgType::Ok, 
 								LOCTEXT("NeighborStatsError", "Failed to compute stats. Please check the Output Log for details."), 
-								WindowTitle);
-							}
-							else if (OpFlag::HasWarning(Result))
-							{
-								FMessageDialog::Open(EAppMsgType::Ok, 
-								LOCTEXT("NeighborStatsWarning", "Finished with warnings. Please check the Output Log for details."), 
 								WindowTitle);
 							}
 						}

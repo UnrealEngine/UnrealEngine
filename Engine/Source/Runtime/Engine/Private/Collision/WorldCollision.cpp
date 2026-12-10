@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 	WorldCollision.cpp: UWorld collision implementation
@@ -40,6 +41,7 @@ DEFINE_STAT(STAT_Collision_PreFilter);
 DEFINE_STAT(STAT_Collision_SpherecastMultiple_Internal);
 DEFINE_STAT(STAT_Collision_GeomSweepMultiple_Internal);
 DEFINE_STAT(STAT_Collision_RaycastMultiple_Internal);
+DEFINE_STAT(STAT_Collision_GeomOverlapMultiple_Internal);
 
 /** default collision response container - to be used without reconstructing every time**/
 FCollisionResponseContainer FCollisionResponseContainer::DefaultResponseContainer(ECR_Block);

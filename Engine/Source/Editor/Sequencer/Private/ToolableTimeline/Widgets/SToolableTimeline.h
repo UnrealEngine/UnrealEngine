@@ -1,4 +1,5 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -39,6 +40,8 @@ public:
 
 	void RequestRecacheChannels();
 
+	void RequestRevalidateChannelFilters();
+
 	void OnResized(const FVector2D& InOldSize, const FVector2D& InNewSize);
 
 	TSharedPtr<FTimeToPixelSpace> GetTimeToPixel() const { return TimeToPixel; }
@@ -67,6 +70,9 @@ private:
 
 	/** Flag indicating if a channel model recache is requested on next tick */
 	bool bRequestRecacheChannels = false;
+
+	/** Flag indicating if an extended channel filter revalidation is requested on next tick */
+	bool bRequestRevalidateChannelFilters = false;
 
 	/** Input handler stack responsible for routing input to the different handlers */
 	FInputHandlerStack InputStack;

@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "LumenHardwareRayTracingCommon.h"
+#include "BasePassRendering.h"
 #include "SceneUtils.h"
 #include "PipelineStateCache.h"
 #include "ShaderParameterStruct.h"
@@ -11,7 +13,9 @@
 #include "LumenRadianceCache.h"
 #include "LumenVisualize.h"
 #include "RayTracing/RayTracing.h"
+#include "RayTracing/RaytracingOptions.h"
 #include "Nanite/NaniteRayTracing.h"
+#include "RenderUtils.h"
 
 static TAutoConsoleVariable<int32> CVarLumenUseHardwareRayTracing(
 	TEXT("r.Lumen.HardwareRayTracing"),
@@ -107,13 +111,6 @@ static TAutoConsoleVariable<bool> CVarLumenHardwareRayTracingShaderExecutionReor
 	ECVF_RenderThreadSafe | ECVF_Scalability
 );
 
-static TAutoConsoleVariable<int32> CVarLumenUseHardwareRayTracingInline(
-	TEXT("r.Lumen.HardwareRayTracing.Inline"),
-	1,
-	TEXT("Uses Hardware Inline Ray Tracing for selected Lumen passes, when available.\n"),
-	ECVF_RenderThreadSafe | ECVF_Scalability
-);
-
 static TAutoConsoleVariable<float> CVarLumenHardwareRayTracingPullbackBias(
 	TEXT("r.Lumen.HardwareRayTracing.PullbackBias"),
 	8.0,
@@ -171,11 +168,12 @@ static TAutoConsoleVariable<float> CVarLumenHardwareRayTracingSurfaceCacheSampli
 	ECVF_Scalability | ECVF_RenderThreadSafe
 );
 
+// Keep FPrimitiveSceneProxy::UpdateVisibleInLumenScene() in sync with the conditions here
 bool Lumen::UseHardwareRayTracing(const FSceneViewFamily& ViewFamily)
 {
 #if RHI_RAYTRACING
 	return IsRayTracingEnabled(ViewFamily.GetShaderPlatform())
-		&& (LumenHardwareRayTracing::IsInlineSupported() || LumenHardwareRayTracing::IsRayGenSupported())
+		&& LumenHardwareRayTracing::IsInlineSupported(ViewFamily.GetShaderPlatform())
 		&& CVarLumenUseHardwareRayTracing.GetValueOnAnyThread() != 0
 		&& ViewFamily.Views[0]->IsRayTracingAllowedForView();
 #else
@@ -183,15 +181,15 @@ bool Lumen::UseHardwareRayTracing(const FSceneViewFamily& ViewFamily)
 #endif
 }
 
-bool LumenHardwareRayTracing::IsInlineSupported()
+bool LumenHardwareRayTracing::IsInlineSupported(EShaderPlatform ShaderPlatform)
 {
-	return GRHISupportsInlineRayTracing;
+	return CanUseInlineRayTracing(ShaderPlatform);
 }
 
-bool LumenHardwareRayTracing::IsRayGenSupported()
+bool LumenHardwareRayTracing::IsRayGenSupported(EShaderPlatform ShaderPlatform, bool bSupportsSimplifiedMaterialMode)
 {
 	// Indirect RayGen dispatch is required for Lumen RayGen shaders
-	return GRHISupportsRayTracingShaders && GRHISupportsRayTracingDispatchIndirect;
+	return CanUseRayTracingShaders(ShaderPlatform, bSupportsSimplifiedMaterialMode) && GRHISupportsRayTracingDispatchIndirect;
 }
 
 LumenHardwareRayTracing::EAvoidSelfIntersectionsMode LumenHardwareRayTracing::GetAvoidSelfIntersectionsMode()
@@ -241,7 +239,7 @@ void LumenHardwareRayTracing::SetRayTracingSceneOptions(const FViewInfo& View, E
 LumenHardwareRayTracing::EHitLightingMode LumenHardwareRayTracing::GetHitLightingMode(const FViewInfo& View, EDiffuseIndirectMethod DiffuseIndirectMethod)
 {
 #if RHI_RAYTRACING
-	if (!LumenHardwareRayTracing::IsRayGenSupported())
+	if (!LumenHardwareRayTracing::IsRayGenSupported(View.GetShaderPlatform()))
 	{
 		return LumenHardwareRayTracing::EHitLightingMode::SurfaceCache;
 	}
@@ -256,7 +254,7 @@ LumenHardwareRayTracing::EHitLightingMode LumenHardwareRayTracing::GetHitLightin
 
 	// Without ray tracing shaders (RayGen) support we can only use Surface Cache mode.
 	if (View.FinalPostProcessSettings.LumenRayLightingMode == ELumenRayLightingModeOverride::SurfaceCache 
-		|| !Lumen::IsHardwareRayTracedHitLightingSupported())
+		|| !Lumen::IsHardwareRayTracedHitLightingSupported(View.GetShaderPlatform()))
 	{
 		LightingModeInt = static_cast<int32>(LumenHardwareRayTracing::EHitLightingMode::SurfaceCache);
 	}
@@ -313,30 +311,15 @@ bool LumenHardwareRayTracing::UseReflectionCapturesForHitLighting()
 	return UseReflectionCaptures != 0;
 }
 
-bool Lumen::UseHardwareInlineRayTracing(const FSceneViewFamily& ViewFamily)
+bool Lumen::IsHardwareRayTracedHitLightingSupported(EShaderPlatform ShaderPlatform)
 {
-#if RHI_RAYTRACING
-	if (Lumen::UseHardwareRayTracing(ViewFamily)
-		&& LumenHardwareRayTracing::IsInlineSupported()
-		// Can't disable inline tracing if RayGen isn't supported
-		&& (CVarLumenUseHardwareRayTracingInline.GetValueOnRenderThread() != 0 || !LumenHardwareRayTracing::IsRayGenSupported()))
-	{
-		return true;
-	}
-#endif
-
-	return false;
+	return LumenHardwareRayTracing::IsRayGenSupported(ShaderPlatform) && CVarLumenHardwareRayTracingHitLightingAllowed.GetValueOnAnyThread() != 0;
 }
 
-bool Lumen::IsHardwareRayTracedHitLightingSupported()
-{
-	return LumenHardwareRayTracing::IsRayGenSupported() && CVarLumenHardwareRayTracingHitLightingAllowed.GetValueOnAnyThread() != 0;
-}
-
-bool LumenHardwareRayTracing::UseShaderExecutionReordering()
+bool LumenHardwareRayTracing::UseShaderExecutionReordering(EShaderPlatform InPlatform)
 {
 	// If current hardware suports it and user asked for it to be enabled
-	return GRHIGlobals.SupportsShaderExecutionReordering && CVarLumenHardwareRayTracingShaderExecutionReordering.GetValueOnAnyThread();
+	return GRHIGlobals.SupportsAcceleratedShaderExecutionReordering && CVarLumenHardwareRayTracingShaderExecutionReordering.GetValueOnAnyThread() && FDataDrivenShaderPlatformInfo::GetSupportsShaderExecutionReordering(InPlatform);
 }
 
 float LumenHardwareRayTracing::GetFarFieldBias()
@@ -357,17 +340,12 @@ void FLumenHardwareRayTracingShaderBase::ModifyCompilationEnvironment(const FGlo
 	OutEnvironment.SetDefine(TEXT("SURFACE_CACHE_FEEDBACK"), SurfaceCacheSampling == Lumen::ESurfaceCacheSampling::AlwaysResidentPagesWithoutFeedback ? 0 : 1);
 	OutEnvironment.SetDefine(TEXT("SURFACE_CACHE_HIGH_RES_PAGES"), SurfaceCacheSampling == Lumen::ESurfaceCacheSampling::HighResPages ? 1 : 0);
 	OutEnvironment.SetDefine(TEXT("LUMEN_HARDWARE_RAYTRACING"), 1);
+	OutEnvironment.SetDefine(TEXT("USE_LIGHT_FUNCTION_ATLAS"), 1);
+
+	FForwardLightingParameters::ModifyCompilationEnvironment(Parameters.Platform, OutEnvironment);
 
 	// GPU Scene definitions
 	OutEnvironment.SetDefine(TEXT("VF_SUPPORTS_PRIMITIVE_SCENE_DATA"), 1);
-
-	// Inline
-	const bool bInlineRayTracing = ShaderDispatchType == Lumen::ERayTracingShaderDispatchType::Inline;
-	if (bInlineRayTracing)
-	{
-		OutEnvironment.SetDefine(TEXT("LUMEN_HARDWARE_INLINE_RAYTRACING"), 1);
-		OutEnvironment.CompilerFlags.Add(CFLAG_InlineRayTracing);
-	}
 }
 
 void FLumenHardwareRayTracingShaderBase::ModifyCompilationEnvironmentInternal(Lumen::ERayTracingShaderDispatchType ShaderDispatchType, bool UseThreadGroupSize64, FShaderCompilerEnvironment& OutEnvironment)
@@ -377,21 +355,32 @@ void FLumenHardwareRayTracingShaderBase::ModifyCompilationEnvironmentInternal(Lu
 	{
 		OutEnvironment.CompilerFlags.Add(CFLAG_Wave32);
 	}
+
+	if (bInlineRayTracing)
+	{
+		OutEnvironment.SetDefine(TEXT("LUMEN_HARDWARE_INLINE_RAYTRACING"), 1);
+		OutEnvironment.CompilerFlags.Add(CFLAG_InlineRayTracing);
+	}
 }
 
-FIntPoint FLumenHardwareRayTracingShaderBase::GetThreadGroupSizeInternal(Lumen::ERayTracingShaderDispatchType ShaderDispatchType, bool UseThreadGroupSize64)
+FIntPoint FLumenHardwareRayTracingShaderBase::GetThreadGroupSizeInternal(Lumen::ERayTracingShaderDispatchType ShaderDispatchType, bool UseThreadGroupSize64, Lumen::EThreadGroupShape InThreadGroupShape)
 {
 	// Current inline ray tracing implementation requires 1:1 mapping between thread groups and waves.
 	const bool bInlineRayTracing = ShaderDispatchType == Lumen::ERayTracingShaderDispatchType::Inline;
 	if (bInlineRayTracing)
 	{
+		if (InThreadGroupShape == Lumen::EThreadGroupShape::Tile2D)
+		{
+			return UseThreadGroupSize64 ? FIntPoint(8, 8) : FIntPoint(8, 4);
+		}
+
 		return UseThreadGroupSize64 ? FIntPoint(64, 1) : FIntPoint(32, 1);
 	}
 
 	return FIntPoint(1, 1);
 }
 
-bool FLumenHardwareRayTracingShaderBase::ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters, Lumen::ERayTracingShaderDispatchType ShaderDispatchType)
+bool FLumenHardwareRayTracingShaderBase::ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters, Lumen::ERayTracingShaderDispatchType ShaderDispatchType, bool bSupportsSimplifiedMaterialMode)
 {
 	const bool bInlineRayTracing = ShaderDispatchType == Lumen::ERayTracingShaderDispatchType::Inline;
 	if (bInlineRayTracing)
@@ -400,8 +389,28 @@ bool FLumenHardwareRayTracingShaderBase::ShouldCompilePermutation(const FGlobalS
 	}
 	else
 	{
-		return ShouldCompileRayTracingShadersForProject(Parameters.Platform);
+		return ShouldCompileRayTracingShadersForProject(Parameters.Platform, bSupportsSimplifiedMaterialMode);
 	}
+}
+
+bool FLumenHardwareRayTracingShaderBase::ShouldPrecacheBasePermutation(const FBasePermutationDomain& BasePermutationVector, EShaderPlatform ShaderPlatform)
+{
+	if (BasePermutationVector.Get<FUseThreadGroupSize64>() != UseThreadGroupSize64(ShaderPlatform))
+	{
+		return false;
+	}
+
+	if (BasePermutationVector.Get<FUseTracingFeedback>() != CanUseRayTracingFeedback(ShaderPlatform))
+	{
+		return false;
+	}
+
+	if (BasePermutationVector.Get<FNaniteRayTracing>() != (Nanite::GetRayTracingMode() != Nanite::ERayTracingMode::Fallback))
+	{
+		return false;
+	}
+
+	return true;
 }
 
 bool FLumenHardwareRayTracingShaderBase::UseThreadGroupSize64(EShaderPlatform ShaderPlatform)
@@ -444,16 +453,16 @@ void SetLumenHardwareRayTracingSharedParameters(
 	SharedParameters->FarFieldTLAS = View.GetRayTracingSceneLayerViewChecked(ERayTracingSceneLayer::FarField);
 
 	// Lighting data
-	SharedParameters->LightGridParameters = View.RayTracingLightGridUniformBuffer;
 	SharedParameters->ReflectionCapture = View.ReflectionCaptureUniformBuffer;
 	SharedParameters->ForwardLightStruct = View.ForwardLightingResources.ForwardLightUniformBuffer;
+	SharedParameters->LightFunctionAtlas = LightFunctionAtlas::BindGlobalParameters(GraphBuilder, View);
 
 	// Inline
 	SharedParameters->HitGroupData = View.LumenHardwareRayTracingHitDataBuffer ? GraphBuilder.CreateSRV(View.LumenHardwareRayTracingHitDataBuffer) : nullptr;
 	SharedParameters->LumenHardwareRayTracingUniformBuffer = View.LumenHardwareRayTracingUniformBuffer;
 	SharedParameters->RayTracingSceneMetadata = View.InlineRayTracingBindingDataBuffer ? GraphBuilder.CreateSRV(View.InlineRayTracingBindingDataBuffer) : nullptr;
 	SharedParameters->RWInstanceHitCountBuffer = View.GetRayTracingInstanceHitCountUAV(GraphBuilder);
-	SharedParameters->NaniteRayTracing = Nanite::GRayTracingManager.GetUniformBuffer();
+	SharedParameters->NaniteRayTracing = Nanite::GetRayTracingUniformBuffer(GraphBuilder);
 	
 	// Lumen
 	SharedParameters->TracingParameters = TracingParameters;

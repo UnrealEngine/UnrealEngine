@@ -1,4 +1,5 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "MaterialCache/MaterialCacheMeshProcessor.h"
 #include "LogRenderer.h"
@@ -170,7 +171,6 @@ bool LoadMaterialCacheNaniteShadingPipeline(
 	const FScene& Scene,
 	const Nanite::FSceneProxyBase* SceneProxy,
 	const Nanite::FSceneProxyBase::FMaterialSection& Section,
-	uint32 ShaderTagIndex,
 	FNaniteShadingPipeline& ShadingPipeline)
 {
 	const ERHIFeatureLevel::Type FeatureLevel = Scene.GetFeatureLevel();
@@ -198,11 +198,11 @@ bool LoadMaterialCacheNaniteShadingPipeline(
 
 	TShaderRef<FMaterialCacheNaniteShadeCS> ShadeCS;
 	
-	if (!LoadShadingMaterial(FeatureLevel, MaterialProxy, NaniteVertexFactoryType, ShaderTagIndex, ShadeCS))
+	if (!LoadShadingMaterial(FeatureLevel, MaterialProxy, NaniteVertexFactoryType, 0, ShadeCS))
 	{
 		MaterialProxy = UMaterial::GetDefaultMaterial(MD_Surface)->GetRenderProxy();
 
-		if (!LoadShadingMaterial(FeatureLevel, MaterialProxy, NaniteVertexFactoryType, ShaderTagIndex, ShadeCS))
+		if (!LoadShadingMaterial(FeatureLevel, MaterialProxy, NaniteVertexFactoryType, 0, ShadeCS))
 		{
 			return false;
 		}
@@ -228,6 +228,7 @@ bool LoadMaterialCacheNaniteShadingPipeline(
 	);
 
 	ShadingPipeline.ShaderBindingsHash = ShadingPipeline.ShaderBindings->GetDynamicInstancingHash();
+	ShadingPipeline.MaterialUB = MaterialProxy->UniformExpressionCache[FeatureLevel].UniformBuffer;
 	return true;
 }
 

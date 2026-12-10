@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 	Model.cpp: Unreal model functions
@@ -761,6 +762,9 @@ UModel::UModel(const FObjectInitializer& ObjectInitializer)
 #if WITH_EDITOR
 	, bCachedOwnerTransformValid(false)
 #endif
+	, RootOutside(true)
+	, Linked(false)
+	, NumSharedSides(4)
 {
 
 }
@@ -778,6 +782,9 @@ UModel::UModel(FVTableHelper& Helper)
 #if WITH_EDITOR
 	, bCachedOwnerTransformValid(false)
 #endif
+	, RootOutside(true)
+	, Linked(false)
+	, NumSharedSides(4)
 {
 
 }

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "AvaMaskEditorModule.h"
 
@@ -48,14 +49,12 @@ void FAvalancheMaskEditorModule::StartupModule()
 void FAvalancheMaskEditorModule::ShutdownModule()
 {
 	// Details
-	if (FModuleManager::Get().IsModuleLoaded(TEXT("PropertyEditor")))
+	if (FModuleManager::Get().IsModuleLoaded("PropertyEditor") && UObjectInitialized() && !IsEngineExitRequested())
 	{
-		if (FPropertyEditorModule* PropertyModule = FModuleManager::GetModulePtr<FPropertyEditorModule>("PropertyEditor"))
-		{
-			PropertyModule->UnregisterCustomClassLayout(UAvaMask2DReadModifier::StaticClass()->GetFName());
-			PropertyModule->UnregisterCustomClassLayout(UAvaMask2DWriteModifier::StaticClass()->GetFName());
-			PropertyModule->NotifyCustomizationModuleChanged();
-		}
+		FPropertyEditorModule& PropertyModule = FModuleManager::GetModuleChecked<FPropertyEditorModule>("PropertyEditor");
+		PropertyModule.UnregisterCustomClassLayout(UAvaMask2DReadModifier::StaticClass()->GetFName());
+		PropertyModule.UnregisterCustomClassLayout(UAvaMask2DWriteModifier::StaticClass()->GetFName());
+		PropertyModule.NotifyCustomizationModuleChanged();
 	}
 
 	if (FMediaPlateEditorModule* EditorModule = FModuleManager::GetModulePtr<FMediaPlateEditorModule>("MediaPlateEditor"))

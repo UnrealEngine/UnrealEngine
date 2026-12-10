@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 using EpicGames.Core;
 using Microsoft.Extensions.Logging;
@@ -6,17 +7,20 @@ using System.Text.RegularExpressions;
 
 namespace EpicGames.LogMatchers
 {
-	class MsTestEventMatcher : ILogEventMatcher
+	partial class MsTestEventMatcher : ILogEventMatcher
 	{
-		static readonly Regex s_failedPattern = new(@"^  \s*Failed [A-Za-z0-9_]+ (?:\(.*\) )?\[\d+ (?:s|ms)\]$");
-		static readonly Regex s_detailPattern = new(@"^  \s*(?:Error Message|Stack Trace):$");
+		[GeneratedRegex(@"^  \s*Failed [A-Za-z0-9_]+ (?:\(.*\) )?\[\d+ (?:s|ms)\]$")]
+		private static partial Regex FailedRegex();
+
+		[GeneratedRegex(@"^  \s*(?:Error Message|Stack Trace):$")]
+		private static partial Regex DetailRegex();
 
 		public LogEventMatch? Match(ILogCursor cursor)
 		{
-			if (cursor.IsMatch(s_failedPattern))
+			if (cursor.IsMatch(FailedRegex()))
 			{
 				int lineCount = 1;
-				while (cursor.IsMatch(lineCount, s_detailPattern) || cursor.IsHanging(lineCount, cursor.CurrentLine))
+				while (cursor.IsMatch(lineCount, DetailRegex()) || cursor.IsHanging(lineCount, cursor.CurrentLine))
 				{
 					lineCount++;
 				}

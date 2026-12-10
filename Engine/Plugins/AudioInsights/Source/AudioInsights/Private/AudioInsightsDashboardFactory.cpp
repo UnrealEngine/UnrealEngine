@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 #include "AudioInsightsDashboardFactory.h"
 
 #include "AudioInsightsComponent.h"
@@ -37,7 +38,6 @@ namespace UE::Audio::Insights
 		static const FText SaveCacheSnapshotTooltipText = LOCTEXT("AudioDashboard_SaveCacheSnapshotButton_TooltipText", "Saves a snapshot of the Audio Insights cached data to a .utrace file containing only audio trace events.");
 		static const FText SaveBookmarkText = LOCTEXT("AudioDashboard_BookmarkButton_Text", "Save Bookmark");
 		static const FText SaveBookmarkTooltipText = LOCTEXT("AudioDashboard_BookmarkButton_TooltipText", "Creates an 'Audio Insights' bookmark at the current cache timestamp.");
-		static const FText BookmarkLabelText = LOCTEXT("AudioDashboard_BookmarkLabelTitle_Text", "Audio Insights Bookmark");
 
 		static const FText DocumentationTooltipText = LOCTEXT("AudioDashboard_Documentation_TooltipText", "Opens Audio Insights documentation.");
 	}
@@ -629,6 +629,8 @@ namespace UE::Audio::Insights
 			const FName& FactoryName = KVP.Key;
 			const TSharedPtr<IDashboardViewFactory>& Factory = KVP.Value;
 
+			Factory->SetOwningTabManager(DashboardTabManager);
+
 			DashboardTabManager->RegisterTabSpawner(FactoryName, FOnSpawnTab::CreateLambda([this, Factory](const FSpawnTabArgs& Args)
 			{
 				TSharedRef<SDockTab> DockTab = SNew(SDockTab)
@@ -803,16 +805,7 @@ namespace UE::Audio::Insights
 
 	void FDashboardFactory::CreateTraceBookmark()
 	{
-		using namespace DashboardFactoryPrivate;
-
-		const FString BookmarkLabel = FString::Printf(TEXT("%s %d"), *BookmarkLabelText.ToString(), BookmarkIndex);
-
-		TRACE_BOOKMARK(TEXT("%s"), *BookmarkLabel);
-
-		FAudioInsightsCacheManager& CacheManager = IAudioInsightsModule::GetChecked().GetCacheManager();
-
-		const double CurrentTimestamp = CacheManager.GetCacheEndTimeStamp();
-		CacheManager.AddMessageToCache(MakeShared<FBookmarkTraceMessage>(CurrentTimestamp, FString(BookmarkLabel)));
+		TraceAudioInsightsBookmark(FString::Printf(TEXT("Bookmark %d"), BookmarkIndex));
 
 		BookmarkIndex++;
 	}

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -21,7 +22,7 @@ class UInterchangeTranslatorBase;
 
 namespace UE::Interchange::MaterialX
 {
-	// Load necessary material functions, this function can only be called in the Game Thread
+	UE_DEPRECATED(5.9, "No longer needed: The material pipelines load the needed material functions on-demand now.")
 	INTERCHANGEIMPORT_API bool AreMaterialFunctionPackagesLoaded();
 }
 
@@ -131,15 +132,8 @@ private:
 	/** Helper function that returns the input as a string by also adding it in the MaterialExpressionInputs container*/
 	INTERCHANGEIMPORT_API const TCHAR* ExpressionInput(const TCHAR* Input);
 
-	/** Helper function that returns the material function package path as a string by also adding it in the MaterialFunctionsToLoad container,
-	  * in order to centralize material functions that need to be loaded in the Game Thread by AreMaterialFunctionPackagesLoaded function*/
-	INTERCHANGEIMPORT_API const TCHAR* MaterialFunctionPackage(const TCHAR* Input);
-
 	/** The different inputs of material expression that we may encounter, the MaterialX Document is modified consequently regarding those*/
 	TSet<FString> MaterialExpressionInputs;
-
-	/** List of material functions packages to load in the Game Thread. */
-	TSet<FString> MaterialFunctionsToLoad;
 
 	/** Given a MaterialX node (category (optionally a nodegroup) - input), return the UE/Interchange input name.*/
 	TMap<TPair<FKeyExpression, FString>, FString> MatchingInputNames;
@@ -174,6 +168,8 @@ private:
 
 	bool bIsSubstrateAdaptiveGBufferEnabled;
 
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	friend bool UE::Interchange::MaterialX::AreMaterialFunctionPackagesLoaded();
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 };
 #endif // WITH_EDITOR

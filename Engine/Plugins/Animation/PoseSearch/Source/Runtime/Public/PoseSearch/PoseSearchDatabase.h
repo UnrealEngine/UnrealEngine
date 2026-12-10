@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -18,6 +19,7 @@ class UMultiAnimAsset;
 
 #if WITH_EDITORONLY_DATA
 class UPoseSearchNormalizationSet;
+class UPoseSearchDatabase;
 #endif // WITH_EDITORONLY_DATA
 
 namespace UE::PoseSearch
@@ -67,9 +69,11 @@ struct FPoseSearchDatabaseAnimationAssetBase
 	UE_API virtual FTransform GetRootTransformOriginForRole(const UE::PoseSearch::FRole& Role) const;
 #if WITH_EDITOR
 	UE_API virtual bool IsSkeletonCompatible(TObjectPtr<const UPoseSearchSchema> InSchema) const;
-	// Experimental, this feature might be removed without warning, not for production use
+	// True when every role resolves to an asset FAnimationAssetSampler can index (or when no asset is assigned yet). Indexing fails on enabled entries that aren't
+	UE_API virtual bool IsAnimationAssetSupported() const;
+	UE_EXPERIMENTAL(5.8, "This feature might be removed without warning, not for production use")
 	UE_API virtual bool IsMirrorOptionCompatible(TObjectPtr<const UPoseSearchSchema> InSchema) const;
-	// Experimental, this feature might be removed without warning, not for production use
+	UE_EXPERIMENTAL(5.8, "This feature might be removed without warning, not for production use")
 	UE_API virtual USkeletalMesh* GetPreviewMeshForRole(const UE::PoseSearch::FRole& Role) const;
 	UE_API virtual void IterateOverSamplingParameter(const TFunction<void(const FVector& BlendParameters)>& ProcessSamplingParameter) const;
 #endif // WITH_EDITOR
@@ -89,9 +93,15 @@ struct FPoseSearchDatabaseAnimationAssetBase
 	// [0, 0] represents the entire frame range of the original animation.
 	virtual FFloatInterval GetSamplingRange() const { return FFloatInterval(0.f, 0.f); }
 	virtual void SetSamplingRange(const FFloatInterval& NewRange) { }
-	UE_API virtual FFloatInterval GetEffectiveSamplingRange(const FVector& BlendParameters) const;
+	// Database is the owner of this entry, only used to name it in the warning logged when the sampling range doesn't fit in the asset play length
+	UE_API virtual FFloatInterval GetEffectiveSamplingRange(const FVector& BlendParameters, const UPoseSearchDatabase* Database) const;
+
+	// Not virtual on purpose: overriding the new signature would otherwise hide a base virtual, and stale overrides of this one marked override fail to compile
+	UE_DEPRECATED(6.0, "Use GetEffectiveSamplingRange(BlendParameters, Database) so the invalid sampling range warning can name the owning database")
+	FFloatInterval GetEffectiveSamplingRange(const FVector& BlendParameters) const { return GetEffectiveSamplingRange(BlendParameters, nullptr); }
 	
-	static UE_API FFloatInterval GetEffectiveSamplingRange(float PlayLength, const FFloatInterval& SamplingRange);
+	// AnimationAsset and Database only name the offending entry in the warning logged when SamplingRange doesn't fit in PlayLength
+	static UE_API FFloatInterval GetEffectiveSamplingRange(float PlayLength, const FFloatInterval& SamplingRange, const UObject* AnimationAsset = nullptr, const UPoseSearchDatabase* Database = nullptr);
 
 	UE_API virtual int64 GetEditorMemSize() const;
 	virtual int64 GetApproxCookedSize() const { return GetEditorMemSize(); }
@@ -140,7 +150,7 @@ struct FPoseSearchDatabaseAnimationAsset : public FPoseSearchDatabaseAnimationAs
 {
 	GENERATED_BODY()
 
-	UPROPERTY(EditAnywhere, Category = "Settings", meta = (DisplayPriority = 0))
+	UPROPERTY(EditAnywhere, Category = "Settings", meta = (DisplayPriority = 0, AllowedClasses = "/Script/Engine.AnimSequenceBase,/Script/Engine.BlendSpace,/Script/PoseSearch.MultiAnimAsset"))
 	TObjectPtr<UObject> AnimAsset;
 
 #if WITH_EDITORONLY_DATA
@@ -183,13 +193,23 @@ struct FPoseSearchDatabaseAnimationAsset : public FPoseSearchDatabaseAnimationAs
 	UE_API virtual bool IsRootMotionEnabled() const override;
 
 	virtual FFloatInterval GetSamplingRange() const override { return SamplingRange; }
-	UE_API virtual FFloatInterval GetEffectiveSamplingRange(const FVector& BlendParameters) const override;
+	UE_API virtual FFloatInterval GetEffectiveSamplingRange(const FVector& BlendParameters, const UPoseSearchDatabase* Database) const override;
 	UE_API virtual void IterateOverSamplingParameter(const TFunction<void(const FVector& BlendParameters)>& ProcessSamplingParameter) const override;
 	virtual void SetSamplingRange(const FFloatInterval& NewRange) override { SamplingRange = NewRange; }
+
+	/**
+	 * Cook saves write a disabled UPoseSearchDatabase entry without its AnimAsset, so the cooked database doesn't import it.
+	 * Returns false, selecting the default tagged property serialization, in every other case.
+	 */
+	UE_API bool Serialize(FStructuredArchive::FSlot Slot, UStruct* DefaultsStruct, const void* Defaults);
 #endif // WITH_EDITORONLY_DATA
 
 #if WITH_EDITOR
+	UE_EXPERIMENTAL_OVERRIDE(5.8, "This feature might be removed without warning, not for production use")
 	UE_API USkeletalMesh* GetPreviewMeshForRole(const UE::PoseSearch::FRole& Role) const;
+
+	// Classes AnimAsset accepts: UAnimSequenceBase, UBlendSpace and UMultiAnimAsset. Mirrors the AllowedClasses meta of AnimAsset for asset pickers filtering on FAssetData
+	UE_API static bool IsAnimAssetClassSupported(const UClass* AnimAssetClass);
 #endif // WITH_EDITOR
 
 	UE_API virtual UObject* GetAnimationAsset() const override;
@@ -219,7 +239,12 @@ struct FPoseSearchDatabaseAnimationAsset : public FPoseSearchDatabaseAnimationAs
 
 template<> struct TStructOpsTypeTraits<FPoseSearchDatabaseAnimationAsset> : public TStructOpsTypeTraitsBase2<FPoseSearchDatabaseAnimationAsset>
 {
-	enum { WithIdenticalViaEquality = true };
+	enum
+	{
+		WithIdenticalViaEquality = true,
+		WithStructuredSerializer = WITH_EDITORONLY_DATA,
+	};
+	static constexpr EPropertyObjectReferenceType WithSerializerObjectReferences = EPropertyObjectReferenceType::Strong;
 };
 
 
@@ -313,7 +338,7 @@ struct UE_DEPRECATED(5.7, "Use FPoseSearchDatabaseAnimationAsset instead. To con
 	UE_API virtual bool IsLooping() const override;
 	UE_API virtual bool IsRootMotionEnabled() const override;
 	virtual FFloatInterval GetSamplingRange() const override { return SamplingRange; }
-	UE_API virtual FFloatInterval GetEffectiveSamplingRange(const FVector& BlendParameters) const override;
+	UE_API virtual FFloatInterval GetEffectiveSamplingRange(const FVector& BlendParameters, const UPoseSearchDatabase* Database) const override;
 	UE_API virtual void IterateOverSamplingParameter(const TFunction<void(const FVector& BlendParameters)>& ProcessSamplingParameter) const override;
 	virtual void SetSamplingRange(const FFloatInterval& NewRange) override { SamplingRange = NewRange; }
 #endif // WITH_EDITORONLY_DATA
@@ -467,6 +492,7 @@ struct UE_DEPRECATED(5.7, "Use FPoseSearchDatabaseAnimationAsset instead. To con
 #endif // WITH_EDITORONLY_DATA
 
 #if WITH_EDITOR
+	UE_EXPERIMENTAL_OVERRIDE(5.8, "This feature might be removed without warning, not for production use")
 	UE_API USkeletalMesh* GetPreviewMeshForRole(const UE::PoseSearch::FRole& Role) const;
 #endif // WITH_EDITOR
 
@@ -530,12 +556,12 @@ public:
 	// This is useful to help the system stay in one animation segment longer, or shorter depending on how you set this bias.
 	// Negative values make it more likely to be picked, or stayed in, positive values make it less likely to be picked or stay in.
 	// Note: excluded from DDC hash, since used only at runtime
-	// Experimental, this feature might be removed without warning, not for production use
+	UE_EXPERIMENTAL(5.8, "This feature might be removed without warning, not for production use")
 	UPROPERTY(EditAnywhere, Category = "Database", meta = (ExcludeFromHash))
 	float ContinuingInteractionCostBias = 0.f;
 
 	// behaving like ContinuingInteractionCostBias, but for continuing interactions with the same anim contexts (e.g. same actors)
-	// Experimental, this feature might be removed without warning, not for production use
+	UE_EXPERIMENTAL(5.8, "This feature might be removed without warning, not for production use")
 	UPROPERTY(EditAnywhere, Category = "Database", meta = (ExcludeFromHash))
 	float ContinuingContextInteractionCostBias = 0.f;
 	
@@ -558,6 +584,8 @@ private:
 	UPROPERTY()
 	TArray<FPoseSearchDatabaseAnimationAsset> DatabaseAnimationAssets;
 
+	// FPoseSearchDatabaseAnimationAsset::Serialize identifies the elements of DatabaseAnimationAssets
+	friend struct FPoseSearchDatabaseAnimationAsset;
 
 public:
 	/** Array of tags that can be used as metadata. */
@@ -617,11 +645,13 @@ private:
 	// Do not use it directly. Use GetSearchIndex / SetSearchIndex interact with it and validate that is ok to do so.
 	UE::PoseSearch::FSearchIndex SearchIndexPrivate;
 	
-	// CachedAssetMap is NOT serialized in operator<< but recalculated by UpdateCachedProperties every time SearchIndexPrivate changes
-	// accessing the key const UObject* is protected by FAsyncPoseSearchDatabasesManagement::RequestAsyncBuildIndex so it doesn't have to be TWeakObjectPtr<const UObject> / FObjectKey for GC protection
+	// CachedAssetMap and CachedAssetIndexes are NOT serialized in operator<< but recalculated by UpdateCachedProperties every time SearchIndexPrivate changes
+	// accessing CachedAssetMap keys const UObject* is protected by FAsyncPoseSearchDatabasesManagement::RequestAsyncBuildIndex so it doesn't have to be TWeakObjectPtr<const UObject> / FObjectKey for GC protection
 	typedef TMap<const UObject*, TArray<int32>> FCachedAssetMap;
-	typedef TPair<const UObject*, TArray<int32>> FCachedAssetMapPair;
 	FCachedAssetMap CachedAssetMap;
+
+	typedef TArray<TArray<int32>> FCachedAssetIndexes;
+	FCachedAssetIndexes CachedAssetIndexes;
 
 #if WITH_EDITOR
 	DECLARE_MULTICAST_DELEGATE(FOnDerivedDataRebuildMulticaster);
@@ -650,7 +680,7 @@ public:
 	UE_API void AddAnimationAsset(FInstancedStruct AnimationAsset);
 
 	UE_API void AddAnimationAsset(const FPoseSearchDatabaseAnimationAsset& AnimationAsset);
-	// Experimental, this feature might be removed without warning, not for production use
+	UE_EXPERIMENTAL(5.8, "This feature might be removed without warning, not for production use")
 	UE_API void InsertAnimationAssetAt(const FPoseSearchDatabaseAnimationAsset& AnimationAsset, int32 AnimationAssetIndex);
 	UE_API void RemoveAnimationAssetAt(int32 AnimationAssetIndex);
 
@@ -686,9 +716,9 @@ public:
 	// deprecate in favor of SearchContinuingPose(UE::PoseSearch::FSearchContext& SearchContext, UE::PoseSearch::FSearchResults& SearchResults) once we settle on FSearchResults API signatures
 	UE_API UE::PoseSearch::FSearchResult SearchContinuingPose(UE::PoseSearch::FSearchContext& SearchContext) const;
 	
-	// Experimental, this feature might be removed without warning, not for production use
+	UE_EXPERIMENTAL(5.8, "This feature might be removed without warning, not for production use")
 	UE_API void Search(UE::PoseSearch::FSearchContext& SearchContext, UE::PoseSearch::FSearchResults& SearchResults) const;
-	// Experimental, this feature might be removed without warning, not for production use
+	UE_EXPERIMENTAL(5.8, "This feature might be removed without warning, not for production use")
 	UE_API void SearchContinuingPose(UE::PoseSearch::FSearchContext& SearchContext, UE::PoseSearch::FSearchResults& SearchResults) const;
 
 	UE_API bool Contains(const UObject* Object) const;
@@ -699,11 +729,15 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Animation|Pose Search|Experimental", meta = (BlueprintThreadSafe))
 	UE_API UObject* GetAnimationAsset(int32 Index) const;
 
+	UE_EXPERIMENTAL(5.8, "This feature might be removed without warning, not for production use")
+	int32 GetCachedNumAnimationAssets() const { return CachedAssetIndexes.Num(); }
+
 #if WITH_EDITOR
 	UE_API int32 GetNumberOfPrincipalComponents() const;
 
 	UE_API virtual void BeginCacheForCookedPlatformData(const ITargetPlatform* TargetPlatform) override;
 	UE_API virtual bool IsCachedCookedPlatformDataLoaded(const ITargetPlatform* TargetPlatform) override;
+	UE_API virtual void OnCookEvent(UE::Cook::ECookEvent CookEvent, UE::Cook::FCookEventContext& CookContext) override;
 
 	typedef FOnDerivedDataRebuildMulticaster::FDelegate FOnDerivedDataRebuild;
 	void RegisterOnDerivedDataRebuild(const FOnDerivedDataRebuild& Delegate) { OnDerivedDataRebuild.Add(Delegate); }
@@ -724,7 +758,7 @@ public:
 #endif // WITH_EDITOR && ENABLE_ANIM_DEBUG
 
 	UE_API TConstArrayView<int32> GetAssetIndexesForSourceAsset(const UObject* SourceAsset) const;
-	// Experimental, this feature might be removed without warning, not for production use
+	UE_EXPERIMENTAL(5.8, "This feature might be removed without warning, not for production use")
 	UE_API TConstArrayView<float> CalculateDynamicWeightsSqrt(TArrayView<float> DynamicWeightsSqrtBuffer) const;
 
 #if WITH_EDITORONLY_DATA

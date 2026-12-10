@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -46,6 +47,13 @@
 
 #define MATERIAL_SUBSTRATE_OPAQUE_PRECOMPUTED_LIGHTING 0
 #include "/Engine/Private/Substrate/SubstrateExport.ush"
+
+#if RT_SIMPLIFIED_MATERIAL_PAYLOAD
+
+#include "/Engine/Private/BRDF.ush"
+#include "/Engine/Private/Lumen/LumenCardMaterial.ush"
+
+#else // RT_SIMPLIFIED_MATERIAL_PAYLOAD
 
 /** Computes sky diffuse lighting, including precomputed shadowing. */
 void GetSkyLighting(
@@ -261,7 +269,7 @@ void GetMaterialPayload(
 	FPixelMaterialInputs PixelMaterialInputs,
 	FMaterialPixelParameters MaterialParameters,
 	FVertexFactoryInterpolantsVSToPS Interpolants,
-	bool bIsEnableSkyLightContribution,
+	bool bEnableSkyLightContribution,
 	float Dither,
 	inout FMaterialClosestHitPayload Payload)
 #if SUBSTRATE_GBUFFER_FORMAT==1
@@ -345,7 +353,8 @@ void GetMaterialPayload(
 
 	// Sky lighting and lightmap
 	Payload.IndirectIrradiance = 0;
-	if (bIsEnableSkyLightContribution)
+#if ALLOW_STATIC_LIGHTING
+	if (bEnableSkyLightContribution)
 	{
 		#define CurrentBSDF SubstratePixelHeader.SubstrateTree.BSDFs[0]
 
@@ -372,7 +381,7 @@ void GetMaterialPayload(
 			SubstrateBSDFContext.N, 
 			VolumetricLightmapBrickTextureUVs,
 			bEvaluateBackface, 
-			bIsEnableSkyLightContribution,
+			bEnableSkyLightContribution,
 			DiffuseLighting, 
 			SubsurfaceLighting, 
 			IndirectIrradiance);
@@ -382,6 +391,7 @@ void GetMaterialPayload(
 
 		#undef CurrentBSDF
 	}
+#endif // ALLOW_STATIC_LIGHTING
 
 	Payload.SubstrateData.PackedTopLayerData = SubstratePackTopLayerData(TopLayerData);
   #endif // SUBSTRATE_OPTIMIZED_UNLIT
@@ -453,13 +463,6 @@ void GetMaterialPayload(
 	half4 ClothData = Export.CustomData;
 	half4 SubsurfaceData = half4(Export.SubsurfaceColor, 0.0);
 
-	half3 WorldTangent = 0.0f;
-	half Anisotropy = 0.0f;
-#if MATERIAL_USES_ANISOTROPY
-	WorldTangent = Export.WorldTangent;
-	Anisotropy = Export.Anisotropy;
-#endif
-
 	Payload.ShadingModelID = Export.ShadingModelID; // Override the shading model using the one from Substrate
 #else 
 	// Store the results in local variables and reuse instead of calling the functions multiple times.
@@ -473,14 +476,7 @@ void GetMaterialPayload(
 	half  Opacity = GetMaterialOpacity(PixelMaterialInputs);
 	half4 CustomData = half4(GetMaterialCustomData0(PixelMaterialInputs), GetMaterialCustomData1(PixelMaterialInputs), 0, 0);
 	half4 SubsurfaceData = GetMaterialSubsurfaceData(PixelMaterialInputs);
-	half4 ClothData = float4(SubsurfaceData.rgb, CustomData.x);
-
-	half3 WorldTangent = 0.0f;
-	half  Anisotropy = 0.0f;
-#if MATERIAL_USES_ANISOTROPY
-	WorldTangent = CalculateAnisotropyTangent(MaterialParameters, PixelMaterialInputs);
-	Anisotropy = GetMaterialAnisotropy(PixelMaterialInputs);
-#endif
+	half4 ClothData = float4(EncodeSubsurfaceColor(SubsurfaceData.rgb), CustomData.x);
 #endif
 
 	/**
@@ -505,7 +501,8 @@ void GetMaterialPayload(
 #if MATERIAL_SHADINGMODEL_TWOSIDED_FOLIAGE
 	if (Payload.ShadingModelID == SHADINGMODELID_TWOSIDED_FOLIAGE)
 	{
-		Payload.CustomData = half4(SubsurfaceData.rgb, Opacity);
+		Payload.CustomData.xyz = EncodeSubsurfaceColor(SubsurfaceData.xyz);
+		Payload.CustomData.w = Opacity;
 	}
 #endif
 
@@ -549,7 +546,8 @@ void GetMaterialPayload(
 		Payload.ShadingModelID == SHADINGMODELID_SUBSURFACE_PROFILE ||
 		Payload.ShadingModelID == SHADINGMODELID_EYE)
 	{
-		Payload.CustomData = SubsurfaceData;
+		Payload.CustomData.xyz = EncodeSubsurfaceColor(SubsurfaceData.xyz);
+		Payload.CustomData.w = SubsurfaceData.w;
 	}
 #endif
 #endif
@@ -580,12 +578,9 @@ void GetMaterialPayload(
 	}
 #endif
 
-#if MATERIAL_USES_ANISOTROPY
-	Payload.WorldTangent = WorldTangent;
-	Payload.Anisotropy = Anisotropy;
-#endif	
+	float3 DiffuseIndirectLighting = 0.0;
 
-	float3 DiffuseIndirectLighting = 0;
+#if ALLOW_STATIC_LIGHTING
 	float3 SubsurfaceIndirectLighting;
 	float IndirectIrradiance = 0;
 	
@@ -609,13 +604,14 @@ void GetMaterialPayload(
 		Payload.WorldNormal,
 		VolumetricLightmapBrickTextureUVs,
 		GetShadingModelRequiresBackfaceLighting(Payload.ShadingModelID),
-		bIsEnableSkyLightContribution,
+		bEnableSkyLightContribution,
 		DiffuseIndirectLighting,
 		SubsurfaceIndirectLighting,
 		IndirectIrradiance);
 
 	// Restore global mip bias after lightmaps are sampled.
 	GlobalTextureMipBias = OldGlobalMipBias;
+#endif
 
 	#if MATERIAL_SHADINGMODEL_UNLIT
 	if (Payload.ShadingModelID == SHADINGMODELID_UNLIT)
@@ -636,6 +632,8 @@ void GetMaterialPayload(
 }
 #endif // SUBSTRATE_GBUFFER_FORMAT==1
 
+#endif // RT_SIMPLIFIED_MATERIAL_PAYLOAD
+
 RAY_TRACING_ENTRY_CLOSEST_HIT(MaterialCHS,
 	FPackedMaterialClosestHitPayload, PackedPayload,
 	FRayTracingIntersectionAttributes, Attributes)
@@ -643,16 +641,18 @@ RAY_TRACING_ENTRY_CLOSEST_HIT(MaterialCHS,
 	PackedPayload.HitT = RayTCurrent();
 
 #if USE_MATERIAL_CLOSEST_HIT_SHADER
-	GlobalTextureMipBias = PackedPayload.GetMipBias();
-
 	ResolvedView = ResolveView();
 
 	FVertexFactoryInterpolantsVSToPS Interpolants;
 	const float3 TranslatedWorldPosition = TranslatedWorldRayOrigin() + RayTCurrent() * WorldRayDirection();
 	const float4 SvPosition = TranslatedWorldPositionToSvPosition(TranslatedWorldPosition);
-	
+
+#if RT_SIMPLIFIED_MATERIAL_PAYLOAD
+	CalcInterpolants((FRayCone)0, Attributes, Interpolants);
+#else
 	FRayCone PropagatedCone = PropagateRayCone(PackedPayload.GetRayCone(), 0 /* surface curvature */, RayTCurrent());
 	CalcInterpolants(PropagatedCone, Attributes, Interpolants);
+#endif
 
 #if VF_SUPPORTS_RAYTRACING_PREPARE_MATERIAL_PIXEL_PARAMETERS
 	float3 GeoNormal = 0;
@@ -662,15 +662,48 @@ RAY_TRACING_ENTRY_CLOSEST_HIT(MaterialCHS,
 	FMaterialPixelParameters MaterialParameters = GetMaterialPixelParameters(Interpolants, SvPosition);
 #endif
 
-	float Dither = 0.5f;
+	// Flip geometry normal towards the ray on back face hits, matching MaterialParameters.WorldNormal which is flipped by TwoSidedSign
+	if (!IsFrontFaceHit())
+	{
+		GeoNormal = -GeoNormal;
+	}
+
+#if RT_SIMPLIFIED_MATERIAL_PAYLOAD
+	const bool bIsFrontFace = IsFrontFaceHit();
+
+	CurrentPayloadInputFlags = PackedPayload.GetFlags();
+
+	FPixelMaterialInputs PixelMaterialInputs;
+	{
+		const float4 ScreenPosition = SvPositionToResolvedScreenPosition(SvPosition);
+		CalcMaterialParametersEx(MaterialParameters, PixelMaterialInputs, SvPosition, ScreenPosition, bIsFrontFace, TranslatedWorldPosition, TranslatedWorldPosition);
+	}
+
+	const FLumenCardMaterial CardMaterial = GetLumenCardMaterial(PixelMaterialInputs, MaterialParameters, SvPosition);
+
+	uint OutputFlags = bIsFrontFace ? RAY_TRACING_PAYLOAD_OUTPUT_FLAG_FRONT_FACE : RAY_TRACING_PAYLOAD_OUTPUT_FLAG_NONE;
+	#if MATERIAL_TWOSIDED
+		OutputFlags |= RAY_TRACING_PAYLOAD_OUTPUT_FLAG_TWO_SIDED;
+	#endif
+
+	PackedPayload.SetAlbedoAndFlags(CardMaterial.DiffuseColor, OutputFlags);
+	PackedPayload.SetRadiance(CardMaterial.Emissive);
+	PackedPayload.SetWorldNormal(CardMaterial.WorldNormal);
+	PackedPayload.SetGeometryNormal(GeoNormal);
+#else // RT_SIMPLIFIED_MATERIAL_PAYLOAD
+	const float Dither = PackedPayload.GetRandom();
 	bool bIsLumenPayload = PackedPayload.IsLumenPayload();
+	uint GPUSceneInstanceId = 0;
+	const bool bWriteSceneInstanceIndex = bIsLumenPayload && !PackedPayload.IsEnableSkyLightContribution();
 	if (bIsLumenPayload)
 	{
-		// GetRandom() must be called before SetSceneInstanceIndex because they share the same storage
-		Dither = PackedPayload.GetRandom();
+		GPUSceneInstanceId = GetGPUSceneInstanceIdFromInstanceUserData();
 
 		PackedPayload.SetGeometryNormal(GeoNormal);
-		PackedPayload.SetSceneInstanceIndex(GetInstanceUserData());
+		if (bWriteSceneInstanceIndex)
+		{
+			PackedPayload.SetSceneInstanceIndex(GPUSceneInstanceId);
+		}
 	}
 
 	if (PackedPayload.IsMinimalPayloadMode())
@@ -773,7 +806,10 @@ RAY_TRACING_ENTRY_CLOSEST_HIT(MaterialCHS,
 	// Override packed payload with custom Lumen data
 	if (bIsLumenPayload)
 	{
-		PackedPayload.SetSceneInstanceIndex(GetInstanceUserData());
+		if (bWriteSceneInstanceIndex)
+		{
+			PackedPayload.SetSceneInstanceIndex(GPUSceneInstanceId);
+		}
 		PackedPayload.SetGeometryNormal(GeoNormal);
 	#if SUBSTRATE_GBUFFER_FORMAT==1
 		// RayCone isn't used by Lumen hit-lighting. Reuse Width to pass IOR back to RGS
@@ -783,19 +819,7 @@ RAY_TRACING_ENTRY_CLOSEST_HIT(MaterialCHS,
 		PackedPayload.SetRayCone(IorOverride_Unused);
 	#endif
 	}
-
-#if MATERIAL_VIRTUALTEXTURE_FEEDBACK
-	if (bIsCameraRay)
-	{
-		// Virtual texturing feedback logic (camera rays only for now)
-		FinalizeVirtualTextureFeedback(
-			MaterialParameters.VirtualTextureFeedback,
-			MaterialParameters.SvPosition,
-			View.VTFeedbackBuffer
-		);
-	}
-#endif
-
+#endif // RT_SIMPLIFIED_MATERIAL_PAYLOAD
 #endif // USE_MATERIAL_CLOSEST_HIT_SHADER
 }
 
@@ -842,9 +866,7 @@ RAY_TRACING_ENTRY_ANY_HIT(MaterialAHS,
 	}
 #endif  // !MATERIALBLENDING_MASKED
 
-	// If we got here -- we have a reason to evaluate the material -- do the setup 
-
-	GlobalTextureMipBias = PackedPayload.GetMipBias();
+	// If we got here -- we have a reason to evaluate the material -- do the setup
 
 	ResolvedView = ResolveView();
 

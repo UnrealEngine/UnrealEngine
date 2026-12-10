@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 	LocalLightSceneProxy.h: Local light scene info definition.
@@ -43,14 +44,22 @@ public:
 	 * Called on the light scene info after it has been passed to the rendering thread to update the rendering thread's cached info when
 	 * the light's radius changes.
 	 */
+	UE_DEPRECATED(5.9, "Use ULightComponent::UpdateProxy(...) so the change is registered with FSceneLightInfoUpdates and FGPUScene's cached LightDataArray stays in sync.")
 	void UpdateRadius_GameThread(float Radius);
-
-	virtual FVector GetPerObjectProjectedShadowProjectionPoint(const FBoxSphereBounds& SubjectBounds) const;
-
-protected:
 
 	/** Updates the light scene info's radius from the component. */
 	ENGINE_API void UpdateRadius(float ComponentRadius);
+
+	virtual FVector GetPerObjectProjectedShadowProjectionPoint(const FBoxSphereBounds& SubjectBounds) const;
+
+	/**
+	 * UE59 web: on a WebGPU SM5 shader platform, which cannot render one-pass cube shadows (no vertex-shader layer output),
+	 * adds one spot-like perspective shadow per cube face instead (6 for a point light, 5 for a rect light's front
+	 * hemisphere). Returns false and adds nothing on every other platform, and when r.Shadow.WebGPU.CubeFaceShadows is 0.
+	 */
+	ENGINE_API bool GetCubeFaceShadowInitializers(const FSceneViewFamily& ViewFamily, bool bFrontHemisphereOnly, TArray<FWholeSceneProjectedShadowInitializer, TInlineAllocator<6> >& OutInitializers) const;
+
+protected:
 
 	float MaxDrawDistance;
 	float FadeRange;

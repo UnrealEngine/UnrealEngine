@@ -1,8 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
 #include "Input/Reply.h"
+#include "TmvMediaEditorTranscodeUtils.h"
 #include "Widgets/SCompoundWidget.h"
 #include "Widgets/Views/SListView.h"
 
@@ -51,6 +53,9 @@ private:
 	/** AddJob Button handlers */
 	bool CanAddJob() const;
 	FReply OnAddJob();
+	
+	/** Adds a job with the defaults of the Add button, then set up by InSetupJob, and selects it. */
+	void AddNewJob(const UE::TmvMediaEditor::Transcode::FSetupNewJob& InSetupJob);
 	
 	/** Duplicate Job Button handlers */
 	bool CanDuplicateSelectedJobs() const { return IsSelectionValid(); }

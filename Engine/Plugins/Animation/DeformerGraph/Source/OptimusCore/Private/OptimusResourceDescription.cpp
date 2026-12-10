@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "OptimusResourceDescription.h"
 
@@ -12,7 +13,8 @@
 
 UOptimusDeformer* UOptimusResourceDescription::GetOwningDeformer() const
 {
-	const UOptimusResourceContainer* Container = CastChecked<UOptimusResourceContainer>(GetOuter());
+	// the description is moved to the transient package when it is removed, so the outer is not always a container
+	const UOptimusResourceContainer* Container = Cast<UOptimusResourceContainer>(GetOuter());
 	return Container ? CastChecked<UOptimusDeformer>(Container->GetOuter()) : nullptr;
 }
 
@@ -145,8 +147,10 @@ void UOptimusResourceDescription::PostEditUndo()
 
 	if (ResourceNameForUndo != ResourceName)
 	{
-		const UOptimusDeformer *Deformer = GetOwningDeformer();
-		Deformer->Notify(EOptimusGlobalNotifyType::ResourceRenamed, this);
+		if (const UOptimusDeformer* Deformer = GetOwningDeformer())
+		{
+			Deformer->Notify(EOptimusGlobalNotifyType::ResourceRenamed, this);
+		}
 	}
 }
 

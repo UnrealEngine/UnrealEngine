@@ -1,6 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "ViewModels/Stack/NiagaraStackScriptHierarchyRoot.h"
+
+#include "NiagaraTrace.h"
+#include "ProfilingDebugging/CpuProfilerTrace.h"
 
 #include "EdGraphSchema_Niagara.h"
 #include "NiagaraClipboard.h"
@@ -25,6 +29,8 @@ void FNiagaraScriptInstanceData::Reset()
 
 void UNiagaraStackScriptHierarchyRoot::Initialize(FRequiredEntryData InRequiredEntryData, UNiagaraNodeFunctionCall& InModuleNode, UNiagaraNodeFunctionCall& InInputFunctionCallNode, FString InOwnerStackItemEditorDataKey)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(UNiagaraStackScriptHierarchyRoot::Initialize, NiagaraChannel);
+
 	checkf(ModuleNode == nullptr && OwningFunctionCallNode == nullptr, TEXT("Can not set the node more than once."));
 	FString InputCollectionStackEditorDataKey = FString::Printf(TEXT("%s-Inputs"), *InInputFunctionCallNode.NodeGuid.ToString(EGuidFormats::DigitsWithHyphens));
 	Super::Initialize(InRequiredEntryData, InOwnerStackItemEditorDataKey, InputCollectionStackEditorDataKey);
@@ -45,6 +51,8 @@ void UNiagaraStackScriptHierarchyRoot::Initialize(FRequiredEntryData InRequiredE
 
 void UNiagaraStackScriptHierarchyRoot::FinalizeInternal()
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(UNiagaraStackScriptHierarchyRoot::FinalizeInternal, NiagaraChannel);
+
 	if(OwningFunctionCallNode.IsValid())
 	{
 		OwningFunctionCallNode->OnInputsChanged().RemoveAll(this);
@@ -98,6 +106,8 @@ void UNiagaraStackScriptHierarchyRoot::SetShouldDisplayLabel(bool bInShouldDispl
 
 void UNiagaraStackScriptHierarchyRoot::RefreshInstanceData()
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(UNiagaraStackScriptHierarchyRoot::RefreshInstanceData, NiagaraChannel);
+
 	ScriptInstanceData.Reset();
 
 	TSet<FNiagaraVariable>& UsedInputs = ScriptInstanceData.UsedInputs;
@@ -174,6 +184,8 @@ void UNiagaraStackScriptHierarchyRoot::RefreshInstanceData()
 
 void UNiagaraStackScriptHierarchyRoot::RefreshChildrenInternal(const TArray<UNiagaraStackEntry*>& CurrentChildren, TArray<UNiagaraStackEntry*>& NewChildren, TArray<FStackIssue>& NewIssues)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(UNiagaraStackScriptHierarchyRoot::RefreshChildrenInternal, NiagaraChannel);
+
 	if(OwningFunctionCallNode->FunctionScript == nullptr)
 	{
 		return;

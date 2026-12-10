@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "EditorValidatorSubsystem.h"
 
@@ -30,6 +31,7 @@
 #include "Misc/DataValidation.h"
 #include "Misc/MessageDialog.h"
 #include "Misc/PackageName.h"
+#include "Misc/Paths.h"
 #include "Misc/ScopedSlowTask.h"
 #include "Misc/ScopeExit.h"
 #include "PackageTools.h"
@@ -52,7 +54,7 @@ namespace UE::DataValidation
 		AssetValidationBatchSize,
 		TEXT("Controls number of assets per batch. Affects number of assets preloaded at a time, and number of assets unloaded at a time"));
 
-	static bool bEnablePreloadingAssets = false;
+	static bool bEnablePreloadingAssets = true;
 	static FAutoConsoleVariableRef CVarEnablePreloadingAssets(
 		TEXT("EditorValidator.EnablePreloadingAssets"),
 		bEnablePreloadingAssets,
@@ -381,13 +383,26 @@ void UEditorValidatorSubsystem::RegisterNativeValidators()
 	TArray<UClass*> ValidatorClasses;
 	GetDerivedClasses(UEditorValidatorBase::StaticClass(), ValidatorClasses);
 
+	FModuleManager& ModuleManager = FModuleManager::Get();
 	for (UClass* ValidatorClass : ValidatorClasses)
 	{
 		// GetDerivedClasses may include a mix of C++ and loaded BP classes
-		// Skip any non-C++ classes, as well as anything that has already been registered by this point
-		if (!ValidatorClass->HasAllClassFlags(CLASS_Abstract) && !Validators.Contains(ValidatorClass->GetClassPathName()) 
-			&& FPackageName::IsScriptPackage(FNameBuilder(ValidatorClass->GetPackage()->GetFName())))
+		// Skip any non-C++ classes, as well as anything that has already been registered by this point, 
+		// or that belongs to an unloaded module (as we can register UObjects for unloaded modules)
+		if (!ValidatorClass->HasAllClassFlags(CLASS_Abstract) && !Validators.Contains(ValidatorClass->GetClassPathName()))
 		{
+			FNameBuilder ValidatorPackageName(ValidatorClass->GetPackage()->GetFName());
+			if (!FPackageName::IsScriptPackage(ValidatorPackageName))
+			{
+				continue;
+			}
+
+			if (FStringView ValidatorModuleName;
+				FPackageName::TryConvertScriptPackageNameToModuleName(ValidatorPackageName, ValidatorModuleName) && !ModuleManager.IsModuleLoaded(FName(ValidatorModuleName)))
+			{
+				continue;
+			}
+
 			UEditorValidatorBase* Validator = NewObject<UEditorValidatorBase>(GetTransientPackage(), ValidatorClass);
 			UE_LOGFMT(LogContentValidation, Log, "Adding native validator {ValidatorClass}", FTopLevelAssetPath(ValidatorClass));
 			AddValidator_Internal(Validator);
@@ -395,7 +410,7 @@ void UEditorValidatorSubsystem::RegisterNativeValidators()
 	}
 
 	// Watch for native modules being added/removed
-	FModuleManager::Get().OnModulesChanged().AddUObject(this, &UEditorValidatorSubsystem::OnNativeModulesChanged);
+	ModuleManager.OnModulesChanged().AddUObject(this, &UEditorValidatorSubsystem::OnNativeModulesChanged);
 
 	bHasRegisteredNativeValidators = true;
 }
@@ -551,9 +566,9 @@ void UEditorValidatorSubsystem::CleanupValidators()
 	NativeModulesPendingUnload.Empty();
 }
 
-void UEditorValidatorSubsystem::ForEachEnabledValidator(TFunctionRef<bool(UEditorValidatorBase* Validator)> Callback) const
+void UEditorValidatorSubsystem::ForEachEnabledValidator(TFunctionRef<bool(UEditorValidatorBase* Validator)> Callback, bool bShowProgress) const
 {
-	UpdateValidators();
+	UpdateValidators(bShowProgress);
 
 	for (const TPair<FTopLevelAssetPath, TObjectPtr<UEditorValidatorBase>>& ValidatorPair : Validators)
 	{
@@ -646,7 +661,8 @@ EDataValidationResult UEditorValidatorSubsystem::ValidateObjectInternal(
 	const FAssetData& InAssetData,
 	UObject* InObject,
 	FDataValidationContext& InContext,
-	TMap<FTopLevelAssetPath, FValidatorStatistics>* ValidatorStatistics) const
+	TMap<FTopLevelAssetPath, FValidatorStatistics>* ValidatorStatistics,
+	FSlowTask* InCancellationSlowTask) const
 {
 	EDataValidationResult Result = EDataValidationResult::NotValidated;
 	UE_LOG_CONTEXT("AssetBeingValidated", InAssetData.GetSoftObjectPath());
@@ -662,8 +678,20 @@ EDataValidationResult UEditorValidatorSubsystem::ValidateObjectInternal(
 			return Result;
 		}
 		
-		ForEachEnabledValidator([InObject, &InAssetData, &InContext, &Result, ValidatorStatistics](UEditorValidatorBase* Validator)
+		ForEachEnabledValidator([InObject, &InAssetData, &InContext, &Result, ValidatorStatistics, InCancellationSlowTask](UEditorValidatorBase* Validator)
 		{
+			// Pump Slate between validators so the cancel button on a parent slow-task dialog stays
+			// interactive during long-running validation (e.g. an Engine MaterialFunction with
+			// thousands of dependents).
+			if (InCancellationSlowTask != nullptr)
+			{
+				FPlatformMisc::PumpMessagesForSlowTask();
+				if (InCancellationSlowTask->ShouldCancel())
+				{
+					return false;
+				}
+			}
+
 			UE_LOGF(LogContentValidation, Verbose, "Validating '%ls' with '%ls'...", *InObject->GetPathName(), *Validator->GetClass()->GetName());
 			GInitRunaway(); // Reset runaway counter, as ValidateLoadedAsset may be implemented in a BP and could overflow the runaway count due to being called in a loop
 
@@ -747,7 +775,7 @@ EDataValidationResult UEditorValidatorSubsystem::ValidateAssetsInternal(
 	FScopedSlowTask SlowTask(AssetDataList.Num(), LOCTEXT("DataValidation.ValidateAssetsTask", "Validating Assets"));
 	if (!InSettings.bSilent)
 	{
-		SlowTask.MakeDialog();
+		SlowTask.MakeDialog(/*bShowCancelButton=*/true);
 	}
 	
 	UE_LOGF(LogContentValidation, Log, "Enabled validators:");
@@ -755,7 +783,16 @@ EDataValidationResult UEditorValidatorSubsystem::ValidateAssetsInternal(
 	{
 		UE_LOGF(LogContentValidation, Log, "\t%ls", *Validator->GetClass()->GetClassPathName().ToString());
 		return true;
-	});
+	}, /*bShowProgress=*/!InSettings.bSilent); // UE 5.9
+
+	// If the validator-load slow task above was cancelled, bail before doing any validation work.
+	// Running with a partial validator set could produce false-positive "valid" results.
+	if (bLastValidatorLoadCancelled)
+	{
+		OutResults.bWasCancelled = true;
+		DataValidationLog.Info(LOCTEXT("DataValidation.CancelledDuringValidatorLoad", "Validation cancelled by user during validator load."));
+		return EDataValidationResult::NotValidated;
+	}
 	
 	// Broadcast the Editor event before we start validating. This lets other systems (such as Sequencer) restore the state
 	// of the level to what is actually saved on disk before performing validation.
@@ -870,9 +907,16 @@ EDataValidationResult UEditorValidatorSubsystem::ValidateAssetsInternal(
 	{
 		const FAssetData& Data = *Asset.Data;
 
-		if (!InSettings.bSilent)
+		// Slow tasks stack, so EnterProgressFrame and ShouldCancel are meaningful even when bSilent
+		// suppresses our own dialog - we may be reporting progress into an outer slow task that does
+		// have a cancel button.
+		SlowTask.EnterProgressFrame(1.0f, FText::Format(LOCTEXT("DataValidation.ValidatingFilename", "Validating {0}"), FText::FromString(IAssetTools::Get().GetUserFacingFullName(Data))));
+
+		if (SlowTask.ShouldCancel())
 		{
-			SlowTask.EnterProgressFrame(1.0f, FText::Format(LOCTEXT("DataValidation.ValidatingFilename", "Validating {0}"), FText::FromString(IAssetTools::Get().GetUserFacingFullName(Data))));
+			OutResults.bWasCancelled = true;
+			DataValidationLog.Info(LOCTEXT("DataValidation.CancelledByUser", "Validation cancelled by user."));
+			break;
 		}
 
 		DataValidationLog.Info()
@@ -885,16 +929,6 @@ EDataValidationResult UEditorValidatorSubsystem::ValidateAssetsInternal(
 		if (const TArray<FAssetData>* ValidationExternalObjectsPtr = AssetsToExternalObjects.Find(Data))
 		{
 			ValidationExternalObjects = *ValidationExternalObjectsPtr;
-		}
-
-		// This asset is about to be validated, so remove it from the latent save validation list
-		if (SavedPackagesToValidate.Num() > 0)
-		{
-			SavedPackagesToValidate.Remove(Data.PackageName);
-			for (const FAssetData& ExternalObject : ValidationExternalObjects)
-			{
-				SavedPackagesToValidate.Remove(ExternalObject.PackageName);
-			}
 		}
 
 		bool bWasLoadedForValidation = !Asset.bWasAlreadyLoaded;
@@ -952,8 +986,8 @@ EDataValidationResult UEditorValidatorSubsystem::ValidateAssetsInternal(
 			UE::DataValidation::FScopedLoadExternalObjects ExternalObjectsLoader(LoadedAsset, ValidationContext, bLoadExternalObjects);
 
 			UE::DataValidation::FScopedLogMessageGatherer LogGatherer(InSettings.bCaptureLogsDuringValidation);
-			AssetResult = ValidateObjectInternal(Data, LoadedAsset, ValidationContext, &OutResults.ValidatorStatistics);
-			
+			AssetResult = ValidateObjectInternal(Data, LoadedAsset, ValidationContext, &OutResults.ValidatorStatistics, &SlowTask);
+
 			// Associate any UE_LOG errors with this asset in the message log
 			TArray<FString> Warnings;
 			TArray<FString> Errors;
@@ -996,7 +1030,19 @@ EDataValidationResult UEditorValidatorSubsystem::ValidateAssetsInternal(
 		}
 
 		++OutResults.NumChecked;
-		
+
+		// This asset has now been validated (or skipped past validation), so remove it from the latent save
+		// validation list. Moved here from before the load step so cancel mid-loop doesn't silently revoke
+		// a future save's revalidation entitlement for an asset that was never actually validated.
+		if (SavedPackagesToValidate.Num() > 0)
+		{
+			SavedPackagesToValidate.Remove(Data.PackageName);
+			for (const FAssetData& ExternalObject : ValidationExternalObjects)
+			{
+				SavedPackagesToValidate.Remove(ExternalObject.PackageName);
+			}
+		}
+
 		// Don't add more messages to ValidationContext after this point because we will no longer add them to the message log 
 		UE::DataValidation::AddAssetValidationMessages(Data, DataValidationLog, ValidationContext);
 
@@ -1134,7 +1180,10 @@ void UEditorValidatorSubsystem::LogAssetValidationSummary(FMessageLog& DataValid
 		DataValidationLog.Info()->AddToken(FTextToken::Create(FText::Format(LOCTEXT("DataValidation.SuccessOrFailure", "Data validation {Result}."), Arguments)));
 		DataValidationLog.Info()->AddToken(FTextToken::Create(FText::Format(LOCTEXT("DataValidation.ResultsSummary", "Files Checked: {NumChecked}, Passed: {NumValid}, Failed: {NumInvalid}, Skipped: {NumSkipped}, Unable to validate: {NumUnableToValidate}"), Arguments)));
 
-		DataValidationLog.Open(EMessageSeverity::Info, true);
+		if (!InSettings.bSilent)
+		{
+			DataValidationLog.Open(EMessageSeverity::Info, true);
+		}
 	}
 }
 
@@ -1182,6 +1231,15 @@ void UEditorValidatorSubsystem::ValidateOnSave(TArray<FAssetData> AssetDataList,
 void UEditorValidatorSubsystem::ValidateSavedPackage(FName PackageName, bool bProceduralSave)
 {
 	if (!ShouldValidateOnSave(bProceduralSave))
+	{
+		return;
+	}
+
+	// Automation tests mount fixture content under the automation transient dir. Those mounts are
+	// not covered by any asset reference domain, so validating them only produces spurious failures.
+	FString PackageFilename;
+	if (FPackageName::TryConvertLongPackageNameToFilename(PackageName.ToString(), PackageFilename)
+		&& FPaths::IsUnderDirectory(PackageFilename, FPaths::AutomationTransientDir()))
 	{
 		return;
 	}
@@ -1239,6 +1297,15 @@ void UEditorValidatorSubsystem::ValidateChangelistPreSubmit(
 	FSourceControlChangelistPtr InChangelist,
 	FSourceControlValidationDelegateResult& OutResult) const
 {
+	// UE 5.9: the stock pre-submit delegate keeps 5.8's non-silent behaviour unless the caller asks for silence
+	ValidateChangelistForSubmit(InChangelist, OutResult.bSilent, OutResult);
+}
+
+void UEditorValidatorSubsystem::ValidateChangelistForSubmit(
+	FSourceControlChangelistPtr InChangelist,
+	bool bSilent,
+	FSourceControlValidationDelegateResult& OutResult) const
+{
 	check(InChangelist.IsValid());
 
 	// Create temporary changelist object to do most of the heavy lifting
@@ -1249,13 +1316,18 @@ void UEditorValidatorSubsystem::ValidateChangelistPreSubmit(
 	Settings.ValidationUsecase = EDataValidationUsecase::PreSubmit;
 	Settings.bLoadAssetsForValidation = GetDefault<UDataValidationSettings>()->bLoadAssetsWhenValidatingChangelists;
 	Settings.MessageLogPageTitle = UE::DataValidation::MakeTimestampedMessageLogPageTitle(FText::Format(LOCTEXT("MessageLogPageTitle.ValidateChangelist", "Changelist Validation: {0}"), FText::FromString(InChangelist->GetIdentifier())));
-	Settings.ShowMessageLogSeverity = { EMessageSeverity::Warning };
+	if (bSilent)
+	{
+		// The settings default to opening the message log on warnings; a silent caller consumes OutResult instead.
+		Settings.ShowMessageLogSeverity.Reset();
+	}
+	Settings.bSilent = bSilent;
 	Settings.bCollectPerAssetDetails = true;
 	Settings.bShowIfNoFailures = false;
 
 	FValidateAssetsResults Results;
 	OutResult.Result = ValidateChangelist(Changelist, Settings, Results);
-	
+
 	for (const TPair<FString, FValidateAssetsDetails>& Pair : Results.AssetsDetails)
 	{
 		const FValidateAssetsDetails& Details = Pair.Value;
@@ -1349,8 +1421,17 @@ EDataValidationResult UEditorValidatorSubsystem::ValidateChangelistsInternal(
 
 	if (AssetRegistry.IsLoadingAssets())
 	{
-		UE_CLOGF(FApp::IsUnattended(), LogContentValidation, Fatal, "Unable to perform unattended content validation while asset registry scan is in progress. Callers just wait for asset registry scan to complete.");
-		FMessageDialog::Open(EAppMsgType::Ok, LOCTEXT("DataValidation.UnableToValidate_PendingAssetRegistry", "Unable to validate changelist while asset registry scan is in progress. Wait until asset discovery is complete."));
+		// UE 5.9: a silent (script/toolset) validation returns NotValidated below instead of a fatal error
+		UE_CLOGF(FApp::IsUnattended() && !Settings.bSilent, LogContentValidation, Fatal, "Unable to perform unattended content validation while asset registry scan is in progress. Callers just wait for asset registry scan to complete.");
+		const FText PendingAssetRegistryMessage = LOCTEXT("DataValidation.UnableToValidate_PendingAssetRegistry", "Unable to validate changelist while asset registry scan is in progress. Wait until asset discovery is complete.");
+		if (Settings.bSilent)
+		{
+			UE_LOGF(LogContentValidation, Warning, "%ls", *PendingAssetRegistryMessage.ToString());
+		}
+		else
+		{
+			FMessageDialog::Open(EAppMsgType::Ok, PendingAssetRegistryMessage);
+		}
 		return EDataValidationResult::NotValidated;
 	}
 
@@ -1487,8 +1568,8 @@ void UEditorValidatorSubsystem::GatherAssetsToValidateFromChangelist(
 			Stats.AssetsAddedForValidation += NumAssetsAdded;
 		}
 		return true;
-	});
-	
+	}, /*bShowProgress*/ !Settings.bSilent);
+
 	if (Settings.bValidateReferencersOfDeletedAssets)
 	{
 		// Associate these with the validation subsystem base class - key type may need to change if we add more features here and want a breakdown
@@ -1584,13 +1665,16 @@ void UEditorValidatorSubsystem::OnAssetsAddedOrRemoved(TConstArrayView<FAssetDat
 	}
 }
 
-void UEditorValidatorSubsystem::UpdateValidators() const
+void UEditorValidatorSubsystem::UpdateValidators(bool bShowProgress) const
 {
-	const_cast<UEditorValidatorSubsystem*>(this)->UpdateValidators();
+	const_cast<UEditorValidatorSubsystem*>(this)->UpdateValidators(bShowProgress);
 }
 
-void UEditorValidatorSubsystem::UpdateValidators()
+void UEditorValidatorSubsystem::UpdateValidators(bool bShowProgress)
 {
+	// Reset the cancel flag so a cancel from the previous run cannot leak into this one and abort it spuriously.
+	bLastValidatorLoadCancelled = false;
+
 	UE_CLOGF(!bHasRegisteredNativeValidators, LogContentValidation, Warning, "UpdateValidators request made before RegisterNativeValidators. Native validators may be missing!");
 	UE_CLOGF(!bHasRegisteredBlueprintValidators, LogContentValidation, Warning, "UpdateValidators request made before RegisterBlueprintValidators. Blueprint validators may be missing!");
 
@@ -1644,9 +1728,19 @@ void UEditorValidatorSubsystem::UpdateValidators()
 	if (ValidatorClassesPendingLoad.Num() > 0)
 	{
 		FScopedSlowTask SlowTask(ValidatorClassesPendingLoad.Num(), LOCTEXT("DataValidation.LoadingValidatorsTask", "Loading validators..."));
-		SlowTask.MakeDialog();
+		if (bShowProgress) // UE 5.9: a silent validation shows no dialog
+		{
+			SlowTask.MakeDialog(/*bShowCancelButton=*/true);
+		}
 		for (const FTopLevelAssetPath& ValidatorClassPendingLoad : ValidatorClassesPendingLoad)
 		{
+			if (SlowTask.ShouldCancel())
+			{
+				// User cancelled validator loading. Don't run with a partial validator set; validation entry
+				// points read bLastValidatorLoadCancelled and bail with FValidateAssetsResults::bWasCancelled.
+				bLastValidatorLoadCancelled = true;
+				break;
+			}
 			SlowTask.EnterProgressFrame(1.0f);
 			if (TObjectPtr<UEditorValidatorBase>* ValidatorInstance = Validators.Find(ValidatorClassPendingLoad);
 				ensure(ValidatorInstance))

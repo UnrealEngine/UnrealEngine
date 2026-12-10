@@ -1,38 +1,46 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
 #include "Interfaces/IAssetProcessor.h"
+#include "Interfaces/IEmbeddingProvider.h"
 
 #include "Serialization/MemoryHasher.h"
 #include "Templates/SharedPointer.h"
 
 class FJsonObject;
+class FObjectThumbnail;
+class UObject;
 struct FAssetData;
 
 namespace UE::SemanticSearch
 {
 
 /**
- * Reusable base class for asset processors that operate via on-disk thumbnails.
- *
- * Derived classes must:
- *  - Implement GetProcessSubBucketName() tell the system where to store the derived
- *  - Implement GetMetadata(InAsset) to supply structured per-asset metadata.
- *
- * Derived classes may optionally override GetRevision() to bump cached data if they their implementation details.
+ * Load the on-disk cached package thumbnail for an asset and pack it as an FAssetMedia
+ * (compressed bytes + MIME type).
  */
-class SEMANTICSEARCH_API FThumbnailBaseAssetProcessor : public IAssetProcessor
+SEMANTICSEARCH_API bool LoadPackageThumbnail(const FAssetData& AssetData, FAssetMedia& OutMedia, FString& OutError);
+
+/**
+ * Reusable base class for asset processors that operate via on-disk thumbnails.
+ */
+class FThumbnailBaseAssetProcessor : public IAssetProcessor
 {
 public:
-	/** Returns structured metadata for the asset. Called from GenerateCaptionRequest. */
-	virtual TSharedPtr<FJsonObject> GetMetadata(const TSharedRef<const FAssetData>& InAsset) const = 0;
+	virtual bool SupportsSlowPath() const override { return true; }
+	virtual void GenerateCaptionRequest(const TSharedRef<const FAssetData>& InAsset, bool bUseSlowPath, DerivedData::FRequestOwner& RequestOwner, FOnRequestComplete OnRequestComplete) const override;
 
-	/** Bump this to invalidate previously cached derived data. */
-	virtual int32 GetRevision() const { return 1; }
-
-	virtual bool GenerateAssetHash(const FAssetData& Asset, FMemoryHasherBlake3& InHasher) const override;
-	virtual void GenerateCaptionRequest(const TSharedRef<const FAssetData>& InAsset, bool bCanDisruptUser, DerivedData::FRequestOwner& RequestOwner, FOnRequestComplete OnRequestComplete) const override;
+protected:
+	/**
+	 * Hook for derived classes to perform asset-class-specific preparation before the slow-path render.
+	 * The default no-op is sufficient for assets whose thumbnail render only depends on
+	 * FAssetCompilingManager-driven async work. Blueprints override this to drive UBP compilation.
+	 *
+	 * Always called on the game thread inside the slow-path branch.
+	 */
+	virtual void PrepareAssetForSlowPathRender(UObject* Asset) const {}
 };
 
 }

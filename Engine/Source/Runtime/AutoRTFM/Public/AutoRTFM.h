@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -85,26 +86,6 @@ enum class ETransactionResult
 
 	// The transaction aborted because of an explicit call to CascadingAbortTransaction.
 	AbortedByCascadingAbort = autortfm_transaction_aborted_by_cascading_abort,
-
-	// A transaction was rejected because a new transaction nest was attempted
-	// after a cascading abort or cascading retry.
-	RejectedTransactDuringUnwind = autortfm_transaction_rejected_during_unwind,
-
-	// A transaction was rejected because a new transaction nest was attempted
-	// (via OnCommit) while the current transaction was being committed.
-	RejectedTransactDuringCommit = autortfm_transaction_rejected_during_commit,
-
-	// A transaction was rejected because a new transaction nest was attempted
-	// (via OnAbort) while the current transaction was being aborted.
-	RejectedTransactDuringAbort = autortfm_transaction_rejected_during_abort,
-
-	// A transaction was rejected because a new transaction nest was attempted
-	// (via OnRetry) while the current transaction was being retried.
-	RejectedTransactDuringRetry = autortfm_transaction_rejected_during_retry,
-
-	// A transaction was rejected because a new transaction nest was attempted
-	// (via OnComplete) while the current transaction was being retried.
-	RejectedTransactDuringCompletion = autortfm_transaction_rejected_during_complete,
 };
 
 // Returns true if the given ETransactionResult represents a transaction that
@@ -120,11 +101,6 @@ inline bool HasAborted(ETransactionResult State)
 		case ETransactionResult::AbortedByRequest:
 		case ETransactionResult::AbortedByLanguage:
 		case ETransactionResult::AbortedByCascadingAbort:
-		case ETransactionResult::RejectedTransactDuringUnwind:
-		case ETransactionResult::RejectedTransactDuringCommit:
-		case ETransactionResult::RejectedTransactDuringAbort:
-		case ETransactionResult::RejectedTransactDuringRetry:
-		case ETransactionResult::RejectedTransactDuringCompletion:
 			break;
 	}
 	return true;
@@ -313,19 +289,17 @@ private:
 #if UE_AUTORTFM
 namespace ForTheRuntime
 {
-UE_AUTORTFM_API void OnCommitInternal(TTask<void()>&& Work);
-UE_AUTORTFM_API void OnPreAbortInternal(TTask<void()>&& Work);
-UE_AUTORTFM_API void OnAbortInternal(TTask<void()>&& Work);
-UE_AUTORTFM_API void OnCompleteInternal(TTask<void()>&& Work);
-UE_AUTORTFM_API void OnRetryInternal(TTask<void()>&& Work);
-UE_AUTORTFM_API void PushOnCommitHandlerInternal(const void* Key, TTask<void()>&& Work);
-UE_AUTORTFM_API void PopOnCommitHandlerInternal(const void* Key);
-UE_AUTORTFM_API void PopAllOnCommitHandlersInternal(const void* Key);
-UE_AUTORTFM_API void PushOnAbortHandlerInternal(const void* Key, TTask<void()>&& Work);
-UE_AUTORTFM_API void PopOnAbortHandlerInternal(const void* Key);
-UE_AUTORTFM_API void PopAllOnAbortHandlersInternal(const void* Key);
-UE_AUTORTFM_API void RegisterOnCommitFromTheOpen(TTask<void()>&& Work);
-UE_AUTORTFM_API void RegisterOnAbortFromTheOpen(TTask<void()>&& Work);
+[[clang::autortfm(autortfm_mode_internal)]] UE_AUTORTFM_API void OnCommitInternal(TTask<void()>&& Work);
+[[clang::autortfm(autortfm_mode_internal)]] UE_AUTORTFM_API void OnPreAbortInternal(TTask<void()>&& Work);
+[[clang::autortfm(autortfm_mode_internal)]] UE_AUTORTFM_API void OnAbortInternal(TTask<void()>&& Work);
+[[clang::autortfm(autortfm_mode_internal)]] UE_AUTORTFM_API void OnCompleteInternal(TTask<void()>&& Work);
+[[clang::autortfm(autortfm_mode_internal)]] UE_AUTORTFM_API void OnRetryInternal(TTask<void()>&& Work);
+[[clang::autortfm(autortfm_mode_internal)]] UE_AUTORTFM_API void PushOnCommitHandlerInternal(const void* Key, TTask<void()>&& Work);
+[[clang::autortfm(autortfm_mode_internal)]] UE_AUTORTFM_API void PopOnCommitHandlerInternal(const void* Key);
+[[clang::autortfm(autortfm_mode_internal)]] UE_AUTORTFM_API void PopAllOnCommitHandlersInternal(const void* Key);
+[[clang::autortfm(autortfm_mode_internal)]] UE_AUTORTFM_API void PushOnAbortHandlerInternal(const void* Key, TTask<void()>&& Work);
+[[clang::autortfm(autortfm_mode_internal)]] UE_AUTORTFM_API void PopOnAbortHandlerInternal(const void* Key);
+[[clang::autortfm(autortfm_mode_internal)]] UE_AUTORTFM_API void PopAllOnAbortHandlersInternal(const void* Key);
 UE_AUTORTFM_API void RedirectedLoad(
 	uint32_t AddressSpace, void* DestPointer, uint64_t Size, uint64_t SourceAddress, bool bWillWriteHint);
 UE_AUTORTFM_API void RedirectedLoad8(uint32_t AddressSpace, void* DestPointer, uint64_t SourceAddress, bool bWillWriteHint);
@@ -391,7 +365,7 @@ UE_AUTORTFM_CRITICAL_INLINE void Shutdown() {}
 // transactional code is in a closed nest; the only way to be in an open nest is to request it
 // via `Open`. This function is handled specially in the compiler and will be constant folded
 // as true in closed code, and false in open code.
-UE_AUTORTFM_CRITICAL_INLINE_ALWAYS bool IsClosed()
+UE_AUTORTFM_INLINED_QUERY UE_AUTORTFM_CRITICAL_INLINE_ALWAYS bool IsClosed()
 {
 	return autortfm_is_closed();
 }
@@ -399,7 +373,7 @@ UE_AUTORTFM_CRITICAL_INLINE_ALWAYS bool IsClosed()
 // Returns the current AutoRTFM context status.
 // Note: autortfm_get_context_status() is handled specially in the compiler and
 // will be constant folded as EContextStatus::OnTrack when called in the closed.
-UE_AUTORTFM_CRITICAL_INLINE EContextStatus ContextStatus()
+UE_AUTORTFM_INLINED_QUERY UE_AUTORTFM_CRITICAL_INLINE EContextStatus ContextStatus()
 {
 	return static_cast<EContextStatus>(autortfm_get_context_status());
 }
@@ -407,35 +381,35 @@ UE_AUTORTFM_CRITICAL_INLINE EContextStatus ContextStatus()
 // Returns true if we are currently running in a transaction, and outside of an
 // on-commit, on-abort, on-retry or on-complete handler.
 // This will constant folded by the compiler to true when called in the closed.
-UE_AUTORTFM_CRITICAL_INLINE_ALWAYS bool IsTransactional()
+UE_AUTORTFM_INLINED_QUERY UE_AUTORTFM_CRITICAL_INLINE_ALWAYS bool IsTransactional()
 {
 	return autortfm_is_context_status(autortfm_status_on_track);
 }
 
 // Returns true if we are currently outside of transactional code - i.e. the
 // transaction stack is empty, or called from a non-transactional thread.
-UE_AUTORTFM_CRITICAL_INLINE_ALWAYS bool IsIdle()
+UE_AUTORTFM_INLINED_QUERY UE_AUTORTFM_CRITICAL_INLINE_ALWAYS bool IsIdle()
 {
 	return autortfm_is_context_status(autortfm_status_idle);
 }
 
 // Returns true if we are currently committing a transaction.
 // This will return true when inside an on-commit handler.
-UE_AUTORTFM_CRITICAL_INLINE_ALWAYS bool IsCommitting()
+UE_AUTORTFM_INLINED_QUERY UE_AUTORTFM_CRITICAL_INLINE_ALWAYS bool IsCommitting()
 {
 	return autortfm_is_context_status(autortfm_status_committing);
 }
 
 // Returns true if we are currently aborting a transaction.
 // This will return true when inside an on-abort handler.
-UE_AUTORTFM_CRITICAL_INLINE_ALWAYS bool IsAborting()
+UE_AUTORTFM_INLINED_QUERY UE_AUTORTFM_CRITICAL_INLINE_ALWAYS bool IsAborting()
 {
 	return autortfm_is_context_status(autortfm_status_aborting);
 }
 
 // Returns true if we are currently retrying a transaction.
 // This will return true when inside an on-retry handler.
-UE_AUTORTFM_CRITICAL_INLINE_ALWAYS bool IsRetrying()
+UE_AUTORTFM_INLINED_QUERY UE_AUTORTFM_CRITICAL_INLINE_ALWAYS bool IsRetrying()
 {
 	return autortfm_is_context_status(autortfm_status_retrying);
 }
@@ -502,7 +476,7 @@ UE_AUTORTFM_CRITICAL_INLINE ETransactionResult Transact(AUTORTFM_IMPLICIT_ENABLE
 // be compiled with the AutoRTFM instrumentation of functions if the only
 // thing that's being invoked is a function in the open.
 template <typename FunctorType>
-UE_AUTORTFM_CRITICAL_INLINE ETransactionResult TransactThenOpen(const FunctorType& Functor)
+UE_AUTORTFM_CRITICAL_INLINE ETransactionResult TransactThenOpen(AUTORTFM_IMPLICIT_DISABLE const FunctorType& Functor)
 {
 	ETransactionResult Result = static_cast<ETransactionResult>(
 		autortfm_transact_then_open(&AutoRTFMFunctorInvoker<FunctorType>, const_cast<void*>(static_cast<const void*>(&Functor))));
@@ -743,16 +717,33 @@ template <typename FunctorType>
 #endif
 }
 
+// The behavior of OnCommit, OnAbort, OnComplete, OnRetry, and the
+// Push/PopOnCommitHandler / Push/PopOnAbortHandler family when called from
+// open code. The exact effect varies by API - see each function's description
+// for the default and SameAsClosed behaviors.
+enum class EOpenBehavior
+{
+	// See the function's description for default behavior when called from open code.
+	Default,
+	// See the function's description for behavior when called from open code with
+	// SameAsClosed - the work is registered with the active transaction as if the
+	// call had been made from closed code.
+	SameAsClosed,
+};
+
 #if UE_AUTORTFM
 // Have some work happen when this transaction commits.
-// In a nested transaction, the work is deferred until the outermost nest is committed;
-// at that point, the worklist is run in FIFO order.
-// If this is called outside a transaction or from an open nest, then the work
-// happens immediately.
-template <typename FunctorType>
+// In a nested transaction, the work is deferred until the outermost nest is
+// committed; at that point, the worklist is run in FIFO order.
+// When called from open code:
+//   - With OpenBehavior::Default: the work is run immediately.
+//   - With OpenBehavior::SameAsClosed: if there is an active transaction in
+//     the on-track state, the work is deferred until commit. Otherwise the
+//     work is run immediately.
+template <EOpenBehavior OpenBehavior = EOpenBehavior::Default, typename FunctorType>
 UE_AUTORTFM_CRITICAL_INLINE void OnCommit(AUTORTFM_IMPLICIT_DISABLE FunctorType&& Work)
 {
-	if (autortfm_is_closed())
+	if (autortfm_is_closed() || (OpenBehavior == EOpenBehavior::SameAsClosed && IsTransactional()))
 	{
 		ForTheRuntime::OnCommitInternal(std::forward<FunctorType>(Work));
 	}
@@ -762,7 +753,7 @@ UE_AUTORTFM_CRITICAL_INLINE void OnCommit(AUTORTFM_IMPLICIT_DISABLE FunctorType&
 	}
 }
 #else
-template <typename FunctorType>
+template <EOpenBehavior OpenBehavior = EOpenBehavior::Default, typename FunctorType>
 UE_AUTORTFM_CRITICAL_INLINE void OnCommit(FunctorType&& Work)
 {
 	Work();
@@ -772,17 +763,21 @@ UE_AUTORTFM_CRITICAL_INLINE void OnCommit(FunctorType&& Work)
 #if UE_AUTORTFM
 // Have some work happen when this transaction aborts (before memory rollback).
 // If an abort occurs, the work list is run in LIFO order.
-// If this is called outside a transaction or from an open nest then the work is ignored.
-template <typename FunctorType>
+// When called from open code:
+//   - With OpenBehavior::Default: the work is ignored.
+//   - With OpenBehavior::SameAsClosed: if there is an active transaction in
+//     the on-track state, the work is deferred and will run on abort.
+//     Otherwise the work is ignored.
+template <EOpenBehavior OpenBehavior = EOpenBehavior::Default, typename FunctorType>
 UE_AUTORTFM_CRITICAL_INLINE void OnPreAbort(AUTORTFM_IMPLICIT_DISABLE FunctorType&& Work)
 {
-	if (autortfm_is_closed())
+	if (autortfm_is_closed() || (OpenBehavior == EOpenBehavior::SameAsClosed && IsTransactional()))
 	{
 		ForTheRuntime::OnPreAbortInternal(std::forward<FunctorType>(Work));
 	}
 }
 #else
-template <typename FunctorType>
+template <EOpenBehavior OpenBehavior = EOpenBehavior::Default, typename FunctorType>
 UE_AUTORTFM_CRITICAL_INLINE void OnPreAbort(FunctorType&&)
 {
 }
@@ -791,17 +786,21 @@ UE_AUTORTFM_CRITICAL_INLINE void OnPreAbort(FunctorType&&)
 #if UE_AUTORTFM
 // Have some work happen when this transaction aborts (after memory rollback).
 // If an abort occurs, the work list is run in LIFO order.
-// If this is called outside a transaction or from an open nest then the work is ignored.
-template <typename FunctorType>
+// When called from open code:
+//   - With OpenBehavior::Default: the work is ignored.
+//   - With OpenBehavior::SameAsClosed: if there is an active transaction in
+//     the on-track state, the work is deferred and will run on abort.
+//     Otherwise the work is ignored.
+template <EOpenBehavior OpenBehavior = EOpenBehavior::Default, typename FunctorType>
 UE_AUTORTFM_CRITICAL_INLINE void OnAbort(AUTORTFM_IMPLICIT_DISABLE FunctorType&& Work)
 {
-	if (autortfm_is_closed())
+	if (autortfm_is_closed() || (OpenBehavior == EOpenBehavior::SameAsClosed && IsTransactional()))
 	{
 		ForTheRuntime::OnAbortInternal(std::forward<FunctorType>(Work));
 	}
 }
 #else
-template <typename FunctorType>
+template <EOpenBehavior OpenBehavior = EOpenBehavior::Default, typename FunctorType>
 UE_AUTORTFM_CRITICAL_INLINE void OnAbort(FunctorType&&)
 {
 }
@@ -812,17 +811,21 @@ UE_AUTORTFM_CRITICAL_INLINE void OnAbort(FunctorType&&)
 // after all other OnCommit() or OnAbort() tasks are run, and after any retries
 // of the outermost transaction.
 // The worklist is run in FIFO order.
-// If this is called outside a transaction or from an open nest, then the work is ignored.
-template <typename FunctorType>
+// When called from open code:
+//   - With OpenBehavior::Default: the work is ignored.
+//   - With OpenBehavior::SameAsClosed: if there is an active transaction in
+//     the on-track state, the work is deferred until completion. Otherwise
+//     the work is ignored.
+template <EOpenBehavior OpenBehavior = EOpenBehavior::Default, typename FunctorType>
 UE_AUTORTFM_CRITICAL_INLINE void OnComplete(AUTORTFM_IMPLICIT_DISABLE FunctorType&& Work)
 {
-	if (autortfm_is_closed())
+	if (autortfm_is_closed() || (OpenBehavior == EOpenBehavior::SameAsClosed && IsTransactional()))
 	{
 		ForTheRuntime::OnCompleteInternal(std::forward<FunctorType>(Work));
 	}
 }
 #else
-template <typename FunctorType>
+template <EOpenBehavior OpenBehavior = EOpenBehavior::Default, typename FunctorType>
 UE_AUTORTFM_CRITICAL_INLINE void OnComplete(FunctorType&&)
 {
 }
@@ -832,17 +835,21 @@ UE_AUTORTFM_CRITICAL_INLINE void OnComplete(FunctorType&&)
 // Enqueues a task to run after the outermost transaction retries due to
 // CascadingRetryTransaction(), after all other OnAbort() tasks are run.
 // The worklist is run in FIFO order.
-// If this is called outside a transaction or from an open nest, then the work is ignored.
-template <typename FunctorType>
+// When called from open code:
+//   - With OpenBehavior::Default: the work is ignored.
+//   - With OpenBehavior::SameAsClosed: if there is an active transaction in
+//     the on-track state, the work is deferred until retry. Otherwise the
+//     work is ignored.
+template <EOpenBehavior OpenBehavior = EOpenBehavior::Default, typename FunctorType>
 UE_AUTORTFM_CRITICAL_INLINE void OnRetry(AUTORTFM_IMPLICIT_DISABLE FunctorType&& Work)
 {
-	if (autortfm_is_closed())
+	if (autortfm_is_closed() || (OpenBehavior == EOpenBehavior::SameAsClosed && IsTransactional()))
 	{
 		ForTheRuntime::OnRetryInternal(std::forward<FunctorType>(Work));
 	}
 }
 #else
-template <typename FunctorType>
+template <EOpenBehavior OpenBehavior = EOpenBehavior::Default, typename FunctorType>
 UE_AUTORTFM_CRITICAL_INLINE void OnRetry(FunctorType&&)
 {
 }
@@ -853,51 +860,69 @@ UE_AUTORTFM_CRITICAL_INLINE void OnRetry(FunctorType&&)
 // the handler can be unregistered (see `PopOnCommitHandler`). This is useful
 // for scoped mutations that need an abort handler present unless execution
 // reaches the end of the relevant scope.
-template <typename FunctorType>
+// When called from open code:
+//   - With OpenBehavior::Default: the work is ignored.
+//   - With OpenBehavior::SameAsClosed: if there is an active transaction in
+//     the on-track state, the handler is registered. Otherwise the work is
+//     ignored.
+template <EOpenBehavior OpenBehavior = EOpenBehavior::Default, typename FunctorType>
 UE_AUTORTFM_CRITICAL_INLINE void PushOnCommitHandler(const void* Key, AUTORTFM_IMPLICIT_DISABLE FunctorType&& Work)
 {
-	if (autortfm_is_closed())
+	if (autortfm_is_closed() || (OpenBehavior == EOpenBehavior::SameAsClosed && IsTransactional()))
 	{
 		ForTheRuntime::PushOnCommitHandlerInternal(Key, std::forward<FunctorType>(Work));
 	}
 }
 #else
-// Register a handler for transaction commit. Takes a key parameter so that
-// the handler can be unregistered (see `PopOnCommitHandler`). This is useful
-// for scoped mutations that need an abort handler present unless execution
-// reaches the end of the relevant scope.
-template <typename FunctorType>
+template <EOpenBehavior OpenBehavior = EOpenBehavior::Default, typename FunctorType>
 UE_AUTORTFM_CRITICAL_INLINE void PushOnCommitHandler(const void*, AUTORTFM_IMPLICIT_DISABLE FunctorType&&)
 {
 }
 #endif
 
 #if UE_AUTORTFM
-// Unregister the most recently pushed handler (via `PushOnCommitHandler`) for the given key.
+// Unregister the most recently pushed handler (via `PushOnCommitHandler`) for
+// the given key.
+// When called from open code:
+//   - With OpenBehavior::Default: the call is ignored.
+//   - With OpenBehavior::SameAsClosed: if there is an active transaction in
+//     the on-track state, the most recent matching handler is unregistered.
+//     Otherwise the call is ignored.
+template <EOpenBehavior OpenBehavior = EOpenBehavior::Default>
 UE_AUTORTFM_CRITICAL_INLINE void PopOnCommitHandler(const void* Key)
 {
-	if (autortfm_is_closed())
+	if (autortfm_is_closed() || (OpenBehavior == EOpenBehavior::SameAsClosed && IsTransactional()))
 	{
 		ForTheRuntime::PopOnCommitHandlerInternal(Key);
 	}
 }
 #else
-// Unregister the most recently pushed handler (via `PushOnCommitHandler`) for the given key.
-UE_AUTORTFM_CRITICAL_INLINE void PopOnCommitHandler(const void*) {}
+template <EOpenBehavior OpenBehavior = EOpenBehavior::Default>
+UE_AUTORTFM_CRITICAL_INLINE void PopOnCommitHandler(const void*)
+{
+}
 #endif
 
 #if UE_AUTORTFM
 // Unregister all pushed handlers (via `PushOnCommitHandler`) for the given key.
+// When called from open code:
+//   - With OpenBehavior::Default: the call is ignored.
+//   - With OpenBehavior::SameAsClosed: if there is an active transaction in
+//     the on-track state, all matching handlers are unregistered. Otherwise
+//     the call is ignored.
+template <EOpenBehavior OpenBehavior = EOpenBehavior::Default>
 UE_AUTORTFM_CRITICAL_INLINE void PopAllOnCommitHandlers(const void* Key)
 {
-	if (autortfm_is_closed())
+	if (autortfm_is_closed() || (OpenBehavior == EOpenBehavior::SameAsClosed && IsTransactional()))
 	{
 		ForTheRuntime::PopAllOnCommitHandlersInternal(Key);
 	}
 }
 #else
-// Unregister all pushed handlers (via `PushOnCommitHandler`) for the given key.
-UE_AUTORTFM_CRITICAL_INLINE void PopAllOnCommitHandlers(const void*) {}
+template <EOpenBehavior OpenBehavior = EOpenBehavior::Default>
+UE_AUTORTFM_CRITICAL_INLINE void PopAllOnCommitHandlers(const void*)
+{
+}
 #endif
 
 #if UE_AUTORTFM
@@ -905,36 +930,44 @@ UE_AUTORTFM_CRITICAL_INLINE void PopAllOnCommitHandlers(const void*) {}
 // the handler can be unregistered (see `PopOnAbortHandler`). This is useful
 // for scoped mutations that need an abort handler present unless execution
 // reaches the end of the relevant scope.
-template <typename FunctorType>
+// When called from open code:
+//   - With OpenBehavior::Default: the work is ignored.
+//   - With OpenBehavior::SameAsClosed: if there is an active transaction in
+//     the on-track state, the handler is registered. Otherwise the work is
+//     ignored.
+template <EOpenBehavior OpenBehavior = EOpenBehavior::Default, typename FunctorType>
 UE_AUTORTFM_CRITICAL_INLINE void PushOnAbortHandler(const void* Key, AUTORTFM_IMPLICIT_DISABLE FunctorType&& Work)
 {
-	if (autortfm_is_closed())
+	if (autortfm_is_closed() || (OpenBehavior == EOpenBehavior::SameAsClosed && IsTransactional()))
 	{
 		ForTheRuntime::PushOnAbortHandlerInternal(Key, std::forward<FunctorType>(Work));
 	}
 }
 #else
-// Register a handler for transaction abort. Takes a key parameter so that
-// the handler can be unregistered (see `PopOnAbortHandler`). This is useful
-// for scoped mutations that need an abort handler present unless execution
-// reaches the end of the relevant scope.
-template <typename FunctorType>
+template <EOpenBehavior OpenBehavior = EOpenBehavior::Default, typename FunctorType>
 UE_AUTORTFM_CRITICAL_INLINE void PushOnAbortHandler(const void* Key, FunctorType&&)
 {
 }
 #endif
 
 #if UE_AUTORTFM
-// Unregister the most recently pushed handler (via `PushOnAbortHandler`) for the given key.
+// Unregister the most recently pushed handler (via `PushOnAbortHandler`) for
+// the given key.
+// When called from open code:
+//   - With OpenBehavior::Default: the call is ignored.
+//   - With OpenBehavior::SameAsClosed: if there is an active transaction in
+//     the on-track state, the most recent matching handler is unregistered.
+//     Otherwise the call is ignored.
+template <EOpenBehavior OpenBehavior = EOpenBehavior::Default>
 UE_AUTORTFM_CRITICAL_INLINE void PopOnAbortHandler(const void* Key)
 {
-	if (autortfm_is_closed())
+	if (autortfm_is_closed() || (OpenBehavior == EOpenBehavior::SameAsClosed && IsTransactional()))
 	{
 		ForTheRuntime::PopOnAbortHandlerInternal(Key);
 	}
 }
 #else
-// Unregister the most recently pushed handler (via `PushOnAbortHandler`) for the given key.
+template <EOpenBehavior OpenBehavior = EOpenBehavior::Default>
 UE_AUTORTFM_CRITICAL_INLINE void PopOnAbortHandler(const void* Key)
 {
 	UE_AUTORTFM_UNUSED(Key);
@@ -943,15 +976,21 @@ UE_AUTORTFM_CRITICAL_INLINE void PopOnAbortHandler(const void* Key)
 
 #if UE_AUTORTFM
 // Unregister all pushed handlers (via `PushOnAbortHandler`) for the given key.
+// When called from open code:
+//   - With OpenBehavior::Default: the call is ignored.
+//   - With OpenBehavior::SameAsClosed: if there is an active transaction in
+//     the on-track state, all matching handlers are unregistered. Otherwise
+//     the call is ignored.
+template <EOpenBehavior OpenBehavior = EOpenBehavior::Default>
 UE_AUTORTFM_CRITICAL_INLINE void PopAllOnAbortHandlers(const void* Key)
 {
-	if (autortfm_is_closed())
+	if (autortfm_is_closed() || (OpenBehavior == EOpenBehavior::SameAsClosed && IsTransactional()))
 	{
 		ForTheRuntime::PopAllOnAbortHandlersInternal(Key);
 	}
 }
 #else
-// Unregister all pushed handlers (via `PushOnAbortHandler`) for the given key.
+template <EOpenBehavior OpenBehavior = EOpenBehavior::Default>
 UE_AUTORTFM_CRITICAL_INLINE void PopAllOnAbortHandlers(const void* Key)
 {
 	UE_AUTORTFM_UNUSED(Key);
@@ -1074,7 +1113,7 @@ UE_AUTORTFM_CRITICAL_INLINE void Unreachable(const char* Message = nullptr)
 #endif
 
 // If we are running within a transaction, call `AutoRTFM::Unreachable`.
-UE_AUTORTFM_CRITICAL_INLINE_ALWAYS void UnreachableIfTransactional(const char* Message = nullptr)
+UE_AUTORTFM_INLINED_QUERY UE_AUTORTFM_CRITICAL_INLINE_ALWAYS void UnreachableIfTransactional(const char* Message = nullptr)
 {
 	if (AutoRTFM::IsTransactional())
 	{
@@ -1083,7 +1122,7 @@ UE_AUTORTFM_CRITICAL_INLINE_ALWAYS void UnreachableIfTransactional(const char* M
 }
 
 // If we are running within a closed transaction, call `AutoRTFM::Unreachable`.
-UE_AUTORTFM_CRITICAL_INLINE_ALWAYS void UnreachableIfClosed(const char* Message = nullptr)
+UE_AUTORTFM_INLINED_QUERY UE_AUTORTFM_CRITICAL_INLINE_ALWAYS void UnreachableIfClosed(const char* Message = nullptr)
 {
 	if (AutoRTFM::IsClosed())
 	{
@@ -1311,7 +1350,7 @@ namespace /* must have internal linkage */
 struct FThreadLocalHelper
 {
 	template <typename Type, int Unique>
-	UE_AUTORTFM_ALWAYS_OPEN static Type& Get()
+	AUTORTFM_OPEN static Type& Get()
 	{
 		thread_local Type Data;
 		return Data;

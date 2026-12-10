@@ -1,7 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "RivermaxMediaUtils.h"
 
+#include "Misc/StringBuilder.h"
 #include "RivermaxMediaLog.h"
 #include "RivermaxShaders.h"
 #include "Serialization/CustomVersion.h"
@@ -497,4 +499,123 @@ namespace UE::RivermaxMediaUtils::Private
 		}
 	}
 
+	bool DoStreamsShareEndpoint(const FRivermaxStream& Stream, const FRivermaxStream& OtherStream)
+	{
+		return Stream.Port == OtherStream.Port
+			&& Stream.StreamAddress == OtherStream.StreamAddress
+			&& Stream.InterfaceAddress == OtherStream.InterfaceAddress;
+	}
+
+	TArray<FStreamEndpointToValidate> GatherStreamEndpoints(const FRivermaxVideoStream& VideoStream, const TArray<FRivermaxAncStream>& AncStreams)
+	{
+		TArray<FStreamEndpointToValidate> Endpoints;
+		Endpoints.Reserve(AncStreams.Num() + 1);
+		Endpoints.Add({ &VideoStream, TEXT("the video stream") });
+
+		for (int32 Index = 0; Index < AncStreams.Num(); ++Index)
+		{
+			if (AncStreams[Index].StreamType != ERivermaxAncStreamType::None)
+			{
+				Endpoints.Add({ &AncStreams[Index], FString::Printf(TEXT("ANC stream %d"), Index) });
+			}
+		}
+
+		return Endpoints;
+	}
+
+	bool ValidateStreamEndpoints(TConstArrayView<FStreamEndpointToValidate> Streams, FString& OutFailureReason)
+	{
+		for (int32 Index = 0; Index < Streams.Num(); ++Index)
+		{
+			for (int32 OtherIndex = Index + 1; OtherIndex < Streams.Num(); ++OtherIndex)
+			{
+				if (DoStreamsShareEndpoint(*Streams[Index].Stream, *Streams[OtherIndex].Stream))
+				{
+					const FRivermaxStream& Clashing = *Streams[Index].Stream;
+					OutFailureReason = FString::Printf(TEXT("%s and %s share the same interface (%s), address (%s) and port (%d). Use a distinct address or port."),
+						*Streams[Index].Description, *Streams[OtherIndex].Description,
+						*Clashing.InterfaceAddress, *Clashing.StreamAddress, Clashing.Port);
+					return false;
+				}
+			}
+		}
+
+		return true;
+	}
+
+	/** First port at or above AddedAncStreamPort whose endpoint no other stream uses; the range always contains one. */
+	static int32 FindFreeAncStreamPort(const FRivermaxVideoStream& VideoStream, const TArray<FRivermaxAncStream>& AncStreams, int32 IndexToPlace)
+	{
+		FRivermaxAncStream Candidate = AncStreams[IndexToPlace];
+
+		for (int32 Port = AddedAncStreamPort; Port <= AddedAncStreamPort + AncStreams.Num(); ++Port)
+		{
+			Candidate.Port = Port;
+			if (DoStreamsShareEndpoint(Candidate, VideoStream))
+			{
+				continue;
+			}
+
+			bool bIsTaken = false;
+			for (int32 Index = 0; Index < AncStreams.Num(); ++Index)
+			{
+				if (Index != IndexToPlace && DoStreamsShareEndpoint(AncStreams[Index], Candidate))
+				{
+					bIsTaken = true;
+					break;
+				}
+			}
+
+			if (!bIsTaken)
+			{
+				return Port;
+			}
+		}
+
+		return AddedAncStreamPort;
+	}
+
+	bool ResolveAncStreamPortCollisions(const FRivermaxVideoStream& VideoStream, TArray<FRivermaxAncStream>& AncStreams, FString& OutChangeDescription)
+	{
+		TStringBuilder<512> Description;
+		for (int32 Index = 0; Index < AncStreams.Num(); ++Index)
+		{
+			const FRivermaxAncStream& AncStream = AncStreams[Index];
+			if (AncStream.StreamType == ERivermaxAncStreamType::None)
+			{
+				continue;
+			}
+
+			const bool bCollidesWithVideo = DoStreamsShareEndpoint(AncStream, VideoStream);
+
+			int32 CollidingAncIndex = INDEX_NONE;
+			for (int32 EarlierIndex = 0; !bCollidesWithVideo && EarlierIndex < Index; ++EarlierIndex)
+			{
+				const FRivermaxAncStream& EarlierAncStream = AncStreams[EarlierIndex];
+				if (EarlierAncStream.StreamType != ERivermaxAncStreamType::None && DoStreamsShareEndpoint(EarlierAncStream, AncStream))
+				{
+					CollidingAncIndex = EarlierIndex;
+					break;
+				}
+			}
+
+			if (!bCollidesWithVideo && CollidingAncIndex == INDEX_NONE)
+			{
+				continue;
+			}
+
+			const int32 PreviousPort = AncStream.Port;
+			const int32 NewPort = FindFreeAncStreamPort(VideoStream, AncStreams, Index);
+			AncStreams[Index].Port = NewPort;
+
+			Description.Appendf(TEXT("%sANC stream %d (%s:%d) collided with %s and was moved to port %d"),
+				Description.Len() > 0 ? TEXT("; ") : TEXT(""),
+				Index, *AncStream.StreamAddress, PreviousPort,
+				bCollidesWithVideo ? TEXT("the video stream") : *FString::Printf(TEXT("ANC stream %d"), CollidingAncIndex),
+				NewPort);
+		}
+
+		OutChangeDescription = Description.ToString();
+		return Description.Len() > 0;
+	}
 }

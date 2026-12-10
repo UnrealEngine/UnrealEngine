@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "STraitEditorView.h"
 #include "AnimGraphUncookedOnlyUtils.h"
@@ -13,6 +14,7 @@
 #include "ObjectEditorUtils.h"
 #include "AnimNextEdGraphNode.h"
 #include "IAnimNextEditorModule.h"
+#include "Common/UAFCompilerResultsTabSummoner.h"
 #include "STraitListView.h"
 #include "STraitStackView.h"
 #include "MessageLogModule.h"
@@ -317,9 +319,16 @@ void STraitEditorView::RefreshTraitStackTraitsStatus()
 
 			if(Messages.Num())
 			{
-				FMessageLog Log("AnimNextCompilerResults");
-				Log.NewPage(LOCTEXT("TraitStackCompileResults", "Trait Stack Compilation"));
-				Log.AddMessages(Messages);
+				if (const TSharedPtr<UE::Workspace::IWorkspaceEditor> WorkspaceEditor = WorkspaceEditorWeak.Pin())
+				{
+					const TSharedPtr<IMessageLogListing> LogListing = SUAFCompilerResultsWidget::GetLogListingForWorkspaceEditor(WorkspaceEditorWeak);
+					if (LogListing.IsValid())
+					{
+						FMessageLog Log(LogListing->GetName());
+						Log.NewPage(LOCTEXT("TraitStackCompileResults", "Trait Stack Compilation"));
+						Log.AddMessages(Messages);
+					}
+				}
 			}
 		}
 		else

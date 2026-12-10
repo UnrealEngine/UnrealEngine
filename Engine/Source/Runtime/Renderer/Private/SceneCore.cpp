@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 	SceneCore.cpp: Core scene implementation.
@@ -213,7 +214,7 @@ FLightPrimitiveInteraction::FLightPrimitiveInteraction(
 		bCastShadow = LightSceneInfo->Proxy->CastsDynamicShadow() && PrimitiveSceneInfo->Proxy->CastsDynamicShadow();
 	}
 	bNaniteMeshProxy = PrimitiveSceneInfo->Proxy->IsNaniteMesh();
-	bProxySupportsGPUScene = PrimitiveSceneInfo->Proxy->SupportsGPUScene();
+	bProxySupportsGPUScene = PrimitiveSceneInfo->Proxy->AllVertexFactoriesSupportGPUScene();
 
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
 	if(bCastShadow && bIsDynamic)

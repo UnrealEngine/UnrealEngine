@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -15,18 +16,20 @@ namespace UE::PixelStreaming2Input
 	{
 	public:
 		// Internal use constructor taking an ID. Sets Structure to []
-		FInputMessage(uint8 InId);
+		FInputMessage(const FString& InName, uint8 InId);
 
 		// Constructor taking an ID and a Structure
-		FInputMessage(uint8 InId, TArray<EPixelStreaming2MessageTypes> InStructure);
+		FInputMessage(const FString& InName, uint8 InId, TArray<EPixelStreaming2MessageTypes> InStructure);
 
 		virtual ~FInputMessage() = default;
 
-		uint8									   GetID() const override { return Id; }
+		FString								 GetName() const override { return Name; }
+		uint8								 GetID() const override { return Id; }
 		TArray<EPixelStreaming2MessageTypes> GetStructure() const override { return Structure; }
 
 	private:
-		uint8									   Id;
+		FString								 Name;
+		uint8								 Id;
 		TArray<EPixelStreaming2MessageTypes> Structure;
 	};
 

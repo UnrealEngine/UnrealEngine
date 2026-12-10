@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "NiagaraSystemEditorData.h"
 #include "NiagaraStackEditorData.h"
@@ -534,4 +535,19 @@ void UNiagaraSystemEditorData::SetAssetViewportSettings(FNiagaraPerAssetViewport
 void UNiagaraSystemEditorData::SetUseOrbitMode(bool bInUseOrbitMode)
 {
 	AssetViewportSettings.bUseOrbitMode = bInUseOrbitMode;
+}
+
+const FNiagaraSystemBlueprintPreviewSettings& UNiagaraSystemEditorData::GetBlueprintPreviewSettings() const
+{
+	return BlueprintPreviewSettings;
+}
+
+FNiagaraSystemBlueprintPreviewSettings& UNiagaraSystemEditorData::GetMutableBlueprintPreviewSettings()
+{
+	return BlueprintPreviewSettings;
+}
+
+void UNiagaraSystemEditorData::SetBlueprintPreviewSettings(const FNiagaraSystemBlueprintPreviewSettings& InSettings)
+{
+	BlueprintPreviewSettings = InSettings;
 }

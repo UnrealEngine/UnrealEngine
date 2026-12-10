@@ -1,21 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
 #include "ToolsetRegistry/ToolsetJsonConverter.h"
-
-#include "ReferenceConverter.generated.h"
-
-/// Represents a reference to a UObject or UClass.
-USTRUCT(BlueprintType)
-struct FToolsetReference
-{
-	GENERATED_BODY()
-public:
-	/// The reference stored as a soft path string.
-	UPROPERTY(BlueprintReadWrite, Category = "Toolset")
-	FString RefPath;
-};
+#include "ToolsetRegistry/ToolsetReference.h"
 
 namespace UE::ToolsetRegistry
 {
@@ -36,9 +25,9 @@ namespace UE::ToolsetRegistry
 		virtual TSharedPtr<FJsonValue> PropertyToJsonData(
 			TNotNull<FProperty*> Property, const void* Value)  override;
 
-		virtual bool JsonDataToProperty(
+		virtual FToolsetJsonImportResult JsonDataToProperty(
 			const TSharedPtr<FJsonValue>& JsonValue, TNotNull<FProperty*> Property,
-			void* OutValue, UObject* Outer)  override;
+			void* OutValue, const FToolsetJsonImportContext& Context)  override;
 	};
 }
 

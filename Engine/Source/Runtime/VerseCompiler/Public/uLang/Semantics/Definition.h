@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 // uLang Compiler Public API
 
 #pragma once
@@ -26,7 +27,6 @@ struct STypeVariableSubstitution;
     v(Enumeration, "enumeration") \
     v(Enumerator, "enumerator") \
     v(Function, "function") \
-    v(Interface, "interface") \
     v(Module, "module") \
     v(ModuleAlias, "module alias") \
     v(TypeAlias, "type alias") \

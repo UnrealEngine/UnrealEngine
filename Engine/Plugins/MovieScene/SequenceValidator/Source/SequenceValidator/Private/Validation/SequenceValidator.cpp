@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Validation/SequenceValidator.h"
 
@@ -172,7 +173,11 @@ void FSequenceValidatorTaskScheduler::RunQueue(TArrayView<UMovieSceneSequence*> 
 	}
 
 	const int32 ConfiguredMaxConcurrentTasks = CVarSequenceValidationMaxConcurrentTasks.GetValueOnAnyThread();
-	const int32 NumConcurrentTasks = ConfiguredMaxConcurrentTasks == -1 ? FPlatformMisc::NumberOfCores() : ConfiguredMaxConcurrentTasks;
+	// Without a runner nothing signals completion and the wait below never returns; runners beyond the task count would do nothing.
+	const int32 NumConcurrentTasks = FMath::Clamp(
+			ConfiguredMaxConcurrentTasks <= 0 ? FPlatformMisc::NumberOfCores() : ConfiguredMaxConcurrentTasks,
+			1,
+			FMath::Max(Tasks.Num(), 1));
 
 	NextTaskIndex = 0;
 	NumRemainingRunners = NumConcurrentTasks;

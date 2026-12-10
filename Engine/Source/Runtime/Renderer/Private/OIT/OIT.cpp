@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "OIT.h"
+#include "ComponentRecreateRenderStateContext.h"
 #include "DataDrivenShaderPlatformInfo.h"
 #include "LocalVertexFactory.h"
 #include "MeshBatch.h"
@@ -54,11 +56,28 @@ static TAutoConsoleVariable<int32> CVarOIT_SortedPixels_Enable_Project(
 	TEXT("Enable OIT rendering (project settings, can't be changed at runtime)"),
 	ECVF_ReadOnly | ECVF_RenderThreadSafe);
 
-static TAutoConsoleVariable<int32> CVarOIT_SortedPixels_Enable_Runtime(
-	TEXT("r.OIT.SortedPixels.Enable"),
-	1,
-	TEXT("Enable OIT rendering (runtime setting, selects shader permutation)"),
+static TAutoConsoleVariable<int32> CVarOIT_Method(
+	TEXT("r.OIT.Method"),
+	0,
+	TEXT("Order independent transparency technique for translucency:\n")
+	TEXT(" 0: none (standard sorted translucency)\n")
+	TEXT(" 1: AVBOIT, adaptive voxel-based OIT (needs the r.AVBOIT.Support shader permutations, otherwise falls back to none)\n")
+	TEXT(" 2: MLAB sorted pixels (needs raster ordered views and the r.OIT.SortedPixels project setting, otherwise falls back to none)"),
 	ECVF_Scalability | ECVF_RenderThreadSafe);
+
+// Switching to or from AVBOIT changes translucent blend states, render target
+// layouts and mesh pass relevance baked into draw commands, so proxies must be
+// recreated when the method changes.
+static FAutoConsoleVariableSink CVarOITMethodSink(FConsoleCommandDelegate::CreateStatic([]
+{
+	static int32 CachedMethod = CVarOIT_Method.GetValueOnGameThread();
+	const int32 Current = CVarOIT_Method.GetValueOnGameThread();
+	if (Current != CachedMethod)
+	{
+		CachedMethod = Current;
+		FGlobalComponentRecreateRenderStateContext Context;
+	}
+}));
 
 static TAutoConsoleVariable<int32> CVarOIT_SortedPixels_PassType(
 	TEXT("r.OIT.SortedPixels.PassType"),
@@ -144,8 +163,17 @@ static void AddOITPixelDebugPass(
 	FOITPixelDebugCS::FParameters* Parameters = GraphBuilder.AllocParameters<FOITPixelDebugCS::FParameters>();
 	Parameters->PassType = OITData.PassType;
 	Parameters->SupportedPass = OITData.SupportedPass;
-	Parameters->Resolution = View.ViewRect.Size();
-	Parameters->CursorCoord = View.CursorPos;
+	// CursorPos is in unscaled (window) pixels; the sample textures are indexed in scene texture space at the
+	// current screen percentage. Using it raw bounds-rejects most of the viewport and samples the wrong texel.
+	const FIntPoint UnscaledSize(FMath::Max(View.UnscaledViewRect.Width(), 1), FMath::Max(View.UnscaledViewRect.Height(), 1));
+	const FIntPoint CursorInViewport = View.CursorPos - View.UnscaledViewRect.Min;
+
+	Parameters->Resolution = View.ViewRect.Max;
+	Parameters->CursorCoord = View.CursorPos.X >= 0 && View.CursorPos.Y >= 0
+		? View.ViewRect.Min + FIntPoint(
+			(CursorInViewport.X * View.ViewRect.Width()) / UnscaledSize.X,
+			(CursorInViewport.Y * View.ViewRect.Height()) / UnscaledSize.Y)
+		: FIntPoint(-1, -1);
 	Parameters->MaxSampleCount = OITData.MaxSamplePerPixel;
 	Parameters->Method = OITData.Method;
 	Parameters->MaxSideSampleCount = OITData.MaxSideSamplePerPixel;
@@ -871,6 +899,12 @@ namespace OIT
 		return CVarOIT_SortedTriangles_Enable_Project.GetValueOnAnyThread() > 0 && !IsOpenGLPlatform(InPlatform);
 	}
 
+	EOITMethod GetMethod()
+	{
+		// AnyThread: queried from parallel relevance tasks as well as the render thread.
+		return EOITMethod(FMath::Clamp(CVarOIT_Method.GetValueOnAnyThread(), 0, 2));
+	}
+
 	bool IsSortedPixelsEnabledForProject(EShaderPlatform InPlatform)
 	{
 		//const bool bMSAAEnabled = GetDefaultAntiAliasingMethod(GetMaxSupportedFeatureLevel(InPlatform)) != EAntiAliasingMethod::AAM_MSAA;
@@ -880,7 +914,7 @@ namespace OIT
 
 	bool InternalIsSortedPixelsEnabled(EShaderPlatform InPlatform, bool bMSAA)
 	{
-		return IsSortedPixelsEnabledForProject(InPlatform) && GRHISupportsRasterOrderViews && !!CVarOIT_SortedPixels_Enable_Runtime.GetValueOnRenderThread() && !bMSAA;
+		return IsSortedPixelsEnabledForProject(InPlatform) && GRHISupportsRasterOrderViews && GetMethod() == EOITMethod::SortedPixels && !bMSAA;
 	}
 	bool IsSortedPixelsEnabled(const FViewInfo& InView) 	{ return InternalIsSortedPixelsEnabled(InView.GetShaderPlatform(), InView.AntiAliasingMethod == EAntiAliasingMethod::AAM_MSAA); }
 	bool IsSortedPixelsEnabled(EShaderPlatform InPlatform)	{ return InternalIsSortedPixelsEnabled(InPlatform, false /*bMSAA*/); }
@@ -1004,7 +1038,7 @@ namespace OIT
 		}
 
 		// TODO: Add tile clear based on the coarse translucent raster AABB buffer
-		//AddClearUAVPass(GraphBuilder, GraphBuilder.CreateUAV(Out.SampleDataTexture), 0u);
+		AddClearUAVPass(GraphBuilder, GraphBuilder.CreateUAV(Out.SampleDataTexture), 0u);
 		AddClearUAVPass(GraphBuilder, GraphBuilder.CreateUAV(Out.SampleCountTexture), 0u);
 
 		return Out;

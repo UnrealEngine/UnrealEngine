@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Widgets/SMoviePipelineQueuePanel.h"
 
@@ -36,6 +37,8 @@
 #include "Widgets/Text/STextBlock.h"
 
 #include "AssetRegistry/AssetData.h"
+#include "AssetRegistry/AssetRegistryModule.h"
+#include "AssetRegistry/IAssetRegistry.h"
 #include "ContentBrowserModule.h"
 #include "Editor.h"
 #include "IContentBrowserSingleton.h"
@@ -43,6 +46,7 @@
 #include "Misc/ConfigCacheIni.h"
 #include "Modules/ModuleManager.h"
 #include "PropertyEditorModule.h"
+#include "UObject/SoftObjectPath.h"
 
 #define LOCTEXT_NAMESPACE "SMoviePipelineQueuePanel"
 
@@ -56,73 +60,79 @@ namespace
 
 void SMoviePipelineQueuePanel::Construct(const FArguments& InArgs)
 {
-	FPropertyEditorModule& PropertyEditorModule = FModuleManager::Get().LoadModuleChecked<FPropertyEditorModule>("PropertyEditor");
+	bUseSharedDetailsPanel = InArgs._bUseSharedDetailsPanel;
+	OnQueueSelectionChanged = InArgs._OnQueueSelectionChanged;
 
-	FDetailsViewArgs DetailsViewArgs;
-	DetailsViewArgs.bAllowSearch = true;
-	DetailsViewArgs.bLockable = true;
-	DetailsViewArgs.NameAreaSettings = FDetailsViewArgs::ObjectsUseNameArea;
-	DetailsViewArgs.bShowObjectLabel = true;
-	DetailsViewArgs.bCustomNameAreaLocation = true;
-	DetailsViewArgs.bCustomFilterAreaLocation = true;
-	DetailsViewArgs.bHideSelectionTip = true;
-	DetailsViewArgs.ColumnWidth = 0.7f;
+	if (!bUseSharedDetailsPanel)
+	{
+		FPropertyEditorModule& PropertyEditorModule = FModuleManager::Get().LoadModuleChecked<FPropertyEditorModule>("PropertyEditor");
 
-	// Extend the built-in gear/settings menu with a "Default Configuration Type" section.
-	const TSharedPtr<FExtender> OptionsExtender = MakeShareable(new FExtender);
-	OptionsExtender->AddMenuExtension(
-		FName("DetailsViewShowOptions"),
-		EExtensionHook::Before,
-		nullptr,
-		FMenuExtensionDelegate::CreateLambda([](FMenuBuilder& MenuBuilder)
-		{
-			UMovieRenderGraphEditorSettings* Settings = GetMutableDefault<UMovieRenderGraphEditorSettings>();
+		FDetailsViewArgs DetailsViewArgs;
+		DetailsViewArgs.bAllowSearch = true;
+		DetailsViewArgs.bLockable = true;
+		DetailsViewArgs.NameAreaSettings = FDetailsViewArgs::ObjectsUseNameArea;
+		DetailsViewArgs.bShowObjectLabel = true;
+		DetailsViewArgs.bCustomNameAreaLocation = true;
+		DetailsViewArgs.bCustomFilterAreaLocation = true;
+		DetailsViewArgs.bHideSelectionTip = true;
+		DetailsViewArgs.ColumnWidth = 0.7f;
 
-			MenuBuilder.BeginSection(NAME_None, LOCTEXT("DefaultConfigTypeSection", "Default Configuration Type"));
-
-			auto AddConfigTypeEntry = [&](const FText& Label, EMoviePipelineDefaultConfigType Type)
+		// Extend the built-in gear/settings menu with a "Default Configuration Type" section.
+		const TSharedPtr<FExtender> OptionsExtender = MakeShareable(new FExtender);
+		OptionsExtender->AddMenuExtension(
+			FName("DetailsViewShowOptions"),
+			EExtensionHook::Before,
+			nullptr,
+			FMenuExtensionDelegate::CreateLambda([](FMenuBuilder& MenuBuilder)
 			{
-				MenuBuilder.AddMenuEntry(
-					Label, FText::GetEmpty(), FSlateIcon(),
-					FUIAction(
-						FExecuteAction::CreateLambda([Settings, Type]()
-						{
-							Settings->DefaultConfigType = Type;
-							Settings->SaveConfig();
-						}),
-						FCanExecuteAction(),
-						FIsActionChecked::CreateLambda([Settings, Type]()
-						{
-							return Settings->DefaultConfigType == Type;
-						})
-					),
-					NAME_None,
-					EUserInterfaceActionType::RadioButton
-				);
-			};
+				UMovieRenderGraphEditorSettings* Settings = GetMutableDefault<UMovieRenderGraphEditorSettings>();
 
-			AddConfigTypeEntry(LOCTEXT("ConfigType_Basic", "Basic"), EMoviePipelineDefaultConfigType::Basic);
-			AddConfigTypeEntry(LOCTEXT("ConfigType_Graph", "Movie Render Graph"), EMoviePipelineDefaultConfigType::MovieRenderGraph);
-			AddConfigTypeEntry(LOCTEXT("ConfigType_Preset", "Legacy Preset"), EMoviePipelineDefaultConfigType::LegacyPreset);
+				MenuBuilder.BeginSection(NAME_None, LOCTEXT("DefaultConfigTypeSection", "Default Configuration Type"));
 
-			MenuBuilder.EndSection();
-		})
-	);
-	DetailsViewArgs.OptionsExtender = OptionsExtender;
+				auto AddConfigTypeEntry = [&](const FText& Label, EMoviePipelineDefaultConfigType Type)
+				{
+					MenuBuilder.AddMenuEntry(
+						Label, FText::GetEmpty(), FSlateIcon(),
+						FUIAction(
+							FExecuteAction::CreateLambda([Settings, Type]()
+							{
+								Settings->DefaultConfigType = Type;
+								Settings->SaveConfig();
+							}),
+							FCanExecuteAction(),
+							FIsActionChecked::CreateLambda([Settings, Type]()
+							{
+								return Settings->DefaultConfigType == Type;
+							})
+						),
+						NAME_None,
+						EUserInterfaceActionType::RadioButton
+					);
+				};
 
-	JobDetailsPanelWidget = PropertyEditorModule.CreateDetailView(DetailsViewArgs);
+				AddConfigTypeEntry(LOCTEXT("ConfigType_Basic", "Basic"), EMoviePipelineDefaultConfigType::Basic);
+				AddConfigTypeEntry(LOCTEXT("ConfigType_Graph", "Movie Render Graph"), EMoviePipelineDefaultConfigType::MovieRenderGraph);
+				AddConfigTypeEntry(LOCTEXT("ConfigType_Preset", "Legacy Preset"), EMoviePipelineDefaultConfigType::LegacyPreset);
 
-	JobDetailsPanelWidget->RegisterInstancedCustomPropertyLayout(
-		UMoviePipelineExecutorJob::StaticClass(),
-		FOnGetDetailCustomizationInstance::CreateStatic(&FJobDetailsCustomization::MakeInstance));
+				MenuBuilder.EndSection();
+			})
+		);
+		DetailsViewArgs.OptionsExtender = OptionsExtender;
 
-	JobDetailsPanelWidget->RegisterInstancedCustomPropertyLayout(
-		UMoviePipelineExecutorShot::StaticClass(),
-		FOnGetDetailCustomizationInstance::CreateStatic(&FJobDetailsCustomization::MakeInstance));
+		JobDetailsPanelWidget = PropertyEditorModule.CreateDetailView(DetailsViewArgs);
 
-	JobDetailsPanelWidget->RegisterInstancedCustomPropertyTypeLayout(
-		FMovieGraphNamedResolution::StaticStruct()->GetFName(),
-		FOnGetPropertyTypeCustomizationInstance::CreateStatic(&FMovieGraphNamedResolutionCustomization::MakeInstance));
+		JobDetailsPanelWidget->RegisterInstancedCustomPropertyLayout(
+			UMoviePipelineExecutorJob::StaticClass(),
+			FOnGetDetailCustomizationInstance::CreateStatic(&FJobDetailsCustomization::MakeInstance));
+
+		JobDetailsPanelWidget->RegisterInstancedCustomPropertyLayout(
+			UMoviePipelineExecutorShot::StaticClass(),
+			FOnGetDetailCustomizationInstance::CreateStatic(&FJobDetailsCustomization::MakeInstance));
+
+		JobDetailsPanelWidget->RegisterInstancedCustomPropertyTypeLayout(
+			FMovieGraphNamedResolution::StaticStruct()->GetFName(),
+			FOnGetPropertyTypeCustomizationInstance::CreateStatic(&FMovieGraphNamedResolutionCustomization::MakeInstance));
+	}
 
 	PipelineQueueEditorWidget = SNew(SMoviePipelineQueueEditor)
 		.OnEditConfigRequested(this, &SMoviePipelineQueuePanel::OnEditJobConfigRequested)
@@ -146,6 +156,68 @@ void SMoviePipelineQueuePanel::Construct(const FArguments& InArgs)
 		{
 			PipelineQueueEditorWidget->SetSelectedJobs({ CurrentJobs[0] });
 		}
+	}
+
+	TSharedRef<SWidget> QueueBodyWidget = SNullWidget::NullWidget;
+	if (bUseSharedDetailsPanel)
+	{
+		QueueBodyWidget = PipelineQueueEditorWidget.ToSharedRef();
+	}
+	else
+	{
+		QueueBodyWidget =
+			SAssignNew(QueueDetailsSplitter, SSplitter)
+			.Orientation(EOrientation::Orient_Horizontal)
+			.OnSplitterFinishedResizing(this, &SMoviePipelineQueuePanel::OnDetailsSplitterFinishedResizing)
+			+ SSplitter::Slot()
+			.Value(TAttribute<float>::CreateLambda([this](){ return 1.f - DetailsSplitterValue; }))
+			[
+				PipelineQueueEditorWidget.ToSharedRef()
+			]
+			+ SSplitter::Slot()
+			.Value(TAttribute<float>::CreateLambda([this](){ return DetailsSplitterValue; }))
+			[
+				SNew(SBorder)
+				.BorderImage(FAppStyle::GetBrush("ToolPanel.GroupBorder"))
+				.Padding(FMargin(1.f, 1.0f))
+				.Content()
+				[
+					SNew(SWidgetSwitcher)
+					.WidgetIndex(this, &SMoviePipelineQueuePanel::GetDetailsViewWidgetIndex)
+					.IsEnabled(this, &SMoviePipelineQueuePanel::IsDetailsViewEnabled)
+					+ SWidgetSwitcher::Slot()
+					[
+						SNew(SVerticalBox)
+						+ SVerticalBox::Slot()
+						.AutoHeight()
+						.Padding(6.0f, 2.0f, 2.0f, 0.0f)
+						[
+							JobDetailsPanelWidget->GetNameAreaWidget().ToSharedRef()
+						]
+						+ SVerticalBox::Slot()
+						.AutoHeight()
+						[
+							JobDetailsPanelWidget->GetFilterAreaWidget().ToSharedRef()
+						]
+						+ SVerticalBox::Slot()
+						.FillHeight(1.0f)
+						[
+							JobDetailsPanelWidget.ToSharedRef()
+						]
+					]
+					+ SWidgetSwitcher::Slot()
+					.Padding(2.0f, 24.0f, 2.0f, 2.0f)
+					[
+						SNew(SBox)
+						.HAlign(EHorizontalAlignment::HAlign_Center)
+						.Content()
+						[
+							SNew(STextBlock)
+							.Text(LOCTEXT("NoJobSelected", "Select a job to view details."))
+						]
+					]
+				]
+			];
 	}
 
 	ChildSlot
@@ -224,61 +296,18 @@ void SMoviePipelineQueuePanel::Construct(const FArguments& InArgs)
 		+ SVerticalBox::Slot()
 		.FillHeight(1.0f)
 		[
-			SAssignNew(QueueDetailsSplitter, SSplitter)
-			.Orientation(EOrientation::Orient_Horizontal)
-			.OnSplitterFinishedResizing(this, &SMoviePipelineQueuePanel::OnDetailsSplitterFinishedResizing)
-			+ SSplitter::Slot()
-			.Value(TAttribute<float>::CreateLambda([this](){ return 1.f - DetailsSplitterValue; }))
-			[
-				PipelineQueueEditorWidget.ToSharedRef()
-			]
-			+ SSplitter::Slot()
-			.Value(TAttribute<float>::CreateLambda([this](){ return DetailsSplitterValue; }))
-			[
-				SNew(SBorder)
-				.BorderImage(FAppStyle::GetBrush("ToolPanel.GroupBorder"))
-				.Padding(FMargin(1.f, 1.0f))
-				.Content()
-				[
-					SNew(SWidgetSwitcher)
-					.WidgetIndex(this, &SMoviePipelineQueuePanel::GetDetailsViewWidgetIndex)
-					.IsEnabled(this, &SMoviePipelineQueuePanel::IsDetailsViewEnabled)
-					+ SWidgetSwitcher::Slot()
-					[
-						SNew(SVerticalBox)
-						+ SVerticalBox::Slot()
-						.AutoHeight()
-						.Padding(6.0f, 2.0f, 2.0f, 0.0f)
-						[
-							JobDetailsPanelWidget->GetNameAreaWidget().ToSharedRef()
-						]
-						+ SVerticalBox::Slot()
-						.AutoHeight()
-						[
-							JobDetailsPanelWidget->GetFilterAreaWidget().ToSharedRef()
-						]
-						+ SVerticalBox::Slot()
-						.FillHeight(1.0f)
-						[
-							JobDetailsPanelWidget.ToSharedRef()
-						]
-					]
-					+ SWidgetSwitcher::Slot()
-					.Padding(2.0f, 24.0f, 2.0f, 2.0f)
-					[
-						SNew(SBox)
-						.HAlign(EHorizontalAlignment::HAlign_Center)
-						.Content()
-						[
-							SNew(STextBlock)
-							.Text(LOCTEXT("NoJobSelected", "Select a job to view details."))
-						]
-					]
-				]
-			]
+			QueueBodyWidget
 		]
 
 	];
+}
+
+void SMoviePipelineQueuePanel::ClearSelection()
+{
+	if (PipelineQueueEditorWidget.IsValid())
+	{
+		PipelineQueueEditorWidget->SetSelectedJobs({});
+	}
 }
 
 TSharedRef<SWidget> SMoviePipelineQueuePanel::MakeToolbar()
@@ -306,6 +335,14 @@ TSharedRef<SWidget> SMoviePipelineQueuePanel::MakeToolbar()
 			LOCTEXT("FindInContentBrowser_Tooltip", "Select the job's level sequence in the Content Browser."),
 			FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.BrowseContent"));
 
+		ToolbarBuilder.AddToolBarButton(
+			FUIAction(
+				FExecuteAction::CreateSP(this, &SMoviePipelineQueuePanel::OnOpenJobClicked),
+				FCanExecuteAction::CreateSP(this, &SMoviePipelineQueuePanel::IsOpenJobEnabled)),
+			NAME_None,
+			LOCTEXT("OpenJobAndLevelSequence_Text", "Open"),
+			LOCTEXT("OpenJobAndLevelSequence_Tooltip", "Open the job's map, then open its level sequence."),
+			FSlateIcon(FAppStyle::GetAppStyleSetName(), "SystemWideCommands.OpenLevel"));
 	}
 	ToolbarBuilder.EndSection();
 
@@ -676,8 +713,16 @@ void SMoviePipelineQueuePanel::OnSelectionChanged(const TArray<UMoviePipelineExe
 		ObjectsToDisplay.Append(InSelectedJobs);
 	}
 
-	JobDetailsPanelWidget->SetObjects(ObjectsToDisplay);
 	NumSelectedJobs = InSelectedJobs.Num();
+
+	if (bUseSharedDetailsPanel)
+	{
+		OnQueueSelectionChanged.ExecuteIfBound(ObjectsToDisplay);
+	}
+	else if (JobDetailsPanelWidget.IsValid())
+	{
+		JobDetailsPanelWidget->SetObjects(ObjectsToDisplay);
+	}
 }
 
 int32 SMoviePipelineQueuePanel::GetDetailsViewWidgetIndex() const
@@ -687,6 +732,11 @@ int32 SMoviePipelineQueuePanel::GetDetailsViewWidgetIndex() const
 
 bool SMoviePipelineQueuePanel::IsDetailsViewEnabled() const
 {
+	if (!JobDetailsPanelWidget.IsValid())
+	{
+		return true;
+	}
+
 	TArray<TWeakObjectPtr<UObject>> OutObjects = JobDetailsPanelWidget->GetSelectedObjects();
 
 	for (const TWeakObjectPtr<UObject>& Object : OutObjects)
@@ -826,27 +876,52 @@ void SMoviePipelineQueuePanel::OnSaveButtonClicked()
 
 void SMoviePipelineQueuePanel::OnFindInContentBrowserClicked()
 {
-	for (UMoviePipelineExecutorJob* Job : PipelineQueueEditorWidget->GetSelectedJobs())
+	const TArray<UMoviePipelineExecutorJob*> SelectedJobs = PipelineQueueEditorWidget->GetSelectedJobs();
+	if (SelectedJobs.Num() == 1)
 	{
-		if (UObject* SequenceAsset = Job->Sequence.TryLoad())
+		IAssetRegistry& AssetRegistry = FAssetRegistryModule::GetRegistry();
+		const FSoftObjectPath SequencePath = AssetRegistry.GetRedirectedObjectPath(SelectedJobs[0]->Sequence);
+		const FAssetData SequenceAsset = AssetRegistry.GetAssetByObjectPath(SequencePath);
+		if (SequenceAsset.IsValid())
 		{
 			FContentBrowserModule& ContentBrowserModule = FModuleManager::LoadModuleChecked<FContentBrowserModule>("ContentBrowser");
-			ContentBrowserModule.Get().SyncBrowserToAssets(TArray<UObject*>({ SequenceAsset }));
-			return;
+			ContentBrowserModule.Get().SyncBrowserToAssets(TArray<FAssetData>{ SequenceAsset });
 		}
 	}
 }
 
 bool SMoviePipelineQueuePanel::IsFindInContentBrowserEnabled() const
 {
-	for (const UMoviePipelineExecutorJob* Job : PipelineQueueEditorWidget->GetSelectedJobs())
+	const TArray<UMoviePipelineExecutorJob*> SelectedJobs = PipelineQueueEditorWidget->GetSelectedJobs();
+
+	return SelectedJobs.Num() == 1 && UE::MovieRenderPipelineEditor::Private::CanOpenSequence(SelectedJobs[0]->Sequence);
+}
+
+void SMoviePipelineQueuePanel::OnOpenJobClicked()
+{
+	if (!IsOpenJobEnabled())
 	{
-		if (Job->Sequence.IsValid())
-		{
-			return true;
-		}
+		return;
 	}
-	return false;
+
+	const UMoviePipelineExecutorJob* Job = PipelineQueueEditorWidget->GetSelectedJobs()[0];
+
+	// Loading a map can collect objects and rebuild the queue UI; retain paths, not job pointers.
+	const FSoftObjectPath SequencePath = Job->Sequence;
+	const FSoftObjectPath MapPath = Job->Map;
+	if (UE::MovieRenderPipelineEditor::Private::OpenMap(MapPath))
+	{
+		UE::MovieRenderPipelineEditor::Private::OpenSequence(SequencePath);
+	}
+}
+
+bool SMoviePipelineQueuePanel::IsOpenJobEnabled() const
+{
+	const TArray<UMoviePipelineExecutorJob*> SelectedJobs = PipelineQueueEditorWidget->GetSelectedJobs();
+
+	return SelectedJobs.Num() == 1
+		&& UE::MovieRenderPipelineEditor::Private::CanOpenMap(SelectedJobs[0]->Map)
+		&& UE::MovieRenderPipelineEditor::Private::CanOpenSequence(SelectedJobs[0]->Sequence);
 }
 
 #undef LOCTEXT_NAMESPACE // SMoviePipelineQueuePanel

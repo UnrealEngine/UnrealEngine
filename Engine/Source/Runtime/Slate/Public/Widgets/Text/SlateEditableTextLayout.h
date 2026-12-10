@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -131,6 +132,14 @@ public:
 
 	SLATE_API void SetHintTextOpacity(TAttribute<float> InOpacity);
 	SLATE_API float GetHintTextOpacity() const;
+
+	/**
+	 * Set an explicit color & opacity used to render the hint text. Pass an unspecified
+	 * FSlateColor (the default UseForeground) to fall back to the legacy derived behavior
+	 * (regular text color tinted with the HintTextOpacity attribute).
+	 */
+	SLATE_API void SetHintColorAndOpacity(const FSlateColor& InHintColorAndOpacity);
+	SLATE_API FSlateColor GetHintColorAndOpacity() const;
 
 	SLATE_API void SetIsReadOnly(TAttribute<bool> InIsReadOnly);
 	SLATE_API bool GetIsReadOnly() const;
@@ -525,6 +534,9 @@ public:
 	SLATE_API void SetFontFacesLoadingPaintPolicy(EFontFacesLoadingPaintPolicy InFontFacesLoadingPaintPolicy);
 
 private:
+	/** Sets the unscaled scroll offset on the text layout and invalidates the widget if the offset changed. */
+	FVector2f SetUnscaledScrollOffset_Internal(FVector2f InUnscaledScrollOffset);
+
 	/** Function to call OnTextChanged on the owner widget and to properly set the PreviousText. */
 	void BroadcastOnTextChanged(const FText& InText);
 
@@ -601,6 +613,11 @@ private:
 		{
 			OwnerLayout = nullptr;
 			bIsComposing = false;
+
+			// Release the (document-sized) flattened cache promptly; it is never read again once OwnerLayout is null.
+			bHasCachedFlatText = false;
+			CachedFlatText.Empty();
+			CachedFlatOffsets = FTextLayout::FTextOffsetLocations();
 		}
 
 		inline FTextRange GetCompositionRange() const
@@ -635,6 +652,13 @@ private:
 
 	private:
 		FTextInputMethodContext(FSlateEditableTextLayout& InOwnerLayout);
+
+		/**
+		 * Rebuilds CachedFlatText/CachedFlatOffsets from the owning text layout if its content has changed since
+		 * the cache was last built.
+		 */
+		void UpdateFlatTextCacheIfNeeded();
+
 		FSlateEditableTextLayout* OwnerLayout;
 		TWeakPtr<SWindow> CachedParentWindow;
 
@@ -642,6 +666,12 @@ private:
 		bool bIsComposing;
 		int32 CompositionBeginIndex;
 		uint32 CompositionLength;
+
+		/** Cached flattened ACP text + offset map for the IME/TSF read path */
+		FString CachedFlatText;
+		FTextLayout::FTextOffsetLocations CachedFlatOffsets;
+		uint32 CachedFlatChangeCounter = 0;
+		bool bHasCachedFlatText = false;
 	};
 
 private:
@@ -687,6 +717,14 @@ private:
 
 	/** Opacity of the hint text */
 	TSlateNestedAttribute<float> HintTextOpacity;
+
+	/**
+	 * Optional explicit color & opacity for the hint text. When unspecified (the default),
+	 * the legacy derived formula in OnPaint runs (regular text color tinted to HintTextOpacity).
+	 * When specified, it is used directly as the hint text's ColorAndOpacity, bypassing both
+	 * the regular text color and the HintTextOpacity attribute.
+	 */
+	FSlateColor HintColorAndOpacityOverride = FSlateColor::UseForeground();
 
 	/** The text to be searched for */
 	TSlateNestedAttribute<FText> BoundSearchText;
@@ -760,9 +798,6 @@ private:
 	/** Line highlights that have been added from this editable text layout (used for cleanup without removing) */
 	TArray<FTextLineHighlight> ActiveLineHighlights;
 
-	/** The scroll offset (in unscaled Slate units) for this text */
-	FVector2f ScrollOffset;
-
 	/** If set, the pending data containing a position that should be scrolled into view */
 	TOptional<SlateEditableTextTypes::FScrollInfo> PositionToScrollIntoView;
 
@@ -833,4 +868,10 @@ private:
 	int ExternalSelectionStart;
 	int ExternalSelectionEnd;
 
+	/** Draw width from the previous tick, used to compute scroll delta compensation when justification changes layout width. */
+	float PreviousJustifyDrawWidth = 0.f;
+	/** View width from the previous tick, used alongside PreviousJustifyDrawWidth to compute the scroll delta. */
+	float PreviousJustifyViewWidth = 0.f;
+	/** Justification mode from the previous tick, used to detect when justification changes and scroll compensation is needed. */
+	ETextJustify::Type PreviousJustifyMode = ETextJustify::Left;
 };

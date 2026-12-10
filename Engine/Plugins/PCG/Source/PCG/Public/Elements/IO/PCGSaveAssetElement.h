@@ -1,8 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
 #include "PCGAssetExporter.h"
+#include "PCGAssetExporterUtils.h"
 #include "PCGContext.h"
 #include "PCGDataAsset.h"
 #include "PCGSettings.h"
@@ -80,7 +82,7 @@ public:
 	FLinearColor AssetColor = FLinearColor::White;
 };
 
-class FPCGSaveDataAssetElement : public IPCGElement
+class FPCGSaveDataAssetElement : public IPCGElementWithCustomContext<FPCGAssetExportContext>
 {
 public:
 	virtual bool CanExecuteOnlyOnMainThread(FPCGContext* Context) const override { return true; }
@@ -88,5 +90,6 @@ public:
 
 protected:
 	PCG_API virtual bool ExecuteInternal(FPCGContext* Context) const override;
+	static bool ExecuteExportInternal(FPCGContext* Context);
 	virtual bool SupportsBasePointDataInputs(FPCGContext* InContext) const { return true; }
 };

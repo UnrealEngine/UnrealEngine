@@ -1,9 +1,12 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 #pragma once
 
 #include "Containers/UnrealString.h"
 #include "HAL/Platform.h"
+#include "Math/Color.h"
 #include "Math/MathFwd.h"
+#include "Misc/AssertionMacros.h"
 
 namespace Chaos
 {
@@ -24,6 +27,19 @@ namespace Chaos
 			virtual int32 GetMaxTriangleIndex() const = 0;
 			virtual bool IsValidTriangle(int32 TriangleIndex) const = 0;
 			virtual FIntVector3 GetTriangle(int32 TriangleIndex) const = 0;
+
+			virtual bool HasVertexColor() const { return false; }
+
+			/** Non-virtual wrapper. Derived classes override GetVertexColorImpl below. */
+			FColor GetVertexColor(int32 VertexIndex) const
+			{
+				checkSlow(HasVertexColor());
+				return GetVertexColorImpl(VertexIndex);
+			}
+
+		protected:
+			/** Override in derived classes that supply per-vertex colors. Only called when HasVertexColor() returns true. */
+			virtual FColor GetVertexColorImpl(int32 VertexIndex) const { return FColor::White; }
 		};
 
 		virtual ~IDebugDrawInterface() = default;
@@ -43,7 +59,7 @@ namespace Chaos
 		virtual void ReservePoints(int32 NumAdditionalPoints) = 0;
 
 		// Draw methods
-		virtual void DrawPoint(const FVector& Position) = 0;
+		virtual void DrawPoint(const FVector& Position) const = 0;
 		virtual void DrawLine(const FVector& Start, const FVector& End) const = 0;
 		virtual void DrawText3d(const FString& String, const FVector& Location) const = 0;
 		virtual void DrawBox(const FVector& Extents, const FQuat& Rotation, const FVector& Center, double UniformScale) const = 0;

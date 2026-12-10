@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -57,20 +58,34 @@ struct FFrameAnimationData
 	UPROPERTY(Transient)
 	TMap<FString, float> RawAnimationData;
 
+	/** SMPL-FN body shape parameters */
 	UPROPERTY(BlueprintReadOnly, Category = "AnimationData")
-	TMap<FString, FTransform> BodyAnimationData;
+	TArray<float> SMPLFNShape;
 
+	/** SMPL-FN body pose: 63 joints x 3 rotation parameters, each in its joint's own frame, as SMPL-FN .smpl files store them */
 	UPROPERTY(BlueprintReadOnly, Category = "AnimationData")
+	TArray<float> SMPLFNPose;
+
+	/** SMPL-FN body translation, metres, +Y up */
+	UPROPERTY(BlueprintReadOnly, Category = "AnimationData")
+	FVector SMPLFNTranslation = FVector::ZeroVector;
+
+	/** The SMPL-X body the SMPL-FN body was regressed from. Kept in memory for debugging and SMPL-X export, not saved */
+	UPROPERTY(Transient, BlueprintReadOnly, Category = "AnimationData")
 	TArray<float> RawBodyAnimationSMPLXShape;
 
-	UPROPERTY(BlueprintReadOnly, Category = "AnimationData")
+	UPROPERTY(Transient, BlueprintReadOnly, Category = "AnimationData")
 	TArray<float> RawBodyAnimationSMPLXPose;
 
-	UPROPERTY(BlueprintReadOnly, Category = "AnimationData")
+	UPROPERTY(Transient, BlueprintReadOnly, Category = "AnimationData")
 	FVector RawBodyAnimationSMPLXTranslation = FVector::ZeroVector;
 
-	UPROPERTY(BlueprintReadOnly, Category = "AnimationData")
+	UPROPERTY(Transient, BlueprintReadOnly, Category = "AnimationData")
 	TMap<FString, FTransform> RawBodyAnimationSMPLXData;
+
+	/** Set on load when the frame held body animation in a format from before SMPL-FN, which is discarded */
+	UPROPERTY(Transient)
+	bool bDiscardedLegacyBody = false;
 
 	UPROPERTY(Transient)
 	FMetaHumanMeshData MeshData;

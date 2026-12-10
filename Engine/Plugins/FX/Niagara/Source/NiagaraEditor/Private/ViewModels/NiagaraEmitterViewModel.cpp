@@ -1,6 +1,11 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "ViewModels/NiagaraEmitterViewModel.h"
+
+#include "AssetOperations/NiagaraSimulationStageAssetOperations.h"
+#include "NiagaraTrace.h"
+#include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "NiagaraEmitter.h"
 #include "NiagaraEmitterInstance.h"
 #include "NiagaraEmitterInstanceImpl.h"
@@ -50,6 +55,8 @@ FNiagaraEmitterViewModel::FNiagaraEmitterViewModel(bool bInIsForDataProcessingOn
 
 void FNiagaraEmitterViewModel::Cleanup()
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(FNiagaraEmitterViewModel::Cleanup, NiagaraChannel);
+
 	if (NewParentWindow.IsValid())
 	{
 		NewParentWindow.Reset();
@@ -60,6 +67,7 @@ void FNiagaraEmitterViewModel::Cleanup()
 		EmitterWeakPtr.Emitter->OnEmitterVMCompiled().RemoveAll(this);
 		EmitterWeakPtr.Emitter->OnPropertiesChanged().RemoveAll(this);
 	}
+	UE::Niagara::AssetOperations::OnSimulationStageListChanged().RemoveAll(this);
 
 	if (SharedScriptViewModel.IsValid())
 	{
@@ -83,6 +91,8 @@ void FNiagaraEmitterViewModel::Cleanup()
 
 bool FNiagaraEmitterViewModel::Initialize(const FVersionedNiagaraEmitter& InEmitter, TWeakPtr<FNiagaraEmitterInstance, ESPMode::ThreadSafe> InSimulation)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(FNiagaraEmitterViewModel::Initialize, NiagaraChannel);
+
 	SetEmitter(InEmitter);
 	SetSimulation(InSimulation);
 	SummaryViewHierarchyViewModel->Initialize(AsShared());
@@ -93,6 +103,8 @@ bool FNiagaraEmitterViewModel::Initialize(const FVersionedNiagaraEmitter& InEmit
 
 void FNiagaraEmitterViewModel::Reset()
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(FNiagaraEmitterViewModel::Reset, NiagaraChannel);
+
 	SetEmitter(FVersionedNiagaraEmitter());
 	SummaryViewHierarchyViewModel->GetOnHierarchyChangedDelegate().RemoveAll(this);
 	SetSimulation(nullptr);
@@ -105,6 +117,8 @@ INiagaraParameterDefinitionsSubscriber* FNiagaraEmitterViewModel::GetParameterDe
 
 FNiagaraEmitterViewModel::~FNiagaraEmitterViewModel()
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(FNiagaraEmitterViewModel::~FNiagaraEmitterViewModel, NiagaraChannel);
+
 	Cleanup();
 	UnregisterViewModelWithMap(RegisteredHandle);
 
@@ -113,6 +127,8 @@ FNiagaraEmitterViewModel::~FNiagaraEmitterViewModel()
 
 void FNiagaraEmitterViewModel::SetEmitter(FVersionedNiagaraEmitter InEmitter)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(FNiagaraEmitterViewModel::SetEmitter, NiagaraChannel);
+
 	if (EmitterWeakPtr.IsValid())
 	{
 		EmitterWeakPtr.Emitter->OnEmitterVMCompiled().RemoveAll(this);
@@ -124,6 +140,7 @@ void FNiagaraEmitterViewModel::SetEmitter(FVersionedNiagaraEmitter InEmitter)
 	UnregisterViewModelWithMap(RegisteredHandle);
 
 	RemoveScriptEventHandlers();
+	UE::Niagara::AssetOperations::OnSimulationStageListChanged().RemoveAll(this);
 
 	EmitterWeakPtr = InEmitter.ToWeakPtr();
 
@@ -132,6 +149,7 @@ void FNiagaraEmitterViewModel::SetEmitter(FVersionedNiagaraEmitter InEmitter)
 		EmitterWeakPtr.Emitter->OnEmitterVMCompiled().AddSP(this, &FNiagaraEmitterViewModel::OnVMCompiled);
 		EmitterWeakPtr.Emitter->OnPropertiesChanged().AddSP(this, &FNiagaraEmitterViewModel::OnEmitterPropertiesChanged);
 		EmitterWeakPtr.Emitter->OnEmitterGPUCompiled().AddSP(this, &FNiagaraEmitterViewModel::OnGPUCompiled);
+		UE::Niagara::AssetOperations::OnSimulationStageListChanged().AddSP(this, &FNiagaraEmitterViewModel::OnSimulationStageListChanged);
 	}
 
 	AddScriptEventHandlers();
@@ -567,31 +585,33 @@ void FNiagaraEmitterViewModel::AddScriptEventHandlers()
 
 void FNiagaraEmitterViewModel::RemoveScriptEventHandlers()
 {
-	if (FVersionedNiagaraEmitterData* EmitterData = EmitterWeakPtr.GetEmitterData())
+	// Walks the bound scripts rather than the emitter's current ones so scripts of removed or undone stages are unbound too.
+	const FVersionedNiagaraEmitterData* EmitterData = EmitterWeakPtr.GetEmitterData();
+	UNiagaraScriptSource* EmitterSource = EmitterData != nullptr ? Cast<UNiagaraScriptSource>(EmitterData->GraphSource) : nullptr;
+	for (const TPair<FObjectKey, FDelegateHandle>& OnGraphChangedPair : ScriptToOnGraphChangedHandleMap)
 	{
-		TArray<UNiagaraScript*> Scripts;
-		EmitterData->GetScripts(Scripts, false);
-		for (UNiagaraScript* Script : Scripts)
+		UNiagaraScript* Script = Cast<UNiagaraScript>(OnGraphChangedPair.Key.ResolveObjectPtrEvenIfGarbage());
+		if (Script == nullptr)
 		{
-			FDelegateHandle* OnGraphChangedHandle = ScriptToOnGraphChangedHandleMap.Find(FObjectKey(Script));
-			if (OnGraphChangedHandle != nullptr)
-			{
-				UNiagaraScriptSource* ScriptSource = CastChecked<UNiagaraScriptSource>(Script->GetLatestSource());
-				ScriptSource->NodeGraph->RemoveOnGraphChangedHandler(*OnGraphChangedHandle);
-			}
+			continue;
+		}
 
-			FDelegateHandle* OnGraphRecompileHandle = ScriptToRecompileHandleMap.Find(FObjectKey(Script));
-			if (OnGraphRecompileHandle != nullptr)
+		UNiagaraScriptSource* ScriptSource = Cast<UNiagaraScriptSource>(Script->GetLatestSource());
+		if (ScriptSource == nullptr)
+		{
+			ScriptSource = EmitterSource;
+		}
+		if (ScriptSource != nullptr)
+		{
+			ScriptSource->NodeGraph->RemoveOnGraphChangedHandler(OnGraphChangedPair.Value);
+			if (const FDelegateHandle* OnGraphRecompileHandle = ScriptToRecompileHandleMap.Find(OnGraphChangedPair.Key))
 			{
-				UNiagaraScriptSource* ScriptSource = CastChecked<UNiagaraScriptSource>(Script->GetLatestSource());
 				ScriptSource->NodeGraph->RemoveOnGraphNeedsRecompileHandler(*OnGraphRecompileHandle);
 			}
-
-			FDelegateHandle* OnParameterStoreChangedHandle = ScriptToOnParameterStoreChangedHandleMap.Find(FObjectKey(Script));
-			if (OnParameterStoreChangedHandle != nullptr)
-			{
-				Script->RapidIterationParameters.RemoveOnChangedHandler(*OnParameterStoreChangedHandle);
-			}
+		}
+		if (const FDelegateHandle* OnParameterStoreChangedHandle = ScriptToOnParameterStoreChangedHandleMap.Find(OnGraphChangedPair.Key))
+		{
+			Script->RapidIterationParameters.RemoveOnChangedHandler(*OnParameterStoreChangedHandle);
 		}
 	}
 
@@ -617,7 +637,20 @@ void FNiagaraEmitterViewModel::OnEmitterPropertiesChanged()
 	{
 		// When the properties change we reset the scripts on the script view model because gpu/cpu or interpolation may have changed.
 		SharedScriptViewModel->SetScripts(EmitterWeakPtr.ResolveWeakPtr());
+		// Undo and redo can restore or drop stage scripts without a stage list broadcast.
+		RemoveScriptEventHandlers();
+		AddScriptEventHandlers();
 		OnPropertyChangedDelegate.Broadcast();
+	}
+}
+
+void FNiagaraEmitterViewModel::OnSimulationStageListChanged(const FVersionedNiagaraEmitter& ChangedEmitter)
+{
+	// Only the script event handlers change; the shared script view model holds compilable scripts, which excludes stage scripts.
+	if (EmitterWeakPtr.ResolveWeakPtr() == ChangedEmitter)
+	{
+		RemoveScriptEventHandlers();
+		AddScriptEventHandlers();
 	}
 }
 

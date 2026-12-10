@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "D3D12ResourceCollection.h"
 
@@ -29,7 +30,7 @@ FD3D12ResourceCollection::FD3D12ResourceCollection(FD3D12Device* InParent,FD3D12
 			else
 			{
 				FD3D12Texture* Texture = FD3D12CommandContext::RetrieveTexture(static_cast<FRHITexture*>(Member.Resource), GpuIndex);
-				AllSrvs.Emplace(Texture->GetShaderResourceView());
+				AllSrvs.Emplace(Texture->GetShaderResourceView()); //-V522
 			}
 		}
 		break;

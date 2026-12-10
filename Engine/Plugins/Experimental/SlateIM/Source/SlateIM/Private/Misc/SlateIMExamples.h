@@ -1,4 +1,5 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 #include "Containers/RingBuffer.h"
@@ -44,6 +45,9 @@ private:
 	int32 LiveNumItems = NumItems;
 	FString NumItemsText = FString::FromInt(NumItems);
 	bool bShouldLiveUpdateTable = false;
+	bool bSingleSelectionTable = true;
+	int32 TableExampleSelectedItem = INDEX_NONE;
+	TArray<int32> TableExampleSelectedItems;
 	bool bShouldAddCanada = true;
 	bool bShouldAddChildRow = false;
 	TArray<FString> ComboBoxItems = { TEXT("Option 1"), TEXT("Option 2"), TEXT("Option 3"), TEXT("Option 4") };

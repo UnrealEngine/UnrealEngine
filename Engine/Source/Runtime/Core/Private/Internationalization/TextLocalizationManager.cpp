@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Internationalization/TextLocalizationManager.h"
 #include "Internationalization/TextLocalizationResource.h"
@@ -1165,7 +1166,6 @@ bool FTextLocalizationManager::GetLocResID(const FTextKey& Namespace, const FTex
 }
 #endif
 
-UE_AUTORTFM_ALWAYS_OPEN
 uint16 FTextLocalizationManager::GetTextRevision() const
 {
 	FReadScopeLock ScopeLock(TextRevisionRW);
@@ -1185,7 +1185,6 @@ uint16 FTextLocalizationManager::GetLocalRevisionForTextId(const FTextId& InText
 	return 0;
 }
 
-UE_AUTORTFM_ALWAYS_OPEN
 void FTextLocalizationManager::GetTextRevisions(const FTextId& InTextId, uint16& OutGlobalTextRevision, uint16& OutLocalTextRevision) const
 {
 	FReadScopeLock ScopeLock(TextRevisionRW);

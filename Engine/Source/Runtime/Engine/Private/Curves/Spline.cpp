@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Curves/Spline.h"
 
@@ -28,6 +29,13 @@ FAutoConsoleVariableRef CVarSplineImplementation(
 #if !WITH_EDITOR
 	,ECVF_ReadOnly		// In non-editor builds, this CVar should exist so that GImplementation is properly set but it should not be changed by the user.
 #endif
+);
+
+bool GAllowMismatchedImportVersion = false;
+FAutoConsoleVariableRef CVarAllowMismatchedImportVersion(
+	TEXT("Spline.AllowMismatchedImportVersion"),
+	GAllowMismatchedImportVersion,
+	TEXT("When true, FSpline::ImportTextItem proceeds with the import even when the SplineDataVer= tag is missing or does not match the current format version. Logs a warning but does not refuse. Intended for testing only — pasting mismatched data risks silent corruption.")
 );
 
 inline UE::Spline::ESplineType GetDefaultSplineType()
@@ -264,7 +272,7 @@ void FSpline::SerializeLoad(FArchive& Ar)
 	default: break;
 
 	case UE::Spline::ESplineType::LegacyTangent: Ar << *LegacySplineImpl; break;
-		
+
 	case UE::Spline::ESplineType::Tangent:
 		// fallthrough for all ISplineInterfaces
 		Ar << *SplineImpl; break;
@@ -291,6 +299,11 @@ void FSpline::SerializeSave(FArchive& Ar) const
 // todo: make cvar when importing handles it changing.
 constexpr bool bEncodeAsHex = true;
 
+// Version of the SplineData text format. Written by ExportTextItem and checked by ImportTextItem.
+// Mismatch (including missing, which means pre-versioning data) causes ImportTextItem to refuse
+// the import rather than risk mis-interpreting the payload. Bump on any payload layout change.
+constexpr int32 SplineDataFormatVersion = 0;
+
 bool FSpline::ExportTextItem(FString& ValueStr, FSpline const& DefaultValue, class UObject* Parent, int32 PortFlags, class UObject* ExportRootScope) const
 {
 	// serialize our spline
@@ -301,7 +314,7 @@ bool FSpline::ExportTextItem(FString& ValueStr, FSpline const& DefaultValue, cla
 	if (bEncodeAsHex)
 	{
 		FString HexStr = FString::FromHexBlob(SplineWriteBuffer.GetData(), SplineWriteBuffer.Num());
-		ValueStr = FString::Printf(TEXT("SplineData SplineDataLen=%d SplineData=%s\r\n"), HexStr.Len(), *HexStr);
+		ValueStr = FString::Printf(TEXT("SplineDataVer=%d SplineDataLen=%d SplineData=%s\r\n"), SplineDataFormatVersion, HexStr.Len(), *HexStr);
 	}
 	else
 	{
@@ -312,9 +325,9 @@ bool FSpline::ExportTextItem(FString& ValueStr, FSpline const& DefaultValue, cla
 		// come back as full of nullptrs. So we will swap in '-' here, and swap back to '/' in ImportTextItem()
 		Base64String.ReplaceCharInline('/', '-');
 
-		ValueStr = FString::Printf(TEXT("SplineData SplineDataLen=%d SplineData=%s\r\n"), Base64String.Len(), *Base64String);
+		ValueStr = FString::Printf(TEXT("SplineDataVer=%d SplineDataLen=%d SplineData=%s\r\n"), SplineDataFormatVersion, Base64String.Len(), *Base64String);
 	}
-	
+
 	return true;
 }
 
@@ -323,47 +336,89 @@ bool FSpline::ImportTextItem(const TCHAR*& SourceText, int32 PortFlags, UObject*
 	// todo: SplineData= is followed by a byte identifying the implementation type, we should
 	// validate this on import and potentially change spline type if it doesn't match our current type
 
-	if (FParse::Command(&SourceText, TEXT("SplineData")))	
+	// Version gate: if SplineDataVer= is missing or does not match the current format version,
+	// refuse to import. No upgrade path — cross-version text import must use Migrate, not paste.
+	// The Spline.AllowMismatchedImportVersion CVar bypasses this check for testing.
+	// FParse::Command anchors to the start of SourceText so we don't accidentally latch onto a
+	// SplineDataVer= that appears later in the stream (e.g. in a sibling property).
+	if (!FParse::Command(&SourceText, TEXT("SplineDataVer")))
 	{
-		static const TCHAR SplineDataLenToken[] = TEXT("SplineDataLen=");
-		const TCHAR* FoundSplineDataLenStart = FCString::Strifind(SourceText, SplineDataLenToken);
-		if (FoundSplineDataLenStart)
+		if (ErrorText)
 		{
-			SourceText = FoundSplineDataLenStart + FCString::Strlen(SplineDataLenToken);
-			int32 SplineDataLen = FCString::Atoi(SourceText);
-
-			static const TCHAR SplineDataToken[] = TEXT("SplineData=");
-			const TCHAR* FoundSplineDataStart = FCString::Strifind(SourceText, SplineDataToken);
-			if (FoundSplineDataStart)
+			ErrorText->Logf(ELogVerbosity::Warning,
+				TEXT("FSpline::ImportTextItem: Missing SplineDataVer= token (likely pre-versioning data copied from an older engine version; use Migrate for cross-version transfers). %ls"),
+				UE::Spline::GAllowMismatchedImportVersion
+					? TEXT("Spline.AllowMismatchedImportVersion is true; proceeding anyway.")
+					: TEXT("Refusing to import."));
+		}
+		if (!UE::Spline::GAllowMismatchedImportVersion)
+		{
+			return false;
+		}
+	}
+	else
+	{
+		if (*SourceText == TEXT('='))
+		{
+			++SourceText;
+		}
+		const int32 SplineDataVer = FCString::Atoi(SourceText);
+		if (SplineDataVer != SplineDataFormatVersion)
+		{
+			if (ErrorText)
 			{
-				SourceText = FoundSplineDataStart + FCString::Strlen(SplineDataToken);
-				FString SplineData = FString::ConstructFromPtrSize(SourceText, SplineDataLen);
-
-				// fix-up the hack applied to the Base64-encoded string in ExportTextItem()
-				SplineData.ReplaceCharInline('-', '/');
-
-				TArray<uint8> SplineReadBuffer;
-				bool bDecoded;
-				
-				if (bEncodeAsHex)
-				{
-					SplineReadBuffer.SetNum(SplineDataLen / 2);
-					bDecoded = FString::ToHexBlob(SplineData, SplineReadBuffer.GetData(), SplineReadBuffer.Num());
-				}
-				else
-				{
-					bDecoded = FBase64::Decode(SplineData, SplineReadBuffer);
-				}
-
-				if (bDecoded)
-				{
-					FMemoryReader MemReader(SplineReadBuffer);
-					SerializeLoad(MemReader);
-				}
+				ErrorText->Logf(ELogVerbosity::Warning,
+					TEXT("FSpline::ImportTextItem: Version mismatch (found %d, expected %d). %ls"),
+					SplineDataVer, SplineDataFormatVersion,
+					UE::Spline::GAllowMismatchedImportVersion
+						? TEXT("Spline.AllowMismatchedImportVersion is true; proceeding anyway.")
+						: TEXT("Refusing to import."));
+			}
+			if (!UE::Spline::GAllowMismatchedImportVersion)
+			{
+				return false;
 			}
 		}
 	}
-	
+
+	static const TCHAR SplineDataLenToken[] = TEXT("SplineDataLen=");
+	const TCHAR* FoundSplineDataLenStart = FCString::Strifind(SourceText, SplineDataLenToken);
+	if (FoundSplineDataLenStart)
+	{
+		SourceText = FoundSplineDataLenStart + FCString::Strlen(SplineDataLenToken);
+		int32 SplineDataLen = FCString::Atoi(SourceText);
+
+		static const TCHAR SplineDataToken[] = TEXT("SplineData=");
+		const TCHAR* FoundSplineDataStart = FCString::Strifind(SourceText, SplineDataToken);
+		if (FoundSplineDataStart)
+		{
+			SourceText = FoundSplineDataStart + FCString::Strlen(SplineDataToken);
+			FString SplineData = FString::ConstructFromPtrSize(SourceText, SplineDataLen);
+
+			// fix-up the hack applied to the Base64-encoded string in ExportTextItem()
+			SplineData.ReplaceCharInline('-', '/');
+
+			TArray<uint8> SplineReadBuffer;
+			bool bDecoded;
+
+			if (bEncodeAsHex)
+			{
+				SplineReadBuffer.SetNum(SplineDataLen / 2);
+				bDecoded = FString::ToHexBlob(SplineData, SplineReadBuffer.GetData(), SplineReadBuffer.Num());
+			}
+			else
+			{
+				bDecoded = FBase64::Decode(SplineData, SplineReadBuffer);
+			}
+
+			if (bDecoded)
+			{
+				FMemoryReader MemReader(SplineReadBuffer);
+				SerializeLoad(MemReader);
+			}
+		}
+	}
+
 	return true;
 }
 

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -27,24 +28,34 @@ public:
 	// Notification for numeric value committed
 	DECLARE_DELEGATE_TwoParams(FOnNumericValueCommitted, NumericType, ETextCommit::Type);
 
-	SLATE_BEGIN_ARGS( SVectorTextBox ) {}	
+	SLATE_BEGIN_ARGS( SVectorTextBox ) {}
 		SLATE_ATTRIBUTE( FString, VisibleText_0 )
 		SLATE_ATTRIBUTE( FString, VisibleText_1 )
 		SLATE_ATTRIBUTE( FString, VisibleText_2 )
+		SLATE_ATTRIBUTE( FText, Label_0 )
+		SLATE_ATTRIBUTE( FText, Label_1 )
+		SLATE_ATTRIBUTE( FText, Label_2 )
+		SLATE_ATTRIBUTE( FText, ToolTip_0 )
+		SLATE_ATTRIBUTE( FText, ToolTip_1 )
+		SLATE_ATTRIBUTE( FText, ToolTip_2 )
 		SLATE_EVENT( FOnNumericValueCommitted, OnNumericCommitted_Box_0 )
 		SLATE_EVENT( FOnNumericValueCommitted, OnNumericCommitted_Box_1 )
 		SLATE_EVENT( FOnNumericValueCommitted, OnNumericCommitted_Box_2 )
 	SLATE_END_ARGS()
 
 	// Construct editable text boxes with the appropriate getter & setter functions along with tool tip text
-	void Construct( const FArguments& InArgs, const bool bInIsRotator )
+	void Construct( const FArguments& InArgs )
 	{
-		bIsRotator = bInIsRotator;
-		const bool bUseRPY = false;
-
 		VisibleText_0 = InArgs._VisibleText_0;
 		VisibleText_1 = InArgs._VisibleText_1;
 		VisibleText_2 = InArgs._VisibleText_2;
+		Label_0 = InArgs._Label_0;
+		Label_1 = InArgs._Label_1;
+		Label_2 = InArgs._Label_2;
+		ToolTip_0 = InArgs._ToolTip_0;
+		ToolTip_1 = InArgs._ToolTip_1;
+		ToolTip_2 = InArgs._ToolTip_2;
+
 		const FLinearColor LabelClr = FLinearColor( 1.f, 1.f, 1.f, 0.4f );
 
 		this->ChildSlot
@@ -65,14 +76,14 @@ public:
 					[
 						SNew( STextBlock )
 						.Font( FAppStyle::GetFontStyle( "Graph.VectorEditableTextBox" ) )
-						.Text( bIsRotator && bUseRPY ? LOCTEXT("VectorNodeRollValueLabel", "R") : LOCTEXT("VectorNodeXAxisValueLabel", "X") )
+						.Text( Label_0 )
 						.ColorAndOpacity( LabelClr )
 					]
 					.Value( this, &SVectorTextBox::GetTypeInValue_0 )
 					.OnValueCommitted( InArgs._OnNumericCommitted_Box_0 )
 					.Font( FAppStyle::GetFontStyle( "Graph.VectorEditableTextBox" ) )
 					.UndeterminedString( LOCTEXT("MultipleValues", "Multiple Values") )
-					.ToolTipText( bIsRotator ? LOCTEXT("VectorNodeRollValueLabel_ToolTip", "Roll value (around X)") : LOCTEXT("VectorNodeXAxisValueLabel_ToolTip", "X value"))
+					.ToolTipText( ToolTip_0 )
 					.EditableTextBoxStyle( &FAppStyle::GetWidgetStyle<FEditableTextBoxStyle>( "Graph.VectorEditableTextBox" ))
 					.BorderForegroundColor( FLinearColor::White )
 					.BorderBackgroundColor( FLinearColor::White )
@@ -87,14 +98,14 @@ public:
 					[
 						SNew( STextBlock )
 						.Font( FAppStyle::GetFontStyle( "Graph.VectorEditableTextBox" ) )
-						.Text( bIsRotator && bUseRPY ? LOCTEXT("VectorNodePitchValueLabel", "P") : LOCTEXT("VectorNodeYAxisValueLabel", "Y") )
+						.Text( Label_1 )
 						.ColorAndOpacity( LabelClr )
 					]
 					.Value( this, &SVectorTextBox::GetTypeInValue_1 )
 					.OnValueCommitted( InArgs._OnNumericCommitted_Box_1 )
 					.Font( FAppStyle::GetFontStyle( "Graph.VectorEditableTextBox" ) )
 					.UndeterminedString( LOCTEXT("MultipleValues", "Multiple Values") )
-					.ToolTipText(bIsRotator ? LOCTEXT("VectorNodePitchValueLabel_ToolTip", "Pitch value (around Y)") : LOCTEXT("VectorNodeYAxisValueLabel_ToolTip", "Y value"))
+					.ToolTipText( ToolTip_1 )
 					.EditableTextBoxStyle( &FAppStyle::GetWidgetStyle<FEditableTextBoxStyle>( "Graph.VectorEditableTextBox" ))
 					.BorderForegroundColor( FLinearColor::White )
 					.BorderBackgroundColor( FLinearColor::White )
@@ -109,14 +120,14 @@ public:
 					[
 						SNew( STextBlock )
 						.Font( FAppStyle::GetFontStyle( "Graph.VectorEditableTextBox" ) )
-						.Text( bIsRotator && bUseRPY ? LOCTEXT("VectorNodeYawValueLabel", "Y") : LOCTEXT("VectorNodeZAxisValueLabel", "Z") )
+						.Text( Label_2 )
 						.ColorAndOpacity( LabelClr )
 					]
 					.Value( this, &SVectorTextBox::GetTypeInValue_2 )
 					.OnValueCommitted( InArgs._OnNumericCommitted_Box_2 )
 					.Font( FAppStyle::GetFontStyle( "Graph.VectorEditableTextBox" ) )
 					.UndeterminedString( LOCTEXT("MultipleValues", "Multiple Values") )
-					.ToolTipText(bIsRotator ? LOCTEXT("VectorNodeYawValueLabel_Tooltip", "Yaw value (around Z)") : LOCTEXT("VectorNodeZAxisValueLabel_ToolTip", "Z value"))
+					.ToolTipText( ToolTip_2 )
 					.EditableTextBoxStyle( &FAppStyle::GetWidgetStyle<FEditableTextBoxStyle>( "Graph.VectorEditableTextBox" ))
 					.BorderForegroundColor( FLinearColor::White )
 					.BorderBackgroundColor( FLinearColor::White )
@@ -167,7 +178,13 @@ private:
 	TAttribute<FString> VisibleText_1;
 	TAttribute<FString> VisibleText_2;
 
-	bool bIsRotator;
+	TAttribute<FText> Label_0;
+	TAttribute<FText> Label_1;
+	TAttribute<FText> Label_2;
+
+	TAttribute<FText> ToolTip_0;
+	TAttribute<FText> ToolTip_1;
+	TAttribute<FText> ToolTip_2;
 };
 
 #undef LOCTEXT_NAMESPACE

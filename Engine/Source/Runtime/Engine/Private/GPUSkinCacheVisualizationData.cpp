@@ -1,9 +1,11 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "GPUSkinCacheVisualizationData.h"
 #include "HAL/IConsoleManager.h"
 #include "RenderUtils.h"
 #include "RHIDefinitions.h"
+#include "RHIGlobals.h"
 #include "Misc/ScopeLock.h"
 
 #define LOCTEXT_NAMESPACE "FGPUSkinCacheVisualizationData"
@@ -30,7 +32,8 @@ void FGPUSkinCacheVisualizationData::Initialize()
 			LOCTEXT("MemoryDesc", "Memory usage"),
 			FModeType::Memory);
 
-		if (IsRayTracingEnabled())
+		// IsRayTracingEnabled requires an initialized RHI; a host without one (UnrealConsole) has no ray tracing mode
+		if (GIsRHIInitialized && IsRayTracingEnabled())
 		{
 			AddVisualizationMode(
 				TEXT("RayTracingLODOffset"),

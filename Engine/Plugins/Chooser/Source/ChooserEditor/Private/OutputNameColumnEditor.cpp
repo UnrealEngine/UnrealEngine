@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "OutputNameColumnEditor.h"
 
@@ -53,7 +54,8 @@ namespace UE::ChooserEditor
 						const FScopedTransaction Transaction(LOCTEXT("Edit Name Value", "Edit Name Value"));
 						Chooser->Modify(true);
 						OutputNameColumn->FallbackValue = FName(NewValue.ToString());
-					});	
+						Chooser->PostEditChange();
+					});
 		}
 
 		return SNew(SEditableTextBox)
@@ -69,6 +71,7 @@ namespace UE::ChooserEditor
 					{
 						OutputNameColumn->RowValues[Row] = FName(NewValue.ToString());
 					}
+					Chooser->PostEditChange();
 				});
 	}
 

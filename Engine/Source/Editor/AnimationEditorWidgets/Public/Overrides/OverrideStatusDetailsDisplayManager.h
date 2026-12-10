@@ -1,4 +1,5 @@
-//  Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -34,9 +35,11 @@ public:
 	UE_API virtual const FDetailsViewStyleKey& GetDetailsViewStyleKey() const override;
 
 	// Returns true if this manager can construct the property updated widget
+	UE_DEPRECATED_OVERRIDE(5.5, "Experimental API")
 	UE_API virtual bool CanConstructPropertyUpdatedWidgetBuilder() const override;
 
-	// Returns the builder used to construct the property updated widgets, in this case the SOverrideStatusWidget 
+	// Returns the builder used to construct the property updated widgets, in this case the SOverrideStatusWidget
+	UE_DEPRECATED_OVERRIDE(5.5, "Experimental API")
 	UE_API virtual TSharedPtr<FPropertyUpdatedWidgetBuilder> ConstructPropertyUpdatedWidgetBuilder(const FConstructPropertyUpdatedWidgetBuilderArgs& Args) override;
 
 	// Returns the preconfigured menu builder for this display manager and a given subject

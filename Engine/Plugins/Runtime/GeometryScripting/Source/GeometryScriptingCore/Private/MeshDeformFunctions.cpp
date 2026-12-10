@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "GeometryScript/MeshDeformFunctions.h"
 
@@ -18,6 +19,9 @@
 #include "Tessellation/AdaptiveTessellator.h"
 #include "MeshConstraints.h"
 #include "MeshConstraintsUtil.h"
+#include "Solvers/MeshSmoothing.h"
+#include "Solvers/MeshLaplacian.h"
+#include "Solvers/ConstrainedMeshSmoother.h"
 #include "Image/DisplacementMap.h"
 #include "Math/Bounds.h"
 #include "Containers/BitArray.h"
@@ -448,6 +452,114 @@ UDynamicMesh* UGeometryScriptLibrary_MeshDeformFunctions::ApplyIterativeSmoothin
 						EditMesh.SetVertex(VertexID, SmoothPositions[VertexID]);
 					}
 				}
+			}
+		}
+
+	}, EDynamicMeshChangeType::GeneralEdit, EDynamicMeshAttributeChangeFlags::Unknown, false);
+
+	return TargetMesh;
+}
+
+
+UDynamicMesh* UGeometryScriptLibrary_MeshDeformFunctions::ApplyImplicitSmoothingToMesh(
+	UDynamicMesh* TargetMesh,
+	FGeometryScriptMeshSelection Selection,
+	FGeometryScriptImplicitMeshSmoothingOptions Options,
+	UGeometryScriptDebug* Debug)
+{
+	if (TargetMesh == nullptr)
+	{
+		UE::Geometry::AppendError(Debug, EGeometryScriptErrorType::InvalidInputs, LOCTEXT("ApplyImplicitSmoothingToMesh_InvalidInput", "ApplyImplicitSmoothingToMesh: TargetMesh is Null"));
+		return TargetMesh;
+	}
+	if (Selection.IsEmpty() && Options.EmptyBehavior != EGeometryScriptEmptySelectionBehavior::FullMeshSelection)
+	{
+		return TargetMesh;
+	}
+
+	const double ClampSmoothness = FMathd::Clamp(Options.Smoothness, 0.0, 1.0);
+	const int ClampIters = FMath::Clamp(Options.NumIterations, 0, 100);
+	if (ClampIters == 0 || ClampSmoothness == 0.0)
+	{
+		return TargetMesh;
+	}
+
+	ELaplacianWeightScheme WeightScheme = ELaplacianWeightScheme::ClampedCotangent;
+	switch (Options.WeightScheme)
+	{
+	case EGeometryScriptImplicitSmoothingScheme::ClampedCotangent:
+		WeightScheme = ELaplacianWeightScheme::ClampedCotangent;
+		break;
+	case EGeometryScriptImplicitSmoothingScheme::Cotangent:
+		WeightScheme = ELaplacianWeightScheme::Cotangent;
+		break;
+	case EGeometryScriptImplicitSmoothingScheme::MeanValue:
+		WeightScheme = ELaplacianWeightScheme::MeanValue;
+		break;
+	case EGeometryScriptImplicitSmoothingScheme::Uniform:
+		WeightScheme = ELaplacianWeightScheme::Uniform;
+		break;
+	}
+
+	const double ClampVolumeCorrection = FMathd::Clamp(Options.VolumeCorrection, 0.0, 10.0);
+
+	TargetMesh->EditMesh([&](FDynamicMesh3& EditMesh)
+	{
+		TArray<FVector3d> SmoothPositions;
+		constexpr double Intensity = 1.0;
+
+		if (ClampVolumeCorrection > 0.0)
+		{
+			FMeshNormals BaseNormals(&EditMesh);
+			BaseNormals.ComputeVertexNormals();
+
+			SmoothPositions.SetNum(EditMesh.MaxVertexID());
+			for (const int32 VertexID : EditMesh.VertexIndicesItr())
+			{
+				SmoothPositions[VertexID] = EditMesh.GetVertex(VertexID);
+			}
+
+			// The constrained solver squares the constraint weight, so 1/sqrt matches the no-correction diffusion system (weight^2 = 1/TimeStep)
+			const double ConstraintWeight = 1.0 / FMathd::Sqrt(ClampSmoothness);
+			const double OffsetPerIteration = ClampVolumeCorrection / ClampIters;
+
+			const TUniquePtr<UE::Solvers::IConstrainedMeshSolver> Smoother = UE::MeshDeformation::ConstructConstrainedMeshSmoother(WeightScheme, EditMesh);
+			for (int32 IterationIndex = 0; IterationIndex < ClampIters; ++IterationIndex)
+			{
+				for (const int32 VertexID : EditMesh.VertexIndicesItr())
+				{
+					const FVector3d TargetPosition = SmoothPositions[VertexID] + OffsetPerIteration * BaseNormals.GetNormals()[VertexID];
+					if (IterationIndex == 0)
+					{
+						Smoother->AddConstraint(VertexID, ConstraintWeight, TargetPosition, false);
+					}
+					else
+					{
+						Smoother->UpdateConstraintPosition(VertexID, TargetPosition, false);
+					}
+				}
+				Smoother->Deform(SmoothPositions);
+			}
+		}
+		else
+		{
+			UE::MeshDeformation::ComputeSmoothing_BiHarmonic(WeightScheme, EditMesh, ClampSmoothness, Intensity, ClampIters, SmoothPositions);
+		}
+
+		if (Selection.GetNumSelected() > 0)
+		{
+			TArray<int32> Vertices;
+			Selection.ConvertToMeshIndexArray(EditMesh, Vertices, EGeometryScriptIndexType::Vertex);
+			for (const int32 VertexID : Vertices)
+			{
+				EditMesh.SetVertex(VertexID, SmoothPositions[VertexID]);
+			}
+		}
+		else
+		{
+			for (const int32 VertexID : EditMesh.VertexIndicesItr())
+			{
+				EditMesh.SetVertex(VertexID, SmoothPositions[VertexID]);
 			}
 		}
 

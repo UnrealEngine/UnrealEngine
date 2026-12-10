@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "PFMExporterShader.h"
 #include "PFMExporterMesh.h"
@@ -147,7 +148,7 @@ bool FPFMExporterShader::ApplyPFMExporter_RenderThread(
 			RHICmdList.SetViewport(DstRect.Min.X, DstRect.Min.Y, 0.0f, DstRect.Max.X, DstRect.Max.Y, 1.0f);
 			//DrawClearQuad(RHICmdList, FLinearColor::Black); //!
 
-			FGlobalShaderMap* ShaderMap = GetGlobalShaderMap(GMaxRHIFeatureLevel);
+			FGlobalShaderMap* ShaderMap = GetGlobalShaderMap(GMaxRHIShaderPlatform);
 			TShaderMapRef<FPFMExporterVS> VertexShader(ShaderMap);
 			TShaderMapRef<FPFMExporterPS> PixelShader(ShaderMap);
 

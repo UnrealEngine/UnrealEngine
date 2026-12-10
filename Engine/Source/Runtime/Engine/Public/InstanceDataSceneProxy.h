@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -9,7 +10,6 @@
 #include "Rendering/RenderingSpatialHash.h"
 
 class FPrimitiveDrawInterface;
-class FStaticMeshInstanceBuffer;
 
 class FInstanceIdIndexMap
 {
@@ -475,10 +475,6 @@ public:
 
 	virtual void DebugDrawInstanceChanges(FPrimitiveDrawInterface* DebugPDI, ESceneDepthPriorityGroup SceneDepthPriorityGroup) {};
 
-	/**
-	 * Workaround to support the ISMC non GPU scene rendering path.
-	 */
-	virtual FStaticMeshInstanceBuffer* GetLegacyInstanceBuffer() { return nullptr; }
 
 protected:
 	ENGINE_API void IncStatCounters();

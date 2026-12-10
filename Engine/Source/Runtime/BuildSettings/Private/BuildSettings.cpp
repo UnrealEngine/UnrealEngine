@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "BuildSettings.h"
 #include "Containers/StringView.h"
@@ -29,6 +30,16 @@ namespace BuildSettings
 	const TCHAR* GetEngineVersionString()
 	{
 		return TEXT(ENGINE_VERSION_STRING);
+	}
+
+	int GetCurrentBuildSettingsVersion()
+	{
+		return CURRENT_BUILDSETTINGS_VERSION;
+	}
+
+	int GetLatestBuildSettingsVersion()
+	{
+		return LATEST_BUILDSETTINGS_VERSION;
 	}
 
 	int GetCurrentChangelist()

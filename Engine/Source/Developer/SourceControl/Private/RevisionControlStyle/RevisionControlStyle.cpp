@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "RevisionControlStyle/RevisionControlStyle.h"
 
@@ -144,6 +145,7 @@ FDefaultRevisionControlStyle::FDefaultRevisionControlStyle() : FSlateStyleSet(St
 	Set("RevisionControl.ChangelistsTab", new CORE_IMAGE_BRUSH_SVG("Starship/Common/check-circle", CoreStyleConstants::Icon16x16));
 	Set("RevisionControl.ConflictResolutionTab", new CORE_IMAGE_BRUSH_SVG("Starship/SourceControl/RC_Conflicted", CoreStyleConstants::Icon16x16));
 	Set("RevisionControl.SnapshotHistoryTab", new CORE_IMAGE_BRUSH_SVG("Starship/SourceControl/RC_Rewind", CoreStyleConstants::Icon16x16));
+	Set("RevisionControl.BranchHistoryTab", new CORE_IMAGE_BRUSH_SVG("Starship/SourceControl/RC_Rewind", CoreStyleConstants::Icon16x16));
 	Set("RevisionControl.BranchExplorerTab", new CORE_IMAGE_BRUSH_SVG("Starship/SourceControl/RC_BranchExplorer", CoreStyleConstants::Icon16x16));
 	
 	Set("RevisionControl.StatusBar.AtLatestRevision", new CORE_IMAGE_BRUSH_SVG("Starship/SourceControl/RC_StatusRemoteUpToDate", CoreStyleConstants::Icon16x16));
@@ -172,10 +174,25 @@ FDefaultRevisionControlStyle::FDefaultRevisionControlStyle() : FSlateStyleSet(St
 	Set("RevisionControl.SnapshotHistory.ToolTip.Modified", new CORE_IMAGE_BRUSH_SVG("Starship/SourceControl/RC_Modified", CoreStyleConstants::Icon14x14));
 	Set("RevisionControl.SnapshotHistory.ToolTip.Removed", new CORE_IMAGE_BRUSH_SVG("Starship/SourceControl/RC_Removed", CoreStyleConstants::Icon14x14));
 
+	Set("RevisionControl.BranchHistory.Added", new CORE_IMAGE_BRUSH_SVG("Starship/SourceControl/RC_Added", CoreStyleConstants::Icon14x14, SnapshotHistoryAdded));
+	Set("RevisionControl.BranchHistory.Modified", new CORE_IMAGE_BRUSH_SVG("Starship/SourceControl/RC_Modified", CoreStyleConstants::Icon14x14, SnapshotHistoryModified));
+	Set("RevisionControl.BranchHistory.Removed", new CORE_IMAGE_BRUSH_SVG("Starship/SourceControl/RC_Removed", CoreStyleConstants::Icon14x14, SnapshotHistoryRemoved));
+	Set("RevisionControl.BranchHistory.ToolTip.Added", new CORE_IMAGE_BRUSH_SVG("Starship/SourceControl/RC_Added", CoreStyleConstants::Icon14x14));
+	Set("RevisionControl.BranchHistory.ToolTip.Modified", new CORE_IMAGE_BRUSH_SVG("Starship/SourceControl/RC_Modified", CoreStyleConstants::Icon14x14));
+	Set("RevisionControl.BranchHistory.ToolTip.Removed", new CORE_IMAGE_BRUSH_SVG("Starship/SourceControl/RC_Removed", CoreStyleConstants::Icon14x14));
+	Set("RevisionControl.BranchHistory.Main", new CORE_IMAGE_BRUSH_SVG("Starship/SourceControl/RC_MainProject", CoreStyleConstants::Icon16x16));
+
 	Set("RevisionControl.BranchExplorer.BranchList.Branch", new CORE_IMAGE_BRUSH_SVG("Starship/SourceControl/RC_Branch", CoreStyleConstants::Icon16x16));
 	Set("RevisionControl.BranchExplorer.BranchList.PersonalBranch", new CORE_IMAGE_BRUSH_SVG("Starship/Common/Developer", CoreStyleConstants::Icon16x16));
 	Set("RevisionControl.BranchExplorer.Merge", new CORE_IMAGE_BRUSH_SVG("Starship/SourceControl/RC_Merged", CoreStyleConstants::Icon16x16));
 	Set("RevisionControl.BranchExplorer.NewBranch", new CORE_IMAGE_BRUSH_SVG("Starship/SourceControl/RC_NewBranch", CoreStyleConstants::Icon16x16));
+	Set("RevisionControl.BranchExplorer.Archive", new CORE_IMAGE_BRUSH_SVG("Starship/SourceControl/RC_Archived", CoreStyleConstants::Icon14x14));
+	Set("RevisionControl.BranchExplorer.Main", new CORE_IMAGE_BRUSH_SVG("Starship/SourceControl/RC_MainProject", CoreStyleConstants::Icon16x16));
+	Set("RevisionControl.BranchExplorer.SidePanelLeftOpen", new CORE_IMAGE_BRUSH_SVG("Starship/SourceControl/RC_SidePanelLeftOpen", CoreStyleConstants::Icon16x16));
+	Set("RevisionControl.BranchExplorer.SidePanelLeftClose", new CORE_IMAGE_BRUSH_SVG("Starship/SourceControl/RC_SidePanelLeftClose", CoreStyleConstants::Icon16x16));
+	Set("RevisionControl.BranchExplorer.SidePanelRightOpen", new CORE_IMAGE_BRUSH_SVG("Starship/SourceControl/RC_SidePanelRightOpen", CoreStyleConstants::Icon16x16));
+	Set("RevisionControl.BranchExplorer.SidePanelRightClose", new CORE_IMAGE_BRUSH_SVG("Starship/SourceControl/RC_SidePanelRightClose", CoreStyleConstants::Icon16x16));
+	Set("RevisionControl.BranchExplorer.RevisionSwitchView", new CORE_IMAGE_BRUSH_SVG("Starship/SourceControl/RC_RevisionSwitchView", CoreStyleConstants::Icon16x16));
 
 	Set("RevisionControl.Cross", new CORE_IMAGE_BRUSH_SVG("Starship/Common/close", CoreStyleConstants::Icon16x16));
 	Set("RevisionControl.Inspect", new CORE_IMAGE_BRUSH_SVG("Starship/Common/visible", CoreStyleConstants::Icon16x16));
@@ -196,6 +213,12 @@ FDefaultRevisionControlStyle::FDefaultRevisionControlStyle() : FSlateStyleSet(St
 	Set("RevisionControl.ConflictedState", new CORE_IMAGE_BRUSH_SVG("Starship/SourceControl/RC_ConflictedState", CoreStyleConstants::Icon26x26));
 	Set("RevisionControl.BranchPoint_Branch", new CORE_IMAGE_BRUSH_SVG("Starship/SourceControl/RC_BranchCircle_Branch", CoreStyleConstants::Icon26x26));
 	Set("RevisionControl.BranchPoint_Circle", new CORE_IMAGE_BRUSH_SVG("Starship/SourceControl/RC_BranchCircle_Circle", CoreStyleConstants::Icon26x26));
+	Set("RevisionControl.CheckGlyph", new CORE_IMAGE_BRUSH_SVG("Starship/SourceControl/RC_CheckGlyph", CoreStyleConstants::Icon26x26));
+	Set("RevisionControl.BranchGlyph", new CORE_IMAGE_BRUSH_SVG("Starship/SourceControl/RC_BranchGlyph", CoreStyleConstants::Icon26x26));
+
+	Set("RevisionControl.Circle", new CORE_IMAGE_BRUSH_SVG("Starship/SourceControl/RC_Circle", CoreStyleConstants::Icon26x26));
+	Set("RevisionControl.TailUp", new CORE_IMAGE_BRUSH_SVG("Starship/SourceControl/RC_TailUp", CoreStyleConstants::Icon26x26));
+	Set("RevisionControl.TailDown", new CORE_IMAGE_BRUSH_SVG("Starship/SourceControl/RC_TailDown", CoreStyleConstants::Icon26x26));
 
 	Set("RevisionControl.File", new CORE_IMAGE_BRUSH_SVG("Starship/SourceControl/RC_File", CoreStyleConstants::Icon6x8));
 	Set("RevisionControl.DiskSize", new CORE_IMAGE_BRUSH_SVG("Starship/SourceControl/RC_DiskSize", CoreStyleConstants::Icon8x8));

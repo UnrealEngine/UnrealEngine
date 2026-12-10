@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Internationalization/EnginePackageLocalizationCache.h"
 #include "Modules/ModuleManager.h"
@@ -137,7 +138,11 @@ void FEnginePackageLocalizationCache::HandleAssetAdded(const FAssetData& InAsset
 
 	for (auto& CultureCachePair : AllCultureCaches)
 	{
-		bPackageNameToAssetGroupDirty |= CultureCachePair.Value->AddPackage(PackagePath);
+		if (CultureCachePair.Value->AddPackage(PackagePath))
+		{
+			UE_LOGF(LogPackageLocalizationCache, VeryVerbose, "Added package '%ls' to culture cache '%ls'", *PackagePath, *CultureCachePair.Key);
+			bPackageNameToAssetGroupDirty = true;
+		}
 	}
 }
 
@@ -149,7 +154,11 @@ void FEnginePackageLocalizationCache::HandleAssetRemoved(const FAssetData& InAss
 
 	for (auto& CultureCachePair : AllCultureCaches)
 	{
-		bPackageNameToAssetGroupDirty |= CultureCachePair.Value->RemovePackage(PackagePath);
+		if (CultureCachePair.Value->RemovePackage(PackagePath))
+		{
+			UE_LOGF(LogPackageLocalizationCache, VeryVerbose, "Removed package '%ls' from culture cache '%ls'", *PackagePath, *CultureCachePair.Key);
+			bPackageNameToAssetGroupDirty = true;
+		}
 	}
 }
 
@@ -162,7 +171,15 @@ void FEnginePackageLocalizationCache::HandleAssetRenamed(const FAssetData& InAss
 
 	for (auto& CultureCachePair : AllCultureCaches)
 	{
-		bPackageNameToAssetGroupDirty |= CultureCachePair.Value->RemovePackage(OldPackagePath);
-		bPackageNameToAssetGroupDirty |= CultureCachePair.Value->AddPackage(PackagePath);
+		if (CultureCachePair.Value->RemovePackage(OldPackagePath))
+		{
+			UE_LOGF(LogPackageLocalizationCache, VeryVerbose, "Removed package '%ls' from culture cache '%ls'", *OldPackagePath, *CultureCachePair.Key);
+			bPackageNameToAssetGroupDirty = true;
+		}
+		if (CultureCachePair.Value->AddPackage(PackagePath))
+		{
+			UE_LOGF(LogPackageLocalizationCache, VeryVerbose, "Added package '%ls' to culture cache '%ls'", *PackagePath, *CultureCachePair.Key);
+			bPackageNameToAssetGroupDirty = true;
+		}
 	}
 }

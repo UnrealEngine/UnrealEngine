@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "MVVM/Views/STrackAreaView.h"
 
@@ -310,9 +311,9 @@ int32 STrackAreaView::OnPaint(const FPaintArgs& Args, const FGeometry& AllottedG
 	TViewModelPtr<IOutlinerExtension> DroppedItem = WeakDroppedItem.Pin();
 
 	// Draw drop target
-	if (DroppedItem && TrackSlots.Contains(DroppedItem))
+	TSharedPtr<STrackLane> TrackLane = DroppedItem ? TrackSlots.FindRef(DroppedItem).Pin() : nullptr;
+	if (TrackLane.IsValid())
 	{
-		TSharedPtr<STrackLane> TrackLane = TrackSlots.FindRef(DroppedItem).Pin();
 
 		FSlateColor DashColor = bAllowDrop ? FStyleColors::AccentBlue : FStyleColors::Error;
 
@@ -324,8 +325,9 @@ int32 STrackAreaView::OnPaint(const FPaintArgs& Args, const FGeometry& AllottedG
 
 		int32 DashLayer = LayerId + 1;
 
+		// Without a frame range the indicator spans the whole visible lane width
 		float DropMinX = 0.f;
-		float DropMaxX = TrackHeight;
+		float DropMaxX = AllottedGeometry.GetLocalSize().X;
 
 		if (DropFrameRange.IsSet())
 		{
@@ -441,8 +443,17 @@ FReply STrackAreaView::OnMouseButtonDoubleClick(const FGeometry& MyGeometry, con
 
 void STrackAreaView::UpdateHoverStates( const FGeometry& MyGeometry, const FPointerEvent& MouseEvent )
 {
-	TSharedPtr<SOutlinerView>       PinnedOutliner = WeakOutliner.Pin();
-	TSharedPtr<FTrackAreaViewModel> ViewModel      = WeakViewModel.Pin();
+	const TSharedPtr<SOutlinerView> PinnedOutliner = WeakOutliner.Pin();
+	if (!PinnedOutliner.IsValid())
+	{
+		return;
+	}
+
+	const TSharedPtr<FTrackAreaViewModel> ViewModel = WeakViewModel.Pin();
+	if (!ViewModel.IsValid())
+	{
+		return;
+	}
 
 	// Set the node that we are hovering
 	TViewModelPtr<IOutlinerExtension> NewHoveredItem = PinnedOutliner->HitTestNode(MyGeometry.AbsoluteToLocal(MouseEvent.GetScreenSpacePosition()).Y);
@@ -584,6 +595,12 @@ void STrackAreaView::OnMouseCaptureLost(const FCaptureLostEvent& CaptureLostEven
 			ToolInputHandler->OnMouseCaptureLost();
 		}
 	}
+
+	// The stack's captured handler tracks mouse capture, which is gone now. Clearing it also
+	// unlocks the edit tool through OnEndCapture. Tools cannot be switched early by this: the
+	// switch also requires the current tool's CanDeactivate, which stays false until the
+	// abandoned drag state is cleaned up.
+	InputStack.ClearCapture();
 }
 
 
@@ -619,14 +636,16 @@ void STrackAreaView::Tick( const FGeometry& AllottedGeometry, const double InCur
 {
 	FVector2D Size = AllottedGeometry.GetLocalSize();
 
-	if (!IsPinned() && SizeLastFrame.IsSet() && Size.X != SizeLastFrame->X)
+	if (!IsPinned() && SizeLastFrame.IsSet() && Size.X >= 1.0 && Size.X != SizeLastFrame->X)
 	{
 		OnResized(SizeLastFrame.GetValue(), Size);
 	}
 
-	SizeLastFrame = AllottedGeometry.GetLocalSize();
-	
-	// TODO: where did "Zoom by the difference" go?
+	// Keep the last size with a usable width so re-expanding after a collapse rescales from the pre collapse width
+	if (Size.X >= 1.0)
+	{
+		SizeLastFrame = Size;
+	}
 
 	for (int32 Index = 0; Index < Children.Num();)
 	{

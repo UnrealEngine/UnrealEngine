@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -194,6 +195,9 @@ private:
 
 	/** Whether we have played, stopped, and now waiting to be deleted. */
 	bool bIsPendingDelete : 1;
+
+	/** Whether this state has been torn down. This guards OnStopped from running on a finalized state. */
+	bool bHasBeenTornDown : 1;
 
 	/** Callback for when the animation has finished playing. */
 	FOnWidgetAnimationEvent OnWidgetAnimationFinishedEvent;

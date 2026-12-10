@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -103,11 +104,17 @@ namespace UE::MeshPartition::EditorUtils
 		int32 NumLODs = 0;
 		bool bCanEverAffectNavigation = false;
 		bool bUseNanite = true;
+		bool bEnableRayTracingProxy = false;
 		bool bSetupSections = true;
+
 		ENaniteGenerateFallback NaniteFallbackMode = ENaniteGenerateFallback::Enabled;
 		ENaniteFallbackTarget NaniteFallbackTarget = ENaniteFallbackTarget::PercentTriangles;
 		float NaniteFallbackPercentTriangles = 0.2f;
 		float NaniteFallbackRelativeError = 1.0f;
+
+		ENaniteFallbackTarget RayTracingFallbackTarget = ENaniteFallbackTarget::PercentTriangles;
+		float RayTracingFallbackPercentTriangles = 1.f;
+		float RayTracingFallbackRelativeError = 1.f;
 	};
 
 	/** Finalizes the build of the provided static mesh given the settings contained in the passed struct. */

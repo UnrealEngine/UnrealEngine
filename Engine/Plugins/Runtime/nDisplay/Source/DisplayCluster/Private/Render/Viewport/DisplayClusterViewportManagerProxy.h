@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -21,6 +22,7 @@ class FDisplayClusterViewportManagerViewExtension;
 class FDisplayClusterViewportResource;
 class FDisplayClusterViewportLightCardManagerProxy;
 class FDisplayClusterAutoExposure;
+class FDisplayClusterBloom;
 class IDisplayClusterProjectionPolicy;
 class FViewport;
 
@@ -166,6 +168,9 @@ public:
 
 	// nDisplay multi-viewport AutoExposure feature.
 	const TSharedRef<FDisplayClusterAutoExposure> AutoExposure;
+
+	// nDisplay's seamless bloom the viewports render with (render thread; IDisplayClusterViewportManager::SetBloom replaces it).
+	TSharedRef<FDisplayClusterBloom, ESPMode::ThreadSafe> Bloom;
 
 private:
 	// Viewport proxies of the entire cluster.

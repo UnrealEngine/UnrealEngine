@@ -1,14 +1,19 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "EditorUtils.h"
 
+#include "AnimNextRigVMAsset.h"
+#include "EdGraph/RigVMEdGraph.h"
 #include "IAnimNextUncookedOnlyModule.h"
+#include "IWorkspaceEditorModule.h"
 #include "Entries/AnimNextRigVMAssetEntry.h"
 #include "Module/AnimNextModule_EditorData.h"
 #include "Param/ParamType.h"
 #include "Kismet2/Kismet2NameValidators.h"
 #include "Module/AnimNextModule.h"
 #include "PropertyBagDetails.h"
+#include "RigVMModel/Nodes/RigVMLibraryNode.h"
 #include "UncookedOnlyUtils.h"
 #include "Modules/ModuleManager.h"
 #include "Param/RigVMDispatch_GetParameter.h"
@@ -16,6 +21,8 @@
 #include "Variables/IVariableBindingType.h"
 #include "Widgets/SNullWidget.h"
 #include "Common/GraphEditorSchemaActions.h"
+#include "UObject/UnrealType.h"
+#include "Framework/PropertyViewer/FieldIconFinder.h"
 
 #define LOCTEXT_NAMESPACE "AnimNextEditorUtils"
 
@@ -28,6 +35,80 @@ void FUtils::GetAllEntryNames(const UUAFRigVMAssetEditorData* InEditorData, TSet
 	{
 		OutNames.Add(Entry->GetEntryName());
 	}
+}
+
+FText FUtils::GetFriendlyTypeName(const FAnimNextParamType& InType)
+{
+	return UEdGraphSchema_K2::TypeToText(UE::UAF::UncookedOnly::FUtils::GetPinTypeFromParamType(InType));
+}
+
+UE::PropertyViewer::FFieldColorSettings FUtils::GetPinTypeFieldColorSettings()
+{
+	const UEdGraphSchema_K2* Schema = GetDefault<UEdGraphSchema_K2>();
+	const auto GetPinColor = [Schema](const FName InPinCategory, UObject* InPinSubCategoryObject = nullptr)
+	{
+		FEdGraphPinType PinType;
+		PinType.PinCategory = InPinCategory;
+		PinType.PinSubCategoryObject = InPinSubCategoryObject;
+		return Schema->GetPinTypeColor(PinType);
+	};
+
+	UE::PropertyViewer::FFieldColorSettings Settings;
+	Settings.DefaultTypeColor = GetPinColor(NAME_None);
+	Settings.BooleanTypeColor = GetPinColor(UEdGraphSchema_K2::PC_Boolean);
+	Settings.ClassTypeColor = GetPinColor(UEdGraphSchema_K2::PC_Class);
+	Settings.EnumTypeColor = GetPinColor(UEdGraphSchema_K2::PC_Byte);
+	Settings.IntTypeColor = GetPinColor(UEdGraphSchema_K2::PC_Int);
+	Settings.FloatTypeColor = GetPinColor(UEdGraphSchema_K2::PC_Real);
+	Settings.NameTypeColor = GetPinColor(UEdGraphSchema_K2::PC_Name);
+	Settings.DelegateTypeColor = GetPinColor(UEdGraphSchema_K2::PC_Delegate);
+	Settings.ObjectTypeColor = GetPinColor(UEdGraphSchema_K2::PC_Object);
+	Settings.InterfaceTypeColor = GetPinColor(UEdGraphSchema_K2::PC_Interface);
+	Settings.StringTypeColor = GetPinColor(UEdGraphSchema_K2::PC_String);
+	Settings.TextTypeColor = GetPinColor(UEdGraphSchema_K2::PC_Text);
+	Settings.DefaultStructTypeColor = GetPinColor(UEdGraphSchema_K2::PC_Struct);
+	for (UScriptStruct* Struct : { TBaseStructure<FVector>::Get(), TBaseStructure<FRotator>::Get(), TBaseStructure<FTransform>::Get() })
+	{
+		Settings.StructColors.Add(Struct->GetStructPathName().ToString(), GetPinColor(UEdGraphSchema_K2::PC_Struct, Struct));
+	}
+	return Settings;
+}
+
+namespace
+{
+
+// Recursion backing FUtils::FindCompatibleStructProperty; InOutVisited breaks cycles between mutually-referencing structs.
+bool FindCompatibleStructPropertyRecursive(const UStruct* InStruct, TFunctionRef<bool(const FAnimNextParamType&)> InIsPropertyTypeCompatible, TSet<const UStruct*>& InOutVisited)
+{
+	if (InStruct == nullptr || InOutVisited.Contains(InStruct))
+	{
+		return false;
+	}
+	InOutVisited.Add(InStruct);
+	for (TFieldIterator<FProperty> It(InStruct); It; ++It)
+	{
+		const FAnimNextParamType LeafType = FAnimNextParamType::FromProperty(*It);
+		if (LeafType.IsValid() && InIsPropertyTypeCompatible(LeafType))
+		{
+			return true;
+		}
+		if (const FStructProperty* StructProp = CastField<FStructProperty>(*It))
+		{
+			if (FindCompatibleStructPropertyRecursive(StructProp->Struct, InIsPropertyTypeCompatible, InOutVisited))
+			{
+				return true;
+			}
+		}
+	}
+	return false;
+}
+
+} // anonymous namespace
+
+bool FUtils::FindCompatibleStructProperty(const UStruct* InStruct, TFunctionRef<bool(const FAnimNextParamType&)> InIsPropertyTypeCompatible)
+{
+	TSet<const UStruct*> Visited;
+	return FindCompatibleStructPropertyRecursive(InStruct, InIsPropertyTypeCompatible, Visited);
 }
 
 static const int32 MaxNameLength = 100;
@@ -240,83 +321,92 @@ FAnimNextParamType FUtils::GetParameterTypeFromMetaData(const FStringView& InStr
 	return FAnimNextParamType(); 
 }
 
-namespace Private
-{
-
-static bool IsPinTypeAllowed(const FEdGraphPinType& PinType)
-{
-	if ((PinType.PinCategory == UEdGraphSchema_K2::PC_Struct))
-	{
-		if (const UObject* TypeObject = PinType.PinSubCategoryObject.Get())
-		{
-			if (TypeObject->IsA<UUserDefinedStruct>())
-			{
-				return false;
-			}
-		}
-	}
-	else if (
-		(PinType.PinCategory == UEdGraphSchema_K2::PC_Exec) ||
-		(PinType.PinCategory == UEdGraphSchema_K2::PC_Wildcard) ||
-		(PinType.PinCategory == UEdGraphSchema_K2::PC_MCDelegate) ||
-		(PinType.PinCategory == UEdGraphSchema_K2::PC_Delegate) ||
-		(PinType.PinCategory == UEdGraphSchema_K2::PC_Interface) ||
-
-		// RigVM does not support these types, so we disallow them
-		(PinType.PinCategory == UEdGraphSchema_K2::PC_Int64) ||
-		(PinType.PinCategory == UEdGraphSchema_K2::PC_Text) ||
-		(PinType.PinCategory == UEdGraphSchema_K2::PC_SoftClass) ||
-		(PinType.PinCategory == UEdGraphSchema_K2::PC_SoftObject)
-		)
-	{
-		return false;
-	}
-	
-	return true;
-}
-
-}
-
 void FUtils::GetFilteredVariableTypeTree(TArray<TSharedPtr<UEdGraphSchema_K2::FPinTypeTreeInfo>>& TypeTree, ETypeTreeFilter TypeTreeFilter)
 {
 	check(GetDefault<UEdGraphSchema_K2>());
 	GetDefault<UPropertyBagSchema>()->GetVariableTypeTree(TypeTree, TypeTreeFilter);
 
-	// Filter
+	const auto IsPinTypeAllowed = [](const FEdGraphPinType& PinType) -> bool
+	{
+		// Categories RigVM cannot represent as a variable at all.
+		if ((PinType.PinCategory == UEdGraphSchema_K2::PC_Exec) ||
+			(PinType.PinCategory == UEdGraphSchema_K2::PC_Wildcard) ||
+			(PinType.PinCategory == UEdGraphSchema_K2::PC_MCDelegate) ||
+			(PinType.PinCategory == UEdGraphSchema_K2::PC_Delegate) ||
+			(PinType.PinCategory == UEdGraphSchema_K2::PC_Interface) ||
+			(PinType.PinCategory == UEdGraphSchema_K2::PC_Int64) ||
+			(PinType.PinCategory == UEdGraphSchema_K2::PC_Text) ||
+			(PinType.PinCategory == UEdGraphSchema_K2::PC_SoftClass) ||
+			(PinType.PinCategory == UEdGraphSchema_K2::PC_SoftObject))
+		{
+			return false;
+		}
+
+
+		const FAnimNextParamType ParamType = UE::UAF::UncookedOnly::FUtils::GetParamTypeFromPinType(PinType);
+		const FRigVMRegistry& Registry = FRigVMRegistry::Get();
+		if (const UObject* ValueTypeObject = ParamType.GetValueTypeObject())
+		{
+			// Object/struct/enum types are usable only if the RigVM registry accepts them.
+			return Registry.IsAllowedType(ValueTypeObject);
+		}
+
+		// Invalid ValueTypeObject for an Enum/Struct-type indicates unloaded user-defined-types, for an Object/Class-type its always expected to be valid (so reject if not)
+		const FAnimNextParamType::EValueType ValueType = ParamType.GetValueType();
+		return (ValueType != FAnimNextParamType::EValueType::Object) && (ValueType != FAnimNextParamType::EValueType::Class);
+	};
+
+	// Recursively filter out unsupported types and/or empty category nodes 
+	const auto FilterNode = [&IsPinTypeAllowed](auto&& Self, const TSharedPtr<UEdGraphSchema_K2::FPinTypeTreeInfo>& InNode) -> bool
+	{
+		if (!InNode.IsValid())
+		{
+			return false;
+		}
+
+		const bool bIsCategory = InNode->Children.Num() > 0;
+		for (int32 ChildIndex = 0; ChildIndex < InNode->Children.Num(); )
+		{
+			if (Self(Self, InNode->Children[ChildIndex]))
+			{
+				++ChildIndex;
+			}
+			else
+			{
+				InNode->Children.RemoveAt(ChildIndex);
+			}
+		}
+
+		if (bIsCategory)
+		{
+			return InNode->Children.Num() > 0;
+		}
+
+		return IsPinTypeAllowed(InNode->GetPinType(/*bForceLoadSubCategoryObject*/false));
+	};
+
 	for (int32 Index = 0; Index < TypeTree.Num(); )
 	{
-		TSharedPtr<UEdGraphSchema_K2::FPinTypeTreeInfo>& PinType = TypeTree[Index];
-		if (!PinType.IsValid())
+		if (FilterNode(FilterNode, TypeTree[Index]))
 		{
-			return;
+			++Index;
 		}
-
-		if (!Private::IsPinTypeAllowed(PinType->GetPinType(/*bForceLoadSubCategoryObject*/false)))
+		else
 		{
 			TypeTree.RemoveAt(Index);
-			continue;
 		}
-
-		for (int32 ChildIndex = 0; ChildIndex < PinType->Children.Num(); )
-		{
-			TSharedPtr<UEdGraphSchema_K2::FPinTypeTreeInfo> Child = PinType->Children[ChildIndex];
-			if (Child.IsValid())
-			{
-				if (!Private::IsPinTypeAllowed(Child->GetPinType(/*bForceLoadSubCategoryObject*/false)))
-				{
-					PinType->Children.RemoveAt(ChildIndex);
-					continue;
-				}
-			}
-			++ChildIndex;
-		}
-
-		++Index;
 	}
 };
 
 bool FUtils::IsValidParameterNameString(FStringView InStringView, FText& OutErrorText)
 {
+	// Check before the FName conversion: an empty string converts to NAME_None, which would give the wrong error message
+	if(InStringView.IsEmpty())
+	{
+		OutErrorText = LOCTEXT("Error_EmptyName", "Empty names are not allowed");
+		return false;
+	}
+
 	// See if this can be represented as an FName
 	if(!FName::IsValidXName(InStringView, INVALID_NAME_CHARACTERS, &OutErrorText))
 	{
@@ -328,6 +418,14 @@ bool FUtils::IsValidParameterNameString(FStringView InStringView, FText& OutErro
 
 bool FUtils::IsValidParameterName(const FName InName, FText& OutErrorText)
 {
+	// The string form of NAME_None is "None", which would otherwise pass the checks below.
+	// A variable named None cannot be compiled.
+	if(InName.IsNone())
+	{
+		OutErrorText = LOCTEXT("Error_NoneName", "None is a reserved name");
+		return false;
+	}
+
 	const FString NewString = InName.ToString();
 
 	if(NewString.Len() == 0)
@@ -415,7 +513,11 @@ bool FUtils::AddSchemaRigUnitAction(const TSubclassOf<URigVMUnitNode>& UnitNodeC
 		return false;
 	}
 
-	InContexMenuBuilder.AddAction(MakeShared<FAnimNextSchemaAction_RigUnit>(UnitNodeClass, Struct, NodeCategory, MenuDesc, ToolTip));
+	FString KeywordsMetadata;
+	Struct->GetStringMetaDataHierarchical(FRigVMStruct::KeywordsMetaName, &KeywordsMetadata);
+	const FText Keywords = FText::FromString(KeywordsMetadata);
+
+	InContexMenuBuilder.AddAction(MakeShared<FAnimNextSchemaAction_RigUnit>(UnitNodeClass, Struct, NodeCategory, MenuDesc, ToolTip, Keywords));
 	return true;
 }
 
@@ -425,6 +527,82 @@ void FUtils::GetRigUnitStructMetadata(const UScriptStruct* Struct, FString& OutC
 	Struct->GetStringMetaDataHierarchical(FRigVMStruct::CategoryMetaName, &OutCategoryMetadata);
 	Struct->GetStringMetaDataHierarchical(FRigVMStruct::DisplayNameMetaName, &OutDisplayNameMetadata);
 	Struct->GetStringMetaDataHierarchical(FRigVMStruct::MenuDescSuffixMetaName, &OutMenuDescSuffixMetadata);
+}
+
+bool FUtils::OpenFunctionInWorkspace(const TSharedRef<UE::Workspace::IWorkspaceEditor>& WorkspaceEditor, const URigVMLibraryNode* FunctionNode, FDocumentTracker::EOpenDocumentCause OpenCause)
+{
+	if (!FunctionNode)
+	{
+		return false;
+	}
+
+	// Undo/redo can recreate the function while callers still hold the replaced node.
+	if (const IRigVMClientHost* Host = FunctionNode->GetImplementingOuter<IRigVMClientHost>())
+	{
+		if (const FRigVMClient* Client = Host->GetRigVMClient())
+		{
+			if (URigVMFunctionLibrary* FunctionLibrary = Client->GetFunctionLibrary())
+			{
+				FunctionNode = FunctionLibrary->FindFunction(FunctionNode->GetFName());
+			}
+		}
+	}
+	if (FunctionNode == nullptr)
+	{
+		return false;
+	}
+
+	const UE::Workspace::FWorkspaceDocument& Document = WorkspaceEditor->GetFocusedWorkspaceDocument();
+	const FWorkspaceOutlinerItemExport DocumentExport = Document.Export;
+
+	UUAFRigVMAsset* Asset = FunctionNode->GetTypedOuter<UUAFRigVMAsset>();
+	if (Asset == nullptr)
+	{
+		return false;
+	}
+	const FWorkspaceOutlinerItemExport RelativeAssetExport = DocumentExport.GetRelativeAssetExport(Asset);
+	const FWorkspaceOutlinerItemExport AssetExport = UE::UAF::UncookedOnly::FUtils::MakeAssetReferenceExport(Asset, RelativeAssetExport);
+	if (AssetExport.GetFirstAssetPath().IsValid() && RelativeAssetExport != AssetExport)
+	{
+		WorkspaceEditor->OpenExports({ UE::UAF::UncookedOnly::FUtils::MakeFunctionExport(FunctionNode, AssetExport) }, OpenCause);
+		return true;
+	}
+
+	if (URigVMGraph* ContainedGraph = FunctionNode->GetContainedGraph())
+	{
+		if (IRigVMClientHost* Host = FunctionNode->GetImplementingOuter<IRigVMClientHost>())
+		{
+			if (URigVMEdGraph* ContainedEdGraph = Cast<URigVMEdGraph>(Host->GetEditorObjectForRigVMGraph(ContainedGraph)))
+			{
+				WorkspaceEditor->OpenObjects({ ContainedEdGraph }, OpenCause);
+				return true;
+			}
+		}
+	}
+
+	return false;
+}
+
+bool FUtils::OpenAssetInWorkspace(const TSharedRef<UE::Workspace::IWorkspaceEditor>& WorkspaceEditor, UObject* InAsset, FDocumentTracker::EOpenDocumentCause OpenCause)
+{
+	if (!InAsset)
+	{
+		return false;
+	}
+
+	// Attempt to open the asset-reference export relative to the currently document
+	const UE::Workspace::FWorkspaceDocument& Document = WorkspaceEditor->GetFocusedWorkspaceDocument();
+	const FWorkspaceOutlinerItemExport RelativeAssetExport = Document.Export.GetRelativeAssetExport(InAsset);
+	const FWorkspaceOutlinerItemExport AssetExport = UE::UAF::UncookedOnly::FUtils::MakeAssetReferenceExport(InAsset, RelativeAssetExport);
+	if (AssetExport.GetFirstAssetPath().IsValid() && RelativeAssetExport != AssetExport)
+	{
+		WorkspaceEditor->OpenExports({ AssetExport }, OpenCause);
+		return true;
+	}
+
+	WorkspaceEditor->OpenAssets({ FAssetData(InAsset) });
+
+	return true;
 }
 
 } // end namespace

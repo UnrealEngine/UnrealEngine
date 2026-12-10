@@ -47,7 +47,14 @@ ARCH_NAME=x86_64-unknown-linux-gnu
 #     git apply <build script location>/OpenUSD_*.patch
 # Note also that this path may be emitted as part of OpenUSD error messages, so
 # it is suggested that it not reveal any sensitive information.
-OPENUSD_SOURCE_LOCATION="/tmp/${REPOSITORY_NAME}_src"
+#
+# Environment:
+#    OPENUSD_SOURCE_LOCATION  The patched OpenUSD source (default: /tmp/OpenUSD_src).
+#    LINUX_MULTIARCH_ROOT     The engine toolchain root (the folder holding x86_64-unknown-linux-gnu/).
+#                             Otherwise UE_SDKS_ROOT (AutoSDK) or the in-tree
+#                             Engine/Extras/ThirdPartyNotUE/SDKs/HostLinux/Linux_x64/<toolchain> is used.
+#    UE_PYTHON_VERSION        <major.minor> to build against a checked-in Python other than the default.
+OPENUSD_SOURCE_LOCATION="${OPENUSD_SOURCE_LOCATION:-/tmp/${REPOSITORY_NAME}_src}"
 
 PLATFORM_NAME=Linux
 
@@ -76,10 +83,28 @@ MATERIALX_LOCATION="$UE_SOURCE_THIRD_PARTY_LOCATION/MaterialX/Deploy/MaterialX-1
 MATERIALX_LIB_LOCATION="$MATERIALX_LOCATION/Unix/$ARCH_NAME/lib"
 MATERIALX_CMAKE_LOCATION="$MATERIALX_LIB_LOCATION/cmake/MaterialX"
 
-PYTHON_EXECUTABLE_LOCATION="$UE_ENGINE_LOCATION/Binaries/ThirdParty/Python3/$PYTHON_NATIVE_PLATFORM_NAME/bin/python3"
-PYTHON_SOURCE_LOCATION="$UE_SOURCE_THIRD_PARTY_LOCATION/Python3/$PLATFORM_NAME"
-PYTHON_INCLUDE_LOCATION="$PYTHON_SOURCE_LOCATION/include"
-PYTHON_LIBRARY_LOCATION="$UE_ENGINE_LOCATION/Binaries/ThirdParty/Python3/$PLATFORM_NAME/lib/libpython3.11.so"
+# Python locations come from Python3/python_versions.sh. Set UE_PYTHON_VERSION=<major.minor> to build
+# against a checked-in version other than the default.
+. "$UE_SOURCE_THIRD_PARTY_LOCATION/Python3/python_versions.sh"
+python_versions "$UE_PYTHON_VERSION" $PYTHON_NATIVE_PLATFORM_NAME || exit 1
+PYTHON_EXECUTABLE_LOCATION="$PYTHON_EXE"
+python_versions "$UE_PYTHON_VERSION" $PLATFORM_NAME || exit 1
+PYTHON_SOURCE_LOCATION="$PYTHON_SDK_DIR"
+PYTHON_INCLUDE_LOCATION="$PYTHON_INCLUDE"
+PYTHON_LIBRARY_LOCATION="$PYTHON_SHARED_LIB"
+
+# OpenUSD builds are side by side per Python version, like Python3 itself. A build for the Python whose
+# DIR_ in PythonVersions.txt is "." deploys to the unversioned folders. Any other version deploys its
+# libraries under <DIR_>/ (e.g. 3.13/Unix/<arch>/lib, where UnrealUSDWrapper.Build.cs looks for them) and its
+# pxr modules under Content/Python/Lib/<major.minor>/ (where PythonScriptPlugin looks first); the rpaths
+# below are computed for those locations. The headers and UsdResources are shared by every build; UsdResources'
+# plugInfo LibraryPaths name the default Python's library folder (see below).
+USD_SDK_SUBDIR=""
+USD_CONTENT_SUBDIR=""
+if [ "$PYTHON_DIR" != "." ]; then
+    USD_SDK_SUBDIR="/$PYTHON_DIR"
+    USD_CONTENT_SUBDIR="/$PYTHON_VERSION"
+fi
 
 UE_MODULE_USD_LOCATION=$BUILD_SCRIPT_DIR
 
@@ -89,16 +114,42 @@ BUILD_LOCATION="$UE_MODULE_USD_LOCATION/Intermediate"
 # be manually copied from there into place.
 INSTALL_LOCATION="$BUILD_LOCATION/Deploy/$REPOSITORY_NAME-$LIBRARY_VERSION"
 
+# The toolchain the engine builds with: Engine/Config/Linux/Linux_SDK.json's MainVersion.
+TOOLCHAIN_NAME=`sed -n 's/.*"MainVersion"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$UE_ENGINE_LOCATION/Config/Linux/Linux_SDK.json"`
+if [ -z "$TOOLCHAIN_NAME" ]
+then
+    echo "Couldn't read MainVersion from $UE_ENGINE_LOCATION/Config/Linux/Linux_SDK.json"
+    exit 1
+fi
+
+if [ -n "$LINUX_MULTIARCH_ROOT" ]
+then
+    UE_TOOLCHAIN_LOCATION="${LINUX_MULTIARCH_ROOT%/}"
+elif [ -n "$UE_SDKS_ROOT" ]
+then
+    UE_TOOLCHAIN_LOCATION="$UE_SDKS_ROOT/HostLinux/Linux_x64/$TOOLCHAIN_NAME"
+else
+    # Run Engine/Build/BatchFiles/Linux/SetupToolchain.sh first to install it here.
+    UE_TOOLCHAIN_LOCATION="$UE_ENGINE_LOCATION/Extras/ThirdPartyNotUE/SDKs/HostLinux/Linux_x64/$TOOLCHAIN_NAME"
+fi
+
+if [ "`basename "$UE_TOOLCHAIN_LOCATION"`" != "$TOOLCHAIN_NAME" ]
+then
+    echo "The toolchain at $UE_TOOLCHAIN_LOCATION isn't $TOOLCHAIN_NAME, the version Linux_SDK.json pins."
+    exit 1
+fi
+
+if [ ! -x "$UE_TOOLCHAIN_LOCATION/$ARCH_NAME/bin/clang" ]
+then
+    echo "No clang in $UE_TOOLCHAIN_LOCATION/$ARCH_NAME/bin. Set LINUX_MULTIARCH_ROOT to the toolchain root."
+    exit 1
+fi
+
 rm -rf $BUILD_LOCATION
 
 mkdir $BUILD_LOCATION
 pushd $BUILD_LOCATION > /dev/null
 
-# Run Engine/Build/BatchFiles/Linux/SetupToolchain.sh first to ensure
-# that the toolchain is setup and verify that this name matches.
-TOOLCHAIN_NAME=v26_clang-20.1.8-rockylinux8
-
-UE_TOOLCHAIN_LOCATION="$UE_ENGINE_LOCATION/Extras/ThirdPartyNotUE/SDKs/HostLinux/Linux_x64/$TOOLCHAIN_NAME"
 UE_TOOLCHAIN_ARCH_INCLUDE_LOCATION="$UE_TOOLCHAIN_LOCATION/$ARCH_NAME/include/c++/v1"
 UE_TOOLCHAIN_ARCH_LIB_LOCATION="$UE_TOOLCHAIN_LOCATION/$ARCH_NAME/lib64"
 
@@ -154,10 +205,10 @@ fi
     set(CMAKE_FIND_ROOT_PATH_MODE_INCLUDE ONLY)
     set(CMAKE_FIND_ROOT_PATH_MODE_PACKAGE ONLY)
 _EOF_
-) > /tmp/__cmake_toolchain.cmake
+) > "$BUILD_LOCATION/__cmake_toolchain.cmake"
 
 CMAKE_ARGS=(
-    -DCMAKE_TOOLCHAIN_FILE="/tmp/__cmake_toolchain.cmake"
+    -DCMAKE_TOOLCHAIN_FILE="$BUILD_LOCATION/__cmake_toolchain.cmake"
     -DCMAKE_INSTALL_PREFIX="$INSTALL_LOCATION"
     -DCMAKE_POSITION_INDEPENDENT_CODE=ON
     -DPython3_EXECUTABLE="$PYTHON_EXECUTABLE_LOCATION"
@@ -194,7 +245,7 @@ popd > /dev/null
 BUILD_BIN_LOCATION="$INSTALL_LOCATION/bin"
 BUILD_LIB_LOCATION="$INSTALL_LOCATION/lib"
 
-INSTALL_LIB_LOCATION="$INSTALL_LOCATION/Unix/$ARCH_NAME/lib"
+INSTALL_LIB_LOCATION="$INSTALL_LOCATION$USD_SDK_SUBDIR/Unix/$ARCH_NAME/lib"
 
 echo Removing command-line tools...
 rm -rf "$BUILD_BIN_LOCATION"
@@ -238,7 +289,7 @@ echo Removing pxr.Tf.testenv Python module...
 rm -rf "$BUILD_LIB_LOCATION/python/pxr/Tf/testenv"
 
 echo Moving Python modules to Content...
-INSTALL_CONTENT_LOCATION="$INSTALL_LOCATION/Content/Python/Lib/$PLATFORM_NAME/$ARCH_STRING/site-packages"
+INSTALL_CONTENT_LOCATION="$INSTALL_LOCATION/Content/Python/Lib$USD_CONTENT_SUBDIR/$PLATFORM_NAME/$ARCH_STRING/site-packages"
 mkdir -p "$INSTALL_CONTENT_LOCATION"
 mv "$BUILD_LIB_LOCATION/python/pxr" "$INSTALL_CONTENT_LOCATION"
 rmdir "$BUILD_LIB_LOCATION/python"
@@ -252,11 +303,21 @@ rmdir "$BUILD_LIB_LOCATION"
 # the same directory level, so any of them can be used to generate a relative
 # path.
 USD_PLUGIN_LOCATION="$UE_ENGINE_LOCATION/Plugins/Runtime/USDCore/Resources/UsdResources/$PLATFORM_NAME/$ARCH_STRING/plugins/usd"
-USD_PYTHON_MODULE_LOCATION="$UE_ENGINE_LOCATION/Plugins/Runtime/USDCore/Content/Python/Lib/$PLATFORM_NAME/$ARCH_STRING/site-packages/pxr/Usd"
-USD_LIBS_LOCATION="$UE_ENGINE_LOCATION/Plugins/Runtime/USDCore/Source/ThirdParty/USD/Unix/$ARCH_NAME/lib"
+USD_PYTHON_MODULE_LOCATION="$UE_ENGINE_LOCATION/Plugins/Runtime/USDCore/Content/Python/Lib$USD_CONTENT_SUBDIR/$PLATFORM_NAME/$ARCH_STRING/site-packages/pxr/Usd"
+USD_LIBS_LOCATION="$UE_ENGINE_LOCATION/Plugins/Runtime/USDCore/Source/ThirdParty/USD$USD_SDK_SUBDIR/Unix/$ARCH_NAME/lib"
+# UsdResources is shared by every build, so its LibraryPaths always name the library folder of the default Python
+# (DEFAULT_<platform> in PythonVersions.txt), whichever version this build is for: the checked-in files then point
+# at a folder that exists and come out identical from every build. UnrealUSDWrapper still rewrites them at startup
+# to the folder it loads the libraries from, so a non-default selection works too.
+USD_DEFAULT_PYTHON_DIR=`python_versions $PLATFORM_NAME >/dev/null && printf '%s' "$PYTHON_DIR"` || exit 1
+USD_DEFAULT_SDK_SUBDIR=""
+if [ "$USD_DEFAULT_PYTHON_DIR" != "." ]; then
+    USD_DEFAULT_SDK_SUBDIR="/$USD_DEFAULT_PYTHON_DIR"
+fi
+USD_DEFAULT_LIBS_LOCATION="$UE_ENGINE_LOCATION/Plugins/Runtime/USDCore/Source/ThirdParty/USD$USD_DEFAULT_SDK_SUBDIR/Unix/$ARCH_NAME/lib"
 
 echo Adjusting plugInfo.json LibraryPath fields...
-USD_PLUGIN_TO_USD_LIBS_REL_PATH=`$PYTHON_EXECUTABLE_LOCATION -c "import os.path; print(os.path.relpath('$USD_LIBS_LOCATION', '$USD_PLUGIN_LOCATION'))"`
+USD_PLUGIN_TO_USD_LIBS_REL_PATH=`$PYTHON_EXECUTABLE_LOCATION -c "import os.path; print(os.path.relpath('$USD_DEFAULT_LIBS_LOCATION', '$USD_PLUGIN_LOCATION'))"`
 
 for PLUG_INFO_FILE in `find $INSTALL_RESOURCES_LOCATION -name plugInfo.json | xargs grep LibraryPath -l`
 do

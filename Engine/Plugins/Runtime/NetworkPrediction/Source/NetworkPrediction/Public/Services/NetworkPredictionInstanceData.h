@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 #include "Engine/EngineTypes.h"
@@ -61,6 +62,10 @@ struct TInstanceData
 
 	int32 TraceID;
 	ENetworkPredictionService ServiceMask = ENetworkPredictionService::None;
+
+	// Set when the instance is unregistered, so that if it registers again it's configured as a new instance. NetRole is left
+	// alone because an unregister can be deferred until after the current tick, which still runs the instance with its role.
+	bool bUnregistered = false;
 };
 
 // Frame data that instances with StateTypes will have.

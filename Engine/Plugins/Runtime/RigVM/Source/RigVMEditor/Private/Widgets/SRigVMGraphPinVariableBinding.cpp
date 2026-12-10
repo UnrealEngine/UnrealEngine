@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 
 #include "Widgets/SRigVMGraphPinVariableBinding.h"
@@ -60,7 +61,15 @@ void SRigVMGraphVariableBinding::Construct(const FArguments& InArgs)
 	{
 		TArray<FBindingContextStruct> BindingContexts;
 		const UStruct* Struct = Blueprint->GetVariablesStruct();
-		BindingContexts.Add(const_cast<UStruct*>(Struct));
+
+		FText DisplayText;
+		if (const UObject* AssetObject = Blueprint.GetObject())
+		{
+			const UObject* OutermostAsset = AssetObject->GetOutermostObject();
+			DisplayText = FText::FromString(FName::NameToDisplayString(OutermostAsset->GetName(), false));
+		}
+
+		BindingContexts.Emplace(const_cast<UStruct*>(Struct), nullptr, DisplayText);
 		this->ChildSlot
 		[
 			PropertyAccessEditor.MakePropertyBindingWidget(BindingContexts, BindingArgs)

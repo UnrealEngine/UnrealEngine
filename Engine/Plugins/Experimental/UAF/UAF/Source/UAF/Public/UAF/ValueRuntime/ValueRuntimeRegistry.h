@@ -1,7 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
+#include "Async/SharedMutex.h"
 #include "CoreMinimal.h"
 #include "HAL/Platform.h"
 #include "UAF/ValueRuntime/BoundValueMap.h"
@@ -44,6 +46,16 @@ namespace UE::UAF
 		template<class TransformerSpecializationType>
 		bool RegisterValueTransformer();
 
+#if WITH_EDITOR
+		// Returns the registered bound value map types
+		// Note, this only returns statically registered types
+		UE_API TArray<const UScriptStruct*> GetBoundValueMapTypes() const;
+		
+		// Returns the registered unbound value map types
+		// Note, this only returns statically registered types
+		UE_API TArray<const UScriptStruct*> GetUnboundValueMapTypes() const;
+#endif // WITH_EDITOR
+
 	private:
 		UE_API FValueRuntimeRegistry();
 		UE_API void RegisterBoundValueMapInitializer(UScriptStruct* ValueType, BoundValueMapConstructorFun Initializer);
@@ -58,16 +70,16 @@ namespace UE::UAF
 		// A map of ValueType -> Bound Value Map constructors
 		// This is used for indirect construction when we have a UScriptStruct value type
 		TMap<UScriptStruct*, BoundValueMapConstructorFun> BoundValueMapInitializers;
-		mutable FRWLock BoundValueMapInitializerLock;
+		mutable UE::FSharedMutex BoundValueMapInitializerLock;
 
 		// A map of ValueType -> Map constructors
 		// This is used for indirect construction when we have a UScriptStruct value type
 		TMap<UScriptStruct*, UnboundValueMapConstructorFun> UnboundValueMapInitializers;
-		mutable FRWLock UnboundValueMapInitializerLock;
+		mutable UE::FSharedMutex UnboundValueMapInitializerLock;
 
 		// A shared pointer to a map of transformer name -> transformer list (a transformer per value type)
 		FValueTransformerMapPtr TransformerMap;
-		mutable FRWLock TransformerMapLock;
+		mutable UE::FSharedMutex TransformerMapLock;
 
 		friend class FAnimNextModuleImpl;
 	};
@@ -82,7 +94,7 @@ namespace UE::UAF
 			{
 				typename TBoundValueMap<ValueType>::FConstructArgs TypedArgs(Args.TypedSet, Args.ValueType, Args.ReallocFun);
 
-				return MakeBoundValueMap<ValueType>(Args);
+				return MakeBoundValueMap<ValueType>(TypedArgs);
 			});
 	}
 

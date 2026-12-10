@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "WorldPartition/WorldPartitionStaticLightingBuilder.h"
 
@@ -46,8 +47,6 @@
 DEFINE_LOG_CATEGORY_STATIC(LogWorldPartitionStaticLightingBuilder, All, All);
 
 static const FString StaticLightingMappingsWorkingDirName = TEXT("StaticLightingMappingsTemp");
-
-using FStreamingDescriptor = UE::Private::WorldPartition::FStreamingDescriptor;
 
 UWorldPartitionStaticLightingBuilder::UWorldPartitionStaticLightingBuilder(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)	
@@ -98,6 +97,11 @@ bool UWorldPartitionStaticLightingBuilder::RequiresCommandletRendering() const
 bool UWorldPartitionStaticLightingBuilder::ShouldRunStep(const EWPStaticLightingBuildStep BuildStep) const
 {
 	return (BuildOptions & BuildStep) == BuildStep;
+}
+
+bool UWorldPartitionStaticLightingBuilder::ShouldRunStepNeedingCells() const
+{
+	return ShouldRunStep(EWPStaticLightingBuildStep::WPSL_Build) || ShouldRunStep(EWPStaticLightingBuildStep::WPSL_Finalize);
 }
 
 UWorldPartitionBuilder::ELoadingMode UWorldPartitionStaticLightingBuilder::GetLoadingMode() const 
@@ -167,7 +171,12 @@ bool UWorldPartitionStaticLightingBuilder::DeleteIntermediates()
 
 bool UWorldPartitionStaticLightingBuilder::PreRun(UWorld* World, FPackageSourceControlHelper& PackageHelper)
 {	
-	Descriptors.InitializeFromWorld(World);
+	// Deleting the static lighting data only needs the map build data actors, which are listed even without cells
+	bDescriptorsInitialized = Descriptors.InitializeFromWorld(World);
+	if (!bDescriptorsInitialized && ShouldRunStepNeedingCells())
+	{
+		return false;
+	}
 
 	if (ShouldRunStep(EWPStaticLightingBuildStep::WPSL_Finalize))
 	{
@@ -188,6 +197,12 @@ bool UWorldPartitionStaticLightingBuilder::PreRun(UWorld* World, FPackageSourceC
  
 bool UWorldPartitionStaticLightingBuilder::RunInternal(UWorld* World, const FCellInfo& InCellInfo, FPackageSourceControlHelper& PackageHelper)
 {
+	// The builder runs even when PreRun fails
+	if (!bDescriptorsInitialized && ShouldRunStepNeedingCells())
+	{
+		return false;
+	}
+
 	// Ensure LevelInstances are loaded
 	World->BlockTillLevelStreamingCompleted();
 
@@ -614,21 +629,25 @@ bool UWorldPartitionStaticLightingBuilder::RunForVLM(UWorld* World, const FCellI
 	return bRet;
 }
 
-void FStaticLightingDescriptors::InitializeFromWorld(UWorld* InWorld)
+bool FStaticLightingDescriptors::InitializeFromWorld(UWorld* InWorld)
 {
 	World = InWorld;
-	UE::Private::WorldPartition::FStreamingDescriptor StreamingDesc;
+	FWorldPartitionStreamingDescriptor StreamingDesc;
 
-	FStreamingDescriptor::FStreamingDescriptorParams Params;
+	FWorldPartitionStreamingDescriptor::FStreamingDescriptorParams Params;
 	Params.FilteredClasses.Add(AMapBuildDataActor::StaticClass());
-	UE::Private::WorldPartition::FStreamingDescriptor::GenerateStreamingDescriptor(World, StreamingDesc, Params);
+	const bool bHasCells = FWorldPartitionStreamingDescriptor::GenerateStreamingDescriptor(World, StreamingDesc, Params);
+	if (!bHasCells)
+	{
+		UE_LOGF(LogWorldPartitionStaticLightingBuilder, Error, "Could not generate the streaming descriptor of %ls.", *GetNameSafe(World));
+	}
 
 	const FName MapBuildDataActorClass = FName(AMapBuildDataActor::StaticClass()->GetName());
 	
 	// Setup ActorGUID Map
-	for (FStreamingDescriptor::FStreamingGrid& Grid : StreamingDesc.StreamingGrids)
+	for (FWorldPartitionStreamingDescriptorGrid& Grid : StreamingDesc.StreamingGrids)
 	{
-		for (FStreamingDescriptor::FStreamingCell& Cell : Grid.StreamingCells)
+		for (FWorldPartitionStreamingDescriptorCell& Cell : Grid.StreamingCells)
 		{
 			FString CellPackageNameStr = Cell.CellPackage.ToString();
 			
@@ -647,7 +666,7 @@ void FStaticLightingDescriptors::InitializeFromWorld(UWorld* InWorld)
 			CellDesc.DataLayers = Cell.DataLayers;
 			CellDesc.RuntimeGrid = Grid.Name;
 		
-			for (FStreamingDescriptor::FStreamingActor& Actor : Cell.Actors)
+			for (FWorldPartitionStreamingDescriptorActor& Actor : Cell.Actors)
 			{
 				check(!ActorGuidsToDesc.Find(Actor.ActorGuid));
 
@@ -664,13 +683,19 @@ void FStaticLightingDescriptors::InitializeFromWorld(UWorld* InWorld)
 	}
 	
 	// Link AMapBuildDataActor with their cell descs & identify stale AMapBuildData actors
-	InWorld->GetWorldPartition()->ForEachActorDescContainerInstance([this](UActorDescContainerInstance* InContainerInstance)
+	InWorld->GetWorldPartition()->ForEachActorDescContainerInstance([this, bHasCells](UActorDescContainerInstance* InContainerInstance)
 	{
 		for (UActorDescContainerInstance::TConstIterator<AMapBuildDataActor> MapBuildDataIterator(InContainerInstance); MapBuildDataIterator; ++MapBuildDataIterator)
 		{			
 			FMapBuildDataActorDesc* Desc = (FMapBuildDataActorDesc*)MapBuildDataIterator->GetActorDesc();
 			
 			MapDataActorsPackage.Add({Desc->GetActorPackage(), Desc->GetGuid()});
+
+			// Without cells, every map build data actor would look stale
+			if (!bHasCells)
+			{
+				continue;
+			}
 
 			if (FLightingCellDesc* CellDesc = LightingCellsDescs.Find(Desc->CellPackage))
 			{
@@ -693,6 +718,8 @@ void FStaticLightingDescriptors::InitializeFromWorld(UWorld* InWorld)
 			}
 		}
 	});	
+
+	return bHasCells;
 }
 
 UMapBuildDataRegistry* FStaticLightingDescriptors::GetOrCreateRegistryForActor(AActor* Actor)

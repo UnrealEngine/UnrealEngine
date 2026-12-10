@@ -6,6 +6,7 @@ using UnrealBuildTool;
 using System.IO;
 using UnrealBuildBase;
 using System.Linq;
+using Microsoft.Extensions.Logging;
 
 public class Catch2 : ModuleRules
 {
@@ -117,10 +118,7 @@ public class Catch2 : ModuleRules
 				{
 					Arch = "x64";
 				}
-				if (Target.WindowsPlatform.ToolChain >= WindowsCompiler.VisualStudio2022)
-				{
-					Variation = "VS2022";
-				}
+				Variation = "VS2022";
 			}
 			if (!string.IsNullOrEmpty(Arch))
 			{
@@ -138,9 +136,17 @@ public class Catch2 : ModuleRules
 	{
 		Type = ModuleType.External;
 
-		string RelativeLibPath = Path.Combine(RelativeBaseLibPath, IsDebugConfig ? "debug" : "release", LibName);
+		string ConfigString = IsDebugConfig ? "debug" : "release";
+		if (Target.Platform == UnrealTargetPlatform.Mac || Target.Platform == UnrealTargetPlatform.Win64)
+		{
+			ConfigString = IsDebugConfig ? "Debug" : "Release";
+		}
+		string RelativeLibPath = Path.Combine(RelativeBaseLibPath, ConfigString, LibName);
 
-		PublicAdditionalLibraries.Add(Path.Combine(Catch2Root, Version, "lib", RelativeLibPath));
+		string LibPath = Path.Combine(Catch2Root, Version, "lib", RelativeLibPath);
+		Logger.LogInformation("Using Catch2 library: {LibPath}", LibPath);
+
+		PublicAdditionalLibraries.Add(LibPath);
 		PublicSystemIncludePaths.Add(Path.Combine(Unreal.EngineDirectory.FullName, "Source", "ThirdParty", "Catch2", Version, "src"));
 	}
 }

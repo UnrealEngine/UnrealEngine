@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "FileCache/FileCache.h"
 #include "Containers/BinaryHeap.h"
@@ -141,12 +142,26 @@ public:
 		{
 			FFunctionGraphTask::CreateAndDispatchWhenReady([this]()
 			{
+				// Without worker threads (-nothreading) this task runs inline, inside the completion callback of the request just
+				// pushed (and a synchronous request's Start()), which cannot complete until that returns: requests still in
+				// their callback stay in the list for a later flush instead of being waited on and deleted under their own stack
+				const bool bCanWaitForCallbacks = FTaskGraphInterface::IsMultithread();
+				TArray<IAsyncReadRequest*, TInlineAllocator<4>> RequestsInCallback;
 				while (IAsyncReadRequest* CompletedRequest = this->CompletedRequests.Pop())
 				{
+					if (!bCanWaitForCallbacks && !CompletedRequest->PollCompletion())
+					{
+						RequestsInCallback.Add(CompletedRequest);
+						continue;
+					}
 					// Requests are added to this list from the completed callback, but the final completion flag is not set until after callback is finished
 					// This means that there's a narrow window where the request is not technically considered to be complete yet
 					verify(CompletedRequest->WaitCompletion());
 					delete CompletedRequest;
+				}
+				for (IAsyncReadRequest* Request : RequestsInCallback)
+				{
+					this->CompletedRequests.Push(Request);
 				}
 			}, TStatId());
 		}

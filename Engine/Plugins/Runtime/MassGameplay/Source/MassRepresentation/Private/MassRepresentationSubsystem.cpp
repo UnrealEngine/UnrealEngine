@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "MassRepresentationSubsystem.h"
 #include "Engine/World.h"
@@ -24,9 +25,9 @@
 
 FStaticMeshInstanceVisualizationDescHandle UMassRepresentationSubsystem::FindOrAddStaticMeshDesc(const FStaticMeshInstanceVisualizationDesc& Desc)
 {
-	if (LIKELY(VisualizationComponent))
+	if (UMassVisualizationComponent* VisComp = GetVisualizationComponent(); LIKELY(VisComp != nullptr))
 	{
-		return VisualizationComponent->FindOrAddVisualDesc(Desc);
+		return VisComp->FindOrAddVisualDesc(Desc);
 	}
 
 	return FStaticMeshInstanceVisualizationDescHandle();
@@ -34,9 +35,9 @@ FStaticMeshInstanceVisualizationDescHandle UMassRepresentationSubsystem::FindOrA
 
 FStaticMeshInstanceVisualizationDescHandle UMassRepresentationSubsystem::AddVisualDescWithISMComponent(const FStaticMeshInstanceVisualizationDesc& Desc, UInstancedStaticMeshComponent& ISMComponent)
 {
-	if (LIKELY(VisualizationComponent))
+	if (UMassVisualizationComponent* VisComp = GetVisualizationComponent(); LIKELY(VisComp != nullptr))
 	{
-		return VisualizationComponent->AddVisualDescWithISMComponent(Desc, ISMComponent);
+		return VisComp->AddVisualDescWithISMComponent(Desc, ISMComponent);
 	}
 
 	return FStaticMeshInstanceVisualizationDescHandle();
@@ -44,9 +45,9 @@ FStaticMeshInstanceVisualizationDescHandle UMassRepresentationSubsystem::AddVisu
 
 FStaticMeshInstanceVisualizationDescHandle UMassRepresentationSubsystem::AddVisualDescWithISMComponents(const FStaticMeshInstanceVisualizationDesc& Desc, TArrayView<TObjectPtr<UInstancedStaticMeshComponent>> ISMComponents)
 {
-	if (LIKELY(VisualizationComponent))
+	if (UMassVisualizationComponent* VisComp = GetVisualizationComponent(); LIKELY(VisComp != nullptr))
 	{
-		return VisualizationComponent->AddVisualDescWithISMComponents(Desc, ISMComponents);
+		return VisComp->AddVisualDescWithISMComponents(Desc, ISMComponents);
 	}
 
 	return FStaticMeshInstanceVisualizationDescHandle();
@@ -54,9 +55,9 @@ FStaticMeshInstanceVisualizationDescHandle UMassRepresentationSubsystem::AddVisu
 
 const FMassISMCSharedData* UMassRepresentationSubsystem::GetISMCSharedDataForDescriptionIndex(const int32 DescriptionIndex) const
 {
-	if (LIKELY(VisualizationComponent))
+	if (UMassVisualizationComponent* VisComp = GetVisualizationComponent(); LIKELY(VisComp != nullptr))
 	{
-		return VisualizationComponent->GetISMCSharedDataForDescriptionIndex(DescriptionIndex);
+		return VisComp->GetISMCSharedDataForDescriptionIndex(DescriptionIndex);
 	}
 
 	return nullptr;
@@ -64,26 +65,26 @@ const FMassISMCSharedData* UMassRepresentationSubsystem::GetISMCSharedDataForDes
 
 const FMassISMCSharedData* UMassRepresentationSubsystem::GetISMCSharedDataForInstancedStaticMesh(const UInstancedStaticMeshComponent* ISMC) const
 {
-	if (LIKELY(VisualizationComponent))
+	if (UMassVisualizationComponent* VisComp = GetVisualizationComponent(); LIKELY(VisComp != nullptr))
 	{
-		return VisualizationComponent->GetISMCSharedDataForInstancedStaticMesh(ISMC);
+		return VisComp->GetISMCSharedDataForInstancedStaticMesh(ISMC);
 	}
 	return nullptr;
 }
 
 void UMassRepresentationSubsystem::RemoveVisualDesc(const FStaticMeshInstanceVisualizationDescHandle VisualizationHandle)
 {
-	if (LIKELY(VisualizationComponent))
+	if (UMassVisualizationComponent* VisComp = GetVisualizationComponent(); LIKELY(VisComp != nullptr))
 	{
-		VisualizationComponent->RemoveVisualDesc(VisualizationHandle);
+		VisComp->RemoveVisualDesc(VisualizationHandle);
 	}
 }
 
 FMassInstancedStaticMeshInfoArrayView UMassRepresentationSubsystem::GetMutableInstancedStaticMeshInfos()
 {
-	if (LIKELY(VisualizationComponent))
+	if (UMassVisualizationComponent* VisComp = GetVisualizationComponent(); LIKELY(VisComp != nullptr))
 	{
-		FMassInstancedStaticMeshInfoArrayView View = VisualizationComponent->GetMutableVisualInfos();
+		FMassInstancedStaticMeshInfoArrayView View = VisComp->GetMutableVisualInfos();
 		return MoveTemp(View);
 	}
 
@@ -96,9 +97,9 @@ FMassInstancedStaticMeshInfoArrayView UMassRepresentationSubsystem::GetMutableIn
 
 FMassInstancedSkinnedMeshInfoArrayView UMassRepresentationSubsystem::GetMutableInstancedSkinnedMeshInfos()
 {
-	if (LIKELY(VisualizationComponent))
+	if (UMassVisualizationComponent* VisComp = GetVisualizationComponent(); LIKELY(VisComp != nullptr))
 	{
-		FMassInstancedSkinnedMeshInfoArrayView View = VisualizationComponent->GetMutableInstanceVisualInfos();
+		FMassInstancedSkinnedMeshInfoArrayView View = VisComp->GetMutableInstanceVisualInfos();
 		return MoveTemp(View);
 	}
 
@@ -111,9 +112,10 @@ FMassInstancedSkinnedMeshInfoArrayView UMassRepresentationSubsystem::GetMutableI
 
 void UMassRepresentationSubsystem::DirtyStaticMeshInstances()
 {
-	if (LIKELY(VisualizationComponent))
+	if (UMassVisualizationComponent* VisComp = GetVisualizationComponent(); LIKELY(VisComp != nullptr))
 	{
-		return VisualizationComponent->DirtyVisuals();
+		VisComp->DirtyVisuals();
+		return;
 	}
 }
 
@@ -291,9 +293,9 @@ void UMassRepresentationSubsystem::ReleaseAllResources()
 	}
 
 	// Release all static meshes resources
-	if (LIKELY(VisualizationComponent))
+	if (UMassVisualizationComponent* VisComp = GetVisualizationComponent(); LIKELY(VisComp != nullptr))
 	{
-		VisualizationComponent->ClearAllVisualInstances();
+		VisComp->ClearAllVisualInstances();
 	}
 }
 
@@ -475,17 +477,39 @@ void UMassRepresentationSubsystem::Deinitialize()
 	}
 	EntityManager.Reset();
 
+	// Safety net: release visualization data held by the MassVisualizationComponent.
+	// HandleVisualizerEndPlay is the primary cleanup path, but if EndPlay hasn't fired
+	// yet (e.g. subsystem deinit order), clear here to release TObjectPtr refs.
+	if (UMassVisualizationComponent* VisComp = GetVisualizationComponent())
+	{
+		VisComp->ClearAllVisualInstances();
+	}
+
 	Super::Deinitialize();
 }
 
 void UMassRepresentationSubsystem::HandleVisualizerEndPlay(AActor* Actor, const EEndPlayReason::Type EndPlayReason)
 {
+	// Release all visualization data before nulling the pointer. EndPlay fires before
+	// subsystem Deinitialize and before the Game Feature Action's HandleWorldCleanup,
+	// so if we don't clear here, the strong TObjectPtr references in InstancedSkinnedMeshInfos
+	// will persist and prevent Game Feature Plugin-owned assets from being garbage collected.
+	if (UMassVisualizationComponent* VisComp = GetVisualizationComponent())
+	{
+		VisComp->ClearAllVisualInstances();
+	}
+
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	Visualizer = nullptr;
 	VisualizationComponent = nullptr;
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	if (UWorld* World = GetWorld())
 	{
-		// attempt to create a new visualizer in the case that the old one was destroyed prematurely
+		// Attempt to create a new visualizer in the case that the old one was destroyed prematurely.
+		// Note: We have just called ClearAllVisualInstances on the existing Visualization component,
+		// The new Component will not have the existing visual instances and so the 
+		// callers must re-register their visualization descs after a visualizer re-spawn.
 		if (!SpawnVisualizer(World))
 		{
 			// visualizer could not be created, so try to unregister phase delegates
@@ -505,35 +529,37 @@ bool UMassRepresentationSubsystem::SpawnVisualizer(TNotNull<UWorld*> World)
 		return false;
 	}
 
-	if (Visualizer == nullptr)
+	if (GetVisualizer() == nullptr)
 	{
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		FActorSpawnParameters SpawnInfo;
 		SpawnInfo.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
 		// The helper actor is only once per world so we can allow it to spawn during construction script.
 		SpawnInfo.bAllowDuringConstructionScript = true;
 		Visualizer = World->SpawnActor<AMassVisualizer>(SpawnInfo);
-		check(Visualizer);
+		check(Visualizer.Get());
 		Visualizer->OnEndPlay.AddUniqueDynamic(this, &UMassRepresentationSubsystem::HandleVisualizerEndPlay);
 		VisualizationComponent = &Visualizer->GetVisualizationComponent();
 
 #if WITH_EDITOR
 		Visualizer->SetActorLabel(FString::Printf(TEXT("%sVisualizer"), *GetClass()->GetName()), /*bMarkDirty*/false);
 #endif
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 	return true;
 }
 
 void UMassRepresentationSubsystem::OnProcessingPhaseStarted(const float /*DeltaSeconds*/, const EMassProcessingPhase Phase) const
 {
-	if (LIKELY(VisualizationComponent))
+	if (UMassVisualizationComponent* VisComp = GetVisualizationComponent(); LIKELY(VisComp != nullptr))
 	{
 		switch (Phase)
 		{
 		case EMassProcessingPhase::PrePhysics:
-			VisualizationComponent->BeginVisualChanges();
+			VisComp->BeginVisualChanges();
 			break;
 		case EMassProcessingPhase::PostPhysics:/* Currently this is the end of phases signal */
-			VisualizationComponent->EndVisualChanges();
+			VisComp->EndVisualChanges();
 			break;
 		default:
 			check(false); // Need to handle this case
@@ -589,11 +615,19 @@ void UMassRepresentationSubsystem::AddReferencedObjects(UObject* InThis, FRefere
 	}
 }
 
+void UMassRepresentationSubsystem::RemoveSkinnedMeshVisualizationDesc(const FSkinnedMeshInstanceVisualizationDescHandle VisualizationHandle)
+{
+	if (UMassVisualizationComponent* VisComp = GetVisualizationComponent(); LIKELY(VisComp != nullptr))
+	{
+		VisComp->RemoveSkinnedMeshInstanceVisualDesc(VisualizationHandle);
+	}
+}
+
 FSkinnedMeshInstanceVisualizationDescHandle UMassRepresentationSubsystem::FindOrAddSkinnedMeshVisualizationDesc(const FSkinnedMeshInstanceVisualizationDesc& Desc)
 {
-	if (LIKELY(VisualizationComponent))
+	if (UMassVisualizationComponent* VisComp = GetVisualizationComponent(); LIKELY(VisComp != nullptr))
 	{
-		return VisualizationComponent->FindOrAddSkinnedMeshInstanceVisualDesc(Desc);
+		return VisComp->FindOrAddSkinnedMeshInstanceVisualDesc(Desc);
 	}
 
 	return FSkinnedMeshInstanceVisualizationDescHandle();

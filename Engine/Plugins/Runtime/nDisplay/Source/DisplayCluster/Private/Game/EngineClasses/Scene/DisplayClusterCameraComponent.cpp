@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Components/DisplayClusterCameraComponent.h"
 #include "Components/BillboardComponent.h"
@@ -61,13 +62,9 @@ void UDisplayClusterCameraComponent::ApplyViewPointComponentPostProcessesToViewp
 	const UDisplayClusterCameraComponent& CfgCameraComponent = GetMatchingComponentFromRootActor(InViewport->GetConfiguration(), EDisplayClusterRootActorType::Configuration, *this);
 
 	const bool bICVFXCameraBeingUsed = CfgCameraComponent.IsICVFXCameraBeingUsed();
-	const bool bUseTargetCamera =
-		CfgCameraComponent.IsActiveEngineCameraBeingUsed()
-		|| bICVFXCameraBeingUsed
-		|| CfgCameraComponent.IsExternalCameraBeingUsed();
 
 	// Setup Outer Viewport postprocessing
-	if (bUseTargetCamera)
+	if (CfgCameraComponent.IsTargetCameraBeingUsed())
 	{
 		const EDisplayClusterViewportCameraPostProcessFlags CameraPostProcessingFlags = CfgCameraComponent.GetCameraPostProcessFlags();
 
@@ -347,6 +344,11 @@ bool UDisplayClusterCameraComponent::IsICVFXCameraBeingUsed() const
 bool UDisplayClusterCameraComponent::IsExternalCameraBeingUsed() const
 {
 	return TargetCameraType == EDisplayClusterTargetCameraType::ExternalCineCameraActor && !IsICVFXCameraBeingUsed() && ExternalCineCameraActor.IsValid();
+}
+
+bool UDisplayClusterCameraComponent::IsTargetCameraBeingUsed() const
+{
+	return IsActiveEngineCameraBeingUsed() || IsICVFXCameraBeingUsed() || IsExternalCameraBeingUsed();
 }
 
 bool UDisplayClusterCameraComponent::ShouldFollowCameraLocation() const

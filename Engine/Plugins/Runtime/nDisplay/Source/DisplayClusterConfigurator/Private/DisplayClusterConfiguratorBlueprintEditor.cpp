@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "DisplayClusterConfiguratorBlueprintEditor.h"
 
@@ -67,6 +68,7 @@
 #include "Editor/Kismet/Private/SSCSEditorViewport.h"
 #include "Tools/BaseAssetToolkit.h"
 #include "Widgets/Docking/SDockTab.h"
+#include "Widgets/Layout/SBox.h"
 #include "Widgets/Notifications/SNotificationList.h"
 #include "Widgets/SOverlay.h"
 
@@ -133,21 +135,37 @@ void FDisplayClusterConfiguratorBlueprintEditor::UnregisterPanelExtensionFactory
 
 TSharedRef<SWidget> FDisplayClusterConfiguratorBlueprintEditor::OnExtendAddComponentButton(FWeakObjectPtr ExtensionContext)
 {
-	if (const USubobjectEditorExtensionContext* SubobjectEditorExtensionContext = Cast<USubobjectEditorExtensionContext>(ExtensionContext.Get()))
+	const USubobjectEditorExtensionContext* SubobjectEditorExtensionContext = Cast<USubobjectEditorExtensionContext>(ExtensionContext.Get());
+	if (!SubobjectEditorExtensionContext || EditorsRegisteredForPanelExtension.IsEmpty())
 	{
-		if (const TSharedPtr<SSubobjectEditor> SubobjectEditor = SubobjectEditorExtensionContext->GetSubobjectEditor().Pin())
-		{
-			for (const TWeakPtr<FDisplayClusterConfiguratorBlueprintEditor>& BlueprintEditor : EditorsRegisteredForPanelExtension)
-			{
-				if (BlueprintEditor.IsValid() && BlueprintEditor.Pin()->SubobjectEditor == SubobjectEditor)
-				{
-					return BlueprintEditor.Pin()->CreateAddComponentButton();
-				}
-			}
-		}
+		return SNullWidget::NullWidget;
 	}
 
-	return SNullWidget::NullWidget;
+	// This is called while the subobject editor is being constructed, before FBlueprintEditor::SubobjectEditor is assigned,
+	// so the owning Configurator can only be found once construction is done. Look it up on the first tick.
+	TSharedRef<SBox> ButtonContainer = SNew(SBox);
+	ButtonContainer->RegisterActiveTimer(0.f, FWidgetActiveTimerDelegate::CreateLambda(
+		[WeakButtonContainer = TWeakPtr<SBox>(ButtonContainer), WeakSubobjectEditor = SubobjectEditorExtensionContext->GetSubobjectEditor()](double, float)
+		{
+			const TSharedPtr<SBox> Container = WeakButtonContainer.Pin();
+			const TSharedPtr<SSubobjectEditor> SubobjectEditor = WeakSubobjectEditor.Pin();
+			if (Container.IsValid() && SubobjectEditor.IsValid())
+			{
+				for (const TWeakPtr<FDisplayClusterConfiguratorBlueprintEditor>& WeakBlueprintEditor : EditorsRegisteredForPanelExtension)
+				{
+					const TSharedPtr<FDisplayClusterConfiguratorBlueprintEditor> BlueprintEditor = WeakBlueprintEditor.Pin();
+					if (BlueprintEditor.IsValid() && BlueprintEditor->SubobjectEditor == SubobjectEditor)
+					{
+						Container->SetContent(BlueprintEditor->CreateAddComponentButton());
+						break;
+					}
+				}
+			}
+
+			return EActiveTimerReturnType::Stop;
+		}));
+
+	return ButtonContainer;
 }
 
 FDisplayClusterConfiguratorBlueprintEditor::FDisplayClusterConfiguratorBlueprintEditor()

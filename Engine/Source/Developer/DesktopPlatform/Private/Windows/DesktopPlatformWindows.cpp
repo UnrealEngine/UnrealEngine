@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "DesktopPlatformWindows.h"
 #include "DesktopPlatformPrivate.h"
@@ -365,14 +366,20 @@ void FDesktopPlatformWindows::EnumerateEngineInstallations(TMap<FString, FString
 				FPaths::NormalizeDirectoryName(NormalizedInstalledDirectory);
 				FPaths::CollapseRelativeDirectories(NormalizedInstalledDirectory);
 
-				if(IsValidRootDirectory(NormalizedInstalledDirectory) && !UniqueDirectories.Contains(NormalizedInstalledDirectory))
+				const bool bValidRootDirectory = IsValidRootDirectory(NormalizedInstalledDirectory);
+				if(bValidRootDirectory && !UniqueDirectories.Contains(NormalizedInstalledDirectory))
 				{
 					OutInstallations.Add(ValueName, NormalizedInstalledDirectory);
 					UniqueDirectories.Add(NormalizedInstalledDirectory);
 				}
 				else
 				{
-					InvalidKeys.Add(ValueName);
+					// Keep a value written by EGL v2, even as a duplicate. Older engines do not read installations.jsonl, and find an EGL v2 engine only through this value
+					// Delete every other duplicate, such as a GUID registered for the same folder. The user then picks an engine again, once, for a project which uses that GUID
+					if (!bValidRootDirectory || !IsEglV2Installation(ValueName, NormalizedInstalledDirectory))
+					{
+						InvalidKeys.Add(ValueName);
+					}
 				}
 			}
 			else if(Result == ERROR_NO_MORE_ITEMS)

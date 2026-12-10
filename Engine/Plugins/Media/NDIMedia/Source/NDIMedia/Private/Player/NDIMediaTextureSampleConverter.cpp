@@ -1,11 +1,18 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "NDIMediaTextureSampleConverter.h"
 
+#include "MediaShaders.h"
 #include "NDIMediaShaders.h"
 #include "NDIMediaTextureSample.h"
 #include "PipelineStateCache.h"
+#include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "RHIStaticStates.h"
+#include "Stats/Stats.h"
+
+DECLARE_CYCLE_STAT(TEXT("NDIMedia Converter Convert"), STAT_NDIMedia_ConverterConvert, STATGROUP_Media);
+DECLARE_CYCLE_STAT(TEXT("NDIMedia Converter Update Input Textures"), STAT_NDIMedia_ConverterUpdateInputTextures, STATGROUP_Media);
 
 namespace UE::NDIMediaTextureSampleConverter
 {
@@ -48,6 +55,9 @@ uint32 FNDIMediaTextureSampleConverter::GetConverterInfoFlags() const
 // Reference: FMediaTextureResource::ConvertTextureToOutput
 bool FNDIMediaTextureSampleConverter::Convert(FRHICommandListImmediate& InRHICmdList, FTextureRHIRef& InDstTexture, const FConversionHints& InHints)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(FNDIMediaTextureSampleConverter::Convert);
+	SCOPE_CYCLE_COUNTER(STAT_NDIMedia_ConverterConvert);
+
 	TSharedPtr<FNDIMediaTextureSample> Sample = SampleWeak.Pin();
 	if (!Sample || !Sample->GetBuffer())
 	{
@@ -59,28 +69,79 @@ bool FNDIMediaTextureSampleConverter::Convert(FRHICommandListImmediate& InRHICmd
 		return false;
 	}
 	
-	// Initialize the frame size parameter
-	FIntPoint FieldSize = Sample->GetDim();
-	FIntPoint FrameSize = Sample->bIsProgressive ? FieldSize : FIntPoint(FieldSize.X, FieldSize.Y*2);
-	
+	// A field is stretched to the output height with bilinear filtering and moved by a quarter of a buffer row, so that each
+	// of its rows lands on the output row it came from (field 0 on the even rows, field 1 on the odd rows) and the rows in
+	// between are interpolated.
+	const FIntPoint BufferSize = Sample->GetBufferDim();
+	float RowOffset = 0.f;
+	if (Sample->FieldLayout == FNDIMediaTextureSample::EFieldLayout::Field0)
+	{
+		RowOffset = 0.25f;
+	}
+	else if (Sample->FieldLayout == FNDIMediaTextureSample::EFieldLayout::Field1)
+	{
+		RowOffset = -0.25f;
+	}
+	const float FieldVOffset = RowOffset / BufferSize.Y;
+
+	// The RGBA conversion samples bilinearly, so it stretches the field itself. The others read whole texels: they convert
+	// the field at its own size, and a second pass stretches it.
+	if (Sample->FieldLayout != FNDIMediaTextureSample::EFieldLayout::Progressive && Sample->CustomConversionMode != FNDIMediaTextureSample::ECustomConversionMode::RGBA8)
+	{
+		if (!FieldTexture.IsValid() || FieldTexture->GetSizeXY() != BufferSize)
+		{
+			// Float, so HDR values and alpha survive until the stretch.
+			const FRHITextureCreateDesc CreateDesc = FRHITextureCreateDesc::Create2D(TEXT("NDIMediaReceiverFieldTexture"))
+				.SetExtent(BufferSize)
+				.SetFormat(PF_FloatRGBA)
+				.SetNumMips(1)
+				.SetFlags(ETextureCreateFlags::RenderTargetable | ETextureCreateFlags::ShaderResource);
+			FieldTexture = InRHICmdList.CreateTexture(CreateDesc);
+		}
+
+		// The stretch decodes the field, so that its rows are interpolated between encoded values, as for RGB formats.
+		if (!DrawConversion(InRHICmdList, Sample, FieldTexture, 0.f, true))
+		{
+			return false;
+		}
+		DrawFieldStretch(InRHICmdList, Sample, FieldTexture, InDstTexture, FieldVOffset);
+		return true;
+	}
+
+	if (Sample->FieldLayout == FNDIMediaTextureSample::EFieldLayout::Progressive)
+	{
+		FieldTexture.SafeRelease();
+	}
+	return DrawConversion(InRHICmdList, Sample, InDstTexture, FieldVOffset, false);
+}
+
+bool FNDIMediaTextureSampleConverter::DrawConversion(FRHICommandListImmediate& InRHICmdList, const TSharedPtr<FNDIMediaTextureSample>& InSample, const FTextureRHIRef& InTarget, float InVOffset, bool bInEncodedOnly)
+{
+	const UE::Color::EEncoding Encoding = bInEncodedOnly ? UE::Color::EEncoding::Linear : InSample->GetEncodingType();
+	const FMatrix44f ColorSpaceMatrix = bInEncodedOnly ? FMatrix44f::Identity : UE::NDIMediaTextureSampleConverter::GetColorSpaceConversionMatrixForSample(InSample);
+	const MediaShaders::EToneMapMethod ToneMapMethod = bInEncodedOnly ? MediaShaders::EToneMapMethod::None : InSample->GetToneMapMethod();
+
+	// The shaders read the buffer at its own size, which for a field is half the height of the output.
+	const FIntPoint BufferSize = InSample->GetBufferDim();
+	const FNDIMediaTextureSample::ECustomConversionMode ConversionMode = InSample->CustomConversionMode;
+
 	// Draw full size quad into render target
 	// This needs to happen before we begin to setup the draw call, because on DX11, this might flush the command list more or less randomly
-	const float FieldUVOffset = Sample->FieldIndex ? 0.5f/FrameSize.Y : 0.f;
-	FBufferRHIRef VertexBuffer = CreateTempMediaVertexBuffer(InRHICmdList, 0.f, 1.f, 0.f-FieldUVOffset, 1.f-FieldUVOffset);
+	FBufferRHIRef VertexBuffer = CreateTempMediaVertexBuffer(InRHICmdList, 0.f, 1.f, InVOffset, 1.f + InVOffset);
 
 	FGraphicsPipelineStateInitializer GraphicsPSOInit;
 
-	InRHICmdList.Transition(FRHITransitionInfo(InDstTexture, ERHIAccess::Unknown, ERHIAccess::RTV));
-	ON_SCOPE_EXIT {InRHICmdList.Transition(FRHITransitionInfo(InDstTexture, ERHIAccess::RTV, ERHIAccess::SRVGraphics));};
+	InRHICmdList.Transition(FRHITransitionInfo(InTarget, ERHIAccess::Unknown, ERHIAccess::RTV));
+	ON_SCOPE_EXIT {InRHICmdList.Transition(FRHITransitionInfo(InTarget, ERHIAccess::RTV, ERHIAccess::SRVGraphics));};
 	
-	FRHIRenderPassInfo RPInfo(InDstTexture.GetReference(), ERenderTargetActions::DontLoad_Store);
+	FRHIRenderPassInfo RPInfo(InTarget.GetReference(), ERenderTargetActions::DontLoad_Store);
 	{
 		InRHICmdList.BeginRenderPass(RPInfo, TEXT("ConvertMedia(NDI)"));
 		ON_SCOPE_EXIT { InRHICmdList.EndRenderPass(); };
 		
 		InRHICmdList.ApplyCachedRenderTargets(GraphicsPSOInit);
 		
-		FIntPoint OutputSize(InDstTexture->GetSizeXYZ().X, InDstTexture->GetSizeXYZ().Y);
+		FIntPoint OutputSize(InTarget->GetSizeXYZ().X, InTarget->GetSizeXYZ().Y);
 		InRHICmdList.SetViewport(0, 0, 0.0f, OutputSize.X, OutputSize.Y, 1.0f);
 	
 		GraphicsPSOInit.DepthStencilState = TStaticDepthStencilState<false, CF_Always>::GetRHI();
@@ -89,12 +150,12 @@ bool FNDIMediaTextureSampleConverter::Convert(FRHICommandListImmediate& InRHICmd
 		GraphicsPSOInit.PrimitiveType = PT_TriangleStrip;
 
 		// Configure media shaders
-		FGlobalShaderMap* ShaderMap = GetGlobalShaderMap(GMaxRHIFeatureLevel);
+		FGlobalShaderMap* ShaderMap = GetGlobalShaderMap(GMaxRHIShaderPlatform);
 		TShaderMapRef<FMediaShadersVS> VertexShader(ShaderMap);
 		GraphicsPSOInit.BoundShaderState.VertexDeclarationRHI = GMediaVertexDeclaration.VertexDeclarationRHI;
 		GraphicsPSOInit.BoundShaderState.VertexShaderRHI = VertexShader.GetVertexShader();
 
-		if (Sample->CustomConversionMode == FNDIMediaTextureSample::ECustomConversionMode::UYVA8)
+		if (ConversionMode == FNDIMediaTextureSample::ECustomConversionMode::UYVA8)
 		{
 			TShaderMapRef<FNDIMediaShaderUYVAtoBGRAPS> ConvertShader(ShaderMap);
 			GraphicsPSOInit.BoundShaderState.PixelShaderRHI = ConvertShader.GetPixelShader();
@@ -105,15 +166,15 @@ bool FNDIMediaTextureSampleConverter::Convert(FRHICommandListImmediate& InRHICmd
 			FNDIMediaShaderUYVAtoBGRAPS::FParameters Params(
 				SourceYUVTexture,
 				SourceAlphaTexture,
-				OutputSize,
-				Sample->GetSampleToRGBMatrix(),
-				Sample->GetEncodingType(),
-				UE::NDIMediaTextureSampleConverter::GetColorSpaceConversionMatrixForSample(Sample),
-				Sample->GetToneMapMethod());
+				BufferSize,
+				InSample->GetSampleToRGBMatrix(),
+				Encoding,
+				ColorSpaceMatrix,
+				ToneMapMethod);
 
 			SetShaderParametersLegacyPS(InRHICmdList, ConvertShader, Params);
 		}
-		else if (Sample->CustomConversionMode == FNDIMediaTextureSample::ECustomConversionMode::P216)
+		else if (ConversionMode == FNDIMediaTextureSample::ECustomConversionMode::P216)
 		{
 			TShaderMapRef<FNDIMediaShaderP216toBGRAPS> ConvertShader(ShaderMap);
 			GraphicsPSOInit.BoundShaderState.PixelShaderRHI = ConvertShader.GetPixelShader();
@@ -124,15 +185,15 @@ bool FNDIMediaTextureSampleConverter::Convert(FRHICommandListImmediate& InRHICmd
 			FNDIMediaShaderP216toBGRAPS::FParameters Params(
 				SourceYTexture,
 				SourceUVTexture,
-				OutputSize,
-				Sample->GetSampleToRGBMatrix(),
-				Sample->GetEncodingType(),
-				UE::NDIMediaTextureSampleConverter::GetColorSpaceConversionMatrixForSample(Sample),
-				Sample->GetToneMapMethod());
+				BufferSize,
+				InSample->GetSampleToRGBMatrix(),
+				Encoding,
+				ColorSpaceMatrix,
+				ToneMapMethod);
 
 			SetShaderParametersLegacyPS(InRHICmdList, ConvertShader, Params);
 		}
-		else if (Sample->CustomConversionMode == FNDIMediaTextureSample::ECustomConversionMode::PA16)
+		else if (ConversionMode == FNDIMediaTextureSample::ECustomConversionMode::PA16)
 		{
 			TShaderMapRef<FNDIMediaShaderPA16toBGRAPS> ConvertShader(ShaderMap);
 			GraphicsPSOInit.BoundShaderState.PixelShaderRHI = ConvertShader.GetPixelShader();
@@ -144,13 +205,37 @@ bool FNDIMediaTextureSampleConverter::Convert(FRHICommandListImmediate& InRHICmd
 				SourceYTexture,
 				SourceUVTexture,
 				SourceA16Texture,
-				OutputSize,
-				Sample->GetSampleToRGBMatrix(),
-				Sample->GetEncodingType(),
-				UE::NDIMediaTextureSampleConverter::GetColorSpaceConversionMatrixForSample(Sample),
-				Sample->GetToneMapMethod());
+				BufferSize,
+				InSample->GetSampleToRGBMatrix(),
+				Encoding,
+				ColorSpaceMatrix,
+				ToneMapMethod);
 
 			SetShaderParametersLegacyPS(InRHICmdList, ConvertShader, Params);
+		}
+		else if (ConversionMode == FNDIMediaTextureSample::ECustomConversionMode::UYVY8)
+		{
+			// Same shader and parameters as FMediaTextureResource uses for whole UYVY frames, including the base sample's
+			// matrix: FNDIMediaTextureSample's own is for the formats only the custom converter handles.
+			TShaderMapRef<FYUVv216ConvertPS> ConvertShader(ShaderMap);
+			GraphicsPSOInit.BoundShaderState.PixelShaderRHI = ConvertShader.GetPixelShader();
+			SetGraphicsPipelineState(InRHICmdList, GraphicsPSOInit, 0);
+			SetShaderParametersLegacyPS(InRHICmdList, ConvertShader, SourcePackedTexture, BufferSize, InSample->FMediaIOCoreTextureSampleBase::GetSampleToRGBMatrix(), Encoding,
+				ColorSpaceMatrix,
+				true,	// Cb first
+				true,	// PF_B8G8R8A8 memory order
+				false,	// No Cb / Cr swap
+				ToneMapMethod,
+				true);	// Bilinear chroma
+		}
+		else if (ConversionMode == FNDIMediaTextureSample::ECustomConversionMode::RGBA8)
+		{
+			// Same shader and parameters as FMediaTextureResource uses for whole RGBA and BGRA frames.
+			TShaderMapRef<FRGBConvertPS> ConvertShader(ShaderMap);
+			GraphicsPSOInit.BoundShaderState.PixelShaderRHI = ConvertShader.GetPixelShader();
+			SetGraphicsPipelineState(InRHICmdList, GraphicsPSOInit, 0);
+			SetShaderParametersLegacyPS(InRHICmdList, ConvertShader, SourcePackedTexture, BufferSize, Encoding,
+				ColorSpaceMatrix, ToneMapMethod);
 		}
 		else
 		{
@@ -167,8 +252,47 @@ bool FNDIMediaTextureSampleConverter::Convert(FRHICommandListImmediate& InRHICmd
 	return true;
 }
 
+void FNDIMediaTextureSampleConverter::DrawFieldStretch(FRHICommandListImmediate& InRHICmdList, const TSharedPtr<FNDIMediaTextureSample>& InSample, const FTextureRHIRef& InField, const FTextureRHIRef& InTarget, float InVOffset)
+{
+	FBufferRHIRef VertexBuffer = CreateTempMediaVertexBuffer(InRHICmdList, 0.f, 1.f, InVOffset, 1.f + InVOffset);
+
+	InRHICmdList.Transition(FRHITransitionInfo(InTarget, ERHIAccess::Unknown, ERHIAccess::RTV));
+	ON_SCOPE_EXIT { InRHICmdList.Transition(FRHITransitionInfo(InTarget, ERHIAccess::RTV, ERHIAccess::SRVGraphics)); };
+
+	FRHIRenderPassInfo RPInfo(InTarget.GetReference(), ERenderTargetActions::DontLoad_Store);
+	InRHICmdList.BeginRenderPass(RPInfo, TEXT("StretchMediaField(NDI)"));
+	ON_SCOPE_EXIT { InRHICmdList.EndRenderPass(); };
+
+	FGraphicsPipelineStateInitializer GraphicsPSOInit;
+	InRHICmdList.ApplyCachedRenderTargets(GraphicsPSOInit);
+	GraphicsPSOInit.DepthStencilState = TStaticDepthStencilState<false, CF_Always>::GetRHI();
+	GraphicsPSOInit.RasterizerState = TStaticRasterizerState<>::GetRHI();
+	GraphicsPSOInit.BlendState = TStaticBlendStateWriteMask<CW_RGBA, CW_NONE, CW_NONE, CW_NONE, CW_NONE, CW_NONE, CW_NONE, CW_NONE>::GetRHI();
+	GraphicsPSOInit.PrimitiveType = PT_TriangleStrip;
+
+	FGlobalShaderMap* ShaderMap = GetGlobalShaderMap(GMaxRHIFeatureLevel);
+	TShaderMapRef<FMediaShadersVS> VertexShader(ShaderMap);
+	TShaderMapRef<FRGBConvertPS> ConvertShader(ShaderMap);
+	GraphicsPSOInit.BoundShaderState.VertexDeclarationRHI = GMediaVertexDeclaration.VertexDeclarationRHI;
+	GraphicsPSOInit.BoundShaderState.VertexShaderRHI = VertexShader.GetVertexShader();
+	GraphicsPSOInit.BoundShaderState.PixelShaderRHI = ConvertShader.GetPixelShader();
+	SetGraphicsPipelineState(InRHICmdList, GraphicsPSOInit, 0);
+
+	// Same parameters as the RGBA conversion, as the field is now encoded RGBA.
+	SetShaderParametersLegacyPS(InRHICmdList, ConvertShader, InField, InField->GetSizeXY(), InSample->GetEncodingType(),
+		UE::NDIMediaTextureSampleConverter::GetColorSpaceConversionMatrixForSample(InSample), InSample->GetToneMapMethod());
+
+	const FIntPoint OutputSize = InTarget->GetSizeXY();
+	InRHICmdList.SetStreamSource(0, VertexBuffer, 0);
+	InRHICmdList.SetViewport(0, 0, 0.0f, OutputSize.X, OutputSize.Y, 1.0f);
+	InRHICmdList.DrawPrimitive(0, 2, 1);
+}
+
 bool FNDIMediaTextureSampleConverter::UpdateInputTextures(FRHICommandList& InRHICmdList, const TSharedPtr<FNDIMediaTextureSample>& InSample)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(FNDIMediaTextureSampleConverter::UpdateInputTextures);
+	SCOPE_CYCLE_COUNTER(STAT_NDIMedia_ConverterUpdateInputTextures);
+
 	const uint8* Buffer = static_cast<const uint8*>(InSample->GetBuffer());
 	
 	if (!Buffer)
@@ -176,8 +300,7 @@ bool FNDIMediaTextureSampleConverter::UpdateInputTextures(FRHICommandList& InRHI
 		return false;
 	}
 	
-	FIntPoint FieldSize = InSample->GetDim();
-	FIntPoint FrameSize = InSample->bIsProgressive ? FieldSize : FIntPoint(FieldSize.X, FieldSize.Y*2);
+	const FIntPoint FieldSize = InSample->GetBufferDim();
 	const FNDIMediaTextureSample::ECustomConversionMode ConversionMode = InSample->CustomConversionMode;
 	if (ConversionMode == FNDIMediaTextureSample::ECustomConversionMode::None)
 	{
@@ -206,11 +329,16 @@ bool FNDIMediaTextureSampleConverter::UpdateInputTextures(FRHICommandList& InRHI
 		{
 			SourceA16Texture.SafeRelease();
 		}
+		if (ConversionMode != FNDIMediaTextureSample::ECustomConversionMode::UYVY8
+			&& ConversionMode != FNDIMediaTextureSample::ECustomConversionMode::RGBA8)
+		{
+			SourcePackedTexture.SafeRelease();
+		}
 	}
 
 	if (ConversionMode == FNDIMediaTextureSample::ECustomConversionMode::UYVA8)
 	{
-		if (!SourceYUVTexture.IsValid() || !SourceAlphaTexture.IsValid() || FrameSize != PreviousFrameSize || bModeChanged)
+		if (!SourceYUVTexture.IsValid() || !SourceAlphaTexture.IsValid() || FieldSize != PreviousFrameSize || bModeChanged)
 		{
 			const FRHITextureCreateDesc CreateDesc = FRHITextureCreateDesc::Create2D(TEXT("NDIMediaReceiverInterlacedAlphaSourceTexture"))
 				.SetExtent(FieldSize.X / 2, FieldSize.Y)
@@ -221,7 +349,7 @@ bool FNDIMediaTextureSampleConverter::UpdateInputTextures(FRHICommandList& InRHI
 
 			const FRHITextureCreateDesc CreateAlphaDesc = FRHITextureCreateDesc::Create2D(TEXT("NDIMediaReceiverInterlacedAlphaSourceAlphaTexture"))
 				.SetExtent(FieldSize.X, FieldSize.Y)
-				.SetFormat(PF_A8)
+				.SetFormat(PF_G8)
 				.SetNumMips(1)
 				.SetFlags(ETextureCreateFlags::RenderTargetable);
 			SourceAlphaTexture = InRHICmdList.CreateTexture(CreateAlphaDesc);
@@ -232,7 +360,7 @@ bool FNDIMediaTextureSampleConverter::UpdateInputTextures(FRHICommandList& InRHI
 		InRHICmdList.Transition(FRHITransitionInfo(SourceYUVTexture, ERHIAccess::Unknown, ERHIAccess::SRVMask));
 
 		FUpdateTextureRegion2D AlphaRegion(0, 0, 0, 0, FieldSize.X, FieldSize.Y);
-		InRHICmdList.UpdateTexture2D(SourceAlphaTexture, 0, AlphaRegion, FrameSize.X, const_cast<uint8*>(Buffer + (FieldSize.Y * InSample->GetStride())));
+		InRHICmdList.UpdateTexture2D(SourceAlphaTexture, 0, AlphaRegion, FieldSize.X, const_cast<uint8*>(Buffer + (FieldSize.Y * InSample->GetStride())));
 		InRHICmdList.Transition(FRHITransitionInfo(SourceAlphaTexture, ERHIAccess::Unknown, ERHIAccess::SRVMask));
 	}
 	else if (ConversionMode == FNDIMediaTextureSample::ECustomConversionMode::P216
@@ -246,7 +374,7 @@ bool FNDIMediaTextureSampleConverter::UpdateInputTextures(FRHICommandList& InRHI
 			return false;
 		}
 
-		if (!SourceYTexture.IsValid() || !SourceUVTexture.IsValid() || (bHasAlphaPlane && !SourceA16Texture.IsValid()) || FrameSize != PreviousFrameSize || bModeChanged)
+		if (!SourceYTexture.IsValid() || !SourceUVTexture.IsValid() || (bHasAlphaPlane && !SourceA16Texture.IsValid()) || FieldSize != PreviousFrameSize || bModeChanged)
 		{
 			const FRHITextureCreateDesc CreateYDesc = FRHITextureCreateDesc::Create2D(TEXT("NDIMediaReceiverP216SourceYTexture"))
 				.SetExtent(FieldSize.X, FieldSize.Y)
@@ -290,12 +418,38 @@ bool FNDIMediaTextureSampleConverter::UpdateInputTextures(FRHICommandList& InRHI
 			InRHICmdList.Transition(FRHITransitionInfo(SourceA16Texture, ERHIAccess::Unknown, ERHIAccess::SRVMask));
 		}
 	}
+	else if (ConversionMode == FNDIMediaTextureSample::ECustomConversionMode::UYVY8
+		|| ConversionMode == FNDIMediaTextureSample::ECustomConversionMode::RGBA8)
+	{
+		// Four bytes per texel: a UYVY pixel pair, or one pixel. Same layouts as FMediaTextureResource uploads.
+		const bool bUYVY = ConversionMode == FNDIMediaTextureSample::ECustomConversionMode::UYVY8;
+		const EPixelFormat PixelFormat = (bUYVY || InSample->GetFormat() == EMediaTextureSampleFormat::CharBGRA) ? PF_B8G8R8A8 : PF_R8G8B8A8;
+		const FIntPoint TextureSize(bUYVY ? FieldSize.X / 2 : FieldSize.X, FieldSize.Y);
+		if (InSample->GetStride() < static_cast<uint32>(TextureSize.X * 4))
+		{
+			return false;
+		}
+
+		if (!SourcePackedTexture.IsValid() || SourcePackedTexture->GetFormat() != PixelFormat || FieldSize != PreviousFrameSize || bModeChanged)
+		{
+			const FRHITextureCreateDesc CreateDesc = FRHITextureCreateDesc::Create2D(TEXT("NDIMediaReceiverFieldSourceTexture"))
+				.SetExtent(TextureSize)
+				.SetFormat(PixelFormat)
+				.SetNumMips(1)
+				.SetFlags(ETextureCreateFlags::ShaderResource);
+			SourcePackedTexture = InRHICmdList.CreateTexture(CreateDesc);
+		}
+
+		FUpdateTextureRegion2D Region(0, 0, 0, 0, TextureSize.X, TextureSize.Y);
+		InRHICmdList.UpdateTexture2D(SourcePackedTexture, 0, Region, InSample->GetStride(), const_cast<uint8*>(Buffer));
+		InRHICmdList.Transition(FRHITransitionInfo(SourcePackedTexture, ERHIAccess::Unknown, ERHIAccess::SRVMask));
+	}
 	else
 	{
 		return false;
 	}
 
 	PreviousConversionMode = static_cast<uint8>(ConversionMode);
-	PreviousFrameSize = FrameSize;
+	PreviousFrameSize = FieldSize;
 	return true;
 }

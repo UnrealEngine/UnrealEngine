@@ -1,10 +1,12 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Graph/RigUnit_AnimNextGraphEvaluator.h"
 #include "Graph/AnimNextGraphContextData.h"
 #include "Graph/AnimNextGraphEvaluatorExecuteDefinition.h"
 #include "Graph/AnimNextGraphLatentPropertiesContextData.h"
 #include "TraitCore/LatentPropertyHandle.h"
+#include "RigVMCore/RigVMRegistry.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(RigUnit_AnimNextGraphEvaluator)
 
@@ -81,20 +83,57 @@ void FRigUnit_AnimNextGraphEvaluator::RegisterExecuteMethod(const FAnimNextGraph
 {
 	using namespace UE::UAF::Private;
 
+	TOptional<FAnimNextGraphEvaluatorExecuteDefinition> ExistingExecuteDefinition;
 	{
 		UE::TWriteScopeLock WriteLock(GRegisteredGraphEvaluatorMethodsLock);
-		if (GRegisteredGraphEvaluatorMethods.Contains(ExecuteDefinition.Hash))
+		if (const FAnimNextGraphEvaluatorExecuteDefinition* RegisteredExecuteDefinition = GRegisteredGraphEvaluatorMethods.Find(ExecuteDefinition.Hash))
 		{
-			return;	// Already registered
+			ExistingExecuteDefinition = *RegisteredExecuteDefinition;
 		}
+		else
+		{
+			GRegisteredGraphEvaluatorMethods.Add(ExecuteDefinition.Hash, ExecuteDefinition);
+		}
+	}
 
-		GRegisteredGraphEvaluatorMethods.Add(ExecuteDefinition.Hash, ExecuteDefinition);
+	if (ExistingExecuteDefinition.IsSet())
+	{
+		// Already registered, but the global registry entry may have lost its function pointer (e.g. re-created from cooked data), so validate it
+		FRigVMRegistryWriteLock RegistryWriteLock;
+		EnsureExecuteMethodInRegistry(ExistingExecuteDefinition.GetValue(), RegistryWriteLock.GetRegistry());
+		return;
 	}
 
 	const FString FullExecuteMethodName = FString::Printf(TEXT("FRigUnit_AnimNextGraphEvaluator::%s"), *ExecuteDefinition.MethodName);
 
 	const TArray<FRigVMFunctionArgument> GraphEvaluatorArguments = GetGraphEvaluatorFunctionArguments(ExecuteDefinition);
 	FRigVMRegistry::Get().Register(*FullExecuteMethodName, &FRigUnit_AnimNextGraphEvaluator::StaticExecute, FRigUnit_AnimNextGraphEvaluator::StaticStruct(), GraphEvaluatorArguments);
+}
+
+void FRigUnit_AnimNextGraphEvaluator::EnsureExecuteMethodInRegistry(const FAnimNextGraphEvaluatorExecuteDefinition& ExecuteDefinition, FRigVMRegistry_NoLock& InRegistry)
+{
+	using namespace UE::UAF::Private;
+
+	if (ExecuteDefinition.MethodName.IsEmpty())
+	{
+		return;
+	}
+
+	UScriptStruct* GraphEvaluatorStruct = FRigUnit_AnimNextGraphEvaluator::StaticStruct();
+	if (const FRigVMFunction* ExistingFunction = InRegistry.FindFunction_NoLock(GraphEvaluatorStruct, *ExecuteDefinition.MethodName))
+	{
+		const bool bIsBrokenEntry = ExistingFunction->FunctionPtr == nullptr && ExistingFunction->Struct == GraphEvaluatorStruct && ExistingFunction->Index != INDEX_NONE;
+		if (!bIsBrokenEntry)
+		{
+			return;
+		}
+
+		InRegistry.RemoveFunction_NoLock(ExistingFunction->Index);
+	}
+
+	const FString FullExecuteMethodName = FString::Printf(TEXT("FRigUnit_AnimNextGraphEvaluator::%s"), *ExecuteDefinition.MethodName);
+	const TArray<FRigVMFunctionArgument> GraphEvaluatorArguments = GetGraphEvaluatorFunctionArguments(ExecuteDefinition);
+	InRegistry.Register_NoLock(*FullExecuteMethodName, &FRigUnit_AnimNextGraphEvaluator::StaticExecute, GraphEvaluatorStruct, GraphEvaluatorArguments);
 }
 
 const FAnimNextGraphEvaluatorExecuteDefinition* FRigUnit_AnimNextGraphEvaluator::FindExecuteMethod(uint32 ExecuteMethodHash)

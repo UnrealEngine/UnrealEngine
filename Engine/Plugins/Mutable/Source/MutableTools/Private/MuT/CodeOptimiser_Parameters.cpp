@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "MuT/AST.h"
 #include "MuT/ASTOpConditional.h"
@@ -35,6 +36,7 @@
 #include <array>
 
 #include "ASTOpSkeletalMeshMaterialModify.h"
+#include "ASTOpSkeletalMeshOverlayMaterialModify.h"
 #include "ASTOpSkeletalMeshObjectConvert.h"
 
 
@@ -149,9 +151,12 @@ namespace UE::Mutable::Private
                     case EOpType::SC_PARAMETER:
                     case EOpType::CO_PARAMETER:
                     case EOpType::PR_PARAMETER:
-					case EOpType::IM_PARAMETER:
-					case EOpType::SK_PARAMETER:
+					case EOpType::SO_PARAMETER:
 					case EOpType::MA_PARAMETER:
+					case EOpType::IS_PARAMETER:
+					case EOpType::ME_PARAMETER:
+					case EOpType::ST_PARAMETER:
+					case EOpType::IM_PARAMETER_FROM_MATERIAL:
 					{
 						const ASTOpParameter* Typed = static_cast<const ASTOpParameter*>(Op.get());
                         const TArray<FString>& Params = State->nodeState.RuntimeParams;
@@ -1589,10 +1594,10 @@ namespace UE::Mutable::Private
     	case EOpType::BO_PARAMETER:
     	case EOpType::CO_PARAMETER:
     	case EOpType::PR_PARAMETER:
-    	case EOpType::IM_PARAMETER:
-    	case EOpType::SK_PARAMETER:
+    	case EOpType::SO_PARAMETER:
     	case EOpType::MA_PARAMETER:
     	case EOpType::IS_PARAMETER:
+    	case EOpType::PE_PARAMETER:
     		{
     			const ASTOpParameter* TypedOp = static_cast<const ASTOpParameter*>(Op.get());
     			Parameters.Add(TypedOp->Parameter.Name);
@@ -1617,6 +1622,10 @@ namespace UE::Mutable::Private
     		{
     			const ASTOpSkeletalMeshNew* TypedOp = static_cast<const ASTOpSkeletalMeshNew*>(Op.get());
     		
+    			RecurseWithCurrentState(TypedOp->OverlayMaterial.child());
+    			RecurseWithCurrentState(TypedOp->OverlayMaterialMaxDrawDistance.child());
+    			RecurseWithCurrentState(TypedOp->PostProcessAnimClass.child());
+
     			for (const ASTChild& LOD : TypedOp->LODs)
     			{
     				RecurseWithCurrentState(LOD.child());
@@ -1628,12 +1637,31 @@ namespace UE::Mutable::Private
     	case EOpType::SK_MATERIALMODIFY:
     		{
     			const ASTOpSkeletalMeshMaterialModify* TypedOp = static_cast<const ASTOpSkeletalMeshMaterialModify*>(Op.get());
-    		
+
     			RecurseWithCurrentState(TypedOp->SkeletalMesh.child());
 
     			return false;
     		}
-    		
+
+    	case EOpType::SK_OVERLAYMATERIALMODIFY:
+    		{
+    			const ASTOpSkeletalMeshOverlayMaterialModify* TypedOp = static_cast<const ASTOpSkeletalMeshOverlayMaterialModify*>(Op.get());
+
+    			RecurseWithCurrentState(TypedOp->SkeletalMesh.child());
+
+    			return false;
+    		}
+
+    	case EOpType::SK_COLLAPSEMESHSECTIONS:
+    		{
+    			// Sections are merged by material equality, so the material parameters below change the geometry.
+    			SubtreeRelevantParametersVisitorAST FullVisitor;
+    			FullVisitor.Run(Op);
+    			Parameters.Append(FullVisitor.Parameters);
+
+    			return false;
+    		}
+
     	default:
     		return SubtreeRelevantParametersVisitorAST::Visit(Op);
     	}
@@ -2020,10 +2048,10 @@ namespace UE::Mutable::Private
 				break;
 			}
 
-            // If a state has no runtime parameters, skip its optimisation alltogether
+            // If a state has no runtime parameters, skip its optimisation altogether
             if (bModified || States[s].nodeState.RuntimeParams.Num())
             {
-                // Promote the intructions that depend on runtime parameters, and sink new
+                // Promote the instructions that depend on runtime parameters, and sink new
                 // format instructions.
                 bModified = true;
                 int32 NumIterations = 0;

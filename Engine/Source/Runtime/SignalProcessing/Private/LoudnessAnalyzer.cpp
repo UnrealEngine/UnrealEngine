@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "DSP/LoudnessAnalyzer.h"
 
@@ -399,8 +400,22 @@ namespace Audio
         return FLoudnessAnalyzer::ConvertPerceptualEnergyToLoudness(Energy);
     }
 
+	void FMultichannelLoudnessAnalyzer::SetChannelWeights(TConstArrayView<float> InChannelWeights)
+	{
+		RequestedChannelWeights = InChannelWeights;
+
+		// The next analysis picks its weights again.
+		ChannelWeights.Reset();
+	}
+
 	void FMultichannelLoudnessAnalyzer::InitializeChannelWeights(int32 InNumChannels)
 	{
+		if (RequestedChannelWeights.Num() == InNumChannels)
+		{
+			ChannelWeights = RequestedChannelWeights;
+			return;
+		}
+
 		ChannelWeights.SetNum(InNumChannels);
 		for (int32 ChannelIdx = 0; ChannelIdx < InNumChannels; ChannelIdx++)
 		{

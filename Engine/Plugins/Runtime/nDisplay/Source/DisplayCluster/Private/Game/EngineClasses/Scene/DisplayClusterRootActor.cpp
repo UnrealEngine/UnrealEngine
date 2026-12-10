@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "DisplayClusterRootActor.h"
 #include "DisplayClusterRootActorContainers.h"
@@ -36,7 +37,9 @@
 
 #include "HAL/IConsoleManager.h"
 
+#include "Misc/App.h"
 #include "Misc/DisplayClusterAppExit.h"
+#include "Misc/DisplayClusterDefaultSubobjectUtils.h"
 #include "Misc/DisplayClusterGlobals.h"
 #include "Misc/DisplayClusterHelpers.h"
 #include "Misc/DisplayClusterLog.h"
@@ -55,6 +58,15 @@
 
 #include "CompositeCoreSubsystem.h"
 #include "UObject/Package.h"
+
+#include "DisplayClusterScriptErrors.h"
+#include "Engine/TextureRenderTarget2D.h"
+#include "Render/Viewport/IDisplayClusterViewportManagerPreview.h"
+#include "Render/Viewport/IDisplayClusterViewportPreview.h"
+
+#if WITH_EDITOR
+#include "ScopedTransaction.h"
+#endif
 
 namespace UE::DisplayCluster::RootActor
 {
@@ -479,11 +491,9 @@ void ADisplayClusterRootActor::OverrideFromConfig(UDisplayClusterConfigurationDa
 				continue;
 			}
 
+			// Both pointers were validated by the IsValid() guards above.
 			UDisplayClusterConfigurationClusterNode* CurrentNode = *CurrentNodePtr;
-			check(CurrentNode);
-
 			const UDisplayClusterConfigurationClusterNode* NewNode = NewNodeIt->Value;
-			check(NewNode);
 
 			// Override Node settings
 
@@ -534,11 +544,9 @@ void ADisplayClusterRootActor::OverrideFromConfig(UDisplayClusterConfigurationDa
 						continue;
 					}
 
+					// Both pointers were validated by the IsValid() guards above.
 					UDisplayClusterConfigurationViewport* CurrentViewport = *CurrentViewportPtr;
-					check(CurrentViewport);
-
 					const UDisplayClusterConfigurationViewport* NewViewport = NewViewportIt->Value;
-					check(NewViewport);
 
 					// Override viewport settings
 
@@ -667,6 +675,178 @@ int ADisplayClusterRootActor::GetInnerFrustumPriority(const FString& InnerFrustu
 	}
 
 	return -1;
+}
+
+TArray<FString> ADisplayClusterRootActor::GetInnerFrustumPriority() const
+{
+	TArray<FString> CameraNames;
+	if (!InnerFrustumPriority.IsEmpty())
+	{
+		CameraNames.Reserve(InnerFrustumPriority.Num());
+		for (const FDisplayClusterComponentRef& CameraRef : InnerFrustumPriority)
+		{
+			CameraNames.Add(CameraRef.Name);
+		}
+
+		return CameraNames;
+	}
+
+	// The list hasn't been built yet: use render order, as ResetInnerFrustumPriority() does
+	TArray<UDisplayClusterICVFXCameraComponent*> Cameras;
+	GetComponents(Cameras);
+	Cameras.StableSort([](const UDisplayClusterICVFXCameraComponent& CameraA, const UDisplayClusterICVFXCameraComponent& CameraB)
+	{
+		return CameraA.CameraSettings.RenderSettings.RenderOrder < CameraB.CameraSettings.RenderSettings.RenderOrder;
+	});
+
+	CameraNames.Reserve(Cameras.Num());
+	for (const UDisplayClusterICVFXCameraComponent* Camera : Cameras)
+	{
+		CameraNames.Add(Camera->GetName());
+	}
+
+	return CameraNames;
+}
+
+void ADisplayClusterRootActor::SetInnerFrustumPriority(const TArray<FString>& CameraNames)
+{
+	TArray<UDisplayClusterICVFXCameraComponent*> Cameras;
+	GetComponents(Cameras);
+
+	auto JoinCameraNames = [&Cameras]()
+	{
+		const FString Names = FString::JoinBy(Cameras, TEXT(", "), [](const UDisplayClusterICVFXCameraComponent* Camera) { return Camera->GetName(); });
+		return Names.IsEmpty() ? FString(TEXT("(none)")) : Names;
+	};
+
+	// Resolve the names to cameras, in the requested order
+	TArray<UDisplayClusterICVFXCameraComponent*> OrderedCameras;
+	OrderedCameras.Reserve(CameraNames.Num());
+	for (const FString& CameraName : CameraNames)
+	{
+		UDisplayClusterICVFXCameraComponent* const* FoundCamera = Cameras.FindByPredicate([&CameraName](const UDisplayClusterICVFXCameraComponent* Camera)
+		{
+			return Camera->GetName().Equals(CameraName, ESearchCase::IgnoreCase);
+		});
+
+		if (FoundCamera == nullptr)
+		{
+			UE::DisplayCluster::Script::RaiseError(FString::Printf(TEXT("SetInnerFrustumPriority: %s has no ICVFX camera named '%s'; its ICVFX cameras are: %s"),
+				*GetActorNameOrLabel(), *CameraName, *JoinCameraNames()));
+			return;
+		}
+
+		if (OrderedCameras.Contains(*FoundCamera))
+		{
+			UE::DisplayCluster::Script::RaiseError(FString::Printf(TEXT("SetInnerFrustumPriority: camera '%s' is listed more than once"), *CameraName));
+			return;
+		}
+
+		OrderedCameras.Add(*FoundCamera);
+	}
+
+	if (OrderedCameras.Num() != Cameras.Num())
+	{
+		const TArray<UDisplayClusterICVFXCameraComponent*> MissingCameras = Cameras.FilterByPredicate([&OrderedCameras](const UDisplayClusterICVFXCameraComponent* Camera)
+		{
+			return !OrderedCameras.Contains(Camera);
+		});
+
+		const FString MissingNames = FString::JoinBy(MissingCameras, TEXT(", "), [](const UDisplayClusterICVFXCameraComponent* Camera) { return Camera->GetName(); });
+		UE::DisplayCluster::Script::RaiseError(FString::Printf(TEXT("SetInnerFrustumPriority: every ICVFX camera of %s must be listed once; missing: %s"),
+			*GetActorNameOrLabel(), *MissingNames));
+		return;
+	}
+
+#if WITH_EDITOR
+	const FScopedTransaction Transaction(NSLOCTEXT("DisplayClusterRootActor", "SetInnerFrustumPriority", "Set Inner Frustum Priority"), !GIsTransacting);
+
+	FProperty* PriorityProperty = FindFProperty<FProperty>(ADisplayClusterRootActor::StaticClass(), GET_MEMBER_NAME_CHECKED(ADisplayClusterRootActor, InnerFrustumPriority));
+	PreEditChange(PriorityProperty);
+#endif
+
+	Modify();
+	for (UDisplayClusterICVFXCameraComponent* Camera : OrderedCameras)
+	{
+		Camera->Modify();
+	}
+
+	InnerFrustumPriority.Reset(OrderedCameras.Num());
+	for (const UDisplayClusterICVFXCameraComponent* Camera : OrderedCameras)
+	{
+		InnerFrustumPriority.Add(Camera->GetName());
+	}
+
+#if WITH_EDITOR
+	// Writes each camera's render order from the list. It must run before PostEditChangeProperty, which rebuilds the list
+	// from render order (ResetInnerFrustumPriority)
+	UpdateInnerFrustumPriority();
+
+	FPropertyChangedEvent PropertyChangedEvent(PriorityProperty, EPropertyChangeType::ValueSet);
+	PostEditChangeProperty(PropertyChangedEvent);
+#else
+	for (int32 Index = 0; Index < OrderedCameras.Num(); ++Index)
+	{
+		OrderedCameras[Index]->CameraSettings.RenderSettings.RenderOrder = Index;
+	}
+#endif
+}
+
+UTextureRenderTarget2D* ADisplayClusterRootActor::GetPreviewTexture(const FString& ViewportId) const
+{
+#if WITH_EDITOR
+	const UDisplayClusterConfigurationData* ConfigData = GetConfigData();
+	const UDisplayClusterConfigurationCluster* Cluster = ConfigData ? ConfigData->Cluster.Get() : nullptr;
+
+	FString ViewportNodeId;
+	if (Cluster != nullptr)
+	{
+		for (const TPair<FString, TObjectPtr<UDisplayClusterConfigurationClusterNode>>& NodePair : Cluster->Nodes)
+		{
+			if (NodePair.Value && NodePair.Value->Viewports.Contains(ViewportId))
+			{
+				ViewportNodeId = NodePair.Key;
+				break;
+			}
+		}
+	}
+
+	if (ViewportNodeId.IsEmpty())
+	{
+		UE::DisplayCluster::Script::RaiseError(FString::Printf(TEXT("GetPreviewTexture: %s has no viewport '%s'"), *GetActorNameOrLabel(), *ViewportId));
+		return nullptr;
+	}
+
+	if (!bPreviewEnable)
+	{
+		UE::DisplayCluster::Script::RaiseError(FString::Printf(TEXT("GetPreviewTexture: previews are disabled on %s (set preview_enable to True, then let the editor tick)"),
+			*GetActorNameOrLabel()));
+		return nullptr;
+	}
+
+	if (const IDisplayClusterViewportManager* ViewportManager = GetViewportManager())
+	{
+		for (const TSharedPtr<IDisplayClusterViewportPreview, ESPMode::ThreadSafe>& ViewportPreview : ViewportManager->GetViewportManagerPreview().GetEntireClusterPreviewViewports())
+		{
+			if (ViewportPreview.IsValid() && ViewportPreview->GetId() == ViewportId
+				&& ViewportPreview->HasAnyFlags(EDisplayClusterViewportPreviewFlags::HasValidPreviewRTT))
+			{
+				if (UTextureRenderTarget2D* PreviewTexture = ViewportPreview->GetPreviewTextureRenderTarget2D())
+				{
+					return PreviewTexture;
+				}
+			}
+		}
+	}
+
+	UE::DisplayCluster::Script::RaiseError(FString::Printf(
+		TEXT("GetPreviewTexture: no preview frame of viewport '%s' (node %s) has rendered yet; let the editor tick and retry. The preview renders a few viewports per frame (viewports_per_frame), and doesn't render with -nullrhi, in PIE, or while another tool locks the stage"),
+		*ViewportId, *ViewportNodeId));
+	return nullptr;
+#else
+	UE::DisplayCluster::Script::RaiseError(TEXT("GetPreviewTexture: viewport previews exist only in the editor"));
+	return nullptr;
+#endif
 }
 
 template <typename TComp>
@@ -887,7 +1067,15 @@ void ADisplayClusterRootActor::InitializeRootActor()
 		UpdateConfigDataInstance(GetDefaultConfigDataFromAsset());
 	}
 
-	StageGeometryComponent->Invalidate();
+	if (IsValid(StageGeometryComponent))
+	{
+		StageGeometryComponent->Invalidate();
+	}
+	else
+	{
+		// Multi-User reruns the construction script of a root actor it brings back after a local delete before the components are restored.
+		UE_LOGF(LogDisplayClusterGame, Verbose, "%ls: StageGeometryComponent is missing, the stage geometry map was not invalidated.", *GetPathName());
+	}
 
 	if (CurrentConfigData)
 	{
@@ -1068,7 +1256,14 @@ void ADisplayClusterRootActor::SetLightCardOwnership()
 
 bool ADisplayClusterRootActor::GetFlushPositionAndNormal(const FVector& WorldPosition, FVector& OutPosition, FVector& OutNormal)
 {
-	const FVector StagePosition = GetCommonViewPoint()->GetComponentLocation();
+	// Both can be missing on a root actor that Multi-User brought back after a local delete.
+	const USceneComponent* ViewPoint = GetCommonViewPoint();
+	if (!IsValid(ViewPoint) || !IsValid(StageGeometryComponent))
+	{
+		return false;
+	}
+
+	const FVector StagePosition = ViewPoint->GetComponentLocation();
 	const FVector Direction = (WorldPosition - StagePosition).GetSafeNormal();
 
 	float Distance;
@@ -1076,7 +1271,7 @@ bool ADisplayClusterRootActor::GetFlushPositionAndNormal(const FVector& WorldPos
 
 	if (StageGeometryComponent->GetStageDistanceAndNormal(Direction, Distance, Normal))
 	{
-		OutPosition = Distance * Direction + GetCommonViewPoint()->GetComponentLocation();
+		OutPosition = Distance * Direction + StagePosition;
 
 		// Normal is returned in the local "radial basis", meaning that the x axis of the basis points radially inwards.
 		// Convert this to world coordinates using the radial basis made from the world direction (no need to account
@@ -1093,7 +1288,7 @@ bool ADisplayClusterRootActor::MakeStageActorFlushToWall(const TScriptInterface<
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(DCRootActor_MakeStageActorFlushToWall);
 
-	if (StageActor.GetObject() && !StageActor->IsUVActor())
+	if (IsValid(StageActor.GetObject()) && !StageActor->IsUVActor() && IsValid(StageGeometryComponent))
 	{
 		FVector Position;
 		FVector Normal;
@@ -1105,6 +1300,9 @@ bool ADisplayClusterRootActor::MakeStageActorFlushToWall(const TScriptInterface<
 			const FRotator Rotation = FRotationMatrix::MakeFromX(-LocalNormal).Rotator();
 			const float Distance = FMath::Max(FMath::Min(LocalPosition.Length(), StageGeometryComponent->GetStageBoundingRadius()) + DesiredOffsetFromFlush, 0);
 
+#if WITH_EDITOR
+			StageActor.GetObject()->Modify();
+#endif
 			StageActor->SetDistanceFromCenter(Distance);
 			StageActor->SetPitch(Rotation.Pitch);
 			StageActor->SetYaw(Rotation.Yaw);
@@ -1121,7 +1319,8 @@ bool ADisplayClusterRootActor::GetDistanceToStageGeometry(const FVector& WorldPo
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(ADisplayClusterRootActor::GetDistanceToStageGeometry);
 
-	if (StageGeometryComponent->IsGeometryMapValid())
+	// Both can be missing on a root actor that Multi-User brought back after a local delete.
+	if (IsValid(StageGeometryComponent) && IsValid(StageIsosphereComponent) && StageGeometryComponent->IsGeometryMapValid())
 	{
 		FHitResult HitResult;
 
@@ -1287,6 +1486,12 @@ bool ADisplayClusterRootActor::PreparePreviewRendererSettings(FDisplayClusterVie
 		bEnablePreviewInScene = false;
 	}
 
+	if (!FApp::CanEverRender())
+	{
+		// With -nullrhi the global shader map is empty, so the warp passes have no shaders to draw with
+		bEnablePreviewInScene = false;
+	}
+
 	if (bPreviewInGame && !OutPreviewSettings.bPreviewInGameRenderFrustum)
 	{
 		// Disable frustum preview rendering in game
@@ -1343,7 +1548,7 @@ void ADisplayClusterRootActor::TickPreviewRenderer()
 #if WITH_EDITOR
 	// The StageIsosphereComponent can only be seen if DCRA preview is enabled.
 	const bool bShowStageIsosphere = NewPreviewSettings.bPreviewEnable && bPreviewStageGeometryMesh;
-	if (StageIsosphereComponent && StageIsosphereComponent->GetVisibleFlag() != bShowStageIsosphere)
+	if (IsValid(StageIsosphereComponent) && StageIsosphereComponent->GetVisibleFlag() != bShowStageIsosphere)
 	{
 		StageIsosphereComponent->SetVisibility(bShowStageIsosphere);
 	}
@@ -1416,6 +1621,11 @@ void ADisplayClusterRootActor::PostLoad()
 	Super::PostLoad();
 
 #if WITH_EDITOR
+	// Re-link null references to native components before anything uses them. The engine only repairs such references
+	// for Blueprint classes and skips transient properties, so this is what restores e.g. LineBatcherComponent
+	// (transient and non-transactional) on a root actor saved in a half-restored state.
+	UE::DisplayCluster::DefaultSubobjectUtils::RelinkNullDefaultSubobjectReferences(this);
+
 	PostLoad_Editor();
 #endif
 
@@ -1478,7 +1688,7 @@ FName ADisplayClusterRootActor::GetInternalDisplayDeviceName() const
 
 UDisplayClusterDisplayDeviceBaseComponent* ADisplayClusterRootActor::GetDefaultDisplayDevice() const
 {
-	if (DefaultDisplayDeviceComponent)
+	if (IsValid(DefaultDisplayDeviceComponent))
 	{
 		// Check already assigned/created
 		if (DefaultDisplayDeviceComponent->GetFName() == DefaultDisplayDeviceName)
@@ -1494,14 +1704,14 @@ UDisplayClusterDisplayDeviceBaseComponent* ADisplayClusterRootActor::GetDefaultD
 	{
 		DefaultDisplayDeviceComponent = GetComponentByName<UDisplayClusterDisplayDeviceBaseComponent>(DefaultDisplayDeviceName.ToString());
 
-		if (!DefaultDisplayDeviceComponent)
+		if (!IsValid(DefaultDisplayDeviceComponent))
 		{
 			UE_LOGF(LogDisplayClusterGame, Warning, "Invalid default display device. Using internal nDisplay default device.");
 		}
 	}
 
 	// Fallback to our internal default
-	if (!DefaultDisplayDeviceComponent)
+	if (!IsValid(DefaultDisplayDeviceComponent))
 	{
 		DefaultDisplayDeviceComponent = BasicDisplayDeviceComponent;
 	}
@@ -1631,8 +1841,11 @@ bool ADisplayClusterRootActor::SetReplaceTextureFlagForAllViewports(bool bReplac
 
 		for (const TPair<FString, TObjectPtr<UDisplayClusterConfigurationViewport>>& ViewportItem : Node->Viewports)
 		{
-			if (IsValid(ViewportItem.Value))
+			if (IsValid(ViewportItem.Value) && ViewportItem.Value->RenderSettings.Replace.bAllowReplace != bReplace)
 			{
+#if WITH_EDITOR
+				ViewportItem.Value->Modify();
+#endif
 				ViewportItem.Value->RenderSettings.Replace.bAllowReplace = bReplace;
 			}
 		}

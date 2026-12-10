@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "SphericalLensDistortionModelHandler.h"
 
@@ -232,7 +233,7 @@ void USphericalLensDistortionModelHandler::ExecuteDistortionShader(FRDGBuilder& 
 		ShaderParams->SphericalDistortionParams.P2 = 0.0f;
 	}
 
-	TShaderMapRef<FSphericalDistortionCS> ComputeShader(GetGlobalShaderMap(GMaxRHIFeatureLevel));
+	TShaderMapRef<FSphericalDistortionCS> ComputeShader(GetGlobalShaderMap(GMaxRHIShaderPlatform));
 	FComputeShaderUtils::AddPass(
 		GraphBuilder,
 		RDG_EVENT_NAME("SphericalDistortionDisplacementMap"),

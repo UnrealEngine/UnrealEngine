@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "MetalBindlessDescriptors.h"
 #include "GlobalShader.h"
@@ -330,7 +331,7 @@ void FMetalBindlessDescriptorManager::FlushPendingDescriptorUpdates(FMetalRHICom
 	TRHICommandList_RecursiveHazardous<FMetalRHICommandContext> RHICmdList(&Context);
 	Heap->Init(RHICmdList, 256);
 	
-	TShaderMapRef<FUpdateDescriptorHandleCS> ComputeShader(GetGlobalShaderMap(GMaxRHIFeatureLevel));
+	TShaderMapRef<FUpdateDescriptorHandleCS> ComputeShader(GetGlobalShaderMap(GMaxRHIShaderPlatform));
 	FRHIComputeShader* ShaderRHI = ComputeShader.GetComputeShader();
 	
 	FMetalTempAllocator* Allocator = Device.GetUniformAllocator();

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "ViewportInteractions/SKMModelingToolsGeometryHoverInteraction.h"
 
@@ -29,19 +30,19 @@ FInputRayHit USkeletalMeshModelingToolsGeometryHoverInteraction::BeginHoverSeque
 	}
 
 	FInputRayHit ActiveObjectHit = FInputRayHit();
-	SelectionManager->RayHitTest(PressPos.WorldRay, ActiveObjectHit);
+	SelectionManager->RayHitTest(PressPos, ActiveObjectHit);
 	return ActiveObjectHit;
 }
 
 
 void USkeletalMeshModelingToolsGeometryHoverInteraction::OnBeginHover(const FInputDeviceRay& DevicePos)
 {
-	SelectionManager->UpdateSelectionPreviewViaRaycast(DevicePos.WorldRay);
+	SelectionManager->UpdateSelectionPreviewViaRaycast(DevicePos);
 }
 
 bool USkeletalMeshModelingToolsGeometryHoverInteraction::OnUpdateHover(const FInputDeviceRay& DevicePos)
 {
-	return SelectionManager->UpdateSelectionPreviewViaRaycast(DevicePos.WorldRay);
+	return SelectionManager->UpdateSelectionPreviewViaRaycast(DevicePos);
 }
 
 void USkeletalMeshModelingToolsGeometryHoverInteraction::OnEndHover()

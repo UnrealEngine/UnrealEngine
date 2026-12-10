@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -8,15 +9,13 @@
 #include "PlainPropsTypes.h"
 #include "PlainPropsUeCoreBindings.h"
 #include "Containers/Map.h"
-#include "UObject/DynamicallyTypedValue.h"
 #include "UObject/NameTypes.h"
 #include "UObject/ObjectPtr.h"
 #include "UObject/ScriptDelegateFwd.h"
 
 struct FFieldPath;
 struct FInstancedStruct;
-struct FReferencePropertyValue;
-struct FVerseFunction;
+struct FInstancedStructContainer;
 
 namespace PlainProps::UE
 {
@@ -28,10 +27,10 @@ class FDefaultStructs final : public IDefaultStructs
 public:
 	~FDefaultStructs();
 	void									Bind(FBindId Id, const UScriptStruct* Struct);
-	void									BindZeroes(FBindId Id, SIZE_T Size, uint32 Alignment);
-	void									BindStatic(FBindId Id, const void* Struct);
-	void									Drop(FBindId Id);
-	virtual const void*						Get(FBindId Id) override;
+	PLAINPROPSUOBJECT_API void				BindZeroes(FBindId Id, SIZE_T Size, uint32 Alignment);
+	PLAINPROPSUOBJECT_API void				BindStatic(FBindId Id, const void* Struct);
+	PLAINPROPSUOBJECT_API void				Drop(FBindId Id);
+	virtual const void*						Find(FBindId Id) override;
 
 	template<class T>
 	void									BindZeroes(FBindId Id) { BindZeroes(Id, sizeof(T), alignof(T)); }
@@ -40,9 +39,7 @@ private:
 	FMutableMemoryView						Zeroes;
 	TBitArray<>								Instanced;
 	TMap<FBindId, FDefaultInstance>			Instances;
-#if DO_CHECK
 	TBitArray<>								Bound;
-#endif
 
 	void									ReserveFlags(uint32 Idx);
 };
@@ -53,6 +50,7 @@ struct FCommonScopeIds
 	
 	FScopeId					CoreUObject;
 	FScopeId					Engine; // Move out?
+	FScopeId					VerseNative;
 };
 
 struct FCommonTypenameIds
@@ -88,16 +86,44 @@ struct FCommonPropertyStructIds
 	explicit FCommonPropertyStructIds(const FCommonScopeIds& Scopes, TIdIndexer<FSensitiveName>& Names);
 
 	FDualStructId				Property;
-	FDualStructId				EnumProperty;
-	FDualStructId				BoolProperty;
+	FDualStructId				Int8Property;
 	FDualStructId				ByteProperty;
-	FDualStructId				StructProperty;
+	FDualStructId				IntProperty;
+	FDualStructId				FloatProperty;
+	FDualStructId				UInt64Property;
 	FDualStructId				ClassProperty;
-	FDualStructId				ObjectPropertyBase;
+	FDualStructId				UInt32Property;
+	FDualStructId				InterfaceProperty;
+	FDualStructId				NameProperty;
+	FDualStructId				StrProperty;
+	FDualStructId				ObjectProperty;
+	FDualStructId				BoolProperty;
+	FDualStructId				UInt16Property;
+	FDualStructId				StructProperty;
 	FDualStructId				ArrayProperty;
-	FDualStructId				SetProperty;
+	FDualStructId				Int64Property;
+	FDualStructId				DelegateProperty;
+	FDualStructId				NumericProperty;
+	FDualStructId				MulticastDelegateProperty;
+	FDualStructId				ObjectPropertyBase;
+	FDualStructId				WeakObjectProperty;
+	FDualStructId				LazyObjectProperty;
+	FDualStructId				SoftObjectProperty;
+	FDualStructId				TextProperty;
+	FDualStructId				Int16Property;
+	FDualStructId				DoubleProperty;
+	FDualStructId				SoftClassProperty;
 	FDualStructId				MapProperty;
+	FDualStructId				SetProperty;
+	FDualStructId				EnumProperty;
+	FDualStructId				MulticastInlineDelegateProperty;
+	FDualStructId				MulticastSparseDelegateProperty;
+	FDualStructId				FieldPathProperty;
 	FDualStructId				OptionalProperty;
+	FDualStructId				Utf8StrProperty;
+	FDualStructId				AnsiStrProperty;
+
+	TStaticArray<FOptionalStructId, 64> PrimitiveIds;
 };
 
 struct FCommonStructIds
@@ -112,6 +138,7 @@ struct FCommonStructIds
 	FDualStructId				Class;
 	FDualStructId				Function;
 	FDualStructId				ScriptStruct;
+	FDualStructId				UserDefinedStruct;
 	FDualStructId				SoftObjectPath;
 	FDualStructId				ClassPtr;
 	FDualStructId				ObjectPtr;
@@ -123,11 +150,11 @@ struct FCommonStructIds
 	FDeclId						MulticastDelegate;
 	FBindId						MulticastInlineDelegate;
 	FDualStructId				MulticastSparseDelegate;
-	FDualStructId				VerseFunction;
 	FDualStructId				DynamicallyTypedValue;
 	FDualStructId				ReferencePropertyValue;
 	FDualStructId				PropertyBag;
 	FDualStructId				InstancedStruct;
+	FDualStructId				InstancedStructContainer;
 };
 
 struct FCommonMemberIds
@@ -146,6 +173,22 @@ struct FCommonMemberIds
 	FMemberId					Invocations;
 	FMemberId					Path;
 	FMemberId					Owner;
+	FMemberId					Items;
+	FMemberId					DefaultStructInstance;
+	FMemberId					ClassDefaultObject;
+};
+
+struct FVerseTypenameIds
+{
+	explicit FVerseTypenameIds(const FCommonScopeIds& Scopes, TIdIndexer<FSensitiveName>& Names);
+
+	FDualStructId Null;       // Null
+	FDualStructId Logic;      // bool
+	FDualStructId Int64;      // int64
+	FDualStructId Float;      // double
+	FDualStructId Char8;      // verse::char8
+	FDualStructId Char32;     // verse::char32
+	FDualStructId Function;	  // FVerseFunction
 };
 
 // temporary non-intrusive mapping from UEnum->FEnumId and UStruct->FBindId,
@@ -165,6 +208,13 @@ struct FDynamicIds
 
 	FEnumId			GetEnum(const UEnum* Enum) const				{ return Enums.FindChecked(Enum); }
 	FDualStructId	GetStruct(const UStruct* Struct) const			{ return Structs.FindChecked(Struct); }
+
+	FDualStructId	DropStruct(const UStruct* Struct)
+	{ 
+		FDualStructId Id({});
+		Structs.RemoveAndCopyValue(Struct, Id);
+		return Id;
+	}
 
 private:
 	TMap<const UEnum*, FEnumId> Enums;
@@ -210,7 +260,7 @@ struct FGlobals
 	FCommonTypenameIds			Typenames;
 	FCommonMemberIds			Members;
 	FDynamicIds					DynamicIds;
-	FNumeralGenerator			Numerals;
+	FVerseTypenameIds			VerseTypenames;
 	//Upgrade::FHistory			Upgrades;
 	FDebugIds					Debug;
 };
@@ -220,15 +270,17 @@ struct FRuntimeIds
 {
 	static FNameId				IndexName(FAnsiStringView Name)						{ return GUE.Names.MakeName(FName(Name)); }
 	static FMemberId			IndexMember(FAnsiStringView Name)					{ return GUE.Names.NameMember(FName(Name)); }
+	static FMemberId			IndexNumeral(uint16 Numeral)						{ return GUE.Names.IndexMemberNumeral(Numeral); }
+	static FNumeralSequence		IndexNumerals(uint32 N)								{ return GUE.Names.IndexMemberNumerals(N); }
 	static FConcreteTypenameId	IndexTypename(FAnsiStringView Name)					{ return GUE.Names.NameType(FName(Name)); }
+	static FConcreteTypenameId	IndexDecimal(uint64 Parameter)						{ return GUE.Names.IndexTypenameDecimal(Parameter); }
 	static FFlatScopeId			IndexScope(FAnsiStringView Name)					{ return GUE.Names.NameScope(FName(Name)); }
 	static FEnumId				IndexEnum(FScopeId Scope, FAnsiStringView Name)		{ return GUE.Names.IndexEnum({Scope, GUE.Names.MakeTypename(Name)}); }
 	static FStructId			IndexStruct(FScopeId Scope, FAnsiStringView Name)	{ return GUE.Names.IndexStruct({Scope, GUE.Names.MakeTypename(Name)}); }
 	static FEnumId				IndexEnum(FType Type)								{ return GUE.Names.IndexEnum(Type); }
 	static FStructId			IndexStruct(FType Type)								{ return GUE.Names.IndexStruct(Type); }
 
-
-	static FIdIndexerBase&		GetIndexer()							{ return GUE.Names; }
+	static FIdIndexerBase&		GetIndexer()										{ return GUE.Names; }
 };
 
 struct FDefaultRuntime
@@ -353,42 +405,6 @@ struct FMulticastInlineDelegateBinding : ICustomBinding
 
 //////////////////////////////////////////////////////////////////////////
 
-struct FVerseFunctionBinding : ICustomBinding
-{
-	using Type =  FVerseFunction;
-	const FMemberId MemberIds[1];
-
-	FVerseFunctionBinding(TPropertySpecifier<1>& Spec);
-	
-	void			Save(FMemberBuilder& Dst, const Type& Src, const Type* Default, const FSaveContext&) const;
-	void			Load(Type& Dst, FStructLoadView Src, ECustomLoadMethod Method) const;
-	static bool		Diff(const Type& A, const Type& B, const FBindContext&);
-};
-
-struct FDynamicallyTypedValueBinding : ICustomBinding
-{
-	using Type = ::UE::FDynamicallyTypedValue;
-	const FMemberId MemberIds[1];
-
-	FDynamicallyTypedValueBinding(TPropertySpecifier<1>& Spec);
-	
-	void			Save(FMemberBuilder& Dst, const Type& Src, const Type* Default, const FSaveContext&) const;
-	void			Load(Type& Dst, FStructLoadView Src, ECustomLoadMethod Method) const;
-	static bool		Diff(const Type& A, const Type& B, const FBindContext&);
-};
-
-struct FReferencePropertyBinding : ICustomBinding
-{
-	using Type = FReferencePropertyValue;
-	const FMemberId MemberIds[1];
-
-	FReferencePropertyBinding(TPropertySpecifier<1>& Spec);
-	
-	void			Save(FMemberBuilder& Dst, const Type& Src, const Type* Default, const FSaveContext&) const;
-	void			Load(Type& Dst, FStructLoadView Src, ECustomLoadMethod Method) const;
-	static bool		Diff(const Type& A, const Type& B, const FBindContext&);
-};
-
 struct FInstancedStructBinding : ICustomBinding
 {
 	using Type = FInstancedStruct;
@@ -399,6 +415,26 @@ struct FInstancedStructBinding : ICustomBinding
 	void			Save(FMemberBuilder& Dst, const Type& Src, const Type* Default, const FSaveContext&) const;
 	void			Load(Type& Dst, FStructLoadView Src, ECustomLoadMethod Method) const;
 	static bool		Diff(const Type& A, const Type& B, const FBindContext&);
+};
+
+//////////////////////////////////////////////////////////////////////////
+
+struct FInstancedStructContainerBinding : ICustomBinding, IItemRangeBinding
+{
+	using Type = FInstancedStructContainer;
+	const FMemberId			MemberIds[1];
+
+	using SizeType = int32;
+	inline static constexpr std::string_view RangeBindName = "InstancedStructContainer";
+
+	FInstancedStructContainerBinding(TPropertySpecifier<1>& Spec);
+
+	void			Save(FMemberBuilder& Dst, const Type& Src, const Type* Default, const FSaveContext& Ctx) const;
+	void			Load(Type& Dst, FStructLoadView Src, ECustomLoadMethod Method) const;
+	bool			Diff(const Type& A, const Type& B, const FBindContext& Ctx) const;
+
+	virtual void	ReadItems(FSaveRangeContext& Ctx) const override;
+	virtual void	MakeItems(FLoadRangeContext& Ctx) const override;
 };
 
 } // namespace PlainProps::UE
@@ -424,21 +460,21 @@ template<> inline FScopeId GetOuterScope<UE::FRuntimeIds, TTypename<TObjectPtr<U
 template<> struct TCustomBind<FFieldPath> { using Type = UE::FFieldPathBinding; };
 template<> struct TCustomBind<FScriptDelegate> { using Type = UE::FDelegateBinding; };
 template<> struct TCustomBind<FMulticastScriptDelegate> { using Type = UE::FMulticastInlineDelegateBinding; };
-template<> struct TCustomBind<::UE::FDynamicallyTypedValue> { using Type = UE::FDynamicallyTypedValueBinding; };
-template<> struct TCustomBind<FReferencePropertyValue> { using Type = UE::FReferencePropertyBinding; };
-template<> struct TCustomBind<FVerseFunction> { using Type = UE::FVerseFunctionBinding; };
 template<> struct TCustomBind<FInstancedStruct> { using Type = UE::FInstancedStructBinding; };
+template<> struct TCustomBind<FInstancedStructContainer> { using Type = UE::FInstancedStructContainerBinding; };
 
 // Temporary way to tie certain Core types to /Script/CoreUObject scope
-template<> inline FScopeId GetOuterScope<UE::FRuntimeIds, TTypename<FName>>()			{ return UE::GUE.Scopes.CoreUObject; }
-template<> inline FScopeId GetOuterScope<UE::FRuntimeIds, TTypename<FText>>()			{ return UE::GUE.Scopes.CoreUObject; }
-template<> inline FScopeId GetOuterScope<UE::FRuntimeIds, TTypename<FIntPoint>>()		{ return UE::GUE.Scopes.CoreUObject; }
-template<> inline FScopeId GetOuterScope<UE::FRuntimeIds, TTypename<FQuat>>()			{ return UE::GUE.Scopes.CoreUObject; }
-template<> inline FScopeId GetOuterScope<UE::FRuntimeIds, TTypename<FTransform>>()		{ return UE::GUE.Scopes.CoreUObject; }
-template<> inline FScopeId GetOuterScope<UE::FRuntimeIds, TTypename<FVector>>()			{ return UE::GUE.Scopes.CoreUObject; }
-template<> inline FScopeId GetOuterScope<UE::FRuntimeIds, TTypename<FVector4>>()		{ return UE::GUE.Scopes.CoreUObject; }
-template<> inline FScopeId GetOuterScope<UE::FRuntimeIds, TTypename<FGuid>>()			{ return UE::GUE.Scopes.CoreUObject; }
-template<> inline FScopeId GetOuterScope<UE::FRuntimeIds, TTypename<FColor>>()			{ return UE::GUE.Scopes.CoreUObject; }
-template<> inline FScopeId GetOuterScope<UE::FRuntimeIds, TTypename<FLinearColor>>()	{ return UE::GUE.Scopes.CoreUObject; }
+template<> inline FScopeId GetOuterScope<UE::FRuntimeIds, TTypename<FName>>()					{ return UE::GUE.Scopes.CoreUObject; }
+template<> inline FScopeId GetOuterScope<UE::FRuntimeIds, TTypename<FText>>()					{ return UE::GUE.Scopes.CoreUObject; }
+template<> inline FScopeId GetOuterScope<UE::FRuntimeIds, TTypename<FIntPoint>>()				{ return UE::GUE.Scopes.CoreUObject; }
+template<> inline FScopeId GetOuterScope<UE::FRuntimeIds, TTypename<FQuat>>()					{ return UE::GUE.Scopes.CoreUObject; }
+template<> inline FScopeId GetOuterScope<UE::FRuntimeIds, TTypename<FTransform>>()				{ return UE::GUE.Scopes.CoreUObject; }
+template<> inline FScopeId GetOuterScope<UE::FRuntimeIds, TTypename<FVector>>()					{ return UE::GUE.Scopes.CoreUObject; }
+template<> inline FScopeId GetOuterScope<UE::FRuntimeIds, TTypename<FVector4>>()				{ return UE::GUE.Scopes.CoreUObject; }
+template<> inline FScopeId GetOuterScope<UE::FRuntimeIds, TTypename<FGuid>>()					{ return UE::GUE.Scopes.CoreUObject; }
+template<> inline FScopeId GetOuterScope<UE::FRuntimeIds, TTypename<FColor>>()					{ return UE::GUE.Scopes.CoreUObject; }
+template<> inline FScopeId GetOuterScope<UE::FRuntimeIds, TTypename<FLinearColor>>()			{ return UE::GUE.Scopes.CoreUObject; }
+template<> inline FScopeId GetOuterScope<UE::FRuntimeIds, TTypename<FFrameNumber>>()			{ return UE::GUE.Scopes.CoreUObject; }
+template<> inline FScopeId GetOuterScope<UE::FRuntimeIds, TTypename<TRange<FFrameNumber>>>()	{ return UE::GUE.Scopes.CoreUObject; }
 
 }

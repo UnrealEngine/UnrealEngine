@@ -1,8 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "PreflightValidator.h"
 
-#include "Logic/PreflightService.h"
+#include "Logic/Services/Interfaces/IPreflightService.h"
 #include "Logic/Services/Interfaces/ITagService.h"
 #include "Logic/Validators/ValidatorFactory.h"
 #include "Logging/SubmitToolLog.h"
@@ -65,7 +66,7 @@ bool FPreflightValidator::Validate(const FString& InCLDescription, const TArray<
 			}
 		}
 	}
-	TSharedPtr<FPreflightService> PreflightService = ServiceProvider.Pin()->GetService<FPreflightService>();
+	TSharedPtr<IPreflightService> PreflightService = ServiceProvider.Pin()->GetService<IPreflightService>();
 	if(!PreflightUpdateHandler.IsValid())
 	{
 		PreflightUpdateHandler = PreflightService->OnPreflightDataUpdated.AddRaw(this, &FPreflightValidator::ValidatePreflights);
@@ -86,7 +87,7 @@ bool FPreflightValidator::Validate(const FString& InCLDescription, const TArray<
 	{
 		if (!PreflightService->SelectPreflightTemplate(SuggestedTemplate))
 		{
-			SuggestedTemplate.Template = ServiceProvider.Pin()->GetService<FPreflightService>()->GetDefaultPreflightTemplate();
+			SuggestedTemplate.Template = ServiceProvider.Pin()->GetService<IPreflightService>()->GetDefaultPreflightTemplate();
 		}
 		ValidatePreflights(PreflightService->GetPreflightData(), PreflightService->GetUnlinkedPreflights());
 	}
@@ -100,7 +101,7 @@ const FString FPreflightValidator::GetPopupMessageWhenFailedText() const
 
 	if(Definition->PopupMessageWhenFailed.Contains(FailedPreflightProp))
 	{
-		TSharedPtr<FPreflightService> PreflightService = ServiceProvider.Pin()->GetService<FPreflightService>();
+		TSharedPtr<IPreflightService> PreflightService = ServiceProvider.Pin()->GetService<IPreflightService>();
 		const TArray<FString>& PreflightValues = PreflightTag->GetValues();
 
 		TStringBuilder<1024> PreflightURLs;
@@ -203,7 +204,7 @@ const FString FPreflightValidator::GetPopupMessageWhenFailedText() const
 						case EPreflightState::Completed:
 							if (PreflightAge.GetTotalHours() > GetTypedDefinition<FPreflightValidatorDefinition>()->MaxPreflightAgeInHours)
 							{
-								LogFailure(FString::Printf(TEXT("[%s] Preflight %s is %d hours old, submitting changes with preflights older than %d hours is not recommended."), *GetValidatorName(), *PreflightId, FMath::FloorToInt(PreflightAge.GetTotalHours()), GetTypedDefinition<FPreflightValidatorDefinition>()->MaxPreflightAgeInHours));
+								LogFailure(FString::Printf(TEXT("[%s] Preflight %s is %" INT64_FMT " hours old, submitting changes with preflights older than %d hours is not recommended."), *GetValidatorName(), *PreflightId, FMath::FloorToInt(PreflightAge.GetTotalHours()), GetTypedDefinition<FPreflightValidatorDefinition>()->MaxPreflightAgeInHours));
 								WarningPreflights.Add(FoundData);
 							}
 
@@ -296,7 +297,7 @@ const FString FPreflightValidator::GetPopupMessageWhenFailedText() const
 
 		for(const FPreflightData* PreflightPtr : ValidPreflights)
 		{
-			if (!SuggestedTemplate.Template.IsEmpty() && SuggestedTemplate.Template != ServiceProvider.Pin()->GetService<FPreflightService>()->GetDefaultPreflightTemplate() && PreflightPtr->TemplateId != SuggestedTemplate.Template)
+			if (!SuggestedTemplate.Template.IsEmpty() && SuggestedTemplate.Template != ServiceProvider.Pin()->GetService<IPreflightService>()->GetDefaultPreflightTemplate() && PreflightPtr->TemplateId != SuggestedTemplate.Template)
 			{
 				UE_LOGF(LogValidators, Warning, "[%ls] %ls preflight used template %ls, submit tool recommended preflight for your CL was %ls, make sure your changes are covered by the %ls preflight", *GetValidatorName(), *PreflightPtr->ID, *PreflightPtr->TemplateId, *SuggestedTemplate.Template, *PreflightPtr->TemplateId);
 				UE_LOGF(LogValidatorsResult, Warning, "[%ls] %ls preflight used template %ls, submit tool recommended preflight for your CL was %ls, make sure your changes are covered by the %ls preflight", *GetValidatorName(), *PreflightPtr->ID, *PreflightPtr->TemplateId, *SuggestedTemplate.Template, *PreflightPtr->TemplateId);
@@ -320,13 +321,13 @@ void FPreflightValidator::RemoveCallbacks()
 {
 	if (PreflightUpdateHandler.IsValid())
 	{
-		ServiceProvider.Pin()->GetService<FPreflightService>()->OnPreflightDataUpdated.Remove(PreflightUpdateHandler);
+		ServiceProvider.Pin()->GetService<IPreflightService>()->OnPreflightDataUpdated.Remove(PreflightUpdateHandler);
 		PreflightUpdateHandler.Reset();
 	}
 
 	if (HordeConnectionFailedHandler.IsValid())
 	{
-		ServiceProvider.Pin()->GetService<FPreflightService>()->OnHordeConnectionFailed.Remove(HordeConnectionFailedHandler);
+		ServiceProvider.Pin()->GetService<IPreflightService>()->OnHordeConnectionFailed.Remove(HordeConnectionFailedHandler);
 		HordeConnectionFailedHandler.Reset();
 	}
 

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "MidiTestUtility.h"
 #include "HarmonixMidi/VarLenNumber.h"
@@ -109,6 +110,10 @@ namespace HarmonixMidiTests::ImportExportTests
 		FTestMidiFileImportExport,
 		"Harmonix.Midi.MidiFile.ImportExport",
 		EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+	REGISTER_SIMPLE_AUTOMATION_TEST_TAGS(
+		FTestMidiFileImportExport,
+		"Harmonix.Midi.MidiFile.ImportExport",
+		"[MustPass]")
 		bool FTestMidiFileImportExport::RunTest(const FString&)
 	{
 		//input test values for creating a midi file
@@ -147,6 +152,10 @@ namespace HarmonixMidiTests::ImportExportTests
 		FTestMidiFileMalformed,
 		"Harmonix.Midi.MidiFile.MalformedDataHandling",
 		EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+	REGISTER_SIMPLE_AUTOMATION_TEST_TAGS(
+		FTestMidiFileMalformed,
+		"Harmonix.Midi.MidiFile.MalformedDataHandling",
+		"[MustPass]")
 		bool FTestMidiFileMalformed::RunTest(const FString&)
 	{
 		//input test values for creating a midi file

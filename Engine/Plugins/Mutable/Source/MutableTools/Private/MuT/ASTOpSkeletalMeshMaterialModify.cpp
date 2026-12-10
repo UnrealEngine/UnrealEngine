@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "MuT/ASTOpSkeletalMeshMaterialModify.h"
 
@@ -43,6 +44,7 @@ namespace UE::Mutable::Private
 
 			return GetOpType() == Other->GetOpType() &&
 				MaterialSlotNameToModify == Other->MaterialSlotNameToModify &&
+				MaterialSlotIndexToModify == Other->MaterialSlotIndexToModify &&
 				SkeletalMesh == Other->SkeletalMesh &&
 				NewMaterial == Other->NewMaterial;
 		}
@@ -56,6 +58,7 @@ namespace UE::Mutable::Private
 		Ptr<ASTOpSkeletalMeshMaterialModify> Result = new ASTOpSkeletalMeshMaterialModify();
 
 		Result->MaterialSlotNameToModify = MaterialSlotNameToModify;
+		Result->MaterialSlotIndexToModify = MaterialSlotIndexToModify;
 		Result->SkeletalMesh = MapChild(SkeletalMesh.child());
 		Result->NewMaterial = MapChild(NewMaterial.child());
 
@@ -73,6 +76,7 @@ namespace UE::Mutable::Private
 		uint32 Result = GetTypeHash(GetOpType());
 
 		Result = HashCombineFast(Result, GetTypeHash(MaterialSlotNameToModify));
+		Result = HashCombineFast(Result, GetTypeHash(MaterialSlotIndexToModify));
 		Result = HashCombineFast(Result, GetTypeHash(SkeletalMesh));
 		Result = HashCombineFast(Result, GetTypeHash(NewMaterial));
 		
@@ -94,7 +98,10 @@ namespace UE::Mutable::Private
 			FOperation::FSkeletalMeshMaterialModifyArgs Args;
 			FMemory::Memzero(Args);
 
-			Args.MaterialSlotName = Program.AddConstant(MaterialSlotNameToModify); 
+			Args.MaterialSlotName = Program.AddConstant(MaterialSlotNameToModify);
+
+			// Explicit assignment after Memzero: index 0 is valid, only INDEX_NONE (-1) selects name mode.
+			Args.MaterialSlotIndex = MaterialSlotIndexToModify;
 
 			if (SkeletalMesh)
 			{
@@ -104,6 +111,40 @@ namespace UE::Mutable::Private
 			if (NewMaterial)
 			{
 				Args.NewMaterial = NewMaterial->LinkedAddress;
+
+				// Code from the removed operation IN_ADDIMAGE:
+				// Find out relevant parameters. \todo: this may be optimised by reusing partial
+				// values in a LINK_CONTEXT or similar
+				SubtreeRelevantParametersVisitorAST visitor;
+				visitor.Run(NewMaterial.child());
+
+				TArray<uint16> params;
+				for (const FString& paramName : visitor.Parameters)
+				{
+					for (int32 i = 0; i < Program.Parameters.Num(); ++i)
+					{
+						const auto& param = Program.Parameters[i];
+						if (param.Name == paramName)
+						{
+							params.Add(uint16(i));
+							break;
+						}
+					}
+				}
+
+				params.Sort();
+
+				auto it = Program.ParameterLists.Find(params);
+
+				if (it != INDEX_NONE)
+				{
+					Program.RelevantParameterList.Add(NewMaterial->LinkedAddress, it);
+				}
+				else
+				{
+					Program.RelevantParameterList.Add(NewMaterial->LinkedAddress, Program.ParameterLists.Num());
+					Program.ParameterLists.Add(params);
+				}
 			}
 
 			++Program.NumOps;

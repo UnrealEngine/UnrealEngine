@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 	NiagaraShared.cpp: Shared Niagara compute shader implementation.
@@ -374,6 +375,7 @@ void FNiagaraShaderScript::SerializeShaderMap(FArchive& Ar)
 				FNiagaraShaderMapRef LoadedShaderMap = new FNiagaraShaderMap();
 				FShaderSerializeContext Ctx(Ar);
 				Ctx.bLoadingCooked = true;
+				Ctx.SerializingAsset = GetOwnerFName();
 				bool bLoaded = LoadedShaderMap->Serialize(Ctx);
 
 				// Toss the loaded shader data if this is a server only instance

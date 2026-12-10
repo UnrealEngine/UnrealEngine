@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "GPUTextureTransferModule.h"
 
@@ -8,9 +9,20 @@
 #include "RenderingThread.h"
 #include "VulkanTextureTransfer.h"
 #include "TextureTransferBase.h"
-#endif
 
-#if DVP_SUPPORTED_PLATFORM || PLATFORM_LINUX
+#if WITH_NVAPI
+#include "Windows/AllowWindowsPlatformTypes.h"
+THIRD_PARTY_INCLUDES_START
+#include "dxgi1_3.h"
+#include "d3d12.h"
+// The two previous includes keep unity builds from breaking on nvapi.h, which expects __d3d12_h__ to be defined.
+#include "nvapi.h"
+THIRD_PARTY_INCLUDES_END
+#include "Windows/HideWindowsPlatformTypes.h"
+#endif // WITH_NVAPI
+#endif // DVP_SUPPORTED_PLATFORM
+
+#if DVP_SUPPORTED_PLATFORM || (PLATFORM_LINUX && !UE_SERVER)
 #define VULKAN_PLATFORM 1
 #else
 #define VULKAN_PLATFORM 0
@@ -37,7 +49,14 @@ static TAutoConsoleVariable<bool> CVarMediaIOEnableGPUDirect(
 	TEXT("Whether to enable GPU direct for faster video frame copies. (Experimental)"),
 	ECVF_RenderThreadSafe);
 
-namespace 
+static TAutoConsoleVariable<bool> CVarMediaIOGPUDirectProfessionalGPUCheck(
+	TEXT("MediaIO.GPUDirectProfessionalGPUCheck"), true,
+	TEXT("Whether to skip GPUDirect without trying it when NvAPI reports that the GPU isn't an NVIDIA professional GPU. ")
+	TEXT("Set to false to let the GPUDirect library decide on every NVIDIA GPU, which takes over a second when it refuses one. ")
+	TEXT("Read once, when GPUDirect initializes."),
+	ECVF_Default);
+
+namespace
 {
 	auto ConvertRHI = [](ERHIInterfaceType RHI)
 	{
@@ -49,6 +68,44 @@ namespace
 		default: return UE::GPUTextureTransfer::ERHI::Invalid;
 		}
 	};
+
+#if DVP_SUPPORTED_PLATFORM
+	/** Whether the GPU the RHI uses is an NVIDIA professional GPU, or unset when NvAPI can't tell. */
+	TOptional<bool> IsProfessionalNVIDIAGPU()
+	{
+		TOptional<bool> bProfessional;
+#if WITH_NVAPI
+		if (NvAPI_Initialize() != NVAPI_OK)
+		{
+			return bProfessional;
+		}
+
+		NvPhysicalGpuHandle GpuHandles[NVAPI_MAX_PHYSICAL_GPUS] = {};
+		NvU32 GpuCount = 0;
+		if (NvAPI_EnumPhysicalGPUs(GpuHandles, &GpuCount) == NVAPI_OK)
+		{
+			for (NvU32 GpuIndex = 0; GpuIndex < GpuCount; ++GpuIndex)
+			{
+				// NvAPI's device ID holds the PCI device ID in its high 16 bits and the vendor ID in its low 16 bits.
+				NvU32 DeviceId = 0, SubSystemId = 0, RevisionId = 0, ExtDeviceId = 0;
+				if (NvAPI_GPU_GetPCIIdentifiers(GpuHandles[GpuIndex], &DeviceId, &SubSystemId, &RevisionId, &ExtDeviceId) == NVAPI_OK
+					&& (DeviceId >> 16) == GRHIDeviceId)
+				{
+					const NvAPI_Status Status = NvAPI_GPU_QueryWorkstationFeatureSupport(GpuHandles[GpuIndex], NV_GPU_WORKSTATION_FEATURE_TYPE_PROVIZ);
+					if (Status == NVAPI_OK || Status == NVAPI_NOT_SUPPORTED)
+					{
+						bProfessional = Status == NVAPI_OK;
+					}
+					break;
+				}
+			}
+		}
+
+		NvAPI_Unload();
+#endif // WITH_NVAPI
+		return bProfessional;
+	}
+#endif // DVP_SUPPORTED_PLATFORM
 }
 
 bool FGPUTextureTransferModule::IsAvailable()
@@ -180,16 +237,7 @@ void FGPUTextureTransferModule::InitializeTextureTransfer()
 {
 #if DVP_SUPPORTED_PLATFORM
 
-	bool bInitializationSuccess = true;
-
-	static const TArray<FString> SupportedGPUPrefixes = {
-		TEXT("RTX A4"),
-		TEXT("RTX A5"),
-		TEXT("RTX A6"),
-		TEXT("Quadro")
-	};
-
-	bInitializationSuccess = CachedDriverInfo.IsNVIDIA() && !CachedDriverInfo.DeviceDescription.Contains(TEXT("Tesla"));
+	bool bInitializationSuccess = CachedDriverInfo.IsNVIDIA();
 
 	const bool bRenderDocAttached = FParse::Param(FCommandLine::Get(), TEXT("AttachRenderDoc"));
 	if (bRenderDocAttached)
@@ -199,18 +247,6 @@ void FGPUTextureTransferModule::InitializeTextureTransfer()
 		UE_LOGF(LogGPUTextureTransfer, Display, "GPU Texture Transfer disabled because render is attached.")
 	}
 
-	if (bInitializationSuccess)
-	{
-		bInitializationSuccess = false;
-		for (const FString& GPUPrefix : SupportedGPUPrefixes)
-		{
-			if (CachedDriverInfo.DeviceDescription.Contains(GPUPrefix))
-			{
-				bInitializationSuccess = true;
-				break;
-			}
-		}
-	}
 	if (!bInitializationSuccess)
 	{
 		return;
@@ -218,6 +254,23 @@ void FGPUTextureTransferModule::InitializeTextureTransfer()
 
 	if (!GDynamicRHI)
 	{
+		return;
+	}
+
+	if (ConvertRHI(RHIGetInterfaceType()) == UE::GPUTextureTransfer::ERHI::Invalid)
+	{
+		UE_LOGF(LogGPUTextureTransfer, Warning, "GPUDirect isn't supported with the %ls RHI; video frames are copied without it.", GDynamicRHI->GetName());
+		bInitialized = true;
+		return;
+	}
+
+	// The library takes over a second to refuse a GPU, so by default skip it on GPUs NvAPI says aren't professional ones.
+	// It decides when NvAPI can't tell, or when MediaIO.GPUDirectProfessionalGPUCheck is off.
+	const TOptional<bool> bProfessionalGPU = CVarMediaIOGPUDirectProfessionalGPUCheck.GetValueOnAnyThread() ? IsProfessionalNVIDIAGPU() : TOptional<bool>();
+	if (bProfessionalGPU.IsSet() && !bProfessionalGPU.GetValue())
+	{
+		UE_LOGF(LogGPUTextureTransfer, Warning, "GPUDirect isn't used on %ls, which isn't an NVIDIA professional GPU; video frames are copied without it. Set MediaIO.GPUDirectProfessionalGPUCheck to 0 to try GPUDirect anyway.", *GRHIAdapterName);
+		bInitialized = true;
 		return;
 	}
 
@@ -248,6 +301,10 @@ void FGPUTextureTransferModule::InitializeTextureTransfer()
 		if (TextureTransfer->Initialize())
 		{
 			TransferObjects[RHIIndex] = TextureTransfer;
+		}
+		else
+		{
+			UE_LOGF(LogGPUTextureTransfer, Warning, "GPUDirect isn't supported on %ls; video frames are copied without it.", *GRHIAdapterName);
 		}
 
 		bInitialized = true;

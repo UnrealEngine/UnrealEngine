@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "EvaluationVM/Tasks/PushReferenceKeyframe.h"
 
@@ -23,15 +24,5 @@ void FAnimNextPushReferenceKeyframeTask::Execute(UE::UAF::FEvaluationVM& VM) con
 {
 	using namespace UE::UAF;
 
-	if (VM.GetActiveNamedSet())
-	{
-		FValueBundleStack Collection(VM.GetActiveNamedSet());
-		Collection.InitWithValueSpace(FValueSpace(EValueSpaceType::Local, bIsAdditive));
-
-		VM.PushValue(ATTRIBUTE_STACK_NAME, MakeUnique<FValueBundle>(MoveTemp(Collection)));
-	}
-	else
-	{
-		VM.PushValue(KEYFRAME_STACK_NAME, MakeUnique<FKeyframeState>(VM.MakeReferenceKeyframe(bIsAdditive)));
-	}
+	VM.PushValue(KEYFRAME_STACK_NAME, MakeUnique<FKeyframeState>(VM.MakeReferenceKeyframe(bIsAdditive)));
 }

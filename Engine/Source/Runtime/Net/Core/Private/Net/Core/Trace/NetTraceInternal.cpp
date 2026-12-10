@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 #include "Net/Core/Trace/Private/NetTraceInternal.h"
 #include "AutoRTFM.h"
 #include "Containers/ArrayView.h"
@@ -86,9 +87,9 @@ struct FNetTraceInternal
 	};
 
 	// Get next NameId used to track what we already have traced
-	static UE::Net::FNetDebugNameId GetNextNameId();
+	AUTORTFM_OPEN static UE::Net::FNetDebugNameId GetNextNameId();
 
-	static uint32 GetCurrentTraceId();
+	AUTORTFM_OPEN static uint32 GetCurrentTraceId();
 
 	static TUniquePtr<FNetTraceInternal::FThreadBuffer>& GetThreadBufferUniquePtr();
 	static inline FThreadBuffer& GetThreadBuffer();
@@ -157,12 +158,12 @@ FNetTraceInternal::FThreadBuffer& FNetTraceInternal::GetThreadBuffer()
 	return *ThreadBufferPtr;
 }
 
-UE_AUTORTFM_ALWAYS_OPEN UE::Net::FNetDebugNameId FNetTraceInternal::GetNextNameId()
+UE::Net::FNetDebugNameId FNetTraceInternal::GetNextNameId()
 {
 	return NextNameId++;
 }
 
-UE_AUTORTFM_ALWAYS_OPEN uint32 FNetTraceInternal::GetCurrentTraceId()
+uint32 FNetTraceInternal::GetCurrentTraceId()
 {
 	return CurrentTraceId;
 }
@@ -785,6 +786,14 @@ void FNetTrace::TraceFrameStatsCounter(uint32 GameInstanceId, const UE::Net::FNe
 	if (GNetTraceRuntimeVerbosity)
 	{
 		FNetTraceInternal::Reporter::ReportFrameStatsCounter(GameInstanceId, CounterName->DebugNameId, StatValue);
+	}
+}
+
+void FNetTrace::TraceTypeStats(uint32 GameInstanceId, uint64 EngineFrameNumber, UE::Net::FNetDebugNameId TypeNameId, const FNetTraceTypeStatsCounters& Counters)
+{
+	if (GNetTraceRuntimeVerbosity)
+	{
+		FNetTraceInternal::Reporter::ReportTypeStats(GameInstanceId, EngineFrameNumber, TypeNameId, Counters);
 	}
 }
 

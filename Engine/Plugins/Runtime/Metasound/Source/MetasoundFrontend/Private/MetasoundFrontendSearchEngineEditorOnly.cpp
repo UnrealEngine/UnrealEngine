@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 
 #include "MetasoundFrontendSearchEngineEditorOnly.h"
@@ -169,7 +170,7 @@ namespace Metasound::Frontend
 	{
 		METASOUND_TRACE_CPUPROFILER_EVENT_SCOPE(metasound::FSearchEngineEditorOnly::FindClassesWithName);
 
-		TArray<FMetaSoundClassInfo> ClassInfos = FindClassesWithName(InName, bInSortByVersion ? ESortByVersion::No : ESortByVersion::Yes);
+		TArray<FMetaSoundClassInfo> ClassInfos = FindClassesWithName(InName, bInSortByVersion ? ESortByVersion::Yes : ESortByVersion::No);
 		TArray<FMetasoundFrontendClass> Classes;
 		Algo::Transform(ClassInfos, Classes, [](const FMetaSoundClassInfo& ClassInfo)
 		{

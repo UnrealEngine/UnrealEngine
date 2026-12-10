@@ -1,8 +1,11 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
+#include "Designer/MVVMDesignerPreviewResult.h"
 #include "Input/Reply.h"
+#include "Templates/SharedPointer.h"
 #include "Types/MVVMBindingSource.h"
 #include "Types/MVVMExecutionMode.h"
 #include "Widgets/BindingEntry/SMVVMBaseRow.h"
@@ -95,9 +98,18 @@ private:
 
 	void OnBindingModeSelectionChanged(FName ValueName, ESelectInfo::Type);
 
+	TSharedRef<SWidget> BuildPreviewIndicator();
+	EVisibility GetPreviewIndicatorVisibility() const;
+	const FMVVMBindingPreviewResult& EvaluateBindingPreview() const;
+
 private:
 	TArray<TSharedPtr<FText>> ErrorItems;
 	EMVVMExecutionMode DefaultExecutionMode = EMVVMExecutionMode::DelayedWhenSharedElseImmediate;
+
+	// Per-frame memoization for the preview indicator: each bound Slate attribute pulls
+	// EvaluateBindingPreview every paint, so the computed result is cached and reused within a frame.
+	mutable FMVVMBindingPreviewResult CachedPreviewResult;
+	mutable uint64 CachedPreviewFrame = TNumericLimits<uint64>::Max();
 };
 
 } // namespace UE::MVVM

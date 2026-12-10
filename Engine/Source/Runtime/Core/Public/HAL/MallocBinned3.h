@@ -1,11 +1,11 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
 #include "CoreTypes.h"
 
 #if PLATFORM_HAS_FPlatformVirtualMemoryBlock
-#include "AutoRTFM.h"
 #include "HAL/Allocators/CachedOSPageAllocator.h"
 #include "HAL/Allocators/PooledVirtualMemoryAllocator.h"
 #include "HAL/LowLevelMemTracker.h"
@@ -234,15 +234,12 @@ public:
 	// FMalloc interface.
 	virtual bool IsInternallyThreadSafe() const override;
 
-	UE_AUTORTFM_NOAUTORTFM
 	virtual void* Malloc(SIZE_T Size, uint32 Alignment) override;
 
 	void* MallocNoTLS(SIZE_T Size, uint32 Alignment);
 
-	UE_AUTORTFM_NOAUTORTFM
 	virtual void* Realloc(void* Ptr, SIZE_T NewSize, uint32 Alignment) override;
 
-	UE_AUTORTFM_NOAUTORTFM
 	FORCEINLINE virtual void Free(void* Ptr) override
 	{
 		FreeExternal(Ptr, PoolIndexFromPtr(Ptr));
@@ -289,7 +286,7 @@ public:
 	// +1 enables PoolIndexToBinSize(~0u / -1) dummy access that helps avoid PoolIndex == 0 branching in Realloc(),
 	// see ((!PoolIndex) | (NewSize > PoolIndexToBinSize(static_cast<uint32>(PoolIndex - 1)))
 	static uint16 SmallBinSizesShifted[UE_MB3_SMALL_POOL_COUNT + 1];
-	static FMallocBinned3* MallocBinned3;
+	static CORE_API FMallocBinned3* MallocBinned3;
 
 	static uint8* Binned3BaseVMPtr;
 	FPlatformMemory::FPlatformVirtualMemoryBlock Binned3BaseVMBlock;

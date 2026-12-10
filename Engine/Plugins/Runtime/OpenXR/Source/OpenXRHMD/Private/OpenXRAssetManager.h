@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -24,6 +25,12 @@ public:
 	virtual bool EnumerateRenderableDevices(TArray<int32>& DeviceListOut) override;
 	virtual int32 GetDeviceId(EControllerHand ControllerHand) override;
 	virtual UPrimitiveComponent* CreateRenderComponent(const int32 DeviceId, AActor* Owner, EObjectFlags Flags, const bool bForceSynchronous, const FXRComponentLoadComplete& OnLoadComplete) override;
+	virtual UPrimitiveComponent* CreateBuiltInRenderComponent(const int32 DeviceId, AActor* Owner, EObjectFlags Flags, const bool bForceSynchronous, const FXRComponentLoadComplete& OnLoadComplete) override;
+
+private:
+	// Bundled mesh path — used by the deprecated Engine Assets source. Returns nullptr if no
+	// FBX is registered for the given interaction profile / device path.
+	UPrimitiveComponent* CreateBuiltInRenderComponentInternal(const int32 DeviceId, AActor* Owner, EObjectFlags Flags);
 
 private:
 	FOpenXRHMD* OpenXRHMD;

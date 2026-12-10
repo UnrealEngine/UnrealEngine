@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Actors/VPRootActor.h"
 
@@ -226,6 +227,27 @@ void AVPRootActor::SetComponentsVisibility(bool bVisible)
 	{
 		ArrowComponent->SetVisibility(bVisible, true);
 	}
+#endif
+}
+
+
+void UVPWorldAssetUserData::PostLoad()
+{
+	Super::PostLoad();
+
+#if WITH_EDITORONLY_DATA
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	// Migrate the deprecated TLazyObjectPtr GUID to the new TSoftObjectPtr.
+	if (LastSelectedRootActorRef.IsNull() && LastSelectedRootActor_DEPRECATED.GetUniqueID().IsValid())
+	{
+		const FSoftObjectPath MigratedPath = LastSelectedRootActor_DEPRECATED.ToSoftObjectPath();
+		if (!MigratedPath.IsNull())
+		{
+			LastSelectedRootActorRef = MigratedPath;
+			LastSelectedRootActor_DEPRECATED.Reset();
+		}
+	}
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 #endif
 }
 

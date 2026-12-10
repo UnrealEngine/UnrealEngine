@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 	AssetRegUtilCommandlet.cpp: General-purpose commandlet for anything which
@@ -282,12 +283,12 @@ void UAssetRegUtilCommandlet::ReorderOrderFile(const FString& OrderFilePath, con
 	ExtraAssetExtensions.Add(NAME_uptnl);
 
 	TArray<FTopLevelAssetPath> FilterByClasses;
-	FilterByClasses.Add(FTopLevelAssetPath(TEXT("/Script/Engine"), TEXT("Material")));
-	FilterByClasses.Add(FTopLevelAssetPath(TEXT("/Script/Engine"), TEXT("MaterialFunction")));
-	FilterByClasses.Add(FTopLevelAssetPath(TEXT("/Script/Engine"), TEXT("MaterialInstance")));
-	FilterByClasses.Add(FTopLevelAssetPath(TEXT("/Script/Engine"), TEXT("BlueprintCore")));
-	FilterByClasses.Add(FTopLevelAssetPath(TEXT("/Script/Engine"), TEXT("ParticleEmitter")));
-	FilterByClasses.Add(FTopLevelAssetPath(TEXT("/Script/Engine"), TEXT("ParticleModule")));
+	FilterByClasses.Add(FTopLevelAssetPath(NAME_EnginePackage, TEXT("Material")));
+	FilterByClasses.Add(FTopLevelAssetPath(NAME_EnginePackage, TEXT("MaterialFunction")));
+	FilterByClasses.Add(FTopLevelAssetPath(NAME_EnginePackage, TEXT("MaterialInstance")));
+	FilterByClasses.Add(FTopLevelAssetPath(NAME_EnginePackage, TEXT("BlueprintCore")));
+	FilterByClasses.Add(FTopLevelAssetPath(NAME_EnginePackage, TEXT("ParticleEmitter")));
+	FilterByClasses.Add(FTopLevelAssetPath(NAME_EnginePackage, TEXT("ParticleModule")));
 
 
 	int32 DepSet = 0; // this is the root set for the dependency (i.e files with a number probably came from the same core dependency)

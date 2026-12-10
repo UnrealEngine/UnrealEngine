@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -43,6 +44,9 @@ private:
 	
 	/** Raised when the user selects a new root actor from the root actor picker dropdown */
 	void OnRootActorChanged(TSharedPtr<FString> ItemSelected, ESelectInfo::Type SelectInfo);
+
+	/** Raised when the view model's root actor changes, including from outside the toolbar (e.g. a script); updates the picker to match */
+	void OnActiveRootActorChanged(ADisplayClusterRootActor* NewRootActor);
 
 	/** When the root actor blueprint has been compiled */
 	void OnBlueprintCompiled(UBlueprint* Blueprint);
@@ -92,4 +96,10 @@ private:
 
 	/** Delegate handle for when an object is transacted */
 	FDelegateHandle OnObjectTransactedHandle;
+
+	/** Delegate handle for the view model's OnActiveRootActorChanged event */
+	FDelegateHandle ActiveRootActorChangedHandle;
+
+	/** True while the picker and the view model are being brought in sync, so neither change is echoed back */
+	bool bIsSyncingRootActorSelection = false;
 };

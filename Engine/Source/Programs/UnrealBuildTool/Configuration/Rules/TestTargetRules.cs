@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 using EpicGames.Core;
 using System;
@@ -81,7 +82,7 @@ namespace UnrealBuildTool
 		/// </summary>
 		public override bool bCompileAgainstEngine
 		{
-			get => bTestsRequireEngine??bCompileAgainstEnginePrivate;
+			get => bCompileAgainstEditor || (bTestsRequireEngine ?? bCompileAgainstEnginePrivate);
 			set => bCompileAgainstEnginePrivate = value;
 		}
 
@@ -136,6 +137,11 @@ namespace UnrealBuildTool
 			}
 		}
 		private bool bMockEngineDefaultsPrivate { get; set; }
+		
+		/// <summary>
+		/// Test metadata, set only if it can't be set through the main TestModuleRules derived class.
+		/// </summary>
+		protected static TestModuleRules.Metadata TestMetadata = new TestModuleRules.Metadata();
 
 		/// <summary>
 		/// Constructor that explicit targets can inherit from.
@@ -271,6 +277,7 @@ namespace UnrealBuildTool
 			IncludeOrderVersion = EngineIncludeOrderVersion.Latest;
 
 			bIsTestTargetOverride = true;
+			bForceIncludeTestsFolder = true;
 
 			VSTestRunSettingsFile = FileReference.Combine(Unreal.EngineDirectory, "Source", "Programs", "LowLevelTests", "vstest.runsettings");
 

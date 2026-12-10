@@ -26,6 +26,11 @@
 			"LoadingPhase": "Default"
 		},
 		{
+			"Name": "MeshModelingToolsetShaders",
+			"Type": "Runtime",
+			"LoadingPhase": "PostConfigInit"
+		},
+		{
 			"Name": "ModelingComponents",
 			"Type": "Runtime",
 			"LoadingPhase": "Default"

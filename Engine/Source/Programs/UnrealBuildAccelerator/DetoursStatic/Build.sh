@@ -1,4 +1,7 @@
 #!/usr/bin/env bash
+# Copyright Epic Games, Inc. All Rights Reserved.
+# Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
+
 #
 # Compile UbaStaticStub.S and produce the raw blob binary.
 #
@@ -16,10 +19,12 @@
 #   bash Build.sh
 #
 # Environment overrides:
-#   CLANG, CLANGXX, LD, OBJCOPY, LLVMNM  — toolchain paths
-#     (default: AOSP prebuilt clang under ~/git/android/prebuilts/clang/;
-#      set to system clang/lld/llvm binaries for a clean-machine build —
-#      see Readme.txt).
+#   UBA_STUB_OUTPUT_DIR — optional isolated output directory for regression testing.
+#   UBA_STUB_TEST=1 — also build and run the freestanding last-error regression.
+#   CLANG, CLANGXX, LD, OBJCOPY, LLVMNM, LLVMREADELF  — toolchain paths.
+#     Optional: the script uses the engine's own linux toolchain when present
+#     (LINUX_MULTIARCH_ROOT / UE_SDKS_ROOT / ../AutoSDK / ~/UnrealToolchains)
+#     and otherwise falls back to clang/lld/llvm on PATH. See Readme.txt.
 
 set -euo pipefail
 
@@ -38,6 +43,7 @@ src_shared_core=(
     "$core_private/UbaMemory.cpp"
     "$core_private/UbaParkingLot.cpp"
     "$core_private/UbaStringBuffer.cpp"
+    "$core_private/UbaStringCompression.cpp"
     "$core_private/UbaSynchronization.cpp"
     "$detours_private/UbaDetoursFileMappingTable.cpp"
     "$detours_private/UbaDetoursShared.cpp"
@@ -59,18 +65,66 @@ BLAKE3_NO_SIMD=(
     -DBLAKE3_NO_SSE2
     -DBLAKE3_USE_NEON=0
 )
-out_dir="$engine_root/Engine/Binaries/Linux/UnrealBuildAccelerator"
+out_dir="${UBA_STUB_OUTPUT_DIR:-$engine_root/Engine/Binaries/Linux/UnrealBuildAccelerator}"
 out_bin="$out_dir/UbaStaticStub.bin"
 
-CLANG=${CLANG:-/home/honk/git/android/prebuilts/clang/host/linux-x86/clang-r547379/bin/clang}
-CLANGXX=${CLANGXX:-/home/honk/git/android/prebuilts/clang/host/linux-x86/clang-r547379/bin/clang++}
-LD=${LD:-/home/honk/git/android/prebuilts/clang/host/linux-x86/clang-r547379/bin/ld.lld}
-OBJCOPY=${OBJCOPY:-/home/honk/git/android/prebuilts/clang/host/linux-x86/clang-r547379/bin/llvm-objcopy}
-LLVMNM=${LLVMNM:-/home/honk/git/android/prebuilts/clang/host/linux-x86/clang-r547379/bin/llvm-nm}
+# Toolchain discovery. Any recent clang with lld plus objcopy/nm/readelf works; no specific vendor toolchain is required.
+# Order: explicit env overrides, then the engine's own linux toolchain, then whatever is on PATH.
+# This lets a build machine produce the blob with nothing installed beyond the engine's AutoSDK.
+newest_existing_dir() {
+    local dir last=""
+    for dir in "$@"; do
+        [[ -d "$dir" ]] && last="$dir"
+    done
+    printf '%s' "$last"
+}
 
-for tool in "$CLANG" "$CLANGXX" "$LD" "$OBJCOPY"; do
-    if [[ ! -x "$tool" ]]; then
-        echo "ERROR: missing tool: $tool" >&2
+toolchain_candidates=(
+    "${LINUX_MULTIARCH_ROOT:-/nonexistent}/x86_64-unknown-linux-gnu/bin"
+    "$(newest_existing_dir "${UE_SDKS_ROOT:-/nonexistent}"/HostLinux/Linux_x64/*/x86_64-unknown-linux-gnu/bin)"
+    "$(newest_existing_dir "$engine_root"/../AutoSDK/HostLinux/Linux_x64/*/x86_64-unknown-linux-gnu/bin)"
+    "$(newest_existing_dir "${HOME:-/nonexistent}"/UnrealToolchains/*/x86_64-unknown-linux-gnu/bin)"
+)
+
+toolchain_bin=""
+for candidate in "${toolchain_candidates[@]}"; do
+    if [[ -n "$candidate" && -x "$candidate/clang++" ]]; then
+        toolchain_bin="$candidate"
+        break
+    fi
+done
+
+# First name that exists in the toolchain, else on PATH. Prints nothing when none of them are found.
+find_tool() {
+    local name
+    for name in "$@"; do
+        [[ -n "$toolchain_bin" && -x "$toolchain_bin/$name" ]] && { printf '%s' "$toolchain_bin/$name"; return 0; }
+    done
+    for name in "$@"; do
+        command -v "$name" >/dev/null 2>&1 && { command -v "$name"; return 0; }
+    done
+    return 0
+}
+
+CLANG=${CLANG:-$(find_tool clang)}
+CLANGXX=${CLANGXX:-$(find_tool clang++)}
+LD=${LD:-$(find_tool ld.lld lld)}
+# The engine toolchain ships some of these only under their binutils names, so accept those too.
+OBJCOPY=${OBJCOPY:-$(find_tool llvm-objcopy x86_64-unknown-linux-gnu-objcopy objcopy)}
+LLVMNM=${LLVMNM:-$(find_tool llvm-nm x86_64-unknown-linux-gnu-nm nm)}
+LLVMREADELF=${LLVMREADELF:-$(find_tool llvm-readelf x86_64-unknown-linux-gnu-readelf readelf)}
+
+if [[ -n "$toolchain_bin" ]]; then
+    echo "=== toolchain: $toolchain_bin ==="
+else
+    echo "=== toolchain: from PATH ==="
+fi
+
+for tool_var in CLANG CLANGXX LD OBJCOPY LLVMNM LLVMREADELF; do
+    tool=${!tool_var}
+    if [[ -z "$tool" || ! -x "$tool" ]]; then
+        echo "ERROR: could not find a usable $tool_var${tool:+ (got: $tool)}." >&2
+        echo "       Install clang/lld/llvm (or set up the engine's linux toolchain) or set $tool_var explicitly. See Readme.txt." >&2
         exit 1
     fi
 done
@@ -165,12 +219,10 @@ echo "=== verify DetourInit at offset 0 within .text ==="
 nm_dump="$tmp/stub_nm.txt"
 "$LLVMNM" "$elf" > "$nm_dump"
 
-if [[ -x "$LLVMNM" ]]; then
-    init_off=$(awk '$3 == "DetourInit" { print $1 }' "$nm_dump" | head -1)
-    echo "  DetourInit virtual address: 0x${init_off}"
-    echo "=== unresolved externs in final ELF ==="
-    "$LLVMNM" -u "$elf" || true
-fi
+init_off=$(awk '$3 == "DetourInit" { print $1 }' "$nm_dump" | head -1)
+echo "  DetourInit virtual address: 0x${init_off}"
+echo "=== unresolved externs in final ELF ==="
+"$LLVMNM" -u "$elf" || true
 
 echo "=== extract raw .text bytes ==="
 "$OBJCOPY" -O binary --only-section=.text "$elf" "$out_bin"
@@ -203,11 +255,6 @@ echo "=== sentinel at byte offset $sentinel_off ==="
 echo "=== stamp GlibcHandlerTable handler offsets ==="
 
 # .text vaddr from the linked ELF is the base objcopy used when extracting .text into the flat .bin.
-LLVMREADELF=${LLVMREADELF:-/home/honk/git/android/prebuilts/clang/host/linux-x86/clang-r547379/bin/llvm-readelf}
-if [[ ! -x "$LLVMREADELF" ]]; then
-    LLVMREADELF=$(dirname "$LLVMNM")/llvm-readelf
-fi
-
 readelf_dump="$tmp/stub_readelf.txt"
 "$LLVMREADELF" -S --wide "$elf" > "$readelf_dump"
 text_vaddr_hex=$(awk '/^[[:space:]]*\[[[:space:]]*[0-9]+\][[:space:]]+\.text[[:space:]]/ { print $5; exit }' "$readelf_dump")
@@ -347,3 +394,14 @@ with open(bin_path, "wb") as f:
 PY
 
 echo "=== done ==="
+
+if [[ "${UBA_STUB_TEST:-0}" == "1" ]]; then
+    echo "=== test static-stub last-error storage ==="
+    "$CLANGXX" "${CFLAGS_COMMON[@]}" "${CXXFLAGS_STUB[@]}" "${UBA_INCLUDES[@]}" -Wall -Werror \
+        -c "$script_dir/../Test/StaticStub/LastError.cpp" -o "$tmp/stub_test.o"
+    "$LD" -static -z noexecstack -e UbaStaticStubTestStart -o "$out_dir/UbaStaticStubTest" \
+        "$tmp/stub_test.o" "$obj_s" "$obj_cpp" "$obj_filemap" "$obj_hash" "$obj_glibc" \
+        "${shared_core_objs[@]}" "${blake3_objs[@]}"
+    "$out_dir/UbaStaticStubTest"
+    echo "=== static-stub last-error test passed ==="
+fi

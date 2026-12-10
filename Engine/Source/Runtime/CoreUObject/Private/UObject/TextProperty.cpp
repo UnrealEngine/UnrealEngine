@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "UObject/TextProperty.h"
 #include "Internationalization/ITextData.h"
@@ -229,7 +230,9 @@ const TCHAR* FTextProperty::ImportText_Internal( const TCHAR* Buffer, TNotNull<v
 
 	FString PackageNamespace;
 #if USE_STABLE_LOCALIZATION_KEYS
-	if (GIsEditor && !(PortFlags & (PPF_DuplicateVerbatim | PPF_DuplicateForPIE)))
+	// See FDuplicateDataReader: during cook, keep imported texts' authored namespace/key verbatim rather than
+	// re-keying into the destination package (re-keying mints a random guid => non-deterministic cooked bytes).
+	if (GIsEditor && !IsRunningCookCommandlet() && !(PortFlags & (PPF_DuplicateVerbatim | PPF_DuplicateForPIE)))
 	{
 		PackageNamespace = TextNamespaceUtil::EnsurePackageNamespace(Parent);
 	}

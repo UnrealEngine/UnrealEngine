@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Scripting/OutlinerScriptingObject.h"
 #include "Scripting/ViewModelScriptingStruct.h"
@@ -177,11 +178,7 @@ void USequencerOutlinerScriptingObject::SetMuteNodes(const TArray<FSequencerView
 
 	for (const FSequencerViewModelScriptingStruct& Item : InNodes)
 	{
-		TViewModelPtr<IMutableExtension> MutableItem = Item.WeakViewModel.ImplicitPin();
-		if (MutableItem)
-		{
-			MutableItem->SetIsMuted(bInMuted);
-		}
+		SetOutlinerItemMuted(Item.WeakViewModel.Pin(), bInMuted);
 	}
 
 	if (TViewModelPtr<FOutlinerViewModel> Outliner = WeakOutliner.Pin())
@@ -261,11 +258,7 @@ void USequencerOutlinerScriptingObject::SetDeactivatedNodes(const TArray<FSequen
 
 	for (const FSequencerViewModelScriptingStruct& Item : InNodes)
 	{
-		TViewModelPtr<IDeactivatableExtension> DeactivatableItem = Item.WeakViewModel.ImplicitPin();
-		if (DeactivatableItem)
-		{
-			DeactivatableItem->SetIsDeactivated(bInDeactivated);
-		}
+		SetOutlinerItemDeactivated(Item.WeakViewModel.Pin(), bInDeactivated);
 	}
 }
 
@@ -298,11 +291,7 @@ void USequencerOutlinerScriptingObject::SetLockedNodes(const TArray<FSequencerVi
 
 	for (const FSequencerViewModelScriptingStruct& Item : InNodes)
 	{
-		TViewModelPtr<ILockableExtension> LockableItem = Item.WeakViewModel.ImplicitPin();
-		if (LockableItem)
-		{
-			LockableItem->SetIsLocked(bInLocked);
-		}
+		SetOutlinerItemLocked(Item.WeakViewModel.Pin(), bInLocked);
 	}
 }
 
@@ -347,6 +336,7 @@ void USequencerOutlinerScriptingObject::SetExpansion(const TArray<FSequencerView
 {
 	using namespace UE::Sequencer;
 
+	int32 NumUnresolved = 0;
 	for (const FSequencerViewModelScriptingStruct& Item : InNodes)
 	{
 		TViewModelPtr<IOutlinerExtension> OutlinerItem = Item.WeakViewModel.ImplicitPin();
@@ -354,6 +344,16 @@ void USequencerOutlinerScriptingObject::SetExpansion(const TArray<FSequencerView
 		{
 			OutlinerItem->SetExpansion(bExpanded);
 		}
+		else
+		{
+			++NumUnresolved;
+		}
+	}
+
+	if (NumUnresolved > 0)
+	{
+		FFrame::KismetExecutionMessage(*FText::Format(LOCTEXT("ExpansionNodesNotValid", "Could not resolve {0} of {1} nodes; their expansion was left unchanged."),
+			NumUnresolved, InNodes.Num()).ToString(), ELogVerbosity::Error);
 	}
 }
 

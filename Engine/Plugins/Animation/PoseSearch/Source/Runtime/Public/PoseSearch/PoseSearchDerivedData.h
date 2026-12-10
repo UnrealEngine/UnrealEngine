@@ -1,8 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
 #if WITH_EDITOR
+#include "Delegates/Delegate.h"
 #include "PoseSearch/PoseSearchDerivedDataKey.h"
 #include "TickableEditorObject.h"
 #include "UObject/GCObject.h"
@@ -37,7 +39,19 @@ namespace UE::PoseSearch
 	{
 	public:
 		static UE_API EAsyncBuildIndexResult RequestAsyncBuildIndex(const UPoseSearchDatabase* Database, ERequestAsyncBuildFlag Flag);
-		
+
+		// Broadcast on the game thread once an indexing task for Database terminates with Success or Failed, whoever requested it
+		// (RequestAsyncBuildIndex callers, UPoseSearchDatabase::PostLoad, editor modifications), so project code can react to a
+		// pre-existing request without having to kick off its own and WaitForCompletion on it.
+		// Cancelled tasks don't broadcast: the next RequestAsyncBuildIndex on that Database starts a new task that will.
+		// Database is valid for the duration of the broadcast and its search index is already set on Success.
+		// The broadcast happens outside the internal Mutex, so handlers are free to call RequestAsyncBuildIndex or wait on threads that do.
+		DECLARE_MULTICAST_DELEGATE_TwoParams(FOnAsyncBuildIndexCompleted, const UPoseSearchDatabase*, EAsyncBuildIndexResult);
+		static UE_API FOnAsyncBuildIndexCompleted OnAsyncBuildIndexCompleted;
+
+		/** Adds the packages, other than the Database's own, of every object the Database search index key is composed from. Game thread only. */
+		static void GetSearchIndexInputPackages(const UPoseSearchDatabase* Database, TSet<FName>& OutPackageNames);
+
 		static void Clear();
 
 	private:
@@ -52,6 +66,7 @@ namespace UE::PoseSearch
 		void OnPackageReloaded(const EPackageReloadPhase InPackageReloadPhase, FPackageReloadedEvent* InPackageReloadedEvent);
 		void OnPreObjectPropertyChanged(UObject* InObject, const FEditPropertyChain& InPropertyChain);
 		void OnObjectPropertyChanged(UObject* InObject, FPropertyChangedEvent& InPropertyChangedEvent);
+		void OnAssetsPreDelete(TArray<UObject*> const& ObjectsForDelete);
 
 		void Shutdown();
 		void StartQueuedTasks(int32 MaxActiveTasks);
@@ -89,6 +104,7 @@ namespace UE::PoseSearch
 		FDelegateHandle OnPackageReloadedHandle;
 		FDelegateHandle OnPreObjectPropertyChangedHandle;
 		FDelegateHandle OnObjectPropertyChangedHandle;
+		FDelegateHandle OnAssetsPreDeleteHandle;
 
 		// Experimental, this feature might be removed without warning, not for production use
 		FPartialKeyHashes PartialKeyHashes;

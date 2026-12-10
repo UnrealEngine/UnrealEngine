@@ -45,6 +45,13 @@ It uses Catch2 test framework, so in order to run with specific case or tag, pas
 	.\Engine\Binaries\Win64\WebTests\WebTests.exe "[WebSockets]"
 	.\Engine\Binaries\Win64\WebTests\WebTests.exe "[HTTP]"
 
+Some cases carry a tag so that a platform or a run can exclude them (for example "[HTTP]~[ConnectTimeout]~[CrossOrigin]"):
+	[ConnectTimeout]: measures a 15 s connect timeout, which a host that bounds or shares a pending connect itself cannot
+	[CrossOrigin]: reads a third-party site that sends no CORS headers, which a client subject to CORS (a browser page) cannot
+A platform's WebTests_<Platform>.Build.cs can list exclusions in TestMetadata.PlatformTags, but they apply only to runs
+driven by the generated BuildGraph test metadata. A local run must pass them by hand, for example on Wasm:
+	"[HTTP]~[ConnectTimeout]" under Node, and "[HTTP]~[ConnectTimeout]~[CrossOrigin]" in a browser page.
+
 # Adding new test cases in WebTestsServerPy (Python):
 	Add/change the code in ./WebTestsServerPy, most likely in httptests/urls.py and httptests/views.py, and save. Code will be reloaded if the web server is running.
 	For more info about how to code in Django, see https://docs.djangoproject.com/en/

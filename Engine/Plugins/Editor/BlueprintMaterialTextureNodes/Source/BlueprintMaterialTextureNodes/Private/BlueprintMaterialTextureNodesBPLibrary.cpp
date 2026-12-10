@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "BlueprintMaterialTextureNodesBPLibrary.h"
 #include "Engine/Texture2D.h"
@@ -21,6 +22,7 @@
 #include "MaterialShared.h"
 #include "ImageCoreUtils.h"
 #include "Misc/PackageName.h"
+#include "TextureCompiler.h"
 #include "TextureResource.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(BlueprintMaterialTextureNodesBPLibrary)
@@ -100,6 +102,18 @@ FLinearColor UBlueprintMaterialTextureNodesBPLibrary::Texture2D_SampleUV_EditorO
 #endif
 
 	return FLinearColor(0, 0, 0, 0);
+}
+
+void UBlueprintMaterialTextureNodesBPLibrary::WaitForTextureStreaming_EditorOnly(UTexture2D* Texture, float Seconds)
+{
+#if WITH_EDITOR
+	if (Texture != nullptr)
+	{
+		FTextureCompilingManager::Get().FinishCompilation({ Texture });
+		Texture->SetForceMipLevelsToBeResident(Seconds);
+		Texture->WaitForStreaming();
+	}
+#endif
 }
 
 

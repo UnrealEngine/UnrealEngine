@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "RenderGraphTrack.h"
 
@@ -732,7 +733,7 @@ void FRenderGraphTrack::Draw(const ITimingTrackDrawContext& Context) const
 
 	const FTimingTrackViewport& Viewport = Context.GetViewport();
 	const FTimingViewLayout& Layout = Viewport.GetLayout();
-	const FDrawContext& DrawContext = Context.GetDrawContext();
+	const UE::Insights::FDrawContext& DrawContext = Context.GetDrawContext();
 
 	const FLinearColor EdgeColor = DrawHelper.GetEdgeColor();
 	const float ViewportWidth = Viewport.GetWidth();

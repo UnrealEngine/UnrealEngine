@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "SkeletalMeshEditor.h"
 
@@ -794,7 +795,9 @@ void FSkeletalMeshEditor::FillApplyClothingAssetMenu(FMenuBuilder& MenuBuilder, 
 
 					if (const UClothingAssetCommon* const AssetCommon = Cast<UClothingAssetCommon>(Asset))
 					{
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 						const int32 NumClothLods = AssetCommon->GetNumLods();
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 						for (int32 ClothLodIndex = 0; ClothLodIndex < NumClothLods; ++ClothLodIndex)
 						{
 							Action.ExecuteAction = FExecuteAction::CreateSP(this, &FSkeletalMeshEditor::OnApplyClothingAssetClicked, Asset, InLodIndex, InSectionIndex, ClothLodIndex);
@@ -1684,6 +1687,17 @@ void FSkeletalMeshEditorNotifier::HandleNotification(const TArray<FName>& BoneNa
 			for (const FName BoneName: BoneNames)
 			{
 				SkeletonTree->SetSelectedBone(BoneName, ESelectInfo::Direct);
+			}
+
+			// Bones hidden by the search can't be selected (e.g. selected by a tool or script): clear it and retry
+			const bool bIsSelectionIncomplete = SkeletonTree->GetSelectedItems().Num() < BoneNames.Num();
+			if (bIsSelectionIncomplete)
+			{
+				SkeletonTree->ClearSearchText();
+				for (const FName BoneName: BoneNames)
+				{
+					SkeletonTree->SetSelectedBone(BoneName, ESelectInfo::Direct);
+				}
 			}
 		}
 		break;

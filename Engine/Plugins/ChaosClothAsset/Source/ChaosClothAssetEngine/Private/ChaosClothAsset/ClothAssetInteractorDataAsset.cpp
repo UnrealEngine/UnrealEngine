@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "ChaosClothAsset/ClothAssetInteractorDataAsset.h"
 
@@ -13,7 +14,7 @@ void UClothAssetInteractorDataAsset::PostEditChangeProperty(struct FPropertyChan
 		if (FMapProperty* Map = CastField<FMapProperty>(PropertyChangedEvent.Property))
 		{
 			FScriptMapHelper MapHelper(Map, &PropertySets);
-			const int32 ArrayIndex = PropertyChangedEvent.GetArrayIndex(GET_MEMBER_NAME_STRING_CHECKED(UClothAssetInteractorDataAsset, PropertySets));
+			const int32 ArrayIndex = PropertyChangedEvent.GetArrayIndex(PropertyChangedEvent.Property);
 			if (MapHelper.IsValidIndex(ArrayIndex))
 			{
 				FClothAssetInteractorPropertyBag* const ValuePtr = (FClothAssetInteractorPropertyBag*)MapHelper.GetValuePtr(ArrayIndex);

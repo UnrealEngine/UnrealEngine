@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "BloomCommon.ush"
 
@@ -6,6 +7,89 @@
 //------------------------------------------------------- CONSTANTS
 
 #define TILE_SIZE 8
+
+#if COMPILER_WGSL
+
+// WebGPU has neither a device-scope memory barrier (AllMemoryBarrier) nor a forward-progress guarantee between workgroups,
+// so the cross-group spin lock of the native version below cannot be translated (the shader would be replaced by an empty
+// one, leaving the kernel center at (0, 0)). Find the brightest texel within one workgroup instead: the first group scans
+// the whole kernel texture, the other groups of the dispatch do nothing. Ties resolve to the lowest linear texel index.
+// The kernel is cached across frames (r.Bloom.CacheKernel), so the scan runs once per kernel change.
+
+#define WGSL_GROUP_SIZE (2 * TILE_SIZE * 2 * TILE_SIZE)
+
+
+//------------------------------------------------------- PARAMETERS
+
+uint2 KernelSpatialTextureSize;
+Texture2D KernelSpatialTexture;
+
+RWStructuredBuffer<uint> KernelCenterCoordOutput;
+
+
+//------------------------------------------------------- LDS
+
+groupshared uint SharedMaxLuminance;
+groupshared uint SharedMinLinearIndex;
+
+
+//------------------------------------------------------- ENTRY POINT
+
+[numthreads(WGSL_GROUP_SIZE, 1, 1)]
+void MainCS(
+	uint2 GroupId : SV_GroupID,
+	uint GroupThreadIndex : SV_GroupIndex)
+{
+	if (GroupThreadIndex == 0)
+	{
+		SharedMaxLuminance = 0;
+		SharedMinLinearIndex = 0xFFFFFFFFu;
+	}
+
+	GroupMemoryBarrierWithGroupSync();
+
+	const bool bScanGroup = all(GroupId == 0);
+
+	// Brightest texel this thread sees (luminance as uint: ordered like the float for non-negative values)
+	uint BestLuminance = 0;
+	uint BestLinearIndex = 0xFFFFFFFFu;
+	if (bScanGroup)
+	{
+		const uint TexelCount = KernelSpatialTextureSize.x * KernelSpatialTextureSize.y;
+		for (uint LinearIndex = GroupThreadIndex; LinearIndex < TexelCount; LinearIndex += WGSL_GROUP_SIZE)
+		{
+			const uint2 PixelPos = uint2(LinearIndex % KernelSpatialTextureSize.x, LinearIndex / KernelSpatialTextureSize.x);
+			const uint TexelLuminance = asuint(max(Luminance(KernelSpatialTexture[PixelPos].rgb), 0.0));
+			if (TexelLuminance > BestLuminance)
+			{
+				BestLuminance = TexelLuminance;
+				BestLinearIndex = LinearIndex;
+			}
+		}
+	}
+
+	// Barriers stay in uniform control flow: WGSL rejects a barrier that only part of the workgroup reaches.
+	InterlockedMax(SharedMaxLuminance, BestLuminance);
+
+	GroupMemoryBarrierWithGroupSync();
+
+	if (BestLuminance != 0 && BestLuminance == SharedMaxLuminance)
+	{
+		InterlockedMin(SharedMinLinearIndex, BestLinearIndex);
+	}
+
+	GroupMemoryBarrierWithGroupSync();
+
+	// Same outputs as the native version: [0] and [1] the texel, [2] its luminance bits; [3] (the lock) stays 0.
+	if (bScanGroup && GroupThreadIndex == 0 && SharedMaxLuminance != 0)
+	{
+		KernelCenterCoordOutput[0] = SharedMinLinearIndex % KernelSpatialTextureSize.x;
+		KernelCenterCoordOutput[1] = SharedMinLinearIndex / KernelSpatialTextureSize.x;
+		KernelCenterCoordOutput[2] = SharedMaxLuminance;
+	}
+}
+
+#else // !COMPILER_WGSL
 
 
 //------------------------------------------------------- PARAMETERS
@@ -133,3 +217,5 @@ void MainCS(
 		GroupMemoryBarrierWithGroupSync();
 	}
 }
+
+#endif // !COMPILER_WGSL

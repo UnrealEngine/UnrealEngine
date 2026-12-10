@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -202,7 +203,7 @@ public:
 	ENGINE_API virtual void NotifyActorChannelOpen(AActor* InActor, FInBunch& InBunch);
 
 	/** Append any export bunches */
-	UE_DEPRECATED(5.5, "Use GetAdditionalRequiredBunches")
+	UE_DEPRECATED_OVERRIDE(5.5, "Use GetAdditionalRequiredBunches")
 	ENGINE_API virtual void AppendExportBunches( TArray< FOutBunch* >& OutExportBunches ) override;
 
 	/** Returns any additional bunches (such as exports) needed by the passed-in OutgoingBunch */

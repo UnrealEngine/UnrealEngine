@@ -1,11 +1,11 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 using System;
 using System.Collections.Generic;
 using System.Text;
 using System.Text.Json.Serialization;
 using EpicGames.Core;
-using EpicGames.UHT.Exporters.CodeGen;
 using EpicGames.UHT.Tables;
 using EpicGames.UHT.Utils;
 
@@ -556,6 +556,17 @@ namespace EpicGames.UHT.Types
 		{
 			int lastColons = name.LastIndexOf("::", StringComparison.Ordinal);
 			return lastColons == -1 ? GetFullEnumName(name) : GetFullEnumName(name[(lastColons + 2)..]);
+		}
+
+		/// <inheritdoc/>
+		public override void CollectHeaders(UhtHeaders headers, UhtPropertyHeaderMode mode)
+		{
+			headers.EnumCount++;
+			if (IsVerseField)
+			{
+				headers.HasVerseEnum = true;
+			}
+			base.CollectHeaders(headers, mode);
 		}
 
 		#region Validation support

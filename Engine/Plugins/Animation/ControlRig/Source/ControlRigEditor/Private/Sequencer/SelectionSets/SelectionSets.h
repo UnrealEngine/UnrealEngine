@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 #pragma once
 #include "CoreMinimal.h"
 #include "UObject/Object.h"
@@ -166,7 +167,11 @@ struct FActorsWithSelectionSets
 };
 
 
-/** Link To Set of Anim Sequences that we may be linked to.*/
+/**
+ * Named sets of controls and actors stored as asset user data on a level sequence. Selecting, showing, hiding, and keying act on
+ * the actors bound in the level sequence focused in Sequencer. Functions that need Sequencer raise a script error when none is
+ * open or when these sets don't belong to the focused level sequence. Set ids that don't exist raise a script error.
+ */
 UCLASS(BlueprintType, MinimalAPI)
 class UAIESelectionSets : public UAssetUserData
 {
@@ -179,132 +184,198 @@ public:
 	UPROPERTY(BlueprintReadOnly, Category = SelectionSet)
 	TMap<FGuid, FAIESelectionSetItem> SelectionSets;
 
-	/* Whether we are only showing and setting selections on current selections*/
+	/** Whether sets only act on actors selected in the viewport (true) rather than on actors marked active with SetActorAsActive. */
 	UFUNCTION(BlueprintPure, Category = "State")
 	bool GetShowAndSetSelectedOnly() const
 	{
 		return bShowSelectedOnly;
 	}
 
-	/* Set whether we are only showing and setting selections on current selections*/
+	/** Set whether sets only act on actors selected in the viewport (true) rather than on actors marked active with SetActorAsActive. */
 	UFUNCTION(BlueprintCallable, Category = "State")
 	void SetShowAndSetSelectedOnly(bool bInShowSelectedOnly);
-		
-	/* Get the current set of active selection sets based upon active actors. This function will set it up also if needed*/
+
+	/**
+	 * Ids of the sets that match the currently active actors, sorted by row. With show-selected-only on and nothing selected,
+	 * returns the sets that were last active.
+	 */
 	UFUNCTION(BlueprintCallable, Category = "State")
 	TArray<FGuid> GetActiveSelectionSets();
 
-	/* Set the AActor as Active or not, so it will or won't be selected from a selection set. Will return false if it doesn't match any sets*.
-	Note if GetShowAndSetSelectedOnly() is true the selected state of the Actor will take precedence over this*/
+	/**
+	 * Mark an actor as active or inactive, so sets do or don't act on it. Ignored while GetShowAndSetSelectedOnly() is true,
+	 * where viewport selection decides instead. Raises a script error if the actor is null.
+	 * @return True if the actor is bound in the focused level sequence, false if not
+	 */
 	UFUNCTION(BlueprintCallable, Category = "Actor")
 	bool SetActorAsActive(AActor* InActor, bool bSetActive);
 
-	/* Get all the actors which are present to be selected by a selection set*/
+	/** Actors bound in the focused level sequence that sets can act on. */
 	UFUNCTION(BlueprintPure, Category = "Actor")
 	TArray<AActor*> GetAllActors() const;
 
-	/* Get the actors which are selectable*/
+	/** Actors that sets currently act on: viewport-selected with show-selected-only on, otherwise those marked active. */
 	UFUNCTION(BlueprintPure, Category = "Actor")
 	TArray<AActor*> GetActiveActors() const;
 
-	/* Create a selection set from current selection. Will return empty FGuid if no set created*/
+	/**
+	 * Create a set from the controls and actors selected in Sequencer.
+	 * Raises a script error if no level sequence is open in Sequencer or nothing is selected.
+	 * @return Id of the new set
+	 */
 	UFUNCTION(BlueprintCallable, Category = "Sets")
 	FGuid CreateSetItemFromSelection();
 	FGuid CreateSetItemFromSelection(TSharedPtr<ISequencer>& InSequencer);
 
-	/* Create a mirrored selection set from an existing set. Will return empty FGuid if no set created*/
+	/**
+	 * Create a set with the mirrored control names of an existing set, including its children.
+	 * Raises a script error if no level sequence is open in Sequencer or the set doesn't exist.
+	 * @return Id of the new set
+	 */
 	UFUNCTION(BlueprintCallable, Category = "Sets")
 	FGuid CreateMirror(const FGuid& InGuid);
 	FGuid CreateMirror(TSharedPtr<ISequencer>& InSequencer, const FGuid& InGuid);
 
-	/* Add selection to specified selection set*/
+	/**
+	 * Add the controls and actors selected in Sequencer to a set.
+	 * Raises a script error if no level sequence is open in Sequencer, the set doesn't exist, or nothing is selected.
+	 */
 	UFUNCTION(BlueprintCallable, Category = "Set")
 	bool AddSelectionToSetItem(const FGuid& InGuid);
 	bool AddSelectionToSetItem(const FGuid& InGuid, TSharedPtr<ISequencer>& InSequencer);
 
-	/* Remove selection from specified selection set*/
+	/**
+	 * Remove the controls and actors selected in Sequencer from a set.
+	 * Raises a script error if no level sequence is open in Sequencer, the set doesn't exist, or nothing is selected.
+	 */
 	UFUNCTION(BlueprintCallable, Category = "Set")
 	bool RemoveSelectionFromSetItem(const FGuid& InGuid);
 	bool RemoveSelectionFromSetItem(const FGuid& InGuid, TSharedPtr<ISequencer>& InSequencer);
 
-	/* Rename selection set*/
+	/**
+	 * Rename a set. Spaces in the name are replaced with underscores.
+	 * Raises a script error if the set doesn't exist or the name is empty.
+	 */
 	UFUNCTION(BlueprintCallable, Category = "Set")
 	bool RenameSetItem(const FGuid& InGuid,const  FText& NewName);
 
-	/* Get selection set name*/
+	/** Get a set's name. Raises a script error if the set doesn't exist. */
 	UFUNCTION(BlueprintPure, Category = "Set")
 	bool GetItemName(const FGuid& InGuid, FText& OutName) const;
 
-	/* Rename selection set*/
+	/**
+	 * Whether a set spans more than one actor, so its entries record their owning actor.
+	 * Raises a script error if the set doesn't exist.
+	 */
 	UFUNCTION(BlueprintPure, Category = "Set")
 	bool IsMultiAsset(const FGuid& InGuid) const;
 
-	/* Get the guids of set items associated with this name*/
+	/** Get the ids of the sets with exactly this name; empty if none match. */
 	UFUNCTION(BlueprintPure, Category = "State")
 	void GetItemGuids(const FText& ItemName, TArray<FGuid>& OutGuids) const;
 
-	/* Delete selection set*/
+	/**
+	 * Delete a set, showing its controls first.
+	 * Raises a script error if no level sequence is open in Sequencer or the set doesn't exist.
+	 */
 	UFUNCTION(BlueprintCallable, Category = "Set")
 	bool DeleteSetItem(const FGuid& InGuid);
 	bool DeleteSetItem(const FGuid& InGuid, TSharedPtr<ISequencer>& InSequencer);
 
-	/* Delete all selection sets*/
+	/**
+	 * Delete every set, showing their controls first.
+	 * Raises a script error if no level sequence is open in Sequencer.
+	 * @return True if any sets were deleted, false if there were none
+	 */
 	UFUNCTION(BlueprintCallable, Category = "Set")
 	bool DeleteAllSetItems();
 	bool DeleteAllSetItems(TSharedPtr<ISequencer>& InSequencer);
 
-	/* Get selection set color*/
+	/** Get a set's button color. Raises a script error if the set doesn't exist. */
 	UFUNCTION(BlueprintPure, Category = "Set")
 	bool GetItemColor(const FGuid& InGuid, FLinearColor& OutColor) const;
 
-	/* Set selection set color*/
+	/** Set a set's button color. Raises a script error if the set doesn't exist. */
 	UFUNCTION(BlueprintCallable, Category = "Set")
 	bool SetItemColor(const FGuid& InGuid, const FLinearColor& InColor);
 
-	/* Get selection set row*/
+	/** Get a set's display row, where 0 is first. Raises a script error if the set doesn't exist. */
 	UFUNCTION(BlueprintPure, Category = "Set")
 	bool GetItemRow(const FGuid& InGuid, int32& OutRow) const;
 
-	/* Set selection set row*/
+	/**
+	 * Move a set to a display row, shifting the sets in between. Raises a script error if the set doesn't exist or the row is negative.
+	 * @return True if the row changed, false if the set was already on that row
+	 */
 	UFUNCTION(BlueprintCallable, Category = "Set")
 	bool SetItemRow(const FGuid& InGuid, int32 InRow);
 
-	/* Select from selection set, will select on the active actors*/
+	/**
+	 * Select or deselect a set's controls and actors on the active actors.
+	 * Raises a script error if no level sequence is open in Sequencer or the set doesn't exist.
+	 * @param bDoMirror Use the mirrored control names
+	 * @param bAdd Add to the current selection instead of replacing it
+	 * @param bToggle Toggle each item's selection instead of setting it
+	 * @param bSelect Select (true) or deselect (false)
+	 * @return True if any active actor matched the set, false if none did
+	 */
 	UFUNCTION(BlueprintCallable, Category = "Set")
 	bool SelectItem(const FGuid& InGuid, bool bDoMirror, bool bAdd, bool bToggle,bool bSelect = true) const;
 
-	/* Show or hide controls on the active actors from the specified set*/
+	/**
+	 * Show or hide a set's controls on the actors selected in the viewport. Not undoable.
+	 * Raises a script error if Animation Mode is not active or the set doesn't exist.
+	 * @return True if any selected actor matched the set, false if none did
+	 */
 	UFUNCTION(BlueprintCallable, Category = "Visibility")
 	bool ShowOrHideControls(const FGuid& InGuid, bool bShow, bool bDoMirror) const;
 
-	/* Isolate controls from just this selection set on active actors*/
+	/**
+	 * Show only a set's controls on the actors selected in the viewport, hiding their other controls. Not undoable.
+	 * Raises a script error if Animation Mode is not active or the set doesn't exist.
+	 * @return True if any selected actor matched the set, false if none did
+	 */
 	UFUNCTION(BlueprintCallable, Category = "Visibility")
 	bool IsolateControls(const FGuid& InGuid) const;
 
-	/* Show all controls from this selection set's active actors*/
+	/**
+	 * Show every control on the selected actors that match a set. Not undoable.
+	 * Raises a script error if Animation Mode is not active or the set doesn't exist.
+	 * @return True if any selected actor matched the set, false if none did
+	 */
 	UFUNCTION(BlueprintCallable, Category = "Visibility")
 	bool ShowAllControls(const FGuid& InGuid) const;
 
-	/* Key the selection sets on active actors*/
+	/**
+	 * Key a set's controls and actors on the active actors at the current Sequencer time.
+	 * Raises a script error if no level sequence is open in Sequencer, the set doesn't exist, or Animation Mode is not active.
+	 * @return True if anything was keyed, false if no active actor matched the set
+	 */
 	UFUNCTION(BlueprintCallable, Category = "Set")
 	bool KeyAll(const FGuid& InGuid) const;
 	bool KeyAll(TSharedPtr<ISequencer>& InSequencer, const FGuid& InGuid) const;
 
-	/* Load sets from a JSON file*/
+	/**
+	 * Add the sets from a JSON file written by ExportAsJsonFile.
+	 * Raises a script error if no level sequence is open in Sequencer, the path is empty, the file doesn't exist, or it isn't valid selection sets JSON.
+	 */
 	UFUNCTION(BlueprintCallable, Category = "ImportExport")
 	bool LoadFromJsonFile(const FFilePath& JsonFilePath);
 	bool LoadFromJsonFile(TSharedPtr<ISequencer>& InSequencer, const FFilePath& JsonFilePath);
 
-	/* Export sets to a JSON file*/
+	/** Write every set to a JSON file. Raises a script error if the path is empty or the file can't be written. */
 	UFUNCTION(BlueprintCallable, Category = "ImportExport")
 	bool ExportAsJsonFile(const FFilePath& JsonFilePath)  const;
 
-	/* Load sets from a string*/
+	/**
+	 * Add the sets from a JSON string written by ExportAsJsonString.
+	 * Raises a script error if no level sequence is open in Sequencer or the string isn't valid selection sets JSON.
+	 */
 	UFUNCTION(BlueprintCallable, Category = "ImportExport")
 	bool LoadFromJsonString(const FString& JsonString);
 	bool LoadFromJsonString(TSharedPtr<ISequencer>& InSequencer, const FString& JsonString);
 
-	/* Export sets from a string*/
+	/** Write every set to a JSON string with a top-level "sets" array. Always returns true. */
 	UFUNCTION(BlueprintCallable, Category = "ImportExport")
 	bool ExportAsJsonString(FString& OutJsonString) const;
 
@@ -342,6 +413,9 @@ public:
 	friend struct FActorsWithSelectionSets;
 
 private:
+	/** Shows or hides a set's controls without the Animation Mode and set id checks that ShowOrHideControls raises. */
+	bool ShowOrHideControlsInternal(const FGuid& InGuid, bool bShow, bool bDoMirror) const;
+
 	TArray<FGuid> SortSelectionSetsByRow(TArray<FGuid>& InSelectionSets);
 
 	//starting from StartRow going to EndRow(inclusive) increase or decrease row values, used for when changing row value or deleting the item

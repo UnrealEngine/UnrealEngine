@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 	DeferredShadingRenderer.h: Scene rendering definitions.
@@ -99,6 +100,7 @@ struct FRayTracingPickingFeedback;
 struct FILCUpdatePrimTaskData;
 struct FLumenDirectLightingTaskData;
 struct FMegaLightsFrameTemporaries;
+class FLumenPTFrameTemporaries;
 class FLightSceneInfo;
 struct FSortedLightSetSceneInfo;
 class FVirtualShadowMapUniformParameters;
@@ -385,6 +387,8 @@ public:
 
 	virtual bool ShouldRenderNanite() const override;
 
+	virtual bool ShouldBuildWorldLightGrid(const FViewInfo& View) const override;
+
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
 	void RenderVisualizeTexturePool(FRHICommandListImmediate& RHICmdList);
 #endif
@@ -471,7 +475,8 @@ private:
 
 		for (int32 ViewIndex = 0; ViewIndex < Views.Num(); ViewIndex++)
 		{
-			if (GetViewPipelineState(Views[ViewIndex]).DiffuseIndirectMethod != EDiffuseIndirectMethod::Lumen)
+			if (GetViewPipelineState(Views[ViewIndex]).DiffuseIndirectMethod != EDiffuseIndirectMethod::Lumen
+				&& GetViewPipelineState(Views[ViewIndex]).DiffuseIndirectMethod != EDiffuseIndirectMethod::LumenPT)
 			{
 				bAnyViewHasGIMethodSupportingDFAO = true;
 			}
@@ -571,13 +576,15 @@ private:
 
 	LumenRadianceCache::FUpdateInputs GetLumenTranslucencyGIVolumeRadianceCacheInputs(
 		FRDGBuilder& GraphBuilder,
-		const FViewInfo& View, 
+		const FViewInfo& View,
+		int32 ViewIndex,
 		const FLumenSceneFrameTemporaries& FrameTemporaries,
 		ERDGPassFlags ComputePassFlags);
 
 	void ComputeLumenTranslucencyGIVolume(
 		FRDGBuilder& GraphBuilder,
 		FViewInfo& View,
+		int32 ViewIndex,
 		const FSceneTextures& SceneTextures,
 		const FLumenSceneFrameTemporaries& FrameTemporaries,
 		LumenRadianceCache::FRadianceCacheInterpolationParameters& RadianceCacheParameters,
@@ -625,6 +632,7 @@ private:
 		FSceneTextures& SceneTextures,
 		FInstanceCullingManager& InstanceCullingManager,
 		FLumenSceneFrameTemporaries& LumenFrameTemporaries,
+		const TSharedPtr<FLumenPTFrameTemporaries>& LumenPTFrameTemporaries,
 		FDynamicShadowsTaskData* DynamicShadowsTaskData,
 		FRDGTextureRef LightingChannelsTexture,
 		FAsyncLumenIndirectLightingOutputs& Outputs);
@@ -634,6 +642,7 @@ private:
 		FRDGBuilder& GraphBuilder,
 		FSceneTextures& SceneTextures,
 		FLumenSceneFrameTemporaries& FrameTemporaries,
+		const TSharedPtr<FLumenPTFrameTemporaries>& LumenPTFrameTemporaries,
 		FRDGTextureRef LightingChannelsTexture,
 		bool bCompositeRegularLumenOnly,
 		bool bIsVisualizePass,
@@ -704,6 +713,24 @@ private:
 		class FLumenUpsampleParameters& UpsampleParameters,
 		ERDGPassFlags ComputePassFlags);
 
+	void RenderLumenPT(
+		FRDGBuilder& GraphBuilder,
+		FViewInfo& View,
+		int32 ViewIndex,
+		const FSceneTextures& SceneTextures,
+		const TSharedPtr<FLumenPTFrameTemporaries>& LumenPTFrameTemporaries,
+		ERDGPassFlags ComputePassFlags);
+
+	void RenderLumenWorldCache(
+		FRDGBuilder& GraphBuilder,
+		const FSceneTextures& SceneTextures,
+		FLumenSceneFrameTemporaries& LumenFrameTemporaries);
+
+	void RenderLumenPTDirectLighting(
+		FRDGBuilder& GraphBuilder,
+		const FSceneTextures& SceneTextures,
+		const TSharedPtr<FLumenPTFrameTemporaries>& LumenPTFrameTemporaries);
+
 	FSSDSignalTextures RenderLumenScreenProbeGather(
 		FRDGBuilder& GraphBuilder,
 		const FSceneTextures& SceneTextures,
@@ -729,6 +756,7 @@ private:
 		FLumenSceneFrameTemporaries& FrameTemporaries,
 		FRDGTextureRef LightingChannelsTexture,
 		FViewInfo& View,
+		int32 ViewIndex,
 		FPreviousViewInfo* PreviousViewInfos,
 		ERDGPassFlags ComputePassFlags,
 		FLumenScreenSpaceBentNormalParameters& ScreenSpaceBentNormalParameters);
@@ -746,6 +774,7 @@ private:
 		const FLumenSceneFrameTemporaries& FrameTemporaries,
 		FRDGTextureRef LightingChannelsTexture,
 		FViewInfo& View,
+		int32 ViewIndex,
 		FLumenScreenSpaceBentNormalParameters& ScreenSpaceBentNormalParameters,
 		class FLumenUpsampleParameters& UpsampleParameters,
 		LumenRadianceCache::FRadianceCacheInterpolationParameters& TranslucencyVolumeRadianceCacheParameters,
@@ -754,6 +783,7 @@ private:
 	FRDGTextureRef RenderLumenReflections(
 		FRDGBuilder& GraphBuilder,
 		const FViewInfo& View,
+		int32 ViewIndex,
 		const FSceneTextures& SceneTextures,
 		FLumenSceneFrameTemporaries& FrameTemporaries,
 		const class FLumenMeshSDFGridParameters& MeshSDFGridParameters,
@@ -765,6 +795,7 @@ private:
 	void RenderRayTracedTranslucencyView(
 		FRDGBuilder& GraphBuilder,
 		FViewInfo& View,
+		int32 ViewIndex,
 		FSceneTextures& SceneTextures,
 		FLumenSceneFrameTemporaries& FrameTemporaries,
 		const FFrontLayerTranslucencyData& FrontLayerTranslucencyData,
@@ -780,6 +811,7 @@ private:
 	void RenderLumenFrontLayerTranslucencyReflections(
 		FRDGBuilder& GraphBuilder,
 		FViewInfo& View,
+		int32 ViewIndex,
 		const FSceneTextures& SceneTextures,
 		FLumenSceneFrameTemporaries& LumenFrameTemporaries, 
 		const FFrontLayerTranslucencyData& FrontLayerTranslucencyData);
@@ -789,7 +821,8 @@ private:
 		TArray<FViewInfo>& Views,
 		const FSceneTextures& SceneTextures,
 		const TSharedPtr<FMegaLightsFrameTemporaries>& MegaLightsFrameTemporaries,
-		bool bRenderOnlyForVSMPageMarking);
+		bool bRenderOnlyForVSMPageMarking,
+		TArrayView<Nanite::FRasterResults> NaniteRasterResults);
 
 	bool IsLumenFrontLayerTranslucencyEnabled(const FViewInfo& View) const;
 	bool IsMegaLightsFrontLayerTranslucencyEnabled(const FViewInfo& View) const;
@@ -916,8 +949,8 @@ private:
 		FRDGBuilder& GraphBuilder,
 		const FMinimalSceneTextures& SceneTextures,
 		const FLightSceneInfo* LightSceneInfo,
-		FRDGTextureRef ScreenShadowMaskTexture,
-		FRDGTextureRef ScreenShadowMaskSubPixelTexture);
+		FShadowMaskTexture& ScreenShadowMaskTexture,
+		FShadowMaskTexture& ScreenShadowMaskSubPixelTexture);
 
 	void RenderForwardShadowProjections(
 		FRDGBuilder& GraphBuilder,
@@ -1079,9 +1112,6 @@ private:
 	void SetupRayTracingDefaultMissShader(FRHICommandList& RHICmdList, const FViewInfo& View);
 	void SetupPathTracingDefaultMissShader(FRHICommandList& RHICmdList, const FViewInfo& View);
 
-	/** Lighting Evaluation shader setup (used by ray traced reflections and translucency) */
-	void SetupRayTracingLightingMissShader(FRHICommandList& RHICmdList, const FViewInfo& View);
-
 	/** Path tracing functions. */
 	void RenderPathTracing(
 		FRDGBuilder& GraphBuilder,
@@ -1100,16 +1130,12 @@ private:
 	void RayTracingDisplayPicking(const FRayTracingPickingFeedback& PickingFeedback, FScreenMessageWriter& Writer);
 
 	bool SetupRayTracingPipelineStatesAndSBT(FRDGBuilder& GraphBuilder, bool bAnyInlineHardwareRayTracingPassEnabled, bool& bOutIsUsingFallbackRTPSO);
-	void SetupRayTracingLightDataForViews(FRDGBuilder& GraphBuilder);
 	bool DispatchRayTracingWorldUpdates(FRDGBuilder& GraphBuilder, FRDGBufferRef& OutDynamicGeometryScratchBuffer, ERHIPipeline ResourceAccessPipelines);
 
 	/** Functions to create ray tracing pipeline state objects for various effects */
 	void CreateMaterialRayTracingMaterialPipeline(FRDGBuilder& GraphBuilder, const TArrayView<FRHIRayTracingShader*>& RayGenShaderTable, uint32& OutMaxLocalBindingDataSize, bool& bOutIsUsingFallbackRTPSO);
 	void SetupMaterialRayTracingHitGroupBindings(FRDGBuilder& GraphBuilder, FViewInfo& View, TConstArrayView<FRayTracingShaderBindingData> RayTracingShaderBindings);
 	
-	void CreateLumenHardwareRayTracingMaterialPipeline(FRDGBuilder& GraphBuilder, const TArrayView<FRHIRayTracingShader*>& RayGenShaderTable, uint32& OutMaxLocalBindingDataSize);
-	void SetupLumenHardwareRayTracingHitGroupBindings(FRDGBuilder& GraphBuilder, FViewInfo& View, TConstArrayView<FRayTracingShaderBindingData> RayTracingShaderBindings);
-
 	FRDGBufferRef SetupLumenHardwareRayTracingHitGroupBuffer(FRDGBuilder& GraphBuilder, TConstArrayView<FRayTracingShaderBindingData> VisibleRayTracingShaderBindings);
 	void SetupLumenHardwareRayTracingUniformBuffer(FViewInfo& View);
 	
@@ -1131,18 +1157,6 @@ private:
 	void PrepareLumenHardwareRayTracingVisualize(const FViewInfo& View, TArray<FRHIRayTracingShader*>& OutRayGenShaders);
 	static void PrepareMegaLightsHardwareRayTracing(const FViewInfo& View, const FScene& Scene, TArray<FRHIRayTracingShader*>& OutRayGenShaders);
 	static void PrepareMegaLightsHardwareRayTracingVisualize(const FViewInfo& View, const FScene& Scene, TArray<FRHIRayTracingShader*>& OutRayGenShaders);
-
-	// Versions for setting up the lumen material pipeline
-	static void PrepareLumenHardwareRayTracingTranslucencyVolumeLumenMaterial(const FViewInfo& View, TArray<FRHIRayTracingShader*>& OutRayGenShaders);
-	void PrepareLumenHardwareRayTracingVisualizeLumenMaterial(const FViewInfo& View, TArray<FRHIRayTracingShader*>& OutRayGenShaders);
-	void PrepareLumenHardwareRayTracingReflectionsLumenMaterial(const FViewInfo& View, TArray<FRHIRayTracingShader*>& OutRayGenShaders);
-	void PrepareLumenHardwareRayTracingReSTIRLumenMaterial(const FViewInfo& View, TArray<FRHIRayTracingShader*>& OutRayGenShaders);
-	void PrepareLumenHardwareRayTracingScreenProbeGatherLumenMaterial(const FViewInfo& View, TArray<FRHIRayTracingShader*>& OutRayGenShaders);
-	void PrepareLumenHardwareRayTracingRadianceCacheLumenMaterial(const FViewInfo& View, TArray<FRHIRayTracingShader*>& OutRayGenShaders);
-	static void PrepareLumenHardwareRayTracingRadiosityLumenMaterial(const FViewInfo& View, TArray<FRHIRayTracingShader*>& OutRayGenShaders);
-	static void PrepareLumenHardwareRayTracingDirectLightingLumenMaterial(const FViewInfo& View, TArray<FRHIRayTracingShader*>& OutRayGenShaders);
-	static void PrepareMegaLightsHardwareRayTracingMaterial(const FViewInfo& View, const FScene& Scene, TArray<FRHIRayTracingShader*>& OutRayGenShaders);
-	static void PrepareMegaLightsHardwareRayTracingVisualizeMaterial(const FViewInfo& View, const FScene& Scene, TArray<FRHIRayTracingShader*>& OutRayGenShaders);
 #endif // RHI_RAYTRACING
 
 

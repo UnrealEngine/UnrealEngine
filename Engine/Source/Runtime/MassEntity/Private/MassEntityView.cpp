@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "MassEntityView.h"
 #include "MassEntityManager.h"
@@ -127,6 +128,6 @@ bool FMassEntityView::HasElement(TNotNull<const UScriptStruct*> ElementType, con
 {
 	checkSlow(EntityDataHandle.IsValid(Archetype));
 	return Archetype
-		&& (Archetype->HasElement(ElementType) 
+		&& (Archetype->HasElement(ElementType)
 			|| (IncludeSparseElements == UE::Mass::EIncludeSparseElements::Yes && Archetype->HasSparseElementForEntity(ElementType, EntityDataHandle)));
 }

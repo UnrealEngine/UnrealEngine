@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 
 #include "K2Node_AddComponent.h"
@@ -284,6 +285,11 @@ void UK2Node_AddComponent::ValidateNodeDuringCompilation(FCompilerResultsLog& Me
 		Args.Add(TEXT("NodeTitle"), GetNodeTitle(ENodeTitleType::FullTitle));
 		MessageLog.Error(*FText::Format(NSLOCTEXT("KismetCompiler", "MissingComponentTemplate_Error", "Unknown template referenced by '{NodeTitle}' for @@"), Args).ToString(), this);
 	}
+}
+
+UEdGraphPin* UK2Node_AddComponent::GetTemplateNamePin() const
+{
+	return FindPin(TEXT("TemplateName"));
 }
 
 UActorComponent* UK2Node_AddComponent::GetTemplateFromNode() const

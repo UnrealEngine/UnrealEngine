@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -58,6 +59,13 @@ public:
 	int32 Width = -1;
 	int32 Height = -1;
 	TArray<uint8> Data;
+};
+
+class FPointsDataType
+{
+public:
+
+	TArray<FVector2D> Data;
 };
 
 class FHSImageDataType
@@ -136,6 +144,6 @@ public:
 	FMatrix Transform = FMatrix::Identity;
 };
 
-using FDataTreeType = TVariant<FInvalidDataType, EPipelineExitStatus, int32, float, double, bool, FString, FUEImageDataType, FUEGrayImageDataType, FHSImageDataType, FScalingDataType, FFrameTrackingContourData, FFrameAnimationData, FDepthDataType, FFrameTrackingConfidenceData, TArray<int32>, TArray<FFrameAnimationData>, FFlowOutputDataType, TMap<FString, FDepthMapDiagnosticsResult>, FAudioDataType, FQualifiedFrameTime, FCalibrationDataType>;
+using FDataTreeType = TVariant<FInvalidDataType, EPipelineExitStatus, int32, float, double, bool, FString, FUEImageDataType, FUEGrayImageDataType, FHSImageDataType, FPointsDataType, FScalingDataType, FFrameTrackingContourData, FFrameAnimationData, FDepthDataType, FFrameTrackingConfidenceData, TArray<int32>, TArray<FFrameAnimationData>, FFlowOutputDataType, TMap<FString, FDepthMapDiagnosticsResult>, FAudioDataType, FQualifiedFrameTime, FCalibrationDataType>;
 
 }

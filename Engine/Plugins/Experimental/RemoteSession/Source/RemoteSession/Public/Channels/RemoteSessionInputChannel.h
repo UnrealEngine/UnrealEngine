@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -25,6 +26,8 @@ public:
 	UE_API virtual void Tick(const float InDeltaTime) override;
 
 	UE_API virtual void RecordMessage(const TCHAR* MsgName, const TArray<uint8>& Data) override;
+
+	UE_API virtual void OnRemoteCapabilitiesUpdated(const TMap<FString, FString>& Pairs) override;
 
 	UE_API void OnRemoteMessage(IBackChannelPacket& Message);
 

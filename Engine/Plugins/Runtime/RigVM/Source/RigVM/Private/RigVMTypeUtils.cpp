@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 	RigVMTypeUtils.h: Module implementation.
@@ -9,9 +10,13 @@
 #include "AssetRegistry/AssetData.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "Engine/UserDefinedEnum.h"
+#include "Misc/PackageName.h"
 #include "RigVMCore/RigVMExternalVariable.h"
+#include "RigVMCore/RigVMTemplate.h"
 #include "StructUtils/UserDefinedStruct.h"
 #include "UObject/LinkerLoad.h"
+#include "UObject/PropertyOptional.h"
+#include "UObject/Stack.h"
 #include "Interfaces/IPluginManager.h"
 
 
@@ -580,7 +585,24 @@ UObject* RigVMTypeUtils::FindObjectFromCPPTypeObjectPath(const FString& InObject
 
 	if (!Result)
 	{
-		Result = FindFirstObject<UObject>(*InObjectPath, EFindFirstObjectOptions::NativeFirst | EFindFirstObjectOptions::EnsureIfAmbiguous);
+		// When a script frame is active, refuse an ambiguous name, so a script cannot store a path that later triggers the ambiguity ensure.
+		if (FFrame::GetThreadLocalTopStackFrame())
+		{
+			// Strip a Class'Path' form the way FindFirstObject does, so this one lookup finds the objects FindFirstObject finds.
+			const FName ObjectName(*FPackageName::ExportTextPathToObjectPath(InObjectPath), FNAME_Add);
+			TArray<UObject*> FoundObjects;
+			StaticFindAllObjectsFast(FoundObjects, UObject::StaticClass(), ObjectName);
+			if (FoundObjects.Num() > 1)
+			{
+				FFrame::KismetExecutionMessage(*FString::Printf(TEXT("The type object path '%s' is ambiguous. Use the full object path."), *InObjectPath), ELogVerbosity::Warning);
+				return nullptr;
+			}
+			Result = FoundObjects.IsEmpty() ? nullptr : FoundObjects[0];
+		}
+		else
+		{
+			Result = FindFirstObject<UObject>(*InObjectPath, EFindFirstObjectOptions::NativeFirst | EFindFirstObjectOptions::EnsureIfAmbiguous);
+		}
 	}
 	if (!Result)
 	{
@@ -639,6 +661,173 @@ bool RigVMTypeUtils::AreCompatible(const FProperty* InSourceProperty, const FPro
 		}
 	}
 	return bCompatible;
+}
+
+namespace
+{
+	using FVisitedStructs = TSet<const UStruct*, DefaultKeyFuncs<const UStruct*>, TInlineSetAllocator<8>>;
+
+	bool CanTextImportResolveReferenceRecursive(const FProperty* InProperty, FVisitedStructs& InOutVisited);
+
+	// Native importers whose code was read and parses text into the struct's own data with no object lookup:
+	// FGuid, FDateTime, FTimespan (Guid.cpp, DateTime.cpp, Timespan.cpp), FKey (InputCoreTypes.cpp), FGameplayTag
+	// and FGameplayTagContainer (GameplayTagContainer.cpp, a tag table lookup). Add to this list only after reading
+	// the importer; everything not listed is refused.
+	bool IsInertNativeTextImporter(const UScriptStruct* InStruct)
+	{
+		struct FInertImporter
+		{
+			FName PackageName;
+			FName StructName;
+		};
+		static const FInertImporter InertImporters[] = {
+			{ FName("/Script/CoreUObject"), FName("Guid") },
+			{ FName("/Script/CoreUObject"), FName("DateTime") },
+			{ FName("/Script/CoreUObject"), FName("Timespan") },
+			{ FName("/Script/InputCore"), FName("Key") },
+			{ FName("/Script/GameplayTags"), FName("GameplayTag") },
+			{ FName("/Script/GameplayTags"), FName("GameplayTagContainer") },
+		};
+
+		const FName PackageName = InStruct->GetOutermost()->GetFName();
+		const FName StructName = InStruct->GetFName();
+		for(const FInertImporter& InertImporter : InertImporters)
+		{
+			if(InertImporter.PackageName == PackageName && InertImporter.StructName == StructName)
+			{
+				return true;
+			}
+		}
+		return false;
+	}
+
+	bool CanTextImportResolveReferenceRecursive(const UStruct* InStruct, FVisitedStructs& InOutVisited)
+	{
+		if(InStruct == nullptr)
+		{
+			return false;
+		}
+		if(InStruct->IsA<UClass>() || InStruct->IsA<UFunction>())
+		{
+			return true;
+		}
+
+		// UHT rejects array recursion today; the visited set keeps the walk correct if that or user-defined structs ever allow it.
+		bool bAlreadyVisited = false;
+		InOutVisited.Add(InStruct, &bAlreadyVisited);
+		if(bAlreadyVisited)
+		{
+			return false;
+		}
+
+		// Text import takes one of two paths. Without a native ImportTextItem it imports member by member, and
+		// every member is a property class this walk classifies. With one, C++ parses the text and reflection
+		// says nothing about what it finds or loads (FSoftObjectPath, FInstancedStruct, FPrimaryAssetId), so
+		// such a struct is refused unless its importer is on the inert list above.
+		if(const UScriptStruct* ScriptStruct = Cast<UScriptStruct>(InStruct))
+		{
+			if(const UScriptStruct::ICppStructOps* CppStructOps = ScriptStruct->GetCppStructOps())
+			{
+				if(CppStructOps->HasImportTextItem())
+				{
+					return !IsInertNativeTextImporter(ScriptStruct);
+				}
+			}
+		}
+		for(TFieldIterator<FProperty> It(InStruct); It; ++It)
+		{
+			if(CanTextImportResolveReferenceRecursive(*It, InOutVisited))
+			{
+				return true;
+			}
+		}
+		return false;
+	}
+
+	bool CanTextImportResolveReferenceRecursive(const FProperty* InProperty, FVisitedStructs& InOutVisited)
+	{
+		if(InProperty == nullptr)
+		{
+			return false;
+		}
+		// Value classes whose import parses the text itself. Everything else is refused: objects, soft and weak
+		// references, interfaces, field paths, delegates, FText (LOCTABLE("Table", "Key") finds or loads a string
+		// table asset by path) and any property class added later.
+		if(InProperty->IsA<FBoolProperty>() ||
+			InProperty->IsA<FNumericProperty>() ||
+			InProperty->IsA<FEnumProperty>() ||
+			InProperty->IsA<FStrProperty>() ||
+			InProperty->IsA<FNameProperty>())
+		{
+			return false;
+		}
+		if(const FStructProperty* StructProperty = CastField<FStructProperty>(InProperty))
+		{
+			return CanTextImportResolveReferenceRecursive(StructProperty->Struct, InOutVisited);
+		}
+		if(const FArrayProperty* ArrayProperty = CastField<FArrayProperty>(InProperty))
+		{
+			return CanTextImportResolveReferenceRecursive(ArrayProperty->Inner, InOutVisited);
+		}
+		if(const FSetProperty* SetProperty = CastField<FSetProperty>(InProperty))
+		{
+			return CanTextImportResolveReferenceRecursive(SetProperty->ElementProp, InOutVisited);
+		}
+		if(const FMapProperty* MapProperty = CastField<FMapProperty>(InProperty))
+		{
+			return CanTextImportResolveReferenceRecursive(MapProperty->KeyProp, InOutVisited) ||
+				CanTextImportResolveReferenceRecursive(MapProperty->ValueProp, InOutVisited);
+		}
+		if(const FOptionalProperty* OptionalProperty = CastField<FOptionalProperty>(InProperty))
+		{
+			return CanTextImportResolveReferenceRecursive(OptionalProperty->GetValueProperty(), InOutVisited);
+		}
+		return true;
+	}
+}
+
+bool RigVMTypeUtils::CanTextImportResolveReference(const FProperty* InProperty)
+{
+	FVisitedStructs Visited;
+	return CanTextImportResolveReferenceRecursive(InProperty, Visited);
+}
+
+bool RigVMTypeUtils::CanTextImportResolveReference(const UStruct* InStruct)
+{
+	FVisitedStructs Visited;
+	return CanTextImportResolveReferenceRecursive(InStruct, Visited);
+}
+
+bool RigVMTypeUtils::CanTextImportResolveReference(const FRigVMTemplateArgumentType& InType)
+{
+	if(InType.CPPTypeObject)
+	{
+		// A UEnum is not a UStruct and casts to null, which classifies as safe: enum import is a name lookup
+		// inside the enum and touches no object.
+		return CanTextImportResolveReference(Cast<UStruct>(InType.CPPTypeObject.Get()));
+	}
+
+	FString BaseCPPType = InType.CPPType.ToString();
+	while(IsArrayType(BaseCPPType))
+	{
+		BaseCPPType = BaseTypeFromArrayType(BaseCPPType);
+	}
+
+	// Without a type object only the plain value types, whose import parses the text itself, are accepted. Anything
+	// else is refused, like the property walk does: types whose import can resolve a reference, types that lost their
+	// type object, and soft or weak pointer spellings RequiresCPPTypeObject does not know.
+	static const TCHAR* ValueTypes[] = {
+		BoolType, FloatType, DoubleType, TEXT("int8"), TEXT("int16"), IntType, Int32Type, Int64Type, UInt8Type, TEXT("uint16"),
+		UInt32Type, UInt64Type, FNameType, FStringType
+	};
+	for(const TCHAR* ValueType : ValueTypes)
+	{
+		if(BaseCPPType == ValueType)
+		{
+			return false;
+		}
+	}
+	return true;
 }
 
 FString RigVMTypeUtils::GetPluginName(const UObject* InObject)
@@ -797,6 +986,10 @@ void FRigVMPluginsPrefixCache::Refresh()
 	TArray<TSharedRef<IPlugin>> Plugins = IPluginManager::Get().GetDiscoveredPlugins();
 	for (const TSharedRef<IPlugin>& Plugin : Plugins)
 	{
+		if (!IsEnabledPlugin(Plugin.Get()))
+		{
+			continue;
+		}
 		const TArray<FString> Prefixes = RigVMTypeUtils::GetPluginModulePrefixes(Plugin.Get());
 		for (const FString& Prefix : Prefixes)
 		{
@@ -824,6 +1017,11 @@ FRigVMPluginsPrefixCache::~FRigVMPluginsPrefixCache()
 
 void FRigVMPluginsPrefixCache::OnPluginMounted(IPlugin& InPlugin)
 {
+	if (!IsEnabledPlugin(InPlugin))
+	{
+		return;
+	}
+	
 	TRACE_CPUPROFILER_EVENT_SCOPE_STR("FRigVMPluginsPrefixCache::OnPluginLoaded");
 	const TArray<FString> Prefixes = RigVMTypeUtils::GetPluginModulePrefixes(InPlugin);
 	for (const FString& Prefix : Prefixes)
@@ -848,4 +1046,13 @@ void FRigVMPluginsPrefixCache::OnPluginUnmounted(IPlugin& InPlugin)
 			}
 		}
 	}
+}
+
+bool FRigVMPluginsPrefixCache::IsEnabledPlugin(const IPlugin& InPlugin)
+{
+	if (!IPluginManager::Get().FindEnabledPlugin(InPlugin.GetName()))
+	{
+		return false;
+	}
+	return true;
 }

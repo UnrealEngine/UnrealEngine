@@ -1,7 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "MVVMBlueprintView.h"
 
+#include "Blueprint/WidgetTree.h"
 #include "Components/Widget.h"
 #include "Kismet2/BlueprintEditorUtils.h"
 #include "MVVMBlueprintInstancedViewModel.h"
@@ -42,6 +44,133 @@ const FMVVMBlueprintViewModelContext* UMVVMBlueprintView::FindViewModel(FName Vi
 		{
 			return Other.GetViewModelName() == ViewModel;
 		});
+}
+
+namespace UE::MVVM::Private
+{
+	static void WalkParentBlueprintViews(const UMVVMBlueprintView* StartView, TFunctionRef<bool(UMVVMBlueprintView* ParentView)> Visitor)
+	{
+		const UWidgetBlueprint* CurrentBlueprint = StartView->GetOuterUMVVMWidgetBlueprintExtension_View()->GetWidgetBlueprint();
+		while (CurrentBlueprint)
+		{
+			UClass* ParentClass = CurrentBlueprint->ParentClass;
+			if (!ParentClass)
+			{
+				break;
+			}
+
+			UWidgetBlueprint* ParentBlueprint = Cast<UWidgetBlueprint>(ParentClass->ClassGeneratedBy);
+			if (!ParentBlueprint)
+			{
+				break;
+			}
+
+			if (ParentBlueprint->WidgetTree && ParentBlueprint->WidgetTree->RootWidget)
+			{
+				break;
+			}
+
+			if (UMVVMWidgetBlueprintExtension_View* ParentExtension = UWidgetBlueprintExtension::GetExtension<UMVVMWidgetBlueprintExtension_View>(ParentBlueprint))
+			{
+				if (UMVVMBlueprintView* ParentView = ParentExtension->GetBlueprintView())
+				{
+					if (!Visitor(ParentView))
+					{
+						return;
+					}
+				}
+			}
+
+			CurrentBlueprint = ParentBlueprint;
+		}
+	}
+}
+
+const FMVVMBlueprintViewModelContext* UMVVMBlueprintView::FindViewModelInHierarchy(FGuid ViewModelId) const
+{
+	if (const FMVVMBlueprintViewModelContext* LocalContext = FindViewModel(ViewModelId))
+	{
+		return LocalContext;
+	}
+
+	const FMVVMBlueprintViewModelContext* Result = nullptr;
+	UE::MVVM::Private::WalkParentBlueprintViews(this, [ViewModelId, &Result](UMVVMBlueprintView* ParentView) -> bool
+		{
+			Result = ParentView->FindViewModel(ViewModelId);
+			return Result == nullptr;
+		});
+	return Result;
+}
+
+const FMVVMBlueprintViewModelContext* UMVVMBlueprintView::FindViewModelInHierarchy(FName ViewModelName) const
+{
+	if (const FMVVMBlueprintViewModelContext* LocalContext = FindViewModel(ViewModelName))
+	{
+		return LocalContext;
+	}
+
+	const FMVVMBlueprintViewModelContext* Result = nullptr;
+	UE::MVVM::Private::WalkParentBlueprintViews(this, [ViewModelName, &Result](UMVVMBlueprintView* ParentView) -> bool
+		{
+			Result = ParentView->FindViewModel(ViewModelName);
+			return Result == nullptr;
+		});
+	return Result;
+}
+
+TArray<FMVVMBlueprintViewModelContext> UMVVMBlueprintView::GetInheritedViewModels() const
+{
+	TArray<FMVVMBlueprintViewModelContext> InheritedViewModels;
+
+	TSet<FGuid> LocalViewModelIds;
+	for (const FMVVMBlueprintViewModelContext& ViewModelContext : AvailableViewModels)
+	{
+		LocalViewModelIds.Add(ViewModelContext.GetViewModelId());
+	}
+
+	UE::MVVM::Private::WalkParentBlueprintViews(this, [&InheritedViewModels, &LocalViewModelIds](UMVVMBlueprintView* ParentView) -> bool
+		{
+			for (const FMVVMBlueprintViewModelContext& ViewModelContext : ParentView->GetViewModels())
+			{
+				if (!LocalViewModelIds.Contains(ViewModelContext.GetViewModelId()))
+				{
+					FMVVMBlueprintViewModelContext InheritedContext = ViewModelContext;
+					InheritedContext.bCanRename = false;
+					InheritedContext.bCanEdit = false;
+					InheritedContext.bCanRemove = false;
+					InheritedViewModels.Add(InheritedContext);
+					LocalViewModelIds.Add(ViewModelContext.GetViewModelId());
+				}
+			}
+			return true;
+		});
+
+	return InheritedViewModels;
+}
+
+UMVVMBlueprintView* UMVVMBlueprintView::GetOwnerViewInHierarchy(FGuid ViewModelId)
+{
+	if (!ViewModelId.IsValid())
+	{
+		return nullptr;
+	}
+
+	if (FindViewModel(ViewModelId))
+	{
+		return this;
+	}
+
+	UMVVMBlueprintView* Result = nullptr;
+	UE::MVVM::Private::WalkParentBlueprintViews(this, [ViewModelId, &Result](UMVVMBlueprintView* ParentView) -> bool
+		{
+			if (ParentView->FindViewModel(ViewModelId))
+			{
+				Result = ParentView;
+				return false;
+			}
+			return true;
+		});
+	return Result;
 }
 
 void UMVVMBlueprintView::AddViewModel(const FMVVMBlueprintViewModelContext& NewContext)
@@ -212,21 +341,26 @@ void UMVVMBlueprintView::RemoveBinding(const FMVVMBlueprintViewBinding* Binding)
 
 const FMVVMBlueprintViewBinding* UMVVMBlueprintView::DuplicateBinding(const FMVVMBlueprintViewBinding* Binding)
 {
+	// Snapshot the source onto the stack before mutating Bindings. AddDefaulted_GetRef below
+	// can reallocate the Bindings array, which would dangle Binding if the caller passed a
+	// pointer that lives inside Bindings (e.g. the result of GetBinding(BindingId)).
+	const FMVVMBlueprintViewBinding BindingCopy = *Binding;
+
 	FMVVMBlueprintViewBinding& NewBinding = Bindings.AddDefaulted_GetRef();
 
 	// Copy all existing binding properties except the BindingId
-	NewBinding = *Binding;
+	NewBinding = BindingCopy;
 	NewBinding.BindingId = FGuid::NewGuid();
 
 	UWidgetBlueprint* WidgetBlueprint = GetOuterUMVVMWidgetBlueprintExtension_View()->GetWidgetBlueprint();
 
-	if (UMVVMBlueprintViewConversionFunction* ConversionFunction = Binding->Conversion.SourceToDestinationConversion)
+	if (UMVVMBlueprintViewConversionFunction* ConversionFunction = BindingCopy.Conversion.SourceToDestinationConversion)
 	{
 		NewBinding.Conversion.SourceToDestinationConversion = DuplicateObject<UMVVMBlueprintViewConversionFunction>(ConversionFunction, WidgetBlueprint);
 		NewBinding.Conversion.SourceToDestinationConversion->RecreateWrapperGraph(WidgetBlueprint);
 	}
 
-	if (UMVVMBlueprintViewConversionFunction* ConversionFunction = Binding->Conversion.DestinationToSourceConversion)
+	if (UMVVMBlueprintViewConversionFunction* ConversionFunction = BindingCopy.Conversion.DestinationToSourceConversion)
 	{
 		NewBinding.Conversion.DestinationToSourceConversion = DuplicateObject<UMVVMBlueprintViewConversionFunction>(ConversionFunction, WidgetBlueprint);
 		NewBinding.Conversion.DestinationToSourceConversion->RecreateWrapperGraph(WidgetBlueprint);
@@ -449,10 +583,61 @@ void UMVVMBlueprintView::ResetBindingMessages()
 	BindingMessages.Reset();
 }
 
+void UMVVMBlueprintView::RecreateGeneratedGraphs()
+{
+	UWidgetBlueprint* WidgetBlueprint = GetOuterUMVVMWidgetBlueprintExtension_View()->GetWidgetBlueprint();
+
+	for (FMVVMBlueprintViewBinding& Binding : Bindings)
+	{
+		if (UMVVMBlueprintViewConversionFunction* ConversionFunction = Binding.Conversion.SourceToDestinationConversion)
+		{
+			ConversionFunction->RemoveWrapperGraph(GetOuterUMVVMWidgetBlueprintExtension_View()->GetWidgetBlueprint());
+
+			Binding.Conversion.SourceToDestinationConversion = DuplicateObject<UMVVMBlueprintViewConversionFunction>(ConversionFunction, WidgetBlueprint);
+			Binding.Conversion.SourceToDestinationConversion->RecreateWrapperGraph(WidgetBlueprint);
+		}
+
+		if (UMVVMBlueprintViewConversionFunction* ConversionFunction = Binding.Conversion.DestinationToSourceConversion)
+		{
+			ConversionFunction->RemoveWrapperGraph(GetOuterUMVVMWidgetBlueprintExtension_View()->GetWidgetBlueprint());
+
+			Binding.Conversion.DestinationToSourceConversion = DuplicateObject<UMVVMBlueprintViewConversionFunction>(ConversionFunction, WidgetBlueprint);
+			Binding.Conversion.DestinationToSourceConversion->RecreateWrapperGraph(WidgetBlueprint);
+		}
+	}
+
+	for (UMVVMBlueprintViewEvent* Event : Events)
+	{
+		if (IsValid(Event))
+		{
+			Event->RecreateWrapperGraph();
+		}
+
+	}
+
+	for (UMVVMBlueprintViewCondition* Condition : Conditions)
+	{
+		if (IsValid(Condition))
+		{
+			Condition->RecreateWrapperGraph();
+		}
+	}
+}
+
 void UMVVMBlueprintView::Serialize(FArchive& Ar)
 {
 	Super::Serialize(Ar);
 	Ar.UsingCustomVersion(FFortniteMainBranchObjectVersion::GUID);	
+	if (Ar.IsLoading())
+	{
+		UMVVMWidgetBlueprintExtension_View* WBPExtensionView = GetOuterUMVVMWidgetBlueprintExtension_View();
+		WBPExtensionView->ConditionalPreload();
+		if (WBPExtensionView->GetWidgetBlueprint())
+		{
+			WBPExtensionView->GetWidgetBlueprint()->ConditionalPreload();
+		}
+		Deprecate();
+	}
 }
 
 #if WITH_EDITOR
@@ -487,7 +672,7 @@ namespace UE::MVVM::Private
 			Pred(Binding.DestinationPath);
 			if (Binding.Conversion.DestinationToSourceConversion)
 			{
-				Binding.Conversion.DestinationToSourceConversion->ConditionalPostLoad();
+				Binding.Conversion.DestinationToSourceConversion->ConditionalPreload();
 				for (const FMVVMBlueprintPin& Pin : Binding.Conversion.DestinationToSourceConversion->GetPins())
 				{
 					TOptional<FMVVMBlueprintPropertyPath> NewPath = PredPin(Pin);
@@ -506,7 +691,7 @@ namespace UE::MVVM::Private
 			}
 			if (Binding.Conversion.SourceToDestinationConversion)
 			{
-				Binding.Conversion.SourceToDestinationConversion->ConditionalPostLoad();
+				Binding.Conversion.SourceToDestinationConversion->ConditionalPreload();
 				for (const FMVVMBlueprintPin& Pin : Binding.Conversion.SourceToDestinationConversion->GetPins())
 				{
 					TOptional<FMVVMBlueprintPropertyPath> NewPath = PredPin(Pin);
@@ -631,10 +816,8 @@ namespace UE::MVVM::Private
 	}
 }
 
-void UMVVMBlueprintView::PostLoad()
+void UMVVMBlueprintView::Deprecate()
 {
-	Super::PostLoad();
-
 	for (FMVVMBlueprintViewBinding& Binding : Bindings)
 	{
 		if (!Binding.BindingId.IsValid())
@@ -643,8 +826,27 @@ void UMVVMBlueprintView::PostLoad()
 		}
 	}
 
-	GetOuterUMVVMWidgetBlueprintExtension_View()->ConditionalPostLoad();
-	GetOuterUMVVMWidgetBlueprintExtension_View()->GetWidgetBlueprint()->ConditionalPostLoad();
+	// Cleanup Event and Conditions to prevent BP compilation issues
+	for (int32 Index = Conditions.Num() - 1; Index >= 0; --Index)
+	{
+		UMVVMBlueprintViewCondition* Condition = Conditions[Index];
+		if (Condition == nullptr)
+		{
+			Conditions.RemoveAt(Index);
+		}
+	}
+
+	for (int32 Index = Events.Num() - 1; Index >= 0; --Index)
+	{
+		UMVVMBlueprintViewEvent* Event = Events[Index];
+		if (Event == nullptr)
+		{
+			Events.RemoveAt(Index);
+		}
+	}
+
+	GetOuterUMVVMWidgetBlueprintExtension_View()->ConditionalPreload();
+	GetOuterUMVVMWidgetBlueprintExtension_View()->GetWidgetBlueprint()->ConditionalPreload();
 	UWidgetBlueprint* ThisWidgetBlueprint = GetOuterUMVVMWidgetBlueprintExtension_View()->GetWidgetBlueprint();
 
 	// Make sure all bindings uses the skeletal class

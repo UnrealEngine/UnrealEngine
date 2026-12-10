@@ -1,10 +1,13 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "MuCO/UnrealMutableImageProvider.h"
 
 #include "MuCO/CustomizableObjectSystem.h"
 #include "MuCO/CustomizableObject.h"
 #include "MuCO/CustomizableObjectPrivate.h"
+#include "MuCO/CustomizableObjectSystemPrivate.h"
+#include "MuCO/MutableStreamableManager.h"
 #include "MuCO/UnrealToMutableTextureConversionUtils.h"
 #include "MuCO/UnrealConversionUtils.h"
 #include "MuCO/LoadUtils.h"
@@ -23,6 +26,7 @@
 #include "ImageCoreUtils.h"
 #include "TextureResource.h"
 #include "Engine/Texture.h"
+#include "SkinnedAssetCompiler.h"
 
 #include "IO/IoBuffer.h"
 
@@ -123,8 +127,13 @@ namespace UnrealMutableImageProviderInteranl
 	}
 } // namespace UnrealMutableImageProviderInteranl
 
+FUnrealMutableResourceProvider::FUnrealMutableResourceProvider(const UModelResources* InModelResources)
+	: ModelResources(InModelResources)
+{
+}
+
 //-------------------------------------------------------------------------------------------------
-TTuple<UE::Tasks::FTask, TFunction<void()>> FUnrealMutableResourceProvider::GetImageAsync(UTexture* Texture, uint8 MipmapsToSkip, bool bLoadMipTail, TFunction<void(UE::Mutable::Private::TManagedPtr<UE::Mutable::Private::FImage>)>& ResultCallback)
+TTuple<UE::Tasks::FTask, TFunction<void()>> FUnrealMutableResourceProvider::GetImageAsync(UTexture* Texture, uint8 MipmapsToSkip, bool bLoadMipTail, TFunction<void(UE::Mutable::Private::TManagedPtr<UE::Mutable::Private::FImage>, bool)>& ResultCallback)
 {
 	using namespace UnrealMutableImageProviderInteranl;
 
@@ -145,7 +154,7 @@ TTuple<UE::Tasks::FTask, TFunction<void()>> FUnrealMutableResourceProvider::GetI
 	if (!Texture)
 	{
 		UE_LOGF(LogMutable, Warning, "Invalid Image Parameter. Nullptr");
-		ResultCallback(CreateDummy());
+		ResultCallback(CreateDummy(), false);
 		return Invoke(TrivialReturn);
 	}
 	
@@ -153,7 +162,7 @@ TTuple<UE::Tasks::FTask, TFunction<void()>> FUnrealMutableResourceProvider::GetI
 	if (!Texture2D)
 	{
 		UE_LOGF(LogMutable, Warning, "Invalid Image Parameter [%ls]. Is not a UTexture2D.", *Texture->GetName());
-		ResultCallback(CreateDummy());
+		ResultCallback(CreateDummy(), false);
 		return Invoke(TrivialReturn);
 	}
 	
@@ -175,7 +184,7 @@ TTuple<UE::Tasks::FTask, TFunction<void()>> FUnrealMutableResourceProvider::GetI
 		UE_LOGF(LogMutable, Warning, "Failed to load some source texture data for image [%ls]. Some materials may look corrupted.", *Texture->GetName());
 	}
 
-	ResultCallback(Image);
+	ResultCallback(Image, false);
 	return Invoke(TrivialReturn);
 #else
 
@@ -191,7 +200,7 @@ TTuple<UE::Tasks::FTask, TFunction<void()>> FUnrealMutableResourceProvider::GetI
 	if (MutImageFormat == UE::Mutable::Private::EImageFormat::None)
 	{
 		UE_LOGF(LogMutable, Warning, "Failed to get Image Parameter [%ls]. Unexpected image format. EImageFormat [%ls].", *Texture2D->GetName(), GetPixelFormatString(Format));
-		ResultCallback(CreateDummy());
+		ResultCallback(CreateDummy(), false);
 		return Invoke(TrivialReturn);
 	}
 
@@ -224,7 +233,7 @@ TTuple<UE::Tasks::FTask, TFunction<void()>> FUnrealMutableResourceProvider::GetI
 	if (!CheckBulkSizesAreValid(Texture2D, Image.Get(), TextureMipIndexBegin, TextureMipIndexEnd))
 	{
 		UE_LOGF(LogMutable, Warning, "Failed to get Image Parameter [%ls]. Bulk data does not match expected image data sizes.", *Texture2D->GetName());
-		ResultCallback(CreateDummy());
+		ResultCallback(CreateDummy(), false);
 
 		return Invoke(TrivialReturn);
 	}
@@ -254,29 +263,31 @@ TTuple<UE::Tasks::FTask, TFunction<void()>> FUnrealMutableResourceProvider::GetI
 		Image,
 		RequestCompletionEvent,
 		ResultCallback // captured by copy
-	](FBulkDataBatchRequest::EStatus Status) mutable
+	](FBulkDataRequest::EStatus Status) mutable -> void
 	{
 		ON_SCOPE_EXIT
 		{
 			RequestCompletionEvent.Trigger();
 		};
 		
-		// Should we do someting different than returning a dummy image if cancelled?
-		if (Status == FBulkDataRequest::EStatus::Cancelled)
-		{
-			UE_LOGF(LogMutable, Warning, "Failed to get external image. Cancelled Bulk Data Request");
-			ResultCallback(CreateDummy());
-			return;
-		}
-		
 		if (Status != FBulkDataRequest::EStatus::Ok)
 		{
-			UE_LOGF(LogMutable, Warning, "Failed to get external image parameter.");
-			ResultCallback(CreateDummy());
+			// Reporting an error aborts the Mutable operation that requested it.
+			if (CVarMutableFailOnParameterReadError.GetValueOnAnyThread())
+			{
+				UE_LOGF(LogMutable, Warning, "Failed to get external image parameter, aborting operation (request status %d).", static_cast<int32>(Status));
+				ResultCallback(nullptr, true);
+			}
+			else
+			{
+				UE_LOGF(LogMutable, Warning, "Failed to get external image parameter, using a dummy image (request status %d).", static_cast<int32>(Status));
+				ResultCallback(CreateDummy(), false);
+			}
+
 			return;
 		}
 		
-		ResultCallback(Image);
+		ResultCallback(Image, false);
 	}, *ResultBulkDataRequest);
 
 	return MakeTuple(RequestCompletionEvent, [BulkDataRequest = MoveTemp(ResultBulkDataRequest)](){});
@@ -285,7 +296,7 @@ TTuple<UE::Tasks::FTask, TFunction<void()>> FUnrealMutableResourceProvider::GetI
 
 
 //-------------------------------------------------------------------------------------------------
-TTuple<UE::Tasks::FTask, TFunction<void()>> FUnrealMutableResourceProvider::GetReferencedImageAsync(int32 Id, uint8 MipmapsToSkip, TFunction<void(UE::Mutable::Private::TManagedPtr<UE::Mutable::Private::FImage>)>& ResultCallback)
+TTuple<UE::Tasks::FTask, TFunction<void()>> FUnrealMutableResourceProvider::GetReferencedImageAsync(int32 Id, uint8 MipmapsToSkip, TFunction<void(UE::Mutable::Private::TManagedPtr<UE::Mutable::Private::FImage>, bool)>& ResultCallback)
 {
 	// Thread: worker
 	MUTABLE_CPUPROFILER_SCOPE(FUnrealMutableImageProvider::GetReferencedImageAsync);
@@ -303,7 +314,7 @@ TTuple<UE::Tasks::FTask, TFunction<void()>> FUnrealMutableResourceProvider::GetR
 		// This could happen in the editor, because some source textures may have changed while there was a background compilation.
 		// We just show a warning and move on. This cannot happen during cooks, so it is fine.
 		UE_LOGF(LogMutable, Warning, "Failed to load Referenced Image [%i]. Invalid id.", Id);
-		ResultCallback(CreateDummy());
+		ResultCallback(CreateDummy(), false);
 		return Invoke(TrivialReturn);
 	}
 
@@ -311,7 +322,7 @@ TTuple<UE::Tasks::FTask, TFunction<void()>> FUnrealMutableResourceProvider::GetR
 	if (!Texture)
 	{
 		UE_LOGF(LogMutable, Warning, "Invalid Referenced Image [%i]. Nullptr.", Id);
-		ResultCallback(CreateDummy());
+		ResultCallback(CreateDummy(), false);
 		return Invoke(TrivialReturn);
 	}
 	
@@ -319,7 +330,7 @@ TTuple<UE::Tasks::FTask, TFunction<void()>> FUnrealMutableResourceProvider::GetR
 	if (!Texture2D)
 	{
 		UE_LOGF(LogMutable, Warning, "Invalid Referenced Image [%i, %ls]. Is not a UTexture2D.", Id, *Texture->GetName());
-		ResultCallback(CreateDummy());
+		ResultCallback(CreateDummy(), false);
 		return Invoke(TrivialReturn);
 	}
 	
@@ -338,18 +349,18 @@ TTuple<UE::Tasks::FTask, TFunction<void()>> FUnrealMutableResourceProvider::GetR
 		// We just show a warning and move on. This cannot happen during cooks, so it is fine.
 		UE_LOGF(LogMutable, Warning, "Failed to load some source texture data for Referenced Image [%i, %ls]. Some textures may be corrupted.", Id, *Texture->GetName());
 		
-		ResultCallback(CreateDummy());
+		ResultCallback(CreateDummy(), false);
 		return Invoke(TrivialReturn);
 	}
 
-	ResultCallback(Image);
+	ResultCallback(Image, false);
 	return Invoke(TrivialReturn);
 #else // WITH_EDITOR
 
 	// Not supported outside editor yet.
 	UE_LOGF(LogMutable, Warning, "Failed to get Reference Image. Only supported in editor.");
 
-	ResultCallback(CreateDummy());
+	ResultCallback(CreateDummy(), false);
 	return Invoke(TrivialReturn);
 
 #endif
@@ -418,7 +429,7 @@ UE::Mutable::Private::FExtendedImageDesc FUnrealMutableResourceProvider::GetImag
 }
 
 
-TTuple<UE::Tasks::FTask, TFunction<void()>> FUnrealMutableResourceProvider::GetMeshAsync(USkeletalMesh* SkeletalMesh, int32 BaseLODIndex, int32 BaseSectionIndex, int32 LODBias, uint8 ConversionFlags, TFunction<void(UE::Mutable::Private::TManagedPtr<UE::Mutable::Private::FMesh>)>& ResultCallback)
+TTuple<UE::Tasks::FTask, TFunction<void()>> FUnrealMutableResourceProvider::GetMeshAsync(USkeletalMesh* SkeletalMesh, int32 BaseLODIndex, int32 BaseSectionIndex, int32 LODBias, uint8 ConversionFlags, TFunction<void(UE::Mutable::Private::TManagedPtr<UE::Mutable::Private::FMesh>, bool)>& ResultCallback)
 {
 	// Thread: worker
 	MUTABLE_CPUPROFILER_SCOPE(FUnrealMutableImageProvider::GetMeshAsync);
@@ -428,24 +439,16 @@ TTuple<UE::Tasks::FTask, TFunction<void()>> FUnrealMutableResourceProvider::GetM
 		return MakeTuple(UE::Tasks::MakeCompletedTask<void>(), []() -> void {});
 	};
 
-	UE::Mutable::Private::TManagedPtr<UE::Mutable::Private::FMesh> Result = UE::Mutable::Private::MakeManaged<UE::Mutable::Private::FMesh>();
-
 	if (!SkeletalMesh)
 	{
-		ResultCallback(Result);
+		ResultCallback(UE::Mutable::Private::MakeManaged<UE::Mutable::Private::FMesh>(), false);
 		return Invoke(TrivialReturn);
 	}
 	
-	UE::Tasks::FTask ConversionTask = UnrealConversionUtils::ConvertSkeletalMeshFromRuntimeData(SkeletalMesh, BaseLODIndex, BaseSectionIndex, LODBias, ConversionFlags, Result);
+	UE::Tasks::FTask ConversionTask = UnrealConversionUtils::ConvertSkeletalMeshFromRuntimeData(SkeletalMesh, BaseLODIndex, BaseSectionIndex, LODBias, ConversionFlags, ResultCallback);
 
 	return MakeTuple(
-		// Some post-game conversion stuff can happen here in a worker thread
-		UE::Tasks::Launch(TEXT("MutableMeshParameterLoadPostGame"),
-			[ResultCallback, Result]()
-			{
-				ResultCallback(Result);
-			},
-			ConversionTask),
+		ConversionTask,
 
 		// Cleanup code that will be called after the result is received in calling code.
 		[]()
@@ -456,7 +459,7 @@ TTuple<UE::Tasks::FTask, TFunction<void()>> FUnrealMutableResourceProvider::GetM
 
 
 TTuple<UE::Tasks::FTask, TFunction<void()>> FUnrealMutableResourceProvider::GetSkeletalMeshAsync(
-		USkeletalMesh* SkeletalMesh, int32 LODBegin, int32 LODEnd, int32 GeometryLODBegin, int32 GeometryLODEnd, uint8 ConversionFlags, TFunction<void(UE::Mutable::Private::TManagedPtr<UE::Mutable::Private::FSkeletalMesh>)>& ResultCallback)
+		USkeletalMesh* SkeletalMesh, int32 LODBegin, int32 LODEnd, int32 GeometryLODBegin, int32 GeometryLODEnd, uint8 ConversionFlags, TFunction<void(UE::Mutable::Private::TManagedPtr<UE::Mutable::Private::FSkeletalMesh>, bool)>& ResultCallback)
 {
 	using namespace UE::Mutable::Private;
 
@@ -468,33 +471,232 @@ TTuple<UE::Tasks::FTask, TFunction<void()>> FUnrealMutableResourceProvider::GetS
 		return MakeTuple(UE::Tasks::MakeCompletedTask<void>(), []() -> void {});
 	};
 
-	UE::Mutable::Private::TManagedPtr<UE::Mutable::Private::FSkeletalMesh> Result = 
-			UE::Mutable::Private::MakeManaged<UE::Mutable::Private::FSkeletalMesh>();
-
 	if (!SkeletalMesh)
 	{
-		ResultCallback(Result);
+		ResultCallback(MakeManaged<FSkeletalMesh>(), false);
 		return Invoke(TrivialReturn);
 	}
 
 	UE::Tasks::FTask SkeletalMeshTask = UnrealConversionUtils::ConvertSkeletalMeshFromRuntimeData(
-			SkeletalMesh, LODBegin, LODEnd, GeometryLODBegin, GeometryLODEnd, ConversionFlags,  Result);
+		SkeletalMesh, LODBegin, LODEnd, GeometryLODBegin, GeometryLODEnd, ConversionFlags, ResultCallback);
 
 	return MakeTuple(
-		// Some post-game conversion stuff can happen here in a worker thread
-		UE::Tasks::Launch(TEXT("MutableMeshParameterLoadPostGame"),
-		[
-			ResultCallback, 
-			Result
-		]()
-		{
-			ResultCallback(Result);
-		},
-		UE::Tasks::Prerequisites(SkeletalMeshTask)),
+		SkeletalMeshTask,
 
 		// Cleanup code that will be called after the result is received in calling code.
 		[](){}
 	);
+}
+
+TSoftObjectPtr<UObject> FUnrealMutableResourceProvider::GetSoftObject(uint32 Id)
+{
+	if (!ModelResources)
+	{
+		UE_LOGF(LogMutable, Error, "Id to Object path map not available, Object %d not resolved.", Id);
+		return TSoftObjectPtr<UObject>();
+	}
+
+	const TSoftObjectPtr<UObject>* SoftObject = ModelResources->PassthroughObjects.Find(Id);
+
+	if (!SoftObject)
+	{
+		UE_LOGF(LogMutable, Error, "Object with ID %d requested but there is no known path.", Id);
+		return TSoftObjectPtr<UObject>();
+	}
+
+	return *SoftObject;
+}
+
+UE::Tasks::TTask<TStrongObjectPtr<UObject>> FUnrealMutableResourceProvider::LoadSoftObject(const TSoftObjectPtr<UObject>& SoftObject)
+{
+	if (SoftObject.IsNull())
+	{
+		return UE::Tasks::MakeCompletedTask<TStrongObjectPtr<UObject>>();
+	}
+
+	if (UE::Tasks::TTask<TWeakObjectPtr<UObject>>* Load = LoadedObjects.Find(SoftObject))
+	{
+		if (!Load->IsCompleted())
+		{
+			// Still loading, share the load. The object is pinned once it is available.
+			return UE::Tasks::Launch(UE_SOURCE_LOCATION,
+				[WeakLoad = *Load]() mutable -> TStrongObjectPtr<UObject> { return WeakLoad.GetResult().Pin(); },
+				UE::Tasks::Prerequisites(*Load),
+				UE::Tasks::ETaskPriority::Inherit,
+				UE::Tasks::EExtendedTaskPriority::Inline);
+		}
+
+		// Don't block if the GC is passing. In that case, go ahead and load the object again.
+		bool bPinValid = false;
+		TStrongObjectPtr<UObject> PinnedObject = Load->GetResult().TryPin(bPinValid);
+		if (PinnedObject.IsValid())
+		{
+			return UE::Tasks::MakeCompletedTask<TStrongObjectPtr<UObject>>(PinnedObject);
+		}
+
+		if (bPinValid)
+		{
+			// The object has been garbage collected or the load failed, request it again.
+			LoadedObjects.Remove(SoftObject);
+		}
+	}
+
+	// The cache only keeps weak references so it does not extend the lifetime of the objects. Consumers get the
+	// strong reference through the returned task.
+	auto RegisterLoad = [this, &SoftObject](const UE::Tasks::TTask<TStrongObjectPtr<UObject>>& Load)
+	{
+		LoadedObjects.Add(SoftObject, UE::Tasks::Launch(UE_SOURCE_LOCATION,
+			[Load = Load]() mutable -> TWeakObjectPtr<UObject> { return TWeakObjectPtr<UObject>(Load.GetResult().Get()); },
+			UE::Tasks::Prerequisites(Load),
+			UE::Tasks::ETaskPriority::Inherit,
+			UE::Tasks::EExtendedTaskPriority::Inline));
+
+		return Load;
+	};
+
+	// Check if the Object is already loaded.
+	TStrongObjectPtr<UObject> StrongObject;
+	{
+		// Don't block if the GC is passing, in case the GC is passing go ahead and try to load the 
+		// Object anyway.
+		//
+		// TODO: Consider if blocking could be a better strategy. If we don't block, we are allowing
+		// the VM to continue execution, but this object will not be resolved util at least the next 
+		// frame even if already loaded. With blocking, we are potencially stalling the VM and the 
+		// worker thread for the GC time but if the object happens to be loaded then we can continue 
+		// right away and skip the one frame latency. 
+		//
+		// NOTE: This only affects the cases where the GC is passing at the same time this code runs. 
+		FGCScopeTryGuard GCGuard;
+
+		if (GCGuard.LockSucceeded())
+		{
+			StrongObject = TStrongObjectPtr<UObject>(SoftObject.Get());
+		}
+	}
+
+	if (StrongObject.IsValid())
+	{
+#if WITH_EDITOR
+		// Make sure the object is compiled (only for SkeletalMeshes), if not, force the compilation 
+		// to finish in the next GT tick. The same is done for Objects that need a load request, see
+		// below WITH_EDITOR block. 
+		//
+		// Ideally we probably should be polling every frame until the compilation is done and don't block
+		// the GT, but this makes the task management more complicated and for editor builds the hitch
+		// should be tolerable.
+		USkeletalMesh* SkeletalMesh = Cast<USkeletalMesh>(StrongObject.Get());
+		if (SkeletalMesh && SkeletalMesh->IsCompiling())
+		{
+			UE::Tasks::FTaskEvent SkeletalMeshCompilationFinishedEvent{TEXT("SkeletalMeshCompilationFinishedEvent")};
+
+			UCustomizableObjectSystem::GetInstanceChecked()->GetPrivate()->MutableTaskGraph->
+			AddGameThreadTask(TEXT("FinishSkeletalMeshCompilationGameThreadTask"),
+			[
+				SkeletalMesh,
+				SkeletalMeshCompilationFinishedEvent
+			]() mutable
+			{
+				MUTABLE_EDITOR_CPUPROFILER_SCOPE(LoadSoftObject::FinishSkeletalMeshCompilationFastPath)
+				FSkinnedAssetCompilingManager::Get().FinishCompilation({ SkeletalMesh });	
+				SkeletalMeshCompilationFinishedEvent.Trigger();
+			});
+
+			return RegisterLoad(UE::Tasks::Launch(UE_SOURCE_LOCATION,
+				[StrongObject]() -> TStrongObjectPtr<UObject> { return StrongObject; },
+				UE::Tasks::Prerequisites(SkeletalMeshCompilationFinishedEvent),
+				UE::Tasks::ETaskPriority::Inherit,
+				UE::Tasks::EExtendedTaskPriority::Inline));
+		}
+#endif
+		return RegisterLoad(UE::Tasks::MakeCompletedTask<TStrongObjectPtr<UObject>>(StrongObject));
+	}
+
+	TSharedRef<TStrongObjectPtr<UObject>> Result = MakeShared<TStrongObjectPtr<UObject>>();
+
+	UE::Tasks::FTaskEvent LoadCompletedEvent{ TEXT("AssetLoadCompleted") };
+
+	// ReadyMeshEvent mutates when the object needs to wait for compilation, only in editor builds. 
+	UE::Tasks::FTask ReadyMeshEvent = LoadCompletedEvent;
+
+	FMutableTaskGraph& MutableTaskGraph = *UCustomizableObjectSystem::GetInstanceChecked()->GetPrivate()->MutableTaskGraph;
+	MutableTaskGraph.AddGameThreadTask(TEXT("LoadObjectGameThreadTask"),
+		[Result, LoadCompletedEvent, Path = SoftObject.ToSoftObjectPath()]() mutable
+		{
+			if (IsEngineExitRequested())
+			{
+				Result->Reset();
+				LoadCompletedEvent.Trigger();
+				return;
+			}
+
+			const TSharedRef<FMutableStreamableManager>& StreamableManager = 
+					UCustomizableObjectSystem::GetInstanceChecked()->GetPrivate()->StreamableManager;
+
+			TArray<FSoftObjectPath> Paths = {Path};
+
+			TSharedPtr<FStreamableHandle> Handle = StreamableManager->RequestAsyncLoad(
+				MoveTemp(Paths),
+				FStreamableDelegate::CreateLambda(
+				[
+					Path,
+					Result,
+					LoadCompletedEvent
+				]() mutable
+				{
+					*Result = TStrongObjectPtr<UObject>(Path.ResolveObject());
+					LoadCompletedEvent.Trigger();
+				})
+			);
+
+			if (!Handle.IsValid())
+			{
+				LoadCompletedEvent.Trigger();
+				return;
+			}
+			
+			Handle->BindCancelDelegate(FStreamableDelegate::CreateLambda(
+			[
+				Path,
+				LoadCompletedEvent
+			]() mutable
+			{
+				UE_LOGF(LogMutableCore, Warning, "Load request for Object [ %ls ] was cancelled, Object not loaded.", *Path.ToString());
+				LoadCompletedEvent.Trigger();		
+			}));
+		});
+
+	
+#if WITH_EDITOR
+		UE::Tasks::FTaskEvent ObjectCompilationFinishedEvent{ TEXT("ObjectCompilationFinished") };
+
+		ReadyMeshEvent = ObjectCompilationFinishedEvent;
+		MutableTaskGraph.AddGameThreadTask(TEXT("FinishObjectCompilationGameThread"),
+		[
+			Result, 
+			ObjectCompilationFinishedEvent
+		]() mutable
+		{
+			MUTABLE_EDITOR_CPUPROFILER_SCOPE(LoadSoftObject::FinishSkeletalMeshCompilation)
+
+			if (USkeletalMesh* SkeletalMesh = Cast<USkeletalMesh>(Result->Get()))
+			{
+				if (SkeletalMesh->IsCompiling())
+				{
+					FSkinnedAssetCompilingManager::Get().FinishCompilation({ SkeletalMesh });
+				}
+			}
+
+			ObjectCompilationFinishedEvent.Trigger();
+		},
+		{LoadCompletedEvent});
+#endif
+
+	return RegisterLoad(UE::Tasks::Launch(UE_SOURCE_LOCATION,
+		[Result]() -> TStrongObjectPtr<UObject> { return *Result; },
+		UE::Tasks::Prerequisites(ReadyMeshEvent),
+		UE::Tasks::ETaskPriority::Inherit,
+		UE::Tasks::EExtendedTaskPriority::Inline));
 }
 
 #if WITH_EDITOR

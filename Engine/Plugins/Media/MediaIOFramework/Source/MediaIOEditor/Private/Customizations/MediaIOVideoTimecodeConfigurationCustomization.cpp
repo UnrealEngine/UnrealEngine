@@ -1,7 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Customizations/MediaIOVideoTimecodeConfigurationCustomization.h"
 
+#include "Algo/Transform.h"
 #include "DetailWidgetRow.h"
 #include "DetailCategoryBuilder.h"
 #include "DetailLayoutBuilder.h"
@@ -79,6 +81,7 @@ TSharedRef<SWidget> FMediaIOVideoTimecodeConfigurationCustomization::HandleSourc
 	PermutationSelector.Reset();
 
 	SelectedConfiguration = *GetPropertyValueFromPropertyHandle<FMediaIOVideoTimecodeConfiguration>();
+	const bool bHasSavedConfiguration = SelectedConfiguration.IsValid();
 	if (!SelectedConfiguration.IsValid())
 	{
 		TArray<FMediaIOVideoTimecodeConfiguration> MediaConfigurations;
@@ -91,16 +94,79 @@ TSharedRef<SWidget> FMediaIOVideoTimecodeConfigurationCustomization::HandleSourc
 
 	bAutoDetectFormat = IsAutoDetected();
 
-	TArray<FMediaIOVideoTimecodeConfiguration> MediaConfigurations;
-	if (IMediaIOCoreDeviceProvider* DeviceProvider = IMediaIOCoreModule::Get().GetDeviceProvider(DeviceProviderName))
+	IMediaIOCoreDeviceProvider* DeviceProvider = IMediaIOCoreModule::Get().GetDeviceProvider(DeviceProviderName);
+	if (!DeviceProvider)
 	{
-		MediaConfigurations = DeviceProvider->GetTimecodeConfigurations();
+		return SNew(STextBlock)
+			.Text(LOCTEXT("NoConfigurationFound", "No configuration found"));
+	}
+	TArray<FMediaIOVideoTimecodeConfiguration> MediaConfigurations = DeviceProvider->GetTimecodeConfigurations();
+
+	// The listed configurations have a fixed format, so the saved one is looked up with one. Apply saves Auto again if the
+	// Auto box is checked.
+	if (SelectedConfiguration.TimecodeFormat == EMediaIOAutoDetectableTimecodeFormat::Auto)
+	{
+		SelectedConfiguration.TimecodeFormat = EMediaIOAutoDetectableTimecodeFormat::LTC;
+	}
+
+	// The selector finds the saved configuration by device identifier, which some providers do not keep stable. A saved
+	// device that isn't listed, such as one that is offline, gets an entry of its own, so it stays selected until another
+	// is chosen. The selector tells devices apart by identifier, so the entry has one that no listed device has.
+	TArray<FMediaIODevice> ListedDevices;
+	Algo::Transform(MediaConfigurations, ListedDevices, [](const FMediaIOVideoTimecodeConfiguration& InConfiguration) { return InConfiguration.MediaConfiguration.MediaConnection.Device; });
+	FMediaIODevice& SelectedDevice = SelectedConfiguration.MediaConfiguration.MediaConnection.Device;
+	UnlistedDevice.Reset();
+	if (const FMediaIODevice* ListedDevice = DeviceProvider->FindListedDevice(SelectedDevice, ListedDevices))
+	{
+		SelectedDevice = *ListedDevice;
+	}
+	else if (bHasSavedConfiguration)
+	{
+		UnlistedDevice = SelectedDevice;
+		UnlistedDeviceIdentifier = IMediaIOCoreDeviceProvider::GetUnusedDeviceIdentifier(ListedDevices);
+		SelectedDevice.DeviceIdentifier = UnlistedDeviceIdentifier;
+		MediaConfigurations.Add(SelectedConfiguration);
 	}
 
 	if (MediaConfigurations.Num() == 0)
 	{
 		return SNew(STextBlock)
 			.Text(LOCTEXT("NoConfigurationFound", "No configuration found"));
+	}
+
+	// A listed device that isn't listed with the saved settings, such as a mode it no longer has, selects one of its
+	// listings: on the same connection (port, link) if there is one, and with the saved timecode format if there is one.
+	if (!MediaConfigurations.Contains(SelectedConfiguration))
+	{
+		const FMediaIOVideoTimecodeConfiguration SavedConfiguration = SelectedConfiguration;
+		auto FindListedConfiguration = [&MediaConfigurations, &SavedConfiguration](bool bSameConnection, bool bSameFormat)
+		{
+			return MediaConfigurations.FindByPredicate([&SavedConfiguration, bSameConnection, bSameFormat](const FMediaIOVideoTimecodeConfiguration& InConfiguration)
+			{
+				const FMediaIOConnection& Connection = InConfiguration.MediaConfiguration.MediaConnection;
+				const FMediaIOConnection& SavedConnection = SavedConfiguration.MediaConfiguration.MediaConnection;
+				return (bSameConnection ? Connection == SavedConnection : Connection.Device == SavedConnection.Device)
+					&& (!bSameFormat || InConfiguration.TimecodeFormat == SavedConfiguration.TimecodeFormat);
+			});
+		};
+
+		const FMediaIOVideoTimecodeConfiguration* ListedConfiguration = FindListedConfiguration(true, true);
+		if (!ListedConfiguration)
+		{
+			ListedConfiguration = FindListedConfiguration(true, false);
+		}
+		if (!ListedConfiguration)
+		{
+			ListedConfiguration = FindListedConfiguration(false, true);
+		}
+		if (!ListedConfiguration)
+		{
+			ListedConfiguration = FindListedConfiguration(false, false);
+		}
+		if (ListedConfiguration)
+		{
+			SelectedConfiguration = *ListedConfiguration;
+		}
 	}
 
 	auto QuadTypeVisible = [](FName ColumnName, const TArray<FMediaIOVideoTimecodeConfiguration>& UniquePermutationsForThisColumn)
@@ -141,6 +207,25 @@ TSharedRef<SWidget> FMediaIOVideoTimecodeConfigurationCustomization::HandleSourc
 		.PermutationsSource(MoveTemp(MediaConfigurations))
 		.SelectedPermutation(SelectedConfiguration)
 		.OnGetExtensions_Lambda(GetExtensions)
+		.OnGetItemTooltip_Lambda([ProviderName = DeviceProviderName, bHasUnlistedDevice = UnlistedDevice.IsSet(), UnlistedIdentifier = UnlistedDeviceIdentifier](FName InColumnName, const FMediaIOVideoTimecodeConfiguration& InItem)
+		{
+			if (InColumnName != FMediaIOPermutationsSelectorBuilder::NAME_DeviceIdentifier)
+			{
+				return FText::GetEmpty();
+			}
+			const FMediaIODevice& Device = InItem.MediaConfiguration.MediaConnection.Device;
+			if (bHasUnlistedDevice && Device.DeviceIdentifier == UnlistedIdentifier)
+			{
+				return FText::Format(LOCTEXT("UnlistedDeviceTooltip", "{0} isn't available now. It stays selected until you choose another device."), FText::FromName(Device.DeviceName));
+			}
+			// Looked up again, since the provider can go away while the menu is open.
+			const IMediaIOCoreDeviceProvider* Provider = IMediaIOCoreModule::Get().GetDeviceProvider(ProviderName);
+			return Provider ? Provider->GetDeviceTooltip(Device) : FText::GetEmpty();
+		})
+		.IsItemDimmed_Lambda([bHasUnlistedDevice = UnlistedDevice.IsSet(), UnlistedIdentifier = UnlistedDeviceIdentifier](FName InColumnName, const FMediaIOVideoTimecodeConfiguration& InItem)
+		{
+			return bHasUnlistedDevice && InColumnName == FMediaIOPermutationsSelectorBuilder::NAME_DeviceIdentifier && InItem.MediaConfiguration.MediaConnection.Device.DeviceIdentifier == UnlistedIdentifier;
+		})
 		.OnSelectionChanged(this, &FMediaIOVideoTimecodeConfigurationCustomization::OnSelectionChanged)
 		.OnButtonClicked(this, &FMediaIOVideoTimecodeConfigurationCustomization::OnButtonClicked)
 		+ TSelection::Column(FMediaIOPermutationsSelectorBuilder::NAME_DeviceIdentifier)
@@ -172,23 +257,26 @@ TSharedRef<SWidget> FMediaIOVideoTimecodeConfigurationCustomization::HandleSourc
 
 void FMediaIOVideoTimecodeConfigurationCustomization::OnSelectionChanged(FMediaIOVideoTimecodeConfiguration SelectedItem)
 {
+	// Keeps the selected format; Apply sets Auto if the Auto box is checked then.
 	SelectedConfiguration = SelectedItem;
-
-	if (IsAutoDetected())
-	{
-		SelectedConfiguration.TimecodeFormat = EMediaIOAutoDetectableTimecodeFormat::Auto;
-	}
-	else
-	{
-		if (SelectedConfiguration.TimecodeFormat == EMediaIOAutoDetectableTimecodeFormat::Auto)
-		{
-			SelectedConfiguration.TimecodeFormat = EMediaIOAutoDetectableTimecodeFormat::LTC;
-		}
-	}
 }
 
 FReply FMediaIOVideoTimecodeConfigurationCustomization::OnButtonClicked()
 {
+	if (UnlistedDevice.IsSet() && SelectedConfiguration.MediaConfiguration.MediaConnection.Device.DeviceIdentifier == UnlistedDeviceIdentifier)
+	{
+		SelectedConfiguration.MediaConfiguration.MediaConnection.Device = UnlistedDevice.GetValue();
+	}
+
+	if (bAutoDetectFormat)
+	{
+		SelectedConfiguration.TimecodeFormat = EMediaIOAutoDetectableTimecodeFormat::Auto;
+	}
+	else if (SelectedConfiguration.TimecodeFormat == EMediaIOAutoDetectableTimecodeFormat::Auto)
+	{
+		SelectedConfiguration.TimecodeFormat = EMediaIOAutoDetectableTimecodeFormat::LTC;
+	}
+
 	AssignValue(SelectedConfiguration);
 	// Make sure to overwrite what was in the config since the auto value is determined by the timecode provider and not the generated configs.
 	SetIsAutoDetected(bAutoDetectFormat);

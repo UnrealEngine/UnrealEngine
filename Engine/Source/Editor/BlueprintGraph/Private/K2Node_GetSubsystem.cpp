@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "K2Node_GetSubsystem.h"
 
@@ -348,6 +349,15 @@ FText UK2Node_GetSubsystem::GetTooltipText() const
 	return NSLOCTEXT("K2Node", "GetSubsystem_InvalidSubsystemTypeTooltip", "Invalid Subsystem Type");
 }
 
+bool UK2Node_GetSubsystem::CanGetSubsystem(const UClass* SubsystemClass) const
+{
+	return SubsystemClass
+		&& (SubsystemClass->IsChildOf<UGameInstanceSubsystem>()
+			|| SubsystemClass->IsChildOf<UWorldSubsystem>()
+			|| SubsystemClass->IsChildOf<ULocalPlayerSubsystem>()
+			|| SubsystemClass->IsChildOf<UAudioEngineSubsystem>());
+}
+
 UEdGraphPin* UK2Node_GetSubsystem::GetWorldContextPin() const
 {
 	UEdGraphPin* Pin = FindPin(SubsystemWorldContextPinName);
@@ -426,7 +436,7 @@ void UK2Node_GetSubsystemFromPC::ExpandNode(class FKismetCompilerContext& Compil
 
 	// Choose appropriate underlying Getter
 	FName Get_FunctionName;
-	if (CustomClass->IsChildOf<ULocalPlayerSubsystem>())
+	if (CanGetSubsystem(CustomClass))
 	{
 		Get_FunctionName = GET_FUNCTION_NAME_CHECKED(USubsystemBlueprintLibrary, GetLocalPlayerSubSystemFromPlayerController);
 	}
@@ -510,6 +520,11 @@ FText UK2Node_GetSubsystemFromPC::GetMenuCategory() const
 	return NSLOCTEXT("K2Node", "GetSubsystemFromPC_MenuCategory", "PlayerController|LocalPlayer Subsystems");
 }
 
+bool UK2Node_GetSubsystemFromPC::CanGetSubsystem(const UClass* SubsystemClass) const
+{
+	return SubsystemClass && SubsystemClass->IsChildOf<ULocalPlayerSubsystem>();
+}
+
 FText UK2Node_GetSubsystemFromPC::GetTooltipText() const
 {
 	if (CustomClass)
@@ -571,7 +586,7 @@ void UK2Node_GetEngineSubsystem::ExpandNode(class FKismetCompilerContext& Compil
 
 	// Choose appropriate underlying Getter
 	FName Get_FunctionName;
-	if (CustomClass->IsChildOf<UEngineSubsystem>())
+	if (CanGetSubsystem(CustomClass))
 	{
 		Get_FunctionName = GET_FUNCTION_NAME_CHECKED(USubsystemBlueprintLibrary, GetEngineSubsystem);
 	}
@@ -648,6 +663,11 @@ FText UK2Node_GetEngineSubsystem::GetMenuCategory() const
 	return NSLOCTEXT("K2Node", "GetEngineSubsystem_MenuCategory", "Engine Subsystems");
 }
 
+bool UK2Node_GetEngineSubsystem::CanGetSubsystem(const UClass* SubsystemClass) const
+{
+	return SubsystemClass && SubsystemClass->IsChildOf<UEngineSubsystem>();
+}
+
 FText UK2Node_GetEngineSubsystem::GetTooltipText() const
 {
 	if (CustomClass)
@@ -698,7 +718,7 @@ void UK2Node_GetEditorSubsystem::ExpandNode(class FKismetCompilerContext& Compil
 
 	// Choose appropriate underlying Getter
 	FName Get_FunctionName;
-	if (CustomClass->IsChildOf<UEditorSubsystem>())
+	if (CanGetSubsystem(CustomClass))
 	{
 		Get_FunctionName = GET_FUNCTION_NAME_CHECKED(UEditorSubsystemBlueprintLibrary, GetEditorSubsystem);
 	}
@@ -773,6 +793,11 @@ void UK2Node_GetEditorSubsystem::GetMenuActions(FBlueprintActionDatabaseRegistra
 FText UK2Node_GetEditorSubsystem::GetMenuCategory() const
 {
 	return NSLOCTEXT("K2Node", "GetEditorSubsystem_MenuCategory", "Editor Subsystems");
+}
+
+bool UK2Node_GetEditorSubsystem::CanGetSubsystem(const UClass* SubsystemClass) const
+{
+	return SubsystemClass && SubsystemClass->IsChildOf<UEditorSubsystem>();
 }
 
 FText UK2Node_GetEditorSubsystem::GetTooltipText() const

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "DeformerGraphDataInterfaceSkeletonWithQuats.h"
 #include "ComputeFramework/ComputeKernelPermutationVector.h"
@@ -102,7 +103,7 @@ TCHAR const* UDeformerGraphSkeletonWithWeightedQuatsDataInterface::GetShaderVirt
 
 void UDeformerGraphSkeletonWithWeightedQuatsDataInterface::GetShaderHash(FString& InOutKey) const
 {
-	GetShaderFileHash(TemplateFilePath, EShaderPlatform::SP_PCD3D_SM5).AppendString(InOutKey);
+	GetShaderFileHashPlatformInvariant(TemplateFilePath).AppendString(InOutKey);
 }
 
 void UDeformerGraphSkeletonWithWeightedQuatsDataInterface::GetHLSL(FString& OutHLSL, FString const& InDataInterfaceName) const
@@ -138,7 +139,6 @@ namespace UE::MLDeformer
 			SceneInterface = SkinnedMeshComponent->GetScene();
 			ComponentId = SkinnedMeshComponent->GetPrimitiveSceneId();
 		}
-		BoneRevisionNumber = SkinnedMeshComponent != nullptr ? SkinnedMeshComponent->GetBoneTransformRevisionNumber() : 0;
 	}
 
 	bool FDeformerGraphSkeletonWithWeightedQuatsDataProviderProxy::IsValid(FValidationData const& InValidationData) const

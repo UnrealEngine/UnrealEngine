@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 #include "RandomizeColumn.h"
 #include "ChooserIndexArray.h"
 #include "ChooserPropertyAccess.h"
@@ -108,7 +109,7 @@ void FRandomizeColumn::Filter(FChooserEvaluationContext& Context, const FChooser
 			}
 
 			// pick a random float from 0-total weight
-			const float RandomNumber = Context.RandomStream ? Context.RandomStream->RandRange(0.f, TotalWeight) : FMath::FRandRange(0.0f, TotalWeight);
+			const float RandomNumber = Context.RandomStream ? Context.RandomStream->FRandRange(0.f, TotalWeight) : FMath::FRandRange(0.0f, TotalWeight);
 			float Weight = 0;
 
 			// add up the weights again, and select the index where our sum clears the random float
@@ -160,7 +161,7 @@ void FRandomizeColumn::Filter(FChooserEvaluationContext& Context, const FChooser
 			}
 
 			// pick a random float from 0-total weight
-			const float RandomNumber = Context.RandomStream ? Context.RandomStream->RandRange(0.f, TotalWeight) : FMath::FRandRange(0.0f, TotalWeight);
+			const float RandomNumber = Context.RandomStream ? Context.RandomStream->FRandRange(0.f, TotalWeight) : FMath::FRandRange(0.0f, TotalWeight);
 			float Weight = 0;
 
 			// add up the weights again, and select the index where our sum clears the random float

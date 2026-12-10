@@ -1,4 +1,5 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 #pragma once
 
 #include "Graph/MovieGraphNamedResolution.h"
@@ -123,6 +124,12 @@ protected:
 
 	/** Weak ptr to the handle of the struct which owns this customization */
 	TWeakPtr<IPropertyHandle> StructPropertyHandle;
+
+	/** Disables the resolution widgets while the owning OutputResolution pin is connected (value comes from the connection). */
+	TAttribute<bool> ConnectedPinRowEnabledAttribute;
+
+	/** Collapses the resolution child rows while the owning OutputResolution pin is connected (value comes from the connection). */
+	TAttribute<EVisibility> ConnectedPinRowVisibilityAttribute;
 
 	/** Handle to the "Resolution.X" property on the edited object. */
 	TSharedPtr<IPropertyHandle> ResolutionXPropertyHandle;

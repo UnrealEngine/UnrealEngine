@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Selection/GeometrySelectionManager.h"
 #include "CoreGlobals.h" // for GIsTransacting
@@ -10,19 +11,10 @@
 #include "InteractiveToolManager.h"
 #include "ToolContextInterfaces.h"
 #include "ToolDataVisualizer.h"
-#include "ToolSetupUtil.h"
-#include "Drawing/PreviewGeometryActor.h"
-#include "Materials/MaterialInstanceDynamic.h"
 #include "Selections/GeometrySelectionUtil.h"
 #include "Util/ColorConstants.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(GeometrySelectionManager)
-
-static TAutoConsoleVariable<int32> CVarGeometrySelectionManager_FullSelectionHoverHighlights(
-	TEXT("modeling.Selection.FullHoverHighlights"),
-	1,
-	TEXT("Use full selection hover highlights instead of simplified highlights")
-);
 
 
 
@@ -36,9 +28,8 @@ void UGeometrySelectionManager::Initialize( UInteractiveToolsContext* ToolsConte
 {
 	ToolsContext = ToolsContextIn;
 	TransactionsAPI = TransactionsAPIIn;
-	PreviewGeometry = NewObject<UPreviewGeometry>(this);
 
-	OnSelectionModified.AddUObject(this, &UGeometrySelectionManager::UpdateSoftSelectionOnSelectionModified);
+	OnSelectionModified.AddUObject(this, &UGeometrySelectionManager::HandleSelectionModified);
 }
 
 void UGeometrySelectionManager::RegisterSelectorFactory(TUniquePtr<IGeometrySelectorFactory> Factory)
@@ -60,8 +51,6 @@ void UGeometrySelectionManager::Shutdown()
 	ToolsContext = nullptr;
 	TransactionsAPI = nullptr;
 
-	DisconnectPreviewGeometry();
-
 	for (TSharedPtr<FGeometrySelectionTarget> Target : ActiveTargetReferences)
 	{
 		SleepOrShutdownTarget(Target, false);
@@ -70,7 +59,6 @@ void UGeometrySelectionManager::Shutdown()
 	ResetTargetCache();
 	ActiveTargetReferences.Reset();
 	ActiveTargetMap.Reset();
-	UpdateSelectionRenderCacheOnTargetChange();
 }
 
 bool UGeometrySelectionManager::HasBeenShutDown() const
@@ -91,37 +79,10 @@ public:
 	/** Makes the change to the object */
 	virtual void Apply(UObject* Object) override
 	{
-		// do the (default) red selectable lines/verts need to be rebuilt?
-		// - ex: when moving from object mode to tri/vert/edge mode, or moving between vert and edge/face mode,
-		//		 or between triangle and polygroup topology
-		bool bRebuildSelectable = false;
-
 		UGeometrySelectionManager* GeoSelectionManager = CastChecked<UGeometrySelectionManager>(Object);
-
-		// removes existing Line/Point/Triangle Sets when moving between vertex and face/edge modes during redo
-		if (
-			(((ToElementType == EGeometryElementType::Vertex) && (FromElementType == EGeometryElementType::Edge || FromElementType == EGeometryElementType::Face))
-			|| ((ToElementType == EGeometryElementType::Edge || ToElementType == EGeometryElementType::Face) && (FromElementType == EGeometryElementType::Vertex)))
-			&& (ToTopologyMode != UGeometrySelectionManager::EMeshTopologyMode::None)
-		)
-		{
-			GeoSelectionManager->RemoveAllSets();
-			bRebuildSelectable = true;
-		}
 
 		if (FromTopologyMode != ToTopologyMode)
 		{
-			// when changing to Object mode, lines or verts need to be cleared
-			if (ToTopologyMode == UGeometrySelectionManager::EMeshTopologyMode::None)
-			{
-				GeoSelectionManager->RemoveAllSets();
-			}
-			// in all other cases of changing topology modes, the lines/verts need to be rebuilt
-			// uses a flag to preserve order of Removing Sets->Setting Element Type/Topo Mode -> Rebuild (when applicable for each step)
-			else
-			{
-				bRebuildSelectable = true;
-			}
 			GeoSelectionManager->SetMeshTopologyModeInternal(ToTopologyMode);
 		}
 		
@@ -129,62 +90,21 @@ public:
 		{
 			GeoSelectionManager->SetSelectionElementTypeInternal(ToElementType);
 		}
-
-		// if applicable, rebuilds lines/verts
-		if (bRebuildSelectable)
-		{
-			GeoSelectionManager->RebuildSelectable();
-		}
-				
 	}
 
 	/** Reverts change to the object */
 	virtual void Revert(UObject* Object) override
 	{
-		// do the (default) red selectable lines/verts need to be rebuilt?
-		// - ex: when moving from object mode to tri/vert/edge mode, or moving between vert and edge/face mode
-		//		 or between triangle and polygroup topology
-		bool bRebuildSelectable = false;
-
 		UGeometrySelectionManager* GeoSelectionManager = CastChecked<UGeometrySelectionManager>(Object);
-
-		// removes existing Line/Point/Triangle Sets when moving between vertex and face/edge modes during undo
-		if (
-			(((ToElementType == EGeometryElementType::Vertex) && (FromElementType == EGeometryElementType::Edge || FromElementType == EGeometryElementType::Face))
-			|| ((ToElementType == EGeometryElementType::Edge || ToElementType == EGeometryElementType::Face) && (FromElementType == EGeometryElementType::Vertex)))
-			&& (FromTopologyMode != UGeometrySelectionManager::EMeshTopologyMode::None)
-		)
-		{
-			GeoSelectionManager->RemoveAllSets();
-			bRebuildSelectable = true;
-			
-		}
 
 		if (FromTopologyMode != ToTopologyMode)
 		{
-			// when changing to Object mode, lines or verts need to be cleared
-			if (FromTopologyMode == UGeometrySelectionManager::EMeshTopologyMode::None)
-			{
-				GeoSelectionManager->RemoveAllSets();
-			}
-			// in all other cases of changing topology modes, the lines/verts need to be rebuilt
-			// uses a flag to preserve order of Removing Sets->Setting Element Type/Topo Mode -> Rebuild (when applicable for each step)
-			else
-			{
-				bRebuildSelectable = true;
-			}
 			GeoSelectionManager->SetMeshTopologyModeInternal(FromTopologyMode);
 		}
 		
 		if (FromElementType != ToElementType)
 		{
 			GeoSelectionManager->SetSelectionElementTypeInternal(FromElementType);
-		}
-
-		// if applicable, rebuilds lines/verts
-		if (bRebuildSelectable)
-		{
-			GeoSelectionManager->RebuildSelectable();
 		}
 	}
 
@@ -213,9 +133,9 @@ void UGeometrySelectionManager::SetSelectionElementTypeInternal(EGeometryElement
 			Target->SelectionEditor->UpdateQueryConfig(GetCurrentSelectionQueryConfig(), bEnableTopologyFilter);
 		}
 
-		constexpr bool bMarkSelectableDirty = true;
-		MarkRenderCachesDirty(bMarkSelectableDirty);
-		ClearActivePreview();
+		ResetClickedElements();
+		MarkVisualizerDirty(EGeometrySelectionVisualizerDirtyFlags::All);
+		ClearSelectionPreview();
 	}
 }
 
@@ -262,8 +182,9 @@ void UGeometrySelectionManager::SetMeshTopologyModeInternal(EMeshTopologyMode Ne
 			Target->SelectionEditor->UpdateQueryConfig(GetCurrentSelectionQueryConfig(), bEnableTopologyFilter);
 		}
 
-		MarkRenderCachesDirty();
-		ClearActivePreview();
+		ResetClickedElements();
+		MarkVisualizerDirty(EGeometrySelectionVisualizerDirtyFlags::All);
+		ClearSelectionPreview();
 	}
 }
 
@@ -294,16 +215,8 @@ void UGeometrySelectionManager::SetMeshTopologyMode(EMeshTopologyMode NewTopolog
 	}
 }
 
-void UGeometrySelectionManager::RebuildSelectable() const
-{
-	for (int32 k = 0; k < ActiveTargetReferences.Num(); ++k)
-	{
-		CreateOrUpdateAllSets(CachedSelectableRenderElements[k], UnselectedParams);
-	}
-}
-
 PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
-void UGeometrySelectionManager::UpdateSoftSelectionOnSelectionModified()
+void UGeometrySelectionManager::HandleSelectionModified()
 {
 	if (!HasActiveTargets())
 	{
@@ -319,7 +232,8 @@ void UGeometrySelectionManager::UpdateSoftSelectionOnSelectionModified()
 	SoftSelectionConfig.DistanceMode = SoftSelectionDistanceMode;
 	Target->Selector->UpdateSoftSelection(Target->Selection, SoftSelectionConfig);
 	
-	MarkRenderCachesDirty(false);
+	// the hover preview is presented relative to the selection, so it restates when the selection does
+	MarkVisualizerDirty(EGeometrySelectionVisualizerDirtyFlags::Selection | EGeometrySelectionVisualizerDirtyFlags::Hover | EGeometrySelectionVisualizerDirtyFlags::SoftSelection);
 }
 PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 
@@ -344,24 +258,6 @@ void UGeometrySelectionManager::SetMeshSelectionTypeAndMode(EGeometryElementType
 
 		ClearSelection();
 
-		// clear preview geometry sets when in Object selection mode
-		if (NewTopologyMode == EMeshTopologyMode::None && PreviewGeometry)
-		{
-			RemoveAllSets();
-		}
-
-		// removes existing Line/Point/Triangle Sets when moving between vertex and face/edge modes
-		bool bRebuildSelectable = false;
-		if (
-			(((NewElementType == EGeometryElementType::Vertex) && (SelectionElementType == EGeometryElementType::Edge || SelectionElementType == EGeometryElementType::Face))
-			|| ((NewElementType == EGeometryElementType::Edge || NewElementType == EGeometryElementType::Face) && (SelectionElementType == EGeometryElementType::Vertex)))
-			&& (NewTopologyMode != EMeshTopologyMode::None)
-		) // ensure lines not rebuilt when changing to object mode
-		{
-			RemoveAllSets();
-			bRebuildSelectable = true;
-		}
-
 		GetTransactionsAPI()->BeginUndoTransaction(LOCTEXT("ChangeElementMethod", "Change Selection Method"));
 
 		// We have to undo/redo the change to the selection type because if we want to 'undo' this later and restore
@@ -376,11 +272,6 @@ void UGeometrySelectionManager::SetMeshSelectionTypeAndMode(EGeometryElementType
 
 		SetSelectionElementTypeInternal(NewElementType);
 		SetMeshTopologyModeInternal(NewTopologyMode);
-
-		if (bRebuildSelectable)
-		{
-			RebuildSelectable();
-		}
 
 		if (bHasSelection && bConvertSelection && ensure(ActiveTargetReferences.Num() == OldTypeSelections.Num()))
 		{
@@ -427,7 +318,7 @@ FGeometrySelectionHitQueryConfig UGeometrySelectionManager::GetCurrentSelectionQ
 	FGeometrySelectionHitQueryConfig HitQueryConfig;
 	HitQueryConfig.TopologyType = GetSelectionTopologyType();
 	HitQueryConfig.ElementType = GetSelectionElementType();
-	HitQueryConfig.bOnlyVisible = true;
+	HitQueryConfig.bOnlyVisible = !GetIncludeOccluded();
 	HitQueryConfig.bHitBackFaces = GetHitBackFaces();
 	return HitQueryConfig;
 }
@@ -440,6 +331,22 @@ void UGeometrySelectionManager::SetHitBackFaces(const bool bInHitBackFaces)
 	{
 		FGeometrySelectionHitQueryConfig TargetQueryConfig = Target->SelectionEditor->GetQueryConfig();
 		TargetQueryConfig.bHitBackFaces = bHitBackFaces;
+		Target->SelectionEditor->UpdateQueryConfig(TargetQueryConfig, Target->SelectionEditor->GetIsTopologyIDFilteringEnabled());
+	}
+
+	if (IGeometrySelectionVisualizer* Visualizer = ActiveVisualizer.GetInterface())
+	{
+		Visualizer->SetShowBackFaces(bHitBackFaces);
+	}
+}
+
+void UGeometrySelectionManager::SetIncludeOccluded(const bool bInIncludeOccluded)
+{
+	bIncludeOccluded = bInIncludeOccluded;
+	for (const TSharedPtr<FGeometrySelectionTarget>& Target : ActiveTargetReferences)
+	{
+		FGeometrySelectionHitQueryConfig TargetQueryConfig = Target->SelectionEditor->GetQueryConfig();
+		TargetQueryConfig.bOnlyVisible = !bIncludeOccluded;
 		Target->SelectionEditor->UpdateQueryConfig(TargetQueryConfig, Target->SelectionEditor->GetIsTopologyIDFilteringEnabled());
 	}
 }
@@ -461,7 +368,8 @@ void UGeometrySelectionManager::UpdateSoftSelectionOnConfigModified(bool bRecomp
 	Config.DistanceMode = SoftSelectionDistanceMode;
 	Target->Selector->UpdateSoftSelection(Target->Selection, Config);
 
-	MarkRenderCachesDirty(false);
+	// the hover preview is presented relative to the selection, so it restates when the selection does
+	MarkVisualizerDirty(EGeometrySelectionVisualizerDirtyFlags::Selection | EGeometrySelectionVisualizerDirtyFlags::Hover | EGeometrySelectionVisualizerDirtyFlags::SoftSelection);
 }
 PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 
@@ -618,8 +526,7 @@ void UGeometrySelectionManager::ClearActiveTargets()
 
 	ActiveTargetReferences.Reset();
 	ActiveTargetMap.Reset();
-
-	UpdateSelectionRenderCacheOnTargetChange();
+	ResetClickedElements();
 
 	OnSelectionModified.Broadcast();
 }
@@ -654,11 +561,12 @@ bool UGeometrySelectionManager::AddActiveTarget(FGeometryIdentifier TargetIdenti
 
 	ActiveTargetMap.Add(TargetIdentifier, SelectionTarget);
 	ActiveTargetReferences.Add(SelectionTarget);
+	ResetClickedElements();
 	
 	SelectionTarget->OnGeometryModifiedHandle = 
 		SelectionTarget->Selector->GetOnGeometryModifed().AddUObject(this, &UGeometrySelectionManager::OnTargetGeometryModified);
 
-	UpdateSelectionRenderCacheOnTargetChange();
+	CreateVisualizerForTarget();
 
 	return true;
 }
@@ -795,6 +703,11 @@ void UGeometrySelectionManager::SetTargetsOnUndoRedo(TArray<FGeometryIdentifier>
 
 void UGeometrySelectionManager::SleepOrShutdownTarget(TSharedPtr<FGeometrySelectionTarget> Target, bool bForceShutdown)
 {
+	if (HasActiveTargets() && ActiveTargetReferences[0] == Target)
+	{
+		DestroyActiveVisualizer();
+	}
+
 	if (Target->Selector->SupportsSleep() && bForceShutdown == false)
 	{
 		if (Target->Selector->Sleep())
@@ -865,12 +778,6 @@ TSharedPtr<UGeometrySelectionManager::FGeometrySelectionTarget> UGeometrySelecti
 		TargetCache.Add(TargetIdentifier, SelectionTarget);
 	}
 	
-	SelectionTarget->Selector->GetOnSelectableElementsChanged().AddWeakLambda(this, [this]()
-	{
-		RenderCachesDirtyFlags |= EEnumerateRenderCachesDirtyFlags::UnselectedCachesDirty;
-		RebuildSelectableRenderCache();
-	});
-	
 	return SelectionTarget;
 }
 
@@ -892,14 +799,25 @@ bool UGeometrySelectionManager::RayHitTest(
 	const FRay3d& WorldRay,
 	FInputRayHit& HitResultOut )
 {
+	return RayHitTest(FInputDeviceRay(WorldRay), HitResultOut);
+}
+
+
+bool UGeometrySelectionManager::RayHitTest(
+	const FInputDeviceRay& DeviceRay,
+	FInputRayHit& HitResultOut )
+{
 	HitResultOut = FInputRayHit();
 	if (ActiveTargetReferences.Num() == 0)
 	{
 		return false;
 	}
 
-	IGeometrySelector::FWorldRayQueryInfo RayQueryInfo;
-	RayQueryInfo.WorldRay = WorldRay;
+	IGeometrySelector::FInputDeviceRayQueryInfo RayQueryInfo;
+	RayQueryInfo.DeviceRay = DeviceRay;
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	RayQueryInfo.WorldRay = DeviceRay.WorldRay;
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	IToolsContextQueriesAPI* QueryAPI = this->ToolsContext->ToolManager->GetContextQueriesAPI();
 	QueryAPI->GetCurrentViewState(RayQueryInfo.CameraState);
 
@@ -969,13 +887,22 @@ void UGeometrySelectionManager::ClearSelection(bool bSaveSelectionBeforeClear)
 		GetTransactionsAPI()->EndUndoTransaction();
 	}
 
-	MarkRenderCachesDirty(false);
 	OnSelectionModified.Broadcast();
 }
 
 
 void UGeometrySelectionManager::UpdateSelectionViaRaycast(
 	const FRay3d& WorldRay,
+	const FGeometrySelectionUpdateConfig& UpdateConfig,
+	FGeometrySelectionUpdateResult& ResultOut
+)
+{
+	UpdateSelectionViaRaycast(FInputDeviceRay(WorldRay), UpdateConfig, ResultOut);
+}
+
+
+void UGeometrySelectionManager::UpdateSelectionViaRaycast(
+	const FInputDeviceRay& DeviceRay,
 	const FGeometrySelectionUpdateConfig& UpdateConfig,
 	FGeometrySelectionUpdateResult& ResultOut
 )
@@ -990,8 +917,11 @@ void UGeometrySelectionManager::UpdateSelectionViaRaycast(
 	// currently only going to support one object, not sure how to support more yet...
 	FGeometrySelectionTarget* Target = ActiveTargetReferences[0].Get();
 
-	IGeometrySelector::FWorldRayQueryInfo RayQueryInfo;
-	RayQueryInfo.WorldRay = WorldRay;
+	IGeometrySelector::FInputDeviceRayQueryInfo RayQueryInfo;
+	RayQueryInfo.DeviceRay = DeviceRay;
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	RayQueryInfo.WorldRay = DeviceRay.WorldRay;
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	IToolsContextQueriesAPI* QueryAPI = this->ToolsContext->ToolManager->GetContextQueriesAPI();
 	QueryAPI->GetCurrentViewState(RayQueryInfo.CameraState);
 
@@ -1009,12 +939,159 @@ void UGeometrySelectionManager::UpdateSelectionViaRaycast(
 		GetTransactionsAPI()->AppendChange(this, MoveTemp(DeltaChange), LOCTEXT("UpdateSelectionViaRaycast", "Change Selection"));
 		GetTransactionsAPI()->EndUndoTransaction();
 
-		MarkRenderCachesDirty(false);
 		OnSelectionModified.Broadcast();
 	}
 	else if (ResultOut.bSelectionMissed && UpdateConfig.ChangeType == EGeometrySelectionChangeType::Replace)
 	{
 		ClearSelection();
+	}
+
+	TrackClickedElement(*Target, UpdateConfig, ResultOut);
+}
+
+void UGeometrySelectionManager::UpdateSelectionViaIslandRaycast(
+	const FInputDeviceRay& DeviceRay,
+	const FGeometrySelectionUpdateConfig& UpdateConfig,
+	FGeometrySelectionUpdateResult& ResultOut
+)
+{
+	ResultOut.bSelectionModified = false;
+
+	if (ActiveTargetReferences.Num() == 0)
+	{
+		return;
+	}
+
+	FGeometrySelectionTarget* Target = ActiveTargetReferences[0].Get();
+
+	IGeometrySelector::FInputDeviceRayQueryInfo RayQueryInfo;
+	RayQueryInfo.DeviceRay = DeviceRay;
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	RayQueryInfo.WorldRay = DeviceRay.WorldRay;
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	IToolsContextQueriesAPI* QueryAPI = this->ToolsContext->ToolManager->GetContextQueriesAPI();
+	QueryAPI->GetCurrentViewState(RayQueryInfo.CameraState);
+
+	// Pick into an empty selection, so the pick finds the element under the cursor instead of cycling away from the selected one
+	FGeometrySelection PickedSelection;
+	PickedSelection.InitializeTypes(Target->Selection);
+	FGeometrySelectionEditor PickedSelectionEditor;
+	PickedSelectionEditor.Initialize(&PickedSelection, Target->SelectionEditor->GetQueryConfig(), Target->SelectionEditor->GetIsTopologyIDFilteringEnabled());
+	FGeometrySelectionUpdateConfig PickConfig;
+	PickConfig.ChangeType = EGeometrySelectionChangeType::Add;
+	FGeometrySelectionUpdateResult PickResult;
+	Target->Selector->UpdateSelectionViaRaycast(RayQueryInfo, PickedSelectionEditor, PickConfig, PickResult);
+	ResultOut.bSelectionMissed = PickedSelection.IsEmpty();
+	if (ResultOut.bSelectionMissed)
+	{
+		return;
+	}
+
+	FGeometrySelection IslandSelection;
+	IslandSelection.InitializeTypes(Target->Selection);
+	Target->Selector->InitializeSelectionFromPredicate(IslandSelection, [](FGeoSelectionID) { return true; },
+		IGeometrySelector::EInitializeSelectionMode::Connected, &PickedSelection);
+
+	ResultOut.bSelectionModified = UpdateSelectionWithNewElements(
+		Target->SelectionEditor.Get(), UpdateConfig.ChangeType, IslandSelection.Selection.Array(), &ResultOut.SelectionDelta);
+	if (ResultOut.bSelectionModified)
+	{
+		TUniquePtr<FGeometrySelectionDeltaChange> DeltaChange = MakeUnique<FGeometrySelectionDeltaChange>();
+		DeltaChange->Identifier = Target->TargetIdentifier;
+		DeltaChange->Delta = ResultOut.SelectionDelta;
+
+		GetTransactionsAPI()->BeginUndoTransaction(LOCTEXT("UpdateSelectionViaIslandRaycast", "Select Island"));
+		GetTransactionsAPI()->AppendChange(this, MoveTemp(DeltaChange), LOCTEXT("UpdateSelectionViaIslandRaycast", "Select Island"));
+		GetTransactionsAPI()->EndUndoTransaction();
+
+		OnSelectionModified.Broadcast();
+	}
+}
+
+void UGeometrySelectionManager::TrackClickedElement(
+	const FGeometrySelectionTarget& InTarget,
+	const FGeometrySelectionUpdateConfig& InUpdateConfig,
+	const FGeometrySelectionUpdateResult& InResult)
+{
+	// The selector does not report the picked elements, so tell them from the selection change: a Replace click leaves exactly
+	// the picked elements selected and an Add click adds the picked elements that were not selected yet
+	TArray<uint64> ClickedElements;
+	if (InResult.bSelectionMissed == false)
+	{
+		if (InUpdateConfig.ChangeType == EGeometrySelectionChangeType::Replace)
+		{
+			ClickedElements = InTarget.Selection.Selection.Array();
+		}
+		else if (InUpdateConfig.ChangeType == EGeometrySelectionChangeType::Add)
+		{
+			// An Add click on an already selected element leaves no trace of which element it hit
+			if (InResult.SelectionDelta.Added.IsEmpty())
+			{
+				bLastClickedElementUnknown = true;
+				return;
+			}
+			ClickedElements = InResult.SelectionDelta.Added;
+		}
+	}
+	bLastClickedElementUnknown = false;
+
+	// Clicking the last clicked element again keeps the two remembered elements distinct.
+	// An interior triangle edge is picked as both of its tri-edge IDs, which name the same edge.
+	if (LastClickedElement.IsSet() && ClickedElements.Contains(LastClickedElement.GetValue()))
+	{
+		return;
+	}
+
+	PreviousClickedElement = LastClickedElement;
+	LastClickedElement.Reset();
+	if (ClickedElements.IsEmpty() == false)
+	{
+		LastClickedElement = ClickedElements[0];
+	}
+}
+
+void UGeometrySelectionManager::ResetClickedElements()
+{
+	LastClickedElement.Reset();
+	PreviousClickedElement.Reset();
+	bLastClickedElementUnknown = false;
+}
+
+void UGeometrySelectionManager::UpdateSelectionViaLoop(
+	FGeometrySelectionUpdateResult& ResultOut
+)
+{
+	ResultOut.bSelectionModified = false;
+
+	if (bLastClickedElementUnknown || LastClickedElement.IsSet() == false || PreviousClickedElement.IsSet() == false || ActiveTargetReferences.IsEmpty())
+	{
+		return;
+	}
+
+	FGeometrySelectionTarget* Target = ActiveTargetReferences[0].Get();
+	const FGeometrySelection& Selection = Target->Selection;
+	if (Selection.Selection.Contains(PreviousClickedElement.GetValue()) == false || Selection.Selection.Contains(LastClickedElement.GetValue()) == false)
+	{
+		return;
+	}
+
+	PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
+	Target->Selector->UpdateSelectionViaLoop(
+		PreviousClickedElement.GetValue(), LastClickedElement.GetValue(), *Target->SelectionEditor, ResultOut
+	);
+	PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
+
+	if (ResultOut.bSelectionModified)
+	{
+		TUniquePtr<FGeometrySelectionDeltaChange> DeltaChange = MakeUnique<FGeometrySelectionDeltaChange>();
+		DeltaChange->Identifier = Target->TargetIdentifier;
+		DeltaChange->Delta = ResultOut.SelectionDelta;
+
+		GetTransactionsAPI()->BeginUndoTransaction(LOCTEXT("UpdateSelectionViaLoop", "Select Loop"));
+		GetTransactionsAPI()->AppendChange(this, MoveTemp(DeltaChange), LOCTEXT("UpdateSelectionViaLoop", "Select Loop"));
+		GetTransactionsAPI()->EndUndoTransaction();
+
+		OnSelectionModified.Broadcast();
 	}
 }
 
@@ -1052,7 +1129,78 @@ void UGeometrySelectionManager::UpdateSelectionViaConvex(
 		GetTransactionsAPI()->AppendChange(this, MoveTemp(DeltaChange), LOCTEXT("UpdateSelectionViaConvex", "Change Selection"));
 		GetTransactionsAPI()->EndUndoTransaction();
 
-		MarkRenderCachesDirty(false);
+		OnSelectionModified.Broadcast();
+	}
+	else if (ResultOut.bSelectionMissed && UpdateConfig.ChangeType == EGeometrySelectionChangeType::Replace)
+	{
+		ClearSelection();
+	}
+}
+
+
+void UGeometrySelectionManager::UpdateSelectionViaRectangleMarquee(
+	const IGeometrySelector::FRectangleMarqueeQueryInfo& RectangleMarqueeInfo,
+	const FGeometrySelectionUpdateConfig& UpdateConfig,
+	FGeometrySelectionUpdateResult& ResultOut )
+{
+	ResultOut.bSelectionModified = false;
+
+	if (ActiveTargetReferences.Num() == 0)
+	{
+		return;
+	}
+
+	FGeometrySelectionTarget* Target = ActiveTargetReferences[0].Get();
+
+	Target->Selector->UpdateSelectionViaRectangleMarquee(
+		RectangleMarqueeInfo, *Target->SelectionEditor, UpdateConfig, ResultOut );
+
+	if (ResultOut.bSelectionModified)
+	{
+		TUniquePtr<FGeometrySelectionDeltaChange> DeltaChange = MakeUnique<FGeometrySelectionDeltaChange>();
+		DeltaChange->Identifier = Target->TargetIdentifier;
+		DeltaChange->Delta = ResultOut.SelectionDelta;
+
+		GetTransactionsAPI()->BeginUndoTransaction(LOCTEXT("UpdateSelectionViaRectangleMarquee", "Change Selection"));
+		GetTransactionsAPI()->AppendChange(this, MoveTemp(DeltaChange), LOCTEXT("UpdateSelectionViaRectangleMarquee", "Change Selection"));
+		GetTransactionsAPI()->EndUndoTransaction();
+
+		OnSelectionModified.Broadcast();
+	}
+	else if (ResultOut.bSelectionMissed && UpdateConfig.ChangeType == EGeometrySelectionChangeType::Replace)
+	{
+		ClearSelection();
+	}
+}
+
+
+void UGeometrySelectionManager::UpdateSelectionViaPolyLassoMarquee(
+	const IGeometrySelector::FPolyLassoMarqueeQueryInfo& PolyLassoMarqueeInfo,
+	const FGeometrySelectionUpdateConfig& UpdateConfig,
+	FGeometrySelectionUpdateResult& ResultOut )
+{
+	ResultOut.bSelectionModified = false;
+
+	if (ActiveTargetReferences.Num() == 0)
+	{
+		return;
+	}
+
+	FGeometrySelectionTarget* Target = ActiveTargetReferences[0].Get();
+
+	Target->Selector->UpdateSelectionViaPolyLassoMarquee(
+		PolyLassoMarqueeInfo, *Target->SelectionEditor, UpdateConfig, ResultOut );
+
+	if (ResultOut.bSelectionModified)
+	{
+		TUniquePtr<FGeometrySelectionDeltaChange> DeltaChange = MakeUnique<FGeometrySelectionDeltaChange>();
+		DeltaChange->Identifier = Target->TargetIdentifier;
+		DeltaChange->Delta = ResultOut.SelectionDelta;
+
+		GetTransactionsAPI()->BeginUndoTransaction(LOCTEXT("UpdateSelectionViaPolyLassoMarquee", "Change Selection"));
+		GetTransactionsAPI()->AppendChange(this, MoveTemp(DeltaChange), LOCTEXT("UpdateSelectionViaPolyLassoMarquee", "Change Selection"));
+		GetTransactionsAPI()->EndUndoTransaction();
+
 		OnSelectionModified.Broadcast();
 	}
 	else if (ResultOut.bSelectionMissed && UpdateConfig.ChangeType == EGeometrySelectionChangeType::Replace)
@@ -1097,7 +1245,6 @@ bool UGeometrySelectionManager::BeginTrackedSelectionChange(FGeometrySelectionUp
 
 	if (bClearOnBegin && InitialTrackedDelta.IsEmpty() == false)
 	{
-		MarkRenderCachesDirty(false);
 		OnSelectionModified.Broadcast();
 	}
 
@@ -1108,13 +1255,23 @@ void UGeometrySelectionManager::AccumulateSelectionUpdate_Raycast(
 	const FRay3d& WorldRay,
 	FGeometrySelectionUpdateResult& ResultOut )
 {
+	AccumulateSelectionUpdate_Raycast(FInputDeviceRay(WorldRay), ResultOut);
+}
+
+void UGeometrySelectionManager::AccumulateSelectionUpdate_Raycast(
+	const FInputDeviceRay& DeviceRay,
+	FGeometrySelectionUpdateResult& ResultOut )
+{
 	if (!ensure(bInTrackedSelectionChange)) return;
 
 	// currently only going to support one object, not sure how to support more yet...
 	FGeometrySelectionTarget* Target = ActiveTargetReferences[0].Get();
 
-	IGeometrySelector::FWorldRayQueryInfo RayQueryInfo;
-	RayQueryInfo.WorldRay = WorldRay;
+	IGeometrySelector::FInputDeviceRayQueryInfo RayQueryInfo;
+	RayQueryInfo.DeviceRay = DeviceRay;
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	RayQueryInfo.WorldRay = DeviceRay.WorldRay;
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	IToolsContextQueriesAPI* QueryAPI = this->ToolsContext->ToolManager->GetContextQueriesAPI();
 	QueryAPI->GetCurrentViewState(RayQueryInfo.CameraState);
 
@@ -1127,7 +1284,6 @@ void UGeometrySelectionManager::AccumulateSelectionUpdate_Raycast(
 		ActiveTrackedDelta.Added.Append( ResultOut.SelectionDelta.Added );
 		ActiveTrackedDelta.Removed.Append( ResultOut.SelectionDelta.Removed );
 
-		MarkRenderCachesDirty(false);
 		OnSelectionModified.Broadcast();
 	}
 }
@@ -1182,7 +1338,6 @@ bool UGeometrySelectionManager::SetSelectionForComponent(UPrimitiveComponent* Co
 				NewSelectionChange->Before = InitialSelection;
 				GetTransactionsAPI()->AppendChange(this, MoveTemp(NewSelectionChange), LOCTEXT("NewSelection", "New Selection"));
 
-				MarkRenderCachesDirty(false);
 				OnSelectionModified.Broadcast();
 			}
 			return true;
@@ -1242,7 +1397,6 @@ bool UGeometrySelectionManager::RestoreSavedSelection()
 					NewSelectionChange->Before = InitialSelection;
 					GetTransactionsAPI()->AppendChange(this, MoveTemp(NewSelectionChange), LOCTEXT("RestoreSelection", "Restore Selection"));
 
-					MarkRenderCachesDirty(false);
 					OnSelectionModified.Broadcast();
 				}
 				bFound = true;
@@ -1276,87 +1430,74 @@ bool UGeometrySelectionManager::HasSavedSelection()
 bool UGeometrySelectionManager::UpdateSelectionPreviewViaRaycast(
 	const FRay3d& WorldRay )
 {
+	return UpdateSelectionPreviewViaRaycast(FInputDeviceRay(WorldRay));
+}
+
+
+bool UGeometrySelectionManager::UpdateSelectionPreviewViaRaycast(
+	const FInputDeviceRay& DeviceRay )
+{
 	if (ActiveTargetReferences.Num() == 0)
 	{
 		return false;
 	}
-	
+
 	// currently only going to support one object, not sure how to support more yet...
 
 	FGeometrySelectionTarget* Target = ActiveTargetReferences[0].Get();
 
-	IGeometrySelector::FWorldRayQueryInfo RayQueryInfo;
-	RayQueryInfo.WorldRay = WorldRay;
+	IGeometrySelector::FInputDeviceRayQueryInfo RayQueryInfo;
+	RayQueryInfo.DeviceRay = DeviceRay;
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	RayQueryInfo.WorldRay = DeviceRay.WorldRay;
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	IToolsContextQueriesAPI* QueryAPI = this->ToolsContext->ToolManager->GetContextQueriesAPI();
 	QueryAPI->GetCurrentViewState(RayQueryInfo.CameraState);
 
-	FGeometrySelectionPreview NewPreview( *(Target->SelectionEditor) );
-	Target->Selector->GetConditionalSelectionPreviewForRaycast( RayQueryInfo, NewPreview, &Target->Selection );
-	if ( ! UE::Geometry::AreSelectionsIdentical(NewPreview.PreviewSelection, ActivePreviewSelection) )
-	{
-		ActivePreviewSelection = MoveTemp(NewPreview.PreviewSelection);
-		
-		// Initialize [Un]SelectedActivePreviewSelection(s) so that they are of the correct Topology and Geometry type, then clear them
-		SelectedActivePreviewSelection = MoveTemp(NewPreview.PreviewSelection);
-		UnselectedActivePreviewSelection = MoveTemp(NewPreview.PreviewSelection);
-		SelectedActivePreviewSelection.Reset();
-		UnselectedActivePreviewSelection.Reset();
+	ActiveHoverRay = RayQueryInfo;
+	MarkVisualizerDirty(EGeometrySelectionVisualizerDirtyFlags::Hover);
 
-		if (MeshTopologyMode == EMeshTopologyMode::Polygroup)
-		{
-			// Get all polygroup IDs in current preview selection
-			TSet<uint32> SelectedGroupIDs;
-			for (const uint64 ID : Target->Selection.Selection)
-			{
-				SelectedGroupIDs.Add(FGeoSelectionID(ID).TopologyID);
-			}
-
-			// Get GroupID of active preview selection (hovered items)
-			for (const uint64 ID : ActivePreviewSelection.Selection)
-			{
-				const uint32 TopoID = FGeoSelectionID(ID).TopologyID;
-
-				// add to selection according to if an element with the GroupID is already selected
-				if (SelectedGroupIDs.Contains(TopoID))
-				{
-					SelectedActivePreviewSelection.Selection.Add(ID);
-				}
-				else
-				{
-					UnselectedActivePreviewSelection.Selection.Add(ID);
-				}
-			}
-		}
-		// Triangle Topology mode is more straightforward
-		else if (MeshTopologyMode == EMeshTopologyMode::Triangle)
-		{
-			for (const uint64 ID : ActivePreviewSelection.Selection)
-			{
-				if (Target->Selection.Selection.Contains(ID))
-				{
-					SelectedActivePreviewSelection.Selection.Add(ID);
-				}
-				else
-				{
-					UnselectedActivePreviewSelection.Selection.Add(ID);
-				}
-			}
-		}
-		CachedSelectedPreviewRenderElements.Reset();
-		CachedUnselectedPreviewRenderElements.Reset();
-
-		RenderCachesDirtyFlags |= EEnumerateRenderCachesDirtyFlags::PreviewCachesDirty;
-
-		RemoveSets(HoverOverSelectedParams.Identifiers);
-		RemoveSets(HoverOverUnselectedParams.Identifiers);
-	}
-
-	return (ActivePreviewSelection.IsEmpty() == false);
+	FInputRayHit HoverHit;
+	return Target->Selector->RayHitTest(RayQueryInfo, GetCurrentSelectionQueryConfig(), HoverHit);
 }
 
 void UGeometrySelectionManager::ClearSelectionPreview()
 {
-	ClearActivePreview();
+	if (ActiveHoverRay.IsSet())
+	{
+		ActiveHoverRay.Reset();
+		MarkVisualizerDirty(EGeometrySelectionVisualizerDirtyFlags::Hover);
+	}
+}
+
+void UGeometrySelectionManager::UpdateSelectionPreviewViaRectangleMarquee(
+	const IGeometrySelector::FRectangleMarqueeQueryInfo& RectangleMarqueeInfo,
+	const FGeometrySelectionUpdateConfig& UpdateConfig )
+{
+	ActiveRectangleMarqueePreview = RectangleMarqueeInfo;
+	ActivePolyLassoMarqueePreview.Reset();
+	ActiveMarqueePreviewUpdateConfig = UpdateConfig;
+	MarkVisualizerDirty(EGeometrySelectionVisualizerDirtyFlags::MarqueePreview);
+}
+
+void UGeometrySelectionManager::UpdateSelectionPreviewViaPolyLassoMarquee(
+	const IGeometrySelector::FPolyLassoMarqueeQueryInfo& PolyLassoMarqueeInfo,
+	const FGeometrySelectionUpdateConfig& UpdateConfig )
+{
+	ActivePolyLassoMarqueePreview = PolyLassoMarqueeInfo;
+	ActiveRectangleMarqueePreview.Reset();
+	ActiveMarqueePreviewUpdateConfig = UpdateConfig;
+	MarkVisualizerDirty(EGeometrySelectionVisualizerDirtyFlags::MarqueePreview);
+}
+
+void UGeometrySelectionManager::ClearMarqueeSelectionPreview()
+{
+	if (ActiveRectangleMarqueePreview.IsSet() || ActivePolyLassoMarqueePreview.IsSet())
+	{
+		ActiveRectangleMarqueePreview.Reset();
+		ActivePolyLassoMarqueePreview.Reset();
+		MarkVisualizerDirty(EGeometrySelectionVisualizerDirtyFlags::MarqueePreview);
+	}
 }
 
 bool UGeometrySelectionManager::GetSelectionBounds(FGeometrySelectionBounds& BoundsOut) const
@@ -1488,8 +1629,6 @@ void UGeometrySelectionManager::UpdateTransformation(
 		}
 	}
 
-	RenderCachesDirtyFlags |= EEnumerateRenderCachesDirtyFlags::SelectionCachesDirty;
-	RenderCachesDirtyFlags |= EEnumerateRenderCachesDirtyFlags::SoftSelectionCachesDirty;
 }
 
 void UGeometrySelectionManager::EndTransformation()
@@ -1515,9 +1654,6 @@ void UGeometrySelectionManager::EndTransformation()
 	}
 
 	GetTransactionsAPI()->EndUndoTransaction();
-
-	RenderCachesDirtyFlags |= EEnumerateRenderCachesDirtyFlags::SelectionCachesDirty;
-	RenderCachesDirtyFlags |= EEnumerateRenderCachesDirtyFlags::SoftSelectionCachesDirty;
 }
 
 void UGeometrySelectionManager::UpdateTransformation(
@@ -1652,8 +1788,6 @@ void UGeometrySelectionManager::ExecuteSelectionCommand(UGeometrySelectionEditCo
 
 	GetTransactionsAPI()->EndUndoTransaction();
 
-	// assume marking render caches (except selectable) is true for now
-	MarkRenderCachesDirty(false);
 	OnSelectionModified.Broadcast();
 }
 
@@ -1700,7 +1834,6 @@ void UGeometrySelectionManager::ApplyChange(IGeometrySelectionChange* Change)
 
 			if (ApplyDelta.IsEmpty() == false)
 			{
-				MarkRenderCachesDirty(false);
 				OnSelectionModified.Broadcast();
 			}
 
@@ -1729,7 +1862,6 @@ void UGeometrySelectionManager::RevertChange(IGeometrySelectionChange* Change)
 
 			if (RevertDelta.IsEmpty() == false)
 			{
-				MarkRenderCachesDirty(false);
 				OnSelectionModified.Broadcast();
 			}
 
@@ -1741,230 +1873,106 @@ void UGeometrySelectionManager::RevertChange(IGeometrySelectionChange* Change)
 
 void UGeometrySelectionManager::OnTargetGeometryModified(IGeometrySelector* Selector)
 {
-	CachedSelectableRenderElements.Reset();
-	CachedSelectionRenderElements.Reset();
-	CachedSoftSelectionRenderElements.Reset();
-	
-	CachedSelectableRenderElements.SetNum(ActiveTargetReferences.Num());
-	CachedSelectionRenderElements.SetNum(ActiveTargetReferences.Num());
-	CachedSoftSelectionRenderElements.SetNum(ActiveTargetReferences.Num());
-
-	RemoveSets(UnselectedParams.Identifiers);
-	RemoveSets(SelectedParams.Identifiers);
-	RemoveSets(SoftSelectedParams.Identifiers);
-	
-	MarkRenderCachesDirty();
-	ClearActivePreview();
+	MarkVisualizerDirty(EGeometrySelectionVisualizerDirtyFlags::All);
+	ClearSelectionPreview();
 }
 
 
+void UGeometrySelectionManager::CreateVisualizerForTarget()
+{
+	DestroyActiveVisualizer();
+
+	UWorld* World = GetWorld();
+	if (World == nullptr || HasActiveTargets() == false)
+	{
+		return;
+	}
+
+	// currently only going to support one object, not sure how to support more yet...
+	FGeometrySelectionTarget* Target = ActiveTargetReferences[0].Get();
+
+	ActiveVisualizer = Target->Selector->CreateVisualizer(this, World);
+	IGeometrySelectionVisualizer* Visualizer = ActiveVisualizer.GetInterface();
+	if (Visualizer == nullptr)
+	{
+		ActiveVisualizer = TScriptInterface<IGeometrySelectionVisualizer>();
+		return;
+	}
+
+	ActiveVisualizerTarget = ActiveTargetReferences[0];
+	Visualizer->SetStyle(CachedVisualizerStyle);
+	Visualizer->SetShowBackFaces(bHitBackFaces);
+	Visualizer->MarkDirty(EGeometrySelectionVisualizerDirtyFlags::All);
+}
+
+
+void UGeometrySelectionManager::DestroyActiveVisualizer()
+{
+	if (IGeometrySelectionVisualizer* Visualizer = ActiveVisualizer.GetInterface())
+	{
+		if (TSharedPtr<FGeometrySelectionTarget> Target = ActiveVisualizerTarget.Pin())
+		{
+			Target->Selector->DestroyVisualizer(Visualizer);
+		}
+	}
+
+	ActiveVisualizer = TScriptInterface<IGeometrySelectionVisualizer>();
+	ActiveVisualizerTarget.Reset();
+
+	// the preview refers to elements of the Target that is no longer presented
+	ActiveHoverRay.Reset();
+	ActiveRectangleMarqueePreview.Reset();
+	ActivePolyLassoMarqueePreview.Reset();
+}
+
+
+void UGeometrySelectionManager::MarkVisualizerDirty(EGeometrySelectionVisualizerDirtyFlags Flags)
+{
+	if (IGeometrySelectionVisualizer* Visualizer = ActiveVisualizer.GetInterface())
+	{
+		Visualizer->MarkDirty(Flags);
+	}
+}
+
+
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+
 void UGeometrySelectionManager::UpdateSelectionRenderCacheOnTargetChange()
 {
-	CachedSelectionRenderElements.Reset();
-	CachedSelectableRenderElements.Reset();
-	CachedSoftSelectionRenderElements.Reset();
-	
-	CachedSelectionRenderElements.SetNum(ActiveTargetReferences.Num());
-	CachedSelectableRenderElements.SetNum(ActiveTargetReferences.Num());
-	CachedSoftSelectionRenderElements.SetNum(ActiveTargetReferences.Num());
-
-	RemoveSets(SelectedParams.Identifiers);
-	RemoveSets(UnselectedParams.Identifiers);
-	RemoveSets(SoftSelectedParams.Identifiers);
-	
-	MarkRenderCachesDirty();
-	ClearActivePreview();
+	MarkVisualizerDirty(EGeometrySelectionVisualizerDirtyFlags::All);
+	ClearSelectionPreview();
 }
 
 void UGeometrySelectionManager::MarkRenderCachesDirty(bool bMarkSelectableDirty)
 {
+	EGeometrySelectionVisualizerDirtyFlags Flags = EGeometrySelectionVisualizerDirtyFlags::Selection | EGeometrySelectionVisualizerDirtyFlags::Hover | EGeometrySelectionVisualizerDirtyFlags::SoftSelection;
 	if (bMarkSelectableDirty)
 	{
-		RenderCachesDirtyFlags |= EEnumerateRenderCachesDirtyFlags::UnselectedCachesDirty;
+		Flags |= EGeometrySelectionVisualizerDirtyFlags::Selectable;
 	}
-	RenderCachesDirtyFlags |= EEnumerateRenderCachesDirtyFlags::PreviewCachesDirty | EEnumerateRenderCachesDirtyFlags::SelectionCachesDirty | EEnumerateRenderCachesDirtyFlags::SoftSelectionCachesDirty;
+	MarkVisualizerDirty(Flags);
 }
 
 void UGeometrySelectionManager::RebuildSelectionRenderCaches()
 {
-	RebuildSelectionRenderCache();
-	RebuildSelectableRenderCache();
-	RebuildPreviewRenderCache();
-	RebuildSoftSelectionRenderCache();
+	MarkVisualizerDirty(EGeometrySelectionVisualizerDirtyFlags::All);
 }
 
 void UGeometrySelectionManager::ClearActivePreview()
 {
-	ActivePreviewSelection.Reset();
-	SelectedActivePreviewSelection.Reset();
-	UnselectedActivePreviewSelection.Reset();
-	CachedSelectedPreviewRenderElements.Reset();
-	CachedUnselectedPreviewRenderElements.Reset();
-	
-	RenderCachesDirtyFlags |= EEnumerateRenderCachesDirtyFlags::PreviewCachesDirty;
-
-	RemoveSets(HoverOverSelectedParams.Identifiers);
-	RemoveSets(HoverOverUnselectedParams.Identifiers);
+	ClearSelectionPreview();
 }
 
-
-void UGeometrySelectionManager::RemoveAllSets() const
-{
-	if(!ensure(PreviewGeometry))
-	{
-		return;
-	}
-	PreviewGeometry->RemoveAllLineSets();
-	PreviewGeometry->RemoveAllPointSets();
-	PreviewGeometry->RemoveAllTriangleSets();
-}
 
 void UGeometrySelectionManager::RemoveSets(const TArrayView<FString>& SetIdentifiers) const
 {
-	
-	if (PreviewGeometry)
-	{
-		PreviewGeometry->RemoveLineSet(SetIdentifiers[1]);
-		PreviewGeometry->RemovePointSet(SetIdentifiers[0]);
-		PreviewGeometry->RemoveTriangleSet(SetIdentifiers[2]);
-	}
 }
 
 void UGeometrySelectionManager::CreateOrUpdateAllSets(const FGeometrySelectionElements& Elements, const FMeshElementSelectionParams SelectionParams) const
 {
-	UWorld* World = GetWorld();
-	if (World && !PreviewGeometry->ParentActor)
-	{
-		PreviewGeometry->CreateInWorld(World, FTransform::Identity);
-	}
-	
-	PreviewGeometry->CreateOrUpdateLineSet(SelectionParams.Identifiers[1], Elements.Segments.Num(), [&](int32 j, TArray<FRenderableLine>& LinesOut)
-	{
-		const FSegment3d Seg = Elements.Segments[j];
-		LinesOut.Add(FRenderableLine(Seg.StartPoint(), Seg.EndPoint(),  SelectionParams.Color,  SelectionParams.LineThickness, SelectionParams.DepthBias));
-	}, 1);
-
-	PreviewGeometry->CreateOrUpdateTriangleSet(SelectionParams.Identifiers[2], Elements.Triangles.Num(), [&](int32 k, TArray<FRenderableTriangle>& TrianglesOut)
-	{
-		const FTriangle3d Triangle = Elements.Triangles[k];
-		const FVector3d Normal = Triangle.Normal();
-		FRenderableTriangleVertex A(Triangle.V[0], FVector2D(0,0), Normal, SelectionParams.Color);
-		FRenderableTriangleVertex B(Triangle.V[1], FVector2D(1,0), Normal, SelectionParams.Color);
-		FRenderableTriangleVertex C(Triangle.V[2], FVector2D(1,1), Normal, SelectionParams.Color);
-		TrianglesOut.Add(FRenderableTriangle(SelectionParams.SelectionFillColor, A, B, C));
-	},1 );
-
-	PreviewGeometry->CreateOrUpdatePointSet(SelectionParams.Identifiers[0], Elements.Points.Num(), [&](int32 k, TArray<FRenderablePoint>& PointsOut)
-    {
-	    const FVector3d Point = Elements.Points[k];
-	    PointsOut.Add(FRenderablePoint(Point, SelectionParams.Color, SelectionParams.PointSize, SelectionParams.DepthBias));
-    });
 }
 
-void UGeometrySelectionManager::RebuildSelectionRenderCache()
-{
-	if ((RenderCachesDirtyFlags & EEnumerateRenderCachesDirtyFlags::SelectionCachesDirty) == EEnumerateRenderCachesDirtyFlags::None)
-	{
-		return;
-	}
-	check(ActiveTargetReferences.Num() == CachedSelectionRenderElements.Num());
-	for (int32 k = 0; k < ActiveTargetReferences.Num(); ++k)
-	{
-		TSharedPtr<FGeometrySelectionTarget> Target = ActiveTargetReferences[k];
-		
-		FGeometrySelectionElements& SelectionElements = CachedSelectionRenderElements[k];
-		SelectionElements.Reset();
-		Target->Selector->AccumulateSelectionElements(Target->Selection, SelectionElements, true, EEnumerateSelectionMapping::Default);
-		CreateOrUpdateAllSets(SelectionElements, SelectedParams);
-	}
-
-	RenderCachesDirtyFlags &= ~EEnumerateRenderCachesDirtyFlags::SelectionCachesDirty;
-}
-
-void UGeometrySelectionManager::RebuildSelectableRenderCache()
-{
-	if ((RenderCachesDirtyFlags & EEnumerateRenderCachesDirtyFlags::UnselectedCachesDirty) == EEnumerateRenderCachesDirtyFlags::None || MeshTopologyMode == EMeshTopologyMode::None)
-	{
-		return;
-	}
-
-	check(ActiveTargetReferences.Num() == CachedSelectableRenderElements.Num());
-	for (int32 k = 0; k < ActiveTargetReferences.Num(); ++k)
-	{
-		TSharedPtr<FGeometrySelectionTarget> Target = ActiveTargetReferences[k];
-		
-		FGeometrySelectionElements& AllElements = CachedSelectableRenderElements[k];
-		AllElements.Reset();
-		
-		FGeometrySelection AllElementSelection;
-		AllElementSelection.ElementType = GetSelectionElementType();
-		AllElementSelection.TopologyType = GetSelectionTopologyType();
-			
-		// Get full selection, according to the type and topo of AllElementSelection
-		Target->Selector->InitializeSelectionFromPredicate(AllElementSelection, [](FGeoSelectionID) -> bool { return true; }, IGeometrySelector::EInitializeSelectionMode::All, &Target->Selection);
-		Target->Selector->AccumulateSelectionElements(AllElementSelection, AllElements, true, EEnumerateSelectionMapping::FacesToEdges);
-		
-		CreateOrUpdateAllSets(AllElements, UnselectedParams);
-	}
-
-	RenderCachesDirtyFlags &= ~EEnumerateRenderCachesDirtyFlags::UnselectedCachesDirty;
-}
-
-void UGeometrySelectionManager::RebuildPreviewRenderCache()
-{
-	if ((RenderCachesDirtyFlags & EEnumerateRenderCachesDirtyFlags::PreviewCachesDirty) == EEnumerateRenderCachesDirtyFlags::None || ActiveTargetReferences.Num() == 0)
-	{
-		return;
-	}
-
-	// defaults to off/false; when off, will show outlines and fill color when hovering. When on/true, will only show outlines
-	const TSharedPtr<FGeometrySelectionTarget> Target = ActiveTargetReferences[0];
-	
-	if (ActivePreviewSelection.IsEmpty() == false)
-	{
-		EEnumerateSelectionMapping MappingFlags = EEnumerateSelectionMapping::Default | EEnumerateSelectionMapping::FacesToEdges;
-		if (CVarGeometrySelectionManager_FullSelectionHoverHighlights.GetValueOnGameThread() == 0)
-		{
-			// Unset FacesToFaces flag if full hover highlights are disabled
-			MappingFlags &= ~EEnumerateSelectionMapping::FacesToFaces;
-		}
-		
-		Target->Selector->AccumulateSelectionElements(SelectedActivePreviewSelection, CachedSelectedPreviewRenderElements, true, MappingFlags);
-		Target->Selector->AccumulateSelectionElements(UnselectedActivePreviewSelection, CachedUnselectedPreviewRenderElements, true, MappingFlags);
-		CreateOrUpdateAllSets(CachedSelectedPreviewRenderElements, HoverOverSelectedParams);
-		CreateOrUpdateAllSets(CachedUnselectedPreviewRenderElements, HoverOverUnselectedParams);
-	}
-	RenderCachesDirtyFlags &= ~EEnumerateRenderCachesDirtyFlags::PreviewCachesDirty;
-}
-
-void UGeometrySelectionManager::RebuildSoftSelectionRenderCache()
-{
-	if ((RenderCachesDirtyFlags & EEnumerateRenderCachesDirtyFlags::SoftSelectionCachesDirty) == EEnumerateRenderCachesDirtyFlags::None)
-	{
-		return;
-	}
-
-	check(ActiveTargetReferences.Num() == CachedSoftSelectionRenderElements.Num());
-	for (int32 k = 0; k < ActiveTargetReferences.Num(); ++k)
-	{
-		TSharedPtr<FGeometrySelectionTarget> Target = ActiveTargetReferences[k];
-
-		FGeometrySelection SoftSelectionEdges;
-		SoftSelectionEdges.TopologyType = GetSelectionTopologyType();
-		SoftSelectionEdges.ElementType = EGeometryElementType::Edge;
-		
-		Target->Selector->ConvertSelection(Target->Selection.GetSoftSelectedVertices(), SoftSelectionEdges, EEnumerateSelectionConversionParams::ExpandSelection);
-		
-		FGeometrySelectionElements& SoftSelectionElements = CachedSoftSelectionRenderElements[k];
-		SoftSelectionElements.Reset();
-
-		Target->Selector->AccumulateSelectionElements(SoftSelectionEdges, SoftSelectionElements, true, EEnumerateSelectionMapping::Default);
-
-		CreateOrUpdateAllSets(SoftSelectionElements, SoftSelectedParams);
-	}
-
-	RenderCachesDirtyFlags &= ~EEnumerateRenderCachesDirtyFlags::SoftSelectionCachesDirty;
-}
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 void UGeometrySelectionManager::DebugPrintSelection()
 {
@@ -1983,9 +1991,8 @@ void UGeometrySelectionManager::DebugPrintSelection()
 }
 
 
-void UGeometrySelectionManager::DebugRender(IToolsContextRenderAPI* RenderAPI)
+void UGeometrySelectionManager::Render(IToolsContextRenderAPI* RenderAPI)
 {
-	// disable selection during xform to avoid overhead
 	if (IsInActiveTransformation())
 	{
 		for (int32 k = 0; k < ActiveTargetReferences.Num(); ++k)
@@ -1995,20 +2002,52 @@ void UGeometrySelectionManager::DebugRender(IToolsContextRenderAPI* RenderAPI)
 				ActiveTransformations[k]->PreviewRender(RenderAPI);
 			}
 		}
+	}
 
+	IGeometrySelectionVisualizer* Visualizer = ActiveVisualizer.GetInterface();
+	if (Visualizer == nullptr)
+	{
 		return;
 	}
-	if (!this->ToolsContext->ToolManager->HasAnyActiveTool())
+
+	const bool bToolActive = (ToolsContext != nullptr) && ToolsContext->ToolManager->HasAnyActiveTool();
+	Visualizer->SetEnabled((bToolActive == false) && MeshTopologyMode != EMeshTopologyMode::None);
+	Visualizer->SetInActiveTransformation(IsInActiveTransformation());
+
+	if (HasActiveTargets())
 	{
-		RebuildSelectionRenderCaches();
+		// currently only going to support one object, not sure how to support more yet...
+		FGeometrySelectionTarget* Target = ActiveTargetReferences[0].Get();
+
+		Target->Selector->UpdateVisualizerSelection(Visualizer, Target->Selection);
+		Target->Selector->UpdateVisualizerHover(Visualizer, ActiveHoverRay, Target->Selection);
+		if (ActivePolyLassoMarqueePreview.IsSet())
+		{
+			Target->Selector->UpdateVisualizerPolyLassoMarquee(
+				Visualizer, ActivePolyLassoMarqueePreview, *Target->SelectionEditor, ActiveMarqueePreviewUpdateConfig);
+		}
+		else
+		{
+			Target->Selector->UpdateVisualizerRectangleMarquee(
+				Visualizer, ActiveRectangleMarqueePreview, *Target->SelectionEditor, ActiveMarqueePreviewUpdateConfig);
+		}
 	}
-	else
-	{
-		// disables PreviewGeometry when in a tool
-		RemoveAllSets();
-		RenderCachesDirtyFlags |= EEnumerateRenderCachesDirtyFlags::UnselectedCachesDirty;
-	}
+
+	Visualizer->Render(RenderAPI);
 }
+
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+
+void UGeometrySelectionManager::DebugRender(IToolsContextRenderAPI* RenderAPI)
+{
+	Render(RenderAPI);
+}
+
+void UGeometrySelectionManager::DisconnectPreviewGeometry()
+{
+}
+
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 void UGeometrySelectionManager::SetSelectionColors(
 	FLinearColor UnselectedCol,
@@ -2017,71 +2056,15 @@ void UGeometrySelectionManager::SetSelectionColors(
 	FLinearColor GeometrySelectedCol,
 	FLinearColor SoftSelectedCol)
 {
-	UnselectedParams.Color = UnselectedCol.ToFColor(true);
-	HoverOverSelectedParams.Color = HoverOverSelectedCol.ToFColor(true);
-	HoverOverUnselectedParams.Color = HoverOverUnselectedCol.ToFColor(true);
-	SelectedParams.Color = GeometrySelectedCol.ToFColor(true);
-	SoftSelectedParams.Color = SoftSelectedCol.ToFColor(true);
+	CachedVisualizerStyle.Unselected = UnselectedCol;
+	CachedVisualizerStyle.HoverOverSelected = HoverOverSelectedCol;
+	CachedVisualizerStyle.HoverOverUnselected = HoverOverUnselectedCol;
+	CachedVisualizerStyle.Selected = GeometrySelectedCol;
+	CachedVisualizerStyle.SoftSelected = SoftSelectedCol;
 
-	// on initial set up of Materials used for selection colors material (typically when entering modeling mode)
-	if (UnselectedParams.SelectionFillColor == nullptr) // if one is null, they all will be
+	if (IGeometrySelectionVisualizer* Visualizer = ActiveVisualizer.GetInterface())
 	{
-		auto SetMaterial = [this] (FMeshElementSelectionParams& Params, const FLinearColor Color)
-		{
-			Params.SelectionFillColor =
-				ToolSetupUtil::GetCustomTwoSidedDepthOffsetMaterial(this->ToolsContext->ToolManager, Color, Params.DepthBias, Color.A);
-		};
-
-		SetMaterial(UnselectedParams, UnselectedCol);
-		SetMaterial(HoverOverUnselectedParams, HoverOverUnselectedCol);
-		SetMaterial(SelectedParams, GeometrySelectedCol);
-		SetMaterial(SoftSelectedParams, SoftSelectedCol);
-
-		// to avoid flickering, this version of GetCustomTwoSidedDeptOffsetMaterial (without opacity parameter) must be called for HoverOverSelected
-		HoverOverSelectedParams.SelectionFillColor =
-			ToolSetupUtil::GetCustomTwoSidedDepthOffsetMaterial(this->ToolsContext->ToolManager, HoverOverSelectedCol, HoverOverSelectedParams.DepthBias);
-	}
-	// setting colors after initialization of Materials (typically using color customization in editor preferences)
-	else
-	{
-		auto SetColorAndOpacity = [](const FMeshElementSelectionParams& Params, const FLinearColor Color)
-		{
-			Params.SelectionFillColor->SetScalarParameterValue("Opacity", Color.A); // no effect for HoverOverSelected
-			Params.SelectionFillColor->SetVectorParameterValue("Color", Color);
-		};
-
-		SetColorAndOpacity(UnselectedParams, UnselectedCol);
-		SetColorAndOpacity(HoverOverSelectedParams, HoverOverSelectedCol);
-		SetColorAndOpacity(HoverOverUnselectedParams, HoverOverUnselectedCol);
-		SetColorAndOpacity(SelectedParams, GeometrySelectedCol);
-		SetColorAndOpacity(SoftSelectedParams, SoftSelectedCol);
-	}
-
-	// ensures that when color is changed in Editor Preferences, colors are immediately updated in the UI
-	auto UpdateAllSetsColor = [this](const FMeshElementSelectionParams& Params)
-	{
-		UPointSetComponent* PointSet = PreviewGeometry->FindPointSet(Params.Identifiers[0]);
-		ULineSetComponent* LineSet = PreviewGeometry->FindLineSet(Params.Identifiers[1]);
-		UTriangleSetComponent* TriSet = PreviewGeometry->FindTriangleSet(Params.Identifiers[2]);
-		if (PointSet) {	PointSet->SetAllPointsColor(Params.Color); }
-		if (LineSet) { LineSet->SetAllLinesColor(Params.Color); }
-		if (TriSet) { TriSet->SetAllTrianglesColor(Params.Color); }
-	};
-
-	UpdateAllSetsColor(UnselectedParams);
-	UpdateAllSetsColor(HoverOverSelectedParams);
-	UpdateAllSetsColor(HoverOverUnselectedParams);
-	UpdateAllSetsColor(SelectedParams);
-	UpdateAllSetsColor(SoftSelectedParams);
-}
-
-void UGeometrySelectionManager::DisconnectPreviewGeometry()
-{
-	if (PreviewGeometry)
-	{
-		RemoveAllSets();
-		PreviewGeometry->Disconnect();
-		PreviewGeometry = nullptr;
+		Visualizer->SetStyle(CachedVisualizerStyle);
 	}
 }
 

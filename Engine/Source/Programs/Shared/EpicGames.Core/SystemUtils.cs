@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 using System;
 using System.Collections.Generic;
@@ -451,7 +452,7 @@ public static class SystemUtils
 				{
 					span = span[..^3];
 				}
-				if (long.TryParse(span, out long value))
+				if (Int64.TryParse(span, out long value))
 				{
 					return value;
 				}

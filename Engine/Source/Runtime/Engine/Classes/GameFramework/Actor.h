@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -894,18 +895,18 @@ public:
 	UPROPERTY(Transient)
 	int32 NetTag;
 
-	/** Square of the max distance from the client's viewpoint that this actor is relevant and will be replicated. */
 	UE_DEPRECATED(5.5, "Public access to NetCullDistanceSquared has been deprecated. Use SetNetCullDistanceSquared() and GetNetCullDistanceSquared() instead.")
+	/** Square of the max distance from the client's viewpoint that this actor is relevant and will be replicated. Iris filters and Replication Graph nodes can apply their own cull distance instead. */
 	UPROPERTY(Category=Replication, EditDefaultsOnly, BlueprintReadWrite, meta=(AllowPrivateAccess=true), BlueprintGetter=GetNetCullDistanceSquared, BlueprintSetter=SetNetCullDistanceSquared)
 	float NetCullDistanceSquared;
 
-	/** How often (per second) this actor will be considered for replication, used to determine NetUpdateTime */
 	UE_DEPRECATED(5.5, "Public access to NetUpdateFrequency has been deprecated. Use SetNetUpdateFrequency() and GetNetUpdateFrequency() instead.")
+	/** How often (per second) this actor will be considered for replication, used to determine NetUpdateTime */
 	UPROPERTY(Category=Replication, EditDefaultsOnly, BlueprintReadWrite, meta=(AllowPrivateAccess=true), BlueprintGetter=GetNetUpdateFrequency, BlueprintSetter=SetNetUpdateFrequency)
 	float NetUpdateFrequency;
 
-	/** Used to determine what rate to throttle down to when replicated properties are changing infrequently */
 	UE_DEPRECATED(5.5, "Public access MinNetUpdateFrequency has been deprecated. Use SetMinNetUpdateFrequency() and GetMinNetUpdateFrequency() instead.")
+	/** Used to determine what rate to throttle down to when replicated properties are changing infrequently */
 	UPROPERTY(Category=Replication, EditDefaultsOnly, BlueprintReadWrite, meta=(AllowPrivateAccess=true), BlueprintGetter=GetMinNetUpdateFrequency, BlueprintSetter=SetMinNetUpdateFrequency)
 	float MinNetUpdateFrequency;
 
@@ -4155,6 +4156,7 @@ public:
 	* @param SubObject The SubObject to replicate
 	* @param NetCondition Optional condition to select which type of connection we will replicate the object to.
 	*/
+	UFUNCTION(meta = (PythonCallable), Category = Networking)
 	ENGINE_API void AddReplicatedSubObject(UObject* SubObject, ELifetimeCondition NetCondition = COND_None);
 
 	/**
@@ -4164,6 +4166,7 @@ public:
 	* If you want to immediately remove it from client use the DestroyReplicatedSubObjectOnRemotePeers or TearOffReplicatedSubObject functions instead of this one.
 	* @param SubObject The SubObject to remove
 	*/
+	UFUNCTION(meta = (PythonCallable), Category = Networking)
 	ENGINE_API void RemoveReplicatedSubObject(UObject* SubObject);
 
 	/**
@@ -4207,6 +4210,7 @@ public:
 	ENGINE_API void RemoveActorComponentReplicatedSubObject(UActorComponent* OwnerComponent, UObject* SubObject);
 
 	/** Tells if the object has been registered as a replicated subobject of this actor */
+	UFUNCTION(meta = (PythonCallable), Category = Networking)
 	ENGINE_API bool IsReplicatedSubObjectRegistered(const UObject* SubObject) const;
 
 	/** Tells if the component has been registered as a replicated component */
@@ -4440,6 +4444,9 @@ private:
 	ENGINE_API void SetFolderGuidInternal(const FGuid& InFolderGuid, bool bInBroadcastChange = true);
 	ENGINE_API UActorFolder* GetActorFolder(bool bSkipDeleted = true) const;
 
+	/** Mirror the bMigratingAsset bool onto the RF_MigratingAsset object flag (the runtime flag that survives cook). */
+	ENGINE_API void SyncMigratingAssetFlag();
+
 	friend struct FSetActorHiddenInSceneOutliner;
 	friend struct FSetActorGuid;
 	friend struct FSetActorReplicates;
@@ -4548,6 +4555,7 @@ public:
 	 * This exists so subclasses don't need to have direct access to the bReplicateMovement property so it
 	 * can be made private later.
 	 */
+	UFUNCTION(meta = (PythonCallable), Category = Networking)
 	bool IsReplicatingMovement() const
 	{
 		return bReplicateMovement;
@@ -4759,6 +4767,7 @@ private:
 	friend class UEngine;
 	friend class UExternalActorsCommandlet;
 	friend class UWorldPartitionConvertCommandlet;
+	friend class UChildActorComponent;
 };
 
 struct FSetActorReplicates

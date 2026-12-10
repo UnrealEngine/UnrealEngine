@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "ChangeTracking/PCGChangeTracker.h"
 
@@ -18,23 +19,9 @@ namespace PCGChangeTracker
 		false,
 		TEXT("In Editor and with runtime gen, a change with one tracked element will refresh all the local components. If it is too resource intensive, it can be disabled."));
 
-	/** Tracked keys are serialized with the component, so paths into packages that never persist would produce validation errors on save. */
 	static bool ShouldDiscardKey(const FPCGSelectionKey& InKey)
 	{
-		if (InKey.Selection != EPCGActorSelection::ByPath)
-		{
-			return false;
-		}
-
-		if (InKey.ObjectPath.IsNull())
-		{
-			return true;
-		}
-
-		const FNameBuilder PackageName(InKey.ObjectPath.GetLongPackageFName());
-		return FPackageName::IsInEngineTransientPackages(PackageName)
-			|| FPackageName::IsTempPackage(PackageName)
-			|| FPackageName::IsMemoryPackage(PackageName);
+		return InKey.Selection == EPCGActorSelection::ByPath && InKey.ObjectPath.IsNull();
 	}
 }
 
@@ -326,7 +313,29 @@ void FPCGChangeTracker::Serialize(FArchive& Ar)
 {
 	if (!Ar.IsCooking() && !Ar.IsLoadingFromCookedPackage())
 	{
-		Ar << DynamicallyTrackedKeysToSettings;
+		// When saving to storage, serialize only non-transient packages, as they would add validation errors otherwise.
+		if (Ar.IsSaving() && Ar.IsPersistent())
+		{
+			FPCGSelectionKeyToSettingsMap NonTransientDynamicallyTrackedKeysToSettings{};
+			for (const auto& [Key, Value] : DynamicallyTrackedKeysToSettings)
+			{
+				const FNameBuilder PackageName(Key.ObjectPath.GetLongPackageFName());
+				const bool bIsTransient = FPackageName::IsInEngineTransientPackages(PackageName)
+					|| FPackageName::IsTempPackage(PackageName)
+					|| FPackageName::IsMemoryPackage(PackageName);
+
+				if (!bIsTransient)
+				{
+					NonTransientDynamicallyTrackedKeysToSettings.Add(Key, Value);
+				}
+			}
+
+			Ar << NonTransientDynamicallyTrackedKeysToSettings;
+		}
+		else
+		{
+			Ar << DynamicallyTrackedKeysToSettings;
+		}
 	}
 }
 

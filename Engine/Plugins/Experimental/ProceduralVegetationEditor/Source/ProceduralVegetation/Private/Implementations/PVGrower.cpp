@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "PVGrower.h"
 
@@ -11,6 +12,7 @@
 #include "Facades/PVBranchFacade.h"
 #include "Facades/PVMetaInfoFacade.h"
 #include "Facades/PVPointFacade.h"
+#include "Facades/PVTreeFacade.h"
 #include "Helpers/PVAttributesHelper.h"
 #include "GeometryCollection/ManagedArrayCollection.h"
 #include "Implementations/PVSeedGenerator.h"
@@ -235,6 +237,11 @@ void FPVGrower::FillCollection(FManagedArrayCollection& Collection, UPVGrowerDat
 	//BranchFacade.FillBranchGenerationNumber(BranchGenerationNumbers);
 	BranchFacade.FillBranchParentNumbers(BranchParentNumbers);
 	BranchFacade.FillPlantNumbers(PlantNumbers);
+
+	if (const int32 NumRemovedBranches = PV::Facades::FTreeFacade::RemoveDegenerateBranches(Collection, /*bKeepSeeds=*/false); NumRemovedBranches > 0)
+	{
+		UE_LOGF(LogProceduralVegetation, Warning, "Removed %i branches whose parent branch was excluded or that are not attached to their parent", NumRemovedBranches);
+	}
 
 	check(PointFacade.IsValid());
 	check(BranchFacade.IsValid());

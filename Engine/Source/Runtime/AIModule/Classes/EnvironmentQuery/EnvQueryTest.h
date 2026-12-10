@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -18,7 +19,7 @@ class AActor;
 struct FPropertyChangedEvent;
 #endif // WITH_EDITOR
 
-UENUM()
+UENUM(meta = (PythonType))
 enum class EEQSNormalizationType : uint8
 {
 	// Use 0 as the base of normalization range.
@@ -57,7 +58,7 @@ struct FEnvQueryTestScoringPreview
 };
 #endif
 
-UCLASS(Abstract, MinimalAPI)
+UCLASS(Abstract, EditInlineNew, MinimalAPI)
 class UEnvQueryTest : public UEnvQueryNode
 {
 	GENERATED_UCLASS_BODY()

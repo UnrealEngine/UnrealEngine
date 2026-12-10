@@ -1,10 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
 #include "AutoRTFM/Defines.h"
 #include "uLang/Common/Common.h"
-#include "uLang/Common/Containers/Function.h"
 #include "uLang/Common/Memory/Allocator.h"
 #include "uLang/Common/Templates/References.h"
 
@@ -29,7 +29,7 @@ class CSharedMix
 public:
 
     CSharedMix() : _RefCount(0) {}
-	UE_API virtual ~CSharedMix();
+    AUTORTFM_OVERRIDE_MAY_DISABLE UE_API virtual ~CSharedMix();
 
     CSharedMix(const CSharedMix & Other) = delete; // Do not copy
     CSharedMix & operator=(const CSharedMix & Other) = delete; // Do not assign

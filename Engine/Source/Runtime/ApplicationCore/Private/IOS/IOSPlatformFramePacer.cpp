@@ -1,10 +1,12 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "IOS/IOSPlatformFramePacer.h"
 #if PLATFORM_MAC
 #include "Mac/MacSystemIncludes.h"
 #elif PLATFORM_IOS
 #include "IOS/IOSSystemIncludes.h"
+#include "IOS/IOSAppDelegate.h"
 #endif
 #include "Containers/Array.h"
 #include "HAL/ThreadingBase.h"
@@ -32,6 +34,8 @@ namespace IOSDisplayConstants
     @public
 	FEvent *FramePacerEvent;
 	int EnablePresentPacing;
+	// Display link bound to the window scene, made on the main thread before the pacer thread starts; nil to use the main display
+	CADisplayLink* SceneDisplayLink;
 }
 
 -(void)run:(id)param;
@@ -48,7 +52,7 @@ namespace IOSDisplayConstants
 -(void)run:(id)param
 {
 	NSRunLoop *runloop = [NSRunLoop currentRunLoop];
-	CADisplayLink *displayLink = [CADisplayLink displayLinkWithTarget:self selector:@selector(signal:)];
+	CADisplayLink *displayLink = SceneDisplayLink != nil ? SceneDisplayLink : [CADisplayLink displayLinkWithTarget:self selector:@selector(signal:)];
 	if ([displayLink respondsToSelector : @selector(preferredFramesPerSecond)] == YES)
 	{
 		displayLink.preferredFramesPerSecond = EnablePresentPacing ? 0 : (FIOSPlatformRHIFramePacer::GetMaxRefreshRate() / FIOSPlatformRHIFramePacer::FrameInterval);
@@ -203,7 +207,7 @@ uint32 FIOSPlatformRHIFramePacer::GetMaxRefreshRate()
 		bInitialized = true;
 	}
 	
-	return bEnableDynamicMaxFPS ? [UIScreen mainScreen].maximumFramesPerSecond : IOSDisplayConstants::MaxRefreshRate;
+	return bEnableDynamicMaxFPS ? [IOSAppDelegate GetDelegate].ScreenMaxRefreshRate : IOSDisplayConstants::MaxRefreshRate;
 #endif
 }
 
@@ -251,8 +255,23 @@ void FIOSPlatformRHIFramePacer::InitWithEvent(FEvent* TriggeredEvent)
 {
     // Create display link thread
     FramePacer = [[FIOSFramePacer alloc] init];
-    [NSThread detachNewThreadSelector:@selector(run:) toTarget:FramePacer withObject:nil];
-        
+#if PLATFORM_IOS && !PLATFORM_VISIONOS && defined(__IPHONE_27_0) && __IPHONE_OS_VERSION_MAX_ALLOWED >= __IPHONE_27_0
+    if (@available(iOS 27.0, tvOS 27.0, *))
+    {
+        // A display link made from the window scene follows it between displays (iPhone Duo panels, external screens).
+        // The scene belongs to the main thread, so it is made there without waiting on it, and the pacer thread starts
+        // once it exists; the run loop keeps the link alive for the life of the app.
+        dispatch_async(dispatch_get_main_queue(), ^{
+            FramePacer->SceneDisplayLink = [[[IOSAppDelegate GetDelegate].Window.windowScene displayLinkWithTarget:FramePacer selector:@selector(signal:)] retain];
+            [NSThread detachNewThreadSelector:@selector(run:) toTarget:FramePacer withObject:nil];
+        });
+    }
+    else
+#endif
+    {
+        [NSThread detachNewThreadSelector:@selector(run:) toTarget:FramePacer withObject:nil];
+    }
+
     // Only one supported for now, we may want more eventually.
     ListeningEvents.Add( TriggeredEvent );
 }

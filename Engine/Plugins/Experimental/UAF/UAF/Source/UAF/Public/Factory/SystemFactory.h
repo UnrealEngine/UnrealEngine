@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -58,6 +59,14 @@ struct FSystemFactory
 		{
 			RegisterAsset(TAssetData::StaticStruct(), MoveTemp(InParams), nullptr);
 		}
+	}
+
+	UE_API static void UnregisterAsset(const TSubScriptStructOf<FUAFSystemFactoryAsset>& AssetStructType);
+
+	template<typename TAssetData>
+	static void UnregisterAsset()
+	{
+		UnregisterAsset(TAssetData::StaticStruct());
 	}
 
 	// Get all registered classes used to generate factory systems

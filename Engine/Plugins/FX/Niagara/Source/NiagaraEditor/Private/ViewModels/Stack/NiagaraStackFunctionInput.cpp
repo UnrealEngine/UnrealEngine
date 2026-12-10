@@ -1,9 +1,11 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "ViewModels/Stack/NiagaraStackFunctionInput.h"
 #include "Utilities/NiagaraDynamicMaterialParameterUtils.h"
 
 #include "AssetRegistry/AssetRegistryModule.h"
+#include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "Containers/StaticBitArray.h"
 #include "EdGraphSchema_Niagara.h"
 #include "Editor.h"
@@ -137,6 +139,8 @@ void UNiagaraStackFunctionInput::Initialize(
 	EStackParameterBehavior InParameterBehavior,
 	FString InOwnerStackItemEditorDataKey)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(UNiagaraStackFunctionInput::Initialize, NiagaraChannel);
+
 	checkf(OwningModuleNode.IsValid() == false && OwningFunctionCallNode.IsValid() == false, TEXT("Can only initialize once."));
 	ParameterBehavior = InParameterBehavior;
 	FString InputStackEditorDataKey = FString::Printf(TEXT("%s-Input-%s"), *InInputFunctionCallNode.NodeGuid.ToString(EGuidFormats::DigitsWithHyphens), *InInputParameterHandle.ToString());
@@ -211,6 +215,8 @@ void UNiagaraStackFunctionInput::Initialize(
 
 void UNiagaraStackFunctionInput::FinalizeInternal()
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(UNiagaraStackFunctionInput::FinalizeInternal, NiagaraChannel);
+
 	if (OwningFunctionCallNode.IsValid())
 	{
 		OwningFunctionCallNode->GetGraph()->RemoveOnGraphChangedHandler(GraphChangedHandle);
@@ -894,6 +900,8 @@ UNiagaraStackEntry::FStackIssueFixDelegate UNiagaraStackFunctionInput::GetUpgrad
 
 void UNiagaraStackFunctionInput::RefreshChildrenInternal(const TArray<UNiagaraStackEntry*>& CurrentChildren, TArray<UNiagaraStackEntry*>& NewChildren, TArray<FStackIssue>& NewIssues)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(UNiagaraStackFunctionInput::RefreshChildrenInternal, NiagaraChannel);
+
 	AliasedInputParameterHandle = FNiagaraParameterHandle::CreateAliasedModuleParameterHandle(InputParameterHandle, OwningFunctionCallNode.Get());
 	RapidIterationParameter = CreateRapidIterationVariable(AliasedInputParameterHandle.GetParameterHandleString());
 
@@ -919,7 +927,7 @@ void UNiagaraStackFunctionInput::RefreshChildrenInternal(const TArray<UNiagaraSt
 	if (InputValues.DynamicNode.IsValid())
 	{
 		FNiagaraStackGraphUtilities::CheckForDeprecatedScriptVersion(GetDynamicInputNode(), GetStackEditorDataKey(), GetUpgradeDynamicInputVersionFix(), NewIssues);
-		if (MessageManagerRegistrationKey.IsValid() == false)
+		if (MessageManagerRegistrationKey.IsValid() == false && MessageLogGuid.IsValid())
 		{
 			FNiagaraMessageManager::Get()->SubscribeToAssetMessagesByObject(
 				  DisplayName
@@ -1453,6 +1461,8 @@ TOptional<float> UNiagaraStackFunctionInput::GetMaterialDynamicParamDefaultValue
 
 void UNiagaraStackFunctionInput::RefreshValues()
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(UNiagaraStackFunctionInput::RefreshValues, NiagaraChannel);
+
 	if (ensureMsgf(IsStaticParameter() || InputParameterHandle.IsModuleHandle(), TEXT("Function inputs can only be generated for module parameters.")) == false)
 	{
 		return;
@@ -1560,6 +1570,8 @@ void UNiagaraStackFunctionInput::RefreshValues()
 
 void UNiagaraStackFunctionInput::RefreshFromMetaData(TArray<FStackIssue>& NewIssues)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(UNiagaraStackFunctionInput::RefreshFromMetaData, NiagaraChannel);
+
 	FGuid CurrentOwningGraphChangeId;
 	FGuid CurrentFunctionGraphChangeId;
 	GetCurrentChangeIds(CurrentOwningGraphChangeId, CurrentFunctionGraphChangeId);
@@ -2543,6 +2555,8 @@ bool UNiagaraStackFunctionInput::RemoveRapidIterationParametersForAffectedScript
 
 void UNiagaraStackFunctionInput::Reset()
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(UNiagaraStackFunctionInput::Reset, NiagaraChannel);
+
 	if (CanReset())
 	{
 		bool bBroadcastDataObjectChanged = false;

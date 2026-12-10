@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "FabBrowser.h"
 
@@ -16,6 +17,8 @@
 #include "ToolMenuSection.h"
 #include "ToolMenus.h"
 #include "WebBrowserModule.h"
+
+#include "Containers/Ticker.h"
 
 #include "Framework/Application/SlateApplication.h"
 #include "Framework/MultiBox/MultiBoxExtender.h"
@@ -594,7 +597,7 @@ void FFabBrowser::AttachBrowserToDockTab(const TSharedRef<SDockTab>& DockTab, co
 	InstallUrlRestrictions(Context);
 	InstallDebugPopup(Context);
 
-	const bool bShowAddressBar = (FabPluginSettings->Environment == EFabEnvironment::CustomUrl);
+	const bool bShowAddressBar = (FabPluginSettings->Environment == EFabEnvironment::Local);
 	SAssignNew(Context.WebBrowserInstance, SWebBrowser, Context.WebBrowserWindow)
 	.ShowAddressBar(bShowAddressBar)
 	.ShowControls(bShowAddressBar)
@@ -744,7 +747,7 @@ void FFabBrowser::PreventBrowserKeyConflictWithEditor(const FFabBrowserTabContex
 
 void FFabBrowser::InstallUrlRestrictions(const FFabBrowserTabContext& Context)
 {
-	if (!FabPluginSettings || FabPluginSettings->Environment == EFabEnvironment::CustomUrl)
+	if (!FabPluginSettings)
 	{
 		return;
 	}
@@ -759,7 +762,7 @@ void FFabBrowser::InstallUrlRestrictions(const FFabBrowserTabContext& Context)
 			return;
 		}
 
-		if (!FabPluginSettings || FabPluginSettings->Environment == EFabEnvironment::CustomUrl)
+		if (!FabPluginSettings)
 		{
 			return;
 		}
@@ -775,7 +778,7 @@ void FFabBrowser::InstallUrlRestrictions(const FFabBrowserTabContext& Context)
 			return false;
 		}
 
-		if (!FabPluginSettings || FabPluginSettings->Environment == EFabEnvironment::CustomUrl)
+		if (!FabPluginSettings)
 		{
 			return false;
 		}
@@ -965,15 +968,11 @@ FString FFabBrowser::GetUrl()
 		default: // fall through
 		case EFabEnvironment::Prod:  // fall through
 		case EFabEnvironment::Gamedev: // fall through
-		case EFabEnvironment::Test:  // fall through
+		case EFabEnvironment::Local: // fall through
 		{
 			FString Url = FabPluginSettings->GetUrlFromEnvironment();
 			Url += TEXT("/plugins/ue5");
 			return Url;
-		}
-		case EFabEnvironment::CustomUrl:
-		{
-			return FabPluginSettings->CustomUrl;
 		}
 	}
 }
@@ -1096,7 +1095,9 @@ void FFabBrowser::LogEvent(const FFabAnalyticsPayload& Payload)
 
 void FFabBrowser::ShowSettings()
 {
-	AsyncTask(ENamedThreads::Type::GameThread, []()
+	// The core ticker rather than a game thread task. The game thread runs its tasks inside any wait, such as the
+	// one in the Mass editor tick, and the details view in the window adds a TEDS row - which Mass forbids then.
+	FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([](float)
 	{
 		const TSharedRef<SWindow> Window = SNew(SWindow)
 			.Title(LOCTEXT("FabSettingsLabel", "Fab Settings"))
@@ -1113,7 +1114,8 @@ void FFabBrowser::ShowSettings()
 		}
 
 		FSlateApplication::Get().AddModalWindow(Window, ParentWindow, false);
-	});
+		return false;
+	}));
 }
 
 void FFabBrowser::OpenURL(const FString& InURL)
@@ -1124,7 +1126,7 @@ void FFabBrowser::OpenURL(const FString& InURL)
 		{
 			if (!FabBrowserTabContext->WebBrowserWindow.IsValid())
 			{
-				UE_LOG(LogFab, Warning, TEXT("OpenURL: Active tab '%s' has no valid WebBrowserWindow (browser may still be attaching). URL not loaded: %s"), *ActiveFabTabId.ToString(), *InURL);
+				FAB_LOG_WARNING("OpenURL: Active tab '%s' has no valid WebBrowserWindow (browser may still be attaching). URL not loaded: %s", *ActiveFabTabId.ToString(), *InURL);
 				return;
 			}
 			FModuleManager::GetModuleChecked<FLevelEditorModule>("LevelEditor").GetLevelEditorTabManager()->TryInvokeTab(FabBrowserTabContext->TabId);

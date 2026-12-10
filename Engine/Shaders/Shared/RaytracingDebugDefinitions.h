@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*================================================================================================
 	RayTracingDebugDefinitions.ush: used in ray tracing debug shaders and C++ code to define common constants
@@ -8,7 +9,7 @@
 #pragma once
 
 #define RAY_TRACING_DEBUG_VIZ_RADIANCE							0 
-#define RAY_TRACING_DEBUG_VIZ_WORLD_NORMAL						1 
+#define RAY_TRACING_DEBUG_VIZ_NORMAL							1 
 #define RAY_TRACING_DEBUG_VIZ_BASE_COLOR						2 
 #define RAY_TRACING_DEBUG_VIZ_DIFFUSE_COLOR						3 
 #define RAY_TRACING_DEBUG_VIZ_SPECULAR_COLOR					4 
@@ -53,6 +54,9 @@
 #define RAY_TRACING_DEBUG_VIZ_HITCOUNT_PER_INSTANCE				43
 #define RAY_TRACING_DEBUG_VIZ_LIGHT_GRID_COUNT					44
 #define RAY_TRACING_DEBUG_VIZ_SUBSTRATE_DATA					45
+#define RAY_TRACING_DEBUG_VIZ_RAY_TRACING_GROUP					46
+#define RAY_TRACING_DEBUG_VIZ_NANITE_ASSEMBLIES					47
+#define RAY_TRACING_DEBUG_VIZ_GEOMETRY_NORMAL					48
 
 #define RAY_TRACING_DEBUG_PICKER_DOMAIN_TRIANGLE				0
 #define RAY_TRACING_DEBUG_PICKER_DOMAIN_INSTANCE				1
@@ -77,6 +81,9 @@ INLINE_ATTR bool RequiresRayTracingDebugCHS(UINT_TYPE DebugVisualizationMode)
 		|| DebugVisualizationMode == RAY_TRACING_DEBUG_VIZ_CLUSTERS
 		|| DebugVisualizationMode == RAY_TRACING_DEBUG_VIZ_DYNAMIC_INSTANCES
 		|| DebugVisualizationMode == RAY_TRACING_DEBUG_VIZ_PROXY_TYPE
+		|| DebugVisualizationMode == RAY_TRACING_DEBUG_VIZ_RAY_TRACING_GROUP
+		|| DebugVisualizationMode == RAY_TRACING_DEBUG_VIZ_NANITE_ASSEMBLIES
+		|| DebugVisualizationMode == RAY_TRACING_DEBUG_VIZ_GEOMETRY_NORMAL
 		|| DebugVisualizationMode == RAY_TRACING_DEBUG_VIZ_PICKER
 		|| DebugVisualizationMode == RAY_TRACING_DEBUG_VIZ_INSTANCE_OVERLAP
 		|| DebugVisualizationMode == RAY_TRACING_DEBUG_VIZ_TRIANGLE_HITCOUNT
@@ -100,7 +107,6 @@ INLINE_ATTR bool IsRayTracingDebugTraversalMode(UINT_TYPE DebugVisualizationMode
 INLINE_ATTR bool RayTracingDebugModeSupportsInline(UINT_TYPE DebugVisualizationMode)
 {
 	const bool bIsBarycentricsMode = DebugVisualizationMode == RAY_TRACING_DEBUG_VIZ_BARYCENTRICS;
-	const bool bIsWorldNormalMode = DebugVisualizationMode == RAY_TRACING_DEBUG_VIZ_WORLD_NORMAL;
 	const bool bUsesDebugCHSAndNotHitCount = RequiresRayTracingDebugCHS(DebugVisualizationMode)
 		&& (DebugVisualizationMode != RAY_TRACING_DEBUG_VIZ_TRIANGLE_HITCOUNT)
 		&& (DebugVisualizationMode != RAY_TRACING_DEBUG_VIZ_HITCOUNT_PER_INSTANCE);
@@ -108,5 +114,5 @@ INLINE_ATTR bool RayTracingDebugModeSupportsInline(UINT_TYPE DebugVisualizationM
 	const bool bIsPickingMode = DebugVisualizationMode == RAY_TRACING_DEBUG_VIZ_PICKER;
 	const bool bIsHitKind = DebugVisualizationMode == RAY_TRACING_DEBUG_VIZ_HITKIND;
 
-	return bIsBarycentricsMode || bIsWorldNormalMode || bIsPickingMode || bUsesDebugCHSAndNotHitCount || bIsTraversalMode || bIsHitKind;
+	return bIsBarycentricsMode || bIsPickingMode || bUsesDebugCHSAndNotHitCount || bIsTraversalMode || bIsHitKind;
 }

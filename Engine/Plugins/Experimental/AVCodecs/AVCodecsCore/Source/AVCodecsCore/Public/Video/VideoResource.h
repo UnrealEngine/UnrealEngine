@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -26,6 +27,18 @@ enum class EVideoFormat : uint8
 	YUV420 = 253U,
 	YUV444 = 254U,
 	YUV444_16 = 255U,
+};
+
+// Identifies the RGB<->YUV conversion matrix that applies to a video resource. Decoders
+// populate this from VUI / bitstream colour info; consumers (e.g. the YUV->BGRA shader in
+// TransformResource) read it to pick the right matrix. Unknown means "no signal", and the
+// consumer is expected to fall back to a sensible default (typically a resolution heuristic).
+enum class EVideoColorMatrix : uint8
+{
+	Unknown = 0,
+	BT601,	// ITU-R BT.601 (SD content, libvpx VP8 always)
+	BT709,	// ITU-R BT.709 (HD content)
+	BT2020, // ITU-R BT.2020 (UHD / HDR content)
 };
 
 inline bool operator==(EPixelFormat LHS, EVideoFormat RHS)
@@ -70,33 +83,50 @@ public:
 	uint32 Height;
 
 	/**
+	 * The YUV->RGB conversion matrix that applies to this resource. Decoders populate
+	 * this from VUI / bitstream colour info. Defaults to Unknown when no signal is available.
+	 */
+	EVideoColorMatrix ColorMatrix = EVideoColorMatrix::Unknown;
+
+	/**
 	 * An implementation of the BulkData interface. Used for creating textures from existing data
 	 */
-	FResourceBulkDataInterface* BulkData;
+	FResourceBulkDataInterface* BulkData = nullptr;
 
 	/**
 	 * If this is a descriptor stored in a different format than it really is
 	 * for transport then its raw descriptor should be described in this variable
 	 */
-	mutable FVideoDescriptor* RawDescriptor;
+	mutable FVideoDescriptor* RawDescriptor = nullptr;
 
 	FVideoDescriptor() = default;
 	FVideoDescriptor(const FVideoDescriptor& Descriptor)
 		: Format(Descriptor.Format)
 		, Width(Descriptor.Width)
 		, Height(Descriptor.Height)
+		, ColorMatrix(Descriptor.ColorMatrix)
 		, BulkData(Descriptor.BulkData)
 		, RawDescriptor(Descriptor.RawDescriptor ? new FVideoDescriptor(*Descriptor.RawDescriptor) : nullptr)
 	{
 	}
 
-	FVideoDescriptor(EVideoFormat Format, uint32 Width, uint32 Height, FResourceBulkDataInterface* BulkData = nullptr)
-		: Format(Format), Width(Width), Height(Height), BulkData(BulkData), RawDescriptor(nullptr)
+	FVideoDescriptor(EVideoFormat Format, uint32 Width, uint32 Height, EVideoColorMatrix ColorMatrix = EVideoColorMatrix::Unknown, FResourceBulkDataInterface* BulkData = nullptr)
+		: Format(Format)
+		, Width(Width)
+		, Height(Height)
+		, ColorMatrix(ColorMatrix)
+		, BulkData(BulkData)
+		, RawDescriptor(nullptr)
 	{
 	}
 
-	FVideoDescriptor(EVideoFormat Format, uint32 Width, uint32 Height, const FVideoDescriptor& RawDescriptor, FResourceBulkDataInterface* BulkData = nullptr)
-		: Format(Format), Width(Width), Height(Height), BulkData(BulkData), RawDescriptor(new FVideoDescriptor(RawDescriptor))
+	FVideoDescriptor(EVideoFormat Format, uint32 Width, uint32 Height, EVideoColorMatrix ColorMatrix, const FVideoDescriptor& RawDescriptor, FResourceBulkDataInterface* BulkData = nullptr)
+		: Format(Format)
+		, Width(Width)
+		, Height(Height)
+		, ColorMatrix(ColorMatrix)
+		, BulkData(BulkData)
+		, RawDescriptor(new FVideoDescriptor(RawDescriptor))
 	{
 	}
 
@@ -110,7 +140,7 @@ public:
 
 	bool operator==(FVideoDescriptor const& RHS) const
 	{
-		return Format == RHS.Format && Width == RHS.Width && Height == RHS.Height;
+		return Format == RHS.Format && Width == RHS.Width && Height == RHS.Height && ColorMatrix == RHS.ColorMatrix;
 	}
 
 	bool operator!=(FVideoDescriptor const& RHS) const

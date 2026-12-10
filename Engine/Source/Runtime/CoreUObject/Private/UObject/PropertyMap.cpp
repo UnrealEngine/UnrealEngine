@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "UObject/UnrealType.h"
 
@@ -13,6 +14,7 @@
 #include "UObject/UObjectThreadContext.h"
 #include "UObject/CommonFNames.h"
 #include "UObject/InstanceDataObjectUtils.h"
+#include "UObject/OverridableManager.h"
 
 namespace UEMapProperty_Private
 {
@@ -145,6 +147,20 @@ namespace UEMapProperty_Private
 
 			++IteratorA;
 		}
+	}
+
+	/** Returns the override operation of the instance for the given key. */
+	static EOverriddenPropertyOperation GetKeyOverride(const uint8* KeyValue, const FProperty* KeyProperty, const FOverriddenPropertyNode* Node)
+	{
+		if (KeyValue && KeyProperty && Node && !Node->GetSubPropertyNodes().IsEmpty())
+		{
+			FOverriddenPropertyNodeID NodeID = FOverriddenPropertyNodeID::FromMapKey(KeyProperty, KeyValue);
+			if (const FOverriddenPropertyNode* SubNode = Node->GetSubPropertyNodes().FindByKey(NodeID))
+			{
+				return SubNode->GetOperation();
+			}
+		}
+		return EOverriddenPropertyOperation::None;
 	}
 }
 
@@ -1411,6 +1427,8 @@ void FMapProperty::FinishDestroyInternal( void* Data ) const
  */
 void FMapProperty::InstanceSubobjects(void* Data, void const* DefaultData, TNotNull<UObject*> InOwner, FObjectInstancingGraph* InstanceGraph)
 {
+	using namespace UEMapProperty_Private;
+	
 	if (!Data)
 	{
 		return;
@@ -1429,19 +1447,31 @@ void FMapProperty::InstanceSubobjects(void* Data, void const* DefaultData, TNotN
 
 	if (DefaultData)
 	{
+		// We might have to consider overrides.
+		const FOverriddenPropertyNode* OverrideNode = nullptr;
+		EOverriddenPropertyOperation OverrideOperation = DefaultData ? FOverridableSerializationLogic::GetCurrentOverriddenPropertyOperation(InOwner, nullptr, &OverrideNode) : EOverriddenPropertyOperation::None;
+		
 		FScriptMapHelper DefaultMapHelper(this, DefaultData);
 		for (FScriptMapHelper::FIterator It(MapHelper.CreateIterator()); It; ++It)
 		{
 			uint8* PairPtr = MapHelper.GetPairPtr(It);
-			const uint8* DefaultPairPtr = DefaultMapHelper.FindMapPairPtrWithKey(PairPtr, /*IndexHint*/ It.GetLogicalIndex());
 
+			const uint8* DefaultPairPtr = nullptr;
+			if (OverrideOperation != EOverriddenPropertyOperation::Replace &&
+				GetKeyOverride(PairPtr, KeyProp, OverrideNode) != EOverriddenPropertyOperation::Add)
+			{
+				DefaultPairPtr = DefaultMapHelper.FindMapPairPtrWithKey(PairPtr, /*IndexHint*/ It.GetLogicalIndex());
+			}
+			
 			if (bInstancedKey)
 			{
+				FOverridablePropertyPathScope PropertyPathScope(KeyProp, It.GetLogicalIndex(), EPropertyVisitorInfoType::MapKey);
 				KeyProp->InstanceSubobjects(PairPtr, DefaultPairPtr, InOwner, InstanceGraph);
 			}
 
 			if (bInstancedValue)
 			{
+				FOverridablePropertyPathScope PropertyPathScope(ValueProp, It.GetLogicalIndex(), EPropertyVisitorInfoType::MapValue);
 				ValueProp->InstanceSubobjects(PairPtr + MapLayout.ValueOffset, DefaultPairPtr ? DefaultPairPtr + MapLayout.ValueOffset : nullptr, InOwner, InstanceGraph);
 			}
 		}
@@ -1454,11 +1484,13 @@ void FMapProperty::InstanceSubobjects(void* Data, void const* DefaultData, TNotN
 
 			if (bInstancedKey)
 			{
+				FOverridablePropertyPathScope PropertyPathScope(KeyProp, It.GetLogicalIndex(), EPropertyVisitorInfoType::MapKey);
 				KeyProp->InstanceSubobjects(PairPtr, nullptr, InOwner, InstanceGraph);
 			}
 
 			if (bInstancedValue)
 			{
+				FOverridablePropertyPathScope PropertyPathScope(ValueProp, It.GetLogicalIndex(), EPropertyVisitorInfoType::MapValue);
 				ValueProp->InstanceSubobjects(PairPtr + MapLayout.ValueOffset, nullptr, InOwner, InstanceGraph);
 			}
 		}

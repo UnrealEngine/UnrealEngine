@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "UObject/ReferenceChainSearch.h"
 
@@ -1811,10 +1812,11 @@ FString FReferenceChainSearch::GetRootPath(TFunctionRef<bool(FCallbackParams& Pa
 	{
 		if (TargetObject)
 		{
-			FGCObjectInfo ObjectInfo(TargetObject);
+			// Construct a partial FGCObjectInfo so we can call GetObjectFlags on it
+			FString ObjectFlagsDescription = GetObjectFlags(FGCObjectInfo(TargetObject));
 			return FString::Printf(TEXT("%s%s is not currently reachable."),
-				*GetObjectFlags(ObjectInfo),
-				*ObjectInfo.GetFullName()
+				*ObjectFlagsDescription,
+				*TargetObject->GetFullName()
 			);
 		}
 		else

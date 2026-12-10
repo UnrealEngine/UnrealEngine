@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 #include "MetasoundFrontendDocumentBuilder.h"
 
 #include "Algo/AllOf.h"
@@ -963,6 +964,12 @@ void FMetaSoundFrontendDocumentBuilder::AddEdge(FMetasoundFrontendEdge&& InNewEd
 
 	FMetasoundFrontendDocument& Document = GetDocumentChecked();
 	FMetasoundFrontendGraph& Graph = Document.RootGraph.FindGraphChecked(PageID);
+
+#if WITH_EDITORONLY_DATA
+	Document.Metadata.ModifyContext.AddNodeIDModified(InNewEdge.FromNodeID);
+	Document.Metadata.ModifyContext.AddNodeIDModified(InNewEdge.ToNodeID);
+#endif // WITH_EDITORONLY_DATA
+
 	Graph.Edges.Add(MoveTemp(InNewEdge));
 	const int32 NewIndex = Graph.Edges.Num() - 1;
 	DocumentDelegates->FindGraphDelegatesChecked(PageID).EdgeDelegates.OnEdgeAdded.Broadcast(NewIndex);
@@ -3582,31 +3589,63 @@ FMetasoundFrontendClassName FMetaSoundFrontendDocumentBuilder::GenerateNewClassN
 
 FName FMetaSoundFrontendDocumentBuilder::GenerateUniqueInputName(const FString& InBaseName) const
 {
-	using namespace Metasound::Frontend;
-
-	TSet<FName> ExistingNames;
-	auto GetName = [&](const FMetasoundFrontendClass&, const FMetasoundFrontendNode& Node) { ExistingNames.Add(Node.Name); };
-	IterateNodesByClassType(GetName, EMetasoundFrontendClassType::Input);
-	return DocumentBuilderPrivate::GenerateUniqueName(ExistingNames, InBaseName);
+	const FName BaseAsFName(*InBaseName);
+	return GenerateUniqueMemberName(EMetasoundFrontendClassType::Input, &BaseAsFName);
 }
 
 FName FMetaSoundFrontendDocumentBuilder::GenerateUniqueOutputName(const FString& InBaseName) const
 {
-	using namespace Metasound::Frontend;
-
-	TSet<FName> ExistingNames;
-	auto GetName = [&](const FMetasoundFrontendClass&, const FMetasoundFrontendNode& Node) { ExistingNames.Add(Node.Name); };
-	IterateNodesByClassType(GetName, EMetasoundFrontendClassType::Output);
-	return DocumentBuilderPrivate::GenerateUniqueName(ExistingNames, InBaseName);
+	const FName BaseAsFName(*InBaseName);
+	return GenerateUniqueMemberName(EMetasoundFrontendClassType::Output, &BaseAsFName);
 }
 
 FName FMetaSoundFrontendDocumentBuilder::GenerateUniqueVariableName(const FString& InBaseName) const
 {
-	using namespace Metasound::Frontend;
+	const FName BaseAsFName(*InBaseName);
+	return GenerateUniqueMemberName(EMetasoundFrontendClassType::Variable, &BaseAsFName);
+}
 
-	TSet<FName> ExistingVariableNames;
-	Algo::Transform(FindConstBuildGraphChecked().Variables, ExistingVariableNames, [](const FMetasoundFrontendVariable& Var) { return Var.Name; });
-	return DocumentBuilderPrivate::GenerateUniqueName(ExistingVariableNames, InBaseName);
+FName FMetaSoundFrontendDocumentBuilder::GenerateUniqueMemberName(EMetasoundFrontendClassType ClassType, const FName* InCandidateName) const
+{
+	using namespace Metasound;
+
+	FNameBuilder NameBuilder;
+	const bool bBaseIsValid = InCandidateName && FName::IsValidXName(*InCandidateName, Frontend::GetInvalidMemberNameCharacters());
+	NameBuilder += bBaseIsValid ? *InCandidateName->ToString() : LexToString(ClassType);
+
+	TSet<FName> ExistingNames;
+	switch (ClassType)
+	{
+		case EMetasoundFrontendClassType::Variable:
+		case EMetasoundFrontendClassType::VariableDeferredAccessor:
+		case EMetasoundFrontendClassType::VariableAccessor:
+		case EMetasoundFrontendClassType::VariableMutator:
+		{
+			Algo::Transform(FindConstBuildGraphChecked().Variables, ExistingNames, [](const FMetasoundFrontendVariable& Var) { return Var.Name; });
+		}
+		break;
+
+		case EMetasoundFrontendClassType::Input:
+		case EMetasoundFrontendClassType::Output:
+		{
+			auto GetName = [&ExistingNames](const FMetasoundFrontendClass&, const FMetasoundFrontendNode& Node) { ExistingNames.Add(Node.Name); };
+			IterateNodesByClassType(GetName, ClassType);
+		}
+		break;
+
+		case EMetasoundFrontendClassType::External:
+		case EMetasoundFrontendClassType::Graph:
+		case EMetasoundFrontendClassType::Literal:
+		case EMetasoundFrontendClassType::Template:
+		case EMetasoundFrontendClassType::Invalid:
+		default:
+		{
+			checkf(false, TEXT("ClassType '%s' is not member: Member name cannot be generated"), LexToString(ClassType));
+		}
+		break;
+	}
+
+	return Frontend::DocumentBuilderPrivate::GenerateUniqueName(ExistingNames, NameBuilder.ToString());
 }
 
 const FTopLevelAssetPath FMetaSoundFrontendDocumentBuilder::GetBuilderClassPath() const
@@ -4812,6 +4851,13 @@ bool FMetaSoundFrontendDocumentBuilder::RemoveEdge(const FMetasoundFrontendEdge&
 		{
 			const int32 LastIndex = Edges.Num() - 1;
 			DocumentDelegates->FindGraphDelegatesChecked(PageID).EdgeDelegates.OnRemoveSwappingEdge.Broadcast(Index, LastIndex);
+
+#if WITH_EDITORONLY_DATA
+			FMetasoundFrontendDocumentModifyContext& ModifyContext = GetDocumentChecked().Metadata.ModifyContext;
+			ModifyContext.AddNodeIDModified(FoundEdge.FromNodeID);
+			ModifyContext.AddNodeIDModified(FoundEdge.ToNodeID);
+#endif // WITH_EDITORONLY_DATA
+
 			Edges.RemoveAtSwap(Index, EAllowShrinking::No);
 			return true;
 		}
@@ -6794,7 +6840,12 @@ bool FMetaSoundFrontendDocumentBuilder::SetNodeComment(const FGuid& InNodeID, FS
 {
 	if (FMetasoundFrontendNode* Node = FindNodeInternal(InNodeID, InPageID))
 	{
-		Node->Style.Display.Comment = MoveTemp(InNewComment);
+		FString& Comment = Node->Style.Display.Comment;
+		if (!Comment.Equals(InNewComment, ESearchCase::CaseSensitive))
+		{
+			Comment = MoveTemp(InNewComment);
+			GetDocumentChecked().Metadata.ModifyContext.AddNodeIDModified(InNodeID);
+		}
 		return true;
 	}
 
@@ -6805,7 +6856,12 @@ bool FMetaSoundFrontendDocumentBuilder::SetNodeCommentVisible(const FGuid& InNod
 {
 	if (FMetasoundFrontendNode* Node = FindNodeInternal(InNodeID, InPageID))
 	{
-		Node->Style.Display.bCommentVisible = bIsVisible;
+		bool& bCommentVisible = Node->Style.Display.bCommentVisible;
+		if (bCommentVisible != bIsVisible)
+		{
+			bCommentVisible = bIsVisible;
+			GetDocumentChecked().Metadata.ModifyContext.AddNodeIDModified(InNodeID);
+		}
 		return true;
 	}
 

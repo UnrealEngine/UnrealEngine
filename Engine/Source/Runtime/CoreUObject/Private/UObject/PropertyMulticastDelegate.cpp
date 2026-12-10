@@ -1,8 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "UObject/UnrealType.h"
 
 #include "Serialization/ArchiveUObjectFromStructuredArchive.h"
+#include "UObject/DynamicDelegatePayload.h"
 #include "UObject/LinkerPlaceholderFunction.h"
 #include "UObject/ObjectInstancingGraph.h"
 #include "UObject/PropertyHelper.h"
@@ -444,7 +446,10 @@ void FMulticastInlineDelegateProperty::SerializeItem(FStructuredArchive::FSlot S
 {
 	FArchiveUObjectFromStructuredArchive Adapter(Slot);
 	FArchive& Ar = Adapter.GetArchive();
-	Ar << *GetPropertyValuePtr(Value);
+#if UE_USE_DYNAMIC_DELEGATE_PAYLOADS
+	UE::Core::Private::FDelegatePayloadSchema Schema = UE::CoreUObject::Private::BuildSchemaFromUFunction(SignatureFunction);
+#endif
+	SerializeMulticastScriptDelegateWithSchema(Ar, *GetPropertyValuePtr(Value) UE_IF_DYNAMIC_DELEGATE_PAYLOADS(, &Schema));
 	Adapter.Close();
 }
 
@@ -575,10 +580,14 @@ void FMulticastSparseDelegateProperty::SerializeItemInternal(FArchive& Ar, void*
 {
 	FSparseDelegate& SparseDelegate = *(FSparseDelegate*)Value;
 
+#if UE_USE_DYNAMIC_DELEGATE_PAYLOADS
+	UE::Core::Private::FDelegatePayloadSchema Schema = UE::CoreUObject::Private::BuildSchemaFromUFunction(SignatureFunction);
+#endif
+
 	if (Ar.IsLoading())
 	{
 		FMulticastScriptDelegate Delegate;
-		Ar << Delegate;
+		SerializeMulticastScriptDelegateWithSchema(Ar, Delegate UE_IF_DYNAMIC_DELEGATE_PAYLOADS(, &Schema));
 
 		if (Delegate.IsBound())
 		{
@@ -594,7 +603,7 @@ void FMulticastSparseDelegateProperty::SerializeItemInternal(FArchive& Ar, void*
 			FSparseDelegateStorage::Clear(OwningObject, SparseDelegateFunc->DelegateName);
 			SparseDelegate.bIsBound = false;
 		}
-	} 
+	}
 	else
 	{
 		if (SparseDelegate.IsBound())
@@ -603,18 +612,18 @@ void FMulticastSparseDelegateProperty::SerializeItemInternal(FArchive& Ar, void*
 			UObject* OwningObject = FSparseDelegateStorage::ResolveSparseOwner(SparseDelegate, SparseDelegateFunc->OwningClassName, SparseDelegateFunc->DelegateName);
 			if (FMulticastScriptDelegate* Delegate = FSparseDelegateStorage::GetMulticastDelegate(OwningObject, SparseDelegateFunc->DelegateName))
 			{
-				Ar << *Delegate;
+				SerializeMulticastScriptDelegateWithSchema(Ar, *Delegate UE_IF_DYNAMIC_DELEGATE_PAYLOADS(, &Schema));
 			}
 			else
 			{
 				FMulticastScriptDelegate DummyDelegate;
-				Ar << DummyDelegate;
+				SerializeMulticastScriptDelegateWithSchema(Ar, DummyDelegate UE_IF_DYNAMIC_DELEGATE_PAYLOADS(, &Schema));
 			}
 		}
 		else
 		{
 			FMulticastScriptDelegate DummyDelegate;
-			Ar << DummyDelegate;
+			SerializeMulticastScriptDelegateWithSchema(Ar, DummyDelegate UE_IF_DYNAMIC_DELEGATE_PAYLOADS(, &Schema));
 		}
 	}
 }

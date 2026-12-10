@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Graph/Nodes/MovieGraphWidgetRendererBaseNode.h"
 
@@ -34,25 +35,21 @@ FString UMovieGraphWidgetRendererBaseNode::GetLayerNameOverride() const
 
 void UMovieGraphWidgetRendererBaseNode::SetupImpl(const FMovieGraphRenderPassSetupData& InSetupData)
 {
-	static const FString MultiLayerExrNodeOutputName = TEXT("MULTI_EXR");
-	bool bIncludedMultiExrBurnIn = false;
+	TSet<FString> RenderedOnceOutputNames;
 
 	for (const FMovieGraphRenderPassLayerData& LayerData : InSetupData.Layers)
 	{
-		// Temp hack: For multi-layer EXRs that include a burn-in pass, ensure that only one burn-in is included if multiple layers are being
-		// rendered. The current multi-layer EXR node does not have a way to include {tokens} (like {layer_name}) in the Layer Name Format property,
-		// so all burn-in layers will be named the same (and duplicate layer names are not allowed in EXRs). So, for now, restrict the number of
-		// burn-ins to one per multi-layer EXR, which is likely what most users want anyway.
 		if (const UMovieGraphOutputBurnInNode* OutputBurnInNode = Cast<UMovieGraphOutputBurnInNode>(LayerData.RenderPassNode.Get()))
 		{
-			if (OutputBurnInNode->OutputName == MultiLayerExrNodeOutputName)
+			// Some output types (usually multi-layer) include the burn-in as a standalone layer and only need one pass across all render layers.
+			if (OutputBurnInNode->bRenderOnlyOnce)
 			{
-				if (bIncludedMultiExrBurnIn)
+				if (RenderedOnceOutputNames.Contains(OutputBurnInNode->OutputName))
 				{
 					continue;
 				}
 
-				bIncludedMultiExrBurnIn = true;
+				RenderedOnceOutputNames.Add(OutputBurnInNode->OutputName);
 			}
 		}
 

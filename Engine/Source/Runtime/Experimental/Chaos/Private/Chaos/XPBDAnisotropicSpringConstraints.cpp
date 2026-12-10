@@ -1,5 +1,12 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 #include "Chaos/XPBDAnisotropicSpringConstraints.h"
+#include "Chaos/Deformable/DeformableDebugDraw.h"
+
+#if CHAOS_DEBUG_DRAW
+#include "Chaos/ChaosDebugDrawInterface.h"
+#endif
+
 #include "Chaos/XPBDSpringConstraints.h"
 #include "Chaos/GraphColoring.h"
 #include "Chaos/Framework/Parallel.h"
@@ -2272,4 +2279,12 @@ void FXPBDAnisotropicSpringConstraints::SetProperties(
 		}
 	}
 }
+#if CHAOS_DEBUG_DRAW
+void FXPBDAnisotropicSpringConstraints::DebugDraw(const FSolverParticlesRange& Particles, const Chaos::FDebugDrawHandle& Handle, const FDeformableDebugDrawParams& Params) const
+{
+	EdgeConstraints.DebugDraw(Particles, Handle, Params);
+	AxialConstraints.DebugDraw(Particles, Handle, Params);
+}
+#endif // CHAOS_DEBUG_DRAW
+
 }  // End namespace Chaos::Softs

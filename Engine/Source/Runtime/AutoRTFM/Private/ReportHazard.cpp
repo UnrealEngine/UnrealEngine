@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #if (defined(__AUTORTFM) && __AUTORTFM)
 
@@ -100,6 +101,18 @@ queues, but it does support transactionally-safe MPSC queues that can be used in
 
 Use the call stack below to find the TMpscQueue accessed immediately before this error occurred,
 and replace it with TTransactionallySafeMpscQueue.
+)";
+			break;
+
+		case EHazardType::Atomic:
+			Message = R"(
+An atomic memory operation was attempted while inside an AutoRTFM transaction. AutoRTFM doesn't
+support atomic writes from the closed, because their effects will be immediately visible to other
+threads, which makes rollback impossible.
+
+Use the call stack below to find the atomic operation. The code may need to be restructured to
+use an AutoRTFM-compatible thread safety primitive, or the atomic logic can moved outside of the
+transaction.
 )";
 			break;
 

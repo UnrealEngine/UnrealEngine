@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 using UnrealBuildTool;
 
 namespace UnrealBuildTool.Rules
@@ -7,8 +8,12 @@ namespace UnrealBuildTool.Rules
 	{
 		public PythonScriptPlugin(ReadOnlyTargetRules Target) : base(Target)
 		{
+			// UE59 compat: selects the 5.9 side of the plugin's compat hunks (UE59_COMPAT)
+			PrivateDefinitions.Add("UE59_COMPAT=1");
+
 			PublicDependencyModuleNames.AddRange(
 				new string[] {
+					"AsyncFunctionResult",
 					"Core",
 					"CoreUObject",
 					"Engine",
@@ -33,6 +38,10 @@ namespace UnrealBuildTool.Rules
 
 			if (Target.bBuildEditor == true)
 			{
+				PrivateIncludePathModuleNames.AddRange([
+					"MainFrame", // IMainFrameModule
+				]);
+
 				PublicDependencyModuleNames.AddRange(
 					new string[] {
 						"ToolMenus"
@@ -45,9 +54,10 @@ namespace UnrealBuildTool.Rules
 						"LevelEditor",
 						"EditorFramework",
 						"UnrealEd",
+						"PropertyEditor",
 						"EditorSubsystem",
 						"BlueprintGraph",
-						"KismetCompiler",
+						"KismetCompiler", // UE59 compat: UE6 deleted the module (55683557); 5.9 still has it
 						"AssetTools",
 						"ContentBrowserData",
 						"ContentBrowserFileDataSource",

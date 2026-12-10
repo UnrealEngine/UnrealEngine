@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -6,11 +7,24 @@
 #include "NiagaraCommon.h"
 #include "NiagaraGPUSortInfo.h"
 #include "NiagaraRendererProperties.h"
-#include "Particles/SubUVAnimation.h"
+#include "SubUVDerivedData.h"
 #include "NiagaraSpriteRendererProperties.generated.h"
 
 class UMaterialInstanceConstant;
 class FVertexFactoryType;
+
+UENUM()
+enum class ENiagaraSpriteCutoutMode : uint8
+{
+	/** Don't use cutouts */
+	None,
+	/** Custom cutout control, allows you to select from some preset shapes or fully modify the cutout. */
+	Custom,
+	/** Uses the bound material to find a texture bound to the opacity slot. */
+	Material,
+	/** Uses the provided texture to generate the cutout data. */
+	Texture,
+};
 
 /** This enum decides how a sprite particle will orient its "up" axis. Must keep these in sync with NiagaraSpriteVertexFactory.ush*/
 UENUM()
@@ -390,40 +404,62 @@ public:
 
 	virtual bool NeedsMIDsForMaterials() const { return MaterialParameters.HasAnyBindings(); }
 
-
 #if WITH_EDITORONLY_DATA
-	/** Use the cutout texture from the material opacity mask, or if none exist, from the material opacity.	*/
+	/** Select how you want to generate cut outs for Niagara */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Cutout")
-	bool bUseMaterialCutoutTexture;
+	ENiagaraSpriteCutoutMode CutoutMode = ENiagaraSpriteCutoutMode::None;
 
-	/** When enabled cutouts for SubUVs will generated like there is a single frame rather than atlasing the texture. */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Cutout")
+	UPROPERTY()
+	bool bUseMaterialCutoutTexture_DEPRECATED;
+
+	/** When enabled cutouts for SubUVs will generated like there is a single frame rather than atlasing. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Cutout", meta = (EditCondition = "CutoutMode != ENiagaraSpriteCutoutMode::None && CutoutMode != ENiagaraSpriteCutoutMode::Custom", EditConditionHides))
 	bool bCutoutIgnoreSubUV = false;
-
-	/** Texture to generate bounding geometry from.	*/
-	UPROPERTY(EditAnywhere, Category="Cutout", meta = (EditCondition = "!bUseMaterialCutoutTexture", EditConditionHides))
-	TObjectPtr<UTexture2D> CutoutTexture;
 
 	/**
 	* More bounding vertices results in reduced overdraw, but adds more triangle overhead.
 	* The eight vertex mode is best used when the SubUV texture has a lot of space to cut out that is not captured by the four vertex version,
 	* and when the particles using the texture will be few and large.
 	*/
-	UPROPERTY(EditAnywhere, Category= "Cutout")
+	UPROPERTY(EditAnywhere, Category = "Cutout", meta = (EditCondition = "CutoutMode != ENiagaraSpriteCutoutMode::None", EditConditionHides))
 	TEnumAsByte<enum ESubUVBoundingVertexCount> BoundingMode;
 
-	UPROPERTY(EditAnywhere, Category="Cutout")
+	/** Texture to generate bounding geometry from.	*/
+	UPROPERTY(EditAnywhere, Category="Cutout", meta = (EditCondition = "CutoutMode == ENiagaraSpriteCutoutMode::Texture", EditConditionHides))
+	TObjectPtr<UTexture2D> CutoutTexture;
+
+	UPROPERTY(EditAnywhere, Category="Cutout", meta = (EditCondition = "CutoutMode == ENiagaraSpriteCutoutMode::Texture || CutoutMode == ENiagaraSpriteCutoutMode::Material", EditConditionHides))
 	TEnumAsByte<enum EOpacitySourceMode> OpacitySourceMode;
+
+	UPROPERTY(EditAnywhere, Category = "Cutout", meta = (EditCondition = "CutoutMode == ENiagaraSpriteCutoutMode::Custom", EditConditionHides))
+	TArray<FVector2f> CutoutCustomVertices;
 
 	/**
 	* Alpha channel values larger than the threshold are considered occupied and will be contained in the bounding geometry.
 	* Raising this threshold slightly can reduce overdraw in particles using this animation asset.
 	*/
-	UPROPERTY(EditAnywhere, Category="Cutout", meta=(UIMin = "0", UIMax = "1"))
+	UPROPERTY(EditAnywhere, Category="Cutout", meta=(EditCondition = "CutoutMode == ENiagaraSpriteCutoutMode::Texture || CutoutMode == ENiagaraSpriteCutoutMode::Material", EditConditionHides, UIMin = "0", UIMax = "1"))
 	float AlphaThreshold;
 
 	NIAGARA_API void UpdateCutoutTexture();
 	NIAGARA_API void CacheDerivedData();
+
+	/** Default CCW quad covering the full [0,1] UV space. Shared by the renderer fallback and the editor preset button. */
+	static NIAGARA_API void GetDefaultCutoutQuad(TArray<FVector2f>& OutVerts);
+
+	/** Default CCW regular octagon inscribed in [0,1] (equal-length sides, inset = 1/(2+sqrt(2))). Shared by renderer + editor. */
+	static NIAGARA_API void GetDefaultCutoutOctagon(TArray<FVector2f>& OutVerts);
+
+	/**
+	 * Brings CutoutCustomVertices in line with BoundingMode when CutoutMode is Custom.
+	 * - bPreserveExistingVerts = true: keep the user's polygon, resizing 4<->8 via midpoint insertion
+	 *   or alternate removal. Used when BoundingMode changes within Custom mode.
+	 * - bPreserveExistingVerts = false: replace the array with the first frame of the currently-built
+	 *   DerivedData.BoundingGeometry so the user can fine-tune what the renderer was already showing.
+	 *   Used when CutoutMode transitions into Custom from None/Texture/Material.
+	 * Falls back to a default quad/octagon in either path if the source data isn't usable.
+	 */
+	NIAGARA_API void SyncCutoutCustomVerticesToBoundingMode(bool bPreserveExistingVerts);
 #endif
 
 	UPROPERTY()

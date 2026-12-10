@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 #pragma once
 #include "CoreMinimal.h"
 #include "HttpConnectionContext.h"
@@ -88,12 +89,13 @@ private:
 	bool ParseBody(uint8* ByteBuffer, int32 BufferLen);
 
 	/**
-	 * Determines whether the member Request object is valid
+	 * Determines whether InRequest is valid
 	 * @param InRequest The request to validate
-	 * eg: POST requests with ContentLength > 0 are invalid
-	 * eg: Body-capable requests with mismatched content-length headers and bodies are invalid
+	 * eg: Requests with an invalid Content-Length are invalid, with a 400
+	 * eg: GET requests with a non-zero Content-Length are invalid, with a 400
+	 * eg: PUT and POST requests without a Content-Length are invalid, with a 411
 	 *
-	 * @return true if the current Request object is valid, false otherwise
+	 * @return true if InRequest is valid, false otherwise
 	 */
 	bool IsRequestValid(const FHttpServerRequest& InRequest);
 
@@ -105,14 +107,25 @@ private:
 	*/
 	TSharedPtr<FHttpServerRequest> BuildRequest(const FString& RequestHeader);
 
-	/**
-	 * Gets the expected Content-Length from the member Request object
+	/** Result of reading the Content-Length header of a request */
+	enum class EContentLengthParseResult : uint8
+	{
+		/** The request has no Content-Length header */
+		Missing,
+		/** The request has one valid length, possibly listed more than once */
+		Valid,
+		/** The field value cannot be parsed as one supported length */
+		Invalid
+	};
 
-	 * @param InRequest The request to validate
-	 * @param OutContentLength Set to the respective content length when returns true
-	 * @return true if content length is specified, false otherwise
+	/**
+	 * Gets the expected Content-Length of InRequest, validated against RFC 9112 Section 6.3
+
+	 * @param InRequest The request to read
+	 * @param OutContentLength Set to the respective content length when returns Valid
+	 * @return Whether the content length is missing, valid, or invalid
 	 */
-	static bool ParseContentLength(const FHttpServerRequest& InRequest, int32& OutContentLength);
+	static EContentLengthParseResult ParseContentLength(const FHttpServerRequest& InRequest, int32& OutContentLength);
 
 private:
 

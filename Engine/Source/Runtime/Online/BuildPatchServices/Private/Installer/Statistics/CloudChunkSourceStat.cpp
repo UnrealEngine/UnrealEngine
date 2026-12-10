@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Installer/Statistics/CloudChunkSourceStat.h"
 
@@ -75,6 +76,8 @@ namespace BuildPatchServices
 		{
 			FStatsCollector::Set(StatActiveRequestCountAvg, RequestCountAvg);
 		}
+
+		virtual void OnDownloadSpreadUpdated(int32 Spread) override { }
 
 		virtual void OnAcceptedNewRequirements(const TSet<FGuid>& ChunkIds) override { }
 

@@ -1,9 +1,12 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
 #include "Async/StopToken.h"
+#include "CaptureManagerIngestBlueprintLibrary.h"
 #include "Containers/UnrealString.h"
+#include "IngestAssetCreator.h"
 #include "Internationalization/Text.h"
 #include "Misc/Optional.h"
 
@@ -26,6 +29,9 @@ struct FIngestPipelineOptions
 	FString CustomAudioCommandArguments;     // empty = use built-in default
 	FString CustomVideoCommandArguments;     // empty = use built-in default
 	bool bAutoSaveAssets = true;
+
+	/** Set by the entry point, not from settings: script and AI entry points must not open a modal dialog (they show a non-modal progress toast instead). */
+	EIngestAssetCreationProgress AssetCreationProgress = EIngestAssetCreationProgress::Dialog;
 };
 
 /**
@@ -38,6 +44,9 @@ struct FIngestPipelineOptions
  * @param InParams               Conversion output format options.
  * @param InOptions              Pipeline configuration sourced from editor settings by the caller.
  * @param OutErrorMessage        Populated on failure.
+ * @param InStopToken            Optional cooperative cancellation token forwarded to the converter.
+ * @param InOnConversionProgress Optional media-conversion progress delegate, executed on worker
+ *                               threads; see FCaptureManagerIngestConversionProgress.
  * @return                       The created asset, or nullptr on failure.
  */
 UFootageCaptureData* IngestFromMetadata(
@@ -46,7 +55,8 @@ UFootageCaptureData* IngestFromMetadata(
 	const FCaptureManagerConversionParams& InParams,
 	const FIngestPipelineOptions& InOptions,
 	FText& OutErrorMessage,
-	TOptional<FStopToken> InStopToken = {}
+	TOptional<FStopToken> InStopToken = {},
+	FCaptureManagerIngestConversionProgress InOnConversionProgress = FCaptureManagerIngestConversionProgress()
 );
 
 } // namespace UE::CaptureManager

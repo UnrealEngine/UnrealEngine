@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 	RHIDefinitions.h: Render Hardware Interface definitions
@@ -142,6 +143,8 @@ private:
 
 enum class ERHIInterfaceType
 {
+	// No dynamic RHI exists: RHIGetInterfaceType before RHIInit, or in a process that never initializes one.
+	NotSet,
 	Hidden,
 	Null,
 	D3D11,
@@ -266,7 +269,7 @@ enum { MAX_MESH_LOD_COUNT = 8 };
 /** The maximum number of vertex elements which can be used by a vertex declaration. */
 enum
 {
-	MaxVertexElementCount = 17,
+	MaxVertexElementCount = 16,
 	MaxVertexElementCount_NumBits = 5,
 };
 static_assert(MaxVertexElementCount <= (1 << MaxVertexElementCount_NumBits), "MaxVertexElementCount will not fit on MaxVertexElementCount_NumBits");
@@ -497,6 +500,7 @@ enum EVertexElementType
 	VET_UShort4N,		// 4 X 16 bit word unsigned, normalized 
 	VET_URGB10A2N,		// 10 bit r, g, b and 2 bit a normalized to (value/1023.0f, value/1023.0f, value/1023.0f, value/3.0f)
 	VET_UInt,
+	VET_UInt2,			// 2 X 32 bit unsigned int
 	VET_MAX,
 
 	VET_NumBits = 5,
@@ -667,6 +671,12 @@ enum EUniformBufferBaseType : uint8
 	UBMT_RESOURCE_COLLECTION,
 	UBMT_DESCRIPTOR_RANGE,
 
+	// RDG-tracked view into a buffer bound as a uniform buffer object (UBO) on platforms that support it.
+	UBMT_RDG_UNIFORM_BLOCK,
+
+	// RHI view into a buffer bound as a uniform buffer object (UBO) on platforms that support it.
+	UBMT_UNIFORM_BLOCK,
+
 	EUniformBufferBaseType_Num,
 	EUniformBufferBaseType_NumBits = 5,
 };
@@ -703,9 +713,6 @@ enum class ERHIUniformBufferFlags : uint8
 
 	/** Whether this layout may contain non-render-graph outputs (e.g. RHI UAVs). */
 	HasNonGraphOutputs      = 1 << 2,
-
-	/** This struct is a view into uniform buffer object, on platforms that support UBO */
-	UniformView             = 1 << 3,
 
 	/** When bindless is enabled, make sure this uniform buffer can be accessed bindlessly. */
 	BindlessAccessible      = 1 << 4,
@@ -1059,6 +1066,7 @@ enum ERHIResourceType : uint8
 	RRT_RayTracingAccelerationStructure UE_DEPRECATED(5.7, "RRT_RayTracingAccelerationStructure is deprecated. Use RRT_RayTracingGeometry or RRT_RayTracingScene instead."),
 	RRT_RayTracingGeometry,
 	RRT_RayTracingScene,
+	RRT_RayTracingOpacityMicromapArray,
 	RRT_RayTracingShaderBindingTable,
 	RRT_StagingBuffer,
 	RRT_CustomPresent,
@@ -1577,7 +1585,8 @@ inline bool IsRDGBufferReferenceShaderParameterType(EUniformBufferBaseType BaseT
 		BaseType == UBMT_RDG_BUFFER_SRV ||
 		BaseType == UBMT_RDG_BUFFER_UAV ||
 		BaseType == UBMT_RDG_BUFFER_ACCESS ||
-		BaseType == UBMT_RDG_BUFFER_ACCESS_ARRAY;
+		BaseType == UBMT_RDG_BUFFER_ACCESS_ARRAY ||
+		BaseType == UBMT_RDG_UNIFORM_BLOCK;
 }
 
 /** Returns whether the shader parameter type is for RDG access and not actually for shaders. */
@@ -1603,7 +1612,16 @@ inline bool IsShaderParameterTypeReadOnlyRHIResource(EUniformBufferBaseType Base
 		BaseType == UBMT_SRV ||
 		BaseType == UBMT_SAMPLER ||
 		BaseType == UBMT_RESOURCE_COLLECTION ||
-		BaseType == UBMT_DESCRIPTOR_RANGE;
+		BaseType == UBMT_DESCRIPTOR_RANGE ||
+		BaseType == UBMT_UNIFORM_BLOCK;
+}
+
+/** Returns whether the shader parameter type is a buffer view bound as a uniform buffer object on platforms that support it. */
+inline bool IsShaderParameterTypeUniformBlock(EUniformBufferBaseType BaseType)
+{
+	return
+		BaseType == UBMT_RDG_UNIFORM_BLOCK ||
+		BaseType == UBMT_UNIFORM_BLOCK;
 }
 
 inline bool IsShaderParameterTypeRHIResource(EUniformBufferBaseType BaseType)
@@ -1625,7 +1643,10 @@ inline bool IsShaderParameterTypeForUniformBufferLayout(EUniformBufferBaseType B
 
 		// Render graph uses FRHIUniformBufferLayout to walk pass' parameters.
 		BaseType == UBMT_REFERENCED_STRUCT ||
-		BaseType == UBMT_RENDER_TARGET_BINDING_SLOTS;
+		BaseType == UBMT_RENDER_TARGET_BINDING_SLOTS ||
+
+		// Uniform block occupies a UB binding slot.
+		IsShaderParameterTypeUniformBlock(BaseType);
 }
 
 /** Returns whether the shader parameter type in FRHIUniformBufferLayout is actually ignored by the RHI. */

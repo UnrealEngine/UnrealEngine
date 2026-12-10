@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "StateTreeTest.h"
 #include "StateTreeTestBase.h"
@@ -712,9 +713,7 @@ struct FStateTreeTest_TasksCompletion_ChildStateNotBlockedByNonCompletionTask_1T
 		return RunTest(EStateTreeTaskCompletionType::All, 1, /*bUseSingleTaskProperty=*/false);
 	}
 };
-IMPLEMENT_STATE_TREE_INSTANT_TEST(
-	FStateTreeTest_TasksCompletion_ChildStateNotBlockedByNonCompletionTask_1Task_AddTask_All,
-	"System.StateTree.TasksCompletion.ChildStateNotBlockedByNonCompletionTask.1Task.AddTask.All");
+IMPLEMENT_STATE_TREE_INSTANT_TEST(FStateTreeTest_TasksCompletion_ChildStateNotBlockedByNonCompletionTask_1Task_AddTask_All, "System.StateTree.TasksCompletion.ChildStateNotBlockedByNonCompletionTask.1Task.AddTask.All");
 
 struct FStateTreeTest_TasksCompletion_ChildStateNotBlockedByNonCompletionTask_1Task_AddTask_Any
 	: FStateTreeTest_TasksCompletion_ChildStateNotBlockedByNonCompletionTask_Base
@@ -724,9 +723,7 @@ struct FStateTreeTest_TasksCompletion_ChildStateNotBlockedByNonCompletionTask_1T
 		return RunTest(EStateTreeTaskCompletionType::Any, 1, /*bUseSingleTaskProperty=*/false);
 	}
 };
-IMPLEMENT_STATE_TREE_INSTANT_TEST(
-	FStateTreeTest_TasksCompletion_ChildStateNotBlockedByNonCompletionTask_1Task_AddTask_Any,
-	"System.StateTree.TasksCompletion.ChildStateNotBlockedByNonCompletionTask.1Task.AddTask.Any");
+IMPLEMENT_STATE_TREE_INSTANT_TEST(FStateTreeTest_TasksCompletion_ChildStateNotBlockedByNonCompletionTask_1Task_AddTask_Any, "System.StateTree.TasksCompletion.ChildStateNotBlockedByNonCompletionTask.1Task.AddTask.Any");
 
 // --- 1 task via SingleTask property ---
 
@@ -738,9 +735,7 @@ struct FStateTreeTest_TasksCompletion_ChildStateNotBlockedByNonCompletionTask_1T
 		return RunTest(EStateTreeTaskCompletionType::All, 1, /*bUseSingleTaskProperty=*/true);
 	}
 };
-IMPLEMENT_STATE_TREE_INSTANT_TEST(
-	FStateTreeTest_TasksCompletion_ChildStateNotBlockedByNonCompletionTask_1Task_SingleTask_All,
-	"System.StateTree.TasksCompletion.ChildStateNotBlockedByNonCompletionTask.1Task.SingleTask.All");
+IMPLEMENT_STATE_TREE_INSTANT_TEST(FStateTreeTest_TasksCompletion_ChildStateNotBlockedByNonCompletionTask_1Task_SingleTask_All, "System.StateTree.TasksCompletion.ChildStateNotBlockedByNonCompletionTask.1Task.SingleTask.All");
 
 struct FStateTreeTest_TasksCompletion_ChildStateNotBlockedByNonCompletionTask_1Task_SingleTask_Any
 	: FStateTreeTest_TasksCompletion_ChildStateNotBlockedByNonCompletionTask_Base
@@ -750,9 +745,7 @@ struct FStateTreeTest_TasksCompletion_ChildStateNotBlockedByNonCompletionTask_1T
 		return RunTest(EStateTreeTaskCompletionType::Any, 1, /*bUseSingleTaskProperty=*/true);
 	}
 };
-IMPLEMENT_STATE_TREE_INSTANT_TEST(
-	FStateTreeTest_TasksCompletion_ChildStateNotBlockedByNonCompletionTask_1Task_SingleTask_Any,
-	"System.StateTree.TasksCompletion.ChildStateNotBlockedByNonCompletionTask.1Task.SingleTask.Any");
+IMPLEMENT_STATE_TREE_INSTANT_TEST(FStateTreeTest_TasksCompletion_ChildStateNotBlockedByNonCompletionTask_1Task_SingleTask_Any, "System.StateTree.TasksCompletion.ChildStateNotBlockedByNonCompletionTask.1Task.SingleTask.Any");
 
 // --- Multiple tasks via AddTask ---
 
@@ -764,9 +757,7 @@ struct FStateTreeTest_TasksCompletion_ChildStateNotBlockedByNonCompletionTask_Mu
 		return RunTest(EStateTreeTaskCompletionType::All, 2, /*bUseSingleTaskProperty=*/false);
 	}
 };
-IMPLEMENT_STATE_TREE_INSTANT_TEST(
-	FStateTreeTest_TasksCompletion_ChildStateNotBlockedByNonCompletionTask_MultiTask_All,
-	"System.StateTree.TasksCompletion.ChildStateNotBlockedByNonCompletionTask.MultiTask.All");
+IMPLEMENT_STATE_TREE_INSTANT_TEST(FStateTreeTest_TasksCompletion_ChildStateNotBlockedByNonCompletionTask_MultiTask_All, "System.StateTree.TasksCompletion.ChildStateNotBlockedByNonCompletionTask.MultiTask.All");
 
 // MultiTask via AddTask, Any mode (complements MultiTask_All).
 struct FStateTreeTest_TasksCompletion_ChildStateNotBlockedByNonCompletionTask_MultiTask_Any
@@ -777,9 +768,7 @@ struct FStateTreeTest_TasksCompletion_ChildStateNotBlockedByNonCompletionTask_Mu
 		return RunTest(EStateTreeTaskCompletionType::Any, 2, /*bUseSingleTaskProperty=*/false);
 	}
 };
-IMPLEMENT_STATE_TREE_INSTANT_TEST(
-	FStateTreeTest_TasksCompletion_ChildStateNotBlockedByNonCompletionTask_MultiTask_Any,
-	"System.StateTree.TasksCompletion.ChildStateNotBlockedByNonCompletionTask.MultiTask.Any");
+IMPLEMENT_STATE_TREE_INSTANT_TEST(FStateTreeTest_TasksCompletion_ChildStateNotBlockedByNonCompletionTask_MultiTask_Any, "System.StateTree.TasksCompletion.ChildStateNotBlockedByNonCompletionTask.MultiTask.Any");
 
 // State re-entry resets the task completion bitmask so that B does not auto-complete on the second visit.
 struct FStateTreeTest_TasksCompletion_NonCompletionTaskReEntryResetsStatus : FStateTreeTestBase
@@ -866,9 +855,7 @@ struct FStateTreeTest_TasksCompletion_NonCompletionTaskReEntryResetsStatus : FSt
 		return true;
 	}
 };
-IMPLEMENT_STATE_TREE_INSTANT_TEST(
-	FStateTreeTest_TasksCompletion_NonCompletionTaskReEntryResetsStatus,
-	"System.StateTree.TasksCompletion.NonCompletionTaskReEntryResetsStatus");
+IMPLEMENT_STATE_TREE_INSTANT_TEST(FStateTreeTest_TasksCompletion_NonCompletionTaskReEntryResetsStatus, "System.StateTree.TasksCompletion.NonCompletionTaskReEntryResetsStatus");
 
 // The state must not complete when only the ineligible task finishes; it must wait for the eligible task to complete.
 struct FStateTreeTest_TasksCompletion_MixedEligibleTasks_All : FStateTreeTestBase
@@ -947,9 +934,7 @@ struct FStateTreeTest_TasksCompletion_MixedEligibleTasks_All : FStateTreeTestBas
 		return true;
 	}
 };
-IMPLEMENT_STATE_TREE_INSTANT_TEST(
-	FStateTreeTest_TasksCompletion_MixedEligibleTasks_All,
-	"System.StateTree.TasksCompletion.MixedEligibleTasks.All");
+IMPLEMENT_STATE_TREE_INSTANT_TEST(FStateTreeTest_TasksCompletion_MixedEligibleTasks_All, "System.StateTree.TasksCompletion.MixedEligibleTasks.All");
 
 // An ineligible task returning Failed from EnterState must not prevent the state from
 // entering, and eligible tasks must still drive completion normally.
@@ -1026,9 +1011,7 @@ struct FStateTreeTest_TasksCompletion_IneligibleTaskEnterStateFail : FStateTreeT
 		return true;
 	}
 };
-IMPLEMENT_STATE_TREE_INSTANT_TEST(
-	FStateTreeTest_TasksCompletion_IneligibleTaskEnterStateFail,
-	"System.StateTree.TasksCompletion.IneligibleTaskEnterStateFail");
+IMPLEMENT_STATE_TREE_INSTANT_TEST(FStateTreeTest_TasksCompletion_IneligibleTaskEnterStateFail, "System.StateTree.TasksCompletion.IneligibleTaskEnterStateFail");
 
 // With TasksCompletion=Any, when two tasks both complete in the same tick — one with
 // Succeeded and one with Failed — Failed must win (priority: Failed > Succeeded).
@@ -1111,9 +1094,7 @@ struct FStateTreeTest_TasksCompletion_Any_FailPriorityOverSucceeded : FStateTree
 		return true;
 	}
 };
-IMPLEMENT_STATE_TREE_INSTANT_TEST(
-	FStateTreeTest_TasksCompletion_Any_FailPriorityOverSucceeded,
-	"System.StateTree.TasksCompletion.Any.FailPriorityOverSucceeded");
+IMPLEMENT_STATE_TREE_INSTANT_TEST(FStateTreeTest_TasksCompletion_Any_FailPriorityOverSucceeded, "System.StateTree.TasksCompletion.Any.FailPriorityOverSucceeded");
 
 // Disabled task in the middle of the task list
 // The compiler excludes disabled tasks from CompletionMask but still allocates a bit slot
@@ -1208,9 +1189,7 @@ struct FStateTreeTest_TasksCompletion_DisabledTaskInMiddle : FStateTreeTestBase
 		return true;
 	}
 };
-IMPLEMENT_STATE_TREE_INSTANT_TEST(
-	FStateTreeTest_TasksCompletion_DisabledTaskInMiddle,
-	"System.StateTree.TasksCompletion.DisabledTaskInMiddle");
+IMPLEMENT_STATE_TREE_INSTANT_TEST(FStateTreeTest_TasksCompletion_DisabledTaskInMiddle, "System.StateTree.TasksCompletion.DisabledTaskInMiddle");
 
 // Empty state (no tasks at all)
 // When all active states have zero enabled tasks, the runtime forces the bottom active state
@@ -1262,9 +1241,7 @@ struct FStateTreeTest_TasksCompletion_EmptyState : FStateTreeTestBase
 		return true;
 	}
 };
-IMPLEMENT_STATE_TREE_INSTANT_TEST(
-	FStateTreeTest_TasksCompletion_EmptyState,
-	"System.StateTree.TasksCompletion.EmptyState");
+IMPLEMENT_STATE_TREE_INSTANT_TEST(FStateTreeTest_TasksCompletion_EmptyState, "System.StateTree.TasksCompletion.EmptyState");
 
 // Completion mask buffer boundary crossing.
 // Bit layout at compile time (no global tasks; global-frame synthetic bit = bit 0):
@@ -1358,9 +1335,324 @@ struct FStateTreeTest_TasksCompletion_MaskBufferBoundary : FStateTreeTestBase
 		return true;
 	}
 };
-IMPLEMENT_STATE_TREE_INSTANT_TEST(
-	FStateTreeTest_TasksCompletion_MaskBufferBoundary,
-	"System.StateTree.TasksCompletion.MaskBufferBoundary");
+IMPLEMENT_STATE_TREE_INSTANT_TEST(FStateTreeTest_TasksCompletion_MaskBufferBoundary, "System.StateTree.TasksCompletion.MaskBufferBoundary");
+
+// State with task that are not considered for completion do not auto complete when reset.
+//The bug was State1b completed and the comletion bit field was not reset correctly for 1b
+struct FStateTreeTest_StateTraversalOrder : FStateTreeTestBase
+{
+	virtual bool InstantTest() override
+	{
+		//   Root
+		//     State1a  [Stand("1a", ticks=1), Stand("Delay1a", ticks=2)]  → State1b (on completed)
+		//     State1b  [Stand("1b", ticks=99)]
+		//       State2a  [Stand("2a", ticks=1), Stand("Delay2a", ticks=2)]  → State2b (on completed)
+		//       State2b  [Stand("2b", ticks=1), Stand("Delay2b", ticks=2)]  → Root (on completed)
+		UStateTree& StateTree = NewStateTree();
+		UStateTreeEditorData& EditorData = *Cast<UStateTreeEditorData>(StateTree.EditorData);
+
+		UStateTreeState& Root    = EditorData.AddSubTree("Root");
+		UStateTreeState& State1a = Root.AddChildState("State1a");
+		UStateTreeState& State1b = Root.AddChildState("State1b");
+		UStateTreeState& State2a = State1b.AddChildState("State2a");
+		UStateTreeState& State2b = State1b.AddChildState("State2b");
+
+		// State1a: fast task (ticks=1) + slow task (ticks=2); All → both must complete before transitioning.
+		{
+			State1a.TasksCompletion = EStateTreeTaskCompletionType::All;
+			TStateTreeEditorNode<FTestTask_Stand>& TaskStand = State1a.AddTask<FTestTask_Stand>("1a");
+			TaskStand.GetNode().TicksToCompletion = 1;
+			TStateTreeEditorNode<FTestTask_Stand>& TaskDelay = State1a.AddTask<FTestTask_Stand>("Delay1a");
+			TaskDelay.GetNode().TicksToCompletion = 2;
+			State1a.AddTransition(EStateTreeTransitionTrigger::OnStateCompleted, EStateTreeTransitionType::GotoState, &State1b);
+		}
+
+		// State1b: single task not considered for completion; runs concurrently with child states but does not drive traversal.
+		{
+			TStateTreeEditorNode<FTestTask_Stand>& TaskStand = State1b.AddTask<FTestTask_Stand>("1b");
+			TaskStand.GetNode().TicksToCompletion = 99;
+			TaskStand.GetNode().bConsideredForCompletion = false;
+		}
+
+		// State2a: two-task All pattern inside State1b → transitions to State2b.
+		{
+			State2a.TasksCompletion = EStateTreeTaskCompletionType::All;
+			TStateTreeEditorNode<FTestTask_Stand>& TaskStand = State2a.AddTask<FTestTask_Stand>("2a");
+			TaskStand.GetNode().TicksToCompletion = 1;
+			TStateTreeEditorNode<FTestTask_Stand>& TaskDelay = State2a.AddTask<FTestTask_Stand>("Delay2a");
+			TaskDelay.GetNode().TicksToCompletion = 2;
+			State2a.AddTransition(EStateTreeTransitionTrigger::OnStateCompleted, EStateTreeTransitionType::GotoState, &State2b);
+		}
+
+		// State2b: two-task All pattern → loops back to Root (which re-enters State1a).
+		{
+			State2b.TasksCompletion = EStateTreeTaskCompletionType::All;
+			TStateTreeEditorNode<FTestTask_Stand>& TaskStand = State2b.AddTask<FTestTask_Stand>("2b");
+			TaskStand.GetNode().TicksToCompletion = 1;
+			TStateTreeEditorNode<FTestTask_Stand>& TaskDelay = State2b.AddTask<FTestTask_Stand>("Delay2b");
+			TaskDelay.GetNode().TicksToCompletion = 2;
+			State2b.AddTransition(EStateTreeTransitionTrigger::OnStateCompleted, EStateTreeTransitionType::GotoState, &Root);
+		}
+
+		{
+			FStateTreeCompilerLog Log;
+			FStateTreeCompiler Compiler(Log);
+			const bool bResult = Compiler.Compile(StateTree);
+			AITEST_TRUE(TEXT("StateTree should compile"), bResult);
+		}
+
+		FStateTreeInstanceData InstanceData;
+		FTestStateTreeExecutionContext Exec(StateTree, StateTree, InstanceData);
+		AITEST_TRUE(TEXT("StateTree should init"), Exec.IsValid());
+
+		// Start: Root selects first child → State1a entered (tasks not yet ticked).
+		{
+			const EStateTreeRunStatus Status = Exec.Start();
+			AITEST_EQUAL(TEXT("Start: should be Running"), Status, EStateTreeRunStatus::Running);
+			AITEST_TRUE(TEXT("Start: should enter State1a"), Exec.ExpectInActiveStates("Root", "State1a"));
+			Exec.LogClear();
+		}
+
+		// Tick 1: "1a" completes (1/1), "Delay1a" still running (1/2). State1a not yet complete (All).
+		{
+			const EStateTreeRunStatus Status = Exec.Tick(0.1f);
+			AITEST_EQUAL(TEXT("Tick 1: should be Running"), Status, EStateTreeRunStatus::Running);
+			AITEST_TRUE(TEXT("Tick 1: should still be in State1a"), Exec.ExpectInActiveStates("Root", "State1a"));
+			AITEST_TRUE(TEXT("Tick 1: task '1a' should tick"), Exec.Expect("1a", TEXT("Tick")));
+			AITEST_TRUE(TEXT("Tick 1: task 'Delay1a' should tick"), Exec.Expect("Delay1a", TEXT("Tick")));
+			Exec.LogClear();
+		}
+
+		// Tick 2: "1a" done (not ticked again), "Delay1a" completes (2/2).
+		//         State1a (All) completes → GotoState(State1b) fires. End: in State1b.
+		{
+			const EStateTreeRunStatus Status = Exec.Tick(0.1f);
+			AITEST_EQUAL(TEXT("Tick 2: should be Running after transition to State1b"), Status, EStateTreeRunStatus::Running);
+			AITEST_TRUE(TEXT("Tick 2: should be in State1b"), Exec.ExpectInActiveStates("Root", "State1b", "State2a"));
+			AITEST_FALSE(TEXT("Tick 2: task '1a' should not tick again (already completed)"), Exec.Expect("1a", TEXT("Tick")));
+			AITEST_TRUE(TEXT("Tick 2: task 'Delay1a' should tick"), Exec.Expect("Delay1a", TEXT("Tick")));
+			AITEST_TRUE(TEXT("Tick 2: task '2a' should enter"), Exec.Expect("2a", TEXT("EnterState")));
+			AITEST_TRUE(TEXT("Tick 2: task 'Delay2a' should enter"), Exec.Expect("Delay2a", TEXT("EnterState")));
+			Exec.LogClear();
+		}
+
+		// Tick 3: "2a" completes (1/1), "Delay2a" still running (1/2). State2a not yet complete.
+		//         State1b's "1b" task also ticks (1/99).
+		{
+			const EStateTreeRunStatus Status = Exec.Tick(0.1f);
+			AITEST_EQUAL(TEXT("Tick 3: should be Running"), Status, EStateTreeRunStatus::Running);
+			AITEST_TRUE(TEXT("Tick 3: should still be in State1b/State2a"), Exec.ExpectInActiveStates("Root", "State1b", "State2a"));
+			AITEST_TRUE(TEXT("Tick 3: State1b task '1b' should tick"), Exec.Expect("1b", TEXT("Tick")));
+			AITEST_TRUE(TEXT("Tick 3: task '2a' should tick"), Exec.Expect("2a", TEXT("Tick")));
+			AITEST_TRUE(TEXT("Tick 3: task 'Delay2a' should tick"), Exec.Expect("Delay2a", TEXT("Tick")));
+			Exec.LogClear();
+		}
+
+		// Tick 4: "Delay2a" completes → State2a transitions to State2b (within State1b).
+		{
+			const EStateTreeRunStatus Status = Exec.Tick(0.1f);
+			AITEST_EQUAL(TEXT("Tick 4: should be Running after transition to State2b"), Status, EStateTreeRunStatus::Running);
+			AITEST_TRUE(TEXT("Tick 4: should be in State1b/State2b"), Exec.ExpectInActiveStates("Root", "State1b", "State2b"));
+			AITEST_TRUE(TEXT("Tick 4: State1b task '1b' should tick"), Exec.Expect("1b", TEXT("Tick")));
+			AITEST_FALSE(TEXT("Tick 4: task '2a' should tick"), Exec.Expect("2a", TEXT("Tick")));
+			AITEST_TRUE(TEXT("Tick 4: task 'Delay2a' should tick"), Exec.Expect("Delay2a", TEXT("Tick")));
+			AITEST_TRUE(TEXT("Tick 4: task 'Delay2a' should exit"), Exec.Expect("Delay2a", TEXT("ExitState")));
+			AITEST_TRUE(TEXT("Tick 4: task 'Delay2b' should enter"), Exec.Expect("Delay2b", TEXT("EnterState")));
+			Exec.LogClear();
+		}
+
+		Exec.Stop();
+		return true;
+	}
+};
+IMPLEMENT_STATE_TREE_INSTANT_TEST(FStateTreeTest_StateTraversalOrder, "System.StateTree.StateTraversal.Order");
+
+// Verifies FStateTreeExecutionContext::GetCompletionStatus reports the correct per-task and
+// per-state status at each point in execution, and that exited states no longer appear after
+// a GotoState transition replaces the active state.
+struct FStateTreeTest_GetCompletionStatus : FStateTreeTestBase
+{
+	virtual bool InstantTest() override
+	{
+		// GlobalTask  [GlobalTask (ticks=3)]  — runs for the duration of the test
+		//   Root
+		//     StateA  [TaskShort (ticks=1), TaskLong (ticks=2)] (All)  → StateB (on completed)
+		//     StateB  [TaskB (ticks=1)]
+		UStateTree& StateTree = NewStateTree();
+		UStateTreeEditorData& EditorData = *Cast<UStateTreeEditorData>(StateTree.EditorData);
+
+		// Global task: persists across all state transitions; ticks=3 keeps it Running throughout the test.
+		EditorData.AddGlobalTask<FTestTask_Stand>("GlobalTask").GetNode().TicksToCompletion = 3;
+
+		UStateTreeState& Root   = EditorData.AddSubTree("Root");
+		UStateTreeState& StateA = Root.AddChildState("StateA");
+		UStateTreeState& StateB = Root.AddChildState("StateB");
+
+		StateA.TasksCompletion = EStateTreeTaskCompletionType::All;
+		{
+			TStateTreeEditorNode<FTestTask_Stand>& TaskShort = StateA.AddTask<FTestTask_Stand>("TaskShort");
+			TaskShort.GetNode().TicksToCompletion = 1;
+			TStateTreeEditorNode<FTestTask_Stand>& TaskLong = StateA.AddTask<FTestTask_Stand>("TaskLong");
+			TaskLong.GetNode().TicksToCompletion = 2;
+			StateA.AddTransition(EStateTreeTransitionTrigger::OnStateCompleted, EStateTreeTransitionType::GotoState, &StateB);
+		}
+
+		{
+			TStateTreeEditorNode<FTestTask_Stand>& TaskB = StateB.AddTask<FTestTask_Stand>("TaskB");
+			TaskB.GetNode().TicksToCompletion = 1;
+		}
+
+		{
+			FStateTreeCompilerLog Log;
+			FStateTreeCompiler Compiler(Log);
+			const bool bResult = Compiler.Compile(StateTree);
+			AITEST_TRUE(TEXT("StateTree should compile"), bResult);
+		}
+
+		FStateTreeInstanceData InstanceData;
+		FTestStateTreeExecutionContext Exec(StateTree, StateTree, InstanceData);
+		AITEST_TRUE(TEXT("StateTree should init"), Exec.IsValid());
+
+		using FStateCompletionInfo     = UE::StateTree::ExecutionContext::FStateCompletionInfo;
+		using FTaskCompletionInfo = UE::StateTree::ExecutionContext::FTaskCompletionInfo;
+
+		// Returns the task entry with the given name across all active states, or nullptr.
+		auto FindTask = [](const TArray<FStateCompletionInfo>& Status, FName Name) -> const FTaskCompletionInfo*
+		{
+			for (const FStateCompletionInfo& StateInfo : Status)
+			{
+				for (const FTaskCompletionInfo& Task : StateInfo.Tasks)
+				{
+					if (Task.Name == Name)
+					{
+						return &Task;
+					}
+				}
+			}
+			return nullptr;
+		};
+
+		// Returns the state entry that owns a task with the given name, or nullptr.
+		auto FindStateWithTask = [](const TArray<FStateCompletionInfo>& Status, FName TaskName) -> const FStateCompletionInfo*
+		{
+			for (const FStateCompletionInfo& StateInfo : Status)
+			{
+				for (const FTaskCompletionInfo& Task : StateInfo.Tasks)
+				{
+					if (Task.Name == TaskName)
+					{
+						return &StateInfo;
+					}
+				}
+			}
+			return nullptr;
+		};
+
+		// Returns the global-tasks entry (invalid state handle), or nullptr if not present.
+		auto FindGlobalEntry = [](const TArray<FStateCompletionInfo>& Status) -> const FStateCompletionInfo*
+		{
+			for (const FStateCompletionInfo& StateInfo : Status)
+			{
+				if (!StateInfo.StateHandle.IsValid())
+				{
+					return &StateInfo;
+				}
+			}
+			return nullptr;
+		};
+
+		// Start: both tasks entered as Running; no tick has fired yet.
+		{
+			const EStateTreeRunStatus Status = Exec.Start();
+			AITEST_EQUAL(TEXT("Start: should be Running"), Status, EStateTreeRunStatus::Running);
+			AITEST_TRUE(TEXT("Start: should be in StateA"), Exec.ExpectInActiveStates("Root", "StateA"));
+
+			const TArray<FStateCompletionInfo> CompletionStatus = Exec.GetCompletionStatus();
+			const FTaskCompletionInfo* TaskShortInfo = FindTask(CompletionStatus, "TaskShort");
+			const FTaskCompletionInfo* TaskLongInfo = FindTask(CompletionStatus, "TaskLong");
+			const FStateCompletionInfo* StateAInfo = FindStateWithTask(CompletionStatus, "TaskShort");
+			const FStateCompletionInfo* GlobalInfo = FindGlobalEntry(CompletionStatus);
+			const FTaskCompletionInfo* GlobalTaskInfo = FindTask(CompletionStatus, "GlobalTask");
+
+			AITEST_TRUE(TEXT("Start: TaskShort should appear in completion status"), TaskShortInfo != nullptr);
+			AITEST_TRUE(TEXT("Start: TaskLong should appear in completion status"), TaskLongInfo != nullptr);
+			AITEST_TRUE(TEXT("Start: StateA should appear in completion status"), StateAInfo != nullptr);
+			AITEST_TRUE(TEXT("Start: global entry (invalid state handle) should appear"), GlobalInfo != nullptr);
+			AITEST_TRUE(TEXT("Start: GlobalTask should appear in completion status"), GlobalTaskInfo != nullptr);
+			check(TaskShortInfo && TaskLongInfo && StateAInfo && GlobalInfo && GlobalTaskInfo);
+			AITEST_EQUAL(TEXT("Start: TaskShort should be Running"), TaskShortInfo->Status, ETaskCompletionStatus::Running);
+			AITEST_EQUAL(TEXT("Start: TaskLong should be Running"), TaskLongInfo->Status, ETaskCompletionStatus::Running);
+			AITEST_EQUAL(TEXT("Start: StateA should be Running"), StateAInfo->CompletionStatus, ETaskCompletionStatus::Running);
+			AITEST_EQUAL(TEXT("Start: GlobalTask should be Running"), GlobalTaskInfo->Status, ETaskCompletionStatus::Running);
+			AITEST_EQUAL(TEXT("Start: global entry should be Running"), GlobalInfo->CompletionStatus, ETaskCompletionStatus::Running);
+
+			Exec.LogClear();
+		}
+
+		// Tick 1: TaskShort completes (1/1), TaskLong still running (1/2).
+		//         StateA (All) is still Running because TaskLong has not finished.
+		{
+			const EStateTreeRunStatus Status = Exec.Tick(0.1f);
+			AITEST_EQUAL(TEXT("Tick 1: should be Running"), Status, EStateTreeRunStatus::Running);
+			AITEST_TRUE(TEXT("Tick 1: should still be in StateA"), Exec.ExpectInActiveStates("Root", "StateA"));
+
+			const TArray<FStateCompletionInfo> CompletionStatus = Exec.GetCompletionStatus();
+			const FTaskCompletionInfo* TaskShortInfo = FindTask(CompletionStatus, "TaskShort");
+			const FTaskCompletionInfo* TaskLongInfo = FindTask(CompletionStatus, "TaskLong");
+			const FStateCompletionInfo* StateAInfo = FindStateWithTask(CompletionStatus, "TaskShort");
+			const FStateCompletionInfo* GlobalInfo = FindGlobalEntry(CompletionStatus);
+			const FTaskCompletionInfo* GlobalTaskInfo = FindTask(CompletionStatus, "GlobalTask");
+
+			AITEST_TRUE(TEXT("Tick 1: TaskShort should still appear"), TaskShortInfo != nullptr);
+			AITEST_TRUE(TEXT("Tick 1: TaskLong should still appear"), TaskLongInfo != nullptr);
+			AITEST_TRUE(TEXT("Tick 1: StateA should still appear"), StateAInfo != nullptr);
+			AITEST_TRUE(TEXT("Tick 1: global entry should still appear"), GlobalInfo != nullptr);
+			AITEST_TRUE(TEXT("Tick 1: GlobalTask should still appear"), GlobalTaskInfo != nullptr);
+			check(TaskShortInfo && TaskLongInfo && StateAInfo && GlobalInfo && GlobalTaskInfo);
+			AITEST_EQUAL(TEXT("Tick 1: TaskShort should be Succeeded"), TaskShortInfo->Status, ETaskCompletionStatus::Succeeded);
+			AITEST_EQUAL(TEXT("Tick 1: TaskLong should still be Running"), TaskLongInfo->Status, ETaskCompletionStatus::Running);
+			AITEST_EQUAL(TEXT("Tick 1: StateA should be Running (All — TaskLong not done)"), StateAInfo->CompletionStatus, ETaskCompletionStatus::Running);
+			AITEST_EQUAL(TEXT("Tick 1: GlobalTask should still be Running (1/3)"), GlobalTaskInfo->Status, ETaskCompletionStatus::Running);
+			AITEST_EQUAL(TEXT("Tick 1: global entry should be Running"), GlobalInfo->CompletionStatus, ETaskCompletionStatus::Running);
+
+			Exec.LogClear();
+		}
+
+		// Tick 2: TaskLong completes (2/2). StateA (All) completes → GotoState(StateB) fires.
+		//         StateA exits; StateB enters. TaskB is Running (not yet ticked in this Tick call).
+		{
+			const EStateTreeRunStatus Status = Exec.Tick(0.1f);
+			AITEST_EQUAL(TEXT("Tick 2: should be Running after transition to StateB"), Status, EStateTreeRunStatus::Running);
+			AITEST_TRUE(TEXT("Tick 2: should be in StateB"), Exec.ExpectInActiveStates("Root", "StateB"));
+
+			const TArray<FStateCompletionInfo> CompletionStatus = Exec.GetCompletionStatus();
+
+			AITEST_TRUE(TEXT("Tick 2: TaskShort should be gone (StateA exited)"), FindTask(CompletionStatus, "TaskShort") == nullptr);
+			AITEST_TRUE(TEXT("Tick 2: TaskLong should be gone (StateA exited)"), FindTask(CompletionStatus, "TaskLong") == nullptr);
+
+			const FTaskCompletionInfo* TaskBInfo = FindTask(CompletionStatus, "TaskB");
+			const FStateCompletionInfo* StateBInfo = FindStateWithTask(CompletionStatus, "TaskB");
+			const FStateCompletionInfo* GlobalInfo = FindGlobalEntry(CompletionStatus);
+			const FTaskCompletionInfo* GlobalTaskInfo = FindTask(CompletionStatus, "GlobalTask");
+
+			AITEST_TRUE(TEXT("Tick 2: TaskB should appear"), TaskBInfo != nullptr);
+			AITEST_TRUE(TEXT("Tick 2: StateB should appear"), StateBInfo != nullptr);
+			AITEST_TRUE(TEXT("Tick 2: global entry should still appear after transition"), GlobalInfo != nullptr);
+			AITEST_TRUE(TEXT("Tick 2: GlobalTask should still appear after transition"), GlobalTaskInfo != nullptr);
+			check(TaskBInfo && StateBInfo && GlobalInfo && GlobalTaskInfo);
+			AITEST_EQUAL(TEXT("Tick 2: TaskB should be Running (not yet ticked)"), TaskBInfo->Status, ETaskCompletionStatus::Running);
+			AITEST_EQUAL(TEXT("Tick 2: StateB should be Running"), StateBInfo->CompletionStatus, ETaskCompletionStatus::Running);
+			AITEST_EQUAL(TEXT("Tick 2: GlobalTask should still be Running (2/3)"), GlobalTaskInfo->Status, ETaskCompletionStatus::Running);
+			AITEST_EQUAL(TEXT("Tick 2: global entry should be Running"), GlobalInfo->CompletionStatus, ETaskCompletionStatus::Running);
+
+			Exec.LogClear();
+		}
+
+		Exec.Stop();
+		return true;
+	}
+};
+IMPLEMENT_STATE_TREE_INSTANT_TEST(FStateTreeTest_GetCompletionStatus, "System.StateTree.GetCompletionStatus");
 
 } // namespace UE::StateTree::Tests
 

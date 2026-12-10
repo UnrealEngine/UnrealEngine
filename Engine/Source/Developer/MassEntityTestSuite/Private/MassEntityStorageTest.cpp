@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "AITestsCommon.h"
 #include "MassEntityManager.h"
@@ -130,7 +131,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	 * @return whether there are no duplicates. The return value matches the results produced by AITEST macros, 
 	 * thus the seemingly reversed function's meaning
 	 */
-	bool ValidateUniqueAndValidEntities(TSharedPtr<FMassEntityManager>& EntityManager, TConstArrayView<FMassEntityHandle> ContainerToTest) const
+	bool ValidateUniqueAndValidEntities(TSharedPtr<FMassEntityManager>& EntityManager, TArrayView<FMassEntityHandle> ContainerToTest) const
 	{
 		ContainerToTest.Sort();
 		for (int32 Index = ContainerToTest.Num() - 1; Index >= 0; --Index)

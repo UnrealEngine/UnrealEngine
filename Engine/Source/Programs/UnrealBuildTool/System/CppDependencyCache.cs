@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 using System;
 using System.Collections.Concurrent;
@@ -10,6 +11,7 @@ using System.Text;
 using System.Threading.Tasks;
 using EpicGames.Core;
 using Microsoft.Extensions.Logging;
+using OpenTelemetry.Trace;
 using UnrealBuildBase;
 
 namespace UnrealBuildTool
@@ -401,7 +403,7 @@ namespace UnrealBuildTool
 				GlobalTasks.Clear();
 			}
 
-			using ITimelineEvent ActionGraphTimer = Timeline.ScopeEvent($"CppDependencyCacheWait");
+			using TelemetrySpan ActionGraphTimer = UbtTracer.StartActiveSpan("CppDependencyCacheWait");
 			Task.WaitAll(tasks);
 		}
 
@@ -418,7 +420,7 @@ namespace UnrealBuildTool
 		/// <returns>Dependency cache hierarchy for the given project</returns>
 		public void Mount(FileReference? projectFile, string appName, UnrealTargetPlatform platform, UnrealTargetConfiguration configuration, UnrealArchitectures architectures, UnrealIntermediateEnvironment intermediateEnvironment, ILogger logger)
 		{
-			using ITimelineEvent ActionGraphTimer = Timeline.ScopeEvent($"CppDependencyCache");
+			using TelemetrySpan ActionGraphTimer = UbtTracer.StartActiveSpan("CppDependencyCache");
 
 			appName = UEBuildTarget.GetTargetIntermediateFolderName(appName, intermediateEnvironment);
 

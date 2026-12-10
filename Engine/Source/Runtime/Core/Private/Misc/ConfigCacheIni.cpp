@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/ConfigContext.h"
@@ -39,6 +40,7 @@
 #include "Async/UniqueLock.h"
 #include "Misc/OutputDeviceRedirector.h"
 #include "Logging/MessageLog.h"
+#include "AutoRTFM.h"
 #include <limits>
 
 // if set to 1, this will make sure FConfigCacheIni::GetString (and friends) is thread safe from dynamic layer loading, and SafeReload
@@ -139,26 +141,39 @@ struct FConfigLogContextScope
 
 	FConfigLogContextScope(const TCHAR* InAction, const TCHAR* InSection, const TCHAR* InKey)
 	{
-		PrevLogContext = ConfigLogContext;
-
-		// Only set the outer pointer if this isn't the first scope
-		if (ConfigLogContext.ContextDepth > 0)
+		UE_AUTORTFM_OPEN
 		{
-			ConfigLogContext.OuterContext = &PrevLogContext;
-		}
+			PrevLogContext = ConfigLogContext;
 
-		ConfigLogContext.ContextDepth++;
-		ConfigLogContext.Action = InAction;
-		ConfigLogContext.Section = InSection;
-		ConfigLogContext.Key = InKey;
+			// Only set the outer pointer if this isn't the first scope
+			if (ConfigLogContext.ContextDepth > 0)
+			{
+				ConfigLogContext.OuterContext = &PrevLogContext;
+			}
+
+			ConfigLogContext.ContextDepth++;
+			ConfigLogContext.Action = InAction;
+			ConfigLogContext.Section = InSection;
+			ConfigLogContext.Key = InKey;
+		};
+
+		AutoRTFM::PushOnAbortHandler(this, [PrevLogContext = PrevLogContext]
+		{
+			ConfigLogContext = PrevLogContext;
+		});
 	}
 
 	~FConfigLogContextScope()
 	{
-		// Verify OuterContext pointer was not modified
-		check((ConfigLogContext.OuterContext == nullptr) || (ConfigLogContext.OuterContext == &PrevLogContext));
+		UE_AUTORTFM_OPEN
+		{
+			// Verify OuterContext pointer was not modified
+			check((ConfigLogContext.OuterContext == nullptr) || (ConfigLogContext.OuterContext == &PrevLogContext));
 
-		ConfigLogContext = PrevLogContext;
+			ConfigLogContext = PrevLogContext;
+		};
+		
+		AutoRTFM::PopOnAbortHandler(this);
 	}
 };
 
@@ -184,21 +199,14 @@ FConfigValue
 struct FConfigExpansion
 {
 	template<int N>
-	FConfigExpansion(const TCHAR(&Var)[N], FString&& Val)
+	FConfigExpansion(const TCHAR(&Var)[N], TFunction<FString()> InGetValue)
 		: Variable(Var)
-		, Value(MoveTemp(Val))
-		, VariableLen(N - 1)
-	{}
-
-	template<int N>
-	FConfigExpansion(const TCHAR(&Var)[N], const FString& Val)
-		: Variable(Var)
-		, Value(Val)
+		, GetValue(MoveTemp(InGetValue))
 		, VariableLen(N - 1)
 	{}
 
 	const TCHAR* Variable;
-	FString Value;
+	TFunction<FString()> GetValue;
 	int VariableLen;
 };
 
@@ -211,16 +219,17 @@ static FString GetApplicationSettingsDirNormalized()
 
 static const FConfigExpansion* MatchExpansions(const TCHAR* PotentialVariable)
 {
-	// Allocate replacement value strings once
+	// the value is almost never used, only when the variable is actually in a config value, which is infequently
+	// so we use lambdas to avoid any issues with caching, say, ProjectDir and then having it change later
 	static const FConfigExpansion Expansions[] =
 	{
-		FConfigExpansion(TEXT("%GAME%"), FString(FApp::GetProjectName())),
-		FConfigExpansion(TEXT("%GAMEDIR%"), FPaths::ProjectDir()),
-		FConfigExpansion(TEXT("%ENGINEDIR%"), FPaths::EngineDir()),
-		FConfigExpansion(TEXT("%ENGINEUSERDIR%"), FPaths::EngineUserDir()),
-		FConfigExpansion(TEXT("%ENGINEVERSIONAGNOSTICUSERDIR%"), FPaths::EngineVersionAgnosticUserDir()),
-		FConfigExpansion(TEXT("%APPSETTINGSDIR%"), GetApplicationSettingsDirNormalized()),
-		FConfigExpansion(TEXT("%GAMESAVEDDIR%"), FPaths::ProjectSavedDir()),
+		FConfigExpansion(TEXT("%GAME%"),                         []() { return FString(FApp::GetProjectName()); }),
+		FConfigExpansion(TEXT("%GAMEDIR%"),                      []() { return FPaths::ProjectDir(); }),
+		FConfigExpansion(TEXT("%ENGINEDIR%"),                    []() { return FPaths::EngineDir(); }),
+		FConfigExpansion(TEXT("%ENGINEUSERDIR%"),                []() { return FPaths::EngineUserDir(); }),
+		FConfigExpansion(TEXT("%ENGINEVERSIONAGNOSTICUSERDIR%"), []() { return FPaths::EngineVersionAgnosticUserDir(); }),
+		FConfigExpansion(TEXT("%APPSETTINGSDIR%"),               []() { return GetApplicationSettingsDirNormalized(); }),
+		FConfigExpansion(TEXT("%GAMESAVEDDIR%"),                 []() { return FPaths::ProjectSavedDir(); }),
 	};
 
 	for (const FConfigExpansion& Expansion : Expansions)
@@ -260,14 +269,17 @@ bool FConfigValue::ExpandValue(const FString& InCollapsedValue, FString& OutExpa
 
 	// Find substrings of input and expansions to concatenate to final output string
 	TArray<FSubstring, TFixedAllocator<7>> Substrings;
+	// Owns evaluated expansion strings; Substrings references into their heap buffers, which survive FString moves.
+	TArray<FString, TInlineAllocator<3>> ExpansionValues;
 	const TCHAR* It = *InCollapsedValue;
 	while (true)
 	{
 		const TCHAR* Match;
 		if (const FConfigExpansion* Expansion = FindNextExpansion(It, Match))
 		{
+			const FString& ExpansionValue = ExpansionValues.Add_GetRef(Expansion->GetValue());
 			Substrings.Add({ It, Match });
-			Substrings.Add({ *Expansion->Value, (*Expansion->Value) + Expansion->Value.Len() });
+			Substrings.Add({ *ExpansionValue, (*ExpansionValue) + ExpansionValue.Len() });
 
 			It = Match + Expansion->VariableLen;
 		}
@@ -1500,7 +1512,7 @@ FConfigFile& FConfigFile::operator=(FConfigFile&& Other)
 	return *this;
 }
 
-UE_AUTORTFM_ALWAYS_OPEN void FConfigFile::Cleanup()
+void FConfigFile::Cleanup()
 {
 	Empty();
 }
@@ -1855,11 +1867,11 @@ void FConfigFile::ProcessCommand(FConfigSection* Section, FStringView SectionNam
 			// Remove if present.
 			Section->RemoveStable(Key);
 			
-			// clear any empty initialization, which will reset it to using code defaults if nothing else adds anything else
+			// clear any empty initialization that may have been set, which is a way to later remove the InitToEmpty
 			Section->EmptyInitializedKeys.Remove(Key);
 			break;
 		case FConfigValue::EValueType::InitializeToEmpty:
-			// track a key to show uniqueness for arrays of structs
+			// track a key to clear the array to empty (overriding class default array, forcing it to empty)
 			Section->EmptyInitializedKeys.Add(Key);
 			
 			// also clear any existing entries
@@ -2987,16 +2999,25 @@ void FConfigFile::Dump(FOutputDevice& Ar)
 	}
 }
 
-int32 FConfigFile::GetArray(const TCHAR* Section, const TCHAR* Key, TArray<FString>& Value) const
+int32 FConfigFile::GetArray(const TCHAR* Section, const TCHAR* Key, TArray<FString>& Value, bool* bOutEmptyInitialized) const
 {
+	if (bOutEmptyInitialized)
+	{
+		*bOutEmptyInitialized = false;
+	}
 	if (const FConfigSection* ConfigSection = FindSection(Section))
 	{
-		return ConfigSection->GetArray(Key, Value);
+		const int32 NumValues = ConfigSection->GetArray(Key, Value);
+		if (bOutEmptyInitialized)
+		{
+			*bOutEmptyInitialized = ConfigSection->EmptyInitializedKeys.Contains(FName(Key));
+		}
+		return NumValues;
 	}
 #if !UE_BUILD_SHIPPING
 	CheckLongSectionNames(Section, this);
 #endif
-	return false;
+	return 0;
 }
 
 bool FConfigFile::DoesSectionExist(const TCHAR* Section) const
@@ -4850,137 +4871,147 @@ static FConfigBranch* FindOrLoadNoSafeReload(FConfigCacheIni* ConfigSystem, cons
 	return Branch;
 }
 
-bool FConfigCacheIni::GetString( const TCHAR* Section, const TCHAR* Key, FString& Value, const FString& Filename )
+template<typename TFunc>
+bool FConfigCacheIni::QueryConfigSafely(
+	const TCHAR* LogScopeName,
+	const TCHAR* Section,
+	const TCHAR* Key,
+	const FString& Filename,
+	TFunc&& Body)
 {
-	FConfigLogContextScope LogScope(TEXT("GetString"), Section, Key);
+	FConfigLogContextScope LogScope(LogScopeName, Section, Key);
 
-	// get the file without a SafeReload possible, so no lock is needed
+	// get the file without a SafeReload possible, so no lock is needed for the Find itself
 	FConfigBranch* Branch = FindOrLoadNoSafeReload(this, Filename);
 	if (Branch == nullptr)
 	{
 		return false;
 	}
-	
-	// due to some rare-but-possible edge cases, we need to either keep InMemoryFile around when we 
+
+	// due to some rare-but-possible edge cases, we need to either keep InMemoryFile around when we
 	// SafeUnload, and _not_ call SafeReload here, or we need a writelock around both the Unload and the
-	// GetString functionality (or we would Unload between the Reload call and the Get). A ReadLock isn't
+	// Get functionality (or we would Unload between the Reload call and the Get). A ReadLock isn't
 	// enough, and was causing deadlocks
 #if UE_THREAD_SAFETY_USE_WRITE_LOCKS
-	// don't read while something may be modifying the File (generally a Branch's InMmeoryFile)
-	// frustratingly we need 
 	UE::TUniqueLock WriteLock(Branch->InMemoryFile.SharedMutex);
-	
 	if (Branch->bIsSafeUnloaded)
 	{
 		Branch->SafeReload();
 	}
 #else
-	// we do need a ReadLock because dynamiclayers can still modify InMemoryFile
-	// (if we did a SafeReload, we would need a WriteLock which makes this function ~2-4x slower!)
-	UE::TSharedLock ReadLock(Branch->InMemoryFile.SharedMutex);	
+	// dynamiclayers can still modify InMemoryFile under a ReadLock; that's fine for reads — a
+	// SafeReload would require a WriteLock which makes this function ~2-4x slower.
+	UE::TSharedLock ReadLock(Branch->InMemoryFile.SharedMutex);
 #endif
-	
+
 	FRemoteConfig::Get()->FinishRead(*Filename); // Ensure the remote file has been loaded and processed
 
-	
-	const FConfigSection* Sec = Branch->InMemoryFile.FindSection( Section );
-	if( !Sec )
+	const FConfigSection* Sec = Branch->InMemoryFile.FindSection(Section);
+	if (!Sec)
 	{
 #if !UE_BUILD_SHIPPING
-		CheckLongSectionNames( Section, &Branch->InMemoryFile );
+		CheckLongSectionNames(Section, &Branch->InMemoryFile);
 #endif
 		return false;
 	}
-	const FConfigValue* ConfigValue = Sec->Find( Key );
-	if( !ConfigValue )
+
+	return Body(Sec);
+}
+
+bool FConfigCacheIni::GetString( const TCHAR* Section, const TCHAR* Key, FString& Value, const FString& Filename )
+{
+	const bool bFound = QueryConfigSafely(TEXT("GetString"), Section, Key, Filename,
+		[Key, &Value](const FConfigSection* Sec)
+		{
+			const FConfigValue* ConfigValue = Sec->Find(Key);
+			if (!ConfigValue)
+			{
+				return false;
+			}
+			Value = ConfigValue->GetValue();
+			return true;
+		});
+	if (bFound)
 	{
-		return false;
+		FCoreDelegates::TSOnConfigValueRead().Broadcast(*Filename, Section, Key);
 	}
-	Value = ConfigValue->GetValue();
-
-	FCoreDelegates::TSOnConfigValueRead().Broadcast(*Filename, Section, Key);
-
-	return true;
+	return bFound;
 }
 
 bool FConfigCacheIni::GetText( const TCHAR* Section, const TCHAR* Key, FText& Value, const FString& Filename )
 {
-	FConfigLogContextScope LogScope(TEXT("GetText"), Section, Key);
-
-	// get the file without a SafeReload possible, so no lock is needed
-	FConfigBranch* Branch = FindOrLoadNoSafeReload(this, Filename);	
-	if (Branch == nullptr)
+	const bool bFound = QueryConfigSafely(TEXT("GetText"), Section, Key, Filename,
+		[Section, Key, &Value](const FConfigSection* Sec)
+		{
+			const FConfigValue* ConfigValue = Sec->Find(Key);
+			if (!ConfigValue)
+			{
+				return false;
+			}
+			return FTextStringHelper::ReadFromBuffer(*ConfigValue->GetValue(), Value, Section) != nullptr;
+		});
+	if (bFound)
 	{
-		return false;
+		FCoreDelegates::TSOnConfigValueRead().Broadcast(*Filename, Section, Key);
 	}
-
-	// due to some rare-but-possible edge cases, we need to either keep InMemoryFile around when we 
-	// SafeUnload, and _not_ call SafeReload here, or we need a writelock around both the Unload and the
-	// GetString functionality (or we would Unload between the Reload call and the Get). A ReadLock isn't
-	// enough, and was causing deadlocks
-#if UE_THREAD_SAFETY_USE_WRITE_LOCKS
-	// don't read while something may be modifying the File (generally a Branch's InMmeoryFile)
-	// frustratingly we need 
-	UE::TUniqueLock WriteLock(Branch->InMemoryFile.SharedMutex);
-	
-	if (Branch->bIsSafeUnloaded)
-	{
-		Branch->SafeReload();
-	}
-#else
-	// we do need a ReadLock because dynamiclayers can still modify InMemoryFile
-	// (if we did a SafeReload, we would need a WriteLock which makes this function ~2-4x slower!)
-	UE::TSharedLock ReadLock(Branch->InMemoryFile.SharedMutex);	
-#endif
-
-	FRemoteConfig::Get()->FinishRead(*Filename); // Ensure the remote file has been loaded and processed
-	
-	const FConfigSection* Sec = Branch->InMemoryFile.FindSection( Section );
-	if( !Sec )
-	{
-#if !UE_BUILD_SHIPPING
-		CheckLongSectionNames( Section, &Branch->InMemoryFile );
-#endif
-		return false;
-	}
-	const FConfigValue* ConfigValue = Sec->Find( Key );
-	if( !ConfigValue )
-	{
-		return false;
-	}
-	if (FTextStringHelper::ReadFromBuffer(*ConfigValue->GetValue(), Value, Section) == nullptr)
-	{
-		return false;
-	}
-
-	FCoreDelegates::TSOnConfigValueRead().Broadcast(*Filename, Section, Key);
-
-	return true;
+	return bFound;
 }
 
 bool FConfigCacheIni::GetSection( const TCHAR* Section, TArray<FString>& Result, const FString& Filename )
 {
-	FConfigLogContextScope LogScope(TEXT("GetSection"), Section, nullptr);
-
-	FRemoteConfig::Get()->FinishRead(*Filename); // Ensure the remote file has been loaded and processed
 	Result.Reset();
-	FConfigFile* File = Find(Filename);
-	if (!File)
+
+	const bool bFound = QueryConfigSafely(TEXT("GetSection"), Section, nullptr, Filename,
+		[&Result](const FConfigSection* Sec)
+		{
+			Result.Reserve(Sec->Num());
+			for (FConfigSection::TConstIterator It(*Sec); It; ++It)
+			{
+				Result.Add(FString::Printf(TEXT("%s=%s"), *It.Key().ToString(), *It.Value().GetValue()));
+			}
+			return true;
+		});
+
+	if (bFound)
+	{
+		FCoreDelegates::TSOnConfigSectionRead().Broadcast(*Filename, Section);
+	}
+	return bFound;
+}
+
+bool FConfigCacheIni::ForEachValueInSection(
+	const TCHAR* Section,
+	const FString& Filename,
+	TFunctionRef<void (FName Key, const FString& Value)> Visitor,
+	bool bUseExpandedValues)
+{
+	// Entries are copied into local storage under the branch lock so that Visitor can run with no lock held:
+	// the config locks are not recursive, so a Visitor that read GConfig - directly or by way of a CVar sink,
+	// a redirect lookup, or a delegate - would otherwise deadlock on its own branch.
+	TArray<TPair<FName, FString>, TInlineAllocator<32>> Entries;
+
+	const bool bFound = QueryConfigSafely(TEXT("ForEachValueInSection"), Section, nullptr, Filename,
+		[&Entries, bUseExpandedValues](const FConfigSection* Sec)
+		{
+			Entries.Reserve(Sec->Num());
+			for (FConfigSection::TConstIterator It(*Sec); It; ++It)
+			{
+				Entries.Emplace(It.Key(), bUseExpandedValues ? It.Value().GetValue() : It.Value().GetSavedValue());
+			}
+			return true;
+		});
+
+	if (!bFound)
 	{
 		return false;
-	}
-	const FConfigSection* Sec = File->FindSection( Section );
-	if (!Sec)
-	{
-		return false;
-	}
-	Result.Reserve(Sec->Num());
-	for (FConfigSection::TConstIterator It(*Sec); It; ++It)
-	{
-		Result.Add(FString::Printf(TEXT("%s=%s"), *It.Key().ToString(), *It.Value().GetValue()));
 	}
 
 	FCoreDelegates::TSOnConfigSectionRead().Broadcast(*Filename, Section);
+
+	for (const TPair<FName, FString>& Entry : Entries)
+	{
+		Visitor(Entry.Key, Entry.Value);
+	}
 
 	return true;
 }
@@ -5014,24 +5045,17 @@ const FConfigSection* FConfigCacheIni::GetSection( const TCHAR* Section, const b
 
 	return Sec;
 }
-
 bool FConfigCacheIni::DoesSectionExist(const TCHAR* Section, const FString& Filename)
 {
-	FConfigLogContextScope LogScope(TEXT("DoesSectionExist"), Section, nullptr);
-
-	bool bReturnVal = false;
-
-	FRemoteConfig::Get()->FinishRead(*Filename); // Ensure the remote file has been loaded and processed
-	FConfigFile* File = Find(Filename);
-
-	bReturnVal = (File != nullptr && File->FindSection(Section) != nullptr);
-
-	if (bReturnVal)
-	{
-		FCoreDelegates::TSOnConfigSectionNameRead().Broadcast(*Filename, Section);
-	}
-
-	return bReturnVal;
+	bool bExists = false;
+	QueryConfigSafely(TEXT("DoesSectionExist"), Section, nullptr, Filename,
+		[&bExists](const FConfigSection* /*Sec*/)
+		{
+			// If QueryConfigSafely invoked the body, the section was found, so bExists is true!
+			bExists = true;
+			return true;
+		});
+	return bExists;
 }
 
 void FConfigCacheIni::SetString( const TCHAR* Section, const TCHAR* Key, const TCHAR* Value, const FString& Filename )
@@ -5442,16 +5466,26 @@ int32 FConfigCacheIni::GetArray
 	const TCHAR*		Section,
 	const TCHAR*		Key,
 	TArray<FString>&	out_Arr,
-	const FString&	Filename
+	const FString&	Filename,
+	bool*				bOutEmptyInitialized
 )
 {
-	FRemoteConfig::Get()->FinishRead(*Filename); // Ensure the remote file has been loaded and processed
 	out_Arr.Empty();
-	FConfigFile* File = Find(Filename);
-	if ( File != nullptr )
+	if (bOutEmptyInitialized)
 	{
-		File->GetArray(Section, Key, out_Arr);
+		*bOutEmptyInitialized = false;
 	}
+
+	QueryConfigSafely(TEXT("GetArray"), Section, Key, Filename,
+		[Key, &out_Arr, bOutEmptyInitialized](const FConfigSection* Sec)
+		{
+			Sec->GetArray(Key, out_Arr);
+			if (bOutEmptyInitialized)
+			{
+				*bOutEmptyInitialized = Sec->EmptyInitializedKeys.Contains(FName(Key));
+			}
+			return true;
+		});
 
 	if (out_Arr.Num())
 	{
@@ -5820,6 +5854,9 @@ bool FConfigCacheIni::SetInSection(const TCHAR* Section, FName Key, const FStrin
 {
 	if (FConfigFile* File = Find(*Filename))
 	{
+#if UE_THREAD_SAFETY_PROTECT_GETSTRING
+		UE::TUniqueLock FileWriteLock(File->SharedMutex);
+#endif
 		return File->SetInSection(Section, Key, Value);
 	}
 	return false;
@@ -5852,6 +5889,9 @@ bool FConfigCacheIni::AddToSection(const TCHAR* Section, FName Key, const FStrin
 {
 	if (FConfigFile* File = Find(*Filename))
 	{
+#if UE_THREAD_SAFETY_PROTECT_GETSTRING
+		UE::TUniqueLock FileWriteLock(File->SharedMutex);
+#endif
 		return File->AddToSection(Section, Key, Value);
 	}
 	return false;
@@ -5870,6 +5910,10 @@ bool FConfigCacheIni::AddUniqueToSection(const TCHAR* Section, FName Key, const 
 {
 	if (FConfigFile* File = Find(*Filename))
 	{
+#if UE_THREAD_SAFETY_PROTECT_GETSTRING
+		UE::TUniqueLock FileWriteLock(File->SharedMutex);
+#endif
+		
 		return File->AddUniqueToSection(Section, Key, Value);
 	}
 	return false;
@@ -5888,6 +5932,9 @@ bool FConfigCacheIni::RemoveKeyFromSection(const TCHAR* Section, FName Key, cons
 {
 	if (FConfigFile* File = Find(*Filename))
 	{
+#if UE_THREAD_SAFETY_PROTECT_GETSTRING
+		UE::TUniqueLock FileWriteLock(File->SharedMutex);
+#endif
 		return File->RemoveKeyFromSection(Section, Key);
 	}
 	return false;
@@ -5907,6 +5954,9 @@ bool FConfigCacheIni::RemoveFromSection(const TCHAR* Section, FName Key, const F
 {
 	if (FConfigFile* File = Find(*Filename))
 	{
+#if UE_THREAD_SAFETY_PROTECT_GETSTRING
+		UE::TUniqueLock FileWriteLock(File->SharedMutex);
+#endif
 		return File->RemoveFromSection(Section, Key, Value);
 	}
 	return false;
@@ -5926,6 +5976,9 @@ bool FConfigCacheIni::ResetKeyInSection(const TCHAR* Section, FName Key, const F
 {
 	if (FConfigFile* File = Find(*Filename))
 	{
+#if UE_THREAD_SAFETY_PROTECT_GETSTRING
+		UE::TUniqueLock FileWriteLock(File->SharedMutex);
+#endif
 		return File->ResetKeyInSection(Section, Key);
 	}
 	return false;
@@ -6265,24 +6318,13 @@ SIZE_T FConfigCacheIni::GetMaxMemoryUsage()
 
 bool FConfigCacheIni::ForEachEntry(const FKeyValueSink& Visitor, const TCHAR* Section, const FString& Filename)
 {
-	FConfigFile* File = Find(Filename);
-	if(!File)
-	{
-		return false;
-	}
-
-	const FConfigSection* Sec = File->FindSection(Section);
-	if(!Sec)
-	{
-		return false;
-	}
-
-	for(FConfigSectionMap::TConstIterator It(*Sec); It; ++It)
-	{
-		Visitor.Execute(*It.Key().GetPlainNameString(), *It.Value().GetValue());
-	}
-
-	return true;
+	return ForEachValueInSection(Section, Filename,
+		[&Visitor](FName Key, const FString& Value)
+		{
+			// The plain name is what this API has always reported, so any FName number on the key is dropped.
+			const FString KeyString = Key.GetPlainNameString();
+			Visitor.Execute(*KeyString, *Value);
+		});
 }
 
 FString FConfigCacheIni::GetDestIniFilename(const TCHAR* BaseIniName, const TCHAR* PlatformName, const TCHAR* GeneratedConfigDir)
@@ -6810,7 +6852,7 @@ void FConfigCacheIni::InitializeConfigSystem()
 	// now we can make use of GConfig
 	GConfig->bIsReadyForUse = true;
 
-#if WITH_EDITOR
+#if WITH_EDITOR && ALLOW_OTHER_PLATFORM_CONFIG
 	// this needs to be called after setting bIsReadyForUse, because it uses ProjectDir, and bIsReadyForUse can reset the 
 	// ProjectDir array while the async threads are using it and crash
 	AsyncInitializeConfigForPlatforms();
@@ -7147,6 +7189,7 @@ bool FConfigFile::UpdateSinglePropertyInSection(const TCHAR* DiskFilename, const
 	FSinglePropertyConfigHelper SinglePropertyConfigHelper(DiskFilename, SectionName, PropertyName, PropertyValue);
 	return SinglePropertyConfigHelper.UpdateConfigFile();
 }
+
 
 
 #if ALLOW_OTHER_PLATFORM_CONFIG

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "HAL/ThreadingBase.h"
 #include "UObject/NameTypes.h"
@@ -587,6 +588,26 @@ void FThreadManager::Tick()
 			}
 		);
 	}
+}
+
+const FString& FThreadManager::GetThreadName(uint32 ThreadId)
+{
+	static FString GameThreadName(TEXT("GameThread"));
+	static FString RenderThreadName(TEXT("RenderThread"));
+
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	if (ThreadId == GGameThreadId)
+	{
+		return GameThreadName;
+	}
+
+	if (ThreadId == GRenderThreadId)
+	{
+		return RenderThreadName;
+	}
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+	return Get().GetThreadNameInternal(ThreadId);
 }
 
 const FString& FThreadManager::GetThreadNameInternal(uint32 ThreadId)

@@ -1,22 +1,30 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 
 #include "Widgets/BindingEntry/SMVVMBindingRow.h"
 
 #include "Bindings/MVVMBindingHelper.h"
+#include "CoreGlobals.h"
+#include "Designer/MVVMDesignerPreview.h"
+#include "Editor.h"
 #include "Framework/MVVMRowHelper.h"
 #include "MVVMBlueprintViewBinding.h"
 #include "MVVMBlueprintViewConversionFunction.h"
 #include "MVVMDeveloperProjectSettings.h"
+#include "MVVMEditorSubsystem.h"
 #include "MVVMPropertyPath.h"
 
 #include "Styling/AppStyle.h"
 #include "Styling/MVVMEditorStyle.h"
 
 #include "Dialog/SCustomDialog.h"
+#include "Widgets/Colors/SColorBlock.h"
+#include "Widgets/Images/SImage.h"
 #include "Widgets/Input/SCheckBox.h"
 #include "Widgets/Input/SComboBox.h"
 #include "Widgets/Layout/SBorder.h"
+#include "Widgets/Layout/SBox.h"
 #include "Widgets/Layout/SSpacer.h"
 #include "Widgets/Text/STextBlock.h"
 #include "Widgets/SBoxPanel.h"
@@ -190,6 +198,15 @@ TSharedRef<SWidget> SBindingRow::BuildRowWidget()
 				SNew(SCheckBox)
 				.IsChecked(this, &SBindingRow::IsExecutionModeOverrideChecked)
 				.OnCheckStateChanged(this, &SBindingRow::OnExecutionModeOverrideChanged)
+			]
+
+			+ SHorizontalBox::Slot()
+			.Padding(2.0f, 1.0f)
+			.VAlign(VAlign_Center)
+			.HAlign(HAlign_Right)
+			.FillWidth(0.5f)
+			[
+				BuildPreviewIndicator()
 			]
 
 			+ SHorizontalBox::Slot()
@@ -758,6 +775,176 @@ void SBindingRow::OnBindingModeSelectionChanged(FName ValueName, ESelectInfo::Ty
 		UMVVMEditorSubsystem* Subsystem = GetEditorSubsystem();
 		Subsystem->SetBindingTypeForBinding(GetBlueprint(), *ViewBinding, NewMode);
 	}
+}
+
+EVisibility SBindingRow::GetPreviewIndicatorVisibility() const
+{
+	UMVVMEditorSubsystem* Subsystem = GEditor ? GEditor->GetEditorSubsystem<UMVVMEditorSubsystem>() : nullptr;
+	return (Subsystem && Subsystem->IsBlueprintPreviewActive(GetBlueprint())) ? EVisibility::Visible : EVisibility::Collapsed;
+}
+
+const FMVVMBindingPreviewResult& SBindingRow::EvaluateBindingPreview() const
+{
+	// The preview indicator's bound Slate attributes each pull this every paint; memoize per frame so
+	// the reflection walk runs once per row per frame instead of once per bound attribute.
+	if (CachedPreviewFrame == GFrameCounter)
+	{
+		return CachedPreviewResult;
+	}
+	CachedPreviewFrame = GFrameCounter;
+
+	CachedPreviewResult = FMVVMBindingPreviewResult();
+	const FMVVMBlueprintViewBinding* ViewBinding = GetThisViewBinding();
+	if (!ViewBinding)
+	{
+		CachedPreviewResult.Error = EMVVMBindingPreviewError::UnknownBinding;
+		return CachedPreviewResult;
+	}
+	// Checked before staleness: recompiling won't give an authored-off binding a value to show.
+	if (!ViewBinding->bCompile)
+	{
+		CachedPreviewResult.Error = EMVVMBindingPreviewError::NotCompiled;
+		return CachedPreviewResult;
+	}
+	if (!ViewBinding->bEnabled)
+	{
+		CachedPreviewResult.Error = EMVVMBindingPreviewError::Disabled;
+		return CachedPreviewResult;
+	}
+	UMVVMEditorSubsystem* Subsystem = GEditor ? GEditor->GetEditorSubsystem<UMVVMEditorSubsystem>() : nullptr;
+	UUserWidget* DesignTimeWidget = Subsystem ? Subsystem->GetDesignTimePreviewWidget(GetBlueprint()) : nullptr;
+	if (!DesignTimeWidget)
+	{
+		CachedPreviewResult.Error = EMVVMBindingPreviewError::UnknownDestination;
+		return CachedPreviewResult;
+	}
+	// The compiled view is the preview's source of truth: when the authored view changed since
+	// the last compile - or was never compiled - show "compile to preview" rather than a
+	// fresh-looking stale value.
+	if (Subsystem->IsPreviewStale(GetBlueprint()) || !UE::MVVM::FMVVMDesignerPreview::HasCompiledView(DesignTimeWidget))
+	{
+		CachedPreviewResult.Error = EMVVMBindingPreviewError::CompileRequired;
+		return CachedPreviewResult;
+	}
+	CachedPreviewResult = UE::MVVM::FMVVMDesignerPreview::Evaluate(GetBlueprint(), *ViewBinding, DesignTimeWidget);
+	return CachedPreviewResult;
+}
+
+TSharedRef<SWidget> SBindingRow::BuildPreviewIndicator()
+{
+	// Resolved value cell - color swatch when the source is a color type, plain text otherwise.
+	// Read-only via SBox.IsEnabled(false); the value updates on each tick because the lambdas
+	// re-evaluate. DisplayText drives the tooltip in both cases.
+	TSharedRef<SWidget> ValueCell = SNew(SBox)
+		.IsEnabled(false)
+		[
+			SNew(SHorizontalBox)
+			+ SHorizontalBox::Slot()
+			.AutoWidth()
+			.VAlign(VAlign_Center)
+			[
+				SNew(SColorBlock)
+				.Visibility_Lambda([this]()
+				{
+					return EvaluateBindingPreview().ResolvedColor.IsSet() ? EVisibility::Visible : EVisibility::Collapsed;
+				})
+				.Color_Lambda([this]()
+				{
+					const FMVVMBindingPreviewResult& Result = EvaluateBindingPreview();
+					return Result.ResolvedColor.IsSet() ? Result.ResolvedColor.GetValue() : FLinearColor::Transparent;
+				})
+				.ToolTipText_Lambda([this]()
+				{
+					return FText::FromString(EvaluateBindingPreview().DisplayText);
+				})
+			]
+			+ SHorizontalBox::Slot()
+			.FillWidth(1.0f)
+			.VAlign(VAlign_Center)
+			[
+				SNew(STextBlock)
+				.Visibility_Lambda([this]()
+				{
+					return EvaluateBindingPreview().ResolvedColor.IsSet() ? EVisibility::Collapsed : EVisibility::Visible;
+				})
+				.Text_Lambda([this]()
+				{
+					const FMVVMBindingPreviewResult& Result = EvaluateBindingPreview();
+					if (Result.Error == EMVVMBindingPreviewError::CompileRequired)
+					{
+						return LOCTEXT("PreviewCompileRequired", "Compile to preview");
+					}
+					return FText::FromString(Result.bHasValue ? Result.DisplayText : FString());
+				})
+			]
+		];
+
+	// Status icon - AccentGreen check on successful resolve, AccentRed X on any failure, AccentGray X
+	// for authored-off bindings, and a neutral refresh hint while a compile is required.
+	TSharedRef<SWidget> StatusIcon = SNew(SImage)
+		.Image_Lambda([this]() -> const FSlateBrush*
+		{
+			const FMVVMBindingPreviewResult& Result = EvaluateBindingPreview();
+			if (Result.Error == EMVVMBindingPreviewError::CompileRequired)
+			{
+				return FAppStyle::GetBrush("Icons.Refresh");
+			}
+			return Result.bResolved ? FAppStyle::GetBrush("Icons.Success") : FAppStyle::GetBrush("Icons.Error");
+		})
+		.ColorAndOpacity_Lambda([this]() -> FSlateColor
+		{
+			const FMVVMBindingPreviewResult& Result = EvaluateBindingPreview();
+			if (Result.Error == EMVVMBindingPreviewError::CompileRequired)
+			{
+				return FStyleColors::AccentYellow;
+			}
+			if (Result.Error == EMVVMBindingPreviewError::NotCompiled || Result.Error == EMVVMBindingPreviewError::Disabled)
+			{
+				return FStyleColors::AccentGray;
+			}
+			return Result.bResolved ? FStyleColors::AccentGreen : FStyleColors::AccentRed;
+		})
+		.ToolTipText_Lambda([this]() -> FText
+		{
+			const FMVVMBindingPreviewResult& Result = EvaluateBindingPreview();
+			if (Result.Error == EMVVMBindingPreviewError::CompileRequired)
+			{
+				return LOCTEXT("StatusCompileRequired", "The view bindings changed since the last compile. Compile the widget blueprint to preview them.");
+			}
+			if (Result.Error == EMVVMBindingPreviewError::NotCompiled)
+			{
+				return LOCTEXT("StatusNotCompiled", "Not compiled");
+			}
+			if (Result.Error == EMVVMBindingPreviewError::Disabled)
+			{
+				return LOCTEXT("StatusDisabled", "Disabled");
+			}
+			if (Result.bResolved && Result.bHasValue)
+			{
+				return FText::Format(LOCTEXT("StatusResolvedWithValue", "Resolved value: {0}"), FText::FromString(Result.DisplayText));
+			}
+			if (Result.bResolved)
+			{
+				return LOCTEXT("StatusResolvedNoValue", "Source view-model resolved, but no value could be read from the source path.");
+			}
+			return LOCTEXT("StatusUnresolved", "Designer preview could not evaluate this binding.");
+		});
+
+	return SNew(SHorizontalBox)
+		.Visibility(this, &SBindingRow::GetPreviewIndicatorVisibility)
+		+ SHorizontalBox::Slot()
+		.FillWidth(1.0f)
+		.Padding(0, 0, 4, 0)
+		.VAlign(VAlign_Center)
+		[
+			ValueCell
+		]
+		+ SHorizontalBox::Slot()
+		.AutoWidth()
+		.VAlign(VAlign_Center)
+		[
+			StatusIcon
+		];
 }
 
 } // namespace

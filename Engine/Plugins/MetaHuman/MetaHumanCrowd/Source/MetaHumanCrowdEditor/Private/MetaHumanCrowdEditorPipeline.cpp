@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "MetaHumanCrowdEditorPipeline.h"
 #include "MetaHumanCrowdBodyMerge.h"
@@ -35,6 +36,12 @@
 #include "Subsystem/MetaHumanCharacterSkinMaterials.h"
 
 #include "Algo/Transform.h"
+#include "AssetToolsModule.h"
+#include "IAssetTools.h"
+#include "Kismet/KismetSystemLibrary.h"
+#include "Misc/NamePermissionList.h"
+#include "Misc/PackageName.h"
+#include "ScopedTransaction.h"
 #include "Engine/SkeletalMesh.h"
 #include "ChaosOutfitAsset/OutfitAsset.h"
 #include "GroomBindingAsset.h"
@@ -1419,7 +1426,7 @@ void UMetaHumanCrowdEditorPipeline::BuildCollection(const FBuildCollectionParams
 		const FMetaHumanPaletteItemKey& ItemKey = FacePair.Key;
 
 		USkeletalMesh* SourceDNAMesh = Locals.HeadCharacterBuildOutputs.Contains(ItemKey)
-			? Locals.HeadCharacterBuildOutputs[ItemKey].FaceMesh
+			? Locals.HeadCharacterBuildOutputs[ItemKey].FaceMesh.Get()
 			: nullptr;
 
 		CrowdEditorUtilities::FMeshConstructionParams ActorFaceParams;
@@ -1686,7 +1693,7 @@ void UMetaHumanCrowdEditorPipeline::BuildCollection(const FBuildCollectionParams
 	for (TPair<FMetaHumanPaletteItemKey, FMetaHumanCrowdMeshGeometryBundle>& BodyPair : BodyGeometryBundles)
 	{
 		USkeletalMesh* SourceDNAMesh = Locals.BodyCharacterBuildOutputs.Contains(BodyPair.Key)
-			? Locals.BodyCharacterBuildOutputs[BodyPair.Key].BodyMesh
+			? Locals.BodyCharacterBuildOutputs[BodyPair.Key].BodyMesh.Get()
 			: nullptr;
 
 		CrowdEditorUtilities::FMeshConstructionParams ActorBodyParams;
@@ -2328,9 +2335,15 @@ bool UMetaHumanCrowdEditorPipeline::ValidateCollection(TNotNull<UMetaHumanCollec
 
 	if (!TargetSkeleton)
 	{
-		if (FApp::IsUnattended())
+		if (!UE::MetaHuman::CrowdEditor::CanPromptUser())
 		{
-			UE_LOGFMT(LogMetaHumanCrowdEditor, Error, "Crowd pipeline {Pipeline} has no Target Skeleton set", GetPathName());
+			UE_LOGFMT(LogMetaHumanCrowdEditor, Error,
+				"Crowd pipeline {Pipeline} has no Target Skeleton set, so Collection {Collection} can't be built. "
+				"From Python, call create_target_skeleton_from_template(package_path) on the Collection pipeline's "
+				"editor_pipeline (in an editing session: session.get_staged_pipeline().get_editor_property('editor_pipeline')), "
+				"or set its target_skeleton property to an existing crowd skeleton. "
+				"Then call add_compatible_skeletons_from_collection(collection) on the same editor pipeline.",
+				GetPathName(), Collection->GetPathName());
 			return false;
 		}
 
@@ -2355,8 +2368,13 @@ bool UMetaHumanCrowdEditorPipeline::ValidateCollection(TNotNull<UMetaHumanCollec
 			return false;
 		}
 
+		// Use property-change notifications so editing sessions observe the choice and open editors refresh.
+		FProperty* TargetSkeletonProperty = FindFProperty<FProperty>(StaticClass(), GET_MEMBER_NAME_CHECKED(UMetaHumanCrowdEditorPipeline, TargetSkeleton));
+		Modify();
+		PreEditChange(TargetSkeletonProperty);
 		TargetSkeleton = ChosenSkeleton;
-		MarkPackageDirty();
+		FPropertyChangedEvent ChangedEvent(TargetSkeletonProperty, EPropertyChangeType::ValueSet);
+		PostEditChangeProperty(ChangedEvent);
 
 		UE_LOGFMT(LogMetaHumanCrowdEditor, Log,
 			"Crowd pipeline {Pipeline} Target Skeleton set to {Skeleton} from user prompt.",
@@ -2364,60 +2382,214 @@ bool UMetaHumanCrowdEditorPipeline::ValidateCollection(TNotNull<UMetaHumanCollec
 	}
 
 	// Ensure TargetSkeleton is marked compatible with the skeletons of any head or body meshes used
+	if (!UE::MetaHuman::CrowdEditor::PromptToAddCompatibleSkeletons(Collection, TargetSkeleton, GetCollectionMeshSkeletons(Collection)))
 	{
-		TArray<USkeleton*> CandidateSkeletons;
-
-		auto AddSkeletonFromMesh = [&CandidateSkeletons](USkeletalMesh* Mesh)
-		{
-			if (Mesh)
-			{
-				if (USkeleton* MeshSkeleton = Mesh->GetSkeleton())
-				{
-					CandidateSkeletons.AddUnique(MeshSkeleton);
-				}
-			}
-		};
-
-		for (const FMetaHumanCharacterPaletteItem& Item : Collection->GetItems())
-		{
-			if (Item.SlotName != UMetaHumanCrowdPipeline::HeadSlotName
-				&& Item.SlotName != UMetaHumanCrowdPipeline::BodySlotName)
-			{
-				continue;
-			}
-
-			const FMetaHumanPaletteItemPath ItemPath(Item.GetItemKey());
-
-			const UMetaHumanItemPipeline* ItemPipeline = nullptr;
-			static_cast<void>(Collection->TryResolveItemPipeline(ItemPath, ItemPipeline));
-			if (!ItemPipeline)
-			{
-				continue;
-			}
-
-			const UMetaHumanCrowdCharacterEditorPipeline* CharacterEditorPipeline =
-				Cast<UMetaHumanCrowdCharacterEditorPipeline>(ItemPipeline->GetEditorPipeline());
-			if (!CharacterEditorPipeline)
-			{
-				continue;
-			}
-
-			AddSkeletonFromMesh(CharacterEditorPipeline->FaceMesh);
-			AddSkeletonFromMesh(CharacterEditorPipeline->BodyMesh);
-			AddSkeletonFromMesh(CharacterEditorPipeline->MergedHeadAndBodyMesh);
-		}
-
-		if (!UE::MetaHuman::CrowdEditor::PromptToAddCompatibleSkeletons(Collection, TargetSkeleton, CandidateSkeletons))
-		{
-			UE_LOGFMT(LogMetaHumanCrowdEditor, Warning,
-				"Crowd pipeline {Pipeline} build aborted: user did not approve adding "
-				"compatible skeletons to {Skeleton}.",
-				GetPathName(), TargetSkeleton->GetPathName());
-			return false;
-		}
+		UE_LOGFMT(LogMetaHumanCrowdEditor, Warning,
+			"Crowd pipeline {Pipeline} build aborted: compatible skeletons were not added to {Skeleton}.",
+			GetPathName(), TargetSkeleton->GetPathName());
+		return false;
 	}
 
 	return true;
+}
+
+namespace
+{
+
+/** Log for native callers and raise for script callers; RaiseScriptError is a no-op without a script frame. */
+void ReportCrowdPipelineScriptError(const FString& Message)
+{
+	UE_LOGFMT(LogMetaHumanCrowdEditor, Error, "{Message}", Message);
+	UKismetSystemLibrary::RaiseScriptError(Message);
+}
+
+} // namespace
+
+USkeleton* UMetaHumanCrowdEditorPipeline::CreateTargetSkeletonFromTemplate(const FString& PackagePath, const FString& AssetName)
+{
+	// Committed Collections are only changed by applying a session, so that open editors and other
+	// clients see the edit and the build is invalidated consistently.
+	const UMetaHumanCollection* OwningCollection = GetTypedOuter<UMetaHumanCollection>();
+	if (OwningCollection && OwningCollection->IsAsset())
+	{
+		ReportCrowdPipelineScriptError(FString::Printf(
+			TEXT("Can't create a Target Skeleton on %s: it belongs to the committed Collection %s. Open a session with "
+				"open_collection_session(collection, label) and call this on "
+				"handle.get_staged_pipeline().get_editor_property('editor_pipeline'), then apply the session."),
+			*GetPathName(), *OwningCollection->GetPathName()));
+		return nullptr;
+	}
+
+	USkeleton* Template = TargetSkeletonTemplate.LoadSynchronous();
+	if (!Template)
+	{
+		ReportCrowdPipelineScriptError(FString::Printf(
+			TEXT("Can't create a Target Skeleton for %s: the Target Skeleton Template %s could not be loaded."),
+			*GetPathName(), *TargetSkeletonTemplate.ToString()));
+		return nullptr;
+	}
+
+	const FString SkeletonName = AssetName.IsEmpty()
+		? UE::MetaHuman::CrowdEditor::GetDefaultTargetSkeletonName(Template)
+		: AssetName;
+	const FString PackageName = PackagePath / SkeletonName;
+
+	FText InvalidReason;
+	if (!FName(*SkeletonName).IsValidObjectName(InvalidReason)
+		|| !FPackageName::IsValidLongPackageName(PackageName, /*bIncludeReadOnlyRoots*/ false, &InvalidReason))
+	{
+		ReportCrowdPipelineScriptError(FString::Printf(
+			TEXT("Can't create a Target Skeleton at %s: %s"),
+			*PackageName, *InvalidReason.ToString()));
+		return nullptr;
+	}
+
+	if (FindPackage(nullptr, *PackageName) || FPackageName::DoesPackageExist(PackageName))
+	{
+		ReportCrowdPipelineScriptError(FString::Printf(
+			TEXT("Can't create a Target Skeleton at %s: an asset already exists there. "
+				"To use an existing skeleton, set the target_skeleton property instead."),
+			*PackageName));
+		return nullptr;
+	}
+
+	// DuplicateAsset doesn't apply the writable-folder or class permission lists, and reports
+	// path-delegate rejections with a modal dialog, so validate up front for unattended callers.
+	IAssetTools& AssetTools = FModuleManager::GetModuleChecked<FAssetToolsModule>(TEXT("AssetTools")).Get();
+	if (!AssetTools.GetWritableFolderPermissionList()->PassesStartsWithFilter(PackagePath))
+	{
+		ReportCrowdPipelineScriptError(FString::Printf(
+			TEXT("Can't create a Target Skeleton in %s: the folder is not writable."),
+			*PackagePath));
+		return nullptr;
+	}
+
+	const TSharedRef<FPathPermissionList>& CreateAssetPermissionList = AssetTools.GetAssetClassPathPermissionList(EAssetClassAction::CreateAsset);
+	if (CreateAssetPermissionList->HasFiltering()
+		&& !CreateAssetPermissionList->PassesFilter(USkeleton::StaticClass()->GetClassPathName().ToString()))
+	{
+		ReportCrowdPipelineScriptError(TEXT("Can't create a Target Skeleton: creating Skeleton assets is not permitted in this editor."));
+		return nullptr;
+	}
+
+	if (!AssetTools.IsObjectPathAllowed(PackageName, &InvalidReason))
+	{
+		ReportCrowdPipelineScriptError(FString::Printf(
+			TEXT("Can't create a Target Skeleton at %s: %s"),
+			*PackageName, *InvalidReason.ToString()));
+		return nullptr;
+	}
+
+	USkeleton* NewSkeleton = Cast<USkeleton>(AssetTools.DuplicateAsset(SkeletonName, PackagePath, Template));
+	if (!NewSkeleton)
+	{
+		ReportCrowdPipelineScriptError(FString::Printf(
+			TEXT("Failed to duplicate Target Skeleton Template %s to %s."),
+			*Template->GetPathName(), *PackageName));
+		return nullptr;
+	}
+
+	// Route through the property change events so that editing sessions and open editors observe the new value
+	FProperty* TargetSkeletonProperty = FindFProperty<FProperty>(StaticClass(), GET_MEMBER_NAME_CHECKED(UMetaHumanCrowdEditorPipeline, TargetSkeleton));
+	const FScopedTransaction Transaction(NSLOCTEXT("MetaHumanCrowdEditorPipeline", "CreateTargetSkeletonTransaction", "Create Crowd Target Skeleton"));
+	Modify();
+	PreEditChange(TargetSkeletonProperty);
+	TargetSkeleton = NewSkeleton;
+	FPropertyChangedEvent ChangedEvent(TargetSkeletonProperty, EPropertyChangeType::ValueSet);
+	PostEditChangeProperty(ChangedEvent);
+
+	UE_LOGFMT(LogMetaHumanCrowdEditor, Log,
+		"Crowd pipeline {Pipeline} Target Skeleton set to new skeleton {Skeleton}.",
+		GetPathName(), NewSkeleton->GetPathName());
+
+	return NewSkeleton;
+}
+
+bool UMetaHumanCrowdEditorPipeline::AddCompatibleSkeletonsFromCollection(const UMetaHumanCollection* Collection)
+{
+	if (!Collection)
+	{
+		ReportCrowdPipelineScriptError(FString::Printf(
+			TEXT("AddCompatibleSkeletonsFromCollection called with no Collection on %s."),
+			*GetPathName()));
+		return false;
+	}
+
+	if (!TargetSkeleton)
+	{
+		ReportCrowdPipelineScriptError(FString::Printf(
+			TEXT("Crowd pipeline %s has no Target Skeleton set. Call create_target_skeleton_from_template(package_path) "
+				"or set the target_skeleton property first."),
+			*GetPathName()));
+		return false;
+	}
+
+	const TArray<USkeleton*> SkeletonsToAdd = UE::MetaHuman::CrowdEditor::GetSkeletonsMissingFromCompatibleList(
+		TargetSkeleton, GetCollectionMeshSkeletons(Collection));
+	if (SkeletonsToAdd.IsEmpty())
+	{
+		return true;
+	}
+
+	const FScopedTransaction Transaction(NSLOCTEXT("MetaHumanCrowdEditorPipeline", "AddCompatibleSkeletonsTransaction", "Add Compatible Skeletons"));
+	TargetSkeleton->Modify();
+	for (USkeleton* Skeleton : SkeletonsToAdd)
+	{
+		TargetSkeleton->AddCompatibleSkeleton(Skeleton);
+	}
+
+	UE_LOGFMT(LogMetaHumanCrowdEditor, Log,
+		"Added {Count} compatible skeleton(s) to {Target} from Collection {Collection}.",
+		SkeletonsToAdd.Num(), TargetSkeleton->GetPathName(), Collection->GetPathName());
+
+	return true;
+}
+
+TArray<USkeleton*> UMetaHumanCrowdEditorPipeline::GetCollectionMeshSkeletons(TNotNull<const UMetaHumanCollection*> Collection) const
+{
+	TArray<USkeleton*> Skeletons;
+
+	auto AddSkeletonFromMesh = [&Skeletons](USkeletalMesh* Mesh)
+	{
+		if (Mesh)
+		{
+			if (USkeleton* MeshSkeleton = Mesh->GetSkeleton())
+			{
+				Skeletons.AddUnique(MeshSkeleton);
+			}
+		}
+	};
+
+	for (const FMetaHumanCharacterPaletteItem& Item : Collection->GetItems())
+	{
+		if (Item.SlotName != UMetaHumanCrowdPipeline::HeadSlotName
+			&& Item.SlotName != UMetaHumanCrowdPipeline::BodySlotName)
+		{
+			continue;
+		}
+
+		const FMetaHumanPaletteItemPath ItemPath(Item.GetItemKey());
+
+		const UMetaHumanItemPipeline* ItemPipeline = nullptr;
+		static_cast<void>(Collection->TryResolveItemPipeline(ItemPath, ItemPipeline));
+		if (!ItemPipeline)
+		{
+			continue;
+		}
+
+		const UMetaHumanCrowdCharacterEditorPipeline* CharacterEditorPipeline =
+			Cast<UMetaHumanCrowdCharacterEditorPipeline>(ItemPipeline->GetEditorPipeline());
+		if (!CharacterEditorPipeline)
+		{
+			continue;
+		}
+
+		AddSkeletonFromMesh(CharacterEditorPipeline->FaceMesh);
+		AddSkeletonFromMesh(CharacterEditorPipeline->BodyMesh);
+		AddSkeletonFromMesh(CharacterEditorPipeline->MergedHeadAndBodyMesh);
+	}
+
+	return Skeletons;
 }
 
 bool UMetaHumanCrowdEditorPipeline::TryUnpackInstanceAssets(

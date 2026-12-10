@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Sequencer/GameplayCameraComponentTrackEditor.h"
+#include "Sequencer/GameplayCameraParameterTracks.h"
 
 #if UE_VERSION_NEWER_THAN_OR_EQUAL(5,6,0)
 
@@ -171,6 +173,54 @@ private:
 	FText DesiredTrackName;
 };
 
+bool IsCameraParameterStruct(const FProperty* Property)
+{
+	const FStructProperty* StructProperty = CastField<const FStructProperty>(Property);
+	if (!StructProperty)
+	{
+		return false;
+	}
+
+#define UE_CAMERA_VARIABLE_FOR_TYPE(ValueType, ValueName)\
+	if (StructProperty->Struct == F##ValueName##CameraParameter::StaticStruct())\
+	{\
+		return true;\
+	}
+	UE_CAMERA_VARIABLE_FOR_ALL_TYPES()
+#undef UE_CAMERA_VARIABLE_FOR_TYPE
+
+	return false;
+}
+
+void AddCameraParameterTrack(TSharedRef<ISequencer> Sequencer, const FGuid& ObjectBinding, const FPropertyPath& PropertyPath, int32 PropertyIndexForTrackName)
+{
+	UObject* BoundObject = Sequencer->FindSpawnedObjectOrTemplate(ObjectBinding);
+	if (BoundObject == nullptr)
+	{
+		return;
+	}
+
+	UMovieSceneSequence* FocusedSequence = Sequencer->GetFocusedMovieSceneSequence();
+	FCameraParameterTrackSetupHandler TrackSetupHandler(ObjectBinding);
+	FocusedSequence->GetMovieScene()->EventHandlers.Link(&TrackSetupHandler);
+
+	if (PropertyIndexForTrackName != INDEX_NONE)
+	{
+		const FPropertyInfo& PropertyInfoForTrackName = PropertyPath.GetPropertyInfo(PropertyIndexForTrackName);
+		const FProperty* PropertyForTrackName = PropertyInfoForTrackName.Property.Get();
+		TrackSetupHandler.SetDesiredTrackName(PropertyForTrackName->GetDisplayNameText());
+	}
+
+	TArray<UObject*> KeyableBoundObjects;
+	KeyableBoundObjects.Add(BoundObject);
+
+	ESequencerKeyMode KeyMode = Sequencer->GetAutoSetTrackDefaults() == false ? ESequencerKeyMode::ManualKeyForced : ESequencerKeyMode::ManualKey;
+
+	FKeyPropertyParams KeyPropertyParams(KeyableBoundObjects, PropertyPath, KeyMode);
+
+	Sequencer->KeyProperty(KeyPropertyParams);
+}
+
 }  // namespace UE::Cameras::Internal
 
 TSharedRef<ISequencerTrackEditor> FGameplayCameraComponentTrackEditor::CreateTrackEditor(TSharedRef<ISequencer> OwningSequencer)
@@ -222,13 +272,8 @@ void FGameplayCameraComponentTrackEditor::OnExtendObjectBindingTrackMenu(FMenuBu
 
 		MenuBuilder.BeginSection(TEXT("CameraParameters"), LOCTEXT("AddCameraParametersMenuSection", "Camera Parameters"));
 
-#if UE_VERSION_NEWER_THAN_OR_EQUAL(5,7,0)
-		// Start at level 2 to skip adding menus for CameraReference > Parameters
-		BuildAddParameterTrackMenuItems(ObjectBindings[0], MenuBuilder, KeyablePropertyPaths, 2);
-#else
-		// Start at level 3 to skip adding menus for CameraReference > Parameters > Value
-		BuildAddParameterTrackMenuItems(ObjectBindings[0], MenuBuilder, KeyablePropertyPaths, 3);
-#endif  // >= 5.7.0
+		// Skip adding menus for the path down to the parameters (CameraReference > Parameters).
+		BuildAddParameterTrackMenuItems(ObjectBindings[0], MenuBuilder, KeyablePropertyPaths, CameraParameterPropertyIndex);
 
 		MenuBuilder.EndSection();
 	}
@@ -293,34 +338,7 @@ UGameplayCameraComponentBase* FGameplayCameraComponentTrackEditor::GetCameraComp
 
 void FGameplayCameraComponentTrackEditor::AddCameraParameterTrack(FPropertyMenuData PropertyMenuData, FGuid ObjectBinding)
 {
-	using namespace UE::Cameras::Internal;
-	using namespace UE::MovieScene;
-
-	TSharedPtr<ISequencer> Sequencer = GetSequencer();
-	UObject* BoundObject = Sequencer->FindSpawnedObjectOrTemplate(ObjectBinding);
-
-	if (BoundObject != nullptr)
-	{
-		UMovieSceneSequence* FocusedSequence = Sequencer->GetFocusedMovieSceneSequence();
-		FCameraParameterTrackSetupHandler TrackSetupHandler(ObjectBinding);
-		FocusedSequence->GetMovieScene()->EventHandlers.Link(&TrackSetupHandler);
-
-		if (PropertyMenuData.PropertyIndexForMenuName != INDEX_NONE)
-		{
-			const FPropertyInfo& PropertyInfoForTrackName = PropertyMenuData.PropertyPath.GetPropertyInfo(PropertyMenuData.PropertyIndexForMenuName);
-			const FProperty* PropertyForTrackName = PropertyInfoForTrackName.Property.Get();
-			TrackSetupHandler.SetDesiredTrackName(PropertyForTrackName->GetDisplayNameText());
-		}
-
-		TArray<UObject*> KeyableBoundObjects;
-		KeyableBoundObjects.Add(BoundObject);
-
-		ESequencerKeyMode KeyMode = Sequencer->GetAutoSetTrackDefaults() == false ? ESequencerKeyMode::ManualKeyForced : ESequencerKeyMode::ManualKey;
-
-		FKeyPropertyParams KeyPropertyParams(KeyableBoundObjects, PropertyMenuData.PropertyPath, KeyMode);
-
-		Sequencer->KeyProperty(KeyPropertyParams);
-	}
+	UE::Cameras::Internal::AddCameraParameterTrack(GetSequencer().ToSharedRef(), ObjectBinding, PropertyMenuData.PropertyPath, PropertyMenuData.PropertyIndexForMenuName);
 }
 
 bool FGameplayCameraComponentTrackEditor::CanAddCameraParameterTrack(FPropertyMenuData PropertyMenuData, FGuid ObjectBinding) const
@@ -369,24 +387,9 @@ void FGameplayCameraComponentTrackEditor::BuildAddParameterTrackMenuItems(const 
 				KeyableMenuData.MenuName = Property->GetDisplayNameText().ToString();
 			}
 
-			if (const FStructProperty* StructProperty = CastField<const FStructProperty>(Property))
+			if (UE::Cameras::Internal::IsCameraParameterStruct(Property))
 			{
-				bool bIsCameraParameter = false;
-#define UE_CAMERA_VARIABLE_FOR_TYPE(ValueType, ValueName)\
-				if (StructProperty->Struct == F##ValueName##CameraParameter::StaticStruct())\
-				{\
-					bIsCameraParameter = true;\
-				}\
-				else
-				UE_CAMERA_VARIABLE_FOR_ALL_TYPES()
-#undef UE_CAMERA_VARIABLE_FOR_TYPE
-				{
-				}
-
-				if (bIsCameraParameter)
-				{
-					KeyableMenuData.PropertyIndexForMenuName = PropertyNameIndexStart;
-				}
+				KeyableMenuData.PropertyIndexForMenuName = PropertyNameIndexStart;
 			}
 
 			KeyablePropertyMenuDatas.Add(KeyableMenuData);

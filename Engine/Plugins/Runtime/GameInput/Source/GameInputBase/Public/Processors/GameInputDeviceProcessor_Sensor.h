@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -10,8 +11,7 @@
 /**
 * Processor for Gamepad "Sensor" Inputs such as gyro or accelerometers
 */
-UE_EXPERIMENTAL(5.8, "Experimental sensor data, API may change in the future")
-class FGameInputGamepadSensorDeviceProcessor final : public IGameInputDeviceProcessor
+class UE_EXPERIMENTAL(5.8, "Experimental sensor data, API may change in the future") FGameInputGamepadSensorDeviceProcessor final : public IGameInputDeviceProcessor
 {
 protected:
 	virtual bool ProcessInput(const FGameInputEventParams& Params) override;

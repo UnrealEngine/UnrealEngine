@@ -1,4 +1,5 @@
 # Copyright Epic Games, Inc. All Rights Reserved.
+# Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 from __future__ import annotations
 
@@ -11,7 +12,6 @@ import traceback
 import uuid
 
 from enum import Enum
-from ipaddress import ip_address
 from pathlib import Path, PurePosixPath
 from typing import Optional, List
 
@@ -1230,9 +1230,11 @@ class DevicenDisplay(DeviceUnreal):
         # Used to avoid race conditions when writing or deleting certain files on disk, such as
         # shader caches.
 
+        # Addresses may be host names, or mistyped while being edited (the command line is rebuilt on every edit).
+        own_host = sb_utils.host_key(self.address)
         shared_ip_connected_nodes = [
             node for node in self.get_connected_devices()
-            if ip_address(node.address) == ip_address(self.address)
+            if own_host is not None and sb_utils.host_key(node.address) == own_host
         ]
 
         # Launch command is also generated when devices are not yet connected, so empty shared_ip_connected_nodes

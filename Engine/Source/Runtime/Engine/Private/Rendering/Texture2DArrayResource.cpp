@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 	Texture2DArrayResource.cpp: Implementation of FTexture2DArrayResource used  by streamable UTexture2DArray.
@@ -116,6 +117,7 @@ void FTexture2DArrayResource::InitRHI(FRHICommandListBase& RHICmdList)
 {
 	if (ProxiedResource)
 	{
+		ResolvePendingTextureReference();
 		TextureRHI = ProxiedResource->TextureRHI;
 		RHICmdList.UpdateTextureReference(TextureReferenceRHI, TextureRHI);
 		SamplerStateRHI = ProxiedResource->SamplerStateRHI;

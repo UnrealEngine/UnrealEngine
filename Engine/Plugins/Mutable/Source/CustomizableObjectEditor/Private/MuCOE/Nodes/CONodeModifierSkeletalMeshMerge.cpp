@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "MuCOE/Nodes/CONodeModifierSkeletalMeshMerge.h"
 
@@ -309,6 +310,16 @@ void UCONodeModifierMutableSkeletalMeshMerge::BackwardsCompatibleFixup(int32 Cus
 		if (UEdGraph* Graph = GetGraph())
 		{
 			Graph->NotifyNodeChanged(this);
+		}
+	}
+
+	else if (CustomizableObjectCustomVersion == FCustomizableObjectCustomVersion::ModifierSkeletalMeshMergeAddedPinName)
+	{
+		UEdGraphPin* SkeletalMeshPinPtr = SkeletalMeshPin.Get();
+		if (SkeletalMeshPinPtr && SkeletalMeshPinPtr->PinName == TEXT("Skeletal Mesh"))
+		{
+			SkeletalMeshPinPtr->PinName = TEXT("Added");
+			SkeletalMeshPinPtr->PinFriendlyName = LOCTEXT("CONodeModifierSkeletalMeshMerge_ToAddSkeletalMeshName", "Added");
 		}
 	}
 }

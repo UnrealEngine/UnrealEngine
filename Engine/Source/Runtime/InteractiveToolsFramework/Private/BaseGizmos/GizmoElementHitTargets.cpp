@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "BaseGizmos/GizmoElementHitTargets.h"
 #include "BaseGizmos/GizmoElementBase.h"
@@ -133,6 +134,33 @@ FInputRayHit UGizmoElementHitMultiTarget::IsHit(const FInputDeviceRay& ClickPos)
 		return GizmoElement->LineTrace(GizmoViewContext, LineTraceState, ClickPos.WorldRay.Origin, ClickPos.WorldRay.Direction, LineTraceOutput);
 	}
 	return FInputRayHit();
+}
+
+TOptional<FVector> UGizmoElementHitMultiTarget::GetClosestPointOnPart(const FRay& InWorldRay, uint32 InPartIdentifier) const
+{
+	if (!GizmoElement || !GizmoViewContext || !GizmoTransformProxy)
+	{
+		return {};
+	}
+
+	// Derived exactly as in IsHit, so that the returned point is expressed in the same space the hit test uses.
+	FTransform Transform = GizmoTransformProxy->GetTransform();
+	if (TransformAdjuster.IsValid())
+	{
+		Transform = TransformAdjuster->GetAdjustedComponentToWorld(*GizmoViewContext, Transform);
+	}
+
+	UGizmoElementBase::FLineTraceTraversalState LineTraceState;
+	LineTraceState.Initialize(GizmoViewContext, Transform);
+
+	const TOptional<UGizmoElementBase::FClosestPointOutput> ClosestPoint = GizmoElement->GetClosestPointToRay(GizmoViewContext, LineTraceState, InWorldRay, InPartIdentifier);
+
+	if (!ClosestPoint.IsSet())
+	{
+		return {};
+	}
+
+	return ClosestPoint->WorldPoint;
 }
 
 void UGizmoElementHitMultiTarget::UpdateHoverState(bool bInHovering, uint32 PartIdentifier)

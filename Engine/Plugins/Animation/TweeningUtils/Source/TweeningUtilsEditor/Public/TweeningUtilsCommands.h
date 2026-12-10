@@ -1,8 +1,13 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
 #include "Framework/Commands/Commands.h"
+
+namespace UE::TweeningUtilsEditor { class FTweeningUtilsCommands; }
+
+UE_DECLARE_TCOMMANDS(UE::TweeningUtilsEditor::FTweeningUtilsCommands, TWEENINGUTILSEDITOR_API)
 
 namespace UE::TweeningUtilsEditor
 {
@@ -15,8 +20,16 @@ public:
 	TSharedPtr<FUICommandInfo> SetTweenBlendNeighbor;
 	TSharedPtr<FUICommandInfo> SetTweenBlendRelative;
 	TSharedPtr<FUICommandInfo> SetTweenBlendEase;
+	TSharedPtr<FUICommandInfo> SetTweenEasyEase;
+	TSharedPtr<FUICommandInfo> SetTweenBlendToTrajectory;
 	TSharedPtr<FUICommandInfo> SetTweenSmoothRough;
 	TSharedPtr<FUICommandInfo> SetTweenTimeOffset;
+	TSharedPtr<FUICommandInfo> SetTweenBlendToNoise;
+	TSharedPtr<FUICommandInfo> SetTweenBlendToWave;
+	TSharedPtr<FUICommandInfo> SetTweenBlendToBuffer;
+	TSharedPtr<FUICommandInfo> SetTweenScaleFromNeighborLeft;
+	TSharedPtr<FUICommandInfo> SetTweenScaleFromNeighborRight;
+	TSharedPtr<FUICommandInfo> SetTweenBlendToMirror;
 	TSharedPtr<FUICommandInfo> ToggleOvershootMode;
 
 	/** Triggers detection of mouse movement to drive the slider indirectly. */

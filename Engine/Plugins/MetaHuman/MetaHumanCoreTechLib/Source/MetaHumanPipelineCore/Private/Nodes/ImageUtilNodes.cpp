@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Nodes/ImageUtilNodes.h"
 #include "CoreUtils.h"
@@ -11,6 +12,7 @@
 #include "Misc/FileHelper.h"
 #include "ImageUtils.h"
 #include "Misc/Paths.h"
+#include "Misc/SecureHash.h"
 #include "Modules/ModuleManager.h"
 #include "Async/ParallelFor.h"
 
@@ -470,6 +472,29 @@ bool FUEImageToHSImageNode::Process(const TSharedPtr<FPipelineData>& InPipelineD
 	}
 
 	InPipelineData->SetData<FHSImageDataType>(Pins[1], MoveTemp(Output));
+
+	return true;
+}
+
+
+
+FBurnPointsNode::FBurnPointsNode(const FString& InName) : FNode("BurnPoints", InName)
+{
+	Pins.Add(FPin("UE Image In", EPinDirection::Input, EPinType::UE_Image));
+	Pins.Add(FPin("Points In", EPinDirection::Input, EPinType::Points));
+	Pins.Add(FPin("UE Image Out", EPinDirection::Output, EPinType::UE_Image));
+}
+
+bool FBurnPointsNode::Process(const TSharedPtr<FPipelineData>& InPipelineData)
+{
+	const FUEImageDataType& Image = InPipelineData->GetData<FUEImageDataType>(Pins[0]);
+	const FPointsDataType& Points = InPipelineData->GetData<FPointsDataType>(Pins[1]);
+
+	FUEImageDataType Output = Image;
+
+	epic::core::BurnPointsIntoImage(Points.Data, Output.Width, Output.Height, Output.Data, Color.R, Color.G, Color.B, Size);
+
+	InPipelineData->SetData<FUEImageDataType>(Pins[2], MoveTemp(Output));
 
 	return true;
 }

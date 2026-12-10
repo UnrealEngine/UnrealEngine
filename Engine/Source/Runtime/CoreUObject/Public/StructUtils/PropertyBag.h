@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -60,7 +61,7 @@ namespace FPropertyBagCustomVersion
 }
 
 /** Helper to manage container types, with nested container support. */
-USTRUCT()
+USTRUCT(BlueprintType)
 struct FPropertyBagContainerTypes
 {
 	GENERATED_BODY()
@@ -196,7 +197,7 @@ enum class EPropertyBagAlterationResult : uint8
 	PropertyKeyTypeNotHashable,          // The property has Map container type and the given key type is not hashable.
 };
 
-USTRUCT()
+USTRUCT(BlueprintType)
 struct FPropertyBagPropertyDescMetaData
 {
 	GENERATED_BODY()
@@ -208,10 +209,10 @@ struct FPropertyBagPropertyDescMetaData
 	{
 	}
 	
-	UPROPERTY()
+	UPROPERTY(BlueprintReadOnly, Category = "Default")
 	FName Key;
 
-	UPROPERTY()
+	UPROPERTY(BlueprintReadOnly, Category = "Default")
 	FString Value;
 
 	UE_API void Serialize(FArchive& Ar);
@@ -249,7 +250,7 @@ struct FPropertyBagPropertyDescMetaData
 };
 
 /** Describes a property in the property bag. */
-USTRUCT()
+USTRUCT(BlueprintType)
 struct FPropertyBagPropertyDesc
 {
 	GENERATED_BODY()
@@ -336,23 +337,23 @@ struct FPropertyBagPropertyDesc
 #endif // WITH_EDITOR
 
 	/** Pointer to object that defines the Enum, Struct, or Class. */
-	UPROPERTY(EditAnywhere, Category="Default")
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Default")
 	TObjectPtr<const UObject> ValueTypeObject = nullptr;
 
 	/** Unique ID for this property. Used as main identifier when copying values over. */
-	UPROPERTY(EditAnywhere, Category="Default")
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Default")
 	FGuid ID;
 
 	/** Name for the property. */
-	UPROPERTY(EditAnywhere, Category="Default")
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Default")
 	FName Name;
 
 	/** Type of the value described by this property. */
-	UPROPERTY(EditAnywhere, Category="Default")
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Default")
 	EPropertyBagPropertyType ValueType = EPropertyBagPropertyType::None;
 
 	/** Type of the container described by this property. */
-	UPROPERTY(EditAnywhere, Category="Default")
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Default")
 	FPropertyBagContainerTypes ContainerTypes;
 
 	/** Flags that will get copied over to this property. uint64 since EPropertyFlags is not UEnum */
@@ -360,11 +361,11 @@ struct FPropertyBagPropertyDesc
 	uint64 PropertyFlags = (uint64)CPF_Edit;
 
 	/** Type of this property's key (for map containers only) */
-	UPROPERTY(EditAnywhere, Category = "Default")
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Default")
 	EPropertyBagPropertyType KeyType = EPropertyBagPropertyType::None;
 
 	/** Pointer to object that defines the Enum, Struct, or Class of this property's key (for map containers only) */
-	UPROPERTY(EditAnywhere, Category = "Default")
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Default")
 	TObjectPtr<const UObject> KeyTypeObject = nullptr;
 
 #if WITH_EDITORONLY_DATA
@@ -434,7 +435,7 @@ class FPropertyBagArrayRef;
 class FPropertyBagSetRef;
 class FPropertyBagMapRef;
 
-USTRUCT()
+USTRUCT(BlueprintType)
 struct FInstancedPropertyBag
 {
 	GENERATED_BODY()
@@ -1010,7 +1011,7 @@ protected:
 	UE_API const void* GetValueAddress(const FPropertyBagPropertyDesc* Desc) const;
 	UE_API void* GetMutableValueAddress(const FPropertyBagPropertyDesc* Desc);
 	
-	UPROPERTY(EditAnywhere, Category="", meta=(SequencerUseParentPropertyName=true))
+	UPROPERTY(EditAnywhere, Category="", meta=(SequencerUseParentPropertyName=true, ScriptNoExport))
 	FInstancedStruct Value;
 };
 

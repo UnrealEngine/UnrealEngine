@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #if WITH_EDITOR
 
@@ -9,7 +10,6 @@
 #include "Engine/Engine.h"
 #include <SchematicGraphPanel/SchematicGraphStyle.h>
 #include "Fonts/FontMeasure.h"
-#include "HAL/PlatformApplicationMisc.h"
 
 #define LOCTEXT_NAMESPACE "SSchematicGraphPanel"
 
@@ -1301,9 +1301,8 @@ void SSchematicGraphPanel::AdjustPositionWithDPIScale(FVector2d& InOutPosition, 
 {
 	if(!DPIScale.IsSet())
 	{
-		const float WidgetX = CachedGeometry.GetAbsolutePosition().X;
-		const float WidgetY = CachedGeometry.GetAbsolutePosition().Y;
-		DPIScale = 1.f / FPlatformApplicationMisc::GetDPIScaleFactorAtPoint(WidgetX, WidgetY);
+		const float LayoutScale = CachedGeometry.GetAccumulatedLayoutTransform().GetScale();
+		DPIScale = FMath::IsNearlyZero(LayoutScale) ? 1.f : 1.f / LayoutScale;
 	}
 	if (bInverse)
 	{

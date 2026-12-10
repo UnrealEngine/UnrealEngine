@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "CinematicViewport/SCinematicLevelViewport.h"
 #include "AnimatedRange.h"
@@ -15,6 +16,10 @@
 #include "Widgets/Input/SSpinBox.h"
 #include "LevelSequenceEditorCommands.h"
 #include "SLevelViewport.h"
+#include "ILevelEditor.h"
+#include "LevelEditor.h"
+#include "Modules/ModuleManager.h"
+#include "ViewportTypeDefinition.h"
 #include "ISequencer.h"
 #include "Tracks/MovieSceneCinematicShotTrack.h"
 #include "Sections/MovieSceneCinematicShotSection.h"
@@ -28,15 +33,44 @@
 #include "AssetEditorViewportLayout.h"
 #include "CinematicLevelViewportToolbarContext.h"
 #include "LevelSequenceEditorStyle.h"
-#include "Subsystems/PanelExtensionSubsystem.h"
 #include "ToolMenu.h"
 #include "ToolMenus.h"
-#include "ViewportToolbar/UnrealEdViewportToolbar.h"
 
 #define LOCTEXT_NAMESPACE "SCinematicLevelViewport"
 
 namespace UE::CinematicViewport::Private
 {
+
+/** Every constructed cinematic viewport, with destroyed ones pruned when read, whether or not a level editor layout still shows it */
+static TArray<TWeakPtr<SCinematicLevelViewport>> WeakLiveViewports;
+
+/** The level editor whose layouts show cinematic viewports, or null before it exists */
+static TSharedPtr<ILevelEditor> GetLevelEditor()
+{
+	return FModuleManager::GetModuleChecked<FLevelEditorModule>(TEXT("LevelEditor")).GetFirstLevelEditor();
+}
+
+/** The live cinematic viewport wrapping InLevelViewport, or null when InLevelViewport is not one of theirs */
+static TSharedPtr<SCinematicLevelViewport> FindLiveViewport(const TSharedPtr<SLevelViewport>& InLevelViewport)
+{
+	WeakLiveViewports.RemoveAll([](const TWeakPtr<SCinematicLevelViewport>& InWeakViewport)
+	{
+		return !InWeakViewport.IsValid();
+	});
+	if (InLevelViewport.IsValid())
+	{
+		for (const TWeakPtr<SCinematicLevelViewport>& WeakViewport : WeakLiveViewports)
+		{
+			const TSharedPtr<SCinematicLevelViewport> Viewport = WeakViewport.Pin();
+			if (Viewport->GetLevelViewport() == InLevelViewport)
+			{
+				return Viewport;
+			}
+		}
+	}
+	return nullptr;
+}
+
 void AddOverlayOptionsEntry(UToolMenu* InMenu)
 {
 	if (!InMenu)
@@ -313,6 +347,8 @@ private:
 BEGIN_SLATE_FUNCTION_BUILD_OPTIMIZATION
 void SCinematicLevelViewport::Construct(const FArguments& InArgs)
 {
+	UE::CinematicViewport::Private::WeakLiveViewports.Add(SharedThis(this));
+
 	ParentLayout = InArgs._ParentLayout;
 	LayoutName = InArgs._LayoutName;
 	RevertToLayoutName = InArgs._RevertToLayoutName;
@@ -640,6 +676,87 @@ void SCinematicLevelViewport::Construct(const FArguments& InArgs)
 	});
 }
 END_SLATE_FUNCTION_BUILD_OPTIMIZATION
+
+TArray<TSharedRef<SCinematicLevelViewport>> SCinematicLevelViewport::GetOpenViewports()
+{
+	using namespace UE::CinematicViewport::Private;
+
+	TArray<TSharedRef<SCinematicLevelViewport>> Viewports;
+
+	const TSharedPtr<ILevelEditor> LevelEditor = GetLevelEditor();
+	if (!LevelEditor.IsValid())
+	{
+		return Viewports;
+	}
+
+	for (const TSharedPtr<SLevelViewport>& LevelViewport : LevelEditor->GetViewports())
+	{
+		if (const TSharedPtr<SCinematicLevelViewport> Viewport = FindLiveViewport(LevelViewport))
+		{
+			Viewports.Add(Viewport.ToSharedRef());
+		}
+	}
+
+	return Viewports;
+}
+
+TSharedPtr<SLevelViewport> SCinematicLevelViewport::GetActiveLevelViewport()
+{
+	using namespace UE::CinematicViewport::Private;
+	const TSharedPtr<ILevelEditor> LevelEditor = GetLevelEditor();
+	return LevelEditor.IsValid() ? LevelEditor->GetActiveViewportInterface() : nullptr;
+}
+
+TSharedPtr<SCinematicLevelViewport> SCinematicLevelViewport::GetActiveViewport()
+{
+	return UE::CinematicViewport::Private::FindLiveViewport(GetActiveLevelViewport());
+}
+
+FName SCinematicLevelViewport::GetLevelViewportType(const TSharedPtr<SLevelViewport>& InLevelViewport)
+{
+	FName Type;
+
+	if (!InLevelViewport.IsValid())
+	{
+		return Type;
+	}
+
+	// The layout binds every registered type's activation command into the viewport's command list, checked for the current type
+	const TSharedPtr<FUICommandList> CommandList = InLevelViewport->GetCommandList();
+	FModuleManager::GetModuleChecked<FLevelEditorModule>(TEXT("LevelEditor")).IterateViewportTypes([&Type, &CommandList](const FName InTypeName, const FViewportTypeDefinition& InDefinition)
+	{
+		const FUIAction* const Action = InDefinition.ActivationCommand.IsValid()
+			? CommandList->GetActionForCommand(InDefinition.ActivationCommand) : nullptr;
+		if (Action && Action->GetCheckState() == ECheckBoxState::Checked)
+		{
+			Type = InTypeName;
+		}
+	});
+
+	return Type;
+}
+
+bool SCinematicLevelViewport::SetLevelViewportType(const TSharedPtr<SLevelViewport>& InLevelViewport, const FName InType)
+{
+	if (!InLevelViewport.IsValid())
+	{
+		return false;
+	}
+
+	// The command is found first so the layout rebuild it causes runs after the registered types have been iterated
+	TSharedPtr<FUICommandInfo> ActivationCommand;
+	FModuleManager::GetModuleChecked<FLevelEditorModule>(TEXT("LevelEditor")).IterateViewportTypes(
+		[&ActivationCommand, InType](const FName InTypeName, const FViewportTypeDefinition& InDefinition)
+		{
+			if (InTypeName == InType)
+			{
+				ActivationCommand = InDefinition.ActivationCommand;
+			}
+		});
+
+	return ActivationCommand.IsValid()
+		&& InLevelViewport->GetCommandList()->TryExecuteAction(ActivationCommand.ToSharedRef());
+}
 
 TSharedPtr<SLevelViewport> SCinematicLevelViewport::GetLevelViewport() const
 {

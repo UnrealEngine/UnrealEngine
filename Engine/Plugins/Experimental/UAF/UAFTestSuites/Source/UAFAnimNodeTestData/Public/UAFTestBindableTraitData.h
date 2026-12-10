@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -10,11 +11,22 @@
 
 #include "UAFTestBindableTraitData.generated.h"
 
+/** Test-only struct that nests a bindable, so a bindable pin sits under a plain struct pin. */
+USTRUCT()
+struct FUAFTestBindableNestedStruct
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, Category = "Test")
+	FBindableFloat Inner;
+};
+
 /**
- * Minimal test-only trait shared data with a single FBindableBool property.
+ * Test-only trait shared data with bindable properties.
  * Used by CQTests to exercise SetPinDefaultValue round-trip on FBindable
  * types within trait pins, verifying that the RigVM controller detects
- * value changes through text comparison.
+ * value changes through text comparison, and to exercise the load-time
+ * pin default fixups on array and nested struct pins.
  */
 USTRUCT()
 struct FUAFTestBindableTraitSharedData : public FAnimNextTraitSharedData
@@ -23,6 +35,12 @@ struct FUAFTestBindableTraitSharedData : public FAnimNextTraitSharedData
 
 	UPROPERTY(EditAnywhere, Category = "Test")
 	FBindableBool bTestBool = false;
+
+	UPROPERTY(EditAnywhere, Category = "Test", meta = (Inline))
+	TArray<FBindableFloat> TestFloatArray;
+
+	UPROPERTY(EditAnywhere, Category = "Test", meta = (Inline))
+	FUAFTestBindableNestedStruct TestNested;
 
 #define TRAIT_LATENT_PROPERTIES_ENUMERATOR(GeneratorMacro) \
 	GeneratorMacro(bTestBool) \

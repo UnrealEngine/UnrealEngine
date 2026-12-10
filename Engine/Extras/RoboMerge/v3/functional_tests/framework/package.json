@@ -11,10 +11,10 @@
   "scripts": {},
   "dependencies": {
     "@types/bent": "^7.0.2",
-    "@types/mustache": "^0.8.32",
+    "@types/mustache": "^4.2.6",
     "@types/node": "^22.9.0",
     "bent": "^7.1.2",
     "colors": "^1.4.0",
-    "mustache": "^3.2.1"
+    "mustache": "^4.2.0"
   }
 }

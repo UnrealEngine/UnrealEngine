@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 #pragma once
 
 #include "CoreTypes.h"
@@ -326,8 +327,8 @@ private:
  * Then this model uses the predicted coeffcients to find a nearest neighbor in the small dataset.
  * The total vertex delta is computed by
  * 		vertex_delta = mean_delta + basis * coeff + nearest_neighbor_delta
- * To prevent popping, a time filtering is applied on predicted vertex deltas. The vertex delta at time t is computed by  
- * 		vertex_delta(t) = decay_factor * vertex_delta(t-1) + (1 - decay_factor) * vertex_delta 
+ * Temporal decay blends current nearest neighbor weights with their previous values to reduce popping.
+ * Its coefficient depends on the decay factor and frame time.
  * The mesh can be separated into several sections (e.g. shirt, pants...). The nearest neighbor search is carried out separately for each section. 
  * The basis and the nearest neighbor data are compressed into morph targets.
  */
@@ -361,7 +362,7 @@ public:
 	virtual int32 GetNumFloatsPerBone() const override { return NearestNeighborNumFloatsPerBone; }
 	virtual int32 GetNumFloatsPerCurve() const override { return NearestNeighborNumFloatsPerCurve; }
 	UE_API virtual bool IsTrained() const override;
-	UE_API virtual FString GetDefaultDeformerGraphAssetPath() const;
+	UE_API virtual FString GetDefaultDeformerGraphAssetPath() const override;
 	// ~END UMLDeformerModel overrides.
 
 	UFUNCTION(BlueprintPure, Category = "Nearest Neighbor Model")
@@ -385,6 +386,10 @@ public:
 	UE_API float GetNearestNeighborOffsetWeight() const;
 
 	UE_API TWeakObjectPtr<const UNetwork> GetOptimizedNetwork() const;
+	/** Serialized network identity for detecting payload changes within a processing session. */
+	UFUNCTION(BlueprintPure, Category = "ML Deformer")
+	UE_API FString GetNetworkPayloadHash() const;
+
 	UE_API int32 GetNumNetworkOutputs() const;
 	UE_API void ClipInputs(TArrayView<float> Inputs) const;
 
@@ -475,8 +480,16 @@ public:
 
 	void AddSection(TObjectPtr<UNearestNeighborModelSection> Section) { Sections.Add(Section); }
 
+	/** Refresh timestamps after external cache creation or invalidation. Does not modify files. */
+	UFUNCTION(BlueprintCallable, Category = "Nearest Neighbor Model|File Cache")
 	UE_API void UpdateFileCache();
+
+	/** Returns the resolved directory used by native and Python processing. */
+	UFUNCTION(BlueprintPure, Category = "Nearest Neighbor Model|File Cache")
 	UE_API const FString& GetFileCacheDirectory() const;
+
+	/** Set the persisted processing directory. Callers must verify resolved paths before deleting cache files. */
+	UFUNCTION(BlueprintCallable, Category = "Nearest Neighbor Model|File Cache")
 	UE_API void SetFileCacheDirectory(const FString& InFileCacheDirectory);
 
 	/** Make sure to call this function after changing the morph targets.

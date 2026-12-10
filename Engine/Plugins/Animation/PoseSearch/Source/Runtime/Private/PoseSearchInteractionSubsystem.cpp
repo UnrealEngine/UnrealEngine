@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "PoseSearch/PoseSearchInteractionSubsystem.h"
 #include "Components/PrimitiveComponent.h"
@@ -1609,7 +1610,7 @@ void UPoseSearchInteractionSubsystem::DebugDrawIslands() const
 								
 							for (const UObject* IslandAnimContext : AllAnimContexts)
 							{
-								UE_VLOG_CIRCLE(IslandAnimContext, LogName, Display, Transform.GetLocation(), FVector::UpVector, MaxBroadPhaseRadius, Color, TEXT(""));
+								UE_VLOG_WIRECIRCLE(IslandAnimContext, LogName, Display, Transform.GetLocation(), FVector::UpVector, MaxBroadPhaseRadius, Color, TEXT(""));
 							}
 
 							if (!Island->HasTickDependencies())

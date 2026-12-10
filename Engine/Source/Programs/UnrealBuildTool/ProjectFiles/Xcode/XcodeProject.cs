@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 using System;
 using System.Collections.Generic;
@@ -1664,7 +1665,8 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 						"fi",
 						"UPL_BUILD_DIR=${UE_PROJECT_DIR}/Intermediate/IOS/UPLBuild/",
 						"if [[ -e \\\"${UPL_BUILD_DIR}\\\" ]]; then",
-						"cp -r \\\"${UPL_BUILD_DIR}\\\" \\\"${CONFIGURATION_BUILD_DIR}/${CONTENTS_FOLDER_PATH}\\\"",
+						"  echo \\\"Syncing ${UPL_BUILD_DIR} to ${CONFIGURATION_BUILD_DIR}/${CONTENTS_FOLDER_PATH}\\\"",
+						"  rsync -a \\\"${UPL_BUILD_DIR}\\\" \\\"${CONFIGURATION_BUILD_DIR}/${CONTENTS_FOLDER_PATH}\\\"",
 						"fi"
 					});
 				}
@@ -2112,13 +2114,13 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 					List<string> SupportedOrientations = XcodeUtils.GetSupportedOrientations(PlatformIni);
 					ExtraConfigLines.Add($"INFOPLIST_KEY_UISupportedInterfaceOrientations = " + String.Join(" ", SupportedOrientations));
 
-					// iPhone is always Fullscreen, however, an iPad can support SplitView mode (dynamic view resizeing), so check if that's enabled and then add iPad UISupportedInterfaceOrientations
+					// UIRequiresFullScreen~ipad comes from the template plist (false when bEnableSplitView). An iPad can support SplitView mode
+					// (dynamic view resizing), so check if that's enabled and then add iPad UISupportedInterfaceOrientations
 					bool bEnableSplitView = false;
 					PlatformIni.GetBool("/Script/IOSRuntimeSettings.IOSRuntimeSettings", "bEnableSplitView", out bEnableSplitView);
 					if (bEnableSplitView)
 					{
 						ExtraConfigLines.Add($"INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad = UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown");
-						ExtraConfigLines.Add($"INFOPLIST_KEY_UIRequiresFullScreen_iPad = false");
 					}
 				}
 				else if (Platform == UnrealTargetPlatform.TVOS) // tvos
@@ -3344,7 +3346,7 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 					Content.WriteLine(0, "}");
 
 					// finally write out the pbxproj file!
-					bSuccess = ProjectFileGenerator.WriteFileIfChanged(PBXFilePath.FullName, Content.ToString(), Logger, new UTF8Encoding()) && bSuccess;
+					bSuccess = ProjectFileGenerator.WriteFileIfChanged(PBXFilePath.FullName, Content.ToString(), Logger) && bSuccess;
 				}
 
 				bool bNeedScheme = !bAddStubEditor && XcodeUtils.ShouldIncludeProjectInWorkspace(this);

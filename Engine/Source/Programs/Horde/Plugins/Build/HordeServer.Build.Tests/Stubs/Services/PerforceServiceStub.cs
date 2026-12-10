@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 using System.Runtime.CompilerServices;
 using EpicGames.Core;
@@ -219,6 +220,11 @@ namespace HordeServer.Tests.Stubs.Services
 		public Task UpdateChangelistDescriptionAsync(string clusterName, int change, Func<string, string> description, CancellationToken cancellationToken)
 		{
 			return Task.CompletedTask;
+		}
+
+		public Task<string> GetTicketAsync(string clusterName, string userName, CancellationToken cancellationToken)
+		{
+			throw new NotImplementedException();
 		}
 
 		public Task<ICommit> GetChangeDetailsAsync(string clusterName, int changeNumber, CancellationToken cancellationToken)

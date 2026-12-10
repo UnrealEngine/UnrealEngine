@@ -1,10 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 // IWYU pragma: begin_exports
 #pragma once
 
 #include "Misc/Build.h"
 #include "Misc/LargeWorldCoordinates.h"
-#include <type_traits>
 
 // define all other platforms to be zero
 //@port Define the platform here to be zero when compiling for other platforms
@@ -65,6 +65,9 @@
 #endif
 #if !defined(PLATFORM_MICROSOFT)
 	#define PLATFORM_MICROSOFT 0
+#endif
+#if !defined(PLATFORM_WASM)
+	#define PLATFORM_WASM 0
 #endif
 
 #if !defined(UE_PLATFORM_WINDOWS)
@@ -560,6 +563,11 @@
 	#define PLATFORM_USE_ANSI_POSIX_MALLOC						0
 #endif
 
+// Whether the C library implements std::signal
+#ifndef PLATFORM_HAS_CSTDLIB_SIGNAL
+	#define PLATFORM_HAS_CSTDLIB_SIGNAL							1
+#endif
+
 #ifndef PLATFORM_USES__ALIGNED_MALLOC
 	#define PLATFORM_USES__ALIGNED_MALLOC						0
 #endif
@@ -578,6 +586,11 @@
 
 #ifndef PLATFORM_SUPPORTS_OPUS_CODEC
 	#define PLATFORM_SUPPORTS_OPUS_CODEC						1
+#endif
+
+// The Opus file encoder wraps packets in Ogg, so it also needs libogg
+#ifndef PLATFORM_SUPPORTS_OPUS_ENCODE
+	#define PLATFORM_SUPPORTS_OPUS_ENCODE						PLATFORM_SUPPORTS_OPUS_CODEC
 #endif
 
 #ifndef PLATFORM_SUPPORTS_VORBIS_CODEC
@@ -673,6 +686,13 @@
 
 #ifndef PLATFORM_SUPPORTS_DYNAMIC_SHADER_PRELOADING
 #define PLATFORM_SUPPORTS_DYNAMIC_SHADER_PRELOADING (!UE_SERVER)
+#endif
+
+// The platform's stage keeps some shader libraries (.ushaderbytecode) outside its paks and IoStore containers, as loose files.
+// The runtime then opens a library the containers do not hold from its loose file (RenderCore ShouldLookForLooseCookedChunks),
+// and the pak platform file lets .ushaderbytecode be read from disk (FPakPlatformFile::Initialize)
+#ifndef PLATFORM_STAGES_LOOSE_SHADER_LIBRARIES
+#define PLATFORM_STAGES_LOOSE_SHADER_LIBRARIES 0
 #endif
 
 #ifndef PLATFORM_USES_UNFAIR_LOCKS
@@ -857,6 +877,11 @@
 #endif
 #ifndef FUNCTION_NON_NULL_RETURN_END
 	#define FUNCTION_NON_NULL_RETURN_END
+#endif
+
+/* Indicate that a true return guarantees the argument is non-null */
+#ifndef UE_RETURN_TRUE_IMPLIES_NON_NULL
+	#define UE_RETURN_TRUE_IMPLIES_NON_NULL(Arg)
 #endif
 
 /* Wrap lifetimebound annotations to indicate that a function argument must outlive a return value or constructed object */

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "CoreGlobals.h"
 #include "Internationalization/Text.h"
@@ -212,6 +213,8 @@ TSAN_ATOMIC(bool)		GIsRunning(false);											/* Whether execution is happenin
 FIsDuplicatingClassForReinstancing	GIsDuplicatingClassForReinstancing;					        /* Whether we are currently using SDO on a UClass or CDO for live reinstancing */
 /** This specifies whether the engine was launched as a build machine process								*/
 bool					GIsBuildMachine					= false;
+/** Boolean signifies that we're run from under SubmitTool as part of the commit validation. ST runs commandlets with `-buildmachine` to reproduce the behavior on build machines, but sometimes we have to differentiate. */
+bool					GIsRunFromSubmitTool			= false;
 /** This determines if we should output any log text.  If Yes then no log text should be emitted.			*/
 bool					GIsSilent						= false;
 bool					GIsSlowTask						= false;					/* Whether there is a slow task in progress */
@@ -958,6 +961,23 @@ namespace UE
 		{
 			ensureMsgf(false, TEXT("Overriding GIsEditorLoadingPackage only makes sense for the game thread."));
 		}
+	}
+}
+
+namespace UE
+{
+	bool GetIsCookerLoadingPackage()
+	{
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		return IsRunningCookCommandlet() || GIsCookerLoadingPackage;
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	}
+
+	void SetIsCookerLoadingPackage(bool InValue)
+	{
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		GIsCookerLoadingPackage = InValue;
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 }
 

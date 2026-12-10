@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "NetObjectGroups.h"
 #include "Math/UnrealMathUtility.h"
@@ -6,6 +7,7 @@
 #include "Iris/Core/IrisLog.h"
 #include "Iris/ReplicationSystem/Filtering/NetObjectFilter.h"
 #include "Iris/ReplicationSystem/NetRefHandleManager.h"
+#include "Misc/AutomationTest.h"
 #include "Containers/ArrayView.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogIrisGroup, Log, All)
@@ -24,10 +26,12 @@ static FAutoConsoleVariableRef CVarEnsureIfNumGroupMembershipsExceeds(TEXT("net.
 FNetObjectGroups::FNetObjectGroups()
 : CurrentEpoch((++NetObjectGroupsInternal::NextEpoch) & FNetObjectGroupHandle::EpochMask)
 {
-	if (CurrentEpoch == 0U)
-	{
-		UE_LOGF(LogIris, Warning, "FNetObjectGroups::Epoch wraparound detected.");
-	}
+#if WITH_AUTOMATION_TESTS
+	// There's a chance we'll be creating thousands of instances of this class when running many tests. We don't want those tests to be marked as completed with warnings.
+	UE_CLOGF(CurrentEpoch == 0U, LogIris, Log, "FNetObjectGroups::Epoch wraparound detected.");
+#else
+	UE_CLOGF(CurrentEpoch == 0U, LogIris, Warning, "FNetObjectGroups::Epoch wraparound detected.");
+#endif
 }
 
 FNetObjectGroups::~FNetObjectGroups()

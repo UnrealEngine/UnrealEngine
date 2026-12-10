@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "EOSVoiceChatUser.h"
 
@@ -1843,7 +1844,7 @@ void FEOSVoiceChatUser::OnBlockParticipant(const EOS_RTC_BlockParticipantCallbac
 	const FString ChannelName = UTF8_TO_TCHAR(CallbackInfo->RoomName);
 	const FString PlayerName = LexToString(CallbackInfo->ParticipantId);
 
-	if (CallbackInfo->ResultCode == EOS_EResult::EOS_Success)
+	if (CallbackInfo->ResultCode == EOS_EResult::EOS_Success || CallbackInfo->ResultCode == EOS_EResult::EOS_NoChange)
 	{
 		EOSVOICECHATUSER_LOG(Log, TEXT("OnBlockUser ChannelName=[%s] PlayerName=[%s] Block=[%s] Success"), *ChannelName, *PlayerName, *LexToString(CallbackInfo->bBlocked));
 	}

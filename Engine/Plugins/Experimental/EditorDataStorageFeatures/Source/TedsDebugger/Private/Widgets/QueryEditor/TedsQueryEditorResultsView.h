@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 #pragma once
 
 #include "HierarchyViewerIntefaces.h"
@@ -44,6 +45,10 @@ namespace UE::Editor::DataStorage
 
 			ETableViewMode::Type GetViewMode() const;
 			void SetViewMode(ETableViewMode::Type InViewMode);
+
+			// Forwards to the embedded SRowDetailsNavigator::SetRow — resets its
+			// breadcrumb stack and shows the given row.
+			void NavigateToRow(RowHandle Row) const;
 
 		private:
 

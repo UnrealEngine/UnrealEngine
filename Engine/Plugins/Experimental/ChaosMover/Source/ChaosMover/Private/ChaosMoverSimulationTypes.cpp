@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "ChaosMover/ChaosMoverSimulationTypes.h"
 
@@ -8,6 +9,8 @@
 #include "ChaosMover/ChaosMoverLog.h"
 #include "ChaosMover/ChaosMoverConsoleVariables.h"
 #include "MoveLibrary/BasedMovementUtils.h"
+#include "MoveLibrary/MoverBlackboard.h"
+#include "MoverSimulationTypes.h"
 #include "Serialization/ArchiveCrc32.h"
 #include "Physics/NetworkPhysicsComponent.h"
 
@@ -34,6 +37,8 @@ namespace UE::ChaosMover
 	{
 		if (Chaos::FPhysicsObjectHandle PhysicsObject = InFloorResult.HitResult.PhysicsObject)
 		{
+			GroundProxyHandle.Set(Chaos::FPhysicsObjectInterface::GetProxy({ PhysicsObject }));
+			GroundPhysicsObject = PhysicsObject;
 			Chaos::FReadPhysicsObjectInterface_Internal Interface = Chaos::FPhysicsObjectInternalInterface::GetRead();
 			if (const Chaos::FPBDRigidParticleHandle* ParticleHandle = Interface.GetRigidParticle(PhysicsObject))
 			{
@@ -49,6 +54,12 @@ namespace UE::ChaosMover
 				bIsGravityEnabled = ParticleHandle->GravityEnabled();
 			}
 		}
+	}
+
+	void SetLastFloorResult(UMoverBlackboard& SimBlackboard, const FFloorCheckResult& FloorResult)
+	{
+		SimBlackboard.Set(CommonBlackboard::LastFloorResult, FloorResult);
+		SimBlackboard.Set(Blackboard::GroundDynamicsInfo, FGroundDynamicsInfo(FloorResult));
 	}
 }
 
@@ -607,7 +618,8 @@ void FChaosNetLayeredMovesQueue::Decay(float DecayAmount)
 
 void FChaosNetLayeredMoveInstancesQueue::Add(const FChaosScheduledLayeredMoveInstance& Scheduled, bool bShouldRollBack, uint8 UniqueID)
 {
-	if (!ensure(Scheduled.Move.IsValid() && Scheduled.Move->HasLogic()))
+	// GT-queued moves carry only their logic class; the simulation binds the logic object.
+	if (!ensure(Scheduled.Move.IsValid() && Scheduled.Move->GetLogicClass()))
 	{
 		return;
 	}

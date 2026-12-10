@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -311,6 +312,7 @@ public:
 
 	void Serialize(FArchive& Archive)
 	{
+#if UE_WITH_REMOTE_OBJECT_HANDLE
 		if (Archive.IsMigratingRemoteObjects())
 		{
 			Archive << TimeStamp;
@@ -320,15 +322,13 @@ public:
 			Archive << NewRot;
 			Archive << GravityDirection;
 			Archive << NewMovementBasePhysicsObjectOwner;
-			PRAGMA_DISABLE_DEPRECATION_WARNINGS
-			NewBase = Cast<UPrimitiveComponent>(NewMovementBasePhysicsObjectOwner.Get());
-			PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			Archive << NewBaseBoneName;
 			Archive.SerializeBits(&bAckGoodMove, 1);
 			Archive.SerializeBits(&bBaseRelativePosition, 1);
 			Archive.SerializeBits(&bBaseRelativeVelocity, 1);
 			Archive << MovementMode;
 		}
+#endif // UE_WITH_REMOTE_OBJECT_HANDLE
 	}
 };
 

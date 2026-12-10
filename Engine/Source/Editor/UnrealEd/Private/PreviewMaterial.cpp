@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "MaterialEditor/PreviewMaterial.h"
 #include "Modules/ModuleManager.h"
@@ -1003,8 +1004,7 @@ void UMaterialEditorInstanceConstant::CopyToSourceInstance(const bool bForceStat
 		SourceInstance->bOverrideSpecularProfile = bOverrideSpecularProfile;
 		SourceInstance->SpecularProfileOverride = SpecularProfile;
 
-		SourceInstance->bOverrideToonProfile = bOverrideToonProfile;
-		SourceInstance->ToonProfileOverride = ToonProfile;
+		SourceInstance->ToonProfiles = ToonProfiles;
 
 		// Update object references and parameter names.
 		SourceInstance->UpdateParameterNames();
@@ -1217,11 +1217,7 @@ void UMaterialEditorInstanceConstant::CopyBasePropertiesFromParent()
 			SpecularProfile = SourceInstance->GetSpecularProfileOverride_Internal();
 		}
 
-		bOverrideToonProfile = SourceInstance->bOverrideToonProfile;
-		if (SourceInstance->NumToonProfile_Internal() > 0)
-		{
-			ToonProfile = SourceInstance->GetToonProfileOverride_Internal();
-		}
+		ToonProfiles = SourceInstance->ToonProfiles;
 	}
 
 	// Post process blendable location and priority overrides

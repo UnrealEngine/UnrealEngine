@@ -14,27 +14,11 @@
 		maven { url 'https://jitpack.io' }
 	}
 	dependencies {
-		//Fetch2 library used to manage downloads at java level
 	    api "org.jetbrains.kotlin:kotlin-stdlib:2.0.20"
-		api "androidx.room:room-runtime:2.7.1"
-		api "androidx.core:core-ktx:1.13.1"
 		api "com.squareup.okhttp3:okhttp:4.12.0"
 		api "com.squareup.okhttp3:okhttp-urlconnection:4.12.0"
 		</insert>		
-		<insertValue value="implementation files ('$S(AbsPluginDir)/ThirdParty/fetch2-release.aar')"/>
-		<insertNewline/>
-		<insertValue value="implementation files ('$S(AbsPluginDir)/ThirdParty/fetch2core-release.aar')"/>
-		<insertNewline/>
-		<insertValue value="implementation files ('$S(AbsPluginDir)/ThirdParty/fetch2fileserver-release.aar')"/>
-		<insertNewline/>
-		<insertValue value="implementation files ('$S(AbsPluginDir)/ThirdParty/fetch2okhttp-release.aar')"/>
-		<insertNewline/>
-		<insertValue value="implementation files ('$S(AbsPluginDir)/ThirdParty/fetch2rx-release.aar')"/>
-		<insertNewline/>
-		<insertValue value="implementation files ('$S(AbsPluginDir)/ThirdParty/fetchmigrator-release.aar')"/>
-		<insertNewline/>
-		<insert>
-		
+		<insert>		
 		//Used for parsing from JSON files in DownloadDescription.java
 		//excluding hamcrest to avoid collision with junit that also includes hamcrest
 		implementation ('com.googlecode.json-simple:json-simple:1.1.1') {
@@ -74,11 +58,10 @@
 		</insert>
 	</proguardAdditions>
 	
-	<!-- optional files or directories to copy or delete from Intermediate/Android/APK before ndk-build -->
-	<prebuildCopies>
-		<log text="Copying AndroidFetchBackgroundDownload files to staging"/>
-		<copyDir src="$S(PluginDir)/Java" dst="$S(BuildDir)/src/com/epicgames/unreal" />
-	</prebuildCopies>
+	<!-- Add this plugin's Java sources to android.sourceSets.main.java.srcDirs. -->
+	<additionalJavaSrcDirs>
+		<insertValueLine value="$S(AbsPluginDir)/Java/src"/>
+	</additionalJavaSrcDirs>
 
 	<!-- set build version to BranchName-Changelist, see C++ equivalent in AndroidPlatformBackgroundHttpRequest.cpp-->
 	<gameActivityClassAdditions>

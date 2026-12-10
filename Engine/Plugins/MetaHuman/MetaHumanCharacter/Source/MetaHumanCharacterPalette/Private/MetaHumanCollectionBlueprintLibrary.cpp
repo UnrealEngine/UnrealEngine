@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "MetaHumanCollectionBlueprintLibrary.h"
 
@@ -11,11 +12,13 @@
 #include "MetaHumanCollectionPipeline.h"
 #include "MetaHumanInstance.h"
 #include "MetaHumanPipelineSlotSelectionData.h"
+#include "MetaHumanScriptEditPolicy.h"
 #include "MetaHumanWardrobeItem.h"
 
 #include "Algo/RemoveIf.h"
 #include "Algo/Transform.h"
 #include "Internationalization/Text.h"
+#include "Kismet/KismetSystemLibrary.h"
 
 #include "EditorOnlyAssetReference.h"
 
@@ -26,6 +29,78 @@
 
 namespace UE::MetaHuman::Private
 {
+	/**
+	 * Returns the route that a parameter's edits go to, or nullptr if it has none. Raises a script error
+	 * and sets bOutStale if the parameter was bound to a route that no longer exists.
+	 */
+	IMetaHumanInstanceParameterEditRoute* FindEditRoute(const FMetaHumanCharacterInstanceParameter& InInstanceParam, bool& bOutStale)
+	{
+		bOutStale = false;
+		if (InInstanceParam.EditRoute.IsExplicitlyNull())
+		{
+			return nullptr;
+		}
+
+		IMetaHumanInstanceParameterEditRoute* EditRoute = Cast<IMetaHumanInstanceParameterEditRoute>(InInstanceParam.EditRoute.Get());
+		if (!EditRoute)
+		{
+			bOutStale = true;
+			UKismetSystemLibrary::RaiseScriptError(FString::Printf(
+				TEXT("The session handle that parameter '%s' came from no longer exists. Reopen the session and get the parameters again."),
+				*InInstanceParam.Name.ToString()));
+		}
+		return EditRoute;
+	}
+
+	/** Returns the property bag description of a parameter, from its own name, type and class. */
+	FPropertyBagPropertyDesc MakeParameterPropertyDesc(const FMetaHumanCharacterInstanceParameter& InInstanceParam)
+	{
+		const EPropertyBagPropertyType ValueType = static_cast<EPropertyBagPropertyType>(InInstanceParam.Type);
+		const UObject* ValueTypeObject = nullptr;
+		if (InInstanceParam.Type == EMetaHumanCharacterInstanceParameterType::Color)
+		{
+			ValueTypeObject = TBaseStructure<FLinearColor>::Get();
+		}
+		else if (InInstanceParam.Type == EMetaHumanCharacterInstanceParameterType::Object
+			|| InInstanceParam.Type == EMetaHumanCharacterInstanceParameterType::SoftObject)
+		{
+			ValueTypeObject = InInstanceParam.ObjectClass ? InInstanceParam.ObjectClass.Get() : UObject::StaticClass();
+		}
+		return FPropertyBagPropertyDesc(InInstanceParam.Name, ValueType, ValueTypeObject);
+	}
+
+	/** Gets the current values of the parameter's item, from its route if it has one, otherwise from its Instance. */
+	bool TryGetCurrentParameterValues(const FMetaHumanCharacterInstanceParameter& InInstanceParam, FInstancedPropertyBag& OutValues)
+	{
+		bool bStaleRoute = false;
+		if (IMetaHumanInstanceParameterEditRoute* EditRoute = FindEditRoute(InInstanceParam, bStaleRoute))
+		{
+			return EditRoute->GetInstanceParameterValues(InInstanceParam.ItemPath, InInstanceParam.Name, OutValues);
+		}
+		if (bStaleRoute)
+		{
+			return false;
+		}
+
+		if (!InInstanceParam.Instance.IsValid())
+		{
+			UE_LOGFMT(LogMetaHumanCharacterPalette, Error, "GetInstanceParam called with invalid instance");
+			return false;
+		}
+
+		OutValues = InInstanceParam.Instance->GetCurrentInstanceParametersForItem(InInstanceParam.ItemPath);
+		if (!OutValues.IsValid())
+		{
+			UE_LOGFMT(LogMetaHumanCharacterPalette,
+					  Error,
+					  "Failed to find parameters for item '{Item}' in instance '{Instance}'",
+					  InInstanceParam.ItemPath.ToDebugString(),
+					  InInstanceParam.Instance->GetPathName());
+			return false;
+		}
+		return true;
+	}
+
 	/**
 	 * @brief Template function to get a value of an instance parameter from a property bag
 	 * 
@@ -38,21 +113,9 @@ namespace UE::MetaHuman::Private
 	template<typename ParamType, typename PropertyBagGetFunc>
 	bool GetInstanceParam(const FMetaHumanCharacterInstanceParameter& InInstanceParam, ParamType& OutValue, PropertyBagGetFunc InGetFunc)
 	{
-		if (!InInstanceParam.Instance.IsValid())
+		FInstancedPropertyBag PropertyBag;
+		if (!TryGetCurrentParameterValues(InInstanceParam, PropertyBag))
 		{
-			UE_LOGFMT(LogMetaHumanCharacterPalette, Error, "GetInstanceParam called with invalid instance");
-			return false;
-		}
-
-		FInstancedPropertyBag PropertyBag = InInstanceParam.Instance->GetCurrentInstanceParametersForItem(InInstanceParam.ItemPath);
-
-		if (!PropertyBag.IsValid())
-		{
-			UE_LOGFMT(LogMetaHumanCharacterPalette,
-					  Error,
-					  "Failed to find parameters for item '{Item}' in instance '{Instance}'",
-					  InInstanceParam.ItemPath.ToDebugString(),
-					  InInstanceParam.Instance->GetPathName());
 			return false;
 		}
 
@@ -67,7 +130,7 @@ namespace UE::MetaHuman::Private
 					  InInstanceParam.Name.ToString(),
 					  UEnum::GetDisplayValueAsText(InInstanceParam.Type).ToString(),
 					  InInstanceParam.ItemPath.ToDebugString(),
-					  InInstanceParam.Instance->GetPathName(),
+					  GetPathNameSafe(InInstanceParam.Instance.Get()),
 					  UEnum::GetDisplayValueAsText(Error).ToString());
 			return false;
 		}
@@ -88,6 +151,30 @@ namespace UE::MetaHuman::Private
 	template<typename ParamType, typename PropertyBagSetFunc>
 	bool SetInstanceParam(const FMetaHumanCharacterInstanceParameter& InInstanceParam, ParamType InValue, PropertyBagSetFunc InSetFunc)
 	{
+		bool bStaleRoute = false;
+		if (IMetaHumanInstanceParameterEditRoute* EditRoute = FindEditRoute(InInstanceParam, bStaleRoute))
+		{
+			// Send only this parameter, so that the other parameters don't become overrides. The bag is
+			// made from the parameter itself, because the route's Instance may not have built data yet.
+			FInstancedPropertyBag ChangedValue;
+			ChangedValue.AddProperties({ MakeParameterPropertyDesc(InInstanceParam) });
+			const EPropertyBagResult RouteSetResult = InSetFunc(ChangedValue, InInstanceParam.Name, InValue);
+			if (RouteSetResult != EPropertyBagResult::Success)
+			{
+				UKismetSystemLibrary::RaiseScriptError(FString::Printf(
+					TEXT("Failed to set '%s' of type '%s': %s"),
+					*InInstanceParam.Name.ToString(),
+					*UEnum::GetDisplayValueAsText(InInstanceParam.Type).ToString(),
+					*UEnum::GetDisplayValueAsText(RouteSetResult).ToString()));
+				return false;
+			}
+			return EditRoute->SetInstanceParameterValues(InInstanceParam.ItemPath, ChangedValue);
+		}
+		if (bStaleRoute)
+		{
+			return false;
+		}
+
 		if (!InInstanceParam.Instance.IsValid())
 		{
 			UE_LOGFMT(LogMetaHumanCharacterPalette, Error, "SetInstanceParam called with invalid instance");
@@ -121,6 +208,16 @@ namespace UE::MetaHuman::Private
 			return false;
 		}
 
+#if WITH_EDITOR
+		if (!CanScriptDirectlyEdit(
+			InInstanceParam.Instance.Get(),
+			TEXT("Set Instance Parameter"),
+			TEXT("Get the parameter from get_instance_parameters on the handle from unreal.MetaHumanCollectionEditingSubsystem.open_instance_session or open_collection_session, set it, then apply_changes.")))
+		{
+			return false;
+		}
+#endif
+
 		InInstanceParam.Instance->OverrideInstanceParameters(InInstanceParam.ItemPath, PropertyBag);
 
 		return true;
@@ -152,6 +249,75 @@ bool UMetaHumanPaletteKeyBlueprintLibrary::IsNull(const FMetaHumanPaletteItemKey
 	return InKey.IsNull();
 }
 
+FEditorOnlyAssetReference UMetaHumanPaletteKeyBlueprintLibrary::GetPrincipalAssetOrExternalWardrobeItem(const FMetaHumanPaletteItemKey& InKey)
+{
+	FEditorOnlyAssetReference Reference;
+	if (!InKey.TryGetPrincipalAsset(Reference))
+	{
+		// Leaves Reference null if this is the null key
+		(void)InKey.TryGetExternalWardrobeItem(Reference);
+	}
+
+	return Reference;
+}
+
+bool UMetaHumanPaletteKeyBlueprintLibrary::EqualEqual_ItemKeyItemKey(const FMetaHumanPaletteItemKey& A, const FMetaHumanPaletteItemKey& B)
+{
+	return A == B;
+}
+
+bool UMetaHumanPaletteKeyBlueprintLibrary::NotEqual_ItemKeyItemKey(const FMetaHumanPaletteItemKey& A, const FMetaHumanPaletteItemKey& B)
+{
+	return A != B;
+}
+
+//-----------------------------------------------------------------------------
+// UEditorOnlyAssetReferenceBlueprintLibrary
+//-----------------------------------------------------------------------------
+
+FSoftObjectPath UEditorOnlyAssetReferenceBlueprintLibrary::ToSoftObjectPath(const FEditorOnlyAssetReference& InReference)
+{
+	return InReference.ToSoftObjectPath();
+}
+
+FString UEditorOnlyAssetReferenceBlueprintLibrary::GetAssetName(const FEditorOnlyAssetReference& InReference)
+{
+	return InReference.GetAssetName();
+}
+
+bool UEditorOnlyAssetReferenceBlueprintLibrary::IsNull(const FEditorOnlyAssetReference& InReference)
+{
+	return InReference.IsNull();
+}
+
+bool UEditorOnlyAssetReferenceBlueprintLibrary::EqualEqual_AssetReferenceAssetReference(const FEditorOnlyAssetReference& A, const FEditorOnlyAssetReference& B)
+{
+	return A == B;
+}
+
+bool UEditorOnlyAssetReferenceBlueprintLibrary::NotEqual_AssetReferenceAssetReference(const FEditorOnlyAssetReference& A, const FEditorOnlyAssetReference& B)
+{
+	return A != B;
+}
+
+#if WITH_EDITOR
+UObject* UEditorOnlyAssetReferenceBlueprintLibrary::LoadSynchronous(const FEditorOnlyAssetReference& InReference)
+{
+	if (InReference.IsNull())
+	{
+		return nullptr;
+	}
+
+	UObject* LoadedAsset = InReference.LoadSynchronous();
+	if (!LoadedAsset)
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("Failed to load the referenced asset '%s'."), *InReference.ToSoftObjectPath().ToString()));
+	}
+
+	return LoadedAsset;
+}
+#endif // WITH_EDITOR
+
 //-----------------------------------------------------------------------------
 // UMetaHumanPaletteItemPathBlueprintLibrary
 //-----------------------------------------------------------------------------
@@ -159,6 +325,16 @@ bool UMetaHumanPaletteKeyBlueprintLibrary::IsNull(const FMetaHumanPaletteItemKey
 FMetaHumanPaletteItemPath UMetaHumanPaletteItemPathBlueprintLibrary::MakeItemPath(const FMetaHumanPaletteItemKey& InItemKey)
 {
 	return FMetaHumanPaletteItemPath{ InItemKey };
+}
+
+bool UMetaHumanPaletteItemPathBlueprintLibrary::EqualEqual_ItemPathItemPath(const FMetaHumanPaletteItemPath& A, const FMetaHumanPaletteItemPath& B)
+{
+	return A == B;
+}
+
+bool UMetaHumanPaletteItemPathBlueprintLibrary::NotEqual_ItemPathItemPath(const FMetaHumanPaletteItemPath& A, const FMetaHumanPaletteItemPath& B)
+{
+	return A != B;
 }
 
 //-----------------------------------------------------------------------------
@@ -320,6 +496,16 @@ FName UMetaHumanPipelineSlotSelectionBlueprintLibrary::GetSelectedSlotName(const
 FMetaHumanPaletteItemKey UMetaHumanPipelineSlotSelectionBlueprintLibrary::GetSelectedItemKey(const FMetaHumanPipelineSlotSelection& InSlotSelection)
 {
 	return InSlotSelection.SelectedItem;
+}
+
+bool UMetaHumanPipelineSlotSelectionBlueprintLibrary::EqualEqual_SlotSelectionSlotSelection(const FMetaHumanPipelineSlotSelection& A, const FMetaHumanPipelineSlotSelection& B)
+{
+	return A == B;
+}
+
+bool UMetaHumanPipelineSlotSelectionBlueprintLibrary::NotEqual_SlotSelectionSlotSelection(const FMetaHumanPipelineSlotSelection& A, const FMetaHumanPipelineSlotSelection& B)
+{
+	return A != B;
 }
 
 //-----------------------------------------------------------------------------
@@ -549,10 +735,21 @@ TArray<FMetaHumanCharacterInstanceParameter> UMetaHumanCharacterInstanceBlueprin
 		return {};
 	}
 
-	const UPropertyBag* PropertyBagStruct = InstanceParametersBag.GetPropertyBagStruct();
+	return MakeInstanceParameters(InInstance, ItemPath, InstanceParametersBag);
+}
+
+TArray<FMetaHumanCharacterInstanceParameter> UMetaHumanCharacterInstanceBlueprintLibrary::MakeInstanceParameters(UMetaHumanInstance* InInstance, const FMetaHumanPaletteItemPath& ItemPath, const FInstancedPropertyBag& Parameters)
+{
+	using namespace UE::MetaHuman::Private;
 
 	TArray<FMetaHumanCharacterInstanceParameter> InstanceParameters;
-	InstanceParameters.Reserve(InstanceParametersBag.GetNumPropertiesInBag());
+	const UPropertyBag* PropertyBagStruct = Parameters.GetPropertyBagStruct();
+	if (!PropertyBagStruct)
+	{
+		return InstanceParameters;
+	}
+
+	InstanceParameters.Reserve(Parameters.GetNumPropertiesInBag());
 
 	for (const FPropertyBagPropertyDesc& PropertyDesc : PropertyBagStruct->GetPropertyDescs())
 	{

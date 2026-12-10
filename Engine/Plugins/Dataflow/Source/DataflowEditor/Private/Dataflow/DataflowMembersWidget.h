@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -41,6 +42,9 @@ public:
 	void Construct(const FArguments& InArgs, TSharedPtr<FDataflowEditorToolkit> InEditorToolkit);
 	~SDataflowMembersWidget();
 
+	/** Rebind the widget to the Dataflow asset and graph editor currently held by the toolkit */
+	void Reinitialize();
+
 public:
 	struct FButton
 	{
@@ -81,6 +85,7 @@ private:
 	void OnObjectPropertyChanged(UObject* InObject, FPropertyChangedEvent& InPropertyChangedEvent);
 	void OnVariablesOverrideStateChanged(const UDataflow* DataflowAsset, FName VariableName, bool bNewOverrideState);
 	void OnSubGraphsChanged(const UDataflow* InDataflowAsset, const FGuid& InSubGraphGuid, UE::Dataflow::ESubGraphChangedReason InReason);
+	void OnDataflowPostEditUndo(UDataflow& InDataflowAsset);
 
 	void InvalidateVariableNode(const UDataflow& InDataflowAsset, FName VariableName);
 

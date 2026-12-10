@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Rendering/ColorVertexBuffer.h"
 #include "Components.h"
@@ -9,6 +10,7 @@
 #include "VertexFactory.h"
 #include "DataDrivenShaderPlatformInfo.h"
 #include "GlobalRenderResources.h"
+#include "RenderUtils.h"
 #include "RHICommandList.h"
 #include "RHIResourceReplace.h"
 
@@ -425,7 +427,8 @@ void FColorVertexBuffer::InitRHI(FRHICommandListBase& RHICmdList)
 	SCOPED_LOADTIMER(FColorVertexBuffer_InitRHI);
 
 	VertexBufferRHI = CreateRHIBuffer(RHICmdList);
-	if (VertexBufferRHI && RHISupportsManualVertexFetch(GMaxRHIShaderPlatform))
+	// Manual vertex fetch is not the only reader: the GPU skin cache reads the colors too (recomputed tangents blended by a vertex color mask).
+	if (VertexBufferRHI && AreBufferSRVsAlwaysCreatedByDefault(GMaxRHIShaderPlatform))
 	{
 		ColorComponentsSRV = RHICmdList.CreateShaderResourceView(
 			VertexBufferRHI,

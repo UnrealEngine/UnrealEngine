@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Customizations/WidgetThumbnailCustomization.h"
 
@@ -6,6 +7,7 @@
 #include "DetailCategoryBuilder.h"
 #include "DetailLayoutBuilder.h"
 #include "DetailWidgetRow.h"
+#include "ImageCore.h"
 #include "ImageUtils.h"
 #include "ImageWrapperHelper.h"
 #include "PropertyCustomizationHelpers.h"
@@ -79,17 +81,15 @@ FReply FWidgetThumbnailCustomization::LoadThumbnailFromFile()
 		if (OpenFilenames.Num() > 0)
 		{
 			// load the new thumbnail
-			UTexture2D* ThumbnailTexture = FImageUtils::ImportFileAsTexture2D(*OpenFilenames[0]);
-			FWidgetBlueprintEditorUtils::SetTextureAsAssetThumbnail(WidgetBlueprint.Get(), ThumbnailTexture);
+			FImage Image;
+			if (FImageUtils::LoadImage(*OpenFilenames[0], Image))
+			{
+				FWidgetBlueprintEditorUtils::SetImageAsAssetThumbnail(WidgetBlueprint.Get(), Image);
+			}
 		}
 	}
 
 	return FReply::Handled();
-}
-
-void FWidgetThumbnailCustomization::ClearThumbnail()
-{
-	WidgetBlueprint->ThumbnailImage = nullptr;
 }
 
 bool FWidgetThumbnailCustomization::IsThumbnailAutomatic() const

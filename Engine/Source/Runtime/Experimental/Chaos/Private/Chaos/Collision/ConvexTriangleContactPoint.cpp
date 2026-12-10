@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 #include "Chaos/Collision/ConvexTriangleContactPoint.h"
 #include "Chaos/Collision/ContactPoint.h"
 #include "Chaos/Collision/ContactTriangles.h"
@@ -207,6 +208,7 @@ namespace Chaos
 		FReal EdgeEdgeDMin = InvalidPhi;
 		int32 ConvexEdgeIndexMin = INDEX_NONE;
 		int32 TriEdgeIndexMin = INDEX_NONE;
+		int8 LocalTriEdgeIndex = INDEX_NONE;
 		for (int32 ConvexEdgeLoopIndex = 0; ConvexEdgeLoopIndex < Convex.NumEdges(); ++ConvexEdgeLoopIndex)
 		{
 			// Handle reverse winding for negative scaled convexes. Loop over edges in reverse order, and reverse edge vertex order
@@ -311,6 +313,7 @@ namespace Chaos
 		{
 			// Edge-edge is the shallowest penetration
 			ContactType = EContactPointType::EdgeEdge;
+			LocalTriEdgeIndex = (int8) TriEdgeIndexMin;
 		}
 		else
 		{
@@ -435,7 +438,7 @@ namespace Chaos
 		}
 
 		// Add the clipped points to the contact list
-		const auto& AddContact = [&CullDistance, &ContactType, &SeparatingAxis, &OutContactPoints](const FVec3& ConvexX, const FVec3 TriX, const FReal Distance)
+		const auto& AddContact = [&CullDistance, &ContactType, &LocalTriEdgeIndex, &SeparatingAxis, &OutContactPoints](const FVec3& ConvexX, const FVec3 TriX, const FReal Distance)
 		{
 			if (Distance < CullDistance)
 			{
@@ -446,6 +449,7 @@ namespace Chaos
 				ContactPoint.Phi = Distance;
 				ContactPoint.ContactType = ContactType;
 				ContactPoint.FaceIndex = INDEX_NONE;
+				ContactPoint.LocalTriangleEdgeIndex = LocalTriEdgeIndex;
 			}
 		};
 

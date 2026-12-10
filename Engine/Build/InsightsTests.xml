@@ -10,7 +10,7 @@
 	<Option Name="ViewerMode" DefaultValue="false" Description="Whether to run insights tests in viewer mode"/>
 	<Option Name="HubMode" DefaultValue="false" Description="Whether to run insights tests in hub mode"/>
 	<Option Name="GenerateTraces" DefaultValue="false" Description="Set to true to generate insights traces against a list of clients"/>
-	<Option Name="HostTests" DefaultValue="System.Insights" Description="Tests to run with the Insights app"/>
+	<Option Name="HostTests" DefaultValue="UnrealInsights" Description="Tests to run with the Insights app"/>
 	<Option Name="Configuration" DefaultValue="Development" Description="Development, Debug or Shipping"/>
 	<Option Name="Devices" DefaultValue="" Description="A list of devices to test for all clients and platforms, separated by ;"/>
 	<Option Name="SkipCook" DefaultValue="false" Description="Skip the cooking stage"/>
@@ -90,12 +90,12 @@
 				<Command Name="RunInsightsTests" Arguments="-test=InsightsTests -clients=$(Clients) -configuration=$(Configuration) $(ExtraArgs) $(GenerateTracesExtraArgs) -Verbose" If="!$(SkipRun)"/>
 			</Node>
 			<Node Name="Insights Viewer Mode $(BuildPlatform)" Requires="Unreal Editor $(BuildPlatform);Unreal Insights $(BuildPlatform)">
-				<Property Name="ViewerModeTests" Value="StartsWith:System.Insights.Analysis+StartsWith:System.Insights.Trace"/>
+				<Property Name="ViewerModeTests" Value="StartsWith:UnrealInsights.Analysis+StartsWith:UnrealInsights.Trace"/>
 				<Property Name="TestNodes" Value="$(TestNodes);Insights Viewer Mode $(BuildPlatform)" If="$(ViewerMode)"/>
 				<Command Name="RunInsightsTests" Arguments="-test=InsightsTests -mode=Viewer -HostTests=$(ViewerModeTests) -configuration=$(Configuration) $(ExtraArgs) -Verbose"/>
 			</Node>
 			<Node Name="Insights Hub Mode $(BuildPlatform)" Requires="Unreal Editor $(BuildPlatform);Unreal Insights $(BuildPlatform)">
-				<Property Name="HubModeTests" Value="StartsWith:System.Insights.Hub"/>
+				<Property Name="HubModeTests" Value="StartsWith:UnrealInsights.Hub"/>
 				<Property Name="TestNodes" Value="$(TestNodes);Insights Hub Mode $(BuildPlatform)" If="$(HubMode)"/>
 				<Command Name="RunInsightsTests" Arguments="-test=InsightsTests -mode=Hub -HostTests=$(HubModeTests) -configuration=$(Configuration) $(ExtraArgs) -Verbose"/>
 			</Node>

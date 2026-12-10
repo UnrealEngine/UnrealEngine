@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -52,6 +53,7 @@ public:
 	virtual bool RegisterSynchronizationPolicyFactory(const FString& InSyncPolicyType, TSharedPtr<IDisplayClusterRenderSyncPolicyFactory>& InFactory) override;
 	virtual bool UnregisterSynchronizationPolicyFactory(const FString& InSyncPolicyType) override;
 	virtual TSharedPtr<IDisplayClusterRenderSyncPolicy> GetCurrentSynchronizationPolicy() override;
+	virtual void GetRegisteredSynchronizationPolicyTypes(TArray<FString>& OutSyncPolicyTypes) const override;
 	// Projection
 	virtual bool RegisterProjectionPolicyFactory(const FString& InProjectionType, TSharedPtr<IDisplayClusterProjectionPolicyFactory>& InFactory) override;
 	virtual bool UnregisterProjectionPolicyFactory(const FString& InProjectionType) override;

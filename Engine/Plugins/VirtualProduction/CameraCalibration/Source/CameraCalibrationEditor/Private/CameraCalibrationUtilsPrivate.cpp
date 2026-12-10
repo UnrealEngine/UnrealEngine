@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "CameraCalibrationUtilsPrivate.h"
 
@@ -114,7 +115,7 @@ namespace UE::CameraCalibration::Private
 		const UWorld* World = GEditor ? GEditor->GetEditorWorldContext().World() : nullptr;
 		const EObjectFlags ExcludeFlags = RF_ClassDefaultObject; // We don't want the calibrator CDOs.
 
-		for (TObjectIterator<UCalibrationPointComponent> It(ExcludeFlags, true, EInternalObjectFlags::Garbage); It; ++It)
+		for (TObjectIterator<UCalibrationPointComponent> It(ExcludeFlags, EInternalObjectFlags::Garbage); It; ++It)
 		{
 			AActor* Actor = It->GetOwner();
 			

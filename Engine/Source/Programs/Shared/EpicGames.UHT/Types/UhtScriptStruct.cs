@@ -1,11 +1,11 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 using System;
 using System.Collections.Generic;
 using System.Text;
 using System.Text.Json.Serialization;
 using EpicGames.Core;
-using EpicGames.UHT.Exporters.CodeGen;
 using EpicGames.UHT.Parsers;
 using EpicGames.UHT.Tables;
 using EpicGames.UHT.Tokenizer;
@@ -1212,6 +1212,21 @@ namespace EpicGames.UHT.Types
 			}
 		}
 
+		/// <inheritdoc/>
+		public override void CollectHeaders(UhtHeaders headers, UhtPropertyHeaderMode mode)
+		{
+			headers.ScriptStructCount++;
+			if (IsVerseField)
+			{
+				headers.HasVerseScriptStruct = true;
+			}
+			if (RigVMStructInfo is not null)
+			{
+				headers.RigVM = true;
+			}
+			base.CollectHeaders(headers, mode);
+		}
+
 		private void CollectRigVMMembers()
 		{
 			if (RigVMStructInfo != null)
@@ -1271,7 +1286,11 @@ namespace EpicGames.UHT.Types
 				bool bHasInputVariableMember = false;
 				foreach (UhtRigVMParameter m in RigVMStructInfo.Members)
 				{
-					if (m.InputVariable) { bHasInputVariableMember = true; break; }
+					if (m.InputVariable)
+					{
+						bHasInputVariableMember = true;
+						break;
+					}
 				}
 
 				if (!RigVMStructInfo.HasAnyExecuteContextMember && bHasInputVariableMember)

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 #pragma once
 
 #include "Components/SkeletalMeshComponent.h"
@@ -692,7 +693,7 @@ struct FNDISkeletalMesh_InstanceData
 	const TArray<FTransform3f>& GetFilteredSocketsCurrBuffer() const { return FilteredSocketTransforms[FilteredSocketTransformsIndex]; }
 	const TArray<FTransform3f>& GetFilteredSocketsPrevBuffer() const { return FilteredSocketTransforms[(FilteredSocketTransformsIndex + 1) % FilteredSocketTransforms.Num()]; }
 
-	bool HasColorData();
+	bool HasCpuAccessibleColorData();
 };
 
 /** Data Interface allowing sampling of skeletal meshes. */
@@ -1126,7 +1127,28 @@ struct FNiagaraDISkeletalMeshPassedDataToRT
 	FVector3f PreSkinnedLocalBoundsExtents = FVector3f::ZeroVector;
 };
 
-typedef FNiagaraDISkeletalMeshPassedDataToRT FNiagaraDataInterfaceProxySkeletalMeshData;
+struct FNiagaraDataInterfaceProxySkeletalMeshData
+{
+	FSkeletalMeshGpuSpawnStaticBuffers* StaticBuffers = nullptr;
+	FSkeletalMeshGpuDynamicBufferProxy* DynamicBuffer = nullptr;
+	FShaderResourceViewRHIRef MeshSkinWeightBufferSRV;
+	FShaderResourceViewRHIRef MeshSkinWeightLookupBufferSRV;
+	const FMeshUvMappingBufferProxy* UvMappingBuffer = nullptr;
+	const FSkeletalMeshConnectivityProxy* ConnectivityBuffer = nullptr;
+
+	bool bIsGpuUniformlyDistributedSampling = false;
+	bool bReadDeformedGeometry = false;
+	bool bUnlimitedBoneInfluences = false;
+	uint32 MeshBoneWeightStrideBytes = 0;
+	uint32 MeshBoneIndexSizeBytes = 0;
+	uint32 MeshBoneWeightSizeBytes = 0;
+	FMatrix44f Transform = FMatrix44f::Identity;
+	FMatrix44f PrevTransform = FMatrix44f::Identity;
+	float DeltaSeconds = 0.0f;
+	uint32 UvMappingSet = 0;
+	FVector3f PreSkinnedLocalBoundsCenter = FVector3f::ZeroVector;
+	FVector3f PreSkinnedLocalBoundsExtents = FVector3f::ZeroVector;
+};
 
 struct FNiagaraDataInterfaceProxySkeletalMesh : public FNiagaraDataInterfaceProxy
 {

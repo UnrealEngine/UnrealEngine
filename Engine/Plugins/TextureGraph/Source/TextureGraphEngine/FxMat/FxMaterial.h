@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 #pragma once
 
 #include "3D/RenderMesh.h"
@@ -298,7 +299,7 @@ public:
 		if (InPermDomain)
 			PermutationDomain = *InPermDomain;
 
-		TShaderRef<CmpSH_Type> CSH = TShaderMapRef<CmpSH_Type>(GetGlobalShaderMap(GMaxRHIFeatureLevel), PermutationDomain);
+		TShaderRef<CmpSH_Type> CSH = TShaderMapRef<CmpSH_Type>(GetGlobalShaderMap(GMaxRHIShaderPlatform), PermutationDomain);
 		FString CSHHashStr = CSH->GetHash().ToString();
 		CHashPtr CSHHash = std::make_shared<CHash>(DataUtil::Hash((uint8*)&CSHHashStr.GetCharArray(), CSHHashStr.Len() * sizeof(TCHAR)), true);
 		HashValue = CSHHash;
@@ -357,7 +358,7 @@ public:
 			SetUAVParameterValue(FName(*OutputId), RenderTargetUAV);
 		}
 
-		TShaderMapRef<CmpSH_Type> ComputeShader(GetGlobalShaderMap(GMaxRHIFeatureLevel), PermutationDomain);
+		TShaderMapRef<CmpSH_Type> ComputeShader(GetGlobalShaderMap(GMaxRHIShaderPlatform), PermutationDomain);
 		FIntVector GroupSize = ComputeShader->ThreadGroupSize();
 
 		FComputeShaderUtils::Dispatch(RHI, ComputeShader, Params, 
@@ -392,22 +393,22 @@ protected:
 public:
 
 	FxMaterial_Normal()
-		: FxMaterial(	TShaderMapRef<VSH_Type>(GetGlobalShaderMap(GMaxRHIFeatureLevel), VSHPermutationDomain()),
-						TShaderMapRef<FSH_Type>(GetGlobalShaderMap(GMaxRHIFeatureLevel), FSHPermutationDomain()))
+		: FxMaterial(	TShaderMapRef<VSH_Type>(GetGlobalShaderMap(GMaxRHIShaderPlatform), VSHPermutationDomain()),
+						TShaderMapRef<FSH_Type>(GetGlobalShaderMap(GMaxRHIShaderPlatform), FSHPermutationDomain()))
 	{
 	}
 
 	FxMaterial_Normal(const VSHPermutationDomain& InVSHPermutationDomain, const FSHPermutationDomain& InFSHPermutationDomain)
-		: FxMaterial(	TShaderMapRef<VSH_Type>(GetGlobalShaderMap(GMaxRHIFeatureLevel), InVSHPermutationDomain),
-						TShaderMapRef<FSH_Type>(GetGlobalShaderMap(GMaxRHIFeatureLevel), InFSHPermutationDomain)),
+		: FxMaterial(	TShaderMapRef<VSH_Type>(GetGlobalShaderMap(GMaxRHIShaderPlatform), InVSHPermutationDomain),
+						TShaderMapRef<FSH_Type>(GetGlobalShaderMap(GMaxRHIShaderPlatform), InFSHPermutationDomain)),
 		VSHPermDomain(InVSHPermutationDomain),
 		FSHPermDomain(InFSHPermutationDomain)
 	{
 	}
 
 	FxMaterial_Normal(const typename FSH_Type::FParameters InFSHParams)
-		: FxMaterial(TShaderMapRef<VSH_Type>(GetGlobalShaderMap(GMaxRHIFeatureLevel), VSHPermutationDomain()),
-			TShaderMapRef<FSH_Type>(GetGlobalShaderMap(GMaxRHIFeatureLevel), FSHPermutationDomain())),
+		: FxMaterial(TShaderMapRef<VSH_Type>(GetGlobalShaderMap(GMaxRHIShaderPlatform), VSHPermutationDomain()),
+			TShaderMapRef<FSH_Type>(GetGlobalShaderMap(GMaxRHIShaderPlatform), FSHPermutationDomain())),
 		FSHParams(InFSHParams)
 	{
 	}
@@ -446,7 +447,7 @@ public:
 
 
 		//RHI.BindDebugLabelName(target, *target->GetName().ToString());
-		auto shaderMap = GetGlobalShaderMap(GMaxRHIFeatureLevel);
+		auto shaderMap = GetGlobalShaderMap(GMaxRHIShaderPlatform);
 		TShaderMapRef<VSH_Type> VSH(shaderMap, VSHPermDomain);
 		TShaderMapRef<FSH_Type> FSH(shaderMap, FSHPermDomain);
 

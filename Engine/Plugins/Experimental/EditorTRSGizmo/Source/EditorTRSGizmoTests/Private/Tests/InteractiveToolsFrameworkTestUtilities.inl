@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -127,11 +128,19 @@ namespace UE::Editor::InteractiveToolsFramework::Tests
 
 		if (ensure(SharedEnvironment.IsValid()))
 		{
+			// Secondary windows may have been destroyed while the tests ran. Their native window outlives them with a null OS handle,
+			// and some platforms (e.g. Mac) crash when asked to show them again.
+			SharedEnvironment->SecondaryWindows.RemoveAll([](const TSharedRef<SWindow>& Window)
+			{
+				const TSharedPtr<FGenericWindow> NativeWindow = Window->GetNativeWindow();
+				return !NativeWindow.IsValid() || NativeWindow->GetOSWindowHandle() == nullptr;
+			});
+
 			for (const TSharedRef<SWindow>& Window : SharedEnvironment->SecondaryWindows)
 			{
-				if (Window->IsWindowMinimized())
+				if (!Window->IsVisible())
 				{
-					Window->Restore();
+					Window->ShowWindow();
 				}
 			}
 
@@ -203,13 +212,15 @@ namespace UE::Editor::InteractiveToolsFramework::Tests
 				}
 				TopLevelWindow->BringToFront(true);
 
+				// Hide rather than minimize: minimizing is unsupported by some window backends (e.g. SDL's dummy driver under
+				// -renderoffscreen), which would leave these windows over the viewport. Hiding takes effect for Slate hit-testing immediately.
 				TArray<TSharedRef<SWindow>> VisibleWindows;
 				FSlateApplication::Get().GetAllVisibleWindowsOrdered(VisibleWindows);
 				for (TSharedRef<SWindow> Window : VisibleWindows)
 				{
 					if (Window != TopLevelWindow && !Window->IsWindowMinimized())
 					{
-						Window->Minimize();
+						Window->HideWindow();
 						SharedEnvironment->SecondaryWindows.Emplace(Window);
 					}
 				}
@@ -475,31 +486,28 @@ namespace UE::Editor::InteractiveToolsFramework::Tests
 	void TInteractionTest<Derived, AsserterType>::DoClickDrag(
 		FTestCommandBuilder& InCommandBuilder, const TArray<FKey>& InModifierKeys, const TArray<EMouseButtons::Type>& InMouseButtons, const FLocator& InStart, const FLocator& InEnd)
 	{
-		const float DragTime = InEnd.GetEstimatedTime();
+		const float DragTime = InStart.GetEstimatedTime() + InEnd.GetEstimatedTime();
 		const float ExtraWaitTime = CVarActionDelay.GetValueOnAnyThread() * 3.0f; // The sum of any explicit Wait's within the sequence
-		const FTimespan Timeout = FTimespan::FromSeconds(FMath::Max(DriverWaitTimeout.GetTotalSeconds(), DragTime + ExtraWaitTime + 1.0f));
+
+		// The DragTime estimate was calculated when the command was built, 
+		// so it won't account for the editor slowing down during the sequence. 
+		// We add a further, generous time budget here to allow for this.
+		constexpr float SafetyFactor = 4.0f;
+		const float BudgetSeconds = (DragTime + ExtraWaitTime) * SafetyFactor + 1.0f;
+		const FTimespan Timeout = FTimespan::FromSeconds(FMath::Max(DriverWaitTimeout.GetTotalSeconds(), BudgetSeconds));
 
 		InCommandBuilder
 		.DoAsync<bool>(
-			TEXT("Begin drag sequence"),
-			[this, InStart, InEnd, InModifierKeys, InMouseButtons]()
-			{
-				const TSharedRef<IAsyncDriverSequence> LocalSequence = Driver->CreateSequence();
-				IAsyncActionSequence& Actions = LocalSequence->Actions();
-
-				InStart.AppendToActions(Actions);
-
-				Actions.Wait(FTimespan::FromSeconds(CVarActionDelay.GetValueOnAnyThread()));
-
-				return LocalSequence->Perform();
-			},
-			Timeout)
-		.template ThenAsync<bool>(
 			TEXT("Perform drag sequence"),
 			[this, InStart, InEnd, InModifierKeys, InMouseButtons]()
 			{
 				const TSharedRef<IAsyncDriverSequence> LocalSequence = Driver->CreateSequence();
 				IAsyncActionSequence& Actions = LocalSequence->Actions();
+
+				// The move to the start location and the press that follows it must share a single sequence.
+				InStart.AppendToActions(Actions);
+
+				Actions.Wait(FTimespan::FromSeconds(CVarActionDelay.GetValueOnAnyThread()));
 
 				// @note: PressChord/ReleaseChord don't work with mouse buttons, so do a manual sequence of presses/releases
 

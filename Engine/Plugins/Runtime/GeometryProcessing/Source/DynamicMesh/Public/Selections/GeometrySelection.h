@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -446,6 +447,18 @@ protected:
 
 	bool bEnableTopologyIDFiltering = false;
 	UE_API uint64 RemapToExistingTopologyID(uint64 ID, bool& bFoundOut) const;
+
+	/**
+	 * Not ideal, but a necessary stopgap: with topology ID filtering, IsSelected and RemoveFromSelection scan the whole
+	 * selection for every ID, so batch Select/Deselect are O(N*M). UpdateSelectionWithNewElements instead gathers the
+	 * selected topology IDs once per call, which needs direct access to TargetSelection. This can be refactored away once
+	 * the editor can test membership by topology ID without a linear scan.
+	 */
+	friend UE_API bool UpdateSelectionWithNewElements(
+		FGeometrySelectionEditor* Editor,
+		EGeometrySelectionChangeType ChangeType,
+		const TArray<uint64>& NewIDs,
+		FGeometrySelectionDelta* DeltaOut);
 };
 
 

@@ -1,17 +1,27 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
+#include "Containers/ArrayView.h"
+#include "Containers/Map.h"
+#include "Curves/KeyHandle.h"
 #include "Math/Range.h"
+#include "MVVM/Selection/ChannelOwnerIdentity.h"
 #include "MVVM/ViewModelPtr.h"
 #include "ToolableTimeline/Caches/ToolableTimelineChannelCache.h"
+#include "UObject/WeakObjectPtr.h"
 
 class FSequencer;
+class FSequencerNodeTree;
 class ISequencer;
 class UMovieSceneSection;
 enum class EMovieSceneTransformChannel : uint32;
 struct FFrameNumber;
+struct FFrameRate;
 struct FFrameTime;
+struct FMovieSceneSectionGroup;
+struct FSelectedKeysByChannel;
 struct FSequencerSelectedKey;
 
 namespace UE::Sequencer
@@ -45,6 +55,12 @@ TSet<TWeakViewModelPtr<FChannelModel>> GetTransformChannelModels(const TSet<TWea
 	, EMovieSceneTransformChannel InChannel);
 
 /**
+ * Determines if any channel model in the provided set matches the specified transform channel mask.
+ */
+bool HasAnyTransformChannelModels(const TSet<TWeakViewModelPtr<FChannelModel>>& InChannelModels
+	, EMovieSceneTransformChannel InChannel);
+
+/**
  * Gathers all keyable channel models underneath the specified outliner nodes.
  */
 TSet<TWeakViewModelPtr<FChannelModel>> GetKeyableChannelModels(const TSet<TWeakViewModelPtr<IOutlinerExtension>>& InNodes);
@@ -59,6 +75,33 @@ TSet<TWeakViewModelPtr<FChannelModel>> GetKeyableChannelModels(const TSet<TWeakV
  */
 void CollectKeysRelativeToTime(const TSet<TWeakViewModelPtr<FChannelModel>>& InWeakChannelModels
 	, const TRange<FFrameNumber>& InRange, TSet<FSequencerSelectedKey>& OutSelectedKeys);
+
+/**
+ * Finds the channel model the tree currently holds for the identified channel.
+ *
+ * @param InNodeTree The node tree the current channel models are looked up in.
+ * @param InIdentity The section and channel name that identify the channel.
+ *
+ * @return The channel model, or null if the tree has no model for the section or no channel of that name under it.
+ */
+TViewModelPtr<FChannelModel> FindChannelModel(const FSequencerNodeTree& InNodeTree, const FChannelOwnerIdentity& InIdentity);
+
+/**
+ * Rebuilds the moving set of a mark range drag from the contents captured at drag start. Keys resolve to
+ * the channel model the tree currently holds for their section, so a model rebuilt mid-drag keeps its
+ * keys moving. Entries whose section has gone away since are dropped.
+ *
+ * @param InNodeTree The node tree the current channel models are looked up in.
+ * @param InKeys The captured keys, each held as its channel's identity and key handle.
+ * @param InWeakSections The captured sections.
+ * @param OutKeys The set the resolved keys are added to, or null when the caller only wants sections.
+ * @param OutSections The set the resolved sections are added to, or null when the caller only wants keys.
+ */
+void ResolveCapturedRangeContents(const FSequencerNodeTree& InNodeTree
+	, TConstArrayView<TPair<FChannelOwnerIdentity, FKeyHandle>> InKeys
+	, TConstArrayView<TWeakObjectPtr<UMovieSceneSection>> InWeakSections
+	, TSet<FSequencerSelectedKey>* const OutKeys
+	, TSet<UMovieSceneSection*>* const OutSections);
 
 /**
  * Transforms the selected keys by applying a time delta and an optional scaling factor.
@@ -98,8 +141,20 @@ bool TransformSelectedOrRelativeKeys(ISequencer& InSequencer
 	, const float InScale
 	, const bool bInTransact = true);
 
+/** @return True when any section in the group is locked or read-only, in which case the group must not move */
+bool ContainsImmovableSection(const FMovieSceneSectionGroup& InSectionGroup);
+
+/** Expand a section selection to the full set that moves together, adding grouped partner sections and
+ * dropping sections that cannot move. A group with any immovable member is skipped entirely, including
+ * its selected sections, so the group's alignment is preserved. */
+TSet<UMovieSceneSection*> GetMovableSectionSet(const TSet<UMovieSceneSection*>& InSections);
+
 /**
  * Transforms the selected marked frames by applying a time delta and an optional scaling factor.
+ * When any mark changed, sorts the marked frames, remaps the Sequencer's mark selection, and issues
+ * a structural change notification when the sort reordered the marks (a track-value change
+ * otherwise), so every index the caller holds, including InMarkedFrames, must be treated as stale
+ * after the call.
  *
  * @param InSequencer The sequencer instance used to transform the marked frames.
  * @param InMarkedFrames The selected marked frame indices to transform.
@@ -129,5 +184,23 @@ bool TransformSectionSelection(ISequencer& InSequencer
 	, const FFrameTime InDeltaTime
 	, const float InScale
 	, const bool bInTransact = true);
+
+/**
+ * Sets every key in the supplied per-channel selection to a single time, expanding each owning section
+ * to fit. Shared by Sequencer full view and simple view so both apply Set Key Time / Rekey identically.
+ * Read-only or unmodifiable sections are skipped. Does not create a transaction or notify - the caller
+ * owns those.
+ *
+ * @return True if any key time was changed, false otherwise.
+ */
+bool SetKeyTimes(const FSelectedKeysByChannel& InKeysByChannel, const FFrameNumber InNewTime);
+
+/**
+ * Snaps every key in the supplied per-channel selection to the nearest display-rate frame. Read-only or
+ * unmodifiable sections are skipped. Does not create a transaction or notify - the caller owns those.
+ *
+ * @return True if any key time was changed, false otherwise.
+ */
+bool SnapKeyTimes(const FSelectedKeysByChannel& InKeysByChannel, const FFrameRate& InTickResolution, const FFrameRate& InDisplayRate);
 
 } // namespace UE::Sequencer::KeyHelperUtils

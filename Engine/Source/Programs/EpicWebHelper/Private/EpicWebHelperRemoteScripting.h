@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -132,6 +133,8 @@ public:
 	void OnContextCreated(CefRefPtr<CefBrowser> Browser, CefRefPtr<CefFrame> Frame, CefRefPtr<CefV8Context> Context);
 	void OnContextReleased(CefRefPtr<CefBrowser> Browser, CefRefPtr<CefFrame> Frame, CefRefPtr<CefV8Context> Context);
 	void InitPermanentBindings(int32 BrowserID, CefRefPtr<CefDictionaryValue> Values);
+	void OnBrowserCreated(int32 BrowserID, bool bMainFrameOnly);
+	void OnBrowserDestroyed(int32 BrowserID);
 
 private:
 	// Scripting integration message handlers:
@@ -151,6 +154,10 @@ private:
 
 	TMap<int32,CefRefPtr<CefDictionaryValue>> PermanentBindings;
 	TMap<FGuid,CefRefPtr<FEpicWebHelperRemoteObject>> RemoteObjects;
+
+	// Browser ID of each bJSBindingsInMainFrameOnly browser -> its live browser objects in this process. A cross-origin
+	// navigation can create the new object before it destroys the old one with the same ID.
+	TMap<int32, int32> MainFrameOnlyBrowserCounts;
 
 	class ScopedV8Context
 	{

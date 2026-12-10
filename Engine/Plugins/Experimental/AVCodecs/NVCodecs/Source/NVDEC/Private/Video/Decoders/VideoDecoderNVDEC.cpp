@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Video/Decoders/VideoDecoderNVDEC.h"
 
@@ -6,6 +7,9 @@
 
 #include "NV12_to_BGRA8.cuh"
 #include "P010_to_ABGR10.cuh"
+
+LLM_DECLARE_TAG(DecoderNVDEC);
+LLM_DEFINE_TAG(DecoderNVDEC);
 
 namespace Internal 
 {
@@ -27,6 +31,8 @@ namespace Internal
 
 FVideoDecoderNVDEC::~FVideoDecoderNVDEC()
 {
+	LLM_SCOPE_BYTAG(DecoderNVDEC);
+
 	Close();
 }
 
@@ -37,6 +43,8 @@ bool FVideoDecoderNVDEC::IsOpen() const
 
 FAVResult FVideoDecoderNVDEC::Open(TSharedRef<FAVDevice> const& NewDevice, TSharedRef<FAVInstance> const& NewInstance)
 {
+	LLM_SCOPE_BYTAG(DecoderNVDEC);
+
 	Close();
 
 	TVideoDecoder::Open(NewDevice, NewInstance);
@@ -69,6 +77,8 @@ FAVResult FVideoDecoderNVDEC::Open(TSharedRef<FAVDevice> const& NewDevice, TShar
 
 void FVideoDecoderNVDEC::Close()
 {
+	LLM_SCOPE_BYTAG(DecoderNVDEC);
+
 	if (Decoder != nullptr)
 	{
 		FCUDAContextScope const ContextGuard(GetDevice()->GetContext<FVideoContextCUDA>()->Raw);
@@ -111,6 +121,8 @@ void FVideoDecoderNVDEC::Close()
 
 bool FVideoDecoderNVDEC::IsInitialized() const
 {
+	LLM_SCOPE_BYTAG(DecoderNVDEC);
+
 	return IsOpen() && Decoder != nullptr;
 }
 
@@ -120,6 +132,8 @@ bool FVideoDecoderNVDEC::IsInitialized() const
 // Destroying Parser while in use will crash from within Nvidia dll.
 FAVResult FVideoDecoderNVDEC::ApplyConfig()
 {
+	LLM_SCOPE_BYTAG(DecoderNVDEC);
+
 	if (IsOpen())
 	{
 		FVideoDecoderConfigNVDEC const& PendingConfig = GetPendingConfig();
@@ -188,6 +202,8 @@ FAVResult FVideoDecoderNVDEC::ApplyConfig()
 
 bool FVideoDecoderNVDEC::GetCapability(CUVIDDECODECAPS& CapsToQuery) const
 {
+	LLM_SCOPE_BYTAG(DecoderNVDEC);
+
 	if (IsOpen())
 	{
 		FCUDAContextScope const ContextGuard(GetDevice()->GetContext<FVideoContextCUDA>()->Raw);
@@ -208,6 +224,8 @@ bool FVideoDecoderNVDEC::GetCapability(CUVIDDECODECAPS& CapsToQuery) const
 
 FAVResult FVideoDecoderNVDEC::SendPacket(FVideoPacket const& Packet)
 {
+	LLM_SCOPE_BYTAG(DecoderNVDEC);
+
 	if (!IsOpen())
 	{
 		return FAVResult(EAVResult::ErrorInvalidState, TEXT("Decoder not open"), TEXT("NVDEC"));
@@ -237,6 +255,8 @@ FAVResult FVideoDecoderNVDEC::SendPacket(FVideoPacket const& Packet)
 
 FAVResult FVideoDecoderNVDEC::ReceiveFrame(TResolvableVideoResource<FVideoResourceCUDA>& InOutResource)
 {
+	LLM_SCOPE_BYTAG(DecoderNVDEC);
+
 	if (IsOpen())
 	{
 		FFrame Frame;
@@ -245,29 +265,44 @@ FAVResult FVideoDecoderNVDEC::ReceiveFrame(TResolvableVideoResource<FVideoResour
 			FCUDAContextScope const ContextGuard(GetDevice()->GetContext<FVideoContextCUDA>()->Raw);
 
 			CUresult Result = CUDA_SUCCESS;
-			CUVIDGETDECODESTATUS DecodeStatus = { };
 
-			do
+			// cuvidGetDecodeStatus is only supported for H264, HEVC, and JPEG.
+			// For VP8/VP9/AV1 the display callback firing is the readiness signal, and
+			// cuvidMapVideoFrame synchronizes against the decode op internally.
+			cudaVideoCodec const CodecType = GetAppliedConfig().CodecType;
+			bool const bCanQueryDecodeStatus = CodecType == cudaVideoCodec_H264 || CodecType == cudaVideoCodec_HEVC;
+
+			if (bCanQueryDecodeStatus)
 			{
-				Result = FAPI::Get<FNVDEC>().cuvidGetDecodeStatus(Decoder, Frame.SurfaceIndex, &DecodeStatus);
-				if (Result != CUDA_SUCCESS)
+				CUVIDGETDECODESTATUS DecodeStatus = { };
+				
+				do
 				{
-					return FAVResult(EAVResult::Error, TEXT("Could not retrieve decoder status"), TEXT("NVDEC"));
+					Result = FAPI::Get<FNVDEC>().cuvidGetDecodeStatus(Decoder, Frame.SurfaceIndex, &DecodeStatus);
+					if (Result != CUDA_SUCCESS)
+					{
+						return FAVResult(EAVResult::Error, TEXT("Could not retrieve decoder status"), TEXT("NVDEC"));
+					}
+					FPlatformProcess::Sleep(0.5f / 1000.0f); // HACK (aidan.possemiers) surely we can avoid a busy wait here
+				} while (DecodeStatus.decodeStatus == cuvidDecodeStatus_InProgress);
+				
+				if (DecodeStatus.decodeStatus < cuvidDecodeStatus_Success)
+				{
+					return FAVResult(EAVResult::PendingInput, TEXT("Send more frames"), TEXT("NVDEC"), DecodeStatus.decodeStatus);
 				}
-				FPlatformProcess::Sleep(0.5f / 1000.0f); // HACK (aidan.possemiers) surely we can avoid a busy wait here
-			} while (DecodeStatus.decodeStatus == cuvidDecodeStatus_InProgress);
-
-			if (DecodeStatus.decodeStatus < cuvidDecodeStatus_Success)
-			{
-				return FAVResult(EAVResult::PendingInput, TEXT("Send more frames"), TEXT("NVDEC"), DecodeStatus.decodeStatus);
+				
+				Frames.Pop();
+				--FramesCount;
+				
+				if (DecodeStatus.decodeStatus > cuvidDecodeStatus_Success)
+				{
+					FAVResult::Log(EAVResult::Warning, TEXT("Error when decoding frame"), TEXT("NVDEC"), DecodeStatus.decodeStatus);
+				}
 			}
-
-			Frames.Pop();
-			--FramesCount;
-
-			if (DecodeStatus.decodeStatus > cuvidDecodeStatus_Success)
+			else
 			{
-				FAVResult::Log(EAVResult::Warning, TEXT("Error when decoding frame"), TEXT("NVDEC"), DecodeStatus.decodeStatus);
+				Frames.Pop();
+				--FramesCount;
 			}
 
 			// Map the decoder output buffer
@@ -284,16 +319,16 @@ FAVResult FVideoDecoderNVDEC::ReceiveFrame(TResolvableVideoResource<FVideoResour
 			switch (Frame.SurfaceFormat)
 			{
 				case cudaVideoSurfaceFormat_NV12:
-					ResourceDescriptor = FVideoDescriptor(EVideoFormat::NV12, Frame.Width, Frame.Height);
+					ResourceDescriptor = FVideoDescriptor(EVideoFormat::NV12, Frame.Width, Frame.Height, StreamColorMatrix);
 					break;
 				case cudaVideoSurfaceFormat_P016:
-					ResourceDescriptor = FVideoDescriptor(EVideoFormat::P010, Frame.Width, Frame.Height);
+					ResourceDescriptor = FVideoDescriptor(EVideoFormat::P010, Frame.Width, Frame.Height, StreamColorMatrix);
 					break;
 				case cudaVideoSurfaceFormat_YUV444:
-					ResourceDescriptor = FVideoDescriptor(EVideoFormat::YUV444, Frame.Width, Frame.Height);
+					ResourceDescriptor = FVideoDescriptor(EVideoFormat::YUV444, Frame.Width, Frame.Height, StreamColorMatrix);
 					break;
 				case cudaVideoSurfaceFormat_YUV444_16Bit:
-					ResourceDescriptor = FVideoDescriptor(EVideoFormat::YUV444_16, Frame.Width, Frame.Height);
+					ResourceDescriptor = FVideoDescriptor(EVideoFormat::YUV444_16, Frame.Width, Frame.Height, StreamColorMatrix);
 					break;
 				default:
 					return FAVResult(EAVResult::ErrorUnsupported, FString::Printf(TEXT("Currently do not support the recieved OutputFormat (%d)"), Frame.SurfaceFormat));
@@ -326,6 +361,8 @@ FAVResult FVideoDecoderNVDEC::ReceiveFrame(TResolvableVideoResource<FVideoResour
 
 int FVideoDecoderNVDEC::HandleVideoSequence(CUVIDEOFORMAT *VideoFormat)
 {
+	LLM_SCOPE_BYTAG(DecoderNVDEC);
+
 	int NumDecodeSurfaces = VideoFormat->min_num_decode_surfaces;
 
 	CUVIDDECODECAPS DecodeCaps;
@@ -351,6 +388,30 @@ int FVideoDecoderNVDEC::HandleVideoSequence(CUVIDEOFORMAT *VideoFormat)
 	{
 		FAVResult::Log(EAVResult::ErrorUnsupported, FString::Printf(TEXT("MBCount: %d\nMax Supported mbcnt: %d\n MBCount not supported on this GPU"), (VideoFormat->coded_width >> 4) * (VideoFormat->coded_height >> 4), DecodeCaps.nMaxMBCount), TEXT("NVDEC"));
 		return NumDecodeSurfaces;
+	}
+
+	// Map the VUI matrix_coefficients value (H.264/H.265 §E.2.1, AV1 §6.4.2) to our generic tag.
+	// "Unspecified" (2) and the reserved values fall through to Unknown so the consumer's heuristic
+	// can take over. This is normative for any codec where NVDEC parses the VUI.
+	switch (VideoFormat->video_signal_description.matrix_coefficients)
+	{
+		case 0:
+			StreamColorMatrix = EVideoColorMatrix::BT601;
+			break;
+		case 1:	 // BT.709
+			StreamColorMatrix = EVideoColorMatrix::BT709;
+			break;
+		case 5: // BT.470BG (BT.601 PAL)
+		case 6: // SMPTE 170M (BT.601 NTSC)
+			StreamColorMatrix = EVideoColorMatrix::BT601;
+			break;
+		case 9:	 // BT.2020 non-constant luminance
+		case 10: // BT.2020 constant luminance
+			StreamColorMatrix = EVideoColorMatrix::BT2020;
+			break;
+		default:
+			StreamColorMatrix = EVideoColorMatrix::Unknown;
+			break;
 	}
 
 	FVideoDecoderConfigNVDEC& PendingConfig = EditPendingConfig();
@@ -388,6 +449,8 @@ int FVideoDecoderNVDEC::HandleVideoSequence(CUVIDEOFORMAT *VideoFormat)
 
 int FVideoDecoderNVDEC::HandlePictureDecode(CUVIDPICPARAMS *PicParams)
 {
+	LLM_SCOPE_BYTAG(DecoderNVDEC);
+
 	CUresult const Result = FAPI::Get<FNVDEC>().cuvidDecodePicture(Decoder, PicParams);
 	if (Result != CUDA_SUCCESS)
 	{
@@ -399,6 +462,8 @@ int FVideoDecoderNVDEC::HandlePictureDecode(CUVIDPICPARAMS *PicParams)
 
 int FVideoDecoderNVDEC::HandlePictureDisplay(CUVIDPARSERDISPINFO *DispInfo)
 {
+	LLM_SCOPE_BYTAG(DecoderNVDEC);
+	
 	CUVIDPROCPARAMS VideoProcessingParameters = {};
 	VideoProcessingParameters.progressive_frame = DispInfo->progressive_frame;
 	VideoProcessingParameters.second_field = DispInfo->repeat_first_field + 1;

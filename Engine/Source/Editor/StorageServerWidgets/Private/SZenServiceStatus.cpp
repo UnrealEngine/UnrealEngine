@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "SZenServiceStatus.h"
 #include "Experimental/ZenServerInterface.h"
@@ -281,7 +282,17 @@ TSharedRef<SWidget> SZenServiceStatus::GetGridPanel()
 		.Text_Lambda([this]
 		{
 			const FState& CurrentState = GetCurrentState();
-			return CurrentState.LocalPort == 0 ? LOCTEXT("ServiceStatus_NoGCStatusValue", "-") : FText::FromString(CurrentState.GCStatus.Description);
+			if (CurrentState.LocalPort == 0)
+			{
+				return LOCTEXT("ServiceStatus_NoGCStatusValue", "-");
+			}
+
+			if (CurrentState.GCStatus.Description.Compare(TEXT("Idle")) == 0)
+			{
+				return LOCTEXT("ServiceStatus_GCStatus_Idle", "Idle");
+			}
+
+			return LOCTEXT("ServiceStatus_GCStatus_Running", "Running");
 		})
 	];
 

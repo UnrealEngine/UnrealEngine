@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -13,6 +14,7 @@
 
 #define UE_API LEVELEDITOR_API
 
+class ULevelEditorPlaySettings;
 class UTypedElementSelectionSet;
 struct FToolMenuContext;
 class FEditorModeTools;
@@ -31,6 +33,21 @@ DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnLevelEditorMapChanged, int32, Map
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FOnLevelEditorMapOpened, const FString&, Filename, bool, bAsTemplate);
 
 /**
+ * What a level operation that closes the current level does with unsaved level changes, which are the dirty map packages
+ * the editor prompts to save when a level is opened from the UI.
+ */
+UENUM(BlueprintType)
+enum class ELevelEditorUnsavedChangesPolicy : uint8
+{
+	/** Don't load the level, and report the dirty packages. */
+	Fail,
+	/** Save the dirty packages, checking them out from source control if needed, then load the level. */
+	Save,
+	/** Load the level and lose the unsaved changes. */
+	Discard
+};
+
+/**
 * ULevelEditorSubsystem
 * Subsystem for exposing Level Editor related functionality to scripts
 */
@@ -41,6 +58,13 @@ class ULevelEditorSubsystem : public UEditorSubsystem, public IActorEditorContex
 
 public:
 	UE_API virtual void Initialize(FSubsystemCollectionBase& Collection) override;
+
+	/**
+	 * Safe without the LevelEditor module or a UUnrealEdEngine: Initialize only registers delegates and UnrealEd subsystem
+	 * dependencies (its quick-action menu extension waits for Slate), and methods that need either behave as if no level
+	 * editor is open and no play session is running.
+	 */
+	virtual bool SupportsCreationOnDemand() const override { return true; }
 
 	UE_API virtual void Deinitialize() override;
 	UE_API void ExtendQuickActionMenu();
@@ -77,11 +101,42 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Level Utility", meta = (DevelopmentOnly))
 	UE_API void EditorRequestBeginPlay();
 
+	/**
+	 * Gets a copy of the user's Editor Preferences > Play settings, which is what a Play In Editor session started from the UI would use.
+	 * Changing the copy does not change the user's preferences.
+	 * @return	A new settings object, which can be modified and passed to EditorRequestBeginPlayWithSettings.
+	 */
+	UFUNCTION(meta = (PythonCallable, DevelopmentOnly), Category = "Editor Scripting | Level Utility")
+	UE_API ULevelEditorPlaySettings* GetPlaySettings() const;
+
+	/**
+	 * Like EditorRequestBeginPlay, but starts the session with the given settings instead of the user's
+	 * Editor Preferences, which are left unchanged. Raises a script error (only if a script frame is on
+	 * the stack) if the play session couldn't be started, such as if any of the settings are invalid.
+	 * @param	Settings	Settings for the session, usually from GetPlaySettings.
+	 */
+	UFUNCTION(meta = (PythonCallable, DevelopmentOnly), Category = "Editor Scripting | Level Utility")
+	UE_API void EditorRequestBeginPlayWithSettings(ULevelEditorPlaySettings* Settings);
+
 	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Level Utility", meta = (DevelopmentOnly))
 	UE_API void EditorRequestEndPlay();
 
 	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Level Utility", meta = (DevelopmentOnly))
 	UE_API bool IsInPlayInEditor() const;
+
+	/**
+	 * Whether the dedicated server process of the current play session is listening for client connections.
+	 * Raises a script error if no dedicated server process was launched, or if it has exited.
+	 */
+	UFUNCTION(meta = (PythonCallable, DevelopmentOnly), Category = "Editor Scripting | Level Utility")
+	UE_API bool IsDedicatedServerProcessReady() const;
+
+	/**
+	 * Gets the log file of the dedicated server process of the current play session, or an empty string if the server's
+	 * command line names its own log file. Raises a script error if no dedicated server process was launched.
+	 */
+	UFUNCTION(meta = (PythonCallable, DevelopmentOnly), Category = "Editor Scripting | Level Utility")
+	UE_API FString GetDedicatedServerProcessLogFilename() const;
 
 	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Level Utility", meta = (DevelopmentOnly))
 	UE_API TArray<FName> GetViewportConfigKeys();
@@ -158,13 +213,17 @@ public:
 	UE_API bool NewLevelFromTemplate(const FString& AssetPath, const FString& TemplateAssetPath);
 
 	/**
-	 * Close the current Persistent Level (without saving it). Loads the specified level.
+	 * Close the current Persistent Level and load the specified level. Loading the level that is already open reloads it from disk.
+	 * If there are unsaved level changes, UnsavedChangesPolicy decides whether they are saved, discarded, or block the load.
+	 * Defaults to Discard, which loses unsaved level changes, the behavior from before the policy existed.
+	 * With Fail or Save, raises a script error naming the dirty packages when the load is refused or saving them fails.
 	 * @param	AssetPath				Asset Path of the level to be loaded.
 	 *		ie. /Game/MyFolder/MyAsset
+	 * @param	UnsavedChangesPolicy	What to do with unsaved level changes.
 	 * @return	True if the operation succeeds.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Level Utility")
-	UE_API bool LoadLevel(const FString& AssetPath);
+	UE_API bool LoadLevel(const FString& AssetPath, ELevelEditorUnsavedChangesPolicy UnsavedChangesPolicy = ELevelEditorUnsavedChangesPolicy::Discard);
 
 	/**
 	 * Saves the specified Level. Must already be saved at lease once to have a valid path.

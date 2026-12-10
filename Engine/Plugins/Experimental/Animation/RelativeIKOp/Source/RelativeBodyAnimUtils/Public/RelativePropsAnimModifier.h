@@ -1,9 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
 #include "RelativeBodyAnimModifier.h"
-#include "MeshDescription.h"
 #include "UObject/ObjectPtr.h"
 
 #include "RelativePropsAnimModifier.generated.h"
@@ -11,10 +11,6 @@
 class UPhysicsAsset;
 class URelativePropsBakeAnimNotify;
 class USkeletalMesh;
-struct FAnimPose;
-struct FReferenceSkeleton;
-
-class FPositionVertexBuffer;
 struct FMeshDescription;
 
 USTRUCT(BlueprintType)
@@ -50,25 +46,20 @@ struct FPropsInfo
 	bool PropAnimIsLooping = true;
 
 public:
-	const FPositionVertexBuffer& GetPositionVertexBuffer();
-	FMeshDescription* GetMeshDescription(int32 LodIndex);
-	
-	float ComputePropAnimPlayhead(float CharacterPlayhead) const;
-	void GetSkinnedVertices(const TArray<FMatrix44f>& RefToPoseMatrices, TArray<FVector3f>& VLocation);
-	void GetRefToAnimPoseMatrices(float AnimPlayhead, TArray<FMatrix44f>& OutRefToPose) const;
+	FMeshDescription* GetMeshDescription(int32 LodIndex) const;
 };
 
 /**
  * Animation modifier for baking relative body relationships into anim notify
  */
 UCLASS(meta = (IsBlueprintBase = true))
-class RELATIVEBODYANIMUTILS_API URelativePropsAnimModifier : public URelativeBodyAnimModifier
+class URelativePropsAnimModifier : public URelativeBodyAnimModifier
 {
 	GENERATED_BODY()
 
 public:
 	/** Begin UAnimationModifier interface */
-	virtual void OnApply_Implementation(UAnimSequence* InAnimation) override;
+	RELATIVEBODYANIMUTILS_API virtual void OnApply_Implementation(UAnimSequence* InAnimation) override;
 	/** End UAnimationModifier interface */
 
 public:
@@ -82,14 +73,4 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Settings", meta = (TitleProperty = "PropsFloorInfoBaking"))
 	bool bPropsFloorInfoBaking = false;
 	
-private:
-	void GetPropsVertices(TArray<TArray<FVector3f>>& PropsVLocations, const FAnimPose& AnimPose);
-	
-	static FName GetPropAttachInfo(FTransform& OutAttachTfm, const FPropsInfo& PropInfo, const USkeletalMesh* SkeletalMesh);
-	
-	// Actual bone names (pulled from socket info or prop info)
-	TArray<FName> PropAttachBones;
-	
-	// Baked down socket/prop attachments
-	TArray<FTransform> PropAttachTfms;
 };

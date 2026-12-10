@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 	PrecomputedVolumetricLightmap.h: Declarations for precomputed volumetric lightmap.
@@ -515,6 +516,7 @@ class FMoveWholeIndirectionTextureCS : public FGlobalShader
 		SHADER_PARAMETER(uint32, StartPosInNewVolume)
 		SHADER_PARAMETER_TEXTURE(Texture3D<uint4>, OldIndirectionTexture)
 		SHADER_PARAMETER_UAV(RWTexture3D<uint4>, IndirectionTexture)
+		SHADER_PARAMETER(FUintVector3, IndirectionTextureDimensions)
 	END_SHADER_PARAMETER_STRUCT()
 };
 

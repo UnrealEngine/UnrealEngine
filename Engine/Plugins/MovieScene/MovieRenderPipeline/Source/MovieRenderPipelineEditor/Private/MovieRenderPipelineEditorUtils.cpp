@@ -1,11 +1,17 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "MovieRenderPipelineEditorUtils.h"
 
 #include "Editor.h"
+#include "Internationalization/Text.h"
+#include "Kismet/KismetSystemLibrary.h"
+#include "Misc/MessageDialog.h"
 #include "MoviePipelineQueueSubsystem.h"
 #include "MoviePipelineTelemetry.h"
+#include "MovieRenderPipelineCoreModule.h"
 #include "MovieRenderPipelineSettings.h"
+#include "UObject/Stack.h"
 
 namespace UE::MovieRenderPipelineEditor::Private
 {
@@ -64,5 +70,18 @@ namespace UE::MovieRenderPipelineEditor::Private
 		const bool bWorldIsActive = GEditor->IsPlaySessionInProgress();
 		
 		return bHasExecutor && bNotRendering && bAtLeastOneJobAvailable && !bWorldIsActive;
+	}
+
+	void ReportError(const FText& InError)
+	{
+		UE_LOGF(LogMovieRenderPipeline, Error, "%ls", *InError.ToString());
+		if (FFrame::GetThreadLocalTopStackFrame())
+		{
+			UKismetSystemLibrary::RaiseScriptError(InError.ToString());
+		}
+		else
+		{
+			FMessageDialog::Open(EAppMsgType::Ok, InError);
+		}
 	}
 }

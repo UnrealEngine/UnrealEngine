@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "MetaHumanCharacterEditorToolkit.h"
 
@@ -249,6 +250,7 @@ FMetaHumanCharacterEditorToolkit::~FMetaHumanCharacterEditorToolkit()
 	// We need to force the editor mode deletion now because otherwise the preview world
 	// will end up getting destroyed before the mode's Exit() function gets to run, and we'll get some
 	// warnings when we destroy any mode actors.
+	// OnClose normally destroys this mode already, before the host releases this toolkit.
 	EditorModeManager->DestroyMode(UMetaHumanCharacterEditorMode::EM_MetaHumanCharacterEditorModeId);
 }
 
@@ -318,15 +320,23 @@ void FMetaHumanCharacterEditorToolkit::OnClose()
 	{
 		UE::MetaHuman::Analytics::RecordCloseCharacterEditorEvent(MetaHumanCharacter);
 
+		// The editor subsystems are deinitialized in PreExit, before Slate destroys any editor windows still open at exit
+		UMetaHumanCharacterEditorSubsystem* MetaHumanCharacterSubsystem = GEditor ? GEditor->GetEditorSubsystem<UMetaHumanCharacterEditorSubsystem>() : nullptr;
+
 		// OnClose is called twice for the same character, so only remove if currently editing it
-		if (UMetaHumanCharacterEditorSubsystem::Get()->IsObjectAddedForEditing(MetaHumanCharacter))
+		if (MetaHumanCharacterSubsystem && MetaHumanCharacterSubsystem->IsObjectAddedForEditing(MetaHumanCharacter))
 		{
 			// Deactivate the current active tool before removing object to ensure tool can commit its changes
 			GetMetaHumanCharacterEditorMode()->GetToolManager()->DeactivateTool(EToolSide::Left, EToolShutdownType::Completed);
 
-			UMetaHumanCharacterEditorSubsystem::Get()->RemoveObjectToEdit(MetaHumanCharacter);
+			MetaHumanCharacterSubsystem->RemoveObjectToEdit(MetaHumanCharacter);
 		}
 	}
+
+	// Destroy the mode here, while the standalone host still hosts this toolkit and the preview scene is alive.
+	// The host releases its hosted asset toolkit before this toolkit is destroyed, and the mode toolkit's teardown
+	// can query the host for the mode manager, which the host can no longer provide once it has released this toolkit.
+	EditorModeManager->DestroyMode(UMetaHumanCharacterEditorMode::EM_MetaHumanCharacterEditorModeId);
 }
 
 void FMetaHumanCharacterEditorToolkit::RegisterTabSpawners(const TSharedRef<FTabManager>& InTabManager)

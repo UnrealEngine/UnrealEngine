@@ -1,7 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
+#include "EdGraph/EdGraphPin.h"
 #include "MuCOE/Nodes/CustomizableObjectNode.h"
 
 #include "CustomizableObjectNodeFloatArithmeticOp.generated.h"
@@ -37,29 +39,34 @@ public:
 	UE_API virtual FText GetNodeTitle(ENodeTitleType::Type TitleType) const override;
 	UE_API virtual FLinearColor GetNodeTitleColor() const override;
 	UE_API virtual FText GetTooltipText() const override;
-	virtual bool ShouldOverridePinNames() const override { return true; }
 
 	// UCustomizableObjectNode interface
+	UE_API virtual void BackwardsCompatibleFixup(int32 CustomizableObjectCustomVersion) override;
+	UE_API virtual EAddPinNodeButtonLocation GetAddPinButtonNodeSide() const override;
+	UE_API virtual void AddPinFromUI() override;
+	UE_API virtual bool CanPinBeRemoved(const UEdGraphPin& Pin) const override;
+	UE_API virtual bool CustomRemovePin(UEdGraphPin& Pin) override;
+	virtual bool IsAffectedByLOD() const override { return false; }
+
+protected:
 	UE_API virtual void AllocateDefaultPins(UCustomizableObjectNodeRemapPins* RemapPins) override;
+	UE_API virtual UCustomizableObjectNodeRemapPins* CreateRemapPinsDefault() const override;
 
-	// First Operand
-	UEdGraphPin* XPin() const
-	{
-		return FindPin(TEXT("A"));
-	}
+private:
+	bool IsInputFloatPin(const UEdGraphPin& Pin) const;
+	UEdGraphPin* CreateFloatInputPin(const uint16& Index);
 
-	// Second Operand
-	UEdGraphPin* YPin() const
-	{
-		return FindPin(TEXT("B"));
-	}
+public:
 
 	UPROPERTY(EditAnywhere, Category = FloatArithmeticOperation)
 	EFloatArithmeticOperation Operation;
 
-	// UCustomizableObjectNode interface
-	virtual bool IsAffectedByLOD() const override { return false; }
+	/** The input pins that hold the operands. The node applies the operation from the first pin to the last pin. */
+	UPROPERTY()
+	TArray<FEdGraphPinReference> InputFloatPinReferences;
 
+private:
+	static constexpr uint16 MinInputPinCount = 2;
 };
 
 #undef UE_API

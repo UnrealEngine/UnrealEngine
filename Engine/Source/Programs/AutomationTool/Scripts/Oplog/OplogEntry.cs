@@ -1,12 +1,15 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 using EpicGames.Core;
+using EpicGames.IoStore;
 using EpicGames.Serialization;
 using Microsoft.Extensions.Logging;
 using System;
 using System.Buffers.Binary;
 using System.Collections.Generic;
 using System.Net.Http;
+using System.Linq;
 using System.Threading.Tasks;
 using UnrealBuildTool;
 using static AutomationScripts.Oplog.OplogChunkAssigner;
@@ -111,11 +114,11 @@ namespace AutomationScripts.Oplog
 	/// </summary>
 	public sealed class OplogFileRecord
 	{
-		/// <summary>The 24-hex CbObjectId from the <c>id</c> field.</summary>
-		public string Id { get; init; } = string.Empty;
+		/// <summary>hash of the data.<c>id</c> field.</summary>
+		public IoHash IoHash { get; init; }
 
-		/// <summary>The IoHash chunkid from the <c>data</c> field.</summary>
-		public IoHash ChunkId { get; init; }
+		/// <summary>CbObjectId which is the IOStoreChunkId <c>id</c> field.</summary>
+		public CbObjectId ChunkId { get; init; }
 
 		/// <summary>The path from the <c>serverpath</c> field (cook-server relative).</summary>
 		public string ServerPath { get; init; } = string.Empty;
@@ -127,11 +130,10 @@ namespace AutomationScripts.Oplog
 		public static OplogFileRecord ReadFrom(CbField fileField)
 		{
 			CbObject obj = fileField.AsObject();
-			byte[] idBytes = obj.Find("id").AsObjectId().ToByteArray();
 			return new OplogFileRecord
 			{
-				Id         = Convert.ToHexString(idBytes).ToLowerInvariant(),
-				ChunkId    = obj.Find("data").AsHash(),
+				IoHash     = obj.Find("data").AsHash(),
+				ChunkId    = obj.Find("id").AsObjectId(),
 				ServerPath = obj.Find("serverpath").AsString(),
 				ClientPath = obj.Find("clientpath").AsString(),
 			};
@@ -169,6 +171,12 @@ namespace AutomationScripts.Oplog
 	[OplogEntry("PackageOplogEntry")]
 	public sealed class PackageOplogEntry : OplogEntry
 	{
+		/// <summary>
+		/// When true the package oplog entry will attempt to read an perform the additional download of  meta.cook.artifacts
+		/// This will slow the reading of the entries as it adds an additional download per package entry.
+		/// </summary>
+		public static bool ReadRuntimeDependencies { get; set; } = false;
+
 		public string PackageName { get; private set; } = string.Empty;
 
 		/// <summary> FPackageId value — 64-bit hash of the package name.</summary>
@@ -197,6 +205,9 @@ namespace AutomationScripts.Oplog
 
 		/// <summary>All files from the oplog bulkdata array for this package (e.g. .ubulk, .uptnl).</summary>
 		public IReadOnlyList<PackageFileInfo> BulkDataFiles { get; private set; } = [];
+		
+		/// <summary>Metadata about each bulkdata payload in the package. </summary>
+		public IReadOnlyList<BulkDataPayloadMetaData> BulkDataPayloadMetaData { get; private set; } = [];
 
 		/// <summary>
 		/// All files from the oplog top-level <c>files</c> array on this package entry.
@@ -243,6 +254,8 @@ namespace AutomationScripts.Oplog
 			// packagedata — capture all files; set PackageId/Filename from the first entry for backward compat
 			ulong id = 0;
 			var packageFiles = new List<PackageFileInfo>();
+			var bulkDataPayloadMetaData = new List<BulkDataPayloadMetaData>();
+
 			foreach (var item in packageData.AsArray())
 			{
 				CbObject itemObj = item.AsObject();
@@ -252,38 +265,49 @@ namespace AutomationScripts.Oplog
 				long size = (long)itemObj.Find("size").AsUInt64();
 				CbField filenameField = itemObj.Find("filename");
 				string filename = filenameField.HasValue() ? filenameField.AsString() : string.Empty;
-				IoHash chunkId = itemObj.Find("data").AsHash();
-				packageFiles.Add(new PackageFileInfo(fileId, size, filename, EPackageFileType.PackageData, chunkId));
+				IoHash ioHash = itemObj.Find("data").AsHash();
+				packageFiles.Add(new PackageFileInfo(fileId, size, filename, EPackageFileType.PackageData, ioHash, pkgIdField.AsObjectId()));
 				if (packageFiles.Count == 1)
 				{
 					id = BinaryPrimitives.ReadUInt64LittleEndian(idBytes);
 					Filename = filename;
 				}
+
+				foreach (CbObject payloadObj in itemObj["bulkdatapayloads"].AsArray().Select(p => p.AsObject()))
+				{
+					BulkDataPayloadMetaData metaData = new BulkDataPayloadMetaData(payloadObj);
+					bulkDataPayloadMetaData.Add(metaData);
+				}
 			}
+
 			PackageFiles = packageFiles;
 			PackageId = id;
+			BulkDataPayloadMetaData = bulkDataPayloadMetaData;
 
 			// Runtime Deps
-			CbField cookArtifactsField = entryField["meta.cook.artifacts"];
-			if (cookArtifactsField.HasValue())
+			if (ReadRuntimeDependencies)
 			{
-				CbObject cookArtifacts = DownloadAttachment(BaseOplogURL, cookArtifactsField.AsAttachment());
-				if (cookArtifacts != CbObject.Empty)
+				CbField cookArtifactsField = entryField["meta.cook.artifacts"];
+				if (cookArtifactsField.HasValue())
 				{
-					RuntimeDependencies.Capacity = cookArtifacts["RuntimeDependencies"].AsArray().Count;
-					foreach (CbField pkg in cookArtifacts["RuntimeDependencies"].AsArray())
+					CbObject cookArtifacts = DownloadAttachment(BaseOplogURL, cookArtifactsField.AsAttachment());
+					if (cookArtifacts != CbObject.Empty)
 					{
-						string pkgName = pkg.AsString();
-						if (!string.IsNullOrEmpty(pkgName))
+						RuntimeDependencies.Capacity = cookArtifacts["RuntimeDependencies"].AsArray().Count;
+						foreach (CbField pkg in cookArtifacts["RuntimeDependencies"].AsArray())
 						{
-							RuntimeDependencies.Add(pkgName);
+							string pkgName = pkg.AsString();
+							if (!string.IsNullOrEmpty(pkgName))
+							{
+								RuntimeDependencies.Add(pkgName);
+							}
 						}
-					}
-					// IOStoreChunk ID can be resolved from the Key or obtained from the meta.cook.artifacts.
-					if (PackageId == 0 && cookArtifacts["IoStoreChunkId"].HasValue())
-					{
-						byte[] idBytes = cookArtifacts["IoStoreChunkId"].AsObjectId().ToByteArray();
-						PackageId = BinaryPrimitives.ReadUInt64LittleEndian(idBytes);
+						// IOStoreChunk ID can be resolved from the Key or obtained from the meta.cook.artifacts.
+						if (PackageId == 0 && cookArtifacts["IoStoreChunkId"].HasValue())
+						{
+							byte[] idBytes = cookArtifacts["IoStoreChunkId"].AsObjectId().ToByteArray();
+							PackageId = BinaryPrimitives.ReadUInt64LittleEndian(idBytes);
+						}
 					}
 				}
 			}
@@ -320,8 +344,8 @@ namespace AutomationScripts.Oplog
 				EPackageFileType fileType = typeField.HasValue() && typeField.AsString() == "Optional"
 					? EPackageFileType.BulkOptional
 					: EPackageFileType.Bulk;
-				IoHash chunkId = itemObj.Find("data").AsHash();
-				bulkFiles.Add(new PackageFileInfo(fileId, size, filename, fileType, chunkId));
+				IoHash ioHash = itemObj.Find("data").AsHash();
+				bulkFiles.Add(new PackageFileInfo(fileId, size, filename, fileType, ioHash, itemObj.Find("id").AsObjectId()));
 			}
 			BulkDataFiles = bulkFiles;
 

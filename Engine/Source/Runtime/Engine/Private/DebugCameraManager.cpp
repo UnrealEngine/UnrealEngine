@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "DebugCameraManager.h"
 #include "Engine/DebugCameraController.h"
@@ -20,9 +21,16 @@ FDebugCameraManager::~FDebugCameraManager()
 
 void FDebugCameraManager::AddReferencedObjects(FReferenceCollector& Collector)
 {
-	for (TPair<TObjectKey<UPlayer>, FDebugCameraControllerStatus>& Pair : PlayerToDebugCameraControllerMap)
+	Collector.AddReferencedObject(DebugCameraControllerClass.GetGCPtr());
+
+	for (auto It = PlayerToDebugCameraControllerMap.CreateIterator(); It; ++It)
 	{
-		Collector.AddReferencedObject(Pair.Value.DebugCameraController);
+		if (!IsValid(It->Value.DebugCameraController))
+		{
+			It.RemoveCurrent();
+			continue;
+		}
+		Collector.AddReferencedObject(It->Value.DebugCameraController);
 	}
 }
 

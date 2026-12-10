@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 #include "InterchangeTaskImportObject.h"
 
 #include "AssetCompilingManager.h"
@@ -114,6 +115,11 @@ namespace UE::Interchange::Private
 					}
 				}
 			}
+		}
+		else
+		{
+			//The class of the object must fit with the factory object class.
+			return ReimportObject->GetClass()->IsChildOf(FactoryClass);
 		}
 
 		return false;
@@ -483,7 +489,8 @@ void UE::Interchange::FTaskImportObject_GameThread::Execute()
 		{
 			const FString AssetFullName = ExistingAsset->GetFullName();
 			//If the bReplaceExistingAllDialogAnswer was set do not show again the message dialog, simply reuse the previous answer.
-			if (InterchangeManager.GetReplaceExistingAlldialogAnswer().IsSet())
+			//An automated import already decided through bReplaceExisting, so it neither asks nor reuses another import's answer.
+			if (!AsyncHelper->TaskData.bIsAutomated && InterchangeManager.GetReplaceExistingAlldialogAnswer().IsSet())
 			{
 				bSkipObjectNoReplace = !InterchangeManager.GetReplaceExistingAlldialogAnswer().GetValue();
 			}
@@ -492,7 +499,7 @@ void UE::Interchange::FTaskImportObject_GameThread::Execute()
 				bSkipObjectNoReplace = true;
 				FText OverrideDialogMessage = FText::Format(NSLOCTEXT("InterchangeTaskimportObject", "OverrideAssetMessage", "Are you sure you want to override asset '{0}'?")
 					, FText::FromString(AssetFullName));
-				if (!GIsAutomationTesting && !FApp::IsUnattended() && !FApp::IsGame())
+				if (!AsyncHelper->TaskData.bIsAutomated && !GIsAutomationTesting && !FApp::IsUnattended() && !FApp::IsGame())
 				{
 					EAppReturnType::Type DialogResult = FMessageDialog::Open(EAppMsgType::YesNoYesAllNoAll, OverrideDialogMessage);
 					switch (DialogResult)

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 
 #include "MoverTypes.h"
@@ -10,7 +11,30 @@
 #include "UserDefinedStructSupport.h"
 #include "HAL/IConsoleManager.h"
 
+#include <atomic>
+
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MoverTypes)
+
+namespace UE::Mover::Private
+{
+	std::atomic<uint64> InstanceHandleGenerator{ 0 };
+}
+
+FMoverInstanceHandle FMoverInstanceHandle::Generate()
+{
+	FMoverInstanceHandle Handle;
+	uint64 GeneratedId = InvalidId;
+
+	// Skip the reserved id if the counter wraps.
+	do
+	{
+		GeneratedId = UE::Mover::Private::InstanceHandleGenerator.fetch_add(1, std::memory_order_relaxed) + 1;
+	}
+	while (GeneratedId == InvalidId);
+
+	Handle.Id = GeneratedId;
+	return Handle;
+}
 
 #define LOCTEXT_NAMESPACE "MoverData"
 

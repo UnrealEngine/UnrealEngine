@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -561,7 +562,7 @@ public:
 	[[nodiscard]] inline TTransform<T> GetScaled(TVector<T> Scale) const;
 	[[nodiscard]] inline TVector<T> GetScaledAxis(EAxis::Type InAxis) const;
 	[[nodiscard]] inline TVector<T> GetUnitAxis(EAxis::Type InAxis) const;
-	[[nodiscard]] inline void Mirror(EAxis::Type MirrorAxis, EAxis::Type FlipAxis);
+	inline void Mirror(EAxis::Type MirrorAxis, EAxis::Type FlipAxis); // [[nodiscard]] on a void function (newer clang rejects it)
 	[[nodiscard]] inline static TVector<T> GetSafeScaleReciprocal(const TVector<T>& InScale, FReal Tolerance = UE_SMALL_NUMBER);
 
 	// temp function for easy conversion
@@ -895,6 +896,10 @@ public:
 	}
 
 	// For low-level VectorRegister programming
+	[[nodiscard]] TransformVectorRegister GetScale3DRegister() const
+	{
+		return VectorLoadFloat3_W0(&Scale3D);
+	}
 	[[nodiscard]] TransformVectorRegister GetTranslationRegister() const
 	{
 		return VectorLoadFloat3_W0(&Translation);
@@ -902,6 +907,10 @@ public:
 	[[nodiscard]] TransformVectorRegister GetRotationRegister() const
 	{
 		return VectorLoad(&Rotation);
+	}
+	void SetScale3DRegister(TransformVectorRegister InScale3D)
+	{
+		VectorStoreFloat3(InScale3D, &Scale3D);
 	}
 	void SetTranslationRegister(TransformVectorRegister InTranslation)
 	{

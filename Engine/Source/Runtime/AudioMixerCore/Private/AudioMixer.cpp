@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 #include "AudioMixer.h"
 
 #include "Async/Async.h"
@@ -387,6 +388,11 @@ namespace Audio
 	IAudioMixerPlatformInterface::~IAudioMixerPlatformInterface()
 	{
 		check(AudioStreamInfo.StreamState == EAudioOutputStreamState::Closed);
+	}
+
+	bool IAudioMixerPlatformInterface::RendersOnOwnThread() const
+	{
+		return FPlatformProcess::SupportsMultithreading();
 	}
 
 	void IAudioMixerPlatformInterface::FadeIn()

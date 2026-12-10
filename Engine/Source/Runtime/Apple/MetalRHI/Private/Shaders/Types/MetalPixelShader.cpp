@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 	MetalPixelShader.cpp: Metal RHI Pixel Shader Class Implementation.
@@ -25,7 +26,3 @@ FMetalPixelShader::FMetalPixelShader(FMetalDevice& MetalDevice, const FRHICreate
 	Init(CreateShaderDesc, Header, InLibrary);
 }
 
-MTLFunctionPtr FMetalPixelShader::GetFunction()
-{
-	return GetCompiledFunction();
-}

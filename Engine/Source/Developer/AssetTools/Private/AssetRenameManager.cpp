@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "AssetRenameManager.h"
 #include "AssetDefinitionRegistry.h"
@@ -7,6 +8,7 @@
 #include "UObject/Class.h"
 #include "Misc/PackageName.h"
 #include "Misc/PathViews.h"
+#include "Misc/App.h"
 #include "Misc/MessageDialog.h"
 #include "HAL/FileManager.h"
 #include "Misc/FeedbackContext.h"
@@ -95,6 +97,39 @@ namespace AssetRenameManagerImpl
 			return SubPathLen > CheckSubPathLen && (*SubPath)[CheckSubPathLen] == TEXT('.') && SubPath.StartsWith(CheckSubPath);
 		}
 	}
+
+	static void FillAssetRenameData(FAssetRenameData& Data)
+	{
+		if (Data.Asset.IsValid() && !Data.OldObjectPath.IsValid())
+		{
+			Data.OldObjectPath = FSoftObjectPath(Data.Asset.Get());
+		}
+		else if (Data.OldObjectPath.IsValid() && !Data.Asset.IsValid())
+		{
+			Data.Asset = Data.OldObjectPath.ResolveObject();
+		}
+
+		if (!Data.NewName.IsEmpty() && !Data.NewObjectPath.IsValid())
+		{
+			Data.NewObjectPath = FSoftObjectPath(FString::Printf(TEXT("%s/%s.%s"), *Data.NewPackagePath, *Data.NewName, *Data.NewName));
+		}
+		else if (Data.NewObjectPath.IsValid() && Data.NewName.IsEmpty())
+		{
+			Data.NewName = Data.NewObjectPath.GetAssetName();
+			Data.NewPackagePath = FPackageName::GetLongPackagePath(Data.NewObjectPath.GetLongPackageName());
+		}		
+	}
+
+	static TArray<FAssetRenameData> GetFilledAssetsAndNamesCopy(const TArray<FAssetRenameData>& AssetsAndNames)
+	{
+		TArray<FAssetRenameData> FilledAssetsAndNames;
+		FilledAssetsAndNames.Reserve(AssetsAndNames.Num());
+		for (const FAssetRenameData& Data : AssetsAndNames)
+		{
+			FillAssetRenameData(FilledAssetsAndNames.Emplace_GetRef(Data));		
+		}
+		return FilledAssetsAndNames;
+	}
 }
 
 struct FAssetRenameDataWithReferencers : public FAssetRenameData
@@ -103,31 +138,16 @@ struct FAssetRenameDataWithReferencers : public FAssetRenameData
 	TMap<FName, FName> RenamedReferencingPackageNames;
 	FText FailureReason;
 	bool bCreateRedirector;
+	bool bMakePublic;
 	bool bRenameFailed;
 
-	FAssetRenameDataWithReferencers(const FAssetRenameData& InRenameData)
+	FAssetRenameDataWithReferencers(const FAssetRenameData& InRenameData, bool bInCreateRedirector = false)
 		: FAssetRenameData(InRenameData)
-		, bCreateRedirector(false)
+		, bCreateRedirector(bInCreateRedirector)
+		, bMakePublic(false)
 		, bRenameFailed(false)
 	{
-		if (Asset.IsValid() && !OldObjectPath.IsValid())
-		{
-			OldObjectPath = FSoftObjectPath(Asset.Get());
-		}
-		else if (OldObjectPath.IsValid() && !Asset.IsValid())
-		{
-			Asset = OldObjectPath.ResolveObject();
-		}
-
-		if (!NewName.IsEmpty() && !NewObjectPath.IsValid())
-		{
-			NewObjectPath = FSoftObjectPath(FString::Printf(TEXT("%s/%s.%s"), *NewPackagePath, *NewName, *NewName));
-		}
-		else if (NewObjectPath.IsValid() && NewName.IsEmpty())
-		{
-			NewName = NewObjectPath.GetAssetName();
-			NewPackagePath = FPackageName::GetLongPackagePath(NewObjectPath.GetLongPackageName());
-		}
+		AssetRenameManagerImpl::FillAssetRenameData(*this);
 	}
 };
 
@@ -387,6 +407,20 @@ bool FAssetRenameManager::FixReferencesAndRename(const TArray<FAssetRenameData>&
 {
 	RenamingSlowTask.EnterProgressFrame(0.9f, LOCTEXT("FixingReferencesSlowTask", "Finding references..."));
 
+	// When we send out signals, we want the data generally to be filled.
+	const TArray<FAssetRenameData> FilledAssetsAndNames = AssetRenameManagerImpl::GetFilledAssetsAndNamesCopy(AssetsAndNames);
+	
+	// Send out Pre-Rename signals, in case another system wants to add redirectors or cancel the operation.
+	TArray<bool> NeedsRedirector;
+	NeedsRedirector.Init(false, FilledAssetsAndNames.Num());
+	for (const TPair<FName, FAssetPreRenameEvent>& Pair : AssetPreRenameEvents)
+	{
+		if (Pair.Value.IsBound() && !Pair.Value.Execute(FilledAssetsAndNames, NeedsRedirector))
+		{
+			return false;
+		}
+	}
+	
 	bool bSoftReferencesOnly = true;
 	// Prep a list of assets to rename with an extra boolean to determine if they should leave a redirector or not
 	TArray<FAssetRenameDataWithReferencers> AssetsToRename;
@@ -397,8 +431,9 @@ bool FAssetRenameManager::FixReferencesAndRename(const TArray<FAssetRenameData>&
 	{
 		AssetsToRenameLookup.Add(AssetRenameData.Asset.Get());
 	}
-	for (const FAssetRenameData& AssetRenameData : AssetsAndNames)
+	for (int32 Index = 0; Index < AssetsAndNames.Num(); ++Index)
 	{
+		const FAssetRenameData& AssetRenameData = AssetsAndNames[Index];
 		if (!AssetRenameData.OldObjectPath.IsValid() && !AssetRenameData.NewObjectPath.IsValid())
 		{
 			// Rename MapBuildData when renaming world
@@ -425,7 +460,7 @@ bool FAssetRenameManager::FixReferencesAndRename(const TArray<FAssetRenameData>&
 		}
 		else
 		{
-			AssetsToRename.Emplace(FAssetRenameDataWithReferencers(AssetRenameData));
+			AssetsToRename.Emplace(FAssetRenameDataWithReferencers(AssetRenameData, NeedsRedirector[Index]));
 		}
 
 		if (!AssetRenameData.bOnlyFixSoftReferences)
@@ -461,7 +496,12 @@ bool FAssetRenameManager::FixReferencesAndRename(const TArray<FAssetRenameData>&
 		}
 
 		const FText MessageText = FText::Format(LOCTEXT("RenameCDOReferences", "Source code, config INI, and text files may need Find/Replace for:\n\n{0}\n\nOtherwise assets can be missing from cooked builds. Continue with rename?"), FText::FromString(AssetNames));
-		if (FMessageDialog::Open(EAppMsgType::OkCancel, EAppReturnType::Cancel, MessageText) == EAppReturnType::Cancel)
+		if (FApp::IsUnattended() || GIsRunningUnattendedScript)
+		{
+			// Nobody can answer the prompt, and defaulting to Cancel would silently abort the rename. The prompt is advisory, so log it and continue.
+			UE_LOGF(LogAssetTools, Display, "Continuing rename without confirmation. %ls", *MessageText.ToString());
+		}
+		else if (FMessageDialog::Open(EAppMsgType::OkCancel, EAppReturnType::Cancel, MessageText) == EAppReturnType::Cancel)
 		{
 			return false;
 		}
@@ -524,7 +564,8 @@ bool FAssetRenameManager::FixReferencesAndRename(const TArray<FAssetRenameData>&
 					}
 
 					// Warn user before saving referencing packages
-					bool bAgreedToSaveReferencingPackages = bAutoCheckout;
+					// Without a user to answer, save: declining would leave the fixed-up references broken on disk.
+					bool bAgreedToSaveReferencingPackages = bAutoCheckout || FApp::IsUnattended() || GIsRunningUnattendedScript;
 					if (!bAgreedToSaveReferencingPackages)
 					{
 						const FText MessageText = FText::Format(LOCTEXT("SoftReferenceFixedUp", "The following packages were fixed up because they have soft references to a renamed object: \n{0}\n\nDo you want to save them now?\nIf you quit without saving references will be broken!"), FText::FromString(AssetNames));
@@ -544,7 +585,7 @@ bool FAssetRenameManager::FixReferencesAndRename(const TArray<FAssetRenameData>&
 				PerformAssetRename(AssetsToRename, ReferencingPackagesToSave, RenamingSlowTask);
 
 				// Issue post rename event
-				AssetPostRenameEvent.Broadcast(AssetsAndNames);
+				AssetPostRenameEvent.Broadcast(FilledAssetsAndNames);
 			}
 		}
 	}
@@ -957,17 +998,9 @@ void FAssetRenameManager::LoadReferencingPackages(TArray<FAssetRenameDataWithRef
 
 		TSet<FName> ReferencingExternalPackageNames;
 
-		UObject* Asset = RenameData.Asset.Get();
-		if (Asset)
+		bool bSkipReferencingPackages = false;
+		if (UObject* Asset = RenameData.Asset.Get())
 		{
-			// External packages must always be resaved
-			for (UPackage* ExternalPackage : Asset->GetPackage()->GetExternalPackages())
-			{
-				FName ExternalPackageName = ExternalPackage->GetFName();
-				ReferencingExternalPackageNames.Add(ExternalPackageName);
-				OutReferencingPackagesToSave.Add(ExternalPackage);
-			}
-
 			// Make sure this asset is local. Only local assets should be renamed without a redirector
 			if (bCheckStatus)
 			{
@@ -992,21 +1025,30 @@ void FAssetRenameManager::LoadReferencingPackages(TArray<FAssetRenameDataWithRef
 
 					// This asset is not local. It is not safe to rename it without leaving a redirector
 					RenameData.bCreateRedirector = true;
-					if (!bLoadAllPackages)
-					{
-						continue;
-					}
+					bSkipReferencingPackages = !bLoadAllPackages;
+				}
+			}
+
+			// External packages must always be resaved, unless the rename already failed
+			for (UPackage* ExternalPackage : Asset->GetPackage()->GetExternalPackages())
+			{
+				ReferencingExternalPackageNames.Add(ExternalPackage->GetFName());
+				if (!RenameData.bRenameFailed)
+				{
+					OutReferencingPackagesToSave.Add(ExternalPackage);
 				}
 			}
 		}
 		else
 		{
 			// The asset for this rename must have been GCed or is otherwise invalid. Skip it unless this is a soft reference only fix
-			if (!bLoadAllPackages)
-			{
-				continue;
-			}
+			bSkipReferencingPackages = !bLoadAllPackages;
 		}
+
+		if (bSkipReferencingPackages)
+		{
+			continue;
+		}		
 
 		TMap<FSoftObjectPath, FSoftObjectPath> ModifiedPaths;
 		ModifiedPaths.Add(RenameData.OldObjectPath, RenameData.NewObjectPath);
@@ -1352,7 +1394,6 @@ void FAssetRenameManager::SetupPublicAssets(TArray<FAssetRenameDataWithReference
 		OldPackageNameToRenameData.Add(RenameData.OldObjectPath.GetLongPackageFName(), &RenameData);
 	}
 
-	TArray<UPackage*> PackagesToMakePublic;
 	TSet<FName> RenamedReferencedPackageNames;
 	bool bSomeAssetCannotBeMovedToAnotherPlugin = false;
 
@@ -1502,11 +1543,14 @@ void FAssetRenameManager::SetupPublicAssets(TArray<FAssetRenameDataWithReference
 		// Check if the asset can be made public
 		if (!ReferencingAssetInDifferentMountPoint.IsNone())
 		{
-			const FString OldAssetPath = RenameData.OldObjectPath.GetAssetPathString();
+			const FTopLevelAssetPath ClassPath = Asset->GetClass()->GetClassPathName();
+			const FTopLevelAssetPath NewTopLevelAssetPath = RenameData.NewObjectPath.GetAssetPath();
+			const UE::AssetTools::FCanAssetBePublicParams CanNewAssetBePublicParams(NewTopLevelAssetPath, ClassPath);
 			FText DisallowedSetPublicReason;
-			if (AssetTools.CanAssetBePublic(OldAssetPath, &DisallowedSetPublicReason))
+
+			if (AssetTools.CanAssetBePublic(CanNewAssetBePublicParams, &DisallowedSetPublicReason))
 			{
-				PackagesToMakePublic.Add(Package);
+				RenameData.bMakePublic = true;
 			}
 			else
 			{
@@ -1566,14 +1610,6 @@ void FAssetRenameManager::SetupPublicAssets(TArray<FAssetRenameDataWithReference
 					RenameData.FailureReason = FailureReason;
 				}
 			}
-		}
-	}
-	else
-	{
-		// Make assets public
-		for (UPackage* Package : PackagesToMakePublic)
-		{
-			Package->SetAssetAccessSpecifier(EAssetAccessSpecifier::Public);
 		}
 	}
 }
@@ -1740,6 +1776,16 @@ bool FAssetRenameManager::CheckPackageForSoftObjectReferences(UPackage* Package,
 	return bFoundReference;
 }
 
+void FAssetRenameManager::RegisterOnAssetPreRenameDelegate(FName OwnerName, FAssetPreRenameEvent Delegate)
+{
+	AssetPreRenameEvents.Add(OwnerName, MoveTemp(Delegate));
+}
+
+void FAssetRenameManager::UnregisterOnAssetPreRenameDelegate(FName OwnerName)
+{
+	AssetPreRenameEvents.Remove(OwnerName);
+}
+
 void FAssetRenameManager::PerformAssetRename(TArray<FAssetRenameDataWithReferencers>& AssetsToRename, FScopedSlowTask& RenamingSlowTask) const
 {
 	PerformAssetRename(AssetsToRename, TArray<UPackage*>(), RenamingSlowTask);
@@ -1878,6 +1924,11 @@ void FAssetRenameManager::PerformAssetRename(TArray<FAssetRenameDataWithReferenc
 				{
 					// Since we did not leave a redirector and the old package wasn't already rooted, attempt to delete it when we are done. 
 					PotentialPackagesToDelete.AddUnique(OldPackage);
+				}
+
+				if (UPackage* NewPackage = Asset->GetOutermost(); NewPackage != nullptr && RenameData.bMakePublic)
+				{
+					NewPackage->SetAssetAccessSpecifier(EAssetAccessSpecifier::Public);
 				}
 			}
 			else

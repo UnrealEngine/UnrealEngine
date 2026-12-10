@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -64,6 +65,10 @@ public:
 	/** Width for bridge connecting transitions nodes to center nodes*/
 	UPROPERTY(EditAnywhere, Category = "Layout")
 	float TransitionNodeBridgeWidth = 48.0f;
+
+	/** True if users should have to double click to change central view state. */
+	UPROPERTY(EditAnywhere, Category = "Input")
+	bool bDoubleClickToChangeViewState = false;
 
 	/** 
 	 * Max number of parents we allow users to show. At the moment we do not encourage changing this as showing too many parents 

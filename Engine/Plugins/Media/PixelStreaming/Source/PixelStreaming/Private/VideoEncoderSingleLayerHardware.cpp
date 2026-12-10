@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "VideoEncoderSingleLayerHardware.h"
 #include "VideoEncoderFactorySingleLayer.h"
@@ -231,7 +232,7 @@ namespace UE::PixelStreaming
 				RHIBuffer = new rtc::RefCountedObject<FFrameBufferRHI>(MakeShared<FVideoResourceRHI>(
 					PinnedHardwareEncoder->GetDevice().ToSharedRef(),
 					FVideoResourceRHI::FRawData{ RHILayer.GetFrameTexture(), nullptr, 0 },
-					FVideoDescriptor(static_cast<EVideoFormat>(WrapperData.Format), WrapperData.Width, WrapperData.Height, RawDescriptor)));
+					FVideoDescriptor(static_cast<EVideoFormat>(WrapperData.Format), WrapperData.Width, WrapperData.Height, EVideoColorMatrix::Unknown, RawDescriptor)));
 			}
 			else
 			{

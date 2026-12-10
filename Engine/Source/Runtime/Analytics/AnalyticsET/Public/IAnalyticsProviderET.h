@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -124,6 +125,12 @@ public:
 	 * Overload to allow platforms to implement events that are immediately sent when supported. @see EAnalyticsRecordEventMode.
 	 */
 	virtual void RecordEvent(FString&& EventName, const TArray<FAnalyticsEventAttribute>& Attributes, EAnalyticsRecordEventMode Mode) = 0;
+
+	/**
+	 * Appends or sets an attribute to the array of attributes that will be automatically appended to any event that is sent.
+	 * Prefer this over SetDefaultAttributes when adding or setting a single attribute.
+	 */
+	virtual void AddOrUpdateDefaultValue(FAnalyticsEventAttribute&& Attribute) = 0;
 
 	/**
 	 * Updates the default Domain and AltDomains.

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 	UnMath.cpp: Unreal math routines
@@ -2150,7 +2151,7 @@ bool FMath::PlaneAABBIntersection(const FPlane& P, const FBox& AABB)
 	return PlaneAABBRelativePosition(P, AABB) == 0;
 }
 
-bool FMath::SphereConeIntersection(const FVector& SphereCenter, float SphereRadius, const FVector& ConeAxis, float ConeAngleSin, float ConeAngleCos)
+bool FMath::SphereConeIntersection(const FVector3f& SphereCenter, float SphereRadius, const FVector3f& ConeAxis, float ConeAngleSin, float ConeAngleCos)
 {
 	/**
 	 * from http://www.geometrictools.com/Documentation/IntersectionSphereCone.pdf
@@ -2159,15 +2160,15 @@ bool FMath::SphereConeIntersection(const FVector& SphereCenter, float SphereRadi
 
 	// the following code assumes the cone tip is at 0,0,0 (means the SphereCenter is relative to the cone tip)
 
-	FVector U = ConeAxis * (-SphereRadius / ConeAngleSin);
-	FVector D = SphereCenter - U;
-	FVector::FReal dsqr = D | D;
-	FVector::FReal e = ConeAxis | D;
+	FVector3f U = ConeAxis * (-SphereRadius / ConeAngleSin);
+	FVector3f D = SphereCenter - U;
+	FVector3f::FReal dsqr = D | D;
+	FVector3f::FReal e = ConeAxis | D;
 
 	if(e > 0 && e * e >= dsqr * FMath::Square(ConeAngleCos))
 	{
 		dsqr = SphereCenter |SphereCenter;
-		e = -ConeAxis | SphereCenter;
+		e = - ( ConeAxis | SphereCenter );
 		if(e > 0 && e*e >= dsqr * FMath::Square(ConeAngleSin))
 		{
 			return dsqr <= FMath::Square(SphereRadius);

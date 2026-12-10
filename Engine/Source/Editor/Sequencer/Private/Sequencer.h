@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -41,8 +42,11 @@
 #include "Curves/RichCurve.h"
 #include "Sections/MovieScene3DTransformSection.h"
 #include "SequencerTimeChangeUndoRedoProxy.h"
+#include "SequencerWidgetsDelegates.h"
 #include "Capabilities/CameraCutViewTargetCacheCapability.h"
 #include "Filters/ISequencerTrackFilters.h"
+
+#define UE_API SEQUENCER_API
 
 class AActor;
 class ACameraActor;
@@ -59,6 +63,8 @@ class FCurveEditor;
 class ISequencerEditTool;
 class FSequencerKeyCollection;
 class FObjectBindingTagCache;
+enum class EMovieSceneKeyExemptionOperation : uint8;
+enum class EFindKeyDirection;
 class ISequencerDecorationEditor;
 class ISequencerTrackEditor;
 class ISequencerEditorObjectBinding;
@@ -85,6 +91,7 @@ struct FNotificationInfo;
 struct FEditorViewportViewModifierParams;
 struct FMovieSceneMarkedFrame;
 struct FSidebarDrawerConfig;
+struct FSequencerSelectedKey;
 template<typename T> struct STemporarilyFocusedSpinBox;
 
 enum class EMapChangeType : uint8;
@@ -99,6 +106,8 @@ namespace UE
 
 	namespace Sequencer
 	{
+		class FChannelModel;
+		class FSectionModel;
 		class FSequenceModel;
 		class FSequencerEditorViewModel;
 		class FSequencerEditorViewModelImpl;
@@ -115,6 +124,7 @@ namespace UE
 		namespace SimpleView
 		{
 			class FSimpleViewTimeline;
+			class FSequencerSimpleViewExtender;
 		} // namespace SimpleView
 
 	} // namespace Sequencer
@@ -135,10 +145,11 @@ class FSequencer final
 	using FViewModel = UE::Sequencer::FViewModel;
 
 	friend class UE::Sequencer::ToolableTimeline::FToolableTimeline;
+	friend class UE::Sequencer::SimpleView::FSequencerSimpleViewExtender;
 
 public:
-	SEQUENCER_API static const FName SelectionDrawerId;
-	SEQUENCER_API static const FName SelectionDetailsTabId;
+	UE_API static const FName SelectionDrawerId;
+	UE_API static const FName SelectionDetailsTabId;
 
 	/** Constructor */
 	FSequencer();
@@ -199,8 +210,17 @@ public:
 	/** Clear and reset the selection range. */
 	void ClearSelectionRange();
 
+	/** Gather the keys and sections that fall into the given range into whichever containers are given, leaving the selection
+	 * untouched. When keys are gathered, a section with keys in the range is reported through those keys rather than as a section. */
+	void GatherInRange(const TRange<FFrameNumber>& InRange
+		, TSet<FSequencerSelectedKey>* const OutKeys
+		, TSet<UE::Sequencer::TViewModelPtr<UE::Sequencer::FSectionModel>>* const OutSections) const;
+
 	/** Select all that fall into the current selection range. */
-	void SelectInSelectionRange(bool bSelectKeys, bool bSelectSections, bool bSelectMarkers);
+	void SelectInSelectionRange(const bool bInSelectKeys, const bool bInSelectSections, const bool bInSelectMarkers);
+	/** Select all that fall into the given range, without touching the MovieScene's persisted selection range */
+	void SelectInSelectionRange(const TRange<FFrameNumber>& InRange
+		, const bool bInSelectKeys, const bool bInSelectSections, const bool bInSelectMarkers);
 	void SelectMarkersInRange(const TRange<FFrameNumber>& InRange);
 
 	/** Select all keys, sections and markers forward from the current time */
@@ -379,29 +399,80 @@ public:
 	/** Disables all global marked frames from all sub-sequences */
 	void ClearGlobalMarkedFrames();
 
+	/** The default duration (in tick-resolution frames, >= 1) for a newly created marked frame range, from the sequencer settings */
+	FFrameNumber GetDefaultMarkedFrameRangeDuration() const;
+
 protected:
 
-	/** Set/Clear a Mark at the current time */
-	void ToggleMarkAtPlayPosition();
+	/** Mark and mark range commands. Toggling at the play position, creation from the selection bounds,
+	 * and applying the selected mark range to the view and selection ranges. */
+	void ToggleMarkAtPlayPosition(const bool bInOpenEditDialog);
+	void ToggleMarkRangeAtPlayPosition();
+	bool CanAddMarkedFrameFromSelection() const;
+	void AddMarkedFrameFromSelection();
+	TOptional<TRange<FFrameNumber>> GetSelectionBoundsForMarkRange() const;
+	bool GetSelectedMarkRange(FMovieSceneMarkedFrame& OutMarkRange) const;
+	bool CanExecuteSelectedMarkRangeCommand(const bool bInRequiresWritable) const;
+	void SetViewRangeFromSelectedMarkRange();
+	void SetSelectionRangeFromSelectedMarkRange();
+	void SelectAllKeysInSelectedMarkRange();
 	void StepToNextMark();
 	void StepToPreviousMark();
 	bool AreMarkedFramesLocked() const;
 	void ToggleMarkedFramesLocked();
 
-	/**
-	 * @param InMarkIndex The marked frame index to set
-	 * @param InFrameNumber The FrameNumber in Ticks
-	 */
-	void SetMarkedFrame(int32 InMarkIndex, FFrameNumber InFrameNumber);
+	/** The focused movie scene when marks can be added and deleted (surfacing the permission error
+	 * otherwise), or null. The marks lock is deliberately not checked. It never blocks adding or
+	 * deleting, only moving and editing. */
+	const UMovieScene* GetFocusedMovieSceneForMarkedFrames() const;
 
 	/**
-	 * @param	FrameNumber The FrameNumber in Ticks
+	 * @param InFrameNumber The frame number in ticks
 	 */
-	void AddMarkedFrame(FFrameNumber FrameNumber);
+	void AddMarkedFrame(const FFrameNumber InFrameNumber);
 
-	void DeleteAllMarkedFrames();
+	/**
+	 * @param InStartFrame The start frame number in ticks
+	 * @param InEndFrame The end frame number in ticks
+	 */
+	void AddMarkedFrameRange(const FFrameNumber InStartFrame, const FFrameNumber InEndFrame);
+
+	/**
+	 * @param InMarkedFrame The marked frame to add
+	 * @param InTransactionText The transaction text for the add
+	 * @param bInOpenEditDialog Whether an interactive session hands the new mark to the edit dialog
+	 *        rather than committing it straight away
+	 */
+	void AddMarkedFrameInternal(const FMovieSceneMarkedFrame& InMarkedFrame, const FText& InTransactionText, const bool bInOpenEditDialog = true);
+
+	/** Delete the mark or mark range at the index, naming the transaction after its kind. Callers are
+	 * expected to have checked the add and delete permission already. */
+	void DeleteMarkedFrameByIndex(const int32 InMarkedFrameIndex);
+
+	void DeleteMarkedFramesByType(const EMarkedFrameType InMarkedFrameType);
 
 public:
+
+	/**
+	 * Write a marked frame's range without re-sorting, leaving the marked frame array unsorted so
+	 * batched writes keep their indices stable. Callers must follow up with
+	 * SortMarkedFramesAndRemapSelection once their writes are done.
+	 *
+	 * @param InMarkIndex The marked frame index to set
+	 * @param InStartFrame The start frame number in ticks
+	 * @param InEndFrame The end frame number in ticks
+	 */
+	void SetMarkedFrame(const int32 InMarkIndex, const FFrameNumber InStartFrame, const FFrameNumber InEndFrame);
+
+	/**
+	 * Re-sorts the focused movie scene's marked frames and remaps the marked frame selection to the
+	 * new indices. Returns true when the sort changed the order, so callers can limit structural
+	 * rebuild notifications to actual reorders.
+	 */
+	bool SortMarkedFramesAndRemapSelection();
+
+	/** Notify subscribers after a marked frame sort, with a structural rebuild only when the order changed */
+	void NotifyMarkedFramesSorted(const bool bInOrderChanged);
 
 	/**
 	 * Converts the specified possessable GUID to a spawnable
@@ -547,6 +618,22 @@ public:
 	FReply JumpToPreviousKey();
 	FReply JumpToNextKey();
 
+private:
+
+	/**
+	 * Whether the playhead should refuse to stop on the key(s) at InTime during InOperation. True only if a key
+	 * sits at InTime and every section that authored one exempts it, so a shared non-exempt key still stops.
+	 */
+	bool IsJumpTargetExempt(FFrameNumber InTime, EMovieSceneKeyExemptionOperation InOperation) const;
+
+	/**
+	 * Wraps FSequencerKeyCollection::GetNextKey, skipping candidates IsJumpTargetExempt reports for InOperation.
+	 * Returns unset when only exempt keys remain; cannot spin (stops on no-key, no-progress, or a full loop).
+	 */
+	TOptional<FFrameNumber> GetNextKeyExcludingExemptions(FFrameNumber InFromFrame, EFindKeyDirection InDirection, const TRange<FFrameNumber>& InRange, bool bAllowLoop, EMovieSceneKeyExemptionOperation InOperation) const;
+
+public:
+
 	bool CanAddTransformKeysForSelectedObjects(const EMovieSceneTransformChannel InChannel = EMovieSceneTransformChannel::All) const;
 	bool CanDeleteTransformKeysForSelectedObjects(const EMovieSceneTransformChannel InChannel = EMovieSceneTransformChannel::All) const;
 	void OnAddTransformKeysForSelectedObjects(const EMovieSceneTransformChannel InChannel);
@@ -581,6 +668,9 @@ public:
 
 	/** Called to save the current movie scene under a new name */
 	void SaveCurrentMovieSceneAs();
+
+	/** @return Whether the root sequence or any of its descendant sequences has unsaved changes */
+	bool HasDirtyMovieScenePackages() const;
 
 	FReply NavigateForward();
 	FReply NavigateBackward();
@@ -728,6 +818,15 @@ public:
 	/** Autoscrub to destination time */
 	void AutoScrubToTime(FFrameTime DestinationTime);
 
+	/** Drop any armed autoscrub target and set the playback status to Stopped. Does nothing when no target is armed. */
+	void CancelAutoScrub();
+
+	/** Queue a scrub position for deferred evaluation, dropping any armed autoscrub */
+	void QueuePendingScrubPosition(FFrameTime InScrubPosition);
+
+	/** Discard any scrub position queued for deferred evaluation */
+	void DiscardPendingScrubPosition();
+
 public:
 
 	//~ FGCObject Interface
@@ -792,6 +891,7 @@ public:
 	virtual void SetLocalTimeDirectly(FFrameTime NewTime, bool bEvaluate = true) override;
 	virtual FFrameTime GetLastEvaluatedLocalTime() const override;
 	virtual void SetGlobalTime(FFrameTime Time, bool bEvaluate = true) override;
+	virtual void EvaluateGlobalTime(FFrameTime NewTime, EMovieScenePlayerStatus::Type InStatus, bool bHasJumped) override;
 	virtual void PlayTo(FMovieSceneSequencePlaybackParams PlaybackParams) override;
 	virtual void SnapSequencerTime(FFrameTime& InOutScrubTime) override;
 	virtual void RestorePlaybackSpeed() override;
@@ -816,9 +916,12 @@ protected:
 public:
 	virtual void NotifyMovieSceneDataChanged( EMovieSceneDataChangeType DataChangeType ) override;
 	virtual void RefreshTree() override;
+	virtual void SortAllNodesAndDescendants() override;
 	virtual void UpdatePlaybackRange() override;
 	virtual void SetPlaybackSpeed(float InPlaybackSpeed) override;
 	virtual float GetPlaybackSpeed() const override { return PlaybackSpeed; }
+	virtual void SetEmulatedNetworkMask(const EMovieSceneServerClientMask InMask) override;
+	virtual EMovieSceneServerClientMask GetEmulatedNetworkMask() const override;
 	virtual TArray<FGuid> AddActors(const TArray<TWeakObjectPtr<AActor> >& InActors, bool bSelectActors = true) override;
 	virtual FGuid AddEmptyBinding() override;
 	virtual TArray<FGuid> ConvertToSpawnable(FGuid Guid) override;
@@ -830,6 +933,7 @@ public:
 	virtual void GetSelectedTrackRows(TArray<TPair<UMovieSceneTrack*, int32>>& OutSelectedTrackRows) override;
 	virtual void GetSelectedSections(TArray<UMovieSceneSection*>& OutSelectedSections) override;
 	virtual void GetSelectedFolders(TArray<UMovieSceneFolder*>& OutSelectedFolders) override;
+	virtual void GetDirectlySelectedFolders(TArray<UMovieSceneFolder*>& OutSelectedFolders) override;
 	virtual void GetSelectedKeyAreas(TArray<const IKeyArea*>& OutSelectedKeyAreas, bool bIncludeSelectedKeys = true)  override;
 	virtual void GetSelectedObjects(TArray<FGuid>& OutObjects) override;
 	virtual void SelectObject(FGuid ObjectBinding) override;
@@ -892,7 +996,7 @@ public:
 	virtual void ObjectImplicitlyAdded(UObject* InObject) const override;
 	virtual void ObjectImplicitlyRemoved(UObject* InObject) const override;
 
-	/** Access the user-supplied settings object */
+	/** Access the settings object, which may be null. */
 	virtual USequencerSettings* GetSequencerSettings() const override { return Settings; }
 	virtual void SetSequencerSettings(USequencerSettings* InSettings) override;
 	virtual TSharedPtr<class ITimeSlider> GetTopTimeSliderWidget() const override;
@@ -908,7 +1012,9 @@ public:
 	// IMovieScenePlayer interface
 
 	virtual void NotifyBindingsChanged() override;
+	UE_DEPRECATED_OVERRIDE(5.5, "Viewport settings management has moved to FViewportSettingsPlaybackCapability")
 	virtual void SetViewportSettings(const TMap<FViewportClient*, EMovieSceneViewportParams>& ViewportParamsMap) override;
+	UE_DEPRECATED_OVERRIDE(5.5, "Viewport settings management has moved to FViewportSettingsPlaybackCapability")
 	virtual void GetViewportSettings(TMap<FViewportClient*, EMovieSceneViewportParams>& ViewportParamsMap) const override;
 	DLLEXPORT virtual EMovieScenePlayerStatus::Type GetPlaybackStatus() const override;
 	virtual void SetPlaybackStatus(EMovieScenePlayerStatus::Type InPlaybackStatus) override;
@@ -1023,7 +1129,16 @@ protected:
 
 	/** The parent sequence that the scrub position display text is relative to */
 	FMovieSceneSequenceID GetScrubPositionParent() const;
-	
+
+	/** The sequence that the scrub position display text is relative to, or nullptr if it is relative to the focused sequence */
+	UMovieSceneSequence* GetScrubPositionParentSequence() const;
+
+	/** The tick resolution of the sequence that the scrub position display text is relative to, falling back to the focused sequence */
+	FFrameRate GetScrubPositionParentTickResolution() const;
+
+	/** The display rate of the sequence that the scrub position display text is relative to, falling back to the focused sequence */
+	FFrameRate GetScrubPositionParentDisplayRate() const;
+
 	/** The parent sequence chain of the current sequence */
 	TArray<FMovieSceneSequenceID> GetScrubPositionParentChain() const;
 	
@@ -1075,7 +1190,10 @@ protected:
 	
 	/** Called when a user executes the delete command to delete sections or keys */
 	void DeleteSelectedItems();
-	
+
+	/** Delete the selected marked frames. DeleteSelectedItems dispatches here whenever marks are selected, after whatever else it deletes. */
+	void DeleteSelectedMarkedFrames();
+
 	/** Transport controls */
 	void TogglePlay();
 	void JumpToStart();
@@ -1104,9 +1222,6 @@ public:
 	void CollapseAllNodes();
 
 protected:
-
-	/** Sort all nodes and their descendants by category then alphabetically */
-	void SortAllNodesAndDescendants();
 
 	/** Add selected actors to sequencer */
 	void AddSelectedActors();
@@ -1195,8 +1310,18 @@ private:
 	/** Create set playback end transport control */
 	TSharedRef<SWidget> OnCreateTransportSetPlaybackEnd();
 
+	/** Gather keys and/or sections in a display node that fall into the given range into whichever containers are given.
+	 * When keys are gathered, a section with keys in the range is reported through those keys rather than as a section. */
+	void GatherInRange(const TSharedPtr<UE::Sequencer::FViewModel>& InItem
+		, const TRange<FFrameNumber>& InSelectionRange
+		, TSet<FSequencerSelectedKey>* const OutKeys
+		, TSet<UE::Sequencer::TViewModelPtr<UE::Sequencer::FSectionModel>>* const OutSections) const;
+
 	/** Select keys and/or sections in a display node that fall into the current selection range. */
-	void SelectInSelectionRange(const TSharedPtr<UE::Sequencer::FViewModel>& Item, const TRange<FFrameNumber>& SelectionRange, bool bSelectKeys, bool bSelectSections);
+	void SelectInSelectionRange(const TSharedPtr<UE::Sequencer::FViewModel>& InItem
+		, const TRange<FFrameNumber>& InSelectionRange
+		, const bool bInSelectKeys
+		, const bool bInSelectSections);
 	
 	/** Create loop mode transport control */
 	TSharedRef<SWidget> OnCreateTransportLoopMode();
@@ -1243,9 +1368,6 @@ private:
 	void DestroySequencerWidget();
 
 public:
-
-	/** Helper function which returns how many frames (in tick resolution) one display rate frame represents. */
-	double GetDisplayRateDeltaFrameCount() const;
 
 	/** Retrieve the desired scrubber style for this instance. */
 	ESequencerScrubberStyle GetScrubStyle() const
@@ -1312,6 +1434,9 @@ public:
 
 	/** Enables or disables the Sequencer simplified view */
 	virtual void EnableSimpleView(const bool bInEnable) override;
+
+	/** Calls InCallback for each key a simplified-view key drag moves */
+	virtual void ForEachSimpleViewMovingKey(TFunctionRef<void(UMovieSceneSection*, FMovieSceneChannel*, FKeyHandle)> InCallback) const override;
 
 	/** Toggles the enabled state of the Sequencer simplified view */
 	void ToggleSimpleView();
@@ -1381,10 +1506,10 @@ private:
 
 	TSharedPtr<UE::Sequencer::SimpleView::FSimpleViewTimeline> GetSimpleViewTimeline() const;
 
-	/** User-supplied settings object for this sequencer */
+	/** Settings object for this sequencer */
 	TObjectPtr<USequencerSettings> Settings;
 
-	/** User-supplied settings object for this sequencer */
+	/** Tracks settings object for this sequencer */
 	TObjectPtr<UMovieSceneTracksSettings> TracksSettings;
 
 	/** Command list for sequencer commands (Sequencer widgets only). */
@@ -1468,6 +1593,9 @@ private:
 	/** A linear offset to apply to time operations when scrubbing. Used for traversing loop boundaries etc. */
 	FFrameTime ScrubLinearOffset;
 
+	/** Whether playback was active when the current scrub began, so OnEndScrubbing can resume it instead of stopping. */
+	bool bWasPlayingBeforeScrubbing = false;
+
 	/** The time range target to be viewed */
 	TRange<double> TargetViewRange;
 
@@ -1547,10 +1675,17 @@ private:
 
 	TArray<TSharedRef<UE::Sequencer::FSequencerNumericTypeInterface>> NumericTypeInterfaces;
 
+	/** Numeric type interface used for displaying times in the space of ScrubPositionParent, which may have different frame rates to the focused sequence */
+	TSharedPtr<INumericTypeInterface<double>> ScrubPositionParentNumericTypeInterface;
+
 	/** Stores a dirty bit for whether the sequencer tree (and other UI bits) may need to be refreshed.  We
 	    do this simply to avoid refreshing the UI more than once per frame. (e.g. during live recording where
 		the MovieScene data can change many times per frame.) */
 	bool bNeedTreeRefresh;
+
+	/** Cached result of HasDirtyMovieScenePackages. The save buttons poll it every frame and walking a large sequence
+	    hierarchy is expensive, so it is only recomputed after a package dirty state, the root or the structure changes. */
+	mutable TOptional<bool> CachedHasDirtyMovieScenePackages;
 
 	//FSequencerSelection Selection;
 	FSequencerSelectionPreview SelectionPreview;
@@ -1628,6 +1763,9 @@ private:
 	/** When true the external selection is being updated from changes to the sequencer selection. */
 	bool bUpdatingExternalSelection;
 
+	/** Frame the last undo or redo synced the selection on, used to ignore the sync it defers to the end of that frame */
+	uint64 LastUndoRedoFrameCounter = MAX_uint64;
+
 	/** The maximum tick rate prior to playing (used for overriding delta time during playback). */
 	TOptional<double> OldMaxTickRate;
 
@@ -1667,6 +1805,12 @@ private:
 
 	/** When true, sequence will be forcefully evaluated on the next tick */
 	bool bNeedsEvaluate;
+
+	/** Incremented by SetPlaybackStatus, so EvaluateGlobalTime can tell whether its evaluation changed the status */
+	uint32 PlaybackStatusChangeCount = 0;
+
+	/** Global time EvaluateGlobalTime last moved to, so its next continuous sweep can exclude it again after Tick resets the play position */
+	TOptional<FFrameTime> LastEvaluateGlobalTime;
 
 	bool bIsDraggingPlaybackRange = false;
 	bool bPlaybackRangeChangedDuringDrag = false;
@@ -1745,3 +1889,5 @@ private:
 	};
 	ETimeControllerState TimeControllerState;
 };
+
+#undef UE_API

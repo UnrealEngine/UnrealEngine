@@ -1,4 +1,5 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Sequencer/MovieSceneNiagaraTrackRecorder.h"
 
@@ -91,7 +92,7 @@ UMovieSceneTrackRecorder* FMovieSceneNiagaraTrackRecorderFactory::CreateTrackRec
 				{
 					TrackRecorder->NiagaraCacheSection = CastChecked<UMovieSceneNiagaraCacheSection>(NiagaraCacheTrack->CreateNewSection());
 					TrackRecorder->NiagaraCacheSection->SetIsActive(false);
-					NiagaraCacheTrack->AddSection(*TrackRecorder->NiagaraCacheSection);
+					NiagaraCacheTrack->UMovieSceneTrack::AddSection(*TrackRecorder->NiagaraCacheSection);
 				}
 				NiagaraCacheTrack->bIsRecording = true;
 
@@ -126,7 +127,7 @@ void UMovieSceneNiagaraTrackRecorder::CreateTrackImpl()
 		NiagaraCacheTrack->bIsRecording = true;
 		NiagaraCacheSection = CastChecked<UMovieSceneNiagaraCacheSection>(NiagaraCacheTrack->CreateNewSection());
 		NiagaraCacheSection->SetIsActive(false);
-		NiagaraCacheTrack->AddSection(*NiagaraCacheSection);
+		NiagaraCacheTrack->UMovieSceneTrack::AddSection(*NiagaraCacheSection);
 
 		// Resize the section to either it's remaining	keyframes range or 0
 		NiagaraCacheSection->SetRange(NiagaraCacheSection->GetAutoSizeRange().Get(TRange<FFrameNumber>(0, 0)));

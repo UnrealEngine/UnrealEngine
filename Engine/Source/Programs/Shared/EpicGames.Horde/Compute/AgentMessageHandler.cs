@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 using System;
 using System.Collections.Generic;
@@ -294,12 +295,14 @@ namespace EpicGames.Horde.Compute
 
 		async Task ExecuteProcessWindowsAsync(ComputeSocket socket, AgentMessageChannel channel, string executable, IReadOnlyList<string> arguments, string? workingDir, IReadOnlyDictionary<string, string?>? envVars, ExecuteProcessFlags flags, CancellationToken cancellationToken)
 		{
-			Dictionary<string, string?> newEnvVars = new(_envVars);
+			// Indexer assignment rather than Dictionary.Add() so colliding keys do not throw.
+			// The reserved-env-keys policy (agent wins) is enforced downstream by ResolveEnvVars.
+			Dictionary<string, string?> newEnvVars = [];
 			if (envVars != null)
 			{
 				foreach ((string name, string? value) in envVars)
 				{
-					newEnvVars.Add(name, value);
+					newEnvVars[name] = value;
 				}
 			}
 
@@ -432,14 +435,23 @@ namespace EpicGames.Horde.Compute
 
 		async Task ExecuteProcessAssemblyAsync(AgentMessageChannel channel, IReadOnlyList<string> arguments, string? workingDir, IReadOnlyDictionary<string, string?>? envVars, CancellationToken cancellationToken)
 		{
-			List<(string, string?)> prevEnvVars = [];
+			// Route through ResolveEnvVars so the reserved-keys rule (agent wins on collision, with
+			// an Information-level log line) applies on the in-process path too. Only keys present
+			// in _envVars or the client overlay are touched - other process env vars are left alone.
+			Dictionary<string, string> resolvedEnvVars = ResolveEnvVars(envVars);
+
+			HashSet<string> keysToApply = [.. _envVars.Keys];
 			if (envVars != null)
 			{
-				foreach ((string key, string? value) in envVars)
-				{
-					prevEnvVars.Add((key, Environment.GetEnvironmentVariable(key)));
-					Environment.SetEnvironmentVariable(key, value);
-				}
+				keysToApply.UnionWith(envVars.Keys);
+			}
+
+			List<(string, string?)> prevEnvVars = [];
+			foreach (string key in keysToApply)
+			{
+				prevEnvVars.Add((key, Environment.GetEnvironmentVariable(key)));
+				resolvedEnvVars.TryGetValue(key, out string? newValue);
+				Environment.SetEnvironmentVariable(key, newValue);
 			}
 
 			string prevWorkingDir = Directory.GetCurrentDirectory();
@@ -500,12 +512,22 @@ namespace EpicGames.Horde.Compute
 			List<string> resolvedArguments =
 			[
 				"run",
-				"--tty", // Allocate a pseudo-TTY
 				"--rm", // Ensure container is removed after run
 				$"--user={linuxUid}:{linuxGid}", // Run container as current user (important for mounted dirs)
 				$"--volume={_sandboxDir}:{_sandboxDir}:rw",
 				"--env-file=" + envFilePath,
 			];
+
+			// Bind-mount UE_HORDE_SHARED_DIR at the same path inside the container so tools (e.g. UBA)
+			// that consult the env var resolve to a working path. The key is trustworthy here because
+			// ResolveEnvVars enforces the reserved-keys rule, so a client cannot redirect this mount.
+			if (resolvedEnvVars.TryGetValue("UE_HORDE_SHARED_DIR", out string? sharedDirPath) && !String.IsNullOrEmpty(sharedDirPath))
+			{
+				// Ensure the directory exists so the container engine does not create a root-owned
+				// empty directory as a side effect of the mount.
+				Directory.CreateDirectory(sharedDirPath);
+				resolvedArguments.Add($"--volume={sharedDirPath}:{sharedDirPath}:rw");
+			}
 
 			if (flags.HasFlag(ExecuteProcessFlags.ReplaceContainerEntrypoint))
 			{
@@ -519,7 +541,7 @@ namespace EpicGames.Horde.Compute
 			}
 
 			resolvedArguments.AddRange(arguments);
-			_logger.LogInformation("Executing {File} {Arguments} in container", _containerEngineExecutable, arguments);
+			_logger.LogInformation("Executing {File} {Arguments} in container", _containerEngineExecutable, resolvedArguments);
 
 			// Skip forwarding of env vars as they are explicitly set above as arguments to container run
 			await ExecuteProcessInternalAsync(channel, _containerEngineExecutable, resolvedArguments, workingDir, new Dictionary<string, string?>(), flags, cancellationToken);
@@ -591,11 +613,14 @@ namespace EpicGames.Horde.Compute
 		}
 
 		/// <summary>
-		/// Flattens and merges available env vars to be used for compute process execution
+		/// Flattens and merges available env vars to be used for compute process execution.
+		/// Keys present in the agent-owned <c>_envVars</c> are reserved: any client-supplied value
+		/// (including <c>null</c>) for such a key is ignored and the agent's value is kept. A single
+		/// Information-level log line is emitted per collision, with the key name only.
 		/// </summary>
-		/// <param name="envVars">Optional extra env vars</param>
+		/// <param name="envVars">Optional extra env vars supplied by the client</param>
 		/// <returns>Merged environment variables</returns>
-		private Dictionary<string, string> ResolveEnvVars(IReadOnlyDictionary<string, string?>? envVars)
+		internal Dictionary<string, string> ResolveEnvVars(IReadOnlyDictionary<string, string?>? envVars)
 		{
 			Dictionary<string, string> resolvedEnvVars = ManagedProcess.GetCurrentEnvVars();
 
@@ -611,6 +636,12 @@ namespace EpicGames.Horde.Compute
 			{
 				foreach ((string key, string? value) in envVars)
 				{
+					if (_envVars.ContainsKey(key))
+					{
+						_logger.LogInformation("Client attempted to override agent-reserved environment variable {Key}; using agent-provided value", key);
+						continue;
+					}
+
 					if (value == null)
 					{
 						resolvedEnvVars.Remove(key);

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -14,7 +15,9 @@ class UOverlaySlot;
 /**
  * Allows widgets to be stacked on top of each other, uses simple flow layout for content on each layer.
  */
-UCLASS(MinimalAPI)
+UCLASS(MinimalAPI, meta = (
+	NavigationChildFocusPolicy = "Navigation flows directly to/through focusable descendants. Children are Z-stacked (paint order by ZOrder) and all occupy the same overlapping rect, so there is no spatial ordering for directional auto-navigation between layers."
+))
 class UOverlay : public UPanelWidget
 {
 	GENERATED_UCLASS_BODY()

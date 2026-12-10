@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "SChooserCreateRowButton.h"
+#include "ChooserTableEditing.h"
 #include "ChooserTableEditor.h"
 #include "Framework/Application/SlateApplication.h"
 #include "SPositiveActionButton.h"
@@ -110,9 +112,9 @@ namespace UE::ChooserEditor
 		FMenuBuilder MenuBuilder(true, nullptr);
 	 
 		UChooserTable* Chooser = ChooserViewModel->GetChooser();
-		if (!Chooser->FallbackResult.IsValid())
+		if (!Chooser->FallbackResult.IsValid() && GroupIndex == INDEX_NONE)
 		{
-			if (Chooser->ResultType == EObjectChooserResultType::NoPrimaryResult)
+			if (Chooser->GetResultType() == EObjectChooserResultType::NoPrimaryResult)
 			{
 				MenuBuilder.AddMenuEntry(
 					LOCTEXT("Add Fallback Output", "Add Fallback Output"),
@@ -123,12 +125,13 @@ namespace UE::ChooserEditor
 						UChooserTable* Chooser = ChooserViewModel->GetChooser();
 						const FScopedTransaction Transaction(LOCTEXT("Add Fallback Row Transaction", "Add Fallback Row"));
 						Chooser->Modify(true);
-						
+
 						// Just construct a dummy result to make sure all rows always have "valid results"
 						// You can't just leave a null result otherwise rows don't apply their output.
 						Chooser->FallbackResult.InitializeAs(FClassChooser::StaticStruct());
 						Chooser->FallbackResult.GetMutable<FClassChooser>().Class = UClass::StaticClass();
-						
+						Chooser->PostEditChange();
+
 						ChooserViewModel->UpdateTableRows();
 					}))
 				);
@@ -141,14 +144,15 @@ namespace UE::ChooserEditor
 						FNewMenuDelegate::CreateLambda([this](FMenuBuilder& MenuBuilder)
 						{
 							UChooserTable* Chooser = ChooserViewModel->GetChooser();
-							MakeCreateResultMenu(MenuBuilder, Chooser->GetContextOwner()->ResultType, FCreateStructDelegate::CreateLambda([this](UScriptStruct* Type)
+							MakeCreateResultMenu(MenuBuilder, Chooser->GetResultType(), FCreateStructDelegate::CreateLambda([this](UScriptStruct* Type)
 							{
 								UChooserTable* Chooser = ChooserViewModel->GetChooser();
 								const FScopedTransaction Transaction(LOCTEXT("Add Fallback Row Transaction", "Add Fallback Row"));
 								Chooser->Modify(true);
-								
+
 								Chooser->FallbackResult.InitializeAs(Type);
-								
+								Chooser->PostEditChange();
+
 								ChooserViewModel->UpdateTableRows();
 							}));
 						})
@@ -156,7 +160,7 @@ namespace UE::ChooserEditor
 			}
 		}
 		
-		if (Chooser->ResultType == EObjectChooserResultType::NoPrimaryResult)
+		if (Chooser->GetResultType() == EObjectChooserResultType::NoPrimaryResult)
 		{
 			MenuBuilder.AddMenuEntry(
 				LOCTEXT("Add Output Row", "Add Output Row"),
@@ -164,47 +168,60 @@ namespace UE::ChooserEditor
 				FSlateIcon(),
 				FUIAction(FExecuteAction::CreateLambda([this]()
 				{
-					UChooserTable* Chooser = ChooserViewModel->GetChooser();
-					const FScopedTransaction Transaction(LOCTEXT("Add Row Transaction", "Add Row"));
-					Chooser->Modify(true);
-	 
 					// Just construct a dummy result to make sure all rows always have "valid results"
 					// You can't just leave a null result otherwise rows don't apply their output.
-					FInstancedStruct& NewResult = Chooser->ResultsStructs.AddDefaulted_GetRef();
+					FInstancedStruct NewResult;
 					NewResult.InitializeAs(FClassChooser::StaticStruct());
 					NewResult.GetMutable<FClassChooser>().Class = UClass::StaticClass();
-					
-					ChooserViewModel->UpdateTableRows();
+					AddRow(MoveTemp(NewResult));
 				}))
 			);
 		}
 		else
 		{
-			MakeCreateResultMenu(MenuBuilder, Chooser->GetContextOwner()->ResultType, FCreateStructDelegate::CreateLambda([this](UScriptStruct* Type)
+			MakeCreateResultMenu(MenuBuilder, Chooser->GetResultType(), FCreateStructDelegate::CreateLambda([this](UScriptStruct* Type)
 			{
-				UChooserTable* Chooser = ChooserViewModel->GetChooser();
-				const FScopedTransaction Transaction(LOCTEXT("Add Row Transaction", "Add Row"));
-				Chooser->Modify(true);
-				
-				FInstancedStruct& NewResult = Chooser->ResultsStructs.AddDefaulted_GetRef();
+				FInstancedStruct NewResult;
 				NewResult.InitializeAs(Type);
-				
-				ChooserViewModel->UpdateTableRows();
+				AddRow(MoveTemp(NewResult));
 			}));
 		}
-	 
+
 		return MenuBuilder.MakeWidget();
     }
+
+	void SChooserCreateRowButton::AddRow(FInstancedStruct&& NewResult)
+	{
+		UChooserTable* Chooser = ChooserViewModel->GetChooser();
+		const FScopedTransaction Transaction(LOCTEXT("Add Row Transaction", "Add Row"));
+		Chooser->Modify(true);
+
+		if (Chooser->Groups.IsValidIndex(GroupIndex))
+		{
+			TableEditing::AddRowToGroup(Chooser, GroupIndex, MoveTemp(NewResult));
+			// Expand the group so the new row is visible.
+			Chooser->Groups[GroupIndex].bExpanded = true;
+		}
+		else
+		{
+			Chooser->ResultsStructs.Add(MoveTemp(NewResult));
+		}
+		Chooser->PostEditChange();
+
+		ChooserViewModel->UpdateTableRows();
+	}
 		
 	void SChooserCreateRowButton::Construct(const FArguments& InArgs)
 	{
 		ChooserViewModel = InArgs._ViewModel;
+		GroupIndex = InArgs._GroupIndex;
 		check(ChooserViewModel);
-		
+
 		ChildSlot
 		[
 			SNew(SPositiveActionButton)
-				.Text(LOCTEXT("Add Row", "Add Row"))
+				.Text(GroupIndex == INDEX_NONE ? LOCTEXT("Add Row", "Add Row") : FText())
+				.ToolTipText(GroupIndex == INDEX_NONE ? FText() : LOCTEXT("Add Row To Group Tooltip", "Add a row to the end of this group"))
             	.OnGetMenuContent(this, &SChooserCreateRowButton::MakeCreateRowMenu)
 		];
 

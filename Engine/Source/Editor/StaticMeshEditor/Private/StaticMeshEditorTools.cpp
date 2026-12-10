@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "StaticMeshEditorTools.h"
 #include "Framework/Commands/UIAction.h"
@@ -50,6 +51,7 @@
 #include "Widgets/Input/SFilePathPicker.h"
 #include "Widgets/Input/STextComboBox.h"
 #include "PerPlatformPropertyCustomization.h"
+#include "Misc/AssetRegistryInterface.h"
 #include "Misc/ScopedSlowTask.h"
 #include "MeshCardRepresentation.h"
 #include "NaniteDefinitions.h"
@@ -524,7 +526,7 @@ static UEnum& GetFeatureImportanceEnum()
 	static UEnum* FeatureImportanceEnum = nullptr;
 	if (FeatureImportanceEnum == nullptr)
 	{
-		FTopLevelAssetPath MeshFeatureImportanceEnumPath(TEXT("/Script/Engine"), TEXT("EMeshFeatureImportance"));
+		FTopLevelAssetPath MeshFeatureImportanceEnumPath(NAME_EnginePackage, TEXT("EMeshFeatureImportance"));
 		FeatureImportanceEnum = FindObject<UEnum>(MeshFeatureImportanceEnumPath);
 		check(FeatureImportanceEnum);
 	}
@@ -536,7 +538,7 @@ static UEnum& GetTerminationCriterionEunum()
 	static UEnum* EnumPtr = nullptr;
 	if (EnumPtr == nullptr)
 	{
-		FTopLevelAssetPath StaticMeshReductionTerimationCriterionEnumPath(TEXT("/Script/Engine"), TEXT("EStaticMeshReductionTerimationCriterion"));
+		FTopLevelAssetPath StaticMeshReductionTerimationCriterionEnumPath(NAME_EnginePackage, TEXT("EStaticMeshReductionTerimationCriterion"));
 		EnumPtr = FindObject<UEnum>(StaticMeshReductionTerimationCriterionEnumPath);
 		check(EnumPtr);
 	}

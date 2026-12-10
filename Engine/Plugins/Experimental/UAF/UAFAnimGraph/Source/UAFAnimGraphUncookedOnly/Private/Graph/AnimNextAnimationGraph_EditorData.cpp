@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Graph/AnimNextAnimationGraph_EditorData.h"
 #include "AnimGraphUncookedOnlyUtils.h"
@@ -27,9 +28,11 @@
 #include "TraitCore/NodeTemplateBuilder.h"
 #include "TraitCore/TraitRegistry.h"
 #include "TraitCore/TraitWriter.h"
-#include "UObject/AssetRegistryTagsContext.h"
-#include "UObject/LinkerLoad.h"
+#include "AnimNextFunctionReference.h"
 #include "Traits/CallFunction.h"
+#include "UObject/AssetRegistryTagsContext.h"
+#include "UObject/FortniteMainBranchObjectVersion.h"
+#include "UObject/LinkerLoad.h"
 #include "Entries/AnimNextRigVMAssetEntry.h"
 #include "Graph/RigUnit_AnimNextGraphEvaluator.h"
 #include "Graph/RigUnit_AnimNextGraphRoot.h"
@@ -683,63 +686,6 @@ void UUAFAnimGraph_EditorData::OnPreCompileAsset(FRigVMCompileSettings& InSettin
 	AnimationGraph->DefaultEntryPoint = NAME_None;
 }
 
-void UUAFAnimGraph_EditorData::BuildFunctionHeadersContext(const FRigVMCompileSettings& InSettings, FAnimNextGetFunctionHeaderCompileContext& OutCompileContext) const
-{
-	using namespace UE::UAF::UncookedOnly;
-	using namespace UE::UAF::UncookedOnly::Private;
-
-	Super::BuildFunctionHeadersContext(InSettings, OutCompileContext);
-
-	// Gather all 'call function' traits and create shim-calls for them.
-	// For the compiler to pick them up if they are not public we need a calling reference to the function from a graph
-	const FRigVMClient* VMClient = GetRigVMClient();
-	for (const URigVMGraph* Graph : VMClient->GetAllModels(false, false))
-	{
-		for(const URigVMNode* Node : Graph->GetNodes())
-		{
-			for(const URigVMPin* TraitPin : Node->GetTraitPins())
-			{
-				if (TraitPin->IsExecuteContext())
-				{
-					continue;
-				}
-
-				TSharedPtr<FStructOnScope> ScopedTrait = Node->GetTraitInstance(TraitPin->GetFName());
-				if (!ScopedTrait.IsValid())
-				{
-					continue;
-				}
-
-				const FRigVMTrait* Trait = (FRigVMTrait*)ScopedTrait->GetStructMemory();
-				UScriptStruct* TraitSharedInstanceData = Trait->GetTraitSharedDataStruct();
-				if (TraitSharedInstanceData == nullptr)
-				{
-					continue;
-				}
-
-				if(!TraitSharedInstanceData->IsChildOf(FAnimNextCallFunctionSharedData::StaticStruct()))
-				{
-					continue;
-				}
-
-				const FString DefaultValue = TraitPin->GetDefaultValue();
-				TInstancedStruct<FAnimNextCallFunctionSharedData> InstancedStruct = TInstancedStruct<FAnimNextCallFunctionSharedData>::Make();
-				FRigVMPinDefaultValueImportErrorContext ErrorPipe(ELogVerbosity::Verbose);
-				LOG_SCOPE_VERBOSITY_OVERRIDE(LogExec, ErrorPipe.GetMaxVerbosity());
-				TraitSharedInstanceData->ImportText(*DefaultValue, InstancedStruct.GetMutableMemory(), nullptr, PPF_SerializedAsImportText, &ErrorPipe, TraitSharedInstanceData->GetName());
-
-				const FRigVMGraphFunctionHeader& FunctionHeader = InstancedStruct.Get<FAnimNextCallFunctionSharedData>().FunctionHeader;
-				if(FunctionHeader.IsValid())
-				{
-					FAnimNextProgrammaticFunctionHeader AnimNextFunctionHeader = {};
-					AnimNextFunctionHeader.FunctionHeader = FunctionHeader;
-					OutCompileContext.AddUniqueFunctionHeader(AnimNextFunctionHeader);
-				}
-			}
-		}
-	}
-}
-
 void UUAFAnimGraph_EditorData::OnPreCompileProcessGraphs(const FRigVMCompileSettings& InSettings, FAnimNextProcessGraphCompileContext& OutCompileContext)
 {
 	using namespace UE::UAF::UncookedOnly;
@@ -779,6 +725,7 @@ void UUAFAnimGraph_EditorData::OnPreCompileProcessGraphs(const FRigVMCompileSett
 	if(AnimGraphs.Num() > 0)
 	{
 		UAnimNextController* TempController = CastChecked<UAnimNextController>(VMClient->GetOrCreateController(AnimGraphs[0]));
+		FRigVMControllerASTLinkCheckGuard LinkCheckGuard(TempController);
 
 		UE::UAF::FTraitWriter TraitWriter;
 
@@ -789,8 +736,11 @@ void UUAFAnimGraph_EditorData::OnPreCompileProcessGraphs(const FRigVMCompileSett
 		// Build entry points and extract their required latent pins
 		for(const URigVMGraph* AnimGraph : AnimGraphs)
 		{
+			URigVMController* GraphController = TempController->GetControllerForGraph(AnimGraph);
+			FRigVMControllerASTLinkCheckGuard GraphLinkCheckGuard(GraphController);
+
 			// Gather our trait stacks
-			FTraitGraph& TraitGraph = TraitGraphs.Add_GetRef(CollectGraphInfo(InSettings, AnimationGraph, AnimGraph, TempController->GetControllerForGraph(AnimGraph)));
+			FTraitGraph& TraitGraph = TraitGraphs.Add_GetRef(CollectGraphInfo(InSettings, AnimationGraph, AnimGraph, GraphController));
 			check(!TraitGraph.TraitStackNodes.IsEmpty());
 
 			FAnimNextGraphEntryPoint& EntryPoint = AnimationGraph->EntryPoints.AddDefaulted_GetRef();
@@ -897,6 +847,101 @@ void UUAFAnimGraph_EditorData::OnCompileJobFinished()
 	AnimationGraph->ThawGraphInstances();
 }
 
+void UUAFAnimGraph_EditorData::Serialize(FArchive& Ar)
+{
+	Ar.UsingCustomVersion(FFortniteMainBranchObjectVersion::GUID);
+
+	Super::Serialize(Ar);
+
+	if (Ar.CustomVer(FFortniteMainBranchObjectVersion::GUID) < FFortniteMainBranchObjectVersion::UAFFunctionRefactor)
+	{
+		bShouldMigrateCallFunctionTraits = true;
+	}
+}
+
+void UUAFAnimGraph_EditorData::MigrateCallFunctionTraits_FunctionRef()
+{
+	using namespace UE::UAF::UncookedOnly;
+
+	FRigVMClient* VMClient = GetRigVMClient();
+	if (VMClient == nullptr)
+	{
+		return;
+	}
+
+	for (URigVMGraph* Graph : VMClient->GetAllModels(false, false))
+	{
+		URigVMController* Controller = VMClient->GetOrCreateController(Graph);
+		if (Controller == nullptr)
+		{
+			continue;
+		}
+		FRigVMControllerNotifGuard NotifGuard(Controller);
+
+		for (URigVMNode* Node : Graph->GetNodes())
+		{
+			if (const URigVMUnitNode* VMUnitNode = Cast<URigVMUnitNode>(Node))
+			{
+				const UScriptStruct* ScriptStruct = VMUnitNode->GetScriptStruct();
+				if (ScriptStruct != FRigUnit_AnimNextTraitStack::StaticStruct())
+				{
+					// Skip non-trait nodes
+					continue;
+				}
+				
+				// Walks trait pins and derives FunctionRef from FunctionHeader for legacy assets.
+				Private::ForEachTraitInStack(VMUnitNode, [PathName = GetPathName(), Controller](const URigVMNode* DecoratorStackNode, const URigVMPin* DecoratorPin, const UE::UAF::FTrait* Trait)
+				{
+					if (Trait->GetTraitSharedDataStruct() == FAnimNextCallFunctionSharedData::StaticStruct())
+					{
+						const FString CurrentDefaultValue = DecoratorPin->GetDefaultValue();
+						TInstancedStruct<FAnimNextCallFunctionSharedData> InstancedStruct = TInstancedStruct<FAnimNextCallFunctionSharedData>::Make();
+						{
+							FRigVMPinDefaultValueImportErrorContext ErrorPipe(ELogVerbosity::Verbose);
+							LOG_SCOPE_VERBOSITY_OVERRIDE(LogExec, ErrorPipe.GetMaxVerbosity());
+							FAnimNextCallFunctionSharedData::StaticStruct()->ImportText(*CurrentDefaultValue, InstancedStruct.GetMutableMemory(), nullptr, PPF_SerializedAsImportText, &ErrorPipe, FAnimNextCallFunctionSharedData::StaticStruct()->GetName());
+						}
+						
+						FAnimNextCallFunctionSharedData& Data = InstancedStruct.GetMutable<FAnimNextCallFunctionSharedData>();
+						if (!Data.FunctionReference.IsNone())
+						{
+							return;
+						}
+						if (!Data.FunctionHeader.IsValid())
+						{
+							UE_LOGF(LogAnimation, Warning, "UUAFAnimGraph_EditorData: failed to migrate legacy CallFunction trait on '%ls' — trait will need to be manually fixed.", *PathName);
+							return;
+						}
+
+						const UObject* HostAsset = Data.FunctionHeader.GetFunctionHostObject().GetObject();
+						UUAFRigVMAsset* RigVMAsset = HostAsset ? HostAsset->GetTypedOuter<UUAFRigVMAsset>() : nullptr;
+						if (RigVMAsset == nullptr)
+						{
+							UE_LOGF(LogAnimation, Warning, "UUAFAnimGraph_EditorData: failed to migrate legacy CallFunction trait '%ls' on '%ls' — trait will need to be manually fixed.", *Data.FunctionHeader.Name.ToString(), *PathName);
+							return;
+						}
+
+						// Create new function reference from legacy header data
+						Data.FunctionReference = FAnimNextFunctionReference::FromHeader(Data.FunctionHeader, RigVMAsset);
+
+						FString FunctionReferenceValue;
+						FAnimNextFunctionReference::StaticStruct()->ExportText(FunctionReferenceValue, &Data.FunctionReference, &Data.FunctionReference, nullptr, PPF_SerializedAsImportText, nullptr);
+
+						URigVMPin* FunctionReferenceSubPin = DecoratorPin->FindSubPin(GET_MEMBER_NAME_STRING_CHECKED(FAnimNextCallFunctionSharedData, FunctionReference));
+						if (FunctionReferenceSubPin == nullptr)
+						{
+							return;
+						}
+						
+						// Set default value for function reference sub-pin directly
+						Controller->SetPinDefaultValue(FunctionReferenceSubPin, FunctionReferenceValue, true, false, false, true);
+					}
+				});
+			}
+		}
+	}
+}
+
 TConstArrayView<TSubclassOf<UUAFRigVMAssetEntry>> UUAFAnimGraph_EditorData::GetEntryClasses() const
 {
 	static const TSubclassOf<UUAFRigVMAssetEntry> Classes[] =
@@ -936,6 +981,16 @@ bool UUAFAnimGraph_EditorData::CanAddNewEntry(TSubclassOf<UUAFRigVMAssetEntry> I
 
 UAnimNextAnimationGraphEntry* UAnimNextAnimationGraphLibrary::AddAnimationGraph(UUAFAnimGraph* InAsset, FName InName, bool bSetupUndoRedo, bool bPrintPythonCommand)
 {
+	// Only scripting calls this entry point.
+	// Internal callers use UUAFAnimGraph_EditorData::AddAnimationGraph directly.
+	if (UE::UAF::UncookedOnly::CVarHideTraitNodes.GetValueOnGameThread())
+	{
+		UE_LOGF(LogAnimation, Warning,
+			"Adding animation graphs is disabled (a.UAF.AnimGraph.HideTraitNodes). Use the UAF node API instead. Graph '%ls' was not added.",
+			*InName.ToString());
+		return nullptr;
+	}
+
 	return UE::UAF::UncookedOnly::FUtils::GetEditorData<UUAFAnimGraph_EditorData>(InAsset)->AddAnimationGraph(InName, bSetupUndoRedo, bPrintPythonCommand);
 }
 
@@ -1062,6 +1117,16 @@ void UUAFAnimGraph_EditorData::HandleModifiedEvent(ERigVMGraphNotifType InNotifT
 		}
 	default:
 		break;
+	}
+}
+
+void UUAFAnimGraph_EditorData::HandlePackageDone()
+{
+	Super::HandlePackageDone();
+	if (bShouldMigrateCallFunctionTraits)
+	{
+		MigrateCallFunctionTraits_FunctionRef();
+		RecompileVM();
 	}
 }
 

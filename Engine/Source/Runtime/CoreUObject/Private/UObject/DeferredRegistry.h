@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -234,6 +235,64 @@ public:
 		}
 	}
 
+#if UE_WITH_DELAY_REGISTERED_MODULES
+	/**
+	* Move pending registrations aside under the key that GetDelayKey(const TCHAR* PackageName) returns for their package.
+	* A returned NAME_None means the registration isn't delayed: it stays pending and registers on the next pass.
+	*/
+	template <typename FuncType>
+	void DelayPendingRegistrations(FuncType&& GetDelayKey)
+	{
+		int32 NumKept = ProcessedRegistrations;
+		for (int32 Index = ProcessedRegistrations, Num = Registrations.Num(); Index < Num; ++Index)
+		{
+			const FName DelayKey = GetDelayKey(Registrations[Index].PackageName);
+			if (DelayKey.IsNone())
+			{
+				Registrations[NumKept++] = Registrations[Index];
+			}
+			else
+			{
+				DelayedRegistrations.FindOrAdd(DelayKey).Add(Registrations[Index]);
+			}
+		}
+		Registrations.SetNum(NumKept, EAllowShrinking::No);
+	}
+
+	/**
+	* Make the registrations delayed under the given key pending again
+	*/
+	bool ReleaseDelayedRegistrations(FName DelayKey)
+	{
+		TArray<FRegistrant> Released;
+		if (!DelayedRegistrations.RemoveAndCopyValue(DelayKey, Released))
+		{
+			return false;
+		}
+		Registrations.Append(MoveTemp(Released));
+		return true;
+	}
+
+	/**
+	* Add the keys with a delayed registration whose type was constructed anyway. A class's inner singleton is only
+	* allocated, not constructed, so it doesn't count.
+	*/
+	void GetDelayedKeysWithConstructedTypes(TSet<FName>& OutDelayKeys) const
+	{
+		for (const TPair<FName, TArray<FRegistrant>>& Pair : DelayedRegistrations)
+		{
+			for (const FRegistrant& Registrant : Pair.Value)
+			{
+				if (Registrant.Info->OuterSingleton || (!std::is_same_v<TType, UClass> && Registrant.Info->InnerSingleton))
+				{
+					OutDelayKeys.Add(Pair.Key);
+					break;
+				}
+			}
+		}
+	}
+#endif // UE_WITH_DELAY_REGISTERED_MODULES
+
 	/**
 	* Invoke the register function for an inner registrant
 	*/
@@ -333,6 +392,9 @@ public:
 private:
 	TArray<FRegistrant> Registrations;
 	int32 ProcessedRegistrations = 0;
+#if UE_WITH_DELAY_REGISTERED_MODULES
+	TMap<FName, TArray<FRegistrant>> DelayedRegistrations;
+#endif
 
 #if WITH_RELOAD
 	TMap<FPackageAndNameKey, TInfo*> InfoMap;

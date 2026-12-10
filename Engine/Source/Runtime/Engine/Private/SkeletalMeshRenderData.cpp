@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Rendering/SkeletalMeshRenderData.h"
 #include "Engine/SkinnedAsset.h"
@@ -282,6 +283,84 @@ inline TArray<FBoneIndexType> BuildUnifiedBoneMap(USkinnedAsset* Owner)
 
 		IMeshUtilities& MeshUtilities = FModuleManager::Get().LoadModuleChecked<IMeshUtilities>("MeshUtilities");
 
+		// Resolve a LOD to the nearest LOD with a mesh description, following ReductionSettings.BaseLOD
+		// for generated LODs. The goal is to read bone indices from a build input, since this runs
+		// before the LOD models are rebuilt. Returns INDEX_NONE if there is no such LOD. Requiring a
+		// strictly lower base LOD keeps the walk terminating.
+		auto ResolveSourceLODIndex = [SkelMesh](int32 LODIndex) -> int32
+		{
+			if (!SkelMesh)
+			{
+				return INDEX_NONE;
+			}
+
+			int32 SourceLODIndex = LODIndex;
+			while (!SkelMesh->HasMeshDescription(SourceLODIndex))
+			{
+				const FSkeletalMeshLODInfo* LODInfo = SkelMesh->GetLODInfo(SourceLODIndex);
+				if (!LODInfo || !LODInfo->bHasBeenSimplified)
+				{
+					return INDEX_NONE;
+				}
+
+				const int32 BaseLODIndex = LODInfo->ReductionSettings.BaseLOD;
+				if (BaseLODIndex >= SourceLODIndex || !SkelMesh->IsValidLODIndex(BaseLODIndex))
+				{
+					return INDEX_NONE;
+				}
+
+				SourceLODIndex = BaseLODIndex;
+			}
+
+			return SourceLODIndex;
+		};
+
+		// Collect the bones a mesh description's vertices reference, across all of its skin weight
+		// profiles.
+		auto GatherMeshDescriptionBones = [](const FMeshDescription& MeshDescription) -> TArray<FBoneIndexType>
+		{
+			TArray<FBoneIndexType> Bones;
+
+			const FSkeletalMeshConstAttributes MeshAttributes(MeshDescription);
+
+			// Iterate all skin weight profiles, not just the default. Alternate skin weight
+			// profiles can reference additional bones that the base weights don't, and those
+			// bones end up in the post-reduction Section.BoneMap via the chunk builder
+			// (see FSkeletalMeshTools "Add the alternate bones").
+			TArray<FName> ProfileNames = MeshAttributes.GetSkinWeightProfileNames();
+			ProfileNames.AddUnique(NAME_None); // Ensure the default profile is always included.
+
+			for (const FName ProfileName : ProfileNames)
+			{
+				const FSkinWeightsVertexAttributesConstRef VertexSkinWeights = MeshAttributes.GetVertexSkinWeights(ProfileName);
+				if (!VertexSkinWeights.IsValid())
+				{
+					continue;
+				}
+
+				for (const FVertexID VertexID : MeshDescription.Vertices().GetElementIDs())
+				{
+					const FVertexBoneWeightsConst BoneWeights = VertexSkinWeights.Get(VertexID);
+					for (int32 InfluenceIndex = 0; InfluenceIndex < BoneWeights.Num(); ++InfluenceIndex)
+					{
+						if (BoneWeights[InfluenceIndex].GetWeight() > 0.0f)
+						{
+							const int32 BoneIndex = BoneWeights[InfluenceIndex].GetBoneIndex();
+							if (BoneIndex != INDEX_NONE)
+							{
+								Bones.AddUnique((FBoneIndexType)BoneIndex);
+							}
+						}
+					}
+				}
+			}
+
+			return Bones;
+		};
+
+		// Bones gathered per source LOD.
+		TMap<int32, TArray<FBoneIndexType>> SourceLODBones;
+
 		for (int32 LODIndex = 0; LODIndex < SkelMeshModel->LODModels.Num(); LODIndex++)
 		{
 			// Get the per-LOD reparent map from bone reduction. A bone can be removed from LOD N
@@ -311,70 +390,34 @@ inline TArray<FBoneIndexType> BuildUnifiedBoneMap(USkinnedAsset* Owner)
 				}
 			};
 
-			// For LODs that have a MeshDescription, read bone indices from it rather than
-			// from the ImportedModel's section bone maps, which may be stale from a previous build.
-			const FMeshDescription* MeshDescription = SkelMesh ? SkelMesh->GetMeshDescription(LODIndex) : nullptr;
+			// Prefer the mesh description over the ImportedModel's section bone maps, which are output
+			// from the previous build. For a generated LOD that means the mesh description it reduces
+			// from; this LOD's own reparenting is layered on top by AddBoneAndReparentTarget.
+			const int32 SourceLODIndex = ResolveSourceLODIndex(LODIndex);
+			const FMeshDescription* MeshDescription = (SkelMesh && SourceLODIndex != INDEX_NONE) ? SkelMesh->GetMeshDescription(SourceLODIndex) : nullptr;
 			if (MeshDescription)
 			{
-				const FSkeletalMeshConstAttributes MeshAttributes(*MeshDescription);
-
-				// Iterate all skin weight profiles, not just the default. Alternate skin weight
-				// profiles can reference additional bones that the base weights don't, and those
-				// bones end up in the post-reduction Section.BoneMap via the chunk builder
-				// (see FSkeletalMeshTools "Add the alternate bones").
-				TArray<FName> ProfileNames = MeshAttributes.GetSkinWeightProfileNames();
-				ProfileNames.AddUnique(NAME_None); // Ensure the default profile is always included.
-
-				for (const FName ProfileName : ProfileNames)
+				const TArray<FBoneIndexType>* SourceBones = SourceLODBones.Find(SourceLODIndex);
+				if (!SourceBones)
 				{
-					const FSkinWeightsVertexAttributesConstRef VertexSkinWeights = MeshAttributes.GetVertexSkinWeights(ProfileName);
-					if (!VertexSkinWeights.IsValid())
-					{
-						continue;
-					}
+					SourceBones = &SourceLODBones.Add(SourceLODIndex, GatherMeshDescriptionBones(*MeshDescription));
+				}
 
-					for (const FVertexID VertexID : MeshDescription->Vertices().GetElementIDs())
-					{
-						const FVertexBoneWeightsConst BoneWeights = VertexSkinWeights.Get(VertexID);
-						for (int32 InfluenceIndex = 0; InfluenceIndex < BoneWeights.Num(); ++InfluenceIndex)
-						{
-							if (BoneWeights[InfluenceIndex].GetWeight() > 0.0f)
-							{
-								AddBoneAndReparentTarget(BoneWeights[InfluenceIndex].GetBoneIndex());
-							}
-						}
-					}
+				for (const FBoneIndexType BoneIndex : *SourceBones)
+				{
+					AddBoneAndReparentTarget(BoneIndex);
 				}
 			}
 			else
 			{
-				// For LODs without a MeshDescription (e.g. generated/simplified LODs), fall back to
-				// reading the existing section bone maps which are stable and won't be rebuilt.
+				// No mesh description anywhere in this LOD's reduction chain, so fall back to the
+				// previous build's section bone maps.
 				const FSkeletalMeshLODModel& LOD = SkelMeshModel->LODModels[LODIndex];
 				for (const FSkelMeshSection& Section : LOD.Sections)
 				{
 					for (FBoneIndexType BoneIndex : Section.BoneMap)
 					{
 						AddBoneAndReparentTarget(BoneIndex);
-					}
-				}
-			}
-
-			// Also iterate alternate skin weight profiles' SourceModelInfluences. These are imported
-			// via the older alternate-influence path (FLODUtilities::UpdateAlternateSkinWeights) and
-			// stored on LODModel.SkinWeightProfiles separately from MeshDescription attributes. The
-			// chunk builder reads these via AlternateBoneIDs and adds their bones to Section.BoneMap,
-			// so we must include them in the unified map too.
-			{
-				const FSkeletalMeshLODModel& AltLOD = SkelMeshModel->LODModels[LODIndex];
-				for (const TPair<FName, FImportedSkinWeightProfileData>& Pair : AltLOD.SkinWeightProfiles)
-				{
-					for (const SkeletalMeshImportData::FVertInfluence& Influence : Pair.Value.SourceModelInfluences)
-					{
-						if (Influence.Weight > 0.0f)
-						{
-							AddBoneAndReparentTarget(Influence.BoneIndex);
-						}
 					}
 				}
 			}
@@ -405,6 +448,8 @@ void FSkeletalMeshRenderData::Cache(const ITargetPlatform* TargetPlatform, USkin
 
 	check(NaniteResourcesPtr.IsValid());
 	Nanite::FResources& NaniteResources = *NaniteResourcesPtr.Get();
+	
+	ESkeletalMeshBuildVersion SkelMeshBuildVersion = ESkeletalMeshBuildVersion::Initial;
 
 	if (USkeletalMesh* SkelMesh = Cast<USkeletalMesh>(Owner))
 	{
@@ -414,24 +459,33 @@ void FSkeletalMeshRenderData::Cache(const ITargetPlatform* TargetPlatform, USkin
 			extern void ShowNaniteAssembliesDisabledWarningNotification();
 			ShowNaniteAssembliesDisabledWarningNotification();
 		}
+		
+		SkelMeshBuildVersion = SkelMesh->GetBuildVersion();
 	}
-
-	auto SerializeLODModelDDCData = [&Owner](FSkeletalMeshLODModel* LODModel, FArchive& Ar)
-	{
-		//Make sure we add everything FSkeletalMeshLODModel got modified by the skeletal mesh builder
-		Ar << LODModel->Sections;
-		Ar << LODModel->NumVertices;
-		Ar << LODModel->NumTexCoords;
-		Ar << LODModel->IndexBuffer;
-		Ar << LODModel->ActiveBoneIndices;
-		Ar << LODModel->RequiredBones;
-		Ar << LODModel->MeshToImportVertexMap;
-		Ar << LODModel->MaxImportVertex;
-		TArray<uint32>& RawPointIndices = LODModel->GetRawPointIndices();
-		Ar << RawPointIndices;
-	};
+	
+	FSkeletalMeshBuildVersionDDCSerializationScope BuildScope(SkelMeshBuildVersion);
 
 	{
+		auto SerializeLODModelDDCData = [](FSkeletalMeshLODModel* LODModel, FArchive& Ar, ESkeletalMeshBuildVersion BuildVersion)
+			{
+				//Make sure we add everything FSkeletalMeshLODModel got modified by the skeletal mesh builder
+				Ar << LODModel->Sections;
+				Ar << LODModel->NumVertices;
+				Ar << LODModel->NumTexCoords;
+				Ar << LODModel->IndexBuffer;
+				Ar << LODModel->ActiveBoneIndices;
+				Ar << LODModel->RequiredBones;
+				Ar << LODModel->MeshToImportVertexMap;
+				Ar << LODModel->MaxImportVertex;
+				TArray<uint32>& RawPointIndices = LODModel->GetRawPointIndices();
+				Ar << RawPointIndices;
+		
+				if (BuildVersion >= ESkeletalMeshBuildVersion::PolygonWireframe)
+				{
+					Ar << LODModel->WireframeIndexBuffer;
+				}
+			};
+		
 		COOK_STAT(auto Timer = SkeletalMeshCookStats::UsageStats.TimeSyncWork());
 		int32 T0 = FPlatformTime::Cycles();
 
@@ -474,7 +528,7 @@ void FSkeletalMeshRenderData::Cache(const ITargetPlatform* TargetPlatform, USkin
 			for (int32 LODIndex = 0; LODIndex < SkelMeshModel->LODModels.Num(); LODIndex++)
 			{
 				FSkeletalMeshLODModel* LODModel = &(SkelMeshModel->LODModels[LODIndex]);
-				SerializeLODModelDDCData(LODModel, Ar);
+				SerializeLODModelDDCData(LODModel, Ar, SkelMeshBuildVersion);
 				LODModel->SyncronizeUserSectionsDataArray();
 			}
 
@@ -569,7 +623,7 @@ void FSkeletalMeshRenderData::Cache(const ITargetPlatform* TargetPlatform, USkin
 			for (int32 LODIndex = 0; LODIndex < SkelMeshModel->LODModels.Num(); LODIndex++)
 			{
 				FSkeletalMeshLODModel* LODModel = &(SkelMeshModel->LODModels[LODIndex]);
-				SerializeLODModelDDCData(LODModel, Ar);
+				SerializeLODModelDDCData(LODModel, Ar, SkelMeshBuildVersion);
 			}
 
 			IMeshBuilderModule& MeshBuilderModule = IMeshBuilderModule::GetForPlatform(TargetPlatform);
@@ -747,6 +801,7 @@ void FSkeletalMeshRenderData::Serialize(FArchive& Ar, USkinnedAsset* Owner)
 		if (Ar.IsSaving())
 		{
 			if (Ar.CookingTarget()->GetPlatformInfo().PlatformGroupName == TEXT("Desktop")
+				&& Ar.CookingTarget()->IniPlatformName() != TEXT("Wasm")	// UE 5.9 (the large-game web port): Wasm is in the Desktop group but PLATFORM_DESKTOP is 0 there, so its runtime never reads MinMobileLODIdx
 				&& GStripSkeletalMeshLodsDuringCooking != 0
 				&& GSkeletalMeshKeepMobileMinLODSettingOnDesktop != 0)
 			{
@@ -903,6 +958,7 @@ void FSkeletalMeshRenderData::InitStaticRayTracingGeometry(int32 LODIndex)
 	{
 		FPositionVertexBuffer* PositionVertexBufferPtr = &LODData.StaticVertexBuffers.PositionVertexBuffer;
 		FRawStaticIndexBuffer16or32Interface* IndexBufferPtr = LODData.MultiSizeIndexContainer.GetIndexBuffer();
+		const uint32 IndexBufferStride = LODData.MultiSizeIndexContainer.GetDataTypeSize();
 
 		uint32 TrianglesCount = 0;
 		for (int32 SectionIndex = 0; SectionIndex < LODData.RenderSections.Num(); SectionIndex++)
@@ -913,7 +969,7 @@ void FSkeletalMeshRenderData::InitStaticRayTracingGeometry(int32 LODIndex)
 
 		TArray<FSkelMeshRenderSection>* RenderSections = &LODData.RenderSections;
 		ENQUEUE_RENDER_COMMAND(InitSkeletalRenderStaticRayTracingGeometry)(UE::RenderCommandPipe::SkeletalMesh,
-			[PositionVertexBufferPtr, IndexBufferPtr, TrianglesCount, RenderSections,
+			[PositionVertexBufferPtr, IndexBufferPtr, IndexBufferStride, TrianglesCount, RenderSections,
 			LODIndex = LODIndex,
 			SkelMeshRenderData = this,
 			&RayTracingGeometry = LODData.StaticRayTracingGeometry,
@@ -922,6 +978,7 @@ void FSkeletalMeshRenderData::InitStaticRayTracingGeometry(int32 LODIndex)
 			{
 				FRayTracingGeometryInitializer Initializer;
 				Initializer.IndexBuffer = IndexBufferPtr->IndexBufferRHI;
+				Initializer.IndexBufferStride = IndexBufferStride;
 				Initializer.TotalPrimitiveCount = TrianglesCount;
 				Initializer.GeometryType = RTGT_Triangles;
 				Initializer.bFastBuild = false;

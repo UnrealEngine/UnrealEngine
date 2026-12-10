@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "SPinnedCommandList.h"
 
@@ -26,6 +27,7 @@
 #include "Styling/CoreStyle.h"
 #include "Styling/ISlateStyle.h"
 #include "Styling/SlateColor.h"
+#include "Templates/UnrealTemplate.h"
 #include "Textures/SlateIcon.h"
 #include "Types/SlateEnums.h"
 #include "UICommandList_Pinnable.h"
@@ -43,6 +45,25 @@ class SWidget;
 struct FGeometry;
 
 #define LOCTEXT_NAMESPACE "PinnedCommandList"
+
+namespace UE::PinnedCommandList::Private
+{
+	/** Builds the entry a command is persisted as */
+	FPinnedCommandListCommand MakePersistedCommand(const FUICommandInfo& InCommandInfo)
+	{
+		FPinnedCommandListCommand PersistedCommand;
+		PersistedCommand.Name = InCommandInfo.GetCommandName();
+		PersistedCommand.Binding = InCommandInfo.GetBindingContext();
+		PersistedCommand.Type = EPinnedCommandListType::Command;
+		return PersistedCommand;
+	}
+
+	/** Command names are only unique within a binding context, so persisted entries are matched on all of their fields */
+	bool IsSamePersistedCommand(const FPinnedCommandListCommand& InCommand0, const FPinnedCommandListCommand& InCommand1)
+	{
+		return InCommand0.Name == InCommand1.Name && InCommand0.Binding == InCommand1.Binding && InCommand0.Type == InCommand1.Type;
+	}
+}
 
 /**
  * A single command in the command list.
@@ -112,6 +133,17 @@ public:
 		OnRequestRemove = InArgs._OnRequestRemove;
 		OnRequestRemoveAll = InArgs._OnRequestRemoveAll;
 		OnRequestRemoveAllButThis = InArgs._OnRequestRemoveAllButThis;
+
+		// Captured up front, as the command info is only weakly held and may be released while we are pinned
+		if(InArgs._CommandInfo.IsValid())
+		{
+			PersistedCommand = UE::PinnedCommandList::Private::MakePersistedCommand(*InArgs._CommandInfo);
+		}
+		else
+		{
+			PersistedCommand.Name = CustomWidgetIdentifier;
+			PersistedCommand.Type = EPinnedCommandListType::CustomWidget;
+		}
 
 		// Using a menu builder here is slightly wasteful, but as we cant construct
 		// a menu item individually it will have to do for now.
@@ -189,7 +221,12 @@ public:
 
 	FName GetCommandIdentifier() const
 	{
-		return CommandInfo.IsValid() ? CommandInfo.Pin()->GetCommandName() : CustomWidgetIdentifier;
+		return PersistedCommand.Name;
+	}
+
+	const FPinnedCommandListCommand& GetPersistedCommand() const
+	{
+		return PersistedCommand;
 	}
 
 	bool IsCustomWidget() const
@@ -320,20 +357,20 @@ private:
 
 	/** Display name if using a custom widget */
 	TAttribute<FText> CustomWidgetDisplayName;
+
+	/** The entry this command is persisted as */
+	FPinnedCommandListCommand PersistedCommand;
 };
 
 SPinnedCommandList::SPinnedCommandList()
 	: StyleSet(&FAppStyle::Get())
 	, StyleName(TEXT("PinnedCommandList"))
+	, bIsLoadingSettings(false)
 {
 }
 
 SPinnedCommandList::~SPinnedCommandList()
 {
-	if(UObjectInitialized())
-	{
-		SaveSettings();
-	}
 }
 
 void SPinnedCommandList::Construct( const FArguments& InArgs, const FName& InContextName )
@@ -382,6 +419,10 @@ bool SPinnedCommandList::HasAnyCommands() const
 
 void SPinnedCommandList::RemoveAllCommands()
 {
+	// Also clears entries that could not be restored this session, which the user cannot see to remove, so this
+	// is done even when nothing is displayed
+	ForgetPersistedCommands([](const FPinnedCommandListCommand&) { return true; });
+
 	if (HasAnyCommands())
 	{
 		CommandBox->ClearChildren();
@@ -405,6 +446,12 @@ void SPinnedCommandList::RemoveAllCommandsButThis(const TSharedRef<SCommand>& Co
 			}
 		}
 
+		const FPinnedCommandListCommand& CommandToKeep = CommandToRemove->GetPersistedCommand();
+		ForgetPersistedCommands([&CommandToKeep](const FPinnedCommandListCommand& InCommand)
+		{
+			return !UE::PinnedCommandList::Private::IsSamePersistedCommand(InCommand, CommandToKeep);
+		});
+
 		// Notify that the displayed commands changed
 		OnCommandsChanged.ExecuteIfBound();
 	}
@@ -416,46 +463,68 @@ void SPinnedCommandList::SetStyle(const ISlateStyle* InStyleSet, const FName& In
 	StyleName = InStyleName;
 }
 
-void SPinnedCommandList::SaveSettings() const
+void SPinnedCommandList::SetLegacyContextName(FName InLegacyContextName)
 {
-	if(ContextName != NAME_None)
-	{
-		UPinnedCommandListSettings* Settings = GetMutableDefault<UPinnedCommandListSettings>();
+	LegacyContextName = InLegacyContextName;
+}
 
-		FPinnedCommandListContext* FoundContext = Settings->Contexts.FindByPredicate([this](const FPinnedCommandListContext& Context)
+FPinnedCommandListContext* SPinnedCommandList::FindOrAddSettingsContext() const
+{
+	if(ContextName == NAME_None || !UObjectInitialized())
+	{
+		return nullptr;
+	}
+
+	UPinnedCommandListSettings* Settings = GetMutableDefault<UPinnedCommandListSettings>();
+
+	FPinnedCommandListContext* FoundContext = Settings->Contexts.FindByPredicate([this](const FPinnedCommandListContext& Context)
+	{
+		return Context.Name == ContextName;
+	});
+
+	if(FoundContext == nullptr)
+	{
+		FoundContext = &Settings->Contexts[Settings->Contexts.AddDefaulted()];
+		FoundContext->Name = ContextName;
+	}
+
+	return FoundContext;
+}
+
+void SPinnedCommandList::PersistCommand(const FPinnedCommandListCommand& InCommand) const
+{
+	// Commands added while loading are the ones we just read back, so there is nothing new to persist
+	if(bIsLoadingSettings)
+	{
+		return;
+	}
+
+	// Only the added entry is written, never our whole list. Entries that could not be restored this session must be
+	// kept, and other lists sharing our context may have removed entries we still display
+	if(FPinnedCommandListContext* FoundContext = FindOrAddSettingsContext())
+	{
+		const bool bIsPersisted = FoundContext->Commands.ContainsByPredicate([&InCommand](const FPinnedCommandListCommand& InPersistedCommand)
 		{
-			return Context.Name == ContextName;
+			return UE::PinnedCommandList::Private::IsSamePersistedCommand(InPersistedCommand, InCommand);
 		});
 
-		if(FoundContext == nullptr)
+		if(!bIsPersisted)
 		{
-			FoundContext = &Settings->Contexts[Settings->Contexts.AddDefaulted()];
-			FoundContext->Name = ContextName;
-		}
+			FoundContext->Commands.Add(InCommand);
 
-		FoundContext->Commands.Reset();
-	
-		for (const TSharedRef<SCommand>& Command : Commands)
+			GetMutableDefault<UPinnedCommandListSettings>()->SaveConfig();
+		}
+	}
+}
+
+void SPinnedCommandList::ForgetPersistedCommands(TFunctionRef<bool(const FPinnedCommandListCommand&)> InPredicate) const
+{
+	if(FPinnedCommandListContext* FoundContext = FindOrAddSettingsContext())
+	{
+		if(FoundContext->Commands.RemoveAll(InPredicate) > 0)
 		{
-			TWeakPtr<const FUICommandInfo> CommandInfo = Command->GetCommandInfo();
-			if(CommandInfo.IsValid())
-			{
-				FPinnedCommandListCommand PersistedCommand;
-				PersistedCommand.Name = CommandInfo.Pin()->GetCommandName();
-				PersistedCommand.Binding = CommandInfo.Pin()->GetBindingContext();
-				PersistedCommand.Type = EPinnedCommandListType::Command;
-				FoundContext->Commands.Add(PersistedCommand);
-			}
-			else if(Command->IsCustomWidget())
-			{
-				FPinnedCommandListCommand PersistedCommand;
-				PersistedCommand.Name = Command->GetCommandIdentifier();
-				PersistedCommand.Type = EPinnedCommandListType::CustomWidget;
-				FoundContext->Commands.Add(PersistedCommand);
-			}
+			GetMutableDefault<UPinnedCommandListSettings>()->SaveConfig();
 		}
-
-		Settings->SaveConfig();
 	}
 }
 
@@ -463,9 +532,36 @@ void SPinnedCommandList::LoadSettings()
 {
 	if(ContextName != NAME_None)
 	{
-		GetMutableDefault<UPinnedCommandListSettings>()->LoadConfig();
+		TGuardValue<bool> LoadGuard(bIsLoadingSettings, true);
 
-		const UPinnedCommandListSettings* Settings = GetDefault<UPinnedCommandListSettings>();
+		UPinnedCommandListSettings* Settings = GetMutableDefault<UPinnedCommandListSettings>();
+		Settings->LoadConfig();
+
+		// A list moved from a legacy context starts from the commands persisted there, so they are not lost. The legacy
+		// context is kept, as other lists may still need to seed from it
+		if(LegacyContextName != NAME_None && LegacyContextName != ContextName)
+		{
+			const bool bHasContext = Settings->Contexts.ContainsByPredicate([this](const FPinnedCommandListContext& Context)
+			{
+				return Context.Name == ContextName;
+			});
+
+			if(!bHasContext)
+			{
+				if(const FPinnedCommandListContext* LegacyContext = Settings->Contexts.FindByPredicate([this](const FPinnedCommandListContext& Context)
+				{
+					return Context.Name == LegacyContextName;
+				}))
+				{
+					FPinnedCommandListContext SeededContext;
+					SeededContext.Name = ContextName;
+					SeededContext.Commands = LegacyContext->Commands;
+					Settings->Contexts.Add(MoveTemp(SeededContext));
+
+					Settings->SaveConfig();
+				}
+			}
+		}
 
 		const FPinnedCommandListContext* FoundContext = Settings->Contexts.FindByPredicate([this](const FPinnedCommandListContext& Context)
 		{
@@ -573,30 +669,38 @@ void SPinnedCommandList::AddCommand(const TSharedRef<const FUICommandInfo>& InCo
 TSharedRef<SCommand> SPinnedCommandList::AddCommand_Internal(const TSharedRef<const FUICommandInfo>& InCommandInfo, const TSharedRef<const FUICommandList>& InUICommandList, const TSharedPtr<const FUICommandList_Pinnable>& InUICommandListPinnable)
 {
 	// check we dont already have this command
-	TSharedRef<SCommand>* ExistingCommand = Commands.FindByPredicate([InCommandInfo](TSharedRef<SCommand>& InCommand)
+	const FPinnedCommandListCommand PersistedCommand = UE::PinnedCommandList::Private::MakePersistedCommand(*InCommandInfo);
+	const int32 ExistingIndex = Commands.IndexOfByPredicate([&PersistedCommand](const TSharedRef<SCommand>& InCommand)
 	{
-		return InCommand->GetCommandIdentifier() == InCommandInfo->GetCommandName();
+		return UE::PinnedCommandList::Private::IsSamePersistedCommand(InCommand->GetPersistedCommand(), PersistedCommand);
 	});
 
-	if(ExistingCommand == nullptr)
+	if(ExistingIndex != INDEX_NONE)
 	{
-		TSharedRef<SCommand> NewCommand =
-			SNew(SCommand)
-			.OnRequestRemove(this, &SPinnedCommandList::RemoveCommandWidget)
-			.OnRequestRemoveAll(this, &SPinnedCommandList::RemoveAllCommands)
-			.OnRequestRemoveAllButThis(this, &SPinnedCommandList::RemoveAllCommandsButThis)
-			.StyleSet(StyleSet)
-			.StyleName(StyleName)
-			.CommandInfo(InCommandInfo)
-			.CommandList(InUICommandList)
-			.CommandListPinnable(InUICommandListPinnable);
+		if(Commands[ExistingIndex]->GetCommandInfo().IsValid())
+		{
+			return Commands[ExistingIndex];
+		}
 
-		AddCommandWidget(NewCommand);
-
-		return NewCommand;
+		// The command was registered again since this widget was made, so replace the widget holding the released info
+		CommandBox->RemoveSlot(Commands[ExistingIndex]);
+		Commands.RemoveAt(ExistingIndex);
 	}
 
-	return *ExistingCommand;
+	TSharedRef<SCommand> NewCommand =
+		SNew(SCommand)
+		.OnRequestRemove(this, &SPinnedCommandList::RemoveCommandWidget)
+		.OnRequestRemoveAll(this, &SPinnedCommandList::RemoveAllCommands)
+		.OnRequestRemoveAllButThis(this, &SPinnedCommandList::RemoveAllCommandsButThis)
+		.StyleSet(StyleSet)
+		.StyleName(StyleName)
+		.CommandInfo(InCommandInfo)
+		.CommandList(InUICommandList)
+		.CommandListPinnable(InUICommandListPinnable);
+
+	AddCommandWidget(NewCommand);
+
+	return NewCommand;
 }
 
 void SPinnedCommandList::HandleCustomWidgetInteraction(FName InCustomWidgetIdentifier, const TSharedRef<const FUICommandList_Pinnable>& InUICommandList)
@@ -628,7 +732,7 @@ TSharedPtr<SCommand> SPinnedCommandList::AddCustomWidget_Internal(FName InCustom
 		// check we dont already have this command
 		TSharedRef<SCommand>* ExistingCommand = Commands.FindByPredicate([InCustomWidgetIdentifier](TSharedRef<SCommand>& InCommand)
 		{
-			return InCommand->GetCommandIdentifier() == InCustomWidgetIdentifier;
+			return InCommand->IsCustomWidget() && InCommand->GetCommandIdentifier() == InCustomWidgetIdentifier;
 		});
 
 		if(ExistingCommand == nullptr)
@@ -664,6 +768,8 @@ void SPinnedCommandList::AddCommandWidget(const TSharedRef<SCommand>& CommandToA
 
 	// Sort commands - this will re-add the widgets to slots
 	SortCommands();
+
+	PersistCommand(CommandToAdd->GetPersistedCommand());
 }
 
 void SPinnedCommandList::RemoveCommand(const TSharedRef<const FUICommandInfo>& InCommandInfo)
@@ -690,7 +796,7 @@ void SPinnedCommandList::RemoveCustomWidget(FName InCustomWidgetIdentifier)
 	TSharedPtr<SCommand> ComandToRemove;
 	for (TSharedRef<SCommand>& Command : Commands)
 	{
-		if(Command->GetCommandIdentifier() == InCustomWidgetIdentifier)
+		if(Command->IsCustomWidget() && Command->GetCommandIdentifier() == InCustomWidgetIdentifier)
 		{
 			ComandToRemove = Command;
 			break;
@@ -709,6 +815,12 @@ void SPinnedCommandList::RemoveCommandWidget(const TSharedRef<SCommand>& Command
 	Commands.Remove(CommandToRemove);
 
 	RefreshCommandWidgets();
+
+	const FPinnedCommandListCommand& CommandToForget = CommandToRemove->GetPersistedCommand();
+	ForgetPersistedCommands([&CommandToForget](const FPinnedCommandListCommand& InCommand)
+	{
+		return UE::PinnedCommandList::Private::IsSamePersistedCommand(InCommand, CommandToForget);
+	});
 
 	// Notify that the commands changed
 	OnCommandsChanged.ExecuteIfBound();

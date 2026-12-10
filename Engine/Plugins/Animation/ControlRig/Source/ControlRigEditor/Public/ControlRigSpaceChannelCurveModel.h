@@ -1,8 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
 #include "CoreTypes.h"
+#include "UObject/NameTypes.h"
 #include "UObject/WeakObjectPtr.h"
 #include "UObject/WeakObjectPtrTemplates.h"
 #include "KeyBarCurveModel.h"
@@ -19,7 +21,6 @@ public:
 	static ECurveEditorViewID ViewID;
 
 	FControlRigSpaceChannelCurveModel(TMovieSceneChannelHandle<FMovieSceneControlRigSpaceChannel> InChannel, UMovieSceneSection* InOwningSection, TWeakPtr<ISequencer> InWeakSequencer);
-	~FControlRigSpaceChannelCurveModel();
 	//FCurveModel
 	virtual const void* GetCurve() const override;
 
@@ -42,6 +43,10 @@ public:
 	virtual int32 GetNumKeys() const override;
 	virtual void GetNeighboringKeys(const FKeyHandle InKeyHandle, TOptional<FKeyHandle>& OutPreviousKeyHandle, TOptional<FKeyHandle>& OutNextKeyHandle) const override {}
 	virtual bool Evaluate(double ProspectiveTime, double& OutValue) const override;
+
+	// The space switch channel itself: moving one of its keys relocates its boundary companions. Always a driver.
+	virtual bool DrivesOtherKeysOnMove() const override { return true; }
+
 	virtual void AddKeys(TArrayView<const FKeyPosition> InKeyPositions, TArrayView<const FKeyAttributes> InAttributes, TArrayView<TOptional<FKeyHandle>>* OutKeyHandles) override;
 	virtual void RemoveKeys(TArrayView<const FKeyHandle> InKeys, double InCurrentTime) override;
 
@@ -56,11 +61,12 @@ public:
 
 
 private:
-	void FixupCurve();
+	FMovieSceneControlRigSpaceChannel* GetChannel() const;
+
 private:
-	TMovieSceneChannelHandle<FMovieSceneControlRigSpaceChannel> ChannelHandle;
+	mutable TMovieSceneChannelHandle<FMovieSceneControlRigSpaceChannel> ChannelHandle;
+	FName ChannelName;
 	TWeakObjectPtr<UMovieSceneSection> WeakSection;
 	TWeakPtr<ISequencer> WeakSequencer;
 	FGuid LastSignature;
-	FDelegateHandle OnDestroyHandle;
 };

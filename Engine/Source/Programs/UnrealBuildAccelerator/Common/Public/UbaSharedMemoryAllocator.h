@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -7,6 +8,8 @@
 #include "UbaHash.h"
 #include "UbaMap.h"
 #include "UbaSharedMemoryView.h"
+#include "UbaSynchronization.h"
+#include "UbaUnorderedMap.h"
 
 // Track shared memory allocations to be able to trace biggest allocations
 #define UBA_TRACK_SHARED_MEMORY_ALLOCATIONS 0
@@ -15,8 +18,35 @@ namespace uba
 {
 	class Logger;
 	class Trace;
+	class SharedMemoryAllocator;
 	struct BinaryWriter;
 	struct FileMappingBackend;
+
+	////////////////////////////////////////////////////////////////////////////////////////////////////
+
+	struct SharedMemoryBuffer
+	{
+		SharedMemoryBuffer() = default;
+		~SharedMemoryBuffer();
+		SharedMemoryBuffer(const SharedMemoryBuffer&) = delete;
+		SharedMemoryBuffer& operator=(const SharedMemoryBuffer&) = delete;
+		SharedMemoryBuffer(SharedMemoryBuffer&& other) noexcept;
+		SharedMemoryBuffer& operator=(SharedMemoryBuffer&& other) noexcept;
+
+		struct Slice { const u8* data; u64 size; };
+		const u8* GetMemory(u64 offset, u64 size) const;
+		bool ReadMemory(void* destination, u64 offset, u64 size) const;
+		void Reset();
+		Vector<Slice> slices;
+		u64 size = 0;
+
+	private:
+		friend class SharedMemoryAllocator;
+		SharedMemoryAllocator* m_allocator = nullptr;
+		SharedMemoryHandle m_handle;
+		u8* m_mappedMemory = nullptr; // Set when buffer is backed by an external mapping and needs to be unmapped
+		u64 m_mappedSize = 0;
+	};
 
 	////////////////////////////////////////////////////////////////////////////////////////////////////
 
@@ -51,6 +81,8 @@ namespace uba
 		FileMappingBackend& GetFileMappingBackend();
 
 		void WriteViewSlices(BinaryWriter& out, SharedMemoryHandle handle, u64 offset = 0, u64 size = ~0llu);
+		bool GetMemoryBuffer(SharedMemoryBuffer& out, SharedMemoryHandle handle, u64 offset = 0, u64 size = ~0llu);
+		bool WriteMemory(SharedMemoryHandle handle, const void* source, u64 size, u64 offset = 0);
 		bool MapView(SharedMemoryView& view, SharedMemoryHandle handle, const tchar* hint, SharedMemoryMapType mapType = SharedMemoryMapType_ReadOnly, u64 offset = 0, u64 size = ~0llu);
 
 
@@ -64,11 +96,14 @@ namespace uba
 		~SharedMemoryAllocator();
 
 		// This is really ugly. But very contained for virtual file mappings
-		SharedMemoryHandle RegisterExternalMapping(FileMappingHandle file);
+		// takeOwnership makes CloseHandle close the file mapping once it is no longer referenced
+		SharedMemoryHandle RegisterExternalMapping(FileMappingHandle file, bool takeOwnership = false);
 		bool IsExternalMapping(SharedMemoryHandle handle);
+		bool GetExternalMapping(FileMappingHandle& out, SharedMemoryHandle handle);
 		void UnmapExternalMapping(SharedMemoryHandle handle, u8* memory, u64 size);
 
 	private:
+		friend struct SharedMemoryBuffer;
 		struct InternalHandle;
 		struct Slice;
 
@@ -76,7 +111,7 @@ namespace uba
 		void ReleaseHandle(SharedMemoryHandle h);
 		void ExtendHandle(InternalHandle& handle, u64 size, const tchar* hint, bool zeroMemory);
 		void ClearHandle(InternalHandle& handle);
-		Slice AllocateNoLock(u64 desiredSize);
+		Slice AllocateNoLock(u64 desiredSize, u64 preferredOffset, bool allowSmaller, const tchar* hint);
 		void FreeNoLock(Slice slice);
 
 		Logger& m_logger;
@@ -103,6 +138,10 @@ namespace uba
 
 		InternalHandle* m_priorityHandles[8];
 		Atomic<u32> m_priorityHandleCounter = 0;
+
+		struct ExternalMapping { FileMappingHandle file; u32 refCount; bool owned; };
+		Futex m_externalMappingsLock;
+		UnorderedMap<u64, ExternalMapping> m_externalMappings; // Key is SharedMemoryHandle internal value
 
 		SharedMemoryAllocator(const SharedMemoryAllocator&) = delete;
 		SharedMemoryAllocator& operator=(const SharedMemoryAllocator&) = delete;

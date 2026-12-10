@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 	ShadowRendering.cpp: Shadow rendering implementation
@@ -14,6 +15,7 @@
 #include "ClearQuad.h"
 #include "HairStrands/HairStrandsRendering.h"
 #include "VirtualShadowMaps/VirtualShadowMapProjection.h"
+#include "Shadows/CSMSceneExtension.h"
 #include "Shadows/ShadowSceneRenderer.h"
 #include "Shadows/ScreenSpaceShadows.h"
 #include "Shadows/FirstPersonSelfShadow.h"
@@ -1430,13 +1432,15 @@ void FProjectedShadowInfo::RenderProjection(
 
 	const FInstanceCullingDrawParams& InstanceCullingDrawParams = PassParameters->InstanceCullingDrawParams;
 
+	const uint32 ShadowQuality = GetShadowQuality();
+
 	GraphBuilder.AddPass(
 		RDG_EVENT_NAME("ShadowProjection %s", *EventName),
 		PassParameters,
 		ERDGPassFlags::Raster | PassFlags,
-		[this, SceneRender, View, ViewIndex, LightSceneProxy, bProjectingForForwardShading, &InstanceCullingDrawParams, bSubPixelShadow, PassParameters](FRDGAsyncTask, FRHICommandList& RHICmdList)
+		[this, SceneRender, View, ViewIndex, LightSceneProxy, bProjectingForForwardShading, ShadowQuality, &InstanceCullingDrawParams, bSubPixelShadow, PassParameters](FRDGAsyncTask, FRHICommandList& RHICmdList)
 	{
-		RenderProjectionInternal(RHICmdList, ViewIndex, View, LightSceneProxy, SceneRender, bProjectingForForwardShading, false, InstanceCullingDrawParams, bSubPixelShadow && PassParameters->HairStrands ? PassParameters->HairStrands.GetUniformBuffer()->GetRHI() : nullptr);
+		RenderProjectionInternal(RHICmdList, ViewIndex, View, LightSceneProxy, SceneRender, bProjectingForForwardShading, false, ShadowQuality, InstanceCullingDrawParams, bSubPixelShadow && PassParameters->HairStrands ? PassParameters->HairStrands.GetUniformBuffer()->GetRHI() : nullptr);
 	});
 }
 
@@ -1448,7 +1452,8 @@ void FProjectedShadowInfo::RenderProjectionInternal(
 	const FSceneRenderer* SceneRender,
 	bool bProjectingForForwardShading,
 	bool bMobileModulatedProjections,
-	const FInstanceCullingDrawParams& InstanceCullingDrawParams, 
+	uint32 ShadowQuality,
+	const FInstanceCullingDrawParams& InstanceCullingDrawParams,
 	FRHIUniformBuffer* HairStrandsUniformBuffer) const
 {
 	RHICmdList.SetViewport(View->ViewRect.Min.X, View->ViewRect.Min.Y, 0.0f, View->ViewRect.Max.X, View->ViewRect.Max.Y, 1.0f);
@@ -1532,12 +1537,29 @@ void FProjectedShadowInfo::RenderProjectionInternal(
 		}
 	}
 
-	GraphicsPSOInit.BlendState = GetBlendStateForProjection(bProjectingForForwardShading, bMobileModulatedProjections);
+	{
+		// When CSM depth reuse splits cascades into static and dynamic regions, the dynamic-only
+		// region must not use the fade plane blend mode. The fade plane blends between cascades
+		// using an overwrite mode, which would incorrectly discard the static region's contribution
+		// that was rendered into the same atlas from a previous frame.
+		const int32 CascadeMask = CVarCSMShadowDepthReuseDynamicCascadeMask.GetValueOnRenderThread();
+		bool bIsSplitDynamicCascade = (CVarCSMShadowDepthReuseSeparateDynamic.GetValueOnRenderThread() != 0)
+			&& bIsDynamicOnly
+			&& CSMShadowDepthReuseIndex >= 0
+			&& (CascadeMask == -1 || (CascadeMask & (1 << CascadeSettings.ShadowSplitIndex)));
+
+		GraphicsPSOInit.BlendState = FProjectedShadowInfo::GetBlendStateForProjection(
+			GetLightSceneInfo().GetDynamicShadowMapChannel(),
+			IsWholeSceneDirectionalShadow(),
+			CascadeSettings.FadePlaneLength > 0 && !bRayTracedDistanceField && !bIsSplitDynamicCascade,
+			bProjectingForForwardShading,
+			bMobileModulatedProjections);
+	}
 
 	GraphicsPSOInit.PrimitiveType = IsWholeSceneDirectionalShadow() ? PT_TriangleStrip : PT_TriangleList;
 
 	{
-		uint32 LocalQuality = GetShadowQuality();
+		uint32 LocalQuality = ShadowQuality;
 
 		if (LocalQuality > 1)
 		{
@@ -1627,7 +1649,7 @@ void FProjectedShadowInfo::RenderMobileModulatedShadowProjection(
 
 	// GPUCULL_TODO, mobile modulated shadow is inside the mobile render pass, probably couldn't work with the GPUCull.
 	FInstanceCullingDrawParams InstanceCullingDrawParams;
-	RenderProjectionInternal(RHICmdList, ViewIndex, View, LightSceneProxy, SceneRender, bProjectingForForwardShading, bMobileModulatedProjections, InstanceCullingDrawParams, nullptr);
+	RenderProjectionInternal(RHICmdList, ViewIndex, View, LightSceneProxy, SceneRender, bProjectingForForwardShading, bMobileModulatedProjections, GetShadowQuality(), InstanceCullingDrawParams, nullptr);
 }
 
 template <uint32 Quality, bool bUseTransmission, bool bUseSubPixel>
@@ -1683,11 +1705,13 @@ void FProjectedShadowInfo::RenderOnePassPointLightProjection(
 		PassParameters->ShadowTexture1 = GraphBuilder.RegisterExternalTexture(RenderTargets.ColorTargets[1]);
 	}
 
+	const uint32 ShadowQuality = GetShadowQuality();
+
 	GraphBuilder.AddPass(
 		RDG_EVENT_NAME("OnePassPointLightProjection"),
 		PassParameters,
 		ERDGPassFlags::Raster | PassFlags,
-		[this, &View, LightBounds, bProjectingForForwardShading, bCameraInsideLightGeometry, bUseTransmission, ViewIndex, LightSceneProxy, bSubPixelShadow, PassParameters](FRDGAsyncTask, FRHICommandList& RHICmdList)
+		[this, &View, LightBounds, bProjectingForForwardShading, bCameraInsideLightGeometry, bUseTransmission, ViewIndex, LightSceneProxy, bSubPixelShadow, ShadowQuality, PassParameters](FRDGAsyncTask, FRHICommandList& RHICmdList)
 	{
 		RHICmdList.SetViewport(View.ViewRect.Min.X, View.ViewRect.Min.Y, 0.0f, View.ViewRect.Max.X, View.ViewRect.Max.Y, 1.0f);
 		LightSceneProxy->SetScissorRect(RHICmdList, View, View.ViewRect);
@@ -1710,7 +1734,7 @@ void FProjectedShadowInfo::RenderOnePassPointLightProjection(
 			GraphicsPSOInit.RasterizerState = View.bReverseCulling ? TStaticRasterizerState<FM_Solid, CM_CCW>::GetRHI() : TStaticRasterizerState<FM_Solid, CM_CW>::GetRHI();
 		}
 
-		const uint32 LocalQuality = GetShadowQuality();
+		const uint32 LocalQuality = ShadowQuality;
 
 		if (LocalQuality > 1)
 		{
@@ -2107,6 +2131,14 @@ bool FProjectedShadowInfo::IsWholeSceneDirectionalShadow() const
 
 bool FProjectedShadowInfo::IsWholeScenePointLightShadow() const
 {
+	// UE59 web: a face of the WebGPU cube-face fallback (a point or rect light shadow that is neither one-pass, distance-field
+	// nor virtual) is a perspective shadow: it takes the spot-light paths (depth bias, frustum stencil, occlusion query)
+	if (bWholeSceneShadow && !bOnePassPointLightShadow && !bRayTracedDistanceField && !bVSM
+		&& IsWebGPUSM5ShaderPlatform(LightSceneInfo->Scene->GetShaderPlatform()))
+	{
+		return false;
+	}
+
 	return bWholeSceneShadow && (LightSceneInfo->Proxy->GetLightType() == LightType_Point || LightSceneInfo->Proxy->GetLightType() == LightType_Rect);
 }
 
@@ -2262,8 +2294,8 @@ void FSceneRenderer::RenderShadowProjections(
 void FSceneRenderer::RenderShadowProjections(
 	FRDGBuilder& GraphBuilder,
 	const FMinimalSceneTextures& SceneTextures,
-	FRDGTextureRef ScreenShadowMaskTexture,
-	FRDGTextureRef ScreenShadowMaskSubPixelTexture,
+	FShadowMaskTexture& ScreenShadowMask,
+	FShadowMaskTexture& ScreenShadowMaskSubPixel,
 	const FLightSceneInfo* LightSceneInfo,
 	bool bProjectingForForwardShading)
 {
@@ -2296,7 +2328,7 @@ void FSceneRenderer::RenderShadowProjections(
 
 	if (NormalShadows.Num() > 0)
 	{
-		const auto RenderNormalShadows = [&](FRDGTextureRef OutputTexture, bool bSubPixel)
+		const auto RenderNormalShadows = [&](FShadowMaskTexture& OutputTexture, bool bSubPixel)
 		{
 			FString LightNameWithLevel;
 			GetLightNameForDrawEvent(LightSceneProxy, LightNameWithLevel);
@@ -2304,7 +2336,7 @@ void FSceneRenderer::RenderShadowProjections(
 
 			FSceneRenderer::RenderShadowProjections(
 				GraphBuilder,
-				OutputTexture,
+				OutputTexture.Get(/*bForWrite*/ true),
 				SceneTextures,
 				LightSceneProxy,
 				NormalShadows,
@@ -2312,20 +2344,20 @@ void FSceneRenderer::RenderShadowProjections(
 				bProjectingForForwardShading);
 		};
 
-		if (ScreenShadowMaskTexture)
+		if (!ScreenShadowMask.IsNull())
 		{
 			RDG_EVENT_SCOPE(GraphBuilder, "Shadows");
-			RenderNormalShadows(ScreenShadowMaskTexture, false);
+			RenderNormalShadows(ScreenShadowMask, false);
 		}
 
-		if (ScreenShadowMaskSubPixelTexture)
+		if (!ScreenShadowMaskSubPixel.IsNull())
 		{
 			RDG_EVENT_SCOPE(GraphBuilder, "SubPixelShadows");
-			RenderNormalShadows(ScreenShadowMaskSubPixelTexture, true);
+			RenderNormalShadows(ScreenShadowMaskSubPixel, true);
 		}
 	}
 
-	if (ScreenShadowMaskTexture && DistanceFieldShadows.Num() > 0)
+	if (!ScreenShadowMask.IsNull() && DistanceFieldShadows.Num() > 0)
 	{
 		RDG_EVENT_SCOPE_STAT(GraphBuilder, DistanceFieldShadows, "DistanceFieldShadows");
 
@@ -2353,7 +2385,7 @@ void FSceneRenderer::RenderShadowProjections(
 						ProjectedShadowInfo->RenderRayTracedDistanceFieldProjection(
 							GraphBuilder,
 							SceneTextures,
-							ScreenShadowMaskTexture,
+							ScreenShadowMask.Get(/*bForWrite*/ true),
 							View,
 							ViewIndex,
 							ScissorRect,
@@ -2415,12 +2447,16 @@ void FDeferredShadingSceneRenderer::CollectLightForTranslucencyLightingVolumeInj
 	{
 		const FVisibleLightInfo& VisibleLightInfo = VisibleLightInfos[LightSceneInfo->Id];
 		const TArray<FProjectedShadowInfo*, SceneRenderingAllocator>& ShadowMaps = VisibleLightInfo.ShadowsToProject;
+		// UE59 web: a point or rect light's per-face 2D shadows (WebGPU SM5: CubeFaceShadowIndex) are injected once, with the first
+		// face; the injection samples every face of the light
+		bool bInjectedCubeFaceShadows = false;
 		for (int32 ShadowIndex = 0; ShadowIndex < ShadowMaps.Num(); ShadowIndex++)
 		{
 			const FProjectedShadowInfo* ProjectedShadowInfo = ShadowMaps[ShadowIndex];
 
 			if (ProjectedShadowInfo->bAllocated
 				&& ProjectedShadowInfo->bWholeSceneShadow
+				&& !(bInjectedCubeFaceShadows && ProjectedShadowInfo->CubeFaceShadowIndex >= 0)
 				// Not supported on translucency yet
 				&& !ProjectedShadowInfo->bRayTracedDistanceField
 				// Don't inject shadowed lighting with whole scene shadows used for previewing a light with static shadows,
@@ -2444,6 +2480,7 @@ void FDeferredShadingSceneRenderer::CollectLightForTranslucencyLightingVolumeInj
 						}
 					}
 				}
+				bInjectedCubeFaceShadows = bInjectedCubeFaceShadows || ProjectedShadowInfo->CubeFaceShadowIndex >= 0;
 			}
 		}
 	}
@@ -2469,8 +2506,8 @@ void FDeferredShadingSceneRenderer::RenderDeferredShadowProjections(
 	FRDGBuilder& GraphBuilder,
 	const FMinimalSceneTextures& SceneTextures,
 	const FLightSceneInfo* LightSceneInfo,
-	FRDGTextureRef ScreenShadowMaskTexture,
-	FRDGTextureRef ScreenShadowMaskSubPixelTexture)
+	FShadowMaskTexture& ScreenShadowMaskTexture,
+	FShadowMaskTexture& ScreenShadowMaskSubPixelTexture)
 {
 	CheckShadowDepthRenderCompleted();
 
@@ -2479,12 +2516,13 @@ void FDeferredShadingSceneRenderer::RenderDeferredShadowProjections(
 	RDG_EVENT_SCOPE_STAT(GraphBuilder, ShadowProjection, "ShadowProjectionOnOpaque");
 
 	const bool bProjectingForForwardShading = false;
-	const bool bIsGBufferInput = ScreenShadowMaskTexture != nullptr;
-	const bool bIsHairInput = ScreenShadowMaskSubPixelTexture != nullptr;
+	const bool bIsGBufferInput = !ScreenShadowMaskTexture.IsNull();
+	const bool bIsHairInput = !ScreenShadowMaskSubPixelTexture.IsNull();
 
 	if (bIsGBufferInput)
 	{
-		RenderShadowProjections(GraphBuilder, SceneTextures, ScreenShadowMaskTexture, nullptr, LightSceneInfo, bProjectingForForwardShading);
+		RenderShadowProjections(GraphBuilder, SceneTextures, ScreenShadowMaskTexture, ScreenShadowMaskSubPixelTexture, LightSceneInfo, bProjectingForForwardShading);
+
 		GetSceneExtensionsRenderers().GetRenderer<FShadowSceneRenderer>().ApplyVirtualShadowMapProjectionForLight(GraphBuilder, SceneTextures, LightSceneInfo, EVirtualShadowMapProjectionInputType::GBuffer, ScreenShadowMaskTexture);
 
 		const FVisibleLightInfo& VisibleLightInfo = VisibleLightInfos[LightSceneInfo->Id];
@@ -2501,13 +2539,14 @@ void FDeferredShadingSceneRenderer::RenderDeferredShadowProjections(
 			}
 			if (bNeedHairShadowMaskPass)
 			{
-				RenderHairStrandsShadowMask(GraphBuilder, Views, LightSceneInfo, VisibleLightInfos, false /*bForward*/, ScreenShadowMaskTexture);
+				RenderHairStrandsShadowMask(GraphBuilder, Views, LightSceneInfo, VisibleLightInfos, false /*bForward*/, ScreenShadowMaskTexture.Get(/*bForWrite*/ true));
 			}
 		}
 	}
 	else if (bIsHairInput)
 	{
-		RenderShadowProjections(GraphBuilder, SceneTextures, nullptr, ScreenShadowMaskSubPixelTexture, LightSceneInfo, bProjectingForForwardShading);
+		RenderShadowProjections(GraphBuilder, SceneTextures, ScreenShadowMaskTexture, ScreenShadowMaskSubPixelTexture, LightSceneInfo, bProjectingForForwardShading);
+
 		GetSceneExtensionsRenderers().GetRenderer<FShadowSceneRenderer>().ApplyVirtualShadowMapProjectionForLight(GraphBuilder, SceneTextures, LightSceneInfo, EVirtualShadowMapProjectionInputType::HairStrands, ScreenShadowMaskSubPixelTexture);
 	}
 }
@@ -2627,7 +2666,10 @@ FRDGTextureRef FMobileSceneRenderer::RenderMobileShadowProjections(FRDGBuilder& 
 	FRDGTextureRef ScreenShadowMaskTexture = GraphBuilder.CreateTexture(TargetDesc, TEXT("ScreenSpaceShadowMaskTextureMobile"));
 
 	ScreenShadowMaskTexture->EncloseVisualizeExtent(FamilySize);
-	
+
+	FShadowMaskTexture ShadowMask {ScreenShadowMaskTexture};
+	FShadowMaskTexture SubPixelShadowMask {};
+
 	const FMinimalSceneTextures& SceneTextures = GetActiveSceneTextures();
 	for (const FLightSceneInfoCompact& LightSceneInfoCompact : Scene->Lights)
 	{
@@ -2642,12 +2684,12 @@ FRDGTextureRef FMobileSceneRenderer::RenderMobileShadowProjections(FRDGBuilder& 
 		if (LightSceneProxy->GetLightType() == LightType_Directional || LightSceneProxy->GetLightType() == LightType_Point || !IsMobileDeferredShadingEnabled(ShaderPlatform))
 		{
 			RenderShadowProjections(GraphBuilder, SceneTextures,
-				ScreenShadowMaskTexture,
-				nullptr,
+				ShadowMask,
+				SubPixelShadowMask,
 				LightSceneInfo,
 				bProjectingForForwardShading);
 		}
-		RenderCapsuleDirectShadows(GraphBuilder, *LightSceneInfo, ScreenShadowMaskTexture, VisibleLightInfo.CapsuleShadowsToProject, bProjectingForForwardShading);
+		RenderCapsuleDirectShadows(GraphBuilder, *LightSceneInfo, ShadowMask, VisibleLightInfo.CapsuleShadowsToProject, bProjectingForForwardShading);
 	}
 
 	return ScreenShadowMaskTexture;

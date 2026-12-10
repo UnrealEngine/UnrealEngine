@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -29,6 +30,7 @@ class FNiagaraCompileRequestDataBase;
 class FNiagaraCompileRequestDuplicateDataBase;
 class UNiagaraConvertInPlaceUtilityBase;
 class UHierarchyRoot;
+struct FShaderCompilerError;
 
 #define NIAGARA_INVALID_MEMORY (0xBA)
 
@@ -972,7 +974,7 @@ public:
 
 	NIAGARA_API static const FName NiagaraCustomVersionTagName;
 
-	NIAGARA_API void ComputeVMCompilationId(FNiagaraVMExecutableDataId& Id, const FGuid& VersionGuid, FNiagaraScriptHashCollector* HashCollector = nullptr) const;
+	NIAGARA_API void ComputeVMCompilationId(FNiagaraVMExecutableDataId& Id, const FGuid& VersionGuid, const ITargetPlatform* TargetPlatform, FNiagaraScriptHashCollector* HashCollector = nullptr) const;
 #endif
 
 	const FNiagaraVMExecutableDataId& GetComputedVMCompilationId() const
@@ -1090,7 +1092,7 @@ public:
 	virtual void PostEditUndo();
 #endif
 	virtual void GetAssetRegistryTags(FAssetRegistryTagsContext Context) const override;
-	UE_DEPRECATED(5.4, "Implement the version that takes FAssetRegistryTagsContext instead.")
+	UE_DEPRECATED_OVERRIDE(5.4, "Implement the version that takes FAssetRegistryTagsContext instead.")
 	virtual void GetAssetRegistryTags(TArray<FAssetRegistryTag>& OutTags) const override;
 
 	virtual bool IsEditorOnly() const override;

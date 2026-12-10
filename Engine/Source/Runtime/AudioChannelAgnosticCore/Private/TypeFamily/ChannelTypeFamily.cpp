@@ -1,4 +1,5 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "TypeFamily/ChannelTypeFamily.h"
 
@@ -77,6 +78,13 @@ namespace Audio
 			if (TSharedRef<const FChannelTypeFamily>* Found = Types.Find(InUniqueName))
 			{
 				const TSharedPtr<const FChannelTypeFamily> Removed(*Found);
+
+				// Clear the parent's DefaultChild back-pointer before removing, so re-registering a
+				// default child later doesn't trip the ctor's check(DefaultChild == nullptr). Done
+				// while Removed (and, for cascaded children below, this frame's Removed) keeps the
+				// parent alive, so there's no use-after-free during the recursive child unregister.
+				Removed->DetachFromParentDefault();
+
 				Types.Remove(InUniqueName);
 				TSet<FName> Dependencies;
 				for (auto i : Types)
@@ -212,8 +220,25 @@ namespace Audio
 		if (bIsParentsDefault)
 		{
 			check(InParentType);
-			check(InParentType->DefaultChild == nullptr); 
+			check(InParentType->DefaultChild == nullptr);
 			InParentType->DefaultChild = this;
+		}
+	}
+
+	void FChannelTypeFamily::DetachFromParentDefault() const
+	{
+		if (bIsParentsDefault)
+		{
+			if (const FChannelTypeFamily* ParentChannel = static_cast<const FChannelTypeFamily*>(GetParent()))
+			{
+				// Parents are always FChannelTypeFamily. Clearing the parent's back-pointer (not
+				// mutating this) so a default child can be re-registered after unregister.
+				FChannelTypeFamily* MutableParent = const_cast<FChannelTypeFamily*>(ParentChannel);
+				if (MutableParent->DefaultChild == this)
+				{
+					MutableParent->DefaultChild = nullptr;
+				}
+			}
 		}
 	}
 

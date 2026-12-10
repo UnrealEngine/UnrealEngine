@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "IOS/IOSInputInterface.h"
 #include "IOS/IOSAppDelegate.h"
@@ -429,6 +430,16 @@ void FIOSInputInterface::SetMessageHandler(const TSharedRef<FGenericApplicationM
 	FAppleControllerInterface::SetMessageHandler(InMessageHandler);
 	KeyboardController->SetMessageHandler(InMessageHandler);
 	MouseController->SetMessageHandler(InMessageHandler);
+}
+
+TArray<TSharedPtr<IInputDevice>> FIOSInputInterface::GetAllInputDevices() const
+{
+	// The array lives on FIOSApplication; reach it via the IOSAppDelegate's cached pointer.
+	if (FIOSApplication* App = [IOSAppDelegate GetDelegate].IOSApplication)
+	{
+		return App->GetExternalInputDevices();
+	}
+	return {};
 }
 
 void FIOSInputInterface::QueueTouchInput(const TArray<TouchInput>& InTouchEvents)

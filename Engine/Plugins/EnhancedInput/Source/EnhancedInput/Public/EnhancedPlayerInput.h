@@ -1,9 +1,11 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
 #include "GameFramework/PlayerInput.h"
 #include "InputAction.h"
+#include "UObject/ObjectKey.h"
 #include "GameplayTagContainer.h"
 #include "NativeGameplayTags.h"
 
@@ -101,11 +103,48 @@ class UEnhancedPlayerInput : public UPlayerInput
 
 public:
 
+	/** Used to keep track of Input Actions that have UInputTriggerChordAction triggers on them. */
+	struct FDependentChordTracker
+	{
+		/** The Input Action that has the UInputTriggerChordAction on it (the chorded action). */
+		TObjectPtr<const UInputAction> SourceAction;
+
+		/** The action that is referenced by the SourceAction's Chord trigger (the chording action). */
+		TObjectPtr<const UInputAction> DependantAction;
+	};
+
 	UE_API UEnhancedPlayerInput();
 
 	//~ Begin UPlayerInput interface
 	UE_API virtual void FlushPressedKeys() override;
 	//~ End UPlayerInput interface
+
+	/**
+	 * Reorder the given UnorderedMappings such that chording mappings > chorded mappings > everything else,
+	 * so that mappings within a single Input Mapping Context are evaluated in the correct order to support chording.
+	 * Populates OutDependentChordActions for use during post-tick chord-suppression of chording-action delegates.
+	 *
+	 * Called once per Input Mapping Context during RebuildControlMappings. Override to customize per-IMC mapping order.
+	 *
+	 * Note: This handles ordering WITHIN a single IMC. Cross-IMC chord ordering is handled by FinalizeMappingOrder
+	 * once all IMCs have been processed.
+	 */
+	UE_API virtual TArray<FEnhancedActionKeyMapping> ReorderMappings(
+		const TArray<FEnhancedActionKeyMapping>& UnorderedMappings,
+		TArray<FDependentChordTracker>& OUT OutDependentChordActions);
+
+	/**
+	 * Called once after all Input Mapping Contexts have been processed and chord blockers injected.
+	 * Override to apply final cross-IMC ordering of EnhancedActionMappings.
+	 *
+	 * Default implementation topologically sorts EnhancedActionMappings using the chord-dependency graph
+	 * in DependentChordActions so that every mapping whose action is read by a UInputTriggerChordAction is
+	 * evaluated before every mapping whose chord trigger reads it. This handles both cross-IMC chords (chord
+	 * trigger and its referenced action in different IMCs) and transitive chains (action C chords on action
+	 * B which chords on action A) in a single pass. Mappings not involved in any chord relationship sort to
+	 * the back; StableSort preserves IMC priority order where the chord constraint doesn't override it.
+	 */
+	UE_API virtual void FinalizeMappingOrder();
 
 	/**
 	* Returns the action instance data for the given input action if there is any. Returns nullptr if the action is not available.
@@ -144,6 +183,43 @@ public:
 	 * which may be useful for systems which want to query specific data about the current trigger states of specific mappings.
 	 */
 	UE_API TConstArrayView<const FEnhancedActionKeyMapping> GetEnhancedActionMappingsView() const;
+
+	/**
+	 * Returns true if ANY mapping for the given key is currently marked as ignored.
+	 * Prefer the (Key, Action) overload when checking a specific mapping during evaluation.
+	 */
+	UE_API bool IsKeyIgnored(const FKey& Key) const;
+
+	/**
+	 * Returns true if the given key is currently marked as ignored for the specified Action. That
+	 * specific mapping will be skipped in PrepareInputDelegatesForEvaluation until the key is
+	 * physically released and re-pressed (which removes it from the ignored set).
+	 *
+	 * Ignored state is tracked per (Key, Action) rather than per key so that suppressing a newly
+	 * added held mapping does not collaterally suppress an unrelated mapping that shares the key
+	 * (for example, a second action bound to the same key by a different mapping context).
+	 */
+	UE_API bool IsKeyIgnored(const FKey& Key, const UInputAction* Action) const;
+
+	/**
+	 * Mark a specific (Key, Action) mapping as ignored. That mapping will be skipped on subsequent
+	 * evaluations until either the key is released (InputKey IE_Released) or
+	 * PrepareInputDelegatesForEvaluation observes the key is no longer held — both clear the entry.
+	 *
+	 * This is typically driven internally by FlushPressedKeys and the mapping rebuild path; exposed
+	 * publicly so game code can suppress a specific mapping (for example, after a UI takeover that
+	 * should not honor whatever is currently being held).
+	 */
+	UE_API void AddIgnoredKey(const FKey& Key, const UInputAction* Action);
+
+	/**
+	 * Remove the ignored marker for a key, clearing it for every action mapped to that key. Mappings
+	 * will resume processing this key on the next evaluation. No-op if the key was not in the ignored
+	 * set. Called on physical release, where every mapping of the key should resume together.
+	 *
+	 * @return true if the key was in the ignored set and was removed; false if it was not present.
+	 */
+	UE_API bool RemoveIgnoredKey(const FKey& Key);
 	
 protected:
 
@@ -252,6 +328,24 @@ private:
 	UPROPERTY(Transient)
 	TArray<FEnhancedActionKeyMapping> EnhancedActionMappings;
 
+protected:
+
+	/**
+	 * Source of truth for mappings that should currently be ignored by Enhanced Input: keyed by FKey
+	 * with the set of Actions whose mapping for that key is suppressed. A mapping is skipped during
+	 * evaluation only when its specific (Key, Action) pair is present, so suppressing a newly added
+	 * held mapping never collaterally suppresses a sibling mapping that shares the key (e.g. a second
+	 * action bound to the same key by another mapping context). Entries are cleared when the key is
+	 * released or observed no longer held. Persistent across mapping rebuilds — the ignored state is
+	 * independent of which mappings happen to be registered at any given moment.
+	 *
+	 * Actions are stored as FObjectKey (a GC-safe weak identity used only for set membership, never
+	 * dereferenced). Access via IsKeyIgnored / AddIgnoredKey / RemoveIgnoredKey. Replaces the
+	 * per-mapping FEnhancedActionKeyMapping::bShouldBeIgnored field, which is now deprecated.
+	 */
+	TMap<FKey, TSet<FObjectKey>> KeysWithIgnoredMappings;
+
+private:
 	/**
 	 * The current input mode that is active on this player. If Input Mapping contexts have requirements
 	 * which this container does not meet, then their mappings will not be applied.
@@ -286,19 +380,9 @@ private:
 	UPROPERTY(Transient)
 	TSet<TObjectPtr<const UInputAction>> LastInjectedActions;
 
-	/** Used to keep track of Input Actions that have UInputTriggerChordAction triggers on them */
-	struct FDependentChordTracker
-	{
-		/** The Input Action that has the UInputTriggerChordAction on it */
-		TObjectPtr<const UInputAction> SourceAction;
-		
-		/** The action that is referenced by the SourceAction's Chord trigger */
-		TObjectPtr<const UInputAction> DependantAction;
-	};
-	
 	/**
 	 * Array of all dependant Input Action's with Chord triggers on them.
-	 * Populated by IEnhancedInputSubsystemInterface::ReorderMappings
+	 * Populated by UEnhancedPlayerInput::ReorderMappings during RebuildControlMappings.
 	 */
 	TArray<FDependentChordTracker> DependentChordActions;
 

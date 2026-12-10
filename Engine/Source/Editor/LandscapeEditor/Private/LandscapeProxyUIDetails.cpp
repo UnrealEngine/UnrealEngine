@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "LandscapeProxyUIDetails.h"
 
@@ -577,7 +578,7 @@ static void GetMissingRuntimeVirtualTextureVolumes(ALandscape* InLandscapeActor,
 	}
 
 	TArray<URuntimeVirtualTexture*> FoundVolumes;
-	for (TObjectIterator<URuntimeVirtualTextureComponent> It(RF_ClassDefaultObject, false, EInternalObjectFlags::Garbage); It; ++It)
+	for (TObjectIterator<URuntimeVirtualTextureComponent> It(RF_ClassDefaultObject, EInternalObjectFlags::Garbage, EObjectIteratorFlags::ExactClass); It; ++It)
 	{
 		if (It->GetWorld() == World)
 		{

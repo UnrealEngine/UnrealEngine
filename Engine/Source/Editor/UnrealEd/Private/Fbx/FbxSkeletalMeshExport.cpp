@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 	Implementation of Skeletal Mesh export related functionality from FbxExporter
@@ -7,7 +8,6 @@
 #include "CoreMinimal.h"
 #include "Animation/Skeleton.h"
 #include "BoneWeights.h"
-#include "GPUSkinPublicDefs.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Engine/SkeletalMesh.h"
 #include "Engine/SkinnedAssetCommon.h"
@@ -19,11 +19,32 @@
 #include "UObject/MetaData.h"
 
 #include "FbxMaterialExportUtilities.h"
+#include "SkeletalMeshAttributes.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogFbxSkeletalMeshExport, Log, All);
 
 namespace UnFbx
 {
+
+bool FFbxExporter::GetMeshDescriptionForLOD(const USkeletalMesh* InSkeletalmesh, const int32 InLODIndex, FMeshDescription& OutMeshDescription)
+	{
+		if (InLODIndex < 0 || InLODIndex >= InSkeletalmesh->GetNumSourceModels())
+		{
+			return false;
+		}
+	
+		if (InSkeletalmesh->HasMeshDescription(InLODIndex))
+		{
+			InSkeletalmesh->CloneMeshDescription(InLODIndex, OutMeshDescription);
+		}
+		else if (InSkeletalmesh->GetImportedModel()->LODModels.IsValidIndex(InLODIndex) )
+		{
+			InSkeletalmesh->GetImportedModel()->LODModels[InLODIndex].GetMeshDescription(InSkeletalmesh, InLODIndex, OutMeshDescription);
+		}
+				
+		return OutMeshDescription.Vertices().Num() != 0;
+	};
+
 
 /**
  * Adds FBX skeleton nodes to the FbxScene based on the skeleton in the given USkeletalMesh, and fills
@@ -106,229 +127,281 @@ void FFbxExporter::GetSkeleton(FbxNode* RootNode, TArray<FbxNode*>& BoneNodes)
 	}
 }
 
-/**
- * Adds an Fbx Mesh to the FBX scene based on the data in the given FSkeletalMeshLODModel
- */
-FbxNode* FFbxExporter::CreateMesh(const USkeletalMesh* SkelMesh, const TCHAR* MeshName, int32 LODIndex, const UAnimSequence* AnimSeq /*= nullptr*/, const TArray<UMaterialInterface*>* OverrideMaterials /*= nullptr*/)
+namespace
 {
-	const FSkeletalMeshModel* SkelMeshResource = SkelMesh->GetImportedModel();
-	if (!SkelMeshResource->LODModels.IsValidIndex(LODIndex))
+
+template<typename FBX_T>
+struct FCompactingPerVertexInstanceConverter : TDefaultMapKeyFuncs<FBX_T, int32, false>
+{
+	FCompactingPerVertexInstanceConverter(const FMeshDescription& InMesh)
 	{
-		//Return an empty node
-		return FbxNode::Create(Scene, TCHAR_TO_UTF8(MeshName));
+		CompactingValueMap.Reserve(FMath::Max(1, InMesh.VertexInstances().Num() / 8));
 	}
-
-	const FSkeletalMeshLODModel& SourceModel = SkelMeshResource->LODModels[LODIndex];
-	const int32 VertexCount = SourceModel.GetNumNonClothingVertices();
-
-	// Verify the integrity of the mesh.
-	if (VertexCount == 0) return nullptr;
-
-	// Copy all the vertex data from the various chunks to a single buffer.
-	// Makes the rest of the code in this function cleaner and easier to maintain.  
-	TArray<FSoftSkinVertex> Vertices;
-	SourceModel.GetNonClothVertices(Vertices);
-	if (Vertices.Num() != VertexCount) return nullptr;
-
-	FbxMesh* Mesh = FbxMesh::Create(Scene, TCHAR_TO_UTF8(MeshName));
-
-	// Create and fill in the vertex position data source.
-	Mesh->InitControlPoints(VertexCount);
-	FbxVector4* ControlPoints = Mesh->GetControlPoints();
-	for (int32 VertIndex = 0; VertIndex < VertexCount; ++VertIndex)
+	void AddValueToLayer(FbxLayerElementTemplate<FBX_T>& InLayer, const FBX_T& InValue)
 	{
-		FVector Position			= (FVector)Vertices[VertIndex].Position;
-		ControlPoints[VertIndex]	= Converter.ConvertToFbxPos(Position);
-	}
-
-	// Create Layer 0 to hold the normals
-	FbxLayer* LayerZero = Mesh->GetLayer(0);
-	if (LayerZero == nullptr)
-	{
-		Mesh->CreateLayer();
-		LayerZero = Mesh->GetLayer(0);
-	}
-
-	// Create and fill in the per-face-vertex normal data source.
-	// We extract the Z-tangent and drop the X/Y-tangents which are also stored in the render mesh.
-	FbxLayerElementNormal* LayerElementNormal= FbxLayerElementNormal::Create(Mesh, "");
-
-	LayerElementNormal->SetMappingMode(FbxLayerElement::eByControlPoint);
-	// Set the normal values for every control point.
-	LayerElementNormal->SetReferenceMode(FbxLayerElement::eDirect);
-
-	for (int32 VertIndex = 0; VertIndex < VertexCount; ++VertIndex)
-	{
-		FVector Normal			= (FVector4)Vertices[VertIndex].TangentZ;
-		FbxVector4 FbxNormal	= Converter.ConvertToFbxPos(Normal);
-
-		LayerElementNormal->GetDirectArray().Add(FbxNormal);
-	}
-
-	LayerZero->SetNormals(LayerElementNormal);
-
-
-	// Create and fill in the per-face-vertex texture coordinate data source(s).
-	// Create UV for Diffuse channel.
-	const int32 TexCoordSourceCount = SourceModel.NumTexCoords;
-	TCHAR UVChannelName[32];
-	for (int32 TexCoordSourceIndex = 0; TexCoordSourceIndex < TexCoordSourceCount; ++TexCoordSourceIndex)
-	{
-		FbxLayer* Layer = Mesh->GetLayer(TexCoordSourceIndex);
-		if (Layer == nullptr)
+		if (const int32* IndexPtr = CompactingValueMap.Find(InValue))
 		{
-			Mesh->CreateLayer();
-			Layer = Mesh->GetLayer(TexCoordSourceIndex);
-		}
-
-		if (TexCoordSourceIndex == 1)
-		{
-			FCString::Sprintf(UVChannelName, TEXT("LightMapUV"));
+			InLayer.GetIndexArray().Add(*IndexPtr);
 		}
 		else
 		{
-			FCString::Sprintf(UVChannelName, TEXT("DiffuseUV"));
+			const int32 ValueIndex = InLayer.GetDirectArray().GetCount();
+			CompactingValueMap.Add(InValue, ValueIndex);
+				
+			InLayer.GetDirectArray().Add(InValue);
+			InLayer.GetIndexArray().Add(ValueIndex);
 		}
-
-		FbxLayerElementUV* UVDiffuseLayer = FbxLayerElementUV::Create(Mesh, TCHAR_TO_UTF8(UVChannelName));
-		UVDiffuseLayer->SetMappingMode(FbxLayerElement::eByControlPoint);
-		UVDiffuseLayer->SetReferenceMode(FbxLayerElement::eDirect);
-
-		// Create the texture coordinate data source.
-		for (int32 TexCoordIndex = 0; TexCoordIndex < VertexCount; ++TexCoordIndex)
-		{
-			const FVector2D& TexCoord = FVector2D(Vertices[TexCoordIndex].UVs[TexCoordSourceIndex]);
-			UVDiffuseLayer->GetDirectArray().Add(FbxVector2(TexCoord.X, -TexCoord.Y + 1.0));
-		}
-
-		Layer->SetUVs(UVDiffuseLayer, FbxLayerElement::eTextureDiffuse);
+	}
+	
+	static uint32 GetKeyHash(const FBX_T& InV)
+	{
+		return FCrc::TypeCrc32(InV);
 	}
 
-	FbxLayerElementMaterial* MatLayer = FbxLayerElementMaterial::Create(Mesh, "");
-	MatLayer->SetMappingMode(FbxLayerElement::eByPolygon);
-	MatLayer->SetReferenceMode(FbxLayerElement::eIndexToDirect);
-	LayerZero->SetMaterials(MatLayer);
+	
+private:
+	TMap<FBX_T, int32, FDefaultSetAllocator, FCompactingPerVertexInstanceConverter> CompactingValueMap;
+};
+
+}
 
 
-	// Create the per-material polygons sets.
-	int32 SectionCount = SourceModel.Sections.Num();
-	int32 ClothSectionVertexRemoveOffset = 0;
-	TArray<TPair<uint32, uint32>> VertexIndexOffsetPairArray{ TPair<uint32, uint32>(0,0) };
-	for (int32 SectionIndex = 0; SectionIndex < SectionCount; ++SectionIndex)
+/**
+ * Adds an Fbx Mesh to the FBX scene based on the data in the given FSkeletalMeshLODModel
+ */
+FbxNode* FFbxExporter::CreateMesh(
+	const USkeletalMesh* SkelMesh, 
+	const TCHAR* MeshName, 
+	int32 LODIndex,
+	const FMeshDescription& SourceMesh,
+	TArray<FVertexID>& OutVertexList,
+	const UAnimSequence* AnimSeq /*= nullptr*/, 
+	const TArray<UMaterialInterface*>* OverrideMaterials /*= nullptr*/
+	)
+{
+	FbxNode* MeshNode = FbxNode::Create(Scene, TCHAR_TO_UTF8(MeshName));
+	
+	FSkeletalMeshConstAttributes SourceMeshAttributes(SourceMesh);
+	
+	TVertexAttributesConstRef<FVector3f> VertexPositions = SourceMeshAttributes.GetVertexPositions();
+	TVertexInstanceAttributesConstRef<FVector3f> VertexInstanceNormals = SourceMeshAttributes.GetVertexInstanceNormals();
+	TVertexInstanceAttributesConstRef<FVector2f> VertexInstanceUVs = SourceMeshAttributes.GetVertexInstanceUVs();
+	TVertexInstanceAttributesConstRef<FVector4f> VertexInstanceColors = SourceMeshAttributes.GetVertexInstanceColors();
+	
+	TPolygonGroupAttributesConstRef<FName> PolygonGroupMaterialSlotNames = SourceMeshAttributes.GetPolygonGroupMaterialSlotNames();
+	
+	// Map the vertex indexes into the compact control point list in FBX. If cloth geometries are excluded from the export, then
+	// we will also exclude any vertices that are exclusive to the cloth sections.
+	//
+	TMap<FVertexID, int32> VertexToIndexMap;
+	VertexToIndexMap.Reserve(SourceMesh.Vertices().Num());
+	OutVertexList.Reset(SourceMesh.Vertices().Num());
+
+	// Gather which material sections represent cloth.
+	TSet<FName> ClothMaterialSlots;
+	
+	const TArray<FSkeletalMaterial>& SourceMaterials = SkelMesh->GetMaterials();
+	
+	if (!GetExportOptions()->bExportClothGeometry && SkelMesh->GetImportedModel()->LODModels.IsValidIndex(LODIndex)) 
 	{
-		const FSkelMeshSection& Section = SourceModel.Sections[SectionIndex];
-		if (Section.HasClothingData())
+		const FSkeletalMeshModel* SkelMeshResource = SkelMesh->GetImportedModel();
+		const FSkeletalMeshLODModel& SourceModel = SkelMeshResource->LODModels[LODIndex];
+		
+		for (const FSkelMeshSection& Section: SourceModel.Sections)
 		{
-			ClothSectionVertexRemoveOffset += Section.GetNumVertices();
-			VertexIndexOffsetPairArray.Emplace(Section.BaseVertexIndex, ClothSectionVertexRemoveOffset);
+			if (Section.HasClothingData() && SourceMaterials.IsValidIndex(Section.MaterialIndex))
+			{
+				// Any polygon with these sections will be omitted from the export.
+				ClothMaterialSlots.Add(SourceMaterials[Section.MaterialIndex].ImportedMaterialSlotName);
+			}
+		}
+		
+		// Loop over the polygons and collect the ones that belong to non-cloth sections. We first do
+		// just membership collection, and then we fill in the control vertex list in the order in 
+		// which they are stored in the source mesh.
+		TArray<FVertexID> PolygonVertexIDs;
+		for (FPolygonID PolygonID: SourceMesh.Polygons().GetElementIDs())
+		{
+			const FPolygonGroupID PolygonGroupID = SourceMesh.GetPolygonPolygonGroup(PolygonID);
+			const FName MaterialSlotName = PolygonGroupMaterialSlotNames.Get(PolygonGroupID);
+		
+			if (ClothMaterialSlots.Contains(MaterialSlotName))
+			{
+				continue;
+			}
+			
+			SourceMesh.GetPolygonPerimeterVertices(PolygonID, PolygonVertexIDs);
+			for (FVertexID VertexID: PolygonVertexIDs)
+			{
+				VertexToIndexMap.Add(VertexID, INDEX_NONE);
+			}
+		}
+		
+		for (FVertexID VertexID: SourceMesh.Vertices().GetElementIDs())
+		{
+			if (int32* Index = VertexToIndexMap.Find(VertexID))
+			{
+				*Index = OutVertexList.Num();
+				OutVertexList.Add(VertexID);
+			}
+		}
+	}
+	else
+	{
+		for (FVertexID VertexID: SourceMesh.Vertices().GetElementIDs())
+		{
+			VertexToIndexMap.Add(VertexID, OutVertexList.Num());
+			OutVertexList.Add(VertexID);
+		}
+	}
+	
+	// Create a reference map for all the defined materials. Any missing materials referenced by the mesh will be created as default
+	// materials as needed.
+	TMap<FName, int32> MaterialIndexMap;
+	int32 MaterialCount = 0;
+	for (int32 Index = 0; Index < SourceMaterials.Num(); Index++)
+	{
+		const FSkeletalMaterial& Material = SourceMaterials[Index];
+		const FName MaterialSlotName = Material.ImportedMaterialSlotName;
+		if (MaterialIndexMap.Contains(Material.ImportedMaterialSlotName))
+		{
+			UE_LOGF(LogFbx, Warning, "Material at index %d has a duplicate import slot name '%s' that was already used by material at index %d. Ignoring and using the first definition.", 
+				Index, *MaterialSlotName.ToUtf8String(), MaterialIndexMap[MaterialSlotName]);
 			continue;
 		}
-		int32 MatIndex = Section.MaterialIndex;
-
-		// Static meshes contain one triangle list per element.
-		int32 TriangleCount = Section.NumTriangles;
-
-		// Copy over the index buffer into the FBX polygons set.
-		for (int32 TriangleIndex = 0; TriangleIndex < TriangleCount; ++TriangleIndex)
+		
+		// Skip cloth materials
+		if (ClothMaterialSlots.Contains(MaterialSlotName))
 		{
-			Mesh->BeginPolygon(MatIndex);
-			for (int32 PointIndex = 0; PointIndex < 3; PointIndex++)
-			{
-				int32 VertexPositionIndex = SourceModel.IndexBuffer[Section.BaseIndex + ((TriangleIndex * 3) + PointIndex)] - ClothSectionVertexRemoveOffset;
-				check(VertexPositionIndex >= 0);
-				Mesh->AddPolygon(VertexPositionIndex);
-			}
-			Mesh->EndPolygon();
+			continue;
 		}
+		
+		MaterialIndexMap.Add(MaterialSlotName, MaterialCount++);
 	}
-
-	if (GetExportOptions()->VertexColor)
+	
+	FbxMesh* Mesh = FbxMesh::Create(Scene, TCHAR_TO_UTF8(MeshName));
+	
+	// 
+	Mesh->InitControlPoints(OutVertexList.Num());
+	FbxVector4* ControlPoints = Mesh->GetControlPoints();
+	int32 PointIndex = 0;
+	for (FVertexID VertexID: OutVertexList)
 	{
-		// Create and fill in the vertex color data source.
-		FbxLayerElementVertexColor* VertexColor = FbxLayerElementVertexColor::Create(Mesh, "");
-		VertexColor->SetMappingMode(FbxLayerElement::eByControlPoint);
-		VertexColor->SetReferenceMode(FbxLayerElement::eDirect);
-		FbxLayerElementArrayTemplate<FbxColor>& VertexColorArray = VertexColor->GetDirectArray();
-		LayerZero->SetVertexColors(VertexColor);
-
-		for (int32 VertIndex = 0; VertIndex < VertexCount; ++VertIndex)
-		{
-			FLinearColor VertColor = Vertices[VertIndex].Color.ReinterpretAsLinear();
-				VertexColorArray.Add(FbxColor(VertColor.R, VertColor.G, VertColor.B, VertColor.A));
-		}
+		ControlPoints[PointIndex++] = Converter.ConvertToFbxPos(VertexPositions[VertexID]);
+	}
+	
+	// Create a base layer to hold the normals, materials and vertex colors. 
+	// For UVs, the base layer is used, in addition to extra layers added for each
+	// subsequent UV space.
+	FbxLayer* BaseLayer = Mesh->GetLayer(0);
+	if (BaseLayer == nullptr)
+	{
+		Mesh->CreateLayer();
+		BaseLayer = Mesh->GetLayer(0);
 	}
 
+	FbxLayerElementMaterial* LayerElementMaterial = FbxLayerElementMaterial::Create(Mesh, "Materials");
+	LayerElementMaterial->SetMappingMode(FbxLayerElement::eByPolygon);
+	LayerElementMaterial->SetReferenceMode(FbxLayerElement::eIndexToDirect);
+	BaseLayer->SetMaterials(LayerElementMaterial);
+	
+	FbxLayerElementNormal* LayerElementNormal = nullptr;
+	FCompactingPerVertexInstanceConverter<FbxVector4> NormalCompactor(SourceMesh);
+	if (VertexInstanceNormals.IsValid())
+	{
+		LayerElementNormal = FbxLayerElementNormal::Create(Mesh, "Normals");
 
-	if (GetExportOptions()->bExportMorphTargets && SkelMesh->GetSkeleton()) //The skeleton can be null if this is a destructible mesh.
+		LayerElementNormal->SetMappingMode(FbxLayerElement::eByPolygonVertex);
+		LayerElementNormal->SetReferenceMode(FbxLayerElement::eIndexToDirect);
+		BaseLayer->SetNormals(LayerElementNormal);
+	}
+
+	FbxLayerElementVertexColor* LayerElementVertexColor = nullptr;
+	FCompactingPerVertexInstanceConverter<FbxColor> VertexColorCompactor(SourceMesh);
+	if (GetExportOptions()->VertexColor && SkelMesh->GetHasVertexColors() && VertexInstanceColors.IsValid())
+	{
+		LayerElementVertexColor = FbxLayerElementVertexColor::Create(Mesh, "VertexColors");
+		LayerElementVertexColor->SetMappingMode(FbxLayerElement::eByPolygonVertex);
+		LayerElementVertexColor->SetReferenceMode(FbxLayerElement::eIndexToDirect);
+		
+		BaseLayer->SetVertexColors(LayerElementVertexColor);
+	}
+	
+	TArray<FbxLayerElementUV*> UVLayerElements;
+	TArray<FCompactingPerVertexInstanceConverter<FbxVector2>> UVLayerCompactor;
+	
+	const int32 UVLayerCount = VertexInstanceUVs.GetNumChannels();
+	
+	for (int32 UVLayerIndex = 0; UVLayerIndex < UVLayerCount; UVLayerIndex++)
+	{
+		FbxLayer* Layer = Mesh->GetLayer(UVLayerIndex);
+		if (Layer == nullptr)
+		{
+			Mesh->CreateLayer();
+			Layer = Mesh->GetLayer(UVLayerIndex);
+		}
+		
+		FAnsiString LayerName;
+		if (UVLayerIndex == 0)
+		{
+			LayerName = "DiffuseUV";
+		}
+		else
+		{
+			LayerName = FAnsiString::Printf("UVLayer%d", UVLayerIndex);
+		}
+		
+		FbxLayerElementUV* LayerElementUV = FbxLayerElementUV::Create(Mesh, *LayerName);
+		LayerElementUV->SetMappingMode(FbxLayerElement::eByPolygonVertex);
+		LayerElementUV->SetReferenceMode(FbxLayerElement::eIndexToDirect);
+		
+		Layer->SetUVs(LayerElementUV);
+		
+		UVLayerElements.Add(LayerElementUV);
+		UVLayerCompactor.Emplace(SourceMesh);
+	}
+
+	TArray<FName> MorphTargetNames = SourceMeshAttributes.GetMorphTargetNames();
+	if (GetExportOptions()->bExportMorphTargets && SkelMesh->GetSkeleton() && !MorphTargetNames.IsEmpty()) //The skeleton can be null if this is a destructible mesh.
 	{
 		TMap<FName, FbxAnimCurve*> BlendShapeCurvesMap;
+		
+		// The original BlendShape Name was not saved during import, so we need to come up with a new one.
+		const FString BlendShapeName(SkelMesh->GetName() + TEXT("_blendShapes"));
+		FbxBlendShape* BlendShape = FbxBlendShape::Create(Mesh, TCHAR_TO_UTF8(*BlendShapeName));
 
-		if (SkelMesh->GetMorphTargets().Num())
+		for (const FName MorphTargetName: MorphTargetNames)
 		{
-			// The original BlendShape Name was not saved during import, so we need to come up with a new one.
-			const FString BlendShapeName(SkelMesh->GetName() + TEXT("_blendShapes"));
-			FbxBlendShape* BlendShape = FbxBlendShape::Create(Mesh, TCHAR_TO_UTF8(*BlendShapeName));
-			bool bHasBadMorphTarget = false;
+			int32 DeformerIndex = Mesh->AddDeformer(BlendShape);
+			FbxBlendShapeChannel* BlendShapeChannel = FbxBlendShapeChannel::Create(BlendShape, TCHAR_TO_UTF8(*MorphTargetName.ToString()));
 
-			for (UMorphTarget* MorphTarget : SkelMesh->GetMorphTargets())
+			if (BlendShape->AddBlendShapeChannel(BlendShapeChannel))
 			{
-				int32 DeformerIndex = Mesh->AddDeformer(BlendShape);
-				FbxBlendShapeChannel* BlendShapeChannel = FbxBlendShapeChannel::Create(BlendShape, TCHAR_TO_UTF8(*MorphTarget->GetName()));
-
-				if (BlendShape->AddBlendShapeChannel(BlendShapeChannel))
-				{
-					FbxShape* Shape = FbxShape::Create(BlendShapeChannel, TCHAR_TO_UTF8(*MorphTarget->GetName()));
-					Shape->InitControlPoints(VertexCount);
-					FbxVector4* ShapeControlPoints = Shape->GetControlPoints();
-
-					// Replicate the base mesh in the shape control points to set up the data.
-					for (int32 VertIndex = 0; VertIndex < VertexCount; ++VertIndex)
-					{
-						FVector Position = static_cast<FVector>(Vertices[VertIndex].Position);
-						ShapeControlPoints[VertIndex] = Converter.ConvertToFbxPos(Position);
-					}
+				FbxShape* Shape = FbxShape::Create(BlendShapeChannel, TCHAR_TO_UTF8(*MorphTargetName.ToString()));
+				Shape->InitControlPoints(OutVertexList.Num());
+				FbxVector4* ShapeControlPoints = Shape->GetControlPoints();
 				
-					for (const FMorphTargetDelta& CurrentDelta: MorphTarget->GetMorphTargetDeltas(LODIndex))
-					{
-						// Apply the morph target deltas to the control points.
-						uint32 RemappedSourceIndex = CurrentDelta.SourceIdx;
+				// Note: Morph target normals are currently not supported. 
+				TVertexAttributesConstRef<FVector3f> MorphVertexPositions = SourceMeshAttributes.GetVertexMorphPositionDelta(MorphTargetName);
 
-						if (VertexIndexOffsetPairArray.Num() > 1)
-						{
-							//If the skeletal mesh contains clothing we need to remap the morph target index too.
-							int32 UpperBoundIndex = Algo::UpperBoundBy(VertexIndexOffsetPairArray, RemappedSourceIndex,
-								[](const auto& CurrentPair) { return CurrentPair.Key; }); //Value functor
-							RemappedSourceIndex -= VertexIndexOffsetPairArray[UpperBoundIndex - 1].Value;
-						}
-
-						if ( RemappedSourceIndex < static_cast<uint32>( VertexCount ) )
-						{
-							ShapeControlPoints[RemappedSourceIndex] = Converter.ConvertToFbxPos(FVector(Vertices[RemappedSourceIndex].Position + CurrentDelta.PositionDelta));
-						}
-						else
-						{
-							bHasBadMorphTarget = true;
-						}
-					}
-
-					BlendShapeChannel->AddTargetShape(Shape);
-					FName MorphTargetName = MorphTarget->GetFName();
-					const FCurveMetaData* CurveMetaData = SkelMesh->GetSkeleton()->GetCurveMetaData(MorphTargetName);
-					if (AnimSeq && CurveMetaData && CurveMetaData->Type.bMorphtarget)
-					{
-						FbxAnimCurve* AnimCurve = Mesh->GetShapeChannel(DeformerIndex, BlendShape->GetBlendShapeChannelCount() - 1, AnimLayer, true);
-						BlendShapeCurvesMap.Add(MorphTargetName, AnimCurve);
-					}
+				int32 MorphPointIndex = 0;
+				for (FVertexID VertexID: OutVertexList)
+				{
+					FVector3f MorphPosition = VertexPositions.Get(VertexID) + MorphVertexPositions.Get(VertexID);
+					ShapeControlPoints[MorphPointIndex++] = Converter.ConvertToFbxPos(MorphPosition);
 				}
-			}
 
-			if ( bHasBadMorphTarget )
-			{
-				UE_LOGF( LogFbx, Warning, "Encountered corrupted morphtarget(s) during export of SkeletalMesh %ls, bad vertices were ignored.", *SkelMesh->GetName() );
+				BlendShapeChannel->AddTargetShape(Shape);
+				const FCurveMetaData* CurveMetaData = SkelMesh->GetSkeleton()->GetCurveMetaData(MorphTargetName);
+				if (AnimSeq && CurveMetaData && CurveMetaData->Type.bMorphtarget)
+				{
+					FbxAnimCurve* AnimCurve = Mesh->GetShapeChannel(DeformerIndex, BlendShape->GetBlendShapeChannelCount() - 1, AnimLayer, true);
+					BlendShapeCurvesMap.Add(MorphTargetName, AnimCurve);
+				}
 			}
 		}
 
-		if(AnimSeq && BlendShapeCurvesMap.Num() > 0)
+		if(AnimSeq && !BlendShapeCurvesMap.IsEmpty())
 		{
 			ExportCustomAnimCurvesToFbx(BlendShapeCurvesMap, AnimSeq,
 				FFrameTime(0),													// Start frame to export
@@ -338,36 +411,116 @@ FbxNode* FFbxExporter::CreateMesh(const USkeletalMesh* SkelMesh, const TCHAR* Me
 				100.f);		// ValueScale, for some reason we need to scale BlendShape curves by a factor of 100.
 		}
 	}
-
-	FbxNode* MeshNode = FbxNode::Create(Scene, TCHAR_TO_UTF8(MeshName));
-	MeshNode->SetNodeAttribute(Mesh);
-
-	// Add the materials for the mesh
-	const TArray<FSkeletalMaterial>& SkelMeshMaterials = SkelMesh->GetMaterials();
-	int32 MaterialCount = SkelMeshMaterials.Num();
-
-	//TODO: move the init of MaterialBakingMeshData up a callstack step:
-	FFbxMaterialBakingMeshData MaterialBakingMeshData(SkelMesh, nullptr, 0);
-
-	for(int32 MaterialIndex = 0; MaterialIndex < MaterialCount; ++MaterialIndex)
+	
+	// Convert each polygon in turn. Only use the polygon perimeter, Steiner points will be thrown away and a single warning emitted.
+	Mesh->ReservePolygonCount(SourceMesh.Polygons().Num());
+	
+	bool bWarnOnInteriorVertices = true;
+	TArray<FVertexInstanceID> PolygonVertexInstanceIDs;
+	for (FPolygonID PolygonID: SourceMesh.Polygons().GetElementIDs())
 	{
+		const FPolygonGroupID PolygonGroupID = SourceMesh.GetPolygonPolygonGroup(PolygonID);
+		const FName MaterialSlotName = PolygonGroupMaterialSlotNames.Get(PolygonGroupID);
+		
+		if (ClothMaterialSlots.Contains(MaterialSlotName))
+		{
+			continue;
+		}
+		
+		if (!MaterialIndexMap.Contains(MaterialSlotName))
+		{
+			UE_LOGF(LogFbx, Warning, "Mesh references material '%s', which doesn't exist. Adding a default material for it.", 
+				*MaterialSlotName.ToUtf8String());
+			
+			MaterialIndexMap.Add(MaterialSlotName, MaterialCount++);
+		}
+		
+		if (bWarnOnInteriorVertices && SourceMesh.GetNumPolygonInternalVertices(PolygonID) > 0)
+		{
+			UE_LOGF(LogFbx, Warning, "The skeletal mesh contains one or more polygons that have interior points defined. Only the perimeter edges will be used to define the polygon."); 
+			bWarnOnInteriorVertices = false;			
+		}
+		Mesh->BeginPolygon(MaterialIndexMap[MaterialSlotName], -1, -1, /*pLegacy*/false);
+		
+		SourceMesh.GetPolygonPerimeterVertexInstances(PolygonID, PolygonVertexInstanceIDs);
+		
+		for (FVertexInstanceID VertexInstanceID: PolygonVertexInstanceIDs)
+		{
+			const FVertexID VertexID = SourceMesh.GetVertexInstanceVertex(VertexInstanceID);
+			
+			if (LayerElementNormal)
+			{
+				const FVector3f Normal = VertexInstanceNormals.Get(VertexInstanceID);
+				FbxVector4 FbxNormal = Converter.ConvertToFbxPos(Normal);
+				FbxNormal[3] = 1.0;
+				
+				NormalCompactor.AddValueToLayer(*LayerElementNormal, FbxNormal);
+			}
+			
+			if (LayerElementVertexColor)
+			{
+				// Unlike static meshes, skeletal meshes store vertex colors as linear colors.
+				const FVector4f Color = VertexInstanceColors.Get(VertexInstanceID);
+				const FbxColor FbxColor{Color.X, Color.Y, Color.Z, Color.W};
+				VertexColorCompactor.AddValueToLayer(*LayerElementVertexColor, FbxColor);
+			}
+			
+			for (int32 UVLayerIndex = 0; UVLayerIndex < UVLayerElements.Num(); UVLayerIndex++)
+			{
+				const FVector2f UV = VertexInstanceUVs.Get(VertexInstanceID, UVLayerIndex);
+				const FbxVector2 FbxUV{UV.X, 1.0 - UV.Y};
+				
+				UVLayerCompactor[UVLayerIndex].AddValueToLayer(*UVLayerElements[UVLayerIndex], FbxUV);
+			}
+			
+			// We don't need to re-check here, since cloth vertices are excluded through material exclusion.
+			Mesh->AddPolygon(VertexToIndexMap[VertexID]);
+		}
+		
+		Mesh->EndPolygon();
+	}
+
+	MeshNode->SetNodeAttribute(Mesh);
+	
+	// Add the materials for the mesh
+	TArray<FbxSurfaceMaterial*> TargetMaterials;
+	
+	TargetMaterials.SetNumZeroed(MaterialCount);
+	
+	// Materials are only exported for LOD 0 (see the LODIndex check below), and the mesh description is only
+	// consumed when baking material inputs from vertex data. Building it CPU-skins the mesh through a
+	// temporary registered component, which is expensive and can fail outright (UE-387023).
+	const bool bNeedsMeshDescription = (LODIndex == 0) && GetExportOptions()->BakeMaterialInputs == EFbxMaterialBakeMode::UseMeshData;
+
+	FFbxMaterialBakingMeshData MaterialBakingMeshData(SkelMesh, nullptr, 0, bNeedsMeshDescription);
+
+	for (const TPair<FName, int32>& MaterialInfo: MaterialIndexMap)
+	{
+		const FName MaterialSlotName = MaterialInfo.Key;
+		const int32 CompactMaterialIndex = MaterialInfo.Value;
+		
+		const int32 MaterialIndex = SourceMaterials.IndexOfByPredicate([MaterialSlotName](const FSkeletalMaterial& InMaterial) { return InMaterial.ImportedMaterialSlotName == MaterialSlotName; });
+		
 		UMaterialInterface* MatInterface = nullptr;
-
-		if (OverrideMaterials && OverrideMaterials->IsValidIndex(MaterialIndex))
+		
+		if (MaterialIndex != INDEX_NONE)
 		{
-			MatInterface = (*OverrideMaterials)[MaterialIndex];
+			if (OverrideMaterials && OverrideMaterials->IsValidIndex(MaterialIndex))
+			{
+				MatInterface = (*OverrideMaterials)[MaterialIndex];
+			}
+			else
+			{
+				MatInterface = SourceMaterials[MaterialIndex].MaterialInterface;
+			}
 		}
-		else
-		{
-			MatInterface = SkelMeshMaterials[MaterialIndex].MaterialInterface;
-		}
-
+		
 		FbxSurfaceMaterial* FbxMaterial = nullptr;
 		if (LODIndex == 0)
 		{
 			if (MatInterface)
 			{
-				FbxMaterial = ExportMaterial(MatInterface, MaterialIndex, MaterialBakingMeshData);
+				FbxMaterial = ExportNamedMaterial(MaterialSlotName, MatInterface, MaterialIndex, MaterialBakingMeshData);
 			}
 		}
 		else if(MatInterface)
@@ -395,12 +548,14 @@ FbxNode* FFbxExporter::CreateMesh(const USkeletalMesh* SkelMesh, const TCHAR* Me
 			FbxMaterial = FbxSurfaceLambert::Create(Scene, TCHAR_TO_UTF8(NewMaterialName));
 			((FbxSurfaceLambert*)FbxMaterial)->Diffuse.Set(FbxDouble3(0.72, 0.72, 0.72));
 		}
-
+		
+		TargetMaterials[CompactMaterialIndex] = FbxMaterial;
+	}
+	
+	for (FbxSurfaceMaterial* FbxMaterial: TargetMaterials)
+	{
 		MeshNode->AddMaterial(FbxMaterial);
 	}
-
-	int32 SavedMaterialCount = MeshNode->GetMaterialCount();
-	check(SavedMaterialCount == MaterialCount);
 
 	return MeshNode;
 }
@@ -409,85 +564,92 @@ FbxNode* FFbxExporter::CreateMesh(const USkeletalMesh* SkelMesh, const TCHAR* Me
 /**
  * Adds Fbx Clusters necessary to skin a skeletal mesh to the bones in the BoneNodes list
  */
-void FFbxExporter::BindMeshToSkeleton(const USkeletalMesh* SkelMesh, FbxNode* MeshRootNode, TArray<FbxNode*>& BoneNodes, int32 LODIndex)
+void FFbxExporter::BindMeshToSkeleton(
+	const FMeshDescription& InSourceMesh,
+	const TArray<FVertexID>& InVertexMapping,
+	FbxNode* InMeshRootNode, 
+	TArray<FbxNode*>& InBoneNodes 
+	)
 {
-	const FSkeletalMeshModel* SkelMeshResource = SkelMesh->GetImportedModel();
-	if (!SkelMeshResource->LODModels.IsValidIndex(LODIndex))
-	{
-		//We cannot bind the LOD if its not valid
-		return;
-	}
-	const FSkeletalMeshLODModel& SourceModel = SkelMeshResource->LODModels[LODIndex];
-	const int32 VertexCount = SourceModel.NumVertices;
-
 	FbxAMatrix MeshMatrix;
 
-	FbxScene* lScene = MeshRootNode->GetScene();
+	FbxScene* lScene = InMeshRootNode->GetScene();
 	if( lScene ) 
 	{
-		MeshMatrix = MeshRootNode->EvaluateGlobalTransform();
+		MeshMatrix = InMeshRootNode->EvaluateGlobalTransform();
 	}
 	
-	FbxGeometry* MeshAttribute = (FbxGeometry*) MeshRootNode->GetNodeAttribute();
-	FbxSkin* Skin = FbxSkin::Create(Scene, "");
-	
-	const int32 BoneCount = BoneNodes.Num();
-	for(int32 BoneIndex = 0; BoneIndex < BoneCount; ++BoneIndex)
+	FbxGeometry* MeshAttribute = (FbxGeometry*) InMeshRootNode->GetNodeAttribute();
+	if (!MeshAttribute)
 	{
-		FbxNode* BoneNode = BoneNodes[BoneIndex];
-
+		return;
+	}
+	
+	// Currently only export of the default skin weight profile is supported. 
+	const char* DefaultSkinName = "DefaultSkin";
+	
+	FbxSkin* Skin = FbxSkin::Create(Scene, DefaultSkinName);
+	
+	FSkeletalMeshConstAttributes MeshAttributes(InSourceMesh);
+	FSkinWeightsVertexAttributesConstRef VertexSkinWeights = MeshAttributes.GetVertexSkinWeights();
+	
+	TArray<FbxCluster*> BoneClusters;
+	for(FbxNode* BoneNode: InBoneNodes)
+	{
 		// Create the deforming cluster
-		FbxCluster *CurrentCluster = FbxCluster::Create(Scene,"");
-		CurrentCluster->SetLink(BoneNode);
-		CurrentCluster->SetLinkMode(FbxCluster::eTotalOne);
-
-		// Add all the vertices that are weighted to the current skeletal bone to the cluster
-		// NOTE: the bone influence indices contained in the vertex data are based on a per-chunk
-		// list of verts.  The convert the chunk bone index to the mesh bone index, the chunk's
-		// boneMap is needed
-		int32 VertIndex = 0;
-		const int32 SectionCount = SourceModel.Sections.Num();
-		for(int32 SectionIndex = 0; SectionIndex < SectionCount; ++SectionIndex)
+		FAnsiString BoneName = FAnsiString::Printf("%s_%s", DefaultSkinName, BoneNode->GetName());
+		FbxCluster *BoneCluster = FbxCluster::Create(Scene, *BoneName);
+		BoneCluster->SetLink(BoneNode);
+		BoneCluster->SetLinkMode(FbxCluster::eTotalOne);
+		
+		BoneClusters.Add(BoneCluster);
+	}
+	
+	int32 PointIndex = 0;
+	for (FVertexID VertexID: InVertexMapping)
+	{
+		using namespace UE::AnimationCore;
+		FVertexBoneWeightsConst BoneWeights = VertexSkinWeights.Get(VertexID);
+			
+		for (FBoneWeight BW: BoneWeights)
 		{
-			const FSkelMeshSection& Section = SourceModel.Sections[SectionIndex];
-			if (Section.HasClothingData())
+			// FBoneWeight entries in a BoneWeights list are guaranteed to be non-zero weight
+			// and have unique indices.
+			if (BoneClusters.IsValidIndex(BW.GetBoneIndex()))
 			{
-				continue;
-			}
-
-			for(int32 SoftIndex = 0; SoftIndex < Section.SoftVertices.Num(); ++SoftIndex)
-			{
-				const FSoftSkinVertex& Vert = Section.SoftVertices[SoftIndex];
-
-				for(int32 InfluenceIndex = 0; InfluenceIndex < MAX_TOTAL_INFLUENCES; ++InfluenceIndex)
-				{
-					const int32 InfluenceBone		= Section.BoneMap[ Vert.InfluenceBones[InfluenceIndex] ];
-					const float InfluenceWeight	= Vert.InfluenceWeights[InfluenceIndex] / UE::AnimationCore::MaxRawBoneWeightFloat;
-
-					if(InfluenceBone == BoneIndex && InfluenceWeight > 0.f)
-					{
-						CurrentCluster->AddControlPointIndex(VertIndex, InfluenceWeight);
-					}
-				}
-
-				++VertIndex;
+				BoneClusters[BW.GetBoneIndex()]->AddControlPointIndex(PointIndex, BW.GetWeight());
 			}
 		}
+			
+		PointIndex++;
+	}
 
-		// Now we have the Patch and the skeleton correctly positioned,
-		// set the Transform and TransformLink matrix accordingly.
-		CurrentCluster->SetTransformMatrix(MeshMatrix);
-
-		FbxAMatrix LinkMatrix;
-		if( lScene )
+	for(int32 BoneIndex = 0; BoneIndex < BoneClusters.Num(); ++BoneIndex)
+	{
+		FbxCluster* BoneCluster = BoneClusters[BoneIndex];
+		
+		if (BoneCluster->GetControlPointIndicesCount() != 0)
 		{
-			LinkMatrix = BoneNode->EvaluateGlobalTransform();
+			// Now we have the Patch and the skeleton correctly positioned,
+			// set the Transform and TransformLink matrix accordingly.
+			BoneCluster->SetTransformMatrix(MeshMatrix);
+
+			FbxAMatrix LinkMatrix;
+			if( lScene )
+			{
+				LinkMatrix = InBoneNodes[BoneIndex]->EvaluateGlobalTransform();
+			}
+
+			BoneCluster->SetTransformLinkMatrix(LinkMatrix);
+
+			// Add the clusters to the mesh by creating a skin and adding those clusters to that skin.
+			Skin->AddCluster(BoneCluster);
 		}
-
-		CurrentCluster->SetTransformLinkMatrix(LinkMatrix);
-
-		// Add the clusters to the mesh by creating a skin and adding those clusters to that skin.
-		Skin->AddCluster(CurrentCluster);
+		else
+		{
+			BoneCluster->Reset();
+			BoneCluster->Destroy();
+		}
 	}
 
 	// Add the skin to the mesh after the clusters have been added
@@ -701,6 +863,7 @@ FbxNode* FFbxExporter::ExportSkeletalMeshToFbx(const USkeletalMesh* SkeletalMesh
 		}
 
 		FbxNode* MeshRootNode = nullptr;
+		
 		if (GetExportOptions()->LevelOfDetail && SkeletalMesh->GetLODNum() > 1)
 		{
 			FString LodGroup_MeshName = FString(MeshName) + TEXT("_LodGroup");
@@ -722,35 +885,44 @@ FbxNode* FFbxExporter::ExportSkeletalMeshToFbx(const USkeletalMesh* SkeletalMesh
 					FbxLodGroupAttribute->AddThreshold(LodScreenSize);
 				}
 				const UAnimSequence* NullAnimSeq = nullptr;
-				FbxNode* FbxActorLOD = CreateMesh(SkeletalMesh, *FbxLODNodeName, CurrentLodIndex, NullAnimSeq, OverrideMaterials);
-				if (FbxActorLOD)
+				FMeshDescription SourceMesh;
+				if (GetMeshDescriptionForLOD(SkeletalMesh, CurrentLodIndex, SourceMesh))
 				{
-					MeshRootNode->AddChild(FbxActorLOD);
-					if (SkeletonRootNode)
+					TArray<FVertexID> VertexList;
+					if (FbxNode* FbxActorLOD = CreateMesh(SkeletalMesh, *FbxLODNodeName, CurrentLodIndex, SourceMesh, VertexList, NullAnimSeq, OverrideMaterials))
 					{
-						// Bind the mesh to the skeleton
-						BindMeshToSkeleton(SkeletalMesh, FbxActorLOD, BoneNodes, CurrentLodIndex);
-						// Add the bind pose
-						CreateBindPose(FbxActorLOD);
+						MeshRootNode->AddChild(FbxActorLOD);
+						if (SkeletonRootNode)
+						{
+							// Bind the mesh to the skeleton
+							BindMeshToSkeleton(SourceMesh, VertexList, FbxActorLOD, BoneNodes);
+							// Add the bind pose
+							CreateBindPose(FbxActorLOD);
+						}
 					}
 				}
 			}
 		}
 		else
 		{
-			const int32 LODIndex = 0;
-			const UAnimSequence* NullAnimSeq = nullptr;
-			MeshRootNode = CreateMesh(SkeletalMesh, MeshName, LODIndex, NullAnimSeq, OverrideMaterials);
-			if (MeshRootNode)
+			constexpr int32 LODIndex = 0;
+			FMeshDescription SourceMesh;
+			if (GetMeshDescriptionForLOD(SkeletalMesh, LODIndex, SourceMesh))
 			{
-				TmpNodeNoTransform->AddChild(MeshRootNode);
-				if (SkeletonRootNode)
+				TArray<FVertexID> VertexList;
+				constexpr UAnimSequence* NullAnimSeq = nullptr;
+				MeshRootNode = CreateMesh(SkeletalMesh, MeshName, LODIndex, SourceMesh, VertexList, NullAnimSeq, OverrideMaterials);
+				if (MeshRootNode)
 				{
-					// Bind the mesh to the skeleton
-					BindMeshToSkeleton(SkeletalMesh, MeshRootNode, BoneNodes, 0);
+					TmpNodeNoTransform->AddChild(MeshRootNode);
+					if (SkeletonRootNode)
+					{
+						// Bind the mesh to the skeleton
+						BindMeshToSkeleton(SourceMesh, VertexList, MeshRootNode, BoneNodes);
 
-					// Add the bind pose
-					CreateBindPose(MeshRootNode);
+						// Add the bind pose
+						CreateBindPose(MeshRootNode);
+					}
 				}
 			}
 		}

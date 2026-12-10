@@ -17,6 +17,11 @@
 	"Modules" :
 	[
 		{
+			"Name" : "StylusInputTypes",
+			"Type" : "UncookedOnly",
+			"LoadingPhase" : "Default"
+		},
+		{
 			"Name" : "StylusInput",
 			"Type" : "Editor",
 			"LoadingPhase" : "Default"

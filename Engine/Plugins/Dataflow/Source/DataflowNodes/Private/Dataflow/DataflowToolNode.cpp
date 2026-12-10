@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Dataflow/DataflowToolNode.h"
 
@@ -57,7 +58,7 @@ FDataflowToolNodeSnapshot& FDataflowToolNodeSnapshotSet::AddSnapshot(bool bNotif
 	{
 		RemoveSnapshot(FindOldestUnlockedSnapShot(), /*bNotify*/false);
 	}
-	FDataflowToolNodeSnapshot& NewSnapshot = Snapshots.AddDefaulted_GetRef();
+	FDataflowToolNodeSnapshot& NewSnapshot = Snapshots.Emplace_GetRef(FDateTime::Now());
 	NewSnapshot.Name = TEXT("Tool Snapshot");
 	ActiveSnapshot = (Snapshots.Num() - 1);
 	if (bNotify)
@@ -117,6 +118,12 @@ FDataflowToolNode::FDataflowToolNode(const UE::Dataflow::FNodeParameters& InPara
 FDataflowToolNode::~FDataflowToolNode()
 {
 	UnregisterNotifyChanged();
+}
+
+void FDataflowToolNode::SerializeCopyPasteExtras(FArchive& Ar)
+{
+	// SerializeItem walks the struct's tagged properties, which routes FManagedArrayCollection::Data through its binary FArchive Serialize
+	FDataflowToolNodeSnapshotSet::StaticStruct()->SerializeItem(Ar, &Snapshots, /*Defaults=*/nullptr);
 }
 
 void FDataflowToolNode::RegisterNotifyChanged()

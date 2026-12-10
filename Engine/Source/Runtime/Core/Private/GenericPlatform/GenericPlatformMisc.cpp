@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "GenericPlatform/GenericPlatformMisc.h"
 #include "HAL/IConsoleManager.h"
@@ -901,6 +902,11 @@ bool FGenericPlatformMisc::GetDiskTotalAndFreeSpace( const FString& InPath, uint
 	return false;
 }
 
+void FGenericPlatformMisc::RequestStoreReview()
+{
+	// not implemented by default
+}
+
 
 void FGenericPlatformMisc::MemoryBarrier()
 {
@@ -1491,7 +1497,7 @@ bool FGenericPlatformMisc::IsPreferredInputDevice(const TCHAR* DeviceName)
 
 	UE_CLOGF(CurrentPreferredInputAPIs.IsEmpty(), LogGenericPlatformMisc, Warning, "bEnablePreferredInputAPIPreferences is true, but no default preferred APIs were provided. Please fill out DefaultPreferredInputAPIList in the input settings for this to have any affect");
 	
-	// If the given device is contained in our comma-seperated string value, then it is preferred
+	// If the given device is contained in our comma-separated string value, then it is preferred
 	return CurrentPreferredInputAPIs.Contains(DeviceName);
 }
 
@@ -1559,6 +1565,7 @@ void GenericPlatformMisc_GetProjectFilePathProjectDir(FString& OutGameDir)
 const TCHAR* FGenericPlatformMisc::ProjectDir()
 {
 	FString& ProjectDir = TLazySingleton<FStaticData>::Get().ProjectDir;
+	bool bProjectDirChanged = false;
 
 	// always call this at ProjectDir() time and cache it (internally) because there could be pak file interaction that can disable
 	// ini file loading
@@ -1584,12 +1591,14 @@ const TCHAR* FGenericPlatformMisc::ProjectDir()
 	// try using the override game dir if it exists, which will override all below logic
 	if (ProjectDir.Len() == 0)
 	{
+		bProjectDirChanged = true;
 		ProjectDir.Reserve(FPlatformMisc::GetMaxPathLength());
 		ProjectDir = GOverrideProjectDir;
 	}
 
 	if (ProjectDir.Len() == 0)
 	{
+		bProjectDirChanged = true;
 		ProjectDir.Reserve(FPlatformMisc::GetMaxPathLength());
 		if (FPlatformProperties::IsProgram())
 		{
@@ -1678,6 +1687,10 @@ const TCHAR* FGenericPlatformMisc::ProjectDir()
 		}
 	}
 
+	if (bProjectDirChanged)
+	{
+		FPaths::OnProjectDirChanged(ProjectDir);
+	}
 	return *ProjectDir;
 }
 
@@ -1885,6 +1898,12 @@ bool FGenericPlatformMisc::UseRenderThread()
 	return true;
 }
 
+bool FGenericPlatformMisc::AllowInputThread()
+{
+	// Do not allow by default. Platforms that support the input thread must override this.
+	return false;
+}
+
 bool FGenericPlatformMisc::AllowThreadHeartBeat()
 {
 	static bool bHeartbeat = !FParse::Param(FCommandLine::Get(), TEXT("noheartbeatthread"));
@@ -2054,7 +2073,6 @@ namespace GenericPlatformMisc
 	bool GEnsureSettingsEverUpdated = false;
 }
 
-UE_AUTORTFM_ALWAYS_OPEN
 bool FGenericPlatformMisc::IsEnsureAllowed()
 {
 	// not all targets call FEngineLoop::Tick() or we might be here early
@@ -2247,6 +2265,11 @@ void FGenericPlatformMisc::UnregisterForRemoteNotifications()
 	// not implemented by default
 }
 
+void FGenericPlatformMisc::SetBadgeCount(int32 Count)
+{
+	// not implemented by default
+}
+
 FDelegateHandle FGenericPlatformMisc::RegisterAudioFocusChangedEventListener(const FOnAudioFocusChangedDelegate Callback)
 {
 	// not implemented by default
@@ -2332,46 +2355,77 @@ FStringView FGenericPlatformMisc::GetPakFilenamePrefix()
 
 int32 FGenericPlatformMisc::GetPakchunkIndexFromPakFile(FStringView InFilename)
 {
-	FStringView ChunkIdentifier(GetPakFilenamePrefix());
-	const FString NamedChunkIdentifier(FString(GetPakFilenamePrefix()) + NAMED_PAK_CHUNK_DELIMITER_CHAR);
+	const FStringView ChunkIdentifier(GetPakFilenamePrefix());
 	FStringView BaseFilename = FPathViews::GetBaseFilename(InFilename);
-	int32 ChunkNumber = INDEX_NONE;
 
-	if (FCoreDelegates::PakChunkIdOverrideDelegate.IsBound() && BaseFilename.StartsWith(*NamedChunkIdentifier))
+	if (!BaseFilename.StartsWith(ChunkIdentifier))
 	{
-		const int32 StartOfChunkName = NamedChunkIdentifier.Len();
-		int32 CharCount = 0;
-		while ((CharCount + StartOfChunkName) < BaseFilename.Len() && BaseFilename[StartOfChunkName + CharCount] != NAMED_PAK_CHUNK_DELIMITER_CHAR)
-		{
-			CharCount++;
-		}
+		return INDEX_NONE;
+	}
 
-		FString ChunkName = FString(BaseFilename.Mid(StartOfChunkName, CharCount));
-		int32 ChunkId = FCoreDelegates::PakChunkIdOverrideDelegate.Execute(ChunkName);
-		if (ChunkId != INDEX_NONE)
+	// Filename grammar after the "pakchunk" prefix:
+	//     <int|name>[ondemand|optional]...[-<platform>]
+	// The identifier is either a plain integer chunk index or a named chunk that resolves back to
+	// its index via the reverse lookup. The delimiter is no longer used to flag named chunks, so the
+	// name doesn't have to start with it - though the legacy "-Name-" wrapped form is still accepted
+	// by trimming a leading delimiter before parsing.
+	FStringView Identifier = BaseFilename.RightChop(ChunkIdentifier.Len());
+
+	// Drop a leading delimiter left over from the legacy "-Name-" wrapped form so the platform
+	// separator search below doesn't immediately match it.
+	if (Identifier.StartsWith(NAMED_PAK_CHUNK_DELIMITER_CHAR))
+	{
+		Identifier.RightChopInline(1);
+	}
+
+	// Trim the "-Platform" suffix (and, for the legacy form, the trailing wrap delimiter).
+	int32 PlatformSeparator = INDEX_NONE;
+	if (Identifier.FindChar(NAMED_PAK_CHUNK_DELIMITER_CHAR, PlatformSeparator))
+	{
+		Identifier.LeftInline(PlatformSeparator);
+	}
+
+	// Trim the "ondemand"/"optional" markers, which can stack in any order (e.g. "ondemandoptional").
+	for (bool bTrimmed = true; bTrimmed; )
+	{
+		bTrimmed = false;
+		for (const FStringView Marker : { TEXTVIEW("optional"), TEXTVIEW("ondemand") })
 		{
-			return ChunkId;
+			if (Identifier.EndsWith(Marker))
+			{
+				Identifier.LeftChopInline(Marker.Len());
+				bTrimmed = true;
+			}
 		}
 	}
-	else if (BaseFilename.StartsWith(ChunkIdentifier))
+
+	if (Identifier.IsEmpty())
 	{
-		const int32 StartOfNumber = ChunkIdentifier.Len();
+		return INDEX_NONE;
+	}
+
+	if (FChar::IsDigit(Identifier[0]))
+	{
+		// Parse the leading digit run only, ignoring any trailing characters.
 		int32 DigitCount = 0;
-		
-		while ((DigitCount + StartOfNumber) < BaseFilename.Len() && FChar::IsDigit(BaseFilename[StartOfNumber + DigitCount]))
+		while (DigitCount < Identifier.Len() && FChar::IsDigit(Identifier[DigitCount]))
 		{
 			DigitCount++;
 		}
 
-		if (DigitCount > 0 && (StartOfNumber + DigitCount) <= BaseFilename.Len())
-		{
-			// FromString can't take a view
-			TStringBuilder<16> ChunkNumberString = WriteToString<16>(BaseFilename.Mid(StartOfNumber, DigitCount));
-			TTypeFromString<int32>::FromString(ChunkNumber, *ChunkNumberString);
-		}
+		// FromString can't take a view
+		int32 ChunkNumber = INDEX_NONE;
+		TStringBuilder<16> ChunkNumberString = WriteToString<16>(Identifier.Left(DigitCount));
+		TTypeFromString<int32>::FromString(ChunkNumber, *ChunkNumberString);
+		return ChunkNumber;
 	}
 
-	return ChunkNumber;
+	if (FCoreDelegates::PakChunkIdOverrideDelegate.IsBound())
+	{
+		return FCoreDelegates::PakChunkIdOverrideDelegate.Execute(FString(Identifier));
+	}
+
+	return INDEX_NONE;
 }
 
 bool FGenericPlatformMisc::IsPGOEnabled()

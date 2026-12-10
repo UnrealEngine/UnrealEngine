@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=======================================================================================
 	SceneViewState.cpp: FSceneViewState and GetGPUSizeBytes implementation functions.
@@ -140,6 +141,11 @@ uint64 FTSRHistory::GetGPUSizeBytes(bool bLogSizes) const
 		GetRenderTargetGPUSizeBytes(GuideArray, bLogSizes) +
 		GetRenderTargetGPUSizeBytes(MoireArray, bLogSizes);
 
+	if (GuideUncertaintyArray.IsValid())
+	{
+		TotalSize += GetRenderTargetGPUSizeBytes(GuideUncertaintyArray, bLogSizes);
+	}
+
 	if (CoverageArray.IsValid())
 	{
 		TotalSize += GetRenderTargetGPUSizeBytes(CoverageArray, bLogSizes);
@@ -251,7 +257,8 @@ uint64 FReflectionTemporalState::GetGPUSizeBytes(bool bLogSizes) const
 {
 	return
 		GetRenderTargetGPUSizeBytes(SpecularAndSecondMomentHistory, bLogSizes) +
-		GetRenderTargetGPUSizeBytes(NumFramesAccumulatedHistory, bLogSizes);
+		GetRenderTargetGPUSizeBytes(NumFramesAccumulatedHistory, bLogSizes) +
+		GetRenderTargetGPUSizeBytes(DepthWithTranslucencyHistory, bLogSizes);
 }
 
 uint64 FRadianceCacheState::GetGPUSizeBytes(bool bLogSizes) const
@@ -272,7 +279,10 @@ uint64 FRadianceCacheState::GetGPUSizeBytes(bool bLogSizes) const
 		GetBufferGPUSizeBytes(ProbeLastTracedFrame, bLogSizes) +
 		GetBufferGPUSizeBytes(ProbeWorldOffset, bLogSizes) +
 		GetBufferGPUSizeBytes(ProbeInterpolationMisses, bLogSizes) +
-		GetBufferGPUSizeBytes(ProbeAdaptiveIndices, bLogSizes);
+		GetBufferGPUSizeBytes(ProbeAdaptiveIndices, bLogSizes) +
+		GetBufferGPUSizeBytes(ProbeValid, bLogSizes) +
+		GetBufferGPUSizeBytes(AllocatedProbeData, bLogSizes) +
+		GetBufferGPUSizeBytes(DispatchAllocatedProbesIndirectArgs, bLogSizes);
 }
 
 uint64 FLumenViewState::GetGPUSizeBytes(bool bLogSizes) const
@@ -285,7 +295,17 @@ uint64 FLumenViewState::GetGPUSizeBytes(bool bLogSizes) const
 		GetRenderTargetGPUSizeBytes(TranslucencyVolume0, bLogSizes) +
 		GetRenderTargetGPUSizeBytes(TranslucencyVolume1, bLogSizes) +
 		RadianceCacheState.GetGPUSizeBytes(bLogSizes) +
-		TranslucencyVolumeRadianceCacheState.GetGPUSizeBytes(bLogSizes);
+		TranslucencyVolumeRadianceCacheState.GetGPUSizeBytes(bLogSizes) +
+		WorldCache.GetGPUSizeBytes(bLogSizes);
+}
+
+uint64 FLumenWorldCacheState::GetGPUSizeBytes(bool bLogSizes) const
+{
+	return
+		GetBufferGPUSizeBytes(HashTable, bLogSizes) +
+		GetBufferGPUSizeBytes(Header, bLogSizes) +
+		GetBufferGPUSizeBytes(Lighting, bLogSizes) +
+		GetBufferGPUSizeBytes(Accumulation, bLogSizes);
 }
 
 /** FLumenSceneData GPU size queries */
@@ -312,6 +332,8 @@ uint64 FLumenSceneData::GetGPUSizeBytes(bool bLogSizes) const
 		SceneInstanceIndexToMeshCardsIndexUploadBuffer.GetNumBytes() +
 		GetBufferGPUSizeBytes(CardPageBuffer, bLogSizes) +
 		CardPageUploadBuffer.GetNumBytes() +
+		GetBufferGPUSizeBytes(CardPageUpdateDataBuffer, bLogSizes) +
+		CardPageUpdateDataUploadBuffer.GetNumBytes() +
 		GetBufferGPUSizeBytes(CardPageLastUsedBuffer, bLogSizes) +
 		GetBufferGPUSizeBytes(CardPageHighResLastUsedBuffer, bLogSizes) +
 		GetRenderTargetGPUSizeBytes(AlbedoAtlas, bLogSizes) +
@@ -319,8 +341,6 @@ uint64 FLumenSceneData::GetGPUSizeBytes(bool bLogSizes) const
 		GetRenderTargetGPUSizeBytes(EmissiveAtlas, bLogSizes) +
 		GetRenderTargetGPUSizeBytes(DepthAtlas, bLogSizes) +
 		GetRenderTargetGPUSizeBytes(DirectLightingAtlas, bLogSizes) +
-		GetRenderTargetGPUSizeBytes(DiffuseLightingAndSecondMomentHistoryAtlas, bLogSizes) +
-		GetRenderTargetGPUSizeBytes(NumFramesAccumulatedHistoryAtlas, bLogSizes) +
 		GetRenderTargetGPUSizeBytes(IndirectLightingAtlas, bLogSizes) +
 		GetRenderTargetGPUSizeBytes(RadiosityNumFramesAccumulatedAtlas, bLogSizes) +
 		GetRenderTargetGPUSizeBytes(FinalLightingAtlas, bLogSizes) +
@@ -361,6 +381,22 @@ uint64 FMegaLightsViewState::FResources::GetGPUSizeBytes(bool bLogSizes) const
 		+ GetBufferGPUSizeBytes(TranslucencyVolume1HiddenLightHashHistory, bLogSizes)
 		+ GetBufferGPUSizeBytes(FrozenLightData, bLogSizes)
 		+ GetBufferGPUSizeBytes(GeneralPurposeState, bLogSizes);
+}
+
+uint64 FLumenPTWorldCacheState::GetGPUSizeBytes(bool bLogSizes) const
+{
+	return 
+		GetBufferGPUSizeBytes(CacheHashTable, bLogSizes) +
+		GetBufferGPUSizeBytes(CacheHeader, bLogSizes) +
+		GetBufferGPUSizeBytes(CacheData, bLogSizes) +
+		GetBufferGPUSizeBytes(CacheMaterial, bLogSizes) +
+		GetBufferGPUSizeBytes(CacheLighting, bLogSizes) +
+		GetBufferGPUSizeBytes(CacheDebugData, bLogSizes);
+}
+
+uint64 FLumenPTViewState::GetGPUSizeBytes(bool bLogSizes) const
+{
+	return WorldCache.GetGPUSizeBytes(bLogSizes);
 }
 
 uint64 FStochasticLightingViewState::GetGPUSizeBytes(bool bLogSizes) const
@@ -485,6 +521,7 @@ uint64 FSceneViewState::GetGPUSizeBytes(bool bLogSizes) const
 	TotalSize += GetRenderTargetGPUSizeBytes(SubsurfaceScatteringQualityHistoryRT, bLogSizes);
 	TotalSize += Lumen.GetGPUSizeBytes(bLogSizes);
 	TotalSize += MegaLights.GetGPUSizeBytes(bLogSizes);
+	TotalSize += LumenPT.GetGPUSizeBytes(bLogSizes);
 	TotalSize += TranslucencyLighting.GetGPUSizeBytes(bLogSizes);
 	TotalSize += GetRenderTargetGPUSizeBytes(BloomFFTKernel.Spectral, bLogSizes);
 	TotalSize += GetBufferGPUSizeBytes(BloomFFTKernel.ConstantsBuffer, bLogSizes);
@@ -831,12 +868,15 @@ static void SystemMemoryForEachTexture(FRHICommandListImmediate& RHICmdList, FSc
 
 	TextureFunction(RHICmdList, SystemMemoryMirror, ViewState, ViewState.Lumen.ReflectionState.SpecularAndSecondMomentHistory);
 	TextureFunction(RHICmdList, SystemMemoryMirror, ViewState, ViewState.Lumen.ReflectionState.NumFramesAccumulatedHistory);
+	TextureFunction(RHICmdList, SystemMemoryMirror, ViewState, ViewState.Lumen.ReflectionState.DepthWithTranslucencyHistory);
 
 	TextureFunction(RHICmdList, SystemMemoryMirror, ViewState, ViewState.Lumen.TranslucentReflectionState.SpecularAndSecondMomentHistory);
 	TextureFunction(RHICmdList, SystemMemoryMirror, ViewState, ViewState.Lumen.TranslucentReflectionState.NumFramesAccumulatedHistory);
+	TextureFunction(RHICmdList, SystemMemoryMirror, ViewState, ViewState.Lumen.TranslucentReflectionState.DepthWithTranslucencyHistory);
 
 	TextureFunction(RHICmdList, SystemMemoryMirror, ViewState, ViewState.Lumen.WaterReflectionState.SpecularAndSecondMomentHistory);
 	TextureFunction(RHICmdList, SystemMemoryMirror, ViewState, ViewState.Lumen.WaterReflectionState.NumFramesAccumulatedHistory);
+	TextureFunction(RHICmdList, SystemMemoryMirror, ViewState, ViewState.Lumen.WaterReflectionState.DepthWithTranslucencyHistory);
 
 	TextureFunction(RHICmdList, SystemMemoryMirror, ViewState, ViewState.Lumen.RadianceCacheState.RadianceProbeAtlasTexture);
 	TextureFunction(RHICmdList, SystemMemoryMirror, ViewState, ViewState.Lumen.RadianceCacheState.SkyVisibilityProbeAtlasTexture);

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "CoreMinimal.h"
 #include "Modules/ModuleInterface.h"
@@ -7,7 +8,6 @@
 #include "TrackRecorders/MovieScene3DTransformTrackRecorder.h"
 #include "TrackRecorders/MovieScene3DAttachTrackRecorder.h"
 #include "TrackRecorders/MovieSceneActorReferenceTrackRecorder.h"
-#include "TrackRecorders/MovieSceneParticleTrackRecorder.h"
 #include "TrackRecorders/MovieSceneSpawnTrackRecorder.h"
 #include "TrackRecorders/MovieSceneVisibilityTrackRecorder.h"
 #include "TrackRecorders/MovieSceneAnimationTrackRecorder.h"
@@ -23,7 +23,6 @@ class FTakeTrackRecordersModule : public IModuleInterface
 		IModularFeatures::Get().RegisterModularFeature(MovieSceneTrackRecorderFactoryName, &MovieScene3DTransformTrackRecorder);
 		IModularFeatures::Get().RegisterModularFeature(MovieSceneTrackRecorderFactoryName, &MovieSceneAnimationTrackRecorder);
 		IModularFeatures::Get().RegisterModularFeature(MovieSceneTrackRecorderFactoryName, &MovieScene3DAttachTrackRecorder);
-		IModularFeatures::Get().RegisterModularFeature(MovieSceneTrackRecorderFactoryName, &MovieSceneParticleTrackRecorder);
 		IModularFeatures::Get().RegisterModularFeature(MovieSceneTrackRecorderFactoryName, &MovieSceneSpawnTrackRecorder);
 		IModularFeatures::Get().RegisterModularFeature(MovieSceneTrackRecorderFactoryName, &MovieSceneVisibilityTrackRecorder);
 		IModularFeatures::Get().RegisterModularFeature(MovieSceneTrackRecorderFactoryName, &MovieSceneActorReferenceTrackRecorder);
@@ -35,7 +34,6 @@ class FTakeTrackRecordersModule : public IModuleInterface
 		IModularFeatures::Get().UnregisterModularFeature(MovieSceneTrackRecorderFactoryName, &MovieScene3DTransformTrackRecorder);
 		IModularFeatures::Get().UnregisterModularFeature(MovieSceneTrackRecorderFactoryName, &MovieSceneAnimationTrackRecorder);
 		IModularFeatures::Get().UnregisterModularFeature(MovieSceneTrackRecorderFactoryName, &MovieScene3DAttachTrackRecorder);
-		IModularFeatures::Get().UnregisterModularFeature(MovieSceneTrackRecorderFactoryName, &MovieSceneParticleTrackRecorder);
 		IModularFeatures::Get().UnregisterModularFeature(MovieSceneTrackRecorderFactoryName, &MovieSceneSpawnTrackRecorder);
 		IModularFeatures::Get().UnregisterModularFeature(MovieSceneTrackRecorderFactoryName, &MovieSceneVisibilityTrackRecorder);
 		IModularFeatures::Get().UnregisterModularFeature(MovieSceneTrackRecorderFactoryName, &MovieSceneActorReferenceTrackRecorder);
@@ -44,7 +42,6 @@ class FTakeTrackRecordersModule : public IModuleInterface
 	FMovieScene3DTransformTrackRecorderFactory MovieScene3DTransformTrackRecorder;
 	FMovieSceneAnimationTrackRecorderFactory MovieSceneAnimationTrackRecorder;
 	FMovieScene3DAttachTrackRecorderFactory MovieScene3DAttachTrackRecorder;
-	FMovieSceneParticleTrackRecorderFactory MovieSceneParticleTrackRecorder;
 	FMovieSceneSpawnTrackRecorderFactory MovieSceneSpawnTrackRecorder;
 	FMovieSceneVisibilityTrackRecorderFactory MovieSceneVisibilityTrackRecorder;
 	FMovieSceneActorReferenceTrackRecorderFactory MovieSceneActorReferenceTrackRecorder;

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "LandscapeGroup.h"
 #include "CoreMinimal.h"
@@ -22,6 +23,12 @@
 #endif // ENABLE_LANDSCAPE_EDGE_FIXUP_DEBUG_SPEW
 
 TMap<TObjectPtr<UTexture2D>, TObjectPtr<ULandscapeComponent>> FLandscapeGroup::HeightmapTextureToActiveComponent;
+
+FRWLock& FLandscapeGroup::GetLock()
+{
+	static FRWLock Lock;
+	return Lock;
+}
 
 namespace UE::Landscape
 {
@@ -118,8 +125,8 @@ void FLandscapeGroup::RegisterComponent(ULandscapeComponent* Component)
 	UTexture2D* Heightmap = Component->GetHeightmap();
 	check(Heightmap);
 
-	// grab an exclusive lock on the group registration data, as registration modifies the neighbor Mapping
-	FWriteScopeLock ScopeWriteLock(RWLock);
+	// grab the shared landscape group write lock, as registration modifies the neighbor Mapping
+	FWriteScopeLock ScopeWriteLock(GetLock());
 
 	ULandscapeHeightmapTextureEdgeFixup* EdgeFixup = nullptr;
 	bool bIsDisabled = false;
@@ -227,8 +234,8 @@ void FLandscapeGroup::UnregisterComponent(ULandscapeComponent* Component)
 	}
 	check(Component->RegisteredLandscapeGroup == this);
 
-	// grab an exclusive lock on the group registration data, as registration modifies the neighbor Mapping
-	FWriteScopeLock ScopeWriteLock(RWLock);
+	// grab the shared landscape group write lock, as registration modifies the neighbor Mapping
+	FWriteScopeLock ScopeWriteLock(GetLock());
 
 	Component->RegisteredEdgeFixup = nullptr;
 	Component->RegisteredLandscapeGroup = nullptr;
@@ -673,6 +680,9 @@ void FLandscapeGroup::TickEdgeFixup(ULandscapeSubsystem* LandscapeSubsystem, boo
 
 	if (HeightmapsMoved.Num() > 0)
 	{
+		// the remap modifies XYToEdgeFixupMap and bMapped, which texture streaming workers read
+		FWriteScopeLock ScopeWriteLock(GetLock());
+
 		// unmap the moved components
 		for (ULandscapeHeightmapTextureEdgeFixup* EdgeFixup : HeightmapsMoved)
 		{
@@ -747,6 +757,10 @@ void FLandscapeGroup::TickEdgeFixup(ULandscapeSubsystem* LandscapeSubsystem, boo
 	}
 #endif // !UE_BUILD_SHIPPING
 
+	// grab the shared landscape group write lock, as we may modify snapshots and/or patch hash tracking
+	// (must stay after the amortized validation above, which can call UnregisterComponent / RegisterComponent)
+	FWriteScopeLock ScopeWriteLock(GetLock());
+
 	if (bForcePatchAll)
 	{
 		for (ULandscapeHeightmapTextureEdgeFixup* Fixup : AllRegisteredFixups)
@@ -766,9 +780,6 @@ void FLandscapeGroup::TickEdgeFixup(ULandscapeSubsystem* LandscapeSubsystem, boo
 	int32 SnapshotEdgesChanged = 0;
 	int32 EdgesPatched = 0;
 	int32 TexturesPatched = 0;
-
-	// grab an exclusive lock on the group registration data, as we may modify snapshots and/or patch hash tracking
-	FWriteScopeLock ScopeWriteLock(RWLock);
 
 #if WITH_EDITOR
 	// first we check if any edge data needs to be updated

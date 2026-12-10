@@ -1,7 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "CompositeLayerPassListOwner.h"
 
+#include "CompositeEditorUtils.h"
 #include "Layers/CompositeLayerBase.h"
 #include "Passes/CompositePassBase.h"
 #include "PropertyEditorUtils.h"
@@ -58,7 +60,9 @@ bool FCompositeLayerPassListOwner::CanAddPass(const UClass* InPassClass, int32 I
 	FProperty* Prop = GetPassListProperty();
 	TArray<const UClass*> Allowed, Disallowed;
 	PropertyEditorUtils::GetAllowedAndDisallowedClasses({ Pinned.Get() }, *Prop, Allowed, Disallowed, false);
-	return (Allowed.IsEmpty() || Allowed.Contains(InPassClass)) && !Disallowed.Contains(InPassClass);
+	// Class filters cover subclasses too, e.g. a Blueprint subclass of a disallowed pass
+	auto IsClassOrSubclass = [InPassClass](const UClass* InFilterClass) { return InPassClass->IsChildOf(InFilterClass); };
+	return (Allowed.IsEmpty() || Allowed.ContainsByPredicate(IsClassOrSubclass)) && !Disallowed.ContainsByPredicate(IsClassOrSubclass);
 }
 
 int32 FCompositeLayerPassListOwner::AddPass(const UClass* InPassClass, int32 InGroupIndex, int32 InPassIndex)
@@ -82,28 +86,18 @@ int32 FCompositeLayerPassListOwner::AddPass(const UClass* InPassClass, int32 InG
 
 TArray<int32> FCompositeLayerPassListOwner::CopyPasses(const TArray<UCompositePassBase*>& InPassesToCopy, int32 InGroupIndex, int32 InPassIndex)
 {
-	TArray<int32> Out;
-	if (InGroupIndex != INDEX_NONE) { return Out; }
-	TStrongObjectPtr<UCompositeLayerBase> Pinned = Layer.Pin();
-	if (!Pinned.IsValid()) { return Out; }
-
-	Pinned->Modify();
-
-	FProperty* Prop = GetPassListProperty();
-	Pinned->PreEditChange(Prop);
-
-	int32 Dest = FMath::Clamp(InPassIndex, 0, Pinned->LayerPasses.Num());
-	for (UCompositePassBase* Pass : InPassesToCopy)
+	if (InGroupIndex != INDEX_NONE)
 	{
-		UCompositePassBase* Copy = DuplicateObject(Pass, Pinned.Get());
-		Copy->SetFlags(RF_Transactional);
-		Out.Add(Pinned->LayerPasses.Insert(Copy, Dest));
-		++Dest;
+		return {};
+	}
+	TStrongObjectPtr<UCompositeLayerBase> Pinned = Layer.Pin();
+	if (!Pinned.IsValid())
+	{
+		return {};
 	}
 
-	FPropertyChangedEvent Event(Prop, EPropertyChangeType::ArrayAdd);
-	Pinned->PostEditChangeProperty(Event);
-	return Out;
+	return UE::CompositeEditor::Private::CopyPasses(
+		*Pinned, GetPassListProperty(), Pinned->LayerPasses, InPassesToCopy, InPassIndex);
 }
 
 void FCompositeLayerPassListOwner::MovePass(int32 InSourceGroupIndex, int32 InSourcePassIndex, int32 InDestGroupIndex, int32 InDestPassIndex)

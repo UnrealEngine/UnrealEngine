@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -558,6 +559,8 @@ struct TDynamicSparseBitSet
 	{
 		const uint32 Bucket = Bit / NumBitsInBucket;
 
+		Bit -= Bucket*NumBitsInBucket;
+
 		const FEntry* EntrPtr = Entries.GetData();
 
 		const int32 Num = Entries.Num();
@@ -634,6 +637,11 @@ struct TDynamicSparseBitSet
 			{
 				++ThisIndex;
 			}
+		}
+
+		if (OtherIndex < Other.Entries.Num())
+		{
+			Entries.Append(Other.Entries.GetData() + OtherIndex, Other.Entries.Num() - OtherIndex);
 		}
 
 		return *this;

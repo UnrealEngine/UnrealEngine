@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -51,7 +52,7 @@ inline void AddBatchedElementsPass(const FBatchedElements& BatchedElements, FRDG
 			RHICmdList.SetViewport(View.ViewRect.Min.X, View.ViewRect.Min.Y, 0.0f, View.ViewRect.Max.X, View.ViewRect.Max.Y, 1.0f);
 
 			// Draw the view's batched simple elements(lines, sprites, etc).
-			BatchedElements.Draw(RHICmdList, DrawRenderState, View.FeatureLevel, View, false);
+			BatchedElements.Draw(RHICmdList, DrawRenderState, View, false);
 		}
 	);
 }

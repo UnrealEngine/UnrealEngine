@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Passes/CompositeCorePassProxy.h"
 
@@ -41,8 +42,12 @@ namespace UE
 						MakeExternalInput(ResourceId::BuiltInCRP),
 					};
 
-					SSRInputWork.Add(RenderWork.FrameAllocator->Create<FMergePassProxy>(PassDeclaredInputs));
-					AfterTonemapWork.Add(RenderWork.FrameAllocator->Create<FMergePassProxy>(PassDeclaredInputs));
+					for (TArray<const FCompositeCorePassProxy*>* Passes : { &SSRInputWork, &AfterTonemapWork })
+					{
+						FMergePassProxy* Merge = RenderWork.FrameAllocator->Create<FMergePassProxy>(PassDeclaredInputs);
+						Merge->OutputMode = ECompositeOutputMode::SceneColor;
+						Passes->Add(Merge);
+					}
 
 					return RenderWork;
 				}();
@@ -106,6 +111,16 @@ namespace UE
 	}
 }
 
+uint32 UE::CompositeCore::GetInputReconstructionMask(FIntPoint InputSize, FIntPoint OutputSize, EEncoding Encoding)
+{
+	if (Encoding == EEncoding::Linear)
+	{
+		return 0;
+	}
+
+	return (InputSize.X != OutputSize.X ? 1u : 0u) | (InputSize.Y != OutputSize.Y ? 2u : 0u);
+}
+
 FRHISamplerState* UE::CompositeCore::FResourceMetadata::GetSamplerState() const
 {
 	return (Filter == SF_Point)
@@ -147,10 +162,15 @@ void FCompositeCorePassProxy::SetDeclaredInput(int32 InputIndex, UE::CompositeCo
 	PassDeclaredInputs[InputIndex] = MoveTemp(InInput);
 }
 
-FScreenPassRenderTarget FCompositeCorePassProxy::CreateOutputRenderTarget(FRDGBuilder& GraphBuilder,
-	const FSceneView& InView, const FIntRect& OutputViewRect, FRDGTextureDesc OutputDesc, const TCHAR* InName)
+FScreenPassRenderTarget FCompositeCorePassProxy::CreateOutputRenderTarget(
+	FRDGBuilder& GraphBuilder,
+	const FSceneView& InView,
+	const FIntRect& OutputViewRect,
+	FRDGTextureDesc OutputDesc,
+	const TCHAR* InName,
+	EPixelFormat Format)
 {
-	OutputDesc.Format	= GetSceneColorFormatChecked();
+	OutputDesc.Format	= Format == PF_Unknown ? GetSceneColorFormatChecked() : Format;
 	OutputDesc.NumMips	= 1;
 	OutputDesc.Depth	= 1;
 	OutputDesc.Flags	= TexCreate_RenderTargetable | TexCreate_ShaderResource | TexCreate_UAV;

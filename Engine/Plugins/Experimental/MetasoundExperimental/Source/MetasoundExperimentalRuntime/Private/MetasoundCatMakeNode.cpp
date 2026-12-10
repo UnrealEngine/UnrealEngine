@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "MetasoundCatMakeNode.h"
 
@@ -142,14 +143,14 @@ namespace Metasound
 			const FCatMakeOperatorData* CatMakeData = CastOperatorData<const FCatMakeOperatorData>(InParams.Node.GetOperatorData().Get());
 			if (!CatMakeData)
 			{
-				return TUniquePtr<FNoOpOperator>();
+				return MakeUnique<FNoOpOperator>();
 			}
 			const FName OutputFormat = CatMakeData->GetToType();
 			const FInputVertexInterfaceData& InputData = InParams.InputData;
 			const Audio::FChannelTypeFamily* ConcreteToType = Audio::GetChannelRegistry().FindConcreteChannel(OutputFormat);
 			if (!ConcreteToType)
 			{
-				return TUniquePtr<FNoOpOperator>();
+				return MakeUnique<FNoOpOperator>();
 			}
 
 			// Set the number of inputs pins to match the output format.

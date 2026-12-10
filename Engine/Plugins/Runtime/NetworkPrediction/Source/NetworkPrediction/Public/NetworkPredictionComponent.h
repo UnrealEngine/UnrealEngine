@@ -1,13 +1,19 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 #include "Components/ActorComponent.h"
+#include "Engine/TimerHandle.h"
 #include "NetworkPredictionProxy.h"
 #include "NetworkPredictionReplicationProxy.h"
 
 #include "NetworkPredictionComponent.generated.h"
 
 #define UE_API NETWORKPREDICTION_API
+
+class APawn;
+class AController;
+class AGameModeBase;
 
 enum ENetRole : int;
 namespace EEndPlayReason { enum Type : int; }
@@ -33,9 +39,10 @@ public:
 	UE_API UNetworkPredictionComponent();
 
 	UE_API virtual void InitializeComponent() override;
+	UE_API virtual void UninitializeComponent() override;
 	UE_API virtual void PreReplication(IRepChangedPropertyTracker& ChangedPropertyTracker) override;
 	UE_API virtual void PreNetReceive() override;
-	UE_API virtual void EndPlay(const EEndPlayReason::Type Reason);
+	UE_API virtual void EndPlay(const EEndPlayReason::Type Reason) override;
 
 	// Invoke the ServerRPC, called from UNetworkPredictionWorldManager via the TServerRPCService.
 	UE_API void CallServerRPC();
@@ -64,6 +71,21 @@ protected:
 	FReplicationProxy ReplicationProxy_ServerRPC;
 
 private:
+	// Used to watch for controller changes that indicate the net role may also need to be checked again
+	UFUNCTION()
+	void OnOwnerPawnControllerChanged(APawn* Pawn, AController* OldController, AController* NewController);
+
+	// Syncs AssociatedPlayerController and the logout subscription with the pawn's current controller
+	void UpdateAssociatedPlayerController(APawn* OwnerPawn);
+
+	void SchedulePendingRoleCheck();
+
+	void ServerCheckOwnerRoleChangeNextFrame();
+
+	// Removes the controller change and logout subscriptions and any pending role check
+	void StopWatchingForRoleChanges();
+
+private:
 
 	UPROPERTY(Replicated, transient)
 	FReplicationProxy ReplicationProxy_Autonomous;
@@ -80,6 +102,17 @@ private:
 	/** Iris support: used for reading server RPC parameter bits. */
 	FNetBitReader ServerRPCParamBitReader;
 
+
+	// Engine frame the pending role check was scheduled from, used to detect a same-frame timer fire
+	uint64 PendingRoleCheckFrame = 0;
+	FTimerHandle PendingRoleCheckTimerHandle;
+	
+	// Used by the server to watch for an associated player to drop connection and update net role configuration
+	UFUNCTION()
+	void ServerHandlePlayerRemoved(AGameModeBase* GameMode, AController* ExistingPlayerController);
+
+	UPROPERTY(Transient)
+	TWeakObjectPtr<AController> AssociatedPlayerController = nullptr;
 
 protected:
 

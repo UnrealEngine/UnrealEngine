@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "SimModule/ModuleInput.h"
 
@@ -408,6 +409,13 @@ void FModuleInputValue::Lerp(const FModuleInputValue& Min, const FModuleInputVal
 
 void FModuleInputValue::Merge(const FModuleInputValue& From)
 {
+	if (!bHasValue)
+	{
+		Set(From);
+		bHasValue = true;
+		return;
+	}
+
 	switch (GetValueType())
 	{
 	case EModuleInputValueType::MBoolean:
@@ -434,6 +442,13 @@ void FModuleInputValue::Merge(const FModuleInputValue& From)
 
 void FModuleInputValue::Combine(const FModuleInputValue& With)
 {
+	if (!bHasValue)
+	{
+		Set(With);
+		bHasValue = true;
+		return;
+	}
+
 	switch (GetValueType())
 	{
 	case EModuleInputValueType::MBoolean:
@@ -465,8 +480,10 @@ void FModuleInputValue::Average(const FModuleInputValue& With)
 	if (!bHasValue)
 	{
 		Set(With);
+		bHasValue = true;
 		return;
 	}
+
 	switch (GetValueType())
 	{
 	case EModuleInputValueType::MBoolean:

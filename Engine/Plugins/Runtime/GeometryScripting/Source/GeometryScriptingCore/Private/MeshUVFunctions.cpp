@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "GeometryScript/MeshUVFunctions.h"
 
@@ -10,6 +11,7 @@
 #include "Parameterization/PatchBasedMeshUVGenerator.h"
 #include "DynamicMesh/MeshNormals.h"
 #include "Parameterization/MeshLocalParam.h"
+#include "Parameterization/UVMetrics.h"
 #include "ParameterizationOps/UVLayoutOp.h"
 #include "TriangleTypes.h"
 #include "XAtlasWrapper.h"
@@ -808,6 +810,78 @@ UGeometryScriptLibrary_MeshUVFunctions::ApplyTexelDensityUVScaling(
 	return TargetMesh;
 }
 
+namespace UELocal
+{
+// UV triangles of an island and the values of their elements
+struct FSavedIslandUVs
+{
+	TArray<FIndex3i> TriangleElements;
+	TMap<int32, FVector2f> ElementValues;
+};
+
+FSavedIslandUVs SaveIslandUVs(const FDynamicMeshUVOverlay& UVOverlay, const TArray<int32>& Triangles)
+{
+	FSavedIslandUVs Saved;
+	Saved.TriangleElements.Reserve(Triangles.Num());
+	for (const int32 TriangleID : Triangles)
+	{
+		if (UVOverlay.IsSetTriangle(TriangleID))
+		{
+			const FIndex3i Elements = UVOverlay.GetTriangle(TriangleID);
+			Saved.TriangleElements.Add(Elements);
+			for (int32 CornerIndex = 0; CornerIndex < 3; ++CornerIndex)
+			{
+				Saved.ElementValues.Add(Elements[CornerIndex], UVOverlay.GetElement(Elements[CornerIndex]));
+			}
+		}
+		else
+		{
+			Saved.TriangleElements.Add(FIndex3i::Invalid());
+		}
+	}
+	return Saved;
+}
+
+// Replaces the UVs of Triangles with saved ones. NewElements are the elements the failed solve created.
+void RestoreIslandUVs(FDynamicMeshUVOverlay& UVOverlay, const TArray<int32>& Triangles, const FSavedIslandUVs& Saved, TConstArrayView<int32> NewElements)
+{
+	UVOverlay.ClearElements(Triangles);
+	const TSet<int32> NewElementSet(NewElements);
+	UVOverlay.FreeUnusedElements(&NewElementSet);
+
+	// Saved elements that still exist are used by other triangles. Check them all before appending,
+	// since new elements can reuse freed IDs.
+	TMap<int32, int32> SavedToCurrentElement;
+	TArray<int32> FreedElements;
+	for (const TPair<int32, FVector2f>& SavedElement : Saved.ElementValues)
+	{
+		if (UVOverlay.IsElement(SavedElement.Key))
+		{
+			SavedToCurrentElement.Add(SavedElement.Key, SavedElement.Key);
+		}
+		else
+		{
+			FreedElements.Add(SavedElement.Key);
+		}
+	}
+	for (const int32 FreedElement : FreedElements)
+	{
+		SavedToCurrentElement.Add(FreedElement, UVOverlay.AppendElement(Saved.ElementValues[FreedElement]));
+	}
+
+	for (int32 TriangleIndex = 0; TriangleIndex < Triangles.Num(); ++TriangleIndex)
+	{
+		const FIndex3i& Elements = Saved.TriangleElements[TriangleIndex];
+		if (Elements.A != IndexConstants::InvalidID)
+		{
+			UVOverlay.SetTriangle(Triangles[TriangleIndex],
+				FIndex3i(SavedToCurrentElement[Elements.A], SavedToCurrentElement[Elements.B], SavedToCurrentElement[Elements.C]));
+		}
+	}
+}
+
+}
+
 UDynamicMesh* UGeometryScriptLibrary_MeshUVFunctions::RecomputeMeshUVs( 
 	UDynamicMesh* TargetMesh, 
 	int UVSetIndex,
@@ -870,10 +944,15 @@ UDynamicMesh* UGeometryScriptLibrary_MeshUVFunctions::RecomputeMeshUVs(
 		int32 NumComponents = ConnectedComponents.Num();
 		TArray<bool> bComponentSolved;
 		bComponentSolved.Init(false, NumComponents);
-		int32 SuccessCount = 0;
+		int32 FailedCount = 0;
 		for (int32 k = 0; k < NumComponents; ++k)
 		{
 			const TArray<int32>& ComponentTris = ConnectedComponents[k].Indices;
+
+			// The solves clear the island's UVs first, so keep a copy to put back on failure
+			const UELocal::FSavedIslandUVs SavedUVs = UELocal::SaveIslandUVs(*UVOverlay, ComponentTris);
+
+			FUVEditResult EditResult;
 			bComponentSolved[k] = false;
 			switch (Options.Method)
 			{
@@ -882,12 +961,12 @@ UDynamicMesh* UGeometryScriptLibrary_MeshUVFunctions::RecomputeMeshUVs(
 					FDynamicMeshUVEditor::FExpMapOptions ExpMapOptions;
 					ExpMapOptions.NormalSmoothingRounds = Options.ExpMapOptions.NormalSmoothingRounds;
 					ExpMapOptions.NormalSmoothingAlpha = Options.ExpMapOptions.NormalSmoothingAlpha;
-					bComponentSolved[k] = UVEditor.SetTriangleUVsFromExpMap(ComponentTris, ExpMapOptions);
+					bComponentSolved[k] = UVEditor.SetTriangleUVsFromExpMap(ComponentTris, ExpMapOptions, &EditResult);
 					break;
 				}
 				case EGeometryScriptUVFlattenMethod::Conformal:
 				{
-					bComponentSolved[k] = UVEditor.SetTriangleUVsFromFreeBoundaryConformal(ComponentTris);
+					bComponentSolved[k] = UVEditor.SetTriangleUVsFromFreeBoundaryConformal(ComponentTris, &EditResult);
 					if ( bComponentSolved[k] )
 					{
 						UVEditor.ScaleUVAreaTo3DArea(ComponentTris, true);
@@ -896,7 +975,7 @@ UDynamicMesh* UGeometryScriptLibrary_MeshUVFunctions::RecomputeMeshUVs(
 				}
 				case EGeometryScriptUVFlattenMethod::SpectralConformal:
 				{
-					bComponentSolved[k] = UVEditor.SetTriangleUVsFromFreeBoundarySpectralConformal(ComponentTris, false, Options.SpectralConformalOptions.bPreserveIrregularity);
+					bComponentSolved[k] = UVEditor.SetTriangleUVsFromFreeBoundarySpectralConformal(ComponentTris, false, Options.SpectralConformalOptions.bPreserveIrregularity, &EditResult);
 					if ( bComponentSolved[k] )
 					{
 						UVEditor.ScaleUVAreaTo3DArea(ComponentTris, true);
@@ -904,6 +983,19 @@ UDynamicMesh* UGeometryScriptLibrary_MeshUVFunctions::RecomputeMeshUVs(
 					break;
 				}
 			}
+
+			if (!bComponentSolved[k])
+			{
+				++FailedCount;
+				UELocal::RestoreIslandUVs(*UVOverlay, ComponentTris, SavedUVs, EditResult.NewUVElements);
+			}
+		}
+
+		if (FailedCount > 0)
+		{
+			UE::Geometry::AppendWarning(Debug, EGeometryScriptErrorType::OperationFailed, FText::Format(
+				LOCTEXT("RecomputeMeshUVs_IslandsNotSolved", "RecomputeMeshUVs: {0} of {1} islands could not be flattened and kept their previous UVs. Islands with no boundary, such as a closed sphere, need seams to be cut first."),
+				FText::AsNumber(FailedCount), FText::AsNumber(NumComponents)));
 		}
 
 		if (Options.bAutoAlignIslandsWithAxes)
@@ -1177,6 +1269,7 @@ UDynamicMesh* UGeometryScriptLibrary_MeshUVFunctions::AutoGenerateXAtlasMeshUVs(
 		TArray<int32>     VertexRemapArray; // This maps the UV vertices to the original position vertices.  Note multiple UV vertices might share the same positional vertex (due to UV boundaries)
 		XAtlasWrapper::XAtlasChartOptions ChartOptions;
 		ChartOptions.MaxIterations = Options.MaxIterations;
+		ChartOptions.bFixWinding = Options.bFixWinding;
 		XAtlasWrapper::XAtlasPackOptions PackOptions;
 		bool bSuccess = XAtlasWrapper::ComputeUVs(IndexBuffer, VertexBuffer, ChartOptions, PackOptions,
 			UVVertexBuffer, UVIndexBuffer, VertexRemapArray);
@@ -1297,7 +1390,77 @@ UDynamicMesh* UGeometryScriptLibrary_MeshUVFunctions::GetMeshUVSizeInfo(
 
 	MeshBounds = (FBox)MeshBoundsTmp;
 	UVBounds = (FBox2D)UVBoundsTmp;
-	
+
+	return TargetMesh;
+}
+
+
+UDynamicMesh* UGeometryScriptLibrary_MeshUVFunctions::GetMeshUVDistortionMetrics(
+	UDynamicMesh* TargetMesh,
+	int UVSetIndex,
+	FGeometryScriptMeshSelection Selection,
+	FGeometryScriptScalarList& PerTriangleMetrics,
+	bool& bIsValidUVSet,
+	bool& bFoundUnsetUVs,
+	EGeometryScriptUVDistortionMetric Metric,
+	int MapSize,
+	UGeometryScriptDebug* Debug)
+{
+	PerTriangleMetrics.Reset();
+	bIsValidUVSet = false;
+	bFoundUnsetUVs = false;
+	if (TargetMesh == nullptr)
+	{
+		UE::Geometry::AppendError(Debug, EGeometryScriptErrorType::InvalidInputs, LOCTEXT("GetMeshUVDistortionMetrics_InvalidInput", "GetMeshUVDistortionMetrics: TargetMesh is Null"));
+		return TargetMesh;
+	}
+	if (Metric == EGeometryScriptUVDistortionMetric::TexelDensity && MapSize <= 0)
+	{
+		UE::Geometry::AppendError(Debug, EGeometryScriptErrorType::InvalidInputs, LOCTEXT("GetMeshUVDistortionMetrics_InvalidMapSize", "GetMeshUVDistortionMetrics: MapSize must be positive for the TexelDensity metric"));
+		return TargetMesh;
+	}
+	TargetMesh->ProcessMesh([&](const FDynamicMesh3& ReadMesh)
+	{
+		const FDynamicMeshUVOverlay* UVOverlay = nullptr;
+		if (ReadMesh.HasAttributes())
+		{
+			UVOverlay = (UVSetIndex >= 0 && UVSetIndex < ReadMesh.Attributes()->NumUVLayers()) ? ReadMesh.Attributes()->GetUVLayer(UVSetIndex) : nullptr;
+		}
+		if (UVOverlay == nullptr)
+		{
+			UE::Geometry::AppendError(Debug, EGeometryScriptErrorType::InvalidInputs, LOCTEXT("GetMeshUVDistortionMetrics_InvalidUVSet", "GetMeshUVDistortionMetrics: UV Set does not Exist"));
+			return;
+		}
+		bIsValidUVSet = true;
+
+		TArray<double>& Metrics = *PerTriangleMetrics.List;
+		Metrics.Init(-1.0, ReadMesh.MaxTriangleID());
+
+		Selection.ProcessByTriangleID(ReadMesh, [&](int32 TriangleID)
+		{
+			if (UVOverlay->IsSetTriangle(TriangleID) == false)
+			{
+				bFoundUnsetUVs = true;
+				return;
+			}
+			switch (Metric)
+			{
+			case EGeometryScriptUVDistortionMetric::SanderL2Stretch:
+				Metrics[TriangleID] = FUVMetrics::Sander(ReadMesh, UVSetIndex, TriangleID, /*bUseL2*/ true);
+				break;
+			case EGeometryScriptUVDistortionMetric::SanderLInfStretch:
+				Metrics[TriangleID] = FUVMetrics::Sander(ReadMesh, UVSetIndex, TriangleID, /*bUseL2*/ false);
+				break;
+			case EGeometryScriptUVDistortionMetric::EllipticalEccentricity:
+				Metrics[TriangleID] = FUVMetrics::ReedBeta(ReadMesh, UVSetIndex, TriangleID);
+				break;
+			case EGeometryScriptUVDistortionMetric::TexelDensity:
+				Metrics[TriangleID] = FUVMetrics::TexelDensity(ReadMesh, UVSetIndex, TriangleID, MapSize);
+				break;
+			}
+		}, true);
+	});
+
 	return TargetMesh;
 }
 

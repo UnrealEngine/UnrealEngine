@@ -1,10 +1,13 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
+#include "UObject/WeakObjectPtr.h"
 #include "Widgets/SCompoundWidget.h"
 
 class UCompositePassBase;
+class UCompositeLayerBase;
 class IDetailCustomization;
 class ACompositeActor;
 class IDetailsView;
@@ -39,6 +42,8 @@ public:
 	
 	void Construct(const FArguments& InArgs);
 
+	virtual ~SCompositeEditorPanel() override;
+
 	/** Selects the specified composite actors in the layer tree */
 	void SelectCompositeActors(const TArray<TWeakObjectPtr<ACompositeActor>>& InCompositeActors);
 	
@@ -58,25 +63,7 @@ private:
 	/** Gets the minimum height to display the full layer tree */
 	float GetLayerTreeMinHeight() const;
 
-	/**
-	 * Generic callback to create a customization of the specified type for the specified object type being customized.
-	 * A weak reference to the customization will be stored in the InstancedCustomizations map keyed under the type being customized
-	 */
-	template<typename TClass, typename TCustomization>
-	TSharedRef<IDetailCustomization> CreateCustomization()
-	{
-		TSharedRef<IDetailCustomization> Customization = TCustomization::MakeInstance();
 
-		if (!InstancedCustomizations.Contains(TClass::StaticClass()))
-		{
-			InstancedCustomizations.Add(TClass::StaticClass(), { });
-		}
-
-		InstancedCustomizations[TClass::StaticClass()].Add(Customization);
-	
-		return Customization;
-	}
-	
 private:
 	/** The tree view widget that displays the composite layers */
 	TSharedPtr<SCompositePanelLayerTree> LayerTree;
@@ -84,6 +71,4 @@ private:
 	/** The details view that displays the properties of the selected layers and actors */
 	TSharedPtr<IDetailsView> DetailsView;
 
-	/** A list of pointers to details customizations in use by the details panel, indexed by class being customized */
-	TMap<UClass*, TArray<TWeakPtr<IDetailCustomization>>> InstancedCustomizations;
 };

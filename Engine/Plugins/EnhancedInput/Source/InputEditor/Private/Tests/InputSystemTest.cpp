@@ -1,6 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
+#include "EnhancedActionKeyMapping.h"
+#include "EnhancedPlayerInput.h"
 #include "InputMappingContext.h"
+#include "InputTriggers.h"
 #include "Misc/AutomationTest.h"
 #include "InputMappingQuery.h"
 #include "InputTestFramework.h"
@@ -507,6 +511,219 @@ bool FInputSystemContextChangeDownTriggerTest::RunTest(const FString& Parameters
 	// 7 - Next tick quiet
 	WHEN(InputIsTicked(Data));
 	THEN(FInputTestHelper::TestNoTrigger(Data, TestAction));
+
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FInputSystemContextChangeSharedKeyNoCollateralSuppressionTest, "Input.System.ContextChange.SharedKeyNoCollateralSuppression", BasicSystemTestFlags)
+
+bool FInputSystemContextChangeSharedKeyNoCollateralSuppressionTest::RunTest(const FString& Parameters)
+{
+	// Regression test: when a key drives MORE THAN ONE action, adding a new held mapping for that key
+	// must NOT collaterally suppress an existing, preserved mapping that shares the key. Ignored state
+	// is tracked per (Key, Action), so marking the newly added mapping ignored leaves the sibling
+	// action untouched.
+	//
+	// Repro shape from Fortnite (gliding double-jump): SpaceBar -> IA_Jump (consuming, from
+	// IMC_Traversal) is held when IMC_GliderRelease adds SpaceBar -> IA_GliderRelease (non-consuming).
+	// A per-FKey ignore set suppressed IA_Jump too, dropping it to None -> Completed, which reset the
+	// jump guard and let the held key re-fire -> OnJumpPressed fired twice. The glider action is
+	// non-consuming so it coexists with the jump mapping rather than evicting it during consolidation.
+
+	const FName GliderContext(TEXT("GliderContext"));
+
+	UWorld* World =
+	GIVEN(AnEmptyWorld());
+
+	UControllablePlayer& Data =
+	AND(AControllablePlayer(World));
+
+	// "Jump"-like action: held across the rebuild, must keep firing. A Down trigger is an unambiguous
+	// probe — if its mapping is skipped for even one tick it goes Triggered->None->Completed and dies.
+	AND(AnInputContextIsAppliedToAPlayer(Data, TestContext, 0));
+	AND(AnInputAction(Data, TestAction, EInputActionValueType::Boolean));
+	AND(AnActionIsMappedToAKey(Data, TestContext, TestAction, TestKey));
+	AND(ATriggerIsAppliedToAnAction(Data, NewObject<UInputTriggerDown>(), TestAction));
+
+	// "GliderRelease"-like action on the SAME key: non-consuming so it coexists with TestAction. We
+	// configure it in its own context (which binds its listeners and the Pressed trigger), then remove
+	// that context so the mapping is absent until we add it back while TestKey is held.
+	UInputAction* GliderAction =
+	AND(AnInputAction(Data, TestAction2, EInputActionValueType::Boolean));
+	GliderAction->bConsumeInput = false;
+	AND(AnInputContextIsAppliedToAPlayer(Data, GliderContext, 10));
+	AND(AnActionIsMappedToAKey(Data, GliderContext, TestAction2, TestKey));
+	AND(ATriggerIsAppliedToAnAction(Data, NewObject<UInputTriggerPressed>(), TestAction2));
+	AND(AnInputContextIsRemovedFromAPlayer(Data, GliderContext));
+	{
+		// Force the removal to take effect now (no key held yet) so the first press sees only TestAction.
+		FModifyContextOptions Options;
+		Options.bForceImmediately = true;
+		Data.Subsystem->RequestRebuildControlMappings(Options);
+	}
+
+	// 1 - Press the key; Down fires. The glider action is not mapped yet.
+	WHEN(AKeyIsActuated(Data, TestKey));
+	AND(InputIsTicked(Data));
+	THEN(PressingKeyTriggersAction(Data, TestAction));
+
+	// 2 - Hold; Down keeps firing.
+	WHEN(InputIsTicked(Data));
+	THEN(HoldingKeyTriggersAction(Data, TestAction));
+
+	// 3 - Add the glider context (same key, NEW mapping) WHILE the key is held, forcing a rebuild.
+	{
+		UInputMappingContext* GliderCtx = FInputTestHelper::FindContext(Data, GliderContext);
+		FModifyContextOptions Options;
+		Options.bForceImmediately = true;
+		Data.Subsystem->AddMappingContext(GliderCtx, 10, Options);
+	}
+
+	// 4 - Tick after the rebuild (MAIN TEST):
+	//   - TestAction (preserved, held) must STILL fire Triggered, NOT be collaterally suppressed.
+	//     Without the fix the per-FKey ignore set skips it -> Down reports Completed instead of Triggered.
+	//   - TestAction2 (the newly added held mapping) must be correctly suppressed until release.
+	WHEN(InputIsTicked(Data));
+	THEN(HoldingKeyTriggersAction(Data, TestAction));
+	ANDALSO(FInputTestHelper::TestNoTrigger(Data, TestAction2));
+
+	// 5 - Release the key; clears the ignored state for the whole key.
+	WHEN(AKeyIsReleased(Data, TestKey));
+	AND(InputIsTicked(Data));
+
+	// 6 - Re-press; both actions now fire normally (the glider suppression has cleared on release).
+	WHEN(AKeyIsActuated(Data, TestKey));
+	AND(InputIsTicked(Data));
+	THEN(PressingKeyTriggersAction(Data, TestAction));
+	ANDALSO(PressingKeyTriggersAction(Data, TestAction2));
+
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FInputSystemFlushWithQueuedReleaseTest, "Input.System.FlushPressedKeys.QueuedReleaseExempt", BasicSystemTestFlags)
+
+bool FInputSystemFlushWithQueuedReleaseTest::RunTest(const FString& Parameters)
+{
+	// Regression test for the mobile-touch / scripted Press+Release case where a flush during the
+	// same tick as a press should not strand the mapping in the "ignored until released" state.
+	// Mirrors the real symptom seen with UI mapping rebuilds firing FlushPressedKeys while a
+	// simulated key tap is in flight: without the exemption the next press is silently dropped
+	// until bShouldBeIgnored clears.
+
+	UWorld* World =
+	GIVEN(AnEmptyWorld());
+
+	UControllablePlayer& Data =
+	AND(AControllablePlayer(World));
+	TestTrue(TEXT("Controllable Player is valid"), Data.IsValid());
+
+	AND(AnInputContextIsAppliedToAPlayer(Data, TestContext, 0));
+	AND(AnInputAction(Data, TestAction, EInputActionValueType::Boolean));
+	AND(AnActionIsMappedToAKey(Data, TestContext, TestAction, TestKey));
+	AND(ATriggerIsAppliedToAnAction(Data, NewObject<UInputTriggerPressed>(), TestAction));
+
+	// 1 - Press the key and tick so bDown becomes true and the Pressed trigger fires.
+	WHEN(AKeyIsActuated(Data, TestKey));
+	AND(InputIsTicked(Data));
+	THEN(PressingKeyTriggersAction(Data, TestAction));
+
+	// 2 - Queue a release for the same tick and then flush before the next tick processes events.
+	// The release lives in EventAccumulator at this point; the fix must see it and skip marking
+	// the mapping as ignored.
+	WHEN(AKeyIsReleased(Data, TestKey));
+	AND(Data.PlayerInput->FlushPressedKeys());
+
+	// 3 - Key must NOT be flagged as ignored.
+	TestFalse(TEXT("Key must not be marked ignored when a release was queued this tick"), Data.PlayerInput->IsKeyIgnored(TestKey));
+
+	// 4 - A subsequent press must fire Triggered immediately on the next tick. Without the fix,
+	// bShouldBeIgnored would be set and the next Pressed would be silently consumed for two ticks
+	// (one to swap bDown, one to clear bWasJustFlushed).
+	WHEN(InputIsTicked(Data));
+	WHEN(AKeyIsActuated(Data, TestKey));
+	AND(InputIsTicked(Data));
+	THEN(PressingKeyTriggersAction(Data, TestAction));
+
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FInputSystemFlushWithKeyHeldStillIgnoresTest, "Input.System.FlushPressedKeys.HeldKeyStillIgnored", BasicSystemTestFlags)
+
+bool FInputSystemFlushWithKeyHeldStillIgnoresTest::RunTest(const FString& Parameters)
+{
+	// Control test: when a key is genuinely held (no release queued) during a flush, the original
+	// bIgnoreHeldDigitalActionKeysOnFlush behavior must still apply. The new exemption must not
+	// regress this path.
+
+	UWorld* World =
+	GIVEN(AnEmptyWorld());
+
+	UControllablePlayer& Data =
+	AND(AControllablePlayer(World));
+	TestTrue(TEXT("Controllable Player is valid"), Data.IsValid());
+
+	AND(AnInputContextIsAppliedToAPlayer(Data, TestContext, 0));
+	AND(AnInputAction(Data, TestAction, EInputActionValueType::Boolean));
+	AND(AnActionIsMappedToAKey(Data, TestContext, TestAction, TestKey));
+	AND(ATriggerIsAppliedToAnAction(Data, NewObject<UInputTriggerPressed>(), TestAction));
+
+	// 1 - Press the key, tick so bDown is true; no release queued.
+	WHEN(AKeyIsActuated(Data, TestKey));
+	AND(InputIsTicked(Data));
+	THEN(PressingKeyTriggersAction(Data, TestAction));
+
+	// 2 - Flush while the key is still held.
+	WHEN(Data.PlayerInput->FlushPressedKeys());
+
+	// 3 - Key SHOULD be flagged ignored (held-key behavior preserved).
+	TestTrue(TEXT("Key must be marked ignored when held during flush"), Data.PlayerInput->IsKeyIgnored(TestKey));
+
+	return true;
+}
+
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(FInputSystemFlushIgnoreClearsOnReleaseTest, "Input.System.FlushPressedKeys.IgnoreClearsImmediatelyOnRelease", BasicSystemTestFlags)
+
+bool FInputSystemFlushIgnoreClearsOnReleaseTest::RunTest(const FString& Parameters)
+{
+	// Regression test: after a flush has marked a mapping ignored (held key during a mapping
+	// rebuild), arrival of an IE_Released event for that key must clear bShouldBeIgnored
+	// immediately rather than waiting for the next tick. The 1-tick lag is the window where a
+	// fast re-press lands "ignored" and is silently consumed — the symptom users see as
+	// "have to press Enter twice to toggle the chat".
+
+	UWorld* World =
+	GIVEN(AnEmptyWorld());
+
+	UControllablePlayer& Data =
+	AND(AControllablePlayer(World));
+	TestTrue(TEXT("Controllable Player is valid"), Data.IsValid());
+
+	AND(AnInputContextIsAppliedToAPlayer(Data, TestContext, 0));
+	AND(AnInputAction(Data, TestAction, EInputActionValueType::Boolean));
+	AND(AnActionIsMappedToAKey(Data, TestContext, TestAction, TestKey));
+	AND(ATriggerIsAppliedToAnAction(Data, NewObject<UInputTriggerPressed>(), TestAction));
+
+	// 1 - Press, tick — mapping fires Pressed, bDown is true.
+	WHEN(AKeyIsActuated(Data, TestKey));
+	AND(InputIsTicked(Data));
+	THEN(PressingKeyTriggersAction(Data, TestAction));
+
+	// 2 - Flush while still held — key is marked ignored.
+	WHEN(Data.PlayerInput->FlushPressedKeys());
+	TestTrue(TEXT("Key is marked ignored after flush while held"), Data.PlayerInput->IsKeyIgnored(TestKey));
+
+	// 3 - Release the key. The InputKey override must clear the ignored marker RIGHT NOW, not
+	// at the next tick. The 1-tick lag is the window where a fast re-press lands "ignored" and is
+	// silently consumed — the symptom users see as "have to press Enter twice to toggle the chat".
+	//
+	// Note: this test stops at the immediate-clear assertion on purpose. Verifying that the next
+	// press *fires* would require an intermediate tick between release and re-press so that
+	// UInputTriggerPressed.UpdateState observes the not-actuated value once and clears its
+	// LastValue; without that, the trigger never sees an actuation edge and returns None
+	// regardless of whether the ignored marker was cleared. That's a trigger-state-machine
+	// property, not a property of the flush/ignore mechanism this test guards.
+	WHEN(AKeyIsReleased(Data, TestKey));
+	TestFalse(TEXT("Key must be cleared of ignore state immediately on release event"), Data.PlayerInput->IsKeyIgnored(TestKey));
 
 	return true;
 }

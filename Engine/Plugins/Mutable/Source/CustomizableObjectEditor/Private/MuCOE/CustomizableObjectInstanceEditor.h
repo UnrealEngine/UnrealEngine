@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -60,11 +61,11 @@ class UProjectorParameter : public UObject
 public:
 	UProjectorParameter();
 
-	void SelectProjector(const FString& ParamName, int32 RangeIndex = -1);
+	void SelectProjector(const FString& ParamName);
 	
 	void UnselectProjector();
 
-	bool IsProjectorSelected(const FString& InParamName, int32 InRangeIndex = -1) const;
+	bool IsProjectorSelected(const FString& InParamName) const;
 	
 	FVector GetPosition() const;
 
@@ -86,9 +87,6 @@ private:
 	UPROPERTY()
 	FString ParamName = {};
 
-	UPROPERTY()
-	int32 RangeIndex = -1;
-	
 	UPROPERTY()
 	FVector Position = FVector::ZeroVector;
 
@@ -215,7 +213,7 @@ public:
 	virtual UProjectorParameter* GetProjectorParameter() override;
 	virtual UCustomSettings* GetCustomSettings() override;
 	virtual void HideGizmo() override;
-	virtual void ShowGizmoProjectorParameter(const FString& ParamName, int32 RangeIndex) override;
+	virtual void ShowGizmoProjectorParameter(const FString& ParamName) override;
 	virtual void HideGizmoProjectorParameter() override;
 	virtual UCustomizableObjectEditorProperties* GetEditorProperties() override;
 	virtual TSharedPtr<SCustomizableObjectEditorAdvancedPreviewSettings> GetAdvancedPreviewSettings() override;
@@ -269,7 +267,7 @@ public:
 
 	/** Static to reuse code with FCustomizableObjectEditor. */
 	static void ShowGizmoProjectorParameter(
-		const FString& ParamName, int32 RangeIndex,
+		const FString& ParamName,
 		const TSharedPtr<ICustomizableObjectInstanceEditor>& Editor, const TSharedPtr<SCustomizableObjectEditorViewportTabBody>& Viewport, const TSharedPtr<IDetailsView>& InstanceDetailsView,
 		UProjectorParameter* ProjectorParameter, UCustomizableObjectInstance* Instance);
 

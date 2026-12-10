@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "AnimationBlueprintLibrary.h"
 
@@ -674,6 +675,7 @@ UAnimNotify* UAnimationBlueprintLibrary::AddAnimationNotifyEvent(UAnimSequenceBa
 				if(NewEvent.Notify)
 				{
 					NewEvent.NotifyName = FName(*NewEvent.Notify->GetNotifyName());
+					NewEvent.Notify->OnAnimNotifyCreatedInEditor(NewEvent);
 				}
 			}
 			else
@@ -823,6 +825,7 @@ UAnimNotifyState* UAnimationBlueprintLibrary::AddAnimationNotifyStateEvent(UAnim
 					NewEvent.NotifyName = FName(*NewEvent.NotifyStateClass->GetNotifyName());
 					NewEvent.SetDuration(Duration);
 					NewEvent.EndLink.Link(AnimationSequenceBase, NewEvent.EndLink.GetTime());
+					NewEvent.NotifyStateClass->OnAnimNotifyCreatedInEditor(NewEvent);
 				}
 			}
 			else

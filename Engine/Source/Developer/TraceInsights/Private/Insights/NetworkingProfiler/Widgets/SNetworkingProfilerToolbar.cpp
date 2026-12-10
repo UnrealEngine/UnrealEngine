@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "SNetworkingProfilerToolbar.h"
 
@@ -66,6 +67,13 @@ void SNetworkingProfilerToolbar::Construct(const FArguments& InArgs, TSharedRef<
 				if (Config.ShouldRegisterMinorTab(FNetworkingProfilerTabs::NetStatsCountersViewID))
 				{
 					ToolbarBuilder.AddToolBarButton(FNetworkingProfilerCommands::Get().ToggleNetStatsCountersViewVisibility,
+						NAME_None, TAttribute<FText>(), TAttribute<FText>(),
+						FSlateIcon(FInsightsStyle::GetStyleSetName(), "Icons.NetStatsView.ToolBar"));
+				}
+
+				if (Config.ShouldRegisterMinorTab(FNetworkingProfilerTabs::NetworkWasteViewID))
+				{
+					ToolbarBuilder.AddToolBarButton(FNetworkingProfilerCommands::Get().ToggleNetworkWasteViewVisibility,
 						NAME_None, TAttribute<FText>(), TAttribute<FText>(),
 						FSlateIcon(FInsightsStyle::GetStyleSetName(), "Icons.NetStatsView.ToolBar"));
 				}

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 	MetalViewport.cpp: Metal viewport RHI implementation.
@@ -104,6 +105,12 @@ static FAutoConsoleVariableRef CVarMetalNonBlockingPresent(
 			// The run loop can drain this block during FEngineLoop::Exit, by which point the
 			// widgets it would hit test against have already been destroyed.
 			if(IsEngineExitRequested())
+			{
+				return;
+			}
+
+			FScopeLock ViewportsLock(&FMetalViewport::ViewportsMutex);
+			if (!FMetalViewport::Viewports.Contains(MetalViewport))
 			{
 				return;
 			}
@@ -578,10 +585,18 @@ void FMetalViewport::Resize(uint32 InSizeX, uint32 InSizeY, bool bInIsFullscreen
 	}
     
 #if PLATFORM_MAC
-	float WindowScaleDPIFactor = 1.0f; 
-	if (WindowHandle)
+	float WindowScaleDPIFactor = 1.0f;
+	if (WindowHandle && MacApplication)
 	{
-		WindowScaleDPIFactor = MacApplication->FindWindowByNSWindow(WindowHandle)->GetDPIScaleFactor();
+		const TSharedPtr<FMacWindow> MacWindow = MacApplication->FindWindowByNSWindow(WindowHandle);
+		if (MacWindow.IsValid())
+		{
+			WindowScaleDPIFactor = MacWindow->GetDPIScaleFactor();
+		}
+		else
+		{
+			UE_LOGF(LogMetal, Warning, "FMetalViewport::Resize: no FMacWindow registered for the viewport's NSWindow, using a DPI scale of 1.0");
+		}
 	}
 	
 	float ContentScaleFactor = FSlateApplication::Get().GetApplicationScale() * WindowScaleDPIFactor;
@@ -1135,17 +1150,19 @@ void FMetalViewport::Present(FMetalCommandBuffer* CommandBuffer, bool bLockToVsy
 	extern bool GIOSDelayRotationUntilPresent;
 	if (GIOSDelayRotationUntilPresent)
 	{
-		// If this frame is at a new orientation, notify to allow rotation to the new orientation
-		if (OrientationMask != OldOrientationMask)
+		// If this frame is at a new orientation or size, let the view controller know the new geometry is on screen
+		if (OrientationMask != OldOrientationMask || SizeX != NotifiedSizeX || SizeY != NotifiedSizeY)
 		{
 			OldOrientationMask = OrientationMask;
+			NotifiedSizeX = SizeX;
+			NotifiedSizeY = SizeY;
 
 			IOSAppDelegate* AppDelegate = [IOSAppDelegate GetDelegate];
 			uint32 ViewportSizeX = SizeX;
 			uint32 ViewportSizeY = SizeY;
 			UIInterfaceOrientationMask ViewportOrientationMask = OrientationMask;
 
-			// dispatched sync so the main queue can take a snapshot of the view in the old orientation before we complete presenting, to crossfade
+			// the view controller lifts its picture of the previous frame once a present at the size the view has now reaches it
 			dispatch_sync(dispatch_get_main_queue(), ^{
 				[AppDelegate.IOSController notifyPresentAfterRotateOrientationMask:ViewportOrientationMask withSizeX:ViewportSizeX withSizeY:ViewportSizeY];
 			});

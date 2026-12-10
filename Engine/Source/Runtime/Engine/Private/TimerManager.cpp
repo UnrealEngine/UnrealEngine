@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 	TickTaskManager.cpp: Manager for ticking tasks
@@ -60,12 +61,6 @@ static FAutoConsoleVariableRef CVarTimerManagerGuaranteeEngineTickDelay(
 	TEXT("TimerManager.GuaranteeEngineTickDelay"),
 	GuaranteeEngineTickDelay,
 	TEXT("If true, timers delayed until next tick will guarantee the engine tick has advanced. If false, these could run during the same engine tick (default behavior prior to 5.5)."));
-
-static bool bEnableTransactionalTimers = true;
-static FAutoConsoleVariableRef CVarTimerManagerEnableTransactionalTimers(
-	TEXT("TimerManager.EnableTransactionalTimers"),
-	bEnableTransactionalTimers,
-	TEXT("If false, the AutoRTFM transactional timer path will be disabled."));
 
 #ifndef UE_ENABLE_DUMPALLTIMERLOGSTHRESHOLD
 #define UE_ENABLE_DUMPALLTIMERLOGSTHRESHOLD !UE_BUILD_SHIPPING
@@ -692,14 +687,17 @@ void FTimerManager::InternalSetTimer(FTimerHandle& InOutHandle, FTimerUnifiedDel
 
 		FTimerHandle NewTimerHandle;
 #if UE_AUTORTFM
-		if (bEnableTransactionalTimers && AutoRTFM::IsClosed())
+		if (AutoRTFM::IsClosed())
 		{
 			// Reserve a slot in Timers for this transactional timer.
 			NewTimerHandle = GenerateReservedHandleForTransaction();
 
+			const void* Object = NewTimerData.TimerDelegate.GetBoundObject();
+
 			// Add the timer to TransactionalTimers.
 			NewTimerData.ExpireTime = FirstDelay;
 			NewTimerData.Handle = NewTimerHandle;
+			NewTimerData.TimerIndicesByObjectKey = Object;
 			TransactionalTimers.Add(NewTimerHandle, FTransactionalTimer
 				{
 					.NewData = MoveTemp(NewTimerData),
@@ -761,11 +759,14 @@ FTimerHandle FTimerManager::InternalSetTimerForNextTick(FTimerUnifiedDelegate&& 
 	FTimerHandle NewTimerHandle;
 	
 #if UE_AUTORTFM
-	if (bEnableTransactionalTimers && AutoRTFM::IsClosed())
+	if (AutoRTFM::IsClosed())
 	{
+		const void* Object = NewTimerData.TimerDelegate.GetBoundObject();
+
 		// Reserve a slot in Timers for this transactional timer.
 		NewTimerHandle = GenerateReservedHandleForTransaction();
 		NewTimerData.Handle = NewTimerHandle;
+		NewTimerData.TimerIndicesByObjectKey = Object;
 
 		// Add the timer to TransactionalTimers.
 		TransactionalTimers.FindOrAdd(NewTimerHandle, FTransactionalTimer
@@ -805,7 +806,7 @@ void FTimerManager::InternalClearTimer(FTimerHandle InHandle)
 	check(IsInGameThread());
 
 #if UE_AUTORTFM
-	if (bEnableTransactionalTimers && AutoRTFM::IsClosed())
+	if (AutoRTFM::IsClosed())
 	{
 		// Add or replace the transactional timer with the canceled status.
 		FTransactionalTimer& Timer = TransactionalTimers.FindOrAdd(InHandle);
@@ -877,7 +878,7 @@ void FTimerManager::InternalClearAllTimers(void const* Object)
 	}
 
 #if UE_AUTORTFM
-	if (bEnableTransactionalTimers && AutoRTFM::IsClosed())
+	if (AutoRTFM::IsClosed())
 	{
 		for (TTuple<FTimerHandle, FTransactionalTimer>& It : TransactionalTimers)
 		{
@@ -966,7 +967,7 @@ void FTimerManager::PauseTimer(FTimerHandle InHandle)
 	check(IsInGameThread());
 
 #if UE_AUTORTFM
-	if (bEnableTransactionalTimers && AutoRTFM::IsClosed())
+	if (AutoRTFM::IsClosed())
 	{
 		// Add or replace the transactional timer with the paused status (if it
 		// didn't exist with a canceled status).
@@ -1049,7 +1050,7 @@ void FTimerManager::UnPauseTimer(FTimerHandle InHandle)
 	check(IsInGameThread());
 
 #if UE_AUTORTFM
-	if (bEnableTransactionalTimers && AutoRTFM::IsClosed())
+	if (AutoRTFM::IsClosed())
 	{
 		// Add or replace the transactional timer with the pending status (if it
 		// didn't exist with a canceled status).
@@ -1501,7 +1502,7 @@ void FTimerManager::RemoveTimer(FTimerHandle Handle)
 	}
 
 #if UE_AUTORTFM
-	if (bEnableTransactionalTimers && AutoRTFM::IsTransactional() && TransactionalTimers.Find(Handle))
+	if (AutoRTFM::IsTransactional() && TransactionalTimers.Find(Handle))
 	{
 		// Removing a timer in the transactional open that has been modified in
 		// the transaction. The timer slot cannot be released until the
@@ -1635,10 +1636,9 @@ void FTimerManager::MaybeRegisterTransactionalCallbacks()
 					break;
 				}
 
-				if (const void* TimerIndicesByObjectKey = TimerData.TimerDelegate.GetBoundObject())
+				if (TimerData.TimerIndicesByObjectKey)
 				{
-					TimerData.TimerIndicesByObjectKey = TimerIndicesByObjectKey;
-					AddObjectToTimers(Handle, TimerIndicesByObjectKey);
+					AddObjectToTimers(Handle, TimerData.TimerIndicesByObjectKey);
 				}
 			}
 			else

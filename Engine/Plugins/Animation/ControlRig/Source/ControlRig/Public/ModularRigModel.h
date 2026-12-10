@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -70,13 +71,14 @@ public:
 		ConfigOverrides.SetUsesKeyForSubject(false);
 	}
 	
-	FRigModuleReference(const FName& InName, FControlRigAssetSoftReference InClass, const FName& InParentModuleName, const FModularRigModel* InModel)
+	FRigModuleReference(const FName& InName, FControlRigAssetStrongReference InClass, const FName& InParentModuleName, const FModularRigModel* InModel)
 		: Name(InName)
 		, bShortNameBasedOnPath_DEPRECATED(true)
 		, ParentModuleName(InParentModuleName)
-		, ControlRigAssetReference(InClass)
 		, PreviousName(NAME_None)
 		, PreviousParentName(NAME_None)
+		, ModuleAsset(InClass)
+		, ModuleAssetPath(InClass.ToSoftObjectPath())
 		, Model(InModel)
 	{
 		ConfigOverrides.SetUsesKeyForSubject(false);
@@ -99,9 +101,9 @@ public:
 
 	UPROPERTY(meta=(DeprecatedProperty))
 	TSoftClassPtr<UControlRig> Class_DEPRECATED;
-	
-	UPROPERTY()
-	FControlRigAssetSoftReference ControlRigAssetReference;
+
+	UPROPERTY(meta=(DeprecatedProperty))
+	FControlRigAssetSoftReference ControlRigAssetReference_DEPRECATED;
 
 	UPROPERTY(meta = (DeprecatedProperty))
 	TMap<FRigElementKey, FRigElementKey> Connections_DEPRECATED; // Connectors to Connection element
@@ -133,6 +135,16 @@ public:
 		return Name.ToString();
 	}
 
+	/**
+	 * The model this module belongs to, or null before FModularRigModel::PatchModelsOnLoad has set it -
+	 * which is the case while the module's own properties are still being serialized. Read-only: the
+	 * back pointer stays private so only FModularRigModel maintains it.
+	 */
+	const FModularRigModel* GetModel() const
+	{
+		return Model;
+	}
+
 	FName GetElementPrefixFName() const
 	{
 		return *GetElementPrefix();
@@ -160,11 +172,41 @@ public:
 
 	UE_API void PatchModelsOnLoad();
 
+	/** Sets the rig module asset this module instantiates. */
+	UE_API void SetModuleAsset(const FControlRigAssetStrongReference& InModuleAsset);
+
+	/**
+	 * Returns the rig module asset this module instantiates. An asset that is not in memory is loaded when
+	 * forced; unforced, a load is declined while a package is loading, as FControlRigAssetSoftReference does.
+	 */
+	UE_API FControlRigAssetStrongReference GetModuleAsset(const bool bForceLoad = false) const;
+
+	/** Returns the path of the module's asset; null only for a module without an asset. */
+	UE_API FSoftObjectPath GetModuleAssetPath() const;
+
 private:
+
+	/** The rig module asset this module instantiates, with its path kept alongside so an asset that is unavailable, say because its plugin is not loaded, is still named after a save. */
+	UPROPERTY()
+	FControlRigAssetStrongReference ModuleAsset;
+
+	UPROPERTY()
+	FSoftObjectPath ModuleAssetPath;
+
+	/**
+	 * Upgrade path. Fills an empty ModuleAsset from the fields older data saved it in, and keeps at least the path
+	 * when the asset cannot be loaded. Unforced it only takes an asset already in memory, which is all PostLoad can
+	 * afford; HandlePackageDone forces the load once the package has finished.
+	 */
+	UE_API void ResolveModuleAsset(const bool bForceLoad);
+
+	// Re-roots overrides recorded against this module's property bag onto the asset itself.
+	UE_API void ConvertOverridesRootedOnPropertyBag();
 	const FModularRigModel* Model = nullptr;
 
 	friend class UModularRigController;
 	friend struct FModularRigModel;
+	friend class IControlRigEditorAssetInterface;
 };
 
 USTRUCT(BlueprintType)
@@ -437,7 +479,9 @@ public:
 
 	UE_API TArray<const FRigModuleReference*> FindModuleInstancesOfClass(const FString& InModuleClassPath) const;
 	UE_API TArray<const FRigModuleReference*> FindModuleInstancesOfClass(const FAssetData& InModuleAsset) const;
+	UE_DEPRECATED(5.9, "Use FindModuleInstancesOfSource that takes an FControlRigAssetSoftReference instead.")
 	UE_API TArray<const FRigModuleReference*> FindModuleInstancesOfClass(TSoftClassPtr<UControlRig> InClass) const;
+	UE_API TArray<const FRigModuleReference*> FindModuleInstancesOfSource(const FControlRigAssetSoftReference& InModuleSource) const;
 	
 	UE_API TArray<FName> GetSupportedEvents() const;
 

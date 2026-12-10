@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "CEF/CEFJSScripting.h"
 
@@ -11,6 +12,7 @@
 #include "CEFJSStructDeserializerBackend.h"
 #include "StructSerializer.h"
 #include "StructDeserializer.h"
+#include "WebBrowserLog.h"
 
 
 // Internal utility function(s)
@@ -79,13 +81,24 @@ CefRefPtr<CefDictionaryValue> FCEFJSScripting::ConvertObject(UObject* Object)
 }
 
 
-bool FCEFJSScripting::OnProcessMessageReceived(CefRefPtr<CefBrowser> Browser, CefProcessId SourceProcess, CefRefPtr<CefProcessMessage> Message)
+CefRefPtr<CefDictionaryValue> FCEFJSScripting::CreateBrowserExtraInfo(bool bJSBindingsInMainFrameOnly)
+{
+	if (!bJSBindingsInMainFrameOnly)
+	{
+		return nullptr;
+	}
+	CefRefPtr<CefDictionaryValue> ExtraInfo = CefDictionaryValue::Create();
+	ExtraInfo->SetBool("mainframebindingsonly", true);
+	return ExtraInfo;
+}
+
+bool FCEFJSScripting::OnProcessMessageReceived(CefRefPtr<CefBrowser> Browser, CefRefPtr<CefFrame> Frame, CefProcessId SourceProcess, CefRefPtr<CefProcessMessage> Message)
 {
 	bool Result = false;
 	FString MessageName = WCHAR_TO_TCHAR(Message->GetName().ToWString().c_str());
 	if (MessageName == TEXT("UE::ExecuteUObjectMethod"))
 	{
-		Result = HandleExecuteUObjectMethodMessage(Message->GetArgumentList());
+		Result = HandleExecuteUObjectMethodMessage(Frame, Message->GetArgumentList());
 	}
 	else if (MessageName == TEXT("UE::ReleaseUObject"))
 	{
@@ -203,7 +216,7 @@ bool FCEFJSScripting::HandleReleaseUObjectMessage(CefRefPtr<CefListValue> Messag
 	return true;
 }
 
-bool FCEFJSScripting::HandleExecuteUObjectMethodMessage(CefRefPtr<CefListValue> MessageArguments)
+bool FCEFJSScripting::HandleExecuteUObjectMethodMessage(CefRefPtr<CefFrame> Frame, CefRefPtr<CefListValue> MessageArguments)
 {
 	FGuid ObjectKey;
 	// Message arguments are Name, Value, bGlobal
@@ -230,6 +243,14 @@ bool FCEFJSScripting::HandleExecuteUObjectMethodMessage(CefRefPtr<CefListValue> 
 	{
 		// Invalid GUID
 		return false;
+	}
+
+	// In case a renderer put the bindings in a subframe anyway.
+	if (bJSBindingsInMainFrameOnly && !(Frame.get() && Frame->IsMain()))
+	{
+		UE_LOGF(LogWebBrowser, Warning, "Refused UE::ExecuteUObjectMethod from a frame that is not the main frame.");
+		InvokeJSErrorResult(ResultCallbackId, TEXT("UObject methods can only be called from the main frame."));
+		return true;
 	}
 
 	UObject* Object = GuidToPtr(ObjectKey);

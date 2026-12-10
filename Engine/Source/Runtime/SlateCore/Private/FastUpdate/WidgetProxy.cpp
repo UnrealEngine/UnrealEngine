@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "FastUpdate/WidgetProxy.h"
 #include "Widgets/SWidget.h"
@@ -6,6 +7,7 @@
 #include "Rendering/DrawElements.h"
 #include "Rendering/SlateRenderer.h"
 #include "Widgets/SWindow.h"
+#include "SlateCoreDelegatesPrivate.h"
 #include "FastUpdate/SlateInvalidationWidgetHeap.h"
 #include "FastUpdate/SlateInvalidationWidgetList.h"
 #include "HAL/LowLevelMemStats.h"
@@ -177,6 +179,7 @@ void FWidgetProxy::ProcessLayoutInvalidation(FSlateInvalidationWidgetPostHeap& U
 #if WITH_SLATE_DEBUGGING
 				FSlateDebugging::BroadcastWidgetInvalidate(ParentProxy.GetWidget(), WidgetPtr, EInvalidateWidgetReason::Layout);
 #endif
+				UE::SlateCore::Private::BroadcastWidgetInvalidated({ ParentProxy.GetWidget(), WidgetPtr, EInvalidateWidgetReason::Layout });
 				UE_TRACE_SLATE_WIDGET_INVALIDATED(ParentProxy.GetWidget(), WidgetPtr, EInvalidateWidgetReason::Layout);
 				UpdateList.PushBackOrHeapUnique(ParentProxy);
 			}
@@ -205,6 +208,7 @@ bool FWidgetProxy::ProcessPostInvalidation(FSlateInvalidationWidgetPostHeap& Upd
 #if WITH_SLATE_DEBUGGING
 			FSlateDebugging::BroadcastWidgetInvalidate(ParentWidgetPtr, WidgetPtr, EInvalidateWidgetReason::Layout);
 #endif
+			UE::SlateCore::Private::BroadcastWidgetInvalidated({ ParentWidgetPtr, WidgetPtr, EInvalidateWidgetReason::Layout });
 			UE_TRACE_SLATE_WIDGET_INVALIDATED(ParentWidgetPtr, WidgetPtr, EInvalidateWidgetReason::Layout);
 			UpdateList.HeapPushUnique(ParentProxy);
 		}

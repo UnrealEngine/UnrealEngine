@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "MVVM/ViewModels/ViewModel.h"
 
@@ -152,8 +153,13 @@ void FViewModel::DiscardAllChildren()
 {
 	FViewModelHierarchyOperation Operation(SharedData);
 
+	// Copy the children out before detaching so no list iterator remains active over them while
+	// SetParentOnly() runs.
+	TArray<FViewModelPtr> ChildrenToDetach;
+	GetChildren().ToArray(ChildrenToDetach);
+
 	// Remove parent -> child relationships
-	for (TSharedPtr<FViewModel> Child : GetChildren().ToArray())
+	for (const FViewModelPtr& Child : ChildrenToDetach)
 	{
 		Child->SetParentOnly(nullptr);
 	}

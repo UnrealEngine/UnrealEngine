@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -23,7 +24,6 @@
 
 #define UE_API INTERCHANGEOPENUSDIMPORT_API
 
-class UInterchangeSceneNode;
 class UInterchangeGenericPayloadData;
 class UInterchangeUsdContext;
 enum class EUsdInterpolationType : uint8;
@@ -64,6 +64,20 @@ class UInterchangeUsdTranslatorSettings : public UInterchangeTranslatorSettings
 	GENERATED_BODY()
 
 public:
+	/**
+	 * Custom array of schema handlers to use for translation.
+	 * When this is empty, the default FSchemaHandlerRegistry::RegisteredHandlerEntries array will be used instead.
+	 *
+	 * It is expected for this array to essentially be a reorder of FSchemaHandlerRegistry::RegisteredHandlerEntries, with additionally
+	 * some modified property values on schema handler entries, if needed (e.g. enabled or custom render contexts).
+	 *
+	 * It is not sufficient to create a new FSchemaHandlerEntry instance from scratch and insert here directly: If you have a custom handler,
+	 * you want to register it on FSchemaHandlerRegistry instead, so as to also get the handler generator function correctly registered.
+	 * At that point, your handler will also be added to FSchemaHandlerRegistry::RegisteredHandlerEntries.
+	 */
+	UPROPERTY(EditAnywhere, Category = "USD Translator")
+	TArray<FSchemaHandlerEntry> CustomHandlerEntries;
+
 	/** Only import geometry prims with these specific purposes from the USD file */
 	UPROPERTY(EditAnywhere, Category = "USD Translator", meta = (Bitmask, BitmaskEnum = "/Script/UnrealUSDWrapper.EUsdPurpose"))
 	int32 GeometryPurpose;
@@ -150,20 +164,6 @@ public:
 	UPROPERTY(EditAnywhere, Transient, Category = "USD Translator", meta = (DisplayName = "Prims to Import"))
 	TArray<FString> PrimsToImport = TArray<FString>{TEXT("/")};
 
-	/**
-	 * Custom array of schema handlers to use for translation.
-	 * When this is empty, the default FSchemaHandlerRegistry::RegisteredHandlerEntries array will be used instead.
-	 *
-	 * It is expected for this array to essentially be a reorder of FSchemaHandlerRegistry::RegisteredHandlerEntries, with additionally
-	 * some modified property values on schema handler entries, if needed (e.g. enabled or custom render contexts).
-	 *
-	 * It is not sufficient to create a new FSchemaHandlerEntry instance from scratch and insert here directly: If you have a custom handler,
-	 * you want to register it on FSchemaHandlerRegistry instead, so as to also get the handler generator function correctly registered.
-	 * At that point, your handler will also be added to FSchemaHandlerRegistry::RegisteredHandlerEntries.
-	 */
-	UPROPERTY(EditAnywhere, Category = "USD Translator|Handlers", AdvancedDisplay)
-	TArray<FSchemaHandlerEntry> CustomHandlerEntries;
-
 public:
 	UInterchangeUsdTranslatorSettings();
 };
@@ -230,7 +230,7 @@ public:
 #endif	  // USE_USD_SDK
 
 	/** Begin Interchange payload interfaces */
-    UE_DEPRECATED(5.6, "Deprecated. Use GetMeshPayloadData(const FInterchangeMeshPayLoadKey&) instead.")
+    UE_DEPRECATED_OVERRIDE(5.6, "Deprecated. Use GetMeshPayloadData(const FInterchangeMeshPayLoadKey&) instead.")
 	virtual TOptional<UE::Interchange::FMeshPayloadData> GetMeshPayloadData(
 		const FInterchangeMeshPayLoadKey& PayLoadKey,
 		const FTransform& MeshGlobalTransform

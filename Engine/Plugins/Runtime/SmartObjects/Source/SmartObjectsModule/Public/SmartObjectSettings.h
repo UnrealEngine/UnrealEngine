@@ -1,4 +1,5 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -8,7 +9,7 @@
 #include "WorldConditions/SmartObjectWorldConditionSchema.h"
 #include "SmartObjectSettings.generated.h"
 
-UCLASS(MinimalAPI, config = SmartObjects, defaultconfig, DisplayName = "SmartObject", AutoExpandCategories = "SmartObject")
+UCLASS(MinimalAPI, config = SmartObjects, defaultconfig, DisplayName = "SmartObject", AutoExpandCategories = "SmartObject", meta = (PythonType))
 class USmartObjectSettings : public UDeveloperSettings
 {
 	GENERATED_BODY()

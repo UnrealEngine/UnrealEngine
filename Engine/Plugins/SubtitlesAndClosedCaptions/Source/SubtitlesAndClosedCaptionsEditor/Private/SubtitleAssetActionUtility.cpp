@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "SubtitleAssetActionUtility.h"
 #include "AssetRegistry/AssetRegistryModule.h"
@@ -30,7 +31,7 @@ void USubtitleAssetActionUtility::ConvertBasicOverlaysToSubtitles()
 			FString PackagePath = OverlayAsset->GetPackage()->GetPathName() + NameSuffix;
 
 			UPackage* Package = CreatePackage(*PackagePath);
-			USubtitleAssetUserData* NewSubtitleAsset = NewObject<USubtitleAssetUserData>(
+			USubtitleAsset* NewSubtitleAsset = NewObject<USubtitleAsset>(
 				Package, *AssetName, EObjectFlags::RF_Public | EObjectFlags::RF_Standalone
 			);
 

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 
 #pragma once
@@ -75,9 +76,11 @@ enum ESceneTextureId : int
 	PPI_Anisotropy UMETA(DisplayName = "Anisotropy"),
 	/** Whether the pixel is marked as belonging to an opaque first person primitive, single channel (GBuffer) */
 	PPI_IsFirstPerson UMETA(DisplayName = "IsFirstPerson"),
+	/** Return -1 if the pixel is not using a Substrate Toon shading BSDF. Otherwise return the identifier of the toon shading profile. */
+	PPI_ToonShadingId UMETA(DisplayName = "ToonShadingId"),
 
 	/** Used internally for user scene texture inputs.  Later remapped to PPI_PostProcessInput0-6 in the shader via procedurally generated defines. */
-	PPI_UserSceneTexture0 = 32 UMETA(Hidden),
+	PPI_UserSceneTexture0 = 33 UMETA(Hidden),
 	PPI_UserSceneTexture1 UMETA(Hidden),
 	PPI_UserSceneTexture2 UMETA(Hidden),
 	PPI_UserSceneTexture3 UMETA(Hidden),

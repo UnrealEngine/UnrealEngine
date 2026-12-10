@@ -1,15 +1,21 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
 #include "../Common.ush"
 #include "NaniteDataDecode.ush"
-#include "NaniteHierarchyTraversalCommon.ush"
 
 #define CULLING_PASS_NO_OCCLUSION				0
 #define CULLING_PASS_OCCLUSION_MAIN				1
 #define CULLING_PASS_OCCLUSION_POST				2
 #define CULLING_PASS_EXPLICIT_LIST				3
+
+#if CULLING_PASS == CULLING_PASS_OCCLUSION_POST
+	#define NANITE_PASS_INDEX 1u
+#else
+	#define NANITE_PASS_INDEX 0u
+#endif
 
 struct FCandidateNode
 {
@@ -32,38 +38,31 @@ uint GetCandidateNodeDwords(bool bPostPass)		{ return NANITE_CANDIDATE_NODE_SIZE
 uint GetVisibleClusterDwords(bool bHasPageData) { return NANITE_CANDIDATE_CLUSTER_SIZE_DWORDS + (bHasPageData ? 1u : 0u); }
 
 uint GetCandidateNodesOffset(bool bPostPass)	{ return bPostPass ? (MaxNodes * GetCandidateNodeDwords(false) * 4u) : 0u; }
-uint GetClusterBatchesOffset(bool bPostPass)	{ return bPostPass ? (GetMaxClusterBatches() * 4u) : 0u; }
 
-#define STORE_COMPONENTS_FUNCTION(BufferType, FunctionName) \
-void FunctionName(BufferType DataBuffer, uint NumComponents, uint OffsetInBytes, uint Index, uint4 Data) \
-{ \
-	const uint Address = OffsetInBytes + Index * (NumComponents * 4u);  \
-	switch (NumComponents)  \
-	{  \
-		case 1: DataBuffer.Store(Address, Data.x); break;  \
-		case 2: DataBuffer.Store2(Address, Data.xy); break;  \
-		case 3: DataBuffer.Store3(Address, Data.xyz); break;  \
-		case 4: DataBuffer.Store4(Address, Data); break;  \
-	} \
+void StoreComponents(RWByteAddressBuffer DataBuffer, uint NumComponents, uint OffsetInBytes, uint Index, uint4 Data)
+{
+	const uint Address = OffsetInBytes + Index * (NumComponents * 4u);
+	switch (NumComponents)
+	{
+		case 1: DataBuffer.Store(Address, Data.x); break;
+		case 2: DataBuffer.Store2(Address, Data.xy); break;
+		case 3: DataBuffer.Store3(Address, Data.xyz); break;
+		case 4: DataBuffer.Store4(Address, Data); break;
+	}
 }
-STORE_COMPONENTS_FUNCTION(RWCoherentByteAddressBuffer, StoreComponentsCoherent)
-STORE_COMPONENTS_FUNCTION(RWByteAddressBuffer, StoreComponents)
 
-#define LOAD_COMPONENTS_FUNCTION(BufferType, FunctionName) \
-uint4 FunctionName(BufferType DataBuffer, uint NumComponents, uint OffsetInBytes, uint Index) \
-{ \
-	const uint Address = OffsetInBytes + Index * (NumComponents * 4u); \
-	switch (NumComponents) \
-	{ \
-		case 1: return uint4(DataBuffer.Load(Address), 0, 0, 0); \
-		case 2: return uint4(DataBuffer.Load2(Address), 0, 0); \
-		case 3: return uint4(DataBuffer.Load3(Address), 0); \
-		case 4: return DataBuffer.Load4(Address); \
-		default:return 0; \
-	} \
+uint4 LoadComponents(RWByteAddressBuffer DataBuffer, uint NumComponents, uint OffsetInBytes, uint Index)
+{
+	const uint Address = OffsetInBytes + Index * (NumComponents * 4u);
+	switch (NumComponents)
+	{
+		case 1: return uint4(DataBuffer.Load(Address), 0, 0, 0);
+		case 2: return uint4(DataBuffer.Load2(Address), 0, 0);
+		case 3: return uint4(DataBuffer.Load3(Address), 0);
+		case 4: return DataBuffer.Load4(Address);
+		default:return 0;
+	}
 }
-LOAD_COMPONENTS_FUNCTION(RWCoherentByteAddressBuffer, LoadComponentsCoherent)
-LOAD_COMPONENTS_FUNCTION(RWByteAddressBuffer, LoadComponents)
 
 uint4 PackCandidateNode(FCandidateNode Node)
 {
@@ -101,23 +100,9 @@ FCandidateNode UnpackCandidateNode(uint4 RawData, bool bHasEnabledMask)
 	return Node;
 }
 
-// Load/Store/Clear each have globally coherent buffer versions. Fix this with templates.
-uint4 LoadVisibleClusterDataCoherent(RWCoherentByteAddressBuffer DataBuffer, uint ClusterIndex, bool bHasPageData)
-{
-	checkSlow(ClusterIndex < MaxCandidateClusters);
-	return LoadComponentsCoherent(DataBuffer, GetVisibleClusterDwords(bHasPageData), 0u, ClusterIndex);
-}
-
 uint4 LoadVisibleClusterData(RWByteAddressBuffer DataBuffer, uint ClusterIndex, bool bHasPageData)
 {
-	checkSlow(ClusterIndex < MaxCandidateClusters);
 	return LoadComponents(DataBuffer, GetVisibleClusterDwords(bHasPageData), 0u, ClusterIndex);
-}
-
-void StoreVisibleClusterCoherent(RWCoherentByteAddressBuffer DataBuffer, uint ClusterIndex, FVisibleCluster VisibleCluster, bool bHasPageData)
-{
-	const uint4 RawData = PackVisibleCluster(VisibleCluster, bHasPageData);
-	StoreComponentsCoherent(DataBuffer, GetVisibleClusterDwords(bHasPageData), 0, ClusterIndex, RawData);
 }
 
 void StoreVisibleCluster(RWByteAddressBuffer DataBuffer, uint ClusterIndex, FVisibleCluster VisibleCluster, bool bHasPageData)
@@ -134,22 +119,10 @@ void CheckNodeIndexHelper(uint NodeIndex)
 	checkSlow(NodeIndex < MaxNodesTmp);
 }
 
-uint4 LoadCandidateNodeDataCoherent(RWCoherentByteAddressBuffer DataBuffer, uint NodeIndex, bool bPostPass)
-{
-	CheckNodeIndexHelper(NodeIndex);
-	return LoadComponentsCoherent(DataBuffer, GetCandidateNodeDwords(bPostPass), GetCandidateNodesOffset(bPostPass), NodeIndex);
-}
-
 uint4 LoadCandidateNodeData(RWByteAddressBuffer DataBuffer, uint NodeIndex, bool bPostPass)
 {
 	CheckNodeIndexHelper(NodeIndex);
 	return LoadComponents(DataBuffer, GetCandidateNodeDwords(bPostPass), GetCandidateNodesOffset(bPostPass), NodeIndex);
-}
-
-void StoreCandidateNodeDataCoherent(RWCoherentByteAddressBuffer DataBuffer, uint NodeIndex, uint4 RawData, bool bPostPass)
-{
-	CheckNodeIndexHelper(NodeIndex);
-	StoreComponentsCoherent(DataBuffer, GetCandidateNodeDwords(bPostPass), GetCandidateNodesOffset(bPostPass), NodeIndex, RawData);
 }
 
 void StoreCandidateNodeData(RWByteAddressBuffer DataBuffer, uint NodeIndex, uint4 RawData, bool bPostPass)

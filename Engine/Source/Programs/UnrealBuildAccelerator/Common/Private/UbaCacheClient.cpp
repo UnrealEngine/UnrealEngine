@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "UbaCacheClient.h"
 #include "UbaApplicationRules.h"
@@ -8,6 +9,7 @@
 #include "UbaConfig.h"
 #include "UbaDirectoryIterator.h"
 #include "UbaFileAccessor.h"
+#include "UbaIoStallDetector.h"
 #include "UbaNetworkMessage.h"
 #include "UbaProcessStartInfo.h"
 #include "UbaRootPaths.h"
@@ -60,6 +62,7 @@ namespace uba
 		if (!tablePtr)
 			return;
 		const ConfigTable& table = *tablePtr;
+		table.GetValueAsU32(fetchSegmentsBatchCount, TC("FetchSegmentsBatchCount"));
 		table.GetValueAsBool(useDirectoryPreparsing, TC("UseDirectoryPreparsing"));
 		table.GetValueAsBool(validateCacheWritesInput, TC("ValidateCacheWritesInput"));
 		table.GetValueAsBool(validateCacheWritesOutput, TC("ValidateCacheWritesOutput"));
@@ -173,6 +176,7 @@ namespace uba
 		m_validateCacheWritesOutput = info.validateCacheWritesOutput;
 		m_useCacheHit = info.useCacheHit;
 		m_useMappingForCreatedCas = info.useMappingForCreatedCas;
+		m_fetchSegmentsBatchCount = info.fetchSegmentsBatchCount;
 		m_useRoots = info.useRoots;
 		m_connected = false;
 
@@ -195,6 +199,9 @@ namespace uba
 					bool success = reader.ReadBool();
 					if (success)
 					{
+						if (!reader.GetLeft() || !reader.ReadBool())
+							m_fetchSegmentsBatchCount = 1; // server too old to know FetchSegments; per-segment fetches
+
 						if (retryCount != 0)
 							m_logger.Info(TC("Connected to cache server"));
 						m_connected = true;
@@ -1024,7 +1031,7 @@ namespace uba
 
 				outResult.hit = true;
 				success = true;
-				return true;
+				return success;
 			}
 		}
 
@@ -1085,6 +1092,7 @@ namespace uba
 		}
 
 		FileFetcher fetcher { m_storage.m_bufferSlots, storageStats };
+		fetcher.m_fetchSegmentsBatchCount = m_fetchSegmentsBatchCount;
 		fetcher.m_errorOnFail = false;
 
 		// TODO: This probably is not needed but is correct. Since there could be deferred entries of the file we are downloading and writing to
@@ -1152,7 +1160,7 @@ namespace uba
 			}
 			else
 			{
-				if (!destFile.CreateWrite())
+				if (!destFile.CreateWrite(false, DefaultAttributes(), localBlock.writtenSize))
 					return logger.Error(TC("Failed to create file for cache output %s for %s"), path.data, info.GetDescription());
 				if (!destFile.Write(localBlock.memory, localBlock.writtenSize))
 					return false;
@@ -1187,7 +1195,9 @@ namespace uba
 
 			DowngradedLogger logger(m_connected, m_logger.m_writer, TC("UbaCacheClientDownload"));
 			bool writeCompressed = m_session.ShouldStoreIntermediateFilesCompressed() && g_globalRules.FileCanBeCompressed(path);
-			if (!fetcher.RetrieveFile(logger, m_client, casKey, path.data, writeCompressed, nullptr, attributes))
+			if (writeCompressed && info.arguments && Contains(info.arguments, TC("/radobj"), true) && info.rules->ShouldExtractSymbols(path))
+				writeCompressed = false; // Rad obj files are already compact, don't double compress on disk
+			if (!fetcher.RetrieveFile(logger, m_client, casKey, path.data, writeCompressed, nullptr, attributes, &m_storage))
 				return logger.Debug(TC("Failed to download cache output %s for %s"), path.data, info.GetDescription()).ToFalse();
 			
 			if (fetcher.sizeOnDisk == 0 && info.rules->SupportsPlaceholder(path))
@@ -1235,6 +1245,62 @@ namespace uba
 		return reader.ReadBool();
 	}
 
+	bool CacheClient::AddBucketMetadata(u32 bucketId, const tchar* metadata)
+	{
+		StackBinaryWriter<4096> writer;
+		NetworkMessage msg(m_client, CacheServiceId, CacheMessageType_AddBucketMetadata, writer);
+		writer.Write7BitEncoded(MakeId(bucketId));
+		writer.WriteString(metadata);
+		StackBinaryReader<128> reader;
+		if (!msg.Send(reader))
+			return false;
+		return reader.ReadBool();
+	}
+
+	bool CacheClient::FetchBucketMetadata(u32 bucketId, Vector<TString>& outMetadata)
+	{
+		StackBinaryWriter<128> writer;
+		NetworkMessage msg(m_client, CacheServiceId, CacheMessageType_FetchBucketMetadata, writer);
+		writer.Write7BitEncoded(MakeId(bucketId));
+		UBA_CACHE_BINARY_READER_MAX_SIZE(reader);
+		if (!msg.Send(reader))
+			return false;
+		u64 count = reader.Read7BitEncoded();
+		outMetadata.reserve(outMetadata.size() + count);
+		while (count--)
+			outMetadata.push_back(reader.ReadString());
+		return true;
+	}
+
+	bool CacheClient::AddMetadata(const tchar* key, const tchar* value)
+	{
+		StackBinaryWriter<1024> writer;
+		NetworkMessage msg(m_client, CacheServiceId, CacheMessageType_AddMetadata, writer);
+		writer.WriteString(key);
+		writer.WriteString(value);
+		StackBinaryReader<512> reader;
+		if (!msg.Send(reader))
+			return false;
+		return reader.ReadBool();
+	}
+
+	bool CacheClient::GetMetadata(const tchar* key, tchar* outValue, u64 valueCapacity)
+	{
+		StackBinaryWriter<512> writer;
+		NetworkMessage msg(m_client, CacheServiceId, CacheMessageType_FetchMetadata, writer);
+		writer.WriteString(key);
+		UBA_CACHE_BINARY_READER_MAX_SIZE(reader);
+		if (!msg.Send(reader))
+			return false;
+		if (!reader.ReadBool())
+			return false;
+		TString value = reader.ReadString();
+		if (value.size() >= valueCapacity) // caller's buffer is too small
+			return false;
+		memcpy(outValue, value.c_str(), (value.size() + 1) * sizeof(tchar));
+		return true;
+	}
+
 	bool CacheClient::ExecuteCommand(Logger& logger, const tchar* command, const tchar* destinationFile, const tchar* additionalInfo)
 	{
 		StackBinaryWriter<1024> writer;
@@ -1254,6 +1320,7 @@ namespace uba
 
 		StorageStats storageStats;
 		FileFetcher fetcher { m_storage.m_bufferSlots, storageStats };
+		fetcher.m_fetchSegmentsBatchCount = m_fetchSegmentsBatchCount;
 		bool destinationIsCompressed = false;
 		if (destinationFile)
 		{
@@ -1537,7 +1604,7 @@ namespace uba
 				u64 sizeToSend = block.writtenSize;
 
 				if (!sender.SendFileCompressed(casKey, path.data, dataToSend, sizeToSend, path.data))
-					return m_logger.Warning(TC("Failed to send cas content for file %s"), path.data);
+					return m_logger.Logf(m_client.IsConnected() ? LogEntryType_Warning : LogEntryType_Detail,  TC("Failed to send cas content for file %s"), path.data).ToFalse();
 
 				stats.sendNormalizedFile.bytes += sender.m_bytesSent;
 			}
@@ -1657,19 +1724,32 @@ namespace uba
 		u32 timeOutTimeMs = 20*60*1000; // Must be higher than network timeout
 
 		u64 written = 0;
+		bool contiguous = true;
 		for (Entry& e : entries)
 		{
 			if (!e.done.IsSet(timeOutTimeMs)) // This should not be possible
-				m_logger.Error(TC("FetchCompactTable timed out after 20 minutes getting async message response. This timeout will cause a crash."));
+				m_logger.Error(TC("FetchCompactTable timed out after 20 minutes getting async message response. This timeout will cause a crash.%s"), IoStallLogSuffix());
 			if (!e.message.ProcessAsyncResults(e.reader))
 				success = false;
-			written += e.reader.GetLeft();
+
+			// Messages are handled concurrently by different server workers, each snapshotting table size at its
+			// own time while other clients append to the same bucket. A slot can come back partial while a later
+			// slot has data (table grew in between); committing across that gap would publish uninitialized bytes
+			// at the gap and they would never be refetched since the commit point moves past them. Commit only the
+			// contiguous prefix; the caller's fetch loop gets the rest
+			u64 slotWritten = e.reader.GetLeft();
+			if (contiguous)
+				written += slotWritten;
+			if (slotWritten != messageFetchSize)
+				contiguous = false;
 		}
 
 		if (!success)
-			return false;
+			return m_logger.Logf(m_client.IsConnected() ? LogEntryType_Warning : LogEntryType_Detail, TC("Failed to fetch table data (bucket %u, have %u, requested %u, message type %u)"), bucketId, tableSize, requiredTableSize, messageType).ToFalse();
 
 		table.EndCommit(data, written);
+		if (!written) // Server table is smaller than the requested offset; a cache entry references offsets the server can never provide. Fail (cache miss) instead of retrying forever
+			return m_logger.Warning(TC("Cache server returned no table data (bucket %u, have %u, requested %u, message type %u). Cache entry referenced offsets outside server table"), bucketId, tableSize, requiredTableSize, messageType);
 		return true;
 	}
 
@@ -1855,8 +1935,8 @@ namespace uba
 	bool CacheClient::GetLocalPathAndCasKey(Bucket& bucket, const RootPaths& rootPaths, StringBufferBase& outPath, CasKey& outKey, CompactCasKeyTable& casKeyTable, CompactPathTable& pathTable, u32 offset)
 	{
 		StringBuffer<MaxPath> normalizedPath;
-		casKeyTable.GetPathAndKey(normalizedPath, outKey, pathTable, offset);
-		UBA_ASSERT(normalizedPath.count);
+		if (!casKeyTable.GetPathAndKey(normalizedPath, outKey, pathTable, offset) || !normalizedPath.count) // corrupt entry offset from server; treat as miss instead of resolving garbage
+			return false;
 
 		u32 rootIndex = normalizedPath[0] - RootPaths::RootStartByte;
 		const TString& root = rootPaths.GetRoot(rootIndex);

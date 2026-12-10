@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -24,10 +25,9 @@ struct FVirtualValueBundle_ComponentOutput : public IVirtualValueBundle
 private:
 	// IVirtualValueBundle interface
 	virtual const FAnimNextGraphLODPose* GetLODPose() const override;
-	virtual const FValueBundleHeap* GetValueBundle() const override;
+	virtual const FPoseValueBundleSnapshot* GetValueBundleSnapshot() const override;
 
 	mutable FAnimNextGraphLODPose CachedPose;
-	mutable FValueBundleHeap CachedValueBundle;
 	TWeakObjectPtr<USkeletalMeshComponent> WeakSMC;
 };
 

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "UbaDependencyCrawler.h"
 #include "UbaDirectoryIterator.h"
@@ -9,6 +10,115 @@ UBA_DEFINE_TEST_GROUP(DependencyCrawler, 90)
 
 namespace uba
 {
+	UBA_TEST(DependencyCrawler, CommandLineRsp)
+	{
+		WorkManagerImpl workManager(4);
+		DependencyCrawler crawler(logger, workManager);
+
+		Vector<TString> testedFiles;
+		Futex testedFilesLock;
+		crawler.Init(
+			[&](const StringView& fileName, u32&)
+				{
+					SCOPED_FUTEX(testedFilesLock, lock);
+					testedFiles.push_back(fileName.ToString());
+					return false;
+				},
+			[](const StringView& path, const DependencyCrawler::FileFunc& fileFunc)
+				{
+					StringBuffer<> workSuffix(TCV("work/"));
+					workSuffix.FixPathSeparators();
+					if (path.EndsWith(workSuffix))
+						fileFunc(CaseInsensitiveFs ? TCV("runtime") : TCV("Runtime"), true);
+				});
+
+		#if PLATFORM_WINDOWS
+		const tchar* commandLine = TC("-before value @\"D:/work/main rsp.rsp\" -after value");
+		const tchar* workDir = TC("D:/work");
+		const char mainRsp[] =
+			"@\"D:/work/shared.rsp\"\n"
+			"/FI\"D:/work/Definitions.h\"\n"
+			"/TP /GR- /std:c++23preview\n"
+			"\"D:/work/source.cpp\"\n"
+			"/clang:-MD /clang:-MF\"D:/work/source.d\"\n"
+			"-Xiwyu --write_json_path=\"D:/work/source.wio\"\n";
+		const char sharedRsp[] =
+			"/I \".\"\n"
+			"/imsvc \"D:/work/system-include\"\n";
+		#else
+		const tchar* commandLine = TC("-before value @\"/work/main rsp.rsp\" -after value");
+		const tchar* workDir = TC("/work");
+		const char mainRsp[] =
+			"@\"/work/shared.rsp\"\n"
+			"-include \"/work/Definitions.h\"\n"
+			"-x c++ -fno-rtti -std=c++23\n"
+			"\"/work/source.cpp\"\n"
+			"-MD -MF\"/work/source.d\"\n"
+			"-Xiwyu --write_json_path=\"/work/source.wio\"\n";
+		const char sharedRsp[] =
+			"-I \".\"\n"
+			"-isystem \"/work/system-include\"\n";
+		#endif
+		const char sourceFile[] =
+			"#include \"Runtime/Core/Public/Misc/ILifeCycle.h\"\n";
+
+		Vector<TString> accessedFiles;
+		Futex accessedFilesLock;
+		const char emptyFile[] = "";
+		auto CreateFileFunc = [&](TrackWorkScope&, const StringView& fileName, const DependencyCrawler::AccessFileFunc& func, bool&)
+			{
+				{
+					SCOPED_FUTEX(accessedFilesLock, lock);
+					accessedFiles.push_back(fileName.ToString());
+				}
+				if (fileName.EndsWith(TCV("main rsp.rsp")))
+					return func(mainRsp, sizeof(mainRsp) - 1);
+				if (fileName.EndsWith(TCV("shared.rsp")))
+					return func(sharedRsp, sizeof(sharedRsp) - 1);
+				if (fileName.EndsWith(TCV("source.cpp")))
+					return func(sourceFile, sizeof(sourceFile) - 1);
+				return func(emptyFile, 0);
+			};
+
+		CHECK_TRUE(crawler.AddRsp(
+			commandLine,
+			workDir,
+			CreateFileFunc,
+			[](StringBufferBase&) { return true; },
+			TC("include-what-you-use.exe"),
+			DependencyCrawlerType_ClangCompiler,
+			0));
+		CHECK_TRUE(workManager.FlushWork());
+
+		auto CountAccessesEndingWith = [&](const StringView& suffix)
+			{
+				StringBuffer<> fixedSuffix(suffix);
+				fixedSuffix.FixPathSeparators();
+				if (CaseInsensitiveFs)
+					fixedSuffix.MakeLower();
+				u32 count = 0;
+				for (const TString& file : accessedFiles)
+					count += StringView(file).EndsWith(fixedSuffix, false);
+				return count;
+			};
+
+		CHECK_TRUE(CountAccessesEndingWith(TCV("main rsp.rsp")) == 1);
+		CHECK_TRUE(CountAccessesEndingWith(TCV("shared.rsp")) == 1);
+		CHECK_TRUE(CountAccessesEndingWith(TCV("Definitions.h")) == 1);
+		CHECK_TRUE(CountAccessesEndingWith(TCV("source.cpp")) == 1);
+		CHECK_TRUE(accessedFiles.size() == 4);
+		CHECK_TRUE(CountAccessesEndingWith(TCV("Runtime/Core/Public/Misc/ILifeCycle.h")) == 0);
+		StringBuffer<> engineSourceSuffix(TCV("work/Runtime/Core/Public/Misc/ILifeCycle.h"));
+		engineSourceSuffix.FixPathSeparators();
+		if (CaseInsensitiveFs)
+			engineSourceSuffix.MakeLower();
+		bool testedEngineSourceRoot = false;
+		for (const TString& file : testedFiles)
+			testedEngineSourceRoot |= StringView(file).EndsWith(engineSourceSuffix, false);
+		CHECK_TRUE(testedEngineSourceRoot);
+		return true;
+	}
+
 	UBA_TEST_DISABLED(DependencyCrawler, Basic, "hard coded paths in body")
 	{
 #if 0 // Commented out for now because of hard coded paths below

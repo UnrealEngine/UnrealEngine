@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 using System.Collections.Concurrent;
 using System.Collections.ObjectModel;
@@ -281,7 +282,7 @@ namespace HordeServer.Agents
 		public AgentCollection(IMongoService mongoService, ILeaseCollection leaseCollection, IAgentScheduler scheduler, IClock clock, IAuditLog<AgentId> auditLog, Tracer tracer, ILogger<AgentCollection> logger)
 		{
 			List<MongoIndex<AgentDocument>> agentIndexes = new List<MongoIndex<AgentDocument>>();
-			agentIndexes.Add(keys => keys.Ascending(x => x.Deleted).Ascending(x => x.Id).Ascending(x => x.Pools));
+			agentIndexes.Add(keys => keys.Ascending(x => x.Deleted).Ascending(x => x.Pools));
 			_agentCollection = mongoService.GetCollection<AgentDocument>("Agents", agentIndexes);
 
 			List<MongoIndex<SessionDocument>> sessionIndexes = new List<MongoIndex<SessionDocument>>();
@@ -686,7 +687,7 @@ namespace HordeServer.Agents
 			FilterDefinition<AgentDocument> filter = filterBuilder.Empty;
 			if (!includeDeleted)
 			{
-				filter &= filterBuilder.Ne(x => x.Deleted, true);
+				filter &= filterBuilder.In<bool?>(nameof(AgentDocument.Deleted), new bool?[] { false, null });
 			}
 
 			if (poolId != null)

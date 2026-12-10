@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Channels/MovieSceneCurveChannelImpl.h"
 #include "Channels/MovieSceneDoubleChannel.h"
@@ -163,7 +164,7 @@ int32 TMovieSceneCurveChannelImpl<ChannelType>::AddConstantKey(ChannelType* InCh
 	Value.Value = InValue;
 	Value.InterpMode = RCIM_Constant;
 
-	AutoSetTangents(InChannel);
+	AutoSetTangentsAtIndex(InChannel, Index);
 
 	return Index;
 }
@@ -177,7 +178,7 @@ int32 TMovieSceneCurveChannelImpl<ChannelType>::AddLinearKey(ChannelType* InChan
 	Value.Value = InValue;
 	Value.InterpMode = RCIM_Linear;
 
-	AutoSetTangents(InChannel);
+	AutoSetTangentsAtIndex(InChannel, Index);
 
 	return Index;
 }
@@ -193,7 +194,7 @@ int32 TMovieSceneCurveChannelImpl<ChannelType>::AddCubicKey(ChannelType* InChann
 	Value.TangentMode = TangentMode;
 	Value.Tangent = Tangent;
 
-	AutoSetTangents(InChannel);
+	AutoSetTangentsAtIndex(InChannel, Index);
 
 	return Index;
 }
@@ -679,19 +680,73 @@ float TMovieSceneCurveChannelImpl<ChannelType>::CalcSmartTangent(ChannelType* In
 }
 
 template<typename ChannelType>
-void TMovieSceneCurveChannelImpl<ChannelType>::AutoSetTangents(ChannelType* InChannel, float Tension)
+bool TMovieSceneCurveChannelImpl<ChannelType>::HasSmartAutoTangents(const ChannelType* const InChannel)
 {
-	if (InChannel->Values.Num() < 2)
+	for (const ChannelValueType& Value : InChannel->Values)
+	{
+		if (Value.InterpMode == RCIM_Cubic && Value.TangentMode == RCTM_SmartAuto)
+		{
+			return true;
+		}
+	}
+
+	return false;
+}
+
+template<typename ChannelType>
+bool TMovieSceneCurveChannelImpl<ChannelType>::TryGetDegenerateNeighborTangent(const ChannelType* const InChannel, const int32 InIndex, const float InTension, float& OutTangent)
+{
+	// Skip a neighbor within 2 ticks: a near-coincident one blows up the tangent divisor and spikes the
+	// tangent. Tick interval cancels across each comparison, so the threshold is a fixed 2 ticks.
+	const double TickInterval          = InChannel->GetTickResolution().AsInterval();
+	const double NeighborTimeTolerance = 2.0 * TickInterval;
+	const double TimeToPreviousSec     = (InChannel->Times[InIndex    ].Value - InChannel->Times[InIndex - 1].Value) * TickInterval;
+	const double TimeToNextSec         = (InChannel->Times[InIndex + 1].Value - InChannel->Times[InIndex    ].Value) * TickInterval;
+	const bool   bIgnorePrev           = TimeToPreviousSec <= NeighborTimeTolerance;
+	const bool   bIgnoreNext           = TimeToNextSec     <= NeighborTimeTolerance;
+
+	if (bIgnorePrev && bIgnoreNext)
+	{
+		OutTangent = 0.0f;
+		return true;
+	}
+
+	const ChannelValueType& ThisKey = InChannel->Values[InIndex];
+	if (bIgnorePrev)
+	{
+		const ChannelValueType& NextKey = InChannel->Values[InIndex + 1];
+		const double TimeToNextSafe = FMath::Max<double>(KINDA_SMALL_NUMBER, InChannel->Times[InIndex + 1].Value - InChannel->Times[InIndex].Value);
+		OutTangent = static_cast<float>((1.0f - InTension) * (NextKey.Value - ThisKey.Value) / TimeToNextSafe);
+		return true;
+	}
+
+	if (bIgnoreNext)
+	{
+		const ChannelValueType& PrevKey = InChannel->Values[InIndex - 1];
+		const double TimeToPrevSafe = FMath::Max<double>(KINDA_SMALL_NUMBER, InChannel->Times[InIndex].Value - InChannel->Times[InIndex - 1].Value);
+		OutTangent = static_cast<float>((1.0f - InTension) * (ThisKey.Value - PrevKey.Value) / TimeToPrevSafe);
+		return true;
+	}
+
+	return false;
+}
+
+template<typename ChannelType>
+void TMovieSceneCurveChannelImpl<ChannelType>::AutoSetTangentsForIndex(ChannelType* const InChannel, const int32 InIndex, const float InTension)
+{
+	const int32 NumKeys = InChannel->Values.Num();
+	if (NumKeys < 2 || !InChannel->Values.IsValidIndex(InIndex))
 	{
 		return;
 	}
 
+	if (InIndex == 0)
 	{
 		ChannelValueType& FirstValue = InChannel->Values[0];
 		if (FirstValue.InterpMode == RCIM_Linear)
 		{
 			FirstValue.Tangent.TangentWeightMode = RCTWM_WeightedNone;
-			ChannelValueType& NextKey = InChannel->Values[1];
+			const ChannelValueType& NextKey = InChannel->Values[1];
 			const double NextTimeDiff = FMath::Max<double>(KINDA_SMALL_NUMBER, InChannel->Times[1].Value - InChannel->Times[0].Value);
 			const double NewTangent = (NextKey.Value - FirstValue.Value) / NextTimeDiff;
 			FirstValue.Tangent.LeaveTangent = NewTangent;
@@ -699,18 +754,20 @@ void TMovieSceneCurveChannelImpl<ChannelType>::AutoSetTangents(ChannelType* InCh
 		else if (FirstValue.InterpMode == RCIM_Cubic && (FirstValue.TangentMode == RCTM_Auto || FirstValue.TangentMode == RCTM_SmartAuto))
 		{
 			FirstValue.Tangent.LeaveTangent = FirstValue.Tangent.ArriveTangent = 0.0f;
-			FirstValue.Tangent.TangentWeightMode = RCTWM_WeightedNone; 
+			FirstValue.Tangent.TangentWeightMode = RCTWM_WeightedNone;
 		}
+
+		return;
 	}
 
+	if (InIndex == NumKeys - 1)
 	{
 		ChannelValueType& LastValue = InChannel->Values.Last();
 		if (LastValue.InterpMode == RCIM_Linear)
 		{
 			LastValue.Tangent.TangentWeightMode = RCTWM_WeightedNone;
-			int32 Index = InChannel->Values.Num() - 1;
-			ChannelValueType& PrevKey = InChannel->Values[Index-1];
-			const double PrevTimeDiff = FMath::Max<double>(KINDA_SMALL_NUMBER, InChannel->Times[Index].Value - InChannel->Times[Index - 1].Value);
+			const ChannelValueType& PrevKey = InChannel->Values[InIndex - 1];
+			const double PrevTimeDiff = FMath::Max<double>(KINDA_SMALL_NUMBER, InChannel->Times[InIndex].Value - InChannel->Times[InIndex - 1].Value);
 			const double NewTangent = (LastValue.Value - PrevKey.Value) / PrevTimeDiff;
 			LastValue.Tangent.ArriveTangent = NewTangent;
 		}
@@ -719,116 +776,171 @@ void TMovieSceneCurveChannelImpl<ChannelType>::AutoSetTangents(ChannelType* InCh
 			LastValue.Tangent.LeaveTangent = LastValue.Tangent.ArriveTangent = 0.0f;
 			LastValue.Tangent.TangentWeightMode = RCTWM_WeightedNone;
 		}
+
+		return;
 	}
 
-	const int32 MaxSmartAutoIterations = 10; // with smart auto we may need to iterate tangent calculations since it depends 
-											 // upon next tangent value which may be 0 since it is new.
-	int32 SmartAutoCount = 0;
-	for (int32 Index = 1; Index < InChannel->Values.Num() - 1; ++Index)
-	{
-		ChannelValueType  PrevKey = InChannel->Values[Index-1];
-		ChannelValueType& ThisKey = InChannel->Values[Index  ];
+	const ChannelValueType& PrevKey = InChannel->Values[InIndex - 1];
+	ChannelValueType& ThisKey = InChannel->Values[InIndex];
 
-		if (ThisKey.InterpMode == RCIM_Cubic && (ThisKey.TangentMode == RCTM_Auto || ThisKey.TangentMode == RCTM_SmartAuto))
+	if (ThisKey.InterpMode == RCIM_Cubic && ThisKey.TangentMode == RCTM_Auto)
+	{
+		float NewTangent = 0.0f;
+
+		if (!TryGetDegenerateNeighborTangent(InChannel, InIndex, InTension, NewTangent))
 		{
-			ChannelValueType NextKey = InChannel->Values[Index + 1];
-			float NewTangent = 0.0f; //flat tangent by default
-			double PrevToNextTimeDiff = FMath::Max<double>(KINDA_SMALL_NUMBER, InChannel->Times[Index + 1].Value - InChannel->Times[Index - 1].Value);
-			if (ThisKey.TangentMode == RCTM_SmartAuto)
+			const ChannelValueType& NextKey = InChannel->Values[InIndex + 1];
+			const double PrevToNextTimeDiff = FMath::Max<double>(KINDA_SMALL_NUMBER, InChannel->Times[InIndex + 1].Value - InChannel->Times[InIndex - 1].Value);
+
+			if (GCachedSequencerAutoTangentInterpolation == 0)
 			{
-				NewTangent = CalcSmartTangent(InChannel, Index);
-				//okay we changed our tangent so we need to recalc the previous tangent
-				//but only if it's non zero
-				if (FMath::IsNearlyZero(ThisKey.Tangent.ArriveTangent,1e-3f) == false && FMath::IsNearlyEqual(ThisKey.Tangent.ArriveTangent, NewTangent,1e-3f) == false)
+				CurveValueType ValueNewTangent = 0.0;
+				AutoCalcTangent(PrevKey.Value, ThisKey.Value, NextKey.Value, InTension, ValueNewTangent);
+				NewTangent = ValueNewTangent;
+				NewTangent /= PrevToNextTimeDiff;
+			}
+			else if (GCachedSequencerAutoTangentInterpolation >= 1)
+			{
+				// if key doesn't lie between we keep it flat(0.0)
+				if ((ThisKey.Value > PrevKey.Value && ThisKey.Value < NextKey.Value) ||
+					(ThisKey.Value < PrevKey.Value && ThisKey.Value > NextKey.Value))
 				{
-					if (SmartAutoCount < MaxSmartAutoIterations && Index >= 2)
+					CurveValueType ValueNewTangent = 0.0;
+					AutoCalcTangent(PrevKey.Value, ThisKey.Value, NextKey.Value, InTension, ValueNewTangent);
+					NewTangent = ValueNewTangent;
+					NewTangent /= PrevToNextTimeDiff;
+					if (GCachedSequencerAutoTangentInterpolation < 2)
 					{
-						++SmartAutoCount;
-						Index -= 2; //go back 2 since we will increment by one
+						constexpr double AverageToZeroRange = 0.85;
+						const double ValDiff = FMath::Abs<double>(NextKey.Value - PrevKey.Value);
+						const double OurDiff = FMath::Abs<double>(ThisKey.Value - PrevKey.Value);
+						double PercDiff = OurDiff / ValDiff;
+						if (PercDiff > AverageToZeroRange)
+						{
+							PercDiff = (PercDiff - AverageToZeroRange) / (1.0 - AverageToZeroRange);
+							NewTangent = NewTangent * (1.0 - PercDiff);
+						}
+						else if (PercDiff < (1.0 - AverageToZeroRange))
+						{
+							PercDiff = PercDiff / (1.0 - AverageToZeroRange);
+							NewTangent = NewTangent * PercDiff;
+						}
 					}
-					else
+					else if (GCachedSequencerAutoTangentInterpolation == 2)
 					{
-						SmartAutoCount = 0;
+						constexpr double TwoThird = 2.0 / 3.0;
+						const double TimeToPrevious = FMath::Max<double>(KINDA_SMALL_NUMBER, InChannel->Times[InIndex].Value - InChannel->Times[InIndex - 1].Value);
+						const double TimeToNext = FMath::Max<double>(KINDA_SMALL_NUMBER, InChannel->Times[InIndex + 1].Value - InChannel->Times[InIndex].Value);
+						const double PreviousSlope = (ThisKey.Value - PrevKey.Value) / (TwoThird * TimeToPrevious);
+						const double NextSlope = (NextKey.Value - ThisKey.Value) / (TwoThird * TimeToNext);
+						NewTangent = ClampTangent<double>(NewTangent, PreviousSlope, NextSlope);
 					}
+				}
+			}
+		}
+
+		ThisKey.Tangent.LeaveTangent = ThisKey.Tangent.ArriveTangent = (double)NewTangent;
+		ThisKey.Tangent.TangentWeightMode = RCTWM_WeightedNone;
+	}
+	else if (ThisKey.InterpMode == RCIM_Linear)
+	{
+		ThisKey.Tangent.TangentWeightMode = RCTWM_WeightedNone;
+		const ChannelValueType& NextKey = InChannel->Values[InIndex + 1];
+
+		const double PrevTimeDiff = FMath::Max<double>(KINDA_SMALL_NUMBER, InChannel->Times[InIndex].Value - InChannel->Times[InIndex - 1].Value);
+		double NewTangent = (ThisKey.Value - PrevKey.Value) / PrevTimeDiff;
+		ThisKey.Tangent.ArriveTangent = NewTangent;
+
+		const double NextTimeDiff = FMath::Max<double>(KINDA_SMALL_NUMBER, InChannel->Times[InIndex + 1].Value - InChannel->Times[InIndex].Value);
+		NewTangent = (NextKey.Value - ThisKey.Value) / NextTimeDiff;
+		ThisKey.Tangent.LeaveTangent = NewTangent;
+	}
+}
+
+template<typename ChannelType>
+void TMovieSceneCurveChannelImpl<ChannelType>::AutoSetTangentsAtIndex(ChannelType* const InChannel, const int32 InIndex, const float InTension)
+{
+	const int32 NumKeys = InChannel->Values.Num();
+	if (NumKeys < 2)
+	{
+		return;
+	}
+
+	// SmartAuto tangents are not a local function of a key's immediate value-neighbors: CalcSmartTangent
+	// reads adjacent keys' tangents (which themselves depend on their neighbors) and AutoSetTangents runs an
+	// iterative back-propagation pass to converge them. A localized recompute around the changed key cannot
+	// reproduce that, so if the channel contains ANY SmartAuto key we fall back to the full recompute. The
+	// localized fast path is only safe for purely Auto/Linear/User curves, where a key's tangent depends solely
+	// on its immediate value-neighbors.
+	if (HasSmartAutoTangents(InChannel))
+	{
+		AutoSetTangents(InChannel, InTension);
+		return;
+	}
+
+	const int32 StartIndex = FMath::Max(0, InIndex - 1);
+	const int32 EndIndex = FMath::Min(NumKeys - 1, InIndex + 1);
+	for (int32 TangentIndex = StartIndex; TangentIndex <= EndIndex; ++TangentIndex)
+	{
+		AutoSetTangentsForIndex(InChannel, TangentIndex, InTension);
+	}
+}
+
+template<typename ChannelType>
+void TMovieSceneCurveChannelImpl<ChannelType>::AutoSetTangents(ChannelType* InChannel, float Tension)
+{
+	const int32 NumKeys = InChannel->Values.Num();
+	if (NumKeys < 2)
+	{
+		return;
+	}
+
+	AutoSetTangentsForIndex(InChannel, 0, Tension);
+	AutoSetTangentsForIndex(InChannel, NumKeys - 1, Tension);
+
+	const int32 MaxSmartAutoIterations = 10; // With smart auto we may need to iterate tangent calculations since they depend
+											 // upon the next tangent value, which may still be 0 when it is new
+	int32 SmartAutoCount = 0;
+	for (int32 Index = 1; Index < NumKeys - 1; ++Index)
+	{
+		ChannelValueType& ThisKey = InChannel->Values[Index];
+
+		// Every mode except SmartAuto is a local function of the key's immediate neighbors, so it shares its
+		// math with the localized path. SmartAuto stays inline because its back-propagation drives the loop index.
+		if (ThisKey.InterpMode != RCIM_Cubic || ThisKey.TangentMode != RCTM_SmartAuto)
+		{
+			AutoSetTangentsForIndex(InChannel, Index, Tension);
+			continue;
+		}
+
+		float NewTangent = 0.0f; //flat tangent by default
+
+		if (!TryGetDegenerateNeighborTangent(InChannel, Index, Tension, NewTangent))
+		{
+			NewTangent = CalcSmartTangent(InChannel, Index);
+			//okay we changed our tangent so we need to recalc the previous tangent
+			//but only if it's non zero
+			if (FMath::IsNearlyZero(ThisKey.Tangent.ArriveTangent,1e-3f) == false && FMath::IsNearlyEqual(ThisKey.Tangent.ArriveTangent, NewTangent,1e-3f) == false)
+			{
+				if (SmartAutoCount < MaxSmartAutoIterations && Index >= 2)
+				{
+					++SmartAutoCount;
+					Index -= 2; //go back 2 since we will increment by one
 				}
 				else
 				{
 					SmartAutoCount = 0;
 				}
 			}
-			else if (GCachedSequencerAutoTangentInterpolation == 0)
-			{
-				//need to pass in the curve value type since though unfortunately tangents are just always floats (for doubles or floats),
-				//the AutoCalcTangent works with either.
-				CurveValueType ValueNewTangent = 0.0;
-				AutoCalcTangent(PrevKey.Value, ThisKey.Value, NextKey.Value, Tension, ValueNewTangent);
-				NewTangent = ValueNewTangent;
-				NewTangent /= PrevToNextTimeDiff;
-			}
 			else
 			{
-				if (GCachedSequencerAutoTangentInterpolation >= 1)
-				{
-					// if key doesn't lie between we keep it flat(0.0).
-					if ((ThisKey.Value > PrevKey.Value && ThisKey.Value < NextKey.Value) ||
-						(ThisKey.Value < PrevKey.Value && ThisKey.Value > NextKey.Value))
-					{
-						CurveValueType ValueNewTangent = 0.0;
-						AutoCalcTangent(PrevKey.Value, ThisKey.Value, NextKey.Value, Tension, ValueNewTangent);
-						NewTangent = ValueNewTangent;
-						NewTangent /= PrevToNextTimeDiff;
-						if (GCachedSequencerAutoTangentInterpolation < 2)
-						{
-							//if within 0 to 15% or 85% to 100% range we gradually weight tangent to zero
-							const double AverageToZeroRange = 0.85;
-							const double ValDiff = FMath::Abs<double>(NextKey.Value - PrevKey.Value);
-							const double OurDiff = FMath::Abs<double>(ThisKey.Value - PrevKey.Value);
-							//ValDiff won't be zero ever due to previous check
-							double PercDiff = OurDiff / ValDiff;
-							if (PercDiff > AverageToZeroRange)
-							{
-								PercDiff = (PercDiff - AverageToZeroRange) / (1.0 - AverageToZeroRange);
-								NewTangent = NewTangent * (1.0 - PercDiff);
-							}
-							else if (PercDiff < (1.0 - AverageToZeroRange))
-							{
-								PercDiff = PercDiff / (1.0 - AverageToZeroRange);
-								NewTangent = NewTangent * PercDiff;
-							}
-
-						}				
-						else if (GCachedSequencerAutoTangentInterpolation == 2) //use flattening, no overshoot
-						{
-							const double TwoThird = 2.0 / 3.0;
-							const double TimeToPrevious = FMath::Max<double>(KINDA_SMALL_NUMBER, InChannel->Times[Index].Value - InChannel->Times[Index - 1].Value);
-							const double TimeToNext = FMath::Max<double>(KINDA_SMALL_NUMBER, InChannel->Times[Index + 1].Value - InChannel->Times[Index].Value);
-							const double PreviousSlope = (ThisKey.Value - PrevKey.Value) / (TwoThird * TimeToPrevious);
-							const double NextSlope = (NextKey.Value - ThisKey.Value) / (TwoThird * TimeToNext);
-							NewTangent = ClampTangent<double>(NewTangent, PreviousSlope, NextSlope);
-
-						}
-						
-					}
-				}
+				SmartAutoCount = 0;
 			}
-
-			// In 'auto' mode, arrive and leave tangents are always the same
-			ThisKey.Tangent.LeaveTangent = ThisKey.Tangent.ArriveTangent = (double)NewTangent;
-			ThisKey.Tangent.TangentWeightMode = RCTWM_WeightedNone;
 		}
-		else if (ThisKey.InterpMode == RCIM_Linear)
-		{
-			ThisKey.Tangent.TangentWeightMode = RCTWM_WeightedNone; 
-			ChannelValueType& NextKey = InChannel->Values[Index + 1];
 
-			const double PrevTimeDiff = FMath::Max<double>(KINDA_SMALL_NUMBER, InChannel->Times[Index].Value - InChannel->Times[Index - 1].Value);
-			double NewTangent  = (ThisKey.Value - PrevKey.Value) / PrevTimeDiff;
-			ThisKey.Tangent.ArriveTangent = NewTangent;
-			
-			const double NextTimeDiff = FMath::Max<double>(KINDA_SMALL_NUMBER, InChannel->Times[Index + 1].Value - InChannel->Times[Index].Value);
-			NewTangent = (NextKey.Value - ThisKey.Value) / NextTimeDiff;
-			ThisKey.Tangent.LeaveTangent = NewTangent;
-		}
+		// In smart auto mode, arrive and leave tangents are always the same
+		ThisKey.Tangent.LeaveTangent = ThisKey.Tangent.ArriveTangent = (double)NewTangent;
+		ThisKey.Tangent.TangentWeightMode = RCTWM_WeightedNone;
 	}
 }
 
@@ -971,7 +1083,7 @@ EMovieSceneKeyInterpolation TMovieSceneCurveChannelImpl<ChannelType>::GetInterpo
 }
 
 template<typename ChannelType>
-double TMovieSceneCurveChannelImpl<ChannelType>::GetTangentValue(ChannelType* InChannel, const FFrameNumber InFrameTime, const float InFloatValue, double DeltaTime)
+double TMovieSceneCurveChannelImpl<ChannelType>::GetTangentValue(ChannelType* InChannel, const FFrameNumber InFrameTime, CurveValueType InCurveValue, double DeltaTime)
 {
 	//if zero set to .1 default
 	if (FMath::IsNearlyZero(DeltaTime))
@@ -979,7 +1091,7 @@ double TMovieSceneCurveChannelImpl<ChannelType>::GetTangentValue(ChannelType* In
 		DeltaTime = 0.1;
 	}
 	// Time as seconds
-	double InValue = InFloatValue;
+	double InValue = InCurveValue;
 	FFrameRate TickResolution = InChannel->GetTickResolution();
 	const double InTime = TickResolution.AsSeconds(InFrameTime);
 
@@ -1015,7 +1127,7 @@ double TMovieSceneCurveChannelImpl<ChannelType>::GetTangentValue(ChannelType* In
 }
 
 template<typename ChannelType>
-FKeyHandle TMovieSceneCurveChannelImpl<ChannelType>::AddKeyToChannel(ChannelType* InChannel, FFrameNumber InFrameNumber, float InValue, EMovieSceneKeyInterpolation Interpolation)
+FKeyHandle TMovieSceneCurveChannelImpl<ChannelType>::AddKeyToChannel(ChannelType* InChannel, FFrameNumber InFrameNumber, CurveValueType InValue, EMovieSceneKeyInterpolation Interpolation)
 {
 	TMovieSceneChannelData<ChannelValueType> ChannelData = InChannel->GetData();
 	int32 ExistingIndex = ChannelData.FindKey(InFrameNumber);
@@ -1023,7 +1135,7 @@ FKeyHandle TMovieSceneCurveChannelImpl<ChannelType>::AddKeyToChannel(ChannelType
 	{
 		ChannelValueType& Value = ChannelData.GetValues()[ExistingIndex];
 		Value.Value = InValue;
-		AutoSetTangents(InChannel);
+		AutoSetTangentsAtIndex(InChannel, ExistingIndex);
 	}
 	else
 	{

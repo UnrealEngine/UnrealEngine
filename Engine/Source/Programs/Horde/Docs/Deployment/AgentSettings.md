@@ -17,7 +17,7 @@ Name | Description
 `shareMountingEnabled` | `boolean`<br>Whether to mount the specified list of network shares
 `shares` | [MountNetworkShare](#mountnetworkshare)`[]`<br>List of network shares to mount
 `wineExecutablePath` | `string`<br>Path to Wine executable. If null, execution under Wine is disabled
-`containerEngineExecutablePath` | `string`<br>Path to container engine executable, such as /usr/bin/podman. If null, execution of compute workloads inside a container is disabled
+`containerEngineExecutablePath` | `string`<br>Path to the container engine executable (such as /usr/bin/docker or /usr/bin/podman) used to run compute workloads inside containers. Linux only; the configured path must be executable by the agent user. Images referenced by tasks are auto-pulled by the engine on first use, and registry authentication is handled by the engine (not Horde). If null, container execution of compute workloads is disabled.
 `writeStepOutputToLogger` | `boolean`<br>Whether to write step output to the logging device
 `enableAwsEc2Support` | `boolean`<br>Queries information about the current agent through the AWS EC2 interface
 `useLocalStorageClient` | `boolean`<br>Option to use a local storage client rather than connecting through the server. Primarily for convenience when debugging / iterating locally.
@@ -33,8 +33,11 @@ Name | Description
 `properties` | `string` `->` `string`<br>Key/value properties in addition to those set internally by the agent
 `adminEndpoints` | `string[]`<br>Listen addresses for the built-in HTTP admin/management server. Disabled when empty. If activated, it's recommended to bind only to localhost for security reasons. Example: localhost:7008 to listen on localhost, port 7008
 `healthCheckEndpoints` | `string[]`<br>Listen addresses for the built-in HTTP health check server. Disabled when empty. If activated, it's recommended to bind only to localhost for security reasons. Example: *:7009 to listen on all interfaces/IPs, port 7009 If all interfaces are bound with *, make sure to run process as administrator.
+`heartbeatStalenessThreshold` | `string`<br>Max age of the last successful server heartbeat before the health check endpoint reports unhealthy. Sits between the UpdateSession long-poll interval (2 min) and the server-side session expiry (5 min) so a wedged-but-still-running agent is detectable and reap-able before the server expires its session. A non-positive value is treated as a misconfiguration and ignored in favour of the default, since it would otherwise mark every connected agent unhealthy.
 `tempStorageMaxBatchSize` | `integer`<br>Maximum number of temp storage exports to write in a single request
 `logOptionalInputFailureAsWarning` | `boolean`<br>Whether to log optional input retrieval failures as warnings instead of information messages. Defaults to false (information level).
+`maxLeaseDuration` | `string`<br>Hard wall-clock cap on how long any single lease may execute before the agent forcibly terminates it. Acts as a last-resort backstop against a wedged lease (e.g. a job driver that stops producing output but never exits) that would otherwise hold the lease - and, for a job, the batch - open indefinitely. The cap fires the same graceful-then-forced shutdown path as a server-initiated cancel. The default is deliberately set just beyond the server-side 24h job step timeout so the server's own (gentler) timeout acts first and this only fires if that fails. A non-positive value disables the cap.
+`maxJobCleanupDuration` | `string`<br>Wall-clock cap on the post-failure job batch cleanup process. Cleanup runs after a job lease has already failed or been terminated, so it must be bounded independently of the lease itself to stop a wedged cleanup driver from re-introducing the very hang the lease cap guards against. The default is generous because cleanup can legitimately involve a long-running Perforce workspace teardown. A non-positive value disables the cap.
 
 ## ServerProfile
 
@@ -90,6 +93,10 @@ Name | Description
 `enableDatadogCompatibility` | `boolean`<br>Whether to enrich and format telemetry to fit presentation in Datadog
 `attributes` | `string` `->` `string`<br>Extra attributes to set
 `enableConsoleExporter` | `boolean`<br>Whether to enable the console exporter (for debugging purposes)
+`enableLeaseOtelExport` | `boolean`<br>Whether to enable OTel export for lease-scoped signals on the agent (logs today; traces and metrics later). Agent-process traces and metrics emitted outside a lease are unaffected.
+`leaseServiceName` | `string`<br>Service name used for lease-scoped OTel signals when  is true.
+`enableJobOtelExport` | `boolean`<br>Whether to enable OTel export for the JobDriver child process. Propagated from the agent to the driver; when true, the driver process retags its  (traces, metrics and logs) to , and the dedicated step-log OTel sink is wired up.
+`jobServiceName` | `string`<br>Service name used by the JobDriver process (all OTel signals) when is true.
 `protocolExporters` | `string` `->` [OpenTelemetryProtocolExporterSettings](#opentelemetryprotocolexportersettings)<br>Protocol exporters (key is a unique and arbitrary name)
 
 ## OpenTelemetryProtocolExporterSettings

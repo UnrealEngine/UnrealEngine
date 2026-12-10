@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -66,6 +67,8 @@ public:
 	UE_API virtual bool WritePresentationSyncState(const FMoverSyncState& SyncStateToWrite) override;
 	UE_API virtual bool ReadPrevPresentationSyncState(FMoverSyncState& OutSyncState) override;
 	UE_API virtual bool WritePrevPresentationSyncState(const FMoverSyncState& SyncStateToWrite) override;
+	UE_API virtual void ResetSimulation() override;
+	UE_API virtual FMoverTickFunctionRef FindTickFunction(EMoverTickPhase MoverTickPhase) override;
 #if WITH_EDITOR
 	UE_API virtual EDataValidationResult ValidateData(FDataValidationContext& Context, const UMoverComponent& ValidationMoverComp) const override;
 #endif
@@ -77,7 +80,6 @@ public:
 	// UObject interface
 	UE_API void InitializeComponent() override;
 	UE_API void UninitializeComponent() override;
-	UE_API void OnRegister() override;
 	UE_API void RegisterComponentTickFunctions(bool bRegister) override;
 	// End UObject interface
 
@@ -89,11 +91,8 @@ public:
 public:
 	UE_API UMoverNetworkPredictionLiaisonComponent();
 
-
-
 protected:
-	friend class UMoverComponent;
-	void ResetSimulation();
+
 	void SetupSimulation();
 
 	TObjectPtr<UMoverComponent> MoverComp;	// the component that we're in charge of driving
@@ -105,6 +104,14 @@ protected:
 
 	UPROPERTY(Transient)
 	TObjectPtr<UKinematicActorSimulation> Simulation;
+
+	// Network Prediction does not tell us whether a tick is a replay, so we work it out ourselves. We remember the
+	// newest frame we have ticked; any tick at or before that time is a resimulation.
+	FMoverTimeStep NewestTickedTimeStep;
+
+	// Set when Network Prediction rolls us back. The next SimulationTick is the first frame of the resimulation: it
+	// reports bIsFirstResimFrame and clears this flag.
+	bool bFirstResimFramePending = false;
 };
 
 #undef UE_API

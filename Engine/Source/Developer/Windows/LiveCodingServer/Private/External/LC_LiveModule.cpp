@@ -1497,6 +1497,17 @@ LiveModule::ErrorType::Enum LiveModule::Update(FileAttributeCache* fileCache, Di
 	}
 	else
 	{
+		// BEGIN EPIC MOD
+		// compilands are only found through the compiler environment that debug info stores in the PDB. without them,
+		// the symbols and dynamic initializers of a patch cannot be matched to the module's, and loading the patch can
+		// crash the process.
+		if (m_compilandDB->compilands.size() == 0u)
+		{
+			LC_ERROR_USER("Cannot create a patch for module %S because its PDB has no compiland information. Live coding needs debug info, so rebuild the module with debug info enabled.", m_moduleName.c_str());
+			return ErrorType::LINK_ERROR;
+		}
+		// END EPIC MOD
+
 		for (size_t i = 0u; i < modifiedOrNewObjFiles.size(); ++i)
 		{
 			LC_LOG_USER("File %S was modified or is new", modifiedOrNewObjFiles[i].objPath.c_str());

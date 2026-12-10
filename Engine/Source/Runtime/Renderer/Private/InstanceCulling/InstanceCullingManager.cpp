@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "InstanceCullingManager.h"
 #include "CoreMinimal.h"
@@ -22,7 +23,7 @@ static FAutoConsoleVariableRef CVarAllowBatchedBuildRenderingCommands(
 	ECVF_RenderThreadSafe);
 
 FInstanceCullingManager::FInstanceCullingManager(FRDGBuilder& GraphBuilder, const FScene& InScene, FSceneUniformBuffer& InSceneUniforms, FRendererViewDataManager& InViewDataManager)
-	: Scene(InScene), GPUScene(InScene.GPUScene), SceneUniforms(InSceneUniforms), ViewDataManager(InViewDataManager), bIsEnabled(GPUScene.IsEnabled())
+	: Scene(InScene), GPUScene(InScene.GPUScene), SceneUniforms(InSceneUniforms), ViewDataManager(InViewDataManager)
 {
 	DummyUniformBuffer = FInstanceCullingContext::CreateDummyInstanceCullingUniformBuffer(GraphBuilder);
 	
@@ -93,7 +94,7 @@ void FInstanceCullingManager::SetDummyCullingParams(FRDGBuilder& GraphBuilder, F
 
 bool FInstanceCullingManager::AllowBatchedBuildRenderingCommands(const FGPUScene& GPUScene)
 {
-	return GPUScene.IsEnabled() && GAllowBatchedBuildRenderingCommands != 0 && !FRDGBuilder::IsImmediateMode();
+	return GAllowBatchedBuildRenderingCommands != 0 && !FRDGBuilder::IsImmediateMode();
 }
 
 void FInstanceCullingManager::BeginDeferredCulling(FRDGBuilder& GraphBuilder)

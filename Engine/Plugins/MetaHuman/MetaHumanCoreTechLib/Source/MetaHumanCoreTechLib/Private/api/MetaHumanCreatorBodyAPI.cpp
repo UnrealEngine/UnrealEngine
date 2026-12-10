@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "MetaHumanCreatorBodyAPI.h"
 #include "resourceloader/MetaHumanFileResourceLoader.h"
@@ -655,6 +656,12 @@ void MetaHumanCreatorBodyAPI::StateToDna(const State& State, dna::Writer* InOutD
 void MetaHumanCreatorBodyAPI::DumpState(const State& State, trio::BoundedIOStream* Stream) const
 {
     m->ptr.DumpState(*State.m->ptr, Stream);
+}
+
+void MetaHumanCreatorBodyAPI::CompareStates(const State& A, const State& B,
+                                            const char* labelA, const char* labelB) const
+{
+    m->ptr.CompareStates(*A.m->ptr, *B.m->ptr, labelA, labelB);
 }
 
 bool MetaHumanCreatorBodyAPI::RestoreState(trio::BoundedIOStream* Stream, std::shared_ptr<MetaHumanCreatorBodyAPI::State> OutState) const

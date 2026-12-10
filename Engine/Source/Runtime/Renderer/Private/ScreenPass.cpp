@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "ScreenPass.h"
 
@@ -273,6 +274,7 @@ void SetScreenPassPipelineState(FRHICommandList& RHICmdList, const FScreenPassPi
 
 FScreenPassViewInfo::FScreenPassViewInfo(const FSceneView& View)
 	: FeatureLevel(View.FeatureLevel)
+	, ShaderPlatform(View.GetShaderPlatform())
 	, StereoViewIndex(View.StereoViewIndex)
 	, InstanceCount(View.GetStereoPassInstanceFactor())
 	, bHMDHiddenAreaMaskActive(View.bHMDHiddenAreaMaskActive)
@@ -281,6 +283,7 @@ FScreenPassViewInfo::FScreenPassViewInfo(const FSceneView& View)
 
 FScreenPassViewInfo::FScreenPassViewInfo(const FSceneView& View, const uint32 OverrideInstanceCount)
 	: FeatureLevel(View.FeatureLevel)
+	, ShaderPlatform(View.GetShaderPlatform())
 	, StereoViewIndex(View.StereoViewIndex)
 	, InstanceCount(OverrideInstanceCount)
 	, bHMDHiddenAreaMaskActive(View.bHMDHiddenAreaMaskActive)
@@ -353,7 +356,7 @@ void AddDrawTexturePass(
 	const FScreenPassTextureViewport InputViewport(InputDesc.Extent, FIntRect(InputPosition, InputPosition + InputSize));
 	const FScreenPassTextureViewport OutputViewport(OutputDesc.Extent, FIntRect(OutputPosition, OutputPosition + OutputSize));
 
-	TShaderMapRef<FCopyRectPS> PixelShader(GetGlobalShaderMap(ViewInfo.FeatureLevel));
+	TShaderMapRef<FCopyRectPS> PixelShader(GetGlobalShaderMap(ViewInfo.ShaderPlatform));
 
 	FCopyRectPS::FParameters* Parameters = GraphBuilder.AllocParameters<FCopyRectPS::FParameters>();
 	Parameters->InputTexture = InputTexture;
@@ -395,7 +398,7 @@ void AddDrawTexturePass(
 	const FScreenPassTextureViewport InputViewport(Input);
 	const FScreenPassTextureViewport OutputViewport(Output);
 
-	TShaderMapRef<FCopyRectPS> PixelShader(GetGlobalShaderMap(ViewInfo.FeatureLevel));
+	TShaderMapRef<FCopyRectPS> PixelShader(GetGlobalShaderMap(ViewInfo.ShaderPlatform));
 
 	FCopyRectPS::FParameters* Parameters = GraphBuilder.AllocParameters<FCopyRectPS::FParameters>();
 	Parameters->InputTexture = Input.Texture;
@@ -415,7 +418,7 @@ void AddDrawTexturePass(
 	const FScreenPassTextureViewport InputViewport(Input);
 	const FScreenPassTextureViewport OutputViewport(Output);
 
-	TShaderMapRef<FCopyRectSrvPS> PixelShader(GetGlobalShaderMap(ViewInfo.FeatureLevel));
+	TShaderMapRef<FCopyRectSrvPS> PixelShader(GetGlobalShaderMap(ViewInfo.ShaderPlatform));
 
 	FCopyRectSrvPS::FParameters* Parameters = GraphBuilder.AllocParameters<FCopyRectSrvPS::FParameters>();
 	Parameters->InputTexture = Input.TextureSRV;

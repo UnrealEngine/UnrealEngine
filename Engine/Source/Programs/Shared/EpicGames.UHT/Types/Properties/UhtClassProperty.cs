@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
-using System;
 using System.Text;
 using EpicGames.Core;
 using EpicGames.UHT.Tables;
@@ -9,8 +9,6 @@ using EpicGames.UHT.Utils;
 
 namespace EpicGames.UHT.Types
 {
-	using static EpicGames.UHT.Exporters.CodeGen.UhtExpressionFactory;
-
 	/// <summary>
 	/// FClassProperty
 	/// </summary>
@@ -81,25 +79,20 @@ namespace EpicGames.UHT.Types
 		}
 
 		/// <inheritdoc/>
+		public override void CollectHeaders(UhtHeaders headers, UhtPropertyHeaderMode mode)
+		{
+			if (mode.HasAnyFlags(UhtPropertyHeaderMode.ClassPropertyClassReferences) && RootProperty == this)
+			{
+				headers.ReferencedHeaders.Add(Class.HeaderFile);
+			}
+			base.CollectHeaders(headers, mode);
+		}
+
+		/// <inheritdoc/>
 		public override StringBuilder AppendText(StringBuilder builder, UhtPropertyTextType textType, bool isTemplateArgument)
 		{
 			switch (textType)
 			{
-				case UhtPropertyTextType.Generic:
-				case UhtPropertyTextType.Sparse:
-				case UhtPropertyTextType.SparseShort:
-				case UhtPropertyTextType.GenericFunctionArgOrRetVal:
-				case UhtPropertyTextType.GenericFunctionArgOrRetValImpl:
-				case UhtPropertyTextType.ClassFunctionArgOrRetVal:
-				case UhtPropertyTextType.EventFunctionArgOrRetVal:
-				case UhtPropertyTextType.InterfaceFunctionArgOrRetVal:
-				case UhtPropertyTextType.ExportMember:
-				case UhtPropertyTextType.Construction:
-				case UhtPropertyTextType.RigVMType:
-				case UhtPropertyTextType.GetterSetterArg:
-					AppendTemplateType(builder);
-					break;
-
 				case UhtPropertyTextType.EventParameterMember:
 				case UhtPropertyTextType.EventParameterFunctionMember:
 					if (CppForm != UhtObjectCppForm.NativeClass)
@@ -128,6 +121,7 @@ namespace EpicGames.UHT.Types
 					break;
 
 				case UhtPropertyTextType.FunctionThunkParameterArgType:
+				case UhtPropertyTextType.VerseFunctionThunkParameterArgType:
 					if ((PropertyFlags.HasAnyFlags(EPropertyFlags.OutParm) && CppForm != UhtObjectCppForm.NativeClass) || isTemplateArgument)
 					{
 						AppendTemplateType(builder);
@@ -143,7 +137,11 @@ namespace EpicGames.UHT.Types
 					break;
 
 				case UhtPropertyTextType.VerseMangledType:
-					AppendVerseMangledType(builder, ReferencedClass);
+					AppendVerseMangledType(builder, ReferencedClass, isTemplateArgument);
+					break;
+
+				default:
+					AppendTemplateType(builder);
 					break;
 			}
 			return builder;
@@ -152,15 +150,15 @@ namespace EpicGames.UHT.Types
 		/// <inheritdoc/>
 		protected override StringBuilder AppendParamsDefExtra(StringBuilder builder, IUhtPropertyMemberContext context, UhtCppIdentifier identifier)
 		{
-			AppendParamsDefRef(builder, context, Class, Exporters.CodeGen.UhtSingletonType.Unregistered);
-			AppendParamsDefRef(builder, context, MetaClass, Exporters.CodeGen.UhtSingletonType.Unregistered);
+			AppendParamsDefRef(builder, context, Class, UhtSingletonType.Unregistered);
+			AppendParamsDefRef(builder, context, MetaClass, UhtSingletonType.Unregistered);
 			return builder;
 		}
 
 		/// <inheritdoc/>
 		protected override StringBuilder AppendConstInitDefExtra(StringBuilder builder, IUhtPropertyMemberContext context, UhtCppIdentifier identifier)
 		{
-			return builder.Append($"{ConstInitSingletonRef(context, Class, true)}, {ConstInitSingletonRef(context, MetaClass, true)}, ");
+			return builder.Append($"{context.ConstInitSingletonRef(Class)}, {context.ConstInitSingletonRef(MetaClass)}, ");
 		}
 
 		/// <inheritdoc/>

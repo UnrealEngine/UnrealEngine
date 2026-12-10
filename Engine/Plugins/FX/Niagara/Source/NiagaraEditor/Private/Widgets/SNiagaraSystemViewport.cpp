@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "SNiagaraSystemViewport.h"
 
@@ -194,10 +195,10 @@ void FNiagaraSystemViewportClient::Tick(float DeltaSeconds)
 void FNiagaraSystemViewportClient::Draw(FViewport* InViewport, FCanvas* Canvas)
 {
 	TSharedPtr<SNiagaraSystemViewport> NiagaraViewport = NiagaraViewportPtr.Pin();
-	UNiagaraSystem* ParticleSystem = NiagaraViewport.IsValid() ? NiagaraViewport->GetPreviewComponent()->GetAsset() : nullptr;
 	UNiagaraComponent* Component = NiagaraViewport.IsValid() ? NiagaraViewport->GetPreviewComponent() : nullptr;
+	UNiagaraSystem* ParticleSystem = Component ? Component->GetAsset() : nullptr;
 
-	FNiagaraSystemInstanceControllerConstPtr SystemInstanceController = NiagaraViewport.IsValid() ? NiagaraViewport->GetPreviewComponent()->GetSystemInstanceController() : nullptr;
+	FNiagaraSystemInstanceControllerConstPtr SystemInstanceController = Component ? Component->GetSystemInstanceController() : nullptr;
 	if (Component && SystemInstanceController.IsValid() && SystemInstanceController->GetAge() > 0.0)
 	{
 		FBox Bounds = Component->Bounds.GetBox();
@@ -359,7 +360,13 @@ void FNiagaraSystemViewportClient::Draw(FViewport* InViewport, FCanvas* Canvas)
 			UTexture2D* ThumbnailImage = FImageUtils::CreateTexture2D(ScaledWidth, ScaledHeight, ScaledBitmap, ScreenShotOwner.Get(), TEXT("ThumbnailTexture"), RF_NoFlags, Params);
 
 			OnScreenShotCaptured.Execute(ThumbnailImage);
-			NiagaraViewport->GetPreviewComponent()->MarkRenderStateDirty();
+			if (NiagaraViewport.IsValid())
+			{
+				if (UNiagaraComponent* PreviewComp = NiagaraViewport->GetPreviewComponent())
+				{
+					PreviewComp->MarkRenderStateDirty();
+				}
+			}
 		}
 
 		bCaptureScreenShot = false;
@@ -1046,7 +1053,10 @@ float SNiagaraSystemViewport::GetManualFocusDistance() const
 void SNiagaraSystemViewport::RefreshViewport()
 {
 	//reregister the preview components, so if the preview material changed it will be propagated to the render thread
-	PreviewComponent->MarkRenderStateDirty();
+	if (PreviewComponent)
+	{
+		PreviewComponent->MarkRenderStateDirty();
+	}
 	SceneViewport->InvalidateDisplay();
 }
 

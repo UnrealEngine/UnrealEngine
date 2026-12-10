@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 using System.IO;
 using UnrealBuildTool;
@@ -12,11 +13,16 @@ public class AudioEditor : ModuleRules
 		(
 			new string[]
 			{
+				"AsyncFunctionResult",
 				"AudioExtensions",
 				"AudioLinkEngine",
+				"ContentBrowserData",
 				"DeveloperSettings",
 				"EditorSubsystem",
 				"GameProjectGeneration",
+				"MovieScene",
+				"MovieSceneTracks",
+				"SharedSettingsWidgets",
 				"ToolMenus",
 				"ToolWidgets",
 				"UMG",
@@ -57,6 +63,7 @@ public class AudioEditor : ModuleRules
 			new string[]
 			{
 				"AssetTools",
+				"DerivedDataCache",
 				"WorkspaceMenuStructure",
 			}
 		);

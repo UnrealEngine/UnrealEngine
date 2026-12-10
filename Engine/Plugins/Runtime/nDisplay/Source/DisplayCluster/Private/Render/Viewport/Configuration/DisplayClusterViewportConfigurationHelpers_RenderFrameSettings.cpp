@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Render/Viewport/Configuration/DisplayClusterViewportConfigurationHelpers_RenderFrameSettings.h"
 #include "Render/Viewport/Configuration/DisplayClusterViewportConfiguration.h"
@@ -196,8 +197,8 @@ bool FDisplayClusterViewportConfigurationHelpers_RenderFrameSettings::UpdateRend
 		NewRenderFrameSettings.ClusterICVFXInnerFrustumBufferRatioMult = InRenderFrameConfiguration.ClusterICVFXInnerFrustumBufferRatioMult;
 		NewRenderFrameSettings.ClusterICVFXOuterViewportBufferRatioMult = InRenderFrameConfiguration.ClusterICVFXOuterViewportBufferRatioMult;
 
-		// Allow warpblend render
-		NewRenderFrameSettings.bAllowWarpBlend = InRenderFrameConfiguration.bAllowWarpBlend;
+		// Enable warpblend render from configuration
+		NewRenderFrameSettings.bConfigurationEnableWarpBlend = InRenderFrameConfiguration.bAllowWarpBlend;
 
 		// Performance: nDisplay has its own implementation of cross-GPU transfer.
 		NewRenderFrameSettings.CrossGPUTransfer.bEnable = GDisplayClusterCrossGPUTransferEnable != 0;

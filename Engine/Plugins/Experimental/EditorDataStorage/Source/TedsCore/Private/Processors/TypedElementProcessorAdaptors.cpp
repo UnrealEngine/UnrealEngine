@@ -1,7 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Processors/TypedElementProcessorAdaptors.h"
 
+#include "DataStorage/Debug/Log.h"
 #include "DataStorage/Queries/Types.h"
 #include "MassEntityTypes.h"
 #include "MassEntityView.h"
@@ -23,6 +25,10 @@ namespace UE::Editor::DataStorage
 {
 	namespace Private
 	{
+		// Defined in TypedElementExtendedQueryStore.cpp; gates the stale-query diagnostic scan and the
+		// Register/Unregister tracing logs that share this debugging path.
+		extern bool bDebugNullQueryInArchetypeMatchOverride;
+
 		/** Check whether a query has any relation or hierarchy conditions that need per-entity filtering. */
 		static bool HasRelationConditions(const FQueryDescription& Description)
 		{
@@ -1688,6 +1694,13 @@ bool FTypedElementQueryProcessorData::CommonQueryConfiguration(
 				if (ensureMsgf(Subquery->NativeQuery.CheckValidity(), TEXT("Provided subquery isn't valid. This can be because it couldn't be "
 					"constructed properly or because it's been bound to a callback.")))
 				{
+					UE_CLOGF(Private::bDebugNullQueryInArchetypeMatchOverride, LogEditorDataStorage, Log,
+						"[TEDS-SubQ] processor=%ls parent=(Idx=%u Gen=%u) subquery[%d]=(Idx=%u Gen=%u) name='%ls' -- copying NativeQuery+override",
+						*InOwner.GetProcessorName(),
+						InQueryHandle.Index(), InQueryHandle.Generation(),
+						CurrentSubqueryIndex,
+						SubqueryStoreHandle.Index(), SubqueryStoreHandle.Generation(),
+						*Subquery->Description.Callback.Name.ToString());
 					Subqueries[CurrentSubqueryIndex] = Subquery->NativeQuery;
 					Subqueries[CurrentSubqueryIndex].RegisterWithProcessor(InOwner);
 					++CurrentSubqueryIndex;

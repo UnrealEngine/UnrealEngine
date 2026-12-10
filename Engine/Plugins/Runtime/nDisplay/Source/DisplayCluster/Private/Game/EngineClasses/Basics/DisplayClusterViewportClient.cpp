@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "DisplayClusterViewportClient.h"
 
@@ -728,12 +729,6 @@ void UDisplayClusterViewportClient::Draw(FViewport* InViewport, FCanvas* SceneCa
 	// Handle special viewports game-thread logic at frame end
 	// custom postprocess single frame flag must be removed at frame end on game thread
 	DCRenderDevice->FinalizeNewFrame();
-
-	if (!GUseUnifiedTimeBudgetForStreaming)
-	{
-		// Update level streaming.
-		MyWorld->UpdateLevelStreaming();
-	}
 
 	// Remove temporary debug lines.
 	constexpr const UWorld::ELineBatcherType LineBatchersToFlush[] = { UWorld::ELineBatcherType::World, UWorld::ELineBatcherType::Foreground };

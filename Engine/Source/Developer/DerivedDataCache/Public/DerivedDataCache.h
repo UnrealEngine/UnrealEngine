@@ -15,11 +15,20 @@
 #include "IO/IoHash.h"
 #include "Math/NumericLimits.h"
 #include "Memory/SharedBuffer.h"
+#include "Misc/EnumClassFlags.h"
+#include "Misc/NotNull.h"
 #include "Templates/Function.h"
+#include "Templates/UniquePtr.h"
 
 #define UE_API DERIVEDDATACACHE_API
 
+struct FDerivedDataCacheVerificationStats;
+
+namespace UE::DerivedData { class FCacheKeyFilter; }
+namespace UE::DerivedData { class FCacheMethodFilter; }
+namespace UE::DerivedData { class ICacheReplayWriter; }
 namespace UE::DerivedData { class ICacheStoreMaintainer; }
+namespace UE::DerivedData { class ICacheStoreOwner; }
 namespace UE::DerivedData { class IRequestOwner; }
 namespace UE::DerivedData { struct FCacheGetChunkRequest; }
 namespace UE::DerivedData { struct FCacheGetChunkResponse; }
@@ -130,6 +139,12 @@ public:
 
 	/** Returns the interface to the background cache store maintenance. */
 	virtual ICacheStoreMaintainer& GetMaintainer() = 0;
+
+	/** Mark the cache as shutting down. Its cache stores may use this to reject new work. */
+	virtual void SetShuttingDown() = 0;
+
+	/** Block until in-flight requests have completed. */
+	virtual void WaitForIdle() = 0;
 };
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -380,6 +395,81 @@ UE_API ICache& GetCache();
 
 /** Returns a pointer to the cache. Null if not available or not created. */
 UE_API ICache* TryGetCache();
+
+///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
+
+/** Flags to control the behavior of cache determinism verification. */
+enum class ECacheVerifyPolicy : uint32
+{
+	/** A value with no flags. */
+	None = 0,
+
+	/** Log a warning if there is no existing data for the key being tested. */
+	WarnIfMissing = 1 << 0,
+
+	/** Log an error if the existing data for the key being tested differs from the new data. */
+	ErrorIfDiffers = 1 << 1,
+
+	/** Overwrite the existing data with the new data if they differ. */
+	OverwriteIfDiffers = 1 << 2,
+};
+
+ENUM_CLASS_FLAGS(ECacheVerifyPolicy);
+
+/** Default policy that logs missing and differing data without overwriting existing data. */
+inline constexpr ECacheVerifyPolicy DefaultCacheVerifyPolicy =
+	ECacheVerifyPolicy::WarnIfMissing |
+	ECacheVerifyPolicy::ErrorIfDiffers;
+
+/**
+ * Extended interface to the cache.
+ *
+ * Provides extra control over cache behavior than what is exposed for the global cache.
+ */
+class ICacheEx : public ICache
+{
+public:
+	/** Returns the cache store owner for the cache. */
+	UE_INTERNAL virtual ICacheStoreOwner& GetCacheStoreOwner() = 0;
+
+	/**
+	 * Starts recording a replay of every request using the provided writer.
+	 *
+	 * Takes ownership of the replay writer and returns ownership from StopReplay().
+	 * Stops automatically when the cache is destroyed, or when StopReplay() is called.
+	 * At most one replay may be active at any time.
+	 */
+	UE_INTERNAL virtual void StartReplay(
+		TNotNull<TUniquePtr<ICacheReplayWriter>> Writer,
+		const FCacheKeyFilter& KeyFilter,
+		const FCacheMethodFilter& MethodFilter) = 0;
+
+	/**
+	 * Stops replay recording and returns ownership of the replay writer.
+	 *
+	 * The caller may ignore the return value and allow the writer to be destroyed.
+	 * The writer will not receive any in-flight requests. Call WaitForIdle() first if important.
+	 */
+	UE_INTERNAL virtual TNotNull<TUniquePtr<ICacheReplayWriter>> StopReplay() = 0;
+
+	/**
+	 * Configure determinism verification on the cache.
+	 *
+	 * Simulates cache misses on anything matched by the filter, then compares the corresponding
+	 * put against the existing data in the cache to detect builds that are not deterministic.
+	 *
+	 * @param Filter   Filter to select keys to verify. Pass a default-constructed filter to disable.
+	 * @param Policy   Policy to control verification behavior for the keys that are verified.
+	 * @param DumpDirectory   Optional directory to write value pairs to when a mismatch is detected.
+	 */
+	UE_INTERNAL virtual void Verify(
+		const FCacheKeyFilter& Filter,
+		ECacheVerifyPolicy Policy,
+		FStringView DumpDirectory) = 0;
+
+	/** Gather stats from determinism verification. */
+	UE_INTERNAL virtual void GatherVerifyStats(FDerivedDataCacheVerificationStats& OutStats) const = 0;
+};
 
 /**
  * Creates a cache from a graph name or graph config.

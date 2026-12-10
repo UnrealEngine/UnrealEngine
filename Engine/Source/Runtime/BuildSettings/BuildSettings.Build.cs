@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 using EpicGames.Core;
 using Microsoft.Extensions.Logging;
@@ -17,6 +18,7 @@ public class BuildSettings : ModuleRules
 		PrivateIncludePathModuleNames.Add("Core");
 
 		bRequiresImplementModule = false;
+		bCompileAsProjectModuleForSharedMonolithic = true;
 
 		if (Target.bBuildEditor)
 		{
@@ -29,6 +31,9 @@ public class BuildSettings : ModuleRules
 		PrivateDefinitions.Add($"ENGINE_VERSION_STRING=\"{Target.Version.MajorVersion}.{Target.Version.MinorVersion}.{Target.Version.PatchVersion}-{Target.BuildVersion}\"");
 		PrivateDefinitions.Add($"ENGINE_IS_LICENSEE_VERSION={(Target.Version.IsLicenseeVersion ? "true" : "false")}");
 		PrivateDefinitions.Add($"ENGINE_IS_PROMOTED_BUILD={(Target.Version.IsPromotedBuild ? "true" : "false")}");
+
+		PrivateDefinitions.Add($"CURRENT_BUILDSETTINGS_VERSION={(int)Target.DefaultBuildSettings}");
+		PrivateDefinitions.Add($"LATEST_BUILDSETTINGS_VERSION={(int)BuildSettingsVersion.Latest}");
 
 		if (!Target.GlobalDefinitions.Any(x => x.Contains("CURRENT_CHANGELIST", StringComparison.Ordinal)))
 		{
@@ -56,23 +61,6 @@ public class BuildSettings : ModuleRules
 		}
 
 		PrivateDefinitions.Add($"UE_PERSISTENT_ALLOCATOR_RESERVE_SIZE={GetPersistentAllocatorReserveSize()}ULL");
-
-		if (!FilesToGenerate.ContainsKey("RHIStaticShaderPlatformNames.gen.h"))
-		{
-			FilesToGenerate.TryAdd("RHIStaticShaderPlatformNames.gen.h", [
-				"#pragma once",
-				"#include \"HAL/Platform.h\"",
-				"struct FStaticNameMapEntry { const TCHAR* Name; const TCHAR* Platform; const int Enum; };",
-				"extern BUILDSETTINGS_API FStaticNameMapEntry GStaticShaderNames[];"
-			]);
-			FilesToGenerate.Add("RHIStaticShaderPlatformNames.gen.cpp", [
-				"#include \"RHIStaticShaderPlatformNames.gen.h\"",
-				"BUILDSETTINGS_API FStaticNameMapEntry GStaticShaderNames[] = ",
-				"{",
-				"	{ nullptr, nullptr, 0 },",
-				"};"
-			]);
-		}
 	}
 
 	private ulong GetPersistentAllocatorReserveSize()

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
  UDataLayerToAssetCommandlet.cpp: Commandlet used to convert a partitioned ULevel's data layers to assets
@@ -623,10 +624,6 @@ bool UDataLayerToAssetCommandlet::CreateDataLayerInstances(TStrongObjectPtr<UDat
 
 			CommandletContext->StoreDataLayerInstanceConversion(ConvertingInfo->DataLayerAsset, DataLayerInstance);
 		}
-
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		WorldDataLayers->DeprecatedDataLayerNameToDataLayerInstance.Add(ConvertingInfo->DataLayerToConvert->GetDataLayerFName(), ConvertingInfo->DataLayerInstance);
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 
 	uint32 ErrorCount = 0;
@@ -740,8 +737,7 @@ bool UDataLayerToAssetCommandlet::CommitConversion(TStrongObjectPtr<UDataLayerTo
 		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		if (ConversionInfo->DataLayerToConvert != nullptr)
 		{
-			// Remove directly from DataLayerInstances as RemoveDataLayer method also cleans DeprecatedDataLayerNameToDataLayerInstance which is used for runtime conversion
-			if (WorldDataLayers->DataLayerInstances.Remove(ConversionInfo->DataLayerToConvert))
+			if (WorldDataLayers->RemoveDataLayer(ConversionInfo->DataLayerToConvert))
 			{
 				UE_LOGF(LogDataLayerToAssetCommandlet, Log, "Deleted old data layer %ls, it is now converted to Data Layer Asset %ls and Data Layer Instance %ls",
 					*ConversionInfo->DataLayerToConvert->GetDataLayerShortName(), *ConversionInfo->DataLayerAsset->GetFullName(), *ConversionInfo->DataLayerInstance->GetFName().ToString());

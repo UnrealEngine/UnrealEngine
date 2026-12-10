@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 using EpicGames.Horde.Commits;
 using EpicGames.Horde.Issues;
@@ -315,6 +316,68 @@ namespace HordeServer.Jobs.TestData
 		Task UpdateTestHealthReportNotificationDateAsync(ObjectId reportId, bool resetDate, CancellationToken cancellationToken = default);
 
 		/// <summary>
+		/// Find test issues that are associated with test ids, fingerprints and phase ids
+		/// </summary>
+		/// <param name="minLastSeenTime"></param>
+		/// <param name="testIds"></param>
+		/// <param name="phaseIds"></param>
+		/// <param name="fingerprints"></param>
+		/// <param name="cancellationToken"></param>
+		/// <returns></returns>
+		Task<IReadOnlyList<ITestIssue>> FindTestIssuesAsync(DateTime minLastSeenTime, TestId[]? testIds, TestPhaseId[]? phaseIds, string[]? fingerprints, CancellationToken cancellationToken = default);
+
+		/// <summary>
+		/// Find test issue by id
+		/// </summary>
+		/// <param name="issueId"></param>
+		/// <param name="cancellationToken"></param>
+		/// <returns></returns>
+		Task<ITestIssue?> FindTestIssueAsync(TestIssueId issueId, CancellationToken cancellationToken = default);
+
+		/// <summary>
+		/// Update the test issue occurrence information
+		/// </summary>
+		/// <param name="issue"></param>
+		/// <param name="test"></param>
+		/// <param name="phases"></param>
+		/// <param name="cancellationToken"></param>
+		/// <returns></returns>
+		Task UpdateTestIssueOccurrenceAsync(TestIssueId issue, TestId test, TestPhaseId[] phases, CancellationToken cancellationToken = default);
+
+		/// <summary>
+		/// Unlink phase occurrences from test issue. Remove test issue if phases count reach zero
+		/// </summary>
+		/// <param name="issue"></param>
+		/// <param name="phases"></param>
+		/// <param name="cancellationToken"></param>
+		/// <returns>Returned the updated test issue, null if the test issue was removed</returns>
+		Task<ITestIssue?> UnlinkTestIssuePhaseAsync(TestIssueId issue, TestPhaseId[] phases, CancellationToken cancellationToken = default);
+
+		/// <summary>
+		/// Update the test issue optional data
+		/// </summary>
+		/// <param name="issue"></param>
+		/// <param name="data"></param>
+		/// <param name="cancellationToken"></param>
+		/// <returns></returns>
+		Task UpdateTestIssueOptionalDataAsync(TestIssueId issue, TestIssueOptionalData data, CancellationToken cancellationToken = default);
+
+		/// <summary>
+		/// Add a test issue for error fingerprints
+		/// </summary>
+		/// <param name="fingerprints"></param>
+		/// <param name="cancellationToken"></param>
+		/// <returns></returns>
+		Task<ITestIssue> AddTestIssueAsync(string[] fingerprints, CancellationToken cancellationToken = default);
+
+		/// <summary>
+		/// Get the logger for the specified test issue
+		/// </summary>
+		/// <param name="issueId"></param>
+		/// <returns></returns>
+		IAuditLogChannel<TestIssueId> GetTestIssueLogger(TestIssueId issueId);
+
+		/// <summary>
 		/// Prune test data from collection
 		/// </summary>
 		/// <param name="cancellationToken">Cancellation token for the operation</param>
@@ -441,5 +504,36 @@ namespace HordeServer.Jobs.TestData
 		/// The rate of redundant error
 		/// </summary>
 		public int RedundantErrorRate { get; set; }
+	}
+
+	/// <summary>
+	/// Optional data for a test issue
+	/// </summary>
+	public class TestIssueOptionalData
+	{
+		/// <summary>
+		/// A list of error fingerprints to link the test issue with
+		/// </summary>
+		public List<string> ErrorFingerprints { get; set; } = [];
+
+		/// <summary>
+		/// A list of job issue ids to link the test issue with
+		/// </summary>
+		public List<int>? JobIssueIds { get; set; }
+
+		/// <summary>
+		/// The summary of the test issue
+		/// </summary>
+		public string? Summary { get; set; }
+
+		/// <summary>
+		/// User notes attached to the test issue
+		/// </summary>
+		public string? Notes { get; set; }
+
+		/// <summary>
+		/// The external issue key attached to the test issue
+		/// </summary>
+		public string? ExternalIssueKey { get; set; }
 	}
 }

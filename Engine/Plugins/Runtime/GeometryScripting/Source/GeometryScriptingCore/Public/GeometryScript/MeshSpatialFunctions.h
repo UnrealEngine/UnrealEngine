@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -120,6 +121,29 @@ public:
 		UGeometryScriptDebug* Debug = nullptr );
 
 	/**
+	* Finds the nearest point on the Target Mesh for every point in Query Points, by using the Query BVH.
+	*
+	* @param QueryBVH a BVH associated with the Target Mesh
+	* @param QueryPoints 3D locations relative to the local space of the mesh
+	* @param NearestPositions on return, holds the nearest point on the mesh for each Query Point, or the input location where query failed
+	* @param NearestTriangleIDs the triangle containing each nearest point, or -1 where the query failed
+	* @param NearestBaryCoords barycentric coordinates of each nearest point within its triangle, zero where the query failed
+	* @param NumNotFound how many queries failed, ie how many entries of Nearest Triangle IDs are -1
+	*/
+	UFUNCTION(BlueprintCallable, Category = "GeometryScript|Spatial", meta=(ScriptMethod, HidePin = "Debug"))
+	static UE_API UPARAM(DisplayName = "Target Mesh") UDynamicMesh*
+	FindNearestPointsOnMesh(
+		UDynamicMesh* TargetMesh,
+		UPARAM(ref) const FGeometryScriptDynamicMeshBVH& QueryBVH,
+		FGeometryScriptVectorList QueryPoints,
+		FGeometryScriptSpatialQueryOptions Options,
+		FGeometryScriptVectorList& NearestPositions,
+		FGeometryScriptIndexList& NearestTriangleIDs,
+		FGeometryScriptVectorList& NearestBaryCoords,
+		int32& NumNotFound,
+		UGeometryScriptDebug* Debug = nullptr );
+
+	/**
 	* Finds the nearest intersection of a 3D ray with the mesh by using the Query BVH.  
 	* Note, depending on the Ray Origin and Ray Direction, there is the possibility that the ray might not intersect with the Target Mesh.  
 	* Should the ray miss, the HitResult.bHit will be false and the Outcome  will be Not Found.
@@ -134,6 +158,34 @@ public:
 		FGeometryScriptSpatialQueryOptions Options,
 		FGeometryScriptRayHitResult& HitResult,
 		EGeometryScriptSearchOutcomePins& Outcome,
+		UGeometryScriptDebug* Debug = nullptr );
+
+	/**
+	* Finds the nearest intersection of a 3D ray with the Target Mesh for every ray defined by Ray Origins and Ray Directions, by using the Query BVH.
+	*
+	* @param RayOrigins ray start positions, relative to the local space of the mesh
+	* @param RayDirections either one direction per Ray Origin, or a single direction used by every ray. Directions do not need to be unit length.
+	* @param bSearchBothDirections if true, each ray is also cast along its opposite direction and the hit nearest the Ray Origin is used
+	* @param HitPositions on return, holds the hit position for each ray, or the Ray Origin where the ray missed
+	* @param HitTriangleIDs the triangle hit by each ray, or -1 where the ray missed
+	* @param HitDistances distance from the Ray Origin to each hit. Negative for a hit behind the origin, zero where the ray missed.
+	* @param HitBaryCoords barycentric coordinates of each hit within its triangle, zero where the ray missed
+	* @param NumMissed how many rays missed, ie how many entries of Hit Triangle IDs are -1
+	*/
+	UFUNCTION(BlueprintCallable, Category = "GeometryScript|Spatial", meta=(ScriptMethod, HidePin = "Debug"))
+	static UE_API UPARAM(DisplayName = "Target Mesh") UDynamicMesh*
+	FindNearestRayIntersectionsWithMesh(
+		UDynamicMesh* TargetMesh,
+		UPARAM(ref) const FGeometryScriptDynamicMeshBVH& QueryBVH,
+		FGeometryScriptVectorList RayOrigins,
+		FGeometryScriptVectorList RayDirections,
+		FGeometryScriptSpatialQueryOptions Options,
+		FGeometryScriptVectorList& HitPositions,
+		FGeometryScriptIndexList& HitTriangleIDs,
+		FGeometryScriptScalarList& HitDistances,
+		FGeometryScriptVectorList& HitBaryCoords,
+		int32& NumMissed,
+		bool bSearchBothDirections = false,
 		UGeometryScriptDebug* Debug = nullptr );
 
 	/**

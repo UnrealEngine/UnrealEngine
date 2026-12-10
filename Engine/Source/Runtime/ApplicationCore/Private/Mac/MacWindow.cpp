@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Mac/MacWindow.h"
 
@@ -235,17 +236,53 @@ void FMacWindow::ReshapeWindow(int32 X, int32 Y, int32 Width, int32 Height)
 	}
 }
 
+void FMacWindow::AdjustCachedSize(FVector2D& Size) const
+{
+	// Cocoa controls fullscreen content size; Slate must not cache an unapplied resize request.
+	int32 ExclusiveWidth = 0;
+	int32 ExclusiveHeight = 0;
+	if (GetExclusiveFullscreenSize(ExclusiveWidth, ExclusiveHeight))
+	{
+		Size = FVector2D(ExclusiveWidth, ExclusiveHeight);
+	}
+	else if (WindowHandle && WindowHandle.TargetWindowMode == EWindowMode::WindowedFullscreen)
+	{
+		Size = MainThreadReturn<FVector2D>(^{
+			SCOPED_AUTORELEASE_POOL;
+			const NSSize ContentSize = [WindowHandle openGLFrame].size;
+			const float DPIScaleFactor = GetDPIScaleFactor();
+			return FVector2D(FMath::TruncToDouble(ContentSize.width * DPIScaleFactor), FMath::TruncToDouble(ContentSize.height * DPIScaleFactor));
+		});
+	}
+}
+
+bool FMacWindow::GetExclusiveFullscreenSize(int32& OutWidth, int32& OutHeight) const
+{
+	if (WindowHandle && WindowHandle.TargetWindowMode == EWindowMode::Fullscreen && WindowedModeSavedState.CapturedDisplayID != kCGNullDirectDisplay)
+	{
+		if (CGDisplayModeRef CurrentMode = CGDisplayCopyDisplayMode(WindowedModeSavedState.CapturedDisplayID))
+		{
+			const bool bUseHighDPIMode = FPlatformApplicationMisc::IsHighDPIModeEnabled();
+			OutWidth = (int32)(bUseHighDPIMode ? CGDisplayModeGetPixelWidth(CurrentMode) : CGDisplayModeGetWidth(CurrentMode));
+			OutHeight = (int32)(bUseHighDPIMode ? CGDisplayModeGetPixelHeight(CurrentMode) : CGDisplayModeGetHeight(CurrentMode));
+			CGDisplayModeRelease(CurrentMode);
+			return true;
+		}
+	}
+	return false;
+}
+
 bool FMacWindow::GetFullScreenInfo( int32& X, int32& Y, int32& Width, int32& Height ) const
 {
-	SCOPED_AUTORELEASE_POOL;
-	bool const bIsFullscreen = (GetWindowMode() == EWindowMode::Fullscreen);
-	const NSRect Frame = WindowHandle.screen.frame;
-	const FVector2D SlatePosition = FMacApplication::ConvertCocoaPositionToSlate(Frame.origin.x, Frame.origin.y - Frame.size.height + 1.0f);
-	X = FMath::TruncToInt(SlatePosition.X);
-	Y = FMath::TruncToInt(SlatePosition.Y);
-	const double DPIScaleFactor = FPlatformApplicationMisc::IsHighDPIModeEnabled() ? WindowHandle.screen.backingScaleFactor : 1.0;
-	Width = FMath::TruncToInt(Frame.size.width * DPIScaleFactor);
-	Height = FMath::TruncToInt(Frame.size.height * DPIScaleFactor);
+	const NSRect Frame = MainThreadReturn<NSRect>(^{
+		SCOPED_AUTORELEASE_POOL;
+		return WindowHandle.screen.frame;
+	});
+	const FMacScreenRef Screen = FMacApplication::FindScreenByCocoaPosition(NSMidX(Frame), NSMidY(Frame));
+	X = FMath::TruncToInt(NSMinX(Screen->FramePixels));
+	Y = FMath::TruncToInt(NSMinY(Screen->FramePixels));
+	Width = FMath::TruncToInt(NSWidth(Screen->FramePixels));
+	Height = FMath::TruncToInt(NSHeight(Screen->FramePixels));
 	return true;
 }
 
@@ -389,8 +426,23 @@ void FMacWindow::SetWindowMode(EWindowMode::Type NewWindowMode)
 {
 	if(WindowHandle)
 	{
-		ApplySizeAndModeChanges(PositionX, PositionY, FMath::TruncToInt(WindowHandle.contentView.frame.size.width),
-								FMath::TruncToInt(WindowHandle.contentView.frame.size.height), NewWindowMode);
+		const NSSize ContentSize = MainThreadReturn<NSSize>(^{
+			SCOPED_AUTORELEASE_POOL;
+			return WindowHandle.contentView.frame.size;
+		});
+		const float DPIScaleFactor = GetDPIScaleFactor();
+		int32 Width = FMath::TruncToInt(ContentSize.width * DPIScaleFactor);
+		int32 Height = FMath::TruncToInt(ContentSize.height * DPIScaleFactor);
+
+		// Exclusive fullscreen picks its display mode from the requested resolution, not the current window.
+		const FIntPoint RequestedResolution = MacApplication->GetRequestedSystemResolution();
+		if (NewWindowMode == EWindowMode::Fullscreen && RequestedResolution.X > 0 && RequestedResolution.Y > 0)
+		{
+			Width = RequestedResolution.X;
+			Height = RequestedResolution.Y;
+		}
+
+		ApplySizeAndModeChanges(PositionX, PositionY, Width, Height, NewWindowMode);
 	}
 }
 
@@ -692,6 +744,11 @@ void FMacWindow::ApplySizeAndModeChanges(int32 X, int32 Y, int32 Width, int32 He
 
 		if (WindowedModeSavedState.CapturedDisplayID == kCGNullDirectDisplay)
 		{
+			// DisplayID is set when the window is created and does not follow it to another monitor, so take it from the window's screen now.
+			MainThreadCall(^{
+				OnWindowDidChangeScreen();
+			}, true, UnrealResizeEventMode);
+
 			const CGError Result = CGDisplayCapture(DisplayID);
 			if (Result == kCGErrorSuccess)
 			{
@@ -702,12 +759,24 @@ void FMacWindow::ApplySizeAndModeChanges(int32 X, int32 Y, int32 Width, int32 He
 
 		if (WindowedModeSavedState.CapturedDisplayID != kCGNullDirectDisplay)
 		{
-			CGDisplayModeRef DisplayMode = FMacPlatformMiscEx::GetSupportedDisplayMode(WindowedModeSavedState.CapturedDisplayID, Width, Height);
+			CGDisplayModeRef DisplayMode = FMacPlatformMiscEx::GetSupportedDisplayMode(WindowedModeSavedState.CapturedDisplayID, Width, Height, FPlatformApplicationMisc::IsHighDPIModeEnabled());
 			MainThreadCall(^{
 				CGDisplaySetDisplayMode(WindowedModeSavedState.CapturedDisplayID, DisplayMode, nullptr);
 			}, true, UnrealResizeEventMode);
+			CGDisplayModeRelease(DisplayMode);
 
 			UpdateFullScreenState(bIsFullScreen != bWantsFullScreen);
+
+			if (bIsFullScreen)
+			{
+				// Only a fullscreen toggle refits the window; a mode change on an already fullscreen window keeps the old frame.
+				MainThreadCall(^{
+					SCOPED_AUTORELEASE_POOL;
+					const CGRect DisplayBounds = CGDisplayBounds(WindowedModeSavedState.CapturedDisplayID);
+					const CGFloat MainDisplayHeight = CGDisplayBounds(CGMainDisplayID()).size.height;
+					[WindowHandle setFrame:NSMakeRect(DisplayBounds.origin.x, MainDisplayHeight - DisplayBounds.origin.y - DisplayBounds.size.height, DisplayBounds.size.width, DisplayBounds.size.height) display:YES];
+				}, true, UnrealResizeEventMode);
+			}
 
 			MacApplication->DeferEvent([NSNotification notificationWithName:NSWindowDidResizeNotification object:WindowHandle]);
 		}

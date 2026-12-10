@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -7,7 +8,7 @@
 
 #include "ApplyAdditivePerBoneTraitData.generated.h"
 
-class UUAFBlendMask;
+class UUAFSkeletonBlendMask;
 
 namespace UE::UAF
 {
@@ -28,7 +29,7 @@ struct FApplyAdditivePerBoneTraitSharedData : public FAnimNextTraitSharedData
 	
 	// Blend mask asset
 	UPROPERTY(EditAnywhere, Category = "Default")
-	TObjectPtr<UUAFBlendMask> BlendMask = nullptr;
+	TObjectPtr<UUAFSkeletonBlendMask> BlendMask = nullptr;
 	
 	// How much to apply of the additive 
 	UPROPERTY(EditAnywhere, Category = "Default")

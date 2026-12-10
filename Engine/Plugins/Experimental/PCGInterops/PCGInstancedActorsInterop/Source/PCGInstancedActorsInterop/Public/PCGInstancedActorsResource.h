@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -31,7 +32,7 @@ public:
 	UE_API virtual void MarkTransientOnLoad() override;
 #endif
 
-	UE_DEPRECATED(5.8, "This has been replaced with MoveResource.")
+	UE_DEPRECATED_OVERRIDE(5.8, "This has been replaced with MoveResource.")
 	UE_API virtual bool MoveResourceToNewActor(AActor* NewActor) override { ensure(0); return false; }
 	//~End UPCGManagedResource interface
 

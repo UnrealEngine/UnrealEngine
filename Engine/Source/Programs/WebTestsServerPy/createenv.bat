@@ -1,7 +1,9 @@
 @echo off
 
 if not exist env (
-	..\..\..\Binaries\ThirdParty\Python3\Win64\python.exe -m venv env
+	rem The engine's Python at the version PythonVersions.txt selects
+	call ..\..\ThirdParty\Python3\PythonVersions.bat Win64 >nul
+	call "%%PYTHON_EXE%%" -m venv env
 )
 
 call .\env\Scripts\activate.bat

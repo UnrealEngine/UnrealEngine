@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "IPixelStreaming2Module.h"
 #include "IPixelStreaming2InputModule.h"
@@ -16,7 +17,10 @@ namespace UE::PixelStreaming2
 	bool FPS2DataChannelEchoTest::RunTest(const FString& Parameters)
 	{
 		// need to be able to accept codec to handshake otherwise setting local description fails when generating an answer
-		SetCodec(EVideoCodec::VP8);
+		TArray<TSharedRef<IGuardCVarValue>> Guards = {
+            MakeShared<TGuardCVarValue<FString>>(UPixelStreaming2PluginSettings::CVarEncoderCodec, UE::PixelStreaming2::GetCVarStringFromEnum(EVideoCodec::VP8)),
+            MakeShared<TGuardCVarValue<bool>>(UPixelStreaming2PluginSettings::CVarWebRTCNegotiateCodecs, false)
+        };
 
 		int32 StreamerPort = TestUtils::NextStreamerPort();
 		int32 PlayerPort = TestUtils::NextPlayerPort();
@@ -26,8 +30,7 @@ namespace UE::PixelStreaming2
 		FString									   StreamerName(FString::Printf(TEXT("MockStreamer%d"), StreamerPort));
 		TSharedPtr<IPixelStreaming2Streamer> Streamer = CreateStreamer(StreamerName, StreamerPort);
 
-		TSharedPtr<FMockPlayer>	   Player = CreatePlayer();
-		TSharedPtr<FMockVideoSink> VideoSink = Player->GetVideoSink();
+		TSharedPtr<FMockPlayer> Player = CreatePlayer();
 
 		TSharedPtr<IPixelStreaming2InputHandler> InputHandler = Streamer->GetInputHandler().Pin();
 
@@ -64,6 +67,7 @@ namespace UE::PixelStreaming2
 		ADD_LATENT_AUTOMATION_COMMAND(FSendDataChannelMessageToStreamer(Player, EPixelStreaming2ToStreamerMessage::TestEcho, EchoFromStreamerContent));
 		ADD_LATENT_AUTOMATION_COMMAND(FWaitForDataChannelMessageOrTimeout(15.0, Player, Callback, bGotMessageFromStreamer));
 		ADD_LATENT_AUTOMATION_COMMAND(FCleanupAllPlayers(SignallingServer, Streamer, { Player }));
+		ADD_LATENT_AUTOMATION_COMMAND(FReleaseScopedGuards(MoveTemp(Guards)))
 		return true;
 	}
 } // namespace UE::PixelStreaming2

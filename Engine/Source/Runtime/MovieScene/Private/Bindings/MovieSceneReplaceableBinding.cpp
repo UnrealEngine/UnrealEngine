@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Bindings/MovieSceneReplaceableBinding.h"
 #include "EntitySystem/MovieSceneSharedPlaybackState.h"
@@ -38,7 +39,7 @@ void UMovieSceneReplaceableBindingBase::SetupDefaults(UObject* SpawnedObject, FG
 	{
 		UMovieSceneBindingLifetimeSection* BindingLifetimeSection = Cast<UMovieSceneBindingLifetimeSection>(BindingLifetimeTrack->CreateNewSection());
 		BindingLifetimeSection->SetRange(TRange<FFrameNumber>::All());
-		BindingLifetimeTrack->AddSection(*BindingLifetimeSection);
+		BindingLifetimeTrack->UMovieSceneTrack::AddSection(*BindingLifetimeSection);
 	}
 }
 

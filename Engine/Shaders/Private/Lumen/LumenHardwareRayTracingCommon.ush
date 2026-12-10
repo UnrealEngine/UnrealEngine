@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -10,6 +11,10 @@
 
 #ifndef FAR_FIELD_OCCLUSION_ONLY
 	#define FAR_FIELD_OCCLUSION_ONLY 0
+#endif
+
+#ifndef LUMEN_WORLD_CACHE
+	#define LUMEN_WORLD_CACHE 0
 #endif
 
 #if NANITE_RAY_TRACING
@@ -39,12 +44,17 @@
 #include "LumenHardwareRayTracingPlatformCommon.ush"
 #endif
 
-#if COMPUTESHADER
+#if COMPUTESHADER || LUMEN_HARDWARE_INLINE_RAYTRACING
 #include "../RayTracing/TraceRayInline.ush"
+#include "../RayTracing/TraceRayInlineGeometryNormal.ush"
 #endif
 
 #include "LumenTracingCommon.ush"
 #include "SurfaceCache/LumenSurfaceCacheSampling.ush"
+
+#if LUMEN_WORLD_CACHE
+	#include "LumenWorldCache.ush"
+#endif
 
 float3 CalcPrevTranslatedWorldPositionFromGPUSceneInstanceIndex(float3 TranslatedWorldPosition, uint GPUSceneInstanceIndex)
 {
@@ -86,7 +96,7 @@ float3 CalcPrevTranslatedWorldPositionFromGPUSceneInstanceIndex(float3 Translate
 
 // Helper macro to set common entry point for passes that have both inline (CS) and non-inline (RGS) version.
 // Given "name" it will create "nameCS" entry point for compute and "nameRGS" for raygen shader.
-#if LUMEN_HARDWARE_INLINE_RAYTRACING
+#if COMPUTESHADER
 
 #define LUMEN_HARDWARE_RAY_TRACING_ENTRY(name)\
 void name##_INTERNAL(uint3 DispatchThreadIndex, uint3 DispatchGroupId, uint DispatchGroupIndex);\
@@ -103,7 +113,7 @@ RAY_TRACING_ENTRY_RAYGEN(name##RGS){\
 name##_INTERNAL(DispatchRaysIndex(), DispatchRaysIndex(), 0);}\
 void name##_INTERNAL(uint3 DispatchThreadIndex, uint3 DispatchGroupId, uint DispatchGroupIndex)
 
-#endif // LUMEN_HARDWARE_INLINE_RAYTRACING
+#endif // COMPUTESHADER
 
 /**
  * Clip near field ray to ray tracing culling radius, and apply dithering to hide transition region between nead and far field.
@@ -138,11 +148,12 @@ struct FRayTracedLightingContext
 	StructuredBuffer<FHitGroupRootConstants> HitGroupData;
 	StructuredBuffer<FRayTracingSceneMetadataRecord> RayTracingSceneMetadata;
 	RWStructuredBuffer<uint> RWInstanceHitCountBuffer;
-#endif // LUMEN_HARDWARE_INLINE_RAYTRACING
+#endif
 
 	FRayCone RayCone;
 	uint2 TraceCoord;
 	uint LinearCoord;
+	float2 Random2D;
 	uint InstanceMask;
 
 	// Max ray tracing traversal iterations on supported platforms
@@ -187,7 +198,8 @@ FRayTracedLightingContext CreateRayTracedLightingContext(
 	Context.RayCone = RayCone;
 	Context.TraceCoord = TraceCoord;
 	Context.LinearCoord = LinearCoord;
-	Context.InstanceMask = RAY_TRACING_MASK_OPAQUE;
+	Context.Random2D = 0.5f;
+	Context.InstanceMask = RAY_TRACING_MASK_OPAQUE_GI;
 
 	Context.MaxTraversalIterations = MaxTraversalIterations;
 
@@ -286,8 +298,8 @@ FRayTracedLightingResult CreateRayTracedLightingResult(FRayDesc Ray)
 	Result.SceneInstanceIndex = LUMEN_INVALID_SCENE_INSTANCE_INDEX;
 	Result.bValidSurfaceCache = false;
 	Result.MaterialShaderIndex = RAY_TRACING_DEFERRED_MATERIAL_KEY_INVALID;
-	Result.Bookmark.PackedData[0] = 0xFFFFFFFF;
-	Result.Bookmark.PackedData[1] = 0xFFFFFFFF;
+	Result.Bookmark.PackedData[0] = LUMEN_RAYHIT_BOOKMARK_MISS;
+	Result.Bookmark.PackedData[1] = LUMEN_RAYHIT_BOOKMARK_MISS;
 
 	return Result;
 }
@@ -359,8 +371,7 @@ bool TraceLumenHitLightingRay(
 #endif // !COMPUTESHADER
 
 /**
- * Lumen minimal (surface cache) ray any hit shader logic shared between inline and RayGen traces.
- * See LumenHardwareRayTracingMaterials.usf.
+ * Lumen minimal (surface cache) ray any hit logic used by inline ray tracing.
  */
 bool LumenMinimalRayAnyHitShader(uint UserData, float HitT, bool bHitBackFace, bool bShadowRay)
 {
@@ -404,7 +415,7 @@ bool LumenMinimalRayAnyHitShader(uint UserData, float HitT, bool bHitBackFace, b
 	return true;
 }
 
-#if COMPUTESHADER && LUMEN_HARDWARE_INLINE_RAYTRACING
+#if LUMEN_HARDWARE_INLINE_RAYTRACING
 struct FLumenTraceRayInlineCallback : FDefaultTraceRayInlineCallback
 {
 	StructuredBuffer<FHitGroupRootConstants> HitGroupData;
@@ -420,7 +431,8 @@ struct FLumenTraceRayInlineCallback : FDefaultTraceRayInlineCallback
 		FHitGroupRootConstants HitData = HitGroupData[HitGroupIndex];
 
 #if MEGA_LIGHTS_LIGHTING_CHANNELS
-		FInstanceSceneData InstanceData = GetInstanceSceneData(Hit.InstanceID);
+		const uint GPUSceneInstanceId = DecodeRayTracingInstanceId(Hit.InstanceID).GPUSceneInstanceId;
+		FInstanceSceneData InstanceData = GetInstanceSceneData(GPUSceneInstanceId);
 		uint PrimLightingChannelMask = GetPrimitive_LightingChannelMask(InstanceData.PrimitiveId);
 
 		if ((LightingChannelMask & PrimLightingChannelMask) == 0)
@@ -436,6 +448,7 @@ struct FLumenTraceRayInlineCallback : FDefaultTraceRayInlineCallback
 
 uint RayTracingSceneLightingChannelAndMask;
 
+#if LUMEN_HARDWARE_INLINE_RAYTRACING
 FLumenMinimalRayResult TraceLumenMinimalRay(
 	in RaytracingAccelerationStructure TLAS,
 	FRayDesc Ray,
@@ -443,8 +456,6 @@ FLumenMinimalRayResult TraceLumenMinimalRay(
 {
 	FLumenMinimalPayload Payload = (FLumenMinimalPayload)0;
 	FLumenMinimalRayResult MinimalRayResult = InitLumenMinimalRayResult();
-
-	Payload.SetIsShadowRay(Context.bIsShadowRay);
 
 	uint RayFlags = 0;
 	RayFlags |= Context.bAcceptFirstHitAndEndSearch ? RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH : 0;
@@ -495,7 +506,6 @@ FLumenMinimalRayResult TraceLumenMinimalRay(
 	}
 #endif
 
-	#if LUMEN_HARDWARE_INLINE_RAYTRACING
 	{
 		FTraceRayInlineContext TraceRayInlineContext = CreateTraceRayInlineContext();
 		TraceRayInlineContext.MaxIterations = Context.MaxTraversalIterations;
@@ -520,7 +530,8 @@ FLumenMinimalRayResult TraceLumenMinimalRay(
 
 			FHitGroupRootConstants HitData = Context.HitGroupData[HitGroupIndex];
 
-			Payload.SetGPUSceneInstanceIndex(TraceResult.InstanceID);
+			const uint GPUSceneInstanceId = DecodeRayTracingInstanceId(TraceResult.InstanceID).GPUSceneInstanceId;
+			Payload.SetGPUSceneInstanceIndex(GPUSceneInstanceId);
 
 			uint MaterialShaderIndex = HitData.UserData & LUMEN_MATERIAL_SHADER_INDEX_MASK;
 			Payload.SetMaterialShaderIndex(MaterialShaderIndex);
@@ -544,58 +555,7 @@ FLumenMinimalRayResult TraceLumenMinimalRay(
 #if PLATFORM_SUPPORTS_INLINE_RAY_TRACING_TRIANGLE_NORMALS
 				WorldNormal = TraceResult.WorldGeometryNormal;
 #elif PLATFORM_SUPPORTS_INLINE_RAY_TRACING_TRIANGLE_ATTRIBUTES
-				float3 LocalEdges[2];
-#	if NANITE_RAY_TRACING
-				FInstanceSceneData InstanceData = GetInstanceSceneData(TraceResult.InstanceID);
-				FPrimitiveSceneData PrimitiveData = GetPrimitiveData(InstanceData.PrimitiveId);
-				
-#		if PLATFORM_SUPPORTS_RAYTRACING_CLUSTER_OPS
-				if (UsingCLAS && PrimitiveData.NaniteResourceID != uint(-1))
-				{
-					const uint AssemblyTransformIndex = NANITE_MAX_ASSEMBLY_TRANSFORMS;
-
-					const uint PageIndex = TraceResult.ClusterID & NANITE_MAX_GPU_PAGES_MASK;
-					const uint ClusterIndex = (TraceResult.ClusterID >> NANITE_MAX_GPU_PAGES_BITS) & NANITE_MAX_CLUSTERS_PER_PAGE_MASK;
-	
-					GetNaniteTriangleEdges(
-						PageIndex,
-						ClusterIndex,
-						TraceResult.PrimitiveIndex,
-						AssemblyTransformIndex,
-						PrimitiveData.NaniteAssemblyTransformOffset,
-						LocalEdges[0],
-						LocalEdges[1]);
-				}
-				else
-#		endif // PLATFORM_SUPPORTS_RAYTRACING_CLUSTER_OPS
-				if (PrimitiveData.NaniteRayTracingDataOffset != uint(-1))
-				{
-					const uint HitGroupFirstPrimitive = GetInlineRayTracingHitGroupFirstPrimitive(
-						Context.RayTracingSceneMetadata,
-						TraceResult.InstanceContributionToHitGroupIndex,
-						RAY_TRACING_NUM_SHADER_SLOTS,
-						TraceResult.GeometryIndex
-					);
-					
-					GetNaniteTriangleEdges(PrimitiveData.NaniteRayTracingDataOffset + HitGroupFirstPrimitive + TraceResult.PrimitiveIndex, PrimitiveData.NaniteAssemblyTransformOffset, LocalEdges[0], LocalEdges[1]);
-				}
-				else
-#	endif // NANITE_RAY_TRACING
-				{
-					FTriangleBaseAttributes Attributes = LoadInlineRayTracingTriangleAttributes(
-						Context.RayTracingSceneMetadata,
-						TraceResult.InstanceContributionToHitGroupIndex,
-						RAY_TRACING_NUM_SHADER_SLOTS,
-						TraceResult.GeometryIndex,
-						TraceResult.PrimitiveIndex
-					);
-
-					LocalEdges[0] = Attributes.LocalPositions[1] - Attributes.LocalPositions[0];
-					LocalEdges[1] = Attributes.LocalPositions[2] - Attributes.LocalPositions[0];
-				}
-
-				const float3 LocalNormal = cross(LocalEdges[1], LocalEdges[0]);
-				WorldNormal = normalize(mul(LocalNormal, (float3x3)TraceResult.WorldToObject3x4));
+				WorldNormal = GetGeometryNormalFromInlineRayTracingTriangleAttributes(Context.RayTracingSceneMetadata, TraceResult, GPUSceneInstanceId);
 #else // !PLATFORM_SUPPORTS_INLINE_RAY_TRACING_TRIANGLE_ATTRIBUTES
 				WorldNormal = 0.0f;
 #endif // !PLATFORM_SUPPORTS_INLINE_RAY_TRACING_TRIANGLE_ATTRIBUTES
@@ -619,13 +579,6 @@ FLumenMinimalRayResult TraceLumenMinimalRay(
 		MinimalRayResult.bCompleted = TraceResult.bIsCompleted;
 		MinimalRayResult.NumIterations = TraceResult.TraversalStatistics.TriangleIntersectionCount + TraceResult.TraversalStatistics.NodeIntersectionCount + TraceResult.TraversalStatistics.ClusterIntersectionCount;
 	}
-	#else
-	{
-		// AVOID_SELF_INTERSECTIONS_MODE_AHS permutation is stored as two HitGroups
-		const uint ShaderSlotIndex = AVOID_SELF_INTERSECTIONS_MODE == AVOID_SELF_INTERSECTIONS_MODE_AHS ? RAY_TRACING_SHADER_SLOT_SHADOW : RAY_TRACING_SHADER_SLOT_MATERIAL;
-		TraceLumenRay(TLAS, RayFlags, Context.InstanceMask, ShaderSlotIndex, RAY_TRACING_NUM_SHADER_SLOTS, 0, Ray.GetNativeDesc(), Payload, MinimalRayResult.Bookmark);
-	}
-	#endif
 
 	MinimalRayResult.bHit = Payload.IsHit();
 	if (MinimalRayResult.bHit)
@@ -641,6 +594,7 @@ FLumenMinimalRayResult TraceLumenMinimalRay(
 	}
 	return MinimalRayResult;
 }
+#endif // LUMEN_HARDWARE_INLINE_RAYTRACING
 
 float SurfaceCacheSamplingDepthBias;
 
@@ -653,6 +607,31 @@ FSurfaceCacheSample CalculateSurfaceCacheLighting(
 	uint SceneInstanceIndex
 )
 {
+#if LUMEN_WORLD_CACHE
+	// World cache replaces the surface cache: outgoing radiance is stored per world space cell instead of per card
+	const FWorldCacheSample WorldCacheSample = SampleWorldCache(RayHitTranslatedWorldPosition, RayHitWorldNormal, Context.Random2D);
+
+	FSurfaceCacheSample SurfaceCacheSample = InitSurfaceCacheSample();
+	SurfaceCacheSample.bValid = WorldCacheSample.bValid;
+	SurfaceCacheSample.Radiance = WorldCacheSample.Lighting;
+
+	#if ENABLE_VISUALIZE_MODE == 1
+	{
+		if ((VisualizeMode == VISUALIZE_MODE_LUMEN_SCENE || VisualizeMode == VISUALIZE_MODE_SURFACE_CACHE) && !SurfaceCacheSample.bValid)
+		{
+			// Pink - hash collision, yellow - missing entry
+			SurfaceCacheSample.Radiance = (WorldCacheSample.bCollision ? float3(1, 0, 1) : float3(1, 1, 0)) * View.OneOverPreExposure;
+			SurfaceCacheSample.bValid = true;
+		}
+
+		if (VisualizeMode == VISUALIZE_MODE_GEOMETRY_NORMALS)
+		{
+			SurfaceCacheSample.Radiance = (RayHitWorldNormal * 0.5f + 0.5f) * View.OneOverPreExposure;
+			SurfaceCacheSample.bValid = true;
+		}
+	}
+	#endif
+#else
 	float InterpolateRadius = tan(Context.RayCone.SpreadAngle) * HitDistance;
 	float SurfaceCacheDepthBias = Context.bIsFarFieldRay ? 1000.0f : SurfaceCacheSamplingDepthBias;
 	const uint MeshCardsIndex = GetMeshCardsIndexFromSceneInstanceIndex(SceneInstanceIndex);
@@ -666,6 +645,7 @@ FSurfaceCacheSample CalculateSurfaceCacheLighting(
 		SurfaceCacheDepthBias,
 		Context.bHiResSurface
 	);
+#endif
 
 	// Surface cache has limited resolution. Make sure we don't self-intersect and cause leaking or GI feedback loop
 	if (HitDistance < Context.MinTraceDistanceToSampleSurfaceCache)
@@ -733,6 +713,8 @@ bool TraceDeferredMaterialRay(
 	return DeferredMaterialPayload.IsHit();
 }
 
+#if !RT_SIMPLIFIED_MATERIAL_PAYLOAD
+
 float3 CalculateDirectLighting(
 	in RaytracingAccelerationStructure TLAS,
 	in RaytracingAccelerationStructure FarFieldTLAS,
@@ -761,6 +743,7 @@ float3 CalculateDirectLighting(
 		Context.bHitLightingDirectLighting,
 		/*bShouldDoEmissiveAndIndirectLighting*/ false,
 		/*bTopLayerRayTraceSkyLightContribution*/ false,
+		/*bEnableSkyLightContribution*/ false,
 		/*bDecoupleSampleGeneration*/ false,
 		Context.RayCone,
 		DirectLighting);
@@ -773,8 +756,8 @@ struct FLumenHitLightingMaterial
 	float TopLayerRoughness;
 
 	// Return approximate diffuse color as if the entire surface was diffuse in order to conserve energy in secondary bounces
-	// Keep in sync with LumenCardPixelShader.usf
-	// #lumen_todo: refactor and merge with LumenCardPixelShader.usf to ensure that their logic is the same
+	// Keep in sync with LumenCardBasePass.ush and DecodeSurfaceCacheAlbedo
+	// #lumen_todo: refactor and merge with LumenCardBasePass.ush to ensure that their logic is the same
 	float3 ApproxFullyRoughDiffuseColor;
 	float3 DiffuseColor;
 	float3 ApproxFullyRoughSpecularColor;
@@ -845,15 +828,14 @@ FLumenHitLightingMaterial GetLumenHitLightingMaterial(FRayTracedLightingContext 
 		const uint ShadingModelID = PackedPayload.GetShadingModelID();
 		if (ShadingModelID == SHADINGMODELID_TWOSIDED_FOLIAGE || ShadingModelID == SHADINGMODELID_SUBSURFACE)
 		{
-			// Add subsurface following EncodeSubsurfaceColor/ExtractSubsurfaceColor
-			DiffuseAndSubsurfaceColor += Pow2(PackedPayload.GetCustomData().xyz);
+			DiffuseAndSubsurfaceColor += DecodeSubsurfaceColor(PackedPayload.GetCustomData().xyz);
 		}
 	}
 	#endif // SUBSTRATE_GBUFFER_FORMAT==1
 
 	LumenMaterial.DiffuseColor = ApplyDiffuseColorBoost(DiffuseAndSubsurfaceColor, DiffuseColorBoost);
 #if SUBSTRATE_GBUFFER_FORMAT==1
-	LumenMaterial.ApproxFullyRoughSpecularColor = SpecularColor; // Match behavior in LumenCardPixelShader.usf
+	LumenMaterial.ApproxFullyRoughSpecularColor = SpecularColor; // Match behavior in LumenCardBasePass.ush
 
 	LumenMaterial.Ior = PackedPayload.GetRayCone().Width;
 	if (LumenMaterial.Ior < 0.0f)
@@ -864,9 +846,20 @@ FLumenHitLightingMaterial GetLumenHitLightingMaterial(FRayTracedLightingContext 
 	EnvBRDFApproxFullyRough(LumenMaterial.ApproxFullyRoughSpecularColor, SpecularColor);
 	LumenMaterial.Ior = PackedPayload.GetIor();
 #endif
-	LumenMaterial.ApproxFullyRoughDiffuseColor = LumenMaterial.DiffuseColor + LumenMaterial.ApproxFullyRoughSpecularColor;
+	// Boost the merged albedo rather than the diffuse part alone, as the card capture merges specular in before the boost is applied on decode
+	LumenMaterial.ApproxFullyRoughDiffuseColor = ApplyDiffuseColorBoost(DiffuseAndSubsurfaceColor + LumenMaterial.ApproxFullyRoughSpecularColor, DiffuseColorBoost);
 
 	return LumenMaterial;
+}
+
+float3 GetHitIndirectIrradiance(FPackedMaterialClosestHitPayload Payload)
+{
+#if ALLOW_STATIC_LIGHTING
+	// With static lighting sky and indirect irradiance was computed inside the material CHS
+	return Payload.GetIndirectIrradiance();
+#else
+	return GetSkySHDiffuse(Payload.GetWorldNormal()) * View.SkyLightColor.rgb;
+#endif
 }
 
 float3 CalculateLightingAtHit(
@@ -889,8 +882,10 @@ float3 CalculateLightingAtHit(
 	
 	if (Context.bHitLightingSkylight)
 	{
+		const float3 HitIndirectIrradiance = GetHitIndirectIrradiance(Payload);
+
 		// Add diffuse part
-		Radiance += LumenMaterial.DiffuseColor * Payload.GetIndirectIrradiance();
+		Radiance += LumenMaterial.DiffuseColor * HitIndirectIrradiance;
 
 		// Add specular part
 		if (Context.bUseReflectionCaptures)
@@ -919,27 +914,26 @@ float3 CalculateLightingAtHit(
 		}
 		else
 		{
-			Radiance += LumenMaterial.ApproxFullyRoughSpecularColor * (1.0f - NextReflectionRayAlpha) * Payload.GetIndirectIrradiance();
+			Radiance += LumenMaterial.ApproxFullyRoughSpecularColor * (1.0f - NextReflectionRayAlpha) * HitIndirectIrradiance;
 		}
 	}
 	else
 	{
-		float3 RayHitGeometryWorldNormal = Payload.GetGeometryNormal();
-
-		// Reverse surface cache lookup normal to match non hit lighting path (usually surface cache is only valid on front faces)
-		if (Payload.IsTwoSided() && !Payload.IsFrontFace())
-		{
-			RayHitGeometryWorldNormal = -RayHitGeometryWorldNormal;
-		}
-
 		FSurfaceCacheSample SurfaceCacheSample = CalculateSurfaceCacheLighting(
 			Ray,
 			Context,
 			RayHitTranslatedWorldPosition,
-			RayHitGeometryWorldNormal,
+			Payload.GetGeometryNormal(),
 			Payload.HitT,
 			Payload.GetSceneInstanceIndex());
 
+	#if LUMEN_WORLD_CACHE
+		// #lumen_todo: Store separately indirect lighting in WorldCache so that it can be mixed with hit-lighting
+		if (!Context.bHitLightingDirectLighting && !Context.bHitLightingSkylight)
+		{
+			Radiance += SurfaceCacheSample.Radiance;
+		}
+	#else
 		if (!Context.bHitLightingDirectLighting && !Context.bHitLightingSkylight)
 		{
 			Radiance += Diffuse_Lambert(LumenMaterial.ApproxFullyRoughDiffuseColor) * (SurfaceCacheSample.DirectLighting + SurfaceCacheSample.IndirectLighting);
@@ -952,6 +946,7 @@ float3 CalculateLightingAtHit(
 			// Add rough specular part
 			Radiance += Diffuse_Lambert(LumenMaterial.ApproxFullyRoughSpecularColor) * (1.0f - NextReflectionRayAlpha) * SurfaceCacheSample.IndirectLighting;
 		}
+	#endif
 	}
 
 	return Radiance;
@@ -1004,7 +999,7 @@ FRayTracedLightingResult TraceAndCalculateRayTracedLighting(
 			FPackedMaterialClosestHitPayload Payload = (FPackedMaterialClosestHitPayload)0;
 			Payload.SetLumenPayload();
 			Payload.SetIndirectLightingRay();
-			Payload.SetRandom(0.5f); // Is an actual random number needed?
+			Payload.SetRandom(0.5f);
 
 		#if RECURSIVE_REFRACTION_TRACES
 			Context.InstanceMask |= RAY_TRACING_MASK_TRANSLUCENT;
@@ -1025,6 +1020,9 @@ FRayTracedLightingResult TraceAndCalculateRayTracedLighting(
 			{
 				TraceLumenHitLightingRay(TLAS, Ray, Context, Bookmark, Payload);
 			}
+
+			// Bookmark is used only to optionally retrace the first inline hit
+			Context.bUseBookmark = false;
 
 			#if AVOID_SELF_INTERSECTIONS_MODE == AVOID_SELF_INTERSECTIONS_MODE_RETRACE
 			if (ReflectionBounceIndex == 0 
@@ -1187,8 +1185,10 @@ FRayTracedLightingResult TraceAndCalculateRayTracedLighting(
 	return TraceAndCalculateRayTracedLighting(TLAS, FarFieldTLAS, Ray, Context, Bookmark);
 }
 
+#endif // !RT_SIMPLIFIED_MATERIAL_PAYLOAD
 #endif // !COMPUTESHADER
 
+#if LUMEN_HARDWARE_INLINE_RAYTRACING
 /**
  * Trace ray without using any material shaders
  * Optionally handle alpha masking through surface cache
@@ -1266,3 +1266,4 @@ FRayTracedLightingResult TraceSurfaceCacheFarFieldRay(
 
 	return CreateRayTracedLightingResult(Ray, Context, MinimalRayResult, SurfaceCacheSample);
 }
+#endif // LUMEN_HARDWARE_INLINE_RAYTRACING

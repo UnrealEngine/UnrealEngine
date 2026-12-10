@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 	OpenGLShaders.cpp: OpenGL shader RHI implementation.
@@ -17,6 +18,7 @@
 #include "SceneUtils.h"
 #include "PsoLruCache.h"
 #include "RHICoreShader.h"
+#include "RHIUniformBufferUtilities.h"
 #include "OpenGLProgramBinaryFileCache.h"
 #include "OpenGLBinaryProgramUtils.h"
 #include "HAL/PlatformFramePacer.h"
@@ -118,6 +120,16 @@ static FAutoConsoleVariableRef CVarInjectFragmentControlFlowHint(
 	TEXT("android.OpenGL.InjectFragmentControlFlowHint"),
 	GbInjectFragmentControlFlowHint,
 	TEXT("true - Injects a benign control flow branch into the fragment shader to trigger alternative code generation with some compilers.\n")
+	TEXT("false - fragment shaders are unchanged. (default)")
+	,
+	ECVF_ReadOnly
+);
+
+static bool GbPatchFragmentMaterialBufferDefine = false;
+static FAutoConsoleVariableRef CVarInjectFragmentMaterialBufferFix(
+	TEXT("android.OpenGL.InjectFragmentMaterialBufferFix"),
+	GbPatchFragmentMaterialBufferDefine,
+	TEXT("true  - Patches the Material buffer access macro to workaround a compiler issue happening with mediump buffers in some drivers.\n")
 	TEXT("false - fragment shaders are unchanged. (default)")
 	,
 	ECVF_ReadOnly
@@ -660,6 +672,71 @@ namespace
 	}
 }
 
+namespace UE::Private
+{
+	// Bump this if you ever do a change to the following implementation,
+	// so affected shaders are recompiled and not binary cache sourced.
+	static constexpr uint8 PatchMaterialPreshaderDefineVersion = 2;
+	//
+	// Turns code like:
+	//
+	//   #define Material_PreshaderBuffer(Offset) (pc3_m[0 + int(Offset)])
+	//   uniform mediump vec4 pc3_m[82];
+	//
+	//  into:
+	//
+	//   uniform mediump vec4 pc3_m[82];
+	//   vec4 Material_PreshaderBuffer(int Offset) { return pc3_m[0 + Offset]; }
+	//
+	//  *only* if shader has a discard in it.
+	//
+	//  Note that it drops a mediump as driver's shader compiler fails to
+	//  process that with a conditional discard nearby.
+	//
+	static void PatchMaterialPreshaderDefine(TArray<ANSICHAR>& Dest)
+	{
+		bool bHasDiscard = FCStringAnsi::Strstr(Dest.GetData(), "discard;") != nullptr;
+		if (!bHasDiscard)
+		{
+			return;
+		}
+
+		static constexpr FAnsiStringView PreshaderDefinePrefix = "#define Material_PreshaderBuffer(Offset) (pc";
+		const ANSICHAR* Data = Dest.GetData();
+		const ANSICHAR* DefineStart = FCStringAnsi::Strstr(Data, PreshaderDefinePrefix.GetData());
+		if (!DefineStart)
+		{
+			return;
+		}
+
+		const ANSICHAR* DefineEnd = FCStringAnsi::Strchr(DefineStart, '\n');
+		if (!DefineEnd)
+		{
+			return;
+		}
+		const int32 DefineLength = DefineEnd - DefineStart + 1;
+
+		static constexpr FAnsiStringView ExpectedUniformPrefix = "uniform mediump vec4 pc";
+		const ANSICHAR* UniformLineStart = DefineEnd + 1;
+		if (FCStringAnsi::Strncmp(UniformLineStart, ExpectedUniformPrefix.GetData(), ExpectedUniformPrefix.Len()) != 0)
+		{
+			return;
+		}
+		const ANSICHAR* UniformLineEnd = FCStringAnsi::Strchr(UniformLineStart, '\n');
+		if (!UniformLineEnd)
+		{
+			return;
+		}
+		int32 Index = FCStringAnsi::Atoi(DefineStart + PreshaderDefinePrefix.Len());
+		const int32 InsertIndex = UniformLineEnd - Data + 1 - DefineLength;
+
+		Dest.RemoveAt(DefineStart - Data, DefineLength);
+		ANSICHAR Function[128];
+		int32 FunctionLen = FCStringAnsi::Snprintf(Function, sizeof(Function), "vec4 Material_PreshaderBuffer(int Offset) { return pc%d_m[0 + Offset]; }\n", Index);
+		Dest.Insert(Function, FunctionLen, InsertIndex);
+	}
+}
+
 // make some anon ns functions available to platform extensions
 void PE_AppendCString(TArray<ANSICHAR> & Dest, const ANSICHAR * Source)
 {
@@ -790,6 +867,7 @@ void OPENGLDRV_API GetCurrentOpenGLShaderDeviceCapabilities(FOpenGLShaderDeviceC
 		Capabilities.bRequiresReadOnlyBuffersWorkaround = false;
 		Capabilities.MaxVaryingVectors = FOpenGL::GetMaxVaryingVectors();
 		Capabilities.bRequiresPreciseQualifierWorkaround = false;
+		Capabilities.MaterialBufferPrecisionWorkaroundVersion = 0;
 	}
 
 #elif PLATFORM_ANDROID
@@ -800,6 +878,7 @@ void OPENGLDRV_API GetCurrentOpenGLShaderDeviceCapabilities(FOpenGLShaderDeviceC
 		Capabilities.bRequiresDisabledEarlyFragmentTests = FOpenGL::RequiresDisabledEarlyFragmentTests();
 		Capabilities.bRequiresPreciseQualifierWorkaround = FOpenGL::RequiresPreciseQualifierWorkaround();
 		Capabilities.bRequiresControlFlowOptimizerWorkaround = GbInjectFragmentControlFlowHint;
+		Capabilities.MaterialBufferPrecisionWorkaroundVersion = GbPatchFragmentMaterialBufferDefine ? UE::Private::PatchMaterialPreshaderDefineVersion : 0;
 #elif PLATFORM_IOS
 	Capabilities.TargetPlatform = EOpenGLShaderTargetPlatform::OGLSTP_iOS;
 #else
@@ -877,6 +956,11 @@ void OPENGLDRV_API GLSLToDeviceCompatibleGLSL(FAnsiCharArray& GlslCodeOriginal, 
 		if (Capabilities.bRequiresControlFlowOptimizerWorkaround)
 		{
 			ReplaceCString(GlslCodeOriginal, "void main()\n{\n", "void main()\n{\nif (gl_FragCoord.x < 0.0) return;\n");
+		}
+
+		if (Capabilities.MaterialBufferPrecisionWorkaroundVersion == UE::Private::PatchMaterialPreshaderDefineVersion)
+		{
+			UE::Private::PatchMaterialPreshaderDefine(GlslCodeOriginal);
 		}
 	}
 
@@ -1153,14 +1237,18 @@ static void MarkShaderParameterCachesDirty(FOpenGLShaderParameterCache* ShaderPa
 	}
 }
 
-void FOpenGLDynamicRHI::BindUniformBufferBase(int32 NumUniformBuffers, FRHIUniformBuffer** BoundUniformBuffers, uint32* DynamicOffsets, uint32 FirstUniformBuffer, bool ForceUpdate)
+void FOpenGLDynamicRHI::BindUniformBufferBase(int32 NumUniformBuffers, FRHIUniformBuffer** BoundUniformBuffers, FRHIShaderResourceView** BoundUniformBlocks, uint32* DynamicOffsets, uint32 FirstUniformBuffer, uint32 DirtyMask)
 {
 	SCOPE_CYCLE_COUNTER_DETAILED(STAT_OpenGLUniformBindTime);
 	VERIFY_GL_SCOPE();
 	checkSlow(IsInRenderingThread() || IsInRHIThread());
 
-	for (int32 BufferIndex = 0; BufferIndex < NumUniformBuffers; ++BufferIndex)
+	uint32 RemainingMask = DirtyMask & ((1u << NumUniformBuffers) - 1u);
+	while (RemainingMask)
 	{
+		const int32 BufferIndex = int32(FMath::CountTrailingZeros(RemainingMask));
+		RemainingMask &= ~(1u << BufferIndex);
+
 		GLuint Buffer = 0;
 		uint32 Offset = 0;
 		uint32 Size = ZERO_FILLED_DUMMY_UNIFORM_BUFFER_SIZE;
@@ -1182,6 +1270,12 @@ void FOpenGLDynamicRHI::BindUniformBufferBase(int32 NumUniformBuffers, FRHIUnifo
 			// make sure range is within bounds of the buffer
 			ensure(GLUB->AllocatedSize >= (Offset + Size));
 		}
+		else if (FRHIShaderResourceView* BlockSRV = BoundUniformBlocks[BufferIndex])
+		{
+			Buffer = ResourceCast(BlockSRV->GetBuffer())->Resource;
+			Offset = BlockSRV->GetDesc().Buffer.SRV.OffsetInBytes + DynamicOffsets[BufferIndex];
+			Size   = UE::RHI::Private::GetUniformBlockBindSize(*BlockSRV);
+		}
 		else
 		{
 			if (PendingState.ZeroFilledDummyUniformBuffer == 0)
@@ -1200,11 +1294,14 @@ void FOpenGLDynamicRHI::BindUniformBufferBase(int32 NumUniformBuffers, FRHIUnifo
 			Buffer = PendingState.ZeroFilledDummyUniformBuffer;
 		}
 
-		if (ForceUpdate || (Buffer != 0 && ContextState.UniformBuffers[BindIndex] != Buffer) || ContextState.UniformBufferOffsets[BindIndex] != Offset)
+		if ((Buffer != 0 && ContextState.UniformBuffers[BindIndex] != Buffer)
+			|| ContextState.UniformBufferOffsets[BindIndex] != Offset
+			|| ContextState.UniformBufferSizes[BindIndex] != Size)
 		{
 			FOpenGL::BindBufferRange(GL_UNIFORM_BUFFER, BindIndex, Buffer, Offset, Size);
 			ContextState.UniformBuffers[BindIndex] = Buffer;
 			ContextState.UniformBufferOffsets[BindIndex] = Offset;
+			ContextState.UniformBufferSizes[BindIndex] = Size;
 			ContextState.UniformBufferBound = Buffer;	// yes, calling glBindBufferRange also changes uniform buffer binding.
 		}
 	}
@@ -2765,7 +2862,7 @@ void FOpenGLDynamicRHI::PrepareGFXBoundShaderState(const FGraphicsPipelineStateI
 	if (!PixelShaderRHI)
 	{
 		// use special null pixel shader when PixelShader was set to NULL
-		PixelShaderRHI = TShaderMapRef<FNULLPS>(GetGlobalShaderMap(GMaxRHIFeatureLevel)).GetPixelShader();
+		PixelShaderRHI = TShaderMapRef<FNULLPS>(GetGlobalShaderMap(GMaxRHIShaderPlatform)).GetPixelShader();
 	}
 
 	FOpenGLProgramKey ProgramKey;
@@ -2821,7 +2918,7 @@ FBoundShaderStateRHIRef FOpenGLDynamicRHI::RHICreateBoundShaderState_Internal(
 	if (!PixelShader)
 	{
 		// use special null pixel shader when PixelShader was set to NULL
-		TShaderMapRef<FNULLPS> NullPS(GetGlobalShaderMap(GMaxRHIFeatureLevel));
+		TShaderMapRef<FNULLPS> NullPS(GetGlobalShaderMap(GMaxRHIShaderPlatform));
 		PixelShader = FOpenGLDynamicRHI::ResourceCast(NullPS.GetPixelShader());
 	}
 
@@ -2884,9 +2981,7 @@ void FOpenGLDynamicRHI::BindPendingShaderState()
 {
 	SCOPE_CYCLE_COUNTER_DETAILED(STAT_OpenGLShaderBindTime);
 	VERIFY_GL_SCOPE();
-
-	bool ForceUniformBindingUpdate = false;
-
+	
 	FOpenGLLinkedProgram* const PendingLinkedProgram = PendingState.BoundShaderState->LinkedProgram;
 	const GLuint PendingProgram = PendingLinkedProgram->Program;
 	if (ContextState.Program != PendingProgram)
@@ -2895,6 +2990,12 @@ void FOpenGLDynamicRHI::BindPendingShaderState()
 		ContextState.Program = PendingProgram;
 		MarkShaderParameterCachesDirty(PendingState.ShaderParameters, false);
 		PendingState.LinkedProgramAndDirtyFlag = nullptr;
+
+		// Graphics and compute share binding points from OGL_FIRST_UNIFORM_BUFFER, and the slot each stage maps to
+		// moves with the program, so every slot has to be revisited rather than just the ones the renderer re-set.
+		PendingState.DirtyRealUniformBuffers[SF_Vertex] = MAX_uint16;
+		PendingState.DirtyRealUniformBuffers[SF_Pixel] = MAX_uint16;
+		PendingState.DirtyRealUniformBuffers[SF_Geometry] = MAX_uint16;
 
 #if PLATFORM_ANDROID
 		// Disable non-coherent framebuffer fetch if it's being used for programmable blending to make sure that we actually fetch the last pixel value in draw order
@@ -2906,57 +3007,6 @@ void FOpenGLDynamicRHI::BindPendingShaderState()
 			}
 		}
 #endif
-	}
-
-	if (PendingState.bAnyDirtyRealUniformBuffers[SF_Vertex] || 
-		PendingState.bAnyDirtyRealUniformBuffers[SF_Pixel] || 
-		PendingState.bAnyDirtyRealUniformBuffers[SF_Geometry])
-	{
-		int32 NextUniformBufferIndex = OGL_FIRST_UNIFORM_BUFFER;
-
-		static_assert(SF_NumGraphicsFrequencies == 5 && SF_NumFrequencies == 12, "Unexpected SF_ ordering");
-		static_assert(SF_RayGen > SF_NumGraphicsFrequencies, "SF_NumGraphicsFrequencies be the number of frequencies supported in OpenGL");
-
-		int32 NumUniformBuffers[SF_NumGraphicsFrequencies];
-
-		PendingState.BoundShaderState->GetNumUniformBuffers(NumUniformBuffers);
-
-		if (PendingState.bAnyDirtyRealUniformBuffers[SF_Vertex])
-		{
-			BindUniformBufferBase(
-				NumUniformBuffers[SF_Vertex],
-				PendingState.BoundUniformBuffers[SF_Vertex],
-				PendingState.BoundUniformBuffersDynamicOffset[SF_Vertex],
-				NextUniformBufferIndex,
-				ForceUniformBindingUpdate);
-		}
-		NextUniformBufferIndex += NumUniformBuffers[SF_Vertex];
-
-		if (PendingState.bAnyDirtyRealUniformBuffers[SF_Pixel])
-		{
-			BindUniformBufferBase(
-				NumUniformBuffers[SF_Pixel],
-				PendingState.BoundUniformBuffers[SF_Pixel],
-				PendingState.BoundUniformBuffersDynamicOffset[SF_Pixel],
-				NextUniformBufferIndex,
-				ForceUniformBindingUpdate);
-		}
-		NextUniformBufferIndex += NumUniformBuffers[SF_Pixel];
-
-		if (NumUniformBuffers[SF_Geometry] >= 0 && PendingState.bAnyDirtyRealUniformBuffers[SF_Geometry])
-		{
-			BindUniformBufferBase(
-				NumUniformBuffers[SF_Geometry],
-				PendingState.BoundUniformBuffers[SF_Geometry],
-				PendingState.BoundUniformBuffersDynamicOffset[SF_Geometry],
-				NextUniformBufferIndex,
-				ForceUniformBindingUpdate);
-			NextUniformBufferIndex += NumUniformBuffers[SF_Geometry];
-		}
-
-		PendingState.bAnyDirtyRealUniformBuffers[SF_Vertex] = false;
-		PendingState.bAnyDirtyRealUniformBuffers[SF_Pixel] = false;
-		PendingState.bAnyDirtyRealUniformBuffers[SF_Geometry] = false;
 	}
 }
 
@@ -3112,7 +3162,6 @@ bool FOpenGLComputeShader::NeedsUAVStage(int32 UAVStageIndex) const
 void FOpenGLDynamicRHI::BindPendingComputeShaderState(FOpenGLComputeShader* ComputeShader)
 {
 	VERIFY_GL_SCOPE();
-	bool ForceUniformBindingUpdate = false;
 
 	GetOpenGLProgramsCache().Touch(ComputeShader->LinkedProgram);
 	ComputeShader->LinkedProgram->UpdateShaders<FOpenGLLinkedProgram::FComputeProgram>(ComputeShader);
@@ -3124,19 +3173,10 @@ void FOpenGLDynamicRHI::BindPendingComputeShaderState(FOpenGLComputeShader* Comp
 		ContextState.Program = PendingProgram;
 		MarkShaderParameterCachesDirty(PendingState.ShaderParameters, true);
 		PendingState.LinkedProgramAndDirtyFlag = nullptr;
-		ForceUniformBindingUpdate = true;
-	}
 
-	if (PendingState.bAnyDirtyRealUniformBuffers[SF_Compute])
-	{
-		BindUniformBufferBase(
-			ComputeShader->Bindings.NumUniformBuffers,
-			PendingState.BoundUniformBuffers[SF_Compute],
-			PendingState.BoundUniformBuffersDynamicOffset[SF_Compute],
-			OGL_FIRST_UNIFORM_BUFFER,
-			ForceUniformBindingUpdate);
-
-		PendingState.bAnyDirtyRealUniformBuffers[SF_Compute] = 0;
+		// force re-bind
+		FMemory::Memzero(ContextState.UniformBuffers, sizeof(ContextState.UniformBuffers));
+		PendingState.DirtyRealUniformBuffers[SF_Compute] = MAX_uint16;
 	}
 }
 
@@ -3286,7 +3326,7 @@ void FOpenGLShaderParameterCache::CommitPackedGlobals(const FOpenGLLinkedProgram
 	}
 }
 
-void FOpenGLShaderParameterCache::CommitPackedUniformBuffers(FOpenGLLinkedProgram* LinkedProgram, CrossCompiler::EShaderStage Stage, FRHIUniformBuffer** RHIUniformBuffers, const TArray<CrossCompiler::FUniformBufferCopyInfo>& UniformBuffersCopyInfo)
+void FOpenGLShaderParameterCache::CommitPackedUniformBuffers(FOpenGLLinkedProgram* LinkedProgram, CrossCompiler::EShaderStage Stage, FRHIUniformBuffer** RHIUniformBuffers, FRHIShaderResourceView** BoundUniformBlocks, const TArray<CrossCompiler::FUniformBufferCopyInfo>& UniformBuffersCopyInfo)
 {
 	SCOPE_CYCLE_COUNTER(STAT_OpenGLConstantBufferUpdateTime);
 	VERIFY_GL_SCOPE();
@@ -3301,6 +3341,12 @@ void FOpenGLShaderParameterCache::CommitPackedUniformBuffers(FOpenGLLinkedProgra
 		int32 LastInfoIndex = 0;
 		for (int32 BufferIndex = 0; BufferIndex < Bindings.NumUniformBuffers; ++BufferIndex)
 		{
+			if (BoundUniformBlocks && BoundUniformBlocks[BufferIndex])
+			{
+				// UB is bound here as a real UBO
+				continue;
+			}
+
 			const FOpenGLUniformBuffer* UniformBuffer = (FOpenGLUniformBuffer*)RHIUniformBuffers[BufferIndex];
 			check(UniformBuffer);
 
@@ -3337,6 +3383,12 @@ void FOpenGLShaderParameterCache::CommitPackedUniformBuffers(FOpenGLLinkedProgra
 		int32 LastCopyInfoIndex = 0;
 		for (int32 BufferIndex = 0; BufferIndex < Bindings.NumUniformBuffers; ++BufferIndex)
 		{
+			if (BoundUniformBlocks && BoundUniformBlocks[BufferIndex])
+			{
+				// UB is bound here as a real UBO
+				continue;
+			}
+
 			const FOpenGLUniformBuffer* UniformBuffer = (FOpenGLUniformBuffer*)RHIUniformBuffers[BufferIndex];
 
 			if (UniformBuffer && !UniformBuffer->bIsEmulatedUniformBuffer)

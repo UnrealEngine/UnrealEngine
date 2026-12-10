@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 InstancedFoliage.cpp: Instanced foliage implementation.
@@ -141,6 +142,8 @@ struct FFoliageStaticMesh : public FFoliageImpl, public ISMInstanceManager
 	virtual bool IsInitialized() const override { return Component != nullptr; }
 	virtual void Initialize(const UFoliageType* FoliageType) override;
 	virtual void Uninitialize() override;
+	/** Forgets the component without destroying it */
+	void ReleaseComponent();
 	virtual void Reapply(const UFoliageType* FoliageType) override;
 	virtual int32 GetInstanceCount() const override;
 	virtual void PreAddInstances(const UFoliageType* FoliageType, int32 Count) override;
@@ -235,7 +238,7 @@ namespace FoliageUtil
 			CachedCullDistanceScale = CullDistanceScale;
 			CullDistanceScale = FMath::Clamp(CullDistanceScale, 0.0f, 1.0f);
 
-			for (const AInstancedFoliageActor* IFA : TObjectRange<AInstancedFoliageActor>(RF_ClassDefaultObject | RF_ArchetypeObject, true, EInternalObjectFlags::Garbage))
+			for (const AInstancedFoliageActor* IFA : TObjectRange<AInstancedFoliageActor>(RF_ClassDefaultObject | RF_ArchetypeObject, EInternalObjectFlags::Garbage))
 			{
 				for (const TPair<UFoliageType*, TUniqueObj<FFoliageInfo>>& Pair : IFA->GetFoliageInfos())
 				{
@@ -895,9 +898,10 @@ void UFoliageType_InstancedStaticMesh::UpdateBounds()
 	LowBound.Max.Z = LowBound.Min.Z + (LowBound.Max.Z - LowBound.Min.Z) * 0.1f;
 
 	float MinX = FLT_MAX, MaxX = FLT_MIN, MinY = FLT_MAX, MaxY = FLT_MIN;
+	bool bFoundLowVertex = false;
 	LowBoundOriginRadius = FVector::ZeroVector;
 
-	if (Mesh->GetRenderData())
+	if (Mesh->GetRenderData() && Mesh->GetRenderData()->LODResources.Num() > 0)
 	{
 		FPositionVertexBuffer& PositionVertexBuffer = Mesh->GetRenderData()->LODResources[0].VertexBuffers.PositionVertexBuffer;
 		for (uint32 Index = 0; Index < PositionVertexBuffer.GetNumVertices(); ++Index)
@@ -909,8 +913,15 @@ void UFoliageType_InstancedStaticMesh::UpdateBounds()
 				MinY = FMath::Min(MinY, Pos.Y);
 				MaxX = FMath::Max(MaxX, Pos.X);
 				MaxY = FMath::Max(MaxY, Pos.Y);
+				bFoundLowVertex = true;
 			}
 		}
+	}
+
+	// Without a sampled vertex the sentinels would overflow the radius to infinity, which the slope and ground traces then use
+	if (!bFoundLowVertex)
+	{
+		return;
 	}
 
 	LowBoundOriginRadius = FVector((MinX + MaxX), (MinY + MaxY), FMath::Sqrt(FMath::Square(MaxX - MinX) + FMath::Square(MaxY - MinY))) * 0.5f;
@@ -1041,7 +1052,7 @@ void UFoliageType::PostEditChangeProperty(struct FPropertyChangedEvent& Property
 	// Notify any currently-loaded InstancedFoliageActors
 	if (IsFoliageReallocationRequiredForPropertyChange(PropertyChangedEvent.Property))
 	{
-		for (TObjectIterator<AInstancedFoliageActor> It(RF_ClassDefaultObject, /** bIncludeDerivedClasses */ true, /** InternalExcludeFalgs */ EInternalObjectFlags::Garbage); It; ++It)
+		for (TObjectIterator<AInstancedFoliageActor> It(RF_ClassDefaultObject, /** InternalExcludeFalgs */ EInternalObjectFlags::Garbage); It; ++It)
 		{
 			if (It->GetWorld() != nullptr)
 			{
@@ -1057,7 +1068,7 @@ void UFoliageType::PreEditChange(FProperty* PropertyAboutToChange)
 
 	if (IsSourcePropertyChange(PropertyAboutToChange))
 	{
-		for (TObjectIterator<AInstancedFoliageActor> It(RF_ClassDefaultObject, /** bIncludeDerivedClasses */ true, /** InternalExcludeFalgs */ EInternalObjectFlags::Garbage); It; ++It)
+		for (TObjectIterator<AInstancedFoliageActor> It(RF_ClassDefaultObject, /** InternalExcludeFalgs */ EInternalObjectFlags::Garbage); It; ++It)
 		{
 			It->NotifyFoliageTypeWillChange(this);
 		}
@@ -1172,15 +1183,26 @@ void FFoliageStaticMesh::Uninitialize()
 {
 	if (Component != nullptr)
 	{
+		// Released before DestroyComponent so UFoliageInstancedStaticMeshComponent::DestroyComponent knows foliage is destroying its own component
+		UHierarchicalInstancedStaticMeshComponent* ComponentToDestroy = Component;
+		ReleaseComponent();
+
+		ComponentToDestroy->ClearInstances();
+		ComponentToDestroy->SetFlags(RF_Transactional);
+		ComponentToDestroy->Modify();
+		ComponentToDestroy->DestroyComponent();
+	}
+}
+
+void FFoliageStaticMesh::ReleaseComponent()
+{
+	if (Component != nullptr)
+	{
 		if (Component->GetStaticMesh() != nullptr)
 		{
 			Component->GetStaticMesh()->GetOnExtendedBoundsChanged().RemoveAll(this);
 		}
 
-		Component->ClearInstances();
-		Component->SetFlags(RF_Transactional);
-		Component->Modify();
-		Component->DestroyComponent();
 		Component = nullptr;
 	}
 }
@@ -1325,7 +1347,12 @@ void FFoliageStaticMesh::ApplySelection(bool bApply, const TSet<int32>& Selected
 
 void FFoliageStaticMesh::ClearSelection(const TSet<int32>& SelectedIndices)
 {
-	check(Component);
+	// Clearing the selection of every foliage type must not assert when one of them lost its component, e.g. when undo restores a component that a script destroyed outside of a transaction
+	if (Component == nullptr)
+	{
+		return;
+	}
+
 	Component->ClearInstanceSelection();
 	Component->MarkRenderStateDirty();
 }
@@ -3945,6 +3972,29 @@ void AInstancedFoliageActor::ClearSelection()
 	}
 }
 
+void AInstancedFoliageActor::RemoveInstancesForDestroyedComponent(UFoliageInstancedStaticMeshComponent* InComponent)
+{
+	for (auto& Pair : FoliageInfos)
+	{
+		FFoliageInfo& Info = *Pair.Value;
+		if (Info.Type == EFoliageImplType::StaticMesh && Info.Implementation->IsOwnedComponent(InComponent))
+		{
+			Modify();
+
+			// Foliage components are not transactional, so without this the component would stay destroyed when the deletion is undone
+			InComponent->SetFlags(RF_Transactional);
+			InComponent->Modify();
+
+			StaticCast<FFoliageStaticMesh*>(Info.Implementation.Get())->ReleaseComponent();
+			Info.Instances.Empty();
+			Info.InstanceHash->Empty();
+			Info.ComponentHash.Empty();
+			Info.SelectedIndices.Empty();
+			return;
+		}
+	}
+}
+
 void AInstancedFoliageActor::SelectInstance(UInstancedStaticMeshComponent* InComponent, int32 InComponentInstanceIndex, bool bToggle)
 {
 	Modify(false);
@@ -4774,18 +4824,17 @@ void AInstancedFoliageActor::PostLoad()
 
 			InstanceBaseCache.InstanceBaseMap.Compact();
 			InstanceBaseCache.InstanceBaseInvMap.Compact();
-
+			PRAGMA_DISABLE_DEPRECATION_WARNINGS
 			for (auto& Pair : InstanceBaseCache.InstanceBaseLevelMap_DEPRECATED)
 			{
 				TArray<FFoliageInstanceBasePtr_DEPRECATED>& BaseInfo_DEPRECATED = Pair.Value;
 				TArray<FFoliageInstanceBasePtr> BaseInfo;
 
-				PRAGMA_DISABLE_DEPRECATION_WARNINGS
-			for (FFoliageInstanceBasePtr_DEPRECATED& BasePtr_DEPRECATED : BaseInfo_DEPRECATED)
+				for (FFoliageInstanceBasePtr_DEPRECATED& BasePtr_DEPRECATED : BaseInfo_DEPRECATED)
 				{
 					UActorComponent* Component = BasePtr_DEPRECATED.Get();
 					BasePtr_DEPRECATED.Reset();
-			PRAGMA_ENABLE_DEPRECATION_WARNINGS
+			
 
 					if (Component != nullptr)
 					{
@@ -4797,6 +4846,7 @@ void AInstancedFoliageActor::PostLoad()
 			}
 
 			InstanceBaseCache.InstanceBaseLevelMap_DEPRECATED.Empty();
+			PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		}
 
 		// Clean up dead cross-level references
@@ -4953,6 +5003,16 @@ void AInstancedFoliageActor::RemoveBaseComponentOnFoliageTypeInstances(UFoliageT
 
 void AInstancedFoliageActor::AddInstances(UObject* WorldContextObject, UFoliageType* InFoliageType, const TArray<FTransform>& InTransforms)
 {
+	AddInstancesInternal(WorldContextObject, InFoliageType, InTransforms, /*bInWaitForTreeBuild*/false);
+}
+
+void AInstancedFoliageActor::AddInstancesAndWait(UObject* WorldContextObject, UFoliageType* InFoliageType, const TArray<FTransform>& InTransforms)
+{
+	AddInstancesInternal(WorldContextObject, InFoliageType, InTransforms, /*bInWaitForTreeBuild*/true);
+}
+
+void AInstancedFoliageActor::AddInstancesInternal(UObject* WorldContextObject, UFoliageType* InFoliageType, const TArray<FTransform>& InTransforms, bool bInWaitForTreeBuild)
+{
 	UWorld* World = GEngine->GetWorldFromContextObject(WorldContextObject, EGetWorldErrorMode::LogAndReturnNull);
 	if (World)
 	{
@@ -4978,6 +5038,9 @@ void AInstancedFoliageActor::AddInstances(UObject* WorldContextObject, UFoliageT
 			if (UFoliageType* FoliageType = Pair.Key->AddFoliageType(InFoliageType, &TypeInfo))
 			{
 				TypeInfo->AddInstances(FoliageType, Pair.Value);
+				// FFoliageInfo::AddInstances turns off automatic tree rebuilds for the update and leaves the rebuild to the caller,
+				// and the new instances do not render until the tree is rebuilt
+				TypeInfo->Refresh(/*Async*/!bInWaitForTreeBuild, /*Force*/false);
 			}
 		}
 	}
@@ -5820,6 +5883,23 @@ void UFoliageInstancedStaticMeshComponent::PreEditChange(FProperty* PropertyAbou
 	SetFlags(RF_Transactional);
 	Super::PreEditChange(PropertyAboutToChange);
 	ClearFlags(RF_Transactional);
+}
+
+void UFoliageInstancedStaticMeshComponent::DestroyComponent(bool bPromoteChildren)
+{
+	// Foliage releases its own components before destroying them, so a foliage type still owning this one means something else is destroying it.
+	// Handled before Super so the foliage actor is recorded for undo while the component is still one of its instance components.
+	const UWorld* World = GetWorld();
+	if (!IsBeingDestroyed() && GIsEditor && World && !World->IsGameWorld())
+	{
+		AInstancedFoliageActor* IFA = Cast<AInstancedFoliageActor>(GetOwner());
+		if (IFA && !IFA->IsActorBeingDestroyed())
+		{
+			IFA->RemoveInstancesForDestroyedComponent(this);
+		}
+	}
+
+	Super::DestroyComponent(bPromoteChildren);
 }
 #endif
 

@@ -13,6 +13,7 @@
 #include "dxc/Support/SPIRVOptions.h"
 #include "clang/AST/Decl.h"
 #include "clang/AST/Type.h"
+#include "clang/SPIRV/SpirvType.h"
 #include "clang/Sema/Sema.h"
 
 namespace clang {
@@ -221,11 +222,12 @@ bool isRWStructuredBuffer(QualType type);
 bool isRWAppendConsumeSBuffer(QualType type);
 
 /// \brief Returns true if the given type is a ResourceDescriptorHeap.
-bool isResourceDescriptorHeap(QualType type);
+bool isResourceDescriptorHeap(QualType T);
+bool isResourceDescriptorHeap(const Decl *D);
 
 /// \brief Returns true if the given type is a SamplerDescriptorHeap.
-bool isSamplerDescriptorHeap(QualType type);
-
+bool isSamplerDescriptorHeap(const Decl *D);
+bool isSamplerDescriptorHeap(QualType T);
 
 /// \brief Returns true if the given type is the HLSL ByteAddressBufferType.
 bool isByteAddressBuffer(QualType type);
@@ -254,6 +256,13 @@ bool isTexture(QualType);
 /// \brief Returns true if the given type is an HLSL Texture2DMS or
 /// Texture2DMSArray type.
 bool isTextureMS(QualType);
+
+/// \brief Returns true if the given type is an HLSL SampledTexture2DMS or
+/// SampledTexture2DMSArray type.
+bool isSampledTextureMS(QualType);
+
+/// \brief Returns true if the given type is an HLSL SampledTexture type.
+bool isSampledTexture(QualType);
 
 /// \brief Returns true if the given type is an HLSL RWTexture type.
 bool isRWTexture(QualType);
@@ -313,6 +322,9 @@ bool isSintOrVecOfSintType(QualType type);
 /// integer type.
 bool isUintOrVecOfUintType(QualType type);
 
+/// Returns true if the given type is a half or vector of half type.
+bool isHalfOrVecOfHalfType(QualType type);
+
 /// Returns true if the given type is a float or vector of float type.
 bool isFloatOrVecOfFloatType(QualType type);
 
@@ -336,6 +348,10 @@ bool isFloatOrVecMatOfFloatType(QualType type);
 bool isOrContainsNonFpColMajorMatrix(const ASTContext &,
                                      const SpirvCodeGenOptions &, QualType type,
                                      const Decl *decl);
+
+/// brief Returns true if the type is a boolean type or an aggragate type that
+/// contains a boolean type.
+bool isOrContainsBoolType(QualType type);
 
 /// \brief Returns true if the given type is `vk::ext_result_id<T>`.
 bool isExtResultIdType(QualType type);
@@ -390,6 +406,28 @@ bool isStructureContainingAnyKindOfBuffer(QualType type);
 /// types, or it's an array of scalar, vector, or matrix of numeric types.
 bool isScalarOrNonStructAggregateOfNumericalTypes(QualType type);
 
+/// Calls `operation` on for each field in the base and derives class defined by
+/// `recordType`. The `operation` will receive the AST type linked to the field,
+/// the SPIRV type linked to the field, and the index of the field in the final
+/// SPIR-V representation. This index of the field can vary from the AST
+/// field-index because bitfields are merged into a single field in the SPIR-V
+/// representation.
+///
+/// If `includeMerged` is true, `operation` will be called on the same spir-v
+/// field for each field it represents. For example, if a spir-v field holds the
+/// values for 3 bit-fields, `operation` will be called 3 times with the same
+/// `spirvFieldIndex`. The `bitfield` information in `field` will be different.
+///
+/// If false, `operation` will be called once on the first field in the merged
+/// field.
+///
+/// If the operation returns false, we stop processing fields.
+void forEachSpirvField(
+    const RecordType *recordType, const StructType *spirvType,
+    std::function<bool(size_t spirvFieldIndex, const QualType &fieldType,
+                       const StructType::FieldInfo &field)>
+        operation,
+    bool includeMerged = false);
 } // namespace spirv
 } // namespace clang
 

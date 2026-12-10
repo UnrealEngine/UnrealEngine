@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "InstanceCullingOcclusionQuery.h"
 
@@ -22,6 +23,7 @@
 #include "UnifiedBuffer.h"
 #include "HAL/IConsoleManager.h"
 #include "DataDrivenShaderPlatformInfo.h"
+#include "RenderUtils.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
 
 static TAutoConsoleVariable<int32> CVarInstanceCullingOcclusionQueries(
@@ -813,7 +815,8 @@ bool FInstanceCullingOcclusionQueryRenderer::IsCompatibleWithView(const FViewInf
 		&& View.GetSceneTextures().Depth.Target
 		&& IsHZBValid(View, EHZBType::FurthestHZB)
 		&& VisibilityMaskFormat != PF_Unknown
-		&& CVarInstanceCullingOcclusionQueries.GetValueOnRenderThread() != 0;
+		&& CVarInstanceCullingOcclusionQueries.GetValueOnRenderThread() != 0
+		&& !IsWebMobileReducedGlobalShaderPlatform(View.GetShaderPlatform()); // the reduced web shader set has no occlusion query shaders there
 }
 
 // Debugging utilities

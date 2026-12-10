@@ -1,19 +1,26 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "SkeletalMeshModelingToolsViewportToolbarExtension.h"
 
 #include "Editor/Persona/Private/AnimViewportShowCommands.h"
 #include "Editor/Persona/Private/ViewportToolbar/AnimationEditorMakeShowBonesMenuSection.h"
+#include "Engine/SkeletalMesh.h"
+#include "EditorModeManager.h"
+#include "InteractiveToolManager.h"
 #include "ISkeletalMeshEditor.h"
 #include "ModelingToolsEditorModeStyle.h"
 #include "ModelingToolsManagerActions.h"
+#include "ModelingWidgets/DynamicMeshElementSelectionDisplayControls.h"
 #include "Selection/GeometrySelectionManager.h"
 #include "SkeletalMesh/SkeletalMeshModelingToolsEditorSettings.h"
+#include "SkeletalMesh/SkinWeightsPaintTool.h"
 #include "SkeletalMeshModelingToolsCommands.h"
 #include "SkeletalMeshModelingToolsEditorMode.h"
 #include "SkeletalMeshModelingToolsEditorModeToolkit.h"
 #include "SkeletalMeshToolMenuContext.h"
 #include "Styling/SlateIconFinder.h"
+#include "Styling/SlateTypes.h"
 #include "ToolMenu.h"
 #include "ToolMenuDelegates.h"
 #include "ToolMenus.h"
@@ -29,6 +36,40 @@
 
 namespace UE::SkeletalMeshModelingTools
 {
+	namespace Private
+	{
+		/**
+		 * Finds the editing tools mode of the skeletal mesh editor that owns the menu being built. The toolbar is shared
+		 * by all skeletal mesh editors, so the mode must be resolved per menu instance rather than captured on registration.
+		 */
+		USkeletalMeshModelingToolsEditorMode* FindEditorMode(const FToolMenuContext& InMenuContext)
+		{
+			const USkeletalMeshToolMenuContext* Context = InMenuContext.FindContext<USkeletalMeshToolMenuContext>();
+			const TSharedPtr<ISkeletalMeshEditor> SkeletalMeshEditor = Context ? Context->SkeletalMeshEditor.Pin() : nullptr;
+			if (!SkeletalMeshEditor.IsValid())
+			{
+				return nullptr;
+			}
+
+			return Cast<USkeletalMeshModelingToolsEditorMode>(
+				SkeletalMeshEditor->GetEditorModeManager().GetActiveScriptableMode(USkeletalMeshModelingToolsEditorMode::Id));
+		}
+
+		/** Returns the toolkit command list of the editing tools mode of the skeletal mesh editor that owns the menu being built */
+		TSharedPtr<FUICommandList> FindEditorModeCommandList(const FToolMenuContext& InMenuContext)
+		{
+			if (USkeletalMeshModelingToolsEditorMode* EdMode = FindEditorMode(InMenuContext))
+			{
+				if (const TSharedPtr<FModeToolkit> Toolkit = EdMode->GetToolkit().Pin())
+				{
+					return Toolkit->GetToolkitCommands();
+				}
+			}
+
+			return nullptr;
+		}
+	} //~ namespace Private
+
 	// Creates the skeletal mesh editor menu
 	namespace SkeletalMeshEditorMenu
 	{
@@ -103,19 +144,146 @@ namespace UE::SkeletalMeshModelingTools
 				);
 		}
 
+		/** The active Skin Weights paint tool for the mode, or null when a different tool (or none) is active. */
+		USkinWeightsPaintTool* GetActiveSkinWeightsPaintTool(
+			const TWeakObjectPtr<USkeletalMeshModelingToolsEditorMode>& InWeakEdMode)
+		{
+			USkeletalMeshModelingToolsEditorMode* const EdMode = InWeakEdMode.Get();
+			UInteractiveToolManager* const ToolManager = EdMode ? EdMode->GetToolManager() : nullptr;
+			UInteractiveTool* const ActiveTool = ToolManager ? ToolManager->GetActiveTool(EToolSide::Left) : nullptr;
+
+			return Cast<USkinWeightsPaintTool>(ActiveTool);
+		}
+
+		/** The live property set of the active Skin Weights paint tool, or null when that tool is not active. */
+		USkinWeightsPaintToolProperties* GetActiveSkinWeightsPaintToolProperties(
+			const TWeakObjectPtr<USkeletalMeshModelingToolsEditorMode>& InWeakEdMode)
+		{
+			USkinWeightsPaintTool* const WeightTool = GetActiveSkinWeightsPaintTool(InWeakEdMode);
+
+			return WeightTool ? WeightTool->GetWeightToolProperties() : nullptr;
+		}
+
+		/** Adds the selection-axis checkbox and length/thickness spinboxes for the active Skin Weights paint tool. */
+		void AddSkinWeightsSelectionAxisEntries(
+			FToolMenuSection& InSection,
+			const TWeakObjectPtr<USkeletalMeshModelingToolsEditorMode>& InWeakEdMode)
+		{
+			// The tool renders the axis straight from these live properties each frame, so write them directly.
+			FToolUIAction ShowSelectionAxisAction;
+			ShowSelectionAxisAction.ExecuteAction = FToolMenuExecuteAction::CreateLambda(
+				[InWeakEdMode](const FToolMenuContext&)
+				{
+					USkinWeightsPaintToolProperties* const Properties =
+						GetActiveSkinWeightsPaintToolProperties(InWeakEdMode);
+					if (!Properties)
+					{
+						return;
+					}
+
+					Properties->bShowSelectionAxis = !Properties->bShowSelectionAxis;
+					Properties->SaveConfig();
+				});
+			ShowSelectionAxisAction.GetActionCheckState = FToolMenuGetActionCheckState::CreateLambda(
+				[InWeakEdMode](const FToolMenuContext&) -> ECheckBoxState
+				{
+					const USkinWeightsPaintToolProperties* const Properties =
+						GetActiveSkinWeightsPaintToolProperties(InWeakEdMode);
+					const bool bShowSelectionAxis = Properties && Properties->bShowSelectionAxis;
+
+					return bShowSelectionAxis ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
+				});
+
+			InSection.AddEntry(FToolMenuEntry::InitMenuEntry(
+				"ShowSelectionAxis",
+				LOCTEXT("ShowSelectionAxisLabel", "Show Selection Axis"),
+				LOCTEXT("ShowSelectionAxisTooltip",
+					"Show a transform axis at the center of the current component selection."),
+				FSlateIcon(),
+				FToolUIActionChoice(ShowSelectionAxisAction),
+				EUserInterfaceActionType::ToggleButton));
+
+			constexpr float SkinWeightsSelectionAxisLengthMaxSliderValue = 100.0f;
+			constexpr float SkinWeightsSelectionAxisThicknessMaxSliderValue = 5.0f;
+
+			InSection.AddEntry(FToolMenuEntry::InitWidget(
+				"SelectionAxisLength",
+				CreateFloatSliderWidget(
+					LOCTEXT("SelectionAxisLengthTooltip", "The length of the axes in world units."),
+					SkinWeightsSelectionAxisLengthMaxSliderValue,
+					TAttribute<TOptional<float>>::CreateLambda(
+						[InWeakEdMode]() -> TOptional<float>
+						{
+							const USkinWeightsPaintToolProperties* const Properties =
+								GetActiveSkinWeightsPaintToolProperties(InWeakEdMode);
+							if (!Properties)
+							{
+								return TOptional<float>();
+							}
+
+							return Properties->SelectionAxisLength;
+						}),
+					SNumericEntryBox<float>::FOnValueChanged::CreateLambda(
+						[InWeakEdMode](float InValue)
+						{
+							USkinWeightsPaintToolProperties* const Properties =
+								GetActiveSkinWeightsPaintToolProperties(InWeakEdMode);
+							if (!Properties)
+							{
+								return;
+							}
+
+							Properties->SelectionAxisLength = FMath::Max(0.0f, InValue);
+							Properties->SaveConfig();
+						})),
+				LOCTEXT("SelectionAxisLengthLabel", "Selection Axis Length")));
+
+			InSection.AddEntry(FToolMenuEntry::InitWidget(
+				"SelectionAxisThickness",
+				CreateFloatSliderWidget(
+					LOCTEXT("SelectionAxisThicknessTooltip", "The thickness of the axes in world units."),
+					SkinWeightsSelectionAxisThicknessMaxSliderValue,
+					TAttribute<TOptional<float>>::CreateLambda(
+						[InWeakEdMode]() -> TOptional<float>
+						{
+							const USkinWeightsPaintToolProperties* const Properties =
+								GetActiveSkinWeightsPaintToolProperties(InWeakEdMode);
+							if (!Properties)
+							{
+								return TOptional<float>();
+							}
+
+							return Properties->SelectionAxisThickness;
+						}),
+					SNumericEntryBox<float>::FOnValueChanged::CreateLambda(
+						[InWeakEdMode](float InValue)
+						{
+							USkinWeightsPaintToolProperties* const Properties =
+								GetActiveSkinWeightsPaintToolProperties(InWeakEdMode);
+							if (!Properties)
+							{
+								return;
+							}
+
+							Properties->SelectionAxisThickness = FMath::Max(0.0f, InValue);
+							Properties->SaveConfig();
+						})),
+				LOCTEXT("SelectionAxisThicknessLabel", "Selection Axis Thickness")));
+		}
+
 		/** Adds the skeletal mesh menu to the toolbar */
-		void CreateSkeletalMeshEditorViewportToolbarMenu(
-			const TSharedRef<FUICommandList>& InCommandList, 
-			UToolMenu& InOutPersonaViewportToolbar)
+		void CreateSkeletalMeshEditorViewportToolbarMenu(UToolMenu& InOutPersonaViewportToolbar)
 		{
 			FToolMenuEntry Entry = FToolMenuEntry::InitSubMenu(
 				"SkeletalMeshEditor",
 				LOCTEXT("SkeletalMeshEditorMenuLabel", "Skeletal Mesh"),
 				LOCTEXT("SkeletalMeshEditorMenuTooltip", "Skeletal Mesh editor related settings"),
 				FNewToolMenuDelegate::CreateLambda(
-					[WeakCommandList = InCommandList.ToWeakPtr()](UToolMenu* SubMenu) -> void
+					[](UToolMenu* SubMenu) -> void
 					{
-						if (const TSharedPtr<FUICommandList> CommandList = WeakCommandList.Pin())
+						const TWeakObjectPtr<USkeletalMeshModelingToolsEditorMode> WeakEdMode = Private::FindEditorMode(SubMenu->Context);
+
+						if (const TSharedPtr<FUICommandList> CommandList = Private::FindEditorModeCommandList(SubMenu->Context))
 						{
 							// Local Rotation Axes section
 							{
@@ -126,7 +294,7 @@ namespace UE::SkeletalMeshModelingTools
 
 								const FSkeletalMeshModelingToolsCommands& Commands = FSkeletalMeshModelingToolsCommands::Get();
 
-								SkeletalMeshEditorSection.AddMenuEntryWithCommandList(Commands.ToggleShowAllLocalRotationAxes, WeakCommandList.Pin());
+								SkeletalMeshEditorSection.AddMenuEntryWithCommandList(Commands.ToggleShowAllLocalRotationAxes, CommandList);
 
 								SkeletalMeshEditorSection.AddEntry(FToolMenuEntry::InitWidget(
 									"AxisLength",
@@ -149,6 +317,19 @@ namespace UE::SkeletalMeshModelingTools
 
 								MakeShowBonesMenuSection(SubMenu, ShowFlags);
 							}
+
+							// Skin Weights section
+							{
+								if (GetActiveSkinWeightsPaintTool(WeakEdMode))
+								{
+									FToolMenuSection& SkinWeightsSection =
+										SubMenu->FindOrAddSection(
+											"SkinWeights",
+											LOCTEXT("SkinWeightsLabel", "Skin Weights"));
+
+									AddSkinWeightsSelectionAxisEntries(SkinWeightsSection, WeakEdMode);
+								}
+							}
 						}
 					})
 				);
@@ -167,9 +348,8 @@ namespace UE::SkeletalMeshModelingTools
 					"SkeletalMeshEditor",
 					FNewToolMenuSectionDelegate::CreateLambda([Entry](FToolMenuSection& Section)
 						{
-							// Only extending the menu for skeletal mesh editor
-							const USkeletalMeshToolMenuContext* Context = Section.FindContext<USkeletalMeshToolMenuContext>();
-							if (Context && Context->SkeletalMeshEditor.IsValid())
+							// Only extending the menu for skeletal mesh editors with the editing tools mode active
+							if (Private::FindEditorMode(Section.Context))
 							{
 								Section.AddEntry(Entry);
 							}
@@ -182,22 +362,19 @@ namespace UE::SkeletalMeshModelingTools
 	// Extends the transform menu
 	namespace TransformMenuExtension
 	{
-		void ExtendTransformMenu(
-			USkeletalMeshModelingToolsEditorMode& InEdMode, 
-			const TSharedRef<FUICommandList>& CommandList,
-			UToolMenu& InOutPersonaViewportToolbar)
+		void ExtendTransformMenu(UToolMenu& InOutPersonaViewportToolbar)
 		{
-			const TWeakObjectPtr<USkeletalMeshModelingToolsEditorMode> WeakEdMode = &InEdMode;
-			
 			FToolMenuEntry Entry = FToolMenuEntry::InitSubMenu(
 				"Mesh Element Selection",
 				LOCTEXT("MeshElementSelectionSubmenuLabel", "Mesh Element Selection"),
 				LOCTEXT("MeshElementSelectionSubmenuTooltip", "Mesh Element Selection settings in the viewport"),
-				FNewToolMenuDelegate::CreateLambda([WeakEdMode, WeakCommandList = CommandList.ToWeakPtr()](UToolMenu* Submenu) -> void
+				FNewToolMenuDelegate::CreateLambda([](UToolMenu* Submenu) -> void
 					{
+						const TWeakObjectPtr<USkeletalMeshModelingToolsEditorMode> WeakEdMode = Private::FindEditorMode(Submenu->Context);
+
 						FToolMenuSection& MeshElementSelectionOptionsSection =
 							Submenu->FindOrAddSection("Element Selection", LOCTEXT("ElementSelectionLabel", "Element Selection"));
-						if (const TSharedPtr<const FUICommandList>& CommandList = WeakCommandList.Pin())
+						if (const TSharedPtr<const FUICommandList>& CommandList = Private::FindEditorModeCommandList(Submenu->Context))
 						{
 							MeshElementSelectionOptionsSection.AddEntry( FToolMenuEntry::InitMenuEntryWithCommandList(
 								FSkeletalMeshModelingToolsCommands::Get().ShowQuickAccessMenu, CommandList));
@@ -245,6 +422,17 @@ namespace UE::SkeletalMeshModelingTools
 									FToolMenuEntry::InitMenuEntryWithCommandList(
 										FSkeletalMeshModelingToolsCommands::Get().BeginSelectionAction_Contract, CommandList));
 							}
+
+							{
+								FToolMenuSection& DragModeSection =
+								Submenu->FindOrAddSection("Drag Mode", LOCTEXT("DragModeLabel", "Drag Mode"));
+								DragModeSection.AddEntry(
+									FToolMenuEntry::InitMenuEntryWithCommandList(
+										FModelingToolsManagerCommands::Get().SelectionDragMode_RectangleMarquee, CommandList));
+								DragModeSection.AddEntry(
+									FToolMenuEntry::InitMenuEntryWithCommandList(
+										FModelingToolsManagerCommands::Get().SelectionDragMode_PolyLassoMarquee, CommandList));
+							}
 							
 							// Section for Local Frame Mode setting
 							{
@@ -265,6 +453,9 @@ namespace UE::SkeletalMeshModelingTools
 								SelectionFilterSection.AddEntry(
 									FToolMenuEntry::InitMenuEntryWithCommandList(
 										FModelingToolsManagerCommands::Get().SelectionHitBackFaces, CommandList));
+								SelectionFilterSection.AddEntry(
+									FToolMenuEntry::InitMenuEntryWithCommandList(
+										FModelingToolsManagerCommands::Get().SelectionIncludeOccluded, CommandList));
 							}
 							
 							// Section for Geometry Isolation
@@ -396,6 +587,28 @@ namespace UE::SkeletalMeshModelingTools
 										LOCTEXT("SoftSelectionDistanceModeLabel", "Mode")));
 							}
 
+							// Section for selection display settings, the same controls as the element selection overlay's Display section
+							{
+								FToolMenuSection& DisplaySection =
+								Submenu->FindOrAddSection("Selection Display", LOCTEXT("SelectionDisplayLabel", "Display"));
+								const TSharedPtr<SWidget> NoColorPickerParent;
+								for (const UE::ModelingUI::FDynamicMeshElementSelectionDisplayControl& Control :
+									UE::ModelingUI::MakeDynamicMeshElementSelectionDisplayControls(NoColorPickerParent))
+								{
+									const TSharedRef<SWidget> ControlWidget =
+										SNew(SHorizontalBox)
+										+ SHorizontalBox::Slot()
+										.FillWidth(0.9f)
+										[
+											Control.Widget
+										]
+										+ SHorizontalBox::Slot()
+										.FillWidth(0.1f);
+
+									DisplaySection.AddEntry(FToolMenuEntry::InitWidget(Control.Name, ControlWidget, Control.Label));
+								}
+							}
+
 							// Section for Morph Target actions
 							{
 								FToolMenuSection& MorphTargetSection =
@@ -422,9 +635,8 @@ namespace UE::SkeletalMeshModelingTools
 				LeftSection->AddDynamicEntry(TEXT("Mesh Element Selection"),
 					FNewToolMenuSectionDelegate::CreateLambda([Entry](FToolMenuSection& InSection)
 						{
-							// Only extending the menu for skeletal mesh editor
-							const USkeletalMeshToolMenuContext* Context = InSection.FindContext<USkeletalMeshToolMenuContext>();
-							if (Context && Context->SkeletalMeshEditor.IsValid())
+							// Only extending the menu for skeletal mesh editors with the editing tools mode active
+							if (Private::FindEditorMode(InSection.Context))
 							{
 								InSection.AddEntry(Entry);
 							}
@@ -436,23 +648,29 @@ namespace UE::SkeletalMeshModelingTools
 
 	static constexpr const TCHAR* SkeletalMeshEditorViewportToolbarOwnerName = TEXT("SkeletalMeshModelingToolsViewportToolbarExtension");
 
-	void ExtendSkeletalMeshEditorViewportToolbar(
-		USkeletalMeshModelingToolsEditorMode& EdMode, 
-		const TSharedRef<FUICommandList>& CommandList)
+	void ExtendSkeletalMeshEditorViewportToolbar()
 	{
 		const FToolMenuOwnerScoped ScopeOwner(SkeletalMeshEditorViewportToolbarOwnerName);
 
 		UToolMenu* const PersonaViewportToolbar = UToolMenus::Get()->ExtendMenu("AnimationEditor.ViewportToolbar");
 		if (ensureMsgf(PersonaViewportToolbar, TEXT("Cannot find the the persona viewport toolbar, cannot extend menus")))
 		{
-			SkeletalMeshEditorMenu::CreateSkeletalMeshEditorViewportToolbarMenu(CommandList, *PersonaViewportToolbar);
-			TransformMenuExtension::ExtendTransformMenu(EdMode, CommandList, *PersonaViewportToolbar);
+			SkeletalMeshEditorMenu::CreateSkeletalMeshEditorViewportToolbarMenu(*PersonaViewportToolbar);
+			TransformMenuExtension::ExtendTransformMenu(*PersonaViewportToolbar);
+		}
+	}
+
+	void RefreshSkeletalMeshEditorViewportToolbar()
+	{
+		if (UToolMenus* ToolMenus = UToolMenus::TryGet())
+		{
+			ToolMenus->RefreshAllWidgets();
 		}
 	}
 
 	void RemoveSkeletalMeshEditorViewportToolbarExtensions()
 	{
-		UToolMenus::Get()->UnregisterOwnerByName(SkeletalMeshEditorViewportToolbarOwnerName);
+		UToolMenus::UnregisterOwner(SkeletalMeshEditorViewportToolbarOwnerName);
 	}
 }
 

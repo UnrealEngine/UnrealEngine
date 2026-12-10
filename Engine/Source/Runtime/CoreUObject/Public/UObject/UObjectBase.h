@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 	UObjectBase.h: Base class for UObject, defines low level functionality
@@ -91,10 +92,14 @@ class UObjectBase
 		UPackage*,
 		int32,
 		FRemoteObjectId,
-		class FGCReconstructionGuard*);
+		class FGCReconstructionGuard*,
+		UObject*);
 
 protected:
 	UObjectBase() :
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+		RemoteIdPrivate(NoInit),  // preserve the id already assigned to this object's memory by StaticAllocateObject
+#endif
 		ClassPrivate(NoInit),
 		NamePrivate(NoInit),  // screwy, but the name was already set and we don't want to set it again
 		OuterPrivate(NoInit)
@@ -167,11 +172,7 @@ protected:
 	 *
 	 * @param UClassStaticClass Now that it is known, fill in UClass::StaticClass() as the class
 	 */
-	COREUOBJECT_API virtual void DeferredRegister(UClass* UClassStaticClass, const TCHAR* PackageName, const TCHAR* Name
-#if UE_WITH_REMOTE_OBJECT_HANDLE
-		, FRemoteObjectId InRemoteId
-#endif
-	);
+	COREUOBJECT_API virtual void DeferredRegister(UClass* UClassStaticClass, const TCHAR* PackageName, const TCHAR* Name);
 
 private:
 	/**
@@ -182,17 +183,13 @@ private:
 	 * @param InInternalIndex already allocated internal index to use, negative value means allocate a new index
 	 * @param InSerialNumber already allocated serial number to re-use
 	 */
-	COREUOBJECT_API void AddObject(FName Name, EInternalObjectFlags InSetInternalFlags, int32 InInternalIndex = -1, int32 InSerialNumber = 0, FRemoteObjectId InRemoteId = FRemoteObjectId());
+	AUTORTFM_OPEN COREUOBJECT_API void AddObject(FName Name, EInternalObjectFlags InSetInternalFlags, int32 InInternalIndex = -1, int32 InSerialNumber = 0, FRemoteObjectId InRemoteId = FRemoteObjectId());
 
 	/**
 	 * Checks to see if the object appears to be valid when being destroyed
 	 * @return true if this appears to be a valid object
 	 */
 	COREUOBJECT_API bool IsValidLowLevelForDestruction() const;
-
-#if UE_WITH_REMOTE_OBJECT_HANDLE
-	FRemoteObjectId GetPendingRegistrantRemoteId() const;
-#endif
 
 public:
 	/**
@@ -218,6 +215,20 @@ public:
 	{
 		return (uint32)InternalIndex;
 	}
+
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+	/** Returns the globally unique remote id of this object */
+	UE_REWRITE FRemoteObjectId GetRemoteId() const
+	{
+		return RemoteIdPrivate;
+	}
+
+	/** Sets the globally unique remote id of this object (stored in localized form) */
+	UE_REWRITE void SetRemoteId(FRemoteObjectId Id)
+	{
+		RemoteIdPrivate = Id.GetLocalized();
+	}
+#endif // UE_WITH_REMOTE_OBJECT_HANDLE
 
 	/** Returns the UClass that defines the fields of this object */
 	FORCEINLINE UClass* GetClass() const
@@ -262,7 +273,7 @@ public:
 	/**
 	 * Marks the object as Reachable if it's currently marked as MaybeUnreachable by incremental GC.
 	*/
-	COREUOBJECT_API void MarkAsReachable() const;
+	AUTORTFM_OPEN COREUOBJECT_API void MarkAsReachable() const;
 
 	/** Increments ref-count on the object. Should always be paired with RAII (i.e. TStrongObjectPtr). */
 	COREUOBJECT_API void AddRef() const;
@@ -401,6 +412,11 @@ private:
 	/** Index into GObjectArray...very private. */
 	int32							InternalIndex;
 
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+	/** Globally unique id of this object. Owned by the object for its entire lifetime. */
+	FRemoteObjectId					RemoteIdPrivate;
+#endif
+
 	/** Class the object belongs to. */
 	ObjectPtr_Private::TNonAccessTrackedObjectPtr<UClass>							ClassPrivate;
 
@@ -505,6 +521,24 @@ COREUOBJECT_API bool UObjectInitialized();
  * Force a pending registrant to register now instead of in the natural order
  */
 COREUOBJECT_API void UObjectForceRegistration(UObjectBase* Object, bool bCheckForModuleRelease = true);
+
+/**
+ * Called by the generated StaticClass() of a class that the target's UHT type deny list (TargetRules.UHTTypeDenyListFile)
+ * leaves without compiled-in registration, when the class is used after all. Logs and records the class (it registers nothing,
+ * since StaticClass() may run inside a UObject hash iteration), and stops with one fatal error naming every recorded class at
+ * the end of engine initialization (in a commandlet, once its object system is ready), at once for a class first used after
+ * that check, or at once when an object of a recorded class is about to be created (ReportDeniedTypeInstantiated). A host that
+ * runs neither the engine loop nor a commandlet (a program) never reaches the start-up check: there a use that creates no
+ * object is only logged, as an error.
+ */
+COREUOBJECT_API void ReportDeniedTypeUsed(UObjectBase* Object, const TCHAR* TypeName);
+
+/**
+ * Called by UClass::CreateDefaultObject before every default object. Stops with the fatal error of ReportDeniedTypeUsed when
+ * the class is one it recorded: a denied class has no properties and no garbage collection schema, so no object of it may
+ * exist. Does nothing for any other class (one atomic read while nothing was recorded).
+ */
+COREUOBJECT_API void ReportDeniedTypeInstantiated(UObjectBase* Object);
 
 #if !UE_WITH_CONSTINIT_UOBJECT
 /**
@@ -680,6 +714,43 @@ COREUOBJECT_API void RegisterModularObjectsProcessing();
 
 /** Must be called after a module has been loaded that contains UObject classes */
 COREUOBJECT_API void ProcessNewlyLoadedUObjects(FName InModuleName = NAME_None, bool bCanProcessNewlyLoadedObjects = true);
+
+/**
+ * Controls whether ProcessNewlyLoadedUObjects proactively constructs class default objects
+ * for newly registered UClasses. Defaults to true (engine standard behavior).
+ *
+ * When set to false, the three GetDefaultObject() loops in UObjectLoadAllCompiledInDefaultProperties
+ * become no-ops. UClass / UScriptStruct / UEnum / UPackage are still fully registered; only
+ * CDO construction is skipped. CDOs are created lazily on first GetDefault<T>() / Class->GetDefaultObject()
+ * call, so any class actually used by the program continues to work — you just don't pay the
+ * cost of constructing CDOs for classes nobody touches.
+ *
+ * Useful for narrow-purpose editor-based programs that don't want to deploy with a lot (or any) content, and 
+ * potentially for optimizing startup time
+ */
+COREUOBJECT_API void SetPreCreateCompiledInClassDefaultObjects(bool bPreCreate);
+
+/** Current value of the SetPreCreateCompiledInClassDefaultObjects setting (see above). */
+COREUOBJECT_API bool GetPreCreateCompiledInClassDefaultObjects();
+
+/**
+ * Whether CoreUObject can delay registering compiled-in types until their module loads (see
+ * SetDelayCompiledInTypesOfUnloadedModules). Not with constinit UObjects, whose types are built in place rather than
+ * registered.
+ */
+#ifndef UE_WITH_DELAY_REGISTERED_MODULES
+	#define UE_WITH_DELAY_REGISTERED_MODULES (!UE_WITH_CONSTINIT_UOBJECT)
+#endif
+static_assert(!(UE_WITH_DELAY_REGISTERED_MODULES && UE_WITH_CONSTINIT_UOBJECT), "UE_WITH_DELAY_REGISTERED_MODULES isn't supported with UE_WITH_CONSTINIT_UOBJECT");
+
+/**
+ * Delays registering the compiled-in types of linked modules until a module that links against them, directly or not,
+ * loads, the way a modular build registers a library's types when the library loads. In a monolithic program that
+ * starts few of its linked modules, this skips building most types. Only the modules in LinkedModuleDependencies
+ * (linked module to the linked modules it links against directly) are delayed. Must be called before CoreUObject
+ * starts, and never in a modular build, where loading a module's library already does this.
+ */
+COREUOBJECT_API void SetDelayCompiledInTypesOfUnloadedModules(TMap<FName, TArray<FName>>&& LinkedModuleDependencies);
 
 #if !UE_WITH_CONSTINIT_UOBJECT
 /**

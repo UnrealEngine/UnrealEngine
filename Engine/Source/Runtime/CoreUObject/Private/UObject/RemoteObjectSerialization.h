@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -16,9 +17,7 @@ namespace UE::RemoteObject::Serialization
 	{
 		None = 0,
 		UseExistingObjects = (1 << 0),			// If possible re-use existing UObjects and don't reconstruct them when deserializing object data
-		PreserveRemoteReferences = (1 << 1),		// Don't overwrite references to objects that are remote
-		Resetting = (1 << 2),						// Indicates that the serialization process is resetting an object to its archetype state
-		SkipCanonicalRootSearch = (1 << 3),			// Don't attempt to find a canonical root for serialization
+		SkipCanonicalRootSearch = (1 << 1),		// Don't attempt to find a canonical root for serialization
 	};
 	ENUM_CLASS_FLAGS(ERemoteObjectSerializationFlags);
 
@@ -28,15 +27,16 @@ namespace UE::RemoteObject::Serialization
 	struct FRemoteObjectHeader
 	{
 		FRemoteObjectTables::FNameIndexType Name;
-		FRemoteObjectTables::FNameIndexType RemoteId;
-		TObjectPtr<UClass> Class;
+		FRemoteObjectTables::FNameIndexType RemoteId;		
 		TObjectPtr<UObject> Outer;
 		TObjectPtr<UObject> Archetype;
 		int32 InternalFlags = 0;
-		int64 StartOffset = 0;
+		int32 StartOffset = 0;
 
 		/** Transient (SerialNumber is local-only but it's stored here for convenience when deserializing object data) */
 		int32 SerialNumber = 0;
+		/** Transient (Class is always an asset and its path is stored in the pathnames list and is accessible through FPackedRemoteObjectHeader::ClassIndex) */
+		TObjectPtr<UClass> Class;
 	};
 
 	/**
@@ -48,6 +48,7 @@ namespace UE::RemoteObject::Serialization
 		FRemoteObjectId OuterId;
 		FRemoteObjectId RemoteId;
 		int32 SerialNumber = 0;
+		UObject* ConstructedObject = nullptr;
 	};
 
 	/**
@@ -67,7 +68,7 @@ namespace UE::RemoteObject::Serialization
 		/**
 		* Finds object construction overrides for an object that will be constricted with the specified Name and Outer
 		*/
-		const FRemoteObjectConstructionParams* Find(FName InName, UObject* InOuter) const;
+		FRemoteObjectConstructionParams* Find(FName InName, UObject* InOuter);
 	};
 
 	/**
@@ -78,7 +79,7 @@ namespace UE::RemoteObject::Serialization
 	*/
 	class FRemoteObjectConstructionOverridesStack final
 	{
-		TArray<const FRemoteObjectConstructionOverrides*> Stack;
+		TArray<FRemoteObjectConstructionOverrides*> Stack;
 
 	public:
 
@@ -87,7 +88,7 @@ namespace UE::RemoteObject::Serialization
 
 		COREUOBJECT_API static FRemoteObjectConstructionOverridesStack& Get();
 
-		void Push(const FRemoteObjectConstructionOverrides& InOverrides)
+		void Push(FRemoteObjectConstructionOverrides& InOverrides)
 		{
 			Stack.Push(&InOverrides);
 		}
@@ -99,7 +100,7 @@ namespace UE::RemoteObject::Serialization
 		{
 			return !Stack.Num();
 		}
-		COREUOBJECT_API const FRemoteObjectConstructionParams* Find(FName InName, UObject* InOuter) const;
+		COREUOBJECT_API FRemoteObjectConstructionParams* Find(FName InName, UObject* InOuter);
 	};
 
 	/**
@@ -153,10 +154,11 @@ namespace UE::RemoteObject::Serialization
 	int32 DeserializeObjectData(FRemoteObjectData& ObjectData, const FUObjectMigrationContext* MigrationContext, TArray<FRemoteObjectId>& OutObjectRemoteIds, TArray<UObject*>& OutReceivedObjects, ERemoteObjectSerializationFlags DeserializeFlags = ERemoteObjectSerializationFlags::None);
 
 	/**
-	* Finds the canonical 'root' object that is used for remote object serialization
-	* - we trace up the chain of Outer pointers until we reach the first non default subobject
+	* Finds the migration 'root' object used for remote object serialization by tracing up the Outer chain to
+	* the outermost migration root. The walk halts before any Outer that resides on another server, so the
+	* returned root can always be serialized from this server even when the true root resides elsewhere.
 	*/
-	UObject* FindCanonicalRootObjectForSerialization(UObject* Object);
+	UObject* FindMigrationRootForSerialization(UObject* Object);
 
 } // namespace UE::RemoveObject::Serialization
 

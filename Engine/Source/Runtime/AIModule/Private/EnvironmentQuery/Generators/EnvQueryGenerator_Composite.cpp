@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "EnvironmentQuery/Generators/EnvQueryGenerator_Composite.h"
 #include "EnvironmentQuery/Items/EnvQueryItemType_Point.h"
@@ -111,6 +112,85 @@ void UEnvQueryGenerator_Composite::VerifyItemTypes()
 		ItemType = UEnvQueryItemType_Point::StaticClass();
 	}
 }
+
+#if WITH_EDITOR
+namespace UE::AI::EQS::Private
+{
+	/**
+	 * The EQS editor verifies the item types when it rebuilds the query graph. A composite edited anywhere else (scripts,
+	 * other tools) or saved before its generators were set keeps the item type it had with no generators, and generates nothing.
+	 * Nested composites are verified first, since a composite takes its children's item types. VerifyItemTypes asserts on async
+	 * child generators, so those are left for the editor to report.
+	 */
+	bool VerifyCompositeItemTypesIfSupported(UEnvQueryGenerator_Composite& Composite, int32 Depth = 0)
+	{
+		// Composites form a tree of instanced generators; the limit only stops a corrupt cyclic setup.
+		constexpr int32 MaxNestingDepth = 32;
+		if (Depth > MaxNestingDepth)
+		{
+			return false;
+		}
+		for (UEnvQueryGenerator* Generator : Composite.Generators)
+		{
+			// On load a child's PostLoad can still be pending, and some generators settle their item type there. Nested composites
+			// are verified by the recursion below, under the depth limit, rather than through their own PostLoad.
+			if (Generator && !Generator->IsA<UEnvQueryGenerator_Composite>())
+			{
+				Generator->ConditionalPostLoad();
+			}
+			if (Generator && Generator->CanRunAsync())
+			{
+				return false;
+			}
+			if (UEnvQueryGenerator_Composite* NestedComposite = Cast<UEnvQueryGenerator_Composite>(Generator))
+			{
+				if (!VerifyCompositeItemTypesIfSupported(*NestedComposite, Depth + 1))
+				{
+					return false;
+				}
+			}
+		}
+		Composite.VerifyItemTypes();
+		return true;
+	}
+
+	/** Verifies a composite and every composite it is nested in, so an edit inside a nested composite reaches the outer ones. */
+	void VerifyCompositeAndOuters(UEnvQueryGenerator_Composite& Composite)
+	{
+		UEnvQueryGenerator_Composite* Outermost = &Composite;
+		while (UEnvQueryGenerator_Composite* Outer = Cast<UEnvQueryGenerator_Composite>(Outermost->GetOuter()))
+		{
+			Outermost = Outer;
+		}
+		VerifyCompositeItemTypesIfSupported(*Outermost);
+	}
+}
+
+void UEnvQueryGenerator_Composite::PostLoad()
+{
+	Super::PostLoad();
+
+	if (!HasAnyFlags(RF_ClassDefaultObject))
+	{
+		UE::AI::EQS::Private::VerifyCompositeItemTypesIfSupported(*this);
+	}
+}
+
+void UEnvQueryGenerator_Composite::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
+{
+	// Before Super: the base class refreshes EQS previews, which must see the verified item type.
+	const FName PropertyName = PropertyChangedEvent.GetMemberPropertyName();
+	if (PropertyName.IsNone()
+		|| PropertyName == GET_MEMBER_NAME_CHECKED(UEnvQueryGenerator_Composite, Generators)
+		|| PropertyName == GET_MEMBER_NAME_CHECKED(UEnvQueryGenerator_Composite, bAllowDifferentItemTypes)
+		|| PropertyName == GET_MEMBER_NAME_CHECKED(UEnvQueryGenerator_Composite, ForcedItemType))
+	{
+		UE::AI::EQS::Private::VerifyCompositeAndOuters(*this);
+	}
+
+	Super::PostEditChangeProperty(PropertyChangedEvent);
+}
+#endif // WITH_EDITOR
 
 #undef LOCTEXT_NAMESPACE
 

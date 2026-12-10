@@ -1,9 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
 #include "AnimationModifier.h"
-#include "MeshDescription.h"
 #include "UObject/ObjectPtr.h"
 
 #include "RelativeBodyAnimModifier.generated.h"
@@ -11,45 +11,19 @@
 class UPhysicsAsset;
 class URelativeBodyAnimNotifyBase;
 class USkeletalMesh;
-struct FAnimPose;
-struct FReferenceSkeleton;
-
-USTRUCT(BlueprintType)
-struct FRelativeBodySourceData
-{
-	GENERATED_BODY()
-
-	/** The names of either controls of body modifiers (depending on context) */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = PhysicalIKRetargeter)
-	TArray<int32> BodyIndicesParentBodyIndices;
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = PhysicalIKRetargeter)
-	TArray<bool> BodyIndicesToIgnore;
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = PhysicalIKRetargeter)
-	TArray<bool> IsDomainBody;
-
-	/*Source Data*/
-	TArray<FTransform> SourceRetargetGlobalPose;
-	TArray<TArray<int32>> SourceVertexIndicesInfluencedByBodyIndices;
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = PhysicalIKRetargeter)
-	TArray<FVector3f> SourceVLocations;
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = PhysicalIKRetargeter)
-	TArray<int32> BodyIndicesToSourceBoneIndices;
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = PhysicalIKRetargeter)
-	TArray<int32> SourceBoneIndicesToBodyIndices;
-};
 
 /**
  * Animation modifier for baking relative body relationships into anim notify
  */
 UCLASS(BlueprintType, meta = (IsBlueprintBase = true))
-class RELATIVEBODYANIMUTILS_API URelativeBodyAnimModifier : public UAnimationModifier
+class URelativeBodyAnimModifier : public UAnimationModifier
 {
 	GENERATED_BODY()
 
 public:
 	/** Begin UAnimationModifier interface */
-	virtual void OnApply_Implementation(UAnimSequence* InAnimation) override;
-	virtual void OnRevert_Implementation(UAnimSequence* InAnimation) override;
+	RELATIVEBODYANIMUTILS_API virtual void OnApply_Implementation(UAnimSequence* InAnimation) override;
+	RELATIVEBODYANIMUTILS_API virtual void OnRevert_Implementation(UAnimSequence* InAnimation) override;
 	/** End UAnimationModifier interface */
 	
 public:
@@ -79,19 +53,9 @@ public:
 	TSubclassOf<URelativeBodyAnimNotifyBase> NotifyClass = nullptr;
 
 protected:
-	FMeshDescription MeshDescription;
-	FRelativeBodySourceData CachedBodySourceData;
-
-	UPROPERTY(VisibleAnywhere, AdvancedDisplay, meta = (Category = "Settings"))
-	int32 LODIndex = 0;
-
 	/** Keep track of to be generated tracks during modifier application */
 	UPROPERTY(VisibleAnywhere, AdvancedDisplay, meta = (Category = "Settings"))
 	TSet<FName> GeneratedNotifyTracks;
 
 	UPhysicsAsset* GetPhysicsAsset() const;
-	
-	void CacheBodyDataForSourceMesh(FRelativeBodySourceData& OutSourceData);
-	void GetRefToAnimPoseMatrices(TArray<FMatrix44f>& OutRefToPose, const FAnimPose& AnimPose) const;
-	void GetSkinnedVertices(TArray<FVector3f>& VLocations, const TArray<FMatrix44f>& CacheToLocals);
 };

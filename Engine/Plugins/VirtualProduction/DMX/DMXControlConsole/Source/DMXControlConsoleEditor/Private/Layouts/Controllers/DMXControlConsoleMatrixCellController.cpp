@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "DMXControlConsoleMatrixCellController.h"
 
@@ -196,7 +197,7 @@ void UDMXControlConsoleMatrixCellController::ClearCellAttributeControllers()
 	CellAttributeControllers.Reset();
 }
 
-void UDMXControlConsoleMatrixCellController::SortCellAttributeControllersByStartingAddress() const
+void UDMXControlConsoleMatrixCellController::SortCellAttributeControllersByStartingAddress()
 {
 	// Sort elements
 	for (UDMXControlConsoleCellAttributeController* CellAttributeController : CellAttributeControllers)

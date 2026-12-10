@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -73,4 +74,28 @@ static_assert(AUTORTFM_BUILD_DEBUG + AUTORTFM_BUILD_DEVELOPMENT + AUTORTFM_BUILD
 #endif
 #if !defined(AUTORTFM_EXCEPTIONS_ENABLED)
 #define AUTORTFM_EXCEPTIONS_ENABLED 0
+#endif
+
+#if defined(__SANITIZE_ADDRESS__)
+#define AUTORTFM_ASAN_ENABLED 1
+#elif defined(__has_feature)
+#if __has_feature(address_sanitizer)
+#define AUTORTFM_ASAN_ENABLED 1
+#endif
+#endif
+
+#ifndef AUTORTFM_ASAN_ENABLED
+#define AUTORTFM_ASAN_ENABLED 0
+#endif
+
+#if defined(__SANITIZE_THREAD__)
+#define AUTORTFM_TSAN_ENABLED 1
+#elif defined(__has_feature)
+#if __has_feature(thread_sanitizer)
+#define AUTORTFM_TSAN_ENABLED 1
+#endif
+#endif
+
+#ifndef AUTORTFM_TSAN_ENABLED
+#define AUTORTFM_TSAN_ENABLED 0
 #endif

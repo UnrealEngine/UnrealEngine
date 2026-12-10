@@ -1,13 +1,32 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Graph/Nodes/MovieGraphGlobalGameOverrides.h"
 
 #include "Graph/MovieGraphPipeline.h"
 #include "MoviePipelineTelemetry.h"
 #include "MoviePipelineUtils.h"
+#include "MovieRenderPipelineCoreModule.h"
 #include "Styling/AppStyle.h"
 
+#if WITH_EDITOR
+#include "Editor.h"
+#endif
+
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MovieGraphGlobalGameOverrides)
+
+namespace UE::MovieGraph::Private
+{
+	/** Whether the editor renders as a preview platform, which a play session (and so a local render) takes when it starts. */
+	static bool IsEditorPreviewPlatformActive()
+	{
+#if WITH_EDITOR
+		return GEditor && GEditor->IsPreviewPlatformActive();
+#else
+		return false;
+#endif
+	}
+}
 
 UMovieGraphGlobalGameOverridesNode::UMovieGraphGlobalGameOverridesNode()
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
@@ -15,6 +34,7 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	, SoftGameModeOverride(AMoviePipelineGameMode::StaticClass())
 	, ScalabilityQualityLevel(EMovieGraphScalabilityQualityLevel::Cinematic)
+	, PreviewPlatform(NAME_None)
 	, bDisableTextureStreaming(false)
 	, bDisableLODs(false)
 	, bDisableHLODs(false)
@@ -34,7 +54,12 @@ void UMovieGraphGlobalGameOverridesNode::BuildNewProcessCommandLineArgsImpl(TArr
 {
 	// We don't provide the GameMode on the command line argument as we expect NewProcess to boot into an empty map and then it will
 	// transition into the correct map which will then use the GameModeOverride setting.
-	
+
+	if (HasPreviewPlatform())
+	{
+		UE_LOGF(LogMovieRenderPipeline, Warning, "The graph's Preview Platform (%ls) is ignored in a new process render: preview platforms only exist in the editor.", *PreviewPlatform.ToString());
+	}
+
 	{
 		Scalability::FQualityLevels QualityLevels;
 		QualityLevels.SetFromSingleQualityLevel(static_cast<int32>(ScalabilityQualityLevel));
@@ -143,8 +168,17 @@ void UMovieGraphGlobalGameOverridesNode::ApplySettings(const bool bOverrideValue
 	// to do that, and even if we did, we have multiple scenarios where changing values mid-render won't work.
 	UMovieGraphGlobalGameOverridesNode* NodeCDO = GetMutableDefault<UMovieGraphGlobalGameOverridesNode>();
 
-	// Apply the scalability settings
+	// A preview platform's device profile has already set the scalability levels to the ones that platform renders with,
+	// whether this node or the editor's Preview Platform menu chose it. Decided at the start so the end restores only what
+	// the start changed.
 	if (bOverrideValues)
+	{
+		NodeCDO->bAppliedScalability = bOverride_ScalabilityQualityLevel || !UE::MovieGraph::Private::IsEditorPreviewPlatformActive();
+	}
+	const bool bApplyScalability = NodeCDO->bAppliedScalability;
+
+	// Apply the scalability settings
+	if (bOverrideValues && bApplyScalability)
 	{
 		// Store the current scalability settings so we can revert back to them
 		NodeCDO->PreviousQualityLevels = Scalability::GetQualityLevels();
@@ -172,9 +206,11 @@ void UMovieGraphGlobalGameOverridesNode::ApplySettings(const bool bOverrideValue
 	{
 		MOVIEPIPELINE_STORE_AND_OVERRIDE_CVAR_INT(NodeCDO->PreviousForceLOD, TEXT("r.ForceLOD"), 0, bOverrideValues);
 		MOVIEPIPELINE_STORE_AND_OVERRIDE_CVAR_INT(NodeCDO->PreviousSkeletalMeshBias, TEXT("r.SkeletalMeshLODBias"), -10, bOverrideValues);
-		MOVIEPIPELINE_STORE_AND_OVERRIDE_CVAR_INT(NodeCDO->PreviousParticleLODBias, TEXT("r.ParticleLODBias"), -10, bOverrideValues);
 		MOVIEPIPELINE_STORE_AND_OVERRIDE_CVAR_INT(NodeCDO->PreviousFoliageDitheredLOD, TEXT("foliage.DitheredLOD"), 0, bOverrideValues);
 		MOVIEPIPELINE_STORE_AND_OVERRIDE_CVAR_INT(NodeCDO->PreviousFoliageForceLOD, TEXT("foliage.ForceLOD"), 0, bOverrideValues);
+
+		// Cascade is an optional plugin now, so this cvar isn't guaranteed to be registered.
+		MOVIEPIPELINE_STORE_AND_OVERRIDE_CVAR_INT_IF_EXIST(NodeCDO->PreviousParticleLODBias, TEXT("r.ParticleLODBias"), -10, bOverrideValues);
 	}
 
 	if (bDisableHLODs)
@@ -244,34 +280,55 @@ void UMovieGraphGlobalGameOverridesNode::ApplySettings(const bool bOverrideValue
 	
 	// Must come after the above cvars so that if one of those cvars is also specified by the scalability level, then we
 	// restore to the value in the original scalability level, not the value we cached in the scalability level (if applied).
-	if (!bOverrideValues)
+	if (!bOverrideValues && bApplyScalability)
 	{
 		Scalability::SetQualityLevels(NodeCDO->PreviousQualityLevels);
 	}
 }
 
-TSubclassOf<AGameModeBase> UMovieGraphGlobalGameOverridesNode::GetGameModeOverride(const UMoviePipelineExecutorJob* InJob)
+const UMovieGraphGlobalGameOverridesNode* UMovieGraphGlobalGameOverridesNode::GetFlattenedNode(const UMoviePipelineExecutorJob* InJob)
 {
 	UMovieGraphConfig* GraphConfig = InJob->GetGraphPreset();
-	if (InJob->IsUsingGraphConfiguration() && GraphConfig)
+	if (!InJob->IsUsingGraphConfiguration() || !GraphConfig)
 	{
-		// There is most likely no pipeline to fetch a traversal context from at this point, so a temporary context
-		// is generated instead (which will not be fully filled in, but should be enough to generate a correctly flattened
-		// Globals branch).
-		FMovieGraphTraversalContext TraversalContext;
-		TraversalContext.Job = const_cast<UMoviePipelineExecutorJob*>(InJob);
-		
-		FString OutTraversalError;
-		if (const UMovieGraphEvaluatedConfig* EvaluatedGraph = GraphConfig->CreateFlattenedGraph(TraversalContext, OutTraversalError))
-		{
-			// Note that the CDO is not fetched here. Users need to explicitly include the Global Game Overrides node and specify the game mode override.
-			constexpr bool bIncludeCDOs = false;
-			constexpr bool bExactMatch = true;
-			UMovieGraphGlobalGameOverridesNode* GameOverridesNode =
-				EvaluatedGraph->GetSettingForBranch<UMovieGraphGlobalGameOverridesNode>(GlobalsPinName, bIncludeCDOs, bExactMatch);
+		return nullptr;
+	}
 
-			return GameOverridesNode ? GameOverridesNode->SoftGameModeOverride.LoadSynchronous() : nullptr;
-		}
+	// There is most likely no pipeline to fetch a traversal context from at this point, so a temporary context
+	// is generated instead (which will not be fully filled in, but should be enough to generate a correctly flattened
+	// Globals branch).
+	FMovieGraphTraversalContext TraversalContext;
+	TraversalContext.Job = const_cast<UMoviePipelineExecutorJob*>(InJob);
+
+	FString OutTraversalError;
+	if (const UMovieGraphEvaluatedConfig* EvaluatedGraph = GraphConfig->CreateFlattenedGraph(TraversalContext, OutTraversalError))
+	{
+		// Note that the CDO is not fetched here. Users need to explicitly include the Global Game Overrides node.
+		constexpr bool bIncludeCDOs = false;
+		constexpr bool bExactMatch = true;
+		return EvaluatedGraph->GetSettingForBranch<UMovieGraphGlobalGameOverridesNode>(GlobalsPinName, bIncludeCDOs, bExactMatch);
+	}
+
+	return nullptr;
+}
+
+FName UMovieGraphGlobalGameOverridesNode::GetPreviewPlatformOverride(const UMoviePipelineExecutorJob* InJob)
+{
+	const UMovieGraphGlobalGameOverridesNode* GameOverridesNode = GetFlattenedNode(InJob);
+	return GameOverridesNode && GameOverridesNode->HasPreviewPlatform() ? GameOverridesNode->PreviewPlatform : NAME_None;
+}
+
+bool UMovieGraphGlobalGameOverridesNode::HasPreviewPlatform() const
+{
+	return bOverride_PreviewPlatform && !PreviewPlatform.IsNone();
+}
+
+TSubclassOf<AGameModeBase> UMovieGraphGlobalGameOverridesNode::GetGameModeOverride(const UMoviePipelineExecutorJob* InJob)
+{
+	if (InJob->IsUsingGraphConfiguration() && InJob->GetGraphPreset())
+	{
+		const UMovieGraphGlobalGameOverridesNode* GameOverridesNode = GetFlattenedNode(InJob);
+		return GameOverridesNode ? GameOverridesNode->SoftGameModeOverride.LoadSynchronous() : nullptr;
 	}
 	else if (InJob->IsUsingBasicConfiguration())
 	{

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once 
 
@@ -39,8 +40,10 @@ struct FDataflowPrimitiveTypesStorage
 	}
 	
 private:
-	// Currently we don't support serialization for this storage
-	TVariant<FBox, FSphere, FDataflowPlane> Storage;
+	// Currently we don't support serialization for this storage.
+	// FEmptyVariantState is the default-constructed state so that an unwritten / unconnected
+	// input does not silently appear to hold an FBox.
+	TVariant<FEmptyVariantState, FBox, FSphere, FDataflowPlane> Storage;
 };
 
 template <>
@@ -117,8 +120,10 @@ struct FDataflowPrimitiveArrayStorage
 	}
 
 private:
-	// Currently we don't support serialization for this storage
-	TVariant<TArray<FBox>, TArray<FSphere>, TArray<FDataflowPlane>> Storage;
+	// Currently we don't support serialization for this storage.
+	// FEmptyVariantState is the default-constructed state so that an unwritten / unconnected
+	// input does not silently appear to hold an empty TArray<FBox>.
+	TVariant<FEmptyVariantState, TArray<FBox>, TArray<FSphere>, TArray<FDataflowPlane>> Storage;
 };
 
 template <>

@@ -1,8 +1,11 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Variables/UAFInstanceVariableContainer.h"
+#include "Variables/UAFVariableTypeConversion.h"
 
 #include "AnimNextRigVMAsset.h"
+#include "StructUtils/UserDefinedStruct.h"
 
 #include "RigVMRuntimeAsset.h"
 #include "Variables/StructDataCache.h"
@@ -11,400 +14,6 @@
 #include "Variables/VariableOverridesCollection.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(UAFInstanceVariableContainer)
-
-namespace UE::UAF::Private
-{
-	// Utility functions for type conversion, adapted from UE::StructUtils::Private in PropertyBag.cpp
-
-	bool CanCastTo(const UStruct* From, const UStruct* To)
-	{
-		return From != nullptr && To != nullptr && From->IsChildOf(To);
-	}
-
-	EPropertyBagResult GetPropertyAsInt64(const FProperty* InProperty, EPropertyBagPropertyType InValueType, const void* Address, int64& OutValue)
-	{
-		TValueOrError<int64, void> Result = UE::StructUtils::GetPropertyValueAsInt64(InProperty, Address);
-		if (Result.HasValue())
-		{
-			OutValue = Result.GetValue();
-			return EPropertyBagResult::Success;
-		}
-		return EPropertyBagResult::TypeMismatch;
-	}
-
-	EPropertyBagResult GetPropertyAsUInt64(const FProperty* InProperty, EPropertyBagPropertyType InValueType, const void* Address, uint64& OutValue)
-	{
-		TValueOrError<uint64, void> Result = UE::StructUtils::GetPropertyValueAsUInt64(InProperty, Address);
-		if (Result.HasValue())
-		{
-			OutValue = Result.GetValue();
-			return EPropertyBagResult::Success;
-		}
-		return EPropertyBagResult::TypeMismatch;
-	}
-
-	EPropertyBagResult GetPropertyAsDouble(const FProperty* InProperty, EPropertyBagPropertyType InValueType, const void* Address, double& OutValue)
-	{
-		TValueOrError<double, void> Result = UE::StructUtils::GetPropertyValueAsDouble(InProperty, Address);
-		if (Result.HasValue())
-		{
-			OutValue = Result.GetValue();
-			return EPropertyBagResult::Success;
-		}
-		return EPropertyBagResult::TypeMismatch;
-	}
-
-	// Generic property getter. Used for FName, FString, FText. 
-	template<typename T, typename PropT>
-	EPropertyBagResult GetPropertyValue(const FProperty* InProperty, EPropertyBagPropertyType InValueType, const void* Address, T& OutValue)
-	{
-		check(Address != nullptr);
-		check(InProperty != nullptr);
-
-		if (!InProperty->IsA<PropT>())
-		{
-			return EPropertyBagResult::TypeMismatch;
-		}
-
-		const PropT* Property = CastFieldChecked<PropT>(InProperty);
-		OutValue = Property->GetPropertyValue(Address);
-
-		return EPropertyBagResult::Success;
-	}
-
-	EPropertyBagResult GetPropertyValueAsEnum(const FProperty* InProperty, EPropertyBagPropertyType InValueType, const void* Address, const UEnum* RequestedEnum, uint8& OutValue)
-	{
-		check(Address != nullptr);
-		check(InProperty != nullptr);
-
-		if (InValueType != EPropertyBagPropertyType::Enum)
-		{
-			return EPropertyBagResult::TypeMismatch;
-		}
-
-		if (const FEnumProperty* EnumProperty = CastField<FEnumProperty>(InProperty))
-		{
-			const FNumericProperty* UnderlyingProperty = EnumProperty->GetUnderlyingProperty();
-			check(UnderlyingProperty);
-
-			if (RequestedEnum != EnumProperty->GetEnum())
-			{
-				return EPropertyBagResult::TypeMismatch;
-			}
-
-			OutValue = static_cast<uint8>(UnderlyingProperty->GetUnsignedIntPropertyValue(Address));
-			return EPropertyBagResult::Success;
-		}
-		else if (const FByteProperty* ByteProperty = CastField<FByteProperty>(InProperty))
-		{
-			if (RequestedEnum != ByteProperty->Enum)
-			{
-				return EPropertyBagResult::TypeMismatch;
-			}
-			OutValue = ByteProperty->GetPropertyValue(Address);
-			return EPropertyBagResult::Success;
-		}
-		else
-		{
-			return EPropertyBagResult::TypeMismatch;
-		}
-	}
-
-	EPropertyBagResult GetPropertyValueAsStruct(const FProperty* InProperty, EPropertyBagPropertyType InValueType, const void* Address, const UScriptStruct* RequestedStruct, uint8* OutValue)
-	{
-		check(Address != nullptr);
-		check(InProperty != nullptr);
-
-		if (InValueType != EPropertyBagPropertyType::Struct)
-		{
-			return EPropertyBagResult::TypeMismatch;
-		}
-
-		const FStructProperty* StructProperty = CastFieldChecked<FStructProperty>(InProperty);
-		check(StructProperty->Struct);
-		check(RequestedStruct);
-
-		if (CanCastTo(StructProperty->Struct, RequestedStruct) == false)
-		{
-			return EPropertyBagResult::TypeMismatch;
-		}
-
-		// We dont use the property here to avoid copying more than we need if we are 'casting' from derived to base
-		RequestedStruct->CopyScriptStruct(OutValue, Address, 1);
-
-		return EPropertyBagResult::Success;
-	}
-
-	EPropertyBagResult GetPropertyValueAsObject(const FProperty* InProperty, EPropertyBagPropertyType InValueType, const void* Address, const UClass* RequestedClass, UObject*& OutValue)
-	{
-		check(Address != nullptr);
-		check(InProperty != nullptr);
-
-		if (InValueType != EPropertyBagPropertyType::Object
-			&& InValueType != EPropertyBagPropertyType::SoftObject
-			&& InValueType != EPropertyBagPropertyType::Class
-			&& InValueType != EPropertyBagPropertyType::SoftClass)
-		{
-			return EPropertyBagResult::TypeMismatch;
-		}
-
-		const FObjectPropertyBase* ObjectProperty = CastFieldChecked<FObjectPropertyBase>(InProperty);
-		check(ObjectProperty->PropertyClass);
-
-		if (RequestedClass != nullptr && CanCastTo(ObjectProperty->PropertyClass, RequestedClass) == false)
-		{
-			return EPropertyBagResult::TypeMismatch;
-		}
-
-		OutValue = ObjectProperty->GetObjectPropertyValue(Address);
-
-		return EPropertyBagResult::Success;
-	}
-
-	EPropertyBagResult GetPropertyValueAsSoftPath(const FProperty* InProperty, EPropertyBagPropertyType InValueType, const void* Address, FSoftObjectPath& OutValue)
-	{
-		check(Address != nullptr);
-		check(InProperty != nullptr);
-
-		if (InValueType != EPropertyBagPropertyType::SoftObject
-			&& InValueType != EPropertyBagPropertyType::SoftClass)
-		{
-			return EPropertyBagResult::TypeMismatch;
-		}
-
-		const FSoftObjectProperty* SoftObjectProperty = CastFieldChecked<FSoftObjectProperty>(InProperty);
-		check(SoftObjectProperty->PropertyClass);
-
-		OutValue = SoftObjectProperty->GetPropertyValue(Address).ToSoftObjectPath();
-
-		return EPropertyBagResult::Success;
-	}
-
-	EPropertyBagResult GetValueBool(const FProperty* InProperty, EPropertyBagPropertyType InValueType, const void* Address, bool& OutValue)
-	{
-		int64 ReturnValue = 0;
-		const EPropertyBagResult Result = GetPropertyAsInt64(InProperty, InValueType, Address, ReturnValue);
-		if (Result == EPropertyBagResult::Success)
-		{
-			OutValue = ReturnValue != 0;
-		}
-		return Result;
-	}
-
-	EPropertyBagResult GetValueByte(const FProperty* InProperty, EPropertyBagPropertyType InValueType, const void* Address, uint8& OutValue)
-	{
-		uint64 ReturnValue = 0;
-		const EPropertyBagResult Result = GetPropertyAsUInt64(InProperty, InValueType, Address, ReturnValue);
-		if (Result == EPropertyBagResult::Success)
-		{
-			OutValue = static_cast<uint8>(ReturnValue);
-		}
-		return Result;
-	}
-
-	EPropertyBagResult GetValueInt32(const FProperty* InProperty, EPropertyBagPropertyType InValueType, const void* Address, int32& OutValue)
-	{
-		int64 ReturnValue = 0;
-		const EPropertyBagResult Result = GetPropertyAsInt64(InProperty, InValueType, Address, ReturnValue);
-		if (Result == EPropertyBagResult::Success)
-		{
-			OutValue = static_cast<int32>(ReturnValue);
-		}
-		return Result;
-	}
-
-	EPropertyBagResult GetValueUInt32(const FProperty* InProperty, EPropertyBagPropertyType InValueType, const void* Address, uint32& OutValue)
-	{
-		uint64 ReturnValue = 0;
-		const EPropertyBagResult Result = GetPropertyAsUInt64(InProperty, InValueType, Address, ReturnValue);
-		if (Result == EPropertyBagResult::Success)
-		{
-			OutValue = static_cast<uint32>(ReturnValue);
-		}
-		return Result;
-	}
-
-	EPropertyBagResult GetValueInt64(const FProperty* InProperty, EPropertyBagPropertyType InValueType, const void* Address, int64& OutValue)
-	{
-		return GetPropertyAsInt64(InProperty, InValueType, Address, OutValue);
-	}
-
-	EPropertyBagResult GetValueUInt64(const FProperty* InProperty, EPropertyBagPropertyType InValueType, const void* Address, uint64& OutValue)
-	{
-		return GetPropertyAsUInt64(InProperty, InValueType, Address, OutValue);
-	}
-
-	EPropertyBagResult GetValueFloat(const FProperty* InProperty, EPropertyBagPropertyType InValueType, const void* Address, float& OutValue)
-	{
-		double ReturnValue = 0;
-		const EPropertyBagResult Result = GetPropertyAsDouble(InProperty, InValueType, Address, ReturnValue);
-		if (Result == EPropertyBagResult::Success)
-		{
-			OutValue = static_cast<float>(ReturnValue);
-		}
-		return Result;
-	}
-
-	EPropertyBagResult GetValueDouble(const FProperty* InProperty, EPropertyBagPropertyType InValueType, const void* Address, double& OutValue)
-	{
-		return GetPropertyAsDouble(InProperty, InValueType, Address, OutValue);
-	}
-
-	EPropertyBagResult GetValueName(const FProperty* InProperty, EPropertyBagPropertyType InValueType, const void* Address, FName& OutValue)
-	{
-		return GetPropertyValue<FName, FNameProperty>(InProperty, InValueType, Address, OutValue);
-	}
-
-	EPropertyBagResult GetValueString(const FProperty* InProperty, EPropertyBagPropertyType InValueType, const void* Address, FString& OutValue)
-	{
-		return GetPropertyValue<FString, FStrProperty>(InProperty, InValueType, Address, OutValue);
-	}
-
-	EPropertyBagResult GetValueText(const FProperty* InProperty, EPropertyBagPropertyType InValueType, const void* Address, FText& OutValue)
-	{
-		return GetPropertyValue<FText, FTextProperty>(InProperty, InValueType, Address, OutValue);
-	}
-
-	EPropertyBagResult GetValueEnum(const FProperty* InProperty, EPropertyBagPropertyType InValueType, const void* Address, const UEnum* RequestedEnum, uint8& OutValue)
-	{
-		return GetPropertyValueAsEnum(InProperty, InValueType, Address, RequestedEnum, OutValue);
-	}
-
-	EPropertyBagResult GetValueStruct(const FProperty* InProperty, EPropertyBagPropertyType InValueType, const void* Address, const UScriptStruct* RequestedStruct, uint8* OutValue)
-	{
-		return GetPropertyValueAsStruct(InProperty, InValueType, Address, RequestedStruct, OutValue);
-	}
-
-	EPropertyBagResult GetValueObject(const FProperty* InProperty, EPropertyBagPropertyType InValueType, const void* Address, const UClass* RequestedClass, UObject*& OutValue)
-	{
-		return GetPropertyValueAsObject(InProperty, InValueType, Address, RequestedClass, OutValue);
-	}
-
-	EPropertyBagResult GetValueClass(const FProperty* InProperty, EPropertyBagPropertyType InValueType, const void* Address, const UClass* RequestedClass, UClass*& OutValue)
-	{
-		UObject* ReturnValue = nullptr;
-		const EPropertyBagResult Result = GetPropertyValueAsObject(InProperty, InValueType, Address, nullptr, ReturnValue);
-		if (Result != EPropertyBagResult::Success)
-		{
-			return Result;
-		}
-		UClass* Class = Cast<UClass>(ReturnValue);
-		if (Class == nullptr && ReturnValue != nullptr)
-		{
-			return EPropertyBagResult::TypeMismatch;
-		}
-		if (CanCastTo(Class, RequestedClass) == false)
-		{
-			return EPropertyBagResult::TypeMismatch;
-		}
-		OutValue = Class;
-		return Result;
-	}
-
-	EPropertyBagResult GetValueSoftPath(const FProperty* InProperty, EPropertyBagPropertyType InValueType, const void* Address, FSoftObjectPath& OutValue)
-	{
-		return GetPropertyValueAsSoftPath(InProperty, InValueType, Address, OutValue);
-	}
-
-	EPropertyBagResult GetVariableFromMismatchedValueType(const FProperty* InProperty, const FAnimNextParamType& InSrcType, const FAnimNextParamType& InDestType, const uint8* InAddress, uint8* OutResult)
-	{
-		check(InSrcType != InDestType);	// Function assumes that types are mismatched
-
-		switch (InDestType.GetValueType())
-		{
-		case EPropertyBagPropertyType::Bool:
-			return GetValueBool(InProperty, InSrcType.GetValueType(), InAddress, *reinterpret_cast<bool*>(OutResult));
-		case EPropertyBagPropertyType::Byte:
-			return GetValueByte(InProperty, InSrcType.GetValueType(), InAddress, *OutResult);
-		case EPropertyBagPropertyType::Int32:
-			return GetValueInt32(InProperty, InSrcType.GetValueType(), InAddress, *reinterpret_cast<int32*>(OutResult));
-		case EPropertyBagPropertyType::Int64:
-			return GetValueInt64(InProperty, InSrcType.GetValueType(), InAddress, *reinterpret_cast<int64*>(OutResult));
-		case EPropertyBagPropertyType::Float:
-			return GetValueFloat(InProperty, InSrcType.GetValueType(), InAddress, *reinterpret_cast<float*>(OutResult));
-		case EPropertyBagPropertyType::Double:
-			return GetValueDouble(InProperty, InSrcType.GetValueType(), InAddress, *reinterpret_cast<double*>(OutResult));
-		case EPropertyBagPropertyType::Name:
-			return GetValueName(InProperty, InSrcType.GetValueType(), InAddress, *reinterpret_cast<FName*>(OutResult));
-		case EPropertyBagPropertyType::String:
-			return GetValueString(InProperty, InSrcType.GetValueType(), InAddress, *reinterpret_cast<FString*>(OutResult));
-		case EPropertyBagPropertyType::Text:
-			return GetValueText(InProperty, InSrcType.GetValueType(), InAddress, *reinterpret_cast<FText*>(OutResult));
-		case EPropertyBagPropertyType::Enum:
-			return GetValueEnum(InProperty, InSrcType.GetValueType(), InAddress, CastChecked<UEnum>(InDestType.GetValueTypeObject()), *OutResult);
-		case EPropertyBagPropertyType::Struct:
-			return GetValueStruct(InProperty, InSrcType.GetValueType(), InAddress, CastChecked<UScriptStruct>(InDestType.GetValueTypeObject()), OutResult);
-		case EPropertyBagPropertyType::Object:
-			return GetValueObject(InProperty, InSrcType.GetValueType(), InAddress, CastChecked<UClass>(InDestType.GetValueTypeObject()), *reinterpret_cast<UObject**>(OutResult));
-		case EPropertyBagPropertyType::SoftObject:
-			return GetValueSoftPath(InProperty, InSrcType.GetValueType(), InAddress, *reinterpret_cast<FSoftObjectPath*>(OutResult));
-		case EPropertyBagPropertyType::Class:
-			return GetValueClass(InProperty, InSrcType.GetValueType(), InAddress, CastChecked<UClass>(InDestType.GetValueTypeObject()), *reinterpret_cast<UClass**>(OutResult));
-		case EPropertyBagPropertyType::SoftClass:
-			return GetValueSoftPath(InProperty, InSrcType.GetValueType(), InAddress, *reinterpret_cast<FSoftObjectPath*>(OutResult));
-		case EPropertyBagPropertyType::UInt32:
-			return GetValueUInt32(InProperty, InSrcType.GetValueType(), InAddress, *reinterpret_cast<uint32*>(OutResult));
-		case EPropertyBagPropertyType::UInt64:
-			return GetValueUInt64(InProperty, InSrcType.GetValueType(), InAddress, *reinterpret_cast<uint64*>(OutResult));
-		default:
-			return EPropertyBagResult::TypeMismatch;
-		}
-	}
-
-	EPropertyBagResult GetVariableFromMismatchedArrayType(const FProperty* InProperty, const FAnimNextParamType& InSrcType, const FAnimNextParamType& InDestType, const uint8* InAddress, uint8* OutResult)
-	{
-		const FArrayProperty* ArrayProperty = CastFieldChecked<FArrayProperty>(InProperty);
-		const FProperty* ElementProperty = ArrayProperty->Inner;
-		FAnimNextParamType SrcValueType(InSrcType.GetValueType(), FAnimNextParamType::EContainerType::None, InSrcType.GetValueTypeObject());
-		FAnimNextParamType DestValueType(InDestType.GetValueType(), FAnimNextParamType::EContainerType::None, InDestType.GetValueTypeObject());
-		check(SrcValueType != DestValueType);	// Function assumes that types are mismatched
-
-		const TScriptArray<FHeapAllocator>* SrcArray = reinterpret_cast<const TScriptArray<FHeapAllocator>*>(InAddress);
-		TScriptArray<FHeapAllocator>* DestArray = reinterpret_cast<TScriptArray<FHeapAllocator>*>(OutResult);
-
-		const int32 NumElements = SrcArray->Num();
-		const size_t SrcValueTypeSize = InSrcType.GetValueTypeSize();
-		const size_t DestValueTypeSize = InDestType.GetValueTypeSize();
-		const size_t DestValueTypeAlignment = InDestType.GetAlignment(); 
-
-		// Reallocate dest array
-		DestArray->SetNumUninitialized(NumElements, DestValueTypeSize, DestValueTypeAlignment);
-
-		// Perform per-element conversion
-		bool bSucceeded = true;
-		const uint8* SrcElement = static_cast<const uint8*>(SrcArray->GetData());
-		uint8* DestElement = static_cast<uint8*>(DestArray->GetData());
-		for (int32 Index = 0; Index < NumElements; ++Index)
-		{
-			bSucceeded &= (GetVariableFromMismatchedValueType(ElementProperty, SrcValueType, DestValueType, SrcElement, DestElement) == EPropertyBagResult::Success);
-			SrcElement += SrcValueTypeSize;
-			DestElement += DestValueTypeSize;
-		}
-
-		return bSucceeded ? EPropertyBagResult::Success : EPropertyBagResult::TypeMismatch;
-	}
-
-	EPropertyBagResult GetVariableFromMismatchedType(const FProperty* InProperty, const FAnimNextParamType& InSrcType, const FAnimNextParamType& InDestType, const uint8* InAddress, uint8* OutResult)
-	{
-		switch (InSrcType.GetContainerType())
-		{
-		case EPropertyBagContainerType::None:
-			if (InDestType.GetContainerType() == EPropertyBagContainerType::None)
-			{
-				return GetVariableFromMismatchedValueType(InProperty, InSrcType, InDestType, InAddress, OutResult);
-			}
-			return EPropertyBagResult::TypeMismatch;
-		case EPropertyBagContainerType::Array:
-			if (InDestType.GetContainerType() == EPropertyBagContainerType::Array)
-			{
-				return GetVariableFromMismatchedArrayType(InProperty, InSrcType, InDestType, InAddress, OutResult);
-			}
-			return EPropertyBagResult::TypeMismatch;
-		default:
-			return EPropertyBagResult::TypeMismatch;
-		}
-	}
-}
 
 FUAFInstanceVariableContainer::FUAFInstanceVariableContainer(const FUAFAssetInstance& InHostInstance, const UScriptStruct* InStruct, const TSharedPtr<const UE::UAF::FVariableOverridesCollection>& InOverrides, int32 InOverridesIndex)
 	: HostInstance(&InHostInstance)
@@ -424,8 +33,8 @@ FUAFInstanceVariableContainer::FUAFInstanceVariableContainer(const FUAFAssetInst
 	: HostInstance(&InHostInstance)
 {
 	AssetOrStructData.Set<FAssetType>(InAsset);
-	NumVariables = InAsset->GetVariableDefaults().GetNumPropertiesInBag();
-	VariablesContainer.Set<FInstancedPropertyBag>(InAsset->GetVariableDefaults());
+	NumVariables = InAsset->GetInternalVariableDefaults().GetNumPropertiesInBag();
+	VariablesContainer.Set<FInstancedPropertyBag>(InAsset->GetInternalVariableDefaults());
 
 	Overrides = InOverrides;
 	OverridesIndex = InOverridesIndex;
@@ -462,8 +71,51 @@ FUAFInstanceVariableContainer::FUAFInstanceVariableContainer(const FUAFAssetInst
 	
 }
 
+FUAFInstanceVariableContainer::FUAFInstanceVariableContainer(const FUAFAssetInstance& InHostInstance, const UObject* InAsset, const TSharedPtr<const UE::UAF::FVariableOverridesCollection>& InOverrides, int32 InOverridesIndex)
+	: HostInstance(&InHostInstance)
+{
+	// @TODO: Possibly remove the above ctors, just move the body into here.
+	if (const UUAFRigVMAsset* AsAsset = Cast<const UUAFRigVMAsset>(InAsset))
+	{
+		AssetOrStructData.Set<FAssetType>(AsAsset);
+		NumVariables = AsAsset->GetInternalVariableDefaults().GetNumPropertiesInBag();
+		VariablesContainer.Set<FInstancedPropertyBag>(AsAsset->GetInternalVariableDefaults());
+	}
+	else if (const UScriptStruct* AsStruct = Cast<const UScriptStruct>(InAsset))
+	{
+		AssetOrStructData.Set<FStructType>(AsStruct);
+		StructDataCache = UE::UAF::FStructDataCache::GetStructInfo(AsStruct);
+		NumVariables = StructDataCache->GetProperties().Num();
+		VariablesContainer.Set<FInstancedStruct>(FInstancedStruct());
+		VariablesContainer.Get<FInstancedStruct>().InitializeAs(AsStruct);
+	}
+	else if (const IRigVMRuntimeAssetInterface* AsRigVMAsset = Cast<const IRigVMRuntimeAssetInterface>(InAsset))
+	{
+		TArray<FRigVMExternalVariable> ExternalVariables = const_cast<IRigVMRuntimeAssetInterface*>(AsRigVMAsset)->GetExternalVariables();
+		FInstancedPropertyBag DefaultProperties;
+		for (const FRigVMExternalVariable& Variable : ExternalVariables)
+		{
+			DefaultProperties.AddProperty(Variable.GetName(), Variable.GetProperty());
+			DefaultProperties.SetValue(Variable.GetName(), Variable.GetProperty(), AsRigVMAsset->GetVariablesMemory());
+		}
+		NumVariables = DefaultProperties.GetNumPropertiesInBag();
+		VariablesContainer.Set<FInstancedPropertyBag>(MoveTemp(DefaultProperties));
 
-EPropertyBagResult FUAFInstanceVariableContainer::GetVariable(int32 InVariableIndex, const FAnimNextParamType& InType, TArrayView<uint8> OutResult) const
+		TScriptInterface<const IRigVMRuntimeAssetInterface> Interface = InAsset;
+		AssetOrStructData.Set<FRigVMAssetType>(Interface);
+	}
+	else
+	{
+		// Null or unsupported source — leave fields default-constructed (NumVariables == 0).
+		return;
+	}
+
+	Overrides = InOverrides;
+	OverridesIndex = InOverridesIndex;
+	ResolveOverrides();
+}
+
+EPropertyBagResult FUAFInstanceVariableContainer::GetVariable(int32 InVariableIndex, const FAnimNextParamType& InType, TArrayView<uint8> OutResult, const FProperty* InDestProperty) const
 {
 	using namespace UE::UAF;
 
@@ -517,7 +169,7 @@ EPropertyBagResult FUAFInstanceVariableContainer::GetVariable(int32 InVariableIn
 
 	if (FoundType != InType)
 	{
-		return Private::GetVariableFromMismatchedType(Property, FoundType, InType, Memory, OutResult.GetData());
+		return Private::GetVariableFromMismatchedType(Property, FoundType, InType, Memory, OutResult.GetData(), InDestProperty);
 	}
 
 	if (const FBoolProperty* BoolProperty = CastField<FBoolProperty>(Property))
@@ -680,8 +332,63 @@ FName FUAFInstanceVariableContainer::GetFName() const
 	return NAME_None;
 }
 
+const UObject* FUAFInstanceVariableContainer::GetSourceObject() const
+{
+	switch (AssetOrStructData.GetIndex())
+	{
+	case FAssetOrStructType::IndexOfType<FAssetType>():
+		return AssetOrStructData.Get<FAssetType>();
+	case FAssetOrStructType::IndexOfType<FRigVMAssetType>():
+		return AssetOrStructData.Get<FRigVMAssetType>().GetObject();
+	case FAssetOrStructType::IndexOfType<FStructType>():
+		return AssetOrStructData.Get<FStructType>();
+	default:
+		return nullptr;
+	}
+}
+
+int32 FUAFInstanceVariableContainer::FindVariableIndex(FName InName) const
+{
+	switch (VariablesContainer.GetIndex())
+	{
+	case FVariablesContainerType::IndexOfType<FInstancedPropertyBag>():
+		{
+			const FInstancedPropertyBag& Variables = VariablesContainer.Get<FInstancedPropertyBag>();
+			if (const UPropertyBag* PropertyBag = Variables.GetPropertyBagStruct())
+			{
+				TConstArrayView<FPropertyBagPropertyDesc> Descs = PropertyBag->GetPropertyDescs();
+				for (int32 DescIndex = 0; DescIndex < Descs.Num(); ++DescIndex)
+				{
+					if (Descs[DescIndex].Name == InName)
+					{
+						return DescIndex;
+					}
+				}
+			}
+			break;
+		}
+	case FVariablesContainerType::IndexOfType<FInstancedStruct>():
+		{
+			TConstArrayView<UE::UAF::FStructDataCache::FPropertyInfo> Properties = StructDataCache->GetProperties();
+			for (int32 PropertyIndex = 0; PropertyIndex < Properties.Num(); ++PropertyIndex)
+			{
+				if (Properties[PropertyIndex].Property->GetFName() == InName)
+				{
+					return PropertyIndex;
+				}
+			}
+			break;
+		}
+	default:
+		break;
+	}
+	return INDEX_NONE;
+}
+
 EPropertyBagResult FUAFInstanceVariableContainer::SetVariable(int32 InVariableIndex, const FAnimNextParamType& InType, TConstArrayView<uint8> InNewValue)
 {
+	// @TODO: Take an optional property describing InNewValue, so mismatched writes needn't look one up from InType. Typed callers
+	// could pass one cached per type, and the untyped ones (notify, StateTree task, Blueprint) already hold one.
 	using namespace UE::UAF;
 
 	const bool bHasOverrides = ResolvedOverrides.Num() > 0;
@@ -731,9 +438,10 @@ EPropertyBagResult FUAFInstanceVariableContainer::SetVariable(int32 InVariableIn
 		break;
 	}
 	
-	if (FoundType != InType)
+	// Enum storage and payload widths can differ, so enums always go through the converter.
+	if (FoundType != InType || InType.GetValueType() == EPropertyBagPropertyType::Enum)
 	{
-		return Private::GetVariableFromMismatchedType(Property, FoundType, InType, InNewValue.GetData(), Memory);
+		return Private::CopyVariableToProperty(InType, InNewValue, Property, Memory);
 	}
 
 	if (const FBoolProperty* BoolProperty = CastField<FBoolProperty>(Property))
@@ -901,13 +609,18 @@ void FUAFInstanceVariableContainer::ResolveOverrides()
 	case FAssetOrStructType::IndexOfType<FAssetType>():
 		{
 			const UUAFRigVMAsset* Asset = AssetOrStructData.Get<FAssetType>();
-			const FInstancedPropertyBag& PropertyBag = Asset->GetVariableDefaults();
+			const FInstancedPropertyBag& PropertyBag = Asset->GetInternalVariableDefaults();
 			checkf(Asset == PinnedOverrides->Collection[OverridesIndex].AssetOrStructData.Get<FAssetType>(), TEXT("Variable overrides asset does not match"));
 			TConstArrayView<FVariableOverrides::FOverride> OverridesView = PinnedOverrides->Collection[OverridesIndex].Overrides;
 			const int32 NumOverrides = OverridesView.Num();
 			for (int32 OverrideIndex = 0; OverrideIndex < NumOverrides; ++OverrideIndex)
 			{
 				const FVariableOverrides::FOverride& Override = OverridesView[OverrideIndex];
+				if (IsExternallyAccessible(Asset->GetVariableScope(Override.Name)))
+				{
+					UE_LOGF(LogAnimation, Error, "Variable '%ls' cannot be overridden per instance; only Internal/Local storage accepts overrides.", *Override.Name.ToString());
+					continue;
+				}
 				const FPropertyBagPropertyDesc* Desc = PropertyBag.FindPropertyDescByName(Override.Name);
 				if (Desc == nullptr)
 				{
@@ -1010,12 +723,24 @@ void FUAFInstanceVariableContainer::Migrate()
 	case FAssetOrStructType::IndexOfType<FAssetType>():
 		{
 			FInstancedPropertyBag& PropertyBag = VariablesContainer.Get<FInstancedPropertyBag>();
-			PropertyBag.MigrateToNewBagInstance(AssetOrStructData.Get<FAssetType>()->GetVariableDefaults());
+			PropertyBag.MigrateToNewBagInstance(AssetOrStructData.Get<FAssetType>()->GetInternalVariableDefaults());
 			NumVariables = PropertyBag.GetNumPropertiesInBag();
 			break;
 		}
 	case FAssetOrStructType::IndexOfType<FStructType>():
 		{
+			const UScriptStruct* CurrentStruct = AssetOrStructData.Get<FStructType>();
+			if (!CurrentStruct || !CurrentStruct->IsA<UUserDefinedStruct>())
+			{
+				break;
+			}
+
+			// Reset to defaults — user-set values are dropped on UDS recompile.
+			FInstancedStruct& InstancedStruct = VariablesContainer.Get<FInstancedStruct>();
+			InstancedStruct.InitializeAs(CurrentStruct);
+
+			StructDataCache = UE::UAF::FStructDataCache::GetStructInfo(CurrentStruct);
+			NumVariables = StructDataCache->GetProperties().Num();
 			break;
 		}
 	case FAssetOrStructType::IndexOfType<FRigVMAssetType>():
@@ -1023,13 +748,18 @@ void FUAFInstanceVariableContainer::Migrate()
 			FInstancedPropertyBag& PropertyBag = VariablesContainer.Get<FInstancedPropertyBag>();
 
 			const FRigVMAssetType& RigVMAsset = AssetOrStructData.Get<FRigVMAssetType>();
-			TArray<FRigVMExternalVariable> ExternalVariables = const_cast<IRigVMRuntimeAssetInterface*>(RigVMAsset.GetInterface())->GetExternalVariables();
-			for (const FRigVMExternalVariable& ExternalVariable : ExternalVariables)
+			const IRigVMRuntimeAssetInterface* Asset = RigVMAsset.GetInterface();
+			TArray<FRigVMExternalVariable> ExternalVariables = const_cast<IRigVMRuntimeAssetInterface*>(Asset)->GetExternalVariables();
+
+			// Migrate via GUID — renames carry values, incompatible types reset, new vars keep defaults.
+			FInstancedPropertyBag NewBag;
+			for (const FRigVMExternalVariable& Variable : ExternalVariables)
 			{
-				PropertyBag.AddProperty(ExternalVariable.GetName(), ExternalVariable.GetProperty());
+				NewBag.AddProperty(Variable.GetName(), Variable.GetProperty());
+				NewBag.SetValue(Variable.GetName(), Variable.GetProperty(), Asset->GetVariablesMemory());
 			}
 
-			
+			PropertyBag.MigrateToNewBagInstance(NewBag);
 			NumVariables = PropertyBag.GetNumPropertiesInBag();
 			break;
 		}
@@ -1072,8 +802,18 @@ void FUAFInstanceVariableContainer::GetRigVMMemoryForVariables(TConstArrayView<F
 					const FPropertyBagPropertyDesc& Desc = Descs[VariableIndex];
 					const FRigVMExternalVariableDef& Def = InVariableDefs[VariableIndex];
 
-					if (!ensure(Desc.CachedProperty->GetClass() == Def.GetProperty()->GetClass()))
+					// Verify the container slot matches the VM's external def by name and type. A skew
+					// otherwise binds the wrong variable's memory or crashes in VM init. In the editor
+					// a skew is transient: assets bind before their in-session compiles run, then
+					// rebind once compiled. A cooked build bakes the layouts together, so a skew is
+					// corrupt data.
+					const bool bSlotMatches = Desc.CachedProperty->GetClass() == Def.GetProperty()->GetClass() && Desc.Name == Def.GetName();
+#if !WITH_EDITOR
+					ensure(bSlotMatches);
+#endif
+					if (!bSlotMatches)
 					{
+						UE_LOGF(LogRigVM, Warning, "FUAFInstanceVariableContainer::GetRigVMMemoryForVariables: external def '%ls' does not match container variable '%ls' at index %d (name/type skew) - aborting external binding.", *Def.GetName().ToString(), *Desc.Name.ToString(), VariableIndex);
 						OutRuntimeData.Empty();
 						return;
 					}
@@ -1098,8 +838,13 @@ void FUAFInstanceVariableContainer::GetRigVMMemoryForVariables(TConstArrayView<F
 				{
 					const FStructDataCache::FPropertyInfo& Property = Properties[VariableIndex];
 					const FRigVMExternalVariableDef& Def = InVariableDefs[VariableIndex];
-					if (!ensure(Property.Property->GetClass() == Def.GetProperty()->GetClass()))
+					const bool bSlotMatches = Property.Property->GetClass() == Def.GetProperty()->GetClass() && Property.Property->GetFName() == Def.GetName();
+#if !WITH_EDITOR
+					ensure(bSlotMatches);
+#endif
+					if (!bSlotMatches)
 					{
+						UE_LOGF(LogRigVM, Warning, "FUAFInstanceVariableContainer::GetRigVMMemoryForVariables: external def '%ls' does not match container struct property '%ls' at index %d (name/type skew) - aborting external binding.", *Def.GetName().ToString(), *Property.Property->GetFName().ToString(), VariableIndex);
 						OutRuntimeData.Empty();
 						return;
 					}

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 	PhysicsReplication.cpp: Code for keeping replicated physics objects in sync with the server based on replicated server state data.
@@ -20,6 +21,7 @@
 #include "Chaos/DebugDrawQueue.h"
 #include "Chaos/Particles.h"
 #include "Chaos/Island/IslandManager.h"
+#include "Chaos/ClusterUnionManager.h"
 #include "RewindData.h"
 
 
@@ -303,6 +305,14 @@ namespace PhysicsReplicationCVars
 		static FAutoConsoleVariableRef CVarTeleportDetectionVelocityMultiplier(TEXT("np2.PredictiveInterpolation.TeleportDetection.VelocityMultiplier"), TeleportDetectionVelocityMultiplier, TEXT("Multiplier to add leniency when checking if the previous or current velocity could cover the positional offset between previous and current target state. Higher value results in more lenient velocity comparison, i.e. less risk of triggering a hard snap when a teleport has not happened but also less likely to catch a teleport for objects that move while being teleported. Values under 1.0 are not recommended."));
 	}
 
+	int32 TeleportSequenceEnabled = 1;
+	static FAutoConsoleVariableRef CVarTeleportSequenceEnabled(TEXT("np2.PhysicsReplication.Teleport.Enabled"), TeleportSequenceEnabled, TEXT("If 1, apply explicit teleport-sequence signals from FRigidBodyState. If 0, ignore the seq and fall back to the legacy heuristic. Wire bits still ship regardless."));
+
+#if !UE_BUILD_SHIPPING
+	int32 LogTeleportSequence = 0;
+	static FAutoConsoleVariableRef CVarLogTeleportSequence(TEXT("np2.PhysicsReplication.Teleport.LogVerbose"), LogTeleportSequence, TEXT("Log teleport-sequence advances and resim-window stamping in UpdateAsyncTarget."));
+#endif
+
 }
 
 namespace Chaos
@@ -456,10 +466,32 @@ void FPhysicsReplication::OnTick(float DeltaSeconds, TMap<TWeakObjectPtr<UPrimit
 	{
 		if (UWorld* World = GetOwningWorld())
 		{
-			if (APlayerController* PlayerController = World->GetFirstPlayerController())
+			// When multiple PlayerControllers coexist (e.g. a spectator controller alongside a
+			// gameplay controller), each is calibrated independently at different times. Pick the
+			// one whose offset was most recently assigned so we always use the freshest mapping.
+			APlayerController* BestController = nullptr;
+			double BestTime = -1.0;
+			for (FConstPlayerControllerIterator It = World->GetPlayerControllerIterator(); It; ++It)
 			{
-				NetworkPhysicsTickOffsetAssigned = PlayerController->GetNetworkPhysicsTickOffsetAssigned();
-				NetworkPhysicsTickOffset = PlayerController->GetNetworkPhysicsTickOffset();
+				APlayerController* PC = It->Get();
+				if (IsValid(PC) && PC->GetNetworkPhysicsTickOffsetAssigned())
+				{
+					const double AssignedTime = PC->GetNetworkPhysicsTickOffsetLastAssignedTime();
+					if (AssignedTime > BestTime)
+					{
+						BestTime = AssignedTime;
+						BestController = PC;
+					}
+				}
+			}
+			if (BestController == nullptr)
+			{
+				BestController = World->GetFirstPlayerController();
+			}
+			if (BestController != nullptr)
+			{
+				NetworkPhysicsTickOffsetAssigned = BestController->GetNetworkPhysicsTickOffsetAssigned();
+				NetworkPhysicsTickOffset = BestController->GetNetworkPhysicsTickOffset();
 			}
 		}
 	}
@@ -1380,6 +1412,7 @@ void FPhysicsReplicationAsync::RemoveObjectFromReplication(Chaos::FConstPhysicsO
 
 	// Remove from Object-Target map
 	ObjectToTarget.Remove(PhysicsObject);
+	ObjectToLastTeleportSeq.Remove(PhysicsObject);
 
 	// Remove cached replicated ParticleID
 	Chaos::FReadPhysicsObjectInterface_Internal Interface = Chaos::FPhysicsObjectInternalInterface::GetRead();
@@ -1518,6 +1551,78 @@ void FPhysicsReplicationAsync::UpdateAsyncTarget(const FPhysicsRepAsyncInputData
 		Target->AccumulatedSleepSeconds = 0.0f;
 		Target->SimDecayTimeScale = 1.0f;
 
+		// Teleport sequence dispatch. Any change in the 3-bit seq value means the server bumped at least once since last observation.
+		// Last-seen seq is stored in ObjectToLastTeleportSeq (persists across Target lifecycle, which is per-tick in Resim).
+		// First observation must baseline the entry without flagging a teleport, otherwise a late-joining client (or
+		// relevancy re-subscribe) whose first packet carries any non-zero seq would interpret it as a teleport against
+		// a default-constructed zero.
+		bool bTeleportFound = false;
+		if (PhysicsReplicationCVars::TeleportSequenceEnabled != 0)
+		{
+			const uint8 IncomingSeq = Input.TargetState.TeleportSeq;
+			const bool bFirstObservation = !ObjectToLastTeleportSeq.Contains(Input.PhysicsObject);
+			uint8& LastSeq = ObjectToLastTeleportSeq.FindOrAdd(Input.PhysicsObject);
+			bTeleportFound = !bFirstObservation && (IncomingSeq != LastSeq);
+
+			if (bTeleportFound)
+			{
+#if !UE_BUILD_SHIPPING
+				if (PhysicsReplicationCVars::LogTeleportSequence != 0)
+				{
+					UE_LOG(LogPhysics, Log, TEXT("[TeleportSeq] advance %u -> %u on ServerFrame=%d RepMode=%d"),
+						LastSeq, IncomingSeq, Input.ServerFrame, (int32)Input.RepMode);
+				}
+#endif
+
+				// Stamp the particle (and any cluster-union children) so AccumulateErrorIfNecessary skips error
+				// accumulation if a resim window ever covers this teleport frame. Don't create RewindData here.
+				if (Chaos::FRewindData* RewindData = RigidsSolver ? RigidsSolver->GetRewindData() : nullptr)
+				{
+					const int32 LocalFrameOfTeleport = Input.ServerFrame - NetworkPhysicsTickOffset;
+
+					Chaos::FReadPhysicsObjectInterface_Internal Interface = Chaos::FPhysicsObjectInternalInterface::GetRead();
+					if (Chaos::FGeometryParticleHandle* Handle = Interface.GetParticle(Input.PhysicsObject))
+					{
+						RewindData->StampTeleportLocalFrame(*Handle, LocalFrameOfTeleport);
+
+						if (Chaos::FPBDRigidParticleHandle* RigidParent = Handle->CastToRigidParticle())
+						{
+							if (auto* Evolution = RigidsSolver->GetEvolution())
+							{
+								Chaos::FClusterUnionManager& ClusterUnionManager = Evolution->GetRigidClustering().GetClusterUnionManager();
+								if (const Chaos::FClusterUnion* Union = ClusterUnionManager.FindClusterUnionFromParticle(RigidParent))
+								{
+									for (Chaos::FPBDRigidParticleHandle* Child : Union->GeometryChildParticles)
+									{
+										if (Child)
+										{
+											RewindData->StampTeleportLocalFrame(*Child, LocalFrameOfTeleport);
+										}
+									}
+								}
+							}
+						}
+
+#if !UE_BUILD_SHIPPING
+						if (PhysicsReplicationCVars::LogTeleportSequence != 0)
+						{
+							UE_LOG(LogPhysics, Log, TEXT("[TeleportSeq] stamped TeleportLocalFrame=%d"), LocalFrameOfTeleport);
+						}
+#endif
+					}
+				}
+
+				if (Input.RepMode == EPhysicsReplicationMode::PredictiveInterpolation)
+				{
+					// Force a hard snap via the existing AccumulatedErrorSeconds threshold. The snap target is
+					// Target->PrevPosTarget which is assigned below the legacy heuristic and read by ApplyTargetStatesAsync.
+					Target->AccumulatedErrorSeconds = PhysicsReplicationCVars::PredictiveInterpolationCVars::ErrorAccumulationSeconds + 1.0f;
+				}
+			}
+
+			LastSeq = IncomingSeq;
+		}
+
 		// Update waiting state
 		Target->UpdateWaiting(Input.ServerFrame);
 
@@ -1526,8 +1631,8 @@ void FPhysicsReplicationAsync::UpdateAsyncTarget(const FPhysicsRepAsyncInputData
 		Target->PrevTickCountCached = PrevTickCount;
 		Target->bPrevAllowTargetAlteringCached = bPrevAllowTargetAltering;
 
-		// Teleport detection, we don't have specific data that tells us a teleport has happened on the server, so try to detect it by examining the previous and next state
-		if (PhysicsReplicationCVars::PredictiveInterpolationCVars::TeleportDetectionEnabled == 1 && !bFirstTarget && SendInterval > 0 && RigidsSolver->IsUsingFixedDt())
+		// Heuristic teleport detection. Skip if the explicit seq dispatch already handled this receive.
+		if (!bTeleportFound && PhysicsReplicationCVars::PredictiveInterpolationCVars::TeleportDetectionEnabled == 1 && !bFirstTarget && SendInterval > 0 && RigidsSolver->IsUsingFixedDt())
 		{
 			const FVector PosOffset = (Input.TargetState.Position - Target->PrevPosTarget);
 			if (PosOffset.SizeSquared() > (PhysicsReplicationCVars::PredictiveInterpolationCVars::TeleportDetectionMinDistance * PhysicsReplicationCVars::PredictiveInterpolationCVars::TeleportDetectionMinDistance))
@@ -1632,6 +1737,7 @@ void FPhysicsReplicationAsync::ApplyTargetStatesAsync(const float DeltaSeconds)
 		FGeometryParticleHandle* Handle = Interface.GetParticle(POHandle);
 		if (!Handle)
 		{
+			ObjectToLastTeleportSeq.Remove(POHandle);
 			RemoveTargetHelper(Itr, nullptr);
 			continue;
 		}
@@ -1639,6 +1745,7 @@ void FPhysicsReplicationAsync::ApplyTargetStatesAsync(const float DeltaSeconds)
 		FPBDRigidParticleHandle* RigidHandle = Handle->CastToRigidParticle();
 		if (!RigidHandle)
 		{
+			ObjectToLastTeleportSeq.Remove(POHandle);
 			RemoveTargetHelper(Itr, Handle);
 			continue;
 		}

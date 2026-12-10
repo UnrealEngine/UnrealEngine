@@ -1,9 +1,12 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "RigUnit_OverrideVariables.h"
 
 #include "RigVMTrait_OverrideVariables.h"
 #include "VariableOverridesCollection.h"
+#include "Variables/StructDataCache.h"
+#include "Variables/UAFNativeInputVariables.h"
 
 #if WITH_EDITOR
 #include "ContentBrowserModule.h"
@@ -112,7 +115,7 @@ TArray<FRigVMUserWorkflow> FRigUnit_OverrideVariables::GetSupportedWorkflows(con
 								FRigVMTrait_OverrideVariablesForAsset Trait;
 								Trait.Asset = Asset;
 
-								const FInstancedPropertyBag& VariableDefaults = Asset->GetVariableDefaults();
+								const FInstancedPropertyBag& VariableDefaults = Asset->GetInternalVariableDefaults();
 								if (const UPropertyBag* PropertyBag = VariableDefaults.GetPropertyBagStruct())
 								{
 									const void* ContainerPtr = VariableDefaults.GetValue().GetMemory();
@@ -170,11 +173,12 @@ TArray<FRigVMUserWorkflow> FRigUnit_OverrideVariables::GetSupportedWorkflows(con
 								FRigVMTrait_OverrideVariablesForStruct Trait;
 								Trait.Struct = InStruct;
 
+								// Input members are set from outside UAF and cannot be overridden, like asset Inputs
 								FInstancedStruct Instance(InStruct);
 								const void* ContainerPtr = Instance.GetMemory();
-								for (TFieldIterator<FProperty> It(InStruct); It; ++It)
+								for (const UE::UAF::FStructDataCache::FPropertyInfo& PropertyInfo : UE::UAF::FStructDataCache::GetStructInfo(InStruct)->GetProperties())
 								{
-									const FProperty* Property = *It;
+									const FProperty* Property = PropertyInfo.Property;
 									const void* ValuePtr = Property->ContainerPtrToValuePtr<void>(ContainerPtr);
 									FString PropertyDefaultValue;
 									Property->ExportText_Direct(PropertyDefaultValue, ValuePtr, ValuePtr, nullptr, PPF_None);
@@ -192,6 +196,12 @@ TArray<FRigVMUserWorkflow> FRigUnit_OverrideVariables::GetSupportedWorkflows(con
 								virtual bool IsStructAllowed(const FStructViewerInitializationOptions& InInitOptions, const UScriptStruct* InStruct, TSharedRef<FStructViewerFilterFuncs> InFilterFuncs) override
 								{
 									if (InStruct->IsA<UUserDefinedStruct>())
+									{
+										return false;
+									}
+
+									// Input structs are set from outside UAF and hold no per-instance values to override
+									if (UE::UAF::IsNativeInputVariablesStruct(InStruct))
 									{
 										return false;
 									}

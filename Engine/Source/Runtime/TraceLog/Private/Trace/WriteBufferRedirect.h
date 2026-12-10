@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -7,6 +8,7 @@
 #if TRACE_PRIVATE_MINIMAL_ENABLED
 
 // HEADER_UNIT_SKIP - Internal
+#include "Math/NumericLimits.h"
 #include "Trace/Trace.h"
 #include "Trace/Detail/Writer.inl"
 #include "Trace/Detail/Transport.h"

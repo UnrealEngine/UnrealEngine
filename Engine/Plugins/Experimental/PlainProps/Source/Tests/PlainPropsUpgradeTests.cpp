@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #if WITH_TESTS
 #include "PlainPropsCtti.h"
@@ -14,6 +15,7 @@
 #include "PlainPropsBuild.h"
 #include "PlainPropsBuildSchema.h"
 #include "PlainPropsLoad.h"
+#include "PlainPropsMount.h"
 #include "PlainPropsRead.h"
 #include "PlainPropsSave.h"
 #include "PlainPropsUpgrade.h"
@@ -49,7 +51,10 @@ struct FRuntimeIds
 {
 	static FNameId				IndexName(FAnsiStringView Name)		{ return GIds.MakeName(Name); }
 	static FMemberId			IndexMember(FAnsiStringView Name)	{ return GIds.NameMember(Name); }
+	static FMemberId			IndexNumeral(uint16 Numeral)		{ return GIds.IndexMemberNumeral(Numeral); }
+	static FNumeralSequence		IndexNumerals(uint32 N)				{ return GIds.IndexMemberNumerals(N); }
 	static FConcreteTypenameId	IndexTypename(FAnsiStringView Name)	{ return GIds.NameType(Name); }
+	static FConcreteTypenameId	IndexDecimal(uint64 Parameter)		{ return GIds.IndexTypenameDecimal(Parameter); }
 	static FFlatScopeId			IndexScope(FAnsiStringView Name)	{ return GIds.NameScope(Name); }
 	static FEnumId				IndexEnum(FType Type)				{ return GIds.IndexEnum(Type); }
 	static FStructId			IndexStruct(FType Type)				{ return GIds.IndexStruct(Type); }
@@ -112,11 +117,14 @@ FAnsiStringView	ToStr(EMismatch Mismatch)
 {
 	switch (Mismatch)
 	{
-	case EMismatch::Inners:		return "inners of";
-	case EMismatch::Type:		return "type of";
-	case EMismatch::Duplicate:	return "duplicated";
-	case EMismatch::Surplus:	return "surplus";
-	case EMismatch::Missing:	return "missing";
+	case EMismatch::No:				return "no";
+	case EMismatch::Inners:			return "inners of";
+	case EMismatch::Remains:		return "remains of";
+	case EMismatch::Type:			return "type of";
+	case EMismatch::Duplicate:		return "duplicated";
+	case EMismatch::Surplus:		return "surplus";
+	case EMismatch::Unlisted:		return "unlisted";
+	case EMismatch::Missing:		return "missing";
 	}
 	return "UNKNOWN MISMATCH";
 }
@@ -147,18 +155,21 @@ static void CheckMismatches(TConstArrayView<FUpgradedInstance> Instances, FDebug
 
 			if (Msg.Len())
 			{
-				Msg << ", ";
+				Msg << ",\n  the ";
 			}
 			
-			Msg << ToStr(Mismatch) << " '" << Debug.Print(Instance.Type, Name) << "' " ;
+			Msg << ToStr(Mismatch) << " '" << Debug.Print(Instance.Type, Name);
 			if (const FLooseType* Expected = Missing.Find(Name))
 			{
-				Msg << "from " << Debug.Print(*Expected) << " to ";
+				Msg << "' from '" << Debug.Print(Member.GetType()) << "' to '" << Debug.Print(*Expected) << "'";
 			}
-			Msg << Debug.Print(Member.GetType());
+			else
+			{
+				Msg << "' (" << Debug.Print(Member.GetType()) << ")";
+			}
 		}
 
-		UE_LOGFMT(LogPlainPropsUpgradeTests, Fatal, "Missing upgrade(s) in '{Struct}' that transforms {Msg}", Debug.Print(Instance.Type), Msg);
+		UE_LOGFMT(LogPlainPropsUpgradeTests, Fatal, "Missing upgrade(s) in '{Struct}' that transforms the {Msg}", Debug.Print(Instance.Type), Msg);
 	}
 }
 
@@ -225,23 +236,24 @@ public:
 	{
 		using T = std::remove_reference_t<InT>;
 		FDualStructId Id = IndexStructDualId<FRuntimeIds, TTypename<T>>();
-		BindObsolete<T>(Id);
+		if (!GDeltaDeclarations.Find(Id))
+		{
+			Bind<T>();
+		}
 		Roots.Emplace(FDeclId(Id), SaveStructDelta(&Object, FBaseline(&Default), Id, {{GSchemas, GCustoms}, {Scratch}}));
+	}
+
+	// Temporarily bind obsolete type during saving
+	template<typename ObsoleteT>
+	void Bind()
+	{
+		Obsoletes.Emplace(new TTempBinding<ObsoleteT>);
 	}
 
 	TArray64<uint8>				Write() const { return FBatchWriterBase::Write(GDeltaDeclarations); }
 
 private:
 	TArray<FTempBindingPtr>		Obsoletes;
-
-	template<typename T>
-	void BindObsolete(FDualStructId Id)
-	{
-		if (!GDeltaDeclarations.Find(Id))
-		{
-			Obsoletes.Emplace(new TTempBinding<T>);
-		}
-	}
 };
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
@@ -336,7 +348,7 @@ public:
 	template<class T>
 	T Load(int32 Idx) const
 	{
-		T Out;
+		T Out = {};
 		LoadStruct(&Out, Roots[Idx].Values, Roots[Idx].Schema.Id, *Plans);
 		return MoveTemp(Out);
 	}
@@ -465,6 +477,25 @@ TArray<OutType> MakeArray(const InType& Items)
 	return Out;
 }
 
+
+////////////////////////////////////////////////////////////////////////////////////////////////
+
+template<class T>
+struct TScopedStructUpgradeBinding 
+{
+	explicit TScopedStructUpgradeBinding(FHistory& Hist) : History(Hist)
+	{
+		Record(static_cast<TChroniclesOf<T>>(FChronicles(/* out */ History, Binding.DeclId)));
+	}
+	
+	~TScopedStructUpgradeBinding()
+	{
+		EraseChroniclesOf(History, Binding.DeclId);
+	}
+	FHistory&									History;
+	TScopedStructBinding<T, FDefaultRuntime>	Binding;
+};
+
 ////////////////////////////////////////////////////////////////////////////////////////////////
 ////////////////////////////////////////////////////////////////////////////////////////////////
 ////////////////////////////////////////////////////////////////////////////////////////////////
@@ -569,7 +600,7 @@ void Record(TChroniclesOf<FBasic> Out)
 		
 		// Partial declaration of the members / enumerators that will be accessed
 		// Note a chronicle might need multiple declarations for a type if it changed during chronicle
-		FEnumFlagNames AB = Out.NameFlags({"PlainProps::Upgrade::Test", "EFlag"}, {"A", "B"});
+		FEnumeratorList AB = Out.ListFlags(FTypename{"PlainProps::Upgrade::Test", "EFlag"}, "A", "B");
 
 		// Executed last if only FlagA or FlagB was sparsely saved
 		Out.Add({~"FlagA"_B1, ~"FlagB"_B1}, {"Flags"_Enum(AB)}, [](FIns In, FOuts Out, FContext)
@@ -587,7 +618,7 @@ void Record(TChroniclesOf<FBasic> Out)
 		// Partial declaration of the members / enumerators that will be accessed
 		// Note a chronicle might need multiple declarations for a type if it changed during chronicle
 		
-		FStructMemberNames XY = Out.NameMembers({"PlainProps::Upgrade::Test", "FPoint"}, {"X"_F32, "Y"_F32});
+		FMemberList XY = Out.ListMembers(FTypename{"PlainProps::Upgrade::Test", "FPoint"}, "X"_F32, "Y"_F32);
 		Out.Add({ ~"PointX"_F32, ~"PointY"_F32 }, { "Point"_Struct(XY) }, [](FIns In, FOuts Out, FContext)
 			{
 				FOutMembers Point = Out[0].StructMembers();
@@ -601,7 +632,7 @@ void Record(TChroniclesOf<FBasic> Out)
 				Out[0].Struct() = In[0].Struct();
 			});
 
-		FStructMemberNames ABCD = Out.NameMembers(GuidId, {"A"_U32, "B"_U32, "C"_U32, "D"_U32});
+		FMemberList ABCD = Out.ListMembers(GuidId, "A"_U32, "B"_U32, "C"_U32, "D"_U32);
 		Out.Add({ "GuidRenamed"_Struct(ABCD) }, { "GuidAB"_U64, "GuidCD"_U64 }, [](FIns In, FOuts Out, FContext)
 			{
 				FInMembers ABCD = In[0].StructMembers();
@@ -635,13 +666,13 @@ void Record(TChroniclesOf<FBasic> Out)
 //	BasicOld.Rename<R1>(Basic.GetName());
 //	Basic.In<R1>([](IOps& Out)
 //	{
-//		FStructMemberNames XY = Out.NameMembers({"PlainProps::Upgrade::Test", "FPoint"}, {"X"_F32, "Y"_F32});
+//		FMemberList XY = Out.NameMembers({"PlainProps::Upgrade::Test", "FPoint"}, {"X"_F32, "Y"_F32});
 //		Out.Structify({ ~"PointX"_F32, ~"PointY"_F32 }, "Point"_Struct(XY));
 //		
 //		FStructId GuidId = Out.NameStruct({/*"/Script/CoreUObject"*/ "", "Guid"});
 //		Out.Rename("Guid"_Struct(GuidId), "GuidRenamed");
 //
-//		FStructMemberNames ABCD = Out.NameMembers(GuidId, {"A"_U32, "B"_U32, "C"_U32, "D"_U32});
+//		FMemberList ABCD = Out.NameMembers(GuidId, {"A"_U32, "B"_U32, "C"_U32, "D"_U32});
 //		Out.Destructify("GuidRenamed"_Struct(ABCD), { "GuidAB"_U64, "GuidCD"_U64 }, 
 //			[](uint32 A, uint32 B, uint32 C, uint32 D, TOut<2, uint64> Out, FContext Ctx)
 //			{
@@ -691,7 +722,7 @@ void Record(TChroniclesOf<FBasic> Out)
 //		// Partial declaration of the members / enumerators that will be accessed
 //		// Note a chronicle might need multiple declarations for a type if it changed during chronicle
 //		
-//		FStructMemberNames XY = Out.NameMembers({"PlainProps::Upgrade::Test", "FPoint"}, {"X"_F32, "Y"_F32});
+//		FMemberList XY = Out.NameMembers({"PlainProps::Upgrade::Test", "FPoint"}, {"X"_F32, "Y"_F32});
 //		Out.AddTypechecked({ ~"PointX"_F32, ~"PointY"_F32 }, { "Point"_Struct(XY) },
 //			[](TOptional<float> PointX, TOptional<float> PointY, FOuts Out, FContext)
 //			{
@@ -706,7 +737,7 @@ void Record(TChroniclesOf<FBasic> Out)
 //				Out[0].Struct() = Guid;
 //			});
 //
-//		FStructMemberNames ABCD = Out.NameMembers(GuidId, {"A"_U32, "B"_U32, "C"_U32, "D"_U32});
+//		FMemberList ABCD = Out.NameMembers(GuidId, {"A"_U32, "B"_U32, "C"_U32, "D"_U32});
 //		Out.AddTypechecked({ "GuidRenamed"_Struct(ABCD) }, { "GuidAB"_U64, "GuidCD"_U64 }, [](TIns<4> ABCD, FOuts Out, FContext)
 //			{
 //				uint64 A = ABCD[0].U32();
@@ -775,7 +806,7 @@ void Record(TChroniclesOf<FRangesB> Out)
 	
 	RangesA.In<R0>([](IOps& Out)
 	{
-		FEnumFlagNames AB = Out.NameFlags({"PlainProps::Upgrade::Test", "EFlag"}, {"A", "B"});
+		FEnumeratorList AB = Out.ListFlags(FTypename{"PlainProps::Upgrade::Test", "EFlag"}, "A", "B");
 		Out.Add({"Leaves"_U8s}, {"Leaves"_Enums(AB)}, [](FIns In, FOuts Out, FContext Ctx)
 		{
 			TInItems<uint8> Ints = In[0].U8s().Items();
@@ -786,14 +817,14 @@ void Record(TChroniclesOf<FRangesB> Out)
 			}
 		});
 		
-		FStructMemberNames Data = Out.NameMembers({"PlainProps::Upgrade::Test", "FStr"}, {"Data"_Str});
+		FMemberList Data = Out.ListMembers(FTypename{"PlainProps::Upgrade::Test", "FStr"}, "Data"_Str);
 		Out.Add({"String"_Str}, {"String"_Struct(Data)}, [](FIns In, FOuts Out, FContext Ctx)
 		{
 			Out[/* String */ 0].StructMembers()[/* Data */ 0].Str() = In[/* String */ 0].Str();
 		});
 		
-		FStructMemberNames XY = Out.NameMembers({"PlainProps::Upgrade::Test", "FPoint"}, {"X"_F32, "Y"_F32});
-		FStructMemberNames XsYs = Out.NameMembers({"PlainProps::Upgrade::Test", "FPoints"}, {"Xs"_F32s, "Ys"_F32s});
+		FMemberList XY = Out.ListMembers(FTypename{"PlainProps::Upgrade::Test", "FPoint"}, "X"_F32, "Y"_F32);
+		FMemberList XsYs = Out.ListMembers(FTypename{"PlainProps::Upgrade::Test", "FPoints"}, "Xs"_F32s, "Ys"_F32s);
 		Out.Add({"Points"_Structs(XY)}, {"Points"_Struct(XsYs)}, [](FIns In, FOuts Out, FContext Ctx)
 		{
 			TInItems<FInMembers> InPoints = In[0].StructsMembers(2).Items();
@@ -844,7 +875,7 @@ void Record(TChroniclesOf<FRangesB> Out)
 			}
 		});
 
-		FEnumeratorNames ABC = Out.NameEnumerators({"PlainProps::Upgrade::Test", "EFlat"}, {"A","B","C"});
+		FEnumeratorList ABC = Out.ListEnumerators(FTypename{"PlainProps::Upgrade::Test", "EFlat"}, "A","B","C");
 		Out.Add({"Enums"_Enums(ABC)}, {"Cycled"_Enums(ABC)}, [](FIns In, FOuts Out, FContext Ctx)
 		{
 			TInItems<FInEnumerator> Enums = In[0].Enumerators(3).Items();
@@ -864,7 +895,6 @@ void Record(TChroniclesOf<FRangesB> Out)
 				Negated << !Bool;
 			}
 		});
-
 	});
 	RangesA.Rename<R0>({"PlainProps::Upgrade::Test", "FRangesB"});
 }
@@ -981,27 +1011,341 @@ void Record(TChroniclesOf<FRangesB> Out)
 //		});
 //}
 
-template<class T>
-struct TScopedStructUpgradeBinding 
+
+////////////////////////////////////////////////////////////////////////////////////////////////
+
+struct FOne
 {
-	explicit TScopedStructUpgradeBinding(FHistory& Hist) : History(Hist)
-	{
-		Record(static_cast<TChroniclesOf<T>>(FChronicles(/* out */ History, Binding.DeclId)));
-	}
-	
-	~TScopedStructUpgradeBinding()
-	{
-		EraseChroniclesOf(History, Binding.DeclId);
-	}
-	FHistory&									History;
-	TScopedStructBinding<T, FDefaultRuntime>	Binding;
+	int I;
+	bool operator==(const FOne&) const = default;
 };
+PP_REFLECT_STRUCT(PlainProps::Upgrade::Test, FOne, void, I); 
+
+struct FTwo
+{
+	int A = 0;
+	int B = 0;
+	bool operator==(const FTwo&) const = default;
+};
+PP_REFLECT_STRUCT(PlainProps::Upgrade::Test, FTwo, void, A, B);
+
+struct FThree
+{
+	int C;
+	int D;
+	int E;
+	bool operator==(const FThree&) const = default;
+};
+PP_REFLECT_STRUCT(PlainProps::Upgrade::Test, FThree, void, C, D, E);
+
+struct FTwoTwo
+{
+	FTwo X;
+	FTwo Y;
+	bool operator==(const FTwoTwo&) const = default;
+};
+PP_REFLECT_STRUCT(PlainProps::Upgrade::Test, FTwoTwo, void, X, Y); 
+
+struct FExtractA
+{
+	FOne			One;
+	FTwo			Split;
+	FTwoTwo			Nested;
+	TArray<FTwo>	AoS;
+	FThree			Pieces;
+};
+PP_REFLECT_STRUCT(PlainProps::Upgrade::Test, FExtractA, void, One, Split, Nested, AoS, Pieces); 
+
+struct FExtractB
+{
+	FOne			One;		// Empty
+	int				Ten;		// One.I * 10
+	FTwo			Split;		// Split.A (remainder)
+	int				SplitB;		// Split.B (stolen)
+	FTwoTwo			NestedXBYA;	// Nested.X.B and Nested.Y.A (remainder renamed)
+	FTwo			NestedXAYB;	// Nested.X.A and Nested.Y.B (stolen)
+	TArray<FTwo>	AoS;		// Dropped all B (loaded as zeroes)
+	FTwo			PiecesCD;
+	int				PiecesE;
+
+	bool operator==(const FExtractB&) const = default;
+};
+PP_REFLECT_STRUCT(PlainProps::Upgrade::Test, FExtractB, void, One, Ten, Split, SplitB, NestedXBYA, NestedXAYB, AoS, PiecesCD, PiecesE); 
+
+void Record(TChroniclesOf<FExtractB> Out)
+{
+	FChronicler ExtractA(Out, "PlainProps::Upgrade::Test", "FExtractA"); // ~ registers chronicle once we've collected all member names
+	
+	ExtractA.In<R0>([](IOps& Out)
+	{
+		FMemberList I = Out.ListSomeMembers(FTypename{"PlainProps::Upgrade::Test", "FOne"}, "I"_S32);
+		FMemberList A = Out.ListSomeMembers(FTypename{"PlainProps::Upgrade::Test", "FTwo"}, "A"_S32);
+		FMemberList B = Out.ListSomeMembers(FTypename{"PlainProps::Upgrade::Test", "FTwo"}, "B"_S32);
+		FMemberList AB = Out.ListMembers(FTypename{"PlainProps::Upgrade::Test", "FTwo"}, "A"_S32, "B"_S32);
+		FMemberList C = Out.ListSomeMembers(FTypename{"PlainProps::Upgrade::Test", "FThree"}, "C"_S32);
+		FMemberList D = Out.ListSomeMembers(FTypename{"PlainProps::Upgrade::Test", "FThree"}, "D"_S32);
+		FMemberList E = Out.ListMembers(FTypename{"PlainProps::Upgrade::Test", "FThree"}, "E"_S32);
+		FStructId TwoTwo = Out.NameStruct({"PlainProps::Upgrade::Test", "FTwoTwo"});
+		FMemberList XAYB = Out.ListSomeMembers(TwoTwo, "X"_Struct(A), "Y"_Struct(B));
+
+		Out.Add({"One"_Struct(I)}, {"OneTmp"_S32}, [](FIns In, FOuts Out, FContext Ctx)
+		{
+			Out[/*AI*/0].S32() = In[/*A*/0].StructMembers()[/*I*/0].S32();
+		});
+
+		// Test chaining output of previous op into another op
+		Out.Add({"OneTmp"_S32}, {"Ten"_S32}, [](FIns In, FOuts Out, FContext Ctx)
+		{
+			Out[/*Ten*/0].S32() = In[/*OneTmp*/0].S32() * 10;
+		});
+
+		Out.Add({"Split"_Struct(B)}, {"SplitB"_S32}, [](FIns In, FOuts Out, FContext Ctx)
+		{
+			Out[/*SplitB*/0].S32() = In[/*Split*/0].StructMembers()[/*B*/0].S32();
+		});
+
+		//TODO: internal nested somemembers. move access to NameMembers / slice
+		Out.Add({"Nested"_Struct(XAYB)}, {"NestedXAYB"_Struct(AB)}, [](FIns In, FOuts Out, FContext Ctx)
+		{
+			FInMembers XY = In[/*Nested*/0].StructMembers();
+			FOutMembers AB = Out[/*NestedXAYB*/0].StructMembers();
+			AB[/*A*/0].S32() = XY[/*X*/0].StructMembers()[/*A*/0].S32();
+			AB[/*B*/1].S32() = XY[/*Y*/1].StructMembers()[/*B*/0].S32();
+		});
+
+		Out.Add({"Nested"_Struct(TwoTwo)}, {"NestedXBYA"_Struct(TwoTwo)}, [](FIns In, FOuts Out, FContext Ctx)
+			{
+				Out[/*NestedXBYA*/0].Struct() = In[/*Nested*/0].Struct();	
+			});
+		
+		Out.Add({"AoS"_Struct(A).Range()}, /* drop As */ {}, [](FIns In, FOuts Out, FContext Ctx){});
+
+		// Test splitting Pieces into three individually accessed members using two different ops
+		Out.Add({"Pieces"_Struct(C), "Pieces"_Struct(D)}, {"PiecesCD"_Struct(AB)}, [](FIns In, FOuts Out, FContext Ctx)
+		{
+			FOutMembers AB = Out[/*PiecesAB*/0].StructMembers();
+			AB[/*A*/0].S32() = In[/*Pieces*/0].StructMembers()[/*C*/0].S32();
+			AB[/*B*/1].S32() = In[/*Pieces*/1].StructMembers()[/*D*/0].S32();
+		});
+		Out.Add({"Pieces"_Struct(E)}, {"PiecesE"_S32}, [](FIns In, FOuts Out, FContext Ctx)
+		{
+			Out[/*E*/0].S32() = In[/*Pieces*/0].StructMembers()[/*E*/0].S32();
+		});
+	});
+	ExtractA.Rename<R0>({"PlainProps::Upgrade::Test", "FExtractB"});
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////
+
+struct FBools
+{
+	bool A;
+	bool B;
+};
+PP_REFLECT_STRUCT(PlainProps::Upgrade::Test, FBools, void, A, B);
+
+struct FBits
+{
+	uint32 Bits;
+	bool operator==(const FBits&) const = default;
+};
+PP_REFLECT_STRUCT(PlainProps::Upgrade::Test, FBits, void, Bits);
+
+void Record(TChroniclesOf<FBits> Out)
+{
+	FChronicler Bools(Out, "PlainProps::Upgrade::Test", "FBools");
+	Bools.In<R0>([](IOps& Out)
+	{
+		// Must flush after FInjectA's injection of C and D
+		Out.Add({~"A"_Bool, ~"B"_Bool, ~"C"_Bool, ~"D"_Bool}, {"Bits"_U32}, [](FIns In, FOuts Out, FContext Ctx)
+		{
+			uint32 A{In[0].OptBool().Get(false)};
+			uint32 B{In[1].OptBool().Get(false)};
+			uint32 C{In[2].OptBool().Get(false)};
+			uint32 D{In[3].OptBool().Get(false)};
+			Out[/*Bits*/0].U32() = (A << 3) | (B << 2) | (C << 1 ) | D;
+		});
+	});
+	Bools.Rename<R0>({"PlainProps::Upgrade::Test", "FBits"});
+}
+
+struct FInjectA
+{
+	FBools Inner;	// Renamed into FBits
+	bool C;			// Injected into AB
+	bool D;			// Injected into AB
+};
+PP_REFLECT_STRUCT(PlainProps::Upgrade::Test, FInjectA, void, Inner, C, D); 
+
+struct FInjectB
+{
+	FBits Inner;
+};
+PP_REFLECT_STRUCT(PlainProps::Upgrade::Test, FInjectB, void, Inner); 
+
+void Record(TChroniclesOf<FInjectB> Out)
+{
+	FChronicler FInjectA(Out, "PlainProps::Upgrade::Test", "FInjectA");
+	FInjectA.In<R0>([](IOps& Out)
+	{
+		// Must flush before FBools fusing ABCD into Bits
+		FMemberList CD = Out.ListSomeMembers(FTypename{"PlainProps::Upgrade::Test", "FBools"}, ~"C"_Bool, ~"D"_Bool);
+		Out.Add({~"C"_Bool, ~"D"_Bool}, {"Inner"_Struct(CD)}, [](FIns In, FOuts Out, FContext Ctx)
+		{
+			FOutMembers Bools = Out[0].StructMembers();
+			Bools[/*C*/0].Bool() = In[/*C*/0].OptBool();
+			Bools[/*D*/1].Bool() = In[/*D*/1].OptBool();
+		});
+	});
+	FInjectA.Rename<R0>({"PlainProps::Upgrade::Test", "FInjectB"});
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////
+
+struct FOrderInner1
+{
+	bool A;
+};
+PP_REFLECT_STRUCT(PlainProps::Upgrade::Test, FOrderInner1, void, A);
+
+struct FOrderInner2
+{
+	uint8 ABCD;
+	bool operator==(const FOrderInner2&) const = default;
+};
+PP_REFLECT_STRUCT(PlainProps::Upgrade::Test, FOrderInner2, void, ABCD);
+
+void Record(TChroniclesOf<FOrderInner2> Out)
+{
+	FChronicler OrderInner1(Out, "PlainProps::Upgrade::Test", "FOrderInner1");
+	OrderInner1.In<R0>([](IOps& Out)
+	{
+		// Shouldn't flush this op before the outer op that injects B 
+		Out.Add({~"A"_Bool, ~"B"_Bool}, {"AB"_U8}, [](FIns In, FOuts Out, FContext Ctx)
+		{
+			uint8 A{In[0].OptBool().Get(false)};
+			uint8 B{In[1].OptBool().Get(false)};
+			Out[/*AB*/0].U8() = (A << 1) | B;
+		});
+
+		// This should run last for FOrder1::X, who gets CD injected
+		Out.Add({~"AB"_U8, ~"CD"_U8}, {"ABCD"_U8}, [](FIns In, FOuts Out, FContext Ctx)
+		{
+			uint8 AB{In[0].OptU8().Get(0)};
+			uint8 CD{In[1].OptU8().Get(0)};
+			Out[/*ABCD*/0].U8() = (AB << 2) | CD;
+		});
+	});
+	OrderInner1.Rename<R0>({"PlainProps::Upgrade::Test", "FOrderInner2"});
+}
+
+struct FOrder1
+{
+	FOrderInner1 X, Y;
+	bool XB, YB;
+};
+PP_REFLECT_STRUCT(PlainProps::Upgrade::Test, FOrder1, void, X, Y, XB, YB); 
+
+struct FOrder2
+{
+	FOrderInner2 X, Y;
+	bool operator==(const FOrder2&) const = default;
+};
+PP_REFLECT_STRUCT(PlainProps::Upgrade::Test, FOrder2, void, X, Y); 
+
+void Record(TChroniclesOf<FOrder2> Out)
+{
+	FChronicler FOrder1(Out, "PlainProps::Upgrade::Test", "FOrder1");
+	FOrder1.In<R0>([](IOps& Out)
+	{
+		FMemberList B = Out.ListSomeMembers(FTypename{"PlainProps::Upgrade::Test", "FOrderInner1"}, "B"_Bool);
+		// NEVER parameter guarantees these two op are blocked
+		// They should be the first two flushed
+		Out.Add({~"YB"_Bool, ~"NEVER"_Bool}, {"Y"_Struct(B)}, [](FIns In, FOuts Out, FContext Ctx)
+		{
+			Out[/*Y*/0].StructMembers()[/*B*/0].Bool() = In[/*YB*/0].OptBool().GetValue();
+		});
+		Out.Add({~"XB"_Bool, ~"NEVER"_Bool}, {"X"_Struct(B)}, [](FIns In, FOuts Out, FContext Ctx)
+		{
+			Out[/*X*/0].StructMembers()[/*B*/0].Bool() = In[/*XB*/0].OptBool().GetValue();
+		});
+		
+		// This should run after Y's A,B -> AB
+		FMemberList AB = Out.ListSomeMembers(FTypename{"PlainProps::Upgrade::Test", "FOrderInner1"}, "AB"_U8);
+		FMemberList CD = Out.ListSomeMembers(FTypename{"PlainProps::Upgrade::Test", "FOrderInner1"}, "CD"_U8);
+		Out.Add({"X"_Struct(AB)}, {"Y"_Struct(CD)}, [](FIns In, FOuts Out, FContext Ctx)
+		{
+			Out[/*X*/0].StructMembers()[/*CD*/0].U8() = In[/*Y*/0].StructMembers()[/*AB*/0].U8();
+		});
+	});
+	FOrder1.Rename<R0>({"PlainProps::Upgrade::Test", "FOrder2"});
+}
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
 
 TEST_CASE_NAMED(FPlainPropsUpgradeTest, "System::PlainProps::Upgrade", "[PlainProps][SmokeFilter]")
 {
 	FFixture Fixture;
+	
+	SECTION("Inject")
+	{
+		FHistoryPtr History = MakeHistory(GDeltaDeclarations, GIds);
+		TScopedStructUpgradeBinding<FBits> FBits(*History);
+		TScopedStructUpgradeBinding<FInjectB> InjectB(*History);
+		
+		// TODO: Move down
+		//Run(*History,
+		//	[](FBatchSaver& Batch)
+		//	{
+		//		//Batch.Bind<FBools>();
+		//		//Batch.Save(FInjectA{{true, false}, true, false});
+
+		//		for (bool A : {false, true})
+		//			for (bool B : {false, true})
+		//				for (bool C : {false, true})
+		//					for (bool D : {false, true})
+		//						Batch.Save(FInjectA{{A,B},C,D});
+		//	}, 
+		//	[](FBatchLoader& Batch)
+		//	{
+		//		FInjectB Actual = Batch.Load<FInjectB>(0);
+		//		CHECK(Actual.Inner.Bits == 14);
+
+		//		for (uint8 I = 0; I < 16; ++I)
+		//		{
+		//			FInjectB Actual = Batch.Load<FInjectB>(I);
+		//			CHECK(Actual.ABC.Bits == I);
+		//		}
+		//	});
+
+	}
+
+	SECTION("Order")
+	{
+		FHistoryPtr History = MakeHistory(GDeltaDeclarations, GIds);
+		TScopedStructUpgradeBinding<FOrderInner2> OrderInner2(*History);
+		TScopedStructUpgradeBinding<FOrder2> Order2(*History);
+
+		// TODO: Move down
+		//Run(*History,
+		//	[](FBatchSaver& Batch)
+		//	{
+		//		Batch.Bind<FOrderInner1>();
+		//		for (bool XA : {false, true})
+		//			for (bool XB : {false, true})
+		//				for (bool YA : {false, true})
+		//					for (bool YB : {false, true})
+		//						Batch.Save(FOrder1{{XA},{YA},XB,YB});
+		//	}, 
+		//	[](FBatchLoader& Batch)
+		//	{
+		//		for (uint8 I = 0; I < 16; ++I)
+		//		{
+		//			FOrder2 Actual = Batch.Load<FOrder2>(I);
+		//			CHECK(Actual == FOrder2{ .X = {I}, .Y = {0} });
+		//		}
+		//	});
+	}
 
 	SECTION("Enums")
 	{
@@ -1061,12 +1405,42 @@ TEST_CASE_NAMED(FPlainPropsUpgradeTest, "System::PlainProps::Upgrade", "[PlainPr
 	{
 	}
 
+
 	SECTION("Inheritance")
 	{
 	}
 
 	SECTION("Unknowns")
 	{
+	}
+	
+	SECTION("Extraction")
+	{
+		TScopedStructBinding<FOne, FDefaultRuntime> One;
+		TScopedStructBinding<FTwo, FDefaultRuntime> Two;
+		TScopedStructBinding<FTwoTwo, FDefaultRuntime> TwoTwo;
+		TScopedStructBinding<FThree, FDefaultRuntime> Three;
+
+		FHistoryPtr History = MakeHistory(GDeltaDeclarations, GIds);
+		TScopedStructUpgradeBinding<FExtractB> Extract2(*History);
+		Run(*History,
+			[](FBatchSaver& Batch)
+			{
+				Batch.Save(FExtractA{.One = {2}, .Split = {3, 4}, .Nested = {{5,6}, {7,8}}, .AoS = {{10,11}, {12, 13}}, .Pieces = {20, 21, 22}});
+				Batch.Save(FExtractA{.AoS = {{1}, {2}, {3}}});
+				Batch.Save(FExtractA{});
+			}, 
+			[](FBatchLoader& Batch)
+			{
+				FExtractB B0 = Batch.Load<FExtractB>(0);
+				FExtractB B1 = Batch.Load<FExtractB>(1);
+				FExtractB B2 = Batch.Load<FExtractB>(2);
+				CHECK(B0 == FExtractB{.One = {0}, .Ten = 20, .Split = {3,0}, .SplitB = 4,
+					.NestedXBYA = {{0,6}, {7,0}}, .NestedXAYB = {5,8}, .AoS = {{0,11}, {0, 13}},
+					.PiecesCD = {20, 21}, .PiecesE = 22});
+				CHECK(B1 == FExtractB{.AoS = {{}, {}, {}}});
+				CHECK(B2 == FExtractB{});
+			});
 	}
 
 	SECTION("Mismatches")
@@ -1117,7 +1491,7 @@ TEST_CASE_NAMED(FPlainPropsUpgradeTest, "System::PlainProps::Upgrade", "[PlainPr
 			});
 			
 			FStructId InputId = MismatchOps.NameStruct({"Test", "Input"});
-			FStructMemberNames ABC = MismatchOps.NameMembers(InputId, {"A"_F32, "B"_F32, "C"_F32});
+			FMemberList ABC = MismatchOps.ListMembers(InputId, "A"_F32, "B"_F32, "C"_F32);
 			MismatchOps.Add({"Inputs"_Struct(ABC)}, {}, [](FIns In, FOuts Out, FContext)
 				{
 					CHECK(false); // Shouldn't execute op with mismatching inputs
@@ -1165,14 +1539,14 @@ TEST_CASE_NAMED(FPlainPropsUpgradeTest, "System::PlainProps::Upgrade", "[PlainPr
 			CHECK(Members[3].GetValue().Data.Arithmetic == 456);
 			CHECK(Members[4].GetValue().Meta.Mismatch == EMismatch::Duplicate);
 			CHECK(Members[4].GetValue().Data.Arithmetic == 111);
-			CHECK(Members[5].GetValue().Meta.Mismatch == EMismatch::Inputs);
+			CHECK(Members[5].GetValue().Meta.Mismatch == EMismatch::Remains);
 
 			FLooseMember Inputs = Members[5];
 			CHECK(Inputs.GetType().IsStruct());
 
 			FDeclId InputId = Inputs.GetType().InnermostId.Get().AsStructDeclId();
 			TConstArrayView<FLooseMember> Inners(Inputs.GetValue().Data.Struct.Loose, Inputs.GetValue().Meta.Num);
-			CHECK(Inners.Num() == 4);			
+			CHECK(Inners.Num() == 4);
 			CHECK(Batch.ResolveName(InputId, Inners[0]) == "B");
 			CHECK(Batch.ResolveName(InputId, Inners[1]) == "A");
 			CHECK(Batch.ResolveName(InputId, Inners[2]) == "X");

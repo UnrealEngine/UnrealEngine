@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "TestNetSerializerFixture.h"
 #include "Iris/Serialization/UintNetSerializers.h"
@@ -98,7 +99,7 @@ void FTestUintNetSerializer<SourceType>::TestIsEqual()
 	}
 	for (SIZE_T ValueIt = 0; ValueIt < ValueCount; ++ValueIt)
 	{
-		CompareValues[1][ValueIt] = ~Values[ValueIt];
+		CompareValues[1][ValueIt] = SourceType(~Values[ValueIt]);
 		ExpectedResults[1][ValueIt] = false;
 	}
 

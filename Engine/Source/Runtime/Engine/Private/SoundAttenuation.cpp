@@ -1,8 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Sound/SoundAttenuation.h"
 
 #include "AudioDevice.h"
+#include "SoundSettingsIdentical.h"
 #include "UObject/AnimPhysObjectVersion.h"
 #include "UObject/FortniteMainBranchObjectVersion.h"
 
@@ -177,54 +179,14 @@ float FSoundAttenuationSettings::GetFocusDistanceScale(const struct FGlobalFocus
 	return FMath::Max(0.0f, Result);
 }
 
+bool FSoundAttenuationSettings::Identical(const FSoundAttenuationSettings* Other, uint32 PortFlags) const
+{
+	return Other && UE::Audio::Private::AreSavedPropertiesIdentical(*StaticStruct(), this, Other, PortFlags);
+}
+
 bool FSoundAttenuationSettings::operator==(const FSoundAttenuationSettings& Other) const
 {
-	return (   bAttenuate			    == Other.bAttenuate
-			&& bSpatialize			    == Other.bSpatialize
-			&& dBAttenuationAtMax	    == Other.dBAttenuationAtMax
-			&& FalloffMode				== Other.FalloffMode
-			&& NonSpatializedRadiusStart == Other.NonSpatializedRadiusStart
-			&& NonSpatializedRadiusEnd == Other.NonSpatializedRadiusEnd
-			&& NonSpatializedRadiusMode == Other.NonSpatializedRadiusMode
-			&& bApplyNormalizationToStereoSounds == Other.bApplyNormalizationToStereoSounds
-			&& StereoSpread				== Other.StereoSpread
-			&& DistanceAlgorithm	    == Other.DistanceAlgorithm
-			&& AttenuationShape		    == Other.AttenuationShape
-			&& bAttenuateWithLPF		== Other.bAttenuateWithLPF
-			&& LPFRadiusMin				== Other.LPFRadiusMin
-			&& LPFRadiusMax				== Other.LPFRadiusMax
-			&& FalloffDistance		    == Other.FalloffDistance
-			&& AttenuationShapeExtents	== Other.AttenuationShapeExtents
-			&& SpatializationAlgorithm == Other.SpatializationAlgorithm
-			&& PluginSettings.SpatializationPluginSettingsArray == Other.PluginSettings.SpatializationPluginSettingsArray
-			&& LPFFrequencyAtMax		== Other.LPFFrequencyAtMax
-			&& LPFFrequencyAtMin		== Other.LPFFrequencyAtMin
-			&& HPFFrequencyAtMax		== Other.HPFFrequencyAtMax
-			&& HPFFrequencyAtMin		== Other.HPFFrequencyAtMin
-			&& bEnableLogFrequencyScaling == Other.bEnableLogFrequencyScaling
-			&& bEnableSubmixSends 		== Other.bEnableSubmixSends
-			&& bEnableListenerFocus 	== Other.bEnableListenerFocus
-			&& bEnableSendToAudioLink	== Other.bEnableSendToAudioLink
-			&& FocusAzimuth				== Other.FocusAzimuth
-			&& NonFocusAzimuth			== Other.NonFocusAzimuth
-			&& FocusDistanceScale		== Other.FocusDistanceScale
-			&& FocusPriorityScale		== Other.FocusPriorityScale
-			&& NonFocusPriorityScale	== Other.NonFocusPriorityScale
-			&& FocusVolumeAttenuation	== Other.FocusVolumeAttenuation
-			&& NonFocusVolumeAttenuation == Other.NonFocusVolumeAttenuation
-			&& OcclusionTraceChannel	== Other.OcclusionTraceChannel
-			&& OcclusionLowPassFilterFrequency == Other.OcclusionLowPassFilterFrequency
-			&& OcclusionVolumeAttenuation == Other.OcclusionVolumeAttenuation
-			&& OcclusionInterpolationTime == Other.OcclusionInterpolationTime
-			&& PluginSettings.OcclusionPluginSettingsArray	== Other.PluginSettings.OcclusionPluginSettingsArray
-			&& bEnableReverbSend		== Other.bEnableReverbSend
-			&& PluginSettings.ReverbPluginSettingsArray		== Other.PluginSettings.ReverbPluginSettingsArray
-			&& PluginSettings.SourceDataOverridePluginSettingsArray == Other.PluginSettings.SourceDataOverridePluginSettingsArray
-			&& AudioLinkSettingsOverride == Other.AudioLinkSettingsOverride
-			&& ReverbWetLevelMin		== Other.ReverbWetLevelMin
-			&& ReverbWetLevelMax		== Other.ReverbWetLevelMax
-			&& ReverbDistanceMin		== Other.ReverbDistanceMin
-			&& ReverbDistanceMax		== Other.ReverbDistanceMax);
+	return Identical(&Other, PPF_None);
 }
 
 void FSoundAttenuationSettings::CollectAttenuationShapesForVisualization(TMultiMap<EAttenuationShape::Type, AttenuationShapeDetails>& ShapeDetailsMap) const

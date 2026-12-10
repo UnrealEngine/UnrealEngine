@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -102,6 +103,7 @@ class UMaterialInstanceConstant : public UMaterialInstance
 	ENGINE_API void SetParameterCollectionParameterValueEditorOnly(const FMaterialParameterInfo& ParameterInfo, class UMaterialParameterCollection* Value);
 	ENGINE_API void SetRuntimeVirtualTextureParameterValueEditorOnly(const FMaterialParameterInfo& ParameterInfo, class URuntimeVirtualTexture* Value);
 	ENGINE_API void SetSparseVolumeTextureParameterValueEditorOnly(const FMaterialParameterInfo& ParameterInfo, class USparseVolumeTexture* Value);
+	ENGINE_API void SetToonProfileParameterValueEditorOnly(const FMaterialParameterInfo& ParameterInfo, class UToonProfile* Value);
 	ENGINE_API void SetFontParameterValueEditorOnly(const FMaterialParameterInfo& ParameterInfo, class UFont* FontValue, int32 FontPage);
 
 	/**

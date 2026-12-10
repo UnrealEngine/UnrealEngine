@@ -1,7 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "AudioMixerPlatformNonRealtime.h"
 #include "AudioMixer.h"
+#include "AudioMixerCoreCVars.h"
 #include "AudioMixerDevice.h"
 #include "AudioPluginUtilities.h"
 #include "HAL/PlatformAffinity.h"
@@ -35,6 +37,14 @@ FAutoConsoleVariableRef CVarRenderEveryTick(
 	TEXT("n: Number of frames to render."),
 	ECVF_Default);
 
+static bool bAllowRenderOnRequestOnly = true;
+static FAutoConsoleVariableRef CVarAllowRenderOnRequestOnly(
+	TEXT("au.nrt.AllowRenderOnRequestOnly"),
+	bAllowRenderOnRequestOnly,
+	TEXT("When true, a non-realtime device whose owner set it to render on request only renders nothing on Update, only when its owner calls RenderAudio.\n")
+	TEXT("When false, such a device also renders on every Update while au.nrt.RenderEveryTick is 1, like any other. Read on every Update."),
+	ECVF_Default);
+
 namespace Audio
 {
 	FMixerPlatformNonRealtime::FMixerPlatformNonRealtime(float InSampleRate /*= 48000*/, float InNumChannels /*= 2*/)
@@ -46,6 +56,7 @@ namespace Audio
 		, bIsInitialized(false)
 		, bIsDeviceOpen(false)
 	{
+		ensureMsgf(InNumChannels == 2, TEXT("InNumChannels beyond stereo not exposed/tested and should be controlled via UI before removing this ensure."));
 	}
 
 	FMixerPlatformNonRealtime::~FMixerPlatformNonRealtime()
@@ -164,14 +175,20 @@ namespace Audio
 		OutInfo.Name = TEXT("Non-realtime Renderer");
 		OutInfo.NumChannels = NumChannels;
 
-		OutInfo.OutputChannelArray.Add(EAudioMixerChannel::FrontLeft);
-		OutInfo.OutputChannelArray.Add(EAudioMixerChannel::FrontRight);
-		OutInfo.OutputChannelArray.Add(EAudioMixerChannel::FrontCenter);
-		OutInfo.OutputChannelArray.Add(EAudioMixerChannel::LowFrequency);
-		OutInfo.OutputChannelArray.Add(EAudioMixerChannel::BackLeft);
-		OutInfo.OutputChannelArray.Add(EAudioMixerChannel::BackRight);
-		OutInfo.OutputChannelArray.Add(EAudioMixerChannel::SideLeft);
-		OutInfo.OutputChannelArray.Add(EAudioMixerChannel::SideRight);
+		ensureMsgf(NumChannels >= 1 && NumChannels <= 8, TEXT("FAudioPlatformDeviceInfo::OutputChannelArray only defined for 1-8 channels for FMixerPlatformNonRealtime."));
+		TArray<EAudioMixerChannel::Type> DefaultOutputChannelArray;
+		DefaultOutputChannelArray.Add(EAudioMixerChannel::FrontLeft);
+		DefaultOutputChannelArray.Add(EAudioMixerChannel::FrontRight);
+		DefaultOutputChannelArray.Add(EAudioMixerChannel::FrontCenter);
+		DefaultOutputChannelArray.Add(EAudioMixerChannel::LowFrequency);
+		DefaultOutputChannelArray.Add(EAudioMixerChannel::BackLeft);
+		DefaultOutputChannelArray.Add(EAudioMixerChannel::BackRight);
+		DefaultOutputChannelArray.Add(EAudioMixerChannel::SideLeft);
+		DefaultOutputChannelArray.Add(EAudioMixerChannel::SideRight);
+		for (int32 Index = 0; Index < FMath::Min(OutInfo.NumChannels, 8); Index++)
+		{
+			OutInfo.OutputChannelArray.Add(DefaultOutputChannelArray[Index]);
+		}
 
 		return true;
 	}
@@ -196,7 +213,13 @@ namespace Audio
 
 		OpenStreamParams = Params;
 		//OpenStreamParams.NumFrames = DefaultRenderFrameSizeCvar;
-		
+
+		// The mixer renders at the rate it asks for here. RenderAudio counts time and the file writer labels its
+		// output by the rate this platform reports, so the two have to agree.
+		if (AudioMixerCoreCVars::ShouldNonRealtimeUseDeviceSampleRate() && OpenStreamParams.SampleRate > 0.0f)
+		{
+			SampleRate = OpenStreamParams.SampleRate;
+		}
 
 		AudioStreamInfo.Reset();
 
@@ -296,7 +319,8 @@ namespace Audio
 
 	void FMixerPlatformNonRealtime::OnHardwareUpdate()
 	{
-		if (RenderEveryTickCvar)
+		const bool bOwnerRendersIt = bAllowRenderOnRequestOnly && IsRenderOnRequestOnly();
+		if (RenderEveryTickCvar && !bOwnerRendersIt)
 		{
 			RenderAudio(TickDelta);
 		}

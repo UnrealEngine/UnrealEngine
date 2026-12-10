@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "EventLoop/BSDSocket/EventLoopNotifierEventFd.h"
 
@@ -12,14 +13,6 @@
 #include "BSDSocketTypesPrivate.h"
 
 namespace UE::EventLoop {
-
-static bool bHttpEventLoopNotifierUseThreadPool = true;
-static FAutoConsoleVariableRef CVarHttpEventLoopNotifierUseThreadPool(
-	TEXT("http.EventLoopNotifierUseThreadPool"),
-	bHttpEventLoopNotifierUseThreadPool,
-	TEXT("When enabled, in event loop it will use thread pool to notify other thread to wake up"),
-	ECVF_SaveForNextBoot
-);
 
 bool FEventLoopNotifierEventFd::Init()
 {
@@ -65,8 +58,8 @@ void FEventLoopNotifierEventFd::Notify()
 	QUICK_SCOPE_CYCLE_COUNTER(STAT_FEventLoopNotifierEventFd_Notify);
 
 #if PLATFORM_WRITES_ARE_SLOW
-	if (bHttpEventLoopNotifierUseThreadPool && GIOThreadPool)
-	{ 
+	if (GIOThreadPool)
+	{
 		// When Notify() get called several times in same frame, we only need to notify once
 		if (!bNotified.exchange(true))
 		{

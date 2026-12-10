@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 LandscapeRender.cpp: New terrain rendering
@@ -72,7 +73,7 @@ IMPLEMENT_TYPE_LAYOUT(FLandscapeVertexFactoryPixelShaderParameters);
 
 static void OnCVarNeedingRenderStateInvalidationChanged(IConsoleVariable* CVar)
 {
-	for (ULandscapeComponent* LandscapeComponent : TObjectRange<ULandscapeComponent>(RF_ClassDefaultObject | RF_ArchetypeObject, true, EInternalObjectFlags::Garbage))
+	for (ULandscapeComponent* LandscapeComponent : TObjectRange<ULandscapeComponent>(RF_ClassDefaultObject | RF_ArchetypeObject, EInternalObjectFlags::Garbage))
 	{
 		LandscapeComponent->MarkRenderStateDirty();
 	}
@@ -80,7 +81,7 @@ static void OnCVarNeedingRenderStateInvalidationChanged(IConsoleVariable* CVar)
 
 static void InvalidateRenderStateForLandscapeNaniteComponents(IConsoleVariable* CVar)
 {
-	for (ULandscapeNaniteComponent* LandscapeComponent : TObjectRange<ULandscapeNaniteComponent>(RF_ClassDefaultObject | RF_ArchetypeObject, true, EInternalObjectFlags::Garbage))
+	for (ULandscapeNaniteComponent* LandscapeComponent : TObjectRange<ULandscapeNaniteComponent>(RF_ClassDefaultObject | RF_ArchetypeObject, EInternalObjectFlags::Garbage))
 	{
 		LandscapeComponent->MarkRenderStateDirty();
 	}
@@ -3201,7 +3202,7 @@ void FLandscapeComponentSceneProxy::GetDynamicRayTracingInstances(FRayTracingIns
 
 						FRayTracingInstance RayTracingInstance;
 						RayTracingInstance.Geometry = &SectionRayTracingState.Geometry;
-						RayTracingInstance.InstanceTransforms.Add(GetLocalToWorld());
+						RayTracingInstance.NumTransforms = 1;
 						RayTracingInstance.MaterialsView = CollectorMeshBatches;
 
 						bool bIsEvicted = SectionRayTracingState.Geometry.IsEvicted();
@@ -3214,6 +3215,7 @@ void FLandscapeComponentSceneProxy::GetDynamicRayTracingInstances(FRayTracingIns
 							PRAGMA_DISABLE_DEPRECATION_WARNINGS
 							// TODO: Shouldn't directly modify FRayTracingGeometry initializer
 							SectionRayTracingState.Geometry.Initializer.IndexBuffer = BatchElement.IndexBuffer->IndexBufferRHI;
+							SectionRayTracingState.Geometry.Initializer.IndexBufferStride = BatchElement.IndexBuffer->IndexBufferRHI->GetStride();
 							PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 							// Recreate the dynamic vertex buffer if the LOD changed - different primitive count
@@ -3710,8 +3712,7 @@ void FLandscapeVertexFactory::InitRHI(FRHICommandListBase& RHICmdList)
 	// position decls
 	Elements.Add(AccessStreamComponent(Data.PositionComponent, 0));
 
-	// see FLandscapeVertexFactory::ModifyCompilationEnvironment for mobile GPUScene exception
-	AddPrimitiveIdStreamElement(EVertexInputStreamType::Default, Elements, /* AttributeIndex = */ 1, /* AttributeIndex_Mobile = */0xFF);
+	AddPrimitiveIdStreamElement(EVertexInputStreamType::Default, Elements, /* AttributeIndex = */ 1);
 	// create the actual device decls
 	InitDeclaration(Elements);
 }
@@ -3732,11 +3733,8 @@ void FLandscapeVertexFactory::ModifyCompilationEnvironment(const FVertexFactoryS
 {
 	FVertexFactory::ModifyCompilationEnvironment(Parameters, OutEnvironment);
 
-	const FStaticFeatureLevel MaxSupportedFeatureLevel = GetMaxSupportedFeatureLevel(Parameters.Platform);
-	// TODO: support GPUScene on mobile. We need to pass a correct LODLightmapDataIndex to a batching CS, which we do only for StaticMesh atm only
-	const bool bUseGPUScene = UseGPUScene(Parameters.Platform) && (MaxSupportedFeatureLevel > ERHIFeatureLevel::ES3_1);
-
-	OutEnvironment.SetDefine(TEXT("VF_SUPPORTS_PRIMITIVE_SCENE_DATA"), Parameters.VertexFactoryType->SupportsPrimitiveIdStream() && bUseGPUScene);
+	const bool bSupportsPrimitiveSceneData = Parameters.VertexFactoryType->SupportsGPUScene(GetMaxSupportedFeatureLevel(Parameters.Platform));
+	OutEnvironment.SetDefine(TEXT("VF_SUPPORTS_PRIMITIVE_SCENE_DATA"), bSupportsPrimitiveSceneData);
 
 	// Make sure landscape vertices go back to local space so that we have consistency between the transform on normals and geometry
 	OutEnvironment.SetDefine(TEXT("RAY_TRACING_DYNAMIC_MESH_IN_LOCAL_SPACE"), TEXT("1"));
@@ -3746,8 +3744,8 @@ void FLandscapeVertexFactory::GetPSOPrecacheVertexFetchElements(EVertexInputStre
 {
 	Elements.Add(FVertexElement(0, 0, VET_UByte4, 0, sizeof(FLandscapeVertex), false));
 	
-	if (UseGPUScene(GMaxRHIShaderPlatform)
-		&& GMaxRHIFeatureLevel > ERHIFeatureLevel::ES3_1) // see FLandscapeVertexFactory::ModifyCompilationEnvironment
+	if (StaticType.SupportsGPUScene(GMaxRHIFeatureLevel) 
+		&& !PlatformGPUSceneUsesUniformBufferView(GMaxRHIShaderPlatform))
 	{
 		Elements.Add(FVertexElement(1, 0, VET_UInt, 1, sizeof(uint32), true));
 	}
@@ -3768,7 +3766,7 @@ IMPLEMENT_VERTEX_FACTORY_TYPE(FLandscapeVertexFactory, "/Engine/Private/Landscap
 	| EVertexFactoryFlags::SupportsRayTracing
 	| EVertexFactoryFlags::SupportsRayTracingDynamicGeometry
 	| EVertexFactoryFlags::SupportsLightmapBaking
-	| EVertexFactoryFlags::SupportsPrimitiveIdStream
+	| EVertexFactoryFlags::SupportsGPUSceneNonMobile /* TODO: support GPUScene on mobile */
 	| EVertexFactoryFlags::SupportsPSOPrecaching
 	| EVertexFactoryFlags::SupportsLandscape
 );
@@ -3815,7 +3813,7 @@ IMPLEMENT_VERTEX_FACTORY_TYPE(FLandscapeFixedGridVertexFactory, "/Engine/Private
 	| EVertexFactoryFlags::SupportsRayTracing
 	| EVertexFactoryFlags::SupportsRayTracingDynamicGeometry
 	| EVertexFactoryFlags::SupportsLightmapBaking
-	| EVertexFactoryFlags::SupportsPrimitiveIdStream
+	| EVertexFactoryFlags::SupportsGPUSceneNonMobile /* TODO: support GPUScene on mobile */
 	| EVertexFactoryFlags::SupportsPSOPrecaching
 	| EVertexFactoryFlags::SupportsLumenMeshCards
 	| EVertexFactoryFlags::SupportsLandscape

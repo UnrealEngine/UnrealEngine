@@ -1,4 +1,5 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "FlyoutOverlayManager.h"
 
@@ -242,6 +243,11 @@ TSharedPtr<FFlyoutTemporaryPositionOverride> FFlyoutOverlayManager::TryTemporari
 	
 void FFlyoutOverlayManager::TrySubdueContent(bool bForce) const
 {
+	if (!ensure(ContentWidget))
+	{
+		return;
+	}
+	
 	if (bForce ||
 		// No subduing while the widget is temporarily moved to the mouse cursor
 		(!TemporaryMoveOperation && Args.CanSubdueAttr.Get())
@@ -253,7 +259,10 @@ void FFlyoutOverlayManager::TrySubdueContent(bool bForce) const
 
 void FFlyoutOverlayManager::UnsubdueContent() const
 {
-	ContentWidget->SetColorAndOpacity(FLinearColor(1.f, 1.f, 1.f, 1.f));
+	if (ensure(ContentWidget))
+	{
+		ContentWidget->SetColorAndOpacity(FLinearColor(1.f, 1.f, 1.f, 1.f));
+	}
 }
 	
 bool FFlyoutOverlayManager::TemporarilyMoveWidgetToCursor(ETemporaryFlyoutPositionFlags InFlags)

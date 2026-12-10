@@ -1,11 +1,14 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "PluginToolset.h"
 
+#include "Containers/VersePath.h"
 #include "Features/IPluginsEditorFeature.h"
 #include "Features/EditorFeatures.h"
 #include "Features/IModularFeatures.h"
 #include "HAL/FileManager.h"
+#include "HAL/PlatformMisc.h"
 #include "ISourceControlModule.h"
 #include "ISourceControlOperation.h"
 #include "ISourceControlProvider.h"
@@ -16,6 +19,8 @@
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/Paths.h"
 #include "PluginDescriptor.h"
+#include "PluginDisallowedDescriptor.h"
+#include "ProjectDescriptor.h"
 #include "PluginReferenceDescriptor.h"
 #include "PluginUtils.h"
 #include "SourceControlOperations.h"
@@ -47,6 +52,24 @@ namespace UE::PluginToolset::Private
 		return true;
 	}
 
+	// Checks the file out via SCC when it is enabled and the file can be checked out. Unlike
+	// GameProjectUtils::TryMakeProjectFileWriteable this never opens a dialog, so a read-only
+	// file is left for the caller's write to fail on.
+	void CheckOutFileIfPossible(const FString& FileName)
+	{
+		ISourceControlModule& SCCModule = ISourceControlModule::Get();
+		if (SCCModule.IsEnabled())
+		{
+			ISourceControlProvider& Provider = SCCModule.GetProvider();
+			TSharedPtr<ISourceControlState, ESPMode::ThreadSafe> State =
+				Provider.GetState(FileName, EStateCacheUsage::ForceUpdate);
+			if (State.IsValid() && State->CanCheckout())
+			{
+				Provider.Execute(ISourceControlOperation::Create<FCheckOut>(), FileName);
+			}
+		}
+	}
+
 	// Checks out the file via SCC if available, then calls IPlugin::UpdateDescriptor.
 	// Skips the write entirely if the serialized descriptor text is unchanged.
 	// Returns true on success; calls RaiseError and returns false on failure.
@@ -67,19 +90,7 @@ namespace UE::PluginToolset::Private
 			return true;
 		}
 
-		const FString DescriptorFileName = Plugin.GetDescriptorFileName();
-
-		ISourceControlModule& SCCModule = ISourceControlModule::Get();
-		if (SCCModule.IsEnabled())
-		{
-			ISourceControlProvider& Provider = SCCModule.GetProvider();
-			TSharedPtr<ISourceControlState, ESPMode::ThreadSafe> State =
-				Provider.GetState(DescriptorFileName, EStateCacheUsage::ForceUpdate);
-			if (State.IsValid() && State->CanCheckout())
-			{
-				Provider.Execute(ISourceControlOperation::Create<FCheckOut>(), DescriptorFileName);
-			}
-		}
+		CheckOutFileIfPossible(Plugin.GetDescriptorFileName());
 
 		FText FailReason;
 		if (!Plugin.UpdateDescriptor(NewDescriptor, FailReason))
@@ -101,11 +112,80 @@ namespace UE::PluginToolset::Private
 		return ToolsetInfo;
 	}
 
-	bool ToolsetTemplateDescriptionMatches(const FPluginTemplateDescriptionToolsetInfo& ToolsetInfo, 
+	// OnDiskPath alone identifies a template; the display text is long and callers tend to abbreviate it.
+	bool ToolsetTemplateDescriptionMatches(const FPluginTemplateDescriptionToolsetInfo& ToolsetInfo,
 		const FPluginTemplateDescription& PluginTemplate)
 	{
-		return ToolsetInfo.Name.EqualTo(PluginTemplate.Name) && ToolsetInfo.Description.EqualTo(PluginTemplate.Description)
-			&& ToolsetInfo.OnDiskPath == PluginTemplate.OnDiskPath;
+		return !ToolsetInfo.OnDiskPath.IsEmpty() && ToolsetInfo.OnDiskPath == PluginTemplate.OnDiskPath;
+	}
+
+	// Mirrors SPluginPaths::CanModifyProjectPaths.
+	bool CanModifyProjectPluginDirectories()
+	{
+		bool bCanModify = true;
+		if (!GConfig->GetBool(TEXT("EditorSettings"), TEXT("bCanModifyProjectPluginDirectoriesFromBrowser"), bCanModify, GEditorIni))
+		{
+			GConfig->GetBool(TEXT("EditorSettings"), TEXT("bCanModifyPluginsFromBrowser"), bCanModify, GEditorIni);
+		}
+		if (!bCanModify)
+		{
+			RaiseError(TEXT("Modifying project plugin directories is disabled in Editor Settings."));
+		}
+		return bCanModify;
+	}
+
+	void UpdateAdditionalPluginDirectory(const FString& Directory, bool bAdd)
+	{
+		if (!CanModifyProjectPluginDirectories())
+		{
+			return;
+		}
+
+		const FString FullDirectory = FPaths::ConvertRelativePathToFull(Directory);
+		if (bAdd && !FPaths::DirectoryExists(FullDirectory))
+		{
+			RaiseError(FString::Printf(TEXT("Directory does not exist: %s"), *FullDirectory));
+			return;
+		}
+
+		IProjectManager& ProjectManager = IProjectManager::Get();
+		const bool bIsListed = ProjectManager.GetAdditionalPluginDirectories().ContainsByPredicate(
+			[&FullDirectory](const FString& Listed) { return FPaths::IsSamePath(Listed, FullDirectory); });
+		if (bAdd && bIsListed)
+		{
+			return;
+		}
+		if (!bAdd && !bIsListed)
+		{
+			RaiseError(FString::Printf(TEXT("Directory is not an additional plugin directory: %s"), *FullDirectory));
+			return;
+		}
+
+		// UpdateAdditionalPluginDirectory writes the project file without checking suppression, and there is no
+		// other way to change the list, so honoring suppression means refusing the change.
+		if (ProjectManager.IsSuppressingProjectFileWrite())
+		{
+			RaiseError(TEXT("Project file writes are suppressed, so additional plugin directories cannot be changed."));
+			return;
+		}
+
+		CheckOutFileIfPossible(FPaths::GetProjectFilePath());
+		if (!ProjectManager.UpdateAdditionalPluginDirectory(FullDirectory, bAdd))
+		{
+			return;
+		}
+
+		// UpdateAdditionalPluginDirectory saves too but discards the result, so save again to learn whether
+		// the change reached the disk, and undo it in memory if it didn't.
+		FText FailReason;
+		if (!ProjectManager.SaveCurrentProjectToDisk(FailReason))
+		{
+			ProjectManager.UpdateAdditionalPluginDirectory(FullDirectory, !bAdd);
+			RaiseError(FString::Printf(TEXT("Project file could not be saved: %s"), *FailReason.ToString()));
+			return;
+		}
+
+		IPluginManager::Get().RefreshPluginsList();
 	}
 }
 
@@ -153,25 +233,44 @@ FPluginToolsetInfo UPluginToolset::GetPluginInfo(const FString& PluginName)
 	Info.ContentDir = Plugin->GetContentDir();
 	Info.DescriptorPath = Plugin->GetDescriptorFileName();
 	Info.MountedAssetPath = Plugin->GetMountedAssetPath();
+	Info.bIsRootPlugin = Plugin->IsRootPlugin();
 	return Info;
 }
 
-TArray<FPluginDependencyToolsetInfo> UPluginToolset::GetPluginDependencies(const FString& PluginName)
+TArray<FPluginDependencyToolsetInfo> UPluginToolset::GetPluginDependencies(const FString& PluginName, bool bEffectiveOnly)
 {
-	const TSharedPtr<IPlugin> Plugin = IPluginManager::Get().FindPlugin(PluginName);
+	IPluginManager& PluginManager = IPluginManager::Get();
+	const TSharedPtr<IPlugin> Plugin = PluginManager.FindPlugin(PluginName);
 	if (!Plugin.IsValid())
 	{
 		UE::PluginToolset::Private::RaiseError(FString::Printf(TEXT("Plugin could not be found: %s"), *PluginName));
 		return {};
 	}
 
+	// Mirrors the reference filter of FPluginManager::ConfigureEnabledPluginForTarget, which is private, so keep the
+	// two in sync. Its allowlist of optional plugins isn't public, so an optional entry counts whenever the plugin it
+	// names is enabled.
+	const FString Platform = FPlatformMisc::GetUBTPlatform();
+	const EBuildConfiguration Configuration = FApp::GetBuildConfiguration();
+	const EBuildTargetType TargetType = FApp::GetBuildTargetType();
+	const auto IsEffective = [&PluginManager, &Platform, Configuration, TargetType](const FPluginReferenceDescriptor& Ref)
+	{
+		return Ref.bEnabled && Ref.IsEnabledForPlatform(Platform) && Ref.IsEnabledForTargetConfiguration(Configuration)
+			&& Ref.IsEnabledForTarget(TargetType) && PluginManager.FindEnabledPlugin(Ref.Name).IsValid();
+	};
+
 	TArray<FPluginDependencyToolsetInfo> Result;
 	for (const FPluginReferenceDescriptor& Ref : Plugin->GetDescriptor().Plugins)
 	{
+		if (bEffectiveOnly && !IsEffective(Ref))
+		{
+			continue;
+		}
 		FPluginDependencyToolsetInfo& Entry = Result.AddDefaulted_GetRef();
 		Entry.Name = Ref.Name;
 		Entry.bOptional = Ref.bOptional;
 		Entry.bEnabled = Ref.bEnabled;
+		Entry.bActivate = Ref.bActivate;
 	}
 	return Result;
 }
@@ -355,10 +454,16 @@ bool UPluginToolset::ValidateNewPluginNameAndLocation(
 
 FString UPluginToolset::CreatePlugin(
 	const FString& PluginName,
+#if UE59_COMPAT // see PluginToolset.h
+	const TOptional<FString>& PluginVersePath,
+#else
+	const TOptional<UE::Core::FVersePath>& PluginVersePath,
+#endif
 	const FString& RelativePluginLocation,
 	const bool bPlaceInEngine,
 	const FPluginTemplateDescriptionToolsetInfo& TemplateInfo,
-	const FString& Description)
+	const FString& Description,
+	const FString& PythonScriptAdditionalArgs)
 {
 	if (!IsPluginCreationAllowed())
 	{
@@ -388,6 +493,40 @@ FString UPluginToolset::CreatePlugin(
 	CreationParams.Descriptor.Description = Description;
 	CreationParams.PostCreatePythonScriptPath = Template->PostCreatePythonScriptPath;
 	CreationParams.PostCreatePythonScriptArguments = Template->PostCreatePythonScriptArguments;
+	CreationParams.PostCreatePythonScriptAdditionalArguments = PythonScriptAdditionalArgs;
+
+	// An explicit Verse path (including an empty one) overrides the default, which (matching the New Plugin wizard) is the root Verse path
+	// for the plugin's location (engine or project) followed by the plugin name, when that location has a root Verse path
+	FString NewVersePath;
+	if (PluginVersePath.IsSet())
+	{
+#if UE59_COMPAT
+		NewVersePath = *PluginVersePath;
+#else
+		NewVersePath = PluginVersePath->ToString();
+#endif
+	}
+	else
+	{
+		FString RootVersePath;
+		GConfig->GetString(TEXT("PluginDescriptorSettings"), bPlaceInEngine ? TEXT("EngineRootVersePath") : TEXT("ProjectRootVersePath"), RootVersePath, GEditorIni);
+		if (!RootVersePath.IsEmpty())
+		{
+			NewVersePath = RootVersePath / PluginName;
+		}
+	}
+
+	if (!NewVersePath.IsEmpty())
+	{
+		FText VersePathError;
+		if (!UE::Core::FVersePath::IsValidFullPath(*NewVersePath, &VersePathError))
+		{
+			UE::PluginToolset::Private::RaiseError(FString::Printf(TEXT("Invalid Verse path '%s': %s"), *NewVersePath, *VersePathError.ToString()));
+			return FString();
+		}
+
+		CreationParams.Descriptor.VersePath = NewVersePath;
+	}
 
 	Template->CustomizeDescriptorBeforeCreation(CreationParams.Descriptor);
 
@@ -405,7 +544,12 @@ FString UPluginToolset::CreatePlugin(
 		return FString();
 	}
 
-	Template->OnPluginCreated(NewPlugin);
+	FText TemplateError;
+	Template->OnPluginCreated(NewPlugin, TemplateError); // UE 5.9 has UE6's overload with the error out-parameter
+	if (!TemplateError.IsEmpty())
+	{
+		UE::PluginToolset::Private::RaiseError(TemplateError.ToString());
+	}
 	return NewPlugin->GetDescriptorFileName();
 }
 
@@ -423,22 +567,81 @@ bool UPluginToolset::IsPluginModificationAllowed()
 	return true;
 }
 
-void UPluginToolset::SetPluginEnabled(const FString& PluginName, bool bEnabled)
+bool UPluginToolset::SetPluginEnabled(const FString& PluginName, bool bEnabled)
 {
 	if (!IsPluginModificationAllowed())
 	{
-		return;
+		return false;
 	}
-	if (!IPluginManager::Get().FindPlugin(PluginName).IsValid())
+	const TSharedPtr<IPlugin> Plugin = IPluginManager::Get().FindPlugin(PluginName);
+	if (!Plugin.IsValid())
 	{
 		UE::PluginToolset::Private::RaiseError(FString::Printf(TEXT("Plugin could not be found: %s"), *PluginName));
-		return;
+		return false;
 	}
+
+	IProjectManager& ProjectManager = IProjectManager::Get();
+
+	// The project's own entry for the plugin, if it has one, so a failed save can put it back.
+	TOptional<bool> PreviousReferenceEnabled;
+	if (const FProjectDescriptor* Project = ProjectManager.GetCurrentProject())
+	{
+		if (const FPluginReferenceDescriptor* Reference = Project->Plugins.FindByPredicate(
+			[&PluginName](const FPluginReferenceDescriptor& Entry) { return Entry.Name == PluginName; }))
+		{
+			PreviousReferenceEnabled = Reference->bEnabled;
+		}
+
+		// IProjectManager::SetPluginEnabled can drop or rewrite the reference (removing it when it matches the
+		// default, refreshing its metadata), and there is no way to put the old one back. So refuse up front when
+		// the project file can't be written, rather than relying on the rollback below.
+		const bool bEnabledInProject = PreviousReferenceEnabled.IsSet()
+			? PreviousReferenceEnabled.GetValue()
+			: Plugin->IsEnabledByDefault(!Project->bDisableEnginePluginsByDefault);
+		if (bEnabledInProject != bEnabled && !ProjectManager.IsSuppressingProjectFileWrite())
+		{
+			const FString ProjectFile = FPaths::GetProjectFilePath();
+			UE::PluginToolset::Private::CheckOutFileIfPossible(ProjectFile);
+			if (IFileManager::Get().IsReadOnly(*ProjectFile))
+			{
+				UE::PluginToolset::Private::RaiseError(FString::Printf(
+					TEXT("Plugin '%s' was not changed because the project file is read-only and could not be checked out: %s"),
+					*PluginName, *FPaths::ConvertRelativePathToFull(ProjectFile)));
+				return false;
+			}
+		}
+	}
+
 	FText FailReason;
-	if (!IProjectManager::Get().SetPluginEnabled(PluginName, bEnabled, FailReason))
+	if (!ProjectManager.SetPluginEnabled(PluginName, bEnabled, FailReason))
 	{
 		UE::PluginToolset::Private::RaiseError(FailReason.ToString());
+		return false;
 	}
+
+	if (ProjectManager.IsCurrentProjectDirty() && !ProjectManager.IsSuppressingProjectFileWrite())
+	{
+		UE::PluginToolset::Private::CheckOutFileIfPossible(FPaths::GetProjectFilePath());
+		if (!ProjectManager.SaveCurrentProjectToDisk(FailReason))
+		{
+			// Only the enabled state can be put back, so any other fields the reference had are lost here.
+			FText RestoreFailReason;
+			if (PreviousReferenceEnabled.IsSet())
+			{
+				ProjectManager.SetPluginEnabled(PluginName, PreviousReferenceEnabled.GetValue(), RestoreFailReason);
+			}
+			else
+			{
+				ProjectManager.RemovePluginReference(PluginName, RestoreFailReason);
+			}
+			UE::PluginToolset::Private::RaiseError(FString::Printf(
+				TEXT("Plugin '%s' was not changed because the project file could not be saved: %s"),
+				*PluginName, *FailReason.ToString()));
+			return false;
+		}
+	}
+
+	return Plugin->IsEnabled() != bEnabled;
 }
 
 // --- Plugin Descriptor Editing ---
@@ -500,7 +703,7 @@ void UPluginToolset::UpdatePluginDescriptor(const FString& PluginName, const FPl
 	UE::PluginToolset::Private::UpdateDescriptorInternal(*Plugin, UpdatedDescriptor);
 }
 
-void UPluginToolset::AddPluginDependency(const FString& PluginName, const FString& DependencyName, bool bOptional, bool bEnabled)
+void UPluginToolset::AddPluginDependency(const FString& PluginName, const FString& DependencyName, bool bOptional, bool bEnabled, bool bActivate)
 {
 	const TSharedPtr<IPlugin> Plugin = IPluginManager::Get().FindPlugin(PluginName);
 	if (!Plugin.IsValid())
@@ -515,7 +718,7 @@ void UPluginToolset::AddPluginDependency(const FString& PluginName, const FStrin
 	{
 		if (Existing.Name == DependencyName)
 		{
-			if (Existing.bOptional == bOptional && Existing.bEnabled == bEnabled)
+			if (Existing.bOptional == bOptional && Existing.bEnabled == bEnabled && Existing.bActivate == bActivate)
 			{
 				return;
 			}
@@ -530,6 +733,39 @@ void UPluginToolset::AddPluginDependency(const FString& PluginName, const FStrin
 	NewDep.Name = DependencyName;
 	NewDep.bOptional = bOptional;
 	NewDep.bEnabled = bEnabled;
+	NewDep.bActivate = bActivate;
+
+	UE::PluginToolset::Private::UpdateDescriptorInternal(*Plugin, UpdatedDescriptor);
+}
+
+void UPluginToolset::UpdatePluginDependency(const FString& PluginName, const FString& DependencyName,
+	TOptional<bool> bOptional, TOptional<bool> bEnabled, TOptional<bool> bActivate)
+{
+	const TSharedPtr<IPlugin> Plugin = IPluginManager::Get().FindPlugin(PluginName);
+	if (!Plugin.IsValid())
+	{
+		UE::PluginToolset::Private::RaiseError(FString::Printf(TEXT("Plugin could not be found: %s"), *PluginName));
+		return;
+	}
+	if (!bOptional.IsSet() && !bEnabled.IsSet() && !bActivate.IsSet())
+	{
+		UE::PluginToolset::Private::RaiseError(TEXT("Nothing to change: set at least one of bOptional, bEnabled or bActivate."));
+		return;
+	}
+
+	FPluginDescriptor UpdatedDescriptor = Plugin->GetDescriptor();
+	FPluginReferenceDescriptor* Dependency = UpdatedDescriptor.Plugins.FindByPredicate(
+		[&DependencyName](const FPluginReferenceDescriptor& Ref) { return Ref.Name == DependencyName; });
+	if (!Dependency)
+	{
+		UE::PluginToolset::Private::RaiseError(FString::Printf(
+			TEXT("Dependency '%s' not found in plugin '%s'."), *DependencyName, *PluginName));
+		return;
+	}
+
+	Dependency->bOptional = bOptional.Get(Dependency->bOptional);
+	Dependency->bEnabled = bEnabled.Get(Dependency->bEnabled);
+	Dependency->bActivate = bActivate.Get(Dependency->bActivate);
 
 	UE::PluginToolset::Private::UpdateDescriptorInternal(*Plugin, UpdatedDescriptor);
 }
@@ -556,4 +792,103 @@ void UPluginToolset::RemovePluginDependency(const FString& PluginName, const FSt
 	}
 
 	UE::PluginToolset::Private::UpdateDescriptorInternal(*Plugin, UpdatedDescriptor);
+}
+
+TArray<FPluginDisallowedToolsetInfo> UPluginToolset::GetDisallowedPlugins(const FString& PluginName)
+{
+	const TSharedPtr<IPlugin> Plugin = IPluginManager::Get().FindPlugin(PluginName);
+	if (!Plugin.IsValid())
+	{
+		UE::PluginToolset::Private::RaiseError(FString::Printf(TEXT("Plugin could not be found: %s"), *PluginName));
+		return {};
+	}
+
+	TArray<FPluginDisallowedToolsetInfo> Result;
+	for (const FPluginDisallowedDescriptor& Disallowed : Plugin->GetDescriptor().DisallowedPlugins)
+	{
+		FPluginDisallowedToolsetInfo& Entry = Result.AddDefaulted_GetRef();
+		Entry.Name = Disallowed.Name;
+		Entry.Comment = Disallowed.Comment;
+	}
+	return Result;
+}
+
+void UPluginToolset::AddDisallowedPlugin(const FString& PluginName, const FString& DisallowedPluginName, const FString& Comment)
+{
+	const TSharedPtr<IPlugin> Plugin = IPluginManager::Get().FindPlugin(PluginName);
+	if (!Plugin.IsValid())
+	{
+		UE::PluginToolset::Private::RaiseError(FString::Printf(TEXT("Plugin could not be found: %s"), *PluginName));
+		return;
+	}
+	if (DisallowedPluginName.IsEmpty())
+	{
+		UE::PluginToolset::Private::RaiseError(TEXT("Disallowed plugin name cannot be empty."));
+		return;
+	}
+	if (DisallowedPluginName == PluginName)
+	{
+		UE::PluginToolset::Private::RaiseError(FString::Printf(TEXT("Plugin '%s' cannot disallow itself."), *PluginName));
+		return;
+	}
+
+	FPluginDescriptor UpdatedDescriptor = Plugin->GetDescriptor();
+	FPluginDisallowedDescriptor* Existing = UpdatedDescriptor.DisallowedPlugins.FindByPredicate(
+		[&DisallowedPluginName](const FPluginDisallowedDescriptor& Disallowed) { return Disallowed.Name == DisallowedPluginName; });
+	if (Existing)
+	{
+		Existing->Comment = Comment;
+	}
+	else
+	{
+		FPluginDisallowedDescriptor& NewEntry = UpdatedDescriptor.DisallowedPlugins.AddDefaulted_GetRef();
+		NewEntry.Name = DisallowedPluginName;
+		NewEntry.Comment = Comment;
+	}
+
+	UE::PluginToolset::Private::UpdateDescriptorInternal(*Plugin, UpdatedDescriptor);
+}
+
+void UPluginToolset::RemoveDisallowedPlugin(const FString& PluginName, const FString& DisallowedPluginName)
+{
+	const TSharedPtr<IPlugin> Plugin = IPluginManager::Get().FindPlugin(PluginName);
+	if (!Plugin.IsValid())
+	{
+		UE::PluginToolset::Private::RaiseError(FString::Printf(TEXT("Plugin could not be found: %s"), *PluginName));
+		return;
+	}
+
+	FPluginDescriptor UpdatedDescriptor = Plugin->GetDescriptor();
+	const int32 RemovedCount = UpdatedDescriptor.DisallowedPlugins.RemoveAll(
+		[&DisallowedPluginName](const FPluginDisallowedDescriptor& Disallowed) { return Disallowed.Name == DisallowedPluginName; });
+	if (RemovedCount == 0)
+	{
+		UE::PluginToolset::Private::RaiseError(FString::Printf(
+			TEXT("Disallowed plugin '%s' not found in plugin '%s'."), *DisallowedPluginName, *PluginName));
+		return;
+	}
+
+	UE::PluginToolset::Private::UpdateDescriptorInternal(*Plugin, UpdatedDescriptor);
+}
+
+// --- Project Plugin Directories ---
+
+TArray<FString> UPluginToolset::GetAdditionalPluginDirectories()
+{
+	return IProjectManager::Get().GetAdditionalPluginDirectories();
+}
+
+void UPluginToolset::AddAdditionalPluginDirectory(const FString& Directory)
+{
+	UE::PluginToolset::Private::UpdateAdditionalPluginDirectory(Directory, /*bAdd=*/true);
+}
+
+void UPluginToolset::RemoveAdditionalPluginDirectory(const FString& Directory)
+{
+	UE::PluginToolset::Private::UpdateAdditionalPluginDirectory(Directory, /*bAdd=*/false);
+}
+
+bool UPluginToolset::IsToolsetHidden_Implementation(const TScriptInterface<IToolsetPermissionProvider>& Provider) const
+{
+	return Provider->IsRestricted();
 }

@@ -1,8 +1,11 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 #pragma once
 
 #include "Containers/UnrealString.h"
 #include "CoreMinimal.h"
+#include "Misc/Optional.h"
+#include "VerseVM/VVMVersePropertyMetadata.h"
 
 namespace Verse
 {
@@ -26,6 +29,12 @@ public:
 	{
 	}
 
+	virtual ~CAttributeValue() = default;
+
+	COREUOBJECT_API virtual FString GetName() const;
+
+	virtual TOptional<FString> ToString() const = 0;
+
 	EAttributeValueType Type;
 };
 
@@ -37,6 +46,8 @@ public:
 		, Value(InValue)
 	{
 	}
+
+	COREUOBJECT_API virtual TOptional<FString> ToString() const override;
 
 	bool Value;
 };
@@ -50,6 +61,8 @@ public:
 	{
 	}
 
+	COREUOBJECT_API virtual TOptional<FString> ToString() const override;
+
 	int64 Value;
 };
 
@@ -62,6 +75,8 @@ public:
 	{
 	}
 
+	COREUOBJECT_API virtual TOptional<FString> ToString() const override;
+
 	double Value;
 };
 
@@ -72,6 +87,10 @@ public:
 		: CAttributeValue(EAttributeValueType::Type)
 	{
 	}
+
+	COREUOBJECT_API virtual FString GetName() const override;
+
+	COREUOBJECT_API virtual TOptional<FString> ToString() const override;
 
 	FString TypeName;
 	FString FullTypeName;
@@ -88,6 +107,10 @@ public:
 	{
 	}
 
+	COREUOBJECT_API virtual FString GetName() const override;
+
+	COREUOBJECT_API virtual TOptional<FString> ToString() const override;
+
 	TSharedPtr<CAttributeTypeValue> ClassType;
 	CAttributeValueMap Value;
 };
@@ -99,6 +122,8 @@ public:
 		: CAttributeValue(EAttributeValueType::Array)
 	{
 	}
+
+	COREUOBJECT_API virtual TOptional<FString> ToString() const override;
 
 	TArray<TSharedPtr<CAttributeValue>> Value;
 };
@@ -112,6 +137,8 @@ public:
 	{
 	}
 
+	COREUOBJECT_API virtual TOptional<FString> ToString() const override;
+
 	FString Value;
 };
 
@@ -120,12 +147,15 @@ public:
  */
 struct FClassDefinition
 {
-	FClassDefinition(UStruct* InClass)
+	FClassDefinition(UStruct* InClass, bool bInIsNative)
 		: UeClass(InClass)
+		, bIsNative(bInIsNative)
 	{
 	}
 
 	UStruct* UeClass;
+
+	uint8 bIsNative : 1;
 };
 
 /**
@@ -140,11 +170,12 @@ struct FDataDefinition
 		Variable,
 	};
 
-	FDataDefinition(FProperty* InProperty, EKind InKind, bool bInIsAccessibleFromEngineGameplay, bool bInHasNativeRepresentation)
+	FDataDefinition(FProperty* InProperty, EKind InKind, bool bInIsAccessibleFromEngineGameplay, bool bInHasNativeRepresentation, FVerseAccessSpecifier InAccessSpecifier)
 		: UeProperty(InProperty)
 		, Kind(InKind)
 		, bIsAccessibleFromEngineGameplay(bInIsAccessibleFromEngineGameplay)
 		, bHasNativeRepresentation(bInHasNativeRepresentation)
+		, AccessSpecifier(MoveTemp(InAccessSpecifier))
 	{
 	}
 
@@ -155,6 +186,9 @@ struct FDataDefinition
 
 	uint8 bIsAccessibleFromEngineGameplay : 1;
 	uint8 bHasNativeRepresentation : 1;
+
+	/** Verse access specifier declared on this field. */
+	FVerseAccessSpecifier AccessSpecifier;
 };
 
 /**

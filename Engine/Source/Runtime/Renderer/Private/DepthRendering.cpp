@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 	DepthRendering.cpp: Depth rendering implementation.
@@ -20,6 +21,7 @@
 #include "SceneRendering.h"
 #include "DeferredShadingRenderer.h"
 #include "ScenePrivate.h"
+#include "MobileBasePassRendering.h"
 #include "OneColorShader.h"
 #include "IHeadMountedDisplay.h"
 #include "IXRTrackingSystem.h"
@@ -480,7 +482,7 @@ static void RenderPrePassEditorPrimitives(
 			});
 
 			// Draw the view's batched simple elements(lines, sprites, etc).
-			View.BatchedViewElements.Draw(RHICmdList, DrawRenderState, View.FeatureLevel, View, false, 1.0f, EBlendModeFilter::All, View.GetStereoPassInstanceFactor());
+			View.BatchedViewElements.Draw(RHICmdList, DrawRenderState, View, false, 1.0f, EBlendModeFilter::All, View.GetStereoPassInstanceFactor());
 
 			DrawDynamicMeshPass(View, RHICmdList, [&](FDynamicPassMeshDrawListContext* DynamicMeshPassContext)
 			{
@@ -506,7 +508,7 @@ static void RenderPrePassEditorPrimitives(
 			});
 
 			// Draw the view's batched simple elements(lines, sprites, etc).
-			View.TopBatchedViewElements.Draw(RHICmdList, DrawRenderState, View.FeatureLevel, View, false, 1.0f, EBlendModeFilter::All, View.GetStereoPassInstanceFactor());
+			View.TopBatchedViewElements.Draw(RHICmdList, DrawRenderState, View, false, 1.0f, EBlendModeFilter::All, View.GetStereoPassInstanceFactor());
 		}
 	});
 }
@@ -730,7 +732,7 @@ void FDeferredShadingSceneRenderer::RenderPrePassHMD(FRDGBuilder& GraphBuilder, 
 			{
 				extern TGlobalResource<FFilterVertexDeclaration, FRenderResource::EInitPhase::Pre> GFilterVertexDeclaration;
 
-				TShaderMapRef<TOneColorVS<true>> VertexShader(GetGlobalShaderMap(GMaxRHIFeatureLevel));
+				TShaderMapRef<TOneColorVS<true>> VertexShader(GetGlobalShaderMap(GMaxRHIShaderPlatform));
 
 				FGraphicsPipelineStateInitializer GraphicsPSOInit;
 				GraphicsPSOInit.BlendState = TStaticBlendState<CW_NONE>::GetRHI();
@@ -751,19 +753,19 @@ void FDeferredShadingSceneRenderer::RenderPrePassHMD(FRDGBuilder& GraphBuilder, 
 	}
 }
 
-FMeshDrawCommandSortKey CalculateDepthPassMeshStaticSortKey(bool bIsMasked, const FMeshMaterialShader* VertexShader, const FMeshMaterialShader* PixelShader)
+FMeshDrawCommandSortKey CalculateDepthPassMeshStaticSortKey(bool bIsMasked, const TShaderRef<FMeshMaterialShader>& VertexShader, const TShaderRef<FMeshMaterialShader>& PixelShader)
 {
 	FMeshDrawCommandSortKey SortKey;
 	if (GEarlyZSortMasked)
 	{
-		SortKey.BasePass.VertexShaderHash = (VertexShader ? VertexShader->GetSortKey() : 0) & 0xFFFF;
-		SortKey.BasePass.PixelShaderHash = PixelShader ? PixelShader->GetSortKey() : 0;
+		SortKey.BasePass.VertexShaderHash = VertexShader.GetSortKey() & 0xFFFF;
+		SortKey.BasePass.PixelShaderHash = PixelShader.GetSortKey();
 		SortKey.BasePass.Masked = bIsMasked ? 1 : 0;
 	}
 	else
 	{
-		SortKey.Generic.VertexShaderHash = VertexShader ? VertexShader->GetSortKey() : 0;
-		SortKey.Generic.PixelShaderHash = PixelShader ? PixelShader->GetSortKey() : 0;
+		SortKey.Generic.VertexShaderHash = VertexShader.GetSortKey();
+		SortKey.Generic.PixelShaderHash = PixelShader.GetSortKey();
 	}
 	
 	return SortKey;
@@ -807,26 +809,7 @@ bool FDepthPassMeshProcessor::Process(
 		// Use StencilMask for DecalOutput on mobile
 		if (FeatureLevel == ERHIFeatureLevel::ES3_1)
 		{
-			extern void SetMobileBasePassDepthState(
-				FMeshPassProcessorRenderState & DrawRenderState,
-				const FPrimitiveSceneProxy * PrimitiveSceneProxy,
-				const FMaterial & Material,
-				FMaterialShadingModelField ShadingModels,
-				bool bUsesDeferredShading,
-				TOptional<uint32> DitheringFlag,
-				bool bKeepStencilDither);
-
-			// *Don't* get shading models from MaterialResource since it's for a default material
-			FMaterialShadingModelField ShadingModels = MeshBatch.MaterialRenderProxy->GetIncompleteMaterialWithFallback(ERHIFeatureLevel::ES3_1).GetShadingModels();
-			bool bUsesDeferredShading = IsMobileDeferredShadingEnabled(GetFeatureLevelShaderPlatform(FeatureLevel));
-			SetMobileBasePassDepthState(
-				DrawRenderState,
-				PrimitiveSceneProxy,
-				MaterialResource,
-				ShadingModels,
-				bUsesDeferredShading,
-				DitheringFlag,
-				true);
+			MobileBasePass::SetPrepassDepthStencilState(DrawRenderState, MeshBatch, PrimitiveSceneProxy, MaterialResource, DitheringFlag);
 		}
 		else if (DitheringFlag.IsSet())
 		{
@@ -839,7 +822,7 @@ bool FDepthPassMeshProcessor::Process(
 	ShaderElementData.InitializeMeshMaterialData(ViewIfDynamicMeshCommand, PrimitiveSceneProxy, MeshBatch, StaticMeshId, true);
 
 	const bool bIsMasked = IsMaskedBlendMode(MaterialResource);
-	const FMeshDrawCommandSortKey SortKey = CalculateDepthPassMeshStaticSortKey(bIsMasked, DepthPassShaders.VertexShader.GetShader(), DepthPassShaders.PixelShader.GetShader());
+	const FMeshDrawCommandSortKey SortKey = CalculateDepthPassMeshStaticSortKey(bIsMasked, DepthPassShaders.VertexShader, DepthPassShaders.PixelShader);
 
 	BuildMeshDrawCommands(
 		MeshBatch,
@@ -889,14 +872,21 @@ void FDepthPassMeshProcessor::CollectPSOInitializersInternal(
 
 	FMeshPassProcessorRenderState DrawRenderState(PassDrawRenderState);
 
-	// If bDitheredLODTransition option is set, then swap to that depth stencil state (see logic in SetDepthPassDitheredLODTransitionState())
-	if (!bDitheredLODFadingOutMaskPass && !bShadowProjection && bDitheredLODTransition)
+	if (!bDitheredLODFadingOutMaskPass && !bShadowProjection)
 	{
-		DrawRenderState.SetDepthStencilState(GetDitheredLODTransitionDepthStencilState());
+		if (FeatureLevel == ERHIFeatureLevel::ES3_1)
+		{
+			MobileBasePass::SetPrepassDepthStencilStateForPSOCollection(DrawRenderState, MaterialResource);
+		}
+		// If bDitheredLODTransition option is set, then swap to that depth stencil state (see logic in SetDepthPassDitheredLODTransitionState())
+		else if (bDitheredLODTransition)
+		{
+			DrawRenderState.SetDepthStencilState(GetDitheredLODTransitionDepthStencilState());
+		}
 	}
 
 	FGraphicsPipelineRenderTargetsInfo RenderTargetsInfo;
-	RenderTargetsInfo.NumSamples = 1;
+	RenderTargetsInfo.NumSamples = SceneTexturesConfig.NumSamples;
 
 	ETextureCreateFlags DepthStencilCreateFlags = SceneTexturesConfig.DepthCreateFlags;
 	SetupDepthStencilInfo(PF_DepthStencil, DepthStencilCreateFlags, ERenderTargetLoadAction::ELoad,
@@ -1000,7 +990,7 @@ bool FDepthPassMeshProcessor::TryAddMeshBatch(const FMeshBatch& RESTRICT MeshBat
 	{
 		const bool bSupportPositionOnlyStream = MeshBatch.VertexFactory->SupportsPositionOnlyStream();
 		const bool bVFTypeSupportsNullPixelShader = MeshBatch.VertexFactory->SupportsNullPixelShader();
-		const bool bModifiesMeshPosition = DoMaterialAndPrimitiveModifyMeshPosition(Material, PrimitiveSceneProxy);
+		const bool bModifiesMeshPosition = DoMaterialAndPrimitiveModifyMeshPosition(Material, PrimitiveSceneProxy, MeshBatch);
 		bool bPositionOnly = false;
 		bool bUseDefaultMaterial = false;
 		if (ShouldRender(Material, bModifiesMeshPosition, bSupportPositionOnlyStream, bVFTypeSupportsNullPixelShader, bUseDefaultMaterial, bPositionOnly))

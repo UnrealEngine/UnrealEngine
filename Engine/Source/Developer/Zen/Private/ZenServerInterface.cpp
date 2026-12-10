@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Experimental/ZenServerInterface.h"
+#include "Misc/PortFromPath.h" // UE 5.9
 
 #include "ZenBackendUtils.h"
 #include "ZenSerialization.h"
@@ -1545,6 +1547,32 @@ FServiceSettings::ReadFromConfig()
 			GConfig->GetString(AutoLaunchConfigSection, TEXT("ExtraArgs"), AutoLaunchSettings.ExtraArgs, GEngineIni);
 
 			ReadUInt16FromConfig(AutoLaunchConfigSection, TEXT("DesiredPort"), AutoLaunchSettings.DesiredPort, GEngineIni);
+			// UE 5.9: with [Zen.AutoLaunch] bDesiredPortFromDataPath=True a non-default data path gets its own port (8560-8999), so
+			// editors, cooks and stages of different projects or engines on one machine stop shutting each other's servers down
+			// ("different data directory"). Off by default: 5.8's single DesiredPort.
+			bool bDesiredPortFromDataPath = false;
+			GConfig->GetBool(AutoLaunchConfigSection, TEXT("bDesiredPortFromDataPath"), bDesiredPortFromDataPath, GEngineIni);
+			if (bDesiredPortFromDataPath && !AutoLaunchSettings.bIsDefaultDataPath && !AutoLaunchSettings.DataPath.IsEmpty())
+			{
+				AutoLaunchSettings.DesiredPort = UE::PortFromPath(AutoLaunchSettings.DataPath, 8560, 8999);
+				// UE 5.9: two data paths can hash to one port, and AutoLaunch shuts down a server on its desired port that uses another
+				// data directory. Reuse the port of a server already on our data path; otherwise skip ports another server holds.
+				uint16 RunningOnOurPath = 0;
+				if (IsLocalServiceRunning(*AutoLaunchSettings.DataPath, &RunningOnOurPath) && RunningOnOurPath != 0)
+				{
+					AutoLaunchSettings.DesiredPort = RunningOnOurPath;
+				}
+				else
+				{
+					const ZenServerState PortState(/*ReadOnly*/ true);
+					for (int32 Probe = 0; Probe < 440 && PortState.LookupByDesiredListenPort(AutoLaunchSettings.DesiredPort) != nullptr; ++Probe)
+					{
+						UE_LOGF(LogZenServiceInstance, Log, "Port %u from the data path is held by another zenserver; trying the next one", AutoLaunchSettings.DesiredPort);
+						AutoLaunchSettings.DesiredPort = uint16(AutoLaunchSettings.DesiredPort >= 8999 ? 8560 : AutoLaunchSettings.DesiredPort + 1);
+					}
+				}
+				UE_LOGF(LogZenServiceInstance, Log, "Desired port %u from data path %ls (bDesiredPortFromDataPath)", AutoLaunchSettings.DesiredPort, *AutoLaunchSettings.DataPath);
+			}
 			AutoLaunchSettings.Plugins.Empty();
 			TArray<FString> PluginNames;
 			GConfig->GetArray(AutoLaunchConfigSection, TEXT("Plugins"), PluginNames, GEngineIni);
@@ -2444,6 +2472,24 @@ StopLocalService(const TCHAR* DataPath, double MaximumWaitDurationSeconds)
 FString
 GetLocalServiceInstallPath()
 {
+	FString ZenEnvPath = FPlatformMisc::GetEnvironmentVariable(TEXT("UE_ZEN_BINARY_PATH"));
+
+	if (!ZenEnvPath.IsEmpty())
+	{
+		// The convention is that UE_ZEN_BINARY_PATH points at the zen CLI executable
+		// so we'll need to map zen -> zenserver here
+		FString Dir = FPaths::GetPath(ZenEnvPath);
+		FString Ext = FPaths::GetExtension(ZenEnvPath, /*bIncludeDot=*/true);
+		ZenEnvPath = Dir / (TEXT("zenserver") + Ext);
+
+		static bool bOnce = [&] {
+			UE_LOG(LogZenServiceInstance, Display, TEXT("Using server path from UE_ZEN_BINARY_PATH: '%s'"), *ZenEnvPath);
+			return true;
+		}();
+
+		return ZenEnvPath;
+	}
+
 	if (FZenServiceLink Link = FZenServiceLink::Read(GetServiceLinkPath()); Link)
 	{
 		return Link.ServicePath;
@@ -2457,6 +2503,19 @@ GetLocalServiceInstallPath()
 FString
 GetLocalInstallUtilityPath()
 {
+	FString ZenEnvPath = FPlatformMisc::GetEnvironmentVariable(TEXT("UE_ZEN_BINARY_PATH"));
+
+	if (!ZenEnvPath.IsEmpty())
+	{
+		// The convention is that UE_ZEN_BINARY_PATH points at the zen CLI executable
+		static bool bOnce = [&] {
+			UE_LOG(LogZenServiceInstance, Display, TEXT("Using utility path from UE_ZEN_BINARY_PATH: '%s'"), *ZenEnvPath);
+			return true;
+		}();
+
+		return ZenEnvPath;
+	}
+
 	if (FZenServiceLink Link = FZenServiceLink::Read(GetServiceLinkPath()); Link)
 	{
 		return Link.UtilityPath;
@@ -4864,6 +4923,66 @@ FZenServiceInstance::GetWorkspaceCount() const
 	}
 
 	return Workspaces.ZenWorkspaces.Num();
+}
+
+bool
+FZenServiceInstance::GetProjects(TArray<FZenProject>& OutProjects) const
+{
+#if WITH_EDITOR
+	EAsyncExecution ThreadPool = EAsyncExecution::LargeThreadPool;
+#else
+	EAsyncExecution ThreadPool = EAsyncExecution::ThreadPool;
+#endif
+
+	TFuture<TOptional<TArray<FZenProject>>> Request = Async(ThreadPool, [&Endpoint = Endpoint]() -> TOptional<TArray<FZenProject>>
+	{
+		UE::Zen::FZenHttpRequest Request(Endpoint, false, DefaultSmallOperationConnectTimeoutMS, DefaultSmallOperationTimeoutMS);
+
+		FZenHttpRequest::Result Result = Request.PerformBlockingDownload(TEXTVIEW("/prj"), nullptr, Zen::EContentType::CbObject);
+
+		if (Result != Zen::FZenHttpRequest::Result::Success || Request.GetResponseCode() != 200)
+		{
+			return {}; // unset == request failed
+		}
+
+		FMemoryReaderView Reader(Request.GetResponseBuffer());
+		// The /prj endpoint returns a top-level array of project objects (PascalCase fields).
+		FCbArray ProjectsArray = LoadCompactBinary(Reader).AsArray();
+
+		TArray<FZenProject> Projects;
+		for (FCbFieldView ProjectField : ProjectsArray)
+		{
+			FCbObjectView ProjectObject = ProjectField.AsObjectView();
+
+			FZenProject Project = {
+				.Id = FString(ProjectObject["Id"].AsString()),
+				.RootDir = FString(ProjectObject["RootDir"].AsString()),
+				.ProjectRootDir = FString(ProjectObject["ProjectRootDir"].AsString()),
+				.EngineRootDir = FString(ProjectObject["EngineRootDir"].AsString()),
+				.ProjectFilePath = FString(ProjectObject["ProjectFilePath"].AsString()),
+				.OplogCount = ProjectObject["OplogCount"].AsInt64(),
+				.Size = ProjectObject["Size"].AsInt64(),
+				.LastAccessTime = ProjectObject["LastAccessTime"].AsInt64()
+			};
+
+			if (!Project.Id.IsEmpty())
+			{
+				Projects.Add(MoveTemp(Project));
+			}
+		}
+
+		return Projects;
+	});
+
+	Request.Wait();
+
+	if (TOptional<TArray<FZenProject>> Result = Request.Get())
+	{
+		OutProjects = MoveTemp(Result.GetValue());
+		return true;
+	}
+
+	return false;
 }
 
 }

@@ -1,9 +1,11 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 #include "Chaos/Evolution/ConstraintGroupSolver.h"
 #include "Chaos/ConstraintHandle.h"
 #include "Chaos/Evolution/SolverConstraintContainer.h"
 #include "Chaos/PBDConstraintContainer.h"
 #include "Tasks/Task.h"
+#include "ProfilingDebugging/CpuProfilerTrace.h"
 
 namespace Chaos
 {
@@ -12,6 +14,8 @@ namespace Chaos
 		extern int32 Chaos_SolverPartitionManager_Partitioning;
 		extern int32 Chaos_SolverPartitionManager_ParallelSolve;
 		extern int32 Chaos_SolverPartitionManager_MinBatchSize;
+		extern int32 Chaos_SolverPartitionManager_FusedWaveHelpers;   // fused-wave solve
+		extern int32 Chaos_SolverPartitionManager_FusedWaveSpinYields; // fused-wave solve
 	}
 
 	namespace Private
@@ -93,6 +97,7 @@ namespace Chaos
 		{
 			{
 				QUICK_SCOPE_CYCLE_COUNTER(STAT_Evolution_AddConstraints);
+				CSV_SCOPED_TIMING_STAT(PhysicsVerbose, GatherPrepare_AddConstraints);
 				AddConstraintsImpl();
 			}
 
@@ -102,12 +107,15 @@ namespace Chaos
 				{
 					if (CVars::Chaos_SolverPartitionManager_Partitioning)
 					{
+						TRACE_CPUPROFILER_EVENT_SCOPE(Chaos_PrepareSolverPartitions); // diagnostic scope
 						QUICK_SCOPE_CYCLE_COUNTER(STAT_Evolution_PrepareSolverPartitions);
+						CSV_SCOPED_TIMING_STAT(PhysicsVerbose, GatherPrepare_PrepareSolverPartitions);
 						MaxSerialBatches = FMath::Max(MaxSerialBatches, ConstraintContainerSolvers[ContainerIndex]->PrepareSolverPartitions());
 					}
 
 					{
 						QUICK_SCOPE_CYCLE_COUNTER(STAT_Evolution_AddBodies);
+						CSV_SCOPED_TIMING_STAT(PhysicsVerbose, GatherPrepare_AddBodies);
 						ConstraintContainerSolvers[ContainerIndex]->AddBodies(SolverBodyContainer);
 					}
 
@@ -220,6 +228,12 @@ namespace Chaos
 		{
 			// Solve in parallel if (a) explicitly requested by the user or (b) partitioning triggers it
 			const bool bUserTriggeredParallelSolve = CVars::Chaos_SolverPartitionManager_ParallelSolve == 1;
+			// spatial region partitioning: with spatial regions only a group whose containers produced partitions takes the task path; the
+			// small groups keep the serial solve (MaxSerialBatches is set in AddConstraintsAndBodies, before any solve).
+			if ((CVars::Chaos_SolverPartitionManager_ParallelSolve == -1) && (CVars::Chaos_SolverPartitionManager_Partitioning == 2))
+			{
+				return MaxSerialBatches > 0;
+			}
 			const bool bPartitioningTriggeredParallelSolve = CVars::Chaos_SolverPartitionManager_ParallelSolve == -1 && CVars::Chaos_SolverPartitionManager_Partitioning > 0;
 			return bUserTriggeredParallelSolve || bPartitioningTriggeredParallelSolve;
 		}
@@ -264,6 +278,7 @@ namespace Chaos
 						[UpdateSolverBodies, Dt, BatchStartIndex, BatchEndIndex]()
 						{
 							QUICK_SCOPE_CYCLE_COUNTER(STAT_ConstraintGroupSolver_UpdateSolverBodies);
+							CSV_SCOPED_TIMING_STAT(PhysicsVerbose, ApplyConstraints_UpdateSolverBodiesSum);
 							UpdateSolverBodies(Dt, BatchStartIndex, BatchEndIndex);
 						},
 						ConstraintSolvePrerequisites.Last(),
@@ -307,6 +322,7 @@ namespace Chaos
 								[ApplyConstraints, ContainerIndex, Dt, It, NumIts, NumConstraints]()
 								{
 									QUICK_SCOPE_CYCLE_COUNTER(STAT_ConstraintGroupSolver_ApplyConstraints);
+									CSV_SCOPED_TIMING_STAT(PhysicsVerbose, ApplyConstraints_ApplyConstraintsSum);
 									ApplyConstraints(ContainerIndex, Dt, It, NumIts, 0, NumConstraints);
 								},
 								ConstraintSolvePrerequisites.Last(),
@@ -358,6 +374,7 @@ namespace Chaos
 											[ApplyConstraints, ContainerIndex, Dt, It, NumIts, ParallelStartIndex, ParallelEndIndex]()
 											{
 												QUICK_SCOPE_CYCLE_COUNTER(STAT_ConstraintGroupSolver_ApplyConstraints);
+												CSV_SCOPED_TIMING_STAT(PhysicsVerbose, ApplyConstraints_ApplyConstraintsSum);
 												ApplyConstraints(ContainerIndex, Dt, It, NumIts, ParallelStartIndex, ParallelEndIndex);
 											},
 											ConstraintSolvePrerequisites.Last(),
@@ -631,6 +648,190 @@ namespace Chaos
 			ApplyProjectionConstraintsParallelTasks(Dt);
 
 			return ConstraintSolvePrerequisites.Last();
+		}
+
+		// The fused-wave solve. The schedule mirrors ApplyConstraintsParallelTasks: the same waves (each
+		// DispatchApplyConstraints serial batch, or a single unit for a container without batches; each DispatchUpdateSolverBodies
+		// batch set) with the same unit ranges, in the same order.
+		void FPBDConstraintGroupSolver::BuildFusedSchedule(const FReal Dt)
+		{
+			FusedUnits.Reset();
+			FusedWaves.Reset();
+			FusedDt = Dt;
+			const int32 NumWorkerThreads = (FApp::ShouldUseThreadingForPerformance() && !bSingleWorkerPhysics) ? FMath::Min(FTaskGraphInterface::Get().GetNumWorkerThreads(), Chaos::MaxNumWorkers) : 1;
+
+			auto AddApplyWaves = [this](const EFusedUnitKind Kind, const int32 It, const int32 NumIts)
+			{
+				for (int32 ContainerIndex = 0; ContainerIndex < PrioritizedConstraintContainerSolvers.Num(); ++ContainerIndex)
+				{
+					FConstraintContainerSolver* Solver = PrioritizedConstraintContainerSolvers[ContainerIndex];
+					if ((Solver == nullptr) || (Solver->GetNumConstraints() <= 0))
+					{
+						continue;
+					}
+					const int32 NumConstraints = Solver->GetNumConstraints();
+					const TArray<TArray<int32>>& BatchStartIndices = Solver->GetConstraintsBatchIndices();
+					if (BatchStartIndices.Num() == 0)
+					{
+						FusedWaves.Add({ FusedUnits.Num(), 1 });
+						FusedUnits.Add({ Kind, ContainerIndex, It, NumIts, 0, NumConstraints });
+						continue;
+					}
+					for (int32 SerialIndex = 0; SerialIndex < BatchStartIndices.Num(); ++SerialIndex)
+					{
+						const TArray<int32>& ParallelStartIndices = BatchStartIndices[SerialIndex];
+						const int32 SerialEndIndex = (SerialIndex < (BatchStartIndices.Num() - 1)) ? BatchStartIndices[SerialIndex + 1][0] : NumConstraints;
+						FFusedWave Wave{ FusedUnits.Num(), 0 };
+						for (int32 ParallelIndex = 0; ParallelIndex < ParallelStartIndices.Num(); ++ParallelIndex)
+						{
+							const int32 Begin = ParallelStartIndices[ParallelIndex];
+							const int32 End = (ParallelIndex < (ParallelStartIndices.Num() - 1)) ? ParallelStartIndices[ParallelIndex + 1] : SerialEndIndex;
+							FusedUnits.Add({ Kind, ContainerIndex, It, NumIts, Begin, End });
+							++Wave.NumUnits;
+						}
+						if (Wave.NumUnits > 0)
+						{
+							FusedWaves.Add(Wave);
+						}
+					}
+				}
+			};
+			auto AddBodyWave = [this, NumWorkerThreads](const EFusedUnitKind Kind)
+			{
+				const int32 NumBodies = SolverBodyContainer.Num();
+				const int32 BodiesByTask = FMath::Max(FMath::DivideAndRoundUp(NumBodies, NumWorkerThreads), CVars::Chaos_SolverPartitionManager_MinBatchSize);
+				const int32 NumBodyBatches = FMath::Max(FMath::DivideAndRoundUp(NumBodies, BodiesByTask), 1);
+				FFusedWave Wave{ FusedUnits.Num(), 0 };
+				for (int32 BatchIndex = 0; BatchIndex < NumBodyBatches; ++BatchIndex)
+				{
+					FusedUnits.Add({ Kind, INDEX_NONE, 0, 0, BatchIndex * BodiesByTask, FMath::Min(NumBodies, (BatchIndex + 1) * BodiesByTask) });
+					++Wave.NumUnits;
+				}
+				FusedWaves.Add(Wave);
+			};
+
+			AddApplyWaves(EFusedUnitKind::PreApplyPosition, 0, 0);
+			for (int32 It = 0, NumIts = Iterations.GetNumPositionIterations(); It < NumIts; ++It)
+			{
+				AddApplyWaves(EFusedUnitKind::ApplyPosition, It, NumIts);
+			}
+			AddBodyWave(EFusedUnitKind::SetImplicitVelocity);
+			AddApplyWaves(EFusedUnitKind::PreApplyVelocity, 0, 0);
+			for (int32 It = 0, NumIts = Iterations.GetNumVelocityIterations(); It < NumIts; ++It)
+			{
+				AddApplyWaves(EFusedUnitKind::ApplyVelocity, It, NumIts);
+			}
+			AddBodyWave(EFusedUnitKind::ApplyCorrections);
+			AddApplyWaves(EFusedUnitKind::PreApplyProjection, 0, 0);
+			for (int32 It = 0, NumIts = Iterations.GetNumProjectionIterations(); It < NumIts; ++It)
+			{
+				AddApplyWaves(EFusedUnitKind::ApplyProjection, It, NumIts);
+			}
+
+			FusedClaimed.SetNumZeroed(FusedWaves.Num(), EAllowShrinking::No);
+			FusedDone.SetNumZeroed(FusedWaves.Num(), EAllowShrinking::No);
+			FMemory::Memzero(FusedClaimed.GetData(), FusedClaimed.Num() * sizeof(int32));
+			FMemory::Memzero(FusedDone.GetData(), FusedDone.Num() * sizeof(int32));
+			FPlatformAtomics::InterlockedExchange(&FusedWaveIndex, 0);
+		}
+
+		void FPBDConstraintGroupSolver::FusedExecute(const FFusedUnit& Unit)
+		{
+			const FReal Dt = FusedDt;
+			switch (Unit.Kind)
+			{
+			case EFusedUnitKind::PreApplyPosition:
+				PrioritizedConstraintContainerSolvers[Unit.ContainerIndex]->PreApplyPositionConstraints(Dt, Unit.Begin, Unit.End);
+				break;
+			case EFusedUnitKind::ApplyPosition:
+				PrioritizedConstraintContainerSolvers[Unit.ContainerIndex]->ApplyPositionConstraints(Dt, Unit.It, Unit.NumIts, Unit.Begin, Unit.End);
+				break;
+			case EFusedUnitKind::SetImplicitVelocity:
+				for (int32 SolverBodyIndex = Unit.Begin; SolverBodyIndex < Unit.End; ++SolverBodyIndex)
+				{
+					SolverBodyContainer.GetSolverBody(SolverBodyIndex).SetImplicitVelocity(Dt);
+				}
+				break;
+			case EFusedUnitKind::PreApplyVelocity:
+				PrioritizedConstraintContainerSolvers[Unit.ContainerIndex]->PreApplyVelocityConstraints(Dt, Unit.Begin, Unit.End);
+				break;
+			case EFusedUnitKind::ApplyVelocity:
+				PrioritizedConstraintContainerSolvers[Unit.ContainerIndex]->ApplyVelocityConstraints(Dt, Unit.It, Unit.NumIts, Unit.Begin, Unit.End);
+				break;
+			case EFusedUnitKind::ApplyCorrections:
+				for (int32 SolverBodyIndex = Unit.Begin; SolverBodyIndex < Unit.End; ++SolverBodyIndex)
+				{
+					SolverBodyContainer.GetSolverBody(SolverBodyIndex).ApplyCorrections();
+				}
+				break;
+			case EFusedUnitKind::PreApplyProjection:
+				PrioritizedConstraintContainerSolvers[Unit.ContainerIndex]->PreApplyProjectionConstraints(Dt, Unit.Begin, Unit.End);
+				break;
+			case EFusedUnitKind::ApplyProjection:
+				PrioritizedConstraintContainerSolvers[Unit.ContainerIndex]->ApplyProjectionConstraints(Dt, Unit.It, Unit.NumIts, Unit.Begin, Unit.End);
+				break;
+			}
+		}
+
+		void FPBDConstraintGroupSolver::FusedParticipate()
+		{
+			// Deadlock-free: any single participant can run the whole schedule (it claims every unit), so a helper that never runs
+			// costs parallelism, not progress. The last finisher of a wave opens the next one; the interlocked operations order
+			// every unit's writes before any read of the next wave, as the task prerequisites do.
+			const int32 NumWaves = FusedWaves.Num();
+			const int32 SpinYields = FMath::Max(1, CVars::Chaos_SolverPartitionManager_FusedWaveSpinYields);
+			for (;;)
+			{
+				const int32 WaveIndex = FPlatformAtomics::AtomicRead(&FusedWaveIndex);
+				if (WaveIndex >= NumWaves)
+				{
+					return;
+				}
+				const FFusedWave& Wave = FusedWaves[WaveIndex];
+				const int32 Claim = FPlatformAtomics::InterlockedIncrement(&FusedClaimed[WaveIndex]) - 1;
+				if (Claim < Wave.NumUnits)
+				{
+					FusedExecute(FusedUnits[Wave.FirstUnit + Claim]);
+					if (FPlatformAtomics::InterlockedIncrement(&FusedDone[WaveIndex]) == Wave.NumUnits)
+					{
+						FPlatformAtomics::InterlockedExchange(&FusedWaveIndex, WaveIndex + 1);
+					}
+					continue;
+				}
+				int32 Spins = 0;
+				while (FPlatformAtomics::AtomicRead(&FusedWaveIndex) == WaveIndex)
+				{
+					if (++Spins < SpinYields)
+					{
+						FPlatformProcess::YieldCycles(64);
+					}
+					else
+					{
+						FPlatformProcess::YieldThread();
+					}
+				}
+			}
+		}
+
+		void FPBDConstraintGroupSolver::ApplyConstraintsFusedWaves(const FReal Dt)
+		{
+			QUICK_SCOPE_CYCLE_COUNTER(STAT_ConstraintGroupSolver_ApplyConstraintsFusedWaves);
+			BuildFusedSchedule(Dt);
+			int32 MaxUnits = 1;
+			for (const FFusedWave& Wave : FusedWaves)
+			{
+				MaxUnits = FMath::Max(MaxUnits, Wave.NumUnits);
+			}
+			const int32 NumWorkerThreads = (FApp::ShouldUseThreadingForPerformance() && !bSingleWorkerPhysics) ? FMath::Min(FTaskGraphInterface::Get().GetNumWorkerThreads(), Chaos::MaxNumWorkers) : 1;
+			int32 NumHelpers = (CVars::Chaos_SolverPartitionManager_FusedWaveHelpers > 0) ? CVars::Chaos_SolverPartitionManager_FusedWaveHelpers : (MaxUnits - 1);
+			NumHelpers = FMath::Clamp(NumHelpers, 0, FMath::Max(0, NumWorkerThreads - 1));
+			TArray<UE::Tasks::FTask, TInlineAllocator<16>> HelperTasks;
+			for (int32 Helper = 0; Helper < NumHelpers; ++Helper)
+			{
+				HelperTasks.Add(UE::Tasks::Launch(UE_SOURCE_LOCATION, [this]() { FusedParticipate(); }, LowLevelTasks::ETaskPriority::High));
+			}
+			FusedParticipate();
+			UE::Tasks::Wait(HelperTasks); // they are done or leaving; the schedule stays alive until every participant has left
 		}
 
 		//

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "D3D12WorkGraph.h"
 
@@ -7,7 +8,7 @@
 #include "D3D12ExplicitDescriptorCache.h"
 #include "D3D12RHIPrivate.h"
 #include "D3D12ResourceCollection.h"
-#include "D3D12Shader.h"
+#include "D3D12Shaders.h"
 #include "D3D12TextureReference.h"
 #include "PipelineStateCache.h"
 #include "ShaderBundles.h"
@@ -438,7 +439,7 @@ struct FWorkGraphShaderBundleBinder
 
 	void SetTexture(FRHITexture* InTexture, uint32 Index)
 	{
-		FD3D12ShaderResourceView* SRV = FD3D12CommandContext::RetrieveTexture(InTexture, GPUIndex)->GetShaderResourceView();
+		FD3D12ShaderResourceView* SRV = FD3D12CommandContext::RetrieveTexture(InTexture, GPUIndex)->GetShaderResourceView(); //-V522
 		check(SRV != nullptr);
 
 		if (!bBindlessResources)
@@ -817,7 +818,7 @@ void FD3D12CommandContext::DispatchWorkGraphShaderBundle(
 
 	FD3D12ShaderBundle* D3D12ShaderBundle = static_cast<FD3D12ShaderBundle*>(FD3D12DynamicRHI::ResourceCast(ShaderBundle));
 
-	TShaderRef<FDispatchShaderBundleWorkGraph> WorkGraphGlobalShader = GetGlobalShaderMap(GMaxRHIFeatureLevel)->GetShader<FDispatchShaderBundleWorkGraph>();
+	TShaderRef<FDispatchShaderBundleWorkGraph> WorkGraphGlobalShader = GetGlobalShaderMap(GMaxRHIShaderPlatform)->GetShader<FDispatchShaderBundleWorkGraph>();
 	FD3D12WorkGraphShader* D3D12EntryShader = FD3D12DynamicRHI::ResourceCast(WorkGraphGlobalShader.GetWorkGraphShader());
 	const bool bBindlessResources = D3D12EntryShader->UsesBindlessResources();
 
@@ -1105,7 +1106,7 @@ void FD3D12CommandContext::DispatchWorkGraphShaderBundle(
 
 	FD3D12ShaderBundle* D3D12ShaderBundle = static_cast<FD3D12ShaderBundle*>(FD3D12DynamicRHI::ResourceCast(ShaderBundle));
 
-	TShaderRef<FDispatchShaderBundleWorkGraph> WorkGraphGlobalShader = GetGlobalShaderMap(GMaxRHIFeatureLevel)->GetShader<FDispatchShaderBundleWorkGraph>();
+	TShaderRef<FDispatchShaderBundleWorkGraph> WorkGraphGlobalShader = GetGlobalShaderMap(GMaxRHIShaderPlatform)->GetShader<FDispatchShaderBundleWorkGraph>();
 	FD3D12WorkGraphShader* D3D12EntryShader = FD3D12DynamicRHI::ResourceCast(WorkGraphGlobalShader.GetWorkGraphShader());
 	const bool bBindlessResources = D3D12EntryShader->UsesBindlessResources();
 

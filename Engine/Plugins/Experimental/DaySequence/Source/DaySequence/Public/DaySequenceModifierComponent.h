@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -109,7 +110,11 @@ enum class EDaySequenceModifierUserBlendPolicy : uint8
 	struct FDaySequenceModifierComponentTickableBase {};
 #endif
 
-UCLASS()
+/**
+ * Internal easing function owned and initialized by UDaySequenceModifierComponent.
+ * Hidden from class pickers: it only functions after Initialize() binds it to its owning component.
+ */
+UCLASS(Hidden, HideDropDown)
 class UDaySequenceModifierEasingFunction
 	: public UObject
 	, public IMovieSceneEasingFunction
@@ -399,6 +404,10 @@ private:
 	 * Used to compute effective blend weight along with BlendPolicy and UserBlendWeight.
 	 */
 	float InternalBlendWeight;
+	
+#if WITH_EDITOR
+	float LastEditorBlendWeight;
+#endif
 
 	/** Used by UpdateInternalBlendWeight to compute time delta between InternalBlendWeight updates. */
 	float TimedBlendingLastUpdated;

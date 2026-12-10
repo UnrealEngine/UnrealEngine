@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "SConsoleVariablesEditorCustomConsoleInputBox.h"
 
@@ -56,6 +57,7 @@ void SConsoleVariablesEditorCustomConsoleInputBox::Construct(
 				return FText();
 			})
 			.Font(Font.HasValidFont() ? Font : FAppStyle::Get().GetWidgetStyle<FTextBlockStyle>("Log.Normal").Font)
+			.Padding(InArgs._Padding)
 			.HintText(!HintText.IsEmpty() ? HintText : LOCTEXT("ConsoleCommandExecutorHintText", "Enter Console Command"))
 			.OnTextChanged(this, &SConsoleVariablesEditorCustomConsoleInputBox::OnInputTextChanged)
 			.OnKeyCharHandler(this, &SConsoleVariablesEditorCustomConsoleInputBox::OnKeyCharHandler)

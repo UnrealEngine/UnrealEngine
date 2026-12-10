@@ -1,9 +1,11 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
 #include "Engine/StreamableManager.h"
 
+#include "CoreGlobals.h"
 #include "Templates/SharedPointer.h"
 #include "UObject/ICookInfo.h"
 
@@ -35,6 +37,13 @@ public:
 		else
 		{
 			MutableStreamableHandle->Delegate = FStreamableDelegate::CreateLambda(DelegateToCall);
+		}
+
+		// Mutable is not ticked once exit is requested, nothing would complete the load.
+		if (IsEngineExitRequested())
+		{
+			MutableStreamableHandle->Delegate.ExecuteIfBound();
+			return nullptr;
 		}
 
 		FStreamableDelegate Delegate = FStreamableDelegate::CreateLambda([MutableStreamableHandle, WeakThis = SharedThis(this)->AsWeak()]
@@ -73,6 +82,13 @@ public:
 	}
 
 	CUSTOMIZABLEOBJECT_API void Tick(bool bBlocking);
+
+	/**
+	 * Completes the in-flight loads right away, with whatever is loaded at this point. For engine exit only, when nothing
+	 * ticks to complete them anymore. Loads requested once exit is requested complete right away too: RequestAsyncLoad
+	 * calls the delegate and returns null.
+	 */
+	void Shutdown();
 	
 	int32 GetRemainingWork() const;
 	

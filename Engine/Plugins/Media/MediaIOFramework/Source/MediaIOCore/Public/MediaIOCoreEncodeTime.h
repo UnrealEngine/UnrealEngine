@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -13,6 +14,13 @@ enum class EMediaIOCoreEncodePixelFormat
 	CharBGRA,
 	CharUYVY,
 	YUVv210,
+	R210,
+	/** 10-bit RGB at SMPTE levels (64-940), little-endian 2:10:10:10 with red in the low bits. */
+	RGB10_LE,
+	/** The RGB10_LE word layout at full range, within the codes SDI can carry (4-1019). */
+	RGB10_LE_FULL,
+	/** 16-bit 4:2:2: a Y plane followed by an interleaved CbCr plane of the same pitch, as NDI P216. */
+	YUVP216,
 };
 
 class FMediaIOCoreEncodeTime

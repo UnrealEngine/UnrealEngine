@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -114,7 +115,7 @@ public:
 	UE_API bool IsPropertyVisible( const struct FPropertyAndParent& PropertyAndParent ) const;
 
 
-	TSharedPtr<class IDetailsView> GetPropertyView() const { return PropertyView; }
+	TSharedPtr<IDetailsView> GetPropertyView() const { return PropertyView; }
 
 	UE_API TSharedPtr<SDockTab> GetOwnerTab() const;
 	UE_API void SetOwnerTab(TSharedRef<SDockTab> Tab);
@@ -151,7 +152,7 @@ protected:
 	ECheckBoxState	PublicViewState;
 
 	/** Property viewing widget */
-	TSharedPtr<class IDetailsView> PropertyView;
+	TSharedPtr<IDetailsView> PropertyView;
 
 	/** Selected objects for this detail view */
 	TArray< TWeakObjectPtr<UObject> > SelectedObjects;
@@ -187,7 +188,7 @@ protected:
 	TSharedPtr<FStructOnScope> StructToDisplay;
 
 	/* Sturct Detail View */
-	TSharedPtr<class IStructureDetailsView> StructureDetailsView;
+	TSharedPtr<IStructureDetailsView> StructureDetailsView;
 
 	/** Update the inspector window to show information on the single struct */
 	UE_API void UpdateFromSingleStruct(const TSharedPtr<FStructOnScope>& InStructToDisplay);

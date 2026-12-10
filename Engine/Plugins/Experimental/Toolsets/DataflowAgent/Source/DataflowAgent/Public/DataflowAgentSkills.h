@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -16,7 +17,7 @@ class UDataflowGraphEditingSkill : public UAgentSkill
 public:
 	UDataflowGraphEditingSkill()
 	{
-		Description = TEXT("Skill for generating and editing Dataflow graphs (simulation / deformation nodes)");
+		Description = TEXT("Creating or editing a Dataflow graph, or creating a Dataflow-hosting asset from a template (cloth, geometry collection, flesh, groom).");
 	}
 
 protected:

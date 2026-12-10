@@ -1,16 +1,20 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "MuCOE/CustomizableObjectInstanceBakingUtils.h"
 
 #include "MuCOE/CustomizableObjectEditor.h"
 #include "MuCOE/CustomizableObjectEditorLogger.h"
 
+#include "Containers/Ticker.h"
 #include "Misc/MessageDialog.h"
+#include "UObject/WeakObjectPtrTemplates.h"
 #include "FileHelpers.h"
 #include "ObjectTools.h"
 #include "UnrealBakeHelpers.h"
 #include "Animation/Skeleton.h"
 #include "Engine/SkeletalMesh.h"
+#include "Engine/SkeletalMeshLODSettings.h"
 #include "Engine/SkinnedAssetCommon.h"
 #include "Materials/MaterialInstanceConstant.h"
 #include "Materials/MaterialInstanceDynamic.h"
@@ -18,8 +22,6 @@
 #include "PhysicsEngine/PhysicsAsset.h"
 
 #include "MuCO/CustomizableObject.h"
-#include "MuCO/CustomizableObjectCustomVersion.h"
-#include "MuCO/CustomizableObjectInstanceAssetUserData.h"
 #include "MuCO/CustomizableObjectInstancePrivate.h"
 #include "MuCO/CustomizableObjectMipDataProvider.h"
 #include "MuT/UnrealPixelFormatOverride.h"
@@ -354,18 +356,30 @@ bool TryRemovePrefix (FString& InOutString, const TArray<FString>& ToCheckPrefix
 static bool bIsBakeOperationAlreadyScheduled = false;
 
 
-void OnInstanceUpdateFinish(const FUpdateContext& Result)
+void OnInstanceUpdateFinish(const FUpdateContext& Result, FInstanceUpdateNativeDelegate InstanceUpdateDelegate)
 {
 	FCustomizableObjectEditorLogger::CreateLog(
 	LOCTEXT("CustomizableObjectInstanceBakingUtils_UpdateFinished", "The COInstance Update operation for baking has finished."))
 	.Category(ELoggerCategory::COInstanceBaking)
 	.CustomNotification()
 	.Notification(true)
-	.CustomizableObject(Result.Instance->GetCustomizableObject())
+	.CustomizableObject(Result.Instance ? Result.Instance->GetCustomizableObject() : nullptr)
 	.Log();
 
-	// Allow the baking of more instances once the bake of this one has completed (or at least until the callbacks have been broadcast)
-	bIsBakeOperationAlreadyScheduled = false;
+	// Update callbacks run inside a Mutable Game Thread task. Baking saves packages, and saving flushes all
+	// streaming managers, which would tick Mutable again from inside its own task. ExecuteOnGameThread runs
+	// from the engine loop, outside of Mutable.
+	ExecuteOnGameThread(UE_SOURCE_LOCATION, [UpdateResult = Result.UpdateResult, WeakInstance = TWeakObjectPtr<UCustomizableObjectInstance>(Result.Instance), InstanceUpdateDelegate = MoveTemp(InstanceUpdateDelegate)]()
+	{
+		// Nothing keeps the instance alive until this runs
+		FUpdateContext DeferredResult;
+		DeferredResult.UpdateResult = UpdateResult;
+		DeferredResult.Instance = WeakInstance.Get();
+		InstanceUpdateDelegate.Broadcast(DeferredResult);
+
+		// Allow the baking of more instances once the callbacks, and the bake they perform, have completed
+		bIsBakeOperationAlreadyScheduled = false;
+	});
 }
 
 
@@ -392,7 +406,26 @@ void ScheduleCOCompilationForBaking(UCustomizableObjectInstance& InTargetInstanc
 
 	FCompileParams CompileParams;
 	CompileParams.bAsync = true;
-	CompileParams.CallbackNative = InCustomizableObjectCompilationDelegate;
+	CompileParams.bIsForBaking = true;
+	CompileParams.CallbackNative.BindLambda([InCustomizableObjectCompilationDelegate](const FCompileCallbackParams& Params)
+	{
+		FCompileCallbackParams ForwardedParams = Params;
+
+		// A skipped compilation can leave the CO uncompiled without reporting a failure. Report it as one, since the update requires a compiled CO.
+		if (!Params.bCompiled && !Params.bRequestFailed && !Params.bErrors)
+		{
+			UE_LOGF(LogMutable, Error, "The Customizable Object is not compiled after the compilation for baking.");
+			ForwardedParams.bRequestFailed = true;
+		}
+
+		// No update will follow a failed compilation, or a caller that no longer exists, so release the guard here
+		if (ForwardedParams.bRequestFailed || ForwardedParams.bErrors || !InCustomizableObjectCompilationDelegate.IsBound())
+		{
+			bIsBakeOperationAlreadyScheduled = false;
+		}
+
+		InCustomizableObjectCompilationDelegate.ExecuteIfBound(ForwardedParams);
+	});
 	CompileParams.CompileOnlySelectedInstance = bPerformPartialCompilation ? &InTargetInstance : nullptr;
 	CompileParams.TextureCompression =  ECustomizableObjectTextureCompression::HighQuality;
 	
@@ -401,8 +434,10 @@ void ScheduleCOCompilationForBaking(UCustomizableObjectInstance& InTargetInstanc
 	{
 		if (const UModelResources* ModelResources = CustomizableObjectPrivate->GetModelResources())
 		{
-			// Force the recompilation if the last compilation was not using high quality texture compression settings
-			CompileParams.bSkipIfNotOutOfDate = ModelResources->bCompiledWithHDTextureCompression;
+			// Force the recompilation if the last compilation... 
+			//	was not using high quality texture compression settings
+			//	or if it was not performed for baking a COI.
+			CompileParams.bSkipIfNotOutOfDate = ModelResources->bCompiledWithHDTextureCompression && ModelResources->bIsForBaking;
 		}
 	}
 
@@ -410,13 +445,11 @@ void ScheduleCOCompilationForBaking(UCustomizableObjectInstance& InTargetInstanc
 }
 
 
-void ScheduleInstanceUpdateForBaking(UCustomizableObjectInstance& InInstance, FInstanceUpdateNativeDelegate& InInstanceUpdateDelegate)
+void ScheduleInstanceUpdateForBaking(UCustomizableObjectInstance& InInstance, const FInstanceUpdateNativeDelegate& InInstanceUpdateDelegate)
 {
 	check(InInstance.GetCustomizableObject() && InInstance.GetCustomizableObject()->IsCompiled());
 	ensureMsgf(bIsBakeOperationAlreadyScheduled, TEXT("In order to perform an update for baking you first need to schedule a compilation for baking. That will ensure the compilation settings are the appropaite bor a bake."));	
 
-	InInstanceUpdateDelegate.AddStatic(&OnInstanceUpdateFinish);
-	
 	PrepareUnrealCompression();
 	
 	// Schedule the update
@@ -425,7 +458,7 @@ void ScheduleInstanceUpdateForBaking(UCustomizableObjectInstance& InInstance, FI
 	Context->bForce = true;
 	Context->bBake = true;
 	Context->bIsHighPriority = true;
-	Context->UpdateNativeCallback = InInstanceUpdateDelegate;
+	Context->UpdateNativeCallback.AddStatic(&OnInstanceUpdateFinish, InInstanceUpdateDelegate);
 	Context->PixelFormatOverride = UnrealPixelFormatFunc;
 
 	UCustomizableObjectSystemPrivate* SystemPrivate = UCustomizableObjectSystem::GetInstance()->GetPrivate();
@@ -496,7 +529,23 @@ bool BakeCustomizableObjectInstance(
 	const FString MaterialInstanceAssetPrefix = Configuration.MaterialInstanceAssetPrefix.IsEmpty() ? TEXT("MI_") : Configuration.MaterialInstanceAssetPrefix;
 	const FString MaterialDynamicInstanceAssetPrefix = Configuration.MaterialDynamicInstanceAssetPrefix.IsEmpty() ? TEXT("MID_") : Configuration.MaterialDynamicInstanceAssetPrefix;
 	const FString MaterialConstantInstanceAssetPrefix = Configuration.MaterialConstantInstanceAssetPrefix.IsEmpty() ? TEXT("MIC_") : Configuration.MaterialConstantInstanceAssetPrefix;
+	const FString LODSettingsAssetPrefix = Configuration.LODSettingsAssetPrefix.IsEmpty() ? TEXT("LODS_") : Configuration.LODSettingsAssetPrefix;
 
+	// Assets can share a name, so all prefixes must differ for their paths to differ
+	// Todo: this is not a perfect solution but covers big part of the cases where, if not done, a crash could occur during the bake operation
+	const TArray<FString> AllAssetPrefixes { SkeletalMeshAssetPrefix, SkeletonAssetPrefix, PhysicsAssetPrefix, MaterialAssetPrefix, TextureAssetPrefix,
+		MaterialInstanceAssetPrefix, MaterialDynamicInstanceAssetPrefix, MaterialConstantInstanceAssetPrefix, LODSettingsAssetPrefix };
+	TSet<FString> UsedAssetPrefixes;
+	for (const FString& AssetPrefix : AllAssetPrefixes)
+	{
+		bool bAlreadyUsed = false;
+		UsedAssetPrefixes.Add(ObjectTools::SanitizeObjectName(AssetPrefix), &bAlreadyUsed);
+		if (bAlreadyUsed)
+		{
+			UE_LOGF(LogMutable, Error, "The asset prefix \"%ls\" is used by more than one asset type.", *AssetPrefix);
+			return false;
+		}
+	}
 	
 	// Ensure that the state of the COI provided is valid --------------------------------------------------------------------------------------------
 	UCustomizableObject* InstanceCO = InInstance.GetCustomizableObject();
@@ -611,7 +660,7 @@ bool BakeCustomizableObjectInstance(
 			for (int32 MaterialIndex = 0; MaterialIndex < Mesh->GetMaterials().Num(); ++MaterialIndex)
 			{
 				UMaterialInterface* Interface = Mesh->GetMaterials()[MaterialIndex].MaterialInterface;
-				Material = Interface->GetMaterial();
+				Material = Interface ? Interface->GetMaterial() : nullptr; // A slot can have no material
 				UMaterialInstance* MaterialInstance = Cast<UMaterialInstance>(Interface);
 
 				TextureReplacementMaps.AddDefaulted();
@@ -775,8 +824,9 @@ bool BakeCustomizableObjectInstance(
 			{
 				UMaterialInterface* Interface = Mesh->GetMaterials()[MaterialIndex].MaterialInterface;
 				
-				// If not a mutable material/instance continue as we do not want to duplicate resources that have been untouched by mutable
-				if (Interface->HasAnyFlags(RF_Standalone))
+				// If not a mutable material/instance continue as we do not want to duplicate resources that have been untouched by mutable.
+				// A slot can also have no material.
+				if (!Interface || Interface->HasAnyFlags(RF_Standalone))
 				{
 					continue;
 				}
@@ -1020,6 +1070,22 @@ bool BakeCustomizableObjectInstance(
 			}
 		}
 
+		// Skeletal Mesh's LOD Settings
+		if (USkeletalMeshLODSettings* LODSettings = Mesh->GetLODSettings())
+		{
+			// Duplicate only if export all assets.
+			if (Configuration.bExportAllResourcesOnBake)
+			{
+				FResourceBakingData LODSettingsData {LODSettingsAssetPrefix, UserGivenFilename, SkeletalMeshData.ResourceName, FString{}, AssetPath, Configuration.bReplaceRestrictedCharacters};
+				LODSettingsData.ComputePackageSaveResolutionType();
+				UObject* DuplicatedLODSettings = FUnrealBakeHelpers::BakeHelper_DuplicateAsset(LODSettings, &ReplacementMap, false, LODSettingsData);
+
+				HandledSourceObjects.Add(LODSettings);
+				DuplicatedObjects.Add(DuplicatedLODSettings);
+				AddUniqueToSavePackage({DuplicatedLODSettings->GetPackage(), LODSettingsData}, OutSavedPackages);
+			}
+		}
+
 		SkeletalMeshData.ComputePackageSaveResolutionType();
 		UObject* DuplicatedMesh = FUnrealBakeHelpers::BakeHelper_DuplicateAsset(Mesh, &ReplacementMap, false, SkeletalMeshData);
 		
@@ -1056,13 +1122,17 @@ bool BakeCustomizableObjectInstance(
 				}
 			}
 
-			// Copy LODSettings from the Reference Skeletal Mesh
+			// AddLODInfo above rebuilt the LOD infos from scratch, so the settings the update already applied to the
+			// generated mesh have to be applied again here.
+			if (const USkeletalMeshLODSettings* LODSettings = Mesh->GetLODSettings())
 			{
-				if (ModelResources->ReferenceSkeletalMeshesData.IsValidIndex(ComponentId))
-				{
-					USkeletalMeshLODSettings* LODSettings = ModelResources->ReferenceSkeletalMeshesData[ComponentId].SkeletalMeshLODSettings;
-					SkeletalMesh->SetLODSettings(LODSettings);
-				}
+				LODSettings->SetLODSettingsToMesh(SkeletalMesh);
+			}
+
+			// LOD settings that are not an asset can't be referenced from another package. Keep their values only.
+			if (const USkeletalMeshLODSettings* LODSettings = SkeletalMesh->GetLODSettings(); LODSettings && !LODSettings->IsAsset())
+			{
+				SkeletalMesh->SetLODSettings(nullptr);
 			}
 
 			// Set the physics asset preview mesh if the SkeletalMesh physics assets has been generated as part of the bake.

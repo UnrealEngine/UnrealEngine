@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "MovieScenePoseSearchTracksEditorModule.h"
 #include "Modules/ModuleInterface.h"
@@ -6,6 +7,7 @@
 #include "ISequencerModule.h"
 #include "MovieSceneAnimMixerEditor/Private/MovieSceneAnimationMixerTrackEditor.h"
 #include "TrackEditors/StitchAnimTrackEditor.h"
+#include "Scripting/MovieSceneStitchMixerExtensions.h"
 #include "Sections/MovieSceneStitchAnimSection.h"
 
 namespace UE::MovieScene
@@ -30,12 +32,15 @@ void FMovieScenePoseSearchTracksEditorModule::StartupModule()
 			TSharedPtr<ISequencerSection> SectionPtr = MakeShareable(new FSequencerSection(Section));
 			return SectionPtr.ToSharedRef();
 		}));
-	
+
+	StitchMixerToolsetRegistration.Emplace(UMovieSceneStitchMixerExtensions::StaticClass());
 }
 
 void FMovieScenePoseSearchTracksEditorModule::ShutdownModule()
 {
 	using namespace UE::Sequencer;
+
+	StitchMixerToolsetRegistration.Reset();
 
 	if (!FModuleManager::Get().IsModuleLoaded("Sequencer"))
 	{

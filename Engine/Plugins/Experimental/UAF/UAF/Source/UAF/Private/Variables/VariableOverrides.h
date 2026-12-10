@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -49,23 +50,7 @@ struct FVariableOverrides
 	// Construct a set of overrides for a IRigVMRuntimeAssetInterface 
 	FVariableOverrides(const IRigVMRuntimeAssetInterface* InRigVMAsset, TArray<FOverride>&& InOverrides);
 
-	bool IsOverrideFor(const UUAFRigVMAsset* InAsset) const
-	{
-		const TObjectPtr<const UUAFRigVMAsset>* AssetPtr = AssetOrStructData.TryGet<FAssetType>();
-		return AssetPtr && *AssetPtr == InAsset;
-	}
-
-	bool IsOverrideFor(const UScriptStruct* InStruct) const
-	{
-		const TObjectPtr<const UScriptStruct>* StructDataPtr = AssetOrStructData.TryGet<FStructType>();
-		return StructDataPtr && *StructDataPtr == InStruct;
-	}
-
-	bool IsOverrideFor(const IRigVMRuntimeAssetInterface* InRigVMAsset) const
-	{
-		const FRigVMAssetType* AssetPtr = AssetOrStructData.TryGet<FRigVMAssetType>();
-		return AssetPtr && *AssetPtr == InRigVMAsset;
-	}
+	bool IsOverrideFor(const UObject* InAsset) const;
 
 private:
 	friend FUAFInstanceVariableContainer;

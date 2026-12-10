@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "AnimNextStateTreeEditorData.h"
 
@@ -59,11 +60,12 @@ void UAnimNextStateTreeTreeEditorData::HandleStateTreeAssetChanges(UUAFRigVMAsse
 	case EAnimNextEditorDataNotifType::VariableTypeChanged:
 	case EAnimNextEditorDataNotifType::VariableDefaultValueChanged:
 	case EAnimNextEditorDataNotifType::VariableBindingChanged:
-		{			
+	case EAnimNextEditorDataNotifType::UserDefinedTypeChanged:
+		{
 			UStateTree* StateTree = GetTypedOuter<UStateTree>();
 			UE::StateTree::Delegates::OnParametersChanged.Broadcast(*StateTree);
 			UStateTreeEditingSubsystem::MarkAsPubliclyModified(StateTree);
-		}		
+		}
 		break;
 	default:
 		break;

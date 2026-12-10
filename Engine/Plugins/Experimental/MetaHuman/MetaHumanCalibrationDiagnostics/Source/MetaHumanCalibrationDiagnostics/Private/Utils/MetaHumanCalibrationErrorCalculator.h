@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -72,13 +73,15 @@ public:
 	void ToggleMarkBlock(const FString& InCameraName, int32 InBlockIndex);
 	bool IsBlockMarked(const FString& InCameraName, int32 InBlockIndex) const;
 
+	/** RMS, mean, median and P90 of InErrors, which must not be empty. */
+	static FErrors CalculateErrors(const TArray<double>& InErrors);
+
 private:
 
 	void Reset();
 	void InvalidateForCamera(const FString& InCameraName);
 	void ResetForCamera(const FString& InCameraName);
 
-	static FErrors CalculateErrors(const TArray<double>& InErrors);
 	static double CalculateMedian(const TArray<double>& InErrors);
 	static double CalculateP90(const TArray<double>& InErrors);
 

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "NavigationDataHandler.h"
 #include "AI/Navigation/NavigationDirtyElement.h"
@@ -364,7 +365,7 @@ void FNavigationDataHandler::UpdateNavOctreeParentChain(const TSharedRef<const F
 {
 	constexpr int32 UpdateFlags = FNavigationOctreeController::OctreeUpdate_ParentChain | FNavigationOctreeController::OctreeUpdate_Refresh;
 
-	TArray<const TSharedRef<const FNavigationElement>> ChildNodes;
+	TArray<TSharedRef<const FNavigationElement>> ChildNodes;
 	OctreeController.GetChildren(Element->GetHandle(), ChildNodes);
 
 	auto ElementOwnerUpdateFunc = [&]()->bool
@@ -606,7 +607,7 @@ void FNavigationDataHandler::DemandLazyDataGathering(FNavigationRelevantData& El
     // Check if any child asked for some lazy gathering
 	if (ElementData.IsPendingChildLazyModifiersGathering())
 	{
-		TArray<const TSharedRef<const FNavigationElement>> ChildNodes;
+		TArray<TSharedRef<const FNavigationElement>> ChildNodes;
 		OctreeController.GetChildren(ElementData.SourceElement->GetHandle(), ChildNodes);
 
 		for (const TSharedRef<const FNavigationElement>& ChildNode : ChildNodes)

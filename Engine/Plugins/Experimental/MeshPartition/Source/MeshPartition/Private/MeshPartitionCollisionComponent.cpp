@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "MeshPartitionCollisionComponent.h"
 
@@ -47,6 +48,9 @@ UMeshPartitionCollisionComponent::UMeshPartitionCollisionComponent(const FObject
 {
 #if WITH_EDITORONLY_DATA
 	CollisionData = MakeShared<FMeshPartitionCollisionData>();
+
+	// these components are generally hidden but should still be used for drag+drop placement
+	bConsiderForActorPlacementWhenHidden = true;
 #endif
 
 	bHiddenInGame = true;

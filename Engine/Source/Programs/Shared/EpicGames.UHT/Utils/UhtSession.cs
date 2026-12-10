@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 using System;
 using System.Collections.Concurrent;
@@ -1455,6 +1456,7 @@ namespace EpicGames.UHT.Utils
 			StepParseHeaders();
 			StepWriteInputCache();
 			StepPopulateTypeTable();
+			StepResolvePairings();
 			StepResolveInvalidCheck();
 			StepBindSuperAndBases();
 			RecursiveStructCheck();
@@ -1463,7 +1465,6 @@ namespace EpicGames.UHT.Utils
 			StepResolveFinal();
 			StepResolveValidate();
 			StepCollectReferences();
-			StepLinkModules();
 			TopologicalSortHeaderFiles();
 
 			// If we are deleting the reference directory, then wait for that task to complete
@@ -2102,9 +2103,9 @@ namespace EpicGames.UHT.Utils
 			{
 				Logger.LogTrace("Step - Prepare Modules");
 
-				foreach (UHTManifest.Module manifestModule in ManifestFile.Manifest.Modules)
+				foreach ((int index, UHTManifest.Module manifestModule) in ManifestFile.Manifest.Modules.Index())
 				{
-					UhtModule module = new(this, manifestModule);
+					UhtModule module = new(this, manifestModule, index);
 					_modules.Add(module);
 				}
 			});
@@ -2158,7 +2159,6 @@ namespace EpicGames.UHT.Utils
 					{
 						try
 						{
-							//using MemoryStream stream = new MemoryStream();
 							using UhtInputCacheWriter writer = new(headerFile);
 							headerFile.InputCacheEntry = writer.WriteHeader(headerFile.InputCacheEntry.LastWriteTimeUtc);
 						}
@@ -2235,6 +2235,12 @@ namespace EpicGames.UHT.Utils
 			ResolveAllHeaders(UhtResolvePhase.Bases);
 		}
 
+		private void StepResolvePairings()
+		{
+			Logger.LogTrace("Step - Resolve pairings");
+			ResolveAllHeaders(UhtResolvePhase.Pairings);
+		}
+
 		private void StepResolveInvalidCheck()
 		{
 			Logger.LogTrace("Step - Resolve invalid check");
@@ -2263,40 +2269,25 @@ namespace EpicGames.UHT.Utils
 		{
 			Logger.LogTrace("Step - Collect references");
 			ForEachHeader(headerFile => headerFile.CollectReferences(), true);
-		}
 
-		private void StepLinkModules()
-		{
-			Log.Logger.LogTrace("Step - Link modules");
-
-			foreach (UhtModule module in Modules)
+			// If needed, verify that all referenced modules are direct dependencies
+			if (TargetSettings?.ValidateModuleDependencies is true && IsUsingCompiledInObjectFormat(UhtCompiledInObjectFormat.ConstInit))
 			{
-				Dictionary<UhtModule, int> referencedModules = module.Headers.SelectMany(h => h.References.Modules)
-					.Distinct()
-					.OrderBy(m => m.ShortName)
-					.Select((module, index) => (module, index))
-					.ToDictionary();
-
-				if (TargetSettings?.ValidateModuleDependencies is true && IsUsingCompiledInObjectFormat(UhtCompiledInObjectFormat.ConstInit))
+				foreach (UhtModule module in Modules)
 				{
-					foreach (UhtModule otherModule in referencedModules.Keys)
+					HashSet<string> moduleDependencies = [..module.Module.ModuleDependencies];
+					IEnumerable<UhtModule> referencedModules = module.Headers.SelectMany(h => h.References.Modules)
+						.Distinct()
+						.OrderBy(m => m.ShortName);
+
+					foreach (UhtModule otherModule in referencedModules)
 					{
-						if (!module.UBTModuleDependencies.Contains(otherModule.ShortName))
+						if (!moduleDependencies.Contains(otherModule.ShortName))
 						{
 							this.LogError($"Module {module.ShortName} needs a link dependency on module {otherModule.ShortName} to link UObjects, but it does not have one.");
 						}
 					}
 				}
-
-				// Top-level objects, excluding those with alternate objects (native inteface objects)
-				Dictionary<UhtObject, int> linkableObjects = module.Packages.SelectMany(p => p.Children.OfType<UhtObject>().Where(o => o.AlternateObject is null && o is not UhtPartial))
-					// Objects whose outer is not a package but which need to be registered
-					.Concat(module.Headers.SelectMany(h => h.References.Singletons).Where(o => o.Package != o.Outer))
-					.OrderBy(o => (o.LinkOrder, o.SourceName, o.Outer!.SourceName))
-					.Select((obj, index) => (obj, index))
-					.ToDictionary();
-
-				module.Linking = new UhtModuleLinking(referencedModules, linkableObjects);
 			}
 		}
 
@@ -2551,6 +2542,21 @@ namespace EpicGames.UHT.Utils
 		/// <returns>The located type of null if not found</returns>
 		public UhtType? FindTypeInternal(UhtType? startingType, UhtFindOptions options, string name)
 		{
+			if (options.HasAnyFlags(UhtFindOptions.PathName))
+			{
+				if (UhtUtilities.IsLongPathName(name) && UhtUtilities.ExtractLongPathParts(name, out StringView moduleName, out StringView engineName))
+				{
+					UhtModule? module = Modules.FirstOrDefault(x => x.ShortName == moduleName);
+					if (module != null)
+					{
+						return _engineNameSymbolTable.FindTypeInPackage(module.ScriptPackage, options & ~UhtFindOptions.PathName, engineName.ToString());
+					}
+					return null;
+				}
+				// Not a valid long path — strip the flag and fall through to a normal name search
+				options &= ~UhtFindOptions.PathName;
+			}
+
 			if (options.HasAnyFlags(UhtFindOptions.EngineName))
 			{
 				if (options.HasAnyFlags(UhtFindOptions.CaseCompare))
@@ -2746,7 +2752,9 @@ namespace EpicGames.UHT.Utils
 
 				if (engineExtendedType.HasEngineName() && engineExtendedType.MustBeUnique())
 				{
-					UhtType? existingType = _engineNameSymbolTable.FindCaselessType(null, engineExtendedType.MustBeUniqueFindOptions(), type.EngineName);
+					// UE59: engine names only need to be unique within a package, as in //UE6/Main (59512054), so that
+					// /Script/CoreUObject.Variant (FVariant, 59381994) can coexist with /Script/VariantManagerContent.Variant (UVariant)
+					UhtType? existingType = _engineNameSymbolTable.FindTypeInPackage(type.Package, engineExtendedType.MustBeUniqueFindOptions(), type.EngineName);
 					if (existingType != null)
 					{
 						type.HeaderFile.LogError(type.LineNumber,

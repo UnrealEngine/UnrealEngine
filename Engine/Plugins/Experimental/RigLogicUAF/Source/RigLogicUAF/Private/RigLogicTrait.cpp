@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "RigLogicTrait.h"
 
@@ -33,7 +34,7 @@ namespace UE::UAF
 		}
 
 		FRigLogicModule& Module = FModuleManager::GetModuleChecked<FRigLogicModule>("RigLogicUAF");
-		Module.DataPool.GarbageCollect();
+		Module.DataPoolDeprecated.GarbageCollect();
 	}
 
 	void FRigLogicTrait::PostEvaluate(FEvaluateTraversalContext& Context, const TTraitBinding<IEvaluate>& Binding) const

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -33,14 +34,14 @@ public:
 	virtual FDelegateHandle RegisterOnOutputMappingBuilt(const FOnOutputMappingBuiltDelegate& Delegate) override;
 	virtual void UnregisterOnOutputMappingBuilt(FDelegateHandle DelegateHandle) override;
 
-	virtual const FOutputMappingSettings& GetOutputMappingSettings() const override { return OutputMappingSettings; }
-	virtual FOutputMappingSettings& GetOutputMappingSettings() override { return OutputMappingSettings; }
+	virtual const FOutputMappingSettings& GetOutputMappingSettings() const override;
+	virtual FOutputMappingSettings& GetOutputMappingSettings() override;
 
-	virtual const FHostNodeArrangementSettings& GetHostArrangementSettings() const override { return HostArrangementSettings; }
-	virtual FHostNodeArrangementSettings& GetHostArrangementSettings() override { return HostArrangementSettings; }
+	virtual const FHostNodeArrangementSettings& GetHostArrangementSettings() const override;
+	virtual FHostNodeArrangementSettings& GetHostArrangementSettings() override;
 
-	virtual const FNodeAlignmentSettings& GetNodeAlignmentSettings() const override { return NodeAlignmentSettings; }
-	virtual FNodeAlignmentSettings& GetNodeAlignmentSettings() override { return NodeAlignmentSettings; }
+	virtual const FNodeAlignmentSettings& GetNodeAlignmentSettings() const override;
+	virtual FNodeAlignmentSettings& GetNodeAlignmentSettings() override;
 
 	virtual void FindAndSelectObjects(const TArray<UObject*>& ObjectsToSelect) override;
 
@@ -53,7 +54,7 @@ public:
 private:
 	void BindCommands();
 
-	void LoadSettings();
+	/** Saves the settings the toolbar edited through the Get*Settings references. */
 	void SaveSettings();
 
 	void ToggleFlag(bool& bFlag);
@@ -64,10 +65,6 @@ private:
 	TWeakPtr<FDisplayClusterConfiguratorBlueprintEditor> ToolkitPtr;
 	TSharedPtr<SDisplayClusterConfiguratorGraphEditor> GraphEditor;
 	TStrongObjectPtr<UDisplayClusterConfiguratorGraph> GraphObj;
-
-	FOutputMappingSettings OutputMappingSettings;
-	FHostNodeArrangementSettings HostArrangementSettings;
-	FNodeAlignmentSettings NodeAlignmentSettings;
 
 	TSharedPtr<FUICommandList> CommandList;
 

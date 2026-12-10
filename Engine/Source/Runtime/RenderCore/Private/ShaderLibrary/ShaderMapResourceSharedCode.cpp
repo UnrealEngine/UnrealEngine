@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 	ShaderMapResourceSharedCode.cpp: 
@@ -36,6 +37,8 @@ FShaderMapResource_SharedCode::FShaderMapResource_SharedCode(FShaderLibraryInsta
 			LibraryInstance->Library->AddRefPreloadedShaderGroup(ShaderGroupIndex);
 		}
 	}
+
+	InitSortKeys();
 }
 
 FShaderMapResource_SharedCode::~FShaderMapResource_SharedCode()
@@ -113,6 +116,26 @@ void FShaderMapResource_SharedCode::AssignToNewShaderLibrary(FShaderLibraryInsta
 	// Set reference to new shader library in resource
 	this->LibraryInstance = NewLibraryInstance;
 	this->ShaderMapIndex = NewShaderMapIndex;
+
+	// When shader group ref tracking is enabled, re-acquire shader group refs against the new library so the
+	// eventual ReleasePreloadedShaderGroup calls from this resource's destruction balance correctly. The
+	// ReleaseRHIShadersFromLibrary() call above already released the prior refs against the old library.
+	if (UE::ShaderLibrary::Private::GShaderMapResourceRef)
+	{
+		TArray<int32> ShaderGroupIndexes;
+		const int32 NumShaders = GetNumShaders();
+		for (int32 i = 0; i < NumShaders; ++i)
+		{
+			const int32 LibraryShaderIndex = LibraryInstance->Library->GetShaderIndex(ShaderMapIndex, i);
+			const int32 ShaderGroupIndex = LibraryInstance->Library->GetGroupIndexForShader(LibraryShaderIndex);
+			ShaderGroupIndexes.AddUnique(ShaderGroupIndex);
+		}
+
+		for (int32 ShaderGroupIndex : ShaderGroupIndexes)
+		{
+			LibraryInstance->Library->AddRefPreloadedShaderGroup(ShaderGroupIndex);
+		}
+	}
 
 	// Try to insert the new resource. If the specified slot is already occupied, the resource is considered detached from the library and we skip removing it in FShaderLibraryInstance::TryRemoveResource().
 	// Such resources will only live for as long as they are still in use and the shader library does not keep it cached as another resource has taken that spot.
@@ -241,12 +264,15 @@ void FShaderMapResource_SharedCode::ReleaseRHI()
 
 bool FShaderMapResource_SharedCode::TryRelease()
 {
-	if (LibraryInstance && LibraryInstance->TryRemoveResource(this))
+	// TryRemoveResource returns false for detached resources (LibraryInstance set but its Resources[ShaderMapIndex]
+	// is occupied by a different resource). The library still cannot reach us in that case, so cleanup is safe and
+	// we must return true unconditionally - returning TryRemoveResource's result would leak detached resources at
+	// refs=0 by suppressing BeginCleanup in the base class Release().
+	if (LibraryInstance)
 	{
-		return true;
+		LibraryInstance->TryRemoveResource(this);
 	}
-
-	return false;
+	return true;
 }
 
 FString FShaderMapResource_SharedCode::GetFriendlyName() const

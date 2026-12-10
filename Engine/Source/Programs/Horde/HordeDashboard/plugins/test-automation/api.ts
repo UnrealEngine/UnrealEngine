@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 import backend from "horde/backend";
 import { AuditLogEntry, AuditLogQuery, GetUserResponse } from "horde/backend/Api";
@@ -573,6 +574,99 @@ export type TestAuditResponse = TestAuditPost & {
     userInputDate: string,
 }
 
+export type IssuePhaseOccurrenceEntry = {
+
+    /// The related test id
+    testId: string,
+
+    /// The related phase id
+    phaseId: string
+}
+
+export type GetTestIssuesResponse = {
+
+    /// The unique id of the test issue
+    id: string,
+
+    /// The error fingerprints associated with test issue
+    errorFingerprints: string[],
+
+    /// The summary associated with the test issue
+    summary?: string,
+
+    /// Additional notes associated with the test issue
+    notes?: string,
+
+    /// The date at which the test issue was acknowledged
+    startDate: string,
+
+    /// The job issue ids that are associated with the test issue
+    jobIssueIds?: number[],
+
+    /// The external issue key associated with the test issue
+    externalIssueKey?: string,
+
+    /// The phases that reproduced the test issue
+    phases: IssuePhaseOccurrenceEntry[]
+}
+
+export type PatchTestIssueRequest = {
+
+    /// List of error fingerprints to associate with the test issue
+    errorFingerprints?: string[],
+
+    /// The summary associated with the test issue
+    summary?: string,
+
+    /// The notes associated with the test issue
+    notes?: string,
+
+    /// The external issue key associated with the test issue
+    externalIssueKey?: string,
+
+    /// List of job issue ids to associate with the test issue
+    jobIssueIds?: number[],
+
+    /// The list of issue occurrences in phases
+    phases?: IssuePhaseOccurrenceEntry[]
+}
+
+export type PatchTestIssueResponse = {
+
+    /// The id of the test issue
+    issueId?: string
+}
+
+export type GetTestPhaseLatestStateEntry = {
+
+    /// The stream id that the state associates with
+    streamId: string,
+
+    /// Phase outcome
+    outcome: TestPhaseOutcome,
+
+    /// Phase error fingerprint
+    errorFingerprint?: string,
+
+    /// The commit id associated with the phase session
+    commitId: string
+}
+
+export type GetStreamPhaseLatestStateChainResponse = {
+
+    /// The stream id that the chain associates with
+    streamId: string,
+
+    /// The phase id that the chain associates with
+    phaseId: string,
+
+    /// The metadata id that the chain associates with
+    metaId: string,
+
+    /// Cross-stream merge chain with phase outcome per stream
+    chain: GetTestPhaseLatestStateEntry[]
+}
+
 export async function getTestDataV2(id: string): Promise<TestData> {
     return new Promise<TestData>((resolve, reject) => {
         backend.fetch.get(`/api/v3/testdata/${id}`, {
@@ -762,4 +856,92 @@ export async function getUsersInfo(userIds: string[]): Promise<GetUserResponse[]
     });
 
     return results;
+}
+
+export async function getTestIssues(minCreateTime: string, testIds?: string[], phaseIds?: string[], errorFingerprints?: string[]): Promise<GetTestIssuesResponse[]> {
+    const query: any = { minCreateTime: minCreateTime };
+    if (testIds && testIds.length > 0) {
+        query.Tid = testIds;
+    }
+    if (phaseIds && phaseIds.length > 0) {
+        query.Pid = phaseIds;
+    }
+    if (errorFingerprints && errorFingerprints.length > 0) {
+        query.Efp = errorFingerprints;
+    }
+    return new Promise<GetTestIssuesResponse[]>((resolve, reject) => {
+        backend.fetch.get(`/api/v3/testdata/issues`, {
+            params: query
+        }).then((value) => {
+            resolve(value.data as GetTestIssuesResponse[]);
+        }).catch((reason) => {
+            reject(reason);
+        });
+    });
+}
+
+export async function patchTestIssueLink(request: PatchTestIssueRequest, issueId?: string): Promise<PatchTestIssueResponse> {
+    const query: any = {};
+    if (issueId) {
+        query.Iid = issueId;
+    }
+    return new Promise<PatchTestIssueResponse>((resolve, reject) => {
+        backend.fetch.patch(`/api/v3/testdata/issue/link`, request, {
+            params: query
+        }).then((value) => {
+            resolve(value.data as PatchTestIssueResponse);
+        }).catch((reason) => {
+            reject(reason);
+        });
+    });
+}
+
+export async function patchTestIssueUnlink(request: PatchTestIssueRequest, issueId: string): Promise<PatchTestIssueResponse> {
+    const query: any = { Iid: issueId };
+    return new Promise<PatchTestIssueResponse>((resolve, reject) => {
+        backend.fetch.patch(`/api/v3/testdata/issue/unlink`, request, {
+            params: query
+        }).then((value) => {
+            resolve(value.data as PatchTestIssueResponse);
+        }).catch((reason) => {
+            reject(reason);
+        });
+    });
+}
+
+export async function getTestIssueLogHistory(testIssueId: string, minTime?: string, maxTime?: string, index?: number, count?: number): Promise<AuditLogEntry[]> {
+    const query: any = {};
+    if (minTime) {
+        query.minTime = minTime;
+    }
+    if (maxTime) {
+        query.maxTime = maxTime;
+    }
+    if (index !== undefined) {
+        query.index = index;
+    }
+    if (count !== undefined) {
+        query.count = count;
+    }
+    return new Promise<AuditLogEntry[]>((resolve, reject) => {
+        backend.fetch.get(`/api/v3/testdata/issue/log/${encodeURIComponent(testIssueId)}`, { params: query }).then((response) => {
+            const history = (response.data?.entries ?? []) as AuditLogEntry[];
+            resolve(history);
+        }).catch(reason => { reject(reason); });
+    });
+}
+
+export async function getTestPhaseOutcomesCrossStream(streamId: string, phaseId: string, minCreateTime: string): Promise<GetStreamPhaseLatestStateChainResponse[]> {
+    const query: any = {
+        Sid: streamId,
+        Pid: phaseId,
+        minCreateTime: minCreateTime
+    };
+    return new Promise<GetStreamPhaseLatestStateChainResponse[]>((resolve, reject) => {
+        backend.fetch.get(`/api/v3/testdata/outcome/phases`, { params: query }).then((value) => {
+            resolve(value.data as GetStreamPhaseLatestStateChainResponse[]);
+        }).catch((reason) => {
+            reject(reason);
+        });
+    });
 }

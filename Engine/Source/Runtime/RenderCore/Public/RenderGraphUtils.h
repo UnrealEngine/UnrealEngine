@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -1446,4 +1447,17 @@ inline void AddBarrierPass(FRDGBuilder& GraphBuilder, ERDGPassFlags PassFlags, F
 inline void AddBarrierPass(FRDGBuilder& GraphBuilder, ERDGPassFlags PassFlags, FRDGTextureAccessArray Textures)
 {
 	AddBarrierPass(GraphBuilder, PassFlags, MoveTemp(Textures), {});
+}
+
+// UAV variants used with UAVs created with SkipBarrier flag to avoid barriers between the barrier pass and passes where the UAVs are first used
+RENDERCORE_API void AddBarrierPass(FRDGBuilder& GraphBuilder, ERDGPassFlags PassFlags, TConstArrayView<FRDGTextureUAVRef> TextureUAVs, TConstArrayView<FRDGBufferUAVRef> BufferUAVs);
+
+inline void AddBarrierPass(FRDGBuilder& GraphBuilder, ERDGPassFlags PassFlags, TConstArrayView<FRDGBufferUAVRef> BufferUAVs)
+{
+	AddBarrierPass(GraphBuilder, PassFlags, {}, BufferUAVs);
+}
+
+inline void AddBarrierPass(FRDGBuilder& GraphBuilder, ERDGPassFlags PassFlags, TConstArrayView<FRDGTextureUAVRef> TextureUAVs)
+{
+	AddBarrierPass(GraphBuilder, PassFlags, TextureUAVs, {});
 }

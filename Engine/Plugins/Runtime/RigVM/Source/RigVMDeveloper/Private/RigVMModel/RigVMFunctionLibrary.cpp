@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "RigVMModel/RigVMFunctionLibrary.h"
 
@@ -122,7 +123,7 @@ void URigVMFunctionLibrary::ForEachReferenceSoftPtr(const FName& InFunctionName,
 
 URigVMLibraryNode* URigVMFunctionLibrary::FindPreviouslyLocalizedFunction(FRigVMGraphFunctionIdentifier InFunctionToLocalize)
 {
-	const FString& PathName = InFunctionToLocalize.GetLibraryNodePath();
+	const FString PathName = InFunctionToLocalize.GetLibraryNodePathString();
 	if(!LocalizedFunctions.Contains((PathName)))
 	{
 		return nullptr;
@@ -138,25 +139,58 @@ URigVMLibraryNode* URigVMFunctionLibrary::FindPreviouslyLocalizedFunction(FRigVM
 	URigVMLibraryNode* LocalizedFunction = LocalizedFunctions.FindChecked(PathName);
 
 	// once we found the function - let's make sure it's notation is right
-	if(LocalizedFunction->GetPins().Num() != Header.Arguments.Num())
+	if(!DoesFunctionMatchHeaderArguments(LocalizedFunction, Header))
 	{
 		return nullptr;
 	}
-	for(int32 PinIndex=0; PinIndex < Header.Arguments.Num(); PinIndex++)
+
+	return LocalizedFunction;
+}
+
+URigVMLibraryNode* URigVMFunctionLibrary::FindFunctionMatchingHeader(const FRigVMGraphFunctionHeader& InHeader) const
+{
+	URigVMLibraryNode* Function = FindFunction(InHeader.Name);
+	if(Function == nullptr)
 	{
-		FRigVMGraphFunctionArgument& Argument = Header.Arguments[PinIndex];
-		URigVMPin* Pin = LocalizedFunction->GetPins()[PinIndex];
+		return nullptr;
+	}
+
+	if(!DoesFunctionMatchHeaderArguments(Function, InHeader))
+	{
+		return nullptr;
+	}
+
+	return Function;
+}
+
+bool URigVMFunctionLibrary::DoesFunctionMatchHeaderArguments(const URigVMLibraryNode* InFunction, const FRigVMGraphFunctionHeader& InHeader)
+{
+	if(InFunction == nullptr)
+	{
+		return false;
+	}
+
+	const TArray<URigVMPin*>& Pins = InFunction->GetPins();
+	if(Pins.Num() != InHeader.Arguments.Num())
+	{
+		return false;
+	}
+
+	for(int32 PinIndex = 0; PinIndex < InHeader.Arguments.Num(); PinIndex++)
+	{
+		const FRigVMGraphFunctionArgument& Argument = InHeader.Arguments[PinIndex];
+		const URigVMPin* Pin = Pins[PinIndex];
 
 		if((Argument.Name != Pin->GetFName()) ||
 			(Argument.CPPType.ToString() != Pin->GetCPPType()) ||
 			(Argument.CPPTypeObject != Pin->GetCPPTypeObject()) ||
 			(Argument.bIsArray != Pin->IsArray()))
 		{
-			return nullptr;
+			return false;
 		}
 	}
-	
-	return LocalizedFunction;
+
+	return true;
 }
 
 const FSoftObjectPath URigVMFunctionLibrary::GetFunctionHostObjectPath() const

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -100,10 +101,7 @@ public:
 		CefRefPtr<CefClient>& Client,
 		CefBrowserSettings& Settings,
 		CefRefPtr<CefDictionaryValue>& extra_info,
-		bool* no_javascript_access) override
-	{
-		return OnBeforePopup(Browser, Frame, Target_Url, Target_Frame_Name, PopupFeatures, WindowInfo, Client, Settings, no_javascript_access);
-	}
+		bool* no_javascript_access) override;
 	virtual bool OnBeforePopup(CefRefPtr<CefBrowser> Browser, CefRefPtr<CefFrame> Frame, const CefString& Target_Url, const CefString& Target_Frame_Name, const CefPopupFeatures& PopupFeatures, CefWindowInfo& WindowInfo, CefRefPtr<CefClient>& Client, CefBrowserSettings& Settings, bool* no_javascript_access);
 
 	// CefLoadHandler Interface
@@ -122,10 +120,8 @@ public:
 
 	// CefDisplayHandler interface
 	virtual bool OnCursorChange(CefRefPtr<CefBrowser> browser, CefCursorHandle cursor, cef_cursor_type_t type, const CefCursorInfo& custom_cursor_info) override;
-#if !PLATFORM_LINUX
 	virtual void OnImeCompositionRangeChanged(CefRefPtr<CefBrowser> Browser, const CefRange& SelectionRange, const CefRenderHandler::RectList& CharacterBounds) override;
 	virtual void OnTextSelectionChanged(CefRefPtr<CefBrowser> Browser, const CefString& SelectedText, const CefRange& SelectionRange) override;
-#endif
 
 	// CefRequestHandler Interface
 	virtual CefResourceRequestHandler::ReturnValue OnBeforeResourceLoad(CefRefPtr<CefBrowser> Browser, CefRefPtr<CefFrame> Frame, CefRefPtr<CefRequest> Request, CefRefPtr<CefCallback> Callback) override;
@@ -230,6 +226,9 @@ private:
 
 	/** Stores popup window features and settings */
 	TSharedPtr<FCEFBrowserPopupFeatures> BrowserPopupFeatures;
+
+	/** Whether the warning about an EpicWebHelper that ignores bJSBindingsInMainFrameOnly was logged. */
+	bool bWarnedAboutOldHelper = false;
 
 	// Include the default reference counting implementation.
 	IMPLEMENT_REFCOUNTING(FCEFBrowserHandler);

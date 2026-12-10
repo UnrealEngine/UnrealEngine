@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "AssetRegistry/AssetDependencyGatherer.h"
 #include "AssetRegistryPrivate.h"
@@ -14,6 +15,8 @@ FRegisteredAssetDependencyGatherer::FOnAssetDependencyGathererRegistered FRegist
 FRegisteredAssetDependencyGatherer::FRegisteredAssetDependencyGatherer()
 	: GlobalListLink(this)
 {
+	// Don't reorder the broadcast before LinkHead. The rebuild re-derives every gatherer by iterating
+	// this global list, so being linked first makes the advisory dirty flag the broadcast sets benign.
 	GlobalListLink.LinkHead(GetRegisteredList());
 	OnAssetDependencyGathererRegistered.Broadcast();
 }

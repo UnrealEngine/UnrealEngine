@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -42,6 +43,13 @@ public:
 	virtual TStatId GetStatId() const override;
 	//~ End FTickableGameObject
 
+	/**
+	 * Ticks the runner on the calling thread until no job is active or pending, or for at most InMaxWaitSeconds. Used at
+	 * engine exit, after cancelling every job.
+	 * @return true if every job has finished.
+	 */
+	bool WaitForJobsToStop(double InMaxWaitSeconds);
+
 private:
 	/** Pop and start jobs from the head of the queue until one starts or the queue is drained. */
 	bool StartNextJob();
@@ -51,6 +59,24 @@ private:
 
 	/** Cancel any in-flight work while plugin modules are still loaded (pre-shutdown hook). */
 	void OnEnginePreExit();
+
+	/**
+	 * If the active job has stopped, discards it, then starts the next pending job, or has OnAllJobsFinished broadcast if
+	 * there is none.
+	 */
+	void FinishCurrentJobIfStopped(double InCurrentTime);
+
+	/**
+	 * Scope of a runner call. A listener can call the runner back from its broadcasts: OnAllJobsFinished is broadcast when
+	 * the outermost call returns, once, after every listener of the calls nested in it has.
+	 */
+	struct FCallScope
+	{
+		explicit FCallScope(FTmvMediaTranscodeJobRunner& InRunner);
+		~FCallScope();
+
+		FTmvMediaTranscodeJobRunner& Runner;
+	};
 
 	/** Handle returned by FCoreDelegates::OnEnginePreExit.Add, removed in the destructor. */
 	FDelegateHandle EnginePreExitHandle;
@@ -67,6 +93,15 @@ private:
 	bool bCurrentJobTimedOut = false;
 
 	TArray<FQueuedJob> PendingJobs;
+
+	/** Set at engine exit: no job is queued from then on. */
+	bool bEngineExiting = false;
+
+	/** Number of runner calls in progress, nested ones included. */
+	int32 CallDepth = 0;
+
+	/** A finished job left the runner idle: OnAllJobsFinished is broadcast when the outermost call returns. */
+	bool bAllJobsFinishedPending = false;
 
 	FOnRunnerJobEvent OnJobStartedDelegate;
 	FOnRunnerJobEvent OnJobFinishedDelegate;

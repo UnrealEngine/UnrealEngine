@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -479,6 +480,19 @@ public:
 
 	/** Query media metadata by name. Returns an empty variant if not available. */
 	virtual FVariant GetMediaInfo(FName InfoName) const { return FVariant(); }
+
+	/** Name of the decoder this reader uses, reported by the player as its video decoder. */
+	virtual FString GetDecoderName() const = 0;
+
+	/**
+	 * Format the player reports for the sequence, ex: "EXR, PIZ". Can change while the sequence plays.
+	 * @param InFrameFormatName Format read from the first frame of the sequence.
+	 * @param InFrameCompressionName Compression read from the first frame of the sequence.
+	 */
+	virtual FString GetFormatName(const FString& InFrameFormatName, const FString& InFrameCompressionName) const
+	{
+		return InFrameCompressionName.IsEmpty() ? InFrameFormatName : FString::Printf(TEXT("%s, %s"), *InFrameFormatName, *InFrameCompressionName);
+	}
 
 	/**
 	 * Factory hook: produce the texture sample that the loader will hand to the

@@ -1,4 +1,5 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "MuR/OpMeshTransformWithBone.h"
 
@@ -15,7 +16,7 @@ namespace UE::Mutable::Private
 {
 
 
-void MeshTransformWithBoneInline(FMesh* Mesh, const FMatrix44f& Transform, FName InBoneName, const float InThresholdFactor)
+void MeshTransformWithBoneInline(FMesh* Mesh, const FMatrix44f& Transform, FName InBoneName, const float InThresholdFactor, const bool bInTransformBonePose)
 {
 	MUTABLE_CPUPROFILER_SCOPE(MeshTransformWithBone);
 
@@ -33,28 +34,51 @@ void MeshTransformWithBoneInline(FMesh* Mesh, const FMatrix44f& Transform, FName
 		return;
 	}
 
-	TBitArray<> AffectedBoneMapIndices;
+	// Find affected bones. The target bone and all the bones below it in the hierarchy are affected.
+	const int32 NumBones = BaseSkeleton->GetNumBones();
+	TBitArray<> AffectedSkeletonBones;
+	AffectedSkeletonBones.SetNum(NumBones, false);
 
-	// Find affected bones
+	for (int32 BoneIndex = 0; BoneIndex < NumBones; ++BoneIndex)
+	{
+		const int32 ParentBoneIndex = BaseSkeleton->BoneParents[BoneIndex];
+		check(ParentBoneIndex < BoneIndex);
+
+		const bool bIsBoneAffected = (AffectedSkeletonBones.IsValidIndex(ParentBoneIndex) && AffectedSkeletonBones[ParentBoneIndex])
+			|| BoneIndex == BaseBoneIndex;
+
+		AffectedSkeletonBones[BoneIndex] = bIsBoneAffected;
+	}
+
+	// Transform the pose of the affected bones. Bone poses are in the same space as the vertices,
+	// so the transform is applied after them.
+	if (bInTransformBonePose)
+	{
+		MUTABLE_CPUPROFILER_SCOPE(MeshTransformWithBone_BonePoses);
+
+		const FTransform3f PoseTransform(Transform);
+
+		for (FMesh::FBonePose& BonePose : Mesh->BonePoses)
+		{
+			const int32 BoneIndex = BonePose.BoneId.Index;
+			if (!AffectedSkeletonBones.IsValidIndex(BoneIndex) || !AffectedSkeletonBones[BoneIndex])
+			{
+				continue;
+			}
+
+			BonePose.BoneTransform = BonePose.BoneTransform * PoseTransform;
+
+			// Adding the Reshaped flag will prioritize this bone over other bones without the flag
+			// when merging poses with the same bone.
+			EnumAddFlags(BonePose.BoneUsageFlags, EBoneUsageFlags::Reshaped);
+		}
+	}
+
+	TBitArray<> AffectedBoneMapIndices;
 	{
 		const int32 NumBonesBoneMap = Mesh->BoneMap.Num();
 		const TArray<FBoneIdOrIndex>& BoneMap = Mesh->BoneMap;
 		AffectedBoneMapIndices.SetNum(NumBonesBoneMap, false);
-
-		const int32 NumBones = BaseSkeleton->GetNumBones();
-		TBitArray<> AffectedSkeletonBones;
-		AffectedSkeletonBones.SetNum(NumBones, false);
-
-		for (int32 BoneIndex = 0; BoneIndex < NumBones; ++BoneIndex)
-		{
-			const int32 ParentBoneIndex = BaseSkeleton->BoneParents[BoneIndex];
-			check(ParentBoneIndex < BoneIndex);
-
-			const bool bIsBoneAffected = (AffectedSkeletonBones.IsValidIndex(ParentBoneIndex) && AffectedSkeletonBones[ParentBoneIndex])
-				|| BoneIndex == BaseBoneIndex;
-
-			AffectedSkeletonBones[BoneIndex] = bIsBoneAffected;
-		}
 
 		for (int32 Index = 0; Index < NumBonesBoneMap; ++Index)
 		{

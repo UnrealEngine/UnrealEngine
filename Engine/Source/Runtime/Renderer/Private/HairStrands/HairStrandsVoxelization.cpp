@@ -1,9 +1,11 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "HairStrandsVoxelization.h"
 #include "HairStrandsRasterCommon.h"
 #include "HairStrandsUtils.h"
 #include "HairStrandsLUT.h"
+#include "LogRenderer.h"
 #include "Shader.h"
 #include "GlobalShader.h"
 #include "ShaderParameters.h"
@@ -131,7 +133,28 @@ static FAutoConsoleVariableRef CVarHairVirtualVoxel_JitterMode(TEXT("r.HairStran
 
 void GetVoxelPageResolution(uint32& OutPageResolution, uint32& OutPageResolutionLog2)
 {
-	OutPageResolutionLog2 = FMath::CeilLogTwo(FMath::Clamp(GHairVirtualVoxel_PageResolution, 2, 256));
+	// At least 8: the mip generation walks MipCount - 3 levels and aggregates the last 4x4x4 (a resolution of 2 or 4 would
+	// index past its indirect arguments or leave the last mips unwritten)
+	OutPageResolutionLog2 = FMath::CeilLogTwo(FMath::Clamp(GHairVirtualVoxel_PageResolution, 8, 256));
+
+	// The per-page passes (clear, opaque injection, mip generation) dispatch PageResolution^3 / GroupSize.X groups along X:
+	// keep that within the device's dispatch limit (a page resolution of 256 needs 262144 groups of 64)
+	const uint64 MaxGroupsX = uint64(FMath::Max(GRHIMaxDispatchThreadGroupsPerDimension.X, 1));
+	const uint32 RequestedLog2 = OutPageResolutionLog2;
+	while (OutPageResolutionLog2 > 3 && (1ull << (3 * OutPageResolutionLog2)) / uint64(GHairVoxel_GroupSize_NumVoxelPerPage_1_NumAllocatedPage.X) > MaxGroupsX)
+	{
+		--OutPageResolutionLog2;
+	}
+	if (OutPageResolutionLog2 != RequestedLog2)
+	{
+		static bool bLogged = false;
+		if (!bLogged)
+		{
+			bLogged = true;
+			UE_LOG(LogRenderer, Warning, TEXT("r.HairStrands.Voxelization.Virtual.VoxelPageResolution %u exceeds the dispatch limit (%lld groups per dimension): using %u"),
+				1u << RequestedLog2, (long long)MaxGroupsX, 1u << OutPageResolutionLog2);
+		}
+	}
 	OutPageResolution = (1u << OutPageResolutionLog2);
 }
 
@@ -161,6 +184,7 @@ bool IsHairStrandsGPUDrivenVoxelizationEnabled()
 IMPLEMENT_GLOBAL_SHADER_PARAMETER_STRUCT(FVirtualVoxelParameters, "VirtualVoxel");
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////
+// The voxel raster shaders do atomics on a volume texture: compiled only where voxelization can run (IsHairStrandsVoxelizationEnable)
 class FVirtualVoxelInjectOpaqueCS : public FGlobalShader
 {
 	DECLARE_GLOBAL_SHADER(FVirtualVoxelInjectOpaqueCS);
@@ -181,7 +205,7 @@ class FVirtualVoxelInjectOpaqueCS : public FGlobalShader
 
 public:
 	static FIntVector GetGroupSize() { return GHairVoxel_GroupSize_NumVoxelPerPage_1_NumAllocatedPage; }
-	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters) { return IsHairStrandsSupported(EHairStrandsShaderType::Strands, Parameters.Platform); }
+	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters) { return IsHairStrandsSupported(EHairStrandsShaderType::Strands, Parameters.Platform) && RHISupportsVolumeTextureAtomics(Parameters.Platform); }
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
 	{
 		FGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
@@ -222,7 +246,8 @@ static void AddVirtualVoxelInjectOpaquePass(
 	TShaderMapRef<FVirtualVoxelInjectOpaqueCS> ComputeShader(View.ShaderMap);
 	const FGlobalShaderMap* GlobalShaderMap = View.ShaderMap;
 
-	const uint32 ArgsOffset = sizeof(FRHIDispatchIndirectParameters) * MacroGroupId;
+	// AddIndirectBufferCS writes the global args at index 0 and each macro group's args at 1 + MacroGroupId
+	const uint32 ArgsOffset = sizeof(FRHIDispatchIndirectParameters) * (1u + MacroGroupId);
 
 	FComputeShaderUtils::AddPass(
 		GraphBuilder, 
@@ -387,6 +412,8 @@ class FVoxelAddIndirectBufferCS : public FGlobalShader
 		SHADER_PARAMETER(uint32, MacroGroupId)
 		SHADER_PARAMETER(uint32, MacroGroupCount)
 		SHADER_PARAMETER(uint32, PageResolution)
+		SHADER_PARAMETER(FIntVector, PageCountResolution)
+		SHADER_PARAMETER(uint32, MaxDispatchCountZ)
 		SHADER_PARAMETER(FIntVector, IndirectGroupSize)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer, PageIndexGlobalCounter)
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWBuffer, OutIndirectArgsBuffer)
@@ -464,9 +491,15 @@ IMPLEMENT_GLOBAL_SHADER(FVoxelAddIndirectBufferCS, "/Engine/Private/HairStrands/
 IMPLEMENT_GLOBAL_SHADER(FVoxelIndPageClearCS, "/Engine/Private/HairStrands/HairStrandsVoxelRasterCompute.usf", "VoxelIndPageClearCS", SF_Compute);
 IMPLEMENT_GLOBAL_SHADER(FVoxelAdaptiveFeedbackCS, "/Engine/Private/HairStrands/HairStrandsVoxelRasterCompute.usf", "FeedbackCS", SF_Compute);
 
-inline FIntVector CeilToInt(const FVector& V)
+// PackVoxelNode stores 8 bits per axis. Clamped in double: huge bounds would overflow int32 and the dispatch limits, NaN gives 0
+static FIntVector GetPageIndexResolution(const FVector& MacroGroupSize, float PageWorldSize)
 {
-	return FIntVector(FMath::CeilToInt(V.X), FMath::CeilToInt(V.Y), FMath::CeilToInt(V.Z));
+	auto GetAxisResolution = [](double Resolution) -> int32
+	{
+		return Resolution > 0.0 ? int32(FMath::Min(FMath::CeilToDouble(Resolution), 255.0)) : 0;
+	};
+	const FVector Resolution = MacroGroupSize / PageWorldSize;
+	return FIntVector(GetAxisResolution(Resolution.X), GetAxisResolution(Resolution.Y), GetAxisResolution(Resolution.Z));
 }
 
 static void AddAllocateVoxelPagesPass(
@@ -519,7 +552,7 @@ static void AddAllocateVoxelPagesPass(
 
 		// Allocate enough pages to cover the AABB, where page (0,0,0) origin sit on MinAABB.
 		FVector MacroGroupSize = TranslatedMaxAABB - TranslatedMinAABB;
-		const FIntVector PageIndexResolution = CeilToInt(MacroGroupSize / CPUPageWorldSize);
+		const FIntVector PageIndexResolution = GetPageIndexResolution(MacroGroupSize, CPUPageWorldSize);
 		MacroGroupSize = FVector(PageIndexResolution) * CPUPageWorldSize;
 		TranslatedMaxAABB = MacroGroupSize + TranslatedMinAABB;
 
@@ -542,8 +575,9 @@ static void AddAllocateVoxelPagesPass(
 		const uint32 MaxPageIndexCount = GHairVirtualVoxelGPUDrivenMaxPageIndexRes * GHairVirtualVoxelGPUDrivenMaxPageIndexRes * GHairVirtualVoxelGPUDrivenMaxPageIndexRes;
 		OutTotalPageIndexCount = FMath::Clamp(OutTotalPageIndexCount, MinPageIndexCount, MaxPageIndexCount);
 	}
-	check(OutTotalPageIndexCount > 0);
-	
+	// Zero when every CPU-driven macro group has empty or NaN bounds; the buffers below still need an element
+	OutTotalPageIndexCount = FMath::Max(OutTotalPageIndexCount, 1u);
+
 	FRDGBufferRef PageIndexBuffer = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateBufferDesc(sizeof(uint32), OutTotalPageIndexCount), TEXT("Hair.PageIndexBuffer"));
 	FRDGBufferRef PageIndexCoordBuffer = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateBufferDesc(sizeof(uint32), OutTotalPageIndexCount), TEXT("Hair.PageIndexCoordBuffer"));
 	FRDGBufferRef PageIndexGlobalCounter = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateBufferDesc(sizeof(uint32), MacroGroupCount + 1), TEXT("Hair.PageIndexGlobalCounter")); // First entry store global count
@@ -555,11 +589,9 @@ static void AddAllocateVoxelPagesPass(
 
 	FRDGBufferRef ReadBackBuffer = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateBufferDesc(sizeof(uint32), 1), TEXT("ReadBackAllocations"));
 
-	const uint32 PageIndexBufferSizeInBytes = 4 * sizeof(uint32) * OutTotalPageIndexCount;
-	const uint32 TotalPageIndexBufferSizeInBytes = PageIndexBufferSizeInBytes * PageIndexBufferSizeInBytes;
-
-	FRDGBufferRef PageIndexResolutionBuffer = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateBufferDesc(MacroGroupCount * 4 * sizeof(uint32), OutTotalPageIndexCount), TEXT("Hair.PageIndexResolutionBuffer"));
-	FRDGBufferRef PageIndexAllocationIndirectBufferArgs = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateIndirectDesc<FRHIDispatchIndirectParameters>(MacroGroupCount+1), TEXT("Hair.PageIndexAllocationIndirectBufferArgs"));
+	// One entry per AllocatePageIndex thread: threads past MacroGroupCount still clear theirs
+	FRDGBufferRef PageIndexResolutionBuffer = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateBufferDesc(4 * sizeof(uint32), FVoxelAllocatePageIndexCS::GetGroupSize()), TEXT("Hair.PageIndexResolutionBuffer"));
+	FRDGBufferRef PageIndexAllocationIndirectBufferArgs = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateIndirectDesc<FRHIDispatchIndirectParameters>(FVoxelAllocatePageIndexCS::GetGroupSize()), TEXT("Hair.PageIndexAllocationIndirectBufferArgs"));
 	
 	AddClearUAVPass(GraphBuilder, GraphBuilder.CreateUAV(PageIndexBuffer, PF_R32_UINT), 0u);
 	AddClearUAVPass(GraphBuilder, GraphBuilder.CreateUAV(PageIndexGlobalCounter, PF_R32_UINT), 0u);
@@ -781,6 +813,8 @@ static void AddAllocateVoxelPagesPass(
 		FVoxelAddIndirectBufferCS::FParameters* Parameters = GraphBuilder.AllocParameters<FVoxelAddIndirectBufferCS::FParameters>();
 		Parameters->MacroGroupCount = MacroGroupCount;
 		Parameters->PageResolution = PageResolution;
+		Parameters->PageCountResolution = PageCountResolution;
+		Parameters->MaxDispatchCountZ = GRHIMaxDispatchThreadGroupsPerDimension.Z;
 		Parameters->IndirectGroupSize = FVirtualVoxelInjectOpaqueCS::GetGroupSize();
 		Parameters->PageIndexGlobalCounter = GraphBuilder.CreateSRV(PageIndexGlobalCounter, PF_R32_UINT);
 		Parameters->OutIndirectArgsBuffer = GraphBuilder.CreateUAV(IndirectArgsBuffer);
@@ -1060,7 +1094,7 @@ class FVoxelRasterComputeCS : public FGlobalShader
 
 public:
 	static uint32 GetGroupSize() { return HAIR_VERTEXCOUNT_GROUP_SIZE; }
-	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters) { return IsHairStrandsSupported(EHairStrandsShaderType::Strands, Parameters.Platform); }
+	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters) { return IsHairStrandsSupported(EHairStrandsShaderType::Strands, Parameters.Platform) && RHISupportsVolumeTextureAtomics(Parameters.Platform); }
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
 	{
 		FGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);

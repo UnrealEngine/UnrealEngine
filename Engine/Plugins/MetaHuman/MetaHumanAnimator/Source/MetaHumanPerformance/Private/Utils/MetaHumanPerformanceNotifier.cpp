@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Utils/MetaHumanPerformanceNotifier.h"
 
@@ -28,6 +29,7 @@ public:
 	void Unbind();
 
 	void StartShowing();
+	void AttachButton(const FText& InButtonName, FSimpleDelegate InButtonDelegate);
 
 private:
 
@@ -77,6 +79,11 @@ FMetaHumanPerformanceNotifier::FMetaHumanPerformanceNotifier(UMetaHumanPerforman
 }
 
 FMetaHumanPerformanceNotifier::~FMetaHumanPerformanceNotifier() = default;
+
+void FMetaHumanPerformanceNotifier::AttachButton(const FText& InButtonName, FSimpleDelegate InButtonDelegate)
+{
+	Impl->AttachButton(InButtonName, MoveTemp(InButtonDelegate));
+}
 
 void FMetaHumanPerformanceNotifier::StartShowing()
 {
@@ -152,8 +159,28 @@ void FMetaHumanPerformanceNotifier::FImpl::UpdateLocalValues()
 	CurrentPipelineStage = Performance->GetPipelineStage() + 1 + (CachedFrameRangeIndex * Performance->GetTotalPipelineStage()); // Next stage
 }
 
+void FMetaHumanPerformanceNotifier::FImpl::AttachButton(const FText& InButtonName, FSimpleDelegate InButtonDelegate)
+{
+	check(IsInGameThread());
+
+	if (!ActiveItem.IsValid())
+	{
+		return;
+	}
+
+	SNotificationItem::ECompletionState CompletionState = ActiveItem->GetCompletionState();
+	if (CompletionState != SNotificationItem::CS_Pending)
+	{
+		return;
+	}
+
+	ActiveItem->SetHyperlink(InButtonDelegate, InButtonName);
+}
+
 void FMetaHumanPerformanceNotifier::FImpl::StartShowing()
 {
+	check(IsInGameThread());
+
 	FNotificationInfo Info(LOCTEXT("Starting", "Starting MetaHuman Performance pipeline..."));
 	Info.bFireAndForget = false;
 	Info.bUseSuccessFailIcons = true;
@@ -276,9 +303,10 @@ void FMetaHumanPerformanceNotifier::FImpl::FinishSuccess(const FText& InMessage)
 		return;
 	}
 
+	ActiveItem->SetCompletionState(SNotificationItem::CS_Success);
+	ActiveItem->SetHyperlink(nullptr);
 	ActiveItem->SetText(InMessage);
 	ActiveItem->SetSubText(FText::GetEmpty());
-	ActiveItem->SetCompletionState(SNotificationItem::CS_Success);
 	ActiveItem->ExpireAndFadeout();
 	ActiveItem.Reset();
 }
@@ -290,15 +318,14 @@ void FMetaHumanPerformanceNotifier::FImpl::FinishFailure(const FText& InMessage)
 		return;
 	}
 
+	ActiveItem->SetCompletionState(SNotificationItem::CS_Fail);
 	ActiveItem->SetText(InMessage);
-
 	ActiveItem->SetHyperlink(FSimpleDelegate::CreateLambda([]()
 	{
 		FOutputLogModule& OutputLogModule = FModuleManager::Get().LoadModuleChecked<FOutputLogModule>("OutputLog");
 		OutputLogModule.FocusOutputLog();
 	}), LOCTEXT("OpenOutputLog", "Open Output Log"));
 
-	ActiveItem->SetCompletionState(SNotificationItem::CS_Fail);
 	ActiveItem->ExpireAndFadeout();
 	ActiveItem.Reset();
 }

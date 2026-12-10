@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "IngestJobExecutor.h"
 
@@ -308,8 +309,11 @@ TUniquePtr<FIngestJobExecutor::FRunIngestContext> FIngestJobExecutor::RunIngest(
 		return nullptr;
 	}
 
+	// Capture copies rather than AsShared(): this runs on the executor thread, which can be inside RunIngest while the
+	// shared reference count is zero (thread started from the constructor before MakeShared finished, or the owner
+	// releasing the executor while it is still running).
 	FIngestProcessFinishReporter ProcessFinished = FIngestProcessFinishReporter::Type::CreateLambda(
-		[This = AsShared(), Promise = InPromise, Job = InJob](const UIngestCapability_ProcessHandle* InProcessHandle, TValueOrError<void, FIngestCapability_Error> IngestError) mutable
+		[ExecutorNameCopy = ExecutorName, OnJobProcessingStateChanged = JobProcessingStateChanged, Promise = InPromise, Job = InJob](const UIngestCapability_ProcessHandle* InProcessHandle, TValueOrError<void, FIngestCapability_Error> IngestError) mutable
 		{
 			FIngestJob::EProcessingState ProcessingState;
 			FText Message;
@@ -320,7 +324,7 @@ TUniquePtr<FIngestJobExecutor::FRunIngestContext> FIngestJobExecutor::RunIngest(
 			{
 				ProcessingState = FIngestJob::EProcessingState::Aborted;
 				Message = FText::Format(LOCTEXT("IngestProcessStateMessage_Aborted", "Ingest failed : {0} (Error code : {1})"), FText::FromString(IngestError.GetError().GetMessage()), FText::AsNumber(IngestError.GetError().GetCode()));
-				UE_LOGF(LogCaptureManagerIngestJobExecutor, Error, "[%ls] %ls", *This->ExecutorName, *Message.ToString());
+				UE_LOGF(LogCaptureManagerIngestJobExecutor, Error, "[%ls] %ls", *ExecutorNameCopy, *Message.ToString());
 				bIsDone = true;
 			}
 			else if (bIsDone)
@@ -336,7 +340,7 @@ TUniquePtr<FIngestJobExecutor::FRunIngestContext> FIngestJobExecutor::RunIngest(
 			}
 
 			Job->SetProcessingState(FIngestJob::FProcessingState{ ProcessingState, MoveTemp(Message) });
-			This->JobProcessingStateChanged.ExecuteIfBound(Job->GetGuid(), ProcessingState);
+			OnJobProcessingStateChanged.ExecuteIfBound(Job->GetGuid(), ProcessingState);
 			
 			if (bIsDone)
 			{

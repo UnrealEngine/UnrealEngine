@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -180,6 +181,13 @@ public:
 	UFUNCTION(BlueprintPure, Category = "ControlRig|Shape")
 	UE_API FTransform GetGlobalTransform() const;
 
+	/**
+	 * Sets the transform of the shape relative to the control it represents.
+	 * @param InMeshTransform The transform the shape library defines for the shape
+	 * @param InShapeTransform The shape transform authored on the control
+	 */
+	UE_API void SetShapeRelativeTransform(const FTransform& InMeshTransform, const FTransform& InShapeTransform);
+
 	// try to update the actor with the latest settings
 	UE_API bool UpdateControlSettings(
 		ERigHierarchyNotification InNotif,
@@ -214,6 +222,17 @@ public:
 	
 private:
 
+	// the transform of the shape relative to the control, combining the transform defined by the
+	// shape library with the shape transform authored on the control. Set through SetShapeRelativeTransform,
+	// which also places the shape - a UPROPERTY so actors spawned from a template inherit it.
+	UPROPERTY()
+	FTransform ShapeRelativeTransform;
+
+	// whether ShapeRelativeTransform has been set. Until it is, the shape component is placed by whoever
+	// created it, and moving the actor leaves it where it is.
+	UPROPERTY()
+	bool bHasShapeRelativeTransform = false;
+
 	/** Whether this control is selected */
 	UPROPERTY(BlueprintGetter = IsSelectedInEditor, BlueprintSetter = SetSelected, Category = "ControlRig|Shape")
 	uint8 bSelected : 1;
@@ -246,6 +265,18 @@ private:
 	
 	// Returns the first material instance of the proxy component.
 	UMaterialInstanceDynamic* GetProxyMaterial() const;
+
+	// Applies the shape's relative transform to the shape component.
+	void ApplyShapeRelativeTransform();
+
+	// Whether the shape has to be placed in world space rather than inheriting the root's transform.
+	bool NeedsWorldSpaceShapePlacement() const;
+
+	// Keeps the shape placed correctly when something moves the actor rather than the shape.
+	void HandleRootComponentTransformUpdated(
+		USceneComponent* InRootComponent,
+		EUpdateTransformFlags InUpdateTransformFlags,
+		ETeleportType InTeleport);
 };
 
 /**

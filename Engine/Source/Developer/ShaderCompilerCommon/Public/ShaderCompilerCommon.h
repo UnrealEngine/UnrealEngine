@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -32,8 +33,17 @@ extern SHADERCOMPILERCOMMON_API bool BuildResourceTableMapping(
 		const TMap<FString,FUniformBufferEntry>& UniformBufferMap,
 		TBitArray<>& UsedUniformBufferSlots,
 		FShaderParameterMap& ParameterMap,
-		FShaderCompilerResourceTable& OutSRT
+		FShaderCompilerResourceTable& OutSRT,
+		bool bSupportsUniformBufferObjects
 	);
+
+extern SHADERCOMPILERCOMMON_API bool BuildResourceTableMapping(
+	const FShaderResourceTableMap& ResourceTableMap,
+	const TMap<FString, FUniformBufferEntry>& UniformBufferMap,
+	TBitArray<>& UsedUniformBufferSlots,
+	FShaderParameterMap& ParameterMap,
+	FShaderCompilerResourceTable& OutSRT
+);
 
 /** Culls global uniform buffer entries from the parameter map. */
 extern SHADERCOMPILERCOMMON_API void CullGlobalUniformBuffers(const TMap<FString, FUniformBufferEntry>& UniformBufferMap, FShaderParameterMap& ParameterMap);

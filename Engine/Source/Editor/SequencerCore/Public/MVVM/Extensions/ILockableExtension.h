@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -37,6 +38,14 @@ public:
 	/** Set whether this item is locked */
 	virtual void SetIsLocked(bool bIsLocked) = 0;
 };
+
+/**
+ * Lock or unlock Item and every lockable view model below it, as the outliner's lock column does. What lies below is
+ * whatever the view models present as their children, such as the sections an expanded row shows on rows of their
+ * own, so this needs the view models of an open Sequencer. ILockableExtension::SetIsLocked on its own locks only
+ * what that one view model owns.
+ */
+UE_API void SetOutlinerItemLocked(const FViewModelPtr& Item, bool bIsLocked);
 
 enum class ECachedLockState
 {

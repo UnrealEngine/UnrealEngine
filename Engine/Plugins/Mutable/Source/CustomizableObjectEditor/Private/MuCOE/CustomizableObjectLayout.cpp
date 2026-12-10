@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "MuCOE/CustomizableObjectLayout.h"
 
@@ -12,6 +13,7 @@
 #include "MuCOE/GraphTraversal.h"
 #include "MuCOE/MutableUtils.h"
 #include "MuCOE/CustomizableObjectEditor.h"
+#include "MuCOE/CustomizableObjectGraph.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeSkeletalMesh.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeMeshInterface.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeTable.h"
@@ -22,6 +24,9 @@
 
 UCustomizableObjectLayout::UCustomizableObjectLayout()
 {
+	// Layout edits must be undoable: the layout editor modifies the layout, not its node
+	SetFlags(RF_Transactional);
+
 	GridSize = FIntPoint(4, 4);
 	MaxGridSize = FIntPoint(4, 4);
 
@@ -99,6 +104,37 @@ void UCustomizableObjectLayout::SetGridSize(FIntPoint Size)
 }
 
 
+void UCustomizableObjectLayout::ResizeGrid(FIntPoint Size)
+{
+	ScaleBlocks(Blocks, GridSize, Size);
+	GridSize = Size;
+}
+
+
+void UCustomizableObjectLayout::ScaleBlocks(TArray<FCustomizableObjectLayoutBlock>& InOutBlocks, FIntPoint FromGridSize, FIntPoint ToGridSize)
+{
+	if (FromGridSize == ToGridSize || FromGridSize.X <= 0 || FromGridSize.Y <= 0 || ToGridSize.X <= 0 || ToGridSize.Y <= 0)
+	{
+		return;
+	}
+
+	for (FCustomizableObjectLayoutBlock& Block : InOutBlocks)
+	{
+		for (int32 Axis = 0; Axis < 2; ++Axis)
+		{
+			const int64 From = FromGridSize[Axis];
+			const int64 To = ToGridSize[Axis];
+
+			// Rounded outwards so the block keeps covering its UVs, and at least one cell
+			const int64 Min = FMath::Clamp(FMath::DivideAndRoundDown(int64(Block.Min[Axis]) * To, From), int64(0), To - 1);
+			const int64 Max = FMath::Clamp(FMath::DivideAndRoundUp(int64(Block.Max[Axis]) * To, From), Min + 1, To);
+			Block.Min[Axis] = static_cast<int32>(Min);
+			Block.Max[Axis] = static_cast<int32>(Max);
+		}
+	}
+}
+
+
 void UCustomizableObjectLayout::SetMaxGridSize(FIntPoint Size)
 {
 	MaxGridSize = Size;
@@ -113,25 +149,30 @@ void UCustomizableObjectLayout::SetLayoutName(FString Name)
 
 void UCustomizableObjectLayout::GenerateAutomaticBlocksFromUVs()
 {
+	// Cleared first, so that none are left if none can be made
+	AutomaticBlocks.Empty();
+
 	UCustomizableObjectNode* Node = Cast<UCustomizableObjectNode>(GetOuter());
 	TSoftObjectPtr<const UObject> Mesh = GetMesh();
 
-	if (!Node || !Mesh)
+	// Loaded below if needed
+	if (!Node || Mesh.IsNull())
 	{
 		return;
 	}
 
-	TSharedPtr<FCustomizableObjectEditor> Editor = StaticCastSharedPtr<FCustomizableObjectEditor>(Node->GetGraphEditor());
+	// The object whose graph holds the node, as GetGraphEditor finds it. None in a macro's graph
+	const UCustomizableObjectGraph* Graph = Node->GetCustomizableObjectGraph();
+	UCustomizableObject* Object = Graph ? Cast<UCustomizableObject>(Graph->GetOuter()) : nullptr;
 
-	if (AutomaticBlocksStrategy == ECustomizableObjectLayoutAutomaticBlocksStrategy::Ignore || !Editor)
+	// A chain of parents that loops has no root, which the compilation options are read from
+	if (AutomaticBlocksStrategy == ECustomizableObjectLayoutAutomaticBlocksStrategy::Ignore || !Object || !GraphTraversal::GetRootObject(Object))
 	{
 		return;
 	}
 
 	// Create a GenerationContext
 	TSharedRef<FCustomizableObjectCompiler> Compiler = MakeShared<FCustomizableObjectCompiler>();
-	UCustomizableObject* Object = Editor->GetCustomizableObject();
-	check(Object);
 
 	FCompilationOptions Options = GetCompilationOptions(*Object);
 
@@ -142,18 +183,18 @@ void UCustomizableObjectLayout::GenerateAutomaticBlocksFromUVs()
 	check(LayoutNode);
 
 	if (PackingStrategy == ECustomizableObjectTextureLayoutPackingStrategy::Overlay)
+	{
+		// Legacy behavior
+		if (Blocks.IsEmpty())
 		{
-			// Legacy behavior
-			if (Blocks.IsEmpty())
-			{
-				LayoutNode->Blocks.SetNum(1);
-				LayoutNode->Blocks[0].Min = { 0,0 };
-				LayoutNode->Blocks[0].Size = LayoutNode->Size;
-				LayoutNode->Blocks[0].Priority = 0;
-				LayoutNode->Blocks[0].bReduceBothAxes = false;
-				LayoutNode->Blocks[0].bReduceByTwo = false;
-			}
+			LayoutNode->Blocks.SetNum(1);
+			LayoutNode->Blocks[0].Min = { 0,0 };
+			LayoutNode->Blocks[0].Size = LayoutNode->Size;
+			LayoutNode->Blocks[0].Priority = 0;
+			LayoutNode->Blocks[0].bReduceBothAxes = false;
+			LayoutNode->Blocks[0].bReduceByTwo = false;
 		}
+	}
 	else // Convert Mesh and generate blocks
 	{
 		UE::Mutable::Private::TManagedPtr<UE::Mutable::Private::FMesh> MutableMesh;
@@ -181,7 +222,15 @@ void UCustomizableObjectLayout::GenerateAutomaticBlocksFromUVs()
 			MutableMesh = ConvertStaticMeshToMutable(StaticMesh, GetLOD(), GetMaterial(), GenerationContext, nullptr);
 		}
 
+		// As compiling does: no blocks if the mesh lacks the layout's UV channel (e.g. reimported with fewer)
+		int32 TexCoordsBufferIndex = -1;
+		int32 TexCoordsChannelIndex = -1;
 		if (MutableMesh)
+		{
+			MutableMesh->GetVertexBuffers().FindChannel(UE::Mutable::Private::EMeshBufferSemantic::TexCoords, GetUVChannel(), &TexCoordsBufferIndex, &TexCoordsChannelIndex);
+		}
+
+		if (TexCoordsBufferIndex >= 0)
 		{
 			// Generating blocks with the mutable mesh
 			if (AutomaticBlocksStrategy == ECustomizableObjectLayoutAutomaticBlocksStrategy::Rectangles)
@@ -199,8 +248,6 @@ void UCustomizableObjectLayout::GenerateAutomaticBlocksFromUVs()
 			}
 		}
 	}
-
-	AutomaticBlocks.Empty();
 
 	// Generate the editor layout blocks from the mutable layout
 	for (int32 i = 0; i < LayoutNode->Blocks.Num(); ++i)
@@ -245,9 +292,6 @@ void UCustomizableObjectLayout::GenerateAutomaticBlocksFromUVs()
 		}
 		AutomaticBlocks.Add(Block);
 	}
-
-	Node->PostEditChange();
-	Node->GetGraph()->MarkPackageDirty();
 }
 
 

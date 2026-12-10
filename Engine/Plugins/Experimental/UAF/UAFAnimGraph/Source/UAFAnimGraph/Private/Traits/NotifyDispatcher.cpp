@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Traits/NotifyDispatcher.h"
 #include "TraitInterfaces/INotifySource.h"
@@ -71,8 +72,12 @@ namespace UE::UAF
 				}
 
 				auto NotifyDispatchEvent = MakeTraitEvent<FNotifyDispatchEvent>();
-				NotifyDispatchEvent->Notifies = MoveTemp(Notifies);
-				NotifyDispatchEvent->Weight = 1.0f;
+
+				NotifyDispatchEvent->Notifies.Reserve(Notifies.Num());
+				for (const FAnimNotifyEventReference& Ref : Notifies)
+				{
+					NotifyDispatchEvent->Notifies.AddDefaulted_GetRef().Ref = Ref;
+				}
 				Context.RaiseOutputTraitEvent(NotifyDispatchEvent);
 			}
 		}

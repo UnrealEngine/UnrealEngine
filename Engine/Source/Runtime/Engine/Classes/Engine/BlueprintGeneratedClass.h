@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -453,7 +454,7 @@ public:
 #endif // WITH_EDITORONLY_DATA
 
 private:
-	/** Flag to make sure the custom property list has been initialized */
+	/** Flag to make sure the custom property list has been initialized (if the native property init fast path is not disabled) */
 	uint8 bCustomPropertyListForPostConstructionInitialized:1;
 
 #if WITH_EDITORONLY_DATA
@@ -463,6 +464,10 @@ private:
 	UPROPERTY()
 	uint8 bIsInternalClass:1;
 #endif
+
+	/** Flag to indicate whether the post-construct native property init fast path should not be used at construction time */
+	UPROPERTY()
+	uint8 bIsNativePropertyInitFastPathDisabled:1;
 	
 public:
 	/** Array of objects containing information for dynamically binding delegates to functions in this blueprint */
@@ -587,6 +592,7 @@ public:
 	// End IBlueprintPropertyGuidProvider interface
 
 	//~ UObject interface
+	PRAGMA_SUPPRESS_NEXT_DEPRECATION_WARNING
 	ENGINE_API virtual UE::Core::FVersePath GetVersePath() const override;
 	ENGINE_API virtual void Serialize(FArchive& Ar) override;
 	ENGINE_API virtual void PostLoad() override;

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "AnimNode_ControlRig.h"
 #include "Animation/AnimTrace.h"
@@ -15,12 +16,19 @@
 #include "Animation/AnimCurveUtils.h"
 #include "Animation/AnimStats.h"
 #include "Units/Execution/RigUnit_PrepareForExecution.h"
+#include "HAL/IConsoleManager.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(AnimNode_ControlRig)
 
 #if WITH_EDITOR
 #include "Editor.h"
 #endif
+
+static TAutoConsoleVariable<int32> CVarAnimNodeControlRigLODThreshold(
+	TEXT("a.AnimNode.ControlRig.LODThreshold"),
+	-1,
+	TEXT("Max LOD that the Control Rig anim node is allowed to run on. Provides a global threshold that overrides the per-node LODThreshold property if lower. -1 (or any negative value) means no override."),
+	ECVF_Scalability);
 
 FAnimNode_ControlRig::FAnimNode_ControlRig()
 	: FAnimNode_ControlRigBase()
@@ -80,6 +88,21 @@ void FAnimNode_ControlRig::GatherDebugData(FNodeDebugData& DebugData)
 	DebugLine += FString::Printf(TEXT("(%s)"), *GetNameSafe(ControlRigAssetReference.Get()));
 	DebugData.AddDebugItem(DebugLine);
 	Source.GatherDebugData(DebugData.BranchFlow(1.f));
+}
+
+int32 FAnimNode_ControlRig::GetLODThreshold() const
+{
+	const int32 CVarLODThreshold = CVarAnimNodeControlRigLODThreshold.GetValueOnAnyThread();
+	// Any negative value means no override, otherwise e.g. -2 would disable the node at every LOD
+	if (CVarLODThreshold < 0)
+	{
+		return LODThreshold;
+	}
+	if (LODThreshold == INDEX_NONE)
+	{
+		return CVarLODThreshold;
+	}
+	return FMath::Min(LODThreshold, CVarLODThreshold);
 }
 
 void FAnimNode_ControlRig::Update_AnyThread(const FAnimationUpdateContext& Context)
@@ -142,6 +165,7 @@ void FAnimNode_ControlRig::Update_AnyThread(const FAnimationUpdateContext& Conte
 void FAnimNode_ControlRig::Initialize_AnyThread(const FAnimationInitializeContext& Context)
 {
 	DECLARE_SCOPE_HIERARCHICAL_COUNTER_FUNC()
+	TRACE_CPUPROFILER_EVENT_SCOPE(FAnimNode_ControlRig::Initialize_AnyThread);
 
 	FAnimNode_ControlRigBase::Initialize_AnyThread(Context);
 
@@ -165,6 +189,7 @@ void FAnimNode_ControlRig::Initialize_AnyThread(const FAnimationInitializeContex
 void FAnimNode_ControlRig::CacheBones_AnyThread(const FAnimationCacheBonesContext& Context)
 {
 	DECLARE_SCOPE_HIERARCHICAL_COUNTER_FUNC()
+	TRACE_CPUPROFILER_EVENT_SCOPE(FAnimNode_ControlRig::CacheBones_AnyThread);
 
 	// make sure the inputs on the node are evaluated before propagating the inputs
 	GetEvaluateGraphExposedInputs().Execute(Context);
@@ -210,7 +235,7 @@ void FAnimNode_ControlRig::Evaluate_AnyThread(FPoseContext & Output)
 	DECLARE_SCOPE_HIERARCHICAL_COUNTER_FUNC()
 	ANIM_MT_SCOPE_CYCLE_COUNTER_VERBOSE(ControlRig, !IsInGameThread());
 
-	// evaluate 
+	// evaluate
 	FAnimNode_ControlRigBase::Evaluate_AnyThread(Output);
 }
 
@@ -266,18 +291,24 @@ void FAnimNode_ControlRig::UpdateOutput(UControlRig* InControlRig, FPoseContext&
 
 void FAnimNode_ControlRig::SetControlRigClass(TSubclassOf<UControlRig> InControlRigClass)
 {
-	if(DefaultControlRigAssetReference == nullptr)
+	SetControlRigAssetReference(FControlRigAssetStrongReference(InControlRigClass));
+}
+
+void FAnimNode_ControlRig::SetControlRigAssetReference(const FControlRigAssetStrongReference& InControlRigAssetReference)
+{
+	if(!DefaultControlRigAssetReference.IsValid())
 	{
 		DefaultControlRigAssetReference = ControlRigAssetReference;
 	}
 
-	// this may be setting an invalid runtime rig class,
+	// this may be setting an invalid runtime rig reference,
 	// which will be validated during UpdateControlRigIfNeeded
-	ControlRigAssetReference = InControlRigClass;
+	ControlRigAssetReference = InControlRigAssetReference;
 }
 
 bool FAnimNode_ControlRig::UpdateControlRigIfNeeded(const UAnimInstance* InAnimInstance, const FBoneContainer& InRequiredBones)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(FAnimNode_ControlRig::UpdateControlRigIfNeeded);
 	FControlRigAssetStrongReference RigSource = GetTargetAssetReference();
 	if (RigSource.IsValid() && RigSource.Get() != nullptr)
 	{
@@ -289,8 +320,8 @@ bool FAnimNode_ControlRig::UpdateControlRigIfNeeded(const UAnimInstance* InAnimI
 
 				auto ReportErrorAndSwitchToDefaultRig = [this, InAnimInstance, InRequiredBones, RigSource](const FString& InMessage) -> bool
 				{
-					static constexpr TCHAR Format[] =  TEXT("[%s] Cannot switch to runtime rig class '%s' - reverting to default. %s");
-					UE_LOG(LogControlRig, Warning, Format, *InAnimInstance->GetPathName(), *RigSource.GetPathName(), *InMessage);
+					static constexpr ANSICHAR Format[] =  "[%ls] Cannot switch to runtime rig class '%ls' - reverting to default. %ls";
+					UE_LOGF(LogControlRig, Warning, Format, *InAnimInstance->GetPathName(), *RigSource.GetPathName(), *InMessage);
 
 					// mark the class to be known - and nullptr - indicating that it is not supported.
 					ControlRigPerClass.FindOrAdd(RigSource, nullptr);
@@ -420,11 +451,13 @@ bool FAnimNode_ControlRig::UpdateControlRigIfNeeded(const UAnimInstance* InAnimI
 									return ReportErrorAndSwitchToDefaultRig(FString::Printf(Format, *DestPropertyNames[PropIdx].ToString()));
 								}
 
-								if(NewControlElement->Settings.ControlType != OldControlElement->Settings.ControlType)
+								const FControlSettingsTopology& NewControlElementSettings = NewHierarchy->GetControlSettingsTopology(NewControlElement);
+								const FControlSettingsTopology& OldControlElementSettings = OldHierarchy->GetControlSettingsTopology(OldControlElement);
+								if(NewControlElementSettings.ControlType != OldControlElementSettings.ControlType)
 								{
 									static const UEnum* ControlTypeEnum = StaticEnum<ERigControlType>();
-									const FString OldType = ControlTypeEnum->GetDisplayNameTextByValue((int64)OldControlElement->Settings.ControlType).ToString();
-									const FString NewType = ControlTypeEnum->GetDisplayNameTextByValue((int64)NewControlElement->Settings.ControlType).ToString();
+									const FString OldType = ControlTypeEnum->GetDisplayNameTextByValue((int64)OldControlElementSettings.ControlType).ToString();
+									const FString NewType = ControlTypeEnum->GetDisplayNameTextByValue((int64)NewControlElementSettings.ControlType).ToString();
 									static constexpr TCHAR Format[] = TEXT("Control '%s' has the incorrect type (is '%s', expected '%s').");
 									return ReportErrorAndSwitchToDefaultRig(FString::Printf(Format, *DestPropertyNames[PropIdx].ToString(), *NewType, *OldType));
 								}
@@ -501,6 +534,7 @@ void FAnimNode_ControlRig::InitializeProperties(const UObject* InSourceInstance,
 
 void FAnimNode_ControlRig::InitializeProperties(const UObject* InSourceInstance, FControlRigAssetStrongReference InTargetClass)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(FAnimNode_ControlRig::InitializeProperties);
 	// Full base override, no Super calling
 
 	// Call helper to setup data

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "TedsOutlinerModule.h"
 
@@ -324,7 +325,7 @@ FTedsSceneOutlinerWorldFilter::FTedsSceneOutlinerWorldFilter(const FName& InFilt
           	InFilterName,
           	FText(), 
           	Queries::BuildConstQueryFunction<bool>(
-				[this](TConstQueryContext<RowBatchInfo> Context, TResult<bool>& Result, TConstBatch<FTypedElementWorldColumn> WorldColumns)
+				[this](TConstQueryContext<CurrentBatchInfo> Context, TResult<bool>& Result, TConstBatch<FTypedElementWorldColumn> WorldColumns)
 				{
 					QueryFunction(Context, Result, WorldColumns);
 				}),
@@ -402,7 +403,7 @@ void FTedsSceneOutlinerWorldFilter::BuildWorldFilter()
 	}
 }
 
-void FTedsSceneOutlinerWorldFilter::QueryFunction(TConstQueryContext<RowBatchInfo> Context, TResult<bool>& Result, TConstBatch<FTypedElementWorldColumn> WorldColumns)
+void FTedsSceneOutlinerWorldFilter::QueryFunction(TConstQueryContext<CurrentBatchInfo> Context, TResult<bool>& Result, TConstBatch<FTypedElementWorldColumn> WorldColumns)
 {
 	// We always want this to be valid, so if not, find a new world to filter for
 	if (!RepresentingWorld.IsValid())

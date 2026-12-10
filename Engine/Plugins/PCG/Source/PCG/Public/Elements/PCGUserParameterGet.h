@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -90,7 +91,8 @@ protected:
 /**
 * Generic getter for user parameter defined in the PCG Graph, by the user.
 * Will pick up the value from the graph instance.
-* This getter allows to set manually the user parameter they want to get, and add extractor, the same way than GetActorProperty or GetPropertyFromObjectPath
+* Name of result attribute set by Output Attribute Name, uses None if this is not provided.
+* This getter allows to set manually the user parameter they want to get, and add extractor, in a similar way to GetActorProperty and GetPropertyFromObjectPath.
 */
 UCLASS(MinimalAPI, BlueprintType, ClassGroup = (Procedural))
 class UPCGGenericUserParameterGetSettings : public UPCGSettings
@@ -98,6 +100,7 @@ class UPCGGenericUserParameterGetSettings : public UPCGSettings
 	GENERATED_BODY()
 
 public:
+	/** Graph parameter to read, optionally followed by a path to a nested property (for example, Settings.MyParameter). */
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings, meta = (PCG_Overridable))
 	FString PropertyPath;
 
@@ -105,6 +108,7 @@ public:
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings)
 	bool bSanitizeOutputAttributeName = true;
 
+	/** Name of the output attribute when extracting a single value. Attribute will be named None if this is not set. */
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings, meta = (PCG_Overridable))
 	FName OutputAttributeName = NAME_None;
 

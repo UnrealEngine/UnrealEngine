@@ -1,9 +1,12 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 #include "Sound/SoundSubmix.h"
 
 #include "AudioDevice.h"
+#include "AudioDeviceManager.h"
 #include "Engine/Engine.h"
 #include "Engine/World.h"
+#include "Kismet/KismetSystemLibrary.h"
 #include "Sound/SampleBufferIO.h"
 #include "Stats/Stats.h"
 
@@ -29,12 +32,75 @@ FAutoConsoleVariableRef CVarFixUpBrokenSubmixAssets(
 	TEXT("0: Disable, >0: Enable"),
 	ECVF_Default);
 
+static bool bRaiseRecordingScriptErrorsCVar = true;
+FAutoConsoleVariableRef CVarRaiseRecordingScriptErrors(
+	TEXT("au.SubmixRecording.RaiseScriptErrors"),
+	bRaiseRecordingScriptErrorsCVar,
+	TEXT("If true, Start and Finish Recording Output, on a submix or in the Audio Mixer library, raise a script error when there's no audio device, nothing was recorded, or the recording can't be written. If false, they only log."),
+	ECVF_Default);
+
 namespace SoundSubmixPrivate
 {
 	// Modulators default. 
 	static const float Default_OutputVolumeModulation = 0.f;
 	static const float Default_WetLevelModulation = 0.f;
 	static const float Default_DryLevelModulation = -96.f;
+
+	// For a recording failure that something has already logged.
+	static void RaiseRecordingError(const ANSICHAR* FunctionName, const FString& Reason)
+	{
+		if (bRaiseRecordingScriptErrorsCVar)
+		{
+			UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("%hs: %s"), FunctionName, *Reason));
+		}
+	}
+
+	static void LogAndRaiseRecordingError(const ANSICHAR* FunctionName, const FString& Reason)
+	{
+		UE_LOGF(LogAudio, Warning, "%hs: %ls", FunctionName, *Reason);
+		RaiseRecordingError(FunctionName, Reason);
+	}
+#if WITH_EDITOR
+	// Submixes holding requested gains, so a destroyed device's entries can be dropped without visiting every submix.
+	static TSet<TWeakObjectPtr<const USoundSubmix>> SubmixesWithRequestedLevels;
+	static FDelegateHandle AudioDeviceDestroyedHandle;
+
+	static void ForgetRequestedLevelsOnDevice(Audio::FDeviceId AudioDeviceId)
+	{
+		// The set is game-thread state; devices are destroyed there in practice, but the delegate is thread-safe.
+		if (!IsInGameThread())
+		{
+			return;
+		}
+
+		// ResetRequestedLevels drops a submix from the set once its last device goes, so walk a copy.
+		const TArray<TWeakObjectPtr<const USoundSubmix>> Submixes = SubmixesWithRequestedLevels.Array();
+		for (const TWeakObjectPtr<const USoundSubmix>& WeakSubmix : Submixes)
+		{
+			if (const USoundSubmix* Submix = WeakSubmix.Get())
+			{
+				Submix->ResetRequestedLevels(AudioDeviceId);
+			}
+			else
+			{
+				SubmixesWithRequestedLevels.Remove(WeakSubmix);
+			}
+		}
+	}
+#endif // WITH_EDITOR
+
+	// A separate audio thread runs the call behind any queued registration, so the device checks it then and logs.
+	static bool ValidateIsRunning(const ANSICHAR* FunctionName, const FAudioDevice& AudioDevice, const USoundSubmix& SoundSubmix)
+	{
+		if (!IsInAudioThread() || AudioDevice.IsSubmixRunning(&SoundSubmix))
+		{
+			return true;
+		}
+		const FString Message = FString::Printf(TEXT("%hs: '%s' isn't running on this audio device"), FunctionName, *SoundSubmix.GetPathName());
+		UE_LOGF(LogAudio, Warning, "%ls", *Message);
+		UKismetSystemLibrary::RaiseScriptError(Message);
+		return false;
+	}
 }
 
 USoundSubmixWithParentBase::USoundSubmixWithParentBase(const FObjectInitializer& ObjectInitializer)
@@ -108,6 +174,10 @@ void USoundSubmix::StartRecordingOutput(const UObject* WorldContextObject, float
 	{
 		StartRecordingOutput(AudioDevice, ExpectedDuration);
 	}
+	else
+	{
+		SoundSubmixPrivate::LogAndRaiseRecordingError("StartRecordingOutput", FString::Printf(TEXT("'%s' has no audio device"), *GetNameSafe(WorldContextObject)));
+	}
 }
 
 void USoundSubmix::StartRecordingOutput(FAudioDevice* InDevice, float ExpectedDuration)
@@ -122,7 +192,27 @@ void USoundSubmix::StopRecordingOutput(const UObject* WorldContextObject, EAudio
 {
 	if (FAudioDevice* AudioDevice = GetAudioDeviceFrom(WorldContextObject))
 	{
-		StopRecordingOutput(AudioDevice, ExportType, Name, Path, ExistingSoundWaveToOverwrite);
+		// Name and Path come from Blueprint, so the file has to stay in the bounce folder.
+		if (ExportType == EAudioRecordingExportType::WavFile && !Audio::CanWriteBouncedWavFile(Name, Path))
+		{
+			float SampleRate = 0.0f;
+			float ChannelCount = 0.0f;
+			AudioDevice->StopRecording(this, ChannelCount, SampleRate);
+			SoundSubmixPrivate::RaiseRecordingError("StopRecordingOutput", FString::Printf(
+				TEXT("can't write wav file '%s' in '%s': Name must be a plain file name, and Path a folder relative to Saved/BouncedWavFiles without '..'"),
+				*Name, *Path));
+			return;
+		}
+
+		const FString Failure = StopRecordingAndExport(*AudioDevice, ExportType, Name, Path);
+		if (!Failure.IsEmpty())
+		{
+			SoundSubmixPrivate::RaiseRecordingError("StopRecordingOutput", Failure);
+		}
+	}
+	else
+	{
+		SoundSubmixPrivate::LogAndRaiseRecordingError("StopRecordingOutput", FString::Printf(TEXT("'%s' has no audio device"), *GetNameSafe(WorldContextObject)));
 	}
 }
 
@@ -130,73 +220,96 @@ void USoundSubmix::StopRecordingOutput(FAudioDevice* InDevice, EAudioRecordingEx
 {
 	if (InDevice)
 	{
-		float SampleRate;
-		float ChannelCount;
+		StopRecordingAndExport(*InDevice, ExportType, Name, Path);
+	}
+}
 
-		Audio::AlignedFloatBuffer& RecordedBuffer = InDevice->StopRecording(this, ChannelCount, SampleRate);
+FString USoundSubmix::StopRecordingAndExport(FAudioDevice& InDevice, EAudioRecordingExportType ExportType, const FString& Name, const FString& Path)
+{
+	float SampleRate;
+	float ChannelCount;
 
-		// This occurs when Stop Recording Output is called when Start Recording Output was not called.
-		if (RecordedBuffer.Num() == 0)
+	Audio::AlignedFloatBuffer& RecordedBuffer = InDevice.StopRecording(this, ChannelCount, SampleRate);
+
+	// This occurs when Stop Recording Output is called when Start Recording Output was not called.
+	if (RecordedBuffer.Num() == 0)
+	{
+		const FString Failure = FString::Printf(
+			TEXT("nothing was recorded from '%s'. Call StartRecordingOutput first, and let the engine tick before stopping: audio is recorded only as the device renders"),
+			*GetPathName());
+		UE_LOGF(LogAudio, Warning, "StopRecordingOutput: %ls", *Failure);
+		return Failure;
+	}
+
+	// Pack output data into DSPSampleBuffer and record it out!
+	RecordingData.Reset(new Audio::FAudioRecordingData());
+
+	RecordingData->InputBuffer = Audio::TSampleBuffer<int16>(RecordedBuffer, ChannelCount, SampleRate);
+
+	switch (ExportType)
+	{
+		case EAudioRecordingExportType::SoundWave:
 		{
-			return;
-		}
-
-		// Pack output data into DSPSampleBuffer and record it out!
-		RecordingData.Reset(new Audio::FAudioRecordingData());
-
-		RecordingData->InputBuffer = Audio::TSampleBuffer<int16>(RecordedBuffer, ChannelCount, SampleRate);
-
-		switch (ExportType)
-		{
-			case EAudioRecordingExportType::SoundWave:
+			// If we're using the editor, we can write out a USoundWave to the content directory. Otherwise, we just generate a USoundWave without writing it to disk.
+			bool bWriting = false;
+			if (GIsEditor)
 			{
-				// If we're using the editor, we can write out a USoundWave to the content directory. Otherwise, we just generate a USoundWave without writing it to disk.
-				if (GIsEditor)
-				{
-					RecordingData->Writer.BeginWriteToSoundWave(Name, RecordingData->InputBuffer, Path, [this](const USoundWave* Result)
-					{
-						if (OnSubmixRecordedFileDone.IsBound())
-						{
-							OnSubmixRecordedFileDone.Broadcast(Result);
-						}
-					});
-				}
-				else
-				{
-					RecordingData->Writer.BeginGeneratingSoundWaveFromBuffer(RecordingData->InputBuffer, nullptr, [this](const USoundWave* Result)
-					{
-						if (OnSubmixRecordedFileDone.IsBound())
-						{
-							OnSubmixRecordedFileDone.Broadcast(Result);
-						}
-					});
-				}
-			}
-			break;
-			
-			case EAudioRecordingExportType::WavFile:
-			{
-				RecordingData->Writer.BeginWriteToWavFile(RecordingData->InputBuffer, Name, Path, [this]()
+				bWriting = RecordingData->Writer.BeginWriteToSoundWave(Name, RecordingData->InputBuffer, Path, [this](const USoundWave* Result)
 				{
 					if (OnSubmixRecordedFileDone.IsBound())
 					{
-						OnSubmixRecordedFileDone.Broadcast(nullptr);
+						OnSubmixRecordedFileDone.Broadcast(Result);
 					}
 				});
 			}
-			break;
-
-			default:
-			break;
+			else
+			{
+				bWriting = RecordingData->Writer.BeginGeneratingSoundWaveFromBuffer(RecordingData->InputBuffer, nullptr, [this](const USoundWave* Result)
+				{
+					if (OnSubmixRecordedFileDone.IsBound())
+					{
+						OnSubmixRecordedFileDone.Broadcast(Result);
+					}
+				});
+			}
+			if (!bWriting)
+			{
+				return FString::Printf(TEXT("couldn't write Sound Wave '%s' in '%s'"), *Name, *Path);
+			}
 		}
+		break;
+
+		case EAudioRecordingExportType::WavFile:
+		{
+			const bool bWriting = RecordingData->Writer.BeginWriteToWavFile(RecordingData->InputBuffer, Name, Path, [this]()
+			{
+				if (OnSubmixRecordedFileDone.IsBound())
+				{
+					OnSubmixRecordedFileDone.Broadcast(nullptr);
+				}
+			});
+			if (!bWriting)
+			{
+				return FString::Printf(TEXT("couldn't write wav file '%s' in '%s'"), *Name, *Path);
+			}
+		}
+		break;
+
+		default:
+		break;
 	}
+
+	return FString();
 }
 
 void USoundSubmix::StartEnvelopeFollowing(const UObject* WorldContextObject)
 {
 	if (FAudioDevice* AudioDevice = GetAudioDeviceFrom(WorldContextObject))
 	{
-		StartEnvelopeFollowing(AudioDevice);
+		if (SoundSubmixPrivate::ValidateIsRunning("StartEnvelopeFollowing", *AudioDevice, *this))
+		{
+			StartEnvelopeFollowing(AudioDevice);
+		}
 	}
 }
 
@@ -228,7 +341,10 @@ void USoundSubmix::AddEnvelopeFollowerDelegate(const UObject* WorldContextObject
 {
 	if (FAudioDevice* AudioDevice = GetAudioDeviceFrom(WorldContextObject))
 	{
-		AudioDevice->AddEnvelopeFollowerDelegate(this, OnSubmixEnvelopeBP);
+		if (SoundSubmixPrivate::ValidateIsRunning("AddEnvelopeFollowerDelegate", *AudioDevice, *this))
+		{
+			AudioDevice->AddEnvelopeFollowerDelegate(this, OnSubmixEnvelopeBP);
+		}
 	}
 }
 
@@ -244,8 +360,11 @@ void USoundSubmix::AddSpectralAnalysisDelegate(const UObject* WorldContextObject
 {
 	if (FAudioDevice* AudioDevice = GetAudioDeviceFrom(WorldContextObject))
 	{
-		FSoundSpectrumAnalyzerDelegateSettings DelegateSettings = USoundSubmix::GetSpectrumAnalysisDelegateSettings(InBandSettings, UpdateRate, DecibelNoiseFloor, bDoNormalize, bDoAutoRange, AutoRangeAttackTime, AutoRangeReleaseTime);
-		AudioDevice->AddSpectralAnalysisDelegate(this, DelegateSettings, OnSubmixSpectralAnalysisBP);
+		if (SoundSubmixPrivate::ValidateIsRunning("AddSpectralAnalysisDelegate", *AudioDevice, *this))
+		{
+			FSoundSpectrumAnalyzerDelegateSettings DelegateSettings = USoundSubmix::GetSpectrumAnalysisDelegateSettings(InBandSettings, UpdateRate, DecibelNoiseFloor, bDoNormalize, bDoAutoRange, AutoRangeAttackTime, AutoRangeReleaseTime);
+			AudioDevice->AddSpectralAnalysisDelegate(this, DelegateSettings, OnSubmixSpectralAnalysisBP);
+		}
 	}
 }
 
@@ -261,7 +380,10 @@ void USoundSubmix::StartSpectralAnalysis(const UObject* WorldContextObject, EFFT
 {
 	if (FAudioDevice* AudioDevice = GetAudioDeviceFrom(WorldContextObject))
 	{
-		StartSpectralAnalysis(AudioDevice, FFTSize, InterpolationMethod, WindowType, HopSize, SpectrumType);
+		if (SoundSubmixPrivate::ValidateIsRunning("StartSpectralAnalysis", *AudioDevice, *this))
+		{
+			StartSpectralAnalysis(AudioDevice, FFTSize, InterpolationMethod, WindowType, HopSize, SpectrumType);
+		}
 	}
 }
 
@@ -294,6 +416,12 @@ void USoundSubmix::SetSubmixOutputVolume(const UObject* WorldContextObject, floa
 {
 	if (FAudioDevice* AudioDevice = GetAudioDeviceFrom(WorldContextObject))
 	{
+#if WITH_EDITOR
+		if (FSoundSubmixRequestedLevels* Levels = TryFindOrAddRequestedLevels(*AudioDevice))
+		{
+			Levels->OutputVolume = FMath::Clamp(InOutputVolume, 0.0f, 1.0f);
+		}
+#endif // WITH_EDITOR
 		AudioDevice->SetSubmixOutputVolume(this, InOutputVolume);
 	}
 }
@@ -302,6 +430,12 @@ void USoundSubmix::SetSubmixWetLevel(const UObject* WorldContextObject, float In
 {
 	if (FAudioDevice* AudioDevice = GetAudioDeviceFrom(WorldContextObject))
 	{
+#if WITH_EDITOR
+		if (FSoundSubmixRequestedLevels* Levels = TryFindOrAddRequestedLevels(*AudioDevice))
+		{
+			Levels->WetLevel = FMath::Clamp(InWetLevel, 0.0f, 1.0f);
+		}
+#endif // WITH_EDITOR
 		AudioDevice->SetSubmixWetLevel(this, InWetLevel);
 	}
 }
@@ -310,9 +444,65 @@ void USoundSubmix::SetSubmixDryLevel(const UObject* WorldContextObject, float In
 {
 	if (FAudioDevice* AudioDevice = GetAudioDeviceFrom(WorldContextObject))
 	{
+#if WITH_EDITOR
+		if (FSoundSubmixRequestedLevels* Levels = TryFindOrAddRequestedLevels(*AudioDevice))
+		{
+			Levels->DryLevel = FMath::Clamp(InDryLevel, 0.0f, 1.0f);
+		}
+#endif // WITH_EDITOR
 		AudioDevice->SetSubmixDryLevel(this, InDryLevel);
 	}
 }
+
+#if WITH_EDITOR
+FSoundSubmixRequestedLevels USoundSubmix::GetRequestedLevels(Audio::FDeviceId AudioDeviceId) const
+{
+	check(IsInGameThread());
+
+	const FSoundSubmixRequestedLevels* Levels = RequestedLevels.Find(AudioDeviceId);
+	return Levels ? *Levels : FSoundSubmixRequestedLevels();
+}
+
+void USoundSubmix::ResetRequestedLevels(TOptional<Audio::FDeviceId> AudioDeviceId) const
+{
+	if (!IsInGameThread())
+	{
+		return;
+	}
+
+	if (AudioDeviceId.IsSet())
+	{
+		RequestedLevels.Remove(AudioDeviceId.GetValue());
+	}
+	else
+	{
+		RequestedLevels.Reset();
+	}
+
+	if (RequestedLevels.IsEmpty())
+	{
+		SoundSubmixPrivate::SubmixesWithRequestedLevels.Remove(this);
+	}
+}
+
+FSoundSubmixRequestedLevels* USoundSubmix::TryFindOrAddRequestedLevels(const FAudioDevice& AudioDevice)
+{
+	using namespace SoundSubmixPrivate;
+
+	// The resets all run on the game thread, so a request from elsewhere could outlive them.
+	if (!IsInGameThread())
+	{
+		return nullptr;
+	}
+
+	SubmixesWithRequestedLevels.Add(this);
+	if (!AudioDeviceDestroyedHandle.IsValid())
+	{
+		AudioDeviceDestroyedHandle = FAudioDeviceManagerDelegates::OnAudioDeviceDestroyed.AddStatic(&ForgetRequestedLevelsOnDevice);
+	}
+	return &RequestedLevels.FindOrAdd(AudioDevice.DeviceID);
+}
+#endif // WITH_EDITOR
 
 #if WITH_EDITOR
 void USoundSubmix::PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent)
@@ -668,6 +858,12 @@ bool USoundSubmixWithParentBase::DynamicDisconnect(FAudioDeviceHandle Handle)
 			[&Handle](USoundSubmixBase* Iter)-> void
 			{
 				Handle->UnregisterSoundSubmix(Iter,  /* bReparentChildren*/ false);
+#if WITH_EDITOR
+				if (const USoundSubmix* Submix = Cast<USoundSubmix>(Iter))
+				{
+					Submix->ResetRequestedLevels(Handle.GetDeviceID());
+				}
+#endif // WITH_EDITOR
 			});	
 				
 		// If we still have a valid parent static submix? Make sure that's still live and registered.
@@ -737,6 +933,8 @@ void USoundSubmixBase::PostDuplicate(EDuplicateMode::Type DuplicateMode)
 
 void USoundSubmixBase::PreEditChange(FProperty* PropertyAboutToChange)
 {
+	Super::PreEditChange(PropertyAboutToChange);
+
 	if (PropertyAboutToChange && PropertyAboutToChange->GetFName() == GET_MEMBER_NAME_CHECKED(USoundSubmixBase, ChildSubmixes))
 	{
 		// Take a copy of the current state of child classes
@@ -760,7 +958,7 @@ void USoundSubmixBase::PostEditChangeProperty(FPropertyChangedEvent& PropertyCha
 			{
 				if (ChildSubmixes[ChildIndex] != nullptr && !BackupChildSubmixes.Contains(ChildSubmixes[ChildIndex]))
 				{
-					if (SubmixUtils::FindInGraph(this, ChildSubmixes[ChildIndex], false))
+					if (SubmixUtils::FindInGraph(ChildSubmixes[ChildIndex], this, false))
 					{
 						// Contains cycle so revert to old layout - launch notification to inform user
 						FNotificationInfo Info(NSLOCTEXT("Engine", "UnableToChangeSoundSubmixChildDueToInfiniteLoopNotification", "Could not change SoundSubmix child as it would create a loop"));
@@ -770,6 +968,7 @@ void USoundSubmixBase::PostEditChangeProperty(FPropertyChangedEvent& PropertyCha
 
 						// Revert to the child submixes
 						ChildSubmixes = BackupChildSubmixes;
+						break;
 					}
 					else if (USoundSubmixWithParentBase* SubmixWithParent = CastChecked<USoundSubmixWithParentBase>(ChildSubmixes[ChildIndex]))
 					{
@@ -1405,19 +1604,13 @@ ENGINE_API void SubmixUtils::RefreshEditorForSubmix(const USoundSubmixBase* InSu
 
 	TWeakObjectPtr<USoundSubmixBase> WeakSubmix = TWeakObjectPtr<USoundSubmixBase>(const_cast<USoundSubmixBase*>(InSubmix));
 
-	// Since we may be in the middle of a PostEditProperty call,
-	// Dispatch a command to close and reopen the editor window next tick.
+	// Deferred because we may be inside PostEditChangeProperty. Only brings an open editor forward: it relinks its own
+	// graph, and scripted edits shouldn't open editors.
 	AsyncTask(ENamedThreads::GameThread, [WeakSubmix]
 	{
-			if (WeakSubmix.IsValid())
+			UAssetEditorSubsystem* EditorSubsystem = GEditor ? GEditor->GetEditorSubsystem<UAssetEditorSubsystem>() : nullptr;
+			if (EditorSubsystem && WeakSubmix.IsValid() && !EditorSubsystem->FindEditorsForAsset(WeakSubmix.Get()).IsEmpty())
 			{
-				UAssetEditorSubsystem* EditorSubsystem = GEditor->GetEditorSubsystem<UAssetEditorSubsystem>();
-				TArray<IAssetEditorInstance*> SubmixEditors = EditorSubsystem->FindEditorsForAsset(WeakSubmix.Get());
-				for (IAssetEditorInstance* Editor : SubmixEditors)
-				{
-					Editor->CloseWindow(EAssetEditorCloseReason::EditorRefreshRequested);
-				}
-
 				EditorSubsystem->OpenEditorForAsset(WeakSubmix.Get());
 			}
 	});

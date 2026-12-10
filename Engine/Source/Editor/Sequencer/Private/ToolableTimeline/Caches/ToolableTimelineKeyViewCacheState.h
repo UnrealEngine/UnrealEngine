@@ -1,4 +1,5 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -20,6 +21,8 @@ namespace UE::Sequencer
 namespace UE::Sequencer::ToolableTimeline
 {
 
+class FToolableTimeSliderController;
+
 /** Cache to store screen-space rendered key states */
 struct FToolableTimelineKeyViewCacheState
 {
@@ -28,7 +31,11 @@ struct FToolableTimelineKeyViewCacheState
 
 	/** Real constructor for use when rendering */
 	FToolableTimelineKeyViewCacheState(const TRange<FFrameTime>& InVisibleRange
-		, FSequencer& InSequencer);
+		, FSequencer& InSequencer
+		, const FToolableTimeSliderController& InTimeSliderController);
+
+	/** The bounds to use when there is no sequence to bound keys by, so nothing draws dimmed */
+	static TRange<FFrameNumber> GetUnboundedKeyRange();
 
 	/** Compare this cache to another, returning what (if anything) has changed */
 	EViewDependentCacheFlags CompareTo(const FToolableTimelineKeyViewCacheState& InOther) const;
@@ -36,7 +43,7 @@ struct FToolableTimelineKeyViewCacheState
 	/** Weak ptr to the last used non-linear transform for rendering these keys */
 	TWeakPtr<INonLinearTimeTransform> NonLinearTransform;
 
-	/** The min/max tick value relating to the FMovieSceneSubSequenceData::ValidPlayRange bounds, or the current playback range */
+	/** The min/max tick value that keys count as inside, from FToolableTimeSliderController::GetValidKeyRange */
 	FFrameNumber ValidPlayRangeMin, ValidPlayRangeMax;
 
 	/** The current view range */

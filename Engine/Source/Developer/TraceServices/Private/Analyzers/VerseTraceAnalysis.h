@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -6,6 +7,7 @@
 
 #include "Containers/Array.h"
 #include "Containers/Map.h"
+#include "Containers/StringView.h"
 
 #include "Trace/Analyzer.h"
 
@@ -32,7 +34,7 @@ public:
 	virtual bool OnEvent(uint16 RouteId, EStyle Style, const FOnEventContext& Context) override;
 
 private:
-	uint32 GetUnknownVerseTimerId();
+	uint32 GetOrAddVerseTimerId(uint32 StringId);
 	uint32 GetVerseBytecodeTimerId();
 	uint32 GetVerseNativeTimerId();
 
@@ -46,12 +48,12 @@ private:
 	int32 MaxStackSize = 0;
 
 	TMap<uint32, uint32> Timers; // string id -> timer id
-	uint32 UnknownTimerId = 0;
 	uint32 BytecodeTimerId = 0;
 	uint32 NativeTimerId = 0;
 	uint32 NumVerseTimers = 0;
 
 	static constexpr double MaxSampleDuration = 0.002; // 2ms
+	static constexpr FStringView UnknownTimerName = TEXTVIEW("<unknown>");
 };
 
 } // namespace TraceServices

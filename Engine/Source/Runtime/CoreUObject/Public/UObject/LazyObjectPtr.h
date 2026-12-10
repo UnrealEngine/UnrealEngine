@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 	LazyObjectPtr.h: Lazy, guid-based weak pointer to a UObject, mostly useful for actors
@@ -20,6 +21,8 @@
 #include "Templates/UnrealTemplate.h"
 #include "UObject/Object.h"
 #include "UObject/PersistentObjectPtr.h"
+#include "UObject/SoftObjectPath.h"
+#include "UObject/SoftObjectPtr.h"
 
 #include <type_traits>
 
@@ -204,7 +207,14 @@ public:
 	{
 		*this = GetUniqueID().FixupForPIE(PIEInstance);
 	}
-	
+
+	/**
+	 * Returns the save-time soft path corresponding to this lazy ref. Uses the live object's
+	 * path when loaded; otherwise consults FLazyObjectPathResolver. Returns an empty
+	 * FSoftObjectPath if the object cannot be located.
+	 */
+	COREUOBJECT_API FSoftObjectPath ToSoftObjectPath() const;
+
 	/** Called by UObject::Serialize so that we can save / load the Guid possibly associated with an object */
 	COREUOBJECT_API static void PossiblySerializeObjectGuid(UObject* Object, FStructuredArchive::FRecord Record);
 
@@ -220,8 +230,10 @@ template <> struct TIsWeakPointerType<FLazyObjectPtr> { enum { Value = TIsWeakPo
  * NOTE: This will be deprecated in a future engine version and new features should use TSoftObjectPtr instead.
  */
 template<class T=UObject>
-struct TLazyObjectPtr : private FLazyObjectPtr
+struct UE_DEPRECATED(5.9, "Do not use, to be removed in 6.0. Use TSoftObjectPtr instead.")
+TLazyObjectPtr : private FLazyObjectPtr
 {
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 public:
 	using ElementType = T;
 	
@@ -360,6 +372,28 @@ public:
 		return IsValid();
 	}
 
+	/**
+	 * Returns the save-time soft path corresponding to this lazy ref. Uses the live object's
+	 * path when loaded; otherwise consults FLazyObjectPathResolver.
+	 */
+	UE_FORCEINLINE_HINT FSoftObjectPath ToSoftObjectPath() const
+	{
+		return FLazyObjectPtr::ToSoftObjectPath();
+	}
+
+	/** 
+	 * Returns a TSoftObjectPtr<U> referencing the same target as this lazy ref
+	 * with implicit upcasting allowed.
+	 */
+	template <
+		typename U = T
+		UE_REQUIRES(std::is_convertible_v<T*, U*>)
+	>
+	TSoftObjectPtr<U> ToSoftObjectPtr() const
+	{
+		return TSoftObjectPtr<U>(ToSoftObjectPath());
+	}
+
 	/** Hash function. */
 	UE_FORCEINLINE_HINT uint32 GetLazyObjecPtrTypeHash() const
 	{
@@ -385,8 +419,10 @@ public:
 	{
 		return !IsValid();
 	}
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 };
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 /** Hash function. */
 template<typename T>
 UE_FORCEINLINE_HINT uint32 GetTypeHash(const TLazyObjectPtr<T>& LazyObjectPtr)
@@ -403,3 +439,4 @@ FArchive& operator<<(FArchive& Ar, TLazyObjectPtr<T>& LazyObjectPtr)
 
 template<class T> struct TIsPODType<TLazyObjectPtr<T> > { enum { Value = TIsPODType<FLazyObjectPtr>::Value }; };
 template<class T> struct TIsWeakPointerType<TLazyObjectPtr<T> > { enum { Value = TIsWeakPointerType<FLazyObjectPtr>::Value }; };
+PRAGMA_ENABLE_DEPRECATION_WARNINGS

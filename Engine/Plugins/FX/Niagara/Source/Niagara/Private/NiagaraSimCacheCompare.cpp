@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "NiagaraSimCacheCompare.h"
 #include "NiagaraConstants.h"
@@ -265,7 +266,7 @@ bool FNiagaraSimCacheCompare::Compare(const UNiagaraSimCache& LhsCache, const UN
 
 		if (!FMath::IsNearlyEqual(LhsFrame.SimulationAge, RhsFrame.SimulationAge, UE_KINDA_SMALL_NUMBER))
 		{
-			AddError(OutDifferences, FString::Printf(TEXT("Simulation age different - frame %d"), FrameIndex));
+			AddError(OutDifferences, FString::Printf(TEXT("Simulation age different - frame %d, Expected: %f, Actual: %f"), FrameIndex, LhsFrame.SimulationAge, RhsFrame.SimulationAge));
 			bEqual = false;
 		}
 

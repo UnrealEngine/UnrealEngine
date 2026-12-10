@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -192,6 +193,10 @@ struct FGeometryScriptXAtlasOptions
 public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Options)
 	int MaxIterations = 2;
+
+	/** If true, mirror any UV island whose winding is reversed, so all islands have the same handedness */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Options)
+	bool bFixWinding = false;
 };
 
 
@@ -227,6 +232,42 @@ public:
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Options, meta = (DisplayName = "Per UDIM Texture Resolution"))
 	TMap<int32, int32> UDIMResolutions;
+};
+
+UENUM(BlueprintType)
+enum class EGeometryScriptUVDistortionMetric : uint8
+{
+	/**
+	 * Sander L2 stretch metric, normalized per triangle so that 1 means the triangle's UV mapping has no
+	 * anisotropic stretch, with larger values meaning more direction-dependent stretch. Each triangle's
+	 * uniform scale cancels in the normalization, so differences in scale between triangles are not
+	 * reported - use TexelDensity to compare scale across the mesh. Triangles with zero-area UVs or zero
+	 * 3D area produce non-finite values (NaN or +infinity), so callers should filter with an
+	 * isfinite-style check rather than testing for infinity alone.
+	 * From "Texture Mapping Progressive Meshes" (Sander et al. 2001).
+	 */
+	SanderL2Stretch UMETA(DisplayName = "L2 Norm"),
+	/**
+	 * Sander L-Infinity stretch metric, normalized per triangle so that 1 means no anisotropic stretch.
+	 * Measures the maximum directional stretch relative to the triangle's average scale. Degenerate
+	 * triangles produce non-finite values (infinity or NaN) as described for SanderL2Stretch.
+	 */
+	SanderLInfStretch UMETA(DisplayName = "L Infinity Norm"),
+	/**
+	 * Eccentricity of the UV mapping, measuring angle distortion. 0 means the mapping is conformal
+	 * (angle-preserving); values approach 1 as angle distortion increases. Degenerate triangles
+	 * (zero-area UVs or collapsed 3D geometry) do not report reliable values (0, 1, or NaN depending
+	 * on the case and rounding) - filter non-finite values and treat degenerate triangles separately
+	 * if needed.
+	 */
+	EllipticalEccentricity UMETA(DisplayName = "Elliptical Eccentricity"),
+	/**
+	 * Texel density of the triangle: texels-per-world-unit assuming a square texture of MapSize texels,
+	 * computed from the UV-area to 3D-area ratio. This is an average over directions: when the mapping is
+	 * anisotropic (see the Sander metrics), the density along a specific direction can differ from it.
+	 * A zero-area 3D triangle produces a non-finite value (infinity or NaN).
+	 */
+	TexelDensity UMETA(DisplayName = "Texel Density")
 };
 
 USTRUCT(BlueprintType)
@@ -529,6 +570,8 @@ public:
 	/**
 	* Recomputes UVs in the UV Channel for a Mesh based on different types of well-defined UV islands, such as existing UV islands, PolyGroups, 
 	* or a subset of the mesh based on a non-empty Selection.
+	* Islands that cannot be flattened, such as closed islands with the Conformal methods, keep their previous UVs
+	* and are reported in a warning.
 	*/
 	UFUNCTION(BlueprintCallable, Category = "GeometryScript|UVs", meta=(ScriptMethod, HidePin = "Debug"))
 	static UE_API UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
@@ -609,7 +652,38 @@ public:
 		bool& bIsValidUVSet,
 		bool& bFoundUnsetUVs,
 		bool bOnlyIncludeValidUVTris = true,
-		UGeometryScriptDebug* Debug = nullptr);	
+		UGeometryScriptDebug* Debug = nullptr);
+
+
+	/**
+	 * Compute a per-triangle UV distortion metric for a UV Channel of a Mesh, with an optional Mesh Selection.
+	 * See EGeometryScriptUVDistortionMetric for the available metrics and their interpretation.
+	 * Note that triangles with degenerate (zero-area) UVs or degenerate 3D geometry can produce unreliable
+	 * or non-finite (inf/nan) metric values; see the per-metric notes on EGeometryScriptUVDistortionMetric.
+	 * @param UVSetIndex index of the UV Channel to query
+	 * @param Selection subset of triangles to process, whole mesh is used if selection is empty
+	 * @param PerTriangleMetrics output metric values, indexed by TriangleID. Size will be equal to the MaxTriangleID of
+	 * TargetMesh (not the TriangleCount!). Triangles outside the Selection, invalid TriangleIDs, and triangles without
+	 * valid UVs are assigned the value -1 (all metrics are otherwise non-negative).
+	 * @param bIsValidUVSet output flag set to true only when the UV Channel exists and the metrics were computed.
+	 * False if the UV Channel does not exist, or on any input error (null TargetMesh, non-positive MapSize for
+	 * TexelDensity). In all false cases PerTriangleMetrics is empty.
+	 * @param bFoundUnsetUVs output flag set to true if any of the queried triangles do not have valid UVs set
+	 * @param Metric which distortion metric to compute
+	 * @param MapSize texture dimension used by the TexelDensity metric, ignored by the other metrics
+	 */
+	UFUNCTION(BlueprintCallable, Category = "GeometryScript|UVs", meta=(ScriptMethod, HidePin = "Debug"))
+	static UE_API UPARAM(DisplayName = "Target Mesh") UDynamicMesh*
+	GetMeshUVDistortionMetrics(
+		UDynamicMesh* TargetMesh,
+		UPARAM(DisplayName = "UV Channel") int UVSetIndex,
+		FGeometryScriptMeshSelection Selection,
+		FGeometryScriptScalarList& PerTriangleMetrics,
+		bool& bIsValidUVSet,
+		bool& bFoundUnsetUVs,
+		EGeometryScriptUVDistortionMetric Metric = EGeometryScriptUVDistortionMetric::SanderL2Stretch,
+		int MapSize = 1024,
+		UGeometryScriptDebug* Debug = nullptr);
 
 
 	/**

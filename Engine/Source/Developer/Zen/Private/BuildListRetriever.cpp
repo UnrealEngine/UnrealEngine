@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Experimental/BuildListRetriever.h"
 #include "Misc/App.h"
@@ -6,6 +7,8 @@
 #include "Misc/EngineVersion.h"
 #include "Serialization/CompactBinaryWriter.h"
 #include "Internationalization/Internationalization.h"
+
+DEFINE_LOG_CATEGORY_STATIC(LogBuildListRetriever, Log, All);
 
 #define LOCTEXT_NAMESPACE "FBuildListRetriever"
 
@@ -64,7 +67,7 @@ void FBuildListRetriever::Refresh()
 	}
 }
 
-void FBuildListRetriever::OnNamespacesAndBucketsRefreshed()
+void FBuildListRetriever::OnNamespacesAndBucketsRefreshed(const FIoStatus& /*Status*/)
 {
 	ExecuteOnGameThread(UE_SOURCE_LOCATION,
 		[this]
@@ -168,11 +171,17 @@ void FBuildListRetriever::IssueBuildQueries(bool bIsGroupQuery)
 			ServiceInstance->ListBuildsAcrossBuckets(Namespace, BucketRegex, QueryWriter.Save().AsObject(),
 				[this, bIsGroupQuery, QueryIndex, Namespace = FString(Namespace),
 				PendingQueryState]
-				(TArray<FBuildServiceInstance::FBuildRecord>&& Results) mutable
+				(TIoStatusOr<FBuildServiceInstance::FListBuildsResult>&& Result) mutable
 				{
+					if (!Result.IsOk())
+					{
+						UE_LOGF(LogBuildListRetriever, Warning, "Failed to list builds for namespace '%ls': %ls", *Namespace, *Result.Status().ToString());
+					}
+					FBuildServiceInstance::FListBuildsResult Data = Result.IsOk() ? Result.ConsumeValueOrDie() : FBuildServiceInstance::FListBuildsResult{};
+
 					FBuildState& NewBuildState = PendingQueryState->QueryState[QueryIndex];
 					NewBuildState.Namespace = MoveTemp(Namespace);
-					NewBuildState.Results = MoveTemp(Results);
+					NewBuildState.Results = MoveTemp(Data.BuildRecords);
 
 					if (--PendingQueryState->PendingQueries == 0)
 					{

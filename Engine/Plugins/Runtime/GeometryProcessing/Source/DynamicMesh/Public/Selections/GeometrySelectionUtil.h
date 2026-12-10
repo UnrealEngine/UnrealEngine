@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -559,6 +560,39 @@ DYNAMICMESH_API bool CombineSelectionInPlace(
 	FGeometrySelection& SelectionA,
 	const FGeometrySelection& SelectionB, 
 	EGeometrySelectionCombineModes CombineMode );
+
+/**
+ * Select every element of the same type as InReferenceSelection that is not part of InReferenceSelection, and store it in OutInvertedSelection.
+ * @param InGroupTopology precomputed group topology for InMesh, can be passed as null for EGeometryTopologyType::Triangle selections
+ * @return true if InReferenceSelection had a known geometry/topology type pair and OutInvertedSelection was populated
+ */
+DYNAMICMESH_API bool MakeInvertedSelection(
+	const UE::Geometry::FDynamicMesh3& InMesh,
+	const FGroupTopology* InGroupTopology,
+	const FGeometrySelection& InReferenceSelection,
+	FGeometrySelection& OutInvertedSelection);
+
+/**
+ * Grow InReferenceSelection by the elements adjacent to its border (see MakeBoundaryConnectedSelection), and store it in OutExpandedSelection.
+ * @param InGroupTopology precomputed group topology for InMesh, can be passed as null for EGeometryTopologyType::Triangle selections
+ * @return true if InReferenceSelection had a known geometry/topology type pair and OutExpandedSelection was populated
+ */
+DYNAMICMESH_API bool MakeExpandedSelection(
+	const UE::Geometry::FDynamicMesh3& InMesh,
+	const FGroupTopology* InGroupTopology,
+	const FGeometrySelection& InReferenceSelection,
+	FGeometrySelection& OutExpandedSelection);
+
+/**
+ * Shrink InReferenceSelection by the elements adjacent to its border (see MakeBoundaryConnectedSelection), and store it in OutContractedSelection.
+ * @param InGroupTopology precomputed group topology for InMesh, can be passed as null for EGeometryTopologyType::Triangle selections
+ * @return true if InReferenceSelection had a known geometry/topology type pair and OutContractedSelection was populated
+ */
+DYNAMICMESH_API bool MakeContractedSelection(
+	const UE::Geometry::FDynamicMesh3& InMesh,
+	const FGroupTopology* InGroupTopology,
+	const FGeometrySelection& InReferenceSelection,
+	FGeometrySelection& OutContractedSelection);
 
 
 

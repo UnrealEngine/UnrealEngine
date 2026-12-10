@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "SAnimDatabaseEditorTimeline.h"
 #include "AnimDatabaseEditorTimeline.h"
@@ -761,12 +762,12 @@ namespace UE::AnimDatabase::Editor
 		virtual FChildren* GetChildren() override;
 
 		void UpdateHoverStates(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent);
-		FReply OnMouseButtonDown(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent);
-		FReply OnMouseButtonUp(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent);
-		FReply OnMouseMove(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent);
-		FReply OnMouseWheel(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent);
-		void OnMouseLeave(const FPointerEvent& MouseEvent);
-		FCursorReply OnCursorQuery(const FGeometry& MyGeometry, const FPointerEvent& CursorEvent) const;
+		FReply OnMouseButtonDown(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
+		FReply OnMouseButtonUp(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
+		FReply OnMouseMove(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
+		FReply OnMouseWheel(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
+		void OnMouseLeave(const FPointerEvent& MouseEvent) override;
+		FCursorReply OnCursorQuery(const FGeometry& MyGeometry, const FPointerEvent& CursorEvent) const override;
 
 	private:
 

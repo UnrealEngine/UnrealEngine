@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 DebugViewModeRendering.cpp: Contains definitions for rendering debug viewmodes.
@@ -62,6 +63,8 @@ DebugViewModeRendering.cpp: Contains definitions for rendering debug viewmodes.
 
 IMPLEMENT_GLOBAL_SHADER_PARAMETER_STRUCT(FDebugViewModeUniformParameters, "DebugViewModeStruct");
 IMPLEMENT_STATIC_UNIFORM_BUFFER_STRUCT(FDebugViewModePassUniformParameters, "DebugViewModePass", SceneTextures);
+IMPLEMENT_STATIC_UNIFORM_BUFFER_SLOT(MobileQuadOverdraw);
+IMPLEMENT_STATIC_UNIFORM_BUFFER_STRUCT(FMobileQuadOverdrawUniformParameters, "MobileQuadOverdraw", MobileQuadOverdraw);
 
 #if WITH_DEBUG_VIEW_MODES
 
@@ -113,6 +116,56 @@ static FAutoConsoleVariableRef CVarShaderComplexityBaselineDeferredUnlitPS(
 	ECVF_Default
 );
 
+// Mobile specific
+// Those numbers are taken from a simple material where common inputs are bound to vector parameters (to prevent constant optimizations).
+int32 GShaderComplexityBaselineMobileForwardVS = 134;
+static FAutoConsoleVariableRef CVarShaderComplexityBaselineMobileForwardVS(
+	TEXT("r.ShaderComplexity.Baseline.MobileForward.VS"),
+	GShaderComplexityBaselineMobileForwardVS,
+	TEXT("Minimum number of instructions for vertex shaders in Mobile forward shading (default=134)"),
+	ECVF_Default
+);
+
+int32 GShaderComplexityBaselineMobileForwardPS = 143;
+static FAutoConsoleVariableRef CVarShaderComplexityBaselineMobileForwardPS(
+	TEXT("r.ShaderComplexity.Baseline.MobileForward.PS"),
+	GShaderComplexityBaselineMobileForwardPS,
+	TEXT("Minimum number of instructions for pixel shaders in Mobile forward shading (default=143)"),
+	ECVF_Default
+);
+
+int32 GShaderComplexityBaselineMobileForwardUnlitPS = 6;
+static FAutoConsoleVariableRef CVarShaderComplexityBaselineMobileForwardUnlitPS(
+	TEXT("r.ShaderComplexity.Baseline.MobileForward.UnlitPS"),
+	GShaderComplexityBaselineMobileForwardUnlitPS,
+	TEXT("Minimum number of instructions for unlit material pixel shaders in Mobile forward shading (default=6)"),
+	ECVF_Default
+);
+
+int32 GShaderComplexityBaselineMobileDeferredVS = 134;
+static FAutoConsoleVariableRef CVarShaderComplexityBaselineMobileDeferredVS(
+	TEXT("r.ShaderComplexity.Baseline.MobileDeferred.VS"),
+	GShaderComplexityBaselineMobileDeferredVS,
+	TEXT("Minimum number of instructions for vertex shaders in MObile deferred shading (default=134)"),
+	ECVF_Default
+);
+
+int32 GShaderComplexityBaselineMobileDeferredPS = 50;
+static FAutoConsoleVariableRef CVarShaderComplexityBaselineMobileDeferredPS(
+	TEXT("r.ShaderComplexity.Baseline.MobileDeferred.PS"),
+	GShaderComplexityBaselineMobileDeferredPS,
+	TEXT("Minimum number of instructions for pixel shaders in Mobile deferred shading (default=50)"),
+	ECVF_Default
+);
+
+int32 GShaderComplexityBaselineMobileDeferredUnlitPS = 9;
+static FAutoConsoleVariableRef CVarShaderComplexityBaselineMobileDeferredUnlitPS(
+	TEXT("r.ShaderComplexity.Baseline.MobileDeferred.UnlitPS"),
+	GShaderComplexityBaselineMobileDeferredUnlitPS,
+	TEXT("Minimum number of instructions for unlit material pixel shaders in Mobile deferred shading (default=9)"),
+	ECVF_Default
+);
+
 float GShaderComplexityMobileMaskedCostMultiplier = 1.5f;
 static FAutoConsoleVariableRef CVarShaderComplexityMobileMaskedCostMultiplier(
 	TEXT("r.ShaderComplexity.MobileMaskedCostMultiplier"),
@@ -122,6 +175,14 @@ static FAutoConsoleVariableRef CVarShaderComplexityMobileMaskedCostMultiplier(
 );
 
 IMPLEMENT_MATERIAL_SHADER_TYPE(, FDebugViewModePS, TEXT("/Engine/Private/DebugViewModePixelShader.usf"), TEXT("Main"), SF_Pixel);
+IMPLEMENT_MATERIAL_SHADER_TYPE(, FDebugViewModeQuadPS, TEXT("/Engine/Private/DebugViewModePixelShader.usf"), TEXT("Main"), SF_Pixel);
+
+/** Whether the quad complexity modes draw with FDebugViewModeQuadPS instead of FDebugViewModePS. */
+static bool UseDebugViewModeQuadPS(EDebugViewShaderMode DebugViewMode, EShaderPlatform Platform)
+{
+	return (DebugViewMode == DVSM_QuadComplexity || DebugViewMode == DVSM_ShaderComplexityContainedQuadOverhead || DebugViewMode == DVSM_ShaderComplexityBleedingQuadOverhead)
+		&& DebugViewModeUsesQuadOverdrawBuffer(Platform);
+}
 
 int32 GetQuadOverdrawUAVIndex(EShaderPlatform Platform)
 {
@@ -182,7 +243,7 @@ void SetupDebugViewModePassUniformBufferConstants(const FViewInfo& ViewInfo, FDe
 	}
 }
 
-TRDGUniformBufferRef<FDebugViewModePassUniformParameters> CreateDebugViewModePassUniformBuffer(FRDGBuilder& GraphBuilder, const FViewInfo& View, FRDGTextureRef DebugAuxTexture)
+TRDGUniformBufferRef<FDebugViewModePassUniformParameters> CreateDebugViewModePassUniformBuffer(FRDGBuilder& GraphBuilder, const FViewInfo& View, FRDGTextureRef DebugAuxTexture, FRDGBufferRef QuadOverdrawBuffer)
 {
 	FRDGTextureRef QuadOverdrawTexture = nullptr;
 
@@ -198,10 +259,42 @@ TRDGUniformBufferRef<FDebugViewModePassUniformParameters> CreateDebugViewModePas
 		QuadOverdrawTexture = GraphBuilder.CreateTexture(FRDGTextureDesc::Create2D(FIntPoint(1, 1), PF_R32_UINT, FClearValueBinding::None, TexCreate_UAV), TEXT("DummyOverdrawUAV"));
 	}
 
+	// Platforms without 32-bit texture atomics use the buffer (DebugViewModeUsesQuadOverdrawBuffer), the others the texture
+	uint32 QuadOverdrawBufferWidth = 0;
+	if (QuadOverdrawBuffer)
+	{
+		QuadOverdrawBufferWidth = GetQuadOverdrawExtent(View.GetSceneTexturesChecked()->Config.Extent).X;
+	}
+	else
+	{
+		QuadOverdrawBuffer = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateStructuredDesc(sizeof(uint32), 1), TEXT("DummyOverdrawBuffer"));
+	}
+
 	auto* UniformBufferParameters = GraphBuilder.AllocParameters<FDebugViewModePassUniformParameters>();
 	SetupSceneTextureUniformParameters(GraphBuilder, View.GetSceneTexturesChecked(), View.FeatureLevel, ESceneTextureSetupMode::None, UniformBufferParameters->SceneTextures);
 	SetupDebugViewModePassUniformBufferConstants(View, UniformBufferParameters->DebugViewMode);
 	UniformBufferParameters->QuadOverdraw = GraphBuilder.CreateUAV(QuadOverdrawTexture);
+	UniformBufferParameters->QuadOverdrawBuffer = GraphBuilder.CreateUAV(QuadOverdrawBuffer);
+	UniformBufferParameters->QuadOverdrawBufferWidth = QuadOverdrawBufferWidth;
+	return GraphBuilder.CreateUniformBuffer(UniformBufferParameters);
+}
+
+TRDGUniformBufferRef<FMobileQuadOverdrawUniformParameters> CreateMobileQuadOverdrawUniformBuffer(FRDGBuilder& GraphBuilder, const FViewInfo& View)
+{
+	FRDGBufferRef QuadOverdrawBuffer = nullptr;
+	const EDebugViewShaderMode DebugViewMode = View.Family->GetDebugViewShaderMode();
+	if (DebugViewMode == DVSM_QuadComplexity || DebugViewMode == DVSM_ShaderComplexityContainedQuadOverhead)
+	{
+		QuadOverdrawBuffer = View.GetSceneTexturesChecked()->QuadOverdrawBuffer;
+	}
+
+	auto* UniformBufferParameters = GraphBuilder.AllocParameters<FMobileQuadOverdrawUniformParameters>();
+	UniformBufferParameters->QuadOverdrawBufferWidth = QuadOverdrawBuffer ? GetQuadOverdrawExtent(View.GetSceneTexturesChecked()->Config.Extent).X : 0;
+	if (!QuadOverdrawBuffer)
+	{
+		QuadOverdrawBuffer = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateStructuredDesc(sizeof(uint32), 1), TEXT("DummyOverdrawBuffer"));
+	}
+	UniformBufferParameters->QuadOverdrawBuffer = GraphBuilder.CreateUAV(QuadOverdrawBuffer);
 	return GraphBuilder.CreateUniformBuffer(UniformBufferParameters);
 }
 
@@ -278,8 +371,13 @@ BEGIN_SHADER_PARAMETER_STRUCT(FDebugViewModePassParameters, )
 	RENDER_TARGET_BINDING_SLOTS()
 END_SHADER_PARAMETER_STRUCT()
 
-void ClearDebugAux(FRDGBuilder& GraphBuilder, const FViewFamilyInfo& ViewFamily, FRDGTextureRef DebugAuxTexture)
+void ClearDebugAux(FRDGBuilder& GraphBuilder, const FViewFamilyInfo& ViewFamily, FRDGTextureRef DebugAuxTexture, FRDGBufferRef QuadOverdrawBuffer)
 {
+	if (QuadOverdrawBuffer)
+	{
+		AddClearUAVPass(GraphBuilder, GraphBuilder.CreateUAV(QuadOverdrawBuffer), 0u);
+	}
+
 	if (DebugAuxTexture)
 	{
 		EDebugViewShaderMode DebugViewMode = ViewFamily.GetDebugViewShaderMode();
@@ -289,7 +387,7 @@ void ClearDebugAux(FRDGBuilder& GraphBuilder, const FViewFamilyInfo& ViewFamily,
 		{
 			AddClearUAVPass(GraphBuilder, DebugAuxTextureUAV, FUintVector4(0, 0, 0, 0));
 		}
-		else if (DebugViewMode == DVSM_ShadowCasters)
+		else if (DebugViewMode == DVSM_ShadowCasters || DebugViewMode == DVSM_FarShadowCasters)
 		{
 			const uint32 InvalidInstanceId = 0xFFFFFFFF;
 			AddClearUAVPass(GraphBuilder, DebugAuxTextureUAV, FUintVector4(InvalidInstanceId, 0, 0, 0));
@@ -320,14 +418,16 @@ void RenderDebugViewMode(FRDGBuilder& GraphBuilder, TArrayView<FViewInfo> Views,
 	DebugRenderTargets[1] = FRenderTargetBinding(DummyRenderTarget1, ERenderTargetLoadAction::ENoAction);
 
 	FRDGTextureRef QuadOverdrawTexture = nullptr;
+	FRDGBufferRef QuadOverdrawBuffer = nullptr;
 
 	EDebugViewShaderMode DebugViewMode = Views[0].Family->GetDebugViewShaderMode();
 	if (DebugViewMode == EDebugViewShaderMode::DVSM_QuadComplexity || DebugViewMode == DVSM_ShaderComplexityContainedQuadOverhead)
 	{
 		QuadOverdrawTexture = DebugAuxTexture;
+		QuadOverdrawBuffer = Views[0].GetSceneTexturesChecked()->QuadOverdrawBuffer;
 		DebugAuxTexture = nullptr;
 	}
-	else if (DebugViewMode == EDebugViewShaderMode::DVSM_ShadowCasters)
+	else if (DebugViewMode == EDebugViewShaderMode::DVSM_ShadowCasters || DebugViewMode == EDebugViewShaderMode::DVSM_FarShadowCasters)
 	{
 		DebugRenderTargets[1] = FRenderTargetBinding(DebugAuxTexture, ERenderTargetLoadAction::ELoad);
 	}
@@ -343,7 +443,7 @@ void RenderDebugViewMode(FRDGBuilder& GraphBuilder, TArrayView<FViewInfo> Views,
 
 			auto* PassParameters = GraphBuilder.AllocParameters<FDebugViewModePassParameters>();
 			PassParameters->View = View.GetShaderParameters();
-			PassParameters->Pass = CreateDebugViewModePassUniformBuffer(GraphBuilder, View, QuadOverdrawTexture);
+			PassParameters->Pass = CreateDebugViewModePassUniformBuffer(GraphBuilder, View, QuadOverdrawTexture, QuadOverdrawBuffer);
 			PassParameters->RenderTargets = DebugRenderTargets;
 
 			FScene* Scene = View.Family->Scene->GetRenderScene();
@@ -401,7 +501,8 @@ void FDebugViewModePS::ModifyCompilationEnvironment(const FMaterialShaderPermuta
 	TCHAR BufferRegister[] = { 'u', '0', 0 };
 	BufferRegister[1] += GetQuadOverdrawUAVIndex(Parameters.Platform);
 	OutEnvironment.SetDefine(TEXT("QUAD_BUFFER_REGISTER"), BufferRegister);
-	OutEnvironment.SetDefine(TEXT("OUTPUT_QUAD_OVERDRAW"), SupportDebugViewShaderMode(DVSM_QuadComplexity, Parameters.Platform));
+	// Platforms that keep the quad data in a buffer compile the quad overdraw code into FDebugViewModeQuadPS only
+	OutEnvironment.SetDefine(TEXT("OUTPUT_QUAD_OVERDRAW"), SupportDebugViewShaderMode(DVSM_QuadComplexity, Parameters.Platform) && !DebugViewModeUsesQuadOverdrawBuffer(Parameters.Platform));
 
 	OutEnvironment.SetDefine(TEXT("BLEND_Opaque"), (int)BLEND_Opaque);
 	OutEnvironment.SetDefine(TEXT("BLEND_Masked"), (int)BLEND_Masked);
@@ -414,6 +515,20 @@ void FDebugViewModePS::ModifyCompilationEnvironment(const FMaterialShaderPermuta
 	OutEnvironment.SetDefine(TEXT("NUM_LOD_COLORATION_COLORS"), (uint32)NumLODColorationColors);
 
 	FMeshMaterialShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
+}
+
+bool FDebugViewModeQuadPS::ShouldCompilePermutation(const FMeshMaterialShaderPermutationParameters& Parameters)
+{
+	return DebugViewModeUsesQuadOverdrawBuffer(Parameters.Platform) && SupportDebugViewShaderMode(DVSM_QuadComplexity, Parameters.Platform)
+		&& FDebugViewModePS::ShouldCompilePermutation(Parameters);
+}
+
+void FDebugViewModeQuadPS::ModifyCompilationEnvironment(const FMaterialShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
+{
+	FDebugViewModePS::ModifyCompilationEnvironment(Parameters, OutEnvironment);
+	// No 32-bit texture atomics: the quad overdraw data is in a structured buffer (QuadOverdraw.ush)
+	OutEnvironment.SetDefine(TEXT("OUTPUT_QUAD_OVERDRAW"), 1);
+	OutEnvironment.SetDefine(TEXT("QUAD_OVERDRAW_BUFFER"), 1);
 }
 
 void FDebugViewModePS::GetElementShaderBindings(
@@ -595,7 +710,15 @@ void FDebugViewModeMeshProcessor::AddMeshBatch(const FMeshBatch& RESTRICT MeshBa
 	FVertexFactoryType* VertexFactoryType = MeshBatch.VertexFactory->GetType();
 
 	FMaterialShaderTypes ShaderTypes;
-	DebugViewModeInterface->AddShaderTypes(FeatureLevel, VertexFactoryType, ShaderTypes);
+	if (UseDebugViewModeQuadPS(DebugViewMode, GetFeatureLevelShaderPlatform(FeatureLevel)))
+	{
+		ShaderTypes.AddShaderType<FDebugViewModeVS>();
+		ShaderTypes.AddShaderType<FDebugViewModeQuadPS>();
+	}
+	else
+	{
+		DebugViewModeInterface->AddShaderTypes(FeatureLevel, VertexFactoryType, ShaderTypes);
+	}
 	if (!Material->ShouldCacheShaders(ShaderTypes, VertexFactoryType))
 	{
 		return;
@@ -686,10 +809,10 @@ void FDebugViewModeMeshProcessor::UpdateInstructionCount(FDebugViewModeShaderEle
 
 	if (Scene)
 	{
+		const EShaderPlatform ShaderPlatform = GetFeatureLevelShaderPlatform(InBatchMaterial->GetFeatureLevel());
+		
 		if (Scene->GetShadingPath() == EShadingPath::Deferred)
 		{
-			const EShaderPlatform ShaderPlatform = GetFeatureLevelShaderPlatform(InBatchMaterial->GetFeatureLevel());
-
 			FMaterialShaderTypes ShaderTypes;
 			ShaderTypes.AddShaderType<TBasePassVS<TUniformLightMapPolicy<LMP_NO_LIGHTMAP>>>();
 
@@ -726,7 +849,17 @@ void FDebugViewModeMeshProcessor::UpdateInstructionCount(FDebugViewModeShaderEle
 				OutShaderElementData.NumCSInstructions = 0;
 			}
 
-			const EShaderPlatform ShaderPlatform = GetFeatureLevelShaderPlatform(InBatchMaterial->GetFeatureLevel());
+			if (IsMobileDeferredShadingEnabled(ShaderPlatform) == false)
+			{
+				OutShaderElementData.NumVSInstructions -= GShaderComplexityBaselineMobileForwardVS - GShaderComplexityBaselineMobileDeferredVS;
+				OutShaderElementData.NumPSInstructions -= InBatchMaterial->GetShadingModels().IsLit() ?
+					(GShaderComplexityBaselineMobileForwardPS - GShaderComplexityBaselineMobileDeferredPS) : 
+					(GShaderComplexityBaselineMobileForwardUnlitPS - GShaderComplexityBaselineMobileDeferredUnlitPS);
+
+				OutShaderElementData.NumVSInstructions = FMath::Max(OutShaderElementData.NumVSInstructions, 0);
+				OutShaderElementData.NumPSInstructions = FMath::Max(OutShaderElementData.NumPSInstructions, 0);
+			}
+
 			if (IsMaskedBlendMode(*InBatchMaterial) && !MaskedInEarlyPass(ShaderPlatform))
 			{
 				OutShaderElementData.NumPSInstructions *= GShaderComplexityMobileMaskedCostMultiplier;
@@ -933,7 +1066,7 @@ void InitDebugViewModeInterface()
 
 #else // !WITH_DEBUG_VIEW_MODES
 
-void ClearDebugAux(FRDGBuilder& GraphBuilder, const FViewFamilyInfo& ViewFamily, FRDGTextureRef DebugAuxTexture)
+void ClearDebugAux(FRDGBuilder& GraphBuilder, const FViewFamilyInfo& ViewFamily, FRDGTextureRef DebugAuxTexture, FRDGBufferRef QuadOverdrawBuffer)
 {}
 
 void RenderDebugViewMode(

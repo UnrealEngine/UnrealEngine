@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -37,10 +38,6 @@ extern TAutoConsoleVariable<bool> CVarEnableRealTimeMorphTargets;
 extern TAutoConsoleVariable<bool> CVarRollbackFixModelDiskStreamerDataRace;
 
 extern TAutoConsoleVariable<bool> CVarEnableReleaseMeshResources;
-
-extern TAutoConsoleVariable<bool> CVarFixLowPriorityTasksOverlap;
-
-extern TAutoConsoleVariable<bool> CVarRollbackReuseProgramCacheBetweenUpdates;
 
 
 UENUM(BlueprintType)
@@ -166,12 +163,6 @@ public:
 	// If true, uncompiled Customizable Objects will be compiled whenever an instance update is required
 	UE_API bool IsAutoCompileEnabled() const;
 
-	/** Return true if inside commandlets uncompiled Customizable Objects will be compiled whenever an instance update is required. */
-	UE_API bool IsAutoCompileCommandletEnabled() const;
-
-	/** Set if inside commandlets uncompiled Customizable Objects will be compiled whenever an instance update is required. */
-	UE_API void SetAutoCompileCommandletEnabled(bool bValue);
-	
 	// If true, uncompiled Customizable Objects will be compiled synchronously
 	UE_API bool IsAutoCompilationSync() const;
 #endif

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -26,7 +27,15 @@ enum class EPCGMetadataStringOperation : uint16
 	RemoveFromStart UMETA(DisplayName="Remove from Start", ToolTip="Removes the text from the start of the string if it exists."),
 	RemoveFromEnd UMETA(DisplayName="Remove from End", ToolTip="Removes the text from the end of the string if it exists."),
 	Find UMETA(ToolTip="Return the index of the first occurence of B in A. -1 if not found"),
-	FindLast UMETA(DisplayName = "Find Last", ToolTip="Return the index of the last occurence of B in A. -1 if not found")
+	FindLast UMETA(DisplayName = "Find Last", ToolTip="Return the index of the last occurence of B in A. -1 if not found"),
+	Split UMETA(ToolTip="Split the string on a delimiter, producing an array of strings per entry.")
+};
+
+UENUM()
+enum class EPCGMetadataStringDelimiterMode : uint8
+{
+	WholeString UMETA(DisplayName="Whole String", ToolTip="Split on the delimiter as a single multi-character sequence."),
+	AnyCharacter UMETA(DisplayName="Any Character", ToolTip="Split on every occurrence of any single character of the delimiter.")
 };
 
 UCLASS(MinimalAPI, BlueprintType, ClassGroup = (Procedural))
@@ -51,7 +60,7 @@ public:
 
 protected:
 #if WITH_EDITOR
-	virtual EPCGChangeType GetChangeTypeForProperty(const FName& InPropertyName) const override { return Super::GetChangeTypeForProperty(InPropertyName) | EPCGChangeType::Cosmetic; }
+	virtual EPCGChangeType GetChangeTypeForProperty(const FName& InPropertyName) const override;
 #endif
 	virtual FPCGElementPtr CreateElement() const override;
 	//~End UPCGSettings interface
@@ -65,6 +74,7 @@ public:
 
 	virtual bool IsSupportedInputType(uint16 TypeId, uint32 InputIndex, bool& bHasSpecialRequirement) const override;
 	virtual uint16 GetOutputType(uint16 InputTypeId) const override;
+	virtual bool IsOutputTypeArray(uint32 OutputIndex) const override;
 	//~End UPCGMetadataSettingsBase interface
 
 	//~Begin IPCGSettingsDefaultValueProvider interface
@@ -80,6 +90,18 @@ public:
 
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings, meta = (PCG_Overridable, EditCondition = "HasSearchCase()", EditConditionHides))
 	TEnumAsByte<ESearchCase::Type> SearchCase = ESearchCase::CaseSensitive;
+
+	/** How the delimiter is interpreted when splitting. */
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings, meta = (PCG_Overridable, EditCondition = "Operation == EPCGMetadataStringOperation::Split", EditConditionHides))
+	EPCGMetadataStringDelimiterMode DelimiterMode = EPCGMetadataStringDelimiterMode::WholeString;
+
+	/** Trim whitespace from each token. */
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings, meta = (PCG_Overridable, EditCondition = "Operation == EPCGMetadataStringOperation::Split", EditConditionHides))
+	bool bTrimWhitespace = true;
+
+	/** Discard empty tokens instead of keeping them in the resulting array. Combined with Trim Whitespace, this also discards tokens that are only whitespace. */
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings, meta = (PCG_Overridable, EditCondition = "Operation == EPCGMetadataStringOperation::Split", EditConditionHides))
+	bool bCullEmpty = true;
 
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Input, meta = (PCG_Overridable))
 	FPCGAttributePropertyInputSelector InputSource1;

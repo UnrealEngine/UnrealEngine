@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 #include "ObjectClassColumn.h"
 #include "ChooserIndexArray.h"
 #include "ChooserPropertyAccess.h"
@@ -50,7 +51,7 @@ void FObjectClassColumn::Filter(FChooserEvaluationContext& Context, const FChoos
 	if (InputValue.IsValid() &&
 		InputValue.Get<FChooserParameterObjectBase>().GetValue(Context, Result))
 	{
-		TRACE_CHOOSER_VALUE(Context, ToCStr(InputValue.Get<FChooserParameterBase>().GetDebugName()), Result->GetPathName());	
+		TRACE_CHOOSER_VALUE(Context, ToCStr(InputValue.Get<FChooserParameterBase>().GetDebugName()), GetPathNameSafe(Result));
 #if WITH_EDITOR
 		if (Context.DebuggingInfo.bCurrentDebugTarget)
 		{

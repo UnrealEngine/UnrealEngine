@@ -1,8 +1,12 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Dataflow/DataflowFunctionPropertyCustomization.h"
+#include "Dataflow/DataflowEdNode.h"
+#include "Dataflow/DataflowEditorCommands.h"
 #include "Dataflow/DataflowFunctionProperty.h"
 #include "Dataflow/DataflowGraphEditor.h"
+#include "Dataflow/DataflowNode.h"
 #include "Dataflow/DataflowNodeParameters.h"
 #include "Widgets/Images/SImage.h"
 #include "Widgets/Input/SButton.h"
@@ -37,6 +41,34 @@ namespace UE::Dataflow
 			}
 			return FunctionProperty;
 		}
+
+		/**
+		 * The selected node whose details panel owns the button being clicked.
+		 *
+		 * The panel shows the live structs of the selected nodes (FDataflowEditorCommands::OnSelectedNodesChanged).
+		 * The owner is the node whose memory holds the clicked function property, so another graph editor's selection never matches.
+		 */
+		static UDataflowEdNode* GetOwningNode(const TSharedPtr<const SDataflowGraphEditor>& GraphEditor, const IPropertyHandle& FunctionPropertyHandle, const FDataflowFunctionProperty* FunctionProperty)
+		{
+			if (GraphEditor)
+			{
+				const FStructProperty* const FunctionStructProperty = CastFieldChecked<FStructProperty>(FunctionPropertyHandle.GetProperty());
+				for (UObject* const SelectedObject : GraphEditor->GetSelectedNodes())
+				{
+					if (UDataflowEdNode* const EdNode = Cast<UDataflowEdNode>(SelectedObject))
+					{
+						if (FDataflowNode* const DataflowNode = EdNode->GetDataflowNode().Get())
+						{
+							if (FunctionStructProperty->ContainerPtrToValuePtr<FDataflowFunctionProperty>(DataflowNode) == FunctionProperty)
+							{
+								return EdNode;
+							}
+						}
+					}
+				}
+			}
+			return nullptr;
+		}
 	}
 
 	TSharedRef<IPropertyTypeCustomization> FFunctionPropertyCustomization::MakeInstance()
@@ -50,6 +82,11 @@ namespace UE::Dataflow
 
 		// Keep a weak pointer to the graph editor that is creating this customization
 		DataflowGraphEditor = SDataflowGraphEditor::GetSelectedGraphEditor();
+		if (!DataflowGraphEditor.IsValid())
+		{
+			// GetSelectedGraphEditor() is only valid during OnSelectedNodesChanged, so fall back when rebuilt by a force-refresh.
+			DataflowGraphEditor = SDataflowGraphEditor::GetLastSelectedGraphEditor();
+		}
 
 		// Used to rebuild the details panel after a button runs, so EditConditionHides buttons re-evaluate
 		const TSharedPtr<IPropertyUtilities> PropertyUtilities = CustomizationUtils.GetPropertyUtilities();
@@ -96,13 +133,20 @@ namespace UE::Dataflow
 							// Retrieve context if any
 							const TSharedPtr<const SDataflowGraphEditor> DataflowGraphEditorPtr = DataflowGraphEditor.Pin();
 							const TSharedPtr<UE::Dataflow::FContext> Context = DataflowGraphEditorPtr ? DataflowGraphEditorPtr->GetDataflowContext() : TSharedPtr<UE::Dataflow::FContext>();
+							UE::Dataflow::FContext EmptyContext;
+							UE::Dataflow::FContext& ExecuteContext = Context.IsValid() ? *Context : EmptyContext;
 
-							// Execute function
-							UE::Dataflow::FContextThreaded EmptyContext;
-							FunctionProperty->Execute(Context.IsValid() ? *Context : EmptyContext);
-
-							// Triggers node invalidation
-							ChildProperty->NotifyFinishedChangingProperties();
+							if (UDataflowEdNode* const EdNode = Private::GetOwningNode(DataflowGraphEditorPtr, *ChildProperty, FunctionProperty))
+							{
+								// Execute function as one undoable change, the node invalidates once the notification has run
+								FDataflowEditorCommands::ExecuteFunctionProperty(*EdNode, *CastFieldChecked<FStructProperty>(ChildProperty->GetProperty()), ExecuteContext, [&ChildProperty] { ChildProperty->NotifyFinishedChangingProperties(); });
+							}
+							else
+							{
+								// No selected node owns this panel
+								FunctionProperty->Execute(ExecuteContext);
+								ChildProperty->NotifyFinishedChangingProperties();
+							}
 
 							// Rebuild the details panel so EditConditionHides buttons gated on properties this function changed re-evaluate their visibility
 							if (PropertyUtilities)

@@ -1,6 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "ViewModels/Stack/NiagaraStackEventScriptItemGroup.h"
+
+#include "NiagaraTrace.h"
+#include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "NiagaraEmitter.h"
 #include "ViewModels/Stack/NiagaraStackObject.h"
 #include "ViewModels/Stack/NiagaraStackModuleItem.h"
@@ -38,6 +42,8 @@ void UNiagaraStackEventWrapper::PostEditChangeProperty(FPropertyChangedEvent& Pr
 
 void UNiagaraStackEventHandlerPropertiesItem::Initialize(FRequiredEntryData InRequiredEntryData, FGuid InEventScriptUsageId)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(UNiagaraStackEventHandlerPropertiesItem::Initialize, NiagaraChannel);
+
 	FString EventStackEditorDataKey = FString::Printf(TEXT("Event-%s-Properties"), *InEventScriptUsageId.ToString(EGuidFormats::DigitsWithHyphens));
 	Super::Initialize(InRequiredEntryData, EventStackEditorDataKey);
 
@@ -49,6 +55,8 @@ void UNiagaraStackEventHandlerPropertiesItem::Initialize(FRequiredEntryData InRe
 
 void UNiagaraStackEventHandlerPropertiesItem::FinalizeInternal()
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(UNiagaraStackEventHandlerPropertiesItem::FinalizeInternal, NiagaraChannel);
+
 	if (EmitterWeakPtr.IsValid())
 	{
 		EmitterWeakPtr.Emitter->OnPropertiesChanged().RemoveAll(this);
@@ -109,6 +117,8 @@ void UNiagaraStackEventHandlerPropertiesItem::ResetToBase()
 
 void UNiagaraStackEventHandlerPropertiesItem::RefreshChildrenInternal(const TArray<UNiagaraStackEntry*>& CurrentChildren, TArray<UNiagaraStackEntry*>& NewChildren, TArray<FStackIssue>& NewIssues)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(UNiagaraStackEventHandlerPropertiesItem::RefreshChildrenInternal, NiagaraChannel);
+
 	if (EmitterObject == nullptr && EmitterWeakPtr.GetEmitterData())
 	{
 		EventWrapper = NewObject<UNiagaraStackEventWrapper>(this, NAME_None, RF_Transactional);
@@ -259,6 +269,8 @@ void UNiagaraStackEventScriptItemGroup::Initialize(
 	FGuid InScriptUsageId,
 	FGuid InEventSourceEmitterId)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(UNiagaraStackEventScriptItemGroup::Initialize, NiagaraChannel);
+
 	EventSourceEmitterId = InEventSourceEmitterId;
 	FText ToolTip = LOCTEXT("EventGroupTooltip", "Determines how this Emitter responds to incoming events. There can be more than one event handler stage per Emitter.");
 	FText TempDisplayName = FText::Format(LOCTEXT("TempDisplayNameFormat", "Event Handler - {0}"), FText::FromString(InScriptUsageId.ToString(EGuidFormats::DigitsWithHyphens)));
@@ -267,6 +279,8 @@ void UNiagaraStackEventScriptItemGroup::Initialize(
 
 void UNiagaraStackEventScriptItemGroup::RefreshChildrenInternal(const TArray<UNiagaraStackEntry*>& CurrentChildren, TArray<UNiagaraStackEntry*>& NewChildren, TArray<FStackIssue>& NewIssues)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(UNiagaraStackEventScriptItemGroup::RefreshChildrenInternal, NiagaraChannel);
+
 	bHasBaseEventHandlerCache.Reset();
 
 	FVersionedNiagaraEmitterData* EmitterData = GetEmitterViewModel()->GetEmitter().GetEmitterData();

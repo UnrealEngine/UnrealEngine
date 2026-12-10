@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Common.ush"
 #include "ComputeShaderUtils.ush"
@@ -12,6 +13,10 @@
 #define STRUCTURED_ELEMENT_SIZE_UINT2 (1)
 #define STRUCTURED_ELEMENT_SIZE_UINT4 (2)
 #define STRUCTURED_ELEMENT_SIZE_UINT8 (3)
+#define STRUCTURED_ELEMENT_SIZE_UINT12 (4)
+#define STRUCTURED_ELEMENT_SIZE_UINT16 (5)
+#define STRUCTURED_ELEMENT_SIZE_UINT20 (6)
+#define STRUCTURED_ELEMENT_SIZE_UINT24 (7)
 
 uint Value;
 uint Size;
@@ -31,6 +36,94 @@ struct FUint8
 	uint Value7;
 };
 
+struct FUint12
+{
+	uint Value0;
+	uint Value1;
+	uint Value2;
+	uint Value3;
+	uint Value4;
+	uint Value5;
+	uint Value6;
+	uint Value7;
+	uint Value8;
+	uint Value9;
+	uint Value10;
+	uint Value11;
+};
+
+struct FUint16
+{
+	uint Value0;
+	uint Value1;
+	uint Value2;
+	uint Value3;
+	uint Value4;
+	uint Value5;
+	uint Value6;
+	uint Value7;
+	uint Value8;
+	uint Value9;
+	uint Value10;
+	uint Value11;
+	uint Value12;
+	uint Value13;
+	uint Value14;
+	uint Value15;
+};
+
+struct FUint20
+{
+	uint Value0;
+	uint Value1;
+	uint Value2;
+	uint Value3;
+	uint Value4;
+	uint Value5;
+	uint Value6;
+	uint Value7;
+	uint Value8;
+	uint Value9;
+	uint Value10;
+	uint Value11;
+	uint Value12;
+	uint Value13;
+	uint Value14;
+	uint Value15;
+	uint Value16;
+	uint Value17;
+	uint Value18;
+	uint Value19;
+};
+
+struct FUint24
+{
+	uint Value0;
+	uint Value1;
+	uint Value2;
+	uint Value3;
+	uint Value4;
+	uint Value5;
+	uint Value6;
+	uint Value7;
+	uint Value8;
+	uint Value9;
+	uint Value10;
+	uint Value11;
+	uint Value12;
+	uint Value13;
+	uint Value14;
+	uint Value15;
+	uint Value16;
+	uint Value17;
+	uint Value18;
+	uint Value19;
+	uint Value20;
+	uint Value21;
+	uint Value22;
+	uint Value23;
+};
+
 #if STRUCTURED_ELEMENT_SIZE_UINT1 == STRUCTURED_ELEMENT_SIZE
 	#define STRUCTURED_BUFFER_ACCESS(BufferName, Index) BufferName##1x[(Index)]
 	#define STRUCTURED_VALUE Value
@@ -48,6 +141,38 @@ struct FUint8
 		return Uint8Value;
 	}
 	#define STRUCTURED_VALUE MakeUint8(Value)
+#elif STRUCTURED_ELEMENT_SIZE_UINT12 == STRUCTURED_ELEMENT_SIZE
+	#define STRUCTURED_BUFFER_ACCESS(BufferName, Index) BufferName##12x[(Index)]
+	FUint12 MakeUint12(uint InValue)
+	{
+		const FUint12 Uint12Value = { InValue, InValue, InValue, InValue, InValue, InValue, InValue, InValue, InValue, InValue, InValue, InValue };
+		return Uint12Value;
+	}
+	#define STRUCTURED_VALUE MakeUint12(Value)
+#elif STRUCTURED_ELEMENT_SIZE_UINT16 == STRUCTURED_ELEMENT_SIZE
+	#define STRUCTURED_BUFFER_ACCESS(BufferName, Index) BufferName##16x[(Index)]
+	FUint16 MakeUint16(uint InValue)
+	{
+		const FUint16 Uint16Value = { InValue, InValue, InValue, InValue, InValue, InValue, InValue, InValue, InValue, InValue, InValue, InValue, InValue, InValue, InValue, InValue };
+		return Uint16Value;
+	}
+	#define STRUCTURED_VALUE MakeUint16(Value)
+#elif STRUCTURED_ELEMENT_SIZE_UINT20 == STRUCTURED_ELEMENT_SIZE
+	#define STRUCTURED_BUFFER_ACCESS(BufferName, Index) BufferName##20x[(Index)]
+	FUint20 MakeUint20(uint InValue)
+	{
+		const FUint20 Uint20Value = { InValue, InValue, InValue, InValue, InValue, InValue, InValue, InValue, InValue, InValue, InValue, InValue, InValue, InValue, InValue, InValue, InValue, InValue, InValue, InValue };
+		return Uint20Value;
+	}
+	#define STRUCTURED_VALUE MakeUint20(Value)
+#elif STRUCTURED_ELEMENT_SIZE_UINT24 == STRUCTURED_ELEMENT_SIZE
+	#define STRUCTURED_BUFFER_ACCESS(BufferName, Index) BufferName##24x[(Index)]
+	FUint24 MakeUint24(uint InValue)
+	{
+		const FUint24 Uint24Value = { InValue, InValue, InValue, InValue, InValue, InValue, InValue, InValue, InValue, InValue, InValue, InValue, InValue, InValue, InValue, InValue, InValue, InValue, InValue, InValue, InValue, InValue, InValue, InValue };
+		return Uint24Value;
+	}
+	#define STRUCTURED_VALUE MakeUint24(Value)
 #endif
 
 #if RESOURCE_TYPE == RESOURCE_TYPE_FLOAT4_BUFFER
@@ -63,16 +188,28 @@ struct FUint8
 	StructuredBuffer<uint2>		UploadStructuredBuffer2x;
 	StructuredBuffer<uint4>		UploadStructuredBuffer4x;
 	StructuredBuffer<FUint8>		UploadStructuredBuffer8x;
+	StructuredBuffer<FUint12>		UploadStructuredBuffer12x;
+	StructuredBuffer<FUint16>		UploadStructuredBuffer16x;
+	StructuredBuffer<FUint20>		UploadStructuredBuffer20x;
+	StructuredBuffer<FUint24>		UploadStructuredBuffer24x;
 
 	StructuredBuffer<uint>		SrcStructuredBuffer1x;
 	StructuredBuffer<uint2>		SrcStructuredBuffer2x;
 	StructuredBuffer<uint4>		SrcStructuredBuffer4x;
 	StructuredBuffer<FUint8>		SrcStructuredBuffer8x;
+	StructuredBuffer<FUint12>		SrcStructuredBuffer12x;
+	StructuredBuffer<FUint16>		SrcStructuredBuffer16x;
+	StructuredBuffer<FUint20>		SrcStructuredBuffer20x;
+	StructuredBuffer<FUint24>		SrcStructuredBuffer24x;
 
 	RWStructuredBuffer<uint>	DstStructuredBuffer1x;
 	RWStructuredBuffer<uint2>	DstStructuredBuffer2x;
 	RWStructuredBuffer<uint4>	DstStructuredBuffer4x;
 	RWStructuredBuffer<FUint8>	DstStructuredBuffer8x;
+	RWStructuredBuffer<FUint12>	DstStructuredBuffer12x;
+	RWStructuredBuffer<FUint16>	DstStructuredBuffer16x;
+	RWStructuredBuffer<FUint20>	DstStructuredBuffer20x;
+	RWStructuredBuffer<FUint24>	DstStructuredBuffer24x;
 	
 #elif RESOURCE_TYPE == RESOURCE_TYPE_UINT_BUFFER || RESOURCE_TYPE == RESOURCE_TYPE_UINT4_ALIGNED_BUFFER
 	ByteAddressBuffer				ScatterByteAddressBuffer;

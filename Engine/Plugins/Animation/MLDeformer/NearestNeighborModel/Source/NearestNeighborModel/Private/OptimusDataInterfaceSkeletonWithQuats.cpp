@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "OptimusDataInterfaceSkeletonWithQuats.h"
 
@@ -107,7 +108,7 @@ TCHAR const* UOptimusSkeletonWithQuatsDataInterface::GetShaderVirtualPath() cons
 
 void UOptimusSkeletonWithQuatsDataInterface::GetShaderHash(FString& InOutKey) const
 {
-	GetShaderFileHash(TemplateFilePath, EShaderPlatform::SP_PCD3D_SM5).AppendString(InOutKey);
+	GetShaderFileHashPlatformInvariant(TemplateFilePath).AppendString(InOutKey);
 }
 
 void UOptimusSkeletonWithQuatsDataInterface::GetHLSL(FString& OutHLSL, FString const& InDataInterfaceName) const
@@ -142,7 +143,6 @@ FOptimusSkeletonWithQuatsDataProviderProxy::FOptimusSkeletonWithQuatsDataProvide
 		SceneInterface = SkinnedMeshComponent->GetScene();
 		ComponentId = SkinnedMeshComponent->GetPrimitiveSceneId();
 	}
-	BoneRevisionNumber = SkinnedMeshComponent != nullptr ? SkinnedMeshComponent->GetBoneTransformRevisionNumber() : 0;
 }
 
 bool FOptimusSkeletonWithQuatsDataProviderProxy::IsValid(FValidationData const& InValidationData) const

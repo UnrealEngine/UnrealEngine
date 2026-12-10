@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -9,8 +10,8 @@
 #include "Delegates/DelegateCombinations.h"
 #include "DMObjectMaterialProperty.h"
 #include "Misc/Optional.h"
-#include "UI/Utils/DMEditorSelectionContext.h"
-#include "UI/Utils/DMWidgetSlot.h"
+#include "DynamicMaterialEditor/Private/UI/Utils/DMEditorSelectionContext.h"
+#include "DynamicMaterialEditor/Private/UI/Utils/DMWidgetSlot.h"
 #include "UObject/StrongObjectPtr.h"
 
 class FDMKeyTracker;
@@ -74,10 +75,10 @@ public:
 
 	void Construct(const FArguments& InArgs, const TSharedRef<SDMMaterialDesigner>& InDesignerWidget);
 
-	TSharedPtr<SDMMaterialDesigner> GetDesignerWidget() const;
+	DLLEXPORT TSharedPtr<SDMMaterialDesigner> GetDesignerWidget() const;
 
 	/** Material Model / Actor */
-	UDynamicMaterialModelBase* GetOriginalMaterialModelBase() const;
+	DLLEXPORT UDynamicMaterialModelBase* GetOriginalMaterialModelBase() const;
 
 	UDynamicMaterialModelBase* GetPreviewMaterialModelBase() const;
 

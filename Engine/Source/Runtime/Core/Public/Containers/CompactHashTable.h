@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -140,7 +141,7 @@ namespace UE::Core::CompactHashTable
 			}
 			checkSlow(ElementIndex < NextIndexCount);
 		}
-		return INDEX_NONE;
+		return uint32(INDEX_NONE);
 	}
 	
 	/* Insert new element into the hash table */
@@ -343,7 +344,7 @@ public:
 		#define UE_COMPACTHASHTABLE_EXECUTEBYTYPE(Type) return UE::Core::CompactHashTable::GetFirst(Key, (const Type*)HashData, HashCount)
 		UE_COMPACTHASHTABLE_CALLBYTYPE(NextIndexCount);
 		#undef UE_COMPACTHASHTABLE_EXECUTEBYTYPE
-		return INDEX_NONE;
+		return uint32(INDEX_NONE);
 	}
 
 	// Advanced used for manual inspection of the hash data
@@ -352,7 +353,7 @@ public:
 		#define UE_COMPACTHASHTABLE_EXECUTEBYTYPE(Type) return UE::Core::CompactHashTable::GetFirstByIndex(HashIndex, (const Type*)HashData, HashCount)
 		UE_COMPACTHASHTABLE_CALLBYTYPE(NextIndexCount);
 		#undef UE_COMPACTHASHTABLE_EXECUTEBYTYPE
-		return INDEX_NONE;
+		return uint32(INDEX_NONE);
 	}
 
 	[[nodiscard]] inline uint32 GetNext(uint32 Index, uint32 CurrentCount) const
@@ -362,7 +363,7 @@ public:
 		#define UE_COMPACTHASHTABLE_EXECUTEBYTYPE(Type) return UE::Core::CompactHashTable::GetNext(Index, (const Type*)NextIndexData, CurrentCount)
 		UE_COMPACTHASHTABLE_CALLBYTYPE(NextIndexCount);
 		#undef UE_COMPACTHASHTABLE_EXECUTEBYTYPE
-		return INDEX_NONE;
+		return uint32(INDEX_NONE);
 	}
 
 	template<typename PredicateType>
@@ -372,7 +373,7 @@ public:
 		#define UE_COMPACTHASHTABLE_EXECUTEBYTYPE(Type) return UE::Core::CompactHashTable::Find(Key, (const Type*)HashData, HashCount, (const Type*)NextIndexData, CurrentCount, Predicate)
 		UE_COMPACTHASHTABLE_CALLBYTYPE(NextIndexCount);
 		#undef UE_COMPACTHASHTABLE_EXECUTEBYTYPE
-		return INDEX_NONE;
+		return uint32(INDEX_NONE);
 	}
 
 	#if UE_ENABLE_COMPACTHASHTABLE_KEYSTORAGE
@@ -384,7 +385,7 @@ public:
 		#define UE_COMPACTHASHTABLE_EXECUTEBYTYPE(Type) return ((const Type*)KeyStorage)[Index];
 		UE_COMPACTHASHTABLE_CALLBYTYPE(NextIndexCount);
 		#undef UE_COMPACTHASHTABLE_EXECUTEBYTYPE
-		return INDEX_NONE;
+		return uint32(INDEX_NONE);
 	}
 	#endif
 
@@ -440,7 +441,7 @@ public:
 		#endif
 		UE_COMPACTHASHTABLE_CALLBYTYPE(NextIndexCount);
 		#undef UE_COMPACTHASHTABLE_EXECUTEBYTYPE
-		return INDEX_NONE;
+		return uint32(INDEX_NONE);
 	}
 
 	UE_FORCEINLINE_HINT uint32 RemoveStable(uint32 Index, uint32 Key) const
@@ -453,7 +454,7 @@ public:
 		#endif
 		UE_COMPACTHASHTABLE_CALLBYTYPE(NextIndexCount);
 		#undef UE_COMPACTHASHTABLE_EXECUTEBYTYPE
-		return INDEX_NONE;
+		return uint32(INDEX_NONE);
 	}
 
 	UE_FORCEINLINE_HINT void RemoveHashElement(uint32 Key) const

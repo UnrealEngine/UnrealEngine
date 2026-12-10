@@ -1,11 +1,16 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Materials/MaterialExpressionLandscapeLayerWeight.h"
+
 #include "Engine/Engine.h"
 #include "Engine/Texture.h"
 #include "EngineGlobals.h"
 #include "MaterialCompiler.h"
 #include "Materials/Material.h"
+#include "Materials/MaterialAggregate.h"
+#include "Materials/MIR/MIREmitter.h"
+#include "Materials/MIR/MIRTypes.h"
 #include "LandscapeUtilsPrivate.h"
 #include "Materials/MaterialAttributeDefinitionMap.h"
 
@@ -105,6 +110,93 @@ int32 UMaterialExpressionLandscapeLayerWeight::Compile(class FMaterialCompiler* 
 	}
 
 	return ReturnCode;
+}
+
+namespace UE::Landscape::Private {
+
+MIR::FValueRef MulAdd(MIR::FEmitter& Em, const MIR::FType& InCommonType, const MIR::FValueRef& InBaseRef, const MIR::FValueRef& InLayerRef, const MIR::FValueRef& InWeightRef)
+{
+	if (InCommonType.IsAnyFloat())
+	{
+		return Em.Add(InBaseRef, Em.Multiply(InLayerRef, InWeightRef));
+	}
+	else if (InCommonType.IsInteger())
+	{
+		// "Blend" integer values by selecting A or B based on whether weight is less than 0.5.
+		return Em.Select(Em.LessThan(InWeightRef, Em.ConstantFloat(0.5f)), InBaseRef, InLayerRef);
+	}
+	else if (InCommonType.AsAggregate())
+	{
+		// Arguments are aggregates, so recursively blend each attribute pair.
+		const UMaterialAggregate* MaterialAggregate = InCommonType.AsAggregate();
+		MIR::TTemporaryArray<MIR::FValueRef> AttributeValues{ MaterialAggregate->Attributes.Num() };
+
+		for (int32 MaterialAggegateIndex = 0; MaterialAggegateIndex < MaterialAggregate->Attributes.Num(); ++MaterialAggegateIndex)
+		{
+			AttributeValues[MaterialAggegateIndex] = MulAdd(
+				Em, 
+				MIR::FType::FromMaterialValueType(MaterialAggregate->Attributes[MaterialAggegateIndex].ToMaterialValueType()),
+				/*InBaseRef = */Em.Subscript(InBaseRef, MaterialAggegateIndex), 
+				/*InLayerRef = */Em.Subscript(InLayerRef, MaterialAggegateIndex), 
+				InWeightRef);
+		}
+
+		return Em.Aggregate(MaterialAggregate, {}, AttributeValues);
+	}
+	else if (InCommonType.IsSubstrateData())
+	{
+		// Ignore this attribute for now. FrontMaterial should be removed from MaterialAttributes. @massimo.tristano, @charles.derousiers, @sebastien.hillaire
+		return Em.SubstrateDefaultSlab();
+	}	
+	else
+	{
+		Em.Errorf(TEXT("Cannot blend values of type '%s'."), *InCommonType.GetSpelling());
+		return Em.Poison();
+	}
+}
+
+} // namespace UE::Landscape::Private
+
+void UMaterialExpressionLandscapeLayerWeight::Build(MIR::FEmitter& Em)
+{
+	using namespace UE::Landscape::Private;
+
+	const bool bTextureArrayEnabled = UE::Landscape::Private::UseWeightmapTextureArray(Em.GetShaderPlatform());
+	MIR::FValueRef BaseRef = Em.InputDefaultFloat3(&Base, FVector3f(ConstBase));
+
+	const MIR::FValueRef DefaultWeightRef = Em.ConstantFloat(PreviewWeight);
+	const MIR::FValueRef WeightRef = UE::Landscape::Private::BuildStaticTerrainLayerWeight(Em, ParameterName, DefaultWeightRef, bTextureArrayEnabled);
+
+	MIR::FValueRef ReturnRef;
+	if (WeightRef.IsValid())
+	{
+		MIR::FValueRef LayerRef = Em.Input(&Layer);
+
+		// Try to find the common type between the blended inputs
+		MIR::FType CommonType = Em.GetCommonType(LayerRef->Type, BaseRef->Type);
+
+		UE_MIR_CHECKPOINT(Em);
+
+		// Cast to common type.
+		BaseRef = Em.Cast(BaseRef, CommonType);
+		LayerRef = Em.Cast(LayerRef, CommonType);
+
+		ReturnRef = MulAdd(Em, CommonType, BaseRef, LayerRef, WeightRef);
+	}
+	else
+	{
+		ReturnRef = BaseRef;
+	}
+
+	// TODO [jonathan.bard] : that should be taken care of above already, remove : 
+	if (ReturnRef.IsValid() && // If we've already failed for some other reason don't bother with this check. It could have been the reentrant check causing this to loop infinitely!
+		Layer.Expression != nullptr && Base.Expression != nullptr &&
+		Layer.Expression->IsResultMaterialAttributes(Layer.OutputIndex) != Base.Expression->IsResultMaterialAttributes(Base.OutputIndex))
+	{
+		Em.Error(TEXT("Cannot mix MaterialAttributes and non MaterialAttributes nodes"));
+	}
+
+	Em.Output(0, ReturnRef);
 }
 #endif // WITH_EDITOR
 

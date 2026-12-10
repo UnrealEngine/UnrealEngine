@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Mac/MacTextInputMethodSystem.h"
 #include "Apple/ScopeAutoreleasePool.h"
@@ -262,6 +263,12 @@ bool FMacTextInputMethodSystem::IsActiveContext(const TSharedRef<ITextInputMetho
 			}
 		}
 	}
+	return false;
+}
+
+bool FMacTextInputMethodSystem::HasActiveContext() const
+{
+	// TODO: Implement. It's called from CanAutoSave every frame, so the implementation will need to be performant.
 	return false;
 }
 // ITextInputMethodSystem Interface End

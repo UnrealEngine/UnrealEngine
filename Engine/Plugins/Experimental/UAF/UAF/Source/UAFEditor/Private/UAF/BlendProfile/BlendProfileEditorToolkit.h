@@ -1,8 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Templates/NonNullPointer.h"
 #include "UAF/BlendProfile/UAFBlendProfile.h"
 #include "Toolkits/AssetEditorToolkit.h"
 
@@ -14,7 +16,7 @@ namespace UE::UAF
 class FBlendProfileEditorToolkit : public FAssetEditorToolkit
 {
 public:
-	void InitEditor(const TArray<UObject*>& InObjects);
+	void InitEditor(TNonNullPtr<UUAFBlendProfile> InBlendProfile);
 
 	// Begin FAssetEditorToolkit
 	void OnClose() override;

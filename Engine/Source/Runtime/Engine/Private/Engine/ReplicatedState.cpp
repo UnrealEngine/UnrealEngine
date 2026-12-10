@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Engine/ReplicatedState.h"
 #include "Engine/World.h"
@@ -30,6 +31,7 @@ FRepMovement::FRepMovement()
 	, bSimulatedPhysicSleep(false)
 	, bRepPhysics(false)
 	, bRepAcceleration(false)
+	, TeleportSeq(0)
 	, ServerFrame(0)
 	, LocationQuantizationLevel(EVectorQuantization::RoundWholeNumber)
 	, VelocityQuantizationLevel(EVectorQuantization::RoundWholeNumber)
@@ -115,6 +117,14 @@ bool FRepMovement::NetSerialize(FArchive& Ar, class UPackageMap* Map, bool& bOut
 		bOutSuccess &= SerializeQuantizedVector(Ar, AngularVelocity, VelocityQuantizationLevel);
 	}
 #endif
+
+	// Teleport sequence (3 bits, gated on bRepPhysics)
+	if (bRepPhysics)
+	{
+		uint8 TeleportSeqBits = TeleportSeq & 0x07; // 3bit-mask
+		Ar.SerializeBits(&TeleportSeqBits, 3);
+		TeleportSeq = TeleportSeqBits;
+	}
 
 	if (bRepServerFrame)
 	{

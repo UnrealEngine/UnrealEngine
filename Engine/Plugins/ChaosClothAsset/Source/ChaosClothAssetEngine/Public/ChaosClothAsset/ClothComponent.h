@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -361,6 +362,10 @@ protected:
 	UE_API virtual void OnAttachmentChanged() override;
 	UE_API virtual bool IsVisible() const override;
 	//~ End USceneComponent Interface
+
+	//~ Begin UPrimitiveComponent Interface
+	UE_API virtual void CollectPSOPrecacheData(const FPSOPrecacheParams& BasePrecachePSOParams, FMaterialInterfacePSOPrecacheParamsList& OutParams) override;
+	//~ End UPrimitiveComponent Interface
 
 	//~ Begin USkinnedMeshComponent Interface
 	UE_API virtual void RefreshBoneTransforms(FActorComponentTickFunction* TickFunction = nullptr) override;

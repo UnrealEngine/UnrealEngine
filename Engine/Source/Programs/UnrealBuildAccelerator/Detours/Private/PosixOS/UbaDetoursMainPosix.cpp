@@ -1,25 +1,22 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
+#include "UbaWatchDogPosix.h"
 #include "UbaBinaryReaderWriter.h"
 #include "UbaDefinitions.h"
 #include "UbaDetoursShared.h"
 #include "UbaEvent.h"
 #include "UbaProcessStats.h"
 #include "UbaFileMapping.h"
+#include <unistd.h>
 
-namespace uba { extern bool g_parentInNonInitNs; }
+namespace uba { extern bool g_parentInNonInitNs; extern bool g_readIntermediateFilesCompressed; extern bool g_storeIntermediateFilesCompressed; extern bool g_filesCouldBeCompressed; }
 
 #include <dlfcn.h>
 #if PLATFORM_LINUX
-#include <sys/prctl.h>
 #include <sys/syscall.h>
 #include <signal.h>
 #include "UbaLinuxRawSyscall.h"
-#endif
-#if PLATFORM_MAC
-#include <pthread.h>
-#include <sys/event.h>
-#include <unistd.h>
 #endif
 #if UBA_USE_NATIVE_MAC_SEMAPHORES
 #include <mach/mach.h>
@@ -34,6 +31,8 @@ namespace uba
 	SharedEvent* g_readEvent;
 	SharedEvent* g_writeEvent;
 	u8* g_messageMappingMem;
+	int g_comFd = -1;
+	u64 g_comMappingHandle = 0;
 	extern bool g_isCancelled;
 
 	void PreInit(const char* logFile, bool fromExec);
@@ -55,35 +54,9 @@ static void __attribute__((constructor(102))) PreInitCtor()
 		RawSyscallDirect(SYS_rt_sigprocmask, SIG_SETMASK, (long)&emptyset, 0, 8);
 	}
 
-	prctl(PR_SET_PDEATHSIG, SIGHUP, 0, 0, 0); // Catchable so child runs UBA's exit handshake; UbaNinja's reaper handles the orphan case.
+	// Set parent-death handling after reading the session owner below.
 	#elif PLATFORM_MAC
-	// macOS has no PR_SET_PDEATHSIG equivalent — kqueue NOTE_EXIT on getppid() then _exit so a killed UbaHost cleans up the spawned compile tree instead of orphaning to launchd.
-	{
-		int kq = kqueue();
-		if (kq != -1)
-		{
-			struct kevent ke;
-			EV_SET(&ke, getppid(), EVFILT_PROC, EV_ADD | EV_ONESHOT, NOTE_EXIT, 0, NULL);
-			if (kevent(kq, &ke, 1, NULL, 0, NULL) == 0)
-			{
-				pthread_t t;
-				if (pthread_create(&t, NULL, [](void* arg) -> void*
-					{
-						int kqLocal = (int)(intptr_t)arg;
-						struct kevent ev;
-						kevent(kqLocal, NULL, 0, &ev, 1, NULL);
-						close(kqLocal);
-						_exit(1340);
-						return NULL;
-					}, (void*)(intptr_t)kq) == 0)
-					pthread_detach(t);
-				else
-					close(kq);
-			}
-			else
-				close(kq);
-		}
-	}
+	WatchParentExit();
 	#endif
 
 	InitSharedVariables();
@@ -115,17 +88,35 @@ static void __attribute__((constructor(102))) PreInitCtor()
 	u32 comIdOffset = strtoul(plusIndex + 1, nullptr, 10);
 	unsetenv("UBA_COMID");
 
-	u8* rptr = FileMapping_MapFromHost(FileMappingHandle::FromU64(comIdUid), CommunicationMemSize, comIdOffset, true, TC("ComHandle"));
+	FileMappingHandle comHandle = FileMapping_DuplicateFromHost(FileMappingHandle::FromU64(comIdUid), TC("ComHandle"));
+	g_comFd = comHandle.shmFd;
+	g_comMappingHandle = comIdUid;
+	u8* rptr = g_comFd == -1 ? nullptr : FileMapping_MapFromFd(g_comFd, CommunicationMemSize, comIdOffset, true, TC("ComHandle"));
 	if (!rptr)
 	{
 		u32 err = GetLastError();
+		if (g_comFd != -1)
+		{
+			close(g_comFd);
+			g_comFd = -1;
+		}
+		g_comMappingHandle = 0;
 		const char* hint = "";
 		if (IsMemfdHandle(FileMappingHandle::FromU64(comIdUid)) && err == 1) // EPERM
-			hint = " - pidfd_getfd blocked (container seccomp?); give the container CAP_SYS_PTRACE or run the host with UBA_FILE_MAPPING_MEMFD=0";
+			hint = " - memfd fetch denied by host fd socket (uid mismatch or not a memfd); run the host with UBA_FILE_MAPPING_MEMFD=0 to use shm/disk backing";
+		else if (IsMemfdHandle(FileMappingHandle::FromU64(comIdUid)) && err == 111) // ECONNREFUSED
+			hint = " - host fd socket unreachable (host died, or different network namespace?)";
 		else if (err == 2) // ENOENT
 			hint = " - shm file missing; host and this process disagree on UBA_FILE_MAPPING_DIR/UBA_FILE_MAPPING_MEMFD";
 		fprintf(stderr, "UbaDetours[%d]: Failed to attach comm mapping uid=%llu (err %u)%s\n", getpid(), comIdUid, err, hint);
+		#if PLATFORM_LINUX
+		// Never continue an instrumented command untracked, especially after
+		// a virtualized chroot. An attach failure must fail the build action.
+		RawSyscallDirect(SYS_exit_group, 126, 0, 0);
+		__builtin_trap();
+		#else
 		return;
+		#endif
 	}
 
 	g_messageMappingMem = rptr;
@@ -205,15 +196,24 @@ static void __attribute__((constructor(102))) PreInitCtor()
 
 	const char* sessionPidStr = getenv("UBA_SESSION_PROCESS");
 	UBA_ASSERT(sessionPidStr);
-	g_sessionPid = atoi(sessionPidStr);
+	g_sessionPid = sessionPidStr ? atoi(sessionPidStr) : 0;
+	#if PLATFORM_LINUX
+	WatchSessionParent(g_sessionPid);
+	#endif
 
-	g_rulesIndex = strtoul(getenv("UBA_RULES"), nullptr, 10);
+	const char* rulesStr = getenv("UBA_RULES");
+	g_rulesIndex = rulesStr ? strtoul(rulesStr, nullptr, 10) : 0;
 	g_rules = GetApplicationRules()[g_rulesIndex].rules;
 	unsetenv("UBA_RULES");
 
+	g_readIntermediateFilesCompressed = getenv("UBA_READ_COMPRESSED") != nullptr;
+	g_storeIntermediateFilesCompressed = getenv("UBA_STORE_COMPRESSED") != nullptr;
+	g_filesCouldBeCompressed = g_readIntermediateFilesCompressed && g_rules->CanDependOnCompressedFiles();
+
 	const char* realCwd = getenv("UBA_CWD");
 	UBA_ASSERT(realCwd);
-	chdir(realCwd);
+	if (realCwd)
+		chdir(realCwd);
 	unsetenv("UBA_CWD");
 
 	g_stats.attach.time += GetTime() - startTime;
@@ -310,6 +310,12 @@ void CloseCom()
 	g_writeEvent = nullptr;
 	g_messageMappingMem = nullptr;
 	munmap(mem, CommunicationMemSize);
+	if (g_comFd != -1)
+	{
+		close(g_comFd);
+		g_comFd = -1;
+	}
+	g_comMappingHandle = 0;
 }
 
 static void __attribute__((destructor(102))) InitDtor()

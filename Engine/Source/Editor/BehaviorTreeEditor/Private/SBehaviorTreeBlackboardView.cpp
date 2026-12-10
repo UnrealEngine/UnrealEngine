@@ -1,11 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "SBehaviorTreeBlackboardView.h"
 
 #include "BehaviorTreeEditorDelegates.h"
-#include "AssetRegistry/AssetData.h"
-#include "AssetRegistry/AssetRegistryModule.h"
-#include "AssetRegistry/IAssetRegistry.h"
+#include "BehaviorTreeEditorUtils.h"
 #include "BehaviorTree/BehaviorTreeTypes.h"
 #include "BehaviorTree/Blackboard/BlackboardKeyType.h"
 #include "BehaviorTree/BlackboardAssetProvider.h"
@@ -26,9 +25,7 @@
 #include "Logging/LogMacros.h"
 #include "Math/Color.h"
 #include "Misc/AssertionMacros.h"
-#include "Misc/AssetRegistryInterface.h"
 #include "Misc/Attribute.h"
-#include "Misc/ScopedSlowTask.h"
 #include "Modules/ModuleManager.h"
 #include "SBehaviorTreeBlackboardEditor.h"
 #include "SGraphActionMenu.h"
@@ -46,8 +43,6 @@
 #include "UObject/ObjectPtr.h"
 #include "UObject/Package.h"
 #include "UObject/UObjectGlobals.h"
-#include "UObject/UObjectHash.h"
-#include "UObject/UObjectIterator.h"
 #include "UObject/UnrealType.h"
 #include "Widgets/Layout/SBorder.h"
 #include "Widgets/SBoxPanel.h"
@@ -235,7 +230,7 @@ private:
 					// Preload behavior trees before we transact otherwise they will add objects to 
 					// the transaction buffer whether we change them or not.
 					// Blueprint regeneration does this in UEdGraphNode::CreatePin.
-					LoadReferencerBehaviorTrees(*(BlackboardData), ExternalBTAssetsWithKeyReferences);
+					ExternalBTAssetsWithKeyReferences = UE::BehaviorTreeEditor::LoadBlackboardReferencers({ BlackboardData }, /*bShowProgress*/ true);
 				}
 
 				const FScopedTransaction Transaction(LOCTEXT("BlackboardEntryRenameTransaction", "Rename Blackboard Entry"));
@@ -259,7 +254,7 @@ private:
 
 				if (!BlackboardEntryAction->bIsNew)
 				{
-					UpdateExternalBlackboardKeyReferences(OldName, NewName, ExternalBTAssetsWithKeyReferences);
+					UE::BehaviorTreeEditor::RenameBlackboardKeyReferences(OldName, NewName, ExternalBTAssetsWithKeyReferences);
 				}
 
 				FPropertyChangedEvent PropertyChangedEvent(NameProperty, EPropertyChangeType::ValueSet);
@@ -269,85 +264,6 @@ private:
 		}
 
 		BlackboardEntryAction->bIsNew = false;
-	}
-
-	void GetBlackboardOwnerClasses(TArray<const UClass*>& BlackboardOwnerClasses)
-	{
-		for (TObjectIterator<UClass> ClassIt; ClassIt; ++ClassIt)
-		{
-			class UClass* Class = *ClassIt;
-			if (Class->ImplementsInterface(UBlackboardAssetProvider::StaticClass()))
-			{
-				BlackboardOwnerClasses.Add(Class);
-			}
-		}
-	}
-
-	void LoadReferencerBehaviorTrees(const UBlackboardData& InBlackboardData, TArray<UObject*>& OutExternalBTAssetsWithKeyReferences)
-	{
-		// Get classes and derived classes which implement UBlackboardAssetProvider.
-		TArray<const UClass*> BlackboardOwnerClasses;
-		GetBlackboardOwnerClasses(BlackboardOwnerClasses);
-
-		IAssetRegistry& AssetRegistry = FModuleManager::LoadModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry")).Get();
-
-		TArray<FName> ReferencerPackages;
-		AssetRegistry.GetReferencers(InBlackboardData.GetOutermost()->GetFName(), ReferencerPackages, UE::AssetRegistry::EDependencyCategory::Package, UE::AssetRegistry::EDependencyQuery::Hard);
-
-		if (ReferencerPackages.Num())
-		{
-			FScopedSlowTask SlowTask((float)ReferencerPackages.Num(), LOCTEXT("UpdatingBehaviorTrees", "Updating behavior trees"));
-			SlowTask.MakeDialog();
-
-			for (const FName& ReferencerPackage : ReferencerPackages)
-			{
-				TArray<FAssetData> Assets;
-				AssetRegistry.GetAssetsByPackageName(ReferencerPackage, Assets);
-
-				for (const FAssetData& Asset : Assets)
-				{
-					if (BlackboardOwnerClasses.Find(Asset.GetClass()) != INDEX_NONE)
-					{
-						SlowTask.EnterProgressFrame(1.0f, FText::Format(LOCTEXT("CheckingBehaviorTree", "Key renamed, loading {0}"), FText::FromName(Asset.AssetName)));
-
-						UObject* AssetObject = Asset.GetAsset();
-						const IBlackboardAssetProvider* BlackboardProvider = Cast<const IBlackboardAssetProvider>(AssetObject);
-						if (BlackboardProvider && BlackboardProvider->GetBlackboardAsset() == &InBlackboardData)
-						{
-							OutExternalBTAssetsWithKeyReferences.Add(AssetObject);
-						}
-					}
-				}
-			}
-		}
-	}
-
-	#define GET_STRUCT_NAME_CHECKED(StructName) \
-		((void)sizeof(StructName), TEXT(#StructName))
-
-	void UpdateExternalBlackboardKeyReferences(const FName& OldKey, const FName& NewKey, const TArray<UObject*>& InExternalBTAssetsWithKeyReferences) const
-	{
-		for (const UObject* Asset : InExternalBTAssetsWithKeyReferences)
-		{
-			// search all subobjects of this package for FBlackboardKeySelector structs and update as necessary
-			TArray<UObject*> Objects;
-			GetObjectsWithOuter(Asset->GetOutermost(), Objects);
-			for (const auto& SubObject : Objects)
-			{
-				for (TFieldIterator<FStructProperty> It(SubObject->GetClass()); It; ++It)
-				{
-					if (It->GetCPPType(NULL, CPPF_None).Contains(GET_STRUCT_NAME_CHECKED(FBlackboardKeySelector)))
-					{
-						FBlackboardKeySelector* PropertyValue = (FBlackboardKeySelector*)(It->ContainerPtrToValuePtr<uint8>(SubObject));
-						if (PropertyValue && PropertyValue->SelectedKeyName == OldKey)
-						{
-							SubObject->Modify();
-							PropertyValue->SelectedKeyName = NewKey;
-						}
-					}
-				}
-			}
-		}
 	}
 
 	virtual bool OnNameTextVerifyChanged(const FText& InNewText, FText& OutErrorMessage) override

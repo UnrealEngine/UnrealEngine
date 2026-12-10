@@ -1,16 +1,21 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "ModelContextProtocolToolResults.h"
 #include "ModelContextProtocolResources.h"
 #include "ModelContextProtocolSession.h"
+#include "ModelContextProtocolSettings.h"
 #include "Dom/JsonObject.h"
 #include "Dom/JsonValue.h"
+#include "HAL/FileManager.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/Base64.h"
+#include "Misc/FileHelper.h"
+#include "Misc/Paths.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 
-BEGIN_DEFINE_SPEC(FModelContextProtocolToolResultsTests, "AI.ModelContextProtocol.ToolResults", EAutomationTestFlags::ProductFilter | EAutomationTestFlags_ApplicationContextMask)
+BEGIN_DEFINE_SPEC(FModelContextProtocolToolResultsTests, "AIAssistant.ModelContextProtocol.ToolResults", EAutomationTestFlags::ProductFilter | EAutomationTestFlags_ApplicationContextMask)
 END_DEFINE_SPEC(FModelContextProtocolToolResultsTests)
 
 void FModelContextProtocolToolResultsTests::Define()
@@ -217,6 +222,134 @@ void FModelContextProtocolToolResultsTests::Define()
 		});
 	});
 
+	Describe("Media dump to disk", [this]()
+	{
+		It("should write the decoded image bytes to the dump directory when bDumpMediaToDisk is enabled", [this]()
+		{
+			UModelContextProtocolSettings* Settings = GetMutableDefault<UModelContextProtocolSettings>();
+			const bool bSavedDumpMediaToDisk = Settings->bDumpMediaToDisk;
+			Settings->bDumpMediaToDisk = true;
+
+			const FString DumpDirectory = FPaths::ProjectSavedDir() / TEXT("ModelContextProtocol");
+			const FString SearchPattern = DumpDirectory / TEXT("image_*.png");
+
+			TArray<FString> FilesBefore;
+			IFileManager::Get().FindFiles(FilesBefore, *SearchPattern, true, false);
+
+			TArray<uint8> Data = { 0x89, 0x50, 0x4E, 0x47 };
+			MakeImageResult(TEXT("image/png"), TArrayView<uint8>(Data));
+
+			TArray<FString> FilesAfter;
+			IFileManager::Get().FindFiles(FilesAfter, *SearchPattern, true, false);
+			TestEqual("Dump should add exactly one file", FilesAfter.Num(), FilesBefore.Num() + 1);
+
+			for (const FString& FileName : FilesAfter)
+			{
+				if (!FilesBefore.Contains(FileName))
+				{
+					const FString FilePath = DumpDirectory / FileName;
+					TArray<uint8> WrittenBytes;
+					if (TestTrue("Dumped file should be readable", FFileHelper::LoadFileToArray(WrittenBytes, *FilePath)))
+					{
+						TestTrue("Dumped bytes should match the decoded input", WrittenBytes == Data);
+					}
+					IFileManager::Get().Delete(*FilePath);
+				}
+			}
+
+			Settings->bDumpMediaToDisk = bSavedDumpMediaToDisk;
+		});
+
+		It("should write the decoded audio bytes to the dump directory when bDumpMediaToDisk is enabled", [this]()
+		{
+			UModelContextProtocolSettings* Settings = GetMutableDefault<UModelContextProtocolSettings>();
+			const bool bSavedDumpMediaToDisk = Settings->bDumpMediaToDisk;
+			Settings->bDumpMediaToDisk = true;
+
+			const FString DumpDirectory = FPaths::ProjectSavedDir() / TEXT("ModelContextProtocol");
+			const FString SearchPattern = DumpDirectory / TEXT("audio_*.wav");
+
+			TArray<FString> FilesBefore;
+			IFileManager::Get().FindFiles(FilesBefore, *SearchPattern, true, false);
+
+			TArray<uint8> Data = { 0x52, 0x49, 0x46, 0x46 };
+			MakeAudioResult(TEXT("audio/wav"), TArrayView<uint8>(Data));
+
+			TArray<FString> FilesAfter;
+			IFileManager::Get().FindFiles(FilesAfter, *SearchPattern, true, false);
+			TestEqual("Audio dump should add exactly one file", FilesAfter.Num(), FilesBefore.Num() + 1);
+
+			for (const FString& FileName : FilesAfter)
+			{
+				if (!FilesBefore.Contains(FileName))
+				{
+					const FString FilePath = DumpDirectory / FileName;
+					TArray<uint8> WrittenBytes;
+					if (TestTrue("Dumped audio file should be readable", FFileHelper::LoadFileToArray(WrittenBytes, *FilePath)))
+					{
+						TestTrue("Dumped audio bytes should match the decoded input", WrittenBytes == Data);
+					}
+					IFileManager::Get().Delete(*FilePath);
+				}
+			}
+
+			Settings->bDumpMediaToDisk = bSavedDumpMediaToDisk;
+		});
+
+		It("should sanitize a tool-controlled mime type so the file stays inside the dump directory", [this]()
+		{
+			UModelContextProtocolSettings* Settings = GetMutableDefault<UModelContextProtocolSettings>();
+			const bool bSavedDumpMediaToDisk = Settings->bDumpMediaToDisk;
+			Settings->bDumpMediaToDisk = true;
+
+			const FString DumpDirectory = FPaths::ProjectSavedDir() / TEXT("ModelContextProtocol");
+			const FString SearchPattern = DumpDirectory / TEXT("image_*.bin");
+
+			TArray<FString> FilesBefore;
+			IFileManager::Get().FindFiles(FilesBefore, *SearchPattern, true, false);
+
+			TArray<uint8> Data = { 0x00, 0x01, 0x02, 0x03 };
+			MakeImageResult(TEXT("image/../../evil"), TArrayView<uint8>(Data));
+
+			TArray<FString> FilesAfter;
+			IFileManager::Get().FindFiles(FilesAfter, *SearchPattern, true, false);
+			TestEqual("Traversal subtype should fall back to a .bin file inside the dump directory", FilesAfter.Num(), FilesBefore.Num() + 1);
+
+			for (const FString& FileName : FilesAfter)
+			{
+				if (!FilesBefore.Contains(FileName))
+				{
+					IFileManager::Get().Delete(*(DumpDirectory / FileName));
+				}
+			}
+
+			Settings->bDumpMediaToDisk = bSavedDumpMediaToDisk;
+		});
+
+		It("should not write a file when bDumpMediaToDisk is disabled", [this]()
+		{
+			UModelContextProtocolSettings* Settings = GetMutableDefault<UModelContextProtocolSettings>();
+			const bool bSavedDumpMediaToDisk = Settings->bDumpMediaToDisk;
+			Settings->bDumpMediaToDisk = false;
+
+			const FString DumpDirectory = FPaths::ProjectSavedDir() / TEXT("ModelContextProtocol");
+			const FString SearchPattern = DumpDirectory / TEXT("image_*.png");
+
+			TArray<FString> FilesBefore;
+			IFileManager::Get().FindFiles(FilesBefore, *SearchPattern, true, false);
+
+			TArray<uint8> Data = { 0x89, 0x50, 0x4E, 0x47 };
+			MakeImageResult(TEXT("image/png"), TArrayView<uint8>(Data));
+
+			TArray<FString> FilesAfter;
+			IFileManager::Get().FindFiles(FilesAfter, *SearchPattern, true, false);
+
+			TestEqual("Disabled dump should add no files", FilesAfter.Num(), FilesBefore.Num());
+
+			Settings->bDumpMediaToDisk = bSavedDumpMediaToDisk;
+		});
+	});
+
 	Describe("MakeResourceLinkResult / MakeResourceLinksResult", [this]()
 	{
 		It("should produce resource link content with URI and metadata", [this]()
@@ -262,6 +395,112 @@ void FModelContextProtocolToolResultsTests::Define()
 			TestEqual("Should have 0 elements", ContentArray->Num(), 0);
 		});
 	});
+
+	Describe("ResourceLinkAnnotations", [this]()
+	{
+		struct FAudienceCase
+		{
+			const TCHAR* Name;
+			EModelContextProtocolAudience Value;
+		};
+		const FAudienceCase Audiences[] = {
+			{TEXT("none"), EModelContextProtocolAudience::None},
+			{TEXT("user"), EModelContextProtocolAudience::User},
+			{TEXT("assistant"), EModelContextProtocolAudience::Assistant},
+			{TEXT("all"), EModelContextProtocolAudience::All},
+		};
+		for (const bool bMultiple : {false, true})
+		{
+			for (const bool bExistingAnnotations : {false, true})
+			{
+				for (const FAudienceCase& Audience : Audiences)
+				{
+					It(FString::Printf(TEXT("%s %s existing annotations with %s audience"), bMultiple ? TEXT("multiple links") : TEXT("single link"), bExistingAnnotations ? TEXT("with") : TEXT("without"), Audience.Name), [this, bMultiple, bExistingAnnotations, Audience]()
+					{
+						TArray<FModelContextProtocolResourceDescriptor> Descriptors;
+						TArray<TSharedPtr<FJsonObject>> OriginalAnnotations;
+						for (int32 Index = 0; Index < (bMultiple ? 2 : 1); ++Index)
+						{
+							Descriptors.Emplace(FString::Printf(TEXT("test://annotated-resource/%d"), Index), FString::Printf(TEXT("resource-%d"), Index));
+							if (bExistingAnnotations)
+							{
+								const TSharedRef<FJsonObject> Annotations = MakeShared<FJsonObject>();
+								Annotations->SetNumberField(TEXT("priority"), Index == 0 ? 0.25 : 0.75);
+								Annotations->SetStringField(TEXT("lastModified"), TEXT("2026-09-28T00:00:00Z"));
+								Annotations->SetArrayField(TEXT("audience"), {MakeShared<FJsonValueString>(TEXT("user"))});
+								const TSharedRef<FJsonObject> Custom = MakeShared<FJsonObject>();
+								Custom->SetStringField(TEXT("value"), FString::Printf(TEXT("custom-%d"), Index));
+								Annotations->SetObjectField(TEXT("com.example/custom"), Custom);
+								Descriptors.Last().GetJsonObject()->SetObjectField(TEXT("annotations"), Annotations);
+								OriginalAnnotations.Add(Annotations);
+							}
+						}
+						const FModelContextProtocolToolResult Result = bMultiple ? MakeResourceLinksResult(Descriptors, Audience.Value) : MakeResourceLinkResult(Descriptors[0], Audience.Value);
+						if (!TestTrue("The annotated result exists", Result.JsonObject.IsValid())) { return; }
+						const TArray<TSharedPtr<FJsonValue>>* Contents = nullptr;
+						if (!TestTrue("The annotated result has content", Result.JsonObject->TryGetArrayField(TEXT("content"), Contents))) { return; }
+						if (Contents == nullptr) { return; }
+						if (!TestEqual("Each descriptor produces one link", Contents->Num(), Descriptors.Num())) { return; }
+						for (int32 Index = 0; Index < Contents->Num(); ++Index)
+						{
+							const TSharedPtr<FJsonObject> Link = (*Contents)[Index]->AsObject();
+							if (!TestTrue("The generated link is an object", Link.IsValid())) { return; }
+							TestEqual("The generated content is a resource link", Link->GetStringField(TEXT("type")), FString(TEXT("resource_link")));
+							TestEqual("The link retains its URI", Link->GetStringField(TEXT("uri")), Descriptors[Index].GetUri());
+							TestEqual("The link retains its name", Link->GetStringField(TEXT("name")), FString::Printf(TEXT("resource-%d"), Index));
+							TestFalse("The helper does not add type to the descriptor", Descriptors[Index].GetJsonObject()->HasField(TEXT("type")));
+							const bool bExpectedAnnotations = bExistingAnnotations || Audience.Value != EModelContextProtocolAudience::None;
+							TestEqual("Annotations remain absent when not supplied or requested", Link->HasField(TEXT("annotations")), bExpectedAnnotations);
+							if (!bExpectedAnnotations) { continue; }
+							const TSharedPtr<FJsonObject>* Annotations = nullptr;
+							if (!TestTrue("The generated annotations are an object", Link->TryGetObjectField(TEXT("annotations"), Annotations))) { return; }
+							if (Annotations == nullptr || !Annotations->IsValid()) { return; }
+							TArray<FString> ExpectedAudiences;
+							if (EnumHasAnyFlags(Audience.Value, EModelContextProtocolAudience::User) || (bExistingAnnotations && Audience.Value == EModelContextProtocolAudience::None))
+							{
+								ExpectedAudiences.Add(TEXT("user"));
+							}
+							if (EnumHasAnyFlags(Audience.Value, EModelContextProtocolAudience::Assistant))
+							{
+								ExpectedAudiences.Add(TEXT("assistant"));
+							}
+							TArray<FString> ActualAudiences;
+							TestTrue("The generated audience is a string array", (*Annotations)->TryGetStringArrayField(TEXT("audience"), ActualAudiences));
+							TestTrue("The requested audience replaces only audience values", ActualAudiences == ExpectedAudiences);
+							if (bExistingAnnotations)
+							{
+								double Priority = 0.0;
+								TestTrue("Existing priority survives audience assignment", (*Annotations)->TryGetNumberField(TEXT("priority"), Priority));
+								TestEqual("The link retains its priority", Priority, Index == 0 ? 0.25 : 0.75);
+								FString LastModified;
+								TestTrue("Existing lastModified survives audience assignment", (*Annotations)->TryGetStringField(TEXT("lastModified"), LastModified));
+								TestEqual("The link retains lastModified", LastModified, FString(TEXT("2026-09-28T00:00:00Z")));
+								const TSharedPtr<FJsonObject>* Custom = nullptr;
+								if (!TestTrue("Existing custom annotations survive audience assignment", (*Annotations)->TryGetObjectField(TEXT("com.example/custom"), Custom))) { return; }
+								if (Custom == nullptr || !Custom->IsValid()) { return; }
+								TestEqual("The link retains nested annotation data", (*Custom)->GetStringField(TEXT("value")), FString::Printf(TEXT("custom-%d"), Index));
+								TestTrue("Output annotations do not share the producer object", *Annotations != OriginalAnnotations[Index]);
+								(*Annotations)->SetNumberField(TEXT("priority"), 1.0);
+								(*Custom)->SetStringField(TEXT("value"), TEXT("changed-output"));
+								TestEqual("Output changes do not change producer priority", OriginalAnnotations[Index]->GetNumberField(TEXT("priority")), Index == 0 ? 0.25 : 0.75);
+								TestEqual("Output changes do not change nested producer data", OriginalAnnotations[Index]->GetObjectField(TEXT("com.example/custom"))->GetStringField(TEXT("value")), FString::Printf(TEXT("custom-%d"), Index));
+								TArray<FString> ProducerAudiences;
+								TestTrue("The producer retains its audience array", OriginalAnnotations[Index]->TryGetStringArrayField(TEXT("audience"), ProducerAudiences));
+								TestTrue("The producer audience remains unchanged", ProducerAudiences == TArray<FString>({TEXT("user")}));
+								TestEqual("The producer retains every annotation", OriginalAnnotations[Index]->Values.Num(), 4);
+							}
+							else
+							{
+								TestFalse("Audience generation does not annotate the producer", Descriptors[Index].GetJsonObject()->HasField(TEXT("annotations")));
+								TestEqual("New annotations contain only audience", (*Annotations)->Values.Num(), 1);
+							}
+						}
+					});
+				}
+			}
+		}
+	});
+
 
 	Describe("MakeStructuredContentResult", [this]()
 	{

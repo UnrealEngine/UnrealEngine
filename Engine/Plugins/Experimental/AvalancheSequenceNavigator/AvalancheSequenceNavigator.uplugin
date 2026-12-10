@@ -29,13 +29,11 @@
 	"Plugins": [
 		{
 			"Name": "Avalanche",
-			"Enabled": true,
-			"Optional": true
+			"Enabled": true
 		},
 		{
 			"Name": "SequenceNavigator",
-			"Enabled": true,
-			"Optional": true
+			"Enabled": true
 		}
 	]
 }

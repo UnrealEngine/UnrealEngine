@@ -1,10 +1,13 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Windows/WindowsD3D.h"
 
 #include "HAL/IConsoleManager.h"
 #include "Logging/LogMacros.h"
 #include "Misc/CommandLine.h"
+#include "Misc/ConfigCacheIni.h"
+#include "CoreGlobals.h"
 #include "Misc/Parse.h"
 #include "Templates/RefCounting.h"
 #include "Windows/D3D11ThirdParty.h"
@@ -15,6 +18,42 @@ DEFINE_LOG_CATEGORY_STATIC(LogD3D, Log, All);
 
 static TMap<uint64, TPair<TRefCountPtr<ID3D11Device>, int32>> D3D11AdapterDevices;
 static TMap<uint64, TRefCountPtr<ID3D12Device>> D3D12AdapterDevices;
+
+// ChooseD3D12Adapter creates a test D3D12 device on every adapter, and the devices stay cached
+// until PlatformCreateDynamicRHI releases them. An idle integrated GPU powers down about 50 ms after its last use even with a device
+// open, and a call that needs it during the power cycle that follows (the release included) waits about 0.5 s for the cycle to
+// end, on the game thread, before the project module starts. The switch skips the test device on adapters the choice can never
+// pick, so the chosen adapter is the same and the integrated GPU is never touched when a discrete adapter wins.
+static TAutoConsoleVariable<int32> CVarD3D12ProbeCandidateAdaptersOnly(
+	TEXT("r.D3D12.ProbeCandidateAdaptersOnly"),
+	0,
+	TEXT("0 (default): while choosing the D3D12 adapter, create a test device on every adapter (the 5.8.2 behaviour).\n")
+	TEXT("1: create a test device only on adapters that can still be chosen: none on an adapter the settings skip anyway (WARP ")
+	TEXT("unless requested or allowed, PerfHUD, an adapter other than the desired or the explicit one), none on any adapter after ")
+	TEXT("the first accepted one when no discrete adapter is favoured, and, once a discrete adapter has been accepted, none on a ")
+	TEXT("later adapter with no more dedicated video memory unless it is of the preferred vendor. FD3D12DynamicRHIModule::FindAdapter ")
+	TEXT("then tests only the chosen adapter. The adapter probe runs before the engine applies Engine.ini [ConsoleVariables], so the ")
+	TEXT("probe reads that section's value through GConfig itself; the command line switch -D3D12ProbeCandidateAdaptersOnly also turns it on."),
+	ECVF_ReadOnly);
+
+bool FWindowsD3D::ShouldProbeCandidateAdaptersOnly()
+{
+	if (FParse::Param(FCommandLine::Get(), TEXT("D3D12ProbeCandidateAdaptersOnly")))
+	{
+		return true;
+	}
+	// ChooseD3D12Adapter runs inside UDeviceProfileManager::InitializeCVarsForActiveDeviceProfile (through the RHI's GetGPUInfo) and
+	// FindAdapter inside the first LoadDynamicRHIModule, both before FConfigCacheIni::LoadConsoleVariablesFromINI applies Engine.ini
+	// [ConsoleVariables] (LaunchEngineLoop), so the cvar does not hold that section's value yet: read the key from the merged config
+	// (the project's DefaultEngine.ini and any saved user layer above it). [SystemSettings] and the renderer settings sections are
+	// applied before the probe and reach the cvar directly.
+	FString IniValue;
+	if (GConfig && !GEngineIni.IsEmpty() && GConfig->GetString(TEXT("ConsoleVariables"), TEXT("r.D3D12.ProbeCandidateAdaptersOnly"), IniValue, GEngineIni))
+	{
+		return FCString::ToBool(*IniValue.TrimStartAndEnd());
+	}
+	return CVarD3D12ProbeCandidateAdaptersOnly.GetValueOnAnyThread() != 0;
+}
 
 enum class ED3DGpuVendorId : uint32
 {
@@ -531,6 +570,12 @@ uint64 FWindowsD3D::ChooseD3D12Adapter(uint64 DesiredAdapterLuid)
 
 	const ED3DGpuVendorId PreferredVendor = GetPreferredGpuVendor();
 
+	const bool bProbeCandidatesOnly = ShouldProbeCandidateAdaptersOnly();
+	if (bProbeCandidatesOnly)
+	{
+		UE_LOGF(LogD3D, Log, "Choosing the D3D12 adapter with test devices only on adapters that can be chosen (r.D3D12.ProbeCandidateAdaptersOnly)");
+	}
+
 	// Enumerate the DXGIFactory's adapters.
 	for (uint32 AdapterIndex = 0; EnumAdapters(AdapterIndex, GpuPreference, DXGIFactory1, DXGIFactory6, TempAdapter.GetInitReference()) != DXGI_ERROR_NOT_FOUND; ++AdapterIndex)
 	{
@@ -541,6 +586,29 @@ uint64 FWindowsD3D::ChooseD3D12Adapter(uint64 DesiredAdapterLuid)
 			if (FAILED(TempAdapter->GetDesc(&AdapterDesc)))
 			{
 				continue;
+			}
+
+			if (bProbeCandidatesOnly)
+			{
+				// The same skip conditions as below, from the adapter's description alone, plus the adapters that can no longer win
+				// the choice after the loop: without a favoured discrete adapter the first accepted one is chosen; with one, a later
+				// adapter needs more dedicated video memory than the best accepted discrete adapter (or the preferred vendor).
+				const bool bDescIsWARP = ConvertToGpuVendorId(AdapterDesc.VendorId) == ED3DGpuVendorId::Microsoft;
+				const bool bDescIsPerfHUD = !FCString::Stricmp(AdapterDesc.Description, TEXT("NVIDIA PerfHUD"));
+				const bool bDescIsPreferredVendor = PreferredVendor != ED3DGpuVendorId::Unknown && PreferredVendor == ConvertToGpuVendorId(AdapterDesc.VendorId);
+				const bool bCannotBeChosen =
+					(bRequestedWARP && !bDescIsWARP) || (!bRequestedWARP && bDescIsWARP && !bAllowSoftwareRendering) ||
+					(bDescIsPerfHUD && !bAllowPerfHUD) ||
+					(DesiredAdapterLuid != 0 && FMemory::Memcmp(&DesiredAdapterLuid, &AdapterDesc.AdapterLuid, sizeof(LUID)) != 0) ||
+					(CVarExplicitAdapterValue >= 0 && AdapterIndex != CVarExplicitAdapterValue) ||
+					FParse::Param(FCommandLine::Get(), TEXT("ForceZeroAdapters")) ||
+					(!bFavorDiscreteAdapter && FirstAdapterLuid.IsSet()) ||
+					(bFavorDiscreteAdapter && FirstDiscreteAdapterLuid.IsSet() && AdapterDesc.DedicatedVideoMemory <= BestDedicatedVideoMemory && !bDescIsPreferredVendor);
+				if (bCannotBeChosen)
+				{
+					UE_LOGF(LogD3D, Log, "Adapter %u (%ls): no test device, it cannot be chosen (r.D3D12.ProbeCandidateAdaptersOnly)", AdapterIndex, AdapterDesc.Description);
+					continue;
+				}
 			}
 
 #if INTEL_EXTENSIONS

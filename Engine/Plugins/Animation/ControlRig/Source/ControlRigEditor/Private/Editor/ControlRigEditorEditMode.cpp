@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Editor/ControlRigEditorEditMode.h"
 #include "AnimationEditorViewportClient.h"
@@ -6,15 +7,18 @@
 #include "AssetEditorModeManager.h"
 #include "ControlRig.h"
 #include "ControlRigBlueprintLegacy.h"
-#include "ControlRigGizmoActor.h"
+#include "ControlRigEditorCommands.h"
 #include "Preferences/PersonaOptions.h"
 #include "Settings/ControlRigSettings.h"
 #include "EditMode/ControlRigEditModeSettings.h"
 #include "SkeletalDebugRendering.h"
+#include "Components/SkeletalMeshComponent.h"
+#include "Engine/SkeletalMesh.h"
 
 FControlRigEditorEditMode::FControlRigEditorEditMode()
 {
 	bShowControlsAsOverlay = IsControlsAsOverlayEnabled();
+	BindEditorCommands();
 }
 
 void FControlRigEditorEditMode::Render(const FSceneView* View, FViewport* Viewport, FPrimitiveDrawInterface* PDI)
@@ -55,6 +59,11 @@ void FControlRigEditorEditMode::Render(const FSceneView* View, FViewport* Viewpo
 		HierarchyForSelection = EditorAsset->GetHierarchy();
 	}
 
+	// persona only draws the hierarchy bones if the preview component has a skeletal mesh
+	const USkeletalMeshComponent* PreviewMeshComponent = Cast<USkeletalMeshComponent>(GetHostingSceneComponent(ControlRig));
+	const USkeletalMesh* PreviewMesh = PreviewMeshComponent ? PreviewMeshComponent->GetSkeletalMeshAsset() : nullptr;
+	const bool bPersonaDrawsBones = PreviewMesh && !PreviewMesh->IsCompiling();
+
 	// maintain 3 masks for drawing bones depending on viewport settings, selected and affected states
 	TBitArray<> BonesToDraw(false, Hierarchy->Num());
 	TBitArray<> SelectedBones(false, Hierarchy->Num());
@@ -76,8 +85,8 @@ void FControlRigEditorEditMode::Render(const FSceneView* View, FViewport* Viewpo
 			continue;
 		}
 
-		// Only draw procedurally generated bones, other bones are painted by persona
-		const bool bPaintedByPersona = !Hierarchy->IsProcedural(BoneElement);
+		// Only draw procedurally generated bones, other bones are painted by persona (unless there's no mesh)
+		const bool bPaintedByPersona = bPersonaDrawsBones && !Hierarchy->IsProcedural(BoneElement);
 		if (bPaintedByPersona)
 		{
 			continue;
@@ -360,4 +369,28 @@ void FControlRigEditorEditMode::ToggleDisplayAxesOnSelection()
 float FControlRigEditorEditMode::GetAxesOnSelectionScale() const
 {
 	return GetDefault<UControlRigEditorSettings>()->AxisScale;
+}
+
+float FControlRigEditorEditMode::GetAxesOnSelectionThickness() const
+{
+	return GetDefault<UControlRigEditorSettings>()->AxisThickness;
+}
+
+void FControlRigEditorEditMode::BindEditorCommands() const
+{
+	const FControlRigEditorCommands& Commands = FControlRigEditorCommands::Get();
+	
+	CommandBindings->MapAction(
+		Commands.CycleDirectManipulationTargetNext,
+		FExecuteAction::CreateLambda([this]()
+		{
+			OnCycleDirectManipulationTargetNextDelegate.ExecuteIfBound();
+		}));
+	
+	CommandBindings->MapAction(
+		Commands.CycleDirectManipulationTargetPrev,
+		FExecuteAction::CreateLambda([this]()
+		{
+			OnCycleDirectManipulationTargetPrevDelegate.ExecuteIfBound();
+		}));
 }

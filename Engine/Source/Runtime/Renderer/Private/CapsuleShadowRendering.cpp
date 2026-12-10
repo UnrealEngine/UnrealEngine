@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 	CapsuleShadowRendering.cpp: Functionality for rendering shadows from capsules
@@ -460,7 +461,7 @@ void SetupCapsuleShadowingParameters(
 bool FSceneRenderer::RenderCapsuleDirectShadows(
 	FRDGBuilder& GraphBuilder,
 	const FLightSceneInfo& LightSceneInfo,
-	FRDGTextureRef ScreenShadowMaskTexture,
+	FShadowMaskTexture& ScreenShadowMask,
 	TArrayView<const FProjectedShadowInfo* const> CapsuleShadows,
 	bool bProjectingForForwardShading) const
 {
@@ -483,6 +484,8 @@ bool FSceneRenderer::RenderCapsuleDirectShadows(
 	{
 		return false;
 	}
+
+	FRDGTextureRef ScreenShadowMaskTexture = ScreenShadowMask.Get(/*bForWrite*/ true);
 
 	QUICK_SCOPE_CYCLE_COUNTER(STAT_RenderCapsuleShadows);
 

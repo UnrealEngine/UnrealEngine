@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -141,6 +142,10 @@ public:
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Overrides, meta = (InlineEditConditionToggle))
 	uint8 bOverride_LayerNameFormat : 1;
+
+	/** If true, generate only one burn-in pass across all render layers and cameras for this output-node instance. */
+	UPROPERTY()
+	bool bRenderOnlyOnce = false;
 	
 	/**
 	 * The name of the output that is associated with this burn-in (eg, "JPG"). Will be used as the instance name for the node, so it should be

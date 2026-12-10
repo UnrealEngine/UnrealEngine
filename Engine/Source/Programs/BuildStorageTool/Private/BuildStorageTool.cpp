@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "BuildStorageTool.h"
 #include "Experimental/ZenServerInterface.h"
@@ -98,9 +99,19 @@ public:
 	virtual void RegisterCommands() override
 	{
 		UI_COMMAND(GoToBuild, "Go to Build...", "Navigate to a build by entering its download URL", EUserInterfaceActionType::Button, FInputChord(EModifierKey::Control, EKeys::G));
+
+		// F5 is the universal refresh shortcut on Windows and Linux. macOS apps
+		// conventionally use Cmd+R; we keep F5 as a secondary chord there for
+		// muscle memory of cross-platform users.
+#if PLATFORM_MAC
+		UI_COMMAND(Refresh, "Refresh", "Refresh build groups, builds, namespaces and buckets from the build service", EUserInterfaceActionType::Button, FInputChord(EModifierKey::Command, EKeys::R), FInputChord(EKeys::F5));
+#else
+		UI_COMMAND(Refresh, "Refresh", "Refresh build groups, builds, namespaces and buckets from the build service", EUserInterfaceActionType::Button, FInputChord(EKeys::F5));
+#endif
 	}
 
 	TSharedPtr<FUICommandInfo> GoToBuild;
+	TSharedPtr<FUICommandInfo> Refresh;
 };
 
 class FBuildStorageToolPasteHandler : public IInputProcessor
@@ -111,16 +122,31 @@ public:
 		BuildSelection = InBuildSelection;
 	}
 
+	void SetCommandList(TSharedPtr<FUICommandList> InCommandList)
+	{
+		CommandList = InCommandList;
+	}
+
 	virtual void Tick(const float DeltaTime, FSlateApplication& SlateApp, TSharedRef<ICursor> Cursor) override {}
 
 	virtual bool HandleKeyDownEvent(FSlateApplication& SlateApp, const FKeyEvent& InKeyEvent) override
 	{
-		if (!(InKeyEvent.IsControlDown() || InKeyEvent.IsCommandDown()) || InKeyEvent.GetKey() != EKeys::V)
+		if (SlateApp.GetActiveModalWindow().IsValid())
 		{
 			return false;
 		}
 
-		if (SlateApp.GetActiveModalWindow().IsValid())
+		// Dispatch through the app-wide CommandList first so menu-bound chords
+		// (Refresh / GoToBuild / etc.) fire from anywhere in the window. The
+		// CommandList is only attached to the MenuBarBuilder, which alone
+		// doesn't catch shortcuts unless the menu is the focused widget.
+		if (CommandList.IsValid() && CommandList->ProcessCommandBindings(InKeyEvent))
+		{
+			return true;
+		}
+
+		// Ctrl/Cmd+V — paste a build URL.
+		if (!(InKeyEvent.IsControlDown() || InKeyEvent.IsCommandDown()) || InKeyEvent.GetKey() != EKeys::V)
 		{
 			return false;
 		}
@@ -147,6 +173,7 @@ public:
 
 private:
 	TWeakPtr<SBuildSelection> BuildSelection;
+	TSharedPtr<FUICommandList> CommandList;
 };
 
 class FBuildStorageToolApp
@@ -189,6 +216,22 @@ class FBuildStorageToolApp
 		);
 
 		FSlateApplication::Get().AddModalWindow(WindowDialog.ToSharedRef(), ParentWidget);
+	}
+
+	void Refresh()
+	{
+		if (BuildSelection.IsValid() && !BuildSelection->IsRefreshing())
+		{
+			BuildSelection->Refresh();
+		}
+	}
+
+	bool CanRefresh() const
+	{
+		// Disabled while the initial population is still running and while a
+		// user-instigated refresh is in flight — both states are folded into
+		// SBuildSelection::IsRefreshing().
+		return BuildSelection.IsValid() && !BuildSelection->IsRefreshing();
 	}
 
 	void GoToBuild()
@@ -384,6 +427,7 @@ class FBuildStorageToolApp
 			NAME_None,
 			bRecursivelySearchable);
 
+		MenuBuilder.AddMenuEntry(FBuildStorageToolCommands::Get().Refresh);
 		MenuBuilder.AddMenuEntry(FBuildStorageToolCommands::Get().GoToBuild);
 
 		MenuBuilder.AddMenuSeparator();
@@ -649,6 +693,10 @@ public:
 		CommandList->MapAction(
 			FBuildStorageToolCommands::Get().GoToBuild,
 			FExecuteAction::CreateRaw(this, &FBuildStorageToolApp::GoToBuild));
+		CommandList->MapAction(
+			FBuildStorageToolCommands::Get().Refresh,
+			FExecuteAction::CreateRaw(this, &FBuildStorageToolApp::Refresh),
+			FCanExecuteAction::CreateRaw(this, &FBuildStorageToolApp::CanRefresh));
 
 		InstallMessageDialogOverride();
 		MessageListenServer.OnMessageReceived.AddRaw(this, &FBuildStorageToolApp::OnIPCMessageReceived);
@@ -711,10 +759,10 @@ public:
 						SAssignNew(BuildSelection, SBuildSelection)
 						.ZenServiceInstance(ZenServiceInstanceManager.ToSharedRef(), &UE::Zen::FServiceInstanceManager::GetZenServiceInstance)
 						.BuildServiceInstance(BuildServiceInstanceManager.ToSharedRef(), &UE::Zen::Build::FServiceInstanceManager::GetBuildServiceInstance)
+						.FailureSupportMessage(FText::FromString(ToolParameters.GeneralParameters.FailureSupportMessage))
 						.PreBuildTransfer_Lambda([this]
-							(FString& InHostOverride, UE::Zen::Build::EBuildTransferRequestFlags& RequestFlags)
+							(UE::Zen::Build::EBuildTransferRequestFlags& RequestFlags)
 							{
-								InHostOverride = HostOverride;
 								RequestFlags = UE::Zen::Build::EBuildTransferRequestFlags::None;
 								if (bAppendFiles)
 								{
@@ -742,9 +790,8 @@ public:
 								}
 							})
 						.PreOplogBuildTransfer_Lambda([this]
-							(FString& InHostOverride, UE::Zen::Build::EBuildTransferRequestFlags& RequestFlags)
+							(UE::Zen::Build::EBuildTransferRequestFlags& RequestFlags)
 							{
-								InHostOverride = HostOverride;
 								RequestFlags = UE::Zen::Build::EBuildTransferRequestFlags::None;
 								// We want oplogs to always download "clean"
 								RequestFlags |= UE::Zen::Build::EBuildTransferRequestFlags::Clean;
@@ -758,9 +805,9 @@ public:
 								}
 							})
 						.OnBuildTransferStarted_Lambda([this]
-							(UE::Zen::Build::FBuildServiceInstance::FBuildTransfer Transfer, FStringView Name, FStringView Platform)
+							(UE::Zen::Build::FBuildServiceInstance::FBuildTransfer Transfer, FStringView Name, FStringView Platform, FStringView CommitIdentifier)
 							{
-								BuildActivity->AddBuildTransfer(Transfer, Name, Platform);
+								BuildActivity->AddBuildTransfer(Transfer, Name, Platform, CommitIdentifier);
 							})
 					]
 
@@ -805,9 +852,11 @@ public:
 			}
 		}
 
-		// Register input pre-processor for paste-to-navigate
+		// Register input pre-processor for paste-to-navigate and global
+		// dispatch of CommandList-bound shortcuts (Refresh, GoToBuild, ...).
 		TSharedRef<FBuildStorageToolPasteHandler> PasteHandler = MakeShared<FBuildStorageToolPasteHandler>();
 		PasteHandler->SetBuildSelection(BuildSelection);
+		PasteHandler->SetCommandList(CommandList);
 		Slate.RegisterInputPreProcessor(PasteHandler);
 
 		// Setting focus seems to have to happen after the Window has been added
@@ -947,6 +996,12 @@ private:
 	void SetHostOverride(FString InHostOverride)
 	{
 		HostOverride = InHostOverride;
+		// Also push the selection to the build service instance so it applies to build
+		// list / list-namespaces / ls commands, not just downloads.
+		if (TSharedPtr<UE::Zen::Build::FBuildServiceInstance> ServiceInstance = BuildServiceInstanceManager->GetBuildServiceInstance())
+		{
+			ServiceInstance->SetHostOverride(HostOverride);
+		}
 	}
 
 	bool CompareHostOverride(FString InHostOverride) const

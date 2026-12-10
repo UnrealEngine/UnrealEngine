@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "EdGraph/RigVMEdGraphNode.h"
 #include "EdGraph/EdGraphPin.h"
@@ -105,7 +106,7 @@ FText URigVMEdGraphNode::GetNodeTitle(ENodeTitleType::Type TitleType) const
 				{
 					TSoftObjectPtr<URigVMFunctionReferenceNode> RefNodePtr(FunctionReferenceNode);
 
-					const FSoftObjectPath NodeSoftPath = ReferencedHeader.LibraryPointer.GetNodeSoftPath();
+					const FSoftObjectPath NodeSoftPath = ReferencedHeader.LibraryPointer.GetLibraryNodePath();
 					const FString& PackagePath = NodeSoftPath.GetLongPackageName();
 					if(PackagePath != RefNodePtr.GetLongPackageName())
 					{
@@ -1944,7 +1945,7 @@ void URigVMEdGraphNode::CopyPinDefaultsToModel(UEdGraphPin* Pin, bool bUndo, boo
 			DefaultValue = FString();
 		}
 
-		if (ModelPin->GetDefaultValue() != DefaultValue)
+		if (!ModelPin->GetDefaultValue().Equals(DefaultValue, ESearchCase::CaseSensitive))
 		{
 			if (URigVMController* Controller = GetController())
 			{

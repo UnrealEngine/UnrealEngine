@@ -1,4 +1,5 @@
-// Copyright Epic Games, Inc. All Rights Reserved..
+// Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 	VulkanDevice.h: Private Vulkan RHI definitions.
@@ -208,85 +209,82 @@ private:
 };
 
 
-namespace VulkanRHI
+class FVulkanDeferredDeletionQueue
 {
-	class FDeferredDeletionQueue2
+
+public:
+	FVulkanDeferredDeletionQueue(FVulkanDevice& InDevice);
+	~FVulkanDeferredDeletionQueue();
+
+	enum class EType
 	{
-
-	public:
-		FDeferredDeletionQueue2(FVulkanDevice& InDevice);
-		~FDeferredDeletionQueue2();
-
-		enum class EType
-		{
-			RenderPass,
-			Buffer,
-			BufferView,
-			Image,
-			ImageView,
-			Pipeline,
-			PipelineLayout,
-			Framebuffer,
-			DescriptorSetLayout,
-			Sampler,
-			Semaphore,
-			ShaderModule,
-			Event,
-			ResourceAllocation,
-			DeviceMemoryAllocation,
-			BufferSuballocation,
-			AccelerationStructure,
-			BindlessHandle,
-			Func
-		};
-
-		template <typename T>
-		inline void EnqueueResource(EType Type, T Handle)
-		{
-			static_assert(sizeof(T) <= sizeof(uint64), "Vulkan resource handle type size too large.");
-			EnqueueGenericResource(Type, (uint64)Handle);
-		}
-
-		inline void EnqueueBindlessHandle(FRHIDescriptorHandle DescriptorHandle)
-		{
-			if (DescriptorHandle.IsValid())
-			{
-				static_assert(sizeof(FRHIDescriptorHandle) <= sizeof(uint64), "FRHIDescriptorHandle is too large");
-				EnqueueResource(EType::BindlessHandle, *reinterpret_cast<uint64*>(&DescriptorHandle));
-			}
-		}
-
-		void EnqueueFunc(TUniqueFunction<void(class FVulkanDevice&)>&& Func);
-		void EnqueueResourceAllocation(FVulkanAllocation& Allocation);
-		void EnqueueDeviceAllocation(FDeviceMemoryAllocation* DeviceMemoryAllocation);
-
-		void ReleaseResources(bool bDeleteImmediately = false);
-
-		inline void Clear()
-		{
-			ReleaseResources(true);
-		}
-
-	private:
-		void EnqueueGenericResource(EType Type, uint64 Handle);
-
-		struct FEntry
-		{
-			EType StructureType;
-			uint32 FrameNumber;
-			uint64 Handle = 0;
-			FVulkanAllocation Allocation;
-			FDeviceMemoryAllocation* DeviceMemoryAllocation = nullptr;
-			TUniqueFunction<void(class FVulkanDevice&)>* Func = nullptr;
-		};
-
-		void ReleaseResourcesImmediately(const TArray<FEntry>& InEntries);
-
-		FVulkanDevice& Device;
-		FCriticalSection CS;
-		TArray<FEntry> Entries;
+		RenderPass,
+		Buffer,
+		BufferView,
+		Image,
+		ImageView,
+		Pipeline,
+		PipelineLayout,
+		Framebuffer,
+		DescriptorSetLayout,
+		Sampler,
+		Semaphore,
+		ShaderModule,
+		Event,
+		ResourceAllocation,
+		DeviceMemoryAllocation,
+		BufferSuballocation,
+		AccelerationStructure,
+		BindlessHandle,
+		Func
 	};
-}
+
+	template <typename T>
+	inline void EnqueueResource(EType Type, T Handle)
+	{
+		static_assert(sizeof(T) <= sizeof(uint64), "Vulkan resource handle type size too large.");
+		EnqueueGenericResource(Type, (uint64)Handle);
+	}
+
+	inline void EnqueueBindlessHandle(FRHIDescriptorHandle DescriptorHandle)
+	{
+		if (DescriptorHandle.IsValid())
+		{
+			static_assert(sizeof(FRHIDescriptorHandle) <= sizeof(uint64), "FRHIDescriptorHandle is too large");
+			EnqueueResource(EType::BindlessHandle, *reinterpret_cast<uint64*>(&DescriptorHandle));
+		}
+	}
+
+	void EnqueueFunc(TUniqueFunction<void(class FVulkanDevice&)>&& Func);
+	void EnqueueResourceAllocation(VulkanRHI::FVulkanAllocation& Allocation);
+	void EnqueueDeviceAllocation(VulkanRHI::FDeviceMemoryAllocation* DeviceMemoryAllocation);
+
+	void ReleaseResources(bool bDeleteImmediately = false);
+
+	inline void Clear()
+	{
+		ReleaseResources(true);
+	}
+
+private:
+	void EnqueueGenericResource(EType Type, uint64 Handle);
+
+	struct FEntry
+	{
+		EType StructureType;
+		uint32 FrameNumber;
+		uint64 Handle = 0;
+		VulkanRHI::FVulkanAllocation Allocation;
+		VulkanRHI::FDeviceMemoryAllocation* DeviceMemoryAllocation = nullptr;
+		TUniqueFunction<void(class FVulkanDevice&)>* Func = nullptr;
+	};
+
+	void ReleaseResourcesImmediately(const TArray<FEntry>& InEntries);
+
+	FVulkanDevice& Device;
+	FCriticalSection CS;
+	TArray<FEntry> Entries;
+};
 
 
 class FVulkanDevice
@@ -463,7 +461,7 @@ public:
 		return MemoryManager;
 	}
 
-	VulkanRHI::FDeferredDeletionQueue2& GetDeferredDeletionQueue()
+	FVulkanDeferredDeletionQueue& GetDeferredDeletionQueue()
 	{
 		return DeferredDeletionQueue;
 	}
@@ -661,7 +659,7 @@ private:
 
 	VulkanRHI::FMemoryManager MemoryManager;
 
-	VulkanRHI::FDeferredDeletionQueue2 DeferredDeletionQueue;
+	FVulkanDeferredDeletionQueue DeferredDeletionQueue;
 
 	VulkanRHI::FStagingManager StagingManager;
 

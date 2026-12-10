@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 #pragma once
 
 #include "AI/NavDataGenerator.h"
@@ -298,6 +299,8 @@ enum class EGenerateCompressedLayersTimeSliced : uint8
 	CreateHeightField,
 	RasterizeTriangles,
 	EmptyLayers,
+	CreateModifiersHeightField,
+	BuildModifiersHeightField,
 	VoxelFilter,
 	RecastFilter,
 	CompactHeightField,
@@ -486,6 +489,18 @@ protected:
 	/** Builds navigation links */
 	dtStatus BuildTileCacheLinks(FNavMeshBuildContext& BuildContext, struct dtTileCacheAlloc* alloc, const dtTileCacheLayer& layer,
 		const struct dtTileCacheContourSet& lcset, const float DefaultSnapHeight, TInlineGeneratedNavLinkArray& OutGeneratedLinks) const;
+
+	/** Reconstructs minimal SolidHF and CompactHF from a decompressed tile cache layer.
+	 *  Used by the modifier-only update path (e.g. DynamicModifiersOnly) to provide
+	 *  the heightfield data required for nav link probe sampling without a full geometry rebuild.
+	 *  Allocations use rcAlloc and must be released via FreeFakeHeightfields().
+	 *  @return true if both heightfields were successfully built.
+	 *  If it returns false, calling FreeFakeHeightfields is unnecessary. */
+	bool BuildFakeHeightfields(FNavMeshBuildContext& BuildContext, const struct dtTileCacheLayer& Layer);
+
+	/** Frees SolidHF and CompactHF previously built by BuildFakeHeightfields.
+	 *  Nulls both pointers after freeing. */
+	void FreeFakeHeightfields();
 	
 	NAVIGATIONSYSTEM_API virtual void ApplyVoxelFilter(struct rcHeightfield* SolidHF, FVector::FReal WalkableRadius);
 
@@ -607,13 +622,28 @@ protected:
 	FNavDataConfig NavDataConfig;
 
 	rcHeightfield* SolidHF;
+
+	// When generating navlinks, a heightfield representing the modifiers is necessary to check the collisions against them.
+	rcHeightfield* ModifiersHF;
+
 	rcCompactHeightfield* CompactHF;
+	rcSpan* FakeSpanStorage;  ///< Flat span array owned by BuildFakeHeightfields; freed by FreeFakeHeightfields()
 
 	FRecastNavMeshTileGenerationDebug TileDebugSettings;
 
 #if RECAST_INTERNAL_DEBUG_DATA
 	FRecastInternalDebugData DebugData;
 #endif
+
+private:
+	bool IsModifiersHeightFieldNeeded() const;
+	bool CreateModifiersHeightField(FNavMeshBuildContext& BuildContext);
+	void BuildModifiersHeightFieldFromModifierAreas(FNavMeshBuildContext& BuildContext);
+	void AddModifierAreaToModifiersHeightField(FNavMeshBuildContext& BuildContext, const FAreaNavModifier& ModifierArea, const FTransform& LocalToWorld);
+	void AddBoxToModifiersHeightField(const FAreaNavModifier& ModifierArea, const FTransform& LocalToWorld);
+	void AddConvexShapeToModifiersHeightField(const FAreaNavModifier& ModifierArea);
+	void AddInstancedConvexShapeToModifiersHeightField(const FAreaNavModifier& ModifierArea, const FTransform& LocalToWorld);
+	void AddConvexDataToModifiersHeightField(const FConvexNavAreaData& ConvexData);
 };
 
 struct FRecastTileGeneratorWrapper : public FNonAbandonableTask
@@ -835,7 +865,8 @@ public:
 
 	NAVIGATIONSYSTEM_API FBox GrowBoundingBox(const FBox& BBox, bool bIncludeAgentHeight) const;
 	
-	/** Returns if the provided Octree Element should generate geometry on the provided NavDataConfig. Can be used to extend the logic to decide what geometry is generated on what Navmesh */
+	/** Returns if the provided Octree Element should generate geometry on the provided NavDataConfig.
+	 *  Can be used to extend the logic to decide what geometry is generated on what Navmesh. */
 	NAVIGATIONSYSTEM_API virtual bool ShouldGenerateGeometryForOctreeElement(const FNavigationOctreeElement& Element, const FNavDataConfig& NavDataConfig) const;
 	
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST) && ENABLE_VISUAL_LOG
@@ -855,6 +886,23 @@ public:
 	/** Update the config according to the resolution */
 	NAVIGATIONSYSTEM_API virtual void SetupTileConfig(const ENavigationDataResolution TileResolution, FRecastBuildConfig& OutConfig) const;
 
+	/** Stores the build priority for a tile coord. 
+	 *  Game-thread only; the map is not thread-safe. */
+	NAVIGATIONSYSTEM_API void SetTileBuildPriority(const FIntPoint& Coord, float Priority);
+
+	/** Returns the stored build priority for a tile coord, or 0.f if no entry exists. Higher values build first. */
+	NAVIGATIONSYSTEM_API float GetTileBuildPriority(const FIntPoint& Coord) const;
+
+	/** Removes any build priority entry for a tile coord. Note: the generator already clears entries automatically when a tile
+	 *  is built or removed, so callers usually do not need to call this directly. */
+	NAVIGATIONSYSTEM_API void ClearTileBuildPriority(const FIntPoint& Coord);
+
+	/** Empties the entire priority map. */
+	NAVIGATIONSYSTEM_API void ClearAllTileBuildPriorities();
+
+	/** Read-only access to the full priority map for diagnostics (debug commands, gameplay debugger, etc.). */
+	const TMap<FIntPoint, float>& GetTileBuildPriorityMap() const { return TileBuildPriorityMap; }
+
 protected:
 	// Performs initial setup of member variables so that generator is ready to
 	// do its thing from this point on. Called just after construction by ARecastNavMesh
@@ -865,7 +913,28 @@ protected:
 
 	// Updates cached list of navigation bounds
 	NAVIGATIONSYSTEM_API void UpdateNavigationBounds();
-		
+
+	// Rebuilds DestNavMesh's TileGridExtent from TotalNavBounds
+	NAVIGATIONSYSTEM_API void UpdateNavMeshTileStateGridExtent();
+
+	/** Background coverage scan: drains DestNavMesh->CoverageFrontier in FIFO order, injecting
+	 *  NotBuilt-adjacent-to-Built tiles as low-priority builds so the built region expands outward as a clean ring.
+	 *  Game-thread only. */
+	NAVIGATIONSYSTEM_API void RunCoverageScan();
+
+	/** Advances the one-time sliced cold-start frontier scan by up to MaxCoverageInitialScanTilesPerTick tiles, seeding the
+	 *  frontier from an already-built navmesh. Sets bInitialFrontierScanComplete once the whole extent is walked. */
+	NAVIGATIONSYSTEM_API void RunInitialFrontierScanSlice();
+
+	/** Clears the coverage scan run state (the inactive-until-reset flag, the initial-scan cursor, and the one-time log
+	 *  gates). Called when the grid extent changes; a fresh generator gets the same initial state from the constructor. */
+	NAVIGATIONSYSTEM_API void ResetCoverageScanState();
+
+	/** Marks a progressive-build tile that finished with no geometry as Built ("Built == processed") so background
+	 *  coverage expands past it instead of re-injecting it, clears its transient build priority, and drops it from the
+	 *  preserved set when it ended empty. No-op unless bEnableProgressiveBuild. Game-thread only. */
+	NAVIGATIONSYSTEM_API void MarkProgressiveTileProcessed(const FIntPoint& Coord);
+
 	// Sorts pending build tiles by proximity to player, so tiles closer to player will get generated first
 	NAVIGATIONSYSTEM_API virtual void SortPendingBuildTiles();
 
@@ -888,7 +957,8 @@ protected:
 		const UObject& SourceObject,
 		const FNavDataConfig& NavDataConfig) const final;
 
-	/** Returns if the provided FNavigationElement that requested a navmesh dirtying should dirty this Navmesh. Useful to avoid tiles regeneration from elements that are excluded from the provided NavDataConfig */
+	/** Returns if the provided FNavigationElement that requested a navmesh dirtying should dirty this Navmesh.
+	 *  Useful to avoid tiles regeneration from elements that are excluded from the provided NavDataConfig. */
 	NAVIGATIONSYSTEM_API virtual bool ShouldDirtyTilesRequestedByElement(
 		const UNavigationSystemV1& NavSys,
 		const FNavigationOctree& NavOctreeInstance,
@@ -898,7 +968,7 @@ protected:
 	/** Marks all tiles overlapping with InclusionBounds dirty (via MarkDirtyTiles). */
 	NAVIGATIONSYSTEM_API bool MarkNavBoundsDirty();
 
-	/** Returns the number of tiles currently populated with navigation data. O(1) — reads the maintained counter directly. */
+	/** Returns the number of tiles currently populated with navigation data. O(1) - reads the maintained counter directly. */
 	int32 GetNumActiveTiles() const { return NumActiveTiles; }
 
 	NAVIGATIONSYSTEM_API void RemoveLayers(const FIntPoint& Tile, TArray<FNavTileRef>& UpdatedTiles);
@@ -948,6 +1018,11 @@ public:
 	bool IsBuildingRestrictedToActiveTiles() const { return bRestrictBuildingToActiveTiles; }
 	NAVIGATIONSYSTEM_API bool IsInActiveSet(const FIntPoint& Tile) const;
 
+	bool ShouldPreserveExistingTiles() const
+	{
+		return bPreserveExistingTiles;
+	}
+
 	/** sets a limit to number of asynchronous tile generators running at one time
 	 *	@note if used at runtime will not result in killing tasks above limit count
 	 *	@mote function does not validate the input parameter - it's on caller */
@@ -980,7 +1055,8 @@ protected:
 		return TileGenerator;
 	}
 
-	FBox GrowDirtyBounds(const FBox& BBox, bool bIncludeAgentHeight) const;
+	/** Inflate BBox by tile-border growth (BBoxGrowthLow/High); when bIncludeAgentHeight, also extend Min.Z down by Config.AgentHeight. */
+	NAVIGATIONSYSTEM_API FBox GrowDirtyBounds(const FBox& BBox, bool bIncludeAgentHeight) const;
 
 	//----------------------------------------------------------------------//
 	// debug
@@ -1055,7 +1131,14 @@ protected:
 	TNavStatArray<FTileTimestamp> RecentlyBuiltTiles;
 #endif// WITH_EDITOR
 	
+	/** Tiles within invoker GenerationRadius. Eligible for dynamic rebuilds on geometry changes. */
 	TSet<FIntPoint> ActiveTileSet;
+
+	/** Pre-existing tiles (built, loaded, streamed in) preserved when invokers depart. */
+	TSet<FIntPoint> ExistingTileSet;
+
+	/** ExistingTileSet tiles with pending dirty areas while frozen; rebuilt when an invoker re-activates them. */
+	TSet<FIntPoint> DeferredDirtyTileSet;
 
 	/** */
 	FRecastNavMeshCachedData AdditionalCachedData;
@@ -1069,11 +1152,34 @@ protected:
 
 	uint32 bRestrictBuildingToActiveTiles:1;
 
+	/** Experimental: when true, existing tiles outside invoker radii are preserved in the navmesh. */
+	uint32 bPreserveExistingTiles : 1;
+
 	/** Runtime generator's version, increased every time all tile generators get invalidated
 	 *	like when navmesh size changes */
 	uint32 Version;
 
+	/** Default is seed-proximity; Init() switches to SortByTilePriority on progressive-build navmeshes (coverage needs it). */
 	ENavigationSortPendingTilesMethod SortPendingTilesMethod = ENavigationSortPendingTilesMethod::SortWithSeedLocations;
+
+	/** Experimental: Sparse per-tile build priority used by SortByTilePriority. Game-thread only.
+	 *  See SetTileBuildPriority / GetTileBuildPriority / ClearTileBuildPriority. */
+	TMap<FIntPoint, float> TileBuildPriorityMap;
+
+	/** Background coverage scan: linear cursor into the grid extent for the sliced cold-start initial frontier scan. */
+	int32 InitialFrontierScanCursor;
+
+	/** Background coverage scan: set once the cold-start frontier scan has walked the whole grid extent.
+	 *  Reset on generator recreation and grid extent change (see ResetCoverageScanState). */
+	uint32 bInitialFrontierScanComplete : 1;
+
+	/** Background coverage scan: set true when progressive build is on but preserve is
+	 *  off, so coverage stays inactive without per-tick logging. Stays set until ResetCoverageScanState clears it on a
+	 *  grid-extent change; a fresh generator starts cleared via the constructor. */
+	uint32 bCoverageScanInactiveUntilReset : 1;
+
+	/** Background coverage scan: gates the one-time "expansion started" log so it fires once per session/extent. */
+	uint32 bCoverageExpansionLogged : 1;
 
 	/** Grouping all the member variables used by the time slicing code together for neatness */
 	struct FSyncTimeSlicedData

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 import { BranchSpec, ConflictedResolveNFile, DescribeResult, EdgeServer, ExclusiveFileDetails, ResolveResult } from '../common/perforce';
 // TODO: Remove Circular Dependency on bot-interfaces
@@ -22,11 +23,57 @@ export function branchesMatch(branchArg1: BranchArg | null | undefined, branchAr
 		branchArg1 === branchArg2 : resolveBranchArg(branchArg1, true) === resolveBranchArg(branchArg2, true)
 }
 
+/** Can everyone who sees a bot with visibility `viewer` also see one with `target`? Decides
+ *  whether text shown to one bot's audience may name the other bot or its nodes. */
+export function visibleToAllViewersOf(viewer: BotConfig, target: BotConfig) {
+	if (target.visibility === 'all') {
+		return true
+	}
+	if (!Array.isArray(viewer.visibility) || !Array.isArray(target.visibility)) {
+		return false
+	}
+	const targetTags = new Set(target.visibility)
+	return viewer.visibility.length > 0 && viewer.visibility.every(tag => targetTags.has(tag))
+}
+
+/** Every name a node may have gone by, upper case: name, aliases, previousNames. Used to
+ *  find its state or references under an old bot or an old name. */
+export function formerNames(branch: Branch) {
+	const names = [branch.upperName, ...(branch.aliases || []), ...(branch.config.previousNames || [])]
+	return [...new Set(names.map(name => name.toUpperCase()))]
+}
+
+/** Which bot an edge's persisted state is claimed from, if any: the edge's own previousBot,
+ *  else its source node's (a node's previousBot covers every edge touching it), else its
+ *  target node's. Upper case. */
+export function previousBotForEdge(source: Branch, target: Branch) {
+	const edgeProps = source.edgeProperties.get(target.upperName)
+	return (edgeProps?.previousBot || source.config.previousBot || target.config.previousBot || '').toUpperCase()
+}
+
 // Interface for returning from non-trivial node operations
-export interface OperationResult { 
+export interface OperationResult {
 	success: boolean
 	message: string // Goal: to provide meaningful error messaging to the end user
+
+	// Set when the operation succeeded but the verify behind it hit a time
+	// budget and skipped some work. The string is what the user should see;
+	// its presence is the "partial" signal.
+	partialMessage?: string
+
+	// On failure, how the caller should classify it. 'forbidden' -> HTTP 403
+	// (authorization denied); absent -> a bad request. Only set where the
+	// distinction matters (see approveAndSubmit / ipc 'approve').
+	code?: 'forbidden'
 }
+
+export interface ShelfSubmitResult extends OperationResult {
+	submittedCl?: number
+}
+
+// submit_shelf: the resolver's shelf to submit as this merge, and who to credit for the resolve
+// description: the shelf's own text, used for the merge in place of the source change's
+export type ResolverShelf = { cl: number, resolvedBy: string, description?: string }
 
 export interface StompedRevision {
 	changelist: string
@@ -47,7 +94,8 @@ export interface StompVerificationFile {
 	stompedRevisions?: StompedRevision[] | null // revisions being stomped from common ancestor between branches
 	stompedRevisionsSkipped: boolean
 	stompedRevisionsCalculationIssues: boolean
-	
+	stompedRevisionsTimedOut?: boolean // verify hit its wall-clock budget before this file's filelog calls returned
+
 	targetFileName : string
 }
 
@@ -83,7 +131,11 @@ export function GetStompVerificationResult(verifyResult: StompVerification): Ope
 		return { success: false, message: `stompChanges Failed -- Verification had remaining text files (${verifyResult.message})` }
 	}
 
-	return { success: true, message: 'Queued stomp request' }
+	const result: OperationResult = { success: true, message: 'Queued stomp request' }
+	if (verifyResult.partialMessage) {
+		result.partialMessage = verifyResult.partialMessage
+	}
+	return result
 }
 
 export interface ExclusiveLockUser {
@@ -167,10 +219,12 @@ export interface TargetInfo {
 	author: string
 
 	targetWorkspaceForShelf?: string // Filled in during the reconsider in case of a createShelf nodeop request
-	targetWorkspaceIsPartialMatch?: boolean // Filled in during the reconsider with whether the workspace match was partial or not
+	targetWorkspaceStream?: string // Stream of targetWorkspaceForShelf when RoboMerge chose it; compared against the target stream to warn on a mismatch
 	sendNoShelfNotification: boolean // Used for internal use shelves, such as stomp changes
 
 	forceStompChanges: boolean
+	forceApproved?: boolean
+	resolverShelf?: ResolverShelf
 	additionalDescriptionText?: string
 }
 
@@ -189,16 +243,23 @@ export interface ChangeInfo extends TargetInfo {
 	defer?: boolean
 	propagatingNullMerge: boolean
 	forceCreateAShelf: boolean
+	skipAfterShelf?: boolean // 'Shelve & Skip': skip the conflicting CL once its shelf has been created successfully
 	edgeServerToHostShelf?: EdgeServer
 	targetWorkspace?: string
 	overriddenCommand: string
 	macros: string[]
+
+	isBackout?: boolean
+	backoutSourceCl?: number
 }
 
 export interface PendingChange {
 	change: ChangeInfo
 	action: MergeAction
 	newCl: number
+
+	backoutRestoreApplied?: boolean
+	backoutRestoreFileCount?: number
 }
 
 export interface Failure {
@@ -239,11 +300,11 @@ export interface AlreadyIntegrated {
 
 export class ResolveResultAdditionalInfo {
 
-	protected remainingConflicts: ConflictedResolveNFile[]
-	readonly conflictsText: string
-	readonly hasUnknownConflicts: boolean
+	protected remainingConflicts: ConflictedResolveNFile[] = []
+	readonly conflictsText: string = ""
+	readonly hasUnknownConflicts: boolean = false
 	readonly parsingError: string = ""
-	readonly successfullyParsedConflicts: boolean
+	readonly successfullyParsedConflicts: boolean = false
 
 	constructor(resolveResult?: ResolveResult) {
 		if (resolveResult) {
@@ -274,6 +335,37 @@ export interface MergeConflictAdditionalInformation {
 	limitedInfoMode?: boolean
 }
 
+// resolveResult carries two unbounded fields, each of which can push a persisted
+// node past Mongo's 16MB document limit on a huge integrate:
+//   - remainingConflicts: one entry per file 'resolve -N' reports.
+//   - conflictsText: the joined resolve output. When '-am' aborts on move/add or
+//     delete pairs, resolveHelper returns the RAW p4 output as conflictsText and
+//     never runs '-N' -- so remainingConflicts is empty but conflictsText alone is
+//     the whole 10MB+ dump. Must cap on EITHER field independently.
+// Once a conflict is this large the stomp UI is degraded to limited mode anyway,
+// so the detailed data is dead weight -- drop it. Returns true if anything trimmed.
+export const MAX_PERSISTED_CONFLICT_FILES = 5000
+export const MAX_PERSISTED_CONFLICTS_TEXT = 256 * 1024   // 256KB
+
+export function trimOversizedResolveResult(additionalInfo: MergeConflictAdditionalInformation): boolean {
+	const rr: any = additionalInfo && additionalInfo.resolveResult
+	if (!rr) {
+		return false
+	}
+	const conflicts = rr.remainingConflicts
+	const tooManyFiles = Array.isArray(conflicts) && conflicts.length > MAX_PERSISTED_CONFLICT_FILES
+	const textTooBig = typeof rr.conflictsText === 'string' && rr.conflictsText.length > MAX_PERSISTED_CONFLICTS_TEXT
+	if (!tooManyFiles && !textTooBig) {
+		return false
+	}
+	if (tooManyFiles) {
+		rr.remainingConflicts = conflicts.slice(0, MAX_PERSISTED_CONFLICT_FILES)
+	}
+	rr.conflictsText = ''
+	additionalInfo.limitedInfoMode = true
+	return true
+}
+
 export function isA_MergeConflictAdditionalInformation(obj: any): obj is MergeConflictAdditionalInformation {
   return (
     obj !== null &&
@@ -295,6 +387,7 @@ export interface ForcedCl {
 	culprit: string
 	reason: string
 	isSkip?: boolean
+	skipReasonCode?: string   // 'willredo' | 'notrelevant'; absent for programmatic skips
 }
 
 export type GateInfo = {
@@ -305,6 +398,9 @@ export type GateInfo = {
 	// optional overrides for integration window (takes precedence over any in config)
 	integrationWindow?: IntegrationWindowPane[]
 	invertIntegrationWindow?: boolean
+
+	// reason supplied when a temporary gate is set (display only; temp gate only)
+	reason?: string
 }
 
 export function gatesSame(lhs: GateInfo | null, rhs: GateInfo | null) {
@@ -357,7 +453,6 @@ export type GateEventContext = {
 	from: Branch
 	to: Branch
 	edgeLastCl: number
-	pauseCIS: boolean
 }
 
 export type BeginIntegratingToGateEvent = {
@@ -379,6 +474,8 @@ export type NagBlockageEvent = {
 	triager: string
 	triagerEmail: Promise<string>
 	ownerEmail: Promise<string>
+	acknowledgerEmail?: Promise<string>
+	retryDisabledReason?: string
 }
 
 export type PauseEvent = {
@@ -387,4 +484,15 @@ export type PauseEvent = {
 	targetBranchUpperName?: string
 	message?: string
 	owner: string
+}
+
+export type TemporaryGateEvent = {
+	action: 'created' | 'moved' | 'removed'
+	cl?: number
+	previousCl?: number
+	owner: string
+	reason: string
+	nodeOrEdgeName: string
+	sourceBranchUpperName: string
+	targetBranchUpperName?: string
 }

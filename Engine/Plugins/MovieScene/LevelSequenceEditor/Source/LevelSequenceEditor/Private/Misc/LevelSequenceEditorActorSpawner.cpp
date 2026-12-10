@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "LevelSequenceEditorActorSpawner.h"
 #include "Engine/Blueprint.h"
@@ -252,7 +253,7 @@ void FLevelSequenceEditorActorSpawner::SetupDefaultsForSpawnable(UObject* Spawne
 			{
 				SpawnSection->SetRange(TRange<FFrameNumber>::All());
 			}
-			SpawnTrack->AddSection(*SpawnSection);
+			SpawnTrack->UMovieSceneTrack::AddSection(*SpawnSection);
 			SpawnTrack->SetObjectId(Guid);
 		}
 	}
@@ -269,7 +270,7 @@ void FLevelSequenceEditorActorSpawner::SetupDefaultsForSpawnable(UObject* Spawne
 		if (TransformTrack && TransformTrack->GetAllSections().Num() == 0)
 		{
 			UMovieScene3DTransformSection* TransformSection = Cast<UMovieScene3DTransformSection>(TransformTrack->CreateNewSection());
-			TransformTrack->AddSection(*TransformSection);
+			TransformTrack->UMovieSceneTrack::AddSection(*TransformSection);
 
 			FTransform TransformOrigin;
 

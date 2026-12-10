@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -89,8 +90,6 @@ public:
 
 	virtual TSharedRef< FGenericWindow > MakeWindow() override;
 
-	virtual void AddExternalInputDevice(TSharedPtr<class IInputDevice> InputDevice);
-
 	void InitializeWindow( const TSharedRef< FGenericWindow >& InWindow, const TSharedRef< FGenericWindowDefinition >& InDefinition, const TSharedPtr< FGenericWindow >& InParent, const bool bShowImmediately );
 
 	static void OnWindowSizeChanged();
@@ -120,10 +119,7 @@ protected:
 
 private:
 
-	void OnInputDeviceModuleRegistered(const FName& Type, IModularFeature* ModularFeature);
-
 	TSharedPtr< class FAndroidInputInterface > InputInterface;
-	bool bHasLoadedInputPlugins;
 
 	/** See GetWindowUnderCursor. Game thread only. */
 	TSharedPtr<FGenericWindow> CurrentlyTouchedWindow;

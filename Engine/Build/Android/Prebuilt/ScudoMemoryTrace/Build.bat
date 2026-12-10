@@ -1,22 +1,36 @@
-set CMAKEPATH=%ANDROID_HOME%\cmake\3.22.1\bin
+@rem Copyright Epic Games, Inc. All Rights Reserved.
+@rem Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
+@echo off
 
-call :build_arch arm64-v8a
-call :build_arch x86_64
+rem Builds libScudoMemoryTrace.so for Android (arm64-v8a, x86_64) via RunUAT BuildCMakeLib,
+rem using the UE Android toolchain (Android-ARM64.cmake / Android-x64.cmake).
 
-exit /b
+setlocal
 
-:build_arch
+set LIBVERSION=1.0
 
-mkdir .build_%1
-pushd .build_%1
+if "%ANDROID_NDK_ROOT%"=="" set ANDROID_NDK_ROOT=%NDK_ROOT%
+if "%ANDROID_NDK_ROOT%"=="" (
+	echo ERROR: Neither ANDROID_NDK_ROOT nor NDK_ROOT is set.
+	exit /b 1
+)
+echo Using Android NDK: %ANDROID_NDK_ROOT%
 
-%CMAKEPATH%\cmake.exe -GNinja -DCMAKE_BUILD_TYPE=Release -DCMAKE_SYSTEM_NAME=Android -DCMAKE_SYSTEM_VERSION=28 -DCMAKE_ANDROID_ARCH_ABI=%1 -DCMAKE_ANDROID_STL_TYPE=c++_static -DCMAKE_MAKE_PROGRAM=%CMAKEPATH%\ninja.exe ..
-%CMAKEPATH%\ninja.exe
+set SCRIPT_DIR=%~dp0
+set ENGINE_ROOT=%SCRIPT_DIR%..\..\..\..
+set UAT="%ENGINE_ROOT%\Build\BatchFiles\RunUAT.bat"
 
-popd
+rem TargetArchitecture must match the toolchain file name Android-<arch>.cmake (ARM64 / x64).
+call %UAT% BuildCMakeLib -TargetPlatform=Android -TargetArchitecture=ARM64 -TargetLib=ScudoMemoryTrace -TargetLibVersion=%LIBVERSION% -TargetRootDir="%SCRIPT_DIR%." -TargetLibSourcePath="%SCRIPT_DIR%." -TargetConfigs=Release -CMakeGenerator=Makefile -MakeTarget=ScudoMemoryTrace -SkipCreateChangelist || exit /b
+call %UAT% BuildCMakeLib -TargetPlatform=Android -TargetArchitecture=x64   -TargetLib=ScudoMemoryTrace -TargetLibVersion=%LIBVERSION% -TargetRootDir="%SCRIPT_DIR%." -TargetLibSourcePath="%SCRIPT_DIR%." -TargetConfigs=Release -CMakeGenerator=Makefile -MakeTarget=ScudoMemoryTrace -SkipCreateChangelist || exit /b
 
-mkdir %1
-move /y .build_%1\libScudoMemoryTrace.so %1
-rmdir .build_%1 /s /q
+rem Deploy into the subdirs the packager (CopyScudoMemoryTracerLib) reads from.
+if not exist "%SCRIPT_DIR%arm64-v8a" mkdir "%SCRIPT_DIR%arm64-v8a"
+if not exist "%SCRIPT_DIR%x86_64"    mkdir "%SCRIPT_DIR%x86_64"
+copy /y "%SCRIPT_DIR%Binaries\Android\ARM64\Release\libScudoMemoryTrace.so" "%SCRIPT_DIR%arm64-v8a\libScudoMemoryTrace.so" || exit /b
+copy /y "%SCRIPT_DIR%Binaries\Android\x64\Release\libScudoMemoryTrace.so"   "%SCRIPT_DIR%x86_64\libScudoMemoryTrace.so"    || exit /b
 
-exit /b
+echo.
+echo Build complete. libScudoMemoryTrace.so deployed to arm64-v8a\ and x86_64\.
+
+endlocal

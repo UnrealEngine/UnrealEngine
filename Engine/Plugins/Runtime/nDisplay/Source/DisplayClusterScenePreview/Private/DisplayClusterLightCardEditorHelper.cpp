@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "DisplayClusterLightCardEditorHelper.h"
 
@@ -510,9 +511,16 @@ bool FDisplayClusterLightCardEditorHelper::CalculateNormalAndPositionInDirection
 	}
 	else
 	{
+		// The component can be missing on a root actor that Multi-User brought back after a local delete.
+		UDisplayClusterStageGeometryComponent* StageGeometryComponent = CachedRootActor.IsValid() ? CachedRootActor->GetStageGeometryComponent() : nullptr;
+		if (!StageGeometryComponent)
+		{
+			return false;
+		}
+
 		float Distance;
 
-		CachedRootActor->GetStageGeometryComponent()->GetStageDistanceAndNormal(InDirection, Distance, OutRelativeNormal);
+		StageGeometryComponent->GetStageDistanceAndNormal(InDirection, Distance, OutRelativeNormal);
 		Distance = CalculateFinalLightCardDistance(Distance, InDesiredDistanceFromFlush);
 
 		// Calculate world position
@@ -828,8 +836,10 @@ AActor* FDisplayClusterLightCardEditorHelper::SpawnStageActor(const FSpawnActorA
 	}
 	else
 	{
-		const FVector SpawnLocation = RootActor->GetDefaultCamera()->GetComponentLocation();
-		FRotator SpawnRotation = RootActor->GetDefaultCamera()->GetComponentRotation();
+		// The default camera can be missing on a root actor that Multi-User brought back after a local delete.
+		const UDisplayClusterCameraComponent* DefaultCamera = RootActor->GetDefaultCamera();
+		const FVector SpawnLocation = DefaultCamera ? DefaultCamera->GetComponentLocation() : RootActor->GetActorLocation();
+		FRotator SpawnRotation = DefaultCamera ? DefaultCamera->GetComponentRotation() : RootActor->GetActorRotation();
 		SpawnRotation.Yaw -= 180.f;
 
 		FActorSpawnParameters SpawnParameters;
@@ -944,6 +954,18 @@ void FDisplayClusterLightCardEditorHelper::AddLightCardsToRootActor(
 ADisplayClusterRootActor* FDisplayClusterLightCardEditorHelper::UpdateRootActor()
 {
 	ADisplayClusterRootActor* NewRootActor = IDisplayClusterScenePreview::Get().GetRendererRootActor(RendererId);
+
+	// Always update 'RootActorBoundingRadius'
+	RootActorBoundingRadius = 0.f;
+	if (NewRootActor)
+	{
+		// The component can be missing on a root actor that Multi-User brought back after a local delete.
+		if (const UDisplayClusterStageGeometryComponent* StageGeometryComponent = NewRootActor->GetStageGeometryComponent())
+		{
+			RootActorBoundingRadius = StageGeometryComponent->GetStageBoundingRadius();
+		}
+	}
+
 	if (NewRootActor == CachedRootActor)
 	{
 		return NewRootActor;
@@ -967,8 +989,6 @@ ADisplayClusterRootActor* FDisplayClusterLightCardEditorHelper::UpdateRootActor(
 
 	if (NewRootActor)
 	{
-		RootActorBoundingRadius = NewRootActor->GetStageGeometryComponent()->GetStageBoundingRadius();
-
 #if WITH_EDITOR
 		FCoreUObjectDelegates::OnObjectPropertyChanged.AddRaw(this, &FDisplayClusterLightCardEditorHelper::OnActorPropertyChanged);
 
@@ -977,10 +997,6 @@ ADisplayClusterRootActor* FDisplayClusterLightCardEditorHelper::UpdateRootActor(
 			Blueprint->OnCompiled().AddRaw(this, &FDisplayClusterLightCardEditorHelper::OnRootActorBlueprintCompiled);
 		}
 #endif
-	}
-	else
-	{
-		RootActorBoundingRadius = 0.f;
 	}
 
 	return NewRootActor;
@@ -1434,10 +1450,18 @@ bool FDisplayClusterLightCardEditorHelper::UpdateNormalMaps()
 		return false;
 	}
 
+	// The component can be missing on a root actor that Multi-User brought back after a local delete.
+	// Without it the normal map cannot be morphed to the stage, so keep it invalid and retry on the next call.
+	UDisplayClusterStageGeometryComponent* StageGeometryComponent = RootActor->GetStageGeometryComponent();
+	if (!StageGeometryComponent)
+	{
+		return false;
+	}
+
 	// Update this so we render from the latest projection point
 	UpdateProjectionOriginComponent();
 
-	RootActor->GetStageGeometryComponent()->Invalidate(true);
+	StageGeometryComponent->Invalidate(true);
 
 	bNormalMapInvalid = false;
 	UpdateNormalMapMesh();
@@ -1493,7 +1517,12 @@ void FDisplayClusterLightCardEditorHelper::UpdateNormalMapMesh()
 			}
 		}
 
-		CachedRootActor->GetStageGeometryComponent()->MorphProceduralMesh(NormalMapMeshComponent.Get());
+		// The component can be missing on a root actor that Multi-User brought back after a local delete.
+		UDisplayClusterStageGeometryComponent* StageGeometryComponent = CachedRootActor.IsValid() ? CachedRootActor->GetStageGeometryComponent() : nullptr;
+		if (StageGeometryComponent)
+		{
+			StageGeometryComponent->MorphProceduralMesh(NormalMapMeshComponent.Get());
+		}
 	}
 }
 

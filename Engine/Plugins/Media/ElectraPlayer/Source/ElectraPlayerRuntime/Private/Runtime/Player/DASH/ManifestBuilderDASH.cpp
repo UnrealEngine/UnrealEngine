@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "PlayerCore.h"
 #include "ElectraPlayerPrivate.h"
@@ -1181,6 +1182,7 @@ void FManifestDASHInternal::TransformIntoEpicEvent()
 		}
 		if (Params.Num())
 		{
+			OriginalPresentationDuration = GetDuration();
 			EpicEventType = bStaticStart ? EEpicEventType::Static : EEpicEventType::Dynamic;
 			// Get the event start time. This is either a Posix time in seconds since the Epoch (1/1/1970) or the special
 			// word 'now' optionally followed by a value to be added or subtracted from now.

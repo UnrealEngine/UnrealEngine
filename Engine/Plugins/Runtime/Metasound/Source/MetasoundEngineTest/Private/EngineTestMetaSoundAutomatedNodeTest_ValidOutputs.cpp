@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Algo/AllOf.h"
 #include "Containers/Array.h"
@@ -9,6 +10,7 @@
 #include "MetasoundFrontendDataTypeRegistry.h"
 #include "MetasoundOperatorInterface.h"
 #include "MetasoundLog.h"
+#include "MetasoundFrontendRegistryKey.h"
 #include "MetasoundVertexData.h"
 #include "Templates/UniquePtr.h"
 #include "Tests/AutomationCommon.h"
@@ -96,7 +98,6 @@ bool FMetasoundAutomatedNodeTest_ValidOutputs::RunTest(const FString& InRegistry
 			AddError(FString::Printf(TEXT("Failed to create operator from node %s - %s."), *InRegistryKeyString, *GetPrettyName(RegistryKey)));
 			return;
 		}
-
 
 		// Store a copy of the input values data values so the inputs
 		// can be reset to this value later during the test.

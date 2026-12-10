@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -94,7 +95,7 @@ public:
 	/**
 	 * The name of the file to dump the processor dependency graph. T
 	 * The dot file will be put in the project log folder.
-	 * To generate a svg out of that file, simply run dot executable with following parameters: -Tsvg -O filename.dot 
+	 * To generate a svg out of that file, simply run dot executable with following parameters: -Tsvg -O filename.dot
 	 */
 	UPROPERTY(EditDefaultsOnly, Category = Mass, Transient)
 	FString DumpDependencyGraphFileName;

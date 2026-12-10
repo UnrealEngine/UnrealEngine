@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 using EpicGames.Core;
 using UnrealBuildBase;
@@ -72,7 +73,12 @@ public class LiveLinkHubTarget : TargetRules
 			"AjaMedia",
 			"BlackmagicMedia",
 			"NDIMedia",
-			
+
+			// Required so the DDC fill can compile legacy Cascade-based engine content
+			// (e.g. /Engine/ArtTools/RenderToTexture). Without CascadeRuntime, SpawnEmitterAttached
+			// nodes fail to import and the Blueprint compile fails in the LLH DDC step.
+			"Cascade",
+
 		});
 
 		if (bEnableMetaHumanLiveLinkPlugin)

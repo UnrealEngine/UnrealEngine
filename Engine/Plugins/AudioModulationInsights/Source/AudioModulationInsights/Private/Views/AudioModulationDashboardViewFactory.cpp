@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 #include "AudioModulationDashboardViewFactory.h"
 
 #include "AudioInsightsStyle.h"
@@ -7,6 +8,7 @@
 #include "AudioModulationContributorsDashboardViewFactory.h"
 #include "AudioModulationInsightsCommands.h"
 #include "AudioModulationInsightsStyle.h"
+#include "AudioModulationViewUtils.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "Framework/Views/ITypedTableView.h"
 #include "IAudioInsightsModule.h"
@@ -287,48 +289,15 @@ namespace AudioModulationInsights
 			{
 				{
 					ModulatorColumnNames::ModulatorIDColumnName,
-					{
-						LOCTEXT("AudioModulation_ModulatorIDColumnName", "Modulator ID"),
-						[](const IDashboardDataViewEntry& InData) { return FText::AsNumber(FAudioModulationDashboardEntry::CastEntry(InData).ModulatorId); },
-						nullptr,
-						true /* bDefaultHidden */,
-						0.08f /* FillWidth */
-					}
+					MakeIDColumnData()
 				},
 				{
 					ModulatorColumnNames::ModulatorNameColumnName,
-					{
-						LOCTEXT("AudioModulation_ModulatorNameColumnName", "Modulator Name"),
-						[](const IDashboardDataViewEntry& InData) { return FText::FromString(FAudioModulationDashboardEntry::CastEntry(InData).DisplayName); },
-						nullptr	/* GetIconName */,
-						false /* bDefaultHidden */,
-						0.15f /* FillWidth */
-					}
+					MakeNameColumnData()
 				},
 				{
 					ModulatorColumnNames::ModulatorTypeColumnName,
-					{
-						LOCTEXT("AudioModulation_ModulatorTypeColumnName", "Modulator Type"),
-						[](const IDashboardDataViewEntry& InData)
-						{
-							return GetModulatorTraceTypeName(FAudioModulationDashboardEntry::CastEntry(InData).ModulatorType);
-						},
-						[](const IDashboardDataViewEntry& InData)
-						{
-							switch (FAudioModulationDashboardEntry::CastEntry(InData).ModulatorType) 
-							{
-								case EModulatorTraceType::ControlBus: return "AudioInsights.Icon.Modulation.ControlBus";
-								case EModulatorTraceType::ControlBusMix: return "AudioInsights.Icon.Modulation.ControlBusMix";
-								case EModulatorTraceType::Generator: return "AudioInsights.Icon.Modulation.Generator";
-								case EModulatorTraceType::ParameterPatch: return "AudioInsights.Icon.Modulation.ParameterPatch";
-								case EModulatorTraceType::COUNT: break;
-							}
-
-							return "";
-						},
-						false /* bDefaultHidden */,
-						0.15f /* FillWidth */
-					}
+					MakeTypeColumnData()
 				},
 				{
 					ModulatorColumnNames::ModulatorValueColumnName,
@@ -351,13 +320,11 @@ namespace AudioModulationInsights
 				},
 				{
 					ModulatorColumnNames::ModulatorBypassedColumnName,
-					{
-						LOCTEXT("AudioModulation_ModulatorBypassedColumnName", "Bypassed"),
-						[](const IDashboardDataViewEntry& InData) { return FText::GetEmpty(); },
-						[](const IDashboardDataViewEntry& InData) { return FAudioModulationDashboardEntry::CastEntry(InData).bIsBypassed ? "AudioInsights.Icon.CheckBoxCheck" : "AudioInsights.Icon.CheckBoxIndeterminate"; },
-						false /* bDefaultHidden */,
-						0.08f /* FillWidth */
-					}
+					MakeBypassedColumnData()
+				},
+				{
+					ModulatorColumnNames::ModulatorAssetColumnName,
+					MakeAssetColumnData()
 				}
 			};
 		};
@@ -530,20 +497,21 @@ namespace AudioModulationInsights
 
 	TSharedPtr<SWidget> FAudioModulationDashboardViewFactory::OnConstructContextMenu()
 	{
-		const FAudioModulationInsightsCommands& Commands = FAudioModulationInsightsCommands::Get();
-
+#if WITH_EDITOR
 		constexpr bool bShouldCloseWindowAfterMenuSelection = true;
 		FMenuBuilder MenuBuilder(bShouldCloseWindowAfterMenuSelection, CommandList);
 
 		MenuBuilder.BeginSection("AudioModulationDashboardActions", LOCTEXT("AudioModulationActions_HeaderText", "Modulation Options"));
 		{
-			MenuBuilder.AddMenuEntry(Commands.GetBrowseCommand(), NAME_None, TAttribute<FText>(), TAttribute<FText>(), UE::Audio::Insights::FSlateStyle::Get().CreateIcon("AudioInsights.Icon.SoundDashboard.Browse"));
-			MenuBuilder.AddMenuEntry(Commands.GetEditCommand(), NAME_None, TAttribute<FText>(), TAttribute<FText>(), UE::Audio::Insights::FSlateStyle::Get().CreateIcon("AudioInsights.Icon.SoundDashboard.Edit"));
+			AddBrowseEditMenuEntries(MenuBuilder, FilteredEntriesListView);
 		}
 
 		MenuBuilder.EndSection();
 
 		return MenuBuilder.MakeWidget();
+#else
+		return SNullWidget::NullWidget;
+#endif // WITH_EDITOR
 	}	
 
 	FSlateColor FAudioModulationDashboardViewFactory::GetRowColor(const TSharedPtr<UE::Audio::Insights::IDashboardDataViewEntry>& InRowDataPtr)

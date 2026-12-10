@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 #include "HAL/ThreadHeartBeat.h"
 #include "HAL/PlatformStackWalk.h"
 #include "HAL/PlatformTime.h"
@@ -19,6 +20,7 @@
 #include "ProfilingDebugging/CsvProfiler.h"
 #include "Misc/App.h"
 #include "Misc/Fork.h"
+#include "Misc/RunResult.h"
 #include "AutoRTFM.h"
 
 // When enabled, the heart beat thread will call abort() when a hang
@@ -476,6 +478,10 @@ void FThreadHeartBeat::HeartBeat(bool bReadConfig)
 
 void FThreadHeartBeat::HeartBeat()
 {
+	if (IsInGameThread())
+	{
+		UE::RunResult::NoteGameThreadHeartBeat(); // UE 5.9: the agent-mode hang check (any build type)
+	}
 #if USE_HANG_DETECTION
 	// disable on platforms that don't start the thread
 	if (FPlatformMisc::AllowThreadHeartBeat() == false)
@@ -782,6 +788,10 @@ void FThreadHeartBeat::KillHeartBeat()
 
 void FThreadHeartBeat::SuspendHeartBeat(bool bAllThreads)
 {
+	if (bAllThreads || IsInGameThread())
+	{
+		UE::RunResult::SuspendHangCheck(); // UE 5.9
+	}
 #if USE_HANG_DETECTION	
 	{
 		FScopeLock HeartBeatLock(&HeartBeatCritical);
@@ -822,6 +832,10 @@ void FThreadHeartBeat::SuspendHeartBeat(bool bAllThreads)
 
 void FThreadHeartBeat::ResumeHeartBeat(bool bAllThreads)
 {
+	if (bAllThreads || IsInGameThread())
+	{
+		UE::RunResult::ResumeHangCheck(); // UE 5.9
+	}
 #if USE_HANG_DETECTION	
 	bool bLastThreadResumed = false;
 	{

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -69,6 +70,7 @@ public:
 
 	/**
 	 * Singleton-like access to IHeadMountedDisplayModule
+	 * You need to call IsAvailable() in order to know if you can safely call this function.
 	 *
 	 * @return Returns reference to the highest priority IHeadMountedDisplayModule module
 	 */
@@ -76,7 +78,10 @@ public:
 	{
 		check(IsInGameThread());
 		TArray<IHeadMountedDisplayModule*> HMDModules = IModularFeatures::Get().GetModularFeatureImplementations<IHeadMountedDisplayModule>(GetModularFeatureName());
+		
+		check(HMDModules.Num() > 0);		
 		HMDModules.Sort(FCompareModulePriority());
+		
 		return *HMDModules[0];
 	}
 
@@ -97,6 +102,11 @@ public:
 	virtual void StartupModule() override
 	{
 		IModularFeatures::Get().RegisterModularFeature(GetModularFeatureName(), this);
+	}
+
+	virtual void ShutdownModule() override
+	{
+		IModularFeatures::Get().UnregisterModularFeature(GetModularFeatureName(), this);
 	}
 
 	/**

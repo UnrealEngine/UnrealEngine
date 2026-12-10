@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -6,6 +7,7 @@
 #include "Matrix3x4.h"
 #include "PrimitiveSceneProxy.h"
 #include "SkeletalRenderPublic.h"
+#include "SkinningSceneExtensionInterface.h"
 
 class USkinnedAsset;
 class FSkeletalMeshRenderData;
@@ -273,6 +275,11 @@ public:
 
 	ENGINE_API const FGuid& GetTransformProviderId() const override;
 
+	FSkinningAssetBatchKey GetBatchKey() const
+	{
+		return BatchKey;
+	}
+
 	FTransformProviderRenderProxy* GetTransformProviderProxy() const
 	{
 		return TransformProviderProxy;
@@ -341,6 +348,7 @@ protected:
 	FTransformProviderRenderProxy* TransformProviderProxy = nullptr;
 	FInstancedSkinningSceneExtensionProxyUserData* UserData = nullptr;
 	FGuid TransformProviderId;
+	FSkinningAssetBatchKey BatchKey;
 	TArray<FBoneAttachmentSocket> BoneAttachmentSockets;
 	TArray<FBoneAttachmentBinding> BoneAttachmentBindings;
 };

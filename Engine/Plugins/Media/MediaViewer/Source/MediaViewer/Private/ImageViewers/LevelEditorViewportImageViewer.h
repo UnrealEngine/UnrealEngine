@@ -1,8 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
-#include "ImageViewer/IMediaImageViewerFactory.h"
 #include "ImageViewers/SceneViewportImageViewer.h"
 #include "Library/MediaViewerLibraryItem.h"
 
@@ -12,34 +12,26 @@ namespace UE::MediaViewer::Private
 class FLevelEditorViewportImageViewer : public FSceneViewportImageViewer
 {
 public:
-	struct FFactory : public IMediaImageViewerFactory
-	{
-		FFactory()
-		{
-			Priority = 5000;
-		}
+	/** ILevelEditor maps the four viewport tabs to 0-3 and files viewports in no tab at all under this. */
+	static constexpr int32 StandaloneTabIndex = 4;
 
-		virtual bool SupportsAsset(const FAssetData& InAssetData) const override { return false; }
-		virtual TSharedPtr<FMediaImageViewer> CreateImageViewer(const FAssetData& InAssetData) const override { return nullptr; }
-		virtual TSharedPtr<FMediaViewerLibraryItem> CreateLibraryItem(const FAssetData& InAssetData) const override { return nullptr; }
-
-		virtual bool SupportsObject(TNotNull<UObject*> InObject) const override { return false; }
-		virtual TSharedPtr<FMediaImageViewer> CreateImageViewer(TNotNull<UObject*> InObject) const override { return nullptr; }
-		virtual TSharedPtr<FMediaViewerLibraryItem> CreateLibraryItem(TNotNull<UObject*> InObject) const override { return nullptr; }
-
-		virtual bool SupportsItemType(FName InItemType) const override;
-		virtual TSharedPtr<FMediaViewerLibraryItem> CreateLibraryItem(const FMediaViewerLibraryItem& InSavedItem) const override;
-	};
+	/** Derived from the standalone bucket rather than written out again, a fifth tab having to displace it. */
+	static constexpr int32 MaxTabIndex = StandaloneTabIndex;
 
 	struct FItem : public FMediaViewerLibraryItem
 	{
-		static FGuid GetIdForViewport(const FString& InConfigKey, bool bCreateIfInvalid);
-		static TSharedPtr<FSceneViewport> GetViewportFromConfigKey(const FString& InConfigKey);
+		/**
+		 * Identifies the viewport "<TabIndex>_<ConfigKey>" names, or an invalid id if it names none.
+		 *
+		 * Derived from the value alone, so a value always gets the same id, and withheld from a value the
+		 * resolver could not use - both apply IsResolvableStringValue, so an id cannot outlive that test.
+		 */
+		static FGuid GetIdForViewport(const FString& InStringValue);
+
+		/** The open viewport a value names, or null - which unlike an id changes as viewports open and close. */
 		static TSharedPtr<FSceneViewport> GetViewportFromStringValue(const FString& InStringValue);
 
-		FItem(const FString& InConfigKey);
-
-		FItem(const FGuid& InId, const FString& InConfigKey);
+		FItem(const FGuid& InId, const FString& InStringValue);
 
 		FItem(FPrivateToken&& InPrivateToken, const FMediaViewerLibraryItem& InItem);
 
@@ -60,8 +52,7 @@ public:
 
 	static const FLazyName ItemTypeName;
 
-	/** InStringValue should be Viewport0 to Viewport3 */
-	FLevelEditorViewportImageViewer(const FString& InStringValue);
+	/** InStringValue is "<TabIndex>_<ConfigKey>". @see FLevelEditorViewportGroup::GetLevelEditorViewportItems */
 	FLevelEditorViewportImageViewer(const FGuid& InId, const FString& InStringValue);
 
 	//~ Begin FMediaImageViewer

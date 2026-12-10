@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -268,7 +269,8 @@ public:
 	static EDITORSCRIPTINGUTILITIES_API bool NewLevelFromTemplate(const FString& AssetPath, const FString& TemplateAssetPath);
 
 	/**
-	 * Close the current Persistent Level (without saving it). Loads the specified level.
+	 * Close the current Persistent Level (without saving it). Loads the specified level, discarding unsaved level changes;
+	 * LevelEditorSubsystem.LoadLevel can save them or refuse instead.
 	 * @param	AssetPath				Asset Path of the level to be loaded.
 	 *		ie. /Game/MyFolder/MyAsset
 	 * @return	True if the operation succeeds.

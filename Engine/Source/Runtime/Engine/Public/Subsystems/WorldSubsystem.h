@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -87,6 +88,7 @@ public:
 	// FTickableGameObject implementation Begin
 	ENGINE_API UWorld* GetTickableGameObjectWorld() const override;
 	ENGINE_API virtual ETickableTickType GetTickableTickType() const override;
+	UE_DEPRECATED_OVERRIDE(5.5, "Use IsTickable for conditional ticks and SetTickableTickType to change the tick type after initial registration")
 	ENGINE_API virtual bool IsAllowedToTick() const override final;
 	ENGINE_API virtual void Tick(float DeltaTime) override;
 	virtual TStatId GetStatId() const override PURE_VIRTUAL(UTickableWorldSubsystem::GetStatId, return TStatId(););

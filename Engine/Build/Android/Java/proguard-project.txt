@@ -58,6 +58,12 @@
 -keep class com.epicgames.unreal.GameControllerManager {
 	public *;
 }
+-keep class com.epicgames.unreal.GestureManager {
+	public *;
+}
+-keep class com.epicgames.unreal.RotationGestureDetector {
+	public *;
+}
 -keep class com.epicgames.unreal.BitmapRendererImageReader {
 	public *;
 }

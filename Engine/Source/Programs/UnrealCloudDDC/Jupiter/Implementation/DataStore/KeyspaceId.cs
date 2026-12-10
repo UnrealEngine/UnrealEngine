@@ -1,11 +1,15 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 using System;
+using System.Text.Json;
+using System.Text.Json.Serialization;
 using EpicGames.Core;
 using Jupiter.Common;
 
 namespace Jupiter.DataStore;
 
+[JsonConverter(typeof(KeyspaceIdJsonConverter))]
 public readonly struct KeyspaceId : IEquatable<KeyspaceId>
 {
 	/// <summary>
@@ -66,4 +70,16 @@ public readonly struct KeyspaceId : IEquatable<KeyspaceId>
 	{
 		return new NamespaceId(Text.ToString());
 	}
+}
+
+/// <summary>
+/// Type converter for KeyspaceId to and from JSON
+/// </summary>
+internal sealed class KeyspaceIdJsonConverter : JsonConverter<KeyspaceId>
+{
+	/// <inheritdoc/>
+	public override KeyspaceId Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) => KeyspaceId.FromStoragePool(reader.GetString()!);
+
+	/// <inheritdoc/>
+	public override void Write(Utf8JsonWriter writer, KeyspaceId value, JsonSerializerOptions options) => writer.WriteStringValue(value.ToString());
 }

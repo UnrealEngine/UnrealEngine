@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -43,6 +44,13 @@ namespace UE::FXRenderingUtils
 	RENDERER_API bool CanMaterialRenderBeforeFXPostOpaque(const FSceneViewFamily& ViewFamily, const FPrimitiveSceneProxy& SceneProxy, const FMaterial& Material);
 
 	RENDERER_API const FGlobalDistanceFieldParameterData* GetGlobalDistanceFieldParameterData(TConstStridedView<FSceneView> Views);
+
+	/**
+	 * Re-points ParameterData's resources at the current global distance field of the view state ViewKey came from, for callers simulating outside a scene render.
+	 * Clipmap transforms are left untouched, so ViewKey must be the view that produced them or the resources will not match.
+	 */
+	RENDERER_API bool RefreshGlobalDistanceFieldResources(FSceneInterface* Scene, uint32 ViewKey, FGlobalDistanceFieldParameterData& InOutParameterData);
+
 	RENDERER_API FRDGTextureRef GetSceneVelocityTexture(const FSceneView& View);
 
 	RENDERER_API TRDGUniformBufferRef<FSceneTextureUniformParameters> GetOrCreateSceneTextureUniformBuffer(
@@ -89,24 +97,7 @@ namespace UE::FXRenderingUtils
 		RENDERER_API FRDGBufferSRVRef GetRayTracingSceneViewRDG(const FSceneInterface& Scene, const FSceneView& View);
 
 		RENDERER_API FRHIShaderResourceView* GetInlineRayTracingBindingDataBuffer(const FSceneInterface& Scene);
-
-		UE_DEPRECATED(5.7, "Please provide Scene reference instead.")
-		inline bool HasRayTracingScene(const FSceneInterface* Scene)
-		{
-			return HasRayTracingScene(*Scene);
-		}
-
-		UE_DEPRECATED(5.7, "Please provide Scene and View reference.")
-		inline FRHIRayTracingScene* GetRayTracingScene(const FSceneInterface* Scene)
-		{
-			return nullptr;
-		}
-
-		UE_DEPRECATED(5.7, "Please provide Scene and View reference.")
-		inline FRHIShaderResourceView* GetRayTracingSceneView(FRHICommandListBase& RHICmdList, const FSceneInterface* Scene)
-		{
-			return nullptr;
-		}
+		RENDERER_API FRDGBufferSRVRef GetInlineRayTracingBindingDataBufferRDG(FRDGBuilder& GraphBuilder, const FSceneInterface& Scene);
 
 		RENDERER_API FShaderBindingTableRHIRef CreateShaderBindingTable(FRHICommandListBase& RHICmdList, const FSceneInterface* Scene,  uint32 LocalBindingDataSize);
 		RENDERER_API TConstArrayView<FRayTracingShaderBindingData> GetVisibleRayTracingShaderBindings(const FSceneView& View);

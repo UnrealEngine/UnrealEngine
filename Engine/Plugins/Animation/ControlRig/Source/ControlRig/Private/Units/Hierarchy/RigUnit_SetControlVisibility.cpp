@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Units/Hierarchy/RigUnit_SetControlVisibility.h"
 #include "Units/RigUnitContext.h"
@@ -18,7 +19,8 @@ FRigUnit_GetControlVisibility_Execute()
 		{
 			if(const FRigControlElement* ControlElement = Hierarchy->Get<FRigControlElement>(CachedControlIndex))
 			{
-				bVisible = ControlElement->Settings.bShapeVisible;
+				const FRigControlShapeData& ControlShapeData = Hierarchy->GetControlSettingsShapeData(ControlElement);
+				bVisible = ControlShapeData.bShapeVisible;
 			}
 		}
 	}
@@ -37,8 +39,11 @@ FRigUnit_SetControlVisibility_Execute()
 #if WITH_EDITOR
 				if (const FRigControlElement* ControlElement = Hierarchy->Get<FRigControlElement>(CachedControlIndex))
 				{
-					if (ControlElement->Settings.AnimationType == ERigControlAnimationType::ProxyControl &&
-						ControlElement->Settings.ShapeVisibility == ERigControlVisibility::BasedOnSelection)
+					const FControlSettingsTopology& Topology = Hierarchy->GetControlSettingsTopology(ControlElement);
+					const FControlSettingsData& Data = Hierarchy->GetControlSettingsData(ControlElement);
+
+					if (Topology.AnimationType == ERigControlAnimationType::ProxyControl &&
+						Data.ShapeSettings.ShapeVisibility == ERigControlVisibility::BasedOnSelection)
 					{
 						UE_CONTROLRIG_RIGUNIT_REPORT_WARNING(
 						TEXT("SetControlVisibility: visibility of '%s' is based on selection, and cannot be modified through SetControlVisibility. "

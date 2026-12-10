@@ -1,7 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
+#include "UbaDefinitions.h"
 #include "UbaHash.h"
 #include "UbaStringBuffer.h"
 #include "UbaVector.h"
@@ -42,6 +44,10 @@ namespace uba
 		inline void WriteUtf8String(const CharType* str, u64 len);
 
 		void WriteLongString(const StringView& str, u32 threshold = 10000);
+		#if UBA_USE_CUSTOM_STRING_COMPRESSION
+		// Inline or two-pass LZ encoding for freestanding clients. Failure leaves position unchanged.
+		bool TryWriteLongString(const StringView& str, u32 maxBytes);
+		#endif
 
 		// Pre-encoded form for callers that need to know the on-wire size before writing
 		// (e.g. slot reservation in lock-free ring buffers). The constructor compresses
@@ -86,6 +92,14 @@ namespace uba
 	{
 		StackBinaryWriter() : BinaryWriter(buffer, 0, Capacity) {}
 		StackBinaryWriter& Reset() { m_pos = m_begin; m_end = buffer + Capacity; return *this; }
+		u8 buffer[Capacity];
+	};
+
+	template<u32 Capacity>
+	struct StackBinaryWriterWithOverflow : BinaryWriter
+	{
+		StackBinaryWriterWithOverflow(u64 worstCaseSize) : BinaryWriter(worstCaseSize <= Capacity ? buffer : new u8[worstCaseSize], 0, worstCaseSize <= Capacity ? u64(Capacity) : worstCaseSize) {}
+		~StackBinaryWriterWithOverflow() { if (m_begin != buffer) delete[] m_begin; }
 		u8 buffer[Capacity];
 	};
 
@@ -477,6 +491,9 @@ namespace uba
 
 	void BinaryReader::ReadString(StringBufferBase& out)
 	{
+		#if defined(__clang_analyzer__) // Loses the bound on the previous string read into a message and reports the next member's count as garbage
+		[[clang::suppress]]
+		#endif
 		out.count += u32(ReadString(out.data + out.count, (out.capacity - out.count)));
 	}
 
@@ -548,28 +565,33 @@ namespace uba
 	{
 		const u8* pos = m_pos;
 		u64 result = 0;
-		u64 byteIndex = 0;
-		bool hasMoreBytes;
-		do
+		for (u32 shift = 0; shift < 64; shift += 7)
 		{
-			if (m_pos >= m_end)
+			if (pos >= m_end)
 				return false;
 			u8 value = *pos++;
-			hasMoreBytes = value & 0x80;
-			result |= u64(value & 0x7f) << (byteIndex * 7);
-			++byteIndex;
-		} while (hasMoreBytes);
-		outValue = result;
-		m_pos = pos;
-		return true;
+			if (shift == 63 && value > 1) // Only one bit fits in the tenth byte; no continuation is possible.
+				return false;
+			result |= u64(value & 0x7f) << shift;
+			if (!(value & 0x80))
+			{
+				outValue = result;
+				m_pos = pos;
+				return true;
+			}
+		}
+		return false;
 	}
 
 	bool BinaryReader::TryReadString(StringBufferBase& out)
 	{
-		#if PLATFORM_WINDOWS
 		u64 charLen;
 		if (!TryRead7BitEncoded(charLen))
 			return false;
+		// Each character needs at least one input byte and the output needs room for its terminator.
+		if (out.count >= out.capacity || charLen >= out.capacity - out.count || charLen > GetLeft())
+			return false;
+		#if PLATFORM_WINDOWS
 		tchar* it = out.data + out.count;
 		u64 left = charLen;
 		while (left--)
@@ -603,12 +625,6 @@ namespace uba
 		*it = 0;
 		out.count = u32(it - out.data);
 		#else
-		u64 charLen;
-		if (!TryRead7BitEncoded(charLen))
-			return false;
-		u32 strCapacity = out.capacity - out.count;
-		if (charLen >= strCapacity)
-			return false;
 		ReadBytes(out.data + out.count, charLen);
 		out.count += charLen;
 		out.data[out.count] = 0;

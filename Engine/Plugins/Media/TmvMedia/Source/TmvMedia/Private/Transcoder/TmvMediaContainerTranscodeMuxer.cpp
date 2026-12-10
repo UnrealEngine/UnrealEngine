@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Transcoder/TmvMediaContainerTranscodeMuxer.h"
 
@@ -79,6 +80,17 @@ bool UTmvMediaContainerTranscodeMuxer::Start(UTmvMediaTranscodeJob* InParentJob)
 
 	FTmvMediaMuxerConfig Config;
 	Config.OutputFilename = OutputFilename;
+	Config.AudioSourceFilename = InParentJob->Settings.GetAbsoluteAudioInputPath();
+	if (InParentJob->Settings.bEnableAudioInputTrim && !InParentJob->Settings.AudioInputPath.FilePath.IsEmpty())
+	{
+		Config.AudioStartTime = FTimespan::FromSeconds(FMath::Max(InParentJob->Settings.AudioInputTrimStartSeconds, 0.0));
+		Config.AudioDuration = FTimespan::FromSeconds(FMath::Max(InParentJob->Settings.AudioInputTrimDurationSeconds, 0.0));
+	}
+	else if (InParentJob->Settings.bEnableTrim)
+	{
+		Config.AudioStartTime = FTimespan::FromSeconds(FMath::Max(InParentJob->Settings.TrimStartSeconds, 0.0));
+		Config.AudioDuration = FTimespan::FromSeconds(FMath::Max(InParentJob->Settings.TrimDurationSeconds, 0.0));
+	}
 	switch (CVarTmvTranscoderMuxerOutputMode.GetValueOnAnyThread())
 	{
 	case 1:
@@ -119,18 +131,7 @@ void UTmvMediaContainerTranscodeMuxer::RequestStop(UTmvMediaTranscodeJob* InPare
 		{
 			FScopeLock Lock(&SampleBufferCS);
 			FlushPendingRequests();
-
-			for (const ITmvMediaMuxer::FSampleRequest& Request : PendingRequests)
-			{
-				FTmvMediaMuxerSample FinalSample;
-				FinalSample.SampleNumber = Request.SampleNumber;
-				FinalSample.bIsFinalSample = true;
-				if (Muxer->AddSample(Request.TrackIndex, FinalSample) != ETmvMediaContainerResult::Success)
-				{
-					UE_LOGF(LogTmvMedia, Error, "ContainerTranscodeMuxer::RequestStop: Failed to add final sample for track %d: %ls", Request.TrackIndex, *Muxer->GetLastError());
-				}
-			}
-			PendingRequests.Empty();
+			SendFinalSamplesForPendingRequests();
 		}
 	}
 
@@ -282,6 +283,12 @@ void UTmvMediaContainerTranscodeMuxer::ReceiveAccessUnit(
 				PendingRequests.Append(InRequests);
 				// Try to fulfill from already-buffered data.
 				FlushPendingRequests();
+				// A request made after the stop's flush (the worker was still writing the last sample) gets the final
+				// sample the stop sent the others: no more samples come.
+				if (bStopRequested)
+				{
+					SendFinalSamplesForPendingRequests();
+				}
 			});
 
 			ITmvMediaMuxer::FStatusDelegate StatusDelegate;
@@ -348,6 +355,22 @@ void UTmvMediaContainerTranscodeMuxer::ReceiveAccessUnit(
 		// Try to fulfill any pending requests now that we have new data.
 		FlushPendingRequests();
 	}
+}
+
+void UTmvMediaContainerTranscodeMuxer::SendFinalSamplesForPendingRequests()
+{
+	// Must be called with SampleBufferCS held.
+	for (const ITmvMediaMuxer::FSampleRequest& Request : PendingRequests)
+	{
+		FTmvMediaMuxerSample FinalSample;
+		FinalSample.SampleNumber = Request.SampleNumber;
+		FinalSample.bIsFinalSample = true;
+		if (Muxer->AddSample(Request.TrackIndex, FinalSample) != ETmvMediaContainerResult::Success)
+		{
+			UE_LOGF(LogTmvMedia, Error, "ContainerTranscodeMuxer: Failed to add final sample for track %d: %ls", Request.TrackIndex, *Muxer->GetLastError());
+		}
+	}
+	PendingRequests.Empty();
 }
 
 void UTmvMediaContainerTranscodeMuxer::FlushPendingRequests()

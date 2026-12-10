@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 #pragma once
 
 #include "Utils/PVAttributes.h"
@@ -12,7 +13,7 @@ namespace PV::AttributesHelper
 		int32 BranchPointIndex
 	);
 
-	float GetBranchPointScale(
+	PROCEDURALVEGETATION_API float GetBranchPointScale(
 		PV::FPointScaleAttributeConstView PointScaleAttribute,
 		PV::FBranchPointsAttributeConstView BranchPointsAttribute,
 		PV::FBranchParentNumberAttributeConstView BranchParentNumberAttribute,

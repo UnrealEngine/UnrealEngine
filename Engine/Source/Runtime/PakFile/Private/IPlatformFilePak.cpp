@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "IPlatformFilePak.h"
 #include "HAL/FileManager.h"
@@ -5710,7 +5711,10 @@ bool FPakPlatformFile::Initialize(IPlatformFile* Inner, const TCHAR* CmdLine)
 	ExcludedNonPakExtensions.Add(TEXT("ubulk"));
 	ExcludedNonPakExtensions.Add(TEXT("uexp"));
 	ExcludedNonPakExtensions.Add(TEXT("uptnl"));
+	// A platform whose stage keeps shader libraries loose opens them from disk (HAL/Platform.h)
+#if !PLATFORM_STAGES_LOOSE_SHADER_LIBRARIES
 	ExcludedNonPakExtensions.Add(TEXT("ushaderbytecode"));
+#endif
 	ExcludedNonPakExtensions.Add(TEXT("metalmap"));
 #endif
 

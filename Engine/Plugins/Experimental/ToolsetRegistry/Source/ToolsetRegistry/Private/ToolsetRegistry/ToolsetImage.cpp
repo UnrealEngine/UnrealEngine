@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "ToolsetRegistry/ToolsetImage.h"
 
@@ -57,4 +58,41 @@ bool FToolsetImage::SetFromFile(const FString& Path)
 	EncodeImage(ImageWrapper, Data);
 	MimeType = TEXT("image/png");
 	return true;
+}
+
+bool FToolsetImage::SetFromImageView(const FImageView& Image, bool bForceOpaque)
+{
+	IImageWrapperModule& ImageWrapperModule = FModuleManager::LoadModuleChecked<IImageWrapperModule>("ImageWrapper");
+	if(TSharedPtr<IImageWrapper> ImageWrapper = ImageWrapperModule.CreateImageWrapper(EImageFormat::PNG))
+	{
+		FImage ConvertedImage;
+		FImageView SettableImage = Image;
+		const ERawImageFormat::Type SupportedRawFormat = ImageWrapper->GetSupportedRawFormat(Image.Format);
+		if(bForceOpaque)
+		{
+			Image.CopyTo(ConvertedImage, ERawImageFormat::BGRA8, Image.GetGammaSpace());
+			TArrayView<FColor> Colors = ConvertedImage.AsBGRA8();
+			for (FColor& Color : Colors)
+			{
+				Color.A = 255;
+			}
+			SettableImage = ConvertedImage;
+		}
+		else if(SupportedRawFormat != Image.Format)
+		{
+			Image.CopyTo(ConvertedImage, SupportedRawFormat, Image.GetGammaSpace());
+			SettableImage = ConvertedImage;
+		}
+
+		ERGBFormat RGBFormat;
+		int BitDepth;
+		ImageWrapper->ConvertRawImageFormat(SettableImage.Format, RGBFormat, BitDepth);
+		if(ImageWrapper->SetRaw(SettableImage.RawData, SettableImage.GetImageSizeBytes(), SettableImage.SizeX, SettableImage.SizeY, RGBFormat, BitDepth))
+		{
+			EncodeImage(ImageWrapper, Data);
+			MimeType = TEXT("image/png");
+			return true;
+		}
+	}
+	return false;
 }

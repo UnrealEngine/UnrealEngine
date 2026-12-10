@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 using UnrealBuildTool;
 
@@ -14,23 +15,17 @@ public class ToolsetRegistry : ModuleRules
 
 		PublicDefinitions.Add("WITH_AIASSISTANT_EPIC_INTERNAL=1");
 
-
-		PublicIncludePaths.AddRange(
-			new string[] {
-			}
-			);
-
-
-		PrivateIncludePaths.AddRange(
-			new string[] {
-			}
-			);
+		PrivateIncludePaths.Add(System.IO.Path.Combine(ModuleDirectory, "Private"));
 
 
 		PublicDependencyModuleNames.AddRange(
 			new string[]
 			{
+				"AsyncFunctionResult",
 				"Core",
+				"CoreUObject",
+				"JsonUtilities",
+				"ToolsetCore",
 			}
 			);
 
@@ -39,27 +34,27 @@ public class ToolsetRegistry : ModuleRules
 			new string[]
 			{
 				"AssetRegistry",
-				"CoreUObject",
 				"DeveloperSettings",
-				"EditorFramework",
-				"EditorScriptingUtilities",
-				"EditorSubsystem",
-				"Engine",
+				"ImageCore",
+				"ImageWrapper",
 				"Json",
-				"JsonUtilities",
-				"JsonUtilitiesEditor",
-				"Kismet",
-				"PythonScriptPlugin",
-				"UnrealEd",
-				"FileSandboxCore",
+				"Projects",
 			}
 			);
 
-
-		DynamicallyLoadedModuleNames.AddRange(
-			new string[]
-			{
-			}
-			);
+		if (Target.bBuildEditor)
+		{
+			PrivateDependencyModuleNames.AddRange(
+				new string[]
+				{
+					"ClassViewer",
+					"EditorScriptingUtilities",
+					"Engine",
+					"JsonUtilitiesEditor",
+					"PropertyEditor",
+					"UnrealEd",
+				}
+				);
+		}
 	}
 }

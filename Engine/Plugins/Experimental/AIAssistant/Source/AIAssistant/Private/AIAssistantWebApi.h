@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 #pragma once
 
 #include "Async/Future.h"
@@ -8,16 +9,37 @@
 #include "Templates/Tuple.h"
 #include "Templates/UnrealTemplate.h"
 #include "Templates/ValueOrError.h"
+#include "Serialization/JsonSerializable.h"
+#include "Serialization/JsonSerializerMacros.h"
 #include "UObject/StrongObjectPtr.h"
 
+#include "AIAssistantAgentSelection.h"
+#include "AIAssistantAssetTypes.h"
 #include "AIAssistantLog.h"
-#include "AIAssistantTypes.h"
+#include "AIAssistantAgentEnvironmentTypes.h"
+#include "AIAssistantConversationTypes.h"
+#include "AIAssistantStagingBackend.h"
+#include "AIAssistantToolAccessPreference.h"
 #include "AIAssistantWebJavaScriptDelegateBinder.h"
 #include "AIAssistantWebJavaScriptExecutor.h"
 #include "AIAssistantWebJavaScriptResultDelegate.h"
 
 namespace UE::AIAssistant
 {
+	// Sign-in state of a host that owns the user's sign-in (see AIAssistantHostSignIn.h).
+	struct FHostSignInState : public FJsonSerializable
+	{
+		// Whether the host has a signed-in account.
+		bool bIsSignedIn = false;
+		// Whether the host can start a sign-in now.
+		bool bCanSignIn = false;
+
+		BEGIN_JSON_SERIALIZER
+			JSON_SERIALIZE("isSignedIn", bIsSignedIn);
+			JSON_SERIALIZE("canSignIn", bCanSignIn);
+		END_JSON_SERIALIZER
+	};
+
 	// Interface for a subset of the Epic Developer Assistant API.
 
 	// API to communicate with the web assistant.
@@ -26,7 +48,7 @@ namespace UE::AIAssistant
 		friend class FWebApiAccessor;
 
 	public:
-		FWebApi(
+		AIASSISTANT_API FWebApi(
 			IWebJavaScriptExecutor& JavaScriptExecutor,
 			IWebJavaScriptDelegateBinder& JavaScriptDelegateBinder,
 			FSimpleMulticastDelegate& UnbindDelegate);
@@ -35,33 +57,48 @@ namespace UE::AIAssistant
 		FWebApi(const FWebApi&) = delete;
 		FWebApi& operator=(const FWebApi&) = delete;
 
-		virtual ~FWebApi();
+		AIASSISTANT_API virtual ~FWebApi();
 
-		// Whether the web API is available in the current execution environment.
-		TFuture<TValueOrError<FWebApiBoolResult, FString>> IsAvailable();
+		// Checks whether the loaded page runs the assistant. Resolves to the page's availability, or to an error
+		// string when the script fails. FWebApiAvailability::bValue is set once the page exposes the eda API.
+		// FWebApiAvailability::bIsChallenge is set when the page lacks it and looks like a bot check. When neither
+		// is set, the page is not available.
+		AIASSISTANT_API TFuture<TValueOrError<FWebApiAvailability, FString>> IsAvailable();
 
 		// Add a message to a conversation.
-		void AddMessageToConversation(const FAddMessageToConversationOptions& Options);
+		AIASSISTANT_API TFuture<TValueOrError<FConversationId, FString>> AddMessageToConversation(
+			const FAddMessageToConversationOptions& Options);
 
 		// Create a new conversation.
-		TFuture<TValueOrError<void, FString>> CreateConversation();
+		AIASSISTANT_API TFuture<TValueOrError<void, FString>> CreateConversation(
+			const FCreateConversationOptions& Options);
+
+		// Select an existing conversation.
+		AIASSISTANT_API TFuture<TValueOrError<void, FString>> SelectConversation(
+			const FConversationId& ConversationId);
 
 		// Get a conversation by ID.
 		// If no ID is specified, the current conversation should be returned.
-		virtual TFuture<TValueOrError<FConversation, FString>> GetConversation(
+		AIASSISTANT_API virtual TFuture<TValueOrError<FConversation, FString>> GetConversation(
 			const TOptional<FConversationId>& ConversationId);
 
 		// Add an agent environment for the currently logged in user
 		// returning the ID. If a matching environment already exists for the
 		// user, this should return the existing environment (i.e upsert).
-		TFuture<TValueOrError<FAgentEnvironmentHandle, FString>> AddAgentEnvironment(
+		AIASSISTANT_API TFuture<TValueOrError<FAgentEnvironmentHandle, FString>> AddAgentEnvironment(
 			const FAgentEnvironment& AgentEnvironment);
 
 		// Set agent environment for the conversational UI.
-		void SetAgentEnvironment(const FAgentEnvironmentId& AgentEnvironmentId);
+		AIASSISTANT_API void SetAgentEnvironment(const FAgentEnvironmentId& AgentEnvironmentId);
+
+		// Bypass the assistant's sign-in requirement for this session.
+		// The requirement must never be bypassed in production.
+#if WITH_DEV_AUTOMATION_TESTS
+		AIASSISTANT_API void BypassSignInRequirement(bool bBypass);
+#endif
 
 		// Update the global locale state.
-		void UpdateGlobalLocale(const FString& LocaleString);
+		AIASSISTANT_API void UpdateGlobalLocale(const FString& LocaleString);
 
 		// Opaque handle to data needed to unregister an event callback.
 		using FEventCallbackHandle = TTuple<FString, FString>;
@@ -71,55 +108,143 @@ namespace UE::AIAssistant
 
 		// Register for conversation updates. To unregister the callback return
 		// EHandlerStatus::Unregister or explicitly call UnregisterOnConversationUpdate.
-		TFuture<TValueOrError<FEventCallbackHandle, FString>> RegisterOnConversationUpdate(
+		AIASSISTANT_API TFuture<TValueOrError<FEventCallbackHandle, FString>> RegisterOnConversationUpdate(
 			FOnConversationUpdateCallback OnConversationUpdate);
 
 		// Unregister conversation update callback using the CallbackRegistration returned from
 		// RegisterOnConversationUpdate.
-		void UnregisterOnConversationUpdate(const FEventCallbackHandle& Registration);
+		AIASSISTANT_API void UnregisterOnConversationUpdate(const FEventCallbackHandle& Registration);
 
 		// Update the list of pending files modified by tool calls for a conversation.
 		// Called by the C++ backend after each tool call to report which files were modified.
-		void UpdatePendingFileList(const FUpdatePendingFileListOptions& Options);
+		AIASSISTANT_API void UpdatePendingFileList(const FUpdatePendingFileListOptions& Options);
+
+		// Send dropped assets to the frontend.
+		void ConsumeDragAndDropPayload(const FDragAndDropPayload& Payload);
 
 		using FOnPendingFileDecisionCallback = TFunction<void(FOnPendingFileDecisionOptions)>;
 
 		// Register a callback for when the user approves or rejects pending file changes.
-		TFuture<TValueOrError<FEventCallbackHandle, FString>> RegisterOnPendingFileDecision(
+		AIASSISTANT_API TFuture<TValueOrError<FEventCallbackHandle, FString>> RegisterOnPendingFileDecision(
 			FOnPendingFileDecisionCallback OnPendingFileDecision);
 
 		// Unregister pending file decision callback using the handle returned from
 		// RegisterOnPendingFileDecision.
-		void UnregisterOnPendingFileDecision(const FEventCallbackHandle& Registration);
+		AIASSISTANT_API void UnregisterOnPendingFileDecision(const FEventCallbackHandle& Registration);
+
+		using FOnNotificationCountsCallback = TFunction<void(FOnNotificationCountsOptions)>;
+
+		// Register a callback for when the number of conversations with an unseen response, or
+		// of conversations waiting on the user, changes. The frontend also reports the current
+		// counts on registering.
+		AIASSISTANT_API TFuture<TValueOrError<FEventCallbackHandle, FString>> RegisterOnNotificationCounts(
+			FOnNotificationCountsCallback OnNotificationCounts);
+
+		// Unregister notification counts callback using the handle returned from
+		// RegisterOnNotificationCounts.
+		AIASSISTANT_API void UnregisterOnNotificationCounts(const FEventCallbackHandle& Registration);
+
+		// Tell the frontend whether the host application is the active one. A response that
+		// finishes while it is not counts as unseen.
+		AIASSISTANT_API void SetHostActive(bool bActive);
+
+		using FOnAssetOpenCallback = TFunction<void(FString)>;
+
+		// Register a callback for when the user opens an asset link in the chat. The
+		// callback receives the asset's object path.
+		TFuture<TValueOrError<FEventCallbackHandle, FString>> RegisterOnAssetOpen(
+			FOnAssetOpenCallback OnAssetOpen);
+
+		// Unregister asset-open callback.
+		void UnregisterOnAssetOpen(const FEventCallbackHandle& Registration);
+
+		// Replace the frontend's copy of the host's sign-in state. Only sent when the host owns
+		// the user's sign-in.
+		TFuture<TValueOrError<void, FString>> SetHostSignInState(const FHostSignInState& State);
+
+		using FOnHostSignInRequestCallback = TFunction<void()>;
+
+		// Register a callback for when the user asks the frontend to sign in, which the host
+		// then does.
+		TFuture<TValueOrError<FEventCallbackHandle, FString>> RegisterOnHostSignInRequest(
+			FOnHostSignInRequestCallback OnHostSignInRequest);
+
+		// Unregister host sign-in request callback.
+		void UnregisterOnHostSignInRequest(const FEventCallbackHandle& Registration);
+
+		using FOnPathLinkCallback = TFunction<void(FString)>;
+
+		// Register a callback for when the user opens a folder link in the chat. The
+		// callback receives the Content Browser folder path.
+		TFuture<TValueOrError<FEventCallbackHandle, FString>> RegisterOnFolderOpen(
+			FOnPathLinkCallback OnFolderOpen);
+
+		// Unregister folder-open callback.
+		void UnregisterOnFolderOpen(const FEventCallbackHandle& Registration);
+
+		// Register a callback for when the user opens a file link in the chat. The
+		// callback receives the absolute path on disk.
+		TFuture<TValueOrError<FEventCallbackHandle, FString>> RegisterOnFileOpen(
+			FOnPathLinkCallback OnFileOpen);
+
+		// Unregister file-open callback.
+		void UnregisterOnFileOpen(const FEventCallbackHandle& Registration);
+
+		using FOnAssetInfoRequestCallback = TFunction<void(TArray<FString>)>;
+
+		// Register a callback for when the frontend asks for the details of assets it shows as chips.
+		// The host answers with SetAssetInfo.
+		TFuture<TValueOrError<FEventCallbackHandle, FString>> RegisterOnAssetInfoRequest(
+			FOnAssetInfoRequestCallback OnAssetInfoRequest);
+
+		// Unregister asset-details callback.
+		void UnregisterOnAssetInfoRequest(const FEventCallbackHandle& Registration);
+
+		// Hand asset details to the frontend, answering its request for them.
+		void SetAssetInfo(const FAssetInfoPayload& Payload);
+
+		// Replace the frontend's agent selector. The frontend changes mode when the selected
+		// agent changes, so call this after the host has switched.
+		void SetAvailableAgents(const FAvailableAgents& Agents);
+
+		using FOnAgentSelectCallback = TFunction<void(FString)>;
+
+		// Register a callback for when the user picks an agent in the frontend. The callback
+		// receives the agent's ID from SetAvailableAgents.
+		TFuture<TValueOrError<FEventCallbackHandle, FString>> RegisterOnAgentSelect(
+			FOnAgentSelectCallback OnAgentSelect);
+
+		// Unregister agent-select callback.
+		void UnregisterOnAgentSelect(const FEventCallbackHandle& Registration);
 
 	protected:
 		// Format a function call of a member with result handling.
-		FString FormatFunctionCall(
+		AIASSISTANT_API FString FormatFunctionCall(
 			const TCHAR* InstanceName, const TCHAR* FunctionName,
 			const TCHAR* Arguments = TEXT(""), const FString& HandlerId = FString()) const;
 
 		// Format a function callback which calls a given handler ID with a result.
-		FString FormatFunctionCallback(const FString& HandlerId) const;
+		AIASSISTANT_API FString FormatFunctionCallback(const FString& HandlerId) const;
 
 		// Format JavaScript for result and error handler function calls.
-		TPair<FString, FString> FormatResultAndErrorHandlers(const FString& HandlerId) const;
+		AIASSISTANT_API TPair<FString, FString> FormatResultAndErrorHandlers(const FString& HandlerId) const;
 
 		// Execute a javascript function getting the result as a JSON encoded string.
-		TFuture<UAIAssistantWebJavaScriptResultDelegate::FResult> ExecuteFunction(
+		AIASSISTANT_API TFuture<UAIAssistantWebJavaScriptResultDelegate::FResult> ExecuteFunction(
 			const TCHAR* InstanceName, const TCHAR* FunctionName,
 			const TCHAR* Arguments = TEXT(""));
 
 		// Register a callback with Javascript, allowing the given TFunction to be called multiple
 		// times from Javascript. This is virtual so that the returned handler ID can be captured
 		// in tests.
-		virtual FString RegisterCallback(
+		AIASSISTANT_API virtual FString RegisterCallback(
 			TFunction<UAIAssistantWebJavaScriptResultDelegate::EHandlerStatus(
 				UAIAssistantWebJavaScriptResultDelegate::FResult)> Callback);
 
 		// Execute a javascript function handling the result with the specified handler.
 		// NOTE: This is virtual so tests can capture the function, arguments and handler ID before
 		// they're inserted into a script.
-		virtual void ExecuteAsyncFunction(
+		AIASSISTANT_API virtual void ExecuteAsyncFunction(
 			const TCHAR* InstanceName, const TCHAR* FunctionName, const TCHAR* Arguments,
 			const TCHAR* HandlerId);
 
@@ -269,28 +394,29 @@ namespace UE::AIAssistant
 		}
 
 		// Unregister a previously registered event callback.
-		void UnregisterEventCallback(
+		AIASSISTANT_API void UnregisterEventCallback(
 			const TCHAR* JsFunctionName, const FEventCallbackHandle& Handle);
 
 	private:
 		// Call the underlying binder.
-		void BindUObject(const FString& Name, UObject* Object, bool bIsPermanent = true) override;
+		AIASSISTANT_API void BindUObject(const FString& Name, UObject* Object, bool bIsPermanent = true) override;
 
 		// Unbind from the underlying binder and remove the reference to
 		// WebJavaScriptResultDelegate as it is likely being destroyed.
-		void UnbindUObject(const FString& Name, UObject* Object, bool bIsPermanent = true) override;
+		AIASSISTANT_API void UnbindUObject(const FString& Name, UObject* Object, bool bIsPermanent = true) override;
 
 	protected:
 		IWebJavaScriptExecutor& WebJavaScriptExecutor;
 		IWebJavaScriptDelegateBinder& WebJavaScriptDelegateBinder;
 		TStrongObjectPtr<UAIAssistantWebJavaScriptResultDelegate> WebJavaScriptResultDelegate;
 
-	protected:
-		// Fully qualified name of the global object that implements the web API.
-		static const FString WebApiObjectName;
+	public:
+		// Global receiver name shared with the agent process host's event dispatch.
+		static AIASSISTANT_API const FString WebApiObjectName;
 
+	protected:
 		// JavaScript function that determines whether the web API is available.
-		static const FString WebApiAvailableFunction;
+		static AIASSISTANT_API const FString WebApiAvailableFunction;
 
 	private:
 		// FString::Format() template that requires:
@@ -300,11 +426,11 @@ namespace UE::AIAssistant
 		//   the result of the function.
 		// * NotifyHandlerOfError: JavaScript snippet that is called with "error" to handle
 		//   a function error.
-		static const FString FunctionCallFormatTemplate;
-		static const FString FunctionCallbackFormatTemplate;
+		static AIASSISTANT_API const FString FunctionCallFormatTemplate;
+		static AIASSISTANT_API const FString FunctionCallbackFormatTemplate;
 
 		// JavaScript that converts a variable called "error" into a string or returns the
 		// original object.
-		static const FString ConvertErrorToString;
+		static AIASSISTANT_API const FString ConvertErrorToString;
 	};
 }

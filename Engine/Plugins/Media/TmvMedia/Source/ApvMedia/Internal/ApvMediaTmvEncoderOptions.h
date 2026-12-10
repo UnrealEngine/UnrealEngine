@@ -1,10 +1,12 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
 #include "ApvMediaTypes.h"
 #include "Encoder/TmvMediaEncoderOptions.h"
 #include "Misc/FrameRate.h"
+#include "Misc/Optional.h"
 
 #include "ApvMediaTmvEncoderOptions.generated.h"
 
@@ -82,13 +84,56 @@ struct FApvMediaTmvEncoderOptions : public FTmvMediaEncoderOptions
 	EApvMediaProfile Profile = EApvMediaProfile::YCbCr422_10;
 
 	/**
+	 * How much to compress. Maximum fills the data rate allowed by the band; the other levels keep the same quality
+	 * on every frame, so the file is only as large as the content needs.
+	 */
+	UPROPERTY(EditAnywhere, Category = "Settings")
+	EApvMediaQuality Quality = EApvMediaQuality::Standard;
+
+	/**
 	 * Coded data rate band Setting.
 	 * If the bitrate is not specified otherwise, this determines the max coded data rate (higher band leads to higher bit rate).
 	 */
-	UPROPERTY(EditAnywhere, Category = "Settings")
+	UPROPERTY(EditAnywhere, Category = "Settings", meta = (EditCondition = "Quality == EApvMediaQuality::Maximum", EditConditionHides))
 	EApvMediaBand Band = EApvMediaBand::Band2;
 
-	// todo: bitrate/quality specification: low, standard, high, ultra. (Family parameter)
+	/**
+	 * Quantization parameter for Custom quality, on the 10-bit scale for every profile. Lower is higher quality and
+	 * larger files.
+	 */
+	UPROPERTY(EditAnywhere, Category = "Settings", meta = (EditCondition = "Quality == EApvMediaQuality::Custom", EditConditionHides, ClampMin = "0", ClampMax = "63"))
+	int32 QP = 36;
+
+	/** Constant quantization parameter for the selected quality, or unset for Maximum. */
+	TOptional<int32> GetConstantQP() const
+	{
+		// The values are for 10 bits; each extra bit of depth needs 6 more for the same quality.
+		const int32 BitDepthOffset = (GetBitDepth() - 10) * 6;
+		switch (Quality)
+		{
+			case EApvMediaQuality::High:
+			{
+				return 32 + BitDepthOffset;
+			}
+			case EApvMediaQuality::Standard:
+			{
+				return 36 + BitDepthOffset;
+			}
+			case EApvMediaQuality::Compact:
+			{
+				return 42 + BitDepthOffset;
+			}
+			case EApvMediaQuality::Custom:
+			{
+				return QP + BitDepthOffset;
+			}
+			case EApvMediaQuality::Maximum:
+			default:
+			{
+				return {};
+			}
+		}
+	}
 
 	/**
 	 * Specify the encoding optimization level.
@@ -97,7 +142,8 @@ struct FApvMediaTmvEncoderOptions : public FTmvMediaEncoderOptions
 	EApvMediaPreset Preset = EApvMediaPreset::Medium;
 
 	/**
-	 * Number of worker thread to encode tiles (0 = automatically use the available number of cores).
+	 * Number of worker thread to encode tiles. 0 = automatic: in a transcode job, each frame in flight gets an equal
+	 * share of the hardware threads; elsewhere, the number of cores.
 	 */
 	UPROPERTY(EditAnywhere, Category = "Advanced", meta = (ClampMin = "0.0"))
 	int32 NumThreads = 0;

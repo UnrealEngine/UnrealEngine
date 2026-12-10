@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "MP4Utilities.h"
 #include "MP4UtilitiesModule.h"
@@ -295,7 +296,26 @@ namespace MP4Utilities
 			}
 			OutBoxInfo.DataOffset += 16;
 		}
-		OutBoxInfo.Data = MakeConstArrayView(GetCurrentDataPointer(), OutBoxInfo.Size ? OutBoxInfo.Size - OutBoxInfo.DataOffset : GetNumBytesRemaining());
+		// A size of zero means this box extends to "the end of the file".
+		// This should not happen in practice since this box is all likelihood not the
+		// last one in the file. If it does happen then we set the size to the remainder
+		// of the data we have.
+		if (OutBoxInfo.Size == 0)
+		{
+			// The box size always includes the size and type fields, so add those in.
+			OutBoxInfo.Size = GetNumBytesRemaining() + OutBoxInfo.DataOffset;
+		}
+		// Check that the size is not less than what we read so far.
+		if (OutBoxInfo.Size < OutBoxInfo.DataOffset)
+		{
+			return false;
+		}
+		// Check that we have at least as many data bytes as the box claims it contains.
+		if (OutBoxInfo.Size - OutBoxInfo.DataOffset > GetNumBytesRemaining())
+		{
+			return false;
+		}
+		OutBoxInfo.Data = MakeConstArrayView(GetCurrentDataPointer(), OutBoxInfo.Size - OutBoxInfo.DataOffset);
 		return true;
 	}
 
@@ -409,6 +429,13 @@ namespace MP4Utilities
 				CHECK_READ(16);
 				BoxInternalOffset += 16;
 			}
+			// Size safety check.
+			if (bi->Size < BoxInternalOffset)
+			{
+				LastError = FString::Printf(TEXT("Size of `%s` box (%lld bytes) is less than the box header itself. Malformed file cannot be processed."), *GetPrintableBoxAtom(bi->Type), (long long int) bi->Size);
+				return false;
+			}
+
 			// Shall we read this box?
 			if (bi->Type != MakeBoxAtom('m','d','a','t'))
 			{

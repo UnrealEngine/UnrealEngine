@@ -117,6 +117,7 @@ Name | Description
 `target` | `string`<br>The target to query
 `outcomes` | [JobStepOutcome](#jobstepoutcome-enum)`[]`<br>Whether to match a job that produced warnings
 `commitTag` | `string`<br>Finds the last commit with this tag
+`default` | `boolean`<br>Whether this query should be the default selection in the dashboard dropdown
 
 ## JobStepOutcome (Enum)
 
@@ -196,6 +197,8 @@ Name | Description
 `tempStorageDir` | `string`<br>Path to the temporary storage dir
 `environment` | `string` `->` `string`<br>Environment variables to be set when executing the job
 `tokens` | [TokenConfig](#tokenconfig)`[]`<br>Tokens to allocate for this agent type
+`condition` | `string`<br>Stream-tag condition for this agent type to be valid. If the condition evaluates to false against the stream's tags, the agent type is removed during config load.
+`overrides` | [AgentConfigOverride](#agentconfigoverride)`[]`<br>List of conditional overrides for this agent type, evaluated against stream tags. The first matching override is applied.
 
 ## TokenConfig
 
@@ -207,6 +210,18 @@ Name | Description
 `clientId` | `string`<br>Client id to use to request a new token
 `clientSecret` | `string`<br>Client secret to request a new access token
 `envVar` | `string`<br>Environment variable to set with the access token
+
+## AgentConfigOverride
+
+Configuration override for an agent type, applied when a stream-tag condition matches
+
+Name | Description
+---- | -----------
+`condition` | `string`<br>Stream-tag condition for this override to apply
+`pool` | `string`<br>Override pool value
+`workspace` | `string`<br>Override workspace value
+`tempStorageDir` | `string`<br>Override temp storage dir
+`environment` | `string` `->` `string`<br>Override environment variables (merged with base)
 
 ## WorkspaceConfig
 
@@ -255,6 +270,8 @@ Name | Description
 `initialAgentType` | `string`<br>Initial agent type to parse the buildgraph script on
 `submitNewChange` | `string`<br>Path to a file within the stream to submit to generate a new changelist for jobs
 `submitDescription` | `string`<br>Description for new changelists
+`showLatestChange` | `boolean`<br>Whether to show the "Latest Change" option in the change dropdown on the dashboard. Defaults to true.
+`allowFreeformChange` | `boolean`<br>Whether to allow freeform changelist number entry in the change dropdown on the dashboard. Defaults to true.
 `defaultChange` | [ChangeQueryConfig](#changequeryconfig)`[]`<br>Default change to build at. Each object has a condition parameter which can evaluated by the server to determine which change to use.
 `arguments` | `string[]`<br>Fixed arguments for the new job
 `parameters` | [TemplateTextParameterConfig](#templatetextparameterconfig)/[TemplateListParameterConfig](#templatelistparameterconfig)/[TemplateBoolParameterConfig](#templateboolparameterconfig)`[]`<br>Parameters for this template
@@ -515,6 +532,7 @@ Name | Description
 `autoRcaSlackEnabled` | `boolean`<br>Whether to post auto-RCA results to the issue's Slack triage thread
 `maxMentions` | `integer`<br>Maximum number of people to mention on a triage thread
 `allowMentions` | `boolean`<br>Whether to mention people on this thread. Useful to disable for testing.
+`autoInviteUsers` | `boolean`<br>Whether to automatically invite users to the channel
 `inviteRestrictedUsers` | `boolean`<br>Uses the admin.conversations.invite API to invite users to the channel
 `skipWhenEmpty` | `boolean`<br>Skips sending reports when there are no active issues.
 `showMergeWarnings` | `boolean`<br>Whether to show warnings about merging changes into the origin stream.

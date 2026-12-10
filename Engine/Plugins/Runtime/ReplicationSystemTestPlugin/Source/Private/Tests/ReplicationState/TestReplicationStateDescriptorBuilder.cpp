@@ -1,16 +1,20 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "TestReplicationStateDescriptorBuilder.h"
 #include "NetworkAutomationTest.h"
 #include "NetworkAutomationTestMacros.h"
+#include "Iris/Core/IrisLog.h"
 #include "Iris/ReplicationState/InternalReplicationStateDescriptorUtils.h"
 #include "Iris/ReplicationState/ReplicationStateDescriptorBuilder.h"
+#include "Iris/ReplicationState/ReplicationStateDescriptorConfig.h"
 #include "Iris/ReplicationState/InternalPropertyReplicationState.h"
 #include "Iris/ReplicationState/PropertyNetSerializerInfoRegistry.h"
 #include "Iris/ReplicationState/ReplicationStateFwd.h"
 #include "Iris/Serialization/InternalNetSerializers.h"
 #include "Iris/Serialization/NetSerializers.h"
 #include "Iris/Serialization/RemoteObjectReferenceNetSerializer.h"
+#include "Logging/LogScopedVerbosityOverride.h"
 // UnrealNetwork.h needed for DOREPLIFETIME macros.
 #include "Net/UnrealNetwork.h"
 
@@ -1266,6 +1270,86 @@ UE_NET_TEST_FIXTURE(FTestReplicationStateDescriptorBuilderFixture, UTestReplicat
 	}
 }
 
+class FTestFullPushModelValidationFixture : public FTestReplicationStateDescriptorBuilderFixture
+{
+protected:
+	virtual void SetUp() override
+	{
+		FTestReplicationStateDescriptorBuilderFixture::SetUp();
+		OriginalEnsureFullyPushModelClassNames = GetEnsureFullyPushModelClassNames();
+	}
+
+	virtual void TearDown() override
+	{
+		GetEnsureFullyPushModelClassNames() = MoveTemp(OriginalEnsureFullyPushModelClassNames);
+		FTestReplicationStateDescriptorBuilderFixture::TearDown();
+	}
+
+	void EnsureClassIsFullyPushModel(const UClass* Class)
+	{
+		GetEnsureFullyPushModelClassNames().AddDefaulted_GetRef().ClassName = Class->GetFName();
+	}
+
+	static constexpr int32 GetExpectedEnsureCount(int32 FailingDescriptorCount)
+	{
+		return DO_ENSURE ? FailingDescriptorCount : 0;
+	}
+
+private:
+	static TArray<FReplicationStateDescriptorClassPushModelConfig>& GetEnsureFullyPushModelClassNames()
+	{
+		// UReplicationStateDescriptorConfig is not exported and the list has no setter.
+		const UClass* ConfigClass = FindObjectChecked<UClass>(nullptr, TEXT("/Script/IrisCore.ReplicationStateDescriptorConfig"));
+		const FProperty* Property = ConfigClass->FindPropertyByName(TEXT("EnsureFullyPushModelClassNames"));
+		check(Property != nullptr);
+		return *Property->ContainerPtrToValuePtr<TArray<FReplicationStateDescriptorClassPushModelConfig>>(ConfigClass->GetDefaultObject());
+	}
+
+	TArray<FReplicationStateDescriptorClassPushModelConfig> OriginalEnsureFullyPushModelClassNames;
+};
+
+UE_NET_TEST_FIXTURE(FTestFullPushModelValidationFixture, FullPushModelValidationEnsuresForPartiallyPushBasedClass)
+{
+	UClass* TestClass = UTestReplicationStateDescriptor_TestClassForPartialPushModelValidation::StaticClass();
+	EnsureClassIsFullyPushModel(TestClass);
+
+	FTestEnsureScope EnsureScope;
+	LOG_SCOPE_VERBOSITY_OVERRIDE(LogIris, ELogVerbosity::Error);
+	InitDescriptorsFromClass(TestClass);
+
+	UE_NET_ASSERT_EQ(Descriptors.Num(), 1);
+	UE_NET_ASSERT_EQ(EnsureScope.GetCount(), GetExpectedEnsureCount(1));
+}
+
+UE_NET_TEST_FIXTURE(FTestFullPushModelValidationFixture, FullPushModelValidationEnsuresForClassBuiltBeforeValidationWasEnabled)
+{
+	UClass* TestClass = UTestReplicationStateDescriptor_TestClassForLatePartialPushModelValidation::StaticClass();
+
+	FTestEnsureScope EnsureScope;
+	LOG_SCOPE_VERBOSITY_OVERRIDE(LogIris, ELogVerbosity::Error);
+	InitDescriptorsFromClass(TestClass);
+	UE_NET_ASSERT_EQ(EnsureScope.GetCount(), 0);
+
+	Descriptors.Reset();
+	EnsureClassIsFullyPushModel(TestClass);
+	InitDescriptorsFromClass(TestClass);
+
+	UE_NET_ASSERT_EQ(Descriptors.Num(), 1);
+	UE_NET_ASSERT_EQ(EnsureScope.GetCount(), GetExpectedEnsureCount(1));
+}
+
+UE_NET_TEST_FIXTURE(FTestFullPushModelValidationFixture, FullPushModelValidationDoesNotEnsureForFullyPushBasedClass)
+{
+	UClass* TestClass = UTestReplicationStateDescriptor_TestClassForFullPushModelValidation::StaticClass();
+	EnsureClassIsFullyPushModel(TestClass);
+
+	FTestEnsureScope EnsureScope;
+	InitDescriptorsFromClass(TestClass);
+
+	UE_NET_ASSERT_EQ(Descriptors.Num(), 1);
+	UE_NET_ASSERT_EQ(EnsureScope.GetCount(), 0);
+}
+
 }
 
 // Function definitions
@@ -1577,6 +1661,34 @@ void UTestReplicationStateDescriptor_TestClassWithPushBasedAndNonPushBasedProper
 	DOREPLIFETIME_WITH_PARAMS_FAST(ThisClass, IntNotPushBasedA, LifetimeParams);
 	DOREPLIFETIME_WITH_PARAMS_FAST(ThisClass, IntNotPushBasedB, LifetimeParams);
 	DOREPLIFETIME_WITH_PARAMS_FAST(ThisClass, IntNotPushBasedC, LifetimeParams);
+}
+
+void UTestReplicationStateDescriptor_TestClassForPartialPushModelValidation::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
+{
+	FDoRepLifetimeParams LifetimeParams;
+	LifetimeParams.bIsPushBased = true;
+	DOREPLIFETIME_WITH_PARAMS_FAST(ThisClass, IntPushBased, LifetimeParams);
+
+	LifetimeParams.bIsPushBased = false;
+	DOREPLIFETIME_WITH_PARAMS_FAST(ThisClass, IntNotPushBased, LifetimeParams);
+}
+
+void UTestReplicationStateDescriptor_TestClassForLatePartialPushModelValidation::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
+{
+	FDoRepLifetimeParams LifetimeParams;
+	LifetimeParams.bIsPushBased = true;
+	DOREPLIFETIME_WITH_PARAMS_FAST(ThisClass, IntPushBased, LifetimeParams);
+
+	LifetimeParams.bIsPushBased = false;
+	DOREPLIFETIME_WITH_PARAMS_FAST(ThisClass, IntNotPushBased, LifetimeParams);
+}
+
+void UTestReplicationStateDescriptor_TestClassForFullPushModelValidation::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
+{
+	FDoRepLifetimeParams LifetimeParams;
+	LifetimeParams.bIsPushBased = true;
+	DOREPLIFETIME_WITH_PARAMS_FAST(ThisClass, IntPushBasedA, LifetimeParams);
+	DOREPLIFETIME_WITH_PARAMS_FAST(ThisClass, IntPushBasedB, LifetimeParams);
 }
 
 

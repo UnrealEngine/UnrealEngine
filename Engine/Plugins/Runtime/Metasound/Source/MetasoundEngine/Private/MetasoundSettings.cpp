@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "MetasoundSettings.h"
 
@@ -496,7 +497,7 @@ const FMetaSoundPageSettings& UMetaSoundSettings::GetTargetPageSettings() const
 #endif // !NO_LOGGING
 	};
 
-	const FName TargetPage = TargetPageNameOverride.IsSet() ? *TargetPageNameOverride : TargetPageName;
+	const FName TargetPage = GetTargetPageName();
 
 #if WITH_EDITOR
 	if (const FMetaSoundPageSettings* TargetSettings = GetTargetPageSettingsFromOverride(TargetPage))
@@ -522,6 +523,11 @@ const FMetaSoundPageSettings& UMetaSoundSettings::GetTargetPageSettings() const
 
 	WarnIfUninitialized(DefaultPageSettings);
 	return DefaultPageSettings;
+}
+
+FName UMetaSoundSettings::GetTargetPageName() const
+{
+	return TargetPageNameOverride.IsSet() ? *TargetPageNameOverride : TargetPageName;
 }
 
 #if WITH_EDITOR
@@ -653,8 +659,7 @@ bool UMetaSoundSettings::SetTargetPage(FName PageName)
 #if WITH_EDITOR
 	if (const FMetaSoundPageSettings* PageSetting = FindPageSettings(PageName))
 	{
-		const FName TargetPage = TargetPageNameOverride.IsSet() ? *TargetPageNameOverride : TargetPageName;
-		if (TargetPage != PageSetting->Name)
+		if (GetTargetPageName() != PageSetting->Name)
 		{
 			TargetPageNameOverride = PageSetting->Name;
 			UE_LOGF(LogMetaSound, Display, "Target page override set to '%ls'.", *PageSetting->Name.ToString());

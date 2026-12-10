@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "MeshPartitionModifiersCustomizations.h"
 
@@ -33,6 +34,24 @@
 
 namespace UE::MeshPartition
 {
+TSharedRef<IDetailCustomization> FMeshPartitionActorDetails::MakeInstance()
+{
+	return MakeShareable(new FMeshPartitionActorDetails);
+}
+
+void FMeshPartitionActorDetails::CustomizeDetails(IDetailLayoutBuilder& DetailBuilder)
+{
+	DetailBuilder.SortCategories([](const TMap<FName, IDetailCategoryBuilder*>& CategoryMap)
+	{
+		static const FName MeshPartitionCategoryName(TEXT("MeshPartition"));
+		if (IDetailCategoryBuilder* const* MeshPartitionCategory = CategoryMap.Find(MeshPartitionCategoryName))
+		{
+			// Slot between Transform (priority tier 1000) and Default tier (4000)
+			(*MeshPartitionCategory)->SetSortOrder(1500);
+		}
+	});
+}
+
 FMegaMeshProjectSculptLayersModifierDetails::FMegaMeshProjectSculptLayersModifierDetails()
 	: Controller(MakeShared<FSculptLayersModifiersController>()) { }
 

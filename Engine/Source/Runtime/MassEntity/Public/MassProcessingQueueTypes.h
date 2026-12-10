@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -8,12 +9,6 @@
 #include "Tasks/Task.h"
 
 #define UE_API MASSENTITY_API
-
-// Default cap on concurrently-active Mass chunks tracked by FActiveChunkTracker.
-// Can be overridden via *.Build.cs
-#ifndef UE_MASS_MAX_ACTIVE_CHUNKS
-#define UE_MASS_MAX_ACTIVE_CHUNKS 512
-#endif
 
 class UMassProcessor;
 
@@ -119,6 +114,20 @@ namespace UE::Mass
 			return &MatrixBits[RowIndex * WordsPerRow];
 		}
 
+		/** True if the given element has no contenders (its row is all zero). The diagonal is never set. */
+		bool IsRowEmpty(int32 RowIndex) const
+		{
+			const WordType* RESTRICT Row = GetRowWordPointer(RowIndex);
+			for (int32 WordIndex = 0; WordIndex < WordsPerRow; ++WordIndex)
+			{
+				if (Row[WordIndex] != 0)
+				{
+					return false;
+				}
+			}
+			return true;
+		}
+
 	private:
 		int32 NumElements = 0;
 		int32 WordsPerRow = 0;
@@ -152,258 +161,13 @@ namespace UE::Mass
 		FQueuedChunk& operator=(const FQueuedChunk&) = delete;
 		FQueuedChunk& operator=(FQueuedChunk&& Other) = delete;
 
-		uint64 GetChunkID() const
-		{
-			return (reinterpret_cast<uint64>(Params.Archetype) << 16) ^ static_cast<uint64>(Params.EntityRange.ChunkIndex);
-		}
-
-		bool IsSameArchetypeChunk(const FQueuedChunk& Other) const
-		{
-			return GetChunkID() == Other.GetChunkID();
-		}
-
 		EState State = EState::Pending;
-		int32 ActiveChunkSlotIndex = INDEX_NONE;
 
 		/** Count of how many "ProcessAfter" chunks remain (includes "ProcessBefore" from other chunks/processors) */
 		int32 RemainingDependencyCount = 0;
 		FProcessorWorker* OwningProcessorWorker = nullptr;
 		const FQueryInfo* QueryInfo = nullptr;
 		FMassChunkProcessingQueueParams Params;
-	};
-
-	/** Tracks which FQueuedChunks are active to manage contention */
-	class FActiveChunkTracker
-	{
-	public:
-		using WordType = uint64;
-		static constexpr int32 MaxActiveChunks = UE_MASS_MAX_ACTIVE_CHUNKS;
-		static constexpr uint64 InvalidChunkID = 0;
-		FActiveChunkTracker() = default;
-
-		void Init(const FContentionMatrix& InMatrix)
-		{
-			MatrixRef = &InMatrix;
-			WordsPerRow = InMatrix.GetWordsPerRow();
-
-			// Initialize IDs to 0
-			for (int32 i = 0; i < MaxActiveChunks; ++i)
-			{
-				ChunkIDs[i].store(InvalidChunkID, std::memory_order_relaxed);
-				SlotRefCounts[i] = 0;
-				SlotLocks[i].clear();
-			}
-
-			SlotAssignmentLock.clear();
-
-			// Resize bitmask buffer: MaxActiveChunks slots * WordsPerRow
-			BitmaskBuffer.Reset();
-			BitmaskBuffer.SetNumZeroed(MaxActiveChunks * WordsPerRow);
-		}
-
-		/**
-		 * Checks active contention and reserves the chunk's contention index if safe
-		 */
-		bool TryAcquireAccess(FQueuedChunk& Chunk, int32 DirectChunkContentionIndex)
-		{
-			const uint64 ChunkID = Chunk.GetChunkID();
-			checkSlow(ChunkID != InvalidChunkID);
-			checkSlow(DirectChunkContentionIndex >= 0);
-			checkSlow(Chunk.ActiveChunkSlotIndex == -1);
-
-			// Fast scan (relaxed)
-			int32 FoundIndex = -1;
-			for (int32 i = 0; i < MaxActiveChunks; ++i)
-			{
-				if (ChunkIDs[i].load(std::memory_order_relaxed) == ChunkID)
-				{
-					FoundIndex = i;
-					break;
-				}
-			}
-
-			if (FoundIndex != -1)
-			{
-				// Existing slot
-				LockSlot(FoundIndex);
-
-				// Validate slot ownership
-				if (ChunkIDs[FoundIndex].load(std::memory_order_acquire) != ChunkID)
-				{
-					UnlockSlot(FoundIndex);
-					// Retry from scratch (extremely unlikely)
-					return TryAcquireAccess(Chunk, DirectChunkContentionIndex);
-				}
-
-				WordType* SlotBits = GetSlotBits(FoundIndex);
-				const WordType* JobRow = MatrixRef->GetRowWordPointer(DirectChunkContentionIndex);
-
-				// Contention check
-				for (int32 w = 0; w < WordsPerRow; ++w)
-				{
-					if ((SlotBits[w] & JobRow[w]) != 0)
-					{
-						UnlockSlot(FoundIndex);
-						return false;
-					}
-				}
-
-				// Mark active
-				AddJobToBitmask(SlotBits, DirectChunkContentionIndex);
-				++SlotRefCounts[FoundIndex];
-
-				UnlockSlot(FoundIndex);
-
-				Chunk.ActiveChunkSlotIndex = FoundIndex;
-				return true;
-			}
-
-			// assign slot for new ChunkID
-			while (SlotAssignmentLock.test_and_set(std::memory_order_acquire))
-			{
-				FPlatformProcess::YieldCycles(10);
-			}
-
-			// Double-check under AllocationLock (someone may have added it)
-			for (int32 i = 0; i < MaxActiveChunks; ++i)
-			{
-				if (ChunkIDs[i].load(std::memory_order_relaxed) == ChunkID)
-				{
-					SlotAssignmentLock.clear(std::memory_order_release);
-					// Re-run the found path (will lock+validate)
-					return TryAcquireAccess(Chunk, DirectChunkContentionIndex);
-				}
-			}
-
-			int32 AssignedSlotIndex = -1;
-			// find an empty slot
-			for (int32 i = 0; i < MaxActiveChunks; ++i)
-			{
-				if (ChunkIDs[i].load(std::memory_order_acquire) == InvalidChunkID)
-				{
-					AssignedSlotIndex = i;
-					break;
-				}
-			}
-
-			if (AssignedSlotIndex == -1)
-			{
-				SlotAssignmentLock.clear(std::memory_order_release);
-				// Soft overflow: every slot is in use. Caller (FProcessingQueue::TryActivateChunk)
-				// already handles `false` as "couldn't acquire right now"; the chunk is left in
-				// the queue and retried later. If hit regularly, raise MaxActiveChunks via
-				// Target.MassMaxActiveChunks in the .Target.cs.
-				OnSlotExhausted();
-				return false;
-			}
-
-			// Initialize under slot lock BEFORE setting ChunkID
-			LockSlot(AssignedSlotIndex);
-
-#if DO_CHECK
-			check(ChunkIDs[AssignedSlotIndex].load(std::memory_order_relaxed) == InvalidChunkID);
-#endif
-
-			WordType* SlotBits = GetSlotBits(AssignedSlotIndex);
-			FMemory::Memzero(SlotBits, WordsPerRow * sizeof(WordType));
-
-#if DO_CHECK
-			const int32 WordIdx = (DirectChunkContentionIndex >> FContentionMatrix::BitsPerWordLog2);
-			check(WordIdx >= 0 && WordIdx < WordsPerRow);
-#endif
-
-			AddJobToBitmask(SlotBits, DirectChunkContentionIndex);
-			SlotRefCounts[AssignedSlotIndex] = 1;
-
-			// Publish LAST
-			ChunkIDs[AssignedSlotIndex].store(ChunkID, std::memory_order_release);
-
-			UnlockSlot(AssignedSlotIndex);
-			SlotAssignmentLock.clear(std::memory_order_release);
-
-			Chunk.ActiveChunkSlotIndex = AssignedSlotIndex;
-			return true;
-		}
-
-		void ReleaseAccess(FQueuedChunk& Chunk, int32 DirectChunkContentionIndex)
-		{
-			const int32 SlotIndex = static_cast<int32>(Chunk.ActiveChunkSlotIndex);
-			checkSlow(SlotIndex >= 0 && SlotIndex < MaxActiveChunks);
-
-			const uint64 ChunkID = Chunk.GetChunkID();
-			checkSlow(ChunkID != InvalidChunkID);
-			checkSlow(DirectChunkContentionIndex >= 0);
-
-			LockSlot(SlotIndex);
-
-			// Validate slot still belongs to this chunk
-			check(ChunkIDs[SlotIndex].load(std::memory_order_acquire) == ChunkID);
-
-			WordType* SlotBits = GetSlotBits(SlotIndex);
-
-			const int32 WordIdx = (DirectChunkContentionIndex >> FContentionMatrix::BitsPerWordLog2);
-
-#if DO_CHECK
-			check(WordIdx >= 0 && WordIdx < WordsPerRow);
-#endif
-			const int32 BitOffset = (DirectChunkContentionIndex & (FContentionMatrix::BitsPerWord - 1));
-			SlotBits[WordIdx] &= ~(WordType(1) << BitOffset);
-
-			--SlotRefCounts[SlotIndex];
-#if DO_CHECK
-			check(SlotRefCounts[SlotIndex] >= 0);
-#endif
-
-			if (SlotRefCounts[SlotIndex] == 0)
-			{
-				// release so prior writes are visible before anyone observes Invalid and reuses slot
-				ChunkIDs[SlotIndex].store(InvalidChunkID, std::memory_order_release);
-			}
-
-			UnlockSlot(SlotIndex);
-
-			Chunk.ActiveChunkSlotIndex = INDEX_NONE;
-		}
-
-
-	private:
-		/** Logs a once-per-process warning when the tracker runs out of slots. Defined out-of-line to keep logging deps out of this header. */
-		UE_API void OnSlotExhausted();
-
-		const FContentionMatrix* MatrixRef = nullptr;
-		int32 WordsPerRow = 0;
-
-		alignas(64) std::atomic<uint64> ChunkIDs[MaxActiveChunks];
-		std::atomic_flag SlotLocks[MaxActiveChunks];
-		int32 SlotRefCounts[MaxActiveChunks];
-
-		std::atomic_flag SlotAssignmentLock;
-		TArray<WordType> BitmaskBuffer;
-
-		FORCEINLINE WordType* GetSlotBits(int32 SlotIndex)
-		{
-			return &BitmaskBuffer[SlotIndex * WordsPerRow];
-		}
-
-		FORCEINLINE void LockSlot(int32 SlotIndex)
-		{
-			while (SlotLocks[SlotIndex].test_and_set(std::memory_order_acquire))
-			{
-				FPlatformProcess::YieldCycles(10);
-			}
-		}
-
-		FORCEINLINE void UnlockSlot(int32 SlotIndex)
-		{
-			SlotLocks[SlotIndex].clear(std::memory_order_release);
-		}
-
-		FORCEINLINE void AddJobToBitmask(WordType* SlotBits, int32 JobIndex)
-		{
-			const int32 WordIdx = (JobIndex >> FContentionMatrix::BitsPerWordLog2);
-			const int32 BitOffset = (JobIndex & (FContentionMatrix::BitsPerWord - 1));
-			SlotBits[WordIdx] |= (WordType(1) << BitOffset);
-		}
 	};
 
 	/**
@@ -537,187 +301,6 @@ namespace UE::Mass
 		}
 	};
 
-	/** Tracks which chunks are actively being processed with a refcount */
-	struct FActiveChunkSet
-	{
-	private:
-		struct FChunkSlot
-		{
-			uint64 Index;
-
-		};
-	public:
-		static constexpr int32 Capacity = 32;
-		static constexpr uint64 EmptyValue = 0;
-		const int32 MaxSlots;
-
-		FActiveChunkSet(int32 InMaxSlots)
-			: MaxSlots(InMaxSlots)
-		{
-			checkf(MaxSlots <= Capacity, TEXT("FActiveChunkSet::MaxSlots (%d) exceeded Capacity (%d)."), MaxSlots, Capacity);
-
-			for (std::atomic<uint64>& Slot : Slots)
-			{
-				Slot.store(EmptyValue, std::memory_order_relaxed);
-			}
-			for (std::atomic<int32>& RefCount : RefCounts)
-			{
-				RefCount.store(0, std::memory_order_relaxed);
-			}
-		}
-
-		/**
-		 * Adds an ID to the set.
-		 * Returns true if added, false if it was already present.
-		 */
-		bool TryAddExclusive(uint64 ID)
-		{
-			check(ID != EmptyValue);
-
-			int32 CandidateIndex = INDEX_NONE;
-
-			for (;;)
-			{
-				for (int32 Index = 0; Index < MaxSlots; ++Index)
-				{
-					const uint64 Val = Slots[Index].load(std::memory_order_seq_cst);
-
-					if (Val == ID)
-					{
-						return false; // Already exists
-					}
-
-					if (CandidateIndex == INDEX_NONE && Val == EmptyValue)
-					{
-						CandidateIndex = Index;
-						break;
-					}
-				}
-
-				if (CandidateIndex != INDEX_NONE)
-				{
-					uint64 Expected = EmptyValue;
-					if (Slots[CandidateIndex].compare_exchange_strong(Expected, ID, std::memory_order_seq_cst))
-					{
-						// this is an exclusive add so we can just force refcount to 1 for the previously empty slot
-						RefCounts[CandidateIndex].store(1, std::memory_order_seq_cst);
-						return true;
-					}
-
-					// someone else took this slot or added an item, loop and try again
-				}
-				else
-				{
-					checkf(false, TEXT("FActiveChunkSet overflow! Active chunks exceeded Capacity (%d)."), Capacity);
-					return false;
-				}
-			}
-		}
-
-		/**
-		 * Adds the ID to the set if not present
-		 * Increments the refcount for the ID
-		 * Returns the new refcount
-		 */
-		int32 AddGetRefCount(uint64 ID)
-		{
-			check(ID != EmptyValue);
-
-			int32 CandidateIndex = INDEX_NONE;
-
-			for (;;)
-			{
-				for (int32 Index = 0; Index < MaxSlots; ++Index)
-				{
-					const uint64 Val = Slots[Index].load(std::memory_order_seq_cst);
-
-					if (Val == ID)
-					{
-						int32 NewCount = RefCounts[Index].fetch_add(1, std::memory_order_seq_cst) + 1;
-						return NewCount;
-					}
-
-					if (CandidateIndex == INDEX_NONE && Val == EmptyValue)
-					{
-						CandidateIndex = Index;
-						break;
-					}
-				}
-
-				if (CandidateIndex != INDEX_NONE)
-				{
-					uint64 Expected = EmptyValue;
-					if (Slots[CandidateIndex].compare_exchange_strong(Expected, ID, std::memory_order_seq_cst))
-					{
-						// this is an exclusive add so we can just force refcount to 1 for the previously empty slot
-						RefCounts[CandidateIndex].store(1, std::memory_order_seq_cst);
-						return 1;
-					}
-
-					// someone else took this slot or added an item, loop and try again
-				}
-				else
-				{
-					checkf(false, TEXT("FActiveChunkSet overflow! Active chunks exceeded MaxSlots (%d)."), MaxSlots);
-					return 0;
-				}
-			}
-		}
-
-		/**
-		 * Decrement the refcount for ID and remove it if the count is 0
-		 */
-		void Remove(uint64 ID)
-		{
-			checkSlow(ID != EmptyValue);
-
-			for (int32 Index = 0; Index < MaxSlots; ++Index)
-			{
-				std::atomic<uint64>& Slot = Slots[Index];
-
-				if (Slot.load(std::memory_order_seq_cst) == ID)
-				{
-					int32 NewCount = RefCounts[Index].fetch_add(-1, std::memory_order_seq_cst) - 1;
-
-					if (NewCount == 0)
-					{
-						Slot.store(EmptyValue, std::memory_order_seq_cst);
-						// double check that the refcount is still 0:
-						NewCount = RefCounts[Index].load(std::memory_order_seq_cst);
-						if (NewCount > 0)
-						{
-							// something else added a refcount between our operations
-							// restore the ID and move on
-							Slot.store(ID, std::memory_order_seq_cst);
-						}
-						return;
-					}
-				}
-			}
-		}
-
-		/**
-		 * Checks if the ID exists in the set.
-		 */
-		bool Contains(uint64 ID) const
-		{
-			checkSlow(ID != EmptyValue);
-			for (int32 i = 0; i < MaxSlots; ++i)
-			{
-				if (Slots[i].load(std::memory_order_acquire) == ID)
-				{
-					return true;
-				}
-			}
-			return false;
-		}
-
-	private:
-		// alignas(64) to avoid false sharing
-		alignas(64) std::atomic<uint64> Slots[Capacity];
-		alignas(64) std::atomic<int32> RefCounts[Capacity];
-	};
-
 	/**
 	 * Increments a change-tracking atomic variable when leaving a scope.
 	 * Used with FChangeListener for efficient synchronization of workers waiting for resources.
@@ -809,8 +392,23 @@ namespace UE::Mass
 		/** Contention index for cross-chunk contention on each chunk processed */
 		int32 ChunkGlobalContentionIndex = INDEX_NONE;
 
-		/** Contention index for direct chunk contention on each chunk processed */
+		/**
+		 * True if any other query/processor contends with this query at the global (cross-chunk) level.
+		 * When false the ChunkGlobalContentionIndex reservation is a no-op, so it is skipped entirely.
+		 * Conservatively defaults to true; set at InitQueue once the global contention matrix is built.
+		 */
+		bool bHasGlobalChunkContenders = true;
+
+		/** Dense per-query index (0..NumQueries-1); used as the node id for direct-contention color assignment. */
 		int32 ChunkContentionIndex = INDEX_NONE;
+
+		/**
+		 * Precomputed direct-chunk-contention "color" bitmask for this query. While this query processes a
+		 * chunk, these bits are OR'd into the chunk's ActiveContentionMask; a concurrently-runnable query that
+		 * directly conflicts shares >=1 bit and defers the chunk. 0 = this query never directly conflicts with
+		 * any concurrently-runnable query, so its chunks process with zero per-chunk contention overhead.
+		 */
+		uint64 ContentionColorMask = 0;
 
 		FDataAccess DataAccess;
 		const FMassEntityQuery* SourceQuery = nullptr;
@@ -879,6 +477,13 @@ namespace UE::Mass
 		int32 CurrentQueryIndex = INDEX_NONE;
 
 		bool bRequiresGameThread = true;
+
+		/**
+		 * True for a processor that doesn't itself need the main thread but sits on the main thread's critical
+		 * path: some main-thread processor depends on it, directly or transitively.
+		 * Set by FProcessingQueue::IdentifyMainThreadCriticalProcessors once per queue build.
+		 */
+		bool bIsMainThreadCritical = false;
 
 		void InitThreadRequirement();
 		void InitWriteContention(FContentionMatrix& ContentionMatrix, FQueuedProcessor& Other);

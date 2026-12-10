@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "MassSimulationSubsystem.h"
 #include "MassEntityManager.h"
@@ -21,14 +22,24 @@ namespace UE::Mass::Simulation
 {
 	bool bDoEntityCompaction = true;
 	bool bSimulationTickingEnabled = true;
+#if WITH_EDITOR
+	bool bBlockMainThreadInEditorWorlds = false;
+#endif // WITH_EDITOR
 
 	namespace Private
 	{
 	FAutoConsoleVariableRef CVars[] = {
 		{TEXT("mass.EntityCompaction"), bDoEntityCompaction, TEXT("Maximize the number of entities per chunk"), ECVF_Cheat}
-		, {TEXT("mass.SimulationTickingEnabled"), bSimulationTickingEnabled, TEXT("Controls whether Mass simulation ticking is allowed in game worlds. Upon changing the value it also stops/starts Mass simulation ticking, if needed"), 
+		, {TEXT("mass.SimulationTickingEnabled"), bSimulationTickingEnabled, TEXT("Controls whether Mass simulation ticking is allowed in game worlds. Upon changing the value it also stops/starts Mass simulation ticking, if needed"),
 			FConsoleVariableDelegate::CreateStatic(UMassSimulationSubsystem::HandleSimulationTickingEnabledCVarChange)}
 		};
+
+#if WITH_EDITOR
+	FAutoConsoleVariableRef CVarBlockMainThreadInEditorWorlds(TEXT("mass.Simulation.BlockMainThreadInEditorWorlds"), bBlockMainThreadInEditorWorlds,
+		TEXT("When true, Mass processing in editor worlds blocks the game thread to completion, so unrelated game-thread tasks cannot be "
+			"serviced mid-phase and re-enter Mass. Defaults to false to match game behavior. Only has an effect while mass.UseProcessingQueue is true."),
+		FConsoleVariableDelegate::CreateStatic(UMassSimulationSubsystem::HandleBlockMainThreadInEditorWorldsCVarChange));
+#endif // WITH_EDITOR
 	}
 }
 
@@ -117,6 +128,9 @@ void UMassSimulationSubsystem::PostInitialize()
 		check(Settings);
 		MassEntitySettingsChangeHandle = Settings->GetOnSettingsChange().AddUObject(this, &UMassSimulationSubsystem::OnMassEntitySettingsChange);
 
+		// pick up a value already set from config or the command line, since the cvar's change handler only sees live toggles
+		PhaseManager->SetBlockMainThreadDuringProcessing(UE::Mass::Simulation::bBlockMainThreadInEditorWorlds);
+
 		// note that this starts ticking for the editor world
 		StartSimulation(*World);
 	}
@@ -183,6 +197,34 @@ void UMassSimulationSubsystem::HandleSimulationTickingEnabledCVarChange(IConsole
 		}
 	}
 }
+
+#if WITH_EDITOR
+void UMassSimulationSubsystem::HandleBlockMainThreadInEditorWorldsCVarChange(IConsoleVariable*)
+{
+	if (GEngine == nullptr)
+	{
+		return;
+	}
+
+	for (const FWorldContext& Context : GEngine->GetWorldContexts())
+	{
+		UWorld* World = Context.World();
+
+		// Matches the world filtering PostInitialize uses, so a live toggle reaches the same worlds initialization
+		// did. Not identical: PostInitialize also requires GEditor, and worlds that never started simulation are
+		// unaffected either way, since nothing reads the flag until a phase ticks.
+		if (World == nullptr || World->IsGameWorld())
+		{
+			continue;
+		}
+
+		if (UMassSimulationSubsystem* MassSimulationSubsystem = UWorld::GetSubsystem<UMassSimulationSubsystem>(World))
+		{
+			MassSimulationSubsystem->PhaseManager->SetBlockMainThreadDuringProcessing(UE::Mass::Simulation::bBlockMainThreadInEditorWorlds);
+		}
+	}
+}
+#endif // WITH_EDITOR
 
 void UMassSimulationSubsystem::RebuildTickPipeline()
 {

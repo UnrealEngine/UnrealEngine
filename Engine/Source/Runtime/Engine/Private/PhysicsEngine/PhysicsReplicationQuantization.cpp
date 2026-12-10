@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Physics/PhysicsReplicationQuantization.h"
 
@@ -415,7 +416,13 @@ void FPhysicsReplicationQuantization::UnregisterHandle(Chaos::FConstPhysicsObjec
 }
 
 
+
 // Component lifecycle helper (GT)
+
+bool UE::PhysicsReplicationQuantization::IsEnabled()
+{
+	return PhysicsReplicationQuantizationCVars::bEnabled;
+}
 
 void UE::PhysicsReplicationQuantization::NotifyComponentPhysicsState(UPrimitiveComponent* Self, bool bRegister)
 {

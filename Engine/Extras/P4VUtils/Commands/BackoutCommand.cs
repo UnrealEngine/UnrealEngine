@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 using EpicGames.Core;
 using EpicGames.Perforce;
@@ -251,7 +252,7 @@ namespace P4VUtils.Commands
 				if (result == UserInterface.Button.No)
 				{
 					Logger.LogInformation("\r\nOperation canceled.");
-					return 0;
+					return 2;
 				}
 				else
 				{
@@ -292,7 +293,7 @@ namespace P4VUtils.Commands
 				if (result == UserInterface.Button.No)
 				{
 					Logger.LogInformation("\r\nOperation canceled.");
-					return 0;
+					return 2;
 				}
 				else
 				{

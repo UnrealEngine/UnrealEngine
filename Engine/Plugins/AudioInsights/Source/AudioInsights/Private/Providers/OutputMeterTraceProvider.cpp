@@ -1,13 +1,40 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 #include "Providers/OutputMeterTraceProvider.h"
 
 #include "AudioInsightsModule.h"
 #include "Cache/AudioInsightsCacheManager.h"
+#include "ProfilingDebugging/CpuProfilerTrace.h"
+#include "Queries/AudioInsightsMixQueryUtils.h"
+#include "Queries/AudioInsightsQueryUtils.h"
 #include "Trace/Analyzer.h"
 #include "TraceServices/Model/AnalysisSession.h"
 
 namespace UE::Audio::Insights
 {
+	namespace FOutputMeterTraceProviderPrivate
+	{
+		// Unset for TruePeak, which has its own message.
+		TFunction<float(const FOutputMeterLKFSValuesMessage&)> MakeLoudnessGetter(const EAudioInsightsOutputLoudnessParameter InParameter)
+		{
+			switch (InParameter)
+			{
+				case EAudioInsightsOutputLoudnessParameter::MomentaryLoudness:
+					return [](const FOutputMeterLKFSValuesMessage& InMessage) { return InMessage.MomentaryLoudness; };
+				case EAudioInsightsOutputLoudnessParameter::ShortTermLoudness:
+					return [](const FOutputMeterLKFSValuesMessage& InMessage) { return InMessage.ShortTermLoudness; };
+				case EAudioInsightsOutputLoudnessParameter::LongTermLoudness:
+					return [](const FOutputMeterLKFSValuesMessage& InMessage) { return InMessage.LongTermLoudness; };
+				case EAudioInsightsOutputLoudnessParameter::LoudnessRangeLowerBound:
+					return [](const FOutputMeterLKFSValuesMessage& InMessage) { return InMessage.LoudnessRangeLowerBound; };
+				case EAudioInsightsOutputLoudnessParameter::LoudnessRangeUpperBound:
+					return [](const FOutputMeterLKFSValuesMessage& InMessage) { return InMessage.LoudnessRangeUpperBound; };
+				default:
+					return {};
+			}
+		}
+	} // namespace FOutputMeterTraceProviderPrivate
+
 	FName FOutputMeterTraceProvider::GetName_Static()
 	{
 		return "OutputMeterProvider";
@@ -155,6 +182,97 @@ namespace UE::Audio::Insights
 		});
 
 		return true;
+	}
+
+	TArray<FAudioInsightsOutputLoudness> FOutputMeterTraceProvider::Find(const FAudioInsightsOutputLoudnessFilter& InFilter) const
+	{
+		using namespace Queries;
+
+		TRACE_CPUPROFILER_EVENT_SCOPE(FOutputMeterTraceProvider::Find);
+
+		TArray<FAudioInsightsOutputLoudness> OutputLoudness;
+
+		const FDeviceData* const DeviceData = FindDeviceData(*this, InFilter.DeviceId);
+		if (DeviceData == nullptr)
+		{
+			return OutputLoudness;
+		}
+
+		for (const auto& [SubmixId, OutputMeterEntry] : *DeviceData)
+		{
+			if (!OutputMeterEntry.IsValid())
+			{
+				continue;
+			}
+
+			OutputLoudness.Add(FAudioInsightsOutputLoudness{
+				.SubmixId                = static_cast<int64>(SubmixId),
+				.DeviceId                = static_cast<int64>(OutputMeterEntry->DeviceId),
+				.TruePeak                = OutputMeterEntry->TruePeakMaxValueDb,
+				.MomentaryLoudness       = OutputMeterEntry->MomentaryLoudness,
+				.ShortTermLoudness       = OutputMeterEntry->ShortTermLoudness,
+				.LongTermLoudness        = OutputMeterEntry->LongTermLoudness,
+				.LoudnessRangeLowerBound = OutputMeterEntry->LoudnessRangeLowerBound,
+				.LoudnessRangeUpperBound = OutputMeterEntry->LoudnessRangeUpperBound });
+		}
+
+		return OutputLoudness;
+	}
+
+	TArray<FAudioInsightsHistorySeries> FOutputMeterTraceProvider::GetHistory(const FAudioInsightsOutputLoudnessFilter& InFilter, TConstArrayView<EAudioInsightsOutputLoudnessParameter> InParameters, const double InStartTime, const double InEndTime) const
+	{
+		using namespace FOutputMeterTraceProviderPrivate;
+		using namespace Queries;
+
+		TRACE_CPUPROFILER_EVENT_SCOPE(FOutputMeterTraceProvider::GetHistory);
+
+		const FAudioInsightsCacheManager& CacheManager = FAudioInsightsModule::GetChecked().GetCacheManager();
+		FMixHistoryBuilder Builder(IsHistoryTruncated(CacheManager, InStartTime));
+
+		// Alive pings arrive once a second; looking back two seconds also finds main submixes that were already loaded when the window starts
+		constexpr double AlivePingLookbackSeconds = 2.0;
+		const double ResolveStartTime = InStartTime - AlivePingLookbackSeconds;
+		const ::Audio::FDeviceId DeviceId = ResolveDeviceId(*this, InFilter.DeviceId);
+
+		// Output meter messages carry no names, so series only identify the main submix by id
+		auto AddMainSubmix = [DeviceId, &Builder](const FOutputMeterMainSubmixLoadedMessage& InMessage)
+		{
+			if (InMessage.DeviceId == DeviceId)
+			{
+				Builder.AddEntry(InMessage.SubmixId, FString(), FString());
+			}
+		};
+
+		CacheManager.IterateOverRange<FOutputMeterMainSubmixLoadedMessage>(OutputMeterMessageNames::MainSubmixLoaded, ResolveStartTime, InEndTime, AddMainSubmix);
+		CacheManager.IterateOverRange<FOutputMeterMainSubmixAlivePingMessage>(OutputMeterMessageNames::MainSubmixAlivePing, ResolveStartTime, InEndTime, AddMainSubmix);
+
+		const TArray<EAudioInsightsOutputLoudnessParameter> Parameters = GetUniqueParameters(InParameters);
+
+		TArray<TMessageParameter<FOutputMeterLKFSValuesMessage>> LoudnessParameters;
+		for (const EAudioInsightsOutputLoudnessParameter Parameter : Parameters)
+		{
+			if (TFunction<float(const FOutputMeterLKFSValuesMessage&)> GetValue = MakeLoudnessGetter(Parameter); GetValue.IsSet())
+			{
+				LoudnessParameters.Add({ .ParameterName = GetParameterName(Parameter), .GetValue = MoveTemp(GetValue) });
+			}
+		}
+
+		// The loudness values share one message, read in a single pass where the first of them was requested so series keep the requested order
+		bool bLoudnessAdded = false;
+		for (const EAudioInsightsOutputLoudnessParameter Parameter : Parameters)
+		{
+			if (Parameter == EAudioInsightsOutputLoudnessParameter::TruePeak)
+			{
+				AddDeviceHistoryValues<FOutputMeterTruePeakMessage>(CacheManager, OutputMeterMessageNames::TruePeak, DeviceId, GetParameterName(Parameter), InStartTime, InEndTime, [](const FOutputMeterTruePeakMessage& InMessage) { return InMessage.TruePeakMaxValueDb; }, Builder);
+			}
+			else if (!bLoudnessAdded)
+			{
+				AddDeviceHistoryParameters<FOutputMeterLKFSValuesMessage>(CacheManager, OutputMeterMessageNames::LKFSValues, DeviceId, LoudnessParameters, InStartTime, InEndTime, Builder);
+				bLoudnessAdded = true;
+			}
+		}
+
+		return Builder.Build();
 	}
 
 	void FOutputMeterTraceProvider::OnTimingViewTimeMarkerChanged(double TimeMarker)

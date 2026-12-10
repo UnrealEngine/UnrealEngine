@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 #include "Chaos/Island/IslandManager.h"
 #include "Chaos/ChaosDebugDraw.h"
 #include "Chaos/ParticleHandle.h"
@@ -9,6 +10,7 @@
 #include "Chaos/Evolution/IterationSettings.h"
 #include "Chaos/PhysicsMaterialUtilities.h"
 #include "Tasks/Task.h"
+#include "Misc/MemStack.h"
 
 #include "ChaosStats.h"
 
@@ -54,6 +56,11 @@ namespace Chaos::CVars
 
 	/** Cvar to enable/disable partial island sleeping for all islands */
 	bool bChaosSolverPartialIslandSleep = false;
+	// island radix edge sort: sort an island's edges with an exact LSD radix sort on GetSortKey() (a strict total order:
+	// LevelSortKey is unique) instead of a comparison sort, when the island has at least this many edges. 0 = off (5.8.3).
+	int32 ChaosIslandRadixEdgeSortMin = 0;
+	FAutoConsoleVariableRef CVarChaosIslandRadixEdgeSortMin(TEXT("p.Chaos.Solver.Island.RadixEdgeSortMin"), ChaosIslandRadixEdgeSortMin,
+		TEXT("Islands with at least this many edges sort them by an exact radix sort (0 = always the comparison sort, default)."));
 	FAutoConsoleVariableRef CVarChaosSolverPartialIslandSleep(TEXT("p.Chaos.Solver.Sleep.PartialIslandSleep"), bChaosSolverPartialIslandSleep, TEXT("[EXPERIMENTAL] Single non-moving particles in islands will be deactivated even if they are connected to moving particles."));
 
 	/** Cvar to enable/disable partial island waking for all islands */
@@ -2385,14 +2392,76 @@ namespace Chaos::Private
 		// Sort the constraints based on level, and then add order (within each level)
 		for (int32 ContainerIndex = 0; ContainerIndex < Island->ContainerEdges.Num(); ++ContainerIndex)
 		{
-			Island->ContainerEdges[ContainerIndex].Sort(
-				[this](const FPBDIslandConstraint& L, const FPBDIslandConstraint& R)
+			TArray<FPBDIslandConstraint*>& IslandEdges = Island->ContainerEdges[ContainerIndex];
+			bool bSorted = false;
+			if ((CVars::ChaosIslandRadixEdgeSortMin > 0) && (IslandEdges.Num() >= CVars::ChaosIslandRadixEdgeSortMin))
+			{
+				// island radix edge sort: stable LSD radix sort, 8-bit digits over the low 48 bits of the key (Level in bits 32-47).
+				// Exact: the keys are distinct, so the sorted permutation is unique. A level beyond 16 bits falls back below.
+				FMemMark Mark(FMemStack::Get());
+				const int32 Num = IslandEdges.Num();
+				TArray<uint64, TMemStackAllocator<>> Keys, KeysScratch;
+				TArray<FPBDIslandConstraint*, TMemStackAllocator<>> EdgesScratch;
+				Keys.SetNumUninitialized(Num);
+				KeysScratch.SetNumUninitialized(Num);
+				EdgesScratch.SetNumUninitialized(Num);
+				uint64 KeyUnion = 0;
+				for (int32 Index = 0; Index < Num; ++Index)
 				{
-					return L.GetSortKey() < R.GetSortKey();
-				});
+					Keys[Index] = IslandEdges[Index]->GetSortKey();
+					KeyUnion |= Keys[Index];
+				}
+				if ((KeyUnion >> 48) == 0)
+				{
+					FPBDIslandConstraint** Src = IslandEdges.GetData();
+					uint64* SrcKeys = Keys.GetData();
+					FPBDIslandConstraint** Dst = EdgesScratch.GetData();
+					uint64* DstKeys = KeysScratch.GetData();
+					for (int32 Shift = 0; Shift < 48; Shift += 8)
+					{
+						if (((KeyUnion >> Shift) & 0xFF) == 0)
+						{
+							continue; // every key has a zero digit here: the pass would be the identity
+						}
+						int32 Counts[256] = {};
+						for (int32 Index = 0; Index < Num; ++Index)
+						{
+							++Counts[(SrcKeys[Index] >> Shift) & 0xFF];
+						}
+						int32 Offset = 0;
+						for (int32 Digit = 0; Digit < 256; ++Digit)
+						{
+							const int32 Count = Counts[Digit];
+							Counts[Digit] = Offset;
+							Offset += Count;
+						}
+						for (int32 Index = 0; Index < Num; ++Index)
+						{
+							const int32 Out = Counts[(SrcKeys[Index] >> Shift) & 0xFF]++;
+							Dst[Out] = Src[Index];
+							DstKeys[Out] = SrcKeys[Index];
+						}
+						Swap(Src, Dst);
+						Swap(SrcKeys, DstKeys);
+					}
+					if (Src != IslandEdges.GetData())
+					{
+						FMemory::Memcpy(IslandEdges.GetData(), Src, Num * sizeof(FPBDIslandConstraint*));
+					}
+					bSorted = true;
+				}
+			}
+			if (!bSorted)
+			{
+				IslandEdges.Sort(
+					[this](const FPBDIslandConstraint& L, const FPBDIslandConstraint& R)
+					{
+						return L.GetSortKey() < R.GetSortKey();
+					});
+			}
 
 			int32 IslandArrayIndex = 0;
-			for (FPBDIslandConstraint* Edge : Island->ContainerEdges[ContainerIndex])
+			for (FPBDIslandConstraint* Edge : IslandEdges)
 			{
 				Edge->IslandArrayIndex = IslandArrayIndex++;
 			}

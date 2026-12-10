@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -55,10 +56,6 @@ public:
 	* the graph. */
 	UPROPERTY(EditAnywhere, Category = ProjectorGroup)
 	TObjectPtr<UTexture2D> ReferenceTexture = nullptr;
-
-	// TODO Remove. Only used because poses are the diff from a Reference Skeleton. Once the pose is absolute remove this.
-	UPROPERTY(EditAnywhere, Category = ProjectorGroup)
-	TObjectPtr<USkeletalMesh> ReferenceSkeletalMesh = nullptr;
 	
 	UPROPERTY(EditAnywhere, Category = ProjectorGroup)
 	int32 ProjectionTextureSize = 512;
@@ -91,6 +88,7 @@ public:
 
 	// UCustomizableObjectNode interface.
 	UE_API virtual void BackwardsCompatibleFixup(int32 CustomizableObjectCustomVersion) override;
+	UE_API virtual bool IsDeprecated() const override;
 
 	// CustomizableObjectNodeParameter interface
 	UE_API virtual FName GetCategory() const override;

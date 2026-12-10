@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "DebugCameraControllerSettingsCustomization.h"
 #include "Engine/DebugCameraControllerSettings.h"
@@ -11,6 +12,7 @@
 #include "IDetailPropertyRow.h"
 #include "ShowFlags.h"
 #include "RHI.h"
+#include "RenderUtils.h"
 
 
 TSharedRef<IPropertyTypeCustomization> FDebugCameraControllerSettingsViewModeIndexCustomization::MakeInstance()
@@ -53,7 +55,7 @@ void FDebugCameraControllerSettingsViewModeIndexCustomization::CustomizeHeader(T
 	EnumRestriction->AddHiddenValue(ViewModeIndexEnum->GetNameStringByValue((uint8)EViewModeIndex::VMI_LWCComplexity));
 	EnumRestriction->AddHiddenValue(ViewModeIndexEnum->GetNameStringByValue((uint8)EViewModeIndex::VMI_StationaryLightOverlap));
 
-	if (!GRHISupportsRayTracing || !GRHISupportsRayTracingShaders)
+	if (!GRHISupportsRayTracing || !CanUseRayTracingShaders(GMaxRHIShaderPlatform))
 	{
 		EnumRestriction->AddHiddenValue(ViewModeIndexEnum->GetNameStringByValue((uint8)EViewModeIndex::VMI_PathTracing));
 		EnumRestriction->AddHiddenValue(ViewModeIndexEnum->GetNameStringByValue((uint8)EViewModeIndex::VMI_RayTracingDebug));

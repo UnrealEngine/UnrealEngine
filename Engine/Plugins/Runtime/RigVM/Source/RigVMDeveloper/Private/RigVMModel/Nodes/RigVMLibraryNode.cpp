@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "RigVMModel/Nodes/RigVMLibraryNode.h"
 #include "RigVMModel/Nodes/RigVMFunctionEntryNode.h"
@@ -43,7 +44,7 @@ uint32 URigVMLibraryNode::GetStructureHash() const
 
 FText URigVMLibraryNode::GetToolTipText() const
 {
-	return FText::FromName(GetFunctionIdentifier().HostObject.GetLongPackageFName());
+	return FText::FromName(GetFunctionIdentifier().GetHostPackageName());
 }
 
 TArray<int32> URigVMLibraryNode::GetInstructionsForVMImpl(const FRigVMExtendedExecuteContext& Context, URigVM* InVM, const FRigVMASTProxy& InProxy) const
@@ -148,7 +149,7 @@ bool URigVMLibraryNode::Contains(URigVMLibraryNode* InContainedNode, bool bRecur
 		if(URigVMFunctionReferenceNode* FunctionReferenceNode = Cast<URigVMFunctionReferenceNode>(ContainedNode))
 		{
 			FRigVMGraphFunctionIdentifier ReferencedNode = FunctionReferenceNode->GetReferencedFunctionHeader().LibraryPointer;
-			if(ReferencedNode.GetNodeSoftPath() == InContainedNode)
+			if(ReferencedNode.GetLibraryNodePath() == InContainedNode)
 			{
 				return true;
 			}
@@ -214,13 +215,21 @@ TMap<FRigVMGraphFunctionIdentifier, uint32> URigVMLibraryNode::GetDependencies()
 
 FRigVMGraphFunctionIdentifier URigVMLibraryNode::GetFunctionIdentifier() const
 {
+	// Stamp the stored paths only, no identity Guid — a plain library node owns no function identity (subclasses override).
 	FRigVMGraphFunctionIdentifier Identifier;
+	FSoftObjectPath HostPath;
 	if (URigVMFunctionLibrary* Library = GetLibrary())
 	{
-		Identifier.HostObject = Library->GetFunctionHostObjectPath();
+		HostPath = Library->GetFunctionHostObjectPath();
 	}
-	Identifier.SetLibraryNodePath(this->GetPathName());
+	FRigVMGraphFunctionIdentifier::SetStoredPaths(Identifier, HostPath, this->GetPathName());
 	return Identifier;
+}
+
+FGuid URigVMLibraryNode::GetArgumentGuidForPin(const URigVMPin* InPin) const
+{
+	// Base library nodes own no per-argument Guids; URigVMCollapseNode overrides this.
+	return FGuid();
 }
 
 FRigVMGraphFunctionHeader URigVMLibraryNode::GetFunctionHeader(IRigVMGraphFunctionHost* InHostObject) const
@@ -233,8 +242,16 @@ FRigVMGraphFunctionHeader URigVMLibraryNode::GetFunctionHeader(IRigVMGraphFuncti
 	}
 	else
 	{
-	    Header.LibraryPointer.SetLibraryNodePath(this->GetPathName());
-	    Header.LibraryPointer.HostObject = Cast<UObject>(InHostObject);
+		// Caller-supplied override host (asset-duplication / BuildData hydration that already resolved it).
+		const FSoftObjectPath HostPath = FSoftObjectPath(Cast<UObject>(InHostObject));
+		FRigVMGraphFunctionIdentifier::SetStoredPaths(Header.LibraryPointer, HostPath, this->GetPathName());
+
+		// This branch bypasses GetFunctionIdentifier(), so stamp the raw owned Guid directly; routing through
+		// CollapseNode->GetFunctionIdentifier() would derive a fallback keyed off the SOURCE host, not this override.
+		if (const URigVMCollapseNode* CollapseNode = Cast<const URigVMCollapseNode>(this))
+		{
+			FRigVMGraphFunctionIdentifier::SetIdentityGuid(Header.LibraryPointer, CollapseNode->GetFunctionGuid());
+		}
 	}
 
 	if (URigVMFunctionLibrary* Library = GetLibrary())
@@ -245,8 +262,7 @@ FRigVMGraphFunctionHeader URigVMLibraryNode::GetFunctionHeader(IRigVMGraphFuncti
 		}
 	}
 
-	UObject* HostPtr = Cast<UObject>(Header.LibraryPointer.HostObject.ResolveObject());
-	if (IRigVMGraphFunctionHost* Host = Cast<IRigVMGraphFunctionHost>(HostPtr))
+	if (IRigVMGraphFunctionHost* Host = Header.LibraryPointer.ResolveHost(false))
 	{
 		if (FRigVMGraphFunctionData* Data = Host->GetRigVMGraphFunctionStore()->FindFunction(Header.LibraryPointer))
 		{
@@ -279,9 +295,6 @@ FRigVMGraphFunctionHeader URigVMLibraryNode::GetFunctionHeader(IRigVMGraphFuncti
     Header.Category = GetNodeCategory();
     Header.Keywords = GetNodeKeywords();
 	
-	// Avoid "initialized from FString" warning while cooking. The graph function tooltip does not have useful information anyway.
-	//Header.Tooltip = GetToolTipText();
-	
     Header.NodeColor = GetNodeColor();
 	Header.NodeTitle = GetNodeTitle();
     for(URigVMPin* Pin : GetPins())
@@ -297,26 +310,31 @@ FRigVMGraphFunctionHeader URigVMLibraryNode::GetFunctionHeader(IRigVMGraphFuncti
     	Arg.bIsConst = Pin->IsDefinedAsConstant();
     	Arg.bIsInputVariable = Pin->IsDefinedAsInputVariable();
 
+    	// Export the per-argument Guid so reference nodes resolve by Guid across renames; invalid falls back to name matching.
+    	Arg.Guid = GetArgumentGuidForPin(Pin);
+
     	TArray<URigVMPin*> PinsToProcess;
     	PinsToProcess.Add(Pin);
     	for (int32 i=0; i<PinsToProcess.Num(); ++i)
     	{
     		const FString SubPinPath = PinsToProcess[i]->GetSubPinPath(Pin, false);
 
-    		// Avoid "initialized from FString" warning while cooking. The graph function tooltip does not have useful information anyway.
-    		//Arg.PathToTooltip.Add(SubPinPath, GetToolTipTextForPin(PinsToProcess[i]));
-    		Arg.PathToTooltip.Add(SubPinPath, FText());
-    		
+    		const FText SubPinToolTip = GetToolTipTextForStructMember(PinsToProcess[i]);
+    		if (!SubPinToolTip.IsEmpty())
+    		{
+    			Arg.PathToTooltip.Add(SubPinPath, SubPinToolTip);
+    		}
+
     		PinsToProcess.Append(PinsToProcess[i]->GetSubPins());
     	}
 
     	Header.Arguments.Add(Arg);
     }
 
-	// If the header already exists, try to find it and get its external variables, dependencies and layout
+	// If the header already exists, try to find it and get its external variables, dependencies and layout.
 	TArray<FString> Dependencies;
 	TArray<FRigVMExternalVariable> ExternalVariables;
-	if (IRigVMGraphFunctionHost* Host = Cast<IRigVMGraphFunctionHost>(HostPtr))
+	if (IRigVMGraphFunctionHost* Host = Header.LibraryPointer.ResolveHost(false))
 	{
 		if (FRigVMGraphFunctionData* Data = Host->GetRigVMGraphFunctionStore()->FindFunction(Header.LibraryPointer))
 		{

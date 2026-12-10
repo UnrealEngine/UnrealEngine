@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -206,7 +207,12 @@ public:
 
 	void SetMaterialInstance(UMaterialInstanceConstant* InMaterialInstance) { MaterialInstance = InMaterialInstance; }
 	UMaterialInstanceConstant* GetMaterialInstance() const { return MaterialInstance; }
-	UE_API void SetChannelData(TConstArrayView<uint8> InChannelTable, const FVector2f& InTexcoordDesc);
+	UE_DEPRECATED(5.8, "Use the version which also takes an InTexcoordROIMax")
+	void SetChannelData(TConstArrayView<uint8> InChannelTable, const FVector2f& InTexcoordDesc)
+	{
+		SetChannelData(InChannelTable, InTexcoordDesc, FVector2f::One());
+	}
+	UE_API void SetChannelData(TConstArrayView<uint8> InChannelTable, const FVector2f& InTexcoordDesc, const FVector2f& InTexcoordROIMax);
 	UE_API void SetChannelTexture(UTexture* InChannelTexture);
 	UTexture* GetChannelTexture() { return ChannelTexture; }
 	const TArray<uint8>& GetChannelTable() const { return ChannelTable; }
@@ -264,6 +270,10 @@ private:
 	UPROPERTY()
 	FVector2f ChannelTexcoordDesc;
 	
+	// Max corner of the channel texture UVs (in normalized space) populated with channel data.
+	UPROPERTY()
+	FVector2f ChannelTexcoordROIMax = FVector2f::One();
+
 	UPROPERTY()
 	TArray<uint8> ChannelTable;
 	

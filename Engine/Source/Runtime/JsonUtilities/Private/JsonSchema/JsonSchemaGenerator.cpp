@@ -1,4 +1,5 @@
-// Copyright Epic Games, Inc. All Rights Reserved. 
+// Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "JsonSchema/JsonSchemaGenerator.h"
 
@@ -9,11 +10,15 @@
 #include "UObject/TextProperty.h"
 #include "UObject/EnumProperty.h"
 #include "UObject/StrProperty.h"
-#include "UObject/Utf8StrProperty.h"
 #include "UObject/PropertyOptional.h"
+#include "UObject/SoftObjectPath.h"
+#include "UObject/TopLevelAssetPath.h"
 #include "JsonUtilitiesModularFeature.h"
 #include "UObject/FieldPathProperty.h"
+#include "JsonSchema/JsonSchemaMetadata.h"
 #include "JsonSchema/JsonSchemaVisitorStack.h"
+#include "JsonVariant.h"
+#include "JsonVersePath.h"
 #include "StructUtils/InstancedStruct.h"
 #include "StructUtils/PropertyBag.h"
 
@@ -53,8 +58,9 @@ class FJsonSchemaGeneratorVisitor
 {
 public:
 
-	explicit FJsonSchemaGeneratorVisitor(FJsonSchemaEditorMetadata& InEditorMetadata) :
-		EditorMetadata(InEditorMetadata)
+	explicit FJsonSchemaGeneratorVisitor(FJsonSchemaEditorMetadata& InEditorMetadata, const bool bInUseRuntimeMetadata) :
+		EditorMetadata(InEditorMetadata),
+		bUseRuntimeMetadata(bInUseRuntimeMetadata)
 	{
 	}
 	
@@ -73,6 +79,8 @@ public:
 		while (!VisitorStack.IsEmpty())
 		{
 			const FVisitorStackElement StackElement = VisitorStack.Pop();
+			const int32 FirstChildIndex = VisitorStack.Num();
+			bool bChildStructDefaultsOverridden = EnumHasAnyFlags(StackElement.Flags, EVisitorStackElementFlags::EnclosingDefaultOverridesStruct);
 
 			if (StackElement.VisitorTarget.IsType<FValidConstUStruct>())
 			{
@@ -85,11 +93,22 @@ public:
 			}
 			else if (StackElement.VisitorTarget.IsType<FValidConstFProperty>())
 			{
-				if (!VisitFProperty(StackElement.VisitorTarget.Get<FValidConstFProperty>(),
+				const FValidConstFProperty Property = StackElement.VisitorTarget.Get<FValidConstFProperty>();
+				if (!VisitFProperty(Property,
 					StackElement.OutputSchema.ToSharedRef(), StackElement.MemberPath, StackElement.PropertyFilter,
 					StackElement.Flags, StackElement.InstanceMemory))
 				{
 					return nullptr;
+				}
+				// A default that differs from its struct's own applies to what is below, not to the member itself.
+				bChildStructDefaultsOverridden |= UE::JsonSchema::Metadata::HasOverriddenNestedStructDefaults(Property);
+			}
+
+			if (bChildStructDefaultsOverridden)
+			{
+				for (int32 ChildIndex = FirstChildIndex; ChildIndex < VisitorStack.Num(); ++ChildIndex)
+				{
+					VisitorStack[ChildIndex].Flags |= EVisitorStackElementFlags::EnclosingDefaultOverridesStruct;
 				}
 			}
 		}
@@ -155,10 +174,7 @@ public:
 		{
 			ValidProperty = BuildJsonForBoolProperty(OutputSchema);
 		}
-		else if (CastField<FStrProperty>(&Property) ||
-			CastField<FTextProperty>(&Property) ||
-			CastField<FNameProperty>(&Property) ||
-			CastField<FUtf8StrProperty>(&Property))
+		else if (UE::JsonSchema::Metadata::IsStringLikeProperty(&Property))
 		{
 			ValidProperty = BuildJsonForStringProperty(OutputSchema);
 		}
@@ -183,8 +199,8 @@ public:
 		{
 			// This means we've hit an unsupported property, which is either an error or a warning depending on
 			// whether all properties are required or not. Generally all properties are only required for UFunctions.
-			const FString Message = FString::Printf(TEXT("Property \"%s\" type %s unhandled during Json schema generation."),
-				*Property->GetName(), *Property->GetCPPType());
+			const FString Message = FString::Printf(TEXT("Property \"%s\" (path \"%s\") type %s unhandled during Json schema generation."),
+				*Property->GetName(), *MemberPath, *Property->GetCPPType());
 			if ((static_cast<uint8>(Flags) & static_cast<uint8>(EVisitorStackElementFlags::RequireAllProperties)) == 0)
 			{
 				UE_LOGF(LogJson, Warning, "%ls", *Message);
@@ -197,13 +213,17 @@ public:
 			}
 		}
 
-		// Add all property metadata, if any.
-		if (const TSharedPtr<FJsonObject> PropertyMetadataJson = EditorMetadata.GetPropertyMetadataForCurrentPropertyMemberPath())
+		// Add all property metadata, if any -- skipping anything already set on OutputSchema.
+		if (const TSharedPtr<FJsonObject> PropertyMetadataJson = GetPropertyMetadata(
+			Property, PropertyFilter, EnumHasAnyFlags(Flags, EVisitorStackElementFlags::EnclosingDefaultOverridesStruct)))
 		{
 			for (const TTuple<FJsonObject::FStringType, TSharedPtr<FJsonValue>>& Tuple : PropertyMetadataJson->Values)
 			{
 				const FString JsonMemberName = PropertyFilter.PropertyAuthoredNameToJsonKey(FString(Tuple.Key));
-				OutputSchema->SetField(*JsonMemberName, Tuple.Value);
+				if (!OutputSchema->HasField(*JsonMemberName))
+				{
+					OutputSchema->SetField(*JsonMemberName, Tuple.Value);
+				}
 			}
 		}
 
@@ -211,10 +231,10 @@ public:
 		{
 			OutputSchema->RemoveField(TEXT("description"));
 		}
-		
+
 		return true;
 	}
-	
+
 	bool VisitUStruct(const FValidConstUStruct Struct, const TSharedRef<FJsonObject>& OutputSchema,
 		const FJsonSchemaMemberPath& MemberPath, const FJsonSchemaPropertyFilter& PropertyFilter,
 		const EVisitorStackElementFlags Flags, const void* InstanceMemory)
@@ -222,12 +242,17 @@ public:
 		EditorMetadata.CurrentPropertyMemberPath = MemberPath;
 
 		const bool bUseJsonRpcFormat = Struct->IsA(UFunction::StaticClass());
+
+		if (EnumHasAnyFlags(Flags, EVisitorStackElementFlags::IsRootStruct) && bUseRuntimeMetadata && !EditorMetadata.RootStructMetadata)
+		{
+			EditorMetadata.RootStructMetadata = UE::JsonSchema::Metadata::GetStructMetadata(Struct);
+		}
 		
 		// Only include "type": "object" in this top-level schema if it's not a function, and so not following JSON RPC format.
 		if (!bUseJsonRpcFormat)
 		{
 			OutputSchema->SetStringField(TEXT("type"), TEXT("object"));
-			OutputSchema->SetStringField(TEXT("title"), Struct->GetName());
+			OutputSchema->SetStringField(TEXT("title"), FJsonSchemaGenerator::MakeSchemaTitle(Struct));
 		}
 
 		// Special case handling for FJsonObjectWrapper, where we know this must be a Json object.   
@@ -246,9 +271,14 @@ public:
 			}
 		}
 
+		// An import that is strict for immutable structs rejects one missing any member, so all are required.
+		const UScriptStruct* ScriptStruct = Cast<UScriptStruct>(static_cast<const UStruct*>(Struct));
+		const bool bRequireEveryMember = ScriptStruct && (ScriptStruct->StructFlags & STRUCT_Immutable) &&
+			EnumHasAnyFlags(PropertyFilter.ImportFlags, EJsonObjectImportFlags::StrictForImmutableStructs);
+
 		// If property is to be included - Adds property to JSON and possibly the required list, and also adds to the visitor stack for processing.
 		// Returns whether the property was included.
-		auto MaybeIncludeProperty = [this, PropertyFilter, Flags, bUseJsonRpcFormat, InstanceMemory](const FProperty* Property,
+		auto MaybeIncludeProperty = [this, PropertyFilter, Flags, bUseJsonRpcFormat, bRequireEveryMember, InstanceMemory](const FProperty* Property,
 			const TSharedRef<FJsonObject>& PropertiesSchema, TArray<TSharedPtr<FJsonValue>>& RequiredPropertiesArray) -> bool
 			{
 				const FString PropertyName = Property->GetAuthoredName();
@@ -283,18 +313,21 @@ public:
 					PropertySchema,
 					PropertyInstanceMemory);
 
-				const TSharedPtr<FJsonObject> PropertyMetadata = EditorMetadata.GetPropertyMetadataForCurrentPropertyMemberPath();
+				const bool bEnclosingDefaultOverridesStruct = EnumHasAnyFlags(Flags, EVisitorStackElementFlags::EnclosingDefaultOverridesStruct);
+				const TSharedPtr<FJsonObject> PropertyMetadata = GetPropertyMetadata(Property, PropertyFilter, bEnclosingDefaultOverridesStruct);
 
-				if (PropertyFilter.IsPropertyMemberPathRequired(*EditorMetadata.CurrentPropertyMemberPath))
+				if (bRequireEveryMember || PropertyFilter.IsPropertyMemberPathRequired(*EditorMetadata.CurrentPropertyMemberPath))
 				{
-					// Property has been explicitly required.
+					// Property has been explicitly required, or every member of this struct is.
 					RequiredPropertiesArray.Add(MakeShared<FJsonValueString>(JsonMemberName));
 				}
 				else if (!(PropertyMetadata && PropertyMetadata->HasField(TEXT("default"))) &&
-					!Property->IsA<FOptionalProperty>())
+					!Property->IsA<FOptionalProperty>() && !bEnclosingDefaultOverridesStruct)
 				{
 					// Property has not been explicitly required.
-					// Only require non-optional properties that don't have default values.
+					// Only require non-optional properties that don't have default values. Members below an
+					// enclosing default that overrides their struct's own advertise no default, but they stay
+					// optional: an omitted one takes the enclosing struct's value.
 					RequiredPropertiesArray.Add(MakeShared<FJsonValueString>(JsonMemberName));
 				}
 				
@@ -391,6 +424,21 @@ public:
 	}
 	
 private:
+
+	TSharedPtr<FJsonObject> GetPropertyMetadata(TNotNull<const FProperty*> Property, const FJsonSchemaPropertyFilter& PropertyFilter, bool bEnclosingDefaultOverridesStruct)
+	{
+		TSharedPtr<FJsonObject> PropertyMetadata = EditorMetadata.GetPropertyMetadataForCurrentPropertyMemberPath();
+		if (!PropertyMetadata && bUseRuntimeMetadata && !PropertyFilter.IsPropertyIgnored(Property))
+		{
+			const TSharedRef<FJsonObject> RuntimeMetadata = UE::JsonSchema::Metadata::GetPropertyMetadata(Property, PropertyFilter, bEnclosingDefaultOverridesStruct);
+			if (!RuntimeMetadata->Values.IsEmpty())
+			{
+				EditorMetadata.SetPropertyMetadataForCurrentPropertyMemberPath(RuntimeMetadata);
+				PropertyMetadata = RuntimeMetadata;
+			}
+		}
+		return PropertyMetadata;
+	}
 	
 	static bool BuildJsonForEnumDefinition(const UEnum* EnumDef, const TSharedRef<FJsonObject>& OutputSchema)
 	{
@@ -400,19 +448,13 @@ private:
 		}
 
 		FJsonDomBuilder::FArray EnumNames;
-		const int32 NumEnum = EnumDef->NumEnums();
-		for (int32 EnumIndex = 0; EnumIndex < NumEnum; ++EnumIndex)
+		for (int32 EnumIndex : FJsonSchemaGenerator::GetSchemaVisibleEnumIndices(EnumDef))
 		{
-			const FString StringValue = EnumDef->GetAuthoredNameStringByIndex(EnumIndex);
-			if (StringValue.EndsWith(TEXT("_MAX"), ESearchCase::CaseSensitive))
-			{
-				continue;
-			}
-			EnumNames.Add(StringValue);
+			EnumNames.Add(EnumDef->GetAuthoredNameStringByIndex(EnumIndex));
 		}
 
 		OutputSchema->SetStringField(TEXT("type"), TEXT("string"));
-		OutputSchema->SetStringField(TEXT("title"), EnumDef->GetName());
+		OutputSchema->SetStringField(TEXT("title"), FJsonSchemaGenerator::MakeSchemaTitle(EnumDef));
 		OutputSchema->SetField(TEXT("enum"), EnumNames.AsJsonValue());
 		return true;
 	}
@@ -429,13 +471,16 @@ private:
 			? OptionalProperty.GetValuePointerForReadIfSet(InstanceMemory)
 			: nullptr;
 
+		// Without a value to describe, the optional's own default stands for what's inside it, so nothing below
+		// advertises one.
 		VisitorStack.Emplace(
 			FVisitorTarget(TInPlaceType<FValidConstFProperty>(), OptionalProperty.GetValueProperty()),
-			EVisitorStackElementFlags::None,
+			InnerInstanceMemory ? EVisitorStackElementFlags::None : EVisitorStackElementFlags::EnclosingDefaultOverridesStruct,
 			EditorMetadata.CurrentPropertyMemberPath,
 			PropertyFilter,
 			OutputSchema,
 			InnerInstanceMemory);
+
 		return true;
 	}
 
@@ -464,15 +509,22 @@ private:
 			// No instance or invalid struct: static fallback.
 			OutputSchema->SetStringField(TEXT("type"), TEXT("object"));
 			OutputSchema->SetStringField(TEXT("title"), TEXT("FInstancedStruct"));
-			OutputSchema->SetStringField(TEXT("description"),
-				TEXT("Polymorphic struct. Provide _structType with the UScriptStruct path (e.g. /Script/Module.StructName) to create from scratch."));
+			// The "provide _structType" instruction belongs on _structType, not here: this object
+			// sits in a property's slot, and a description here shadows what that property
+			// documents about itself, which the metadata merge only fills in while it is unset.
 			TSharedPtr<FJsonObject> StructTypeSchema = MakeShared<FJsonObject>();
 			StructTypeSchema->SetStringField(TEXT("type"), TEXT("string"));
 			StructTypeSchema->SetStringField(TEXT("description"),
-				TEXT("UScriptStruct path name for polymorphic type identification (e.g. /Script/Module.StructName)."));
+				TEXT("UScriptStruct path name for polymorphic type identification (e.g. /Script/Module.StructName). Provide it to create the struct from scratch."));
 			TSharedPtr<FJsonObject> Properties = MakeShared<FJsonObject>();
 			Properties->SetObjectField(TEXT("_structType"), StructTypeSchema);
 			OutputSchema->SetObjectField(TEXT("properties"), Properties);
+			return true;
+		}
+
+		if (UE::Json::Private::IsVariantStruct(StructProperty.Struct))
+		{
+			UE::Json::Private::MakeVariantSchema(OutputSchema);
 			return true;
 		}
 
@@ -503,6 +555,14 @@ private:
 			return true;
 		}
 
+		// A Verse path converts to and from a JSON string, not an object of its fields.
+		if (UE::Json::Private::IsVersePathStruct(StructProperty.Struct))
+		{
+			UE::Json::Private::MakeVersePathSchema(OutputSchema);
+			OutputSchema->SetStringField(TEXT("title"), FJsonSchemaGenerator::MakeSchemaTitle(&StructProperty));
+			return true;
+		}
+
 		VisitorStack.Emplace(
 			FVisitorTarget(TInPlaceType<FValidConstUStruct>(), StructProperty.Struct),
 			EVisitorStackElementFlags::None,
@@ -510,7 +570,7 @@ private:
 			PropertyFilter,
 			OutputSchema,
 			InstanceMemory);
-		OutputSchema->SetStringField(TEXT("title"), StructProperty.Struct->GetName());
+		OutputSchema->SetStringField(TEXT("title"), FJsonSchemaGenerator::MakeSchemaTitle(&StructProperty));
 		return true;
 	}
 
@@ -519,16 +579,21 @@ private:
 		const void* InstanceMemory)
 	{
 		const TSharedRef<FJsonObject> ItemsJson = MakeShared<FJsonObject>();
-		VisitorStack.Emplace(
-			FVisitorTarget(TInPlaceType<FValidConstFProperty>(), ArrayProperty.Inner),
-			EVisitorStackElementFlags::SkipDescription,
-			EditorMetadata.CurrentPropertyMemberPath,
-			PropertyFilter,
-			ItemsJson,
-			// No instance memory: a TArray can hold elements of different runtime types (e.g. each
-			// FInstancedStruct element may have a distinct UScriptStruct), so there is no single
-			// representative instance. The element visitor falls back to a static/type-only schema.
-			nullptr);
+		{
+			// Without this, the element shares the array's own path, so GetPropertyMetadata()'s cache
+			// lookup aliases the array's cached metadata onto it (e.g. leaking "default").
+			UE_JSON_SCHEMA_SCOPED_MEMBER_PATH_PUSH(EditorMetadata.CurrentPropertyMemberPath, TEXT("$element"), true);
+			VisitorStack.Emplace(
+				FVisitorTarget(TInPlaceType<FValidConstFProperty>(), ArrayProperty.Inner),
+				EVisitorStackElementFlags::SkipDescription,
+				EditorMetadata.CurrentPropertyMemberPath,
+				PropertyFilter,
+				ItemsJson,
+				// No instance memory: a TArray can hold elements of different runtime types (e.g. each
+				// FInstancedStruct element may have a distinct UScriptStruct), so there is no single
+				// representative instance. The element visitor falls back to a static/type-only schema.
+				nullptr);
+		}
 
 		OutputSchema->SetStringField(TEXT("type"), TEXT("array"));
 		OutputSchema->SetObjectField(TEXT("items"), ItemsJson);
@@ -554,15 +619,15 @@ private:
 		if (!DispatchPropertyType(Property, PropertyFilter, ItemsJson, InstanceMemory))
 		{
 			const FString Message = FString::Printf(
-				TEXT("Property \"%s\" element type %s unhandled during Json schema generation for fixed-size array."),
-				*Property.GetName(), *Property.GetCPPType());
+				TEXT("Property \"%s\" (path \"%s\") element type %s unhandled during Json schema generation for fixed-size array."),
+				*Property.GetName(), *EditorMetadata.CurrentPropertyMemberPath, *Property.GetCPPType());
 			if (!EnumHasAnyFlags(Flags, EVisitorStackElementFlags::RequireAllProperties))
 			{
-				UE_LOG(LogJson, Warning, TEXT("%s"), *Message);
+				UE_LOGF(LogJson, Warning, "%ls", *Message);
 			}
 			else
 			{
-				UE_LOG(LogJson, Error, TEXT("%s"), *Message);
+				UE_LOGF(LogJson, Error, "%ls", *Message);
 				return false;
 			}
 		}
@@ -579,15 +644,19 @@ private:
 		const void* InstanceMemory)
 	{
 		const TSharedRef<FJsonObject> ItemsJson = MakeShared<FJsonObject>();
-		VisitorStack.Emplace(
-			FVisitorTarget(TInPlaceType<FValidConstFProperty>(), SetProperty.ElementProp),
-			EVisitorStackElementFlags::SkipDescription,
-			EditorMetadata.CurrentPropertyMemberPath,
-			PropertyFilter,
-			ItemsJson,
-			// No instance memory: same reasoning as BuildJsonForArrayProperty - TSet has no
-			// single representative element to drive runtime-typed schema generation.
-			nullptr);
+		{
+			// Same cache-aliasing hazard as the array case; see BuildJsonForArrayProperty.
+			UE_JSON_SCHEMA_SCOPED_MEMBER_PATH_PUSH(EditorMetadata.CurrentPropertyMemberPath, TEXT("$element"), true);
+			VisitorStack.Emplace(
+				FVisitorTarget(TInPlaceType<FValidConstFProperty>(), SetProperty.ElementProp),
+				EVisitorStackElementFlags::SkipDescription,
+				EditorMetadata.CurrentPropertyMemberPath,
+				PropertyFilter,
+				ItemsJson,
+				// No instance memory: same reasoning as BuildJsonForArrayProperty - TSet has no
+				// single representative element to drive runtime-typed schema generation.
+				nullptr);
+		}
 
 		OutputSchema->SetStringField(TEXT("type"), TEXT("array"));
 		OutputSchema->SetBoolField(TEXT("uniqueItems"), true);
@@ -610,21 +679,55 @@ private:
 		const FJsonSchemaPropertyFilter& PropertyFilter, const TSharedRef<FJsonObject>& OutputSchema,
 		const void* InstanceMemory)
 	{
-		if (MapProperty.KeyProp->IsA<FStrProperty>() || MapProperty.KeyProp->IsA<FNameProperty>())
+		const UEnum* KeyEnum = nullptr;
+		if (const FEnumProperty* KeyEnumProperty = CastField<FEnumProperty>(MapProperty.KeyProp))
 		{
+			KeyEnum = KeyEnumProperty->GetEnum();
+		}
+		else if (const FByteProperty* KeyByteProperty = CastField<FByteProperty>(MapProperty.KeyProp))
+		{
+			KeyEnum = KeyByteProperty->Enum;
+		}
+
+		// These structs export to and import from a single string via text export/import, so they are valid object keys.
+		const FStructProperty* KeyStructProperty = CastField<FStructProperty>(MapProperty.KeyProp);
+		const bool bIsAssetPathKey = KeyStructProperty &&
+			(KeyStructProperty->Struct == FTopLevelAssetPath::StaticStruct() ||
+			KeyStructProperty->Struct == TBaseStructure<FSoftObjectPath>::Get());
+
+		if (MapProperty.KeyProp->IsA<FStrProperty>() || MapProperty.KeyProp->IsA<FNameProperty>() || KeyEnum || bIsAssetPathKey)
+		{
+			// Enum keys are a closed set; constrain them via propertyNames (mirroring the enum
+			// list a bare enum property gets) instead of leaving callers to guess.
+			TSharedPtr<FJsonObject> KeyNamesJson;
+			if (KeyEnum)
+			{
+				KeyNamesJson = MakeShared<FJsonObject>();
+				BuildJsonForEnumDefinition(KeyEnum, KeyNamesJson.ToSharedRef());
+			}
+
 			const TSharedRef<FJsonObject> MapValuesJson = MakeShared<FJsonObject>();
-			VisitorStack.Emplace(
-				FVisitorTarget(TInPlaceType<FValidConstFProperty>(), MapProperty.ValueProp),
-				EVisitorStackElementFlags::SkipDescription,
-				EditorMetadata.CurrentPropertyMemberPath,
-				PropertyFilter,
-				MapValuesJson,
-				// No instance memory: same reasoning as BuildJsonForArrayProperty - TMap has no
-				// single representative element to drive runtime-typed schema generation.
-				nullptr);
+			{
+				// Same cache-aliasing hazard as the array case; see BuildJsonForArrayProperty.
+				UE_JSON_SCHEMA_SCOPED_MEMBER_PATH_PUSH(EditorMetadata.CurrentPropertyMemberPath, TEXT("$value"), true);
+				VisitorStack.Emplace(
+					FVisitorTarget(TInPlaceType<FValidConstFProperty>(), MapProperty.ValueProp),
+					EVisitorStackElementFlags::SkipDescription,
+					EditorMetadata.CurrentPropertyMemberPath,
+					PropertyFilter,
+					MapValuesJson,
+					// No instance memory: same reasoning as BuildJsonForArrayProperty - TMap has no
+					// single representative element to drive runtime-typed schema generation.
+					nullptr);
+			}
 
 			OutputSchema->SetStringField(TEXT("type"), TEXT("object"));
 			OutputSchema->SetObjectField(TEXT("additionalProperties"), MapValuesJson);
+
+			if (KeyNamesJson)
+			{
+				OutputSchema->SetObjectField(TEXT("propertyNames"), KeyNamesJson.ToSharedRef());
+			}
 
 			if (InstanceMemory && MapProperty.HasAnyPropertyFlags(CPF_EditFixedSize))
 			{
@@ -652,7 +755,7 @@ private:
 		{
 			OutputSchema->SetStringField(TEXT("type"), TEXT("string"));
 		}
-		OutputSchema->SetStringField(TEXT("title"), ObjectProperty.PropertyClass.GetName());
+		OutputSchema->SetStringField(TEXT("title"), FJsonSchemaGenerator::MakeSchemaTitle(&ObjectProperty));
 		return true;
 	}
 
@@ -688,19 +791,57 @@ private:
 	}
 
 	FVisitorStack VisitorStack;
-	FJsonSchemaEditorMetadata& EditorMetadata; 	
+	FJsonSchemaEditorMetadata& EditorMetadata;
+	bool bUseRuntimeMetadata;
 };
 
 //
 // FJsonSchemaGenerator
 //
 // See all NOTE_JSON_UTILITIES_SCHEMA_GENERATOR_METADATA_MODULAR_FEATURE.
-// If a Modular Feature is registered, for collecting struct metadata, call it to get
-// metadata. Collecting metadata from structs and their properties can happen in the
-// Editor context, where the Modular Feature will be registered. (If not running in
-// Editor context, no metadata can be collected, and the Modular Feature will not be
-// registered.)
+// Use cached metadata first. Then use a registered modular metadata source.
+// If these sources do not exist, collect available reflection metadata.
 //
+
+/*static*/ FString FJsonSchemaGenerator::MakeSchemaTitle(TNotNull<const UField*> Field)
+{
+	return Field->GetName();
+}
+
+/*static*/ TArray<int32> FJsonSchemaGenerator::GetSchemaVisibleEnumIndices(TNotNull<const UEnum*> Enum)
+{
+	TArray<int32> Indices;
+	const int32 Num = Enum->NumEnums();
+	for (int32 Index = 0; Index < Num; ++Index)
+	{
+		if (!Enum->GetAuthoredNameStringByIndex(Index).EndsWith(TEXT("_MAX"), ESearchCase::CaseSensitive))
+		{
+			Indices.Add(Index);
+		}
+	}
+	return Indices;
+}
+
+/*static*/ FString FJsonSchemaGenerator::MakeSchemaTitle(TNotNull<const FProperty*> Property)
+{
+	if (const FStructProperty* StructProperty = CastField<FStructProperty>(Property))
+	{
+		return StructProperty->Struct ? MakeSchemaTitle(StructProperty->Struct) : FString();
+	}
+	if (const FEnumProperty* EnumProperty = CastField<FEnumProperty>(Property))
+	{
+		return EnumProperty->GetEnum() ? MakeSchemaTitle(EnumProperty->GetEnum()) : FString();
+	}
+	if (const FByteProperty* ByteProperty = CastField<FByteProperty>(Property); ByteProperty && ByteProperty->Enum)
+	{
+		return MakeSchemaTitle(ByteProperty->Enum);
+	}
+	if (const FObjectPropertyBase* ObjectProperty = CastField<FObjectPropertyBase>(Property))
+	{
+		return ObjectProperty->PropertyClass ? MakeSchemaTitle(ObjectProperty->PropertyClass) : FString();
+	}
+	return FString();
+}
 
 /*static*/ TSharedPtr<FJsonObject> FJsonSchemaGenerator::FPropertyToJsonSchemaObject(TNotNull<const FProperty*> Property,
 	const FJsonSchemaPropertyFilter& PropertyFilter, const FJsonSchemaEditorMetadata* CachedEditorMetadata,
@@ -708,6 +849,7 @@ private:
 {
 	// See all NOTE_JSON_UTILITIES_SCHEMA_GENERATOR_METADATA_MODULAR_FEATURE.
 	FJsonSchemaEditorMetadata EditorMetadata;
+	bool bUseRuntimeMetadata = false;
 	if (CachedEditorMetadata)
 	{
 		EditorMetadata = *const_cast<FJsonSchemaEditorMetadata*>(CachedEditorMetadata);
@@ -716,8 +858,14 @@ private:
 	{
 		EditorMetadata = ModuleFeature->FPropertyToJsonSchemaMetadata(Property, PropertyFilter, InstanceMemory);
 	}
+#if WITH_METADATA
+	else
+	{
+		bUseRuntimeMetadata = !PropertyFilter.IsPropertyIgnored(Property);
+	}
+#endif
 
-	FJsonSchemaGeneratorVisitor JsonSchemaGeneratorVisitor(EditorMetadata);
+	FJsonSchemaGeneratorVisitor JsonSchemaGeneratorVisitor(EditorMetadata, bUseRuntimeMetadata);
 	return JsonSchemaGeneratorVisitor.VisitRoot(
 		FVisitorTarget(TInPlaceType<FValidConstFProperty>(), Property),
 		FJsonSchemaMemberPath(*Property->GetAuthoredName()),
@@ -752,6 +900,7 @@ private:
 {
 	// See all NOTE_JSON_UTILITIES_SCHEMA_GENERATOR_METADATA_MODULAR_FEATURE.
 	FJsonSchemaEditorMetadata EditorMetadata;
+	bool bUseRuntimeMetadata = false;
 	if (CachedEditorMetadata)
 	{
 		EditorMetadata = *const_cast<FJsonSchemaEditorMetadata*>(CachedEditorMetadata);
@@ -760,8 +909,14 @@ private:
 	{
 		EditorMetadata = ModuleFeature->UStructToJsonSchemaMetadata(Struct, PropertyFilter, InstanceMemory);
 	}
+#if WITH_METADATA
+	else
+	{
+		bUseRuntimeMetadata = true;
+	}
+#endif
 
-	FJsonSchemaGeneratorVisitor JsonSchemaGeneratorVisitor(EditorMetadata);
+	FJsonSchemaGeneratorVisitor JsonSchemaGeneratorVisitor(EditorMetadata, bUseRuntimeMetadata);
 	return JsonSchemaGeneratorVisitor.VisitRoot(
 		FVisitorTarget(TInPlaceType<FValidConstUStruct>(), Struct),
 		FJsonSchemaMemberPath(),

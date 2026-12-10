@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -16,6 +17,12 @@ namespace UE::Sequencer::MotionTrailMenu
 // path mode radio buttons, pinning management, trail style, and advanced options.
 // Category scopes the pin/unpin actions to the relevant trail type.
 SEQUENCER_API void PopulateMotionTrailMenu(UToolMenu* InMenu, ETrailCategory Category = ETrailCategory::All);
+
+// Toggles visibility of one trail category, keeping bShowTrails and the pinned selection in step.
+// bApplyModifierKeys mirrors the toolbar button, where a held Shift/Ctrl/Alt edits the pin list
+// instead of toggling; callers driven by a key binding pass false so the modifiers in their own
+// chord are not read as a pin gesture.
+SEQUENCER_API void ToggleMotionTrailCategory(ETrailCategory Category, bool bApplyModifierKeys = true);
 
 // Creates the toggle action for a trail category toolbar button.
 // Toggles bShowTrails on/off and per-category visibility.

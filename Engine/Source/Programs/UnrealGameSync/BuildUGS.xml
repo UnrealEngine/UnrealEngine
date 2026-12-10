@@ -47,6 +47,9 @@
 
 			<Sign Files="$(UgsPublishDir)/..." If="$(IsBuildMachine) and $(SignBinaries)" />
 		</Node>
+		<Node Name="Test UnrealGameSyncShared">
+			<DotNet Arguments="test &quot;$(UgsDir)/UnrealGameSyncShared.Tests/UnrealGameSyncShared.Tests.csproj&quot; -c Release --nologo --logger:trx --logger:&quot;console;verbosity=normal&quot;"/>
+		</Node>
 		<Node Name="Build UnrealGameSync Installer" Requires="Build UnrealGameSync">
 			<Property Name="WixDir" Value="$(RootDir)/Engine/Source/ThirdParty/WiX/3.8"/>
 			
@@ -137,5 +140,6 @@
 
 	<Aggregate Name="Publish Unstable With Zip" Requires="Publish Unstable;Publish Unstable Zip"/>
 	<Aggregate Name="Publish Live With Zip" Requires="Publish Live;Publish Live Zip"/>
+	<Aggregate Name="Build And Test UnrealGameSync" Requires="Build UnrealGameSync;Test UnrealGameSyncShared"/>
 
 </BuildGraph>

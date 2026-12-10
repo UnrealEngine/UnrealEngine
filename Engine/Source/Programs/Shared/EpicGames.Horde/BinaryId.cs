@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 using System;
 using System.Buffers.Binary;
@@ -81,7 +82,7 @@ namespace EpicGames.Horde
 		public static bool TryParse(string text, out BinaryId result)
 		{
 			Span<byte> bytes = stackalloc byte[NumBytes];
-			if (StringUtils.TryParseHexString(text, bytes))
+			if (StringUtils.TryParseHexString(text, bytes) > 0)
 			{
 				result = new BinaryId(bytes);
 				return true;
@@ -104,7 +105,7 @@ namespace EpicGames.Horde
 		public static bool TryParse(ReadOnlySpan<byte> text, out BinaryId result)
 		{
 			Span<byte> bytes = stackalloc byte[NumBytes];
-			if (StringUtils.TryParseHexString(text, bytes))
+			if (StringUtils.TryParseHexString(text, bytes) > 0)
 			{
 				result = new BinaryId(bytes);
 				return true;
@@ -122,7 +123,7 @@ namespace EpicGames.Horde
 		public static bool TryParse(ReadOnlySpan<char> text, out BinaryId result)
 		{
 			Span<byte> bytes = stackalloc byte[NumBytes];
-			if (StringUtils.TryParseHexString(text, bytes))
+			if (StringUtils.TryParseHexString(text, bytes) > 0)
 			{
 				result = new BinaryId(bytes);
 				return true;

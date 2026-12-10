@@ -1,14 +1,21 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
 #include "AnimNextExports.h"
 #include "Containers/Array.h"
+#include "Containers/ArrayView.h"
 #include "Delegates/Delegate.h"
 #include "Param/ParamType.h"
+#include "UObject/WeakObjectPtrTemplates.h"
+#include "Variables/UAFVariableScope.h"
 
+class UScriptStruct;
+class UUAFRigVMAsset;
 struct FAnimNextVariableReference;
 struct FAnimNextSoftVariableReference;
+struct FAssetData;
 
 namespace UE::UAF::Editor
 {
@@ -66,9 +73,31 @@ struct FVariablePickerArgs
 	// A variable passes if its type is directly compatible with any entry, or (with struct expansion)
 	// if it contains a compatible leaf. bAllowStructExpansion is auto-enabled when this is set.
 	TArray<FAnimNextParamType> CompatibleTypes;
+	
+	// A list of variable scopes that should be filtered out.
+	// An empty list excludes nothing.
+	TArray<EUAFVariableScope> ExcludedScopes;
+
+	// Output bindings copy the bindable value into the picked variable, reversing compatibility.
+	bool bIsOutputBinding = false;
+
+	// Shared by whole-variable selection and nested struct leaves.
+	UAFEDITOR_API bool IsTypeCompatible(const FAnimNextParamType& InType) const;
+
+	// True if InType is compatible and OnFilterVariableType accepts it.
+	bool IsPickableType(const FAnimNextParamType& InType) const;
+
+	// True if InStruct contains a pickable leaf at any depth.
+	bool HasPickableStructMember(const UScriptStruct* InStruct) const;
+
+	// True if bAllowStructExpansion is set or CompatibleTypes is not empty.
+	bool AllowsStructExpansion() const
+	{
+		return bAllowStructExpansion || CompatibleTypes.Num() > 0;
+	}
 
 	// Delegate called to determined context sensitivity
-	FOnIsContextSensitive* OnIsContextSensitive = nullptr;
+	FOnIsContextSensitive OnIsContextSensitive;
 
 	// Delegate called when context sensitivity changes
 	FOnContextSensitivityChanged OnContextSensitivityChanged;
@@ -89,6 +118,20 @@ struct FVariablePickerArgs
 	// If true, struct-type variables that contain at least one compatible sub-property
 	// appear in the list as expandable nodes.
 	bool bAllowStructExpansion = false;
+	
+	// ExcludeScope accepts any comma-separated combination of Input, Internal, Local and Output.
+	// Input-reference types ignore this metadata; their inclusion filter requires Input.
+	void SetExcludedScopesFromMetadata(const FString& InExcludeScopeString, bool bInputVariableReference = false);
+	bool IsScopeAllowed(EAnimNextExportedVariableFlags InFlags) const;
+	bool RequiresScopeFlags() const;
+	bool RequiresOutputFlags() const;
 };
+
+// True if InReference belongs to one of InAssets or to a native shared variables struct one of them uses.
+// A struct counts when an asset reaches it directly or through shared variables assets.
+UAFEDITOR_API bool IsVariableOwnedByAssets(const FAnimNextSoftVariableReference& InReference, TConstArrayView<TWeakObjectPtr<const UUAFRigVMAsset>> InAssets);
+
+// True if InReference belongs to one of InAssets or to a native shared variables struct a loaded one uses.
+UAFEDITOR_API bool IsVariableOwnedByAssets(const FAnimNextSoftVariableReference& InReference, TConstArrayView<FAssetData> InAssets);
 
 }

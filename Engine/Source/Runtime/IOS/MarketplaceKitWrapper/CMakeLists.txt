@@ -23,6 +23,8 @@ target_link_options(${FRAMEWORK_NAME} PRIVATE
 # Link required system frameworks
 target_link_libraries(${FRAMEWORK_NAME} PRIVATE
 	"-framework Foundation"
+	"-framework UIKit"
+	"-framework StoreKit"
 )
 
 # Custom command to generate the ObjC bridging header (still needed for reference)

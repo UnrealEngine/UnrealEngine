@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -114,8 +115,6 @@ private:
 	/** Handles parsing the work area resolution from the command line */
 	APPLICATIONCORE_API bool ParseResolution(const TCHAR* InResolution, uint32& OutX, uint32& OutY);
 
-	void OnInputDeviceModuleRegistered(const FName& Type, IModularFeature* ModularFeature);
-
 public:
 	virtual IInputInterface* GetInputInterface() override
 	{
@@ -129,12 +128,10 @@ public:
 	virtual void SetLightColor(int32 ControllerId, FColor Color) override {}
 	virtual void ResetLightColor(int32 ControllerId) override {}
 
+	APPLICATIONCORE_API virtual TArray<TSharedPtr<class IInputDevice>> GetAllInputDevices() const override;
+
 private:
 	TArray<TSharedRef<FNullWindow>> Windows;
-
-	/** List of input devices implemented in external modules. */
-	TArray<TSharedPtr<class IInputDevice>> ExternalInputDevices;
-	bool bHasLoadedInputPlugins;
 
 	/** Using high precision mouse input */
 	bool bUsingHighPrecisionMouseInput;

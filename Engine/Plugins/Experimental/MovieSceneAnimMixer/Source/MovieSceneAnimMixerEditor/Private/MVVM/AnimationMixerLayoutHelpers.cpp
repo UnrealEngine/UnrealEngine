@@ -1,10 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "MVVM/AnimationMixerLayoutHelpers.h"
 #include "MovieSceneSection.h"
 #include "MovieSceneTrack.h"
-#include "MovieSceneAnimationMixerLayer.h"
-#include "MovieSceneAnimationMixerTrack.h"
 #include "ISequencerTrackEditor.h"
 #include "MVVM/ViewModels/SectionModel.h"
 #include "MVVM/ViewModels/SectionOutlinerModel.h"
@@ -243,42 +242,6 @@ void LayoutSections(
 		if (SectionOutliner)
 		{
 			SectionOutliner->RefreshDecorations();
-		}
-	}
-}
-
-void UpdateLayerRowIndices(
-	UMovieSceneAnimationMixerLayer* Layer,
-	UMovieSceneAnimationMixerTrack* MixerTrack,
-	int32 NewRowIndex,
-	const TSet<UMovieSceneSection*>* ExcludeSections)
-{
-	if (!Layer || !MixerTrack)
-	{
-		return;
-	}
-
-	// Update child track row if present
-	if (Layer->HasChildTrack())
-	{
-		if (UMovieSceneTrack* ChildTrack = Layer->GetChildTrack())
-		{
-			MixerTrack->SetChildTrackRow(ChildTrack, NewRowIndex);
-		}
-	}
-
-	// Update section row indices
-	for (UMovieSceneSection* Section : Layer->GetSections())
-	{
-		if (Section)
-		{
-			if (ExcludeSections && ExcludeSections->Contains(Section))
-			{
-				continue;
-			}
-
-			Section->Modify();
-			Section->SetRowIndex(NewRowIndex);
 		}
 	}
 }

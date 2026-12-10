@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -1230,6 +1231,21 @@ struct FGameplayTagCountContainer
 		if (CountDelta != 0)
 		{
 			return UpdateTagMapDeferredParentRemoval_Internal(Tag, CountDelta, DeferredTagChangeDelegates, EGameplayTagReplicationState::None);
+		}
+
+		return false;
+	}
+
+	/**
+	 * As UpdateTagCount_DeferredParentRemoval, but forwards the replication state so the add path can gather
+	 * its change delegates too. Appends to the out-array; do not fire inline during a tag-map update
+	 * (UAbilitySystemComponent drains them in FlushPendingTagCallbacks) or the re-entrancy crash returns.
+	 */
+	inline bool UpdateTagCount_Deferred(const FGameplayTag& Tag, int32 CountDelta, TArray<FDeferredTagChangeDelegate>& DeferredTagChangeDelegates, EGameplayTagReplicationState TagRepState)
+	{
+		if (Tag.IsValid() && CountDelta != 0)
+		{
+			return UpdateTagMapDeferredParentRemoval_Internal(Tag, CountDelta, DeferredTagChangeDelegates, TagRepState);
 		}
 
 		return false;

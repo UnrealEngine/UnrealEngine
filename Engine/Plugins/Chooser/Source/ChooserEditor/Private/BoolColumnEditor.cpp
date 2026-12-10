@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "BoolColumnEditor.h"
 
@@ -80,6 +81,7 @@ TSharedRef<SWidget> CreateBoolColumnWidget(UChooserTable* Chooser, FChooserColum
     						const FScopedTransaction Transaction(LOCTEXT("Edit Bool Cell Data", "Edit Bool Cell Data"));
     						Chooser->Modify(true);
     						BoolColumn->RowValuesWithAny[Row] = static_cast<EBoolColumnCellValue>((static_cast<int>(BoolColumn->RowValuesWithAny[Row]) + 1) % 3);
+    						Chooser->PostEditChange();
     					}
     					return FReply::Handled();
     				})
@@ -126,6 +128,7 @@ TSharedRef<SWidget> CreateOutputBoolColumnWidget(UChooserTable* Chooser, FChoose
 				const FScopedTransaction Transaction(LOCTEXT("Change Bool Value", "Change Bool Value"));
 				Chooser->Modify(true);
 				BoolColumn->bFallbackValue = State == ECheckBoxState::Checked;
+				Chooser->PostEditChange();
 			})
 		]
 		+ SHorizontalBox::Slot().FillWidth(1);
@@ -144,6 +147,7 @@ TSharedRef<SWidget> CreateOutputBoolColumnWidget(UChooserTable* Chooser, FChoose
 				const FScopedTransaction Transaction(LOCTEXT("Change Bool Value", "Change Bool Value"));
 				Chooser->Modify(true);
 				BoolColumn->RowValues[Row] = (State == ECheckBoxState::Checked);
+				Chooser->PostEditChange();
 			}
 		})
 		.IsChecked_Lambda([BoolColumn, Row]()

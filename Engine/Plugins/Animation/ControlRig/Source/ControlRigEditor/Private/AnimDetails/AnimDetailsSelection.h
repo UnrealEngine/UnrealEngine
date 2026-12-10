@@ -1,7 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
+#include "Delegates/Delegate.h"
 #include "Engine/TimerHandle.h"
 #include "Templates/UnrealTemplate.h"
 
@@ -11,6 +13,7 @@ class IPropertyHandle;
 class UAnimLayers;
 class UControlRig;
 class UAnimDetailsProxyBase;
+class UMovieSceneSection;
 struct FRigControlElement;
 namespace UE::Sequencer { class FOutlinerSelection; }
 
@@ -92,6 +95,9 @@ class UAnimDetailsSelection
 public:
 	UAnimDetailsSelection();
 
+	/** Returns a delegate broadcast when the selection changed in any anim details selection */
+	static FSimpleMulticastDelegate& OnChanged();
+
 	/** Selects the property. Depending on selection type other properties may be selected. Note, all proxies need to share the same detail row ID (ensured). */
 	void SelectPropertyInProxies(const TArray<UAnimDetailsProxyBase*>& Proxies, const FName& PropertyName, const EAnimDetailsSelectionType SelectionType);
 	
@@ -109,6 +115,14 @@ public:
 
 	/** Returns true if the control element is selected. Note, hidden properties are never considered being selected. */
 	bool IsControlElementSelected(const UControlRig* ControlRig, const FRigControlElement* ControlElement) const;
+
+	/**
+	 * Checks if a sequencer channel relates to a selected property. Hidden properties are never considered as being selected.
+	 * @param Section The section that owns the channel
+	 * @param ChannelName The channel name, as used by the sequencer channel meta data, e.g. "ControlName.Location.X"
+	 * @return True if a sequencer channel relates to a selected property
+	 */
+	bool IsChannelSelected(const UMovieSceneSection* const InSection, const FName& InChannelName) const;
 
 	/** Returns the currently selected proxies */
 	TArray<UAnimDetailsProxyBase*> GetSelectedProxies() const;

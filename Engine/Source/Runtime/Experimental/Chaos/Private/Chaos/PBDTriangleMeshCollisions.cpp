@@ -1,5 +1,13 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 #include "Chaos/PBDTriangleMeshCollisions.h"
+#include "Chaos/Deformable/DeformableDebugDraw.h"
+#include "Chaos/Deformable/DeformableDebugDrawMesh.h"
+
+#if CHAOS_DEBUG_DRAW
+#include "Chaos/ChaosDebugDrawInterface.h"
+#endif
+
 #include "Chaos/Plane.h"
 #include "Chaos/PBDSoftsSolverParticles.h"
 #include "Chaos/SoftsSolverParticlesRange.h"
@@ -1560,4 +1568,196 @@ void FPBDTriangleMeshCollisions::PostStepInit(const SolverParticlesOrRange& Part
 }
 template CHAOS_API void FPBDTriangleMeshCollisions::PostStepInit(const FSolverParticles& Particles);
 template CHAOS_API void FPBDTriangleMeshCollisions::PostStepInit(const FSolverParticlesRange& Particles);
+
+#if CHAOS_DEBUG_DRAW
+void FPBDTriangleMeshCollisions::DebugDrawKinematicColliderWired(const FSolverParticlesRange& Particles, const Chaos::FDebugDrawHandle& Handle, const FDeformableDebugDrawParams& Params) const
+{
+	Chaos::IDebugDrawInterface& Draw = Handle.GetInterface();
+	const FTriangleMesh& KinematicColliderMesh = CollidableSubMesh.GetKinematicColliderSubMesh();
+	const TConstArrayView<TVec3<int32>> Elements = KinematicColliderMesh.GetElements();
+	Draw.SetColor(FLinearColor(FColor::Silver));
+	for (int32 ElementIndex = 0; ElementIndex < Elements.Num(); ++ElementIndex)
+	{
+		const TVec3<int32>& Element = Elements[ElementIndex];
+		DeformableDebugDraw::DrawWireTriangle(Handle, DeformableDebugDraw::GetWorldPosition(Params, FVector(Particles.X(Element.X))), DeformableDebugDraw::GetWorldPosition(Params, FVector(Particles.X(Element.Y))), DeformableDebugDraw::GetWorldPosition(Params, FVector(Particles.X(Element.Z))));
+	}
+}
+
+void FPBDTriangleMeshCollisions::AppendKinematicColliderShaded(const FSolverParticlesRange& Particles, FDeformableDebugDrawMesh& OutMesh, const FDeformableDebugDrawParams& Params) const
+{
+	const FTriangleMesh& KinematicColliderMesh = CollidableSubMesh.GetKinematicColliderSubMesh();
+	const TConstArrayView<TVec3<int32>> Elements = KinematicColliderMesh.GetElements();
+	OutMesh.Reserve(Elements.Num());
+	for (int32 ElementIndex = 0; ElementIndex < Elements.Num(); ++ElementIndex)
+	{
+		const TVec3<int32>& Element = Elements[ElementIndex];
+		const FVector Pos0 = DeformableDebugDraw::GetWorldPosition(Params, FVector(Particles.X(Element.X)));
+		const FVector Pos1 = DeformableDebugDraw::GetWorldPosition(Params, FVector(Particles.X(Element.Y)));
+		const FVector Pos2 = DeformableDebugDraw::GetWorldPosition(Params, FVector(Particles.X(Element.Z)));
+		const FVector Normal = FVector::CrossProduct(Pos2 - Pos0, Pos1 - Pos0).GetSafeNormal();
+
+		OutMesh.AddTriangle(Pos0, Pos1, Pos2, Normal, FColor::White, FColor::White, FColor::White);
+	}
+}
+
+void FPBDTriangleMeshCollisions::DebugDrawSelfIntersection(const FSolverParticlesRange& Particles, const Chaos::FDebugDrawHandle& Handle, const FDeformableDebugDrawParams& Params) const
+{
+	Chaos::IDebugDrawInterface& Draw = Handle.GetInterface();
+	static const FLinearColor Red(1.f, 0.f, 0.f);
+	static const FLinearColor White(1.f, 1.f, 1.f);
+	static const FLinearColor Black(0.f, 0.f, 0.f);
+	static const FLinearColor Teal(0.f, 0.5f, 0.5f);
+	static const FLinearColor Orange(1.f, .5f, 0.f);
+	static const FLinearColor Green(0.f, 1.f, 0.f);
+	static const FLinearColor Yellow(1.f, 1.f, 0.f);
+	static const FLinearColor Blue(0.f, 0.f, 1.f);
+	static const FLinearColor Gray(0.5f, 0.5f, 0.5f);
+
+	// Helper: barycentric point to world position
+	auto BaryToPosition = [&Particles, &Params](const FBarycentricPoint& Point) -> FVector
+	{
+		const FSolverVec3& P0 = Particles.X(Point.Vertices[0]);
+		const FSolverVec3& P1 = Particles.X(Point.Vertices[1]);
+		const FSolverVec3& P2 = Particles.X(Point.Vertices[2]);
+		return DeformableDebugDraw::GetWorldPosition(Params, FVector((1.f - Point.Bary[0] - Point.Bary[1]) * P0 + Point.Bary[0] * P1 + Point.Bary[1] * P2));
+	};
+
+	// Section 1: Draw contour lines
+	static const FLinearColor ColorsForType[(int8)FContourType::Count] =
+	{
+		Teal,    // Open
+		Red,     // Loop
+		Blue,    // BoundaryClosed
+		Yellow,  // BoundaryOpen
+		White,   // Contour0
+		Black    // Contour1
+	};
+
+	auto ContourPassesFilter = [&Params](const TArray<FBarycentricPoint>& Contour) -> bool
+	{
+		for (const FBarycentricPoint& Point : Contour)
+		{
+			if (DeformableDebugDrawFilter::ShouldDrawElement(Params.Filter, Point.Vertices[0], Point.Vertices[1], Point.Vertices[2]))
+			{
+				return true;
+			}
+		}
+		return false;
+	};
+
+	auto DrawContour = [&](const TArray<FBarycentricPoint>& Contour, const FLinearColor& ContourColor)
+	{
+		Draw.SetColor(ContourColor);
+		for (int32 PointIdx = 0; PointIdx < Contour.Num() - 1; ++PointIdx)
+		{
+			const FVector EndPoint0 = BaryToPosition(Contour[PointIdx]);
+			const FVector EndPoint1 = BaryToPosition(Contour[PointIdx + 1]);
+			Draw.DrawLine(EndPoint0, EndPoint1);
+			Draw.DrawPoint(EndPoint0);
+			Draw.DrawPoint(EndPoint1);
+		}
+	};
+
+	const TArray<TArray<FBarycentricPoint>>& ContourPoints = GetIntersectionContourPoints();
+	const TArray<FContourType>& ContourTypes = GetIntersectionContourTypes();
+	for (int32 ContourIndex = 0; ContourIndex < ContourPoints.Num(); ++ContourIndex)
+	{
+		if (!ContourPassesFilter(ContourPoints[ContourIndex]))
+		{
+			continue;
+		}
+		DrawContour(ContourPoints[ContourIndex], ColorsForType[(int8)ContourTypes[ContourIndex]]);
+	}
+
+	const TArray<TArray<FBarycentricPoint>>& PostStepContourPoints = GetPostStepIntersectionContourPoints();
+	for (int32 ContourIndex = 0; ContourIndex < PostStepContourPoints.Num(); ++ContourIndex)
+	{
+		if (!ContourPassesFilter(PostStepContourPoints[ContourIndex]))
+		{
+			continue;
+		}
+		DrawContour(PostStepContourPoints[ContourIndex], Orange);
+	}
+
+	// Section 2: Draw GIA vertex colors
+	const TConstArrayView<FGIAColor> DebugVertexGIAColors = GetVertexGIAColors();
+	if (DebugVertexGIAColors.Num())
+	{
+		Draw.SetPointSize(5.f);
+		for (int32 ParticleIdx = 0; ParticleIdx < DebugVertexGIAColors.Num(); ++ParticleIdx)
+		{
+			if (DebugVertexGIAColors[ParticleIdx].ContourIndexBits)
+			{
+				if (!DeformableDebugDrawFilter::ShouldDrawParticle(Params.Filter, ParticleIdx))
+				{
+					continue;
+				}
+				const bool bIsLoop = DebugVertexGIAColors[ParticleIdx].IsLoop();
+				const bool bIsBoundary = DebugVertexGIAColors[ParticleIdx].IsBoundary();
+				const bool bAnyWhite = (DebugVertexGIAColors[ParticleIdx].ContourIndexBits & ~DebugVertexGIAColors[ParticleIdx].ColorBits) != 0;
+				const bool bAnyBlack = (DebugVertexGIAColors[ParticleIdx].ContourIndexBits & DebugVertexGIAColors[ParticleIdx].ColorBits) != 0;
+				const FLinearColor& VertColor = bIsLoop ? Red : bIsBoundary ? Blue : (bAnyWhite && bAnyBlack) ? Gray : bAnyWhite ? White : Black;
+
+				Draw.SetColor(VertColor);
+				Draw.DrawPoint(DeformableDebugDraw::GetWorldPosition(Params, FVector(Particles.X(ParticleIdx))));
+			}
+		}
+	}
+
+	// Section 3: Draw GIA triangle colors
+	const TArray<FGIAColor>& DebugTriangleGIAColors = GetTriangleGIAColors();
+	if (DebugTriangleGIAColors.Num() == CollidableSubMesh.GetFullMesh().GetNumElements())
+	{
+		const TConstArrayView<TVec3<int32>> Elements = CollidableSubMesh.GetFullMesh().GetElements();
+		for (int32 TriangleIdx = 0; TriangleIdx < DebugTriangleGIAColors.Num(); ++TriangleIdx)
+		{
+			if (DebugTriangleGIAColors[TriangleIdx].ContourIndexBits)
+			{
+				if (!DeformableDebugDrawFilter::ShouldDrawElement(Params.Filter, Elements[TriangleIdx][0], Elements[TriangleIdx][1], Elements[TriangleIdx][2]))
+				{
+					continue;
+				}
+				const bool bIsLoop = DebugTriangleGIAColors[TriangleIdx].IsLoop();
+				const bool bAnyWhite = (DebugTriangleGIAColors[TriangleIdx].ContourIndexBits & ~DebugTriangleGIAColors[TriangleIdx].ColorBits) != 0;
+				const bool bAnyBlack = (DebugTriangleGIAColors[TriangleIdx].ContourIndexBits & DebugTriangleGIAColors[TriangleIdx].ColorBits) != 0;
+				const FLinearColor& TriColor = bIsLoop ? Red : (bAnyWhite && bAnyBlack) ? Gray : bAnyWhite ? White : Black;
+
+				Draw.SetColor(TriColor);
+				DeformableDebugDraw::DrawWireTriangle(Handle,
+					DeformableDebugDraw::GetWorldPosition(Params, FVector(Particles.X(Elements[TriangleIdx][0]))),
+					DeformableDebugDraw::GetWorldPosition(Params, FVector(Particles.X(Elements[TriangleIdx][1]))),
+					DeformableDebugDraw::GetWorldPosition(Params, FVector(Particles.X(Elements[TriangleIdx][2]))));
+			}
+		}
+	}
+
+	// Section 4: Draw contour minimization gradients
+	const TArray<FContourMinimizationIntersection>& MinimizationIntersections = GetContourMinimizationIntersections();
+	constexpr FSolverReal MaxDrawImpulse = 1.;
+	constexpr FSolverReal RegularizeEpsilonSq = 1.;
+	Draw.SetColor(Green);
+	Draw.SetPointSize(2.f);
+	for (const FContourMinimizationIntersection& Intersection : MinimizationIntersections)
+	{
+		if (!DeformableDebugDrawFilter::ShouldDrawEdge(Params.Filter, Intersection.EdgeVertices[0], Intersection.EdgeVertices[1])
+			&& !DeformableDebugDrawFilter::ShouldDrawElement(Params.Filter, Intersection.FaceVertices[0], Intersection.FaceVertices[1], Intersection.FaceVertices[2]))
+		{
+			continue;
+		}
+		FSolverReal GradientLength;
+		FSolverVec3 GradientDir;
+		Intersection.GlobalGradientVector.ToDirectionAndLength(GradientDir, GradientLength);
+		const FVector Delta = DeformableDebugDraw::GetWorldVector(Params, FVector(GradientDir) * MaxDrawImpulse * GradientLength * FMath::InvSqrt(GradientLength * GradientLength + RegularizeEpsilonSq));
+
+		const FVector EdgeCenter = DeformableDebugDraw::GetWorldPosition(Params, FVector(.5 * (Particles.X(Intersection.EdgeVertices[0]) + Particles.X(Intersection.EdgeVertices[1]))));
+		const FVector TriCenter = DeformableDebugDraw::GetWorldPosition(Params, FVector((Particles.X(Intersection.FaceVertices[0]) + Particles.X(Intersection.FaceVertices[1]) + Particles.X(Intersection.FaceVertices[2])) / 3.));
+
+		Draw.DrawPoint(EdgeCenter);
+		Draw.DrawLine(EdgeCenter, EdgeCenter + Delta);
+		Draw.DrawPoint(TriCenter);
+		Draw.DrawLine(TriCenter, TriCenter - Delta);
+	}
+}
+#endif // CHAOS_DEBUG_DRAW
+
 }  // End namespace Chaos::Softs

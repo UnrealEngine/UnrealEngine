@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -11,6 +12,10 @@
 
 
 #define WITH_INSTANCEDACTORS_DEBUG (!(UE_BUILD_SHIPPING || UE_BUILD_SHIPPING_WITH_EDITOR || UE_BUILD_TEST) && WITH_MASSGAMEPLAY_DEBUG && 1)
+
+#ifndef UE_INSTANCEDACTORS_FORCE_DEBUG_DRAWING
+#define UE_INSTANCEDACTORS_FORCE_DEBUG_DRAWING 0
+#endif
 
 class AInstancedActorsManager;
 class UInstancedActorsModifierVolumeComponent;

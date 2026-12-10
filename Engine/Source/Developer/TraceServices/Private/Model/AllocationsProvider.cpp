@@ -1,9 +1,11 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "AllocationsProvider.h"
 
 #include "Containers/ArrayView.h"
 #include "Containers/Utf8String.h"
+#include "Hash/Fnv.h"
 #include "Misc/PathViews.h"
 #include "ProfilingDebugging/MemoryTrace.h"
 
@@ -1457,6 +1459,27 @@ FAllocationsProvider::~FAllocationsProvider()
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
+uint32 FAllocationsProvider::ConsumeEvent(FRootHeap& RootHeap, double Time)
+{
+	const uint32 EventIndex = RootHeap.EventIndex;
+
+	RootHeap.SbTree->SetTimeForEvent(EventIndex, Time);
+
+	if (RootHeap.EventIndex != ~0u)
+	{
+		RootHeap.EventIndex++;
+	}
+	else
+	{
+		UE_LOGF(LogTraceServices, Error, "[MemAlloc] Too many events!");
+		bInitialized = false; // ignore further events
+	}
+
+	return EventIndex;
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
 void FAllocationsProvider::EditInit(double InTime, uint8 InMinAlignment, uint64 InPlatformPageSize)
 {
 	EditAccessCheck();
@@ -1479,6 +1502,132 @@ void FAllocationsProvider::EditInit(double InTime, uint8 InMinAlignment, uint64 
 	bInitialized = true;
 
 	AdvanceTimelines(InTime);
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+FAllocationItem& FAllocationsProvider::AddNewLiveAlloc(FRootHeap& RootHeap, uint64 Address, uint64 Size)
+{
+	FAllocationItem* Alloc = RootHeap.LiveAllocs->AddNew(Address); // LiveAllocs keeps ownership of Alloc
+	check(Alloc);
+
+	Alloc->SetSize(Size);
+
+	RootHeap.UpdateHistogramByAllocSize(Size);
+
+	// Update stats for the current timeline sample.
+	TotalAllocatedMemory += Size;
+	++TotalLiveAllocations;
+	SetMaxSampleU64(ETimelineU64::MaxTotalAllocatedMemory, TotalAllocatedMemory);
+	SetMaxSampleU32(ETimelineU32::MaxLiveAllocations, TotalLiveAllocations);
+
+	return *Alloc;
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+void FAllocationsProvider::AddLiveAlloc(FRootHeap& RootHeap, FAllocationItem* Alloc)
+{
+	check(Alloc);
+
+	const uint64 Size = Alloc->GetSize();
+
+	RootHeap.LiveAllocs->Add(Alloc); // LiveAllocs takes ownership of Alloc
+
+	RootHeap.UpdateHistogramByAllocSize(Size);
+
+	// Update stats for the current timeline sample.
+	TotalAllocatedMemory += Size;
+	++TotalLiveAllocations;
+	SetMaxSampleU64(ETimelineU64::MaxTotalAllocatedMemory, TotalAllocatedMemory);
+	SetMaxSampleU32(ETimelineU32::MaxLiveAllocations, TotalLiveAllocations);
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+FAllocationItem* FAllocationsProvider::RemoveLiveAlloc(FRootHeap& RootHeap, uint64 Address)
+{
+	FAllocationItem* Alloc = RootHeap.LiveAllocs->Remove(Address); // we take ownership of Alloc
+	if (Alloc)
+	{
+		// Update stats for the current timeline sample.
+		TotalAllocatedMemory -= Alloc->GetSize();
+		--TotalLiveAllocations;
+		SetMinSampleU64(ETimelineU64::MinTotalAllocatedMemory, TotalAllocatedMemory);
+		SetMinSampleU32(ETimelineU32::MinLiveAllocations, TotalLiveAllocations);
+	}
+	return Alloc; // pass ownership of this alloc to caller
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+FAllocationItem& FAllocationsProvider::AddNewLiveHeap(FRootHeap& RootHeap, uint64 Address, uint64 Size)
+{
+	FAllocationItem* Alloc = RootHeap.LiveAllocs->AddNewHeap(Address); // LiveAllocs keeps ownership of Alloc
+	check(Alloc);
+
+	Alloc->SetSize(Size);
+
+	RootHeap.UpdateHistogramByAllocSize(Size);
+
+	return *Alloc;
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+void FAllocationsProvider::AddLiveHeap(FRootHeap& RootHeap, FAllocationItem* Alloc)
+{
+	check(Alloc);
+
+	const uint64 Size = Alloc->GetSize();
+
+	RootHeap.LiveAllocs->AddHeap(Alloc); // LiveAllocs takes ownership of Alloc
+
+	RootHeap.UpdateHistogramByAllocSize(Size);
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+FAllocationItem* FAllocationsProvider::RemoveLiveHeap(FRootHeap& RootHeap, uint64 Address)
+{
+	FAllocationItem* Alloc = RootHeap.LiveAllocs->RemoveHeap(Address); // we take ownership of Alloc
+	return Alloc; // pass ownership of this alloc to caller
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+FAllocationItem& FAllocationsProvider::AddNewLiveSwap(FRootHeap& RootHeap, uint64 Address, uint64 Size)
+{
+	FAllocationItem* Alloc = RootHeap.LiveAllocs->AddNewSwap(Address); // LiveAllocs keeps ownership of Alloc
+	check(Alloc);
+
+	Alloc->SetSize(Size);
+
+	RootHeap.UpdateHistogramByAllocSize(Size);
+
+	return *Alloc;
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+FAllocationItem* FAllocationsProvider::RemoveLiveSwap(FRootHeap& RootHeap, uint64 Address)
+{
+	FAllocationItem* Alloc = RootHeap.LiveAllocs->RemoveSwap(Address); // we take ownership of Alloc
+	return Alloc; // pass ownership of this alloc to caller
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+void FAllocationsProvider::StoreFreedAlloc(FRootHeap& RootHeap, FAllocationItem* Alloc)
+{
+	check(Alloc);
+
+	const uint32 EventDistance = Alloc->GetEventDistance();
+
+	RootHeap.SbTree->AddAlloc(Alloc); // SbTree takes ownership of Alloc
+	Alloc = nullptr;
+
+	RootHeap.UpdateHistogramByEventDistance(EventDistance);
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -1531,8 +1680,6 @@ void FAllocationsProvider::AllocInternal(uint32 ThreadId, double Time, uint32 Ca
 
 	FRootHeap& RootHeap = *RootHeaps[RootHeapId];
 
-	RootHeap.SbTree->SetTimeForEvent(RootHeap.EventIndex, Time);
-
 	AdvanceTimelines(Time);
 
 	const uint8 Tracker = 0;
@@ -1551,10 +1698,9 @@ void FAllocationsProvider::AllocInternal(uint32 ThreadId, double Time, uint32 Ca
 		}
 
 		// Free the previous allocation.
-		INSIGHTS_WATCH_INDIRECT_API_LOGF("Free", ThreadId, Time, Address);
 		constexpr uint32 FreeCallstackId = 0; // no callstack
+		INSIGHTS_WATCH_INDIRECT_API_LOGF("Free", ThreadId, Time, Address);
 		FreeInternal(ThreadId, Time, FreeCallstackId, Address, RootHeapId);
-		RootHeap.SbTree->SetTimeForEvent(RootHeap.EventIndex, Time); // for the case where the next event is first event in a new SbTree column after changing the heap alloc
 
 #else // INSIGHTS_DOUBLE_ALLOC_FREE_PREVIOUS
 
@@ -1568,8 +1714,7 @@ void FAllocationsProvider::AllocInternal(uint32 ThreadId, double Time, uint32 Ca
 	}
 #endif // INSIGHTS_VALIDATE_ALLOC_EVENTS
 
-	FAllocationItem* Alloc = RootHeap.LiveAllocs->AddNew(Address);
-	FAllocationItem& Allocation = *Alloc;
+	FAllocationItem& Allocation = AddNewLiveAlloc(RootHeap, Address, Size);
 
 	uint32 MetadataId = MetadataProvider.InvalidMetadataId;
 	{
@@ -1595,9 +1740,9 @@ void FAllocationsProvider::AllocInternal(uint32 ThreadId, double Time, uint32 Ca
 	}
 
 	INSIGHTS_SLOW_CHECK(Allocation.Address == Address);
-	Allocation.SetSize(Size);
+	INSIGHTS_SLOW_CHECK(Allocation.GetSize() == Size);
 	Allocation.SetAlignment(Alignment);
-	Allocation.StartEventIndex = RootHeap.EventIndex;
+	Allocation.StartEventIndex = ConsumeEvent(RootHeap, Time);
 	Allocation.EndEventIndex = (uint32)-1;
 	Allocation.StartTime = Time;
 	Allocation.EndTime = std::numeric_limits<double>::infinity();
@@ -1610,25 +1755,9 @@ void FAllocationsProvider::AllocInternal(uint32 ThreadId, double Time, uint32 Ca
 	Allocation.SetHeapId(RootHeapId);
 	Allocation.SetFlags(EMemoryTraceHeapAllocationFlags::None);
 
-	RootHeap.UpdateHistogramByAllocSize(Size);
-
-	// Update the timeline stats (Alloc added to LiveAllocs as a new normal "alloc").
-	TotalAllocatedMemory += Size;
-	++TotalLiveAllocations;
-	SetMaxSampleU64(ETimelineU64::MaxTotalAllocatedMemory, TotalAllocatedMemory);
-	SetMaxSampleU32(ETimelineU32::MaxLiveAllocations, TotalLiveAllocations);
 	IncSampleU32(ETimelineU32::AllocEvents);
 
 	++AllocCount;
-	if (RootHeap.EventIndex != ~0u)
-	{
-		RootHeap.EventIndex++;
-	}
-	else
-	{
-		UE_LOGF(LogTraceServices, Error, "[MemAlloc] Too many events!");
-		bInitialized = false; // ignore further events
-	}
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -1677,11 +1806,9 @@ void FAllocationsProvider::FreeInternal(uint32 ThreadId, double Time, uint32 Cal
 
 	FRootHeap& RootHeap = *RootHeaps[RootHeapId];
 
-	RootHeap.SbTree->SetTimeForEvent(RootHeap.EventIndex, Time);
-
 	AdvanceTimelines(Time);
 
-	FAllocationItem* Alloc = RootHeap.LiveAllocs->Remove(Address); // we take ownership of Alloc
+	FAllocationItem* Alloc = RemoveLiveAlloc(RootHeap, Address); // we take ownership of Alloc
 	if (!Alloc)
 	{
 		// Try to free a heap allocation.
@@ -1690,8 +1817,8 @@ void FAllocationsProvider::FreeInternal(uint32 ThreadId, double Time, uint32 Cal
 		{
 			INSIGHTS_WATCH_INDIRECT_API_LOGF("UnmarkAllocationAsHeap", ThreadId, Time, Address);
 			EditUnmarkAllocationAsHeap(ThreadId, Time, CallstackId, Address, Alloc->Heap);
-			RootHeap.SbTree->SetTimeForEvent(RootHeap.EventIndex, Time); // for the case where the next event is first event in a new SbTree column after changing the heap alloc
-			Alloc = RootHeap.LiveAllocs->Remove(Address); // we take ownership of Alloc
+
+			Alloc = RemoveLiveAlloc(RootHeap, Address); // we take ownership of Alloc
 			check(Alloc != nullptr);
 		}
 	}
@@ -1710,8 +1837,8 @@ void FAllocationsProvider::FreeInternal(uint32 ThreadId, double Time, uint32 Cal
 		constexpr uint32 FakeAllocAlignment = 0;
 		INSIGHTS_WATCH_INDIRECT_API_LOGF("Alloc", ThreadId, Time, Address);
 		AllocInternal(ThreadId, Time, CallstackId, Address, FakeAllocSize, FakeAllocAlignment, RootHeapId);
-		RootHeap.SbTree->SetTimeForEvent(RootHeap.EventIndex, Time); // for the case where the next event is first event in a new SbTree column after adding the fake alloc
-		Alloc = RootHeap.LiveAllocs->Remove(Address); // we take ownership of Alloc
+
+		Alloc = RemoveLiveAlloc(RootHeap, Address); // we take ownership of Alloc
 		check(Alloc != nullptr);
 	}
 #endif // INSIGHTS_VALIDATE_FREE_EVENTS
@@ -1720,24 +1847,14 @@ void FAllocationsProvider::FreeInternal(uint32 ThreadId, double Time, uint32 Cal
 	{
 		ensure(!Alloc->IsHeap());
 
-		Alloc->SetEndEventIndex(RootHeap.EventIndex);
+		Alloc->SetEndEventIndex(ConsumeEvent(RootHeap, Time));
 		Alloc->SetEndTime(Time);
 		Alloc->SetFreeThreadId(ThreadId);
 		Alloc->FreeCallstackId = CallstackId;
 
-		const uint64 AllocSize = Alloc->GetSize();
-		const uint32 EventDistance = Alloc->GetEventDistance();
-
-		RootHeap.SbTree->AddAlloc(Alloc); // SbTree takes ownership of Alloc
+		StoreFreedAlloc(RootHeap, Alloc); // SbTree takes ownership of Alloc
 		Alloc = nullptr;
 
-		RootHeap.UpdateHistogramByEventDistance(EventDistance);
-
-		// Update stats for the current timeline sample (Alloc removed from LiveAllocs).
-		TotalAllocatedMemory -= AllocSize;
-		--TotalLiveAllocations;
-		SetMinSampleU64(ETimelineU64::MinTotalAllocatedMemory, TotalAllocatedMemory);
-		SetMinSampleU32(ETimelineU32::MinLiveAllocations, TotalLiveAllocations);
 		IncSampleU32(ETimelineU32::FreeEvents);
 	}
 	else
@@ -1750,15 +1867,6 @@ void FAllocationsProvider::FreeInternal(uint32 ThreadId, double Time, uint32 Cal
 	}
 
 	++FreeCount;
-	if (RootHeap.EventIndex != ~0u)
-	{
-		RootHeap.EventIndex++;
-	}
-	else
-	{
-		UE_LOGF(LogTraceServices, Error, "[MemAlloc] Too many events!");
-		bInitialized = false; // ignore further events
-	}
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -1794,8 +1902,13 @@ void FAllocationsProvider::EditUpdateAlloc(uint32 ThreadId, double Time, uint32 
 		const uint32 AllocCallstackId = Alloc->AllocCallstackId;
 		const uint64 AllocSize = Alloc->GetSize();
 		const uint32 AllocAlignment = Alloc->GetAlignment();
+
+		INSIGHTS_WATCH_INDIRECT_API_LOGF("Free", ThreadId, Time, Address);
 		FreeInternal(ThreadId, Time, CallstackId, Address, RootHeapId);
+
+		INSIGHTS_WATCH_INDIRECT_API_LOGF("Alloc", ThreadId, Time, Address);
 		AllocInternal(ThreadId, Time, AllocCallstackId, Address, AllocSize, AllocAlignment, RootHeapId);
+
 		return;
 	}
 
@@ -1808,9 +1921,16 @@ void FAllocationsProvider::EditUpdateAlloc(uint32 ThreadId, double Time, uint32 
 		const uint32 AllocAlignment = Alloc->GetAlignment();
 		const HeapId AllocHeapId = Alloc->GetHeapId();
 		const EMemoryTraceHeapAllocationFlags AllocHeapFlags = Alloc->GetFlags();
+
+		INSIGHTS_WATCH_INDIRECT_API_LOGF("Free", ThreadId, Time, Address);
 		FreeInternal(ThreadId, Time, CallstackId, Address, RootHeapId);
+
+		INSIGHTS_WATCH_INDIRECT_API_LOGF("Alloc", ThreadId, Time, Address);
 		AllocInternal(ThreadId, Time, AllocCallstackId, Address, AllocSize, AllocAlignment, RootHeapId);
+
+		INSIGHTS_WATCH_INDIRECT_API_LOGF("MarkAllocationAsHeap", ThreadId, Time, Address);
 		EditMarkAllocationAsHeap(ThreadId, Time, AllocCallstackId, Address, AllocHeapId, AllocHeapFlags);
+
 		return;
 	}
 
@@ -1858,8 +1978,6 @@ void FAllocationsProvider::EditSwapOp(uint32 ThreadId, double Time, uint64 Unmas
 		EditSwapOp(ThreadId, Time, UnmaskedPageAddress, EMemoryTraceSwapOperation::PageIn, CompressedPageSize, CallstackId);
 	}
 
-	RootHeap.SbTree->SetTimeForEvent(RootHeap.EventIndex, Time);
-
 	AdvanceTimelines(Time);
 
 	switch(SwapOp)
@@ -1894,13 +2012,12 @@ void FAllocationsProvider::EditSwapOp(uint32 ThreadId, double Time, uint64 Unmas
 			SetMaxSampleU64(ETimelineU64::MaxTotalSwapMemory, TotalSwapMemory);
 			SetMaxSampleU64(ETimelineU64::MaxTotalCompressedSwapMemory, TotalCompressedSwapMemory);
 
-			FAllocationItem* Alloc = RootHeap.LiveAllocs->AddNewSwap(MaskedPagedAddress);
-			FAllocationItem& Allocation = *Alloc;
+			FAllocationItem& Allocation = AddNewLiveSwap(RootHeap, MaskedPagedAddress, CompressedPageSize);
 
 			INSIGHTS_SLOW_CHECK(Allocation.Address == Address);
-			Allocation.SetSize(CompressedPageSize);
+			INSIGHTS_SLOW_CHECK(Allocation.GetSize() == CompressedPageSize);
 			Allocation.SetAlignment(0);
-			Allocation.StartEventIndex = RootHeap.EventIndex;
+			Allocation.StartEventIndex = ConsumeEvent(RootHeap, Time);
 			Allocation.EndEventIndex = (uint32)-1;
 			Allocation.StartTime = Time;
 			Allocation.EndTime = std::numeric_limits<double>::infinity();
@@ -1913,7 +2030,6 @@ void FAllocationsProvider::EditSwapOp(uint32 ThreadId, double Time, uint64 Unmas
 			Allocation.SetHeapId(RootHeapId);
 			Allocation.SetFlags(EMemoryTraceHeapAllocationFlags::Swap);
 
-			RootHeap.UpdateHistogramByAllocSize(CompressedPageSize);
 			break;
 		}
 		case EMemoryTraceSwapOperation::PageIn:
@@ -1925,22 +2041,19 @@ void FAllocationsProvider::EditSwapOp(uint32 ThreadId, double Time, uint64 Unmas
 			}
 			SetMinSampleU64(ETimelineU64::MinTotalSwapMemory, TotalSwapMemory);
 
-			FAllocationItem* Alloc = RootHeap.LiveAllocs->RemoveSwap(MaskedPagedAddress); // we take ownership of Alloc
+			FAllocationItem* Alloc = RemoveLiveSwap(RootHeap, MaskedPagedAddress); // we take ownership of Alloc
 
 			if (Alloc)
 			{
-				Alloc->SetEndEventIndex(RootHeap.EventIndex);
+				Alloc->SetEndEventIndex(ConsumeEvent(RootHeap, Time));
 				Alloc->SetEndTime(Time);
 				Alloc->SetFreeThreadId(ThreadId);
 				Alloc->FreeCallstackId = CallstackId;
 
 				const uint64 AllocSize = Alloc->GetSize();
-				const uint32 EventDistance = Alloc->GetEventDistance();
 
-				RootHeap.SbTree->AddAlloc(Alloc); // SbTree takes ownership of Alloc
+				StoreFreedAlloc(RootHeap, Alloc); // SbTree takes ownership of Alloc
 				Alloc = nullptr;
-
-				RootHeap.UpdateHistogramByEventDistance(EventDistance);
 
 				// Update stats for the current timeline sample.
 				CompressedPageSize = AllocSize;
@@ -1964,16 +2077,6 @@ void FAllocationsProvider::EditSwapOp(uint32 ThreadId, double Time, uint64 Unmas
 		default:
 			break;
 		}
-	}
-
-	if (RootHeap.EventIndex != ~0u)
-	{
-		RootHeap.EventIndex++;
-	}
-	else
-	{
-		UE_LOGF(LogTraceServices, Error, "[MemAlloc] Too many events!");
-		bInitialized = false; // ignore further events
 	}
 }
 
@@ -2163,7 +2266,7 @@ void FAllocationsProvider::EditMarkAllocationAsHeap(uint32 ThreadId, double Time
 	}
 
 	const FHeapSpec& HeapSpec = GetHeapSpecUnchecked(Heap);
-	const FRootHeap& RootHeap = FindParentRootHeapUnchecked(Heap);
+	FRootHeap& RootHeap = FindParentRootHeapUnchecked(Heap);
 
 	INSIGHTS_FILTER_EVENT(ThreadId, Time, Address, RootHeap.HeapSpec->Id, CallstackId);
 
@@ -2178,8 +2281,32 @@ void FAllocationsProvider::EditMarkAllocationAsHeap(uint32 ThreadId, double Time
 	}
 #endif
 
+	// If the allocation was a regular alloc until now, we cannot just mark it as heap. There is no timestamp support.
+	// Instead, we free the regular alloc and then we emit a new "alloc" event.
+	// Only the new allocation is marked as heap.
+	const FAllocationItem* LiveAlloc = RootHeap.LiveAllocs->FindRef(Address); // alloc owned by LiveAllocs
+	if (LiveAlloc && Time > LiveAlloc->StartTime)
+	{
+		const uint32 AllocCallstackId = (CallstackId != 0) ? CallstackId : LiveAlloc->AllocCallstackId;
+		const uint64 AllocSize = LiveAlloc->GetSize();
+		const uint32 AllocAlignment = LiveAlloc->GetAlignment();
+		const TagIdType AllocTag = LiveAlloc->Tag;
+
+		INSIGHTS_WATCH_INDIRECT_API_LOGF("Free", ThreadId, Time, Address);
+		FreeInternal(ThreadId, Time, CallstackId, Address, RootHeap.HeapSpec->Id);
+
+		// We make sure the new allocation retains the tag from the original.
+		const uint8 Tracker = 0; // the tracker used by AllocInternal
+		TagTracker.PushTagFromPtr(ThreadId, Tracker, AllocTag);
+
+		INSIGHTS_WATCH_INDIRECT_API_LOGF("Alloc", ThreadId, Time, Address);
+		AllocInternal(ThreadId, Time, AllocCallstackId, Address, AllocSize, AllocAlignment, RootHeap.HeapSpec->Id);
+
+		TagTracker.PopTagFromPtr(ThreadId, Tracker);
+	}
+
 	// Remove the allocation from the Live allocs.
-	FAllocationItem* Alloc = RootHeap.LiveAllocs->Remove(Address); // we take ownership of Alloc
+	FAllocationItem* Alloc = RemoveLiveAlloc(RootHeap, Address); // we take ownership of Alloc
 
 #if INSIGHTS_VALIDATE_HEAP_MARK_ALLOC_EVENTS
 	if (!Alloc)
@@ -2196,8 +2323,8 @@ void FAllocationsProvider::EditMarkAllocationAsHeap(uint32 ThreadId, double Time
 		constexpr uint32 FakeAllocAlignment = 0;
 		INSIGHTS_WATCH_INDIRECT_API_LOGF("Alloc", ThreadId, Time, Address);
 		AllocInternal(ThreadId, Time, CallstackId, Address, FakeAllocSize, FakeAllocAlignment, RootHeap.HeapSpec->Id);
-		RootHeap.SbTree->SetTimeForEvent(RootHeap.EventIndex, Time); // for the case where the next event is first event in a new SbTree column after adding the fake alloc
-		Alloc = RootHeap.LiveAllocs->Remove(Address); // we take ownership of Alloc
+
+		Alloc = RemoveLiveAlloc(RootHeap, Address); // we take ownership of Alloc
 		check(Alloc != nullptr);
 	}
 #endif // INSIGHTS_VALIDATE_HEAP_MARK_ALLOC_EVENTS
@@ -2217,14 +2344,7 @@ void FAllocationsProvider::EditMarkAllocationAsHeap(uint32 ThreadId, double Time
 		}
 
 		// Re-add it to the Live allocs as a heap allocation.
-		RootHeap.LiveAllocs->AddHeap(Alloc); // the Live allocs takes ownership of Alloc
-
-		// Update the timeline stats (Alloc removed from LiveAllocs).
-		TotalAllocatedMemory -= Alloc->GetSize();
-		--TotalLiveAllocations;
-		SetMinSampleU64(ETimelineU64::MinTotalAllocatedMemory, TotalAllocatedMemory);
-		SetMinSampleU32(ETimelineU32::MinLiveAllocations, TotalLiveAllocations);
-		IncSampleU32(ETimelineU32::FreeEvents);
+		AddLiveHeap(RootHeap, Alloc); // the Live allocs takes ownership of Alloc
 	}
 	else
 	{
@@ -2264,7 +2384,7 @@ void FAllocationsProvider::EditUnmarkAllocationAsHeap(uint32 ThreadId, double Ti
 	}
 
 	const FHeapSpec& HeapSpec = GetHeapSpecUnchecked(Heap);
-	const FRootHeap& RootHeap = FindParentRootHeapUnchecked(Heap);
+	FRootHeap& RootHeap = FindParentRootHeapUnchecked(Heap);
 
 	INSIGHTS_FILTER_EVENT(ThreadId, Time, Address, RootHeap.HeapSpec->Id, CallstackId);
 
@@ -2279,8 +2399,10 @@ void FAllocationsProvider::EditUnmarkAllocationAsHeap(uint32 ThreadId, double Ti
 	}
 #endif
 
+	AdvanceTimelines(Time);
+
 	// Remove the heap allocation from the Live allocs.
-	FAllocationItem* Alloc = RootHeap.LiveAllocs->RemoveHeap(Address); // we take ownership of Alloc
+	FAllocationItem* Alloc = RemoveLiveHeap(RootHeap, Address); // we take ownership of Alloc
 
 #if INSIGHTS_VALIDATE_HEAP_UNMARK_ALLOC_EVENTS
 	if (!Alloc)
@@ -2292,7 +2414,7 @@ void FAllocationsProvider::EditUnmarkAllocationAsHeap(uint32 ThreadId, double Ti
 		}
 
 		// Remove the allocation from the Live allocs.
-		Alloc = RootHeap.LiveAllocs->Remove(Address); // we take ownership of Alloc
+		Alloc = RemoveLiveAlloc(RootHeap, Address); // we take ownership of Alloc
 
 		if (!Alloc)
 		{
@@ -2306,8 +2428,8 @@ void FAllocationsProvider::EditUnmarkAllocationAsHeap(uint32 ThreadId, double Ti
 			constexpr uint32 FakeAllocAlignment = 0;
 			INSIGHTS_WATCH_INDIRECT_API_LOGF("Alloc", ThreadId, Time, Address);
 			AllocInternal(ThreadId, Time, CallstackId, Address, FakeAllocSize, FakeAllocAlignment, RootHeap.HeapSpec->Id);
-			RootHeap.SbTree->SetTimeForEvent(RootHeap.EventIndex, Time); // for the case where the next event is first event in a new SbTree column after adding the fake alloc
-			Alloc = RootHeap.LiveAllocs->Remove(Address); // we take ownership of Alloc
+
+			Alloc = RemoveLiveAlloc(RootHeap, Address); // we take ownership of Alloc
 			check(Alloc != nullptr);
 		}
 		else
@@ -2318,19 +2440,13 @@ void FAllocationsProvider::EditUnmarkAllocationAsHeap(uint32 ThreadId, double Ti
 			}
 		}
 
-		// Update the timeline stats (Alloc removed from LiveAllocs).
-		TotalAllocatedMemory -= Alloc->GetSize();
-		--TotalLiveAllocations;
-		SetMinSampleU64(ETimelineU64::MinTotalAllocatedMemory, TotalAllocatedMemory);
-		SetMinSampleU32(ETimelineU32::MinLiveAllocations, TotalLiveAllocations);
-
 #if INSIGHTS_VALIDATE_ALLOC_EVENTS && INSIGHTS_DOUBLE_ALLOC_FREE_PREVIOUS
 		// This can fail if Address is allocated multiple times. See INSIGHTS_VALIDATE_ALLOC_EVENTS.
 		ensure(RootHeap.LiveAllocs->FindRef(Address) == nullptr);
 #endif
 
 		// Mark allocation as a "heap" allocation.
-		ensure(!Alloc->IsHeap());
+		check(!Alloc->IsHeap());
 		Alloc->AddHeapFlag();
 		Alloc->SetHeapId(Heap);
 		Alloc->AllocCallstackId = CallstackId;
@@ -2340,6 +2456,7 @@ void FAllocationsProvider::EditUnmarkAllocationAsHeap(uint32 ThreadId, double Ti
 	if (Alloc)
 	{
 		check(Address == Alloc->Address);
+		check(Alloc->IsHeap());
 
 		//constexpr bool bSearchLiveAllocs = false; // never
 		const bool bSearchLiveAllocs = EnumHasAnyFlags(HeapSpec.Flags, EMemoryTraceHeapFlags::NeverFrees); // only for heaps with NeverFrees flag
@@ -2406,32 +2523,31 @@ void FAllocationsProvider::EditUnmarkAllocationAsHeap(uint32 ThreadId, double Ti
 			}
 		}
 
+		const uint32 AllocCallstackId = (CallstackId != 0) ? CallstackId : Alloc->AllocCallstackId;
 		const uint64 AllocSize = Alloc->GetSize();
 		const uint32 AllocAlignment = Alloc->GetAlignment();
-		const uint32 AllocCallstackId = Alloc->AllocCallstackId;
 		const TagIdType AllocTag = Alloc->Tag;
 
-		// Re-add this allocation to the Live allocs.
-		ensure(Alloc->IsHeap());
-		Alloc->RemoveHeapFlag();
-		RootHeap.LiveAllocs->Add(Alloc); // the Live allocs takes ownership of Alloc
+		// We cannot just unmark the allocation as heap. There is no timestamp support.
+		// Instead, we free the "heap" alloc and then we emit a new "alloc" event.
+
+		Alloc->SetEndEventIndex(ConsumeEvent(RootHeap, Time));
+		Alloc->SetEndTime(Time);
+		Alloc->SetFreeThreadId(ThreadId);
+		Alloc->FreeCallstackId = CallstackId;
+
+		StoreFreedAlloc(RootHeap, Alloc); // SbTree takes ownership of "heap" Alloc
 		Alloc = nullptr;
 
-		// Update the timeline stats (Alloc re-added to LiveAllocs as a normal "alloc").
-		TotalAllocatedMemory += AllocSize;
-		++TotalLiveAllocations;
-		SetMaxSampleU64(ETimelineU64::MaxTotalAllocatedMemory, TotalAllocatedMemory);
-		SetMaxSampleU32(ETimelineU32::MaxLiveAllocations, TotalLiveAllocations);
-		IncSampleU32(ETimelineU32::AllocEvents);
+		IncSampleU32(ETimelineU32::FreeEvents);
 
-		// We cannot just unmark the allocation as heap, there is no timestamp support, instead fake a "free"
-		// event and an "alloc" event. Make sure the new allocation retains the tag from the original.
-		const uint8 Tracker = 1;
+		// We make sure the new allocation retains the tag from the original.
+		const uint8 Tracker = 0; // the tracker used by AllocInternal
 		TagTracker.PushTagFromPtr(ThreadId, Tracker, AllocTag);
-		INSIGHTS_WATCH_INDIRECT_API_LOGF("Free", ThreadId, Time, Address);
-		FreeInternal(ThreadId, Time, CallstackId, Address, RootHeap.HeapSpec->Id);
+
 		INSIGHTS_WATCH_INDIRECT_API_LOGF("Alloc", ThreadId, Time, Address);
 		AllocInternal(ThreadId, Time, AllocCallstackId, Address, AllocSize, AllocAlignment, RootHeap.HeapSpec->Id);
+
 		TagTracker.PopTagFromPtr(ThreadId, Tracker);
 	}
 	else
@@ -3071,6 +3187,8 @@ void FAllocationsProvider::EnumerateHeaps(TFunctionRef<void(HeapId Id, const FHe
 
 void FAllocationsProvider::GetTimelineIndexRange(double StartTime, double EndTime, int32& StartIndex, int32& EndIndex) const
 {
+	ReadAccessCheck();
+
 	using PageType = const TPagedArrayPage<double>;
 
 	PageType* PageData = Timeline.GetPages();
@@ -3310,6 +3428,83 @@ FName GetAllocationsProviderName()
 const IAllocationsProvider* ReadAllocationsProvider(const IAnalysisSession& Session)
 {
 	return Session.ReadProvider<IAllocationsProvider>(GetAllocationsProviderName());
+}
+
+template <typename ValueType>
+struct FCaseSensitiveStringViewKeyFuncs : BaseKeyFuncs<TPair<FStringView, ValueType>, FStringView, /*bInAllowDuplicateKeys*/ false>
+{
+	static FORCEINLINE const FStringView& GetSetKey(const TPair<FStringView, ValueType>& Element)
+	{
+		return Element.Key;
+	}
+	static FORCEINLINE bool Matches(const FStringView& A, const FStringView& B)
+	{
+		return A.Equals(B, ESearchCase::CaseSensitive);
+	}
+	static FORCEINLINE uint32 GetKeyHash(const FStringView& Key)
+	{
+		return UE::HashStringFNV1a32(Key);
+	}
+};
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+bool ParseQueryRule(const FStringView& InRuleName, IAllocationsProvider::EQueryRule& OutRule)
+{
+	using EQueryRule = IAllocationsProvider::EQueryRule;
+	using FStringViewToQueryRuleMap = TMap<FStringView, EQueryRule, FDefaultSetAllocator, FCaseSensitiveStringViewKeyFuncs<EQueryRule>>;
+
+	static const FStringViewToQueryRuleMap RulesMap =
+	{
+		{ TEXTVIEW("aAf"),     EQueryRule::aAf },
+		{ TEXTVIEW("afA"),     EQueryRule::afA },
+		{ TEXTVIEW("Aaf"),     EQueryRule::Aaf },
+		{ TEXTVIEW("aAfB"),    EQueryRule::aAfB },
+		{ TEXTVIEW("AaBf"),    EQueryRule::AaBf },
+		{ TEXTVIEW("aAfaBf"),  EQueryRule::aAfaBf },
+		{ TEXTVIEW("AfB"),     EQueryRule::AfB },
+		{ TEXTVIEW("AaB"),     EQueryRule::AaB },
+		{ TEXTVIEW("AafB"),    EQueryRule::AafB },
+		{ TEXTVIEW("aABf"),    EQueryRule::aABf },
+		{ TEXTVIEW("AaBCf"),   EQueryRule::AaBCf },
+		{ TEXTVIEW("AaBfC"),   EQueryRule::AaBfC },
+		{ TEXTVIEW("aABfC"),   EQueryRule::aABfC },
+		{ TEXTVIEW("AaBCfD"),  EQueryRule::AaBCfD },
+		{ TEXTVIEW("AoB"),     EQueryRule::AoB },
+		{ TEXTVIEW("AiB"),     EQueryRule::AiB }
+	};
+
+	const EQueryRule* FoundRule = RulesMap.Find(InRuleName);
+	if (FoundRule)
+	{
+		OutRule = *FoundRule;
+		return true;
+	}
+	return false;
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+void EnumerateQueryRules(TFunctionRef<void(IAllocationsProvider::EQueryRule Rule)> Callback)
+{
+	using EQueryRule = IAllocationsProvider::EQueryRule;
+
+	Callback(EQueryRule::aAf);
+	Callback(EQueryRule::afA);
+	Callback(EQueryRule::Aaf);
+	Callback(EQueryRule::aAfB);
+	Callback(EQueryRule::AaBf);
+	Callback(EQueryRule::aAfaBf);
+	Callback(EQueryRule::AfB);
+	Callback(EQueryRule::AaB);
+	Callback(EQueryRule::AafB);
+	Callback(EQueryRule::aABf);
+	Callback(EQueryRule::AaBCf);
+	Callback(EQueryRule::AaBfC);
+	Callback(EQueryRule::aABfC);
+	Callback(EQueryRule::AaBCfD);
+	Callback(EQueryRule::AoB);
+	Callback(EQueryRule::AiB);
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////

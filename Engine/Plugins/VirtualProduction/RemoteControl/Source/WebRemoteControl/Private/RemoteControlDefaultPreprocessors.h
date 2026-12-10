@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -109,6 +110,9 @@ namespace UE::WebRemoteControl
 	 * Can be controlled using the Allowed Origin and AllowedIP remote control settings.
 	 */
 	FPreprocessorResult IPValidationPreprocessor(const FHttpServerRequest& Request);
+
+	// Gets the final nonempty X-Forwarded-For address from all field lines and comma-separated members.
+	bool TryGetLastForwardedAddress(const TArray<FString>& FieldLineValues, FString& OutAddress);
 }
 
 #undef LOCTEXT_NAMESPACE /* WebRemoteControl */

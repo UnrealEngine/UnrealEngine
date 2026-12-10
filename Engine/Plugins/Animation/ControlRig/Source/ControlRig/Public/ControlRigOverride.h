@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -81,8 +82,9 @@ public:
 	// constructor given the path, the owning structure as well as the container
 	UE_API FControlRigOverrideValue(const FString& InPath, const UStruct* InOwnerStruct, const void* InSubjectPtr, const FName& InSubjectKey = NAME_None);
 
-	// constructor given the path, the owning structure as well as the value as string
-	UE_API FControlRigOverrideValue(const FString& InPath, const UStruct* InOwnerStruct, const FString& InValueAsString, const FName& InSubjectKey = NAME_None, const FControlRigOverrideValueErrorPipe::TReportFunction& InReportFunction = nullptr);
+	// constructor given the path, the owning structure and its memory as well as the value as string.
+	// The owner memory is only needed for paths that step through an instanced property bag - see ParsePath.
+	UE_API FControlRigOverrideValue(const FString& InPath, const UStruct* InOwnerStruct, const void* InOwnerMemory, const FString& InValueAsString, const FName& InSubjectKey = NAME_None, const FControlRigOverrideValueErrorPipe::TReportFunction& InReportFunction = nullptr);
 
 	UE_API FControlRigOverrideValue(const FControlRigOverrideValue& InOther);
 
@@ -91,6 +93,19 @@ public:
 	UE_API FControlRigOverrideValue& operator=(const FControlRigOverrideValue& InOther);
 
 	UE_API bool Serialize(FArchive& Ar);
+
+	/**
+	 * Loads or saves this value, with a fallback for an override whose recorded owner is a rig module's
+	 * property bag. Such an owner is transient and named after a hash of the variable layout, so it
+	 * stops resolving as soon as a variable changes; InResolveLegacyBagOwner supplies whatever bag the
+	 * module has now, and the path is matched against it by name. The callback is only invoked for a
+	 * record in that shape, so a container without one never pays for it - see
+	 * FControlRigOverrideContainer::Serialize.
+	 *
+	 * InGetOwningModuleName names the module and modular rig for the diagnostic emitted when a value
+	 * is dropped; the record stores neither, leaving the log with only the package. Drop path only.
+	 */
+	UE_API bool Serialize(FArchive& Ar, TFunctionRef<const UStruct*()> InResolveLegacyBagOwner, TFunctionRef<FString()> InGetOwningModuleName);
 
 	friend FArchive& operator<<(FArchive& Ar, FControlRigOverrideValue& P)
 	{
@@ -199,7 +214,7 @@ private:
 
 	static UE_API FProperty* FindProperty(const UStruct* InStruct, const FString& InNameOrDisplayName, bool& bWasRedirected);
 
-	UE_API bool SetPropertiesFromPath(const FString& InPath, const UStruct* InOwnerStruct);
+	UE_API bool SetPropertiesFromPath(const FString& InPath, const UStruct* InOwnerStruct, const void* InOwnerMemory = nullptr);
 	UE_API FString GetPathFromProperties() const;
 	UE_API void* AllocateDataIfRequired();
 	UE_API void FreeDataIfRequired();
@@ -233,6 +248,12 @@ private:
 	TOptional<FName> SubjectKey;
 	uint32 Hash;
 
+	// The object the path is rooted on, and what gets serialized to find that root again on load. For a
+	// path the type can fully describe this is the owning UStruct, as it has always been; for one that
+	// steps through an instanced property bag it is the instance holding that bag, since the type says
+	// nothing about the bag's layout.
+	TWeakObjectPtr<const UObject> OwnerObject;
+
 	struct FPropertyInfo
 	{
 		TWeakFieldPtr<FProperty> Property;
@@ -240,7 +261,32 @@ private:
 	};
 
 	UE_API static FString GetPathFromProperties(const TArray<FPropertyInfo>& InProperties);
-	
+
+	// Resolves a property path against an owner, walking the owner's memory alongside it when given.
+	// Most steps need only the type; a step onto an FInstancedPropertyBag needs the instance, because
+	// the bag's properties live in a UPropertyBag generated from whatever that instance holds. Omitting
+	// InOwnerMemory restricts the path to what the type can describe.
+	UE_API static bool ParsePath(const FString& InPath, const UStruct* InOwnerStruct, const void* InOwnerMemory, TArray<FPropertyInfo>& OutProperties, bool& bOutWasRedirected);
+
+	UE_API static FProperty* GetLeafProperty(const TArray<FPropertyInfo>& InProperties);
+
+	// see SubjectPtrToValuePtr - this is the same walk against an explicitly provided property chain
+	UE_API static uint8* PropertiesToValuePtr(const TArray<FPropertyInfo>& InProperties, const void* InSubjectPtr, bool bResizeArrays);
+
+	// true if the path steps into an instanced property bag's separately allocated storage
+	UE_API static bool PropertiesCrossInstancedPropertyBag(const TArray<FPropertyInfo>& InProperties);
+
+	// true if walking InProperties lands outside the subject's own memory - through a heap array
+	// element or through an instanced property bag's storage
+	UE_API static bool PropertiesLeaveSubjectMemory(const TArray<FPropertyInfo>& InProperties);
+
+	// The property chain to walk for a given subject, empty if this override cannot be applied to it.
+	// The path identifies an override; the resolved chain is only a cache of one way to walk it, and the
+	// same path can be rooted on unrelated types - "Variables->X" addresses both the runtime asset that
+	// stores the variables and the rig instance that runs them, via two distinct UPROPERTYs. When the
+	// cached chain does not belong to the subject in hand, the path is resolved against it instead.
+	UE_API TArray<FPropertyInfo> GetPropertiesForSubject(const void* InSubjectPtr, const UStruct* InSubjectStruct) const;
+
 	TArray<FPropertyInfo> Properties;
 	TArray<uint8, TAlignedHeapAllocator<16>> DataArray;
 	uint32 DataPropertyHash;
@@ -257,7 +303,11 @@ struct TStructOpsTypeTraits<FControlRigOverrideValue> : public TStructOpsTypeTra
 		WithAddStructReferencedObjects = true,
 		WithGetPreloadDependencies = true,
 	};
-	static constexpr EPropertyObjectReferenceType WithSerializerObjectReferences = EPropertyObjectReferenceType::Soft;
+	// Strong is required (in addition to Soft) so the package save harvester invokes our custom
+	// Serialize during hard-reference collection, letting us register the owner struct as a hard
+	// import (see FControlRigOverrideValue::Serialize). The soft path is still written to the
+	// normal on-disk payload; this only affects which references the save harvester collects.
+	static constexpr EPropertyObjectReferenceType WithSerializerObjectReferences = EPropertyObjectReferenceType::Strong | EPropertyObjectReferenceType::Soft;
 };
 
 /**
@@ -305,9 +355,9 @@ public:
 		return Add(Value);
 	}
 	
-	int32 Emplace(const FString& InPath, const UStruct* InOwnerStruct, const FString& InValueAsString, const FName& InSubjectKey = NAME_None)
+	int32 Emplace(const FString& InPath, const UStruct* InOwnerStruct, const void* InOwnerMemory, const FString& InValueAsString, const FName& InSubjectKey = NAME_None)
 	{
-		const FControlRigOverrideValue Value(InPath, InOwnerStruct, InValueAsString, InSubjectKey);
+		const FControlRigOverrideValue Value(InPath, InOwnerStruct, InOwnerMemory, InValueAsString, InSubjectKey);
 		return Add(Value);
 	}
 
@@ -367,9 +417,7 @@ private:
 	
 	inline uint32 GetLookupHash(const FString& InPath, const FName& InSubjectKey) const
 	{
-		const uint32 PathHash = CityHash32(
-			(const char*)InPath.GetCharArray().GetData(),
-			sizeof(InPath[0]) * InPath.GetCharArray().Num());
+		const uint32 PathHash = CityHash32(*InPath, InPath.NumBytesWithNull());
 		return HashCombineFast(GetTypeHash(InSubjectKey), PathHash);
 	}
 
@@ -392,7 +440,7 @@ struct TStructOpsTypeTraits<FControlRigOverrideContainer> : public TStructOpsTyp
 		WithAddStructReferencedObjects = true,
 		WithGetPreloadDependencies = true,
 	};
-	static constexpr EPropertyObjectReferenceType WithSerializerObjectReferences = EPropertyObjectReferenceType::Soft;
+	static constexpr EPropertyObjectReferenceType WithSerializerObjectReferences = EPropertyObjectReferenceType::Strong | EPropertyObjectReferenceType::Soft;
 };
 
 class UControlRigOverrideAsset;

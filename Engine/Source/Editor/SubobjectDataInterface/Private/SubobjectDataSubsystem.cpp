@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "SubobjectDataSubsystem.h"
 #include "UnrealEngine.h"				// GEngine for subsystems
@@ -1277,10 +1278,17 @@ int32 USubobjectDataSubsystem::DeleteSubobjects(const FSubobjectDataHandle& Cont
 					}
 
 					USCS_Node* SCS_Node = Data->GetSCSNode();
-					
+
 					if (SCS_Node)
 					{
-						USimpleConstructionScript* SCS = SCS_Node->GetSCS();						
+						USimpleConstructionScript* SCS = SCS_Node->GetSCS();
+						// The handle may be stale (e.g. MakeNewSceneRoot() already removed this node), so don't try to remove it again.
+						if (!SCS || !SCS->GetAllNodes().Contains(SCS_Node))
+						{
+							UE_LOGF(LogSubobjectSubsystem, Warning, "Cannot delete subobject '%ls' from '%ls': it is no longer part of the construction script.", *Data->GetDisplayString(), *BPContext->GetFullName());
+							continue;
+						}
+
 						BPContext->Modify();
 						SaveSCSCurrentState(SCS);
 					
@@ -2934,7 +2942,6 @@ FSubobjectDataHandle USubobjectDataSubsystem::FactoryCreateInheritedBpSubobject(
 			USCS_Node* ChildNode = ChildNodes[i];
 			FSubobjectDataHandle NewChildHandle = FactoryCreateInheritedBpSubobject(ChildNode, OutHandle, bIsInherited, OutArray);
 			ensure(NewChildHandle.IsValid());
-			OutArray.Add(NewChildHandle);
 
 			// Since the child array can be modified, we need to ensure that our index remains in bounds
 			if (i >= ChildNodes.Num())

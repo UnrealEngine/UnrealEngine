@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "NetStatsCounterGroupingAndSorting.h"
 
@@ -8,10 +9,10 @@
 // TraceInsights
 #include "Insights/NetworkingProfiler/ViewModels/NetStatsCounterNodeHelper.h"
 
-#define LOCTEXT_NAMESPACE "UE::Insights::NetworkingProfiler::FNetStatsCounterNode"
-
 // Sort by name (ascending).
-#define INSIGHTS_DEFAULT_SORTING_NODES(A, B) return A->GetName().LexicalLess(B->GetName());
+#define INSIGHTS_DEFAULT_SORTING_NODES(A, B) return (A->GetDisplayName().CompareTo(B->GetDisplayName()) < 0);
+
+#define LOCTEXT_NAMESPACE "UE::Insights::NetworkingProfiler::FNetStatsCounterNode"
 
 namespace UE::Insights::NetworkingProfiler
 {
@@ -148,5 +149,5 @@ void FNetStatsCounterNodeSortingBySum::Sort(TArray<FBaseTreeNodePtr>& NodesToSor
 
 } // namespace UE::Insights::NetworkingProfiler
 
-#undef INSIGHTS_DEFAULT_SORTING_NODES
 #undef LOCTEXT_NAMESPACE
+#undef INSIGHTS_DEFAULT_SORTING_NODES

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 using System;
 using System.Collections;
@@ -856,7 +857,6 @@ namespace UnrealBuildTool
 			StringBuilder output = new StringBuilder();
 			output.AppendLine("<?xml version=\"1.0\" encoding=\"UTF-8\"?>");
 			XmlWriterSettings xmlSettings = new XmlWriterSettings();
-			xmlSettings.Encoding = new UTF8Encoding(false);
 			xmlSettings.Indent = true;
 			xmlSettings.OmitXmlDeclaration = true;
 			using (XmlWriter writer = XmlWriter.Create(output, xmlSettings))

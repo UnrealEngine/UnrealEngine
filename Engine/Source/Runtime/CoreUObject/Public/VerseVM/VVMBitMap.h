@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 #pragma once
 
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
@@ -123,7 +124,7 @@ struct VBitMap
 		}
 	}
 
-	bool IsZero()
+	AUTORTFM_DISABLE bool IsZero()
 	{
 		return Storage.Get().IsZero();
 	}
@@ -164,7 +165,7 @@ private:
 	}
 };
 
-inline uint32 GetTypeHash(const VBitMap& BitMap)
+AUTORTFM_DISABLE inline uint32 GetTypeHash(const VBitMap& BitMap)
 {
 	return GetTypeHash(BitMap.Storage);
 }

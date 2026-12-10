@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 	MaterialShared.cpp: Shared material implementation.
@@ -7,6 +8,7 @@
 #include "Materials/MaterialUniformExpressions.h"
 
 #include "EngineModule.h"
+#include "Math/Float16.h"
 #include "Engine/Texture.h"
 #include "Engine/TextureCollection.h"
 #include "SceneManagement.h"
@@ -441,7 +443,7 @@ void AddCopySegment(TArray<FCompactionMetaDataSegment>& CopySegments,
 static FShaderParametersMetadata* CreateCompactShaderParametersMetadata(FCompactUniformExpressionSet* CompactUniformExpressions,
 	const TCHAR* UniformBufferLayoutInitializerName,
 	const TCHAR* LayoutName, const TCHAR* StructTypeName, const TCHAR* ShaderVariableName,
-	const TArray<FShaderParametersMetadata::FMember>& MembersVS, uint32 StructSize, const TArray<FCompactionMetaDataSegment>& CopySegments)
+	const TArray<FShaderParametersMetadata::FMember>& MembersVS, uint32 StructSize, TArray<FCompactionMetaDataSegment>& CopySegments)
 {
 	if (CompactUniformExpressions == nullptr)
 	{
@@ -634,17 +636,58 @@ TArray<FShaderParametersMetadata*> FUniformExpressionSet::CreateBufferStructs(ES
 	}
 
 	if (UniformPreshaderBufferSize > 0u)
-	{	
-		// ParameterPrecision below will either be Half or Float based on a user's selection on this material's override floating point option in Material Editor
-		// "PreshaderBuffer" uses half precision when the option "Use Half-precision also on shader parameters" is selected
-		// Other options will make the uniform "PreshaderBuffer" use full float precision
-		// Using the material fp override on a per material case gives users fine grained control to choose between taking the cvar r.Mobile.FloatPrecisionMode value with "Default" or by explicitly choosing the level of half-precision they want 
-		new(Members) FShaderParametersMetadata::FMember(TEXT("PreshaderBuffer"), TEXT(""), __LINE__, NextMemberOffset, UBMT_FLOAT32, ParameterPrecision, 1, 4, UniformPreshaderBufferSize, NULL);
-		
-		NextMemberOffset += UniformPreshaderBufferSize * sizeof(FVector4f);
-		if (CompactUniformsVS && CompactUniformsVS->UniformPreshaderBufferSize > 0)
+	{
+		// When mixed precision is in use, the preshader buffer is divided into three parts -- a half precision head and tail,
+		// with full precision sandwiched between.  Half members are tagged EShaderPrecisionModifier::Half so that mobile
+		// backends with mediump uniform support translate it to min16float / mediump on upload.
+		if (UniformPreshaderHalfHead || UniformPreshaderHalfTail)
 		{
-			ExecuteAddToMembersVS(CompactUniformsVS->UniformPreshaderBufferSize, CompactUniformsVS->UniformPreshaderBufferSize * sizeof(FVector4f));
+			// Head half precision is VS accessible.
+			if (UniformPreshaderHalfHead)
+			{
+				new(Members) FShaderParametersMetadata::FMember(TEXT("PreshaderHalfHead"), TEXT(""), __LINE__, NextMemberOffset, UBMT_FLOAT32, EShaderPrecisionModifier::Half, 1, 4, UniformPreshaderHalfHead, NULL);
+				NextMemberOffset += UniformPreshaderHalfHead * sizeof(FVector4f);
+				if (CompactUniformsVS)
+				{
+					ExecuteAddToMembersVS(UniformPreshaderHalfHead, UniformPreshaderHalfHead * sizeof(FVector4f));
+				}
+			}
+
+			// Full precision is VS accessible up to CompactUniformsVS->UniformPreshaderBufferSize.
+			const uint32 FullSize = UniformPreshaderBufferSize - UniformPreshaderHalfHead - UniformPreshaderHalfTail;
+			if (FullSize)
+			{
+				new(Members) FShaderParametersMetadata::FMember(TEXT("PreshaderBuffer"), TEXT(""), __LINE__, NextMemberOffset, UBMT_FLOAT32, EShaderPrecisionModifier::Float, 1, 4, FullSize, NULL);
+				NextMemberOffset += FullSize * sizeof(FVector4f);
+				if (CompactUniformsVS)
+				{
+					const uint32 CompactVSFullSize = CompactUniformsVS->UniformPreshaderBufferSize - UniformPreshaderHalfHead;
+					if (CompactVSFullSize > 0)
+					{
+						ExecuteAddToMembersVS(CompactVSFullSize, CompactVSFullSize * sizeof(FVector4f));
+					}
+				}
+			}
+
+			if (UniformPreshaderHalfTail)
+			{
+				new(Members) FShaderParametersMetadata::FMember(TEXT("PreshaderHalfTail"), TEXT(""), __LINE__, NextMemberOffset, UBMT_FLOAT32, EShaderPrecisionModifier::Half, 1, 4, UniformPreshaderHalfTail, NULL);
+				NextMemberOffset += UniformPreshaderHalfTail * sizeof(FVector4f);
+			}
+		}
+		else
+		{
+			// Legacy path: ParameterPrecision below will either be Half or Float based on a user's selection on this material's override floating point option in Material Editor
+			// "PreshaderBuffer" uses half precision when the option "Use Half-precision also on shader parameters" is selected
+			// Other options will make the uniform "PreshaderBuffer" use full float precision
+			// Using the material fp override on a per material case gives users fine grained control to choose between taking the cvar r.Mobile.FloatPrecisionMode value with "Default" or by explicitly choosing the level of half-precision they want
+			new(Members) FShaderParametersMetadata::FMember(TEXT("PreshaderBuffer"), TEXT(""), __LINE__, NextMemberOffset, UBMT_FLOAT32, ParameterPrecision, 1, 4, UniformPreshaderBufferSize, NULL);
+
+			NextMemberOffset += UniformPreshaderBufferSize * sizeof(FVector4f);
+			if (CompactUniformsVS && CompactUniformsVS->UniformPreshaderBufferSize > 0)
+			{
+				ExecuteAddToMembersVS(CompactUniformsVS->UniformPreshaderBufferSize, CompactUniformsVS->UniformPreshaderBufferSize * sizeof(FVector4f));
+			}
 		}
 	}
 
@@ -1613,6 +1656,38 @@ void FUniformExpressionSet::FillUniformBuffer(const FMaterialRenderContext& Mate
 					}
 
 					CopyValueToUniformBuffer(FieldValue, PreshaderBuffer, Preshader.BufferOffset);
+				}
+			}
+		}
+
+		// Mobile preview FP16 emulation on D3D PCD3D_ES3_1: round-trip the PreshaderBuffer floats through FFloat16,
+		// to reduce their apparent precision to what can be represented as FP16.  With MFPM_Half_WithShaderParameters
+		// on a real mobile platform, the constant buffer slots would have been actual 16-bit floats.
+		if (UniformPreshaderData.bQuantizePreshaderToHalf)
+		{
+			if (UniformPreshaderHalfHead || UniformPreshaderHalfTail)
+			{
+				// Mixed precision code path.
+				const uint32 HalfHeadFloatsEnd = UniformPreshaderHalfHead * 4;
+				for (uint32 i = 0; i < HalfHeadFloatsEnd; ++i)
+				{
+					PreshaderBuffer[i] = FFloat16(PreshaderBuffer[i]).GetFloat();
+				}
+
+				const uint32 HalfTailFloatsBegin = GetUniformBufferHalfTailOffset() * 4;
+				const uint32 HalfTailFloatsEnd = UniformPreshaderBufferSize * 4;
+				for (uint32 i = HalfTailFloatsBegin; i < HalfTailFloatsEnd; ++i)
+				{
+					PreshaderBuffer[i] = FFloat16(PreshaderBuffer[i]).GetFloat();
+				}
+			}
+			else
+			{
+				// Global precision setting code path.
+				const uint32 NumFloats = UniformPreshaderBufferSize * 4;
+				for (uint32 i = 0; i < NumFloats; ++i)
+				{
+					PreshaderBuffer[i] = FFloat16(PreshaderBuffer[i]).GetFloat();
 				}
 			}
 		}
@@ -2608,6 +2683,7 @@ IMPLEMENT_MATERIALUNIFORMEXPRESSION_TYPE(FMaterialUniformExpressionExternalTextu
 IMPLEMENT_MATERIALUNIFORMEXPRESSION_TYPE(FMaterialUniformExpressionExternalTextureCoordinateOffset);
 IMPLEMENT_MATERIALUNIFORMEXPRESSION_TYPE(FMaterialUniformExpressionRuntimeVirtualTextureUniform);
 IMPLEMENT_MATERIALUNIFORMEXPRESSION_TYPE(FMaterialUniformExpressionSparseVolumeTextureUniform);
+IMPLEMENT_MATERIALUNIFORMEXPRESSION_TYPE(FMaterialUniformExpressionToonProfileId);
 IMPLEMENT_MATERIALUNIFORMEXPRESSION_TYPE(FMaterialUniformExpressionFlipBookTextureParameter);
 IMPLEMENT_MATERIALUNIFORMEXPRESSION_TYPE(FMaterialUniformExpressionSine);
 IMPLEMENT_MATERIALUNIFORMEXPRESSION_TYPE(FMaterialUniformExpressionSquareRoot);

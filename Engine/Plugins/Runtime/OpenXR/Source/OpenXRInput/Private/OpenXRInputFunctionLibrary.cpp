@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "OpenXRInputFunctionLibrary.h"
 
@@ -14,7 +15,6 @@ UOpenXRInputFunctionLibrary::UOpenXRInputFunctionLibrary(const FObjectInitialize
 {
 }
 
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
 bool UOpenXRInputFunctionLibrary::BeginXRSession(const TSet<UInputMappingContext*>& InputMappingContexts)
 {
 	TSet<TObjectPtr<UInputMappingContext>> Contexts;
@@ -36,7 +36,6 @@ bool UOpenXRInputFunctionLibrary::BeginXRSession(const TSet<UInputMappingContext
 
 	return UHeadMountedDisplayFunctionLibrary::EnableHMD(true);
 }
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 void UOpenXRInputFunctionLibrary::EndXRSession()
 {

@@ -1,9 +1,11 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
 // HEADER_UNIT_SKIP - Included through SharedPointer.h
 
+#include "AutoRTFM/Defines.h"
 #include "CoreTypes.h"
 #include "HAL/UnrealMemory.h"
 #include "Misc/AssertionMacros.h"
@@ -66,7 +68,7 @@ namespace SharedPointerInternals
 		RefCountType WeakReferenceCount{1};
 
 		/** Destroys the object associated with this reference counter.  */
-		virtual void DestroyObject() = 0;
+		AUTORTFM_OVERRIDE_MAY_DISABLE virtual void DestroyObject() = 0;
 
 		virtual ~TReferenceControllerBase() = default;
 

@@ -1,4 +1,5 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "SkeletalMeshEditingCache.h"
 
@@ -6,7 +7,7 @@
 #include "CanvasTypes.h"
 #include "PreviewMesh.h"
 #include "SkeletalDebugRendering.h"
-#include "SkeletalMeshEditorUtils.h"
+#include "SkeletalMeshEditorContextObject.h"
 #include "Components/SKMBackedDynaMeshComponent.h"
 #include "Preferences/PersonaOptions.h"
 #include "SkeletalMesh/RefSkeletonPoser.h"
@@ -100,7 +101,13 @@ void USkeletalMeshEditingCache::Spawn(UWorld* World, USkeletalMeshComponent* InS
 		PreviewMesh->ReplaceMesh(MoveTemp(PreviewMeshObject));
 	});
 
-	SkeletalMeshToolsHelper::SetupPreviewTangentMode(Cast<UDynamicMeshComponent>(PreviewMesh->GetRootComponent()));
+	UDynamicMeshComponent* PreviewMeshComponent = Cast<UDynamicMeshComponent>(PreviewMesh->GetRootComponent());
+	SkeletalMeshToolsHelper::SetupPreviewTangentMode(PreviewMeshComponent);
+
+	if (PreviewMeshComponent && SkeletalMesh)
+	{
+		USkeletalMeshBackedDynamicMeshComponent::ApplySkinnedVertexColorParity(*PreviewMeshComponent, *SkeletalMesh);
+	}
 
 	PreviewMesh->SetMaterials(Materials);
 
@@ -138,7 +145,6 @@ void USkeletalMeshEditingCache::Spawn(UWorld* World, USkeletalMeshComponent* InS
 				}
 				else if (Delegates.OnGetSkeletalMeshSkeletonNotifierDelegate.IsBound())
 				{
-					using namespace UE::SkeletalMeshEditorUtils;
 					TSharedPtr<ISkeletalMeshNotifier> SkeletalMeshSkeletonNotifier = Delegates.OnGetSkeletalMeshSkeletonNotifierDelegate.Execute();
 					SkeletalMeshSkeletonNotifierBindScope.Reset(
 						new FSkeletalMeshNotifierBindScope(GetNotifier(), SkeletalMeshSkeletonNotifier));
@@ -294,9 +300,25 @@ void USkeletalMeshEditingCache::DiscardChanges()
 	EditingMeshComponent->DiscardChanges();
 }
 
-void USkeletalMeshEditingCache::HandleComponentChanged()
+void USkeletalMeshEditingCache::HandleComponentChanged(USkeletalMeshBackedDynamicMeshComponent::EChangeFlags ChangeFlags)
 {
-	RebuildPreviewMesh();
+	const bool bMorphTargetDeltasOnly = ChangeFlags == USkeletalMeshBackedDynamicMeshComponent::EChangeFlags::MorphTargetDeltas;
+
+	// Morph delta edits modify the editing mesh in place and posing reads the deltas from it, so the submesh stays valid
+	if (!bMorphTargetDeltasOnly)
+	{
+		RebuildIsolationSubmesh();
+	}
+
+	if (bMorphTargetDeltasOnly)
+	{
+		// Posing reads morph deltas from the editing mesh, so the preview only needs a re-pose.
+		RequestDeformPreviewMesh();
+	}
+	else
+	{
+		RebuildPreviewMesh();
+	}
 	MeshVisibilityUpdater.CheckAndUpdate();
 
 	Delegates.OnComponentChangedEvent.Broadcast();
@@ -761,11 +783,16 @@ FName USkeletalMeshEditingCache::RenameMorphTarget(FName InOldName, FName InNewN
 {
 	FName MorphTarget = EditingMeshComponent->RenameMorphTarget(InOldName, InNewName);
 
+	if (MorphTarget.IsNone() || MorphTarget == InOldName)
+	{
+		return MorphTarget;
+	}
+
 	if (float* OverrideWeight = MorphTargetOverrides.Find(InOldName))
 	{
 		float SavedWeight = *OverrideWeight;
 		ClearMorphTargetOverride(InOldName);
-		OverrideMorphTargetWeight(InNewName, SavedWeight);
+		OverrideMorphTargetWeight(MorphTarget, SavedWeight);
 	}
 
 	return MorphTarget;
@@ -822,7 +849,12 @@ const UE::Geometry::FMeshPlanarSymmetry* USkeletalMeshEditingCache::GetBaseMeshS
 	return EditingMeshComponent ? EditingMeshComponent->GetBaseMeshSymmetry() : nullptr;
 }
 
-void USkeletalMeshEditingCache::HandleGeometryUpdate(const FDynamicMesh3& InMesh, FName MorphTargetName)
+bool USkeletalMeshEditingCache::IsBoneWeighted(const FName BoneName)
+{
+	return EditingMeshComponent ? EditingMeshComponent->IsBoneWeighted(BoneName) : true;
+}
+
+void USkeletalMeshEditingCache::HandleGeometryUpdate(const FDynamicMesh3& InMesh, FName MorphTargetName, const TArray<int32>* InTransformedEditingMeshVertices)
 {
 	using namespace SkeletalMeshToolsHelper;
 	
@@ -836,7 +868,11 @@ void USkeletalMeshEditingCache::HandleGeometryUpdate(const FDynamicMesh3& InMesh
 
 	TMap<FName, float> MorphTargetWeights = GetMorphTargetWeights();
 
-	EditingMeshComponent->HandleGeometryUpdate(MorphTargetName, InMesh, BoneMatrices, MorphTargetWeights, GetIsolationSubmesh());
+	if (!EditingMeshComponent->HandleGeometryUpdate(MorphTargetName, InMesh, InTransformedEditingMeshVertices, BoneMatrices, MorphTargetWeights, GetIsolationSubmesh()))
+	{
+		// The transformer already moved the preview; restore it since no change event will follow.
+		RequestDeformPreviewMesh();
+	}
 }
 
 URefSkeletonPoser* USkeletalMeshEditingCache::GetSkeletonPoser() const
@@ -1200,14 +1236,7 @@ void USkeletalMeshEditingCache::SetTriangleIsolation(TArray<int32> InFullMeshTri
 
 	// Build new submesh from the incoming triangles
 	IsolatedTrianglesFromFullMesh = MoveTemp(InFullMeshTriangles);
-	IsolationSubmesh.Reset();
-	if (!IsolatedTrianglesFromFullMesh.IsEmpty())
-	{
-		GetEditingMeshComponent()->ProcessMesh([this](const FDynamicMesh3& FullMesh)
-		{
-			IsolationSubmesh = FDynamicSubmesh3(&FullMesh, IsolatedTrianglesFromFullMesh);
-		});
-	}
+	RebuildIsolationSubmesh();
 
 	RebuildPreviewMesh();
 	OnIsolationChanged.Broadcast();
@@ -1238,6 +1267,20 @@ void USkeletalMeshEditingCache::RebuildPreviewMesh()
 	});
 
 	RequestDeformPreviewMesh();
+}
+
+void USkeletalMeshEditingCache::RebuildIsolationSubmesh()
+{
+	using namespace UE::Geometry;
+
+	IsolationSubmesh.Reset();
+	if (!IsolatedTrianglesFromFullMesh.IsEmpty())
+	{
+		GetEditingMeshComponent()->ProcessMesh([this](const FDynamicMesh3& FullMesh)
+		{
+			IsolationSubmesh = FDynamicSubmesh3(&FullMesh, IsolatedTrianglesFromFullMesh);
+		});
+	}
 }
 
 

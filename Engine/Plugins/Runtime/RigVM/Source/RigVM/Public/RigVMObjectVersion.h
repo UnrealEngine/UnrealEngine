@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 #pragma once
 
 #include "CoreTypes.h"
@@ -90,6 +91,12 @@ struct FRigVMObjectVersion
 		// Referencing variables through Guids
 		GuidForVariables,
 
+		// Nativized Functions as Callable Swap-Ins
+		NativizedFunctionAsCallables,
+
+		// Rename-stable GUIDs added to function identifiers, headers, and arguments
+		GuidForFunctions,
+
 		// -----<new versions can be added above this line>-------------------------------------------------
 		VersionPlusOne,
 		LatestVersion = VersionPlusOne - 1
@@ -111,7 +118,21 @@ namespace ERigVMCookVersion
 		// make sure to always serialize it so that we can decide
 		// in code if we want to utilize it.
 		AlwaysSerializeLocalizedRegistry,
-		
+
+		// GetTypeHash(FRigVMFunctionCompilationData) now sorts its map inputs so FunctionHash is a pure
+		// function of the compilation content (cook determinism); rebuild cooked rigs against the new hashes.
+		StableFunctionCompilationHash,
+
+		// Functions defined in other packages are compiled into compiler-owned storage instead of the defining
+		// library's function store, which changes the memory layout the generated classes and their referenced
+		// libraries agree on. Every rig must recook together; an incremental cook that kept cached output from
+		// before this change mixed the two layouts and asserted on a property index in the cooked editor.
+		CompilerOwnedForeignFunctionStorage,
+
+		// A function's Operands no longer carry the external variables it never reads, so FunctionHash
+		// stops depending on which asset compiled the function; rebuild cooked rigs against the new hashes.
+		FunctionCompilationHashIgnoresUnusedVariables,
+
 		LatestVersion
 	};
 }

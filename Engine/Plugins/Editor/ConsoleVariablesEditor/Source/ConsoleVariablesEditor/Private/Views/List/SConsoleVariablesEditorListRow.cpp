@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "SConsoleVariablesEditorListRow.h"
 
@@ -114,9 +115,12 @@ FReply SConsoleVariablesEditorListRow::OnMouseButtonUp(const FGeometry& MyGeomet
 			}
 			if (MouseEvent.GetEffectingButton() == EKeys::LeftMouseButton)
 			{
+				// STableRow captured the mouse on mouse down; let it finish the click so the capture is released.
+				// Otherwise the next click is routed to this row instead of the widget under the cursor (e.g. the remove button).
+				const FReply Reply = SMultiColumnTableRow<FConsoleVariablesEditorListRowPtr>::OnMouseButtonUp(MyGeometry, MouseEvent);
 				ListView->PasteValueToSelectedVariable();
 				FlashRow();
-				return FReply::Handled();
+				return Reply;
 			}
 		}
 	}

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Misc/AutomationTest.h"
 #include "Misc/CommandLine.h"
@@ -159,8 +160,14 @@ bool FZipArchiveCompressTest::RunTest(const FString& InParameter)
 		}
 	}
 
-	// Reads the zip file and see if the contents are correct
+	UTEST_TRUE("Zip archive was written", FileManager.FileSize(*ZipFilePath) > 0);
+
+#if WITH_EDITOR
+
+	// FZipArchiveReader is editor only
+
 	{
+		// Reads the zip file and see if the contents are correct
 		IFileHandle* ZipFile = PlatformFile.OpenRead(*ZipFilePath);
 		UTEST_NOT_NULL("Zip File is valid", ZipFile);
 
@@ -197,6 +204,7 @@ bool FZipArchiveCompressTest::RunTest(const FString& InParameter)
 			UE_LOGF(LogAutomationZipArchive, Display, "Test succeded");
 		}
 	}
+#endif // WITH_EDITOR
 
 	return true;
 }

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -117,9 +118,16 @@ protected:
 	}
 	virtual EMediaIOCoreColorFormat GetColorFormat() const override
 	{
-		return AjaColorFormat == EAjaMediaSourceColorFormat::YUV2_8bit ? EMediaIOCoreColorFormat::YUV8 : EMediaIOCoreColorFormat::YUV10;
+		switch (AjaColorFormat.load())
+		{
+		case EAjaMediaSourceColorFormat::YUV2_8bit:
+			return EMediaIOCoreColorFormat::YUV8;
+		case EAjaMediaSourceColorFormat::RGB_10bit_444:
+			return EMediaIOCoreColorFormat::RGB10_444;
+		default:
+			return EMediaIOCoreColorFormat::YUV10;
+		}
 	}
-
 	virtual TSharedPtr<FMediaIOCoreTextureSampleBase> AcquireTextureSample_AnyThread() const override;
 	
 #if WITH_EDITOR
@@ -208,8 +216,8 @@ private:
 	/** Flag to indicate that pause is being requested */
 	std::atomic<bool> bPauseRequested = false;
 
-	/** AJA media source color format. */
-	EAjaMediaSourceColorFormat AjaColorFormat = EAjaMediaSourceColorFormat::YUV2_8bit;
+	/** AJA media source color format. Atomic: CanUseGPUTextureTransfer reads it on the render thread while a reopen writes it. */
+	std::atomic<EAjaMediaSourceColorFormat> AjaColorFormat = EAjaMediaSourceColorFormat::YUV2_8bit;
 
 	/** Container for local media source color setting overrides. */
 	TSharedPtr<FNativeMediaSourceColorSettings, ESPMode::ThreadSafe> AjaColorSettings;

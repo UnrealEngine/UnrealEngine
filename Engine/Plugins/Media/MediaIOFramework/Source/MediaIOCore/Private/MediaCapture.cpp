@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "MediaCapture.h"
 
@@ -356,6 +357,9 @@ bool UMediaCapture::StartSourceCapture(TSharedPtr<UE::MediaCapture::Private::FCa
 		return false;
 	}
 
+	// A restart requested by the previous capture may still be queued, and must not restart this one.
+	bIsAutoRestartRequired = false;
+
 	SetState(EMediaCaptureState::Preparing);
 
 	bool bInitialized = InitializeCapture();
@@ -512,6 +516,10 @@ EPixelFormat UMediaCapture::GetOutputPixelFormat() const
 		return EPixelFormat::PF_B8G8R8A8;
 	case EMediaCaptureConversionOperation::RGB10_TO_YUVv210_10BIT:
 		return EPixelFormat::PF_R32G32B32A32_UINT;
+	case EMediaCaptureConversionOperation::RGB10_TO_R210_444:
+	case EMediaCaptureConversionOperation::RGB10_TO_RGB10_LE_444:
+	case EMediaCaptureConversionOperation::RGB10_TO_RGB10_LE_FULL_444:
+		return EPixelFormat::PF_R32_UINT;
 	case EMediaCaptureConversionOperation::CUSTOM:
 		return GetCustomOutputPixelFormat(DesiredPixelFormat);
 	case EMediaCaptureConversionOperation::NONE:
@@ -1058,6 +1066,22 @@ void UMediaCapture::RestartCapture()
 {
 	check(IsInGameThread());
 
+	// Queued from the render thread, so an earlier restart or a capture started since may have cleared the request.
+	if (!bIsAutoRestartRequired)
+	{
+		return;
+	}
+
+	// Restarting a capture that is stopping would undo the stop, and an errored capture must reach StopCapture.
+	const EMediaCaptureState StateBeforeRestart = GetState();
+	if (!CaptureSource.IsValid() || (StateBeforeRestart != EMediaCaptureState::Capturing && StateBeforeRestart != EMediaCaptureState::Preparing))
+	{
+		// A frame in flight may have failed its size check without reading the flag yet. Clearing it under that frame would make it set Error.
+		FlushRenderingCommands();
+		bIsAutoRestartRequired = false;
+		return;
+	}
+
 	UE_LOGF(LogMediaIOCore, Log, "Media Capture restarting for new size %dx%d", CaptureSource->GetSize().X, CaptureSource->GetSize().Y);
 
 	if (FrameManager)
@@ -1415,7 +1439,7 @@ void UMediaCapture::InitializeSyncHandlers_RenderThread()
 	for (int32 Index = 0; Index < NumberOfCaptureFrame; ++Index)
 	{
 		TSharedPtr<FMediaCaptureSyncData> SyncData = MakeShared<FMediaCaptureSyncData>();
-		if (!ShouldCaptureRHIResource())
+		if (!ShouldCaptureRHIResource() || ShouldFenceRHIResourceCapture())
 		{
 			SyncData->RHIFence = RHICreateGPUFence(*FString::Printf(TEXT("MediaCaptureSync_%02d"), Index));
 		}
@@ -1545,6 +1569,12 @@ void UMediaCapture::OnBeginFrame_GameThread()
 
 void UMediaCapture::OnViewportRendered_GameThread(FViewport* Viewport)
 {
+	// Like OnEndFrame_GameThread for the other sources: while the capture is preparing, the output isn't ready to receive frames.
+	if (GetState() != EMediaCaptureState::Capturing && GetState() != EMediaCaptureState::StopRequested)
+	{
+		return;
+	}
+
 	if (CaptureSource.IsValid() && CaptureSource->GetSceneViewport().Get() == Viewport)
 	{
 		ProcessCapture_GameThread();
@@ -1647,6 +1677,14 @@ bool UMediaCapture::ProcessCapture_RenderThread(const TSharedPtr<UE::MediaCaptur
 			if (CapturingFrame->bPrerollFrame || GetDesiredCaptureOptions().bAutostopOnCapture || !CVarMediaIOPrerollFrames.GetValueOnRenderThread())
 			{
 				Args.MediaCapture->CaptureRenderPipeline->InitializeResources_RenderThread(CapturingFrame, Args.GraphBuilder, Args.RDGResourceToCapture);
+			}
+
+			// Resources are only initialized while the capture is active, so a frame dispatched right before a stop can arrive here without any.
+			if (!CapturingFrame->HasValidResource())
+			{
+				UE_LOGF(LogMediaIOCore, Verbose, "[%ls] - Skipping frame %d since it has no render resource.", *MediaOutputName, CapturingFrame->FrameId);
+				FrameManager->MarkAvailable(*CapturingFrame);
+				return true;
 			}
 
 			bool bIsReadyToStartOutput = Args.MediaCapture->IsReadyToOutput();
@@ -1992,8 +2030,8 @@ namespace MediaCaptureDetails
 	{
 		if (CaptureToBeValidated->GetState() != EMediaCaptureState::Capturing && CaptureToBeValidated->GetState() != EMediaCaptureState::Preparing)
 		{
-			UE_LOG(LogMediaIOCore, Error, TEXT("Can not update the capture. There is no capture currently.\
-			Only use UpdateSceneViewport or UpdateTextureRenderTarget2D when the state is Capturing or Preparing"));
+			UE_LOGF(LogMediaIOCore, Error, "Can not update the capture. There is no capture currently.\
+			Only use UpdateSceneViewport or UpdateTextureRenderTarget2D when the state is Capturing or Preparing");
 			return false;
 		}
 

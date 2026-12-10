@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "NiagaraSystemInstance.h"
 #include "Misc/LargeWorldRenderPosition.h"
@@ -707,16 +708,19 @@ void FNiagaraSystemInstance::Complete(bool bExternalCompletion)
 		Proxy->RemoveFromRenderThread(GetComputeDispatchInterface(), true);
 	}
 
-	if (!bPooled)
-	{
-		UnbindParameters(true);
-	}
-
 	// When tick passes are enabled we need to quick release the simulation otherwise they can linger causing more tick groups to be active
 	FNiagaraWorldManager* WorldManager = GetWorldManager();
 	if (WorldManager && WorldManager->UseTickPasses())
 	{
 		SystemSimulation = nullptr;
+
+		// We need to do a full parameter unbind rather than a partial unbind as we have (intentionally) lost connecting to the simulation
+		UnbindParameters(false);
+	}
+	// If not using tick passes and not pooled so a partial parameter unbind
+	else if (!bPooled)
+	{
+		UnbindParameters(true);
 	}
 
 	if (bNeedToNotifyOthers)
@@ -1105,6 +1109,12 @@ void FNiagaraSystemInstance::ReInitInternal()
 	const FNiagaraSystemCompiledData& SystemCompiledData = System->GetSystemCompiledData();
 	InstanceParameters = SystemCompiledData.InstanceParamStore;
 
+	// Ensure we mark dirty our owning component to avoid leaving any dangling render state data to the system / emitter instances
+	if (USceneComponent* AttachComponent = GetAttachComponent())
+	{
+		AttachComponent->MarkRenderStateDirty();
+	}
+
 	//When re initializing, throw away old emitters and init new ones.
 	Emitters.Reset();
 	InitEmitters();
@@ -1179,6 +1189,12 @@ void FNiagaraSystemInstance::Cleanup()
 	}
 
 	UnbindParameters();
+
+	// Ensure we mark dirty our owning component to avoid leaving any dangling render state data to the system / emitter instances
+	if (USceneComponent* AttachComponent = GetAttachComponent())
+	{
+		AttachComponent->MarkRenderStateDirty();
+	}
 
 	// Clear out the emitters.
 	Emitters.Empty(0);

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 #include "SceneViewExtension.h"
@@ -37,6 +38,7 @@ private:
 
 private:
 
-	// Encoded timecode
-	uint32 EncodedTimecode_RenderThread;
+	// Timecode packed as 0xHHMMSSFF, one byte per component (hours, minutes, seconds, frames).
+	// Updated on the render thread from BeginRenderViewFamily().
+	uint32 EncodedTimecode_RenderThread = 0;
 };

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -15,8 +16,10 @@
 
 	#if defined( __clang_analyzer__ )
 	#define ANALYSIS_NORETURN __attribute__((analyzer_noreturn))
-	#else
+	#elif defined(_MSC_VER)
 	#define ANALYSIS_NORETURN __analysis_noreturn
+	#else
+	#define ANALYSIS_NORETURN // winegcc (UbaWine) builds PLATFORM_WINDOWS code with gcc, which has no SAL
 	#endif
 #elif UBA_STUB_BUILD
 	// Freestanding stub: pure C headers only — anything pulling in <cmath>/<memory>/pthread/libstdc++ must stay behind `#if !UBA_STUB_BUILD`.
@@ -39,9 +42,16 @@
 	#include <utility>     // std::pair
 	#define ANALYSIS_NORETURN
 	// -ffreestanding strips these from stdlib; shared core references them on dead paths or via stub-local bodies — declare so .cpp compiles.
-	extern "C" char* getenv(const char* name);
-	extern "C" void* aligned_alloc(size_t alignment, size_t size);
-	extern "C" void free(void* ptr);
+	// Some toolchains declare them anyway (and clang knows them as builtins), and then this declaration has to carry the same
+	// exception specification as the one in stdlib.h or the stub's definitions won't match it
+	#if defined(__GLIBC__)
+	#define UBA_STUB_LIBC_NOEXCEPT noexcept
+	#else
+	#define UBA_STUB_LIBC_NOEXCEPT
+	#endif
+	extern "C" char* getenv(const char* name) UBA_STUB_LIBC_NOEXCEPT;
+	extern "C" void* aligned_alloc(size_t alignment, size_t size) UBA_STUB_LIBC_NOEXCEPT;
+	extern "C" void free(void* ptr) UBA_STUB_LIBC_NOEXCEPT;
 #else
 	#include <fcntl.h>
 	#include <wchar.h>
@@ -66,7 +76,9 @@
 	#include <linux/random.h>
 	#include <time.h>
 	#include <termios.h>
+	#if __has_include(<stropts.h>)
 	#include <stropts.h>
+	#endif
 	#include <sys/select.h>
 	#include <sys/ioctl.h>
 	#endif
@@ -100,6 +112,12 @@ namespace uba
 	#define UBA_SHIPPING_ASSERTF(x, fmt, ...) do { UBA_FMT_CHECK(fmt, ##__VA_ARGS__); if (x) break; uba::StringBuffer<> _buf; _buf.Appendf(fmt, ##__VA_ARGS__); uba::UbaAssert(_buf.data, __FILE__, __LINE__, #x, true, 543221, nullptr, 0); } while(false)
 
 	#if UBA_DEBUG
+	#define UBA_ASSERTS_ENABLED 1
+	#else
+	#define UBA_ASSERTS_ENABLED 0
+	#endif
+
+	#if UBA_ASSERTS_ENABLED
 	#define UBA_ASSERT(x) UBA_SHIPPING_ASSERT(x)
 	#define UBA_ASSERTF(x, fmt, ...) UBA_SHIPPING_ASSERTF(x, fmt, ##__VA_ARGS__)
 	#define UBA_ASSERT_MESSAGEBOX 0
@@ -174,7 +192,12 @@ namespace uba
 	inline bool IsDirectory(u32 attributes) { return (attributes & FILE_ATTRIBUTE_DIRECTORY) != 0; }
 	inline bool IsSymlink(u32 attributes) { return false; };
 	inline bool IsExecutable(u32 attributes) { return false; }
+	#if defined(_MSC_VER)
 	inline tchar* TStrdup(const tchar* s) { return _wcsdup(s); }
+	#else
+	// winegcc (UbaWine) builds PLATFORM_WINDOWS code against glibc headers without <wchar.h>, so no _wcsdup/wcsdup/wcslen here
+	inline tchar* TStrdup(const tchar* s) { size_t len = 0; while (s[len]) ++len; auto d = (tchar*)malloc((len + 1) * sizeof(tchar)); if (d) memcpy(d, s, (len + 1) * sizeof(tchar)); return d; }
+	#endif
 	#define TStrlen(s) u32(wcslen(s))
 	#define TStrchr(a, b) wcschr(a, b)
 	#define TStrrchr(a, b) wcsrchr(a, b)
@@ -206,7 +229,6 @@ namespace uba
 	#define localtime_s(a,b) localtime_r(b,a)
 	void strcpy_s(tchar* dest, u64 destCapacity, const tchar* source);
 	void strcat_s(tchar* dest, u64 destCapacity, const tchar* source);
-	void GetMappingHandleName(StringBufferBase& out, u64 uid);
 	bool GetPhysicallyInstalledSystemMemory(u64& outKb);
 	inline u64 FromTimeSpec(const timespec& ts) { return u64(ts.tv_sec) * 10'000'000ull + u64(ts.tv_nsec/100); }
 	inline timespec ToTimeSpec(u64 time) { timespec ts; ts.tv_sec = time / 10'000'000ull; ts.tv_nsec = (time - (u64(ts.tv_sec) * 10'000'000ull)) * 100; return ts; }
@@ -226,4 +248,100 @@ namespace uba
     #define ERROR_SUCCESS 0
 	#define DUPLICATE_SAME_ACCESS 0
 #endif // PLATFORM_WINDOWS
+
+	// The architecture this binary was built for. IsRunningArm() reports the machine's, but only on windows.
+	// Not IsArmBinary, which is windows-only and would report x64 on arm macs and linux.
+	inline constexpr bool IsHostArm = PLATFORM_CPU_ARM_FAMILY != 0;
+
+	inline constexpr ProcessorArchitecture LastProcessorArchitecture = ProcessorArchitecture::Arm64;
+
+	inline constexpr OperatingSystem HostOperatingSystem = IsWindows ? OperatingSystem::Windows : (IsLinux ? OperatingSystem::Linux : OperatingSystem::Mac);
+	inline constexpr ProcessorArchitecture HostProcessorArchitecture = IsHostArm ? ProcessorArchitecture::Arm64 : ProcessorArchitecture::X64;
+
+	// Unknown values become Any, which Matches treats as a wildcard, so callers must resolve Any before matching
+	inline constexpr OperatingSystem ToOperatingSystem(u8 value) { return value <= u8(LastOperatingSystem) ? OperatingSystem(value) : OperatingSystem::Any; }
+	inline constexpr ProcessorArchitecture ToProcessorArchitecture(u8 value) { return value <= u8(LastProcessorArchitecture) ? ProcessorArchitecture(value) : ProcessorArchitecture::Any; }
+
+	inline constexpr bool Matches(OperatingSystem a, OperatingSystem b) { return a == OperatingSystem::Any || b == OperatingSystem::Any || a == b; }
+	inline constexpr bool Matches(ProcessorArchitecture a, ProcessorArchitecture b) { return a == ProcessorArchitecture::Any || b == ProcessorArchitecture::Any || a == b; }
+
+	// Mach-O is universal, so a Mac helper launches the host's own paths whatever its architecture
+	inline constexpr bool CanRunHostBinaries(OperatingSystem os, ProcessorArchitecture arch)
+	{
+		return os == HostOperatingSystem && (arch == HostProcessorArchitecture || IsMac);
+	}
+
+	inline constexpr const tchar* LexToString(OperatingSystem os)
+	{
+		switch (os)
+		{
+		case OperatingSystem::Windows: return TC("Windows");
+		case OperatingSystem::Linux: return TC("Linux");
+		case OperatingSystem::Mac: return TC("Mac");
+		default: return TC("Any");
+		}
+	}
+
+	inline constexpr const tchar* LexToString(ProcessorArchitecture arch)
+	{
+		switch (arch)
+		{
+		case ProcessorArchitecture::X64: return TC("x64");
+		case ProcessorArchitecture::Arm64: return TC("arm64");
+		default: return TC("Any");
+		}
+	}
+
+	inline constexpr u32 CrossCapabilityArchCount = u32(LastProcessorArchitecture);
+	inline constexpr u32 CrossCapabilityBitCount = u32(LastOperatingSystem) * CrossCapabilityArchCount;
+	static_assert(CrossCapabilityBitCount <= sizeof(CrossCapabilities) * 8, "CrossCapabilities is too narrow for the OperatingSystem/ProcessorArchitecture enums");
+	inline constexpr CrossCapabilities AllCrossCapabilities = CrossCapabilities((1u << CrossCapabilityBitCount) - 1);
+
+	// Any is a concrete "no kind" here rather than the wildcard Matches treats it as, so it yields no bit at all
+	inline constexpr CrossCapabilities MakeCrossCapability(OperatingSystem os, ProcessorArchitecture arch)
+	{
+		if (os == OperatingSystem::Any || arch == ProcessorArchitecture::Any)
+			return 0;
+		return CrossCapabilities(1u << ((u32(os) - 1) * CrossCapabilityArchCount + (u32(arch) - 1)));
+	}
+	inline constexpr bool HasCrossCapability(CrossCapabilities caps, OperatingSystem os, ProcessorArchitecture arch)
+	{
+		CrossCapabilities bit = MakeCrossCapability(os, arch);
+		return bit != 0 && (caps & bit) != 0;
+	}
+
+	// Every kind CanRunHostBinaries accepts, which on a mac is both architectures rather than just the host's
+	inline constexpr CrossCapabilities MakeHostCrossCapabilities()
+	{
+		CrossCapabilities caps = 0;
+		for (u32 arch = 1; arch <= u32(LastProcessorArchitecture); ++arch)
+			if (CanRunHostBinaries(HostOperatingSystem, ProcessorArchitecture(arch)))
+				caps |= MakeCrossCapability(HostOperatingSystem, ProcessorArchitecture(arch));
+		return caps;
+	}
+	inline constexpr CrossCapabilities HostCrossCapabilities = MakeHostCrossCapabilities();
+
+	// Both predicates scan every os, so a set differing on both axes at once reports true for both. That is
+	// deliberate: such a helper only polls the both-axes queue, and a one-axis answer would strand the set.
+	inline constexpr bool HasCrossArchitectureCapability(CrossCapabilities caps)
+	{
+		for (u32 os = 1; os <= u32(LastOperatingSystem); ++os)
+			for (u32 arch = 1; arch <= u32(LastProcessorArchitecture); ++arch)
+			{
+				// Same test the helper is classified by in PopProcessNoLock, or the two disagree about a universal Mac helper
+				if (ProcessorArchitecture(arch) == HostProcessorArchitecture || CanRunHostBinaries(OperatingSystem(os), ProcessorArchitecture(arch)))
+					continue;
+				if (HasCrossCapability(caps, OperatingSystem(os), ProcessorArchitecture(arch)))
+					return true;
+			}
+		return false;
+	}
+	inline constexpr bool HasCrossPlatformCapability(CrossCapabilities caps)
+	{
+		for (u32 os = 1; os <= u32(LastOperatingSystem); ++os)
+			for (u32 arch = 1; arch <= u32(LastProcessorArchitecture); ++arch)
+				if (OperatingSystem(os) != HostOperatingSystem && HasCrossCapability(caps, OperatingSystem(os), ProcessorArchitecture(arch)))
+					return true;
+		return false;
+	}
 }

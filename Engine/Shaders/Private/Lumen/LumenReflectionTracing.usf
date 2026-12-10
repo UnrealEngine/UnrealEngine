@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "../Common.ush"
 #include "LumenMaterial.ush"
@@ -10,6 +11,7 @@
 #include "LumenRadianceCacheCommon.ush"
 #include "LumenReflectionCommon.ush"
 #include "../SceneTextureParameters.ush"
+#include "../ComputeShaderUtils.ush"
 #include "../SHCommon.ush"
 #include "../ShaderPrint.ush"
 #define HZB_TRACE_INCLUDE_FULL_RES_DEPTH 1
@@ -413,18 +415,21 @@ void ReflectionCompactTracesCS(
 
 RWBuffer<uint> RWReflectionCompactTracingIndirectArgs;
 RWBuffer<uint> RWReflectionCompactRayTraceDispatchIndirectArgs;
+uint3 MaxDispatchThreadGroupsPerDimension;
 
 [numthreads(1, 1, 1)]
 void SetupCompactedTracesIndirectArgsCS()
 {
+	// The group counts wrap into Y and Z past the per-dimension limit (the consumers index with GetUnWrappedDispatchGroupId)
+
 	// THREADGROUP_SIZE_64
-	WriteDispatchIndirectArgs(RWReflectionCompactTracingIndirectArgs, 0, DivideAndRoundUp(CompactedTraceTexelAllocator[0],64u), 1, 1);
+	WriteDispatchIndirectArgs(RWReflectionCompactTracingIndirectArgs, 0, GetGroupCountWrapped(DivideAndRoundUp(CompactedTraceTexelAllocator[0],64u), MaxDispatchThreadGroupsPerDimension.xy));
 
 	// THREADGROUP_SIZE_32
-	WriteDispatchIndirectArgs(RWReflectionCompactTracingIndirectArgs, 1, DivideAndRoundUp(CompactedTraceTexelAllocator[0],32u), 1, 1);
+	WriteDispatchIndirectArgs(RWReflectionCompactTracingIndirectArgs, 1, GetGroupCountWrapped(DivideAndRoundUp(CompactedTraceTexelAllocator[0],32u), MaxDispatchThreadGroupsPerDimension.xy));
 
 	// THREADGROUP_SIZE_256
-	WriteDispatchIndirectArgs(RWReflectionCompactTracingIndirectArgs, 2, DivideAndRoundUp(CompactedTraceTexelAllocator[0],256u), 1, 1);
+	WriteDispatchIndirectArgs(RWReflectionCompactTracingIndirectArgs, 2, GetGroupCountWrapped(DivideAndRoundUp(CompactedTraceTexelAllocator[0],256u), MaxDispatchThreadGroupsPerDimension.xy));
 
 	// Ray tracing dispatch dimensions are defined simply in terms of threads/rays, not thread groups.
 	WriteDispatchIndirectArgs(RWReflectionCompactRayTraceDispatchIndirectArgs, 0, CompactedTraceTexelAllocator[0], 1, 1);
@@ -459,10 +464,10 @@ groupshared uint Offsets[1];
 #endif
 [numthreads(THREADGROUP_SIZE_1D, 1, 1)]
 void ReflectionSortTracesByMaterialCS(
-	uint GroupId : SV_GroupID,
+	uint3 GroupId : SV_GroupID,
 	uint GroupThreadId : SV_GroupThreadID)
 {
-	const uint GroupOffset = GroupId * NUM_ELEMENTS;
+	const uint GroupOffset = GetUnWrappedDispatchGroupId(GroupId) * NUM_ELEMENTS;
 
 #if DIM_WAVE_OPS
 	if (GroupThreadId == 0)
@@ -693,8 +698,9 @@ void TraceMeshSDFs(FReflectionTracingCoord ReflectionTracingCoord, float TraceHi
 #ifdef ReflectionTraceMeshSDFsCS
 
 [numthreads(REFLECTION_TRACE_THREADGROUP_SIZE_1D, 1, 1)]
-void ReflectionTraceMeshSDFsCS(uint DispatchThreadId : SV_DispatchThreadID)
+void ReflectionTraceMeshSDFsCS(uint3 GroupId : SV_GroupID, uint GroupThreadIndex : SV_GroupIndex)
 {
+	const uint DispatchThreadId = GetUnWrappedDispatchThreadId(GroupId, GroupThreadIndex, REFLECTION_TRACE_THREADGROUP_SIZE_1D);
 	if (DispatchThreadId < CompactedTraceTexelAllocator[0])
 	{
 		const FReflectionTracingCoord ReflectionTracingCoord = DecodeTraceTexel(CompactedTraceTexelData[DispatchThreadId]);
@@ -888,8 +894,9 @@ void TraceVoxels(FReflectionTracingCoord ReflectionTracingCoord, float TraceHitD
 #ifdef ReflectionTraceVoxelsCS
 
 [numthreads(REFLECTION_TRACE_THREADGROUP_SIZE_1D, 1, 1)]
-void ReflectionTraceVoxelsCS(uint DispatchThreadId : SV_DispatchThreadID)
+void ReflectionTraceVoxelsCS(uint3 GroupId : SV_GroupID, uint GroupThreadIndex : SV_GroupIndex)
 {
+	const uint DispatchThreadId = GetUnWrappedDispatchThreadId(GroupId, GroupThreadIndex, REFLECTION_TRACE_THREADGROUP_SIZE_1D);
 	if (DispatchThreadId < CompactedTraceTexelAllocator[0])
 	{
 		const FReflectionTracingCoord ReflectionTracingCoord = DecodeTraceTexel(CompactedTraceTexelData[DispatchThreadId]);
@@ -913,7 +920,7 @@ void VisualizeReflectionTracesCS(
 {
 	if (all(DispatchThreadId == 0))
 	{
-		int2 QueryProbeScreenPosition = View.CursorPosition.x >= 0 ? View.CursorPosition * View.ViewResolutionFraction / ReflectionDownsampleFactorXY : -1;
+		int2 QueryProbeScreenPosition = all(View.CursorPosition >= 0) ? int2(View.CursorPosition * View.ViewResolutionFraction / ReflectionDownsampleFactorXY) : -1;
 
 		if (all(QueryProbeScreenPosition >= ReflectionTracingViewMin) && all(QueryProbeScreenPosition < ReflectionTracingViewMin + ReflectionTracingViewSize))
 		{

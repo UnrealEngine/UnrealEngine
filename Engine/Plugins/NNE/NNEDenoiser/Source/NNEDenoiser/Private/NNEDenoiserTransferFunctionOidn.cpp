@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "NNEDenoiserTransferFunctionOidn.h"
 #include "NNEDenoiserShadersTransferFunctionOidnCS.h"
@@ -82,7 +83,7 @@ void ApplyTransferFunction(
 		FMath::DivideAndRoundUp(Size.Y, FTransferFunctionOidnConstants::THREAD_GROUP_SIZE),
 		1);
 
-	FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(GMaxRHIFeatureLevel);
+	FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(GMaxRHIShaderPlatform);
 	TShaderMapRef<FTransferFunctionOidnCS> Shader(GlobalShaderMap, PermutationVector);
 
 	RDG_EVENT_SCOPE_STAT(GraphBuilder, FNNEDenoiserTransferFunctionOidn, "NNEDenoiser.TransferFunctionOidn");

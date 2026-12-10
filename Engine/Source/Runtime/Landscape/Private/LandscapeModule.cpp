@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "LandscapeModule.h"
 #include "Containers/Ticker.h"
@@ -245,7 +246,16 @@ void FLandscapeModule::StartupModule()
 		&WorldDuplicateEventFunction
 	);
 
-	FCoreDelegates::GetOnPostEngineInit().AddRaw(this, &FLandscapeModule::OnPostEngineInit);
+	// A module the Unreal Console host starts on demand, after its post-init broadcast, has missed it (FN 59622360; in a
+	// stock boot FEngineLoop's broadcast is still ahead, as in 5.8)
+	if (FCoreDelegates::HasBroadcastPostEngineInit())
+	{
+		OnPostEngineInit();
+	}
+	else
+	{
+		FCoreDelegates::GetOnPostEngineInit().AddRaw(this, &FLandscapeModule::OnPostEngineInit);
+	}
 	FCoreDelegates::OnEnginePreExit.AddRaw(this, &FLandscapeModule::OnEnginePreExit);
 
 	// Bind material events
@@ -308,7 +318,7 @@ void FLandscapeModule::OnUpdatePhysicalMaterial(Chaos::FMaterialHandle InHandle)
 		{
 			// Just rebuild all collision components' render states when the Chaos material changes, this is just for debug purposes anyway : 
 			for (ULandscapeHeightfieldCollisionComponent* LandscapeHeightfieldCollisionComponent 
-				: TObjectRange<ULandscapeHeightfieldCollisionComponent>(RF_ClassDefaultObject | RF_ArchetypeObject, /*bIncludeDerivedClasses = */true, EInternalObjectFlags::Garbage))
+				: TObjectRange<ULandscapeHeightfieldCollisionComponent>(RF_ClassDefaultObject | RF_ArchetypeObject, EInternalObjectFlags::Garbage))
 			{
 				LandscapeHeightfieldCollisionComponent->MarkRenderStateDirty();
 			}

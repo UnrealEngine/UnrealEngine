@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -59,6 +60,10 @@
 	#define WITH_NVAPI_RAYTRACING_VALIDATION 1
 #else
 	#define WITH_NVAPI_RAYTRACING_VALIDATION 0
+#endif
+
+#ifndef D3D12RHI_USE_ASD
+	#define D3D12RHI_USE_ASD 0
 #endif
 
 // This value controls how many root constant buffers can be used per shader stage in a root signature.

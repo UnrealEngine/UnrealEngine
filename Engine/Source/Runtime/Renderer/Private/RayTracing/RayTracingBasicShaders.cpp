@@ -1,10 +1,12 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "RayTracing/RayTracingBasicShaders.h"
 
 #if RHI_RAYTRACING
 
 #include "PipelineStateCache.h"
+#include "RenderUtils.h"
 #include "ShaderParameterStruct.h"
 #include "RayTracingDefinitions.h"
 
@@ -26,9 +28,11 @@ struct FBasicRayTracingPipeline
 */
 FBasicRayTracingPipeline GetBasicRayTracingPipeline(FRHICommandList& RHICmdList, ERHIFeatureLevel::Type FeatureLevel)
 {
-	FGlobalShaderMap* ShaderMap = GetGlobalShaderMap(FeatureLevel);
+	// ue-todo: Refactor to use EShaderPlatform directly instead of converting from FeatureLevel
+	FGlobalShaderMap* ShaderMap = GetGlobalShaderMap(GShaderPlatformForFeatureLevel[FeatureLevel]);
 
 	FRayTracingPipelineStateInitializer PipelineInitializer;
+	PipelineInitializer.bAllowOpacityMicromaps = AreOpacityMicromapsEnabled();
 
 	auto OcclusionRGS = ShaderMap->GetShader<FBasicOcclusionMainRGS>();
 	auto IntersectionRGS = ShaderMap->GetShader<FBasicIntersectionMainRGS>();

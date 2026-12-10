@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "AnimDetailsScopedPropertyChangedEvent.h"
 
@@ -29,6 +30,26 @@ namespace UE::ControlRigEditor
 		PropertyChain.AddHead(&Property);
 
 		for (UObject* ObjectToNotify : ObjectsToNotify)
+		{
+			ObjectToNotify->PreEditChange(PropertyChain);
+		}
+	}
+
+	FAnimDetailsScopedPropertyChangedEvent::FAnimDetailsScopedPropertyChangedEvent(UObject& Object, const FString& InPropertyPath, FProperty& InProperty)
+		: Property(InProperty)
+	{
+		InitObjectToNotify(Object);
+
+		if (InPropertyPath.Contains(TEXT(".")))
+		{
+			InitPropertyChain(Object, InPropertyPath);
+		}
+		if (PropertyChain.Num() == 0)
+		{
+			PropertyChain.AddHead(&Property);
+		}
+
+		for (UObject* const ObjectToNotify : ObjectsToNotify)
 		{
 			ObjectToNotify->PreEditChange(PropertyChain);
 		}
@@ -65,6 +86,61 @@ namespace UE::ControlRigEditor
 		if (USceneComponent* OuterSceneComponent = Object.GetTypedOuter<USceneComponent>())
 		{
 			ObjectsToNotify.AddUnique(OuterSceneComponent);
+		}
+	}
+
+	void FAnimDetailsScopedPropertyChangedEvent::InitPropertyChain(UObject& Object, const FString& InPropertyPath)
+	{
+		auto GetPropertySegmentName = [](const FString& InSegment) -> FString
+		{
+			FString OutSegmentName = InSegment;
+			int32 ArrayIndexStart = INDEX_NONE;
+			if (OutSegmentName.FindChar(TEXT('['), ArrayIndexStart))
+			{
+				OutSegmentName.LeftInline(ArrayIndexStart);
+			}
+			return OutSegmentName;
+		};
+
+		TArray<FString> PropertyPathSegments;
+		InPropertyPath.ParseIntoArray(PropertyPathSegments, TEXT("."), true);
+		if (PropertyPathSegments.IsEmpty())
+		{
+			return;
+		}
+
+		TArray<FProperty*> ResolvedProperties;
+		ResolvedProperties.Reserve(PropertyPathSegments.Num());
+
+		UStruct* Struct = Object.GetClass();
+		for (const FString& PropertyPathSegment : PropertyPathSegments)
+		{
+			if (!Struct)
+			{
+				return;
+			}
+
+			const FString PropertyName = GetPropertySegmentName(PropertyPathSegment);
+			FProperty* const ResolvedProperty = FindFProperty<FProperty>(Struct, *PropertyName);
+			if (!ResolvedProperty)
+			{
+				return;
+			}
+
+			ResolvedProperties.Add(ResolvedProperty);
+
+			const FStructProperty* const StructProperty = CastField<FStructProperty>(ResolvedProperty);
+			Struct = StructProperty ? StructProperty->Struct.Get() : nullptr;
+		}
+
+		if (ResolvedProperties.Last() != &Property)
+		{
+			return;
+		}
+
+		for (FProperty* const ResolvedProperty : ResolvedProperties)
+		{
+			PropertyChain.AddHead(ResolvedProperty);
 		}
 	}
 }

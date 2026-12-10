@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -37,7 +38,7 @@ namespace UE::Workspace
 		UE_API virtual void OnFloatingButtonClicked() override;
 
 		UE_API virtual void AddReferencedObjects( FReferenceCollector& Collector ) override;
-		UE_API virtual FString GetReferencerName() const override
+		virtual FString GetReferencerName() const override
 		{
 			return TEXT("UE::Workspace::SWorkspaceViewport");
 		}

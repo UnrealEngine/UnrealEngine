@@ -1,4 +1,5 @@
-// Copyright Epic Games, Inc. All Rights Reserved. 
+// Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "DynamicMeshToMeshDescription.h"
 #include "SkeletalMeshAttributes.h"
@@ -620,6 +621,11 @@ void FDynamicMeshToMeshDescription::Convert_NoAttributes(const FDynamicMesh3* Me
 	}
 
 	Builder.ResumeMeshDescriptionIndexing();
+	
+	if (ConversionOptions.bSetPolyGroups && ConversionOptions.bSetTriangleGroupsAsPolygons)
+	{
+		Builder.CreatePolygonsFromPolyGroup();
+	}
 }
 
 
@@ -689,14 +695,14 @@ void FDynamicMeshToMeshDescription::Convert_SharedInstances(const FDynamicMesh3*
 
 	// build all vertex instances (splitting as needed)
 	// store per-triangle instance ids
-	struct Tri
+	struct FTri
 	{
 		FVertexInstanceID V[3];
 
-		Tri() : V{ INDEX_NONE,INDEX_NONE,INDEX_NONE }
+		FTri() : V{ INDEX_NONE,INDEX_NONE,INDEX_NONE }
 		{}
 	};
-	TArray<Tri> TriVertInstances;
+	TArray<FTri> TriVertInstances;
 	TriVertInstances.SetNum(MeshIn->MaxTriangleID());
 	TArray<int32> KnownInstanceIDs;
 	int NumUVLayers = MeshIn->HasAttributes() ? MeshIn->Attributes()->NumUVLayers() : 0;
@@ -793,6 +799,11 @@ void FDynamicMeshToMeshDescription::Convert_SharedInstances(const FDynamicMesh3*
 		{
 			Builder.SetPolyGroupID(NewTriangleID, MeshIn->GetTriangleGroup(TriID));
 		}
+	}
+	
+	if (ConversionOptions.bSetPolyGroups && ConversionOptions.bSetTriangleGroupsAsPolygons)
+	{
+		Builder.CreatePolygonsFromPolyGroup();
 	}
 }
 
@@ -905,21 +916,24 @@ void FDynamicMeshToMeshDescription::Convert_NoSharedInstances(const FDynamicMesh
 	}
 
 	TMap<FName, TVertexAttributesRef<FVector3f>> MorphTargetsMap;
-	if (bHasMorphTargetAttributes)
 	{
 		FSkeletalMeshAttributes MeshOutAttributes(MeshOut);
 		
+		// Drop stale morph targets even if MeshIn has none, since FMeshDescription::Empty() keeps registered attributes.
 		for (const FName Name : MeshOutAttributes.GetMorphTargetNames())
 		{
 			MeshOutAttributes.UnregisterMorphTargetAttribute(Name);
 		}
 		
-		for (const TTuple<FName, TUniquePtr<FDynamicMeshMorphTargetAttribute>>& AttributeInfo: MeshIn->Attributes()->GetMorphTargetAttributes())
+		if (bHasMorphTargetAttributes)
 		{
-			FName MorphTargetName = AttributeInfo.Key;
+			for (const TTuple<FName, TUniquePtr<FDynamicMeshMorphTargetAttribute>>& AttributeInfo: MeshIn->Attributes()->GetMorphTargetAttributes())
+			{
+				FName MorphTargetName = AttributeInfo.Key;
 
-			MeshOutAttributes.RegisterMorphTargetAttribute(MorphTargetName, false);
-			MorphTargetsMap.Add(MorphTargetName, MeshOutAttributes.GetVertexMorphPositionDelta(MorphTargetName));
+				MeshOutAttributes.RegisterMorphTargetAttribute(MorphTargetName, false);
+				MorphTargetsMap.Add(MorphTargetName, MeshOutAttributes.GetVertexMorphPositionDelta(MorphTargetName));
+			}
 		}
 	}
 
@@ -1248,6 +1262,11 @@ void FDynamicMeshToMeshDescription::Convert_NoSharedInstances(const FDynamicMesh
 	}
 	
 	Builder.ResumeMeshDescriptionIndexing();
+	
+	if (ConversionOptions.bSetPolyGroups && ConversionOptions.bSetTriangleGroupsAsPolygons)
+	{
+		Builder.CreatePolygonsFromPolyGroup();
+	}
 }
 
 

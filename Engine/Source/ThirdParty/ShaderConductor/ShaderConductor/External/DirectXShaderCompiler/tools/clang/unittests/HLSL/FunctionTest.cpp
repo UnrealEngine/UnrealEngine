@@ -36,7 +36,7 @@ public:
   TEST_METHOD(AllowedInParamUsesClass)
   TEST_METHOD(ParseRootSignature)
 
-  dxc::DxcDllSupport m_support;
+  dxc::DxCompilerDllLoader m_support;
   std::vector<char> rootSigText;
 
   std::string BuildSampleFunction(const char *StorageClassKeyword) {
@@ -94,7 +94,7 @@ public:
       CComPtr<IDxcBlobEncoding> pErrors;
       pResult->GetErrorBuffer(&pErrors);
       std::string text = BlobToUtf8(pErrors);
-      CA2W textW(text.c_str(), CP_UTF8);
+      CA2W textW(text.c_str());
       WEX::Logging::Log::Comment(textW.m_psz);
     }
     VERIFY_ARE_EQUAL(expected, resultStatus);
@@ -681,6 +681,8 @@ TEST_F(FunctionTest, ParseRootSignature) {
   // MaxAnisotropy
   TestHLSLRootSignatureCase("StaticSampler(s2, maxAnisotropy=2)", S_OK);
   // Comparison function
+  TestHLSLRootSignatureCase(
+      "StaticSampler(ComparisonFunc = COMPARISON_NONE, s2)", S_OK);
   TestHLSLRootSignatureCase(
       "StaticSampler(ComparisonFunc = COMPARISON_NEVER, s2)", S_OK);
   TestHLSLRootSignatureCase(

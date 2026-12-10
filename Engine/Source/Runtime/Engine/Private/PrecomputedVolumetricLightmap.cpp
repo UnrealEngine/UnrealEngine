@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 	PrecomputedVolumetricLightmap.cpp
@@ -349,7 +350,8 @@ ENGINE_API void FPrecomputedVolumetricLightmapData::HandleDataMovementInAtlas(FR
 		{
 			if (SceneData->IndirectionTexture.Texture.IsValid())
 			{
-				FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(GetFeatureLevel());
+				//ue-todo: Refactor to use EShaderPlatform directly instead of converting from FeatureLevel
+				FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(GShaderPlatformForFeatureLevel[GetFeatureLevel()]);
 
 				TShaderMapRef<FMoveWholeIndirectionTextureCS> ComputeShader(GlobalShaderMap);
 
@@ -363,6 +365,7 @@ ENGINE_API void FPrecomputedVolumetricLightmapData::HandleDataMovementInAtlas(FR
 				Parameters.StartPosInNewVolume = BrickDataBaseOffsetInAtlas;
 				Parameters.OldIndirectionTexture = SceneData->IndirectionTexture.Texture;
 				Parameters.IndirectionTexture = NewIndirectionTexture.UAV;
+				Parameters.IndirectionTextureDimensions = FUintVector3(IndirectionTextureDimensions);
 
 				FComputeShaderUtils::Dispatch(RHICmdList, ComputeShader, Parameters,
 					FIntVector(
@@ -386,7 +389,8 @@ ENGINE_API void FPrecomputedVolumetricLightmapData::HandleDataMovementInAtlas(FR
 		{
 			if (SceneData->IndirectionTexture.Texture.IsValid())
 			{
-				FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(GetFeatureLevel());
+				//ue-todo: Refactor to use EShaderPlatform directly instead of converting from FeatureLevel
+				FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(GShaderPlatformForFeatureLevel[GetFeatureLevel()]);
 
 				TShaderMapRef<FPatchIndirectionTextureCS> ComputeShader(GlobalShaderMap);
 
@@ -459,7 +463,8 @@ ENGINE_API void FPrecomputedVolumetricLightmapData::AddToSceneData(FRHICommandLi
 			const int32 PaddedBrickSize = BrickSize + 1;
 			int32 NumBricks = BrickDataDimensions.X * BrickDataDimensions.Y * BrickDataDimensions.Z / (PaddedBrickSize * PaddedBrickSize * PaddedBrickSize);
 
-			FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(GetFeatureLevel());
+			//ue-todo: Refactor to use EShaderPlatform directly instead of converting from FeatureLevel
+			FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(GShaderPlatformForFeatureLevel[GetFeatureLevel()]);
 
 			TShaderMapRef<FMoveWholeIndirectionTextureCS> ComputeShader(GlobalShaderMap);
 
@@ -475,6 +480,7 @@ ENGINE_API void FPrecomputedVolumetricLightmapData::AddToSceneData(FRHICommandLi
 			Parameters.StartPosInNewVolume = BrickDataBaseOffsetInAtlas;
 			Parameters.OldIndirectionTexture = IndirectionTexture.Texture;
 			Parameters.IndirectionTexture = NewIndirectionTexture.UAV;
+			Parameters.IndirectionTextureDimensions = FUintVector3(IndirectionTextureDimensions);
 
 			FComputeShaderUtils::Dispatch(RHICmdList, ComputeShader, Parameters,
 				FIntVector(
@@ -517,7 +523,8 @@ ENGINE_API void FPrecomputedVolumetricLightmapData::AddToSceneData(FRHICommandLi
 
 				InitRHIForSubLevelResources(RHICmdList);
 
-				FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(GetFeatureLevel());
+				//ue-todo: Refactor to use EShaderPlatform directly instead of converting from FeatureLevel
+				FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(GShaderPlatformForFeatureLevel[GetFeatureLevel()]);
 
 				TShaderMapRef<FPatchIndirectionTextureCS> ComputeShader(GlobalShaderMap);
 
@@ -607,7 +614,8 @@ ENGINE_API void FPrecomputedVolumetricLightmapData::RemoveFromSceneData(FRHIComm
 
 				InitRHIForSubLevelResources(RHICmdList);
 
-				FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(GetFeatureLevel());
+				//ue-todo: Refactor to use EShaderPlatform directly instead of converting from FeatureLevel
+				FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(GShaderPlatformForFeatureLevel[GetFeatureLevel()]);
 
 				TShaderMapRef<FRemoveSubLevelBricksCS> ComputeShader(GlobalShaderMap);
 
@@ -916,7 +924,8 @@ void CopyDataIntoAtlas(FRHICommandList& RHICmdList, ERHIFeatureLevel::Type Featu
 	}
 	RHICmdList.Transition(Infos);
 
-	FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(FeatureLevel);
+	//ue-todo: Refactor to use EShaderPlatform directly instead of converting from FeatureLevel
+	FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(GShaderPlatformForFeatureLevel[FeatureLevel]);
 
 	for (int32 BatchOffset = 0; BatchOffset < NumBricks; BatchOffset += GRHIMaxDispatchThreadGroupsPerDimension.X)
 	{

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Internationalization/Text.h"
 #include "Math/UnrealMathUtility.h"
@@ -145,6 +146,13 @@ namespace Metasound::Experimental
 		static TUniquePtr<IOperator> CreateOperator(const FBuildOperatorParams& InParams, FBuildResults& OutResults)
 		{
 			return MakeUnique<FTimerNodeOperator>(InParams);
+		}
+
+		void Reset(const IOperator::FResetParams& InParams)
+		{
+			FramesSinceStart = 0;
+			bIsTimerRunning = false;
+			*OutputTime = 0.0f;
 		}
 
 	private:

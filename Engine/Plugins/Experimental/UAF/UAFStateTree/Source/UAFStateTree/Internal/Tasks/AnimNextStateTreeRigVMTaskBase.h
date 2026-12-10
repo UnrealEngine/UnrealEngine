@@ -1,8 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
-#include "AnimNextFunctionHandle.h"
 #include "AnimNextStateTreeTypes.h"
 #include "RigVMCore/RigVMGraphFunctionDefinition.h"
 #include "StateTreeTaskBase.h"
@@ -23,14 +23,6 @@ struct FUAFStateTreeContext;
 
 #define UE_API UAFSTATETREE_API
 
-UENUM()
-enum class EStateTreeFunctionCallFrequency
-{
-	OnEnter,
-	OnTick,
-	OnExit,
-};
-
 USTRUCT()
 struct UE_API FAnimNextStateTreeRigVMTaskInstanceData
 {
@@ -39,9 +31,10 @@ struct UE_API FAnimNextStateTreeRigVMTaskInstanceData
 	/** Parameters to use to call the function */
 	UPROPERTY(EditAnywhere, Category = "Parameters", Meta = (FixedLayout, ShowOnlyInnerProperties))
 	FInstancedPropertyBag Parameters;
-
-	/** Cached function handle */
-	UE::UAF::FFunctionHandle FunctionHandle;
+	
+	/** Cached function call parameter data */
+	TArray<UE::UAF::FFunctionArg, TInlineAllocator<8>> Inputs;
+	TArray<UE::UAF::FFunctionArg, TInlineAllocator<8>> Outputs;
 };
 
 /**
@@ -59,6 +52,7 @@ public:
 	//~ Begin FStateTreeTaskBase Interface
 	virtual bool Link(FStateTreeLinker& Linker) override;
 	virtual EStateTreeRunStatus EnterState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition) const override;
+	virtual void StateCompleted(FStateTreeExecutionContext& Context, const EStateTreeRunStatus CompletionStatus, const FStateTreeActiveStates& CompletedActiveStates) const override;
 	virtual void ExitState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition) const override;
 	virtual EStateTreeRunStatus Tick(FStateTreeExecutionContext& Context, const float DeltaTime) const override;
 	//~ End FStateTreeTaskBase Interface
@@ -72,51 +66,44 @@ public:
 	//~ End FStateTreeNodeBase Interface
 	
 #if WITH_EDITOR
-	/** Adds Task function headers to parent StateTree RigVM */
-	virtual void GetProgrammaticFunctionHeaders(FAnimNextStateTreeProgrammaticFunctionHeaderParams& InProgrammaticFunctionHeaderParams, UStateTreeState* State, FStateTreeDataView InstanceDataView, const FStateTreeBindableStructDesc& Desc);
-
-	/** Regenerates the instance data params */
-	void RegenerateInstanceDataFunctionParams(TNotNull<FInstanceDataType*> InstanceData);
+	/** Regenerates the instance data property bag if the cached schema has drifted from the resolved function signature. Invoked from UAnimNextStateTree_EditorData::OnPreCompileAsset. */
+	UE_API void OnPreCompileAsset(FStateTreeDataView InstanceDataView);
 #endif
 
 public:
-
 #if WITH_EDITORONLY_DATA
 	UPROPERTY(meta = (DeprecatedProperty, DeprecationMessage = "RigVMFunctionHeader is deprecated, use CallFunctionInfo.FunctionHeader"))
 	FRigVMGraphFunctionHeader RigVMFunctionHeader = FRigVMGraphFunctionHeader();
-	
+
 	UPROPERTY(meta = (DeprecatedProperty, DeprecationMessage = "TaskFunctionName is deprecated, use CallFunctionInfo.Function"))
 	FName TaskFunctionName = NAME_None;
-	
+
 	UPROPERTY(meta = (DeprecatedProperty, DeprecationMessage = "InternalEventName is deprecated, use CallFunctionInfo.FunctionEvent"))
 	FName InternalEventName = NAME_None;
+
+	UPROPERTY(meta = (DeprecatedProperty, DeprecationMessage = "CallFunctionInfo is deprecated, Use FunctionReference"))
+	FUAFCallFunctionInfo CallFunctionInfo;
 
 	/** Bag to hold defaults for function signature. Used to perform manual delta serialization for defaults as InstancedPropertyBag doesn't support that */
 	UPROPERTY()
 	FInstancedPropertyBag DefaultValues;
 #endif
 
-	/** Info needed to call a UAF function. Also has a custom function picker. */
-	UPROPERTY(EditAnywhere, Category = "Call Function", meta = (Hidden))
-	FUAFCallFunctionInfo CallFunctionInfo;
+	/** Rename-robust function reference (GUID + owning asset). Runtime dispatch + display reads this. */
+	UPROPERTY(EditAnywhere, Category = "Call Function", meta = (DisplayName="Function"))
+	FAnimNextFunctionReference FunctionReference;
 
 	UPROPERTY(EditAnywhere, Category = "Call Function")
 	EStateTreeFunctionCallFrequency CallFunctionFrequency = EStateTreeFunctionCallFrequency::OnEnter;
-
-	/** Owning state name, populated during programmatic graph creation */
-	UPROPERTY()
-	FName StateName = NAME_None;
-
-	/** External node ID defined by owning state tree, populated during programmatic graph creation */
-	UPROPERTY()
-	FGuid NodeId = FGuid();
 
 	UPROPERTY()
 	int32 ResultIndex = INDEX_NONE;
 
 public:
-
+#if WITH_EDITORONLY_DATA
+	UE_API bool Serialize(FArchive& Ar);
 	UE_API void PostSerialize(const FArchive& Ar);
+#endif
 
 public:
 
@@ -134,9 +121,10 @@ struct TStructOpsTypeTraits<FAnimNextStateTreeRigVMTaskBase> : public TStructOps
 {
 	enum
 	{
+		WithSerializer = true,
 		WithPostSerialize = true,
 	};
 };
-#endif // WITH_EDITORONLY_DATA
+#endif
 
 #undef UE_API

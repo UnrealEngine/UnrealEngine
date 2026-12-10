@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -17,7 +18,7 @@ class UMoveBrushOpProps : public UMeshSculptBrushOpProps
 {
 	GENERATED_BODY()
 public:
-	/** Strength of the Brush */
+	/** Fraction of the cursor movement applied to the surface at the brush center. At 1 the surface follows the cursor, at 0.1 it moves a tenth as far. */
 	UPROPERTY(EditAnywhere, Category = MoveBrush, meta = (DisplayName = "Strength", UIMin = "0.0", UIMax = "1.0", ClampMin = "0.0", ClampMax = "1.0", ModelingQuickEdit, ModelingQuickSettings = 200))
 	float Strength = 1.0;
 
@@ -28,7 +29,8 @@ public:
 	virtual float GetStrength() override { return Strength; }
 	virtual void SetStrength(float NewStrength) override { Strength = FMathf::Clamp(NewStrength, 0.0f, 1.0f); }
 	virtual float GetFalloff() override { return Falloff; }
-	virtual bool SupportsStrengthPressure() override { return true; }
+	// The surface should track the cursor. Pen pressure varies during a drag and drops as the pen lifts, which would make it drift.
+	virtual bool SupportsStrengthPressure() override { return false; }
 
 	/** Axis filters restrict mesh movement to World X/Y/Z axes */
 	UPROPERTY(EditAnywhere, Category = MoveBrush)
@@ -73,7 +75,8 @@ public:
 
 			double Falloff = GetFalloff().Evaluate(FirstStamp, OrigPos);
 
-			FVector3d NewPos = OrigPos + Falloff * MoveVec;
+			// Stamp.Power is Strength. Pen pressure is not supported, so it is constant over the stroke.
+			FVector3d NewPos = OrigPos + Stamp.Power * Falloff * MoveVec;
 			NewPositionsOut[k] = NewPos;
 		});
 	}

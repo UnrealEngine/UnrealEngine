@@ -1,10 +1,12 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
 #include "CoreMinimal.h"
 
 #include "Common/DisplayClusterMediaBase.h"
+#include "DisplayClusterMediaSubsystem.h"
 #include "UObject/GCObject.h"
 
 #include "IMediaEventSink.h"
@@ -50,6 +52,21 @@ public:
 
 	/** Stop playback */
 	virtual void Stop();
+
+	/** Stops playback and suppresses the automatic restart until StartByRequest */
+	void StopByRequest();
+
+	/** Clears the stop request and starts playback (does nothing if already playing) */
+	void StartByRequest();
+
+	/** Whether StopByRequest stopped this input */
+	bool IsStoppedByRequest() const
+	{
+		return bStoppedByRequest;
+	}
+
+	/** Script-facing state of this input */
+	EDisplayClusterMediaDeviceState GetDeviceState() const;
 
 public:
 
@@ -110,6 +127,9 @@ private:
 	/** Media event handler. Called when media source is closed. */
 	void OnPlayerClosed();
 
+	/** Whether the player was started and is playing, opening or connecting (a paused or stopped player isn't) */
+	bool IsPlayingOrOpening() const;
+
 	/** [TEMP] A temporary workaround to cut off extra pixels for Rivermax input streams */
 	void OverrideTextureRegions_RenderThread(FIntRect& InOutSrcRect, FIntRect& InOutDstRect) const;
 
@@ -123,6 +143,9 @@ private:
 
 	/** Used to restart media player in the case it falls in error */
 	bool bWasPlayerStarted = false;
+
+	/** Set by StopByRequest: the player stays stopped (no automatic restart) */
+	bool bStoppedByRequest = false;
 
 	/** Used to control the rate at which we try to restart the player */
 	double LastRestartTimestamp = 0;

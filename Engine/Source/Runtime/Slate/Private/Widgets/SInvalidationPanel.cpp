@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Widgets/SInvalidationPanel.h"
 #include "Rendering/DrawElements.h"
@@ -274,12 +275,10 @@ FChildren* SInvalidationPanel::GetChildren()
 	}
 }
 
-#if WITH_SLATE_DEBUGGING
 FChildren* SInvalidationPanel::Debug_GetChildrenForReflector()
 {
 	return SCompoundWidget::GetChildren();
 }
-#endif
 
 #if UE_SLATE_WITH_DYNAMIC_INVALIDATION
 bool SInvalidationPanel::SupportsInvalidationRecursive(EInvalidationStrategy InInvalidationStrategy) const

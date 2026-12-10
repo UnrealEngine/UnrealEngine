@@ -1,7 +1,9 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
+#include "Math/Abstraction/KeyBlendingAbstraction.h"
 #include "Math/Models/CurveTweenModel.h"
 
 #include <type_traits>
@@ -32,6 +34,7 @@ public:
 	virtual void StartBlendOperation() override;
 	virtual void StopBlendOperation() override;
 	virtual void BlendValues(float InNormalizedValue) override;
+	virtual TweeningUtilsEditor::ETweenTangentFlattenSide GetTangentFlattenSide() const override;
 	//~ End FTweenModel Interface
 
 private:
@@ -95,6 +98,12 @@ void TContextAwareTweeningModel<BlendFunction>::BlendValues(float InNormalizedVa
 	{
 		Model.BlendValues(InNormalizedValue);
 	});
+}
+
+template <TweeningUtilsEditor::EBlendFunction BlendFunction>
+TweeningUtilsEditor::ETweenTangentFlattenSide TContextAwareTweeningModel<BlendFunction>::GetTangentFlattenSide() const
+{
+	return TweeningUtilsEditor::GetTangentFlattenSideForBlendFunction(BlendFunction);
 }
 
 template <TweeningUtilsEditor::EBlendFunction BlendFunction>

@@ -1,6 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "ViewModels/NiagaraScriptViewModel.h"
+
+#include "NiagaraTrace.h"
+#include "ProfilingDebugging/CpuProfilerTrace.h"
 
 #include "Editor.h"
 #include "NiagaraEmitter.h"
@@ -25,6 +29,8 @@ FNiagaraScriptViewModel::FNiagaraScriptViewModel(TAttribute<FText> DisplayName, 
 	, LastCompileStatus(ENiagaraScriptCompileStatus::NCS_Unknown)
 	, bIsForDataProcessingOnly(bInIsForDataProcessingOnly)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(FNiagaraScriptViewModel::FNiagaraScriptViewModel, NiagaraChannel);
+
 	InputCollectionViewModel->GetSelection().OnSelectedObjectsChanged().AddRaw(this, &FNiagaraScriptViewModel::InputViewModelSelectionChanged);
 	InputCollectionViewModel->OnParameterValueChanged().AddRaw(this, &FNiagaraScriptViewModel::InputParameterValueChanged);
 	OutputCollectionViewModel->OnParameterValueChanged().AddRaw(this, &FNiagaraScriptViewModel::OutputParameterValueChanged);
@@ -90,6 +96,8 @@ bool FNiagaraScriptViewModel::IsGraphDirty(FGuid VersionGuid) const
 
 FNiagaraScriptViewModel::~FNiagaraScriptViewModel()
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(FNiagaraScriptViewModel::~FNiagaraScriptViewModel, NiagaraChannel);
+
 	InputCollectionViewModel->GetSelection().OnSelectedObjectsChanged().RemoveAll(this);
 	GraphViewModel->GetNodeSelection()->OnSelectedObjectsChanged().RemoveAll(this);
 
@@ -143,6 +151,8 @@ const TArray<FVersionedNiagaraScriptWeakPtr>& FNiagaraScriptViewModel::GetScript
 
 void FNiagaraScriptViewModel::SetScripts(UNiagaraScriptSource* InScriptSource, TArray<FVersionedNiagaraScript>& InScripts)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(FNiagaraScriptViewModel::SetScripts, NiagaraChannel);
+
 	// Remove the graph changed handler on the child.
 	if (Source.IsValid())
 	{
@@ -241,6 +251,8 @@ void FNiagaraScriptViewModel::SetScripts(UNiagaraScriptSource* InScriptSource, T
 
 void FNiagaraScriptViewModel::SetScripts(FVersionedNiagaraEmitter InEmitter)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(FNiagaraScriptViewModel::SetScripts, NiagaraChannel);
+
 	FVersionedNiagaraEmitterData* EmitterData = InEmitter.GetEmitterData();
 	if (EmitterData == nullptr)
 	{
@@ -264,6 +276,8 @@ void FNiagaraScriptViewModel::SetScripts(FVersionedNiagaraEmitter InEmitter)
 
 void FNiagaraScriptViewModel::SetScript(FVersionedNiagaraScript InScript)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(FNiagaraScriptViewModel::SetScript, NiagaraChannel);
+
 	TArray<FVersionedNiagaraScript> InScripts;
 	UNiagaraScriptSource* InSource = nullptr;
 	if (InScript.Script)
@@ -457,6 +471,8 @@ ENiagaraScriptCompileStatus FNiagaraScriptViewModel::GetLatestCompileStatus(FGui
 
 void FNiagaraScriptViewModel::RefreshNodes()
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(FNiagaraScriptViewModel::RefreshNodes, NiagaraChannel);
+
 	if (GraphViewModel->GetGraph())
 	{
 		TArray<UNiagaraNode*> NiagaraNodes;

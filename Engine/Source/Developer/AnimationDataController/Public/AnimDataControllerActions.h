@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -368,6 +369,7 @@ protected:
 	FAddAtributeAction() {}
 	UE_API virtual TUniquePtr<FChange> ExecuteInternal(IAnimationDataModel* Model, IAnimationDataController* Controller) override;
 	UE_API virtual FString ToStringInternal() const override;
+	UE_API virtual void AddReferencedObjects(FReferenceCollector& Collector) override;
 
 protected:
 	FAnimationAttributeIdentifier AttributeId;
@@ -397,6 +399,7 @@ protected:
 	FAddAtributeKeyAction() {}
 	UE_API virtual TUniquePtr<FChange> ExecuteInternal(IAnimationDataModel* Model, IAnimationDataController* Controller) override;
 	UE_API virtual FString ToStringInternal() const override;
+	UE_API virtual void AddReferencedObjects(FReferenceCollector& Collector) override;
 
 protected:
 	FAnimationAttributeIdentifier AttributeId;
@@ -412,6 +415,7 @@ protected:
 	FSetAtributeKeyAction() {}
 	UE_API virtual TUniquePtr<FChange> ExecuteInternal(IAnimationDataModel* Model, IAnimationDataController* Controller) override;
 	UE_API virtual FString ToStringInternal() const override;
+	UE_API virtual void AddReferencedObjects(FReferenceCollector& Collector) override;
 
 protected:
 	FAnimationAttributeIdentifier AttributeId;
@@ -442,6 +446,7 @@ protected:
 	FSetAtributeKeysAction() {}
 	UE_API virtual TUniquePtr<FChange> ExecuteInternal(IAnimationDataModel* Model, IAnimationDataController* Controller) override;
 	UE_API virtual FString ToStringInternal() const override;
+	UE_API virtual void AddReferencedObjects(FReferenceCollector& Collector) override;
 
 protected:
 	FAnimationAttributeIdentifier AttributeId;

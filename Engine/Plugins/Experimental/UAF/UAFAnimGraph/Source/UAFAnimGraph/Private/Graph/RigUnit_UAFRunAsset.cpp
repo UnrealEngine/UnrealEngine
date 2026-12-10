@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Graph/RigUnit_UAFRunAsset.h"
 
@@ -15,7 +16,6 @@
 #include "Injection/AnimNextModuleInjectionComponent.h"
 #include "Graph/UAFAnimGraphTrace.h"
 #include "Factory/AnimGraphFactory.h"
-#include "UAF/UAFSkeletonUserData.h"
 #include "UAFLogging.h"
 #include "Graph/UAFSystemOutputComponent.h"
 
@@ -34,12 +34,19 @@ FRigUnit_UAFRunAsset_Execute()
 	FDataHandle RefPoseDataHandle = OutputPoseComponent.GetRefPose().ReferencePose;
 	if (!RefPoseDataHandle.IsValid())
 	{
-		UAF_RIGUNIT_LOG(Warning, TEXT("Could not run graph - Ref Pose is invalid. [Asset: %s] [HostGraph: %s]"), 
+		UAF_RIGUNIT_LOG(Warning, TEXT("Could not run graph - Ref Pose is invalid. [Asset: %s] [HostGraph: %s]"),
 			*GetNameSafe(Graph.Asset), *GetNameSafe(Graph.HostGraph));
 		return;
 	}
 
 	const UE::UAF::FReferencePose& RefPose = RefPoseDataHandle.GetRef<UE::UAF::FReferencePose>();
+
+	if (!RefPose.IsValid())
+	{
+		UAF_RIGUNIT_LOG(Warning, TEXT("Could not run graph - Reference Pose is not valid. [Asset: %s] [HostGraph: %s]"),
+			*GetNameSafe(Graph.Asset), *GetNameSafe(Graph.HostGraph));
+		return;
+	}
 
 	const int32 DesiredLOD = RefPose.GetSourceLODLevel();
 	FAnimNextGraphLODPose GraphPose;
@@ -123,20 +130,6 @@ FRigUnit_UAFRunAsset_Execute()
 	UpdateGraph(UpdateGraphContext);
 
 	FEvaluateGraphContext EvaluateGraphContext(HostInstance, RefPose, DesiredLOD);
-
-	if (UseAbstractSkeletonRuntime())
-	{
-    	USkeletalMesh* SkeletalMesh = OutputPoseComponent.GetSkeletalMesh();
-    	check(SkeletalMesh);
-
-		USkeleton* Skeleton = const_cast<USkeleton*>(RefPose.GetSkeletonAsset());
-		check(Skeleton);
-		
-		UUAFSkeletonUserData* UserData = UUAFSkeletonUserData::FromSkeleton(Skeleton);
-		UAbstractSkeletonSetBinding* Binding = UserData != nullptr ? UserData->GetSetBinding() : nullptr;
-
-		EvaluateGraphContext.SetSkeletonSet(Binding, SkeletalMesh, AttributeSet);
-	}
 
 	EvaluateGraph(EvaluateGraphContext, GraphPose);
 

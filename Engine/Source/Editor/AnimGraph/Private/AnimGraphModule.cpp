@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "CoreMinimal.h"
 #include "Textures/SlateIcon.h"
@@ -35,6 +36,7 @@
 #include "PropertyAccessAnimBlueprintBinding.h"
 #include "AnimBlueprintDetails.h"
 #include "AnimSequenceTransformProviderLayerCustomization.h"
+#include "Animation/AnimSequenceTransformProviderData.h"
 
 class FAnimGraphModule : public IModuleInterface
 {
@@ -79,6 +81,7 @@ void FAnimGraphModule::StartupModule()
 	FPropertyEditorModule& PropertyModule = FModuleManager::LoadModuleChecked<FPropertyEditorModule>("PropertyEditor");
 	PropertyModule.RegisterCustomClassLayout(UAnimBlueprint::StaticClass()->GetFName(), FOnGetDetailCustomizationInstance::CreateStatic(&FAnimBlueprintDetails::MakeInstance));
 	PropertyModule.RegisterCustomClassLayout(UAnimGraphNode_PoseDriver::StaticClass()->GetFName(), FOnGetDetailCustomizationInstance::CreateStatic(&FPoseDriverDetails::MakeInstance));
+	PropertyModule.RegisterCustomClassLayout(UAnimSequenceTransformProviderData::StaticClass()->GetFName(), FOnGetDetailCustomizationInstance::CreateStatic(&FAnimSequenceTransformProviderDataCustomization::MakeInstance));
 
 	PropertyModule.RegisterCustomPropertyTypeLayout("AnimBlueprintFunctionPinInfo", FOnGetPropertyTypeCustomizationInstance::CreateStatic(&FAnimBlueprintFunctionPinInfoDetails::MakeInstance));
 	PropertyModule.RegisterCustomPropertyTypeLayout("AnimSequenceTransformProviderLayer", FOnGetPropertyTypeCustomizationInstance::CreateStatic(&FAnimSequenceTransformProviderLayerCustomization::MakeInstance));
@@ -196,7 +199,9 @@ void FAnimGraphModule::ShutdownModule()
 		if (PropertyModule)
 		{
 			PropertyModule->UnregisterCustomClassLayout(UAnimGraphNode_PoseDriver::StaticClass()->GetFName());
+			PropertyModule->UnregisterCustomClassLayout(UAnimSequenceTransformProviderData::StaticClass()->GetFName());
 			PropertyModule->UnregisterCustomPropertyTypeLayout("AnimBlueprintFunctionPinInfo");
+			PropertyModule->UnregisterCustomPropertyTypeLayout("AnimSequenceTransformProviderLayer");
 		}
 
 		FBlueprintEditorModule* BlueprintEditorModule = FModuleManager::GetModulePtr<FBlueprintEditorModule>("Kismet");

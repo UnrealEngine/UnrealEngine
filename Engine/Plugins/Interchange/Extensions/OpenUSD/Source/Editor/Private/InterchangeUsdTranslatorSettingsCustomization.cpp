@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "InterchangeUsdTranslatorSettingsCustomization.h"
 
@@ -15,6 +16,7 @@
 #include "ScopedTransaction.h"
 #include "Styling/AppStyle.h"
 #include "UObject/Object.h"
+#include "UObject/StrongObjectPtr.h"
 #include "Widgets/DeclarativeSyntaxSupport.h"
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Input/SEditableTextBox.h"
@@ -44,8 +46,10 @@ void FInterchangeUsdTranslatorSettingsCustomization::CustomizeDetails(IDetailLay
 		return;
 	}
 
-	CurrentOptions = Cast<UInterchangeUsdTranslatorSettings>(SelectedObject.Get());
-	if (!CurrentOptions)
+	TSharedRef<FCustomizationContext> Context = MakeShared<FCustomizationContext>();
+
+	Context->CurrentOptions = Cast<UInterchangeUsdTranslatorSettings>(SelectedObject.Get());
+	if (!Context->CurrentOptions.IsValid())
 	{
 		return;
 	}
@@ -56,11 +60,7 @@ void FInterchangeUsdTranslatorSettingsCustomization::CustomizeDetails(IDetailLay
 			GET_MEMBER_NAME_CHECKED(UInterchangeUsdTranslatorSettings, CustomHandlerEntries)
 		))
 	{
-		DetailLayoutBuilder.HideProperty(CustomHandlerProperty);
-
-		UInterchangeUsdTranslatorSettings* Settings = CurrentOptions;
-
-		CatBuilder.AddCustomRow(FText::FromString(TEXT("ConfigureHandlersButton")))
+		CatBuilder.AddProperty(CustomHandlerProperty).CustomWidget(/*bShowChildren = */false)
 		.WholeRowContent()
 		[
 			SNew(SBox)
@@ -71,22 +71,30 @@ void FInterchangeUsdTranslatorSettingsCustomization::CustomizeDetails(IDetailLay
 				SNew(SButton)
 				.HAlign(HAlign_Center)
 				.Text(LOCTEXT("EditSchemaHandlerButton", "Configure schema handlers"))
-				.OnClicked_Lambda([Settings, CustomHandlerProperty]()
+				.OnClicked_Lambda([Context, CustomHandlerProperty]()
 				{
-					FScopedTransaction Transaction(LOCTEXT("CustomHandlerTransaction", "Edit Custom Handlers"));
-					CustomHandlerProperty->NotifyPreChange();
-
-					bool bNeedNewTranslation = SInterchangeUsdHandlerOrderWindow::ShowWindow(Settings);
-
-					if (bNeedNewTranslation)
+					if (!CustomHandlerProperty->IsValidHandle())
 					{
-						// These events are important as they're the thing that eventually causes
-						// SInterchangeTranslatorSettingsDialog to trigger OnTranslatorSettingsDialogClosed, and
-						// ultimately cause the code in SInterchangePipelineConfigurationDialog::OnEditTranslatorSettings()
-						// to trigger a new translation of the source file with the new translator (and schema handler)
-						// settings when bTranslatorSettingsChanged is true
-						CustomHandlerProperty->NotifyPostChange(EPropertyChangeType::ValueSet);
-						CustomHandlerProperty->NotifyFinishedChangingProperties();
+						return FReply::Handled();
+					}
+
+					if (TStrongObjectPtr<UInterchangeUsdTranslatorSettings> CurrentOptions = Context->CurrentOptions.Pin())
+					{
+						FScopedTransaction Transaction(LOCTEXT("CustomHandlerTransaction", "Edit Custom Handlers"));
+						CustomHandlerProperty->NotifyPreChange();
+
+						bool bNeedNewTranslation = SInterchangeUsdHandlerOrderWindow::ShowWindow(CurrentOptions.Get());
+
+						if (bNeedNewTranslation)
+						{
+							// These events are important as they're the thing that eventually causes
+							// SInterchangeTranslatorSettingsDialog to trigger OnTranslatorSettingsDialogClosed, and
+							// ultimately cause the code in SInterchangePipelineConfigurationDialog::OnEditTranslatorSettings()
+							// to trigger a new translation of the source file with the new translator (and schema handler)
+							// settings when bTranslatorSettingsChanged is true
+							CustomHandlerProperty->NotifyPostChange(EPropertyChangeType::ValueSet);
+							CustomHandlerProperty->NotifyFinishedChangingProperties();
+						}
 					}
 
 					return FReply::Handled();
@@ -99,10 +107,8 @@ void FInterchangeUsdTranslatorSettingsCustomization::CustomizeDetails(IDetailLay
 			GET_MEMBER_NAME_CHECKED(UInterchangeUsdTranslatorSettings, MaterialPurpose)
 		))
 	{
-		DetailLayoutBuilder.HideProperty(MaterialPurposeProperty);
-
 		// clang-format off
-		CatBuilder.AddCustomRow(FText::FromString(TEXT("MaterialPurposeCustomization")))
+		CatBuilder.AddProperty(MaterialPurposeProperty).CustomWidget(/*bShowChildren = */false)
 		.NameContent()
 		[
 			SNew(STextBlock)
@@ -116,10 +122,11 @@ void FInterchangeUsdTranslatorSettingsCustomization::CustomizeDetails(IDetailLay
 			.VAlign(VAlign_Center)
 			[
 				SNew(SComboBox<TSharedPtr<FString>>)
-				.OptionsSource(&MaterialPurposeComboBoxItems)
-				.OnComboBoxOpening_Lambda([this]()
+				// `Context->MaterialPurposeComboBoxItems` is kept valid by the widget's delegates below capturing `Context`.
+				.OptionsSource(&Context->MaterialPurposeComboBoxItems)
+				.OnComboBoxOpening_Lambda([Context]()
 				{
-					MaterialPurposeComboBoxItems = {
+					Context->MaterialPurposeComboBoxItems = {
 						MakeShared<FString>(UnrealIdentifiers::MaterialAllPurpose),
 						MakeShared<FString>(UnrealIdentifiers::MaterialPreviewPurpose),
 						MakeShared<FString>(UnrealIdentifiers::MaterialFullPurpose)
@@ -128,7 +135,7 @@ void FInterchangeUsdTranslatorSettingsCustomization::CustomizeDetails(IDetailLay
 					// Add additional purposes from project settings
 					if (const UUsdProjectSettings* ProjectSettings = GetDefault<UUsdProjectSettings>())
 					{
-						MaterialPurposeComboBoxItems.Reserve(MaterialPurposeComboBoxItems.Num() + ProjectSettings->AdditionalMaterialPurposes.Num());
+						Context->MaterialPurposeComboBoxItems.Reserve(Context->MaterialPurposeComboBoxItems.Num() + ProjectSettings->AdditionalMaterialPurposes.Num());
 
 						TSet<FString> ExistingEntries = {
 							UnrealIdentifiers::MaterialAllPurpose,
@@ -143,7 +150,7 @@ void FInterchangeUsdTranslatorSettingsCustomization::CustomizeDetails(IDetailLay
 							if (!ExistingEntries.Contains(AdditionalPurposeStr))
 							{
 								ExistingEntries.Add(AdditionalPurposeStr);
-								MaterialPurposeComboBoxItems.AddUnique(MakeShared<FString>(AdditionalPurposeStr));
+								Context->MaterialPurposeComboBoxItems.AddUnique(MakeShared<FString>(AdditionalPurposeStr));
 							}
 						}
 					}
@@ -163,25 +170,28 @@ void FInterchangeUsdTranslatorSettingsCustomization::CustomizeDetails(IDetailLay
 
 					return Widget.ToSharedRef();
 				})
-				.OnSelectionChanged_Lambda([this, MaterialPurposeProperty](TSharedPtr<FString> ChosenOption, ESelectInfo::Type SelectInfo)
+				.OnSelectionChanged_Lambda([Context, MaterialPurposeProperty](TSharedPtr<FString> ChosenOption, ESelectInfo::Type SelectInfo)
 				{
-					if (CurrentOptions && ChosenOption)
+					if (ChosenOption)
 					{
-						FScopedTransaction Transaction(LOCTEXT("MaterialPurposeTransaction", "Edit Material Purpose"));
-						MaterialPurposeProperty->NotifyPreChange();
+						if (TStrongObjectPtr<UInterchangeUsdTranslatorSettings> CurrentOptions = Context->CurrentOptions.Pin())
 						{
-							CurrentOptions->MaterialPurpose = **ChosenOption;
+							FScopedTransaction Transaction(LOCTEXT("MaterialPurposeTransaction", "Edit Material Purpose"));
+							MaterialPurposeProperty->NotifyPreChange();
+							{
+								CurrentOptions->MaterialPurpose = **ChosenOption;
+							}
+							MaterialPurposeProperty->NotifyPostChange(EPropertyChangeType::ValueSet);
+							MaterialPurposeProperty->NotifyFinishedChangingProperties();
 						}
-						MaterialPurposeProperty->NotifyPostChange(EPropertyChangeType::ValueSet);
-						MaterialPurposeProperty->NotifyFinishedChangingProperties();
 					}
 
 				})
 				[
 					SNew(SEditableTextBox)
-					.Text_Lambda([this]() -> FText
+					.Text_Lambda([Context]() -> FText
 					{
-						if (CurrentOptions)
+						if (const UInterchangeUsdTranslatorSettings* CurrentOptions = Context->CurrentOptions.Get())
 						{
 							return FText::FromString(CurrentOptions->MaterialPurpose == *UnrealIdentifiers::MaterialAllPurpose
 								? UnrealIdentifiers::MaterialAllPurposeText
@@ -192,7 +202,7 @@ void FInterchangeUsdTranslatorSettingsCustomization::CustomizeDetails(IDetailLay
 						return FText::GetEmpty();
 					})
 					.Font(FAppStyle::GetFontStyle("PropertyWindow.NormalFont"))
-					.OnTextCommitted_Lambda([this, MaterialPurposeProperty](const FText& NewText, ETextCommit::Type CommitType)
+					.OnTextCommitted_Lambda([Context, MaterialPurposeProperty](const FText& NewText, ETextCommit::Type CommitType)
 					{
 						if (CommitType != ETextCommit::OnEnter)
 						{
@@ -203,7 +213,7 @@ void FInterchangeUsdTranslatorSettingsCustomization::CustomizeDetails(IDetailLay
 						FName NewPurpose = *NewPurposeString;
 
 						bool bIsNew = true;
-						for (const TSharedPtr<FString>& Purpose : MaterialPurposeComboBoxItems)
+						for (const TSharedPtr<FString>& Purpose : Context->MaterialPurposeComboBoxItems)
 						{
 							if (Purpose && *Purpose == NewPurposeString)
 							{
@@ -221,7 +231,7 @@ void FInterchangeUsdTranslatorSettingsCustomization::CustomizeDetails(IDetailLay
 							}
 						}
 
-						if (CurrentOptions)
+						if (TStrongObjectPtr<UInterchangeUsdTranslatorSettings> CurrentOptions = Context->CurrentOptions.Pin())
 						{
 							FScopedTransaction Transaction(LOCTEXT("MaterialPurposeTypeTransaction", "Add and Set Material Purpose"));
 							MaterialPurposeProperty->NotifyPreChange();

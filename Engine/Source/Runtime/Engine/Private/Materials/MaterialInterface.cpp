@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 	MaterialInterface.cpp: UMaterialInterface implementation.
@@ -227,13 +228,6 @@ void UMaterialInterface::Serialize(FArchive& Ar)
 		// Mark whether this material is part of the base game or of a DLC shipped with the base game.
 		// This provides information on whether it is safe to be used as a parent safely in child modules.
 		bIncludedInBaseGame = Ar.GetCookContext()->GetCookingDLC() == UE::Cook::ECookingDLC::No;
-
-		// Make sure we are not cooking materials with the new translator flag enabled as it is still experimental.
-		const UMaterial* Material = GetMaterial_Concurrent();
-		if (Material && Material->IsUsingNewHLSLGenerator())
-		{
-			UE_LOGF(LogMaterial, Display, "Material '%ls' is marked to use the new material translator. Please refrain from submitting materials using the new translator as it is still experimental.", *GetName());
-		}
 	}
 #endif
 
@@ -341,13 +335,23 @@ const TArray<TObjectPtr<UObject>>& UMaterialInterface::GetDefaultTextures() cons
 
 bool UMaterialInterface::IsUsingNewHLSLGenerator() const
 {
-	static const auto CVar = IConsoleManager::Get().FindTConsoleVariableDataBool(TEXT("r.Material.Translator.EnableNew"));
-	if (bEnableRestrictiveMaterialMode || !CVar->GetValueOnAnyThread())
+	if (const UMaterial* BaseMaterial = GetMaterial_Concurrent())
 	{
-		return false;
+		return UE::MaterialInterface::Private::ShouldUseNewTranslator(BaseMaterial->bEnableNewHLSLGeneratorOverridden, BaseMaterial->bEnableNewHLSLGenerator);
 	}
-	const UMaterial* BaseMaterial = GetMaterial_Concurrent();
-	return BaseMaterial ? BaseMaterial->bEnableNewHLSLGenerator : false;
+	return UE::MaterialInterface::Private::ShouldUseNewTranslator(false, false);
+}
+
+EMaterialTranslatorProfile UMaterialInterface::GetTranslatorProfile() const
+{
+	if (const UMaterial* BaseMaterial = GetMaterial_Concurrent())
+	{
+		if (BaseMaterial->bMaterialTranslatorProfileOverridden)
+		{
+			return BaseMaterial->MaterialTranslatorProfile;
+		}
+	}
+	return GetDefaultMaterialTranslatorProfile();
 }
 
 bool UMaterialInterface::IsUsingNewTranslatorPrototype() const
@@ -559,7 +563,7 @@ bool UMaterialInterface::GetStaticSwitchParameterValue(const FHashedMaterialPara
 bool UMaterialInterface::GetStaticComponentMaskParameterValue(const FHashedMaterialParameterInfo& ParameterInfo, bool& R, bool& G, bool& B, bool& A, FGuid& OutExpressionGuid, bool bOveriddenOnly /*= false*/) const
 {
 	FMaterialParameterMetadata Result;
-	if (GetParameterValue(EMaterialParameterType::StaticSwitch, ParameterInfo, Result, MakeParameterValueFlags(bOveriddenOnly)))
+	if (GetParameterValue(EMaterialParameterType::StaticComponentMask, ParameterInfo, Result, MakeParameterValueFlags(bOveriddenOnly)))
 	{
 		OutExpressionGuid = Result.ExpressionGuid;
 		R = Result.Value.Bool[0];
@@ -895,7 +899,7 @@ void UMaterialInterface::SetForceMipLevelsToBeResident( bool OverrideForceMiplev
 void UMaterialInterface::RecacheAllMaterialUniformExpressions(bool bRecreateUniformBuffer)
 {
 	// For each interface, recache its uniform parameters
-	for (TObjectIterator<UMaterialInterface> It(/*AdditionalExclusionFlags = */RF_ClassDefaultObject, /*bIncludeDerivedClasses = */true, /*InInternalExclusionFlags = */EInternalObjectFlags::Garbage); It; ++It)
+	for (TObjectIterator<UMaterialInterface> It(/*AdditionalExclusionFlags = */RF_ClassDefaultObject, /*InInternalExclusionFlags = */EInternalObjectFlags::Garbage); It; ++It)
 	{
 		It->RecacheUniformExpressions(bRecreateUniformBuffer);
 	}
@@ -929,7 +933,7 @@ void UMaterialInterface::SubmitRemainingJobsForWorld(UWorld* World, EMaterialSha
 	}
 
 	// Add UI and PP Materials.
-	for (TObjectIterator<UMaterialInterface> It(/*AdditionalExclusionFlags = */RF_ClassDefaultObject, /*bIncludeDerivedClasses = */true, /*InInternalExclusionFlags = */EInternalObjectFlags::Garbage); It; ++It)
+	for (TObjectIterator<UMaterialInterface> It(/*AdditionalExclusionFlags = */RF_ClassDefaultObject, /*InInternalExclusionFlags = */EInternalObjectFlags::Garbage); It; ++It)
 	{
 		UMaterial* Material = It->GetMaterial();
 		if (Material &&
@@ -941,7 +945,7 @@ void UMaterialInterface::SubmitRemainingJobsForWorld(UWorld* World, EMaterialSha
 	}
 
 	// Add Decal Component Materials.
-	for (TObjectIterator<UDecalComponent> It(/*AdditionalExclusionFlags = */RF_ClassDefaultObject, /*bIncludeDerivedClasses = */true, /*InInternalExclusionFlags = */EInternalObjectFlags::Garbage); It; ++It)
+	for (TObjectIterator<UDecalComponent> It(/*AdditionalExclusionFlags = */RF_ClassDefaultObject, /*InInternalExclusionFlags = */EInternalObjectFlags::Garbage); It; ++It)
 	{
 		if (It)
 		{
@@ -1378,6 +1382,17 @@ bool UMaterialInterface::GetSparseVolumeTextureParameterValue(const FHashedMater
 	return false;
 }
 
+bool UMaterialInterface::GetToonProfileParameterValue(const FHashedMaterialParameterInfo& ParameterInfo, UToonProfile*& OutValue, bool bOveriddenOnly) const
+{
+	FMaterialParameterMetadata Result;
+	if (GetParameterValue(EMaterialParameterType::ToonProfile, ParameterInfo, Result, MakeParameterValueFlags(bOveriddenOnly)))
+	{
+		OutValue = Result.Value.ToonProfile;
+		return true;
+	}
+	return false;
+}
+
 #if WITH_EDITOR
 bool UMaterialInterface::GetTextureParameterChannelNames(const FHashedMaterialParameterInfo& ParameterInfo, FParameterChannelNames& OutValue) const
 {
@@ -1497,6 +1512,17 @@ bool UMaterialInterface::GetSparseVolumeTextureParameterDefaultValue(const FHash
 	return false;
 }
 
+bool UMaterialInterface::GetToonProfileParameterDefaultValue(const FHashedMaterialParameterInfo& ParameterInfo, class UToonProfile*& OutValue) const
+{
+	FMaterialParameterMetadata Result;
+	if (GetParameterDefaultValue(EMaterialParameterType::ToonProfile, ParameterInfo, Result))
+	{
+		OutValue = Result.Value.ToonProfile;
+		return true;
+	}
+	return false;
+}
+
 bool UMaterialInterface::GetFontParameterDefaultValue(const FHashedMaterialParameterInfo& ParameterInfo, class UFont*& OutFontValue, int32& OutFontPage) const
 {
 	FMaterialParameterMetadata Result;
@@ -1590,6 +1616,11 @@ void UMaterialInterface::GetAllRuntimeVirtualTextureParameterInfo(TArray<FMateri
 void UMaterialInterface::GetAllSparseVolumeTextureParameterInfo(TArray<FMaterialParameterInfo>& OutParameterInfo, TArray<FGuid>& OutParameterIds) const
 {
 	GetAllParameterInfoOfType(EMaterialParameterType::SparseVolumeTexture, OutParameterInfo, OutParameterIds);
+}
+
+void UMaterialInterface::GetAllToonProfileParameterInfo(TArray<FMaterialParameterInfo>& OutParameterInfo, TArray<FGuid>& OutParameterIds) const
+{
+	GetAllParameterInfoOfType(EMaterialParameterType::ToonProfile, OutParameterInfo, OutParameterIds);
 }
 
 void UMaterialInterface::GetAllFontParameterInfo(TArray<FMaterialParameterInfo>& OutParameterInfo, TArray<FGuid>& OutParameterIds) const
@@ -1905,6 +1936,11 @@ UToonProfile* UMaterialInterface::GetToonProfile_Internal(uint32 Index) const
 	return nullptr;
 }
 
+const FDefaultToonProfileEntry* UMaterialInterface::GetToonProfileEntry_Internal(uint32 Index) const
+{
+	return nullptr;
+}
+
 UToonProfile* UMaterialInterface::GetToonProfileOverride_Internal() const
 {
 	return nullptr;
@@ -2179,43 +2215,38 @@ void UMaterialInterface::UpdateMaterialRenderProxy(FMaterialRenderProxy& Proxy)
 			{
 				UToonProfile* Profile = nullptr;
 				FToonProfileStruct Settings;
+				FName ParameterName;
 				FGuid Guid;
 			};
 			TArray<FEntry> Entries;
 			for (int32 It = 0, Count = NumToonProfile_Internal(); It < Count; ++It)
 			{
 				FEntry& Entry = Entries.AddDefaulted_GetRef();
-				Entry.Profile = GetToonProfile_Internal(It);
-				if (Entry.Profile)
+				const FDefaultToonProfileEntry* ToonProfileEntry = GetToonProfileEntry_Internal(It); // This is where Material and MaterialInstance parameter override are abstracted.
+				if (ToonProfileEntry && ToonProfileEntry->ToonProfile)
 				{
-					Entry.Settings = Entry.Profile->Settings;
-					Entry.Guid = Entry.Profile->Guid;
+					Entry.Profile = ToonProfileEntry->ToonProfile;
+					Entry.Settings = ToonProfileEntry->ToonProfile->Settings;
+					Entry.Guid = ToonProfileEntry->ToonProfile->Guid;
+					Entry.ParameterName = ToonProfileEntry->ParameterName;
 				}
 			}
 
-			UToonProfile* ToonProfileOverride = GetToonProfileOverride_Internal();
-			if (Entries.Num() > 0 || ToonProfileOverride)
+			if (Entries.Num() > 0)
 			{
 				ENQUEUE_RENDER_COMMAND(UpdateMaterialRenderProxyToon)(
-					[InProxy, Entries, ToonProfileOverride](FRHICommandListImmediate& RHICmdList)
+					[InProxy, Entries](FRHICommandListImmediate& RHICmdList)
 					{
+						InProxy->ClearToonProfileRT(); // Clear to not add duplicates when updating from the editor.
 						for (const FEntry& Entry : Entries)
 						{
 							if (Entry.Profile)
 							{
-								const uint32 AllocationId = ToonProfile::AddOrUpdateProfile(Entry.Profile, Entry.Guid, Entry.Settings);
+								const uint32 AllocationId = ToonProfile::AddOrUpdateProfile(Entry.Profile, Entry.Guid, Entry.Settings); 
 								check(AllocationId >= 0 && AllocationId < MAX_TOON_PROFILE_COUNT);
 							}
-							InProxy->AddToonProfileRT(Entry.Profile);
+							InProxy->AddToonProfileRT(Entry.Profile, Entry.ParameterName);
 						}
-
-						if (ToonProfileOverride)
-						{
-							ToonProfile::AddOrUpdateProfile(ToonProfileOverride, ToonProfileOverride->Guid, ToonProfileOverride->Settings);
-						}
-
-						// Set the Toon profile override using the default ToonProfile pointer.
-						InProxy->SetToonProfileOverrideRT(ToonProfileOverride);
 					});
 			}
 		}
@@ -2621,11 +2652,6 @@ void UMaterialInterface::EnsureIsComplete()
 void UMaterialInterface::FilterOutPlatformShadingModels(const EShaderPlatform InPlatform, FMaterialShadingModelField& ShadingModels)
 {
 	const FStaticShaderPlatform Platform(InPlatform);
-	if (ShadingModels.CountShadingModels() > 1 && !AllowPerPixelShadingModels(Platform))
-	{
-		ShadingModels = FMaterialShadingModelField(MSM_DefaultLit);
-	}
-
 	uint32 ShadingModelsMask = GetPlatformShadingModelsMask(Platform);
 	if (ShadingModelsMask != 0xFFFFFFFF)
 	{
@@ -2635,6 +2661,11 @@ void UMaterialInterface::FilterOutPlatformShadingModels(const EShaderPlatform In
 		{
 			ShadingModels = FMaterialShadingModelField(MSM_DefaultLit);
 		}
+	}
+
+	if (ShadingModels.CountShadingModels() > 1 && !AllowPerPixelShadingModels(Platform))
+	{
+		ShadingModels = ShadingModels.GetFirstShadingModel();
 	}
 }
 
@@ -2969,6 +3000,7 @@ FString UMaterialInterface::GetUsageName(EMaterialUsage Usage)
 	case MATUSAGE_Nanite: UsageName = TEXT("Nanite"); break;
 	case MATUSAGE_Voxels: UsageName = TEXT("Voxels"); break;
 	case MATUSAGE_Curves: UsageName = TEXT("Curves"); break;
+	case MATUSAGE_NaniteAssemblies: UsageName = TEXT("NaniteAssemblies"); break;
 	case MATUSAGE_VolumetricCloud: UsageName = TEXT("VolumetricCloud"); break;
 	case MATUSAGE_HeterogeneousVolumes: UsageName = TEXT("HeterogeneousVolumes"); break;
 	case MATUSAGE_StaticMesh: UsageName = TEXT("StaticMesh"); break;
@@ -3056,6 +3088,9 @@ bool UMaterialInterface::NeedsSetMaterialUsage_Concurrent(bool& bOutHasUsage, EM
 	const EMaterialDomain MaterialDomain = BaseMaterial->MaterialDomain;
 	if (MaterialDomain != MD_Surface && MaterialDomain != MD_DeferredDecal && MaterialDomain != MD_Volume && MaterialDomain != MD_UI)
 	{
+		// Usage flags are never set automatically for other domains, but they can still be applied onto meshes (eg Light Function
+		// and Post Process materials in the material editor preview and thumbnails), so report the flags the material already has.
+		bOutHasUsage = GetUsageByFlag(Usage);
 		return false;
 	}
 

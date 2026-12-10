@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 #pragma once
 
 #include "Chaos/Core.h"
@@ -43,7 +44,7 @@ namespace Chaos
 
 			// A unique index for this object in the hierarchy. E.g., if the same FImplicitObject is referenced 
 			// multiple times in the hierarchy in a union of transformed objects, each will have a different ObjectIndex.
-			// This is the ObjectIndex assigned when visiting the hierarchy via FImplicitObject::VisitHierachy and other 
+			// This is the ObjectIndex assigned when visiting the hierarchy via FImplicitObject::VisitHierarchy and other 
 			// visit methods and can be used to index arrays initialized via those visitors.
 			// @todo(chaos): rename to GetObjectId()
 			int32 GetObjectIndex() const { return ObjectIndex; }
@@ -117,7 +118,7 @@ namespace Chaos
 				TArray<FImplicitBVHObject>& LeafObjects, const int32 LeafObjectIndex);
 
 			// Create a BVH around a set of ImplicitObjects. Usually these are the immediate child elements of an FImplcitObjectUnion
-			// TryMake will then recurse into the geometry hierachy and add all descendents to the BVH. Will return null if the 
+			// TryMake will then recurse into the geometry hierarchy and add all descendents to the BVH. Will return null if the 
 			// number of descendents is less that MinObjects.
 			static TUniquePtr<FImplicitBVH> TryMake(const TArrayView<const Chaos::FImplicitObjectPtr>& InRootObjects, const int32 MinObjects, const int32 InMaxBVHDepth);
 			
@@ -203,10 +204,29 @@ namespace Chaos
 				return IsOverlappingBoundsStack(FAABB3f(LocalBounds));
 			}
 
+			// bCacheTransformedBoundsB: transform each node of BVHB into A space at most once per
+			// call instead of once per node pair visited. The traversal, the values and the visited pairs are unchanged.
+			// OutMinMargin (the Generic midphase's bounds-test memo): when not null, lowered to the margin of every node-pair bounds test the
+			// traversal runs (the largest per-axis gap of a rejected pair, the smallest per-axis overlap of an accepted one).
 			template<typename TVisitor>
-			static void VisitOverlappingLeafNodes(const FImplicitBVH& BVHA, const FImplicitBVH& BVHB, const FRigidTransform3& TransformBToA, const TVisitor& LeafPairVisitor)
+			static void VisitOverlappingLeafNodes(const FImplicitBVH& BVHA, const FImplicitBVH& BVHB, const FRigidTransform3& TransformBToA, const TVisitor& LeafPairVisitor, const bool bCacheTransformedBoundsB = false, FReal* OutMinMargin = nullptr)
 			{
-				VisitOverlappingLeafNodesStack(BVHA, BVHB, TransformBToA, LeafPairVisitor);
+				VisitOverlappingLeafNodesStack(BVHA, BVHB, TransformBToA, LeafPairVisitor, bCacheTransformedBoundsB, OutMinMargin);
+			}
+
+			// bounds-test memo: the margin of TAABB::Intersects(A, B) (positive gap when it rejects, the non-negative
+			// smallest overlap when it accepts), the distance either box must move before the verdict can change.
+			template<typename T>
+			static T BoundsTestMargin(const TAABB<T, 3>& A, const TAABB<T, 3>& B)
+			{
+				T Gap = TNumericLimits<T>::Lowest();
+				T Overlap = TNumericLimits<T>::Max();
+				for (int32 Axis = 0; Axis < 3; ++Axis)
+				{
+					Gap = FMath::Max3(Gap, A.Min()[Axis] - B.Max()[Axis], B.Min()[Axis] - A.Max()[Axis]);
+					Overlap = FMath::Min(Overlap, FMath::Min(A.Max()[Axis], B.Max()[Axis]) - FMath::Max(A.Min()[Axis], B.Min()[Axis]));
+				}
+				return (Gap > T(0)) ? Gap : Overlap;
 			}
 
 			int32 GetNumNodes() const
@@ -319,7 +339,7 @@ namespace Chaos
 			}
 
 			template<typename TVisitor>
-			static void VisitOverlappingLeafNodesStack(const FImplicitBVH& BVHA, const FImplicitBVH& BVHB, const FRigidTransform3& TransformBToA, const TVisitor& LeafPairVisitor)
+			static void VisitOverlappingLeafNodesStack(const FImplicitBVH& BVHA, const FImplicitBVH& BVHB, const FRigidTransform3& TransformBToA, const TVisitor& LeafPairVisitor, const bool bCacheTransformedBoundsB = false, FReal* OutMinMargin = nullptr)
 			{
 				if (BVHA.Nodes.IsEmpty() || BVHB.Nodes.IsEmpty())
 				{
@@ -332,6 +352,17 @@ namespace Chaos
 				const int32 NodeStackMax = BVHA.GetDepth() + BVHB.GetDepth();
 				NodePairStack.Reserve(NodeStackMax);
 
+				// Generic midphase bounds cache: BVHB's node bounds in A space, one TransformedAABB per node and call. A node
+				// of B is paired with every node of A that the descent visits, so without the cache the same transform
+				// is recomputed for each of those pairs. Same inputs, same function: the values are bit-identical.
+				TArray<FAABB3f, TMemStackAllocator<>> CachedBoundsBInA;
+				TArray<bool, TMemStackAllocator<>> bCachedBoundsBInA;
+				if (bCacheTransformedBoundsB)
+				{
+					CachedBoundsBInA.SetNumUninitialized(BVHB.Nodes.Num());
+					bCachedBoundsBInA.SetNumZeroed(BVHB.Nodes.Num());
+				}
+
 				int32 NodeIndexA = 0;
 				int32 NodeIndexB = 0;
 
@@ -341,8 +372,25 @@ namespace Chaos
 					const FImplicitBVHNode& NodeB = BVHB.Nodes[NodeIndexB];
 
 					const FAABB3f& BoundsA = NodeA.Bounds;
-					FAABB3f BoundsBInA = NodeB.Bounds.TransformedAABB(TransformBToA);
+					FAABB3f BoundsBInA;
+					if (bCacheTransformedBoundsB)
+					{
+						if (!bCachedBoundsBInA[NodeIndexB])
+						{
+							CachedBoundsBInA[NodeIndexB] = NodeB.Bounds.TransformedAABB(TransformBToA);
+							bCachedBoundsBInA[NodeIndexB] = true;
+						}
+						BoundsBInA = CachedBoundsBInA[NodeIndexB];
+					}
+					else
+					{
+						BoundsBInA = NodeB.Bounds.TransformedAABB(TransformBToA);
+					}
 
+					if (OutMinMargin != nullptr)
+					{
+						*OutMinMargin = FMath::Min(*OutMinMargin, FReal(BoundsTestMargin(BoundsA, BoundsBInA)));
+					}
 					if (BoundsA.Intersects(BoundsBInA))
 					{
 						if (NodeA.IsLeaf() && NodeB.IsLeaf())

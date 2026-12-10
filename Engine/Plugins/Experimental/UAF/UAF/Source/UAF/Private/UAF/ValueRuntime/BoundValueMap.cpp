@@ -1,20 +1,18 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "UAF/ValueRuntime/BoundValueMap.h"
 
 namespace UE::UAF
 {
-	FBoundValueMap::FBoundValueMap() = default;
-
 	FBoundValueMap::FBoundValueMap(const FConstructArgs& Args, int32 InAllocatedSize)
-		: TypedSet(Args.TypedSet)
+		: TypedSet(&Args.TypedSet)
 		, ValueTypeStruct(Args.ValueType)
 		, AllocatedSize(InAllocatedSize)
 		, NumValues(0)
 		, ValuesPtr(nullptr)
 		, ReallocFun(Args.ReallocFun)
 	{
-		check(Args.TypedSet.IsValid());
 		check(Args.ReallocFun != nullptr);
 	}
 
@@ -33,24 +31,24 @@ namespace UE::UAF
 		return NumValues;
 	}
 
-	const FAttributeTypedSetPtr& FBoundValueMap::GetTypedSet() const
+	const FTypedSetSchema& FBoundValueMap::GetTypedSet() const
 	{
-		return TypedSet;
+		return *TypedSet;
 	}
 
-	UScriptStruct* FBoundValueMap::GetAttributeType() const
+	const UScriptStruct* FBoundValueMap::GetAttributeType() const
 	{
-		return TypedSet ? TypedSet->GetType() : nullptr;
+		return TypedSet->GetType();
 	}
 
-	UScriptStruct* FBoundValueMap::GetValueType() const
+	const UScriptStruct* FBoundValueMap::GetValueType() const
 	{
 		return ValueTypeStruct;
 	}
 
 	FAttributeMappingKey FBoundValueMap::GetMappingKey() const
 	{
-		return TypedSet ? FAttributeMappingKey(TypedSet->GetType(), ValueTypeStruct) : FAttributeMappingKey();
+		return FAttributeMappingKey(TypedSet->GetType(), ValueTypeStruct);
 	}
 
 	int32 FBoundValueMap::GetAllocatedSize() const

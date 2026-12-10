@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 	PostProcessTonemap.cpp: Post processing tone mapping implementation.
@@ -23,6 +24,7 @@
 #include "DataDrivenShaderPlatformInfo.h"
 #include "CommonRenderResources.h"
 #include "SceneViewState.h"
+#include "RenderUtils.h"
 
 bool SupportsFilmGrain(EShaderPlatform Platform)
 {
@@ -151,11 +153,13 @@ FCommonDomain BuildCommonPermutationDomain(const FViewInfo& View, bool bGammaOnl
 	}
 
 	const FPostProcessSettings& Settings = View.FinalPostProcessSettings;
-	PermutationVector.Set<FTonemapperFilmGrainDim>(View.FinalPostProcessSettings.FilmGrainIntensity > 0.0f && View.FilmGrainTexture != nullptr);
-	PermutationVector.Set<FTonemapperSharpenDim>(GetSharpenSetting(Settings) > 0.0f);
+	// The reduced web shader set (ShouldCompileDesktopPermutation): no film grain, sharpening or advanced or texture vignette
+	const bool bWebReduced = IsWebReducedGlobalShaderPlatform(View.GetShaderPlatform());
+	PermutationVector.Set<FTonemapperFilmGrainDim>(!bWebReduced && View.FinalPostProcessSettings.FilmGrainIntensity > 0.0f && View.FilmGrainTexture != nullptr);
+	PermutationVector.Set<FTonemapperSharpenDim>(!bWebReduced && GetSharpenSetting(Settings) > 0.0f);
 	PermutationVector.Set<FTonemapperMsaaDim>(bMetalMSAAHDRDecode);
-	PermutationVector.Set<FTonemapperAdvancedVignetteDim>(View.FinalPostProcessSettings.VignetteType != EVignetteType::CosineFourthLaw);
-	PermutationVector.Set<FTonemapperVignetteTextureDim>(View.FinalPostProcessSettings.VignetteType == EVignetteType::Texture);
+	PermutationVector.Set<FTonemapperAdvancedVignetteDim>(!bWebReduced && View.FinalPostProcessSettings.VignetteType != EVignetteType::CosineFourthLaw);
+	PermutationVector.Set<FTonemapperVignetteTextureDim>(!bWebReduced && View.FinalPostProcessSettings.VignetteType == EVignetteType::Texture);
 
 	if (bLocalExposure)
 	{
@@ -229,6 +233,18 @@ bool ShouldCompileDesktopPermutation(const FGlobalShaderPermutationParameters& P
 	if (!ShouldCompileCommonPermutation(Parameters, CommonPermutationVector))
 	{
 		return false;
+	}
+
+	// The reduced web shader set (r.Shaders.WebReducedGlobalShaders): no luminance output, colour fringe, sharpening, film grain or
+	// advanced or texture vignette (BuildCommonPermutationDomain, AddTonemapPass)
+	if (IsWebReducedGlobalShaderPlatform(Parameters.Platform))
+	{
+		if (PermutationVector.Get<FTonemapperOutputLuminance>() || PermutationVector.Get<FTonemapperColorFringeDim>()
+			|| CommonPermutationVector.Get<FTonemapperSharpenDim>() || CommonPermutationVector.Get<FTonemapperFilmGrainDim>()
+			|| CommonPermutationVector.Get<FTonemapperAdvancedVignetteDim>() || CommonPermutationVector.Get<FTonemapperVignetteTextureDim>())
+		{
+			return false;
+		}
 	}
 
 	if (CommonPermutationVector.Get<FTonemapperGammaOnlyDim>())
@@ -1023,12 +1039,14 @@ FScreenPassTexture AddTonemapPass(FRDGBuilder& GraphBuilder, const FViewInfo& Vi
 		TonemapperPermutation::FCommonDomain CommonDomain = TonemapperPermutation::BuildCommonPermutationDomain(View, Inputs.bGammaOnly, bLocalExposureEnabled, Inputs.bMetalMSAAHDRDecode);
 		DesktopPermutationVector.Set<TonemapperPermutation::FCommonDomain>(CommonDomain);
 
+		// The reduced web shader set (TonemapperPermutation::ShouldCompileDesktopPermutation)
+		const bool bWebReduced = IsWebReducedGlobalShaderPlatform(View.GetShaderPlatform());
 		if (!CommonDomain.Get<TonemapperPermutation::FTonemapperGammaOnlyDim>())
 		{
-			DesktopPermutationVector.Set<TonemapperPermutation::FTonemapperColorFringeDim>(PostProcessSettings.SceneFringeIntensity > 0.01f);
+			DesktopPermutationVector.Set<TonemapperPermutation::FTonemapperColorFringeDim>(!bWebReduced && PostProcessSettings.SceneFringeIntensity > 0.01f);
 		}
 
-		DesktopPermutationVector.Set<TonemapperPermutation::FTonemapperOutputLuminance>(!View.UsesMobileMultiViewShaders() && GVRSImageManager.IsVRSEnabledForFrame() && FVariableRateShadingImageManager::IsVRSCompatibleWithView(View));
+		DesktopPermutationVector.Set<TonemapperPermutation::FTonemapperOutputLuminance>(!bWebReduced && !View.UsesMobileMultiViewShaders() && GVRSImageManager.IsVRSEnabledForFrame() && FVariableRateShadingImageManager::IsVRSCompatibleWithView(View));
 
 		const bool bOutputDeviceSRGB = (CommonParameters.OutputDevice.OutputDevice == (uint32)EDisplayOutputFormat::SDR_sRGB);
 		DesktopPermutationVector.Set<TonemapperPermutation::FTonemapperOutputDeviceSRGB>(bOutputDeviceSRGB);

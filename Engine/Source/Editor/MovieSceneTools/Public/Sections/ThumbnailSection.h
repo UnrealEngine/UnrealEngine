@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -68,8 +69,7 @@ public:
 
 public:
 
-	//~ ISequencerSection interface
-
+	//~ Begin ISequencerSection
 	UE_API virtual void BuildSectionContextMenu(FMenuBuilder& MenuBuilder, const FGuid& ObjectBinding) override;
 	UE_API virtual void BuildSectionSidebarMenu(FMenuBuilder& MenuBuilder, const FGuid& ObjectBinding) override;
 	UE_API virtual TSharedRef<SWidget> GenerateSectionWidget() override;
@@ -79,6 +79,9 @@ public:
 	UE_API virtual FText GetSectionTitle() const override;
 	UE_API virtual int32 OnPaintSection( FSequencerSectionPainter& InPainter ) const override;
 	UE_API virtual void Tick( const FGeometry& AllottedGeometry, const FGeometry& ParentGeometry, const double InCurrentTime, const float InDeltaTime ) override;
+	UE_API virtual bool HasThumbnails() const override;
+	UE_API virtual void RefreshThumbnails() override;
+	//~ End ISequencerSection
 
 protected:
 

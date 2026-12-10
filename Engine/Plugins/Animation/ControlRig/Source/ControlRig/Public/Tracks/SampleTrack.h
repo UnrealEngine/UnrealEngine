@@ -1,10 +1,13 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
 #include "SampleTrackBase.h"
 #include "Math/UnrealMath.h"
 #include "Math/UnrealMathUtility.h"
+
+#include <type_traits>
 
 namespace UE::ControlRig::Internal
 {
@@ -328,7 +331,7 @@ public:
 	
 	static bool IsArrayValue()
 	{
-		return TIsArray<T>::Value;
+		return std::is_array_v<T>;
 	}
 
 	/**

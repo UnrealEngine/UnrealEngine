@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 using System.Text.Json;
 using EpicGames.Core;
@@ -9,6 +10,7 @@ using EpicGames.Horde.Jobs.TestData;
 using EpicGames.Horde.Streams;
 using EpicGames.Horde.Users;
 using HordeServer.Auditing;
+using HordeServer.RoboMerge;
 using HordeServer.Streams;
 using HordeServer.Users;
 using HordeServer.Utilities;
@@ -40,6 +42,8 @@ namespace HordeServer.Jobs.TestData
 		private readonly ITestDataCollection _testDataCollection;
 
 		private readonly IUserCollection _userCollection;
+		private readonly IMergeGraphService _mergeGraphService;
+		private readonly ILogger<TestDataController> _logger;
 
 		readonly TestDataService _testDataService;
 
@@ -48,13 +52,15 @@ namespace HordeServer.Jobs.TestData
 		/// <summary>
 		/// Constructor
 		/// </summary>
-		public TestDataController(TestDataService testDataService, JobService jobService, ITestDataCollection testDataCollection, IOptionsSnapshot<BuildConfig> buildConfig, IUserCollection userCollection)
+		public TestDataController(TestDataService testDataService, JobService jobService, ITestDataCollection testDataCollection, ILogger<TestDataController> logger, IMergeGraphService mergeGraphService, IOptionsSnapshot<BuildConfig> buildConfig, IUserCollection userCollection)
 		{
 			_jobService = jobService;
 			_testDataCollection = testDataCollection;
 			_testDataService = testDataService;
 			_buildConfig = buildConfig;
 			_userCollection = userCollection;
+			_mergeGraphService = mergeGraphService;
+			_logger = logger;
 		}
 
 		/// <summary>
@@ -384,7 +390,7 @@ namespace HordeServer.Jobs.TestData
 				return NotFound();
 			}
 
-			string dataJson = JsonSerializer.Serialize(request.Data); 
+			string dataJson = JsonSerializer.Serialize(request.Data);
 			BsonDocument dataBson = BsonSerializer.Deserialize<BsonDocument>(dataJson);
 			IReadOnlyList<ITestData> testData = await _testDataCollection.AddAsync(job, jobStep, new (string key, BsonDocument value)[] { (request.Key, dataBson) });
 			return new CreateTestDataResponse(testData[0].Id.ToString());
@@ -620,7 +626,7 @@ namespace HordeServer.Jobs.TestData
 						Key = test.Key,
 						Team = test.Team,
 						Harness = test.Harness,
-						Profile =  test.Profile
+						Profile = test.Profile
 						// we purposefully skip Intent has it is not going to be a search-able field for now
 					}).ToList(),
 					TestMetadata = filteredMetadata.Select(meta => new GetTestMetadataResponse
@@ -631,7 +637,7 @@ namespace HordeServer.Jobs.TestData
 					TestTags = filteredTags.Select(tag => new GetTestTagResponse
 					{
 						Id = tag.Id.ToString(),
-						Name = new (tag.Name)
+						Name = new(tag.Name)
 					}).ToList()
 				});
 			}
@@ -762,7 +768,7 @@ namespace HordeServer.Jobs.TestData
 
 			List<GetTestPhaseResponse> response = new List<GetTestPhaseResponse>();
 
-			foreach(ITestNameRef test in testNameRefs)
+			foreach (ITestNameRef test in testNameRefs)
 			{
 				response.Add(new GetTestPhaseResponse
 				{
@@ -771,11 +777,11 @@ namespace HordeServer.Jobs.TestData
 					TestName = test.Name.ToString(),
 					Phases = phaseValues.Where(p => p.TestNameRef == test.Id)
 						.Select(p => new GetPhaseResponse
-							{
-								Id = p.Id.ToString(),
-								Key = p.Key,
-								Name = p.Name
-							}).ToList()
+						{
+							Id = p.Id.ToString(),
+							Key = p.Key,
+							Name = p.Name
+						}).ToList()
 				});
 			}
 
@@ -853,7 +859,7 @@ namespace HordeServer.Jobs.TestData
 						{
 							Key = e.Key,
 							Phases = e.Phases.ToList()
-						} ).ToList()
+						}).ToList()
 				});
 			}
 
@@ -960,7 +966,7 @@ namespace HordeServer.Jobs.TestData
 				.ToDictionary(n => n.Stream.ToString(), n => n.Workflow.ToString());
 			if (notificationsHiddenFromUser is not null && notificationsHiddenFromUser.Count > 0)
 			{
-				request.Notifications = request.Notifications is null? notificationsHiddenFromUser : request.Notifications.Concat(notificationsHiddenFromUser).ToLookup(n => n.Key, n => n.Value).ToDictionary(n => n.Key, n => n.Last());
+				request.Notifications = request.Notifications is null ? notificationsHiddenFromUser : request.Notifications.Concat(notificationsHiddenFromUser).ToLookup(n => n.Key, n => n.Value).ToDictionary(n => n.Key, n => n.Last());
 			}
 
 			// add audit entry
@@ -1177,11 +1183,418 @@ namespace HordeServer.Jobs.TestData
 				IsHealthy = report.IsHealthy,
 				State = report.State,
 				SuccessRate = report.SuccessRate,
-				FailureRate	= report.FailureRate,
+				FailureRate = report.FailureRate,
 				CatastrophicFailureRate = report.CatastrophicFailureRate,
 				RedundantErrorRate = report.RedundantErrorRate,
 				NotificationLastDate = report.NotificationLastDateUtc
 			}).ToList();
+		}
+
+		/// <summary>
+		/// Get test issues
+		/// </summary>
+		/// <param name="minCreateTime"></param>
+		/// <param name="testIds"></param>
+		/// <param name="phaseIds"></param>
+		/// <param name="errorFingerprints"></param>
+		/// <param name="cancellationToken">Cancellation token for the operation</param>
+		/// <returns></returns>
+		[HttpGet]
+		[Route("/api/v3/testdata/issues")]
+		[ProducesResponseType(typeof(List<GetTestIssuesResponse>), 200)]
+		public async Task<ActionResult<List<GetTestIssuesResponse>>> GetTestIssuesAsync(
+			[FromQuery] DateTimeOffset minCreateTime,
+			[FromQuery(Name = "Tid")] string[]? testIds = null,
+			[FromQuery(Name = "Pid")] string[]? phaseIds = null,
+			[FromQuery(Name = "Efp")] string[]? errorFingerprints = null,
+			CancellationToken cancellationToken = default)
+		{
+			TestId[]? cleanTestIds = testIds?.Where(x => TestId.TryParse(x, out _)).Select(x => TestId.Parse(x)).ToHashSet().ToArray();
+			TestPhaseId[]? cleanPhaseIds = phaseIds?.Where(x => TestPhaseId.TryParse(x, out _)).Select(x => TestPhaseId.Parse(x)).ToHashSet().ToArray();
+
+			if ((cleanTestIds is null || cleanTestIds.Length == 0) && (cleanPhaseIds is null || cleanPhaseIds.Length == 0) && (errorFingerprints is null || errorFingerprints.Length == 0))
+			{
+				return BadRequest("Test Ids, phase Ids or error fingerprints must be specified");
+			}
+
+			IReadOnlyList<ITestIssue> issues = await _testDataService.FindTestIssuesAsync(minCreateTime.UtcDateTime, cleanTestIds, cleanPhaseIds, errorFingerprints, cancellationToken);
+
+			return issues.Select(i => GetNewTestIssueResponse(i)).ToList();
+		}
+
+		private static GetTestIssuesResponse GetNewTestIssueResponse(ITestIssue issue)
+		{
+			return new GetTestIssuesResponse()
+			{
+				Id = issue.Id.ToString(),
+				ErrorFingerprints = issue.ErrorFingerprints.ToArray(),
+				Summary = issue.Summary,
+				Notes = issue.Notes,
+				JobIssueIds = issue.JobIssueIds?.ToArray(),
+				StartDate = issue.StartUtc,
+				ExternalIssueKey = issue.ExternalIssueKey,
+				Phases = issue.Phases.Select(p => new IssuePhaseOccurenceEntry()
+				{
+					TestId = p.TestId.ToString(),
+					PhaseId = p.PhaseId.ToString(),
+				}).ToList()
+			};
+		}
+
+		/// <summary>
+		/// Link information to a test issue
+		/// </summary>
+		/// <param name="request"></param>
+		/// <param name="issueId"></param>
+		/// <param name="cancellationToken">Cancellation token for the operation</param>
+		/// <returns></returns>
+		[HttpPatch]
+		[Route("/api/v3/testdata/issue/link")]
+		[ProducesResponseType(typeof(PatchTestIssueResponse), 200)]
+		public async Task<ActionResult<PatchTestIssueResponse>> LinkTestIssuePhaseAsync([FromBody] PatchTestIssueRequest request, [FromQuery(Name = "Iid")] string? issueId = null, CancellationToken cancellationToken = default)
+		{
+			if (request is null)
+			{
+				return BadRequest("Missing request");
+			}
+
+			bool bUpdateOptional = request.Notes is not null || request.Summary is not null || request.ExternalIssueKey is not null || request.JobIssueIds is not null;
+			ITestIssue? issue;
+			if (String.IsNullOrEmpty(issueId))
+			{
+				if (request.ErrorFingerprints is null || request.ErrorFingerprints.Length == 0)
+				{
+					return BadRequest("Missing Error fingerprints or issue id");
+				}
+
+				issue = await _testDataService.AddTestIssueAsync(request.ErrorFingerprints, cancellationToken);
+				_testDataService.GetTestIssueLogger(issue.Id).LogInformation("Issue error fingerprints acknowledged by user: {User} with: {ErrorFingerprints}", User.GetUser(), String.Join(", ", request.ErrorFingerprints));
+				if (!bUpdateOptional && request.Phases is null)
+				{
+					return new PatchTestIssueResponse() { IssueId = issue.Id.ToString() };
+				}
+			}
+			else
+			{
+				TestIssueId parsedIssueId;
+				if (!TestIssueId.TryParse(issueId, out parsedIssueId))
+				{
+					return BadRequest("Bad issue id");
+				}
+
+				issue = await _testDataService.FindTestIssueAsync(parsedIssueId, cancellationToken);
+				bUpdateOptional = bUpdateOptional || request.ErrorFingerprints is not null;
+			}
+
+			if (issue is null)
+			{
+				return NotFound("Test issue not found");
+			}
+
+			IAuditLogChannel<TestIssueId> logger = _testDataService.GetTestIssueLogger(issue.Id);
+
+			// Add optional info
+			if (bUpdateOptional)
+			{
+				TestIssueOptionalData data = new TestIssueOptionalData();
+				HashSet<string> fingerprints = issue.ErrorFingerprints.ToHashSet();
+				if (request.ErrorFingerprints is not null && request.ErrorFingerprints.Length > 0)
+				{
+					foreach (string fingerprint in request.ErrorFingerprints)
+					{
+						fingerprints.Add(fingerprint);
+					}
+					logger.LogInformation("Issue error fingerprints updated by user: {User} linking: {ErrorFingerprints}", User.GetUser(), String.Join(", ", request.ErrorFingerprints));
+				}
+				data.ErrorFingerprints = fingerprints.ToList();
+				data.Summary = issue.Summary;
+				if (request.Summary is not null)
+				{
+					data.Summary = request.Summary;
+					logger.LogInformation("Issue summary updated by user: {User} with: {Summary}", User.GetUser(), request.Summary);
+				}
+				data.Notes = issue.Notes;
+				if (request.Notes is not null)
+				{
+					data.Notes = request.Notes;
+					logger.LogInformation("Issue notes updated by user: {User} with: {Notes}", User.GetUser(), request.Notes);
+				}
+				data.ExternalIssueKey = issue.ExternalIssueKey;
+				if (request.ExternalIssueKey is not null)
+				{
+					data.ExternalIssueKey = request.ExternalIssueKey;
+					logger.LogInformation("Issue external issue key updated by user: {User} with: {ExternalIssueKey}", User.GetUser(), request.ExternalIssueKey);
+				}
+				data.JobIssueIds = issue.JobIssueIds?.ToList();
+				if (request.JobIssueIds is not null && request.JobIssueIds.Length > 0)
+				{
+					HashSet<int> ids = request.JobIssueIds.ToHashSet();
+					if (data.JobIssueIds is not null)
+					{
+						foreach (int jid in data.JobIssueIds)
+						{
+							ids.Add(jid);
+						}
+					}
+					data.JobIssueIds = ids.ToList();
+					logger.LogInformation("Issue job issue ids updated by user: {User} linking: {JobIssueIds}", User.GetUser(), String.Join(", ", request.JobIssueIds));
+				}
+				await _testDataService.UpdateTestIssueOptionalDataAsync(issue.Id, data, cancellationToken);
+			}
+
+			// Update occurences
+			if (request.Phases is not null && request.Phases.Length > 0)
+			{
+				foreach (string testId in request.Phases.Select(p => p.TestId).ToHashSet())
+				{
+					TestId parsedTestId;
+					if (TestId.TryParse(testId, out parsedTestId))
+					{
+						TestPhaseId[] parsedPhaseIds = request.Phases.Where(p => p.TestId == testId && TestPhaseId.TryParse(p.PhaseId, out _)).Select(p => TestPhaseId.Parse(p.PhaseId)).ToArray();
+						if (parsedPhaseIds.Length > 0)
+						{
+							await _testDataService.UpdateTestIssueOccurrenceAsync(issue.Id, parsedTestId, parsedPhaseIds, cancellationToken);
+							logger.LogInformation("Issue associated by user: {User} with test: {TestId} and phases: {PhaseIds}", User.GetUser(), testId, String.Join(", ", parsedPhaseIds.Select(p => p.ToString())));
+						}
+					}
+				}
+			}
+
+			return new PatchTestIssueResponse() { IssueId = issue.Id.ToString() };
+		}
+
+		/// <summary>
+		/// Unlink information of a test issue
+		/// </summary>
+		/// <param name="issueId"></param>
+		/// <param name="request"></param>
+		/// <param name="cancellationToken">Cancellation token for the operation</param>
+		/// <returns></returns>
+		[HttpPatch]
+		[Route("/api/v3/testdata/issue/unlink")]
+		[ProducesResponseType(typeof(PatchTestIssueResponse), 200)]
+		public async Task<ActionResult<PatchTestIssueResponse>> UnlinkTestIssuePhaseAsync([FromQuery(Name = "Iid")] string issueId, [FromBody] PatchTestIssueRequest request, CancellationToken cancellationToken = default)
+		{
+			if (request is null)
+			{
+				return BadRequest("Missing request");
+			}
+
+			bool bUpdateOptional = request.Notes is not null || request.Summary is not null || request.ExternalIssueKey is not null || request.JobIssueIds is not null || request.ErrorFingerprints is not null;
+			TestIssueId parsedIssueId;
+			if (!TestIssueId.TryParse(issueId, out parsedIssueId))
+			{
+				return BadRequest("Bad issue id");
+			}
+
+			ITestIssue? issue = await _testDataService.FindTestIssueAsync(parsedIssueId, cancellationToken);
+			if (issue is null)
+			{
+				return NotFound("Test issue not found");
+			}
+
+			IAuditLogChannel<TestIssueId> logger = _testDataService.GetTestIssueLogger(issue.Id);
+
+			// Add optional info
+			if (bUpdateOptional)
+			{
+				TestIssueOptionalData data = new TestIssueOptionalData();
+				HashSet<string> fingerprints = issue.ErrorFingerprints.ToHashSet();
+				if (request.ErrorFingerprints is not null && request.ErrorFingerprints.Length > 0)
+				{
+					foreach (string fingerprint in request.ErrorFingerprints)
+					{
+						fingerprints.Remove(fingerprint);
+					}
+					logger.LogInformation("Issue error fingerprints updated by user: {User} unlinking: {ErrorFingerprints}", User.GetUser(), String.Join(", ", request.ErrorFingerprints));
+				}
+				data.ErrorFingerprints = fingerprints.ToList();
+				data.Summary = issue.Summary;
+				if (request.Summary is not null)
+				{
+					data.Summary = null;
+					logger.LogInformation("Issue summary reseted by user: {User}", User.GetUser());
+				}
+				data.Notes = issue.Notes;
+				if (request.Notes is not null)
+				{
+					data.Notes = null;
+					logger.LogInformation("Issue notes reseted by user: {User}", User.GetUser());
+				}
+				data.ExternalIssueKey = issue.ExternalIssueKey;
+				if (request.ExternalIssueKey is not null && data.ExternalIssueKey == request.ExternalIssueKey)
+				{
+					data.ExternalIssueKey = null;
+					logger.LogInformation("Issue external issue key reseted by user: {User}", User.GetUser());
+				}
+				data.JobIssueIds = issue.JobIssueIds?.ToList();
+				if (data.JobIssueIds is not null && request.JobIssueIds is not null && request.JobIssueIds.Length > 0)
+				{
+					HashSet<int> ids = data.JobIssueIds.ToHashSet();
+					foreach (int jid in request.JobIssueIds)
+					{
+						ids.Remove(jid);
+					}
+					data.JobIssueIds = ids.ToList();
+					logger.LogInformation("Issue job issue ids updated by user: {User} unlinking: {JobIssueIds}", User.GetUser(), String.Join(", ", request.JobIssueIds));
+				}
+				await _testDataService.UpdateTestIssueOptionalDataAsync(issue.Id, data, cancellationToken);
+			}
+
+			// Update occurences
+			if (request.Phases is not null && request.Phases.Length > 0)
+			{
+				TestPhaseId[] parsedPhaseIds = request.Phases.Where(p => TestPhaseId.TryParse(p.PhaseId, out _)).Select(p => TestPhaseId.Parse(p.PhaseId)).ToArray();
+				if (parsedPhaseIds.Length > 0)
+				{
+					ITestIssue? updatedIssue = await _testDataService.UnlinkTestIssuePhaseAsync(issue.Id, parsedPhaseIds, cancellationToken);
+					_testDataService.GetTestIssueLogger(issue.Id).LogInformation("Issue updated by user: {User} unlinking phases: {PhaseIds}", User.GetUser(), String.Join(", ", parsedPhaseIds.Select(p => p.ToString())));
+					if (updatedIssue is null)
+					{
+						return new PatchTestIssueResponse();
+					}
+				}
+			}
+
+			return new PatchTestIssueResponse() { IssueId = issue.Id.ToString() };
+		}
+
+		/// <summary>
+		/// Retrieve historical information about a specific test issue
+		/// </summary>
+		/// <param name="testIssueId"></param>
+		/// <param name="minTime">Minimum time for records to return</param>
+		/// <param name="maxTime">Maximum time for records to return</param>
+		/// <param name="index">Offset of the first result</param>
+		/// <param name="count">Number of records to return</param>
+		/// <param name="cancellationToken">Cancellation token for the operation</param>
+		/// <returns>Information about the requested test issue</returns>
+		[HttpGet]
+		[Route("/api/v3/testdata/issue/log/{testIssueId}")]
+		public async Task<ActionResult> GetIssueLogHistoryAsync(string testIssueId, [FromQuery] DateTime? minTime = null, [FromQuery] DateTime? maxTime = null, [FromQuery] int index = 0, [FromQuery] int count = 50, CancellationToken cancellationToken = default)
+		{
+			TestIssueId issue;
+			if (String.IsNullOrEmpty(testIssueId) || !TestIssueId.TryParse(testIssueId, out issue))
+			{
+				return BadRequest("Invalid test issue id");
+			}
+
+			Response.ContentType = "application/json";
+			Response.StatusCode = 200;
+			await Response.StartAsync(cancellationToken);
+			await _testDataService.GetTestIssueLogger(issue).FindAsync(Response.BodyWriter, minTime, maxTime, index, count, cancellationToken);
+			await Response.CompleteAsync();
+
+			return Empty;
+		}
+
+		/// <summary>
+		/// Gets latest test phase session outcomes across stream 
+		/// </summary>
+		/// <param name="inStreamId"></param>
+		/// <param name="inPhaseId"></param>
+		/// <param name="minCreateTime"></param>
+		/// <param name="cancellationToken">Cancellation token for the operation</param>
+		/// <returns></returns>
+		[HttpGet]
+		[Route("/api/v3/testdata/outcome/phases")]
+		[ProducesResponseType(typeof(List<GetStreamPhaseLatestStateChainResponse>), 200)]
+		public async Task<ActionResult<List<GetStreamPhaseLatestStateChainResponse>>> GetTestPhaseOutcomesCrossStreamAsync(
+			[FromQuery(Name = "Sid")] string inStreamId,
+			[FromQuery(Name = "Pid")] string inPhaseId,
+			[FromQuery] DateTimeOffset? minCreateTime = null,
+			CancellationToken cancellationToken = default)
+		{
+			StreamId streamId = new StreamId(inStreamId);
+			if (!_buildConfig.Value.TryGetStream(streamId, out StreamConfig? streamConfig) || !streamConfig.Authorize(JobAclAction.ViewJob, User))
+			{
+				return Forbid();
+			}
+			TestPhaseId phaseId;
+			if (!TestPhaseId.TryParse(inPhaseId, out phaseId))
+			{
+				return BadRequest("Bad phase id");
+			}
+
+			List<StreamId> chain = GetCrossStreams(streamId) ?? [streamId];
+
+			IReadOnlyList<ITestPhaseSession> sessions = await _testDataService.FindTestPhaseSessionsV2Async(chain.ToArray(), [phaseId], minCreateTime?.UtcDateTime, cancellationToken: cancellationToken);
+			List<ITestPhaseSession> sessionsByMeta = sessions.GroupBy(s => new { s.StreamId, s.Metadata }).Select(s => s.First()!).ToList();
+
+			return sessionsByMeta.DistinctBy(s => s.Metadata)
+				.Select(s => new GetStreamPhaseLatestStateChainResponse()
+				{
+					StreamId = streamId.ToString(),
+					PhaseId = phaseId.ToString(),
+					MetaId = s.Metadata.ToString(),
+					Chain = chain.Select(c => sessionsByMeta
+						.Where(sp => sp.Metadata == s.Metadata && sp.StreamId == c)
+						.Select(sp => new GetTestPhaseLatestStateEntry()
+						{
+							StreamId = c.ToString(),
+							Outcome = sp.Outcome,
+							ErrorFingerprint = sp.ErrorFingerprint,
+							CommitId = sp.BuildCommitId.Name
+						}).FirstOrDefault()
+						?? new GetTestPhaseLatestStateEntry() { StreamId = c.ToString(), Outcome = TestPhaseOutcome.Unknown })
+					.ToList()
+				}).ToList();
+		}
+
+		private List<StreamId>? GetCrossStreams(StreamId streamId)
+		{
+			try
+			{
+				// Resolve current stream's path
+				StreamConfig? currentStreamConfig;
+				if (!_buildConfig.Value.TryGetStream(streamId, out currentStreamConfig))
+				{
+					return null;
+				}
+
+				string currentStreamPath = currentStreamConfig.Name;
+				IReadOnlyList<MergeGraphBranchRef> branchRefs = _mergeGraphService.FindBranchesForStreamPath(currentStreamPath);
+				if (branchRefs.Count == 0)
+				{
+					return null;
+				}
+
+				string botName = branchRefs[0].BotName;
+				MergeChain? chain = _mergeGraphService.GetMergeChain(botName);
+				if (chain == null || chain.Entries.Count == 0)
+				{
+					return null;
+				}
+
+				// Build StreamPath to StreamId lookup from BuildConfig
+				Dictionary<string, StreamId> streamPathToId = new(StringComparer.OrdinalIgnoreCase);
+				foreach (StreamConfig sc in _buildConfig.Value.Streams)
+				{
+					streamPathToId.TryAdd(sc.Name, sc.Id);
+				}
+
+				// Collect sibling streams
+				List<StreamId> resolvedEntries = new();
+				foreach (MergeChainEntry entry in chain.Entries)
+				{
+					if (streamPathToId.TryGetValue(entry.StreamPath, out StreamId streamPathId))
+					{
+						resolvedEntries.Add(streamPathId);
+					}
+				}
+
+				if (resolvedEntries.Count == 0)
+				{
+					return null;
+				}
+
+				return resolvedEntries;
+			}
+			catch (Exception ex)
+			{
+				_logger.LogWarning(ex, "Failed to fetch cross-stream chain for {StreamId}", streamId);
+				return null;
+			}
 		}
 	}
 }

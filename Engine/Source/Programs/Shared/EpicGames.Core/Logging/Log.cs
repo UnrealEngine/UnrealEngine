@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 using System;
 using System.Collections.Concurrent;
@@ -282,9 +283,10 @@ namespace EpicGames.Core
 		/// </summary>
 		/// <param name="name">Identifier for the writer</param>
 		/// <param name="outputFile">The file to write to</param>
-		public static void AddFileWriter(string name, FileReference outputFile)
+		/// <param name="allowNumericalSuffix">Whether to allow numerical suffixes for a log file if it's already in use</param>
+		public static void AddFileWriter(string name, FileReference outputFile, bool allowNumericalSuffix = false)
 		{
-			s_defaultLogger.AddFileWriter(name, outputFile);
+			s_defaultLogger.AddFileWriter(name, outputFile, allowNumericalSuffix);
 		}
 
 		/// <summary>
@@ -790,57 +792,88 @@ namespace EpicGames.Core
 	/// </summary>
 	public sealed class LoggerScopeCollection
 	{
-		class Scope : IDisposable
+		private class Scope : IDisposable
 		{
-			readonly LoggerScopeCollection _outer;
-			readonly IEnumerable<KeyValuePair<string, object?>>? _properties;
+			private readonly LoggerScopeCollection _outer;
 
-			public IEnumerable<KeyValuePair<string, object?>>? Properties => _properties;
+			public IEnumerable<KeyValuePair<string, object?>> Properties { get; }
 
-			public Scope(LoggerScopeCollection outer, object? value)
+			public Scope(LoggerScopeCollection outer, IEnumerable<KeyValuePair<string, object?>> properties)
 			{
 				_outer = outer;
-				_properties = value switch
-				{
-					IEnumerable<KeyValuePair<string, object?>> props => props,
-					_ => null
-				};
+				Properties = properties;
 
-				_outer._scopes.Add(this);
+				lock (_outer._lock)
+				{
+					_outer._scopes.Add(this);
+				}
 			}
 
 			public void Dispose()
-				=> _outer._scopes.Remove(this);
+			{
+				lock (_outer._lock)
+				{
+					_outer._scopes.Remove(this);
+				}
+			}
 		}
 
-		readonly List<Scope> _scopes = [];
+		private readonly List<Scope> _scopes = [];
+		private readonly Lock _lock = new();
 
 		/// <summary>
 		/// Tests whether the collection is empty
 		/// </summary>
 		public bool IsEmpty()
-			=> _scopes.Count == 0;
+		{
+			lock (_lock)
+			{
+				return _scopes.Count == 0;
+			}
+		}
 
 		/// <summary>
 		/// Creates a scope with the given state
 		/// </summary>
-		public IDisposable BeginScope<TState>(TState state)
-			=> new Scope(this, state);
+		public IDisposable? BeginScope<TState>(TState state)
+		{
+			// If we don't recognize the state type, there's no point creating an object and adding it to our list.
+			if (state is IEnumerable<KeyValuePair<string, object?>> keyValues)
+			{
+				// We mustn't iterate the enumerator more than once, as we can't rely on that working correctly.
+				// As such, we should try and get the count, and optimize if it's zero.
+				if (keyValues.TryGetNonEnumeratedCount(out int count))
+				{
+					if (count > 0)
+					{
+						return new Scope(this, keyValues);
+					}
+				}
+				else
+				{
+					return new Scope(this, keyValues);
+				}
+			}
+
+			return null;
+		}
 
 		/// <summary>
 		/// Enumerates all current properties
 		/// </summary>
 		public IEnumerable<KeyValuePair<string, object?>> GetProperties()
 		{
-			foreach (Scope scope in _scopes)
+			// In order to be thread-safe, we can't yield dynamically, so we need an up-front collection.
+			List<KeyValuePair<string, object?>> properties = [];
+
+			lock (_lock)
 			{
-				if (scope.Properties != null)
+				foreach (Scope scope in _scopes)
 				{
-					foreach (KeyValuePair<string, object?> property in scope.Properties)
-					{
-						yield return property;
-					}
+					properties.AddRange(scope.Properties);
 				}
+
+				return properties;
 			}
 		}
 	}
@@ -934,6 +967,11 @@ namespace EpicGames.Core
 
 		private readonly LoggerScopeCollection _scopeCollection = new();
 		private readonly Lock _syncObject = new();
+
+		/// <summary>
+		/// Prevents mutexes for log files from being GCed and released.
+		/// </summary>
+		private static readonly ConcurrentDictionary<FileReference, IDisposable> s_logMutexes = [];
 
 		/// <summary>
 		/// Minimum level for outputting messages
@@ -1194,8 +1232,13 @@ namespace EpicGames.Core
 			}
 		}
 
-		public void AddFileWriter(string name, FileReference outputFile)
+		public void AddFileWriter(string name, FileReference outputFile, bool allowNumericalSuffix = false)
 		{
+			if (allowNumericalSuffix)
+			{
+				outputFile = GetFreeLogFile(outputFile);
+			}
+
 			this.LogInformation("Log file: {OutputFile}", outputFile);
 			Core.Log.BackupLogFile(outputFile);
 			Core.Log.BackupLogFile(outputFile.ChangeExtension(".json"));
@@ -1441,6 +1484,38 @@ namespace EpicGames.Core
 				_statusMessageStack.Pop();
 			}
 		}
+
+#pragma warning disable CA2000 // Dispose objects before losing scope - mutexes are added to a static collection
+		private static FileReference GetFreeLogFile(FileReference baseLogFile)
+		{
+			static string GetMutexName(FileReference logFile) =>
+				$"Global\\EpicGames_Log_{Sha1Hash.Compute(Encoding.Default.GetBytes(logFile.FullName))}";
+
+			FileReference baseLogFileWithoutExt = baseLogFile.ChangeExtension(null);
+			string mutexName = GetMutexName(baseLogFileWithoutExt);
+			if (SingleInstanceMutex.TryAcquire(mutexName, out IDisposable? mutex))
+			{
+				s_logMutexes[baseLogFileWithoutExt] = mutex;
+				return baseLogFile;
+			}
+
+			int suffix = 1;
+			const int MaxConcurrencyLimit = 256;
+			while (suffix < MaxConcurrencyLimit)
+			{
+				FileReference suffixedLogFileWithoutExt = baseLogFileWithoutExt + $"_{suffix}";
+				mutexName = GetMutexName(suffixedLogFileWithoutExt);
+				if (SingleInstanceMutex.TryAcquire(mutexName, out mutex))
+				{
+					s_logMutexes[suffixedLogFileWithoutExt] = mutex;
+					return suffixedLogFileWithoutExt.ChangeExtension(baseLogFile.GetExtension());
+				}
+				suffix += 1;
+			}
+
+			throw new Exception($"Could not open a log file for '{baseLogFile}' after trying {MaxConcurrencyLimit} paths");
+		}
+#pragma warning restore CA2000
 
 		/// <summary>
 		/// Update the status text. For internal use only; does not modify the StatusMessageStack objects.

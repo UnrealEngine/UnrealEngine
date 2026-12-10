@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 	OpenGLResources.h: OpenGL resource RHI definitions.
@@ -1235,6 +1236,7 @@ public:
 	bool CacheResult(bool bWait);
 
 	static bool PollQueryResults(FOpenGLRenderQuery* TargetQuery = nullptr);
+	static void DrainActiveQueries();
 	static void Cleanup();
 
 private:
@@ -1318,6 +1320,9 @@ public:
 	GLenum Target = GL_TEXTURE_BUFFER;
 
 	int32 LimitMip = -1;
+
+	/** Per-draw uniform block offset, added to the view's own offset. On the view rather than the context because GL is single-context. */
+	uint32 UniformBlockDynamicOffset = 0;
 
 private:
 	void Invalidate();
@@ -1430,6 +1435,8 @@ public:
 	{
 		PollFencesUntil(nullptr);
 	}
+
+	static void DrainActiveSyncs();
 };
 
 class FOpenGLStagingBuffer final : public FRHIStagingBuffer

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Logging/LogMacros.h"
 #include "CoreGlobals.h"
@@ -16,7 +17,6 @@ void StaticFailDebugV(const TCHAR* Error, const ANSICHAR* File, int32 Line, void
 
 CSV_DEFINE_CATEGORY(FMsgLogf, true);
 
-UE_AUTORTFM_ALWAYS_OPEN
 void FMsg::LogfImplV(const ANSICHAR* File, int32 Line, const FLogCategoryName& Category, ELogVerbosity::Type Verbosity, void* ReturnAddress, const TCHAR* Fmt, va_list Args)
 {
 	// This function always executes in the open, because our loggers and crash handlers are not AutoRTFM-safe.

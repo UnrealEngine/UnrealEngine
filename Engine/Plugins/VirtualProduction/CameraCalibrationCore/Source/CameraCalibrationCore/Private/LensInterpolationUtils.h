@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -518,7 +519,7 @@ namespace LensInterpolationUtils
 
 			if (Results.BlendedDistortionParams.IsSet())
 			{
-				Results.BlendedDistortionParams->Parameters = BlendCurve.MultiEval(InZoom, InterpolationStates[0].DistortionInfo.Parameters, InterpolationStates[0].DistortionInfo.Parameters);
+				Results.BlendedDistortionParams->Parameters = BlendCurve.MultiEval(InZoom, InterpolationStates[0].DistortionInfo.Parameters, InterpolationStates[1].DistortionInfo.Parameters);
 			}
 			
 			if (Results.UndistortedMaps.IsSet())

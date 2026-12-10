@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 using System;
 using System.IO;
@@ -30,6 +31,10 @@ public class Launch : ModuleRules
 				"AutomationController",
 				"AutomationTest",
 				"ProfileVisualizer",
+		});
+
+		PublicDependencyModuleNames.AddRange(new string[] {
+				"BuildSettings",
 		});
 
 		PrivateDependencyModuleNames.AddRange(new string[] {
@@ -208,6 +213,12 @@ public class Launch : ModuleRules
 					"UnrealEd",
 					"DesktopPlatform",
 			});
+
+			// Include-path only (no link): the -unrealconsole fast boot loads the UnrealConsoleRuntime
+			// plugin by name and calls it through IUnrealConsoleRuntimeModule. The interface lives in the
+			// low-tier UnrealConsoleRuntimeAPI module so this stays an engine->engine reference (an
+			// engine->plugin reference is forbidden by UBT's module hierarchy). See UnrealConsoleBoot.cpp.
+			PrivateIncludePathModuleNames.Add("UnrealConsoleRuntimeAPI");
 
 			// ExtraModules that are loaded when WITH_EDITOR=1 is true
 			DynamicallyLoadedModuleNames.AddRange(new string[] {

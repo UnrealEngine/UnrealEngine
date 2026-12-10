@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -31,8 +32,8 @@ public:
 	/** Returns the FDNAConfig the reader was constructed with, with all per-platform
 	 *  fields resolved to scalar values for the host platform that built it.
 	 *  Use this to compare host config against a cook-target config without going
-	 *  through TPerPlatformProperty::GetValue() (which reads OnGetPreviewPlatform,
-	 *  an FNotThreadSafeDelegate that the cook server may rebind concurrently).
+	 *  through TPerPlatformProperty::GetValue(), which resolves against the current
+	 *  preview platform rather than the host platform used to build the reader.
 	 */
 	virtual const FDNAConfig& GetConfig() const = 0;
 

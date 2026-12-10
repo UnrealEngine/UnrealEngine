@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -8,6 +9,7 @@
 
 class IDetailLayoutBuilder;
 class IDetailCategoryBuilder;
+class IPropertyHandle;
 class ITableRow;
 class STableViewBase;
 class UCustomizableObjectMacro;
@@ -84,14 +86,25 @@ private:
 	/** Creates the button that allows to add new macro variables. */
 	TSharedRef<SWidget> GenerateCategoryButtonWidget(ECOMacroIOType VariableType, UCustomizableObjectNodeTunnel* IONode);
 	
+	/** The Name of the macro, kept up to date in the Name text box. */
+	FText GetMacroName() const;
+
+	/** Whether InNewText can be the macro's Name: it fits in an FName and UCustomizableObjectMacroLibrary::IsValidMacroName accepts it. */
+	bool OnVerifyMacroName(const FText& InNewText, FText& OutErrorMessage) const;
+
+	/** Sets the Name, if accepted, through its property so that it is one undo step. */
+	void OnMacroNameCommitted(const FText& InNewText, ETextCommit::Type InTextCommit, TSharedRef<IPropertyHandle> NameProperty);
+
 	/** Returns the name of the specified variable. Needed to update automatically the text if the name of the variable changes. */
 	FText GetVariableName(UCustomizableObjectMacroInputOutput* Variable) const;
 	
-	/** Editable Text Box Callbacks */
-	void OnVariableNameChanged(const FText& InNewText, UCustomizableObjectMacroInputOutput* Variable);
+	/** Whether InNewText can be Variable's Name: it fits in an FName and UCustomizableObjectMacro::IsValidVariableName accepts it. */
+	bool OnVerifyVariableName(const FText& InNewText, FText& OutErrorMessage, UCustomizableObjectMacroInputOutput* Variable) const;
+
+	/** Sets Variable's Name, if accepted, and refreshes the nodes that show the macro's variables. */
 	void OnVariableNameCommitted(const FText& InNewText, ETextCommit::Type InTextCommit, UCustomizableObjectMacroInputOutput* Variable, UCustomizableObjectNodeTunnel* IONode);
 
-	/** Callback to comunicate the editor that the name of a variable has changes. Updates the variable List too. */
+	/** After a variable is removed: refreshes the nodes that show the macro's variables, and the variable list. */
 	void OnRemoveVariable(UCustomizableObjectNodeTunnel* IONode);
 
 	/** Adds a new variable to a Macro. */

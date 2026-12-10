@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "AutomationBlueprintFunctionLibrary.h"
 #include "HAL/IConsoleManager.h"
@@ -248,6 +249,9 @@ FAutomationTestScreenshotEnvSetup::FAutomationTestScreenshotEnvSetup()
 	, DynamicResTestScreenPercentage(TEXT("r.DynamicRes.TestScreenPercentage"))
 	, DynamicResOperationMode(TEXT("r.DynamicRes.OperationMode"))
 	, SecondaryScreenPercentage(TEXT("r.SecondaryScreenPercentage.GameViewport"))
+#if RHI_RAYTRACING
+	, RayTracingNonBlockingPipelineCreation(TEXT("r.RayTracing.NonBlockingPipelineCreation"))
+#endif
 {
 }
 
@@ -295,6 +299,11 @@ void FAutomationTestScreenshotEnvSetup::Setup(UWorld* InWorld, FAutomationScreen
 	// Ignore High-DPI settings
 	SecondaryScreenPercentage.Set(100.f);
 
+#if RHI_RAYTRACING
+	// Wait for the real ray tracing hit shaders instead of rendering using the fallback RTPSO.
+	RayTracingNonBlockingPipelineCreation.Set(0);
+#endif
+
 	InOutOptions.SetToleranceAmounts(InOutOptions.Tolerance);
 
 	const float InCurrentTimeToSimulate = 0.0f;
@@ -333,6 +342,9 @@ void FAutomationTestScreenshotEnvSetup::Restore()
 	DynamicResOperationMode.Restore();
 	DynamicResTestScreenPercentage.Restore();
 	SecondaryScreenPercentage.Restore();
+#if RHI_RAYTRACING
+	RayTracingNonBlockingPipelineCreation.Restore();
+#endif
 
 	AutomationViewExtension.Reset();
 

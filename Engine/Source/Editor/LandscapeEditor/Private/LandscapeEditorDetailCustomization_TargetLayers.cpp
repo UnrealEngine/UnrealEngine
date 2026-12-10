@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "LandscapeEditorDetailCustomization_TargetLayers.h"
 #include "IDetailChildrenBuilder.h"
@@ -40,6 +41,7 @@
 #include "Subsystems/AssetEditorSubsystem.h"
 #include "Algo/AnyOf.h"
 #include "Algo/Count.h"
+#include "Algo/Find.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "Materials/MaterialExpressionLandscapeVisibilityMask.h"
 #include "Misc/Crc.h"
@@ -280,6 +282,17 @@ void FLandscapeEditorDetailCustomization_TargetLayers::CustomizeDetails(IDetailL
 				.Text(LOCTEXT("FilteredTargetLayers_Tip", "All target layers assigned to this landscape are currently filtered. Use the buttons and/or the filter above to un-hide them."))
 				.AutoWrapText(true)
 		];
+
+	TargetsCategory.AddCustomRow(FText())
+		.Visibility(TAttribute<EVisibility>::CreateStatic(&FLandscapeEditorDetailCustomization_TargetLayers::GetCurrentTargetLayerIsFilteredTipVisibility))
+		[
+			SNew(SMultiLineEditableTextBox)
+				.IsReadOnly(true)
+				.Font(DetailBuilder.GetDetailFontBold())
+				.BackgroundColor(FAppStyle::GetColor("InfoReporting.BackgroundColor"))
+				.Text(LOCTEXT("CurrentTargetLayerIsFiltered_Tip", "The currently selected target layer is filtered. Use the buttons and/or the filter above to un-hide it."))
+				.AutoWrapText(true)
+		];
 }
 END_SLATE_FUNCTION_BUILD_OPTIMIZATION
 
@@ -288,12 +301,10 @@ bool FLandscapeEditorDetailCustomization_TargetLayers::ShouldShowTargetLayers()
 	FEdModeLandscape* LandscapeEdMode = GetEditorMode();
 	if (LandscapeEdMode && LandscapeEdMode->CurrentToolMode && LandscapeEdMode->CurrentTool)
 	{
-		const FName CurrentToolName = LandscapeEdMode->CurrentTool->GetToolName();
-
 		// Target layers are included unless the tool focuses specifically on edit layers or components
 		if (LandscapeEdMode->CurrentToolMode->SupportedTargetTypes != ELandscapeToolTargetTypeFlags::None
-			&& CurrentToolName != TEXT("BlueprintBrush")
-			&& CurrentToolName != TEXT("Mask"))
+			&& !LandscapeEdMode->IsToolActive(UE::Landscape::Editor::Private::Tool::BlueprintBrush)
+			&& !LandscapeEdMode->IsToolActive(UE::Landscape::Editor::Private::Tool::Mask))
 		{
 			return true;
 		}
@@ -308,11 +319,7 @@ EVisibility FLandscapeEditorDetailCustomization_TargetLayers::GetPaintingRestric
 
 	if (LandscapeEdMode && LandscapeEdMode->CurrentTool)
 	{
-		const FName CurrentToolName = LandscapeEdMode->CurrentTool->GetToolName();
-
-		// Tool target type "Invalid" means Weightmap with no valid paint layer, so technically, it is weightmap and we therefore choose to show PaintingRestriction : 
-		if ((LandscapeEdMode->CurrentToolTarget.TargetType == ELandscapeToolTargetType::Weightmap && CurrentToolName != TEXT("BlueprintBrush"))
-			|| (LandscapeEdMode->CurrentToolTarget.TargetType == ELandscapeToolTargetType::Invalid)
+		if ((LandscapeEdMode->CurrentToolTarget.TargetType == ELandscapeToolTargetType::Weightmap && !LandscapeEdMode->IsToolActive(UE::Landscape::Editor::Private::Tool::BlueprintBrush))
 			|| (LandscapeEdMode->CurrentToolTarget.TargetType == ELandscapeToolTargetType::Visibility))
 		{
 			return EVisibility::Visible;
@@ -328,11 +335,7 @@ EVisibility FLandscapeEditorDetailCustomization_TargetLayers::GetWeightBlendedTa
 
 	if (LandscapeEdMode && LandscapeEdMode->CurrentTool)
 	{
-		const FName CurrentToolName = LandscapeEdMode->CurrentTool->GetToolName();
-
-		// Tool target type "Invalid" means Weightmap with no valid paint layer, so technically, it is weightmap and we therefore choose to show WeightBlendedTargetLayerPaintMode : 
-		if ((LandscapeEdMode->CurrentToolTarget.TargetType == ELandscapeToolTargetType::Weightmap && CurrentToolName != TEXT("BlueprintBrush"))
-			|| (LandscapeEdMode->CurrentToolTarget.TargetType == ELandscapeToolTargetType::Invalid))
+		if (LandscapeEdMode->CurrentToolTarget.TargetType == ELandscapeToolTargetType::Weightmap && !LandscapeEdMode->IsToolActive(UE::Landscape::Editor::Private::Tool::BlueprintBrush))
 		{
 			return EVisibility::Visible;
 		}
@@ -343,19 +346,19 @@ EVisibility FLandscapeEditorDetailCustomization_TargetLayers::GetWeightBlendedTa
 
 EVisibility FLandscapeEditorDetailCustomization_TargetLayers::GetVisibilityMaskTipVisibility()
 {
-	if (FEdModeLandscape* LandscapeEdMode = GetEditorMode(); (LandscapeEdMode != nullptr) && LandscapeEdMode->CurrentToolTarget.LandscapeInfo.IsValid())
+	if (FEdModeLandscape* LandscapeEdMode = GetEditorMode();
+		(LandscapeEdMode != nullptr)
+		&& LandscapeEdMode->CurrentToolTarget.LandscapeInfo.IsValid()
+		&& (LandscapeEdMode->CurrentToolTarget.TargetType == ELandscapeToolTargetType::Visibility))
 	{
-		if (LandscapeEdMode->CurrentToolTarget.TargetType == ELandscapeToolTargetType::Visibility)
-		{
-			ULandscapeInfo* LandscapeInfo = LandscapeEdMode->CurrentToolTarget.LandscapeInfo.Get();
-			bool bHasValidHoleMaterial = true;
-			LandscapeInfo->ForAllLandscapeComponents([&](ULandscapeComponent* LandscapeComponent)
+		ULandscapeInfo* LandscapeInfo = LandscapeEdMode->CurrentToolTarget.LandscapeInfo.Get();
+		bool bHasValidHoleMaterial = true;
+		LandscapeInfo->ForAllLandscapeComponents([&](ULandscapeComponent* LandscapeComponent)
 			{
 				bHasValidHoleMaterial &= LandscapeComponent->IsLandscapeHoleMaterialValid();
 			});
 
-			return bHasValidHoleMaterial ? EVisibility::Collapsed : EVisibility::Visible;
-		}
+		return bHasValidHoleMaterial ? EVisibility::Collapsed : EVisibility::Visible;
 	}
 
 	return EVisibility::Collapsed;
@@ -363,17 +366,16 @@ EVisibility FLandscapeEditorDetailCustomization_TargetLayers::GetVisibilityMaskT
 
 EVisibility FLandscapeEditorDetailCustomization_TargetLayers::GetPopulateTargetLayersInfoTipVisibility()
 {
-	if (FEdModeLandscape* LandscapeEdMode = GetEditorMode(); (LandscapeEdMode != nullptr) && LandscapeEdMode->CurrentToolTarget.LandscapeInfo.IsValid())
+	if (FEdModeLandscape* LandscapeEdMode = GetEditorMode();
+		(LandscapeEdMode != nullptr)
+		&& LandscapeEdMode->CurrentToolTarget.LandscapeInfo.IsValid()
+		&& (LandscapeEdMode->CurrentToolTarget.TargetType == ELandscapeToolTargetType::Weightmap))
 	{
-		if ((LandscapeEdMode->CurrentToolTarget.TargetType == ELandscapeToolTargetType::Weightmap)
-			|| (LandscapeEdMode->CurrentToolTarget.TargetType == ELandscapeToolTargetType::Invalid)) // ELandscapeToolTargetType::Invalid means "weightmap with no valid paint layer" 
-		{
-			ULandscapeInfo* LandscapeInfo = LandscapeEdMode->CurrentToolTarget.LandscapeInfo.Get();
-			// Visibility layer is added by default behind the scenes, tooltip should be shown until there is a valid weightmap layer in the list
-			const bool bIsVisibilityOnlyLayer = LandscapeInfo->Layers.Num() == 1 && LandscapeInfo->Layers[0].LayerInfoObj == ALandscapeProxy::VisibilityLayer;
+		ULandscapeInfo* LandscapeInfo = LandscapeEdMode->CurrentToolTarget.LandscapeInfo.Get();
+		// Visibility layer is added by default behind the scenes, tooltip should be shown until there is a valid weightmap layer in the list
+		const bool bIsVisibilityOnlyLayer = LandscapeInfo->Layers.Num() == 1 && LandscapeInfo->Layers[0].LayerInfoObj == ALandscapeProxy::VisibilityLayer;
 
-			return LandscapeInfo->Layers.IsEmpty() || bIsVisibilityOnlyLayer ? EVisibility::Visible : EVisibility::Collapsed;
-		}
+		return LandscapeInfo->Layers.IsEmpty() || bIsVisibilityOnlyLayer ? EVisibility::Visible : EVisibility::Collapsed;
 	}
 
 	return EVisibility::Collapsed;
@@ -381,28 +383,27 @@ EVisibility FLandscapeEditorDetailCustomization_TargetLayers::GetPopulateTargetL
 
 EVisibility FLandscapeEditorDetailCustomization_TargetLayers::GetTargetLayersInvalidInfoAssetTipVisibility()
 {
-	if (FEdModeLandscape* LandscapeEdMode = GetEditorMode(); (LandscapeEdMode != nullptr) && LandscapeEdMode->CurrentToolTarget.LandscapeInfo.IsValid())
+	if (FEdModeLandscape* LandscapeEdMode = GetEditorMode();
+		(LandscapeEdMode != nullptr)
+		&& LandscapeEdMode->CurrentToolTarget.LandscapeInfo.IsValid()
+		&& (LandscapeEdMode->CurrentToolTarget.TargetType == ELandscapeToolTargetType::Weightmap))
 	{
-		if ((LandscapeEdMode->CurrentToolTarget.TargetType == ELandscapeToolTargetType::Weightmap)
-			|| (LandscapeEdMode->CurrentToolTarget.TargetType == ELandscapeToolTargetType::Invalid)) // ELandscapeToolTargetType::Invalid means "weightmap with no valid paint layer" 
+		ULandscapeInfo* LandscapeInfo = LandscapeEdMode->CurrentToolTarget.LandscapeInfo.Get();
+		// Visibility layer is added by default behind the scenes, tooltip should be shown until there is a valid weightmap layer in the list
+		const bool bIsVisibilityOnlyLayer = LandscapeInfo->Layers.Num() == 1 && LandscapeInfo->Layers[0].LayerInfoObj == ALandscapeProxy::VisibilityLayer;
+
+		// If we have no layers we cannot have missing layer info assets
+		if (LandscapeInfo->Layers.IsEmpty() || bIsVisibilityOnlyLayer)
 		{
-			ULandscapeInfo* LandscapeInfo = LandscapeEdMode->CurrentToolTarget.LandscapeInfo.Get();
-			// Visibility layer is added by default behind the scenes, tooltip should be shown until there is a valid weightmap layer in the list
-			const bool bIsVisibilityOnlyLayer = LandscapeInfo->Layers.Num() == 1 && LandscapeInfo->Layers[0].LayerInfoObj == ALandscapeProxy::VisibilityLayer;
+			return EVisibility::Collapsed;
+		}
 
-			// If we have no layers we cannot have missing layer info assets
-			if (LandscapeInfo->Layers.IsEmpty() || bIsVisibilityOnlyLayer)
+		// Show the message if any layer is missing an asset
+		for (FLandscapeInfoLayerSettings& Layer : LandscapeInfo->Layers)
+		{
+			if (Layer.LayerInfoObj == nullptr)
 			{
-				return EVisibility::Collapsed;
-			}
-
-			// Show the message if any layer is missing an asset
-			for (FLandscapeInfoLayerSettings& Layer : LandscapeInfo->Layers)
-			{
-				if (Layer.LayerInfoObj == nullptr)
-				{
-					return EVisibility::Visible;
-				}
+				return EVisibility::Visible;
 			}
 		}
 	}
@@ -412,17 +413,36 @@ EVisibility FLandscapeEditorDetailCustomization_TargetLayers::GetTargetLayersInv
 
 EVisibility FLandscapeEditorDetailCustomization_TargetLayers::GetFilteredTargetLayersListInfoTipVisibility()
 {
-	if (FEdModeLandscape* LandscapeEdMode = GetEditorMode(); (LandscapeEdMode != nullptr) && LandscapeEdMode->CurrentToolTarget.LandscapeInfo.IsValid())
+	if (FEdModeLandscape* LandscapeEdMode = GetEditorMode();
+		(LandscapeEdMode != nullptr)
+		&& LandscapeEdMode->CurrentToolTarget.LandscapeInfo.IsValid()
+		&& (LandscapeEdMode->CurrentToolTarget.TargetType == ELandscapeToolTargetType::Weightmap))
 	{
-		if ((LandscapeEdMode->CurrentToolTarget.TargetType == ELandscapeToolTargetType::Weightmap)
-			|| (LandscapeEdMode->CurrentToolTarget.TargetType == ELandscapeToolTargetType::Invalid)) // ELandscapeToolTargetType::Invalid means "weightmap with no valid paint layer" 
-		{
-			const TArray<TSharedRef<FLandscapeTargetListInfo>>& TargetList = LandscapeEdMode->GetTargetList();
-			// The first target layers are for heightmap and visibility so only consider target layers above the starting index : 
-			const bool bHasTargetLayers = TargetList.Num() > LandscapeEdMode->GetTargetLayerStartingIndex();
-			const TArray<TSharedRef<FLandscapeTargetListInfo>> TargetDisplayList = FLandscapeEditorCustomNodeBuilder_TargetLayers::PrepareTargetLayerList(/*bInSort =*/ false, /*bInFilter = */true);
-			return (bHasTargetLayers && TargetDisplayList.IsEmpty()) ? EVisibility::Visible : EVisibility::Collapsed;
-		}
+		const TArray<TSharedRef<FLandscapeTargetListInfo>>& TargetList = LandscapeEdMode->GetTargetList();
+		// The first target layers are for heightmap and visibility so only consider target layers above the starting index : 
+		const bool bHasTargetLayers = TargetList.Num() > LandscapeEdMode->GetTargetLayerStartingIndex();
+		const TArray<TSharedRef<FLandscapeTargetListInfo>> TargetDisplayList = FLandscapeEditorCustomNodeBuilder_TargetLayers::PrepareTargetLayerList(/*bInSort =*/ false, /*bInFilter = */true);
+		return (bHasTargetLayers && TargetDisplayList.IsEmpty()) ? EVisibility::Visible : EVisibility::Collapsed;
+	}
+
+	return EVisibility::Collapsed;
+}
+
+EVisibility FLandscapeEditorDetailCustomization_TargetLayers::GetCurrentTargetLayerIsFilteredTipVisibility()
+{
+	if (FEdModeLandscape* LandscapeEdMode = GetEditorMode();
+		(LandscapeEdMode != nullptr)
+		&& LandscapeEdMode->CurrentToolTarget.LandscapeInfo.IsValid()
+		&& (LandscapeEdMode->CurrentToolTarget.TargetType == ELandscapeToolTargetType::Weightmap))
+	{
+		const TArray<TSharedRef<FLandscapeTargetListInfo>>& TargetList = LandscapeEdMode->GetTargetList();
+		const bool bHasTargetLayers = TargetList.Num() > LandscapeEdMode->GetTargetLayerStartingIndex();
+		const TArray<TSharedRef<FLandscapeTargetListInfo>> TargetDisplayList = FLandscapeEditorCustomNodeBuilder_TargetLayers::PrepareTargetLayerList(/*bInSort =*/ false, /*bInFilter = */true);
+		const bool bCurrentTargetLayerFound = Algo::FindByPredicate(TargetDisplayList, [CurrentTargetLayerName = LandscapeEdMode->CurrentToolTarget.LayerName](const TSharedRef<FLandscapeTargetListInfo>& InTargetLayer)
+			{
+				return (InTargetLayer->GetLayerName() == CurrentTargetLayerName);
+			}) != nullptr;
+		return (bHasTargetLayers && !TargetDisplayList.IsEmpty() && LandscapeEdMode->CurrentToolTarget.HasTargetLayer() && !bCurrentTargetLayerFound) ? EVisibility::Visible : EVisibility::Collapsed;
 	}
 
 	return EVisibility::Collapsed;
@@ -569,7 +589,7 @@ const TArray<const TSharedRef<FLandscapeTargetListInfo>> FLandscapeEditorCustomN
 			if (!LandscapeActor->GetTargetLayers().Find(LayerName))
 			{
 				const FLandscapeInfoLayerSettings LayerSettings = FLandscapeInfoLayerSettings(LayerName, LandscapeActor.Get());
-				const TSharedRef<FLandscapeTargetListInfo> Target = MakeShareable(new FLandscapeTargetListInfo(FText::FromName(LayerName), ELandscapeToolTargetType::Weightmap, LayerSettings, LandscapeEdMode->GetSelectedEditLayerIndex(), /* bIsLayerReferencedByMaterial=*/ true));
+				const TSharedRef<FLandscapeTargetListInfo> Target = MakeShareable(new FLandscapeTargetListInfo(FText::FromName(LayerName), ELandscapeToolTargetType::Weightmap, LayerSettings, /* bIsLayerReferencedByMaterial=*/ true));
 
 				TargetLayerList.Add(Target);
 			}
@@ -708,7 +728,7 @@ FReply FLandscapeEditorCustomNodeBuilder_TargetLayers::HandleAutoFillTargetLayer
 		{
 			const FString TargetLayerAssetFilePath = LandscapeEdMode->GetTargetLayerAssetPackagePath();
 
-			if (const TOptional<FAssetData> AssetData = LandscapeEditorUtils::FindLandscapeTargetLayerInfoAsset(TargetInfo->LayerName, TargetLayerAssetFilePath);
+			if (const TOptional<FAssetData> AssetData = UE::Landscape::Editor::Private::FindLandscapeTargetLayerInfoAsset(TargetInfo->LayerName, TargetLayerAssetFilePath);
 				AssetData.IsSet())
 			{
 				OnTargetLayerSetObject(*AssetData, TargetInfo);
@@ -997,8 +1017,7 @@ const FSlateBrush* FLandscapeEditorCustomNodeBuilder_TargetLayers::GetTargetLaye
 
 EVisibility FLandscapeEditorCustomNodeBuilder_TargetLayers::ShouldShowLayer(TSharedRef<FLandscapeTargetListInfo> Target) const
 {
-	if ((Target->TargetType == ELandscapeToolTargetType::Weightmap)
-		|| (Target->TargetType == ELandscapeToolTargetType::Invalid)) // Invalid means weightmap with no selected target layer
+	if (Target->TargetType == ELandscapeToolTargetType::Weightmap)
 	{
 		FEdModeLandscape* LandscapeEdMode = GetEditorMode();
 
@@ -1033,9 +1052,7 @@ int32 FLandscapeEditorCustomNodeBuilder_TargetLayers::GetWeightmapTargetLayerCou
 {
 	if (const FEdModeLandscape* LandscapeEdMode = GetEditorMode(); (LandscapeEdMode != nullptr) && LandscapeEdMode->CurrentToolMode)
 	{
-		// ELandscapeToolTargetType::Invalid means "weightmap with no valid paint layer" so we still want to display that property if it has been marked to be displayed in Weightmap target type, to be consistent 
-		if ((LandscapeEdMode->CurrentToolTarget.TargetType == ELandscapeToolTargetType::Weightmap)
-			|| (LandscapeEdMode->CurrentToolTarget.TargetType == ELandscapeToolTargetType::Invalid))
+		if (LandscapeEdMode->CurrentToolTarget.TargetType == ELandscapeToolTargetType::Weightmap)
 		{
 			return Algo::CountIf(LandscapeEdMode->GetTargetList(), [](TSharedRef<FLandscapeTargetListInfo> InInfo)
 				{
@@ -1062,9 +1079,7 @@ EVisibility FLandscapeEditorCustomNodeBuilder_TargetLayers::GetLayersDisplayOpti
 {
 	if (const FEdModeLandscape* LandscapeEdMode = GetEditorMode(); (LandscapeEdMode != nullptr) && LandscapeEdMode->CurrentToolMode)
 	{
-		// ELandscapeToolTargetType::Invalid means "weightmap with no valid paint layer" so we still want to display that property if it has been marked to be displayed in Weightmap target type, to be consistent 
-		if ((LandscapeEdMode->CurrentToolTarget.TargetType == ELandscapeToolTargetType::Weightmap)
-			|| (LandscapeEdMode->CurrentToolTarget.TargetType == ELandscapeToolTargetType::Invalid))
+		if (LandscapeEdMode->CurrentToolTarget.TargetType == ELandscapeToolTargetType::Weightmap)
 		{
 			return EVisibility::Visible;
 		}
@@ -1609,6 +1624,7 @@ TSharedPtr<SWidget> FLandscapeEditorCustomNodeBuilder_TargetLayers::GenerateRow(
 								const TMap<FName, FLandscapeTargetLayerSettings>& TargetLayers = Landscape->GetTargetLayers();
 								Landscape->RemoveTargetLayer(FName(Target->TargetLayerDisplayName.ToString()));
 											
+								const FName OldName = Target->LayerName;
 								Target->TargetLayerDisplayName = Text;
 								Target->LayerName = FName(Text.ToString());
 								Landscape->AddTargetLayer(Target->LayerName, FLandscapeTargetLayerSettings());	
@@ -1616,6 +1632,11 @@ TSharedPtr<SWidget> FLandscapeEditorCustomNodeBuilder_TargetLayers::GenerateRow(
 								Target->LandscapeInfo->UpdateLayerInfoMap();
 								if (FEdModeLandscape* LandscapeEdMode = GetEditorMode())
 								{
+									// Keep the renamed layer selected: UpdateTargetList matches the selection by name
+									if (LandscapeEdMode->CurrentToolTarget.LayerName == OldName)
+									{
+										LandscapeEdMode->SetCurrentTargetLayer(Target->LayerName, nullptr);
+									}
 									LandscapeEdMode->UpdateTargetList();
 								}
 							})
@@ -2104,7 +2125,7 @@ void FLandscapeEditorCustomNodeBuilder_TargetLayers::OnHeightmapLayerContextMenu
 	FEdModeLandscape* LandscapeEdMode = GetEditorMode();
 	if (LandscapeEdMode)
 	{
-		LandscapeEdMode->SetCurrentTool("ImportExport");
+		LandscapeEdMode->SetCurrentTool(UE::Landscape::Editor::Private::Tool::ImportExport);
 	}
 }
 
@@ -2360,7 +2381,7 @@ void FLandscapeEditorCustomNodeBuilder_TargetLayers::CreateTargetLayerInfoAsset(
 		if (LandscapeEdMode->CurrentToolTarget.LayerName == Target->LayerName
 			&& LandscapeEdMode->CurrentToolTarget.LayerInfo == Target->LayerInfoObj)
 		{
-			LandscapeEdMode->SetCurrentTargetLayer(Target->LayerName, Target->LayerInfoObj);
+			LandscapeEdMode->SetCurrentTargetLayer(Target->LayerName, LayerInfo);
 		}
 
 		Target->LayerInfoObj = LayerInfo;

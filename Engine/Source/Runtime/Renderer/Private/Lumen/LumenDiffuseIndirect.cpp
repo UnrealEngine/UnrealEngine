@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "SceneUtils.h"
 #include "PipelineStateCache.h"
@@ -187,8 +188,8 @@ bool LumenDiffuseIndirect::IsAllowed()
 
 bool LumenDiffuseIndirect::UseAsyncCompute(const FViewFamilyInfo& ViewFamily, EDiffuseIndirectMethod DiffuseIndirectMethod)
 {
-	// Disable async if hit-lighting is used and RHI doesn't support async DispatchRays
-	if (!GRHIGlobals.RayTracing.SupportsAsyncRayTraceDispatch && Lumen::UseHardwareRayTracing(ViewFamily))
+	// Disable async if hit-lighting is used and RHI doesn't support async indirect DispatchRays
+	if (!GRHIGlobals.RayTracing.SupportsAsyncRayTraceDispatchIndirect && Lumen::UseHardwareRayTracing(ViewFamily))
 	{
 		check(ViewFamily.Views.Num() > 0 && ViewFamily.Views[0]->bIsViewInfo);
 		const FViewInfo& View = *(const FViewInfo*)ViewFamily.Views[0];
@@ -296,7 +297,7 @@ bool ShouldRenderLumenDiffuseGI(const FScene* Scene, const FSceneView& View, boo
 		&& View.Family->EngineShowFlags.LumenGlobalIllumination
 		&& !View.Family->EngineShowFlags.PathTracing
 		&& !View.Family->EngineShowFlags.RayTracingDebug
-		&& (bSkipTracingDataCheck || Lumen::UseHardwareRayTracedScreenProbeGather(*View.Family) || Lumen::IsSoftwareRayTracingSupported());
+		&& (bSkipTracingDataCheck || Lumen::UseHardwareRayTracing(*View.Family) || Lumen::IsSoftwareRayTracingSupported(View.GetShaderPlatform()));
 }
 
 bool ShouldRenderLumenDirectLighting(const FScene* Scene, const FSceneView& View)

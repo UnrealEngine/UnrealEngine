@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "UbaTest.h"
 #include "UbaLogger.h"
@@ -77,6 +78,39 @@ namespace uba
 
 			mem.CloseHandle(logger, viewHandle1, TC(""));
 			mem.CloseHandle(logger, viewHandle2, TC(""));
+		}
+
+		{
+			SharedMemoryAllocator mem(logger, backend);
+			mem.Init(1024 * 1024);
+			SharedMemoryAllocatorHandle allocatorHandle = mem;
+			SharedMemoryHandle memoryHandle = mem.CreateHandle(logger, TC("CoalescedGrowth"));
+
+			{
+				SharedMemoryView view(backend);
+				CHECK_TRUE(view.Init(allocatorHandle, 2 * PageSize));
+				for (u32 i = 0; i != 2; ++i)
+				{
+					StackBinaryWriter<128> writer;
+					mem.ExtendMemory(writer, memoryHandle, PageSize, TC("CoalescedGrowth"), i != 0);
+					BinaryReader reader(writer.GetData(), 0, writer.GetPosition());
+					CHECK_TRUE(view.AddRequestedMemory(allocatorHandle, reader, SharedMemoryMapType_ReadWrite, 0, TC("CoalescedGrowth"), 0));
+					if (i == 0)
+						memset(view.GetMemory(), 0x7b, PageSize);
+				}
+				CHECK_TRUE(view.GetMappedSize() == 2 * PageSize);
+				CHECK_TRUE(view.GetMemory()[0] == 0x7b && view.GetMemory()[PageSize - 1] == 0x7b);
+				CHECK_TRUE(view.GetMemory()[PageSize] == 0 && view.GetMemory()[2 * PageSize - 1] == 0);
+			}
+
+			StackBinaryWriter<128> writer;
+			mem.WriteViewSlices(writer, memoryHandle);
+			BinaryReader reader(writer.GetData(), 0, writer.GetPosition());
+			CHECK_TRUE(reader.ReadU32() == 1);
+			reader.Read7BitEncoded();
+			CHECK_TRUE(reader.Read7BitEncoded() == 2 * PageSize);
+
+			mem.CloseHandle(logger, memoryHandle, TC("CoalescedGrowth"));
 		}
 
 		return true;

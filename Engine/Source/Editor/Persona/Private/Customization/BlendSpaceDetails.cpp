@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Customization/BlendSpaceDetails.h"
 
@@ -12,6 +13,8 @@
 #include "Animation/BlendSpace1D.h"
 
 #include "BlendSampleDetails.h"
+#include "BlendSpaceController.h"
+#include "BlendSpaceEditorUtils.h"
 
 #include "Widgets/Input/SNumericEntryBox.h"
 #include "Widgets/Input/SButton.h"
@@ -46,13 +49,17 @@ FBlendSpaceDetails::~FBlendSpaceDetails()
 FReply FBlendSpaceDetails::HandleClearSamples()
 {
 	FSlateApplication::Get().DismissAllMenus();
-	BlendSpace->Modify();
-	BlendSpace->SampleData.Empty();
 
-	FPropertyChangedEvent ChangedEvent(nullptr, EPropertyChangeType::ArrayClear);
-	BlendSpace->PostEditChangeProperty(ChangedEvent);
+	GetController().ClearSamples();
 
 	return FReply::Handled();
+}
+
+UBlendSpaceController& FBlendSpaceDetails::GetController() const
+{
+	UBlendSpaceController* ResolvedController = Controller.Get();
+	checkf(ResolvedController, TEXT("A customized blend space is an asset or a graph node's blend space, which always has a controller"));
+	return *ResolvedController;
 }
 
 //======================================================================================================================
@@ -60,11 +67,9 @@ FReply FBlendSpaceDetails::HandleAnalyzeSamples()
 {
 	if(BlendSpace->IsAsset())
 	{
-		FScopedTransaction ScopedTransaction(LOCTEXT("AnalyzeBlendSpaceSamples", "Applying Blend Space sample analysis"));
-		BlendSpace->Modify();
+		UBlendSpaceController::FScopedBracket Bracket(GetController(), LOCTEXT("AnalyzeBlendSpaceSamples", "Applying Blend Space sample analysis"));
 
 		FSlateApplication::Get().DismissAllMenus();
-		bool bChangedOne = false;
 
 		const int32 NumSamples = BlendSpace->SampleData.Num();
 		for (int32 SampleIndex = 0 ; SampleIndex != NumSamples ; ++SampleIndex)
@@ -78,26 +83,30 @@ FReply FBlendSpaceDetails::HandleAnalyzeSamples()
 					BlendSpace->SampleData[SampleIndex].SampleValue, bAnalyzed);
 				if (bAnalyzed[0] || bAnalyzed[1] || bAnalyzed[2])
 				{
-					BlendSpace->EditSampleValue(SampleIndex, NewValue);
-					// Note that the sample might not move if the destination position is in use
-					if (NewValue == BlendSpace->SampleData[SampleIndex].SampleValue)
+					// The axis grows to hold an analysed position, as it does for an analysed drop
+					for (int32 Axis = 0; Axis < BlendSpace->GetNumAxes(); ++Axis)
 					{
-						bChangedOne = true;
+						const FBlendParameter& Parameter = BlendSpace->GetBlendParameter(Axis);
+						const FBlendParameter Grown = BlendSpaceEditorUtils::GetParameterGrownToFit(Parameter, NewValue[Axis]);
+						if (bAnalyzed[Axis] && (Grown.Min != Parameter.Min || Grown.Max != Parameter.Max))
+						{
+							GetController().SetAxisParameter(Axis, Grown);
+						}
+					}
+
+					// Grid interpolation requires samples on (snapped) grid points.
+					NewValue = BlendSpaceEditorUtils::GetSnappedSampleValue(*BlendSpace, NewValue);
+
+					// A sample stays where it is when the destination is its own position or it is in use
+					if (NewValue != BlendSpace->SampleData[SampleIndex].SampleValue && !BlendSpace->IsTooCloseToExistingSamplePoint(NewValue, SampleIndex))
+					{
+						GetController().MoveSample(SampleIndex, NewValue);
 					}
 				}
 			}
 		}
-
-		if (bChangedOne)
-		{
-			FPropertyChangedEvent ChangedEvent(nullptr, EPropertyChangeType::ArrayClear);
-			BlendSpace->PostEditChangeProperty(ChangedEvent);
-		}
-		else
-		{
-			ScopedTransaction.Cancel();
-		}
 	}
+
 	return FReply::Handled();
 }
 
@@ -115,8 +124,7 @@ static EVisibility GetAnalyzeButtonVisibility(
 			UObject* Object;
 			if (AnalysisPropertyHandle->GetValue(Object))
 			{
-				UAnalysisProperties* AnalysisProperties = Cast<UAnalysisProperties>(Object);
-				if (AnalysisProperties && !AnalysisProperties->Function.IsEmpty() && AnalysisProperties->Function != TEXT("None"))
+				if (BlendSpaceEditorUtils::HasAnalysisFunction(Cast<UAnalysisProperties>(Object)))
 				{
 					return EVisibility::Visible;
 				}
@@ -160,6 +168,8 @@ void FBlendSpaceDetails::CustomizeDetails(class IDetailLayoutBuilder& DetailBuil
 	if (BlendSpacePtr)
 	{
 		BlendSpace = Cast<UBlendSpace>(BlendSpacePtr->Get());
+		Controller = UBlendSpaceController::Get(BlendSpace);
+		BlendSpace->GetModifiedEvent().AddSP(this, &FBlendSpaceDetails::HandleBlendSpaceModified);
 
 		if(!BlendSpace->IsAsset())
 		{
@@ -354,7 +364,7 @@ void FBlendSpaceDetails::CustomizeDetails(class IDetailLayoutBuilder& DetailBuil
 						}
 						// In the event that we don't find anything (possible if the list of available functions
 						// changes), it's nice if we start off by at least selecting "None".
-						if (!CurrentlySelectedFunction && *AnalysisFunctionNames[AxisIndex].Last() == "None")
+						if (!CurrentlySelectedFunction && *AnalysisFunctionNames[AxisIndex].Last() == BlendSpaceEditorUtils::NoAnalysisFunction)
 						{
 							CurrentlySelectedFunction = AnalysisFunctionNames[AxisIndex].Last();
 						}
@@ -362,10 +372,7 @@ void FBlendSpaceDetails::CustomizeDetails(class IDetailLayoutBuilder& DetailBuil
 
 					// Add the analysis properties. We want the function drop-down even if they don't exist
 					IDetailPropertyRow* AnalysisPropertiesRow = nullptr;
-					if (AnalysisProperties && 
-						!AnalysisProperties->Function.IsEmpty() && 
-						AnalysisProperties->Function != TEXT("None") && 
-						AnalysisFunctions.Contains(AnalysisProperties->Function))
+					if (BlendSpaceEditorUtils::HasAnalysisFunction(AnalysisProperties) && AnalysisFunctions.Contains(AnalysisProperties->Function))
 					{
 						FAddPropertyParams Params;
 						Params.UniqueId(FName(TEXT("AnalysisPropertiesCombo")));
@@ -521,22 +528,15 @@ void FBlendSpaceDetails::CustomizeDetails(class IDetailLayoutBuilder& DetailBuil
 							return Group.AddPropertyRow(SampleValueProperty.ToSharedRef()); 
 						}, 
 					FOnSampleMoved::CreateLambda(
-						[this](const uint32 Index, const FVector& SampleValue, bool bIsInteractive) 
+						[this](const uint32 Index, const FVector& InSampleValue, bool bIsInteractive)
 						{
+							const FVector SampleValue = BlendSpaceEditorUtils::GetSnappedSampleValue(*BlendSpace, InSampleValue);
 							if (BlendSpace->IsValidBlendSampleIndex(Index) && BlendSpace->GetBlendSample(Index).SampleValue !=
 								SampleValue && !BlendSpace->IsTooCloseToExistingSamplePoint(SampleValue, Index))
 							{
-								BlendSpace->Modify();
-								bool bMoveSuccesful = BlendSpace->EditSampleValue(Index, SampleValue);
-								if (bMoveSuccesful)
-								{
-									BlendSpace->ValidateSampleData();
-									FPropertyChangedEvent ChangedEvent(
-										nullptr, bIsInteractive ? EPropertyChangeType::Interactive : EPropertyChangeType::ValueSet);
-									BlendSpace->PostEditChangeProperty(ChangedEvent);
-								}
+								GetController().MoveSample(Index, SampleValue);
 							}
-						}), 
+						}),
 					BlendSpace, SampleIndex, false);
 
 				if(BlendSpace->IsAsset())
@@ -620,6 +620,15 @@ void FBlendSpaceDetails::CustomizeDetails(class IDetailLayoutBuilder& DetailBuil
 void FBlendSpaceDetails::PostUndo(bool bSuccess)
 {
 	GEditor->GetTimerManager()->SetTimerForNextTick(FTimerDelegate::CreateSP(this, &FBlendSpaceDetails::RefreshDetails));
+}
+
+void FBlendSpaceDetails::HandleBlendSpaceModified(UBlendSpace* InBlendSpace, const EBlendSpaceNotifyType NotifyType, const FBlendSpaceNotifyPayload& Payload)
+{
+	const bool bSampleRemovedOutsideBracket = NotifyType == EBlendSpaceNotifyType::SampleRemoved && !InBlendSpace->IsModifiedBracketOpen();
+	if (bSampleRemovedOutsideBracket || NotifyType == EBlendSpaceNotifyType::BracketClosed)
+	{
+		RefreshDetails();
+	}
 }
 
 void FBlendSpaceDetails::RefreshDetails() const

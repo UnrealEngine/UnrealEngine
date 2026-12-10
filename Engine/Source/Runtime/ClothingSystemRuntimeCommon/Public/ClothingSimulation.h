@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 #pragma once
 
 #include "ClothingSimulationInterface.h"
@@ -93,10 +94,12 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 {
 public:
 	UE_API FClothingSimulationCommon();
+	UE_DEPRECATED_OVERRIDE(5.7, "Use IClothingSimulationInterface instead.")
 	UE_API virtual ~FClothingSimulationCommon();
 
 protected:
 	/** Fills in the base data for a clothing simulation */
+	UE_DEPRECATED_OVERRIDE(5.7, "Use IClothingSimulationInterface instead.")
 	UE_API virtual void FillContextAndPrepareTick(const USkeletalMeshComponent* InComponent, float InDeltaTime, IClothingSimulationContext* InOutContext, bool bIsInitialization, bool bForceTeleportResetOnly) override;
 
 protected:

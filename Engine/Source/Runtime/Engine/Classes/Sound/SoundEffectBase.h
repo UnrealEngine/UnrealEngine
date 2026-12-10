@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 #pragma once
 
 #include "CoreMinimal.h"
@@ -50,13 +51,31 @@ class USoundEffectPreset;
 		} \
 		void UpdateSettings(const F##EFFECT_NAME##Settings& InSettings) \
 		{ \
+			const bool bUpdateSavedSettings = ShouldUpdateSavedSettings(); \
+			if (bUpdateSavedSettings) \
+			{ \
+				Modify(); \
+			} \
 			FScopeLock ScopeLock(&SettingsCritSect); \
+			if (bUpdateSavedSettings) \
+			{ \
+				Settings = InSettings; \
+			} \
 			SettingsCopy = InSettings; \
 			Update(); \
 		} \
 		void UpdateSettings(TUniqueFunction<void(F##EFFECT_NAME##Settings&)> InCommand) \
 		{ \
+			const bool bUpdateSavedSettings = ShouldUpdateSavedSettings(); \
+			if (bUpdateSavedSettings) \
+			{ \
+				Modify(); \
+			} \
 			FScopeLock ScopeLock(&SettingsCritSect); \
+			if (bUpdateSavedSettings) \
+			{ \
+				InCommand(Settings); \
+			} \
 			InCommand(SettingsCopy); \
 			Update(); \
 		} \

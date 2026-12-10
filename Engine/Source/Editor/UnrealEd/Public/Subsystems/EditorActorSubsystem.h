@@ -1,17 +1,22 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Editor/EditorEngine.h"
 #include "EditorSubsystem.h"
 #include "GameFramework/Actor.h"
 #include "Kismet/BlueprintFunctionLibrary.h"
+#include "ToolsetCore/ToolsetProvider.h"
+#include "WorldPartition/WorldPartitionBlueprintLibrary.h"
 
 #include "EditorActorSubsystem.generated.h"
 
 class AActor;
 class ABrush;
 class UActorFactory;
+class UBrushBuilder;
 class ULightComponent;
 
 /** delegate type for triggering when new actors are dropped on to the viewport via drag and drop */
@@ -42,11 +47,11 @@ DECLARE_DYNAMIC_MULTICAST_DELEGATE(FOnDeleteActorsEnd);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnActorLabelChanged, AActor*, Actor);
 
 /**
-* UEditorActorUtilitiesSubsystem
-* Subsystem for exposing actor related utilities to scripts,
-*/
+ * Actors of the open level's editor world for scripts. The one tool resolves actor descriptors to loaded actors.
+ * Placement, duplication, selection, replacement and destruction are Blueprint and Python only.
+ */
 UCLASS(MinimalAPI)
-class UEditorActorSubsystem : public UEditorSubsystem
+class UEditorActorSubsystem : public UEditorSubsystem, public IToolsetProvider
 {
 	GENERATED_BODY()
 
@@ -54,6 +59,11 @@ public:
 
 	UNREALED_API virtual void Initialize(FSubsystemCollectionBase& Collection) override;
 	UNREALED_API virtual void Deinitialize() override;
+
+	//~ Begin IToolsetProvider
+	virtual bool UsesInstanceDispatch() const override { return true; }
+	UNREALED_API virtual UObject* ResolveToolDispatchTarget() const override;
+	//~ End IToolsetProvider
 
 	UPROPERTY(BlueprintAssignable, Category = "Editor Scripting | Level Utility")
 	FOnEditNewActorsDropped OnNewActorsDropped;
@@ -208,6 +218,14 @@ public:
 	UNREALED_API AActor* GetActorReference(FString PathToActor);
 
 	/**
+	 * Finds the loaded actor of each actor descriptor in the editor world.
+	 * @param ActorDescs Descriptors to resolve, matched by InstanceGuid, or by Guid when InstanceGuid is unset.
+	 * @return One actor per descriptor, in the same order, null where no loaded actor found.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Level Utility", meta = (AICallable, AIAccessMode = "Read"))
+	UNREALED_API TArray<AActor*> GetActorsForActorDescs(const TArray<FActorDesc>& ActorDescs);
+
+	/**
 	 * Create an actor and place it in the world editor. The Actor can be created from a Factory, Archetype, Blueprint, Class or an Asset.
 	 * The actor will be created in the current level and will be selected.
 	 * @param	ObjectToUse		Asset to attempt to use for an actor to place.
@@ -324,6 +342,23 @@ public:
 	UNREALED_API static void ConvertSelectedBrushesToVolumes(UClass* InVolumeClass);
 
 	/**
+	 * Rebuilds an existing brush without changing its transform, pivot or visibility.
+	 * Copies the builder into the actor if it is externally owned.
+	 * Creates an undo transaction or joins the caller's active transaction.
+	 * When editing the actor's current builder, record it for undo before changing its parameters.
+	 *
+	 * Requires an editor-world actor and no active PIE/SIE session.
+	 * @param BSPRebuild Defer for batching; a final Immediate call processes pending BSP,
+	 * respecting the editor's BSP auto-update setting.
+	 * @return True on success; raises a script exception on failure.
+	 */
+	//~ Native callers receive false on failure. Interactive tools use UEditorEngine::RebuildBrush for PIE/SIE support.
+	//~ Call Modify() on an actor-owned builder inside the caller's transaction before editing its parameters.
+	//~ Custom builders must leave the brush unchanged on failure, as standard editor builders do.
+	UFUNCTION(meta = (PythonCallable), Category = "Editor Scripting | Level Utility")
+	UNREALED_API bool RebuildBrush(ABrush* BrushActor, UBrushBuilder* BrushBuilder, EBrushBSPRebuild BSPRebuild = EBrushBSPRebuild::Immediate);
+
+	/**
 	 * Called to convert actors of one class type to another
 	 *
 	 * @param InFromClass The class converting from
@@ -357,6 +392,36 @@ public:
 		TArray<AActor*>* InOutNewActors = nullptr,
 		bool bInCopySourceProperties = true
 	);
+
+	/**
+	 * Replaces actors with new instances of a native Actor class, matching the editor's
+	 * "Replace Selected Actors With..." command. NewActorClass must have a registered actor
+	 * factory that can create instances without a source asset (e.g. lights, empty actors);
+	 * asset-backed classes such as StaticMeshActor should use ReplaceActorsWithAsset instead.
+	 *
+	 * @param ActorsToReplace - the actors to replace. Must not contain null or duplicate entries.
+	 * @param NewActorClass - the Actor class to create in their place.
+	 * @return the actors that were successfully replaced, in the same relative order as
+	 *   ActorsToReplace. Shorter than ActorsToReplace if some actors could not be replaced;
+	 *   see the log for details.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Level Utility", meta = (DeterminesOutputType = "NewActorClass"))
+	UNREALED_API TArray<AActor*> ReplaceActorsWithClass(const TArray<AActor*>& ActorsToReplace, TSubclassOf<AActor> NewActorClass);
+
+	/**
+	 * Replaces actors with new actors created from an asset (e.g. a static mesh, Blueprint, or
+	 * particle system), matching the editor's "Replace Selected Actors With..." command.
+	 *
+	 * @param ActorsToReplace - the actors to replace. Must not contain null or duplicate entries.
+	 * @param NewActorAsset - the asset to create the new actors from.
+	 * @param bCopySourceProperties - if true and NewActorAsset is a Blueprint that shares a
+	 *   native parent with a replaced actor's class, copies over that actor's property values.
+	 * @return the actors that were successfully replaced, in the same relative order as
+	 *   ActorsToReplace. Shorter than ActorsToReplace if some actors could not be replaced;
+	 *   see the log for details.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Level Utility")
+	UNREALED_API TArray<AActor*> ReplaceActorsWithAsset(const TArray<AActor*>& ActorsToReplace, UObject* NewActorAsset, bool bCopySourceProperties = true);
 
 	/**
 	 * Sets the world transform of the given actor, if possible.

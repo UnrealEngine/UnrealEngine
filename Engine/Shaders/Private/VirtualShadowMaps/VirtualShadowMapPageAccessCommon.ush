@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 	VirtualShadowMapPageAccessCommon.ush:
@@ -114,8 +115,11 @@ struct FVirtualSMLevelOffset
 		FVirtualSMLevelOffset Result;
 		Result.LevelTexelOffset.x = PackedLevelOffset >> 16u;
 		Result.LevelTexelOffset.y = PackedLevelOffset & 0xFFFFu;
-		// We can derive the bIsSinglePageSM flag from the level offset since it will always be in the 0th page
-		Result.bIsSinglePageSM = all(Result.LevelTexelOffset < VSM_PAGE_SIZE);
+		// We can derive the bIsSinglePageSM flag from the level offset.
+		// Single-page VSMs are packed into a reserved region at the page table origin that is 
+		// VSM_SINGLE_PAGE_REGION_WIDTH (= reserved slots * VSM_LEVEL0_DIM_PAGES_XY) wide and 
+		// strictly less than VSM_LEVEL0_DIM_PAGES_XY tall.
+		Result.bIsSinglePageSM = all(Result.LevelTexelOffset < uint2(VSM_SINGLE_PAGE_REGION_WIDTH, VSM_LEVEL0_DIM_PAGES_XY));
 		return Result;
 	}
 };
@@ -130,14 +134,15 @@ FVirtualSMLevelOffset CalcPageTableLevelOffset(FVirtualShadowMapHandle VirtualSh
 	Result.bIsSinglePageSM = VirtualShadowMapHandle.IsSinglePage();
 	if (Result.bIsSinglePageSM)
 	{
-		// Map into single page at 0,0
-		Result.LevelTexelOffset.y = VirtualShadowMapHandle.Id >> VSM_LOG2_PAGE_SIZE;
-		Result.LevelTexelOffset.x = VirtualShadowMapHandle.Id & VSM_PAGE_SIZE_MASK;
+		// Single-page shadow maps are packed into the reserved region at the page table origin, 
+		// addressed in page-table-entry units. The region is VSM_SINGLE_PAGE_REGION_WIDTH wide.
+		Result.LevelTexelOffset.y = VirtualShadowMapHandle.Id >> VSM_LOG2_SINGLE_PAGE_REGION_WIDTH;
+		Result.LevelTexelOffset.x = VirtualShadowMapHandle.Id & VSM_LOG2_SINGLE_PAGE_REGION_MASK;
 	}
 	else
 	{
-		// Skip the first one as we reserve that for the single-page bozos
-		uint FullId = uint(VirtualShadowMapHandle.Id - VSM_MAX_SINGLE_PAGE_SHADOW_MAPS) + 1u; 
+		// Skip the entries reserved for the single-page shadow map region.
+		uint FullId = uint(VirtualShadowMapHandle.Id - VSM_MAX_SINGLE_PAGE_SHADOW_MAPS) + VSM_PAGE_TABLE_FULL_SHADOW_MAP_OFFSET; 
 		Result.LevelTexelOffset.y = (FullId >> VirtualShadowMap.PageTableRowShift) * VSM_PAGE_TABLE_TEX2D_SIZE_Y;
 		Result.LevelTexelOffset.x = (FullId & VirtualShadowMap.PageTableRowMask) * VSM_PAGE_TABLE_TEX2D_SIZE_X;
 
@@ -252,6 +257,18 @@ struct FShadowPhysicalPage
 	bool bThisLODValidForRendering;		// Valid physical page mapped for rendering into
 	bool bThisLODValid;		// Valid page mapped at this specific level (equivalent to bAnyMipValid && LODOffset == 0)
 };
+
+FShadowPhysicalPage WaveReadLaneFirstStruct(FShadowPhysicalPage In)
+{
+	FShadowPhysicalPage Result;
+	Result.PhysicalAddress = WaveReadLaneFirst(In.PhysicalAddress);
+	Result.LODOffset = WaveReadLaneFirst(In.LODOffset);
+	Result.bAnyLODValid = (bool)WaveReadLaneFirst((uint)In.bAnyLODValid);
+	Result.bIsSecondaryRequest = (bool)WaveReadLaneFirst((uint)In.bIsSecondaryRequest);
+	Result.bThisLODValidForRendering = (bool)WaveReadLaneFirst((uint)In.bThisLODValidForRendering);
+	Result.bThisLODValid = (bool)WaveReadLaneFirst((uint)In.bThisLODValid);
+	return Result;
+}
 
 #define VSM_PHYSICAL_PAGE_SECONDARY_REQUEST_FLAG	0x20000000
 #define VSM_PHYSICAL_PAGE_VALID_FOR_RENDERING_FLAG	0x40000000

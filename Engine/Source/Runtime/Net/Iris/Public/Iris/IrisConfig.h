@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -37,6 +38,11 @@ IRISCORE_API bool IsSchedulingCreationDependenciesFirst();
 /** CSV stats. */
 #ifndef UE_NET_IRIS_CSV_STATS
 #	define UE_NET_IRIS_CSV_STATS CSV_PROFILER_STATS
+#endif
+
+/** Gates the per-frame ReportCSVStats flush call so TypeStats data is emitted to NetTrace and CSV.*/
+#ifndef UE_NET_IRIS_TYPE_STATS_ENABLED
+#	define UE_NET_IRIS_TYPE_STATS_ENABLED (UE_NET_IRIS_CSV_STATS || UE_NET_TRACE_ENABLED)
 #endif
 
 /** Enables code that detects non-thread safe access to network data */

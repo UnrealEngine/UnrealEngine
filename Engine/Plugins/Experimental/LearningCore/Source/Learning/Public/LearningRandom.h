@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -127,6 +128,16 @@ namespace UE::Learning::Random
 		TLearningArrayView<1, uint32> Output,
 		const uint32 State,
 		const FIndexSet Indices);
+
+	/**
+	 * Fills the output array with integers sampled uniformly from the inclusive range [Min, Max] without replacement. 
+	 * The output array must not be larger than the number of integers in that range.
+	 */
+	UE_API void IntArrayInRangeWithoutReplacement(
+		TLearningArrayView<1, int32> Output,
+		const uint32 State,
+		const int32 Min,
+		const int32 Max);
 
 	UE_API void FloatArray(
 		TLearningArrayView<1, float> Output,
@@ -292,6 +303,12 @@ namespace UE::Learning::Random
 		TLearningArrayView<1, uint32> Output,
 		uint32& State,
 		const FIndexSet Indices);
+
+	UE_API void SampleIntArrayInRangeWithoutReplacement(
+		TLearningArrayView<1, int32> Output,
+		uint32& State,
+		const int32 Min,
+		const int32 Max);
 
 	UE_API void SampleFloatArray(
 		TLearningArrayView<1, float> Output,

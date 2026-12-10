@@ -1,8 +1,11 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
 #include "Modules/ModuleInterface.h"
+
+class UStruct;
 
 namespace UE::Editor::DataStorage::TypeInfo
 {
@@ -21,6 +24,8 @@ namespace UE::Editor::DataStorage::TypeInfo
 
 		TEDSTYPEINFO_API void RefreshTypeInfo();
 		TEDSTYPEINFO_API void FlushTypeInfo();
+
+		TEDSTYPEINFO_API void AddTypeInfo(const UStruct* Type);
 
 		void SetTypeInfoFactoryEnabled() { bTypeInfoFactoryEnabled = true; }
 

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -36,76 +37,6 @@ struct FAnimBankBlockHeader
 	uint BlockLocalIndex                : 16;
 	uint BlockTransformCount            : 16;
 };
-
-struct FBoneRetargetingData
-{
-	uint AnimBoneIndex : 16;
-	uint RetargetMode  : 15;
-	uint bRequiresRefPoseRetarget : 1;
-};
-SKINNING_STATIC_ASSERT(sizeof(FBoneRetargetingData) == 4, "FBoneRetargetingData must be 4 bytes");
-
-#define MAX_ANIM_SEQUENCE_LAYERS 4
-
-#define SKINNING_LAYER_MODE_OVERRIDE 0
-#define SKINNING_LAYER_MODE_ADDITIVE 1
-
-#define SKINNING_MAX_KEY_INDEX 65535
-
-#define SKINNING_LAYER_MODE_BITS_PER_LAYER 2
-#define SKINNING_LAYER_MODE_MASK_PER_LAYER ((1 << SKINNING_LAYER_MODE_BITS_PER_LAYER) - 1)
-
-#define SKINNING_INVALID_BONE_MASK_OFFSET 0x3FFFFFF
-
-#define SKINNING_MAX_BONES_PER_GROUP 1024
-#define SKINNING_MAX_BONES_PER_GROUP_MESHSPACE 256
-
-// Per-layer header. One entry per layer per track.
-struct FEvaluateLayerHeader
-{
-	uint  BoneMapBufferOffset;
-	uint  DstTransformBufferOffset1;
-	uint  DstTransformBufferOffset2;
-	uint  SampleDataOffset;
-	float BlendWeight;
-	float LayerWeight;
-	uint  BoneMaskAndSampleCounts;               // [0:25] BoneMask, [26:28] NumSourceSamples, [29:31] NumTargetSamples
-	uint  InvGlobalRefPoseTransformBufferOffset;
-};
-SKINNING_STATIC_ASSERT(sizeof(FEvaluateLayerHeader) == 32, "FEvaluateLayerHeader must be 32 bytes");
-
-// Per-sample pose evaluation data. Tightly packed per track.
-struct FSamplePoseData
-{
-	float Alpha;
-	uint  KeyIndex0;
-	uint  KeyIndex1;
-	uint  SequenceTransformBufferOffset;
-	uint  RetargetingTransformBufferOffset;
-	uint  RetargetingDataBufferOffset;
-	uint  NumAnimBones;
-	float Weight;
-};
-SKINNING_STATIC_ASSERT(sizeof(FSamplePoseData) == 32, "FSamplePoseData must be 32 bytes");
-
-struct FBoneHierarchyData
-{
-	uint ParentIndex    : 16;
-	uint TransformIndex : 16;
-};
-SKINNING_STATIC_ASSERT(sizeof(FBoneHierarchyData) == 4, "FBoneHierarchyData must be 4 bytes");
-
-#ifdef __cplusplus
-inline void SetBoneMaskAndSampleCounts(FEvaluateLayerHeader& H, uint32 BoneMask, uint32 NumSource, uint32 NumTarget)
-{
-	H.BoneMaskAndSampleCounts = (BoneMask & 0x3FFFFFF) | (NumSource << 26) | (NumTarget << 29);
-}
-#else
-uint  GetBoneMaskOffset(FEvaluateLayerHeader H)      { return H.BoneMaskAndSampleCounts & 0x3FFFFFF; }
-uint  GetNumSourceSamples(FEvaluateLayerHeader H)    { return (H.BoneMaskAndSampleCounts >> 26) & 0x7; }
-uint  GetNumTargetSamples(FEvaluateLayerHeader H)    { return (H.BoneMaskAndSampleCounts >> 29) & 0x7; }
-bool  HasBoneMask(FEvaluateLayerHeader H)             { return GetBoneMaskOffset(H) != SKINNING_INVALID_BONE_MASK_OFFSET; }
-#endif
 
 struct FResolveAttachmentBlockHeader
 {

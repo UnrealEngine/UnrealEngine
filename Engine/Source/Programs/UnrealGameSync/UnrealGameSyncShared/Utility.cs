@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 using System;
 using System.Collections.Generic;
@@ -213,15 +214,12 @@ namespace UnrealGameSync
 				int maxChangesForBatch = maxChanges ?? 20;
 				List<string> syncPathsWithChange = syncPaths.Select(x => $"{x}{range}").ToList();
 
-				List<ChangesRecord> changes;
-				if (minChangeNumber == null)
-				{
-					changes = await perforce.GetChangesAsync(ChangesOptions.IncludeTimes | ChangesOptions.LongOutput, maxChangesForBatch, ChangeStatus.Submitted, syncPathsWithChange, cancellationToken);
-				}
-				else
-				{
-					changes = await perforce.GetChangesAsync(ChangesOptions.IncludeTimes | ChangesOptions.LongOutput, clientName: null, minChangeNumber: minChangeNumber.Value, maxChangesForBatch, ChangeStatus.Submitted, userName: null, fileSpecs: syncPathsWithChange, cancellationToken: cancellationToken);
-				}
+				// The path-side @range already encodes the lower bound. Do NOT additionally pass
+				// minChangeNumber to GetChangesAsync: combining `-e<N>` with a path-side `@<min>,...`
+				// revspec triggers a Perforce server bug that bypasses ChangeView (import-at)
+				// restrictions on stream specs, leaking changes from pinned imports into the
+				// workspace's change list.
+				List<ChangesRecord> changes = await perforce.GetChangesAsync(ChangesOptions.IncludeTimes | ChangesOptions.LongOutput, maxChangesForBatch, ChangeStatus.Submitted, syncPathsWithChange, cancellationToken);
 
 				// Sort the changes in case we get interleaved output from multiple sync paths
 				changes = changes.OrderByDescending(x => x.Number).Take(maxChangesForBatch).ToList();

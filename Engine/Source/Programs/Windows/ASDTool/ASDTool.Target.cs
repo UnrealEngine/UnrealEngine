@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 using UnrealBuildTool;
 
@@ -41,5 +42,8 @@ public class ASDToolTarget : TargetRules
 		GlobalDefinitions.Add("SQLITE_OS_WIN=1");
 
 		GlobalDefinitions.Add("AUTOSDKS_ENABLED=0");
+		
+		GlobalDefinitions.Add("ALLOW_LOG_FILE=0");
+		GlobalDefinitions.Add("NOINITCRASHREPORTER=1");
 	}
 }

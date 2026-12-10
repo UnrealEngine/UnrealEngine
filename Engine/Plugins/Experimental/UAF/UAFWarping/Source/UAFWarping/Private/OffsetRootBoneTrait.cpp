@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "OffsetRootBoneTrait.h"
 
@@ -372,25 +373,25 @@ void FAnimNextOffsetRootBoneTask::Execute(UE::UAF::FEvaluationVM& VM) const
 
 		const FTransform TargetBoneInitialTransformWorld = InputBoneTransform * ComponentTransform;
 		const FTransform TargetBoneTransformWorld = TargetBoneTransform * ComponentTransform;
-		
+
 		const UObject* LogOwner = InstanceData->HostObject.Get();
 
 		if (InstanceData->MaxTranslationError >= 0.0f)
 		{
 			const float OuterCircleRadius = InstanceData->MaxTranslationError + InnerCircleRadius;
-			UE_VLOG_CIRCLE_THICK(LogOwner, TEXT("OffsetRootBone"), Display, ComponentTransform.GetLocation() + CircleOffset, FVector::UpVector, OuterCircleRadius, FColor::Red, CircleThickness, TEXT(""));
+			UE_VLOG_WIRECIRCLE_THICK(LogOwner, TEXT("OffsetRootBone"), Display, ComponentTransform.GetLocation() + CircleOffset, FVector::UpVector, OuterCircleRadius, FColor::Red, CircleThickness, TEXT(""));
 		}
-		
-		UE_VLOG_CIRCLE_THICK(LogOwner, LogName, Display, ComponentTransform.GetLocation() + CircleOffset, FVector::UpVector, InnerCircleRadius, FColor::Blue, CircleThickness, TEXT(""));
+
+		UE_VLOG_WIRECIRCLE_THICK(LogOwner, LogName, Display, ComponentTransform.GetLocation() + CircleOffset, FVector::UpVector, InnerCircleRadius, FColor::Blue, CircleThickness, TEXT(""));
 		UE_VLOG_ARROW(LogOwner, LogName, Display,
 			ComponentTransform.GetLocation() + CircleOffset,
 			ComponentTransform.GetLocation() + InnerCircleRadius * ComponentTransform.GetRotation().GetRightVector() + CircleOffset,
 			FColor::Blue, TEXT(""));
-		
-		UE_VLOG_CIRCLE_THICK(LogOwner, LogName, Display, TargetBoneTransformWorld.GetLocation() + CircleOffset, FVector::UpVector, InnerCircleRadius, FColor::Green, CircleThickness, TEXT(""));
+
+		UE_VLOG_WIRECIRCLE_THICK(LogOwner, LogName, Display, TargetBoneTransformWorld.GetLocation() + CircleOffset, FVector::UpVector, InnerCircleRadius, FColor::Green, CircleThickness, TEXT(""));
 		UE_VLOG_ARROW(LogOwner, LogName, Display,
-		 	TargetBoneTransformWorld.GetLocation() + CircleOffset,
-		 	TargetBoneTransformWorld.GetLocation() + InnerCircleRadius * TargetBoneTransformWorld.GetRotation().GetRightVector() + CircleOffset,
+			TargetBoneTransformWorld.GetLocation() + CircleOffset,
+			TargetBoneTransformWorld.GetLocation() + InnerCircleRadius * TargetBoneTransformWorld.GetRotation().GetRightVector() + CircleOffset,
 			FColor::Green, TEXT(""));
 	}
 #endif

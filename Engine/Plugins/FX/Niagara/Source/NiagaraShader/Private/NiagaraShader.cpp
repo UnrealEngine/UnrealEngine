@@ -1,7 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "NiagaraShader.h"
 #include "NiagaraSettings.h"
+#include "NiagaraShaderFileHash.h"
 #include "NiagaraShared.h"
 #include "NiagaraScriptBase.h"
 #include "RenderingThread.h"
@@ -250,7 +252,7 @@ bool FNiagaraShaderMapId::operator==(const FNiagaraShaderMapId& ReferenceSet) co
 }
 
 #if WITH_EDITOR
-void FNiagaraShaderMapId::AppendKeyString(FString& KeyString) const
+void FNiagaraShaderMapId::AppendKeyString(EShaderPlatform Platform, FString& KeyString) const
 {
 	BaseCompileHash.AppendString(KeyString);
 	KeyString.AppendChar('_');
@@ -314,7 +316,7 @@ void FNiagaraShaderMapId::AppendKeyString(FString& KeyString) const
 	}
 
 	// Add the inputs for any shaders that are stored inline in the shader map
-	AppendKeyStringShaderDependencies(MakeArrayView(ShaderTypeDependencies), LayoutParams, KeyString);
+	AppendKeyStringShaderDependencies(MakeArrayView(ShaderTypeDependencies), LayoutParams, Platform, KeyString);
 }
 
 /**
@@ -536,7 +538,7 @@ static FString GetNiagaraShaderMapKeyString(const FNiagaraShaderMapId& ShaderMap
 	FString ShaderMapKeyString = Format.ToString() + TEXT("_") + FString(FString::FromInt(GetTargetPlatformManagerRef().ShaderFormatVersion(Format))) + TEXT("_");
 	NiagaraShaderMapAppendKeyString(Platform, ShaderMapKeyString);
 	ShaderMapAppendKeyString(Platform, ShaderMapKeyString);
-	ShaderMapId.AppendKeyString(ShaderMapKeyString);
+	ShaderMapId.AppendKeyString(Platform, ShaderMapKeyString);
 	static UE::DerivedData::FCacheBucket LegacyBucket(TEXTVIEW("LegacyNIAGARASM"), TEXTVIEW("NiagaraShader"));
 	return FDerivedDataCacheInterface::BuildCacheKey(TEXT("NIAGARASM"), *NIAGARASHADERMAP_DERIVEDDATA_VER, *ShaderMapKeyString);
 }
@@ -1031,14 +1033,6 @@ FNiagaraShaderMap::~FNiagaraShaderMap()
 	check(!bRegistered);
 }
 
-
-bool FNiagaraShaderMap::Serialize(FArchive& Ar, bool bInlineShaderResources, bool bLoadingCooked)
-{
-	FShaderSerializeContext Ctx(Ar);
-	Ctx.bLoadingCooked = bLoadingCooked;
-	return Serialize(Ctx);
-}
-
 bool FNiagaraShaderMap::Serialize(FShaderSerializeContext& Ctx)
 {
 	// Note: This is saved to the DDC, not into packages (except when cooked)
@@ -1177,6 +1171,13 @@ FNiagaraShader::FNiagaraShader(const FNiagaraShaderType::CompiledShaderInitializ
 	}
 }
 
+const FGuid& GetNiagaraGpuScriptPlatformMatchVersion()
+{
+	// 1: the shader platform is matched as well as the id (before, a second shader platform of a feature level could get the first's map)
+	static const FGuid Version(0x3D7A5C21, 0x9B4E4F16, 0x8C2D1A07, 0xE5B69F43);
+	return Version;
+}
+
 #if WITH_EDITORONLY_DATA
 void FNiagaraShader::BuildClassSchema(FAppendToClassSchemaContext& Context)
 {
@@ -1194,19 +1195,23 @@ void FNiagaraShader::BuildClassSchema(FAppendToClassSchemaContext& Context)
 	const FSHAHash ShaderLayoutHash = GetShaderTypeLayoutHash(StaticGetTypeLayoutDesc<FNiagaraShader>(), DefaultLayoutParams);
 	Context.Update(&ShaderLayoutHash, sizeof(ShaderLayoutHash));
 
+	// Niagara packages cooked under an older per-shader-platform matching recook (their shader maps can sit in the wrong library)
+	const FGuid& PlatformMatchVersion = GetNiagaraGpuScriptPlatformMatchVersion();
+	Context.Update(&PlatformMatchVersion, sizeof(PlatformMatchVersion));
+
 	const uint32 ShaderParamStructHash = TShaderParameterStructTypeInfo<FNiagaraShader::FParameters>::GetStructMetadata()->GetLayoutHash();
 	Context.Update(&ShaderParamStructHash, sizeof(ShaderParamStructHash));
 
 	// Add in any referenced HLSL files.
 	if (AllowShaderCompiling())
 	{
-		const FSHAHash InstanceShaderHash = GetShaderFileHash((TEXT("/Plugin/FX/Niagara/Private/NiagaraEmitterInstanceShader.usf")), EShaderPlatform::SP_PCD3D_SM5);
+		const FSHAHash InstanceShaderHash = FNiagaraShaderFileHash::GetShaderFileHash(TEXT("/Plugin/FX/Niagara/Private/NiagaraEmitterInstanceShader.usf"));
 		Context.Update(&InstanceShaderHash, sizeof(InstanceShaderHash));
 
-		const FSHAHash NiagaraShaderVersionHash = GetShaderFileHash((TEXT("/Plugin/FX/Niagara/Private/NiagaraShaderVersion.ush")), EShaderPlatform::SP_PCD3D_SM5);
+		const FSHAHash NiagaraShaderVersionHash = FNiagaraShaderFileHash::GetShaderFileHash(TEXT("/Plugin/FX/Niagara/Private/NiagaraShaderVersion.ush"));
 		Context.Update(&NiagaraShaderVersionHash, sizeof(NiagaraShaderVersionHash));
 
-		const FSHAHash ShaderVersionHash = GetShaderFileHash((TEXT("/Engine/Public/ShaderVersion.ush")), EShaderPlatform::SP_PCD3D_SM5);
+		const FSHAHash ShaderVersionHash = FNiagaraShaderFileHash::GetShaderFileHash(TEXT("/Engine/Public/ShaderVersion.ush"));
 		Context.Update(&ShaderVersionHash, sizeof(ShaderVersionHash));
 	}
 

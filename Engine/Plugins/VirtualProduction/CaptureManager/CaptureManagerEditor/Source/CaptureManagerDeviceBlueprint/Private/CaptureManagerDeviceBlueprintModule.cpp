@@ -1,16 +1,21 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "CaptureManagerDeviceBlueprintModule.h"
 
+#include "CaptureManagerDeviceBlueprintLibrary.h"
 #include "CaptureManagerDeviceSession.h"
 #include "Modules/ModuleManager.h"
 
 void FCaptureManagerDeviceBlueprintModule::StartupModule()
 {
+	ToolsetRegistration.Emplace(UCaptureManagerDeviceBlueprintLibrary::StaticClass());
 }
 
 void FCaptureManagerDeviceBlueprintModule::ShutdownModule()
 {
+	ToolsetRegistration.Reset();
+
 	TArray<TStrongObjectPtr<UCaptureManagerDeviceSession>> Sessions;
 	{
 		FScopeLock Lock(&SessionsMutex);

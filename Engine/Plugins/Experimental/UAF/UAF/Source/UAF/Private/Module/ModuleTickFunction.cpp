@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Module/ModuleTickFunction.h"
 
@@ -7,12 +8,14 @@
 #include "RigVMRuntimeDataRegistry.h"
 #include "Algo/TopologicalSort.h"
 #include "CrashReporter/CrashReporterHandler.h"
+#include "Misc/ScopeExit.h"
 #include "Module/AnimNextModule.h"
 #include "Module/AnimNextModuleInstance.h"
 #include "Module/ModuleTaskContext.h"
 #include "Module/RigUnit_AnimNextModuleEvents.h"
 #include "Module/ModuleEvents.h"
 #include "Module/SystemReference.h"
+#include "Variables/UAFOutputVariableContext.h"
 #include "Module/UAFWeakSystemReference.h"
 #include "TraitCore/TraitEventList.h"
 
@@ -102,6 +105,12 @@ void FModuleEventTickFunction::EndTick(float DeltaTime)
 		}
 	}
 
+	if (TSharedPtr<UE::UAF::FUAFOutputVariableContext> OutputContext = ModuleInstance->GetOutputVariableContext())
+	{
+		OutputContext->Publish();
+	}
+	ModuleInstance->QueueAfterTickGameThreadTasks();
+
 	if (!MainThreadActionEventList.IsEmpty())
 	{
 		RunTaskOnGameThread([MainThreadActionEventList = MoveTemp(MainThreadActionEventList)]()
@@ -188,7 +197,22 @@ void FModuleEventTickFunction::Run(float InDeltaTime)
 {
 	SCOPED_NAMED_EVENT(UAF_Module_EventTick, FColor::Orange);
 	UAF_CRASH_REPORTER_SCOPE(ModuleInstance->GetObject(), ModuleInstance->GetSystem(), Run);
-	
+
+	// Recorded for the duration of the event so anything it reaches can tell which phase it belongs to
+	ModuleInstance->ExecutingTickGroup = TickGroup;
+	ON_SCOPE_EXIT
+	{
+		ModuleInstance->ExecutingTickGroup.Reset();
+	};
+
+	// UWorld::Tick already applied world time dilation to InDeltaTime, the host's clock adds the rest (such as actor time dilation).
+	// Asked once per frame, by the first event, so every event of the frame runs on one clock.
+	if (bFirstUserEvent)
+	{
+		ModuleInstance->UpdateClockDeltaTime(InDeltaTime);
+	}
+	const float ClockDeltaTime = ModuleInstance->GetClockDeltaTime();
+
 	{
 		TUniqueFunction<void(const FModuleTaskContext&)> Function;
 		while (PreExecuteTasks.Dequeue(Function))
@@ -197,6 +221,9 @@ void FModuleEventTickFunction::Run(float InDeltaTime)
 		}
 	}
 
+	// Tasks can push transforms, so apply after them
+	ModuleInstance->ApplyPendingTransforms();
+
 	if (bFirstUserEvent)
 	{
 #if UAF_TRACE_ENABLED
@@ -204,24 +231,27 @@ void FModuleEventTickFunction::Run(float InDeltaTime)
 #endif
 
 		// Execute any WT bindings, if the event is valid
-		ExecuteBindings_WT(InDeltaTime);
+		ExecuteBindings_WT(ClockDeltaTime);
 
 		// Run the pending initialize if required
 		if (ModuleInstance->InitState == FAnimNextModuleInstance::EInitState::PendingInitializeEvent)
 		{
-			Initialize(InDeltaTime);
+			Initialize(ClockDeltaTime);
 			ModuleInstance->TransitionToInitState(FAnimNextModuleInstance::EInitState::FirstUpdate);
 		}
 
 		// Call module component's extension points
-		ModuleInstance->BeginExecution(InDeltaTime);
+		ModuleInstance->BeginExecution(ClockDeltaTime);
+
+		// Components can push transforms from OnBeginExecution, so apply again before the graph runs
+		ModuleInstance->ApplyPendingTransforms();
 	}
 
 	ModuleInstance->RaiseTraitEvents(ModuleInstance->InputEventList);
 
 	OnPreModuleEvent.Broadcast(FModuleTaskContext(*ModuleInstance));
 
-	ModuleInstance->RunScriptEvent(Event, InDeltaTime);
+	ModuleInstance->RunScriptEvent(Event, ClockDeltaTime);
 
 	ModuleInstance->RaiseTraitEvents(ModuleInstance->OutputEventList);
 
@@ -235,7 +265,7 @@ void FModuleEventTickFunction::Run(float InDeltaTime)
 
 	if (bLastUserEvent)
 	{
-		EndTick(InDeltaTime);
+		EndTick(ClockDeltaTime);
 	}
 }
 

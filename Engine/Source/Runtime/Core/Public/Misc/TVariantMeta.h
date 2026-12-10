@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -48,34 +49,6 @@ namespace Private
 	struct TAlwaysFArchive
 	{
 		using Type = FArchive;
-	};
-
-	/** Determine if all the types in a template parameter pack has duplicate types */
-	template <typename...>
-	struct TTypePackContainsDuplicates;
-
-	/** A template parameter pack containing a single type has no duplicates */
-	template <typename T>
-	struct TTypePackContainsDuplicates<T>
-	{
-		static constexpr inline bool Value = false;
-	};
-
-	/**
-	 * A template parameter pack containing the same type adjacently contains duplicate types.
-	 * The next structure ensures that we check all pairs of types in a template parameter pack.
-	 */
-	template <typename T, typename... Ts>
-	struct TTypePackContainsDuplicates<T, T, Ts...>
-	{
-		static constexpr inline bool Value = true;
-	};
-
-	/** Check all pairs of types in a template parameter pack to determine if any type is duplicated */
-	template <typename T, typename U, typename... Rest>
-	struct TTypePackContainsDuplicates<T, U, Rest...>
-	{
-		static constexpr inline bool Value = TTypePackContainsDuplicates<T, Rest...>::Value || TTypePackContainsDuplicates<U, Rest...>::Value;
 	};
 
 	/** Determine if any of the types in a template parameter pack are references */

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -71,6 +72,33 @@ namespace uba
 
 		// Link steps, just lots of file transfers
 		if (sv.StartsWith(TCV("solin ")) || sv.StartsWith(TCV("lin ")) ||  sv.StartsWith(TCV("alin ")))
+			return true;
+
+		// Custom commands can run arbitary binaries
+		if (sv.StartsWith(TCV("CUSTOM_")))
+			return true;
+
+		// llvm-rc needs to be supported
+		if (sv.EndsWith(TCV(".rc.res")))
+			return true;
+
+		// runs git
+		if (sv.EndsWith(TCV("VCSVersion.inc")))
+			return true;
+
+		// can't create symlinks remotely
+		if (sv.StartsWith(TCV("CMAKE_SYMLINK_")))
+			return true;
+
+		return false;
+	}
+
+	// Per-edge workarounds for known issues
+	inline bool ShouldRunWithoutDetour(const TString& description)
+	{
+		StringView sv(description);
+
+		if (sv.EndsWith(TCV("install.util")))
 			return true;
 
 		return false;

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -54,6 +55,9 @@ namespace uba
 			m_destroyCoordinator = (UbaDestroyCoordinatorFunc*)(void*)GetProcAddress(coordinatorModule, "UbaDestroyCoordinator");
 			if (!m_destroyCoordinator)
 				return logger.Error(TC("Failed to find UbaDestroyCoordinator function inside %s (%s)"), coordinatorBin.data, LastErrorToText().data);
+			auto getCoordinatorStatusLink = (UbaGetCoordinatorStatusLinkFunc*)(void*)GetProcAddress(coordinatorModule, "UbaGetCoordinatorStatusLink");
+			m_setDemandWeights = (UbaSetCoordinatorDemandWeightsFunc*)(void*)GetProcAddress(coordinatorModule, "UbaSetCoordinatorDemandWeights");
+			auto setIsAgentConnected = (UbaSetCoordinatorIsAgentConnectedFunc*)(void*)GetProcAddress(coordinatorModule, "UbaSetCoordinatorIsAgentConnected");
 
 			m_coordinator = createCoordinator(info);
 			if (!m_coordinator)
@@ -72,6 +76,13 @@ namespace uba
 					return cw.m_networkServer->AddClient(*cw.m_networkBackend, ip, port);
 				}, this);
 
+			if (setIsAgentConnected)
+				setIsAgentConnected(m_coordinator, [](void* userData, const tchar* agentName)
+					{
+						auto& cw = *(CoordinatorWrapper*)userData;
+						return !cw.m_scheduler || cw.m_scheduler->GetSession().IsAgentConnected(agentName);
+					}, this);
+
 			m_coordinator->SetLogCallback([](void* userData, LogEntryType type, const tchar* str)
 				{
 					auto& logger = *(Logger*)userData;
@@ -81,7 +92,10 @@ namespace uba
 			m_networkBackend = &networkBackend;
 			m_networkServer = &networkServer;
 			m_trace = &trace;
-			m_trace->StatusUpdate(m_traceRow, 1, ToView(coordinatorType), LogEntryType_Info, {});
+			StringBuffer<> coordinatorStatusLink;
+			if (getCoordinatorStatusLink && getCoordinatorStatusLink(m_coordinator, coordinatorStatusLink.data, coordinatorStatusLink.capacity))
+				coordinatorStatusLink.count = TStrlen(coordinatorStatusLink.data);
+			m_trace->StatusUpdate(m_traceRow, 1, ToView(coordinatorType), LogEntryType_Info, coordinatorStatusLink);
 
 			if (info.maxCoreCount)
 				RequestHelpers(info.maxCoreCount);
@@ -126,6 +140,15 @@ namespace uba
 				if (m_scheduler)
 					coreCount = Min(m_scheduler->GetProcessCountThatCanRunRemotelyNow(), maxCoreCount);
 
+				if (m_scheduler && m_setDemandWeights)
+				{
+					// Horde helpers match the host, so the totals are what they can pick up
+					float ready, remaining, crossArchitecture, crossPlatform, crossArchAndPlatform;
+					m_scheduler->GetProcessWeightThatCanRunRemotelyNow(ready, crossArchitecture, crossPlatform, crossArchAndPlatform);
+					m_scheduler->GetProcessWeightRemainingRemotely(remaining, crossArchitecture, crossPlatform, crossArchAndPlatform);
+					m_setDemandWeights(m_coordinator, ready, remaining, m_scheduler->IsForceRemote() ? 0.0f : 5.0f, maxCoreCount); // UnrealBuildTool's threshold
+				}
+
 				m_coordinator->SetTargetCoreCount(coreCount); // Need to be called all the time to request more helpers
 			}
 			while (!m_loopCoordinator.IsSet(2000));
@@ -154,6 +177,7 @@ namespace uba
 		Trace* m_trace;
 		Scheduler* m_scheduler = nullptr;
 		UbaDestroyCoordinatorFunc* m_destroyCoordinator = nullptr;
+		UbaSetCoordinatorDemandWeightsFunc* m_setDemandWeights = nullptr;
 		Event m_loopCoordinator;
 		Thread m_coordinatorThread;
 		u32 m_traceRow = 0;

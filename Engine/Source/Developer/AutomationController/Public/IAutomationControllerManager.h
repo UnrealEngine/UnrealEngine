@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -201,6 +202,13 @@ public:
 
 	/** Tick function that will execute enabled tests for different device clusters. */
 	virtual void Tick() = 0;
+
+	/**
+	 * Resets the lost-ping clock for every device with a running test, as if each had just answered a ping.
+	 * Ping replies are game-thread tasks, so a caller that blocks the game thread while hand-ticking the
+	 * controller must attest device liveness itself or its in-process device is reaped as lost.
+	 */
+	virtual void ResetDevicePingTimes() = 0;
 
 	/**
 	 * Sets the number of test passes.

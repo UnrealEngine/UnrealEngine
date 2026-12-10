@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 #pragma once
 
 #include "ClothCollisionData.h"
@@ -114,6 +115,12 @@ namespace Chaos
 
 		// Return source (untransformed) collision data for LODless, external and active LODs.
 		CHAOSCLOTH_API FClothCollisionData GetCollisionData(const FClothingSimulationSolver* Solver, const FClothingSimulationCloth* Cloth) const;
+
+		// Add this collider's primitive counts for the given solver, without building the data
+		// GetCollisionData returns; counting reads array sizes rather than copying the arrays.
+		// Contributes once per collider, not once per cloth using it, and accumulates so a caller
+		// can total across colliders.
+		CHAOSCLOTH_API void AccumulateCollisionCounts(const FClothingSimulationSolver* Solver, FClothCollisionCounts& InOutCounts) const;
 
 		// ---- Animatable property setters ----
 		// Set external collision data, will only get updated when used as a Solver Collider TODO: Subclass collider?

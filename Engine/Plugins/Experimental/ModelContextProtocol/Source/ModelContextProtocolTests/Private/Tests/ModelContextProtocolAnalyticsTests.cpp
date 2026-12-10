@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "IModelContextProtocolModule.h"
 #include "Mocks/MockAnalyticsProviderET.h"
@@ -10,7 +11,7 @@
 
 #if WITH_DEV_AUTOMATION_TESTS
 
-BEGIN_DEFINE_SPEC(FModelContextProtocolAnalyticsTests, "AI.ModelContextProtocol.Analytics", EAutomationTestFlags::ProductFilter | EAutomationTestFlags_ApplicationContextMask)
+BEGIN_DEFINE_SPEC(FModelContextProtocolAnalyticsTests, "AIAssistant.ModelContextProtocol.Analytics", EAutomationTestFlags::ProductFilter | EAutomationTestFlags_ApplicationContextMask)
 	IModelContextProtocolModule* Module = nullptr;
 	TSharedPtr<IAnalyticsProviderET> PreviousProvider;
 	FString PreviousNamespace;
@@ -106,6 +107,16 @@ void FModelContextProtocolAnalyticsTests::Define()
 			{
 				TestEqual("ResultStatus should be Success", ResultStatus->GetValue(), TEXT("Success"));
 			}
+		});
+
+		It("should omit SessionId for sessionless tool calls", [this]()
+		{
+			if (!TestNotNull("Module should exist", Module)) { return; }
+
+			UE::ModelContextProtocol::Analytics::RecordToolCallEvent(FString(), TEXT("tool"), 0.0, true);
+
+			if (!TestEqual("Should record one event", MockProvider->RecordedEvents.Num(), 1)) { return; }
+			TestNull("Sessionless events should omit SessionId", MockProvider->FindAttribute(MockProvider->RecordedEvents[0], TEXT("SessionId")));
 		});
 
 		It("should emit ResultStatus=Error for failed tool calls", [this]()
@@ -253,6 +264,27 @@ void FModelContextProtocolAnalyticsTests::Define()
 			const FString Hash = UE::ModelContextProtocol::Analytics::HashToolIdentifier(FString());
 			TestEqual("Empty-string Blake3 hash is deterministic and 64 chars",
 				Hash.Len(), 64);
+		});
+	});
+
+	Describe("MakeQualifiedToolName", [this]()
+	{
+		It("should join toolset and tool with a dot when toolset is non-empty", [this]()
+		{
+			const FString Qualified = UE::ModelContextProtocol::Analytics::MakeQualifiedToolName(TEXT("MyToolset"), TEXT("MyTool"));
+			TestEqual("Qualified name should be Toolset.Tool", Qualified, TEXT("MyToolset.MyTool"));
+		});
+
+		It("should return tool name unchanged when toolset is empty", [this]()
+		{
+			const FString Qualified = UE::ModelContextProtocol::Analytics::MakeQualifiedToolName(FStringView(), TEXT("bare_tool"));
+			TestEqual("Qualified name should be bare tool name", Qualified, TEXT("bare_tool"));
+		});
+
+		It("should round-trip with ParseToolsetName for dotted names", [this]()
+		{
+			const FString Qualified = UE::ModelContextProtocol::Analytics::MakeQualifiedToolName(TEXT("ns.deep.toolset"), TEXT("Greet"));
+			TestEqual("Toolset portion should round-trip", UE::ModelContextProtocol::Analytics::ParseToolsetName(Qualified), TEXT("ns.deep.toolset"));
 		});
 	});
 

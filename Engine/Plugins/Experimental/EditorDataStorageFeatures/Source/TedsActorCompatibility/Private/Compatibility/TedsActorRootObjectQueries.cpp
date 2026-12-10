@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Compatibility/TedsActorRootObjectQueries.h"
 
@@ -7,6 +8,7 @@
 #include "Elements/Columns/TypedElementMiscColumns.h"
 #include "Elements/Framework/TypedElementQueryBuilder.h"
 #include "GameFramework/Actor.h"
+#include "TedsActorTableNames.h"
 
 void UActorRootObjectDataStorageFactory::RegisterQueries(UE::Editor::DataStorage::ICoreProvider& DataStorage)
 {
@@ -17,6 +19,7 @@ void UActorRootObjectDataStorageFactory::RegisterQueries(UE::Editor::DataStorage
 void UActorRootObjectDataStorageFactory::RegisterActorAddRootObjectColumn(UE::Editor::DataStorage::ICoreProvider& DataStorage) const
 {
 	using namespace UE::Editor::DataStorage::Queries;
+	using namespace UE::Editor::DataStorage::ActorCompatibility;
 
 	DataStorage.RegisterQuery(
 		Select(
@@ -30,8 +33,9 @@ void UActorRootObjectDataStorageFactory::RegisterActorAddRootObjectColumn(UE::Ed
 					Context.AddColumn(Row, FRootObjectColumn{ .RootObject = Actor->GetFolderRootObject() });
 				}
 			})
+		.From(StandardActorTableName)
 		.Where()
-			.All<FTypedElementActorTag, FTypedElementSyncFromWorldTag>()
+			.All<FTypedElementSyncFromWorldTag>()
 			.None<FRootObjectColumn>()
 		.Compile()
 	);
@@ -40,6 +44,7 @@ void UActorRootObjectDataStorageFactory::RegisterActorAddRootObjectColumn(UE::Ed
 void UActorRootObjectDataStorageFactory::RegisterActorRootObjectToColumnQuery(UE::Editor::DataStorage::ICoreProvider& DataStorage) const
 {
 	using namespace UE::Editor::DataStorage::Queries;
+	using namespace UE::Editor::DataStorage::ActorCompatibility;
 
 	DataStorage.RegisterQuery(
 		Select(
@@ -53,8 +58,9 @@ void UActorRootObjectDataStorageFactory::RegisterActorRootObjectToColumnQuery(UE
 					RootObjectColumn.RootObject = Actor->GetFolderRootObject();
 				}
 			})
+		.From(StandardActorTableName)
 		.Where()
-			.All<FTypedElementActorTag, FTypedElementSyncFromWorldTag>()
+			.All<FTypedElementSyncFromWorldTag>()
 		.Compile()
 	);
 }

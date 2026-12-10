@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "EditorAppToolsetTestUtilities.h"
 
@@ -9,9 +10,9 @@
 #include "Misc/AutomationTest.h"
 #include "Templates/SharedPointer.h"
 #include "Tests/AutomationEditorCommon.h"
+#include "AsyncFunctionResult/AsyncFunctionResultFutureHandler.h"
+#include "AsyncFunctionResult/AsyncFunctionResultVoid.h"
 #include "ToolsetRegistry/JsonValueOrError.h"
-#include "ToolsetRegistry/ToolCallAsyncResultFutureHandler.h"
-#include "ToolsetRegistry/ToolCallAsyncResultVoid.h"
 
 namespace UE::EditorToolset::Testing
 {
@@ -30,14 +31,18 @@ namespace UE::EditorToolset::Testing
 		// framework's outer per-test timeout is the final safety net.
 		void AwaitPlaySessionResult(
 			FAutomationTestBase& Test,
-			UToolCallAsyncResultVoid* Result,
+			UAsyncFunctionResultVoid* Result,
 			const TCHAR* ErrorContext,
 			TFunction<void()>&& OnSuccess)
 		{
 			using UE::ToolsetRegistry::FJsonValueOrError;
 			TSharedRef<TFuture<FJsonValueOrError>> SharedFuture =
 				MakeShared<TFuture<FJsonValueOrError>>(
-					UToolCallAsyncResultFutureHandler::Create(Result)->GetValueAsJson());
+					UAsyncFunctionResultFutureHandler::Create(Result)->GetValueAsJson().Next(
+						[](TValueOrError<TSharedPtr<FJsonValue>, FString>&& GenericResult) -> FJsonValueOrError
+						{
+							return FJsonValueOrError::FromGenericValueOrError(MoveTemp(GenericResult));
+						}));
 
 			Test.AddCommand(new FFunctionLatentCommand(
 				[&Test, SharedFuture,
@@ -61,7 +66,11 @@ namespace UE::EditorToolset::Testing
 		}
 	}
 
-	void RunPlaySessionTest(FAutomationTestBase& Test, TFunction<UToolCallAsyncResultVoid*()> StartSession, TFunction<void()> Verify)
+	void RunPlaySessionTest(
+		FAutomationTestBase& Test,
+		TFunction<UAsyncFunctionResultVoid*()> StartSession,
+		TFunction<void()> Verify,
+		TFunction<UAsyncFunctionResultVoid*()> StopSession)
 	{
 		if (!FApp::CanEverRender() || GIsBuildMachine)
 		{
@@ -79,7 +88,7 @@ namespace UE::EditorToolset::Testing
 		// used by EditorTests / EditorAutomationTests.
 		FAutomationEditorCommonUtils::LoadMap(TestMapPath);
 
-		UToolCallAsyncResultVoid* StartResult = StartSession();
+		UAsyncFunctionResultVoid* StartResult = StartSession();
 		if (!Test.TestNotNull("StartResult", StartResult))
 		{
 			return;
@@ -93,9 +102,9 @@ namespace UE::EditorToolset::Testing
 			});
 
 		Test.AddCommand(new FFunctionLatentCommand(
-			[&Test]() mutable -> bool
+			[&Test, StopSession = MoveTemp(StopSession)]() mutable -> bool
 			{
-				UToolCallAsyncResultVoid* StopResult = UEditorAppToolset::StopPIE();
+				UAsyncFunctionResultVoid* StopResult = StopSession ? StopSession() : UEditorAppToolset::StopPIE();
 				if (!Test.TestNotNull("StopResult", StopResult))
 				{
 					return true;

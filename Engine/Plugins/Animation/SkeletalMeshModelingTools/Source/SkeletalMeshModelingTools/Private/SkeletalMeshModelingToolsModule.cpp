@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "SkeletalMeshModelingToolsModule.h"
 
@@ -6,6 +7,7 @@
 #include "SkeletalMeshModelingToolsEditorMode.h"
 #include "SkeletalMeshModelingToolsMeshConverter.h"
 #include "SkeletalMeshModelingToolsStyle.h"
+#include "SkeletalMeshModelingToolsViewportToolbarExtension.h"
 
 #include "ContentBrowserMenuContexts.h"
 #include "EditorModeManager.h"
@@ -78,6 +80,7 @@ void FSkeletalMeshModelingToolsModule::ShutdownModule()
 	}
 
 	UToolMenus::UnregisterOwner(this);
+	UE::SkeletalMeshModelingTools::RemoveSkeletalMeshEditorViewportToolbarExtensions();
 
 	FSkeletalMeshModelingToolsCommands::Unregister();
 	FSkeletalMeshModelingToolsStyle::Unregister();

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Logging/LogMacros.h"
 #include "Misc/AutomationTest.h"
@@ -48,6 +49,10 @@ namespace HarmonixMidiTests::SongMaps
 		FTestSongMapsFourFour,
 		"Harmonix.Midi.SongMaps.QuantizeToAny.4/4",
 		EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+	REGISTER_SIMPLE_AUTOMATION_TEST_TAGS(
+		FTestSongMapsFourFour,
+		"Harmonix.Midi.SongMaps.QuantizeToAny.4/4",
+		"[MustPass]")
 		bool FTestSongMapsFourFour::RunTest(const FString&)
 	{
 		const TSharedPtr<FMidiFileData> MidiData = BuildMidiWithOneTimeSigature(4,4);
@@ -81,6 +86,10 @@ namespace HarmonixMidiTests::SongMaps
 		FTestSongMapsFiveEight,
 		"Harmonix.Midi.SongMaps.QuantizeToAny.5/8",
 		EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+	REGISTER_SIMPLE_AUTOMATION_TEST_TAGS(
+		FTestSongMapsFiveEight,
+		"Harmonix.Midi.SongMaps.QuantizeToAny.5/8",
+		"[MustPass]")
 		bool FTestSongMapsFiveEight::RunTest(const FString&)
 	{
 		const TSharedPtr<FMidiFileData> MidiData = BuildMidiWithOneTimeSigature(5, 8);
@@ -114,6 +123,10 @@ namespace HarmonixMidiTests::SongMaps
 		FTestSongMapsThreeTwo,
 		"Harmonix.Midi.SongMaps.QuantizeToAny.3/2",
 		EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+	REGISTER_SIMPLE_AUTOMATION_TEST_TAGS(
+		FTestSongMapsThreeTwo,
+		"Harmonix.Midi.SongMaps.QuantizeToAny.3/2",
+		"[MustPass]")
 		bool FTestSongMapsThreeTwo::RunTest(const FString&)
 	{
 		const TSharedPtr<FMidiFileData> MidiData = BuildMidiWithOneTimeSigature(3, 2);
@@ -147,6 +160,10 @@ namespace HarmonixMidiTests::SongMaps
 		FTestSongMapsMixedTimeSig,
 		"Harmonix.Midi.SongMaps.QuantizeToAny.MixedTimeSignatures",
 		EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+	REGISTER_SIMPLE_AUTOMATION_TEST_TAGS(
+		FTestSongMapsMixedTimeSig,
+		"Harmonix.Midi.SongMaps.QuantizeToAny.MixedTimeSignatures",
+		"[MustPass]")
 		bool FTestSongMapsMixedTimeSig::RunTest(const FString&)
 	{
 		TSharedPtr<FMidiFileData> MidiData = BuildMidiWithOneTimeSigature(4, 4);
@@ -238,6 +255,10 @@ namespace HarmonixMidiTests::SongMaps
 		FTestSongMapsLengthIsSubdivision,
 		"Harmonix.Midi.SongMaps.LengthIsPerfectSubdivision",
 		EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+	REGISTER_SIMPLE_AUTOMATION_TEST_TAGS(
+		FTestSongMapsLengthIsSubdivision,
+		"Harmonix.Midi.SongMaps.LengthIsPerfectSubdivision",
+		"[MustPass]")
 		bool FTestSongMapsLengthIsSubdivision::RunTest(const FString&)
 	{
 		TSharedPtr<FMidiFileData> MidiData = BuildMidiWithOneTimeSigature(4, 4);

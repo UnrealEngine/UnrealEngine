@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "FreezeFrame.h"
 #include "EngineModule.h"
@@ -78,7 +79,7 @@ namespace UE::PixelStreaming
 			FRHIRenderPassInfo RPInfo(DestTexture, ERenderTargetActions::Load_Store);
 			RHICmdList.BeginRenderPass(RPInfo, TEXT("PixelStreaming::CopyTexture"));
 			{
-				FGlobalShaderMap* ShaderMap = GetGlobalShaderMap(GMaxRHIFeatureLevel);
+				FGlobalShaderMap* ShaderMap = GetGlobalShaderMap(GMaxRHIShaderPlatform);
 				TShaderMapRef<FScreenVS> VertexShader(ShaderMap);
 				TShaderMapRef<FScreenPS> PixelShader(ShaderMap);
 

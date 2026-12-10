@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "CookImportsChecker.h"
 
@@ -772,7 +773,7 @@ void FEDLCookChecker::Verify(const TFunction<void(UE::FLogRecord&& Record)>& Mes
 #endif
 					Record.SetVerbosity(MissingContentSeverity);
 					Record.SetTime(UE::FLogTime::Now());
-					Record.SetUtf8Format(UTF8TEXT("Content is missing from cook. Source package referenced an object in target package but {Reason}.")
+					Record.SetFormat(UTF8TEXT("Content is missing from cook. Source package referenced an object in target package but {Reason}.")
 						UTF8TEXT("\n\tSource package: {Source}")
 						UTF8TEXT("\n\tTarget package: {Target}")
 						UTF8TEXT("\n\tReferenced object: {ReferencedObject}")

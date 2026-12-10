@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Graph/Nodes/MovieGraphVideoOutputNode.h"
 
@@ -12,6 +13,7 @@
 #include "MoviePipelineUtils.h"
 #include "MovieRenderPipelineDataTypes.h"
 #include "Graph/MovieGraphBlueprintLibrary.h"
+#include "Graph/MovieGraphImageOperators.h"
 #include "Graph/MovieGraphPipeline.h"
 #include "SampleBuffer.h"
 
@@ -282,6 +284,25 @@ void UMovieGraphVideoOutputNode::OnReceiveImageDataImpl(UMovieGraphPipeline* InP
 			RawRenderPassData = CroppedPixelData.Get();
 		}
 		
+		// Image operations rewrite the pixels, so they work on this node's own copy (cropping may have made one): other output nodes can
+		// be given the same frame. They run here, as the frame is received, rather than on image-write threads.
+		constexpr bool bVideoStoresFloats = false;
+		TArray<FPixelPreProcessor> ImageOperations;
+		UE::MovieGraph::AddImageOperations(*Payload, bVideoStoresFloats, ImageOperations);
+		TUniquePtr<FImagePixelData> OperatedPixelData;
+		if (!ImageOperations.IsEmpty())
+		{
+			if (!CroppedPixelData)
+			{
+				OperatedPixelData = RawRenderPassData->CopyImageData();
+				RawRenderPassData = OperatedPixelData.Get();
+			}
+			for (FPixelPreProcessor& Operation : ImageOperations)
+			{
+				Operation(RawRenderPassData);
+			}
+		}
+
 		// Write this frame's beauty pass, and pass along other passes so the encoder can composite them
 		if (Payload->bIsBeautyPass)
 		{
@@ -496,7 +517,8 @@ UMovieGraphVideoOutputNode::FMovieGraphCodecWriterWithPromise* UMovieGraphVideoO
 	
 	for (int32 Index = 0; Index < AllWriters.Num(); Index++)
 	{
-		if (AllWriters[Index].CodecWriter->StableFileName == StableFilePath)
+		// AllWriters is shared by all video output node types, and each type casts the writer to its own writer class.
+		if (AllWriters[Index].NodeType == GetClass() && AllWriters[Index].CodecWriter->StableFileName == StableFilePath)
 		{
 			OutputWriter = &AllWriters[Index];
 			break;

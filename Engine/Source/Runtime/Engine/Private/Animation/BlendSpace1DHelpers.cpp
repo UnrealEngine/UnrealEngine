@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Animation/BlendSpace1DHelpers.h"
 #include "Animation/BlendSpace.h"
@@ -128,11 +129,14 @@ void FLineElementGenerator::CalculateEditorElements()
 
 	if (LineElements.Num() == 0)
 	{
-		// Since we did not generate any lines all the samples should correspond to the first sample and fully weighted to 1
-		for (FEditorElement& Element : EditorElements)
+		// Use the sole valid sample's index even when an invalid sample comes first.
+		if (SamplePointList.Num() == 1)
 		{
-			Element.Indices[0] = 0;
-			Element.Weights[0] = 1.0f;
+			for (FEditorElement& Element : EditorElements)
+			{
+				Element.Indices[0] = SamplePointList[0].Index;
+				Element.Weights[0] = 1.0f;
+			}
 		}
 	}
 	else

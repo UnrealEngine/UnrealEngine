@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -170,6 +171,18 @@ struct FZenWorkspaces
 	}
 };
 
+struct FZenProject
+{
+	FString Id;
+	FString RootDir;
+	FString ProjectRootDir;
+	FString EngineRootDir;
+	FString ProjectFilePath;
+	int64 OplogCount = 0;
+	int64 Size = 0;
+	int64 LastAccessTime = 0;
+};
+
 }
 
 namespace UE::Zen
@@ -339,6 +352,8 @@ public:
 
 	UE_API int32 GetWorkspaceCount() const;
 	UE_API bool GetWorkspaces(FZenWorkspaces& Workspaces) const;
+
+	UE_API bool GetProjects(TArray<FZenProject>& OutProjects) const;
 
 	UE_API bool GetGCStatus(FGCStatus& Status);
 	UE_API bool RequestGC(const bool* OverrideCollectSmallObjects = nullptr, const uint32* OverrideMaxCacheDuration = nullptr);

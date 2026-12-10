@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -82,8 +83,9 @@ public:
 
 	/**
 	* Compute (ConstantA * A) + (ConstantB * B) for each pair of vectors in VectorListA and VectorListB, and store in VectorListB
-	* By default (constants = 1) this just adds the two vectors. Set ConstantB = -1 to subtract B from A. 
+	* By default (constants = 1) this just adds the two vectors. Set ConstantB = -1 to subtract B from A.
 	* Can also be used to Linear Interpolate, by setting ConstantB = (1-ConstantA)
+	* If the lists have different lengths, VectorListB is reset to an empty list.
 	*/
 	UFUNCTION(BlueprintCallable, Category = "GeometryScript|Math|VectorMath", meta=(ScriptMethod))
 	static UE_API void 
@@ -98,6 +100,7 @@ public:
 
 	/**
 	 * Compute (ScalarMultiplier * Scalar * Vector) for each scalar/vector pair in the two input lists, and store in the input VectorList
+	 * If the lists have different lengths, VectorList is reset to an empty list.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "GeometryScript|Math|VectorMath", meta=(ScriptMethod))
 	static UE_API void 
@@ -155,8 +158,9 @@ public:
 
 	/**
 	 * Compute (ConstantA * A) + (ConstantB * B) for each pair of values in ScalarListA and ScalarListB and return in ScalarListB.
-	 * By default (constants = 1) this just adds the two values. Set ConstantB = -1 to subtract B from A. 
+	 * By default (constants = 1) this just adds the two values. Set ConstantB = -1 to subtract B from A.
 	 * Can also be used to Linear Interpolate, by setting ConstantB = (1-ConstantA)
+	 * If the lists have different lengths, ScalarListB is reset to an empty list.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "GeometryScript|Math|VectorMath", meta=(ScriptMethod))
 	static UE_API void 
@@ -172,9 +176,9 @@ public:
 	ScalarMultiply(FGeometryScriptScalarList ScalarListA, FGeometryScriptScalarList ScalarListB, double ConstantMultiplier = 1.0);
 
 	/**
-	 * Compute (ConstantMultiplier * A * B)  where A and B are the corresponding elements from ScalarListA and ScalarListB accordingly, and store the 
-	 * result in ScalarListA. 
-	 * If ScalarListA and ScalarListB have different lengths, the computation will be skipped.
+	 * Compute (ConstantMultiplier * A * B)  where A and B are the corresponding elements from ScalarListA and ScalarListB accordingly, and store the
+	 * result in ScalarListB.
+	 * If the lists have different lengths, ScalarListB is reset to an empty list.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "GeometryScript|Math|VectorMath", meta=(ScriptMethod))
 	static UE_API void 

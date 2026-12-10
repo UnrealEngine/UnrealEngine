@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #if WITH_EDITOR
 
@@ -37,6 +38,13 @@ FGuid FCookRand::RandomGuid() const
 TRefCountPtr<FCookRand> FCookRand::GetThreadScope()
 {
 	return GCookRand;
+}
+
+const FRandomStream* GetThreadScopeRandomStream()
+{
+	// GCookRand owns a reference for the lifetime of the scope, so the returned pointer stays valid while that
+	// scope is active.
+	return GCookRand ? &GCookRand->RandomStream() : nullptr;
 }
 
 int32 FCookRand::ConstructSeed(FStringView String)

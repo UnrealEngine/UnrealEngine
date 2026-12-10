@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include <bodyshapeeditor/BodyShapeEditor.h>
 #include <bodyshapeeditor/WeightSchedule.h>
@@ -22,6 +23,7 @@
 #include <regex>
 #include <terse/archives/binary/InputArchive.h>
 #include <terse/archives/binary/OutputArchive.h>
+#include <tdm/Quat.h>
 #include <rig/BodyGeometry.h>
 #include <rig/BodyLogic.h>
 #include <rig/RBFLogic.h>
@@ -5677,6 +5679,208 @@ std::shared_ptr<BodyShapeEditor::State> BodyShapeEditor::RestoreState(trio::Boun
     return state;
 }
 
+void BodyShapeEditor::CompareStates(const State& a, const State& b,
+                                    const char* labelA, const char* labelB) const
+{
+    LOG_INFO("CompareStates: '{}' vs '{}'", labelA, labelB);
+
+    auto scalarF = [&](const char* name, float va, float vb)
+    {
+        if (va != vb) LOG_INFO("  {}: {} != {} (Δ={})", name, va, vb, vb - va);
+    };
+    auto scalarB = [&](const char* name, bool va, bool vb)
+    {
+        if (va != vb) LOG_INFO("  {}: {} != {}", name, va, vb);
+    };
+    auto scalarS = [&](const char* name, const std::string& va, const std::string& vb)
+    {
+        if (va != vb) LOG_INFO("  {}: '{}' != '{}'", name, va, vb);
+    };
+
+    // Scalars / flags
+    scalarS("ModelVersion",        a.m->ModelVersion,       b.m->ModelVersion);
+    scalarF("VertexDeltaScale",    a.m->VertexDeltaScale,   b.m->VertexDeltaScale);
+    scalarF("ScaleFactor",         a.m->ScaleFactor,        b.m->ScaleFactor);
+    scalarF("faceBlend",           a.m->faceBlend,          b.m->faceBlend);
+    scalarF("seamBlend",           a.m->seamBlend,          b.m->seamBlend);
+    scalarB("FloorOffsetApplied",  a.m->FloorOffsetApplied, b.m->FloorOffsetApplied);
+    scalarB("EvaluatePose",        a.m->EvaluatePose,       b.m->EvaluatePose);
+
+    // Generic matrix diff helper: shape mismatch / max|Δ| / ‖Δ‖₂ / nonzero count.
+    auto matrixDiff = [&](const char* name,
+                          const Eigen::Ref<const Eigen::MatrixXf>& A,
+                          const Eigen::Ref<const Eigen::MatrixXf>& B)
+    {
+        if (A.rows() != B.rows() || A.cols() != B.cols())
+        {
+            LOG_INFO("  {}: shape mismatch ({}x{} vs {}x{})",
+                     name, (int)A.rows(), (int)A.cols(), (int)B.rows(), (int)B.cols());
+            return;
+        }
+        if (A.size() == 0) return;
+        const Eigen::MatrixXf D = A - B;
+        const float maxAbs = D.cwiseAbs().maxCoeff();
+        if (maxAbs < 1e-7f) return;
+        const float l2 = D.norm();
+        const int nonzero = (int)(D.array() != 0).count();
+        LOG_INFO("  {}: shape {}x{} — max|Δ|={}, ‖Δ‖₂={}, nonzero={}",
+                 name, (int)A.rows(), (int)A.cols(), maxAbs, l2, nonzero);
+    };
+
+    matrixDiff("GuiControls",   a.m->GuiControls,   b.m->GuiControls);
+    matrixDiff("VertexDeltas",  a.m->VertexDeltas,  b.m->VertexDeltas);
+    matrixDiff("BodySeamDelta", a.m->BodySeamDelta, b.m->BodySeamDelta);
+
+    // RawControls — full per-name diff sorted by |Δ| descending. The summary
+    // is one line, then one line per differing control with its name and
+    // before/after values. Catches "blend only touches a subset of controls"
+    // cases — pose_driver / pose_rigid stems will dominate here.
+    {
+        const Eigen::VectorXf& av = a.m->RawControls;
+        const Eigen::VectorXf& bv = b.m->RawControls;
+        if (av.size() != bv.size())
+        {
+            LOG_INFO("  RawControls: shape mismatch ({} vs {})", (int)av.size(), (int)bv.size());
+        }
+        else
+        {
+            const auto& rawNames = m->poseLogic->RawControlNames();
+            std::vector<std::tuple<float, int, float, float>> diffs;  // (|Δ|, idx, va, vb)
+            for (int i = 0; i < (int)av.size(); ++i)
+            {
+                const float d = bv[i] - av[i];
+                if (std::fabs(d) > 1e-7f)
+                    diffs.emplace_back(std::fabs(d), i, av[i], bv[i]);
+            }
+            if (!diffs.empty())
+            {
+                std::sort(diffs.begin(), diffs.end(),
+                          [](const auto& x, const auto& y) { return std::get<0>(x) > std::get<0>(y); });
+                LOG_INFO("  RawControls: {} of {} differ (sorted by |Δ| descending):",
+                         diffs.size(), (int)av.size());
+                for (const auto& [absD, idx, va, vb] : diffs)
+                {
+                    const std::string& name = (idx < (int)rawNames.size()) ? rawNames[idx] : std::string("<oob>");
+                    LOG_INFO("    {} [idx={}]: {} -> {} (Δ={})", name, idx, va, vb, vb - va);
+                }
+            }
+        }
+    }
+
+    // Build the set of "core" joints — those in any region's regionToJoints
+    // list. Corrective / twist / bulge joints aren't in any region and get
+    // re-derived by the rig logic anyway, so they're filtered out below.
+    std::set<int> coreJoints;
+    for (const auto& [_region, jointList] : m->regionToJoints)
+        coreJoints.insert(jointList.begin(), jointList.end());
+
+    // JointDeltas — restricted to core joints, full per-joint diff sorted by
+    // ‖Δ‖ descending.
+    {
+        const Eigen::Matrix3Xf& aj = a.m->JointDeltas;
+        const Eigen::Matrix3Xf& bj = b.m->JointDeltas;
+        if (aj.cols() != bj.cols())
+        {
+            LOG_INFO("  JointDeltas (core): col count mismatch ({} vs {})", (int)aj.cols(), (int)bj.cols());
+        }
+        else
+        {
+            const auto& jointNames = m->rigGeometry->GetJointNames();
+            std::vector<std::tuple<float, int, Eigen::Vector3f, Eigen::Vector3f>> diffs;
+            for (int ji : coreJoints)
+            {
+                if (ji >= (int)aj.cols() || ji >= (int)bj.cols()) continue;
+                const Eigen::Vector3f va = aj.col(ji);
+                const Eigen::Vector3f vb = bj.col(ji);
+                const float n = (vb - va).norm();
+                if (n > 1e-6f) diffs.emplace_back(n, ji, va, vb);
+            }
+            if (!diffs.empty())
+            {
+                std::sort(diffs.begin(), diffs.end(),
+                          [](const auto& x, const auto& y) { return std::get<0>(x) > std::get<0>(y); });
+                LOG_INFO("  JointDeltas (core joints only): {} of {} differ (sorted by ‖Δ‖ descending):",
+                         diffs.size(), coreJoints.size());
+                for (const auto& [n, ji, va, vb] : diffs)
+                {
+                    const std::string& name = (ji < (int)jointNames.size()) ? jointNames[ji] : std::string("<oob>");
+                    LOG_INFO("    {} [idx={}]: ({}, {}, {}) -> ({}, {}, {}) (‖Δ‖={})",
+                             name, ji, va.x(), va.y(), va.z(), vb.x(), vb.y(), vb.z(), n);
+                }
+            }
+        }
+    }
+
+    // Joint matrices: per-joint trans/linear deltas restricted to core joints.
+    auto jointMatricesDiff = [&](const char* name,
+                                 const std::vector<Eigen::Transform<float, 3, Eigen::Affine>>& A,
+                                 const std::vector<Eigen::Transform<float, 3, Eigen::Affine>>& B)
+    {
+        if (A.size() != B.size())
+        {
+            LOG_INFO("  {} (core): count mismatch ({} vs {})", name, A.size(), B.size());
+            return;
+        }
+        if (A.empty()) return;
+        float maxT = 0.0f, maxL = 0.0f;
+        int   nDiff = 0;
+        for (int ji : coreJoints)
+        {
+            if (ji >= (int)A.size()) continue;
+            const float tDiff = (A[ji].translation() - B[ji].translation()).norm();
+            const float lDiff = (A[ji].linear()      - B[ji].linear()).norm();
+            if (tDiff > 1e-6f || lDiff > 1e-6f) ++nDiff;
+            if (tDiff > maxT) maxT = tDiff;
+            if (lDiff > maxL) maxL = lDiff;
+        }
+        if (nDiff > 0)
+        {
+            LOG_INFO("  {} (core joints only): {} of {} differ — max ‖Δtrans‖={}, max ‖Δlinear‖={}",
+                     name, nDiff, coreJoints.size(), maxT, maxL);
+        }
+    };
+    jointMatricesDiff("JointBindMatrices", a.m->JointBindMatrices, b.m->JointBindMatrices);
+    jointMatricesDiff("WorldMatrices",     a.m->WorldMatrices,     b.m->WorldMatrices);
+
+    // faceState — compare via SerializeToVector (same surface the blend uses).
+    {
+        const bool hasA = a.m->faceState.has_value();
+        const bool hasB = b.m->faceState.has_value();
+        if (hasA != hasB)
+        {
+            LOG_INFO("  faceState: presence differs (A={}, B={})", hasA, hasB);
+        }
+        else if (hasA && hasB)
+        {
+            const Eigen::VectorXf vA = a.m->faceState->SerializeToVector();
+            const Eigen::VectorXf vB = b.m->faceState->SerializeToVector();
+            if (vA.size() != vB.size())
+            {
+                LOG_INFO("  faceState (serialized): size differs ({} vs {})", vA.size(), vB.size());
+            }
+            else
+            {
+                const Eigen::VectorXf d = vA - vB;
+                const float maxAbs = d.cwiseAbs().maxCoeff();
+                if (maxAbs > 1e-7f)
+                {
+                    LOG_INFO("  faceState (serialized): size={} — max|Δ|={}, ‖Δ‖₂={}",
+                             vA.size(), maxAbs, d.norm());
+                }
+            }
+        }
+    }
+
+    // LockedControlIndices: size + element-wise.
+    if (a.m->LockedControlIndices != b.m->LockedControlIndices)
+    {
+        LOG_INFO("  LockedControlIndices: differ (A.size={}, B.size={})",
+                 a.m->LockedControlIndices.size(), b.m->LockedControlIndices.size());
+    }
+
+    LOG_INFO("CompareStates: done");
+}
+
 void BodyShapeEditor::DumpState(const State& state, trio::BoundedIOStream* OutputStream)
 {
     MHCBinaryOutputArchive archive { OutputStream };
@@ -5986,121 +6190,155 @@ void BodyShapeEditor::Solve(State& State, float priorWeight, const int /*iterati
     EvaluateState(State);
 }
 
-void BodyShapeEditor::ComputePosedRBFJointGroups(const State& State, dna::Writer* InOutDnaWriter) const
+void BodyShapeEditor::ShiftRBFTargetsToPosedNeutral(const State& State, dna::Writer* InOutDnaWriter) const
 {
-    constexpr float rad2deg = float(180.0 / CARBON_PI);
-    const uint16_t numJoints = m->rigGeometry->NumJoints();
     constexpr int dofPerJoint = 9;
-    const int numJointDOFs = numJoints * dofPerJoint;
-    const auto& jointHierarchy = m->rigGeometry->GetJointParentIndices();
 
-    // evaluate the rig at the current custom pose to get base joint values and RBF controls
+    // Phase 0: evaluate the rig at the current custom pose to get per-joint Euler deltas.
     const DiffData<float> baseJoints = m->poseLogic->EvaluateJoints(0, State.m->RawControls);
-    const DiffData<float> rbfControlsAtPose = m->rbfLogic->EvaluatePoseControlsFromJoints(baseJoints, true);
-    const Eigen::VectorXf c0 = rbfControlsAtPose.Value();
-    const int numRBFControls = static_cast<int>(c0.size());
+    const Eigen::VectorXf& baseJointEulers = baseJoints.Value();
 
-    // get the custom pose WorldMatrices as our reference point
-    const std::vector<Eigen::Transform<float, 3, Eigen::Affine>>& W0 = State.GetWorldMatrices();
+    const uint16_t numJoints = m->rigGeometry->NumJoints();
+    CARBON_PRECONDITION(static_cast<int>(baseJointEulers.size()) == numJoints * dofPerJoint,
+                        "joint DOF stride mismatch in ShiftRBFTargetsToPosedNeutral");
 
-    // extract local-space 9-DOF joint deltas from world matrices relative to reference W0
-    // returns delta translations and delta Euler rotations (in radians) for each joint
-    auto extractLocalDeltaDOFs = [&](const std::vector<Eigen::Transform<float, 3, Eigen::Affine>>& W) -> Eigen::VectorXf
+    // Phase 1: build conj(Q_C[j]) per joint, matching RBFLogic.cpp:283 conventions.
+    std::vector<tdm::quat<float>> qCustomInv(numJoints);
+    for (uint16_t jointIndex = 0; jointIndex < numJoints; ++jointIndex)
     {
-        Eigen::VectorXf dofs = Eigen::VectorXf::Zero(numJointDOFs);
-        for (uint16_t ji = 0; ji < numJoints; ++ji)
-        {
-            // compute local transforms for both reference and perturbed
-            Eigen::Transform<float, 3, Eigen::Affine> localRef, localPerturbed;
-            const int parentIndex = jointHierarchy[ji];
-            if (parentIndex >= 0)
-            {
-                localRef = W0[parentIndex].inverse() * W0[ji];
-                localPerturbed = W[parentIndex].inverse() * W[ji];
-            }
-            else
-            {
-                localRef = W0[ji];
-                localPerturbed = W[ji];
-            }
-
-            // translation delta
-            Eigen::Vector3f dt = localPerturbed.translation() - localRef.translation();
-            dofs[ji * dofPerJoint + 0] = dt.x();
-            dofs[ji * dofPerJoint + 1] = dt.y();
-            dofs[ji * dofPerJoint + 2] = dt.z();
-
-            // rotation delta: extract relative rotation localRef^-1 * localPerturbed
-            Eigen::Matrix3f deltaR = localRef.linear().transpose() * localPerturbed.linear();
-            Eigen::Vector3f deltaEuler = RotationMatrixToEulerXYZ<float>(deltaR);
-            dofs[ji * dofPerJoint + 3] = deltaEuler.x();
-            dofs[ji * dofPerJoint + 4] = deltaEuler.y();
-            dofs[ji * dofPerJoint + 5] = deltaEuler.z();
-
-            // scale delta (typically zero for body, but compute for completeness)
-            // extract scale from linear part: scale = column norms of rotation-free part
-            // for small perturbations, approximate as identity
-            dofs[ji * dofPerJoint + 6] = 0.0f;
-            dofs[ji * dofPerJoint + 7] = 0.0f;
-            dofs[ji * dofPerJoint + 8] = 0.0f;
-        }
-        return dofs;
-    };
-
-    // compute finite-difference Jacobian
-    Eigen::MatrixXf jacobian = Eigen::MatrixXf::Zero(numJointDOFs, numRBFControls);
-
-    constexpr float epsilon = 0.01f;
-
-    for (int k = 0; k < numRBFControls; ++k)
-    {
-        // positive perturbation
-        Eigen::VectorXf cPlus = c0;
-        cPlus[k] += epsilon;
-        const DiffData<float> rbfJointsPlus = m->poseLogic->EvaluateRbfJoints(0, DiffData<float>(cPlus));
-        const DiffData<float> twistedJointsPlus = m->twistSwingLogic->EvaluateJointsFromJoints(baseJoints + rbfJointsPlus);
-        BodyGeometry<float>::State geoStatePlus;
-        m->rigGeometry->EvaluateBodyGeometry(0, twistedJointsPlus, State.m->RawControls, geoStatePlus);
-        const std::vector<Eigen::Transform<float, 3, Eigen::Affine>>& WPlus = geoStatePlus.GetWorldMatrices();
-
-        // negative perturbation
-        Eigen::VectorXf cMinus = c0;
-        cMinus[k] -= epsilon;
-        const DiffData<float> rbfJointsMinus = m->poseLogic->EvaluateRbfJoints(0, DiffData<float>(cMinus));
-        const DiffData<float> twistedJointsMinus = m->twistSwingLogic->EvaluateJointsFromJoints(baseJoints + rbfJointsMinus);
-        BodyGeometry<float>::State geoStateMinus;
-        m->rigGeometry->EvaluateBodyGeometry(0, twistedJointsMinus, State.m->RawControls, geoStateMinus);
-        const std::vector<Eigen::Transform<float, 3, Eigen::Affine>>& WMinus = geoStateMinus.GetWorldMatrices();
-
-        // central difference
-        Eigen::VectorXf dofsPlus = extractLocalDeltaDOFs(WPlus);
-        Eigen::VectorXf dofsMinus = extractLocalDeltaDOFs(WMinus);
-        jacobian.col(k) = (dofsPlus - dofsMinus) / (2.0f * epsilon);
+        const float rx = baseJointEulers[jointIndex * dofPerJoint + 3];
+        const float ry = baseJointEulers[jointIndex * dofPerJoint + 4];
+        const float rz = baseJointEulers[jointIndex * dofPerJoint + 5];
+        const tdm::quat<float> q(
+            tdm::rad3<float>{ tdm::rad<float>(rx), tdm::rad<float>(ry), tdm::rad<float>(rz) },
+            tdm::rot_seq::xyz,
+            tdm::rot_sign{ tdm::rot_dir::positive, tdm::rot_dir::positive, tdm::rot_dir::positive });
+        qCustomInv[jointIndex] = tdm::quat<float>(-q.x, -q.y, -q.z, q.w);
     }
 
-    // write the Jacobian as joint group values to DNA
+    // Phase 2: per solver, shift target raw quaternions.
+    const auto& solvers = m->rbfLogic->RBFSolvers();
+    const auto& driverJointControls = m->rbfLogic->GetDriverJointControls();
+
+    for (std::size_t solverIndex = 0; solverIndex < solvers.size(); ++solverIndex)
+    {
+        const auto rawControlIndices = m->rbfLogic->SolverRawControlIndices(static_cast<std::uint16_t>(solverIndex));
+        if (rawControlIndices.empty() || rawControlIndices.size() % 4u != 0u)
+        {
+            continue;
+        }
+
+        const std::size_t driverCount = rawControlIndices.size() / 4u;
+        std::vector<std::uint16_t> driverJoints;
+        driverJoints.reserve(driverCount);
+        for (std::size_t k = 0; k < driverCount; ++k)
+        {
+            const int jointIdx = driverJointControls.JointIndexFromRawControl(rawControlIndices[k * 4u]);
+            if (jointIdx < 0 || jointIdx >= numJoints)
+            {
+                CARBON_CRITICAL("Driver joint missing for solver {} driver {}", solverIndex, k);
+            }
+            driverJoints.push_back(static_cast<std::uint16_t>(jointIdx));
+        }
+
+        const std::vector<float>& originalTargets = m->rbfLogic->SolverRawTargetValues(static_cast<std::uint16_t>(solverIndex));
+        const std::size_t floatsPerTarget = driverCount * 4u;
+        if (originalTargets.empty() || originalTargets.size() % floatsPerTarget != 0u)
+        {
+            continue;
+        }
+        const std::size_t targetCount = originalTargets.size() / floatsPerTarget;
+
+        std::vector<float> shifted(originalTargets.begin(), originalTargets.end());
+
+        for (std::size_t targetIndex = 0; targetIndex < targetCount; ++targetIndex)
+        {
+            for (std::size_t k = 0; k < driverCount; ++k)
+            {
+                const std::size_t base = targetIndex * floatsPerTarget + k * 4u;
+                const tdm::quat<float> targetQuat{ shifted[base + 0], shifted[base + 1], shifted[base + 2], shifted[base + 3] };
+                tdm::quat<float> shiftedQuat = qCustomInv[driverJoints[k]] * targetQuat;
+                shiftedQuat.normalize();
+                shifted[base + 0] = shiftedQuat.x;
+                shifted[base + 1] = shiftedQuat.y;
+                shifted[base + 2] = shiftedQuat.z;
+                shifted[base + 3] = shiftedQuat.w;
+            }
+        }
+
+        CARBON_ASSERT(shifted.size() <= static_cast<std::size_t>(std::numeric_limits<std::uint16_t>::max()));
+        InOutDnaWriter->setRBFSolverRawControlValues(
+            static_cast<std::uint16_t>(solverIndex),
+            shifted.data(),
+            static_cast<std::uint16_t>(shifted.size()));
+    }
+}
+
+void BodyShapeEditor::ShiftJointGroupsForPosedNeutral(const State& State, dna::Writer* InOutDnaWriter) const
+{
+    constexpr float rad2deg = float(180.0 / CARBON_PI);
+    constexpr int dofPerJoint = 9;
+    const uint16_t numJoints = m->rigGeometry->NumJoints();
+
+    // Rest activation vector c_0: what the runtime's solvers will produce at rest in the
+    // re-anchored DNA (= the original rig's activations at the authored custom pose).
+    const DiffData<float> baseJoints = m->poseLogic->EvaluateJoints(0, State.m->RawControls);
+    const DiffData<float> rbfControlsAtPose = m->rbfLogic->EvaluatePoseControlsFromJoints(baseJoints, true);
+    const Eigen::VectorXf& restActivations = rbfControlsAtPose.Value(); // c_0
+
+    auto rbfMatrix = m->rbfPCA.calculateResult(State.m->GuiControls(m->globalIndices));
+
+    // Rest-time correction of the WRITTEN matrix: restCorrection = M_written * c_0
+    // (9-DOF per joint; rotation rows in radians, same raw units as rbfMatrix).
+    const Eigen::VectorXf restCorrection = rbfMatrix * restActivations;
+    CARBON_PRECONDITION(static_cast<int>(restCorrection.size()) == numJoints * dofPerJoint,
+                        "restCorrection stride mismatch in ShiftJointGroupsForPosedNeutral");
+
     for (std::uint16_t jg = 0; jg < m->jointGroupInputIndices.size(); ++jg)
     {
-        CARBON_ASSERT(jg < m->jointGroupOutputIndices.size());
-        CARBON_ASSERT(jg < m->jointGroupLODs.size());
+        assert(jg < m->jointGroupOutputIndices.size());
+        assert(jg < m->jointGroupLODs.size());
         const auto& inputIndices = m->jointGroupInputIndices[jg];
         const auto& outputIndices = m->jointGroupOutputIndices[jg];
         const auto& lods = m->jointGroupLODs[jg];
+
+        // Per-group rest activation sum S_g. Under the solver sum-invariant this is the
+        // same constant at every pose, which is what makes the column-shift exact.
+        float restActivationSum = 0.0f;
+        for (const auto ii : inputIndices)
+        {
+            restActivationSum += restActivations[ii - m->rbfControlOffset];
+        }
+
+        constexpr float kMinRestActivationSumForAssert = 1e-6f;
+        if (restActivationSum <= kMinRestActivationSumForAssert)
+        {
+            for (const auto oi : outputIndices)
+            {
+                CARBON_ASSERT(std::abs(restCorrection[oi]) < 1e-4f,
+                              "ShiftJointGroupsForPosedNeutral: group {} has ~zero rest activation but non-zero rest correction at row {}", jg, oi);
+            }
+        }
+
         std::vector<float> values;
         values.reserve(inputIndices.size() * outputIndices.size());
         for (const auto oi : outputIndices)
         {
             float multiplier = 1.0f;
-            if (oi % 9 > 2 && oi % 9 < 6) // rotations
+            if (oi % 9 > 2 && oi % 9 < 6)
             {
                 multiplier = rad2deg;
             }
+
+            constexpr float kMinRestActivationSum = 1e-6f;
+            const float columnShift = (restActivationSum > kMinRestActivationSum)
+                ? -restCorrection[oi] / restActivationSum
+                : 0.0f;
+
             for (const auto ii : inputIndices)
             {
-                // map DNA input index to Jacobian column (RBF control index)
-                const int rbfControlIndex = ii - m->rbfControlOffset;
-                const float jacobianValue = (rbfControlIndex >= 0 && rbfControlIndex < numRBFControls) ? jacobian(oi, rbfControlIndex) : 0.0f;
-                values.push_back(jacobianValue * multiplier);
+                // D is in radians for rotation rows (same units as M's raw entries)
+                values.push_back((rbfMatrix.coeff(oi, ii - m->rbfControlOffset) + columnShift) * multiplier);
             }
         }
         InOutDnaWriter->setJointGroupValues(jg, values.data(), static_cast<std::uint32_t>(values.size()));
@@ -6232,7 +6470,15 @@ void BodyShapeEditor::StateToDna(const State& State, dna::Writer* InOutDnaWriter
     {
     	if (usePosedJoints)
     	{
-    		ComputePosedRBFJointGroups(State, InOutDnaWriter);
+			//Shift the RBF solver targets so that the runtime, which feeds the solver
+			//delta-from-new-neutral quaternions, sees the same activation pattern at any
+			//absolute pose as the original A-pose DNA would.
+			ShiftRBFTargetsToPosedNeutral(State, InOutDnaWriter);
+
+			//Column-shifted joint-group write: cancels the rest-time M*c_0 inside the
+			//matrix itself so the literal posed neutrals stored above are reproduced
+			//exactly at runtime rest. See ShiftJointGroupsForPosedNeutral for the math.
+			ShiftJointGroupsForPosedNeutral(State, InOutDnaWriter);
     	}
     	else
     	{

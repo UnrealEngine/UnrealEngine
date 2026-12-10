@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Widgets/PropertyViewer/SPropertyViewerImpl.h"
 
@@ -41,7 +42,6 @@ namespace UE::PropertyViewer::Private
  */
 static FName ColumnName_Field = "Field";
 static FName ColumnName_PropertyValue = "FieldValue";
-static FName ColumnName_FieldPostWidget = "FieldPostWidget";
 
 
 /**
@@ -908,14 +908,6 @@ TSharedRef<SWidget> FPropertyViewerImpl::CreateTree(bool bHasPreWidget, bool bSh
 				.FillWidth(0.25f)
 			);
 		}
-		if (bHasPostWidget)
-		{
-			HeaderRowWidget->AddColumn(
-				SHeaderRow::FColumn::FArguments()
-				.ColumnId(ColumnName_FieldPostWidget)
-				.DefaultLabel(FText())
-			);
-		}
 	}
 
 	if (FilterHandler)
@@ -1085,13 +1077,44 @@ TSharedRef<ITableRow> FPropertyViewerImpl::HandleGenerateRow(TSharedPtr<FTreeNod
 					];
 				}
 
-				Stack->AddSlot()
-				.AutoWidth()
-				.Padding(2.0f, 0.0f)
-				.VAlign(VAlign_Center)
-				[
-					FieldWidget.ToSharedRef()
-				];
+				TSharedPtr<SWidget> PostWidget;
+				if (PropertyViewOwnerPin && PropertyViewOwnerPin->OnGetPostSlot.IsBound())
+				{
+					if (TSharedPtr<FTreeNode> ItemPin = Item.Pin())
+					{
+						TSharedPtr<FContainer> OwnerContainer = ItemPin->GetOwnerContainer();
+						PostWidget = PropertyViewOwnerPin->OnGetPostSlot.Execute(OwnerContainer.IsValid() ? OwnerContainer->GetIdentifier() : SPropertyViewer::FHandle(), ItemPin->GetFieldPath());
+					}
+				}
+
+				// Fill the field slot only when a trailing post-widget must be pushed to the right
+				if (PostWidget)
+				{
+					Stack->AddSlot()
+					.FillWidth(1.f)
+					.Padding(2.0f, 0.0f)
+					.VAlign(VAlign_Center)
+					[
+						FieldWidget.ToSharedRef()
+					];
+
+					Stack->AddSlot()
+					.AutoWidth()
+					.VAlign(VAlign_Center)
+					[
+						PostWidget.ToSharedRef()
+					];
+				}
+				else
+				{
+					Stack->AddSlot()
+					.AutoWidth()
+					.Padding(2.0f, 0.0f)
+					.VAlign(VAlign_Center)
+					[
+						FieldWidget.ToSharedRef()
+					];
+				}
 
 				return Stack;
 			}
@@ -1137,21 +1160,6 @@ TSharedRef<ITableRow> FPropertyViewerImpl::HandleGenerateRow(TSharedPtr<FTreeNod
 									ValueWidget.ToSharedRef()
 								];
 						}
-					}
-				}
-			}
-
-			if (ColumnName == ColumnName_FieldPostWidget)
-			{
-				TSharedPtr<FTreeNode> ItemPin = Item.Pin();
-				TSharedPtr<FPropertyViewerImpl> PropertyViewOwnerPin = PropertyViewOwner.Pin();
-				if (ItemPin && PropertyViewOwnerPin)
-				{
-					TSharedPtr<FContainer> OwnerContainer = ItemPin->GetOwnerContainer();
-					TSharedPtr<SWidget> PostWidget = PropertyViewOwnerPin->OnGetPostSlot.Execute(OwnerContainer.IsValid() ? OwnerContainer->GetIdentifier() : SPropertyViewer::FHandle(), ItemPin->GetFieldPath());
-					if (PostWidget)
-					{
-						return PostWidget.ToSharedRef();
 					}
 				}
 			}

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 // uLang Compiler Public API
 
 #pragma once
@@ -133,23 +134,19 @@ public:
     UE_API void SetSignature(SSignature&& Signature, SemanticRevision NextRevision);
     UE_API void MapSignature(const CFunctionType& FuncType, SemanticRevision NextRevision);
 
-    TSPtr<CExpressionBase> GetBodyAst() const { ULANG_ASSERTF(!GetIrNode(true), "Called AST function on when IR available");  return GetAstNode() ? GetAstNode()->Value() : nullptr; }
+    AUTORTFM_DISABLE TSPtr<CExpressionBase> GetBodyAst() const { ULANG_ASSERTF(!GetIrNode(true), "Called AST function on when IR available");  return GetAstNode() ? GetAstNode()->Value() : nullptr; }
 
     UE_API TSPtr<CExprClassDefinition> GetBodyClassDefinitionAst() const;
 
-    UE_API TSPtr<CExprInterfaceDefinition> GetBodyInterfaceDefinitionAst() const;
-
-    TSPtr<CExpressionBase> GetReturnTypeAst() const { ULANG_ASSERTF(!GetIrNode(true), "Called AST function on when IR available");  return GetAstNode() ? GetAstNode()->ValueDomain() : nullptr; }
+    AUTORTFM_DISABLE TSPtr<CExpressionBase> GetReturnTypeAst() const { ULANG_ASSERTF(!GetIrNode(true), "Called AST function on when IR available");  return GetAstNode() ? GetAstNode()->ValueDomain() : nullptr; }
     
-    TSPtr<CExpressionBase> GetDefineeAst() const { ULANG_ASSERTF(!GetIrNode(true), "Called AST function on when IR available"); return GetAstNode() ? GetAstNode()->Element() : nullptr; }
+    AUTORTFM_DISABLE TSPtr<CExpressionBase> GetDefineeAst() const { ULANG_ASSERTF(!GetIrNode(true), "Called AST function on when IR available"); return GetAstNode() ? GetAstNode()->Element() : nullptr; }
 
-    CExpressionBase* GetBodyIr() const { return GetIrNode()->Value(); }
+    AUTORTFM_DISABLE CExpressionBase* GetBodyIr() const { return GetIrNode()->Value(); }
 
     UE_API CExprClassDefinition* GetBodyClassDefinitionIr() const;
 
-    UE_API CExprInterfaceDefinition* GetBodyInterfaceDefinitionIr() const;
-
-    CExpressionBase* GetReturnTypeIr() const { return GetIrNode()->ValueDomain(); }
+    AUTORTFM_DISABLE CExpressionBase* GetReturnTypeIr() const { return GetIrNode()->ValueDomain(); }
 
     SemanticRevision GetRevision() const { return CMath::Max(_SignatureRevision, _BodyRevision); }
     SemanticRevision GetSignatureRevision() const { return _SignatureRevision; }

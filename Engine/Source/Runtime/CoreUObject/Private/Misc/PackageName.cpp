@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 	UObjectHash.cpp: Unreal object name hashes
@@ -1344,6 +1345,15 @@ bool FPackageName::TryConvertFilenameToLongPackageName(FStringView InFilename, F
 		OutFailureReason->Reset();
 		*OutFailureReason << TEXTVIEW("FilenameToLongPackageName failed to convert '") << InFilename << TEXTVIEW("'. ");
 		*OutFailureReason << TEXTVIEW("Attempt result was '") << LongPackageName << TEXTVIEW("', but the path contains illegal characters '") << InvalidChars << TEXTVIEW("'.");
+		// UE 5.9: name the probable shell cause (text only; the result is unchanged)
+		if (UE::String::FindFirst(InFilename, TEXTVIEW("/Program Files/Git/"), ESearchCase::IgnoreCase) != INDEX_NONE)
+		{
+			*OutFailureReason << TEXTVIEW(" Git Bash rewrote a /Game/... argument into a path under Program Files/Git: quote it or set MSYS_NO_PATHCONV=1.");
+		}
+		else if (InFilename.Len() >= 3 && FChar::IsAlpha(InFilename[0]) && InFilename[1] == TEXT(':') && FChar::IsAlnum(InFilename[2]))
+		{
+			*OutFailureReason << TEXTVIEW(" The drive path has no separator after the colon: the shell probably ate the backslashes; quote the path or use forward slashes.");
+		}
 	}
 
 	return false;

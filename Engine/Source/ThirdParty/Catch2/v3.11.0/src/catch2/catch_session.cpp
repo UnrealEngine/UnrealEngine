@@ -86,10 +86,6 @@ namespace Catch {
                 auto const& allTestCases = getAllTestCasesSorted(*m_config);
                 auto const& testSpec = m_config->testSpec();
                 if ( !testSpec.hasFilters() ) {
-					auto const& allGroups = getRegistryHub().getTestCaseRegistry().getAllGroups();
-					for ( auto const& group : allGroups ) {
-						m_filtered_groups.insert( group.first );
-					}
                     for ( auto const& test : allTestCases ) {
                         if ( !test.getTestCaseInfo().isHidden() ) {
                             m_tests.emplace( &test );
@@ -101,10 +97,6 @@ namespace Catch {
                     for ( auto const& match : m_matches ) {
                         m_tests.insert( match.tests.begin(),
                                         match.tests.end() );
-						for (auto const& test : match.tests)
-						{
-							m_filtered_groups.insert( test->getTestCaseInfo().group );
-						}
                     }
                 }
 
@@ -113,7 +105,7 @@ namespace Catch {
 
             Totals execute() {
 				if (!m_context.aborting()) {
-					m_context.testsStarting(m_filtered_groups);
+					m_context.testsStarting();
 				}
 
                 Totals totals;
@@ -125,7 +117,7 @@ namespace Catch {
                 }
 
 				if (!m_context.aborting()) {
-					m_context.testsFinished(m_filtered_groups);
+					m_context.testsFinished();
 				}
 
                 for (auto const& match : m_matches) {
@@ -148,7 +140,6 @@ namespace Catch {
             Config const* m_config;
             RunContext m_context;
             std::set<TestCaseHandle const*> m_tests;
-			std::set<StringRef> m_filtered_groups;
             TestSpec::Matches m_matches;
             bool m_unmatchedTestSpecs = false;
         };

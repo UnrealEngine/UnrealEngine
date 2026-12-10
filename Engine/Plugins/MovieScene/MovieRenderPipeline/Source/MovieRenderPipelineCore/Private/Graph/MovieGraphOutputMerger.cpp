@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "MovieGraphOutputMerger.h"
 
@@ -11,6 +12,7 @@
 #include "Graph/Nodes/MovieGraphGlobalOutputSettingNode.h"
 #include "Modules/ModuleManager.h"
 #include "MoviePipelineQueue.h"
+#include "UObject/StrongObjectPtr.h"
 
 namespace UE::MovieGraph
 {
@@ -49,16 +51,29 @@ namespace UE::MovieGraph
 		// This is to support outputting individual samples (skipping accumulation) for debug reasons,
 		// or because you want to post-process them yourself. We just forward this directly on for output to disk.
 
-		AsyncTask(ENamedThreads::GameThread, [LocalData = MoveTemp(InData), LocalWeakPipeline = WeakMoviePipeline, LocalDebugQueue = Debug_ImageWriteQueue]() mutable
+		const UE::MovieGraph::FMovieGraphSampleState* SamplePayload = InData->GetPayload<UE::MovieGraph::FMovieGraphSampleState>();
+		if (!ensureAlwaysMsgf(SamplePayload, TEXT("A sample was submitted for individual output without a sample state payload.")))
+		{
+			return;
+		}
+
+		// The evaluated config is per-frame and is only kept alive by the output frame. That frame can retire before
+		// the game thread reaches the task below.
+		TStrongObjectPtr<UMovieGraphEvaluatedConfig> EvaluatedConfig(SamplePayload->TraversalContext.Time.EvaluatedConfig.Get());
+		if (!ensureAlwaysMsgf(EvaluatedConfig.IsValid(), TEXT("A sample was submitted for individual output without an evaluated config, so its output filename cannot be resolved.")))
+		{
+			return;
+		}
+
+		AsyncTask(ENamedThreads::GameThread, [LocalData = MoveTemp(InData), LocalEvaluatedConfig = MoveTemp(EvaluatedConfig), LocalWeakPipeline = WeakMoviePipeline, LocalDebugQueue = Debug_ImageWriteQueue]() mutable
 		{
 			if (!ensureAlwaysMsgf(LocalWeakPipeline.IsValid(), TEXT("A memory lifespan issue has left an output builder alive without an owning Movie Pipeline.")))
 			{
 				return;
 			}
-			
+
 			const UE::MovieGraph::FMovieGraphSampleState* Payload = LocalData->GetPayload<UE::MovieGraph::FMovieGraphSampleState>();
 			const FMovieGraphTraversalContext& TraversalContext = Payload->TraversalContext;
-			const TObjectPtr<UMovieGraphEvaluatedConfig> EvaluatedConfig = TraversalContext.Time.EvaluatedConfig;
 			
 			// Resolve the file output path
 			FString FinalFilePath;
@@ -67,6 +82,10 @@ namespace UE::MovieGraph
 				FString OutputName;
 				if (Payload->Debug_OverrideFilename.IsEmpty())
 				{
+					if (!ensureAlwaysMsgf(IsValid(TraversalContext.Shot), TEXT("A sample was submitted for individual output without a valid shot, so its default output filename cannot be resolved.")))
+					{
+						return;
+					}
 
 					OutputName = FString::Printf(TEXT("%s_%s_%s_%s_%s_SS_%d_TS_%d.%d"),
 						*TraversalContext.Shot->OuterName,
@@ -85,7 +104,7 @@ namespace UE::MovieGraph
 				}
 
 				const UMovieGraphGlobalOutputSettingNode* OutputSettings =
-					EvaluatedConfig->GetSettingForBranch<UMovieGraphGlobalOutputSettingNode>(UMovieGraphNode::GlobalsPinName);
+					LocalEvaluatedConfig->GetSettingForBranch<UMovieGraphGlobalOutputSettingNode>(UMovieGraphNode::GlobalsPinName);
 
 				const FString OutputDirectory = OutputSettings->OutputDirectory.Path;
 				const FString FileNameFormatString = OutputDirectory / OutputName;
@@ -97,7 +116,7 @@ namespace UE::MovieGraph
 				const FMovieGraphFilenameResolveParams ResolveParams = FMovieGraphFilenameResolveParams::MakeResolveParams(
 					TraversalContext.RenderDataIdentifier,
 					LocalWeakPipeline.Get(),
-					EvaluatedConfig.Get(),
+					LocalEvaluatedConfig.Get(),
 					Payload->TraversalContext,
 					AdditionalFormatArgs,
 					Payload);

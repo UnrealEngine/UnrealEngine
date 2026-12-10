@@ -1,16 +1,17 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
 #include "Widgets/SCompoundWidget.h"
-#include "Misc/DateTime.h"
+#include "UObject/WeakObjectPtr.h"
 
 #define UE_API ANIMGENEDITOR_API
 
+class UAnimGenTrainer;
+
 namespace UE::AnimGen::Editor
 {
-    struct ITrainingModel;
-    
 	class STraining : public SCompoundWidget
 	{
 	public:
@@ -18,11 +19,11 @@ namespace UE::AnimGen::Editor
 		SLATE_BEGIN_ARGS(STraining) {}
 		SLATE_END_ARGS();
 
-		UE_API void Construct(const FArguments& InArgs, const TWeakPtr<ITrainingModel> InTrainingModel);
+		UE_API void Construct(const FArguments& InArgs, UAnimGenTrainer* InTrainer);
 
 	private:
 
-        TWeakPtr<ITrainingModel> TrainingModel;
+		TWeakObjectPtr<UAnimGenTrainer> Trainer;
 	};
 }
 

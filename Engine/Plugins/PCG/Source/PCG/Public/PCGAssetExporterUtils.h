@@ -1,8 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
 #include "PCGAssetExporter.h"
+#include "PCGContext.h"
 
 #include "AssetRegistry/AssetData.h"
 
@@ -10,10 +12,21 @@
 
 #define UE_API PCG_API
 
-struct FPCGContext;
+/** Context for nodes that create assets and may open modal save or checkout dialogs. */
+struct FPCGAssetExportContext : public FPCGContext
+{
+	/** Runs ExportFunction outside world ticking in the editor. Returns false while queued or if the export needs another tick; commandlets execute inline. */
+	UE_API bool ExecuteExport(bool (*ExportFunction)(FPCGContext*));
+
+private:
+	bool bExportQueued = false;
+	bool bExportComplete = false;
+};
 
 /**
 * Asset export utils - will work only in editor builds. 
+* CreateAsset returns null if export or a requested disk save fails, is declined or is cancelled.
+* A failed disk save can leave the exported asset in memory; the save operation reports its diagnostics separately.
 */
 UCLASS(MinimalAPI)
 class UPCGAssetExporterUtils : public UBlueprintFunctionLibrary

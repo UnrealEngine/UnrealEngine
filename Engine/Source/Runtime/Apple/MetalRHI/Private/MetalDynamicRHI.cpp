@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 	MetalDynamicRHI.cpp: Metal Dynamic RHI Class Implementation.
@@ -106,7 +107,14 @@ FGraphicsPipelineStateRHIRef FMetalDynamicRHI::RHICreateGraphicsPipelineState(co
 TRefCountPtr<FRHIComputePipelineState> FMetalDynamicRHI::RHICreateComputePipelineState(const FComputePipelineStateInitializer& Initializer)
 {
 	MTL_SCOPED_AUTORELEASE_POOL;
-	return new FRHIComputePipelineState(Initializer.ComputeShader);
+
+	FMetalComputePipelineState* State = new FMetalComputePipelineState(Initializer.ComputeShader, Initializer.SpecializationConstants);
+
+	// Compile now rather than at first dispatch. A failure is reported via IsValid() but not cached, so a later dispatch retries and is fatal.
+	const bool bCompiled = !!ResourceCast(Initializer.ComputeShader)->GetPipeline(Initializer.SpecializationConstants, true);
+	State->SetValid(bCompiled);
+
+	return State;
 }
 
 

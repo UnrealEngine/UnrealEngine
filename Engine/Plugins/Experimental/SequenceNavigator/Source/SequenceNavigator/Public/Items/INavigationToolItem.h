@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -202,6 +203,15 @@ public:
 
 	/** Gets the tooltip text for the item icon */
 	virtual FText GetIconTooltipText() const = 0;
+
+	/** Whether edits to this Item's underlying data are currently blocked (e.g. a read-only scene or locked marks) */
+	virtual bool IsReadOnly() const { return false; }
+
+	/** Whether this Item is valid and its underlying data is currently editable */
+	bool CanEdit() const
+	{
+		return IsItemValid() && !IsReadOnly();
+	}
 
 	/** Gets the View Modes that this Item Supports */
 	virtual ENavigationToolItemViewMode GetSupportedViewModes(const INavigationToolView& InToolView) const = 0;

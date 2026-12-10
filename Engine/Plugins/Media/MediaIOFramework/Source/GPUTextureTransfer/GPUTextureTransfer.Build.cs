@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 namespace UnrealBuildTool.Rules
 {
@@ -9,7 +10,7 @@ namespace UnrealBuildTool.Rules
 			// no dvp.lib for Arm64
 			if (Target.Platform == UnrealTargetPlatform.Win64 && Target.Architecture != UnrealArch.Arm64)
 			{
-				AddEngineThirdPartyPrivateStaticDependencies(Target, "GPUDirect");
+				AddEngineThirdPartyPrivateStaticDependencies(Target, "GPUDirect", "NVAPI");
 				PublicDefinitions.Add("DVP_SUPPORTED_PLATFORM=1");
 
 				if (Target.bCompileAgainstEngine)
@@ -24,8 +25,11 @@ namespace UnrealBuildTool.Rules
 			}
 			else if (Target.Platform == UnrealTargetPlatform.Linux || Target.Platform == UnrealTargetPlatform.LinuxArm64)
 			{
-				AddEngineThirdPartyPrivateStaticDependencies(Target, "Vulkan");
-				PrivateDependencyModuleNames.Add("VulkanRHI");
+				if (Target.Type != TargetType.Server)
+				{
+					AddEngineThirdPartyPrivateStaticDependencies(Target, "Vulkan");
+					PrivateDependencyModuleNames.Add("VulkanRHI");
+				}
 				PublicDefinitions.Add("DVP_SUPPORTED_PLATFORM=0");
 			}
 			else

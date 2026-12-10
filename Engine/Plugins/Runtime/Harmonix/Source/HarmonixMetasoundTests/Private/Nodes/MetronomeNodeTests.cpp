@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "NodeTestGraphBuilder.h"
 #include "HarmonixDsp/AudioBuffer.h"
@@ -328,6 +329,10 @@ namespace HarmonixMetasoundTests::MetronomeNode
 		FMetronomeCreateNodeTestDefaults,
 		"Harmonix.Metasound.Nodes.Metronome.CreateAndPlay_120BPM_4/4",
 		EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+	REGISTER_SIMPLE_AUTOMATION_TEST_TAGS(
+		FMetronomeCreateNodeTestDefaults,
+		"Harmonix.Metasound.Nodes.Metronome.CreateAndPlay_120BPM_4/4",
+		"[MustPass]")
 		bool FMetronomeCreateNodeTestDefaults::RunTest(const FString&)
 	{
 		FBasicMetronomeTest::FParameters Params;
@@ -338,6 +343,10 @@ namespace HarmonixMetasoundTests::MetronomeNode
 		FMetronomeCreateNodeTestLooping,
 		"Harmonix.Metasound.Nodes.Metronome.Looping_240BPM_4/4",
 		EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+	REGISTER_SIMPLE_AUTOMATION_TEST_TAGS(
+		FMetronomeCreateNodeTestLooping,
+		"Harmonix.Metasound.Nodes.Metronome.Looping_240BPM_4/4",
+		"[MustPass]")
 		bool FMetronomeCreateNodeTestLooping::RunTest(const FString&)
 	{
 		FBasicMetronomeTest::FParameters Params;
@@ -354,6 +363,10 @@ namespace HarmonixMetasoundTests::MetronomeNode
 		FMetronomeCreateNodeTestLoopingTempoRange,
 		"Harmonix.Metasound.Nodes.Metronome.Looping_4-240BPM_4/4",
 		EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+	REGISTER_SIMPLE_AUTOMATION_TEST_TAGS(
+		FMetronomeCreateNodeTestLoopingTempoRange,
+		"Harmonix.Metasound.Nodes.Metronome.Looping_4-240BPM_4/4",
+		"[MustPass]")
 		bool FMetronomeCreateNodeTestLoopingTempoRange::RunTest(const FString&)
 	{
 		int32 Min = 4;
@@ -381,6 +394,10 @@ namespace HarmonixMetasoundTests::MetronomeNode
 		FMetronomeCreateNodeTestLoopingAllTimeSigs,
 		"Harmonix.Metasound.Nodes.Metronome.Looping_120BPM_1/1-12/12",
 		EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+	REGISTER_SIMPLE_AUTOMATION_TEST_TAGS(
+		FMetronomeCreateNodeTestLoopingAllTimeSigs,
+		"Harmonix.Metasound.Nodes.Metronome.Looping_120BPM_1/1-12/12",
+		"[MustPass]")
 		bool FMetronomeCreateNodeTestLoopingAllTimeSigs::RunTest(const FString&)
 		{
 			int32 Min = 1;
@@ -410,6 +427,10 @@ namespace HarmonixMetasoundTests::MetronomeNode
 		FMetronomeCreateNodeTestTempoChangeInBlock,
 		"Harmonix.Metasound.Nodes.Metronome.TempoChangeWhilePlaying",
 		EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+	REGISTER_SIMPLE_AUTOMATION_TEST_TAGS(
+		FMetronomeCreateNodeTestTempoChangeInBlock,
+		"Harmonix.Metasound.Nodes.Metronome.TempoChangeWhilePlaying",
+		"[MustPass]")
 		bool FMetronomeCreateNodeTestTempoChangeInBlock::RunTest(const FString&)
 		{
 			FBasicMetronomeTest::FParameters Params;

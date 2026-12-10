@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -52,6 +53,8 @@ public:
 	TArray<FUintVector2, SceneRenderingAllocator> DrawCommandDescs;
 	TArray<FInstanceCullingContext::FPayloadData, SceneRenderingAllocator> PayloadData;
 	TArray<uint32, SceneRenderingAllocator> InstanceIdOffsets;
+	// Mobile UBO path: one entry per unique primitive
+	TArray<FInstanceCullingContext::FUniquePrimitiveInfo, SceneRenderingAllocator> UniquePrimitives;
 	TArray<FInstanceCullingContext::FCompactionData, SceneRenderingAllocator> DrawCommandCompactionData;
 	TArray<uint32, SceneRenderingAllocator> CompactionBlockDataIndices;	
 
@@ -66,6 +69,10 @@ public:
 	bool bMustAddAllContexts = false;
 	// Counters to sum up all sizes to facilitate pre-sizing
 	uint32 InstanceIdBufferElements = 0U;
+	uint32 BatchedInstanceDataBufferElements = 0U;
+	uint32 BatchedPrimitiveDataBufferElements = 0U;
+	// Mobile UBO path: total unique primitives across batches
+	uint32 TotalUniquePrimitives = 0U;
 	// preallocate 5 to cover all scenarios up to UnCulled bin + 4 HZBs in case of 4 primary views
 	TArray<int32, TInlineAllocator<5>> TotalBatches;
 	TArray<int32, TInlineAllocator<5>> TotalItems;

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 //
 // Posix utilities shared between LD_PRELOAD (UbaDetoursFunctionsPosix.cpp) and the static-detour stub (DetoursStatic/UbaStaticStubCore.cpp).
 
@@ -26,6 +27,8 @@ namespace uba
 
 	extern bool g_isDetouring;
 	extern bool g_isUsingLocalBinary;
+	extern bool g_readIntermediateFilesCompressed; // UBA_READ_COMPRESSED. Posix equivalent of DetoursPayload::readIntermediateFilesCompressed
+	extern bool g_storeIntermediateFilesCompressed; // UBA_STORE_COMPRESSED. Output files are written through a session provided file mapping
 
 	// Virtual UID/GID reported to detoured processes — constant across local + remote so dirtable paths like /run/user/<UID> resolve consistently
 	// (kernel UID differs: WSL=1000, AL2025=990). Kernel-truth is fetched inline via raw syscall where actually needed (gid_map for userns setup).
@@ -50,6 +53,10 @@ namespace uba
 		u32 refCount = 1;
 		u32 closeId = 0;
 		u32 desiredAccess = 0;
+		u32 createMode = 0; // Mode the process passed to open. Used to report attributes for files written into a file mapping
+		const tchar* closeName = nullptr; // Backing name this fd writes to. FileInfo::name follows the latest open of the path
+		SharedMemoryHandle closeMapping;
+		bool closeIsFileMap = false;
 		bool deleteOnClose = false;
 		bool ownsFileInfo = false;
 		bool isDirectory = false;
@@ -82,7 +89,8 @@ namespace uba
 	// "/proc/self/fd/<N>" → tracked originalName, else returns pathname unchanged.
 	const char* ResolveProcSelfFd(const char* pathname);
 
-	int Shared_chdir(const char* func, const char* path, int& error);
+	int Shared_symlinkat(const char* funcName, const char* symlinkContent, int dirfd, const char* linkpath, int& error);
+	int Shared_chdir(const char* func, const char* path, int& error, bool knownDirectory = false);
 	int Shared_fchdir(int fd, int& error);
 	const char* StrError(int res, int error);
 
@@ -124,7 +132,7 @@ namespace uba
 	template<typename TrueChmod>
 	int Shared_chmod(const char* funcName, const char* pathname, mode_t mode, int& error, const TrueChmod& trueChmod);
 
-	// Encode g_fileHandles entries with closeId != 0 into "UBA_INHERIT_HANDLES=<fd>:<closeId>:<pathLen>:<path>;…"; out.count = 0 if none.
+	// Encode g_fileHandles entries with closeId != 0 into "UBA_INHERIT_HANDLES=<fd>:<closeId>:<pathLen>:<path>[:<originalLen>:<original>];…"; out.count = 0 if none.
 	void Shared_BuildInheritedHandlesEnv(StringBufferBase& out);
 
 	// Adopts UBA_INHERIT_HANDLES via getenv lambda; allocates FileObject{closeId, fileInfo, refCount=1} per entry. Returns count adopted.
@@ -149,6 +157,7 @@ namespace uba
 		Error,
 	};
 
+	long Shared_readlinkat(const char* funcName, int dirfd, const char* pathname, char* buf, u64 bufsiz, int& error);
 	SharedReadlinkAction Shared_prepareReadlink(const char* funcName, const char* pathname, char* buf, u64 bufsiz, u64& outLen, int& error);
 
 	enum class SharedOpenAction
@@ -159,6 +168,7 @@ namespace uba
 		DirectoryFd,
 		UnsupportedFail,
 		NormalOpen,
+		MemoryFd, // Session provided a file mapping and prep.memoryFd is a real fd to it
 	};
 
 	struct SharedOpenPrep
@@ -174,6 +184,7 @@ namespace uba
 		const char* tempFileName = nullptr;
 		int trueFlags = 0;
 		int trueMode = 0;
+		int memoryFd = -1; // Set when action is MemoryFd
 		Vector<u8> dataToWrite;
 		bool isDirectoryEntry = false;
 		FileInfo* fileInfo = nullptr;
@@ -229,12 +240,13 @@ namespace uba
 		const TrueSnapshot& trueSnapshot);
 
 	// PID-NS-aware fork helpers. Inside a non-init NS, getpid() returns NS-local pid the host can't waitpid() — gated by g_parentInNonInitNs.
-	// Real_fork / Real_getpid / Real_clone3_pidfd / Real_prctl_pdeathsig live inline in UbaDetoursRealPosix.h.
+	// Real_fork / Real_getpid / Real_clone3_pidfd live inline in UbaDetoursRealPosix.h.
 	u32   GetHostPidFromPidfd(int pidfd);  // parse /proc/self/fdinfo/<pidfd> NSpid: line; 0 on fail
 	bool  CheckParentInNonInitPidNs();     // true iff /proc/self/status NSpid: line has >1 value
 	extern bool g_parentInNonInitNs;
 
 	extern int          g_comFd;
+	extern u64          g_comMappingHandle;
 	extern u8*          g_messageMappingMem;
 	class SharedEvent;
 	extern SharedEvent* g_cancelEvent;
@@ -257,7 +269,10 @@ namespace uba
 	DirectoryTable* StubAllocDirectoryTable(MemoryBlock& mb);
 	#endif
 
-	pid_t Shared_fork();
+	// The callback returns 0/child PID or raw -errno and can provide the host PID.
+	// Libc-backed callbacks retain errno for the caller; Shared_fork returns -1 on failure.
+	using ForkFunction = long (*)(void* context, u32& hostPid);
+	pid_t Shared_fork(ForkFunction forkFunction = nullptr, void* context = nullptr);
 }
 
 // Global scope: callers in UbaDetoursFunctionsPosix.cpp use unqualified name.

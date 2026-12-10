@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 LandscapeEditLayers.cpp: Landscape editing layers mode
@@ -22,6 +23,7 @@ LandscapeEditLayers.cpp: Landscape editing layers mode
 #include "LandscapeEditTypes.h"
 #include "LandscapeUtils.h"
 #include "LandscapeUtilsPrivate.h"
+#include "LandscapeScriptUtils.h"
 #include "LandscapeSubsystem.h"
 #include "LandscapeTextureStreamingManager.h"
 #include "LandscapeEdgeFixup.h"
@@ -360,7 +362,7 @@ private:
 	void ClearDirty()
 	{
 		bool bCleared = false;
-		for (TObjectIterator<UWorld> It(/*AdditionalExclusionFlags = */RF_ClassDefaultObject, /*bIncludeDerivedClasses = */true, /*InInternalExclusionFlags = */EInternalObjectFlags::Garbage); It; ++It)
+		for (TObjectIterator<UWorld> It(/*AdditionalExclusionFlags = */RF_ClassDefaultObject, /*InInternalExclusionFlags = */EInternalObjectFlags::Garbage); It; ++It)
 		{
 			UWorld* CurrentWorld = *It;
 			if (!CurrentWorld->IsGameWorld())
@@ -542,6 +544,23 @@ struct FLandscapeEditLayerWeightmapPaintLayerInfo
 namespace UE::Landscape::Private
 {
 #if WITH_EDITOR
+	// Requests a landscape heightmap/weightmap to be fully streamed in for the edit layers merge. Unlike the plain streaming manager request (which
+	// remains appropriate for material/brush dependency textures), this handles the case of a texture whose build failed (e.g. an undecodable source
+	// that isn't in the DDC) : it has no resource but counts as fully streamed in, so it is reset to default data and rebuilt first.
+	static bool PrepareLandscapeTextureResourceForEdit(FLandscapeTextureStreamingManager& InStreamingManager, UTexture2D* InTexture, bool bInWaitForStreaming)
+	{
+		bool bIsReady = InStreamingManager.RequestTextureFullyStreamedInForever(InTexture, bInWaitForStreaming);
+		// Without rendering, no texture has a resource (see UTexture::UpdateResource)
+		if (bIsReady && (InTexture->GetResource() == nullptr) && FApp::CanEverRender())
+		{
+			if (ResetTextureSourceIfUnreadable(InTexture))
+			{
+				bIsReady = InStreamingManager.RequestTextureFullyStreamedInForever(InTexture, bInWaitForStreaming);
+			}
+		}
+		return bIsReady;
+	}
+
 	static FFileHelper::EColorChannel GetWeightmapColorChannel(const FWeightmapLayerAllocationInfo& AllocInfo)
 	{
 		FFileHelper::EColorChannel ColorChannelMapping[] = { FFileHelper::EColorChannel::R, FFileHelper::EColorChannel::G, FFileHelper::EColorChannel::B, FFileHelper::EColorChannel::A };
@@ -738,7 +757,7 @@ public:
 
 	static void GenerateNormalsPS(FRDGEventName&& InRDGEventName, FRDGBuilder& GraphBuilder, FParameters* InParameters, const FIntPoint& InTextureSize)
 	{
-		FGlobalShaderMap* ShaderMap = GetGlobalShaderMap(GMaxRHIFeatureLevel);
+		FGlobalShaderMap* ShaderMap = GetGlobalShaderMap(GMaxRHIShaderPlatform);
 		TShaderMapRef<FLandscapeEditLayersHeightmapsGenerateNormalsPS> PixelShader(ShaderMap);
 
 		FPixelShaderUtils::AddFullscreenPass(
@@ -778,7 +797,7 @@ public:
 
 	static void GenerateMipsPS(FRDGBuilder& GraphBuilder, FParameters* InParameters, const FIntPoint& InTextureSize)
 	{
-		FGlobalShaderMap* ShaderMap = GetGlobalShaderMap(GMaxRHIFeatureLevel);
+		FGlobalShaderMap* ShaderMap = GetGlobalShaderMap(GMaxRHIShaderPlatform);
 		TShaderMapRef<FLandscapeEditLayersHeightmapsGenerateMipsPS> PixelShader(ShaderMap);
 
 		FPixelShaderUtils::AddFullscreenPass(
@@ -824,7 +843,7 @@ public:
 
 	static void PerformFinalWeightBlendingPS(FRDGEventName&& InRDGEventName, FRDGBuilder& GraphBuilder, FParameters* InParameters, const FIntPoint& InTextureSize)
 	{
-		FGlobalShaderMap* ShaderMap = GetGlobalShaderMap(GMaxRHIFeatureLevel);
+		FGlobalShaderMap* ShaderMap = GetGlobalShaderMap(GMaxRHIShaderPlatform);
 		TShaderMapRef<FLandscapeEditLayersWeightmapsPerformFinalWeightBlendingPS> PixelShader(ShaderMap);
 
 		FPixelShaderUtils::AddFullscreenPass(
@@ -869,7 +888,7 @@ public:
 
 	static void PackWeightmapPS(FRDGBuilder& GraphBuilder, FParameters* InParameters, const FIntRect& InTextureRect)
 	{
-		FGlobalShaderMap* ShaderMap = GetGlobalShaderMap(GMaxRHIFeatureLevel);
+		FGlobalShaderMap* ShaderMap = GetGlobalShaderMap(GMaxRHIShaderPlatform);
 		TShaderMapRef<FLandscapeEditLayersWeightmapsPackWeightmapPS> PixelShader(ShaderMap);
 
 		FPixelShaderUtils::AddFullscreenPass(
@@ -909,7 +928,7 @@ public:
 
 	static void GenerateMipsPS(FRDGBuilder& GraphBuilder, FParameters* InParameters, const FIntPoint& InTextureSize)
 	{
-		FGlobalShaderMap* ShaderMap = GetGlobalShaderMap(GMaxRHIFeatureLevel);
+		FGlobalShaderMap* ShaderMap = GetGlobalShaderMap(GMaxRHIShaderPlatform);
 		TShaderMapRef<FLandscapeEditLayersWeightmapsGenerateMipsPS> PixelShader(ShaderMap);
 
 		FPixelShaderUtils::AddFullscreenPass(
@@ -1003,7 +1022,7 @@ public:
 	{
 		typename FCopyQuadsMultiSourcePSType::FPermutationDomain PermutationVector;
 		PermutationVector.template Set<typename FCopyQuadsMultiSourcePSType::FCopyWeightmap>(bIsWeightmapMerge);
-		FGlobalShaderMap* ShaderMap = GetGlobalShaderMap(GMaxRHIFeatureLevel);
+		FGlobalShaderMap* ShaderMap = GetGlobalShaderMap(GMaxRHIShaderPlatform);
 		TShaderRef<FCopyQuadsMultiSourcePSType> PixelShader = ShaderMap->GetShader<FCopyQuadsMultiSourcePSType>(PermutationVector);
 
 		FCopyQuadsMultiSourcePSParametersType* PassParameters = GraphBuilder.AllocParameters<FCopyQuadsMultiSourcePSParametersType>();
@@ -1195,7 +1214,7 @@ private:
 		FRHIRenderPassInfo RPInfo(Params.DestResource->TextureRHI, ERenderTargetActions::DontLoad_Store, /*ResolveRT = */nullptr, /*InMipIndex = */0, PassArraySlice);
 		InRHICmdList.BeginRenderPass(RPInfo, TEXT("CopyTexture"));
 
-		FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(GMaxRHIFeatureLevel);
+		FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(GMaxRHIShaderPlatform);
 		TShaderMapRef< FLandscapeCopyTextureVS > VertexShader(GlobalShaderMap);
 		TShaderMapRef< FLandscapeCopyTexturePS > PixelShader(GlobalShaderMap);
 
@@ -1874,7 +1893,7 @@ bool ALandscape::PrepareTextureResources(bool bInWaitForStreaming)
 			UTexture2D* ComponentHeightmap = Component->GetHeightmap();
 			check(ComponentHeightmap != nullptr);
 			{
-				bool bIsTextureReady = TextureStreamingManager->RequestTextureFullyStreamedInForever(ComponentHeightmap, bInWaitForStreaming);
+				bool bIsTextureReady = UE::Landscape::Private::PrepareLandscapeTextureResourceForEdit(*TextureStreamingManager, ComponentHeightmap, bInWaitForStreaming);
 				if (!bIsTextureReady)
 				{
 					StreamingInTexturesAfter.Add(ComponentHeightmap);
@@ -1895,7 +1914,7 @@ bool ALandscape::PrepareTextureResources(bool bInWaitForStreaming)
 			{
 				check(ComponentWeightmap != nullptr);
 
-				bool bIsTextureReady = TextureStreamingManager->RequestTextureFullyStreamedInForever(ComponentWeightmap, bInWaitForStreaming);
+				bool bIsTextureReady = UE::Landscape::Private::PrepareLandscapeTextureResourceForEdit(*TextureStreamingManager, ComponentWeightmap, bInWaitForStreaming);
 				// If the texture is not ready, start tracking its state changes to be notified when it's fully streamed in : 
 				if (!bIsTextureReady)
 				{
@@ -2007,7 +2026,7 @@ void ALandscape::InvalidateRVTForTextures(const TSet<UTexture2D*>& InTextures)
 		if (!PrimitiveComponentsToInvalidate.IsEmpty())
 		{
 			// Now invalidate the RVT regions that correspond to these components :
-			for (TObjectIterator<URuntimeVirtualTextureComponent> It(/*AdditionalExclusionFlags = */RF_ClassDefaultObject, /*bIncludeDerivedClasses = */true, /*InInternalExclusionFlags = */EInternalObjectFlags::Garbage); It; ++It)
+			for (TObjectIterator<URuntimeVirtualTextureComponent> It(/*AdditionalExclusionFlags = */RF_ClassDefaultObject, /*InInternalExclusionFlags = */EInternalObjectFlags::Garbage); It; ++It)
 			{
 				for (UPrimitiveComponent* PrimitiveComponent : PrimitiveComponentsToInvalidate)
 				{
@@ -2049,12 +2068,12 @@ bool ALandscape::PrepareLayersTextureResources(const TArray<FLandscapeLayer>& In
 				if (FLandscapeLayerComponentData* ComponentLayerData = Component->GetLayerData(Layer.EditLayer->GetGuid()))
 				{
 					check(ComponentLayerData->HeightmapData.Texture != nullptr);
-					bIsReady &= TextureStreamingManager->RequestTextureFullyStreamedInForever(ComponentLayerData->HeightmapData.Texture, bInWaitForStreaming);
+					bIsReady &= UE::Landscape::Private::PrepareLandscapeTextureResourceForEdit(*TextureStreamingManager, ComponentLayerData->HeightmapData.Texture, bInWaitForStreaming);
 
 					for (UTexture2D* LayerWeightmap : ComponentLayerData->WeightmapData.Textures)
 					{
 						check(LayerWeightmap != nullptr);
-						bIsReady &= TextureStreamingManager->RequestTextureFullyStreamedInForever(LayerWeightmap, bInWaitForStreaming);
+						bIsReady &= UE::Landscape::Private::PrepareLandscapeTextureResourceForEdit(*TextureStreamingManager, LayerWeightmap, bInWaitForStreaming);
 					}
 				}
 			}
@@ -2696,6 +2715,8 @@ bool ULandscapeEditLayerPersistent::RenderLayer(UE::Landscape::EditLayers::FRend
 			{
 				FTextureResource* SourceTextureResource = SourceTexture->GetResource();
 				checkf(!SourceTexture->IsCompiling(), TEXT("All mips must have been loaded prior to using this function (%s)"), *SourceTexture->GetName());
+				// PrepareTextureResources and PrepareLayersTextureResources reset and rebuild a texture whose source can't be decoded before the merge, so we always expect the resource to be available here
+				checkf(SourceTextureResource != nullptr, TEXT("Landscape texture '%s' has no resource: its build failed"), *SourceTexture->GetPathName());
 				// We get the overall texture size via the resource instead of direct GetSizeX/Y calls because the latter is unreliable while the texture is being built.
 				const FVector2D SourceTextureSize(SourceTextureResource->GetSizeX(), SourceTextureResource->GetSizeY());
 				const FIntPoint SourceTextureOffset(FMath::FloorToInt32(SourceTextureBias.X * SourceTextureSize.X), FMath::FloorToInt32(SourceTextureBias.Y * SourceTextureSize.Y));
@@ -5510,11 +5531,18 @@ bool ALandscape::ResolveLayersTexture(
 					{
 						// Defer locking the texture for ReadWrite until after we know that the data is changing at all.  Unlocking after a ReadWrite causes an 
 						// expensive rehashing using the slower hash function used in IoHash.  
-						const FColor* OldMipDataReadOnly = (const FColor*) InOutputTexture->Source.LockMipReadOnly(MipIndex);
-						check(OldMipDataReadOnly);
+						// The merged data is written to the source below, so an unreadable source is only reset, not rebuilt. The threshold check against
+						// default data means nothing, so a reset skips it, forces the write and reports every weightmap channel as changed.
+						bool bSourceWasReset = false;
+						const FColor* OldMipDataReadOnly = (const FColor*) UE::Landscape::Private::LockTextureSourceMipReadOnly(InOutputTexture, MipIndex, UE::Landscape::Private::EUnreadableTextureSourceReset::SourceOnly, &bSourceWasReset);
 
-						if (ULandscapeTextureHash::DoesTextureDataChangeExceedThreshold(OldMipDataReadOnly, NewMipData, MipTexels, bIsWeightmap ? ELandscapeTextureType::Weightmap : ELandscapeTextureType::Heightmap, OldHash, NewHash, ChangedChannelsMask))
+						if (bSourceWasReset || ULandscapeTextureHash::DoesTextureDataChangeExceedThreshold(OldMipDataReadOnly, NewMipData, MipTexels, bIsWeightmap ? ELandscapeTextureType::Weightmap : ELandscapeTextureType::Heightmap, OldHash, NewHash, ChangedChannelsMask))
 						{
+							if (bSourceWasReset && ChangedChannelsMask.IsSet())
+							{
+								ChangedChannelsMask = static_cast<uint8>(0xF);
+							}
+
 							// convert the lock to a read/write lock (first have to release the existing read-only lock, then acquire a new read/write lock)
 							InOutputTexture->Source.UnlockMip(MipIndex);
 							OldMipDataReadOnly = nullptr;
@@ -5609,7 +5637,7 @@ bool ALandscape::ResolveLayersTexture(
 		if (bIsWeightmap && bCheckForEmptyChannels)
 		{
 			TRACE_CPUPROFILER_EVENT_SCOPE(LandscapeLayers_AnalyzeWeightmap);
-			const FColor* TextureData = reinterpret_cast<const FColor*>(InOutputTexture->Source.LockMipReadOnly(0));
+			const FColor* TextureData = reinterpret_cast<const FColor*>(UE::Landscape::Private::LockTextureSourceMipReadOnly(InOutputTexture, 0));
 			const int32 TexSize = NewMipsData[0].Num();
 			// We can stop iterating as soon as all of the channels are non-zero :
 			for (int32 Index = 0; (Index < TexSize) && (AllZerosTextureChannelMask != 0); ++Index)
@@ -5803,7 +5831,7 @@ void ALandscape::ReallocateLayersWeightmaps(FUpdateLayersContentContext& InUpdat
 	for (UTexture* Texture : NewCreatedTextures)
 	{
 		check(Texture);
-		TextureStreamingManager->RequestTextureFullyStreamedInForever(Texture, /* bWaitForStreaming= */ true);
+		UE::Landscape::Private::PrepareLandscapeTextureResourceForEdit(*TextureStreamingManager, CastChecked<UTexture2D>(Texture), /* bInWaitForStreaming= */ true);
 	}
 
 	//GDisableAutomaticTextureMaterialUpdateDependencies = false;
@@ -7069,12 +7097,15 @@ bool ALandscape::SelectiveRenderEditLayersHeightmaps(const FLandscapeEditLayerRe
 		return true;  //nothing to render
 	}
 	
-	// Expecting to be already initialized for BatchMerge.
-	check(bLandscapeLayersAreInitialized);
-
 	if (!CanUpdateLayersContent())
 	{
 		return false;
+	}
+
+	// Tool strokes are processed before the landscape ticks, so a pending layers re-initialization may not have run yet.
+	if (!bLandscapeLayersAreInitialized)
+	{
+		InitializeLayers();
 	}
 
 	UWorld* World = GetWorld();
@@ -7128,12 +7159,15 @@ bool ALandscape::SelectiveRenderEditLayersWeightmaps(const FLandscapeEditLayerRe
 		return true;  //nothing to render
 	}
 
-	// Expecting to be already initialized for BatchMerge.
-	check(bLandscapeLayersAreInitialized);
-
 	if (!CanUpdateLayersContent())
 	{
 		return false;
+	}
+
+	// Tool strokes are processed before the landscape ticks, so a pending layers re-initialization may not have run yet.
+	if (!bLandscapeLayersAreInitialized)
+	{
+		InitializeLayers();
 	}
 
 	UWorld* World = GetWorld();
@@ -7474,7 +7508,7 @@ uint32 ALandscape::UpdateCollisionAndClients(const TArrayView<FLandscapeEditLaye
 				bDoUpdateClient = CollisionComp->RecreateCollision();
 			}
 		}
-
+		
 		if (bDoUpdateClient && IsUpdateFlagEnabledForModes(ELandscapeComponentUpdateFlag::Component_Update_Client, ComponentReadbackResult.UpdateModes))
 		{
 			if (!GUndo)
@@ -7483,14 +7517,16 @@ uint32 ALandscape::UpdateCollisionAndClients(const TArrayView<FLandscapeEditLaye
 				{
 					FNavigationSystem::UpdateComponentData(*CollisionComp);
 
-					const EFoliageLandscapeSnappingMode SnappingMode = GetDefault<ULandscapeSettings>()->GetFoliageLandscapeSnappingMode();
-					if (SnappingMode != EFoliageLandscapeSnappingMode::DontSnap)
+					ULandscapeHeightfieldCollisionComponent::ESnapFoliageInstancesFlags Flags = ULandscapeHeightfieldCollisionComponent::ESnapFoliageInstancesFlags::None;
+					switch (GetDefault<ULandscapeSettings>()->GetFoliageLandscapeSnappingMode())
 					{
-						const ULandscapeHeightfieldCollisionComponent::ESnapFoliageInstancesFlags Flags = (SnappingMode == EFoliageLandscapeSnappingMode::SnapUnderBrushOnly)
-							? ULandscapeHeightfieldCollisionComponent::ESnapFoliageInstancesFlags::MarkedAreasOnly
-							: ULandscapeHeightfieldCollisionComponent::ESnapFoliageInstancesFlags::ForceAll;
-						CollisionComp->SnapFoliageInstances(Flags);
+					case EFoliageLandscapeSnappingMode::DontSnap: Flags = ULandscapeHeightfieldCollisionComponent::ESnapFoliageInstancesFlags::ClearPendingBoxesOnly; break;
+					case EFoliageLandscapeSnappingMode::SnapUnderBrushOnly: Flags = ULandscapeHeightfieldCollisionComponent::ESnapFoliageInstancesFlags::MarkedAreasOnly; break;
+					case EFoliageLandscapeSnappingMode::SnapEverywhere: Flags = ULandscapeHeightfieldCollisionComponent::ESnapFoliageInstancesFlags::ForceAll; break;
+					default: checkNoEntry();
 					}
+					
+					CollisionComp->SnapFoliageInstances(Flags);
 				}
 			}
 			else
@@ -8035,6 +8071,11 @@ int32 ALandscape::GetLayerIndex(const FGuid& InLayerGuid) const
 	return LandscapeEditLayers.IndexOfByPredicate([&InLayerGuid](const FLandscapeLayer& Other) { return Other.EditLayer->GetGuid() == InLayerGuid; });
 }
 
+int32 ALandscape::GetLayerIndex(const ULandscapeEditLayerBase* InEditLayer) const
+{
+	return LandscapeEditLayers.IndexOfByPredicate([InEditLayer](const FLandscapeLayer& Layer) { return Layer.EditLayer == InEditLayer; });
+}
+
 const FLandscapeLayer* ALandscape::GetLayerConst(const FGuid& InLayerGuid) const
 {
 	return LandscapeEditLayers.FindByPredicate([&InLayerGuid](const FLandscapeLayer& Other) { return Other.EditLayer->GetGuid() == InLayerGuid; });
@@ -8116,6 +8157,17 @@ ULandscapeEditLayerBase* ALandscape::GetEditLayer(const FGuid& InLayerGuid) cons
 ULandscapeEditLayerBase* ALandscape::GetEditLayer(const FName& InLayerName) const
 {
 	return const_cast<ULandscapeEditLayerBase*>(GetEditLayerConst(InLayerName));
+}
+
+ULandscapeEditLayerBase* ALandscape::GetEditLayer_Script(FName InLayerName) const
+{
+	ULandscapeEditLayerBase* EditLayer = GetEditLayer(InLayerName);
+	if (EditLayer == nullptr)
+	{
+		UE::Landscape::RaiseScriptError(FString::Printf(TEXT("[InvalidArgument:Arg] (InLayerName) landscape '%s' has no edit layer named '%s'. Call GetEditLayers() to list them."),
+			*GetActorNameOrLabel(), *InLayerName.ToString()));
+	}
+	return EditLayer;
 }
 
 const ULandscapeEditLayerBase* ALandscape::FindEditLayerOfTypeConst(const TSubclassOf<ULandscapeEditLayerBase>& InLayerClass) const
@@ -8264,17 +8316,15 @@ bool ALandscape::DeleteLayer(int32 InLayerIndex)
 
 	Modify();
 
-	// If the layer to delete is below the current selected layer index, shift the selected index down
-	if (SelectedEditLayerIndex >= InLayerIndex)
+	// Keep the same layer selected : a selected layer above the deleted one moves down by one index. When the selected layer is the one
+	//  being deleted, the layer below it takes over, or the new bottom layer if there is none below
+	if (SelectedEditLayerIndex > InLayerIndex)
 	{
-		if (LandscapeEditLayers.IsValidIndex(InLayerIndex - 1))
-		{
-			SetSelectedEditLayerIndex(InLayerIndex - 1);
-		}
-		else
-		{
-			SetSelectedEditLayerIndex(0);
-		}
+		SetSelectedEditLayerIndex(SelectedEditLayerIndex - 1);
+	}
+	else if (SelectedEditLayerIndex == InLayerIndex)
+	{
+		SetSelectedEditLayerIndex(FMath::Max(InLayerIndex - 1, 0));
 	}
 
 	// We're about to remove the layer from our list, which will invalidate our LayerStruct pointer.
@@ -8312,6 +8362,7 @@ bool ALandscape::DeleteLayer(int32 InLayerIndex)
 	// Request Update
 	RequestLayersContentUpdateForceAll();
 
+	OnEditLayersChangedDelegate.Broadcast();
 	return true;
 }
 
@@ -8625,7 +8676,7 @@ LANDSCAPE_API extern bool GDisableUpdateLandscapeMaterialInstances;
 uint32 ULandscapeComponent::ComputeLayerHash(bool InReturnEditingHash) const
 {
 	UTexture2D* Heightmap = GetHeightmap(InReturnEditingHash);
-	const uint8* MipData = Heightmap->Source.LockMipReadOnly(0);
+	const uint8* MipData = UE::Landscape::Private::LockTextureSourceMipReadOnly(Heightmap, 0);
 	uint32 Hash = FCrc::MemCrc32(MipData, Heightmap->Source.GetSizeX() * Heightmap->Source.GetSizeY() * sizeof(FColor));
 	Heightmap->Source.UnlockMip(0);
 
@@ -8648,7 +8699,7 @@ uint32 ULandscapeComponent::ComputeLayerHash(bool InReturnEditingHash) const
 		{
 			// Compute hash of actual data of the texture that is owned by the component (per Texture Channel)
 			UTexture2D* Weightmap = Weightmaps[AllocationInfo.WeightmapTextureIndex];
-			MipData = Weightmap->Source.LockMipReadOnly(0) + ChannelOffsets[AllocationInfo.WeightmapTextureChannel];
+			MipData = UE::Landscape::Private::LockTextureSourceMipReadOnly(Weightmap, 0) + ChannelOffsets[AllocationInfo.WeightmapTextureChannel];
 			TArray<uint8> ChannelData;
 			ChannelData.AddDefaulted(Weightmap->Source.GetSizeX() * Weightmap->Source.GetSizeY());
 			int32 TexSize = (SubsectionSizeQuads + 1) * NumSubsections;
@@ -8893,6 +8944,8 @@ int32 ALandscape::CreateLayer(FName InName, const TSubclassOf<ULandscapeEditLaye
 	NewLayer.EditLayer->SetName(GenerateUniqueLayerName(InName), /*bInModify = */true);
 
 	OnLayerCreatedInternal(NewLayer.EditLayer);
+
+	OnEditLayersChangedDelegate.Broadcast();
 	return LayerIndex;
 }
 
@@ -8961,10 +9014,149 @@ bool ALandscape::ReorderLayer(int32 InStartingLayerIndex, int32 InDestinationLay
 		FLandscapeLayer Layer = LandscapeEditLayers[InStartingLayerIndex];
 		LandscapeEditLayers.RemoveAt(InStartingLayerIndex);
 		LandscapeEditLayers.Insert(Layer, InDestinationLayerIndex);
+
+		// Keep the same layer selected : it is either the layer that moved or one of the layers that shifted by one index to make room
+		if (SelectedEditLayerIndex == InStartingLayerIndex)
+		{
+			SelectedEditLayerIndex = InDestinationLayerIndex;
+		}
+		else if ((SelectedEditLayerIndex > InStartingLayerIndex) && (SelectedEditLayerIndex <= InDestinationLayerIndex))
+		{
+			--SelectedEditLayerIndex;
+		}
+		else if ((SelectedEditLayerIndex < InStartingLayerIndex) && (SelectedEditLayerIndex >= InDestinationLayerIndex))
+		{
+			++SelectedEditLayerIndex;
+		}
+
 		RequestLayersContentUpdateForceAll();
+
+		OnEditLayersChangedDelegate.Broadcast();
 		return true;
 	}
 	return false;
+}
+
+ULandscapeEditLayerBase* ALandscape::CreateEditLayer_Script(FName InName, TSubclassOf<ULandscapeEditLayerBase> InEditLayerClass)
+{
+	if (UE::Landscape::RaiseIfNotEditorWorld(this))
+	{
+		return nullptr;
+	}
+
+	const TSubclassOf<ULandscapeEditLayerBase> EditLayerClass = InEditLayerClass ? InEditLayerClass : TSubclassOf<ULandscapeEditLayerBase>(ULandscapeEditLayer::StaticClass());
+	if (EditLayerClass->HasAnyClassFlags(CLASS_Abstract | CLASS_Deprecated | CLASS_NewerVersionExists))
+	{
+		UE::Landscape::RaiseScriptError(FString::Printf(TEXT("[InvalidArgument:Arg] (InEditLayerClass) %s is abstract or deprecated. Use a concrete class such as LandscapeEditLayer."),
+			*EditLayerClass->GetName()));
+		return nullptr;
+	}
+
+	// CreateLayer doesn't enforce single-instance edit layer classes : only the editor UI does
+	if (!EditLayerClass.GetDefaultObject()->SupportsMultiple() && !GetLayersOfTypeConst(EditLayerClass).IsEmpty())
+	{
+		UE::Landscape::RaiseScriptError(FString::Printf(TEXT("[InvalidArgument:Arg] (InEditLayerClass) landscape '%s' already has an edit layer of class %s, and only one is allowed"),
+			*GetActorNameOrLabel(), *EditLayerClass->GetName()));
+		return nullptr;
+	}
+
+	if (IsMaxLayersReached())
+	{
+		UE::Landscape::RaiseScriptError(FString::Printf(TEXT("landscape '%s' already has the maximum number of edit layers (%d, set in the Landscape project settings)."),
+			*GetActorNameOrLabel(), GetDefault<ULandscapeSettings>()->MaxNumberOfLayers));
+		return nullptr;
+	}
+
+	// CreateLayer makes a name that is already taken unique instead of rejecting it. A script that asked for a name must get that name, so
+	// only NAME_None is left for CreateLayer to generate a name for
+	if (!InName.IsNone() && !IsLayerNameUnique(InName))
+	{
+		UE::Landscape::RaiseScriptError(FString::Printf(TEXT("[InvalidArgument:Arg] (InName) landscape '%s' already has an edit layer named '%s'"),
+			*GetActorNameOrLabel(), *InName.ToString()));
+		return nullptr;
+	}
+
+	const int32 EditLayerIndex = CreateLayer(InName, EditLayerClass);
+	if (EditLayerIndex == INDEX_NONE)
+	{
+		UE::Landscape::RaiseScriptError(FString::Printf(TEXT("landscape '%s' could not create the edit layer."), *GetActorNameOrLabel()));
+		return nullptr;
+	}
+
+	return GetEditLayer(EditLayerIndex);
+}
+
+void ALandscape::DeleteEditLayer_Script(const ULandscapeEditLayerBase* InEditLayer)
+{
+	if (UE::Landscape::RaiseIfNotEditorWorld(this))
+	{
+		return;
+	}
+
+	// Checked before the lookup : a layer whose edit layer object failed to load would match a null argument
+	if (UE::Landscape::RaiseIfNull(InEditLayer, TEXTVIEW("InEditLayer")))
+	{
+		return;
+	}
+
+	const int32 EditLayerIndex = GetLayerIndex(InEditLayer);
+	if (EditLayerIndex == INDEX_NONE)
+	{
+		UE::Landscape::RaiseScriptError(FString::Printf(TEXT("[InvalidArgument:Arg] (InEditLayer) '%s' is not an edit layer of landscape '%s'. Call GetEditLayers() to list them."),
+			*InEditLayer->GetLayerName().ToString(), *GetActorNameOrLabel()));
+		return;
+	}
+
+	if (InEditLayer->RaiseIfLocked())
+	{
+		return;
+	}
+
+	// DeleteLayer would leave the landscape without any edit layer
+	if (LandscapeEditLayers.Num() <= 1)
+	{
+		UE::Landscape::RaiseScriptError(FString::Printf(TEXT("[InvalidArgument:Arg] (InEditLayer) '%s' is the only edit layer of landscape '%s', which can't be deleted"),
+			*InEditLayer->GetLayerName().ToString(), *GetActorNameOrLabel()));
+		return;
+	}
+
+	if (!DeleteLayer(EditLayerIndex))
+	{
+		UE::Landscape::RaiseScriptError(FString::Printf(TEXT("landscape '%s' could not delete edit layer '%s'."), *GetActorNameOrLabel(), *InEditLayer->GetLayerName().ToString()));
+	}
+}
+
+void ALandscape::ReorderEditLayer_Script(const ULandscapeEditLayerBase* InEditLayer, int32 InNewIndex)
+{
+	if (UE::Landscape::RaiseIfNotEditorWorld(this))
+	{
+		return;
+	}
+
+	// Checked before the lookup : a layer whose edit layer object failed to load would match a null argument
+	if (UE::Landscape::RaiseIfNull(InEditLayer, TEXTVIEW("InEditLayer")))
+	{
+		return;
+	}
+
+	const int32 EditLayerIndex = GetLayerIndex(InEditLayer);
+	if (EditLayerIndex == INDEX_NONE)
+	{
+		UE::Landscape::RaiseScriptError(FString::Printf(TEXT("[InvalidArgument:Arg] (InEditLayer) '%s' is not an edit layer of landscape '%s'. Call GetEditLayers() to list them."),
+			*InEditLayer->GetLayerName().ToString(), *GetActorNameOrLabel()));
+		return;
+	}
+
+	if (UE::Landscape::RaiseIfNotInRange(InNewIndex, 0, LandscapeEditLayers.Num() - 1, TEXTVIEW("InNewIndex")))
+	{
+		return;
+	}
+
+	// ReorderLayer returns false for an edit layer that is already in place, which is not an error for a script
+	if ((InNewIndex != EditLayerIndex) && !InEditLayer->RaiseIfLocked())
+	{
+		verify(ReorderLayer(EditLayerIndex, InNewIndex));
+	}
 }
 
 FName ALandscape::GenerateUniqueLayerName(FName InName) const

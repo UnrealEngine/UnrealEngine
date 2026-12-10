@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "SkeletalMesh/SkeletalMeshVertexAttributePaintTool.h"
 
@@ -20,6 +21,8 @@
 #include UE_INLINE_GENERATED_CPP_BY_NAME(SkeletalMeshVertexAttributePaintTool)
 
 #define LOCTEXT_NAMESPACE "SkeletalMeshVertexAttributePaintTool"
+
+const TCHAR* USkeletalMeshVertexAttributePaintTool::ActionCommandsContextName = TEXT("SkeletalMeshModelingToolsPaintMapsTool");
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 //
@@ -262,7 +265,7 @@ void USkeletalMeshVertexAttributePaintTool::OnTick(float DeltaTime)
 		if (GetEditingMode() == EMeshVertexAttributePaintToolEditMode::Mesh && bMeshSelectorNeedsUpdate)
 		{
 			bMeshSelectorNeedsUpdate = false;
-			MeshSelector->UpdateAfterMeshDeformation();
+			NotifySelectionMechanicMeshDeformed();
 		}
 
 		if (bRebuildOctree)
@@ -278,10 +281,20 @@ bool USkeletalMeshVertexAttributePaintTool::IsInputIsolationValidOnOutput() cons
 	return true;
 }
 
-void USkeletalMeshVertexAttributePaintTool::GetHotkeyHints(TArray<FHotkeyHint>& OutHints) const
+FName USkeletalMeshVertexAttributePaintTool::GetHotkeyCommandContextName() const
 {
-	OutHints.Add({ LOCTEXT("HintBrushSize", "Brush Size"), LOCTEXT("HintBrushSizeChord", "B + drag left/right") });
-	OutHints.Add({ LOCTEXT("HintAttribValue", "Attribute Value"), LOCTEXT("HintAttribValueChord", "B + drag up/down") });
+	return ActionCommandsContextName;
+}
+
+void USkeletalMeshVertexAttributePaintTool::CustomizeHotkeyHints(TArray<FHotkeyHint>& InOutHints) const
+{
+	// B+drag is owned by BrushEditBehavior (ULocalTwoAxisPropertyEditInputBehavior), not a FUICommandInfo.
+	const TArray<FHotkeyHint> BrushHints
+	{
+		{ LOCTEXT("HintBrushSize", "Brush Size"), LOCTEXT("HintBrushSizeChord", "B + drag left/right") },
+		{ LOCTEXT("HintAttribValue", "Attribute Value"), LOCTEXT("HintAttribValueChord", "B + drag up/down") },
+	};
+	InOutHints.Insert(BrushHints, 0);
 }
 
 const TArray<FTransform>& USkeletalMeshVertexAttributePaintTool::GetComponentSpaceBoneTransforms()

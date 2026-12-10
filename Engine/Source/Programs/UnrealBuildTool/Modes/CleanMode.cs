@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 using System;
 using System.Collections.Generic;
@@ -7,8 +8,7 @@ using System.Linq;
 using System.Threading.Tasks;
 using EpicGames.Core;
 using Microsoft.Extensions.Logging;
-using OpenTracing;
-using OpenTracing.Util;
+using OpenTelemetry.Trace;
 using UnrealBuildBase;
 using static UnrealBuildTool.DataDrivenPlatformInfo;
 
@@ -36,6 +36,12 @@ namespace UnrealBuildTool
 		/// </summary>
 		[CommandLine("-SkipPreBuildTargets")]
 		public bool bSkipPreBuildTargets = false;
+
+		/// <summary>
+		/// If true, also deletes the generated code directories.
+		/// </summary>
+		[CommandLine("-CleanGenerated")]
+		public bool bCleanGenerated { get; set; } = false;
 
 		/// <summary>
 		/// If true, lists entries to be cleaned but does not clean them.
@@ -68,10 +74,7 @@ namespace UnrealBuildTool
 
 		public void Clean(List<TargetDescriptor> TargetDescriptors, BuildConfiguration BuildConfiguration, ILogger Logger)
 		{
-			using ScopedTimer CleanTimer = new ScopedTimer("CleanMode.Clean()", Logger);
-			using IScope Scope = GlobalTracer.Instance.BuildSpan("CleanMode.Clean()").StartActive();
-
-			using ITimelineEvent _ = Timeline.ScopeEvent("Cleaning");
+			using TelemetrySpan Scope = UbtTracer.StartActiveSpan("CleanMode.Clean()");
 
 			if (TargetDescriptors.Count == 0)
 			{
@@ -94,7 +97,11 @@ namespace UnrealBuildTool
 			HashSet<FileReference> FilesToDelete = new HashSet<FileReference>();
 			HashSet<DirectoryReference> DirectoriesToDelete = new HashSet<DirectoryReference>();
 
-			using (ScopedTimer GatherTimer = new ScopedTimer("Find paths to clean", Logger))
+			List<FileReference> PreCleanScripts = [];
+			List<FileReference> PostCleanScripts = [];
+			HashSet<DirectoryReference> MakefileDirectories = [];
+
+			using (UbtTracer.StartActiveSpan("Find paths to clean"))
 			{
 				for (int Idx = 0; Idx < TargetDescriptors.Count; ++Idx)
 				{
@@ -178,8 +185,23 @@ namespace UnrealBuildTool
 					}
 
 					// Add all the makefiles and caches to be deleted
-					FilesToDelete.Add(TargetMakefile.GetLocation(Target.ProjectFile, Target.Name, Target.Platform, Target.Architectures, Target.Configuration, IntermediateEnvironment));
+					FileReference MakefileLocation = TargetMakefile.GetLocation(Target.ProjectFile, Target.Name, Target.Platform, Target.Architectures, Target.Configuration, IntermediateEnvironment);
+					FilesToDelete.Add(MakefileLocation);
 					FilesToDelete.UnionWith(SourceFileMetadataCache.GetFilesToClean(Target.ProjectFile));
+					MakefileDirectories.Add(MakefileLocation.Directory);
+
+					// Find any clean scripts the last build wrote next to the makefile
+					string ScriptExtension = (BuildHostPlatform.Current.Platform == UnrealTargetPlatform.Win64) ? ".bat" : ".sh";
+					FileReference PreCleanScript = FileReference.Combine(MakefileLocation.Directory, $"{UEBuildTarget.PreCleanScriptPrefix}{ScriptExtension}");
+					FileReference PostCleanScript = FileReference.Combine(MakefileLocation.Directory, $"{UEBuildTarget.PostCleanScriptPrefix}{ScriptExtension}");
+					if (FileReference.Exists(PreCleanScript))
+					{
+						PreCleanScripts.Add(PreCleanScript);
+					}
+					if (FileReference.Exists(PostCleanScript))
+					{
+						PostCleanScripts.Add(PostCleanScript);
+					}
 
 					// Add all the intermediate folders to be deleted
 					foreach (DirectoryReference BaseDir in BaseDirs)
@@ -187,12 +209,21 @@ namespace UnrealBuildTool
 						foreach (string NamePrefix in NamePrefixes)
 						{
 							string NamePrefixWithEnv = UEBuildTarget.GetTargetIntermediateFolderName(NamePrefix, IntermediateEnvironment);
-							// This is actually wrong.. the generated code is not in this dir.. if changing "Target.Architectures" parameter to null it will delete the right files.
-							// However, this also means that it will cause a rebuild for both unity, nonunity and iwyu targets since they share this folder.
-							DirectoryReference GeneratedCodeDir = DirectoryReference.Combine(BaseDir, UEBuildTarget.GetPlatformIntermediateFolder(Target.Platform, Target.Architectures, false), NamePrefixWithEnv, "Inc");
-							if (DirectoryReference.Exists(GeneratedCodeDir))
+							if (bCleanGenerated)
 							{
-								DirectoriesToDelete.Add(GeneratedCodeDir);
+								// This path generally isn't used
+								DirectoryReference GeneratedCodeDir = DirectoryReference.Combine(BaseDir, UEBuildTarget.GetPlatformIntermediateFolder(Target.Platform, Target.Architectures, false), NamePrefixWithEnv, "Inc");
+								if (DirectoryReference.Exists(GeneratedCodeDir))
+								{
+									DirectoriesToDelete.Add(GeneratedCodeDir);
+								}
+
+								// This will cause a rebuild for unity, nonunity and iwyu targets since they share this folder.
+								GeneratedCodeDir = DirectoryReference.Combine(BaseDir, UEBuildTarget.GetPlatformIntermediateFolder(Target.Platform, null, false), NamePrefix, "Inc");
+								if (DirectoryReference.Exists(GeneratedCodeDir))
+								{
+									DirectoriesToDelete.Add(GeneratedCodeDir);
+								}
 							}
 
 							DirectoryReference IntermediateDir = DirectoryReference.Combine(BaseDir, UEBuildTarget.GetPlatformIntermediateFolder(Target.Platform, Target.Architectures, false), NamePrefixWithEnv, Target.Configuration.ToString());
@@ -230,8 +261,16 @@ namespace UnrealBuildTool
 				}
 			}
 
+			RunCleanScript(PreCleanScripts, bDryRun, Logger);
+
+			// Defer deleting the makefile directories until the post-clean scripts have run, since the scripts live there
+			if (!bDryRun)
+			{
+				DirectoriesToDelete.ExceptWith(MakefileDirectories);
+			}
+
 			// Ensure no overlap between directories
-			using (ScopedTimer Timer = new ScopedTimer("Ensure no directory overlap", Logger))
+			using (UbtTracer.StartActiveSpan("Ensure no directory overlap"))
 			{
 				HashSet<DirectoryReference> SubdirectoriesToDelete = new(DirectoriesToDelete.Count);
 				foreach (DirectoryReference Directory in DirectoriesToDelete)
@@ -250,7 +289,7 @@ namespace UnrealBuildTool
 			}
 
 			// Remove any files that are contained within one of the directories
-			using (ScopedTimer Time = new ScopedTimer("Ensure no file overlap", Logger))
+			using (UbtTracer.StartActiveSpan("Ensure no file overlap"))
 			{
 				FilesToDelete.RemoveWhere(File =>
 				{
@@ -270,10 +309,10 @@ namespace UnrealBuildTool
 
 			Task DeleteDirectories = Task.Run(() =>
 			{
-				using ScopedTimer Timer = new ScopedTimer($"Delete {DirectoriesToDelete.Count} directories", Logger);
+				using TelemetrySpan DeleteDirectoriesSpan = UbtTracer.StartActiveSpan($"Delete {DirectoriesToDelete.Count} directories");
 				Parallel.ForEach(DirectoriesToDelete, DirectoryToDelete =>
 				{
-					using ScopedTimer Timer = new ScopedTimer($"Delete directory '{DirectoryToDelete}'", Logger, bIncreaseIndent: false);
+					using TelemetrySpan DeleteDirectorySpan = UbtTracer.StartActiveSpan($"Delete directory '{DirectoryToDelete}'");
 
 					if (DirectoryReference.Exists(DirectoryToDelete))
 					{
@@ -298,7 +337,7 @@ namespace UnrealBuildTool
 
 			Task DeleteFiles = Task.Run(() =>
 			{
-				using ScopedTimer Timer = new ScopedTimer($"Delete {FilesToDelete.Count} files", Logger);
+				using TelemetrySpan Timer = UbtTracer.StartActiveSpan($"Delete {FilesToDelete.Count} files");
 				Parallel.ForEach(FilesToDelete, FileToDelete =>
 				{
 					if (FileReference.Exists(FileToDelete))
@@ -325,9 +364,17 @@ namespace UnrealBuildTool
 			DeleteDirectories.Wait();
 			DeleteFiles.Wait();
 
+			RunCleanScript(PostCleanScripts, bDryRun, Logger);
+
 			if (bDryRun)
 			{
 				return;
+			}
+
+			// Delete the makefile directories
+			foreach (DirectoryReference MakefileDirectory in MakefileDirectories.Where(DirectoryReference.Exists))
+			{
+				FileUtils.ForceDeleteDirectory(MakefileDirectory);
 			}
 
 			// Also clean all the remote targets
@@ -340,6 +387,27 @@ namespace UnrealBuildTool
 					RemoteMac.Clean(TargetDescriptor, Logger);
 				}
 			}
+		}
+
+		/// <summary>
+		/// Runs the given clean scripts in the host platform's shell. On a dry run, lists the commands each script would run instead.
+		/// </summary>
+		private static void RunCleanScript(List<FileReference> Scripts, bool bDryRun, ILogger Logger)
+		{
+			if (bDryRun)
+			{
+				foreach (FileReference Script in Scripts)
+				{
+					Logger.LogInformation("    Running {Script}:", Script);
+					foreach (string Command in File.ReadAllLines(Script.FullName))
+					{
+						Logger.LogInformation("        {Command}", Command);
+					}
+				}
+				return;
+			}
+
+			Utils.ExecuteCustomBuildSteps([.. Scripts], Logger);
 		}
 	}
 }

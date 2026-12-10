@@ -1,6 +1,8 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "TestCustomLayeredMoves.h"
+#include "MoverSimulationTypes.h"
 #include "MoverComponent.h"
 #include "MoverLog.h"
 
@@ -10,7 +12,7 @@ FTestCustomLayeredMove::FTestCustomLayeredMove()
 	MixMode = EMoveMixMode::OverrideVelocity;
 }
 
-bool FTestCustomLayeredMove::GenerateMove(const FMoverTickStartData& SimState, const FMoverTimeStep& TimeStep, const UMoverComponent* MoverComp, UMoverBlackboard* SimBlackboard, FProposedMove& OutProposedMove)
+bool FTestCustomLayeredMove::GenerateMove(const FLayeredMoveGenerateMoveParams& Params, FProposedMove& OutProposedMove)
 {
 	OutProposedMove.MixMode = MixMode;
 	OutProposedMove.LinearVelocity = LaunchVelocity;
@@ -19,12 +21,12 @@ bool FTestCustomLayeredMove::GenerateMove(const FMoverTickStartData& SimState, c
 	return true;
 }
 
-void FTestCustomLayeredMove::OnStart(const UMoverComponent* MoverComp, UMoverBlackboard* SimBlackboard)
+void FTestCustomLayeredMove::OnActivated(const FLayeredMoveOnActivatedParams& Params)
 {
 	UE_LOGF(LogMover, Log, "Custom test layered move started!");
 }
 
-void FTestCustomLayeredMove::OnEnd(const UMoverComponent* MoverComp, UMoverBlackboard* SimBlackboard, double CurrentSimTimeMs)
+void FTestCustomLayeredMove::OnDeactivated(const FLayeredMoveOnDeactivatedParams& Params)
 {
 	UE_LOGF(LogMover, Log, "Custom test layered move ended!");
 }

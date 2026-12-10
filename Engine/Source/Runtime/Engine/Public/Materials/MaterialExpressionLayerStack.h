@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -53,13 +54,15 @@ class UMaterialExpressionLayerStack : public UMaterialExpressionMaterialAttribut
 	virtual void GetExpressionToolTip(TArray<FString>& OutToolTip) override;
 	virtual FName GetInputName(int32 InputIndex) const override;
 	virtual FExpressionInput* GetInput(int32 InputIndex) override;
+	UE_DEPRECATED_OVERRIDE(5.5, "Use FExpressionInputIterator instead or GetInput() directly.")
 	virtual TArrayView<FExpressionInput*> GetInputsView() override;
 	virtual EMaterialValueType GetInputValueType(int32 InputIndex) override;
 	//~ End UMaterialExpression Interface
 
 	//~ Begin UMaterialExpressionMaterialAttributeLayers Interface
-	virtual bool ValidateLayerConfiguration(FMaterialCompiler* Compiler, bool bReportErrors) override;
-	ENGINE_API virtual void RebuildLayerGraph(bool bReportErrors);
+	virtual bool ValidateLayerConfiguration(const FMaterialLayersFunctions& InLayers, FMaterialCompiler* Compiler, bool bReportErrors) const override;
+	virtual void RebuildLayerGraph(bool bReportErrors) override;
+	virtual void WireExtraInputsToCaller(UMaterialExpressionMaterialFunctionCall* Caller) const override;
 	//~ End UMaterialExpressionMaterialAttributeLayers Interface
 
 	//This struct is to circumvent having to extend the below lambda in future if we want to validate against additional node types.
@@ -85,6 +88,11 @@ class UMaterialExpressionLayerStack : public UMaterialExpressionMaterialAttribut
 private:
 	TSharedPtr<FMaterialLayerStackFunctionsCache> SharedCache;
 	bool bAreAvailableLayersValid = false;
+
+#if WITH_EDITOR
+	// Must run on change and before translation calls ValidateLayerConfiguration().
+	void EnsureAvailableFunctionsValid(FMaterialCompiler* Compiler = nullptr);
+#endif
 
 	static TArray<FSoftObjectPath> GetPathsFromAvailableFunctions(TSet<TObjectPtr<UMaterialFunctionInterface>>& InFunctions);
 };

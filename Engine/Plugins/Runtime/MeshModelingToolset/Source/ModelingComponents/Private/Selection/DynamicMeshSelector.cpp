@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 
 #include "Selection/DynamicMeshSelector.h"
@@ -12,18 +13,39 @@
 #include "DynamicMesh/ColliderMesh.h"
 #include "GroupTopology.h"
 #include "Spatial/SegmentTree3.h"
-#include "ToolSceneQueriesUtil.h"
 #include "Selection/DynamicMeshPolygroupTransformer.h"
+#include "Selection/DynamicMeshElementLoopSelection.h"
+#include "Selection/DynamicMeshSelectables.h"
+#include "Selection/DynamicMeshSelectionVisibilityBufferCache.h"
+#include "Selection/DynamicMeshSelectionVisualizer.h"
 #include "Selection/ToolSelectionUtil.h"
 #include "ToolDataVisualizer.h"
 #include "Parameterization/MeshDijkstra.h"
 #include "Spatial/SparseDynamicPointOctree3.h"
 #include "Async/ParallelFor.h"
+#include "HAL/IConsoleManager.h"
 
 using namespace UE::Geometry;
 
 #define LOCTEXT_NAMESPACE "FBaseDynamicMeshSelector"
 
+
+namespace DynamicMeshSelectorLocals
+{
+
+static UDynamicMeshSelectionVisualizer* AsDynamicMeshSelectionVisualizer(IGeometrySelectionVisualizer* Visualizer)
+{
+	return Cast<UDynamicMeshSelectionVisualizer>(Visualizer);
+}
+
+} // namespace DynamicMeshSelectorLocals
+
+using namespace DynamicMeshSelectorLocals;
+
+
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+
+FBaseDynamicMeshSelector::FBaseDynamicMeshSelector() = default;
 
 FBaseDynamicMeshSelector::~FBaseDynamicMeshSelector()
 {
@@ -33,6 +55,8 @@ FBaseDynamicMeshSelector::~FBaseDynamicMeshSelector()
 		FBaseDynamicMeshSelector::Shutdown();
 	}
 }
+
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 
 void FBaseDynamicMeshSelector::Initialize(
@@ -59,8 +83,12 @@ void FBaseDynamicMeshSelector::RegisterMeshChangedHandler()
 
 void FBaseDynamicMeshSelector::InvalidateOnMeshChange(FDynamicMeshChangeInfo ChangeInfo)
 {
-	ColliderMesh.Reset();
-	GroupEdgeSegmentTree.Reset();
+	if (FDynamicMeshSelectables::IsSelectionSystemRelevantChange(ChangeInfo) == false)
+	{
+		return;
+	}
+
+	ResetDeprecatedSpatialCaches();
 	PathFinder.Reset();
 	CachedVolumeDistanceToSelection.Reset();
 
@@ -70,6 +98,12 @@ void FBaseDynamicMeshSelector::InvalidateOnMeshChange(FDynamicMeshChangeInfo Cha
 	if (bTopologyMayHaveChanged)
 	{
 		GroupTopology.Reset();
+		ResetVisibilityBufferCache();
+	}
+
+	if (Selectables.IsValid())
+	{
+		Selectables->HandleMeshChanged(ChangeInfo);
 	}
 
 	// publish geometry-modified event
@@ -89,11 +123,12 @@ void FBaseDynamicMeshSelector::Shutdown()
 		TargetMesh->OnMeshChanged().Remove(TargetMesh_OnMeshChangedHandle);
 		TargetMesh_OnMeshChangedHandle.Reset();
 		
-		ColliderMesh.Reset();
+		ResetDeprecatedSpatialCaches();
 		GroupTopology.Reset();
-		GroupEdgeSegmentTree.Reset();
 		PathFinder.Reset();
 		CachedVolumeDistanceToSelection.Reset();
+		Selectables.Reset();
+		ResetVisibilityBufferCache();
 	}
 	TargetMesh = nullptr;
 }
@@ -111,11 +146,12 @@ bool FBaseDynamicMeshSelector::Sleep()
 	SleepingTargetMesh = TargetMesh;
 	TargetMesh = nullptr;
 
-	ColliderMesh.Reset();
+	ResetDeprecatedSpatialCaches();
 	GroupTopology.Reset();
-	GroupEdgeSegmentTree.Reset();
 	PathFinder.Reset();
 	CachedVolumeDistanceToSelection.Reset();
+	Selectables.Reset();
+	ResetVisibilityBufferCache();
 
 	return true;
 }
@@ -223,224 +259,108 @@ void FBaseDynamicMeshSelector::UpdateSelectionFromSelection(
 
 
 bool FBaseDynamicMeshSelector::RayHitTest(
-	const FWorldRayQueryInfo& RayInfo,
+	const FInputDeviceRayQueryInfo& RayInfo,
 	FGeometrySelectionHitQueryConfig QueryConfig,
 	FInputRayHit& HitResultOut )
 {
 	HitResultOut = FInputRayHit();
 	if (IsLockable() && IsLocked()) return false;
 
-	// todo: do we need to sometimes ignore surface hits here? maybe for Volumes in (eg) edge mode...
+	if (const TOptional<FInputRayHit> GPUSurfaceHit = TryRayHitTestViaGPUSurfaceHit(RayInfo, QueryConfig); GPUSurfaceHit.IsSet())
+	{
+		HitResultOut = GPUSurfaceHit.GetValue();
+		return HitResultOut.bHit;
+	}
 
-	IMeshSpatial::FQueryOptions SpatialQueryOptions;
-	if (!QueryConfig.bHitBackFaces)
+	return false;
+}
+
+TOptional<FInputRayHit> FBaseDynamicMeshSelector::TryRayHitTestViaGPUSurfaceHit(
+	const FInputDeviceRayQueryInfo& RayInfo,
+	FGeometrySelectionHitQueryConfig QueryConfig)
+{
+	const FDynamicMeshSelectables::FSelectionMode SelectionMode(QueryConfig.TopologyType, QueryConfig.ElementType);
+	const TOptional<FDynamicMeshSelectionVisibilityBufferCache::FSurfaceHitQuery> SurfaceHitQuery =
+		FDynamicMeshSelectionVisibilityBufferCache::FSurfaceHitQuery::Make(RayInfo.DeviceRay, RayInfo.CameraState, SelectionMode);
+	if (SurfaceHitQuery.IsSet() == false)
 	{
-		SpatialQueryOptions.TriangleFilterF = [&](int32 Tid) {
-			return GetColliderMesh()->GetTriNormal(Tid).Dot(RayInfo.WorldRay.Direction) < 0;
-		};
+		return {};
 	}
-	FTransformSRT3d WorldTransform = GetWorldTransformFunc();
-	FRay3d LocalRay = WorldTransform.InverseTransformRay(RayInfo.WorldRay);
-	double RayHitT; int32 HitTriangleID; FVector3d HitBaryCoords;
-	if (GetColliderMesh()->FindNearestHitTriangle(LocalRay, RayHitT, HitTriangleID, HitBaryCoords, SpatialQueryOptions))
+
+	FInputRayHit RayHit;
+	const TOptional<FDynamicMeshSelectionVisibilityBufferCache::FSurfaceHit> SurfaceHit = GetVisibilityBufferCache()->QuerySurfaceHitAsync(
+		GetSelectables().GetOrBuildModeData(SelectionMode), SurfaceHitQuery.GetValue());
+	if (SurfaceHit.IsSet())
 	{
-		HitResultOut.bHit = true;
-		HitResultOut.HitIdentifier = HitTriangleID;
-		HitResultOut.HitOwner = TargetMesh.Get();
-		FVector3d WorldPosition = WorldTransform.TransformPosition(LocalRay.PointAt(RayHitT));
-		HitResultOut.HitDepth = RayInfo.WorldRay.GetParameter(WorldPosition);
+		RayHit.bHit = true;
+		RayHit.HitIdentifier = GetSelectables().FindTriangleID(SurfaceHit->TriangleIndex);
+		RayHit.HitOwner = TargetMesh.Get();
+		RayHit.HitDepth = SurfaceHit->HitDepth;
 	}
-	else if ( QueryConfig.TopologyType == EGeometryTopologyType::Polygroup && QueryConfig.ElementType == EGeometryElementType::Edge )
-	{
-		auto EdgeHitToleranceTest = [RayInfo, WorldTransform](int32 ID, const FVector3d& A, const FVector3d& B)
-		{
-			return ToolSceneQueriesUtil::PointSnapQuery(RayInfo.CameraState,
-				WorldTransform.TransformPosition(A), WorldTransform.TransformPosition(B));
-		};
-		FSegmentTree3::FSegment Segment;
-		FSegmentTree3::FRayNearestSegmentInfo SegmentInfo;
-		if (GetGroupEdgeSpatial()->FindNearestVisibleSegmentHitByRay(LocalRay, EdgeHitToleranceTest, Segment, SegmentInfo))
-		{
-			HitResultOut.bHit = true;
-			HitResultOut.HitIdentifier = Segment.ID;
-			HitResultOut.HitOwner = TargetMesh.Get();
-			FVector3d WorldPosition = WorldTransform.TransformPosition(LocalRay.PointAt(SegmentInfo.RayParam));
-			HitResultOut.HitDepth = RayInfo.WorldRay.GetParameter(WorldPosition);
-		}
-	}
-	return HitResultOut.bHit;
+	return RayHit;
 }
 
 
 void FBaseDynamicMeshSelector::UpdateSelectionViaRaycast(
-	const FWorldRayQueryInfo& RayInfo,
+	const FInputDeviceRayQueryInfo& RayInfo,
 	FGeometrySelectionEditor& SelectionEditor,
 	const FGeometrySelectionUpdateConfig& UpdateConfig,
 	FGeometrySelectionUpdateResult& ResultOut)
 {
 	if (IsLockable() && IsLocked()) return;
 
-	if (SelectionEditor.GetTopologyType() == EGeometryTopologyType::Triangle)
-	{
-		UpdateSelectionViaRaycast_MeshTopology(RayInfo, SelectionEditor, UpdateConfig, ResultOut);
-		return;
-	}
-	check(SelectionEditor.GetTopologyType() == EGeometryTopologyType::Polygroup);	// assume this...
-
-	if (SelectionEditor.GetElementType() == EGeometryElementType::Edge)
-	{
-		UpdateSelectionViaRaycast_GroupEdges(RayInfo, SelectionEditor, UpdateConfig, ResultOut);
-	}
-	else
-	{
-		FRay3d LocalRay = GetWorldTransformFunc().InverseTransformRay(RayInfo.WorldRay);
-		UE::Geometry::UpdateGroupSelectionViaRaycast(
-			GetColliderMesh(), GetGroupTopology(), &SelectionEditor,
-			LocalRay, UpdateConfig, ResultOut);
-	}
+	UpdateSelectionViaGPUPick(RayInfo, SelectionEditor, UpdateConfig, ResultOut);
 }
 
 void FBaseDynamicMeshSelector::UpdateSelectionViaRaycast_MeshTopology(
-	const FWorldRayQueryInfo& RayInfo,
+	const FInputDeviceRayQueryInfo& RayInfo,
 	FGeometrySelectionEditor& SelectionEditor,
 	const FGeometrySelectionUpdateConfig& UpdateConfig,
 	FGeometrySelectionUpdateResult& ResultOut)
 {
-	FRay3d LocalRay = GetWorldTransformFunc().InverseTransformRay(RayInfo.WorldRay);
-	UE::Geometry::UpdateTriangleSelectionViaRaycast(
-		GetColliderMesh(), &SelectionEditor,
-		LocalRay, UpdateConfig, ResultOut);
-
-	// necessary so that edge is recognized from both 'sides' since edge is stored as MeshTriEdgeID.Encoded in SelectionEditor
-	// therefore need to include both of the TriEdgeIDs which the edge belongs to to the SelectionEditor
-	if (SelectionEditor.GetElementType() == EGeometryElementType::Edge)
-	{
-		auto AffectBothTriEdgeIDs = [this, &SelectionEditor, &ResultOut](const EGeometrySelectionChangeType ChangeType)
-		{
-			ensure(ChangeType == EGeometrySelectionChangeType::Add || ChangeType == EGeometrySelectionChangeType::Remove);
-
-			const TArray<uint64>& DeltaElements = (ChangeType == EGeometrySelectionChangeType::Add ? ResultOut.SelectionDelta.Added : ResultOut.SelectionDelta.Removed);
-			
-			TArray<uint64> ElementsToUpdateInSelection;
-			for (const uint64 Element : DeltaElements)
-			{
-				FMeshTriEdgeID TriEdgeID(FGeoSelectionID(Element).GeometryID);
-				TargetMesh->ProcessMesh([TriEdgeID, &ElementsToUpdateInSelection](const UE::Geometry::FDynamicMesh3& SourceMesh)
-				{
-					// the added or removed EdgeID
-					const int32 EdgeID = SourceMesh.IsTriangle(TriEdgeID.TriangleID) ? SourceMesh.GetTriEdge(TriEdgeID.TriangleID, TriEdgeID.TriEdgeIndex) : IndexConstants::InvalidID;
-					if (SourceMesh.IsEdge(EdgeID))
-					{
-						SourceMesh.EnumerateTriEdgeIDsFromEdgeID(EdgeID,
-							[TriEdgeID, &ElementsToUpdateInSelection](const FMeshTriEdgeID OtherTriEdgeID)
-							{
-								// avoid adding to the selection the edge which already exists in selection
-								// OR removing from the selection the edge which has already been removed
-								if (OtherTriEdgeID.TriangleID == TriEdgeID.TriangleID)
-								{
-									return;
-								}
-								ElementsToUpdateInSelection.Add(OtherTriEdgeID.Encoded());
-							});
-					}
-				});
-			}
-			// adds/removes from SelectionEditor and adds to ResultOut.SelectionDelta.Added/Removed
-			UpdateSelectionWithNewElements(&SelectionEditor, ChangeType, ElementsToUpdateInSelection, &ResultOut.SelectionDelta);
-		};
-
-		// selecting or deselecting (whichever applicable) the secondary TriEdgeID
-		AffectBothTriEdgeIDs(EGeometrySelectionChangeType::Add);
-		AffectBothTriEdgeIDs(EGeometrySelectionChangeType::Remove);
-	}
 }
 
-
 void FBaseDynamicMeshSelector::UpdateSelectionViaRaycast_GroupEdges(
-	const FWorldRayQueryInfo& RayInfo,
+	const FInputDeviceRayQueryInfo& RayInfo,
 	FGeometrySelectionEditor& SelectionEditor,
 	const FGeometrySelectionUpdateConfig& UpdateConfig,
 	FGeometrySelectionUpdateResult& ResultOut)
 {
-	FTransformSRT3d WorldTransform = GetWorldTransformFunc();
-	FRay3d LocalRay = WorldTransform.InverseTransformRay(RayInfo.WorldRay);
-
-	auto EdgeHitToleranceTest = [RayInfo, WorldTransform](int32 ID, const FVector3d& A, const FVector3d& B)
-	{
-		return ToolSceneQueriesUtil::PointSnapQuery(RayInfo.CameraState,
-			WorldTransform.TransformPosition(A), WorldTransform.TransformPosition(B));
-	};
-	
-	IMeshSpatial::FQueryOptions SpatialQueryOptions;
-	if (!SelectionEditor.GetQueryConfig().bHitBackFaces)
-	{
-		SpatialQueryOptions.TriangleFilterF = [&](int32 Tid) {
-			return GetColliderMesh()->GetTriNormal(Tid).Dot(LocalRay.Direction) < 0;
-		};
-	}
-	
-	if (SelectionEditor.GetQueryConfig().bOnlyVisible)
-	{
-		// Compute mesh hit and then find nearest-segment to the mesh hit point. This filters out 'backface' hits
-		// and avoids complexity of determing "nearest visible" segment. However this will not work for segments
-		// on the mesh silhouette, or if the mesh surface is hidden, so this path should be optional...maybe controlled by the the SelectionEditor?
-		double RayHitT; int32 HitTriangleID; FVector3d HitBaryCoords;
-		bool bSurfaceMeshHit = GetColliderMesh()->FindNearestHitTriangle(LocalRay, RayHitT, HitTriangleID, HitBaryCoords, SpatialQueryOptions);
-		if (bSurfaceMeshHit)
-		{
-			FVector3d SurfaceHitPos = LocalRay.PointAt(RayHitT);
-			FSegmentTree3::FSegment Segment;
-			if (GetGroupEdgeSpatial()->FindNearestSegment(SurfaceHitPos, Segment))
-			{
-				FVector3d SegmentPoint = Segment.Segment.NearestPoint(SurfaceHitPos);
-				if (EdgeHitToleranceTest(0, SurfaceHitPos, SegmentPoint))
-				{
-					int32 GroupEdgeID = GetGroupTopology()->FindGroupEdgeID(Segment.ID);
-					if (GroupEdgeID >= 0)
-					{
-						FMeshTriEdgeID TriEdgeID;
-						GetDynamicMesh()->ProcessMesh([&](const FDynamicMesh3& Mesh) { TriEdgeID = Mesh.GetTriEdgeIDFromEdgeID(Segment.ID); });
-						FGeoSelectionID SelectionID(TriEdgeID.Encoded(), GroupEdgeID);
-						ResultOut.bSelectionModified = UpdateSelectionWithNewElements(&SelectionEditor, UpdateConfig.ChangeType, TArray<uint64>{SelectionID.Encoded()}, & ResultOut.SelectionDelta);
-						ResultOut.bSelectionMissed = false;
-					}
-				}
-			}
-			// if we took this path we are not going to consider ray-nearest point
-			return;
-		}
-	}
-
-	// find nearest segment to ray
-	FSegmentTree3::FSegment Segment;
-	FSegmentTree3::FRayNearestSegmentInfo SegmentInfo;
-	if (GetGroupEdgeSpatial()->FindNearestVisibleSegmentHitByRay(LocalRay, EdgeHitToleranceTest, Segment, SegmentInfo, SpatialQueryOptions))
-	{
-		int32 GroupEdgeID = GetGroupTopology()->FindGroupEdgeID(Segment.ID);
-		if (GroupEdgeID >= 0)
-		{
-			FMeshTriEdgeID TriEdgeID;
-			GetDynamicMesh()->ProcessMesh([&](const FDynamicMesh3& Mesh) { TriEdgeID = Mesh.GetTriEdgeIDFromEdgeID(Segment.ID); });
-			FGeoSelectionID SelectionID(TriEdgeID.Encoded(), GroupEdgeID);
-			ResultOut.bSelectionModified = UpdateSelectionWithNewElements(&SelectionEditor, UpdateConfig.ChangeType, TArray<uint64>{SelectionID.Encoded()}, & ResultOut.SelectionDelta);
-			ResultOut.bSelectionMissed = false;
-		}
-	}
 }
 
 
 
 
 void FBaseDynamicMeshSelector::GetSelectionPreviewForRaycast(
-	const FWorldRayQueryInfo& RayInfo,
+	const FInputDeviceRayQueryInfo& RayInfo,
 	FGeometrySelectionEditor& PreviewEditor)
 {
-	if (IsLockable() && IsLocked()) return;
+}
 
-	FGeometrySelectionUpdateResult UpdateResult;
-	UpdateSelectionViaRaycast(RayInfo, PreviewEditor,
-		FGeometrySelectionUpdateConfig(),	// defaults to add
-		UpdateResult);
+void FBaseDynamicMeshSelector::UpdateSelectionViaGPUPick(
+	const FInputDeviceRayQueryInfo& RayInfo,
+	FGeometrySelectionEditor& SelectionEditor,
+	const FGeometrySelectionUpdateConfig& UpdateConfig,
+	FGeometrySelectionUpdateResult& ResultOut)
+{
+	const FDynamicMeshSelectables::FSelectionMode SelectionMode(SelectionEditor.GetTopologyType(), SelectionEditor.GetElementType());
+	const TOptional<FDynamicMeshSelectionVisibilityBufferCache::FPickQuery> PickQuery = FDynamicMeshSelectionVisibilityBufferCache::FPickQuery::Make(
+		RayInfo.DeviceRay, RayInfo.CameraState, SelectionEditor.GetSelection(), SelectionMode, GetSelectables(), UpdateConfig.ChangeType);
+	if (PickQuery.IsSet() == false)
+	{
+		return;
+	}
+
+	ResultOut.bSelectionModified = false;
+	ResultOut.bSelectionMissed = true;
+	const TArray<uint64> PickedElements = GetVisibilityBufferCache()->QueryPick(
+		GetSelectables().GetOrBuildModeData(SelectionMode), PickQuery.GetValue());
+	if (PickedElements.Num() > 0)
+	{
+		ResultOut.bSelectionModified = UpdateSelectionWithNewElements(
+			&SelectionEditor, UpdateConfig.ChangeType, PickedElements, &ResultOut.SelectionDelta);
+		ResultOut.bSelectionMissed = false;
+	}
 }
 
 
@@ -603,7 +523,113 @@ void FBaseDynamicMeshSelector::UpdateSelectionViaShape(
 	}
 }
 
+void FBaseDynamicMeshSelector::UpdateSelectionViaRectangleMarquee(
+	const FRectangleMarqueeQueryInfo& RectangleMarqueeInfo,
+	FGeometrySelectionEditor& SelectionEditor,
+	const FGeometrySelectionUpdateConfig& UpdateConfig,
+	FGeometrySelectionUpdateResult& ResultOut)
+{
+	ResultOut.bSelectionModified = false;
+	ResultOut.bSelectionMissed = false;
+
+	if (IsLockable() && IsLocked())
+	{
+		return;
+	}
+
+	const FDynamicMeshSelectables::FSelectionMode SelectionMode(SelectionEditor.GetTopologyType(), SelectionEditor.GetElementType());
+	if (FDynamicMeshSelectables::IsGPUSupported() == false || FDynamicMeshSelectables::IsModeSupported(SelectionMode) == false)
+	{
+		return;
+	}
+
+	const TOptional<FDynamicMeshSelectionVisibilityBufferCache::FMarqueeQuery> MarqueeQuery = FDynamicMeshSelectionVisibilityBufferCache::FMarqueeQuery::MakeRectangle(
+		RectangleMarqueeInfo.StartDeviceRay, RectangleMarqueeInfo.EndDeviceRay, RectangleMarqueeInfo.CameraState, !SelectionEditor.GetQueryConfig().bOnlyVisible);
+	if (MarqueeQuery.IsSet() == false)
+	{
+		return;
+	}
+
+	ResultOut.bSelectionMissed = true;
+	const TArray<uint64> InsideElements = GetVisibilityBufferCache()->QueryMarquee(
+		GetSelectables().GetOrBuildModeData(SelectionMode), MarqueeQuery.GetValue());
+	if (InsideElements.Num() > 0)
+	{
+		ResultOut.bSelectionModified = UpdateSelectionWithNewElements(&SelectionEditor, UpdateConfig.ChangeType, InsideElements, &ResultOut.SelectionDelta);
+		ResultOut.bSelectionMissed = false;
+	}
+}
+
+void FBaseDynamicMeshSelector::UpdateSelectionViaPolyLassoMarquee(
+	const FPolyLassoMarqueeQueryInfo& PolyLassoMarqueeInfo,
+	FGeometrySelectionEditor& SelectionEditor,
+	const FGeometrySelectionUpdateConfig& UpdateConfig,
+	FGeometrySelectionUpdateResult& ResultOut)
+{
+	ResultOut.bSelectionModified = false;
+	ResultOut.bSelectionMissed = false;
+
+	if (IsLockable() && IsLocked())
+	{
+		return;
+	}
+
+	const FDynamicMeshSelectables::FSelectionMode SelectionMode(SelectionEditor.GetTopologyType(), SelectionEditor.GetElementType());
+	if (FDynamicMeshSelectables::IsGPUSupported() == false || FDynamicMeshSelectables::IsModeSupported(SelectionMode) == false)
+	{
+		return;
+	}
+
+	const TOptional<FDynamicMeshSelectionVisibilityBufferCache::FMarqueeQuery> MarqueeQuery = FDynamicMeshSelectionVisibilityBufferCache::FMarqueeQuery::MakePolyLasso(
+		PolyLassoMarqueeInfo.DeviceRays, PolyLassoMarqueeInfo.CameraState, !SelectionEditor.GetQueryConfig().bOnlyVisible);
+	if (MarqueeQuery.IsSet() == false)
+	{
+		return;
+	}
+
+	ResultOut.bSelectionMissed = true;
+	const TArray<uint64> InsideElements = GetVisibilityBufferCache()->QueryMarquee(
+		GetSelectables().GetOrBuildModeData(SelectionMode), MarqueeQuery.GetValue());
+	if (InsideElements.Num() > 0)
+	{
+		ResultOut.bSelectionModified = UpdateSelectionWithNewElements(&SelectionEditor, UpdateConfig.ChangeType, InsideElements, &ResultOut.SelectionDelta);
+		ResultOut.bSelectionMissed = false;
+	}
+}
+
 PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
+void FBaseDynamicMeshSelector::UpdateSelectionViaLoop(
+	uint64 FromElement,
+	uint64 ToElement,
+	FGeometrySelectionEditor& SelectionEditor,
+	FGeometrySelectionUpdateResult& ResultOut)
+{
+	ResultOut.bSelectionModified = false;
+	ResultOut.bSelectionMissed = true;
+
+	const FGroupTopology* Topology = GetGroupTopology();
+	if ((IsLockable() && IsLocked()) || Topology == nullptr)
+	{
+		return;
+	}
+
+	// Start from the current selection so the loop skips elements selected under another ID
+	FGeometrySelection LoopSelection = SelectionEditor.GetSelection();
+	bool bFoundLoop = false;
+	GetDynamicMesh()->ProcessMesh([Topology, FromElement, ToElement, &LoopSelection, &bFoundLoop](const FDynamicMesh3& InMesh)
+	{
+		bFoundLoop = AddElementLoopToSelection(InMesh, *Topology, FromElement, ToElement, LoopSelection);
+	});
+
+	if (bFoundLoop)
+	{
+		// Not FGeometrySelectionEditor::Select, which with topology ID filtering scans the selection for every ID
+		ResultOut.bSelectionModified = UpdateSelectionWithNewElements(
+			&SelectionEditor, EGeometrySelectionChangeType::Add, LoopSelection.Selection.Array(), &ResultOut.SelectionDelta);
+		ResultOut.bSelectionMissed = false;
+	}
+}
+
 void FBaseDynamicMeshSelector::UpdateSoftSelection(
 	FGeometrySelection& Selection,
 	const FUpdateSoftSelectionConfig& InSoftSelectionConfig
@@ -932,16 +958,11 @@ void FBaseDynamicMeshSelector::AccumulateSelectionBounds(const FGeometrySelectio
 
 
 
-void FBaseDynamicMeshSelector::AccumulateSelectionElements(const FGeometrySelection& Selection, FGeometrySelectionElements& Elements, bool bTransformToWorld, bool bIsForPreview)
-{
-	// where if bIsForPreview is true, we are mapping faces to edges
-	AccumulateSelectionElements(Selection, Elements, bTransformToWorld, EEnumerateSelectionMapping::Default | (bIsForPreview ? EEnumerateSelectionMapping::FacesToEdges : EEnumerateSelectionMapping::None));
-}
-
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 void FBaseDynamicMeshSelector::AccumulateSelectionElements(const FGeometrySelection& Selection, FGeometrySelectionElements& Elements, bool bTransformToWorld, const EEnumerateSelectionMapping Flags)
 {
 	const FTransform UseWorldTransform = GetLocalToWorldTransform();
-	const FTransform* ApplyTransform = (bTransformToWorld) ? &UseWorldTransform : nullptr;
+	const FTransform* ApplyTransform = (bTransformToWorld && !UseWorldTransform.Equals(FTransform::Identity, 0.0)) ? &UseWorldTransform : nullptr;
 
 	ToolSelectionUtil::AccumulateSelectionElements(
 		Elements,
@@ -967,6 +988,184 @@ void FBaseDynamicMeshSelector::AccumulateElementsFromPredicate(FGeometrySelectio
 	AccumulateElementsOfTypeFromPredicate(EGeometryElementType::Edge);
 	AccumulateElementsOfTypeFromPredicate(EGeometryElementType::Face);
 }
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+
+
+
+FDynamicMeshSelectables& FBaseDynamicMeshSelector::GetSelectables()
+{
+	checkf(TargetMesh.IsValid(), TEXT("FBaseDynamicMeshSelector used before Initialize / after Shutdown or Sleep"));
+
+	if (Selectables.IsValid() == false)
+	{
+		Selectables = MakePimpl<FDynamicMeshSelectables>(
+			[WeakMesh = TargetMesh]() -> const FDynamicMesh3*
+			{
+				UDynamicMesh* Mesh = WeakMesh.Get();
+				return Mesh != nullptr ? Mesh->GetMeshPtr() : nullptr;
+			},
+			[this]() -> const FGroupTopology*
+			{
+				return GetGroupTopology();
+			});
+	}
+
+	return *Selectables;
+}
+
+TSharedRef<FDynamicMeshSelectionVisibilityBufferCache, ESPMode::ThreadSafe> FBaseDynamicMeshSelector::GetVisibilityBufferCache()
+{
+	if (VisibilityBufferCache.IsValid() == false)
+	{
+		VisibilityBufferCache = MakeShared<FDynamicMeshSelectionVisibilityBufferCache, ESPMode::ThreadSafe>();
+	}
+
+	return VisibilityBufferCache.ToSharedRef();
+}
+
+void FBaseDynamicMeshSelector::ResetVisibilityBufferCache()
+{
+	if (VisibilityBufferCache.IsValid())
+	{
+		VisibilityBufferCache->Reset();
+	}
+}
+
+TScriptInterface<IGeometrySelectionVisualizer> FBaseDynamicMeshSelector::CreateVisualizer(UObject* Outer, UWorld* World)
+{
+	if (FDynamicMeshSelectables::IsGPUSupported() == false)
+	{
+		return TScriptInterface<IGeometrySelectionVisualizer>();
+	}
+
+	UDynamicMeshSelectionVisualizer* Visualizer = NewObject<UDynamicMeshSelectionVisualizer>(Outer);
+	SelectablesChangedHandle = GetSelectables().OnChanged().AddUObject(
+		Visualizer, &UDynamicMeshSelectionVisualizer::HandleSelectablesChanged);
+
+	Visualizer->Initialize(World, GetVisibilityBufferCache());
+
+	return TScriptInterface<IGeometrySelectionVisualizer>(Visualizer);
+}
+
+void FBaseDynamicMeshSelector::DestroyVisualizer(IGeometrySelectionVisualizer* InVisualizer)
+{
+	UDynamicMeshSelectionVisualizer* Visualizer = AsDynamicMeshSelectionVisualizer(InVisualizer);
+	if (Visualizer == nullptr)
+	{
+		return;
+	}
+
+	if (Selectables.IsValid())
+	{
+		Selectables->OnChanged().Remove(SelectablesChangedHandle);
+	}
+	SelectablesChangedHandle.Reset();
+	Visualizer->Shutdown();
+}
+
+
+void FBaseDynamicMeshSelector::UpdateVisualizerSelection(IGeometrySelectionVisualizer* InVisualizer, const FGeometrySelection& Selection)
+{
+	UDynamicMeshSelectionVisualizer* Visualizer = AsDynamicMeshSelectionVisualizer(InVisualizer);
+	if (Visualizer == nullptr || TargetMesh.IsValid() == false || Visualizer->IsSelectionDirty() == false)
+	{
+		return;
+	}
+
+	Visualizer->SetLocalToWorld(GetLocalToWorldTransform());
+	Visualizer->SetSelection(Selection, GetSelectables());
+}
+
+
+void FBaseDynamicMeshSelector::UpdateVisualizerHover(
+	IGeometrySelectionVisualizer* InVisualizer,
+	const TOptional<FInputDeviceRayQueryInfo>& HoverRayInfo,
+	const FGeometrySelection& CurrentSelection)
+{
+	UDynamicMeshSelectionVisualizer* Visualizer = AsDynamicMeshSelectionVisualizer(InVisualizer);
+	if (Visualizer == nullptr || TargetMesh.IsValid() == false || Visualizer->IsHoverDirty() == false)
+	{
+		return;
+	}
+
+	const FDynamicMeshSelectables::FSelectionMode SelectionMode(CurrentSelection);
+	const TOptional<FDynamicMeshSelectionVisibilityBufferCache::FPickQuery> PickQuery =
+		HoverRayInfo.IsSet() && (IsLockable() && IsLocked()) == false
+			? FDynamicMeshSelectionVisibilityBufferCache::FPickQuery::Make(
+				HoverRayInfo->DeviceRay, HoverRayInfo->CameraState, CurrentSelection, SelectionMode, GetSelectables(), EGeometrySelectionChangeType::Replace)
+			: TOptional<FDynamicMeshSelectionVisibilityBufferCache::FPickQuery>();
+	if (PickQuery.IsSet() == false)
+	{
+		Visualizer->SetHover(nullptr);
+		return;
+	}
+
+	Visualizer->SetHover(GetVisibilityBufferCache()->MakeHoverMask(
+		GetSelectables().GetOrBuildModeData(SelectionMode), PickQuery.GetValue()));
+}
+
+
+void FBaseDynamicMeshSelector::UpdateVisualizerRectangleMarquee(
+	IGeometrySelectionVisualizer* InVisualizer,
+	const TOptional<FRectangleMarqueeQueryInfo>& RectangleMarqueeInfo,
+	const FGeometrySelectionEditor& SelectionEditor,
+	const FGeometrySelectionUpdateConfig& UpdateConfig)
+{
+	UDynamicMeshSelectionVisualizer* Visualizer = AsDynamicMeshSelectionVisualizer(InVisualizer);
+	if (Visualizer == nullptr || TargetMesh.IsValid() == false || Visualizer->IsMarqueePreviewDirty() == false)
+	{
+		return;
+	}
+
+	FDynamicMeshSelectableBitMaskGPUPtr SelectableInRegionMask;
+	const FDynamicMeshSelectables::FSelectionMode SelectionMode(SelectionEditor.GetTopologyType(), SelectionEditor.GetElementType());
+	const bool bCanPreview = RectangleMarqueeInfo.IsSet() && (IsLockable() && IsLocked()) == false
+		&& FDynamicMeshSelectables::IsGPUSupported() && FDynamicMeshSelectables::IsModeSupported(SelectionMode);
+	if (bCanPreview)
+	{
+		const TOptional<FDynamicMeshSelectionVisibilityBufferCache::FMarqueeQuery> MarqueeQuery = FDynamicMeshSelectionVisibilityBufferCache::FMarqueeQuery::MakeRectangle(
+			RectangleMarqueeInfo->StartDeviceRay, RectangleMarqueeInfo->EndDeviceRay, RectangleMarqueeInfo->CameraState, !SelectionEditor.GetQueryConfig().bOnlyVisible);
+		if (MarqueeQuery.IsSet())
+		{
+			SelectableInRegionMask = GetVisibilityBufferCache()->MakeMarqueeMask(
+				GetSelectables().GetOrBuildModeData(SelectionMode), MarqueeQuery.GetValue());
+		}
+	}
+
+	Visualizer->SetMarqueePreview(MoveTemp(SelectableInRegionMask), UpdateConfig.ChangeType);
+}
+
+
+void FBaseDynamicMeshSelector::UpdateVisualizerPolyLassoMarquee(
+	IGeometrySelectionVisualizer* InVisualizer,
+	const TOptional<FPolyLassoMarqueeQueryInfo>& PolyLassoMarqueeInfo,
+	const FGeometrySelectionEditor& SelectionEditor,
+	const FGeometrySelectionUpdateConfig& UpdateConfig)
+{
+	UDynamicMeshSelectionVisualizer* Visualizer = AsDynamicMeshSelectionVisualizer(InVisualizer);
+	if (Visualizer == nullptr || TargetMesh.IsValid() == false || Visualizer->IsMarqueePreviewDirty() == false)
+	{
+		return;
+	}
+
+	FDynamicMeshSelectableBitMaskGPUPtr SelectableInRegionMask;
+	const FDynamicMeshSelectables::FSelectionMode SelectionMode(SelectionEditor.GetTopologyType(), SelectionEditor.GetElementType());
+	const bool bCanPreview = PolyLassoMarqueeInfo.IsSet() && (IsLockable() && IsLocked()) == false
+		&& FDynamicMeshSelectables::IsGPUSupported() && FDynamicMeshSelectables::IsModeSupported(SelectionMode);
+	if (bCanPreview)
+	{
+		const TOptional<FDynamicMeshSelectionVisibilityBufferCache::FMarqueeQuery> MarqueeQuery = FDynamicMeshSelectionVisibilityBufferCache::FMarqueeQuery::MakePolyLasso(
+			PolyLassoMarqueeInfo->DeviceRays, PolyLassoMarqueeInfo->CameraState, !SelectionEditor.GetQueryConfig().bOnlyVisible);
+		if (MarqueeQuery.IsSet())
+		{
+			SelectableInRegionMask = GetVisibilityBufferCache()->MakeMarqueeMask(
+				GetSelectables().GetOrBuildModeData(SelectionMode), MarqueeQuery.GetValue());
+		}
+	}
+
+	Visualizer->SetMarqueePreview(MoveTemp(SelectableInRegionMask), UpdateConfig.ChangeType);
+}
 
 
 
@@ -983,6 +1182,14 @@ void FBaseDynamicMeshSelector::UpdateAfterGeometryEdit(
 }
 
 
+
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+
+void FBaseDynamicMeshSelector::ResetDeprecatedSpatialCaches()
+{
+	ColliderMesh.Reset();
+	GroupEdgeSegmentTree.Reset();
+}
 
 void FBaseDynamicMeshSelector::UpdateColliderMesh()
 {
@@ -1004,6 +1211,7 @@ const FColliderMesh* FBaseDynamicMeshSelector::GetColliderMesh()
 	return ColliderMesh.Get();
 }
 
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 void FBaseDynamicMeshSelector::UpdateGroupTopology()
 {
@@ -1023,6 +1231,8 @@ const FGroupTopology* FBaseDynamicMeshSelector::GetGroupTopology()
 }
 
 
+
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 
 void FBaseDynamicMeshSelector::UpdateGroupEdgeSegmentTree()
 {
@@ -1052,6 +1262,8 @@ const FSegmentTree3* FBaseDynamicMeshSelector::GetGroupEdgeSpatial()
 	}
 	return GroupEdgeSegmentTree.Get();
 }
+
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 
 bool FDynamicMeshComponentSelectorFactory::CanBuildForTarget(FGeometryIdentifier TargetIdentifier) const

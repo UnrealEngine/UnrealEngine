@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 ComputeShaderOutputCommon.ush: To allow CS input/output passed into functions 
@@ -23,6 +24,16 @@ DISABLE_TARGET_OCCUPANCY_WARNING
 #endif
 
 #include "/Engine/Public/RootConstants.ush"
+
+// Export render-target-major instead of pixel-major (better store coalescing on some hardware).
+#ifndef NANITE_EXPORT_MRT_MAJOR
+#define NANITE_EXPORT_MRT_MAJOR 0
+#endif
+
+// Redistribute VRS multi-pixel exports across the wave to improve store coalescing and reduce the number of store instructions issued.
+#ifndef NANITE_EXPORT_COMPACT
+#define NANITE_EXPORT_COMPACT 1
+#endif
 
 uint GetShadingGroup()			{ return GetRootConstant0(); }
 uint GetShadingGroupCount()		{ return GetRootConstant1(); }
@@ -110,87 +121,202 @@ FPixelShaderOut ShadePixel(const float2 SVPositionXY, uint QuadIndex, uint QuadP
 	return PixelShaderOut;
 }
 
-#if SUBSTRATE_OPAQUE_DEFERRED_ADAPTATIVE_GBUFFER
+#define NANITE_EXPORT_OUTPUT_BITS 9
 
-void SubstrateExport(uint2 PixelPos, FPixelShaderOut ShadedPixel, uint Index)
-{
-	ComputeShadingOutputs.OutTargets[uint3(PixelPos, Index)] = ShadedPixel.SubstrateOutput[Index];
-}
-
-void SubstrateExport(uint2 PixelPos, SUBSTRATE_TOP_LAYER_TYPE TopLayerData)
-{
-	ComputeShadingOutputs.OutTopLayerTarget[PixelPos] = TopLayerData;
-}
-
-#endif
-
-void ExportPixel(const uint2 PixelPos, FPixelShaderOut ShadedPixel)
+void ExportPixel(const uint2 PixelPos, FPixelShaderOut ShadedPixel, uint OutputMask)
 {
 #if PIXELSHADEROUTPUT_COVERAGE || PIXELSHADEROUTPUT_A2C
 	// TODO: OutCoverage = PixelShaderOut.Coverage;
-#endif 
+#endif
 
 #if OUTPUT_PIXEL_DEPTH_OFFSET
 	// TODO: OutDepth = PixelShaderOut.Depth;
-#endif 
+#endif
 
 #if PIXELSHADEROUTPUT_MRT0
-	ComputeShadingOutputs.OutTarget0[PixelPos] = ShadedPixel.MRT[0];
+	if (OutputMask & (1u << 0u)) ComputeShadingOutputs.OutTarget0[PixelPos] = ShadedPixel.MRT[0];
 #endif
-
 #if PIXELSHADEROUTPUT_MRT1
-	ComputeShadingOutputs.OutTarget1[PixelPos] = ShadedPixel.MRT[1];
+	if (OutputMask & (1u << 1u)) ComputeShadingOutputs.OutTarget1[PixelPos] = ShadedPixel.MRT[1];
 #endif
-
 #if PIXELSHADEROUTPUT_MRT2
-	ComputeShadingOutputs.OutTarget2[PixelPos] = ShadedPixel.MRT[2];
+	if (OutputMask & (1u << 2u)) ComputeShadingOutputs.OutTarget2[PixelPos] = ShadedPixel.MRT[2];
 #endif
-
 #if PIXELSHADEROUTPUT_MRT3
-	ComputeShadingOutputs.OutTarget3[PixelPos] = ShadedPixel.MRT[3];
+	if (OutputMask & (1u << 3u)) ComputeShadingOutputs.OutTarget3[PixelPos] = ShadedPixel.MRT[3];
 #endif
 
 #if SUBSTRATE_OPAQUE_DEFERRED_ADAPTATIVE_GBUFFER
-
-	// In this case, here is the gbuffer pattern
-	// MRT0 is pixel color
-	// MRT1 is velocity if enabled or precomputed shadow if velocity if disabled and precomputed shadow enabled
-	// MRT2 is precomputed shadow if both velocity and prec shadow are enabled.
-	// After, Substrate top layer data appended. Remaining Substrate outputs are in the 2d array UAV
-
-	// Export Substrate data
-	// * We unconditionally write all required MRTs. Because, for instance, simple/fast material encoding can have F0=Diffuse=Black making the second uint be 0 when we DO want to write that data. Same for other encoding types.
-	// * SubstrateTopLayerData is also always exported for the same reason
-	UNROLL 
-	for (uint LayerIt=0; LayerIt<SUBSTRATE_BASE_PASS_MRT_OUTPUT_COUNT; ++LayerIt)
+	UNROLL
+	for (uint LayerIndex = 0u; LayerIndex < SUBSTRATE_BASE_PASS_MRT_OUTPUT_COUNT; ++LayerIndex)
 	{
-		SubstrateExport(PixelPos, ShadedPixel, LayerIt);
+		if (OutputMask & (1u << (4u + LayerIndex)))
+		{
+			ComputeShadingOutputs.OutTargets[uint3(PixelPos, LayerIndex)] = ShadedPixel.SubstrateOutput[LayerIndex];
+		}
 	}
-	SubstrateExport(PixelPos, ShadedPixel.SubstrateTopLayerData);
-
-#else // SUBSTRATE_OPAQUE_DEFERRED_ADAPTATIVE_GBUFFER
-
+	if (OutputMask & (1u << (4u + SUBSTRATE_BASE_PASS_MRT_OUTPUT_COUNT)))
+	{
+		ComputeShadingOutputs.OutTopLayerTarget[PixelPos] = ShadedPixel.SubstrateTopLayerData;
+	}
+#else
 #if PIXELSHADEROUTPUT_MRT4
-	ComputeShadingOutputs.OutTarget4[PixelPos] = ShadedPixel.MRT[4];
+	if (OutputMask & (1u << 4u)) ComputeShadingOutputs.OutTarget4[PixelPos] = ShadedPixel.MRT[4];
 #endif
-
 #if PIXELSHADEROUTPUT_MRT5
-	ComputeShadingOutputs.OutTarget5[PixelPos] = ShadedPixel.MRT[5];
+	if (OutputMask & (1u << 5u)) ComputeShadingOutputs.OutTarget5[PixelPos] = ShadedPixel.MRT[5];
 #endif
-
 #if PIXELSHADEROUTPUT_MRT6
-	ComputeShadingOutputs.OutTarget6[PixelPos] = ShadedPixel.MRT[6];
+	if (OutputMask & (1u << 6u)) ComputeShadingOutputs.OutTarget6[PixelPos] = ShadedPixel.MRT[6];
 #endif
-
 #if PIXELSHADEROUTPUT_MRT7
-	ComputeShadingOutputs.OutTarget7[PixelPos] = ShadedPixel.MRT[7];
+	if (OutputMask & (1u << 7u)) ComputeShadingOutputs.OutTarget7[PixelPos] = ShadedPixel.MRT[7];
+#endif
+#if NANITE_USE_ANALYTIC_SGGX && PIXELSHADEROUTPUT_BASEPASS && MATERIAL_SHADINGMODEL_TWOSIDED_FOLIAGE
+	if (OutputMask & (1u << 8u)) ComputeShadingOutputs.OutSGGX[PixelPos] = ShadedPixel.SGGX;
+#endif
+#endif
+}
+
+void ExportPixels(const uint2 PixelPos, uint PixelWriteMask, FPixelShaderOut ShadedPixel, uint OutputMask)
+{
+	BRANCH if (PixelWriteMask & 1u) ExportPixel(PixelPos, ShadedPixel, OutputMask);
+	BRANCH if (PixelWriteMask & 2u) ExportPixel(PixelPos + uint2(1u, 0u), ShadedPixel, OutputMask);
+	BRANCH if (PixelWriteMask & 4u) ExportPixel(PixelPos + uint2(0u, 1u), ShadedPixel, OutputMask);
+	BRANCH if (PixelWriteMask & 8u) ExportPixel(PixelPos + uint2(1u, 1u), ShadedPixel, OutputMask);
+}
+
+void ExportPixelsMRTMajor(const uint2 PixelPos, uint PixelWriteMask, FPixelShaderOut ShadedPixel)
+{
+	UNROLL
+	for (uint OutputIndex = 0u; OutputIndex < NANITE_EXPORT_OUTPUT_BITS; ++OutputIndex)
+	{
+		ExportPixels(PixelPos, PixelWriteMask, ShadedPixel, 1u << OutputIndex);
+	}
+}
+
+FPixelShaderOut WaveReadShadedPixelAt(FPixelShaderOut ShadedPixel, uint SourceLaneIndex)
+{
+	FPixelShaderOut SourceShadedPixel = (FPixelShaderOut)0;
+
+#if PIXELSHADEROUTPUT_MRT0
+	SourceShadedPixel.MRT[0] = WaveReadLaneAt(ShadedPixel.MRT[0], SourceLaneIndex);
+#endif
+#if PIXELSHADEROUTPUT_MRT1
+	SourceShadedPixel.MRT[1] = WaveReadLaneAt(ShadedPixel.MRT[1], SourceLaneIndex);
+#endif
+#if PIXELSHADEROUTPUT_MRT2
+	SourceShadedPixel.MRT[2] = WaveReadLaneAt(ShadedPixel.MRT[2], SourceLaneIndex);
+#endif
+#if PIXELSHADEROUTPUT_MRT3
+	SourceShadedPixel.MRT[3] = WaveReadLaneAt(ShadedPixel.MRT[3], SourceLaneIndex);
+#endif
+#if PIXELSHADEROUTPUT_MRT4
+	SourceShadedPixel.MRT[4] = WaveReadLaneAt(ShadedPixel.MRT[4], SourceLaneIndex);
+#endif
+#if PIXELSHADEROUTPUT_MRT5
+	SourceShadedPixel.MRT[5] = WaveReadLaneAt(ShadedPixel.MRT[5], SourceLaneIndex);
+#endif
+#if PIXELSHADEROUTPUT_MRT6
+	SourceShadedPixel.MRT[6] = WaveReadLaneAt(ShadedPixel.MRT[6], SourceLaneIndex);
+#endif
+#if PIXELSHADEROUTPUT_MRT7
+	SourceShadedPixel.MRT[7] = WaveReadLaneAt(ShadedPixel.MRT[7], SourceLaneIndex);
+#endif
+#if NANITE_USE_ANALYTIC_SGGX && PIXELSHADEROUTPUT_BASEPASS && MATERIAL_SHADINGMODEL_TWOSIDED_FOLIAGE && !SUBSTRATE_OPAQUE_DEFERRED_ADAPTATIVE_GBUFFER
+	SourceShadedPixel.SGGX = WaveReadLaneAt(ShadedPixel.SGGX, SourceLaneIndex);
+#endif
+#if SUBSTRATE_OPAQUE_DEFERRED_ADAPTATIVE_GBUFFER
+	UNROLL
+	for (uint LayerIndex = 0u; LayerIndex < SUBSTRATE_BASE_PASS_MRT_OUTPUT_COUNT; ++LayerIndex)
+	{
+		SourceShadedPixel.SubstrateOutput[LayerIndex] = WaveReadLaneAt(ShadedPixel.SubstrateOutput[LayerIndex], SourceLaneIndex);
+	}
+	SourceShadedPixel.SubstrateTopLayerData = WaveReadLaneAt(ShadedPixel.SubstrateTopLayerData, SourceLaneIndex);
 #endif
 
-#if NANITE_USE_ANALYTIC_SGGX && IS_NANITE_PASS && PIXELSHADEROUTPUT_BASEPASS && MATERIAL_SHADINGMODEL_TWOSIDED_FOLIAGE
-	ComputeShadingOutputs.OutSGGX[PixelPos] = ShadedPixel.SGGX;
-#endif
+	return SourceShadedPixel;
+}
 
-#endif // SUBSTRATE_OPAQUE_DEFERRED_ADAPTATIVE_GBUFFER
+// WaveActiveBitOr, but limit reduction to at most 32 lanes for wavesize > 32
+uint WaveActiveBitOr32(uint Value, uint PartitionBaseLane)
+{
+	if (WaveGetLaneCount() <= 32u)
+	{
+		return WaveActiveBitOr(Value);
+	}
+	else
+	{
+		const bool bLowerPartition = PartitionBaseLane == 0u;
+		const uint Lower = WaveActiveBitOr(bLowerPartition ? Value : 0u);
+		const uint Upper = WaveActiveBitOr(bLowerPartition ? 0u : Value);
+		return bLowerPartition ? Lower : Upper;
+	}
+}
+
+uint SelectNthSetBit4(uint Mask, uint Index)
+{
+	UNROLL
+	for (uint ItemIndex = 0u; ItemIndex < 3u; ++ItemIndex)
+	{
+		Mask = ItemIndex < Index ? (Mask & (Mask - 1u)) : Mask;
+	}
+	return firstbitlow(Mask);
+}
+
+// Redistribute exports, so coarse pixel footprint is always written from consecutive lanes, while otherwise preserving the original order,
+// which is expected to be Morton'ish from the binning phase.
+// Waves wider than 32 run as two independent 32-lane partitions to avoid 64-bit masks
+void ExportPixelsCompacted(
+	uint2 PixelPos,
+	uint PixelWriteMask,
+	FPixelShaderOut ShadedPixel)
+{
+	const uint NumWorkItems = max(countbits(PixelWriteMask), 1u); // Quad mode helper lanes have empty masks. Use disabled lane write to avoid complexities of having empty queues.
+	const uint WaveLaneCount = WaveGetLaneCount();
+	const uint WaveLaneIndex = WaveGetLaneIndex();
+	const uint LaneCount = min(WaveLaneCount, 32u);
+	const uint LaneIndex = WaveLaneIndex & (LaneCount - 1u);
+	const uint PartitionBaseLane = WaveLaneIndex - LaneIndex;
+
+	// WavePrefixSum spans the entire hardware wave, so rebase each partition to start at zero.
+	uint WorkStart = WavePrefixSum(NumWorkItems);
+	if (WaveLaneCount > 32u)
+	{
+		WorkStart -= WaveReadLaneAt(WorkStart, PartitionBaseLane);
+	}
+	const uint WorkEnd = WorkStart + NumWorkItems;
+	const uint WorkCount = WaveReadLaneAt(WorkEnd, PartitionBaseLane + LaneCount - 1u);
+	const uint PackedExport = PixelPos.x | (PixelPos.y << 14u) | (PixelWriteMask << 28u);	// 14:14:4 = x:y:mask
+
+	uint SourceHead = 0u;
+	LOOP
+	for (uint WorkHead = 0u; WorkHead < WorkCount; WorkHead += LaneCount)
+	{
+		const uint LastItemIndex = WorkEnd - WorkHead - 1u; 	// Consumed sources wrap LastItemIndex past LaneCount and contribute no boundary bit
+		const uint BoundaryBit = LastItemIndex < LaneCount ? (1u << LastItemIndex) : 0u;
+		const uint BoundaryMask = WaveActiveBitOr32(BoundaryBit, PartitionBaseLane);
+
+		const uint WorkItemIndex = WorkHead + LaneIndex;
+		const bool bActive = WorkItemIndex < WorkCount;
+		const uint SourceQueueIndex = (SourceHead + countbits(BoundaryMask & ((1u << LaneIndex) - 1u))) & (LaneCount - 1u); // & to make index safe for invalid lanes
+		const uint SourceLaneIndex = PartitionBaseLane + SourceQueueIndex;
+
+		const uint SourceWorkStart = WaveReadLaneAt(WorkStart, SourceLaneIndex);
+		const uint SourceExport = WaveReadLaneAt(PackedExport, SourceLaneIndex);
+		const uint LocalItemIndex = WorkItemIndex - SourceWorkStart;
+		const uint2 SourcePixelPos = uint2(SourceExport & 0x3fffu, (SourceExport >> 14u) & 0x3fffu);
+		const uint SourceWriteMask = SourceExport >> 28u;
+		const FPixelShaderOut SourceShadedPixel = WaveReadShadedPixelAt(ShadedPixel, SourceLaneIndex);
+
+		if (bActive && SourceWriteMask != 0u)
+		{
+			const uint WriteBit = SelectNthSetBit4(SourceWriteMask, LocalItemIndex);
+			ExportPixel(SourcePixelPos + uint2(WriteBit & 1u, WriteBit >> 1u), SourceShadedPixel, ~0u);
+		}
+
+		SourceHead += countbits(BoundaryMask);
+	}
 }
 
 #define VIS_HELPER_LANES 0
@@ -218,30 +344,23 @@ void ProcessPixel(uint ShadingBin, const uint2 PixelPos, const float2 SVPosition
 	ShadedPixel.MRT[3].rgb = VisualizeShadingRate(ShadingRate).rgb;
 #endif
 
-	// Disable helper lanes from final export
-	BRANCH
-	if (PixelWriteMask & 1u)
-	{
-		ExportPixel(PixelPos, ShadedPixel);
-	}
+#if NANITE_EXPORT_MRT_MAJOR
+	ExportPixelsMRTMajor(PixelPos, PixelWriteMask, ShadedPixel);
+#else
+#if NANITE_EXPORT_COMPACT
+	const uint ExpectedActiveLanes = min(WaveGetLaneCount(), COMPUTE_MATERIAL_GROUP_SIZE);
 
 	BRANCH
-	if (PixelWriteMask & 2u) // Copy H
+	if (WaveActiveCountBits(true) == ExpectedActiveLanes && WaveActiveAnyTrue(countbits(PixelWriteMask) > 1u))
 	{
-		ExportPixel(PixelPos + uint2(1, 0), ShadedPixel);
+		ExportPixelsCompacted(PixelPos, PixelWriteMask, ShadedPixel);
 	}
-
-	BRANCH
-	if (PixelWriteMask & 4u) // Copy V
+	else
+#endif
 	{
-		ExportPixel(PixelPos + uint2(0, 1), ShadedPixel);
+		ExportPixels(PixelPos, PixelWriteMask, ShadedPixel, 0xFFFFFFFFu);
 	}
-
-	BRANCH
-	if (PixelWriteMask & 8u) // Copy D
-	{
-		ExportPixel(PixelPos + uint2(1, 1), ShadedPixel);
-	}
+#endif
 }
 
 FNaniteShadingBinMeta GetShadingBinMeta(uint ShadingBin)

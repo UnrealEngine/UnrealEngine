@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -38,7 +39,9 @@ namespace UE::StateTree::InstanceData
 
 namespace UE::StateTree::ExecutionContext
 {
+	UE_DEPRECATED(5.9, "The MarkDelegateAsBroadcasted is deprecated. Use the FStateTreeMinimalExecutionContext instead.")
 	UE_API bool MarkDelegateAsBroadcasted(FStateTreeDelegateDispatcher Dispatcher, const FStateTreeExecutionFrame& CurrentFrame, FStateTreeInstanceStorage& Storage);
+
 	UE_API EStateTreeRunStatus GetPriorityRunStatus(EStateTreeRunStatus A, EStateTreeRunStatus B);
 	UE_API UE::StateTree::ETaskCompletionStatus CastToTaskStatus(EStateTreeFinishTaskType FinishTask);
 	UE_API EStateTreeRunStatus CastToRunStatus(EStateTreeFinishTaskType FinishTask);
@@ -48,7 +51,7 @@ namespace UE::StateTree::ExecutionContext
 	using FTaskCompletionDelegateDispatcherContainer = TArray<FStateTreeDelegateDispatcher, TInlineAllocator<3>>;
 	/** Find the dispatcher for a task completion if one matches the task node and condition. */
 	UE_API FTaskCompletionDelegateDispatcherContainer GetTaskCompletionDispatcher(TNotNull<const UStateTree*> StateTree, int32 NodeIndex, UE::StateTree::ETaskCompletionStatus TaskStatus);
-}
+} //namespace UE::StateTree::ExecutionContext
 
 /**
  * Delegate used by the execution context to collect external data views for a given StateTree asset.
@@ -142,6 +145,9 @@ public:
 
 	/** @return the names of all the active state. */
 	UE_API TArray<FName> GetActiveStateNames() const;
+
+	/** @return completion status for each active state and its tasks, across all active frames. Global tasks appear as an entry with an invalid state handle. */
+	UE_API TArray<UE::StateTree::ExecutionContext::FStateCompletionInfo> GetCompletionStatus() const;
 
 #if WITH_GAMEPLAY_DEBUGGER
 	/** @return Debug string describing the current state of the execution */
@@ -251,6 +257,25 @@ public:
 
 	/** Removes a scheduled tick request. */
 	UE_API void RemoveScheduledTickRequest(UE::StateTree::FScheduledTickHandle Handle);
+
+	/**
+	 * Broadcasts a delegate dispatcher within the given StateTree asset.
+	 * Intended for async contexts where a delegate fires outside the normal tick.
+	 * Executes all bound delegate listeners immediately, marks the dispatcher as broadcasted
+	 * to enable any bound OnDelegate transitions, and schedules the next tick if a transition was armed.
+	 */
+	UE_API void BroadcastDelegate(TNotNull<const UStateTree*> StateTree, const FStateTreeDelegateDispatcher& Dispatcher);
+
+	/**
+	 * Mark a task as completed.
+	 * The task is identified by its node index within the given StateTree asset.
+	 * Intended for async contexts where a task completes outside the normal tick.
+	 * Updates the task's completion status, fires any bound task-completion delegate dispatchers,
+	 * and schedules the next tick (CompletedState or Delegate reason as appropriate).
+	 *
+	 * Returns true if the task was found in an active frame and its status updated.
+	 */
+	UE_API bool FinishTask(TNotNull<const UStateTree*> StateTree, FStateTreeIndex16 TaskIndex, EStateTreeFinishTaskType FinishType);
 
 	/** Sends event for the StateTree. */
 	UE_API void SendEvent(const FGameplayTag Tag, const FConstStructView Payload = FConstStructView(), const FName Origin = FName());
@@ -627,6 +652,33 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		return CurrentlyProcessedParentFrame;
 	}
 
+	/**
+	 * @return the authored payloads of the transition whose conditions are being tested; empty for enter conditions and
+	 * outside condition tests.
+	 */
+	TConstArrayView<FInstancedStruct> GetOwningTransitionPayloads() const
+	{
+		return OwningTransitionPayloads;
+	}
+
+	/**
+	 * Adds a payload for the transition (or, from an enter condition, the entry of its state) to carry to the selected states'
+	 * tasks in FStateTreeTransitionResult::Payloads. Call it from FStateTreeConditionBase::TestCondition; it is accepted while a
+	 * condition set is being tested. The payload is kept only if the condition itself and the whole set pass. Trimming is per
+	 * condition, not per group: in (A && B) || C, A's payload is kept when A passes even though its group fails. It is built on
+	 * every evaluation and discarded otherwise, so a producer on a transition that usually fails pays that cost each time.
+	 * @todo Blueprint conditions (UStateTreeConditionBlueprintBase, through FStateTreeBlueprintConditionWrapper) cannot add payloads yet.
+	 */
+	UE_API void AddTransitionPayload(FInstancedStruct&& Payload);
+
+	/** Typed AddTransitionPayload: constructs a T from Args. */
+	template<typename T, typename... TArgs>
+	void AddTransitionPayload(TArgs&&... Args)
+	{
+		static_assert(std::is_base_of_v<FStateTreeTransitionPayloadBase, T>, "T must derive from FStateTreeTransitionPayloadBase.");
+		AddTransitionPayload(FInstancedStruct::Make<T>(Forward<TArgs>(Args)...));
+	}
+
 	/** @return the currently processed temporary storage */
 	TSharedPtr<UE::StateTree::ExecutionContext::ITemporaryStorage> GetCurrentlyProcessedTemporaryStorage() const
 	{
@@ -811,6 +863,14 @@ protected:
 	static UE_API FStateTreeExecutionFrame* FindMutableExecutionFrame(UE::StateTree::FActiveFrameID InFrameID, TArrayView<FStateTreeExecutionFrame> ActiveFrames, TArrayView<FStateTreeExecutionFrame> InTemporaryFrames);
 
 public:
+	/**
+	 * Forces transition to a state. It will skip all conditions.
+	 * Primarily used for replication purposes so that a client state tree stays in sync with its server counterpart.
+	 * It has to be a running instance. It will not work if you didn't call Start or if the execution previously failed.
+	 * @param StateHandle State handle to transition to.
+	 * @return The new run status for the state tree.
+	 */
+	UE_API EStateTreeRunStatus ForceTransition(const FStateTreeStateHandle StateHandle);
 
 	/**
 	 * Forces transition to a state. It will skip all conditions.
@@ -820,12 +880,16 @@ public:
 	 * @return The new run status for the state tree.
 	 */
 	UE_API EStateTreeRunStatus ForceTransition(const FRecordedStateTreeTransitionResult& Transition);
-	
+
 	/** Returns the recorded transitions for this context. */
 	TConstArrayView<FRecordedStateTreeTransitionResult> GetRecordedTransitions() const
 	{
 		return RecordedTransitions;
 	}
+
+private:
+	//~ Common functionality shared by the ForceTransition
+	UE_API EStateTreeRunStatus ForceTransitionPrelude();
 
 protected:
 	/** Event used during state selection. Identified by the ID of the active state that consumed it. */
@@ -833,6 +897,15 @@ protected:
 	{
 		UE::StateTree::FActiveState State;
 		FStateTreeSharedEvent Event;
+	};
+
+	/** Additional information, if needed, for a selection frame. */
+	struct FSelectionAdditionalFrameInfo
+	{
+		/** The ID of the selected frame */
+		UE::StateTree::FActiveFrameID FrameID;
+		/** If added from a new root frame, this is the ID of the other root frame. */
+		UE::StateTree::FActiveFrameID PreviousRootFrameID;
 	};
 
 	/** Describes a result of States Selection. */
@@ -853,8 +926,20 @@ protected:
 		 */
 		TArray<FStateTreeExecutionFrame, TInlineAllocator<2>> TemporaryFrames;
 
+		/**
+		 * Frame can have new info that need to be applied after the transition is accepted.
+		 * For example, if the frame is a new root, the current active frames will need to be cleared and the new root frame will need to be created.
+		 */
+		TArray<FSelectionAdditionalFrameInfo, TInlineAllocator<1>> AdditionalFrameInfos;
+
 		/** Events used during the state selection. */
 		TArray<FSelectionEventWithID, TInlineAllocator<2>> SelectionEvents;
+
+		/**
+		 * Payloads produced during the state selection, outermost first: a followed transition ahead of the states it leads to,
+		 * a state ahead of its children. Appended to the transition result after the originating transition's payloads.
+		 */
+		TArray<FInstancedStruct, TInlineAllocator<2>> SelectionPayloads;
 
 		/** The requested target of the selection. */
 		UE::StateTree::FActiveState TargetState;
@@ -872,6 +957,9 @@ protected:
 					return Frame.FrameID == FrameID;
 				});
 		}
+
+		/** @return whether the frame was created with MakeAndAddTemporaryFrameWithNewRoot. */
+		UE_API bool IsGlobalCarryOverFrame(UE::StateTree::FActiveFrameID FrameID) const;
 
 		//~ITemporaryStorage
 		virtual FFrameAndParent GetExecutionFrame(UE::StateTree::FActiveFrameID ID) override;
@@ -982,7 +1070,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	 * Re-planned tree is from the transition target up to the leaf state. States that are parent to the transition target state
 	 * and still active after the transition will remain intact.
 	 */
-	UE_API void ExitState(const TSharedPtr<const FSelectStateResult>& SelectStateResult, const FStateTreeTransitionResult& Transition);
+	UE_API void ExitState(const TSharedPtr<FSelectStateResult>& SelectStateResult, const FStateTreeTransitionResult& Transition);
 
 	/**
 	 * Removes all delegate listeners.
@@ -1144,7 +1232,7 @@ protected:
 
 private:
 	template<bool bOnActiveInstances>
-	bool TestAllConditionsInternal(const FStateTreeExecutionFrame* CurrentParentFrame, const FStateTreeExecutionFrame& CurrentFrame, FStateTreeStateHandle CurrentStateHandle, const FMemoryRequirement& MemoryRequirement, const int32 ConditionsOffset, const int32 ConditionsNum, EStateTreeUpdatePhase Phase);
+	bool TestAllConditionsInternal(const FStateTreeExecutionFrame* CurrentParentFrame, const FStateTreeExecutionFrame& CurrentFrame, FStateTreeStateHandle CurrentStateHandle, const FMemoryRequirement& MemoryRequirement, const int32 ConditionsOffset, const int32 ConditionsNum, EStateTreeUpdatePhase Phase, TConstArrayView<FInstancedStruct> AuthoredPayloads = {}, TArray<FInstancedStruct>* OutPayloads = nullptr);
 
 	enum class EConditionFunction
 	{
@@ -1159,16 +1247,19 @@ protected:
 	/**
 	 * Checks all conditions at given range.
 	 * Should be used only on active node instances, assumes valid data handles and does not consider temporary node instances.
+	 * @param AuthoredPayloads The transition's authored payloads, copied into OutPayloads first when the conditions pass.
+	 * @param OutPayloads When set and the conditions pass, receives the authored payloads followed by what the conditions
+	 *        that passed on their own added (AddTransitionPayload).
 	 * @return True if all conditions pass.
 	 */
-	UE_API bool TestAllConditionsOnActiveInstances(const FStateTreeExecutionFrame* CurrentParentFrame, const FStateTreeExecutionFrame& CurrentFrame, FStateTreeStateHandle CurrentStateHandle, const FMemoryRequirement& MemoryRequirement, const int32 ConditionsOffset, const int32 ConditionsNum, EStateTreeUpdatePhase Phase);
+	UE_API bool TestAllConditionsOnActiveInstances(const FStateTreeExecutionFrame* CurrentParentFrame, const FStateTreeExecutionFrame& CurrentFrame, FStateTreeStateHandle CurrentStateHandle, const FMemoryRequirement& MemoryRequirement, const int32 ConditionsOffset, const int32 ConditionsNum, EStateTreeUpdatePhase Phase, TConstArrayView<FInstancedStruct> AuthoredPayloads = {}, TArray<FInstancedStruct>* OutPayloads = nullptr);
 
 	/**
 	 * Checks all conditions at given range.
 	 * This version validates the data handles and looks up temporary instances.
 	 * @return True if all conditions pass.
 	 */
-	UE_API bool TestAllConditionsWithValidation(const FStateTreeExecutionFrame* CurrentParentFrame, const FStateTreeExecutionFrame& CurrentFrame, FStateTreeStateHandle CurrentStateHandle, const FMemoryRequirement& MemoryRequirement, const int32 ConditionsOffset, const int32 ConditionsNum, EStateTreeUpdatePhase Phase);
+	UE_API bool TestAllConditionsWithValidation(const FStateTreeExecutionFrame* CurrentParentFrame, const FStateTreeExecutionFrame& CurrentFrame, FStateTreeStateHandle CurrentStateHandle, const FMemoryRequirement& MemoryRequirement, const int32 ConditionsOffset, const int32 ConditionsNum, EStateTreeUpdatePhase Phase, TConstArrayView<FInstancedStruct> AuthoredPayloads = {}, TArray<FInstancedStruct>* OutPayloads = nullptr);
 
 	UE_DEPRECATED(5.7, "Use TestAllConditionsWithValidation or TestAllConditionsOnActiveInstances. TestAllConditionsWithValidation can get the data from a temporary frame in state selection.")
 	UE_API bool TestAllConditions(const FStateTreeExecutionFrame* CurrentParentFrame, const FStateTreeExecutionFrame& CurrentFrame, const int32 ConditionsOffset, const int32 ConditionsNum);
@@ -1218,25 +1309,27 @@ protected:
 		FStateTreeSharedEvent TransitionEvent;
 		EStateTreeSelectionFallback Fallback = EStateTreeSelectionFallback::None;
 		EStateTreeStateSelectionRules SelectionRules = EStateTreeStateSelectionRules::None;
+		/** Payloads of the originating transition: authored first, then the ones appended by its conditions. */
+		TArray<FInstancedStruct> Payloads;
 	};
 
 	/** Requests transition to a specified state. */
 	UE_API bool RequestTransitionInternal(const FStateTreeExecutionFrame& SourceFrame,
 		UE::StateTree::FActiveStateID SourceStateID,
 		UE::StateTree::ExecutionContext::FStateHandleContext TargetState,
-		const FTransitionArguments& Args);
+		FTransitionArguments Args);
 	
 	/** Sets up NextTransition based on the provided parameters and the current execution status. */
 	UE_API void SetupNextTransition(const FStateTreeExecutionFrame& SourceFrame,
 		UE::StateTree::FActiveStateID SourceStateID,
 		UE::StateTree::ExecutionContext::FStateHandleContext TargetState,
-		const FTransitionArguments& Args);
+		FTransitionArguments Args);
 
 	/** Sets up NextTransition based on the provided parameters and the current execution status. */
 	UE_API void SetupNextTransition(const FStateTreeExecutionFrame& SourceFrame,
 		UE::StateTree::FActiveStateID SourceStateID,
 		UE::StateTree::ExecutionContext::FStateHandleContext TargetState,
-		const FTransitionArguments& Args,
+		FTransitionArguments Args,
 		FStateTreeTransitionResult& OutTransitionResult);
 
 	/**
@@ -1693,6 +1786,57 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	private:
 		FStateTreeExecutionContext& Context;
+	};
+
+	/** Authored payloads of the transition whose conditions are being tested, see GetOwningTransitionPayloads(). */
+	TConstArrayView<FInstancedStruct> OwningTransitionPayloads;
+
+	/** Exposes a transition's authored payloads to its conditions while they are tested. Same save-and-restore design as FCurrentlyProcessedStateScope. */
+	struct FOwningTransitionPayloadsScope
+	{
+		FOwningTransitionPayloadsScope(FStateTreeExecutionContext& InContext, const TConstArrayView<FInstancedStruct> Payloads)
+			: Context(InContext)
+			, SavedPayloads(InContext.OwningTransitionPayloads)
+		{
+			Context.OwningTransitionPayloads = Payloads;
+		}
+		FOwningTransitionPayloadsScope(const FOwningTransitionPayloadsScope&) = delete;
+		FOwningTransitionPayloadsScope& operator=(const FOwningTransitionPayloadsScope&) = delete;
+		~FOwningTransitionPayloadsScope()
+		{
+			Context.OwningTransitionPayloads = SavedPayloads;
+		}
+
+	private:
+		FStateTreeExecutionContext& Context;
+		TConstArrayView<FInstancedStruct> SavedPayloads;
+	};
+
+	/** Where AddTransitionPayload puts what a condition produces while a condition set is tested, see FTransitionPayloadSinkScope. */
+	TArray<FInstancedStruct>* TransitionPayloadSink = nullptr;
+
+	/**
+	 * Gives the conditions of a set a buffer to add payloads to while they are tested; the condition test commits it only if
+	 * the set passes. Same save-and-restore design as FCurrentlyProcessedStateScope.
+	 */
+	struct FTransitionPayloadSinkScope
+	{
+		FTransitionPayloadSinkScope(FStateTreeExecutionContext& InContext, TArray<FInstancedStruct>& Sink)
+			: Context(InContext)
+			, SavedSink(InContext.TransitionPayloadSink)
+		{
+			Context.TransitionPayloadSink = &Sink;
+		}
+		FTransitionPayloadSinkScope(const FTransitionPayloadSinkScope&) = delete;
+		FTransitionPayloadSinkScope& operator=(const FTransitionPayloadSinkScope&) = delete;
+		~FTransitionPayloadSinkScope()
+		{
+			Context.TransitionPayloadSink = SavedSink;
+		}
+
+	private:
+		FStateTreeExecutionContext& Context;
+		TArray<FInstancedStruct>* SavedSink = nullptr;
 	};
 
 	/**

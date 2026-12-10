@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "HeadlessChaos.h"
 #include "HeadlessChaosTestUtility.h"
@@ -148,7 +149,7 @@ namespace ChaosTest {
 		}
 
 		const double AvgTime = TotalTime / (double)NumSamples;
-		UE_LOGF(LogChaos, Log, "[SUMMARY] PerfTests_Sim (RealSize = %d) - Min Time = %fs | Avg Time = %fs | Max Time = %fs", sizeof(FReal), MinTime, AvgTime, MaxTime);
+		UE_LOGF(LogChaos, Log, "[SUMMARY] PerfTests_Sim (RealSize = %lld) - Min Time = %fs | Avg Time = %fs | Max Time = %fs", sizeof(FReal), MinTime, AvgTime, MaxTime);
 	}
 }
 

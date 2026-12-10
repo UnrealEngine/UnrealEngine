@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "GroomManager.h"
 #include "HairStrandsMeshProjection.h"
@@ -409,6 +410,7 @@ struct FHairGeometryCache
 						Data.BoneBuffers[SectionIndex] = GraphBuilder.ConvertToExternalBuffer(BoneBuffer);
 					}
 					UpdateSection.BoneBuffer = Data.BoneBuffers[SectionIndex]->GetOrCreateSRV(GraphBuilder.RHICmdList, FRHIBufferSRVCreateInfo(PF_A32B32G32R32F));
+					UpdateSection.BonePrevBuffer = UpdateSection.BoneBuffer;
 					UpdateSection.BoneTransformOffset = 0;
 					UpdateSection.PrevBoneTransformOffset = 0;
 				}
@@ -1129,9 +1131,9 @@ static void RunHairStrandsDeformation_Guide(
 				if (FSkeletalMeshObject* SkeletalMeshObject = SkeletalMeshComponent->MeshObject)
 				{
 					const int32 LodIndex = SkeletalMeshObject->GetLOD();
-					FSkeletalMeshLODRenderData const* LodRenderData = &SkeletalMeshObject->GetSkeletalMeshRenderData().LODRenderData[LodIndex];
+					FSkeletalMeshLODRenderData const* LodRenderData = SkeletalMeshObject->GetSkeletalMeshRenderData().LODRenderData.IsValidIndex(LodIndex) ? &SkeletalMeshObject->GetSkeletalMeshRenderData().LODRenderData[LodIndex] : nullptr;
 				
-					if (LodRenderData->RenderSections.IsValidIndex(InstanceData.Instance->DeformedSection)) 
+					if (LodRenderData && LodRenderData->RenderSections.IsValidIndex(InstanceData.Instance->DeformedSection)) 
 					{
 						FRHIShaderResourceView* BoneBufferSRV = FSkeletalMeshDeformerHelpers::GetBoneBufferForReading(SkeletalMeshObject, LodIndex, InstanceData.Instance->DeformedSection, false);
 
@@ -1166,6 +1168,11 @@ static void RunHairStrandsDeformation_Guide(
 			if (InstanceData.ActiveGroomCacheType == EGroomCacheType::Guides)
 			{
 				FScopeLock Lock(InstanceData.Instance->Debug.GroomCacheBuffers->GetCriticalSection());
+				// The frames were validated without the lock: the game thread can reset them since (UGroomComponent::OnUnregister)
+				if (GetHairInstanceCacheType(InstanceData.Instance) != EGroomCacheType::Guides)
+				{
+					continue;
+				}
 				FGroomCacheGroupData* GroomCacheData0 = const_cast<FGroomCacheGroupData*>(&InstanceData.Instance->Debug.GroomCacheBuffers->GetCurrentFrameBuffer().GroupsData[InstanceData.Instance->Debug.GroupIndex]);
 				FGroomCacheGroupData* GroomCacheData1 = const_cast<FGroomCacheGroupData*>(&InstanceData.Instance->Debug.GroomCacheBuffers->GetNextFrameBuffer().GroupsData[InstanceData.Instance->Debug.GroupIndex]);
 	
@@ -1641,7 +1648,12 @@ static void RunHairStrandsInterpolation_Strands(
 			if (InstanceData.ActiveGroomCacheType == EGroomCacheType::Strands)
 			{
 				FScopeLock Lock(InstanceData.Instance->Debug.GroomCacheBuffers->GetCriticalSection());
-				
+				// See the guides cache update
+				if (GetHairInstanceCacheType(InstanceData.Instance) != EGroomCacheType::Strands)
+				{
+					continue;
+				}
+
 				FGroomCacheGroupData* GroomCacheData0 = const_cast<FGroomCacheGroupData*>(&InstanceData.Instance->Debug.GroomCacheBuffers->GetCurrentFrameBuffer().GroupsData[InstanceData.Instance->Debug.GroupIndex]);
 				FGroomCacheGroupData* GroomCacheData1 = const_cast<FGroomCacheGroupData*>(&InstanceData.Instance->Debug.GroomCacheBuffers->GetNextFrameBuffer().GroupsData[InstanceData.Instance->Debug.GroupIndex]);
 				const float InterpolationFactor = InstanceData.Instance->Debug.GroomCacheBuffers->GetInterpolationFactor();
@@ -2788,6 +2800,11 @@ static void ApplyHairLOD(const FHairLOD& In, FHairGroupInstance* OutInstance)
 	OutInstance->HairGroupPublicData->ContinuousLODRadiusScale = In.ContinuousLODRadiusScale;
 }
 
+static bool HasRootData(const FHairStrandsRestRootResource* RootResource, int32 MeshLODIndex)
+{
+	return !RootResource || RootResource->IsDataValid(MeshLODIndex);
+}
+
 // Function for selecting, loading, & initializing LOD resources
 static bool SelectValidLOD(
 	FRDGBuilder& GraphBuilder, 
@@ -2859,6 +2876,20 @@ static bool SelectValidLOD(
 	const bool bGlobalInterpolationEnable	= Instance->HairGroupPublicData->IsGlobalInterpolationEnable(IntHairLODIndex);
 	const bool bSimulationCacheEnable		= Instance->HairGroupPublicData->bIsSimulationCacheEnable;
 	const bool bLODNeedsGuides				= bSimulationEnable || bDeformationEnable || bGlobalInterpolationEnable || bSimulationCacheEnable;
+
+	// Root data only exist for the mesh LODs the binding was built for (binding validation, off by default, would reject another mesh), and allocating another LOD does nothing.
+	// Reject before allocating and publishing this LOD's state: a fallback LOD still loading keeps the published state.
+	const int32 IntMeshLODIndex = FMath::FloorToInt(MeshLODIndex);
+	const bool bNeedsRootData = Instance->HairGroupPublicData->GetBindingType(IntHairLODIndex) == EHairBindingType::Skinning || bGlobalInterpolationEnable;
+	const bool bHasRootData =
+		(!bLODNeedsGuides || HasRootData(Instance->Guides.RestRootResource, IntMeshLODIndex)) &&
+		(GeometryType != EHairGeometryType::Strands || HasRootData(Instance->Strands.RestRootResource, IntMeshLODIndex)) &&
+		(GeometryType != EHairGeometryType::Cards || HasRootData(Instance->Cards.LODs[IntHairLODIndex].Guides.RestRootResource, IntMeshLODIndex));
+	// A hidden LOD (NoneGeometry) is skipped by every pass reading root data
+	if (bNeedsRootData && GeometryType != EHairGeometryType::NoneGeometry && IntMeshLODIndex >= 0 && !bHasRootData)
+	{
+		return false;
+	}
 
 	// If we're not rendering hair, and we don't need guides work, bail before any allocations.
 	// This prevents hitching for EHairGeometryType::NoneGeometry which isn't accounted for in GetHairResourceLoadingType() and just returns EHairResourceLoadingType::Sync

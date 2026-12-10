@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "EditorGizmos/TransformGizmo.h"
 
@@ -1188,6 +1189,11 @@ void UTransformGizmo::UpdateCameraAxisSource()
 
 bool UTransformGizmo::IsVisible(const EViewportContext InViewportContext) const
 {
+	if (!RenderVisibilityFilter.Get(bVisible))
+	{
+		return false;
+	}
+
 	if (TransformGizmoSource)
 	{
 		return bVisible && TransformGizmoSource->GetVisible(InViewportContext);
@@ -1288,6 +1294,11 @@ void UTransformGizmo::SetVisibility(bool bVisibleIn)
 void UTransformGizmo::SetCustomizationFunction(const TFunction<const FGizmoCustomization()>& InFunction)
 {
 	CustomizationFunction = InFunction;
+}
+
+void UTransformGizmo::SetRenderVisibilityFilter(TAttribute<bool> InFilter)
+{
+	RenderVisibilityFilter = MoveTemp(InFilter);
 }
 
 void UTransformGizmo::HandleWidgetModeChanged(UE::Widget::EWidgetMode InWidgetMode)
@@ -3769,6 +3780,44 @@ FVector2D UTransformGizmo::GetScreenProjectedAxis(const UGizmoViewContext* View,
 	View->ScreenToPixel(View->WorldToScreen(AdjustedWidgetOrigin), Origin);
 	View->ScreenToPixel(View->WorldToScreen(AdjustedWidgetAxisEnd), AxisEnd);
 	return -(AxisEnd - Origin).GetSafeNormal();	
+}
+
+TOptional<FVector> UTransformGizmo::GetClosestPointOnPart(ETransformGizmoPartIdentifier InPartId, const FVector2D& InViewportPosition) const
+{
+	if (!GizmoViewContext || !HitTarget || !VerifyPartIdentifier(static_cast<uint32>(InPartId)))
+	{
+		return {};
+	}
+
+	// Build the ray for the reference position the same way input handling does, so that a reference position
+	// which is already over the part resolves to the point directly beneath it.
+	const FRay ReferenceRay = GizmoViewContext->PixelToScreenRay(InViewportPosition);
+
+	return HitTarget->GetClosestPointOnPart(ReferenceRay, static_cast<uint32>(InPartId));
+}
+
+TOptional<FVector2D> UTransformGizmo::GetClosestPointOnPartInViewport(ETransformGizmoPartIdentifier InPartId, const FVector2D& InViewportPosition) const
+{
+	const TOptional<FVector> WorldPoint = GetClosestPointOnPart(InPartId, InViewportPosition);
+	
+	FVector2D ViewportPosition = FVector2D::ZeroVector;
+	if (!WorldPoint.IsSet() || !GizmoViewContext->ScreenToPixel(GizmoViewContext->WorldToScreen(WorldPoint.GetValue()), ViewportPosition))
+	{
+		return {};
+	}
+
+	return ViewportPosition;
+}
+
+TOptional<FVector2D> UTransformGizmo::GetOriginPositionInViewport() const
+{
+	FVector2D ViewportPosition = FVector2D::ZeroVector;
+	if (!GizmoViewContext || !GizmoViewContext->ScreenToPixel(GizmoViewContext->WorldToScreen(GetGizmoTransform().GetLocation()), ViewportPosition))
+	{
+		return {};
+	}
+
+	return ViewportPosition;
 }
 
 void UTransformGizmo::ApplyTranslateDelta(const FVector& InTranslateDelta)

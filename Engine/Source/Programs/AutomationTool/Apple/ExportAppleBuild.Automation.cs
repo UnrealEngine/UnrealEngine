@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 using System;
 using System.Linq;
@@ -14,7 +15,6 @@ using System.IdentityModel.Tokens.Jwt;
 using Org.BouncyCastle.Crypto.Parameters;
 using System.Security.Cryptography;
 using Microsoft.IdentityModel.Tokens;
-using OpenTracing.Tag;
 using EpicGames.Horde.Storage;
 using Google.Protobuf.WellKnownTypes;
 using System.Net.Http;

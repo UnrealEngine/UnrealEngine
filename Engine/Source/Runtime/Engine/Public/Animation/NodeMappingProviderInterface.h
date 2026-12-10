@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -48,4 +49,11 @@ class INodeMappingProviderInterface
 
 	/** Returns nodes that needs for them to map */
 	virtual void GetMappableNodeData(TArray<FName>& OutNames, TArray<FNodeItem>& OutNodeItems) const = 0;
+	virtual TArray<FName> GetMappableNodeNames() const
+	{
+		TArray<FName> OutNames;
+		TArray<FNodeItem> OutNodeItems;
+		GetMappableNodeData(OutNames, OutNodeItems);
+		return OutNames;
+	}
 };

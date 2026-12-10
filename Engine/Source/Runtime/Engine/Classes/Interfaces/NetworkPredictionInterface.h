@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 //=============================================================================
 // INetworkPredictionInterface is an interface for objects that want to perform
@@ -130,6 +131,7 @@ public:
 
 	virtual void Serialize(FArchive& Archive)
 	{
+#if UE_WITH_REMOTE_OBJECT_HANDLE
 		if (Archive.IsMigratingRemoteObjects())
 		{
 			Archive << ServerTimeStamp;
@@ -148,6 +150,7 @@ public:
 			Archive << bTempLastRequestNeedsForcedUpdates;
 			bLastRequestNeedsForcedUpdates = bTempLastRequestNeedsForcedUpdates;
 		}
+#endif // UE_WITH_REMOTE_OBJECT_HANDLE
 	}
 };
 

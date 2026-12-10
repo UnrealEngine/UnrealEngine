@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 
 #include "MuR/Model.h"
@@ -122,16 +123,18 @@ namespace UE::Mutable::Private
 		Arch << ConstantUInt64Lists;
 		Arch << ConstantFloatLists;
 		Arch << ConstantBoolLists;
+		Arch << ConstantUVChannelDensitiesLists;
 		Arch << ConstantLayouts;
 		Arch << ConstantProjectors;
 		Arch << ConstantMatrices;
+		Arch << ConstantPrimitiveExprs;
 		Arch << ConstantShapes;
 		Arch << ConstantCurves;
 		Arch << ConstantSkeletons;
 		Arch << Parameters;
-		Arch << Ranges;
 		Arch << ParameterLists;
 		Arch << RelevantParameterList;
+		Arch << PartialRelevantParameterList;
 		Arch << ConstantMaterials;
 		Arch << ConstantNames;
 		Arch << ConstantSockets;
@@ -156,16 +159,18 @@ namespace UE::Mutable::Private
 		Arch >> ConstantUInt64Lists;
 		Arch >> ConstantFloatLists;
 		Arch >> ConstantBoolLists;
+		Arch >> ConstantUVChannelDensitiesLists;
 		Arch >> ConstantLayouts;
 		Arch >> ConstantProjectors;
 		Arch >> ConstantMatrices;
+		Arch >> ConstantPrimitiveExprs;
 		Arch >> ConstantShapes;
 		Arch >> ConstantCurves;
 		Arch >> ConstantSkeletons;
 		Arch >> Parameters;
-		Arch >> Ranges;
 		Arch >> ParameterLists;
 		Arch >> RelevantParameterList;
+		Arch >> PartialRelevantParameterList;
 		Arch >> ConstantMaterials;
 		Arch >> ConstantNames;
 		Arch >> ConstantSockets;
@@ -173,8 +178,22 @@ namespace UE::Mutable::Private
 		PostLoad();
 	}
 	
+	
+	void FProgram::RebuildParameterIndices()
+	{
+		ParameterIndices.Empty(Parameters.Num());
+
+		for (int32 ParameterIndex = 0; ParameterIndex < Parameters.Num(); ++ParameterIndex)
+		{
+			ParameterIndices.Add(Parameters[ParameterIndex].Name, ParameterIndex);
+		}
+	}
+
+
 	void FProgram::PostLoad()
 	{
+		RebuildParameterIndices();
+		
 		// Convert Skeletons' BoneIds to FNames for runtime operations
 		const int32 NumSkeletons = ConstantSkeletons.Num();
 		for (int32 Index = 0; Index < NumSkeletons; ++Index)
@@ -477,6 +496,21 @@ namespace UE::Mutable::Private
 	    return Index;
     }
 
+	FOperation::ADDRESS FProgram::AddConstant(const FPrimitiveExpr& Constant)
+	{
+		int32 FoundIndex = ConstantPrimitiveExprs.IndexOfByPredicate(
+				[&Constant](const FPrimitiveExpr& V) { return EqualCompare(V, Constant); });
+
+		if (FoundIndex != INDEX_NONE)
+		{
+			return FOperation::ADDRESS(FoundIndex);
+		}
+		else
+		{
+			return ConstantPrimitiveExprs.Add(Constant);
+		}
+	}
+
 
     FOperation::ADDRESS FProgram::AddConstant(const TManagedPtr<const FMaterial>& Material)
     {
@@ -501,6 +535,38 @@ namespace UE::Mutable::Private
     FOperation::ADDRESS FProgram::AddConstant(const TArray<bool>& BoolList)
     {
 		return (FOperation::ADDRESS)ConstantBoolLists.AddUnique(BoolList);
+    }
+
+    FOperation::CONSTANT_LIST_UVCHANNELDENSITIES FProgram::AddConstant(const TArray<FMutableMeshUVChannelInfo>& UVChannelDensitiesList)
+    {
+		return (FOperation::CONSTANT_LIST_UVCHANNELDENSITIES)ConstantUVChannelDensitiesLists.AddUnique(UVChannelDensitiesList);
+    }
+
+    FOperation::ADDRESS FProgram::AddParameterList(const TSet<FString>& ParameterNames)
+    {
+		TArray<uint16> Params;
+		for (const FString& ParameterName : ParameterNames)
+		{
+			for (int32 Index = 0; Index < Parameters.Num(); ++Index)
+			{
+				const FParameterDesc& ParameterDesc = Parameters[Index];
+				if (ParameterDesc.Name == ParameterName)
+				{
+					Params.Add(static_cast<uint16>(Index));
+					break;
+				}
+			}
+		}
+
+		Params.Sort();
+
+		const int32 It = ParameterLists.Find(Params);
+		if (It != INDEX_NONE)
+		{
+			return It;
+		}
+
+		return ParameterLists.Add(Params);
     }
 #endif // WITH_EDITOR
 	
@@ -766,121 +832,6 @@ namespace UE::Mutable::Private
 	}
 
 	
-    int32 FProgram::GetConstantImageRomId(int32 ConstantImageIndex, int32 LODIndex) const
-    {
-        check(ConstantImages.IsValidIndex(ConstantImageIndex));
-        
-        FImageLODRange LODRange = ConstantImages[ConstantImageIndex];
-
-        if (LODIndex >= LODRange.LODCount) 
-        {
-            return -1; 
-        }
-
-        FConstantResourceIndex ResourceIndex = ConstantImageLODIndices[LODRange.FirstIndex + LODIndex];
-        if (!ResourceIndex.Streamable)
-        {
-            return -1;
-        }
-
-        return ResourceIndex.Index;
-    }
-	
-
-    TSharedPtr<FParameters> FModel::NewParameters(TSharedPtr<const FModel> Model, const FParameters* OldParameters)
-	{
-		LLM_SCOPE_BYNAME(TEXT("MutableRuntime"));
-
-        TSharedPtr<FParameters> pRes = MakeShared<FParameters>();
-
-        pRes->Model = Model;
-
-		const FProgram& Program = Model->Program;
-        pRes->Values.SetNum(Program.Parameters.Num());
-        for ( int32 p=0; p< Program.Parameters.Num(); ++p )
-        {
-            pRes->Values[p] = Program.Parameters[p].DefaultValue;
-        }
-
-        // Copy old values
-        if ( OldParameters )
-        {
-            for ( int32 p=0; p<OldParameters->GetCount(); ++p )
-            {
-                int32 thisP = pRes->Find( OldParameters->GetName(p) );
-
-                if ( thisP>=0 )
-                {
-                    if ( OldParameters->GetType(p)==pRes->GetType(thisP) )
-                    {
-                        switch ( pRes->GetType(thisP) )
-                        {
-						case EParameterType::Bool:
-                            pRes->SetBoolValue( thisP, OldParameters->GetBoolValue(p) );
-                            break;
-
-                        case EParameterType::Int:
-                            pRes->SetIntValue( thisP, OldParameters->GetIntValue(p) );
-                            break;
-
-                        case EParameterType::Float:
-                            pRes->SetFloatValue( thisP, OldParameters->GetFloatValue(p) );
-                            break;
-
-                        case EParameterType::Color:
-                        {
-                            FVector4f V;
-                            OldParameters->GetColorValue( p, V );
-                            pRes->SetColorValue( thisP, V );
-                            break;
-                        }
-
-                        case EParameterType::Projector:
-                        {
-//							float m[16];
-//							Parameters->GetProjectorValue( p, m );
-                            pRes->Values[thisP].Set<FParamProjectorType>(OldParameters->Values[p].Get<FParamProjectorType>());
-                            break;
-                        }
-
-                        case EParameterType::Texture:
-                            pRes->SetTextureValue(thisP, OldParameters->GetTextureValue(p));
-                            break;
-                        	
-                        case EParameterType::SkeletalMesh:
-                        	pRes->SetSkeletalMeshValue(thisP, OldParameters->GetSkeletalMeshValue(p));
-                        	break;
-                        	
-	        			case EParameterType::Material:
-	        				pRes->SetMaterialValue(thisP, OldParameters->GetMaterialValue(p));
-	        				break;
-                        	
-	        			case EParameterType::InstancedStruct:
-	        				pRes->SetInstancedStructValue(thisP, OldParameters->GetInstancedStructValue(p));
-	        				break;
-
-                        default:
-                            check(false);
-                            break;
-                        }
-                    }
-                }
-            }
-        }
-
-        return pRes;
-    }
-
-
-    bool FModel::IsParameterMultidimensional(const int32 ParamIndex) const
-    {
-		if (Program.Parameters.IsValidIndex(ParamIndex))
-		{
-			return Program.Parameters[ParamIndex].Ranges.Num() > 0;
-		}
-
-		return false;
-    }
 	
 
     int32 FModel::GetStateCount() const

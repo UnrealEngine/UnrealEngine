@@ -1,6 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "NNERuntimeORTUtils.h"
+
+#include "Containers/AnsiString.h"
 #include "HAL/ExceptionHandling.h"
 #include "HAL/IConsoleManager.h"
 #include "HAL/PlatformFileManager.h"
@@ -28,6 +31,12 @@ static TAutoConsoleVariable<bool> CVarNNERuntimeORTEnableProfiling(
 
 namespace UE::NNERuntimeORT::Private
 {
+
+#if PLATFORM_WINDOWS
+#define FStringToORTCHAR(String) StringCast<ORTCHAR_T>(*(String)).Get()
+#else
+#define FStringToORTCHAR(String) reinterpret_cast<const ORTCHAR_T*>(StringCast<UTF8CHAR>(*(String)).Get())
+#endif
 
 #if PLATFORM_WINDOWS
 Microsoft::WRL::ComPtr<ID3D12Device1> CreateD3D12Device(IUnknown* AdapterPtr, D3D_FEATURE_LEVEL FeatureLevel) 
@@ -377,14 +386,9 @@ bool OptimizeModel(const TSharedRef<FEnvironment> &Environment, Ort::SessionOpti
 	FString ProjIntermediateDir = FPaths::ConvertRelativePathToFull(FPaths::ProjectIntermediateDir());
 	FString ModelOptimizedPath = FPaths::CreateTempFilename(*ProjIntermediateDir, TEXT("ORTOptimizerPass_Optimized"), TEXT(".onnx"));
 
-#if PLATFORM_WINDOWS
-	SessionOptions.SetOptimizedModelFilePath(*ModelOptimizedPath);
-#else
-	SessionOptions.SetOptimizedModelFilePath(StringCast<ANSICHAR>(*ModelOptimizedPath).Get());
-#endif // PLATFORM_WINDOWS
-
+	SessionOptions.SetOptimizedModelFilePath(FStringToORTCHAR(ModelOptimizedPath));
 	{
-		TUniquePtr<Ort::Session> Session = CreateOrtSessionFromArray(Environment.Get(), InputModel, SessionOptions);
+		TUniquePtr<Ort::Session> Session = CreateOrtSessionFromArray(Environment.Get(), InputModel, {}, SessionOptions);
 		if (!Session)
 		{
 			UE_LOGF(LogNNERuntimeORT, Error, "Failed to create ONNX Runtime session");
@@ -509,32 +513,33 @@ uint64 CalcRDGBufferSizeForDirectML(uint64 DataSize)
 }
 
 template<typename FunctionType, typename... ArgTypes>
-bool OrtApiCallWithStatus(FunctionType &&Function, ArgTypes &&... Args)
+bool OrtApiCallWithStatusImpl(FunctionType &&Function, ArgTypes &&... Args)
 {
 	OrtStatusPtr StatusPtr = Forward<FunctionType>(Function)(Forward<ArgTypes>(Args)...);
 	if (StatusPtr)
 	{
 		OrtErrorCode Code = Ort::GetApi().GetErrorCode(StatusPtr);
 		const char* Message = Ort::GetApi().GetErrorMessage(StatusPtr);
-		UE_LOGF(LogNNERuntimeORT, Error, "ONNX Runtime error %d: %s", (int32)Code, Message)
+		UE_LOGF(LogNNERuntimeORT, Error, "ONNX Runtime error %d: %s", (int32)Code, Message);
+		Ort::GetApi().ReleaseStatus(StatusPtr);
 		return false;
 	}
 	return true;
 }
 
-#if PLATFORM_WINDOWS && !PLATFORM_SEH_EXCEPTIONS_DISABLED
 template<typename FunctionType, typename... ArgTypes>
-bool GuardedOrtApiCallWithStatus(FunctionType &&Function, ArgTypes &&... Args)
+bool OrtApiCallWithStatus(FunctionType &&Function, ArgTypes &&... Args)
 {
+#if PLATFORM_WINDOWS && !PLATFORM_SEH_EXCEPTIONS_DISABLED
 	if (FPlatformMisc::IsDebuggerPresent())
 	{
-		return OrtApiCallWithStatus(Forward<FunctionType>(Function), Forward<ArgTypes>(Args)...);
+		return OrtApiCallWithStatusImpl(Forward<FunctionType>(Function), Forward<ArgTypes>(Args)...);
 	}
 	else
 	{
 		__try
 		{
-			return OrtApiCallWithStatus(Forward<FunctionType>(Function), Forward<ArgTypes>(Args)...);
+			return OrtApiCallWithStatusImpl(Forward<FunctionType>(Function), Forward<ArgTypes>(Args)...);
 		}
 		__except(EXCEPTION_EXECUTE_HANDLER)
 		{
@@ -542,18 +547,48 @@ bool GuardedOrtApiCallWithStatus(FunctionType &&Function, ArgTypes &&... Args)
 			return false;
 		}
 	}
-}
-#endif // PLATFORM_WINDOWS && !PLATFORM_SEH_EXCEPTIONS_DISABLED
-
-TUniquePtr<Ort::Session> CreateOrtSessionFromArray(const FEnvironment& Environment, TConstArrayView64<uint8> ModelBuffer, const Ort::SessionOptions& SessionOptions)
-{
-	OrtSession* SessionPtr = nullptr;
-#if PLATFORM_WINDOWS && !PLATFORM_SEH_EXCEPTIONS_DISABLED
-	bool Success = GuardedOrtApiCallWithStatus(Ort::GetApi().CreateSessionFromArray, Environment.GetOrtEnv(), ModelBuffer.GetData(), ModelBuffer.Num(), SessionOptions, &SessionPtr);
 #else
-	bool Success = OrtApiCallWithStatus(Ort::GetApi().CreateSessionFromArray, Environment.GetOrtEnv(), ModelBuffer.GetData(), ModelBuffer.Num(), SessionOptions, &SessionPtr);
+	return OrtApiCallWithStatusImpl(Forward<FunctionType>(Function), Forward<ArgTypes>(Args)...);
 #endif // PLATFORM_WINDOWS && !PLATFORM_SEH_EXCEPTIONS_DISABLED
-	if (!Success)
+}
+
+TUniquePtr<Ort::Session> CreateOrtSessionFromArray(
+	const FEnvironment& Environment, 
+	TConstArrayView64<uint8> ModelBuffer, 
+	TConstArrayView<TPair<FString, TConstArrayView64<uint8>>> AdditionalDataDescriptors,
+	Ort::SessionOptions& SessionOptions)
+{
+	TArray<TString<ORTCHAR_T>> FileNameCasts;
+	TArray<const ORTCHAR_T*> FileNames;
+	TArray<char*> FileBuffers;
+	TArray<size_t> FileLengths;
+	if (!AdditionalDataDescriptors.IsEmpty())
+	{
+		for (const TPair<FString, TConstArrayView64<uint8>>& Descriptor : AdditionalDataDescriptors)
+		{
+			TString<ORTCHAR_T>& Path = FileNameCasts.Add_GetRef(FStringToORTCHAR(Descriptor.Key));
+			FileNames.Add(*Path);
+			FileBuffers.Add(const_cast<char*>(reinterpret_cast<const char*>((Descriptor.Value.GetData()))));
+			FileLengths.Add(Descriptor.Value.NumBytes());
+		}
+		if (!OrtApiCallWithStatus(Ort::GetApi().AddExternalInitializersFromFilesInMemory,
+			SessionOptions,
+			FileNames.GetData(),
+			FileBuffers.GetData(),
+			FileLengths.GetData(),
+			AdditionalDataDescriptors.Num()))
+		{
+			return {};
+		}
+	}
+
+	OrtSession* SessionPtr = nullptr;
+	if (!OrtApiCallWithStatus(Ort::GetApi().CreateSessionFromArray,
+		Environment.GetOrtEnv(),
+		ModelBuffer.GetData(),
+		ModelBuffer.Num(),
+		SessionOptions,
+		&SessionPtr))
 	{
 		return {};
 	}
@@ -566,27 +601,6 @@ TUniquePtr<Ort::Session> CreateOrtSessionFromArray(const FEnvironment& Environme
 	return Session;
 }
 
-TUniquePtr<Ort::Session> CreateOrtSession(const FEnvironment& Environment, const FString& ModelPath, const Ort::SessionOptions& SessionOptions)
-{
-	OrtSession* SessionPtr = nullptr;
-#if PLATFORM_WINDOWS && !PLATFORM_SEH_EXCEPTIONS_DISABLED
-	bool Success = GuardedOrtApiCallWithStatus(Ort::GetApi().CreateSession, Environment.GetOrtEnv(), *ModelPath, SessionOptions, &SessionPtr);
-#elif PLATFORM_WINDOWS
-	bool Success = OrtApiCallWithStatus(Ort::GetApi().CreateSession, Environment.GetOrtEnv(), *ModelPath, SessionOptions, &SessionPtr);
-#else
-	bool Success = OrtApiCallWithStatus(Ort::GetApi().CreateSession, Environment.GetOrtEnv(), StringCast<ANSICHAR>(*ModelPath).Get(), SessionOptions, &SessionPtr);
-#endif
-	if (!Success)
-	{
-		return {};
-	}
-
-	check(SessionPtr);
-	
-	TUniquePtr<Ort::Session> Session;
-	Session.Reset(static_cast<Ort::Session *>(new Ort::Session::Base(SessionPtr)));
-
-	return Session;
-}
+#undef FStringToORTCHAR
 
 } // namespace UE::NNERuntimeORT::Private

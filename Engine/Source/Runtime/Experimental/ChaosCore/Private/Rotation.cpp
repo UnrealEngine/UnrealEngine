@@ -1,8 +1,49 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 #include "Chaos/Rotation.h"
+#include "HAL/IConsoleManager.h"
 
 namespace Chaos
 {
+	namespace CVars
+	{
+		bool bExponentialMapForRotationIntegration = false;
+		FAutoConsoleVariableRef CVarExponentialMapForRotationIntegration(TEXT("p.Chaos.ExponentialMapForRotationIntegration"), bExponentialMapForRotationIntegration, TEXT("If true, a more expensive but more accurate method will be used for rotational integration"));
+	}
+
+	template <typename T>
+	TRotation<T, 3> IntegrateRotationWithAngularVelocityUsingExponentialMapsShared(const TRotation<T, 3>& InR0, const TVector<T, 3>& InW, const T InDt)
+	{
+		using FRotation = TRotation<T, 3>;
+		using FVector3 = TVector<T, 3>;
+		constexpr T AngularMotionThreshold = T(0.5 * UE_DOUBLE_HALF_PI);
+
+		FVector3 Axis;
+		T Angle = (T)InW.Length();
+
+		//limit the angular motion
+		if (Angle * InDt > AngularMotionThreshold)
+		{
+			Angle = AngularMotionThreshold / InDt;
+		}
+
+		if (Angle < T(0.001))
+		{
+			// use Taylor's expansions of sync function
+			Axis = InW * (T(0.5) * InDt - (InDt * InDt * InDt) * (T(0.020833333333)) * Angle * Angle);
+		}
+		else
+		{
+			Axis = InW * (FMath::Sin(T(0.5) * Angle * InDt) / Angle);
+		}
+
+		FRotation DeltaRotation = FRotation::FromElements(Axis.X, Axis.Y, Axis.Z, (T)FMath::Cos(Angle * InDt * T(0.5)));
+
+		FRotation Result = DeltaRotation * InR0;
+		Result.Normalize();
+		return Result;
+	}
+
 	/**
 	 * Return the complex conjugate of the rotation
 	 */
@@ -157,14 +198,38 @@ namespace Chaos
 	 */
 	TRotation<FReal, 3> TRotation<FReal, 3>::IntegrateRotationWithAngularVelocity(const TRotation<FReal, 3>& InR0, const TVector<FReal, 3>& InW, const FReal InDt)
 	{
-		TRotation<FReal, 3> R1 = InR0 + (TRotation<FReal, 3>::FromElements(InW.X, InW.Y, InW.Z, 0.f) * InR0) * decltype(InR0.X)(InDt * 0.5f);
-		return R1.GetNormalized();
+		if (!CVars::bExponentialMapForRotationIntegration)
+		{
+			TRotation<FReal, 3> R1 = InR0 + (TRotation<FReal, 3>::FromElements(InW.X, InW.Y, InW.Z, 0.f) * InR0) * decltype(InR0.X)(InDt * 0.5f);
+			return R1.GetNormalized();
+		}
+		else
+		{
+			return IntegrateRotationWithAngularVelocityUsingExponentialMaps(InR0, InW, InDt);
+		}
+	}
+
+	TRotation<FReal, 3> TRotation<FReal, 3>::IntegrateRotationWithAngularVelocityUsingExponentialMaps(const TRotation<FReal, 3>& InR0, const TVector<FReal, 3>& InW, const FReal InDt)
+	{
+		return IntegrateRotationWithAngularVelocityUsingExponentialMapsShared<FReal>(InR0, InW, InDt);
 	}
 
 	TRotation<FRealSingle, 3> TRotation<FRealSingle, 3>::IntegrateRotationWithAngularVelocity(const TRotation<FRealSingle, 3>& InR0, const TVector<FRealSingle, 3>& InW, const FRealSingle InDt)
 	{
-		TRotation<FRealSingle, 3> R1 = InR0 + (TRotation<FRealSingle, 3>::FromElements(InW.X, InW.Y, InW.Z, 0.f) * InR0) * decltype(InR0.X)(InDt * 0.5f);
-		return R1.GetNormalized();
+		if (!CVars::bExponentialMapForRotationIntegration)
+		{
+			TRotation<FRealSingle, 3> R1 = InR0 + (TRotation<FRealSingle, 3>::FromElements(InW.X, InW.Y, InW.Z, 0.f) * InR0) * decltype(InR0.X)(InDt * 0.5f);
+			return R1.GetNormalized();
+		}
+		else
+		{
+			return IntegrateRotationWithAngularVelocityUsingExponentialMaps(InR0, InW, InDt);
+		}
+	}
+
+	TRotation<FRealSingle, 3> TRotation<FRealSingle, 3>::IntegrateRotationWithAngularVelocityUsingExponentialMaps(const TRotation<FRealSingle, 3>& InR0, const TVector<FRealSingle, 3>& InW, const FRealSingle InDt)
+	{
+		return IntegrateRotationWithAngularVelocityUsingExponentialMapsShared<FRealSingle>(InR0, InW, InDt);
 	}
 
 }

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "UbaObjectFileCoff.h"
 #include "UbaFileAccessor.h"
@@ -258,30 +259,42 @@ namespace uba
 			if (!exportStr)
 				break;
 			exportStr += 8;
-			char* exportEnd;
-			if (*exportStr == '\"')
+
+			// Clang puts options outside the quoted symbol name: /EXPORT:"?x@@3HA",DATA.
+			char* nameBegin = exportStr;
+			char* nameEnd = nullptr;
+			char* optionsBegin = exportStr;
+			if (*nameBegin == '\"')
 			{
-				++exportStr;
-				exportEnd = strchr(exportStr, '\"');
-				str = exportEnd + 1;
+				++nameBegin;
+				nameEnd = (char*)memchr(nameBegin, '\"', strEnd - nameBegin);
+				if (!nameEnd)
+					break;
+				optionsBegin = nameEnd + 1;
 			}
-			else
+			char* exportEnd = (char*)memchr(optionsBegin, ' ', strEnd - optionsBegin);
+			if (!exportEnd)
+				exportEnd = strEnd;
+			if (!nameEnd)
 			{
-				exportEnd = (char*)memchr(exportStr, ' ', strEnd - exportStr);
-				str = exportEnd;
-				if (!exportEnd)
-					exportEnd = strEnd;
-				else
-					++str;
+				nameEnd = (char*)memchr(nameBegin, ',', exportEnd - nameBegin);
+				if (!nameEnd)
+					nameEnd = exportEnd;
+			}
+			str = exportEnd != strEnd ? exportEnd + 1 : nullptr;
+
+			bool isData = false;
+			for (char* opt = (char*)memchr(nameEnd, ',', exportEnd - nameEnd); opt; opt = (char*)memchr(opt, ',', exportEnd - opt))
+			{
+				++opt;
+				if (exportEnd - opt >= 4 && (opt[0] | 0x20) == 'd' && (opt[1] | 0x20) == 'a' && (opt[2] | 0x20) == 't' && (opt[3] | 0x20) == 'a')
+				{
+					isData = true;
+					break;
+				}
 			}
 
-			tmp.assign(exportStr, exportEnd);
-			bool isData = false;
-			if (const char* comma = strchr(tmp.c_str(), ','))
-			{
-				isData = true;
-				tmp = tmp.substr(0, comma - tmp.data());
-			}
+			tmp.assign(nameBegin, nameEnd);
 			StringKey key = ToStringKeyRaw(tmp.data(), tmp.size());
 			outExports.emplace(key, ExportInfo{tmp, isData, index++});
 		}
@@ -398,6 +411,7 @@ namespace uba
 
 			u32 directiveRawDataStart = u32(memoryBlock.writtenSize);
 			directiveSection.PointerToRawData = directiveRawDataStart;
+			write("   ", 3); // ASCII signature used by RadLink's COFF directive writer
 
 			// Dedup so a symbol that is both demanded by a dependent and explicitly exported only emits once.
 			UnorderedSet<StringKey> writtenExports;
@@ -424,9 +438,15 @@ namespace uba
 
 			// Explicit exports (source files' own /EXPORT: directives) — must be exported even if no dependent
 			// imports them, so they are not subject to the allExternalImports ∩ allExports intersection above.
+			// Older .exi files lost DATA on quoted exports; conflicting directives cause lld-link warnings.
 			for (auto& kv : allExplicitExports)
-				if (writtenExports.insert(kv.first).second)
-					writeExport(AnsiStringView(kv.second.symbol), kv.second.isData != 0);
+			{
+				if (!writtenExports.insert(kv.first).second)
+					continue;
+				auto findIt = allExports.find(kv.first);
+				bool isData = findIt != allExports.end() ? findIt->second.isData != 0 : kv.second.isData != 0;
+				writeExport(AnsiStringView(kv.second.symbol), isData);
+			}
 
 			write("", 1);
 			directiveSection.SizeOfRawData = u32(memoryBlock.writtenSize) - directiveRawDataStart;

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "PhysicsProxy/SingleParticlePhysicsProxy.h"
 
@@ -208,7 +209,12 @@ void PushToPhysicsStateImp(const Chaos::FDirtyPropertiesManager& Manager, Chaos:
 		if(bUpdateCollisionData && !ForceNoCollisionIntoSQ)
 		{
 			//Some shapes were not dirty and may have collision - so have to iterate them all. TODO: find a better way to handle this case
-			if(!bHasCollision && Dirty.ShapeDataIndices.Num() != Handle->ShapesArray().Num())
+			// FDirtySet::AddShape pads ShapeDataIndices with an entry for every shape index up to the highest
+			// dirty one, so the count equals the shape count whenever the last shape is dirty, although only the dirty shapes were visited
+			// above. A push that disables only the last shape (or shapes including it) then cleared HasCollision and removed a particle
+			// with colliding shapes from the acceleration structure (no broadphase pairs until its next shape change). Visit every shape
+			// whenever no visited shape had collision.
+			if(!bHasCollision)
 			{
 				for (const TUniquePtr<FPerShapeData>& Shape : Handle->ShapesArray())
 				{
@@ -343,37 +349,49 @@ bool FSingleParticlePhysicsProxy::PullFromPhysicsState(const Chaos::FDirtyRigidP
 				InterpData = GetOrCreateErrorInterpolationData<FProxyInterpolationError>();
 			}
 			check(InterpData);
-			
 
-			const FReal ErrorDistanceSqr = Error->ErrorX.SizeSquared();
-			FReal ErrorCorrectionDuration = RenderInterpolationCVars::RenderInterpErrorCorrectionDuration;
-			FReal MaxErrorCorrection = RenderInterpolationCVars::RenderInterpMaximumErrorCorrectionBeforeSnapping;
-			FReal MaxErrorDesyncTime = RenderInterpolationCVars::RenderInterpMaximumErrorCorrectionDesyncTimeBeforeSnapping;
-			if (FErrorInterpolationSettings * ErrorSettings = InterpData->GetErrorInterpolationSettings())
+			// Explicit-teleport flush: clear accumulated render-interp error so the visual pose snaps with physics
+			if (Error->bResetError)
 			{
-				ErrorCorrectionDuration = ErrorSettings->ErrorCorrectionDuration;
-				MaxErrorCorrection = ErrorSettings->MaximumErrorCorrectionBeforeSnapping;
-				MaxErrorDesyncTime = ErrorSettings->MaximumErrorCorrectionDesyncTimeBeforeSnapping;
+				InterpData->ResetError();
 			}
-			MaxErrorCorrection = MaxErrorCorrection * MaxErrorCorrection; // Square the value
-
-			auto VelocitySnapLimitHelper = [ErrorDistanceSqr, MaxErrorDesyncTime](const FVec3& Velocity) -> const bool
+			else
 			{
-				if (MaxErrorDesyncTime <= 0.0)
+				const FReal ErrorDistanceSqr = Error->ErrorX.SizeSquared();
+				FReal ErrorCorrectionDuration = RenderInterpolationCVars::RenderInterpErrorCorrectionDuration;
+				FReal MaxErrorCorrection = RenderInterpolationCVars::RenderInterpMaximumErrorCorrectionBeforeSnapping;
+				FReal MaxErrorDesyncTime = RenderInterpolationCVars::RenderInterpMaximumErrorCorrectionDesyncTimeBeforeSnapping;
+				if (FErrorInterpolationSettings * ErrorSettings = InterpData->GetErrorInterpolationSettings())
 				{
-					return false;
+					ErrorCorrectionDuration = ErrorSettings->ErrorCorrectionDuration;
+					MaxErrorCorrection = ErrorSettings->MaximumErrorCorrectionBeforeSnapping;
+					MaxErrorDesyncTime = ErrorSettings->MaximumErrorCorrectionDesyncTimeBeforeSnapping;
 				}
-				return ErrorDistanceSqr < (Velocity * MaxErrorDesyncTime).SizeSquared();
-			};
 
-			// Accumulate error if within interpolation limits
-			if (ErrorDistanceSqr < MaxErrorCorrection || VelocitySnapLimitHelper(Rigid->V()) || VelocitySnapLimitHelper(PullData.V) || (NextPullData && VelocitySnapLimitHelper(NextPullData->V)))
-			{
-				const int32 RenderInterpErrorCorrectionDurationTicks = FMath::FloorToInt32(ErrorCorrectionDuration / AsyncFixedTimeStep); // Convert duration from seconds to simulation ticks
-				InterpData->AccumulateErrorXR(Error->ErrorX, Error->ErrorR, SolverSyncTimestamp, RenderInterpErrorCorrectionDurationTicks);
+				const bool bDistanceSnapDisabled = MaxErrorCorrection <= 0.0;
+				MaxErrorCorrection = MaxErrorCorrection * MaxErrorCorrection; // Square the value
 
-				const int32 RenderInterpErrorVelocitySmoothingDurationTicks = FMath::FloorToInt32(RenderInterpolationCVars::RenderInterpErrorVelocitySmoothingDuration / AsyncFixedTimeStep); // Convert duration from seconds to simulation ticks
-				InterpData->SetVelocitySmoothing(Rigid->V(), Rigid->X(), RenderInterpErrorVelocitySmoothingDurationTicks);
+				auto VelocitySnapLimitHelper = [ErrorDistanceSqr, MaxErrorDesyncTime](const FVec3& Velocity) -> const bool
+				{
+					if (MaxErrorDesyncTime <= 0.0)
+					{
+						return false;
+					}
+					return ErrorDistanceSqr < (Velocity * MaxErrorDesyncTime).SizeSquared();
+				};
+
+				// Accumulate error if within interpolation limits
+				if (bDistanceSnapDisabled || ErrorDistanceSqr < MaxErrorCorrection || VelocitySnapLimitHelper(Rigid->V()) || VelocitySnapLimitHelper(PullData.V) || (NextPullData && VelocitySnapLimitHelper(NextPullData->V)))
+				{
+					if (FPBDRigidsSolver* RigidsSolver = static_cast<FPBDRigidsSolver*>(Solver))
+					{
+						const int32 RenderInterpErrorCorrectionDurationTicks = FMath::FloorToInt32(ErrorCorrectionDuration / AsyncFixedTimeStep); // Convert duration from seconds to simulation ticks
+						InterpData->AccumulateErrorXR(Error->ErrorX, Error->ErrorR, RigidsSolver->GetMarshallingManager().GetInternalStep_External(), RenderInterpErrorCorrectionDurationTicks);
+
+						const int32 RenderInterpErrorVelocitySmoothingDurationTicks = FMath::FloorToInt32(RenderInterpolationCVars::RenderInterpErrorVelocitySmoothingDuration / AsyncFixedTimeStep); // Convert duration from seconds to simulation ticks
+						InterpData->SetVelocitySmoothing(Rigid->V(), Rigid->X(), RenderInterpErrorVelocitySmoothingDurationTicks);
+					}
+				}
 			}
 		}
 		const bool bHasInterpolationData = InterpData != nullptr;
@@ -396,7 +414,10 @@ bool FSingleParticlePhysicsProxy::PullFromPhysicsState(const Chaos::FDirtyRigidP
 			{
 				if (bHasInterpolationData)
 				{
-					InterpData->UpdateError(SolverSyncTimestamp, AsyncFixedTimeStep);
+					if (FPBDRigidsSolver* RigidsSolver = static_cast<FPBDRigidsSolver*>(Solver))
+					{
+						InterpData->UpdateError(RigidsSolver->GetMarshallingManager().GetInternalStep_External(), AsyncFixedTimeStep);
+					}
 				}
 
 				const bool bIsReplicationErrorSmoothing = bHasInterpolationData ? InterpData->IsErrorSmoothing() : false;
@@ -407,7 +428,12 @@ bool FSingleParticlePhysicsProxy::PullFromPhysicsState(const Chaos::FDirtyRigidP
 					FVec3 Target = FMath::Lerp(*Prev, NextPullData->X, LerpAlpha);
 					if (bIsReplicationErrorSmoothing)
 					{
-						DirectionalDecayPerformed = InterpData->DirectionalDecay(NextPullData->X - *Prev, RenderInterpolationCVars::RenderInterpErrorDirectionalDecayMultiplier);
+						float DirectionalDecayMultiplier = RenderInterpolationCVars::RenderInterpErrorDirectionalDecayMultiplier;
+						if (const FErrorInterpolationSettings* ErrorSettings = InterpData->GetErrorInterpolationSettings())
+						{
+							DirectionalDecayMultiplier = ErrorSettings->ErrorDirectionalDecayMultiplier;
+						}
+						DirectionalDecayPerformed = InterpData->DirectionalDecay(NextPullData->X - *Prev, DirectionalDecayMultiplier);
 
 						Target += InterpData->GetErrorX(LerpAlpha);
 

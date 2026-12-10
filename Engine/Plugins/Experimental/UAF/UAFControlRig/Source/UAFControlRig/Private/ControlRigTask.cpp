@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "ControlRigTask.h"
 
@@ -89,12 +90,6 @@ void FAnimNextControlRigTask::Execute(UE::UAF::FEvaluationVM& VM) const
 
 	using namespace UE::UAF;
 
-	if (VM.GetActiveNamedSet())
-	{
-		// TODO: Implement with new attribute runtime
-		return;
-	}
-
 	TUniquePtr<FKeyframeState> KeyframeOut;
 
 	if (Params.bConsumesPreviousPose)
@@ -164,8 +159,7 @@ void FAnimNextControlRigTask::ExecuteControlRig(UE::UAF::FEvaluationVM& VM, UE::
 				(Params.ControlRig->IsConstructionRequired() && bRunPrepareForExecution))
 			{
 				//UpdateGetAssetUserDataDelegate(Params.ControlRig);
-				Params.ControlRig->Execute(FRigUnit_PrepareForExecution::EventName);
-				Params.ControlRig->Execute(FRigUnit_PostPrepareForExecution::EventName);
+				Params.ControlRig->ExecuteConstructionEvents();
 			}
 
 			// UpdateInputOutputMappingIfRequired was done in CacheBones, but there is no AnimNext equivalent
@@ -236,6 +230,25 @@ void FAnimNextControlRigTask::ExecuteControlRig(UE::UAF::FEvaluationVM& VM, UE::
 			// evaluate control rig
 			// UpdateGetAssetUserDataDelegate(Params.ControlRig); // Removed in AnimNext, do we need an equivalent ?
 			Params.ControlRig->Evaluate_AnyThread();
+
+			// Construction can run inside Evaluate_AnyThread, after the IsUpdateToDate check above
+			// already passed. Recompiling the rig is one way in: UControlRig::Initialize calls
+			// RequestConstruction, and the construction event calls URigHierarchy::ResetToDefault,
+			// which unlinks the pose adapter and drops its cached storage indices. Re-commit the
+			// mapping before reading the pose back out, the same way
+			// FAnimNode_ControlRigBase::ExecuteControlRig does.
+			if (!Params.ControlRigHierarchyMappings.IsUpdateToDate(Hierarchy))
+			{
+				Params.ControlRigHierarchyMappings.PerformUpdateToDate(Params.ControlRig
+					, Hierarchy
+					, RefPose
+					, CurrentLOD
+					, nullptr
+					, Params.bTransferPoseInGlobalSpace
+					, Params.bResetInputPoseToInitial);
+
+				Params.ControlRigHierarchyMappings.UpdateDirtyStatesAfterEvaluate(Hierarchy);
+			}
 
 #if ENABLE_ANIM_DEBUG
 #if UE_ENABLE_DEBUG_DRAWING

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "IOS/IOSPlatformApplicationMisc.h"
 
@@ -247,6 +248,11 @@ bool FIOSPlatformApplicationMisc::IsMotionDataEnabled()
 
 void FIOSPlatformApplicationMisc::ClipboardCopy(const TCHAR* Str)
 {
+	if (FGenericPlatformApplicationMisc::IsUsingInProcessClipboard())
+	{
+		FGenericPlatformApplicationMisc::InProcessClipboardCopy(Str);
+		return;
+	}
 #if !PLATFORM_TVOS
 	CFStringRef CocoaString = FPlatformString::TCHARToCFString(Str);
 	UIPasteboard* Pasteboard = [UIPasteboard generalPasteboard];
@@ -256,6 +262,11 @@ void FIOSPlatformApplicationMisc::ClipboardCopy(const TCHAR* Str)
 
 void FIOSPlatformApplicationMisc::ClipboardPaste(class FString& Result)
 {
+	if (FGenericPlatformApplicationMisc::IsUsingInProcessClipboard())
+	{
+		FGenericPlatformApplicationMisc::InProcessClipboardPaste(Result);
+		return;
+	}
 #if !PLATFORM_TVOS
 	UIPasteboard* Pasteboard = [UIPasteboard generalPasteboard];
 	NSString* CocoaString = [Pasteboard string];
@@ -300,11 +311,7 @@ EScreenPhysicalAccuracy FIOSPlatformApplicationMisc::ComputePhysicalScreenDensit
 
 	// If it hasn't been set, assume that the density is a multiple of the 
 	// native Content Scaling Factor.  Won't be exact, but should be close enough.
-#if PLATFORM_VISIONOS
-	const double NativeScale = 1.0;
-#else
-	const double NativeScale =[[UIScreen mainScreen] scale];
-#endif
+	const double NativeScale = [IOSAppDelegate GetDelegate].ScreenScale;
 	ScreenDensity = FMath::TruncToInt(163 * NativeScale);
 
 	if (ContentScaleFactor != 0)
@@ -332,7 +339,7 @@ EScreenPhysicalAccuracy FIOSPlatformApplicationMisc::ComputePhysicalScreenDimens
 	{
 		UE_LOGF(LogIOS, Warning, "ComputePhysicalScreenDimensions : Approximating ScreenDensity due to CVarPhysicalScreenDensity not set or unknown (%d).", ScreenDensity);
 
-		const double NativeScale = [[UIScreen mainScreen] scale];
+		const double NativeScale = [IOSAppDelegate GetDelegate].ScreenScale;
 		ScreenDensity = FMath::TruncToInt(163 * NativeScale);
 		if (ScreenDensity <= 0)
 		{
@@ -343,8 +350,8 @@ EScreenPhysicalAccuracy FIOSPlatformApplicationMisc::ComputePhysicalScreenDimens
 		Accuracy = EScreenPhysicalAccuracy::Approximation;
 	}
 
-	CGRect NativeBounds = [[UIScreen mainScreen] nativeBounds];
-	const FVector2f NativeResolution = FVector2f((float)NativeBounds.size.width, (float)NativeBounds.size.height);
+	const CGSize NativeSize = [IOSAppDelegate GetDelegate].ScreenNativeSize;
+	const FVector2f NativeResolution = FVector2f((float)NativeSize.width, (float)NativeSize.height);
 	OutScreenDimensions = NativeResolution / (float)ScreenDensity;
 	OutScreenSize = OutScreenDimensions.Size();
 

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -8,17 +9,20 @@ Socket SocketCreate(int family, int type, int protocol)
 {
 #if PLATFORM_WINDOWS
 	return FromPlatformSocket(WSASocketW(family, type, protocol, NULL, 0, WSA_FLAG_OVERLAPPED));
-#elif PLATFORM_LINUX
-	return FromPlatformSocket(::socket(family, type | SOCK_CLOEXEC, protocol));
 #else
-	return FromPlatformSocket(::socket(family, type, protocol));
+	#if PLATFORM_LINUX
+	int fd = ::socket(family, type | SOCK_CLOEXEC, protocol);
+	#else
+	int fd = ::socket(family, type, protocol);
+	#endif
+	return fd < 0 ? InvalidSocket : FromPlatformSocket(fd);
 #endif
 }
 
 int SocketConnect(Socket s, const sockaddr* addr, u32 addrSize, bool isBlocking)
 {
 	int res = ::connect(ToPlatformSocket(s), addr, addrSize);
-	if (isBlocking)
+	if (isBlocking || res == 0)
 		return res;
 #if PLATFORM_WINDOWS
 	if (WSAGetLastError() != WSAEWOULDBLOCK)
@@ -107,6 +111,9 @@ int SocketSetUserTimeout(Socket s, int timeoutMs)
 #elif PLATFORM_LINUX
 	unsigned int ms = (unsigned int)timeoutMs;
 	return setsockopt(ToPlatformSocket(s), IPPROTO_TCP, TCP_USER_TIMEOUT, &ms, sizeof(ms));
+#elif defined(TCP_RXT_CONNDROPTIME) // PLATFORM_MAC
+	int seconds = (timeoutMs + 999) / 1000;
+	return setsockopt(ToPlatformSocket(s), IPPROTO_TCP, TCP_RXT_CONNDROPTIME, &seconds, sizeof(seconds));
 #else
 	(void)s; (void)timeoutMs;
 	return 0;
@@ -479,6 +486,93 @@ int SocketGetSendBuf(Socket s, int& outSize)
 {
 	socklen_t optlen = sizeof(int);
 	return getsockopt(ToPlatformSocket(s), SOL_SOCKET, SO_SNDBUF, (char*)&outSize, &optlen);
+}
+
+int SocketGetTcpInfo(Socket s, TcpSocketInfo& out)
+{
+	out = TcpSocketInfo();
+#if PLATFORM_WINDOWS
+	#ifndef SIO_TCP_INFO
+	#define SIO_TCP_INFO _WSAIORW(IOC_VENDOR,0x50)
+	#endif
+	struct TcpInfoV1 // TCP_INFO_v1 from mstcpip.h, declared locally to not depend on sdk version
+	{
+		int State; ULONG Mss; ULONG64 ConnectionTimeMs; BOOLEAN TimestampsEnabled; ULONG RttUs; ULONG MinRttUs; ULONG BytesInFlight;
+		ULONG Cwnd; ULONG SndWnd; ULONG RcvWnd; ULONG RcvBuf; ULONG64 BytesOut; ULONG64 BytesIn; ULONG BytesReordered; ULONG BytesRetrans;
+		ULONG FastRetrans; ULONG DupAcksIn; ULONG TimeoutEpisodes; UCHAR SynRetrans;
+		ULONG SndLimTransRwin; ULONG SndLimTimeRwin; ULONG64 SndLimBytesRwin; // v1 fields. Time in ms
+		ULONG SndLimTransCwnd; ULONG SndLimTimeCwnd; ULONG64 SndLimBytesCwnd;
+		ULONG SndLimTransSnd; ULONG SndLimTimeSnd; ULONG64 SndLimBytesSnd;
+	};
+	TcpInfoV1 ti = {};
+	ULONG version = 1;
+	DWORD bytesReturned = 0;
+	if (WSAIoctl(ToPlatformSocket(s), SIO_TCP_INFO, &version, sizeof(version), &ti, sizeof(ti), &bytesReturned, NULL, NULL) == SOCKET_ERROR)
+	{
+		version = 0; // Pre-2004 windows only supports v0 (no SndLim fields)
+		if (WSAIoctl(ToPlatformSocket(s), SIO_TCP_INFO, &version, sizeof(version), &ti, sizeof(ti), &bytesReturned, NULL, NULL) == SOCKET_ERROR)
+			return -1;
+	}
+	out.rttUs = ti.RttUs;
+	out.mss = ti.Mss;
+	out.cwndBytes = ti.Cwnd;
+	out.sndWndBytes = ti.SndWnd;
+	out.totalRetrans = ti.BytesRetrans / (ti.Mss ? ti.Mss : 1);
+	out.timestampsEnabled = ti.TimestampsEnabled != 0;
+	if (version == 1 && bytesReturned >= sizeof(TcpInfoV1))
+	{
+		out.rwndLimitedUs = u64(ti.SndLimTimeRwin) * 1000;
+		out.sndbufLimitedUs = u64(ti.SndLimTimeSnd) * 1000;
+		out.busyTimeUs = (u64(ti.SndLimTimeRwin) + u64(ti.SndLimTimeCwnd) + u64(ti.SndLimTimeSnd)) * 1000;
+	}
+	out.valid = true;
+	return 0;
+#elif PLATFORM_LINUX
+	struct LinuxTcpInfo // struct tcp_info from linux/tcp.h uapi, declared locally since glibc's copy ends at tcpi_total_retrans
+	{
+		u8 tcpi_state, tcpi_ca_state, tcpi_retransmits, tcpi_probes, tcpi_backoff, tcpi_options;
+		u8 tcpi_snd_wscale : 4, tcpi_rcv_wscale : 4;
+		u8 tcpi_delivery_rate_app_limited : 1, tcpi_fastopen_client_fail : 2;
+		u32 tcpi_rto, tcpi_ato, tcpi_snd_mss, tcpi_rcv_mss;
+		u32 tcpi_unacked, tcpi_sacked, tcpi_lost, tcpi_retrans, tcpi_fackets;
+		u32 tcpi_last_data_sent, tcpi_last_ack_sent, tcpi_last_data_recv, tcpi_last_ack_recv;
+		u32 tcpi_pmtu, tcpi_rcv_ssthresh, tcpi_rtt, tcpi_rttvar, tcpi_snd_ssthresh, tcpi_snd_cwnd, tcpi_advmss, tcpi_reordering;
+		u32 tcpi_rcv_rtt, tcpi_rcv_space;
+		u32 tcpi_total_retrans;
+		u64 tcpi_pacing_rate, tcpi_max_pacing_rate, tcpi_bytes_acked, tcpi_bytes_received;
+		u32 tcpi_segs_out, tcpi_segs_in;
+		u32 tcpi_notsent_bytes, tcpi_min_rtt, tcpi_data_segs_in, tcpi_data_segs_out;
+		u64 tcpi_delivery_rate;
+		u64 tcpi_busy_time, tcpi_rwnd_limited, tcpi_sndbuf_limited; // us
+		u32 tcpi_delivered, tcpi_delivered_ce;
+		u64 tcpi_bytes_sent, tcpi_bytes_retrans;
+		u32 tcpi_dsack_dups, tcpi_reord_seen;
+		u32 tcpi_rcv_ooopack;
+		u32 tcpi_snd_wnd; // kernel 5.4+
+	};
+	LinuxTcpInfo ti = {};
+	socklen_t len = sizeof(ti);
+	if (getsockopt(ToPlatformSocket(s), IPPROTO_TCP, TCP_INFO, &ti, &len) != 0)
+		return -1;
+	out.rttUs = ti.tcpi_rtt;
+	out.mss = ti.tcpi_snd_mss;
+	out.cwndBytes = u64(ti.tcpi_snd_cwnd) * ti.tcpi_snd_mss;
+	out.totalRetrans = ti.tcpi_total_retrans;
+	out.timestampsEnabled = (ti.tcpi_options & 1) != 0; // TCPI_OPT_TIMESTAMPS
+	if (len > offsetof(LinuxTcpInfo, tcpi_busy_time))
+	{
+		out.busyTimeUs = ti.tcpi_busy_time;
+		out.rwndLimitedUs = ti.tcpi_rwnd_limited;
+		out.sndbufLimitedUs = ti.tcpi_sndbuf_limited;
+	}
+	if (len > offsetof(LinuxTcpInfo, tcpi_snd_wnd))
+		out.sndWndBytes = ti.tcpi_snd_wnd;
+	out.valid = true;
+	return 0;
+#else
+	(void)s;
+	return -1;
+#endif
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////

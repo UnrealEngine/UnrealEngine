@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -234,6 +235,23 @@ namespace uba
 				for (size_type i = m_size; i < n; ++i) new (&m_data[i]) T(v);
 				m_size = n;
 			}
+		}
+
+		// Set both size and capacity to n without preserving contents when reallocation is needed.
+		// Intended for buffers whose complete contents are about to be overwritten.
+		void resize_discard(size_type n)
+		{
+			if (n == m_capacity)
+			{
+				resize(n);
+				return;
+			}
+			clear();
+			if (m_data) m_alloc.Deallocate(m_data, sizeof(T)*m_capacity, alignof(T));
+			m_data = nullptr;
+			m_capacity = 0;
+			reserve(n);
+			resize(n);
 		}
 
 		void shrink_to_fit() { /* no-op: minimal impl */ }

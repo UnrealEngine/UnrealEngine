@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -39,6 +40,18 @@ public:
 	UE_API virtual FText ToText(const FMediaIOInputConfiguration& InMode) const;
 	UE_API virtual FText ToText(const FMediaIOOutputConfiguration& InMode) const;
 
+	/**
+	 * Whether two devices of this provider are the same device. The editor's device selectors use it to find the saved
+	 * device among the listed ones. By default, devices with the same identifier are the same.
+	 */
+	virtual bool IsSameDevice(const FMediaIODevice& InDevice, const FMediaIODevice& InOtherDevice) const { return InDevice == InOtherDevice; }
+
+	/** Returns the device in InListedDevices that IsSameDevice says is InDevice, or nullptr if there is none. */
+	UE_API const FMediaIODevice* FindListedDevice(const FMediaIODevice& InDevice, TConstArrayView<FMediaIODevice> InListedDevices) const;
+
+	/** Returns the smallest identifier, from 0, that none of InDevices has. */
+	static UE_API int32 GetUnusedDeviceIdentifier(TConstArrayView<FMediaIODevice> InDevices);
+
 	static UE_API FText GetTransportName(EMediaIOTransportType InLinkType, EMediaIOQuadLinkTransportType InQuadLinkType);
 
 #if WITH_EDITOR
@@ -47,6 +60,9 @@ public:
 	virtual bool ShowInputKeyInSelector() const { return true; }
 	virtual bool ShowOutputKeyInSelector() const { return true; }
 	virtual bool ShowReferenceInSelector() const { return true; }
+
+	/** The tooltip of a device in the editor's device selectors. Empty text keeps the selector's own tooltip. */
+	virtual FText GetDeviceTooltip(const FMediaIODevice& InDevice) const { return FText::GetEmpty(); }
 #endif
 };
 

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "DocumentTemplates/MetasoundDocumentConfigurator.h"
 
@@ -924,8 +925,11 @@ namespace Metasound::Engine
 	{
 		checkf(Args.Builder, TEXT("Builder must be supplied via document configurator arguments"));
 
+		// Transient builders are registered too, but FindOrBeginBuilding only accepts assets.
 		UObject& MetaSoundObject = Args.Builder->CastDocumentObjectChecked<UObject>();
-		Builder.Reset(&FDocumentBuilderRegistry::GetChecked().FindOrBeginBuilding(MetaSoundObject));
+		const FDocumentBuilderRegistry& Registry = FDocumentBuilderRegistry::GetChecked();
+		UMetaSoundBuilderBase* ExistingBuilder = Registry.FindBuilderObject(&MetaSoundObject);
+		Builder.Reset(ExistingBuilder ? ExistingBuilder : &Registry.FindOrBeginBuilding(MetaSoundObject));
 
 		checkf(Args.Builder == &Builder->GetConstBuilder(), TEXT("Builder provided in arguments differs from that registered with the DocumentBuilderRegistry."));
 

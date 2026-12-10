@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -46,8 +47,9 @@ struct FAnimationAssetSampler
 	// sequence limits when Time is less than zero or greater than the sequence length.
 	POSESEARCH_API FTransform ExtractRootTransform(float Time) const;
 	
-	// Populates FAnimNotifyContext from the animation asset at Time
-	POSESEARCH_API void ExtractAnimNotifyContext(float Time, FAnimNotifyContext& PreAllocatedNotifyContext) const;
+	// Populates PreAllocatedNotifyContext with the notifies active in a window of size Interval centered on Time. Composites with their own
+	// notifies contribute only those (as montages do), ignoring the ones of their segments; composites without notifies inherit the segments ones
+	POSESEARCH_API void ExtractAnimNotifyContext(float Time, FAnimNotifyContext& PreAllocatedNotifyContext, float Interval = ExtractionInterval) const;
 	// Extracts notify states present in the animation asset at Time
 	POSESEARCH_API void ExtractAnimNotifyStates(float Time, FAnimNotifyContext& PreAllocatedNotifyContext, const TFunction<bool(UAnimNotifyState*)>& ProcessAnimNotifyState) const;
 	// Extracts notify events present in the animation asset at Time
@@ -61,6 +63,10 @@ struct FAnimationAssetSampler
 
 	POSESEARCH_API static float GetPlayLength(const UAnimationAsset* AnimAsset, const FVector& BlendParameters = FVector::ZeroVector);
 	POSESEARCH_API static float WrapOrClampTime(float Time, float PlayLength, bool bLoopable);
+
+	// True for the asset classes this sampler can extract poses, root motion and notifies from: UAnimSequenceBase and UBlendSpace.
+	// Other UAnimationAsset classes (UPoseAsset for instance) sample as the reference pose with no notifies.
+	POSESEARCH_API static bool IsSupportedAnimationAsset(const UAnimationAsset* AnimAsset);
 
 	void SetRootTransformOrigin(const FTransform& InRootTransformOrigin) { RootTransformOrigin = InRootTransformOrigin; }
 	const FTransform& GetRootTransformOrigin() const { return RootTransformOrigin; }
@@ -76,7 +82,7 @@ protected:
 	TArray<FTransform> AccumulatedRootTransform;
 
 	const float ExtrapolationSampleTime = 1.f / 30.f;
-	const float ExtractionInterval = 1.0f / 120.0f;
+	static constexpr float ExtractionInterval = 1.0f / 120.0f;
 
 	bool bEnforceCompressedDataSampling = true;
 #if WITH_EDITOR	

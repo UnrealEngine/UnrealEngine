@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "RayTracingShadows.h"
+#include "RenderUtils.h"
 #include "DeferredShadingRenderer.h"
 #include "PostProcess/SceneRenderTargets.h"
 #include "ScenePrivate.h"
@@ -159,6 +161,8 @@ uint32 GetRayTracingTransmissionMeanFreePathType()
 	return MeanFreePathType;
 }
 
+extern bool GRayTracingOcclusionSupported;
+
 class FOcclusionRGS : public FGlobalShader
 {
 	DECLARE_GLOBAL_SHADER(FOcclusionRGS)
@@ -175,7 +179,7 @@ class FOcclusionRGS : public FGlobalShader
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
-		return ShouldCompileRayTracingShadersForProject(Parameters.Platform);
+		return GRayTracingOcclusionSupported && ShouldCompileRayTracingShadersForProject(Parameters.Platform);
 	}
 
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
@@ -264,7 +268,7 @@ class FOcclusionCS : public FGlobalShader
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
-		return IsRayTracingEnabledForProject(Parameters.Platform) && FDataDrivenShaderPlatformInfo::GetSupportsInlineRayTracing(Parameters.Platform);
+		return GRayTracingOcclusionSupported && IsRayTracingEnabledForProject(Parameters.Platform) && FDataDrivenShaderPlatformInfo::GetSupportsInlineRayTracing(Parameters.Platform);
 	}
 
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
@@ -327,6 +331,11 @@ FOcclusionCS::FPermutationDomain ToComputePermutationVector(const FOcclusionRGS:
 
 void FDeferredShadingSceneRenderer::PrepareRayTracingShadows(const FViewInfo& View, const FScene& Scene, TArray<FRHIRayTracingShader*>& OutRayGenShaders)
 {
+	if (!GRayTracingOcclusionSupported)
+	{
+		return;
+	}
+
 	// Ray tracing shadows shaders should be properly configured even if r.RayTracing.Shadows is 0 because lights can have raytracing shadows enabled independently of that CVar
 	// We have to check if ray tracing is enabled on any of the scene lights. The Scene.bHasRayTracedLights is computed using ShouldRenderRayTracingShadowsForLight() helper, 
 	// which handles various override conditions.
@@ -396,7 +405,9 @@ void FDeferredShadingSceneRenderer::RenderRayTracingShadows(
 	FLightSceneProxy* LightSceneProxy = LightSceneInfo.Proxy;
 	check(LightSceneProxy);
 
-	const bool bInlineRayTracing = !GRHISupportsRayTracingShaders && GRHISupportsInlineRayTracing;
+	const bool bInlineRayTracing = !ShouldRenderRayTracingEffect(true, ERayTracingPipelineCompatibilityFlags::FullPipeline, View);
+	checkf(!bInlineRayTracing || ShouldRenderRayTracingEffect(true, ERayTracingPipelineCompatibilityFlags::Inline, View),
+		TEXT("RenderRayTracingShadows(...) must only be called when ShouldRenderRayTracingShadows(...) returns true."));
 
 	FIntRect ScissorRect = View.ViewRect;
 	FIntPoint PixelOffset = { 0, 0 };
@@ -453,7 +464,7 @@ void FDeferredShadingSceneRenderer::RenderRayTracingShadows(
 		CommonPassParameters->ViewUniformBuffer = View.ViewUniformBuffer;
 		CommonPassParameters->SceneTextures = SceneTextures;
 		CommonPassParameters->Scene = GetSceneUniformBufferRef(GraphBuilder);
-		CommonPassParameters->NaniteRayTracing = Nanite::GRayTracingManager.GetUniformBuffer();
+		CommonPassParameters->NaniteRayTracing = Nanite::GetRayTracingUniformBuffer(GraphBuilder);
 		CommonPassParameters->SceneLightingChannels = GetSceneLightingChannelParameters(GraphBuilder, View, LightingChannelsTexture);
 		CommonPassParameters->LightScissor = ScissorRect;
 		CommonPassParameters->PixelOffset = PixelOffset;
@@ -530,7 +541,7 @@ void FDeferredShadingSceneRenderer::RenderRayTracingShadows(
 		{
 			const FRayTracingScene& RayTracingScene = Scene->RayTracingScene;
 
-			TShaderMapRef<FOcclusionRGS> RayGenerationShader(GetGlobalShaderMap(FeatureLevel), PermutationVector);
+			TShaderMapRef<FOcclusionRGS> RayGenerationShader(GetGlobalShaderMap(Scene->GetShaderPlatform()), PermutationVector);
 
 			ClearUnusedGraphResources(RayGenerationShader, CommonPassParameters);
 
@@ -562,7 +573,8 @@ void FDeferredShadingSceneRenderer::RenderRayTracingShadows(
 					{
 						FRayTracingPipelineStateInitializer Initializer;
 
-						Initializer.MaxPayloadSizeInBytes = GetRayTracingPayloadTypeMaxSize(ERayTracingPayloadType::RayTracingMaterial);
+						Initializer.MaxPayloadSizeInBytes = GetRayTracingPayloadTypeMaxSize(ERayTracingPayloadType::RayTracingMaterial, Scene->GetShaderPlatform());
+						Initializer.bAllowOpacityMicromaps = AreOpacityMicromapsEnabled();
 						
 						const FShaderBindingLayout* ShaderBindingLayout = RayTracing::GetShaderBindingLayout(ShaderPlatform);
 						if (ShaderBindingLayout)

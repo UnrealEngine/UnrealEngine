@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "/Engine/Private/Common.ush"
 #include "/Engine/Private/ScreenPass.ush"
@@ -19,6 +20,8 @@ float3 KeyColor;
 float4 Params0;
 float4 Params1;
 uint KeyerMode;
+uint bInputIsPremultiplied;
+uint bInputInvertedAlpha;
 uint bDisplaySpaceLuminance;
 uint ScreenType;
 uint Visualization;
@@ -31,10 +34,13 @@ float2 UVToScreenPos(float2 UV, float2 Extent)
 }
 
 // Output color function with debug convenience
-float4 Output(float4 Color)
+float4 Output(float4 Color, float InputOpacity)
 {
-	// Saturate and optionally invert alpha
+	// Invert only this key, never coverage removed by an earlier pass.
+#if !USE_DESPILL_ONLY
 	Color.a = saturate(select(bInvertAlpha > 0, 1.0f - Color.a, Color.a));
+#endif
+	Color.a *= InputOpacity;
 
 	if(Visualization == 1)
 	{
@@ -49,7 +55,17 @@ float4 Output(float4 Color)
 	}
 
 	// Keyed output colors should always be premultiplied
-	return Premultiply(Color);
+	Color = Premultiply(Color);
+	// Restore the resource's alpha convention after premultiplying by opacity.
+	Color.a = InvertAlpha(Color.a, bInputInvertedAlpha);
+	return Color;
+}
+
+float4 SampleStraightForeground(float2 UV)
+{
+	float4 Color = Input_Texture.SampleLevel(Input_Sampler, UV, 0);
+	Color.a = InvertAlpha(Color.a, bInputInvertedAlpha);
+	return bInputIsPremultiplied ? Unpremultiply(Color) : Color;
 }
 
 float4 MainPS(float4 SvPosition : SV_POSITION) : SV_Target0
@@ -58,13 +74,15 @@ float4 MainPS(float4 SvPosition : SV_POSITION) : SV_Target0
 
 #if USE_CHROMA_SHIFT
 	float ChromaShift = Params1.w;
-	float4 ForegroundCenter = Input_Texture.SampleLevel(Input_Sampler, InputUV, 0);
+	float4 ForegroundCenter = SampleStraightForeground(InputUV);
 	float2 ShiftedUV = InputUV + float2(ChromaShift * rcp(Input_Extent.x), 0.0f);
-	float4 Foreground = Input_Texture.SampleLevel(Input_Sampler, ShiftedUV, 0);
+	float4 Foreground = SampleStraightForeground(ShiftedUV);
+	// A transparent neighbor has no recoverable chroma.
+	Foreground.rgb = Foreground.a > 0.0 ? Foreground.rgb : ForegroundCenter.rgb;
 	Foreground.rgb += Luminance(ForegroundCenter.rgb) - Luminance(Foreground.rgb);
 	Foreground.a = ForegroundCenter.a;
 #else
-	float4 Foreground = Input_Texture.SampleLevel(Input_Sampler, InputUV, 0);
+	float4 Foreground = SampleStraightForeground(InputUV);
 #endif
 #if USE_CLEAN_PLATE
 	float3 Background = CleanPlate_Texture.SampleLevel(CleanPlate_Sampler, InputUV, 0).rgb;
@@ -72,7 +90,8 @@ float4 MainPS(float4 SvPosition : SV_POSITION) : SV_Target0
 	float3 Background = KeyColor;
 #endif
 
-	float4 Result = Foreground;
+	// Key extraction is independent of existing coverage; apply that coverage once at output.
+	float4 Result = float4(Foreground.rgb, 1.0);
 
 #if !USE_DESPILL_ONLY
 	float2 ScreenPos = UVToScreenPos(InputUV, Input_Extent);
@@ -88,7 +107,7 @@ float4 MainPS(float4 SvPosition : SV_POSITION) : SV_Target0
 		// C++ packs LumaRange into Params1.xy when KeyerMode == Luma.
 		float3 LumaInput = bDisplaySpaceLuminance ? LinearToSrgb(Foreground.rgb) : Foreground.rgb;
 		float Luma = Luminance(LumaInput);
-		Result.a = Linearstep(AlphaMin, AlphaMax, Luma) * Foreground.a;
+		Result.a = Linearstep(AlphaMin, AlphaMax, Luma);
 	}
 	else // Chroma key (KeyerMode == 0)
 	{
@@ -99,19 +118,24 @@ float4 MainPS(float4 SvPosition : SV_POSITION) : SV_Target0
 			Result.rgb *= rcp(VignetteMask);
 		}
 
+#if USE_CHROMA_PROJECTION
+		Result = ChromaProjectionKeyer(Result.rgb, Background, ChannelWeights);
+#else
+		// Keep the legacy channel selection and keying functions independent of Chroma Projection.
 		BRANCH
-		if(ScreenType == 0)
+		if (ScreenType == 0)
 		{
 			Result = RedScreenKeyer(Result, Background, ChannelWeights[1], ChannelWeights[2]);
 		}
-		else if(ScreenType == 1)
+		else if (ScreenType == 1)
 		{
 			Result = GreenScreenKeyer(Result, Background, ChannelWeights[0], ChannelWeights[2]);
 		}
-		else if(ScreenType == 2)
+		else if (ScreenType == 2)
 		{
 			Result = BlueScreenKeyer(Result, Background, ChannelWeights[0], ChannelWeights[1]);
 		}
+#endif
 	}
 #endif
 
@@ -151,5 +175,5 @@ float4 MainPS(float4 SvPosition : SV_POSITION) : SV_Target0
 	}
 #endif
 
-	return Output(Result);
+	return Output(Result, Foreground.a);
 }

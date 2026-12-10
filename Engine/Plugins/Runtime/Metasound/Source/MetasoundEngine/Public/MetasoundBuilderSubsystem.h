@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 #pragma once
 
 #include "Containers/Map.h"
@@ -75,6 +76,9 @@ class UMetaSoundSourceBuilder : public UMetaSoundBuilderBase
 public:
 	UFUNCTION(BlueprintCallable, Category = "Audio|MetaSound|Builder", meta = (WorldContext = "Parent", AdvancedDisplay = "2"))
 	UE_API void Audition(UObject* Parent, UAudioComponent* AudioComponent, FOnCreateAuditionGeneratorHandleDelegate OnCreateGenerator, bool bLiveUpdatesEnabled = false);
+
+	// Auditions from StartTime seconds in, as UAudioComponent::Play takes it.
+	UE_API void Audition(UObject* Parent, UAudioComponent* AudioComponent, FOnCreateAuditionGeneratorHandleDelegate OnCreateGenerator, bool bLiveUpdatesEnabled, float StartTime);
 
 	// Returns whether or not live updates are both globally enabled (via cvar) and are enabled on this builder's last built sound, which may or may not still be playing.
 	UFUNCTION(BlueprintCallable, Category = "Audio|MetaSound|Builder")
@@ -273,6 +277,11 @@ public:
 	// Adds builder to subsystem's registry to make it persistent and easily accessible by multiple systems or Blueprints
 	UFUNCTION(BlueprintCallable, Category = "Audio|MetaSound|Builder")
 	UE_API void RegisterSourceBuilder(FName BuilderName, UMetaSoundSourceBuilder* Builder);
+
+	// Returns the targeted page. A MetaSound not implementing it resolves to a fallback page (see 'SetTargetPage').
+	// In editor, MetaSound editor audition settings override the target.
+	UFUNCTION(BlueprintCallable, Category = "Audio|MetaSound|Pages")
+	UE_API UPARAM(DisplayName = "PageName") FName GetTargetPage() const;
 
 	// Sets the targeted page for all MetaSound graph & input default to resolve against.
 	// If target page is not implemented (or cooked in a runtime build) for the active platform,

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "MonoVideoMetadataExtractor.h"
 
@@ -17,7 +18,7 @@ namespace UE::CaptureManager
 {
 
 TValueOrError<FTakeMetadata, EMonoVideoExtractionError>
-ExtractMonoVideoMetadata(FMonoVideoDescriptor InDescriptor, const FExtractionConfig& InConfig)
+ExtractMonoVideoMetadata(FMonoVideoDescriptor InDescriptor, const FExtractionConfig& InConfig, const FStopToken* InStopToken)
 {
 	// Resolve absolute paths
 
@@ -73,7 +74,12 @@ ExtractMonoVideoMetadata(FMonoVideoDescriptor InDescriptor, const FExtractionCon
 		ProbeCommand = Private::FFProbeCommand(InConfig.FFmpegPath);
 	}
 
-	FCaptureExtractVideoInfo::FResult VideoInfoResult = FCaptureExtractVideoInfo::Create(InDescriptor.VideoFilePath, ProbeCommand);
+	FCaptureExtractVideoInfo::FResult VideoInfoResult = FCaptureExtractVideoInfo::Create(InDescriptor.VideoFilePath, ProbeCommand, InStopToken);
+
+	if (VideoInfoResult.HasError() && VideoInfoResult.GetError() == ECaptureExtractInfoError::Canceled)
+	{
+		return MakeError(EMonoVideoExtractionError::Canceled);
+	}
 
 	if (VideoInfoResult.IsValid())
 	{

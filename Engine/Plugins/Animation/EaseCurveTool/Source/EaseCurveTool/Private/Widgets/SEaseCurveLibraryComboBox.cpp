@@ -1,4 +1,5 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "SEaseCurveLibraryComboBox.h"
 #include "EaseCurveLibrary.h"
@@ -15,9 +16,9 @@ namespace UE::EaseCurveTool
 void SEaseCurveLibraryComboBox::Construct(const FArguments& InArgs, const TSharedRef<FEaseCurveTool>& InTool)
 {
 	WeakTool = InTool;
+	Host = InArgs._Host;
 
 	PresetLibraryFactory = TStrongObjectPtr(NewObject<UEaseCurveLibraryFactory>());
-	PresetLibraryFactory->AddToRoot();
 
 	ChildSlot
 	[
@@ -60,12 +61,9 @@ void SEaseCurveLibraryComboBox::Construct(const FArguments& InArgs, const TShare
 
 FString SEaseCurveLibraryComboBox::GetSelectedPath() const
 {
-	const UEaseCurveLibrary* const PresetLibrary = WeakTool.IsValid() ? WeakTool.Pin()->GetPresetLibrary() : nullptr;
-	if (PresetLibrary)
-	{
-		return PresetLibrary->GetPathName();
-	}
-	return FString();
+	const TSharedPtr<FEaseCurveTool> Tool = WeakTool.Pin();
+	const UEaseCurveLibrary* const PresetLibrary = Tool.IsValid() ? Tool->GetPresetLibrary() : nullptr;
+	return PresetLibrary ? PresetLibrary->GetPathName() : FString();
 }
 
 void SEaseCurveLibraryComboBox::HandleLibrarySelected(const FAssetData& InAssetData)
@@ -76,17 +74,24 @@ void SEaseCurveLibraryComboBox::HandleLibrarySelected(const FAssetData& InAssetD
 		return;
 	}
 
-	// Allow null to clear the active preset library
 	UEaseCurveLibrary* const PresetLibrary = Cast<UEaseCurveLibrary>(InAssetData.GetAsset());
 	Tool->SetPresetLibrary(PresetLibrary);
 }
 
 EVisibility SEaseCurveLibraryComboBox::GetOpenTabButtonVisibility() const
 {
+	// The tab this widget sits in is the tab the button opens, so the widget the tab shows never offers
+	// it, whatever the tool reports.
+	if (Host == EEaseCurveToolHost::Tab)
+	{
+		return EVisibility::Collapsed;
+	}
+
 	if (const TSharedPtr<FEaseCurveTool> Tool = WeakTool.Pin())
 	{
-		return (!Tool->GetPresetLibrary() || Tool->IsToolTabVisible())
-			? EVisibility::Collapsed : EVisibility::Visible;
+		// Offered by every other host only while the tab is closed, because a tab that is already open
+		// has nothing to open.
+		return Tool->IsToolTabVisible() ? EVisibility::Collapsed : EVisibility::Visible;
 	}
 	return EVisibility::Collapsed;
 }

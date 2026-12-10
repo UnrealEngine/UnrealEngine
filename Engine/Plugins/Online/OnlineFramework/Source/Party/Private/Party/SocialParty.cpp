@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Party/SocialParty.h"
 #include "OnlineSessionSettings.h"
@@ -448,7 +449,12 @@ bool USocialParty::TryInviteUser(const USocialUser& UserToInvite, const ESocialP
 
 bool USocialParty::CanPromoteMember(const ULocalPlayer& PerformingPlayer, const UPartyMember& PartyMember) const
 {
-	check(PartyMembersById.Contains(PerformingPlayer.GetPreferredUniqueNetId()) && PartyMembersById.Contains(PartyMember.GetPrimaryNetId()));
+	// Soft-guard the invariant. PartyMembersById can be transiently inconsistent immediately after a long suspend/resume:
+	if (!ensureMsgf(PartyMembersById.Contains(PerformingPlayer.GetPreferredUniqueNetId()) && PartyMembersById.Contains(PartyMember.GetPrimaryNetId()),
+		 TEXT("CanPromoteMember invoked with member(s) not in PartyMembersById -> transient state, treating as 'cannot promote'.")))
+	{
+		return false;
+	}
 	return CanPromoteMemberInternal(PerformingPlayer, PartyMember);
 }
 
@@ -474,7 +480,12 @@ bool USocialParty::TryPromoteMember(const ULocalPlayer& PerformingPlayer, const 
 
 bool USocialParty::CanKickMember(const ULocalPlayer& PerformingPlayer, const UPartyMember& PartyMember) const
 {
-	check(PartyMembersById.Contains(PerformingPlayer.GetPreferredUniqueNetId()) && PartyMembersById.Contains(PartyMember.GetPrimaryNetId()));
+	// Soft-guard the invariant; same suspend/resume race as CanPromoteMember:
+	if (!ensureMsgf(PartyMembersById.Contains(PerformingPlayer.GetPreferredUniqueNetId()) && PartyMembersById.Contains(PartyMember.GetPrimaryNetId()),
+		 TEXT("CanKickMember invoked with member(s) not in PartyMembersById -> transient state, treating as 'cannot kick'.")))
+	{
+		return false;
+	}
 	return CanKickMemberInternal(PerformingPlayer, PartyMember);
 }
 
@@ -2016,20 +2027,31 @@ void USocialParty::RequestJoinInProgress(const UPartyMember& TargetMember, const
 		CancelJoinInProgressRequest();
 	}
 
-	RequestJoinInProgressComplete = CompletionDelegate;
 	FPartyMemberJoinInProgressRequest Request;
 	Request.Target = TargetMember.GetPrimaryNetId();
 	Request.Time = FDateTime::UtcNow().ToUnixTimestamp();
 
 	UE_LOGF(LogParty, Log, "RequestJoinInProgress: Sending request Target=%ls Time=%lld", *Request.Target.ToDebugString(), Request.Time);
+	bool bSetJoinInProgressDataRequest = false;
 	for (UPartyMember* RequestingMember : GetLocalPartyMembersForJoinInProgress())
 	{
 		if (RequestingMember && ensure(RequestingMember->IsLocalPlayer()))
 		{
 			RequestingMember->GetMutableRepData().SetJoinInProgressDataRequest(Request);
+			bSetJoinInProgressDataRequest = true;
 		}
 	}
-	RunJoinInProgressTimer();
+
+	if (bSetJoinInProgressDataRequest)
+	{
+		RequestJoinInProgressComplete = CompletionDelegate;
+		RunJoinInProgressTimer();
+	}
+	else
+	{
+		UE_LOGF(LogParty, Warning, "RequestJoinInProgress: No local players exist -- ignoring.");
+		CompletionDelegate.ExecuteIfBound(EPartyJoinDenialReason::JoinAttemptAborted);
+	}
 }
 
 void USocialParty::CancelJoinInProgressRequest()

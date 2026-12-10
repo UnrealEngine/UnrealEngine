@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "LandscapeEditorDetailCustomization_MiscTools.h"
 #include "Modules/ModuleManager.h"
@@ -14,6 +15,7 @@
 #include "DetailLayoutBuilder.h"
 #include "DetailWidgetRow.h"
 #include "DetailCategoryBuilder.h"
+#include "LandscapeEditorUtils.h"
 
 #include "ScopedTransaction.h"
 #include "IDetailPropertyRow.h"
@@ -39,7 +41,7 @@ void FLandscapeEditorDetailCustomization_MiscTools::CustomizeDetails(IDetailLayo
 		return;
 	}
 
-	if (IsBrushSetActive("BrushSet_Component"))
+	if (IsBrushSetActive(UE::Landscape::Editor::Private::Brush::Component))
 	{
 		ToolsCategory.AddCustomRow(LOCTEXT("Component.ClearSelection", "Clear Component Selection"))
 		.Visibility(TAttribute<EVisibility>::Create(TAttribute<EVisibility>::FGetter::CreateStatic(&FLandscapeEditorDetailCustomization_MiscTools::GetClearComponentSelectionVisibility)))
@@ -65,7 +67,7 @@ void FLandscapeEditorDetailCustomization_MiscTools::CustomizeDetails(IDetailLayo
 		];
 	}
 
-	if (IsToolActive("Flatten"))
+	if (IsToolActive(UE::Landscape::Editor::Private::Tool::Flatten))
 	{
 		TSharedRef<IPropertyHandle> FlattenValueProperty = DetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(ULandscapeEditorObject, FlattenTarget));
 		IDetailPropertyRow& FlattenValueRow = ToolsCategory.AddProperty(FlattenValueProperty);
@@ -131,7 +133,7 @@ void FLandscapeEditorDetailCustomization_MiscTools::CustomizeDetails(IDetailLayo
 			];
 	}
 
-	if (IsToolActive("Splines"))
+	if (IsToolActive(UE::Landscape::Editor::Private::Tool::Splines))
 	{
 		ToolsCategory.AddCustomRow(LOCTEXT("SelectAllLabel", "Select all"))
 		[
@@ -202,7 +204,7 @@ void FLandscapeEditorDetailCustomization_MiscTools::CustomizeDetails(IDetailLayo
 	}
 
 
-	if (IsToolActive("Ramp"))
+	if (IsToolActive(UE::Landscape::Editor::Private::Tool::Ramp))
 	{
 		ToolsCategory.AddCustomRow(LOCTEXT("RampLabel", "Ramp"))
 		[
@@ -245,7 +247,7 @@ void FLandscapeEditorDetailCustomization_MiscTools::CustomizeDetails(IDetailLayo
 		];
 	}
 
-	if (IsToolActive("Mirror"))
+	if (IsToolActive(UE::Landscape::Editor::Private::Tool::Mirror))
 	{
 		ToolsCategory.AddProperty(GET_MEMBER_NAME_CHECKED(ULandscapeEditorObject, MirrorPoint));
 		ToolsCategory.AddProperty(GET_MEMBER_NAME_CHECKED(ULandscapeEditorObject, MirrorOp));
@@ -278,7 +280,7 @@ void FLandscapeEditorDetailCustomization_MiscTools::CustomizeDetails(IDetailLayo
 		];
 	}
 
-	if (IsToolActive("AddComponent"))
+	if (IsToolActive(UE::Landscape::Editor::Private::Tool::AddComponent))
 	{
 		ToolsCategory.AddCustomRow(FText::GetEmpty())
 		[
@@ -404,8 +406,7 @@ EVisibility FLandscapeEditorDetailCustomization_MiscTools::GetClearComponentSele
 	FEdModeLandscape* LandscapeEdMode = GetEditorMode();
 	if (LandscapeEdMode && LandscapeEdMode->CurrentTool)
 	{
-		const FName CurrentToolName = LandscapeEdMode->CurrentTool->GetToolName();
-		if (CurrentToolName == FName("Select"))
+		if (LandscapeEdMode->IsToolActive(UE::Landscape::Editor::Private::Tool::Select))
 		{
 			return EVisibility::Visible;
 		}
@@ -447,8 +448,7 @@ EVisibility FLandscapeEditorDetailCustomization_MiscTools::GetClearRegionSelecti
 	FEdModeLandscape* LandscapeEdMode = GetEditorMode();
 	if (LandscapeEdMode && LandscapeEdMode->CurrentTool)
 	{
-		const FName CurrentToolName = LandscapeEdMode->CurrentTool->GetToolName();
-		if (CurrentToolName == FName("Mask"))
+		if (LandscapeEdMode->IsToolActive(UE::Landscape::Editor::Private::Tool::Mask))
 		{
 			return EVisibility::Visible;
 		}
@@ -544,7 +544,7 @@ ECheckBoxState FLandscapeEditorDetailCustomization_MiscTools::GetbAlwaysRotateFo
 FReply FLandscapeEditorDetailCustomization_MiscTools::OnApplyRampButtonClicked()
 {
 	FEdModeLandscape* LandscapeEdMode = GetEditorMode();
-	if (LandscapeEdMode != NULL && IsToolActive(FName("Ramp")))
+	if (LandscapeEdMode != NULL && IsToolActive(UE::Landscape::Editor::Private::Tool::Ramp))
 	{
 		LandscapeEdMode->ApplyRampTool();
 	}
@@ -555,7 +555,7 @@ FReply FLandscapeEditorDetailCustomization_MiscTools::OnApplyRampButtonClicked()
 bool FLandscapeEditorDetailCustomization_MiscTools::GetApplyRampButtonIsEnabled()
 {
 	FEdModeLandscape* LandscapeEdMode = GetEditorMode();
-	if (LandscapeEdMode != NULL && IsToolActive(FName("Ramp")))
+	if (LandscapeEdMode != NULL && IsToolActive(UE::Landscape::Editor::Private::Tool::Ramp))
 	{
 		return LandscapeEdMode->CanApplyRampTool();
 	}
@@ -566,7 +566,7 @@ bool FLandscapeEditorDetailCustomization_MiscTools::GetApplyRampButtonIsEnabled(
 FReply FLandscapeEditorDetailCustomization_MiscTools::OnResetRampButtonClicked()
 {
 	FEdModeLandscape* LandscapeEdMode = GetEditorMode();
-	if (LandscapeEdMode != NULL && IsToolActive(FName("Ramp")))
+	if (LandscapeEdMode != NULL && IsToolActive(UE::Landscape::Editor::Private::Tool::Ramp))
 	{
 		LandscapeEdMode->ResetRampTool();
 	}
@@ -577,7 +577,7 @@ FReply FLandscapeEditorDetailCustomization_MiscTools::OnResetRampButtonClicked()
 FReply FLandscapeEditorDetailCustomization_MiscTools::OnApplyMirrorButtonClicked()
 {
 	FEdModeLandscape* LandscapeEdMode = GetEditorMode();
-	if (LandscapeEdMode != NULL && IsToolActive(FName("Mirror")))
+	if (LandscapeEdMode != NULL && IsToolActive(UE::Landscape::Editor::Private::Tool::Mirror))
 	{
 		LandscapeEdMode->ApplyMirrorTool();
 	}
@@ -588,7 +588,7 @@ FReply FLandscapeEditorDetailCustomization_MiscTools::OnApplyMirrorButtonClicked
 FReply FLandscapeEditorDetailCustomization_MiscTools::OnResetMirrorPointButtonClicked()
 {
 	FEdModeLandscape* LandscapeEdMode = GetEditorMode();
-	if (LandscapeEdMode != NULL && IsToolActive(FName("Mirror")))
+	if (LandscapeEdMode != NULL && IsToolActive(UE::Landscape::Editor::Private::Tool::Mirror))
 	{
 		LandscapeEdMode->CenterMirrorTool();
 	}
@@ -599,7 +599,7 @@ FReply FLandscapeEditorDetailCustomization_MiscTools::OnResetMirrorPointButtonCl
 TOptional<float> FLandscapeEditorDetailCustomization_MiscTools::GetFlattenValue() const
 {
 	FEdModeLandscape* LandscapeEdMode = GetEditorMode();
-	if (LandscapeEdMode != nullptr && IsToolActive(FName("Flatten")))
+	if (LandscapeEdMode != nullptr && IsToolActive(UE::Landscape::Editor::Private::Tool::Flatten))
 	{
 		return LandscapeEdMode->UISettings->GetFlattenTarget(/* bInReturnPreviewValueIfActive = */true);
 	}
@@ -610,7 +610,7 @@ TOptional<float> FLandscapeEditorDetailCustomization_MiscTools::GetFlattenValue(
 TOptional<float> FLandscapeEditorDetailCustomization_MiscTools::GetFlattenTargetValueMin() const
 {
 	FEdModeLandscape* LandscapeEdMode = GetEditorMode();
-	if ((LandscapeEdMode != nullptr) && IsToolActive(FName("Flatten")))
+	if ((LandscapeEdMode != nullptr) && IsToolActive(UE::Landscape::Editor::Private::Tool::Flatten))
 	{
 		if (ULandscapeInfo* LandscapeInfo = LandscapeEdMode->CurrentToolTarget.LandscapeInfo.Get())
 		{
@@ -627,7 +627,7 @@ TOptional<float> FLandscapeEditorDetailCustomization_MiscTools::GetFlattenTarget
 float FLandscapeEditorDetailCustomization_MiscTools::GetFlattenTargetValueMid() const
 {
 	FEdModeLandscape* LandscapeEdMode = GetEditorMode();
-	if ((LandscapeEdMode != nullptr) && IsToolActive(FName("Flatten")))
+	if ((LandscapeEdMode != nullptr) && IsToolActive(UE::Landscape::Editor::Private::Tool::Flatten))
 	{
 		if (ULandscapeInfo* LandscapeInfo = LandscapeEdMode->CurrentToolTarget.LandscapeInfo.Get())
 		{
@@ -644,7 +644,7 @@ float FLandscapeEditorDetailCustomization_MiscTools::GetFlattenTargetValueMid() 
 TOptional<float> FLandscapeEditorDetailCustomization_MiscTools::GetFlattenTargetValueMax() const
 {
 	FEdModeLandscape* LandscapeEdMode = GetEditorMode();
-	if ((LandscapeEdMode != nullptr) && IsToolActive(FName("Flatten")))
+	if ((LandscapeEdMode != nullptr) && IsToolActive(UE::Landscape::Editor::Private::Tool::Flatten))
 	{
 		if (ULandscapeInfo* LandscapeInfo = LandscapeEdMode->CurrentToolTarget.LandscapeInfo.Get())
 		{
@@ -661,7 +661,7 @@ TOptional<float> FLandscapeEditorDetailCustomization_MiscTools::GetFlattenTarget
 TOptional<float> FLandscapeEditorDetailCustomization_MiscTools::GetFlattenTerraceIntervalValueMax() const
 {
 	FEdModeLandscape* LandscapeEdMode = GetEditorMode();
-	if ((LandscapeEdMode != nullptr) && IsToolActive(FName("Flatten")))
+	if ((LandscapeEdMode != nullptr) && IsToolActive(UE::Landscape::Editor::Private::Tool::Flatten))
 	{
 		if (ULandscapeInfo* LandscapeInfo = LandscapeEdMode->CurrentToolTarget.LandscapeInfo.Get())
 		{
@@ -704,7 +704,7 @@ FText FLandscapeEditorDetailCustomization_MiscTools::GetMiscLandscapeErrorText()
 void FLandscapeEditorDetailCustomization_MiscTools::OnBeginFlattenToolEyeDrop()
 {
 	FEdModeLandscape* LandscapeEdMode = GetEditorMode();
-	if (LandscapeEdMode != nullptr && IsToolActive(FName("Flatten")))
+	if (LandscapeEdMode != nullptr && IsToolActive(UE::Landscape::Editor::Private::Tool::Flatten))
 	{
 		LandscapeEdMode->UISettings->bFlattenEyeDropperModeActivated = true;
 		// Use the current target value when activating the eye drop for consistency. This will be reset when the mouse moves in the viewport anyway : 
@@ -716,7 +716,7 @@ void FLandscapeEditorDetailCustomization_MiscTools::OnBeginFlattenToolEyeDrop()
 void FLandscapeEditorDetailCustomization_MiscTools::OnCompletedFlattenToolEyeDrop(bool Canceled)
 {
 	FEdModeLandscape* LandscapeEdMode = GetEditorMode();
-	if (LandscapeEdMode != nullptr && IsToolActive(FName("Flatten")))
+	if (LandscapeEdMode != nullptr && IsToolActive(UE::Landscape::Editor::Private::Tool::Flatten))
 	{
 		// Consider clicks outside the viewport as a cancellation : this avoids validating the preview value when clicking outside the viewport
 		if (!Canceled && LandscapeEdMode->UISettings->bFlattenEyeDropperModeActivated && LandscapeEdMode->UISettings->bFlattenEyeDropperModeMousingOverViewport)

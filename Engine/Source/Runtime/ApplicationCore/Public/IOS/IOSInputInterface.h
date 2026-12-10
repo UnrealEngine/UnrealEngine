@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -131,6 +132,9 @@ public:
 	 */
 	virtual void SetForceFeedbackChannelValue(int32 ControllerId, FForceFeedbackChannelType ChannelType, float Value) override;
 	virtual void SetForceFeedbackChannelValues(int32 ControllerId, const FForceFeedbackValues &values) override;
+
+	/** Returns a snapshot of the external IInputDevices registered with FIOSApplication. */
+	virtual TArray<TSharedPtr<class IInputDevice>> GetAllInputDevices() const override;
 
 	static APPLICATIONCORE_API void QueueTouchInput(const TArray<TouchInput>& InTouchEvents);
 	static APPLICATIONCORE_API void QueueGestureInput(const TArray<GestureInput>& InGestureInputs);

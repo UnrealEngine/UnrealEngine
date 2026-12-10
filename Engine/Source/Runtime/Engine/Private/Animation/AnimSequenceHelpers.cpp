@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Animation/AnimSequenceHelpers.h"
 #include "Animation/AnimData/IAnimationDataModel.h"
@@ -178,41 +179,43 @@ FTransform ExtractRootMotionFromAnimationAsset(const UAnimationAsset* Animation,
 
 	// Note: Adapted from 'UAnimSequence::ExtractRootMotion' - since anim sequence doesn't know about MirrorDataTable
 	FRootMotionMovementParams RootMotionParams;
+	const float Duration = Animation->GetPlayLength();
 
-	if (DeltaTime != 0.f)
+	if (!FMath::IsFinite(StartTime) || !FMath::IsFinite(DeltaTime))
 	{
-		bool const bPlayingBackwards = (DeltaTime < 0.f);
-
-		float PreviousPosition = StartTime;
-		float CurrentPosition = StartTime;
-		float DesiredDeltaMove = DeltaTime;
-
-		do
-		{
-			// Disable looping here. Advance to desired position, or beginning / end of animation 
-			const ETypeAdvanceAnim AdvanceType = FAnimationRuntime::AdvanceTime(false, DesiredDeltaMove, CurrentPosition, Animation->GetPlayLength());
-
-			// Verify position assumptions
-			ensureMsgf(bPlayingBackwards ? (CurrentPosition <= PreviousPosition) : (CurrentPosition >= PreviousPosition), TEXT("in Animation %s(Skeleton %s) : bPlayingBackwards(%d), PreviousPosition(%0.2f), Current Position(%0.2f)"),
-				*Animation->GetName(), *GetNameSafe(Animation->GetSkeleton()), bPlayingBackwards, PreviousPosition, CurrentPosition);
-			
-			RootMotionParams.Accumulate(UE::Anim::ExtractRootMotionFromAnimationAsset(Animation, MirrorDataTable, PreviousPosition, CurrentPosition));
-
-			// If we've hit the end of the animation, and we're allowed to loop, keep going.
-			if ((AdvanceType == ETAA_Finished) && bAllowLooping)
-			{
-				const double ActualDeltaMove = (CurrentPosition - PreviousPosition);
-				DesiredDeltaMove -= ActualDeltaMove;
-
-				PreviousPosition = bPlayingBackwards ? Animation->GetPlayLength() : 0.f;
-				CurrentPosition = PreviousPosition;
-			}
-			else
-			{
-				break;
-			}
-		} while (true);
+		return RootMotionParams.GetRootMotionTransform();
 	}
+	if (Duration <= UE_SMALL_NUMBER || DeltaTime == 0.0f)
+	{
+		return RootMotionParams.GetRootMotionTransform();
+	}
+
+	const bool bPlayingBackwards = (DeltaTime < 0.f);
+	float PreviousPosition = bAllowLooping ? FMath::Wrap(StartTime, 0.f, Duration) : StartTime;
+	float CurrentPosition = PreviousPosition;
+	float DesiredDeltaMove = DeltaTime;
+	do
+	{
+		// Disable looping here. Advance to desired position, or beginning / end of animation 
+		const ETypeAdvanceAnim AdvanceType = FAnimationRuntime::AdvanceTime(false, DesiredDeltaMove, CurrentPosition, Duration);
+
+		// Verify position assumptions
+		ensureMsgf(bPlayingBackwards ? (CurrentPosition <= PreviousPosition) : (CurrentPosition >= PreviousPosition), TEXT("in Animation %s(Skeleton %s) : bPlayingBackwards(%d), PreviousPosition(%0.2f), Current Position(%0.2f)"),
+			*Animation->GetName(), *GetNameSafe(Animation->GetSkeleton()), bPlayingBackwards, PreviousPosition, CurrentPosition);
+			
+		RootMotionParams.Accumulate(UE::Anim::ExtractRootMotionFromAnimationAsset(Animation, MirrorDataTable, PreviousPosition, CurrentPosition));
+
+		// If we've hit the end of the animation, and we're allowed to loop, keep going.
+		if ((AdvanceType != ETAA_Finished) || !bAllowLooping)
+		{
+			break;
+		}
+
+		DesiredDeltaMove -= (CurrentPosition - PreviousPosition);
+		PreviousPosition = bPlayingBackwards ? Duration : 0.f;
+		CurrentPosition = PreviousPosition;
+
+	} while (DesiredDeltaMove != 0.0f);
 
 	return RootMotionParams.GetRootMotionTransform();
 }

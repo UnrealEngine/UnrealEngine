@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -17,7 +18,7 @@ enum class EAvaMarkRole : uint8
 	// Pause Point: Waits a set amount of time before resuming playback
 	Pause,
 
-	// Jump Point: Jumps to the nearest Marked Frame with the given Label, or continues playback if it doesn't exist
+	// Jump Point: Jumps to the nearest Mark with the given Label, or continues playback if it doesn't exist
 	Jump,
 
 	// Reverse Point: Reverses the Playback Direction

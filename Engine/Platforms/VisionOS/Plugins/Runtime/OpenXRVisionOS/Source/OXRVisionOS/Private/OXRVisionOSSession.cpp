@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "OXRVisionOSSession.h"
 #include "OXRVisionOSAction.h"
@@ -905,7 +906,7 @@ XrResult FOXRVisionOSSession::XrWaitFrame(
 	
 	frameState->predictedDisplayTime = EarlyPredictionTime;
 	
-	UE_LOGF(LogOXRVisionOS, VeryVerbose, "%ls FC_%i SLF_0x%x FOXRVisionOSSession::XrWaitFrame estimated XrTime predictedDisplayTime=%lld", VOSThreadString(), PipelinedFrameStateGame.FrameCounter, PipelinedFrameStateGame.SwiftFrame, frameState->predictedDisplayTime);
+	UE_LOGF(LogOXRVisionOS, VeryVerbose, "%ls FC_%i SLF_0x%" UINT64_FMT " FOXRVisionOSSession::XrWaitFrame estimated XrTime predictedDisplayTime=%lld", VOSThreadString(), PipelinedFrameStateGame.FrameCounter, (uint64)PipelinedFrameStateGame.SwiftFrame, frameState->predictedDisplayTime);
 
     LocateViewInfoIndexAdvance();
 
@@ -937,7 +938,7 @@ XrResult FOXRVisionOSSession::XrWaitFrame(
 			FScopeLock Lock(&CpLayerMutex);
 			FrameState.SwiftFrame = cp_layer_renderer_query_next_frame(VOSLayerRenderer);
 		}
-		UE_LOGF(LogOXRVisionOS, VeryVerbose, "%ls FC_%i SLF_0x%x  FOXRVisionOSSession::XrWaitFrame cp_layer_renderer_query_next_frame SwiftLayerFrame fetched", VOSThreadString(), FrameState.FrameCounter, FrameState.SwiftFrame);
+		UE_LOGF(LogOXRVisionOS, VeryVerbose, "%ls FC_%i SLF_0x%" UINT64_FMT "  FOXRVisionOSSession::XrWaitFrame cp_layer_renderer_query_next_frame SwiftLayerFrame fetched", VOSThreadString(), FrameState.FrameCounter, (uint64)FrameState.SwiftFrame);
 
 		if (FrameState.SwiftFrame) 
 		{
@@ -954,12 +955,12 @@ XrResult FOXRVisionOSSession::XrWaitFrame(
 
 			CFTimeInterval TargetRenderTimeInterval = cp_time_to_cf_time_interval(cp_frame_timing_get_presentation_time(FrameState.SwiftFrameTiming));
 
-			UE_LOGF(LogOXRVisionOS, VeryVerbose, "%ls FC_%i SLF_0x%x FOXRVisionOSSession::XrWaitFrame cp_frame_predict_timing gave xr TargetRenderTimeInterval=%f",
-				VOSThreadString(), FrameState.FrameCounter, FrameState.SwiftFrame,
+			UE_LOGF(LogOXRVisionOS, VeryVerbose, "%ls FC_%i SLF_0x%" UINT64_FMT " FOXRVisionOSSession::XrWaitFrame cp_frame_predict_timing gave xr TargetRenderTimeInterval=%f",
+				VOSThreadString(), FrameState.FrameCounter, (uint64)FrameState.SwiftFrame,
 				(double)TargetRenderTimeInterval);
 
 			// Mark the beginnng of our game thread update work.  All the stuff before rendering.
-			UE_LOGF(LogOXRVisionOS, VeryVerbose, "%ls FC_%i SLF_0x%x FOXRVisionOSSession::XrWaitFrame cp_frame_start_update", VOSThreadString(), FrameState.FrameCounter, FrameState.SwiftFrame);
+			UE_LOGF(LogOXRVisionOS, VeryVerbose, "%ls FC_%i SLF_0x%" UINT64_FMT " FOXRVisionOSSession::XrWaitFrame cp_frame_start_update", VOSThreadString(), FrameState.FrameCounter, (uint64)FrameState.SwiftFrame);
 			cp_frame_start_update(FrameState.SwiftFrame);
 
 			FrameState.PredictedDisplayTime = OXRVisionOS::APITimeToXrTime(TargetRenderTimeInterval);
@@ -968,7 +969,7 @@ XrResult FOXRVisionOSSession::XrWaitFrame(
 		}
 		else
 		{
-			UE_LOGF(LogOXRVisionOS, Log, "%ls FC_%i SLF_0x%x  FOXRVisionOSSession::XrWaitFrame cp_layer_renderer_query_next_frame got null frame, if the session is stopping this is ok.", VOSThreadString(), FrameState.FrameCounter, FrameState.SwiftFrame);
+			UE_LOGF(LogOXRVisionOS, Log, "%ls FC_%i SLF_0x%" UINT64_FMT "  FOXRVisionOSSession::XrWaitFrame cp_layer_renderer_query_next_frame got null frame, if the session is stopping this is ok.", VOSThreadString(), FrameState.FrameCounter, (uint64)FrameState.SwiftFrame);
 		}
 	});
 
@@ -984,7 +985,7 @@ void FOXRVisionOSSession::OnBeginRendering_GameThread()
 	// Currently we are going through this in UpdatePipelinedFrameState, because all cp_ calls have to happen on the render thread.  Perhaps in the future we will be able to track the game thread work.
 //    if (PipelinedFrameStateGame.SwiftFrame)
 //    {
-//		UE_LOGF(LogOXRVisionOS, VeryVerbose, "%ls FC_%i SLF_0x%x cp_frame_end_update in FOXRVisionOSSession::OnBeginRendering_GameThread", VOSThreadString(), PipelinedFrameStateGame.FrameCounter, PipelinedFrameStateGame.SwiftFrame);
+//		UE_LOGF(LogOXRVisionOS, VeryVerbose, "%ls FC_%i SLF_0x%" UINT64_FMT " cp_frame_end_update in FOXRVisionOSSession::OnBeginRendering_GameThread", VOSThreadString(), PipelinedFrameStateGame.FrameCounter, (uint64)PipelinedFrameStateGame.SwiftFrame);
 //        cp_frame_end_update(PipelinedFrameStateGame.SwiftFrame);
 //        PipelinedFrameStateGame.SwiftFrame = nullptr;
 //    }
@@ -993,7 +994,7 @@ void FOXRVisionOSSession::OnBeginRendering_GameThread()
 // FOpenXRHMD::OnBeginRendering_RenderThread
 void FOXRVisionOSSession::OnBeginRendering_RenderThread_PreDeviceLocationUpdate()
 {
-	UE_LOGF(LogOXRVisionOS, VeryVerbose, "%ls FC_%i SLF_0x%x FOXRVisionOSSession::OnBeginRendering_RenderThread_PreDeviceLocationUpdate", VOSThreadString(), PipelinedFrameStateRendering.FrameCounter, PipelinedFrameStateRendering.SwiftFrame);
+	UE_LOGF(LogOXRVisionOS, VeryVerbose, "%ls FC_%i SLF_0x%" UINT64_FMT " FOXRVisionOSSession::OnBeginRendering_RenderThread_PreDeviceLocationUpdate", VOSThreadString(), PipelinedFrameStateRendering.FrameCounter, (uint64)PipelinedFrameStateRendering.SwiftFrame);
 	
 	WaitUntil();
     StartSubmission();
@@ -1002,7 +1003,7 @@ void FOXRVisionOSSession::OnBeginRendering_RenderThread_PreDeviceLocationUpdate(
 	FRHICommandListImmediate& RHICmdList = FRHICommandListImmediate::Get();
 	RHICmdList.EnqueueLambda([this, NewRHIFrameState = PipelinedFrameStateRendering](FRHICommandListImmediate&)
 	{
-		UE_LOGF(LogOXRVisionOS, VeryVerbose, "%ls FC_%i SLF_0x%x UpdatePipelinedFrameStat R->I, but HeadTransform Cleared", VOSThreadString(), NewRHIFrameState.FrameCounter, NewRHIFrameState.SwiftFrame);
+		UE_LOGF(LogOXRVisionOS, VeryVerbose, "%ls FC_%i SLF_0x%" UINT64_FMT " UpdatePipelinedFrameStat R->I, but HeadTransform Cleared", VOSThreadString(), NewRHIFrameState.FrameCounter, (uint64)NewRHIFrameState.SwiftFrame);
 		
 		PipelinedFrameStateRHI = NewRHIFrameState;
 		PipelinedFrameStateRHI.HeadTransform = matrix_identity_float4x4; // overwrite to ensure rhi gets a new one before it uses one.
@@ -1017,7 +1018,7 @@ XrResult FOXRVisionOSSession::XrBeginFrame(
 
 	SCOPED_NAMED_EVENT_TEXT("FOXRVisionOSSession::XrBeginFrame", FColor::Turquoise);
 	
-	UE_LOGF(LogOXRVisionOS, VeryVerbose, "%ls FC_%i SLF_0x%x SD_0x%8x XrBeginFrame", VOSThreadString(), PipelinedFrameStateRHI.FrameCounter, PipelinedFrameStateRHI.SwiftFrame, PipelinedFrameStateRHI.SwiftDrawable);
+	UE_LOGF(LogOXRVisionOS, VeryVerbose, "%ls FC_%i SLF_0x%" UINT64_FMT " SD_0x%8" UINT64_FMT " XrBeginFrame", VOSThreadString(), PipelinedFrameStateRHI.FrameCounter, PipelinedFrameStateRHI.SwiftFrame, (uint64)PipelinedFrameStateRHI.SwiftDrawable);
 
 	// frameBeginInfo can be null
 	if (FrameBeginInfo != nullptr && FrameBeginInfo->type != XR_TYPE_FRAME_BEGIN_INFO)
@@ -1077,15 +1078,15 @@ void FOXRVisionOSSession::WaitUntil()
 		cp_time_t OptimalInputTime = cp_frame_timing_get_optimal_input_time(FrameState.SwiftFrameTiming);
 		CFTimeInterval TimeInterval = cp_time_to_cf_time_interval(OptimalInputTime);
 		
-		UE_LOGF(LogOXRVisionOS, VeryVerbose, "%ls FC_%i SLF_0x%x SD_0x%8x FOXRVisionOSSession::WaitUntil cp_time_wait_until started waiting until OptimalInputTime %f", VOSThreadString(), FrameState.FrameCounter, FrameState.SwiftFrame, FrameState.SwiftDrawable, TimeInterval);
+		UE_LOGF(LogOXRVisionOS, VeryVerbose, "%ls FC_%i SLF_0x%" UINT64_FMT " SD_0x%8" UINT64_FMT " FOXRVisionOSSession::WaitUntil cp_time_wait_until started waiting until OptimalInputTime %f", VOSThreadString(), FrameState.FrameCounter, (uint64)FrameState.SwiftFrame, (uint64)FrameState.SwiftDrawable, TimeInterval);
 		
 		cp_time_wait_until(OptimalInputTime);
 		
-		UE_LOGF(LogOXRVisionOS, VeryVerbose, "%ls FC_%i SLF_0x%x SD_0x%8x FOXRVisionOSSession::WaitUntil cp_time_wait_until completed", VOSThreadString(), FrameState.FrameCounter, FrameState.SwiftFrame, FrameState.SwiftDrawable);
+		UE_LOGF(LogOXRVisionOS, VeryVerbose, "%ls FC_%i SLF_0x%" UINT64_FMT " SD_0x%8" UINT64_FMT " FOXRVisionOSSession::WaitUntil cp_time_wait_until completed", VOSThreadString(), FrameState.FrameCounter, (uint64)FrameState.SwiftFrame, (uint64)FrameState.SwiftDrawable);
 	}
 	else
 	{
-		UE_LOGF(LogOXRVisionOS, Verbose, "%ls FC_%i SLF_0x%x SD_0x%8x FOXRVisionOSSession::WaitUntil doing nothing because SwiftFrame is null", VOSThreadString(), FrameState.FrameCounter, FrameState.SwiftFrame, FrameState.SwiftDrawable);
+		UE_LOGF(LogOXRVisionOS, Verbose, "%ls FC_%i SLF_0x%" UINT64_FMT " SD_0x%8" UINT64_FMT " FOXRVisionOSSession::WaitUntil doing nothing because SwiftFrame is null", VOSThreadString(), FrameState.FrameCounter, (uint64)FrameState.SwiftFrame, (uint64)FrameState.SwiftDrawable);
 	}
 }
 
@@ -1095,7 +1096,7 @@ void FOXRVisionOSSession::StartSubmission()
 	
 	if (FrameState.SwiftFrame)
 	{
-		UE_LOGF(LogOXRVisionOS, VeryVerbose, "%ls FC_%i SLF_0x%x SD_0x%8x FOXRVisionOSSession::StartSubmission cp_frame_start_submission", VOSThreadString(), FrameState.FrameCounter, FrameState.SwiftFrame, FrameState.SwiftDrawable);
+		UE_LOGF(LogOXRVisionOS, VeryVerbose, "%ls FC_%i SLF_0x%" UINT64_FMT " SD_0x%8" UINT64_FMT " FOXRVisionOSSession::StartSubmission cp_frame_start_submission", VOSThreadString(), FrameState.FrameCounter, (uint64)FrameState.SwiftFrame, (uint64)FrameState.SwiftDrawable);
 		
 		FrameState.SwiftDrawable = cp_frame_query_drawable(FrameState.SwiftFrame);	
 		
@@ -1103,13 +1104,13 @@ void FOXRVisionOSSession::StartSubmission()
 		{
 			cp_frame_start_submission(FrameState.SwiftFrame);				
 			
-			UE_LOGF(LogOXRVisionOS, VeryVerbose, "%ls FC_%i SLF_0x%x SD_0x%8x FOXRVisionOSSession::StartSubmission cp_frame_query_drawable in got the SD again.", VOSThreadString(), FrameState.FrameCounter, FrameState.SwiftFrame, FrameState.SwiftDrawable);
+			UE_LOGF(LogOXRVisionOS, VeryVerbose, "%ls FC_%i SLF_0x%" UINT64_FMT " SD_0x%8" UINT64_FMT " FOXRVisionOSSession::StartSubmission cp_frame_query_drawable in got the SD again.", VOSThreadString(), FrameState.FrameCounter, (uint64)FrameState.SwiftFrame, (uint64)FrameState.SwiftDrawable);
 			
 			FrameState.SwiftFinalFrameTiming = cp_drawable_get_frame_timing(FrameState.SwiftDrawable);
 			FrameState.SwiftFinalFrameTimeInterval = cp_time_to_cf_time_interval(cp_frame_timing_get_presentation_time(FrameState.SwiftFinalFrameTiming));
 			FrameState.DeviceAnchor = ar_device_anchor_create();
 			
-			UE_LOGF(LogOXRVisionOS, VeryVerbose, "%ls FC_%i SLF_0x%x SD_0x%8x FOXRVisionOSSession::StartSubmission cp_drawable_get_frame_timing got SwiftFinalFrameTimeInterval %f", VOSThreadString(), FrameState.FrameCounter, FrameState.SwiftFrame, FrameState.SwiftDrawable, (double)FrameState.SwiftFinalFrameTimeInterval);
+			UE_LOGF(LogOXRVisionOS, VeryVerbose, "%ls FC_%i SLF_0x%" UINT64_FMT " SD_0x%8" UINT64_FMT " FOXRVisionOSSession::StartSubmission cp_drawable_get_frame_timing got SwiftFinalFrameTimeInterval %f", VOSThreadString(), FrameState.FrameCounter, (uint64)FrameState.SwiftFrame, (uint64)FrameState.SwiftDrawable, (double)FrameState.SwiftFinalFrameTimeInterval);
 			
 			uint64_t CurrentMachTime = mach_absolute_time();
 			uint64_t PredictedPresentationMachTime = cp_frame_timing_get_presentation_time(FrameState.SwiftFinalFrameTiming).cp_mach_abs_time;
@@ -1129,7 +1130,7 @@ void FOXRVisionOSSession::StartSubmission()
 				}
 				else
 				{
-					UE_LOGF(LogOXRVisionOS, VeryVerbose, "%ls FC_%i SLF_0x%x SD_0x%8x  FOXRVisionOSSession::StartSubmission cp_drawable_set_device_anchor DeviceAnchor query failed, setting nullptr, no reprojection", VOSThreadString(), FrameState.FrameCounter, FrameState.SwiftFrame, FrameState.SwiftDrawable);
+					UE_LOGF(LogOXRVisionOS, VeryVerbose, "%ls FC_%i SLF_0x%" UINT64_FMT " SD_0x%8" UINT64_FMT "  FOXRVisionOSSession::StartSubmission cp_drawable_set_device_anchor DeviceAnchor query failed, setting nullptr, no reprojection", VOSThreadString(), FrameState.FrameCounter, (uint64)FrameState.SwiftFrame, (uint64)FrameState.SwiftDrawable);
 					
 					cp_drawable_set_device_anchor(FrameState.SwiftDrawable, nullptr);
 					// Leave FrameState.HeadTransform untouched, same as game thread. It may simply be identity.  But whatever it is we will go ahead and render with it.
@@ -1138,12 +1139,12 @@ void FOXRVisionOSSession::StartSubmission()
 		}
 		else 
 		{
-			UE_LOGF(LogOXRVisionOS, Log, "%ls FC_%i SLF_0x%x SD_0x%8x FOXRVisionOSSession::StartSubmission doing nothing because SwiftDrawable is null.  This is OK if the app is being paused or exiting.", VOSThreadString(), FrameState.FrameCounter, FrameState.SwiftFrame, FrameState.SwiftDrawable);			
+			UE_LOGF(LogOXRVisionOS, Log, "%ls FC_%i SLF_0x%" UINT64_FMT " SD_0x%8" UINT64_FMT " FOXRVisionOSSession::StartSubmission doing nothing because SwiftDrawable is null.  This is OK if the app is being paused or exiting.", VOSThreadString(), FrameState.FrameCounter, (uint64)FrameState.SwiftFrame, (uint64)FrameState.SwiftDrawable);			
 		}
 	}
 	else
 	{
-		UE_LOGF(LogOXRVisionOS, Verbose, "%ls FC_%i SLF_0x%x SD_0x%8x FOXRVisionOSSession::StartSubmission doing nothing because SwiftFrame is null", VOSThreadString(), FrameState.FrameCounter, FrameState.SwiftFrame, FrameState.SwiftDrawable);
+		UE_LOGF(LogOXRVisionOS, Verbose, "%ls FC_%i SLF_0x%" UINT64_FMT " SD_0x%8" UINT64_FMT " FOXRVisionOSSession::StartSubmission doing nothing because SwiftFrame is null", VOSThreadString(), FrameState.FrameCounter, (uint64)FrameState.SwiftFrame, (uint64)FrameState.SwiftDrawable);
 	}
 	RenderToGameFrameStateWrite(FrameState);
 }
@@ -1152,7 +1153,7 @@ void FOXRVisionOSSession::StartSubmission()
 XrResult FOXRVisionOSSession::XrEndFrame(
 	const XrFrameEndInfo* InFrameEndInfo)
 {
-	UE_LOGF(LogOXRVisionOS, VeryVerbose, "%ls FC_%i SLF_0x%x SD_0x%8x FOXRVisionOSSession::XrEndFrame", VOSThreadString(), PipelinedFrameStateRHI.FrameCounter, PipelinedFrameStateRHI.SwiftFrame, PipelinedFrameStateRHI.SwiftDrawable);
+	UE_LOGF(LogOXRVisionOS, VeryVerbose, "%ls FC_%i SLF_0x%" UINT64_FMT " SD_0x%8" UINT64_FMT " FOXRVisionOSSession::XrEndFrame", VOSThreadString(), PipelinedFrameStateRHI.FrameCounter, (uint64)PipelinedFrameStateRHI.SwiftFrame, (uint64)PipelinedFrameStateRHI.SwiftDrawable);
 
 	SCOPED_NAMED_EVENT_TEXT("FOXRVisionOSSession::XrEndFrame", FColor::Turquoise);
 
@@ -1195,7 +1196,7 @@ XrResult FOXRVisionOSSession::XrEndFrame(
 	
 	if (PipelinedFrameStateRHI.SwiftFrame == nullptr)
 	{
-		UE_LOGF(LogOXRVisionOS, Verbose, "%ls FC_%i SLF_0x%x SD_0x%8x FOXRVisionOSSession::XrEndFrame with null SwiftFrame, not submitting", VOSThreadString(), PipelinedFrameStateRHI.FrameCounter, PipelinedFrameStateRHI.SwiftFrame, PipelinedFrameStateRHI.SwiftDrawable);
+		UE_LOGF(LogOXRVisionOS, Verbose, "%ls FC_%i SLF_0x%" UINT64_FMT " SD_0x%8" UINT64_FMT " FOXRVisionOSSession::XrEndFrame with null SwiftFrame, not submitting", VOSThreadString(), PipelinedFrameStateRHI.FrameCounter, (uint64)PipelinedFrameStateRHI.SwiftFrame, (uint64)PipelinedFrameStateRHI.SwiftDrawable);
 		return XrResult::XR_SUCCESS;
 	}
 
@@ -1223,7 +1224,7 @@ XrResult FOXRVisionOSSession::XrEndFrame(
         const FOXRVisionOSSwapchain& SwapchainData0 = *(reinterpret_cast<FOXRVisionOSSwapchain*>(View0.subImage.swapchain));
         const FOXRVisionOSSwapchain::FSwapchainImage& WaitedImage = SwapchainData0.GetLastWaitedImage();
 		
-		UE_LOGF(LogOXRVisionOS, VeryVerbose, "%ls FC_%i SLF_0x%x SD_0x%8x FOXRVisionOSSession::XrEndFrame SwapchainData0.GetLastWaitedImage() metal textgure = 0x%x", VOSThreadString(), PipelinedFrameStateRHI.FrameCounter, PipelinedFrameStateRHI.SwiftFrame, PipelinedFrameStateRHI.SwiftDrawable, WaitedImage.Image.GetReference()->GetNativeResource());
+		UE_LOGF(LogOXRVisionOS, VeryVerbose, "%ls FC_%i SLF_0x%" UINT64_FMT " SD_0x%8" UINT64_FMT " FOXRVisionOSSession::XrEndFrame SwapchainData0.GetLastWaitedImage() metal textgure = 0x%" UINT64_FMT, VOSThreadString(), PipelinedFrameStateRHI.FrameCounter, (uint64)PipelinedFrameStateRHI.SwiftFrame, (uint64)PipelinedFrameStateRHI.SwiftDrawable, (uint64)WaitedImage.Image.GetReference()->GetNativeResource());
 		
 		const XrCompositionLayerDepthInfoKHR* Depth0 = OpenXR::FindChainedStructByType<XrCompositionLayerDepthInfoKHR>(View0.next, (XrStructureType)XR_TYPE_COMPOSITION_LAYER_DEPTH_INFO_KHR);
 		const XrCompositionLayerDepthInfoKHR* Depth1 = OpenXR::FindChainedStructByType<XrCompositionLayerDepthInfoKHR>(View1.next, (XrStructureType)XR_TYPE_COMPOSITION_LAYER_DEPTH_INFO_KHR);
@@ -1277,7 +1278,7 @@ XrResult FOXRVisionOSSession::XrLocateViews(
     
 	FPipelinedFrameState& FrameState = GetPipelinedFrameStateForThread();
 	
-	//UE_LOGF(LogOXRVisionOS, VeryVerbose, "%ls FC_%i SLF_0x%x SD_0x%8x FOXRVisionOSSession::XrLocateViews", VOSThreadString(), FrameState.FrameCounter, FrameState.SwiftFrame, FrameState.SwiftDrawable);
+	//UE_LOGF(LogOXRVisionOS, VeryVerbose, "%ls FC_%i SLF_0x%" UINT64_FMT " SD_0x%8" UINT64_FMT " FOXRVisionOSSession::XrLocateViews", VOSThreadString(), FrameState.FrameCounter, (uint64)FrameState.SwiftFrame, (uint64)FrameState.SwiftDrawable);
 
 	bool bUsePreviousFrameViews = false;
 	FLocateViewInfo PreviousViewInfo;
@@ -1402,8 +1403,8 @@ void FOXRVisionOSSession::GetHMDTransform(XrTime DisplayTime, FTransform& OutTra
     
     OutTransform = OXRVisionOS::ToFTransform(FrameState.HeadTransform);
 
-//	UE_LOGF(LogOXRVisionOS, VeryVerbose, "%ls FC_%i SLF_0x%x SD_0x%8x FOXRVisionOSSession::GetHMDTransform XrHeadTransform x,y=%f,%f r=%f OutTransform x,y=%f,%f",
-//		   VOSThreadString(), FrameState.FrameCounter, FrameState.SwiftFrame, FrameState.SwiftDrawable,
+//	UE_LOGF(LogOXRVisionOS, VeryVerbose, "%ls FC_%i SLF_0x%" UINT64_FMT " SD_0x%8" UINT64_FMT " FOXRVisionOSSession::GetHMDTransform XrHeadTransform x,y=%f,%f r=%f OutTransform x,y=%f,%f",
+//		   VOSThreadString(), FrameState.FrameCounter, (uint64)FrameState.SwiftFrame, (uint64)FrameState.SwiftDrawable,
 //		   FrameState.HeadTransform.columns[3][0], FrameState.HeadTransform.columns[3][1], FrameState.HeadTransform.columns[0][0],
 //		   OutTransform.GetLocation().X, OutTransform.GetLocation().Y);
 }
@@ -1564,8 +1565,8 @@ void FOXRVisionOSSession::RenderToGameFrameStateRead(FPipelinedFrameState& InOut
 	InOutFrameState.HeadTransform = RTGFS.HeadTransform;
 	InOutFrameState.PreviousPredictionTime = RTGFS.PredictionTime;
 	
-//	UE_LOGF(LogOXRVisionOS, VeryVerbose, "%ls FC_%i SLF_0x%x SD_0x%8x  FOXRVisionOSSession::RenderToGameFrameStateRead HeadTransform01 x,y=%f,%f r=%f  PredictionTime=%f",
-//		   VOSThreadString(), InOutFrameState.FrameCounter, InOutFrameState.SwiftFrame, InOutFrameState.SwiftDrawable,
+//	UE_LOGF(LogOXRVisionOS, VeryVerbose, "%ls FC_%i SLF_0x%" UINT64_FMT " SD_0x%8" UINT64_FMT "  FOXRVisionOSSession::RenderToGameFrameStateRead HeadTransform01 x,y=%f,%f r=%f  PredictionTime=%f",
+//		   VOSThreadString(), InOutFrameState.FrameCounter, (uint64)InOutFrameState.SwiftFrame, (uint64)InOutFrameState.SwiftDrawable,
 //		   RTGFS.HeadTransform.columns[3][0], RTGFS.HeadTransform.columns[3][1], RTGFS.HeadTransform.columns[0][0], (double)RTGFS.PredictionTime);
 }
 
@@ -1576,7 +1577,7 @@ void FOXRVisionOSSession::RenderToGameFrameStateWrite(const FPipelinedFrameState
 	RTGFS.HeadTransform = FrameState.HeadTransform;
 	RTGFS.PredictionTime = FrameState.SwiftFinalFrameTimeInterval;
 	
-	//UE_LOGF(LogOXRVisionOS, VeryVerbose, "%ls FC_%i SLF_0x%x SD_0x%8x  FOXRVisionOSSession::RenderToGameFrameStateWrite HeadTransform01 x,y=%f,%f  PredictionTime=%f", VOSThreadString(), FrameState.FrameCounter, FrameState.SwiftFrame, FrameState.SwiftDrawable, RTGFS.HeadTransform.columns[3][0], RTGFS.HeadTransform.columns[3][1], (double)RTGFS.PredictionTime);
+	//UE_LOGF(LogOXRVisionOS, VeryVerbose, "%ls FC_%i SLF_0x%" UINT64_FMT " SD_0x%8" UINT64_FMT "  FOXRVisionOSSession::RenderToGameFrameStateWrite HeadTransform01 x,y=%f,%f  PredictionTime=%f", VOSThreadString(), FrameState.FrameCounter, (uint64)FrameState.SwiftFrame, (uint64)FrameState.SwiftDrawable, RTGFS.HeadTransform.columns[3][0], RTGFS.HeadTransform.columns[3][1], (double)RTGFS.PredictionTime);
 }
 
 

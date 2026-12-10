@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "PostProcess/SubpixelMorphologicalAA.h"
 
@@ -62,6 +63,7 @@ public:
 	using FPermutationDomain = TShaderPermutationDomain<FQuality>;
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
+		SHADER_PARAMETER_STRUCT_INCLUDE(FViewShaderParameters, View)
 		SHADER_PARAMETER_STRUCT(FScreenPassTextureInput, Input)
 		SHADER_PARAMETER_SAMPLER(SamplerState, PointSampler)
 		SHADER_PARAMETER(FVector4f, RTMetrics)
@@ -93,6 +95,7 @@ public:
 	using FPermutationDomain = TShaderPermutationDomain<FQuality>;
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
+		SHADER_PARAMETER_STRUCT_INCLUDE(FViewShaderParameters, View)
 		SHADER_PARAMETER_STRUCT(FScreenPassTextureInput, Input)
 		SHADER_PARAMETER(FVector4f, RTMetrics)
 		SHADER_PARAMETER_TEXTURE(Texture2D, AreaTex)
@@ -129,6 +132,7 @@ public:
 	using FPermutationDomain = TShaderPermutationDomain<FAlphaChannelDim>;
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
+		SHADER_PARAMETER_STRUCT_INCLUDE(FViewShaderParameters, View)
 		SHADER_PARAMETER_STRUCT(FScreenPassTextureInput, Input)
 		SHADER_PARAMETER(FVector4f, RTMetrics)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, BlendTex)
@@ -157,6 +161,7 @@ public:
 	SHADER_USE_PARAMETER_STRUCT(FSMAADebugVisualizationPS, FGlobalShader);
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
+		SHADER_PARAMETER_STRUCT_INCLUDE(FViewShaderParameters, View)
 		SHADER_PARAMETER_STRUCT(FScreenPassTextureInput, Input)
 		SHADER_PARAMETER(FVector4f, RTMetrics)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, EdgeTex)
@@ -200,6 +205,7 @@ void AddSMAAEdgeDetectionPass(FRDGBuilder& GraphBuilder, const FSceneView& InSce
 		ERenderTargetLoadAction::EClear,
 		FExclusiveDepthStencil::DepthWrite_StencilWrite);
 	PassParameters->RenderTargets.MultiViewCount = View.GetMultiViewCount();
+	PassParameters->View = View.GetShaderParameters();
 	PassParameters->Input = GetScreenPassTextureInput(SceneColorTexture, PointClampSampler);
 	PassParameters->RTMetrics = RTMetrics;
 	PassParameters->PointSampler = PointClampSampler;
@@ -249,6 +255,7 @@ void AddSMAABlendingWeightCalculationPass(FRDGBuilder& GraphBuilder, const FScen
 		ERenderTargetLoadAction::ELoad,
 		FExclusiveDepthStencil::DepthWrite_StencilRead);
 	PassParameters->RenderTargets.MultiViewCount = View.GetMultiViewCount();
+	PassParameters->View = View.GetShaderParameters();
 	PassParameters->Input = GetScreenPassTextureInput(FScreenPassTexture(EdgeTexture), BilinearClampSampler);
 	PassParameters->RTMetrics = RTMetrics;
 	PassParameters->PointSampler = TStaticSamplerState<SF_Point, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI();
@@ -301,6 +308,7 @@ FScreenPassTexture AddSMAANeighborhoodBlendingPass(FRDGBuilder& GraphBuilder, co
 	FSMAANeighborhoodBlendingPS::FParameters* PassParameters = GraphBuilder.AllocParameters<FSMAANeighborhoodBlendingPS::FParameters>();
 	PassParameters->RenderTargets[0] = Output.GetRenderTargetBinding();
 	PassParameters->RenderTargets.MultiViewCount = View.GetMultiViewCount();
+	PassParameters->View = View.GetShaderParameters();
 	PassParameters->Input = GetScreenPassTextureInput(InputSceneTexture, BilinearClampSampler);
 	PassParameters->RTMetrics = RTMetrics;
 	PassParameters->BlendTex = InputBlendTex;
@@ -339,6 +347,7 @@ FScreenPassTexture AddSMAADebugVisualizationPass(FRDGBuilder& GraphBuilder, cons
 	FSMAADebugVisualizationPS::FParameters* PassParameters = GraphBuilder.AllocParameters<FSMAADebugVisualizationPS::FParameters>();
 	PassParameters->RenderTargets[0] = Output.GetRenderTargetBinding();
 	PassParameters->RenderTargets.MultiViewCount = View.GetMultiViewCount();
+	PassParameters->View = View.GetShaderParameters();
 	PassParameters->Input = GetScreenPassTextureInput(InputSceneTexture, BilinearClampSampler);
 	PassParameters->RTMetrics = RTMetrics;
 	PassParameters->EdgeTex = InputEdgeTex;

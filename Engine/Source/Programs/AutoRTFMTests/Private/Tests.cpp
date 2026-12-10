@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "AutoRTFM.h"
 #include "AutoRTFM/Testing.h"
@@ -9,6 +10,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <limits>
 #include <stdio.h>
 #include <thread>
 #include <vector>
@@ -297,7 +299,7 @@ TEST_CASE("stm.memset")
 TEST_CASE("libc.isnan(float)")
 {
 	float X = 0.0f;
-	float Y = NAN;
+	float Y = std::numeric_limits<float>::quiet_NaN();
 	bool bXIsNaN = true;
 	bool bYIsNaN = false;
 	auto Transaction = AutoRTFM::Transact([&]()
@@ -313,7 +315,7 @@ TEST_CASE("libc.isnan(float)")
 TEST_CASE("libc.isnan(double)")
 {
 	double X = 0.0;
-	double Y = NAN;
+	double Y = std::numeric_limits<double>::quiet_NaN();
 	bool bXIsNaN = true;
 	bool bYIsNaN = false;
 	auto Transaction = AutoRTFM::Transact([&]()

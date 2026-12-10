@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "SNavigationToolMarkerVisibility.h"
 #include "Columns/NavigationToolMarkerVisibilityColumn.h"
@@ -134,7 +135,7 @@ FReply SNavigationToolMarkerVisibility::HandleClick()
 	}
 
 	// Open an undo transaction
-	UndoTransaction = MakeUnique<FScopedTransaction>(LOCTEXT("SetNavigationToolMarkerVisibility", "Set Marker Visibility"));
+	UndoTransaction = MakeUnique<FScopedTransaction>(LOCTEXT("SetNavigationToolMarkerVisibility", "Set Mark or Mark Range Visibility"));
 
 	const bool bNewVisible = (GetMarkerVisibility() != EItemMarkerVisibility::Visible);
 

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "UAFGraphAssetPreview.h"
 
@@ -51,7 +52,7 @@ bool SUAFGraphAssetPreview::OnSameTypeAssetSelected(const FAssetData& InAssetDat
 		&& UAFSceneDescription->SkeletalMesh )
 	{
 		const UUAFSystem* Module = UAFComponent->GetSystemReference().GetSystem();
-		check(UAFComponent->SetVariable<TObjectPtr<UObject>>(FAnimNextVariableReference::FromName("Graph", Module), Graph));
+		check(UAFComponent->SetVariable<TObjectPtr<UObject>>(FUAFInputVariableReference::FromName("Graph", Module), Graph));
 		bAssetValidForPreview = true;
 	}
 

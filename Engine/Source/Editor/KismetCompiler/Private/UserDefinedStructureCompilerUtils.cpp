@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "UserDefinedStructureCompilerUtils.h"
 
@@ -196,7 +197,7 @@ struct FUserDefinedStructureCompilerInner
 			Struct->CollectBytecodeAndPropertyReferencedObjects();
 		}
 
-		for (UBlueprint* Blueprint : TObjectRange<UBlueprint>(RF_ClassDefaultObject, /** bIncludeDerivedClasses */ true, /** InternalExcludeFlags */ EInternalObjectFlags::Garbage))
+		for (UBlueprint* Blueprint : TObjectRange<UBlueprint>(RF_ClassDefaultObject, /** InternalExcludeFlags */ EInternalObjectFlags::Garbage))
 		{
 			if (Blueprint && !BlueprintsToRecompile.Contains(Blueprint))
 			{

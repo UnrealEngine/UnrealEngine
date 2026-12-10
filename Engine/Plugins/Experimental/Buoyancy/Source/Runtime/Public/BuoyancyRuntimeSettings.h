@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -60,7 +61,7 @@ public:
 
 	/** Callback data for water surface contacts will be generated according to these flags */
 	UPROPERTY(EditAnywhere, Config, Category = Callbacks, Meta = (Bitmask, BitmaskEnum = "/Script/Buoyancy.EBuoyancyEventFlags"))
-	uint8 SurfaceTouchCallbackFlags = EBuoyancyEventFlags::Begin | EBuoyancyEventFlags::End;
+	uint8 SurfaceTouchCallbackFlags = static_cast<uint8>(EBuoyancyEventFlags::Begin | EBuoyancyEventFlags::End);
 
 	/** Minimum velocity of an object relative to a water required in order to trigger
 	    a submersion callback. If this is zero, then the callback will be triggered
@@ -83,6 +84,12 @@ public:
 		provide performance benefits. */
 	UPROPERTY(EditAnywhere, Config, Category = Splines, Meta = (ClampMin = 1))
 	uint32 SplineKeyCacheLimit = 256;
+
+	/** Some oceans have degenerate splines and we need to consider all interactions.Note
+		setting this false will cause incorrect buoyancy interactions with some oceans, especially
+		when using waves */
+	UPROPERTY(EditAnywhere, Config, Category = Splines)
+	bool bCullInteractionsByOceanSpline = true;
 
 	UE_API virtual void PostInitProperties() override;
 

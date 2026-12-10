@@ -1,14 +1,13 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
 #include "Containers/ContainersFwd.h"
-#include "PlayerContext.h"
-#include "VideoCapturer.h"
 #include "Engine/Texture2D.h"
-#include "ThreadSafeMap.h"
+#include "PixelCaptureCapturerRHIToBGRACPU.h"
 #include "Templates/SharedPointer.h"
-#include "IPixelStreaming2InputHandler.h"
+#include "VideoCapturer.h"
 
 namespace UE::PixelStreaming2
 {
@@ -27,8 +26,8 @@ namespace UE::PixelStreaming2
 	class FFreezeFrame : public TSharedFromThis<FFreezeFrame>
 	{
 	public:
-		static TSharedPtr<FFreezeFrame> Create(TWeakPtr<TThreadSafeMap<FString, TSharedPtr<FPlayerContext>>> InPlayers, TWeakPtr<FVideoCapturer> InVideoCapturer, TWeakPtr<IPixelStreaming2InputHandler> InInputHandler);
-		virtual ~FFreezeFrame();
+		static TSharedPtr<FFreezeFrame> Create(TSharedPtr<FVideoCapturer> InVideoCapturer);
+		virtual ~FFreezeFrame() = default;
 
 		/**
 		 * @brief Start the freeze frame process, either mode 1 or 2 depending on if a texture is passed.
@@ -36,31 +35,32 @@ namespace UE::PixelStreaming2
 		 */
 		void StartFreeze(UTexture2D* Texture);
 		void StopFreeze();
-		void SendCachedFreezeFrameTo(FString PlayerId) const;
+		bool HasCachedFreezeFrame() const;
+		TArray64<uint8> GetCachedFreezeFrame() const;
+
+		DECLARE_TS_MULTICAST_DELEGATE_OneParam(FOnFreezeFrameReady, const TArray64<uint8>& /* JpegData */);
+		FOnFreezeFrameReady OnFreezeFrameReady;
 
 	protected:
-		FFreezeFrame(TWeakPtr<TThreadSafeMap<FString, TSharedPtr<FPlayerContext>>> WeakPlayers, TWeakPtr<FVideoCapturer> VideoCapturer, TWeakPtr<IPixelStreaming2InputHandler> InputHandler);
+		FFreezeFrame() = default;
 
 	private:
 		void SendFreezeFrame(TArray<FColor> RawData, const FIntRect& Rect);
-		void SetupFreezeFrameCapture();
-		void RemoveFreezeFrameBinding();
-		void FreezeFrameCapture();
+
+		void OnFramePushed(const IPixelCaptureInputFrame& InputFrame);
+		void CaptureFrame(const IPixelCaptureInputFrame& InputFrame);
+		void OnCaptureComplete();
 
 	private:
-		TWeakPtr<TThreadSafeMap<FString, TSharedPtr<FPlayerContext>>> WeakPlayers;
-
-		// Video input used to capture the frame if mode 2 is used.
-		TWeakPtr<FVideoCapturer> VideoCapturer;
-
-		// Used to respond to freeze frame messaged being sent by the browser
-		TWeakPtr<IPixelStreaming2InputHandler> InputHandler;
-
 		// When we send a freeze frame we retain the data so we send freeze frame to new peers if they join during a freeze frame.
 		TArray64<uint8> CachedJpegBytes;
 
-		// Delegate handle for when we bind to the OnFrameCaptured delegate of the video input - we unbind from this once the freeze frame is captured
-		TOptional<FDelegateHandle> OnFrameCapturedForFreezeFrameHandle;
+		int32 LastFrameHeight = -1;
+		int32 LastFrameWidth = -1;
+
+		TSharedPtr<FPixelCaptureCapturerRHIToBGRACPU> FrameCapturer;
+
+		std::atomic<bool> bCaptureNextFrame{ false };
 	};
 
 } // namespace UE::PixelStreaming2

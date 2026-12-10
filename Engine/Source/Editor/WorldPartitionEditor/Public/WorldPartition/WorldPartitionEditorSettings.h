@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -23,41 +24,66 @@ public:
 	static UE_API FName GetEnableLoadingInEditorPropertyName();
 	static UE_API FName GetEnableAdvancedHLODSettingsPropertyName();
 
+	UFUNCTION(meta = (PythonCallable), Category = "World Partition")
 	UE_API TSubclassOf<UWorldPartitionConvertCommandlet> GetCommandletClass() const;
+	UFUNCTION(meta = (PythonCallable), Category = "World Partition")
 	UE_API void SetCommandletClass(const TSubclassOf<UWorldPartitionConvertCommandlet>& InCommandletClass);
 
+	UFUNCTION(meta = (PythonCallable), Category = "World Partition")
 	UE_API int32 GetInstancedFoliageGridSize() const;
+	UFUNCTION(meta = (PythonCallable), Category = "World Partition")
 	UE_API void SetInstancedFoliageGridSize(int32 InInstancedFoliageGridSize);
 
+	UFUNCTION(meta = (PythonCallable), Category = "World Partition")
 	UE_API int32 GetMinimapLowQualityWorldUnitsPerPixelThreshold() const;
+	UFUNCTION(meta = (PythonCallable), Category = "World Partition")
 	UE_API void SetMinimapLowQualityWorldUnitsPerPixelThreshold(int32 InMinimapLowQualityWorldUnitsPerPixelThreshold);
 
+	UFUNCTION(meta = (PythonCallable), Category = "World Partition")
 	UE_API bool GetEnableLoadingInEditor() const;
+	UFUNCTION(meta = (PythonCallable), Category = "World Partition")
 	UE_API void SetEnableLoadingInEditor(bool bInEnableLoadingInEditor);
+	/** Changes the setting for this session without saving it, for integrations that override the user's choice, such as UEFN */
+	UE_API void SetEnableLoadingInEditorWithoutSaving(bool bInEnableLoadingInEditor);
 
+	UFUNCTION(meta = (PythonCallable), Category = "World Partition")
 	UE_API bool GetEnableStreamingGenerationLogOnPIE() const;
+	UFUNCTION(meta = (PythonCallable), Category = "World Partition")
 	UE_API void SetEnableStreamingGenerationLogOnPIE(bool bInEnableStreamingGenerationLogOnPIE);
 
+	UFUNCTION(meta = (PythonCallable, ScriptName = "GetShowHlodsInEditor"), Category = "World Partition")
 	UE_API bool GetShowHLODsInEditor() const;
+	UFUNCTION(meta = (PythonCallable, ScriptName = "SetShowHlodsInEditor"), Category = "World Partition")
 	UE_API void SetShowHLODsInEditor(bool bInShowHLODsInEditor);
 
+	UFUNCTION(meta = (PythonCallable, ScriptName = "GetShowHlodsOverLoadedRegions"), Category = "World Partition")
 	UE_API bool GetShowHLODsOverLoadedRegions() const;
+	UFUNCTION(meta = (PythonCallable, ScriptName = "SetShowHlodsOverLoadedRegions"), Category = "World Partition")
 	UE_API void SetShowHLODsOverLoadedRegions(bool bInShowHLODsOverLoadedRegions);
 
+	UFUNCTION(meta = (PythonCallable), Category = "World Partition")
 	UE_API bool GetEnableAdvancedHLODSettings() const;
+	UFUNCTION(meta = (PythonCallable), Category = "World Partition")
 	UE_API void SetEnableAdvancedHLODSettings(bool bInEnableAdvancedHLODSettings);
+	/** Changes the setting for this session without saving it, for integrations that override the user's choice, such as UEFN */
+	UE_API void SetEnableAdvancedHLODSettingsWithoutSaving(bool bInEnableAdvancedHLODSettings);
 
+	UFUNCTION(meta = (PythonCallable), Category = "World Partition")
 	UE_API double GetHLODMinDrawDistance() const;
-	UE_API void SetHLODMinDrawDistance(double bInHLODMinDrawDistance);
+	UFUNCTION(meta = (PythonCallable), Category = "World Partition")
+	UE_API void SetHLODMinDrawDistance(double InHLODMinDrawDistance);
 
+	UFUNCTION(meta = (PythonCallable), Category = "World Partition")
 	UE_API double GetHLODMaxDrawDistance() const;
-	UE_API void SetHLODMaxDrawDistance(double bInHLODMaxDrawDistance);
+	UFUNCTION(meta = (PythonCallable), Category = "World Partition")
+	UE_API void SetHLODMaxDrawDistance(double InHLODMaxDrawDistance);
 
+	// Not exposed to scripts: integrations such as UEFN lock these down through IWorldPartitionEditorModule
 	UE_API bool GetDisableBugIt() const;
-	UE_API void SetDisableBugIt(bool bInEnableBugIt);
+	UE_API void SetDisableBugIt(bool bInDisableBugIt);
 
 	UE_API bool GetDisablePIE() const;
-	UE_API void SetDisablePIE(bool bInEnablePIE);
+	UE_API void SetDisablePIE(bool bInDisablePIE);
 
 	UE_API bool GetAdvancedMode() const;
 	UE_API void SetAdvancedMode(bool bInAdvancedMode);
@@ -115,7 +141,7 @@ public:
 protected:
 	FOnWorldPartitionEditorSettingsChanged SettingsChangedDelegate;
 
-	UE_API void TriggerPropertyChangeEvent(FName PropertyName);
+	UE_API void TriggerPropertyChangeEvent(FName PropertyName, bool bSaveConfig = true);
 	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 
 };

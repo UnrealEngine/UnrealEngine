@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -36,10 +37,10 @@ struct FWalkOnlyHierarchyMetadata final : public FEditorDataStorageColumn
 {
 	GENERATED_BODY()
 
-	UPROPERTY(meta = (Searchable, Sortable))
+	UPROPERTY(meta = (Sortable))
 	int32 Depth = 0;
 
-	UPROPERTY(meta = (Searchable))
+	UPROPERTY()
 	FTedsRowHandle Root;
 };
 
@@ -49,10 +50,10 @@ struct FIntervalEncodedHierarchyMetadata final : public FEditorDataStorageColumn
 {
 	GENERATED_BODY()
 
-	UPROPERTY(meta = (Searchable, Sortable))
+	UPROPERTY(meta = (Sortable))
 	int32 Depth = 0;
 
-	UPROPERTY(meta = (Searchable))
+	UPROPERTY()
 	uint32 IntervalVersion = 0;
 
 	UPROPERTY(meta = (Sortable))
@@ -61,6 +62,6 @@ struct FIntervalEncodedHierarchyMetadata final : public FEditorDataStorageColumn
 	UPROPERTY(meta = (Sortable))
 	int64 IntervalRight = 0;
 
-	UPROPERTY(meta = (Searchable))
+	UPROPERTY()
 	FTedsRowHandle Root;
 };

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "OutlinerAssetItem.h"
 
@@ -30,6 +31,7 @@
 #include "Widgets/Text/STextBlock.h"
 #include "Widgets/Views/STableRow.h"
 #include "Widgets/Layout/SSpacer.h"
+#include "Widgets/Layout/SWrapBox.h"
 
 #include "CommonOutlinerMode.h"
 
@@ -135,10 +137,12 @@ class SOutlinerAssetLabel : FSceneOutlinerCommonLabelData, public SCompoundWidge
 			+SHorizontalBox::Slot()
 			.VAlign(VAlign_Center)
 			.Padding(0.0f, 0.0f)
-			.AutoWidth()
+			.FillWidth(1.0f)
 			[
-				SAssignNew(ImplementedSharedVariablesHBox, SHorizontalBox)
-				.Clipping(EWidgetClipping::OnDemand)
+				SAssignNew(ImplementedSharedVariablesHBox, SWrapBox)
+				.UseAllottedSize(true)
+				.Orientation(Orient_Horizontal)
+				.InnerSlotPadding(FVector2D(0.0f, 2.0f))
 			]
 
 			+SHorizontalBox::Slot()
@@ -157,19 +161,27 @@ class SOutlinerAssetLabel : FSceneOutlinerCommonLabelData, public SCompoundWidge
 			for (const FSoftObjectPath& SharedVariablesPath : Item->SharedVariableSourcePaths)
 			{
 				const FString SharedVariablesAssetName = SharedVariablesPath.GetAssetName();
-				const FLinearColor BackgroundColor = FLinearColor::MakeRandomSeededColor(GetTypeHash(SharedVariablesAssetName)).Desaturate(0.4f);
+				const FString SharedVariablesAssetPath = SharedVariablesPath.GetAssetPathString();
+				const FLinearColor BackgroundColor = [&SharedVariablesAssetPath]() -> FLinearColor
+				{
+					FRandomStream RandomStream(GetTypeHash(SharedVariablesAssetPath));
+					const float Hue = RandomStream.GetFraction() * 360.0f;
+					// Saturation level between 0.35 - 0.8
+					const float Saturation = FMath::Lerp(0.35f, 0.8f, RandomStream.GetFraction());
+					constexpr float Value = 0.2f; 
+					return FLinearColor(Hue, Saturation, Value).HSVToLinearRGB();
+				}();
 
 				const FButtonStyle& CloseButtonStyle = FUAFStyle::Get().GetWidgetStyle<FButtonStyle>("VariablesOutliner.SharedVariablesPill.CloseButton");
 				TSharedPtr<SBorder> SharedVariablesBorderWidget;
 				ImplementedSharedVariablesHBox->AddSlot()
 				.VAlign(VAlign_Center)
 				.Padding(2.f, 0.f)
-				.AutoWidth()
 				[
 					SAssignNew(SharedVariablesBorderWidget, SBorder)
 					.BorderImage(FUAFStyle::Get().GetBrush("VariablesOutliner.SharedVariablesPill.Border"))
 					.BorderBackgroundColor(BackgroundColor)
-					.ToolTipText( FText::FromString(SharedVariablesAssetName))
+					.ToolTipText(FText::FromString(SharedVariablesAssetPath))
 					.VAlign(VAlign_Center)
 					.Padding(FMargin(6.0f, 1.0f, 4.0f, 1.0f))
 					[
@@ -390,7 +402,7 @@ class SOutlinerAssetLabel : FSceneOutlinerCommonLabelData, public SCompoundWidge
 
 	TWeakPtr<FOutlinerAssetItem> TreeItem;
 	TSharedPtr<SInlineEditableTextBlock> TextBlock;
-	TSharedPtr<SHorizontalBox> ImplementedSharedVariablesHBox;
+	TSharedPtr<SWrapBox> ImplementedSharedVariablesHBox;
 };
 
 FOutlinerAssetItem::FOutlinerAssetItem(FSceneOutlinerTreeItemType InType, const FItemData& InItemData)

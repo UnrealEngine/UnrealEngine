@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Linux/LinuxApplication.h"
 #include "Null/NullApplication.h"
@@ -142,7 +143,6 @@ FLinuxApplication::FLinuxApplication()
 	,	LastTitleBarClickTimestampNS(0ULL)
 	,	LastTitleBarClickWindow(nullptr)
 	,	LastHitTestTimestampNS(0ULL)
-	,	bHasLoadedInputPlugins(false)
 	,	bInsideOwnWindow(false)
 	,	bIsDragWindowButtonPressed(false)
 	,	bActivateApp(false)
@@ -167,8 +167,6 @@ FLinuxApplication::~FLinuxApplication()
 		GConfig->GetFloat(TEXT("X11.Tweaks"), TEXT("MouseWheelScrollAcceleration"), fMouseWheelScrollAccel, GEngineIni);
 		GConfig->Flush(false, GEngineIni);
 	}
-
-	IModularFeatures::Get().OnModularFeatureRegistered().RemoveAll(this);
 }
 
 void FLinuxApplication::DestroyApplication()
@@ -195,6 +193,18 @@ void FLinuxApplication::InitializeWindow(	const TSharedRef< FGenericWindow >& In
 {
 	const TSharedRef< FLinuxWindow > Window = StaticCastSharedRef< FLinuxWindow >( InWindow );
 	const TSharedPtr< FLinuxWindow > ParentWindow = StaticCastSharedPtr< FLinuxWindow >( InParent );
+
+	// Slate can open a window that takes focus, such as a context menu, while high precision mouse input is still on.
+	// SDL ties relative mouse mode to keyboard focus. When focus moves to the new window, SDL turns relative mode off
+	// itself and warps the pointer into that window, which on Wayland can pin the pointer at the window's top-left
+	// corner. Turning relative mode off before the window is created avoids that warp.
+	if (bUsingHighPrecisionMouseInput && InDefinition->FocusWhenFirstShown && bShowImmediately)
+	{
+		for (const TSharedRef<FLinuxWindow>& ExistingWindow : Windows)
+		{
+			SDL_SetWindowRelativeMouseMode(ExistingWindow->GetHWnd(), false);
+		}
+	}
 
 	Window->Initialize( this, InDefinition, ParentWindow, bShowImmediately );
 	Windows.Add(Window);
@@ -247,9 +257,69 @@ void FLinuxApplication::PumpMessages( const float TimeDelta )
 	FPlatformMisc::CheckNetworkConnectionEvents();
 }
 
+TSharedPtr<FLinuxWindow> FLinuxApplication::FindDragAndDropWindow() const
+{
+	for (const TSharedRef<FLinuxWindow>& Window : Windows)
+	{
+		if (Window->IsDragAndDropWindow())
+		{
+			return Window;
+		}
+	}
+	return nullptr;
+}
+
+void FLinuxApplication::ReleaseHeldDragButtonUpIfReady()
+{
+	if (!bHoldingDragButtonUp)
+	{
+		return;
+	}
+
+	const bool bPointerSettled = bPointerEnteredDuringHeldDragButtonUp && CurrentUnderCursorWindow.IsValid() &&
+		CurrentUnderCursorWindow->GetHWnd() == SDL_GetMouseFocus();
+	if (!bPointerSettled && FPlatformTime::Seconds() < HeldDragButtonUpDeadline)
+	{
+		return;
+	}
+
+	// Clear this first because the drop can open a modal window whose message loop pumps events inside this call.
+	bHoldingDragButtonUp = false;
+
+	const FVector2D DropPosition = bPointerEnteredDuringHeldDragButtonUp ? Cursor->GetPosition() : HeldDragButtonUpPosition;
+	MessageHandler->OnMouseUp(EMouseButtons::Left, DropPosition);
+
+	TArray<FHeldInputEvent> HeldEvents = MoveTemp(EventsHeldBehindDragButtonUp);
+	EventsHeldBehindDragButtonUp.Reset();
+	for (FHeldInputEvent& HeldEvent : HeldEvents)
+	{
+		if (HeldEvent.Event.type == SDL_EVENT_TEXT_INPUT)
+		{
+			HeldEvent.Event.text.text = reinterpret_cast<const char*>(*HeldEvent.Text);
+		}
+		ProcessDeferredMessage(HeldEvent.Event);
+	}
+}
+
 bool FLinuxApplication::IsCursorDirectlyOverSlateWindow() const
 {
 	return bInsideOwnWindow;
+}
+
+bool FLinuxApplication::IsInteractiveTooltipActive() const
+{
+	for (const TSharedRef< FLinuxWindow >& Window : Windows)
+	{
+		// Slate hides tooltip windows and reuses them later instead of destroying them, and it can leave a
+		// hidden one marked interactive (for example, when another widget displays the tooltip itself, so
+		// the window is never shown). A hidden window cannot be what the user is reaching for, so it must
+		// not hold off deactivation.
+		if (Window->IsInteractiveTooltip() && Window->IsVisible())
+		{
+			return true;
+		}
+	}
+	return false;
 }
 
 bool FLinuxApplication::RequiresPerWindowTooltips() const
@@ -262,11 +332,25 @@ bool FLinuxApplication::RequiresPerWindowTooltips() const
 
 TSharedPtr<FGenericWindow> FLinuxApplication::GetWindowUnderCursor()
 {
-	// If we are drag and dropping the current window under the cursor will always be the DnD window
-	// fallback to the SlateApplication finding the top most in DnD situations
-	if (CurrentUnderCursorWindow.IsValid() && CurrentUnderCursorWindow->IsDragAndDropWindow())
+	const TSharedPtr<FLinuxWindow> DragAndDropWindow = FindDragAndDropWindow();
+	if (DragAndDropWindow.IsValid())
 	{
-		return nullptr;
+		// On X11 the pointer grab stops the crossing events that keep CurrentUnderCursorWindow current during a drag,
+		// but the cursor position stays correct, so let Slate find the window from the position.
+		if (!FLinuxPlatformApplicationMisc::IsUsingWayland())
+		{
+			return nullptr;
+		}
+
+		// On Wayland the cursor position cannot identify a window. If the pointer is over none of our windows, return
+		// the drag and drop window rather than null: it does not take input, so Slate finds nothing under the cursor,
+		// whereas null would make Slate fall back to the window positions it has stored, which are wrong on Wayland.
+		// Otherwise fall through and return the window the pointer last entered, even when the cursor has moved
+		// outside it.
+		if (!CurrentUnderCursorWindow.IsValid())
+		{
+			return DragAndDropWindow;
+		}
 	}
 
 	return CurrentUnderCursorWindow;
@@ -337,6 +421,24 @@ static inline uint32 CharCodeFromSDLKeySym(const SDL_Keycode KeySym)
 
 void FLinuxApplication::ProcessDeferredMessage( SDL_Event Event )
 {
+	// While a drag's release is held, queue key, text, button and wheel events so they reach Slate after the release,
+	// in the order they arrived. Sent now, they would arrive before the drop: Escape would cancel a drag the user has
+	// already dropped, and a click would start before the drag has ended. Mouse motion and window events are not
+	// queued, because they carry the pointer updates the held release is waiting for.
+	if (bHoldingDragButtonUp &&
+		(Event.type == SDL_EVENT_KEY_DOWN || Event.type == SDL_EVENT_KEY_UP || Event.type == SDL_EVENT_TEXT_INPUT ||
+		Event.type == SDL_EVENT_MOUSE_BUTTON_DOWN || Event.type == SDL_EVENT_MOUSE_BUTTON_UP ||
+		Event.type == SDL_EVENT_MOUSE_WHEEL))
+	{
+		FHeldInputEvent& HeldEvent = EventsHeldBehindDragButtonUp.AddDefaulted_GetRef();
+		HeldEvent.Event = Event;
+		if (Event.type == SDL_EVENT_TEXT_INPUT)
+		{
+			HeldEvent.Text = FUtf8String(reinterpret_cast<const UTF8CHAR*>(Event.text.text));
+		}
+		return;
+	}
+
 	// This function can be reentered when entering a modal tick loop.
 	// We need to make a copy of the events that need to be processed or we may end up processing the same messages twice
 	SDL_HWindow NativeWindow = NULL;
@@ -410,9 +512,12 @@ void FLinuxApplication::ProcessDeferredMessage( SDL_Event Event )
 				FWindowProperties Props;
 				GetWindowPropertiesInEventLoop(NativeWindow, Props);
 
-				// When bUsingHighPrecisionMouseInput=1, changing the position cache causes the cursor (inside top/left/right etc. ViewPort)
-				// to not move correct with the selection tool. The next part should be only run when not in Editor mode.
-				if(!GIsEditor)
+				// Cache the position this event reports, so that Slate reads where this move happened rather than where the
+				// pointer is by the time the event is processed. The two differ when events queue up behind a slow frame,
+				// and a drag detected at the later position can start outside the window it began in. In the editor, the
+				// cache is left alone while high precision mouse input is on: moving it there breaks the viewport
+				// selection tool.
+				if (!GIsEditor || !bUsingHighPrecisionMouseInput)
 				{
 					int32 BorderSizeX, BorderSizeY;
 					CurrentEventWindow->GetNativeBordersSize(BorderSizeX, BorderSizeY);
@@ -461,6 +566,9 @@ void FLinuxApplication::ProcessDeferredMessage( SDL_Event Event )
 			{
 				MessageHandler->OnMouseMove();
 			}
+
+			// Deliver a held release at the first move after the pointer settles, before later moves shift the drop.
+			ReleaseHeldDragButtonUpIfReady();
 		}
 		break;
 	case SDL_EVENT_MOUSE_BUTTON_DOWN:
@@ -493,6 +601,29 @@ void FLinuxApplication::ProcessDeferredMessage( SDL_Event Event )
 			
 			if (buttonEvent.type == SDL_EVENT_MOUSE_BUTTON_UP)
 			{
+				// On Wayland, hold back the left button release that ends a drag instead of sending it to Slate now.
+				// While the button is down the pointer stays with the window the drag started in, so the compositor
+				// only reports the window the pointer is really over after the release, with a leave and an enter a
+				// few milliseconds later. Slate picks the drop target from that window, so the release waits for it
+				// (see ReleaseHeldDragButtonUpIfReady).
+				if (buttonEvent.button == SDL_BUTTON_LEFT &&
+					FLinuxPlatformApplicationMisc::IsUsingWayland() &&
+					FindDragAndDropWindow().IsValid())
+				{
+					// In testing the enter came within a few milliseconds of the release. When no enter is coming
+					// (released inside the window the drag started in, or over a window that is not ours), the hold
+					// ends at the timeout.
+					constexpr double HeldDragButtonUpTimeoutSeconds = 0.05;
+					bHoldingDragButtonUp = true;
+					bPointerEnteredDuringHeldDragButtonUp = false;
+					HeldDragButtonUpPosition = Cursor->GetPosition();
+					HeldDragButtonUpDeadline = FPlatformTime::Seconds() + HeldDragButtonUpTimeoutSeconds;
+
+					// The button is already up, so window deactivation must not wait for its release.
+					bIsDragWindowButtonPressed = false;
+					break;
+				}
+
 				MessageHandler->OnMouseUp(button);
 				
 				if (buttonEvent.button == SDL_BUTTON_LEFT)
@@ -955,18 +1086,20 @@ void FLinuxApplication::ProcessDeferredMessage( SDL_Event Event )
 			{
 				MessageHandler->OnCursorSet();
 
-				// Tooltip windows also receive enter/leave events as they map/raise, but they're
-				// decoration -- they should never be considered the window "under" the cursor for
-				// hit-testing.
-				if (!CurrentEventWindow->IsTooltipWindow())
+				// Tooltip windows also receive enter/leave events as they map/raise, but they are
+				// decoration, never the window under the cursor for hit-testing. Exception: an
+				// interactive tooltip must be mouse-clickable, so it counts as the under-cursor window.
+				const bool bIsPassiveTooltip = CurrentEventWindow->IsTooltipWindow() && !CurrentEventWindow->IsInteractiveTooltip();
+				if (!bIsPassiveTooltip)
 				{
 					CurrentUnderCursorWindow = CurrentEventWindow;
 					bInsideOwnWindow = true;
+					bPointerEnteredDuringHeldDragButtonUp |= bHoldingDragButtonUp;
 				}
 
 				UE_LOGF(LogLinuxWindow, Verbose, "Entered one of application windows. Cursor under Window: '%d'%hs",
 					CurrentEventWindow->GetID(),
-					CurrentEventWindow->IsTooltipWindow() ? " (tooltip -- cache not updated)" : "");
+					bIsPassiveTooltip ? " (tooltip -- cache not updated)" : "");
 			}
 		}
 		break;
@@ -980,10 +1113,11 @@ void FLinuxApplication::ProcessDeferredMessage( SDL_Event Event )
 					UpdateMouseCaptureWindow((SDL_HWindow)GetCapture());
 				}
 
-				// Mirror of the MOUSE_ENTER filter: ignore leaves on tooltip windows -- if we never
-				// pointed the cache at the tooltip, we don't need to clear it when the tooltip
-				// unmaps.
-				if (CurrentEventWindow->IsTooltipWindow())
+				// Mirror of the MOUSE_ENTER filter: a passive tooltip never becomes CurrentUnderCursorWindow, so its
+				// leave must not clear it. Interactive tooltips do, so they fall through to normal handling. A tooltip
+				// that became CurrentUnderCursorWindow while it was interactive may have been made passive since (Slate
+				// does so just before hiding it), so its leave must still clear it.
+				if (CurrentEventWindow->IsTooltipWindow() && !CurrentEventWindow->IsInteractiveTooltip() && CurrentUnderCursorWindow != CurrentEventWindow)
 				{
 					UE_LOGF(LogLinuxWindow, Verbose, "Left tooltip Window '%d'. Cache not touched.", CurrentEventWindow->GetID());
 					break;
@@ -993,7 +1127,7 @@ void FLinuxApplication::ProcessDeferredMessage( SDL_Event Event )
 				if (SDLFocusWindow != nullptr)
 				{
 					TSharedPtr<FLinuxWindow> FocusedLinuxWindow = FindWindowBySDLWindow(SDLFocusWindow);
-					if (FocusedLinuxWindow.IsValid() && !FocusedLinuxWindow->IsTooltipWindow())
+					if (FocusedLinuxWindow.IsValid() && (!FocusedLinuxWindow->IsTooltipWindow() || FocusedLinuxWindow->IsInteractiveTooltip()))
 					{
 						CurrentUnderCursorWindow = FocusedLinuxWindow;
 						bInsideOwnWindow = true;
@@ -1036,7 +1170,8 @@ void FLinuxApplication::ProcessDeferredMessage( SDL_Event Event )
 
 			// The user clicked into the hit test area (Titlebar for example). Is the whole Application active?
 			// If not, first activate (ignore tooltips).
-			if (!bActivateApp && !CurrentEventWindow->IsTooltipWindow())
+			const bool bReactivatingApp = !bActivateApp && !CurrentEventWindow->IsTooltipWindow();
+			if (bReactivatingApp)
 			{
 				ActivateApplication();
 			}
@@ -1075,7 +1210,16 @@ void FLinuxApplication::ProcessDeferredMessage( SDL_Event Event )
 			// The event doesn't pass mouse coordinates, it always passes 0,0 so we are going to get them from the system
 			SDL_GetGlobalMouseState(&MouseX, &MouseY);
 
-			if (LastTitleBarClickTimestampNS > 0 && LastTitleBarClickWindow.IsValid() &&
+			if (bReactivatingApp)
+			{
+				// The click that re-activates the app is consumed, not counted as a title-bar click:
+				// clear the recorded click so it can't pair with the trailing duplicate HIT_TEST
+				// (delivered after the activate/focus latency, past the 50ms dedup) into a false
+				// double-click. Like Windows/Mac, the activating click only raises the window.
+				LastTitleBarClickTimestampNS = 0;
+				LastTitleBarClickWindow = nullptr;
+			}
+			else if (LastTitleBarClickTimestampNS > 0 && LastTitleBarClickWindow.IsValid() &&
 				LastTitleBarClickWindow == CurrentEventWindow &&
 				((EventTimeNS - LastTitleBarClickTimestampNS) <= (GetSDLDoubleClickTime() * 1000000ULL)) &&
 				(FMath::Abs(MouseX - LastTitleBarClickX) <= (float)GetSDLDoubleClickRadius()) &&
@@ -1320,11 +1464,22 @@ void FLinuxApplication::CheckIfApplicatioNeedsDeactivation()
 		}
 		// If we don't use bIsDragWindowButtonPressed the draged window will be destroyed because we
 		// deactivate the whole appliacton. TODO Is that a bug? Do we have to do something?
+		// Don't deactivate while an interactive tooltip is up: reaching from a menu onto the
+		// (non-focusable) tooltip drops menu focus, which would otherwise collapse it mid-reach.
 		else if (!CurrentFocusWindow.IsValid() && !bIsDragWindowButtonPressed)
 		{
-			DeactivateApplication();
+			if (!IsInteractiveTooltipActive())
+			{
+				DeactivateApplication();
 
-			FocusOutDeactivationTime = 0.0;
+				FocusOutDeactivationTime = 0.0;
+			}
+			else
+			{
+				// An interactive tooltip is suppressing deactivation. Leave the timer armed so a
+				// later tick deactivates once the tooltip ends, instead of cancelling the timer and
+				// leaving the app stuck active.
+			}
 		}
 		else
 		{
@@ -1391,32 +1546,19 @@ void FLinuxApplication::PollGameDeviceState( const float TimeDelta )
 		ControllerIt.Value().UpdateHapticEffect();
 	}
 
-	if (!bHasLoadedInputPlugins)
-	{
-		// Create all externally-implemented input devices from loaded modules.
-		TArray<IInputDeviceModule*> PluginImplementations = IModularFeatures::Get().GetModularFeatureImplementations<IInputDeviceModule>(IInputDeviceModule::GetModularFeatureName());
-		for (auto InputPluginIt = PluginImplementations.CreateIterator(); InputPluginIt; ++InputPluginIt)
-		{
-			TSharedPtr<IInputDevice> Device = (*InputPluginIt)->CreateInputDevice(MessageHandler);
-			if (Device.IsValid())
-			{
-				UE_LOGF(LogInit, Log, "Adding external input plugin.");
-				ExternalInputDevices.Add(MoveTemp(Device));
-			}
-		}
+	RegisterInputDeviceModules();
 
-		// Modules loaded after this point are handled by this callback
-		IModularFeatures::Get().OnModularFeatureRegistered().AddRaw(this, &FLinuxApplication::OnInputDeviceModuleRegistered);
-
-		bHasLoadedInputPlugins = true;
-	}
-	
 	// Poll externally-implemented devices
-	for (auto DeviceIt = ExternalInputDevices.CreateIterator(); DeviceIt; ++DeviceIt)
+	ForEachInputDevice([TimeDelta](const TSharedPtr<IInputDevice>& Device)
 	{
-		(*DeviceIt)->Tick(TimeDelta);
-		(*DeviceIt)->SendControllerEvents();
-	}
+		Device->Tick(TimeDelta);
+		Device->SendControllerEvents();
+	});
+}
+
+TArray<TSharedPtr<IInputDevice>> FLinuxApplication::GetAllInputDevices() const
+{
+	return GetExternalInputDevices();
 }
 
 TSharedPtr< FLinuxWindow > FLinuxApplication::FindEventWindow(SDL_Event* Event, bool& bOutWindowlessEvent)
@@ -1483,6 +1625,15 @@ TSharedPtr< FLinuxWindow > FLinuxApplication::FindEventWindow(SDL_Event* Event, 
 		{
 			return Window;
 		}
+	}
+
+	// A release we cannot attribute to a window still has to reach Slate, or it keeps believing the
+	// button is down and a widget holds mouse capture forever. Do not narrow this to windowID 0, a
+	// torn-down window's id is just as unresolvable, and any button can end a drag (UE-386727).
+	// Presses still need a real window.
+	if (Event->type == SDL_EVENT_MOUSE_BUTTON_UP)
+	{
+		bOutWindowlessEvent = true;
 	}
 
 	return TSharedPtr< FLinuxWindow >(nullptr);
@@ -2002,6 +2153,9 @@ void FLinuxApplication::ClearWindowPropertiesAfterEventLoop(void)
 {
 	SavedWindowPropertiesForEventLoop.Empty();
 
+	// A held release with no move after the pointer settled (released without moving, or over none of our windows).
+	ReleaseHeldDragButtonUpIfReady();
+
 	// This is a hack for 4.22.1 to avoid changing a header. We will be calling in from here at
 	// LinuxPlatformApplicationMisc.cpp in FLinuxPlatformApplicationMisc::PumpMessages
 	//
@@ -2017,11 +2171,22 @@ void FLinuxApplication::ClearWindowPropertiesAfterEventLoop(void)
 		}
 		// If we don't use bIsDragWindowButtonPressed the draged window will be destroyed because we
 		// deactivate the whole appliacton. TODO Is that a bug? Do we have to do something?
+		// Don't deactivate while an interactive tooltip is up: reaching from a menu onto the
+		// (non-focusable) tooltip drops menu focus, which would otherwise collapse it mid-reach.
 		else if (!CurrentFocusWindow.IsValid() && !bIsDragWindowButtonPressed)
 		{
-			DeactivateApplication();
+			if (!IsInteractiveTooltipActive())
+			{
+				DeactivateApplication();
 
-			FocusOutDeactivationTime = 0.0;
+				FocusOutDeactivationTime = 0.0;
+			}
+			else
+			{
+				// An interactive tooltip is suppressing deactivation. Leave the timer armed so a
+				// later tick deactivates once the tooltip ends, instead of cancelling the timer and
+				// leaving the app stuck active.
+			}
 		}
 		else
 		{
@@ -2113,10 +2278,10 @@ void FLinuxApplication::SetForceFeedbackChannelValue(int32 ControllerId, FForceF
 	}
 
 	// send vibration to externally-implemented devices
-	for (auto DeviceIt = ExternalInputDevices.CreateIterator(); DeviceIt; ++DeviceIt)
+	ForEachInputDevice([ControllerId, ChannelType, Value](const TSharedPtr<IInputDevice>& Device)
 	{
-		(*DeviceIt)->SetChannelValue(ControllerId, ChannelType, Value);
-	}
+		Device->SetChannelValue(ControllerId, ChannelType, Value);
+	});
 }
 void FLinuxApplication::SetForceFeedbackChannelValues(int32 ControllerId, const FForceFeedbackValues &Values)
 {
@@ -2137,13 +2302,13 @@ void FLinuxApplication::SetForceFeedbackChannelValues(int32 ControllerId, const 
 	}
 
 	// send vibration to externally-implemented devices
-	for (auto DeviceIt = ExternalInputDevices.CreateIterator(); DeviceIt; ++DeviceIt)
+	ForEachInputDevice([ControllerId, &Values](const TSharedPtr<IInputDevice>& Device)
 	{
-		if ((*DeviceIt)->IsGamepadAttached())
+		if (Device->IsGamepadAttached())
 		{
-			(*DeviceIt)->SetChannelValues(ControllerId, Values);
+			Device->SetChannelValues(ControllerId, Values);
 		}
-	}
+	});
 }
 
 void FLinuxApplication::SetHapticFeedbackValues(int32 ControllerId, int32 Hand, const FHapticFeedbackValues& Values)
@@ -2152,14 +2317,14 @@ void FLinuxApplication::SetHapticFeedbackValues(int32 ControllerId, int32 Hand, 
 	{
 		return; // do not proceed if the app uses VR focus but doesn't have it
 	}
-	for (auto DeviceIt = ExternalInputDevices.CreateIterator(); DeviceIt; ++DeviceIt)
+	ForEachInputDevice([ControllerId, Hand, &Values](const TSharedPtr<IInputDevice>& Device)
 	{
-		IHapticDevice* HapticDevice = (*DeviceIt)->GetHapticDevice();
+		IHapticDevice* HapticDevice = Device->GetHapticDevice();
 		if (HapticDevice)
 		{
 			HapticDevice->SetHapticFeedbackValues(ControllerId, Hand, Values);
 		}
-	}
+	});
 }
 
 void FLinuxApplication::SDLControllerState::UpdateHapticEffect()
@@ -2251,21 +2416,6 @@ void FLinuxApplication::RemoveGameController(SDL_JoystickID Id)
 	ControllerStates.Remove(Id);
 
 	DeviceMapper.Internal_MapInputDeviceToUser(DeviceId, PlatformUserId, EInputDeviceConnectionState::Disconnected);
-}
-
-void FLinuxApplication::OnInputDeviceModuleRegistered(const FName& Type, IModularFeature* ModularFeature)
-{
-	if (Type == IInputDeviceModule::GetModularFeatureName())
-	{
-		IInputDeviceModule* Module = static_cast<IInputDeviceModule*>(ModularFeature);
-
-		TSharedPtr<IInputDevice> Device = Module->CreateInputDevice(MessageHandler);
-		if (Device.IsValid())
-		{
-			UE_LOGF(LogInit, Log, "Adding external input plugin.");
-			ExternalInputDevices.Add(MoveTemp(Device));
-		}
-	}
 }
 
 // These functions are duplicating how SDL3 works since it doesn't provide accessors to these values

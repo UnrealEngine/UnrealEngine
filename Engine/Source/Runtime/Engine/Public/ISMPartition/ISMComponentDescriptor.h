@@ -1,13 +1,16 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 #pragma once
 
 #include "CoreMinimal.h"
 #include "Engine/EngineTypes.h"
 #include "PhysicsEngine/BodyInstance.h"
 #include "Components/PrimitiveComponent.h"
+#include "Templates/SubclassOf.h"
 #include "ISMComponentDescriptor.generated.h"
 
 class UInstancedStaticMeshComponent;
+class UNavAreaBase;
 class UStaticMesh;
 enum class ERuntimeVirtualTextureMainPassType : uint8;
 enum class ERendererStencilMask : uint8;
@@ -234,6 +237,9 @@ public:
 	uint8 bForceNavigationObstacle : 1;
 
 	UPROPERTY(EditAnywhere, Category = "Component Settings")
+	uint8 bOverrideNavAreaClass : 1;
+
+	UPROPERTY(EditAnywhere, Category = "Component Settings")
 	uint8 bCanEverAffectNavigation : 1;
 
 	UPROPERTY(EditAnywhere, Category = "Component Settings")
@@ -241,6 +247,9 @@ public:
 
 	UPROPERTY(EditAnywhere, Category = "Component Settings")
 	uint8 bRasterizeAsFilledConvexVolume : 1;
+
+	UPROPERTY(EditAnywhere, Category = "Component Settings", meta = (EditCondition = "bOverrideNavAreaClass"))
+	TSubclassOf<UNavAreaBase> NavAreaClass;
 
 	UPROPERTY(EditAnywhere, Category = "Component Settings")
 	int32 WorldPositionOffsetDisableDistance;

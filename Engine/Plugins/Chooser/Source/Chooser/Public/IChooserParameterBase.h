@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -22,6 +23,7 @@ struct FChooserParameterBase
 	}
 	
 	virtual void GetDisplayName(FText& OutName) const { }
+	virtual void GetContainerName(IHasContextClass* Owner, FText& OutName) const {}
 	virtual void AddSearchNames(FStringBuilderBase& Builder) const { }
 	virtual void ReplaceString(FStringView FindString, ESearchCase::Type, bool MatchWholeWord, FStringView ReplaceString) { }
 

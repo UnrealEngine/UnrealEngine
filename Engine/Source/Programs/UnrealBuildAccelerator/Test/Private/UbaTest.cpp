@@ -1,5 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
+#include "UbaOrphanReaperPosix.h"
 #include "UbaTest.h"
 #include "UbaEnvironment.h"
 #include "UbaEvent.h"
@@ -176,7 +178,7 @@ namespace uba
 		AddExceptionHandler();
 
 		#if !PLATFORM_WINDOWS
-		SetupOrphanReaper();
+		SetupOrphanReaper(true);
 		#endif
 
 		return RunTests(argc, argv);

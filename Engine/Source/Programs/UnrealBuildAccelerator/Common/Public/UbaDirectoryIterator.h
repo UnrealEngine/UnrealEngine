@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -42,8 +43,15 @@ extern "C" NTSTATUS NtQueryDirectoryFile(HANDLE FileHandle, HANDLE Event, PIO_AP
 
 namespace uba
 {
+	// Implemented in UbaWineFileSystem.cpp. Lists the directory straight from the linux file system when running under wine. Returns false if the regular path must be used
+	bool WineFs_TraverseDir(Logger& logger, StringView dirPath, const IteratorFunc& iteratorFunc, bool errorOnNotFound, const DirectoryInfoFunc& infoFunc, bool& outResult);
+
 	inline bool TraverseDir(Logger& logger, StringView dirPath, const IteratorFunc& iteratorFunc, bool errorOnNotFound = false, const DirectoryInfoFunc& infoFunc = {})
 	{
+		bool wineFsResult;
+		if (WineFs_TraverseDir(logger, dirPath, iteratorFunc, errorOnNotFound, infoFunc, wineFsResult))
+			return wineFsResult;
+
 		StringBuffer<> str;
 		str.Append(TCV("\\??\\"));
 
@@ -83,6 +91,9 @@ namespace uba
 			if (res == STATUS_OBJECT_NAME_NOT_FOUND || res == STATUS_OBJECT_PATH_NOT_FOUND)
 				return !errorOnNotFound;
 			if (res == STATUS_NOT_A_DIRECTORY || res == STATUS_ACCESS_DENIED || res == STATUS_NO_MEDIA_IN_DEVICE || res == STATUS_FVE_LOCKED_VOLUME)
+				return false;
+			// Drive root on a redirector volume with nothing to enumerate (e.g. Wine maps Z: to '/'); deeper network paths still surface below.
+			if (res == STATUS_BAD_NETWORK_PATH && str.EndsWith(TCV(":\\")))
 				return false;
 			#if UBA_DEBUG
 			return logger.Error(L"NtCreateFile for TraverseDir on %s failed with code 0x%x", str.data, (DWORD)res);
@@ -171,13 +182,18 @@ namespace uba
 #else
 
 #include <dirent.h>
+#include <limits.h>
 
 namespace uba
 {
 	inline bool TraverseDir(Logger& logger, StringView dirPath, const IteratorFunc& iteratorFunc, bool errorOnNotFound = false, const DirectoryInfoFunc& infoFunc = {})
 	{
-		char dirPath2[1024];
+		char dirPath2[MaxPath + NAME_MAX + 2]; // Path, separator, entry name and terminator
 		u32 dirPathLen = dirPath.count;
+		if (!dirPathLen)
+			return !errorOnNotFound;
+		if (dirPathLen > MaxPath)
+			return logger.Error("TraverseDir path is longer than %u characters: %.*s", MaxPath, int(dirPathLen), dirPath.data);
 
 		memcpy(dirPath2, dirPath.data, dirPathLen);
 		dirPath2[dirPathLen] = 0;
@@ -237,7 +253,10 @@ namespace uba
 			if (fileName[0] == '.' && (fileName[1] == 0 || (fileName[1] == '.' && fileName[2] == 0))) 
 				continue;
 
-			strcpy(dirPath2 + dirPathLen, fileName);
+			u32 fileNameLen = u32(strlen(fileName));
+			if (dirPathLen + fileNameLen >= sizeof_array(dirPath2)) // Darwin entry names can be longer than NAME_MAX
+				return logger.Error("TraverseDir entry path is too long: %.*s%s", int(dirPathLen), dirPath2, fileName);
+			memcpy(dirPath2 + dirPathLen, fileName, fileNameLen + 1);
 
 			struct stat attr;
 			bool skipEntry = false;
@@ -270,7 +289,7 @@ namespace uba
 
 			DirectoryEntry entry;
 			entry.name = fileName;
-			entry.nameLen = strlen(fileName);
+			entry.nameLen = fileNameLen;
 			entry.lastWritten = FromTimeSpec(attr.st_mtimespec);
 			entry.attributes = attr.st_mode;
 			entry.volumeSerial = attr.st_dev;

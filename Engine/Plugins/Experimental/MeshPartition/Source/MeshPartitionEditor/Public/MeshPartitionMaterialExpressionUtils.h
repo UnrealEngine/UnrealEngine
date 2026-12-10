@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -35,6 +36,7 @@ protected:
 
 #if WITH_EDITOR
 	virtual int32 Compile(class FMaterialCompiler* Compiler, int32 OutputIndex) override;
+	virtual void Build(MIR::FEmitter& Em) override;
 	virtual void GetCaption(TArray<FString>& OutCaptions) const override;
 #endif
 
@@ -42,6 +44,7 @@ protected:
 	virtual bool CanReferenceTexture() const override { return true; }
 	virtual UObject* GetReferencedTexture() const override;
 
+	UE_DEPRECATED_OVERRIDE(5.6, "Use EMaterialValueType GetOutputValueType(...) instead")
 	virtual uint32 GetOutputType(int32 OutputIndex) override
 	{
 		return MCT_Texture2DArray;
@@ -60,9 +63,11 @@ protected:
 
 #if WITH_EDITOR
 	virtual int32 Compile(class FMaterialCompiler* Compiler, int32 OutputIndex) override;
+	virtual void Build(MIR::FEmitter& Em) override;
 	virtual void GetCaption(TArray<FString>& OutCaptions) const override;
 #endif
 
+	UE_DEPRECATED_OVERRIDE(5.6, "Use EMaterialValueType GetOutputValueType(...) instead")
 	virtual uint32 GetOutputType(int32 OutputIndex) override
 	{
 		return MCT_Float2;
@@ -81,6 +86,7 @@ protected:
 	//~ Begin UMaterialExpression Interface
 	#if WITH_EDITOR
 	virtual int32 Compile(class FMaterialCompiler* Compiler, int32 OutputIndex) override;
+	virtual void Build(MIR::FEmitter& Em) override;
 	virtual EMaterialValueType GetInputValueType(int32 InputIndex) override;
 	virtual EMaterialValueType GetOutputValueType(int32 OutputIndex) override;
 	virtual void GetCaption(TArray<FString>& OutCaptions) const override;
@@ -119,6 +125,7 @@ protected:
 	//~ Begin UMaterialExpression Interface
 	#if WITH_EDITOR
 	virtual int32 Compile(class FMaterialCompiler* Compiler, int32 OutputIndex) override;
+	virtual void Build(MIR::FEmitter& Em) override;
 	virtual EMaterialValueType GetInputValueType(int32 InputIndex) override;
 	virtual EMaterialValueType GetOutputValueType(int32 OutputIndex) override;
 	virtual void GetCaption(TArray<FString>& OutCaptions) const override;
@@ -151,6 +158,7 @@ protected:
 	//~ Begin UMaterialExpression Interface
 	#if WITH_EDITOR
 	virtual int32 Compile(class FMaterialCompiler* Compiler, int32 OutputIndex) override;
+	virtual void Build(MIR::FEmitter& Em) override;
 	virtual EMaterialValueType GetInputValueType(int32 InputIndex) override;
 	virtual EMaterialValueType GetOutputValueType(int32 OutputIndex) override;
 	virtual void GetCaption(TArray<FString>& OutCaptions) const override;

@@ -1,9 +1,11 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Backends/MoverNetworkPredictionLiaison.h"
 #include "NetworkPredictionModelDefRegistry.h"
 #include "NetworkPredictionProxyInit.h"
 #include "NetworkPredictionProxyWrite.h"
+#include "Engine/World.h"
 #include "GameFramework/Actor.h"
 #include "InputContainerStruct.h"
 #include "KinematicActorSimulation.h"
@@ -60,12 +62,26 @@ void UMoverNetworkPredictionLiaisonComponent::ProduceInput(const int32 DeltaTime
 
 bool UMoverNetworkPredictionLiaisonComponent::ShouldReconcile(const FMoverSyncState* PredictedState, const FMoverSyncState* AuthorityState) const
 {
-	return PredictedState->ShouldReconcile(*AuthorityState);
+	check(Simulation);
+
+	if (Simulation->CanReconcile())
+	{
+		return PredictedState->ShouldReconcile(*AuthorityState);
+	}
+
+	return false;
 }
 
 bool UMoverNetworkPredictionLiaisonComponent::ShouldReconcile(const FMoverAuxStateContext* PredictedState, const FMoverAuxStateContext* AuthorityState) const
 {
-	return PredictedState->ShouldReconcile(*AuthorityState);
+	check(Simulation);
+
+	if (Simulation->CanReconcile())
+	{
+		return PredictedState->ShouldReconcile(*AuthorityState);
+	}
+
+	return false;
 }
 
 void UMoverNetworkPredictionLiaisonComponent::RestoreFrame(const FMoverSyncState* SyncState, const FMoverAuxStateContext* AuxState)
@@ -73,15 +89,18 @@ void UMoverNetworkPredictionLiaisonComponent::RestoreFrame(const FMoverSyncState
 	check(MoverComp);
 	check(Simulation);
 
+	const UNetworkPredictionWorldManager* NetworkPredictionManager = GetWorld()->GetSubsystem<UNetworkPredictionWorldManager>();
+	check(NetworkPredictionManager);
+
 	int32 NewBaseSimTimeMs = 0;
 	int32 NextFrameNum = 0;
 
-	switch (UNetworkPredictionWorldManager::ActiveInstance->PreferredDefaultTickingPolicy())
+	switch (NetworkPredictionManager->PreferredDefaultTickingPolicy())
 	{
 		default:	// fall through
 		case ENetworkPredictionTickingPolicy::Fixed:
 		{
-			const FFixedTickState& FixedTickState = UNetworkPredictionWorldManager::ActiveInstance->GetFixedTickState();
+			const FFixedTickState& FixedTickState = NetworkPredictionManager->GetFixedTickState();
 			FNetSimTimeStep TimeStep = FixedTickState.GetNextTimeStep();
 			NewBaseSimTimeMs = TimeStep.TotalSimulationTime;
 			NextFrameNum = TimeStep.Frame;
@@ -90,7 +109,7 @@ void UMoverNetworkPredictionLiaisonComponent::RestoreFrame(const FMoverSyncState
 
 		case ENetworkPredictionTickingPolicy::Independent:
 		{
-			const FVariableTickState& VariableTickState = UNetworkPredictionWorldManager::ActiveInstance->GetVariableTickState();
+			const FVariableTickState& VariableTickState = NetworkPredictionManager->GetVariableTickState();
 			const FNetSimTimeStep NextVariableTimeStep = VariableTickState.GetNextTimeStep(VariableTickState.Frames[VariableTickState.ConfirmedFrame]);
 			NewBaseSimTimeMs = NextVariableTimeStep.TotalSimulationTime;
 			NextFrameNum = NextVariableTimeStep.Frame;
@@ -107,6 +126,9 @@ void UMoverNetworkPredictionLiaisonComponent::RestoreFrame(const FMoverSyncState
 
 	Simulation->RollbackToPriorState(MoverTimeStep, *SyncState, *AuxState);
 
+	// The next tick is the first one of the resimulation
+	bFirstResimFramePending = true;
+
 	MoverComp->OnSimulationRollback(SyncState, AuxState, MoverTimeStep);
 
 }
@@ -117,7 +139,10 @@ void UMoverNetworkPredictionLiaisonComponent::FinalizeFrame(const FMoverSyncStat
 
 	check(MoverComp);
 
-	const FNetworkPredictionSettings NetworkPredictionSettings = UNetworkPredictionWorldManager::ActiveInstance->GetSettings();
+	const UNetworkPredictionWorldManager* NetworkPredictionManager = GetWorld()->GetSubsystem<UNetworkPredictionWorldManager>();
+	check(NetworkPredictionManager);
+
+	const FNetworkPredictionSettings NetworkPredictionSettings = NetworkPredictionManager->GetSettings();
 	if (MoverComp->GetOwnerRole() == ROLE_SimulatedProxy && NetworkPredictionSettings.SimulatedProxyNetworkLOD == ENetworkLOD::Interpolated)
 	{
 		FMoverInputCmdContext InputCmd;
@@ -182,10 +207,25 @@ void UMoverNetworkPredictionLiaisonComponent::SimulationTick(const FNetSimTimeSt
 	MoverTimeStep.ServerFrame	= TimeStep.Frame;
 	MoverTimeStep.BaseSimTimeMs = TimeStep.TotalSimulationTime;
 	MoverTimeStep.StepMs		= TimeStep.StepMS;
+	// Any tick at or before the newest ticked time is a resimulation. That includes a replay of the newest frame
+	// itself, which is why this uses <= and not <.
+	MoverTimeStep.bIsResimulating = MoverTimeStep.BaseSimTimeMs <= NewestTickedTimeStep.BaseSimTimeMs;
+
+	// RestoreFrame sets bFirstResimFramePending when Network Prediction rolls us back. Only the first tick after the
+	// rollback reports bIsFirstResimFrame.
+	MoverTimeStep.bIsFirstResimFrame = bFirstResimFramePending;
+	bFirstResimFramePending = false;
+	if (MoverTimeStep.ServerFrame > NewestTickedTimeStep.ServerFrame || MoverTimeStep.BaseSimTimeMs > NewestTickedTimeStep.BaseSimTimeMs)
+	{
+		NewestTickedTimeStep = MoverTimeStep;
+	}
 
 	MoverComp->OnPreSimulate(MoverTimeStep, StartData);
 
-	Simulation->DoSimulationTick(MoverTimeStep, StartData, OUT EndData);
+	// Read after OnPreSimulate so changes made by its listeners apply to this tick
+	Simulation->SetUpDirection(MoverComp->GetUpDirection());
+
+	Simulation->SimulationTick(MoverTimeStep, StartData, OUT EndData);
 
 	MoverComp->OnPostSimulate(MoverTimeStep, StartData, EndData);
 
@@ -272,6 +312,11 @@ bool UMoverNetworkPredictionLiaisonComponent::WritePrevPresentationSyncState(con
 	return bDidWriteSucceed;
 }
 
+void UMoverNetworkPredictionLiaisonComponent::ResetSimulation()
+{
+	SetupSimulation();
+}
+
 
 #if WITH_EDITOR
 EDataValidationResult UMoverNetworkPredictionLiaisonComponent::ValidateData(FDataValidationContext& Context, const UMoverComponent& ValidationMoverComp) const
@@ -347,7 +392,6 @@ void UMoverNetworkPredictionLiaisonComponent::UninitializeComponent()
 	Super::UninitializeComponent();
 }
 
-
 void UMoverNetworkPredictionLiaisonComponent::RegisterComponentTickFunctions(bool bRegister)
 {
 	Super::RegisterComponentTickFunctions(bRegister);
@@ -362,11 +406,6 @@ void UMoverNetworkPredictionLiaisonComponent::InitializeNetworkPredictionProxy()
 	{
 		NetworkPredictionProxy.Init<FMoverActorModelDef>(GetWorld(), GetReplicationProxies(), this, this);
 	}
-}
-
-void UMoverNetworkPredictionLiaisonComponent::ResetSimulation()
-{
-	SetupSimulation();
 }
 
 void UMoverNetworkPredictionLiaisonComponent::SetupSimulation()
@@ -416,11 +455,43 @@ void UMoverNetworkPredictionLiaisonComponent::SetupSimulation()
 
 }
 
-
-void UMoverNetworkPredictionLiaisonComponent::OnRegister()
+FMoverTickFunctionRef UMoverNetworkPredictionLiaisonComponent::FindTickFunction(EMoverTickPhase MoverTickPhase)
 {
-	Super::OnRegister();
-}
+	FMoverTickFunctionRef FoundRef;
 
+	const UWorld* World = GetWorld();
+	UNetworkPredictionWorldManager* NetworkPredictionManager = World ? World->GetSubsystem<UNetworkPredictionWorldManager>() : nullptr;
+
+	// No tick phase mode check needed: the getters already return null unless the phase is registered with the tick
+	// graph, so this stays correct without duplicating that rule here.
+	if (NetworkPredictionManager)
+	{
+		switch (MoverTickPhase)
+		{
+			case EMoverTickPhase::ProduceInput:
+				FoundRef.TickFunction = NetworkPredictionManager->GetProduceInputTickFunction();
+				break;
+
+			case EMoverTickPhase::SimulateMovement:
+				FoundRef.TickFunction = NetworkPredictionManager->GetSimulationTickFunction();
+				break;
+
+			case EMoverTickPhase::ApplyState:
+				FoundRef.TickFunction = NetworkPredictionManager->GetFinalizeFrameTickFunction();
+				break;
+
+			default:
+				break;
+		}
+
+		if (FoundRef.TickFunction)
+		{
+			// The world manager owns the phase tick functions, so its lifetime is what gates them.
+			FoundRef.Owner = NetworkPredictionManager;
+		}
+	}
+
+	return FoundRef;
+}
 
 #undef LOCTEXT_NAMESPACE

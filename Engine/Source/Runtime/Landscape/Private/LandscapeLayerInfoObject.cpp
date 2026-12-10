@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "LandscapeLayerInfoObject.h"
 
@@ -6,6 +7,7 @@
 #include "LandscapeInfo.h"
 #include "LandscapeProxy.h"
 #include "LandscapeSettings.h"
+#include "LandscapeScriptUtils.h"
 #include "UObject/UObjectIterator.h"
 #include "UObject/FortniteMainBranchObjectVersion.h"
 #include "Engine/World.h"
@@ -18,10 +20,8 @@ ULandscapeLayerInfoObject::ULandscapeLayerInfoObject(const FObjectInitializer& O
 {
 	if (!IsTemplate())
 	{
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		// Assign initial random LayerUsageDebugColor
 		LayerUsageDebugColor = GenerateLayerUsageDebugColor();
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 		// The default blend method comes from the settings :
 		BlendMethod = GetDefault<ULandscapeSettings>()->GetTargetLayerDefaultBlendMethod();
@@ -76,8 +76,20 @@ void ULandscapeLayerInfoObject::SetBlendGroup(const FName& InBlendGroup, bool bI
 #endif // WITH_EDITOR
 }
 
+void ULandscapeLayerInfoObject::SetBlendGroup_Script(FName InBlendGroup, bool bInModify)
+{
+	if (BlendMethod != ELandscapeTargetLayerBlendMethod::PremultipliedAlphaBlending)
+	{
+		UE::Landscape::RaiseScriptError(FString::Printf(
+			TEXT("[InvalidArgument:Arg] (InBlendGroup) the blend group is only used by the blend method PremultipliedAlphaBlending, and this layer info uses %s. Call SetBlendMethod first."),
+			*UE::Landscape::ArgValueToString(BlendMethod)));
+		return;
+	}
+
+	SetBlendGroup(InBlendGroup, bInModify);
+}
+
 // TODO [jared.ritchie] when deprecated public properties are made private, re-enable deprecation warnings
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
 void ULandscapeLayerInfoObject::SetLayerName(const FName& InLayerName, bool bInModify)
 {
 	const bool bHasValueChanged = (InLayerName != LayerName);
@@ -95,7 +107,7 @@ void ULandscapeLayerInfoObject::SetLayerName(const FName& InLayerName, bool bInM
 #endif // WITH_EDITOR
 }
 
-void ULandscapeLayerInfoObject::SetPhysicalMaterial(TObjectPtr<UPhysicalMaterial> InPhysicalMaterial, bool bInModify)
+void ULandscapeLayerInfoObject::SetPhysicalMaterial(UPhysicalMaterial* InPhysicalMaterial, bool bInModify)
 {
 	const bool bHasValueChanged = (InPhysicalMaterial != PhysMaterial);
 	if (bHasValueChanged)
@@ -129,6 +141,16 @@ void ULandscapeLayerInfoObject::SetHardness(float InHardness, bool bInModify, EP
 #endif // WITH_EDITOR
 }
 
+void ULandscapeLayerInfoObject::SetHardness_Script(float InHardness, bool bInModify)
+{
+	if (UE::Landscape::RaiseIfNotInPropertyRange<&ULandscapeLayerInfoObject::Hardness>(InHardness, TEXTVIEW("InHardness")))
+	{
+		return;
+	}
+
+	SetHardness(InHardness, bInModify, EPropertyChangeType::ValueSet);
+}
+
 void ULandscapeLayerInfoObject::SetLayerUsageDebugColor(const FLinearColor& InLayerUsageDebugColor, bool bInModify, EPropertyChangeType::Type InChangeType)
 {
 	LayerUsageDebugColor.A = 1;
@@ -148,6 +170,16 @@ void ULandscapeLayerInfoObject::SetLayerUsageDebugColor(const FLinearColor& InLa
 #endif // WITH_EDITOR
 }
 
+void ULandscapeLayerInfoObject::SetLayerUsageDebugColor_Script(const FLinearColor& InColor, bool bInModify)
+{
+	if (UE::Landscape::RaiseIfNotFinite(InColor, TEXTVIEW("InColor")))
+	{
+		return;
+	}
+
+	SetLayerUsageDebugColor(InColor, bInModify, EPropertyChangeType::ValueSet);
+}
+
 #if WITH_EDITORONLY_DATA
 void ULandscapeLayerInfoObject::SetMinimumCollisionRelevanceWeight(float InMinimumCollisionRelevanceWeight, bool bInModify, EPropertyChangeType::Type InChangeType)
 {
@@ -164,31 +196,41 @@ void ULandscapeLayerInfoObject::SetMinimumCollisionRelevanceWeight(float InMinim
 	BroadcastOnLayerInfoObjectDataChanged(GET_MEMBER_NAME_CHECKED(ULandscapeLayerInfoObject, MinimumCollisionRelevanceWeight), /*bInUserTriggered = */true, /*bInRequiresLandscapeUpdate =*/ true, bHasValueChanged, InChangeType);
 }
 
-void ULandscapeLayerInfoObject::SetSplineFalloffModulationTexture(TObjectPtr<UTexture2D> InSplineFalloffModulationTexture, bool bInModify)
+void ULandscapeLayerInfoObject::SetMinimumCollisionRelevanceWeight_Script(float InWeight, bool bInModify)
 {
-	const bool bHasValueChanged = (InSplineFalloffModulationTexture != SplineFalloffModulationTexture);
+	if (UE::Landscape::RaiseIfNotInPropertyRange<&ULandscapeLayerInfoObject::MinimumCollisionRelevanceWeight>(InWeight, TEXTVIEW("InWeight")))
+	{
+		return;
+	}
+
+	SetMinimumCollisionRelevanceWeight(InWeight, bInModify, EPropertyChangeType::ValueSet);
+}
+
+void ULandscapeLayerInfoObject::SetSplineFalloffModulationTexture(UTexture2D* InTexture, bool bInModify)
+{
+	const bool bHasValueChanged = (InTexture != SplineFalloffModulationTexture);
 	if (bHasValueChanged)
 	{
 		if (bInModify)
 		{
 			Modify();
 		}
-		SplineFalloffModulationTexture = InSplineFalloffModulationTexture;
+		SplineFalloffModulationTexture = InTexture;
 	}
 
 	BroadcastOnLayerInfoObjectDataChanged(GET_MEMBER_NAME_CHECKED(ULandscapeLayerInfoObject, SplineFalloffModulationTexture), /*bInUserTriggered = */true, /*bInRequiresLandscapeUpdate =*/ true, bHasValueChanged, /*InChangeType = */EPropertyChangeType::ValueSet);
 }
 
-void ULandscapeLayerInfoObject::SetSplineFalloffModulationColorMask(ESplineModulationColorMask InSplineFalloffModulationColorMask, bool bInModify)
+void ULandscapeLayerInfoObject::SetSplineFalloffModulationColorMask(ESplineModulationColorMask InColorMask, bool bInModify)
 {
-	const bool bHasValueChanged = (InSplineFalloffModulationColorMask != SplineFalloffModulationColorMask);
+	const bool bHasValueChanged = (InColorMask != SplineFalloffModulationColorMask);
 	if (bHasValueChanged)
 	{
 		if (bInModify)
 		{
 			Modify();
 		}
-		SplineFalloffModulationColorMask = InSplineFalloffModulationColorMask;
+		SplineFalloffModulationColorMask = InColorMask;
 	}
 
 	BroadcastOnLayerInfoObjectDataChanged(GET_MEMBER_NAME_CHECKED(ULandscapeLayerInfoObject, SplineFalloffModulationColorMask), /*bInUserTriggered = */true, /*bInRequiresLandscapeUpdate =*/ true, bHasValueChanged, /*InChangeType = */EPropertyChangeType::ValueSet);
@@ -209,6 +251,16 @@ void ULandscapeLayerInfoObject::SetSplineFalloffModulationTiling(float InSplineF
 	BroadcastOnLayerInfoObjectDataChanged(GET_MEMBER_NAME_CHECKED(ULandscapeLayerInfoObject, SplineFalloffModulationTiling), /*bInUserTriggered = */true, /*bInRequiresLandscapeUpdate =*/ true, bHasValueChanged, InChangeType);
 }
 
+void ULandscapeLayerInfoObject::SetSplineFalloffModulationTiling_Script(float InTiling, bool bInModify)
+{
+	if (UE::Landscape::RaiseIfNotInPropertyRange<&ULandscapeLayerInfoObject::SplineFalloffModulationTiling>(InTiling, TEXTVIEW("InTiling")))
+	{
+		return;
+	}
+
+	SetSplineFalloffModulationTiling(InTiling, bInModify, EPropertyChangeType::ValueSet);
+}
+
 void ULandscapeLayerInfoObject::SetSplineFalloffModulationBias(float InSplineFalloffModulationBias, bool bInModify, EPropertyChangeType::Type InChangeType)
 {
 	const bool bHasValueChanged = (InSplineFalloffModulationBias != SplineFalloffModulationBias);
@@ -222,6 +274,16 @@ void ULandscapeLayerInfoObject::SetSplineFalloffModulationBias(float InSplineFal
 	}
 
 	BroadcastOnLayerInfoObjectDataChanged(GET_MEMBER_NAME_CHECKED(ULandscapeLayerInfoObject, SplineFalloffModulationBias), /*bInUserTriggered = */true, /*bInRequiresLandscapeUpdate =*/ true, bHasValueChanged, InChangeType);
+}
+
+void ULandscapeLayerInfoObject::SetSplineFalloffModulationBias_Script(float InBias, bool bInModify)
+{
+	if (UE::Landscape::RaiseIfNotInPropertyRange<&ULandscapeLayerInfoObject::SplineFalloffModulationBias>(InBias, TEXTVIEW("InBias")))
+	{
+		return;
+	}
+
+	SetSplineFalloffModulationBias(InBias, bInModify, EPropertyChangeType::ValueSet);
 }
 
 void ULandscapeLayerInfoObject::SetSplineFalloffModulationScale(float InSplineFalloffModulationScale, bool bInModify, EPropertyChangeType::Type InChangeType)
@@ -238,8 +300,17 @@ void ULandscapeLayerInfoObject::SetSplineFalloffModulationScale(float InSplineFa
 
 	BroadcastOnLayerInfoObjectDataChanged(GET_MEMBER_NAME_CHECKED(ULandscapeLayerInfoObject, SplineFalloffModulationScale), /*bInUserTriggered = */true, /*bInRequiresLandscapeUpdate =*/ true, bHasValueChanged, InChangeType);
 }
+
+void ULandscapeLayerInfoObject::SetSplineFalloffModulationScale_Script(float InScale, bool bInModify)
+{
+	if (UE::Landscape::RaiseIfNotInPropertyRange<&ULandscapeLayerInfoObject::SplineFalloffModulationScale>(InScale, TEXTVIEW("InScale")))
+	{
+		return;
+	}
+
+	SetSplineFalloffModulationScale(InScale, bInModify, EPropertyChangeType::ValueSet);
+}
 #endif // WITH_EDITORONLY_DATA
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 void ULandscapeLayerInfoObject::Serialize(FArchive& Ar)
 {
@@ -272,9 +343,7 @@ void ULandscapeLayerInfoObject::PostLoad()
 
 	if (GetLinkerCustomVersion(FFortniteMainBranchObjectVersion::GUID) < FFortniteMainBranchObjectVersion::LandscapeAdvancedWeightBlending)
 	{
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		BlendMethod = bNoWeightBlend_DEPRECATED ? ELandscapeTargetLayerBlendMethod::None : ELandscapeTargetLayerBlendMethod::FinalWeightBlending;
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 	
 	if (GIsEditor)

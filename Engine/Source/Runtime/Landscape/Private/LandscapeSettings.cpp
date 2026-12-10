@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "LandscapeSettings.h"
 #include "LandscapeModule.h"
@@ -33,10 +34,7 @@ void ULandscapeSettings::PostEditChangeProperty(FPropertyChangedEvent& PropertyC
 	// If setting the snapping mode to SnapEverywhere, execute it on all existing components right away :
 	if ((PropertyName == GET_MEMBER_NAME_CHECKED(ULandscapeSettings, FoliageLandscapeSnappingMode)) && (FoliageLandscapeSnappingMode == EFoliageLandscapeSnappingMode::SnapEverywhere))
 	{
-		for (TObjectIterator<ULandscapeHeightfieldCollisionComponent> It(/*AdditionalExclusionFlags = */RF_ClassDefaultObject, /*bIncludeDerivedClasses = */true, /*InInternalExclusionFlags = */EInternalObjectFlags::Garbage); It; ++It)
-		{
-			It->SnapFoliageInstances(ULandscapeHeightfieldCollisionComponent::ESnapFoliageInstancesFlags::ForceAll);
-		}
+		LandscapeModule.GetLandscapeEditorServices()->SnapFoliageInstances();
 	}
 }
 

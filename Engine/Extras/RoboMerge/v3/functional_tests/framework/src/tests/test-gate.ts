@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 import { FunctionalTest, getRootDataClient, P4Client, P4Util, RobomergeBranchSpec, Stream } from '../framework'
 
 const streams: Stream[] = [
@@ -11,14 +12,15 @@ const GATE_FILENAME = 'TestGate-gate.json'
 
 
 export class TestGate extends FunctionalTest {
-	gateClient: P4Client
-	mainSpec: RobomergeBranchSpec
+	gateClient!: P4Client
+	mainSpec!: RobomergeBranchSpec
 
 	async setup() {
 		await this.p4.depot('stream', this.depotSpec())
 		await this.createStreamsAndWorkspaces(streams)
 	
-		this.gateClient = await getRootDataClient(this.p4, 'RoboMergeData_' + this.constructor.name)
+		this.gateClient = await getRootDataClient(this.p4, 'RoboMergeDataGates_' + this.constructor.name,
+			'//RoboMergeDataGates/Main', 'Main')
 		this.mainSpec = this.makeForceAllBranchDef('Main', ['Dev-Perkin', 'Dev-Pootle'])
 		this.mainSpec.lastGoodCLPath = this.gateClient.stream + '/' + GATE_FILENAME
 		this.mainSpec.initialCL = 1

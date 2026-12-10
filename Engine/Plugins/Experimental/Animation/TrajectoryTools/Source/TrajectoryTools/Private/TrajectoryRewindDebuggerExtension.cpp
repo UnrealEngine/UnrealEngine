@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "TrajectoryRewindDebuggerExtension.h"
 
@@ -268,23 +269,54 @@ void FRewindDebuggerTrajectory::MakeToggleDebugDrawMenu(UToolMenu* InMenu)
 	
 	FToolMenuSection& Section = InMenu->FindOrAddSection("ToggleDebugDrawOptions");
 
-	for (int i = 0; i < State.Trajectories.Num(); ++i)
+	for (int32 EntryIndex = 0; EntryIndex < State.Trajectories.Num(); ++EntryIndex)
 	{
-		FExtensionState::FDebugInfo& DebugInfoEntry = State.DebugInfos[i];
-		
-		FUIAction UIAction;
-		{
-			// @todo: For safety, this should probably just copy the component id and try to find it, then toggle it.
-			UIAction.ExecuteAction = FExecuteAction::CreateLambda([&DebugInfoEntry](){ DebugInfoEntry.bShouldDraw = !DebugInfoEntry.bShouldDraw; });
-			UIAction.GetActionCheckState = FGetActionCheckState::CreateLambda([&DebugInfoEntry] { return DebugInfoEntry.bShouldDraw ? ECheckBoxState::Checked : ECheckBoxState::Unchecked; });
-			UIAction.CanExecuteAction = FCanExecuteAction::CreateLambda([this, i]()
-				{
-					const bool bHasAnyData = !State.Trajectories[i].Samples.IsEmpty() && !State.Trajectories[i].Poses.IsEmpty();
-					return bHasAnyData;
-				});
-		}
+		// Capture by actual id since delegates outlive this function, and state arrays may be rebuilt between menu paints.
+		const uint64 OwnerId = State.DebugInfos[EntryIndex].OwnerId;
+		const FName EntryName = State.DebugInfos[EntryIndex].Name;
 
-		Section.AddMenuEntry(DebugInfoEntry.Name, FText::FromName(DebugInfoEntry.Name), FText::FromName(DebugInfoEntry.Name), FSlateIconFinder::FindIconForClass(USkeletalMeshComponent::StaticClass(), TEXT("SCS.Component")), UIAction, EUserInterfaceActionType::Check);
+		FUIAction UIAction;
+		
+		UIAction.ExecuteAction = FExecuteAction::CreateLambda([this, OwnerId]()
+		{
+			FExtensionState::FDebugInfo* Entry = State.DebugInfos.FindByPredicate([OwnerId](const FExtensionState::FDebugInfo& Item)
+			{
+				return Item.OwnerId == OwnerId;
+			});
+			
+			if (Entry != nullptr)
+			{
+				Entry->bShouldDraw = !Entry->bShouldDraw;
+			}
+		});
+		
+		UIAction.GetActionCheckState = FGetActionCheckState::CreateLambda([this, OwnerId]
+		{
+			const FExtensionState::FDebugInfo* Entry = State.DebugInfos.FindByPredicate([OwnerId](const FExtensionState::FDebugInfo& Item)
+			{
+				return Item.OwnerId == OwnerId;
+			});
+				
+			return (Entry && Entry->bShouldDraw) ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
+		});
+	
+		UIAction.CanExecuteAction = FCanExecuteAction::CreateLambda([this, OwnerId]()
+		{
+			const int32 Index = State.ObjectInfos.IndexOfByPredicate([OwnerId](const FObjectInfo& Item)
+			{
+				return Item.GetUObjectId() == OwnerId;
+			});
+		
+			if (!State.Trajectories.IsValidIndex(Index))
+			{
+				return false;
+			}
+			
+			const FGameplayTrajectory& Trajectory = State.Trajectories[Index];
+			return !Trajectory.Samples.IsEmpty() && !Trajectory.Poses.IsEmpty();
+		});
+
+		Section.AddMenuEntry(EntryName, FText::FromName(EntryName), FText::FromName(EntryName), FSlateIconFinder::FindIconForClass(USkeletalMeshComponent::StaticClass(), TEXT("SCS.Component")), UIAction, EUserInterfaceActionType::Check);
 	}
 }
 
@@ -406,7 +438,7 @@ void FRewindDebuggerTrajectory::BuildTrajectoryOwnersList(const IRewindDebugger*
 	}
 	
 	// Query target actor of the trace file / session.
-	InGameplayProvider->EnumerateObjects(InTraceStartTime, InTraceEndTime, [&OutObjectInfos,InGameplayProvider, SkelMeshCmpClassInfo, InRewindDebugger](const FObjectInfo& InObjectInfo)
+	InGameplayProvider->EnumerateObjects(InTraceStartTime, InTraceEndTime, [&OutObjectInfos, InGameplayProvider, SkelMeshCmpClassInfo, InRewindDebugger](const FObjectInfo& InObjectInfo)
 	{
 		// For all root objects find their skeletal mesh component's id, if any.
 		if (!InObjectInfo.GetOuterId().IsSet())

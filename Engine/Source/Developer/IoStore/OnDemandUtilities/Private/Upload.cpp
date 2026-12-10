@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Upload.h"
 
@@ -184,9 +185,24 @@ FIoStatus CreateTagSets(
 		return FIoStatus(EIoErrorCode::InvalidParameter);
 	}
 
+	check(Container.Reader.IsValid());
+	FIoStoreReader& Reader = *Container.Reader;
+
+	// If the container is encrypted then the header (Container.Header) will be encrypted at this point and we will
+	// not be able to read it. So we need to load the header chunk again and this time make sure that it is decrypted
+	// so that it is safe to use.
+	const FIoChunkId ChunkId = CreateContainerHeaderChunkId(Reader.GetContainerId());
+	TIoStatusOr<FIoStoreCompressedReadResult> ReadResult = Reader.ReadCompressed(ChunkId, FIoReadOptions(), /*bDecrypt*/ true);
+	if (!ReadResult.IsOk())
+	{
+		return FIoStatusBuilder(EIoErrorCode::ReadError)
+			<< TEXT("Failed to read decrypted container header for tag-set processing in '")
+			<< Container.FilePath << TEXT("'");
+	}
+
 	FIoContainerHeader ContainerHeader;
 	{
-		FMemoryReaderView Ar(Container.Header.GetView());
+		FMemoryReaderView Ar(ReadResult.ValueOrDie().IoBuffer.GetView());
 		Ar << ContainerHeader;
 		if (Ar.Close() == false)
 		{
@@ -496,6 +512,8 @@ FIoStatus UploadContainer(
 {
 	using namespace UE::IoStore::Serialization;
 
+	UE_LOGF(LogIoStoreOnDemand, Display, "Uploading container '%ls'...", *Container.Name);
+
 	check(Container.Reader.IsValid());
 	FIoStoreReader& Reader = *Container.Reader;
 
@@ -547,8 +565,16 @@ FIoStatus UploadContainer(
 		ContainerFlags,
 		Container.Header);
 
+	// Streaming on demand (IAS) does not support memory mapped payloads
+	const bool bAllowMemoryMapped = !EnumHasAnyFlags(ContainerFlags, EOnDemandContainerEntryFlags::StreamOnDemand);
+
 	for (const FIoStoreTocChunkInfo& ChunkInfo : Container.ChunkInfos)
 	{
+		if (!bAllowMemoryMapped && ChunkInfo.ChunkType == EIoChunkType::MemoryMappedBulkData)
+		{
+			return FIoStatus(EIoErrorCode::InvalidParameter, TEXT("Found memory mapped bulkdata which is not supported for streaming on demand."));
+		}
+
 		const bool bDecrypt = false;
 		TIoStatusOr<FIoStoreCompressedReadResult> ReadStatus = Reader.ReadCompressed(
 			ChunkInfo.Id,
@@ -961,7 +987,7 @@ static FIoStatus UploadContainerFiles(
 	}
 
 	FS3Client Client(Config, Credentials);
-	FUploadQueue UploadQueue(Client, UploadParams.Bucket, UploadParams.MaxConcurrentUploads);
+	FTransferQueue UploadQueue(Client, UploadParams.Bucket, UploadParams.MaxConcurrentUploads);
 
 	FString ChunksRelativePath = UploadParams.BucketPrefix.IsEmpty()
 		? TEXT("Chunks")

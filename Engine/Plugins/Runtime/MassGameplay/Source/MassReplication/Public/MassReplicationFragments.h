@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -7,23 +8,14 @@
 #include "MassLODCollector.h"
 #include "MassLODCalculator.h"
 #include "MassObserverProcessor.h"
+#include "MassNetworkFragments.h"
+#include "MassNetworkIDFragmentInitializer.h"
 #include "MassReplicationFragments.generated.h"
 
 #define UE_API MASSREPLICATION_API
 
 class AMassClientBubbleInfoBase;
 class UMassReplicatorBase;
-
-/**
- *  Fragment type for the mass network id of a mass entity
- */
-USTRUCT()
-struct FMassNetworkIDFragment : public FMassFragment
-{
-	GENERATED_BODY()
-
-	FMassNetworkID NetID;
-};
 
 /**
  * Agent handle per client, these will be at TArray indices of the Client handles indicies (used as a free list array)
@@ -70,20 +62,6 @@ struct FMassReplicationLODFragment : public FMassFragment
 
 	/** Previous LOD information*/
 	TEnumAsByte<EMassLOD::Type> PrevLOD = EMassLOD::Max;
-};
-
-UCLASS(MinimalAPI)
-class UMassNetworkIDFragmentInitializer : public UMassObserverProcessor
-{
-	GENERATED_BODY()
-public:
-	UE_API UMassNetworkIDFragmentInitializer();
-
-protected:
-	UE_API virtual void ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager) override;
-	UE_API virtual void Execute(FMassEntityManager& EntityManager, FMassExecutionContext& Context) override;
-
-	FMassEntityQuery EntityQuery;
 };
 
 USTRUCT()
@@ -143,8 +121,9 @@ public:
 	TMassLODCalculator<FReplicationLODLogic> LODCalculator;
 	bool bHasAdjustedDistancesFromCount = false;
 
-	bool bEntityQueryInitialized = false;
-	FMassEntityQuery EntityQuery;
+	/** Slot index into UMassReplicationProcessor::PerReplicatorQueries assigned to this shared
+	 *  fragment's replicator class. INDEX_NONE until PrepareExecution maps it. */
+	int32 ReplicatorQueryIndex = INDEX_NONE;
 
 	UPROPERTY(Transient)
 	mutable TObjectPtr<UMassReplicatorBase> CachedReplicator = nullptr;

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "NDIMediaEditorModule.h"
 
@@ -10,6 +11,7 @@
 #include "PropertyEditorDelegates.h"
 #include "PropertyEditorModule.h"
 #include "Styling/SlateStyle.h"
+#include "Styling/SlateStyleMacros.h"
 #include "Styling/SlateStyleRegistry.h"
 
 #define LOCTEXT_NAMESPACE "NDIMediaEditorModule"
@@ -38,7 +40,7 @@ private:
 	void RegisterStyle()
 	{
 		FString ContentDir = IPluginManager::Get().FindPlugin(UE_PLUGIN_NAME)->GetContentDir() + "/";
-#define IMAGE_BRUSH(RelativePath, ...) FSlateImageBrush(StyleInstance->RootToContentDir(RelativePath, TEXT(".png")), __VA_ARGS__)
+#define RootToContentDir StyleInstance->RootToContentDir
 
 		StyleInstance = MakeUnique<FSlateStyleSet>(TEXT("NDIMediaIOStyle"));
 		StyleInstance->SetContentRoot(ContentDir / TEXT("Editor/Icons/"));
@@ -48,7 +50,7 @@ private:
 		StyleInstance->Set("ClassThumbnail.NDIMediaSource", new IMAGE_BRUSH("NDIMediaOutput_64x", FVector2D(64, 64)));
 		StyleInstance->Set("ClassIcon.NDIMediaSource", new IMAGE_BRUSH("NDIMediaOutput_20x", FVector2D(20, 20)));
 
-#undef IMAGE_BRUSH
+#undef RootToContentDir
 
 		FSlateStyleRegistry::RegisterSlateStyle(*StyleInstance.Get());
 	}

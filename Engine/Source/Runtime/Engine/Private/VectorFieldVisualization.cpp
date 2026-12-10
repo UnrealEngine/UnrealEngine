@@ -1,15 +1,16 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*==============================================================================
 	VectorFieldVisualization.cpp: Visualization of vector fields.
 ==============================================================================*/
 
-#include "VectorFieldVisualization.h"
+#include "VectorField/VectorFieldVisualization.h"
 #include "MeshDrawShaderBindings.h"
 #include "RHIStaticStates.h"
 #include "Misc/DelayedAutoRegister.h"
 #include "SceneManagement.h"
-#include "VectorField.h"
+#include "VectorField/VectorFieldResource.h"
 #include "Engine/Engine.h"
 #include "Materials/Material.h"
 #include "Materials/MaterialRenderProxy.h"

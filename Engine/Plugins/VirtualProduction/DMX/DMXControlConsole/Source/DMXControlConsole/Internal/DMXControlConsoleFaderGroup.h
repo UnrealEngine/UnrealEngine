@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -58,7 +59,7 @@ public:
 	TArray<UDMXControlConsoleFaderBase*> GetAllFaders() const;
 
 	/** Sorts the array of Elements by their starting address */
-	void SortElementsByStartingAddress() const;
+	void SortElementsByStartingAddress();
 
 	/** Gets this Fader Group's index according to its Fader Group Row owner */
 	int32 GetIndex() const;

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -83,7 +84,7 @@ namespace UE::PixelStreaming2
 		int								   Width,
 		int								   Height);
 
-	constexpr size_t CalcBufferSizeArgb(int Width, int Height)
+	constexpr SIZE_T CalcBufferSizeArgb(int Width, int Height)
 	{
 		return Width * Height * 4;
 	};

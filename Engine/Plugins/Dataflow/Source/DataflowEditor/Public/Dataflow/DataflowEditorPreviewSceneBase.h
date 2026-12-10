@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -66,6 +67,14 @@ public:
 	int32 SceneType = 0;
 };
 
+namespace UE::Dataflow
+{
+	/**
+	 * Value used for the FDataflowSceneObjectTag/FDataflowSceneStructTag dynamic columns to identify the rows of one editor content.
+	 * Uses the owner unique ID since owners from different packages can share the same short name (e.g. auto-named asset user data) and the path changes on rename
+	 */
+	[[nodiscard]] UE_API FName GetSceneOwnerTagValue(const UDataflowBaseContent* EditorContent);
+}
 
 /** Dataflow focus request delegate */
 DECLARE_MULTICAST_DELEGATE_OneParam(FDataflowFocusRequestDelegate, const FBox&)

@@ -1,13 +1,19 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
 #include "Assets/MediaTileSelection.h"
+#include "Containers/Array.h"
+#include "Containers/ArrayView.h"
 #include "Containers/Map.h"
+#include "CoreTypes.h"
 #include "Delegates/Delegate.h"
 #include "HAL/CriticalSection.h"
 #include "Misc/ScopeLock.h"
+#include "Templates/SharedPointer.h"
 
+class UMediaTexture;
 struct FMediaSequenceInfo;
 
 /**
@@ -120,3 +126,65 @@ private:
 	FCriticalSection OnInputsChangedMutex;
 	FSimpleMulticastDelegate OnInputsChanged;
 };
+
+
+namespace UE::MediaAssets
+{
+
+/**
+ * Describe the sequence behind InTexture, as its player's selected video track reports it, so
+ * that GatherVisibleTiles can be run against what the reader resolves against.
+ *
+ * Returns false when there is no such description: no player, no tiled sequence, or no track.
+ * Game thread only.
+ */
+MEDIAASSETS_API bool GetSequenceInfoForTexture(const UMediaTexture* InTexture, FMediaSequenceInfo& OutSequenceInfo);
+
+/**
+ * Collect the tile-visibility providers registered for InTexture whose consumer is still alive.
+ * The reader's resolver prunes the rest, so their requests are no longer being kept populated.
+ *
+ * Game thread only - walks FMediaTextureTracker.
+ */
+MEDIAASSETS_API void GatherLiveTileVisibilityProviders(UMediaTexture* InTexture,
+	TArray<TSharedPtr<IMediaTileVisibilityProvider, ESPMode::ThreadSafe>>& OutProviders);
+
+/** Outcome of asking which mip of a media texture currently holds a whole frame. */
+enum class EMediaCompleteMipResult : uint8
+{
+	/**
+	 * Nothing tiled is behind the texture, so the reader fills everything and mip 0 is whole.
+	 * A tiled sequence that cannot describe itself reports Incomplete, not this.
+	 */
+	Unconstrained,
+
+	/** Providers ask for the returned mip in full. */
+	Complete,
+
+	/**
+	 * Providers constrain the reader but no mip is fully covered. Unlike Unconstrained, mip 0 is
+	 * specifically not written. Reached before a provider has resolved anything, and whenever
+	 * every provider asks only for the tiles it can see.
+	 */
+	Incomplete,
+};
+
+/**
+ * Find the finest mip level InProviders collectively ask the reader to fill completely - every
+ * tile of it, counting coverage from all of them together. A requested MipLevelToUpscale counts
+ * as covered, since readers fill that level in full. OutMipLevel is only written for Complete.
+ */
+MEDIAASSETS_API EMediaCompleteMipResult FindFinestCompleteMipLevel(const FMediaSequenceInfo& InSequenceInfo,
+	TConstArrayView<TSharedPtr<IMediaTileVisibilityProvider, ESPMode::ThreadSafe>> InProviders,
+	int32& OutMipLevel);
+
+/**
+ * As above, for the providers registered for InTexture.
+ *
+ * Reflects what the providers want now, not what the reader was last told, so a resize in the
+ * same frame can report a mip not yet filled. OutMipLevel is not clamped against the texture's
+ * mip count. Game thread only.
+ */
+MEDIAASSETS_API EMediaCompleteMipResult FindFinestCompleteMipLevel(UMediaTexture* InTexture, int32& OutMipLevel);
+
+} // namespace UE::MediaAssets

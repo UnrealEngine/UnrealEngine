@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 #include "Views/SubmixDashboardViewFactory.h"
 
 #include "AudioInsightsModule.h"
@@ -13,9 +14,14 @@
 #if WITH_EDITOR
 #include "Editor.h"
 #include "Subsystems/AssetEditorSubsystem.h"
-#else
-#include "AudioInsightsComponent.h"
 #endif // WITH_EDITOR
+
+#if WITH_EDITOR && ENABLE_AUDIO_DEBUG
+#include "Audio/AudioDebug.h"
+#include "AudioDeviceManager.h"
+#include "Styling/AppStyle.h"
+#include "Widgets/Input/SButton.h"
+#endif // WITH_EDITOR && ENABLE_AUDIO_DEBUG
 
 #define LOCTEXT_NAMESPACE "AudioInsights"
 
@@ -29,6 +35,141 @@ namespace UE::Audio::Insights
 		};
 
 		const FSlateColor SubmixMeterTextColor(FColor(30, 240, 90));
+
+		TSharedRef<SWidget> CreateActivityDot(const TSharedRef<IDashboardDataViewEntry>& InRowData, const FSlateBrush& InDotBrush, const TFunction<bool(const FSubmixDashboardEntry&)>& InHasActivity)
+		{
+			return SNew(SBox)
+				.Clipping(EWidgetClipping::ClipToBounds)
+				.Padding(6.0f)
+				.Visibility_Lambda([InRowData, InHasActivity]()
+				{
+					const FSubmixDashboardEntry& SubmixDashboardEntry = CastEntry(InRowData.Get());
+					return InHasActivity(SubmixDashboardEntry) ? EVisibility::Visible : EVisibility::Hidden;
+				})
+				[
+					SNew(SImage)
+					.Image(&InDotBrush)
+				];
+		}
+
+#if WITH_EDITOR && ENABLE_AUDIO_DEBUG
+		enum class ESubmixMuteSoloMode : uint8
+		{
+			Mute,
+			Solo
+		};
+
+		constexpr float MuteSoloLowerAlpha = 0.6f;
+
+		const FName MuteColumnName        = "Mute";
+		const FText MuteColumnDisplayName = LOCTEXT("SubmixDashboard_MuteColumnDisplayName", "Mute");
+		const FText MuteColumnTooltip     = LOCTEXT("SubmixDashboard_MuteColumnTooltip", "Mute a submix.");
+		const FText MuteButtonTooltip     = LOCTEXT("SubmixDashboard_MuteButtonTooltip", "Mute this submix.");
+
+		const FName SoloColumnName        = "Solo";
+		const FText SoloColumnDisplayName = LOCTEXT("SubmixDashboard_SoloColumnDisplayName", "Solo");
+		const FText SoloColumnTooltip     = LOCTEXT("SubmixDashboard_SoloColumnTooltip", "Solo a submix.\nSolo will apply to all submixes connected to the soloed submix.");
+		const FText SoloButtonTooltip     = LOCTEXT("SubmixDashboard_SoloButtonTooltip", "Solo this submix.\nSolo will apply to all submixes connected to this submix.");
+
+		FName GetSubmixAssetFName(const FSubmixDashboardEntry& InEntry)
+		{
+			const FSoftObjectPath AssetPath(InEntry.Name);
+
+			return AssetPath.IsValid() ? AssetPath.GetAssetFName() : FName(InEntry.Name);
+		}
+
+		TSharedRef<SWidget> CreateMuteSoloButton(const ESubmixMuteSoloMode InMode, const FName InAssetName)
+		{
+			const bool bIsMute = (InMode == ESubmixMuteSoloMode::Mute);
+			const FString AssetString = InAssetName.ToString();
+
+			return SNew(SCheckBox)
+				.Style(&FSlateStyle::Get().GetWidgetStyle<FCheckBoxStyle>("SoundDashboard.MuteSoloButton"))
+				.IsChecked(ECheckBoxState::Unchecked)
+				.OnCheckStateChanged_Lambda([InAssetName, bIsMute](ECheckBoxState)
+				{
+					if (FAudioDeviceManager* AudioDeviceManager = FAudioDeviceManager::Get())
+					{
+						::Audio::FAudioDebugger& Debugger = AudioDeviceManager->GetDebugger();
+
+						if (bIsMute)
+						{
+							Debugger.ToggleMuteSubmix(InAssetName);
+						}
+						else
+						{
+							Debugger.ToggleSoloSubmixChain(InAssetName);
+						}
+					}
+				})
+				[
+					SNew(SImage)
+					.Image(FSlateStyle::Get().CreateIcon(bIsMute ? "AudioInsights.Icon.SoundDashboard.Mute" : "AudioInsights.Icon.SoundDashboard.Solo").GetIcon())
+					.ToolTipText(bIsMute ? MuteButtonTooltip : SoloButtonTooltip)
+					.ColorAndOpacity_Lambda([InAssetName, AssetString, bIsMute]()
+					{
+						FAudioDeviceManager* AudioDeviceManager = FAudioDeviceManager::Get();
+						if (AudioDeviceManager == nullptr)
+						{
+							return FSlateColor(FLinearColor::Transparent);
+						}
+
+						const ::Audio::FAudioDebugger& Debugger = AudioDeviceManager->GetDebugger();
+
+						bool bIsSoloed = false;
+						bool bIsMuted  = false;
+						FString Reason;
+
+						Debugger.QuerySoloMuteSubmix(AssetString, bIsSoloed, bIsMuted, Reason);
+
+						if (bIsMute)
+						{
+							if (Debugger.IsSubmixExplicitlyMuted(InAssetName))
+							{
+								return bIsSoloed
+									? FSlateColor(FStyleColors::White.GetSpecifiedColor().CopyWithNewOpacity(0.25f))
+									: FSlateColor(FStyleColors::White);
+							}
+
+							if (bIsMuted)
+							{
+								return FSlateColor(FStyleColors::White.GetSpecifiedColor().CopyWithNewOpacity(0.25f));
+							}
+						}
+						else
+						{
+							if (bIsSoloed)
+							{
+								return Debugger.IsSubmixExplicitlySoloed(InAssetName)
+									? FSlateColor(FStyleColors::White)
+									: FSlateColor(FStyleColors::White.GetSpecifiedColor().CopyWithNewOpacity(MuteSoloLowerAlpha));
+							}
+						}
+
+						return FSlateColor(FLinearColor::Transparent);
+					})
+				];
+		}
+
+		TSharedRef<SWidget> CreateClearMuteSoloButton()
+		{
+			return SNew(SButton)
+				.ButtonStyle(&FAppStyle::Get().GetWidgetStyle<FButtonStyle>("SimpleButton"))
+				.ToolTipText(LOCTEXT("SubmixDashboard_ClearMutesAndSolosTooltip", "Clears all assigned submix mute/solo states."))
+				.OnClicked_Lambda([]()
+				{
+					if (FAudioDeviceManager* const AudioDeviceManager = FAudioDeviceManager::Get())
+					{
+						AudioDeviceManager->GetDebugger().ClearSubmixMuteSoloState();
+					}
+
+					return FReply::Handled();
+				})
+				[
+					FSlateStyle::Get().CreateButtonContentWidget("AudioInsights.Icon.SoundDashboard.Reset", LOCTEXT("SubmixDashboard_ClearMutesAndSolosText", "Clear All Submix Mutes/Solos"), "SmallButtonText")
+				];
+		}
+#endif // WITH_EDITOR && ENABLE_AUDIO_DEBUG
 	}
 
 	FSubmixDashboardViewFactory::FSubmixDashboardViewFactory()
@@ -87,25 +228,33 @@ namespace UE::Audio::Insights
 	{
 		using namespace FSubmixDashboardViewFactoryPrivate;
 
-		if (InColumnName == "Active")
-		{
-			static const FLinearColor DarkGreen(0.027f, 0.541f, 0.22f);
-			static const float Radius = 4.0f;
-			static const FVector2f Size(7.0f, 7.0f);
-			static const FSlateRoundedBoxBrush GreenRoundedBrush(DarkGreen, Radius, Size);
+		constexpr float ActivityDotRadius = 4.0f;
+		static const FVector2f ActivityDotSize(7.0f, 7.0f);
 
-			return SNew(SBox)
-				.Clipping(EWidgetClipping::ClipToBounds)
-				.Padding(6.0f)
-				.Visibility_Lambda([InRowData]()
-				{ 
-					const FSubmixDashboardEntry& SubmixDashboardEntry = CastEntry(InRowData.Get());
-					return SubmixDashboardEntry.bHasActivity ? EVisibility::Visible : EVisibility::Hidden;
-				})
-				[
-					SNew(SImage)
-					.Image(&GreenRoundedBrush)
-				];
+#if WITH_EDITOR && ENABLE_AUDIO_DEBUG
+		if (InColumnName == MuteColumnName || InColumnName == SoloColumnName)
+		{
+			const FSubmixDashboardEntry& Entry = CastEntry(InRowData.Get());
+			const FName AssetName = GetSubmixAssetFName(Entry);
+			const ESubmixMuteSoloMode Mode = (InColumnName == MuteColumnName) ? ESubmixMuteSoloMode::Mute : ESubmixMuteSoloMode::Solo;
+
+			return CreateMuteSoloButton(Mode, AssetName);
+		}
+		else
+#endif // WITH_EDITOR && ENABLE_AUDIO_DEBUG
+		if (InColumnName == "In")
+		{
+			constexpr FLinearColor InputDotColor(0.027f, 0.6f, 0.7f);
+			static const FSlateRoundedBoxBrush InputDotBrush(InputDotColor, ActivityDotRadius, ActivityDotSize);
+
+			return CreateActivityDot(InRowData, InputDotBrush, [](const FSubmixDashboardEntry& InEntry) { return InEntry.bHasInputActivity; });
+		}
+		else if (InColumnName == "Out")
+		{
+			constexpr FLinearColor OutputDotColor(0.027f, 0.541f, 0.22f);
+			static const FSlateRoundedBoxBrush OutputDotBrush(OutputDotColor, ActivityDotRadius, ActivityDotSize);
+
+			return CreateActivityDot(InRowData, OutputDotBrush, [](const FSubmixDashboardEntry& InEntry) { return InEntry.bHasActivity; });
 		}
 		else if (InColumnName == "Name")
 		{
@@ -130,31 +279,11 @@ namespace UE::Audio::Insights
 				.AutoWidth()
 				[
 					SNew(SCheckBox)
-					.IsEnabled_Lambda([this, InRowData]()
-					{
-#if WITH_EDITOR
-						return SubmixProvider && SubmixProvider->GetMessageCacheAndProcessingStatus() == ECacheAndProcess::Latest;
-#else
-						return IAudioInsightsModule::IsLiveSession();
-#endif // WITH_EDITOR
-					})
 					.IsChecked_Lambda([this, InRowData]()
 					{
 						const FSubmixDashboardEntry& SubmixDashboardEntry = CastEntry(*InRowData);
 
-						if (CheckedSubmixes.Contains(SubmixDashboardEntry.SubmixId))
-						{
-							return ECheckBoxState::Checked;
-						}
-
-#if !WITH_EDITOR
-						if (!IAudioInsightsModule::IsLiveSession())
-						{
-							return SubmixDashboardEntry.bEnvelopeFollowerEnabled ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
-						}
-#endif // !WITH_EDITOR
-
-						return ECheckBoxState::Unchecked;
+						return CheckedSubmixes.Contains(SubmixDashboardEntry.SubmixId) ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
 					})
 					.OnCheckStateChanged_Lambda([this, InRowData](ECheckBoxState NewState)
 					{
@@ -258,12 +387,34 @@ namespace UE::Audio::Insights
 
 	TSharedRef<SWidget> FSubmixDashboardViewFactory::MakeWidget(TSharedRef<SDockTab> OwnerTab, const FSpawnTabArgs& SpawnTabArgs)
 	{
+		using namespace FSubmixDashboardViewFactoryPrivate;
+
 		if (!DashboardWidget.IsValid())
 		{
 			FAudioInsightsModule& AudioInsightsModule = FAudioInsightsModule::GetChecked();
 			AudioInsightsModule.GetTimingViewExtender().OnTimeControlMethodReset.AddSP(this, &FSubmixDashboardViewFactory::HandleOnTimeControlMethodReset);
 
-			DashboardWidget = FTraceTableDashboardViewFactory::MakeWidget(OwnerTab, SpawnTabArgs);
+			TSharedRef<SWidget> TableWidget = FTraceTableDashboardViewFactory::MakeWidget(OwnerTab, SpawnTabArgs);
+
+#if WITH_EDITOR && ENABLE_AUDIO_DEBUG
+			SAssignNew(DashboardWidget, SVerticalBox)
+			// Clear All Submix Mutes/Solos
+			+ SVerticalBox::Slot()
+			.AutoHeight()
+			.HAlign(HAlign_Left)
+			.Padding(3.0f, 5.0f, 0.0f, 0.0f)
+			[
+				CreateClearMuteSoloButton()
+			]
+			// Table
+			+ SVerticalBox::Slot()
+			.FillHeight(1.0f)
+			[
+				TableWidget
+			];
+#else
+			DashboardWidget = TableWidget;
+#endif // WITH_EDITOR && ENABLE_AUDIO_DEBUG
 		}
 #if WITH_EDITOR
 		else
@@ -281,41 +432,15 @@ namespace UE::Audio::Insights
 		return DashboardWidget->AsShared();
 	}
 
-	void FSubmixDashboardViewFactory::SendSubmixEnvelopeFollowerCVar(const bool bEnableEnvelopeFollower, const FSubmixDashboardEntry& SubmixDashboardEntry)
-	{
-#if !WITH_EDITOR
-		if (SubmixDashboardEntry.IsMainSubmix() && !bEnableEnvelopeFollower)
-		{
-			// Don't disable envelope follower on main submix.
-			return;
-		}
-#endif // !WITH_EDITOR
-
-		const FString InSubmixName = SubmixDashboardEntry.GetDisplayName().ToString();
-#if WITH_EDITOR
-		const IAudioInsightsModule& AudioInsightsModule = IAudioInsightsModule::GetEditorChecked();
-#else
-		const IAudioInsightsModule& AudioInsightsModule = IAudioInsightsModule::GetChecked();
-#endif // WITH_EDITOR
-
-		const ::Audio::FDeviceId AudioDeviceId = AudioInsightsModule.GetDeviceId();
-
-		const FString SubmixCommandStr = FString::Printf(TEXT("au.%sSubmixEnvelopeFollower_AD%d %s"), bEnableEnvelopeFollower ? TEXT("Start") : TEXT("Stop"), AudioDeviceId, *InSubmixName);
-
-		IAudioInsightsTraceModule& AudioInsightsTraceModule = IAudioInsightsModule::GetChecked().GetTraceModule();
-		AudioInsightsTraceModule.ExecuteConsoleCommand(SubmixCommandStr);
-	}
-
 	void FSubmixDashboardViewFactory::SetSubmixEnvelopeFollowerEnabled(const FSubmixDashboardEntry& InSubmixDashboardEntry, const bool bInEnabled)
 	{
 		using namespace FSubmixDashboardViewFactoryPrivate;
 
-		SendSubmixEnvelopeFollowerCVar(bInEnabled, InSubmixDashboardEntry);
-
 		if (bInEnabled)
 		{
 			CheckedSubmixes.Emplace(InSubmixDashboardEntry.SubmixId);
-			FAudioMeterProvider::OnAddAudioMeter.ExecuteIfBound(InSubmixDashboardEntry.SubmixId, InSubmixDashboardEntry.AudioMeterInfo, InSubmixDashboardEntry.GetDisplayName(), SubmixMeterTextColor);
+			FAudioMeterProvider::OnAddAudioMeter.ExecuteIfBound(InSubmixDashboardEntry.SubmixId, InSubmixDashboardEntry.AudioMeterInfo, InSubmixDashboardEntry.GetDisplayName(), SubmixMeterTextColor, FSoftObjectPath(InSubmixDashboardEntry.Name).GetAssetFName());
+			FAudioMeterProvider::OnUserEnabledAudioMeter.ExecuteIfBound();
 		}
 		else
 		{
@@ -332,15 +457,72 @@ namespace UE::Audio::Insights
 		{
 			return TMap<FName, FTraceTableDashboardViewFactory::FColumnData>
 			{
+#if WITH_EDITOR && ENABLE_AUDIO_DEBUG
 				{
-					"Active",
+					MuteColumnName,
 					{
-						LOCTEXT("SubmixDashboard_ActiveDisplayName", "Active"),
+						MuteColumnDisplayName,
+						nullptr,									/* GetDisplayValue */
+						nullptr,									/* GetIconName */
+						false,										/* bDefaultHidden */
+						0.0f,										/* FillWidth (unused) */
+						TOptional<float>(30.0f),					/* FixedWidth */
+						EHorizontalAlignment::HAlign_Center,
+						nullptr,									/* GetIconColor */
+						nullptr,									/* GetIconTooltip */
+						"AudioInsights.Icon.SoundDashboard.Mute",	/* HeaderRowIconName */
+						MuteColumnTooltip,							/* HeaderRowTooltip */
+						false										/* bShowDisplayName */
+					}
+				},
+				{
+					SoloColumnName,
+					{
+						SoloColumnDisplayName,
+						nullptr,									/* GetDisplayValue */
+						nullptr,									/* GetIconName */
+						false,										/* bDefaultHidden */
+						0.0f,										/* FillWidth (unused) */
+						TOptional<float>(30.0f),					/* FixedWidth */
+						EHorizontalAlignment::HAlign_Center,
+						nullptr,									/* GetIconColor */
+						nullptr,									/* GetIconTooltip */
+						"AudioInsights.Icon.SoundDashboard.Solo",	/* HeaderRowIconName */
+						SoloColumnTooltip,							/* HeaderRowTooltip */
+						false										/* bShowDisplayName */
+					}
+				},
+#endif // WITH_EDITOR && ENABLE_AUDIO_DEBUG
+				{
+					"In",
+					{
+						LOCTEXT("SubmixDashboard_InDisplayName", "In"),
 						[](const IDashboardDataViewEntry& InData) { return FText::GetEmpty(); },
-						nullptr		/* GetIconName */,
+						nullptr,	/* GetIconName */
 						false,		/* bDefaultHidden */
-						0.08f,		/* FillWidth */
-						EHorizontalAlignment::HAlign_Center
+						0.0f,		/* FillWidth (unused) */
+						TOptional<float>(44.0f),	/* FixedWidth */
+						EHorizontalAlignment::HAlign_Center,
+						nullptr,	/* GetIconColor */
+						nullptr,	/* GetIconTooltip */
+						NAME_None,	/* HeaderRowIconName */
+						LOCTEXT("SubmixDashboard_InTooltip", "Input activity: this submix is receiving audio.")
+					}
+				},
+				{
+					"Out",
+					{
+						LOCTEXT("SubmixDashboard_OutDisplayName", "Out"),
+						[](const IDashboardDataViewEntry& InData) { return FText::GetEmpty(); },
+						nullptr,	/* GetIconName */
+						false,		/* bDefaultHidden */
+						0.0f,		/* FillWidth (unused) */
+						TOptional<float>(44.0f),	/* FixedWidth */
+						EHorizontalAlignment::HAlign_Center,
+						nullptr,	/* GetIconColor */
+						nullptr,	/* GetIconTooltip */
+						NAME_None,	/* HeaderRowIconName */
+						LOCTEXT("SubmixDashboard_OutTooltip", "Output activity: this submix is producing audio.")
 					}
 				},
 				{
@@ -348,17 +530,18 @@ namespace UE::Audio::Insights
 					{
 						LOCTEXT("SubmixDashboard_NameColumnDisplayName", "Name"),
 						[](const IDashboardDataViewEntry& InData) { return CastEntry(InData).GetDisplayName(); },
-						nullptr		/* GetIconName */,
+						nullptr,	/* GetIconName */
 						false,		/* bDefaultHidden */
-						0.92f,		/* FillWidth */
+						1.0f,		/* FillWidth */
+						{},			/* FixedWidth */
 						EHorizontalAlignment::HAlign_Left
 					}
 				}
 			};
 		};
-		
+
 		static const TMap<FName, FTraceTableDashboardViewFactory::FColumnData> ColumnData = CreateColumnData();
-		
+
 		return ColumnData;
 	}
 
@@ -366,53 +549,36 @@ namespace UE::Audio::Insights
 	{
 		using namespace FSubmixDashboardViewFactoryPrivate;
 
-		if (SortByColumn == "Active")
+		if (SortByColumn == "In")
 		{
-			if (SortMode == EColumnSortMode::Ascending)
+			SortByPredicate<FSubmixDashboardEntry>([](const FSubmixDashboardEntry& InA, const FSubmixDashboardEntry& InB)
 			{
-				DataViewEntries.Sort([](const TSharedPtr<IDashboardDataViewEntry>& A, const TSharedPtr<IDashboardDataViewEntry>& B)
-				{
-					const FSubmixDashboardEntry& AData = CastEntry(*A.Get());
-					const FSubmixDashboardEntry& BData = CastEntry(*B.Get());
-
-					return !AData.bHasActivity && BData.bHasActivity;
-				});
-			}
-			else if (SortMode == EColumnSortMode::Descending)
+				return InA.bHasInputActivity && !InB.bHasInputActivity;
+			});
+		}
+		else if (SortByColumn == "Out")
+		{
+			SortByPredicate<FSubmixDashboardEntry>([](const FSubmixDashboardEntry& InA, const FSubmixDashboardEntry& InB)
 			{
-				DataViewEntries.Sort([](const TSharedPtr<IDashboardDataViewEntry>& A, const TSharedPtr<IDashboardDataViewEntry>& B)
-				{
-					const FSubmixDashboardEntry& AData = CastEntry(*A.Get());
-					const FSubmixDashboardEntry& BData = CastEntry(*B.Get());
-
-					return !BData.bHasActivity && AData.bHasActivity;
-				});
-			}
+				return InA.bHasActivity && !InB.bHasActivity;
+			});
 		}
 		else if (SortByColumn == "Name")
 		{
-			if (SortMode == EColumnSortMode::Ascending)
+			SortByPredicate<FSubmixDashboardEntry>([](const FSubmixDashboardEntry& InA, const FSubmixDashboardEntry& InB)
 			{
-				DataViewEntries.Sort([](const TSharedPtr<IDashboardDataViewEntry>& A, const TSharedPtr<IDashboardDataViewEntry>& B)
-				{
-					const FSubmixDashboardEntry& AData = CastEntry(*A.Get());
-					const FSubmixDashboardEntry& BData = CastEntry(*B.Get());
-
-					return AData.GetDisplayName().CompareToCaseIgnored(BData.GetDisplayName()) < 0;
-				});
-			}
-			else if (SortMode == EColumnSortMode::Descending)
-			{
-				DataViewEntries.Sort([](const TSharedPtr<IDashboardDataViewEntry>& A, const TSharedPtr<IDashboardDataViewEntry>& B)
-				{
-					const FSubmixDashboardEntry& AData = CastEntry(*A.Get());
-					const FSubmixDashboardEntry& BData = CastEntry(*B.Get());
-
-					return BData.GetDisplayName().CompareToCaseIgnored(AData.GetDisplayName()) < 0;
-				});
-			}
+				return InA.GetDisplayName().CompareToCaseIgnored(InB.GetDisplayName()) < 0;
+			});
 		}
 	}
+
+#if WITH_EDITOR && ENABLE_AUDIO_DEBUG
+	bool FSubmixDashboardViewFactory::IsColumnSortable(const FName& InColumnId) const
+	{
+		return InColumnId != "Mute" && InColumnId != "Solo";
+	}
+
+#endif // WITH_EDITOR && ENABLE_AUDIO_DEBUG
 
 	void FSubmixDashboardViewFactory::RebuildAudioMeters() const
 	{
@@ -424,7 +590,7 @@ namespace UE::Audio::Insights
 
 			if (ShouldUpdateAudioMeter(SubmixDashboardEntry))
 			{
-				FAudioMeterProvider::OnAddAudioMeter.ExecuteIfBound(SubmixDashboardEntry.SubmixId, SubmixDashboardEntry.AudioMeterInfo, SubmixDashboardEntry.GetDisplayName(), SubmixMeterTextColor);
+				FAudioMeterProvider::OnAddAudioMeter.ExecuteIfBound(SubmixDashboardEntry.SubmixId, SubmixDashboardEntry.AudioMeterInfo, SubmixDashboardEntry.GetDisplayName(), SubmixMeterTextColor, FSoftObjectPath(SubmixDashboardEntry.Name).GetAssetFName());
 
 				if (!SubmixDashboardEntry.AudioMeterInfo->EnvelopeValues.IsEmpty())
 				{
@@ -447,19 +613,7 @@ namespace UE::Audio::Insights
 		}
 #endif // WITH_EDITOR
 
-		if (CheckedSubmixes.Contains(InSubmixDashboardEntry.SubmixId))
-		{
-			return true;
-		}
-
-#if !WITH_EDITOR
-		if (!IAudioInsightsModule::IsLiveSession())
-		{
-			return InSubmixDashboardEntry.bEnvelopeFollowerEnabled;
-		}
-#endif // !WITH_EDITOR
-
-		return false;
+		return CheckedSubmixes.Contains(InSubmixDashboardEntry.SubmixId);
 	}
 
 	void FSubmixDashboardViewFactory::UpdateAudioMeters() const
@@ -472,7 +626,6 @@ namespace UE::Audio::Insights
 
 			if (CheckedSubmixes.Find(SubmixDashboardEntry.SubmixId) != nullptr)
 			{
-				SendSubmixEnvelopeFollowerCVar(true, SubmixDashboardEntry);
 				FAudioMeterProvider::OnUpdateAudioMeterInfo.ExecuteIfBound(SubmixDashboardEntry.SubmixId, SubmixDashboardEntry.AudioMeterInfo, SubmixDashboardEntry.GetDisplayName());
 			}
 		}
@@ -485,23 +638,6 @@ namespace UE::Audio::Insights
 
 	void FSubmixDashboardViewFactory::HandleOnSubmixRemoved(const uint32 InSubmixId)
 	{
-		using namespace FSubmixDashboardViewFactoryPrivate;
-
-		const TSharedPtr<IDashboardDataViewEntry>* FoundEntry = DataViewEntries.FindByPredicate([&InSubmixId](const TSharedPtr<IDashboardDataViewEntry>& Entry)
-		{
-			const FSubmixDashboardEntry& SubmixDashboardEntry = CastEntry(*Entry);
-
-			return SubmixDashboardEntry.SubmixId == InSubmixId;
-		});
-
-		if (FoundEntry)
-		{
-			const TSharedPtr<IDashboardDataViewEntry> Entry   = *FoundEntry;
-			const FSubmixDashboardEntry& SubmixDashboardEntry = CastEntry(*Entry);
-
-			SendSubmixEnvelopeFollowerCVar(false, SubmixDashboardEntry);
-		}
-
 		FAudioMeterProvider::OnRemoveAudioMeter.ExecuteIfBound(InSubmixId);
 		RequestListRefresh();
 	}
@@ -524,8 +660,7 @@ namespace UE::Audio::Insights
 				const TSharedPtr<IDashboardDataViewEntry> Entry = *FoundEntry;
 				const FSubmixDashboardEntry& SubmixDashboardEntry = CastEntry(*Entry);
 
-				SendSubmixEnvelopeFollowerCVar(true, SubmixDashboardEntry);
-				FAudioMeterProvider::OnAddAudioMeter.ExecuteIfBound(SubmixDashboardEntry.SubmixId, SubmixDashboardEntry.AudioMeterInfo, SubmixDashboardEntry.GetDisplayName(), SubmixMeterTextColor);
+				FAudioMeterProvider::OnAddAudioMeter.ExecuteIfBound(SubmixDashboardEntry.SubmixId, SubmixDashboardEntry.AudioMeterInfo, SubmixDashboardEntry.GetDisplayName(), SubmixMeterTextColor, FSoftObjectPath(SubmixDashboardEntry.Name).GetAssetFName());
 				FAudioMeterProvider::OnUpdateAudioMeterInfo.ExecuteIfBound(SubmixDashboardEntry.SubmixId, SubmixDashboardEntry.AudioMeterInfo, SubmixDashboardEntry.GetDisplayName());
 
 				It.RemoveCurrent();

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -23,11 +24,11 @@ public:
 	 * @param Root                     The widget subtree to snapshot.  If null, snapshots all top-level windows.
 	 * @param MaxDepth                 Maximum recursion depth (default 30).
 	 * @param bIncludeSourceLocations  Include [src=File:Line] tags showing where each widget was created in C++.
-	 * @param bResetCache              When true (default), clears the ref cache before rendering.
-	 *                                 Pass false for observer-driven passes that preserve existing refs.
 	 * @return Indented text representation of the widget tree.
+	 *
+	 * Refs are append-only: a widget keeps the ref it was given by an earlier snapshot or another tool until a purge.
 	 */
-	SLATEINSPECTORTOOLSET_API static FString Render(TSharedPtr<SWidget> Root, int32 MaxDepth = 30, bool bIncludeSourceLocations = false, bool bResetCache = true);
+	SLATEINSPECTORTOOLSET_API static FString Render(TSharedPtr<SWidget> Root, int32 MaxDepth = 30, bool bIncludeSourceLocations = false);
 
 	/** Register a custom widget type so it appears in snapshots. */
 	SLATEINSPECTORTOOLSET_API static void RegisterWidgetRole(const FName& WidgetType, const FString& Role, const FString& RefPrefix);

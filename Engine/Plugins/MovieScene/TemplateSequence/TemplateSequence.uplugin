@@ -19,6 +19,10 @@
 		{
 			"Name": "LevelSequenceEditor",
 			"Enabled": true
+		},
+		{
+			"Name": "SequencerScripting",
+			"Enabled": true
 		}
 	],
 	"Modules" :
@@ -32,6 +36,11 @@
 			"Name" : "TemplateSequenceEditor",
 			"Type" : "Editor",
 			"LoadingPhase" : "PostEngineInit"
+		},
+		{
+			"Name" : "TemplateSequenceScripting",
+			"Type" : "UncookedOnly",
+			"LoadingPhase" : "Default"
 		}
 	]
 }

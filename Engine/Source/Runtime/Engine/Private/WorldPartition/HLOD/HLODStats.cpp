@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "WorldPartition/HLOD/HLODStats.h"
 #include "UObject/NameTypes.h"
@@ -29,3 +30,36 @@ const FName FWorldPartitionHLODStats::MemoryDiskSizeBytes(TEXT("MemoryDiskSizeBy
 const FName FWorldPartitionHLODStats::BuildTimeLoadMilliseconds(TEXT("BuildTimeLoadMilliseconds"));
 const FName FWorldPartitionHLODStats::BuildTimeBuildMilliseconds(TEXT("BuildTimeBuildMilliseconds"));
 const FName FWorldPartitionHLODStats::BuildTimeTotalMilliseconds(TEXT("BuildTimeTotalMilliseconds"));
+
+TConstArrayView<FName> FWorldPartitionHLODStats::GetStatNames()
+{
+	static const FName StatNames[] =
+	{
+		InputActorCount,
+		InputTriangleCount,
+		InputVertexCount,
+
+		MeshInstanceCount,
+		MeshNaniteTriangleCount,
+		MeshNaniteVertexCount,
+		MeshTriangleCount,
+		MeshVertexCount,
+		MeshUVChannelCount,
+
+		MaterialBaseColorTextureSize,
+		MaterialNormalTextureSize,
+		MaterialEmissiveTextureSize,
+		MaterialMetallicTextureSize,
+		MaterialRoughnessTextureSize,
+		MaterialSpecularTextureSize,
+
+		MemoryMeshResourceSizeBytes,
+		MemoryTexturesResourceSizeBytes,
+		MemoryDiskSizeBytes,
+
+		BuildTimeLoadMilliseconds,
+		BuildTimeBuildMilliseconds,
+		BuildTimeTotalMilliseconds
+	};
+	return StatNames;
+}

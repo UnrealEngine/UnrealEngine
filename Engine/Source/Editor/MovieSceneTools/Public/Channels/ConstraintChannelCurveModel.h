@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -9,12 +10,12 @@
 #include "CoreTypes.h"
 #include "CurveEditorTypes.h"
 #include "Curves/KeyHandle.h"
-#include "Delegates/IDelegateInstance.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "KeyBarCurveModel.h"
 #include "Misc/Optional.h"
 #include "Templates/SharedPointer.h"
 #include "Templates/Tuple.h"
+#include "UObject/NameTypes.h"
 #include "UObject/UnrealType.h"
 #include "UObject/WeakObjectPtr.h"
 #include "UObject/WeakObjectPtrTemplates.h"
@@ -38,7 +39,6 @@ public:
 	static ECurveEditorViewID ViewID;
 
 	FConstraintChannelCurveModel(TMovieSceneChannelHandle<FMovieSceneConstraintChannel> InChannel, UMovieSceneSection* InOwningSection, TWeakPtr<ISequencer> InWeakSequencer);
-	~FConstraintChannelCurveModel();
 	//FCurveModel
 	virtual const void* GetCurve() const override;
 
@@ -61,6 +61,7 @@ public:
 	virtual int32 GetNumKeys() const override;
 	virtual void GetNeighboringKeys(const FKeyHandle InKeyHandle, TOptional<FKeyHandle>& OutPreviousKeyHandle, TOptional<FKeyHandle>& OutNextKeyHandle) const override {}
 	virtual bool Evaluate(double ProspectiveTime, double& OutValue) const override;
+	virtual bool DrivesOtherKeysOnMove() const override;
 	virtual void AddKeys(TArrayView<const FKeyPosition> InKeyPositions, TArrayView<const FKeyAttributes> InAttributes, TArrayView<TOptional<FKeyHandle>>* OutKeyHandles) override;
 	virtual void RemoveKeys(TArrayView<const FKeyHandle> InKeys, double InCurrentTime) override;
 
@@ -75,15 +76,13 @@ public:
 
 
 private:
-	void FixupCurve();
 	FMovieSceneConstraintChannel* GetChannel() const;
 
 private:
 	mutable TMovieSceneChannelHandle<FMovieSceneConstraintChannel> ChannelHandle;
+	FName ChannelName;
 	TWeakObjectPtr<UMovieSceneSection> WeakSection;
 	FGuid LastSignature;
 	TWeakPtr<ISequencer> WeakSequencer;
 	TWeakObjectPtr<UTickableConstraint> Constraint;
-
-	FDelegateHandle OnDestroyHandle;
 };

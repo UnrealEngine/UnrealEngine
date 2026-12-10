@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "SceneStatePropertyBindingExtension.h"
 #include "EdGraphSchema_K2.h"
@@ -91,7 +92,7 @@ void FBindingExtension::UpdateContextStruct(TConstStructView<FPropertyBindingBin
 	}
 }
 
-bool FBindingExtension::CanBindToProperty(const FPropertyBindingPath& InTargetPath, const IPropertyHandle& InPropertyHandle) const
+bool FBindingExtension::CanBindToProperty(const IPropertyBindingBindingCollectionOwner& InBindingsOwner, const FPropertyBindingPath& InTargetPath, const IPropertyHandle& InPropertyHandle) const
 {
 	const FProperty* PropertyToBind = InPropertyHandle.GetProperty();
 	return PropertyToBind && !IsOutputProperty(PropertyToBind);

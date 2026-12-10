@@ -1,9 +1,11 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Transcoder/TmvMediaTranscodeMemoryBudget.h"
 
 #include "DynamicRHI.h"
 #include "HAL/PlatformMemory.h"
+#include "HAL/PlatformMisc.h"
 #include "RHIStats.h"
 #include "TmvMediaLog.h"
 
@@ -18,7 +20,7 @@ static FAutoConsoleVariableRef CVarTmvTranscodeMemoryAwareConcurrency(
 	TEXT("At 1 (default) transcode stages cap the frames they keep in flight to what memory can hold, ")
 	TEXT("measured at the first frame, and refuse work that cannot fit at all - this is what stops a ")
 	TEXT("high-resolution transcode exhausting memory and hanging the GPU. At 0, the legacy fixed count ")
-	TEXT("is used instead (NumProducerThreads, or 8 when unset)."),
+	TEXT("is used instead (NumProducerThreads, or one frame per hardware thread when unset)."),
 	ECVF_RenderThreadSafe);
 
 namespace UE::TmvMedia
@@ -169,5 +171,27 @@ namespace UE::TmvMedia
 			*AvailableDetail, InBudget.Fraction);
 
 		return AllowedFrames;
+	}
+
+	int32 GetRequestedFramesInFlight(int32 InNumProducerThreads)
+	{
+		if (InNumProducerThreads > 0)
+		{
+			return FMath::Clamp(InNumProducerThreads, 1, FMath::Max(1, FPlatformMisc::NumberOfCoresIncludingHyperthreads()));
+		}
+
+		// Frames encode independently, while threads inside one frame's encoder split it into tiles and wait for the
+		// slowest. So parallelism goes to frames first: one per hardware thread. When memory allows fewer, the
+		// encoders get the remaining threads (see GetEncoderThreadsPerFrame).
+		return FMath::Max(1, FPlatformMisc::NumberOfCoresIncludingHyperthreads());
+	}
+
+	int32 GetEncoderThreadsPerFrame(int32 InFramesInFlight)
+	{
+		if (InFramesInFlight <= 0)
+		{
+			return 0;
+		}
+		return FMath::Max(1, FPlatformMisc::NumberOfCoresIncludingHyperthreads() / InFramesInFlight);
 	}
 }

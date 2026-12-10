@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Common/CmdLineProcessor.h"
 
@@ -50,6 +51,85 @@ namespace
 		// Pure tokens do not start with -.. i.e. are not flags or switches.
 		// Pure token can be empty string.
 		return Token.Len() == 0 || Token[0] != TEXT('-');
+	}
+
+	bool IsTypographicDash(TCHAR Ch)
+	{
+		return Ch == TEXT('\u2010') // hyphen
+			|| Ch == TEXT('\u2011') // non-breaking hyphen
+			|| Ch == TEXT('\u2012') // figure dash
+			|| Ch == TEXT('\u2013') // en-dash
+			|| Ch == TEXT('\u2014') // em-dash
+			|| Ch == TEXT('\u2015') // horizontal bar
+			|| Ch == TEXT('\u2212') // minus sign
+			|| Ch == TEXT('\uFE58') // small em-dash
+			|| Ch == TEXT('\uFE63') // small hyphen-minus
+			|| Ch == TEXT('\uFF0D'); // fullwidth hyphen-minus
+	}
+
+	bool IsAnyDash(TCHAR Ch)
+	{
+		return Ch == TEXT('-') || IsTypographicDash(Ch);
+	}
+
+	bool IsTypographicQuote(TCHAR Ch)
+	{
+		return Ch == TEXT('\u201C') // left double quotation mark
+			|| Ch == TEXT('\u201D') // right double quotation mark
+			|| Ch == TEXT('\u201E') // double low-9 quotation mark
+			|| Ch == TEXT('\u201F') // double high-reversed-9 quotation mark
+			|| Ch == TEXT('\u2018') // left single quotation mark
+			|| Ch == TEXT('\u2019') // right single quotation mark
+			|| Ch == TEXT('\uFF02'); // fullwidth quotation mark
+	}
+
+	void SanitiseTypographicCharacters(FString& Token)
+	{
+		if (Token.Len() == 0)
+		{
+			return;
+		}
+
+		// Replace typographic double quotes at structural positions (boundaries and after =)
+		// IsValidIndex guards against degenerate tokens (e.g. a single quote character) where Len()-2 or EqualsIdx+1 would be out of bounds.
+		auto ReplaceTypographicQuoteAt = [&Token](int32 Idx) -> bool
+		{
+			if (Token.IsValidIndex(Idx) && IsTypographicQuote(Token[Idx]))
+			{
+				Token[Idx] = TEXT('"');
+				return true;
+			}
+			return false;
+		};
+		ReplaceTypographicQuoteAt(0);
+		ReplaceTypographicQuoteAt(Token.Len() - 1);
+		// A token is fully quoted when the tokeniser preserved outer quotes, e.g. "-mode=PatchGeneration".
+		// This happens for tokens loaded from a CommandLineFile where the quotes are part of the string.
+		// AdjustArgument (called after sanitisation) strips these outer quotes, but it only
+		// recognises ASCII quotes, so typographic quotes must be replaced first.
+		const bool bFullyQuoted = Token.Len() >= 2 && Token[0] == TEXT('"') && Token[Token.Len() - 1] == TEXT('"');
+		const int32 EqualsIdx = Token.Find(TEXT("="));
+		if (EqualsIdx != INDEX_NONE)
+		{
+			if (ReplaceTypographicQuoteAt(EqualsIdx + 1))
+			{
+				ReplaceTypographicQuoteAt(Token.Len() - (bFullyQuoted ? 2 : 1));
+			}
+		}
+
+		// BPT only uses single-dash arguments (e.g. -mode=, -help), so collapse any leading dashes to a single '-'.
+		// This also ends up replacing any typographic dashes.
+		const int32 DashSearchStart = bFullyQuoted ? 1 : 0;
+		int32 NumLeadingDashes = 0;
+		for (int32 Idx = DashSearchStart; Idx < Token.Len() && IsAnyDash(Token[Idx]); ++Idx)
+		{
+			++NumLeadingDashes;
+		}
+		if (NumLeadingDashes > 0)
+		{
+			Token.RemoveAt(DashSearchStart, NumLeadingDashes - 1);
+			Token[DashSearchStart] = TEXT('-');
+		}
 	}
 
 	bool IsEmptyOrWhitespace(const TCHAR* Str)
@@ -180,13 +260,14 @@ FCmdLineProcessor::FCmdLineProcessor(int32 ArgC, TCHAR* ArgV[], const FString& I
 	for (int32 Option = 1; Option < ArgC; Option++)
 	{
 		FString Argument(ArgV[Option]);
-		AdjustArgument(Argument);
-		Tokens.Add(Argument);
 		if (!OriginalCommandLine.IsEmpty())
 		{
 			OriginalCommandLine += TEXT(" ");
 		}
 		OriginalCommandLine += Argument;
+		SanitiseTypographicCharacters(Argument);
+		AdjustArgument(Argument);
+		Tokens.Add(Argument);
 	}
 }
 
@@ -312,6 +393,7 @@ bool FCmdLineProcessor::ProcessCommandlineFiles()
 						FString NewToken;
 						while (FParse::Token(CommandlinePtr, NewToken, true))
 						{
+							SanitiseTypographicCharacters(NewToken);
 							AdjustArgument(NewToken);
 							NewTokens.Add(MoveTemp(NewToken));
 						}
@@ -476,6 +558,11 @@ void FCmdLineProcessor::AddDesiredEngineFlags()
 
 	EngineFlags.Add(TEXT("-usehyperthreading"));
 	EngineFlags.Add(TEXT("-unattended"));
+	// Suppress UE's default platform output devices so only BPT's own output writes to user-visible streams.
+	//   -NOCONSOLE     prevents GLogConsole — needed on Linux (FLinuxConsoleOutputDevice writes to stdout).
+	//   -NODEBUGOUTPUT prevents FOutputDeviceDebug — needed on Mac (routes via NSLog as "[UE] LogXxx:" lines).
+	EngineFlags.Add(TEXT("-NOCONSOLE"));
+	EngineFlags.Add(TEXT("-NODEBUGOUTPUT"));
 
 #if PLATFORM_MAC
 	EngineFlags.Add(TEXT(" -UseNSURLSession"));

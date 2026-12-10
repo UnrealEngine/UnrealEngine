@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "CompositeLayerSimplePassesCustomization.h"
 
@@ -21,6 +22,6 @@ void FCompositeLayerSimplePassesCustomization::CustomizeLayerDetails(IDetailLayo
 
 	AddDefaultLayerProperties(LayerCategory);
 
-	UCompositeLayerBase* Layer = (Objects.Num() == 1 && Objects[0].IsValid()) ? Objects[0].Get() : nullptr;
-	AddPassesGroup(InDetailLayout, LayerCategory, Layer);
+	// Layer passes are managed by the main panel layer tree
+	HideLayerPasses(InDetailLayout);
 }

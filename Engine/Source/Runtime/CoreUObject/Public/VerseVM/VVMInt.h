@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -17,6 +18,9 @@
 
 namespace Verse
 {
+
+AUTORTFM_OPEN uint32 GetTypeHash(VInt Int);
+
 struct AUTORTFM_DISABLE VInt : VValue
 {
 	// Be careful using this! Only classes expecting a uninitialized int should use this such as:

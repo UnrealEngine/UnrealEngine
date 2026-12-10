@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -11,8 +12,8 @@
 #include "IAudioEndpoint.h"
 #include "GameInputHapticEndpointSettings.h"
 
-#include "Windows/AllowWindowsPlatformTypes.h"
-#include "Windows/AllowWindowsPlatformAtomics.h"
+#include "Microsoft/AllowMicrosoftPlatformTypes.h"
+#include "Microsoft/AllowMicrosoftPlatformAtomics.h"
 
 #include "Microsoft/COMPointer.h"
 
@@ -22,8 +23,8 @@ THIRD_PARTY_INCLUDES_START
 #include <ksmedia.h>
 THIRD_PARTY_INCLUDES_END
 
-#include "Windows/HideWindowsPlatformAtomics.h"
-#include "Windows/HideWindowsPlatformTypes.h"
+#include "Microsoft/HideMicrosoftPlatformAtomics.h"
+#include "Microsoft/HideMicrosoftPlatformTypes.h"
 
 class FRunnableThread;
 class FGameInputHapticAudioDevice;

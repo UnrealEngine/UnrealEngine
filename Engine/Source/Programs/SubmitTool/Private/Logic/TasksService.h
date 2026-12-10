@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -6,6 +7,7 @@
 #include "Logic/Validators/ValidatorBase.h"
 #include "Parameters/SubmitToolParameters.h"
 #include "Logic/Services/Interfaces/ISubmitToolService.h"
+#include "Logic/Services/SubmitToolServiceProvider.h"
 
 class FChangelistService;
 class FTagService;
@@ -19,7 +21,7 @@ DECLARE_MULTICAST_DELEGATE_OneParam(FOnTaskRunStateChanged, bool /*bValid*/)
 class FTasksService : public ISubmitToolService
 {
 public:
-	FTasksService(const TMap<FString, FString>& Tasks, const FString& InTelemetryCustomEvent);
+	FTasksService(const TMap<FString, FString>& Tasks, const FString& InTelemetryCustomEvent, TWeakPtr<FSubmitToolServiceProvider> InServiceProvider);
 	virtual ~FTasksService();
 
 	virtual void InitializeTasks(const TArray<TSharedRef<FValidatorBase>>& InTasks);
@@ -48,6 +50,7 @@ public:
 
 	virtual void StopTasks(const FName& InValidatorId = FName(), bool InbAsFailed = false);
 	virtual void StopTasksByArea(const ETaskArea& InArea);
+	virtual void RefreshTasksApplicability();
 
 	FOnTaskFinished OnTasksQueueFinished;
 	FOnSingleTaskFinished OnSingleTaskFinished;
@@ -60,6 +63,8 @@ protected:
 	virtual void PrintErrorSummary();
 
 	virtual void InvalidateDependants(const TSharedPtr<FValidatorBase>& InTask);
+	virtual bool IsTaskRelevantToCL(const TSharedPtr<FValidatorBase>& InTask) const { TSet<FName> Visited; return IsTaskRelevantToCL(InTask, Visited); }
+	virtual bool IsTaskRelevantToCL(const TSharedPtr<FValidatorBase>& InTask, TSet<FName>& InOutVisited) const;
 
 	TMap<FName, TSharedPtr<FValidatorBase>> Tasks;
 	TArray<TWeakPtr<const FValidatorBase>> CachedTasksArray;
@@ -69,6 +74,7 @@ protected:
 
 	const FString TelemetryBaseId;
 	uint64_t Execution = 1;
+	TWeakPtr<FSubmitToolServiceProvider> ServiceProvider;
 
 	FTSTicker::FDelegateHandle TickerHandle;
 };

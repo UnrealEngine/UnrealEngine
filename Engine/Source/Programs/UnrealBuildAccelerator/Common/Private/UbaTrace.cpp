@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "UbaTrace.h"
 #include "UbaFileAccessor.h"
@@ -61,6 +62,8 @@ namespace uba
 
 			if (myEnd > trace.m_memoryCapacity)
 			{
+				if (!trace.m_capacityAbortLogged.exchange(true))
+					trace.m_logger.Warning(TC("Trace memory capacity (%s) reached. Further trace entries are dropped and the trace is truncated"), BytesToText(trace.m_memoryCapacity).str);
 				m_myStart = myStart;
 				m_aborted = true;
 				return;
@@ -177,18 +180,46 @@ namespace uba
 
 	bool Trace::StartWrite(const tchar* namedTrace, u64 traceMemCapacity, const tchar* channelName)
 	{
+		// The size header at offset 0 is 32 bits, so no position past 4gb can be published or read back.
+		if (traceMemCapacity > UINT_MAX)
+		{
+			m_logger.Warning(TC("Trace capacity %s exceeds the 32-bit size header; clamping to %s"), BytesToText(traceMemCapacity).str, BytesToText(u64(UINT_MAX)).str);
+			traceMemCapacity = UINT_MAX;
+		}
+
 		m_memoryCapacity = traceMemCapacity;
 		const tchar* mappingName = namedTrace;
 		#if !PLATFORM_WINDOWS
 		mappingName = nullptr;
 		#endif
-		m_memoryHandle = FileMapping_Create(m_logger, PAGE_READWRITE|SEC_RESERVE, m_memoryCapacity, mappingName, TC("Trace"));
-		if (!m_memoryHandle.IsValid())
-			return false;
-		if (GetLastError() != ERROR_ALREADY_EXISTS)
+
+		// Trace names are not unique across processes. UbaCli (session id) and UbaHost (Trace_Create) derive them
+		// from a timestamp with second resolution, so producers starting in the same second ask for the same name.
+		// The mapping name is machine wide; the later producer would get the existing mapping, fail and run without
+		// any trace. Suffix the name until we own a fresh mapping.
+		StringBuffer<256> uniqueName;
+		for (u32 retryIndex = 0;; ++retryIndex)
 		{
-			m_memoryBegin = FileMapping_Map(m_logger, m_memoryHandle, FILE_MAP_WRITE, 0, m_memoryCapacity);
+			if (retryIndex)
+				mappingName = uniqueName.Clear().Append(namedTrace).Append('_').AppendValue(retryIndex).data;
+			m_memoryHandle = FileMapping_Create(m_logger, PAGE_READWRITE|SEC_RESERVE, m_memoryCapacity, mappingName, TC("Trace"));
+			if (!m_memoryHandle.IsValid())
+				return false;
+			if (!mappingName || GetLastError() != ERROR_ALREADY_EXISTS)
+				break;
+			FileMapping_Close(m_logger, m_memoryHandle, TC("Trace"));
+			m_memoryHandle = {};
+			if (retryIndex == 100)
+				return m_logger.Warning(TC("Failed to find unused trace mapping name for '%s'. No trace will be available"), namedTrace);
 		}
+
+		if (mappingName && mappingName != namedTrace)
+		{
+			m_logger.Info(TC("Trace name '%s' already in use, using '%s'"), namedTrace, mappingName);
+			namedTrace = mappingName;
+		}
+
+		m_memoryBegin = FileMapping_Map(m_logger, m_memoryHandle, FILE_MAP_WRITE, 0, m_memoryCapacity);
 
 		if (!m_memoryBegin)
 		{
@@ -202,6 +233,7 @@ namespace uba
 		m_memoryCommitted.store(0, std::memory_order_relaxed);
 		m_firstAbortPos.store(~u64(0), std::memory_order_relaxed);
 		m_inflightWriters.store(0, std::memory_order_relaxed);
+		m_capacityAbortLogged.store(false, std::memory_order_relaxed);
 		m_startTime = GetTime();
 		u64 systemStartTimeUs = GetSystemTimeUs();
 
@@ -223,9 +255,16 @@ namespace uba
 
 		if (namedTrace)
 		{
+			// Start the fd server now so readers can fetch this mapping's fd the instant they see it
+			// published below. Otherwise (posix) it isn't started until storage init, leaving a window
+			// where a reader sees the trace name on the channel but gets ENOENT fetching the fd.
+			FileMapping_EnsureFdServer(m_logger);
+
 			#if !PLATFORM_WINDOWS
+			// posix mappings have no name — publish the handle value; the reader fetches the fd
+			// from our fd socket (FileMapping_DuplicateFromHost)
 			StringBuffer<64> uidName;
-			GetMappingHandleName(uidName, m_memoryHandle.internal);
+			uidName.AppendValue(m_memoryHandle.internal);
 			namedTrace = uidName.data;
 			#endif
 
@@ -277,14 +316,28 @@ namespace uba
 		if (m_channel.IsInitialized())
 			m_channel.Write(TC(""), m_namedTrace.c_str());
 
+		// Scoped so the summary writer releases its in-flight count before the publish inside Write. The size header
+		// only advances while no writer is in flight.
+		u64 summaryEnd = 0;
 		{
 			u64 t = GetTime() - m_startTime;
 			u64 size = 1 + Get7BitEncodedCount(t);
 			TraceWriter writer(*this, size);
-			if (!writer.IsValid())
-				return false;
-			writer.WriteByte(TraceType_Summary);
-			writer.Write7BitEncoded(t);
+			if (writer.IsValid())
+			{
+				writer.WriteByte(TraceType_Summary);
+				writer.Write7BitEncoded(t);
+				summaryEnd = writer.GetPosition();
+			}
+		}
+
+		// The in-memory summary counts only if the published region reaches it. An abort pins the publish ceiling at
+		// its own position, so a summary reserved and filled after that point still lands outside the saved bytes.
+		if (!summaryEnd || GetPublishedSize() < summaryEnd)
+		{
+			bool capacityReached = m_memoryReserved.load(std::memory_order_relaxed) > m_memoryCapacity;
+			m_logger.Error(TC("Trace summary falls outside the saved region (%s); appending it to the file, which is truncated"), capacityReached ? TC("trace memory capacity reached") : TC("trace memory commit failed"));
+			return Write(writeFileName, true);
 		}
 
 		return Write(writeFileName, false); // Don't write summary, already included in memory
@@ -375,7 +428,9 @@ namespace uba
 				u64 memAvail;
 				u64 memTotal;
 				GetMemoryInfo(m_logger, memAvail, memTotal);
-				SessionUpdate(0, 0, 0, 0, 0, memAvail, memTotal, cpuLoad);
+				MemoryInfo memInfo;
+				GetMemoryInfo2(m_logger, memInfo);
+				SessionUpdate(0, 0, 0, 0, 0, memAvail, memTotal, memInfo.physicalAvailable, memInfo.physicalTotal, memInfo.pageFileInUse, memInfo.pageFileTotal, cpuLoad);
 			}
 			u32 threadIntervalMs = m_threadIntervalMs;
 			lock.Leave();
@@ -413,7 +468,7 @@ namespace uba
 
 		void* address = m_memoryBegin + currentCommitted;
 		u64 toCommit = needed - currentCommitted;
-		if (!FileMapping_Commit(m_logger, address, toCommit))
+		if (!FileMapping_Commit2(m_logger, m_memoryHandle, currentCommitted, address, toCommit))
 		{
 			m_logger.Warning(TC("Failed to commit memory for trace (End: %llu Capacity: %llu, Already Committed: %llu, Needed: %llu): %s"), endPosition, m_memoryCapacity, currentCommitted, needed, LastErrorToText().data);
 			return false;
@@ -520,9 +575,9 @@ namespace uba
 		writer.WriteString(info);
 	}
 
-	void Trace::SessionUpdate(u32 sessionId, u32 connectionCount, u64 send, u64 recv, u64 lastPing, u64 memAvail, u64 memTotal, float cpuLoad)
+	void Trace::SessionUpdate(u32 sessionId, u32 connectionCount, u64 send, u64 recv, u64 lastPing, u64 memAvail, u64 memTotal, u64 memPhysicalAvail, u64 memPhysicalTotal, u64 memPageFileInUse, u64 memPageFileTotal, float cpuLoad)
 	{
-		u64 payload = Get7BitEncodedCount(sessionId) + Get7BitEncodedCount(connectionCount) + Get7BitEncodedCount(send) + Get7BitEncodedCount(recv) + Get7BitEncodedCount(lastPing) + Get7BitEncodedCount(memAvail) + Get7BitEncodedCount(memTotal) + 4;
+		u64 payload = Get7BitEncodedCount(sessionId) + Get7BitEncodedCount(connectionCount) + Get7BitEncodedCount(send) + Get7BitEncodedCount(recv) + Get7BitEncodedCount(lastPing) + Get7BitEncodedCount(memAvail) + Get7BitEncodedCount(memTotal) + Get7BitEncodedCount(memPhysicalAvail) + Get7BitEncodedCount(memPhysicalTotal) + Get7BitEncodedCount(memPageFileInUse) + Get7BitEncodedCount(memPageFileTotal) + 4;
 		BEGIN_TRACE_ENTRY(SessionUpdate, payload);
 		writer.Write7BitEncoded(sessionId);
 		writer.Write7BitEncoded(connectionCount);
@@ -531,6 +586,10 @@ namespace uba
 		writer.Write7BitEncoded(lastPing);
 		writer.Write7BitEncoded(memAvail);
 		writer.Write7BitEncoded(memTotal);
+		writer.Write7BitEncoded(memPhysicalAvail);
+		writer.Write7BitEncoded(memPhysicalTotal);
+		writer.Write7BitEncoded(memPageFileInUse);
+		writer.Write7BitEncoded(memPageFileTotal);
 		writer.WriteU32(*(u32*)&cpuLoad);
 	}
 
@@ -557,27 +616,51 @@ namespace uba
 		writer.WriteU32(sessionId);
 	}
 
-	void Trace::ProcessAdded(u32 sessionId, u32 processId, StringView description, StringView breadcrumbs)
+	void Trace::ProcessAdded(u32 sessionId, u32 processId, StringView description, StringView breadcrumbs, StringView applicationName)
 	{
+		u32 applicationIndex = AddString(applicationName.GetFileName());
 		BinaryWriter::PreparedLongString prepared(breadcrumbs, 20);
-		u64 payload = 4 + 4 + GetStringWriteSize(description.data, description.count) + prepared.GetWriteSize();
+		u64 payload = 4 + 4 + GetStringWriteSize(description.data, description.count) + prepared.GetWriteSize() + Get7BitEncodedCount(applicationIndex);
 		BEGIN_TRACE_ENTRY(ProcessAdded, payload);
 		writer.WriteU32(sessionId);
 		writer.WriteU32(processId);
 		writer.WriteString(description);
 		writer.WriteLongString(prepared);
+		writer.Write7BitEncoded(applicationIndex);
 	}
 
-	void Trace::ProcessEnvironmentUpdated(u32 processId, StringView reason, u32 prevExitCode, const u8* prevStats, u64 prevStatsSize, StringView breadcrumbs)
+	void Trace::ProcessEnvironmentUpdated(u32 processId, StringView reason, u32 prevExitCode, const u8* prevStats, u64 prevStatsSize, StringView breadcrumbs, const Vector<ProcessLogLine>* prevLogLines)
 	{
 		BinaryWriter::PreparedLongString prepared(breadcrumbs, 20);
-		u64 payload = 4 + GetStringWriteSize(reason.data, reason.count) + prevStatsSize + prepared.GetWriteSize();
+		u64 logSize = 0;
+		u32 lineCount = 0;
+		if (prevLogLines)
+			for (auto& line : *prevLogLines)
+			{
+				if (lineCount >= 100)
+					break;
+				++lineCount;
+				logSize += 1 + GetStringWriteSize(line.text.data(), line.text.size());
+			}
+		u64 payload = 4 + GetStringWriteSize(reason.data, reason.count) + 4 + prevStatsSize + prepared.GetWriteSize() + logSize + 1; // trailing 255 terminator
 		BEGIN_TRACE_ENTRY(ProcessEnvironmentUpdated, payload);
 		writer.WriteU32(processId);
 		writer.WriteString(reason);
-		//writer.WriteU32(prevExitCode); // TODO: Add this on next trace version update
+		writer.WriteU32(prevExitCode);
 		writer.WriteBytes(prevStats, prevStatsSize);
 		writer.WriteLongString(prepared);
+
+		u32 emitted = 0;
+		if (prevLogLines)
+			for (auto& line : *prevLogLines)
+			{
+				if (emitted >= lineCount)
+					break;
+				++emitted;
+				writer.WriteByte(line.type);
+				writer.WriteString(line.text);
+			}
+		writer.WriteByte(255);
 	}
 
 	void Trace::ProcessExited(u32 processId, u32 exitCode, const u8* data, u64 dataSize, const Vector<ProcessLogLine>& logLines)
@@ -788,6 +871,13 @@ namespace uba
 		writer.Write7BitEncoded(statusRow);
 		writer.Write7BitEncoded(statusColumn);
 		writer.Write7BitEncoded(stringId);
+	}
+
+	void Trace::TitleUpdate(StringView title)
+	{
+		u64 payload = GetStringWriteSize(title.data, title.count);
+		BEGIN_TRACE_ENTRY(TitleUpdate, payload);
+		writer.WriteString(title);
 	}
 
 	void Trace::DriveUpdate(const tchar drive, u8 busyPercent, u32 readCount, u64 readBytes, u32 writeCount, u64 writeBytes)

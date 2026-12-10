@@ -1,16 +1,22 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "MLDeformerMorphModelEditorModel.h"
+#include "MLDeformerVertexMap.h"
 #include "MLDeformerMorphModel.h"
+#include "MLDeformerMaskHelpers.h"
 #include "MLDeformerMorphModelVizSettings.h"
 #include "MLDeformerMorphModelInstance.h"
 #include "MLDeformerEditorToolkit.h"
 #include "MLDeformerEditorStyle.h"
 #include "MLDeformerInputInfo.h"
+#include "MLDeformerMorphModelInputInfo.h"
 #include "MLDeformerComponent.h"
 #include "MLDeformerGeomCacheHelpers.h"
 #include "Components/ExternalMorphSet.h"
 #include "Animation/DebugSkelMeshComponent.h"
+#include "Animation/AnimSingleNodeInstance.h"
+#include "Animation/AnimationAsset.h"
 #include "Animation/MorphTarget.h"
 #include "Rendering/SkeletalMeshModel.h"
 #include "Rendering/SkeletalMeshLODModel.h"
@@ -26,6 +32,191 @@
 
 namespace UE::MLDeformer
 {
+	bool FMLDeformerMorphModelEditorModel::GetMorphActivityStats(FMorphActivityStats& OutStats, bool bIncludeSamplingContext) const
+	{
+		OutStats = FMorphActivityStats();
+		const FMLDeformerEditorToolkit* Toolkit = GetEditor();
+		if (Toolkit && Toolkit->IsTraining())
+		{
+			OutStats.ErrorCode = TEXT("Busy");
+			OutStats.Error = TEXT("Training is in progress.");
+			return false;
+		}
+		const UMLDeformerMorphModel* MorphModel = GetMorphModel();
+		const UMLDeformerComponent* Component = FindMLDeformerComponent(ActorID_Test_MLDeformed);
+		if (!MorphModel || !Component)
+		{
+			OutStats.ErrorCode = TEXT("PreviewUnavailable");
+			OutStats.Error = TEXT("The tracked test ML Deformer component is unavailable.");
+			return false;
+		}
+		const UMLDeformerMorphModelInstance* Instance = Cast<UMLDeformerMorphModelInstance>(Component->GetModelInstance());
+		if (!Instance)
+		{
+			OutStats.ErrorCode = TEXT("ModelInstanceUnavailable");
+			OutStats.Error = TEXT("The tracked preview has no morph model instance.");
+			return false;
+		}
+		const USkeletalMeshComponent* FinalComponent = Instance->GetFinalSkeletalMeshComponent();
+		if (!FinalComponent)
+		{
+			OutStats.ErrorCode = TEXT("PreviewUnavailable");
+			OutStats.Error = TEXT("The final preview skeletal mesh component is unavailable.");
+			return false;
+		}
+		const int32 LOD = FinalComponent->GetPredictedLODLevel();
+		if (LOD < 0 || LOD >= MorphModel->GetNumLODs() || !MorphModel->GetMorphTargetSet(LOD).IsValid())
+		{
+			OutStats.ErrorCode = TEXT("MorphLODUnavailable");
+			OutStats.Error = TEXT("The effective preview LOD has no generated morph set.");
+			return false;
+		}
+		FExternalMorphSetWeights* WeightData = Instance->FindWeightData(LOD);
+		if (!WeightData)
+		{
+			OutStats.ErrorCode = TEXT("MorphWeightsUnavailable");
+			OutStats.Error = TEXT("The tracked instance has no weights at its effective LOD.");
+			return false;
+		}
+		const int32 TotalCount = MorphModel->GetNumMorphTargets(LOD);
+		if (WeightData->Weights.Num() != TotalCount || !FMath::IsFinite(WeightData->ActiveWeightThreshold) || WeightData->ActiveWeightThreshold < 0.0f)
+		{
+			OutStats.ErrorCode = TEXT("InconsistentMorphData");
+			OutStats.Error = TEXT("The preview weights or activity threshold do not match the generated morph set.");
+			return false;
+		}
+		WeightData->UpdateNumActiveMorphTargets();
+		OutStats.ActiveCount = WeightData->NumActiveMorphTargets;
+		OutStats.TotalCount = TotalCount;
+		OutStats.EffectiveLOD = LOD;
+		OutStats.ActivityThreshold = WeightData->ActiveWeightThreshold;
+		OutStats.Percentage = TotalCount > 0 ? (100.0 * OutStats.ActiveCount / TotalCount) : 100.0;
+		if (bIncludeSamplingContext)
+		{
+			OutStats.ComponentPath = FinalComponent->GetPathName();
+			UAnimSingleNodeInstance* AnimationInstance = FinalComponent->GetSingleNodeInstance();
+			if (AnimationInstance)
+			{
+				const UAnimationAsset* Animation = AnimationInstance->GetCurrentAsset();
+				OutStats.AnimationPath = Animation ? Animation->GetPathName() : FString();
+				OutStats.AnimationTime = AnimationInstance->GetCurrentTime();
+				OutStats.bIsPlaying = AnimationInstance->IsPlaying();
+			}
+		}
+		return true;
+	}
+
+	bool FMLDeformerMorphModelEditorModel::GetMorphTargetDeltaData(
+		int32 MorphTargetIndex,
+		TConstArrayView<FVector3f>& OutDeltas,
+		TConstArrayView<float>& OutMask,
+		FString& OutError) const
+	{
+		OutDeltas = TConstArrayView<FVector3f>();
+		OutMask = TConstArrayView<float>();
+		OutError.Reset();
+		const UMLDeformerMorphModel* MorphModel = GetMorphModel();
+		const UMLDeformerMorphModelInputInfo* InputInfo = MorphModel ? Cast<UMLDeformerMorphModelInputInfo>(MorphModel->GetInputInfo()) : nullptr;
+		if (!MorphModel || !InputInfo)
+		{
+			OutError = TEXT("Stored morph input information is unavailable.");
+			return false;
+		}
+		const int32 NumVertices = MorphModel->GetNumBaseMeshVerts();
+		const TArray<FVector3f>& Deltas = MorphModel->GetMorphTargetDeltas();
+		if (NumVertices <= 0 || NumVertices != InputInfo->GetNumBaseMeshVertices() || Deltas.IsEmpty() || Deltas.Num() % NumVertices != 0)
+		{
+			OutError = TEXT("Stored LOD0 deltas are absent or inconsistent with the imported vertex count.");
+			return false;
+		}
+		if (MorphTargetIndex < 0 || MorphTargetIndex >= Deltas.Num() / NumVertices)
+		{
+			OutError = TEXT("MorphTargetIndex is outside the stored target range.");
+			return false;
+		}
+		const int64 DeltaOffset = static_cast<int64>(MorphTargetIndex) * NumVertices;
+		OutDeltas = MakeArrayView(Deltas.GetData() + DeltaOffset, NumVertices);
+		OutMask = MorphTargetIndex > 0 ? GetMaskForMorphTarget(MorphTargetIndex - 1) : TConstArrayView<float>();
+		if ((!OutMask.IsEmpty() && OutMask.Num() != NumVertices) || !FMath::IsFinite(MorphModel->GetMorphDeltaZeroThreshold()))
+		{
+			OutError = TEXT("The debug mask or delta threshold is inconsistent with the stored target.");
+			return false;
+		}
+		return true;
+	}
+
+	bool FMLDeformerMorphModelEditorModel::GetMorphTargetDeltaPage(
+		int32 MorphTargetIndex,
+		int32 StartVertex,
+		int32 MaxVertices,
+		FMorphTargetDeltaPage& OutPage,
+		FString& OutError) const
+	{
+		OutPage = FMorphTargetDeltaPage();
+		const FMLDeformerEditorToolkit* Toolkit = GetEditor();
+		if (Toolkit && Toolkit->IsTraining())
+		{
+			OutError = TEXT("Training is in progress.");
+			return false;
+		}
+		TConstArrayView<FVector3f> Deltas;
+		TConstArrayView<float> Mask;
+		if (!GetMorphTargetDeltaData(MorphTargetIndex, Deltas, Mask, OutError))
+		{
+			return false;
+		}
+		const UMLDeformerMorphModel* MorphModel = GetMorphModel();
+		const USkeletalMesh* Mesh = MorphModel ? MorphModel->GetSkeletalMesh() : nullptr;
+		if (!MorphModel || !Mesh)
+		{
+			OutError = TEXT("The skeletal mesh is unavailable.");
+			return false;
+		}
+		const FSkeletalMeshModel* ImportedModel = Mesh->GetImportedModel();
+		const FSkeletalMeshRenderData* RenderData = Mesh->GetResourceForRendering();
+		if (!ImportedModel || ImportedModel->LODModels.IsEmpty() || !RenderData || RenderData->LODRenderData.IsEmpty())
+		{
+			OutError = TEXT("The LOD0 imported or render mesh is unavailable.");
+			return false;
+		}
+		const TArray<int32>& VertexMap = ImportedModel->LODModels[0].MeshToImportVertexMap;
+		if (VertexMap.IsEmpty() || VertexMap.Num() != RenderData->LODRenderData[0].GetNumVertices() || StartVertex < 0 || StartVertex >= VertexMap.Num() || MaxVertices < 1 || MaxVertices > 4096)
+		{
+			OutError = TEXT("The vertex range or LOD0 mapping is invalid.");
+			return false;
+		}
+		OutPage.NumRenderVertices = VertexMap.Num();
+		OutPage.NumImportedVertices = Deltas.Num();
+		OutPage.NumStoredTargets = MorphModel->GetMorphTargetDeltas().Num() / Deltas.Num();
+		OutPage.DeltaZeroThreshold = MorphModel->GetMorphDeltaZeroThreshold();
+		const int32 NumVertices = FMath::Min(MaxVertices, VertexMap.Num() - StartVertex);
+		OutPage.Vertices.SetNum(NumVertices);
+		for (int32 PageIndex = 0; PageIndex < NumVertices; ++PageIndex)
+		{
+			FMorphTargetDeltaSample& Sample = OutPage.Vertices[PageIndex];
+			Sample.ImportedVertexIndex = VertexMap[StartVertex + PageIndex];
+			if (Sample.ImportedVertexIndex == INDEX_NONE)
+			{
+				continue;
+			}
+			if (!Deltas.IsValidIndex(Sample.ImportedVertexIndex))
+			{
+				OutError = TEXT("A render vertex maps outside the imported target.");
+				return false;
+			}
+			Sample.PositionDelta = Deltas[Sample.ImportedVertexIndex];
+			Sample.InputMaskWeight = Mask.IsEmpty() ? 1.0f : Mask[Sample.ImportedVertexIndex];
+			FVector3f NormalDelta;
+			Sample.bDebugIncluded = ProcessVertexDelta(Sample.DebugPositionDelta, NormalDelta, Sample.PositionDelta, FVector3f::ZeroVector, OutPage.DeltaZeroThreshold, Sample.InputMaskWeight, 1.0f);
+			if (Sample.PositionDelta.ContainsNaN() || Sample.DebugPositionDelta.ContainsNaN() || !FMath::IsFinite(Sample.InputMaskWeight))
+			{
+				OutError = TEXT("The target contains nonfinite deltas or mask weights.");
+				return false;
+			}
+		}
+		return true;
+	}
+
 	FMLDeformerEditorModel* FMLDeformerMorphModelEditorModel::MakeInstance()
 	{
 		return new FMLDeformerMorphModelEditorModel();
@@ -111,6 +302,16 @@ namespace UE::MLDeformer
 		MorphViz->SetMorphTargetNumber(ClampedMorphTargetNumber);
 	}
 
+	void FMLDeformerMorphModelEditorModel::RebuildEngineMorphTargets()
+	{
+		UMLDeformerMorphModel* MorphModel = GetMorphModel();
+		if (!MorphModel)
+		{
+			return;
+		}
+		InitEngineMorphTargets(MorphModel->GetMorphTargetDeltas());
+	}
+
 	UMLDeformerMorphModel* FMLDeformerMorphModelEditorModel::GetMorphModel() const
 	{ 
 		return Cast<UMLDeformerMorphModel>(Model);
@@ -194,29 +395,30 @@ namespace UE::MLDeformer
 			return;
 		}
 
-		// Check if we have max morph weight information.
-		// If we do not have this yet, we have to initialize the weights to 1.
+		// Use training weight ranges to estimate morph importance, with a maximum weight of 1 when no range is available.
 		UMLDeformerMorphModel* MorphModel = GetMorphModel();
 		const TArray<FFloatInterval>& MinMaxMorphWeights = MorphModel->GetMorphTargetsMinMaxWeights();
 
-		const int32 NumMorphs = MinMaxMorphWeights.Num();
+		const int32 NumMorphs = MorphTargets.Num() - 1;
 
 		// Preallocate space for the standard deviation of each morph target.
 		TArray<float> ErrorValues;
 		if (NumMorphs > 0)
 		{
-			ErrorValues.SetNumZeroed(NumMorphs - 1);
+			ErrorValues.SetNumZeroed(NumMorphs);
 		}
 
 		const int32 LOD = 0;
 		TArray<float> DeltaLengths;
-		for (int32 MorphIndex = 0; MorphIndex < NumMorphs - 1; ++MorphIndex)	// We have one extra morph for the means, skip that one.
+		for (int32 MorphIndex = 0; MorphIndex < NumMorphs; ++MorphIndex)	// We have one extra morph for the means, skip that one.
 		{
 			const UMorphTarget* MorphTarget = MorphTargets[MorphIndex + 1];
 
 			// Calculate the maximum of the absolute values of the min and max weight we saw during training.
 			// We will multiply this with the length of the deltas later on to get an estimate of the maximum deformation for all deltas.
-			const float MaxWeight = !MinMaxMorphWeights.IsEmpty() ? FMath::Max(FMath::Abs(MinMaxMorphWeights[MorphIndex].Min), FMath::Abs(MinMaxMorphWeights[MorphIndex].Min)) : 1.0f;
+			const float MaxWeight = MinMaxMorphWeights.IsValidIndex(MorphIndex)
+				? FMath::Max(FMath::Abs(MinMaxMorphWeights[MorphIndex].Min), FMath::Abs(MinMaxMorphWeights[MorphIndex].Max))
+				: 1.0f;
 
 			// Get the array of deltas.
 			TConstArrayView<FMorphTargetDelta> Deltas = MorphTarget->GetMorphTargetDeltas(LOD);
@@ -237,7 +439,7 @@ namespace UE::MLDeformer
 		TArray<int32> SortedIndices;
 		if (NumMorphs > 0)
 		{
-			SortedIndices.SetNumUninitialized(NumMorphs - 1);
+			SortedIndices.SetNumUninitialized(NumMorphs);
 			for (int32 Index = 0; Index < SortedIndices.Num(); ++Index)
 			{
 				SortedIndices[Index] = Index;
@@ -510,11 +712,7 @@ namespace UE::MLDeformer
 
 		// Precalc an array that maps imported vertices to a render vertex.
 		TArray<int32> ImportedVertexToRenderVertexMapping;
-		ImportedVertexToRenderVertexMapping.SetNumUninitialized(NumBaseMeshVerts);
-		ParallelFor(TEXT("CreateMorphTargets_BuildMapping"), NumBaseMeshVerts, 5, [&](int32 VertexIndex)
-		{
-			ImportedVertexToRenderVertexMapping[VertexIndex] = VertexMap.Find(VertexIndex);
-		});
+		Private::BuildImportedVertexMap(VertexMap, NumBaseMeshVerts, ImportedVertexToRenderVertexMapping);
 
 		TArray<FVector3f> BaseNormals;
 		if (bIncludeNormals)
@@ -659,34 +857,29 @@ namespace UE::MLDeformer
 		Task.EnterProgressFrame();
 	}
 
-	void FMLDeformerMorphModelEditorModel::DebugDrawMorphTarget(FPrimitiveDrawInterface* PDI, const TArray<FVector3f>& MorphDeltas, float DeltaThreshold, int32 MorphTargetIndex, const FVector& DrawOffset)
+	void FMLDeformerMorphModelEditorModel::DebugDrawMorphTarget(FPrimitiveDrawInterface* PDI, int32 MorphTargetIndex, const FVector& DrawOffset)
 	{
 		FMLDeformerSampler* Sampler = GetSamplerForActiveAnim();
-		if (Sampler == nullptr)
+		TConstArrayView<FVector3f> Deltas;
+		TConstArrayView<float> MorphMask;
+		FString Error;
+		const UMLDeformerMorphModel* MorphModel = GetMorphModel();
+		if (!Sampler || !PDI || !MorphModel || !GetMorphTargetDeltaData(MorphTargetIndex, Deltas, MorphMask, Error))
 		{
 			return;
 		}
 
-		UMLDeformerVizSettings* VizSettings = Model->GetVizSettings();
-		const int32 NumVerts = Model->GetNumBaseMeshVerts();
+		const int32 NumVerts = Deltas.Num();
+		const float DeltaThreshold = MorphModel->GetMorphDeltaZeroThreshold();
 		const TArray<FVector3f>& UnskinnedPositions = Sampler->GetUnskinnedVertexPositions();
-		if (!MorphDeltas.IsEmpty() && 
-			(MorphDeltas.Num() % NumVerts == 0) &&
-			NumVerts == Model->GetInputInfo()->GetNumBaseMeshVertices() &&
-			UnskinnedPositions.Num() == NumVerts)
+		if (UnskinnedPositions.Num() == NumVerts)
 		{
-			// Get the optional input mask for this morph target.
-			const TArrayView<const float> MorphMask = (MorphTargetIndex > 0) ? GetMaskForMorphTarget(MorphTargetIndex - 1) : TArrayView<const float>();
-
-			const int32 NumMorphTargets = MorphDeltas.Num() / NumVerts;
-			const int32 FinalMorphTargetIndex = FMath::Clamp<int32>(MorphTargetIndex, 0, NumMorphTargets - 1);
 			const FLinearColor IncludedColor = FMLDeformerEditorStyle::Get().GetColor("MLDeformer.Morphs.IncludedVertexColor");
 			const FLinearColor ExcludedColor = FMLDeformerEditorStyle::Get().GetColor("MLDeformer.Morphs.ExcludedVertexColor");
 			for (int32 VertexIndex = 0; VertexIndex < NumVerts; ++VertexIndex)
 			{
 				const FVector StartPoint = FVector(UnskinnedPositions[VertexIndex]) + DrawOffset;
-				const int32 DeltaArrayOffset = NumVerts * FinalMorphTargetIndex + VertexIndex;
-				const FVector3f RawDelta(MorphDeltas[DeltaArrayOffset]);
+				const FVector3f RawDelta = Deltas[VertexIndex];
 				const float MorphMaskValue = MorphMask.IsEmpty() ? 1.0f : MorphMask[VertexIndex];
 				FVector3f ScaledDelta;
 				FVector3f ScaledDeltaNormal;
@@ -757,10 +950,12 @@ namespace UE::MLDeformer
 
 		MorphModel->UpdateStatistics();
 
-		// Remove the morph targets again, as we don't need them anymore.
+		// They keep their deterministic names on the skeletal mesh until GC, so move them to the transient package
+		// first to leave those names free for the next InitEngineMorphTargets call.
 		for (UMorphTarget* MorphTarget : MorphTargets)
 		{
-			MorphTarget->ConditionalBeginDestroy();
+			MorphTarget->Rename(nullptr, GetTransientPackage(), REN_DontCreateRedirectors | REN_NonTransactional | REN_DoNotDirty);
+			MorphTarget->MarkAsGarbage();
 		}
 
 		// Update the editor actor skel mesh components for all the ones that also have an ML Deformer on it.
@@ -885,7 +1080,7 @@ namespace UE::MLDeformer
 		if (VizSettings->GetDrawMorphTargets() && VizSettings->GetVisualizationMode() == EMLDeformerVizMode::TestData)
 		{
 			const FVector DrawOffset = -VizSettings->GetMeshSpacingOffsetVector();
-			DebugDrawMorphTarget(PDI, GetMorphModel()->GetMorphTargetDeltas(), MorphModel->GetMorphDeltaZeroThreshold(), VizSettings->GetMorphTargetNumber(), DrawOffset);
+			DebugDrawMorphTarget(PDI, VizSettings->GetMorphTargetNumber(), DrawOffset);
 		}
 	}
 
@@ -897,6 +1092,77 @@ namespace UE::MLDeformer
 		{
 			ItemMaskBuffer[Index] = Value;
 		}
+	}
+
+	bool FMLDeformerMorphModelEditorModel::GetCurrentInputMaskWeights(FName InputType, FName InputName, TArray<float>& OutWeights, FString& OutError)
+	{
+		OutWeights.Reset();
+		OutError = TEXT("This model does not support current input mask readback.");
+		return false;
+	}
+
+	bool FMLDeformerMorphModelEditorModel::GetCurrentGlobalMaskWeights(TArray<float>& OutWeights, TArray<int32>& OutVertexMap, FString& OutError) const
+	{
+		OutWeights.Reset();
+		OutVertexMap.Reset();
+		OutError.Reset();
+		const UMLDeformerMorphModel* MorphModel = GetMorphModel();
+		if (!MorphModel)
+		{
+			OutError = TEXT("A morph model is required.");
+			return false;
+		}
+		const USkeletalMesh* Mesh = MorphModel->GetSkeletalMesh();
+		if (!Mesh)
+		{
+			OutError = TEXT("A skeletal mesh is required.");
+			return false;
+		}
+		const FSkeletalMeshModel* ImportedModel = Mesh->GetImportedModel();
+		const FSkeletalMeshRenderData* RenderData = Mesh->GetResourceForRendering();
+		if (!ImportedModel || ImportedModel->LODModels.IsEmpty() || !RenderData || RenderData->LODRenderData.IsEmpty())
+		{
+			OutError = TEXT("The mesh requires imported and render data for LOD0.");
+			return false;
+		}
+		const TArray<int32>& VertexMap = ImportedModel->LODModels[0].MeshToImportVertexMap;
+		const FSkeletalMeshLODRenderData& LODData = RenderData->LODRenderData[0];
+		const FColorVertexBuffer& Colors = LODData.StaticVertexBuffers.ColorVertexBuffer;
+		if (VertexMap.IsEmpty() || VertexMap.Num() != LODData.GetNumVertices() ||
+			(Colors.GetNumVertices() != 0 && Colors.GetNumVertices() != LODData.GetNumVertices()))
+		{
+			OutError = TEXT("The LOD0 vertex mapping or color buffer is incomplete.");
+			return false;
+		}
+		const int32 NumImportedVertices = MorphModel->GetNumBaseMeshVerts();
+		const EMLDeformerMaskChannel Channel = MorphModel->GetMaskChannel();
+		if (Channel != EMLDeformerMaskChannel::Disabled && Channel != EMLDeformerMaskChannel::VertexAttribute &&
+			Channel != EMLDeformerMaskChannel::VertexColorRed && Channel != EMLDeformerMaskChannel::VertexColorGreen &&
+			Channel != EMLDeformerMaskChannel::VertexColorBlue && Channel != EMLDeformerMaskChannel::VertexColorAlpha)
+		{
+			OutError = TEXT("The global mask channel is invalid.");
+			return false;
+		}
+		for (const int32 VertexIndex : VertexMap)
+		{
+			if (VertexIndex < 0 || VertexIndex >= NumImportedVertices)
+			{
+				OutError = TEXT("The LOD0 vertex mapping does not match the current model mesh.");
+				return false;
+			}
+		}
+		if (MorphModel->GetMaskChannel() == EMLDeformerMaskChannel::VertexAttribute)
+		{
+			const TVertexAttributesConstRef<float> Attributes = FindVertexAttributes(MorphModel->GetGlobalMaskAttributeName());
+			if (Attributes.IsValid() && Attributes.GetNumElements() != NumImportedVertices)
+			{
+				OutError = TEXT("The global mask attribute does not match the imported vertex count.");
+				return false;
+			}
+		}
+		OutWeights = CalcGlobalMaskWeights(VertexMap, Colors, MorphModel->GetMaskChannel(), MorphModel->GetInvertMaskChannel());
+		OutVertexMap = VertexMap;
+		return true;
 	}
 
 	void FMLDeformerMorphModelEditorModel::ApplyMaskInfoToBuffer(const USkeletalMesh* SkeletalMesh, const FMLDeformerMaskInfo& MaskInfo, TArrayView<float> ItemMaskBuffer)
@@ -991,57 +1257,108 @@ namespace UE::MLDeformer
 		}
 	}
 
+	void MaskHelpers::ApplyBoneToMask(
+		int32 SkeletonBoneIndex,
+		const FSkeletalMeshLODRenderData& LODData,
+		const FSkinWeightVertexBuffer& SkinWeightBuffer,
+		TConstArrayView<int32> ImportedVertexNumbers,
+		TArrayView<float> MaskBuffer,
+		int32 MinBatchSize)
+	{
+		if (ImportedVertexNumbers.Num() != SkinWeightBuffer.GetNumVertices())
+		{
+			return;
+		}
+
+		TArray<int32> FirstRenderVertices;
+		FirstRenderVertices.Init(INDEX_NONE, MaskBuffer.Num());
+		TArray<int32> NextRenderVertices;
+		NextRenderVertices.SetNumUninitialized(ImportedVertexNumbers.Num());
+		for (int32 VertexIndex = ImportedVertexNumbers.Num() - 1; VertexIndex >= 0; --VertexIndex)
+		{
+			const int32 ImportedVertexNumber = ImportedVertexNumbers[VertexIndex];
+			if (FirstRenderVertices.IsValidIndex(ImportedVertexNumber))
+			{
+				NextRenderVertices[VertexIndex] = FirstRenderVertices[ImportedVertexNumber];
+				FirstRenderVertices[ImportedVertexNumber] = VertexIndex;
+			}
+		}
+
+		ParallelForTemplate(TEXT("ApplyBoneToMask"), MaskBuffer.Num(), MinBatchSize,
+			[SkeletonBoneIndex, &LODData, &SkinWeightBuffer, &FirstRenderVertices, &NextRenderVertices, MaskBuffer](int32 ImportedVertexNumber)
+		{
+			for (int32 VertexIndex = FirstRenderVertices[ImportedVertexNumber]; VertexIndex != INDEX_NONE; VertexIndex = NextRenderVertices[VertexIndex])
+			{
+				// Find the render section, which we need to find the right bone index.
+				int32 SectionIndex = INDEX_NONE;
+				int32 SectionVertexIndex = INDEX_NONE;
+				LODData.GetSectionFromVertexIndex(VertexIndex, SectionIndex, SectionVertexIndex);
+				if (!LODData.RenderSections.IsValidIndex(SectionIndex))
+				{
+					continue;
+				}
+				const TArray<FBoneIndexType>& BoneMap = LODData.RenderSections[SectionIndex].BoneMap;
+
+				// Iterate over all skinning influences.
+				const int32 NumInfluences = SkinWeightBuffer.GetMaxBoneInfluences();
+				for (int32 InfluenceIndex = 0; InfluenceIndex < NumInfluences; ++InfluenceIndex)
+				{
+					const uint16 WeightByte = SkinWeightBuffer.GetBoneWeight(VertexIndex, InfluenceIndex);
+					if (WeightByte > 0)
+					{
+						const int32 BoneIndex = SkinWeightBuffer.GetBoneIndex(VertexIndex, InfluenceIndex);
+						if (BoneMap.IsValidIndex(BoneIndex) && BoneMap[BoneIndex] == SkeletonBoneIndex)
+						{
+							const float Weight = static_cast<float>(WeightByte) * UE::AnimationCore::InvMaxRawBoneWeightFloat;
+							MaskBuffer[ImportedVertexNumber] += Weight;
+						}
+					}
+				}
+			}
+		});
+	}
+
 	void FMLDeformerMorphModelEditorModel::ApplyBoneToMask(int32 SkeletonBoneIndex, TArrayView<float> MaskBuffer)
 	{
-		const int32 LOD = 0;
-
+		constexpr int32 LOD = 0;
+		if (!Model)
+		{
+			return;
+		}
 		const int32 NumVerts = Model->GetNumBaseMeshVerts();
 		check(MaskBuffer.Num() == NumVerts);
 
 		const USkeletalMesh* SkeletalMesh = Model->GetSkeletalMesh();
-		FSkeletalMeshModel* ImportedModel = SkeletalMesh->GetImportedModel();
+		if (!SkeletalMesh)
+		{
+			return;
+		}
+		const FSkeletalMeshModel* ImportedModel = SkeletalMesh->GetImportedModel();
 		const FMLDeformerEditorActor* EditorActor = FindEditorActor(ActorID_Train_Base);
-		if (ImportedModel == nullptr || EditorActor == nullptr || !ImportedModel->LODModels.IsValidIndex(LOD))
+		if (!ImportedModel || !EditorActor || !ImportedModel->LODModels.IsValidIndex(LOD))
+		{
+			return;
+		}
+
+		const UDebugSkelMeshComponent* SkeletalMeshComponent = EditorActor->GetSkeletalMeshComponent();
+		if (!SkeletalMeshComponent)
+		{
+			return;
+		}
+		const FSkinWeightVertexBuffer* SkinWeightBuffer = SkeletalMeshComponent->GetSkinWeightBuffer(LOD);
+		const FSkeletalMeshRenderData* RenderData = SkeletalMesh->GetResourceForRendering();
+		if (!SkinWeightBuffer || !RenderData || !RenderData->LODRenderData.IsValidIndex(LOD))
 		{
 			return;
 		}
 
 		const TArray<int32>& ImportedVertexNumbers = ImportedModel->LODModels[LOD].MeshToImportVertexMap;
-		
-		const UDebugSkelMeshComponent* SkeletalMeshComponent = EditorActor->GetSkeletalMeshComponent();
-		FSkinWeightVertexBuffer& SkinWeightBuffer = *SkeletalMeshComponent->GetSkinWeightBuffer(LOD);
-		const FSkeletalMeshLODRenderData& LODData = SkeletalMesh->GetResourceForRendering()->LODRenderData[LOD];
-		const int32 NumRenderVerts = LODData.GetNumVertices();
-		ParallelFor(TEXT("ApplyBoneToMask"), NumRenderVerts, 5, [&](int32 VertexIndex)
+		const FSkeletalMeshLODRenderData& LODData = RenderData->LODRenderData[LOD];
+		if (ImportedVertexNumbers.Num() != LODData.GetNumVertices())
 		{
-			const int32 ImportedVertexNumber = ImportedVertexNumbers[VertexIndex];
-			if (ImportedVertexNumber == INDEX_NONE)
-			{
-				return;
-			}
-
-			// Find the render section, which we need to find the right bone index.
-			int32 SectionIndex = INDEX_NONE;
-			int32 SectionVertexIndex = INDEX_NONE;
-			LODData.GetSectionFromVertexIndex(VertexIndex, SectionIndex, SectionVertexIndex);
-
-			// Iterate over all skinning influences.
-			const int32 NumInfluences = SkinWeightBuffer.GetMaxBoneInfluences();
-			for (int32 InfluenceIndex = 0; InfluenceIndex < NumInfluences; ++InfluenceIndex)
-			{
-				const int32 BoneIndex = SkinWeightBuffer.GetBoneIndex(VertexIndex, InfluenceIndex);
-				const uint16 WeightByte = SkinWeightBuffer.GetBoneWeight(VertexIndex, InfluenceIndex);
-				if (WeightByte > 0)
-				{
-					const int32 RealBoneIndex = LODData.RenderSections[SectionIndex].BoneMap[BoneIndex];
-					if (RealBoneIndex == SkeletonBoneIndex)
-					{
-						const float Weight = static_cast<float>(WeightByte) * UE::AnimationCore::InvMaxRawBoneWeightFloat;
-						MaskBuffer[ImportedVertexNumber] += Weight;
-					}
-				}
-			}
-		});		
+			return;
+		}
+		MaskHelpers::ApplyBoneToMask(SkeletonBoneIndex, LODData, *SkinWeightBuffer, ImportedVertexNumbers, MaskBuffer);
 	}
 
 	void FMLDeformerMorphModelEditorModel::RecursiveAddBoneToMaskUpwards(const FReferenceSkeleton& RefSkel, int32 SkeletonBoneIndex, int32 MaxHierarchyDepth, TArray<int32>& OutBonesAdded, int32 CurHierarchyDepth)
@@ -1051,13 +1368,13 @@ namespace UE::MLDeformer
 			return;
 		}
 
-		// Apply the current bone to the mask.
+		// Add the current bone to the mask's bone list.
 		if (!OutBonesAdded.Contains(SkeletonBoneIndex))
 		{
 			OutBonesAdded.Add(SkeletonBoneIndex);
 		}
 
-		// Apply the parent bone.
+		// Collect the parent bone.
 		const int32 ParentSkeletonBoneIndex = RefSkel.GetParentIndex(SkeletonBoneIndex);
 		if (ParentSkeletonBoneIndex != INDEX_NONE)
 		{
@@ -1072,7 +1389,7 @@ namespace UE::MLDeformer
 			return;
 		}
 
-		// Apply the current bone to the mask.
+		// Add the current bone to the mask's bone list.
 		if (!OutBonesAdded.Contains(SkeletonBoneIndex))
 		{
 			OutBonesAdded.Add(SkeletonBoneIndex);

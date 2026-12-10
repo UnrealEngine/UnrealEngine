@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -6,6 +7,7 @@
 #include "Containers/Array.h"
 #include "Math/Transform.h"
 #include "Templates/UniquePtr.h"
+#include "ClothCollisionData.h"
 #include "ClothingSystemRuntimeTypes.h"
 #include "Dataflow/Interfaces/DataflowPhysicsSolver.h"
 
@@ -107,6 +109,9 @@ namespace UE::Chaos::ClothAsset
 		UE_API const ::Chaos::FClothVisualizationNoGC* GetClothVisualization() const;
 
 		int32 GetNumCloths() const { return NumCloths; }
+
+		/** Counts of the collision primitives in use, by type. Published per frame with the counters above. */
+		UE_API FClothCollisionCounts GetColliderCounts() const;
 		int32 GetNumKinematicParticles() const { return NumKinematicParticles; }
 		int32 GetNumDynamicParticles() const { return NumDynamicParticles; }
 		int32 GetNumIterations() const { return NumIterations; }
@@ -199,6 +204,11 @@ namespace UE::Chaos::ClothAsset
 
 		// Properties that must be readable from all threads
 		std::atomic<int32> NumCloths;
+		std::atomic<int32> NumColliderSpheres{0};
+		std::atomic<int32> NumColliderSphereConnections{0};
+		std::atomic<int32> NumColliderConvexes{0};
+		std::atomic<int32> NumColliderBoxes{0};
+		std::atomic<int32> NumColliderExtrudedTaperedCapsules{0};
 		std::atomic<int32> NumKinematicParticles;
 		std::atomic<int32> NumDynamicParticles;
 		std::atomic<int32> NumIterations;

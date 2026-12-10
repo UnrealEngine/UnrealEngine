@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -782,6 +783,10 @@ protected:
 	mutable FRWLock ResidencyLock;
 
 	ENGINE_API bool TryCancelAsyncTasks();
+	// Cancels in-flight compression tasks except those whose key hash requires residency, whose pinned
+	// data cannot be rebuilt once discarded (matching ClearAllCompressionData, which preserves
+	// residency-held tasks and data). Internal helper for the model-modified paths.
+	void CancelNonResidentAsyncTasks();
 	ENGINE_API bool WaitForAsyncTasks(float TimeLimitSeconds);
 	ENGINE_API void FinishAsyncTasks();
 	ENGINE_API void Reschedule(FQueuedThreadPool* InThreadPool, EQueuedWorkPriority InPriority);

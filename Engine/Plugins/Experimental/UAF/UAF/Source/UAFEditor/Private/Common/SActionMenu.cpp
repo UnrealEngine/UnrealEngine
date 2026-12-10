@@ -1,4 +1,5 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Common/SActionMenu.h"
 
@@ -8,8 +9,10 @@
 #include "SSubobjectEditor.h"
 #include "RigVMHost.h"
 #include "Widgets/Images/SImage.h"
+#include "Widgets/Input/SCheckBox.h"
 #include "Widgets/Layout/SBox.h"
 #include "Widgets/SBoxPanel.h"
+#include "Widgets/Text/STextBlock.h"
 #include "SGraphPalette.h"
 #include "RigVMModel/RigVMClient.h"
 #include "RigVMModel/RigVMSchema.h"
@@ -37,7 +40,7 @@ void SActionMenu::CollectAllAnimNextGraphActions(FGraphContextMenuBuilder& MenuB
 SActionMenu::~SActionMenu()
 {
 	OnClosedCallback.ExecuteIfBound();
-	OnCloseReasonCallback.ExecuteIfBound(bActionExecuted, false, !DraggedFromPins.IsEmpty());
+	OnCloseReasonCallback.ExecuteIfBound(bActionExecuted, bContextSensitive, !DraggedFromPins.IsEmpty());
 }
 
 void SActionMenu::Construct(const FArguments& InArgs, UEdGraph* InGraph, const FWorkspaceOutlinerItemExport& InExport)
@@ -90,6 +93,32 @@ void SActionMenu::Construct(const FArguments& InArgs, UEdGraph* InGraph, const F
 						.AlphaSortItems(true)
 						.bAllowPreselectedItemActivation(true)
 				]
+				+SVerticalBox::Slot()
+				.AutoHeight()
+				.Padding(2.f, 4.f, 2.f, 2.f)
+				[
+					SNew(SHorizontalBox)
+					+SHorizontalBox::Slot()
+					.AutoWidth()
+					.VAlign(VAlign_Center)
+					[
+						SNew(SCheckBox)
+						.IsChecked_Lambda([this]() { return bContextSensitive ? ECheckBoxState::Checked : ECheckBoxState::Unchecked; })
+						.OnCheckStateChanged_Lambda([this](ECheckBoxState NewState)
+						{
+							bContextSensitive = (NewState == ECheckBoxState::Checked);
+							GraphActionMenu->RefreshAllActions(true);
+						})
+					]
+					+SHorizontalBox::Slot()
+					.AutoWidth()
+					.VAlign(VAlign_Center)
+					.Padding(4.f, 0.f, 0.f, 0.f)
+					[
+						SNew(STextBlock)
+						.Text(LOCTEXT("ContextSensitive", "Context Sensitive"))
+					]
+				]
 			]
 		]
 	);
@@ -101,6 +130,8 @@ void SActionMenu::CollectAllActions(FGraphActionListBuilderBase& OutAllActions)
 	{
 		return;
 	}
+
+	ContextData.bContextSensitive = bContextSensitive;
 
 	FGraphContextMenuBuilder MenuBuilder(ContextData.Graph);
 	if (!DraggedFromPins.IsEmpty())
@@ -157,6 +188,19 @@ TSharedRef<SWidget> SActionMenu::OnCreateWidgetForAction(FCreateWidgetForActionD
 		[
 			SNew(SGraphPaletteItem, InCreateData)
 		];
+
+	if (Action.IsValid() && !Action->SecondaryLabel.IsEmpty())
+	{
+		WidgetBox->AddSlot()
+			.AutoWidth()
+			.VAlign(VAlign_Center)
+			.Padding(4.0f, 0, 0, 0)
+			[
+				SNew(STextBlock)
+				.Text(FText::Format(INVTEXT("({0})"), FText::FromString(Action->SecondaryLabel)))
+				.ColorAndOpacity(FSlateColor::UseSubduedForeground())
+			];
+	}
 
 	return WidgetBox->AsShared();
 }

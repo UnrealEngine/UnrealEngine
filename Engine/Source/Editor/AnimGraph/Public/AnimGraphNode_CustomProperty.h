@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -73,6 +74,7 @@ protected:
 	friend struct FCustomPropertyOptionalPinManager;
 	friend class SAnimationGraphNode;
 	friend class UAnimationGraphSchema;
+	friend class FAnimGraphEditorUtils;
 	
 	/** List of property names we know to exist on the target class, so we can detect when
 	 *  Properties are added or removed on reconstruction

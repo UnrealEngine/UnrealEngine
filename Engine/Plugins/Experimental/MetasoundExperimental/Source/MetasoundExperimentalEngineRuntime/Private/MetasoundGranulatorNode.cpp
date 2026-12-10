@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "MetasoundGranulatorNode.h"
 
@@ -220,13 +221,10 @@ namespace Metasound
 			TDataReadReference<float> InputVolumeRef = InParams.InputData.GetOrCreateDefaultDataReadReference<float>(METASOUND_GET_PARAM_NAME(InputVolume), InParams.OperatorSettings);
 			TDataReadReference<float> InputPanRef = InParams.InputData.GetOrCreateDefaultDataReadReference<float>(METASOUND_GET_PARAM_NAME(InputPan), InParams.OperatorSettings);
 
-
-			// Make Discrete CAT output.
-			// These are defined in data so we must use "DerivedAs" 
-			TDataWriteReference<FDiscreteChannelAgnosticType> CatPin =
-				FDiscreteChannelAgnosticTypeWriteRef::CreateNewDerivedAs<FDiscreteChannelAgnosticType>(
-					ConcretePanToType->GetName(),
-					Metasound::GetMetasoundDataTypeId<FDiscreteChannelAgnosticType>(),
+			// Make Discrete CAT output. The concrete format name is passed through
+			// to the FDiscreteChannelAgnosticType ctor, which looks it up in the
+			// audio channel registry.
+			FDiscreteChannelAgnosticTypeWriteRef CatPin = FDiscreteChannelAgnosticTypeWriteRef::CreateNew(
 					InParams.OperatorSettings,
 					ConcretePanToType->GetName()
 				);

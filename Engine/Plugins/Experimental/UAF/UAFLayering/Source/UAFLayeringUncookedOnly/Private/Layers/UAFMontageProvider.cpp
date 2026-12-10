@@ -1,26 +1,27 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 
 #include "Layers/UAFMontageProvider.h"
 
 #include "AnimNextController.h"
-#include "IDetailTreeNode.h"
-#include "UAFLayerStack.h"
+#include "AnimNextRigVMAssetEditorData.h"
 #include "UAFLayerStack_EditorData.h"
 #include "Components/HorizontalBox.h"
 #include "Graph/RigUnit_AnimNextTraitStack.h"
 #include "Injection/MontageTrait.h"
 #include "Layers/UAFLayer.h"
-#include "Traits/MontageLayerTraitData.h"
+#include "ScopedTransaction.h"
+#include "UAF/AnimNodeCore/UAFAnimNodeDescEx.h"
+#include "UAF/AnimNodes/Montage/UAFMontageSlotNode.h"
 #include "Widgets/Input/SEditableTextBox.h"
-#include "Widgets/Layout/SBox.h"
 
 #define LOCTEXT_NAMESPACE "UAFMontageProvider"
 
-URigVMPin* FUAFMontageProvider::CreateLayerContentTrait(UE::UAF::Layering::FLayerCreationContext& LayerCreationContext)
+URigVMPin* FUAFMontageProvider::CreateLayerContentTrait(UE::UAF::Layering::FLayerTraitCreationContext& LayerCreationContext)
 {
 	LayerCreationContext.LastNodeLocation += FVector2D(0.0f, 500.0f);
-	
+
 	// Create trait stack
 	URigVMUnitNode* MontageTraitStackNode = LayerCreationContext.GraphController->AddUnitNode(FRigUnit_AnimNextTraitStack::StaticStruct(), FRigVMStruct::ExecuteName, LayerCreationContext.LastNodeLocation, FString(), false);
 	if (MontageTraitStackNode == nullptr)
@@ -28,56 +29,81 @@ URigVMPin* FUAFMontageProvider::CreateLayerContentTrait(UE::UAF::Layering::FLaye
 		LayerCreationContext.CompileSettings.ReportError(TEXT("Failed to create trait stack to host layer content."));
 		return nullptr;
 	}
-	
-	// Create legacy montage trait 
+
+	// Create legacy montage trait
 	FUAFMontageTraitSharedData DataDefaults;
 	DataDefaults.SlotName = SlotName;
 	DataDefaults.bAlwaysUpdateSource = bAlwaysUpdateSource;
 	DataDefaults.bDisableSynchronization = bDisableSynchronization;
-	
+
 	const FName MontageTraitName = LayerCreationContext.GraphController->AddTraitStruct(MontageTraitStackNode, TInstancedStruct<FUAFMontageTraitSharedData>::Make(DataDefaults), INDEX_NONE, false, false);
 	if (MontageTraitName.IsNone())
 	{
 		LayerCreationContext.CompileSettings.ReportError(TEXT("Failed to create Montage Trait."));
 		return nullptr;
 	}
-	
-	// Create additive montage trait if required
-	if (bAutoEnableLayerWithMontage || bAutoSetBlendTimesFromMontage)
-	{
-		FUAFMontageLayerTraitSharedData LayerDataDefaults;
-		LayerDataDefaults.bAutoEnableLayer = bAutoEnableLayerWithMontage;
-		LayerDataDefaults.bAutoSetBlendTimes = bAutoSetBlendTimesFromMontage;
-		LayerDataDefaults.SlotName = SlotName;
-		LayerDataDefaults.LayerName = LayerCreationContext.Layer->GetLayerName();
-		LayerDataDefaults.LayerStackPath = FSoftObjectPath::ConstructFromObject(LayerCreationContext.LayerStack.Get()).ToString();
-	
-		const FName MontageLayerTraitName = LayerCreationContext.GraphController->AddTraitStruct(MontageTraitStackNode, TInstancedStruct<FUAFMontageLayerTraitSharedData>::Make(LayerDataDefaults), INDEX_NONE, false, false);
-		if (MontageLayerTraitName.IsNone())
-		{
-			LayerCreationContext.CompileSettings.ReportError(TEXT("Failed to create Montage Layer Trait."));
-			return nullptr;
-		}
 
-		if (bAutoEnableLayerWithMontage && LayerCreationContext.Layer->IsLayerBlendProviderValid())
-		{
-			// if we want to be able to modify the layers behavior even if it is currently not enabled (e.g. to auto enable it) we have to always update it
-			LayerCreationContext.Layer->GetLayerBlendProvider().GetMutablePtr()->SetAlwaysUpdateChildren(true);
-		}
-	}
-	
-	// return result pin to connect to the rest of the graph 
-	URigVMPin* BlendTraitStackResult = MontageTraitStackNode->FindPin(GET_MEMBER_NAME_STRING_CHECKED(FRigUnit_AnimNextTraitStack, Result));
-	if (BlendTraitStackResult == nullptr)
+	// return result pin to connect to the rest of the graph
+	URigVMPin* MontageTraitStackResult = MontageTraitStackNode->FindPin(GET_MEMBER_NAME_STRING_CHECKED(FRigUnit_AnimNextTraitStack, Result));
+	if (MontageTraitStackResult == nullptr)
 	{
 		LayerCreationContext.CompileSettings.ReportError(TEXT("Failed to retrieve Result pin from trait stack"));
 		return nullptr;
 	}
-	
-	return BlendTraitStackResult;
+
+	return MontageTraitStackResult;
 }
 
-TSharedRef<SWidget> FUAFMontageProvider::CreateLayerContentWidget(UUAFLayer* InLayer)
+bool FUAFMontageProvider::CreateContentAnimNodeDescWithInput(const UE::UAF::Layering::FLayerAnimNodeCreationContext& LayerCreationContext, const UE::UAF::FUAFAnimNodeDescEx& InputPoseNodeDesc, UE::UAF::FUAFAnimNodeDescEx& OutAnimNodeData)
+{
+	TInstancedStruct<UE::UAF::FUAFMontageSlotNodeDesc> MontageSlotAnimNodeDesc = TInstancedStruct<UE::UAF::FUAFMontageSlotNodeDesc>::Make();
+	MontageSlotAnimNodeDesc->SlotName = SlotName;
+	if (InputPoseNodeDesc.IsValid())
+	{
+		MontageSlotAnimNodeDesc->Input = InputPoseNodeDesc;	
+	}
+
+	OutAnimNodeData = UE::UAF::FUAFAnimNodeDescEx::Make(MontageSlotAnimNodeDesc, {});
+	return true;
+}
+
+FName FUAFMontageProvider::GetSlotName(TNotNull<UUAFLayer*> InLayer)
+{
+	const FUAFMontageProvider* Provider = InLayer->GetLayerContentProvider().GetPtr<FUAFMontageProvider>();
+	return Provider != nullptr ? Provider->SlotName : NAME_None;
+}
+
+bool FUAFMontageProvider::SetSlotName(TNotNull<UUAFLayer*> InLayer, const FName InSlotName)
+{
+	FUAFMontageProvider* Provider = InLayer->GetLayerContentProvider().GetMutablePtr<FUAFMontageProvider>();
+	if (Provider == nullptr)
+	{
+		return false;
+	}
+
+	// A row can still commit on focus loss while its layer leaves the stack, and the undo buffer keeps that layer alive
+	const UUAFLayerStack_EditorData* EditorData = Cast<UUAFLayerStack_EditorData>(InLayer->GetOuter());
+	if (EditorData == nullptr || !EditorData->GetAllLayers().Contains(InLayer))
+	{
+		return false;
+	}
+
+	// The text box also commits when it loses focus without an edit, which must not dirty the asset.
+	// Case-insensitive like the montage slot lookup: a casing-only write records no transaction change either
+	// (the transaction compares FName references with the default equality), so it would dirty the asset with nothing to undo.
+	if (InSlotName == Provider->SlotName)
+	{
+		return false;
+	}
+
+	const FScopedTransaction Transaction(LOCTEXT("SetMontageSlotNameAction", "Set Montage Slot Name"));
+	InLayer->Modify();
+	Provider->SlotName = InSlotName;
+	InLayer->BroadcastModified(EAnimNextEditorDataNotifType::PropertyChanged);
+	return true;
+}
+
+TSharedRef<SWidget> FUAFMontageProvider::CreateContentBodyWidget(UUAFLayer* InLayer, const TSharedRef<IPropertyRowGenerator>& LayerRowGenerator)
 {
 	return SNew(SHorizontalBox)
 		+ SHorizontalBox::Slot()
@@ -85,10 +111,19 @@ TSharedRef<SWidget> FUAFMontageProvider::CreateLayerContentWidget(UUAFLayer* InL
 		[
 			SNew(SEditableTextBox)
 			.ToolTipText(LOCTEXT("SlotNameLabel", "The name of the montage slot"))
-			.Text(FText::FromName(SlotName))
-			.OnTextCommitted_Lambda([this](const FText& Val, ETextCommit::Type TextCommitType)
+			.Text_Lambda([WeakLayer = TWeakObjectPtr<UUAFLayer>(InLayer)]()
 			{
-				SlotName = FName(Val.ToString());
+				// Live, so every view of the stack shows an edit or undo made elsewhere, and a focus-loss commit cannot bring back a stale name
+				UUAFLayer* Layer = WeakLayer.Get();
+				return Layer != nullptr ? FText::FromName(GetSlotName(Layer)) : FText::GetEmpty();
+			})
+			.OnTextCommitted_Lambda([WeakLayer = TWeakObjectPtr<UUAFLayer>(InLayer)](const FText& Val, ETextCommit::Type TextCommitType)
+			{
+				// Not captured: this provider lives in the layer's instanced struct buffer, which is reallocated when the content provider type changes
+				if (UUAFLayer* Layer = WeakLayer.Get())
+				{
+					SetSlotName(Layer, FName(Val.ToString()));
+				}
 			})
 		];
 }

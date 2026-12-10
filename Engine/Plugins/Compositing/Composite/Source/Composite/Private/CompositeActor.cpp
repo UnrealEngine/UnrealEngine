@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "CompositeActor.h"
 
@@ -6,8 +7,10 @@
 #include "CompositeModule.h"
 #include "CompositeCoreSettings.h"
 #include "CompositeRenderTargetPool.h"
+#include "CompositeRenderWork.h"
 
 #include "Components/CompositeShadowReflectionCatcherComponent.h"
+#include "Components/CompositeDepthMeshComponent.h"
 #include "Components/CompositeViewProjectionComponent.h"
 #include "Layers/CompositeLayerShadowReflection.h"
 #include "Layers/CompositeLayerPlate.h"
@@ -24,6 +27,7 @@
 #include "Engine/Texture.h"
 #include "Kismet/GameplayStatics.h"
 #include "Materials/MaterialInstanceDynamic.h"
+#include "Passes/CompositeCorePassMergeProxy.h"
 #include "SceneView.h"
 #include "Components/CompositePlateTexturePreviewComponent.h"
 #include "UObject/FortniteMainBranchObjectVersion.h"
@@ -116,50 +120,114 @@ namespace UE
 				return SoloLayer;
 			}
 
+			/** Where output sharing between post-processing locations ends, in both proxy and layer space. */
+			struct FLayerBranch
+			{
+				/** Proxy at which execution resumes for an additional post-processing location. */
+				int32 ProxyIndex = INDEX_NONE;
+
+				/** Layer that produced ProxyIndex; invalid, inactive, or null-proxy layers can make the indices differ. */
+				int32 LayerIndex = INDEX_NONE;
+			};
+
 			/**
 			* Convenience function to register layers in the traversal context, while returning proxies for each layer input.
-			* 
-			* Returns an index indicating the first proxy whose output can no longer be shared between post-processing locations.
+			*
+			* @param Context Traversal state. Call ResetForAdditionalLocation before re-registering for another
+			* post-processing location.
+			* @param LayerInputDecl Accumulated input preceding this range: empty for the full graph, or the
+			* shared prefix's output when rebuilding a suffix.
+			* @param InStartLayerIndex First layer to register, to skip layers whose output is already shared.
+			* @return The earlier of the first scene-dependent entry and the final top-level merge. With neither,
+			* rebuild the last effective entry so each location still has a pass to write its output.
 			*/
-			int32 RegisterLayers(FCompositeTraversalContext& Context, TArrayView<const TObjectPtr<UCompositeLayerBase>> InLayers, FSceneRenderingBulkObjectAllocator& InFrameAllocator, TArray<FCompositeCorePassProxy*>& OutProxies)
+			FLayerBranch RegisterLayers(
+				FCompositeTraversalContext& Context,
+				TArrayView<const TObjectPtr<UCompositeLayerBase>> InLayers,
+				FSceneRenderingBulkObjectAllocator& InFrameAllocator,
+				TArray<FCompositeCorePassProxy*>& OutProxies,
+				UE::CompositeCore::FPassInputDecl LayerInputDecl,
+				int32 InStartLayerIndex = 0)
 			{
-				int32 LastLayerIndex = INDEX_NONE;
-				int32 BranchLayerIndex = INDEX_NONE;
-				OutProxies.Reserve(InLayers.Num());
+				check(InStartLayerIndex >= 0 && InStartLayerIndex <= InLayers.Num());
+				PRAGMA_DISABLE_DEPRECATION_WARNINGS
+				check(Context.bIsFirstPass && !Context.bNeedsSceneTextures);
+				PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
-				for (const TObjectPtr<UCompositeLayerBase>& Layer : InLayers)
+				FLayerBranch Branch;
+				FLayerBranch LastMerge;
+				FLayerBranch LastLayer;
+				OutProxies.Reserve(InLayers.Num() - InStartLayerIndex);
+
+				for (int32 LayerIndex = InStartLayerIndex; LayerIndex < InLayers.Num(); ++LayerIndex)
 				{
+					const TObjectPtr<UCompositeLayerBase>& Layer = InLayers[LayerIndex];
+
 					if (!IsValid(Layer) || !Layer->GetIsActive())
 					{
 						continue;
 					}
 
-					UE::CompositeCore::FPassInputDecl LayerInputDecl;
 					FCompositeCorePassProxy* OutProxy = Layer->GetProxy(LayerInputDecl, Context, InFrameAllocator);
 					if (OutProxy != nullptr)
 					{
 						OutProxies.Add(OutProxy);
+						// Preserve traversal state for subclasses using the deprecated helper.
+						PRAGMA_DISABLE_DEPRECATION_WARNINGS
 						Context.bIsFirstPass = false;
+						PRAGMA_ENABLE_DEPRECATION_WARNINGS
+						LayerInputDecl = UE::CompositeCore::MakePassInput(OutProxy);
 
 						const int32 ProxyIndex = OutProxies.Num() - 1;
 						// If the pass needed scene textures specific to each post-processing location, its output
 						// cannot be recyled in multiple locations. We therefore mark it as the "branch" layer.
-						if (Context.bNeedsSceneTextures)
+						if (Context.bNeedsSceneTextures && (Branch.ProxyIndex == INDEX_NONE)) //-V1051
 						{
-							if (BranchLayerIndex == INDEX_NONE)
-							{
-								BranchLayerIndex = ProxyIndex;
-							}
+							Branch = { ProxyIndex, LayerIndex };
 						}
 
-						// Since merge passes handle color encodings & lens distortion, and
-						// since SSR Input & tonemap differ in both regards, we must at least
-						// run one merge pass for each location currently.
-						LastLayerIndex = ProxyIndex;
+						// The actor pipeline converts at its last top-level merge. Earlier
+						// merges remain intermediate, even if a layer supplied another mode.
+						if (OutProxy->GetTypeName() == UE::CompositeCore::FMergePassProxy::GetTypeNameStatic())
+						{
+							static_cast<UE::CompositeCore::FMergePassProxy*>(OutProxy)->OutputMode = UE::CompositeCore::ECompositeOutputMode::Intermediate;
+							LastMerge = { ProxyIndex, LayerIndex };
+						}
+
+						LastLayer = { ProxyIndex, LayerIndex };
 					}
 				}
 
-				return (BranchLayerIndex != INDEX_NONE) ? BranchLayerIndex : LastLayerIndex;
+				// Make the conversion choice explicit before render-thread execution. Conversion
+				// stays at the existing merge, even when Processing passes follow it.
+				if (LastMerge.ProxyIndex != INDEX_NONE)
+				{
+					static_cast<UE::CompositeCore::FMergePassProxy*>(OutProxies[LastMerge.ProxyIndex])->OutputMode = UE::CompositeCore::ECompositeOutputMode::SceneColor;
+				}
+
+				if (LastMerge.ProxyIndex != INDEX_NONE
+					&& (Branch.ProxyIndex == INDEX_NONE || LastMerge.ProxyIndex < Branch.ProxyIndex))
+				{
+					return LastMerge;
+				}
+
+				return (Branch.ProxyIndex != INDEX_NONE) ? Branch : LastLayer;
+			}
+
+			/** Restore sources when this Composite no longer submits any processing. */
+			void ResetDepthMeshes(const ACompositeActor& InActor)
+			{
+				if (const UCompositeWorldSubsystem* Subsystem = UWorld::GetSubsystem<UCompositeWorldSubsystem>(InActor.GetWorld()))
+				{
+					for (const TWeakObjectPtr<UCompositeDepthMeshComponent>& WeakMesh : Subsystem->GetDepthMeshes())
+					{
+						if (UCompositeDepthMeshComponent* Mesh = WeakMesh.Get())
+						{
+							// Activation may already have changed; release only this actor's output.
+							Mesh->ResetDepthProcessing(&InActor);
+						}
+					}
+				}
 			}
 
 			/* Gather render work (per frame) given the current composite actor properties. */
@@ -169,6 +237,7 @@ namespace UE
 			{
 				if (InCompositeActor.GetCompositeLayers().IsEmpty())
 				{
+					ResetDepthMeshes(InCompositeActor);
 					return {};
 				}
 
@@ -190,42 +259,39 @@ namespace UE
 				TArray<FCompositeCorePassProxy*> LayerProxies;
 				FCompositeTraversalContext Context;
 				Context.bIsSolo = (Layers.Num() == 1);
+				// Preprocessing runs on whichever view renders first (e.g. an nDisplay preview), so plate passes
+				// resolve lens calibration from this Composite's camera rather than from that view.
+				if (const AActor* CameraActor = InCompositeActor.GetCameraActor().Get())
+				{
+					Context.SourceCameraActorId = CameraActor->GetUniqueID();
+				}
 
-				const int32 BranchLayerIndex = RegisterLayers(Context, Layers, *RenderWork.FrameAllocator, LayerProxies);
-				
+				const UE::CompositeCore::FPassInputDecl EmptyInput = UE::CompositeCore::MakeExternalInput(UE::CompositeCore::ResourceId::BuiltInEmpty);
+				const FLayerBranch Branch = RegisterLayers(Context, Layers, *RenderWork.FrameAllocator, LayerProxies, EmptyInput);
+
 				if (LayerProxies.IsEmpty())
 				{
+					ResetDepthMeshes(InCompositeActor);
 					// Early return when there is no actively rendering layer
 					return {};
 				}
 
-				/**
-				* Register pre-processing passes before SSR branch below to prevent duplicate work.
-				* These passes only run once at the start of a frame (see ApplyPreprocessing call site in FCompositeCoreSceneViewExtension).
-				*/
-				RenderWork.PreprocessingPasses = Context.PreprocessingPasses;
-
 				if (InCompositeActor.bEnableScreenSpaceReflections)
 				{
-					const int32 BranchSourceIndex = BranchLayerIndex - 1;
+					// External writes can affect any layer, including the otherwise-shareable prefix.
+					const int32 BranchSourceIndex = Context.bHasPostProcessingExternalWrites ? INDEX_NONE : Branch.ProxyIndex - 1;
+					const int32 BranchLayerIndex = Context.bHasPostProcessingExternalWrites ? 0 : Branch.LayerIndex;
 
 					TArray<FCompositeCorePassProxy*> BranchedLayerProxies;
-					Context.bIsFirstPass = true;
-					RegisterLayers(Context, Layers, *RenderWork.FrameAllocator, BranchedLayerProxies);
 
-					// Trim all proxies before our branch index (for the tonemap location) to instead recycle previous work.
-					if (BranchedLayerProxies.IsValidIndex(BranchLayerIndex))
-					{
-						BranchedLayerProxies.RemoveAt(0, BranchLayerIndex);
-					}
-
-					if (ensureMsgf(!BranchedLayerProxies.IsEmpty(), TEXT("Unexpected empty branch proxy array.")) && LayerProxies.IsValidIndex(BranchSourceIndex))
-					{
-						// This is where we connect to the previous SSR input work branch.
-						// Input0 will be merged on top of Input1, the previous proxy's output.
-						const int32 NumInputs = BranchedLayerProxies[0]->GetNumDeclaredInputs();
-						BranchedLayerProxies[0]->SetDeclaredInput(NumInputs-1, UE::CompositeCore::MakePassInput(LayerProxies[BranchSourceIndex]));
-					}
+					// Proxies before the branch layer are shared with the SSR input location above, whose output
+					// the render thread recycles here (see cached outputs in ApplyPassesRecursive).
+					const UE::CompositeCore::FPassInputDecl BranchInput = LayerProxies.IsValidIndex(BranchSourceIndex)
+						? UE::CompositeCore::MakePassInput(LayerProxies[BranchSourceIndex])
+						: EmptyInput;
+					Context.ResetForAdditionalLocation();
+					RegisterLayers(Context, Layers, *RenderWork.FrameAllocator, BranchedLayerProxies, BranchInput, BranchLayerIndex);
+					ensureMsgf(!BranchedLayerProxies.IsEmpty(), TEXT("Unexpected empty branch proxy array."));
 
 					RenderWork.FramePasses.Emplace(ISceneViewExtension::EPostProcessingPass::SSRInput, LayerProxies);
 					RenderWork.FramePasses.Emplace(ISceneViewExtension::EPostProcessingPass::Tonemap, BranchedLayerProxies);
@@ -235,6 +301,21 @@ namespace UE
 					RenderWork.FramePasses.Emplace(ISceneViewExtension::EPostProcessingPass::Tonemap, LayerProxies);
 				}
 
+				// Depth is a scene-material input, not a composited layer. Collect it exactly once, outside
+				// registration of the additional SSR/tonemap location, using the active Composite's camera.
+				if (const UCompositeWorldSubsystem* Subsystem = UWorld::GetSubsystem<UCompositeWorldSubsystem>(InCompositeActor.GetWorld()))
+				{
+					TGuardValue<bool> CollectGuard(Context.bCollectPreprocessingPasses, true);
+					for (const TWeakObjectPtr<UCompositeDepthMeshComponent>& WeakMesh : Subsystem->GetDepthMeshes())
+					{
+						if (UCompositeDepthMeshComponent* Mesh = WeakMesh.Get(); Mesh && Mesh->ResolveCompositeActor() == &InCompositeActor)
+						{
+							Mesh->AddPreprocessingPasses(Context, *RenderWork.FrameAllocator);
+						}
+					}
+				}
+
+				RenderWork.PreprocessingPasses = MoveTemp(Context.PreprocessingPasses);
 				RenderWork.ExternalInputs = Context.GetExternalTextures();
 
 				switch (InCompositeActor.MainRenderOutput)
@@ -372,6 +453,9 @@ void ACompositeActor::PostLoad()
 		// Note that if multiple actors have the same role, this could shift which actor is active on load.
 		SetIsActive(IsInVPRole());
 	}
+
+	LastObservedVPRole = VPRole;
+	bLastObservedRendering = IsRendering();
 }
 
 void ACompositeActor::PreRegisterAllComponents()
@@ -397,9 +481,9 @@ void ACompositeActor::PostRegisterAllComponents()
 	}
 #endif
 
-	if (IsRendering())
+	if (bNeedsRenderingStateReconciliation || IsRendering())
 	{
-		PropagateStateChange(ECompositeStateChangeType::Activate);
+		PropagateCurrentRenderingState();
 	}
 }
 
@@ -416,6 +500,7 @@ void ACompositeActor::UnregisterAllComponents(bool bForReregister)
 
 	// State removal is done without any conditions to prevent stale state
 	PropagateStateChange(ECompositeStateChangeType::Release);
+	bNeedsRenderingStateReconciliation = true;
 }
 
 void ACompositeActor::PostUnregisterAllComponents()
@@ -434,7 +519,59 @@ void ACompositeActor::Tick(float DeltaTime)
 
 	SCOPE_CYCLE_COUNTER(STAT_Composite_Actor_Tick);
 
-	if (!IsRendering())
+	if (HasActorRegisteredAllComponents())
+	{
+		// Multi-user can deserialize the role without invoking SetVPRole. Recompute the local,
+		// non-transactional active state when that happens.
+		if (LastObservedVPRole != VPRole)
+		{
+			SetVPRole(VPRole);
+		}
+
+		if (bNeedsRenderingStateReconciliation || bLastObservedRendering != IsRendering())
+		{
+			PropagateCurrentRenderingState();
+		}
+	}
+
+#if WITH_EDITOR
+	// Captures are registered here per pass. A pass that moved to another actor, or that is gone, leaves its captures behind,
+	// so drop them whether or not this actor renders. Passes only change actors through editor moves and their undo, so
+	// game builds skip this.
+	bool bRemovedStaleCaptures = false;
+	for (auto It = SceneCapturesPerPass.CreateIterator(); It; ++It)
+	{
+		const UCompositePassBase* Pass = It.Key().Get();
+		if (Pass && Pass->GetTypedOuter<ACompositeActor>() == this)
+		{
+			continue;
+		}
+
+		for (TObjectPtr<UCompositeSceneCapture2DComponent>& SceneCapture : It.Value().Components)
+		{
+			if (IsValid(SceneCapture))
+			{
+				RemoveInstanceComponent(SceneCapture);
+				SceneCapture->UnregisterComponent();
+				SceneCapture->DestroyComponent();
+				bRemovedStaleCaptures = true;
+			}
+		}
+		It.RemoveCurrent();
+	}
+
+	if (bRemovedStaleCaptures)
+	{
+		if (FLevelEditorModule* LevelEditorModule = FModuleManager::GetModulePtr<FLevelEditorModule>("LevelEditor"))
+		{
+			LevelEditorModule->BroadcastComponentsEdited();
+		}
+	}
+#endif
+
+	const bool bIsRendering = IsRendering();
+
+	if (!bIsRendering)
 	{
 		return;
 	}
@@ -571,25 +708,6 @@ void ACompositeActor::PostEditChangeChainProperty(struct FPropertyChangedChainEv
 
 		if (!bWasNestedContainerChanged)
 		{
-			const int32 ArrayIndex = PropertyChangedChainEvent.GetArrayIndex(PropertyName.ToString());
-
-			int32 MainRenderIndex = INDEX_NONE;
-			
-			for (int32 Index =0; Index < CompositeLayers.Num(); ++Index)
-			{
-				const TObjectPtr<UCompositeLayerBase>& Layer = CompositeLayers[Index];
-
-				if (!IsValid(Layer) || !Layer->GetIsEnabled())
-				{
-					continue;
-				}
-
-				if (Layer->IsA(UCompositeLayerMainRender::StaticClass()))
-				{
-					MainRenderIndex = Index;
-				}
-			}
-
 			for (UCompositeLayerBase* PreEditCompositeLayer : PreEditCompositeLayers)
 			{
 				// Note: We don't use IsValid(..) since destruction should proceed even if the actor is pending kill.
@@ -606,15 +724,7 @@ void ACompositeActor::PostEditChangeChainProperty(struct FPropertyChangedChainEv
 
 			if (PropertyChangedChainEvent.PropertyChain.Num() <= 1)
 			{
-				for (int32 Index = 0; Index < CompositeLayers.Num(); ++Index)
-				{
-					if (UCompositeLayerPlate* PlateLayer = Cast<UCompositeLayerPlate>(CompositeLayers[Index]))
-					{
-						// For user convenience when dragging layers, we disable the composite mesh pipeline if the plate layer runs after the main render.
-						// TODO: Invert condition if/when traversal is done in the regular indexed order in the new UI.
-						PlateLayer->SetPlateMode(Index > MainRenderIndex ? ECompositePlateMode::CompositeMesh : ECompositePlateMode::Texture);
-					}
-				}
+				UpdatePlateModes();
 			}
 		}
 	}
@@ -690,7 +800,7 @@ void ACompositeActor::SetIsTemporarilyHiddenInEditor(bool bIsHidden)
 {
 	Super::SetIsTemporarilyHiddenInEditor(bIsHidden);
 
-	PropagateStateChange(IsRendering() ? ECompositeStateChangeType::Activate : ECompositeStateChangeType::Deactivate);
+	PropagateCurrentRenderingState();
 }
 
 bool ACompositeActor::ShouldTickIfViewportsOnly() const
@@ -719,13 +829,13 @@ void ACompositeActor::SetIsActive(bool bInActive)
 				if (Actor && Actor != this)
 				{
 					Actor->bIsActive = false;
-					Actor->PropagateStateChange(ECompositeStateChangeType::Deactivate);
+					Actor->PropagateCurrentRenderingState();
 				}
 			}
 		}
 	}
 
-	PropagateStateChange(IsRendering() ? ECompositeStateChangeType::Activate : ECompositeStateChangeType::Deactivate);
+	PropagateCurrentRenderingState();
 
 	// Update the view projection matrix sent to the material parameter collection when changing which actor is active.
 	if (bIsActive && IsValid(ViewProjectionComponent))
@@ -743,7 +853,7 @@ void ACompositeActor::SetIsEnabled(bool bInEnabled)
 {
 	bIsEnabled = bInEnabled;
 
-	PropagateStateChange(IsRendering() ? ECompositeStateChangeType::Activate : ECompositeStateChangeType::Deactivate);
+	PropagateCurrentRenderingState();
 }
 
 UCameraComponent* ACompositeActor::GetCameraComponent() const
@@ -831,6 +941,29 @@ void ACompositeActor::SetCompositeLayers(TArray<UCompositeLayerBase*> InLayers)
 	}
 
 	CompositeLayers = MoveTemp(InLayers);
+	UpdatePlateModes();
+}
+
+void ACompositeActor::UpdatePlateModes()
+{
+	int32 MainRenderIndex = INDEX_NONE;
+	for (int32 Index = 0; Index < CompositeLayers.Num(); ++Index)
+	{
+		const UCompositeLayerBase* Layer = CompositeLayers[Index];
+		if (IsValid(Layer) && Layer->GetIsEnabled() && Layer->IsA<UCompositeLayerMainRender>())
+		{
+			MainRenderIndex = Index;
+		}
+	}
+
+	for (int32 Index = 0; Index < CompositeLayers.Num(); ++Index)
+	{
+		if (UCompositeLayerPlate* PlateLayer = Cast<UCompositeLayerPlate>(CompositeLayers[Index]))
+		{
+			// Layers are traversed in reverse order. Plates before the main render use projected meshes.
+			PlateLayer->SetPlateMode(Index > MainRenderIndex ? ECompositePlateMode::CompositeMesh : ECompositePlateMode::Texture);
+		}
+	}
 }
 
 #if WITH_EDITOR
@@ -863,6 +996,7 @@ FGameplayTag ACompositeActor::GetVPRole() const
 void ACompositeActor::SetVPRole(FGameplayTag Value)
 {
 	VPRole = Value;
+	LastObservedVPRole = VPRole;
 
 	SetIsActive(IsInVPRole());
 }
@@ -1024,6 +1158,17 @@ bool ACompositeActor::IsInVPRole() const
 	return !VPRole.IsValid() || (VPRolesSubsystem && VPRolesSubsystem->HasActiveRole(VPRole));
 }
 
+void ACompositeActor::PropagateCurrentRenderingState()
+{
+	bLastObservedRendering = IsRendering();
+	if (HasActorRegisteredAllComponents())
+	{
+		bNeedsRenderingStateReconciliation = false;
+	}
+
+	PropagateStateChange(bLastObservedRendering ? ECompositeStateChangeType::Activate : ECompositeStateChangeType::Deactivate);
+}
+
 void ACompositeActor::PropagateStateChange(ECompositeStateChangeType ChangeType)
 {
 	for (TObjectPtr<UCompositeLayerBase>& Layer : CompositeLayers)
@@ -1037,12 +1182,26 @@ void ACompositeActor::PropagateStateChange(ECompositeStateChangeType ChangeType)
 	// Remove state case
 	if (ChangeType != ECompositeStateChangeType::Activate)
 	{
+		UE::Composite::Private::ResetDepthMeshes(*this);
 		if (UCompositeWorldSubsystem* Subsystem = UWorld::GetSubsystem<UCompositeWorldSubsystem>(GetWorld()))
 		{
-			Subsystem->ResetRenderWork();
-			Subsystem->ResetBuiltInRenderPassOptions();
+			// A late inactive reconciliation must not discard render work submitted by the active actor this frame.
+			bool bAnotherActorIsRendering = false;
+			for (const TWeakObjectPtr<ACompositeActor>& WeakActor : Subsystem->GetActors())
+			{
+				const ACompositeActor* Actor = WeakActor.Get();
+				if (Actor && Actor != this && Actor->IsRendering())
+				{
+					bAnotherActorIsRendering = true;
+					break;
+				}
+			}
+
+			if (!bAnotherActorIsRendering)
+			{
+				Subsystem->ResetRenderWork();
+				Subsystem->ResetBuiltInRenderPassOptions();
+			}
 		}
 	}
 }
-
-

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "CoreMinimal.h"
 
@@ -906,7 +907,7 @@ void FElectraTextureSample::CopyFromExternalTextureOES(FRHICommandListImmediate&
 		GraphicsPSOInit.PrimitiveType = PT_TriangleStrip;
 
 		// configure media shaders
-		auto ShaderMap = GetGlobalShaderMap(GMaxRHIFeatureLevel);
+		auto ShaderMap = GetGlobalShaderMap(GMaxRHIShaderPlatform);
 		TShaderMapRef<FMediaShadersVS> VertexShader(ShaderMap);
 
 		GraphicsPSOInit.BoundShaderState.VertexDeclarationRHI = GMediaVertexDeclaration.VertexDeclarationRHI;
@@ -959,7 +960,7 @@ void  FElectraTextureSample::CopyFromExternalTextureVulkan(FRHICommandListImmedi
 		GraphicsPSOInit.PrimitiveType = PT_TriangleStrip;
 
 		// configure media shaders
-		auto ShaderMap = GetGlobalShaderMap(GMaxRHIFeatureLevel);
+		auto ShaderMap = GetGlobalShaderMap(GMaxRHIShaderPlatform);
 		TShaderMapRef<FMediaShadersVS> VertexShader(ShaderMap);
 
 		GraphicsPSOInit.BoundShaderState.VertexDeclarationRHI = GMediaVertexDeclaration.VertexDeclarationRHI;
@@ -1134,7 +1135,7 @@ bool FElectraTextureSample::ConvertCpuOutputPath(FRHICommandListImmediate& RHICm
 	}
 
 	// Get shaders.
-	FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(GMaxRHIFeatureLevel);
+	FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(GMaxRHIShaderPlatform);
 	TShaderMapRef<FRGBConvertPS> PixelShader(GlobalShaderMap);
 	TShaderMapRef<FMediaShadersVS> VertexShader(GlobalShaderMap);
 

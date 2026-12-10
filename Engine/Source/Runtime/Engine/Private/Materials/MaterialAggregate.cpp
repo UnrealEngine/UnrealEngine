@@ -1,10 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Materials/MaterialAggregate.h"
 #include "Framework/Notifications/NotificationManager.h"
 #include "Widgets/Notifications/SNotificationList.h"
-#include "Materials/MaterialIREmitter.h"
-#include "Materials/MaterialIRInternal.h"
 #include "Materials/MaterialAttributeDefinitionMap.h"
 #include "RenderUtils.h"
 #include "SceneTypes.h"
@@ -33,8 +32,6 @@ EMaterialValueType FMaterialAggregateAttribute::ToMaterialValueType() const
 		case EMaterialAggregateAttributeType::Float3: return MCT_Float3;
 		case EMaterialAggregateAttributeType::Float4: return MCT_Float4;
 		
-		case EMaterialAggregateAttributeType::Normal: return MCT_Float3;
-		case EMaterialAggregateAttributeType::ShadingModel: return MCT_ShadingModel;
 		case EMaterialAggregateAttributeType::MaterialAttributes: return MCT_MaterialAttributes;
 		case EMaterialAggregateAttributeType::SubstrateData: return MCT_Substrate;
 
@@ -175,7 +172,8 @@ static EMaterialAggregateAttributeType MaterialValueTypeToMaterialAggregateAttri
 
 		case MCT_Bool: return EMaterialAggregateAttributeType::Bool1;
 
-		case MCT_ShadingModel: return EMaterialAggregateAttributeType::ShadingModel;
+		case MCT_ToonProfileId: return EMaterialAggregateAttributeType::Float1;
+		case MCT_ShadingModel: return EMaterialAggregateAttributeType::UInt1;
 		case MCT_MaterialAttributes: return EMaterialAggregateAttributeType::MaterialAttributes;
 		case MCT_Substrate: return EMaterialAggregateAttributeType::SubstrateData;
 
@@ -189,21 +187,56 @@ static EMaterialAggregateAttributeType GetPropertyType(EMaterialProperty Propert
 {
 	switch (Property)
 	{
-		case MP_Normal: return EMaterialAggregateAttributeType::Normal;
 		case MP_SubsurfaceColor: return EMaterialAggregateAttributeType::Float4;
 		default: return MaterialValueTypeToMaterialAggregateAttributeType(FMaterialAttributeDefinitionMap::GetValueType(Property));
 	}
 }
 
+// Preferred precision for each built-in material attribute.
+static EMaterialAttributePrecision GetPropertyDefaultPrecision(EMaterialProperty Property)
+{
+	switch (Property)
+	{
+		case MP_EmissiveColor:
+		case MP_Opacity:
+		case MP_OpacityMask:
+		case MP_BaseColor:
+		case MP_Metallic:
+		case MP_Specular:
+		case MP_Roughness:
+		case MP_Anisotropy:
+		case MP_Normal:
+		case MP_Tangent:
+		case MP_SubsurfaceColor:
+		case MP_AmbientOcclusion:
+		case MP_Refraction:
+			return EMaterialAttributePrecision::Half;
+
+		case MP_WorldPositionOffset:
+		case MP_CustomData0:
+		case MP_CustomData1:
+		case MP_PixelDepthOffset:
+		case MP_SurfaceThickness:
+		case MP_Displacement:
+			return EMaterialAttributePrecision::Full;
+
+		// MP_ShadingModel (uint), MP_FrontMaterial (Substrate), MP_CustomizedUVs* (UV channels)
+		// are not implicitly float precision; the analyzer's default rules apply.
+		default:
+			return EMaterialAttributePrecision::Default;
+	}
+}
+
 static FMaterialAggregateAttribute MakeAttributeFromProperty(EMaterialProperty Property)
-{ 
+{
 	FMaterialAggregateAttribute Attribute;
 	Attribute.Name = FName(FMaterialAttributeDefinitionMap::GetAttributeName(Property));
 	Attribute.Type = GetPropertyType(Property);
-	
+	Attribute.Precision = GetPropertyDefaultPrecision(Property);
+
 	// ShadingModel defaults to 0, i.e. unlit. This is overriden for the old material system via editor only data, but we can't access that here so we force the value to Lit(1.0)
 	Attribute.DefaultValue = (Property == MP_ShadingModel) ? FVector4f(1.0f, 0.0f, 0.0f, 0.0f) : FMaterialAttributeDefinitionMap::GetDefaultValue(Property); // Should that be changed for substrate?
-	
+
 	return Attribute;
 }
 
@@ -295,16 +328,44 @@ const TConstArrayView<EMaterialProperty> GetMaterialProperties()
 	return { Properties.IndexToProperty, Properties.NumAttributes };
 }
 
+static bool GMaterialAttributesAggregateBuilt = false;
+
+bool IsBuilt()
+{
+	return GMaterialAttributesAggregateBuilt;
+}
+
+// First aggregate slot index occupied by a custom-output attribute.
+static int32 GetCustomOutputAttributeStartIndex()
+{
+	return FAttributePropertyIndexMap::Get().NumAttributes;
+}
+
 const UMaterialAggregate* Get()
 {
 	static const TObjectPtr<UMaterialAggregate> Instance = [] () {
 		TObjectPtr<UMaterialAggregate> MA = NewObject<UMaterialAggregate>(GetTransientPackage());
 		MA->Rename(TEXT("MaterialAttributes"));
 		MA->AddToRoot();
+
 		for (EMaterialProperty Property : GetMaterialProperties())
 		{
 			MA->Attributes.Add(MakeAttributeFromProperty(Property));
 		}
+
+		// Custom-output attributes occupy stable slots after the standard MP_* range.
+		TArray<FMaterialCustomOutputAttributeDefinition> CustomAttribs;
+		FMaterialAttributeDefinitionMap::GetCustomAttributeList(CustomAttribs);
+		for (FMaterialCustomOutputAttributeDefinition const& Custom : CustomAttribs)
+		{
+			FMaterialAggregateAttribute Attribute;
+			Attribute.Name = FName(*Custom.AttributeName);
+			Attribute.Type = MaterialValueTypeToMaterialAggregateAttributeType(Custom.ValueType);
+			Attribute.DefaultValue = FVector4f(Custom.DefaultValue);
+			MA->Attributes.Add(Attribute);
+		}
+
+		GMaterialAttributesAggregateBuilt = true;
 		return MA;
 	}();
 	return Instance.Get();
@@ -328,6 +389,11 @@ int32 MaterialPropertyToAttributeIndex(EMaterialProperty Property)
 
 EMaterialProperty AttributeIndexToMaterialProperty(int32 MaterialAttributeIndex)
 {
+	// Custom-output slots all share the synthetic property MP_CustomOutput.
+	if (MaterialAttributeIndex >= GetCustomOutputAttributeStartIndex())
+	{
+		return MP_CustomOutput;
+	}
 	ensure(FAttributePropertyIndexMap::Get().IsValidIndex(MaterialAttributeIndex));
 	return FAttributePropertyIndexMap::Get().IndexToProperty[MaterialAttributeIndex];
 }

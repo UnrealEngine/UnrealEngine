@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "LensFile.h"
 
@@ -11,22 +12,107 @@
 #include "EditorFramework/AssetImportData.h"
 #include "Engine/Engine.h"
 #include "Engine/TextureRenderTarget2D.h"
+#include "Kismet/KismetSystemLibrary.h"
 #include "LensDistortionModelHandlerBase.h"
+#include "LensCalibrationCurveKey.h"
 #include "LensFileObjectVersion.h"
 #include "LensFileRendering.h"
 #include "LensInterpolationUtils.h"
 #include "Curves/CurveEvaluation.h"
+#include "Curves/RichCurve.h"
 #include "Models/SphericalLensModel.h"
 #include "Tables/BaseLensTable.h"
+#include "Tables/DistortionParametersTable.h"
+#include "Tables/FocalLengthTable.h"
+#include "Tables/ImageCenterTable.h"
 #include "Tables/LensTableUtils.h"
+#include "Tables/NodalOffsetTable.h"
+#include "Tables/STMapTable.h"
 #include "TextureResource.h"
 #include "UObject/Package.h"
 #include "RenderingThread.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(LensFile)
 
+static_assert(static_cast<uint8>(ELensCurveTangentMode::Auto) == RCTM_Auto);
+static_assert(static_cast<uint8>(ELensCurveTangentMode::User) == RCTM_User);
+static_assert(static_cast<uint8>(ELensCurveTangentMode::Break) == RCTM_Break);
+static_assert(static_cast<uint8>(ELensCurveTangentMode::None) == RCTM_None);
+static_assert(static_cast<uint8>(ELensCurveTangentMode::SmartAuto) == RCTM_SmartAuto);
+
+FLensCalibrationCurveKey::FLensCalibrationCurveKey(const FRichCurveKey& InKey)
+	: Time(InKey.Time)
+	, Value(InKey.Value)
+	, InterpMode(InKey.InterpMode)
+	, TangentMode(static_cast<ELensCurveTangentMode>(InKey.TangentMode.GetValue()))
+	, TangentWeightMode(InKey.TangentWeightMode)
+	, ArriveTangent(InKey.ArriveTangent)
+	, LeaveTangent(InKey.LeaveTangent)
+	, ArriveTangentWeight(InKey.ArriveTangentWeight)
+	, LeaveTangentWeight(InKey.LeaveTangentWeight)
+{
+}
+
+FRichCurveKey FLensCalibrationCurveKey::ToRichCurveKey() const
+{
+	FRichCurveKey Key;
+	Key.Time = Time;
+	Key.Value = Value;
+	Key.InterpMode = InterpMode;
+	Key.TangentMode = static_cast<ERichCurveTangentMode>(TangentMode);
+	Key.TangentWeightMode = TangentWeightMode;
+	Key.ArriveTangent = ArriveTangent;
+	Key.LeaveTangent = LeaveTangent;
+	Key.ArriveTangentWeight = ArriveTangentWeight;
+	Key.LeaveTangentWeight = LeaveTangentWeight;
+	return Key;
+}
+
 namespace LensFileUtils
 {
+	template <typename TableType>
+	const FRichCurve* GetStoredCalibrationCurve(
+		const TableType& Table,
+		float InFocusOrZoom,
+		int32 InParameterIndex,
+		bool bAtFocus,
+		float InputTolerance)
+	{
+		if (bAtFocus)
+		{
+			const typename TableType::FocusPointType* Point = Table.GetFocusPoint(InFocusOrZoom, InputTolerance);
+			return Point ? Point->GetCurveForParameter(InParameterIndex) : nullptr;
+		}
+		const typename TableType::FocusCurveType* Curve = Table.GetFocusCurve(InFocusOrZoom, InputTolerance);
+		return Curve ? Curve->GetCurveForParameter(InParameterIndex) : nullptr;
+	}
+
+	bool SetCalibrationCurveKeyAttributes(ULensFile& LensFile, FRichCurve* Curve, const TArray<FLensCalibrationCurveKey>& InKeys)
+	{
+		if (!Curve || Curve->GetNumKeys() != InKeys.Num())
+		{
+			return false;
+		}
+		for (int32 Index = 0; Index < InKeys.Num(); ++Index)
+		{
+			const FLensCalibrationCurveKey& Key = InKeys[Index];
+			if (Key.Time != Curve->Keys[Index].Time || Key.Value != Curve->Keys[Index].Value
+				|| !FMath::IsFinite(Key.Time) || !FMath::IsFinite(Key.Value)
+				|| !FMath::IsFinite(Key.ArriveTangent) || !FMath::IsFinite(Key.LeaveTangent)
+				|| !FMath::IsFinite(Key.ArriveTangentWeight) || !FMath::IsFinite(Key.LeaveTangentWeight))
+			{
+				return false;
+			}
+		}
+		LensFile.Modify();
+		// The sample grid is unchanged, so existing key handles and crossing curves remain valid.
+		for (int32 Index = 0; Index < InKeys.Num(); ++Index)
+		{
+			Curve->Keys[Index] = InKeys[Index].ToRichCurveKey();
+		}
+		return true;
+	}
+
 	UTextureRenderTarget2D* CreateDisplacementMapRenderTarget(UObject* Outer, const FIntPoint DisplacementMapResolution)
 	{
 		check(Outer);
@@ -243,6 +329,16 @@ void ULensFile::PostEditChangeChainProperty(struct FPropertyChangedChainEvent& P
 			//LensModel has changed, clear distortion and focal length tables
 			LensDataTableUtils::EmptyTable(DistortionTable);
 			LensDataTableUtils::EmptyTable(FocalLengthTable);
+		}
+		else if (ActiveMemberName == GET_MEMBER_NAME_CHECKED(ULensFile, CameraFeedInfo))
+		{
+			// Property edits bypass SetDimensions. Sanitize them before refreshing the derived state.
+			const FIntPoint Dimensions = CameraFeedInfo.GetDimensions().ComponentMax(FIntPoint::ZeroValue);
+			const bool bValidDimensions = Dimensions.X > 0 && Dimensions.Y > 0;
+			// Invalid/default dimensions must remain eligible for automatic initialization.
+			const bool bMarkAsOverridden = bValidDimensions
+				&& (CameraFeedInfo.IsOverridden() || (PropertyChangedEvent.ChangeType & EPropertyChangeType::ValueSet) != 0);
+			CameraFeedInfo.SetDimensions(Dimensions, bMarkAsOverridden);
 		}
 		else if (ActiveMemberName == GET_MEMBER_NAME_CHECKED(ULensFile, LensInfo))
 		{
@@ -658,6 +754,222 @@ float ULensFile::EvaluateNormalizedIris(float InNormalizedValue) const
 	return EncodersTable.Iris.Eval(InNormalizedValue);
 }
 
+const FRichCurve* ULensFile::GetEncoderCurve(ELensDataCategory InDataCategory) const
+{
+	if (InDataCategory == ELensDataCategory::Focus)
+	{
+		return &EncodersTable.Focus;
+	}
+	if (InDataCategory == ELensDataCategory::Iris)
+	{
+		return &EncodersTable.Iris;
+	}
+	return nullptr;
+}
+
+FRichCurve* ULensFile::GetEncoderCurve(ELensDataCategory InDataCategory)
+{
+	return const_cast<FRichCurve*>(static_cast<const ULensFile*>(this)->GetEncoderCurve(InDataCategory));
+}
+
+void ULensFile::GetEncoderCurveKeys(ELensDataCategory InDataCategory, TArray<FLensCalibrationCurveKey>& OutKeys) const
+{
+	OutKeys.Reset();
+	if (const FRichCurve* Curve = GetEncoderCurve(InDataCategory))
+	{
+		for (const FRichCurveKey& Key : Curve->GetConstRefOfKeys())
+		{
+			OutKeys.Emplace(Key);
+		}
+		return;
+	}
+	UKismetSystemLibrary::RaiseScriptError(TEXT("GetEncoderCurveKeys: Only Focus and Iris encoder categories are supported."));
+}
+
+void ULensFile::GetEncoderCurveExtrapolation(
+	ELensDataCategory InDataCategory,
+	TEnumAsByte<ERichCurveExtrapolation>& OutPreInfinityExtrapolation,
+	TEnumAsByte<ERichCurveExtrapolation>& OutPostInfinityExtrapolation) const
+{
+	if (const FRichCurve* Curve = GetEncoderCurve(InDataCategory))
+	{
+		OutPreInfinityExtrapolation = Curve->PreInfinityExtrap;
+		OutPostInfinityExtrapolation = Curve->PostInfinityExtrap;
+		return;
+	}
+	UKismetSystemLibrary::RaiseScriptError(TEXT("GetEncoderCurveExtrapolation: Only Focus and Iris encoder categories are supported."));
+}
+
+void ULensFile::SetEncoderCurveExtrapolation(
+	ELensDataCategory InDataCategory,
+	TEnumAsByte<ERichCurveExtrapolation> InPreInfinityExtrapolation,
+	TEnumAsByte<ERichCurveExtrapolation> InPostInfinityExtrapolation)
+{
+	if (FRichCurve* Curve = GetEncoderCurve(InDataCategory))
+	{
+		Modify();
+		Curve->PreInfinityExtrap = InPreInfinityExtrapolation;
+		Curve->PostInfinityExtrap = InPostInfinityExtrapolation;
+		return;
+	}
+	UKismetSystemLibrary::RaiseScriptError(TEXT("SetEncoderCurveExtrapolation: Only Focus and Iris encoder categories are supported."));
+}
+
+const FRichCurve* ULensFile::GetCalibrationCurve(
+	ELensDataCategory InDataCategory,
+	float InFocusOrZoom,
+	int32 InParameterIndex,
+	bool bAtFocus) const
+{
+	if (!FMath::IsFinite(InFocusOrZoom))
+	{
+		return nullptr;
+	}
+	switch (InDataCategory)
+	{
+	case ELensDataCategory::Zoom:
+	{
+		return LensFileUtils::GetStoredCalibrationCurve(FocalLengthTable, InFocusOrZoom, InParameterIndex, bAtFocus, InputTolerance);
+	}
+	case ELensDataCategory::ImageCenter:
+	{
+		return LensFileUtils::GetStoredCalibrationCurve(ImageCenterTable, InFocusOrZoom, InParameterIndex, bAtFocus, InputTolerance);
+	}
+	case ELensDataCategory::NodalOffset:
+	{
+		return LensFileUtils::GetStoredCalibrationCurve(NodalOffsetTable, InFocusOrZoom, InParameterIndex, bAtFocus, InputTolerance);
+	}
+	case ELensDataCategory::Distortion:
+	{
+		return LensFileUtils::GetStoredCalibrationCurve(DistortionTable, InFocusOrZoom, InParameterIndex, bAtFocus, InputTolerance);
+	}
+	case ELensDataCategory::STMap:
+	{
+		if (InParameterIndex == INDEX_NONE)
+		{
+			if (bAtFocus)
+			{
+				const FSTMapFocusPoint* Point = STMapTable.GetFocusPoint(InFocusOrZoom, InputTolerance);
+				return Point ? &Point->MapBlendingCurve : nullptr;
+			}
+			const FSTMapFocusCurve* Curve = STMapTable.GetFocusCurve(InFocusOrZoom, InputTolerance);
+			return Curve ? &Curve->MapBlendingCurve : nullptr;
+		}
+		return nullptr;
+	}
+	default:
+	{
+		return nullptr;
+	}
+	}
+}
+
+FRichCurve* ULensFile::GetCalibrationCurve(
+	ELensDataCategory InDataCategory,
+	float InFocusOrZoom,
+	int32 InParameterIndex,
+	bool bAtFocus)
+{
+	return const_cast<FRichCurve*>(static_cast<const ULensFile*>(this)->GetCalibrationCurve(InDataCategory, InFocusOrZoom, InParameterIndex, bAtFocus));
+}
+
+void ULensFile::GetCalibrationCurveKeysAtFocus(
+	ELensDataCategory InDataCategory,
+	float InFocus,
+	int32 InParameterIndex,
+	TArray<FLensCalibrationCurveKey>& OutKeys) const
+{
+	OutKeys.Reset();
+	if (const FRichCurve* Curve = GetCalibrationCurve(InDataCategory, InFocus, InParameterIndex, true))
+	{
+		for (const FRichCurveKey& Key : Curve->GetConstRefOfKeys())
+		{
+			OutKeys.Emplace(Key);
+		}
+		return;
+	}
+	UKismetSystemLibrary::RaiseScriptError(TEXT("GetCalibrationCurveKeysAtFocus: No stored curve matches the category, parameter and finite focus."));
+}
+
+void ULensFile::GetCalibrationCurveKeysAtZoom(
+	ELensDataCategory InDataCategory,
+	float InZoom,
+	int32 InParameterIndex,
+	TArray<FLensCalibrationCurveKey>& OutKeys) const
+{
+	OutKeys.Reset();
+	if (const FRichCurve* Curve = GetCalibrationCurve(InDataCategory, InZoom, InParameterIndex, false))
+	{
+		for (const FRichCurveKey& Key : Curve->GetConstRefOfKeys())
+		{
+			OutKeys.Emplace(Key);
+		}
+		return;
+	}
+	UKismetSystemLibrary::RaiseScriptError(TEXT("GetCalibrationCurveKeysAtZoom: No stored curve matches the category, parameter and finite zoom."));
+}
+
+void ULensFile::SetCalibrationCurveKeyAttributesAtFocus(
+	ELensDataCategory InDataCategory,
+	float InFocus,
+	int32 InParameterIndex,
+	const TArray<FLensCalibrationCurveKey>& InKeys)
+{
+	if (!LensFileUtils::SetCalibrationCurveKeyAttributes(*this, GetCalibrationCurve(InDataCategory, InFocus, InParameterIndex, true), InKeys))
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("SetCalibrationCurveKeyAttributesAtFocus: Use an existing curve and finite keys with unchanged count, times and values."));
+	}
+}
+
+void ULensFile::SetCalibrationCurveKeyAttributesAtZoom(
+	ELensDataCategory InDataCategory,
+	float InZoom,
+	int32 InParameterIndex,
+	const TArray<FLensCalibrationCurveKey>& InKeys)
+{
+	if (!LensFileUtils::SetCalibrationCurveKeyAttributes(*this, GetCalibrationCurve(InDataCategory, InZoom, InParameterIndex, false), InKeys))
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("SetCalibrationCurveKeyAttributesAtZoom: Use an existing curve and finite keys with unchanged count, times and values."));
+	}
+}
+
+void ULensFile::SetEncoderCurveKeys(ELensDataCategory InDataCategory, const TArray<FLensCalibrationCurveKey>& InKeys)
+{
+	FRichCurve* Curve = GetEncoderCurve(InDataCategory);
+	if (!Curve)
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("SetEncoderCurveKeys: Use Focus or Iris with finite, strictly ordered keys."));
+		return;
+	}
+
+	for (int32 Index = 0; Index < InKeys.Num(); ++Index)
+	{
+		const FLensCalibrationCurveKey& Key = InKeys[Index];
+		if (!FMath::IsFinite(Key.Time) || !FMath::IsFinite(Key.Value)
+			|| !FMath::IsFinite(Key.ArriveTangent) || !FMath::IsFinite(Key.LeaveTangent)
+			|| !FMath::IsFinite(Key.ArriveTangentWeight) || !FMath::IsFinite(Key.LeaveTangentWeight)
+			|| (Index > 0 && Key.Time <= InKeys[Index - 1].Time))
+		{
+			UKismetSystemLibrary::RaiseScriptError(TEXT("SetEncoderCurveKeys: Use Focus or Iris with finite, strictly ordered keys."));
+			return;
+		}
+	}
+
+	TArray<FRichCurveKey> Keys;
+	Keys.Reserve(InKeys.Num());
+	for (const FLensCalibrationCurveKey& Key : InKeys)
+	{
+		Keys.Add(Key.ToRichCurveKey());
+	}
+	Modify();
+	Curve->SetKeys(Keys);
+	// SetKeys rebuilds handles but also recalculates auto tangents; retain the supplied calibration exactly.
+	for (auto HandleIterator = Curve->GetKeyHandleIterator(); HandleIterator; ++HandleIterator)
+	{
+		Curve->GetKey(*HandleIterator) = Keys[Curve->GetIndexSafe(*HandleIterator)];
+	}
+}
+
 void ULensFile::OnDistortionDerivedDataJobCompleted(const FDerivedDistortionDataJobOutput& JobOutput)
 {
 	//Keep track of jobs being processed
@@ -667,6 +979,7 @@ void ULensFile::OnDistortionDerivedDataJobCompleted(const FDerivedDistortionData
 	{
 		if(FSTMapZoomPoint* ZoomPoint = FocusPoint->GetZoomPoint(JobOutput.Zoom))
 		{
+			ZoomPoint->DerivedDistortionData.bLastJobSucceeded = JobOutput.Result == EDerivedDistortionDataResult::Success;
 			if (JobOutput.Result == EDerivedDistortionDataResult::Success)
 			{
 				ZoomPoint->DerivedDistortionData.DistortionData.DistortedUVs = JobOutput.EdgePointsDistortedUVs;	
@@ -719,6 +1032,67 @@ bool ULensFile::GetFocalLengthPoint(const float InFocus, const float InZoom, FFo
 	return FocalLengthTable.GetPoint(InFocus, InZoom, OutFocalLengthInfo, InputTolerance);
 }
 
+void ULensFile::GetStoredFocalLengthPoint(
+	float InFocus,
+	float InZoom,
+	FFocalLengthInfo& OutFocalLengthInfo,
+	bool& OutIsCalibrationPoint) const
+{
+	if (!FMath::IsFinite(InFocus) || !FMath::IsFinite(InZoom))
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("GetStoredFocalLengthPoint: Focus and zoom must be finite."));
+		return;
+	}
+	const FFocalLengthFocusPoint* FocusPoint = FocalLengthTable.GetFocusPoint(InFocus, InputTolerance);
+	if (FocusPoint)
+	{
+		const FKeyHandle Handle = FocusPoint->Fx.FindKey(InZoom, InputTolerance);
+		const int32 PointIndex = FocusPoint->Fx.GetIndexSafe(Handle);
+		if (FocusPoint->ZoomPoints.IsValidIndex(PointIndex))
+		{
+			const FFocalLengthZoomPoint& Point = FocusPoint->ZoomPoints[PointIndex];
+			OutFocalLengthInfo = Point.FocalLengthInfo;
+			OutIsCalibrationPoint = Point.bIsCalibrationPoint;
+			return;
+		}
+	}
+	UKismetSystemLibrary::RaiseScriptError(TEXT("GetStoredFocalLengthPoint: No stored focal sample matches the finite focus and zoom."));
+}
+
+void ULensFile::AddFocalLengthPointWithCalibrationFlag(
+	float InFocus,
+	float InZoom,
+	const FFocalLengthInfo& InFocalLengthInfo,
+	bool bIsCalibrationPoint)
+{
+	if (!FMath::IsFinite(InFocus) || !FMath::IsFinite(InZoom)
+		|| !FMath::IsFinite(static_cast<float>(InFocalLengthInfo.FxFy.X))
+		|| !FMath::IsFinite(static_cast<float>(InFocalLengthInfo.FxFy.Y)))
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("AddFocalLengthPointWithCalibrationFlag: Focus, zoom and focal values must remain finite in float curves."));
+		return;
+	}
+	Modify();
+	if (!FocalLengthTable.AddPoint(InFocus, InZoom, InFocalLengthInfo, InputTolerance, bIsCalibrationPoint))
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("AddFocalLengthPointWithCalibrationFlag: The focal table could not add or replace the sample."));
+		return;
+	}
+	// Native replacement preserves the old flag; this API also restores authored lock state.
+	FFocalLengthFocusPoint* FocusPoint = FocalLengthTable.GetFocusPoint(InFocus, InputTolerance);
+	if (FocusPoint)
+	{
+		const FKeyHandle Handle = FocusPoint->Fx.FindKey(InZoom, InputTolerance);
+		const int32 PointIndex = FocusPoint->Fx.GetIndexSafe(Handle);
+		if (FocusPoint->ZoomPoints.IsValidIndex(PointIndex))
+		{
+			FocusPoint->ZoomPoints[PointIndex].bIsCalibrationPoint = bIsCalibrationPoint;
+			return;
+		}
+	}
+	UKismetSystemLibrary::RaiseScriptError(TEXT("AddFocalLengthPointWithCalibrationFlag: The added focal sample could not be found to restore its calibration flag."));
+}
+
 bool ULensFile::GetImageCenterPoint(const float InFocus, const float InZoom, FImageCenterInfo& OutImageCenterInfo) const
 {
 	return ImageCenterTable.GetPoint(InFocus, InZoom, OutImageCenterInfo, InputTolerance);
@@ -758,6 +1132,39 @@ void ULensFile::AddNodalOffsetPoint(float NewFocus, float NewZoom, const FNodalP
 void ULensFile::AddSTMapPoint(float NewFocus, float NewZoom, const FSTMapInfo& NewPoint)
 {
 	STMapTable.AddPoint(NewFocus, NewZoom, NewPoint, InputTolerance, false);
+}
+
+ELensSTMapDerivedDataStatus ULensFile::GetSTMapDerivedDataStatus(float InFocus, float InZoom) const
+{
+	if (!FMath::IsFinite(InFocus) || !FMath::IsFinite(InZoom))
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("GetSTMapDerivedDataStatus: Focus and zoom must be finite."));
+		return ELensSTMapDerivedDataStatus::NotFound;
+	}
+	const FSTMapFocusPoint* FocusPoint = STMapTable.GetFocusPoint(InFocus, InputTolerance);
+	const FSTMapZoomPoint* ZoomPoint = FocusPoint ? FocusPoint->ZoomPoints.FindByPredicate([this, InZoom](const FSTMapZoomPoint& Point)
+	{
+		return FMath::IsNearlyEqual(Point.Zoom, InZoom, InputTolerance);
+	}) : nullptr;
+	if (!ZoomPoint)
+	{
+		return ELensSTMapDerivedDataStatus::NotFound;
+	}
+	if (DataMode != ELensDataMode::STMap)
+	{
+		return ELensSTMapDerivedDataStatus::Inactive;
+	}
+	if (!ZoomPoint->STMapInfo.DistortionMap)
+	{
+		return ELensSTMapDerivedDataStatus::Failed;
+	}
+	const FDerivedDistortionData& DerivedData = ZoomPoint->DerivedDistortionData;
+	if (DerivedData.bIsDirty || DerivedDataInFlightCount > 0)
+	{
+		return ELensSTMapDerivedDataStatus::Pending;
+	}
+	return DerivedData.bLastJobSucceeded && DerivedData.UndistortionDisplacementMap && DerivedData.DistortionDisplacementMap
+		? ELensSTMapDerivedDataStatus::Ready : ELensSTMapDerivedDataStatus::Failed;
 }
 
 // Helper macros that fill in switch cases for the base lens tables for calling a function
@@ -1139,6 +1546,7 @@ void ULensFile::UpdateDerivedData()
 					{
 						++DerivedDataInFlightCount;
 						ZoomPoint.DerivedDistortionData.bIsDirty = false;
+						ZoomPoint.DerivedDistortionData.bLastJobSucceeded = false;
 					}
 				}
 			}

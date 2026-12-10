@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 import { ANALYTICS_SIMPLE_COUNTERS, newTickJournal, SimpleCounters, TickJournal } from '../robo/tick-journal';
 import { ContextualLogger } from './logger';
@@ -52,10 +53,19 @@ class JournalAccumulator {
 	}
 }
 
+/** Sanitise a value for use as an InfluxDB line protocol tag value */
+function sanitizeTag(value: string) {
+	return value.replace(/\W/g, '') || 'unknown'
+}
+
 export class Analytics {
 
-	constructor(private hostInfo: string, private analyticsLogger?: ContextualLogger) {
-		this._linePrefix = `${MEASUREMENT},host=${hostInfo.replace(/\W/g, '')},`;
+	// hostInfo should be a stable name identifying this Robomerge instance, set via
+	// ROBO_HOST_INFO. Prefer it over the machine hostname, which when running in a container
+	// is typically regenerated on every deploy, making series hard to follow over time.
+	// deployment is reported as a separate tag so dashboards can filter on it directly.
+	constructor(private hostInfo: string, deployment: string, private analyticsLogger?: ContextualLogger) {
+		this._linePrefix = `${MEASUREMENT},host=${sanitizeTag(hostInfo)},deployment=${sanitizeTag(deployment)},`;
 
 		this.flushInterval = setInterval(() => this.flush(), FLUSH_ANALYTICS_INTERVAL_SECONDS * 1000);
 
@@ -119,6 +129,12 @@ export class Analytics {
 		}
 
 		this.diskUsage.clear()
+
+		for (const [procName, free] of this.diskFree) {
+			lines.push(this._linePrefix + `event=disk_free,proc=${procName} value=${free}`)
+		}
+
+		this.diskFree.clear()
 
 		const branchesRequestsDelta = this.branchesRequests - this.lastReportedBranchesRequests
 		this.lastReportedBranchesRequests = this.branchesRequests
@@ -185,6 +201,10 @@ export class Analytics {
 		this.diskUsage.set(procName, usage)
 	}
 
+	reportDiskFree(procName: string, free: number) {
+		this.diskFree.set(procName, free)
+	}
+
 	reportBranchesRequests(requests: number) {
 		this.branchesRequests = requests
 	}
@@ -198,7 +218,10 @@ export class Analytics {
 	}
 
 	private _post(body: string) {
-		if (this.hostInfo === '__TEST__') {
+		// Only report when an instance name was explicitly configured. Dev boxes and test
+		// containers have no route to the metrics endpoint, and their numbers aren't wanted
+		// mixed in with the deployed instances' anyway.
+		if (this.hostInfo === '__TEST__' || !process.env.ROBO_HOST_INFO) {
 			this.analyticsLogger!.info(body)
 			return
 		}
@@ -222,6 +245,7 @@ export class Analytics {
 
 	private memUsage = new Map<string, number>()
 	private diskUsage = new Map<string, number>()
+	private diskFree = new Map<string, number>()
 	private branchesRequests = 0
 	private lastReportedBranchesRequests = 0
 
@@ -232,7 +256,7 @@ export class Analytics {
 
 export function runTests(parentLogger: ContextualLogger) {
 	const unitTestLogger = parentLogger.createChild('Graph')
-	const test = new Analytics('__TEST__', unitTestLogger)
+	const test = new Analytics('__TEST__', 'test', unitTestLogger)
 
 	unitTestLogger.info('... tick journal ...')
 	unitTestLogger.info('	- inactive')

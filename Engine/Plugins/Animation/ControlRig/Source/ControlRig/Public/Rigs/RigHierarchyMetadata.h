@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -7,6 +8,8 @@
 #include "RigHierarchyMetadata.generated.h"
 
 #define UE_API CONTROLRIG_API
+
+LLM_DECLARE_TAG_API(ControlRig_Hierarchy_Metadata, CONTROLRIG_API);
 
 struct FRigBaseElement;
 class URigHierarchyController;
@@ -136,6 +139,7 @@ protected:
 	static UE_API UScriptStruct* GetMetadataStruct(const ERigMetadataType& InType);
 	static UE_API FRigBaseMetadata* MakeMetadata(const FName& InName, ERigMetadataType InType);
 	static UE_API void DestroyMetadata(FRigBaseMetadata** Metadata);
+	static UE_API FRigBaseMetadata* CopyMetadata(const FRigBaseMetadata* InSource);
 
 	const FProperty* GetValueProperty() const
 	{
@@ -168,6 +172,7 @@ protected:
 	friend class URigHierarchyController;
 	friend class UControlRigTestData;
 	friend struct FControlRigTestDataFrame;
+	friend struct FRigHierarchyMetadataStorage;
 };
 
 USTRUCT()

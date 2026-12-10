@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "ShaderConductorContext.h"
 #include "HAL/ExceptionHandling.h"
@@ -469,6 +470,9 @@ namespace CrossCompiler
 				break;
 			case ETargetEnvironment::Vulkan_1_1:
 				DxcArguments.Add("-fspv-target-env=vulkan1.1");
+				break;
+			case ETargetEnvironment::Vulkan_1_1_Spirv_1_4:
+				DxcArguments.Add("-fspv-target-env=vulkan1.1spirv1.4");
 				break;
 			case ETargetEnvironment::Vulkan_1_2:
 				DxcArguments.Add("-fspv-target-env=vulkan1.2");
@@ -971,6 +975,11 @@ namespace CrossCompiler
 		if (CurErrorStart != nullptr)
 		{
 			OutErrors.Add(FString(FAnsiStringView(CurErrorStart, ErrorBlobAnsiEnd - CurErrorStart).TrimStartAndEnd()));
+		}
+		else if (!ErrorsString.IsEmpty())
+		{
+			// if our parsing fails just log the entire error blob if non-empty (can be the case for internal compiler errors)
+			OutErrors.Add(FString(ErrorsString));
 		}
 	}
 

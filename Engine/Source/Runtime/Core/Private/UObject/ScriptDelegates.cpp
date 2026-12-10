@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "UObject/ScriptDelegates.h"
 
@@ -6,10 +7,11 @@
 
 namespace UE::Core::Private
 {
-	FDelegatePayloadSerializeFunc       GDelegatePayloadSerializeFunc       = nullptr;
-	FDelegatePayloadDeserializeFunc     GDelegatePayloadDeserializeFunc     = nullptr;
-	FDelegatePayloadSerializeSlotFunc   GDelegatePayloadSerializeSlotFunc   = nullptr;
-	FDelegatePayloadDeserializeSlotFunc GDelegatePayloadDeserializeSlotFunc = nullptr;
+	std::atomic<const IDelegatePayloadCoreUObjectOps*>& GetDelegatePayloadCoreUObjectOps()
+	{
+		static std::atomic<const IDelegatePayloadCoreUObjectOps*> Result = nullptr;
+		return Result;
+	}
 }
 
 #endif

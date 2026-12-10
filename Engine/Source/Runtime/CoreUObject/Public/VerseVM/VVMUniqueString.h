@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -109,7 +110,7 @@ private:
 		return *new (Context.AllocateFastCell(sizeof(VUniqueString))) VUniqueString(Context, String);
 	}
 
-	VUniqueString(FAllocationContext Context, FUtf8StringView String)
+	AUTORTFM_DISABLE VUniqueString(FAllocationContext Context, FUtf8StringView String)
 		: VArray(Context, String, &GlobalTrivialEmergentType.Get(Context))
 	{
 	}
@@ -152,8 +153,8 @@ struct VUniqueStringSet : VCell
 	FConstIterator begin() const;
 	FConstIterator end() const;
 
-	static VUniqueStringSet& New(FAllocationContext Context, const TSet<VUniqueString*> InSet);
-	static VUniqueStringSet& New(FAllocationContext Context, const std::initializer_list<FUtf8StringView>& InStrings);
+	AUTORTFM_DISABLE static VUniqueStringSet& New(FAllocationContext Context, const TSet<VUniqueString*> InSet);
+	AUTORTFM_DISABLE static VUniqueStringSet& New(FAllocationContext Context, const std::initializer_list<FUtf8StringView>& InStrings);
 
 	bool operator==(const VUniqueStringSet& Other) const;
 
@@ -170,7 +171,7 @@ struct VUniqueStringSet : VCell
 
 private:
 	static SetType FormSet(FAllocationContext Context, const TSet<VUniqueString*>& InSet);
-	VUniqueStringSet(FAllocationContext Context, const TSet<VUniqueString*>& InSet);
+	AUTORTFM_DISABLE VUniqueStringSet(FAllocationContext Context, const TSet<VUniqueString*>& InSet);
 
 	AUTORTFM_DISABLE static VUniqueStringSet& Make(FAllocationContext Context, const TSet<VUniqueString*>& InSet);
 	static bool Equals(const TSet<VUniqueString*>& A, const TSet<VUniqueString*>& B);

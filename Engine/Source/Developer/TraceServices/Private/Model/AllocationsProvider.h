@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -392,6 +393,18 @@ public:
 	//////////////////////////////////////////////////
 
 private:
+	uint32 ConsumeEvent(FRootHeap& RootHeap, double Time);
+
+	FAllocationItem& AddNewLiveAlloc(FRootHeap& RootHeap, uint64 Address, uint64 Size);
+	void AddLiveAlloc(FRootHeap& RootHeap, FAllocationItem* Alloc);
+	FAllocationItem* RemoveLiveAlloc(FRootHeap& RootHeap, uint64 Address);
+	FAllocationItem& AddNewLiveHeap(FRootHeap& RootHeap, uint64 Address, uint64 Size);
+	void AddLiveHeap(FRootHeap& RootHeap, FAllocationItem* Alloc);
+	FAllocationItem* RemoveLiveHeap(FRootHeap& RootHeap, uint64 Address);
+	FAllocationItem& AddNewLiveSwap(FRootHeap& RootHeap, uint64 Address, uint64 Size);
+	FAllocationItem* RemoveLiveSwap(FRootHeap& RootHeap, uint64 Address);
+	void StoreFreedAlloc(FRootHeap& RootHeap, FAllocationItem* Alloc);
+
 	void AllocInternal(uint32 ThreadId, double Time, uint32 CallstackId, uint64 Address, uint64 Size, uint32 Alignment, HeapId RootHeap);
 	void FreeInternal(uint32 ThreadId, double Time, uint32 CallstackId, uint64 Address, HeapId RootHeap);
 

@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "NiagaraAsyncGpuTraceProviderHwrt.h"
+#include "RenderUtils.h"
 #include "NiagaraGpuComputeDispatchInterface.h"
 
 #include "SceneView.h"
@@ -77,7 +79,7 @@ public:
 		SHADER_PARAMETER_STRUCT_REF(FViewUniformShaderParameters, View)
 		SHADER_PARAMETER_STRUCT_REF(FSceneUniformParameters, Scene)
 
-		SHADER_PARAMETER_SRV(Buffer<UINT>, HashTable)
+		SHADER_PARAMETER_SRV(StructuredBuffer<uint>, HashTable)
 		SHADER_PARAMETER_SRV(Buffer<UINT>, HashToCollisionGroups)
 		SHADER_PARAMETER(uint32, HashTableSize)
 
@@ -256,6 +258,7 @@ static FRayTracingPipelineState* CreateNiagaraRayTracingPipelineState(
 {
 	FRayTracingPipelineStateInitializer Initializer;
 	Initializer.MaxPayloadSizeInBytes = sizeof(FVFXTracePayload);
+	Initializer.bAllowOpacityMicromaps = AreOpacityMicromapsEnabled();
 
 	FRHIRayTracingShader* RayGenShaderTable[] = { RayGenShader };
 	Initializer.SetRayGenShaderTable(RayGenShaderTable);
@@ -386,13 +389,15 @@ void FNiagaraAsyncGpuTraceProviderHwrt::PostRenderOpaque(FRHICommandList& RHICmd
 
 	if (UE::FXRenderingUtils::RayTracing::HasRayTracingScene(*Scene))
 	{
+		// TODO: should get these from the RDG pass parameters in FNiagaraGpuComputeDispatch::PostRenderOpaque (similar to SceneUniformBufferRHI)
+		// instead of directly getting SRVs here.
+		// However that will require a change to the public interface of FNiagaraAsyncGpuTraceProvider.
 		TLASSRV = UE::FXRenderingUtils::RayTracing::GetRayTracingSceneView(RHICmdList, *Scene, ReferenceView);
-
 		InlineRayTracingBindingDataBufferSRV = UE::FXRenderingUtils::RayTracing::GetInlineRayTracingBindingDataBuffer(*Scene);
 
 		ViewUniformBuffer = ReferenceView.ViewUniformBuffer;
 
-		if (!SupportsNiagaraAsyncGpuTraceHwrtInline() && GRHISupportsRayTracingShaders)
+		if (!SupportsNiagaraAsyncGpuTraceHwrtInline() && CanUseRayTracingShaders(ShaderPlatform))
 		{
 			FGlobalShaderMap* ShaderMap = GetGlobalShaderMap(ShaderPlatform);
 			auto RayGenShader = FNiagaraCollisionRayTraceRG::GetRayTracingShader(ShaderMap, CollisionGroupHash != nullptr);
@@ -488,7 +493,7 @@ void FNiagaraAsyncGpuTraceProviderHwrt::IssueTraces(FRHICommandList& RHICmdList,
 
 		UnsetShaderUAVs(RHICmdList, Shader, ShaderRHI);
 	}
-	else if (GRHISupportsRayTracingShaders)
+	else if (CanUseRayTracingShaders(ShaderPlatform))
 	{
 		check(RayTracingPipelineState);
 

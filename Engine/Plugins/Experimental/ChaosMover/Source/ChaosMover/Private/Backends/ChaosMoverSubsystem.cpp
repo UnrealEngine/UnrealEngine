@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "ChaosMoverSubsystem.h"
 
@@ -15,6 +16,55 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(ChaosMoverSubsystem)
 
+FChaosMoverOnPopulateBehaviors UChaosMoverSubsystem::OnPopulateBehaviors;
+
+void UChaosMoverSubsystem::Initialize(FSubsystemCollectionBase& Collection)
+{
+	Super::Initialize(Collection);
+	OnPopulateBehaviors.Broadcast(*this);
+}
+
+void UChaosMoverSubsystem::RegisterBehavior(FName Name, TSharedRef<IChaosMoverSimulationBehavior> Behavior)
+{
+	const bool bAlreadyExists = Behaviors.ContainsByPredicate(
+		[&Name](const FChaosMoverBehaviorEntry& Entry) { return Entry.Name == Name; });
+
+	if (ensureMsgf(!bAlreadyExists,
+		TEXT("UChaosMoverSubsystem: behavior '%s' is already registered. Use ReplaceBehavior to intentionally override it."),
+		*Name.ToString()))
+	{
+		Behaviors.Add({ Name, MoveTemp(Behavior) });
+	}
+}
+
+void UChaosMoverSubsystem::ReplaceBehavior(FName Name, TSharedRef<IChaosMoverSimulationBehavior> Replacement)
+{
+	for (FChaosMoverBehaviorEntry& Entry : Behaviors)
+	{
+		if (Entry.Name == Name)
+		{
+			Entry.Behavior = MoveTemp(Replacement);
+			return;
+		}
+	}
+
+	ensureMsgf(false,
+		TEXT("UChaosMoverSubsystem: no behavior named '%s' found to replace. Inserting at end."),
+		*Name.ToString());
+
+	Behaviors.Add({ Name, MoveTemp(Replacement) });
+}
+
+void UChaosMoverSubsystem::UnregisterBehavior(FName Name)
+{
+	const int32 RemovedCount = Behaviors.RemoveAll(
+		[&Name](const FChaosMoverBehaviorEntry& Entry) { return Entry.Name == Name; });
+
+	ensureMsgf(RemovedCount > 0,
+		TEXT("UChaosMoverSubsystem: no behavior named '%s' found to unregister."),
+		*Name.ToString());
+}
+
 bool UChaosMoverSubsystem::DoesSupportWorldType(const EWorldType::Type WorldType) const
 {
 	return WorldType == EWorldType::Game || WorldType == EWorldType::PIE;
@@ -26,27 +76,42 @@ void UChaosMoverSubsystem::OnWorldBeginPlay(UWorld& InWorld)
 
 	if (FPhysScene* PhysScene = InWorld.GetPhysicsScene())
 	{
-		PhysScenePostTickCallbackHandle = PhysScene->OnPhysScenePostTick.AddUObject(this, &UChaosMoverSubsystem::OnPostPhysicsTick);
-
 		if (Chaos::FPhysicsSolver* Solver = PhysScene->GetSolver())
 		{
 			AsyncCallback = Solver->CreateAndRegisterSimCallbackObject_External<UE::ChaosMover::FAsyncCallback>();
 			AsyncCallback->SetSubsystem(this);
 		}
 	}
+
+	// Anchor right after the world's StartPhysics tick, which is where the solver pulls this frame's inputs.
+	ProduceInputTickFunction.Target = this;
+	ProduceInputTickFunction.TickGroup = TG_StartPhysics;
+	ProduceInputTickFunction.bHighPriority = true;
+	ProduceInputTickFunction.bCanEverTick = true;
+	ProduceInputTickFunction.bStartWithTickEnabled = true;
+	ProduceInputTickFunction.RegisterTickFunction(InWorld.PersistentLevel);
+	ProduceInputTickFunction.AddPrerequisite(&InWorld, InWorld.StartPhysicsTickFunction);
+
+	// Outputs are only available once the physics scene has finished its frame. High priority so that, like the
+	// OnPhysScenePostTick delegate this replaces, finalize runs before ordinary PostPhysics ticks that read Mover state.
+	FinalizeTickFunction.Target = this;
+	FinalizeTickFunction.TickGroup = TG_PostPhysics;
+	FinalizeTickFunction.bHighPriority = true;
+	FinalizeTickFunction.bCanEverTick = true;
+	FinalizeTickFunction.bStartWithTickEnabled = true;
+	FinalizeTickFunction.RegisterTickFunction(InWorld.PersistentLevel);
+	FinalizeTickFunction.AddPrerequisite(&InWorld, InWorld.EndPhysicsTickFunction);
 }
 
 void UChaosMoverSubsystem::Deinitialize()
 {
+	ProduceInputTickFunction.UnRegisterTickFunction();
+	FinalizeTickFunction.UnRegisterTickFunction();
+
 	if (UWorld* World = GetWorld())
 	{
 		if (FPhysScene* PhysScene = World->GetPhysicsScene())
 		{
-			if (PhysScenePostTickCallbackHandle.IsValid())
-			{
-				PhysScene->OnPhysScenePostTick.Remove(PhysScenePostTickCallbackHandle);
-			}
-
 			if (Chaos::FPhysicsSolver* Solver = PhysScene->GetSolver())
 			{
 				if (AsyncCallback)
@@ -62,7 +127,7 @@ void UChaosMoverSubsystem::Deinitialize()
 	Super::Deinitialize();
 }
 
-void UChaosMoverSubsystem::Register(TWeakObjectPtr<UChaosMoverBackendComponent> InBackend)
+void UChaosMoverSubsystem::Register(TWeakObjectPtr<UChaosMoverBackend> InBackend)
 {
 	if (Backends.Num() == 0 && InBackend.IsValid())
 	{
@@ -99,29 +164,45 @@ void UChaosMoverSubsystem::Register(TWeakObjectPtr<UChaosMoverBackendComponent> 
 	Backends.AddUnique(InBackend);
 }
 
-void UChaosMoverSubsystem::Unregister(TWeakObjectPtr<UChaosMoverBackendComponent> InBackend)
+void UChaosMoverSubsystem::Unregister(TWeakObjectPtr<UChaosMoverBackend> InBackend)
 {
 	Backends.Remove(InBackend);
 }
 
-TArray<TWeakObjectPtr<UChaosMoverBackendComponent>>& UChaosMoverSubsystem::ValidateAndGetBackends()
+TArray<TWeakObjectPtr<UChaosMoverBackend>>& UChaosMoverSubsystem::ValidateAndGetBackends()
 {
 	// Clear invalid data before we attempt to use it.
-	Backends.RemoveAllSwap([](const TWeakObjectPtr<UChaosMoverBackendComponent> Backend) {
+	Backends.RemoveAllSwap([](const TWeakObjectPtr<UChaosMoverBackend> Backend) {
 		return !Backend.IsValid();
 		});
 
 	return Backends;
 }
 
-void UChaosMoverSubsystem::OnPostPhysicsTick(FChaosScene* Scene)
+void FChaosMoverProduceInputTickFunction::ExecuteTick(float DeltaTime, ELevelTick TickType, ENamedThreads::Type CurrentThread, const FGraphEventRef& MyCompletionGraphEvent)
+{
+	// Ordering anchor only; production ran inside the StartPhysics tick this depends on.
+}
+
+void FChaosMoverFinalizeTickFunction::ExecuteTick(float DeltaTime, ELevelTick TickType, ENamedThreads::Type CurrentThread, const FGraphEventRef& MyCompletionGraphEvent)
+{
+	if (Target)
+	{
+		Target->TickFinalize();
+	}
+}
+
+void UChaosMoverSubsystem::TickFinalize()
 {
 	if (!AsyncCallback)
 	{
 		return;
 	}
 
-	QUICK_SCOPE_CYCLE_COUNTER(ChaosMover_OnPostPhysicsTick);
+	QUICK_SCOPE_CYCLE_COUNTER(ChaosMover_TickFinalize);
+
+	UWorld* World = GetWorld();
+	FChaosScene* Scene = World ? World->GetPhysicsScene() : nullptr;
 
 	const bool ForceSingleThread = UE::ChaosMover::CVars::bForceSingleThreadedGT;
 
@@ -131,7 +212,7 @@ void UChaosMoverSubsystem::OnPostPhysicsTick(FChaosScene* Scene)
 	while (Chaos::TSimCallbackOutputHandle<UE::ChaosMover::FAsyncCallbackOutput> AsyncOutput = AsyncCallback->PopOutputData_External())
 	{
 		auto LambdaParallelUpdate = [&AsyncOutput](int32 Idx) {
-			if (UChaosMoverBackendComponent* Backend = AsyncOutput->Backends[Idx].Get())
+			if (UChaosMoverBackend* Backend = AsyncOutput->Backends[Idx].Get())
 			{
 				// In the async path, UMoverComponent::OnSimulationRollback is never called on the GT.
 				// The subsystem is the first to know about a rollback via bIsFirstResimFrame, so
@@ -160,7 +241,7 @@ void UChaosMoverSubsystem::OnPostPhysicsTick(FChaosScene* Scene)
 
 	// Call finalize frame
 	auto LambdaParallelUpdate = [this, ResultsTimeInMs](int32 Idx) {
-		if (UChaosMoverBackendComponent* Backend = Backends[Idx].Get())
+		if (UChaosMoverBackend* Backend = Backends[Idx].Get())
 		{
 			Backend->FinalizeFrame(ResultsTimeInMs);
 		}
@@ -193,7 +274,7 @@ FMoverTimeStep UChaosMoverSubsystem::GetMoverTimeStep() const
 			{
 				TimeStep.BaseSimTimeMs = Solver->GetPhysicsResultsTime_External() * 1000.0;
 
-				if (Solver->IsUsingAsyncResults())
+				if (Solver->IsUsingFixedDt())
 				{
 					const float AsyncDt = Solver->GetAsyncDeltaTime();
 					if (AsyncDt > UE_SMALL_NUMBER)

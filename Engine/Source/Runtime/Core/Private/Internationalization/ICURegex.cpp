@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Internationalization/ICURegex.h"
 #include "Misc/ScopeLock.h"
@@ -37,6 +38,11 @@ public:
 	TSharedPtr<const icu::RegexPattern> GetInternalRegexPattern() const
 	{
 		return ICURegexPattern.Pin();
+	}
+
+	bool IsValid() const
+	{
+		return ICURegexPattern.IsValid();
 	}
 
 private:
@@ -169,6 +175,12 @@ FRegexPattern::FRegexPattern(const FString& SourceString, ERegexPatternFlags Fla
 {
 }
 
+bool FRegexPattern::IsValid() const
+{
+	// ICU returns no pattern when the expression fails to compile.
+	return Implementation->IsValid();
+}
+
 
 FRegexMatcher::FRegexMatcher(const FRegexPattern& SourcePattern, const FString& InputString)
 	: Pattern(SourcePattern)
@@ -180,6 +192,11 @@ FRegexMatcher::FRegexMatcher(FRegexPattern&& SourcePattern, const FString& Input
 	: Pattern(MoveTemp(SourcePattern))
 	, Implementation(MakeShared<FRegexMatcherImplementation>(Pattern.Implementation.Get(), InputString))
 {
+}
+
+bool FRegexMatcher::IsValid() const
+{
+	return Implementation->GetInternalRegexMatcher().IsValid();
 }
 
 bool FRegexMatcher::FindNext()

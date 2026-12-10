@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 
 #include "MuR/Operations.h"
@@ -37,9 +38,9 @@ namespace UE::Mutable::Private
     {
     	if (bInitialGeneration)
     	{
-    		check(FirstLODResident < 16); // Not enough bits
-    		check(FirstLODAvailable < 16); // Not enough bits
-    		check(NumLODs < 16); // Not enough bits
+    		check(FirstLODResident <= MUTABLE_MAX_LOD_INDEX); // Not enough bits
+    		check(FirstLODAvailable <= MUTABLE_MAX_LOD_INDEX); // Not enough bits
+    		check(NumLODs <= MUTABLE_MAX_LOD_COUNT); // Not enough bits
     		
     		return 0b0001000000000000 | 
     			(0b0000000000001111 & static_cast<uint16>(FirstLODResident)) << 0 | 
@@ -48,13 +49,13 @@ namespace UE::Mutable::Private
     	}
     	else
     	{
-    		check(LODIndex < 16); // Not enough bits
+    		check(LODIndex <= MUTABLE_MAX_LOD_INDEX); // Not enough bits
     		
     		return 0b0001000000001111 & LODIndex;
     	}
     }
 
-	
+
     void SkeletalMeshObjectOptionsUnpack(uint16 ExecutionOptions, bool& bInitialGeneration, bool& bStreamMeshLODs, uint8& LODIndex)
     {
     	bInitialGeneration = (ExecutionOptions & 0b0010000000000000) != 0;
@@ -87,20 +88,44 @@ namespace UE::Mutable::Private
 		case EOpType::ED_CONSTANT:
 		case EOpType::MA_CONSTANT:
 		case EOpType::MI_CONSTANT:
+		case EOpType::AC_CONSTANT:
         case EOpType::BO_PARAMETER:
         case EOpType::NU_PARAMETER:
         case EOpType::SC_PARAMETER:
         case EOpType::CO_PARAMETER:
         case EOpType::PR_PARAMETER:
-		case EOpType::IM_PARAMETER:
-		case EOpType::SK_PARAMETER:
+		case EOpType::SO_PARAMETER:
 		case EOpType::MA_PARAMETER:
-		case EOpType::MI_PARAMETER:
 		case EOpType::IS_PARAMETER:
+		case EOpType::PE_CONSTANT:
+		case EOpType::PE_PARAMETER:
 		case EOpType::IM_REFERENCE:
 		case EOpType::ME_REFERENCE:
-		case EOpType::IM_PARAMETER_FROM_MATERIAL:
+		case EOpType::SO_CONSTANT:
 			break;
+
+		case EOpType::HO_LOAD:
+		{
+			FOperation::FObjectLoadArgs Args = program.GetOpArgs<FOperation::FObjectLoadArgs>(at);
+			f(Args.SoftObject);
+			break;
+		}
+
+		case EOpType::IM_PARAMETER_FROM_MATERIAL:
+		{
+			FOperation::MaterialBreakImageParameterArgs Args = program.GetOpArgs<FOperation::MaterialBreakImageParameterArgs>(at);
+			f(Args.MaterialObject);
+			break;
+		}
+
+		case EOpType::MI_TOMUTABLE:
+		{
+			// The image parameter branches are lazy: they are only referenced through the constant address
+			// list in ImageParameterAddress, and must not be walked here.
+			FOperation::FMaterialConvertArgs Args = program.GetOpArgs<FOperation::FMaterialConvertArgs>(at);
+			f(Args.Object);
+			break;
+		}
 
         case EOpType::SC_CURVE:
         {
@@ -109,16 +134,37 @@ namespace UE::Mutable::Private
             break;
         }
 
+        case EOpType::SC_SKELETALMESH_BREAK:
+        {
+        	const FOperation::ScalarSkeletalMeshBreakArgs Args = program.GetOpArgs<FOperation::ScalarSkeletalMeshBreakArgs>(at);
+        	f(Args.SkeletalMesh);
+        	break;
+        }
+
+        case EOpType::SC_SKELETALMESHOBJECT_BREAK:
+        {
+        	const FOperation::ScalarSkeletalMeshObjectBreakArgs Args = program.GetOpArgs<FOperation::ScalarSkeletalMeshObjectBreakArgs>(at);
+        	f(Args.SkeletalMeshObject);
+        	break;
+        }
+
         case EOpType::NU_CONDITIONAL:
         case EOpType::SC_CONDITIONAL:
         case EOpType::CO_CONDITIONAL:
         case EOpType::IM_CONDITIONAL:
         case EOpType::SK_CONDITIONAL:
+        case EOpType::AC_CONDITIONAL:
         case EOpType::ME_CONDITIONAL:
         case EOpType::LA_CONDITIONAL:
         case EOpType::IN_CONDITIONAL:
 		case EOpType::ED_CONDITIONAL:
 		case EOpType::MI_CONDITIONAL:
+		case EOpType::MA_CONDITIONAL:
+		case EOpType::PR_CONDITIONAL:
+		case EOpType::LD_CONDITIONAL:
+        case EOpType::IS_CONDITIONAL:
+		case EOpType::PE_CONDITIONAL:
+		case EOpType::HO_CONDITIONAL:
         {
 			FOperation::ConditionalArgs args = program.GetOpArgs<FOperation::ConditionalArgs>(at);
             f(args.condition );
@@ -136,9 +182,14 @@ namespace UE::Mutable::Private
         case EOpType::IN_SWITCH:
 		case EOpType::ED_SWITCH:
 		case EOpType::MI_SWITCH:
+		case EOpType::MA_SWITCH:
 		case EOpType::IS_SWITCH:
 		case EOpType::SK_SWITCH:
+		case EOpType::AC_SWITCH:
 		case EOpType::LD_SWITCH:
+		case EOpType::PE_SWITCH:
+		case EOpType::PR_SWITCH:
+		case EOpType::HO_SWITCH:
         {
 			const uint8* Data = program.GetOpArgsPointer(at);
 			
@@ -267,6 +318,13 @@ namespace UE::Mutable::Private
             break;
         }
 
+        case EOpType::BO_IS_STRONGOBJECT_NULL:
+        {
+        	FOperation::BoolIsStrongObjectNullArgs Args = program.GetOpArgs<FOperation::BoolIsStrongObjectNullArgs>(at);
+			f(Args.Object);
+	        break;
+        }
+
         case EOpType::SC_ARITHMETIC:
         {
 			FOperation::ArithmeticArgs args = program.GetOpArgs<FOperation::ArithmeticArgs>(at);
@@ -335,16 +393,6 @@ namespace UE::Mutable::Private
             f(args.base );
         	f(args.mask );
             f(args.color );
-            break;
-        }
-
-        case EOpType::IM_MULTILAYER:
-        {
-			FOperation::ImageMultiLayerArgs args = program.GetOpArgs<FOperation::ImageMultiLayerArgs>(at);
-            f(args.rangeSize );
-            f(args.base );
-            f(args.mask );
-            f(args.blended );
             break;
         }
 
@@ -548,10 +596,10 @@ namespace UE::Mutable::Private
 			break;
 		}
 
-        case EOpType::IM_PARAMETER_CONVERT:
+        case EOpType::IM_TOMUTABLE:
         {
-        	FOperation::ImageParameterConvertArgs Args = program.GetOpArgs<FOperation::ImageParameterConvertArgs>(at);
-        	f(Args.ImageParameter);
+        	FOperation::FImageConvertArgs Args = program.GetOpArgs<FOperation::FImageConvertArgs>(at);
+        	f(Args.Object);
         	break;
         }
 
@@ -769,7 +817,7 @@ namespace UE::Mutable::Private
         case EOpType::ME_SKELETALMESH_BREAK:
         {
         	FOperation::MeshSkeletalMeshBreakArgs args = program.GetOpArgs<FOperation::MeshSkeletalMeshBreakArgs>(at);
-        	f(args.SkeletalMeshParameter);
+        	f(args.SkeletalMeshObject);
         	break;
         }
         
@@ -800,6 +848,10 @@ namespace UE::Mutable::Private
         {
         	FOperation::FSkeletalMeshNewArgs Args = program.GetOpArgs<FOperation::FSkeletalMeshNewArgs>(at);
 			
+        	f(Args.OverlayMaterial);
+        	f(Args.OverlayMaterialMaxDrawDistance);
+        	f(Args.PostProcessAnimClass);
+
         	const TArray<FOperation::ADDRESS>& MaterialAddresses = program.ConstantUInt32Lists[Args.MaterialSlotMaterials];
         	const TArray<FOperation::ADDRESS>& LODsAddresses = program.ConstantUInt32Lists[Args.LODs];
 				
@@ -820,7 +872,7 @@ namespace UE::Mutable::Private
         	break;
         }
 		
-		case EOpType::SK_CONVERT:
+		case EOpType::SK_TOMUTABLE:
 		{
 			FOperation::FSkeletalMeshConvertArgs Args = program.GetOpArgs<FOperation::FSkeletalMeshConvertArgs>(at);
 			f(Args.SkeletalMeshObject);
@@ -851,9 +903,56 @@ namespace UE::Mutable::Private
 		case EOpType::SK_MATERIALMODIFY:
 		{
 			FOperation::FSkeletalMeshMaterialModifyArgs Args = program.GetOpArgs<FOperation::FSkeletalMeshMaterialModifyArgs>(at);
-			
+
 			f(Args.SkeletalMesh);
 			f(Args.NewMaterial);
+
+			break;
+		}
+
+		case EOpType::SK_OVERLAYMATERIALMODIFY:
+		{
+			FOperation::FSkeletalMeshOverlayMaterialModifyArgs Args = program.GetOpArgs<FOperation::FSkeletalMeshOverlayMaterialModifyArgs>(at);
+
+			f(Args.SkeletalMesh);
+			f(Args.NewMaterial);
+
+			break;
+		}
+
+		case EOpType::AC_LINK:
+		{
+			FOperation::FAnimClassLinkArgs Args = program.GetOpArgs<FOperation::FAnimClassLinkArgs>(at);
+
+			f(Args.BaseAnimClass);
+			f(Args.AddedAnimClass);
+
+			break;
+		}
+
+		case EOpType::AC_SKELETALMESH_BREAK:
+		{
+			FOperation::FAnimClassSkeletalMeshBreakArgs Args = program.GetOpArgs<FOperation::FAnimClassSkeletalMeshBreakArgs>(at);
+
+			f(Args.SkeletalMesh);
+
+			break;
+		}
+
+		case EOpType::AC_SKELETALMESHOBJECT_BREAK:
+		{
+			FOperation::FAnimClassSkeletalMeshObjectBreakArgs Args = program.GetOpArgs<FOperation::FAnimClassSkeletalMeshObjectBreakArgs>(at);
+
+			f(Args.SkeletalMeshObject);
+
+			break;
+		}
+
+		case EOpType::AC_TOMUTABLE:
+		{
+			FOperation::FAnimClassConvertArgs Args = program.GetOpArgs<FOperation::FAnimClassConvertArgs>(at);
+
+			f(Args.Object);
 
 			break;
 		}
@@ -864,6 +963,16 @@ namespace UE::Mutable::Private
 			
 			f(Args.Source);
 			f(Args.Clip);
+
+			break;
+		}
+
+		case EOpType::SK_CLIPWITHPRIMITIVE:
+		{
+			FOperation::FSkeletalMeshClipWithPrimitiveExprArgs Args = program.GetOpArgs<FOperation::FSkeletalMeshClipWithPrimitiveExprArgs>(at);
+
+			f(Args.Source);
+			f(Args.Primitive);
 
 			break;
 		}
@@ -886,12 +995,53 @@ namespace UE::Mutable::Private
         	break;
         }
 
+        case EOpType::SK_CLAMPLODS:
+        {
+        	FOperation::FSkeletalMeshClampLODsArgs Args = program.GetOpArgs<FOperation::FSkeletalMeshClampLODsArgs>(at);
+        	f(Args.Source);
+
+        	break;
+        }
+
+        case EOpType::SK_COLLAPSEMESHSECTIONS:
+        {
+        	FOperation::FSkeletalMeshCollapseMeshSectionsArgs Args = program.GetOpArgs<FOperation::FSkeletalMeshCollapseMeshSectionsArgs>(at);
+        	f(Args.Source);
+
+        	break;
+        }
+
+        case EOpType::SK_REMAPUVS:
+        {
+        	FOperation::FSkeletalMeshRemapUVsArgs Args = program.GetOpArgs<FOperation::FSkeletalMeshRemapUVsArgs>(at);
+        	f(Args.Source);
+
+        	break;
+        }
+
+        case EOpType::SK_SETPOSTPROCESSANIMCLASS:
+        {
+        	FOperation::FSkeletalMeshSetPostProcessAnimClassArgs Args = program.GetOpArgs<FOperation::FSkeletalMeshSetPostProcessAnimClassArgs>(at);
+        	f(Args.SkeletalMesh);
+        	f(Args.PostProcessAnimClass);
+
+        	break;
+        }
+
+        case EOpType::SK_BAKESKINWEIGHTPROFILE:
+        {
+        	FOperation::FSkeletalMeshBakeSkinWeightProfileArgs Args = program.GetOpArgs<FOperation::FSkeletalMeshBakeSkinWeightProfileArgs>(at);
+        	f(Args.Source);
+
+        	break;
+        }
+
         case EOpType::SKO_CONVERT:
         {
         	FOperation::FSkeletalMeshObjectConvertArgs Args = program.GetOpArgs<FOperation::FSkeletalMeshObjectConvertArgs>(at);
 
-        	f(Args.SkeletalMesh); 
-        		
+        	f(Args.SkeletalMesh);
+
         	break;
         }
 
@@ -926,6 +1076,8 @@ namespace UE::Mutable::Private
         }
         
         case EOpType::IN_ADDSKELETALMESH:
+        case EOpType::IN_ADDANIMCLASS:
+        case EOpType::IN_ADDPOSTPROCESSANIMCLASS:
         {
         	const FOperation::InstanceAddArgs Args = program.GetOpArgs<FOperation::InstanceAddArgs>(at);
 
@@ -1010,7 +1162,35 @@ namespace UE::Mutable::Private
         	f(Args.Source);
         	break;
         }
-        	
+
+        case EOpType::PE_TRANSFORM:
+        {
+        	const FOperation::FPrimitiveExprTransformArgs Args = program.GetOpArgs<FOperation::FPrimitiveExprTransformArgs>(at);
+        	f(Args.Source);
+        	f(Args.Matrix);
+        	break;
+        }
+
+        case EOpType::PE_BUILDEXPR:
+        {
+        	// The operand addresses are variable in number, so they trail the args rather than living in them.
+        	const uint8* Data = program.GetOpArgsPointer(at);
+
+        	FOperation::FPrimitiveExprBuildArgs Args = program.GetOpArgs<FOperation::FPrimitiveExprBuildArgs>(at);
+        	Data += sizeof(FOperation::FPrimitiveExprBuildArgs);
+
+        	for (int32 Index = 0; Index < Args.NumOperants; ++Index)
+        	{
+        		FOperation::ADDRESS OperantAt;
+        		FMemory::Memcpy(&OperantAt, Data, sizeof(FOperation::ADDRESS));
+        		Data += sizeof(FOperation::ADDRESS);
+
+        		f(OperantAt);
+        	}
+
+        	break;
+        }
+
         default:
 			check( false );
             break;

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -13,7 +14,7 @@ enum class ELandscapeToolTargetType : uint8
 	Heightmap = 0,
 	Weightmap = 1,
 	Visibility = 2,
-	Invalid = 3 UMETA(Hidden), // only valid for LandscapeEdMode->CurrentToolTarget.TargetType
+	Invalid = 3 UMETA(Hidden), // Used by tools that don't operate on a specific target type (e.g. select, mask, splines)
 	Count = Invalid UMETA(Hidden), // Only the elements above Invalid actually count as proper target types
 };
 ENUM_RANGE_BY_COUNT(ELandscapeToolTargetType, ELandscapeToolTargetType::Count);

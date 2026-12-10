@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "RigVMCompiler/RigVMASTProxy.h"
 #include "RigVMModel/RigVMGraph.h"
@@ -106,6 +107,18 @@ FRigVMCallstack FRigVMCallstack::GetCallStackUpTo(int32 InIndex) const
 	Partial.Stack = Stack;
 	Partial.Stack.SetNum(InIndex + 1);
 	return Partial;
+}
+
+uint32 FRigVMASTProxy::GetResolvedEntriesHash() const
+{
+	// Get() resolves exactly as FRigVMCallstack::operator[] does for operator==: a stale or garbage entry is nullptr.
+	// It builds no path names, so no memo is needed.
+	uint32 Hash = GetTypeHash(Callstack.Stack.Num());
+	for (const TWeakObjectPtr<UObject>& Entry : Callstack.Stack)
+	{
+		Hash = HashCombineFast(Hash, GetTypeHash(Entry.Get()));
+	}
+	return Hash;
 }
 
 FRigVMASTProxy FRigVMASTProxy::MakeFromUObject(UObject* InSubject)

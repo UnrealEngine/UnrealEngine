@@ -1,4 +1,5 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 using System;
 using System.Collections.Generic;
@@ -149,6 +150,9 @@ namespace EpicGames.Core
 			CompiledInObjectFormat = Enum.Parse<UhtCompiledInObjectFormat>(reader.ReadString()!);
 			GenerateEnumMaxValues = reader.ReadBool();
 			ValidateModuleDependencies = reader.ReadBool();
+			TypeDenyListFile = reader.ReadString();
+			FunctionKeepListFile = reader.ReadString();
+			TypeDenyListModules = reader.ReadString();
 		}
 
 		public readonly void Write(BinaryArchiveWriter writer)
@@ -156,6 +160,9 @@ namespace EpicGames.Core
 			writer.WriteString(CompiledInObjectFormat.ToString());
 			writer.WriteBool(GenerateEnumMaxValues);
 			writer.WriteBool(ValidateModuleDependencies);
+			writer.WriteString(TypeDenyListFile);
+			writer.WriteString(FunctionKeepListFile);
+			writer.WriteString(TypeDenyListModules);
 		}
 
 		public readonly void Write(IMemoryWriter writer)
@@ -182,6 +189,26 @@ namespace EpicGames.Core
 		/// dependencies which are needed because of generated code (e.g. FStructBaseChain references)
 		/// </summary>
 		public bool ValidateModuleDependencies { get; set; } = false;
+
+		/// <summary>
+		/// Full path of a file of UCLASS, USTRUCT and UENUM source names (one per line, '#' starts a comment) that UHT leaves
+		/// unregistered unless registered reflection data reaches them (UhtTypeDenyListResolver), or null. From the target's
+		/// UHTTypeDenyListFile.
+		/// </summary>
+		public string? TypeDenyListFile { get; set; } = null;
+
+		/// <summary>
+		/// Full path of a file of function names (one per line, '#' starts a comment), or null. When set, a native function that
+		/// is not an event, RPC, exec, delegate or Verse function and is not named in the file gets no reflection data. From the
+		/// target's UHTFunctionKeepListFile.
+		/// </summary>
+		public string? FunctionKeepListFile { get; set; } = null;
+
+		/// <summary>
+		/// With a type deny list, the names of the target's UObject modules (sorted, separated by ';'). UHT resolves the list against
+		/// every parsed module, so a configuration with another module set must run UHT again; null without a type deny list
+		/// </summary>
+		public string? TypeDenyListModules { get; set; } = null;
 
 		/// <summary>
 		/// If true, enable the input cache read
@@ -220,6 +247,7 @@ namespace EpicGames.Core
 			[JsonPropertyName("UHTGeneratedCodeVersion")]
 			public EGeneratedCodeVersion GeneratedCodeVersion { get; set; } = EGeneratedCodeVersion.None;
 			public string VersePath { get; set; } = "";
+			public string VerseModulePublicName { get; set; } = "";
 			[JsonConverter(typeof(JsonStringEnumConverter))]
 			public UHTVerseScope VerseScope { get; set; } = UHTVerseScope.PublicAPI;
 			public bool HasVerse { get; set; } = false;
@@ -227,10 +255,12 @@ namespace EpicGames.Core
 			public string VersePackageName { get; set; } = "";
 			public string VerseDirectoryPath { get; set; } = "";
 			public List<string> VerseDependencies { get; set; } = [];
+			public bool VerseEnableVNI { get; set; } = true;
 			public bool AlwaysExportStructs { get; set; } = true;
 			public bool AlwaysExportEnums { get; set; } = true;
 			public bool AllowUETypesInNamespaces { get; set; } = false;
 			public bool MinimizeGeneratedIncludes { get; set; } = false;
+			public bool ForcePreserveMetaDataInShippingEditor { get; set; } = false;
 
 			public override string ToString()
 			{

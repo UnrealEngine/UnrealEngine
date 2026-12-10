@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -15,7 +16,8 @@
 #include "Misc/TVariant.h"
 #include "OnDemandIoStore.h"
 #include "Serialization/PackageStore.h"
-#include "Tasks/Pipe.h"
+#include "HAL/Runnable.h"
+#include "HAL/RunnableThread.h"
 
 #include <atomic>
 
@@ -46,11 +48,15 @@ using FPackageDependencyVisitor = TFunctionRef<
 		bool /*bOnDemand*/
 	)>;
 
+/** Returns true if the soft package reference should be included */
+using FFPackageDependencySoftRefFilter = TFunctionRef<bool(FPackageId /*PackageId*/)>;
+
 void VisitPackageDependencies(
 	const TSharedPtr<IOnDemandPackageStoreBackend>& OnDemandPackageStore,
 	const TSet<FPackageId>& PackageIds, 
 	bool bIncludeSoftReferences, 
 	FPackageDependencyVisitor Visitor, 
+	TOptional<FFPackageDependencySoftRefFilter> SoftRefFilter = {},
 	FPackageStoreReadScope* InReadScope = nullptr);
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -58,12 +64,16 @@ void ResolveChunksToInstall(
 	const TSharedPtr<IOnDemandPackageStoreBackend>& OnDemandPackageStore,
 	const TSet<FSharedOnDemandContainer>& Containers,
 	const TSet<FPackageId>& PackageIds,
+	const TArray<FPackageId>& ExcludedPackageIds,
 	bool bIncludeSoftReferences,
 	bool bIncludeOptionalBulkData,
-	TArray<FOnDemandChunkInfoList>& OutResolvedContainerChunks,
+	FOnDemandResolvedChunkEntries& OutResolvedContainerChunks,
 	TSet<FIoChunkId>& OutMissing);
 
 } // namespace Private
+
+////////////////////////////////////////////////////////////////////////////////
+class FInstallerThread;
 
 ////////////////////////////////////////////////////////////////////////////////
 class FOnDemandContentInstaller
@@ -95,8 +105,8 @@ class FOnDemandContentInstaller
 			FOnDemandInstallCompleted					OnCompleted;
 			FOnDemandInstallProgressed					OnProgress;
 			FSharedInternalInstallRequest				Request;
-			TArray<FOnDemandChunkInfoList>				ResolvedChunks;
 			TArray<FChunkHttpRequestHandle>				HttpRequestHandles;
+			FOnDemandResolvedChunkEntries				ResolvedChunks;
 			FOnDemandInstallProgress					Progress;
 			uint64										DownloadedChunkCount = 0;
 			uint64										LastProgressCycles = 0;
@@ -248,10 +258,11 @@ public:
 	void							EnqueueDefragRequest(FOnDemandDefragArgs&& Args, FOnDemandDefragCompleted&& OnCompleted);
 	void							EnqueueVerifyRequest(FOnDemandVerifyCacheCompleted&& OnCompleted);
 	void							EnqueueFlushLastAccessRequest(FOnDemandFlushLastAccessArgs&& Args, FOnDemandFlushLastAccessCompleted&& OnCompleted);
-	void							ScheduleReleaseContentRequestTask(UPTRINT HandleId);
+	void							ReleaseContent(FOnDemandInternalContentHandle& ContentHandle);
 	void							CancelInstallRequest(FSharedInternalInstallRequest InstallRequest);
 	void							UpdateInstallRequestPriority(FSharedInternalInstallRequest InstallRequest, int32 NewPriority);
 	void							ReportAnalytics(TArray<FAnalyticsEventAttribute>& OutAnalyticsArray) const;
+	void							GetCacheUsageByHandle(TArray<FOnDemandInstallHandleCacheUsage>& OutUsages);
 
 private:
 	bool							CanExecuteRequest(FRequest& Request) const;
@@ -265,7 +276,7 @@ private:
 	void							ExecutePurgeRequest(FRequest& Request);
 	void							ExecuteDefragRequest(FRequest& Request);
 	void							ExecuteVerifyRequest(FRequest& Request);
-	void							ExectuteFlushLastAccessRequest(FRequest& Request);
+	void							ExecuteFlushLastAccessRequest(FRequest& Request);
 	void							ProcessDownloadedChunk(
 										const FOnDemandChunkHash& Hash,
 										uint32 RequestId, 
@@ -284,7 +295,7 @@ private:
 	void							Shutdown();
 
 	FOnDemandIoStore&				IoStore;
-	UE::Tasks::FPipe				InstallerPipe;
+	TUniquePtr<FInstallerThread>	InstallerThread;
 
 	FMutex							Mutex;
 	FRequestAllocator				RequestAllocator;

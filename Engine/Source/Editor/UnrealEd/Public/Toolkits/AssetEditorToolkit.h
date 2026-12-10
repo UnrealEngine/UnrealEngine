@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -164,7 +165,7 @@ public:
 	/** IAssetEditorInstance interface */
 	UNREALED_API virtual FName GetEditorName() const override;
 	UNREALED_API virtual void FocusWindow(UObject* ObjectToFocusOn = nullptr) override;
-	UE_DEPRECATED(5.3, "Use CloseWindow that takes in an EAssetEditorCloseReason instead")
+	UE_DEPRECATED_OVERRIDE(5.3, "Use CloseWindow that takes in an EAssetEditorCloseReason instead")
 	UNREALED_API virtual bool CloseWindow() override;
 	UNREALED_API virtual bool CloseWindow(EAssetEditorCloseReason InCloseReason) override;
 	virtual bool IsPrimaryEditor() const override { return true; };

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 
 /*=============================================================================================
@@ -305,7 +306,7 @@ struct FGenericPlatformMemory
 		SIZE_T			GetSize() const			{ return Size; }
 	
 		
-		FSharedMemoryRegion(const FString& InName, uint32 InAccessMode, void* InAddress, SIZE_T InSize);
+		CORE_API FSharedMemoryRegion(const FString& InName, uint32 InAccessMode, void* InAddress, SIZE_T InSize);
 
 	protected:
 
@@ -938,6 +939,8 @@ public:
 	static constexpr uint32 KernelAddressBit = 63;
 #elif defined(__aarch64__) || defined(_M_ARM64)
 	static constexpr uint32 KernelAddressBit = 55;
+#elif defined(__wasm64__) // Memory64 heaps stay far below 2^63
+	static constexpr uint32 KernelAddressBit = 63;
 #endif
 
 protected:

@@ -78,13 +78,6 @@ This function is callable from the **open** and the **closed**.
 
 Represented by the enum `autortfm_mode_open`.
 
-### AutoRTFM-open-with-no-sanitize
-
-Behaves the same as [AutoRTFM-open](#autortfm-open), but disables the
-AutoRTFM sanitizer for calls to this function.
-
-Represented by the enum `autortfm_mode_open_no_sanitize`.
-
 ### AutoRTFM-internal
 
 Exclusively used by the AutoRTFM runtime. Not to be used externally.
@@ -104,9 +97,22 @@ The following attributes can be applied to lambdas, functions, classes and struc
 | `AUTORTFM_ENABLE_IF(<cond>)`            | Conditionally applies the [AutoRTFM-enabled](#autortfm-enabled) mode if `<cond>` evaluates to true, otherwise behaves as if the attribute did not exist. |
 | `AUTORTFM_DISABLE`                      | Unconditionally applies the [AutoRTFM-disabled](#autortfm-disabled) mode. |
 | `AUTORTFM_DISABLE_IF(<cond>)`           | Conditionally applies the [AutoRTFM-disabled](#autortfm-disabled) mode if `<cond>` evaluates to true, otherwise behaves as if the attribute did not exist. |
+| `AUTORTFM_DISABLE_NO_SANITIZE`          | Applies [AutoRTFM-disabled](#autortfm-disabled) and additionally suppresses the AutoRTFM sanitizer for the function (see [no-sanitize](#autortfm-no-sanitize-attribute)). |
 | `AUTORTFM_OPEN`                         | Unconditionally applies the [AutoRTFM-open](#autortfm-open) mode. |
-| `AUTORTFM_OPEN_NO_SANITIZE`             | Unconditionally applies the [AutoRTFM-open-with-no-sanitize](#autortfm-open-with-no-sanitize) mode. |
+| `AUTORTFM_OPEN_NO_SANITIZE`             | Applies [AutoRTFM-open](#autortfm-open) and additionally suppresses the AutoRTFM sanitizer for the function (see [no-sanitize](#autortfm-no-sanitize-attribute)). |
 | `AUTORTFM_INFER`                        | Unconditionally applies the [AutoRTFM-inferred](#autortfm-inferred) mode. |
+
+### AutoRTFM no-sanitize attribute
+
+The no-sanitize property is orthogonal to the AutoRTFM mode. When applied to a
+function, it suppresses the AutoRTFM sanitizer for the function body — the
+runtime calls `autortfm_disable_sanitizer()` at function entry and
+`autortfm_enable_sanitizer()` at function exit, which together exclude the
+function body (and any code inlined into it) from open-write monitoring.
+
+Most code does not apply the no-sanitize attribute directly; it is applied
+through the combined macros above (`AUTORTFM_OPEN_NO_SANITIZE`,
+`AUTORTFM_DISABLE_NO_SANITIZE`).
 
 Attributes on functions and methods need to be placed on the declaration (usually in the `.h`) and positioned before the return type (C-declaration style).\
 Example: `AUTORTFM_DISABLE void Foo();`
@@ -142,6 +148,10 @@ static_assert(AUTORTFM_MODE_OF(&MyEnabledFunction) == autortfm_mode_enable);
 class AUTORTFM_DISABLE MyDisabledClass {};
 static_assert(AUTORTFM_MODE_OF(MyDisabledClass) == autortfm_mode_disable);
 ```
+
+`AUTORTFM_MODE_OF` of an [AutoRTFM-inferred](#autortfm-inferred) function returns the
+resolved mode (`autortfm_mode_enable` or `autortfm_mode_disable`), never
+`autortfm_mode_infer`.
 
 Note: Currently the [AutoRTFM mode](#autortfm-modes) is not a property of a function pointer type, so `AUTORTFM_MODE_OF` may give incorrect results if passed an indirect function pointer (say via a variable).
 
@@ -204,9 +214,20 @@ static_assert(AutoRTFM::ConstructorMode<OverloadedConstructors, int> == autortfm
 
 The mode used is determined by the following rules, starting with the highest precedence:
 
-1. Legacy attributes (`UE_AUTORTFM_ALWAYS_OPEN`, `UE_AUTORTFM_ALWAYS_OPEN_NO_MEMORY_VALIDATION`,
-   `UE_AUTORTFM_NOAUTORTFM`) on the function itself take highest priority.
-   These do **not** propagate to nested lambdas or local functions.
+1. A lambda's compiler-synthesized special members (copy / move constructor,
+   copy / move assignment, destructor, conversion-to-function-pointer) default
+   to [AutoRTFM-inferred](#autortfm-inferred), regardless of any AutoRTFM
+   attribute on the lambda or its enclosing scope. Only the lambda's
+   `operator()` is affected by enclosing attributes (rules 2 onward). \
+   This default exists because the synthesized members have no source location
+   where the user could attach an AutoRTFM attribute; letting them inherit the
+   enclosing class/function mode would, for example, mark a lambda's destructor
+   as `AUTORTFM_DISABLE` purely because the lambda happens to live inside an
+   `AUTORTFM_DISABLE` outer function — which would then make it a compile error
+   to move or destroy that lambda from an [enabled](#autortfm-enabled) scope
+   (e.g. when passing it to `AutoRTFM::Transact`). Inferring instead lets the
+   synthesized body's mode follow what its captures' corresponding members
+   actually need.
 2. A lambda, function, class or struct directly annotated with any of the
    unconditional or conditionally-true [AutoRTFM mode attributes](#mode-attributes)
    will use that attribute's mode.
@@ -232,7 +253,7 @@ The mode used is determined by the following rules, starting with the highest pr
    types they are instantiated with. For example, `std::vector<DisabledType>::push_back()`
    will infer to [AutoRTFM-disabled](#autortfm-disabled) because it calls the
    disabled copy/move constructor. \
-   Note: Functions with explicit AutoRTFM attributes (rules 1–2) are never
+   Note: Functions with explicit AutoRTFM attributes (rule 2) are never
    affected by this heuristic. AutoRTFM runtime functions that intentionally
    accept disabled functors (e.g. `AutoRTFM::Open`, `AutoRTFM::OnCommit`) must
    be explicitly annotated with `AUTORTFM_ENABLE` to prevent inference. \
@@ -247,6 +268,8 @@ parameter attributes, **the AutoRTFM mode used by a function is the mode taken
 from the closest enclosing scope with an unconditional or conditionally-true
 AutoRTFM attribute**. If no such attribute exists and the function is in a
 template context, it defaults to [AutoRTFM-inferred](#autortfm-inferred).
+A lambda's synthesized non-`operator()` members always default to
+[AutoRTFM-inferred](#autortfm-inferred) regardless of enclosing scope.
 
 ### Examples
 

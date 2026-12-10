@@ -1,11 +1,12 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
 #include "NetworkPredictionConfig.generated.h"
 
 // Must be kept in sync with ENP_TickingPolicy
-UENUM()
+UENUM(meta=(PythonType))
 enum class ENetworkPredictionTickingPolicy : uint8
 {
 	// Client ticks at local frame rate. Server ticks clients independently at client input cmd rate.
@@ -17,6 +18,19 @@ enum class ENetworkPredictionTickingPolicy : uint8
 };
 ENUM_CLASS_FLAGS(ENetworkPredictionTickingPolicy);
 
+// How the NetworkPrediction phases (input production, simulation ticking, frame finalization) are scheduled within the game frame.
+UENUM(meta=(PythonType))
+enum class ENetworkPredictionTickPhaseMode : uint8
+{
+	// All phases run back to back from FWorldDelegates::OnWorldPreActorTick, before any world tick group begins.
+	// Nothing else in the world has ticked yet, so other systems cannot order themselves against an individual phase.
+	UnifiedWorldPreActorTick = 0,
+
+	// Each phase runs from its own world tick function, in the tick group configured by the project settings.
+	// This gives each phase a node in the tick graph, so other systems can declare tick prerequisites against a specific phase.
+	PhasedTickFunctions = 1,
+};
+
 enum class ENetworkPredictionLocalInputPolicy : uint8
 {
 	// Up to the user to write input via FNetSimProxy::WriteInputCmd.
@@ -26,7 +40,7 @@ enum class ENetworkPredictionLocalInputPolicy : uint8
 };
 
 // Must be kept in sync with ENP_NetworkLOD. Note: SimExtrapolate Not currently implemented so it is hidden
-UENUM()
+UENUM(meta=(PythonType))
 enum class ENetworkLOD : uint8
 {
 	Interpolated	= 1 << 0,

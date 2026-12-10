@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 	RHICommandList.h: RHI Command List definitions for queueing up & executing later.
@@ -95,16 +96,6 @@ DECLARE_STATS_GROUP(TEXT("RHICommands"),STATGROUP_RHI_COMMANDS, STATCAT_Advanced
 #define RHI_EXECUTE_API RHI_API
 #endif
 
-enum class ERHIThreadMode
-{
-	None,
-	DedicatedThread,
-	Tasks
-};
-
-// Global for handling the "r.RHIThread.Enable" command.
-extern RHI_API TOptional<ERHIThreadMode> GPendingRHIThreadMode;
-
 namespace ERenderThreadIdleTypes
 {
 	enum Type
@@ -145,7 +136,7 @@ struct FRenderThreadIdleScope
 };
 
 /** How many cycles the from sampling input to the frame being flipped. */
-extern RHI_API uint64 GInputLatencyTime;
+extern RHI_API std::atomic<uint64> GInputLatencyTime;
 
 /*UE::Trace::FChannel& FORCEINLINE GetRHICommandsChannel() 
 {
@@ -961,6 +952,11 @@ public:
 	inline FRayTracingGeometryRHIRef CreateRayTracingGeometry(const FRayTracingGeometryInitializer& Initializer)
 	{
 		return GDynamicRHI->RHICreateRayTracingGeometry(*this, Initializer);
+	}
+
+	inline FOpacityMicromapArrayRHIRef CreateOpacityMicromapArray(const FRHIOpacityMicromapArrayDesc& Initializer)
+	{
+		return GDynamicRHI->RHICreateOpacityMicromapArray(*this, Initializer);
 	}
 
 	inline FShaderBindingTableRHIRef CreateRayTracingShaderBindingTable(const FRayTracingShaderBindingTableInitializer& Initializer)
@@ -2176,6 +2172,17 @@ FRHICOMMAND_MACRO(FRHICommandSetAsyncComputeBudget)
 	RHI_EXECUTE_API void Execute(FRHICommandListBase& CmdList);
 };
 
+FRHICOMMAND_MACRO(FRHICommandSetLowLatencyHint)
+{
+	bool bLowLatencyHint;
+
+	inline FRHICommandSetLowLatencyHint(bool bInLowLatencyHint)
+		: bLowLatencyHint(bInLowLatencyHint)
+	{
+	}
+	RHI_EXECUTE_API void Execute(FRHICommandListBase& CmdList);
+};
+
 FRHICOMMAND_MACRO(FRHICommandSetComputeBudget)
 {
 	ESyncComputeBudget Budget;
@@ -2243,14 +2250,14 @@ FRHICOMMAND_MACRO(FRHICommandSetStaticUniformBuffer)
 	RHI_EXECUTE_API void Execute(FRHICommandListBase & CmdList);
 };
 
-FRHICOMMAND_MACRO(FRHICommandSetUniformBufferDynamicOffset)
+FRHICOMMAND_MACRO(FRHICommandSetUniformBlockOffset)
 {
+	FRHIShaderResourceView* SRV;
 	uint32 Offset;
-	FUniformBufferStaticSlot Slot;
 
-	inline FRHICommandSetUniformBufferDynamicOffset(FUniformBufferStaticSlot InSlot, uint32 InOffset)
-		: Offset(InOffset)
-		, Slot(InSlot)
+	inline FRHICommandSetUniformBlockOffset(FRHIShaderResourceView* InSRV, uint32 InOffset)
+		: SRV(InSRV)
+		, Offset(InOffset)
 	{
 	}
 	RHI_EXECUTE_API void Execute(FRHICommandListBase& CmdList);
@@ -2355,6 +2362,19 @@ FRHICOMMAND_UNNAMED(FRHICommandBuildAccelerationStructures)
 	RHI_EXECUTE_API void Execute(FRHICommandListBase& CmdList);
 };
 
+FRHICOMMAND_UNNAMED(FRHICommandBuildOpacityMicromapArrays)
+{
+	TConstArrayView<FRHIOpacityMicromapBuildParams> Params;
+	FRHIBufferRange ScratchBufferRange;
+
+	explicit FRHICommandBuildOpacityMicromapArrays(TConstArrayView<FRHIOpacityMicromapBuildParams> InParams, const FRHIBufferRange& ScratchBufferRange)
+		: Params(InParams)
+		, ScratchBufferRange(ScratchBufferRange)
+	{}
+
+	RHI_EXECUTE_API void Execute(FRHICommandListBase& CmdList);
+};
+
 FRHICOMMAND_UNNAMED(FRHICommandExecuteMultiIndirectClusterOperation)
 {
 	FRayTracingClusterOperationParams Params;
@@ -2369,7 +2389,6 @@ FRHICOMMAND_UNNAMED(FRHICommandExecuteMultiIndirectClusterOperation)
 FRHICOMMAND_MACRO(FRHICommandRayTraceDispatch)
 {
 	FRayTracingPipelineState* Pipeline;
-	FRHIRayTracingScene* Scene;
 	FRHIShaderBindingTable* SBT;
 	FRayTracingShaderBindings GlobalResourceBindings;
 	FRHIRayTracingShader* RayGenShader;
@@ -2378,21 +2397,8 @@ FRHICOMMAND_MACRO(FRHICommandRayTraceDispatch)
 	uint32 Width;
 	uint32 Height;
 
-	FRHICommandRayTraceDispatch(FRayTracingPipelineState* InPipeline, FRHIRayTracingShader* InRayGenShader, FRHIRayTracingScene* InScene, const FRayTracingShaderBindings& InGlobalResourceBindings, uint32 InWidth, uint32 InHeight)
-		: Pipeline(InPipeline)
-		, Scene(InScene)
-		, SBT(nullptr)
-		, GlobalResourceBindings(InGlobalResourceBindings)
-		, RayGenShader(InRayGenShader)
-		, ArgumentBuffer(nullptr)
-		, ArgumentOffset(0)
-		, Width(InWidth)
-		, Height(InHeight)
-	{}
-
 	FRHICommandRayTraceDispatch(FRayTracingPipelineState* InPipeline, FRHIRayTracingShader* InRayGenShader, FRHIShaderBindingTable* InSBT, const FRayTracingShaderBindings& InGlobalResourceBindings, uint32 InWidth, uint32 InHeight)
 		: Pipeline(InPipeline)
-		, Scene(nullptr)
 		, SBT(InSBT)
 		, GlobalResourceBindings(InGlobalResourceBindings)
 		, RayGenShader(InRayGenShader)
@@ -2402,21 +2408,8 @@ FRHICOMMAND_MACRO(FRHICommandRayTraceDispatch)
 		, Height(InHeight)
 	{}
 
-	FRHICommandRayTraceDispatch(FRayTracingPipelineState* InPipeline, FRHIRayTracingShader* InRayGenShader, FRHIRayTracingScene* InScene, const FRayTracingShaderBindings& InGlobalResourceBindings, FRHIBuffer* InArgumentBuffer, uint32 InArgumentOffset)
-		: Pipeline(InPipeline)
-		, Scene(InScene)
-		, SBT(nullptr)
-		, GlobalResourceBindings(InGlobalResourceBindings)
-		, RayGenShader(InRayGenShader)
-		, ArgumentBuffer(InArgumentBuffer)
-		, ArgumentOffset(InArgumentOffset)
-		, Width(0)
-		, Height(0)
-	{}
-
 	FRHICommandRayTraceDispatch(FRayTracingPipelineState* InPipeline, FRHIRayTracingShader* InRayGenShader, FRHIShaderBindingTable* InSBT, const FRayTracingShaderBindings& InGlobalResourceBindings, FRHIBuffer* InArgumentBuffer, uint32 InArgumentOffset)
 		: Pipeline(InPipeline)
-		, Scene(nullptr)
 		, SBT(InSBT)
 		, GlobalResourceBindings(InGlobalResourceBindings)
 		, RayGenShader(InRayGenShader)
@@ -2432,24 +2425,11 @@ FRHICOMMAND_MACRO(FRHICommandRayTraceDispatch)
 FRHICOMMAND_MACRO(FRHICommandSetBindingsOnShaderBindingTable)
 {
 	FRHIShaderBindingTable* SBT = nullptr;
-	FRHIRayTracingScene* Scene = nullptr;
 	FRayTracingPipelineState* Pipeline = nullptr;
 	int32 NumBindings = -1;
 	const FRayTracingLocalShaderBindings* Bindings = nullptr;
 	ERayTracingBindingType BindingType = ERayTracingBindingType::HitGroup;
 
-	// Bindings Batch
-	FRHICommandSetBindingsOnShaderBindingTable(FRHIRayTracingScene* InScene, FRayTracingPipelineState* InPipeline, uint32 InNumBindings, const FRayTracingLocalShaderBindings* InBindings, ERayTracingBindingType InBindingType)
-		: Scene(InScene)
-		, Pipeline(InPipeline)
-		, NumBindings(InNumBindings)
-		, Bindings(InBindings)
-		, BindingType(InBindingType)
-	{
-
-	}
-
-	// Bindings Batch
 	FRHICommandSetBindingsOnShaderBindingTable(FRHIShaderBindingTable* InSBT, FRayTracingPipelineState* InPipeline, uint32 InNumBindings, const FRayTracingLocalShaderBindings* InBindings, ERayTracingBindingType InBindingType)
 		: SBT(InSBT)
 		, Pipeline(InPipeline)
@@ -2582,14 +2562,14 @@ public:
 		ALLOC_COMMAND(FRHICommandSetStaticUniformBuffer)(Slot, Buffer);
 	}
 
-	inline void SetUniformBufferDynamicOffset(FUniformBufferStaticSlot Slot, uint32 Offset)
+	inline void SetUniformBlockOffset(FRHIShaderResourceView* SRV, uint32 Offset)
 	{
 		if (Bypass())
 		{
-			GetContext().RHISetUniformBufferDynamicOffset(Slot, Offset);
+			GetComputeContext().RHISetUniformBlockOffset(SRV, Offset);
 			return;
 		}
-		ALLOC_COMMAND(FRHICommandSetUniformBufferDynamicOffset)(Slot, Offset);
+		ALLOC_COMMAND(FRHICommandSetUniformBlockOffset)(SRV, Offset);
 	}
 
 	inline void SetShaderParameters(
@@ -2684,6 +2664,16 @@ public:
 			return;
 		}
 		ALLOC_COMMAND(FRHICommandSetAsyncComputeBudget)(Budget);
+	}
+
+	inline void SetLowLatencyHint(bool bLowLatencyHint)
+	{
+		if (Bypass())
+		{
+			GetComputeContext().RHISetLowLatencyHint(bLowLatencyHint);
+			return;
+		}
+		ALLOC_COMMAND(FRHICommandSetLowLatencyHint)(bLowLatencyHint);
 	}
 
 	inline void SetComputeBudget(ESyncComputeBudget Budget)
@@ -3489,7 +3479,10 @@ public:
 		}
 	}
 
+	UE_DEPRECATED(6.0, "Use BuildAccelerationStructures and provide the scratch buffer.")
 	RHI_API void BuildAccelerationStructure(FRHIRayTracingGeometry* Geometry);
+
+	UE_DEPRECATED(6.0, "Must provide the scratch buffer from higher level.")
 	RHI_API void BuildAccelerationStructures(TConstArrayView<FRayTracingGeometryBuildParams> Params);
 
 	inline void BuildAccelerationStructures(TConstArrayView<FRayTracingGeometryBuildParams> Params, const FRHIBufferRange& ScratchBufferRange)
@@ -3513,6 +3506,32 @@ public:
 				}
 			}
 			ALLOC_COMMAND(FRHICommandBuildAccelerationStructures)(MakeArrayView(InlineParams, Params.Num()), ScratchBufferRange);
+
+			RHIThreadFence(true);
+		}
+	}
+
+	inline void BuildAccelerationStructures(TConstArrayView<FRHIOpacityMicromapBuildParams> Params, const FRHIBufferRange& ScratchBufferRange)
+	{
+		if (Bypass())
+		{
+			GetComputeContext().RHIBuildAccelerationStructures(Params, ScratchBufferRange);
+		}
+		else
+		{
+			// Copy the params themselves as well their segment lists, if there are any.
+			// AllocArray() can't be used here directly, as we have to modify the params after copy.
+			size_t DataSize = sizeof(FRHIOpacityMicromapBuildParams) * Params.Num();
+			FRHIOpacityMicromapBuildParams* InlineParams = (FRHIOpacityMicromapBuildParams*)Alloc(DataSize, alignof(FRHIOpacityMicromapBuildParams));
+			FMemory::Memcpy(InlineParams, Params.GetData(), DataSize);
+			for (int32 Index = 0; Index < Params.Num(); ++Index)
+			{
+				if (Params[Index].Descs.Num())
+				{
+					InlineParams[Index].Descs = AllocArray(Params[Index].Descs);
+				}
+			}
+			ALLOC_COMMAND(FRHICommandBuildOpacityMicromapArrays)(MakeArrayView(InlineParams, Params.Num()), ScratchBufferRange);
 
 			RHIThreadFence(true);
 		}
@@ -5516,6 +5535,16 @@ inline FRayTracingGeometryRHIRef RHICreateRayTracingGeometry(const FRayTracingGe
 inline FRayTracingAccelerationStructureSize RHICalcRayTracingGeometrySize(const FRayTracingGeometryInitializer& Initializer)
 {
 	return GDynamicRHI->RHICalcRayTracingGeometrySize(Initializer);
+}
+
+inline FOpacityMicromapArrayRHIRef RHICreateOpacityMicromapArray(const FRHIOpacityMicromapArrayDesc& Initializer)
+{
+	return FRHICommandListExecutor::GetImmediateCommandList().CreateOpacityMicromapArray(Initializer);
+}
+
+inline FRHIOpacityMicromapArraySize RHICalcOpacityMicromapArraySize(const FRHIOpacityMicromapArrayDesc& Initializer)
+{
+	return GDynamicRHI->RHICalcOpacityMicromapArraySize(Initializer);
 }
 
 FORCEINLINE FRayTracingClusterOperationSize RHICalcRayTracingClusterOperationSize(const FRayTracingClusterOperationInitializer& Initializer)

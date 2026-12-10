@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -11,42 +12,16 @@
 #include "Delegates/DelegateCombinations.h"
 #include "Delegates/Delegate.h"
 #include "GameTime.h"
+#include "SkinningSceneExtensionInterface.h"
 
-#define ENABLE_SKELETON_DEBUG_NAME (UE_BUILD_DEBUG | UE_BUILD_DEVELOPMENT)
+using FSkinningSpanAllocator = FSpanAllocator;
 
 struct FSkeletonBatch
 {
-#if ENABLE_SKELETON_DEBUG_NAME
-	FName SkeletonName = "Invalid";
-#endif
-	FGuid SkeletonGuid;
+	FSkinningAssetBatchKey BatchKey;
 	uint32 MaxBoneTransforms = 0u;
 	uint32 UniqueAnimationCount = 0u;
-};
-
-struct FSkeletonBatchKey
-{
-#if ENABLE_SKELETON_DEBUG_NAME
-	FName SkeletonName = "Invalid";
-#endif
-	FGuid SkeletonGuid;
-	FGuid TransformProviderId;
-	bool bNanite = false;
-
-	bool operator == (const FSkeletonBatchKey& InOther) const
-	{
-		return SkeletonGuid == InOther.SkeletonGuid && TransformProviderId == InOther.TransformProviderId && bNanite == InOther.bNanite;
-	}
-
-	bool operator != (const FSkeletonBatchKey& InOther) const
-	{
-		return !(*this == InOther);
-	}
-
-	friend inline SIZE_T GetTypeHash(const FSkeletonBatchKey& InKey)
-	{
-		return HashCombine(HashCombine(GetTypeHash(InKey.SkeletonGuid), GetTypeHash(InKey.TransformProviderId)), GetTypeHash(InKey.bNanite));
-	}
+	uint32 BatchIndex = (uint32)INDEX_NONE;
 };
 
 enum class EDirtyBoneTransforms : uint8
@@ -57,6 +32,16 @@ enum class EDirtyBoneTransforms : uint8
 	All      = Current | Previous
 };
 ENUM_CLASS_FLAGS(EDirtyBoneTransforms);
+
+enum class ESkinningProviderPhase : uint8
+{
+	// Runs early, during FScene::Update (FUpdater::PostGPUSceneUpdate). Default for all providers.
+	SceneUpdate,
+
+	// Runs later, in the renderer (FRenderer::UpdateSceneUniformBuffer), after visibility is known.
+	// For providers that depend on per-view visibility/culling state.
+	Renderer
+};
 
 class FSkinningSceneExtensionProxy;
 class FRDGScatterUploadBuilder;
@@ -103,7 +88,8 @@ public:
 			FRDGBuilder& InGraphBuilder,
 			FRDGScatterUploadBuilder& InScatterUploadBuilder,
 			FRDGBufferRef InTransformBuffer,
-			FRDGBufferSRVRef InBoneMapBufferSRV
+			FRDGBufferSRVRef InBoneMapBufferSRV,
+			FRDGBufferSRVRef InBatchAnimSlotUsageSRV = nullptr
 		)
 		: Primitives(InPrimitives)
 		, Proxies(InProxies)
@@ -114,6 +100,7 @@ public:
 		, ScatterUploadBuilder(InScatterUploadBuilder)
 		, TransformBuffer(InTransformBuffer)
 		, BoneMapBufferSRV(InBoneMapBufferSRV)
+		, BatchAnimSlotUsageSRV(InBatchAnimSlotUsageSRV)
 		{
 		}
 
@@ -127,6 +114,7 @@ public:
 		FRDGScatterUploadBuilder& ScatterUploadBuilder;
 		FRDGBufferRef TransformBuffer;
 		FRDGBufferSRVRef BoneMapBufferSRV;
+		FRDGBufferSRVRef BatchAnimSlotUsageSRV;
 	};
 
 	DECLARE_DELEGATE_OneParam(FOnProvideTransforms, FProviderContext&);
@@ -136,7 +124,7 @@ public:
 
 	static bool ShouldCreateExtension(FScene& InScene);
 
-	RENDERER_API void RegisterProvider(const FProviderId& Id, const FOnProvideTransforms& Delegate, bool bUsesSkeletonBatches);
+	RENDERER_API void RegisterProvider(const FProviderId& Id, const FOnProvideTransforms& Delegate, bool bUsesSkeletonBatches, ESkinningProviderPhase Phase = ESkinningProviderPhase::SceneUpdate);
 	RENDERER_API void UnregisterProvider(const FProviderId& Id);
 
 	void Broadcast(const TConstArrayView<FProviderRange> Ranges, FProviderContext& Context);
@@ -157,13 +145,13 @@ public:
 		return Ids;
 	}
 
-	inline TArray<FProviderId> GetPrimitiveProviderIds() const
+	inline TArray<FProviderId> GetPrimitiveProviderIds(ESkinningProviderPhase Phase) const
 	{
 		TArray<FProviderId> Ids;
 		Ids.Reserve(Providers.Num());
 		for (const FTransformProvider& Provider : Providers)
 		{
-			if (!Provider.bUsesSkeletonBatches)
+			if (!Provider.bUsesSkeletonBatches && Provider.Phase == Phase)
 			{
 				Ids.Add(Provider.Id);
 			}
@@ -171,18 +159,30 @@ public:
 		return Ids;
 	}
 
-	inline TArray<FProviderId> GetSkeletonProviderIds() const
+	inline TArray<FProviderId> GetSkeletonProviderIds(ESkinningProviderPhase Phase) const
 	{
 		TArray<FProviderId> Ids;
 		Ids.Reserve(Providers.Num());
 		for (const FTransformProvider& Provider : Providers)
 		{
-			if (Provider.bUsesSkeletonBatches)
+			if (Provider.bUsesSkeletonBatches && Provider.Phase == Phase)
 			{
 				Ids.Add(Provider.Id);
 			}
 		}
 		return Ids;
+	}
+
+	inline bool HasProviders(ESkinningProviderPhase Phase) const
+	{
+		for (const FTransformProvider& Provider : Providers)
+		{
+			if (Provider.Phase == Phase)
+			{
+				return true;
+			}
+		}
+		return false;
 	}
 
 private:
@@ -191,6 +191,7 @@ private:
 		FProviderId Id;
 		FOnProvideTransforms Delegate;
 		uint8 bUsesSkeletonBatches : 1 = false;
+		ESkinningProviderPhase Phase = ESkinningProviderPhase::SceneUpdate;
 	};
 
 	TArray<FTransformProvider> Providers;

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "MuCOE/Nodes/CustomizableObjectNodeModifierBase.h"
 
@@ -277,6 +278,18 @@ void UCustomizableObjectNodeModifierBase::BackwardsCompatibleFixup(int32 Customi
 			UEdGraphPin* Pin = CustomCreatePin(EGPD_Input, UEdGraphSchema_CustomizableObject::PC_String, TEXT("Target Tags"), LOCTEXT("TargetTags", "Target Tags"));
 			Pin->PinType.ContainerType = EPinContainerType::Array;
 			RequiredTagsPinRef = Pin;
+		}
+	}
+
+	// The change to Target Tags was not made safely which did provoke that some COs did execute EnableMutableMacrosNewVersion before it was set to 
+	// set the PinName to Target Tags.
+	if (CustomizableObjectCustomVersion == FCustomizableObjectCustomVersion::ModifierTargetTagsPinName)
+	{
+		UEdGraphPin* TagsPin = RequiredTagsPinRef.Get();
+		if (TagsPin && TagsPin->PinName == TEXT("Required Tags"))
+		{
+			TagsPin->PinName = TEXT("Target Tags");
+			TagsPin->PinFriendlyName = LOCTEXT("TargetTags", "Target Tags");
 		}
 	}
 }

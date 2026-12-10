@@ -1,7 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Capture/DisplayClusterMediaCaptureNodeTile.h"
 
+#include "DisplayClusterConfigurationTypes_Media.h"
 #include "DisplayClusterMediaHelpers.h"
 #include "DisplayClusterMediaLog.h"
 
@@ -25,8 +27,8 @@ FDisplayClusterMediaCaptureNodeTile::FDisplayClusterMediaCaptureNodeTile(
 )
 	: FDisplayClusterMediaCaptureNodeBase(InMediaId, InClusterNodeId, InMediaOutput, SyncPolicy)
 	, bValidTileSettings(
-		DisplayClusterMediaHelpers::IsValidLayout(InTileLayout, GetMaxTileLayout()) &&   // Valid layout
-		DisplayClusterMediaHelpers::IsValidTileCoordinate(InTilePosition, InTileLayout)) // Valid coordinates
+		UE::nDisplay::Configuration::Media::IsValidLayout(InTileLayout, UE::nDisplay::Configuration::Media::GetMaxTileLayout()) &&   // Valid layout
+		UE::nDisplay::Configuration::Media::IsValidTileCoordinate(InTilePosition, InTileLayout)) // Valid coordinates
 	, bEndingX(InTilePosition.X == InTileLayout.X - 1)
 	, bEndingY(InTilePosition.Y == InTileLayout.Y - 1)
 	, TileLayout(InTileLayout)

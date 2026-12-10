@@ -1,4 +1,5 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -37,12 +38,27 @@ struct FUAFAssetContextData : public FUAFScriptContextData
 		return *Instance;
 	}
 
+	// Asset to dispatch into for a cross-VM call, or null for a local call on the executing instance's own VM.
+	const UObject* GetOwnerAsset() const
+	{
+		return OwnerAsset;
+	}
+
+	// Set the cross-VM target asset
+	void SetOwnerAsset(const UObject* InOwnerAsset)
+	{
+		OwnerAsset = InOwnerAsset;
+	}
+
 private:
 	// Instance that is currently executing.
 	FUAFAssetInstance* Instance = nullptr;
 
 	// The current delta time for this execution
 	float DeltaTime = 0.0f;
+
+	// Optional cross-VM target (see GetOwnerAsset). Not a UPROPERTY, the caller keeps the asset alive for the synchronous call.
+	const UObject* OwnerAsset = nullptr;
 
 	friend struct FAnimNextExecuteContext;
 };

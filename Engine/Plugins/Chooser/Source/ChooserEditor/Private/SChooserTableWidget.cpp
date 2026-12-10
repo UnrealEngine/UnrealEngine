@@ -1,8 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "SChooserTableWidget.h"
 #include "ChooserTableEditor.h"
 #include "Chooser.h"
+#include "ChooserTableEditing.h"
 #include "Framework/Application/SlateApplication.h"
 #include "ObjectTools.h"
 #include "OutputObjectColumn.h"
@@ -14,6 +16,8 @@
 #include "ToolMenus.h"
 #include "ChooserTableEditorCommands.h"
 #include "Framework/Commands/GenericCommands.h"
+#include "ScopedTransaction.h"
+#include "Templates/Greater.h"
 
 
 #define LOCTEXT_NAMESPACE "ChooserTableWidget"
@@ -64,7 +68,7 @@ namespace UE::ChooserEditor
 							.DefaultLabel(FText())
 							.ManualWidth(30));
 
-			if (Chooser->ResultType != EObjectChooserResultType::NoPrimaryResult)
+			if (Chooser->GetResultType() != EObjectChooserResultType::NoPrimaryResult)
 			{
 				HeaderRow->AddColumn(SHeaderRow::Column("Result")
 								.ManualWidth_Lambda([Chooser]() { return Chooser->EditorResultsColumnWidth; } )
@@ -140,35 +144,118 @@ namespace UE::ChooserEditor
 		UChooserTable* Chooser = ChooserViewModel->GetChooser();
 
 		int32 NewNum = Chooser->ResultsStructs.Num();
-		Chooser->DisabledRows.SetNum(NewNum);
-    
+
+		// Make sure DisabledRows and each column have the same number of row datas as there are results
+		TableEditing::SyncRowCounts(Chooser);
+
 		// Sync the TableRows array which drives the ui table to match the number of results.
 		TableRows.SetNum(0, EAllowShrinking::No);
-		for(int i =0; i < NewNum; i++)
+		AllRows.SetNum(0, EAllowShrinking::No);
+		GroupItems.SetNum(0, EAllowShrinking::No);
+
+		const int32 FirstGroupedRow = Chooser->Groups.IsEmpty() ? NewNum : FMath::Clamp(Chooser->Groups[0].RowIndex, 0, NewNum);
+		for (int32 RowIndex = 0; RowIndex < FirstGroupedRow; RowIndex++)
 		{
-			TableRows.Add(MakeShared<FChooserTableRow>(i));
+			TableRows.Add(AllRows.Add_GetRef(MakeShared<FChooserTableRow>(EChooserTableRowType::ResultRow, RowIndex)));
 		}
-    
-		// Add one at the end, for the Fallback result
+
+		for (int32 GroupIndex = 0; GroupIndex < Chooser->Groups.Num(); GroupIndex++)
+		{
+			TSharedPtr<FChooserTableRow> GroupRow = MakeShared<FChooserTableRow>(EChooserTableRowType::GroupRow, GroupIndex);
+			TableRows.Add(GroupRow);
+			AllRows.Add(GroupRow);
+			GroupItems.Add(GroupRow);
+
+			int32 FirstRow, EndRow;
+			TableEditing::GetGroupRowRange(Chooser, GroupIndex, FirstRow, EndRow);
+			for (int32 RowIndex = FirstRow; RowIndex < EndRow; RowIndex++)
+			{
+				GroupRow->Children.Add(AllRows.Add_GetRef(MakeShared<FChooserTableRow>(EChooserTableRowType::ResultRow, RowIndex)));
+			}
+		}
+
+		// Add the fallback row at the end, after a spacer row that separates it from the rows above.
 		if (Chooser->FallbackResult.IsValid())
 		{
-			TableRows.Add(MakeShared<FChooserTableRow>(SChooserTableRow::SpecialIndex_Fallback));
+			TableRows.Add(AllRows.Add_GetRef(MakeShared<FChooserTableRow>(EChooserTableRowType::SpacerRow)));
+			TableRows.Add(AllRows.Add_GetRef(MakeShared<FChooserTableRow>(EChooserTableRowType::FallbackRow)));
 		}
-    	
+
 		// Add one at the end, for the "Add Row" control
-		TableRows.Add(MakeShared<FChooserTableRow>(SChooserTableRow::SpecialIndex_AddRow));
-    
-		// Make sure each column has the same number of row datas as there are results
-		for(FInstancedStruct& ColumnData : Chooser->ColumnsStructs)
-		{
-			FChooserColumnBase& Column = ColumnData.GetMutable<FChooserColumnBase>();
-			Column.SetNumRows(NewNum);
-		}
-    
+		TableRows.Add(AllRows.Add_GetRef(MakeShared<FChooserTableRow>(EChooserTableRowType::AddRow)));
+
 		if (TableView.IsValid())
 		{
+			RestoreGroupExpansion();
 			TableView->RebuildList();
 		}
+	}
+
+	TSharedPtr<FChooserTableRow> SChooserTableWidget::FindGroupItem(int32 GroupIndex) const
+	{
+		return GroupItems.IsValidIndex(GroupIndex) ? GroupItems[GroupIndex] : nullptr;
+	}
+
+	void SChooserTableWidget::RestoreGroupExpansion()
+	{
+		const UChooserTable* Chooser = ChooserViewModel->GetChooser();
+		for (const TSharedPtr<FChooserTableRow>& GroupItem : GroupItems)
+		{
+			if (Chooser->Groups.IsValidIndex(GroupItem->Index))
+			{
+				TableView->SetItemExpansion(GroupItem, Chooser->Groups[GroupItem->Index].bExpanded);
+			}
+		}
+	}
+
+	void SChooserTableWidget::OnGroupExpansionChanged(TSharedPtr<FChooserTableRow> Item, bool bExpanded)
+	{
+		UChooserTable* Chooser = ChooserViewModel->GetChooser();
+		if (Item && Item->IsGroup() && Chooser->Groups.IsValidIndex(Item->Index))
+		{
+			FChooserRowGroup& Group = Chooser->Groups[Item->Index];
+			if (Group.bExpanded != bExpanded)
+			{
+				// Expansion is saved with the asset but gets no undo entry.
+				Group.bExpanded = bExpanded;
+				Chooser->MarkPackageDirty();
+			}
+		}
+	}
+
+	void SChooserTableWidget::RequestGroupRename(int32 GroupIndex)
+	{
+		if (TSharedPtr<FChooserTableRow> GroupItem = FindGroupItem(GroupIndex))
+		{
+			TableView->SetSelection(GroupItem);
+			TableView->RequestScrollIntoView(GroupItem);
+
+			// A second rename request replaces the first.
+			if (TSharedPtr<FActiveTimerHandle> PreviousTimer = RenameGroupTimer.Pin())
+			{
+				UnRegisterActiveTimer(PreviousTimer.ToSharedRef());
+			}
+			RenameGroupTimer = RegisterActiveTimer(0.0f, FWidgetActiveTimerDelegate::CreateSP(this, &SChooserTableWidget::TryRenameGroup, GroupItem.ToWeakPtr()));
+		}
+	}
+
+	EActiveTimerReturnType SChooserTableWidget::TryRenameGroup(double InCurrentTime, float InDeltaTime, TWeakPtr<FChooserTableRow> WeakGroupItem)
+	{
+		TSharedPtr<FChooserTableRow> GroupItem = WeakGroupItem.Pin();
+		if (!GroupItem || !GroupItems.Contains(GroupItem) || !TableView->IsItemSelected(GroupItem))
+		{
+			// The rows were rebuilt, or the user selected something else before the row widget appeared.
+			return EActiveTimerReturnType::Stop;
+		}
+
+		if (TSharedPtr<ITableRow> RowWidget = TableView->WidgetFromItem(GroupItem))
+		{
+			StaticCastSharedPtr<SChooserTableRow>(RowWidget)->RequestRename();
+			return EActiveTimerReturnType::Stop;
+		}
+
+		// The list generates the row widget only after it scrolls to the row.
+		return EActiveTimerReturnType::Continue;
 	}
 			
 	TSharedPtr<SWidget> SChooserTableWidget::GenerateRowContextMenu()
@@ -189,9 +276,9 @@ namespace UE::ChooserEditor
 
 	void SChooserTableWidget::SelectRow(int32 RowIndex, bool bClear)
     {
-    	if (TSharedPtr<FChooserTableRow>* Row = TableRows.FindByPredicate([RowIndex](const TSharedPtr<FChooserTableRow>& InRow)
+    	if (TSharedPtr<FChooserTableRow>* Row = AllRows.FindByPredicate([RowIndex](const TSharedPtr<FChooserTableRow>& InRow)
     		{
-    			return InRow->RowIndex == RowIndex;
+    			return RowIndex != INDEX_NONE && InRow->GetChooserRowIndex() == RowIndex;
     		}))
     	{
     		if (!TableView->IsItemSelected(*Row))
@@ -200,27 +287,39 @@ namespace UE::ChooserEditor
     			{
     				TableView->ClearSelection();
     			}
+    			ExpandGroupForRow(RowIndex);
     			TableView->SetItemSelection(*Row, true, ESelectInfo::OnMouseClick);
     		}
     	}
     }
-    	
+
     void SChooserTableWidget::SelectRows(const TConstArrayView<int32> Rows)
     {
-    	
+
     	TableView->ClearSelection();
     	TArray<TSharedPtr<FChooserTableRow>> RowsToSelect;
-    
-    	for (TSharedPtr<FChooserTableRow>& Row : TableRows)
+
+    	for (TSharedPtr<FChooserTableRow>& Row : AllRows)
     	{
-    		if (Rows.Contains(Row->RowIndex))
+    		const int32 ChooserRowIndex = Row->GetChooserRowIndex();
+    		if (ChooserRowIndex != INDEX_NONE && Rows.Contains(ChooserRowIndex))
     		{
+    			ExpandGroupForRow(ChooserRowIndex);
     			RowsToSelect.Add(Row);
     		}
     	}
-    	
+
     	TableView->SetItemSelection(RowsToSelect, true);
     }
+
+	void SChooserTableWidget::ExpandGroupForRow(int32 RowIndex)
+	{
+		const int32 GroupIndex = TableEditing::FindGroupForRow(ChooserViewModel->GetChooser(), RowIndex);
+		if (TSharedPtr<FChooserTableRow> GroupItem = FindGroupItem(GroupIndex))
+		{
+			TableView->SetItemExpansion(GroupItem, true);
+		}
+	}
 	
 	
 	void SChooserTableWidget::Construct(const FArguments& InArgs)
@@ -230,21 +329,11 @@ namespace UE::ChooserEditor
 
 		BindCommands(InArgs._Commands);
 
-		ChooserViewModel->RefreshTableRowsDelegate = FRefreshTable::CreateLambda([WeakPtr = AsWeak()]()
-		{
-			if (TSharedPtr<SWidget> Ptr = WeakPtr.Pin())
-			{
-				StaticCastSharedPtr<SChooserTableWidget>(Ptr)->UpdateTableRows();
-			}
-		});
-
-		ChooserViewModel->RefreshTableColumnsDelegate = FRefreshTable::CreateLambda([WeakPtr = AsWeak()]()
-		{
-			if (TSharedPtr<SWidget> Ptr = WeakPtr.Pin())
-			{
-				StaticCastSharedPtr<SChooserTableWidget>(Ptr)->UpdateTableColumns();
-			}
-		});
+		// bind to the root chooser so that all editors open on the same asset refresh when any of them makes changes
+		UChooserTable* RootChooser = ChooserViewModel->GetRootChooser();
+		BoundChooser = RootChooser;
+		RootChooser->RowsChanged.AddSP(this, &SChooserTableWidget::UpdateTableRows);
+		RootChooser->ColumnsChanged.AddSP(this, &SChooserTableWidget::UpdateTableColumns);
 
 		ChooserViewModel->SelectRowsDelegate = FSelectRows::CreateLambda([WeakPtr = AsWeak()](TConstArrayView<int32> Rows)
 		{
@@ -261,7 +350,7 @@ namespace UE::ChooserEditor
 
 		TSharedRef VerticalScrollbar = SNew(SScrollBar);
 		
-		TableView = SNew(SListView<TSharedPtr<FChooserTableRow>>)
+		TableView = SNew(STreeView<TSharedPtr<FChooserTableRow>>)
 					.OnKeyDownHandler_Lambda([Commands = InArgs._Commands](const FGeometry&, const FKeyEvent& Event)
 					{
 						if (Commands)
@@ -273,7 +362,16 @@ namespace UE::ChooserEditor
 						}
 						return FReply::Unhandled();
 					})
-					.ListItemsSource(&TableRows)
+					.TreeItemsSource(&TableRows)
+					.OnGetChildren_Lambda([](TSharedPtr<FChooserTableRow> Item, TArray<TSharedPtr<FChooserTableRow>>& OutChildren)
+					{
+						OutChildren = Item->Children;
+					})
+					.OnExpansionChanged(this, &SChooserTableWidget::OnGroupExpansionChanged)
+					.OnIsSelectableOrNavigable_Lambda([](TSharedPtr<FChooserTableRow> Item)
+					{
+						return Item->RowType != EChooserTableRowType::SpacerRow;
+					})
 					.OnContextMenuOpening(this, &SChooserTableWidget::GenerateRowContextMenu)
 					.OnGenerateRow(this, &SChooserTableWidget::GenerateTableRow)
 					.HeaderRow(HeaderRow)
@@ -286,10 +384,16 @@ namespace UE::ChooserEditor
 						TArray<int32> SelectedRows;
 						for (TSharedPtr<FChooserTableRow> RowItem : SelectedItems)
 						{
-							SelectedRows.Add(RowItem->RowIndex);
+							if (RowItem->GetChooserRowIndex() != INDEX_NONE)
+							{
+								SelectedRows.Add(RowItem->GetChooserRowIndex());
+							}
 						}
 						ChooserViewModel->SetSelectedRows(SelectedRows);
+						ChooserViewModel->SetSelectedGroups(GetSelectedGroupIndices());
     				});
+
+		RestoreGroupExpansion();
 
 		ChildSlot
 		[
@@ -311,6 +415,11 @@ namespace UE::ChooserEditor
 
 	SChooserTableWidget::~SChooserTableWidget()
 	{
+		if (UChooserTable* RootChooser = BoundChooser.Get())
+		{
+			RootChooser->RowsChanged.RemoveAll(this);
+			RootChooser->ColumnsChanged.RemoveAll(this);
+		}
 	}
 
 
@@ -377,10 +486,118 @@ namespace UE::ChooserEditor
 			ChooserViewModel->DeleteColumn(GetSelectedColumn());
 			SelectRootProperties();
 		}
-		else if (HasRowsSelected())
+		else if (HasRowsSelected() || HasGroupsSelected())
 		{
-			ChooserViewModel->DeleteRows(ChooserViewModel->GetSelectedRows());
+			const FScopedTransaction Transaction(LOCTEXT("Delete Selection", "Delete Selection"));
+
+			TArray<int32> GroupsToDelete = GetSelectedGroupIndices();
+			if (!GroupsToDelete.IsEmpty())
+			{
+				UChooserTable* Chooser = ChooserViewModel->GetChooser();
+				Chooser->Modify(true);
+
+				// Deleting groups keeps row indices, so the selected rows stay valid.
+				GroupsToDelete.Sort(TGreater<>());
+				for (int32 GroupIndex : GroupsToDelete)
+				{
+					TableEditing::DeleteGroup(Chooser, GroupIndex);
+				}
+				Chooser->PostEditChange();
+			}
+
+			if (HasRowsSelected())
+			{
+				ChooserViewModel->DeleteRows(ChooserViewModel->GetSelectedRows());
+			}
+			else
+			{
+				ChooserViewModel->RefreshAll();
+			}
 		}
+	}
+
+	TArray<int32> SChooserTableWidget::GetSelectedGroupIndices() const
+	{
+		TArray<int32> GroupIndices;
+		if (TableView.IsValid())
+		{
+			for (const TSharedPtr<FChooserTableRow>& Item : TableView->GetSelectedItems())
+			{
+				if (Item->IsGroup())
+				{
+					GroupIndices.Add(Item->Index);
+				}
+			}
+		}
+		return GroupIndices;
+	}
+
+	bool SChooserTableWidget::HasGroupsSelected() const
+	{
+		return !GetSelectedGroupIndices().IsEmpty();
+	}
+
+	bool SChooserTableWidget::HasAnySelection() const
+	{
+		return HasSelection() || HasGroupsSelected();
+	}
+
+	bool SChooserTableWidget::CanAddGroup() const
+	{
+		return !GetSelectedResultRows().IsEmpty();
+	}
+
+	void SChooserTableWidget::AddGroup()
+	{
+		const TArray<int32> SelectedRows = GetSelectedResultRows();
+		if (SelectedRows.IsEmpty())
+		{
+			return;
+		}
+
+		UChooserTable* Chooser = ChooserViewModel->GetChooser();
+		int32 NewGroupIndex;
+		{
+			const FScopedTransaction Transaction(LOCTEXT("Add Group", "Add Group"));
+			Chooser->Modify(true);
+			NewGroupIndex = TableEditing::AddGroup(Chooser, SelectedRows[0], LOCTEXT("NewGroupName", "New Group").ToString());
+			Chooser->PostEditChange();
+		}
+
+		ChooserViewModel->RefreshAll();
+		RequestGroupRename(NewGroupIndex);
+	}
+
+	bool SChooserTableWidget::CanRenameGroup() const
+	{
+		return GetSelectedGroupIndices().Num() == 1;
+	}
+
+	void SChooserTableWidget::RenameGroup()
+	{
+		const TArray<int32> GroupIndices = GetSelectedGroupIndices();
+		if (GroupIndices.Num() == 1)
+		{
+			RequestGroupRename(GroupIndices[0]);
+		}
+	}
+
+	void SChooserTableWidget::SelectGroupRows()
+	{
+		const UChooserTable* Chooser = ChooserViewModel->GetChooser();
+
+		TArray<int32> RowsToSelect;
+		for (int32 GroupIndex : GetSelectedGroupIndices())
+		{
+			int32 FirstRow, EndRow;
+			TableEditing::GetGroupRowRange(Chooser, GroupIndex, FirstRow, EndRow);
+			for (int32 RowIndex = FirstRow; RowIndex < EndRow; RowIndex++)
+			{
+				RowsToSelect.AddUnique(RowIndex);
+			}
+		}
+
+		SelectRows(RowsToSelect);
 	}
 
 	void SChooserTableWidget::DuplicateSelection()
@@ -422,9 +639,9 @@ namespace UE::ChooserEditor
 	
 	void SChooserTableWidget::CopySelection()
 	{
-		if (HasRowsSelected())
+		if (HasRowsSelected() || HasGroupsSelected())
 		{
-			ChooserViewModel->CopyRows(ChooserViewModel->GetSelectedRows());
+			ChooserViewModel->CopyRows(ChooserViewModel->GetSelectedRows(), GetSelectedGroupIndices());
 		}
 		else if(HasColumnSelected())
 		{
@@ -434,11 +651,11 @@ namespace UE::ChooserEditor
 
 	void SChooserTableWidget::CutSelection()
 	{
-		if (HasRowsSelected())
+		if (HasRowsSelected() || HasGroupsSelected())
 		{
-			TConstArrayView<int32> SelectedRows = ChooserViewModel->GetSelectedRows();
-			ChooserViewModel->CopyRows(SelectedRows);
-			ChooserViewModel->DeleteRows(SelectedRows);
+			// DeleteSelection deletes the selected groups as well as the rows.
+			CopySelection();
+			DeleteSelection();
 		}
 		else if(HasColumnSelected())
 		{
@@ -455,7 +672,16 @@ namespace UE::ChooserEditor
 
 	void SChooserTableWidget::Paste()
 	{
-		ChooserViewModel->Paste();
+		// With only groups selected (right-clicking a group selects it), paste at the end of the last selected group.
+		int32 TargetGroupIndex = INDEX_NONE;
+		if (!HasRowsSelected())
+		{
+			for (int32 GroupIndex : GetSelectedGroupIndices())
+			{
+				TargetGroupIndex = FMath::Max(TargetGroupIndex, GroupIndex);
+			}
+		}
+		ChooserViewModel->Paste(TargetGroupIndex);
 	}
 
 	
@@ -464,22 +690,55 @@ namespace UE::ChooserEditor
 		return ChooserViewModel->CanMoveRowsUp(ChooserViewModel->GetSelectedRows());
 	}
 
+	TArray<int32> SChooserTableWidget::GetSelectedResultRows() const
+	{
+		const UChooserTable* Chooser = ChooserViewModel->GetChooser();
+		TArray<int32> Rows;
+		for (int32 SelectedRow : ChooserViewModel->GetSelectedRows())
+		{
+			if (Chooser->ResultsStructs.IsValidIndex(SelectedRow))
+			{
+				Rows.AddUnique(SelectedRow);
+			}
+		}
+		Rows.Sort();
+		return Rows;
+	}
+
+	void SChooserTableWidget::MoveSelectedRows(int32 (*MoveFunction)(UChooserTable*, TConstArrayView<int32>))
+	{
+		const TArray<int32> SelectedRows = GetSelectedResultRows();
+		if (SelectedRows.IsEmpty())
+		{
+			return;
+		}
+
+		UChooserTable* Chooser = ChooserViewModel->GetChooser();
+		int32 FirstMovedRow;
+		{
+			const FScopedTransaction Transaction(LOCTEXT("Move Row(s)", "Move Row(s)"));
+			Chooser->Modify(true);
+			FirstMovedRow = MoveFunction(Chooser, SelectedRows);
+			Chooser->PostEditChange();
+		}
+
+		ChooserViewModel->RefreshAll();
+
+		if (FirstMovedRow != INDEX_NONE)
+		{
+			// The moved rows always end up contiguous, so keep them selected at their new indices.
+			TArray<int32> MovedRows;
+			for (int32 Offset = 0; Offset < SelectedRows.Num(); Offset++)
+			{
+				MovedRows.Add(FirstMovedRow + Offset);
+			}
+			SelectRows(MovedRows);
+		}
+	}
+
 	void SChooserTableWidget::MoveRowsUp()
 	{
-		if (HasRowsSelected())
-		{
-			TConstArrayView<int32> SelectedRows = ChooserViewModel->GetSelectedRows();
-
-			int MinSelectedRow = ChooserViewModel->GetNumRows();
-			for(int SelectedRow : SelectedRows)
-			{
-				if (SelectedRow != ColumnWidget_SpecialIndex_Fallback)
-				{
-					MinSelectedRow = FMath::Min(SelectedRow, MinSelectedRow);
-				}
-			}
-			ChooserViewModel->MoveRows(SelectedRows, MinSelectedRow - 1);
-		}
+		MoveSelectedRows(&TableEditing::MoveRowsUp);
 	}
 
 	bool SChooserTableWidget::CanMoveRowsDown()
@@ -489,17 +748,7 @@ namespace UE::ChooserEditor
 
 	void SChooserTableWidget::MoveRowsDown()
 	{
-		if (HasRowsSelected())
-		{
-			TConstArrayView<int32> SelectedRows =	ChooserViewModel->GetSelectedRows();
-
-			int MaxSelectedRow = -1;
-			for(int SelectedRow : SelectedRows)
-			{
-				MaxSelectedRow = FMath::Max(SelectedRow, MaxSelectedRow);
-			}
-			ChooserViewModel->MoveRows(SelectedRows, MaxSelectedRow + 2);
-		}
+		MoveSelectedRows(&TableEditing::MoveRowsDown);
 	}
 
 	bool SChooserTableWidget::CanMoveColumnLeft()
@@ -543,7 +792,31 @@ namespace UE::ChooserEditor
 		CommandList->MapAction(
 			FGenericCommands::Get().Delete,
 			FExecuteAction::CreateSP(SharedThis(this), &SChooserTableWidget::DeleteSelection),
-			FCanExecuteAction::CreateSP(SharedThis(this), &SChooserTableWidget::HasSelection)
+			FCanExecuteAction::CreateSP(SharedThis(this), &SChooserTableWidget::HasAnySelection)
+			);
+
+		CommandList->MapAction(
+			Commands.AddGroup,
+			FExecuteAction::CreateSP(SharedThis(this), &SChooserTableWidget::AddGroup),
+			FCanExecuteAction::CreateSP(SharedThis(this), &SChooserTableWidget::CanAddGroup),
+			FIsActionChecked(),
+			FIsActionButtonVisible::CreateSP(SharedThis(this), &SChooserTableWidget::HasRowsSelected)
+			);
+
+		CommandList->MapAction(
+			Commands.SelectGroupRows,
+			FExecuteAction::CreateSP(SharedThis(this), &SChooserTableWidget::SelectGroupRows),
+			FCanExecuteAction::CreateSP(SharedThis(this), &SChooserTableWidget::HasGroupsSelected),
+			FIsActionChecked(),
+			FIsActionButtonVisible::CreateSP(SharedThis(this), &SChooserTableWidget::HasGroupsSelected)
+			);
+
+		CommandList->MapAction(
+			FGenericCommands::Get().Rename,
+			FExecuteAction::CreateSP(SharedThis(this), &SChooserTableWidget::RenameGroup),
+			FCanExecuteAction::CreateSP(SharedThis(this), &SChooserTableWidget::CanRenameGroup),
+			FIsActionChecked(),
+			FIsActionButtonVisible::CreateSP(SharedThis(this), &SChooserTableWidget::HasGroupsSelected)
 			);
 
 		CommandList->MapAction(
@@ -570,12 +843,12 @@ namespace UE::ChooserEditor
 		CommandList->MapAction(
 			FGenericCommands::Get().Copy,
 			FExecuteAction::CreateSP(SharedThis(this), &SChooserTableWidget::CopySelection),
-			FCanExecuteAction::CreateSP(SharedThis(this), &SChooserTableWidget::HasSelection));
-		
+			FCanExecuteAction::CreateSP(SharedThis(this), &SChooserTableWidget::HasAnySelection));
+
 		CommandList->MapAction(
 			FGenericCommands::Get().Cut,
 			FExecuteAction::CreateSP(SharedThis(this), &SChooserTableWidget::CutSelection),
-			FCanExecuteAction::CreateSP(SharedThis(this), &SChooserTableWidget::HasSelection));
+			FCanExecuteAction::CreateSP(SharedThis(this), &SChooserTableWidget::HasAnySelection));
 		
 		CommandList->MapAction(
 			FGenericCommands::Get().Paste,

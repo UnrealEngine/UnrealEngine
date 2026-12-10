@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 #pragma once
 
 #include "IMediaAudioSample.h"
@@ -25,6 +26,8 @@ public:
 	UE_API void SetParameters(uint32 InSampleRate, const FMediaTimeStamp& InTime, const FTimespan& InDuration);
 	void SetNumFrames(uint32 InNumFrames)
 	{ NumFrames = InNumFrames; }
+	void SetOutputProtection(EMediaAudioSampleOutputProtection InProtection)
+	{ OutputProtection = InProtection; }
 
 	// From IMediaAudioSample
 	const void* GetBuffer() override
@@ -42,6 +45,8 @@ public:
 	FMediaTimeStamp GetTime() const override
 	{ return MediaTimeStamp; }
 	//TOptional<FTimecode> GetTimecode() const override { return TOptional<FTimecode>(); }
+	EMediaAudioSampleOutputProtection GetOutputProtection() const override
+	{ return OutputProtection; }
 
 
 	DECLARE_DELEGATE_OneParam(FReleaseDelegate, FElectraAudioSample*);
@@ -57,6 +62,7 @@ protected:
 	FMediaTimeStamp MediaTimeStamp;
 	FTimespan Duration;
 	EMediaAudioSampleFormat MediaAudioSampleFormat = EMediaAudioSampleFormat::Float;
+	EMediaAudioSampleOutputProtection OutputProtection = EMediaAudioSampleOutputProtection::None;
 	void* Buffer = nullptr;
 	uint32 NumChannels = 0;
 	uint32 NumFrames = 0;

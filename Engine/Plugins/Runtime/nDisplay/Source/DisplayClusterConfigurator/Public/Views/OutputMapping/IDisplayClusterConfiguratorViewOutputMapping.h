@@ -1,74 +1,18 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
+#include "Settings/DisplayClusterConfiguratorOutputMappingSettings.h"
 #include "Views/IDisplayClusterConfiguratorView.h"
 
 class UTexture;
 
-struct FOutputMappingSettings
-{
-	bool bShowRuler;
-	bool bShowWindowInfo;
-	bool bShowWindowCornerImage;
-	bool bShowOutsideViewports;
-	bool bAllowClusterItemOverlap;
-	bool bKeepClusterNodesInHosts;
-	bool bLockViewports;
-	bool bLockClusterNodes;
-	bool bTintSelectedViewports;
-	float ViewScale;
-
-	FOutputMappingSettings() :
-		bShowRuler(true),
-		bShowWindowInfo(true),
-		bShowWindowCornerImage(true),
-		bShowOutsideViewports(false),
-		bAllowClusterItemOverlap(false),
-		bKeepClusterNodesInHosts(true),
-		bLockViewports(false),
-		bLockClusterNodes(false),
-		bTintSelectedViewports(true),
-		ViewScale(1.0f)
-	{ }
-};
-
-enum class EHostArrangementType : uint8
-{
-	Horizontal,
-	Vertical,
-	Wrap,
-	Grid
-};
-
-struct FHostNodeArrangementSettings
-{
-	EHostArrangementType ArrangementType;
-	float WrapThreshold;
-	int GridSize;
-
-	FHostNodeArrangementSettings() :
-		ArrangementType(EHostArrangementType::Wrap),
-		WrapThreshold(5400),
-		GridSize(4)
-	{ }
-};
-
-struct FNodeAlignmentSettings
-{
-	int32 SnapProximity;
-	int32 AdjacentEdgesSnapPadding;
-
-	bool bSnapAdjacentEdges;
-	bool bSnapSameEdges;
-
-	FNodeAlignmentSettings() :
-		SnapProximity(25),
-		AdjacentEdgesSnapPadding(0),
-		bSnapAdjacentEdges(true),
-		bSnapSameEdges(true)
-	{ }
-};
+// The view's settings live in UDisplayClusterConfiguratorOutputMappingSettings; these names predate it.
+using FOutputMappingSettings = FDisplayClusterOutputMappingCanvasSettings;
+using EHostArrangementType = EDisplayClusterHostArrangementType;
+using FHostNodeArrangementSettings = FDisplayClusterHostArrangementSettings;
+using FNodeAlignmentSettings = FDisplayClusterNodeAlignmentSettings;
 
 /**
  * The Interface for controll the Output Mapping Мiew
@@ -87,6 +31,7 @@ public:
 public:
 	virtual void Cleanup() = 0;
 
+	/** The Get*Settings functions return the members of the UDisplayClusterConfiguratorOutputMappingSettings CDO. */
 	virtual const FOutputMappingSettings& GetOutputMappingSettings() const = 0;
 	virtual FOutputMappingSettings& GetOutputMappingSettings() = 0;
 

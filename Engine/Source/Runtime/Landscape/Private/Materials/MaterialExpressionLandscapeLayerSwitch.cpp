@@ -1,12 +1,16 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Materials/MaterialExpressionLandscapeLayerSwitch.h"
+
 #include "Engine/Engine.h"
 #include "Engine/Texture.h"
 #include "EngineGlobals.h"
+#include "LandscapeUtilsPrivate.h"
 #include "MaterialCompiler.h"
 #include "Materials/Material.h"
-#include "LandscapeUtilsPrivate.h"
+#include "Materials/MIR/MIREmitter.h"
+#include "Materials/MIR/MIRTypes.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MaterialExpressionLandscapeLayerSwitch)
 
@@ -75,6 +79,31 @@ int32 UMaterialExpressionLandscapeLayerSwitch::Compile(class FMaterialCompiler* 
 	}
 
 	return ReturnCode;
+}
+
+void UMaterialExpressionLandscapeLayerSwitch::Build(MIR::FEmitter& Em)
+{
+	const bool bTextureArrayEnabled = UE::Landscape::Private::UseWeightmapTextureArray(Em.GetShaderPlatform());
+	const MIR::FValueRef DefaultWeightRef = PreviewUsed ? Em.ConstantOne(MIR::EScalarKind::Float) : MIR::FValueRef{};
+	const MIR::FValueRef WeightRef = UE::Landscape::Private::BuildStaticTerrainLayerWeight(Em, ParameterName, DefaultWeightRef, bTextureArrayEnabled);
+
+	const MIR::FValueRef LayerUsedRef = Em.Input(&LayerUsed);
+	const MIR::FValueRef LayerNotUsedRef = Em.Input(&LayerNotUsed);
+	MIR::FType CommonType = Em.TryGetCommonType(LayerUsedRef->Type, LayerNotUsedRef->Type);
+
+	if (CommonType.IsPoison()
+	// TODO [jonathan.bard] : When LayerUsed is a ShadingModel (we assume here that int == ShadingModel) and LayerNotUsed is a float (and vice versa), then we force the validation error. 
+	//  Better would be to have a proper ShadingModel type that would not be castable to any other type. Then we can remove this.
+		|| (LayerUsedRef->Type.IsInteger() && LayerNotUsedRef->Type.IsAnyFloat())
+		|| (LayerUsedRef->Type.IsAnyFloat() && LayerNotUsedRef->Type.IsInteger()))
+	{
+		Em.Errorf(TEXT("Incompatible input types for LayerUsed and LayerNotUsed : %s vs. %s"), *LayerUsedRef->Type.GetSpelling(), *LayerNotUsedRef->Type.GetSpelling());
+	}
+
+	// Return if there was any error prior to this (e.g. wrong types being blended)
+	UE_MIR_CHECKPOINT(Em);
+
+	Em.Output(0, WeightRef.IsValid() ? Em.Cast(LayerUsedRef, CommonType) : Em.Cast(LayerNotUsedRef, CommonType));
 }
 
 #endif // WITH_EDITOR

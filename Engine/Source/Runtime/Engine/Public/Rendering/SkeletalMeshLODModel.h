@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -10,7 +11,6 @@
 #include "Async/UniqueLock.h"
 #include "BoneIndices.h"
 #include "Components.h"
-#include "GPUSkinPublicDefs.h"
 #include "HAL/CriticalSection.h"
 #include "Rendering/SkeletalMeshLODImporterData.h"
 #include "Serialization/BulkData.h"
@@ -29,6 +29,12 @@ struct FSkelMeshSection
 
 	/** The number of triangles in this section. */
 	uint32 NumTriangles;
+	
+	/** The offset of this section's wireframe/line segment indices in the LOD's wireframe index buffer. */
+	uint32 WireframeBaseIndex;
+	
+	/** The number of wire line segments in this section, if wireframe is defined. */
+	uint32 NumWireLines;
 
 	/** Is this mesh selected? */
 	uint8 bSelected : 1;
@@ -97,15 +103,15 @@ struct FSkelMeshSection
 
 	/*
 	 * The LOD index at which any generated lower quality LODs will include this section.
-	 * A value of -1 mean the section will always be include when generating a LOD
+	 * A value of -1 mean the section will always be included when generating a LOD
 	 */
 	int32 GenerateUpToLodIndex;
 
 	/*
-	 * This represent the original section index in the imported data. The original data is chunk per material,
+	 * This represents the original section index in the imported data. The original data is chunked per material,
 	 * we use this index to store user section modification. The user cannot change a BONE chunked section data,
 	 * since the BONE chunk can be per-platform. Do not use this value to index the Sections array, only the user
-	 * section data should be index by this value.
+	 * section data should be indexed by this value.
 	 */
 	int32 OriginalDataSectionIndex;
 
@@ -123,6 +129,8 @@ struct FSkelMeshSection
 		: MaterialIndex(0)
 		, BaseIndex(0)
 		, NumTriangles(0)
+		, WireframeBaseIndex(0)
+		, NumWireLines(0)
 		, bSelected(false)
 		, bRecomputeTangent(false)
 		, RecomputeTangentsVertexMaskChannel(ESkinVertexColorChannel::None)
@@ -310,6 +318,9 @@ public:
 
 	/** Index buffer, covering all sections */
 	TArray<uint32> IndexBuffer;
+	
+	/** Index buffer for wireframe drawing. If empty, the IndexBuffer array should be used instead */
+	TArray<uint32> WireframeIndexBuffer; 
 
 	/**
 	* Bone hierarchy subset active for this LOD.
@@ -394,6 +405,7 @@ public:
 		NumVertices = InOther.NumVertices;
 		NumTexCoords = InOther.NumTexCoords;
 		IndexBuffer = MoveTemp(InOther.IndexBuffer);
+		WireframeIndexBuffer = MoveTemp(InOther.WireframeIndexBuffer);
 		ActiveBoneIndices = MoveTemp(InOther.ActiveBoneIndices);
 		RequiredBones = MoveTemp(InOther.RequiredBones);
 		SkinWeightProfiles = MoveTemp(InOther.SkinWeightProfiles);

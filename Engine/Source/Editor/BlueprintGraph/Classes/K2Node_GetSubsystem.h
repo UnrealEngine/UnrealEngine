@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -59,6 +60,9 @@ public:
 	UE_API virtual void GetNodeAttributes(TArray<TKeyValuePair<FString, FString>>& OutNodeAttributes) const override;
 	UE_API virtual FText GetMenuCategory() const override;
 
+	/** Whether this getter node retrieves subsystems of SubsystemClass; each getter answers for its own subsystem bases. The palette applies further filtering. */
+	UE_API virtual bool CanGetSubsystem(const UClass* SubsystemClass) const;
+
 	/** Get the blueprint input pin */
 	UE_API UEdGraphPin* GetClassPin(const TArray< UEdGraphPin* >* InPinsToSearch = nullptr) const;
 	/** Get the world context input pin, can return NULL */
@@ -73,7 +77,7 @@ protected:
 	TSubclassOf<USubsystem> CustomClass;
 };
 
-UCLASS()
+UCLASS(MinimalAPI)
 class UK2Node_GetSubsystemFromPC : public UK2Node_GetSubsystem
 {
 	GENERATED_BODY()
@@ -87,13 +91,14 @@ public:
 
 	virtual void GetMenuActions(FBlueprintActionDatabaseRegistrar& ActionRegistrar) const override;
 	virtual FText GetMenuCategory() const override;
+	virtual bool CanGetSubsystem(const UClass* SubsystemClass) const override;
 
 	/** Get the world context input pin, can return NULL */
 	UEdGraphPin* GetPlayerControllerPin() const;
 
 };
 
-UCLASS()
+UCLASS(MinimalAPI)
 class UK2Node_GetEngineSubsystem : public UK2Node_GetSubsystem
 {
 	GENERATED_BODY()
@@ -107,10 +112,10 @@ public:
 
 	virtual void GetMenuActions(FBlueprintActionDatabaseRegistrar& ActionRegistrar) const override;
 	virtual FText GetMenuCategory() const override;
-	
+	virtual bool CanGetSubsystem(const UClass* SubsystemClass) const override;
 };
 
-UCLASS()
+UCLASS(MinimalAPI)
 class UK2Node_GetEditorSubsystem : public UK2Node_GetSubsystem
 {
 	GENERATED_BODY()
@@ -127,6 +132,7 @@ public:
 
 	virtual void GetMenuActions(FBlueprintActionDatabaseRegistrar& ActionRegistrar) const override;
 	virtual FText GetMenuCategory() const override;
+	virtual bool CanGetSubsystem(const UClass* SubsystemClass) const override;
 
 };
 

@@ -1,16 +1,19 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "TedsOutlinerMode.h"
 
 #include "Editor.h"
 #include "EditorActorFolders.h"
 #include "Elements/Columns/TypedElementCompatibilityColumns.h"
+#include "Elements/Columns/TypedElementFolderColumns.h"
 #include "Elements/Columns/TypedElementSelectionColumns.h"
 #include "Elements/Interfaces/TypedElementWorldInterface.h"
 #include "Framework/Commands/GenericCommands.h"
 #include "Elements/Interfaces/TypedElementDataStorageCompatibilityInterface.h"
 #include "Elements/Interfaces/TedsTypedElementBridgeInterface.h"
 #include "DragAndDrop/TedsDragDropOp.h"
+#include "Elements/Interfaces/TypedElementDataStorageCompatibilityInterface.h"
 #include "DragAndDrop/TedsDragDropOpUtility.h"
 #include "DragAndDrop/DropOperationInput.h"
 #include "DragAndDrop/DropOperationSystem.h"
@@ -24,7 +27,9 @@
 #include "Elements/Framework/TypedElementRegistry.h"
 #include "LevelEditorViewport.h"
 #include "SceneOutlinerFilters.h"
+#include "SceneOutlinerMenuContext.h"
 #include "TedsOutlinerHelpers.h"
+#include "TedsActorTableNames.h"
 #include "TedsOutlinerModeSettings.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(TedsOutlinerMode)
@@ -127,9 +132,11 @@ FTedsOutlinerMode::FTedsOutlinerMode(const FTedsOutlinerParams& InParams)
 	}
 	OnInitializeViewMenuExtender = InParams.OnInitializeViewMenuExtender;
 	OnExtendOptionsMenu = InParams.OnExtendOptionsMenu;
+	OnGetSceneOutlinerMenuContext = InParams.OnGetSceneOutlinerMenuContext;
 	OnItemDoubleClickDelegate = InParams.OnItemDoubleClick;
 	OnCanPopulateDelegate = InParams.OnCanPopulate;
 	OnCustomAddToToolbarDelegate = InParams.OnCustomAddToToolbar;
+	OnCustomAddToBannerDelegate = InParams.OnCustomAddToBanner;
 
 	CanInteractSelectionOptions = FTypedElementSelectionOptions();
 	CanInteractSelectionOptions.SetAllowHidden(true);
@@ -521,6 +528,15 @@ TSharedPtr<SWidget> FTedsOutlinerMode::CreateContextMenu()
 	FToolMenuContext MenuContext;
 	MenuContext.AddObject(TedsOutlinerMenuContext);
 
+	if (OnGetSceneOutlinerMenuContext.IsBound())
+	{
+		if (USceneOutlinerMenuContext* SceneOutlinerMenuContext = OnGetSceneOutlinerMenuContext.Execute(
+			SceneOutliner, TedsOutlinerImpl->GetStorage(), TedsOutlinerImpl->GetOutlinerRowHandle()))
+		{
+			MenuContext.AddObject(SceneOutlinerMenuContext);
+		}
+	}
+
 	// Allow the ModifyContextMenu callback to modify the context and menu name
 	FName MutableMenuName = Private::ContextMenuName;
 	SceneOutliner->GetSharedData().ModifyContextMenu.ExecuteIfBound(MutableMenuName, MenuContext);
@@ -633,6 +649,22 @@ void FTedsOutlinerMode::CustomAddToToolbar(TSharedPtr<class SHorizontalBox> Tool
 	if (OnCustomAddToToolbarDelegate.IsBound())
 	{
 		OnCustomAddToToolbarDelegate.Execute(Toolbar, TedsOutlinerImpl->GetOutlinerRowHandle());
+	}
+}
+
+void FTedsOutlinerMode::CustomAddToBanner(TSharedPtr<class SVerticalBox> Banner)
+{
+	if (TedsOutlinerImpl)
+	{
+		ICoreProvider* Storage = TedsOutlinerImpl->GetStorage();
+		IUiProvider* StorageUi = TedsOutlinerImpl->GetStorageUI();
+		if (Storage && StorageUi)
+		{
+			if (OnCustomAddToBannerDelegate.IsBound())
+			{
+				OnCustomAddToBannerDelegate.Execute(Banner, Storage, StorageUi, TedsOutlinerImpl->GetOutlinerRowHandle());
+			}
+		}
 	}
 }
 
@@ -763,6 +795,11 @@ FFolder::FRootObject FTedsOutlinerMode::GetRootObject() const
 bool FTedsOutlinerMode::CanCustomizeToolbar() const
 {
 	return OnCustomAddToToolbarDelegate.IsBound();
+}
+
+bool FTedsOutlinerMode::CanCustomizeBanner() const
+{
+	return OnCustomAddToBannerDelegate.IsBound();
 }
 
 int32 FTedsOutlinerMode::GetFilteredRowCount() const

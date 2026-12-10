@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "MaterialValidationGroup.h"
 
@@ -161,5 +162,10 @@ uint32 MaterialValidation::BuildPermutationHash(FStaticPermutationProperties con
 	}
 	Hash = HashCombineFast(Hash, InMaterialLayerHash);
 	return Hash;
+}
+
+uint32 MaterialValidation::BuildPermutationHash(const FMaterialValidationAssetData_MaterialInstance& InData)
+{
+	return BuildPermutationHash(InData.StaticProperties, InData.StaticSwitchOverrideValues, InData.ComponentMaskOverrideValues, InData.MaterialLayerHash);
 }
 

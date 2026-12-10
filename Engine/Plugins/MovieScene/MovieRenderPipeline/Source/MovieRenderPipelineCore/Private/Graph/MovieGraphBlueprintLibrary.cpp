@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Graph/MovieGraphBlueprintLibrary.h"
 
@@ -8,6 +9,7 @@
 #include "Graph/Nodes/MovieGraphCommandLineEncoderNode.h"
 #include "Graph/Nodes/MovieGraphFileOutputNode.h"
 #include "Graph/Nodes/MovieGraphGlobalOutputSettingNode.h"
+#include "Graph/Nodes/MovieGraphRenderPassNode.h"
 #include "MoviePipelineBlueprintLibrary.h"
 #include "MoviePipelineUtils.h"
 #include "MovieRenderPipelineCoreModule.h"
@@ -16,10 +18,12 @@
 #include "GlobalNamingTokens.h"
 #include "HAL/FileManager.h"
 #include "Internationalization/Regex.h"
+#include "Kismet/KismetSystemLibrary.h"
 #include "Misc/Paths.h"
 #include "MovieScene.h"
 #include "MovieSceneSequence.h"
 #include "NamingTokensEngineSubsystem.h"
+#include "UObject/Stack.h"
 #include "Utils/NamingTokenUtils.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MovieGraphBlueprintLibrary)
@@ -209,7 +213,48 @@ namespace
 		}
 	}
 
-	FString ResolveFormatArgumentsHelper(const FString& InFormatString, const FMovieGraphFilenameResolveParams& InParams, const bool bResolveToPath, FMovieGraphResolveArgs& OutMergedFormatArgs)
+	void ReportResolveError(const FString& ErrorMessage)
+	{
+#if WITH_EDITOR
+		if (FFrame::GetThreadLocalTopStackFrame())
+		{
+			UKismetSystemLibrary::RaiseScriptError(ErrorMessage);
+			return;
+		}
+#endif
+		// RaiseScriptError cannot report native failures or non-editor Test/Shipping errors.
+		UE_LOGF(LogMovieRenderPipeline, Error, "%ls", *ErrorMessage);
+	}
+
+	/**
+	 * Gets the branch of InParams.EvaluatedConfig that settings should be pulled from when resolving. Uses the Globals branch if the render data
+	 * identifier doesn't specify a branch. Returns false (after reporting an error) if the specified branch does not exist in the evaluated config.
+	 */
+	bool TryGetResolveBranchName(const FMovieGraphFilenameResolveParams& InParams, const ANSICHAR* InFunctionName, FName& OutBranchName)
+	{
+		OutBranchName = InParams.RenderDataIdentifier.RootBranchName.IsNone()
+			? UMovieGraphNode::GlobalsPinName
+			: InParams.RenderDataIdentifier.RootBranchName;
+
+		if (!InParams.EvaluatedConfig)
+		{
+			return true;
+		}
+
+		const TArray<FName> BranchNames = InParams.EvaluatedConfig->GetBranchNames();
+		if (!BranchNames.Contains(OutBranchName))
+		{
+			const FString BranchNamesString = FString::JoinBy(BranchNames, TEXT(", "), [](const FName& InBranchName) { return InBranchName.ToString(); });
+			ReportResolveError(FString::Printf(
+				TEXT("%hs: Branch '%s' does not exist in the evaluated graph. Set the render data identifier's root branch name to one of: %s."),
+				InFunctionName, *OutBranchName.ToString(), *BranchNamesString));
+			return false;
+		}
+
+		return true;
+	}
+
+	FString ResolveFormatArgumentsHelper(const FString& InFormatString, const FMovieGraphFilenameResolveParams& InParams, const FName InBranchName, const bool bResolveToPath, FMovieGraphResolveArgs& OutMergedFormatArgs)
 	{
 		// There are a number of different sources for file/metadata KVPs. 
 		// UMovieGraphPipeline - these are handled as resolve params to allow resolving during edit time
@@ -317,14 +362,14 @@ namespace
 
 		// ToDo: This loops through class iterators every frame, we should probably initialize a copy of everything into the flattened config, since we could cache the classes
 		// once per run there. We don't cache the returned results here because you could potentially add/remove classes (via Blueprints) which would invalidate our cache.
+		TArray<UMovieGraphSettingNode*> SettingInstances;
 		for (UClass* InClass : AllSettingsNodeClasses)
 		{
-			TArray<UMovieGraphSettingNode*> SettingInstances;
 			if (InParams.EvaluatedConfig)
 			{
 				const bool bIncludeCDOs = true;
 				const bool bExactMatch = true;
-				SettingInstances = InParams.EvaluatedConfig->GetSettingsForBranch(InClass, InParams.RenderDataIdentifier.RootBranchName, bIncludeCDOs, bExactMatch);
+				SettingInstances.Append(InParams.EvaluatedConfig->GetSettingsForBranch(InClass, InBranchName, bIncludeCDOs, bExactMatch));
 			}
 			else
 			{
@@ -332,10 +377,34 @@ namespace
 				// so we just get a non-const CDO pointer here instead, knowing that the function being called is const.
 				SettingInstances.Add(GetMutableDefault<UMovieGraphSettingNode>(InClass));
 			}
+		}
 
-			for (UMovieGraphSettingNode* Instance : SettingInstances)
+		// Render pass nodes write their settings under the layer's metadata prefix (and to shared tokens like {ss_count}), so if the layer was produced
+		// by a render pass node in this branch, the other renderers in the branch, and the CDOs of the renderer classes that aren't in it, must not
+		// overwrite its values. The renderer name can be overridden by the user, so CDOs are excluded explicitly.
+		const FString& LayerRendererName = InParams.RenderDataIdentifier.RendererName;
+		const auto IsLayerRenderPassNode = [&LayerRendererName](const UMovieGraphSettingNode* InNode)
+		{
+			const UMovieGraphRenderPassNode* RenderPassNode = Cast<UMovieGraphRenderPassNode>(InNode);
+			return RenderPassNode && !RenderPassNode->HasAnyFlags(RF_ClassDefaultObject) && (RenderPassNode->GetRendererName() == LayerRendererName);
+		};
+		const bool bLayerHasRenderPassNode = !LayerRendererName.IsEmpty() && SettingInstances.ContainsByPredicate(IsLayerRenderPassNode);
+
+		FMovieGraphResolveArgs OtherRendererResolveArgs;
+		for (UMovieGraphSettingNode* Instance : SettingInstances)
+		{
+			const bool bIsOtherRenderer = bLayerHasRenderPassNode && Instance->IsA<UMovieGraphRenderPassNode>() && !IsLayerRenderPassNode(Instance);
+			Instance->GetFormatResolveArgs(bIsOtherRenderer ? OtherRendererResolveArgs : GeneratedResolveArgs, InParams.RenderDataIdentifier);
+		}
+
+		// Only the other renderers' FilenameArguments are merged in, and only for tokens the layer's own nodes didn't provide, so that format strings shared
+		// between layers still resolve (eg, {aaMethod} for a path traced layer). Their FileMetadata is intentionally not merged: it is written under this
+		// layer's metadata prefix but describes a renderer that didn't produce the layer.
+		for (const TPair<FString, FString>& FilenameArgument : OtherRendererResolveArgs.FilenameArguments)
+		{
+			if (!GeneratedResolveArgs.FilenameArguments.Contains(FilenameArgument.Key))
 			{
-				Instance->GetFormatResolveArgs(GeneratedResolveArgs, InParams.RenderDataIdentifier);
+				GeneratedResolveArgs.FilenameArguments.Add(FilenameArgument.Key, FilenameArgument.Value);
 			}
 		}
 
@@ -465,14 +534,26 @@ namespace
 
 FString UMovieGraphBlueprintLibrary::ResolveFilenameFormatArguments(const FString& InFormatString, const FMovieGraphFilenameResolveParams& InParams, FMovieGraphResolveArgs& OutMergedFormatArgs)
 {
+	FName BranchName;
+	if (!TryGetResolveBranchName(InParams, __FUNCTION__, BranchName))
+	{
+		return FString();
+	}
+
 	constexpr bool bResolveToPath = true;
-	return ResolveFormatArgumentsHelper(InFormatString, InParams, bResolveToPath, OutMergedFormatArgs);
+	return ResolveFormatArgumentsHelper(InFormatString, InParams, BranchName, bResolveToPath, OutMergedFormatArgs);
 }
 
 FString UMovieGraphBlueprintLibrary::ResolveFormatArguments(const FString& InFormatString, const FMovieGraphFilenameResolveParams& InParams, FMovieGraphResolveArgs& OutMergedFormatArgs)
 {
+	FName BranchName;
+	if (!TryGetResolveBranchName(InParams, __FUNCTION__, BranchName))
+	{
+		return FString();
+	}
+
 	constexpr bool bResolveToPath = false;
-	return ResolveFormatArgumentsHelper(InFormatString, InParams, bResolveToPath, OutMergedFormatArgs);
+	return ResolveFormatArgumentsHelper(InFormatString, InParams, BranchName, bResolveToPath, OutMergedFormatArgs);
 }
 
 FFrameRate UMovieGraphBlueprintLibrary::GetEffectiveFrameRate(UMovieGraphGlobalOutputSettingNode* InNode, const FFrameRate& InDefaultRate)
@@ -495,6 +576,12 @@ int32 UMovieGraphBlueprintLibrary::ResolveVersionNumber(FMovieGraphFilenameResol
 		return -1;
 	}
 
+	FName BranchName;
+	if (!TryGetResolveBranchName(InParams, __FUNCTION__, BranchName))
+	{
+		return -1;
+	}
+
 	bool bIncludeCDOs = true;
 	bool bExactMatch = true;
 	const UMovieGraphGlobalOutputSettingNode* OutputSettingNode =
@@ -511,9 +598,9 @@ int32 UMovieGraphBlueprintLibrary::ResolveVersionNumber(FMovieGraphFilenameResol
 	bIncludeCDOs = false;
 	bExactMatch = false;
 	TArray<UMovieGraphSettingNode*> ResultNodes = InParams.EvaluatedConfig->GetSettingsForBranch(
-		UMovieGraphCommandLineEncoderNode::StaticClass(), InParams.RenderDataIdentifier.RootBranchName, bIncludeCDOs, bExactMatch);
+		UMovieGraphCommandLineEncoderNode::StaticClass(), BranchName, bIncludeCDOs, bExactMatch);
 	ResultNodes.Append(InParams.EvaluatedConfig->GetSettingsForBranch(
-		UMovieGraphFileOutputNode::StaticClass(), InParams.RenderDataIdentifier.RootBranchName, bIncludeCDOs, bExactMatch));
+		UMovieGraphFileOutputNode::StaticClass(), BranchName, bIncludeCDOs, bExactMatch));
 	
 	int32 HighestVersion = -1;
 
@@ -594,6 +681,28 @@ int32 UMovieGraphBlueprintLibrary::ResolveVersionNumber(FMovieGraphFilenameResol
 	}
 	
 	return HighestVersion + (bGetNextVersion ? 1 : 0);
+}
+
+int32 UMovieGraphBlueprintLibrary::ResolveVersionNumberForAllBranches(FMovieGraphFilenameResolveParams InParams, const bool bGetNextVersion)
+{
+	if (!InParams.EvaluatedConfig)
+	{
+		ReportResolveError(TEXT("Cannot resolve version number across branches without a valid evaluated graph."));
+		return INDEX_NONE;
+	}
+
+	int32 HighestVersion = INDEX_NONE;
+	for (const FName& BranchName : InParams.EvaluatedConfig->GetBranchNames())
+	{
+		InParams.RenderDataIdentifier.RootBranchName = BranchName;
+		const int32 BranchVersion = ResolveVersionNumber(InParams, bGetNextVersion);
+		if (BranchVersion > HighestVersion)
+		{
+			HighestVersion = BranchVersion;
+		}
+	}
+
+	return HighestVersion;
 }
 
 int32 UMovieGraphBlueprintLibrary::GetCurrentVersionNumber(const UMovieGraphPipeline* InMovieGraphPipeline)

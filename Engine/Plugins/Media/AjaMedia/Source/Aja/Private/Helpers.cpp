@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Helpers.h"
 
@@ -480,6 +481,320 @@ namespace AJA
 			return true;
 		}
 
+		bool Helpers::IsRGB444VideoFormatSupported(NTV2VideoFormat InVideoFormat, ETransportType InTransportType)
+		{
+			if (NTV2_IS_4K_VIDEO_FORMAT(InVideoFormat))
+			{
+				// One 12G link, or four 3G links, carry UHD/4K up to 30 frames per second; AJA has no RGB 4:4:4 routing for 50/60.
+				const bool bUHDTransport = InTransportType == ETransportType::TT_SdiSingle
+					|| InTransportType == ETransportType::TT_SdiQuadSQ || InTransportType == ETransportType::TT_SdiQuadTSI;
+				return bUHDTransport && ::GetFramesPerSecond(::GetNTV2FrameRateFromVideoFormat(InVideoFormat)) < 30.5;
+			}
+
+			// The 1080p50/60 Level B formats report the frame rate of each of their two streams, so they need their own exclusion.
+			if ((!NTV2_IS_HD_VIDEO_FORMAT(InVideoFormat) && !NTV2_IS_2K_1080_VIDEO_FORMAT(InVideoFormat)) || NTV2_VIDEO_FORMAT_IS_B(InVideoFormat) || !NTV2_IS_WIRE_FORMAT(InVideoFormat))
+			{
+				return false;
+			}
+			const double FramesPerSecond = ::GetFramesPerSecond(::GetNTV2FrameRateFromVideoFormat(InVideoFormat));
+			switch (InTransportType)
+			{
+			case ETransportType::TT_SdiSingle:
+				// One link carries 720p at any rate, and 1080-line formats up to 30 frames per second on 3G or up to 60 on 6G.
+				return NTV2_IS_720P_VIDEO_FORMAT(InVideoFormat) || FramesPerSecond < 60.5;
+			case ETransportType::TT_SdiDual:
+				// Two HD-SDI links (SMPTE 372) carry 1080-line formats up to 30 frames per second.
+				return !NTV2_IS_720P_VIDEO_FORMAT(InVideoFormat) && FramesPerSecond < 30.5;
+			default:
+				return false;
+			}
+		}
+
+		bool Helpers::Is6GRGB444Format(NTV2VideoFormat InVideoFormat)
+		{
+			return (NTV2_IS_HD_VIDEO_FORMAT(InVideoFormat) || NTV2_IS_2K_1080_VIDEO_FORMAT(InVideoFormat)) && !NTV2_IS_720P_VIDEO_FORMAT(InVideoFormat)
+				&& !NTV2_IS_4K_VIDEO_FORMAT(InVideoFormat) && ::GetFramesPerSecond(::GetNTV2FrameRateFromVideoFormat(InVideoFormat)) > 30.5;
+		}
+
+		bool Helpers::HasRGB444RoutingWidget(CNTV2Card* InCard, NTV2Channel InChannel, bool bIsInput)
+		{
+			if (!InCard)
+			{
+				return false;
+			}
+
+			const UWord WidgetIndex = static_cast<UWord>(InChannel);
+			const NTV2WidgetType V1Widget = bIsInput ? NTV2WidgetType_DualLinkV1In : NTV2WidgetType_DualLinkV1Out;
+			const NTV2WidgetType V2Widget = bIsInput ? NTV2WidgetType_DualLinkV2In : NTV2WidgetType_DualLinkV2Out;
+			return InCard->features().CanDoWidget(V1Widget, WidgetIndex) || InCard->features().CanDoWidget(V2Widget, WidgetIndex);
+		}
+
+		bool Helpers::ValidateRGB444Configuration(CNTV2Card* InCard, ETransportType InTransportType, NTV2Channel InChannel, NTV2VideoFormat InVideoFormat, bool bIsInput, std::string& OutFailedReason)
+		{
+			const bool bQuadLink = InTransportType == ETransportType::TT_SdiQuadSQ || InTransportType == ETransportType::TT_SdiQuadTSI;
+			if (InTransportType == ETransportType::TT_SdiSingle4kTSI)
+			{
+				OutFailedReason = "UHD/4K RGB 4:4:4 on one SDI connection needs a card with 12G routing; use quad link on other cards.";
+				return false;
+			}
+			if (InTransportType != ETransportType::TT_SdiSingle && InTransportType != ETransportType::TT_SdiDual && !bQuadLink)
+			{
+				OutFailedReason = "10-bit RGB 4:4:4 requires one SDI connection, two for dual link, or four for quad link; HDMI is not supported.";
+				return false;
+			}
+
+			if (!IsRGB444VideoFormatSupported(InVideoFormat, InTransportType))
+			{
+				OutFailedReason = InTransportType == ETransportType::TT_SdiDual
+					? "10-bit RGB 4:4:4 over two SDI links supports 1080 and 2K formats up to 30 frames per second."
+					: bQuadLink
+					? "10-bit RGB 4:4:4 over four SDI links supports UHD/4K formats up to 30 frames per second."
+					: "10-bit RGB 4:4:4 on one SDI connection supports 720p, 1080 and 2K formats up to 60 frames per second (above 30 on 12G cards), and UHD/4K up to 30 frames per second on 12G cards.";
+				return false;
+			}
+
+			if (InTransportType == ETransportType::TT_SdiSingle && Is6GRGB444Format(InVideoFormat) && (!InCard || !InCard->features().CanDo12gRouting()))
+			{
+				OutFailedReason = "1080 and 2K RGB 4:4:4 above 30 frames per second needs a card with 12G routing, which carries it on one 6G SDI connection.";
+				return false;
+			}
+
+			if (InTransportType == ETransportType::TT_SdiSingle && NTV2_IS_4K_VIDEO_FORMAT(InVideoFormat) && (!InCard || !InCard->features().CanDo12gRouting()))
+			{
+				OutFailedReason = "UHD/4K RGB 4:4:4 needs a card with 12G routing, which carries it on one 12G SDI connection.";
+				return false;
+			}
+
+			if (!InCard || !InCard->features().CanDoFrameBufferFormat(NTV2_FBF_10BIT_RGB))
+			{
+				OutFailedReason = "The AJA device does not support the native NTV2 10-bit RGB frame-buffer format.";
+				return false;
+			}
+
+			if (!NTV2_IS_4K_VIDEO_FORMAT(InVideoFormat) && !NTV2_IS_720P_VIDEO_FORMAT(InVideoFormat) && ::GetFramesPerSecond(::GetNTV2FrameRateFromVideoFormat(InVideoFormat)) > 30.5 && !InCard->features().CanDoHFRRGB())
+			{
+				OutFailedReason = "The AJA device does not support 1080 or 2K RGB 4:4:4 above 30 frames per second.";
+				return false;
+			}
+
+			if (!HasRGB444RoutingWidget(InCard, InChannel, bIsInput))
+			{
+				OutFailedReason = bIsInput
+					? "The selected AJA SDI input does not have the dual-link input widget required for RGB 4:4:4."
+					: "The selected AJA SDI output does not have the dual-link output widget required for RGB 4:4:4.";
+				return false;
+			}
+
+			if (InTransportType == ETransportType::TT_SdiDual)
+			{
+				const UWord NumberOfConnectors = bIsInput ? InCard->features().GetNumVideoInputs() : InCard->features().GetNumVideoOutputs();
+				if (UWord(InChannel) + 1 >= NumberOfConnectors)
+				{
+					OutFailedReason = "RGB 4:4:4 dual link needs the selected SDI connector and the next one.";
+					return false;
+				}
+			}
+
+			if (bQuadLink)
+			{
+				const UWord NumberOfConnectors = bIsInput ? InCard->features().GetNumVideoInputs() : InCard->features().GetNumVideoOutputs();
+				if (UWord(InChannel) + 3 >= NumberOfConnectors)
+				{
+					OutFailedReason = "RGB 4:4:4 quad link needs the selected SDI connector and the next three.";
+					return false;
+				}
+				for (int32_t LinkIndex = 1; LinkIndex < 4; ++LinkIndex)
+				{
+					if (!HasRGB444RoutingWidget(InCard, NTV2Channel(int32_t(InChannel) + LinkIndex), bIsInput))
+					{
+						OutFailedReason = "RGB 4:4:4 quad link needs a dual-link widget for each of its four SDI connectors.";
+						return false;
+					}
+				}
+				const UWord FirstMux = UWord(InChannel) / 2;
+				if (InTransportType == ETransportType::TT_SdiQuadTSI
+					&& (!InCard->features().CanDoWidget(NTV2WidgetType_SMPTE425Mux, FirstMux) || !InCard->features().CanDoWidget(NTV2WidgetType_SMPTE425Mux, FirstMux + 1)))
+				{
+					OutFailedReason = "RGB 4:4:4 quad link with two-sample interleave needs the card's 425 muxes.";
+					return false;
+				}
+			}
+
+			return true;
+		}
+
+		bool Helpers::ValidateRGB444InputSignal(CNTV2Card* InCard, ETransportType InTransportType, NTV2Channel InChannel, std::string& OutFailedReason, bool* OutFullRange)
+		{
+			if (!InCard || !InCard->GetVPIDValidA(InChannel))
+			{
+				OutFailedReason = "The RGB 4:4:4 input has no valid link-A VPID; wire sampling and range cannot be verified.";
+				return false;
+			}
+
+			ULWord VPIDLinkA = 0;
+			ULWord VPIDLinkB = 0;
+			if (!InCard->ReadSDIInVPID(InChannel, VPIDLinkA, VPIDLinkB))
+			{
+				OutFailedReason = "The RGB 4:4:4 input VPID could not be read.";
+				return false;
+			}
+
+			if (!ValidateRGB444VPID(VPIDLinkA, InTransportType, OutFailedReason, OutFullRange))
+			{
+				return false;
+			}
+
+			// A 3G Level B connector carries two data streams and the routing reads both; a declared second stream must agree with the first.
+			auto IsSecondStreamConsistent = [InCard](NTV2Channel InLinkChannel, ULWord InVPIDStreamA, ULWord InVPIDStreamB)
+			{
+				const VPIDStandard Standard = CNTV2VPID(InVPIDStreamA).GetStandard();
+				const bool bDualStream = Standard == VPIDStandard_1080_DualLink_3Gb || Standard == VPIDStandard_720_3Gb || Standard == VPIDStandard_2160_QuadDualLink_3Gb;
+				return !bDualStream || !InCard->GetVPIDValidB(InLinkChannel) || DeclareSameRGB444Signal(InVPIDStreamA, InVPIDStreamB);
+			};
+			const std::string SecondStreamFailedReason = " of the RGB 4:4:4 input declares a different signal on its second data stream than on its first.";
+			if (!IsSecondStreamConsistent(InChannel, VPIDLinkA, VPIDLinkB))
+			{
+				OutFailedReason = "SDI " + std::to_string(int32_t(InChannel) + 1) + SecondStreamFailedReason;
+				return false;
+			}
+
+			// The routing reads the next connector (dual link) or the next three (quad link) too; each must carry the same signal.
+			const int32_t NumberOfConnectors = InTransportType == ETransportType::TT_SdiDual ? 2
+				: (InTransportType == ETransportType::TT_SdiQuadSQ || InTransportType == ETransportType::TT_SdiQuadTSI) ? 4 : 1;
+			ULWord LinkVPIDs[4] = { VPIDLinkA, 0, 0, 0 };
+			for (int32_t ConnectorIndex = 1; ConnectorIndex < NumberOfConnectors; ++ConnectorIndex)
+			{
+				const NTV2Channel LinkChannel = NTV2Channel(int32_t(InChannel) + ConnectorIndex);
+				ULWord OtherVPIDLinkA = 0;
+				ULWord OtherVPIDLinkB = 0;
+				std::string OtherFailedReason;
+				if (!InCard->GetVPIDValidA(LinkChannel) || !InCard->ReadSDIInVPID(LinkChannel, OtherVPIDLinkA, OtherVPIDLinkB)
+					|| !ValidateRGB444VPID(OtherVPIDLinkA, InTransportType, OtherFailedReason, nullptr))
+				{
+					OutFailedReason = "SDI " + std::to_string(int32_t(LinkChannel) + 1) + " of the RGB 4:4:4 input has no valid RGB 4:4:4 VPID; check that every link is connected.";
+					return false;
+				}
+				if (!DeclareSameRGB444Signal(VPIDLinkA, OtherVPIDLinkA))
+				{
+					OutFailedReason = "SDI " + std::to_string(int32_t(LinkChannel) + 1) + " of the RGB 4:4:4 input declares a different signal than the first link.";
+					return false;
+				}
+				if (!IsSecondStreamConsistent(LinkChannel, OtherVPIDLinkA, OtherVPIDLinkB))
+				{
+					OutFailedReason = "SDI " + std::to_string(int32_t(LinkChannel) + 1) + SecondStreamFailedReason;
+					return false;
+				}
+				LinkVPIDs[ConnectorIndex] = OtherVPIDLinkA;
+			}
+
+			if (!AreRGB444LinksInOrder(LinkVPIDs, NumberOfConnectors, InTransportType))
+			{
+				OutFailedReason = "The links of the RGB 4:4:4 input arrive out of order; connect link 1 to SDI " + std::to_string(int32_t(InChannel) + 1) + " and the other links to the next connectors in order.";
+				return false;
+			}
+
+			return true;
+		}
+
+		bool Helpers::DeclareSameRGB444Signal(ULWord InVPID, ULWord InOtherVPID)
+		{
+			const CNTV2VPID VPID(InVPID);
+			const CNTV2VPID OtherVPID(InOtherVPID);
+			return OtherVPID.GetStandard() == VPID.GetStandard() && OtherVPID.GetSampling() == VPID.GetSampling()
+				&& OtherVPID.GetBitDepth() == VPID.GetBitDepth() && OtherVPID.GetRGBRange() == VPID.GetRGBRange()
+				&& OtherVPID.GetPictureRate() == VPID.GetPictureRate() && OtherVPID.GetProgressivePicture() == VPID.GetProgressivePicture()
+				&& OtherVPID.GetProgressiveTransport() == VPID.GetProgressiveTransport();
+		}
+
+		bool Helpers::AreRGB444LinksInOrder(const ULWord* InVPIDs, int32_t InNumberOfConnectors, ETransportType InTransportType)
+		{
+			// Square division doesn't number its links, and a source that doesn't number them declares the first link everywhere.
+			if (InTransportType != ETransportType::TT_SdiDual && InTransportType != ETransportType::TT_SdiQuadTSI)
+			{
+				return true;
+			}
+			bool bNumbered = false;
+			bool bInOrder = true;
+			for (int32_t ConnectorIndex = 0; ConnectorIndex < InNumberOfConnectors; ++ConnectorIndex)
+			{
+				const VPIDChannel DeclaredLink = CNTV2VPID(InVPIDs[ConnectorIndex]).GetChannel();
+				bNumbered |= DeclaredLink != VPIDChannel_1;
+				bInOrder &= DeclaredLink == VPIDChannel(ConnectorIndex);
+			}
+			return !bNumbered || bInOrder;
+		}
+
+		bool Helpers::ValidateRGB444VPID(ULWord InVPID, ETransportType InTransportType, std::string& OutFailedReason, bool* OutFullRange)
+		{
+			const CNTV2VPID VPID(InVPID);
+			// Some devices declare RGB 4:4:4 as GBRA 4:4:4:4 even without a key; the dual-link input drops the alpha stream.
+			const VPIDSampling Sampling = VPID.GetSampling();
+			if (!VPID.IsValid() || (Sampling != VPIDSampling_GBR_444 && Sampling != VPIDSampling_GBRA_4444))
+			{
+				OutFailedReason = "The input VPID does not declare GBR 4:4:4 or GBRA 4:4:4:4 sampling; refusing an implicit YUV-to-RGB conversion.";
+				return false;
+			}
+
+			// The routing reads both data streams from one connector, or one from each of two; the other layout would arrive incomplete.
+			const VPIDStandard Standard = VPID.GetStandard();
+			if (InTransportType == ETransportType::TT_SdiQuadSQ)
+			{
+				// Each link carries one quadrant as a 1080/2K picture, 3G Level A or Level B dual-link.
+				if (Standard != VPIDStandard_1080_3Ga && Standard != VPIDStandard_1080_DualLink_3Gb)
+				{
+					OutFailedReason = "The input VPID does not declare one square-division quadrant per 3G link; use two-sample interleave for a two-sample-interleave source.";
+					return false;
+				}
+			}
+			else if (InTransportType == ETransportType::TT_SdiQuadTSI)
+			{
+				// Each link carries an interleaved quarter of the UHD/4K picture, 3G Level A or Level B dual-link.
+				if (Standard != VPIDStandard_2160_QuadLink_3Ga && Standard != VPIDStandard_2160_QuadDualLink_3Gb)
+				{
+					OutFailedReason = "The input VPID does not declare two-sample interleave over four 3G links; use square division for a square-division source.";
+					return false;
+				}
+			}
+			else if (InTransportType == ETransportType::TT_SdiDual)
+			{
+				if (Standard != VPIDStandard_1080_DualLink)
+				{
+					OutFailedReason = "The input VPID does not declare RGB 4:4:4 over two HD-SDI links (SMPTE 372); use a single-link source for a one-connector signal.";
+					return false;
+				}
+			}
+			else if (Standard != VPIDStandard_1080_3Ga && Standard != VPIDStandard_720_3Ga
+				&& Standard != VPIDStandard_1080_DualLink_3Gb && Standard != VPIDStandard_720_3Gb && Standard != VPIDStandard_2160_Single_12Gb
+				&& Standard != VPIDStandard_1080_Single_6Gb && Standard != VPIDStandard_1080_AFR_Single_6Gb)
+			{
+				OutFailedReason = "The input VPID does not declare RGB 4:4:4 on one 3G connection (Level A or Level B dual-link); use a dual-link source for a two-cable signal.";
+				return false;
+			}
+
+			const VPIDBitDepth BitDepth = VPID.GetBitDepth();
+			if (BitDepth != VPIDBitDepth_10 && BitDepth != VPIDBitDepth_10_Full)
+			{
+				OutFailedReason = "The input VPID does not declare 10-bit RGB.";
+				return false;
+			}
+
+			if (OutFullRange)
+			{
+				*OutFullRange = VPID.GetRGBRange() == NTV2_VPID_Range_Full;
+			}
+
+			return true;
+		}
+
+		ESdiRoutingMode Helpers::GetSdiRoutingMode(bool bIsFrameBufferRGB, bool bIsSignalRGB, bool bWillUseKey)
+		{
+			if (bIsSignalRGB && bIsFrameBufferRGB && !bWillUseKey)
+			{
+				return ESdiRoutingMode::RGB444DualLink;
+			}
+			return (bWillUseKey || bIsFrameBufferRGB != bIsSignalRGB) ? ESdiRoutingMode::ColorSpaceConverter : ESdiRoutingMode::Direct;
+		}
+
 		bool Helpers::GetInputVideoFormat(CNTV2Card* InCard, ETransportType InTransportType, NTV2Channel InChannel, NTV2InputSource InInputSource, NTV2VideoFormat InExpectedVideoFormat, NTV2VideoFormat& OutFoundVideoFormat, bool bSetSDIConversion, std::string& OutFailedReason, bool bEnforceExpectedFormat)
 		{
 			std::optional<NTV2VideoFormat> VideoFormat = GetInputVideoFormat(InCard, InTransportType, InChannel, InInputSource, InExpectedVideoFormat, bSetSDIConversion, OutFailedReason);
@@ -496,7 +811,7 @@ namespace AJA
 			return false;
 		}
 
-		bool Helpers::GetInputHDRMetadata(CNTV2Card* InCard, NTV2Channel InChannel, FAjaHDROptions& OutHDRMetadata)
+		bool Helpers::GetInputHDRMetadata(CNTV2Card* InCard, NTV2Channel InChannel, FAjaHDROptions& OutHDRMetadata, bool bIsRGB)
 		{
 			NTV2VPIDTransferCharacteristics EOTF = NTV2VPIDTransferCharacteristics::NTV2_VPID_TC_SDR_TV;
 			NTV2VPIDColorimetry Colorimetry = NTV2VPIDColorimetry::NTV2_VPID_Color_Rec709;
@@ -504,7 +819,7 @@ namespace AJA
 			
 			const bool bSuccess = InCard->GetVPIDTransferCharacteristics(EOTF, InChannel)
 				&& InCard->GetVPIDColorimetry(Colorimetry, InChannel)
-				&& InCard->GetVPIDLuminance(Luminance, InChannel);
+				&& (bIsRGB || InCard->GetVPIDLuminance(Luminance, InChannel));
 
 			if (!bSuccess)
 			{
@@ -513,6 +828,8 @@ namespace AJA
 			
 			OutHDRMetadata.EOTF = ConvertFromAjaHDRXferChars(EOTF);
 			OutHDRMetadata.Gamut = ConvertFromAjaHDRColorimetry(Colorimetry);
+			// FAjaHDROptions currently models YCbCr/ICtCp luminance only. RGB range is
+			// read separately, by the RGB 4:4:4 VPID check, so keep the neutral legacy value here.
 			OutHDRMetadata.Luminance = ConvertFromAjaHDRLuminance(Luminance);
 			
 			return true;
@@ -573,9 +890,49 @@ namespace AJA
 			const bool bIsRGB = ::IsRGBFormat(InPixelFormat);
 			const bool bIsSDI = Helpers::IsSdiTransport(InTransportType);
 			const int32_t NumberOfLinkChannel = Helpers::GetNumberOfLinkChannel(InTransportType);
-			const bool bUseCscRouting = bWillUseKey || bIsRGB != bIsInputColorRgb;
+			const ESdiRoutingMode RoutingMode = GetSdiRoutingMode(bIsRGB, bIsInputColorRgb, bWillUseKey);
+			const bool bUseCscRouting = RoutingMode == ESdiRoutingMode::ColorSpaceConverter;
 
 			AJA_CHECK(bIsSDI);
+
+			if (RoutingMode == ESdiRoutingMode::RGB444DualLink)
+			{
+				if (InTransportType == ETransportType::TT_SdiQuadSQ || InTransportType == ETransportType::TT_SdiQuadTSI)
+				{
+					RouteRGB444QuadLink(InCard, InTransportType, InChannel, bIsInput);
+					return;
+				}
+				AJA_CHECK(InTransportType == ETransportType::TT_SdiSingle || InTransportType == ETransportType::TT_SdiDual);
+				AJA_CHECK(HasRGB444RoutingWidget(InCard, InChannel, bIsInput));
+
+				// The dual-link widget splits 4:4:4 into two data streams: both on one connector, or the second on the next connector.
+				const bool bTwoConnectors = InTransportType == ETransportType::TT_SdiDual;
+				const NTV2Channel SecondStreamChannel = bTwoConnectors ? NTV2Channel(int32_t(InChannel) + 1) : InChannel;
+				const bool bSecondStreamIsDS2 = !bTwoConnectors;
+				// 12G frame stores interleave UHD/4K internally; the dual-link widget needs their TSI mode to see the whole picture.
+				if (InTransportType == ETransportType::TT_SdiSingle && NTV2_IS_4K_VIDEO_FORMAT(InVideoFormat))
+				{
+					AJA_CHECK(InCard->SetTsiFrameEnable(true, InChannel));
+				}
+				if (bIsInput)
+				{
+					AJA_CHECK(InCard->Connect(::GetDLInInputXptFromChannel(InChannel, false), ::GetSDIInputOutputXptFromChannel(InChannel, false)));
+					AJA_CHECK(InCard->Connect(::GetDLInInputXptFromChannel(InChannel, true), ::GetSDIInputOutputXptFromChannel(SecondStreamChannel, bSecondStreamIsDS2)));
+					AJA_CHECK(InCard->Connect(::GetFrameBufferInputXptFromChannel(InChannel), ::GetDLInOutputXptFromChannel(InChannel)));
+				}
+				else
+				{
+					for (int32_t ChannelIndex = 0; ChannelIndex < NumberOfLinkChannel; ++ChannelIndex)
+					{
+						InCard->SetSDIOut6GEnable(NTV2Channel(int32_t(InChannel) + ChannelIndex), false);
+						InCard->SetSDIOut12GEnable(NTV2Channel(int32_t(InChannel) + ChannelIndex), false);
+					}
+					AJA_CHECK(InCard->Connect(::GetDLOutInputXptFromChannel(InChannel), ::GetFrameBufferOutputXptFromChannel(InChannel, true)));
+					AJA_CHECK(InCard->Connect(::GetSDIOutputInputXpt(InChannel, false), ::GetDLOutOutputXptFromChannel(InChannel, false)));
+					AJA_CHECK(InCard->Connect(::GetSDIOutputInputXpt(SecondStreamChannel, bSecondStreamIsDS2), ::GetDLOutOutputXptFromChannel(InChannel, true)));
+				}
+				return;
+			}
 	
 			if (bIsInput)
 			{
@@ -772,6 +1129,138 @@ namespace AJA
 				else
 				{
 					UE_LOGF(LogAjaCore, Warning,  "RouteSignal: This output routing is not supported. %s.\n", Helpers::TransportTypeToString(InTransportType));
+				}
+			}
+		}
+
+		void Helpers::RouteRGB444QuadLink(CNTV2Card* InCard, ETransportType InTransportType, NTV2Channel InChannel, bool bIsInput)
+		{
+			const bool bTsi = InTransportType == ETransportType::TT_SdiQuadTSI;
+			for (int32_t LinkIndex = 0; LinkIndex < 4; ++LinkIndex)
+			{
+				const NTV2Channel LinkChannel = NTV2Channel(int32_t(InChannel) + LinkIndex);
+				AJA_CHECK(HasRGB444RoutingWidget(InCard, LinkChannel, bIsInput));
+
+				// Square division: one frame store per quadrant. TSI: the channel's first two frame stores, each split in two by a 425 mux.
+				const NTV2Channel TsiFrameStore = NTV2Channel(int32_t(InChannel) + LinkIndex / 2);
+				const bool bTsiSecondHalf = LinkIndex % 2 == 1;
+				if (bIsInput)
+				{
+					AJA_CHECK(InCard->Connect(::GetDLInInputXptFromChannel(LinkChannel, false), ::GetSDIInputOutputXptFromChannel(LinkChannel, false)));
+					AJA_CHECK(InCard->Connect(::GetDLInInputXptFromChannel(LinkChannel, true), ::GetSDIInputOutputXptFromChannel(LinkChannel, true)));
+					if (bTsi)
+					{
+						AJA_CHECK(InCard->Connect(Get425MuxInput(LinkChannel), ::GetDLInOutputXptFromChannel(LinkChannel)));
+						AJA_CHECK(InCard->Connect(::GetFrameBufferInputXptFromChannel(TsiFrameStore, bTsiSecondHalf), Get425MuxOutput(LinkChannel, true)));
+					}
+					else
+					{
+						AJA_CHECK(InCard->Connect(::GetFrameBufferInputXptFromChannel(LinkChannel), ::GetDLInOutputXptFromChannel(LinkChannel)));
+					}
+				}
+				else
+				{
+					InCard->SetSDIOut6GEnable(LinkChannel, false);
+					InCard->SetSDIOut12GEnable(LinkChannel, false);
+					if (bTsi)
+					{
+						AJA_CHECK(InCard->Connect(Get425MuxInput(LinkChannel), ::GetFrameBufferOutputXptFromChannel(TsiFrameStore, true, bTsiSecondHalf)));
+						AJA_CHECK(InCard->Connect(::GetDLOutInputXptFromChannel(LinkChannel), Get425MuxOutput(LinkChannel, true)));
+					}
+					else
+					{
+						AJA_CHECK(InCard->Connect(::GetDLOutInputXptFromChannel(LinkChannel), ::GetFrameBufferOutputXptFromChannel(LinkChannel, true)));
+					}
+					AJA_CHECK(InCard->Connect(::GetSDIOutputInputXpt(LinkChannel, false), ::GetDLOutOutputXptFromChannel(LinkChannel, false)));
+					AJA_CHECK(InCard->Connect(::GetSDIOutputInputXpt(LinkChannel, true), ::GetDLOutOutputXptFromChannel(LinkChannel, true)));
+				}
+			}
+		}
+
+		namespace RGB444Private
+		{
+			/** Turning the conversion off on a device that doesn't have it is a success; the SDK refuses any call there. */
+			bool SetRGBLevelAConversion(CNTV2Card* InCard, NTV2Channel InChannel, bool bEnable)
+			{
+				return (!bEnable && !InCard->features().CanDoRGBLevelAConversion()) || InCard->SetSDIOutRGBLevelAConversion(InChannel, bEnable);
+			}
+		}
+
+		bool Helpers::SetRGB444OutputLevel(CNTV2Card* InCard, ETransportType InTransportType, NTV2Channel InChannel, NTV2VideoFormat InVideoFormat, bool bLevelB)
+		{
+			if (InTransportType == ETransportType::TT_SdiDual)
+			{
+				// Each connector carries one of the dual-link widget's two streams as HD-SDI.
+				bool bSuccess = true;
+				for (int32_t ChannelIndex = 0; ChannelIndex < 2; ++ChannelIndex)
+				{
+					const NTV2Channel LinkChannel = NTV2Channel(int32_t(InChannel) + ChannelIndex);
+					bSuccess = RGB444Private::SetRGBLevelAConversion(InCard, LinkChannel, false)
+						&& InCard->SetSDIOut3GEnable(LinkChannel, false)
+						&& InCard->SetSDIOut3GbEnable(LinkChannel, false)
+						&& bSuccess;
+				}
+				return bSuccess;
+			}
+
+			if (InTransportType == ETransportType::TT_SdiQuadSQ || InTransportType == ETransportType::TT_SdiQuadTSI)
+			{
+				// Each link carries both data streams of one dual-link widget, as 3G Level A through the RGB Level A conversion or as
+				// Level B dual-link (AJA's 4K player).
+				if (!bLevelB && !InCard->features().CanDoRGBLevelAConversion())
+				{
+					return false;
+				}
+				bool bSuccess = true;
+				for (int32_t ChannelIndex = 0; ChannelIndex < 4; ++ChannelIndex)
+				{
+					const NTV2Channel LinkChannel = NTV2Channel(int32_t(InChannel) + ChannelIndex);
+					bSuccess = RGB444Private::SetRGBLevelAConversion(InCard, LinkChannel, !bLevelB)
+						&& InCard->SetSDIOut3GEnable(LinkChannel, true)
+						&& InCard->SetSDIOut3GbEnable(LinkChannel, bLevelB)
+						&& bSuccess;
+				}
+				return bSuccess;
+			}
+
+			if (Is6GRGB444Format(InVideoFormat))
+			{
+				// Both data streams on one 6G link, without the Level A conversion (with it the receiver gets no usable picture).
+				return RGB444Private::SetRGBLevelAConversion(InCard, InChannel, false)
+					&& InCard->SetSDIOut3GEnable(InChannel, false)
+					&& InCard->SetSDIOut3GbEnable(InChannel, false)
+					&& InCard->SetSDIOut6GEnable(InChannel, true);
+			}
+
+			if (NTV2_IS_4K_VIDEO_FORMAT(InVideoFormat))
+			{
+				// AJA's 12G RGB output keeps the Level A conversion on; the driver picks the 12G rate from the routing.
+				return InCard->features().CanDoRGBLevelAConversion()
+					&& InCard->SetSDIOutRGBLevelAConversion(InChannel, true)
+					&& InCard->SetSDIOut12GEnable(InChannel, true);
+			}
+
+			if (!bLevelB && !InCard->features().CanDoRGBLevelAConversion())
+			{
+				return false;
+			}
+			return InCard->SetSDIOut3GEnable(InChannel, true)
+				&& InCard->SetSDIOut3GbEnable(InChannel, bLevelB)
+				&& RGB444Private::SetRGBLevelAConversion(InCard, InChannel, !bLevelB);
+		}
+
+		void Helpers::ResetRGB444OutputLevel(CNTV2Card* InCard, ETransportType InTransportType, NTV2Channel InChannel, NTV2VideoFormat InVideoFormat)
+		{
+			// The SDI rate (6G/12G) is left to the routing, which sets it for every format; a channel routed at registration keeps it.
+			const int32_t NumberOfLinks = GetNumberOfLinkChannel(InTransportType);
+			for (int32_t ChannelIndex = 0; ChannelIndex < NumberOfLinks; ++ChannelIndex)
+			{
+				const NTV2Channel LinkChannel = NTV2Channel(int32_t(InChannel) + ChannelIndex);
+				InCard->SetSDIOutRGBLevelAConversion(LinkChannel, false);
+				InCard->SetVPIDRGBRange(NTV2_VPID_Range_Narrow, LinkChannel);
+				if (!NTV2_VIDEO_FORMAT_IS_B(InVideoFormat))
+				{
+					InCard->SetSDIOut3GbEnable(LinkChannel, false);
 				}
 			}
 		}
@@ -1242,6 +1731,33 @@ namespace AJA
 			//case NTV2VideoFormat::NTV2_FORMAT_1080psf_2K_3000: return NTV2VideoFormat::NTV2_FORMAT_1080p_2K_6000_B;
 			}
 			return NTV2VideoFormat::NTV2_FORMAT_UNKNOWN;
+		}
+
+		bool Helpers::ConvertDetectedFormatForTransport(ETransportType InTransportType, bool bIsRGB444Signal, NTV2VideoFormat& InOutFormat)
+		{
+			if (InTransportType == ETransportType::TT_SdiDual && !bIsRGB444Signal)
+			{
+				// The channel needs the 1080p Level B format of the whole SMPTE 372 signal; a 1080psf link format is converted to it.
+				if (!NTV2_IS_372_DUALLINK_FORMAT(InOutFormat))
+				{
+					const NTV2VideoFormat DualLinkFormat = Get372Format(InOutFormat);
+					if (DualLinkFormat == NTV2_FORMAT_UNKNOWN)
+					{
+						return false;
+					}
+					InOutFormat = DualLinkFormat;
+				}
+				return true;
+			}
+
+			// Auto-detect may see a Level B signal, but the channel is configured for Level A.
+			InOutFormat = GetLevelA(InOutFormat);
+			// Each quad link is detected as a 1080/2K format; the channel needs the UHD/4K format of the whole picture.
+			if ((InTransportType == ETransportType::TT_SdiQuadSQ || InTransportType == ETransportType::TT_SdiQuadTSI) && !NTV2_IS_QUAD_FRAME_FORMAT(InOutFormat))
+			{
+				InOutFormat = ::GetQuadSizedVideoFormat(InOutFormat);
+			}
+			return true;
 		}
 
 		NTV2VideoFormat Helpers::GetLevelA(NTV2VideoFormat InFormat)

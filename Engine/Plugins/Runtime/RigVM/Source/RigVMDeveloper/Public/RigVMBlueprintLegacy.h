@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -110,8 +111,13 @@ public:
 	virtual const FRigVMVariant& GetAssetVariant() const override { return AssetVariant; }
 	virtual FRigVMCompileSettings& GetVMCompileSettings() override { return VMCompileSettings; }
 	virtual FRigVMRuntimeSettings& GetVMRuntimeSettings() override { return VMRuntimeSettings; }
+	virtual FName GetVMRuntimeSettingsPropertyName() const override { return GET_MEMBER_NAME_CHECKED(URigVMBlueprint, VMRuntimeSettings); }
 	virtual bool IsRegeneratingOnLoad() const override { return bIsRegeneratingOnLoad;}
+
+	/** Returns the asset variables. */
+	UFUNCTION(BlueprintCallable, Category = "VM")
 	UE_API virtual TArray<FRigVMGraphVariableDescription> GetAssetVariables() const override;
+
 	virtual TArray<struct FEditedDocumentInfo>& GetLastEditedDocuments() override { return LastEditedDocuments;}
 	UE_API virtual const TArray<FString>& GetRequiredPlugins(bool bRefresh = true) const override;
 	virtual FRigVMEdGraphDisplaySettings& GetRigGraphDisplaySettings() override { return RigGraphDisplaySettings; }
@@ -263,6 +269,7 @@ public:
 	virtual FRigVMGraphModifiedEvent& OnModified() override { return IRigVMEditorAssetInterface::OnModified(); }
 	virtual bool IsFunctionPublic(const FName& InFunctionName) const override { return IRigVMEditorAssetInterface::IsFunctionPublic(InFunctionName); }
 	virtual void MarkFunctionPublic(const FName& InFunctionName, bool bIsPublic = true) override { return IRigVMEditorAssetInterface::MarkFunctionPublic(InFunctionName, bIsPublic); }
+	UFUNCTION(BlueprintCallable, Category = "RigVM Blueprint")
 	virtual void RenameGraph(const FString& InNodePath, const FName& InNewName) override { return IRigVMEditorAssetInterface::RenameGraph(InNodePath, InNewName); }
 	//  --- IRigVMClientHost interface End---
 	
@@ -510,6 +517,7 @@ protected:
 	UE_API virtual bool SetVariableCategory(const FName& InName, const FString& InCategory) override;
 	UE_API virtual FString GetVariableCategory(const FName& InName) override;
 	UE_API virtual FString GetVariableMetadataValue(const FName& InName, const FName& InKey) override;
+	UE_API virtual bool SetVariableMetadataValue(const FName& InName, const FName& InKey, const FString& InValue) override;
 	UE_API virtual bool SetVariableExposeOnSpawn(const FName& InName, const bool bInExposeOnSpawn) override;
 	UE_API virtual bool SetVariableExposeToCinematics(const FName& InName, const bool bInExposeToCinematics) override;
 	UE_API virtual bool SetVariablePrivate(const FName& InName, const bool bInPrivate) override;

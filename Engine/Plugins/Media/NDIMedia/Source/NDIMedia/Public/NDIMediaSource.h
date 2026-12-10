@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -21,7 +22,11 @@ public:
 	/** Default constructor. */
 	NDIMEDIA_API UNDIMediaSource();
 
-	/** The device, port and video settings that correspond to the input. */
+	/**
+	 * The device, port and video settings that correspond to the input.
+	 * The device name is the NDI source name, "MACHINE (Stream)". "localhost (Stream)" names that stream on this machine, and so
+	 * does "Stream" alone unless it ends in a parenthesized part like "MACHINE (Stream)" does.
+	 */
 	UPROPERTY(EditAnywhere, Category="NDI", meta=(DisplayName="Configuration"))
 	FMediaIOConfiguration MediaConfiguration;
 

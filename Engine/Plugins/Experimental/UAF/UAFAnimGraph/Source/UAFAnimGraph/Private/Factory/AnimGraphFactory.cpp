@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Factory/AnimGraphFactory.h"
 
@@ -159,13 +160,15 @@ void FAnimGraphFactory::RegisterAsset(const TSubScriptStructOf<FUAFGraphFactoryA
 
 void FAnimGraphFactory::Init()
 {
-	Private::GAnimGraphFactoryPreExitHandle = FCoreDelegates::OnEnginePreExit.AddStatic(&FAnimGraphFactory::OnPreExit);
+	Private::GAnimGraphFactoryPreExitHandle = FCoreDelegates::OnPreExit.AddStatic(&FAnimGraphFactory::OnPreExit);
 }
 
 void FAnimGraphFactory::Destroy()
 {
-	FCoreDelegates::OnEnginePreExit.Remove(Private::GAnimGraphFactoryPreExitHandle);
+	FCoreDelegates::OnPreExit.Remove(Private::GAnimGraphFactoryPreExitHandle);
 	Private::GAnimGraphFactoryPreExitHandle.Reset();
+
+	OnPreExit();
 }
 
 void FAnimGraphFactory::OnPreExit()

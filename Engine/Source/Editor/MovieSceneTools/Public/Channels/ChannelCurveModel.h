@@ -1,9 +1,11 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
 #include "Channels/MovieSceneBoolChannel.h"
 #include "Channels/MovieSceneChannelHandle.h"
+#include "Channels/MovieSceneChannelProxy.h"
 #include "Channels/MovieSceneDoubleChannel.h"
 #include "Channels/MovieSceneFloatChannel.h"
 #include "Channels/MovieSceneIntegerChannel.h"
@@ -13,13 +15,13 @@
 #include "CurveEditorTypes.h"
 #include "CurveModel.h"
 #include "Curves/KeyHandle.h"
-#include "Delegates/IDelegateInstance.h"
 #include "IBufferedCurveModel.h"
 #include "Misc/NotNull.h"
 #include "Misc/OptionalFwd.h"
 #include "MovieSceneSection.h"
 #include "Templates/SharedPointer.h"
 #include "Templates/Tuple.h"
+#include "UObject/NameTypes.h"
 #include "UObject/UnrealType.h"
 #include "UObject/WeakObjectPtr.h"
 #include "UObject/WeakObjectPtrTemplates.h"
@@ -43,8 +45,6 @@ public:
 	FChannelCurveModel(TMovieSceneChannelHandle<ChannelType> InChannel, UMovieSceneSection* InOwningSection, TWeakPtr<ISequencer> InWeakSequencer);
 	FChannelCurveModel(TMovieSceneChannelHandle<ChannelType> InChannel, UMovieSceneSection* InOwningSection, UObject* InOwningObject, TWeakPtr<ISequencer> InWeakSequencer);
 
-	~FChannelCurveModel();
-
 	virtual const void* GetCurve() const override;
 
 	virtual void Modify() override;
@@ -64,7 +64,10 @@ public:
 	virtual int32 GetNumKeys() const override;
 	virtual void GetNeighboringKeys(const FKeyHandle InKeyHandle, TOptional<FKeyHandle>& OutPreviousKeyHandle, TOptional<FKeyHandle>& OutNextKeyHandle) const override;
 	virtual bool Evaluate(double ProspectiveTime, double& OutValue) const override;
-	
+	virtual bool ShouldSnapKeyInput(FKeyHandle InKeyHandle) const override;
+	virtual bool DrivesOtherKeysOnMove() const override;
+	virtual bool IsKeyDrivenByCoMovingKey(FKeyHandle InHandle, const FCurveModel& InDriver, TArrayView<const FKeyHandle> InDriverMovingHandles) const override;
+
 	virtual void AddKeys(TArrayView<const FKeyPosition> InKeyPositions, TArrayView<const FKeyAttributes> InAttributes, TArrayView<TOptional<FKeyHandle>>* OutKeyHandles) override;
 	virtual void RemoveKeys(TArrayView<const FKeyHandle> InKeys, double InCurrentTime) override;
 
@@ -124,18 +127,46 @@ protected:
 
 public:
 
-	const TMovieSceneChannelHandle<ChannelType>& GetChannelHandle() const  { return ChannelHandle; } 
+	/**
+	 * Access this curve's channel handle, re-resolving it against the owning section if the channel proxy it was
+	 * created with has since been reallocated. Always prefer this over the ChannelHandle member.
+	 *
+	 * @return a handle to the channel, which is invalid if the channel no longer exists on the section
+	 */
+	const TMovieSceneChannelHandle<ChannelType>& GetChannelHandle() const
+	{
+		if (ChannelHandle.GetChannelProxy())
+		{
+			return ChannelHandle;
+		}
 
-private:
+		if (const UMovieSceneSection* Section = WeakSection.Get())
+		{
+			FMovieSceneChannelProxy& ChannelProxy = Section->GetChannelProxy();
 
-	void FixupCurve();
+			TMovieSceneChannelHandle<ChannelType> NewChannelHandle = ChannelProxy.GetChannelByName<ChannelType>(ChannelName);
+			if (!NewChannelHandle.Get() && ChannelProxy.GetChannel<ChannelType>(ChannelIndex))
+			{
+				NewChannelHandle = ChannelProxy.MakeHandle<ChannelType>(ChannelIndex);
+			}
+
+			if (NewChannelHandle.Get())
+			{
+				ChannelIndex = NewChannelHandle.GetChannelIndex();
+				ChannelHandle = NewChannelHandle;
+			}
+		}
+
+		return ChannelHandle;
+	}
 
 protected:
 
-	TMovieSceneChannelHandle<ChannelType> ChannelHandle;
+	mutable TMovieSceneChannelHandle<ChannelType> ChannelHandle;
+	FName ChannelName;
+	mutable int32 ChannelIndex = INDEX_NONE;
 	TWeakObjectPtr<UMovieSceneSection> WeakSection;
 	TWeakObjectPtr<> WeakOwningObject;
 	TWeakPtr<ISequencer> WeakSequencer;
-	FDelegateHandle OnDestroyHandle;
 	FGuid LastSignature;
 };

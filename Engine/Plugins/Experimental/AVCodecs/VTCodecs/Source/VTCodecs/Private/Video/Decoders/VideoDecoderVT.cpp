@@ -1,7 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Video/Decoders/VideoDecoderVT.h"
 #include "Video/Resources/Metal/VideoResourceMetal.h"
+#include "Video/VideoResource.h"
 
 #include "Video/Util/NaluRewriter.h"
 
@@ -251,9 +253,35 @@ FAVResult FVideoDecoderVT::ReceiveFrame(TResolvableVideoResource<FVideoResourceM
 			Frames.Pop();
 
 			size_t Width = CVPixelBufferGetWidth(Frame->ImageBuffer);
-			size_t Height = CVPixelBufferGetHeight(Frame->ImageBuffer);		
+			size_t Height = CVPixelBufferGetHeight(Frame->ImageBuffer);
 
-			if (!InOutResource.Resolve(this->GetDevice(), FVideoDescriptor(EVideoFormat::BGRA, Width, Height)))
+			// VideoToolbox attaches the source bitstream's YCbCr matrix to the decoded CVImageBuffer.
+			// Surface it on the descriptor for consistency with the other backends, even though VT
+			// has already done the YUV->BGRA conversion internally and the matrix is therefore
+			// informational rather than acted-on by downstream TransformResource calls today.
+			EVideoColorMatrix ColorMatrix = EVideoColorMatrix::Unknown;
+			if (CFTypeRef MatrixAttachment = CVBufferCopyAttachment(Frame->ImageBuffer, kCVImageBufferYCbCrMatrixKey, nullptr))
+			{
+				if (CFGetTypeID(MatrixAttachment) == CFStringGetTypeID())
+				{
+					CFStringRef MatrixStr = static_cast<CFStringRef>(MatrixAttachment);
+					if (CFEqual(MatrixStr, kCVImageBufferYCbCrMatrix_ITU_R_709_2))
+					{
+						ColorMatrix = EVideoColorMatrix::BT709;
+					}
+					else if (CFEqual(MatrixStr, kCVImageBufferYCbCrMatrix_ITU_R_601_4))
+					{
+						ColorMatrix = EVideoColorMatrix::BT601;
+					}
+					else if (CFEqual(MatrixStr, kCVImageBufferYCbCrMatrix_ITU_R_2020))
+					{
+						ColorMatrix = EVideoColorMatrix::BT2020;
+					}
+				}
+				CFRelease(MatrixAttachment);
+			}
+
+			if (!InOutResource.Resolve(this->GetDevice(), FVideoDescriptor(EVideoFormat::BGRA, Width, Height, ColorMatrix)))
 			{
 				return FAVResult(EAVResult::ErrorResolving, TEXT("Failed to resolve frame resource"), TEXT("VT"));
 			}

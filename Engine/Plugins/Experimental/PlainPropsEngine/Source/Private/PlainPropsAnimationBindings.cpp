@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "PlainPropsEngineBindings.h"
 #include "PlainPropsUObjectRuntime.h"
@@ -12,6 +13,7 @@
 #include "Animation/AttributeCurve.h"
 #include "Animation/AttributeTypes.h"
 #include "Misc/CoreMiscDefines.h"
+#include "StructUtils/InstancedStruct.h"
 
 // Temp hacks for non-intrusive prototype
 PP_DEFINE_PRIVATE_MEMBER_NAMESPACE_BEGIN(FAnimationAttributeIdentifier_Private)
@@ -23,7 +25,7 @@ PP_DEFINE_PRIVATE_MEMBER_PTR(FAnimationAttributeIdentifier, ScriptStructPath,		F
 PP_DEFINE_PRIVATE_MEMBER_NAMESPACE_END()
 
 PP_DEFINE_PRIVATE_MEMBER_NAMESPACE_BEGIN(FAttributeCurve_Private)
-PP_DEFINE_PRIVATE_MEMBER_PTR(FAttributeKey,				Value,						FWrappedAttribute);
+PP_DEFINE_PRIVATE_MEMBER_PTR(FAttributeKey,				Value,						FInstancedStruct);
 PP_DEFINE_PRIVATE_MEMBER_PTR(FAttributeCurve,			Keys,						TArray<FAttributeKey>);	
 PP_DEFINE_PRIVATE_MEMBER_PTR(FAttributeCurve,			ScriptStructPath,			FSoftObjectPath);
 PP_DEFINE_PRIVATE_MEMBER_PTR(FAttributeCurve,			ScriptStruct,				TObjectPtr<UScriptStruct>);
@@ -117,7 +119,7 @@ struct FAttributeCurveBinding : ICustomBinding
 		FStructRangeSaver Out(Ctx.Scratch, Keys.Num());
 		for (const FAttributeKey& Key : Keys)
 		{
-			Out.AddItem(SaveStruct((Key.*_Value).GetPtr<void>(), Id, Ctx));
+			Out.AddItem(SaveStruct((Key.*_Value).GetMemory(), Id, Ctx));
 		}
 		return Out.Finalize(MakeStructRangeSchema(DefaultRangeMax, Id));
 	}
@@ -151,8 +153,8 @@ struct FAttributeCurveBinding : ICustomBinding
 		for (FStructLoadView SrcIt : Src)
 		{
 			FAttributeKey& Item = *DstIt++;
-			(Item.*_Value).Allocate(ScriptStruct);
-			LoadStruct((Item.*_Value).GetPtr<void>(), SrcIt);
+			(Item.*_Value).InitializeAs(ScriptStruct);
+			LoadStruct((Item.*_Value).GetMutableMemory(), SrcIt);
 		}
 	}
 
@@ -202,7 +204,7 @@ struct FAttributeCurveBinding : ICustomBinding
 				return true;
 			}
 			// compare the non-reflected dynamic struct properties
-			if (!ScriptStruct->CompareScriptStruct((KeysA[I].*_Value).GetPtr<void>(), (KeysB[I].*_Value).GetPtr<void>(), PPF_None))
+			if (!ScriptStruct->CompareScriptStruct((KeysA[I].*_Value).GetMemory(), (KeysB[I].*_Value).GetMemory(), PPF_None))
 			{
 				return true;
 			}

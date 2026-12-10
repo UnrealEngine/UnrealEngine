@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "MaterialEditorHelpers.h"
 #include "MaterialEditor.h"
@@ -16,6 +17,16 @@
 #include "ScopedTransaction.h"
 
 #define LOCTEXT_NAMESPACE "MaterialEditor"
+
+namespace UE::MaterialEditor::Private
+{
+	template<typename ExpressionType>
+	bool IsGraphNodeOfExpression(const UEdGraphNode* Node)
+	{
+		const UMaterialGraphNode* MaterialNode = Cast<UMaterialGraphNode>(Node);
+		return MaterialNode && MaterialNode->MaterialExpression && MaterialNode->MaterialExpression->IsA<ExpressionType>();
+	}
+}
 
 void FMaterialEditorHelpers::CollapseToFunction(FMaterialEditor& MaterialEditor)
 {
@@ -479,14 +490,21 @@ void FMaterialEditorHelpers::ExpandNode(FMaterialEditor& MaterialEditor, FMateri
 		const FString Clipboard = FunctionMaterialEditor.CopyNodesToBuffer(NodesToCopy);
 		const FVector2D PasteLocation(FunctionCallNode->NodePosX, FunctionCallNode->NodePosY);
 
-		// Compute the offset in a similar way PasteNodesHereFromBuffer does it, if we need to add new node for input previews
+		// Compute the offset in a similar way PasteNodesHereFromBuffer does it, if we need to add new node for input previews.
+		// A pass-through function copies no nodes, so fall back to the whole function graph to keep the offset finite.
+		const TSet<UEdGraphNode*> PositionNodes = NodesToCopy.Num() > 0
+			? NodesToCopy
+			: TSet<UEdGraphNode*>(FunctionMaterialEditor.OriginalMaterial->MaterialGraph->Nodes);
 		FVector2D AveragePosition = FVector2D::ZeroVector;
-		for (UEdGraphNode* Node : NodesToCopy)
+		for (UEdGraphNode* Node : PositionNodes)
 		{
 			AveragePosition.X += Node->NodePosX;
 			AveragePosition.Y += Node->NodePosY;
 		}
-		AveragePosition /= NodesToCopy.Num();
+		if (PositionNodes.Num() > 0)
+		{
+			AveragePosition /= PositionNodes.Num();
+		}
 		PastePositionOffset = PasteLocation - AveragePosition;
 		
 		TMap<FGuid, FGuid> OldToNewGuids;
@@ -516,6 +534,9 @@ void FMaterialEditorHelpers::ExpandNode(FMaterialEditor& MaterialEditor, FMateri
 	{
 		return;
 	}
+
+	// The caller-side pin that feeds each function input, for outputs wired straight to an input
+	TMap<const UEdGraphNode*, UEdGraphPin*> FunctionInputNodeToSourcePin;
 
 	// Fixup inputs, making sure to handle preview values correctly
 	for (int32 InputIndex = 0; InputIndex < FunctionCallInputPins.Num(); InputIndex++)
@@ -621,6 +642,7 @@ void FMaterialEditorHelpers::ExpandNode(FMaterialEditor& MaterialEditor, FMateri
 			// Can happen if the preview value is not supported
 			continue;
 		}
+		FunctionInputNodeToSourcePin.Add(FunctionInputNode, PinLinkedToInput);
 
 		TArray<UEdGraphPin*> OutputPins;
 		for (int32 PinIndex = 0; PinIndex < FunctionInputNode->Pins.Num(); PinIndex++)
@@ -638,6 +660,12 @@ void FMaterialEditorHelpers::ExpandNode(FMaterialEditor& MaterialEditor, FMateri
 
 		for (UEdGraphPin* LinkedToInMaterialFunction : OutputPins[0]->LinkedTo)
 		{
+			// Function outputs aren't pasted; an input wired straight to an output is linked up in the outputs fixup
+			if (UE::MaterialEditor::Private::IsGraphNodeOfExpression<UMaterialExpressionFunctionOutput>(LinkedToInMaterialFunction->GetOwningNode()))
+			{
+				continue;
+			}
+
 			UEdGraphPin* LinkedToInPastedNodes = FindNewPin(LinkedToInMaterialFunction, OldGuidToNewNode);
 			if (ensure(LinkedToInPastedNodes))
 			{
@@ -679,10 +707,25 @@ void FMaterialEditorHelpers::ExpandNode(FMaterialEditor& MaterialEditor, FMateri
 		}
 		ensure(InputPins[0]->LinkedTo.Num() == 1);
 
-		UEdGraphPin* LinkedToInPastedNodes = FindNewPin(InputPins[0]->LinkedTo[0], OldGuidToNewNode);
-		if (!ensure(LinkedToInPastedNodes))
+		UEdGraphPin* SourcePinInMaterialFunction = InputPins[0]->LinkedTo[0];
+		UEdGraphPin* LinkedToInPastedNodes = nullptr;
+		if (UE::MaterialEditor::Private::IsGraphNodeOfExpression<UMaterialExpressionFunctionInput>(SourcePinInMaterialFunction->GetOwningNode()))
 		{
-			continue;
+			// Pass-through: the input node isn't pasted, so use whatever feeds that input in the caller.
+			// Missing when the input had no value to carry over (e.g. an unsupported preview type).
+			LinkedToInPastedNodes = FunctionInputNodeToSourcePin.FindRef(SourcePinInMaterialFunction->GetOwningNode());
+			if (!LinkedToInPastedNodes)
+			{
+				continue;
+			}
+		}
+		else
+		{
+			LinkedToInPastedNodes = FindNewPin(SourcePinInMaterialFunction, OldGuidToNewNode);
+			if (!ensure(LinkedToInPastedNodes))
+			{
+				continue;
+			}
 		}
 		
 		for (UEdGraphPin* PinLinkedToOutput : FunctionCallOutputPin->LinkedTo)

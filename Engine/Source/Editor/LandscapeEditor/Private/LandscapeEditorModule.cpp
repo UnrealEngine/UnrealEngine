@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "LandscapeEditorModule.h"
 
@@ -18,6 +19,7 @@
 #include "LandscapeProxy.h"
 #include "LandscapeEdMode.h"
 #include "Landscape.h"
+#include "LandscapeHeightfieldCollisionComponent.h"
 #include "LandscapeUtils.h"
 #include "LandscapeEditorCommands.h"
 #include "Classes/ActorFactoryLandscape.h"
@@ -27,6 +29,7 @@
 #include "LandscapeEditTypes.h"
 #include "LandscapeImageFileCache.h"
 #include "LandscapeSettings.h"
+#include "ScopedTransaction.h"
 #include "SLandscapeLayerListDialog.h"
 
 #include "Framework/MultiBox/MultiBoxBuilder.h"
@@ -40,6 +43,7 @@
 #include "LandscapeEditLayerCustomization.h"
 #include "LandscapeSplineDetails.h"
 #include "LandscapeGrassTypeDetails.h"
+#include "MaterialExpressionLandscapeLayerBlendDetails.h"
 #include "LandscapeProxyUIDetails.h"
 #include "LandscapeModule.h"
 
@@ -109,6 +113,8 @@ public:
 
 		PropertyModule.RegisterCustomClassLayout("LandscapeProxy", FOnGetDetailCustomizationInstance::CreateStatic(&FLandscapeProxyUIDetails::MakeInstance));
 		PropertyModule.RegisterCustomClassLayout("LandscapeGrassType", FOnGetDetailCustomizationInstance::CreateStatic(&FLandscapeGrassTypeDetails::MakeInstance));
+
+		PropertyModule.RegisterCustomClassLayout("MaterialExpressionLandscapeLayerBlend", FOnGetDetailCustomizationInstance::CreateStatic(&FMaterialExpressionLandscapeLayerBlendDetails::MakeInstance));
 
 		// register edit layer customizations (Ex. custom Context Menu)
 		RegisterCustomEditLayerClassLayout("LandscapeEditLayerBase", FOnGetLandscapeEditLayerCustomizationInstance::CreateStatic(&FLandscapeEditLayerContextMenuCustomization_Base::MakeInstance));
@@ -209,6 +215,8 @@ public:
 
 		PropertyModule.UnregisterCustomClassLayout("LandscapeProxy");
 		PropertyModule.UnregisterCustomClassLayout("LandscapeGrassType");
+
+		PropertyModule.UnregisterCustomClassLayout("MaterialExpressionLandscapeLayerBlend");
 
 		// unregister edit layer customizations (Ex. custom Context Menu)
 		UnregisterCustomEditLayerClassLayout("LandscapeEditLayerBase");
@@ -417,6 +425,7 @@ public:
 	virtual int32 GetOrCreateEditLayer(FName InEditLayerName, ALandscape* InTargetLandscape, const TSubclassOf<ULandscapeEditLayerBase>& InEditLayerClass) override;
 	virtual void RefreshDetailPanel() override;
 	virtual void RegenerateLayerThumbnails() override;
+	virtual void SnapFoliageInstances() override;
 
 private:
 	TSharedRef<FPropertySection> RegisterPropertySection(FPropertyEditorModule& PropertyModule, FName ClassName, FName SectionName, FText DisplayName);
@@ -712,6 +721,18 @@ void FLandscapeEditorModule::RegenerateLayerThumbnails()
 	if (FEdModeLandscape* LandscapeMode = (FEdModeLandscape*)GLevelEditorModeTools().GetActiveMode(FBuiltinEditorModes::EM_Landscape))
 	{
 		LandscapeMode->RegenerateLayerThumbnails();
+	}
+}
+
+void FLandscapeEditorModule::SnapFoliageInstances()
+{
+	FScopedTransaction Transaction(LOCTEXT("Landscape_SnapFoliageInstances", "Snap Foliage Instances"));
+	for (TObjectIterator<ULandscapeHeightfieldCollisionComponent> It(/*AdditionalExclusionFlags = */RF_ClassDefaultObject, /*InInternalExclusionFlags = */EInternalObjectFlags::Garbage); It; ++It)
+	{
+		if (UWorld* World = It->GetWorld(); (World != nullptr) && World->IsEditorWorld())
+		{
+			It->SnapFoliageInstances(ULandscapeHeightfieldCollisionComponent::ESnapFoliageInstancesFlags::ForceAll);
+		}
 	}
 }
 

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "StateTreeAssetCompilationHandler.h"
 
@@ -52,44 +53,22 @@ void FStateTreeAssetCompilationHandler::Compile(TSharedRef<Workspace::IWorkspace
 		return;
 	}
 
-	UE::UAF::UncookedOnly::FCompilationScope CompileScope(AnimNextStateTree);
-	FCompilerResultsLog& CompileLog = CompileScope.GetLogForObject(AnimNextStateTree);
-
-	// We can't recompile state tree while in PIE
-	if (!GEditor->IsPlaySessionInProgress())
-	{
-		// First compile the state tree
-		FStateTreeCompilerLog Log;
-		UStateTreeEditingSubsystem::CompileStateTree(AnimNextStateTree->StateTree, Log);
-
-		// Add to messages
-		for(const TSharedRef<FTokenizedMessage>& Message : Log.ToTokenizedMessages())
-		{
-			CompileLog.AddTokenizedMessage(Message);
-		}
-	}
-	else
-	{
-		CompileLog.Note(*FString::Printf(TEXT("StateTree '%s' compilation was skipped because PIE was running"), *InAsset->GetName()));
-	}
-
-	// Call super to compile the RigVM Asset 
 	UE::UAF::Editor::FAssetCompilationHandler::Compile(InWorkspaceEditor, InAsset);
 }
 
-UE::UAF::Editor::ECompileStatus FStateTreeAssetCompilationHandler::GetCompileStatus(TSharedRef<Workspace::IWorkspaceEditor> InWorkspaceEditor, const UObject* InAsset) const
+UE::UAF::Editor::FCompilationResult FStateTreeAssetCompilationHandler::GetCompilationResult(TSharedRef<Workspace::IWorkspaceEditor> InWorkspaceEditor, const UObject* InAsset) const
 {
 	const UAnimNextStateTree* AnimNextStateTree = Cast<UAnimNextStateTree>(InAsset);
 	if (AnimNextStateTree == nullptr)
 	{
-		return UE::UAF::Editor::ECompileStatus::Unknown;
+		return UE::UAF::Editor::FCompilationResult();
 	}
 
-	UE::UAF::Editor::ECompileStatus RigVMAssetStatus = UE::UAF::Editor::FAssetCompilationHandler::GetCompileStatus(InWorkspaceEditor, InAsset);
+	UE::UAF::Editor::FCompilationResult Result = UE::UAF::Editor::FAssetCompilationHandler::GetCompilationResult(InWorkspaceEditor, InAsset);
 	UE::UAF::Editor::ECompileStatus StateTreeAssetStatus = UE::UAF::Editor::ECompileStatus::Unknown;
 	if (AnimNextStateTree->StateTree)
 	{
-		if (AnimNextStateTree->StateTree->IsEditorDataDirty())
+		if (UStateTreeEditingSubsystem::NeedsRecompile(AnimNextStateTree->StateTree))
 		{
 			StateTreeAssetStatus = UE::UAF::Editor::ECompileStatus::Dirty;
 		}
@@ -103,7 +82,9 @@ UE::UAF::Editor::ECompileStatus FStateTreeAssetCompilationHandler::GetCompileSta
 		}
 	}
 
-	return FMath::Max(RigVMAssetStatus, StateTreeAssetStatus);
+	Result.Status = FMath::Max(Result.Status, StateTreeAssetStatus);
+
+	return Result;
 }
 
 void FStateTreeAssetCompilationHandler::UpdateCachedInfo()

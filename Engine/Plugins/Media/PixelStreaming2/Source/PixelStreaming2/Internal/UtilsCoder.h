@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -14,6 +15,16 @@
 	#include "Video/Resources/Metal/VideoResourceMetal.h"
 #endif
 #include "Video/Resources/VideoResourceCPU.h"
+
+#include "Video/Decoders/Configs/VideoDecoderConfigAV1.h"
+#include "Video/Decoders/Configs/VideoDecoderConfigH264.h"
+#include "Video/Decoders/Configs/VideoDecoderConfigVP8.h"
+#include "Video/Decoders/Configs/VideoDecoderConfigVP9.h"
+
+#include "Video/Encoders/Configs/VideoEncoderConfigAV1.h"
+#include "Video/Encoders/Configs/VideoEncoderConfigH264.h"
+#include "Video/Encoders/Configs/VideoEncoderConfigVP8.h"
+#include "Video/Encoders/Configs/VideoEncoderConfigVP9.h"
 
 namespace UE::PixelStreaming2
 {
@@ -115,5 +126,22 @@ namespace UE::PixelStreaming2
 	bool IsDecoderSupported()
 	{
 		return IsHardwareDecoderSupported<TCodec>() || IsSoftwareDecoderSupported<TCodec>();
+	}
+
+	inline bool IsCodecSupported(EVideoCodec Codec)
+	{
+		switch (Codec)
+		{
+			case EVideoCodec::VP8:
+				return IsDecoderSupported<FVideoDecoderConfigVP8>() && IsEncoderSupported<FVideoEncoderConfigVP8>();
+			case EVideoCodec::VP9:
+				return IsDecoderSupported<FVideoDecoderConfigVP9>() && IsEncoderSupported<FVideoEncoderConfigVP9>();
+			case EVideoCodec::H264:
+				return IsDecoderSupported<FVideoDecoderConfigH264>() && IsEncoderSupported<FVideoEncoderConfigH264>();
+			case EVideoCodec::AV1:
+				return IsDecoderSupported<FVideoDecoderConfigAV1>() && IsEncoderSupported<FVideoEncoderConfigAV1>();
+			default:
+				return false;
+		}
 	}
 } // namespace UE::PixelStreaming2

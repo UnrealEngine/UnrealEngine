@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Metadata/PCGAttributePropertySelector.h"
 
@@ -75,28 +76,42 @@ bool FPCGAttributePropertySelector::ExportTextItem(FString& ValueStr, FPCGAttrib
 
 bool FPCGAttributePropertySelector::ImportTextItem(const TCHAR*& Buffer, int32 PortFlags, UObject* Parent, FOutputDevice* ErrorText)
 {
-	const FStringView BufferView(Buffer);
-
 	using PCGAttributePropertySelectorConstants::ExportTextLeftSentinel;
 	using PCGAttributePropertySelectorConstants::ExportTextRightSentinel;
 
-	// Look for the first occurence of the left and right sentinel
-	int32 Start = BufferView.Find(ExportTextLeftSentinel);
-	const int32 End = BufferView.Find(ExportTextRightSentinel);
+	const FStringView FullBufferView(Buffer);
+	const FStringView BufferView = FullBufferView.TrimStart();
+	const int32 LeadingWhitespaceLen = FullBufferView.Len() - BufferView.Len();
 
-	if (Start == INDEX_NONE || End == INDEX_NONE)
+	// The buffer also holds the text of any following properties, so only a sentinel at the cursor belongs to this selector.
+	if (!BufferView.StartsWith(ExportTextLeftSentinel))
 	{
-		// Didn't find our sentinels, abort
+		// Text that is neither our exported format nor "(Field=Value)" struct syntax can't be imported.
+		if (ErrorText && !BufferView.StartsWith(TEXT('(')))
+		{
+			ErrorText->Logf(ELogVerbosity::Error, TEXT("Cannot import '%.*s' as an attribute property selector. Expected '%s<Selector>%s'. Use SetFromString to set a selector from a string like '$Position.X'."),
+				BufferView.Len(), BufferView.GetData(), *ExportTextLeftSentinel, *ExportTextRightSentinel);
+		}
+
 		return false;
 	}
 
-	// Offset our start accounting the size of the left sentinel
-	Start += ExportTextLeftSentinel.Len();
+	const int32 Start = ExportTextLeftSentinel.Len();
+	const int32 End = BufferView.Find(ExportTextRightSentinel, Start);
+	if (End == INDEX_NONE)
+	{
+		if (ErrorText)
+		{
+			ErrorText->Logf(ELogVerbosity::Error, TEXT("Cannot import '%.*s' as an attribute property selector. Missing closing '%s'."),
+				BufferView.Len(), BufferView.GetData(), *ExportTextRightSentinel);
+		}
 
-	Update(FString(BufferView.SubStr(Start, End - Start)));
+		return false;
+	}
 
-	// Offset buffer to the end of the right sentinel.
-	Buffer += (End + ExportTextRightSentinel.Len());
+	Update(BufferView.SubStr(Start, End - Start));
+
+	Buffer += LeadingWhitespaceLen + End + ExportTextRightSentinel.Len();
 	return true;
 }
 
@@ -651,6 +666,11 @@ bool UPCGAttributePropertySelectorBlueprintHelpers::SetExtraProperty(FPCGAttribu
 	return Selector.SetExtraProperty(InExtraProperty, bResetExtraNames);
 }
 
+bool UPCGAttributePropertySelectorBlueprintHelpers::SetFromString(FPCGAttributePropertySelector& Selector, const FString& InString)
+{
+	return Selector.Update(InString);
+}
+
 EPCGAttributePropertySelection UPCGAttributePropertySelectorBlueprintHelpers::GetSelection(const FPCGAttributePropertySelector& Selector)
 {
 	return Selector.GetSelection();
@@ -659,6 +679,12 @@ EPCGAttributePropertySelection UPCGAttributePropertySelectorBlueprintHelpers::Ge
 EPCGPointProperties UPCGAttributePropertySelectorBlueprintHelpers::GetPointProperty(const FPCGAttributePropertySelector& Selector)
 {
 	return Selector.GetPointProperty();
+}
+
+bool UPCGAttributePropertySelectorBlueprintHelpers::TryGetPointProperty(const FPCGAttributePropertySelector& Selector, EPCGPointProperties& OutPointProperty)
+{
+	OutPointProperty = Selector.GetPointProperty();
+	return OutPointProperty != EPCGPointProperties::Invalid;
 }
 
 FName UPCGAttributePropertySelectorBlueprintHelpers::GetAttributeName(const FPCGAttributePropertySelector& Selector)

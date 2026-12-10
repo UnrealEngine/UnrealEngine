@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -25,6 +26,8 @@ public:
 
 	NIAGARAEDITOR_API UNiagaraRendererProperties* GetRendererProperties();
 	NIAGARAEDITOR_API const UNiagaraRendererProperties* GetRendererProperties() const;
+
+	TSharedPtr<INiagaraStackRenderersOwner> GetRenderersOwner() const { return RenderersOwner; }
 
 	NIAGARAEDITOR_API void OpenSourceCodeLocation() const;
 
@@ -60,6 +63,8 @@ public:
 	virtual bool SupportsRename() const override { return true; }
 
 	virtual bool SupportsStackNotes() const override { return true; }
+
+	NIAGARAEDITOR_API virtual bool CanDrag() const override;
 
 	NIAGARAEDITOR_API bool HasBaseRenderer() const;
 

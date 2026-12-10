@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "UbaStringBuffer.h"
 #include "UbaBinaryReaderWriter.h"
@@ -148,6 +149,36 @@ namespace uba
 		#endif
 		return out != 0 || Equals(str, TC("0"));
 	#endif
+	}
+
+	bool ParseBytes(u64& out, const tchar* str, u64 strLen)
+	{
+		u64 value = 0;
+		u64 i = 0;
+		for (; i != strLen && str[i] >= '0' && str[i] <= '9'; ++i)
+			value = value * 10 + u64(str[i] - '0');
+		if (!i)
+			return false;
+		u64 shift = 0;
+		if (i != strLen)
+		{
+			switch (ToLower(str[i]))
+			{
+			case 'b': shift = 0; break;
+			case 'k': shift = 10; break;
+			case 'm': shift = 20; break;
+			case 'g': shift = 30; break;
+			case 't': shift = 40; break;
+			default: return false;
+			}
+			++i;
+			if (shift && i != strLen && ToLower(str[i]) == 'b')
+				++i;
+			if (i != strLen)
+				return false;
+		}
+		out = value << shift;
+		return true;
 	}
 
 	const tchar* GetFileName(const tchar* path)
@@ -441,6 +472,11 @@ namespace uba
 		return ToView(*this).Parse(out, outCapacity);
 	}
 
+	bool StringBufferBase::ParseBytes(u64& out) const
+	{
+		return uba::ParseBytes(out, data, count);
+	}
+
 	////////////////////////////////////////////////////////////////////////////////////////////////////
 
 	bool StringView::Contains(tchar c, u32* outPos) const
@@ -588,10 +624,15 @@ namespace uba
 		u32 toCopy = Min(u32(outCapacity - 1), count);
 		memcpy(out, data, toCopy);
 		out[toCopy] = 0;
-		return toCopy;
+		return toCopy + 1; // matches WideCharToMultiByte's contract above: length including the null terminator
 		#endif
 	}
 
+
+	bool StringView::ParseBytes(u64& out) const
+	{
+		return uba::ParseBytes(out, data, count);
+	}
 
 	StringView ToView(const tchar* s)
 	{

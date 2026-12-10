@@ -1,26 +1,67 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Sound/SampleBufferIO.h"
+#include "SampleBufferIOPrivate.h"
 #include "Engine/Engine.h"
 #include "HAL/PlatformFile.h"
 #include "HAL/PlatformFileManager.h"
 #include "AssetRegistry/AssetRegistryModule.h"
+#include "Misc/CString.h"
 #include "Misc/PackageName.h"
+#include "Misc/Paths.h"
 #include "AudioDevice.h"
 #include "Async/Async.h"
 #include "UObject/Package.h"
+#include "UObject/StrongObjectPtr.h"
+#include "Sound/SoundWavePCMBuffer.h"
 
 namespace Audio
 {
+	namespace SampleBufferIOPrivate
+	{
+		FString MakeSoundWavePackageName(FString InPath, const FString& InFileName)
+		{
+			FPaths::NormalizeDirectoryName(InPath);
+			const FString AsGiven = (InPath + TEXT("/") + InFileName).Replace(TEXT("//"), TEXT("/"), ESearchCase::CaseSensitive);
+			if (AsGiven.StartsWith(TEXT("/")) && FPackageName::IsValidPath(AsGiven))
+			{
+				return AsGiven;
+			}
+			return (TEXT("/Game/") + AsGiven).Replace(TEXT("//"), TEXT("/"), ESearchCase::CaseSensitive);
+		}
+
+		// The mixer only plays a new wave from compressed data, which outside the editor can't be built, so the wave plays
+		// the samples itself.
+		USoundWavePCMBuffer* MakePCMBufferSoundWave(const TSampleBuffer<>& InBuffer)
+		{
+			USoundWavePCMBuffer* SoundWave = NewObject<USoundWavePCMBuffer>();
+			SoundWave->SetPCMData(TArray<int16>(InBuffer.GetData(), InBuffer.GetNumSamples()), InBuffer.GetNumChannels(), InBuffer.GetSampleRate());
+			return SoundWave;
+		}
+	}
+
 	FSoundWavePCMLoader::FSoundWavePCMLoader()
 	{
 	}
 
 	void FSoundWavePCMLoader::LoadSoundWave(USoundWave* InSoundWave, TFunction<void(const USoundWave* SoundWave, const Audio::FSampleBuffer& OutSampleBuffer)> OnLoaded, bool bSynchronous /** = false */)
 	{
-		FAudioDeviceHandle AudioDevice = FAudioDevice::GetMainAudioDevice();
+		if (!InSoundWave)
+		{
+			return;
+		}
 
-		if (!AudioDevice || !InSoundWave)
+		// Its samples are already in memory, so it doesn't need an audio device to decode them.
+		if (const USoundWavePCMBuffer* PCMBufferWave = Cast<USoundWavePCMBuffer>(InSoundWave))
+		{
+			const TArray<int16> Samples = PCMBufferWave->GetPCMData();
+			OnLoaded(InSoundWave, Audio::FSampleBuffer(Samples.GetData(), Samples.Num(), PCMBufferWave->NumChannels, static_cast<int32>(PCMBufferWave->GetSampleRateForCurrentPlatform())));
+			return;
+		}
+
+		FAudioDeviceHandle AudioDevice = FAudioDevice::GetMainAudioDevice();
+		if (!AudioDevice)
 		{
 			return;
 		}
@@ -127,6 +168,36 @@ namespace Audio
 
 		CurrentState = ESoundWavePCMWriterState::Generating;
 
+		// The editor keeps the asset-backed wave, which SaveFinishedSoundWaveToPath can save.
+		if (SoundWaveToSaveTo == nullptr && !GIsEditor)
+		{
+			CurrentBuffer = InSampleBuffer;
+			if (CurrentBuffer.GetNumChannels() > 2)
+			{
+				CurrentBuffer.MixBufferToChannels(2);
+			}
+			CurrentSoundWave = SampleBufferIOPrivate::MakePCMBufferSoundWave(CurrentBuffer);
+			CurrentSoundWave->AddToRoot();
+			bWasPreviouslyAddedToRoot = false;
+			CurrentState = ESoundWavePCMWriterState::Suceeded;
+
+			// Reset() unroots the wave, and the writer may be reset before this runs.
+			AsyncTask(ENamedThreads::GameThread, [OnSuccess, Result = TStrongObjectPtr<USoundWave>(CurrentSoundWave)]()
+			{
+				OnSuccess(Result.Get());
+			});
+			return true;
+		}
+
+#if !WITH_EDITORONLY_DATA
+		if (SoundWaveToSaveTo != nullptr)
+		{
+			UE_LOGF(LogAudio, Error, "Writing audio into an existing Sound Wave needs editor data, which this build doesn't have.");
+			CurrentState = ESoundWavePCMWriterState::Failed;
+			return false;
+		}
+#endif //!WITH_EDITORONLY_DATA
+
 		// If SoundWaveToSaveTo is null, create a new object.
 		if (SoundWaveToSaveTo == nullptr)
 		{
@@ -176,11 +247,7 @@ namespace Audio
 
 		CurrentState = ESoundWavePCMWriterState::Generating;
 
-		FPaths::NormalizeDirectoryName(InPath);
-
-		AbsoluteFilePath = TEXT("/Game/") + InPath + FString("/") + FileName;
-
-		AbsoluteFilePath = AbsoluteFilePath.Replace(TEXT("//"), TEXT("/"), ESearchCase::CaseSensitive);
+		AbsoluteFilePath = SampleBufferIOPrivate::MakeSoundWavePackageName(MoveTemp(InPath), FileName);
 
 		FText InvalidPathReason;
 		bool const bValidPackageName = FPackageName::IsValidLongPackageName(AbsoluteFilePath, false, &InvalidPathReason);
@@ -240,8 +307,133 @@ namespace Audio
 		return true;
 	}
 
+	namespace SampleBufferIOPrivate
+	{
+		FString GetBounceDirectory()
+		{
+			return FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir() / TEXT("BouncedWavFiles"));
+		}
+
+		// Checks all Len() characters, including embedded NULs.
+		bool HasControlCharacter(const FString& Text)
+		{
+			for (const TCHAR Character : Text)
+			{
+				if (Character < TEXT(' ') || Character == 0x7F)
+				{
+					return true;
+				}
+			}
+			return false;
+		}
+
+		bool HasReservedCharacter(const FString& Text, const TCHAR* ReservedCharacters)
+		{
+			for (const TCHAR Character : Text)
+			{
+				// Strchr matches the terminator when given NUL.
+				if (Character != TEXT('\0') && FCString::Strchr(ReservedCharacters, Character))
+				{
+					return true;
+				}
+			}
+			return false;
+		}
+
+		// Windows opens these devices instead of a file, even with an extension.
+		bool IsReservedDeviceName(const FString& FileName)
+		{
+			FString Stem;
+			FileName.Split(TEXT("."), &Stem, nullptr);
+			Stem = (Stem.IsEmpty() ? FileName : Stem).TrimEnd();
+
+			static const TCHAR* const DeviceNames[] =
+			{
+				TEXT("CON"), TEXT("PRN"), TEXT("AUX"), TEXT("NUL"), TEXT("CONIN$"), TEXT("CONOUT$"),
+				TEXT("COM1"), TEXT("COM2"), TEXT("COM3"), TEXT("COM4"), TEXT("COM5"), TEXT("COM6"), TEXT("COM7"), TEXT("COM8"), TEXT("COM9"),
+				TEXT("LPT1"), TEXT("LPT2"), TEXT("LPT3"), TEXT("LPT4"), TEXT("LPT5"), TEXT("LPT6"), TEXT("LPT7"), TEXT("LPT8"), TEXT("LPT9"),
+				TEXT("COM\u00B9"), TEXT("COM\u00B2"), TEXT("COM\u00B3"), TEXT("LPT\u00B9"), TEXT("LPT\u00B2"), TEXT("LPT\u00B3"),
+			};
+			for (const TCHAR* DeviceName : DeviceNames)
+			{
+				if (Stem.Equals(DeviceName, ESearchCase::IgnoreCase))
+				{
+					return true;
+				}
+			}
+			return false;
+		}
+
+		// Windows trims trailing dots and spaces from folder names.
+		bool HasUnsafeFolderName(const FString& Path)
+		{
+			TArray<FString> Segments;
+			Path.Replace(TEXT("\\"), TEXT("/")).ParseIntoArray(Segments, TEXT("/"), true);
+			for (const FString& Segment : Segments)
+			{
+				if (Segment == TEXT("..") || (Segment != TEXT(".") && (Segment.EndsWith(TEXT(".")) || Segment.EndsWith(TEXT(" ")))))
+				{
+					return true;
+				}
+			}
+			return false;
+		}
+	}
+
+	bool CanWriteBouncedWavFile(const FString& FileName, const FString& FilePath)
+	{
+		using namespace SampleBufferIOPrivate;
+
+		const TCHAR* Reason = nullptr;
+		if (FileName.IsEmpty())
+		{
+			Reason = TEXT("the file name is empty");
+		}
+		else if (HasControlCharacter(FileName) || HasControlCharacter(FilePath))
+		{
+			Reason = TEXT("it contains a control character");
+		}
+		else if (HasReservedCharacter(FileName, TEXT("/\\:*?\"<>|")) || FileName == TEXT(".") || FileName == TEXT("..") || IsReservedDeviceName(FileName))
+		{
+			Reason = TEXT("the file name must be a plain name, without a path or reserved characters");
+		}
+		else if (!FPaths::IsRelative(FilePath) || HasReservedCharacter(FilePath, TEXT(":*?\"<>|")))
+		{
+			Reason = TEXT("the path must be relative to the bounce folder");
+		}
+		else if (HasUnsafeFolderName(FilePath))
+		{
+			Reason = TEXT("the path must not contain \"..\" or folder names ending in a dot or space");
+		}
+		else
+		{
+			// The checks above should make this redundant; it guards against whatever they miss.
+			const FString BounceDirectory = GetBounceDirectory();
+			FString FullPath = FPaths::ConvertRelativePathToFull(BounceDirectory / FilePath / (FileName + TEXT(".wav")));
+			FPaths::NormalizeFilename(FullPath);
+			FPaths::CollapseRelativeDirectories(FullPath);
+			if (!FPaths::IsUnderDirectory(FullPath, BounceDirectory))
+			{
+				Reason = TEXT("it resolves outside the bounce folder");
+			}
+		}
+
+		if (Reason)
+		{
+			UE_LOGF(LogAudio, Warning, "Refusing to write wav file '%ls' in '%ls': %ls. Pass a name and a path relative to %ls.", *FileName, *FilePath, Reason, *SampleBufferIOPrivate::GetBounceDirectory());
+			return false;
+		}
+		return true;
+	}
+
 	bool FSoundWavePCMWriter::PrepWavFileOutput(const TSampleBuffer<>& InSampleBuffer, const FString& FileName, const FString& FilePath)
 	{
+		if (SampleBufferIOPrivate::HasControlCharacter(FileName) || SampleBufferIOPrivate::HasControlCharacter(FilePath))
+		{
+			UE_LOGF(LogAudio, Error, "Write to Wav File failed: the file name or path contains a control character.");
+			return false;
+		}
+
 		const bool bIsRelativePath = FPaths::IsRelative(FilePath);
 		if (bIsRelativePath)
 		{
@@ -339,18 +531,7 @@ namespace Audio
 
 		if (GIsEditor && FileName != nullptr)
 		{
-			if (FilePath != nullptr)
-			{
-				AbsoluteFilePath = TEXT("/Game/") + *FilePath + FString("/") + *FileName;
-			}
-			else
-			{
-				AbsoluteFilePath = TEXT("/Game/") + *FileName;
-			}
-
-
-			FPaths::NormalizeDirectoryName(AbsoluteFilePath);
-			AbsoluteFilePath = AbsoluteFilePath.Replace(TEXT("//"), TEXT("/"), ESearchCase::CaseSensitive);
+			AbsoluteFilePath = SampleBufferIOPrivate::MakeSoundWavePackageName(FilePath != nullptr ? *FilePath : FString(), *FileName);
 
 			FText InvalidPathReason;
 			bool const bValidPackageName = FPackageName::IsValidLongPackageName(AbsoluteFilePath, false, &InvalidPathReason);
@@ -370,11 +551,6 @@ namespace Audio
 			CurrentSoundWave = NewObject<USoundWave>(CurrentPackage, **FileName, RF_Public | RF_Standalone);
 			bWillWriteToDisk = true;
 		}
-		else
-		{
-			CurrentSoundWave = NewObject<USoundWave>();
-		}
-		
 
 		CurrentBuffer = InSampleBuffer;
 
@@ -384,15 +560,14 @@ namespace Audio
 			CurrentBuffer.MixBufferToChannels(2);
 		}
 
-		if (bWillWriteToDisk)
+		if (!bWillWriteToDisk)
 		{
-			CurrentOperation.Reset(new FAsyncSoundWavePCMWriterTask(this, ESoundWavePCMWriteTaskType::GenerateAndWriteSoundWave, [](const USoundWave* InSoundWave) {}));
+			CurrentSoundWave = SampleBufferIOPrivate::MakePCMBufferSoundWave(CurrentBuffer);
+			CurrentState = ESoundWavePCMWriterState::Suceeded;
+			return CurrentSoundWave;
 		}
-		else
-		{
-			CurrentOperation.Reset(new FAsyncSoundWavePCMWriterTask(this, ESoundWavePCMWriteTaskType::GenerateSoundWave, [](const USoundWave* InSoundWave) {}));
-		}
-		
+
+		CurrentOperation.Reset(new FAsyncSoundWavePCMWriterTask(this, ESoundWavePCMWriteTaskType::GenerateAndWriteSoundWave, [](const USoundWave* InSoundWave) {}));
 		CurrentOperation->StartSynchronousTask();
 
 		// Invalidate compressed data on new soundwave so that it gets refreshed or the soundwave is not seekable
@@ -560,6 +735,7 @@ namespace Audio
 			return;
 		}
 
+#if WITH_EDITORONLY_DATA
 		SerializedWavData.Reset();
 		SerializeWaveFile(SerializedWavData, (const uint8*)CurrentBuffer.GetData(), CurrentBuffer.GetNumSamples() * sizeof(int16), CurrentBuffer.GetNumChannels(), CurrentBuffer.GetSampleRate());
 
@@ -570,11 +746,7 @@ namespace Audio
 		// Emplace wav data in the RawData component of the sound wave.
 		FSharedBuffer Buffer = FSharedBuffer::Clone(SerializedWavData.GetData(), SerializedWavData.Num());
 
-#if WITH_EDITORONLY_DATA
 		CurrentSoundWave->RawData.UpdatePayload(Buffer);
-#else //WITH_EDITORONLY_DATA
-		checkNoEntry();
-#endif //WITH_EDITORONLY_DATA
 
 		USoundWave* SavedSoundWave = CurrentSoundWave;
 
@@ -584,6 +756,10 @@ namespace Audio
 		});
 		
 		CurrentState = ESoundWavePCMWriterState::Suceeded;
+#else //WITH_EDITORONLY_DATA
+		UE_LOGF(LogAudio, Error, "Writing audio into an existing Sound Wave needs editor data, which this build doesn't have.");
+		CurrentState = ESoundWavePCMWriterState::Failed;
+#endif //WITH_EDITORONLY_DATA
 	}
 
 	void FSoundWavePCMWriter::SerializeBufferToWavFile()

@@ -1,10 +1,12 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 	UnSkeletalComponent.cpp: Actor component implementation.
 =============================================================================*/
 
 #include "Components/SkinnedMeshComponent.h"
+#include "Components/SkeletalMeshComponent.h"
 #include "Engine/SkinnedAsset.h"
 #include "HAL/LowLevelMemStats.h"
 #include "RenderingThread.h"
@@ -72,6 +74,36 @@ namespace UE::Anim
 	FAutoConsoleVariableRef CVarUseSafeMeshPoseIndices(TEXT("a.UseSafeMeshPoseIndices"), bUseSafeMeshPoseIndices
 		, TEXT("Whether to compute and use valid mesh pose indices on skeletal mesh components. This allows us to safely reset missing bones in leader/follower setups. This has a small additional cost.")
 		, ECVF_Default);
+
+#if !UE_BUILD_SHIPPING
+	static void MarkAllSkeletalMeshRequiredBonesDirty()
+	{
+		// Mark required-bones dirty on every skeletal mesh component so RecalcRequiredBones
+		// (and ExcludeHiddenBones) runs again on the next animation update and the hidden-bone
+		// override takes effect immediately.
+		for (TObjectIterator<USkeletalMeshComponent> It; It; ++It)
+		{
+			USkeletalMeshComponent* Comp = *It;
+			if (IsValid(Comp))
+			{
+				Comp->bRequiredBonesUpToDate = false;
+			}
+		}
+	}
+
+	bool GAlwaysAnimateHiddenBones = false;
+	static void OnAlwaysAnimateHiddenBonesChanged(IConsoleVariable* /*Var*/)
+	{
+		UE::Anim::MarkAllSkeletalMeshRequiredBonesDirty();
+	}
+	FAutoConsoleVariableRef CVarAlwaysAnimateHiddenBones(
+		TEXT("a.AlwaysAnimateHiddenBones"),
+		GAlwaysAnimateHiddenBones,
+		TEXT("When true, hidden bones remain in the animation required-bone set and are still evaluated by the anim graph, and physics constraint drive treats them as visible. Rendering still hides them. Toggleable at runtime."),
+		FConsoleVariableDelegate::CreateStatic(&OnAlwaysAnimateHiddenBonesChanged),
+		ECVF_Default
+	);
+#endif
 }
 
 #if !UE_BUILD_SHIPPING
@@ -83,6 +115,21 @@ FAutoConsoleVariableRef CVarSkeletalMeshForceLOD(
 	ECVF_Default
 	);
 #endif
+
+#if !UE_BUILD_SHIPPING
+bool GSkinnedMeshForceShowHiddenBones = false;
+static void OnSkinnedMeshForceShowHiddenBonesChanged(IConsoleVariable* /*Var*/)
+{
+	UE::Anim::MarkAllSkeletalMeshRequiredBonesDirty();
+}
+FAutoConsoleVariableRef CVarSkinnedMeshForceUnhideBones(
+	TEXT("r.SkinnedMesh.ForceShowHiddenBones"),
+	GSkinnedMeshForceShowHiddenBones,
+	TEXT("When true, overrides bones hidden via USkinnedMeshComponent::HideBone so they render and animate as visible. Toggleable at runtime."),
+	FConsoleVariableDelegate::CreateStatic(&OnSkinnedMeshForceShowHiddenBonesChanged),
+	ECVF_Default
+	);
+#endif // !UE_BUILD_SHIPPING
 
 int32 GSkeletalMeshLODBias = 0;
 FAutoConsoleVariableRef CVarSkeletalMeshLODBias(
@@ -510,6 +557,8 @@ USkinnedMeshComponent::USkinnedMeshComponent(const FObjectInitializer& ObjectIni
 	PreviousBoneTransformRevisionNumber = 0;
 	CurrentBoneTransformRevisionNumber = 0;
 	CurrentBoneTransformFrame = 0;
+	BoneTransformTeleportFrame = MAX_uint32;
+	bBoneTransformTeleported = false;
 
 	ExternalInterpolationAlpha = 0.0f;
 	ExternalDeltaTime = 0.0f;
@@ -788,7 +837,7 @@ void USkinnedMeshComponent::CollectPSOPrecacheData(const FPSOPrecacheParams& Bas
 		Nanite::FMaterialAudit NaniteMaterials{};
 		AuditMaterials(this, NaniteMaterials, true /* Set material usage flags */);
 		const bool bIsMaskingAllowed = Nanite::IsMaskingAllowed(GetWorld(), false /* force Nanite for masked */);
-		bHasValidNaniteMaterials = NaniteMaterials.IsValid(bIsMaskingAllowed);
+		bHasValidNaniteMaterials = NaniteMaterials.IsValid(bIsMaskingAllowed, Nanite::IsTranslucencyAllowed());
 	}
 
 	for (FPSOPrecacheVertexFactoryDataPerMaterialIndex& VFsPerMaterial : VFsPerMaterials)
@@ -1139,7 +1188,7 @@ void USkinnedMeshComponent::UpdateBoneTransformRevisionNumber()
 		CurrentBoneTransformFrame = GFrameCounter;
 	}
 
-	if (BoneTransformUpdateMethodQueue.Last() == EBoneTransformUpdateMethod::ClearMotionVector)
+	if (BoneTransformTeleportFrame == GFrameCounter || BoneTransformUpdateMethodQueue.Last() == EBoneTransformUpdateMethod::ClearMotionVector)
 	{
 		// Last entry is ClearMotionVector, increment revision number by 2 which allows current bone buffer to be bound to previous shader slot to cancel out velocity
 		// See FGPUBaseSkinVertexFactory::FShaderDataType::GetBoneBufferInternal() for how it's used.
@@ -1306,6 +1355,8 @@ void USkinnedMeshComponent::CreateRenderState_Concurrent(FRegisterComponentConte
 	if (GetSkinnedAsset())
 	{
 		BoneTransformUpdateMethodQueue.Reset();
+		ApplyPendingBoneTransformTeleport();
+		const bool bResetBoneMotionVectors = bBoneTransformTeleported;
 
 		// Update dynamic data
 		if(MeshObject)
@@ -1340,7 +1391,11 @@ void USkinnedMeshComponent::CreateRenderState_Concurrent(FRegisterComponentConte
 
 				constexpr bool bZeroOldWeights = false;
 				RefreshExternalMorphTargetWeights(bZeroOldWeights);
-				MeshObject->Update(UseLOD, this, ActiveMorphTargets, MorphTargetWeights, EPreviousBoneTransformUpdateMode::UpdatePrevious, GetExternalMorphWeights(UseLOD));  // send to rendering thread
+				const EPreviousBoneTransformUpdateMode PreviousBoneTransformUpdateMode = bResetBoneMotionVectors
+					? EPreviousBoneTransformUpdateMode::DuplicateCurrentToPrevious
+					: EPreviousBoneTransformUpdateMode::UpdatePrevious;
+				MeshObject->Update(UseLOD, this, ActiveMorphTargets, MorphTargetWeights, PreviousBoneTransformUpdateMode, GetExternalMorphWeights(UseLOD));  // send to rendering thread
+				bBoneTransformTeleported = false;
 			}
 		}
 
@@ -1370,6 +1425,7 @@ void USkinnedMeshComponent::CreateRenderState_Concurrent(FRegisterComponentConte
 		UMeshDeformerInstance::FEnqueueWorkDesc Desc;
 		Desc.Scene = GetScene();
 		Desc.OwnerName = GetSkinnedAsset() != nullptr ? GetSkinnedAsset()->GetFName() : GetFName();
+		Desc.bFromCreateRenderState = true;
 		MeshDeformerInstance->EnqueueWork(Desc);
 	}
 
@@ -1505,7 +1561,11 @@ void USkinnedMeshComponent::SendRenderDynamicData_Concurrent()
 	}
 #endif
 
-	EPreviousBoneTransformUpdateMode PreviousBoneTransformUpdateMode = GetPreviousBoneTransformUpdateMode();
+	ApplyPendingBoneTransformTeleport();
+	const bool bResetBoneMotionVectors = bBoneTransformTeleported;
+	EPreviousBoneTransformUpdateMode PreviousBoneTransformUpdateMode = bResetBoneMotionVectors
+		? EPreviousBoneTransformUpdateMode::DuplicateCurrentToPrevious
+		: GetPreviousBoneTransformUpdateMode();
 	// CurrentBoneTransformRevisionNumber and PreviousBoneTransformUpdateMode are up-to-date at this point, it is safe to reset BoneTransformUpdateMethodQueue
 	BoneTransformUpdateMethodQueue.Reset();
 
@@ -1549,6 +1609,7 @@ void USkinnedMeshComponent::SendRenderDynamicData_Concurrent()
 			);  // send to rendering thread
 
 			MeshObject->bHasBeenUpdatedAtLeastOnce = true;
+			bBoneTransformTeleported = false;
 			bForceMeshObjectUpdate = false;
 
 			// scene proxy update of material usage based on active morphs
@@ -1611,6 +1672,88 @@ void USkinnedMeshComponent::ForceMotionVector()
 	}
 }
 
+void USkinnedMeshComponent::OnUpdateTransform(EUpdateTransformFlags UpdateTransformFlags, ETeleportType Teleport)
+{
+	Super::OnUpdateTransform(UpdateTransformFlags, Teleport);
+
+	if (Teleport == ETeleportType::TeleportPhysics)
+	{
+		MarkBoneTransformTeleported();
+	}
+}
+
+USkinnedMeshComponent* USkinnedMeshComponent::GetBoneTransformHistoryProvider()
+{
+	if (USkinnedMeshComponent* LeaderComponent = LeaderPoseComponent.Get())
+	{
+		return LeaderComponent;
+	}
+
+	return this;
+}
+
+void USkinnedMeshComponent::MarkBoneTransformTeleported()
+{
+	USkinnedMeshComponent* PoseHistoryProvider = GetBoneTransformHistoryProvider();
+	PoseHistoryProvider->bBoneTransformTeleported = true;
+	PoseHistoryProvider->bForceMeshObjectUpdate = true;
+	if (PoseHistoryProvider->bRenderStateCreated)
+	{
+		PoseHistoryProvider->MarkRenderDynamicDataDirty();
+	}
+
+	for (const TWeakObjectPtr<USkinnedMeshComponent>& Follower : PoseHistoryProvider->FollowerPoseComponents)
+	{
+		if (USkinnedMeshComponent* FollowerComponent = Follower.Get())
+		{
+			FollowerComponent->bBoneTransformTeleported = true;
+			FollowerComponent->bForceMeshObjectUpdate = true;
+			if (FollowerComponent->bRenderStateCreated)
+			{
+				FollowerComponent->MarkRenderDynamicDataDirty();
+			}
+		}
+	}
+
+	PoseHistoryProvider->ApplyPendingBoneTransformTeleport();
+}
+
+void USkinnedMeshComponent::ApplyPendingBoneTransformTeleport()
+{
+	if (!bBoneTransformTeleported)
+	{
+		return;
+	}
+
+	bool bHasRenderingConsumer = MeshObject != nullptr && !IsRenderStateDirty();
+	for (const TWeakObjectPtr<USkinnedMeshComponent>& Follower : FollowerPoseComponents)
+	{
+		if (const USkinnedMeshComponent* FollowerComponent = Follower.Get())
+		{
+			bHasRenderingConsumer |= FollowerComponent->MeshObject != nullptr && !FollowerComponent->IsRenderStateDirty();
+		}
+	}
+
+	if (!bHasRenderingConsumer)
+	{
+		return;
+	}
+
+	BoneTransformTeleportFrame = GFrameCounter;
+	if (BoneTransformUpdateMethodQueue.IsEmpty() || BoneTransformUpdateMethodQueue.Last() != EBoneTransformUpdateMethod::ClearMotionVector)
+	{
+		BoneTransformUpdateMethodQueue.Add(EBoneTransformUpdateMethod::ClearMotionVector);
+	}
+	UpdateBoneTransformRevisionNumber();
+
+	// A pose-only leader has no upload of its own. Existing followers carry independent
+	// pending bits, so retaining the provider bit would replay this event on later recreates.
+	if (!MeshObject)
+	{
+		bBoneTransformTeleported = false;
+	}
+}
+
 #if WITH_EDITOR
 
 bool USkinnedMeshComponent::CanEditChange(const FProperty* InProperty) const
@@ -1647,7 +1790,7 @@ void USkinnedMeshComponent::PostEditChangeProperty(FPropertyChangedEvent& Proper
 
 			// Only one deformer is supported for now
 			check(ActiveDeformers.Deformers.Num() <= 1);
-			UMeshDeformer* ActiveMeshDeformer = ActiveDeformers.Deformers.Num() > 0 ? ActiveDeformers.Deformers[0] : nullptr;
+			UMeshDeformer* ActiveMeshDeformer = ActiveDeformers.Deformers.Num() > 0 ? ActiveDeformers.Deformers[0].Get() : nullptr;
 
 			MeshDeformerInstanceSettings = ActiveMeshDeformer ? ActiveMeshDeformer->CreateSettingsInstance(this) : nullptr;
 		}
@@ -2009,7 +2152,7 @@ bool USkinnedMeshComponent::IsMaterialSlotNameValid(FName MaterialSlotName) cons
 	return GetMaterialIndex(MaterialSlotName) >= 0;
 }
 
-bool USkinnedMeshComponent::ShouldNaniteSkin()
+bool USkinnedMeshComponent::ShouldNaniteSkin() const
 {
 	return FSkinnedMeshComponentHelper::ShouldNaniteSkin(*this);
 }
@@ -2846,7 +2989,8 @@ FMeshDeformerSet USkinnedMeshComponent::GetActiveMeshDeformers() const
 	const FSkeletalMeshRenderData* RenderData = GetSkeletalMeshRenderData();
 
 	if (!RenderData
-		|| !GetSkinnedAsset())
+		|| !GetSkinnedAsset()
+		|| FSkinnedMeshComponentHelper::ShouldNaniteSkin(*this))
 	{
 		// In order to select the right deformer, there needs to be a valid mesh and valid render data.
 		return FMeshDeformerSet();
@@ -2960,7 +3104,7 @@ void USkinnedMeshComponent::CreateMeshDeformerInstances(const FMeshDeformerSet& 
 
 	// Only one deformer is supported for now
 	check(DeformerSet.Deformers.Num() <= 1);
-	UMeshDeformer* ActiveMeshDeformer = DeformerSet.Deformers.Num() > 0 ? DeformerSet.Deformers[0] : nullptr;
+	UMeshDeformer* ActiveMeshDeformer = DeformerSet.Deformers.Num() > 0 ? DeformerSet.Deformers[0].Get() : nullptr;
 
 	UMeshDeformerInstance* MeshDeformerInstance = ActiveMeshDeformer ? ActiveMeshDeformer->CreateInstance(this, MeshDeformerInstanceSettings) : nullptr;
 	
@@ -3022,7 +3166,7 @@ void USkinnedMeshComponent::SetMeshDeformer(bool bInSetMeshDeformer, UMeshDeform
 
 	// Only one deformer is supported for now
 	check(ActiveDeformers.Deformers.Num() <= 1);
-	UMeshDeformer* ActiveMeshDeformer = ActiveDeformers.Deformers.Num() > 0 ? ActiveDeformers.Deformers[0] : nullptr;
+	UMeshDeformer* ActiveMeshDeformer = ActiveDeformers.Deformers.Num() > 0 ? ActiveDeformers.Deformers[0].Get() : nullptr;
 
 	MeshDeformerInstanceSettings = ActiveMeshDeformer ? ActiveMeshDeformer->CreateSettingsInstance(this) : nullptr;
 
@@ -3386,6 +3530,15 @@ void USkinnedMeshComponent::GetDefaultMaterialSlotsOverlayMaterial(TArray<TObjec
 }
 
 #if WITH_EDITOR
+void USkinnedMeshComponent::SetPreferTrianglesForWireframe(const bool bInPreferTrianglesForWireframe)
+{
+	if(bPreferTrianglesForWireframe != bInPreferTrianglesForWireframe)
+	{
+		bPreferTrianglesForWireframe = bInPreferTrianglesForWireframe;
+		MarkRenderStateDirty();
+	}
+}
+
 void USkinnedMeshComponent::SetSectionPreview(int32 InSectionIndexPreview)
 {
 	if (SectionIndexPreview != InSectionIndexPreview)
@@ -4450,6 +4603,13 @@ void USkinnedMeshComponent::UnHideBone( int32 BoneIndex )
 
 bool USkinnedMeshComponent::IsBoneHidden( int32 BoneIndex ) const
 {
+#if !UE_BUILD_SHIPPING
+	if (GSkinnedMeshForceShowHiddenBones)
+	{
+		return false;
+	}
+#endif
+
 	const TArray<uint8>& EditableBoneVisibilityStates = GetEditableBoneVisibilityStates();
 	if (ShouldUpdateBoneVisibility() && BoneIndex < EditableBoneVisibilityStates.Num())
 	{
@@ -5875,6 +6035,15 @@ void USkinnedMeshComponent::SetRenderStatic(bool bNewValue)
 	{
 		bRenderStatic = bNewValue;
 		PrecachePSOs();
+		MarkRenderStateDirty();
+	}
+}
+
+void USkinnedMeshComponent::SetRenderShadowStatic(bool bNewValue)
+{
+	if (bRenderShadowStatic != bNewValue)
+	{
+		bRenderShadowStatic = bNewValue;
 		MarkRenderStateDirty();
 	}
 }

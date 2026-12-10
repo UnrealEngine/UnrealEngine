@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "ChooserTableViewModel.h"
 
@@ -6,7 +7,9 @@
 #include "ChooserDetails.h"
 #include "ChooserEditorWidgets.h"
 #include "ChooserFindProperties.h"
+#include "ChooserTableEditing.h"
 #include "ChooserTableEditorCommands.h"
+#include "Templates/Greater.h"
 #include "ClassViewerFilter.h"
 #include "DetailCategoryBuilder.h"
 #include "Factories.h"
@@ -102,6 +105,9 @@ void FChooserTableViewModel::RegisterMenus(TSharedPtr<FUICommandList> CommandLis
 		Section.AddEntry(FToolMenuEntry::InitMenuEntry(Commands.MoveLeft));
 		Section.AddEntry(FToolMenuEntry::InitMenuEntry(Commands.MoveRight));
 		Section.AddEntry(FToolMenuEntry::InitMenuEntry(Commands.AutoPopulateSelection));
+		Section.AddEntry(FToolMenuEntry::InitMenuEntry(Commands.AddGroup));
+		Section.AddEntry(FToolMenuEntry::InitMenuEntry(FGenericCommands::Get().Rename));
+		Section.AddEntry(FToolMenuEntry::InitMenuEntry(Commands.SelectGroupRows));
 	}
 }
 
@@ -126,7 +132,6 @@ void FChooserTableViewModel::OnObjectsTransacted(UObject* Object, const FTransac
 		if (GetChooser() == RowDetails->Chooser)
 		{
 			QueueRowTransaction(RowDetails);
-			
 		}
 	}
 }
@@ -135,9 +140,25 @@ bool FChooserTableViewModel::HandleTicker(float DeltaTime)
 {
 	if (!QueuedRowTransactions.IsEmpty())
 	{
+		const FScopedTransaction Transaction(LOCTEXT("Handle Details Transaction", "Handle Details"));
+
+		TSet<UChooserTable*> TouchedChoosers;
 		for (TWeakObjectPtr<UChooserRowDetails> RowDetails : QueuedRowTransactions)
 		{
-			if (RowDetails.IsValid())
+			if (RowDetails.IsValid() && RowDetails->Chooser)
+			{
+				bool bAlreadyInSet = false;
+				TouchedChoosers.Add(RowDetails->Chooser, &bAlreadyInSet);
+				if (!bAlreadyInSet)
+				{
+					RowDetails->Chooser->Modify();
+				}
+			}
+		}
+
+		for (TWeakObjectPtr<UChooserRowDetails> RowDetails : QueuedRowTransactions)
+		{
+			if (RowDetails.IsValid() && RowDetails->Chooser)
 			{
 				if (RowDetails->Chooser->ResultsStructs.IsValidIndex(RowDetails->Row))
 				{
@@ -181,9 +202,13 @@ bool FChooserTableViewModel::HandleTicker(float DeltaTime)
 			}
 		}
 		
-		GetChooser()->MarkPackageDirty();
+		for (UChooserTable* Chooser : TouchedChoosers)
+		{
+			Chooser->PostEditChange();
+		}
+
 		RefreshAll();
-		
+
 		QueuedRowTransactions.Empty();
 	}
 	return true;
@@ -311,13 +336,14 @@ void FChooserTableViewModel::RemoveDisabledData()
 
 	Chooser->Modify(true);
 	Chooser->RemoveDisabledData();
+	Chooser->PostEditChange();
 	RefreshAll();
 }
 
 int32 FChooserTableViewModel::MoveColumn(int32 SourceIndex, int32 TargetIndex)
 {
 	UChooserTable* Chooser = GetChooser();
-	
+
 	TargetIndex = FMath::Clamp(TargetIndex, 0, Chooser->ColumnsStructs.Num());
 
 	if (SourceIndex < 0 || SourceIndex == TargetIndex)
@@ -329,25 +355,9 @@ int32 FChooserTableViewModel::MoveColumn(int32 SourceIndex, int32 TargetIndex)
 
 	Chooser->Modify(true);
 
-	FInstancedStruct ColumnData = MoveTemp(Chooser->ColumnsStructs[SourceIndex]);
-	Chooser->ColumnsStructs.RemoveAt(SourceIndex);
-		
-	if (SourceIndex < TargetIndex)
-	{
-		TargetIndex--;
-	}
-	
-	if (TargetIndex == Chooser->ColumnsStructs.Num() && !Chooser->ColumnsStructs.IsEmpty())
-	{
-		if (Chooser->ColumnsStructs.Last().Get<FChooserColumnBase>().IsRandomizeColumn())
-		{
-			// never drop after a Randomize Column;
-			TargetIndex--;
-		}
-	}
+	TargetIndex = TableEditing::MoveColumn(Chooser, SourceIndex, TargetIndex);
 
-	Chooser->ColumnsStructs.Insert(MoveTemp(ColumnData), TargetIndex);
-
+	Chooser->PostEditChange();
 	RefreshAll();
 
 	return TargetIndex;
@@ -355,7 +365,7 @@ int32 FChooserTableViewModel::MoveColumn(int32 SourceIndex, int32 TargetIndex)
 
 void FChooserTableViewModel::UpdateTableColumns()
 {
-	RefreshTableColumnsDelegate.ExecuteIfBound();
+	RootChooser->ColumnsChanged.Broadcast();
 }
 
 void FChooserTableViewModel::QueueRowTransaction(UChooserRowDetails* RowDetails)
@@ -370,46 +380,14 @@ void FChooserTableViewModel::AddColumn(const UScriptStruct* ColumnType)
 	const FScopedTransaction Transaction(LOCTEXT("Add Column Transaction", "Add Column"));
 	Chooser->Modify(true);
 
-	FInstancedStruct NewColumn;
-	NewColumn.InitializeAs(ColumnType);
-	FChooserColumnBase& NewColumnRef = NewColumn.GetMutable<FChooserColumnBase>();
-	NewColumnRef.Initialize(Chooser);
-
-	int32 InsertIndex = 0;
-	if (NewColumnRef.IsRandomizeColumn())
+	int32 InsertIndex = TableEditing::AddColumn(Chooser, ColumnType);
+	if (InsertIndex == INDEX_NONE)
 	{
-		// add randomization column at the end (do nothing if there already is one)
-		InsertIndex = Chooser->ColumnsStructs.Num();
-		if (InsertIndex == 0 || !Chooser->ColumnsStructs[InsertIndex - 1].Get<FChooserColumnBase>().IsRandomizeColumn())
-		{
-			Chooser->ColumnsStructs.Add(MoveTemp(NewColumn));
-		}
-	}
-	else if (NewColumnRef.HasOutputs())
-	{
-		// add output columns at the end (but before any randomization column)
-		InsertIndex = Chooser->ColumnsStructs.Num();
-		if (InsertIndex > 0 && Chooser->ColumnsStructs[InsertIndex - 1].Get<FChooserColumnBase>().IsRandomizeColumn())
-		{
-			InsertIndex--;
-		}
-		Chooser->ColumnsStructs.Insert(MoveTemp(NewColumn), InsertIndex);
-	}
-	else
-	{
-		// add other columns after the last non-output, non-randomization column
-		while(InsertIndex < Chooser->ColumnsStructs.Num())
-		{
-			const FChooserColumnBase& Column = Chooser->ColumnsStructs[InsertIndex].Get<FChooserColumnBase>();
-			if (Column.HasOutputs() || Column.IsRandomizeColumn())
-			{
-				break;
-			}
-			InsertIndex++;
-		}
-		Chooser->ColumnsStructs.Insert(MoveTemp(NewColumn), InsertIndex);
+		// a randomize column already exists, select it
+		InsertIndex = Chooser->ColumnsStructs.Num() - 1;
 	}
 
+	Chooser->PostEditChange();
 	UpdateTableColumns();
 	UpdateTableRows();
 
@@ -446,7 +424,7 @@ void FChooserTableViewModel::RefreshRowSelectionDetails()
 			Selection->Row = SelectedRowIndex;
 			Selection->Properties.Reset();
 		
-			if (Chooser->ResultType != EObjectChooserResultType::NoPrimaryResult)
+			if (Chooser->GetResultType() != EObjectChooserResultType::NoPrimaryResult)
 			{
 				FInstancedStruct& Result = SelectedRowIndex == ColumnWidget_SpecialIndex_Fallback? Chooser->FallbackResult : Chooser->ResultsStructs[SelectedRowIndex];
 				Selection->Properties.AddProperties({ResultPropertyDesc});
@@ -487,7 +465,7 @@ void FChooserTableViewModel::RefreshRowSelectionDetails()
 
 void FChooserTableViewModel::UpdateTableRows()
 {
-	RefreshTableRowsDelegate.ExecuteIfBound();
+	RootChooser->RowsChanged.Broadcast();
 }
 
 void FChooserTableViewModel::DeleteColumn(int32 Index)
@@ -499,6 +477,7 @@ void FChooserTableViewModel::DeleteColumn(int32 Index)
 	{
 		Chooser->Modify(true);
 		Chooser->ColumnsStructs.RemoveAt(Index);
+		Chooser->PostEditChange();
 		UpdateTableColumns();
 	}
 }
@@ -514,45 +493,38 @@ int32 FChooserTableViewModel::DeleteRowsInternal(TConstArrayView<int32> InRowsTo
 	if (UChooserTable* Chooser = GetChooser())
 	{
 		Chooser->Modify();
-		
-		// sort indices in reverse
-		TArray<int32> RowsToDelete;
-		RowsToDelete = InRowsToDelete;
-		RowsToDelete.Sort(TGreater<>());
 
-		// calling DeleteRows on columns before removing them from FallbackResult / DisabledRows / ResultsStructs,
-		// so they are aware of what's gonna be deleted, and access those properties to remove references, etc.
-		for(FInstancedStruct& ColumnData : Chooser->ColumnsStructs)
-		{
-			FChooserColumnBase& Column = ColumnData.GetMutable<FChooserColumnBase>();
-			Column.DeleteRows(RowsToDelete);
-		}
+		RowIndexToRemember = TableEditing::DeleteRows(Chooser, InRowsToDelete, RowIndexToRemember);
 
-		// removing RowsToDelete from FallbackResult / DisabledRows / ResultsStructs
-		for(int32 RowIndex : RowsToDelete)
-		{
-			if (RowIndex == ColumnWidget_SpecialIndex_Fallback)
-			{
-				Chooser->FallbackResult.Reset();
-			}
-			else
-			{
-				if (RowIndex <= RowIndexToRemember)
-				{
-					RowIndexToRemember--;
-				}
-				Chooser->ResultsStructs.RemoveAt(RowIndex);
-				Chooser->DisabledRows.RemoveAt(RowIndex);
-			}
-		}
-
-		
+		Chooser->PostEditChange();
 		UpdateTableRows();
 	}
 
 	return RowIndexToRemember;
 }
-	
+
+void FChooserTableViewModel::DeleteGroupsInternal(TConstArrayView<int32> GroupIndices)
+{
+	UChooserTable* Chooser = GetChooser();
+	if (!Chooser || GroupIndices.IsEmpty())
+	{
+		return;
+	}
+
+	Chooser->Modify();
+
+	// Delete from the back, so each index stays valid.
+	TArray<int32> GroupsToDelete(GroupIndices);
+	GroupsToDelete.Sort(TGreater<>());
+	for (int32 GroupIndex : GroupsToDelete)
+	{
+		TableEditing::DeleteGroup(Chooser, GroupIndex);
+	}
+
+	Chooser->PostEditChange();
+	UpdateTableRows();
+}
+
 void FChooserTableViewModel::MoveRows(TConstArrayView<int32> RowIndices, int32 TargetIndex)
 {
 	const FScopedTransaction Transaction(LOCTEXT("Move Row(s)", "Move Row(s)"));
@@ -570,6 +542,7 @@ void FChooserTableViewModel::AutoPopulateColumn(int32 ColumnIndex)
 			const FScopedTransaction Transaction(LOCTEXT("Autopopulate Column", "Autopopulate Column"));
 			Chooser->Modify();
 			AutoPopulateColumn(Chooser->ColumnsStructs[ColumnIndex].GetMutable<FChooserColumnBase>());
+			Chooser->PostEditChange();
 		}
 	}
 }
@@ -599,11 +572,13 @@ void FChooserTableViewModel::AutoPopulateRows(TConstArrayView<int32> RowIndices)
 	{
 		const FScopedTransaction Transaction(LOCTEXT("Auto Populate Selection", "Auto Populate Selection"));
 		Chooser->Modify();
-		
+
 		for(int32 RowIndex : RowIndices)
 		{
 			AutoPopulateRow(RowIndex);
 		}
+
+		Chooser->PostEditChange();
 	}
 }
 
@@ -677,6 +652,7 @@ void FChooserTableViewModel::AutoPopulateAll()
 			FChooserColumnBase& Column = ColumnData.GetMutable<FChooserColumnBase>();
 			AutoPopulateColumn(Column);
 		}
+		Chooser->PostEditChange();
 	}
 }
 
@@ -739,6 +715,8 @@ void FChooserTableViewModel::ToggleDisableColumn(int32 ColumnIndex)
 			FChooserColumnBase& Column = Chooser->ColumnsStructs[ColumnIndex].GetMutable<FChooserColumnBase>();
 			Column.bDisabled = !Column.bDisabled;
 		}
+
+		Chooser->PostEditChange();
 	}
 }
 
@@ -757,6 +735,7 @@ void FChooserTableViewModel::ToggleDisableRows(TConstArrayView<int32> RowIndices
 				Chooser->DisabledRows[Row] = !bDisabled;
 			}
 		}
+		Chooser->PostEditChange();
 		RefreshRowSelectionDetails();
 	}
 }
@@ -768,10 +747,9 @@ void FChooserTableViewModel::DuplicateColumn(int32 ColumnIndex)
 	if (Chooser->ColumnsStructs.IsValidIndex(ColumnIndex))
 	{
 		Chooser->Modify();
-		FInstancedStruct Column = Chooser->ColumnsStructs[ColumnIndex];
-		Chooser->ColumnsStructs.Insert(Column,ColumnIndex);
-		// technically unnecessary, but let the column know that it needs to be initialized since it got duplicated
-		Chooser->ColumnsStructs[ColumnIndex].GetMutable<FChooserColumnBase>().Initialize(Chooser);
+		// copies the cell data with CopyRow/CopyFallback, since copying the column struct doesn't copy all cell data (eg PoseSearch databases)
+		TableEditing::DuplicateColumn(Chooser, ColumnIndex);
+		Chooser->PostEditChange();
 	}
 
 	UpdateTableColumns();
@@ -792,7 +770,7 @@ void FChooserTableViewModel::DuplicateRows(TConstArrayView<int32> RowIndices)
 	if (MaxSelectedRow>=0)
 	{
 		UChooserTable* RowCopy = CopyRowsInternal(RowIndices);
-		PasteInternal(RowCopy, MaxSelectedRow + 1);
+		PasteInternal(RowCopy, MaxSelectedRow + 1, true);
 	}
 }
 
@@ -811,18 +789,7 @@ bool FChooserTableViewModel::HasFallbackSelected()
 
 bool FChooserTableViewModel::CanMoveRowsUp(TConstArrayView<int32> RowIndices)
 {
-	UChooserTable* Chooser = GetChooser();
-
-	int32 MinSelectedRow = Chooser->ResultsStructs.Num();
-	for(int32 RowIndex : RowIndices)
-	{
-		if (RowIndex != ColumnWidget_SpecialIndex_Fallback)
-		{
-			MinSelectedRow = FMath::Min(RowIndex, MinSelectedRow);
-		}
-	}
-
-	return MinSelectedRow > 0;
+	return TableEditing::CanMoveRowsUp(GetChooser(), RowIndices);
 }
 
 int32 FChooserTableViewModel::GetNumRows() const
@@ -836,15 +803,7 @@ int32 FChooserTableViewModel::GetNumRows() const
 
 bool FChooserTableViewModel::CanMoveRowsDown(TConstArrayView<int32> RowIndices)
 {
-	UChooserTable* Chooser = GetChooser();
-	
-	int32 MaxSelectedRow = -1;
-	for(int32 RowIndex : RowIndices)
-	{
-		MaxSelectedRow = FMath::Max(RowIndex, MaxSelectedRow);
-	}
-
-	return MaxSelectedRow < Chooser->ResultsStructs.Num() - 1;
+	return TableEditing::CanMoveRowsDown(GetChooser(), RowIndices);
 }
 
 bool FChooserTableViewModel::IsRandomizeColumn(int32 ColumnIndex)
@@ -904,144 +863,9 @@ void FChooserTableViewModel::MoveColumnRight(int32 ColumnIndex)
 	}
 }
 
-UChooserTable* DuplicateNestedChooser(UChooserTable* Chooser, UChooserTable* NewOuter)
+UChooserTable* FChooserTableViewModel::CopyRowsInternal(TConstArrayView<int32> RowIndices, TConstArrayView<int32> GroupIndices)
 {
-	UChooserTable* RootTable = NewOuter->GetRootChooser();
-	if (TObjectPtr<UObject>* FoundTable = RootTable->NestedObjects.FindByPredicate([Chooser](UObject* Object)
-		{
-			if (Cast<UChooserTable>(Object))
-			{
-				return Object->GetName() == Chooser->GetName();
-			}
-			return false;
-		}))
-	{
-		// we already duplicated this table
-		return Cast<UChooserTable>(*FoundTable);
-	}
-	
-	UChooserTable* NewTable = NewObject<UChooserTable>(NewOuter, Chooser->GetFName(), RF_Transactional);
-	NewTable->ResultsStructs = Chooser->ResultsStructs;
-	NewTable->DisabledRows = Chooser->DisabledRows;
-	
-	// @todo: add fallback FallbackResult copy support (NewTable->FallbackResult = Chooser->FallbackResult)
-	NewTable->RootChooser = RootTable;
-	RootTable->AddNestedObject(NewTable);
-
-	// copy all columns
-	NewTable->ColumnsStructs = Chooser->ColumnsStructs;
-	for (FInstancedStruct& ColumnData : NewTable->ColumnsStructs)
-	{
-		FChooserColumnBase& Column = ColumnData.GetMutable<FChooserColumnBase>();
-		Column.Initialize(NewTable);
-	}
-
-	// clear all column's cell data
-	for (FInstancedStruct& ColumnData : NewTable->ColumnsStructs)
-	{
-		FChooserColumnBase& Column = ColumnData.GetMutable<FChooserColumnBase>();
-		Column.SetNumRows(0);
-		Column.SetNumRows(Chooser->ResultsStructs.Num());
-	}
-
-	for (int32 RowIndex = 0; RowIndex < Chooser->ResultsStructs.Num(); RowIndex++)
-	{
-		for (int32 ColumnIndex = 0; ColumnIndex < NewTable->ColumnsStructs.Num(); ColumnIndex++)
-		{
-			FChooserColumnBase& SourceColumn = Chooser->ColumnsStructs[ColumnIndex].GetMutable<FChooserColumnBase>();
-			FChooserColumnBase& TargetColumn = NewTable->ColumnsStructs[ColumnIndex].GetMutable<FChooserColumnBase>();
-			TargetColumn.CopyRow(SourceColumn, RowIndex, RowIndex);
-		}
-	}
-
-	for (FInstancedStruct& ResultData : NewTable->ResultsStructs)
-	{
-		if (FNestedChooser* NestedChooser = ResultData.GetMutablePtr<FNestedChooser>())
-		{
-			if (NestedChooser->Chooser)
-			{
-				NestedChooser->Chooser = DuplicateNestedChooser(NestedChooser->Chooser, NewTable);
-			}
-		}
-	}
-
-	return NewTable;
-}
-
-UChooserTable* FChooserTableViewModel::CopyRowsInternal(TConstArrayView<int32> RowIndices)
-{
-	UChooserTable* CopyData = NewObject<UChooserTable>(GetTransientPackage());
-
-	UChooserTable* Chooser = GetChooser();
-
-	// copy context data from root table
-	CopyData->OutputObjectType = RootChooser->OutputObjectType;
-	CopyData->ResultType = RootChooser->ResultType;
-	CopyData->ContextData = RootChooser->ContextData;
-
-	TArray<int32> RowIndicesCopy;
-	RowIndicesCopy = RowIndices;
-	RowIndicesCopy.Sort();
-	
-	
-	if (RowIndicesCopy.Num() > 0 && RowIndicesCopy[0] == ColumnWidget_SpecialIndex_Fallback)
-	{
-		RowIndicesCopy.RemoveAt(0);
-		CopyData->FallbackResult = Chooser->FallbackResult;
-		if (FNestedChooser* CopiedNestedChooser = CopyData->FallbackResult.GetMutablePtr<FNestedChooser>())
-		{
-			// if the fallback result was a nested chooser, duplicate it
-			CopiedNestedChooser->Chooser = DuplicateNestedChooser(CopiedNestedChooser->Chooser, CopyData);
-		}
-	}
-
-	CopyData->ResultsStructs.SetNum(RowIndicesCopy.Num());
-	CopyData->DisabledRows.SetNum(RowIndicesCopy.Num());
-
-	// add the selected results and column data
-	
-	for (int32 RowIndex = 0; RowIndex < RowIndicesCopy.Num(); RowIndex++)
-	{
-		CopyData->ResultsStructs[RowIndex] = Chooser->ResultsStructs[RowIndicesCopy[RowIndex]];
-		if (FNestedChooser* CopiedNestedChooser = CopyData->ResultsStructs[RowIndex].GetMutablePtr<FNestedChooser>())
-		{
-			if (CopiedNestedChooser->Chooser)
-			{
-				// if the result for this row was a nested chooser (with a valid chooser assigned), duplicate it
-				CopiedNestedChooser->Chooser = DuplicateNestedChooser(CopiedNestedChooser->Chooser, CopyData);
-			}
-		}
-
-		CopyData->DisabledRows[RowIndex] = Chooser->DisabledRows[RowIndicesCopy[RowIndex]];
-	}
-
-	// copy all columns
-	CopyData->ColumnsStructs = Chooser->ColumnsStructs;
-	for (FInstancedStruct& ColumnData : CopyData->ColumnsStructs)
-	{
-		FChooserColumnBase& Column = ColumnData.GetMutable<FChooserColumnBase>();
-		Column.Initialize(CopyData);
-	}
-
-	// clear all column's cell data
-	for (FInstancedStruct& ColumnData : CopyData->ColumnsStructs)
-	{
-		FChooserColumnBase& Column = ColumnData.GetMutable<FChooserColumnBase>();
-		Column.SetNumRows(0);
-		Column.SetNumRows(RowIndicesCopy.Num());
-	}
-
-	for (int32 RowIndex = 0; RowIndex < RowIndicesCopy.Num(); RowIndex++)
-	{
-		for (int32 ColumnIndex = 0; ColumnIndex < CopyData->ColumnsStructs.Num(); ColumnIndex++)
-		{
-			FChooserColumnBase& SourceColumn = Chooser->ColumnsStructs[ColumnIndex].GetMutable<FChooserColumnBase>();
-			FChooserColumnBase& TargetColumn = CopyData->ColumnsStructs[ColumnIndex].GetMutable<FChooserColumnBase>();
-			TargetColumn.CopyRow(SourceColumn, RowIndicesCopy[RowIndex], RowIndex);
-		}
-	}
-	
-	return CopyData;
+	return TableEditing::CopyRowsToClipboard(GetChooser(), RowIndices, GroupIndices);
 }
 
 void FChooserTableViewModel::SetChooser(UChooserTable* Chooser)
@@ -1053,33 +877,9 @@ void FChooserTableViewModel::SetChooser(UChooserTable* Chooser)
 
 UChooserTable* FChooserTableViewModel::CopyColumnInternal(int32 ColumnIndex)
 {
-	UChooserTable* CopyData = NewObject<UChooserTable>(GetTransientPackage());
-
-	UChooserTable* Chooser = GetChooser();
-
-	// copy context data from root table
-	CopyData->OutputObjectType = RootChooser->OutputObjectType;
-	CopyData->ResultType = RootChooser->ResultType;
-	CopyData->ContextData = RootChooser->ContextData;
-
-	// add selected column including all the cell data, using CopyRow to properly transfer
-	// per-row references (e.g. database pointers) into CopyData's NestedObjects so they
-	// survive text serialization to the clipboard.
-	CopyData->ColumnsStructs.Add(Chooser->ColumnsStructs[ColumnIndex]);
-	FChooserColumnBase& SourceColumn = Chooser->ColumnsStructs[ColumnIndex].GetMutable<FChooserColumnBase>();
-	FChooserColumnBase& CopiedColumn = CopyData->ColumnsStructs.Last().GetMutable<FChooserColumnBase>();
-	CopiedColumn.Initialize(CopyData);
-	CopiedColumn.SetNumRows(0);
-	CopiedColumn.SetNumRows(Chooser->ResultsStructs.Num());
-	for (int32 RowIndex = 0; RowIndex < Chooser->ResultsStructs.Num(); RowIndex++)
-	{
-		CopiedColumn.CopyRow(SourceColumn, RowIndex, RowIndex);
-	}
-	CopiedColumn.CopyFallback(SourceColumn);
-
-	return CopyData;
+	return TableEditing::CopyColumnToClipboard(GetChooser(), ColumnIndex);
 }
-	
+
 void FChooserTableViewModel::CopyColumn(int32 ColumnIndex)
 {
 	UChooserTable* CopyData = CopyColumnInternal(ColumnIndex);
@@ -1094,9 +894,9 @@ void FChooserTableViewModel::CopyColumn(int32 ColumnIndex)
 	FPlatformApplicationMisc::ClipboardCopy(*Archive);
 }
 
-void FChooserTableViewModel::CopyRows(TConstArrayView<int32> RowsToCopy)
+void FChooserTableViewModel::CopyRows(TConstArrayView<int32> RowsToCopy, TConstArrayView<int32> GroupsToCopy)
 {
-	UChooserTable* CopyData = CopyRowsInternal(RowsToCopy);
+	UChooserTable* CopyData = CopyRowsInternal(RowsToCopy, GroupsToCopy);
 
 	// Clear the mark state for saving.
 	UnMarkAllObjects(EObjectMark(OBJECTMARK_TagExp | OBJECTMARK_TagImp));
@@ -1148,61 +948,29 @@ protected:
 	}
 };
 
-static FString GetColumnName(FChooserColumnBase& Column)
-{
-	if (FChooserParameterBase* InputValue = Column.GetInputValue())
-	{
-		return InputValue->GetDebugName();
-	}
-	return FString();
-}
-	
-void FChooserTableViewModel::PasteInternal(UChooserTable* PastedContent, int32 PasteRowIndex)
+void FChooserTableViewModel::PasteInternal(UChooserTable* PastedContent, int32 PasteRowIndex, bool bJoinPreviousGroup, int32 TargetGroupIndex)
 {
 	UChooserTable* Chooser = GetChooser();
 	Chooser->Modify();
-	
-	if (PastedContent->ResultsStructs.IsEmpty() && !PastedContent->FallbackResult.IsValid())
+
+	if (PastedContent->ResultsStructs.IsEmpty() && !PastedContent->FallbackResult.IsValid() && PastedContent->Groups.IsEmpty())
 	{
-		// pasting a column
+		// pasting a column, after the selected column if there is one
 		int32 InsertColumnIndex = Chooser->ColumnsStructs.Num();
 		if (CurrentSelectionType == ESelectionType::Column && SelectedColumn)
 		{
 			InsertColumnIndex = FMath::Min(InsertColumnIndex, SelectedColumn->Column + 1);
 		}
-		
-		if (Chooser->ColumnsStructs.Num() > 0 && Chooser->ColumnsStructs.Num() == InsertColumnIndex)
-		{
-			// if were inserting at the end, there is a randomize column, insert new columns before it
-			if (Chooser->ColumnsStructs.Last().Get<FChooserColumnBase>().IsRandomizeColumn())
-			{
-				InsertColumnIndex--;
-			}
-		}
 
-		int32 CurrentInsertColumnIndex = InsertColumnIndex;
-		for (FInstancedStruct& ColumnData : PastedContent->ColumnsStructs)
+		const TableEditing::FPasteResult PasteResult = TableEditing::Paste(Chooser, PastedContent, 0, InsertColumnIndex, true);
+		if (PasteResult.NumColumns > 0)
 		{
-			FChooserColumnBase& PastedColumn = ColumnData.GetMutable<FChooserColumnBase>();
-			Chooser->ColumnsStructs.Insert(ColumnData, CurrentInsertColumnIndex);
-			FChooserColumnBase& Column = Chooser->ColumnsStructs[CurrentInsertColumnIndex].GetMutable<FChooserColumnBase>();
-			Column.Initialize(Chooser);
-			Column.SetNumRows(0);
-			Column.SetNumRows(Chooser->ResultsStructs.Num());
-			for (int32 RowIndex = 0; RowIndex < Chooser->ResultsStructs.Num(); RowIndex++)
-			{
-				Column.CopyRow(PastedColumn, RowIndex, RowIndex);
-			}
-			Column.CopyFallback(PastedColumn);
-			++CurrentInsertColumnIndex;
+			SelectColumn(Chooser, PasteResult.FirstColumn);
 		}
-
-		SelectColumn(Chooser, InsertColumnIndex);
 	}
 	else
 	{
 		// pasting rows
-		int32 RowsToPaste = PastedContent->ResultsStructs.Num();
 
 		// figure out where to start inserting
 		int32 InsertIndex = Chooser->ResultsStructs.Num();
@@ -1228,147 +996,38 @@ void FChooserTableViewModel::PasteInternal(UChooserTable* PastedContent, int32 P
 				else
 				{
 					InsertIndex++;
+					bJoinPreviousGroup = true;
 				}
 			}
 		}
 
-		if (PastedContent->ResultsStructs.Num() > 0)
-		{
-			Chooser->ResultsStructs.Insert(PastedContent->ResultsStructs, InsertIndex);
-			Chooser->DisabledRows.Insert(PastedContent->DisabledRows, InsertIndex);
-
-			// Make sure each column has the same number of row datas as there are results
-			for(FInstancedStruct& ColumnData : Chooser->ColumnsStructs)
-			{
-				FChooserColumnBase& Column = ColumnData.GetMutable<FChooserColumnBase>();
-				Column.InsertRows(InsertIndex, RowsToPaste);
-			}
-		}
-		if (PastedContent->FallbackResult.IsValid())
-		{
-			// paste fallback result if copy data has one
-			Chooser->FallbackResult = PastedContent->FallbackResult;
-			if (FNestedChooser* NestedChooser = Chooser->FallbackResult.GetMutablePtr<FNestedChooser>())
-			{
-				// duplicate the nested chooser if the fallback result refers to a nested chooser
-				NestedChooser->Chooser = DuplicateNestedChooser(NestedChooser->Chooser, Chooser);
-			}
-		}
-		
-		if (!PastedContent->NestedObjects.IsEmpty())
-		{
-			// if there were nested choosers in the copy buffer we have to remap or paste them here
-			for (int32 ResultIndex = InsertIndex; ResultIndex < PastedContent->ResultsStructs.Num() + InsertIndex; ResultIndex++)
-			{
-				if (FNestedChooser* NestedChooser = Chooser->ResultsStructs[ResultIndex].GetMutablePtr<FNestedChooser>())
-				{
-					NestedChooser->Chooser = DuplicateNestedChooser(NestedChooser->Chooser, Chooser);
-				}
-			}
-		}
-
-		// try to also paste column data from columns in the paste buffer which match the columns in the current chooser
-		// -- matching by column type and input value name
-
-		// keep track of target columns that have already been matched, to avoid matching multiple source columns with the same target column
-		TArray<bool> MatchedTargetColumns;
-		MatchedTargetColumns.SetNum(Chooser->ColumnsStructs.Num());
-
-		// keep track of which source columns were matched, so we can add new columns for the unmatched ones after
-		TArray<bool> MatchedSourceColumns;
-		MatchedSourceColumns.SetNum(PastedContent->ColumnsStructs.Num());
-		
-		for(int32 SourceColumnIndex = 0; SourceColumnIndex < PastedContent->ColumnsStructs.Num(); SourceColumnIndex++)
-		{
-			FInstancedStruct& PastedColumnData = PastedContent->ColumnsStructs[SourceColumnIndex];
-			FChooserColumnBase& PastedColumn = PastedColumnData.GetMutable<FChooserColumnBase>();
-			FString PastedColumnName = GetColumnName(PastedColumn);
-			for(int32 TargetColumnIndex = 0; TargetColumnIndex < Chooser->ColumnsStructs.Num(); TargetColumnIndex++)
-			{
-				if (!MatchedTargetColumns[TargetColumnIndex])
-				{
-					FInstancedStruct& ColumnData = Chooser->ColumnsStructs[TargetColumnIndex];
-					if (ColumnData.GetScriptStruct() == PastedColumnData.GetScriptStruct())
-					{
-						FChooserColumnBase& Column = ColumnData.GetMutable<FChooserColumnBase>();
-						FString ColumnName = GetColumnName(Column);
-
-						if (ColumnName == PastedColumnName)
-						{
-							MatchedTargetColumns[TargetColumnIndex] = true;
-							MatchedSourceColumns[SourceColumnIndex] = true;
-
-							// found a match, copy the data over
-							for (int32 i = 0; i < RowsToPaste; i++)
-							{
-								Column.CopyRow(PastedColumn, i, InsertIndex + i);
-							}
-
-							if (PastedContent->FallbackResult.IsValid())
-							{
-								// if the fallback row was copied, paste the fallback data for columns
-								Column.CopyFallback(PastedColumn);
-							}
-							break;
-						}
-					}
-				}
-			}
-		}
-		
-		// add new columns for any source columns that were unmatched
-		
-		int32 InsertColumnIndex = Chooser->ColumnsStructs.Num();
-		if (Chooser->ColumnsStructs.Num() > 0)
-		{
-			// if there is a randomize column, insert new columns before it
-			if (Chooser->ColumnsStructs.Last().Get<FChooserColumnBase>().IsRandomizeColumn())
-			{
-				InsertColumnIndex--;
-			}
-		}
-
-		for(int32 SourceColumnIndex = 0; SourceColumnIndex < PastedContent->ColumnsStructs.Num(); SourceColumnIndex++)
-		{
-			if (!MatchedSourceColumns[SourceColumnIndex])
-			{
-				FInstancedStruct& PastedColumnData = PastedContent->ColumnsStructs[SourceColumnIndex];
-				FChooserColumnBase& PastedColumn = PastedColumnData.GetMutable<FChooserColumnBase>();
-				// if we couldn't find a match, paste a new column
-				Chooser->ColumnsStructs.Insert(PastedColumnData, InsertColumnIndex);
-				FChooserColumnBase& Column = Chooser->ColumnsStructs[InsertColumnIndex].GetMutable<FChooserColumnBase>();
-				Column.Initialize(Chooser);
-				InsertColumnIndex++;
-				Column.SetNumRows(0);
-				Column.SetNumRows(Chooser->ResultsStructs.Num());
-				for (int32 i = 0; i < RowsToPaste; i++)
-				{
-					Column.CopyRow(PastedColumn, i, InsertIndex + i);
-				}
-			}
-		}
+		// reuse nested choosers by name: moving rows by drag and drop deletes the rows and then pastes a copy of them,
+		// which must refer to the original nested choosers
+		const TableEditing::FPasteResult PasteResult = TableEditing::Paste(Chooser, PastedContent, InsertIndex, 0, true, bJoinPreviousGroup, TargetGroupIndex);
 
 		ClearSelectedRows();
 		RefreshAll();
 
 		TArray<int32, TInlineAllocator<256>> SelectedIndices;
-		SelectedIndices.Reserve(RowsToPaste+1);
-		
+		SelectedIndices.Reserve(PasteResult.NumRows + 1);
+
 		// select the inserted rows
-		for (int32 i = 0; i < RowsToPaste; i++)
+		for (int32 i = 0; i < PasteResult.NumRows; i++)
 		{
-			SelectedIndices.Add(InsertIndex + i);
+			SelectedIndices.Add(PasteResult.FirstRow + i);
 		}
-		if(PastedContent->FallbackResult.IsValid())
+		if (PasteResult.bPastedFallback)
 		{
 			SelectedIndices.Add(ColumnWidget_SpecialIndex_Fallback);
 		}
 
 		SelectRows(SelectedIndices);
 	}
+
+	Chooser->PostEditChange();
 }
 
-void FChooserTableViewModel::Paste()
+void FChooserTableViewModel::Paste(int32 TargetGroupIndex)
 {
 	// Get the text from the clipboard.
 	FString ClipboardText;
@@ -1383,7 +1042,16 @@ void FChooserTableViewModel::Paste()
 		if (UChooserTable* PastedContent = Factory.ClipboardContent)
 		{
 			FScopedTransaction Transaction(LOCTEXT("Paste Chooser Data", "Paste Chooser Data"));
-			PasteInternal(PastedContent);
+			if (Chooser->Groups.IsValidIndex(TargetGroupIndex))
+			{
+				int32 FirstRow, EndRow;
+				TableEditing::GetGroupRowRange(Chooser, TargetGroupIndex, FirstRow, EndRow);
+				PasteInternal(PastedContent, EndRow, false, TargetGroupIndex);
+			}
+			else
+			{
+				PasteInternal(PastedContent);
+			}
 			RefreshAll();
 		}
 	}

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Tests/InteractiveToolsFrameworkTestUtilities.h"
 
@@ -11,11 +12,13 @@
 #include "Elements/Framework/TypedElementHandle.h"
 #include "Elements/Framework/TypedElementSelectionSet.h"
 #include "Engine/StaticMeshActor.h"
+#include "Misc/App.h"
 #include "SceneInterface.h"
 #include "SceneView.h"
 #include "SLevelViewport.h"
 #include "Tests/AutomationEditorCommon.h"
 #include "Widgets/Docking/SDockTab.h"
+#include "Widgets/SViewport.h"
 
 namespace UE::Editor::InteractiveToolsFramework::Tests
 {
@@ -198,9 +201,13 @@ namespace UE::Editor::InteractiveToolsFramework::Tests
 
 	float FLocator::GetEstimatedTime() const
 	{
-		// Conservative estimate
-		constexpr float FramesPerSecond = 30.0f;
-		return Steps * (1.0f / FramesPerSecond); 
+		// The automation driver advances at most one action per rendered frame, 
+		// so we need to measure the frame time, rather than rely on a nominal FPS.
+		constexpr float NominalFramesPerSecond = 30.0f;
+		constexpr float NominalFrameTime = 1.0f / NominalFramesPerSecond;
+
+		const float MeasuredFrameTime = static_cast<float>(FApp::GetDeltaTime());
+		return Steps * FMath::Max(NominalFrameTime, MeasuredFrameTime);
 	}
 
 	FLocator FLocator::Empty()
@@ -333,8 +340,19 @@ namespace UE::Editor::InteractiveToolsFramework::Tests
 	FLevelEditorProvider::FLevelEditorProvider(const TSharedRef<ILevelEditor>& InLevelEditor)
 	{
 		LevelEditor = InLevelEditor;
-		ViewportWidgetPath = TEXT("<SLevelEditor>//<SLevelViewport>//<SViewport>");
-		ViewportLocator = By::Path(ViewportWidgetPath);
+		ViewportWidgetPath = TEXT("Active Level Editor SViewport");
+		ViewportLocator = By::WidgetLambda(
+			[LevelEditor = InLevelEditor](TArray<TSharedRef<SWidget>>& OutWidgets)
+			{
+				if (const TSharedPtr<SLevelViewport> ActiveViewport = LevelEditor->GetActiveViewportInterface())
+				{
+					if (const TSharedPtr<SViewport> ViewportWidget = ActiveViewport->GetViewportWidget().Pin())
+					{
+						OutWidgets.Add(ViewportWidget.ToSharedRef());
+					}
+				}
+			},
+			ViewportWidgetPath);
 
 		constexpr FLazyName LevelEditorTabName = "LevelEditor";
 		const TSharedPtr<SDockTab> LevelEditorTab = FGlobalTabmanager::Get()->TryInvokeTab(FTabId(LevelEditorTabName));

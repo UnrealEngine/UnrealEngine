@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 #pragma once
 
 #include "NiagaraCommon.h"
@@ -52,9 +53,16 @@ public:
 	UPROPERTY(EditAnywhere, Category = "ActorComponent", meta=(EditCondition="SourceMode==ENDIActorComponentSourceMode::LocalPlayer"))//, EditConditionHides))
 	int32 LocalPlayerIndex = 0;
 
+#if WITH_EDITORONLY_DATA
 	/** Optional source actor to use, if the user parameter binding is valid this will be ignored. */
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	UPROPERTY()
+	TLazyObjectPtr<AActor> SourceActor_DEPRECATED;
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+#endif
+
 	UPROPERTY(EditAnywhere, Category = "ActorComponent")
-	TLazyObjectPtr<AActor> SourceActor;
+	TSoftObjectPtr<AActor> SourceActorRef;
 
 	/** User parameter binding to use, overrides SourceActor.  Can be set by Blueprint, etc. */
 	UPROPERTY(EditAnywhere, Category = "ActorComponent")
@@ -67,6 +75,7 @@ public:
 	
 	//UObject Interface
 	NIAGARA_API virtual void PostInitProperties() override;
+	NIAGARA_API virtual void PostLoad() override;
 	//UObject Interface End
 
 	NIAGARA_API class UActorComponent* ResolveComponent(FNiagaraSystemInstance* SystemInstance, const void* PerInstanceData) const;

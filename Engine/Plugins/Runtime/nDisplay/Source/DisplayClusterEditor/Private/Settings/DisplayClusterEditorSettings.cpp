@@ -1,8 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "DisplayClusterEditorSettings.h"
 
 #include "DisplayClusterEditorEngine.h"
+#include "DisplayClusterEditorLog.h"
 #include "DisplayClusterGameEngine.h"
 #include "DisplayClusterPlayerInput.h"
 #include "DisplayClusterViewportClient.h"
@@ -24,26 +26,30 @@ void UDisplayClusterEditorSettings::PostEditChangeProperty(FPropertyChangedEvent
 
 	SaveConfig();
 
+	const FString DefaultEnginePath = FPaths::Combine(FPaths::ProjectConfigDir(), TEXT("DefaultEngine.ini"));
+	const FString DefaultGamePath   = FPaths::Combine(FPaths::ProjectConfigDir(), TEXT("DefaultGame.ini"));
+	const FString DefaultInputPath  = FPaths::Combine(FPaths::ProjectConfigDir(), TEXT("DefaultInput.ini"));
+
+	// Reset read-only flag from the config files; this object's own settings are saved to DefaultEngine.ini too
+	{
+		const FString* ConfigFiles[] = { &DefaultEnginePath, &DefaultGamePath, &DefaultInputPath };
+
+		for (const FString* ConfigFile : ConfigFiles)
+		{
+			if (FPlatformFileManager::Get().GetPlatformFile().IsReadOnly(**ConfigFile))
+			{
+				FPlatformFileManager::Get().GetPlatformFile().SetReadOnly(**ConfigFile, false);
+			}
+		}
+	}
+
+	// The flushes below write GConfig's whole copy of DefaultEngine.ini. Refresh it first, so changes saved to the file
+	// since it was read (this object's section, or other settings saved from the Project Settings window) survive.
+	GConfig->LoadFile(DefaultEnginePath);
+
 	if (PropertyChangedEvent.Property != nullptr)
 	{
 		const FName PropertyName = PropertyChangedEvent.Property->GetFName();
-
-		const FString DefaultEnginePath = FPaths::Combine(FPaths::ProjectConfigDir(), TEXT("DefaultEngine.ini"));
-		const FString DefaultGamePath   = FPaths::Combine(FPaths::ProjectConfigDir(), TEXT("DefaultGame.ini"));
-		const FString DefaultInputPath  = FPaths::Combine(FPaths::ProjectConfigDir(), TEXT("DefaultInput.ini"));
-
-		// Reset read-only flag from the config files
-		{
-			const FString* ConfigFiles[] = { &DefaultEnginePath, &DefaultGamePath, &DefaultInputPath };
-
-			for (const FString* ConfigFile : ConfigFiles)
-			{
-				if (FPlatformFileManager::Get().GetPlatformFile().IsReadOnly(**ConfigFile))
-				{
-					FPlatformFileManager::Get().GetPlatformFile().SetReadOnly(**ConfigFile, false);
-				}
-			}
-		}
 
 		if (PropertyName == GET_MEMBER_NAME_CHECKED(UDisplayClusterEditorSettings, bEnabled))
 		{
@@ -117,4 +123,14 @@ void UDisplayClusterEditorSettings::PostEditChangeProperty(FPropertyChangedEvent
 			GConfig->LoadFile(DefaultEnginePath);
 		}
 	}
+
+	// Persist like the Project Settings window does, so script edits outlive the session. This comes after the flushes
+	// above, which would otherwise overwrite the section it writes.
+	if (!TryUpdateDefaultConfigFile(FString(), false))
+	{
+		UE_LOGF(LogDisplayClusterEditor, Error, "Couldn't save the nDisplay settings to %ls (is it read-only?); the change applies to this session only", *GetDefaultConfigFilename());
+	}
+
+	// Keep GConfig's copy in step with the file, so the next flush of it keeps this object's section
+	GConfig->LoadFile(DefaultEnginePath);
 }

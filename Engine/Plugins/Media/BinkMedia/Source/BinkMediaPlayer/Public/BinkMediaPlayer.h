@@ -1,8 +1,9 @@
-// Copyright Epic Games Tools LLC
+// (C)2026 Epic Games, Inc. All rights reserved
 //   Licenced under the Unreal Engine EULA 
 
 #pragma once
 
+#include "Templates/Function.h"
 #include "Tickable.h"
 #include "Delegates/DelegateCombinations.h"
 #include "RHI.h"
@@ -11,9 +12,25 @@
 
 struct BINK;        // forward declare for HBINK (typedef struct BINK* HBINK in binktiny.h)
 struct FBinkTextures; // opaque Bink GPU texture state
+class IMovieStreamer;
 
 extern BINKMEDIAPLAYER_API EPixelFormat bink_force_pixel_format;
 extern BINKMEDIAPLAYER_API FString BinkUE4CookOnTheFlyPath(FString path, const TCHAR *filename);
+
+// Game-supplied function for BinkMediaSetFilenameRetryOnFailure: returns the next path to try for a movie that failed to open, or an empty string to stop.
+typedef FString (*FBinkRetryOnFailureFunction)(const FString& FailedPath, int32 RetryIndex);
+
+/** Opt-in: sets the one function Bink calls after a movie fails to open, with the movie's normal path (which failed to open) and a retry index from 0; it returns the next path to try or an empty string to report the error. Set it once at startup; it may run off the game thread. Pass nullptr to clear it. */
+extern BINKMEDIAPLAYER_API void BinkMediaSetFilenameRetryOnFailure(FBinkRetryOnFailureFunction Callback);
+
+/**
+ * Null in commandlets and before StartupModule. Game thread only, ShutdownModule resets the shared
+ * pointer unsynchronised. The only route in, since RegisterMovieStreamer takes but does not give.
+ */
+extern BINKMEDIAPLAYER_API TSharedPtr<IMovieStreamer, ESPMode::ThreadSafe> BinkGetMovieStreamer();
+
+/** Decodes the next picture of every playing Bink right now, holding the lock that keeps a Bink still being opened out of the decode. Every BinkHLProcess call goes through here. */
+extern BINKMEDIAPLAYER_API void BinkProcessNow();
 
 /**
  * Enumerates available bink buffering modes.
@@ -99,14 +116,39 @@ DECLARE_DYNAMIC_MULTICAST_DELEGATE(FOnBinkMediaPlayerMediaReachedEnd);
 /** Multicast delegate that is invoked when a media event occurred in the player. */
 DECLARE_DYNAMIC_MULTICAST_DELEGATE(FOnBinkMediaPlayerMediaEvent);
 
+/** Playback info for a Bink media player; same layout as the Bink SDK's BINKHLINFO so callers do not need the SDK header. */
+struct FBinkMediaPlayerInfo
+{
+	uint32 Width;
+	uint32 Height;
+	uint32 TextureBufferYAWidth;
+	uint32 TextureBufferYAHeight;
+	uint32 TextureBufferChWidth;
+	uint32 TextureBufferChHeight;
+	uint32 TextureDrawIndex;
+	uint32 TextureDrawFrame;
+	int32 NeedAlpha;
+	int32 NeedHDR;
+	uint32 Frames;
+	uint32 FrameNum;
+	uint32 FrameRate;
+	uint32 FrameRateDiv;
+	uint32 LoopsRemaining;
+	uint32 ReadError;
+	uint32 NumTracksOpened;
+	uint32 PlaybackState;
+	float ColorSpace[16];
+	int32 MsToSoundStart;
+};
+
 /**
  * Implements a media player asset that can play movies and other media.
  *
  * This class is represents a media URL along with a corresponding media player
  * for exposing media playback functionality to the Engine and to Blueprints.
  */
-UCLASS(BlueprintType, hidecategories=(Object))
-class BINKMEDIAPLAYER_API UBinkMediaPlayer : public UObject, public FTickableGameObject 
+UCLASS(BlueprintType, hidecategories=(Object), MinimalAPI)
+class UBinkMediaPlayer : public UObject, public FTickableGameObject 
 {
 	GENERATED_UCLASS_BODY()
 public:
@@ -119,7 +161,7 @@ public:
 	 * @see CanPlay, Pause
 	 */
 	UFUNCTION(BlueprintCallable, Category="Media|BinkMediaPlayer")
-	bool CanPause() const;
+	BINKMEDIAPLAYER_API bool CanPause() const;
 
 	/**
 	 * Checks whether media playback can be started right now.
@@ -128,7 +170,7 @@ public:
 	 * @see CanPause, Play
 	 */
 	UFUNCTION(BlueprintCallable, Category="Media|BinkMediaPlayer")
-	bool CanPlay() const;
+	BINKMEDIAPLAYER_API bool CanPlay() const;
 
 	/**
 	 * Gets the media's duration.
@@ -137,7 +179,7 @@ public:
 	 * @see GetTime, Seek
 	 */
 	UFUNCTION(BlueprintCallable, Category="Media|BinkMediaPlayer")
-	FTimespan GetDuration() const;
+	BINKMEDIAPLAYER_API FTimespan GetDuration() const;
 
 	/**
 	 * Gets the media's current playback rate.
@@ -146,7 +188,7 @@ public:
 	 * @see SetRate, SupportsRate
 	 */
 	UFUNCTION(BlueprintCallable, Category="Media|BinkMediaPlayer")
-	float GetRate() const;
+	BINKMEDIAPLAYER_API float GetRate() const;
 
 	/**
 	 * Gets the media's current playback time.
@@ -155,7 +197,7 @@ public:
 	 * @see GetDuration, Seek
 	 */
 	UFUNCTION(BlueprintCallable, Category="Media|BinkMediaPlayer")
-	FTimespan GetTime() const;
+	BINKMEDIAPLAYER_API FTimespan GetTime() const;
 
 	/**
 	 * Gets the URL of the currently loaded media, if any.
@@ -164,7 +206,7 @@ public:
 	 * @see OpenUrl
 	 */
 	UFUNCTION(BlueprintCallable, Category="Media|BinkMediaPlayer")
-	const FString& GetUrl() const;
+	BINKMEDIAPLAYER_API const FString& GetUrl() const;
 
 	/**
 	 * Checks whether playback is looping.
@@ -173,7 +215,7 @@ public:
 	 * @see SetLooping
 	 */
 	UFUNCTION(BlueprintCallable, Category="Media|BinkMediaPlayer")
-	bool IsLooping() const;
+	BINKMEDIAPLAYER_API bool IsLooping() const;
 
 	/**
 	 * Checks whether playback is currently paused.
@@ -182,7 +224,7 @@ public:
 	 * @see CanPause, IsPlaying, IsStopped, Pause
 	 */
 	UFUNCTION(BlueprintCallable, Category="Media|BinkMediaPlayer")
-	bool IsPaused() const;
+	BINKMEDIAPLAYER_API bool IsPaused() const;
 
 	/**
 	 * Checks whether playback has started.
@@ -191,7 +233,7 @@ public:
 	 * @see CanPlay, IsPaused, IsStopped, Play
 	 */
 	UFUNCTION(BlueprintCallable, Category="Media|BinkMediaPlayer")
-	bool IsPlaying() const;
+	BINKMEDIAPLAYER_API bool IsPlaying() const;
 
 	/**
 	 * Checks whether playback has stopped.
@@ -200,7 +242,7 @@ public:
 	 * @see IsPaused, IsPlaying, Stop
 	 */
 	UFUNCTION(BlueprintCallable, Category="Media|BinkMediaPlayer")
-	bool IsStopped() const;
+	BINKMEDIAPLAYER_API bool IsStopped() const;
 
 	/**
 	 * Checks whether playback is "GoTo'ing".
@@ -219,7 +261,7 @@ public:
 	 * @see GetUrl
 	 */
 	UFUNCTION(BlueprintCallable, Category="Media|BinkMediaPlayer")
-	bool OpenUrl( const FString& NewUrl );
+	BINKMEDIAPLAYER_API bool OpenUrl( const FString& NewUrl );
 
 	/**
 	 * Closes the specified media URL.
@@ -240,7 +282,7 @@ public:
 	 * @see CanPause, Play, Rewind, Seek, SetRate
 	 */
 	UFUNCTION(BlueprintCallable, Category="Media|BinkMediaPlayer")
-	bool Pause();
+	BINKMEDIAPLAYER_API bool Pause();
 
 	/**
 	 * Starts media playback.
@@ -251,7 +293,7 @@ public:
 	 * @see CanPlay, Pause, Rewind, Seek, SetRate
 	 */
 	UFUNCTION(BlueprintCallable, Category="Media|BinkMediaPlayer")
-	bool Play();
+	BINKMEDIAPLAYER_API bool Play();
 
 	/**
 	 * Rewinds the media to the beginning.
@@ -262,7 +304,7 @@ public:
 	 * @see GetTime, Pause, Play, Seek
 	 */
 	UFUNCTION(BlueprintCallable, Category="Media|BinkMediaPlayer")
-	bool Rewind();
+	BINKMEDIAPLAYER_API bool Rewind();
 
 	/**
 	 * Seeks to the specified playback time.
@@ -272,7 +314,7 @@ public:
 	 * @see GetTime, Rewind
 	 */
 	UFUNCTION(BlueprintCallable, Category="Media|BinkMediaPlayer")
-	bool Seek( const FTimespan& InTime );
+	BINKMEDIAPLAYER_API bool Seek( const FTimespan& InTime );
 
 	/**
 	 * Enables or disables playback looping.
@@ -282,7 +324,7 @@ public:
 	 * @see IsLooping
 	 */
 	UFUNCTION(BlueprintCallable, Category="Media|BinkMediaPlayer")
-	bool SetLooping( bool InLooping );
+	BINKMEDIAPLAYER_API bool SetLooping( bool InLooping );
 
 	/**
 	 * Changes the media's playback rate.
@@ -292,7 +334,7 @@ public:
 	 * @see GetRate, SupportsRate
 	 */
 	UFUNCTION(BlueprintCallable, Category="Media|BinkMediaPlayer")
-	bool SetRate( float Rate );
+	BINKMEDIAPLAYER_API bool SetRate( float Rate );
 
 	/**
 	 * Changes the media's volume
@@ -328,7 +370,7 @@ public:
 	 * @see SupportsRate, SupportsSeeking
 	 */
 	UFUNCTION(BlueprintCallable, Category="Media|BinkMediaPlayer")
-	bool SupportsScrubbing() const;
+	BINKMEDIAPLAYER_API bool SupportsScrubbing() const;
 
 	/**
 	 * Checks whether the currently loaded media can jump to a certain position.
@@ -337,7 +379,7 @@ public:
 	 * @see SupportsRate, SupportsScrubbing
 	 */
 	UFUNCTION(BlueprintCallable, Category="Media|BinkMediaPlayer")
-	bool SupportsSeeking() const;
+	BINKMEDIAPLAYER_API bool SupportsSeeking() const;
 
 	/**
 	 * Checks whether this player has been initialized with a media source.
@@ -354,9 +396,30 @@ public:
 	UFUNCTION(BlueprintCallable, Category="Media|BinkMediaPlayer")
 	void Draw(UTexture *texture, bool tonemap=false, int out_nits=10000, float alpha=1, bool srgb_decode=false, bool hdr=false);
 
+	/** Fills OutInfo with this player's playback info; left zeroed when no video is open. */
+	BINKMEDIAPLAYER_API void GetInfo(FBinkMediaPlayerInfo& OutInfo) const;
+
+	/** Moves to picture Frame (from 1), decoding at most MaxFramesPerProcess pictures per decode step. */
+	BINKMEDIAPLAYER_API void GotoFrame(uint32 Frame, uint32 MaxFramesPerProcess);
+
+	/** Pauses or resumes the video, which IsPaused then reports. Unlike Pause() and Play(), it doesn't broadcast OnPlaybackSuspended and doesn't rewind a movie that stopped at its end; resuming restarts the clock at the current picture. */
+	BINKMEDIAPLAYER_API void Pause(bool bPaused);
+
+	/** Stores a caller-owned pointer in one of the player's user data slots (0-7); the player never reads or frees it. */
+	BINKMEDIAPLAYER_API void SetUserData(int32 Slot, void* Data);
+
+	/** Returns the pointer stored in a user data slot (0-7), or null. */
+	BINKMEDIAPLAYER_API void* GetUserData(int32 Slot) const;
+
+	/** Opt-in: called on the game thread at the start of Close while a movie is open, before the video and its textures are released; an empty callback removes it. */
+	BINKMEDIAPLAYER_API void SetPreCloseCallback(TFunction<void(UBinkMediaPlayer& Player)> Callback);
+
+	/** True while this player shares a movie that was already open, through DuplicateIfLoaded. */
+	bool IsDuplicate() const { return bIsDuplicate; }
+
 	/** Gets an event delegate that is invoked when media has been opened or closed. */
 	DECLARE_EVENT(UBinkMediaPlayer, FOnMediaChanged)
-	FOnMediaChanged& OnMediaChanged();
+	BINKMEDIAPLAYER_API FOnMediaChanged& OnMediaChanged();
 
 	/** Holds a delegate that is invoked when a media source has been closed. */
 	UPROPERTY(BlueprintAssignable, Category="Media|BinkMediaPlayer")
@@ -370,7 +433,7 @@ public:
 	UPROPERTY(BlueprintAssignable, Category="Media|BinkMediaPlayer")
 	FOnBinkMediaPlayerMediaReachedEnd OnMediaReachedEnd;
 
-	/** A delegate that is invoked when media playback has been suspended. */
+	/** A delegate that is invoked when media playback has been suspended; only the player whose call paused the movie fires it. */
 	UPROPERTY(BlueprintAssignable, Category = "Media|BinkMediaPlayer", meta = (HideInDetailPanel))
 	FOnBinkMediaPlayerMediaEvent OnPlaybackSuspended;
 
@@ -390,7 +453,7 @@ public:
 #endif
 
 	/** Initializes the media player. */
-	void InitializePlayer();
+	BINKMEDIAPLAYER_API void InitializePlayer();
 
 	/** Whether playback should loop when it reaches the end. */
 	UPROPERTY(EditAnywhere, Category=Playback)
@@ -403,6 +466,18 @@ public:
 	/** To reduce memory use, don't immediately open the bink until it is first played. */
 	UPROPERTY(EditAnywhere, Category=Playback)
 	uint32 DelayedOpen:1;
+
+	/** With Start Immediately off, decode and hold the first frame on open; otherwise the texture stays black until the first Play, which shows as a black frame when swapped in. */
+	UPROPERTY(EditAnywhere, Category=Playback)
+	uint32 PrimeFirstFrame:1;
+
+	/** Opt-in per player: when a movie with the same file name is already open, share it instead of opening it again, so every user sees the same pictures at the same time. A shared movie has one playback: opening this player leaves it as it is (this player's Looping and Start Immediately are not applied), and the latest Play, Pause, Seek or SetLooping from any of its players sets it. */
+	UPROPERTY(EditAnywhere, Category=Playback)
+	uint32 DuplicateIfLoaded:1;
+
+	/** For an HDR Bink that was compressed from Rec.709 colors. With this off, an HDR Bink is taken to hold Rec.2020 colors, which is what the Bink tools store. */
+	UPROPERTY(EditAnywhere, Category=Playback, meta=(DisplayName="Bink HDR is Rec.709"))
+	uint32 bHDRColorsAreRec709:1;
 
 	/** Used to specify the sounds to open at playback. */
 	UPROPERTY(EditAnywhere, Category=Playback)
@@ -470,18 +545,40 @@ public:
 	bool IsTickable() const { return true; }
 
 	bool Open(const FString& Url);
-	void Close();
+
+	// Shares the already-open movie with this file name instead of opening it; false when it is not open.
+	bool OpenDuplicate(const FString& FileName);
+
+	BINKMEDIAPLAYER_API void Close();
 	bool IsReady() const { return bnk != NULL; }
-	void UpdateTexture(const UTexture* tex, FRHICommandListImmediate &RHICmdList, FTextureRHIRef ref, void *nativePtr, int width, int height, bool isEditor, bool tonemap, int output_nits, float alpha, bool srgb_decode, bool is_hdr);
+	BINKMEDIAPLAYER_API void UpdateTexture(const UTexture* tex, FRHICommandListImmediate &RHICmdList, FTextureRHIRef ref, void *nativePtr, int width, int height, bool isEditor, bool tonemap, int output_nits, float alpha, bool srgb_decode, bool is_hdr);
 
 
-	FIntPoint GetDimensions() const;
+	BINKMEDIAPLAYER_API FIntPoint GetDimensions() const;
 	float GetFrameRate() const;
 
 	struct BINK *bnk;              // HBINK handle (struct BINK* as defined in binktiny.h)
 	FBinkTextures *bink_textures; // render-thread GPU texture state (lazily created)
-	bool paused;
+	// True once this player fired OnMediaReachedEnd for the current end of the movie; cleared when the movie plays again.
 	bool reached_end;
+
+	// True from an open with PrimeFirstFrame until Bink decodes the first frame or playback is changed.
+	bool bPrimingFirstFrame = false;
+
+	// True from an open that shared an already-open movie through DuplicateIfLoaded until Close.
+	bool bIsDuplicate = false;
+
+	// Number of user data slots on each player.
+	static constexpr int32 NumUserDataSlots = 8;
+
+	// Caller-owned pointers set with SetUserData.
+	void* UserData[NumUserDataSlots] = {};
+
+	// Set with SetPreCloseCallback, run at the start of Close.
+	TFunction<void(UBinkMediaPlayer& Player)> PreCloseCallback;
+
+	// True while Close runs, so a Close called from inside it returns straight away.
+	bool bClosing = false;
 	FDelegateHandle overlayHook;
 
 };

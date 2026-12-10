@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -28,7 +29,7 @@ enum class ECompositeAlphaOverride : uint8
 
 /**
  * Modifies the layer alpha channel.
- * Supports alpha-premultiplication toggles, fade and explicit alpha overrides.
+ * Supports alpha inversion, alpha-premultiplication toggles, fade and explicit alpha overrides.
  */
 UCLASS(MinimalAPI, BlueprintType, Blueprintable, EditInlineNew, CollapseCategories, meta=(DisplayName="Translucency"))
 class UCompositePassTranslucency : public UCompositePassBase
@@ -45,6 +46,10 @@ public:
 	UE_API virtual FCompositeCorePassProxy* GetProxy(const UE::CompositeCore::FPassInputDecl& InputDecl, FCompositeTraversalContext& InContext, FSceneRenderingBulkObjectAllocator& InFrameAllocator) const override;
 
 public:
+	/** Replace alpha with 1 - alpha before premultiplication and fade. Inversion alone leaves RGB unchanged. */
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Interp, Category = "Composite")
+	bool bInvertAlpha = false;
+
 	/** Alpha premultiplication operation. */
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Interp, Category = "Composite")
 	ECompositeAlphaPremultiplication PremultOp;
@@ -65,7 +70,7 @@ namespace UE
 		{
 			using namespace CompositeCore;
 
-			/** Render-thread proxy for the translucency pass. Applies alpha premultiplication, fade, and optional alpha override. */
+			/** Render-thread proxy for the translucency pass. Applies alpha inversion, premultiplication, fade, and optional alpha override. */
 			class FTranslucencyPassProxy : public FCompositeCorePassProxy
 			{
 			public:
@@ -76,6 +81,8 @@ namespace UE
 				/** Adds the translucency RDG pass and returns the modified output texture. */
 				FPassTexture Add(FRDGBuilder& GraphBuilder, const FSceneView& InView, const FPassInputArray& Inputs, const FPassContext& PassContext) const override;
 
+				/** Whether to invert alpha before premultiplication and fade. */
+				bool bInvertAlpha = false;
 				/** Whether to premultiply, unpremultiply, or leave alpha unchanged before applying Fade. */
 				ECompositeAlphaPremultiplication PremultOp = ECompositeAlphaPremultiplication::None;
 				/** Uniform multiplier applied to the output (0 = fully transparent, 1 = unchanged). */

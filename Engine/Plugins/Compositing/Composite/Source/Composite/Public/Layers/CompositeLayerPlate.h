@@ -1,8 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
 #include "CompositeLayerBase.h"
+#include "CompositeMediaProfileConsumer.h"
 #include "CompositeSpawnableBinding.h"
 #include "Tickable.h"
 
@@ -51,13 +53,17 @@ struct FCompositeMeshPrimitiveReference
  * however, interactions between CG and media in the scene are lost.
  */
 UCLASS(MinimalAPI, BlueprintType, Blueprintable, EditInlineNew, CollapseCategories, meta = (DisplayName = "Plate"))
-class UCompositeLayerPlate : public UCompositeLayerBase, public FTickableGameObject
+class UCompositeLayerPlate : public UCompositeLayerBase, public FTickableGameObject, public ICompositeMediaProfileConsumer
 {
 	GENERATED_BODY()
 
 public:
 	/** Composite (media) texture material parameter name. */
 	UE_API static const FLazyName CompositeTextureName;
+
+	//~ Begin ICompositeMediaProfileConsumer interface
+	UE_API virtual void GetActiveMediaProfileTextures(TArray<UTexture*>& OutTextures) const override;
+	//~ End ICompositeMediaProfileConsumer interface
 
 	/** Constructor. */
 	UE_API UCompositeLayerPlate(const FObjectInitializer& ObjectInitializer);
@@ -95,9 +101,11 @@ public:
 
 	/** Gets the list of primitives that are specifically included for the composite mesh actor. Differs from GetPrimitivesForActor in that
 	 * this returns an empty list if no primitives are specifically included, whereas GetPrimitivesForActor falls back to all primitives */
+	UFUNCTION(BlueprintPure, Category = "Composite")
 	UE_API TArray<UPrimitiveComponent*> GetIncludedPrimitivesForActor(TSoftObjectPtr<AActor> InActor) const;
 	
 	/** Sets whether a composite mesh actor's primitive should be included as a composite mesh primitive or not */
+	UFUNCTION(BlueprintCallable, Category = "Composite")
 	UE_API void SetPrimitiveIncluded(UPrimitiveComponent* InPrimitive, bool bInIncluded);
 	
 public:
@@ -115,6 +123,14 @@ public:
 
 public:
 
+	/** Get the source plate texture, before preprocessing. */
+	UFUNCTION(BlueprintGetter)
+	UE_API UTexture* GetTexture() const { return Texture; }
+
+	/** Set the source texture and refresh media playback and projected materials. */
+	UFUNCTION(BlueprintSetter)
+	UE_API void SetTexture(UTexture* InTexture);
+
 	/** Get composite meshes. */
 	UFUNCTION(BlueprintGetter)
 	UE_API const TArray<TSoftObjectPtr<AActor>> GetCompositeMeshes() const;
@@ -122,6 +138,13 @@ public:
 	/** Set composite meshes. */
 	UFUNCTION(BlueprintSetter)
 	UE_API void SetCompositeMeshes(TArray<TSoftObjectPtr<AActor>> InCompositeMeshes);
+
+#if WITH_EDITOR
+	DECLARE_MULTICAST_DELEGATE_TwoParams(FOnCompositeMeshesAdded, UCompositeLayerPlate* /*Plate*/, TConstArrayView<TSoftObjectPtr<AActor>> /*AddedMeshes*/);
+
+	/** Raised by SetCompositeMeshes with newly added actors, so the editor can apply the same material defaults as the Composite panel. */
+	UE_API static FOnCompositeMeshesAdded OnCompositeMeshesAdded;
+#endif
 
 	/** Get the plate sampling & rendering mode */
 	UFUNCTION(BlueprintGetter)
@@ -169,14 +192,10 @@ private:
 
 public:
 	/** Media texture for compositing layer. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Composite", meta = (AllowedClasses="/Script/Engine.Texture2D, /Script/Engine.Texture2DDynamic, /Script/Engine.TextureRenderTarget2D, /Script/MediaAssets.MediaTexture"))
+	UPROPERTY(EditAnywhere, BlueprintGetter = GetTexture, BlueprintSetter = SetTexture, Category = "Composite", meta = (AllowedClasses="/Script/Engine.Texture2D, /Script/Engine.Texture2DDynamic, /Script/Engine.TextureRenderTarget2D, /Script/MediaAssets.MediaTexture"))
 	TObjectPtr<UTexture> Texture;
 
-	/**
-	* Media texture pre-processing passes, applied before rendering.
-	* 
-	* The texture is replaced with an internal render target.
-	*/
+	/** Process the plate's source media texture before rendering. The processed texture is used for both composite-mesh projection and 2D plates. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Instanced, Category = "Composite", meta = (DisallowedClasses = "/Script/Composite.CompositeLayerBase, /Script/Composite.CompositePassDistortion"))
 	TArray<TObjectPtr<UCompositePassBase>> MediaPasses;
 
@@ -235,6 +254,9 @@ public:
 	bool bRemoveOverscan = true;
 
 private:
+	/** Reconcile actor replacements while preserving per-actor primitive selections. Returns whether an actor was already in use. */
+	UE_API bool RefreshCompositeMeshActors(TConstArrayView<TSoftObjectPtr<AActor>> PreviousMeshes);
+
 	/** Append specifically-included primitives for InActor to OutPrimitiveComponents. Empty if none are specifically included. */
 	void AppendIncludedPrimitivesForActor(const TSoftObjectPtr<AActor>& InActor, TArray<UPrimitiveComponent*>& OutPrimitiveComponents) const;
 
@@ -251,13 +273,13 @@ private:
 	void UnregisterCompositePrimitives(const TArray<UPrimitiveComponent*>& InPrimitives, const UWorld* SourceWorld = nullptr) const;
 
 	/** Update the (media) texture on all composite meshes. We also add a user asset data to track changes. */
-	void UpdateCompositeMeshes(bool bRegisterOnly = false) const;
+	UE_API void UpdateCompositeMeshes(bool bRegisterOnly = false) const;
 	
 	/** Update the (media) texture on a primitive component. */
 	void UpdatePrimitiveComponent(UPrimitiveComponent& InPrimitiveComponent) const;
 
 	/** Propagate rendering state change to composite meshes. */
-	void PropagateStateChange(ECompositeStateChangeType ChangeType, const UWorld* SourceWorld) const;
+	void PropagateStateChange(ECompositeStateChangeType ChangeType, const UWorld* SourceWorld);
 
 	/** Convenience function verify if the composite mesh actor is already in use by another layer. */
 	bool IsCompositeMeshActorAlreadyInUse(TSoftObjectPtr<AActor> InCompositeMeshActor) const;
@@ -274,7 +296,7 @@ private:
 	/** Get number of valid passes. */
 	int32 GetValidPassesNum(TArrayView<const TObjectPtr<UCompositePassBase>> InPasses) const;
 
-	/** If Texture is a media profile media texture, attempt to open the associated media source */
+	/** Opens the active Media Profile source for the current Texture, closing any this layer previously opened first. */
 	void TryOpenMediaProfileSource();
 	
 	/** Attempt to close any media profile sources being played for this plate */
@@ -282,12 +304,21 @@ private:
 	
 	/** Returns true if the plate layer is actively rendering. */
 	bool IsRendering() const;
+
+	/** Last enabled state observed through the setter or tick. Remote transactions deserialize the property directly. */
+	bool bLastObservedEnabled = true;
 	
 private:
 	/** Convenience function to find the last valid pass. */
 	int32 FindLastValidPassIndex(TArrayView<const TObjectPtr<UCompositePassBase>> InPasses) const;
 
-	/** Convenience function to register pre-processing child passes. */
+	/**
+	 * Returns metadata used for the source texture and pre-processing output target. Repeated registration of either
+	 * resource must use identical metadata to resolve to the same resource identifier.
+	 */
+	UE::CompositeCore::FResourceMetadata MakeTextureMetadata() const;
+
+	/** Convenience function to register pre-processing child passes. Only callable while the context collects pre-processing passes. */
 	UE::CompositeCore::ResourceId AddPreprocessingPasses(
 		FCompositeTraversalContext& InContext,
 		FSceneRenderingBulkObjectAllocator& InFrameAllocator,
@@ -327,6 +358,12 @@ private:
 	/** Pushes or releases the translucency CVar overrides based on whether AfterDOF translucent materials are currently present in this layer. */
 	void UpdateTranslucencyOverride() const;
 
+	/** Shares a global TSR prefiltered-alpha override with other rendering plate holdouts. */
+	void OverridePrefilteredAlphaConsoleVariable(bool bOverride) const;
+
+	/** Updates the override for resolved plate meshes using holdout, independent of keyer passes or plate mode. */
+	void UpdatePrefilteredAlphaOverride() const;
+
 	/** Convenience function to check if the material is AfterDOF translucent. */
 	bool IsUsingAfterDOFTranslucency(UMaterialInterface* MaterialInterface) const;
 
@@ -352,7 +389,7 @@ private:
 	mutable bool bRebindRenderTarget = false;
 
 	friend class FCompositeLayerPlateCustomization;
+	friend class UCompositeEditorLibrary;
 };
 
 #undef UE_API
-

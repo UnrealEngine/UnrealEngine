@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Graph/Renderers/MovieGraphImagePassBase.h"
 
@@ -192,9 +193,11 @@ void FMovieGraphImagePassBase::ApplyCameraManagerPostProcessBlends(FSceneView* I
 
 	if (bUseCameraManagerPostProcess)
 	{
-		APlayerController* LocalPlayerController = GraphRenderer->GetWorld()->GetFirstPlayerController();
+		// An editor world has no player controller.
+		const APlayerController* LocalPlayerController = GraphRenderer->GetWorld()->GetFirstPlayerController();
+
 		// CameraAnim override
-		if (LocalPlayerController->PlayerCameraManager)
+		if (LocalPlayerController && LocalPlayerController->PlayerCameraManager)
 		{
 			TArray<FPostProcessSettings> const* CameraAnimPPSettings;
 			TArray<float> const* CameraAnimPPBlendWeights;

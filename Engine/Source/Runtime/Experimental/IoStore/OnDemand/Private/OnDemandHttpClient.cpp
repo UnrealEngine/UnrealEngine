@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "OnDemandHttpClient.h"
 
@@ -19,6 +20,8 @@ namespace UE::IoStore
 
 extern int32 GIaxHttpOneRequestsPerConnection;
 extern int32 GIaxHttpVersion;
+
+int32 GetHttpRateLimitKiBPerSecond();
 
 /** Not intended as a long term cvar, only including so that we can revert the new behavior easily if needed */
 bool GIaxWarnOnFailure = true;
@@ -819,7 +822,9 @@ void FMultiEndpointHttpClient::GetHttpStats(FOnDemandHttpStats& Out) const
 		virtual void GetRecvKiBps(uint32 (&Out)[SAMPLE_COUNT]) const { return Perf.GetRecvKiBps(Out); }
 		virtual uint32 GetTotalRecvKiB() const { return Perf.GetTotalRecvKiB(); }
 		virtual uint32 GetTimeToFirstByteMs() const { return Perf.GetTimeToFirstByteMs(); }
+		virtual int32 GetRateLimitKiBPerSecond() const { return RateLimitKiBPerSecond; }
 		FLoopPerf Perf;
+		int32 RateLimitKiBPerSecond = 0;
 	};
 
 	if (!Out.Internal.IsValid())
@@ -829,6 +834,7 @@ void FMultiEndpointHttpClient::GetHttpStats(FOnDemandHttpStats& Out) const
 
 	auto* HttpStats = static_cast<FLoopHttpStats*>(Out.Internal.Get());
 	EventLoop.SamplePerf(HttpStats->Perf);
+	HttpStats->RateLimitKiBPerSecond = ::UE::IoStore::GetHttpRateLimitKiBPerSecond();
 }
 
 FMultiEndpointHttpClient::FHttpTicketId FMultiEndpointHttpClient::IssueRequest(FRequest&& Request)

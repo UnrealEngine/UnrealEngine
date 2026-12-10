@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -32,7 +33,7 @@ public:
     UFUNCTION(BlueprintPure, Category = "Animation|BlendStack", meta = (BlueprintThreadSafe))
     static UE_API FTransform GetOffsetRootTransform(const FAnimNodeReference& Node);
 	
-	/** Helper function to extract the value of a curve in an animation at a given time */
+	/** Helper function to extract the value of a curve in an animation at a given time. For Montages, the curve is read from the animation of the first slot's segment at that time. For Composites, curves not authored on the Composite itself are read from the animation of its segment at that time. */
 	UFUNCTION(BlueprintPure, Category = "Animation", meta = (BlueprintThreadSafe))
 	static UE_API bool GetCurveValueFromAnimation(const UAnimSequenceBase* Animation, FName CurveName, float Time, float& OutValue);
 

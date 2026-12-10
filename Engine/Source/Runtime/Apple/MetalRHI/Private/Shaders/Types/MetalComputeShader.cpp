@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 	MetalComputeShader.cpp: Metal RHI Compute Shader Class Implementation.
@@ -23,7 +24,6 @@ FMetalComputeShader::FMetalComputeShader(FMetalDevice& Device, const FRHICreateS
 	, NumThreadsY(0)
 	, NumThreadsZ(0)
 {
-	Pipeline = nullptr;
 	FMetalCodeHeader Header;
 	Init(CreateShaderDesc, Header, InLibrary);
 
@@ -38,27 +38,27 @@ FMetalComputeShader::FMetalComputeShader(FMetalDevice& Device, const FRHICreateS
 
 FMetalComputeShader::~FMetalComputeShader()
 {
-    if(Pipeline)
-    {
-        Pipeline = nullptr;
-    }
+	Pipelines.Empty();
 }
 
 void FMetalComputeShader::ReleaseMetalObjects()
 {
-	Pipeline.Reset();
+	Pipelines.Empty();
 	TMetalBaseShader::ReleaseMetalObjects();
 }
 
-FMetalShaderPipelinePtr FMetalComputeShader::GetPipeline()
+FMetalShaderPipelinePtr FMetalComputeShader::GetPipeline(const FSpecializationContainerType& SpecConstants, bool bAllowFailure)
 {
 	FScopeLock Lock(&PipelineCS);
-	
+
+	const uint32 SpecConstHash = SpecConstants.IsEmpty() ? 0 : GetTypeHash(SpecConstants);
+
+	FMetalShaderPipelinePtr& Pipeline = Pipelines.FindOrAdd(SpecConstHash);
 	if (!Pipeline)
 	{
         MTL_SCOPED_AUTORELEASE_POOL;
         
-        MTLFunctionPtr Func = GetCompiledFunction();
+        MTLFunctionPtr Func = GetCompiledFunction(false, -1, false, SpecConstants);
 		check(Func);
 
 		NS::Error* Error;
@@ -79,7 +79,7 @@ FMetalShaderPipelinePtr FMetalComputeShader::GetPipeline()
 					break;
 				case EMetalShaderValidationType::ShaderName:
 				{
-					if(NSStringToFString(Func->name()).Contains(GMetalShaderValidationShaderName)) 
+					if(NSStringToFString(Func->name()).Contains(GMetalShaderValidationShaderName))
 					{
 						bEnableValidation = true;
 					}
@@ -145,6 +145,14 @@ FMetalShaderPipelinePtr FMetalComputeShader::GetPipeline()
 
 		if (Kernel.get() == nullptr)
 		{
+			if (bAllowFailure)
+			{
+				UE_LOGF(LogMetal, Error, "Failed to create compute kernel %ls: %ls", *NSStringToFString(Func->name()),
+					Error ? *NSStringToFString(Error->description()) : TEXT("unknown error"));
+				Descriptor->release();
+				Pipelines.Remove(SpecConstHash);
+				return FMetalShaderPipelinePtr();
+			}
 			UE_LOGF(LogRHI, Error, "*********** Error\n%ls", *NSStringToFString(GetSourceCode()));
 			UE_LOGF(LogRHI, Fatal, "Failed to create compute kernel: %ls", *NSStringToFString(Error->description()));
 		}
@@ -176,8 +184,4 @@ FMetalShaderPipelinePtr FMetalComputeShader::GetPipeline()
 	return FMetalShaderPipelinePtr(Pipeline);
 }
 
-MTLFunctionPtr FMetalComputeShader::GetFunction()
-{
-	return GetCompiledFunction();
-}
 

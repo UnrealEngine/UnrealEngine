@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "ColorCorrectRegionsSceneViewExtension.h"
 #include "ColorCorrectRegionsModule.h"
@@ -11,6 +12,7 @@
 #include "EngineUtils.h"
 #include "FXRenderingUtils.h"
 #include "PostProcess/PostProcessInputs.h"
+#include "PostProcess/PostProcessMaterialInputs.h"
 #include "RHI.h"
 #include "SceneRenderTargetParameters.h"
 #include "SceneView.h"
@@ -23,6 +25,27 @@ DECLARE_GPU_STAT_NAMED(ColorCorrectRegion, TEXT("ColorCorrectRegion"));
 
 namespace
 {
+	enum class ECCRSceneViewExtensionStage : int32
+	{
+		PrePostProcess = 0,
+		BeforeDOF = 1,
+	};
+
+	static TAutoConsoleVariable<int32> CVarCCRSceneViewExtensionStage(
+		TEXT("r.CCR.SceneViewExtensionStage"),
+		static_cast<int32>(ECCRSceneViewExtensionStage::BeforeDOF),
+		TEXT("Selects the SceneViewExtension stage where this plug-in renders\n")
+		TEXT("0 = PrePostProcess\n")
+		TEXT("1 = BeforeDOF (default)"),
+		ECVF_RenderThreadSafe | ECVF_ReadOnly);
+
+	ECCRSceneViewExtensionStage GetCCRSceneViewExtensionStage()
+	{
+		return CVarCCRSceneViewExtensionStage.GetValueOnRenderThread() == static_cast<int32>(ECCRSceneViewExtensionStage::PrePostProcess)
+			? ECCRSceneViewExtensionStage::PrePostProcess
+			: ECCRSceneViewExtensionStage::BeforeDOF;
+	}
+
 	FScreenPassTextureViewportParameters GetTextureViewportParameters(const FScreenPassTextureViewport& InViewport)
 	{
 		const FVector2f Extent(InViewport.Extent);
@@ -677,6 +700,47 @@ void FColorCorrectRegionsSceneViewExtension::BeginRenderViewFamily(FSceneViewFam
 
 void FColorCorrectRegionsSceneViewExtension::PrePostProcessPass_RenderThread(FRDGBuilder& GraphBuilder, const FSceneView& View, const FPostProcessingInputs& Inputs)
 {
+	if (GetCCRSceneViewExtensionStage() != ECCRSceneViewExtensionStage::PrePostProcess)
+	{
+		return;
+	}
+
+	Inputs.Validate();
+	const FIntRect PrimaryViewRect = UE::FXRenderingUtils::GetRawViewRectUnsafe(View);
+	FScreenPassTexture SceneColor((*Inputs.SceneTextures)->SceneColorTexture, PrimaryViewRect);
+	AddColorCorrectionPasses_RenderThread(GraphBuilder, View, SceneColor);
+}
+
+void FColorCorrectRegionsSceneViewExtension::SubscribeToPostProcessingPass(EPostProcessingPass PassId, const FSceneView& View, FAfterPassCallbackDelegateArray& InOutPassCallbacks, bool bIsPassEnabled)
+{
+	if (!IsMobilePlatform(View.GetShaderPlatform())
+		&& GetCCRSceneViewExtensionStage() == ECCRSceneViewExtensionStage::BeforeDOF
+		&& PassId == EPostProcessingPass::BeforeDOF)
+	{
+		InOutPassCallbacks.Add(FAfterPassCallbackDelegate::CreateRaw(this, &FColorCorrectRegionsSceneViewExtension::PostProcessPass_RenderThread));
+	}
+}
+
+FScreenPassTexture FColorCorrectRegionsSceneViewExtension::PostProcessPass_RenderThread(FRDGBuilder& GraphBuilder, const FSceneView& View, const FPostProcessMaterialInputs& Inputs)
+{
+	FScreenPassTexture SceneColor(Inputs.GetInput(EPostProcessMaterialInput::SceneColor));
+
+	if (!SceneColor.IsValid())
+	{
+		return SceneColor;
+	}
+
+	AddColorCorrectionPasses_RenderThread(GraphBuilder, View, SceneColor);
+	return SceneColor;
+}
+
+void FColorCorrectRegionsSceneViewExtension::AddColorCorrectionPasses_RenderThread(FRDGBuilder& GraphBuilder, const FSceneView& View, const FScreenPassTexture& SceneColor)
+{
+	if (!SceneColor.IsValid())
+	{
+		return;
+	}
+
 	if (IsValid(WorldSubsystem))
 	{
 		// Necessary for when an actor is added or removed from the scene. Also when priority is changed.
@@ -690,25 +754,16 @@ void FColorCorrectRegionsSceneViewExtension::PrePostProcessPass_RenderThread(FRD
 		return;
 	}
 
-	Inputs.Validate();
-
 	const FSceneViewFamily& ViewFamily = *View.Family;
 
-	const FIntRect PrimaryViewRect = UE::FXRenderingUtils::GetRawViewRectUnsafe(View);
+	const FIntRect PrimaryViewRect = SceneColor.ViewRect;
 
 	// Take viewport scaling into account
 	const float ScreenPercentage = (View.UnscaledViewRect.Width() > 0) ? static_cast<float>(PrimaryViewRect.Width()) / static_cast<float>(View.UnscaledViewRect.Width()) : ViewFamily.SecondaryViewFraction;
 
-	FScreenPassTexture SceneColor((*Inputs.SceneTextures)->SceneColorTexture, PrimaryViewRect);
-
-	if (!SceneColor.IsValid())
-	{
-		return;
-	}
-
 	{
 		// Getting material data for the current view.
-		FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(GMaxRHIFeatureLevel);
+		FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(GMaxRHIShaderPlatform);
 
 		// Reusing the same output description for our back buffer as SceneColor
 		FRDGTextureDesc ColorCorrectRegionsOutputDesc = SceneColor.Texture->Desc;

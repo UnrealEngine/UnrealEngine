@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "SkeletalMeshModelingToolsEditorMode.h"
 
@@ -6,15 +7,20 @@
 #include "ContextObjectStore.h"
 #include "SkeletalMeshModelingToolsEditorModeToolkit.h"
 #include "SkeletalMeshModelingToolsCommands.h"
+#include "SkeletalMeshEditorContextObject.h"
 #include "SkeletalMeshGizmoUtils.h"
 
 #include "BaseGizmos/TransformGizmoUtil.h"
 #include "EdMode.h"
 #include "Tools/EdModeInteractiveToolsContext.h"
+#include "Tools/StandardToolModeCommands.h"
 #include "EditorModeManager.h"
 #include "EditorViewportClient.h"
 #include "IPersonaEditorModeManager.h"
 #include "MeshAttributePaintToolV2.h"
+#include "Selection/DynamicMeshElementSelectionMechanic.h"
+#include "Selection/DynamicMeshElementSelectionMechanicContextObject.h"
+#include "Selection/DynamicMeshElementSelectionUserSettings.h"
 #include "ShowFlagMenuCommands.h"
 #include "Features/IModularFeatures.h"
 
@@ -22,7 +28,8 @@
 #include "Selection/SKMGeometrySelectionTransformTweaker.h"
 #include "ViewportInteractions/SKMModelingToolsGeometryClickSelection.h"
 #include "ViewportInteractions/SKMModelingToolsGeometryDoubleClickSelection.h"
-#include "ViewportInteractions/SKMModelingToolsGeometryFrustumSelection.h"
+#include "ViewportInteractions/SKMModelingToolsGeometryPolyLassoMarqueeSelection.h"
+#include "ViewportInteractions/SKMModelingToolsGeometryRectangleMarqueeSelection.h"
 #include "ViewportInteractions/SKMModelingToolsGeometryHoverInteraction.h"
 #include "ViewportInteractions/SKMModelingToolsGeometrySoftSelectRadiusDrag.h"
 #include "ViewportInteractions/ViewportInteractionsBehaviorSource.h"
@@ -83,7 +90,8 @@
 #include "RemoveOccludedTrianglesTool.h"
 #include "SimplifyMeshTool.h"
 #include "SkeletalMeshEditingCache.h"
-#include "SkeletalMeshEditorUtils.h"
+#include "Components/SKMBackedDynaMeshComponent.h"
+#include "DynamicMesh/DynamicMesh3.h"
 #include "SmoothMeshTool.h"
 #include "ToolTargetManager.h"
 #include "WeldMeshEdgesTool.h"
@@ -114,6 +122,23 @@
 #include "SkeletalMeshModelingToolsViewportToolbarExtension.h"
 
 #define LOCTEXT_NAMESPACE "SkeletalMeshModelingToolsEditorMode"
+
+namespace SkeletalMeshModelingToolsEditorModeLocals
+{
+
+using FMechanicSelectionAction = void (UDynamicMeshElementSelectionMechanic::*)();
+
+/** @return the element selection mechanic of the active tool, if it has an enabled one */
+[[nodiscard]] static UDynamicMeshElementSelectionMechanic* GetEnabledSelectionMechanic(UInteractiveToolsContext* InToolsContext)
+{
+	const UDynamicMeshElementSelectionMechanicContextObject* ContextObject = InToolsContext != nullptr && InToolsContext->ContextObjectStore != nullptr
+		? InToolsContext->ContextObjectStore->FindContext<UDynamicMeshElementSelectionMechanicContextObject>()
+		: nullptr;
+	UDynamicMeshElementSelectionMechanic* Mechanic = ContextObject != nullptr ? ContextObject->GetActiveMechanic() : nullptr;
+	return Mechanic != nullptr && Mechanic->IsEnabled() ? Mechanic : nullptr;
+}
+
+} // namespace SkeletalMeshModelingToolsEditorModeLocals
 
 
 #if ENABLE_STYLUS_SUPPORT
@@ -341,6 +366,14 @@ void USkeletalMeshModelingToolsEditorMode::Enter()
 	
 	}
 
+	// Tools here are hotkey driven (brush size, edit mode, ...), so let the viewport pick up the
+	// keyboard focus on hover rather than requiring a click after every details panel interaction.
+	if (UPersonaEditorModeManagerContext* PersonaModeManagerContext = GetPersonaModeManagerContext())
+	{
+		constexpr bool bEnablePendingFocus = true;
+		PersonaModeManagerContext->EnablePendingFocusInViewport(bEnablePendingFocus);
+	}
+
 #if ENABLE_STYLUS_SUPPORT
 	StylusStateTracker = MakeUnique<FStylusStateTracker>();
 #endif
@@ -348,6 +381,11 @@ void USkeletalMeshModelingToolsEditorMode::Enter()
 	UE::TransformGizmoUtil::RegisterTransformGizmoContextObject(InteractiveToolsContext);
 	UE::SkeletalMeshGizmoUtils::RegisterTransformGizmoContextObject(InteractiveToolsContext);
 	UE::SkeletalMeshEditorUtils::RegisterEditorContextObject(InteractiveToolsContext);
+	UDynamicMeshElementSelectionMechanicContextObject::Register(InteractiveToolsContext);
+	if (const TSharedPtr<FSkeletalMeshModelingToolsEditorModeToolkit> PinnedToolkit = TypedToolkit.Pin())
+	{
+		PinnedToolkit->BindElementSelectionOverlay();
+	}
 
 	const FModelingToolsManagerCommands& ToolManagerCommands = FModelingToolsManagerCommands::Get();
 
@@ -436,13 +474,7 @@ void USkeletalMeshModelingToolsEditorMode::Enter()
 
 	InitializeGeometrySelectionSystems();
 	
-	ExtendSkeletalMeshEditorViewportToolbar(*this, Toolkit->GetToolkitCommands());
-
-	const TWeakPtr<FModeToolkit> WeakToolkit = GetToolkit();
-	if (WeakToolkit.IsValid())
-	{
-		ExtendSkeletalMeshEditorViewportToolbar(*this, WeakToolkit.Pin()->GetToolkitCommands());
-	}
+	ExtendSkeletalMeshEditorViewportToolbar();
 
 	if (UModeManagerInteractiveToolsContext* const ModeManagerInteractiveToolsContext = GetModeManager()->GetInteractiveToolsContext())
 	{
@@ -623,6 +655,14 @@ void USkeletalMeshModelingToolsEditorMode::SetSelectedBones(const TArray<FName>&
 TArray<FName> USkeletalMeshModelingToolsEditorMode::GetSelectedBones() const 
 {
 	return SelectedBones;
+}
+
+bool USkeletalMeshModelingToolsEditorMode::IsBoneWeightedAtEditedLOD(FName BoneName)
+{
+	USkeletalMeshEditingCache* EditingCache = GetCurrentEditingCache();
+	USkeletalMeshBackedDynamicMeshComponent* EditingMeshComponent = EditingCache ? EditingCache->GetEditingMeshComponent() : nullptr;
+		
+	return EditingMeshComponent ? EditingMeshComponent->IsBoneWeighted(BoneName) : true;
 }
 
 FName USkeletalMeshModelingToolsEditorMode::GetEditingMorphTarget() const
@@ -812,8 +852,16 @@ void USkeletalMeshModelingToolsEditorMode::Exit()
 		ModeManagerInteractiveToolsContext->OnBuildViewportInteractions().RemoveAll(this);
 		ModeManagerInteractiveToolsContext->PostBuildViewportInteractions().RemoveAll(this);
 	}
-	
-	RemoveSkeletalMeshEditorViewportToolbarExtensions();
+
+	if (UPersonaEditorModeManagerContext* PersonaModeManagerContext = GetPersonaModeManagerContext())
+	{
+		constexpr bool bDisablePendingFocus = false;
+		PersonaModeManagerContext->EnablePendingFocusInViewport(bDisablePendingFocus);
+	}
+
+	// The toolbar extension is shared with other skeletal mesh editors, so rebuild rather than unregister it
+	RefreshSkeletalMeshEditorViewportToolbar();
+
 
 
 	SelectionTransformTweaker->Shutdown();
@@ -839,6 +887,7 @@ void USkeletalMeshModelingToolsEditorMode::Exit()
 	UE::TransformGizmoUtil::DeregisterTransformGizmoContextObject(InteractiveToolsContext);
 	UE::SkeletalMeshGizmoUtils::UnregisterTransformGizmoContextObject(InteractiveToolsContext);
 	UE::SkeletalMeshEditorUtils::UnregisterEditorContextObject(InteractiveToolsContext);
+	UDynamicMeshElementSelectionMechanicContextObject::Deregister(InteractiveToolsContext);
 	
 	UEditorInteractiveToolsContext* EditorInteractiveToolsContext = GetInteractiveToolsContext(EToolsContextScope::Editor);
 	EditorInteractiveToolsContext->SetDeactivateToolsOnPIEStart(bDeactivateOnPIEStartStateToRestore);
@@ -1042,16 +1091,42 @@ void USkeletalMeshModelingToolsEditorMode::InitializeGeometrySelectionSystems()
 	const UModelingToolsModeCustomizationSettings* ModelingEditorSettings = GetDefault<UModelingToolsModeCustomizationSettings>();
 	
 	// Colors initialized here any time Modeling mode is entered
-	SelectionManager->SetSelectionColors(ModelingEditorSettings->UnselectedColor, ModelingEditorSettings->HoverOverSelectedColor, ModelingEditorSettings->HoverOverUnselectedColor, ModelingEditorSettings->GeometrySelectedColor, ModelingEditorSettings->GeometrySoftSelectedColor);
+	const UE::Geometry::FGeometrySelectionVisualizerStyle SelectionStyle = GetDefault<UDynamicMeshElementSelectionUserSettings>()->GetVisualizerStyle();
+	SelectionManager->SetSelectionColors(SelectionStyle.Unselected, SelectionStyle.HoverOverSelected, SelectionStyle.HoverOverUnselected, SelectionStyle.Selected, SelectionStyle.SoftSelected);
+	SelectionManager->SetIncludeOccluded(ModelingEditorSettings->bMeshSelectionIncludeOccluded);
 
 	ActiveGeometrySelectionCommandList = MakeShared<FUICommandList>();
 
-	auto RegisterSelectionCommand = [this, &CommandList](UGeometrySelectionEditCommand* Command, TSharedPtr<FUICommandInfo> UICommand, bool bAlwaysVisible)
+	using SkeletalMeshModelingToolsEditorModeLocals::FMechanicSelectionAction;
+	// MechanicAction, if set, runs the same command on the element selection mechanic of an active tool, so tools share the mode's hotkeys
+	auto RegisterSelectionCommand = [this, &CommandList](UGeometrySelectionEditCommand* Command, TSharedPtr<FUICommandInfo> UICommand, bool bAlwaysVisible, FMechanicSelectionAction MechanicAction)
 	{
 		ModelingModeCommands.Add(Command);
+		// Gate on IsGeometrySelectionActive() rather than only the selection manager: while a tool is active,
+		// geometry selection is suspended but the topology mode is kept, and commands like Invert / Select All
+		// allow an empty selection. Without this gate they would still claim their chords via the toolkit
+		// command list (e.g. Ctrl+I would invert the hidden editing mesh selection instead of falling through
+		// to Reset Bone Transforms).
 		const FUIAction Action(
-			FExecuteAction::CreateUObject(GetSelectionManager(), &UGeometrySelectionManager::ExecuteSelectionCommand, Command),
-			FCanExecuteAction::CreateUObject(GetSelectionManager(), &UGeometrySelectionManager::CanExecuteSelectionCommand, Command),
+			FExecuteAction::CreateWeakLambda(this, [this, Command, MechanicAction]()
+			{
+				if (IsGeometrySelectionActive())
+				{
+					GetSelectionManager()->ExecuteSelectionCommand(Command);
+				}
+				else if (UDynamicMeshElementSelectionMechanic* Mechanic = SkeletalMeshModelingToolsEditorModeLocals::GetEnabledSelectionMechanic(GetInteractiveToolsContext()))
+				{
+					(Mechanic->*MechanicAction)();
+				}
+			}),
+			FCanExecuteAction::CreateWeakLambda(this, [this, Command, MechanicAction]()
+			{
+				if (IsGeometrySelectionActive())
+				{
+					return GetSelectionManager()->CanExecuteSelectionCommand(Command);
+				}
+				return MechanicAction != nullptr && SkeletalMeshModelingToolsEditorModeLocals::GetEnabledSelectionMechanic(GetInteractiveToolsContext()) != nullptr;
+			}),
 			FIsActionChecked(),
 			(bAlwaysVisible) ? FIsActionButtonVisible() :
 				FIsActionButtonVisible::CreateUObject(GetSelectionManager(), &UGeometrySelectionManager::CanExecuteSelectionCommand, Command),
@@ -1061,12 +1136,14 @@ void USkeletalMeshModelingToolsEditorMode::InitializeGeometrySelectionSystems()
 	};
 
 	const FSkeletalMeshModelingToolsCommands& ModeCommands = FSkeletalMeshModelingToolsCommands::Get();
-	RegisterSelectionCommand(NewObject<UModifyGeometrySelectionCommand>(), ModeCommands.BeginSelectionAction_SelectAll, true);
-	RegisterSelectionCommand(NewObject<UModifyGeometrySelectionCommand_Invert>(), ModeCommands.BeginSelectionAction_Invert, true);
-	RegisterSelectionCommand(NewObject<UModifyGeometrySelectionCommand_ExpandToConnected>(), ModeCommands.BeginSelectionAction_ExpandToConnected, true);
-	RegisterSelectionCommand(NewObject<UModifyGeometrySelectionCommand_InvertConnected>(), ModeCommands.BeginSelectionAction_InvertConnected, true);
-	RegisterSelectionCommand(NewObject<UModifyGeometrySelectionCommand_Expand>(), ModeCommands.BeginSelectionAction_Expand, true);
-	RegisterSelectionCommand(NewObject<UModifyGeometrySelectionCommand_Contract>(), ModeCommands.BeginSelectionAction_Contract, true);
+	// Only Expand and Contract run on tool mechanics for now. Some tools manipulate bones while selecting elements, where
+	// Invert's chord resets bone transforms, and some tools bind their own chords that overlap Select All.
+	RegisterSelectionCommand(NewObject<UModifyGeometrySelectionCommand>(), ModeCommands.BeginSelectionAction_SelectAll, true, nullptr);
+	RegisterSelectionCommand(NewObject<UModifyGeometrySelectionCommand_Invert>(), ModeCommands.BeginSelectionAction_Invert, true, nullptr);
+	RegisterSelectionCommand(NewObject<UModifyGeometrySelectionCommand_ExpandToConnected>(), ModeCommands.BeginSelectionAction_ExpandToConnected, true, nullptr);
+	RegisterSelectionCommand(NewObject<UModifyGeometrySelectionCommand_InvertConnected>(), ModeCommands.BeginSelectionAction_InvertConnected, true, nullptr);
+	RegisterSelectionCommand(NewObject<UModifyGeometrySelectionCommand_Expand>(), ModeCommands.BeginSelectionAction_Expand, true, &UDynamicMeshElementSelectionMechanic::GrowSelection);
+	RegisterSelectionCommand(NewObject<UModifyGeometrySelectionCommand_Contract>(), ModeCommands.BeginSelectionAction_Contract, true, &UDynamicMeshElementSelectionMechanic::ShrinkSelection);
 
 
 
@@ -1125,6 +1202,57 @@ void USkeletalMeshModelingToolsEditorMode::InitializeGeometrySelectionSystems()
 			return WeakThis->SelectionManager->GetHitBackFaces();
 		}));
 	CommandList->MapAction(ToolManagerCommands.SelectionHitBackFaces, ToggleHitBackFacesAction);
+
+	FUIAction ToggleIncludeOccludedAction = FUIAction(
+		FExecuteAction::CreateLambda([WeakThis]
+		{
+			if (!WeakThis.IsValid())
+			{
+				return;
+			}
+			UModelingToolsModeCustomizationSettings* ModelingEditorSettings = GetMutableDefault<UModelingToolsModeCustomizationSettings>();
+			ModelingEditorSettings->bMeshSelectionIncludeOccluded = !ModelingEditorSettings->bMeshSelectionIncludeOccluded;
+			WeakThis->SelectionManager->SetIncludeOccluded(ModelingEditorSettings->bMeshSelectionIncludeOccluded);
+			ModelingEditorSettings->SaveConfig();
+		}),
+		FCanExecuteAction(),
+		FIsActionChecked::CreateLambda([WeakThis]()
+		{
+			if (!WeakThis.IsValid())
+			{
+				return false;
+			}
+			return WeakThis->SelectionManager->GetIncludeOccluded();
+		}));
+	CommandList->MapAction(ToolManagerCommands.SelectionIncludeOccluded, ToggleIncludeOccludedAction);
+
+	auto MakeSelectionDragModeAction = [WeakThis](EModelingSelectionInteraction_DragMode InSelectionDragMode)
+		{
+			return FUIAction(
+				FExecuteAction::CreateLambda([WeakThis, InSelectionDragMode]
+				{
+					if (!WeakThis.IsValid())
+					{
+						return;
+					}
+					WeakThis->SelectionDragMode = InSelectionDragMode;
+					WeakThis->ToggleGeometrySelectionViewportInteractions(WeakThis->IsGeometrySelectionActive());
+				}),
+				FCanExecuteAction(),
+				FIsActionChecked::CreateLambda([WeakThis, InSelectionDragMode]()
+				{
+					if (!WeakThis.IsValid())
+					{
+						return false;
+					}
+					return WeakThis->SelectionDragMode == InSelectionDragMode;
+				}));
+		};
+
+	CommandList->MapAction(ToolManagerCommands.SelectionDragMode_RectangleMarquee,
+		MakeSelectionDragModeAction(EModelingSelectionInteraction_DragMode::RectangleMarqueeInteraction));
+	CommandList->MapAction(ToolManagerCommands.SelectionDragMode_PolyLassoMarquee,
+		MakeSelectionDragModeAction(EModelingSelectionInteraction_DragMode::PolyLassoMarqueeInteraction));
 
 	// Register Geometry Isolation commands
 	CommandList->MapAction(FSkeletalMeshModelingToolsCommands::Get().IsolateSelection, FUIAction(
@@ -1323,6 +1451,11 @@ void USkeletalMeshModelingToolsEditorMode::InitializeGeometrySelectionSystems()
 					}
 					WeakThis->SelectionManager->SetMeshSelectionTypeAndMode(ElementMode, TopoMode,  TopoMode != UGeometrySelectionManager::EMeshTopologyMode::None);
 					TransactionsAPI->EndUndoTransaction();
+
+					if (TopoMode != UGeometrySelectionManager::EMeshTopologyMode::None)
+					{
+						WeakThis->LastActiveGeometrySelectionTopologyMode = TopoMode;
+					}
 					
 					if (UModelingToolsModeCustomizationSettings* ModelingEditorSettings = GetMutableDefault<UModelingToolsModeCustomizationSettings>())
 					{
@@ -1363,9 +1496,13 @@ void USkeletalMeshModelingToolsEditorMode::InitializeGeometrySelectionSystems()
 
 void USkeletalMeshModelingToolsEditorMode::OnBuildViewportInteractions(UViewportInteractionsBehaviorSource* Source)
 {
-	USkeletalMeshModelingToolsGeometryFrustumSelection* GeometryFrustumSelection =
-		Source->AddInteraction<USkeletalMeshModelingToolsGeometryFrustumSelection>();
-	GeometryFrustumSelection->BindSelectionManager(SelectionManager);
+	USkeletalMeshModelingToolsGeometryRectangleMarqueeSelection* GeometryRectangleMarqueeSelection =
+		Source->AddInteraction<USkeletalMeshModelingToolsGeometryRectangleMarqueeSelection>();
+	GeometryRectangleMarqueeSelection->BindSelectionManager(SelectionManager);
+
+	USkeletalMeshModelingToolsGeometryPolyLassoMarqueeSelection* GeometryPolyLassoMarqueeSelection =
+		Source->AddInteraction<USkeletalMeshModelingToolsGeometryPolyLassoMarqueeSelection>();
+	GeometryPolyLassoMarqueeSelection->BindSelectionManager(SelectionManager);
 
 	USkeletalMeshModelingToolsGeometryClickSelection* GeometryClickSelection =
 		Source->AddInteraction<USkeletalMeshModelingToolsGeometryClickSelection>();
@@ -1373,21 +1510,7 @@ void USkeletalMeshModelingToolsEditorMode::OnBuildViewportInteractions(UViewport
 
 	USkeletalMeshModelingToolsGeometryDoubleClickSelection* GeometryDoubleClickSelection =
 		Source->AddInteraction<USkeletalMeshModelingToolsGeometryDoubleClickSelection>();
-	{
-		TWeakObjectPtr<USkeletalMeshModelingToolsEditorMode> WeakThis(this);
-		GeometryDoubleClickSelection->BindSelection(SelectionManager,
-			[WeakThis]() -> UPrimitiveComponent*
-			{
-				if (USkeletalMeshModelingToolsEditorMode* Mode = WeakThis.Get())
-				{
-					if (USkeletalMeshEditingCache* Cache = Mode->GetCurrentEditingCache())
-					{
-						return Cache->GetEditingMeshComponent();
-					}
-				}
-				return nullptr;
-			});
-	}
+	GeometryDoubleClickSelection->BindSelectionManager(SelectionManager);
 
 	USkeletalMeshModelingToolsGeometryHoverInteraction* GeometryHoverInteraction =
 		Source->AddInteraction<USkeletalMeshModelingToolsGeometryHoverInteraction>();
@@ -1421,7 +1544,10 @@ void USkeletalMeshModelingToolsEditorMode::ToggleGeometrySelectionViewportIntera
 	{
 		UViewportInteractionsBehaviorSource* BehaviorSource = GetModeManager()->GetInteractiveToolsContext()->GetViewportInteractionsBehaviorSource();
 		
-		BehaviorSource->FindInteraction(USkeletalMeshModelingToolsGeometryFrustumSelection::StaticClass())->SetEnabled(bEnable);
+		BehaviorSource->FindInteraction(USkeletalMeshModelingToolsGeometryRectangleMarqueeSelection::StaticClass())->SetEnabled(
+			bEnable && SelectionDragMode == EModelingSelectionInteraction_DragMode::RectangleMarqueeInteraction);
+		BehaviorSource->FindInteraction(USkeletalMeshModelingToolsGeometryPolyLassoMarqueeSelection::StaticClass())->SetEnabled(
+			bEnable && SelectionDragMode == EModelingSelectionInteraction_DragMode::PolyLassoMarqueeInteraction);
 		BehaviorSource->FindInteraction(USkeletalMeshModelingToolsGeometryClickSelection::StaticClass())->SetEnabled(bEnable);
 		BehaviorSource->FindInteraction(USkeletalMeshModelingToolsGeometryDoubleClickSelection::StaticClass())->SetEnabled(bEnable);
 		BehaviorSource->FindInteraction(USkeletalMeshModelingToolsGeometryHoverInteraction::StaticClass())->SetEnabled(bEnable);
@@ -1469,6 +1595,11 @@ void USkeletalMeshModelingToolsEditorMode::Tick(FEditorViewportClient* ViewportC
 	}
 }
 
+EEditAction::Type USkeletalMeshModelingToolsEditorMode::GetActionDragDuplicate()
+{
+	return EEditAction::Halt;
+}
+
 bool USkeletalMeshModelingToolsEditorMode::HandleClick(FEditorViewportClient* InViewportClient, HHitProxy *HitProxy, const FViewportClick &Click)
 {
 	if (GetCurrentEditingCache() && GetCurrentEditingCache()->HandleClick(HitProxy))
@@ -1477,7 +1608,9 @@ bool USkeletalMeshModelingToolsEditorMode::HandleClick(FEditorViewportClient* In
 	}
 	
 	// Making sure we can still select bones from viewport even if FPersonaEditModes::SkeletonSelection is deactivated
-	if (TSharedPtr<ISkeletalMeshEditorBinding> EditorBindingPtr = GetEditorBinding())
+	// When it is active, it already handles the click (including multi-selection) and this single bone selection would override it
+	TSharedPtr<ISkeletalMeshEditorBinding> EditorBindingPtr = GetEditorBinding();
+	if (EditorBindingPtr && !IsSkeletalMeshBoneManipulationEnabled())
 	{
 		TArray<FName> Selected;
 		if (HitProxy && EditorBindingPtr->GetNameFunction())
@@ -1670,23 +1803,42 @@ void USkeletalMeshModelingToolsEditorMode::OnToolPostBuild( UInteractiveToolMana
 	// Disable element selection modes while tool is active
 	SetSuspendGeometrySelection(true);
 
-	LastActivatedToolName = InToolManager->GetActiveToolName(InSide);
+	const FString ActiveToolName = InToolManager->GetActiveToolName(InSide);
+	if (ActiveToolName != LastActivatedToolName)
+	{
+		PreviousActivatedToolName = LastActivatedToolName;
+		LastActivatedToolName = ActiveToolName;
+	}
 }
 
 bool USkeletalMeshModelingToolsEditorMode::MouseEnter(FEditorViewportClient* /*ViewportClient*/, FViewport* /*Viewport*/, int32 /*X*/, int32 /*Y*/)
 {
-	// Don't steal focus while a popup menu is open — moving the cursor between menu items can briefly
-	// cross into the viewport and would dismiss the menu otherwise.
+	// Leave no pending focus while a popup menu is open: the cursor can cross the viewport on its way
+	// between menu items, and the next key press would then dismiss the menu instead of reaching it.
 	if (FSlateApplication::Get().AnyMenusVisible())
 	{
 		return false;
 	}
 
-	if (UPersonaEditorModeManagerContext* PersonaModeManagerContext = GetInteractiveToolsContext()->ContextObjectStore->FindContext<UPersonaEditorModeManagerContext>())
+	if (UPersonaEditorModeManagerContext* PersonaModeManagerContext = GetPersonaModeManagerContext())
 	{
-		PersonaModeManagerContext->SetFocusInViewport();
+		PersonaModeManagerContext->SetPendingFocusInViewport();
 	}
 	return false;
+}
+
+bool USkeletalMeshModelingToolsEditorMode::MouseLeave(FEditorViewportClient* /*ViewportClient*/, FViewport* /*Viewport*/)
+{
+	if (UPersonaEditorModeManagerContext* PersonaModeManagerContext = GetPersonaModeManagerContext())
+	{
+		PersonaModeManagerContext->ResetPendingFocusInViewport();
+	}
+	return false;
+}
+
+UPersonaEditorModeManagerContext* USkeletalMeshModelingToolsEditorMode::GetPersonaModeManagerContext() const
+{
+	return GetInteractiveToolsContext()->ContextObjectStore->FindContext<UPersonaEditorModeManagerContext>();
 }
 
 void USkeletalMeshModelingToolsEditorMode::OnToolEndedWithStatus(UInteractiveToolManager* Manager, UInteractiveTool* Tool,
@@ -1766,7 +1918,7 @@ bool USkeletalMeshModelingToolsEditorMode::InputKey(FEditorViewportClient* Viewp
 		{
 			return true;
 		}
-		if (IsGeometrySelectionActive()
+		if ((IsGeometrySelectionActive() || SkeletalMeshModelingToolsEditorModeLocals::GetEnabledSelectionMechanic(GetInteractiveToolsContext()) != nullptr)
 			&& ActiveGeometrySelectionCommandList.IsValid()
 			&& ActiveGeometrySelectionCommandList->ProcessCommandBindings(Key, ModifierKeys, Event == IE_Repeat))
 		{
@@ -1778,7 +1930,7 @@ bool USkeletalMeshModelingToolsEditorMode::InputKey(FEditorViewportClient* Viewp
 
 void USkeletalMeshModelingToolsEditorMode::OnToolContextRender(IToolsContextRenderAPI* ToolsContextRenderAPI)
 {
-	SelectionManager->DebugRender(ToolsContextRenderAPI);
+	SelectionManager->Render(ToolsContextRenderAPI);
 }
 
 void USkeletalMeshModelingToolsEditorMode::OnToolContextDrawHUD(FCanvas* Canvas, IToolsContextRenderAPI* ToolsContextRenderAPI)
@@ -1876,6 +2028,25 @@ void USkeletalMeshModelingToolsEditorMode::DrawHUD(FEditorViewportClient* Viewpo
 	DrawActiveToolHotkeyHints(Viewport, Canvas);
 }
 
+namespace UE::SkeletalMeshModelingTools::Private
+{
+	/** Returns the command a standard-ID action shares across tools, or null for an action ID this function does not name. */
+	TSharedPtr<const FUICommandInfo> FindStandardActionCommand(const int32 InActionID)
+	{
+		switch (static_cast<EStandardToolActions>(InActionID))
+		{
+		case EStandardToolActions::IncreaseBrushSize:
+			return FStandardToolModeCommands::Get().FindStandardCommand(EStandardToolModeCommands::IncreaseBrushSize);
+		case EStandardToolActions::DecreaseBrushSize:
+			return FStandardToolModeCommands::Get().FindStandardCommand(EStandardToolModeCommands::DecreaseBrushSize);
+		case EStandardToolActions::ToggleWireframe:
+			return FStandardToolModeCommands::Get().FindStandardCommand(EStandardToolModeCommands::ToggleWireframe);
+		default:
+			return nullptr;
+		}
+	}
+}
+
 void USkeletalMeshModelingToolsEditorMode::DrawActiveToolHotkeyHints(FViewport* Viewport, FCanvas* Canvas) const
 {
 	if (Canvas == nullptr || Viewport == nullptr)
@@ -1883,36 +2054,95 @@ void USkeletalMeshModelingToolsEditorMode::DrawActiveToolHotkeyHints(FViewport* 
 		return;
 	}
 
-	UInteractiveToolManager* ToolManager = GetToolManager();
-	UInteractiveTool* ActiveTool = ToolManager ? ToolManager->GetActiveTool(EToolSide::Left) : nullptr;
-
 	using FHotkeyHint = IHotkeyHintProvider::FHotkeyHint;
 	TArray<FHotkeyHint> Hints;
 	
-	// Give Quick Access Menu the priority so users are aware they can switch to geo mode even if a tool is active
+	if (bShowHotkeyHints)
 	{
-		const FSkeletalMeshModelingToolsCommands& ModeCommands = FSkeletalMeshModelingToolsCommands::Get();
-		const TSharedPtr<FUICommandList> ToolkitCommandList = Toolkit.IsValid() ? Toolkit->GetToolkitCommands().ToSharedPtr(): nullptr;
-		IHotkeyHintProvider::TryAppendCommandHint(Hints, ModeCommands.ShowQuickAccessMenu, ToolkitCommandList);
-	}
-
-	// Mesh edges rendering is also a frequently used command, surface to users in all contexts
-	if (const TSharedPtr<const FUICommandInfo> MeshEdgesCmd =
-			FShowFlagMenuCommands::Get().FindCommandForFlag(FEngineShowFlags::EShowFlag::SF_MeshEdges))
-	{
-		Hints.Add({ LOCTEXT("HintToggleMeshEdgeRendering", "Toggle Mesh Edges Rendering"), MeshEdgesCmd->GetInputText() });
-	}
-	
-	if (ActiveTool)
-	{
-		if (const IHotkeyHintProvider* Provider = Cast<IHotkeyHintProvider>(ActiveTool))
+		UInteractiveToolManager* ToolManager = GetToolManager();
+		UInteractiveTool* ActiveTool = ToolManager ? ToolManager->GetActiveTool(EToolSide::Left) : nullptr;
+		
+		// Give Quick Access Menu the priority so users are aware they can switch to geo mode even if a tool is active
 		{
-			Provider->GetHotkeyHints(Hints);
+			const FSkeletalMeshModelingToolsCommands& ModeCommands = FSkeletalMeshModelingToolsCommands::Get();
+			const TSharedPtr<FUICommandList> ToolkitCommandList = Toolkit.IsValid() ? Toolkit->GetToolkitCommands().ToSharedPtr(): nullptr;
+			IHotkeyHintProvider::TryAppendCommandHint(Hints, ModeCommands.ShowQuickAccessMenu, ToolkitCommandList);
 		}
-	}
-	else
-	{
-		GetHotkeyHints(Hints);
+
+		// Mesh edges rendering is also a frequently used command, surface to users in all contexts
+		if (const TSharedPtr<const FUICommandInfo> MeshEdgesCmd =
+				FShowFlagMenuCommands::Get().FindCommandForFlag(FEngineShowFlags::EShowFlag::SF_MeshEdges))
+		{
+			Hints.Add({ LOCTEXT("HintToggleMeshEdgeRendering", "Toggle Mesh Edges Rendering"), MeshEdgesCmd->GetInputText() });
+		}
+	
+		if (ActiveTool)
+		{
+			// Mode selection commands that also run on the tool's element selection mechanic, listed only while they can execute
+			{
+				const FSkeletalMeshModelingToolsCommands& ModeCommands = FSkeletalMeshModelingToolsCommands::Get();
+				IHotkeyHintProvider::TryAppendCommandHint(Hints, ModeCommands.BeginSelectionAction_Expand, ActiveGeometrySelectionCommandList);
+				IHotkeyHintProvider::TryAppendCommandHint(Hints, ModeCommands.BeginSelectionAction_Contract, ActiveGeometrySelectionCommandList);
+			}
+
+			if (const IHotkeyHintProvider* Provider = Cast<IHotkeyHintProvider>(ActiveTool))
+			{
+				const FName ContextName = Provider->GetHotkeyCommandContextName();
+				if (!ContextName.IsNone())
+				{
+					if (FInteractiveToolActionSet* ToolActionSet = ActiveTool->GetActionSet())
+					{
+						TArray<FInteractiveToolAction> ToolActions;
+						ToolActionSet->CollectActions(ToolActions);
+						for (const FInteractiveToolAction& Action : ToolActions)
+						{
+							const FName ActionName(Action.ActionName);
+
+							// A standard-ID action shares its command across tools via
+							// FStandardToolModeCommands, rather than through ContextName.
+							const bool bIsStandardAction = Action.ActionID < static_cast<int32>(EStandardToolActions::BaseClientDefinedActionID);
+							const TSharedPtr<const FUICommandInfo> Command = bIsStandardAction
+								? UE::SkeletalMeshModelingTools::Private::FindStandardActionCommand(Action.ActionID)
+								: FInputBindingManager::Get().FindCommandInContext(ContextName, ActionName);
+
+							// ActiveToolCommandList filters to commands the tool actually
+							// bound, so an unbound action produces no hint here.
+							if (IHotkeyHintProvider::TryAppendCommandHint(Hints, Command, ActiveToolCommandList))
+							{
+								Hints.Last().ActionName = ActionName;
+							}
+						}
+					}
+				}
+
+				Provider->CustomizeHotkeyHints(Hints);
+
+				// Supports a tool that has not migrated off the deprecated GetHotkeyHints yet.
+				PRAGMA_DISABLE_DEPRECATION_WARNINGS
+				Provider->GetHotkeyHints(Hints);
+				PRAGMA_ENABLE_DEPRECATION_WARNINGS
+			}
+			else
+			{
+				if (FInteractiveToolActionSet* ToolActionSet = ActiveTool->GetActionSet())
+				{
+					TArray<FInteractiveToolAction> ToolActions;
+					ToolActionSet->CollectActions(ToolActions);
+					for (const FInteractiveToolAction& Action : ToolActions)
+					{
+						const FInputChord Chord(Action.DefaultModifiers, Action.DefaultKey);
+						if (Chord.IsValidChord())
+						{
+							Hints.Emplace(Action.ShortName, Chord.GetInputText());
+						}
+					}
+				}
+			}
+		}
+		else
+		{
+			GetHotkeyHints(Hints);
+		}
 	}
 	
 	const float DPIInvScale = Canvas->GetDPIScale() > 0.f ? (1.f / Canvas->GetDPIScale()) : 1.f;
@@ -2017,7 +2247,7 @@ void USkeletalMeshModelingToolsEditorMode::DrawActiveToolHotkeyHints(FViewport* 
 	}
 }
 
-void USkeletalMeshModelingToolsEditorMode::GetHotkeyHints(TArray<FHotkeyHint>& OutHints) const
+void USkeletalMeshModelingToolsEditorMode::GetHotkeyHints(TArray<IHotkeyHintProvider::FHotkeyHint>& OutHints) const
 {
 	const FSkeletalMeshModelingToolsCommands& ModeCommands = FSkeletalMeshModelingToolsCommands::Get();
 	const TSharedPtr<FUICommandList> ToolkitCommandList = Toolkit.IsValid() ? Toolkit->GetToolkitCommands().ToSharedPtr(): nullptr;
@@ -2086,7 +2316,7 @@ bool USkeletalMeshModelingToolsEditorMode::ShouldDrawWidget() const
 		return false;
 	}
 
-	return Super::ShouldDrawWidget();
+	return false;
 }
 
 bool USkeletalMeshModelingToolsEditorMode::UsesTransformWidget() const
@@ -2644,16 +2874,33 @@ void USkeletalMeshModelingToolsEditorMode::ShowQuickAccessMenu()
 
 		const FModelingToolsManagerCommands& Commands = FModelingToolsManagerCommands::Get();
 
+		UGeometrySelectionManager::EMeshTopologyMode TopologyMode = WeakThis->LastActiveGeometrySelectionTopologyMode;
+		if (WeakThis->SelectionManager && WeakThis->SelectionManager->GetMeshTopologyMode() != UGeometrySelectionManager::EMeshTopologyMode::None)
+		{
+			TopologyMode = WeakThis->SelectionManager->GetMeshTopologyMode();
+		}
+		const bool bShowPolygroupModes = TopologyMode == UGeometrySelectionManager::EMeshTopologyMode::Polygroup;
+
 		MenuBuilder.BeginSection("SelectionMode", LOCTEXT("QuickAccessSelectionSection", "Selection"));
 		MenuBuilder.AddMenuEntry(Commands.MeshSelectionModeAction_NoSelection);
-		MenuBuilder.AddMenuEntry(Commands.MeshSelectionModeAction_MeshVertices);
-		MenuBuilder.AddMenuEntry(Commands.MeshSelectionModeAction_MeshEdges);
-		MenuBuilder.AddMenuEntry(Commands.MeshSelectionModeAction_MeshTriangles);
+		if (bShowPolygroupModes)
+		{
+			MenuBuilder.AddMenuEntry(Commands.MeshSelectionModeAction_GroupCorners);
+			MenuBuilder.AddMenuEntry(Commands.MeshSelectionModeAction_GroupEdges);
+			MenuBuilder.AddMenuEntry(Commands.MeshSelectionModeAction_GroupFaces);
+		}
+		else
+		{
+			MenuBuilder.AddMenuEntry(Commands.MeshSelectionModeAction_MeshVertices);
+			MenuBuilder.AddMenuEntry(Commands.MeshSelectionModeAction_MeshEdges);
+			MenuBuilder.AddMenuEntry(Commands.MeshSelectionModeAction_MeshTriangles);
+		}
 		MenuBuilder.EndSection();
 
-		if (!bToolActive && !WeakThis->LastActivatedToolName.IsEmpty())
+		const FString& RecentToolName = bToolActive ? WeakThis->PreviousActivatedToolName : WeakThis->LastActivatedToolName;
+		if (!RecentToolName.IsEmpty())
 		{
-			if (const TSharedPtr<FUICommandInfo>* ToolCommand = WeakThis->ToolIdentifierToCommand.Find(WeakThis->LastActivatedToolName))
+			if (const TSharedPtr<FUICommandInfo>* ToolCommand = WeakThis->ToolIdentifierToCommand.Find(RecentToolName))
 			{
 				if (ToolCommand->IsValid())
 				{

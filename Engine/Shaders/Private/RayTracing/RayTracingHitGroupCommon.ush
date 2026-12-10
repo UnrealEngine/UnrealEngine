@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 	RayTracingHitGroupCommon.ush: common header used in all hit group shaders
@@ -19,6 +20,13 @@
 #if PLATFORM_SUPPORTS_RAYTRACING_CLUSTER_OPS
 #	include "/Engine/Public/NvidiaExtensionsCommon.ush"
 #endif
+
+#if OVERRIDE_RAYTRACINGHITGROUPCOMMON_USH
+#	include "/Platform/Private/RayTracingHitGroupCommon.ush"
+#endif
+
+// TODO: Need to include ForwardLightStruct in FRaytracingShaderBindingLayout
+#include "/Engine/Private/BasePassCommonFunctions.ush"
 
 uint3 LoadIndices16Bit(ByteAddressBuffer SourceBuffer, uint OffsetInBytes)
 {
@@ -108,18 +116,21 @@ uint GetInstanceUserData()
 	return InstanceID();
 }
 
+uint GetGPUSceneInstanceIdFromInstanceUserData()
+{
+	return DecodeRayTracingInstanceId(GetInstanceUserData()).GPUSceneInstanceId;
+}
+
 uint GetHitGroupUserData()
 {
 	return HitGroupSystemRootConstants.UserData;
 }
 
-float3 GetGeometryNormalFromTriangleBaseAttributes(uint PrimitiveIndex, uint ClusterID)
+float3 GetGeometryNormalFromTriangleBaseAttributes(uint PrimitiveIndex, uint ClusterID, uint GPUSceneInstanceIndex)
 {
 	float3 LocalEdges[2];
 	
 #if NANITE_RAY_TRACING
-	const uint GPUSceneInstanceIndex = GetInstanceUserData();
-
 	FInstanceSceneData InstanceData = GetInstanceSceneData(GPUSceneInstanceIndex);
 	FPrimitiveSceneData PrimitiveData = GetPrimitiveData(InstanceData.PrimitiveId);
 
@@ -128,8 +139,9 @@ float3 GetGeometryNormalFromTriangleBaseAttributes(uint PrimitiveIndex, uint Clu
 	{
 		const uint AssemblyTransformIndex = NANITE_MAX_ASSEMBLY_TRANSFORMS;
 
-		const uint PageIndex = ClusterID & NANITE_MAX_GPU_PAGES_MASK;
-		const uint ClusterIndex = (ClusterID >> NANITE_MAX_GPU_PAGES_BITS) & NANITE_MAX_CLUSTERS_PER_PAGE_MASK;
+		uint PageIndex;
+		uint ClusterIndex;
+		UnpackRayTracingClusterID(ClusterID, PageIndex, ClusterIndex);
 
 		GetNaniteTriangleEdges(
 			PageIndex,
@@ -160,6 +172,11 @@ float3 GetGeometryNormalFromTriangleBaseAttributes(uint PrimitiveIndex, uint Clu
 	float3 WorldNormal = normalize(mul(InverseTranspose3x3, LocalNormal));
 
 	return WorldNormal;
+}
+
+float3 GetGeometryNormalFromTriangleBaseAttributes(uint PrimitiveIndex, uint ClusterID)
+{
+	return GetGeometryNormalFromTriangleBaseAttributes(PrimitiveIndex, ClusterID, GetGPUSceneInstanceIdFromInstanceUserData());
 }
 
 uint GetClusterID()

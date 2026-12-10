@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -57,5 +58,7 @@ namespace ControlRigEditMode::Shapes
 	void ClearOutHidden(UControlRig* InControlRig);
 	// user is responsible to make sure we recreate them at some other point after the map is set up
 	void ShowControlRigControls(UControlRig* InControlRig, const TSet<FString>& Names, bool bVal);
+	// Hidden control names for this rig, or nullptr if none are hidden. Populated by ShowControlRigControls
+	const TSet<FString>* GetHiddenControlNames(UControlRig* InControlRig);
 
 }

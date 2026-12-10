@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -7,10 +8,7 @@
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "Blueprint/UserWidget.h"
 #include "Editor.h"
-#include "Engine/Engine.h"
 #include "Misc/AutomationTest.h"
-#include "Misc/PackageName.h"
-#include "Misc/Paths.h"
 #include "MVVMEditorSubsystem.h"
 #include "WidgetBlueprint.h"
 #include "WidgetBlueprintFactory.h"
@@ -22,25 +20,9 @@ namespace MVVMToolSetTest
 		EAutomationTestFlags::ProductFilter |
 		EAutomationTestFlags::CriticalPriority;
 
-	static const FString TestMountPoint = TEXT("/Automation/MVVMToolSetTest/");
-
-	inline void RegisterTestMountPoint()
+	inline UWidgetBlueprint* CreateTestWidgetBlueprintWithMVVM(const FString& Folder, const FString& Name)
 	{
-		FPackageName::RegisterMountPoint(*TestMountPoint, FPaths::AutomationTransientDir());
-	}
-
-	inline void UnregisterTestMountPoint()
-	{
-		FPackageName::UnRegisterMountPoint(*TestMountPoint, FPaths::AutomationTransientDir());
-		if (GEngine)
-		{
-			GEngine->ForceGarbageCollection(true);
-		}
-	}
-
-	inline UWidgetBlueprint* CreateTestWidgetBlueprintWithMVVM(const FString& Name)
-	{
-		const FString FullPackageName = TestMountPoint + Name;
+		const FString FullPackageName = Folder / Name;
 		UPackage* Package = CreatePackage(*FullPackageName);
 		if (!IsValid(Package))
 		{

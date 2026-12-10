@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 	VersePath.h: A type which holds a VersePath
@@ -108,6 +109,8 @@ public:
 		return PathString.RightChop(VerseDomain.Len()+1);
 	}
 
+	CORE_API static bool TryMake(FVersePath& OutPath, const TCHAR* Path, FText* OutErrorMessage = nullptr);
+	CORE_API static bool TryMake(FVersePath& OutPath, FStringView Path, FText* OutErrorMessage = nullptr);
 	CORE_API static bool TryMake(FVersePath& OutPath, const FString& Path, FText* OutErrorMessage = nullptr);
 	CORE_API static bool TryMake(FVersePath& OutPath, FString&& Path, FText* OutErrorMessage = nullptr);
 

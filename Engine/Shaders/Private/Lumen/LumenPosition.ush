@@ -1,10 +1,13 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 	LumenPosition.ush: Various utilities for accessing world position and history screen position
 =============================================================================*/
 
 #pragma once
+
+#include "../DeferredShadingCommon.ush"
 
 float3 GetWorldPositionFromScreenUV(float2 ScreenUV, float SceneDepth)
 {

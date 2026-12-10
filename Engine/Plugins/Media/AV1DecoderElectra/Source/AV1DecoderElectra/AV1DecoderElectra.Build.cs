@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 using System.IO;
 
@@ -17,23 +18,6 @@ namespace UnrealBuildTool.Rules
 					"ElectraDecoders",
 					"LibDav1d"
                 });
-
-			if (Target.Platform.IsInGroup(UnrealPlatformGroup.Windows))
-			{
-				PublicDependencyModuleNames.Add("DirectX");
-				AddEngineThirdPartyPrivateStaticDependencies(Target, "DX12");
-
-				if (Target.Platform.IsInGroup(UnrealPlatformGroup.Windows) && Target.WindowsPlatform.Architecture != UnrealArch.Arm64)
-				{
-					PublicAdditionalLibraries.AddRange(new string[] {
-						Path.Combine(Target.WindowsPlatform.DirectXLibDir, "dxerr.lib"),
-					});
-				}
-			}
-			else if (Target.Platform.IsInGroup(UnrealPlatformGroup.Unix))
-			{
-				// TBD
-			}
 		}
 	}
 }

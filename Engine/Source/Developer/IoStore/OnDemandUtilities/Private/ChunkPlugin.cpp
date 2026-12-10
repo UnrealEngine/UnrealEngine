@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Command.h"
 #include "Common.h"
@@ -215,7 +216,7 @@ public:
 private:
 	FString BucketPrefix;
 	UE::FS3Client Client;
-	FUploadQueue UploadQueue;
+	FTransferQueue UploadQueue;
 };
 
 
@@ -402,6 +403,16 @@ static int32 ChunkContainer(const FString& ContainerUTocPath, EOnDemandContainer
 	Output.ContainerFilePaths.Add(ContainerUTocPath);						// .utoc
 	Containers[0].Reader->GetContainerFilePaths(Output.ContainerFilePaths);	// .ucas
 
+	// Uploading was a success so we can now update the statistics.
+	if (EnumHasAnyFlags(ContainerFlags, EOnDemandContainerEntryFlags::InstallOnDemand))
+	{
+		Output.Stats.IADChunksSize += Containers[0].Stats.UploadedPartitions.Size;
+	}
+	else
+	{
+		Output.Stats.IASChunksSize += Containers[0].Stats.UploadedPartitions.Size;
+	}
+
 	return 0;
 }
 
@@ -519,6 +530,8 @@ static int32 ChunkPluginCommandEntry(const FContext& Context)
 		{
 			Input.EncryptionKeys.Add(KeyPair.Key, KeyPair.Value.Key);
 		}
+
+		UE_LOGF(LogIoStoreOnDemand, Display, "Found %d encryption keys", KeyChain.GetEncryptionKeys().Num());
 	}
 
 	if (FileMgr.DirectoryExists(*ContainerFolder) == false)

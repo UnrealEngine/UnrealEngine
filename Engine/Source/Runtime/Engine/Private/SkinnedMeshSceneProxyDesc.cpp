@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "SkinnedMeshSceneProxyDesc.h"
 
@@ -18,6 +19,7 @@
 #include "GPUSkinCache.h"
 #include "ContentStreaming.h"
 #include "SkinnedMeshComponentHelper.h"
+#include "MeshComponentDebugRendering.h"
 
 #if WITH_EDITORONLY_DATA
 #include "Animation/DebugSkelMeshComponent.h"
@@ -34,6 +36,7 @@ void FSkinnedMeshSceneProxyDesc::InitializeFromSkinnedMeshComponent(const USkinn
 	bForceWireframe = InComponent->bForceWireframe;
 	bCanHighlightSelectedSections = InComponent->bCanHighlightSelectedSections;
 	bRenderStatic = InComponent->bRenderStatic;
+	bRenderShadowStatic = InComponent->bRenderShadowStatic;
 	bPerBoneMotionBlur = InComponent->bPerBoneMotionBlur;
 	bCastCapsuleDirectShadow = InComponent->bCastCapsuleDirectShadow;
 	bCastCapsuleIndirectShadow = InComponent->bCastCapsuleIndirectShadow;
@@ -45,7 +48,8 @@ void FSkinnedMeshSceneProxyDesc::InitializeFromSkinnedMeshComponent(const USkinn
 #if UE_ENABLE_DEBUG_DRAWING
 	DebugDrawColor = InComponent->GetDebugDrawColor();
 #endif
-#if WITH_EDITORONLY_DATA
+#if WITH_EDITOR
+	bPreferTrianglesForWireframe = InComponent->bPreferTrianglesForWireframe;
 	bClothPainting = InComponent->IsA<UDebugSkelMeshComponent>();
 #endif
 	if (GetScene())
@@ -71,6 +75,16 @@ void FSkinnedMeshSceneProxyDesc::InitializeFromSkinnedMeshComponent(const USkinn
 	PreviousMeshObject = InComponent->PreviousMeshObject;
 	SkinnedAsset = InComponent->GetSkinnedAsset();
 	PhysicsAsset = InComponent->GetPhysicsAsset();
+	WireframeColor = InComponent->GetWireframeColorForSceneProxy();
+#if ENABLE_MESH_COMPONENT_DEBUG_RENDERING
+	if (PhysicsAsset && SkinnedAsset)
+	{
+		DebugDrawCollisionData = MakeShared<const UE::MeshComponentDebugRender::FSkinnedMeshDebugCollisionData, ESPMode::ThreadSafe>(
+			UE::MeshComponentDebugRender::BuildSkinnedMeshDebugCollisionData(PhysicsAsset, SkinnedAsset->GetRefSkeleton()));
+	}
+	DebugCollisionTraceFlag = CTF_UseSimpleAsComplex;
+	DebugCollisionResponseToChannels = InComponent->GetCollisionResponseToChannels();
+#endif
 	OverlayMaterial = InComponent->GetOverlayMaterial();
 	InComponent->GetMaterialSlotsOverlayMaterial(MaterialSlotsOverlayMaterial);
 	MeshDeformerInstances = &InComponent->GetMeshDeformerInstances();

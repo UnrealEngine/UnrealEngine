@@ -1,16 +1,17 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "SimpleViewRetimeTool.h"
 #include "Channels/MovieSceneChannel.h"
-#include "EditorFontGlyphs.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Framework/Commands/UICommandList.h"
 #include "Misc/InputState.h"
-#include "MovieSceneSection.h"
+#include "MovieScene.h"
+#include "MovieSceneSequence.h"
+#include "MVVM/Selection/Selection.h"
 #include "MVVM/ViewModels/ChannelModel.h"
 #include "Sequencer.h"
 #include "SequencerCommands.h"
-#include "SequencerSettings.h"
 #include "SimpleView/SimpleViewCommands.h"
 #include "SimpleView/Tools/DragOperations/SimpleViewRetimeDragOperation.h"
 #include "SimpleView/Tools/Factories/SimpleViewRetimeToolFactory.h"
@@ -18,8 +19,9 @@
 #include "SimpleView/Tools/SimpleViewTimelineAnchor.h"
 #include "ToolableTimeline/Drawing/FrameRangeBubbleDrawer.h"
 #include "ToolableTimeline/MouseInputData.h"
-#include "ToolableTimeline/ToolableTimelineSettings.h"
 #include "ToolableTimeline/ToolableTimeline.h"
+#include "ToolableTimeline/ToolableTimelineSettings.h"
+#include "ToolableTimeline/ToolableTimelineUtils.h"
 #include "ToolableTimeline/Tools/ToolableTimelineBaseTool.h"
 #include "ToolableTimeline/Widgets/SToolableTimeline.h"
 
@@ -29,110 +31,6 @@ namespace UE::Sequencer::SimpleView
 {
 
 using namespace UE::Sequencer::ToolableTimeline;
-
-/**
- * Simple view has its own key selection separate from full view. @See FToolableTimelineKeySelection::SyncKeySelectionToSequencer()
- * Because of that, SequencerHelpers::RemoveDuplicateKeys cannot map these moved key
- * handles back to channel models. Ideally that helper would have a channel-model based
- * overload so Sequencer full and simple views can share the same duplicate-key removal logic.
- * This helper can stay smaller because the Simple View drag cache already carries the
- * channel model for each moved key.
- */
-static bool RemoveDuplicateKeysForRetimedKeys(FMultiChannelKeyCache<FSimpleViewRetimeToolChannelKeyCache>& InChannelCache)
-{
-	TMap<TViewModelPtr<FChannelModel>, TArray<FKeyHandle>> ChannelToMovedKeyHandles;
-
-	InChannelCache.ForEachChannelKey([&ChannelToMovedKeyHandles](FChannelKeyRangeCache<FSimpleViewRetimeToolChannelKeyCache>&
-			, const TViewModelPtr<FChannelModel>& InChannelModel
-			, const int32
-			, const FSimpleViewRetimeToolChannelKeyCache& InKeyCache)
-		{
-			FMovieSceneChannel* const Channel = InChannelModel.IsValid() ? InChannelModel->GetChannel() : nullptr;
-			if (!Channel || Channel->GetIndex(InKeyCache.Handle) == INDEX_NONE)
-			{
-				return true;
-			}
-
-			ChannelToMovedKeyHandles.FindOrAdd(InChannelModel).AddUnique(InKeyCache.Handle);
-			return true;
-		});
-
-	bool bRemovedDuplicateKeys = false;
-
-	for (const TPair<TViewModelPtr<FChannelModel>, TArray<FKeyHandle>>& ChannelToMovedKeys : ChannelToMovedKeyHandles)
-	{
-		if (!ChannelToMovedKeys.Key.IsValid() || ChannelToMovedKeys.Value.IsEmpty())
-		{
-			continue;
-		}
-
-		UMovieSceneSection* const Section = ChannelToMovedKeys.Key->GetSection();
-		FMovieSceneChannel* const Channel = ChannelToMovedKeys.Key->GetChannel();
-		if (!Section || Section->IsReadOnly() || !Channel)
-		{
-			continue;
-		}
-
-		TArray<FFrameNumber> CheckedKeyTimes;
-		TArray<FKeyHandle> HandlesToRemove;
-
-		for (const FKeyHandle MovedHandle : ChannelToMovedKeys.Value)
-		{
-			if (Channel->GetIndex(MovedHandle) == INDEX_NONE)
-			{
-				continue;
-			}
-
-			FFrameNumber KeyTime;
-			Channel->GetKeyTime(MovedHandle, KeyTime);
-			if (CheckedKeyTimes.Contains(KeyTime))
-			{
-				continue;
-			}
-
-			CheckedKeyTimes.Add(KeyTime);
-
-			TArray<FFrameNumber> OutKeyTimes;
-			TArray<FKeyHandle> OutKeyHandles;
-			Channel->GetKeys(TRange<FFrameNumber>(KeyTime, KeyTime), &OutKeyTimes, &OutKeyHandles);
-			if (OutKeyHandles.Num() <= 1)
-			{
-				continue;
-			}
-
-			FKeyHandle KeyHandleToKeep = OutKeyHandles[0];
-
-			for (const FKeyHandle CandidateHandle : ChannelToMovedKeys.Value)
-			{
-				if (OutKeyHandles.Contains(CandidateHandle))
-				{
-					KeyHandleToKeep = CandidateHandle;
-					break;
-				}
-			}
-
-			for (const FKeyHandle Handle : OutKeyHandles)
-			{
-				if (Handle != KeyHandleToKeep)
-				{
-					HandlesToRemove.AddUnique(Handle);
-				}
-			}
-		}
-
-		if (HandlesToRemove.IsEmpty())
-		{
-			continue;
-		}
-
-		Section->Modify();
-		Channel->DeleteKeys(HandlesToRemove);
-
-		bRemovedDuplicateKeys = true;
-	}
-
-	return bRemovedDuplicateKeys;
-}
 
 FSimpleViewRetimeTool::FSimpleViewRetimeTool(const TSharedRef<FToolableTimeline>& InTimeline)
 	: FToolableTimelineBaseTool(InTimeline)
@@ -148,6 +46,16 @@ FSimpleViewRetimeTool::~FSimpleViewRetimeTool()
 		RetimeData->RemoveFromRoot();
 	}
 	RetimeData = nullptr;
+}
+
+void FSimpleViewRetimeTool::EnsureRetimeData()
+{
+	if (!RetimeData)
+	{
+		RetimeData = NewObject<USimpleViewRetimeData>();
+		RetimeData->SetFlags(RF_Transactional);
+		RetimeData->AddToRoot();
+	}
 }
 
 FName FSimpleViewRetimeTool::GetIdentifier() const
@@ -182,24 +90,63 @@ void FSimpleViewRetimeTool::UnbindCommands(const TSharedRef<FUICommandList>& InC
 
 void FSimpleViewRetimeTool::NotifyToolActivated(const FMouseInputData& InMouseInput, const FFrameTime& InInputTickTime)
 {
-	if (!RetimeData)
+	EnsureRetimeData();
+
+	// Deferred activation occurs after this tool has already received the real mouse-down.
+	// Preserve that operation; it owns the true initial time and pointer position.
+	if (MouseDownOp.IsSet())
 	{
-		RetimeData = NewObject<USimpleViewRetimeData>();
-		RetimeData->SetFlags(RF_Transactional);
-		RetimeData->AddToRoot();
+		bPendingInitialRangeDrag = false;
+		return;
 	}
 
-	// If we already have a mouse-down drag op from the original press, use its initial tick time.
-	// That is the true start location for the initial retime range.
-	const FFrameTime InitialRangeStartTime = MouseDownOp.IsSet()
-		? MouseDownOp->GetInitialTickTime()
-		: InInputTickTime;
-
 	RetimeData->ResetAnchors();
-	RetimeData->AddAnchor(InitialRangeStartTime);
-	RetimeData->AddAnchor(InitialRangeStartTime);
 
-	bPendingInitialRangeDrag = true;
+	bool bFromSelectedMarkedFrameRange = false;
+
+	if (const TSharedPtr<FSequencer> Sequencer = GetTimelineChecked()->GetSequencer())
+	{
+		const UMovieSceneSequence* const FocusedSequence = Sequencer->GetFocusedMovieSceneSequence();
+		const UMovieScene* const MovieScene = FocusedSequence ? FocusedSequence->GetMovieScene() : nullptr;
+		if (MovieScene)
+		{
+			const TArray<FMovieSceneMarkedFrame>& MarkedFrames = MovieScene->GetMarkedFrames();
+
+			// The selected set is unordered, so seed from the earliest selected mark range (lowest index
+			// in the time-sorted array) rather than whichever range set iteration happens to visit first
+			int32 SeedMarkedFrameIndex = INDEX_NONE;
+
+			for (const int32 MarkedFrameIndex : Sequencer->GetSelection().MarkedFrames.GetSelected())
+			{
+				if ((SeedMarkedFrameIndex == INDEX_NONE || MarkedFrameIndex < SeedMarkedFrameIndex)
+					&& MarkedFrames.IsValidIndex(MarkedFrameIndex)
+					&& MarkedFrames[MarkedFrameIndex].IsRange())
+				{
+					SeedMarkedFrameIndex = MarkedFrameIndex;
+				}
+			}
+
+			if (SeedMarkedFrameIndex != INDEX_NONE)
+			{
+				const FMovieSceneMarkedFrame& SeedMarkedFrame = MarkedFrames[SeedMarkedFrameIndex];
+				RetimeData->AddAnchor(FSimpleViewTimelineAnchor(FFrameTime(SeedMarkedFrame.GetStartFrame())));
+				RetimeData->AddAnchor(FSimpleViewTimelineAnchor(FFrameTime(SeedMarkedFrame.GetEndFrame())));
+
+				UpdateSelectionFromToolRange();
+
+				bFromSelectedMarkedFrameRange = true;
+			}
+		}
+	}
+
+	if (!bFromSelectedMarkedFrameRange)
+	{
+		RetimeData->AddAnchor(InInputTickTime);
+		RetimeData->AddAnchor(InInputTickTime);
+	}
+
+	bPendingInitialRangeDrag = !bFromSelectedMarkedFrameRange;
+	bConsumeSeededActivationDoubleClick = bFromSelectedMarkedFrameRange;
 
 	StopDragIfPossible();
 }
@@ -212,6 +159,21 @@ void FSimpleViewRetimeTool::NotifyToolDeactivated()
 bool FSimpleViewRetimeTool::WantsPriorityOverControllerHit(const FMouseInputData& InMouseInput) const
 {
 	return ActiveDragTarget.IsSet() && ActiveDragTarget->IsToolRangeHit();
+}
+
+bool FSimpleViewRetimeTool::WantsPriorityOverContent(const FMouseInputData& InMouseInput) const
+{
+	if (!RetimeData || !HasValidToolRange())
+	{
+		return false;
+	}
+
+	// Resolve fresh rather than reading HoverTarget, which the controller resolves before the tool updates it.
+	// The tool range is left out so keys inside it still hover, only the handles and anchors drawn over them block.
+	const FResolvedDragTarget ResolvedTarget = ResolveDragTarget(InMouseInput);
+
+	return ResolvedTarget.IsLatticeTarget()
+		|| ResolvedTarget.IsAnchorTarget();
 }
 
 bool FSimpleViewRetimeTool::ShouldShowDragRangeIndicator() const
@@ -242,8 +204,6 @@ bool FSimpleViewRetimeTool::ShouldShowDragRangeIndicator() const
 
 TRange<FFrameTime> FSimpleViewRetimeTool::GetDragIndicatorTickRange(const FMouseInputData& InMouseInput) const
 {
-	(void)InMouseInput;
-
 	if (!ShouldShowDragRangeIndicator())
 	{
 		return TRange<FFrameTime>();
@@ -309,8 +269,6 @@ int32 FSimpleViewRetimeTool::Paint(FMouseDrawInputData& MouseDrawInput) const
 		return MouseDrawInput.LayerId;
 	}
 
-	const TSharedRef<FToolableTimeline> Timeline = GetTimelineChecked();
-
 	MouseDrawInput.LayerId = RetimeData->PaintGradients(MouseDrawInput);
 
 	if (RetimeData->GetAnchorCount() > 1)
@@ -320,6 +278,22 @@ int32 FSimpleViewRetimeTool::Paint(FMouseDrawInputData& MouseDrawInput) const
 
 	MouseDrawInput.LayerId = RetimeData->PaintAnchors(MouseDrawInput.IncrementDrawLayer(10));
 
+	return MouseDrawInput.LayerId;
+}
+
+int32 FSimpleViewRetimeTool::PaintOverlay(FMouseDrawInputData& MouseDrawInput) const
+{
+	if (!RetimeData)
+	{
+		return MouseDrawInput.LayerId;
+	}
+
+	const TRange<FFrameNumber> ToolRange = GetToolRange();
+	if (!IsValidToolRange(ToolRange))
+	{
+		return MouseDrawInput.LayerId;
+	}
+
 	const float BubbleAlpha = FadeCurve.GetLerp();
 
 	const bool bShowFrameRangeBubbles = BubbleAlpha > KINDA_SMALL_NUMBER
@@ -327,52 +301,52 @@ int32 FSimpleViewRetimeTool::Paint(FMouseDrawInputData& MouseDrawInput) const
 		|| Lattice.IsAnyButtonHovered()
 		|| Lattice.IsAnyButtonPressed()
 		|| IsDragging();
-	if (bShowFrameRangeBubbles)
+	if (!bShowFrameRangeBubbles)
 	{
-		const UToolableTimelineSettings& TimelineSettings = Timeline->GetTimelineSettings();
-
-		FDrawFrameNumberBubbleArgs DrawArgs;
-		DrawArgs.LabelAlignment = TimelineSettings.Settings.LabelVerticalAlignment;
-		DrawArgs.BubbleFontSize = TimelineSettings.Settings.FrameNumberBubbleFontSize;
-		DrawArgs.BubblePadding = TimelineSettings.Settings.FrameNumberBubblePadding;
-		DrawArgs.BubbleColor = TimelineSettings.Settings.FrameNumberBubbleColor;
-		DrawArgs.BubbleTextColor = TimelineSettings.Settings.FrameNumberBubbleTextColor;
-		DrawArgs.bAlignToWholeFrame = false;
-		DrawArgs.bPreventLeadingZeros = true;
-		DrawArgs.bTryKeepOnScreen = true;
-		DrawArgs.AlphaOpacity = BubbleAlpha;
-
-		const FFrameNumber StartFrame = ToolRange.GetLowerBoundValue();
-		const FFrameNumber EndFrameExclusive = ToolRange.GetUpperBoundValue();
-		const FFrameNumber EndFrameInclusive = EndFrameExclusive - 1;
-
-		const TRange<FFrameNumber> StartToolRange(StartFrame, StartFrame);
-		const TRange<FFrameNumber> EndToolRange(EndFrameInclusive, EndFrameInclusive);
-
-		bool bShowStartBubble = false;
-		bool bShowEndBubble = false;
-		bool bShowCenterBubble = false;
-		GetVisibleFrameBubbles(bShowStartBubble, bShowEndBubble, bShowCenterBubble);
-
-		FFrameRangeBubbleDrawer FrameBubbleDrawer(DrawArgs);
-
-		if (bShowStartBubble)
-		{
-			MouseDrawInput.LayerId = FrameBubbleDrawer.Draw(StartToolRange, MouseDrawInput.IncrementDrawLayer());
-		}
-
-		if (bShowEndBubble)
-		{
-			MouseDrawInput.LayerId = FrameBubbleDrawer.Draw(EndToolRange, MouseDrawInput);
-		}
-
-		if (bShowCenterBubble)
-		{
-			// Draw on top of start and end frame bubbles.
-			MouseDrawInput.LayerId = FrameBubbleDrawer.Draw(ToolRange, MouseDrawInput.IncrementDrawLayer());
-		}
-
 		return MouseDrawInput.LayerId;
+	}
+
+	const UToolableTimelineSettings& TimelineSettings = GetTimelineChecked()->GetTimelineSettings();
+
+	FDrawFrameNumberBubbleArgs DrawArgs;
+	DrawArgs.LabelAlignment = TimelineSettings.Settings.LabelVerticalAlignment;
+	DrawArgs.BubbleFontSize = TimelineSettings.Settings.FrameNumberBubbleFontSize;
+	DrawArgs.BubblePadding = TimelineSettings.Settings.FrameNumberBubblePadding;
+	DrawArgs.BubbleColor = TimelineSettings.Settings.FrameNumberBubbleColor;
+	DrawArgs.BubbleTextColor = TimelineSettings.Settings.FrameNumberBubbleTextColor;
+	DrawArgs.bAlignToWholeFrame = false;
+	DrawArgs.bPreventLeadingZeros = true;
+	DrawArgs.bTryKeepOnScreen = true;
+	DrawArgs.AlphaOpacity = BubbleAlpha;
+
+	const FFrameNumber StartFrame = ToolRange.GetLowerBoundValue();
+	const FFrameNumber EndFrameExclusive = ToolRange.GetUpperBoundValue();
+	const FFrameNumber EndFrameInclusive = EndFrameExclusive - 1;
+
+	const TRange<FFrameNumber> StartToolRange(StartFrame, StartFrame);
+	const TRange<FFrameNumber> EndToolRange(EndFrameInclusive, EndFrameInclusive);
+
+	bool bShowStartBubble = false;
+	bool bShowEndBubble = false;
+	bool bShowCenterBubble = false;
+	GetVisibleFrameBubbles(bShowStartBubble, bShowEndBubble, bShowCenterBubble);
+
+	FFrameRangeBubbleDrawer FrameBubbleDrawer(DrawArgs);
+
+	if (bShowStartBubble)
+	{
+		MouseDrawInput.LayerId = FrameBubbleDrawer.Draw(StartToolRange, MouseDrawInput.IncrementDrawLayer());
+	}
+
+	if (bShowEndBubble)
+	{
+		MouseDrawInput.LayerId = FrameBubbleDrawer.Draw(EndToolRange, MouseDrawInput);
+	}
+
+	if (bShowCenterBubble)
+	{
+		// Draw on top of start and end frame bubbles.
+		MouseDrawInput.LayerId = FrameBubbleDrawer.Draw(ToolRange, MouseDrawInput.IncrementDrawLayer());
 	}
 
 	return MouseDrawInput.LayerId;
@@ -387,6 +361,11 @@ bool FSimpleViewRetimeTool::WantsInputPrepass(const FMouseInputData& InMouseInpu
 bool FSimpleViewRetimeTool::IsDragging() const
 {
 	return HasDelayedDrag() && MouseDownOp->IsDragging();
+}
+
+bool FSimpleViewRetimeTool::HasMouseDownOperation() const
+{
+	return MouseDownOp.IsSet();
 }
 
 bool FSimpleViewRetimeTool::HasHoverHit() const
@@ -413,7 +392,68 @@ void FSimpleViewRetimeTool::OnChannelModelsRecached()
 		RetimeData->ClearAnchorHighlights();
 	}
 
-	UpdateSelectionFromToolRange();
+	if (!IsValidToolRange(GetToolRange()))
+	{
+		return;
+	}
+
+	// The range stays authoritative unless a selected key was deliberately moved outside it, so keys
+	// added or restored inside the range are picked up and an emptied range still clears. Dead handles
+	// the reconcile carried over never count as moved, so they cannot wedge the reselect off.
+	FToolableTimelineKeySelection& KeySelection = GetTimelineChecked()->GetKeySelection();
+	const TSet<FSequencerSelectedKey>& SelectedKeys = KeySelection.GetSelectedKeys();
+
+	const TSet<FSequencerSelectedKey> RangeKeys = GetToolRangeKeys();
+	const bool bSelectionEscapedRange = IsAnySelectedKeyOutsideRange(SelectedKeys, RangeKeys);
+	if (!bSelectionEscapedRange)
+	{
+		KeySelection.SetSelectedAndHoveredKeys(RangeKeys);
+	}
+}
+
+bool FSimpleViewRetimeTool::IsAnySelectedKeyOutsideRange(const TSet<FSequencerSelectedKey>& InSelectedKeys, const TSet<FSequencerSelectedKey>& InRangeKeys) const
+{
+	// One handle set per channel, built only for keys that miss the range set, so the common
+	// all-inside case costs a hash probe per key and nothing else
+	TMap<TSharedPtr<FChannelModel>, TSet<FKeyHandle>> HandlesByModel;
+	TArray<FKeyHandle> HandlesScratch;
+
+	for (const FSequencerSelectedKey& SelectedKey : InSelectedKeys)
+	{
+		if (InRangeKeys.Contains(SelectedKey))
+		{
+			continue;
+		}
+
+		const TSharedPtr<FChannelModel> ChannelModel = SelectedKey.WeakChannel.Pin();
+		if (!ChannelModel.IsValid())
+		{
+			continue;
+		}
+
+		FMovieSceneChannel* const Channel = ChannelModel->GetChannel();
+		if (!Channel)
+		{
+			continue;
+		}
+
+		TSet<FKeyHandle>* KeyHandles = HandlesByModel.Find(ChannelModel);
+		if (!KeyHandles)
+		{
+			HandlesScratch.Reset();
+			Channel->GetKeys(TRange<FFrameNumber>::All(), /*OutKeyTimes=*/nullptr, &HandlesScratch);
+
+			KeyHandles = &HandlesByModel.Add(ChannelModel);
+			KeyHandles->Append(HandlesScratch);
+		}
+
+		if (KeyHandles->Contains(SelectedKey.KeyHandle))
+		{
+			return true;
+		}
+	}
+
+	return false;
 }
 
 FReply FSimpleViewRetimeTool::OnMouseButtonDoubleClick(SWidget& OwnerWidget
@@ -448,6 +488,13 @@ FReply FSimpleViewRetimeTool::OnMouseButtonDoubleClick(SWidget& OwnerWidget
 			return FReply::Handled();
 		}
 
+		if (bConsumeSeededActivationDoubleClick)
+		{
+			bConsumeSeededActivationDoubleClick = false;
+			SetHoveringBasedOnDragging(MouseInput);
+			return FReply::Handled();
+		}
+
 		if (AddAnchor(MouseInput))
 		{
 			return FReply::Handled();
@@ -460,6 +507,10 @@ FReply FSimpleViewRetimeTool::OnMouseButtonDoubleClick(SWidget& OwnerWidget
 FReply FSimpleViewRetimeTool::OnMouseButtonDown(SWidget& OwnerWidget
 	, const FGeometry& InGeometry, const FPointerEvent& InPointerEvent)
 {
+	// A new interaction owns the mouse-down state now. Tear down any abandoned drag before the
+	// paths below commit or replace its operation.
+	BeginDragInteraction();
+
 	bPassThroughScrubActive = false;
 
 	const bool bLeftMouseInteraction = InPointerEvent.GetEffectingButton() == EKeys::LeftMouseButton
@@ -471,14 +522,17 @@ FReply FSimpleViewRetimeTool::OnMouseButtonDown(SWidget& OwnerWidget
 
 	const FMouseInputData MouseInput(GetTimelineChecked(), InGeometry, InPointerEvent);
 
-	// Early out if they clicked the close button on an anchor
-	/*const int32 HoveredAnchorIndex = RetimeData
-		? RetimeData->GetIndexOfAnchorCloseButtonUnderPointer(MouseInput)
-		: INDEX_NONE;
-	if (HoveredAnchorIndex != INDEX_NONE && RemoveAnchors({ HoveredAnchorIndex }))
+	// Deferred tools receive the real mouse-down before activation. Initialize the range and
+	// operation now so all origin state comes from this event rather than the later threshold move.
+	if (!IsToolActivated())
 	{
-		return FReply::Handled();
-	}*/
+		if (!CreateInitialRangeMouseDownOperation(MouseInput))
+		{
+			return FReply::Unhandled();
+		}
+
+		return ToolableTimeline::Utils::MakeDragCaptureReply(OwnerWidget.AsShared());
+	}
 
 	if (IsPendingInitialRangeCreation())
 	{
@@ -515,10 +569,7 @@ FReply FSimpleViewRetimeTool::OnMouseButtonDown(SWidget& OwnerWidget
 	{
 		SyncLatticeState();
 
-		return FReply::Handled()
-			.CaptureMouse(OwnerWidget.AsShared())
-			.UseHighPrecisionMouseMovement(OwnerWidget.AsShared())
-			.PreventThrottling();
+		return ToolableTimeline::Utils::MakeDragCaptureReply(OwnerWidget.AsShared());
 	}
 
 	if (CanMouseInputTriggerClose(MouseInput))
@@ -577,19 +628,13 @@ FReply FSimpleViewRetimeTool::OnMouseMove(SWidget& OwnerWidget
 
 		UpdateInitialRangeCreationWhileDragging(MouseInput);
 
-		return FReply::Handled()
-			.CaptureMouse(OwnerWidget.AsShared())
-			.UseHighPrecisionMouseMovement(OwnerWidget.AsShared())
-			.PreventThrottling();
+		return ToolableTimeline::Utils::MakeDragCaptureReply(OwnerWidget.AsShared());
 	}
 
 	// Normal drag op handling
 	if (MouseDownOp.IsSet())
 	{
-		FReply Reply = FReply::Handled()
-			.CaptureMouse(OwnerWidget.AsShared())
-			.UseHighPrecisionMouseMovement(OwnerWidget.AsShared())
-			.PreventThrottling();
+		FReply Reply = ToolableTimeline::Utils::MakeDragCaptureReply(OwnerWidget.AsShared());
 
 		if (MouseDownOp->IsDragging())
 		{
@@ -742,15 +787,23 @@ FCursorReply FSimpleViewRetimeTool::OnCursorQuery(const SWidget& OwnerWidget
 	return FCursorReply::Unhandled();
 }
 
-void FSimpleViewRetimeTool::OnFocusLost(SWidget& OwnerWidget, const FFocusEvent& InFocusEvent)
+void FSimpleViewRetimeTool::OnDragAbandoned()
 {
 	HoverTarget.Reset();
 
-	// We need to end our drag if we lose Window focus to close the transaction, otherwise alt-tabbing while dragging
-	// can cause a transaction to get stuck open.
+	// An abandoned initial range creation leaves no usable range behind, so the tool cannot stay up
+	const bool bAbandonedInitialRange = MouseDownOp.IsSet()
+		&& MouseDownOp->IsCurrentDragMode(FSimpleViewRetimeDragOperation::EDragMode::None);
+
+	// End the abandoned drag without committing
 	StopDragIfPossible(/*bInCommit*/false);
 
 	Lattice.ResetButtonState();
+
+	if (bAbandonedInitialRange)
+	{
+		RequestClose();
+	}
 }
 
 void FSimpleViewRetimeTool::OnDragStart(const FMouseInputData& InMouseInput)
@@ -791,11 +844,10 @@ void FSimpleViewRetimeTool::OnDrag(const FMouseInputData& InMouseInput)
 		break;
 
 	case FSimpleViewRetimeDragOperation::EDragMode::MoveAnchor:
-		// Anchors are sorted once on mouse up to avoid unnecessary operations since it has no effect during drag
 		OnDrag_MoveAnchors(InMouseInput, /*bInAllAnchors=*/false);
 		if (!InMouseInput.PointerEvent.GetModifierKeys().IsShiftDown())
 		{
-			OnDrag_RetimeKeys(InMouseInput, /*bInAllKeys=*/false, bSnapEnabled);
+			OnDrag_RetimeKeys(InMouseInput, /*bInIgnoreAnchorInfluences=*/false, bSnapEnabled);
 		}
 		break;
 
@@ -803,12 +855,19 @@ void FSimpleViewRetimeTool::OnDrag(const FMouseInputData& InMouseInput)
 		OnDrag_MoveAnchors(InMouseInput, /*bInAllAnchors=*/true);
 		if (!InMouseInput.PointerEvent.GetModifierKeys().IsShiftDown())
 		{
-			OnDrag_RetimeKeys(InMouseInput, /*bInAllKeys=*/true, bSnapEnabled);
+			OnDrag_RetimeKeys(InMouseInput, /*bInIgnoreAnchorInfluences=*/true, bSnapEnabled);
 		}
 		break;
 
 	case FSimpleViewRetimeDragOperation::EDragMode::LatticeMoveAnchors:
-		OnDrag_LatticeMoveAnchors(InMouseInput, bSnapEnabled);
+		if (AnchorCount == 2 && InMouseInput.PointerEvent.GetModifierKeys().IsShiftDown())
+		{
+			OnDrag_MoveAnchors(InMouseInput, /*bInAllAnchors=*/true);
+		}
+		else
+		{
+			OnDrag_LatticeMoveAnchors(InMouseInput, bSnapEnabled);
+		}
 		break;
 
 	case FSimpleViewRetimeDragOperation::EDragMode::LatticeScaleLeft:
@@ -962,14 +1021,12 @@ void FSimpleViewRetimeTool::OnDragEnd(const bool bInCommit)
 		// Because we are throttling and may have missed an update, make sure the key times get updated
 		if (bInCommit)
 		{
-			// Apply the final key times without broadcasting so duplicate-key cleanup and
-			// the commit refresh produce one TrackValueChanged notification. A non-hotfix
-			// cleanup should move this into a shared apply/remove path so callers do not
-			// have to manually coordinate this notification order.
-			UpdateKeyTimeThrottle.NotifyActivity();
+			// Apply the final key times without broadcasting, then remove any keys that were retimed on
+			// top of existing keys. Suppressing the notification until the duplicate-key cleanup is done
+			// keeps the whole commit to a single TrackValueChanged broadcast.
 			UpdateKeyTimes(Timeline, /*bInNotifyMovieSceneDataChanged=*/false);
 
-			RemoveDuplicateKeysForRetimedKeys(MouseDownOp->GetChannelCache());
+			RemoveDuplicateKeysForMovedKeys(MouseDownOp->GetChannelCache());
 
 			if (const TSharedPtr<FSequencer> Sequencer = Timeline->GetSequencer())
 			{
@@ -979,6 +1036,10 @@ void FSimpleViewRetimeTool::OnDragEnd(const bool bInCommit)
 		else
 		{
 			RestoreInitialDragState(Timeline);
+
+			// The restore only rewinds the cached key times, the anchors, and any section growth. Anything
+			// else the transaction recorded (switch companion re-solves, commands run mid-drag) survives it,
+			// so the transaction must be accepted as the only path that can still undo those writes.
 		}
 
 		UpdateSelectionFromToolRange();
@@ -1017,11 +1078,15 @@ bool FSimpleViewRetimeTool::HitTestRange(const FMouseInputData& InMouseInput
 	static constexpr double MouseTolerance = 0.0;//2.0;
 	constexpr double TotalTolerance = DragToleranceSlateUnits + MouseTolerance;
 
-	const FVector2D LocalGeometrySize = InMouseInput.Geometry.GetLocalSize();
-	const FVector2D PointerPosition = InMouseInput.PointerEvent.GetScreenSpacePosition();
-	const FVector2D HitTestPixel = InMouseInput.Geometry.AbsoluteToLocal(PointerPosition);
-
 	const TSharedRef<FToolableTimeSliderController> TimeSliderController = InMouseInput.Timeline->GetTimeSliderController();
+
+	// The tool paints into the base timeline area below the marked frame band, so map the mouse geometry
+	// into it or the vertical hit range reaches up into the band
+	const FGeometry BaseGeometry = TimeSliderController->GetBaseTimelineGeometry(InMouseInput.Geometry);
+
+	const FVector2D PointerPosition = InMouseInput.PointerEvent.GetScreenSpacePosition();
+	const FVector2D HitTestPixel = BaseGeometry.AbsoluteToLocal(PointerPosition);
+
 	const FFrameRate TickResolution = TimeSliderController->GetTickResolution();
 
 	auto HitTestLowerBounds = [&InMouseInput, &InRange, &HitTestPixel, TotalTolerance, &TickResolution]() -> bool
@@ -1046,6 +1111,7 @@ bool FSimpleViewRetimeTool::HitTestRange(const FMouseInputData& InMouseInput
 		return bPassLowerBoundsX && bPassUpperBoundsX;
 	}
 
+	const FVector2D LocalGeometrySize = BaseGeometry.GetLocalSize();
 	const bool bPassLowerBoundsY = HitTestPixel.Y >= 0.f;
 	const bool bPassUpperBoundsY = HitTestPixel.Y <= LocalGeometrySize.Y;
 
@@ -1088,10 +1154,43 @@ void FSimpleViewRetimeTool::CreateMouseDragOperation(const FMouseInputData& InMo
 	ActiveDragTarget = InTarget;
 }
 
+bool FSimpleViewRetimeTool::CreateInitialRangeMouseDownOperation(const FMouseInputData& InMouseInput)
+{
+	bPendingInitialRangeDrag = false;
+
+	EnsureRetimeData();
+
+	const TSharedRef<FToolableTimeSliderController> TimeSliderController = InMouseInput.Timeline->GetTimeSliderController();
+
+	// Seed both anchors with the unsnapped press time before creating MouseDownOp, which copies the
+	// anchors at construction. The operation computes its own InitialTickTime from the same unsnapped
+	// input event, so anchors and operation agree on the origin by construction and the anchors never
+	// need to be re-synced from the operation afterwards. Initial-range updates floor this value to
+	// the display frame containing the press.
+	const FFrameTime MouseDownTime = TimeSliderController->ComputeMouseFrameTime(InMouseInput, /*bInCheckSnapping=*/false);
+
+	RetimeData->ResetAnchors();
+	RetimeData->AddAnchor(MouseDownTime);
+	RetimeData->AddAnchor(MouseDownTime);
+
+	FResolvedDragTarget InitialTarget;
+	InitialTarget.DragMode = FSimpleViewRetimeDragOperation::EDragMode::None;
+	InitialTarget.bAllowNoneDragMode = true;
+
+	CreateMouseDragOperation(InMouseInput, InitialTarget);
+
+	if (!MouseDownOp.IsSet())
+	{
+		ResetDragOperation();
+		return false;
+	}
+
+	return true;
+}
+
 void FSimpleViewRetimeTool::ResetDragOperation()
 {
 	UpdateKeyTimeThrottle.Reset();
-	UpdateKeyTimeThrottle.NotifyActivity();
 
 	ActiveTransaction.Reset();
 
@@ -1222,34 +1321,16 @@ bool FSimpleViewRetimeTool::IsPendingInitialRangeCreation() const
 
 FReply FSimpleViewRetimeTool::BeginInitialRangeCreation(const FMouseInputData& InMouseInput)
 {
-	bPendingInitialRangeDrag = false;
-
-	FResolvedDragTarget InitialTarget;
-	InitialTarget.DragMode = FSimpleViewRetimeDragOperation::EDragMode::None;
-	InitialTarget.bAllowNoneDragMode = true;
-
-	CreateMouseDragOperation(InMouseInput, InitialTarget);
-
-	if (!MouseDownOp.IsSet() || !RetimeData || RetimeData->GetAnchorCount() < 2)
+	if (!CreateInitialRangeMouseDownOperation(InMouseInput))
 	{
-		ResetDragOperation();
-
 		return FReply::Unhandled();
 	}
-
-	// Make absolutely sure the initial anchors are seeded from the drag op's original mouse-down time.
-	const FFrameTime InitialRangeStartTime = MouseDownOp->GetInitialTickTime();
-	RetimeData->SetFirstAnchor(InitialRangeStartTime);
-	RetimeData->SetLastAnchor(InitialRangeStartTime);
 
 	MouseDownOp->ForceDragStart();
 
 	SyncLatticeState();
 
-	return FReply::Handled()
-		.CaptureMouse(InMouseInput.OwnerWidget)
-		.UseHighPrecisionMouseMovement(InMouseInput.OwnerWidget)
-		.PreventThrottling();
+	return ToolableTimeline::Utils::MakeDragCaptureReply(InMouseInput.OwnerWidget);
 }
 
 void FSimpleViewRetimeTool::UpdateInitialRangeCreationWhileDragging(const FMouseInputData& InMouseInput)
@@ -1291,6 +1372,19 @@ void FSimpleViewRetimeTool::UpdateInitialRangeCreationWhileDragging(const FMouse
 
 	RetimeData->SetFirstAnchor(StartTick);
 	RetimeData->SetLastAnchor(EndExclusiveTick);
+
+	// Pin the scrub to the display frame under the mouse (the dragged edge) so the playhead always
+	// follows the cursor, whether the range is dragged out to the right or back to the left.
+	// Evaluate so the viewport updates live. Route through SetLocalTime (STM_None) rather than
+	// TimeSliderController->SetScrubPosition: the latter funnels through FSequencer::OnScrubPositionChanged,
+	// whose "!bScrubbing && AutoScrub cvar && Shift" branch would hijack a Shift-held range drag into an
+	// auto-scrub. SetLocalTime moves the playhead and evaluates without any modifier-key snapping or
+	// auto-scrub side effects.
+	if (const TSharedPtr<FSequencer> Sequencer = InMouseInput.Timeline->GetSequencer())
+	{
+		const FFrameTime ScrubTick = FFrameRate::TransformTime(FFrameTime(DraggedDisplayFrame), DisplayRate, TickResolution);
+		Sequencer->SetLocalTime(ScrubTick, ESnapTimeMode::STM_None, /*bEvaluate=*/true);
+	}
 }
 
 bool FSimpleViewRetimeTool::ShouldPassThroughToScrub(const FMouseInputData& InMouseInput, const FResolvedDragTarget& InTarget) const
@@ -1304,6 +1398,15 @@ bool FSimpleViewRetimeTool::ShouldPassThroughToScrub(const FMouseInputData& InMo
 		|| ToolFactoryWantsToActivate(InMouseInput))
 	{
 		return false;
+	}
+
+	// In control-modifier mode a plain LMB drag over the tool range must not move keys. Ctrl is already
+	// excluded above (WantsInputPrepass) and Shift via ToolFactoryWantsToActivate, so anything reaching here
+	// is an unmodified drag: pass it through to scrubbing rather than moving the range. In direct-drag mode,
+	// fall back to the scrub-time hotkey behavior so plain drags keep moving the range.
+	if (ToolableTimeline::Utils::ShouldUseControlModifierToMoveKeys())
+	{
+		return true;
 	}
 
 	return CurveEditor::InputState::IsScrubTimeCommandPressed(FSequencerCommands::Get().ScrubTimeViewport);
@@ -1335,32 +1438,14 @@ FReply FSimpleViewRetimeTool::RestartRangeCreation(const FMouseInputData& MouseI
 
 	StopDragIfPossible();
 
-	const TSharedRef<FToolableTimeSliderController> TimeSliderController = MouseInput.Timeline->GetTimeSliderController();
-
-	const FFrameTime ClickTime = TimeSliderController->ComputeMouseFrameTime(MouseInput, /*bInCheckSnapping=*/true);
-
-	RetimeData->ResetAnchors();
-	RetimeData->AddAnchor(ClickTime);
-	RetimeData->AddAnchor(ClickTime);
-
-	FResolvedDragTarget InitialTarget;
-	InitialTarget.DragMode = FSimpleViewRetimeDragOperation::EDragMode::None;
-	InitialTarget.bAllowNoneDragMode = true;
-
-	CreateMouseDragOperation(MouseInput, InitialTarget);
-
-	if (!MouseDownOp.IsSet())
+	if (!CreateInitialRangeMouseDownOperation(MouseInput))
 	{
-		ResetDragOperation();
 		return FReply::Unhandled();
 	}
 
 	MouseDownOp->ForceDragStart();
 
-	return FReply::Handled()
-		.CaptureMouse(MouseInput.OwnerWidget)
-		.UseHighPrecisionMouseMovement(MouseInput.OwnerWidget)
-		.PreventThrottling();
+	return ToolableTimeline::Utils::MakeDragCaptureReply(MouseInput.OwnerWidget);
 }
 
 bool FSimpleViewRetimeTool::IsDraggingOutsideToolRange(const FMouseInputData& InMouseInput, const FResolvedDragTarget& InTarget) const
@@ -1575,20 +1660,19 @@ void FSimpleViewRetimeTool::ApplyAnchorTimes(const TSharedRef<FToolableTimeline>
 	RetimeData->SetAnchorTimes(InNewAnchorTimes);
 }
 
-void FSimpleViewRetimeTool::ApplyDragResultsIfThrottleOpen(const TSharedRef<FToolableTimeline>& InTimeline, const bool bInForceApply)
+void FSimpleViewRetimeTool::ApplyDragResultsIfThrottleOpen(const TSharedRef<FToolableTimeline>& InTimeline)
 {
 	const bool bUseThrottledUpdates = InTimeline->GetTimelineSettings().Settings.bUseThrottledUpdates;
-	const bool bShouldApplyNow = !bUseThrottledUpdates || bInForceApply || UpdateKeyTimeThrottle.ShouldApply();
+	const bool bShouldApplyNow = !bUseThrottledUpdates || UpdateKeyTimeThrottle.ShouldApply();
 
-	// Throttle the expensive "apply" stage: Modify + SetKeyTime + Notify + Recache
+	// Throttle the expensive "apply" stage: Modify + SetKeyTime + Recache
 	if (!bShouldApplyNow)
 	{
 		return;
 	}
 
-	UpdateKeyTimeThrottle.NotifyActivity();
-
-	UpdateKeyTimes(InTimeline, /*bInNotifyMovieSceneDataChanged=*/bInForceApply);
+	UpdateKeyTimes(InTimeline, /*bInNotifyMovieSceneDataChanged=*/false);
+	UpdateKeyTimeThrottle.NotifyApplyComplete();
 }
 
 void FSimpleViewRetimeTool::RestoreInitialDragState(const TSharedRef<FToolableTimeline>& InTimeline)
@@ -1607,9 +1691,7 @@ void FSimpleViewRetimeTool::RestoreInitialDragState(const TSharedRef<FToolableTi
 		}
 	}
 
-	MouseDownOp->RestoreInitialKeyTimes();
-
-	UpdateKeyTimes(InTimeline);
+	MouseDownOp->RestoreInitialKeyTimes(InTimeline);
 }
 
 void FSimpleViewRetimeTool::RemoveSelectedAnchors()

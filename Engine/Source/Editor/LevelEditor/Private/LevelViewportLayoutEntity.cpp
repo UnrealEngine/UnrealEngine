@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "LevelViewportLayoutEntity.h"
 #include "Widgets/DeclarativeSyntaxSupport.h"
@@ -41,12 +42,12 @@ bool FLevelViewportLayoutEntity::IsPlayInEditorViewportActive() const
 
 void FLevelViewportLayoutEntity::RegisterGameViewportIfPIE()
 {
-	return LevelViewport->RegisterGameViewportIfPIE();
+	LevelViewport->RegisterGameViewportIfPIE();
 }
 
 void FLevelViewportLayoutEntity::SetKeyboardFocus()
 {
-	return LevelViewport->SetKeyboardFocusToThisViewport();
+	LevelViewport->SetKeyboardFocusToThisViewport();
 }
 
 void FLevelViewportLayoutEntity::OnLayoutDestroyed()

@@ -1,4 +1,5 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Audio/InterchangeAudioSoundWaveFactory.h"
 #include "Engine/Engine.h"
@@ -379,8 +380,6 @@ void UInterchangeAudioSoundWaveFactory::SetUpSoundWaveFromPayload(const FImportA
 	}
 	else
 	{
-		SoundWaveAsset->bIsAmbisonics = false;
-
 #if WITH_EDITORONLY_DATA
 		SoundWaveAsset->ChannelOffsets.Reset();
 		SoundWaveAsset->ChannelSizes.Reset();
@@ -393,6 +392,12 @@ void UInterchangeAudioSoundWaveFactory::SetUpSoundWaveFromPayload(const FImportA
 	SoundWaveAsset->SetSampleRate(AudioPayloadData.FactoryInfo.SamplesPerSec);
 	SoundWaveAsset->NumChannels = AudioPayloadData.FactoryInfo.ChannelCount;
 	SoundWaveAsset->TotalSamples = AudioPayloadData.FactoryInfo.SamplesPerSec * SoundWaveAsset->Duration;
+
+	// Ambisonics needs exactly four channels, so a reimport from another layout can't keep the wave ambisonic.
+	if (SoundWaveAsset->NumChannels != 4)
+	{
+		SoundWaveAsset->bIsAmbisonics = false;
+	}
 
 #if WITH_EDITORONLY_DATA
 	if (AudioPayloadData.WaveModInfo.TimecodeInfo)

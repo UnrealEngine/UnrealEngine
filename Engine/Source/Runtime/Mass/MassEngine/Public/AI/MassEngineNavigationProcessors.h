@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -36,6 +37,9 @@ protected:
  * This processor subscribes to the following signals to perform an update:
  * - UE::Mass::Signals::TransformChanged
  * - UE::Mass::Signals::MeshChanged
+ * To avoid rebuilding navigation every frame for a moving entity, the element is removed from the navmesh while the
+ * entity moves and only (re)added once it has settled (see the mass.navigation.ThrottleDirtyUpdates cvar). Settling is
+ * detected by scheduling a delayed internal signal on the entity whenever it moves.
  */
 UCLASS()
 class UMassDirtyNavigationRelevantUpdateProcessor : public UMassSignalProcessorBase

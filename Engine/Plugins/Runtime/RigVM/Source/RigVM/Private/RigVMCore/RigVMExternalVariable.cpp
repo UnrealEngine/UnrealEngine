@@ -1,9 +1,11 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "RigVMCore/RigVMExternalVariable.h"
 
 #include "RigVMObjectVersion.h"
 #include "RigVMCore/RigVMRegistry.h"
+#include "RigVMCore/RigVMScriptErrors.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(RigVMExternalVariable)
 
@@ -114,7 +116,34 @@ FRigVMExternalVariable FRigVMExternalVariable::Make(const FGuid InGuid, const FN
 		BaseCPPTypePath = RigVMTypeUtils::BaseTypeFromArrayType(InCPPTypePath);
 	}
 
-	UObject* CPPTypeObject = RigVMTypeUtils::FindObjectFromCPPTypeObjectPath(BaseCPPTypePath);
+	// variables only support a single array level, and the inner Make strips just one
+	if (RigVMTypeUtils::IsArrayType(BaseCPPTypePath))
+	{
+		UE_RIGVM_RAISE_SCRIPT_ERROR_OR_ENSURE(FString::Printf(TEXT("Cannot make the variable '%s'. The nested array type '%s' is not supported."), *InName.ToString(), *InCPPTypePath));
+		return FRigVMExternalVariable();
+	}
+
+	// the variable would be rebuilt as an object reference, losing the class reference
+	if (RigVMTypeUtils::IsUClassType(BaseCPPTypePath))
+	{
+		UE_RIGVM_RAISE_SCRIPT_ERROR_OR_ENSURE(FString::Printf(TEXT("Cannot make the variable '%s'. The class reference type '%s' is not supported."), *InName.ToString(), *InCPPTypePath));
+		return FRigVMExternalVariable();
+	}
+
+	UObject* CPPTypeObject = nullptr;
+	const bool bIsCPPTypeObjectPath = BaseCPPTypePath.Contains(TEXT("/"));
+	if (bIsCPPTypeObjectPath)
+	{
+		CPPTypeObject = RigVMTypeUtils::FindObjectFromCPPTypeObjectPath(BaseCPPTypePath);
+	}
+
+	const bool bIsMissingCPPTypeObject = !CPPTypeObject && (bIsCPPTypeObjectPath || RigVMTypeUtils::RequiresCPPTypeObject(BaseCPPTypePath));
+	if (bIsMissingCPPTypeObject)
+	{
+		UE_RIGVM_RAISE_SCRIPT_ERROR_OR_ENSURE(FString::Printf(TEXT("Cannot make the variable '%s'. The type '%s' does not resolve to a type object. Use a type object path such as '/Script/CoreUObject.Transform'."), *InName.ToString(), *InCPPTypePath));
+		return FRigVMExternalVariable();
+	}
+
 	return Make(InGuid, InName, InCPPTypePath, CPPTypeObject, bInPublic, bInReadonly);
 }
 
@@ -206,7 +235,14 @@ TRigVMTypeIndex FRigVMExternalVariable::GetTypeIndex() const
 {
 	if(IsValid(true))
 	{
-		return FRigVMRegistry_RWLock::Get().GetTypeIndexFromCPPType(GetExtendedCPPType().ToString());
+		// Resolve via the type OBJECT when present: a user-defined enum/struct's name embeds its asset
+		// path, so the stored string goes stale on a move while the object stays valid (as pins resolve).
+		if (UObject* TypeObject = const_cast<UObject*>(GetCPPTypeObject()))
+		{
+			const FRigVMTemplateArgumentType Type(GetExtendedCPPType(), TypeObject);
+			return FRigVMRegistry_RWLock::Get().FindOrAddType(Type);
+		}
+		return FRigVMRegistry_RWLock::Get().GetTypeIndexFromCPPType(GetExtendedCPPType());
 	}
 	return INDEX_NONE;
 }

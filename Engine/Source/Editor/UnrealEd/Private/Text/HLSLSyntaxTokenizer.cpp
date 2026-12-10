@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Text/HLSLSyntaxTokenizer.h"
 
@@ -132,6 +133,7 @@ const TCHAR* HlslKeywords[] =
 	TEXT("column_major"),
 	TEXT("case"),
 	TEXT("break"),
+	TEXT("auto"),
 	TEXT("bool4x4"),
 	TEXT("bool4x3"),
 	TEXT("bool4x2"),

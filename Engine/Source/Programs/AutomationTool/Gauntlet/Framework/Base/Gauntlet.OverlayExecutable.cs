@@ -1,8 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 using AutomationTool;
 using EpicGames.Core;
 using System;
+using System.Collections.Generic;
 using System.IO;
 using UnrealBuildTool;
 
@@ -63,12 +65,18 @@ namespace Gauntlet
 				throw new AutomationException("Overlay Error: Could not find base executable {0}.", BaseExecutable);
 			}
 
-			// If this is a custom module, search for those executables instead
+			// Start by checking if this executable is a custom module
 			string ModuleName = ProjectName;
 			string ExecutableModule = Path.GetFileNameWithoutExtension(BaseExecutable);
-			if (UnrealHelpers.CustomModules.TryGetValue(ExecutableModule, out _))
+
+			// Extract the base module name
+			int ModuleIndex = ExecutableModule.IndexOf('-');
+			string BaseModuleName = ModuleIndex > 0 ? ExecutableModule.Substring(0, ModuleIndex) : ExecutableModule;
+
+			// Check if this base module name is a registered custom module
+			if (UnrealHelpers.CustomModules.ContainsKey(BaseModuleName))
 			{
-				ModuleName = ExecutableModule;
+				ModuleName = BaseModuleName;
 			}
 
 			// Ex. /UnrealGame/Binaries/Win64/UnrealClient.exe

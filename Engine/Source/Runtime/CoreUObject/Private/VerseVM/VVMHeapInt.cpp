@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*
  * Copyright (C) 2017 Caio Lima <ticaiolima@gmail.com>
@@ -76,7 +77,7 @@ consteval uint32 Pow(uint32 Left, uint32 Right)
 	return Result;
 }
 
-VHeapInt& Parse(FAllocationContext Context, FUtf8StringView Text)
+AUTORTFM_DISABLE VHeapInt& Parse(FAllocationContext Context, FUtf8StringView Text)
 {
 	Text = Text.TrimStartAndEnd();
 

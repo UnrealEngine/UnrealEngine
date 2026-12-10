@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Views/SInteractiveCurveEditorView.h"
 
@@ -1650,8 +1651,9 @@ FReply SInteractiveCurveEditorView::OnMouseButtonDown(const FGeometry& MyGeometr
 				// Selection and key change should be part of same undo / redo op.
 				RootTransaction = MakeUnique<FScopedTransaction>(LOCTEXT("InsertAndMove", "Insert and Move Key"));
 				const FScopedSelectionChange SelectionChange(CurveEditor);
+				const ECurveChangeFlags Flags = ECurveChangeFlags::KeyAttributes | ECurveChangeFlags::MoveKeys | ECurveChangeFlags::AddKeys;
 				const FScopedCurveChange KeyChange(
-					FCurvesSnapshotBuilder(CurveEditor, *HoveredCurve, ECurveChangeFlags::KeyAttributes | ECurveChangeFlags::AddKeys)
+					FCurvesSnapshotBuilder(CurveEditor, *HoveredCurve, Flags)
 					);
 
 				FCurveEditorScreenSpace CurveSpace = GetCurveSpace(HoveredCurve.GetValue());
@@ -1675,13 +1677,12 @@ FReply SInteractiveCurveEditorView::OnMouseButtonDown(const FGeometry& MyGeometr
 					// Make mouse value more accurate 
 					CurveToAddTo->Evaluate(MouseTime, MouseValue);
 
-					// Compute right tangent
-					double RightTangent = GetTangentValue(MouseTime, MouseValue, CurveToAddTo, DeltaTime);
-					KeyAttributes.SetLeaveTangent(RightTangent);
+					// Compute tangent
+					double Tangent = GetTangentValue(MouseTime, MouseValue, CurveToAddTo, DeltaTime);
+					KeyAttributes.SetLeaveTangent(Tangent);
 
-					// Left
-					double LeftTangent = GetTangentValue(MouseTime, MouseValue, CurveToAddTo, -DeltaTime);
-					KeyAttributes.SetArriveTangent(LeftTangent);
+					// Same for both
+					KeyAttributes.SetArriveTangent(Tangent);
 				}
 
 				// When adding to a curve with no variance, add it with the same value so that
@@ -2071,12 +2072,6 @@ void SInteractiveCurveEditorView::BufferCurves()
 	if (CurveEditor.IsValid())
 	{
 		CurveEditor->AddBufferedCurves(CurveEditor->GetSelectionFromTreeAndKeys());
-
-		// If the user had previously buffered the curve, moved it, and now re-buffers it again, we need to trigger a re-draw.
-		if (CurveEditor->GetSettings()->GetShowBufferedCurves())
-		{
-			RefreshRetainer(); 
-		}
 	}
 }
 
@@ -2316,13 +2311,12 @@ void SInteractiveCurveEditorView::AddKeyAtTime(const TSet<FCurveModelID>& ToCurv
 					{
 						const double DeltaTime = 0.1;
 
-						// Compute right tangent
-						double RightTangent = GetTangentValue(EvalTime, CurveValue, CurveModel, DeltaTime);
-						KeyAttributes.SetLeaveTangent(RightTangent);
+						// Compute tangent
+						double Tangent = GetTangentValue(EvalTime, CurveValue, CurveModel, DeltaTime);
+						KeyAttributes.SetLeaveTangent(Tangent);
 
-						// Left
-						double LeftTangent = GetTangentValue(EvalTime, CurveValue, CurveModel, -DeltaTime);
-						KeyAttributes.SetArriveTangent(LeftTangent);
+						// Same for both
+						KeyAttributes.SetArriveTangent(Tangent);
 					}
 					else
 					{

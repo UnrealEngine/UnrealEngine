@@ -1,4 +1,5 @@
-// Copyright Epic Games, Inc. All Rights Reserved. 
+// Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Mesh/InterchangeStaticMeshFactory.h"
 
@@ -7,7 +8,7 @@
 #include "InterchangeImportCommon.h"
 #include "InterchangeImportLog.h"
 #include "InterchangeManager.h"
-#include "InterchangeMeshBundleNode.h"
+#include "InterchangeMeshLODContainerNode.h"
 #include "InterchangeMeshNode.h"
 #include "InterchangeSceneComponentNodes.h"
 #include "InterchangeSceneNode.h"
@@ -348,6 +349,8 @@ UInterchangeFactoryBase::FImportAssetResult UInterchangeStaticMeshFactory::Impor
 	bool bKeepSectionsSeparate = false;
 	StaticMeshFactoryNode->GetCustomKeepSectionsSeparate(bKeepSectionsSeparate);
 
+	bool bRetainPolygons = false;
+	StaticMeshFactoryNode->GetCustomRetainPolygons(bRetainPolygons);
 	
 	//Call the mesh helper to create the missing material and to use the unmatched existing slot with the unmatch import slot
 	{
@@ -414,7 +417,13 @@ UInterchangeFactoryBase::FImportAssetResult UInterchangeStaticMeshFactory::Impor
 				{
 					continue;
 				}
-				LodMeshDescription = MoveTemp(MeshDescription); // This is emptying the mesh description inside PayloadsPerLodIndex
+				
+				// If retaining polygons, try to polygonize the mesh before just copying the first mesh across.
+				if (!bRetainPolygons || !UE::Interchange::Private::MeshHelper::PolygonizeMesh(MeshDescription, LodMeshDescription))
+				{
+					LodMeshDescription = MoveTemp(MeshDescription); // This is emptying the mesh description inside PayloadsPerLodIndex
+				}
+				
 				bFirstValidMoved = true;
 			}
 			else
@@ -430,7 +439,17 @@ UInterchangeFactoryBase::FImportAssetResult UInterchangeStaticMeshFactory::Impor
 							UE::Interchange::Private::MeshHelper::RemapPolygonGroups(SourceMesh, TargetMesh, RemapPolygonGroup);
 						});
 				}
-				FStaticMeshOperations::AppendMeshDescription(LodMeshPayload->MeshDescription, LodMeshDescription, AppendSettings);
+				
+				// Polygonize the payload mesh before appending.
+				FMeshDescription PolygonizedMesh;
+				const FMeshDescription* SourceMesh = &LodMeshPayload->MeshDescription;
+					
+				if (bRetainPolygons && UE::Interchange::Private::MeshHelper::PolygonizeMesh(*SourceMesh, PolygonizedMesh))
+				{
+					SourceMesh = &PolygonizedMesh;
+				}
+
+				FStaticMeshOperations::AppendMeshDescription(*SourceMesh, LodMeshDescription, AppendSettings);
 			}
 		}
 

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -70,6 +71,9 @@ public:
 	UE_API void Register(FName ClassName, FCreateAttachmentFunction CreateFunction);
 
 	UE_API UDataflowAttachment* Create(UObject* Owner);
+
+	/** Whether Create makes an attachment for an owner of this class (registered by name: subclasses are not included). */
+	UE_API bool CanCreate(const UClass* OwnerClass) const;
 
 private:
 	TMap<FName, FCreateAttachmentFunction> CreateFunctionsByName;

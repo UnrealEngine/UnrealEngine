@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "DisplayClusterMediaHelpers.h"
 
@@ -32,6 +33,12 @@ namespace DisplayClusterMediaHelpers
 						? FString::Printf(TEXT("%s_%s_%s_icvfx_tile_%d_%d_input"), *NodeId, *DCRAName, *OwnerName, InTilePos->X, InTilePos->Y)
 						: FString::Printf(TEXT("%s_%s_%s_icvfx_input"), *NodeId, *DCRAName, *OwnerName);
 
+				// The ViewPoint's map has no owner name; an ICVFX camera's map has the camera's.
+				case EMediaOwnerType::BloomMap:
+					return OwnerName.IsEmpty()
+						? FString::Printf(TEXT("%s_%s_bloommap_input"), *NodeId, *DCRAName)
+						: FString::Printf(TEXT("%s_%s_%s_bloommap_input"), *NodeId, *DCRAName, *OwnerName);
+
 				default:
 					checkNoEntry();
 				}
@@ -54,6 +61,11 @@ namespace DisplayClusterMediaHelpers
 					return InTilePos
 						? FString::Printf(TEXT("%s_%s_%s_icvfx_tile_%d_%d_capture_%u"), *NodeId, *DCRAName, *OwnerName, InTilePos->X, InTilePos->Y, Index)
 						: FString::Printf(TEXT("%s_%s_%s_icvfx_capture_%u"), *NodeId, *DCRAName, *OwnerName, Index);;
+
+				case EMediaOwnerType::BloomMap:
+					return OwnerName.IsEmpty()
+						? FString::Printf(TEXT("%s_%s_bloommap_capture_%u"), *NodeId, *DCRAName, Index)
+						: FString::Printf(TEXT("%s_%s_%s_bloommap_capture_%u"), *NodeId, *DCRAName, *OwnerName, Index);
 
 				default:
 					checkNoEntry();
@@ -109,7 +121,7 @@ namespace DisplayClusterMediaHelpers
 			GraphicsPSOInit.DepthStencilState = TStaticDepthStencilState<false, CF_Always>::GetRHI();
 
 
-			FGlobalShaderMap* ShaderMap = GetGlobalShaderMap(GMaxRHIFeatureLevel);
+			FGlobalShaderMap* ShaderMap = GetGlobalShaderMap(GMaxRHIShaderPlatform);
 			TShaderMapRef<FScreenVS> VertexShader(ShaderMap);
 			TShaderMapRef<TScreenPixelShader> PixelShader(ShaderMap);
 			if (!VertexShader.IsValid() || !PixelShader.IsValid())
@@ -163,26 +175,5 @@ namespace DisplayClusterMediaHelpers
 		{
 			ResampleTextureImpl_RenderThread<FScreenPS>(RHICmdList, SrcTexture, DstTexture, SrcRect, DstRect);
 		}
-	}
-
-	bool IsValidLayout(const FIntPoint& TileLayout, const FIntPoint& MaxLayout)
-	{
-		const bool bValidX  = TileLayout.X > 0 && TileLayout.X <= MaxLayout.X;
-		const bool bValidY  = TileLayout.Y > 0 && TileLayout.Y <= MaxLayout.Y;
-		const bool bNot1by1 = TileLayout.X > 1 || TileLayout.Y > 1;
-
-		const bool bIsValid = bValidX && bValidY && bNot1by1;
-
-		return bIsValid;
-	}
-
-	bool IsValidTileCoordinate(const FIntPoint& TilePosition, const FIntPoint& TileLayout)
-	{
-		const bool bValidX = TilePosition.X >= 0 && TilePosition.X < TileLayout.X;
-		const bool bValidY = TilePosition.Y >= 0 && TilePosition.Y < TileLayout.Y;
-
-		const bool bIsValid = bValidX && bValidY;
-
-		return bIsValid;
 	}
 }

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -246,6 +247,56 @@ struct FInputPreprocessorRegistration
 	}
 };
 
+/**
+ * Payload of FSlateApplication::OnInputRouted, valid only during the broadcast, so it cannot be copied.
+ * Copy the fields a listener needs, and keep the widgets as weak pointers so the listener does not keep them alive.
+ */
+struct FSlateInputRoutedArgs
+{
+	FSlateInputRoutedArgs() = default;
+	UE_NONCOPYABLE(FSlateInputRoutedArgs);
+
+	/**
+	 * The routing pass, eg: PreviewKeyDown for the tunnel pass of a key press, KeyDown for its bubble pass.
+	 * MouseWheel also covers the touch gesture Slate routes in the same pass.
+	 */
+	ESlateDebuggingInputEvent Event{};
+
+	/** Name of the routing policy: Direct, ToLeafmost, Tunnel or Bubble. None for a preprocessor. */
+	FName RoutingPolicy;
+
+	/**
+	 * The event as Slate routed it: a copy for a routing pass, not translated into each widget's space,
+	 * and the application's own event for a preprocessor. Compare its content, not its address.
+	 * A MouseWheel report carries the wheel event, even when a widget or a preprocessor took the touch gesture sent with it.
+	 */
+	const FInputEvent* InputEvent = nullptr;
+
+	/** The widget the pass was aimed at, eg: the focused widget for a key, the widget under the pointer or its captor for a click. */
+	TSharedPtr<SWidget> Target;
+
+	/** The widget whose reply handled the event, null when nothing did. */
+	TSharedPtr<SWidget> Handler;
+
+	/** Debug name of the input preprocessor that consumed the event (UnnamedInputPreprocessor when it has none), None for a routing pass. */
+	FName PreprocessorName;
+
+	/**
+	 * Routing passes, input preprocessor loops and the enter and leave notifications Slate sends without routing
+	 * (on a touch start and while the pointer moves) running, this one included, for every event type.
+	 * 1 for input sent from outside them, above 1 for input a widget or a preprocessor sent from inside one,
+	 * and for a pass a reply started, eg: a drag entering after a detected drag.
+	 * Input sent from any other Slate callback (a focus change, a lost capture, a tick) reports like input sent from outside.
+	 */
+	int32 InputDepth = 0;
+
+	/** False for notification passes nothing can handle (MouseEnter, MouseLeave, DragEnter, DragLeave), which always report unhandled. */
+	bool bCanBeHandled = true;
+
+	/** True when a widget or an input preprocessor handled the event. */
+	bool bHandled = false;
+};
+
 class FSlateApplication
 	: public FSlateApplicationBase
 	, public FGenericApplicationMessageHandler
@@ -308,6 +359,17 @@ public:
 	static bool IsInitialized()
 	{
 		return CurrentApplication.IsValid();
+	}
+
+	/**
+	 * Returns true if editor UI should be brought up in this process: loading modules whose startup builds UI,
+	 * registering commands, updating window chrome. True when a Slate application exists, and in commandlets, where
+	 * the editor UI modules skip their own Slate use. False in a process that runs editor code with no Slate
+	 * application and isn't a commandlet (UnrealConsole), where those modules would assert.
+	 */
+	static bool ShouldInitializeEditorUI()
+	{
+		return IsInitialized() || IsRunningCommandlet();
 	}
 
 	/**
@@ -380,6 +442,9 @@ public:
 	 *	Updates the cursor user's cursor to either the platform cursor or fake cursor
 	 */
 	SLATE_API void UsePlatformCursorForCursorUser(bool bUsePlatformCursor);
+
+	/** @return True if the cursor user is driven by the platform cursor, false if it uses any other cursor (e.g. faux cursor). */
+	SLATE_API bool IsUsingPlatformCursorForCursorUser() const;
 
 	/** Changes the cursor type to Default (Visible) or None (Not Visible)*/
 	SLATE_API void SetPlatformCursorVisibility(bool bNewVisibility);
@@ -512,6 +577,9 @@ public:
 	/** @return	Returns true if there are any pop-up menus summoned */
 	SLATE_API virtual bool AnyMenusVisible() const override;
 
+	/** @return	Returns true if we don't allow the cursor to resize Windows */
+	SLATE_API virtual bool IsWindowResizeByMouseBlocked() const;
+	
 	/**
 	 * Attempt to locate a menu that contains the specified widget
 	 *
@@ -589,7 +657,26 @@ public:
 	/** Delegate called just before possible focus change */
 	DECLARE_MULTICAST_DELEGATE_FiveParams(FOnFocusChanging, const FFocusEvent&, const FWeakWidgetPath&, const TSharedPtr<SWidget>&, const FWidgetPath&, const TSharedPtr<SWidget>&);
 	FOnFocusChanging& OnFocusChanging() { return FocusChangingDelegate; }
-	
+
+	/**
+	 * Fires after each routing pass of an input event, handled or not, and when an input preprocessor consumes one.
+	 * Available in every build configuration, unlike the FSlateDebugging input events,
+	 * so UI automation gets input feedback in cooked Test and Shipping builds.
+	 * Deliveries that skip routing are not reported (a MouseLeave or DragLeave sent while the pointer moves, a MouseEnter sent on a touch start,
+	 * focus changes).
+	 * A pass started from another pass's reply, eg: a drag entering after a detected drag, is reported before the outer one.
+	 * Listeners should only record what they need: the broadcast runs inside the pass, before Slate finishes its own bookkeeping
+	 * for the event (throttling, pointer paths), so input sent from a listener is processed in the middle of the outer event,
+	 * like input a widget sends from its handler.
+	 */
+	DECLARE_MULTICAST_DELEGATE_OneParam(FOnInputRouted, const FSlateInputRoutedArgs&);
+
+	/** Internal, since it fires for every routing pass of every input event and game code should not pay for that casually. */
+	UE_INTERNAL FOnInputRouted::RegistrationType& OnInputRouted()
+	{
+		return InputRoutedDelegate;
+	}
+
 	/** Delegate called when we are about to take a screenshot of a SWidget. */
 	DECLARE_MULTICAST_DELEGATE_OneParam(FOnPreScreenshot, TSharedRef<SWidget>)
 	FOnPreScreenshot& OnPreScreenshot() { return PreScreenshotDelegate; }
@@ -615,6 +702,15 @@ public:
 	 * @return registered game viewport
 	 */
 	SLATE_API TSharedPtr<SViewport> GetGameViewport() const;
+
+#if WITH_EDITOR
+	/**
+	 * Returns all game viewport registered with the slate application
+	 *
+	 * @return registered game viewports
+	 */
+	const TSet<TWeakPtr<SViewport>>& GetAllGameViewports() const { return AllGameViewports; }
+#endif // WITH_EDITOR
 
 	/** 
 	 * Unregisters the current game viewport from Slate.  This method sends a final deactivation message to the viewport
@@ -2229,6 +2325,9 @@ private:
 
 	/** Delegate for when focus might be about to change */
 	FOnFocusChanging FocusChangingDelegate;
+
+	/** Delegate for each routing pass of an input event, and for an input preprocessor consuming one */
+	FOnInputRouted InputRoutedDelegate;
 	
 	/** Delegate for when we are about to take a screenshot of a Slate widget */
 	FOnPreScreenshot PreScreenshotDelegate;
@@ -2238,6 +2337,12 @@ private:
 
 	/** Are we currently processing input in slate?  If so this value will be greater than 0. */
 	int32 ProcessingInput;
+
+	/**
+	 * Routing passes, input preprocessor loops and unrouted enter and leave notifications running, for FSlateInputRoutedArgs::InputDepth.
+	 * Separate from ProcessingInput, which some events raise twice and others not before their preprocessors.
+	 */
+	int32 InputRoutingDepth = 0;
 
 	/** Did we synthesize cursor input this frame? */
 	bool bSynthesizedCursorMove = false;
@@ -2300,7 +2405,7 @@ private:
 		int32 Find(TSharedPtr<IInputProcessor> InputProcessor, const EInputPreProcessorType& Type) const;
 
 	private:
-		bool PreProcessInput(ESlateDebuggingInputEvent InputEvent, TFunctionRef<bool(IInputProcessor&)> InputProcessFunc);
+		bool PreProcessInput(ESlateDebuggingInputEvent InputEvent, const FInputEvent* InInputEvent, TFunctionRef<bool(IInputProcessor&)> InputProcessFunc);
 
 		void AddInternal(const FInputPreprocessorRegistration& Registration);
 
@@ -2318,6 +2423,9 @@ private:
 
 		/** A list of pre-processors to remove if we are iterating them while removal is requested. */
 		TArray<TSharedPtr<IInputProcessor>> ProcessorsPendingRemoval;
+
+		/** Raised by every removal request, so a loop over the pre-processors knows when to check that the ones left to call are still registered. */
+		uint32 RemovalSerial = 0;
 
 		/** A list of pre-processors to add if we are iterating them while addition is requested. */
 		TArray<FInputPreprocessorRegistration> ProcessorsPendingAddition;

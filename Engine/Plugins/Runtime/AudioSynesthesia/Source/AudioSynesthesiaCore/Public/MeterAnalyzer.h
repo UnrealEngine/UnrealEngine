@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -73,12 +74,13 @@ namespace Audio
 		struct FEnvelopeData
 		{
 			float MaxEnvelopeValue = 0.f;
-			float PeakValue = 0.0f;
-			int32 FramesUntilPeakReset = 0;
 
-			// Current slope of the envelope
-			float PriorEnvelopeValue = 0.f;
-			bool bPriorEnvelopeSlopeIsPositive = false;
+			// Highest held peak in the current block, which is what gets reported
+			float MaxPeakValue = 0.f;
+
+			// Held peak, and how many frames it has been held for
+			float PeakValue = 0.0f;
+			int32 FramesPeakHeld = 0;
 		};
 		// Per-channel peak data
 		TArray<FEnvelopeData> EnvelopeDataPerChannel;

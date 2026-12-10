@@ -269,6 +269,7 @@ tasks.whenTaskAdded { task ->
 	afs_outfile = new File(rootProject.projectDir, 'AFSProject/app/buildAdditions.gradle')
 	afs_line = "";
 	def bRemovingAFSBlock = false;
+	def bRemovingJavaSrcAdditions = false;
 	afs_outfile.withWriter { writer ->
 		afs_infile.withReader { reader ->
 			while ((afs_line = reader.readLine()) != null) {
@@ -283,6 +284,19 @@ tasks.whenTaskAdded { task ->
 				if (afs_line.startsWith('// --- Begin AFSProject ---'))
 				{
 					bRemovingAFSBlock = true;
+					continue;
+				}
+				if (bRemovingJavaSrcAdditions)
+				{
+					if (afs_line.startsWith('// --- End JavaSrcAdditions ---'))
+					{
+						bRemovingJavaSrcAdditions = false;
+					}
+					continue;
+				}
+				if (afs_line.startsWith('// --- Begin JavaSrcAdditions ---'))
+				{
+					bRemovingJavaSrcAdditions = true;
 					continue;
 				}
 				writer.writeLine("${afs_line}")

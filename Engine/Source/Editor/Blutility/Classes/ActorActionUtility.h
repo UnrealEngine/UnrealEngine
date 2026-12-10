@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -36,8 +37,8 @@ public:
     // Begin UObject
 	UE_API virtual void GetAssetRegistryTags(FAssetRegistryTagsContext Context) const override;
 	// End UObject
-	
-private:
+
+protected:
 	/**
 	 * For simple Asset Action's you should fill out the supported class here.
 	 */

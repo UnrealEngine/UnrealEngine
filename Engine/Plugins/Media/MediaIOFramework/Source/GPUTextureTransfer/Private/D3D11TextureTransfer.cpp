@@ -1,9 +1,11 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "D3D11TextureTransfer.h"
 
 #if DVP_SUPPORTED_PLATFORM
 #include "Windows/AllowWindowsPlatformTypes.h"
+	#include <d3dcommon.h> // Skip D3D11 header guard in earlier Windows SDK
 	#include "dvpapi_d3d11.h"
 #include "Windows/HideWindowsPlatformTypes.h"
 

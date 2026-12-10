@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /**
 * Declarations for LoadTimer which helps get load times for various parts of the game.
@@ -217,7 +218,6 @@ public:
 	double FStreamableTextureResource_InitRHI;
 	double FShaderLibraryInstance_PreloadShader;
 	double FShaderMapResource_SharedCode_InitRHI;
-	double FStaticMeshInstanceBuffer_InitRHI;
 	double FInstancedStaticMeshVertexFactory_InitRHI;
 	double FLocalVertexFactory_InitRHI;
 	double FLocalVertexFactory_InitRHI_CreateLocalVFUniformBuffer;

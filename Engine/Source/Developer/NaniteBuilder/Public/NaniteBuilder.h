@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -103,6 +104,7 @@ public:
 		// Curve
 		TArray<uint32> CurveCounts; 		// Equivalent of TriangleCounts (i.e. separate curve set)
 		TArray<FCurveIndex> CurveIndices;	// Offset/Count: Curve's vertices are stored contiguously
+		TArray<uint32> CurveSkinningIndex;	// Equivalent of BoneIndex for skinning curve. Constant per curve
 	};
 
 	struct FOutputMeshData
@@ -123,6 +125,17 @@ public:
 		FResources& Resources,
 		FInputMeshData& InputMeshData,
 		FOutputMeshData* OutFallbackMeshData,
+		FOutputMeshData* OutRayTracingFallbackMeshData,
+		const FRayTracingFallbackBuildSettings* RayTracingFallbackBuildSettings,
+		const FMeshNaniteSettings& Settings,
+		FInputAssemblyData* AssemblyData = nullptr)
+	{
+		return false;
+	}
+
+	virtual bool BuildFallbackMesh(
+		FInputMeshData& InputMeshData,
+		FOutputMeshData& OutFallbackMeshData,
 		FOutputMeshData* OutRayTracingFallbackMeshData,
 		const FRayTracingFallbackBuildSettings* RayTracingFallbackBuildSettings,
 		const FMeshNaniteSettings& Settings,

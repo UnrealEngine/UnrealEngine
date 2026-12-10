@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "STimeRangeSlider.h"
 
@@ -147,20 +148,23 @@ FReply STimeRangeSlider::OnMouseButtonDown( const FGeometry& MyGeometry, const F
 		MouseDownViewRange = TimeSliderController->GetViewRange();
 	}
 
+	// Re-capturing releases first, which Slate reports to this widget as a capture loss
+	const FReply DragReply = HasMouseCapture() ? FReply::Handled() : FReply::Handled().CaptureMouse(AsShared());
+
 	if (bHandleHovered)
 	{
 		bHandleDragged = true;
-		return FReply::Handled().CaptureMouse(AsShared());
+		return DragReply;
 	}
 	else if (bLeftHandleHovered)
 	{
 		bLeftHandleDragged = true;
-		return FReply::Handled().CaptureMouse(AsShared());
+		return DragReply;
 	}
 	else if (bRightHandleHovered)
 	{
 		bRightHandleDragged = true;
-		return FReply::Handled().CaptureMouse(AsShared());
+		return DragReply;
 	}
 
 	return FReply::Unhandled();
@@ -281,6 +285,14 @@ void STimeRangeSlider::OnMouseLeave( const FPointerEvent& MouseEvent )
 	{
 		ResetHoveredState();
 	}
+}
+
+void STimeRangeSlider::OnMouseCaptureLost( const FCaptureLostEvent& CaptureLostEvent )
+{
+	SCompoundWidget::OnMouseCaptureLost(CaptureLostEvent);
+
+	// A drag abandoned without a mouse up would keep its handle drawn as dragged
+	ResetState();
 }
 
 FReply STimeRangeSlider::OnMouseButtonDoubleClick( const FGeometry& MyGeometry, const FPointerEvent& MouseEvent )

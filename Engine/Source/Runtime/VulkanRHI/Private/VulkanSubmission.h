@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 	VulkanContext.h: Class to generate Vulkan command buffers from RHI CommandLists
@@ -187,6 +188,9 @@ protected:
 
 	// Used DescriptorPoolSetContainers that can be cleaned up on completion
 	TArray<FVulkanDescriptorPoolSetContainer*> DescriptorPoolSetContainers;
+
+	// Bindless descriptors that only live as long as these command buffers, freed on completion
+	TArray<FRHIDescriptorHandle> TransientDescriptors;
 
 	// Used by RHIRunOnQueue
 	TFunction<void(VkQueue)> PreExecuteCallback;

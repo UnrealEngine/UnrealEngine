@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -193,7 +194,7 @@ public:
 	UE_API virtual void ChangeTransientState(EPCGEditorDirtyMode NewEditingMode) override;
 #endif
 
-	UE_DEPRECATED(5.8, "Use MoveResource instead.")
+	UE_DEPRECATED_OVERRIDE(5.8, "Use MoveResource instead.")
 	UE_API virtual bool MoveResourceToNewActor(AActor* NewActor) override;
 	//~End UPCGManagedResource interface
 
@@ -237,7 +238,7 @@ public:
 	UE_API virtual void ChangeTransientState(EPCGEditorDirtyMode NewEditingMode) override;
 #endif
 
-	UE_DEPRECATED(5.8, "Implement or use MoveResource instead.")
+	UE_DEPRECATED_OVERRIDE(5.8, "Implement or use MoveResource instead.")
 	UE_API virtual bool MoveResourceToNewActor(AActor* NewActor, const AActor* ExpectedPreviousOwner) override;
 	//~End UPCGManagedResource interface
 
@@ -385,8 +386,8 @@ public:
 	void SetCrcReuseCount(int32 InCount) { CrcReuseCount = InCount; }
 	int32 GetCrcReuseCount() const { return CrcReuseCount; }
 
-	UE_API void SetDataCrcReuseCount(int32 InCount) { DataCrcReuseCount = InCount; }
-	UE_API int32 GetDataCrcReuseCount() const { return DataCrcReuseCount; }
+	void SetDataCrcReuseCount(int32 InCount) { DataCrcReuseCount = InCount; }
+	int32 GetDataCrcReuseCount() const { return DataCrcReuseCount; }
 
 	UE_DEPRECATED(5.6, "Use GetSettingsCrc instead")
 	uint64 GetSettingsUID() const { return -1; }

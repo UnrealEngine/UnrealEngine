@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -11,8 +12,7 @@
 #include "NiagaraVariant.h"
 #include "PrimitiveViewRelevance.h"
 #include "Particles/ParticlePerfStats.h"
-#include "Particles/ParticleSystemComponent.h"
-
+#include "FXSystemComponent.h"
 
 #include "NiagaraSettings.h"
 
@@ -126,6 +126,10 @@ private:
 	FOnSynchronizedWithAssetParameters OnSynchronizedWithAssetParametersDelegate;
 #endif
 
+#if WITH_EDITOR
+	TOptional<double> PSOFakeDelayStart;
+#endif
+
 	/**
 	When true, this component's system will be force to update via a slower "solo" path rather than the more optimal batched path with other instances of the same system.
 	*/
@@ -226,6 +230,7 @@ public:
 	NIAGARA_API virtual void Activate(bool bReset = false) override;
 	NIAGARA_API virtual void Deactivate() override;
 	NIAGARA_API virtual void DeactivateImmediate() override;
+	NIAGARA_API virtual void GatherDebugHudStats(int32& ActiveEmitters, int32& TotalEmitters, int32& ActiveParticles) const override;
 	NIAGARA_API virtual void GetResourceSizeEx(FResourceSizeEx& CumulativeResourceSize) override;
 
 	NIAGARA_API ENiagaraExecutionState GetRequestedExecutionState() const;
@@ -312,6 +317,7 @@ public:
 private:
 	NIAGARA_API bool RequiresSoloMode() const;
 	NIAGARA_API void UpdateInstanceSoloMode();
+	void UpdateSoloTickGroup();
 
 
 	const FNiagaraReadinessSettings& GetReadinessSettings() const;

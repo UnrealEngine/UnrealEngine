@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 using System;
 using System.Collections.Generic;
@@ -277,6 +278,18 @@ namespace EpicGames.Core
 		/// </remarks>
 		[GeneratedRegex("^(?:<|\\\\u003C)-- logeventparser (layer=(?<LayerName>\\S+)? )?((?<Action>suspend|resume) (?<MatcherName>\\S+)|(?<Action>pop)) --(?:>|\\\\u003E)$", RegexOptions.IgnoreCase | RegexOptions.ExplicitCapture)]
 		public static partial Regex MatcherToggleRegex();
+
+		[GeneratedRegex(@"\\u003c-- Suspend Log Parsing --\\u003e", RegexOptions.IgnoreCase)]
+		private static partial Regex SuspendLogParsingJsonRegex();
+
+		[GeneratedRegex(@"\\u003c-- Resume Log Parsing --\\u003e", RegexOptions.IgnoreCase)]
+		private static partial Regex ResumeLogParsingJsonRegex();
+
+		[GeneratedRegex("<-- Suspend Log Parsing -->", RegexOptions.IgnoreCase)]
+		private static partial Regex SuspendLogParsingRegex();
+
+		[GeneratedRegex("<-- Resume Log Parsing -->", RegexOptions.IgnoreCase)]
+		private static partial Regex ResumeLogParsingRegex();
 
 		/// <summary>
 		/// Constructor
@@ -664,11 +677,11 @@ namespace EpicGames.Core
 					{
 						ProcessData(true);
 
-						if (Regex.IsMatch(line, @"\\u003c-- Suspend Log Parsing --\\u003e", RegexOptions.IgnoreCase))
+						if (SuspendLogParsingJsonRegex().IsMatch(line))
 						{
 							_matchingEnabled--;
 						}
-						else if (Regex.IsMatch(line, @"\\u003c-- Resume Log Parsing --\\u003e", RegexOptions.IgnoreCase))
+						else if (ResumeLogParsingJsonRegex().IsMatch(line))
 						{
 							_matchingEnabled++;
 						}
@@ -932,11 +945,11 @@ namespace EpicGames.Core
 					{
 						continue;
 					}
-					else if (Regex.IsMatch(line, "<-- Suspend Log Parsing -->", RegexOptions.IgnoreCase))
+					else if (SuspendLogParsingRegex().IsMatch(line))
 					{
 						_matchingEnabled--;
 					}
-					else if (Regex.IsMatch(line, "<-- Resume Log Parsing -->", RegexOptions.IgnoreCase))
+					else if (ResumeLogParsingRegex().IsMatch(line))
 					{
 						_matchingEnabled++;
 					}

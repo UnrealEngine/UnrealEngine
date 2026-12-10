@@ -1,9 +1,11 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
 #include "CoreMinimal.h"
 #include "ChaosMover/ChaosMovementMode.h"
+#include "ChaosMover/ChaosMoverSimulationTypes.h"
 #include "ChaosMover/ChaosMoverSourceBase.h"
 #include "ChaosMover/ChaosMoveExecutorBase.h"
 #include "ChaosCompositeMovementMode.generated.h"
@@ -16,14 +18,11 @@
  * (how to apply it to the physics simulation). This separates move generation from
  * physics application so that both can be configured and swapped independently.
  *
- * All simulation methods are async-safe — no AActor or UActorComponent access.
- *
  * When MoveSource::IsFinished() returns true, the mode automatically transitions to
- * NextModeName (if set). The Transitions array can be used for additional conditions.
+ * NextModeName (if set).
  *
- * If the executor implements IChaosCharacterMovementModeInterface and/or
- * IChaosCharacterConstraintMovementModeInterface, CollectSimulationInterfaces
- * automatically exposes those to the simulation -- no subclassing required.
+ * Interfaces implemented by executors or move sources can be found by calling GetModeInterface<>
+ * on a mode, in place of casting
  */
 UCLASS(MinimalAPI, Blueprintable, BlueprintType, EditInlineNew, DefaultToInstanced)
 class UChaosCompositeMovementMode : public UChaosMovementMode
@@ -64,3 +63,57 @@ private:
 };
 
 #undef UE_API
+
+namespace UE::ChaosMover
+{
+	/**
+	 * Returns interface T from a movement mode. Search order: mode itself, then executor,
+	 * then source. Returns the first match and stops -- if both executor and source implement
+	 * T, the executor's implementation is returned and the source's is not reachable via this
+	 * function. To reach the source's interface directly, cast UChaosCompositeMovementMode::MoveSource.
+	 * Returns nullptr if none of the three objects implement T.
+	 */
+	template <typename T>
+	T* GetModeInterface(UBaseMovementMode* Mode)
+	{
+		if (!Mode)
+		{
+			return nullptr;
+		}
+		if (T* Direct = Cast<T>(Mode))
+		{
+			return Direct;
+		}
+		if (UChaosCompositeMovementMode* Composite = Cast<UChaosCompositeMovementMode>(Mode))
+		{
+			if (T* FromExecutor = Cast<T>(Composite->MoveExecutor))
+			{
+				return FromExecutor;
+			}
+			return Cast<T>(Composite->MoveSource);
+		}
+		return nullptr;
+	}
+
+	template <typename T>
+	const T* GetModeInterface(const UBaseMovementMode* Mode)
+	{
+		if (!Mode)
+		{
+			return nullptr;
+		}
+		if (const T* Direct = Cast<const T>(Mode))
+		{
+			return Direct;
+		}
+		if (const UChaosCompositeMovementMode* Composite = Cast<const UChaosCompositeMovementMode>(Mode))
+		{
+			if (const T* FromExecutor = Cast<const T>(Composite->MoveExecutor))
+			{
+				return FromExecutor;
+			}
+			return Cast<const T>(Composite->MoveSource);
+		}
+		return nullptr;
+	}
+} // namespace UE::ChaosMover

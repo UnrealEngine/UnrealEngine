@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 using System;
 using System.Collections.Generic;
@@ -281,6 +282,7 @@ namespace UnrealBuildTool
 		/// Set to true to enable encryption when transferring files over the network.
 		/// </summary>
 		[XmlConfigFile(Category = "UnrealBuildAccelerator")]
+		[ConfigFile(ConfigHierarchyType.Engine, "UbaController", "bUseCrypto")]
 		[CommandLine("-UBACrypto", Value = "true")]
 		public bool bUseCrypto { get; set; } = false;
 
@@ -334,7 +336,7 @@ namespace UnrealBuildTool
 		/// </summary>
 		[XmlConfigFile(Category = "UnrealBuildAccelerator", Name = "MaxRacingPercent")]
 		[CommandLine("-UBAMaxRacingPercent")]
-		public int MaxRacingPercent { get; set; } = 0;
+		public int MaxRacingPercent { get; set; } = (OperatingSystem.IsWindows() && !Unreal.IsBuildMachine()) ? 50 : 0;
 
 		/// <summary>
 		/// Max number of cache download tasks that can execute in parallel
@@ -405,6 +407,7 @@ namespace UnrealBuildTool
 		/// When enabled, will stop compiling targets after a compile error occurs.
 		/// </summary>
 		[XmlConfigFile(Category = "ParallelExecutor")]
+		[CommandLine("-StopCompilationAfterErrors")]
 		public bool bStopCompilationAfterErrors { get; set; } = false;
 
 		/// <summary>

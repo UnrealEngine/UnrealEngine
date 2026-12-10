@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 #pragma once
 
 #include "Chaos/PBDSpringConstraintsBase.h"
@@ -138,10 +139,17 @@ namespace Chaos::Softs
 
 		void ResetExternalAcceleration() { ExternalAcceleration = TVec3<FSolverReal>((FSolverReal)0.); };
 
+		// Particles whose dx was clamped (too large) in the most recent Apply; a high count indicates an exploding sim.
+		int32 GetLastFailureCount() const { return LastFailureCount; }
+
 		UE_CHAOS_DECLARE_INDEXLESS_PROPERTYCOLLECTION_NAME(UseGaussSeidelConstraints, bool);
 		UE_CHAOS_DECLARE_INDEXLESS_PROPERTYCOLLECTION_NAME(AccelerateSolverUsingSOR, bool);
+		static constexpr bool DefaultAccelerateSolverUsingSOR = true;
 		UE_CHAOS_DECLARE_INDEXLESS_PROPERTYCOLLECTION_NAME(OmegaSOR, float);
+		static constexpr FSolverReal DefaultOmegaSOR = (FSolverReal)1.6;
 		UE_CHAOS_DECLARE_INDEXLESS_PROPERTYCOLLECTION_NAME(DoQuasistatics, bool);
+		UE_CHAOS_DECLARE_INDEXLESS_PROPERTYCOLLECTION_NAME(UseGSNeohookean, bool);
+		static constexpr bool DefaultUseGSNeohookean = false;
 
 	private:
 
@@ -193,6 +201,7 @@ namespace Chaos::Softs
 		mutable TArray<Chaos::TVector<FSolverReal, 3>> X_k_1;
 		mutable TArray<Chaos::TVector<FSolverReal, 3>> X_k;
 		int32 CurrentIt = 0;
+		int32 LastFailureCount = 0;
 		bool bDoAcceleration = true;
 		FSolverReal OmegaSOR = FSolverReal(1.6);
 		int32 SORStart = 1; //1 is smallest

@@ -1,8 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "FX/SlateFXSubsystem.h"
 
 #include "Engine/Engine.h"
+#include "Engine/GameInstance.h"
 #include "FX/SlatePostBufferBlur.h"
 #include "FX/SlateRHIPostBufferBlur.h"
 #include "FX/SlateRHIPostBufferProcessor.h"
@@ -10,19 +12,24 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(SlateFXSubsystem)
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 TSharedPtr<FSlateRHIPostBufferProcessorProxy> USlateFXSubsystem::GetPostProcessorProxy(ESlatePostRT InSlatePostBufferBit)
 {
-	TSharedPtr<FSlateRHIPostBufferProcessorProxy> Result = nullptr;
+	return GetPostProcessorProxy(InSlatePostBufferBit, nullptr);
+}
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
+TSharedPtr<FSlateRHIPostBufferProcessorProxy> USlateFXSubsystem::GetPostProcessorProxy(ESlatePostRT InSlatePostBufferBit, UGameInstance* InGameInstance)
+{
 	if (GEngine)
 	{
 		if (USlateFXSubsystem* SlateFXSubsystem = GEngine->GetEngineSubsystem<USlateFXSubsystem>())
 		{
-			Result = SlateFXSubsystem->GetSlatePostProcessorProxy(InSlatePostBufferBit);
+			return SlateFXSubsystem->GetSlatePostProcessorProxy(InSlatePostBufferBit, InGameInstance);
 		}
 	}
 
-	return Result;
+	return nullptr;
 }
 
 void USlateFXSubsystem::BeginDestroy()
@@ -33,19 +40,35 @@ void USlateFXSubsystem::BeginDestroy()
 	Super::BeginDestroy();
 }
 
-TSharedPtr<FSlateRHIPostBufferProcessorProxy> USlateFXSubsystem::GetSlatePostProcessorProxy(ESlatePostRT InPostBufferBit)
+TSharedPtr<FSlateRHIPostBufferProcessorProxy> USlateFXSubsystem::GetSlatePostProcessorProxy(ESlatePostRT InPostBufferBit, UGameInstance* InGameInstance)
 {
-	if (TSharedPtr<FSlateRHIPostBufferProcessorProxy>* ProcessorProxy = SlatePostBufferProcessorProxies.Find(InPostBufferBit))
+	if (InGameInstance)
 	{
-		return *ProcessorProxy;
+		if (TMap<ESlatePostRT, TSharedPtr<FSlateRHIPostBufferProcessorProxy>>* Proxies = SlatePostBufferProcessorProxies.Find(InGameInstance))
+		{
+			if (TSharedPtr<FSlateRHIPostBufferProcessorProxy>* Proxy = Proxies->Find(InPostBufferBit))
+			{
+				return *Proxy;
+			}
+		}
+	}
+	else
+	{
+		for (auto& [Key, Proxies] : SlatePostBufferProcessorProxies)
+		{
+			if (TSharedPtr<FSlateRHIPostBufferProcessorProxy>* Proxy = Proxies.Find(InPostBufferBit))
+			{
+				return *Proxy;
+			}
+		}
 	}
 
 	return nullptr;
 }
 
-USlatePostBufferProcessor* USlateFXSubsystem::GetSlatePostProcessor(ESlatePostRT InPostBufferBit)
+USlatePostBufferProcessor* USlateFXSubsystem::GetSlatePostProcessor(ESlatePostRT InPostBufferBit, UGameInstance* InGameInstance)
 {
-	return Super::GetSlatePostProcessor(InPostBufferBit);
+	return Super::GetSlatePostProcessor(InPostBufferBit, InGameInstance);
 }
 
 TSharedPtr<FSlateRHIPostBufferProcessorProxy> USlateFXSubsystem::CreatePostBufferProcessorProxy(TSubclassOf<USlatePostBufferProcessor> PostProcessorClass)
@@ -68,12 +91,15 @@ TSharedPtr<FSlateRHIPostBufferProcessorProxy> USlateFXSubsystem::CreatePostBuffe
 	return TSharedPtr<FSlateRHIPostBufferProcessorProxy>();
 }
 
-void USlateFXSubsystem::OnInitProcessors()
+void USlateFXSubsystem::OnInitProcessors(UGameInstance* InGameInstance)
 {
-	SlatePostBufferProcessorProxies.Empty();
+	SlatePostBufferProcessorProxies.Remove(InGameInstance);
 
 	if (const USlateRHIRendererSettings* SlateRendererSettings = USlateRHIRendererSettings::Get())
 	{
+		FSlatePostBufferProcessorSet& ProcessorSet = SlatePostBufferProcessors.FindOrAdd(InGameInstance);
+		TMap<ESlatePostRT, TSharedPtr<FSlateRHIPostBufferProcessorProxy>>& ProxyMap = SlatePostBufferProcessorProxies.FindOrAdd(InGameInstance);
+
 		for (ESlatePostRT SlatePostBufferBit : TEnumRange<ESlatePostRT>())
 		{
 			const FSlatePostSettings& PostSetting = SlateRendererSettings->GetSlatePostSetting(SlatePostBufferBit);
@@ -86,8 +112,8 @@ void USlateFXSubsystem::OnInitProcessors()
 					{
 						BufferProcessor->SetRenderThreadProxy(PostProcessorProxy);
 						PostProcessorProxy->SetOwningProcessorObject(BufferProcessor);
-						SlatePostBufferProcessors.Add(SlatePostBufferBit, BufferProcessor);
-						SlatePostBufferProcessorProxies.Add(SlatePostBufferBit, PostProcessorProxy);
+						ProcessorSet.Processors.Add(SlatePostBufferBit, BufferProcessor);
+						ProxyMap.Add(SlatePostBufferBit, PostProcessorProxy);
 						PostProcessorProxy->OnUpdateValuesRenderThread();
 					}
 				}
@@ -96,7 +122,7 @@ void USlateFXSubsystem::OnInitProcessors()
 	}
 }
 
-void USlateFXSubsystem::OnCleanupProcessors()
+void USlateFXSubsystem::OnCleanupProcessors(UGameInstance* InGameInstance)
 {
-	SlatePostBufferProcessorProxies.Empty();
+	SlatePostBufferProcessorProxies.Remove(InGameInstance);
 }

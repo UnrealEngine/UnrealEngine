@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 
 #include "MuR/Material.h"
@@ -50,6 +51,7 @@ namespace UE::Mutable::Private
 	{
 		TManagedPtr<FMaterial> Result = MakeManaged<FMaterial>();
 
+		Result->PassthroughId = PassthroughId;
 		Result->PassthroughObject = PassthroughObject;
 		Result->ImageParameters = ImageParameters;
 		Result->ColorParameters = ColorParameters;
@@ -61,7 +63,7 @@ namespace UE::Mutable::Private
 
 	bool FMaterial::operator==(const FMaterial& Other) const
 	{
-		return PassthroughObject == Other.PassthroughObject &&
+		return PassthroughId == Other.PassthroughId &&
 			ImageParameters == Other.ImageParameters &&
 			ColorParameters == Other.ColorParameters &&
 			ScalarParameters == Other.ScalarParameters;

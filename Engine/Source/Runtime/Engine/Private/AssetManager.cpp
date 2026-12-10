@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Engine/AssetManager.h"
 
@@ -1295,28 +1296,54 @@ void UAssetManager::ScanPathsSynchronous(const TArray<FString>& PathsToScan) con
 	}
 }
 
-int32 UAssetManager::ScanPathsForPrimaryAssets(FPrimaryAssetType PrimaryAssetType, const TArray<FString>& Paths, UClass* BaseClass, bool bHasBlueprintClasses, bool bIsEditorOnly, bool bForceSynchronousScan)
+int32 UAssetManager::ScanPathsForPrimaryAssets(FPrimaryAssetType PrimaryAssetType, const TArray<FString>& Paths,
+	const FPrimaryAssetTypeInfo* InputInfo, bool bForceSynchronousScan)
 {
 	LLM_SCOPE_BYTAG(AssetManager);
-	TRACE_CPUPROFILER_EVENT_SCOPE(UAssetManager::ScanPathsForPrimaryAssets)
+	TRACE_CPUPROFILER_EVENT_SCOPE(UAssetManager::ScanPathsForPrimaryAssets);
 
-	if (bIsEditorOnly && !GIsEditor)
+	UClass* BaseClass = nullptr;
+	if (InputInfo)
 	{
-		return 0;
+		if (InputInfo->bIsEditorOnly && !GIsEditor)
+		{
+			return 0;
+		}
+		BaseClass = InputInfo->AssetBaseClassLoaded;
+		if (!BaseClass)
+		{
+			BaseClass = TSoftClassPtr<UObject>(InputInfo->GetAssetBaseClass()).LoadSynchronous();
+			if (!ensureMsgf(BaseClass, TEXT("UAssetManager::ScanPathsForPrimaryAssets: Failed to load BaseClass \'%s\' for PrimaryAssetType '%s'!"),
+				*InputInfo->GetAssetBaseClass().ToString(), *PrimaryAssetType.ToString()))
+			{
+				return 0;
+			}
+		}
 	}
 
 	TSharedRef<FPrimaryAssetTypeData>* FoundType = AssetTypeMap.Find(PrimaryAssetType);
 
-	check(BaseClass);
-
 	if (!FoundType)
 	{
+		if (InputInfo == nullptr)
+		{
+			UE_LOGF(LogAssetManager, Display, "UAssetManager::ScanPathsForPrimaryAssets: PrimaryAssetType '%ls' was not found.", *PrimaryAssetType.ToString());
+			return 0;
+		}
+
+		check(BaseClass);
+
 		UE_LOGF(LogAssetManager, VeryVerbose, "UAssetManager::ScanPathsForPrimaryAssets adding TypeData to AssetTypeMap: '%ls', (Paths=%ls%ls)",
 			*PrimaryAssetType.ToString(),
 			*FString::Join(TArrayView<const FString>(Paths).Left(FMath::Min(Paths.Num(), 3)), TEXT(", ")),
 			(Paths.Num() > 3) ? TEXT(", ...") : TEXT(""));
 
-		TSharedPtr<FPrimaryAssetTypeData> NewAsset = MakeShareable(new FPrimaryAssetTypeData(PrimaryAssetType, BaseClass, bHasBlueprintClasses, bIsEditorOnly));
+		// Assign the immutable fields through the constructor
+		TSharedPtr<FPrimaryAssetTypeData> NewAsset = MakeShareable(new FPrimaryAssetTypeData(PrimaryAssetType, BaseClass, InputInfo->bHasBlueprintClasses, InputInfo->bIsEditorOnly));
+		// Copy over the remaining non-transient fields
+		NewAsset->Info.bNeedsLoadForCooking = InputInfo->bNeedsLoadForCooking;
+		NewAsset->Info.Rules = InputInfo->Rules;
+		// Do not copy the transient fields: bIsDynamicAsset, Directories, SpecificAssets, AssetScanPaths, NumberOfAssets
 
 		FoundType = &AssetTypeMap.Add(PrimaryAssetType, NewAsset.ToSharedRef());
 	}
@@ -1325,11 +1352,20 @@ int32 UAssetManager::ScanPathsForPrimaryAssets(FPrimaryAssetType PrimaryAssetTyp
 	check(FoundType);
 
 	FPrimaryAssetTypeData& TypeData = FoundType->Get();
+	if (!BaseClass)
+	{
+		BaseClass = TypeData.Info.AssetBaseClassLoaded.Get();
+	}
+	check(BaseClass);
 
 	// Make sure types match
-	if (TypeData.Info.AssetBaseClassLoaded != BaseClass || TypeData.Info.bHasBlueprintClasses != bHasBlueprintClasses || TypeData.Info.bIsEditorOnly != bIsEditorOnly)
+	if (InputInfo != nullptr &&
+		(TypeData.Info.AssetBaseClassLoaded != BaseClass
+			|| TypeData.Info.bHasBlueprintClasses != InputInfo->bHasBlueprintClasses
+		 	|| TypeData.Info.bIsEditorOnly != InputInfo->bIsEditorOnly
+			|| TypeData.Info.bNeedsLoadForCooking != InputInfo->bNeedsLoadForCooking))
 	{
-		auto CalculateEnsureMessage = [&TypeData, &Paths, BaseClass, bHasBlueprintClasses, bIsEditorOnly]()
+		auto CalculateEnsureMessage = [&TypeData, &Paths, InputInfo, BaseClass]()
 		{
 			FString Message;
 			if (TypeData.Info.AssetBaseClassLoaded != BaseClass)
@@ -1337,14 +1373,19 @@ int32 UAssetManager::ScanPathsForPrimaryAssets(FPrimaryAssetType PrimaryAssetTyp
 				Message += FString::Printf(TEXT(", (BaseClass: '%s' != expected: '%s')"), *GetNameSafe(BaseClass), *GetNameSafe(TypeData.Info.AssetBaseClassLoaded.Get()));
 			}
 
-			if (TypeData.Info.bHasBlueprintClasses != bHasBlueprintClasses)
+			if (TypeData.Info.bHasBlueprintClasses != InputInfo->bHasBlueprintClasses)
 			{
-				Message += FString::Printf(TEXT(", (bHasBlueprintClasses: '%d' != expected: '%d')"), bHasBlueprintClasses, TypeData.Info.bHasBlueprintClasses);
+				Message += FString::Printf(TEXT(", (bHasBlueprintClasses: '%d' != expected: '%d')"), InputInfo->bHasBlueprintClasses, TypeData.Info.bHasBlueprintClasses);
 			}
 
-			if (TypeData.Info.bIsEditorOnly != bIsEditorOnly)
+			if (TypeData.Info.bIsEditorOnly != InputInfo->bIsEditorOnly)
 			{
-				Message += FString::Printf(TEXT(", (bIsEditorOnly: '%d' != expected: '%d')"), bIsEditorOnly, TypeData.Info.bIsEditorOnly);
+				Message += FString::Printf(TEXT(", (bIsEditorOnly: '%d' != expected: '%d')"), InputInfo->bIsEditorOnly, TypeData.Info.bIsEditorOnly);
+			}
+
+			if (TypeData.Info.bNeedsLoadForCooking != InputInfo->bNeedsLoadForCooking)
+			{
+				Message += FString::Printf(TEXT(", (bNeedsLoadForCooking: '%d' != expected: '%d')"), InputInfo->bNeedsLoadForCooking, TypeData.Info.bNeedsLoadForCooking);
 			}
 
 			if (Paths.Num() > 0)
@@ -1389,8 +1430,8 @@ int32 UAssetManager::ScanPathsForPrimaryAssets(FPrimaryAssetType PrimaryAssetTyp
 	FAssetManagerSearchRules SearchRules;
 	SearchRules.AssetBaseClass = BaseClass;
 	SearchRules.AssetScanPaths = Paths;
-	SearchRules.bHasBlueprintClasses = bHasBlueprintClasses;
-	SearchRules.bForceSynchronousScan = bForceSynchronousScan;	
+	SearchRules.bHasBlueprintClasses = TypeData.Info.bHasBlueprintClasses;
+	SearchRules.bForceSynchronousScan = bForceSynchronousScan;
 
 	// Expand paths so we can record them for later
 	ExpandVirtualPaths(SearchRules.AssetScanPaths);
@@ -1452,6 +1493,13 @@ int32 UAssetManager::ScanPathsForPrimaryAssets(FPrimaryAssetType PrimaryAssetTyp
 	OnObjectReferenceListInvalidated();
 
 	return NumAdded;
+}
+
+int32 UAssetManager::ScanPathsForPrimaryAssets(FPrimaryAssetType PrimaryAssetType, const TArray<FString>& Paths,
+	UClass* BaseClass, bool bHasBlueprintClasses, bool bIsEditorOnly, bool bForceSynchronousScan)
+{
+	FPrimaryAssetTypeInfo InputInfo(PrimaryAssetType, BaseClass, bHasBlueprintClasses, bIsEditorOnly);
+	return ScanPathsForPrimaryAssets(PrimaryAssetType, Paths, &InputInfo, bForceSynchronousScan);
 }
 
 void UAssetManager::PushBulkScanning()
@@ -1737,7 +1785,8 @@ bool UAssetManager::TryUpdateCachedAssetData(const FPrimaryAssetId& PrimaryAsset
 
 int32 UAssetManager::ScanPathForPrimaryAssets(FPrimaryAssetType PrimaryAssetType, const FString& Path, UClass* BaseClass, bool bHasBlueprintClasses, bool bIsEditorOnly, bool bForceSynchronousScan)
 {
-	return ScanPathsForPrimaryAssets(PrimaryAssetType, TArray<FString>{Path}, BaseClass, bHasBlueprintClasses, bIsEditorOnly, bForceSynchronousScan);
+	FPrimaryAssetTypeInfo InputInfo(PrimaryAssetType, BaseClass, bHasBlueprintClasses, bIsEditorOnly);
+	return ScanPathsForPrimaryAssets(PrimaryAssetType, TArray<FString>{Path}, &InputInfo, bForceSynchronousScan);
 }
 
 bool UAssetManager::AddDynamicAsset(const FPrimaryAssetId& PrimaryAssetId, const FSoftObjectPath& AssetPath, const FAssetBundleData& BundleData)
@@ -2251,7 +2300,7 @@ TSharedPtr<FStreamableHandle> UAssetManager::ChangeBundleStateForPrimaryAssets(
 				}
 
 				// Clear pending state
-				constexpr const bool bCancelHandle = true;
+				constexpr bool bCancelHandle = true;
 				NameData->PendingState.Reset(bCancelHandle);
 			}
 			else if (NameData->CurrentState.IsValid() && NameData->CurrentState.IsSame(NewBundleState, LoadParams.DownloadParams))
@@ -2490,7 +2539,7 @@ void UAssetManager::OnAssetStateChangeCompleted(TSharedPtr<FStreamableHandle> Bo
 
 		if (!NameData->PendingState.GetHandle().IsValid() || NameData->PendingState.GetHandle() == BoundHandle)
 		{
-			// If an error occured, don't update the current state with a bad state
+			// If an error occurred, don't update the current state with a bad state
 			if (BoundHandle->HasError())
 			{
 				const ::StreamableManager::FAdditionalContext* AdditionalContext = BoundHandle->GetError()->GetErrorContext<::StreamableManager::FAdditionalContext>();
@@ -3884,7 +3933,7 @@ void UAssetManager::ScanPrimaryAssetTypesFromConfig()
 
 		UE_CLOGF(AssetTypeMap.Find(TypeInfo.PrimaryAssetType), LogAssetManager, Error, "Found multiple \"%ls\" Primary Asset Type entries in \"Primary Asset Types To Scan\" config. Only a single entry per type is supported.", *TypeInfo.PrimaryAssetType.ToString());
 
-		ScanPathsForPrimaryAssets(TypeInfo.PrimaryAssetType, TypeInfo.AssetScanPaths, TypeInfo.AssetBaseClassLoaded, TypeInfo.bHasBlueprintClasses, TypeInfo.bIsEditorOnly, false);
+		ScanPathsForPrimaryAssets(TypeInfo.PrimaryAssetType, TypeInfo.AssetScanPaths, &TypeInfo, false /* bForceSynchronousScan */);
 
 		SetPrimaryAssetTypeRules(TypeInfo.PrimaryAssetType, TypeInfo.Rules);
 
@@ -4367,7 +4416,7 @@ void UAssetManager::RefreshPrimaryAssetDirectory(bool bForceRefresh)
 				TypeData.ResetAssets(AssetPathMap);
 
 				// Rescan all assets. We don't force synchronous here as in the editor it was already loaded async
-				ScanPathsForPrimaryAssets(TypePair.Key, TypeData.Info.AssetScanPaths, TypeData.Info.AssetBaseClassLoaded, TypeData.Info.bHasBlueprintClasses, TypeData.Info.bIsEditorOnly, false);
+				ScanPathsForPrimaryAssets(TypePair.Key, TypeData.Info.AssetScanPaths, (const FPrimaryAssetTypeInfo*) nullptr, false /* bForceSynchronousScan */);
 			}
 		}
 
@@ -4443,7 +4492,7 @@ void UAssetManager::OnAssetRegistryFilesLoaded()
 		if (TypeData.DeferredAssetScanPaths.Num())
 		{
 			// File scan finished, now scan for assets. Maps are sorted so this will be in the order of original scan requests
-			ScanPathsForPrimaryAssets(TypePair.Key, TypeData.DeferredAssetScanPaths.Array(), TypeData.Info.AssetBaseClassLoaded, TypeData.Info.bHasBlueprintClasses, TypeData.Info.bIsEditorOnly, false);
+			ScanPathsForPrimaryAssets(TypePair.Key, TypeData.DeferredAssetScanPaths.Array(), (const FPrimaryAssetTypeInfo*) nullptr, false /* bForceSynchronousScan */);
 
 			TypeData.DeferredAssetScanPaths.Empty();
 		}
@@ -4708,17 +4757,41 @@ const TMap<int32, FAssetManagerChunkInfo>& UAssetManager::GetChunkManagementMap(
 
 void UAssetManager::ApplyPrimaryAssetLabels()
 {
-	// Load all of them off disk. Turn off soft object path tracking to avoid them getting cooked
+	// For the benefit of the PrimaryAssets we load in this function, turn off soft object path tracking to avoid
+	// causing the SoftObjectPaths serialized into their list of bundles from automatically being cooked.
 	FSoftObjectPathSerializationScope SerializationScope(NAME_None, NAME_None, ESoftObjectPathCollectType::NeverCollect, ESoftObjectPathSerializeType::AlwaysSerialize);
 
-	TSharedPtr<FStreamableHandle> Handle = LoadPrimaryAssetsWithType(PrimaryAssetLabelType);
+	TArray<FPrimaryAssetId> Assets;
+	for (const TPair<FName, TSharedRef<FPrimaryAssetTypeData>>& TypePair : AssetTypeMap)
+	{
+		FPrimaryAssetType PrimaryAssetType = FPrimaryAssetType(TypePair.Key);
+		const FPrimaryAssetTypeData& TypeData = TypePair.Value.Get();
 
+		// Load from disk all UPrimaryAsset instances that are PrimaryAssetLabels, or are any other PrimaryAssetType
+		// that opts-in to bNeedsLoadForCooking.
+		if (TypeData.Info.bNeedsLoadForCooking || PrimaryAssetType == PrimaryAssetLabelType)
+		{
+			for (const TPair<FName, FPrimaryAssetData>& Pair : TypeData.GetAssets())
+			{
+				Assets.Add(FPrimaryAssetId(PrimaryAssetType, Pair.Key));
+			}
+		}
+	}
+
+	TArray<FName> LoadBundles; // Empty, load the Asset but not its bundles.
+	FAssetManagerLoadParams LoadParams;
+	LoadParams.Priority = FStreamableManager::DefaultAsyncLoadPriority;
+	UE::FSourceLocation Location = UE::FSourceLocation::Current();
+
+	TSharedPtr<FStreamableHandle> Handle = LoadPrimaryAssets(Assets, LoadBundles, MoveTemp(LoadParams), MoveTemp(Location));
 	if (Handle.IsValid())
 	{
 		Handle->WaitUntilComplete();
 	}
 	
-	// PostLoad in PrimaryAssetLabel sets PrimaryAssetRules overrides
+	// PostLoad in UPrimaryDataAsset calls UpdateAssetBundleData.
+	// PostLoad in PrimaryAssetLabel sets PrimaryAssetRules overrides. Any other class that opts-in to
+	// bNeedsLoadForCooking and wants to set PrimaryAssetRules overrides needs to do the same.
 }
 
 void UAssetManager::ModifyCook(TConstArrayView<const ITargetPlatform*> TargetPlatforms, TArray<FName>& PackagesToCook, TArray<FName>& PackagesToNeverCook)
@@ -5156,8 +5229,89 @@ bool UAssetManager::VerifyCanCookPackage(UE::Cook::ICookInfo* CookInfo, FName Pa
 	return bRetVal;
 }
 
+#if WITH_EDITOR
+namespace UE::AssetManager::Private
+{
+	// UE 5.9: package -> chunk from UAssetManagerSettings::PackageChunkListFiles, read once per settings value
+	static bool FindListedPackageChunk(FName PackageName, int32& OutChunkId)
+	{
+		static FCriticalSection Lock;
+		static TMap<FName, int32> Map;
+		static FString LoadedKey;
+		const UAssetManagerSettings& Settings = *GetDefault<UAssetManagerSettings>();
+		if (Settings.PackageChunkListFiles.IsEmpty())
+		{
+			return false;
+		}
+		FScopeLock ScopeLock(&Lock);
+		FString Key;
+		for (const FPackageChunkListFile& Entry : Settings.PackageChunkListFiles)
+		{
+			Key += FString::Printf(TEXT("%d=%s;"), Entry.ChunkId, *Entry.File);
+		}
+		if (Key != LoadedKey)
+		{
+			LoadedKey = Key;
+			Map.Reset();
+			for (const FPackageChunkListFile& Entry : Settings.PackageChunkListFiles)
+			{
+				if (Entry.ChunkId == INDEX_NONE || Entry.File.IsEmpty())
+				{
+					continue;
+				}
+				const FString Path = FPaths::IsRelative(Entry.File) ? FPaths::Combine(FPaths::ProjectDir(), Entry.File) : Entry.File;
+				TArray<FString> Lines;
+				if (!FFileHelper::LoadFileToStringArray(Lines, *Path))
+				{
+					UE_LOGF(LogAssetManager, Error, "PackageChunkListFiles: cannot read %ls", *Path);
+					continue;
+				}
+				int32 NumListed = 0;
+				for (FString& Line : Lines)
+				{
+					int32 CommentIndex = INDEX_NONE;
+					if (Line.FindChar(TEXT('#'), CommentIndex))
+					{
+						Line.LeftInline(CommentIndex);
+					}
+					Line.TrimStartAndEndInline();
+					if (!Line.IsEmpty())
+					{
+						Map.Add(FName(*Line), Entry.ChunkId);
+						++NumListed;
+					}
+				}
+				UE_LOGF(LogAssetManager, Display, "PackageChunkListFiles: %d packages to chunk %d from %ls", NumListed, Entry.ChunkId, *Path);
+			}
+		}
+		if (const int32* Found = Map.Find(PackageName))
+		{
+			OutChunkId = *Found;
+			return true;
+		}
+		return false;
+	}
+}
+#endif
+
 bool UAssetManager::GetPackageChunkIds(FName PackageName, const ITargetPlatform* TargetPlatform, TArrayView<const int32> ExistingChunkList, TArray<int32>& OutChunkList, TArray<int32>* OutOverrideChunkList) const
 {
+#if WITH_EDITOR
+	// UE 5.9: a package in a PackageChunkListFiles list goes to that chunk only (empty setting: nothing changes)
+	int32 ListedChunkId = INDEX_NONE;
+	if (UE::AssetManager::Private::FindListedPackageChunk(PackageName, ListedChunkId))
+	{
+		OutChunkList.Reset();
+		OutChunkList.Add(ListedChunkId);
+		if (OutOverrideChunkList)
+		{
+			OutOverrideChunkList->Reset();
+			OutOverrideChunkList->Add(ListedChunkId);
+		}
+		return true;
+	}
+#endif
+
 	// Include preset chunks
 	OutChunkList.Append(ExistingChunkList.GetData(), ExistingChunkList.Num());
 	if (OutOverrideChunkList)
@@ -5406,7 +5560,7 @@ void UAssetManager::ReinitializeFromConfig()
 		else if (TypeData.AdditionalAssetScanPaths.Num())
 		{
 			// Rescan any paths added after initial scan
-			ScanPathsForPrimaryAssets(TypePair.Key, TypeData.AdditionalAssetScanPaths.Array(), TypeData.Info.AssetBaseClassLoaded, TypeData.Info.bHasBlueprintClasses, TypeData.Info.bIsEditorOnly, false);
+			ScanPathsForPrimaryAssets(TypePair.Key, TypeData.AdditionalAssetScanPaths.Array(), &TypeData.Info, false /* bForceSynchronousScan */);
 		}
 	}
 }

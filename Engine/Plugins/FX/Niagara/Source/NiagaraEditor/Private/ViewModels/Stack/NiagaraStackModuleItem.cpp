@@ -1,6 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "ViewModels/Stack/NiagaraStackModuleItem.h"
+
+#include "NiagaraTrace.h"
+#include "ProfilingDebugging/CpuProfilerTrace.h"
 
 #include "NiagaraActions.h"
 #include "NiagaraAnalytics.h"
@@ -73,6 +77,8 @@ UNiagaraNodeFunctionCall& UNiagaraStackModuleItem::GetModuleNode() const
 
 void UNiagaraStackModuleItem::Initialize(FRequiredEntryData InRequiredEntryData, INiagaraStackItemGroupAddUtilities* InGroupAddUtilities, UNiagaraNodeFunctionCall& InFunctionCallNode)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(UNiagaraStackModuleItem::Initialize, NiagaraChannel);
+
 	checkf(FunctionCallNode == nullptr, TEXT("Can not set the node more than once."));
 	Super::Initialize(InRequiredEntryData, FNiagaraStackGraphUtilities::StackKeys::GenerateStackModuleEditorDataKey(InFunctionCallNode));
 	GroupAddUtilities = InGroupAddUtilities;
@@ -88,12 +94,15 @@ void UNiagaraStackModuleItem::Initialize(FRequiredEntryData InRequiredEntryData,
 
 	MessageLogGuid = GetSystemViewModel()->GetMessageLogGuid();
 
-	FNiagaraMessageManager::Get()->SubscribeToAssetMessagesByObject(
-		  FText::FromString("StackModuleItem")
-		, MessageLogGuid
-		, FObjectKey(FunctionCallNode)
-		, MessageManagerRegistrationKey
-	).BindUObject(this, &UNiagaraStackModuleItem::OnMessageManagerRefresh);
+	if (MessageLogGuid.IsValid())
+	{
+		FNiagaraMessageManager::Get()->SubscribeToAssetMessagesByObject(
+			  FText::FromString("StackModuleItem")
+			, MessageLogGuid
+			, FObjectKey(FunctionCallNode)
+			, MessageManagerRegistrationKey
+		).BindUObject(this, &UNiagaraStackModuleItem::OnMessageManagerRefresh);
+	}
 }
 
 FText UNiagaraStackModuleItem::GetDisplayName() const
@@ -162,6 +171,8 @@ INiagaraStackItemGroupAddUtilities* UNiagaraStackModuleItem::GetGroupAddUtilitie
 
 void UNiagaraStackModuleItem::FinalizeInternal()
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(UNiagaraStackModuleItem::FinalizeInternal, NiagaraChannel);
+
 	if (MessageManagerRegistrationKey.IsValid())
 	{
 		FNiagaraMessageManager::Get()->Unsubscribe(FText::FromString("StackModuleItem"), MessageLogGuid, MessageManagerRegistrationKey);
@@ -172,6 +183,8 @@ void UNiagaraStackModuleItem::FinalizeInternal()
 
 void UNiagaraStackModuleItem::RefreshChildrenInternal(const TArray<UNiagaraStackEntry*>& CurrentChildren, TArray<UNiagaraStackEntry*>& NewChildren, TArray<FStackIssue>& NewIssues)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(UNiagaraStackModuleItem::RefreshChildrenInternal, NiagaraChannel);
+
 	bCanRefresh = false;
 	bCanMoveAndDeleteCache.Reset();
 	bIsScratchModuleCache.Reset();
@@ -964,6 +977,8 @@ void UNiagaraStackModuleItem::ReportScriptVersionChange() const
 
 void UNiagaraStackModuleItem::RefreshIssues(TArray<FStackIssue>& NewIssues)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(UNiagaraStackModuleItem::RefreshIssues, NiagaraChannel);
+
 	if (GetSystemViewModel()->GetIsForDataProcessingOnly())
 	{
 		NewIssues.Empty();
@@ -1292,6 +1307,8 @@ bool UNiagaraStackModuleItem::FilterLinkedInputCollectionChild(const UNiagaraSta
 
 void UNiagaraStackModuleItem::RefreshIsEnabled()
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(UNiagaraStackModuleItem::RefreshIsEnabled, NiagaraChannel);
+
 	TOptional<bool> IsEnabled = FNiagaraStackGraphUtilities::GetModuleIsEnabled(*FunctionCallNode);
 	if (IsEnabled.IsSet())
 	{
@@ -1356,6 +1373,8 @@ bool UNiagaraStackModuleItem::CanRefresh() const
 
 void UNiagaraStackModuleItem::Refresh()
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(UNiagaraStackModuleItem::Refresh, NiagaraChannel);
+
 	if (CanRefresh())
 	{
 		if (FunctionCallNode->RefreshFromExternalChanges())

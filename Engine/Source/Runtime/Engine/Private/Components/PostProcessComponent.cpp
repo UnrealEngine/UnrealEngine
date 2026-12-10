@@ -1,8 +1,11 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Components/PostProcessComponent.h"
 #include "Components/SphereComponent.h"
 #include "Engine/World.h"
+#include "GameFramework/Actor.h"
+#include "SceneView.h"
 #include "VolumeBoundsMesh.h"
 #include "Templates/PimplPtr.h"
 
@@ -21,6 +24,8 @@ UPostProcessComponent::UPostProcessComponent(const FObjectInitializer& ObjectIni
 	BlendWeight = 1.0f;
 	Priority = 0;
 	bUnbound = 1;
+	bOnlyOwnerSee = 0;
+	bOwnerNoSee = 0;
 }
 
 void UPostProcessComponent::OnRegister()
@@ -165,6 +170,53 @@ static FClosestPhysicsObjectResult FindApproximateDistanceTo(TArray<Chaos::FPhys
 		}
 	});
 	return AggregateResult;
+}
+
+bool UPostProcessComponent::IsRelevantForView(const FSceneView* View) const
+{
+	if (!bOnlyOwnerSee && !bOwnerNoSee)
+	{
+		return true;
+	}
+
+	// Only applies to game views as other types (editor / scene capture / reflection / etc, don't have a meaningful owner)
+	if (!View || !View->Family || !View->bIsGameView)
+	{
+		return true;
+	}
+
+	if (!View->ViewActor.IsSet())
+	{
+		return !bOnlyOwnerSee;
+	}
+
+	const uint32 ViewOwnerId = View->ViewActor.ActorUniqueId;
+	bool bIsOwnedByView = false;
+	const AActor* OwnerActor = GetOwner();
+	while (OwnerActor)
+	{
+		if (OwnerActor->GetUniqueID() == ViewOwnerId)
+		{
+			bIsOwnedByView = true;
+			break;
+		}
+		const AActor* NetOwner = OwnerActor->GetNetOwner();
+		if (NetOwner == OwnerActor)
+		{
+			break;
+		}
+		OwnerActor = NetOwner;
+	}
+
+	if (bOnlyOwnerSee && !bIsOwnedByView)
+	{
+		return false;
+	}
+	if (bOwnerNoSee && bIsOwnedByView)
+	{
+		return false;
+	}
+	return true;
 }
 
 bool UPostProcessComponent::EncompassesPoint(FVector Point, float SphereRadius/*=0.f*/, float* OutDistanceToPoint)

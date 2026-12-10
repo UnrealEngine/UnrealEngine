@@ -15,7 +15,7 @@
             <TextBlock Classes="SectionHeader" Text="Project File Structure"/>
 
             <TextBlock Classes="DocBody"
-                       Text="Below is the .csproj from this example application. The key points are WinExe output type (no console window), the Avalonia and FluentAvaloniaUI package references, and compiled bindings enabled."/>
+                       Text="Below is the .csproj from this example application. The key points are WinExe output type (no console window), Avalonia 12 package references, and compiled bindings enabled."/>
 
             <Border Classes="CodeBlock">
                 <SelectableTextBlock Text="{x:Static local:CodeSamples.CsprojStructure}"/>

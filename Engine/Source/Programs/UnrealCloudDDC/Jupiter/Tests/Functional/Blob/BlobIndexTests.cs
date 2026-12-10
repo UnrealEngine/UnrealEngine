@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 using System;
 using System.Collections.Generic;
@@ -343,6 +344,32 @@ namespace Jupiter.FunctionalTests.Storage
 		protected override async Task Teardown(IServiceProvider provider)
 		{
 			await Task.CompletedTask;
+		}
+	}
+
+	[TestClass]
+	[DoNotParallelize]
+	public class GalileoBlobIndexTests : BlobIndexTests
+	{
+		public GalileoBlobIndexTests() : base("galileo")
+		{
+		}
+
+		protected override IEnumerable<KeyValuePair<string, string?>> GetSettings()
+		{
+			return new[] { new KeyValuePair<string, string?>("UnrealCloudDDC:BlobIndexImplementation", UnrealCloudDDCSettings.BlobIndexImplementations.Galileo.ToString()) };
+		}
+
+		protected override Task Seed(IServiceProvider provider)
+		{
+			IBlobIndex blobIndex = provider.GetService<IBlobIndex>()!;
+			Assert.IsTrue(blobIndex.GetType() == typeof(GalileoBlobIndex));
+			return Task.CompletedTask;
+		}
+
+		protected override Task Teardown(IServiceProvider provider)
+		{
+			return Task.CompletedTask;
 		}
 	}
 }

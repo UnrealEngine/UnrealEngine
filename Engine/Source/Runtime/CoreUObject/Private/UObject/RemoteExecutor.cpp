@@ -1,8 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "UObject/RemoteExecutor.h"
 #include "AutoRTFM.h"
 #include "UObject/RemoteObject.h"
+#include "UObject/RemoteObjectPrivate.h"
 
 DEFINE_LOG_CATEGORY(LogRemoteExec);
 
@@ -213,7 +215,12 @@ public:
 	{
 		// pack the local server id into the top bits
 		uint32 UniqueIdMask = (1u << (32 - REMOTE_OBJECT_SERVER_ID_BIT_SIZE)) - 1;
-		
+
+		// Work priority ordering assumes this id is unique per server. If the counter passes the mask it wraps
+		// and two live work items can share a priority, which breaks the strict ordering the transfer queue
+		// relies on to guarantee one request always wins arbitration and the system drains.
+		ensureMsgf(NextUniqueId <= UniqueIdMask, TEXT("RemoteExecutor work id wrapped (%u > %u); work priority is no longer unique"), NextUniqueId, UniqueIdMask);
+
 		uint32 UniqueId = (NextUniqueId++) & UniqueIdMask;
 		UniqueId |= LocalServerId.GetIdNumber() << (32 - REMOTE_OBJECT_SERVER_ID_BIT_SIZE);
 		return UniqueId;
@@ -423,6 +430,56 @@ public:
 	}
 
 private:
+	/** If we've executed a transaction enough times, consider it a livelock and add some diagnostics to it */
+	void ConditionalSetupLiveLockDetection(FName TransactionName, uint32 ExecutionAttempts)
+	{
+#if !UE_BUILD_SHIPPING && !NO_LOGGING
+		constexpr uint32 MaxExecutionAttemptsBeforeLivelockWarning = 500;
+		bool bEnableVeryVerboseLogs = (ExecutionAttempts == MaxExecutionAttemptsBeforeLivelockWarning);
+		if (bEnableVeryVerboseLogs)
+		{
+			UE_LOGF(LogRemoteExec, Warning, "Transaction '%ls' Retrying (%u Times). VeryVerbose Enabled.", *TransactionName.ToString(), ExecutionAttempts);
+
+			// Which logs should we enable?
+			static const TArray<FLogCategoryBase*> LogsToFullyEnableForOneFrame{ &LogRemoteExec, &LogRemoteObject };
+
+			// Save off the LogVerbosity so we can restore
+			TArray<ELogVerbosity::Type> LogsPreviousVerbosity;
+			LogsPreviousVerbosity.SetNumZeroed(LogsToFullyEnableForOneFrame.Num());
+
+			// Set the verbosity for those logs to VeryVerbose
+			for (int Idx = 0 ; Idx < LogsToFullyEnableForOneFrame.Num() ; ++Idx)
+			{
+				LogsPreviousVerbosity[Idx] = LogsToFullyEnableForOneFrame[Idx]->GetVerbosity();
+				LogsToFullyEnableForOneFrame[Idx]->SetVerbosity(ELogVerbosity::VeryVerbose);
+			}
+
+			// Restore the log verbosity when the transaction completes (aborts or commits)
+			AutoRTFM::OnComplete([LogsPreviousVerbosity]
+			{
+				 for (int Idx = 0; Idx < LogsToFullyEnableForOneFrame.Num(); ++Idx)
+				 {
+					 LogsToFullyEnableForOneFrame[Idx]->SetVerbosity(LogsPreviousVerbosity[Idx]);
+				 }
+			});
+		}
+
+		// We can issue the abort warning w/ callstack multiple times (in case it changes).
+		bool bIssueLiveLockWarningOnAbort = (ExecutionAttempts >= MaxExecutionAttemptsBeforeLivelockWarning) &&
+			((ExecutionAttempts % MaxExecutionAttemptsBeforeLivelockWarning) == 0);
+
+		if (bIssueLiveLockWarningOnAbort)
+		{
+			UE_AUTORTFM_ONABORT(ExecutionAttempts, TransactionName)
+			{
+				UE_LOGF(LogRemoteExec, Display, "vvv Transaction %ls Aborted %u Times. Dumping Callstack. vvv", *TransactionName.ToString(), ExecutionAttempts);
+				FDebug::DumpStackTraceToLog(ELogVerbosity::Display);
+				UE_LOGF(LogRemoteExec, Display, "^^^ Transaction %ls Aborted %u Times. Callstack. ^^^\n   Look at attempt %u for VeryVerbose logs.",
+						*TransactionName.ToString(), ExecutionAttempts, MaxExecutionAttemptsBeforeLivelockWarning);
+			};
+		}
+#endif
+	}
 
 	void ExecutePendingWork(TArray<FRemoteExecutorWork>& WorksToExecute, double& LastStallPrintTime)
 	{
@@ -549,21 +606,18 @@ private:
 								ExecutingWork->ExecutionAttempts++;
 							};
 
-							// You can set a breakpoint inside the abort handler below to see what caused the abort,
-							// or you can rely on the log output which only catches livelocks
-							const uint32 ExecutionAttempts = ExecutingWork->ExecutionAttempts;
-							UE_AUTORTFM_ONABORT(ExecutionAttempts, this)
-							{
-								constexpr uint32 MaxExecutionAttemptsBeforeLivelockWarning = 500;
-								if ((ExecutionAttempts >= MaxExecutionAttemptsBeforeLivelockWarning) && (ExecutionAttempts % MaxExecutionAttemptsBeforeLivelockWarning) == 0)
-								{
-									UE_LOGF(LogRemoteExec, Display, "vvv Transaction Aborted %u Times. Dumping Callstack. vvv", ExecutionAttempts);
-									FDebug::DumpStackTraceToLog(ELogVerbosity::Display);
-									UE_LOGF(LogRemoteExec, Display, "^^^ Transaction Aborted %u Times ^^^", ExecutionAttempts);
-								}
-							};
+							// We are setting up livelock handling to allow us to catch issues live.
+							ConditionalSetupLiveLockDetection(ExecutingWork->Name, ExecutingWork->ExecutionAttempts);
 
 							ExecutingWork->Work();
+
+							// Transactional work ran to completion - give each subsystem a chance to abort
+							// before we commit.
+							for (int32 SubsystemIndex = 0; SubsystemIndex < Subsystems.Num(); SubsystemIndex++)
+							{
+								FRemoteSubsystemBase* Subsystem = Subsystems[SubsystemIndex];
+								Subsystem->TickRequestPreCommit();
+							}
 
 							// Did we do something that should late-abort this transaction?
 							if (ExecutingWork->NumAbortsRequested > 0)
@@ -862,11 +916,13 @@ FRemoteExecutor* GRemoteExecutor = nullptr;
 void ExecuteTransactionalInternal(FName WorkName, FRemoteWorkPriority InWorkPriority, const TFunctionRef<void(void)>& InWork)
 {
 #if UE_WITH_REMOTE_OBJECT_HANDLE
-	check(!AutoRTFM::IsClosed());
-
-	if (GRemoteExecutor)
+	if (AutoRTFM::IsClosed())
 	{
-		GRemoteExecutor->EnqueueWork(WorkName, InWorkPriority, true, INDEX_NONE, [&InWork]() { InWork(); });
+		InWork();
+	}
+	else if (GRemoteExecutor)
+	{
+		GRemoteExecutor->EnqueueWork(WorkName, InWorkPriority, true, INDEX_NONE, [&InWork] AUTORTFM_ENABLE () { InWork(); });
 		UE::RemoteExecutor::ExecutePendingWork();
 	}
 	else
@@ -1283,6 +1339,11 @@ void EnqueueWorkWithExplicitPriority(FName WorkName, FRemoteWorkPriority WorkPri
 #if UE_WITH_REMOTE_OBJECT_HANDLE && UE_AUTORTFM
 	if (GRemoteExecutor)
 	{
+		if (!WorkPriority.IsValid())
+		{
+			WorkPriority = FRemoteWorkPriority::CreateRootWorkPriority(GRemoteExecutor->GetLocalServerId());
+		}
+		
 		GRemoteExecutor->EnqueueWork(WorkName, WorkPriority, bIsTransactional, INDEX_NONE, MoveTemp(InWork));
 	}
 	else

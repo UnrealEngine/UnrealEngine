@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -101,6 +102,9 @@ struct FRigidBodyState
 	UPROPERTY()
 	uint8 Flags;
 
+	/** Monotonic 3-bit teleport sequence bumped by the server on explicit teleport. */
+	uint8 TeleportSeq = 0;
+
 	FRigidBodyState()
 		: Position(ForceInit)
 		, Quaternion(ForceInit)
@@ -151,6 +155,10 @@ struct FRepMovement
 	UPROPERTY(Transient)
 	uint8 bRepAcceleration : 1;
 
+	/** Monotonic 3-bit teleport sequence bumped by the server on explicit teleport. */
+	UPROPERTY(Transient)
+	uint8 TeleportSeq = 0;
+
 	/** Server physics step */
 	UPROPERTY(Transient)
 	int32 ServerFrame;
@@ -186,6 +194,7 @@ struct FRepMovement
 		bSimulatedPhysicSleep = (RBState.Flags & ERigidBodyFlags::Sleeping) != 0;
 		bRepPhysics = true;
 		ServerFrame = InServerFrame;
+		TeleportSeq = RBState.TeleportSeq;
 	}
 
 	void FillFrom(const FRigidBodyState& RBState, const UObject* const Object = nullptr, int32 InServerFrame = 0)
@@ -199,6 +208,7 @@ struct FRepMovement
 		bSimulatedPhysicSleep = (RBState.Flags & ERigidBodyFlags::Sleeping) != 0;
 		bRepPhysics = true;
 		ServerFrame = InServerFrame;
+		TeleportSeq = RBState.TeleportSeq;
 	}
 
 	void CopyTo(FRigidBodyState& RBState, const AActor* const Actor = nullptr) const
@@ -207,10 +217,11 @@ struct FRepMovement
 		RBState.Quaternion = Rotation.Quaternion();
 		RBState.LinVel = LinearVelocity;
 		RBState.AngVel = AngularVelocity;
-		RBState.Flags = 
+		RBState.Flags =
 			(decltype(FRigidBodyState::Flags))(bSimulatedPhysicSleep ? ERigidBodyFlags::Sleeping : ERigidBodyFlags::None)
 			| ERigidBodyFlags::NeedsUpdate
 			| (decltype(FRigidBodyState::Flags))(bRepPhysics ? ERigidBodyFlags::RepPhysics : ERigidBodyFlags::None);
+		RBState.TeleportSeq = TeleportSeq;
 	}
 
 	void CopyTo(FRigidBodyState& RBState, const UObject* const Object = nullptr) const
@@ -223,6 +234,7 @@ struct FRepMovement
 			(decltype(FRigidBodyState::Flags))(bSimulatedPhysicSleep ? ERigidBodyFlags::Sleeping : ERigidBodyFlags::None)
 			| ERigidBodyFlags::NeedsUpdate
 			| (decltype(FRigidBodyState::Flags))(bRepPhysics ? ERigidBodyFlags::RepPhysics : ERigidBodyFlags::None);
+		RBState.TeleportSeq = TeleportSeq;
 	}
 
 	bool operator==(const FRepMovement& Other) const
@@ -268,6 +280,11 @@ struct FRepMovement
 		}
 
 		if ( bRepAcceleration != Other.bRepAcceleration )
+		{
+			return false;
+		}
+
+		if ( TeleportSeq != Other.TeleportSeq )
 		{
 			return false;
 		}

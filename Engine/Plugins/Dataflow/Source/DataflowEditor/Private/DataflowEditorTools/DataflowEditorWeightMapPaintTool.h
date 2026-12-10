@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -353,6 +354,7 @@ protected:
 
 	UE_API virtual void OnBeginStroke(const FRay& WorldRay) override;
 	UE_API virtual void OnEndStroke() override;
+	UE_API virtual void OnCancelStroke() override;
 
 	UE_API virtual TUniquePtr<FMeshSculptBrushOp>& GetActiveBrushOp();
 

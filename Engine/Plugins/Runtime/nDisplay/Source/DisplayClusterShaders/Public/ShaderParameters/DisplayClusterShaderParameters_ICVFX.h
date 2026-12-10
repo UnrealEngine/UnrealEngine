@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -370,6 +371,49 @@ public:
 		for (FCameraSettings& CameraIt : Cameras)
 		{
 			CameraIt.IterateViewportResourcesByPredicate(Pred);
+		}
+	}
+
+	/**
+	 * Remove all references to viewports matching the predicate, as if these viewports did not exist.
+	 * Cameras are removed, chromakey layers are disabled, lightcard resources are reset.
+	 *
+	 * @param Pred - predicate functor that receives the viewport name and returns true if references to it should be removed.
+	 */
+	template <typename Predicate>
+	void RemoveViewportReferencesByPredicate(Predicate Pred)
+	{
+		auto ResetIfMatched = [&Pred](FDisplayClusterShaderParametersICVFX_ViewportResource& InOutResource)
+		{
+			if (InOutResource.IsDefined() && ::Invoke(Pred, InOutResource.ViewportId))
+			{
+				InOutResource.Reset();
+			}
+		};
+
+		ResetIfMatched(LightCardUnder);
+		ResetIfMatched(LightCardOver);
+		ResetIfMatched(UVLightCardUnder);
+		ResetIfMatched(UVLightCardOver);
+
+		// RemoveAll() keeps the order of the remaining cameras.
+		Cameras.RemoveAll([&Pred](const FCameraSettings& CameraIt)
+			{
+				return CameraIt.Resource.IsDefined() && ::Invoke(Pred, CameraIt.Resource.ViewportId);
+			});
+
+		for (FCameraSettings& CameraIt : Cameras)
+		{
+			if (CameraIt.Chromakey.IsDefined() && ::Invoke(Pred, CameraIt.Chromakey.ViewportId))
+			{
+				CameraIt.Chromakey.Reset();
+
+				// Chromakey layers require the CK viewport.
+				if (CameraIt.ChromakeySource == EDisplayClusterShaderParametersICVFX_ChromakeySource::ChromakeyLayers)
+				{
+					CameraIt.ChromakeySource = EDisplayClusterShaderParametersICVFX_ChromakeySource::Disabled;
+				}
+			}
 		}
 	}
 

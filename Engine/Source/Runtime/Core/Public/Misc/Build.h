@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -454,11 +455,6 @@
 // Adjust a few things with the slack policy and MallocBinned2 to minimize memory usage (at some performance cost)
 #ifndef AGGRESSIVE_MEMORY_SAVING
 	#define AGGRESSIVE_MEMORY_SAVING 0
-#endif
-
-// Controls if UObjects are initialized as soon as they are available or only after the module is "loaded". This only applies to monolithic builds; if there are DLLs, this is how it works anyway and this should not be turned on
-#ifndef USE_PER_MODULE_UOBJECT_BOOTSTRAP
-	#define USE_PER_MODULE_UOBJECT_BOOTSTRAP 0
 #endif
 
 #ifndef USE_HITCH_DETECTION

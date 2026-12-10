@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -80,6 +81,12 @@ static constexpr EReturnFromOpenMode ReturnFromOpenModeFor<T> = EReturnFromOpenM
 // Evaluates to EReturnFromOpenMode::CopyConstructInClosed.
 template <typename T>
 static constexpr EReturnFromOpenMode ReturnFromOpenModeFor<T*> = EReturnFromOpenMode::CopyConstructInClosed;
+
+// Specialization of ReturnFromOpenModeFor for enum types.
+// Evaluates to EReturnFromOpenMode::CopyConstructInClosed.
+template <typename T>
+requires(std::is_enum_v<T>)
+static constexpr EReturnFromOpenMode ReturnFromOpenModeFor<T> = EReturnFromOpenMode::CopyConstructInClosed;
 
 #endif  // UE_AUTORTFM
 

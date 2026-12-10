@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -13,7 +14,7 @@
 
 /** Attribute type supporting the legacy TVariant<float> atttributes */
 USTRUCT(BlueprintType)
-struct FFloatAnimationAttribute 
+struct FFloatAnimationAttribute
 {
 	GENERATED_BODY()
 
@@ -43,6 +44,7 @@ struct FFloatAnimationAttribute
 		Value += (Attribute.Value * Alpha);
 	}
 };
+template<> struct TIsPODType<FFloatAnimationAttribute> { enum { Value = true }; };
 
 /** Attribute type supporting the legacy TVariant<int32> atttributes */
 USTRUCT(BlueprintType)
@@ -76,6 +78,7 @@ struct FIntegerAnimationAttribute
 		Value += FMath::TruncToInt32(Attribute.Value * Alpha);
 	}
 };
+template<> struct TIsPODType<FIntegerAnimationAttribute> { enum { Value = true }; };
 
 /** Attribute type supporting the legacy TVariant<FString> attributes */
 USTRUCT(BlueprintType)
@@ -150,7 +153,7 @@ struct FTransformAnimationAttribute
 		Value.BlendWith(Attribute.Value, Alpha);
 	}
 };
-
+template<> struct TIsPODType<FTransformAnimationAttribute> { enum { Value = true }; };
 
 USTRUCT(BlueprintType)
 struct FVectorAnimationAttribute
@@ -191,6 +194,7 @@ struct FVectorAnimationAttribute
 		Value = FMath::Lerp<FVector>(Value, Attribute.Value, Alpha);
 	}
 };
+template<> struct TIsPODType<FVectorAnimationAttribute> { enum { Value = true }; };
 
 USTRUCT(BlueprintType)
 struct FQuaternionAnimationAttribute
@@ -252,36 +256,42 @@ struct FQuaternionAnimationAttribute
 		Value = FQuat::FastLerp(Value, Attribute.Value, Alpha).GetNormalized();
 	}
 };
+template<> struct TIsPODType<FQuaternionAnimationAttribute> { enum { Value = true }; };
 
 USTRUCT()
 struct FNonBlendableQuaternionAnimationAttribute : public FQuaternionAnimationAttribute
 {
 	GENERATED_BODY()
 };
+template<> struct TIsPODType<FNonBlendableQuaternionAnimationAttribute> { enum { Value = true }; };
 
 USTRUCT()
 struct FNonBlendableVectorAnimationAttribute : public FVectorAnimationAttribute
 {
 	GENERATED_BODY()
 };
+template<> struct TIsPODType<FNonBlendableVectorAnimationAttribute> { enum { Value = true }; };
 
 USTRUCT()
 struct FNonBlendableTransformAnimationAttribute : public FTransformAnimationAttribute
 {
 	GENERATED_BODY()
 };
+template<> struct TIsPODType<FNonBlendableTransformAnimationAttribute> { enum { Value = true }; };
 
 USTRUCT()
 struct FNonBlendableFloatAnimationAttribute : public FFloatAnimationAttribute
 {
 	GENERATED_BODY()
 };
+template<> struct TIsPODType<FNonBlendableFloatAnimationAttribute> { enum { Value = true }; };
 
 USTRUCT()
 struct FNonBlendableIntegerAnimationAttribute : public FIntegerAnimationAttribute
 {
 	GENERATED_BODY()
 };
+template<> struct TIsPODType<FNonBlendableIntegerAnimationAttribute> { enum { Value = true }; };
 
 namespace UE
 {
@@ -378,7 +388,7 @@ namespace UE
 #if WITH_EDITOR
 		/** Helper functionality allowing the user to add an attribute with a typed value array */
 		template<typename AttributeType, typename ValueType>
-		bool AddTypedCustomAttribute(const FName& AttributeName, const FName& BoneName, UAnimSequenceBase* AnimSequenceBase, TArrayView<const float> Keys, TArrayView<const ValueType> Values, bool bShouldTransact = true)
+		bool AddTypedCustomAttribute(const FName& AttributeName, const FName& BoneName, UAnimSequenceBase* AnimSequenceBase, TConstArrayView<float> Keys, TConstArrayView<ValueType> Values, bool bShouldTransact = true)
 		{
 			const FAnimationAttributeIdentifier Identifier = UAnimationAttributeIdentifierExtensions::CreateAttributeIdentifier(AnimSequenceBase, AttributeName, BoneName, AttributeType::StaticStruct());
 

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -30,6 +31,8 @@ class UMovieRenderGraphEditorSettings : public UDeveloperSettings
 public:
 	UE_API UMovieRenderGraphEditorSettings();
 
+	UE_API virtual void PostInitProperties() override;
+
 	UE_API virtual FName GetCategoryName() const override;
 
 #if WITH_EDITOR
@@ -54,6 +57,35 @@ public:
 	/** Whether the Burn In Class property is shown in Basic Config mode. */
 	UPROPERTY(Config)
 	bool bShowBurnInForBasicConfig = false;
+
+	/** Output types visible as toggle buttons in Quick Render Basic Config mode. */
+	UPROPERTY(Config)
+	TArray<FSoftClassPath> VisibleQuickRenderBasicConfigOutputTypes;
+
+	/** Whether the Burn In Class property is shown in Quick Render Basic Config mode. */
+	UPROPERTY(Config)
+	bool bShowBurnInForQuickRenderBasicConfig = false;
+
+	/** Whether the Author property is shown in Quick Render settings. */
+	UPROPERTY(Config)
+	bool bShowQuickRenderAuthor = false;
+
+	/** Whether the Comment property is shown in Quick Render settings. */
+	UPROPERTY(Config)
+	bool bShowQuickRenderComment = false;
+
+	/** Whether the Output category is shown for Quick Render Basic configuration. */
+	UPROPERTY(Config)
+	bool bShowQuickRenderBasicConfigOutput = true;
+
+	/** Whether the Rendering category is shown for Quick Render Basic configuration. */
+	UPROPERTY(Config)
+	bool bShowQuickRenderBasicConfigRendering = false;
+
+private:
+	/** Tracks whether PSD support has been added to editor preferences saved before the format was introduced. */
+	UPROPERTY(Config)
+	bool bHasMigratedPSDOutputTypePriority = false;
 };
 
 #undef UE_API

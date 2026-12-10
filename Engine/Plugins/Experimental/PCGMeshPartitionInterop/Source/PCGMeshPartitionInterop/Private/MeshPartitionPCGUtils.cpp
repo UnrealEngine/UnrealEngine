@@ -1,17 +1,20 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "MeshPartitionPCGUtils.h"
 
 #include "Helpers/PCGHelpers.h"
 #include "Metadata/Accessors/PCGAttributeAccessorHelpers.h"
-#include "PCGComponent.h"
 #include "PCGContext.h"
 #include "PCGElement.h" // FPCGGetDependenciesCrcParams
+#include "PCGManagedResourceContainer.h"
 #include "PCGSettings.h"
+#include "Templates/Casts.h"
 
 #if WITH_EDITOR
 #include "Data/PCGBasePointData.h"
 #include "EngineUtils.h" // TActorIterator
+#include "GameFramework/Actor.h"
 #include "MeshPartition.h"
 #include "MeshPartitionEditorComponent.h"
 #include "MeshPartitionModifierComponent.h"
@@ -153,9 +156,15 @@ MeshPartition::UModifierComponent* Utils::GetPCGManagedMegaMeshModifier(TSubclas
 	}
 
 	AActor* PCGActor = InParams.PCGContext->GetTypedExecutionTarget<AActor>();
-	UPCGComponent* PCGComponent = Cast<UPCGComponent>(InParams.PCGContext->ExecutionSource.Get());
+	IPCGGraphExecutionSource* ExecutionSource = InParams.PCGContext->ExecutionSource.Get();
 	const UPCGSettings* Settings = InParams.PCGContext->GetInputSettings<UPCGSettings>();
-	if (!ensure(PCGActor && PCGComponent && Settings))
+	if (!ensure(PCGActor && ExecutionSource && Settings))
+	{
+		return nullptr;
+	}
+
+	FPCGManagedResourceContainerHelper ContainerHelper(ExecutionSource);
+	if (!ContainerHelper.IsValid())
 	{
 		return nullptr;
 	}
@@ -182,7 +191,7 @@ MeshPartition::UModifierComponent* Utils::GetPCGManagedMegaMeshModifier(TSubclas
 	if (ModifierClass->ImplementsInterface(UCodeReusableModifier::StaticClass()))
 	{
 		// See if we already have a component created for this node. 
-		PCGComponent->ForEachManagedResource([&ResourceToUse, &ModifierComponent, ModifierClass, PCGActor, SettingsCrc](UPCGManagedResource* InResource)
+		ContainerHelper.ForEachManagedResource([&ResourceToUse, &ModifierComponent, ModifierClass, PCGActor, SettingsCrc](UPCGManagedResource* InResource)
 		{
 			// Early out if already found a match
 			if (ResourceToUse)
@@ -238,20 +247,21 @@ MeshPartition::UModifierComponent* Utils::GetPCGManagedMegaMeshModifier(TSubclas
 	else // If we don't yet have a component created
 	{
 		// The object creation here is mostly based on PCGMegaMeshPatchInstanceSpawner.cpp
-		PCGActor->Modify(!PCGComponent->IsInPreviewMode());
-		const EObjectFlags ObjectFlags = (PCGComponent->IsInPreviewMode() ? RF_Transient : RF_NoFlags);
+		PCGActor->Modify(!ExecutionSource->GetExecutionState().IsInPreviewMode());
+		const EObjectFlags ObjectFlags = (ExecutionSource->GetExecutionState().IsInPreviewMode() ? RF_Transient : RF_NoFlags);
 		ModifierComponent = NewObject<MeshPartition::UModifierComponent>(PCGActor,
 			ModifierClass, MakeUniqueObjectName(PCGActor, ModifierClass));
 		ModifierComponent->RegisterComponent();
 		PCGActor->AddInstanceComponent(ModifierComponent);
-		ModifierComponent->ComponentTags.Add(PCGComponent->GetFName());
+		UObject* ExecutionSourceObject = CastChecked<UObject>(ExecutionSource);
+		ModifierComponent->ComponentTags.Add(ExecutionSourceObject->GetFName());
 		ModifierComponent->ComponentTags.Add(PCGHelpers::DefaultPCGTag);
 		ModifierComponent->AttachToComponent(PCGActor->GetRootComponent(), FAttachmentTransformRules(EAttachmentRule::KeepRelative, EAttachmentRule::KeepWorld, EAttachmentRule::KeepWorld, false));
 
 		// Set up a resource to hold it
-		ResourceToUse = NewObject<MeshPartition::UPCGManagedModifierResource>(PCGComponent);
+		ResourceToUse = NewObject<MeshPartition::UPCGManagedModifierResource>(ExecutionSourceObject);
 		ResourceToUse->Initialize(ModifierComponent, Settings->GetSettingsCrc());
-		PCGComponent->AddToManagedResources(ResourceToUse);
+		ContainerHelper.AddManagedResource(ResourceToUse);
 	}
 
 	if (!ensure(ModifierComponent && ResourceToUse))

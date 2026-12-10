@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 	PostProcessMobile.usf: Combined {bloom, sunshafts, depth of field}
@@ -151,13 +152,13 @@ half4 SampleBloomDown(float2 SceneUV, float ArrayIndex)
 	return SampleMultiViewTexture(BloomDownSourceTexture, BloomDownSourceSampler, SceneUV.xy, ArrayIndex);
 }
 
-half4 SampleBloomUpA(float2 SceneUV, float ArrayIndex)
+// Sampling BloomUpA/B requires float return type to avoid precision issues leading to artifacts
+// e.g. blue tint all over the view when looking partially at the sky.
+float4 SampleBloomUpA(float2 SceneUV, float ArrayIndex)
 {
 	return SampleMultiViewTexture(BloomUpSourceATexture, BloomUpSourceASampler, SceneUV.xy, ArrayIndex);
 }
 
-// Sampling BloomUpB requires float return type to avoid precision issues leading to artifacts
-// e.g. blue tint all over the view when looking partially at the sky.
 float4 SampleBloomUpB(float2 SceneUV, float ArrayIndex)
 {
 	return SampleMultiViewTexture(BloomUpSourceBTexture, BloomUpSourceBSampler, SceneUV.xy, ArrayIndex);
@@ -614,23 +615,23 @@ void BloomUpPS_Mobile(
 	const float2 OffsetB5 = Circle(Start, 7.0, 5.0) * ScaleB * TextureBSizeAndInvSize.zw;
 	const float2 OffsetB6 = Circle(Start, 7.0, 6.0) * ScaleB * TextureBSizeAndInvSize.zw;
 
-	const half3 A0 = SampleBloomUpA(clamp(BaseUV_A + OffsetA0, UVMinA, UVMaxA), EyeIndex).rgb;
-	const half3 A1 = SampleBloomUpA(clamp(BaseUV_A + OffsetA1, UVMinA, UVMaxA), EyeIndex).rgb;
-	const half3 A2 = SampleBloomUpA(clamp(BaseUV_A + OffsetA2, UVMinA, UVMaxA), EyeIndex).rgb;
-	const half3 A3 = SampleBloomUpA(clamp(BaseUV_A + OffsetA3, UVMinA, UVMaxA), EyeIndex).rgb;
-	const half3 A4 = SampleBloomUpA(clamp(BaseUV_A + OffsetA4, UVMinA, UVMaxA), EyeIndex).rgb;
-	const half3 A5 = SampleBloomUpA(clamp(BaseUV_A + OffsetA5, UVMinA, UVMaxA), EyeIndex).rgb;
-	const half3 A6 = SampleBloomUpA(clamp(BaseUV_A + OffsetA6, UVMinA, UVMaxA), EyeIndex).rgb;
-	const half3 A7 = SampleBloomUpA(clamp(BaseUV_A,            UVMinA, UVMaxA), EyeIndex).rgb;
+	const float3 A0 = SampleBloomUpA(clamp(BaseUV_A + OffsetA0, UVMinA, UVMaxA), EyeIndex).rgb;
+	const float3 A1 = SampleBloomUpA(clamp(BaseUV_A + OffsetA1, UVMinA, UVMaxA), EyeIndex).rgb;
+	const float3 A2 = SampleBloomUpA(clamp(BaseUV_A + OffsetA2, UVMinA, UVMaxA), EyeIndex).rgb;
+	const float3 A3 = SampleBloomUpA(clamp(BaseUV_A + OffsetA3, UVMinA, UVMaxA), EyeIndex).rgb;
+	const float3 A4 = SampleBloomUpA(clamp(BaseUV_A + OffsetA4, UVMinA, UVMaxA), EyeIndex).rgb;
+	const float3 A5 = SampleBloomUpA(clamp(BaseUV_A + OffsetA5, UVMinA, UVMaxA), EyeIndex).rgb;
+	const float3 A6 = SampleBloomUpA(clamp(BaseUV_A + OffsetA6, UVMinA, UVMaxA), EyeIndex).rgb;
+	const float3 A7 = SampleBloomUpA(clamp(BaseUV_A,            UVMinA, UVMaxA), EyeIndex).rgb;
 
-	const half3 B0 = SampleBloomUpB(clamp(BaseUV_B,            UVMinB, UVMaxB), EyeIndex).rgb;
-	const half3 B1 = SampleBloomUpB(clamp(BaseUV_B + OffsetB0, UVMinB, UVMaxB), EyeIndex).rgb;
-	const half3 B2 = SampleBloomUpB(clamp(BaseUV_B + OffsetB1, UVMinB, UVMaxB), EyeIndex).rgb;
-	const half3 B3 = SampleBloomUpB(clamp(BaseUV_B + OffsetB2, UVMinB, UVMaxB), EyeIndex).rgb;
-	const half3 B4 = SampleBloomUpB(clamp(BaseUV_B + OffsetB3, UVMinB, UVMaxB), EyeIndex).rgb;
-	const half3 B5 = SampleBloomUpB(clamp(BaseUV_B + OffsetB4, UVMinB, UVMaxB), EyeIndex).rgb;
-	const half3 B6 = SampleBloomUpB(clamp(BaseUV_B + OffsetB5, UVMinB, UVMaxB), EyeIndex).rgb;
-	const half3 B7 = SampleBloomUpB(clamp(BaseUV_B + OffsetB6, UVMinB, UVMaxB), EyeIndex).rgb;
+	const float3 B0 = SampleBloomUpB(clamp(BaseUV_B,            UVMinB, UVMaxB), EyeIndex).rgb;
+	const float3 B1 = SampleBloomUpB(clamp(BaseUV_B + OffsetB0, UVMinB, UVMaxB), EyeIndex).rgb;
+	const float3 B2 = SampleBloomUpB(clamp(BaseUV_B + OffsetB1, UVMinB, UVMaxB), EyeIndex).rgb;
+	const float3 B3 = SampleBloomUpB(clamp(BaseUV_B + OffsetB2, UVMinB, UVMaxB), EyeIndex).rgb;
+	const float3 B4 = SampleBloomUpB(clamp(BaseUV_B + OffsetB3, UVMinB, UVMaxB), EyeIndex).rgb;
+	const float3 B5 = SampleBloomUpB(clamp(BaseUV_B + OffsetB4, UVMinB, UVMaxB), EyeIndex).rgb;
+	const float3 B6 = SampleBloomUpB(clamp(BaseUV_B + OffsetB5, UVMinB, UVMaxB), EyeIndex).rgb;
+	const float3 B7 = SampleBloomUpB(clamp(BaseUV_B + OffsetB6, UVMinB, UVMaxB), EyeIndex).rgb;
 
 	// A is the same size source.
 	const half3 WA = BloomTintA.rgb;
@@ -1460,23 +1461,19 @@ const static float InvHistogramSizeMinusOne = 1.0f / (float) (HISTOGRAM_SIZE - 1
 // Output histogram buffer (UAV)
 RWBuffer<uint> RWHistogramBuffer;
 
-const static uint QUARTER_HISTOGRAM_SIZE = HISTOGRAM_SIZE / 4;
-
 // Each thread group processes LoopX * LoopY texels of the input.
 const static uint2 TileSize = uint2(LOOP_SIZEX, LOOP_SIZEY) * 2; // Multiply 2 because we use bilinear sampler
 
 const static uint ThreadGroupSize = THREADGROUP_SIZEX * THREADGROUP_SIZEY;
 
-// THREADGROUP_SIZEX*THREADGROUP_SIZEY histograms of the size HISTOGRAM_SIZE
-groupshared float4 SharedHistogram[(HISTOGRAM_SIZE / 4) * THREADGROUP_SIZEX * THREADGROUP_SIZEY];
+// Bucket weights accumulated in 16.16 fixed point, a group adds at most ThreadGroupSize * LOOP_SIZEX * LOOP_SIZEY weights
+const static float SHARED_HISTOGRAM_PRECISION = 65536.0f;
 
-void WriteToHistogramBuffer(uint HitogramIndex, float NormalizeFactor)
+groupshared uint SharedHistogram[HISTOGRAM_SIZE];
+
+void AccumulateSharedHistogram(uint Bucket, float Weight)
 {
-	uint4 LuminanceInt = SharedHistogram[(HitogramIndex / 4) * ThreadGroupSize] * NormalizeFactor * FLOAT_PRECISION;
-
-	uint LuminanceIntIndex = HitogramIndex % 4;
-
-	InterlockedAdd(RWHistogramBuffer[HitogramIndex], LuminanceInt[LuminanceIntIndex]);
+	InterlockedAdd(SharedHistogram[Bucket], uint(Weight * SHARED_HISTOGRAM_PRECISION + 0.5f));
 }
 
 [numthreads(THREADGROUP_SIZEX, THREADGROUP_SIZEY, 1)]
@@ -1486,12 +1483,12 @@ void Histogram_MainCS(
     uint3 GroupThreadId : SV_GroupThreadID,
 	uint GroupIndex: SV_GroupIndex)
 {
-	// todo: can be cleared more efficiently
-	// clear all THREADGROUP_SIZEX*THREADGROUP_SIZEY histograms
-	UNROLL for (uint i = 0; i < QUARTER_HISTOGRAM_SIZE; ++i)
+	for (uint ClearIndex = GroupIndex; ClearIndex < HISTOGRAM_SIZE; ClearIndex += ThreadGroupSize)
 	{
-		SharedHistogram[i * ThreadGroupSize + GroupIndex] = float4(0.0f, 0.0f, 0.0f, 0.0f);
+		SharedHistogram[ClearIndex] = 0;
 	}
+
+	GroupMemoryBarrierWithGroupSync();
 
 	// Top left input texel for this group.
 	uint2 LeftTop = DispatchThreadId.xy * TileSize;
@@ -1503,7 +1500,6 @@ void Histogram_MainCS(
 	float LogLuminance, ScreenWeight, fBucket, Weight1, Weight0;
 	uint x, y, Bucket0, Bucket1;
 
-	// Accumulate all pixels into THREADGROUP_SIZEX*THREADGROUP_SIZEY histograms
 	LOOP for (y = 0; y < LOOP_SIZEY; ++y)
 	{
 		LOOP for (x = 0; x < LOOP_SIZEX; ++x)
@@ -1543,58 +1539,20 @@ void Histogram_MainCS(
 					Weight0 *= EyeAdaptation_BlackHistogramBucketInfluence;
 				}
 
-				// Accumulate the weight to the nearby history buckets.
-#if IOS // The IOS A8 and lower devices seems don't support using a float4 array as a two dimension array, separate the operations to two steps.
-				float4 Histogram0 = float4(0.0f, 0.0f, 0.0f, 0.0f);
-				float4 Histogram1 = float4(0.0f, 0.0f, 0.0f, 0.0f);
-
-				Histogram0[Bucket0 % 4] = Weight0 * ScreenWeight;
-				Histogram1[Bucket1 % 4] = Weight1 * ScreenWeight;
-
-				SharedHistogram[(Bucket0 / 4) * ThreadGroupSize + GroupIndex] += Histogram0;
-				SharedHistogram[(Bucket1 / 4) * ThreadGroupSize + GroupIndex] += Histogram1;
-#else
-				SharedHistogram[(Bucket0 / 4) * ThreadGroupSize + GroupIndex][Bucket0 % 4] += Weight0 * ScreenWeight;
-				SharedHistogram[(Bucket1 / 4) * ThreadGroupSize + GroupIndex][Bucket1 % 4] += Weight1 * ScreenWeight;
-#endif
+				AccumulateSharedHistogram(Bucket0, Weight0 * ScreenWeight);
+				AccumulateSharedHistogram(Bucket1, Weight1 * ScreenWeight);
 			}
 		}
 	}
 
 	GroupMemoryBarrierWithGroupSync();
 
-// Reduction.
-//
-// float4 SharedHistogram[] is laid out like this:
-//   [       float4         ] [       float4         ] ... [        float4         ] [       float4        ] [      float4         ] ...
-//   [ Histogram 0, bins 0-3] [ Histogram 1, bins 0-3] ... [ Histogram 63, bins 0-3] [Histogram 0, bins 4-7] [Histogram 1, bins 4-7] ...
-//
-// To reduce we use HISTOGRAM_SIZE/4 threads to accumulate, where thread 0 accumulates bins 0-3 from all histograms, thread 1 bins 4-7, etc.
-	if (GroupIndex < QUARTER_HISTOGRAM_SIZE)
+	float NormalizeFactor = SourceSizeAndInvSize.z * SourceSizeAndInvSize.w * 4.0f; // multiply 4 because bilinear filter, so sample only the 1/4 resolustion
+
+	for (uint Bucket = GroupIndex; Bucket < HISTOGRAM_SIZE; Bucket += ThreadGroupSize)
 	{
-		float4 Sum = float4(0.0f, 0.0f, 0.0f, 0.0f);
-		UNROLL for (uint i = 0; i < ThreadGroupSize; ++i)
-		{
-
-			// Accumulate bins from histogram i
-			Sum += SharedHistogram[GroupIndex * ThreadGroupSize + i];
-		}
-		SharedHistogram[GroupIndex * ThreadGroupSize] = Sum;
-	}
-
-	GroupMemoryBarrierWithGroupSync();
-
-
-
-	if (GroupIndex < HISTOGRAM_SIZE)
-	{
-		float NormalizeFactor = SourceSizeAndInvSize.z * SourceSizeAndInvSize.w * 4.0f; // multiply 4 because bilinear filter, so sample only the 1/4 resolustion
-
-		WriteToHistogramBuffer(GroupIndex, NormalizeFactor);
-
-#if LOW_SHARED_COMPUTE_MEMORY // Need to write two texels for each thread on LowSharedComputeMemory devices since there are only 32 threads in each tile.
-		WriteToHistogramBuffer(GroupIndex * 2 + 1, NormalizeFactor);
-#endif
+		float BucketWeight = float(SharedHistogram[Bucket]) * (1.0f / SHARED_HISTOGRAM_PRECISION);
+		InterlockedAdd(RWHistogramBuffer[Bucket], uint(BucketWeight * NormalizeFactor * FLOAT_PRECISION));
 	}
 }
 

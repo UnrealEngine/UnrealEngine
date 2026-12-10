@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 //
 // Base class of a network driver attached to an active or pending level.
@@ -898,6 +899,10 @@ public:
 	*/
 	DECLARE_MULTICAST_DELEGATE_ThreeParams(FOnNetServerMaxTickRateChanged, UNetDriver*, int32, int32);
 	FOnNetServerMaxTickRateChanged OnNetServerMaxTickRateChanged;
+
+	/** Broadcast when a client connection's remote address is set on accept, or changed by a connectionless restart handshake (IP migration). */
+	DECLARE_MULTICAST_DELEGATE_OneParam(FOnConnectionRemoteAddrUpdated, UNetConnection*);
+	FOnConnectionRemoteAddrUpdated OnConnectionRemoteAddrUpdated;
 
 	/** Limit tick rate of replication to allow very high frame rates to still replicate data. A value less or equal to zero means use the engine tick rate. A value greater than zero will clamp the net tick rate to this value.  */
 	UPROPERTY(Config)

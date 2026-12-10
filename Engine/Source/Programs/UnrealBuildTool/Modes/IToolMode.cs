@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 using System;
 using System.Threading.Tasks;
@@ -86,5 +87,10 @@ namespace UnrealBuildTool
 		/// The options for this tool mode.
 		/// </summary>
 		static abstract ToolModeOptions Options { get; }
+
+		/// <summary>
+		/// The base log name for this mode, without a file extension. If <see langword="null"/>, this mode will not log.
+		/// </summary>
+		static virtual string? BaseLogName { get; } = null;
 	}
 }

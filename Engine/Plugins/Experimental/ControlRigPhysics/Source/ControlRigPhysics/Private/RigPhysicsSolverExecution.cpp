@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "RigPhysicsSolverExecution.h"
 
@@ -28,6 +29,10 @@ TAutoConsoleVariable<int> CVarControlRigPhysicsEnableStepSolver(
 	TEXT("ControlRig.Physics.EnableStepSolver"), 1,
 	TEXT("Setting to zero disables stepping the solver"));
 
+DECLARE_CYCLE_STAT(TEXT("ControlRig_StepPhysicsSolver"), STAT_ControlRig_StepPhysicsSolver, STATGROUP_Anim);
+DECLARE_CYCLE_STAT(TEXT("ControlRig_InstantiatePhysics"), STAT_ControlRig_InstantiatePhysics, STATGROUP_Anim);
+
+CSV_DECLARE_CATEGORY_MODULE_EXTERN(ENGINE_API, Animation);
 
 //======================================================================================================================
 FRigUnit_AddPhysicsSolver_Execute()
@@ -76,15 +81,22 @@ FRigVMStructUpgradeInfo FRigUnit_AddPhysicsSolver::GetUpgradeInfo() const
 	// Sub-pin connections from the old monolithic SimulationSpaceSettings pin need to follow into
 	// the new SpaceMotion / TeleportDetection / nested Drag / nested InertialForces sub-pins.
 	Info.AddRemappedPin(TEXT("SimulationSpaceSettings.SpaceMovementAmount"),                    TEXT("SpaceMotion.InertialForces.Amount"));
-	Info.AddRemappedPin(TEXT("SimulationSpaceSettings.VelocityScaleZ"),                         TEXT("SpaceMotion.VerticalMotionScale"));
+	Info.AddRemappedPin(TEXT("SimulationSpaceSettings.VelocityScaleZ"),                         TEXT("SpaceMotion.LinearMotionScale.Z"));
 	Info.AddRemappedPin(TEXT("SimulationSpaceSettings.bClampLinearVelocity"),                   TEXT("SpaceMotion.bClampLinearVelocity"));
-	Info.AddRemappedPin(TEXT("SimulationSpaceSettings.MaxLinearVelocity"),                      TEXT("SpaceMotion.MaxLinearVelocity"));
+	// SimulationSpaceSettings.MaxLinearVelocity (float) cannot map cleanly to SpaceMotion.MaxLinearVelocity
+	// (FVector) - the leaf type changed. Old overrides are dropped; users see the new default.
 	Info.AddRemappedPin(TEXT("SimulationSpaceSettings.bClampAngularVelocity"),                  TEXT("SpaceMotion.bClampAngularVelocity"));
-	Info.AddRemappedPin(TEXT("SimulationSpaceSettings.MaxAngularVelocity"),                     TEXT("SpaceMotion.MaxAngularVelocity"));
+	// SimulationSpaceSettings.MaxAngularVelocity (rad/s) cannot map cleanly to
+	// SpaceMotion.MaxAngularVelocityClamp (deg/s) - the units changed and pin remap cannot apply
+	// the rad->deg conversion. Old overrides are dropped; users see the new default. Assets
+	// loaded through serialization get the correct conversion via
+	// FRigPhysicsSimulationSpaceMotion::PostSerialize.
 	Info.AddRemappedPin(TEXT("SimulationSpaceSettings.bClampLinearAcceleration"),               TEXT("SpaceMotion.bClampLinearAcceleration"));
-	Info.AddRemappedPin(TEXT("SimulationSpaceSettings.MaxLinearAcceleration"),                  TEXT("SpaceMotion.MaxLinearAcceleration"));
+	// SimulationSpaceSettings.MaxLinearAcceleration (float) -> SpaceMotion.MaxLinearAcceleration
+	// (FVector): same type-mismatch problem as MaxLinearVelocity. Old overrides are dropped.
 	Info.AddRemappedPin(TEXT("SimulationSpaceSettings.bClampAngularAcceleration"),              TEXT("SpaceMotion.bClampAngularAcceleration"));
-	Info.AddRemappedPin(TEXT("SimulationSpaceSettings.MaxAngularAcceleration"),                 TEXT("SpaceMotion.MaxAngularAcceleration"));
+	// SimulationSpaceSettings.MaxAngularAcceleration (rad/s/s) -> SpaceMotion.MaxAngularAccelerationClamp
+	// (deg/s/s): same rad->deg unit change as MaxAngularVelocity above. Old overrides are dropped.
 	Info.AddRemappedPin(TEXT("SimulationSpaceSettings.LinearDragMultiplier"),                   TEXT("SpaceMotion.Drag.LinearDragMultiplier"));
 	Info.AddRemappedPin(TEXT("SimulationSpaceSettings.AngularDragMultiplier"),                  TEXT("SpaceMotion.Drag.AngularDragMultiplier"));
 	Info.AddRemappedPin(TEXT("SimulationSpaceSettings.ExternalLinearDrag"),                     TEXT("SpaceMotion.Drag.ExternalLinearDrag"));
@@ -146,6 +158,7 @@ FRigUnit_GetPhysicsSolverExists_Execute()
 //======================================================================================================================
 FRigUnit_InstantiatePhysics_Execute()
 {
+	SCOPE_CYCLE_COUNTER(STAT_ControlRig_InstantiatePhysics);
 	DECLARE_SCOPE_HIERARCHICAL_COUNTER_RIGUNIT();
 	if (!ExecuteContext.Hierarchy)
 	{
@@ -198,8 +211,10 @@ FRigVMStructUpgradeInfo FRigUnit_TrackInputPose::GetUpgradeInfo() const
 //======================================================================================================================
 FRigUnit_StepPhysicsSolver_Execute()
 {
+	SCOPE_CYCLE_COUNTER(STAT_ControlRig_StepPhysicsSolver);
 	DECLARE_SCOPE_HIERARCHICAL_COUNTER_RIGUNIT();
 	SCOPED_NAMED_EVENT(RigPhysicsSolver_StepSimulation, FColor::Yellow);
+	CSV_SCOPED_TIMING_STAT(Animation, ControlRigStepPhysicsSolver);
 
 	if (!ExecuteContext.Hierarchy)
 	{

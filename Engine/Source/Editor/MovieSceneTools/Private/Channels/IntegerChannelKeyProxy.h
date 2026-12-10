@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -36,6 +37,9 @@ private:
 
 	/** Update this class's properties from the underlying key */
 	virtual void UpdateValuesFromRawData() override;
+
+	/** Returns a scalar read/write accessor to this key's value, rounding to the nearest integer on write. */
+	virtual FKeyValueScalarAccessor GetKeyValueAccessor() override;
 
 private:
 

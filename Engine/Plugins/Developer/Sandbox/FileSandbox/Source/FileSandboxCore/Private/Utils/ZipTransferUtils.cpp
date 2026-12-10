@@ -1,8 +1,10 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Utils/ZipTransferUtils.h"
 
 #include "Algo/AllOf.h"
+#include "Algo/AnyOf.h"
 #include "Data/ManifestData.h"
 #include "FileUtilities/ZipArchiveReader.h"
 #include "FileUtilities/ZipArchiveWriter.h"
@@ -186,6 +188,46 @@ static TOptional<FString> GetDirectorySharedByAllFiles(const TArray<FString>& In
 	return bAllFilesInSameDirectory ? SandboxName : TOptional<FString>();
 }
 
+/**
+ * The sandbox name comes from an untrusted archive and is appended to the base sandbox directory to form the import target.
+ * Names like ".." would make the import delete and write into the parent of the base sandbox directory.
+ * @return Whether InSandboxName is a single directory name that stays directly below the base sandbox directory.
+ */
+static bool IsValidSandboxDirectoryName(const FString& InSandboxName)
+{
+	if (InSandboxName.IsEmpty() || InSandboxName == TEXT(".") || InSandboxName == TEXT(".."))
+	{
+		return false;
+	}
+
+	// Windows strips trailing dots and spaces from path components, e.g. ".. " can resolve to "..".
+	const TCHAR LastChar = InSandboxName[InSandboxName.Len() - 1];
+	if (LastChar == TEXT('.') || LastChar == TEXT(' '))
+	{
+		return false;
+	}
+
+	const FString InvalidChars = FPaths::GetInvalidFileSystemChars();
+	const bool bHasInvalidChar = Algo::AnyOf(InSandboxName, [&InvalidChars](TCHAR InChar)
+	{
+		int32 Unused;
+		return InvalidChars.FindChar(InChar, Unused);
+	});
+	return !bHasInvalidChar && FPaths::ValidatePath(InSandboxName);
+}
+
+/** @return Whether InZippedFile, e.g. "SandboxName/Some/Foo.bar", resolves to a file inside the sandbox directory once the sandbox name is removed. */
+static bool IsContainedInSandboxDirectory(const FString& InZippedFile)
+{
+	TOptional<FString> PathInSandbox = RemoveFirstDirectory(InZippedFile);
+	// CollapseRelativeDirectories fails if ".." would go above the start of the path, e.g. "../Outside.txt".
+	return PathInSandbox
+		&& FPaths::CollapseRelativeDirectories(*PathInSandbox)
+		&& !PathInSandbox->IsEmpty()
+		&& !PathInSandbox->StartsWith(TEXT("/"))
+		&& !PathInSandbox->Contains(TEXT(":"));
+}
+
 static bool CanParseRequiredFiles(const FString& InSandboxName, FImportInspectionResult& InOutResult)
 {
 	FZipArchiveReader& FileReader = *InOutResult.Reader;
@@ -230,7 +272,10 @@ TOptional<FImportInspectionResult> InspectFileForImport(const FString& InPathToZ
 	Result.AllFileNames = Result.Reader->GetFileNames();
 	
 	const TOptional<FString> SandboxName = ImportDetail::GetDirectorySharedByAllFiles(Result.AllFileNames);
-	if (!SandboxName || !ImportDetail::CanParseRequiredFiles(*SandboxName, Result))
+	if (!SandboxName
+		|| !ImportDetail::IsValidSandboxDirectoryName(*SandboxName)
+		|| !Algo::AllOf(Result.AllFileNames, &ImportDetail::IsContainedInSandboxDirectory)
+		|| !ImportDetail::CanParseRequiredFiles(*SandboxName, Result))
 	{
 		return Result;
 	}
@@ -375,6 +420,12 @@ static bool ImportFromZip(
 
 bool ImportSandboxFromZip(const FImportInspectionResult& InInspection, const FString& InSandboxTargetRoot)
 {
+	// Callers usually build InSandboxTargetRoot from SandboxName, so reject results that did not come from a successful inspection.
+	if (!ensure(InInspection.IsValid() && ImportDetail::IsValidSandboxDirectoryName(InInspection.SandboxName)))
+	{
+		return false;
+	}
+
 	const FString ManifestFilePath = FPaths::Combine(InInspection.SandboxName, FileSandboxCore::GetManifestFileName());
 	const FString MetadataFilePath = FPaths::Combine(InInspection.SandboxName, FileSandboxCore::GetMetadataFileName());
 	const bool bImported = ImportDetail::ImportFromZip(*InInspection.Reader, InInspection.AllFileNames, InSandboxTargetRoot,

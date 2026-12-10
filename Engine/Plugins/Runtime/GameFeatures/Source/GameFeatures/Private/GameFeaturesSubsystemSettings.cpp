@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "GameFeaturesSubsystemSettings.h"
+#include "Interfaces/IPluginManager.h"
 #include "Interfaces/IProjectManager.h"
 #include "Misc/Paths.h"
 #include "Misc/PathViews.h"
@@ -13,6 +15,18 @@ const FName UGameFeaturesSubsystemSettings::LoadStateServer(TEXT("Server"));
 
 UGameFeaturesSubsystemSettings::UGameFeaturesSubsystemSettings()
 {
+}
+
+bool UGameFeaturesSubsystemSettings::HasEnabledBuiltInGameFeaturePlugin() const
+{
+	for (const TSharedRef<IPlugin>& Plugin : IPluginManager::Get().GetEnabledPlugins())
+	{
+		if (IsValidGameFeaturePlugin(Plugin->GetDescriptorFileName()))
+		{
+			return true;
+		}
+	}
+	return false;
 }
 
 bool UGameFeaturesSubsystemSettings::IsValidGameFeaturePlugin(const FString& PluginDescriptorFilename) const

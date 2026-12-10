@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "CompositeCorePassDilate.h"
 
@@ -45,7 +46,7 @@ namespace UE
 	{
 		namespace Private
 		{
-			void AddDilatePass(FRDGBuilder& GraphBuilder, FRDGTextureRef Input, FRDGTextureRef Output, ERHIFeatureLevel::Type FeatureLevel, const FDilateInputs& PassInputs)
+			void AddDilatePass(FRDGBuilder& GraphBuilder, FRDGTextureRef Input, FRDGTextureRef Output, EShaderPlatform ShaderPlatform, const FDilateInputs& PassInputs)
 			{
 				RDG_EVENT_SCOPE_STAT(GraphBuilder, FCompositeCoreDilate, "CompositeCore.Dilate");
 
@@ -55,7 +56,7 @@ namespace UE
 				checkf(EnumHasAnyFlags(Output->Desc.Flags, TexCreate_UAV),
 					TEXT("AddDilatePass: Output texture '%s' must have TexCreate_UAV set."), Output->Name);
 
-				FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(FeatureLevel);
+				FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(ShaderPlatform);
 				const FIntPoint TextureSize = Input->Desc.Extent;
 
 				// CompositeCore's dilation texture always fills the entire extent with no viewport offset.

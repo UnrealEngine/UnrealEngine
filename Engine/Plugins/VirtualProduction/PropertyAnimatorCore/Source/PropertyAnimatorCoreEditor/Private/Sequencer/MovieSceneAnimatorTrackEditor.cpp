@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "MovieSceneAnimatorTrackEditor.h"
 
@@ -141,7 +142,7 @@ void FMovieSceneAnimatorTrackEditor::ExecuteAddTrack(const TArray<UObject*>& InO
 			}
 
 			UMovieSceneAnimatorSection* NewSection = Cast<UMovieSceneAnimatorSection>(NewTrack->CreateNewSection());
-			NewTrack->AddSection(*NewSection);
+			NewTrack->UMovieSceneTrack::AddSection(*NewSection);
 		}
 	}
 

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -9,8 +10,9 @@
 
 /**
  * Settings for the DisplayCluster StageMonitor hooks plugin modules. 
+ * Script edits (edit_property, set_editor_property) are saved to the project's user Game.ini.
  */
-UCLASS(config=Game)
+UCLASS(config=Game, BlueprintType)
 class DISPLAYCLUSTERSTAGEMONITORING_API UDisplayClusterStageMonitoringSettings : public UDeveloperSettings
 {
 	GENERATED_BODY()
@@ -22,6 +24,7 @@ public:
 	virtual FName GetCategoryName() const;
 #if WITH_EDITOR
 	virtual FText GetSectionText() const override;
+	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 #endif
 	//~ End UDevelopperSettings interface
 

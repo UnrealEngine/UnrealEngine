@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -20,13 +21,21 @@
 class FViewInfo;
 class FRHIGPUBufferReadback;
 
+/** The most frames of occlusion queries the occlusion history can hold: a cap on r.NumBufferedOcclusionQueries, which sets how
+ *  many are buffered. A platform whose query results arrive later than that raises it in its platform header, and in its
+ *  engine ini raises r.NumBufferedOcclusionQueries and sets r.Occlusion.ResetHoldsBufferedFrames=1, as the Wasm platform's
+ *  engine ini does. */
+#ifndef PLATFORM_MAX_BUFFERED_OCCLUSION_FRAMES
+#define PLATFORM_MAX_BUFFERED_OCCLUSION_FRAMES 4
+#endif
+
 class FOcclusionQueryHelpers
 {
 public:
 
 	enum
 	{
-		MaxBufferedOcclusionFrames = 4
+		MaxBufferedOcclusionFrames = PLATFORM_MAX_BUFFERED_OCCLUSION_FRAMES
 	};
 
 	// get the system-wide number of frames of buffered occlusion queries.
@@ -232,7 +241,7 @@ struct FPrimitiveOcclusionHistoryKey
 
 inline uint32 GetTypeHash(const FPrimitiveOcclusionHistoryKey& Key)
 {
-	return GetTypeHash(Key.PrimitiveId.PrimIDValue) ^ (GetTypeHash(Key.CustomIndex) >> 20);
+	return HashCombineFast(GetTypeHash(Key.PrimitiveId.PrimIDValue), GetTypeHash(Key.CustomIndex));
 }
 
 inline bool operator==(const FPrimitiveOcclusionHistoryKey& A, const FPrimitiveOcclusionHistoryKey& B)

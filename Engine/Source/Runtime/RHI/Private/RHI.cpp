@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 	RHI.cpp: Render Hardware Interface implementation.
@@ -26,6 +27,8 @@
 #include "RHIStats.h"
 #include "RHICommandList.h"
 #include "RHIUniformBufferLayoutInitializer.h"
+#include "GPUProfiler.h"
+#include "ProfilingDebugging/ABTesting.h"
 #include <type_traits>
 
 #if RHI_ENABLE_RESOURCE_INFO
@@ -36,6 +39,21 @@ IMPLEMENT_MODULE(FDefaultModuleImpl, RHI);
 
 /** RHI Logging. */
 DEFINE_LOG_CATEGORY(LogRHI);
+
+#if ENABLE_ABTEST
+// Core is loaded before RHI, so FABTest's delegates exist by the time this runs.
+struct FABTestGPUCounterBinder
+{
+	FABTestGPUCounterBinder()
+	{
+		FABTest::SetGPUCounter.BindLambda([](FName WatchedName, FABTest::FGPUSink Sink)
+		{
+			UE::RHI::GPUProfiler::FGPUStat::SetGlobalObserver(WatchedName, MoveTemp(Sink));
+		});
+	}
+};
+static const FABTestGPUCounterBinder GABTestGPUCounterBinder;
+#endif // ENABLE_ABTEST
 
 IMPLEMENT_TYPE_LAYOUT(FRHIUniformBufferLayoutInitializer);
 IMPLEMENT_TYPE_LAYOUT(FRHIUniformBufferResourceInitializer);
@@ -1109,6 +1127,24 @@ void RHIDumpResourceMemoryToCSV()
 	RHIDumpResourceMemory(NameFilter, TypeFilter, TransientFilter, NumberOfResourcesToShow, bUseCSVOutput, bSummaryOutput, bOutputToCSVFile, BufferedOutput);
 }
 
+void RHIDumpResourceMemoryToLog(int32 NumberOfResourcesToShow)
+{
+	FOutputDevice* Output = GLog;
+	if (Output)
+	{
+		FString NameFilter;
+		ERHIResourceType TypeFilter = RRT_None;
+		EBooleanFilter TransientFilter = EBooleanFilter::No;
+		bool bUseCSVOutput = false;
+		bool bSummaryOutput = false;
+		bool bOutputToCSVFile = false;
+
+		FBufferedOutputDevice BufferedOutput;
+		RHIDumpResourceMemory(NameFilter, TypeFilter, TransientFilter, NumberOfResourcesToShow, bUseCSVOutput, bSummaryOutput, bOutputToCSVFile, BufferedOutput);
+		BufferedOutput.RedirectTo(*Output);
+	}
+}
+
 #endif // RHI_ENABLE_RESOURCE_INFO
 
 /**
@@ -1319,7 +1355,9 @@ RHI_API bool RHISupportsVolumeTextureRendering(const FStaticShaderPlatform Platf
 #if WITH_EDITOR
 	// When preview platforms are supported (when building with editor) we might be previewing an RHI that doesn't support geometry shaders (such as Metal)
 	// while rendering with a runtime RHI that doesn't support vertex shader layers as an alternative (such as D3D), so take these DDPI entries into account, too.
-	return GSupportsVolumeTextureRendering && (RHISupportsGeometryShaders(Platform) || RHISupportsVertexShaderLayer(Platform));
+	// The web platform's desktop shader platform has neither: its RHI draws a pass into every slice of a volume once per
+	// depth slice instead
+	return GSupportsVolumeTextureRendering && (RHISupportsGeometryShaders(Platform) || RHISupportsVertexShaderLayer(Platform) || IsWebGPUSM5ShaderPlatform(Platform));
 #else
 	return GSupportsVolumeTextureRendering;
 #endif
@@ -1377,6 +1415,7 @@ void FRHIRenderPassInfo::ConvertToRenderTargetsInfo(FRHISetRenderTargetsInfo& Ou
 	OutRTInfo.ShadingRateTexture = ShadingRateTexture;
 	OutRTInfo.ShadingRateTextureCombiner = ShadingRateTextureCombiner;
 	OutRTInfo.MultiViewCount = MultiViewCount;
+	OutRTInfo.AccessRect = AccessRect;
 }
 
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
@@ -1492,6 +1531,31 @@ void FRHIRenderPassInfo::Validate() const
 		ensure(DepthStencilRenderTarget.ExclusiveDepthStencil == FExclusiveDepthStencil::DepthNop_StencilNop);
 		ensure(SubpassHint != ESubpassHint::DepthReadSubpass);
 		ensure(SubpassHint != ESubpassHint::CustomResolveSubpass);
+	}
+
+	// The AccessRect, when set, must be non-negative and fit within the bound render targets.
+	if (HasAccessRect())
+	{
+		FRHITexture* RectTexture = nullptr;
+		uint8 RectMipIndex = 0;
+		if (ColorRenderTargets[0].RenderTarget)
+		{
+			RectTexture = ColorRenderTargets[0].RenderTarget;
+			RectMipIndex = ColorRenderTargets[0].MipIndex;
+		}
+		else
+		{
+			RectTexture = DepthStencilRenderTarget.DepthStencilTarget;
+		}
+
+		if (RectTexture)
+		{
+			const FIntVector MipDimensions = RectTexture->GetMipDimensions(RectMipIndex);
+			const FIntPoint Extent(MipDimensions.X, MipDimensions.Y);
+			ensureMsgf(AccessRect.Min.X >= 0 && AccessRect.Min.Y >= 0 && AccessRect.Max.X <= Extent.X && AccessRect.Max.Y <= Extent.Y,
+				TEXT("FRHIRenderPassInfo::AccessRect (%d,%d)-(%d,%d) does not fit within the render target dimensions (%dx%d) at mip %u."),
+				AccessRect.Min.X, AccessRect.Min.Y, AccessRect.Max.X, AccessRect.Max.Y, Extent.X, Extent.Y, RectMipIndex);
+		}
 	}
 }
 #endif
@@ -1737,6 +1801,8 @@ FRHIPanicEvent& RHIGetPanicDelegate()
 {
 	return RHIPanicEvent;
 }
+
+void (*GRHIKeptWorkScopeHook)(bool bBegin) = nullptr;   // RHI.h; set by the WebGPU RHI
 
 
 

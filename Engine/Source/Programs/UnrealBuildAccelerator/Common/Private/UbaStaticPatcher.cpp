@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #if PLATFORM_LINUX
 
@@ -97,6 +98,7 @@ namespace uba
 	// Go 1.21+ moved the syscall package; pre-1.21 binaries (e.g. AOSP's clang-r530567 wrapper) use the old path.
 	constexpr const char Syscall6SymbolName[]    = "internal/runtime/syscall.Syscall6";
 	constexpr const char Syscall6SymbolNameOld[] = "runtime/internal/syscall.Syscall6";
+	constexpr const char Syscall6SymbolNameLinux[] = "internal/runtime/syscall/linux.Syscall6";
 	constexpr const char ExitSymbolName[]     = "runtime.exit.abi0";
 	constexpr const char VforkSymbolName[]    = "syscall.rawVforkSyscall.abi0";
 
@@ -246,6 +248,116 @@ namespace uba
 		{
 			SymbolHit hit{};
 			return FindSymbol(image, imageSize, name, hit) ? hit.value : 0;
+		}
+
+		// Go retains .gopclntab for stack traces even with -ldflags="-s -w".
+		// Its function names omit the ELF .abi0 suffix on assembly functions.
+		// Support the shared Go 1.18/1.20+ layout (32-bit text-relative PCs).
+		u64 FindGoFunction(const u8* image, u64 imageSize, const char* name)
+		{
+			if (u64 value = FindSymbolValue(image, imageSize, name))
+				return value;
+
+			using namespace ElfX64;
+			if (imageSize < 64)
+				return 0;
+			u64 shoff = 0;
+			u16 shentsize = 0, shnum = 0, shstrndx = 0;
+			ReadLE(image, OffEShoff, shoff);
+			ReadLE(image, OffEShentsize, shentsize);
+			ReadLE(image, OffEShnum, shnum);
+			ReadLE(image, 62, shstrndx);
+			if (!shoff || shentsize != ShdrEntSize || shstrndx >= shnum ||
+				shoff > imageSize || u64(shnum) * ShdrEntSize > imageSize - shoff)
+				return 0;
+
+			auto inRange = [](u64 offset, u64 size, u64 limit) { return offset <= limit && size <= limit - offset; };
+			const u8* strings = image + shoff + u64(shstrndx) * ShdrEntSize;
+			u64 strOff = 0, strSize = 0;
+			ReadLE(strings, ShOffOffset, strOff);
+			ReadLE(strings, ShOffSize, strSize);
+			if (!inRange(strOff, strSize, imageSize))
+				return 0;
+
+			const u8* pcln = nullptr;
+			u64 pclnSize = 0, textAddr = 0, textSize = 0;
+			for (u16 i = 0; i < shnum; ++i)
+			{
+				const u8* sh = image + shoff + u64(i) * ShdrEntSize;
+				u32 nameOff = 0;
+				ReadLE(sh, 0, nameOff);
+				if (nameOff >= strSize || !memchr(image + strOff + nameOff, 0, strSize - nameOff))
+					continue;
+				const char* sectionName = (const char*)image + strOff + nameOff;
+				u64 offset = 0, size = 0;
+				ReadLE(sh, ShOffOffset, offset);
+				ReadLE(sh, ShOffSize, size);
+				if (!inRange(offset, size, imageSize))
+					continue;
+				if (!strcmp(sectionName, ".gopclntab"))
+				{
+					pcln = image + offset;
+					pclnSize = size;
+				}
+				else if (!strcmp(sectionName, ".text"))
+				{
+					ReadLE(sh, 16, textAddr);
+					textSize = size;
+				}
+			}
+			if (!pcln || pclnSize < 72 || !textAddr || !textSize)
+				return 0;
+			u32 magic = 0;
+			ReadLE(pcln, 0, magic);
+			if ((magic != 0xfffffff0 && magic != 0xfffffff1) ||
+				pcln[4] || pcln[5] || pcln[6] != 1 || pcln[7] != 8)
+				return 0;
+
+			u64 nfunc = 0, textStart = 0, names = 0, nameEnd = 0, funcs = 0;
+			ReadLE(pcln, 8, nfunc);
+			ReadLE(pcln, 24, textStart);
+			ReadLE(pcln, 32, names);
+			ReadLE(pcln, 40, nameEnd);
+			ReadLE(pcln, 64, funcs);
+			// Recent Go linkers leave textStart zero on disk. The runtime uses
+			// moduledata.text; for these single-text-section ELFs it is .text.
+			if (!textStart)
+				textStart = textAddr;
+			if (textStart != textAddr || names < 72 || names >= nameEnd || nameEnd > pclnSize ||
+				funcs < nameEnd || !inRange(funcs, 4, pclnSize) ||
+				nfunc > (pclnSize - funcs - 4) / 8)
+				return 0;
+
+			u64 nameLen = strlen(name);
+			if (nameLen > 5 && !strcmp(name + nameLen - 5, ".abi0"))
+				nameLen -= 5;
+			for (u64 i = 0; i < nfunc; ++i)
+			{
+				u32 entry = 0, funcOff = 0, funcEntry = 0, nameOff = 0;
+				ReadLE(pcln, funcs + i * 8, entry);
+				ReadLE(pcln, funcs + i * 8 + 4, funcOff);
+				if (funcOff < nfunc * 8 + 4 || !inRange(funcOff, 8, pclnSize - funcs))
+					return 0;
+				ReadLE(pcln, funcs + funcOff, funcEntry);
+				ReadLE(pcln, funcs + funcOff + 4, nameOff);
+				if (funcEntry != entry || !inRange(nameOff, nameLen + 1, nameEnd - names))
+					continue;
+				const u8* funcName = pcln + names + nameOff;
+				if (memcmp(funcName, name, nameLen) || funcName[nameLen])
+					continue;
+				if (entry >= textSize || textAddr > ~u64(0) - entry)
+					return 0;
+				return textAddr + entry;
+			}
+			return 0;
+		}
+
+		u64 FindGoSyscall6(const u8* image, u64 imageSize)
+		{
+			for (const char* name : { Syscall6SymbolName, Syscall6SymbolNameOld, Syscall6SymbolNameLinux })
+				if (u64 value = FindGoFunction(image, imageSize, name))
+					return value;
+			return 0;
 		}
 
 		// Returns ~0ULL if no PT_LOAD covers vaddr.
@@ -416,6 +528,14 @@ namespace uba
 			if (eMachine != EmX86_64)
 				return false;
 
+			// Shared objects normally have no interpreter either, but an image
+			// with no entry point is not a runnable static tool. Reject it before
+			// scanning symbols or reporting stripped-static diagnostics.
+			u64 entry = 0;
+			ReadLE(data, OffEEntry, entry);
+			if (!entry)
+				return false;
+
 			u64 ePhoff = 0;
 			u16 ePhentsize = 0, ePhnum = 0;
 			ReadLE(data, OffEPhoff, ePhoff);
@@ -448,10 +568,7 @@ namespace uba
 		if (!IsBareElf64StaticImage(inputData, inputSize))
 			return false;
 
-		// Go-static binaries always export Syscall6. 1.21+ uses internal/runtime/syscall.Syscall6; pre-1.21 uses runtime/internal/syscall.Syscall6.
-		if (FindSymbolValue(inputData, inputSize, Syscall6SymbolName) != 0)
-			return true;
-		return FindSymbolValue(inputData, inputSize, Syscall6SymbolNameOld) != 0;
+		return FindGoSyscall6(inputData, inputSize) != 0;
 	}
 
 	namespace
@@ -644,18 +761,16 @@ namespace uba
 			if (sys6SentinelFound && exitSentinelFound && vforkSentinelFound)
 				break;
 		}
-		u64 sys6Addr = FindSymbolValue(stub.out.data(), stub.out.size(), Syscall6SymbolName);
-		if (sys6Addr == 0)
-			sys6Addr = FindSymbolValue(stub.out.data(), stub.out.size(), Syscall6SymbolNameOld);
+		u64 sys6Addr = FindGoSyscall6(inputData, inputSize);
 		if (sys6SentinelFound && sys6Addr != 0)
 			WriteLE<u64>(blobOut, sys6Off, sys6Addr);
 
-		u64 exitAddr = FindSymbolValue(stub.out.data(), stub.out.size(), ExitSymbolName);
+		u64 exitAddr = FindGoFunction(inputData, inputSize, ExitSymbolName);
 		if (exitSentinelFound && exitAddr != 0)
 			WriteLE<u64>(blobOut, exitOff, exitAddr);
 
 		// Only present in Go binaries that use os/exec.
-		u64 vforkAddr = FindSymbolValue(stub.out.data(), stub.out.size(), VforkSymbolName);
+		u64 vforkAddr = FindGoFunction(inputData, inputSize, VforkSymbolName);
 		if (vforkSentinelFound && vforkAddr != 0)
 			WriteLE<u64>(blobOut, vforkOff, vforkAddr);
 
@@ -896,10 +1011,10 @@ namespace uba
 		if (LooksAlreadyPatched(inputData, inputSize))
 			return logger.Error(TC("PatchBinary: %.*s already contains an injected UBA stub blob (UBAGLBHT magic present); refusing to re-patch — rebuild the original from source"), inputPath.count, inputPath.data);
 
-		if (IsGlibcStaticBinary(logger, inputPath, inputData, inputSize))
-			return PatchGlibcStaticBinary(logger, inputPath, inputData, inputSize, outputPath, stubBlobPath);
 		if (IsGoStaticBinary(logger, inputPath, inputData, inputSize))
 			return PatchGoStaticBinary(logger, inputPath, inputData, inputSize, outputPath, stubBlobPath);
+		if (IsGlibcStaticBinary(logger, inputPath, inputData, inputSize))
+			return PatchGlibcStaticBinary(logger, inputPath, inputData, inputSize, outputPath, stubBlobPath);
 		return logger.Error(TC("PatchBinary: %s is not a recognised static-detour target (neither Go-static nor glibc-static)"), inputPath);
 	}
 }

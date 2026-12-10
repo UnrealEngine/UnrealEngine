@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 #pragma once
 
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
@@ -75,7 +76,7 @@ struct VShape : VCell
 		static VEntry VerseProperty(FProperty* InProperty = nullptr) { return {InProperty, EFieldType::FVerseProperty}; }
 		static VEntry Constant(FAccessContext Context, VValue InConstant) { return {Context, InConstant}; }
 
-		bool operator==(const VEntry& Other) const;
+		AUTORTFM_DISABLE bool operator==(const VEntry& Other) const;
 
 		bool IsProperty() const { return Type == EFieldType::FProperty || Type == EFieldType::FPropertyVar || Type == EFieldType::FVerseProperty; }
 		bool IsAccessor() const;
@@ -119,7 +120,7 @@ struct VShape : VCell
 
 	uint64 GetNumFields() const;
 
-	bool operator==(const VShape& Other) const;
+	AUTORTFM_DISABLE bool operator==(const VShape& Other) const;
 
 	AUTORTFM_DISABLE VShape& CopyToMeltedShape(FAllocationContext);
 

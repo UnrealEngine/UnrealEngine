@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -154,6 +155,9 @@ public:
 	/**
 	 * Adds a new modifier of the specified type. Returns a pointer to the new modifier, or nullptr if a modifier of the specified type already
 	 * exists on this node (only one modifier of each type can be added to the node).
+	 *
+	 * Every new modifier node already has a Render Property modifier and a Material modifier, so adding either of those types returns
+	 * nullptr; use GetModifier() to retrieve them.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Modifiers")
 	UE_API UMovieGraphCollectionModifier* AddModifier(TSubclassOf<UMovieGraphCollectionModifier> ModifierType);

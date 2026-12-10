@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "MeshVertexAttributePaintToolBase.h"
 
@@ -609,6 +610,11 @@ UBaseDynamicMeshComponent* UMeshVertexAttributePaintToolBase::GetSculptMeshCompo
 	return PreviewMesh ? Cast<UBaseDynamicMeshComponent>(PreviewMesh->GetRootComponent()) : nullptr;
 }
 
+float FMeshVertexAttributePaintToolBrushProperties::GetBrushModeValueMax() const
+{
+	return BrushMode == EMeshVertexAttributePaintToolEditOperation::Multiply ? 2.0f : 1.0f;
+}
+
 void UMeshVertexAttributePaintToolBase::SetupBrushEditBehaviorSetup(ULocalTwoAxisPropertyEditInputBehavior& OutBehavior)
 {
 	// Map the horizontal behavior to change the brush size 
@@ -635,7 +641,7 @@ void UMeshVertexAttributePaintToolBase::SetupBrushEditBehaviorSetup(ULocalTwoAxi
 
 	OutBehavior.VerticalProperty.SetValueFunc = [this](float NewValue)
 		{
-			ToolProperties->BrushProperties.AttributeValue = FMath::Min(1.0f, FMath::Max(NewValue, 0.f));
+			ToolProperties->BrushProperties.AttributeValue = FMath::Clamp(NewValue, 0.0f, ToolProperties->BrushProperties.GetBrushModeValueMax());
 #if WITH_EDITOR
 			FPropertyChangedEvent PropertyChangedEvent(FMeshVertexAttributePaintToolBrushProperties::StaticStruct()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(FMeshVertexAttributePaintToolBrushProperties, AttributeValue)));
 			ToolProperties->PostEditChangeProperty(PropertyChangedEvent);
@@ -730,11 +736,9 @@ void UMeshVertexAttributePaintToolBase::Setup()
 			RebuildOctree();
 		});
 
-	// setup mesh selector
-	MeshSelector = NewObject<UToolMeshSelector>(this);
-	auto OnSelectionChangedLambda = [this]() { /*OnSelectionModified();*/ };
-	MeshSelector->InitialSetup(TargetWorld, this, OnSelectionChangedLambda);
-	MeshSelector->SetMesh(PreviewMesh, PreviewMesh->GetTransform());
+	SelectionMechanic = NewObject<UDynamicMeshElementSelectionMechanic>(this);
+	SelectionMechanic->Setup(this);
+	SelectionMechanic->Initialize(PreviewDynaMeshComponent->GetDynamicMesh(), TargetWorld, PreviewMesh->GetTransform());
 
 	// initialize brush radius range interval, brush properties
 	UMeshSculptToolBase::InitializeBrushSizeRange(MeshLocalBounds);
@@ -747,10 +751,6 @@ void UMeshVertexAttributePaintToolBase::Setup()
 	}
 	AddToolPropertySource(ToolProperties);
 
-	// make sure the selector is in sync with the settings
-	MeshSelector->SetComponentSelectionMode(ToolProperties->SelectionProperties.ComponentSelectionMode);
-	MeshSelector->SetSelectionTool(EMeshSelectorTool::Marquee);
-	MeshSelector->GetSelectionMechanic()->SetSelectionDragToolUpdateType(ESelectionDragToolUpdateType::OnTickAndRelease);
 	
 	InitializeIndicator();
 	InitializeMirrorIndicator();
@@ -1119,10 +1119,10 @@ void UMeshVertexAttributePaintToolBase::Shutdown(EToolShutdownType ShutdownType)
 		ToolProperties->SaveConfig();
 	}
 
-	if (MeshSelector)
+	if (SelectionMechanic)
 	{
-		MeshSelector->Shutdown();
-		MeshSelector = nullptr;
+		SelectionMechanic->Shutdown();
+		SelectionMechanic = nullptr;
 	}
 
 	// Using our custom commit method
@@ -1224,21 +1224,6 @@ EAxis::Type UMeshVertexAttributePaintToolBase::GetMirrorAxis() const
 	return ToolProperties ? ToolProperties->MirrorProperties.MirrorAxis.GetValue() : EAxis::X;
 }
 
-void UMeshVertexAttributePaintToolBase::SetMeshSelectionTool(EMeshSelectorTool SelectorTool)
-{
-	if (MeshSelector)
-	{
-		MeshSelector->SetSelectionTool(SelectorTool);
-		SetFocusInViewport();
-	}
-}
-
-EMeshSelectorTool UMeshVertexAttributePaintToolBase::GetMeshSelectionTool() const
-{
-	return MeshSelector
-		? MeshSelector->GetSelectionTool()
-		: EMeshSelectorTool::Ray;
-}
 FInputChord UMeshVertexAttributePaintToolBase::GreyscaleDisplayInputChord = FInputChord(EModifierKey::Control, EKeys::NumPadSeven);
 FInputChord UMeshVertexAttributePaintToolBase::ColorMapDisplayInputChord = FInputChord(EModifierKey::Control, EKeys::NumPadEight);
 FInputChord UMeshVertexAttributePaintToolBase::MaterialColorDisplayInputChord = FInputChord(EModifierKey::Control, EKeys::NumPadSix);
@@ -1335,7 +1320,13 @@ void UMeshVertexAttributePaintToolBase::RegisterActions(FInteractiveToolActionSe
 		LOCTEXT("ComponentSelectionModeVertices", "Vertex Selection Mode"),
 		LOCTEXT("ComponentSelectionModeVerticesTooltip", "Enable vertex selection mode"),
 		VerticesSelectionModeInputChord.GetModifierKey(), VerticesSelectionModeInputChord.Key,
-		[this]() { SetComponentSelectionMode(EComponentSelectionMode::Vertices); });
+		[this]()
+		{
+			if (SelectionMechanic)
+			{
+				SelectionMechanic->SetSelectionMode(SelectionMechanic->GetTopologyType(), UE::Geometry::EGeometryElementType::Vertex);
+			}
+		});
 	++ActionID;
 
 	ActionSet.RegisterAction(this, ActionID,
@@ -1343,7 +1334,13 @@ void UMeshVertexAttributePaintToolBase::RegisterActions(FInteractiveToolActionSe
 		LOCTEXT("ComponentSelectionModeEdges", "Edge Selection Mode"),
 		LOCTEXT("ComponentSelectionModeEdgesTooltip", "Enable edge selection mode"),
 		EdgesSelectionModeInputChord.GetModifierKey(), EdgesSelectionModeInputChord.Key,
-		[this]() { SetComponentSelectionMode(EComponentSelectionMode::Edges); });
+		[this]()
+		{
+			if (SelectionMechanic)
+			{
+				SelectionMechanic->SetSelectionMode(SelectionMechanic->GetTopologyType(), UE::Geometry::EGeometryElementType::Edge);
+			}
+		});
 	++ActionID;
 
 	ActionSet.RegisterAction(this, ActionID,
@@ -1351,7 +1348,13 @@ void UMeshVertexAttributePaintToolBase::RegisterActions(FInteractiveToolActionSe
 		LOCTEXT("ComponentSelectionModeFaces", "Face Selection Mode"),
 		LOCTEXT("ComponentSelectionModeFacesTooltip", "Enable face selection mode"),
 		FacesSelectionModeInputChord.GetModifierKey(), FacesSelectionModeInputChord.Key,
-		[this]() { SetComponentSelectionMode(EComponentSelectionMode::Faces); });
+		[this]()
+		{
+			if (SelectionMechanic)
+			{
+				SelectionMechanic->SetSelectionMode(SelectionMechanic->GetTopologyType(), UE::Geometry::EGeometryElementType::Face);
+			}
+		});
 	++ActionID;
 
 	//-------------------------------------------------------------------------------------------------------
@@ -1362,7 +1365,13 @@ void UMeshVertexAttributePaintToolBase::RegisterActions(FInteractiveToolActionSe
 		LOCTEXT("SelectionGrow", "Grow Selection"),
 		LOCTEXT("SelectionGrowTooltip", "Grow the current selection"),
 		GrowSelectionInputChord.GetModifierKey(), GrowSelectionInputChord.Key,
-		[this]() { GrowSelection(); });
+		[this]()
+		{
+			if (SelectionMechanic)
+			{
+				SelectionMechanic->GrowSelection();
+			}
+		});
 	++ActionID;
 
 	ActionSet.RegisterAction(this, ActionID,
@@ -1370,7 +1379,13 @@ void UMeshVertexAttributePaintToolBase::RegisterActions(FInteractiveToolActionSe
 		LOCTEXT("SelectionShrink", "Shrink Selection"),
 		LOCTEXT("SelectionShrinkTooltip", "Shrink the current selection"),
 		ShrinkSelectionInputChord.GetModifierKey(), ShrinkSelectionInputChord.Key,
-		[this]() { ShrinkSelection(); });
+		[this]()
+		{
+			if (SelectionMechanic)
+			{
+				SelectionMechanic->ShrinkSelection();
+			}
+		});
 	++ActionID;
 
 	ActionSet.RegisterAction(this, ActionID,
@@ -1378,7 +1393,13 @@ void UMeshVertexAttributePaintToolBase::RegisterActions(FInteractiveToolActionSe
 		LOCTEXT("SelectionFlood", "Flood Selection"),
 		LOCTEXT("SelectionFloodTooltip", "Flood the current selection"),
 		FloodSelectionInputChord.GetModifierKey(), FloodSelectionInputChord.Key,
-		[this]() { FloodSelection(); });
+		[this]()
+		{
+			if (SelectionMechanic)
+			{
+				SelectionMechanic->SelectConnected();
+			}
+		});
 	++ActionID;
 
 	//-------------------------------------------------------------------------------------------------------
@@ -1571,7 +1592,7 @@ void UMeshVertexAttributePaintToolBase::LoadBrushConfig(EMeshVertexAttributePain
 	if (BrushMode == EMeshVertexAttributePaintToolEditOperation::Multiply ||
 		BrushMode == EMeshVertexAttributePaintToolEditOperation::Add)
 	{
-		UseValue = FMath::Clamp(UseValue, 0.0f, 1.0f);
+		UseValue = FMath::Clamp(UseValue, 0.0f, ToolProperties->BrushProperties.GetBrushModeValueMax());
 	}
 	ToolProperties->BrushProperties.AttributeValue = UseValue;
 
@@ -1669,7 +1690,9 @@ void UMeshVertexAttributePaintToolBase::OnBeginStroke(const FRay& WorldRay)
 				UseValue = 1.0f - UseValue;
 				break;
 			case EMeshVertexAttributePaintToolEditOperation::Multiply:
-				UseValue = 1.0f + UseValue;
+				// The Value slider already spans the full [0,2] multiplier range, so Ctrl is
+				// repurposed as an eraser: multiplying by 0 drives the attribute to zero.
+				UseValue = 0.0f;
 				break;
 			case EMeshVertexAttributePaintToolEditOperation::Invert:
 			case EMeshVertexAttributePaintToolEditOperation::Relax:
@@ -2146,79 +2169,19 @@ namespace UE::MeshVertexAttributePaintToolBase::Private
 
 bool UMeshVertexAttributePaintToolBase::HasSelection() const
 {
-	if (MeshSelector)
+	if (SelectionMechanic)
 	{
-		return MeshSelector->IsAnyComponentSelected();
+		return SelectionMechanic->HasSelection();
 	}
 	return false;
-}
-
-void UMeshVertexAttributePaintToolBase::GrowSelection() const
-{
-	if (MeshSelector)
-	{
-		MeshSelector->GrowSelection();
-		SetFocusInViewport();
-	}
-}
-
-void UMeshVertexAttributePaintToolBase::ShrinkSelection() const
-{
-	if (MeshSelector)
-	{
-		MeshSelector->ShrinkSelection();
-		SetFocusInViewport();
-	}
-}
-
-void UMeshVertexAttributePaintToolBase::InvertSelection() const
-{
-	if (MeshSelector)
-	{
-		MeshSelector->InvertSelection();
-		SetFocusInViewport();
-	}
-}
-
-void UMeshVertexAttributePaintToolBase::FloodSelection() const
-{
-	if (MeshSelector)
-	{
-		MeshSelector->FloodSelection();
-		SetFocusInViewport();
-	}
-}
-
-void UMeshVertexAttributePaintToolBase::SelectBorder() const
-{
-	if (MeshSelector)
-	{
-		MeshSelector->SelectBorder();
-		SetFocusInViewport();
-	}
-}
-
-
-
-void UMeshVertexAttributePaintToolBase::SetComponentSelectionMode(EComponentSelectionMode NewMode)
-{
-	if (ToolProperties)
-	{
-		ToolProperties->SelectionProperties.ComponentSelectionMode = NewMode;
-		if (MeshSelector)
-		{
-			MeshSelector->SetComponentSelectionMode(NewMode);
-		}
-		SetFocusInViewport();
-	}
 }
 
 const TArray<int32>& UMeshVertexAttributePaintToolBase::GetSelectedVertices() const
 {
 	static TArray<int32> EmptySelection;
-	if (MeshSelector)
+	if (SelectionMechanic)
 	{
-		return MeshSelector->GetSelectedVertices();
+		return SelectionMechanic->GetSelectedVertices();
 	}
 	return EmptySelection;
 }
@@ -2402,9 +2365,15 @@ void UMeshVertexAttributePaintToolBase::PasteValueToSelectionFromClipboard()
 	SetFocusInViewport();
 }
 
-void UMeshVertexAttributePaintToolBase::OnSelectionModified()
+void UMeshVertexAttributePaintToolBase::NotifySelectionMechanicMeshDeformed()
 {
-
+	if (SelectionMechanic)
+	{
+		FDynamicMeshChangeInfo DeformationChangeInfo;
+		DeformationChangeInfo.Type = EDynamicMeshChangeType::DeformationEdit;
+		DeformationChangeInfo.Flags = EDynamicMeshAttributeChangeFlags::VertexPositions;
+		SelectionMechanic->NotifyMeshChanged(DeformationChangeInfo);
+	}
 }
 
 
@@ -2587,9 +2556,9 @@ void UMeshVertexAttributePaintToolBase::DrawHUD(FCanvas* Canvas, IToolsContextRe
 {
 	if (ToolProperties->EditingMode == EMeshVertexAttributePaintToolEditMode::Mesh)
 	{
-		if (MeshSelector)
+		if (SelectionMechanic)
 		{
-			MeshSelector->DrawHUD(Canvas, RenderAPI);
+			SelectionMechanic->DrawHUD(Canvas, RenderAPI);
 		}
 	}
 
@@ -2667,14 +2636,15 @@ void UMeshVertexAttributePaintToolBase::DrawHUD(FCanvas* Canvas, IToolsContextRe
 				NumberFormattingOptions.RoundingMode = ERoundingMode::HalfFromZero;
 				NumberFormattingOptions.MinimumIntegralDigits = 1;
 				NumberFormattingOptions.MaximumIntegralDigits = 6;
-				NumberFormattingOptions.MinimumFractionalDigits = 2;
+				NumberFormattingOptions.MinimumFractionalDigits = 0;
 				NumberFormattingOptions.MaximumFractionalDigits = 2;
 
 				const float MinValue = ToolProperties->DisplayProperties.MinValue;
 				const float MaxValue = ToolProperties->DisplayProperties.MaxValue;
 				const float ValueRange = MaxValue - MinValue;
 
-				UFont* EngineLargeFont = GEngine->GetLargeFont();
+				const UFont* EngineLargeFont = GEngine->GetLargeFont();
+				const FSlateFontInfo FontInfo(EngineLargeFont, (float)FMath::Clamp(ToolProperties->DisplayProperties.ValueFontSize, 2, 20), TEXT("Regular"));
 
 				const int32 MaxVertexId = Mesh->MaxVertexID();
 				TArray<bool> VertexVisibility;
@@ -2692,7 +2662,7 @@ void UMeshVertexAttributePaintToolBase::DrawHUD(FCanvas* Canvas, IToolsContextRe
 					});
 
 				auto DrawValue = 
-					[this, &VertexVisibility, &MinValue, &MaxValue, &ValueRange, &NumberFormattingOptions, &Canvas, &RenderAPI, &Mesh]
+					[this, &VertexVisibility, &MinValue, &MaxValue, &ValueRange, &NumberFormattingOptions, &Canvas, &RenderAPI, &Mesh, &FontInfo]
 					(int32 VertexID)
 					{
 						if (VertexVisibility.IsValidIndex(VertexID) && VertexVisibility[VertexID])
@@ -2706,7 +2676,7 @@ void UMeshVertexAttributePaintToolBase::DrawHUD(FCanvas* Canvas, IToolsContextRe
 							RenderAPI->GetSceneView()->WorldToPixel(VtxPosition, ScreenBrushPos2D);
 							ScreenBrushPos2D /= Canvas->GetDPIScale();
 
-							FCanvasTextItem TextItem(ScreenBrushPos2D, ValueText, GEngine->GetLargeFont(), FLinearColor::White);
+							FCanvasTextItem TextItem(ScreenBrushPos2D, ValueText, FontInfo, FLinearColor::White);
 							TextItem.EnableShadow(FLinearColor::Black);
 							TextItem.bCentreX = true;
 							Canvas->DrawItem(TextItem);
@@ -2739,9 +2709,9 @@ void UMeshVertexAttributePaintToolBase::Render(IToolsContextRenderAPI* RenderAPI
 
 	if (ToolProperties->EditingMode == EMeshVertexAttributePaintToolEditMode::Mesh)
 	{
-		if (MeshSelector)
+		if (SelectionMechanic)
 		{
-			MeshSelector->Render(RenderAPI);
+			SelectionMechanic->Render(RenderAPI);
 		}
 	}
 }
@@ -2772,10 +2742,9 @@ void UMeshVertexAttributePaintToolBase::OnTick(float DeltaTime)
 	MeshElementsDisplay->OnTick(DeltaTime);
 
 	const bool bIsMeshEditMode = (ToolProperties->EditingMode == EMeshVertexAttributePaintToolEditMode::Mesh);
-	if (MeshSelector)
+	if (SelectionMechanic)
 	{
-		MeshSelector->SetIsEnabled(bIsMeshEditMode);
-		MeshSelector->Tick(DeltaTime);
+		SelectionMechanic->SetEnabled(bIsMeshEditMode);
 	}
 
 	ConfigureIndicator(IsVolumetricBrush());
@@ -3266,7 +3235,7 @@ void UMeshVertexAttributePaintToolBase::AddReferencedObjects(UObject* InThis, FR
 {
 	UMeshVertexAttributePaintToolBase* This = CastChecked<UMeshVertexAttributePaintToolBase>(InThis);
 	Collector.AddReferencedObject(This->PreviewMesh);
-	Collector.AddReferencedObject(This->MeshSelector);
+	Collector.AddReferencedObject(This->SelectionMechanic);
 	Collector.AddReferencedObject(This->MeshElementsDisplay);
 	// TODO: Dataflow Context should be added in Dataflow version of the paint tool
 	Super::AddReferencedObjects(InThis, Collector);
@@ -3380,8 +3349,8 @@ void UMeshVertexAttributePaintToolBase::FMirrorData::FindMirroredIndices(const F
 	// we need to convert selection to the equivalent target vertex indices (on the target side of the mirror plane)
 	// if a vertex is already on the target side, great
 	// if the user selected vertices on the source side, we convert them to the mirrored equivalent on the target side
-	TSet<VertexIndex> TargetVertices;
-	TArray<VertexIndex> MissingVertices;
+	TSet<int32> TargetVertices;
+	TArray<int32> MissingVertices;
 	for (int32 Index = 0; Index < SelectedVertices.Num(); ++Index)
 	{
 		const int32 SelectedVertexID = SelectedVertices[Index];
@@ -3404,4 +3373,3 @@ void UMeshVertexAttributePaintToolBase::FMirrorData::FindMirroredIndices(const F
 
 
 #undef LOCTEXT_NAMESPACE
-

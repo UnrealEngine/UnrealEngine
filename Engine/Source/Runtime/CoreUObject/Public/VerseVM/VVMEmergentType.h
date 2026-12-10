@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 #pragma once
 
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
@@ -66,7 +67,7 @@ struct VEmergentType final : VCell
 
 	AUTORTFM_DISABLE static bool Equals(FAllocationContext Context, const VEmergentType& EmergentType, const VEmergentType* Other, const VBitMap* InCreatedFields);
 
-	friend uint32 GetTypeHash(const VEmergentType& EmergentType)
+	AUTORTFM_DISABLE friend uint32 GetTypeHash(const VEmergentType& EmergentType)
 	{
 		uint32 Hash = HashCombineFast(::GetTypeHash(EmergentType.Shape.Get()), ::GetTypeHash(EmergentType.Type.Get()));
 		Hash = HashCombineFast(Hash, ::GetTypeHash(EmergentType.CppClassInfo));

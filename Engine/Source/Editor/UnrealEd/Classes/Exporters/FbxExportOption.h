@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /**
  * Import data and options used when importing a static mesh from fbx
@@ -102,6 +103,10 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, config, category = SkeletalMesh)
 	uint32 bExportMorphTargets : 1;
 
+	/** If enabled, include geometry for cloth in the export */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, config, category = SkeletalMesh)
+	uint32 bExportClothGeometry : 1;
+	
 	/** If enable, the preview mesh link to the exported animations will be also exported. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, config, category = Animation)
 	uint32 bExportPreviewMesh : 1;

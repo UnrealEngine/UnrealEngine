@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -71,11 +72,16 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "RigVM Blueprint")
 	static UE_API void RequestAutoVMRecompilation(URigVMBlueprint* InBlueprint);
 
-	UFUNCTION(BlueprintCallable, BlueprintPure, Category = "RigVM Blueprint")
-	static UE_API URigVMGraph* GetModel(URigVMBlueprint* InBlueprint);
+	/**
+	 * GetModel and GetController accept a RigVM Blueprint, a Blueprint Independent editor asset as returned by
+	 * GetCurrentlyOpenRigAssets, or a Blueprint Independent rig as loaded from the Content Browser or an asset picker.
+	 */
 
 	UFUNCTION(BlueprintCallable, BlueprintPure, Category = "RigVM Blueprint")
-	static UE_API URigVMController* GetController(URigVMBlueprint* InBlueprint);
+	static UE_API URigVMGraph* GetModel(UObject* InBlueprint);
+
+	UFUNCTION(BlueprintCallable, BlueprintPure, Category = "RigVM Blueprint")
+	static UE_API URigVMController* GetController(UObject* InBlueprint);
 
 	UFUNCTION(BlueprintCallable, Category = "RigVM Blueprint")
 	static UE_API TArray<URigVMBlueprint*> LoadAssets();
@@ -132,6 +138,14 @@ public:
 	static UE_API TArray<FAssetData> GetAssetsWithFilter(
 		UClass* InClass,
 		FRigVMAssetDataFilter InAssetDataFilter);
+
+	/**
+	 * Returns the lines of a Python script that recreates InAsset at InNewPackagePath. InAsset is an editor asset, or a runtime asset that holds one.
+	 *
+	 * Run the lines joined with line breaks, since one line on its own may not be a complete statement.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "RigVM Blueprint")
+	static UE_API TArray<FString> GeneratePythonCommandsFromAsset(UObject* InAsset, const FString& InNewPackagePath);
 
 	UFUNCTION(BlueprintCallable, Category = "RigVM Blueprint")
 	static UE_API bool RenderRigVMSubjectToPNG(UObject* InUnitOrDispatchStructOrLibraryNode, const FString& OutFileName);

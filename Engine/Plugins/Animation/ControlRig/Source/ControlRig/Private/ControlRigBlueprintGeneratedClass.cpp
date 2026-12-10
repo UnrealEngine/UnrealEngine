@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "ControlRigBlueprintGeneratedClass.h"
 #include "Units/Control/RigUnit_Control.h"
@@ -6,6 +7,10 @@
 #include "ControlRig.h"
 #include "ModularRig.h"
 #include "UObject/Package.h"
+#if WITH_EDITORONLY_DATA
+#include "UObject/LinkerLoad.h"
+#include "UObject/ObjectResource.h"
+#endif
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(ControlRigBlueprintGeneratedClass)
 
@@ -13,6 +18,13 @@ UControlRigBlueprintGeneratedClass::UControlRigBlueprintGeneratedClass(const FOb
 	: Super(ObjectInitializer)
 {
 }
+
+#if WITH_EDITORONLY_DATA
+void UControlRigBlueprintGeneratedClass::InjectDynamicImportsFor(const FLinkerLoad& Linker, const FObjectExport& Export, TArray<FDynamicImport>& OutDynamicImports)
+{
+	UControlRigRuntimeAsset::InjectDynamicImportsFor(Linker, Export, OutDynamicImports);
+}
+#endif
 
 void UControlRigBlueprintGeneratedClass::Serialize(FArchive& Ar)
 {
@@ -36,7 +48,18 @@ void UControlRigBlueprintGeneratedClass::Serialize(FArchive& Ar)
 	static TAtomic<uint32> NumVMs{ 0 };
 	static constexpr TCHAR Format[] = TEXT("%s_VM_%u");
 	const FString VMDebugName = FString::Printf(Format, *GetName(), uint32(++NumVMs));
-	URigVM* VM = NewObject<URigVM>(GetTransientPackage(), *VMDebugName);
+
+	URigVM* VM = nullptr;
+	{
+		// Support serialize to be called from a worker thread
+		FGCScopeGuard GCScopeGuard;
+		VM = NewObject<URigVM>(GetTransientPackage(), *VMDebugName);
+	}
+	ON_SCOPE_EXIT
+	{
+		// Avoid leaking temporary VM object if it is created from a worker thread
+		VM->ClearInternalFlags(EInternalObjectFlags::Async);
+	};
 
 	if (UControlRig* CDO = Cast<UControlRig>(GetDefaultObject(true)))
 	{

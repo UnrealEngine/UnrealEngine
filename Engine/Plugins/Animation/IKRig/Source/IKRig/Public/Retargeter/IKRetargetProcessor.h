@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -383,8 +384,13 @@ struct FRetargetRunParameters
 	TMap<FName, float>* BoundCurveValues = nullptr;;
 	/** Time since last tick in seconds (passed to ops) */
 	float DeltaTime = 0.0f;
-	/** The current LOD level for the skeletal mesh */
+	/** The current LOD level for the skeletal mesh. Only used for each op's MaxLOD. */
 	int32 LOD = INDEX_NONE;
+	/** The quality tier (0 = highest quality, higher = cheaper), tested against each op's MinTier / MaxTier.
+	 * Callers combine the LOD and scalability tier as set by the retarget asset's QualitySettings (see FAnimNode_RetargetPoseFromMesh).
+	 * INDEX_NONE (the default) means no tier was supplied and is treated as the highest quality (0), so callers that never set it
+	 * (batch export, UAF) run the high quality Ops only, never both halves of a replacement pair. */
+	int32 QualityTier = INDEX_NONE;
 };
 
 /** The runtime processor that converts an input pose from a source skeleton into an output pose on a target skeleton.
@@ -526,6 +532,10 @@ public:
 private:
 	DECLARE_MULTICAST_DELEGATE(FOnRetargeterInitialized);
 	FOnRetargeterInitialized RetargeterInitialized;
+	
+	/** Force one eval in FixedTicking mode after any reinit */
+	bool bFixedTickEvalAfterInit = false;
+	
 public:
 	/** Returns true if the bone is part of a retarget chain or root bone, false otherwise. */
 	UE_API bool IsBoneMapped(const FName BoneName, const ERetargetSourceOrTarget SourceOrTarget) const;
@@ -633,10 +643,13 @@ private:
 		const TArray<FTransform>& InSourceGlobalPose,
 		TArray<FTransform>& OutTargetGlobalPose,
 		const double InDeltaTime,
-		const int32 InLOD);
+		const int32 InLOD,
+		const int32 InQualityTier);
 
-	/** Helper function to determine if an op should run this frame */
-	static bool ShouldExecuteOp(const FIKRetargetOpBase& InOp, int32 InLOD);
+	/** Helper function to determine if an op should run this frame (skipped if disabled, above its Max LOD, OR outside its quality tier range)
+	 * @param InQualityTier: the tier resolved from the LOD and/or scalability tier by the asset's Quality Settings (0 = highest quality)
+	 * @param OutGateStatus: optional, receives why the op was skipped by its LOD or tier range */
+	static bool ShouldExecuteOp(const FIKRetargetOpBase& InOp, int32 InLOD, int32 InQualityTier, FIKRetargetOpGateStatus* OutGateStatus = nullptr);
 
 	struct FOpEntry
 	{
@@ -646,6 +659,8 @@ private:
 
 		int32 StackIndex = INDEX_NONE;
 		bool bExecute = false;
+		/** true if the op ran the last time the execution stack was built. Starts true so a freshly initialized op is not treated as resuming. */
+		bool bWasExecuting = true;
 	};
 	
 	enum class ERetargetOpPhase : uint8
@@ -673,7 +688,7 @@ private:
 		FOpEntry* OpEntry;
 	};
 
-	void BuildExecutionStack(int32 InLOD, TArray<FRetargetOpCall>& OutStack);
+	void BuildExecutionStack(int32 InLOD, int32 InQualityTier, TArray<FRetargetOpCall>& OutStack);
 
 	void BuildInitializationStack(TArray<FRetargetOpCall>& OutStack);
 

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 	MobileTranslucentRendering.cpp: translucent rendering implementation.
@@ -98,6 +99,18 @@ class FMobileFogPS : public FGlobalShader
 		{
 			return false;
 		}
+
+		// The reduced web shader set has no volumetric fog, inscattering cubemap or second fog term here, and local fog volumes only
+		// where the project supports them (FMobileSceneRenderer::RenderFog). This pass then composes them from their half resolution
+		// texture (2): it samples them itself (1) only with volumetric fog
+		const int32 LocalFogVolumeMode = PermutationVector.Get<FSupportLocalFogVolume>();
+		if (IsWebReducedGlobalShaderPlatform(Parameters.Platform)
+			&& (PermutationVector.Get<FSupportVolumetricFog>() || LocalFogVolumeMode == 1
+				|| (LocalFogVolumeMode == 2 && AreLocalFogVolumesLeftOutOfWebReducedSet(Parameters.Platform))
+				|| PermutationVector.Get<FSupportFogInScatteringTexture>() || PermutationVector.Get<FSupportFogSecondTerm>()))
+		{
+			return false;
+		}
 		
 		return true;
 	}
@@ -187,14 +200,17 @@ void FMobileSceneRenderer::RenderFog(FRHICommandList& RHICmdList, const FViewInf
 		
 	TShaderMapRef<FMobileFogVS> VertexShader(View.ShaderMap);
 
+	// The reduced web shader set (FMobileFogPS::ShouldCompilePermutation)
+	const bool bWebReduced = IsWebReducedGlobalShaderPlatform(View.GetShaderPlatform());
 	const bool bUseFogStartDistance = View.ExponentialFogParameters.W > 0;
-	const bool bUseFogInscatteringColorCubemap = View.FogInscatteringColorCubemap != nullptr;
-	const bool bUseFogSecondTerm = !bSimpleFog && (View.ExponentialFogParameters2.Z > 0); // Fog Density in Z
+	const bool bUseFogInscatteringColorCubemap = !bWebReduced && View.FogInscatteringColorCubemap != nullptr;
+	const bool bUseFogSecondTerm = !bWebReduced && !bSimpleFog && (View.ExponentialFogParameters2.Z > 0); // Fog Density in Z
 	const bool bUseFogDirectionalInscatering = !bSimpleFog && !bUseFogInscatteringColorCubemap && (View.DirectionalInscatteringColor.GetLuminance() > 0 || View.bUseDirectionalInscattering);
 	
 	bFogHasComposedLocalFogVolumes = bShouldRenderVolumetricFog && ShouldRenderLocalFogVolume(Scene, *View.Family) && ShouldRenderLocalFogVolumeInVolumetricFog(Scene, *View.Family, bShouldRenderVolumetricFog);
 	const bool bComposeHalfResLFV = View.LocalFogVolumeViewData.bUseHalfResLocalFogVolume;
 	bFogHasComposedLocalFogVolumes |= bComposeHalfResLFV;
+	bFogHasComposedLocalFogVolumes &= !AreLocalFogVolumesLeftOutOfWebReducedSet(View.GetShaderPlatform());
 
 	FMobileFogPS::FPermutationDomain PsPermutationVector;
 	PsPermutationVector.Set<FMobileFogPS::FSupportHeightFog>(bUseHeightFog);
@@ -203,7 +219,7 @@ void FMobileSceneRenderer::RenderFog(FRHICommandList& RHICmdList, const FViewInf
 	PsPermutationVector.Set<FMobileFogPS::FSupportFogSecondTerm>(bUseFogSecondTerm);
 	PsPermutationVector.Set<FMobileFogPS::FSupportAerialPerspective>(bUseAerialPerspective);
 	PsPermutationVector.Set<FMobileFogPS::FSupportFogDirectionalLightInScattering>(bUseFogDirectionalInscatering);
-	PsPermutationVector.Set<FMobileFogPS::FSupportVolumetricFog>(bShouldRenderVolumetricFog);
+	PsPermutationVector.Set<FMobileFogPS::FSupportVolumetricFog>(bShouldRenderVolumetricFog && !bWebReduced);
 	PsPermutationVector.Set<FMobileFogPS::FSupportLocalFogVolume>(bFogHasComposedLocalFogVolumes ? (bComposeHalfResLFV ? 2 : 1) : 0);
 	
 	TShaderMapRef<FMobileFogPS> PixelShader(View.ShaderMap, PsPermutationVector);

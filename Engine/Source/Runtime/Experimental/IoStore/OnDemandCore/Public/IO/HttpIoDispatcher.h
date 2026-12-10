@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -6,6 +7,7 @@
 #include "Containers/SharedString.h"
 #include "Delegates/Delegate.h"
 #include "IO/IoBuffer.h"
+#include "IO/IoChunkId.h"
 #include "IO/IoHash.h"
 #include "IO/IoOffsetLength.h"
 #include "IO/IoStatus.h"
@@ -27,7 +29,7 @@ UE_API DECLARE_LOG_CATEGORY_EXTERN(LogHttpIoDispatcher, Log, All);
 	#endif
 #endif
 
-class FIoChunkId;
+class IIoDispatcherPrioritizer;
 
 namespace UE
 {
@@ -123,21 +125,26 @@ FIoHttpRange FIoHttpRange::FromOffsetAndLength(const FIoOffsetAndLength& OffsetA
 	return FIoHttpRange(IntCastChecked<uint32>(OffsetAndLength.GetOffset()), IntCastChecked<uint32>(End));
 }
 
-/** Non shipping metadata about an HTTP request. */
+/**
+ * Per-request metadata. The ChunkId is stored unconditionally so the HTTP
+ * backend's prioritizer hook can read it in all build configurations; the
+ * trace machinery that historically lived behind UE_HTTP_METADATA_ENABLED
+ * remains gated where it's emitted (TRACE_* macros), not where the data is
+ * stored.
+ */
 class FIoHttpMetadata
 {
 public:
-	UE_API						FIoHttpMetadata();
-	UE_API						FIoHttpMetadata(const FIoChunkId& ChunkId);
-	UE_API						~FIoHttpMetadata();
-	UE_API void					SetChunkId(const FIoChunkId& ChunkId);
-	UE_API const FIoChunkId&	GetChunkId() const;
+								FIoHttpMetadata() = default;
+	explicit					FIoHttpMetadata(const FIoChunkId& InChunkId)
+									: ChunkId(InChunkId)
+								{}
+
+	void						SetChunkId(const FIoChunkId& InChunkId)	{ ChunkId = InChunkId; }
+	const FIoChunkId&			GetChunkId() const						{ return ChunkId; }
 
 private:
-#if UE_HTTP_METADATA_ENABLED
-	struct FMetadata;
-	TSharedPtr<FMetadata>		Metadata;
-#endif
+	FIoChunkId					ChunkId = FIoChunkId::InvalidChunkId;
 };
 
 /** Options for controlling the behavior of an HTTP request. */
@@ -450,6 +457,37 @@ public:
 
 	[[nodiscard]] UE_API static FIoStatus		CacheResponse(const FIoHttpResponse& Response);
 	[[nodiscard]] UE_API static FIoStatus		EvictFromCache(const FIoHttpResponse& Response);
+
+	/**
+	 * Register an IIoDispatcherPrioritizer to drive HTTP request priorities.
+	 * The HTTP backend consults the registered prioritizer at request enqueue
+	 * time and again whenever the prioritizer signals re-evaluation via
+	 * IIoDispatcherPrioritizer::RequestPriorityUpdate(). Pass an empty
+	 * TSharedPtr to unregister.
+	 *
+	 * Lifetime: ownership is shared. The facade keeps a strong reference
+	 * until the next SetPrioritizer call clears it; in-flight callers (e.g.
+	 * the HTTP backend mid-GetPriority) hold their own copy of the
+	 * TSharedPtr returned from GetPrioritizer() and so keep the prioritizer
+	 * alive until they release it. This closes the load-then-call
+	 * use-after-free window inherent in raw-pointer registration.
+	 *
+	 * Timing: safe to call before FHttpIoDispatcher::Initialize — the
+	 * shared pointer lives on the facade and is read on demand by the
+	 * underlying dispatcher.
+	 *
+	 * Thread-safe.
+	 */
+	UE_API static void												SetPrioritizer(TSharedPtr<IIoDispatcherPrioritizer> InPrioritizer);
+
+	/**
+	 * Read the currently-registered prioritizer, or an empty TSharedPtr if
+	 * none. Returning a TSharedPtr by value increments the ref count on the
+	 * caller's thread, so the prioritizer is guaranteed to stay alive until
+	 * the returned handle goes out of scope. Engine-internal — called by
+	 * the HTTP backend impl. Thread-safe.
+	 */
+	[[nodiscard]] UE_API static TSharedPtr<IIoDispatcherPrioritizer>	GetPrioritizer();
 
 	DECLARE_MULTICAST_DELEGATE_OneParam(FHostGroupRegistered, const FName&);
 	UE_API static FHostGroupRegistered&			OnHostGroupRegistered();

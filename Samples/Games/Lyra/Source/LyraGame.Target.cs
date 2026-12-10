@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 using UnrealBuildTool;
 using System;
@@ -25,12 +26,17 @@ public class LyraGameTarget : TargetRules
 	{
 		ILogger Logger = Target.Logger;
 		
-		Target.DefaultBuildSettings = BuildSettingsVersion.V7;
+		Target.DefaultBuildSettings = BuildSettingsVersion.V8;
 		Target.IncludeOrderVersion = EngineIncludeOrderVersion.Latest;
 
 		bool bIsTest = Target.Configuration == UnrealTargetConfiguration.Test;
 		bool bIsShipping = Target.Configuration == UnrealTargetConfiguration.Shipping;
 		bool bIsDedicatedServer = Target.Type == TargetType.Server;
+		if (Target.Type == TargetType.Game)
+		{
+			// Offline and listen-server matches run the authority-side game code (bots, teams, damage, server travel)
+			Target.bWithServerCode = true;
+		}
 		if (Target.BuildEnvironment == TargetBuildEnvironment.Unique)
 		{
 			Target.CppCompileWarningSettings.ShadowVariableWarningLevel = WarningLevel.Error;

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "ChaosClothAsset/ClothAsset.h"
 #include "ChaosClothAsset/ClothAssetBuilder.h"
@@ -28,13 +29,14 @@
 #if WITH_EDITOR
 #include "DerivedDataCacheInterface.h"
 #include "Interfaces/ITargetPlatformManagerModule.h"
+#include "SkinnedAssetCompiler.h"
 #endif
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(ClothAsset)
 
 // If Chaos cloth asset derived data needs to be rebuilt (new format, serialization differences, etc.) replace the version GUID below with a new one. 
 // In case of merge conflicts with DDC versions, you MUST generate a new GUID and set this new GUID as the version.
-#define CHAOS_CLOTH_ASSET_DERIVED_DATA_VERSION TEXT("479D81081F3A4A22B3C22ED4B278680E")
+#define CHAOS_CLOTH_ASSET_DERIVED_DATA_VERSION TEXT("B244D9ADC0864371B055A07BB5ECA9D8")
 
 #define LOCTEXT_NAMESPACE "ChaosClothAsset"
 
@@ -433,6 +435,12 @@ void UChaosClothAsset::Build(
 {
 	using namespace UE::Chaos::ClothAsset;
 
+#if WITH_EDITOR
+	// Finish any pending async build before touching the asset.
+	// Its post load can still read the cloth collections under a read lock, which the access below does not wait on.
+	FSkinnedAssetCompilingManager::Get().FinishCompilation({ this });
+#endif
+
 	// Reset the asset's collection
 	TArray<TSharedRef<const FManagedArrayCollection>>& OutClothCollections = GetClothCollectionsInternal();
 	OutClothCollections.Reset(InClothCollections.Num());
@@ -580,6 +588,12 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 void UChaosClothAsset::Build(TArray<FChaosClothAssetLodTransitionDataCache>* InOutTransitionCache)
 {
 	using namespace UE::Chaos::ClothAsset;
+
+#if WITH_EDITOR
+	// Finish any pending async build before touching the asset.
+	// The build scope below stops property access from waiting on it.
+	FSkinnedAssetCompilingManager::Get().FinishCompilation({ this });
+#endif
 
 	// Unregister dependent components, the context will reregister them at the end of the scope
 	const FMultiComponentReregisterContext MultiComponentReregisterContext(GetDependentComponents());

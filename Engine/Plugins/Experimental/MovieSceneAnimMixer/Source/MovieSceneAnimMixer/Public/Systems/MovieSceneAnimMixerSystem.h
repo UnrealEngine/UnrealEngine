@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -13,6 +14,7 @@
 #include "EvaluationVM/Tasks/BlendKeyframes.h"
 #include "EvaluationVM/EvaluationProgram.h"
 #include "Animation/AnimNotifyQueue.h"
+#include "AnimMixerComponentTypes.h"
 #include "MovieSceneAnimMixerNotifyTypes.h"
 #include "MovieSceneAnimMixerSystem.generated.h"
 
@@ -26,9 +28,14 @@ namespace UE::UAF
 	struct FEvaluationProgram;
 }
 
+namespace UE::MovieScene
+{
+	struct FAnimMixerValueStore;
+}
+
 // Target type that writes the mixer's evaluated pose to a named bus.
 // Other mixers can then read from the bus via UMovieSceneAnimBusSection.
-USTRUCT(meta=(DisplayName="Bus Target"))
+USTRUCT(meta=(DisplayName="Bus Target", PythonType))
 struct MOVIESCENEANIMMIXER_API FMovieSceneAnimBusTarget : public FMovieSceneMixedAnimationTarget
 {
 	GENERATED_BODY()
@@ -41,10 +48,7 @@ struct MOVIESCENEANIMMIXER_API FMovieSceneAnimBusTarget : public FMovieSceneMixe
 		return HashCombine(GetTypeHash(FMovieSceneAnimBusTarget::StaticStruct()), GetTypeHash(Target.BusName));
 	}
 
-	FMovieSceneAnimBusTarget(FName InBusName)
-		: BusName(InBusName)
-	{
-	}
+	FMovieSceneAnimBusTarget(FName InBusName);
 
 	FMovieSceneAnimBusTarget()
 		: BusName(NAME_None)
@@ -70,6 +74,10 @@ struct FMovieSceneAnimMixerEntry
 
 	TWeakPtr<FMovieSceneAnimMixer> WeakMixer;
 	TSharedPtr<FAnimNextEvaluationTask> EvalTask;
+	/** This entry's contribution as an anim node description. Set instead of EvalTask on the AnimOp path. */
+	UE::MovieScene::FAnimMixerNodeDescPtr NodeDesc;
+	/** The per-frame values of this entry's contribution to the mixer's tree, which bindings in that tree read. */
+	TSharedPtr<UE::MovieScene::FAnimMixerValueStore> ValueStore;
 	/** Shared pointer to the root motion for this entry if it came from a FMovieSceneRootMotionSettings on a mixer
 	 * @note: Only to be used for lifetime management to keep FMovieSceneAnimMixer::WeakRootMotion alive!
 	 *        This may be null even if the result of the mix still has root motion */
@@ -122,6 +130,23 @@ struct FMovieSceneAnimMixerEntry
 	}
 };
 
+#if WITH_DEV_AUTOMATION_TESTS
+namespace UE::MovieScene
+{
+	/**
+	 * Runs the mixer's blend policy over a hand-built mixer and returns what each backend made of it.
+	 *
+	 * Both outputs come from a single pass of the same policy, so a difference between them is a
+	 * difference between the backends rather than between two descriptions of the arrangement.
+	 */
+	MOVIESCENEANIMMIXER_API bool BuildMixerOutputsForTest(
+		const FMovieSceneAnimMixer& Mixer,
+		TSharedPtr<UE::UAF::FEvaluationProgram>& OutProgram,
+		FAnimMixerNodeDescPtr& OutNodeTree,
+		const TMap<TWeakObjectPtr<UMovieSceneAnimationMixerLayer>, FLayerBlendTaskBuilder>* LayerBlendTaskMap = nullptr);
+}
+#endif
+
 // Key into the mixer map- one mixer per bound object per animation target
 
 struct FMovieSceneAnimMixerKey
@@ -151,6 +176,9 @@ struct FMovieSceneAnimMixer
 	TSharedPtr<UE::UAF::FEvaluationProgram> EvaluationProgram;
 	TWeakPtr<FMovieSceneMixerRootMotionComponentData> WeakRootMotion;
 
+	// The per-frame values of the published tree that sit above every entry's contribution
+	TSharedPtr<UE::MovieScene::FAnimMixerValueStore> ValueStore;
+
 	// Per-section anim-notify dispatch list, refreshed each frame alongside EvaluationProgram.
 	// Each batch carries one section's notifies with its final blend weight (intra-layer
 	// normalize * layer weight * exposure factor). Consumers move-and-clear this list.
@@ -179,6 +207,55 @@ struct FMovieSceneAnimMixer
 	}
 };
 
+namespace UE::MovieScene
+{
+	/**
+	 * Points the per-frame values in a mixer's tree at the value store of the contribution each belongs to.
+	 *
+	 * A contribution's store is kept on the entry it came from, and the values of the tree itself on the mixer.
+	 * Published trees hold their stores too, so a store outlives its entry while a consumer still reads an
+	 * older tree. See DescReconcile::BindMixerTreeValues.
+	 */
+	MOVIESCENEANIMMIXER_API void BindMixerValues(FMovieSceneAnimMixer& Mixer, TInstancedStruct<UE::UAF::FUAFAnimNodeDesc>& Tree);
+}
+
+/**
+ * Closes a weighted average, turning the summed root back into a rotation.
+ *
+ * The generic normalize step only reaches bones, and the root transform is carried on an attribute,
+ * so without this the root keeps the length the summing gave it and scales the character by it.
+ */
+USTRUCT()
+struct FMovieSceneNormalizeRotationsWithRootMotionTask : public FAnimNextEvaluationTask
+{
+	GENERATED_BODY()
+
+	DECLARE_ANIM_EVALUATION_TASK(FMovieSceneNormalizeRotationsWithRootMotionTask)
+
+	virtual void Execute(UE::UAF::FEvaluationVM& VM) const override;
+};
+
+/**
+ * Starts a weighted average, keeping the root transform's weight.
+ *
+ * The generic attribute code normalises a rotation after scaling it, and a normalised quaternion has
+ * had its weight taken back out. The root transform is therefore scaled here and left unnormalised
+ * until the whole average has been summed, which is what makes an even blend land evenly.
+ */
+USTRUCT()
+struct FMovieSceneBlendOverwriteAbsoluteTask : public FAnimNextEvaluationTask
+{
+	GENERATED_BODY()
+
+	DECLARE_ANIM_EVALUATION_TASK(FMovieSceneBlendOverwriteAbsoluteTask)
+
+	static FMovieSceneBlendOverwriteAbsoluteTask Make(float ScaleFactor);
+
+	virtual void Execute(UE::UAF::FEvaluationVM& VM) const override;
+
+	UPROPERTY()
+	float ScaleFactor = 0.0f;
+};
 
 /*
  * Sequencer weighted average addition blend task
@@ -187,7 +264,7 @@ struct FMovieSceneAnimMixer
  *     so the resulting stack state is:
 
  * Top = (Top-1) + (Top * ScaleFactor)
- * 
+ *
  * Note that rotations will not be normalized after this task.
  */
 USTRUCT()
@@ -245,16 +322,19 @@ struct MOVIESCENEANIMMIXER_API FMovieSceneAnimBusData
 {
 	TSharedPtr<UE::UAF::FEvaluationProgram> Program;
 
+	// The same pose as an anim node tree, for readers running on the anim node backend.
+	UE::MovieScene::FAnimMixerNodeDescPtr NodeDesc;
+
 	// True if the bus-target mixer has entries with root motion settings.
 	bool bHasRootMotion = false;
 
-	bool IsValid() const { return Program.IsValid(); }
+	bool IsValid() const { return Program.IsValid() || NodeDesc.IsValid(); }
 };
 
 // Takes in evaluation tasks with optional pose weight, masks, priority and a given animation target.
-// Constructs a hierarchical 'mixer' per bound object per target. 
+// Constructs a hierarchical 'mixer' per bound object per target.
 // Similar to blender systems, in a 'many to one' operation, each mixer will create an entity with a single evaluation task
-// wrapping the full blend operation, with the target component. 
+// wrapping the full blend operation, with the target component.
 // This entity is then consumed by the appropriate target animation system in order to produce the result on the mesh.
 UCLASS(MinimalAPI)
 class UMovieSceneAnimMixerSystem
@@ -297,7 +377,8 @@ public:
 	// Store a pose result into the named bus for the given bound object
 	MOVIESCENEANIMMIXER_API void StoreBusData(FObjectKey BoundObject, FName BusName, TSharedPtr<FMovieSceneAnimBusData> Data);
 
-	// Read a stored bus pose for the given bound object and bus name (returns null if not written this frame)
+	// Read a stored bus pose for the given bound object and bus name (returns null if not written this frame).
+	// Game thread only.
 	MOVIESCENEANIMMIXER_API TSharedPtr<FMovieSceneAnimBusData> ReadBusData(FObjectKey BoundObject, FName BusName) const;
 
 	// Clear all bus storage (called at the start of each evaluation frame)
@@ -326,8 +407,9 @@ private:
 	// Map of animation mixers
 	TMap<FMovieSceneAnimMixerKey, TSharedPtr<FMovieSceneAnimMixer>> Mixers;
 
-	// Bus storage: per-object, per-bus-name pose data written by bus-target mixers
-	// and read by bus sections. Cleared at the start of each evaluation frame.
+	// Bus storage: per-object, per-bus-name pose data written by bus-target mixers and read by the
+	// mixers consuming them as they build. Cleared at the start of each evaluation frame. Game thread
+	// only: a reader running on another thread is handed what it needs when its tree or program is built.
 	TMap<FMovieSceneAnimBusStorageKey, TSharedPtr<FMovieSceneAnimBusData>> BusStorage;
 
 	TMap<FObjectKey, FBusTopologyCache> BusTopologyByObject;
@@ -345,11 +427,17 @@ private:
 	virtual void OnSchedulePersistentTasks(UE::MovieScene::IEntitySystemScheduler* TaskScheduler) override;
 	virtual void OnCleanTaggedGarbage() override;
 
-	void HandlePreFlush(UMovieSceneEntitySystemLinker* InLinker);
+	/**
+	 * Queues an update for each sequence with a mixer track whose accumulated offset cache is out of date, which
+	 * rebuilds the cache once it has run and leaves the sequence evaluated with the rebuilt cache. The rebuild
+	 * evaluates the sequence at other times, which the runner allows only once an update has finished.
+	 */
+	void QueueAccumulatedOffsetCacheRebuilds();
 
 	UPROPERTY()
 	TObjectPtr<UMovieSceneRootMotionSystem> RootMotionSystem;
 
-	FDelegateHandle PreFlushHandle;
-	bool bInsidePreFlush = false;
+	/** Tracks with a rebuild queued that has not run yet. Shared with each queued rebuild, which takes its tracks back
+	 *  out when it is done with, whether it ran or the runner dropped its update. */
+	TSharedRef<TSet<TWeakObjectPtr<UMovieSceneAnimationMixerTrack>>> TracksAwaitingRebuild = MakeShared<TSet<TWeakObjectPtr<UMovieSceneAnimationMixerTrack>>>();
 };

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Graph/UAFAnimGraphTrace.h"
 
@@ -37,6 +38,7 @@ namespace UE::UAF
 
 		FExecutionContext ExecutionContext;
 		TArray<FWeakTraitPtr, TInlineAllocator<8, TMemStackAllocator<>>> Traits;
+		TArray<FWeakTraitPtr, TInlineAllocator<8, TMemStackAllocator<>>> StackChildren;
 		TSet<uint64> TracedInstances;
 		
 		FMemStack& MemStack = FMemStack::Get();
@@ -65,7 +67,8 @@ namespace UE::UAF
 				
 				if (TraitStack.GetInterface(HierarchyTrait))
 				{
-					IHierarchy::GetStackChildren(ExecutionContext, TraitStack, Traits);
+					IHierarchy::GetStackChildren(ExecutionContext, TraitStack, StackChildren);
+					Traits.Append(MoveTemp(StackChildren));
 				}
 			}
 		}

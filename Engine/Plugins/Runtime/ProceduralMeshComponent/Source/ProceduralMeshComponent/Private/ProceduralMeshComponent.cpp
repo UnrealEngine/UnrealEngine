@@ -1,4 +1,5 @@
-// Copyright Epic Games, Inc. All Rights Reserved. 
+// Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "ProceduralMeshComponent.h"
 #include "BodySetupEnums.h"
@@ -162,6 +163,7 @@ public:
 						FRayTracingGeometryInitializer Initializer;
 						Initializer.DebugName = DebugName;
 						Initializer.IndexBuffer = NewSection->IndexBuffer.IndexBufferRHI;
+						Initializer.IndexBufferStride = NewSection->IndexBuffer.IndexBufferRHI->GetStride();
 						Initializer.TotalPrimitiveCount = NewSection->IndexBuffer.Indices.Num() / 3;
 						Initializer.GeometryType = RTGT_Triangles;
 						Initializer.bFastBuild = true;
@@ -272,6 +274,7 @@ public:
 
 					FRayTracingGeometryInitializer Initializer;
 					Initializer.IndexBuffer = Section->IndexBuffer.IndexBufferRHI;
+					Initializer.IndexBufferStride = Section->IndexBuffer.IndexBufferRHI->GetStride();
 					Initializer.TotalPrimitiveCount = Section->IndexBuffer.Indices.Num() / 3;
 					Initializer.GeometryType = RTGT_Triangles;
 					Initializer.bFastBuild = true;

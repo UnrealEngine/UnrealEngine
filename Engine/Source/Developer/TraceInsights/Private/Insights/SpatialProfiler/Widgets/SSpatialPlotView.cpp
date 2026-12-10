@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "SSpatialPlotView.h"
 
@@ -333,12 +334,17 @@ void SSpatialPlotView::Tick(const FGeometry& AllottedGeometry, const double InCu
 
 	Tooltip.Update();
 
-	TArray<ISpatialPlotViewExtender*> Extenders = GetExtenders();
-	for (ISpatialPlotViewExtender* Extender : Extenders)
+	TArray<ISpatialPlotViewExtender*> VisibleExtenders;
+	for (ISpatialPlotViewExtender* Extender : GetExtenders())
 	{
+		if (HiddenExtenders.Contains(Extender->GetLayerName()))
+		{
+			continue;
+		}
 		Extender->Tick(TickParams);
+		VisibleExtenders.Add(Extender);
 	}
-	CacheExtenderDrawStates(Extenders);
+	CacheExtenderDrawStates(VisibleExtenders);
 
 	if (bShouldAutoFrame)
 	{
@@ -395,11 +401,6 @@ void SSpatialPlotView::CacheExtenderDrawStates(const TArray<ISpatialPlotViewExte
 
 		for (ISpatialPlotViewExtender* Extender : InExtenders)
 		{
-			if (HiddenExtenders.Contains(Extender->GetLayerName()))
-			{
-				continue;
-			}
-
 			FExtenderDrawState& NewExtenderDrawState = NewExtenderDrawStates.AddDefaulted_GetRef();
 			NewExtenderDrawState.Extender = Extender;
 			NewExtenderDrawState.CachedChangeSerial = Extender->GetChangeSerial();

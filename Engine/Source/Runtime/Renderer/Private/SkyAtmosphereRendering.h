@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 	SkyAtmosphereRendering.h
@@ -109,6 +110,7 @@ struct FSkyAtmosphereRenderContext
 	float AerialPerspectiveStartDepthInCm;
 	float NearClippingDistance;
 	ERHIFeatureLevel::Type FeatureLevel;
+	EShaderPlatform ShaderPlatform;
 
 	TRDGUniformBufferRef<FVolumeShadowingShaderParametersGlobal0> LightShadowShaderParams0UniformBuffer{};
 	TRDGUniformBufferRef<FVolumeShadowingShaderParametersGlobal1> LightShadowShaderParams1UniformBuffer{};
@@ -150,9 +152,7 @@ public:
 
 	void CreateDistantSkyLightLutBufferAndSRV(FRDGBuilder& GraphBuilder);
 	TRefCountPtr<FRDGPooledBuffer>& GetDistantSkyLightLutBuffer();
-	TRefCountPtr<FRDGPooledBuffer>& GetMobileDistantSkyLightLutBuffer();
 	FRHIShaderResourceView* GetDistantSkyLightLutBufferSRV();
-	FRHIShaderResourceView* GetMobileDistantSkyLightLutBufferSRV();
 
 	FRDGTextureRef GetTransmittanceLutTexture(FRDGBuilder& GraphBuilder) const { return GraphBuilder.RegisterExternalTexture(TransmittanceLutTexture); }
 
@@ -175,8 +175,6 @@ private:
 	TRefCountPtr<IPooledRenderTarget> MultiScatteredLuminanceLutTexture;
 	TRefCountPtr<FRDGPooledBuffer> DistantSkyLightLutBuffer;
 	FRHIShaderResourceView* DistantSkyLightLutBufferSRV = nullptr;
-	TRefCountPtr<FRDGPooledBuffer> MobileDistantSkyLightLutBuffer;
-	FRHIShaderResourceView* MobileDistantSkyLightLutBufferSRV = nullptr;
 };
 
 /** Pending RDG resource to commit after the pre-pass / nanite rasterization so that RenderSkyAtmosphereLookUpTables() can overlap them on async compute. */
@@ -191,13 +189,14 @@ private:
 	{
 		FRDGTextureRef SkyAtmosphereViewLutTexture = nullptr;
 		FRDGTextureRef SkyAtmosphereCameraAerialPerspectiveVolume = nullptr;
+		FRDGTextureRef SkyAtmosphereCameraAerialPerspectiveVolumeMieOnly = nullptr;
+		FRDGTextureRef SkyAtmosphereCameraAerialPerspectiveVolumeRayOnly = nullptr;
 	};
 
 	FSceneRenderer* SceneRenderer = nullptr;
 	TArray<FViewRDGResources, TInlineAllocator<4>> ViewResources;
 
 	FRDGBufferRef DistantSkyLightLutBuffer = nullptr;
-	FRDGBufferRef MobileDistantSkyLightLutBuffer = nullptr;
 	FRDGTextureRef RealTimeReflectionCaptureSkyAtmosphereViewLutTexture = nullptr;
 	FRDGTextureRef RealTimeReflectionCaptureCamera360APLutTexture = nullptr;
 

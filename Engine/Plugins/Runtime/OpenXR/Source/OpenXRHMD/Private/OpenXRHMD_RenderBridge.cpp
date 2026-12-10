@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "OpenXRHMD_RenderBridge.h"
 #include "OpenXRHMD.h"
@@ -150,6 +151,12 @@ public:
 	{
 		ensure(IsInRenderingThread() || IsInRHIThread());
 		GetID3D12DynamicRHI()->RHIRunOnQueue(ED3D12RHIRunOnQueueType::Graphics, [CodeToRun](ID3D12CommandQueue* Queue) { CodeToRun(); }, false);
+	}
+	virtual void FlushRHISubmissionThread() override
+	{
+		// Payloads execute in FIFO order on the submission thread, so waiting for this empty
+		// callback's submission guarantees all previously enqueued callbacks have executed.
+		GetID3D12DynamicRHI()->RHIRunOnQueue(ED3D12RHIRunOnQueueType::Graphics, [](ID3D12CommandQueue*) {}, true);
 	}
 
 private:
@@ -346,6 +353,12 @@ public:
 	{
 		ensure(IsInRenderingThread() || IsInRHIThread());
 		GetIVulkanDynamicRHI()->RHIRunOnQueue(EVulkanRHIRunOnQueueType::Graphics, [CodeToRun](VkQueue Queue) { CodeToRun(); }, false);
+	}
+	virtual void FlushRHISubmissionThread() override
+	{
+		// Payloads execute in FIFO order on the submission thread, so waiting for this empty
+		// callback's submission guarantees all previously enqueued callbacks have executed.
+		GetIVulkanDynamicRHI()->RHIRunOnQueue(EVulkanRHIRunOnQueueType::Graphics, [](VkQueue) {}, true);
 	}
 
 private:

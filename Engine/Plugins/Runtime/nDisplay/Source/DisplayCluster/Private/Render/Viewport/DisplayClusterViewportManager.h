@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -73,6 +74,7 @@ public:
 	virtual IDisplayClusterViewportManagerPreview& GetViewportManagerPreview() override;
 	virtual const IDisplayClusterViewportManagerPreview& GetViewportManagerPreview() const override;
 
+	virtual void SetBloom(const TSharedRef<IDisplayClusterBloom, ESPMode::ThreadSafe>& InBloom) override;
 
 	virtual const IDisplayClusterViewportManagerProxy* GetProxy() const override;
 	virtual       IDisplayClusterViewportManagerProxy* GetProxy() override;
@@ -290,6 +292,12 @@ public:
 
 	// nDisplay multi-viewport AutoExposure feature.
 	const TSharedRef<class FDisplayClusterAutoExposure> AutoExposure;
+
+	// nDisplay's seamless bloom that this manager made, the only one it releases.
+	const TSharedRef<class FDisplayClusterBloom, ESPMode::ThreadSafe> OwnBloom;
+
+	// The seamless bloom the viewports render with: OwnBloom, or one shared with other viewport managers (SetBloom).
+	TSharedRef<class FDisplayClusterBloom, ESPMode::ThreadSafe> Bloom;
 
 private:
 	// Render thread proxy manager. Deleted on render thread

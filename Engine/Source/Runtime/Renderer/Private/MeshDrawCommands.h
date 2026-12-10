@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 MeshDrawCommands.h: Mesh draw commands.
@@ -61,7 +62,6 @@ public:
 	EShadingPath ShadingPath;
 	EShaderPlatform ShaderPlatform;
 	EMeshPass::Type PassType;
-	bool bUseGPUScene;
 	bool bDynamicInstancing;
 	bool bReverseCulling;
 	bool bRenderSceneTwoSided;
@@ -212,5 +212,6 @@ RENDERER_API extern void SortAndMergeDynamicPassMeshDrawCommands(
 	FMeshCommandOneFrameArray& VisibleMeshDrawCommands,
 	FDynamicMeshDrawCommandStorage& MeshDrawCommandStorage,
 	FRHIBuffer*& OutPrimitiveIdVertexBuffer,
+	FRHIBuffer*& OutInstanceIdVertexBuffer,
 	uint32 InstanceFactor,
 	const FGPUScenePrimitiveCollector* DynamicPrimitiveCollector);

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 	Renderer.cpp: Renderer module implementation.
@@ -32,6 +33,9 @@
 #include "VisualizeTexturePresent.h"
 #include "MeshPassProcessor.inl"
 #include "DebugViewModeRendering.h"
+#if UE_ENABLE_DEBUG_DRAWING
+#include "Skinning/AnimSequenceTransformProviderDebugView.h"
+#endif
 #include "EditorPrimitivesRendering.h"
 #include "VisualizeTexturePresent.h"
 #include "ScreenSpaceDenoise.h"
@@ -50,6 +54,7 @@
 #include "PrimitiveSceneShaderData.h"
 #include "MeshDrawCommandStats.h"
 #include "LocalFogVolumeRendering.h"
+#include "AmbientLightingVolumeRendering.h"
 #include "Rendering/RayTracingGeometryManager.h"
 #include "PathTracing.h"
 #include "LightFunctionAtlas.h"
@@ -186,6 +191,9 @@ void FRendererModule::StartupModule()
 			InitMeshEdgesViewExtension();
 			InitSkinnedMeshDebugViewExtension();
 			InitVisualizeColorGradingExtension();
+#if UE_ENABLE_DEBUG_DRAWING
+			FAnimSequenceTransformProviderDebugView::Init();
+#endif
 		});
 	}
 
@@ -199,6 +207,10 @@ void FRendererModule::StartupModule()
 
 void FRendererModule::ShutdownModule()
 {
+#if UE_ENABLE_DEBUG_DRAWING
+	FAnimSequenceTransformProviderDebugView::Shutdown();
+#endif
+
 	UnregisterStopRenderingThreadDelegate(StopRenderingThreadDelegate);
 
 #if WITH_STATE_STREAM
@@ -274,6 +286,7 @@ BEGIN_SHADER_PARAMETER_STRUCT(FDrawTileMeshPassParameters, )
 	SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FTranslucentBasePassUniformParameters, TranslucentBasePass)
 	SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FOpaqueBasePassUniformParameters, OpaqueBasePass)
 	SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FMobileBasePassUniformParameters, MobileBasePass)
+	SHADER_PARAMETER_RDG_UNIFORM_BUFFER(LightFunctionAtlas::FMobileLightFunctionAtlasUniformParameters, MobileLightFunctionAtlas)	// null unless r.Mobile.LightFunctionAtlas
 	RENDER_TARGET_BINDING_SLOTS()
 END_SHADER_PARAMETER_STRUCT()
 
@@ -291,7 +304,7 @@ FSceneUniformBuffer* FRendererModule::CreateSinglePrimitiveSceneUniformBuffer(FR
 {
 	FSceneUniformBuffer& SceneUniforms = *GraphBuilder.AllocObject<FSceneUniformBuffer>();
 
-	if (Mesh.VertexFactory->GetPrimitiveIdStreamIndex(FeatureLevel, EVertexInputStreamType::PositionOnly) >= 0)
+	if (Mesh.VertexFactory->SupportsGPUScene(FeatureLevel))
 	{
 		FMeshBatchElement& MeshElement = Mesh.Elements[0];
 
@@ -396,50 +409,48 @@ FSceneUniformBuffer* FRendererModule::CreateSinglePrimitiveSceneUniformBuffer(FR
 	return &SceneUniforms;
 }
 
-TRDGUniformBufferRef<FBatchedPrimitiveParameters> FRendererModule::CreateSinglePrimitiveUniformView(FRDGBuilder& GraphBuilder, const FViewInfo& SceneView, FMeshBatch& Mesh)
+TRDGUniformBufferRef<FInstanceCullingGlobalUniforms> FRendererModule::CreateSinglePrimitiveInstanceCullingUniformBuffer(FRDGBuilder& GraphBuilder, FStaticShaderPlatform ShaderPlatform, FMeshBatch& Mesh)
 {
-	return CreateSinglePrimitiveUniformView(GraphBuilder, SceneView.FeatureLevel, SceneView.GetShaderPlatform(), Mesh);
-}
+	if (!PlatformGPUSceneUsesUniformBufferView(ShaderPlatform) ||
+		!Mesh.VertexFactory->SupportsGPUScene(GetMaxSupportedFeatureLevel(ShaderPlatform)))
+	{
+		return FInstanceCullingContext::CreateDummyInstanceCullingUniformBuffer(GraphBuilder);
+	}
 
-TRDGUniformBufferRef<FBatchedPrimitiveParameters> FRendererModule::CreateSinglePrimitiveUniformView(FRDGBuilder& GraphBuilder, ERHIFeatureLevel::Type FeatureLevel, EShaderPlatform ShaderPlatform, FMeshBatch& Mesh)
-{
-	check(PlatformGPUSceneUsesUniformBufferView(ShaderPlatform));
+	FMeshBatchElement& MeshElement = Mesh.Elements[0];
+	checkf(Mesh.Elements.Num() == 1, TEXT("Only 1 batch element currently supported by CreateSinglePrimitiveInstanceCullingUniformBuffer"));
+	checkf(MeshElement.PrimitiveUniformBuffer == nullptr, TEXT("CreateSinglePrimitiveInstanceCullingUniformBuffer does not currently support an explicit primitive uniform buffer on vertex factories which manually fetch primitive data.  Use PrimitiveUniformBufferResource instead."));
 
-	FBatchedPrimitiveParameters* BatchedPrimitiveParameters = GraphBuilder.AllocParameters<FBatchedPrimitiveParameters>();
+	FInstanceCullingGlobalUniforms* InstanceCullingGlobalUniforms = GraphBuilder.AllocParameters<FInstanceCullingGlobalUniforms>();
+	FRDGBufferRef DummyBuffer = GSystemTextures.GetDefaultStructuredBuffer(GraphBuilder, 4);
+	InstanceCullingGlobalUniforms->InstanceIdsBuffer = GraphBuilder.CreateSRV(DummyBuffer);
+	InstanceCullingGlobalUniforms->PageInfoBuffer = GraphBuilder.CreateSRV(DummyBuffer);
+	InstanceCullingGlobalUniforms->BufferCapacity = 0;
 
-	FRDGBufferDesc PrimitiveDataBufferDesc = FRDGBufferDesc::CreateStructuredUploadDesc(16u, (PLATFORM_MAX_UNIFORM_BUFFER_RANGE / 16u));
-	PrimitiveDataBufferDesc.Usage |= EBufferUsageFlags::UniformBuffer;
-	FRDGBufferRef PrimitiveDataBuffer = nullptr;
+	FRDGBufferDesc UBODesc = FRDGBufferDesc::CreateStructuredDesc(16u, (PLATFORM_MAX_UNIFORM_BUFFER_RANGE / 16u));
+	UBODesc.Usage |= EBufferUsageFlags::UniformBuffer | EBufferUsageFlags::ShaderResource;
+	FRDGBufferRef SinglePrimitiveBuffer = GraphBuilder.CreateBuffer(UBODesc, TEXT("SinglePrimitiveData"));
+	FRDGBufferRef SingleInstanceBuffer = GraphBuilder.CreateBuffer(UBODesc, TEXT("SingleInstanceData"));
+
+	// Identity parameters
+	FBatchedPrimitiveShaderData PrimitiveShaderData{};
+	FBatchedInstanceShaderData InstanceShaderData{};
+	if (MeshElement.PrimitiveUniformBufferResource)
+	{
+		checkf(MeshElement.NumInstances == 1, TEXT("CreateSinglePrimitiveInstanceCullingUniformBuffer does not currently support instancing"));
+		// Force PrimitiveId to be 0 in the shader
+		MeshElement.PrimitiveIdMode = PrimID_ForceZero;
+		FPrimitiveUniformShaderParameters PrimitiveParams = *(const FPrimitiveUniformShaderParameters*)MeshElement.PrimitiveUniformBufferResource->GetContents();
+		// Now we just need to fill out the first entry of a batched primitive data in a buffer
+		PrimitiveShaderData = FBatchedPrimitiveShaderData(PrimitiveParams);
+		InstanceShaderData = FBatchedInstanceShaderData(PrimitiveParams, 0);
+	}
+	GraphBuilder.QueueBufferUpload(SinglePrimitiveBuffer, PrimitiveShaderData.Data.GetData(), PrimitiveShaderData.Data.Num() * sizeof(FVector4f));
+	GraphBuilder.QueueBufferUpload(SingleInstanceBuffer, InstanceShaderData.Data.GetData(), InstanceShaderData.Data.Num() * sizeof(FVector4f));
 	
-	if (Mesh.VertexFactory->GetPrimitiveIdStreamIndex(FeatureLevel, EVertexInputStreamType::PositionOnly) >= 0)
-	{
-		FMeshBatchElement& MeshElement = Mesh.Elements[0];
-		checkf(Mesh.Elements.Num() == 1, TEXT("Only 1 batch element currently supported by CreateSinglePrimitiveUniformView"));
-		checkf(MeshElement.PrimitiveUniformBuffer == nullptr, TEXT("CreateSinglePrimitiveUniformView does not currently support an explicit primitive uniform buffer on vertex factories which manually fetch primitive data.  Use PrimitiveUniformBufferResource instead."));
-
-		if (MeshElement.PrimitiveUniformBufferResource)
-		{
-			checkf(MeshElement.NumInstances == 1, TEXT("CreateSinglePrimitiveUniformView does not currently support instancing"));
-			// Force PrimitiveId to be 0 in the shader
-			MeshElement.PrimitiveIdMode = PrimID_ForceZero;
-			FPrimitiveUniformShaderParameters PrimitiveParams = *(const FPrimitiveUniformShaderParameters*)MeshElement.PrimitiveUniformBufferResource->GetContents();
-			// Now we just need to fill out the first entry of a batched primitive data in a buffer
-			FBatchedPrimitiveShaderData ShaderData(PrimitiveParams);
-			PrimitiveDataBuffer = GraphBuilder.CreateBuffer(PrimitiveDataBufferDesc, TEXT("SinglePrimitiveUniformView"));
-			GraphBuilder.QueueBufferUpload(PrimitiveDataBuffer, ShaderData.Data.GetData(), ShaderData.Data.Num() * sizeof(FVector4f));
-		}
-	}
-
-	if (PrimitiveDataBuffer == nullptr)
-	{
-		// Upload Identity parameters
-		FBatchedPrimitiveShaderData ShaderData{};
-		PrimitiveDataBuffer = GraphBuilder.CreateBuffer(PrimitiveDataBufferDesc, TEXT("SinglePrimitiveUniformView"));
-		GraphBuilder.QueueBufferUpload(PrimitiveDataBuffer, ShaderData.Data.GetData(), ShaderData.Data.Num() * sizeof(FVector4f));
-	}
-
-	BatchedPrimitiveParameters->Data = GraphBuilder.CreateSRV(PrimitiveDataBuffer);
-	return GraphBuilder.CreateUniformBuffer(BatchedPrimitiveParameters);
+	InstanceCullingGlobalUniforms->BatchedPrimitiveData = GraphBuilder.CreateSRV(SinglePrimitiveBuffer, PF_A32B32G32R32F);
+	InstanceCullingGlobalUniforms->BatchedInstanceData = GraphBuilder.CreateSRV(SingleInstanceBuffer, PF_A32B32G32R32F);
+	return GraphBuilder.CreateUniformBuffer(InstanceCullingGlobalUniforms);
 }
 
 static float GetEmissiveMaxValueForPixelFormat(EPixelFormat PixelFormat)
@@ -529,6 +540,7 @@ void FRendererModule::DrawTileMesh(FCanvasRenderContext& RenderContext, FMeshPas
 		View.ForwardLightingResources.SetUniformBuffer(CreateDummyForwardLightUniformBuffer(GraphBuilder, View.GetShaderPlatform()));
 		View.ForwardLightingResources.SetShadowUniformBuffer(CreateDummyForwardDirLightShadowUniformBuffer(GraphBuilder));
 		SetDummyLocalFogVolumeForView(GraphBuilder, View);
+		SetDummyAmbientLightingVolumeForView(GraphBuilder, View);
 
 		// Create a disabled LightFunctionAtlas to be able to render base pass.
 		LightFunctionAtlas::FLightFunctionAtlas LightFunctionAtlas;
@@ -612,11 +624,15 @@ void FRendererModule::DrawTileMesh(FCanvasRenderContext& RenderContext, FMeshPas
 						TexCreate_DepthStencilTargetable);
 
 					FRDGTextureRef DepthStencilSink = GraphBuilder.CreateTexture(DepthStencilSinkDesc, TEXT("DrawTileMesh.DepthStencilSink"));
+
+					// Fast clear for depth tests to work not cause black pixel due to uninitialised depth texture.
+					AddClearDepthStencilPass(GraphBuilder, DepthStencilSink);
+
 					PassParameters->RenderTargets.DepthStencil = FDepthStencilBinding(
 						DepthStencilSink,
-						ERenderTargetLoadAction::ENoAction,
-						ERenderTargetLoadAction::EClear,
-						FExclusiveDepthStencil::DepthNop_StencilWrite);
+						ERenderTargetLoadAction::ELoad,
+						ERenderTargetLoadAction::ELoad,
+						FExclusiveDepthStencil::DepthRead_StencilWrite);
 				}
 
 				PassParameters->TranslucentBasePass = CreateTranslucentBasePassUniformBuffer(GraphBuilder, Scene, View);
@@ -641,6 +657,7 @@ void FRendererModule::DrawTileMesh(FCanvasRenderContext& RenderContext, FMeshPas
 			else // Mobile
 			{
 				PassParameters->MobileBasePass = CreateMobileBasePassUniformBuffer(GraphBuilder, View, EMobileBasePass::Translucent, EMobileSceneTextureSetupMode::None);
+				PassParameters->MobileLightFunctionAtlas = LightFunctionAtlas::CreateMobileForwardUniformBuffer(GraphBuilder, View, false);
 
 				AddDrawDynamicMeshPass(GraphBuilder, RDG_EVENT_NAME("TranslucentMobile"), PassParameters, View, RenderContext.GetViewportRect(), RenderContext.GetScissorRect(),
 					[Scene, &View, DrawRenderState, &Mesh](FDynamicPassMeshDrawListContext* DynamicMeshPassContext)
@@ -713,6 +730,7 @@ void FRendererModule::DrawTileMesh(FCanvasRenderContext& RenderContext, FMeshPas
 				else // Mobile
 				{
 					PassParameters->MobileBasePass = CreateMobileBasePassUniformBuffer(GraphBuilder, View, EMobileBasePass::Opaque, EMobileSceneTextureSetupMode::None);
+					PassParameters->MobileLightFunctionAtlas = LightFunctionAtlas::CreateMobileForwardUniformBuffer(GraphBuilder, View, false);
 
 					AddDrawDynamicMeshPass(GraphBuilder, RDG_EVENT_NAME("OpaqueMobile"), PassParameters, View, RenderContext.GetViewportRect(), RenderContext.GetScissorRect(),
 						[Scene, &View, DrawRenderState, &Mesh](FDynamicPassMeshDrawListContext* DynamicMeshPassContext)

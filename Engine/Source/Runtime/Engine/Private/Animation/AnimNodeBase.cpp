@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Animation/AnimNodeBase.h"
 #include "Animation/AnimInstanceProxy.h"
@@ -401,7 +402,7 @@ void FPoseLink::Evaluate(FPoseContext& Output)
 				Output.AnimInstanceProxy->RecordNodeAttribute(*Output.AnimInstanceProxy, SourceID, LinkID, UE::Anim::FAttributes::Attributes);
 
 				TArray<FName, TInlineAllocator<8>> AttributeKeyNames;
-				if (Output.CustomAttributes.GetAllKeyNames(AttributeKeyNames))
+				if (Output.CustomAttributes.GetAllIdentifierNames(AttributeKeyNames))
 				{
 					for (const FName& AttributeKeyName : AttributeKeyNames)
 					{
@@ -473,7 +474,7 @@ void FComponentSpacePoseLink::EvaluateComponentSpace(FComponentSpacePoseContext&
 				Output.AnimInstanceProxy->RecordNodeAttribute(*Output.AnimInstanceProxy, SourceID, LinkID, UE::Anim::FAttributes::Attributes);
 
 				TArray<FName, TInlineAllocator<8>> AttributeKeyNames;
-				if (Output.CustomAttributes.GetAllKeyNames(AttributeKeyNames))
+				if (Output.CustomAttributes.GetAllIdentifierNames(AttributeKeyNames))
 				{
 					for (const FName& AttributeKeyName : AttributeKeyNames)
 					{

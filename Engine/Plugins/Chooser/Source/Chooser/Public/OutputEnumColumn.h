@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 #pragma once
 
 #include "CoreMinimal.h"
@@ -48,6 +49,9 @@ public:
 	FChooserOutputEnumRowData DefaultRowValue;
 
 	UE_API virtual void PostLoad() override;
+
+	// Bitflags enums are edited as masks, which don't map to a single enumerator, so their cells don't store a ValueName
+	UE_API static bool IsBitflagsEnum(const UEnum* Enum);
 #endif
 	
 	UPROPERTY()
@@ -70,6 +74,11 @@ public:
 
 	UE_API virtual void AddToDetails (FInstancedPropertyBag& PropertyBag, int32 ColumnIndex, int32 RowIndex) override;
 	UE_API virtual void SetFromDetails(FInstancedPropertyBag& PropertyBag, int32 ColumnIndex, int32 RowIndex) override;
+
+	// Sets a cell's Value and keeps its ValueName in sync, so PostLoad/EnumChanged don't restore a stale value from the name.
+	// RowIndex may be ChooserColumn_SpecialIndex_Fallback to set the FallbackValue.
+	UE_API void SetValue(uint8 Value, int32 RowIndex);
+
 	virtual void CopyFallback(FChooserColumnBase& SourceColumn) override { FallbackValue = static_cast<FOutputEnumColumn&>(SourceColumn).FallbackValue; }
 	
 	UE_API virtual void EnumChanged(const UEnum* Enum) override;

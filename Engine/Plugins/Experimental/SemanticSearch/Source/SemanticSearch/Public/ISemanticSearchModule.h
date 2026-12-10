@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -21,7 +22,7 @@ namespace UE::SemanticSearch
 			static const FName ModuleName = "SemanticSearch";
 			return FModuleManager::LoadModuleChecked<ISemanticSearchModule>(ModuleName);
 		}
-
+		
 		virtual void RegisterEmbeddingProvider(TUniquePtr<IEmbeddingProvider>&& EmbeddingProvider, bool bRebuildIndex) = 0;
 
 		/** Returns the active embedding provider, or nullptr if none has been registered. */

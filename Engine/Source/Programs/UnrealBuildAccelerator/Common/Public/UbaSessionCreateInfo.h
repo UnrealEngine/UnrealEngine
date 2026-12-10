@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -23,6 +24,7 @@ namespace uba
 		const tchar* traceChannelName = nullptr;// If set, the trace name is announced on this TraceChannel. When launchVisualizer is also set, a new visualizer is only spawned if no listener is detected on the channel; otherwise the existing visualizer picks up the trace via the channel.
 		const tchar* traceOutputFile = nullptr; // Output file. Will be written at end of run.
 		const tchar* extraInfo = nullptr;		// Extra info that will be stored in the trace info about the session
+		const tchar* invisibleFolders = nullptr;// Semi colon separated folders whose contents are never read by any process. Files written there are kept out of the file mapping and directory tables
 		bool logToFile = false;					// Set to true to have all processes write a log file with function calls.
 		bool useUniqueId = true;				// If true, id of session will be "yymmdd_hhmmss". Otherwise "Debug"
 		bool allowCustomAllocator = true;		// Allow detouring of allocator inside processes.
@@ -42,7 +44,6 @@ namespace uba
 		bool storeIntermediateFilesCompressed = false;	// Compiler will write intermediate files (.obj, .pch etc) compressed to disk and will be decompressed when used
 		bool readIntermediateFilesCompressed = false;	// Set to true to support reading compressed .obj files. This flag will not compress new obj files
 		bool allowLocalDetour = true;			// Allow local processes to be detoured. If this is false it is up to outside logic to register all created/deleted files
-		bool extractObjFilesSymbols = false;	// Will extract import/export symbols to a file
 		bool treatTempDirAsEmpty = true;		// If this is true, directory table will always see temp as empty. Use sub directories of temp instead
 		bool useFakeVolumeSerial = true;		// Fake volume serials reduce the directory table size since serials end up being compressed down to one byte
 		bool allowDiscardVirtualMemory = false;	// Set to true to use DiscardVirtualMemory around map/unmap views of file mappings. This seems to speed up perf quite a lot

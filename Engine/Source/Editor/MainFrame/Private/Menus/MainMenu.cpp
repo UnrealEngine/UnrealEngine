@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Menus/MainMenu.h"
 #include "Framework/Commands/UIAction.h"
@@ -641,7 +642,7 @@ void FMainMenu::RegisterToolsMenu()
 
 		// Access to the legacy 'Submit Files' dialog. Git / Subversion require this.
 		if (SourceControlModule.IsEnabled() && !SourceControlModule.GetProvider().UsesChangelists() &&
-			SourceControlModule.GetProvider().GetName() != SourceControlProviders::GetUrcProviderName())
+			SourceControlModule.GetProvider().GetName() != SourceControlProviders::GetLoreProviderName())
 		{
 			InSection.AddMenuEntry(
 				FMainFrameCommands::Get().SubmitContent,
@@ -671,7 +672,7 @@ void FMainMenu::RegisterToolsMenu()
 	{
 		ISourceControlModule& SourceControlModule = ISourceControlModule::Get();
 
-		if (SourceControlModule.GetProvider().GetName() == SourceControlProviders::GetUrcProviderName())
+		if (SourceControlModule.GetProvider().GetName() == SourceControlProviders::GetLoreProviderName())
 		{
 			InSection.AddMenuEntry(
 				FMainFrameCommands::Get().ViewSnapshotHistory,
@@ -686,7 +687,7 @@ void FMainMenu::RegisterToolsMenu()
 	{
 		ISourceControlModule& SourceControlModule = ISourceControlModule::Get();
 
-		if (SourceControlModule.GetProvider().GetName() == SourceControlProviders::GetUrcProviderName())
+		if (SourceControlModule.GetProvider().GetName() == SourceControlProviders::GetLoreProviderName())
 		{
 			InSection.AddMenuEntry(
 				FMainFrameCommands::Get().ViewBranchExplorer,

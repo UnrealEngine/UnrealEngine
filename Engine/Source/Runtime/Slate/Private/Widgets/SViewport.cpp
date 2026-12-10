@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Widgets/SViewport.h"
 #include "Rendering/DrawElements.h"
@@ -6,6 +7,7 @@
 #include "Application/SlateApplicationBase.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Input/HittestGrid.h"
+#include "Textures/SlateShaderResource.h"
 #include "Types/NavigationMetaData.h"
 
 DECLARE_CYCLE_STAT(TEXT("Game UI Tick"), STAT_ViewportTickTime, STATGROUP_Slate);
@@ -164,7 +166,10 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	// Only draw a quad if not rendering directly to the backbuffer
 	if( !ShouldRenderDirectly() )
 	{
-		if( ViewportInterfacePin.IsValid() && ViewportInterfacePin->GetViewportRenderTargetTexture() != nullptr && !ViewportInterfacePin->GetViewportRenderTargetTexture()->Debug_IsDestroyed())
+		// ISlateViewport::GetViewportRenderTargetTexture() is not a pure accessor query it once and test that result.
+		const FSlateShaderResource* const ViewportRenderTargetTexture = ViewportInterfacePin.IsValid() ? ViewportInterfacePin->GetViewportRenderTargetTexture() : nullptr;
+
+		if( ViewportRenderTargetTexture != nullptr && !ViewportRenderTargetTexture->Debug_IsDestroyed() )
 		{
 			FSlateDrawElement::MakeViewport( OutDrawElements, LayerId, AllottedGeometry.ToPaintGeometry(), ViewportInterfacePin, DrawEffects, InWidgetStyle.GetColorAndOpacityTint() );
 		}

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 	PhysAnim.cpp: Code for supporting animation/physics blending
@@ -12,6 +13,7 @@
 #include "Math/QuatRotationTranslationMatrix.h"
 #include "Rendering/SkeletalMeshRenderData.h"
 #include "Physics/Experimental/PhysScene_Chaos.h"
+#include "Physics/PhysicsReplicationCache.h"
 #include "PhysicsEngine/PhysicsConstraintTemplate.h"
 #include "PhysicsEngine/PhysicsAsset.h"
 #include "PhysicsEngine/SkeletalBodySetup.h"
@@ -704,6 +706,9 @@ void USkeletalMeshComponent::UpdateKinematicBonesToAnim(const TArray<FTransform>
 							else
 							{
 								FPhysicsInterface::SetGlobalPose_AssumesLocked(ActorHandle, BoneTransform);
+
+								// Notify physics replication of the teleport. No-op on clients.
+								FPhysicsReplicationCache::RegisterTeleport(ActorHandle, PhysScene);
 							}
 
 							if(!PhysicsAsset->SkeletalBodySetups[i]->bSkipScaleFromAnimation)
@@ -811,8 +816,14 @@ void USkeletalMeshComponent::UpdateRBJointMotors()
 			int32 BoneIndex = GetSkeletalMeshAsset()->GetRefSkeleton().FindBoneIndex(JointChildBoneName);
 
 			// If we found this bone, and a visible bone that is not the root, and its joint is motorised in some way..
+#if !UE_BUILD_SHIPPING
+			const bool bDebugForceVisible = GSkinnedMeshForceShowHiddenBones || UE::Anim::GAlwaysAnimateHiddenBones;
+#else
+			const bool bDebugForceVisible = false;
+#endif
+			const bool bForceVisible = bDebugForceVisible || GetSkeletalMeshAsset()->GetAlwaysAnimateHiddenBones();
 			if( (BoneIndex != INDEX_NONE) && (BoneIndex != 0) &&
-				(GetBoneVisibilityStates()[BoneIndex] == BVS_Visible) &&
+				(bForceVisible || GetBoneVisibilityStates()[BoneIndex] == BVS_Visible) &&
 				(CI->IsAngularOrientationDriveEnabled()) )
 			{
 				PRAGMA_DISABLE_DEPRECATION_WARNINGS

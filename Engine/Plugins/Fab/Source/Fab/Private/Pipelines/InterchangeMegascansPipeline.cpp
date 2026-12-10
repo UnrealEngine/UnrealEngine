@@ -1,4 +1,5 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "InterchangeMegascansPipeline.h"
 
@@ -420,7 +421,7 @@ void UInterchangeMegascansPipeline::SetupMeshLod(UInterchangeStaticMeshFactoryNo
             CommonPipelineDataFactoryNode->GetCustomGlobalOffsetTransform(GlobalOffsetTransform);
         }
 
-		FTransform CompleteSceneNodeTransform = UE::Interchange::Private::MeshHelper::CalculateCompleteSceneNodeTransform(BaseNodeContainer, SceneNode, bBakeMeshes, bBakePivotMeshes, GlobalOffsetTransform);
+		FTransform CompleteSceneNodeTransform = UE::Interchange::Private::MeshHelper::GetCompleteSceneNodeTransform(BaseNodeContainer, SceneNode, bBakeMeshes, bBakePivotMeshes, GlobalOffsetTransform);
 		StaticMeshLodDataNode->AddLODMeshData(FInterchangeLODMeshData(MeshNodeUid, CompleteSceneNodeTransform));
 		StaticMeshFactoryNode->AddTargetNodeUid(MeshNodeUid);
 

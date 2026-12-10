@@ -857,6 +857,163 @@
         <member name="P:EpicGames.Horde.Agents.GetAgentResponse.Comment">
             <summary>Comment for this agent</summary>
         </member>
+        <member name="T:EpicGames.Horde.Agents.GetAgentLeaseSummaryResponse">
+            <summary>
+            Slim lease summary attached to each agent on the v2 list endpoint.
+            </summary>
+            <param name="Id">Identifier for the lease</param>
+            <param name="ParentId">Identifier for the parent lease</param>
+            <param name="Name">Name of the lease</param>
+            <param name="LogId">Log id for this lease</param>
+            <param name="StartTime">Time at which the lease started (UTC)</param>
+            <param name="FinishTime">Time at which the lease finished (UTC), if any</param>
+            <param name="Outcome">Outcome of the lease, if it has finished</param>
+        </member>
+        <member name="M:EpicGames.Horde.Agents.GetAgentLeaseSummaryResponse.#ctor(EpicGames.Horde.Agents.Leases.LeaseId,System.Nullable{EpicGames.Horde.Agents.Leases.LeaseId},System.String,System.Nullable{EpicGames.Horde.Logs.LogId},System.DateTime,System.Nullable{System.DateTime},System.Nullable{EpicGames.Horde.Agents.Leases.LeaseOutcome})">
+            <summary>
+            Slim lease summary attached to each agent on the v2 list endpoint.
+            </summary>
+            <param name="Id">Identifier for the lease</param>
+            <param name="ParentId">Identifier for the parent lease</param>
+            <param name="Name">Name of the lease</param>
+            <param name="LogId">Log id for this lease</param>
+            <param name="StartTime">Time at which the lease started (UTC)</param>
+            <param name="FinishTime">Time at which the lease finished (UTC), if any</param>
+            <param name="Outcome">Outcome of the lease, if it has finished</param>
+        </member>
+        <member name="P:EpicGames.Horde.Agents.GetAgentLeaseSummaryResponse.Id">
+            <summary>Identifier for the lease</summary>
+        </member>
+        <member name="P:EpicGames.Horde.Agents.GetAgentLeaseSummaryResponse.ParentId">
+            <summary>Identifier for the parent lease</summary>
+        </member>
+        <member name="P:EpicGames.Horde.Agents.GetAgentLeaseSummaryResponse.Name">
+            <summary>Name of the lease</summary>
+        </member>
+        <member name="P:EpicGames.Horde.Agents.GetAgentLeaseSummaryResponse.LogId">
+            <summary>Log id for this lease</summary>
+        </member>
+        <member name="P:EpicGames.Horde.Agents.GetAgentLeaseSummaryResponse.StartTime">
+            <summary>Time at which the lease started (UTC)</summary>
+        </member>
+        <member name="P:EpicGames.Horde.Agents.GetAgentLeaseSummaryResponse.FinishTime">
+            <summary>Time at which the lease finished (UTC), if any</summary>
+        </member>
+        <member name="P:EpicGames.Horde.Agents.GetAgentLeaseSummaryResponse.Outcome">
+            <summary>Outcome of the lease, if it has finished</summary>
+        </member>
+        <member name="T:EpicGames.Horde.Agents.GetAgentSummaryResponse">
+            <summary>
+            Slim agent summary returned by <c>GET /api/v2/agents</c>. Drops fields the dashboard list view does not
+            consume (rate, session id, resources, capabilities, workspaces, etc).
+            </summary>
+            <param name="Id">The agent's unique id</param>
+            <param name="Enabled">Whether the agent is currently enabled</param>
+            <param name="Status">Status of the agent</param>
+            <param name="Ephemeral">Whether the agent is ephemeral</param>
+            <param name="Online">Whether the agent is currently online</param>
+            <param name="Deleted">Whether this agent has expired</param>
+            <param name="PendingConform">Whether a conform job is pending</param>
+            <param name="PendingFullConform">Whether a full conform job is pending</param>
+            <param name="PendingRestart">Whether a restart is pending</param>
+            <param name="PendingShutdown">Whether a shutdown is pending</param>
+            <param name="LastShutdownReason">The reason for the last shutdown</param>
+            <param name="LastConformTime">Last time a conform was attempted</param>
+            <param name="ConformAttemptCount">Number of times a conform has been attempted</param>
+            <param name="Version">The current client version</param>
+            <param name="Properties">Allowlisted properties for the agent, in <c>KEY=VALUE</c> form</param>
+            <param name="UpdateTime">Last update time of this agent</param>
+            <param name="LastOnlineTime">Last time that the agent was online</param>
+            <param name="Pools">Pools for this agent</param>
+            <param name="Leases">Active leases for this agent</param>
+            <param name="Comment">Comment for this agent</param>
+        </member>
+        <member name="M:EpicGames.Horde.Agents.GetAgentSummaryResponse.#ctor(EpicGames.Horde.Agents.AgentId,System.Boolean,EpicGames.Horde.Agents.AgentStatus,System.Boolean,System.Boolean,System.Boolean,System.Boolean,System.Boolean,System.Boolean,System.Boolean,System.String,System.DateTime,System.Nullable{System.Int32},System.String,System.Collections.Generic.IReadOnlyList{System.String},System.DateTime,System.Nullable{System.DateTime},System.Collections.Generic.IReadOnlyList{EpicGames.Horde.Agents.Pools.PoolId},System.Collections.Generic.IReadOnlyList{EpicGames.Horde.Agents.GetAgentLeaseSummaryResponse},System.String)">
+            <summary>
+            Slim agent summary returned by <c>GET /api/v2/agents</c>. Drops fields the dashboard list view does not
+            consume (rate, session id, resources, capabilities, workspaces, etc).
+            </summary>
+            <param name="Id">The agent's unique id</param>
+            <param name="Enabled">Whether the agent is currently enabled</param>
+            <param name="Status">Status of the agent</param>
+            <param name="Ephemeral">Whether the agent is ephemeral</param>
+            <param name="Online">Whether the agent is currently online</param>
+            <param name="Deleted">Whether this agent has expired</param>
+            <param name="PendingConform">Whether a conform job is pending</param>
+            <param name="PendingFullConform">Whether a full conform job is pending</param>
+            <param name="PendingRestart">Whether a restart is pending</param>
+            <param name="PendingShutdown">Whether a shutdown is pending</param>
+            <param name="LastShutdownReason">The reason for the last shutdown</param>
+            <param name="LastConformTime">Last time a conform was attempted</param>
+            <param name="ConformAttemptCount">Number of times a conform has been attempted</param>
+            <param name="Version">The current client version</param>
+            <param name="Properties">Allowlisted properties for the agent, in <c>KEY=VALUE</c> form</param>
+            <param name="UpdateTime">Last update time of this agent</param>
+            <param name="LastOnlineTime">Last time that the agent was online</param>
+            <param name="Pools">Pools for this agent</param>
+            <param name="Leases">Active leases for this agent</param>
+            <param name="Comment">Comment for this agent</param>
+        </member>
+        <member name="P:EpicGames.Horde.Agents.GetAgentSummaryResponse.Id">
+            <summary>The agent's unique id</summary>
+        </member>
+        <member name="P:EpicGames.Horde.Agents.GetAgentSummaryResponse.Enabled">
+            <summary>Whether the agent is currently enabled</summary>
+        </member>
+        <member name="P:EpicGames.Horde.Agents.GetAgentSummaryResponse.Status">
+            <summary>Status of the agent</summary>
+        </member>
+        <member name="P:EpicGames.Horde.Agents.GetAgentSummaryResponse.Ephemeral">
+            <summary>Whether the agent is ephemeral</summary>
+        </member>
+        <member name="P:EpicGames.Horde.Agents.GetAgentSummaryResponse.Online">
+            <summary>Whether the agent is currently online</summary>
+        </member>
+        <member name="P:EpicGames.Horde.Agents.GetAgentSummaryResponse.Deleted">
+            <summary>Whether this agent has expired</summary>
+        </member>
+        <member name="P:EpicGames.Horde.Agents.GetAgentSummaryResponse.PendingConform">
+            <summary>Whether a conform job is pending</summary>
+        </member>
+        <member name="P:EpicGames.Horde.Agents.GetAgentSummaryResponse.PendingFullConform">
+            <summary>Whether a full conform job is pending</summary>
+        </member>
+        <member name="P:EpicGames.Horde.Agents.GetAgentSummaryResponse.PendingRestart">
+            <summary>Whether a restart is pending</summary>
+        </member>
+        <member name="P:EpicGames.Horde.Agents.GetAgentSummaryResponse.PendingShutdown">
+            <summary>Whether a shutdown is pending</summary>
+        </member>
+        <member name="P:EpicGames.Horde.Agents.GetAgentSummaryResponse.LastShutdownReason">
+            <summary>The reason for the last shutdown</summary>
+        </member>
+        <member name="P:EpicGames.Horde.Agents.GetAgentSummaryResponse.LastConformTime">
+            <summary>Last time a conform was attempted</summary>
+        </member>
+        <member name="P:EpicGames.Horde.Agents.GetAgentSummaryResponse.ConformAttemptCount">
+            <summary>Number of times a conform has been attempted</summary>
+        </member>
+        <member name="P:EpicGames.Horde.Agents.GetAgentSummaryResponse.Version">
+            <summary>The current client version</summary>
+        </member>
+        <member name="P:EpicGames.Horde.Agents.GetAgentSummaryResponse.Properties">
+            <summary>Allowlisted properties for the agent, in <c>KEY=VALUE</c> form</summary>
+        </member>
+        <member name="P:EpicGames.Horde.Agents.GetAgentSummaryResponse.UpdateTime">
+            <summary>Last update time of this agent</summary>
+        </member>
+        <member name="P:EpicGames.Horde.Agents.GetAgentSummaryResponse.LastOnlineTime">
+            <summary>Last time that the agent was online</summary>
+        </member>
+        <member name="P:EpicGames.Horde.Agents.GetAgentSummaryResponse.Pools">
+            <summary>Pools for this agent</summary>
+        </member>
+        <member name="P:EpicGames.Horde.Agents.GetAgentSummaryResponse.Leases">
+            <summary>Active leases for this agent</summary>
+        </member>
+        <member name="P:EpicGames.Horde.Agents.GetAgentSummaryResponse.Comment">
+            <summary>Comment for this agent</summary>
+        </member>
         <member name="T:EpicGames.Horde.Agents.GetAgentTelemetryResponse">
             <summary>
             Telemetry data for an agent
@@ -972,6 +1129,16 @@
             The operating system (Linux, MacOS, Windows)
             </summary>
         </member>
+        <member name="F:EpicGames.Horde.Agents.KnownPropertyNames.OsDistribution">
+            <summary>
+            OS distribution / version description (e.g. "Microsoft Windows 11 Pro", "Ubuntu 24.04")
+            </summary>
+        </member>
+        <member name="F:EpicGames.Horde.Agents.KnownPropertyNames.Cpu">
+            <summary>
+            CPU model description
+            </summary>
+        </member>
         <member name="F:EpicGames.Horde.Agents.KnownPropertyNames.OsFamilyCompatibility">
             <summary>
             Compatible operating system (mainly for Linux WINE agents to advertise Windows support)
@@ -1062,6 +1229,15 @@
             <summary>
             ID of current lease
             </summary>
+        </member>
+        <member name="M:EpicGames.Horde.Agents.KnownPropertyNames.FormatDiskFreeSpace(System.String,System.Int64)">
+            <summary>
+            Formats a disk-free-space property as <c>{name}={bytes}</c>, flooring the byte count to a 4 GiB bucket.
+            </summary>
+            <remarks>
+            Quantizing keeps the per-heartbeat property string stable so the server-side SequenceEqual check
+            on Properties skips the DB write when only the live disk free space has drifted.
+            </remarks>
         </member>
         <member name="T:EpicGames.Horde.Agents.KnownResourceNames">
             <summary>
@@ -12141,9 +12317,12 @@
         </member>
         <member name="M:EpicGames.Horde.Compute.AgentMessageHandler.ResolveEnvVars(System.Collections.Generic.IReadOnlyDictionary{System.String,System.String})">
             <summary>
-            Flattens and merges available env vars to be used for compute process execution
+            Flattens and merges available env vars to be used for compute process execution.
+            Keys present in the agent-owned <c>_envVars</c> are reserved: any client-supplied value
+            (including <c>null</c>) for such a key is ignored and the agent's value is kept. A single
+            Information-level log line is emitted per collision, with the key name only.
             </summary>
-            <param name="envVars">Optional extra env vars</param>
+            <param name="envVars">Optional extra env vars supplied by the client</param>
             <returns>Merged environment variables</returns>
         </member>
         <member name="M:EpicGames.Horde.Compute.AgentMessageHandler.getuid">
@@ -12333,6 +12512,27 @@
         <member name="M:EpicGames.Horde.Compute.Buffers.SharedMemoryBufferDetail.WaitToWriteAsync(System.Threading.CancellationToken)">
             <inheritdoc/>
         </member>
+        <member name="T:EpicGames.Horde.Compute.Clients.ComputeWorkerOptions">
+            <summary>
+            Options controlling the behaviour of a locally spawned compute worker subprocess.
+            Used by <see cref="T:EpicGames.Horde.Compute.Clients.AgentComputeClient"/> to forward capability-enabling settings
+            (container engine, Wine) that would otherwise be picked up from agent settings on
+            the production path. Designed so new fields can be added without churning
+            <see cref="T:EpicGames.Horde.Compute.Clients.AgentComputeClient"/>'s constructor signature.
+            </summary>
+        </member>
+        <member name="P:EpicGames.Horde.Compute.Clients.ComputeWorkerOptions.ContainerEngineExecutablePath">
+            <summary>
+            Path to the container engine executable (e.g. <c>/usr/bin/docker</c> or <c>/usr/bin/podman</c>).
+            When null, container execution is disabled for tasks handled by the spawned worker.
+            </summary>
+        </member>
+        <member name="P:EpicGames.Horde.Compute.Clients.ComputeWorkerOptions.WineExecutablePath">
+            <summary>
+            Path to the Wine executable. When null, Wine-wrapped execution is disabled for tasks
+            handled by the spawned worker.
+            </summary>
+        </member>
         <member name="T:EpicGames.Horde.Compute.Clients.AgentComputeClient">
             <summary>
             Runs a local Horde Agent process to process compute requests without communicating with a server
@@ -12368,13 +12568,14 @@
         <member name="M:EpicGames.Horde.Compute.Clients.AgentComputeClient.LeaseImpl.CloseAsync(System.Threading.CancellationToken)">
             <inheritdoc/>
         </member>
-        <member name="M:EpicGames.Horde.Compute.Clients.AgentComputeClient.#ctor(System.String,System.Int32,Microsoft.Extensions.Logging.ILogger)">
+        <member name="M:EpicGames.Horde.Compute.Clients.AgentComputeClient.#ctor(System.String,System.Int32,Microsoft.Extensions.Logging.ILogger,EpicGames.Horde.Compute.Clients.ComputeWorkerOptions)">
             <summary>
             Constructor
             </summary>
             <param name="hordeAgentAssembly">Path to the Horde Agent assembly</param>
             <param name="port">Loopback port to connect on</param>
             <param name="logger">Factory for logger instances</param>
+            <param name="workerOptions">Optional settings forwarded to the spawned compute worker subprocess, e.g. container engine path</param>
         </member>
         <member name="M:EpicGames.Horde.Compute.Clients.AgentComputeClient.GetClusterAsync(EpicGames.Horde.Compute.Requirements,System.String,EpicGames.Horde.Compute.ConnectionMetadataRequest,Microsoft.Extensions.Logging.ILogger,System.Threading.CancellationToken)">
             <inheritdoc/>
@@ -16227,6 +16428,13 @@
             Gets the configured server URL, or the default value
             </summary>
         </member>
+        <member name="M:EpicGames.Horde.HordeOptions.GetServerUrlFromEnvironmentOrDefault">
+            <summary>
+            Resolves the server URL the same way <see cref="M:EpicGames.Horde.HordeOptions.GetServerUrlOrDefault"/> would when no
+            <see cref="P:EpicGames.Horde.HordeOptions.ServerUrl"/> override has been set: the <c>UE_HORDE_URL</c> environment variable
+            first, then the per-user registry/config file. Returns null if neither is configured.
+            </summary>
+        </member>
         <member name="M:EpicGames.Horde.HordeOptions.GetServerUrlFromEnvironment">
             <summary>
             Reads the server URL from the environment
@@ -16237,6 +16445,14 @@
             Gets the default server URL for the current user
             </summary>
             <returns>Default URL</returns>
+        </member>
+        <member name="M:EpicGames.Horde.HordeOptions.IsSameServer(System.Uri,System.Uri)">
+            <summary>
+            Tests whether two URLs identify the same Horde server. Compares scheme, host (case-insensitive)
+            and port; path/query/fragment and userinfo are ignored. Different schemes (http vs https) are
+            treated as different servers to block downgrade attacks. Null on either side returns false,
+            and Unicode/Punycode host forms are not normalized to each other.
+            </summary>
         </member>
         <member name="M:EpicGames.Horde.HordeOptions.SetDefaultServerUrl(System.Uri)">
             <summary>
@@ -16936,6 +17152,20 @@
             <inheritdoc/>
         </member>
         <member name="M:EpicGames.Horde.Issues.Handlers.UnacceptableWordsIssueHandler.GetIssues">
+            <inheritdoc/>
+        </member>
+        <member name="T:EpicGames.Horde.Issues.Handlers.VerseBuildIssueHandler">
+            <summary>
+            Instance of a particular Verse build diagnostic
+            </summary>
+        </member>
+        <member name="P:EpicGames.Horde.Issues.Handlers.VerseBuildIssueHandler.Priority">
+            <inheritdoc/>
+        </member>
+        <member name="M:EpicGames.Horde.Issues.Handlers.VerseBuildIssueHandler.HandleEvent(EpicGames.Horde.Issues.IssueEvent)">
+            <inheritdoc/>
+        </member>
+        <member name="M:EpicGames.Horde.Issues.Handlers.VerseBuildIssueHandler.GetIssues">
             <inheritdoc/>
         </member>
         <member name="T:EpicGames.Horde.Issues.Handlers.WorldLeakIssueHandler">
@@ -18620,6 +18850,11 @@
             Whether to mention people on this thread. Useful to disable for testing.
             </summary>
         </member>
+        <member name="P:EpicGames.Horde.Issues.IWorkflow.AutoInviteUsers">
+            <summary>
+            Whether to automatically invite users to the channel
+            </summary>
+        </member>
         <member name="P:EpicGames.Horde.Issues.IWorkflow.InviteRestrictedUsers">
             <summary>
             Uses the admin.conversations.invite API to invite users to the channel
@@ -18778,6 +19013,9 @@
             <inheritdoc/>
         </member>
         <member name="P:EpicGames.Horde.Issues.GetWorkflowResponse.AllowMentions">
+            <inheritdoc/>
+        </member>
+        <member name="P:EpicGames.Horde.Issues.GetWorkflowResponse.AutoInviteUsers">
             <inheritdoc/>
         </member>
         <member name="P:EpicGames.Horde.Issues.GetWorkflowResponse.InviteRestrictedUsers">
@@ -21112,6 +21350,9 @@
             <inheritdoc cref="P:EpicGames.Horde.Jobs.Templates.IChangeQuery.Outcomes"/>
         </member>
         <member name="P:EpicGames.Horde.Jobs.ChangeQueryMessage.CommitTag">
+            <inheritdoc/>
+        </member>
+        <member name="P:EpicGames.Horde.Jobs.ChangeQueryMessage.Default">
             <inheritdoc/>
         </member>
         <member name="M:EpicGames.Horde.Jobs.ChangeQueryMessage.#ctor">
@@ -23550,6 +23791,11 @@
             Finds the last commit with this tag
             </summary>
         </member>
+        <member name="P:EpicGames.Horde.Jobs.Templates.IChangeQuery.Default">
+            <summary>
+            Whether this query should be the default selection in the dashboard dropdown
+            </summary>
+        </member>
         <member name="T:EpicGames.Horde.Jobs.Templates.ITemplateCollection">
             <summary>
             Interface for a collection of template documents
@@ -25045,6 +25291,163 @@
         <member name="P:EpicGames.Horde.Jobs.TestData.GetTestPhaseSessionResponse.ErrorFingerprint">
             <summary>
             The error fingerprint from the event stream
+            </summary>
+        </member>
+        <member name="T:EpicGames.Horde.Jobs.TestData.GetTestIssuesResponse">
+            <summary>
+            Response object for a test issue
+            </summary>
+        </member>
+        <member name="P:EpicGames.Horde.Jobs.TestData.GetTestIssuesResponse.Id">
+            <summary>
+            The unique id of the test issue
+            </summary>
+        </member>
+        <member name="P:EpicGames.Horde.Jobs.TestData.GetTestIssuesResponse.ErrorFingerprints">
+            <summary>
+            The error fingerprints associated with test issue
+            </summary>
+        </member>
+        <member name="P:EpicGames.Horde.Jobs.TestData.GetTestIssuesResponse.Summary">
+            <summary>
+            The summary associated with the test issue
+            </summary>
+        </member>
+        <member name="P:EpicGames.Horde.Jobs.TestData.GetTestIssuesResponse.Notes">
+            <summary>
+            Additional notes associated with the test issue
+            </summary>
+        </member>
+        <member name="P:EpicGames.Horde.Jobs.TestData.GetTestIssuesResponse.StartDate">
+            <summary>
+            The date at which the test issue was acknowledge
+            </summary>
+        </member>
+        <member name="P:EpicGames.Horde.Jobs.TestData.GetTestIssuesResponse.JobIssueIds">
+            <summary>
+            The job issue ids that are associated with the test issue
+            </summary>
+        </member>
+        <member name="P:EpicGames.Horde.Jobs.TestData.GetTestIssuesResponse.ExternalIssueKey">
+            <summary>
+            The external issue key associated with the test issue
+            </summary>
+        </member>
+        <member name="P:EpicGames.Horde.Jobs.TestData.GetTestIssuesResponse.Phases">
+            <summary>
+            The phases that reproduced the test issue
+            </summary>
+        </member>
+        <member name="T:EpicGames.Horde.Jobs.TestData.IssuePhaseOccurenceEntry">
+            <summary>
+            An issue occurence entry for test phase
+            </summary>
+        </member>
+        <member name="P:EpicGames.Horde.Jobs.TestData.IssuePhaseOccurenceEntry.TestId">
+            <summary>
+            The related test id
+            </summary>
+        </member>
+        <member name="P:EpicGames.Horde.Jobs.TestData.IssuePhaseOccurenceEntry.PhaseId">
+            <summary>
+            The related phase id
+            </summary>
+        </member>
+        <member name="T:EpicGames.Horde.Jobs.TestData.GetTestPhaseLatestStateEntry">
+            <summary>
+            Latest phase state
+            </summary>
+        </member>
+        <member name="P:EpicGames.Horde.Jobs.TestData.GetTestPhaseLatestStateEntry.StreamId">
+            <summary>
+            The stream id that the state assosiates with
+            </summary>
+        </member>
+        <member name="P:EpicGames.Horde.Jobs.TestData.GetTestPhaseLatestStateEntry.Outcome">
+            <summary>
+            Phase outcome
+            </summary>
+        </member>
+        <member name="P:EpicGames.Horde.Jobs.TestData.GetTestPhaseLatestStateEntry.ErrorFingerprint">
+            <summary>
+            Phase error fingerprint
+            </summary>
+        </member>
+        <member name="P:EpicGames.Horde.Jobs.TestData.GetTestPhaseLatestStateEntry.CommitId">
+            <summary>
+            The commit id associated with the phase session
+            </summary>
+        </member>
+        <member name="T:EpicGames.Horde.Jobs.TestData.GetStreamPhaseLatestStateChainResponse">
+            <summary>
+            The states of the chain
+            </summary>
+        </member>
+        <member name="P:EpicGames.Horde.Jobs.TestData.GetStreamPhaseLatestStateChainResponse.StreamId">
+            <summary>
+            The stream id that the chain assosiates with
+            </summary>
+        </member>
+        <member name="P:EpicGames.Horde.Jobs.TestData.GetStreamPhaseLatestStateChainResponse.PhaseId">
+            <summary>
+            The phase id that the chain associates with
+            </summary>
+        </member>
+        <member name="P:EpicGames.Horde.Jobs.TestData.GetStreamPhaseLatestStateChainResponse.MetaId">
+            <summary>
+            The meta id that the state assosiates with
+            </summary>
+        </member>
+        <member name="P:EpicGames.Horde.Jobs.TestData.GetStreamPhaseLatestStateChainResponse.Chain">
+            <summary>
+            Cross-stream merge chain with phase outcome per stream.
+            Entries are pre-ordered by RoboMerge merge flow (oldest release at [0], Main at [N-1]).
+            If no merge information is available, only the current stream state is available.
+            </summary>
+        </member>
+        <member name="T:EpicGames.Horde.Jobs.TestData.PatchTestIssueRequest">
+            <summary>
+            Patch Request for test issue
+            </summary>
+        </member>
+        <member name="P:EpicGames.Horde.Jobs.TestData.PatchTestIssueRequest.ErrorFingerprints">
+            <summary>
+            List of error fingerprints to associate with the test issue
+            </summary>
+        </member>
+        <member name="P:EpicGames.Horde.Jobs.TestData.PatchTestIssueRequest.Summary">
+            <summary>
+            The summary associated with the test issue
+            </summary>
+        </member>
+        <member name="P:EpicGames.Horde.Jobs.TestData.PatchTestIssueRequest.Notes">
+            <summary>
+            The notes associated with the test issue
+            </summary>
+        </member>
+        <member name="P:EpicGames.Horde.Jobs.TestData.PatchTestIssueRequest.ExternalIssueKey">
+            <summary>
+            The external issue key associated with the test issue
+            </summary>
+        </member>
+        <member name="P:EpicGames.Horde.Jobs.TestData.PatchTestIssueRequest.JobIssueIds">
+            <summary>
+            List of error fingerprints to associate with the test issue
+            </summary>
+        </member>
+        <member name="P:EpicGames.Horde.Jobs.TestData.PatchTestIssueRequest.Phases">
+            <summary>
+            The list of issue occurence in phases
+            </summary>
+        </member>
+        <member name="T:EpicGames.Horde.Jobs.TestData.PatchTestIssueResponse">
+            <summary>
+            A put test issue reponse
+            </summary>
+        </member>
+        <member name="P:EpicGames.Horde.Jobs.TestData.PatchTestIssueResponse.IssueId">
+            <summary>
+            The id of the test issue
             </summary>
         </member>
         <member name="T:EpicGames.Horde.Jobs.Timing.IJobTiming">
@@ -28590,6 +28993,16 @@
             Default change to use for this job
             </summary>
         </member>
+        <member name="P:EpicGames.Horde.Streams.ITemplateRef.ShowLatestChange">
+            <summary>
+            Whether to show the "Latest Change" option in the change dropdown
+            </summary>
+        </member>
+        <member name="P:EpicGames.Horde.Streams.ITemplateRef.AllowFreeformChange">
+            <summary>
+            Whether to allow freeform changelist number entry in the change dropdown
+            </summary>
+        </member>
         <member name="T:EpicGames.Horde.Streams.IChainedJobTemplate">
             <summary>
             Trigger for another template
@@ -29117,6 +29530,16 @@
         <member name="P:EpicGames.Horde.Streams.GetTemplateRefResponse.DefaultChange">
             <summary>
             List of queries for the default changelist
+            </summary>
+        </member>
+        <member name="P:EpicGames.Horde.Streams.GetTemplateRefResponse.ShowLatestChange">
+            <summary>
+            Whether to show the "Latest Change" option in the change dropdown
+            </summary>
+        </member>
+        <member name="P:EpicGames.Horde.Streams.GetTemplateRefResponse.AllowFreeformChange">
+            <summary>
+            Whether to allow freeform changelist number entry in the change dropdown
             </summary>
         </member>
         <member name="P:EpicGames.Horde.Streams.GetTemplateRefResponse.CanRun">
@@ -31753,9 +32176,33 @@
             Whether to enable the console exporter (for debugging purposes)
             </summary>
         </member>
+        <member name="P:EpicGames.Horde.Utilities.OpenTelemetrySettings.EnableLeaseOtelExport">
+            <summary>
+            Whether to enable OTel export for lease-scoped signals on the agent (logs today; traces and metrics
+            later). Agent-process traces and metrics emitted outside a lease are unaffected.
+            </summary>
+        </member>
+        <member name="P:EpicGames.Horde.Utilities.OpenTelemetrySettings.LeaseServiceName">
+            <summary>
+            Service name used for lease-scoped OTel signals when <see cref="P:EpicGames.Horde.Utilities.OpenTelemetrySettings.EnableLeaseOtelExport"/> is true.
+            </summary>
+        </member>
+        <member name="P:EpicGames.Horde.Utilities.OpenTelemetrySettings.EnableJobOtelExport">
+            <summary>
+            Whether to enable OTel export for the JobDriver child process. Propagated from the agent to the
+            driver; when true, the driver process retags its <see cref="P:EpicGames.Horde.Utilities.OpenTelemetrySettings.ServiceName"/> (traces, metrics and
+            logs) to <see cref="P:EpicGames.Horde.Utilities.OpenTelemetrySettings.JobServiceName"/>, and the dedicated step-log OTel sink is wired up.
+            </summary>
+        </member>
+        <member name="P:EpicGames.Horde.Utilities.OpenTelemetrySettings.JobServiceName">
+            <summary>
+            Service name used by the JobDriver process (all OTel signals) when <see cref="P:EpicGames.Horde.Utilities.OpenTelemetrySettings.EnableJobOtelExport"/>
+            is true.
+            </summary>
+        </member>
         <member name="P:EpicGames.Horde.Utilities.OpenTelemetrySettings.ProtocolExporters">
             <summary>
-            Protocol exporters (key is a unique and arbitrary name) 
+            Protocol exporters (key is a unique and arbitrary name)
             </summary>
         </member>
         <member name="T:EpicGames.Horde.Utilities.OpenTelemetryProtocolExporterSettings">

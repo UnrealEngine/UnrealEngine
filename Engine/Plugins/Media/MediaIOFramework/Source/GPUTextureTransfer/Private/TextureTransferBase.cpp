@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "TextureTransferBase.h"
 #include "GPUTextureTransferModule.h"
@@ -101,15 +102,24 @@ namespace UE::GPUTextureTransfer::Private
 
 	void FTextureTransferBase::WaitForGPU(FRHITexture* InRHITexture)
 	{
-		FTextureInfo* TextureInfo = nullptr;
+		DVPBufferHandle DVPHandle = 0;
 		{
 			FScopeLock ScopeLock{ &CriticalSection };
-			TextureInfo = RegisteredTextures.Find(InRHITexture);	
+			if (const FTextureInfo* TextureInfo = RegisteredTextures.Find(InRHITexture))
+			{
+				DVPHandle = TextureInfo->DVPHandle;
+			}
 		}
 
-		TRACE_CPUPROFILER_EVENT_SCOPE_TEXT(*FString::Printf(TEXT("GPUDirect::WaitForGPU (%" UINT64_FMT ")"), TextureInfo->DVPHandle));
+		if (!DVPHandle)
+		{
+			UE_LOGF(LogGPUTextureTransfer, Error, "Error while waiting for a GPU transfer, texture %" UPTRINT_FMT " was not registered.", reinterpret_cast<uintptr_t>(InRHITexture));
+			return;
+		}
+
+		TRACE_CPUPROFILER_EVENT_SCOPE_TEXT(*FString::Printf(TEXT("GPUDirect::WaitForGPU (%" UINT64_FMT ")"), DVPHandle));
 		DVP_CALL(dvpBegin());
-		DVP_CALL(dvpMapBufferWaitDVP(TextureInfo->DVPHandle));
+		DVP_CALL(dvpMapBufferWaitDVP(DVPHandle));
 		DVP_CALL(dvpEnd());
 	}
 
@@ -195,19 +205,19 @@ namespace UE::GPUTextureTransfer::Private
 
 		if (!BufferInfo)
 		{
-			UE_LOG(LogGPUTextureTransfer, Error, TEXT("Error while performing a GPU transfer texture, CPU Buffer %" UPTRINT_FMT " was not registered."), reinterpret_cast<uintptr_t>(InBuffer));
+			UE_LOGF(LogGPUTextureTransfer, Error, "Error while performing a GPU transfer texture, CPU Buffer %" UPTRINT_FMT " was not registered.", reinterpret_cast<uintptr_t>(InBuffer));
 			return false;
 		}
 
 		if (!TextureInfo)
 		{
-			UE_LOG(LogGPUTextureTransfer, Error, TEXT("Error while performing a GPU transfer texture, texture %" UPTRINT_FMT " was not registered."), reinterpret_cast<uintptr_t>(InRHITexture));
+			UE_LOGF(LogGPUTextureTransfer, Error, "Error while performing a GPU transfer texture, texture %" UPTRINT_FMT " was not registered.", reinterpret_cast<uintptr_t>(InRHITexture));
 			return false;
 		}
 
 		if (BufferInfo->GPUMemorySync && BufferInfo->SystemMemorySync)
 		{
-			//UE_LOG(LogGPUTextureTransfer, Verbose, TEXT("Transferring texture Buffer: %d")
+			//UE_LOGF(LogGPUTextureTransfer, Verbose, "Transferring texture Buffer: %d")
 
 			BufferInfo->GPUMemorySync->ReleaseValue++;
 			BufferInfo->PendingTextureHandle = TextureInfo->DVPHandle;
@@ -273,16 +283,14 @@ namespace UE::GPUTextureTransfer::Private
 			BufferInfo.SystemMemorySync = MakeUnique<DVPSync>(SemaphoreAllocSize, SemaphoreAddressAlignment);
 			BufferInfo.GPUMemorySync = MakeUnique<DVPSync>(SemaphoreAllocSize, SemaphoreAddressAlignment);
 
-			// todo jroy: Add conversion method from unreal pixel format to dvp pixel format to support more format/type combinations.
-
 			// Register system memory buffers with DVP
 			DVPSysmemBufferDesc SystemMemoryBuffersDesc;
 			SystemMemoryBuffersDesc.width = Args.Width;
 			SystemMemoryBuffersDesc.height = Args.Height;
 			SystemMemoryBuffersDesc.stride = Args.Stride;
 			SystemMemoryBuffersDesc.size = 0; // Only needed with DVP_BUFFER
-			SystemMemoryBuffersDesc.format = Args.PixelFormat == EPixelFormat::PF_8Bit ? DVP_BGRA : DVP_RGBA_INTEGER;
-			SystemMemoryBuffersDesc.type = Args.PixelFormat == EPixelFormat::PF_8Bit ? DVP_UNSIGNED_BYTE : DVP_INT;
+			SystemMemoryBuffersDesc.format = GetDVPBufferFormat(Args.PixelFormat);
+			SystemMemoryBuffersDesc.type = GetDVPBufferType(Args.PixelFormat);
 			SystemMemoryBuffersDesc.bufAddr = Args.Buffer;
 
 			DVP_CALL(dvpCreateBuffer(&SystemMemoryBuffersDesc, &BufferInfo.DVPHandle));
@@ -308,11 +316,26 @@ namespace UE::GPUTextureTransfer::Private
 	{
 		FScopeLock ScopeLock{ &CriticalSection };
 
-		if (!RegisteredTextures.Contains(Args.RHITexture))
+		if (FTextureInfo* ExistingInfo = RegisteredTextures.Find(Args.RHITexture))
+		{
+			++ExistingInfo->NumRegistrations;
+		}
+		else
 		{
 			FTextureInfo Info;
 			TRACE_CPUPROFILER_EVENT_SCOPE(CreateGPUResource_Impl);
-			DVP_CALL(CreateGPUResource_Impl(Args, &Info));
+			const DVPStatus Status = CreateGPUResource_Impl(Args, &Info);
+			if (Status != DVP_STATUS_OK)
+			{
+				// Not kept, so a later registration of the texture tries again.
+				UE_LOGF(LogGPUTextureTransfer, Error, "GPUDirect couldn't register texture %" UPTRINT_FMT ". Error: %d", reinterpret_cast<uintptr_t>(Args.RHITexture), Status);
+				if (Info.External.Handle)
+				{
+					::CloseHandle(Info.External.Handle);
+				}
+				return;
+			}
+			Info.NumRegistrations = 1;
 			RegisteredTextures.Add({ Args.RHITexture, std::move(Info) });
 		}
 	}
@@ -322,6 +345,11 @@ namespace UE::GPUTextureTransfer::Private
 		FScopeLock ScopeLock{ &CriticalSection };
 		if (FTextureInfo* TextureInfo = RegisteredTextures.Find(InRHITexture))
 		{
+			if (--TextureInfo->NumRegistrations > 0)
+			{
+				return;
+			}
+
 			DVP_CALL(dvpFreeBuffer(TextureInfo->DVPHandle));
 			if (TextureInfo->External.Handle)
 			{

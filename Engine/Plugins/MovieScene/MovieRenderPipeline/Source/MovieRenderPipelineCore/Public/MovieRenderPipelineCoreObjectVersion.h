@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -22,6 +23,15 @@ struct FMovieRenderPipelineCoreObjectVersion
 
 		/** Added bHasInitializedLegacyPresetDefaults to UMoviePipelineExecutorJob. Pre-existing assets backfill the flag to "true". */
 		JobInitializedLegacyDefaultsTrackingAdded,
+
+		/** Added separate custom start/end frame overrides to Quick Render mode settings. */
+		QuickRenderCustomFrameRangeOverridesAdded,
+
+		/** Changed the Set Console Variable graph node from one CVar to an array of CVars. */
+		SetCVarNodeUsesArray,
+
+		/** Replaced expanded CVar property-bag names with compact, node-local identifiers. */
+		SetCVarNodeUsesCompactPropertyIds,
 
 		// --- Add new versions above this line ---
 		VersionPlusOne,

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -20,7 +21,7 @@ namespace UE::Mutable::Private
     //!
     //! This RLE format compresses the data per row. At the beginning of the data there is the
     //! total compressed data size (uint32_t) followed by the row offsets for direct access.
-    //! Every offset is a uint32_t starting at the begining of the compressed data.
+    //! Every offset is a uint32_t starting at the beginning of the compressed data.
     //! Every row consists of a series of header + data. The headers is:
     //!     - a UINT16 with how many equal pixels are there
     //!     - a UINT8 of how many different pixels follow the equal pixels

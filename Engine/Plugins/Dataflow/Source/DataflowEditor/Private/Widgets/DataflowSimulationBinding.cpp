@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "DataflowSimulationBinding.h"
 #include "CommonFrameRates.h"
@@ -30,6 +31,48 @@ void FDataflowSimulationBinding::OnSceneTimeRangeUpdated(const FDataflowSimulati
 	const FAnimatedRange NewRange(Scene.GetTimeRange()[0], Scene.GetTimeRange()[1]);
 	ViewRange = NewRange;
 	WorkingRange = NewRange;
+}
+
+const UChaosCacheCollection* FDataflowSimulationBinding::GetCacheCollection() const
+{
+	if (const TSharedPtr<const FDataflowSimulationScene> PreviewScene = SimulationScene.Pin())
+	{
+		if (const UDataflowSimulationSceneDescription* const SceneDescription = PreviewScene->GetPreviewSceneDescription())
+		{
+			return SceneDescription->CacheAsset;
+		}
+	}
+	return nullptr;
+}
+
+int32 FDataflowSimulationBinding::GetNumCachedFrames() const
+{
+	const UChaosCacheCollection* const CacheAsset = GetCacheCollection();
+	return CacheAsset ? static_cast<int32>(CacheAsset->GetMaxNumFrames()) : 0;
+}
+
+float FDataflowSimulationBinding::GetCachedDuration() const
+{
+	const UChaosCacheCollection* const CacheAsset = GetCacheCollection();
+	if (!CacheAsset)
+	{
+		return 0.f;
+	}
+	float StartTime = 0.f, EndTime = 0.f;
+	CacheAsset->GetCachedTimeRange(StartTime, EndTime);
+	return EndTime - StartTime;
+}
+
+float FDataflowSimulationBinding::GetCachedStartTime() const
+{
+	const UChaosCacheCollection* const CacheAsset = GetCacheCollection();
+	if (!CacheAsset)
+	{
+		return 0.f;
+	}
+	float StartTime = 0.f, EndTime = 0.f;
+	CacheAsset->GetCachedTimeRange(StartTime, EndTime);
+	return StartTime;
 }
 
 FFrameRate FDataflowSimulationBinding::GetFrameRate() const
@@ -130,6 +173,8 @@ void FDataflowSimulationBinding::SetScrubPosition(FFrameTime ScrubPosition) cons
 		const float TickResolution = static_cast<float>(GetTickResolution());
 		const float ScrubTime = ScrubPosition.AsDecimal() / TickResolution;
 		PreviewScene->SimulationTime = ScrubTime + PreviewScene->GetTimeRange()[0];
+		// Dragging the timeline slider replays the recorded cache; an empty cache just shows the animated pose.
+		PreviewScene->SetPreviewMode(GetNumCachedFrames() > 0 ? EDataflowPreviewMode::CachePlayback : EDataflowPreviewMode::Animation);
 	}
 }
 
@@ -138,6 +183,8 @@ void FDataflowSimulationBinding::SetScrubTime(const float ScrubTime)
 	if (const TSharedPtr<FDataflowSimulationScene> PreviewScene = SimulationScene.Pin())
 	{
 		PreviewScene->SimulationTime = ScrubTime + PreviewScene->GetTimeRange()[0];
+		// Cache transport (step / start / end) replays the recorded cache; an empty cache just shows the animated pose.
+		PreviewScene->SetPreviewMode(GetNumCachedFrames() > 0 ? EDataflowPreviewMode::CachePlayback : EDataflowPreviewMode::Animation);
 	}
 }
 
@@ -190,7 +237,7 @@ void FDataflowSimulationBinding::SetSimulationLocked(const bool bIsSimulaitonLoc
 {
 	if (const TSharedPtr<FDataflowSimulationScene> PreviewScene = SimulationScene.Pin())
 	{
-		PreviewScene->SetSimulationLocked(bIsSimulaitonLocked, false);
+		PreviewScene->SetSimulationLocked(bIsSimulaitonLocked);
 	}
 }
 

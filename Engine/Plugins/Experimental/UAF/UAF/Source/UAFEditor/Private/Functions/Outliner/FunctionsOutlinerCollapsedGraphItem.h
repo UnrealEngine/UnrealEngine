@@ -1,7 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
-#include "Common/Outliner/OutlinerEntryItem.h"
+#include "Common/Outliner/OutlinerAccessSpecifierItem.h"
 
 class UUAFRigVMAsset;
 class URigVMCollapseNode;
@@ -9,7 +10,7 @@ class URigVMLibraryNode;
 
 namespace UE::UAF::Editor
 {
-struct FFunctionsOutlinerCollapsedGraphItem : FOutlinerEntryItem
+struct FFunctionsOutlinerCollapsedGraphItem : FOutlinerAccessSpecifierItem
 {
 	static const FSceneOutlinerTreeItemType Type;
 	
@@ -33,9 +34,9 @@ struct FFunctionsOutlinerCollapsedGraphItem : FOutlinerEntryItem
 	// End ISceneOutlinerTreeItem overrides
 	
 	virtual bool IsReadOnly() const override;
-	virtual void SetAccessSpecifier(const EAnimNextExportAccessSpecifier& InSpecifier) const override {}
-	virtual EAnimNextExportAccessSpecifier GetAccessSpecifier() const override;
-	virtual bool CanSetAccessSpecifier() const override;
+	virtual void SetExportScope(const EUAFVariableScope& InScope) const override {}
+	virtual EUAFVariableScope GetExportScope() const override;
+	virtual bool CanSetExportScope() const override;
 	virtual FStringView GetCategoryPath() const override;
 	virtual void GetItemIconAndColor(const FSlateBrush*& OutBrush, FSlateColor& OutColor) const override;
 	virtual void Rename(const FText& InNewName) const override;

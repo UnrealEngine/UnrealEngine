@@ -1,8 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 #pragma once
 
 #include "Delegates/Delegate.h"
 #include "UObject/ObjectHandleDefines.h"
+#include "UObject/TopLevelAssetPath.h"
 #include "Templates/Function.h"
 #include <atomic>
 
@@ -54,6 +56,12 @@ namespace UE::CoreUObject
 	 * @param Object		The resolved object. May be null.
 	 */
 	using FObjectHandleReferenceLoadedFunc = TFunction<void(const FObjectRef& SourceRef, UPackage* ObjectPackage, UObject* Object)>;
+	/**
+	 * Callback notifying when a native class failed to load.
+	 *
+	 * @param ClassPath		The ClassPath for the class which failed to load.
+	*/
+	using FObjectHandleClassLoadFailedFunc = TFunction<void(const FTopLevelAssetPath& ClassPath)>;
 
 	struct FObjectHandleTrackingCallbackId
 	{
@@ -97,6 +105,15 @@ namespace UE::CoreUObject
 	COREUOBJECT_API FObjectHandleTrackingCallbackId AddObjectHandleReferenceLoadedCallback(FObjectHandleReferenceLoadedFunc Callback);
 	COREUOBJECT_API void RemoveObjectHandleReferenceLoadedCallback(FObjectHandleTrackingCallbackId DelegateHandle);
 
+	/**
+	 * Installs a new callback for notifications that a class failed to load.
+	 * 
+	 * @param Function		The new class load failed callback to install.
+	 * @return				The handle so that you can remove the callback at a later date.
+	*/
+	COREUOBJECT_API FObjectHandleTrackingCallbackId AddObjectHandleClassLoadFailedCallback(FObjectHandleClassLoadFailedFunc Callback);
+	COREUOBJECT_API void RemoveObjectHandleClassLoadFailedCallback(FObjectHandleTrackingCallbackId DelegateHandle);
+
 #endif
 }
 
@@ -123,6 +140,7 @@ namespace UE::CoreUObject::Private
 	COREUOBJECT_API void OnClassReferenceResolved(const FObjectRef& ObjectRef, UPackage* ClassPackage, UClass* Class);
 	COREUOBJECT_API void OnReferenceResolved(const FObjectRef& ObjectRef, UPackage* ObjectPackage, UObject* Object);
 	COREUOBJECT_API void OnReferenceLoaded(const FObjectRef& ObjectRef, UPackage* ObjectPackage, UObject* Object);
+	COREUOBJECT_API void OnClassLoadFailed(const FTopLevelAssetPath& ClassPath);
 }
 #else
 
@@ -133,6 +151,7 @@ namespace UE::CoreUObject::Private
 	inline void OnClassReferenceResolved(const FObjectRef& ObjectRef, UPackage* Package, UClass* Class) { }
 	inline void OnReferenceResolved(const FObjectRef& ObjectRef, UPackage* Package, UClass* Class) { }
 	inline void OnReferenceLoaded(const FObjectRef& ObjectRef, UPackage* Package, UObject* Object) { }
+	inline void OnClassLoadFailed(const FTopLevelAssetPath& ClassPath) { }
 }
 
 

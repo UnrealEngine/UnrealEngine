@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Misc/CoreMiscDefines.h"
 
@@ -156,7 +157,7 @@ INSTRUMENTATION_FUNCTION_ATTRIBUTES static bool EnsureTlsCleanupValidated()
 #define FINISH_WINAPI_INSTRUMENTATION() \
 	Context.WinInstrumentationDepth--;
 
-struct FInstrumentedStartThreadArgs {
+struct AUTORTFM_DISABLE FInstrumentedStartThreadArgs {
 	SAFE_OPERATOR_NEW_DELETE()
 
 	LPVOID RealThreadParameter;

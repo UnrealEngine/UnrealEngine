@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #if USE_USD_SDK
 
@@ -36,7 +37,6 @@
 #include "pxr/usd/usdSkel/animation.h"
 #include "USDIncludesEnd.h"
 
-#include <algorithm>
 #include <cinttypes>
 #include <memory>
 #include <mutex>
@@ -81,37 +81,6 @@ struct _VersionCache
 
 namespace
 {
-
-// Encodes a uint64 as base36 ([0-9a-z], lowercase only) without padding.
-// Produces at most 13 characters (36^13 > 2^64).
-//
-// Lowercase-only so the encoded value is stable across case-insensitive
-// filesystems (NTFS, APFS-by-default): a base62 encoding could produce
-// pairs like "aB" and "Ab" that collide on Windows but not on Linux.
-std::string
-EncodeUint64Base36(std::uint64_t value)
-{
-	static constexpr char alphabet[] = "0123456789abcdefghijklmnopqrstuvwxyz";
-	static constexpr std::uint64_t base = 36;
-
-	if (value == 0)
-	{
-		return "0";
-	}
-
-	// uint64_t max in base36 fits in 13 digits (36^13 > 2^64 > 36^12).
-	std::string result;
-	result.reserve(13);
-	while (value > 0)
-	{
-		result.push_back(alphabet[value % base]);
-		value /= base;
-	}
-
-	// Digits were emitted least-significant-first.
-	std::reverse(result.begin(), result.end());
-	return result;
-}
 
 // Attempts to populate a missing asset identifier using fallback discovery
 // rules defined by the given options.
@@ -722,7 +691,7 @@ DiscoveryPlugin::CreateRootDefinition(const pxr::UsdPrim& prim) const
 		// Lowercase-only encoding so the resulting path is stable on
 		// case-insensitive filesystems like NTFS.
 		name = prefix + baseName + "_"
-			+ EncodeUint64Base36(hasher.GetHash64());
+			+ internal::util::EncodeUint64Base36(hasher.GetHash64());
 	}
 
 	const std::string version = _GetVersionFallback(prim.GetStage(), GetOptions());

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -158,9 +159,11 @@ namespace UE::PixelStreaming2Input
 
 		struct FMessage
 		{
+			uint8 									 Type;
 			FString									 SourceId;
 			TFunction<void(FString, FMemoryReader)>* Handler;
 			TArray<uint8>							 Data;
+			uint64 									 EnqueueCycles;
 		};
 
 		TWeakPtr<SWindow>			  TargetWindow;

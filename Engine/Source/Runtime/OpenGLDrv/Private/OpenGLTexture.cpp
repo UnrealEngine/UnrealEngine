@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 	OpenGLTexture.cpp: OpenGL texture RHI implementation.
@@ -720,7 +721,7 @@ void FOpenGLDynamicRHI::InitializeGLTextureInternal(FOpenGLTexture* Texture, voi
 									MipIndex,
 									0, 0, // X/Y offset
 									MipExtent.X, MipExtent.Y,
-									GLFormat.Format,
+									GLFormat.InternalFormat[bSRGB],
 									MipSliceSize,
 									MipSliceData
 								);
@@ -771,7 +772,7 @@ void FOpenGLDynamicRHI::InitializeGLTextureInternal(FOpenGLTexture* Texture, voi
 									MipIndex,
 									0, 0, ArraySlice, // X/Y/Z offset
 									MipExtent.X, MipExtent.Y, MipExtent.Z,
-									GLFormat.Format,
+									GLFormat.InternalFormat[bSRGB],
 									MipSliceSize,
 									MipSliceData
 								);
@@ -1573,12 +1574,13 @@ void FOpenGLDynamicRHI::RHIUpdateTexture2D(FRHICommandListBase& RHICmdList, FRHI
 
 		if (GLFormat.bCompressed)
 		{
+			const bool bSRGB = EnumHasAnyFlags(Texture->GetFlags(), TexCreate_SRGB);
 			glCompressedTexSubImage2D(
 				Texture->Target,
 				MipIndex,
 				UpdateRegion.DestX, UpdateRegion.DestY,
 				UpdateRegion.Width, UpdateRegion.Height,
-				GLFormat.Format,
+				GLFormat.InternalFormat[bSRGB],
 				UpdatePitch * FMath::DivideAndRoundUp<uint32>(UpdateRegion.Height, FormatInfo.BlockSizeY),
 				UpdateMemory);
 			GL_CHECK();

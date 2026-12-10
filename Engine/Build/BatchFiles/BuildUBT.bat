@@ -2,6 +2,7 @@
 
 rem ## Unreal Engine UnrealBuildTool build script
 rem ## Copyright Epic Games, Inc. All Rights Reserved.
+rem ## Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 rem ##
 rem ## This script is expecting to exist in the Engine/Build/BatchFiles directory.  It will not work correctly
 rem ## if you copy it to a different location and run it.
@@ -26,7 +27,7 @@ set BAK_DEPENDS_FILE=..\Intermediate\Build\UnrealBuildTool.dep.bak.csv
 :tempRetry
 set TEMP_DEPENDS_FILE=..\Intermediate\Build\UnrealBuildTool.dep.tmp-%random%%random%.csv
 if exist "%TEMP_DEPENDS_FILE%" goto :tempRetry
-echo >"%TEMP_DEPENDS_FILE%"
+echo >"%TEMP_DEPENDS_FILE%" >nul 2>&1
 
 rem ## Command line arguments
 set MSBUILD_LOGLEVEL=%1
@@ -46,7 +47,7 @@ if errorlevel 1 goto Error_UBTDependsFailed
 if not exist ..\Binaries\DotNET\UnrealBuildTool\UnrealBuildTool.dll goto Build_UnrealBuildTool
 rem per https://ss64.com/nt/fc.html using redirection syntax rather than errorlevel, based on observed inconsistent results from this function
 fc /C "%TEMP_DEPENDS_FILE%" %DEPENDS_FILE% >nul 2>&1 && (
-	echo UnrealBuildTool is up-to-date
+	rem echo UnrealBuildTool is up-to-date
 	set RUNUBT_EXITCODE=0
 	goto Exit
 )

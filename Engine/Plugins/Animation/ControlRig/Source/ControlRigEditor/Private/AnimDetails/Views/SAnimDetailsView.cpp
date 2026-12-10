@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "SAnimDetailsView.h"
 
@@ -21,14 +22,15 @@
 #include "AnimDetails/Widgets/SAnimDetailsSearchBox.h"
 #include "CurveEditor.h"
 #include "EditMode/ControlRigEditMode.h"
-#include "EditorModeManager.h"
+#include "EditorModeManager.h" 
 #include "ISequencer.h"
 #include "MVVM/CurveEditorExtension.h"
 #include "MVVM/ViewModels/SequencerEditorViewModel.h"
 #include "PropertyEditorDelegates.h"
 #include "PropertyEditorModule.h"
 #include "SAnimOverrideDetailsView.h"
-#include "Widgets/Layout/SScrollBox.h"
+#include "Widgets/Layout/SSeparator.h"
+#include "Widgets/SBoxPanel.h"
 
 namespace UE::ControlRigEditor
 {
@@ -54,7 +56,7 @@ namespace UE::ControlRigEditor
 			DetailsViewArgs.bCustomNameAreaLocation = true;
 			DetailsViewArgs.NameAreaSettings = FDetailsViewArgs::HideNameArea;
 			DetailsViewArgs.bAllowMultipleTopLevelObjects = false;
-			DetailsViewArgs.bShowScrollBar = false;
+			DetailsViewArgs.bShowScrollBar = true;
 		}
 
 		const TSharedRef<IDetailsView> DetailsView = FModuleManager::GetModuleChecked<FPropertyEditorModule>("PropertyEditor").CreateDetailView(DetailsViewArgs);
@@ -75,7 +77,7 @@ namespace UE::ControlRigEditor
 		DetailsView->RegisterInstancedCustomPropertyTypeLayout(FAnimDetailsEnum::StaticStruct()->GetFName(), FOnGetPropertyTypeCustomizationInstance::CreateStatic(&FAnimDetailsValueEnumCustomization::MakeInstance));
 
 		DetailsView->SetObjects({ TWeakObjectPtr<UObject>(ProxyManager) });
-		
+
 		ChildSlot
 		[
 			SNew(SVerticalBox)
@@ -105,18 +107,27 @@ namespace UE::ControlRigEditor
 				]
 			]
 
+			// Bottom content. Each view gets a bounded height so its internal list virtualizes and only visible rows build.
 			+ SVerticalBox::Slot()
 			.FillHeight(1.f)
 			[
-				SNew(SScrollBox)
-				.ScrollBarRightClickDragAllowed(true)
+				SNew(SVerticalBox)
 
-				+ SScrollBox::Slot()
+				+ SVerticalBox::Slot()
+				.FillHeight(1.f)
 				[
 					DetailsView
 				]
 
-				+ SScrollBox::Slot()
+				+ SVerticalBox::Slot()
+				.AutoHeight()
+				[
+					SNew(SSeparator)
+					.Orientation(EOrientation::Orient_Horizontal)
+				]
+
+				+ SVerticalBox::Slot()
+				.AutoHeight()
 				[
 					SNew(SAnimOverrideDetailsView)
 					.OnRequestRefreshDetails(this, &SAnimDetailsView::RefreshDetailsView)
@@ -157,6 +168,7 @@ namespace UE::ControlRigEditor
 
 	void SAnimDetailsView::RefreshDetailsView()
 	{
+
 		const FControlRigEditMode* EditMode = static_cast<FControlRigEditMode*>(GLevelEditorModeTools().GetActiveMode(FControlRigEditMode::ModeName));
 		UAnimDetailsProxyManager* ProxyManager = EditMode ? EditMode->GetAnimDetailsProxyManager() : nullptr;
 		if (!EditMode || !ProxyManager)

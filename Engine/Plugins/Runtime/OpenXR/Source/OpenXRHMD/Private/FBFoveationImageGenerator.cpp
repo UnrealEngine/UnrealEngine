@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "FBFoveationImageGenerator.h"
 #include "SceneView.h"
@@ -11,19 +12,19 @@ static TAutoConsoleVariable<int32> CVarOpenXRFBFoveationLevel(
 	0,
 	TEXT("Possible foveation levels as specified by the XrFoveationLevelFB enumeration.\n")
 	TEXT("0 = None, 1 = Low , 2 = Medium, 3 = High.\n"),
-	ECVF_RenderThreadSafe | ECVF_ReadOnly);
+	ECVF_RenderThreadSafe);
 
 static TAutoConsoleVariable<bool> CVarOpenXRFBFoveationDynamic(
 	TEXT("xr.OpenXRFBFoveationDynamic"),
 	false,
 	TEXT("Whether dynamically changing foveation based on performance headroom is enabled.\n"),
-	ECVF_RenderThreadSafe | ECVF_ReadOnly);
+	ECVF_RenderThreadSafe);
 
 static TAutoConsoleVariable<float> CVarOpenXRFBFoveationVerticalOffset(
 	TEXT("xr.OpenXRFBFoveationVerticalOffset"),
 	0,
 	TEXT("Desired vertical offset in degrees for the center of the foveation pattern.\n"),
-	ECVF_RenderThreadSafe | ECVF_ReadOnly);
+	ECVF_RenderThreadSafe);
 
 static TAutoConsoleVariable<int32> CVarFBFoveationPreview(
 	TEXT("xr.OpenXRFBFoveation.Preview"),

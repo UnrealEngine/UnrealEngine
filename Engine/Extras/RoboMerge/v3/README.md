@@ -92,7 +92,7 @@ for both node and edge.
 |`noStreamAliases`          |b |`false`     | |Stream names not available for commands, e.g. if there are duplicate stream names in bot | |
 |`reportToBuildHealth`      |b |`false`     | |UGS integration                          | |
 |`slackChannel`             |b |            | |Channel to receive blockages             |Not practical to make this per edge|
-|`visibility`               |bn|`['fte']`   | |Permissions to access bot/node on web page| |
+|`visibility`               |b |`['fte']`   | |Permissions to access bot on web page| |
 |`aliases`                  |n |            | |Alternative names for use in commands    | |
 |`badgeProject`             |n |            | |UGS integration                          | |
 |`depot`                    |n |**required**| |Depot, e.g. UE4                          |Flag currently called `defaultStreamDepot`|
@@ -106,7 +106,7 @@ for both node and edge.
 |`graphFilteredEdges`       |n |`[]`        | |By default these edges will not be displayed on the graph  | |
 |`integrationMethod`        |e |normal      | |For skip if unchanged                    | |
 |`disallowSkip`             |e |            | |Remove skip option from UI               | |
-|`emailOnBlockage`          |e |`true`      | |Email owners of conflicts?               | |
+|`emailOnBlockage`          |e |`true`      | |Email owners of conflicts if a Slack DM to them can't be confirmed?| |
 |`excludeAuthors`           |e |            | |Skip changes by these authors, e.g. skip `buildmachine` commits| |
 |`excludeDescriptions`      |e |            | |Skip changes that contain these patterns in their description| |
 |`ignoreBranchspecs`        |e |            | |Where branchspecs specified, ignore for this edge| |
@@ -116,7 +116,6 @@ for both node and edge.
 |`lastGoodCLPath`           |e |            | |'Gate' file to read to find CIS-approved CL| |
 |`waitingForCISLink`        |e |            | |URL to link to for waiting for CIS messages| |
 |`workspaceNameOverride`    |e |            | |User specified workspace name for commits| |
-|`notify`                   |e |            | |Additional people to email on blockages  |Also `globalNotify`|
 |`resolver`                 |e |            | |Single designated resolver               |Currently applies to both source and target nodes|
 
 ##### Integration window examples
@@ -146,6 +145,24 @@ Dis-allow integration between 5am and 9pm UTC
 ```
 { "integrationWindow": [{ "startHourUTC": 5, "durationHours": 16 }], "invertIntegrationWindow": true }
 ```
+
+### Access groups (ldap.cfg.json)
+
+`ldap.cfg.json` lives in the config directory (`ROBO_CONFIG_DIR`, a local path or a depot path; `config` by default). Its `bot-groups` list maps sign-in groups to RoboMerge tags:
+
+```
+"bot-groups": [
+	{ "group": "app-robomerge-fte-access", "tags": ["fte"] },
+	{ "group": "app-robomerge-partner-access", "tags": ["partner"],
+	  "p4Protections": { "default": { "group": "p4-partner-readers" }, "OtherServer": { "user": "rm-partner" } } }
+]
+```
+
+- `group`: the sign-in (Okta or LDAP) group name.
+- `tags`: the tags its members get. A bot is visible to anyone holding a tag in its `visibility`. The `shelfsubmit` tag also lets its holders use `submit_shelf_as`, which submits any shelf to the stream it is in, owned by a named user, when a branch they can see manages its files.
+- `p4Protections` (optional): per Perforce server id (`default` for the main server), a stand-in `user` or `group` whose protections decide which depot paths a member sees in the logs and P4 Tasks when they have no Perforce account of their own on that server. Without one, those paths are hidden.
+
+`ldap.cfg.json` is loaded when RoboMerge starts, so changes to it need a restart.
 
 ### Upgrading to newer Helix/NodeJS/Typescript libraries
 

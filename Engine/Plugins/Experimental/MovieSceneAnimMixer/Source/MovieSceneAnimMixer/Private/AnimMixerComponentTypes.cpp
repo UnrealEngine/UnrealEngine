@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "AnimMixerComponentTypes.h"
 #include "MovieSceneAnimationMixerTrack.h"
@@ -43,6 +44,8 @@ namespace UE::MovieScene
 		ComponentRegistry->NewComponentType(&Target, TEXT("Mixed Animation Target"));
 		ComponentRegistry->NewComponentType(&Task, TEXT("Mixed Animation Task"));
 		ComponentRegistry->NewComponentType(&MixerTask, TEXT("Mixed Animation Mixer Task"));
+		ComponentRegistry->NewComponentType(&NodeDesc, TEXT("Mixed Animation Node Desc"));
+		ComponentRegistry->NewComponentType(&MixerNodeDesc, TEXT("Mixed Animation Mixer Node Desc"));
 		ComponentRegistry->NewComponentType(&BlendProviderData, TEXT("Mixed Animation Blend Provider Data"));
 		ComponentRegistry->NewComponentType(&RootMotionSettings, TEXT("Root Motion Settings"));
 		ComponentRegistry->NewComponentType(&MeshComponent, TEXT("Mixed Animation Mesh Component"));
@@ -66,6 +69,8 @@ namespace UE::MovieScene
 		ComponentRegistry->Factories.DuplicateChildComponent(Target);
 		ComponentRegistry->Factories.DuplicateChildComponent(Task);
 		ComponentRegistry->Factories.DuplicateChildComponent(MixerTask);
+		ComponentRegistry->Factories.DuplicateChildComponent(NodeDesc);
+		ComponentRegistry->Factories.DuplicateChildComponent(MixerNodeDesc);
 		ComponentRegistry->Factories.DuplicateChildComponent(BlendProviderData);
 		ComponentRegistry->Factories.DuplicateChildComponent(RootMotionSettings);
 		ComponentRegistry->Factories.DuplicateChildComponent(MeshComponent);
@@ -81,6 +86,10 @@ namespace UE::MovieScene
 		
 		ComponentRegistry->Factories.DefineChildComponent(RootDestination, MixerRootMotion);
 		ComponentRegistry->Factories.DefineChildComponent(Task, MixerEntry);
+
+		// Give a section contributing a node description the same mixer entry as one contributing
+		// an evaluation task.
+		ComponentRegistry->Factories.DefineChildComponent(NodeDesc, MixerEntry);
 
 		ComponentRegistry->Factories.DefineChildComponent(Tags.Transition, Tags.Transition);
 		ComponentRegistry->Factories.DefineChildComponent(Tags.LayerWeight, Tags.LayerWeight);

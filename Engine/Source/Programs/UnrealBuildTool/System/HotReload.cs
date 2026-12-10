@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 using System;
 using System.Collections.Generic;
@@ -10,7 +11,6 @@ using System.Text.Json;
 using System.Threading;
 using EpicGames.Core;
 using Microsoft.Extensions.Logging;
-using OpenTracing.Util;
 using UnrealBuildBase;
 
 namespace UnrealBuildTool
@@ -376,7 +376,7 @@ namespace UnrealBuildTool
 					throw new BuildException("Unknown editor filename for this platform");
 				}
 
-				using (GlobalTracer.Instance.BuildSpan("Finding editor processes for hot-reload").StartActive())
+				using (UbtTracer.StartActiveSpan("Finding editor processes for hot-reload"))
 				{
 					DirectoryReference EditorRunsDir = DirectoryReference.Combine(Unreal.EngineDirectory, "Intermediate", "EditorRuns");
 					if (!DirectoryReference.Exists(EditorRunsDir))
@@ -1242,7 +1242,7 @@ namespace UnrealBuildTool
 					}
 
 					// Write out the updated file location
-					FileReference.WriteAllText(Item.Value, FileContents, new System.Text.UTF8Encoding(false));
+					FileReference.WriteAllText(Item.Value, FileContents);
 				}
 			}
 

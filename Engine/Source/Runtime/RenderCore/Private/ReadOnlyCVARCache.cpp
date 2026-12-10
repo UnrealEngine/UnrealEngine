@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "ReadOnlyCVARCache.h"
 #include "DataDrivenShaderPlatformInfo.h"
@@ -22,7 +23,6 @@ bool FReadOnlyCVARCache::bMobileHDR = true;
 bool FReadOnlyCVARCache::bMobileAllowDistanceFieldShadows = true;
 bool FReadOnlyCVARCache::bMobileEnableStaticAndCSMShadowReceivers = true;
 bool FReadOnlyCVARCache::bMobileEnableMovableLightCSMShaderCulling = true;
-bool FReadOnlyCVARCache::bMobileSupportsGPUScene = false;
 int32 FReadOnlyCVARCache::MobileEarlyZPassValue = 0;
 int32 FReadOnlyCVARCache::MobileForwardLocalLightsValue = 1;
 bool FReadOnlyCVARCache::bMobileForwardParticleLights = false;
@@ -65,6 +65,16 @@ bool FReadOnlyCVARCache::MobileDeferredShadingIniValue(EShaderPlatform Platform)
 	}
 #endif
 	const bool bSupportedPlatform = !bIsOpenGLPlatform || (MobileAllowDeferredShadingOpenGL && MobileAllowDeferredShadingOpenGL->GetValueOnAnyThread() != 0);
+
+	// A shader platform whose DataDrivenPlatformInfo sets MobileShadingPath has that path whatever r.Mobile.ShadingPath says
+	// (one platform cooking a forward and a deferred mobile shader platform); unset, the project setting decides
+	const EShaderPlatformMobileShadingPath FixedPath = FDataDrivenShaderPlatformInfo::IsValid(Platform)
+		? FDataDrivenShaderPlatformInfo::GetMobileShadingPath(Platform)
+		: EShaderPlatformMobileShadingPath::ProjectSetting;
+	if (FixedPath != EShaderPlatformMobileShadingPath::ProjectSetting)
+	{
+		return FixedPath == EShaderPlatformMobileShadingPath::Deferred && bSupportedPlatform;
+	}
 	return MobileShadingPathIniValue.Get(Platform) && bSupportedPlatform;
 }
 
@@ -111,7 +121,6 @@ void FReadOnlyCVARCache::Initialize()
 	const auto CVarMobileEnableStaticAndCSMShadowReceivers = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.Mobile.EnableStaticAndCSMShadowReceivers"));
 	const auto CVarMobileEnableMovableLightCSMShaderCulling = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.Mobile.EnableMovableLightCSMShaderCulling"));
 	const auto CVarMobileAllowDistanceFieldShadows = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.Mobile.AllowDistanceFieldShadows"));
-	const auto CVarMobileSupportGPUScene = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.Mobile.SupportGPUScene"));
 	const auto CVarMobileForwardDecalLightingValue = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.Mobile.Forward.DecalLighting"));
 	
 	const bool bForceAllPermutations = CVarSupportAllShaderPermutations && CVarSupportAllShaderPermutations->GetValueOnAnyThread() != 0;
@@ -131,7 +140,6 @@ void FReadOnlyCVARCache::Initialize()
 	MobileForwardLocalLightsValue = MobileForwardLocalLightsIniValue(GMaxRHIShaderPlatform);
 	bMobileDeferredShadingValue = MobileDeferredShadingIniValue(GMaxRHIShaderPlatform);
 	bMobileEnableMovableSpotlightsShadowValue = MobileEnableMovableSpotlightsShadowIniValue(GMaxRHIShaderPlatform);
-	bMobileSupportsGPUScene = CVarMobileSupportGPUScene->GetValueOnAnyThread() != 0;
 	bMobileForwardParticleLights = MobileForwardParticleLightsIniValue(GMaxRHIShaderPlatform);
 	MobileForwardDecalLightingValue = CVarMobileForwardDecalLightingValue->GetValueOnAnyThread();
 	bMobileAllowDitheredLODTransitionValue = MobileAllowDitheredLODTransitionValueIniValue(GMaxRHIShaderPlatform);
@@ -145,9 +153,6 @@ void FReadOnlyCVARCache::Initialize()
 	check(!!PROJECT_CVAR_MOBILE_HDR == bMobileHDR);
 #endif
 
-#ifdef PROJECT_CVAR_MOBILE_SUPPORTS_GPUSCENE
-	check(!!PROJECT_CVAR_MOBILE_SUPPORTS_GPUSCENE == bMobileSupportsGPUScene);
-#endif
 
 #ifdef PROJECT_CVAR_MOBILE_FORWARD_LOCALLIGHTS
 	check(PROJECT_CVAR_MOBILE_FORWARD_LOCALLIGHTS == MobileForwardLocalLightsValue);

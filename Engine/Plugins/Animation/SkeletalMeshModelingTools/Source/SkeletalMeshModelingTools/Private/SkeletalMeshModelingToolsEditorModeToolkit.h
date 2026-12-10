@@ -1,9 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
 #include "CoreMinimal.h"
-#include "SkeletalMeshEditorUtils.h"
 #include "SkeletalMeshModelingToolsEditorMode.h"
 #include "StatusBarSubsystem.h"
 #include "Toolkits/BaseToolkit.h"
@@ -14,6 +14,8 @@ class USkeletalMeshModelingToolsEditorMode;
 enum class EMeshLODIdentifier;
 class IToolkitHost;
 class STextBlock;
+class SReferenceSkeletonTree;
+class SDynamicMeshElementSelectionOverlayWidget;
 
 
 class FSkeletalMeshModelingToolsEditorModeToolkit : public FModeToolkit
@@ -52,6 +54,8 @@ public:
 	void UnbindToolSkeletonTree();
 	
 	void RefreshDynamicMeshSkeletonTreeIfNeeded();
+
+	void BindElementSelectionOverlay();
 private:
 	void SetupCommands();
 
@@ -63,7 +67,7 @@ private:
 
 
 	void OnEditorModeInitialized();
-	void UpdateSelectionColors(UObject* Object, FPropertyChangedEvent& PropertyChangedEvent) const;
+	void UpdateSelectionColors() const;
 
 	TSharedPtr<SWidget> MakeFooterWidget();
 	bool IsApplyButtonEnabled() const;
@@ -88,7 +92,8 @@ private:
 	TSharedPtr<SWidget> ToolkitWidget;
 	TSharedPtr<IDetailsView> DetailsView;
 
-	TSharedPtr<SWidget> ViewportOverlayWidget;
+	TSharedPtr<SWidget> ToolShutdownViewportOverlayWidget;
+	TSharedPtr<SDynamicMeshElementSelectionOverlayWidget> ElementSelectionOverlayWidget;
 	const FSlateBrush* ActiveToolIcon = nullptr;
 	
 	TSharedPtr<STextBlock> ModeWarningArea;

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "PersonaUtils.h"
 #include "UObject/ObjectMacros.h"
@@ -21,6 +22,10 @@
 #include "Animation/AnimNotifies/AnimNotifyState.h"
 #include "ClassViewerFilter.h"
 #include "Modules/ModuleManager.h"
+#include "Engine/SkeletalMesh.h"
+#include "Engine/SkinnedAssetCommon.h"
+#include "Rendering/SkeletalMeshLODModel.h"
+#include "Rendering/SkeletalMeshModel.h"
 
 namespace PersonaUtils
 {
@@ -264,6 +269,94 @@ TSharedRef<SWidget> MakeAnimNotifyPicker(UAnimSequenceBase* Sequence, const FOnC
 TSharedRef<SWidget> MakeAnimNotifyStatePicker(UAnimSequenceBase* Sequence, const FOnClassPicked& OnClassPicked)
 {
 	return MakeNewNotifyPicker<UAnimNotifyState>(Sequence, OnClassPicked);
+}
+
+void RemoveMaterialSlot(USkeletalMesh* SkeletalMesh, int32 MaterialIndex)
+{
+	check(SkeletalMesh && SkeletalMesh->GetMaterials().IsValidIndex(MaterialIndex));
+
+	SkeletalMesh->Modify();
+	FScopedSkeletalMeshPostEditChange ScopedPostEditChange(SkeletalMesh);
+	//When we delete a material slot we must invalidate the DDC because material index is not part of the DDC key by design
+	SkeletalMesh->InvalidateDeriveDataCacheGUID();
+
+	SkeletalMesh->GetMaterials().RemoveAt(MaterialIndex);
+	FSkeletalMeshModel* Model = SkeletalMesh->GetImportedModel();
+
+	int32 NumLODInfos = SkeletalMesh->GetLODNum();
+
+	//When we delete a material slot we need to fix all MaterialIndex after the deleted index
+	for (int32 LODInfoIdx = 0; LODInfoIdx < NumLODInfos; LODInfoIdx++)
+	{
+		TArray<FSkelMeshSection>& Sections = Model->LODModels[LODInfoIdx].Sections;
+		TArray<int32>& LODMaterialMap = SkeletalMesh->GetLODInfo(LODInfoIdx)->LODMaterialMap;
+		for (int32 SectionIndex = 0; SectionIndex < Sections.Num(); ++SectionIndex)
+		{
+			int32 SectionMaterialIndex = Sections[SectionIndex].MaterialIndex;
+			if (LODMaterialMap.IsValidIndex(SectionIndex) && LODMaterialMap[SectionIndex] != INDEX_NONE)
+			{
+				SectionMaterialIndex = LODMaterialMap[SectionIndex];
+			}
+			if (SectionMaterialIndex > MaterialIndex)
+			{
+				SectionMaterialIndex--;
+				//Patch the lod material map
+				while (!LODMaterialMap.IsValidIndex(SectionIndex))
+				{
+					LODMaterialMap.Add(INDEX_NONE);
+				}
+				LODMaterialMap[SectionIndex] = SectionMaterialIndex;
+				Sections[SectionIndex].MaterialIndex--;
+			}
+		}
+	}
+}
+
+void SetSectionMaterialSlot(USkeletalMesh* SkeletalMesh, int32 LODIndex, int32 SectionIndex, int32 MaterialIndex)
+{
+	check(SkeletalMesh && SkeletalMesh->GetMaterials().IsValidIndex(MaterialIndex));
+	FSkeletalMeshModel* ImportedResource = SkeletalMesh->GetImportedModel();
+	check(ImportedResource && ImportedResource->LODModels.IsValidIndex(LODIndex) && ImportedResource->LODModels[LODIndex].Sections.IsValidIndex(SectionIndex));
+
+	SkeletalMesh->Modify();
+	FScopedSkeletalMeshPostEditChange ScopedPostEditChange(SkeletalMesh);
+	int32 NumSections = ImportedResource->LODModels[LODIndex].Sections.Num();
+	FSkeletalMeshLODInfo& Info = *(SkeletalMesh->GetLODInfo(LODIndex));
+
+	auto SetLODMaterialMapValue = [&LODIndex, &Info, &ImportedResource](int32 InSectionIndex, int32 OverrideMaterialIndex)
+	{
+		if (ImportedResource->LODModels[LODIndex].Sections[InSectionIndex].MaterialIndex == OverrideMaterialIndex)
+		{
+			if (Info.LODMaterialMap.IsValidIndex(InSectionIndex))
+			{
+				Info.LODMaterialMap[InSectionIndex] = INDEX_NONE;
+			}
+		}
+		else
+		{
+			while (Info.LODMaterialMap.Num() <= InSectionIndex)
+			{
+				Info.LODMaterialMap.Add(INDEX_NONE);
+			}
+			check(InSectionIndex < Info.LODMaterialMap.Num());
+			Info.LODMaterialMap[InSectionIndex] = OverrideMaterialIndex;
+		}
+	};
+
+	SetLODMaterialMapValue(SectionIndex, MaterialIndex);
+	//Set the chunked section
+	for (int32 SectionIdx = SectionIndex+1; SectionIdx < NumSections; SectionIdx++)
+	{
+		if (ImportedResource->LODModels[LODIndex].Sections[SectionIdx].ChunkedParentSectionIndex == SectionIndex)
+		{
+			SetLODMaterialMapValue(SectionIdx, MaterialIndex);
+		}
+		else
+		{
+			//Chunked section are contiguous
+			break;
+		}
+	}
 }
 
 }

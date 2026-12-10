@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 #include "AudioDevice.h"
 
 #include "ActiveSoundUpdateInterface.h"
@@ -27,6 +28,7 @@
 #include "Sound/SoundSubmix.h"
 #include "Stats/StatsTrace.h"
 #include "UnrealEngine.h"
+#include "UObject/ObjectKey.h"
 #include "UObject/UObjectIterator.h"
 #include "StereoRendering.h"
 
@@ -70,6 +72,24 @@ FAutoConsoleVariableRef CVarDisableAppVolume(
 	TEXT("0: App volume enabled, 1: App volume disabled"),
 	ECVF_Default);
 
+static int32 NonRealtimeIgnoreAppVolumeCvar = 1;
+FAutoConsoleVariableRef CVarNonRealtimeIgnoreAppVolume(
+	TEXT("au.NonRealtime.IgnoreAppVolume"),
+	NonRealtimeIgnoreAppVolumeCvar,
+	TEXT("When set to 1, non-realtime audio devices (offline renders such as -NonRealtimeAudio, -DeterministicAudio, Movie Render Queue and non-realtime PIE) ignore the application volume multiplier. ")
+	TEXT("That multiplier is 0 when the editor or game window is unfocused and the editor volume level when the editor is focused, so applying it makes offline renders silent or level-dependent. ")
+	TEXT("Realtime devices are unaffected; see au.DisableAppVolume for those.\n")
+	TEXT("0: Non-realtime devices apply the app volume (legacy behavior), 1: Non-realtime devices ignore it (default)"),
+	ECVF_Default);
+
+static TAutoConsoleVariable<int32> CVarDeterministicDeltaFromRenderedTime(
+	TEXT("au.Deterministic.DeltaFromRenderedTime"),
+	1,
+	TEXT("When set to 1, a Deterministic audio device (-DeterministicAudio, or one requested with that render mode) advances its sounds by the audio it rendered since its previous update: ")
+	TEXT("playback time (and with it Sound Cue delays), fades, interpolation, concurrency ducking and Doppler. That keeps them in step with the render at any frame rate, however much audio each update renders.\n")
+	TEXT("0: Deterministic devices advance sounds by the engine's delta time, like other devices (legacy behavior), 1: by the rendered audio (default). Read on every audio device update."),
+	ECVF_Default);
+
 static int32 DisableAutomaticPrecacheCvar = 0;
 FAutoConsoleVariableRef CVarDisableAutomaticPrecache(
 	TEXT("au.DisableAutomaticPrecache"),
@@ -84,6 +104,15 @@ FAutoConsoleVariableRef CVarWaitForSoundWaveToLoad(
 	WaitForSoundWaveToLoadCvar,
 	TEXT("When set to 1, we will refuse to play any sound unless the USoundWave has been loaded.\n")
 	TEXT("0: Attempt to play back, 1: Wait for load."),
+	ECVF_Default);
+
+static int32 UseLegacyAzimuthCvar = 0;
+FAutoConsoleVariableRef CVarUseLegacyAzimuth(
+	TEXT("au.UseLegacyAzimuth"),
+	UseLegacyAzimuthCvar,
+	TEXT("Just for rollback if needed; this is expected to be removed soon.\n")
+	TEXT("0: Compute azimuth with Atan2, which is correct for sources exactly to the left of or behind the listener, and treat a source at the listener's position as straight ahead.\n")
+	TEXT("1: Legacy behaviour, which mislabels sources exactly to the left (90 instead of 270) or behind (0 instead of 180), and reports 90 for a source at the listener's position."),
 	ECVF_Default);
 
 static int32 BakedAnalysisEnabledCVar = 1;
@@ -283,6 +312,12 @@ namespace AudioDeviceUtils
 	TMap<int32, int32> NativeChannelCount;
 	TMap<int32, int32> NativeSampleRateCount;
 #endif // !UE_BUILD_SHIPPING
+
+	// Whether Update may read a device's audio clock to advance its sounds by rendered time rather than app delta time.
+	static bool CanAdvanceByRenderedTime(Audio::EDeviceRenderMode InRenderMode)
+	{
+		return InRenderMode == Audio::EDeviceRenderMode::Deterministic && !FAudioThread::IsUsingThreadedAudio();
+	}
 } // namespace <>
 
 FAttenuationListenerData FAttenuationListenerData::Create(const FAudioDevice& AudioDevice, int32 ListenerIndex, const FTransform& InSoundTransform, const FSoundAttenuationSettings& InAttenuationSettings)
@@ -419,7 +454,7 @@ const FAudioQualitySettings& FAudioDevice::GetQualityLevelSettings()
 	return AudioSettings->GetQualityLevelSettings(QualityLevel);
 }
 
-bool FAudioDevice::Init(Audio::FDeviceId InDeviceID, int32 InMaxSources, int32 InBufferSizeOverride, int32 InNumBuffersOverride)
+bool FAudioDevice::Init(Audio::FDeviceId InDeviceID, int32 InMaxSources, int32 InBufferSizeOverride, int32 InNumBuffersOverride, Audio::EDeviceRenderMode InRenderMode)
 {
 	SCOPED_BOOT_TIMING("FAudioDevice::Init");
 
@@ -632,6 +667,23 @@ bool FAudioDevice::Init(Audio::FDeviceId InDeviceID, int32 InMaxSources, int32 I
 
 		return false;
 	}
+
+	// Reconcile the requested render mode with what the platform turned out to be. A device can be non-realtime
+	// without asking, for example when it was created from a specified module that renders non-realtime.
+	RenderMode = InRenderMode;
+	if (IsNonRealtime())
+	{
+		if (RenderMode == Audio::EDeviceRenderMode::Realtime)
+		{
+			RenderMode = Audio::EDeviceRenderMode::NonRealtime;
+		}
+	}
+	else if (RenderMode != Audio::EDeviceRenderMode::Realtime)
+	{
+		UE_LOGF(LogAudio, Warning, "Audio device %d was requested with render mode %ls but its platform renders in real time. Using Realtime.", InDeviceID, Audio::DeviceRenderModeToString(RenderMode));
+		RenderMode = Audio::EDeviceRenderMode::Realtime;
+	}
+	UE_LOGF(LogAudio, Display, "Audio device %d render mode: %ls", InDeviceID, Audio::DeviceRenderModeToString(RenderMode));
 
 	InitSoundSources();
 
@@ -2488,6 +2540,9 @@ void FAudioDevice::RemoveSoundMix(USoundMix* SoundMix)
 
 		ClearSoundMix(SoundMix);
 
+		// Overrides are keyed by raw pointer, so they must go before the address can be reused.
+		SoundMixClassEffectOverrides.Remove(SoundMix);
+
 		// Try setting to global default if base SoundMix has been cleared
 		if (BaseSoundMix == nullptr)
 		{
@@ -2496,8 +2551,15 @@ void FAudioDevice::RemoveSoundMix(USoundMix* SoundMix)
 	}
 }
 
-void FAudioDevice::RecurseIntoSoundClasses(USoundClass* CurrentClass, FSoundClassProperties& ParentProperties)
+// A child already on the path from the root closes a loop.
+static void CacheChildSoundClassProperties(
+	TMap<USoundClass*, FSoundClassProperties>& SoundClasses,
+	USoundClass* CurrentClass,
+	const FSoundClassProperties& ParentProperties,
+	TArray<USoundClass*, TInlineAllocator<16>>& Ancestors)
 {
+	Ancestors.Push(CurrentClass);
+
 	// Iterate over all child nodes and recurse.
 	for (USoundClass* ChildClass : CurrentClass->ChildClasses)
 	{
@@ -2507,7 +2569,18 @@ void FAudioDevice::RecurseIntoSoundClasses(USoundClass* CurrentClass, FSoundClas
 		// Should never be NULL for a properly set up tree.
 		if (ChildClass)
 		{
-			if (Properties)
+			if (Ancestors.Contains(ChildClass))
+			{
+				// The tree is walked every update, so report each loop once.
+				static TSet<TPair<FObjectKey, FObjectKey>> ReportedLoops;
+				bool bAlreadyReported = false;
+				ReportedLoops.Add({ FObjectKey(CurrentClass), FObjectKey(ChildClass) }, &bAlreadyReported);
+				if (!bAlreadyReported)
+				{
+					UE_LOGF(LogAudio, Error, "Sound Class '%ls' lists its ancestor '%ls' as a child. Remove that ChildClasses entry to break the loop.", *CurrentClass->GetPathName(), *ChildClass->GetPathName());
+				}
+			}
+			else if (Properties)
 			{
 				Properties->Volume *= ParentProperties.Volume;
 				Properties->Pitch *= ParentProperties.Pitch;
@@ -2518,7 +2591,7 @@ void FAudioDevice::RecurseIntoSoundClasses(USoundClass* CurrentClass, FSoundClas
 				// VoiceCenterChannelVolume, RadioFilterVolume, RadioFilterVolumeThreshold, bApplyEffects, BleedStereo, bReverb, and bCenterChannelOnly do not propagate (sub-classes can be non-zero even if parent class is zero)
 
 				// ... and recurse into child nodes.
-				RecurseIntoSoundClasses(ChildClass, *Properties);
+				CacheChildSoundClassProperties(SoundClasses, ChildClass, *Properties, Ancestors);
 			}
 			else
 			{
@@ -2526,6 +2599,14 @@ void FAudioDevice::RecurseIntoSoundClasses(USoundClass* CurrentClass, FSoundClas
 			}
 		}
 	}
+
+	Ancestors.Pop(EAllowShrinking::No);
+}
+
+void FAudioDevice::RecurseIntoSoundClasses(USoundClass* CurrentClass, FSoundClassProperties& ParentProperties)
+{
+	TArray<USoundClass*, TInlineAllocator<16>> Ancestors;
+	CacheChildSoundClassProperties(SoundClasses, CurrentClass, ParentProperties, Ancestors);
 }
 
 void FAudioDevice::UpdateHighestPriorityReverb()
@@ -2601,7 +2682,11 @@ void FAudioDevice::ParseSoundClasses(float InDeltaTime)
 	}
 }
 
-void FAudioDevice::RecursiveApplyAdjuster(const FSoundClassAdjuster& InAdjuster, USoundClass* InSoundClass)
+static void ApplyAdjusterToSoundClass(
+	TMap<USoundClass*, FSoundClassProperties>& SoundClasses,
+	const FSoundClassAdjuster& InAdjuster,
+	USoundClass* InSoundClass,
+	TArray<USoundClass*, TInlineAllocator<16>>& Ancestors)
 {
 	// Find the sound class properties so we can apply the adjuster
 	// and find the sound class so we can recurse through the children
@@ -2620,18 +2705,32 @@ void FAudioDevice::RecursiveApplyAdjuster(const FSoundClassAdjuster& InAdjuster,
 		}
 
 		// Recurse through this classes children
+		Ancestors.Push(InSoundClass);
 		for (int32 ChildIdx = 0; ChildIdx < InSoundClass->ChildClasses.Num(); ++ChildIdx)
 		{
-			if (InSoundClass->ChildClasses[ ChildIdx ])
+			// The property cache already logs a loop, so just don't follow it.
+			if (InSoundClass->ChildClasses[ ChildIdx ] && !Ancestors.Contains(InSoundClass->ChildClasses[ ChildIdx ]))
 			{
-				RecursiveApplyAdjuster(InAdjuster, InSoundClass->ChildClasses[ ChildIdx ]);
+				ApplyAdjusterToSoundClass(SoundClasses, InAdjuster, InSoundClass->ChildClasses[ ChildIdx ], Ancestors);
 			}
 		}
+		Ancestors.Pop(EAllowShrinking::No);
 	}
 	else
 	{
 		UE_LOGF(LogAudio, Display, "RecursiveApplyAdjuster failed, likely because we are clearing the level.");
 	}
+}
+
+void FAudioDevice::RecursiveApplyAdjuster(const FSoundClassAdjuster& InAdjuster, USoundClass* InSoundClass)
+{
+	TArray<USoundClass*, TInlineAllocator<16>> Ancestors;
+	// So a loop-closing edge can't lead the adjuster back up into the target's parents.
+	for (USoundClass* Parent = InSoundClass ? InSoundClass->ParentClass.Get() : nullptr; Parent && !Ancestors.Contains(Parent); Parent = Parent->ParentClass)
+	{
+		Ancestors.Add(Parent);
+	}
+	ApplyAdjusterToSoundClass(SoundClasses, InAdjuster, InSoundClass, Ancestors);
 }
 
 void FAudioDevice::UpdateConcurrency(TArray<FWaveInstance*>& WaveInstances, TArray<FActiveSound *>& ActiveSoundsCopy)
@@ -2684,7 +2783,7 @@ void FAudioDevice::UpdateConcurrency(TArray<FWaveInstance*>& WaveInstances, TArr
 	{
 		if (FActiveSound* ActiveSound = ActiveSoundsCopy[i])
 		{
-			ActiveSound->UpdateConcurrencyVolumeScalars(GetGameDeltaTime());
+			ActiveSound->UpdateConcurrencyVolumeScalars(GetSoundUpdateDeltaTime());
 		}
 	}
 }
@@ -4224,14 +4323,18 @@ int32 FAudioDevice::GetSortedActiveWaveInstances(TArray<FWaveInstance*>& WaveIns
 				if (!bStopped)
 				{
 					// If not in game, do not advance sounds unless they are UI sounds.
-					float UsedDeltaTime = GetGameDeltaTime();
+					float UsedDeltaTime = GetSoundUpdateDeltaTime();
+
+					// Velocity is how fast the sound moved in the game, so it's measured over the frame time on every device.
+					float VelocityDeltaTime = GetGameDeltaTime();
 					if (GetType == ESortedActiveWaveGetType::QueryOnly || (GetType == ESortedActiveWaveGetType::PausedUpdate && !ActiveSound->bIsUISound))
 					{
 						UsedDeltaTime = 0.0f;
+						VelocityDeltaTime = 0.0f;
 					}
 
 					ActiveSound->CacheClosestListener();
-					ActiveSound->UpdateWaveInstances(WaveInstances, UsedDeltaTime);
+					ActiveSound->UpdateWaveInstances(WaveInstances, UsedDeltaTime, VelocityDeltaTime);
 					ActiveSound->UpdateInterfaceParameters(Listeners);
 				}
 			}
@@ -4666,6 +4769,20 @@ void FAudioDevice::StartSources(TArray<FWaveInstance*>& WaveInstances, int32 Fir
 				}
 			}
 		}
+#if !UE_BUILD_SHIPPING
+		else if (!bGameTicking && !WaveInstance->bIsUISound)
+		{
+			static bool bLoggedGameNotTicking = false;
+			if (!bLoggedGameNotTicking && !WaveInstance->ShouldStopDueToMaxConcurrency() && !WaveInstanceSourceMap.Contains(WaveInstance))
+			{
+				bLoggedGameNotTicking = true;
+				UE_LOGF(LogAudio, Display, "Sound '%ls' on audio device %d is waiting to start because the game isn't ticking: the game is paused, "
+					"or in the editor the world is outside PIE with Real Time Audio off (LevelEditorMiscSettings.bEnableRealTimeAudio). "
+					"UI sounds (bIsUISound) aren't affected. Logged once per process.",
+					(WaveInstance->ActiveSound && WaveInstance->ActiveSound->Sound) ? *WaveInstance->ActiveSound->Sound->GetName() : TEXT("UNKNOWN"), DeviceID);
+			}
+		}
+#endif // !UE_BUILD_SHIPPING
 	}
 
 	DECLARE_CYCLE_STAT(TEXT("FGameThreadAudioTask.AddReferencedSoundWaves"), STAT_AudioAddReferencedSoundWaves, STATGROUP_TaskGraphTasks);
@@ -4770,10 +4887,25 @@ void FAudioDevice::Update(bool bGameTicking)
 
 	// Update the master volume
 	PrimaryVolume = GetTransientPrimaryVolume();
-	
-	if (!DisableAppVolumeCvar)
+
+	// The app volume follows window focus and the editor volume level. Non-realtime devices render offline,
+	// so their output shouldn't depend on either.
+	const bool bIgnoreAppVolume = DisableAppVolumeCvar != 0 || (NonRealtimeIgnoreAppVolumeCvar != 0 && IsNonRealtime());
+	if (!bIgnoreAppVolume)
 	{
-		PrimaryVolume *= FApp::GetVolumeMultiplier();
+		const float AppVolume = FApp::GetVolumeMultiplier();
+		PrimaryVolume *= AppVolume;
+
+#if !UE_BUILD_SHIPPING
+		static bool bLoggedAppVolumeMute = false;
+		if (AppVolume == 0.0f && !bLoggedAppVolumeMute)
+		{
+			bLoggedAppVolumeMute = true;
+			UE_LOGF(LogAudio, Display, "Audio device %d is muted by the application volume, which is 0, usually because the window is unfocused. "
+				"To keep audio while unfocused: in the editor enable bAllowBackgroundAudio (Level Editor Miscellaneous settings), in a game set [Audio] UnfocusedVolumeMultiplier, "
+				"or set au.DisableAppVolume=1. For offline renders, use -NonRealtimeAudio or -DeterministicAudio. Logged once per process.", DeviceID);
+		}
+#endif // !UE_BUILD_SHIPPING
 	}
 
 
@@ -4785,6 +4917,7 @@ void FAudioDevice::Update(bool bGameTicking)
 
 		// Updates the audio device delta time
 		UpdateDeviceDeltaTime();
+		UpdateRenderedTimeDeltaTime();
 	}
 
 	{
@@ -6302,10 +6435,10 @@ void FAudioDevice::GetMaxDistanceAndFocusFactor(USoundBase* Sound, const UWorld*
 			// Now scale the max distance based on the focus settings in the attenuation settings
 			FAttenuationListenerData ListenerData = FAttenuationListenerData::Create(*this, ClosestListenerIndex, SoundTransform, *AttenuationSettingsToApply);
 
+			float AngleFromForward = 0.0f;
 			float Azimuth = 0.0f;
-			float AbsoluteAzimuth = 0.0f;
-			GetAzimuth(ListenerData, Azimuth, AbsoluteAzimuth);
-			OutFocusFactor = GetFocusFactor(Azimuth, *AttenuationSettingsToApply);
+			GetListenerRelativeAngles(ListenerData, AngleFromForward, Azimuth);
+			OutFocusFactor = GetFocusFactor(AngleFromForward, *AttenuationSettingsToApply);
 		}
 	}
 	else
@@ -6476,41 +6609,66 @@ void FAudioDevice::UnlinkActiveSoundFromComponent(const FActiveSound& InActiveSo
 	}
 }
 
-void FAudioDevice::GetAzimuth(const FAttenuationListenerData& ListenerData, float& OutAzimuth, float& OutAbsoluteAzimuth) const
+void FAudioDevice::GetListenerRelativeAngles(const FAttenuationListenerData& ListenerData, float& OutAngleFromForward, float& OutAzimuth) const
 {
 	const FVector& ListenerForwardDir = ListenerData.ListenerTransform.GetUnitAxis(EAxis::X);
+	const FVector& ListenerRightDir = ListenerData.ListenerTransform.GetUnitAxis(EAxis::Y);
 
 	const float SoundToListenerForwardDotProduct = FVector::DotProduct(ListenerForwardDir, ListenerData.ListenerToSoundDir);
-	const float SoundListenerAngleRadians = FMath::Acos(SoundToListenerForwardDotProduct);
-
-	// Normal azimuth only goes to 180 (0 is in front, 180 is behind).
-	OutAzimuth = FMath::RadiansToDegrees(SoundListenerAngleRadians);
-
-	const FVector& ListenerRightDir = ListenerData.ListenerTransform.GetUnitAxis(EAxis::Y);
 	const float SoundToListenerRightDotProduct = FVector::DotProduct(ListenerRightDir, ListenerData.ListenerToSoundDir);
 
-	FVector AbsAzimuthVector2D = FVector(SoundToListenerForwardDotProduct, SoundToListenerRightDotProduct, 0.0f);
-	AbsAzimuthVector2D.Normalize();
+	if (UseLegacyAzimuthCvar != 0)
+	{
+		const float SoundListenerAngleRadians = FMath::Acos(SoundToListenerForwardDotProduct);
 
-	OutAbsoluteAzimuth = FMath::IsNearlyZero(AbsAzimuthVector2D.X) ? UE_HALF_PI : FMath::Atan(AbsAzimuthVector2D.Y / AbsAzimuthVector2D.X);
-	OutAbsoluteAzimuth = FMath::RadiansToDegrees(OutAbsoluteAzimuth);
-	OutAbsoluteAzimuth = FMath::Abs(OutAbsoluteAzimuth);
+		// Normal azimuth only goes to 180 (0 is in front, 180 is behind).
+		OutAngleFromForward = FMath::RadiansToDegrees(SoundListenerAngleRadians);
 
-	if (AbsAzimuthVector2D.X > 0.0f && AbsAzimuthVector2D.Y < 0.0f)
-	{
-		OutAbsoluteAzimuth = 360.0f - OutAbsoluteAzimuth;
+		FVector AbsAzimuthVector2D = FVector(SoundToListenerForwardDotProduct, SoundToListenerRightDotProduct, 0.0f);
+		AbsAzimuthVector2D.Normalize();
+
+		OutAzimuth = FMath::IsNearlyZero(AbsAzimuthVector2D.X) ? UE_HALF_PI : FMath::Atan(AbsAzimuthVector2D.Y / AbsAzimuthVector2D.X);
+		OutAzimuth = FMath::RadiansToDegrees(OutAzimuth);
+		OutAzimuth = FMath::Abs(OutAzimuth);
+
+		if (AbsAzimuthVector2D.X > 0.0f && AbsAzimuthVector2D.Y < 0.0f)
+		{
+			OutAzimuth = 360.0f - OutAzimuth;
+		}
+		else if (AbsAzimuthVector2D.X < 0.0f && AbsAzimuthVector2D.Y < 0.0f)
+		{
+			OutAzimuth += 180.0f;
+		}
+		else if (AbsAzimuthVector2D.X < 0.0f && AbsAzimuthVector2D.Y > 0.0f)
+		{
+			OutAzimuth = 180.0f - OutAzimuth;
+		}
+		return;
 	}
-	else if (AbsAzimuthVector2D.X < 0.0f && AbsAzimuthVector2D.Y < 0.0f)
+
+	// The azimuth runs clockwise from straight ahead (0 front, 90 right, 180 behind, 270 left).
+	// Atan2 resolves the quadrant from the signs, including sources exactly on an axis, and returns 0
+	// (straight ahead) when the sound is at the listener's position.
+	OutAzimuth = FMath::RadiansToDegrees(FMath::Atan2(SoundToListenerRightDotProduct, SoundToListenerForwardDotProduct));
+	if (OutAzimuth < 0.0f)
 	{
-		OutAbsoluteAzimuth += 180.0f;
+		OutAzimuth += 360.0f;
 	}
-	else if (AbsAzimuthVector2D.X < 0.0f && AbsAzimuthVector2D.Y > 0.0f)
-	{
-		OutAbsoluteAzimuth = 180.0f - OutAbsoluteAzimuth;
-	}
+
+	// The angle from forward only goes to 180 (0 is in front, 180 is behind), and unlike the azimuth it includes
+	// elevation. The part of the direction that is off the forward axis is whatever the forward component leaves
+	// of its length. Atan2 of that and the forward component avoids the trouble Acos has near 0 and 180 degrees,
+	// and returns 0 when the sound is at the listener's position.
+	const float OffAxisSizeSquared = FMath::Max(0.0f, ListenerData.ListenerToSoundDir.SizeSquared() - FMath::Square(SoundToListenerForwardDotProduct));
+	OutAngleFromForward = FMath::RadiansToDegrees(FMath::Atan2(FMath::Sqrt(OffAxisSizeSquared), SoundToListenerForwardDotProduct));
 }
 
-float FAudioDevice::GetFocusFactor(const float Azimuth, const FSoundAttenuationSettings& AttenuationSettings) const
+void FAudioDevice::GetAzimuth(const FAttenuationListenerData& ListenerData, float& OutAngleFromForward, float& OutAzimuth) const
+{
+	GetListenerRelativeAngles(ListenerData, OutAngleFromForward, OutAzimuth);
+}
+
+float FAudioDevice::GetFocusFactor(const float AngleFromForward, const FSoundAttenuationSettings& AttenuationSettings) const
 {
 	// 0.0f means we are in focus, 1.0f means we are out of focus
 	float FocusFactor = 0.0f;
@@ -6520,10 +6678,10 @@ float FAudioDevice::GetFocusFactor(const float Azimuth, const FSoundAttenuationS
 
 	if (FocusAzimuth != NonFocusAzimuth)
 	{
-		FocusFactor = (Azimuth - FocusAzimuth) / (NonFocusAzimuth - FocusAzimuth);
+		FocusFactor = (AngleFromForward - FocusAzimuth) / (NonFocusAzimuth - FocusAzimuth);
 		FocusFactor = FMath::Clamp(FocusFactor, 0.0f, 1.0f);
 	}
-	else if (Azimuth >= FocusAzimuth)
+	else if (AngleFromForward >= FocusAzimuth)
 	{
 		FocusFactor = 1.0f;
 	}
@@ -7178,6 +7336,16 @@ void FAudioDevice::UnregisterSoundClass(USoundClass* InSoundClass)
 
 		SoundClasses.Remove(InSoundClass);
 		DynamicSoundClassProperties.Remove(InSoundClass);
+
+		// Overrides are keyed by raw pointer, so they must go before the address can be reused.
+		for (auto It = SoundMixClassEffectOverrides.CreateIterator(); It; ++It)
+		{
+			It.Value().Remove(InSoundClass);
+			if (It.Value().IsEmpty())
+			{
+				It.RemoveCurrent();
+			}
+		}
 	}
 }
 
@@ -7393,8 +7561,38 @@ FVector FAudioDevice::GetListenerTransformedDirection(const FVector& Position, f
 
 float FAudioDevice::GetDeviceDeltaTime() const
 {
+	// Rendered audio is never a hitch: the clamp would drop audio the device did play.
+	if (bDeviceDeltaIsRenderedTime)
+	{
+		return DeviceDeltaTime;
+	}
+
 	// Clamp the delta time to a reasonable max delta time.
 	return FMath::Min(DeviceDeltaTime, 0.5f);
+}
+
+void FAudioDevice::UpdateRenderedTimeDeltaTime()
+{
+	if (!AudioDeviceUtils::CanAdvanceByRenderedTime(RenderMode))
+	{
+		bDeviceDeltaIsRenderedTime = false;
+		return;
+	}
+
+	bDeviceDeltaIsRenderedTime = CVarDeterministicDeltaFromRenderedTime.GetValueOnAnyThread() != 0;
+
+	// Tracked even when off, so turning it on doesn't count audio rendered before that.
+	const double CurrentAudioClock = GetAudioClock();
+	if (bDeviceDeltaIsRenderedTime)
+	{
+		DeviceDeltaTime = static_cast<float>(FMath::Max(CurrentAudioClock - AudioClockAtLastUpdate, 0.0));
+	}
+	AudioClockAtLastUpdate = CurrentAudioClock;
+}
+
+float FAudioDevice::GetSoundUpdateDeltaTime() const
+{
+	return bDeviceDeltaIsRenderedTime ? GetDeviceDeltaTime() : GetGameDeltaTime();
 }
 
 float FAudioDevice::GetGameDeltaTime() const
@@ -7442,6 +7640,21 @@ void FAudioDevice::UpdateVirtualLoops(bool bForceUpdate)
 
 	check(IsInAudioThread());
 
+	// Listener changes also force this between device updates. On a device that advances by rendered time, virtual loops
+	// move by the audio rendered since they were last updated, so a forced update neither repeats nor skips any of it.
+	float DeltaTime = GetDeviceDeltaTime();
+	if (CanAdvanceByRenderedTime(RenderMode))
+	{
+		// Also reads the killswitch: bDeviceDeltaIsRenderedTime is unset before the first device update, and holds its last
+		// value when the killswitch changes between updates, where the fallback delta could be a stale rendered interval.
+		const double CurrentAudioClock = GetAudioClock();
+		if (bDeviceDeltaIsRenderedTime || CVarDeterministicDeltaFromRenderedTime.GetValueOnAnyThread() != 0)
+		{
+			DeltaTime = static_cast<float>(FMath::Max(CurrentAudioClock - AudioClockAtLastVirtualLoopUpdate, 0.0));
+		}
+		AudioClockAtLastVirtualLoopUpdate = CurrentAudioClock;
+	}
+
 	if (FAudioVirtualLoop::IsEnabled())
 	{
 		TArray<FAudioVirtualLoop> VirtualLoopsToRetrigger;
@@ -7466,7 +7679,7 @@ void FAudioDevice::UpdateVirtualLoops(bool bForceUpdate)
 
 			// If the loop is ready to realize, add to array to be re-triggered
 			// outside of the loop to avoid map manipulation while iterating.
-			if (VirtualLoop.Update(GetDeviceDeltaTime(), bForceUpdate))
+			if (VirtualLoop.Update(DeltaTime, bForceUpdate))
 			{
 				VirtualLoopsToRetrigger.Add(VirtualLoop);
 			}
@@ -7764,7 +7977,7 @@ void FAudioDevice::UpdateSoundDuration(FWaveInstance* WaveInstance, bool bGameTi
 			float ActiveDuration = ActiveSound->ComponentVolumeFader.GetActiveDuration();
 			if (ActiveDuration > 0.0f)
 			{
-				float DeltaTime = GetGameDeltaTime();
+				float DeltaTime = GetSoundUpdateDeltaTime();
 				// Push the duration out by the previous frame's delta amount as the fader's elapsed time
 				// has already been updated at this point with the same value.
 				ActiveSound->ComponentVolumeFader.SetActiveDuration(ActiveDuration + DeltaTime);

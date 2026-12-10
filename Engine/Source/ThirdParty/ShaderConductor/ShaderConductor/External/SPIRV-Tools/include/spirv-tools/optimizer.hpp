@@ -580,7 +580,11 @@ Optimizer::PassToken CreateCompactIdsPass();
 // * duplicate extended instruction imports;
 // * duplicate types;
 // * duplicate decorations.
-Optimizer::PassToken CreateRemoveDuplicatesPass();
+// UE Change Begin: Strip duplicate decorations (RelaxedPrecision)
+// produced when the loop unroller clones bodies
+Optimizer::PassToken CreateRemoveDuplicatesPass(bool decorations_only = false);
+// UE Change End: Strip duplicate decorations (RelaxedPrecision)
+// produced when the loop unroller clones bodies
 
 // Creates a CFG cleanup pass.
 // This pass removes cruft from the control flow graph of functions that are
@@ -644,6 +648,11 @@ Optimizer::PassToken CreateLoopPeelingPass();
 // condition out of the loop and version the loop based on the taken branch.
 // Works best after LICM and local multi store elimination pass.
 Optimizer::PassToken CreateLoopUnswitchPass();
+
+// Creates a pass to legalize multidimensional arrays for Vulkan.
+// This pass will replace multidimensional arrays of resources with a single
+// dimensional array. Combine-access-chains should be run before this pass.
+Optimizer::PassToken CreateLegalizeMultidimArrayPass();
 
 // Create global value numbering pass.
 // This pass will look for instructions where the same value is computed on all
@@ -761,6 +770,35 @@ Optimizer::PassToken CreateCodeSinkingPass();
 // generation simpler, DXC may generate code where the storage classes do not
 // match up correctly.  This pass will fix the errors that it can.
 Optimizer::PassToken CreateFixStorageClassPass();
+
+// UE Change Begin: Fix invalid OpStore to an object of type OpTypeImage
+// Create a pass to make OpImageTexelPointer refer to the variable a descriptor
+// lives in instead of a function-local copy of it.  HLSL lets resources be
+// copied by value, and DXC lowers those copies literally; the copy is normally
+// removed by the SSA rewrite passes, but a variable used by OpImageTexelPointer
+// cannot be promoted, leaving behind a store to an object of type OpTypeImage,
+// which is invalid SPIR-V.  This pass bypasses the copy so that the store
+// becomes dead and is removed by later dead code elimination.
+// Must run after the copy propagation so that the copy is down to a single 
+// store of a plain load, and before the dead code elimination, which removes
+// the store once it is dead.
+Optimizer::PassToken CreateFixImageTexelPointerPass();
+// UE Change End: Fix invalid OpStore to an object of type OpTypeImage
+
+// UE Change Begin: Fix invalid OpPhi of OpTypeImage
+// Create a pass to remove OpPhi instructions that merge an image, a sampler or
+// a sampled image, which is invalid in shaders, when every value reaching them
+// is the same descriptor.  HLSL lets resources be copied by value, including as
+// struct members, so assigning such a struct in control flow makes the SSA
+// rewrite passes merge the resource with OpPhi.  Every load of an image gets
+// its own value number, and cycles of OpPhi instructions are not folded, so no
+// other pass removes these.  Each OpPhi is replaced with the single value
+// reaching it, or with a new load of the descriptor.
+// Must run after the SSA rewrite passes, which create these OpPhi instructions,
+// and before the dead code elimination, which removes the loads they leave
+// behind.
+Optimizer::PassToken CreateFixImagePhiPass();
+// UE Change End: Fix invalid OpPhi of OpTypeImage
 
 // Creates a graphics robust access pass.
 //
@@ -985,6 +1023,10 @@ Optimizer::PassToken CreateFusedMultiplyAddPass();
 // UE Change Begin: Added support for Android driver patch pass to fix platform specific issues
 Optimizer::PassToken CreateAndroidDriverPatchPass();
 // UE Change End: Added support for Android driver patch pass to fix platform specific issues
+
+// UE Change Begin: Store a null value into every fragment output the shader declares but never writes
+Optimizer::PassToken CreatePatchMissingFragmentOutputsPass();
+// UE Change End 
 
 // UE Change Begin: Added support for reducing const arrays to structs
 Optimizer::PassToken CreateReduceConstArrayToStructPass();

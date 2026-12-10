@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "MuCOE/Nodes/CustomizableObjectNodeSkeletalMesh.h"
 
@@ -62,30 +63,19 @@ void UCustomizableObjectNodeSkeletalMesh::PostEditChangeProperty(FPropertyChange
 
 void UCustomizableObjectNodeSkeletalMesh::AllocateDefaultPins(UCustomizableObjectNodeRemapPins* RemapPins)
 {
-	// Pass information to the remap pins action context
-	if (UCustomizableObjectNodeRemapPinsByNameDefaultPin* RemapPinsCustom = Cast<UCustomizableObjectNodeRemapPinsByNameDefaultPin>(RemapPins))
-	{
-		RemapPinsCustom->DefaultPin = DefaultPin.Get();
-	}
-	
 	const UEdGraphSchema_CustomizableObject* Schema = GetDefault<UEdGraphSchema_CustomizableObject>();
+
+	MutableSkeletalMeshPin = CustomCreatePin(EGPD_Output, Schema->PC_SkeletalMesh, TEXT("Skeletal Mesh"), LOCTEXT("SkeletalMesh", "Skeletal Mesh"), nullptr);
+	ObjectSkeletalMeshPin = CustomCreatePin(EGPD_Output, Schema->PC_SkeletalMesh_Object, TEXT("Skeletal Mesh"), LOCTEXT("SkeletalMesh", "Skeletal Mesh"), nullptr);
 
 	// Force the loading of the skeletal mesh so we can later access the internal WeakObjectPtr (may be null if no SKM is set)
 	USkeletalMesh* LoadedMesh = UE::Mutable::Private::LoadObject(SkeletalMesh);
-	
+
 	if (!LoadedMesh)
 	{
-		UCustomizableObjectNodeSkeletalMeshPinDataMesh* PinData = NewObject<UCustomizableObjectNodeSkeletalMeshPinDataMesh>(this);
-		PinData->Init(-1, -1, -1);
-		
-		DefaultPin = CustomCreatePin(EGPD_Output, Schema->PC_Mesh, TEXT("Mesh"), LOCTEXT("Mesh", "Mesh"), PinData);
 		return;
 	}
-	else
-	{
-		DefaultPin = {};
-	}
-	
+
 	if (const FSkeletalMeshModel* ImportedModel = LoadedMesh->GetImportedModel())
 	{
 		const int32 NumLODs = LoadedMesh->GetLODNum();
@@ -114,9 +104,10 @@ void UCustomizableObjectNodeSkeletalMesh::AllocateDefaultPins(UCustomizableObjec
 					PinData->Init(LODIndex, SectionIndex, ImportedModel->LODModels[LODIndex].NumTexCoords);
 					
 					const FString MeshPinName = FString::Printf(TEXT("LOD %i - Section %i - Mesh"), LODIndex, SectionIndex);
-					
+
 					FText FriendlyName = FText::FromString(FString::Printf(TEXT("LOD %i - %s"), LODIndex, *Section));
-					CustomCreatePin(EGPD_Output, Schema->PC_Mesh, FName(*MeshPinName), FriendlyName, PinData);
+					UEdGraphPin* Pin = CustomCreatePin(EGPD_Output, Schema->PC_Mesh, FName(*MeshPinName), FriendlyName, PinData);
+					Pin->bHidden = true;
 				}
 				
 				
@@ -308,24 +299,11 @@ const FSkelMeshSection* UCustomizableObjectNodeSkeletalMesh::GetSkeletalMeshSect
 	return GetSkeletalMeshSectionFor(LODIndex, SectionIndex);
 }
 
-bool UCustomizableObjectNodeSkeletalMesh::IsPinRelevant(const UEdGraphPin* Pin) const
-{
-	const UEdGraphSchema_CustomizableObject* Schema = GetDefault<UEdGraphSchema_CustomizableObject>();
-	
-	if (Pin->Direction == EEdGraphPinDirection::EGPD_Input)
-	{	
-		return Pin->PinType.PinCategory == Schema->PC_Mesh;
-	}
-
-	return false;
-}
-
-
 bool UCustomizableObjectNodeSkeletalMesh::IsNodeOutDatedAndNeedsRefresh()
 {
 	const bool bOutdated = [&]()
 	{
-		if (!SkeletalMesh) // TODO UE-312665: SkeletalMesh->IsNull();
+		if (!SkeletalMesh.IsLoaded()) // TODO UE-312665: SkeletalMesh->IsNull();
 		{
 			return false;
 		}
@@ -475,15 +453,6 @@ void UCustomizableObjectNodeSkeletalMesh::BackwardsCompatibleFixup(int32 Customi
 		}
 	}
 
-	if (CustomizableObjectCustomVersion == FCustomizableObjectCustomVersion::ConvertAnimationSlotToFName)
-	{
-		if (AnimBlueprintSlotName.IsNone() && AnimBlueprintSlot_DEPRECATED != -1)
-		{
-			AnimBlueprintSlotName = FName(FString::FromInt(AnimBlueprintSlot_DEPRECATED));
-			AnimBlueprintSlot_DEPRECATED = -1; // Unnecessary, just in case anyone tried to use it later in this method.
-		}
-	}
-
 	if (CustomizableObjectCustomVersion == FCustomizableObjectCustomVersion::AutomaticNodeSkeletalMesh)
 	{
 		LoadObjects();
@@ -503,7 +472,7 @@ void UCustomizableObjectNodeSkeletalMesh::BackwardsCompatibleFixup(int32 Customi
 					AddPinData(*Section.MeshPinRef.Get(), *PinData);
 				}
 
-				if (SkeletalMesh)
+				if (SkeletalMesh.IsLoaded())
 				{
 					if (const FSkeletalMaterial* SkeletalMaterial = GetSkeletalMaterialFor(LODIndex, SectionIndex))
 					{
@@ -572,22 +541,11 @@ void UCustomizableObjectNodeSkeletalMesh::BackwardsCompatibleFixup(int32 Customi
 		ReconstructNode(); // Pins representing disabled sections could be present. 
 	}
 
-	if (CustomizableObjectCustomVersion == FCustomizableObjectCustomVersion::SkeletalMeshNodeDefaultPinWithoutPinData)
-	{
-		if (const UEdGraphPin* Pin = DefaultPin.Get())
-		{
-			UCustomizableObjectNodeSkeletalMeshPinDataMesh* PinData = NewObject<UCustomizableObjectNodeSkeletalMeshPinDataMesh>(this);
-			PinData->Init(-1, -1, -1);
-
-			AddPinData(*Pin, *PinData);
-		}
-	}
-
 	if (CustomizableObjectCustomVersion == FCustomizableObjectCustomVersion::MoveLayoutToNodeSkeletalMesh)
 	{
 		LoadObjects();
 		
-		if (const FSkeletalMeshModel* ImportedModel = SkeletalMesh ? SkeletalMesh->GetImportedModel() : nullptr)
+		if (const FSkeletalMeshModel* ImportedModel = SkeletalMesh.IsLoaded() ? SkeletalMesh->GetImportedModel() : nullptr)
 		{
 			TArray<UEdGraphPin*> PinsToDelete;
 

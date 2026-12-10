@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 	ShaderResource.cpp: ShaderResource implementation.
@@ -12,8 +13,6 @@
 #include "Misc/CoreMisc.h"
 #include "Misc/StringBuilder.h"
 #include "Interfaces/ITargetPlatform.h"
-#include "Interfaces/ITargetPlatformManagerModule.h"
-#include "Interfaces/IShaderFormat.h"
 #include "IO/IoHash.h"
 #include "Misc/MemStack.h"
 #include "Misc/ScopeLock.h"
@@ -26,12 +25,44 @@
 #include "ShaderSerialization.h"
 #include "UObject/RenderingObjectVersion.h"
 
-#if WITH_EDITORONLY_DATA
-#include "Interfaces/IShaderFormat.h"
+#if WITH_EDITOR
+#include "ShaderSymbolExport.h"
 #endif
 
 #if (CSV_PROFILER_STATS && !UE_BUILD_SHIPPING) 
 TCsvPersistentCustomStat<int>* CsvStatNumShaderMapsUsedForRendering = nullptr;
+#endif
+
+#if WITH_EDITOR
+/** Logs the code that no shader of the map references, and reports it through an ensure: code is not expected to hold more than the content references. */
+static void ReportUnreferencedShaderMapCode(const FShaderMapResourceCode& Code)
+{
+	const TSet<FShaderHash> ReferencedHashes(Code.SortedShaderHashes);
+	TStringBuilder<512> Dropped;
+	for (int32 Index = 0; Index < Code.ShaderHashes.Num(); ++Index)
+	{
+		if (ReferencedHashes.Contains(Code.ShaderHashes[Index]))
+		{
+			continue;
+		}
+		Dropped << TEXT(" ") << Code.ShaderHashes[Index].ToString();
+#if WITH_EDITORONLY_DATA
+		if (Code.ShaderEditorOnlyDataEntries.IsValidIndex(Index))
+		{
+			for (uint64 ShaderTypeHash : Code.ShaderEditorOnlyDataEntries[Index].ShaderTypeHashes)
+			{
+				const FShaderType* ShaderType = FindShaderTypeByName(FHashedName(ShaderTypeHash));
+				Dropped << TEXT(":") << (ShaderType ? ShaderType->GetName() : TEXT("?"));
+			}
+		}
+#endif
+	}
+	UE_LOGF(LogShaders, Warning, "Shader map code has %d entries, its shaders reference %d: dropping the unreferenced code%ls",
+		Code.ShaderHashes.Num(), Code.SortedShaderHashes.Num(), Dropped.ToString());
+	// The Warning is logged each time; the ensure only fires once per session.
+	ensureMsgf(false, TEXT("Shader map code has %d entries, its shaders reference %d: dropping the unreferenced code%s"),
+		Code.ShaderHashes.Num(), Code.SortedShaderHashes.Num(), Dropped.ToString());
+}
 #endif
 
 FName GetShaderCompressionFormat()
@@ -207,6 +238,10 @@ FShaderMapResourceCode::FShaderMapResourceCode(const FShaderMapResourceCode& Oth
 	ShaderHashes = Other.ShaderHashes;
 	ShaderCodeResources = Other.ShaderCodeResources;
 
+#if WITH_EDITOR
+	SortedShaderHashes = Other.SortedShaderHashes;
+#endif
+
 #if WITH_EDITORONLY_DATA
 	ShaderEditorOnlyDataEntries = Other.ShaderEditorOnlyDataEntries;
 #endif // WITH_EDITORONLY_DATA
@@ -221,12 +256,10 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 void FShaderMapResourceCode::Finalize()
 {
-	uint64 Combined = 0;
-	for (const FShaderHash& Hash : ShaderHashes)
-	{
-		Combined += Hash.Hash;
-	}
-	ResourceHash.Hash = Combined;
+#if WITH_EDITOR
+	SortShaderData();
+#endif
+	UpdateHash();
 	ApplyResourceStats(*this);
 }
 
@@ -243,18 +276,49 @@ uint32 FShaderMapResourceCode::GetSizeBytes() const
 
 int32 FShaderMapResourceCode::FindShaderIndex(const FShaderHash& InHash) const
 {
-	return Algo::BinarySearch(ShaderHashes, InHash);
+#if WITH_EDITOR
+	checkf(SortedShaderHashes.Num() == 0, TEXT("FindShaderIndex() must not be called while shader resource indices are being assigned (call after Finalize)."));
+#endif
+	return ShaderHashes.Find(InHash);
+}
+
+int32 FShaderMapResourceCode::AssignShaderResourceIndex(const FShaderHash& InHash)
+{
+#if WITH_EDITOR
+	const int32 Idx = SortedShaderHashes.AddUnique(InHash);
+	return Idx;
+#else
+	checkNoEntry();
+	return 0;
+#endif
+
 }
 
 #if WITH_EDITORONLY_DATA
-void FShaderMapResourceCode::FShaderEditorOnlyDataEntry::ConditionalSetSymbolBuffer(FCompressedBuffer InSymbols)
+static uint64 ComputeSymbolFilesHash(TConstArrayView<FShaderSymbolFile> Files)
 {
-	// Intentional truncation of hash; 20 bytes is overkill for this purpose so we just take the first 8
-	const uint64 InSymbolHash = reinterpret_cast<uint64*>(InSymbols.GetRawHash().GetBytes())[0];
-	if (SymbolBuffer.IsNull() || InSymbolHash < SymbolHash)
+	// Sum the 64-bit-truncated raw content hash for every file, so the result accounts for the
+	// full set and is independent of file order within the input array.
+	uint64 Hash = 0u;
+	for (const FShaderSymbolFile& File : Files)
 	{
-		SymbolBuffer = InSymbols;
-		SymbolHash = InSymbolHash;
+		Hash += reinterpret_cast<const uint64*>(File.CompressedContents.GetRawHash().GetBytes())[0];
+	}
+	return Hash;
+}
+
+void FShaderMapResourceCode::FShaderEditorOnlyDataEntry::ConditionalSetSymbolFiles(TConstArrayView<FShaderSymbolFile> InSymbolFiles)
+{
+	if (InSymbolFiles.IsEmpty())
+	{
+		return;
+	}
+
+	const uint64 InHash = ComputeSymbolFilesHash(InSymbolFiles);
+	if (SymbolFiles.IsEmpty() || InHash < SymbolFilesHash)
+	{
+		SymbolFiles = TArray<FShaderSymbolFile>(InSymbolFiles);
+		SymbolFilesHash = InHash;
 	}
 }
 #endif
@@ -266,7 +330,6 @@ void FShaderMapResourceCode::AddShaderCompilerOutput(const FShaderCompilerOutput
 	const FShaderHash& InHash = Output.OutputHash;
 	FString DebugName = Key.ToString();
 	uint64 ShaderTypeHash = Key.ShaderType->GetHashedName().GetHash();
-	const int32 Index = Algo::LowerBound(ShaderHashes, InHash);
 	const FShaderCodeResource& CodeResource = Output.GetFinalizedCodeResource();
 
 #if WITH_EDITORONLY_DATA
@@ -274,16 +337,15 @@ void FShaderMapResourceCode::AddShaderCompilerOutput(const FShaderCompilerOutput
 	ShaderStatsSorted.StableSort();
 #endif
 
-	if (Index >= ShaderHashes.Num() || ShaderHashes[Index] != InHash)
+	const int32 Index = ShaderHashes.Find(InHash);
+	if (Index == INDEX_NONE)
 	{
-		ShaderHashes.Insert(InHash, Index);
-
+		ShaderHashes.Add(InHash);
 #if WITH_EDITORONLY_DATA
 		// Output.Errors contains warnings in the case any exist (no errors since if there were the job would have failed)
-		AddEditorOnlyData(Index, DebugName, ShaderTypeHash, CodeResource.GetSymbolsBuffer(), MoveTemp(ShaderStatsSorted), DebugInfo);
+		AddEditorOnlyData(DebugName, ShaderTypeHash, CodeResource.GetSymbolFiles(), MoveTemp(ShaderStatsSorted), DebugInfo);
 #endif
-
-		ShaderCodeResources.Insert(CodeResource, Index);
+		ShaderCodeResources.Add(CodeResource);
 	}
 #if WITH_EDITORONLY_DATA
 	else
@@ -291,25 +353,25 @@ void FShaderMapResourceCode::AddShaderCompilerOutput(const FShaderCompilerOutput
 		// Output.Errors contains warnings in the case any exist (no errors since if there were the job would have failed)
 		// We append the warnings and deduplicate other data like DebugInfo for any additional jobs which resulted in the
 		// same bytecode for the sake of determinism in the results saved to DDC.
-		UpdateEditorOnlyData(Index, DebugName, ShaderTypeHash, CodeResource.GetSymbolsBuffer(), DebugInfo);
+		UpdateEditorOnlyData(Index, DebugName, ShaderTypeHash, CodeResource.GetSymbolFiles(), DebugInfo);
 		ValidateShaderStatisticsEditorOnlyData(Index, ShaderStatsSorted);
 	}
 #endif
 }
 
 #if WITH_EDITORONLY_DATA
-void FShaderMapResourceCode::AddEditorOnlyData(int32 Index, const FString& DebugName, uint64 ShaderTypeHash, FCompressedBuffer InSymbols, TArray<FGenericShaderStat>&& ShaderStatistics, const FString& DebugInfo)
+void FShaderMapResourceCode::AddEditorOnlyData(const FString& DebugName, uint64 ShaderTypeHash, TConstArrayView<FShaderSymbolFile> InSymbolFiles, TArray<FGenericShaderStat>&& ShaderStatistics, const FString& DebugInfo)
 {
-	FShaderEditorOnlyDataEntry& Entry = ShaderEditorOnlyDataEntries.InsertDefaulted_GetRef(Index);
+	FShaderEditorOnlyDataEntry& Entry = ShaderEditorOnlyDataEntries.AddDefaulted_GetRef();
 
 	// This should be a newly created shader entry.
 	check(Entry.ShaderStatistics.Num() == 0);
 	Entry.ShaderStatistics = MoveTemp(ShaderStatistics);
 
-	UpdateEditorOnlyData(Index, DebugName, ShaderTypeHash, InSymbols, DebugInfo);
+	UpdateEditorOnlyData(ShaderEditorOnlyDataEntries.Num() - 1, DebugName, ShaderTypeHash, InSymbolFiles, DebugInfo);
 }
 
-void FShaderMapResourceCode::UpdateEditorOnlyData(int32 Index, const FString& DebugName, uint64 ShaderTypeHash, FCompressedBuffer InSymbols, const FString& DebugInfo)
+void FShaderMapResourceCode::UpdateEditorOnlyData(int32 Index, const FString& DebugName, uint64 ShaderTypeHash, TConstArrayView<FShaderSymbolFile> InSymbolFiles, const FString& DebugInfo)
 {
 	FShaderEditorOnlyDataEntry& Entry = ShaderEditorOnlyDataEntries[Index];
 
@@ -319,7 +381,7 @@ void FShaderMapResourceCode::UpdateEditorOnlyData(int32 Index, const FString& De
 		Entry.DebugInfo = DebugInfo;
 	}
 
-	Entry.ConditionalSetSymbolBuffer(InSymbols);
+	Entry.ConditionalSetSymbolFiles(InSymbolFiles);
 
 	const int32 HashIndex = Algo::LowerBound(Entry.ShaderTypeHashes, ShaderTypeHash);
 	if (HashIndex >= Entry.ShaderTypeHashes.Num() || Entry.ShaderTypeHashes[HashIndex] != ShaderTypeHash)
@@ -361,8 +423,101 @@ void FShaderMapResourceCode::ValidateShaderStatisticsEditorOnlyData(int32 Index,
 		}
 	}
 }
-
 #endif // WITH_EDITORONLY_DATA
+
+void FShaderMapResourceCode::RemoveShader(const FShaderHash& InHash)
+{
+	const int32 Idx = ShaderHashes.Find(InHash);
+	if (Idx == INDEX_NONE)
+	{
+		return;
+	}
+
+	ShaderHashes.RemoveAt(Idx);
+	ShaderCodeResources.RemoveAt(Idx);
+#if WITH_EDITORONLY_DATA
+	ShaderEditorOnlyDataEntries.RemoveAt(Idx);
+#endif
+
+#if WITH_EDITOR
+	SortedShaderHashes.Remove(InHash);
+#endif
+}
+
+void FShaderMapResourceCode::Empty()
+{
+	ShaderHashes.Empty();
+	ShaderCodeResources.Empty();
+#if WITH_EDITORONLY_DATA
+	ShaderEditorOnlyDataEntries.Empty();
+#endif
+
+#if WITH_EDITOR
+	SortedShaderHashes.Empty();
+#endif
+
+}
+
+#if WITH_EDITOR
+void FShaderMapResourceCode::SortShaderData()
+{
+	if (SortedShaderHashes.Num() == 0)
+	{
+		return;
+	}
+
+	// Each shader of the content has its code here, but the code can hold more than the content references. Code that no shader
+	// references gets no resource index, and is dropped below.
+	if (ShaderHashes.Num() != SortedShaderHashes.Num())
+	{
+		ReportUnreferencedShaderMapCode(*this);
+	}
+
+	// Sort everything based on SortedShaderHashes
+	TArray<FShaderCodeResource> SortedCodeResources;
+	SortedCodeResources.Reserve(ShaderCodeResources.Num());
+#if WITH_EDITORONLY_DATA
+	TArray<FShaderMapResourceCode::FShaderEditorOnlyDataEntry> SortedShaderEditorOnlyDataEntries;
+	SortedShaderEditorOnlyDataEntries.Reserve(ShaderEditorOnlyDataEntries.Num());
+#endif
+
+	// Build index lookup
+	TMap<FShaderHash, int32, TInlineSetAllocator<64>> HashToIndex;
+	HashToIndex.Reserve(ShaderHashes.Num());
+	for (int32 i = 0; i < ShaderHashes.Num(); ++i)
+	{
+		HashToIndex.Add(ShaderHashes[i], i);
+	}
+
+	for (const FShaderHash& Hash : SortedShaderHashes)
+	{
+		const int32* Idx = HashToIndex.Find(Hash);
+		checkf(Idx, TEXT("Shader map code is missing the code of shader %s"), *Hash.ToString());
+
+		SortedCodeResources.Add(ShaderCodeResources[*Idx]);
+#if WITH_EDITORONLY_DATA
+		SortedShaderEditorOnlyDataEntries.Add(ShaderEditorOnlyDataEntries[*Idx]);
+#endif
+	}
+
+	ShaderHashes = MoveTemp(SortedShaderHashes);
+	ShaderCodeResources = MoveTemp(SortedCodeResources);
+#if WITH_EDITORONLY_DATA
+	ShaderEditorOnlyDataEntries = MoveTemp(SortedShaderEditorOnlyDataEntries);
+#endif
+}
+#endif
+
+void FShaderMapResourceCode::UpdateHash()
+{
+	uint64 Hash = 0;
+	for (const FShaderHash& ShaderHash : ShaderHashes)
+	{
+		// Use Knuth's constant to make the hash order dependent
+		Hash = Hash * 6364136223846793005ULL + ShaderHash.Hash;
+	}
+	ResourceHash.Hash = Hash;
+}
 
 void FShaderMapResourceCode::ToString(FStringBuilderBase& OutString) const
 {
@@ -406,12 +561,10 @@ void FShaderMapResourceCode::Serialize(FShaderSerializeContext& Ctx)
 		Ar << ShaderEditorOnlyDataEntries;
 		if (Ar.IsLoading())
 		{
-			// only need to set SymbolBuffer when loading, saving is handled automatically by the serialization of ShaderCodeResources
-			// (this just sets the FSharedBuffer reference in a second place to avoid needing to fix up a bunch of code which retrieves
-			// symbols from the editoronly data)
+			// Populate editor-only symbol files from the deserialized code resources
 			for (int32 CodeIndex = 0; CodeIndex < ShaderCodeResources.Num(); ++CodeIndex)
 			{
-				ShaderEditorOnlyDataEntries[CodeIndex].ConditionalSetSymbolBuffer(ShaderCodeResources[CodeIndex].GetSymbolsBuffer());
+				ShaderEditorOnlyDataEntries[CodeIndex].ConditionalSetSymbolFiles(ShaderCodeResources[CodeIndex].GetSymbolFiles());
 			}
 		}
 	}
@@ -422,20 +575,18 @@ void FShaderMapResourceCode::Serialize(FShaderSerializeContext& Ctx)
 #if WITH_EDITORONLY_DATA
 void FShaderMapResourceCode::NotifyShadersCompiled(FName FormatName)
 {
-#if WITH_ENGINE
-	// Notify the platform shader format that this particular shader is being used in the cook.
-	// We discard this data in cooked builds unless Ar.CookingTarget()->HasEditorOnlyData() is true.
+#if WITH_EDITOR
 	if (ShaderEditorOnlyDataEntries.Num())
 	{
-		if (const IShaderFormat* ShaderFormat = GetTargetPlatformManagerRef().FindShaderFormat(FormatName))
+		// Indicate to the symbol exporter that this set of shaders is being used by a resource;
+		// this will in turn potentially export symbol files and/or symbols info for the shaders.
+		FShaderSymbolExport& SymbolExport = FShaderSymbolExport::GetOrCreate(FormatName);
+		for (const FShaderEditorOnlyDataEntry& Entry : ShaderEditorOnlyDataEntries)
 		{
-			for (const FShaderEditorOnlyDataEntry& Entry : ShaderEditorOnlyDataEntries)
-			{
-				ShaderFormat->NotifyShaderCompiled(Entry.SymbolBuffer, FormatName, Entry.DebugInfo);
-			}
+			SymbolExport.ExportSymbols(Entry.SymbolFiles, Entry.DebugInfo);
 		}
 	}
-#endif // WITH_ENGINE
+#endif // WITH_EDITOR
 }
 #endif // WITH_EDITORONLY_DATA
 
@@ -484,6 +635,22 @@ void FShaderMapResource::Release()
 		BeginCleanup(this);
 
 		DEC_DWORD_STAT_BY(STAT_Shaders_ShaderResourceMemory, GetSizeBytes());
+	}
+}
+
+void FShaderMapResource::InitSortKeys()
+{
+	SortKeys.SetNumUninitialized(NumRHIShaders);
+	
+	for (int32 i = 0; i < static_cast<int32>(NumRHIShaders); ++i)
+	{
+		uint32 Key = 0;
+		FShaderHash Hash = GetShaderHash(i);
+		static_assert(sizeof(Key) <= sizeof(Hash.Hash));
+
+		// Only store a truncated hash to minimize memory overhead
+		FMemory::Memcpy(&Key, &Hash.Hash, sizeof(Key));
+		SortKeys[i] = Key;
 	}
 }
 
@@ -654,6 +821,12 @@ FRHIShader* FShaderMapResource::CreateShaderOrCrash(int32 ShaderIndex, bool bReq
 	}
 
 	return Shader;
+}
+
+FShaderMapResource_InlineCode::FShaderMapResource_InlineCode(EShaderPlatform InPlatform, FShaderMapResourceCode* InCode) 
+	: FShaderMapResource(InPlatform, InCode->ShaderCodeResources.Num()), Code(InCode)
+{
+	InitSortKeys();
 }
 
 FShaderHash FShaderMapResource_InlineCode::GetShaderHash(int32 ShaderIndex)

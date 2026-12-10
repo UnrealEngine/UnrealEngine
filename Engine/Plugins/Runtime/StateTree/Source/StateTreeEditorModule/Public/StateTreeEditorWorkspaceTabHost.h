@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -36,12 +37,17 @@ namespace UE::StateTreeEditor
 		static UE_API const FLazyName OutlinerTabId;
 		static UE_API const FLazyName SearchTabId;
 		static UE_API const FLazyName StatisticsTabId;
+		static UE_API const FLazyName StateCentricViewTabId;
+		static UE_API const FLazyName GraphViewTabID;
+		static UE_API const FLazyName EventsTabId;
 
 	public:
+		UE_API FWorkspaceTabHost();
 		virtual ~FWorkspaceTabHost() = default;
 
 		UE_API FOnSpawnTab CreateSpawnDelegate(FName TabID);
 		UE_API TConstArrayView<FMinorWorkspaceTabConfig> GetTabConfigs() const;
+		UE_API void RemoveTabConfig(FName TabID);
 
 		TConstArrayView<FSpawnedWorkspaceTab> GetSpawnedTabs() const
 		{
@@ -58,6 +64,7 @@ namespace UE::StateTreeEditor
 		UE_API TSharedRef<SDockTab> HandleSpawnDelegate(const FSpawnTabArgs& Args, FName TabID);
 		UE_API void HandleTabClosed(TSharedRef<SDockTab>);
 		TArray<FSpawnedWorkspaceTab> SpawnedTabs;
+		TArray<FMinorWorkspaceTabConfig> TabConfigs;
 	};
 }
 

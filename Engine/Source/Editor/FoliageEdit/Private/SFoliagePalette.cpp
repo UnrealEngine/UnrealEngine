@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "SFoliagePalette.h"
 
@@ -941,7 +942,7 @@ void SFoliagePalette::OnExternalContentResolved(const FGuid& Identifier, const F
 
 		if (ModifiedFoliageTypes.Num() > 0)
 		{
-			for (TObjectIterator<AInstancedFoliageActor> It(RF_ClassDefaultObject, /** bIncludeDerivedClasses */ true, /** InternalExcludeFlags */ EInternalObjectFlags::Garbage); It; ++It)
+			for (TObjectIterator<AInstancedFoliageActor> It(RF_ClassDefaultObject, /** InternalExcludeFlags */ EInternalObjectFlags::Garbage); It; ++It)
 			{
 				if (It->GetWorld() != nullptr)
 				{

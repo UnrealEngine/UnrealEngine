@@ -1,18 +1,37 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "PoseSearch/PoseSearchInteractionValidator.h"
 #include "PoseSearch/PoseSearchContext.h"
 #include "PoseSearch/PoseSearchInteractionSubsystem.h"
 #include "GameFramework/Actor.h"
+#include "HAL/IConsoleManager.h"
 
 namespace UE::PoseSearch
 {
 #if ENABLE_ANIM_DEBUG
 
+namespace Private
+{
+	static bool GEnableInteractionValidator = true;
+	static FAutoConsoleVariableRef CVarPoseSearchInteractionEnableValidator(
+		TEXT("PoseSearch.Interaction.EnableValidator"),
+		GEnableInteractionValidator,
+		TEXT("When true (default) the FInteractionValidator runs its thread-safety bookkeeping in debug-anim builds. ")
+		TEXT("Set to false to skip the validator at runtime without recompiling."),
+		ECVF_Default);
+}
+
 FInteractionValidator::FInteractionValidator(const UObject* AnimContext)
 	: ValidatingAnimContext(AnimContext)
 	, ValidatingIsland(nullptr)
 {
+	if (!Private::GEnableInteractionValidator)
+	{
+		bSkipValidation = true;
+		return;
+	}
+
 	check(AnimContext);
 	UPoseSearchInteractionSubsystem* InteractionSubsystem = UPoseSearchInteractionSubsystem::GetSubsystem_AnyThread(AnimContext);
 	if (!InteractionSubsystem)
@@ -62,6 +81,12 @@ FInteractionValidator::FInteractionValidator(FInteractionIsland* InValidatingIsl
 	: ValidatingAnimContext(nullptr)
 	, ValidatingIsland(InValidatingIsland)
 {
+	if (!Private::GEnableInteractionValidator)
+	{
+		bSkipValidation = true;
+		return;
+	}
+
 	const int32 PreviousCounter = ValidatingIsland->TickFunctionsThreadSafeCounter.Set(-1);
 	if (PreviousCounter != 0)
 	{
@@ -72,6 +97,11 @@ FInteractionValidator::FInteractionValidator(FInteractionIsland* InValidatingIsl
 
 FInteractionValidator::~FInteractionValidator()
 {
+	if (bSkipValidation)
+	{
+		return;
+	}
+
 	if (!ValidatingAnimContext)
 	{
 		check(ValidatingIsland);

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -18,7 +19,8 @@ class UVerticalBoxSlot;
  * * Many Children
  * * Flows Vertical
  */
-UCLASS(meta = (ShortTooltip = "A layout panel for automatically laying child widgets out vertically"), MinimalAPI)
+UCLASS(meta = (ShortTooltip = "A layout panel for automatically laying child widgets out vertically",
+	NavigationChildFocusPolicy = "Children are arranged top-to-bottom; focus moves into focusable descendants directly. Up/Down navigation steps between children along the column; Left/Right exits the box."), MinimalAPI)
 class UVerticalBox : public UPanelWidget
 {
 	GENERATED_UCLASS_BODY()

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -20,9 +21,16 @@
 	#define UE_OBJPTR_DEPRECATED(Version, Message) 
 #endif
 
-#ifndef UE_OBJECT_PTR_GC_BARRIER
-	#define UE_OBJECT_PTR_GC_BARRIER 1
-#endif
+#define UE_OBJECT_PTR_GC_BARRIER UE_DEPRECATED_MACRO(5.9, "UE_OBJECT_PTR_GC_BARRIER has been deprecated, please use UE_WITH_GC_BARRIER instead") UE_WITH_GC_BARRIER
+
+/**
+ * Whether FObjectPtr has to write its own copy and move special members instead of defaulting them, which also makes
+ * it and TObjectPtr non trivially copyable. The GC barriers need them so that copying a reference can mark the source
+ * reachable, and a non trivially copyable FObjectHandle needs them as well: Handle is a variant member of a union, so
+ * the defaulted versions would be implicitly deleted. 
+ * Remote object handles are not trivially copyable and their assignment re-encodes the payload rather than copying it.
+ */
+#define UE_OBJECT_PTR_NONTRIVIAL_COPY (UE_WITH_GC_BARRIER || UE_WITH_REMOTE_OBJECT_HANDLE)
 
 
 /** 
@@ -71,9 +79,7 @@ public:
 	[[nodiscard]] explicit FORCEINLINE constexpr FObjectPtr(UObject* Object)
 		: Handle(UE::CoreUObject::Private::MakeObjectHandle(Object))
 	{
-#if UE_OBJECT_PTR_GC_BARRIER
 		ConditionallyMarkAsReachable(Object);
-#endif // UE_OBJECT_PTR_GC_BARRIER
 	}
 
 	UE_OBJPTR_DEPRECATED(5.0, "Construction with incomplete type pointer is deprecated.  Please update this code to use MakeObjectPtrUnsafe.")
@@ -98,9 +104,7 @@ public:
 	[[nodiscard]] explicit FORCEINLINE FObjectPtr(FObjectHandle Handle)
 		: Handle(Handle)
 	{
-#if UE_OBJECT_PTR_GC_BARRIER
 		ConditionallyMarkAsReachable(*this);
-#endif // UE_OBJECT_PTR_GC_BARRIER
 	}
 #endif
 	
@@ -124,7 +128,7 @@ public:
 	}
 
 
-#if UE_OBJECT_PTR_GC_BARRIER
+#if UE_OBJECT_PTR_NONTRIVIAL_COPY
 	[[nodiscard]] constexpr FObjectPtr(FObjectPtr&& InOther)
 		: Handle(MoveTemp(InOther.Handle))
 	{
@@ -155,13 +159,11 @@ public:
 	[[nodiscard]] constexpr FObjectPtr(const FObjectPtr&) = default;
 	FObjectPtr& operator=(FObjectPtr&&) = default;
 	FObjectPtr& operator=(const FObjectPtr&) = default;
-#endif // UE_OBJECT_PTR_GC_BARRIER
+#endif // UE_OBJECT_PTR_NONTRIVIAL_COPY
 
 	FObjectPtr& operator=(UObject* Other)
 	{
-#if UE_OBJECT_PTR_GC_BARRIER
 		ConditionallyMarkAsReachable(Other);
-#endif // UE_OBJECT_PTR_GC_BARRIER
 		Handle = UE::CoreUObject::Private::MakeObjectHandle(Other);
 		return *this;
 	}
@@ -334,31 +336,30 @@ private:
 		UObject* DebugPtr;
 	};
 
-#if UE_OBJECT_PTR_GC_BARRIER
 	FORCEINLINE constexpr void ConditionallyMarkAsReachable(const FObjectPtr& InPtr) const
 	{
+#if UE_WITH_GC_BARRIER
 		UE_IF_NOT_CONSTEVAL
 		{
 			if (UE::GC::GIsIncrementalReachabilityPending && InPtr.IsResolved())
 			{
-				if (UObject* Obj = UE::CoreUObject::Private::ReadObjectHandlePointerNoCheck(InPtr.GetHandleRef()))
-				{
-					UE::GC::MarkAsReachable(Obj);
-				}
+				UE::GC::MarkAsReachable(UE::CoreUObject::Private::ReadObjectHandlePointerNoCheck(InPtr.GetHandleRef()));
 			}
 		}
+#endif // UE_WITH_GC_BARRIER
 	}
 	FORCEINLINE constexpr void ConditionallyMarkAsReachable(const UObject* InObj) const
 	{
+#if UE_WITH_GC_BARRIER
 		UE_IF_NOT_CONSTEVAL
-		{ 
-			if (UE::GC::GIsIncrementalReachabilityPending && InObj)
+		{
+			if (UE::GC::GIsIncrementalReachabilityPending)
 			{
 				UE::GC::MarkAsReachable(InObj);
 			}
 		}
+#endif // UE_WITH_GC_BARRIER
 	}
-#endif // UE_OBJECT_PTR_GC_BARRIER
 };
 
 template <typename T>
@@ -536,7 +537,7 @@ public:
 	{
 	}
 
-#if UE_OBJECT_PTR_GC_BARRIER
+#if UE_OBJECT_PTR_NONTRIVIAL_COPY
 	[[nodiscard]] TObjectPtr(TObjectPtr<T>&& Other)
 		: ObjectPtr(MoveTemp(Other.ObjectPtr))
 	{
@@ -548,7 +549,7 @@ public:
 #else
 	[[nodiscard]] TObjectPtr(TObjectPtr<T>&& Other) = default;
 	TObjectPtr(const TObjectPtr<T>& Other) = default;
-#endif // UE_OBJECT_PTR_GC_BARRIER
+#endif // UE_OBJECT_PTR_NONTRIVIAL_COPY
 
 	[[nodiscard]] explicit constexpr FORCEINLINE TObjectPtr(ENoInit)
 		: ObjectPtr(NoInit)
@@ -601,7 +602,7 @@ public:
 	{
 	}
 
-#if UE_OBJECT_PTR_GC_BARRIER
+#if UE_OBJECT_PTR_NONTRIVIAL_COPY
 	TObjectPtr<T>& operator=(TObjectPtr<T>&& Other)
 	{
 		ObjectPtr = MoveTemp(Other.ObjectPtr);
@@ -615,7 +616,7 @@ public:
 #else
 	TObjectPtr<T>& operator=(TObjectPtr<T>&&) = default;
 	TObjectPtr<T>& operator=(const TObjectPtr<T>&) = default;
-#endif // UE_OBJECT_PTR_GC_BARRIER
+#endif // UE_OBJECT_PTR_NONTRIVIAL_COPY
 
 	FORCEINLINE TObjectPtr<T>& operator=(TYPE_OF_NULLPTR)
 	{
@@ -825,12 +826,10 @@ public:
 		return *this;
 	}
 
-#if UE_WITH_REMOTE_OBJECT_HANDLE
 	[[nodiscard]] FORCEINLINE FRemoteObjectId GetRemoteId() const
 	{
 		return ObjectPtr.GetRemoteId();
 	}
-#endif
 
 	friend ObjectPtr_Private::Friend;
 	friend struct FObjectPtr;
@@ -1273,7 +1272,7 @@ struct TIsZeroConstructType<TObjectPtr<T>>
 template <typename T>
 struct TIsBitwiseConstructible<TObjectPtr<T>, T*>
 {
-	enum { Value = !UE_OBJECT_PTR_GC_BARRIER };
+	enum { Value = !UE_OBJECT_PTR_NONTRIVIAL_COPY };
 };
 
 template <typename T, class PREDICATE_CLASS>
@@ -1591,12 +1590,12 @@ namespace UE::Core::Private // private facilities; not for direct use
 	{
 		static void Close(ViewType& View)
 		{
-#if UE_OBJECT_PTR_GC_BARRIER
-			if (UE::GC::GIsIncrementalReachabilityPending && View)
+#if UE_WITH_GC_BARRIER
+			if (UE::GC::GIsIncrementalReachabilityPending)
 			{
 				UE::GC::MarkAsReachable(View);
 			}
-#endif // UE_OBJECT_PTR_GC_BARRIER
+#endif // UE_WITH_GC_BARRIER
 		}
 	};
 	
@@ -1605,19 +1604,16 @@ namespace UE::Core::Private // private facilities; not for direct use
 	{
 		static void Close(ViewType& View)
 		{
-#if UE_OBJECT_PTR_GC_BARRIER
+#if UE_WITH_GC_BARRIER
 			if (UE::GC::GIsIncrementalReachabilityPending)
 			{
 				const UObject* const* Data = reinterpret_cast<const UObject* const*>(View.GetData());
 				for (int32 Index = 0; Index < View.Num(); ++Index)
 				{
-					if (Data[Index])
-					{
-						UE::GC::MarkAsReachable(Data[Index]);
-					}
+					UE::GC::MarkAsReachable(Data[Index]);
 				}
 			}
-#endif // UE_OBJECT_PTR_GC_BARRIER
+#endif // UE_WITH_GC_BARRIER
 		}
 	};
 
@@ -1626,18 +1622,15 @@ namespace UE::Core::Private // private facilities; not for direct use
 	{
 		static void Close(ViewType& View)
 		{
-#if UE_OBJECT_PTR_GC_BARRIER
+#if UE_WITH_GC_BARRIER
 			if (UE::GC::GIsIncrementalReachabilityPending)
 			{
 				for (const typename ViewType::ElementType& Element : View)
 				{
-					if (Element)
-					{
-						UE::GC::MarkAsReachable(Element);
-					}
+					UE::GC::MarkAsReachable(Element);
 				}
 			}
-#endif // UE_OBJECT_PTR_GC_BARRIER
+#endif // UE_WITH_GC_BARRIER
 		}
 	};
 
@@ -1646,7 +1639,7 @@ namespace UE::Core::Private // private facilities; not for direct use
 	{
 		static void Close(ViewType& View)
 		{
-#if UE_OBJECT_PTR_GC_BARRIER
+#if UE_WITH_GC_BARRIER
 			static constexpr bool bKeyReference = TIsTObjectPtr_V<K>;
 			static constexpr bool bValueReference = TIsTObjectPtr_V<V>;
 			static_assert(bKeyReference || bValueReference);
@@ -1656,21 +1649,15 @@ namespace UE::Core::Private // private facilities; not for direct use
 				{
 					if constexpr (bKeyReference)
 					{
-						if (Pair.Key)
-						{
-							UE::GC::MarkAsReachable(Pair.Key);
-						}
+						UE::GC::MarkAsReachable(Pair.Key);
 					}
 					if constexpr (bValueReference)
 					{
-						if (Pair.Value)
-						{
-							UE::GC::MarkAsReachable(Pair.Value);
-						}
+						UE::GC::MarkAsReachable(Pair.Value);
 					}
 				}
 			}
-#endif // UE_OBJECT_PTR_GC_BARRIER
+#endif // UE_WITH_GC_BARRIER
 		}
 	};
 	
@@ -1771,10 +1758,12 @@ namespace UE::Core::Private // private facilities; not for direct use
 	private:
 		FORCEINLINE void ConditionallyMarkAsReachable() const
 		{
-			if (const UObject* Obj = Cast<UObject>(Ptr); Obj && UE::GC::GIsIncrementalReachabilityPending)
+#if UE_WITH_GC_BARRIER
+			if (UE::GC::GIsIncrementalReachabilityPending)
 			{
-				UE::GC::MarkAsReachable(Obj);
+				UE::GC::MarkAsReachable(Cast<UObject>(Ptr));
 			}
+#endif // UE_WITH_GC_BARRIER
 		}
 
 		T* Ptr{};

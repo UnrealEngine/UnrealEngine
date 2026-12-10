@@ -1,4 +1,5 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -63,6 +64,9 @@ struct FAnimGraphReference
 
 	// Sets the debug name for the instance, used for tracing etc.
 	UE_API void SetDebugName(FName InName) const;
+
+	// Get a weak reference to the system that hosts us
+	UE_API FUAFWeakSystemReference GetHostSystemReference() const;
 
 	// GC support
 	UE_API void AddReferencedObjects(FReferenceCollector& InCollector) const;

@@ -1,4 +1,5 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -46,11 +47,11 @@ private:
 	/** Handles the commands that operate on the filter area on a whole. */
 	const FFilterAreaCommandBinder CommandBinder;
 	
-	/** Copies the filter state from the linked to the unlinked filter bar on switch. */
-	const FLinkedFilterStatePreserver LinkedToUnlinkedCopier;
-	
 	/** Saves and loads the filter mode. Example: if you had UI in instanced mode, when you restart the editor, it will be in instanced mode again. */
 	const FFilterModeConfigManager FilterModeConfigManager;
+
+	/** Copies the filter state from the linked to the unlinked filter bar on switch after the initial filter mode has been restored. */
+	const FLinkedFilterStatePreserver LinkedToUnlinkedCopier;
 };
 }
 

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 #pragma once
 
 #include "CoreMinimal.h"
@@ -26,7 +27,7 @@ class UBlackboardKeyType_Vector : public UBlackboardKeyType
 	UPROPERTY(EditDefaultsOnly, Category = Blackboard, meta = (EditCondition = "bUseDefaultValue"))
 	FVector DefaultValue = FVector::ZeroVector;
 
-	UPROPERTY()
+	UPROPERTY(EditDefaultsOnly, Category = Blackboard, meta = (InlineEditConditionToggle))
 	bool bUseDefaultValue = false;
 
 protected:

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "MVVM/Views/KeyRenderer.h"
 #include "MVVM/Extensions/IHoveredExtension.h"
@@ -282,25 +283,50 @@ void FKeyRenderer::Update(const FKeyBatchParameters& Params, const FGeometry& Al
 	}
 
 	FKeyBatchParameters NewParams = Params;
-	if (Params.bUpdateViewIndependentData)
+	if (Params.bUpdateViewIndependentData || EnumHasAnyFlags(Params.CacheState, EViewDependentCacheFlags::KeyDataChanged))
 	{
-		NewParams.CacheState |= UpdateViewIndependentData();
+		// The flag has done its job once the extensions have been polled. Clearing it lets a poll
+		// that found nothing changed reach the view dependent early out.
+		EnumRemoveFlags(NewParams.CacheState, EViewDependentCacheFlags::KeyDataChanged);
+
+		bool bAnyEntryDead = false;
+		NewParams.CacheState |= UpdateViewIndependentData(bAnyEntryDead);
+
+		// A dead entry means the hierarchy replaced or recycled a model this list still holds,
+		// which only rediscovering the extensions can pick up
+		if (bAnyEntryDead)
+		{
+			NewParams.CacheState |= EViewDependentCacheFlags::DataChanged;
+			CacheKeyExtensions(NewParams);
+		}
 	}
 
 	// We can reuse this key layout - update all the cached key positions
 	UpdateViewDependentData(NewParams, AllottedGeometry);
 }
 
-EViewDependentCacheFlags FKeyRenderer::UpdateViewIndependentData() const
+EViewDependentCacheFlags FKeyRenderer::UpdateViewIndependentData(bool& bOutAnyEntryDead) const
 {
 	EViewDependentCacheFlags CacheFlags = EViewDependentCacheFlags::None;
 
 	for (FCachedKeyDrawInformation& CachedKeyDrawInfo : KeyDrawInfo)
 	{
 		CacheFlags |= CachedKeyDrawInfo.UpdateViewIndependentData();
+
+		// The caller rediscovers and rebuilds every entry when one is dead, so polling the rest is wasted work
+		if (!CachedKeyDrawInfo.CachedKeys.IsValid())
+		{
+			bOutAnyEntryDead = true;
+			break;
+		}
 	}
 
 	return CacheFlags;
+}
+
+bool IKeyRendererInterface::IsOutlinerItemFilteredOut(const TViewModelPtr<IOutlinerExtension>& InOutlinerItem) const
+{
+	return InOutlinerItem->IsFilteredOut();
 }
 
 void FKeyRenderer::CacheKeyExtensions(const FKeyBatchParameters& Params) const
@@ -339,17 +365,33 @@ void FKeyRenderer::CacheKeyExtensions(const FKeyBatchParameters& Params) const
 		{
 			FViewModelPtr CurrentViewModel = *ChildIt;
 
-			TViewModelPtr<FLinkedOutlinerExtension> OutlinerExtension = CurrentViewModel.ImplicitCast();
-			if (OutlinerExtension && OutlinerExtension->GetLinkedOutlinerItem() && OutlinerExtension->GetLinkedOutlinerItem()->IsFilteredOut())
+			if (const TViewModelPtr<FLinkedOutlinerExtension> OutlinerExtension = CurrentViewModel.ImplicitCast())
 			{
-				ChildIt.IgnoreCurrentChildren();
-				continue;
+				const TViewModelPtr<IOutlinerExtension> LinkedOutlinerItem = OutlinerExtension->GetLinkedOutlinerItem();
+				if (LinkedOutlinerItem.IsValid())
+				{
+					const bool bFilteredOut = Params.ClientInterface
+						? Params.ClientInterface->IsOutlinerItemFilteredOut(LinkedOutlinerItem)
+						: LinkedOutlinerItem->IsFilteredOut();
+					if (bFilteredOut)
+					{
+						ChildIt.IgnoreCurrentChildren();
+						continue;
+					}
+				}
 			}
 
 			if (const TViewModelPtr<IKeyExtension> KeyExtension = CurrentViewModel.ImplicitCast())
 			{
 				const int32 GroupIndex = bEvaluatePartialKeysByGroup ? GetGroupIndex(CurrentViewModel) : 0;
-				KeyDrawInfo.Emplace(KeyExtension, GroupIndex);
+				const FCachedKeyDrawInformation& NewKeyDrawInfo = KeyDrawInfo.Emplace_GetRef(KeyExtension, GroupIndex);
+
+				// A recycled model pins but reports no key data, so drop the entry rather than
+				// hand a null cache to the draw path
+				if (!NewKeyDrawInfo.CachedKeys.IsValid())
+				{
+					KeyDrawInfo.Pop(EAllowShrinking::No);
+				}
 			}
 
 			if (Params.bCollapseChildren == false)
@@ -907,7 +949,10 @@ int32 FKeyRenderer::Draw(const FKeyBatchParameters& Params, const FGeometry& All
 	{
 		FKeyDrawParams KeyDrawParams = Key.Params;
 
-		KeyDrawParams.FillTint = PaintArgs.KeyFillColor;
+		if (PaintArgs.KeyFillColor.IsSet())
+		{
+			KeyDrawParams.FillTint = PaintArgs.KeyFillColor.GetValue();
+		}
 		KeyDrawParams.BorderTint = KeyBorderTint;
 
 		const bool bPartialKey = EnumHasAnyFlags(Key.Flags, EKeyRenderingFlags::PartialKey);

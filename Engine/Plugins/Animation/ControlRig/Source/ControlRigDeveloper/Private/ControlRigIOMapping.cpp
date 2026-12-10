@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "ControlRigIOMapping.h"
 #include "DetailLayoutBuilder.h"
@@ -230,7 +231,7 @@ bool FControlRigIOMapping::IsAvailableToMapToCurve(const FName& PropertyName, bo
 	const FRigVMExternalVariable* Variable = (bInput) ? InputVariables.Find(PropertyName) : OutputVariables.Find(PropertyName);
 	if (Variable)
 	{
-		return Variable->GetExtendedCPPType() == TEXT("float");
+		return Variable->GetExtendedCPPType() == TEXT("float") || Variable->GetExtendedCPPType() == TEXT("double");
 	}
 
 	if (const FControlsInfo* ControlInfo = FindControlElement(PropertyName))
@@ -293,7 +294,7 @@ const TArray<FControlRigIOMapping::FControlsInfo>& FControlRigIOMapping::GetCont
 	return RigControlsData.GetControls(ControlRigAssetReference, TargetSkeleton);
 }
 
-const TArray<FControlRigIOMapping::FControlsInfo>& FControlRigIOMapping::FRigControlsData::GetControls(const FControlRigAssetStrongReference& ControlRigAssetReference, USkeleton* TargetSkeleton) const
+const TArray<FControlRigIOMapping::FControlsInfo>& FControlRigIOMapping::FRigControlsData::GetControls(const FControlRigAssetStrongReference& ControlRigAssetReference, USkeleton* TargetSkeleton, bool bForEdGraph) const
 {
 	DECLARE_SCOPE_HIERARCHICAL_COUNTER_FUNC()
 
@@ -325,12 +326,13 @@ const TArray<FControlRigIOMapping::FControlsInfo>& FControlRigIOMapping::FRigCon
 						{
 							if (Hierarchy->IsAnimatable(ControlElement))
 							{
+								const FControlSettingsTopology& ControlElementSettings = Hierarchy->GetControlSettingsTopology(ControlElement);
 								FControlsInfo Info;
 								Info.Name = ControlElement->GetFName();
 								Info.DisplayName = ControlElement->GetName();
 								Info.PinType = TemplateRig->GetHierarchy()->GetControlPinType(ControlElement);
-								Info.ControlType = ControlElement->Settings.ControlType;
-								Info.DefaultValue = TemplateRig->GetHierarchy()->GetControlPinDefaultValue(ControlElement, true);
+								Info.ControlType = ControlElementSettings.ControlType;
+								Info.DefaultValue = TemplateRig->GetHierarchy()->GetControlPinDefaultValue(ControlElement, bForEdGraph);
 								ControlsInfo.Add(Info);
 							}
 							return true;

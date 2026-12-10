@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -248,6 +249,11 @@ struct FMetaHumanCharacterEditorData
 	// Whether or not virtual texture are being used in the Body Material
 	UPROPERTY()
 	bool bBodyVirtualTextures = false;
+
+	// Records whether any source validation failed during this editor data's lifetime, not current source health.
+	// Asset generation checks its freshly created editor data so preview placeholders are never exported.
+	UPROPERTY()
+	bool bTextureSourceValidationFailed = false;
 
 	UPROPERTY()
 	TObjectPtr<USkeletalMesh> FaceMesh;

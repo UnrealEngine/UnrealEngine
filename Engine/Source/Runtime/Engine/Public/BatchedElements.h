@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 	BatchedElements.h: Batched element rendering.
@@ -11,6 +12,7 @@
 #include "RenderResource.h"
 #include "Containers/DynamicRHIResourceArray.h"
 #include "Math/DoubleFloat.h"
+#include "SceneView.h"
 
 class FGraphicsPipelineStateInitializer;
 class FHitProxyId;
@@ -91,8 +93,10 @@ public:
 
 	/** Binds vertex and pixel shaders for this element */
 	// LWC_TODO - InTransform should be a FMatrix44f, and/or should extend this with a method that takes FRelativeViewMatrices, to allow LWC-aware rendering with customized shaders
-	virtual void BindShaders(FRHICommandList& RHICmdList, FGraphicsPipelineStateInitializer& GraphicsPSOInit, ERHIFeatureLevel::Type InFeatureLevel, const FMatrix& InTransform, const float InGamma, const FMatrix& ColorWeights, const FTexture* Texture) = 0;
+	virtual void BindShaders(FRHICommandList& RHICmdList, FGraphicsPipelineStateInitializer& GraphicsPSOInit, EShaderPlatform InShaderPlatform, const FMatrix& InTransform, const float InGamma, const FMatrix& ColorWeights, const FTexture* Texture) = 0;
 
+	UE_DEPRECATED(5.9, "Override the EShaderPlatform overload instead")
+	ENGINE_API virtual void BindShaders(FRHICommandList& RHICmdList, FGraphicsPipelineStateInitializer& GraphicsPSOInit, ERHIFeatureLevel::Type InFeatureLevel, const FMatrix& InTransform, const float InGamma, const FMatrix& ColorWeights, const FTexture* Texture) final;
 };
 
 
@@ -198,11 +202,17 @@ public:
 	 * @param Gamma			Optional gamma override
 	 * @param DepthTexture	DepthTexture for manual depth testing with editor compositing in the pixel shader
 	 */
+	ENGINE_API bool Draw(FRHICommandList& RHICmdList, const FMeshPassProcessorRenderState& DrawRenderState, const FSceneView& View, bool bHitTesting, float Gamma = 1.0f, EBlendModeFilter::Type Filter = EBlendModeFilter::All, uint32 NumInstances = 1) const;
+	
+	UE_DEPRECATED(5.9, "Use the Draw overload without FeatureLevel - View now carries both ShaderPlatform and FeatureLevel.")
 	ENGINE_API bool Draw(FRHICommandList& RHICmdList, const FMeshPassProcessorRenderState& DrawRenderState, ERHIFeatureLevel::Type FeatureLevel, const FSceneView& View, bool bHitTesting, float Gamma = 1.0f, EBlendModeFilter::Type Filter = EBlendModeFilter::All, uint32 NumInstances = 1) const;
 
 	/**
 	 * Creates a proxy FSceneView for operations that are not tied directly to a scene but still require batched elements to be drawn.
 	 */
+	static ENGINE_API FSceneView CreateProxySceneView(const FMatrix& ProjectionMatrix, const FIntRect& ViewRect, EShaderPlatform InShaderPlatform);
+
+	UE_DEPRECATED(5.9, "Use the CreateProxySceneView overload that takes an explicit EShaderPlatform.")
 	static ENGINE_API FSceneView CreateProxySceneView(const FMatrix& ProjectionMatrix, const FIntRect& ViewRect);
 
 	inline bool HasPrimsToDraw() const
@@ -351,15 +361,14 @@ private:
 		FRHICommandList& RHICmdList,
 		FGraphicsPipelineStateInitializer& GraphicsPSOInit,
 		uint32 StencilRef,
-		ERHIFeatureLevel::Type FeatureLevel,
 		ESimpleElementBlendMode BlendMode,
 		const FDFRelativeViewMatrices& ViewMatrices,
 		FBatchedElementParameters* BatchedElementParameters,
 		const FTexture* Texture,
 		bool bHitTesting,
 		float Gamma,
-		const FDepthFieldGlowInfo* GlowInfo = nullptr,
-		const FSceneView* View = nullptr,
+		const FDepthFieldGlowInfo* GlowInfo,
+		const FSceneView& View,
 		float OpacityMaskRefVal = .5f
 		) const;
 };

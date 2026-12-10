@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -73,4 +74,14 @@ public:
 	
 	/** Remove entry in the per-particle SimulationDecay settings map. */
 	virtual void RemoveParticleSimDecaySettings(Chaos::FConstPhysicsObjectHandle PhysicsObject) { }
+};
+
+/** Dispatch-order values for physics-replication sim callbacks.
+ *  Lower values dispatch earlier, default is 0.
+ *  Cast to int16 when assigning to Chaos::ISimCallbackObject::ExecutionOrder in constructor. */
+enum class EPhysicsReplicationCallbackOrder : int16
+{
+	Default                        = 0,
+	PhysicsReplicationQuantization = 20000,
+	PhysicsReplicationCache        = 21000,
 };

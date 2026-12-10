@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -19,7 +20,9 @@ struct FDisplayClusterMoviePipelineConfiguration
 
 	// Container with DCRA instance class:
 	// for using multiple instances of DCRA of the same class in multiple scenes.
-	UPROPERTY()
+	// Set from DCRootActor whenever that actor is loaded (on edit, load, save and render setup). When DCRootActor doesn't
+	// resolve (e.g. rendering another map), the first stage of this class in the rendered world is used.
+	UPROPERTY(meta = (PythonReadWrite))
 	TSoftClassPtr<ADisplayClusterRootActor> DCRootActorClass;
 
 	// Render with nDisplay viewport resolutions.
@@ -60,6 +63,21 @@ public:
 	 */
 	bool GetViewports(const UWorld* InWorld, TArray<FString>& OutViewports, TArray<FIntPoint>& OutViewportResolutions) const;
 
+	/**
+	 * Sets Configuration.DCRootActorClass to the class of Configuration.DCRootActor when that actor is loaded and the
+	 * stored class differs. Leaves the class unchanged when the actor isn't loaded or isn't set.
+	 * @return true if the class changed.
+	 */
+	bool SyncRootActorClass();
+
+	/** SyncRootActorClass for any root actor reference and class pair (shared with the Movie Render Graph nodes). */
+	static bool SyncRootActorClass(const TSoftObjectPtr<ADisplayClusterRootActor>& InRootActor, TSoftClassPtr<ADisplayClusterRootActor>& InOutRootActorClass);
+
+	// Begin UObject
+	virtual void PostLoad() override;
+	virtual void PreSave(FObjectPreSaveContext SaveContext) override;
+	// End UObject
+
 #if WITH_EDITOR
 	virtual FText GetDisplayText() const override { return NSLOCTEXT("MovieRenderPipeline", "DisplayClusterSettingDisplayName", "nDisplay"); }
 
@@ -71,6 +89,11 @@ public:
 protected:
 	virtual bool IsValidOnShots() const override { return true; }
 	virtual bool IsValidOnPrimary() const override { return true; }
+
+	// Begin UMoviePipelineSetting
+	virtual void SetupForPipelineImpl(UMoviePipeline* InPipeline) override;
+	virtual void OnSetupForShotImpl(UMoviePipelineExecutorShot* InShot) override;
+	// End UMoviePipelineSetting
 
 public:
 	// Reference to Display Cluster Root Actor

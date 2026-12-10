@@ -1,17 +1,27 @@
-// Copyright Epic Games Tools LLC
+// (C)2026 Epic Games, Inc. All rights reserved
 //   Licenced under the Unreal Engine EULA 
 
 #include "BinkFunctionLibrary.h"
+#include "BinkMediaPlayer.h"
 #include "BinkMediaPlayerPrivate.h"
 #include "BinkMoviePlayerSettings.h"
 #include "Engine/GameViewportClient.h"
 #include "BinkMovieStreamer.h"
 #include "Misc/Paths.h"
+#include "MoviePlayer.h"
 #include "RenderingThread.h"
 #include "HAL/PlatformFileManager.h"
 #include "UObject/UObjectIterator.h"
 #include "BinkUE.h"
 #include "HDRHelper.h"
+
+#if PLATFORM_ANDROID
+#include <android/asset_manager.h>
+#include <limits.h>
+#include <unistd.h>
+
+extern AAssetManager* AndroidThunkCpp_GetAssetManager();
+#endif
 
 DEFINE_LOG_CATEGORY(LogBink);
 
@@ -25,10 +35,26 @@ TArray<FBinkOverlayJob> PendingBinkOverlays;
 // Shared helper implementations
 // ---------------------------------------------------------------------------
 
-void BinkGetHDRSettings(int32& OutTonemap, int32& OutNits)
+TSharedPtr<IMovieStreamer, ESPMode::ThreadSafe> BinkGetMovieStreamer()
+{
+	return GBinkMovieStreamer;
+}
+
+EBinkHDRColorConvert BinkGetHDRColorConvert(bool bRec2020Target, bool bRec709Colors)
+{
+	if (bRec2020Target)
+	{
+		return bRec709Colors ? EBinkHDRColorConvert::Rec709ToRec2020 : EBinkHDRColorConvert::AsStored;
+	}
+
+	return bRec709Colors ? EBinkHDRColorConvert::AsStored : EBinkHDRColorConvert::Rec2020ToRec709;
+}
+
+void BinkGetHDRSettings(bool bRec709Colors, int32& OutTonemap, int32& OutNits, EBinkHDRColorConvert& OutColorConvert)
 {
 	static const auto CVarHDROutputEnabled    = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.HDR.EnableHDROutput"));
 	static const auto CVarDisplayOutputDevice = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.HDR.Display.OutputDevice"));
+	static const auto CVarDisplayColorGamut   = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.HDR.Display.ColorGamut"));
 
 	OutTonemap = 1;
 	OutNits    = 80;
@@ -67,9 +93,95 @@ void BinkGetHDRSettings(int32& OutTonemap, int32& OutNits)
 			break;
 		}
 	}
+
+	// A PQ output (tonemap 2) is in the display's color gamut: a Rec.2020 target, unless the gamut is set to Rec.709,
+	// which gets the conversion to Rec.709 before the PQ encode. The other gamuts are taken as Rec.2020 (Bink has no
+	// conversion to them). Every other output is a Rec.709 target.
+	const bool bRec2020Target = (OutTonemap == 2) && (CVarDisplayColorGamut->GetValueOnRenderThread() != (int32)EDisplayColorGamut::sRGB_D65);
+	OutColorConvert = BinkGetHDRColorConvert(bRec2020Target, bRec709Colors);
 }
 
 FCriticalSection GBinkHLProcessLock;
+
+void BinkProcessNow()
+{
+	FScopeLock HLLock(&GBinkHLProcessLock);
+	BinkHLProcess();
+}
+
+// One open movie and the number of players using it.
+struct FBinkOpenMovie
+{
+	struct BINK* Bnk = nullptr;
+	FBinkTextures* Textures = nullptr;
+	int32 RefCount = 0;
+};
+
+// Movies opened through this module, by file name; only touched under GBinkOpenMoviesLock, which never waits on a decode.
+static TMap<FString, FBinkOpenMovie> GBinkOpenMovies;
+static FCriticalSection GBinkOpenMoviesLock;
+
+void BinkRegisterFilenameToBinkHandle(const FString& FileName, struct BINK* Bnk, struct FBinkTextures* Textures)
+{
+	FScopeLock OpenMoviesLock(&GBinkOpenMoviesLock);
+
+	if (Bnk != nullptr && !GBinkOpenMovies.Contains(FileName))
+	{
+		GBinkOpenMovies.Add(FileName, FBinkOpenMovie{ Bnk, Textures, 1 });
+	}
+}
+
+bool BinkFindByFileName(const FString& FileName, struct BINK*& OutBnk, struct FBinkTextures*& OutTextures)
+{
+	FScopeLock OpenMoviesLock(&GBinkOpenMoviesLock);
+	FBinkOpenMovie* OpenMovie = GBinkOpenMovies.Find(FileName);
+
+	if (OpenMovie == nullptr)
+	{
+		return false;
+	}
+
+	++OpenMovie->RefCount;
+	OutBnk = OpenMovie->Bnk;
+	OutTextures = OpenMovie->Textures;
+	return true;
+}
+
+int32 BinkGetRefCountOfBinkHandle(struct BINK* Bnk)
+{
+	FScopeLock OpenMoviesLock(&GBinkOpenMoviesLock);
+
+	for (const TPair<FString, FBinkOpenMovie>& OpenMovie : GBinkOpenMovies)
+	{
+		if (OpenMovie.Value.Bnk == Bnk)
+		{
+			return OpenMovie.Value.RefCount;
+		}
+	}
+
+	return 0;
+}
+
+int32 BinkUnregisterBinkHandle(struct BINK* Bnk)
+{
+	FScopeLock OpenMoviesLock(&GBinkOpenMoviesLock);
+
+	for (TMap<FString, FBinkOpenMovie>::TIterator It = GBinkOpenMovies.CreateIterator(); It; ++It)
+	{
+		if (It.Value().Bnk == Bnk)
+		{
+			if (--It.Value().RefCount > 0)
+			{
+				return It.Value().RefCount;
+			}
+
+			It.RemoveCurrent();
+			break;
+		}
+	}
+
+	return 0;
+}
 
 void BinkCloseOnRenderThread(struct BINK*& InOutBnk, struct FBinkTextures*& InOutTextures)
 {
@@ -78,10 +190,19 @@ void BinkCloseOnRenderThread(struct BINK*& InOutBnk, struct FBinkTextures*& InOu
 	InOutBnk      = nullptr;
 	InOutTextures = nullptr;
 
+	// A movie shared through DuplicateIfLoaded stays open until its last user closes it; a movie with a single user closes right away.
+	if (OldBnk && BinkUnregisterBinkHandle(OldBnk) > 0)
+	{
+		return;
+	}
+
 	if (OldBnk || OldTextures)
 	{
 		ENQUEUE_RENDER_COMMAND(BinkClose)([OldBnk, OldTextures](FRHICommandListImmediate& RHICmdList)
 		{
+			// A decode started from any thread holds this lock too, so it can never run on a movie while it is being closed.
+			FScopeLock HLLock(&GBinkHLProcessLock);
+
 			// BinkClose must run BEFORE the texture buffers are freed: the bink async
 			// worker threads decode directly into the CPU buffers registered via
 			// BinkHLRegisterTextureBuffers, and BinkClose is what waits for any
@@ -94,21 +215,56 @@ void BinkCloseOnRenderThread(struct BINK*& InOutBnk, struct FBinkTextures*& InOu
 }
 
 #if PLATFORM_ANDROID
-FString BinkGetAndroidAPKPath()
+bool BinkGetAndroidMovieFile(const FString& MoviePath, FString& OutFilePath, int64& OutOffset)
 {
-	if (JNIEnv* env = FAndroidApplication::GetJavaEnv())
+	IAndroidPlatformFile& PlatformFile = IAndroidPlatformFile::GetPlatformPhysical();
+	OutFilePath = PlatformFile.FileRootPath(*MoviePath);
+	OutOffset = PlatformFile.FileStartOffset(*MoviePath);
+	if (OutFilePath.IsEmpty() || OutOffset < 0)
 	{
-		extern struct android_app* GNativeAndroidApp;
-		jclass clazz         = env->GetObjectClass(GNativeAndroidApp->activity->clazz);
-		jmethodID methodID   = env->GetMethodID(clazz, "getPackageCodePath", "()Ljava/lang/String;");
-		jobject result       = env->CallObjectMethod(GNativeAndroidApp->activity->clazz, methodID);
-		jboolean isCopy;
-		const char* apkPath  = env->GetStringUTFChars((jstring)result, &isCopy);
-		FString Path         = FString(UTF8_TO_TCHAR(apkPath));
-		env->ReleaseStringUTFChars((jstring)result, apkPath);
-		return Path;
+		UE_LOGF(LogBinkMoviePlayer, Warning, "BinkGetAndroidMovieFile: Skipping %ls, it has no readable file and offset (compressed in the APK?).", *MoviePath);
+		return false;
 	}
-	return FString();
+	if (!PlatformFile.IsAsset(*MoviePath))
+	{
+		return true;
+	}
+
+	// readlink the asset's fd to find the APK that holds it, base or an install-time asset pack split.
+	// FileStartOffset is kept because it is the movie's offset even inside an asset-backed OBB.
+	AAssetManager* AssetManager = AndroidThunkCpp_GetAssetManager();
+	AAsset* Asset = AssetManager ? AAssetManager_open(AssetManager, TCHAR_TO_UTF8(*OutFilePath), AASSET_MODE_UNKNOWN) : nullptr;
+	if (!Asset)
+	{
+		UE_LOGF(LogBinkMoviePlayer, Warning, "BinkGetAndroidMovieFile: Could not open %ls through the asset manager.", *MoviePath);
+		return false;
+	}
+
+	off64_t Start = 0;
+	off64_t Length = 0;
+	const int32 Fd = AAsset_openFileDescriptor64(Asset, &Start, &Length);
+	AAsset_close(Asset);
+	if (Fd < 0)
+	{
+		UE_LOGF(LogBinkMoviePlayer, Warning, "BinkGetAndroidMovieFile: Skipping %ls, it cannot be opened as a file descriptor, usually because it is compressed in the APK.", *MoviePath);
+		return false;
+	}
+
+	ANSICHAR FdLink[32];
+	FCStringAnsi::Snprintf(FdLink, sizeof(FdLink), "/proc/self/fd/%d", Fd);
+	ANSICHAR ApkPath[PATH_MAX];
+	const ssize_t ApkPathLength = readlink(FdLink, ApkPath, sizeof(ApkPath));
+	close(Fd);
+	if (ApkPathLength <= 0 || ApkPathLength >= (ssize_t)sizeof(ApkPath) || ApkPath[0] != '/')
+	{
+		UE_LOGF(LogBinkMoviePlayer, Warning, "BinkGetAndroidMovieFile: Could not resolve the APK holding %ls.", *MoviePath);
+		return false;
+	}
+	ApkPath[ApkPathLength] = '\0';
+
+	OutFilePath = UTF8_TO_TCHAR(ApkPath);
+	UE_LOGF(LogBinkMoviePlayer, Verbose, "BinkGetAndroidMovieFile: %ls resolved to %ls at offset %lld.", *MoviePath, *OutFilePath, OutOffset);
+	return true;
 }
 #endif
 
@@ -153,6 +309,21 @@ FString BinkUE4CookOnTheFlyPath(FString path, const TCHAR *filename)
 	fromPath = fromPath.Replace(TEXT("/./"), TEXT("/"));
 	FPlatformFileManager::Get().GetPlatformFile().CopyFile(*toPath, *fromPath);
 	return toPath;
+}
+
+// Null unless a game calls BinkMediaSetFilenameRetryOnFailure, so by default a movie that fails to open is not retried.
+static FBinkRetryOnFailureFunction GBinkRetryOnFailure = nullptr;
+
+void BinkMediaSetFilenameRetryOnFailure(FBinkRetryOnFailureFunction Callback)
+{
+	GBinkRetryOnFailure = Callback;
+}
+
+FString BinkGetRetryMoviePath(const FString& FailedPath, int32 RetryIndex)
+{
+	const FBinkRetryOnFailureFunction Callback = GBinkRetryOnFailure;
+
+	return Callback != nullptr ? Callback(FailedPath, RetryIndex) : FString();
 }
 
 struct FBinkMediaPlayerModule : IModuleInterface, FTickableGameObject
@@ -235,8 +406,7 @@ struct FBinkMediaPlayerModule : IModuleInterface, FTickableGameObject
 		{
 			// GBinkHLProcessLock keeps BinkHLProcess from decoding a Bink that the
 			// game thread has opened but not yet registered texture buffers for.
-			FScopeLock HLLock(&GBinkHLProcessLock);
-			BinkHLProcess();
+			BinkProcessNow();
 		});
 
 		UBinkFunctionLibrary::Bink_DrawOverlays();

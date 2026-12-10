@@ -1,7 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
+#include "Delegates/Delegate.h"
 #include "Framework/Commands/UICommandList.h"
 #include "MVVM/ViewModels/EditorViewModel.h"
 #include "SequencerCustomizationManager.h"
@@ -32,6 +34,14 @@ class FSequencerEditorViewModel : public FEditorViewModel
 public:
 
 	UE_SEQUENCER_DECLARE_CASTABLE_API(UE_API, FSequencerEditorViewModel, FEditorViewModel);
+
+	/**
+	 * Multicast delegate fired during PreInitializeEditorImpl after the built-in extensions have been
+	 * registered. External modules can bind to this to add their own dynamic extensions via
+	 * the (public) AddDynamicExtension API on the supplied view model.
+	 */
+	using FOnRegisterDynamicExtensions = TMulticastDelegate<void(TSharedRef<FSequencerEditorViewModel>)>;
+	static UE_API FOnRegisterDynamicExtensions& OnRegisterDynamicExtensions();
 
 	UE_API FSequencerEditorViewModel(TSharedRef<ISequencer> InSequencer, const FSequencerHostCapabilities& InHostCapabilities);
 	UE_API ~FSequencerEditorViewModel();

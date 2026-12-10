@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 	DistanceFieldVisualization.cpp
@@ -109,8 +110,9 @@ void FSceneRenderer::RenderMeshDistanceFieldVisualization(FRDGBuilder& GraphBuil
 		&& (Scene->DistanceFieldSceneData.NumObjectsInBuffer > 0)
 		&& !bVisualizeGlobalDistanceField; // only one visualization enabled at a time
 
-	if (!DoesPlatformSupportDistanceFields(ShaderPlatform)
-		|| !IsUsingDistanceFields(ShaderPlatform)
+	// Same condition as the shaders of this pass (object culling, visualization, upsample): a mobile platform with distance
+	// fields but without mobile DFAO does not compile them.
+	if (!ShouldCompileDistanceFieldAOShaders(ShaderPlatform)
 		|| !(bVisualizeGlobalDistanceField || bVisualizeMeshDistanceFields))
 	{
 		return;

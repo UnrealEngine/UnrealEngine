@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 #pragma once
 
 #include "CoreMinimal.h"
@@ -26,7 +27,7 @@ public:
 	UPROPERTY(EditAnywhere, NoClear, Meta = (BindingType = "FGameplayTagContainer", BindingColor = "StructPinTypeColor"), Category = "Binding")
 	FChooserPropertyBinding Binding;
 
-	UE_API virtual bool GetValue(FChooserEvaluationContext& Context, const FGameplayTagContainer*& OutResult) const override;
+	UE_API virtual bool GetValue(FChooserEvaluationContext& Context, FGameplayTagContainer& OutResult) const override;
 	UE_API virtual bool SetValue(FChooserEvaluationContext& Context, const FGameplayTagContainer& Value) const override;
 
 	virtual void PostLoad() override

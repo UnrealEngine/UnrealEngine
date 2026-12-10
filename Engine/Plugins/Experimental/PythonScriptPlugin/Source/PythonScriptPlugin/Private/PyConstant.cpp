@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "PyConstant.h"
 #include "PyUtil.h"
@@ -90,6 +91,7 @@ FPyConstantDescrObject* FPyConstantDescrObject::New(const FPyConstantDef* InCons
 	{
 		Self->ConstantName = PyUnicode_FromString(InConstantDef->ConstantName);
 		Self->ConstantDef = InConstantDef;
+		InConstantDef->NumPythonReferences++;
 	}
 	return Self;
 }
@@ -99,6 +101,10 @@ void FPyConstantDescrObject::Free(FPyConstantDescrObject* InSelf)
 	Py_XDECREF(InSelf->ConstantName);
 	InSelf->ConstantName = nullptr;
 
+	if (InSelf->ConstantDef)
+	{
+		InSelf->ConstantDef->NumPythonReferences--;
+	}
 	InSelf->ConstantDef = nullptr;
 
 	Py_TYPE(InSelf)->tp_free((PyObject*)InSelf);

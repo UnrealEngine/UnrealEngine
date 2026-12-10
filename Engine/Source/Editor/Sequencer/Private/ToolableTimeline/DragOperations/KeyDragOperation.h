@@ -1,4 +1,5 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -47,9 +48,20 @@ public:
 		return false;
 	}
 
-	void RestoreInitialKeyTimes()
+	void RestoreInitialKeyTimes(const TSharedRef<FToolableTimeline>& InTimeline)
 	{
 		ChannelCache.RestoreInitialFrameTimes();
+		// Apply without broadcasting so the section rewind lands before the single notify below. The
+		// rewind stays last because writing an initial time outside the initial bounds re-expands.
+		const bool bAnyApplied = ChannelCache.ApplyKeyTimes(InTimeline, /*bInNotifyMovieSceneDataChanged=*/false);
+		const bool bAnyRewound = ChannelCache.RestoreInitialSectionRanges();
+
+		// A no-write abort must stay silent, notably when PostUndo abandons a drag mid undo processing
+		const TSharedPtr<FSequencer> Sequencer = InTimeline->GetSequencer();
+		if (Sequencer.IsValid() && (bAnyApplied || bAnyRewound))
+		{
+			Sequencer->NotifyMovieSceneDataChanged(EMovieSceneDataChangeType::TrackValueChanged);
+		}
 	}
 
 protected:

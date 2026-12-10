@@ -4,7 +4,7 @@
 	"VersionName": "0.1",
 	"FriendlyName": "Mutable Asset User Data",
 	"Description": "Adds Asset User Data type and operations.",
-	"Category": "Animation",
+	"Category": "Mutable",
 	"CreatedBy": "Epic Games, Inc.",
 	"CreatedByURL": "https://epicgames.com",
 	"DocsURL": "",
@@ -14,7 +14,7 @@
 	"IsBetaVersion": false,
 	"IsExperimentalVersion": true,
 	"Installed": false,
-	"EnabledByDefault": true,
+	"EnabledByDefault": false,
 	"Modules": 
 	[
 		{

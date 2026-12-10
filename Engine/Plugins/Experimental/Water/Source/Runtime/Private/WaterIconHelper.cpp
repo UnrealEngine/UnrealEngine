@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "WaterIconHelper.h"
 
@@ -24,8 +25,9 @@ UBillboardComponent* FWaterIconHelper::EnsureSpriteComponentCreated_Internal(AAc
 	if (ActorIcon != nullptr)
 	{
 		ConstructorHelpers::FObjectFinderOptional<UTexture2D> Texture(InIconTextureName);
-		IWaterModuleInterface& WaterModule = FModuleManager::GetModuleChecked<IWaterModuleInterface>(TEXT("Water"));
-		if (IWaterEditorServices* WaterEditorServices = WaterModule.GetWaterEditorServices())
+		// A class default object can be constructed before the module has started up; there are no editor services then.
+		IWaterModuleInterface* WaterModule = FModuleManager::GetModulePtr<IWaterModuleInterface>(TEXT("Water"));
+		if (IWaterEditorServices* WaterEditorServices = WaterModule ? WaterModule->GetWaterEditorServices() : nullptr)
 		{
 			WaterEditorServices->RegisterWaterActorSprite(InClass, Texture.Get());
 		}

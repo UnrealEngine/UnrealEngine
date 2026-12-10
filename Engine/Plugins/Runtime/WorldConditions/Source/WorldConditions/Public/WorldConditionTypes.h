@@ -1,4 +1,5 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -161,7 +162,7 @@ struct FWorldConditionContextDataDesc
  * When placed as editable property on a World Condition, allows the user to define which context data to use,
  * and allows quick access of that data via FWorldConditionContext.
  */
-USTRUCT()
+USTRUCT(meta=(PythonType))
 struct FWorldConditionContextDataRef
 {
 	GENERATED_BODY()
@@ -187,7 +188,8 @@ struct FWorldConditionContextDataRef
 	FName GetName() const { return Name; }
 	
 protected:
-	UPROPERTY()
+	/** Name of the schema's context data to use. Index is resolved from it when the query is initialized. */
+	UPROPERTY(EditAnywhere, Category = "Context Data")
 	FName Name;
 
 	UPROPERTY()

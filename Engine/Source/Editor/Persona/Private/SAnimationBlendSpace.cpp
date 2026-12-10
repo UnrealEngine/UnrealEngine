@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "SAnimationBlendSpace.h"
+#include "BlendSpaceEditorUtils.h"
 
 #include "Widgets/Notifications/SNotificationList.h"
 #include "Editor.h"
@@ -14,11 +16,11 @@
 #include "IContentBrowserSingleton.h"
 #include "ContentBrowserModule.h"
 #include "DragAndDrop/AssetDragDropOp.h"
-#include "ScopedTransaction.h"
 #include "AnimPreviewInstance.h"
 #include "Widgets/Layout/SExpandableArea.h"
 #include "Animation/AimOffsetBlendSpace.h"
 #include "Animation/AimOffsetBlendSpace1D.h"
+#include "BlendSpaceController.h"
 #include "SAnimationBlendSpaceGridWidget.h"
 #include "Animation/AnimSequenceHelpers.h"
 #include "Animation/AnimSequence.h"
@@ -36,7 +38,7 @@ void SBlendSpaceEditor::Construct(const FArguments& InArgs)
 {
 	BlendSpace = InArgs._BlendSpace;
 
-	OnBlendSpaceSampleAdded = InArgs._OnBlendSpaceSampleAdded;
+	OnBlendSpaceBlendSampleAdded = InArgs._OnBlendSpaceBlendSampleAdded;
 	OnBlendSpaceSampleDuplicated = InArgs._OnBlendSpaceSampleDuplicated;
 	OnBlendSpaceSampleRemoved = InArgs._OnBlendSpaceSampleRemoved;
 	OnBlendSpaceSampleReplaced = InArgs._OnBlendSpaceSampleReplaced;
@@ -101,6 +103,7 @@ void SBlendSpaceEditor::Construct(const FArguments& InArgs)
 
 	OnPropertyChangedHandle = FCoreUObjectDelegates::FOnObjectPropertyChanged::FDelegate::CreateRaw(this, &SBlendSpaceEditor::OnPropertyChanged);
 	OnPropertyChangedHandleDelegateHandle = FCoreUObjectDelegates::OnObjectPropertyChanged.Add(OnPropertyChangedHandle);
+	OnBlendSpaceModifiedHandle = BlendSpace->GetModifiedEvent().AddSP(this, &SBlendSpaceEditor::OnBlendSpaceModified);
 
 	// Force a resampling of the data on construction - it should be fast, and ensures that the
 	// runtime data are in sync with what is in the editor, so there's no surprises if the user
@@ -117,91 +120,77 @@ void SBlendSpaceEditor::Construct(const FArguments& InArgs, const TSharedRef<cla
 
 void SBlendSpaceEditor::OnSampleMoved(const int32 SampleIndex, const FVector& NewValue, bool bIsInteractive)
 {
-	bool bMoveSuccessful = true;
+	const FVector TargetValue = BlendSpaceEditorUtils::GetSnappedSampleValue(*BlendSpace, NewValue);
 
-	// If this is an interactive operation and a transaction has not been opened yet, or if it's a non-interactive operation setup a transaction
-	if (!bIsInteractive || !SampleMoveTransaction.IsValid())
+	// Ignore unchanged positions and sample point overlaps
+	if (BlendSpace->IsValidBlendSampleIndex(SampleIndex) && BlendSpace->GetBlendSample(SampleIndex).SampleValue != TargetValue && !BlendSpace->IsTooCloseToExistingSamplePoint(TargetValue, SampleIndex))
 	{
-		SampleMoveTransaction = MakeUnique<FScopedTransaction>(LOCTEXT("MoveSample", "Moving Blendspace Sample"));		
-		BlendSpace->Modify();
-	}
-	
-	if (BlendSpace->IsValidBlendSampleIndex(SampleIndex) && BlendSpace->GetBlendSample(SampleIndex).SampleValue != NewValue && !BlendSpace->IsTooCloseToExistingSamplePoint(NewValue, SampleIndex))
-	{
-		bMoveSuccessful = BlendSpace->EditSampleValue(SampleIndex, NewValue);
-		if (bMoveSuccessful)
-		{
-			BlendSpace->ValidateSampleData();
-			BlendSpace->PostEditChange();
-			ResampleData();
-		}
-	}
-
-	// If this was non-interactive operation, either a single change or final change at the end of an interactive operation close out the transaction	
-	if (!bIsInteractive)
-	{
-		ensure(SampleMoveTransaction.IsValid());
-		SampleMoveTransaction.Reset();
+		GetController()->MoveSample(SampleIndex, TargetValue);
 	}
 }
 
 void SBlendSpaceEditor::OnSampleRemoved(const int32 SampleIndex)
 {
-	FScopedTransaction ScopedTransaction(LOCTEXT("RemoveSample", "Removing Blendspace Sample"));
-	BlendSpace->Modify();
-
-	const bool bRemoveSuccessful = BlendSpace->DeleteSample(SampleIndex);
-	if (bRemoveSuccessful)
+	if (GetController()->RemoveSample(SampleIndex))
 	{
-		ResampleData();
-		BlendSpace->ValidateSampleData();
-
 		BlendSpaceGridWidget->InvalidateCachedData();
 		BlendSpaceGridWidget->InvalidateState();
 
 		OnBlendSpaceSampleRemoved.ExecuteIfBound(SampleIndex);
-		BlendSpace->PostEditChange();
 	}
 }
 
 //======================================================================================================================
-int32 SBlendSpaceEditor::OnSampleAdded(UAnimSequence* Animation, const FVector& Value, bool bRunAnalysis)
+int32 SBlendSpaceEditor::OnSampleAdded(const FBlendSample& Sample, bool bRunAnalysis)
 {
-	FScopedTransaction ScopedTransaction(LOCTEXT("AddSample", "Adding Blendspace Sample"));
-	BlendSpace->Modify();
-
-	FVector AdjustedValue = Value;
+	FBlendSample AdjustedSample = Sample;
 	bool bAnalyzed[3] = { false, false, false };
+	TOptional<FBlendParameter> AxesBeforeGrowth[3];
 
-	if(BlendSpace->IsAsset() && bRunAnalysis)
+	// The axis growth and the add are one undo step
+	UBlendSpaceController::FScopedBracket Bracket(*GetController(), LOCTEXT("AddSample", "Adding Blendspace Sample"));
+
+	if (BlendSpace->IsAsset() && bRunAnalysis)
 	{
-		AdjustedValue = BlendSpaceAnalysis::CalculateSampleValue(*BlendSpace, *Animation, 1.0, Value, bAnalyzed);
+		AdjustedSample.SampleValue = BlendSpaceAnalysis::CalculateSampleValue(*BlendSpace, *Sample.Animation, 1.0, Sample.SampleValue, bAnalyzed);
+
+		// Analysis places a sample where its motion puts it; the axis grows to hold it, as UBlendSpace::ExpandRangeForSample did
+		for (int32 Axis = 0; Axis < BlendSpace->GetNumAxes(); ++Axis)
+		{
+			const FBlendParameter& Parameter = BlendSpace->GetBlendParameter(Axis);
+			const FBlendParameter Grown = BlendSpaceEditorUtils::GetParameterGrownToFit(Parameter, AdjustedSample.SampleValue[Axis]);
+			if (bAnalyzed[Axis] && (Grown.Min != Parameter.Min || Grown.Max != Parameter.Max))
+			{
+				AxesBeforeGrowth[Axis] = Parameter;
+				GetController()->SetAxisParameter(Axis, Grown);
+			}
+		}
 	}
-		
-	int32 NewSampleIndex = -1;
 
-	if(BlendSpace->IsAsset())
+	AdjustedSample.SampleValue = BlendSpaceEditorUtils::GetSnappedSampleValue(*BlendSpace, AdjustedSample.SampleValue);
+
+	const int32 NewSampleIndex = GetController()->AddSample(AdjustedSample);
+
+	// A sample refused for another reason (a coinciding sample) leaves the axes as they were
+	if (NewSampleIndex == INDEX_NONE)
 	{
-		NewSampleIndex = BlendSpace->AddSample(Animation, AdjustedValue);
+		for (int32 Axis = 0; Axis < UE_ARRAY_COUNT(AxesBeforeGrowth); ++Axis)
+		{
+			if (AxesBeforeGrowth[Axis].IsSet())
+			{
+				GetController()->SetAxisParameter(Axis, AxesBeforeGrowth[Axis].GetValue());
+			}
+		}
 	}
 	else
 	{
-		NewSampleIndex = BlendSpace->AddSample(AdjustedValue);
-	}
-
-	if (NewSampleIndex >= 0)
-	{
-		ResampleData();
-		BlendSpace->ValidateSampleData();
-
 		BlendSpaceGridWidget->InvalidateCachedData();
 		BlendSpaceGridWidget->InvalidateState();
 
-		if (OnBlendSpaceSampleAdded.IsBound())
+		if (OnBlendSpaceBlendSampleAdded.IsBound())
 		{
-			OnBlendSpaceSampleAdded.Execute(Animation, AdjustedValue, bRunAnalysis);
+			OnBlendSpaceBlendSampleAdded.Execute(AdjustedSample, bRunAnalysis);
 		}
-		BlendSpace->PostEditChange();
 	}
 
 	return NewSampleIndex;
@@ -209,34 +198,45 @@ int32 SBlendSpaceEditor::OnSampleAdded(UAnimSequence* Animation, const FVector& 
 
 void SBlendSpaceEditor::OnSampleDuplicated(const int32 SampleIndex, const FVector& NewValue, bool bRunAnalysis)
 {
-	FScopedTransaction ScopedTransaction(LOCTEXT("DuplicateSample", "Duplicating Blendspace Sample"));
-	BlendSpace->Modify();
+	FVector AdjustedValue = NewValue;
+	if (BlendSpace->IsAsset() && bRunAnalysis)
+	{
+		bool bAnalyzed[3] = { false, false, false };
+		const FBlendSample& Source = BlendSpace->GetBlendSample(SampleIndex);
+		if (Source.Animation)
+		{
+			AdjustedValue = BlendSpaceAnalysis::CalculateSampleValue(*BlendSpace, *Source.Animation, 1.0, NewValue, bAnalyzed);
+		}
+	}
 
-	const FBlendSample& OrigSample = BlendSpace->GetBlendSample(SampleIndex);
-	OnSampleAdded(OrigSample.Animation, NewValue, bRunAnalysis);
+	AdjustedValue = BlendSpaceEditorUtils::GetSnappedSampleValue(*BlendSpace, AdjustedValue);
+
+	const int32 NewSampleIndex = GetController()->DuplicateSample(SampleIndex, AdjustedValue);
+	if (NewSampleIndex != INDEX_NONE)
+	{
+		BlendSpaceGridWidget->InvalidateCachedData();
+		BlendSpaceGridWidget->InvalidateState();
+
+		if (OnBlendSpaceBlendSampleAdded.IsBound())
+		{
+			OnBlendSpaceBlendSampleAdded.Execute(BlendSpace->GetBlendSample(NewSampleIndex), bRunAnalysis);
+		}
+	}
 }
 
 void SBlendSpaceEditor::OnSampleReplaced(int32 InSampleIndex, UAnimSequence* Animation)
 {
-	FScopedTransaction ScopedTransaction(LOCTEXT("ReplaceSample", "Replacing Blendspace Sample"));
-	BlendSpace->Modify();
-
-	bool bUpdateSuccessful = false;
-	if(BlendSpace->IsAsset())
+	if (GetController()->ReplaceSampleAnimation(InSampleIndex, Animation))
 	{
-		bUpdateSuccessful = BlendSpace->ReplaceSampleAnimation(InSampleIndex, Animation);
-	}
-	else
-	{
-		bUpdateSuccessful = true;
-	}
-
-	if (bUpdateSuccessful)
-	{
-		ResampleData();
-		BlendSpace->ValidateSampleData();
 		OnBlendSpaceSampleReplaced.ExecuteIfBound(InSampleIndex, Animation);
 	}
+}
+
+UBlendSpaceController* SBlendSpaceEditor::GetController() const
+{
+	UBlendSpaceController* Controller = UBlendSpaceController::Get(BlendSpace);
+	checkf(Controller != nullptr, TEXT("Unable to retrieve valid controller for Blendspace"));
+	return Controller;
 }
 
 void SBlendSpaceEditor::PostUndoRedo()
@@ -318,10 +318,27 @@ void SBlendSpaceEditor::OnPropertyChanged(UObject* ObjectBeingModified, FPropert
 {
 	if (ObjectBeingModified == BlendSpace)
 	{
-		BlendSpace->ValidateSampleData();
-		ResampleData();
-		BlendSpaceGridWidget->InvalidateCachedData();
+		RefreshGrid();
 	}
+}
+
+void SBlendSpaceEditor::OnBlendSpaceModified(UBlendSpace* InBlendSpace, const EBlendSpaceNotifyType NotifyType, const FBlendSpaceNotifyPayload& Payload)
+{
+	if (NotifyType == EBlendSpaceNotifyType::SampleRemoved)
+	{
+		BlendSpaceGridWidget->InvalidateState();
+	}
+
+	if (!InBlendSpace->IsModifiedBracketOpen())
+	{
+		RefreshGrid();
+	}
+}
+
+void SBlendSpaceEditor::RefreshGrid()
+{
+	BlendSpaceGridWidget->InvalidateCachedData();
+	BlendSpaceGridWidget->ClearStaleSampleIndices();
 }
 
 void SBlendSpaceEditor::NotifyPreChange(FProperty* PropertyAboutToChange)

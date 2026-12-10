@@ -1,11 +1,19 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
 #include "CoreMinimal.h"
 #include "PyTestInterface.h"
 #include "Kismet/BlueprintFunctionLibrary.h"
+#include "Misc/Variant.h"
+#include "StructUtils/InstancedStruct.h"
+#include "StructUtils/PropertyBag.h"
+#include "Templates/SubclassOf.h"
 #include "UObject/ObjectPtr.h"
+#include "UObject/ScriptInterface.h"
+#include "UObject/SoftObjectPtr.h"
+#include "UObject/WeakObjectPtrTemplates.h"
 #include "PyTest.generated.h"
 
 /**
@@ -97,6 +105,17 @@ public:
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Python|Internal")
 	TOptional<FString> OptionalString;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Python|Internal")
+	bool bEditConditionEnabled = false;
+
+	/** Only editable when bEditConditionEnabled is true, to test that the element editors use the same editor property-access gate as set_editor_property */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Python|Internal", meta = (EditCondition = "bEditConditionEnabled"))
+	int32 EditConditionInt = 0;
+
+	/** Only editable on instances, to test that writes to a container within a copy are gated against the object the copy is written back to */
+	UPROPERTY(EditInstanceOnly, Category = "Python|Internal")
+	TArray<int32> IntArrayInstanceOnly;
 };
 
 /**
@@ -106,6 +125,157 @@ USTRUCT(BlueprintType)
 struct FPyTestChildStruct : public FPyTestStruct
 {
 	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Python|Internal")
+	int32 ChildInt = 0;
+};
+
+/**
+ * Enum to allow testing that PythonType exposes an enum to Python without BlueprintType.
+ */
+UENUM(meta=(PythonType))
+enum class EPyTestPythonTypeEnum : uint8
+{
+	One,
+	Two,
+};
+
+/**
+ * Struct to allow testing that PythonType exposes a struct to Python without BlueprintType.
+ */
+USTRUCT(meta=(PythonType))
+struct FPyTestPythonTypeStruct
+{
+	GENERATED_BODY()
+};
+
+/**
+ * Struct to allow testing that PythonType wins over NotBlueprintType on the same type.
+ */
+USTRUCT(NotBlueprintType, meta=(PythonType))
+struct FPyTestPythonTypeNotBlueprintTypeStruct
+{
+	GENERATED_BODY()
+};
+
+/**
+ * Struct to allow testing that PythonType on a parent wins over NotBlueprintType on a child.
+ */
+USTRUCT(NotBlueprintType)
+struct FPyTestNotBlueprintTypeChildStruct : public FPyTestPythonTypeStruct
+{
+	GENERATED_BODY()
+};
+
+/**
+ * Struct with no exposed properties, to allow testing that a NotBlueprintType child hides itself from a BlueprintType parent.
+ */
+USTRUCT(BlueprintType)
+struct FPyTestBlueprintTypeParentStruct
+{
+	GENERATED_BODY()
+};
+
+/**
+ * Struct to allow testing that NotBlueprintType, with no PythonType on the type or its parents, hides it from Python even when a parent is BlueprintType.
+ */
+USTRUCT(NotBlueprintType)
+struct FPyTestNotBlueprintTypeStruct : public FPyTestBlueprintTypeParentStruct
+{
+	GENERATED_BODY()
+
+public:
+	UPROPERTY()
+	int32 Value = 0;
+};
+
+/**
+ * Struct to allow testing of the PythonType, PythonReadOnly, and PythonReadWrite meta-data.
+ */
+USTRUCT(meta=(PythonType))
+struct FPyTestPythonMetaDataStruct
+{
+	GENERATED_BODY()
+
+public:
+	UPROPERTY(meta=(PythonReadWrite))
+	int32 ReadWriteOnly = 0;
+
+	UPROPERTY(meta=(PythonReadOnly))
+	int32 ReadOnlyOnly = 0;
+
+	UPROPERTY(meta=(PythonReadWrite))
+	bool bEditConditionGate = false;
+
+	UPROPERTY(meta=(PythonReadWrite, EditCondition="bEditConditionGate"))
+	int32 GatedByEditCondition = 0;
+
+	UPROPERTY()
+	int32 Untagged = 0;
+};
+
+/**
+ * Struct to allow testing that a property with PythonReadOnly/PythonReadWrite exports its struct, as BlueprintReadWrite would (without PythonType or BlueprintType).
+ */
+USTRUCT()
+struct FPyTestPythonMetaDataOnlyStruct
+{
+	GENERATED_BODY()
+
+public:
+	UPROPERTY(meta=(PythonReadWrite))
+	int32 Value = 0;
+};
+
+/**
+ * Struct to allow testing that objects referenced from structs held by Python are kept alive.
+ */
+USTRUCT(BlueprintType)
+struct FPyTestObjectRefStruct
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Python|Internal")
+	TObjectPtr<UObject> Object;
+};
+
+/**
+ * Struct to allow testing of sets of structs.
+ */
+USTRUCT(BlueprintType)
+struct FPyTestHashableStruct
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Python|Internal")
+	int32 Int = 0;
+
+	UPROPERTY(EditInstanceOnly, Category = "Python|Internal")
+	bool BoolInstanceOnly = false;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Python|Internal")
+	bool BoolDefaultsOnly = false;
+
+	bool operator==(const FPyTestHashableStruct& InOther) const
+	{
+		return Int == InOther.Int
+			&& BoolInstanceOnly == InOther.BoolInstanceOnly
+			&& BoolDefaultsOnly == InOther.BoolDefaultsOnly;
+	}
+
+	friend uint32 GetTypeHash(const FPyTestHashableStruct& InStruct)
+	{
+		return ::GetTypeHash(InStruct.Int);
+	}
+};
+
+template<>
+struct TStructOpsTypeTraits<FPyTestHashableStruct> : public TStructOpsTypeTraitsBase2<FPyTestHashableStruct>
+{
+	enum
+	{
+		WithIdenticalViaEquality = true,
+	};
 };
 
 /**
@@ -145,6 +315,12 @@ class UPyTestStructLibrary : public UBlueprintFunctionLibrary
 
 	UFUNCTION(BlueprintCallable, Category = "Python|Internal", meta=(ScriptMethod, ScriptMethodMutable))
 	static void ClearBoolMutableViaRef(UPARAM(ref) FPyTestStruct& InStruct);
+
+	UFUNCTION(BlueprintCallable, Category = "Python|Internal", meta=(ScriptMethod, ScriptMethodMutable, ScriptMethodNotifyOwner))
+	static void SetBoolMutableNotifyOwner(UPARAM(ref) FPyTestStruct& InStruct);
+
+	UFUNCTION(BlueprintCallable, Category = "Python|Internal", meta=(ScriptMethod, ScriptMethodMutable, ScriptMethodNotifyOwner))
+	static void ClearBoolMutableNotifyOwner(UPARAM(ref) FPyTestStruct& InStruct);
 };
 
 /**
@@ -158,6 +334,13 @@ struct FPyTestClassSparseData
 public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Python|Internal")
 	int32 IntFromSparseData = 0;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Python|Internal")
+	bool bSparseEditConditionEnabled = false;
+
+	/** Only editable when bSparseEditConditionEnabled is true, to test that writes to sparse class data are gated against the sparse class data */
+	UPROPERTY(EditDefaultsOnly, Category = "Python|Internal", meta = (EditCondition = "bSparseEditConditionEnabled"))
+	TArray<int32> SparseEditConditionArray;
 };
 
 /**
@@ -171,6 +354,15 @@ class UPyTestObject : public UObject, public IPyTestChildInterface, public IPyTe
 public:
 	UPyTestObject();
 
+	UPROPERTY(meta=(PythonReadWrite))
+	int32 PythonReadWriteInt = 0;
+
+	UPROPERTY(meta=(PythonReadOnly))
+	int32 PythonReadOnlyInt = 0;
+
+	UPROPERTY(meta=(PythonReadWrite))
+	FVariant VariantProp;
+
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Python|Internal")
 	bool Bool;
 
@@ -179,6 +371,31 @@ public:
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Python|Internal")
 	float Float;
+
+	/** Properties of each numeric type, to test conversions at the limits of each type */
+	UPROPERTY(EditAnywhere, Category = "Python|Internal")
+	int8 Int8 = 0;
+
+	UPROPERTY(EditAnywhere, Category = "Python|Internal")
+	uint8 UInt8 = 0;
+
+	UPROPERTY(EditAnywhere, Category = "Python|Internal")
+	int16 Int16 = 0;
+
+	UPROPERTY(EditAnywhere, Category = "Python|Internal")
+	uint16 UInt16 = 0;
+
+	UPROPERTY(EditAnywhere, Category = "Python|Internal")
+	uint32 UInt32 = 0;
+
+	UPROPERTY(EditAnywhere, Category = "Python|Internal")
+	int64 Int64 = 0;
+
+	UPROPERTY(EditAnywhere, Category = "Python|Internal")
+	uint64 UInt64 = 0;
+
+	UPROPERTY(EditAnywhere, Category = "Python|Internal")
+	double Double = 0.0;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Python|Internal")
 	EPyTestEnum Enum;
@@ -216,11 +433,36 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Python|Internal")
 	FPyTestStruct Struct;
 
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Python|Internal")
+	FPyTestStruct ReadOnlyStruct;
+
+	UPROPERTY(meta=(PythonReadOnly))
+	FPyTestStruct PythonReadOnlyStruct;
+
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Python|Internal")
 	TArray<FPyTestStruct> StructArray;
 
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Python|Internal")
+	TArray<FPyTestStruct> ReadOnlyStructArray;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadWrite, Category = "Python|Internal")
+	TArray<FPyTestStruct> DefaultsOnlyStructArray;
+
+	// Static arrays aren't supported by Blueprint, so this is only accessible via get_editor_property
+	UPROPERTY(EditAnywhere, Category = "Python|Internal")
+	FPyTestStruct StructFixedArray[2];
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Python|Internal")
+	TMap<FString, FPyTestStruct> StructMap;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Python|Internal")
+	TSet<FPyTestHashableStruct> StructSet;
+
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Python|Internal")
 	FPyTestChildStruct ChildStruct;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Python|Internal")
+	FInstancedStruct InstancedStruct;
 
 	UPROPERTY(EditInstanceOnly, Category = "Python|Internal")
 	bool BoolInstanceOnly;
@@ -233,6 +475,42 @@ public:
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Python|Internal")
 	TOptional<FString> OptionalString;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Python|Internal")
+	bool bEditConditionEnabled = false;
+
+	/** Only editable when bEditConditionEnabled is true, to test that the element editors use the same editor property-access gate as set_editor_property */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Python|Internal", meta = (EditCondition = "bEditConditionEnabled"))
+	int32 EditConditionInt = 0;
+
+	UPROPERTY(EditAnywhere, Category = "Python|Internal")
+	TOptional<FPyTestStruct> OptionalStruct;
+
+	/** Number of change notifications received (only updated in editor builds) */
+	UPROPERTY(Transient, VisibleAnywhere, BlueprintReadOnly, Category = "Python|Internal")
+	int32 ChangeNotifyCount;
+
+	/** Member property of the last change notification received (only updated in editor builds) */
+	UPROPERTY(Transient, VisibleAnywhere, BlueprintReadOnly, Category = "Python|Internal")
+	FName LastChangeNotifyPropertyName;
+
+	/** Element index of the last change notification received, or INDEX_NONE if it had no element index (only updated in editor builds) */
+	UPROPERTY(Transient, VisibleAnywhere, BlueprintReadOnly, Category = "Python|Internal")
+	int32 LastChangeNotifyIndex;
+
+	/** If true, the next pre-change notification for StructArray, StructMap or StructSet modifies that container, to allow testing that element editors detect changes made by notification handlers (only used in editor builds) */
+	UPROPERTY(Transient, EditAnywhere, BlueprintReadWrite, Category = "Python|Internal")
+	bool bModifyContainerOnPreEditChange;
+
+	/** A property bag, to test editing one in place (and its change notifications) */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Python|Internal")
+	FInstancedPropertyBag BagProp;
+
+#if WITH_EDITOR
+	//~ UObject interface
+	virtual void PreEditChange(FProperty* PropertyAboutToChange) override;
+	virtual void PostEditChangeChainProperty(FPropertyChangedChainEvent& PropertyChangedEvent) override;
+#endif
 
 	UFUNCTION(BlueprintImplementableEvent, Category = "Python|Internal")
 	int32 FuncBlueprintImplementable(const int32 InValue) const;
@@ -264,8 +542,26 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Python|Internal")
 	void FuncTakingPyTestChildStruct(const FPyTestChildStruct& InStruct) const;
 
+	UFUNCTION(BlueprintCallable, Category = "Python|Internal")
+	FInstancedStruct FuncTakingInstancedStruct(const FInstancedStruct& InStruct) const;
+
+	UFUNCTION(meta = (PythonCallable), Category = "Python|Internal")
+	FVariant FuncTakingVariant(const FVariant& InVariant) const;
+
+	/** @return Variants that hold a value with no Python form: an enum, a network GUID and a custom type */
+	UFUNCTION(meta = (PythonCallable), Category = "Python|Internal")
+	static TArray<FVariant> GetVariantsWithNoPythonForm();
+
 	UFUNCTION(BlueprintCallable, Category = "Python|Internal", meta=(DeprecatedFunction, DeprecationMessage="LegacyFuncTakingPyTestStruct is deprecated. Please use FuncTakingPyTestStruct instead."))
 	void LegacyFuncTakingPyTestStruct(const FPyTestStruct& InStruct) const;
+
+	// Exported to Python via PythonCallable alone, with no BlueprintCallable.
+	UFUNCTION(meta=(PythonCallable))
+	int32 FuncPythonCallableOnly(const int32 InValue) const;
+
+	/** Has parameters named after function documentation and display meta-data keys, which must not become their defaults. */
+	UFUNCTION(Category = "Python|Internal", meta=(PythonCallable, DisplayName="Func Display Name", ShortToolTip="Func short tooltip", Keywords="Func keywords", CompactNodeTitle="Func", InValue="7"))
+	void FuncTakingMetaDataNamedParams(const FString& Comment, const FString& ToolTip, const FString& ShortToolTip, const FString& DisplayName, const FString& Category, const FString& Keywords, const FString& CompactNodeTitle, const int32 InValue) const;
 
 	UFUNCTION(BlueprintCallable, Category = "Python|Internal")
 	void FuncTakingPyTestStructDefault(const FPyTestStruct& InStruct = FPyTestStruct());
@@ -300,6 +596,10 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Python|Internal")
 	static void EmitScriptWarning();
 
+	/** Emit a script warning and then a script error from a single call */
+	UFUNCTION(BlueprintCallable, Category = "Python|Internal")
+	static void EmitScriptWarningThenError();
+
 	UFUNCTION(BlueprintPure, Category = "Python|Internal", meta=(ScriptConstant="ConstantValue"))
 	static int32 GetConstantValue();
 
@@ -315,6 +615,146 @@ UCLASS(Blueprintable)
 class UPyTestChildObject : public UPyTestObject
 {
 	GENERATED_BODY()
+};
+
+/**
+ * Struct holding an optional reference, to allow testing of the checks applied when Python writes a reference held by a struct that is copied in as a whole.
+ */
+USTRUCT(BlueprintType)
+struct FPyTestOptionalObjectRefStruct
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, Category = "Python|Internal")
+	TOptional<TObjectPtr<UObject>> Object;
+};
+
+/**
+ * Struct holding a soft reference, to allow testing of the checks applied when Python writes a soft reference held by a struct that is copied in as a whole.
+ */
+USTRUCT(BlueprintType)
+struct FPyTestSoftObjectRefStruct
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Python|Internal")
+	TSoftObjectPtr<UObject> Object;
+};
+
+/**
+ * Struct with a property that is not exported to Python, to allow testing that it is not found by name either.
+ */
+USTRUCT(BlueprintType)
+struct FPyTestNoExportStruct
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Python|Internal")
+	int32 Shown = 2;
+
+	UPROPERTY(EditAnywhere, Category = "Python|Internal", meta = (ScriptNoExport))
+	int32 Hidden = 3;
+};
+
+/**
+ * Object holding every kind of reference property, and containers of references, to allow testing of the checks applied when Python writes a reference.
+ */
+UCLASS()
+class UPyTestReferenceObject : public UObject
+{
+	GENERATED_BODY()
+
+public:
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Python|Internal")
+	TObjectPtr<UObject> ObjectProp;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Python|Internal")
+	TSubclassOf<UObject> ClassProp;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Python|Internal")
+	TSoftObjectPtr<UObject> SoftObjectProp;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Python|Internal")
+	TSoftClassPtr<UObject> SoftClassProp;
+
+	UPROPERTY(EditAnywhere, Category = "Python|Internal")
+	TWeakObjectPtr<UObject> WeakObjectProp;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Python|Internal")
+	TScriptInterface<IPyTestInterface> InterfaceProp;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Python|Internal")
+	FPyTestObjectRefStruct StructProp;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Python|Internal")
+	TArray<TObjectPtr<UObject>> ObjectArray;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Python|Internal")
+	TArray<FPyTestObjectRefStruct> StructArray;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Python|Internal")
+	TSet<TObjectPtr<UObject>> ObjectSet;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Python|Internal")
+	TMap<FString, TObjectPtr<UObject>> ObjectMap;
+
+	UPROPERTY(EditAnywhere, Category = "Python|Internal")
+	TObjectPtr<UObject> FixedObjectArray[2];
+
+	UPROPERTY(EditAnywhere, Category = "Python|Internal")
+	TOptional<TObjectPtr<UObject>> OptionalObjectProp;
+
+	UPROPERTY(EditAnywhere, Category = "Python|Internal")
+	FPyTestOptionalObjectRefStruct OptionalStructProp;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Python|Internal")
+	FInstancedStruct InstancedStructProp;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Python|Internal")
+	FInstancedStruct ReadOnlyInstancedStructProp;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Python|Internal")
+	TArray<FInstancedStruct> InstancedStructArray;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Python|Internal")
+	TArray<TObjectPtr<UObject>> ReadOnlyObjectArray;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Python|Internal")
+	TSet<TObjectPtr<UObject>> ReadOnlyObjectSet;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Python|Internal")
+	TMap<FString, TObjectPtr<UObject>> ReadOnlyObjectMap;
+
+	UPROPERTY(VisibleAnywhere, Category = "Python|Internal")
+	TObjectPtr<UObject> ReadOnlyFixedObjectArray[2];
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Python|Internal")
+	FSoftObjectPath SoftObjectPathProp;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Python|Internal")
+	FSoftClassPath SoftClassPathProp;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Python|Internal")
+	TArray<FSoftObjectPath> SoftObjectPathArray;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Python|Internal")
+	FPyTestSoftObjectRefStruct SoftStructProp;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Python|Internal")
+	FInstancedPropertyBag BagProp;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Python|Internal")
+	FInstancedPropertyBag ReadOnlyBagProp;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Python|Internal", meta = (FixedLayout))
+	FInstancedPropertyBag FixedLayoutBagProp;
+
+	/** Not exported to Python, though editable, so not found by name either */
+	UPROPERTY(EditAnywhere, Category = "Python|Internal", meta = (ScriptNoExport))
+	int32 NoExportProp = 1;
+
+	UPROPERTY(EditAnywhere, Category = "Python|Internal")
+	FPyTestNoExportStruct NoExportStructProp;
 };
 
 /**

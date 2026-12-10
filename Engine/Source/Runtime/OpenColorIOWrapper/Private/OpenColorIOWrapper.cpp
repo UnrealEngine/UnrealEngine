@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "OpenColorIOWrapper.h"
 #include "OpenColorIOWrapperModule.h"
@@ -36,18 +37,6 @@ THIRD_PARTY_INCLUDES_END
 
 	#define OCIO_EXCEPTION_HANDLING_CATCH_ERROR() OCIO_EXCEPTION_HANDLING_CATCH(Error, TEXT("%s"))
 #endif
-
-namespace OpenColorIOWrapper
-{
-	// Build routine since there is no FAnsiString
-	TUniquePtr<ANSICHAR[]> MakeAnsiString(const TCHAR* Str)
-	{
-		int32 Num = FPlatformString::ConvertedLength<ANSICHAR>(Str);
-		TUniquePtr<ANSICHAR[]> Ret =  MakeUnique<ANSICHAR[]>(Num);
-		FMemory::Memcpy(Ret.Get(), StringCast<ANSICHAR>(Str).Get(), Num);
-		return Ret;
-	}
-}
 
 const TCHAR* OpenColorIOWrapper::GetVersion()
 {
@@ -166,14 +155,14 @@ FOpenColorIOWrapperConfig::FOpenColorIOWrapperConfig(FStringView InFilePath, EAd
 		{
 			if (InOption == WCS_AsInterchangeSpace)
 			{
-				const TUniquePtr<ANSICHAR[]> AnsiWorkingColorSpaceName = OpenColorIOWrapper::MakeAnsiString(OpenColorIOWrapper::GetWorkingColorSpaceName());
+				const FTCHARToUTF8 WorkingColorSpaceName(OpenColorIOWrapper::GetWorkingColorSpaceName());
 				ConstColorSpaceRcPtr InterchangeCS = NewConfig->getColorSpace(NewConfig->getCanonicalName(OCIO_NAMESPACE::ROLE_INTERCHANGE_SCENE));
 
 				// When the aces interchange color space is present, we add the working color space as an additional option.
-				if (InterchangeCS != nullptr && NewConfig->getColorSpace(AnsiWorkingColorSpaceName.Get()) == nullptr)
+				if (InterchangeCS != nullptr && NewConfig->getColorSpace(WorkingColorSpaceName.Get()) == nullptr)
 				{
 					ColorSpaceRcPtr WorkingCS = InterchangeCS->createEditableCopy();
-					WorkingCS->setName(AnsiWorkingColorSpaceName.Get());
+					WorkingCS->setName(WorkingColorSpaceName.Get());
 					WorkingCS->setFamily("UE");
 					WorkingCS->setDescription("The global engine working color space, as defined in project settings (defaults to sRGB/Rec.709).");
 					WorkingCS->clearAliases();
@@ -216,7 +205,32 @@ FString FOpenColorIOWrapperConfig::GetColorSpaceName(int32 Index) const
 	{
 		const char* ColorSpaceName = Pimpl->Config->getColorSpaceNameByIndex(OCIO_NAMESPACE::SEARCH_REFERENCE_SPACE_ALL, OCIO_NAMESPACE::COLORSPACE_ACTIVE, Index);
 
-		return StringCast<TCHAR>(ColorSpaceName).Get();
+		return UTF8_TO_TCHAR(ColorSpaceName);
+	}
+
+	return {};
+}
+
+int32 FOpenColorIOWrapperConfig::GetNumColorSpacesAll() const
+{
+	if (IsValid())
+	{
+		return Pimpl->Config->getNumColorSpaces(OCIO_NAMESPACE::SEARCH_REFERENCE_SPACE_ALL, OCIO_NAMESPACE::COLORSPACE_ALL);
+	}
+
+	return 0;
+}
+
+FString FOpenColorIOWrapperConfig::GetColorSpaceNameAll(int32 Index) const
+{
+	if (IsValid())
+	{
+		const char* ColorSpaceName = Pimpl->Config->getColorSpaceNameByIndex(
+			OCIO_NAMESPACE::SEARCH_REFERENCE_SPACE_ALL,
+			OCIO_NAMESPACE::COLORSPACE_ALL,
+			Index);
+
+		return UTF8_TO_TCHAR(ColorSpaceName);
 	}
 
 	return {};
@@ -226,21 +240,27 @@ int32 FOpenColorIOWrapperConfig::GetColorSpaceIndex(const TCHAR* InColorSpaceNam
 {
 	if (IsValid())
 	{
-		return Pimpl->Config->getIndexForColorSpace(StringCast<ANSICHAR>(InColorSpaceName).Get());
+		return Pimpl->Config->getIndexForColorSpace(TCHAR_TO_UTF8(InColorSpaceName));
 	}
 
 	return false;
+}
+
+bool FOpenColorIOWrapperConfig::HasColorSpace(const TCHAR* InColorSpaceName) const
+{
+	return IsValid() && InColorSpaceName && *InColorSpaceName
+		&& Pimpl->Config->getColorSpace(TCHAR_TO_UTF8(InColorSpaceName)) != nullptr;
 }
 
 FString FOpenColorIOWrapperConfig::GetColorSpaceFamilyName(const TCHAR* InColorSpaceName) const
 {
 	if (IsValid())
 	{
-		OCIO_NAMESPACE::ConstColorSpaceRcPtr ColorSpace = Pimpl->Config->getColorSpace(StringCast<ANSICHAR>(InColorSpaceName).Get());
+		OCIO_NAMESPACE::ConstColorSpaceRcPtr ColorSpace = Pimpl->Config->getColorSpace(TCHAR_TO_UTF8(InColorSpaceName));
 		
 		if (ColorSpace != nullptr)
 		{
-			return StringCast<TCHAR>(ColorSpace->getFamily()).Get();
+			return UTF8_TO_TCHAR(ColorSpace->getFamily());
 		}
 	}
 
@@ -251,11 +271,11 @@ FString FOpenColorIOWrapperConfig::GetColorSpaceDescription(const TCHAR* InColor
 {
 	if (IsValid())
 	{
-		OCIO_NAMESPACE::ConstColorSpaceRcPtr ColorSpace = Pimpl->Config->getColorSpace(StringCast<ANSICHAR>(InColorSpaceName).Get());
+		OCIO_NAMESPACE::ConstColorSpaceRcPtr ColorSpace = Pimpl->Config->getColorSpace(TCHAR_TO_UTF8(InColorSpaceName));
 
 		if (ColorSpace != nullptr)
 		{
-			return StringCast<TCHAR>(ColorSpace->getDescription()).Get();
+			return UTF8_TO_TCHAR(ColorSpace->getDescription());
 		}
 	}
 
@@ -278,7 +298,29 @@ FString FOpenColorIOWrapperConfig::GetDisplayName(int32 Index) const
 	{
 		const char* DisplayName = Pimpl->Config->getDisplay(Index);
 
-		return StringCast<TCHAR>(DisplayName).Get();
+		return UTF8_TO_TCHAR(DisplayName);
+	}
+
+	return {};
+}
+
+int32 FOpenColorIOWrapperConfig::GetNumDisplaysAll() const
+{
+	if (IsValid())
+	{
+		return Pimpl->Config->getNumDisplaysAll();
+	}
+
+	return 0;
+}
+
+FString FOpenColorIOWrapperConfig::GetDisplayNameAll(int32 Index) const
+{
+	if (IsValid())
+	{
+		const char* DisplayName = Pimpl->Config->getDisplayAll(Index);
+
+		return UTF8_TO_TCHAR(DisplayName);
 	}
 
 	return {};
@@ -288,7 +330,7 @@ int32 FOpenColorIOWrapperConfig::GetNumViews(const TCHAR* InDisplayName) const
 {
 	if (IsValid())
 	{
-		return Pimpl->Config->getNumViews(StringCast<ANSICHAR>(InDisplayName).Get());
+		return Pimpl->Config->getNumViews(TCHAR_TO_UTF8(InDisplayName));
 	}
 
 	return 0;
@@ -298,9 +340,39 @@ FString FOpenColorIOWrapperConfig::GetViewName(const TCHAR* InDisplayName, int32
 {
 	if (IsValid())
 	{
-		const char* ViewName = Pimpl->Config->getView(StringCast<ANSICHAR>(InDisplayName).Get(), Index);
+		const char* ViewName = Pimpl->Config->getView(TCHAR_TO_UTF8(InDisplayName), Index);
 
-		return StringCast<TCHAR>(ViewName).Get();
+		return UTF8_TO_TCHAR(ViewName);
+	}
+
+	return {};
+}
+
+int32 FOpenColorIOWrapperConfig::GetNumViewsAll(const TCHAR* InDisplayName) const
+{
+	if (IsValid() && InDisplayName && *InDisplayName)
+	{
+		const FTCHARToUTF8 DisplayName(InDisplayName);
+		return Pimpl->Config->getNumViews(OCIO_NAMESPACE::VIEW_DISPLAY_DEFINED, DisplayName.Get())
+			+ Pimpl->Config->getNumViews(OCIO_NAMESPACE::VIEW_SHARED, DisplayName.Get());
+	}
+
+	return 0;
+}
+
+FString FOpenColorIOWrapperConfig::GetViewNameAll(const TCHAR* InDisplayName, int32 Index) const
+{
+	if (IsValid() && InDisplayName && *InDisplayName && Index >= 0)
+	{
+		const FTCHARToUTF8 DisplayName(InDisplayName);
+		const int32 DisplayDefinedViewCount = Pimpl->Config->getNumViews(OCIO_NAMESPACE::VIEW_DISPLAY_DEFINED, DisplayName.Get());
+		const OCIO_NAMESPACE::ViewType ViewType = Index < DisplayDefinedViewCount
+			? OCIO_NAMESPACE::VIEW_DISPLAY_DEFINED
+			: OCIO_NAMESPACE::VIEW_SHARED;
+		const int32 ViewIndex = Index < DisplayDefinedViewCount ? Index : Index - DisplayDefinedViewCount;
+		const char* ViewName = Pimpl->Config->getView(ViewType, DisplayName.Get(), ViewIndex);
+
+		return UTF8_TO_TCHAR(ViewName);
 	}
 
 	return {};
@@ -310,9 +382,9 @@ FString FOpenColorIOWrapperConfig::GetDisplayViewTransformName(const TCHAR* InDi
 {
 	if (IsValid())
 	{
-		const char* TransformName = Pimpl->Config->getDisplayViewTransformName(StringCast<ANSICHAR>(InDisplayName).Get(), StringCast<ANSICHAR>(InViewName).Get());
+		const char* TransformName = Pimpl->Config->getDisplayViewTransformName(TCHAR_TO_UTF8(InDisplayName), TCHAR_TO_UTF8(InViewName));
 
-		return StringCast<TCHAR>(TransformName).Get();
+		return UTF8_TO_TCHAR(TransformName);
 	}
 
 	return {};
@@ -322,9 +394,9 @@ FString FOpenColorIOWrapperConfig::GetDisplayViewDescription(const TCHAR* InDisp
 {
 	if (IsValid())
 	{
-		const char* DisplayViewDescription = Pimpl->Config->getDisplayViewDescription(StringCast<ANSICHAR>(InDisplayName).Get(), StringCast<ANSICHAR>(InViewName).Get());
+		const char* DisplayViewDescription = Pimpl->Config->getDisplayViewDescription(TCHAR_TO_UTF8(InDisplayName), TCHAR_TO_UTF8(InViewName));
 
-		return StringCast<TCHAR>(DisplayViewDescription).Get();
+		return UTF8_TO_TCHAR(DisplayViewDescription);
 	}
 
 	return {};
@@ -334,7 +406,7 @@ FString FOpenColorIOWrapperConfig::GetDisplayViewTransformDescription(const TCHA
 {
 	if (IsValid())
 	{
-		const char* TransformName = Pimpl->Config->getDisplayViewTransformName(StringCast<ANSICHAR>(InDisplayName).Get(), StringCast<ANSICHAR>(InViewName).Get());
+		const char* TransformName = Pimpl->Config->getDisplayViewTransformName(TCHAR_TO_UTF8(InDisplayName), TCHAR_TO_UTF8(InViewName));
 
 		OCIO_NAMESPACE::ConstViewTransformRcPtr ViewTransform = Pimpl->Config->getViewTransform(TransformName);
 		
@@ -342,7 +414,7 @@ FString FOpenColorIOWrapperConfig::GetDisplayViewTransformDescription(const TCHA
 		{
 			const char* TransformDescription = ViewTransform->getDescription();
 
-			return StringCast<TCHAR>(TransformDescription).Get();
+			return UTF8_TO_TCHAR(TransformDescription);
 		}
 	}
 
@@ -406,7 +478,7 @@ FString FOpenColorIOWrapperConfig::GetDebugString() const
 					OCIO_NAMESPACE::COLORSPACE_ALL,
 					IndexCS));
 
-				DebugStringBuilder.Append(cs->getName());
+				DebugStringBuilder.Append(UTF8_TO_TCHAR(cs->getName()));
 				DebugStringBuilder.Append(TEXT("\n"));
 			}
 
@@ -425,9 +497,9 @@ FString FOpenColorIOWrapperConfig::GetDebugString() const
 						IndexView);
 
 					DebugStringBuilder.Append(TEXT("("));
-					DebugStringBuilder.Append(DisplayName);
+					DebugStringBuilder.Append(UTF8_TO_TCHAR(DisplayName));
 					DebugStringBuilder.Append(TEXT(", "));
-					DebugStringBuilder.Append(ViewName);
+					DebugStringBuilder.Append(UTF8_TO_TCHAR(ViewName));
 					DebugStringBuilder.Append(TEXT(")\n"));
 				}
 			}
@@ -483,7 +555,7 @@ FOpenColorIOWrapperEngineConfig::FOpenColorIOWrapperEngineConfig()
 	ConfigRcPtr StudioConfig = Config::CreateFromBuiltinConfig("studio-config-v1.0.0_aces-v1.3_ocio-v2.1")->createEditableCopy();
 
 	ColorSpaceRcPtr WCS = ColorSpace::Create();
-	WCS->setName(StringCast<ANSICHAR>(OpenColorIOWrapper::GetWorkingColorSpaceName()).Get());
+	WCS->setName(TCHAR_TO_UTF8(OpenColorIOWrapper::GetWorkingColorSpaceName()));
 	WCS->setBitDepth(BIT_DEPTH_F32);
 	WCS->setEncoding("scene-linear");
 	// We know the scene-referred reference space is ACES2065-1, and hence the correct matrix transform.
@@ -510,6 +582,9 @@ FOpenColorIOWrapperProcessor::FOpenColorIOWrapperProcessor(
 	const TMap<FString, FString>& InContextKeyValues)
 	: Pimpl(MakePimpl<FOpenColorIOProcessorPimpl, EPimplPtrMode::DeepCopy>())
 {
+	const FString SourceColorSpace(InSourceColorSpace);
+	const FString DestinationColorSpace(InDestinationColorSpace);
+
 	OCIO_EXCEPTION_HANDLING_TRY();
 		if (InConfig != nullptr && InConfig->IsValid())
 		{
@@ -522,38 +597,38 @@ FOpenColorIOWrapperProcessor::FOpenColorIOWrapperProcessor(
 			}
 
 			const TCHAR* WCSColorSpaceName = OpenColorIOWrapper::GetWorkingColorSpaceName();
-			const TUniquePtr<ANSICHAR[]> AnsiWorkingColorSpaceName = OpenColorIOWrapper::MakeAnsiString(WCSColorSpaceName);
+			const FTCHARToUTF8 WorkingColorSpaceName(WCSColorSpaceName);
 
 			if (InSourceColorSpace == WCSColorSpaceName)
 			{
 				Pimpl->Processor = OCIO_NAMESPACE::Config::GetProcessorFromConfigs(
 					Context,
 					IOpenColorIOWrapperModule::Get().GetEngineBuiltInConfig().Pimpl->Config,
-					AnsiWorkingColorSpaceName.Get(),
+					WorkingColorSpaceName.Get(),
 					Context,
 					Config,
-					StringCast<ANSICHAR>(InDestinationColorSpace.GetData()).Get());
+					TCHAR_TO_UTF8(*DestinationColorSpace));
 			}
 			else if (InDestinationColorSpace == WCSColorSpaceName)
 			{
 				Pimpl->Processor = OCIO_NAMESPACE::Config::GetProcessorFromConfigs(
 					Context,
 					Config,
-					StringCast<ANSICHAR>(InSourceColorSpace.GetData()).Get(),
+					TCHAR_TO_UTF8(*SourceColorSpace),
 					Context,
 					IOpenColorIOWrapperModule::Get().GetEngineBuiltInConfig().Pimpl->Config,
-					AnsiWorkingColorSpaceName.Get());
+					WorkingColorSpaceName.Get());
 			}
 			else
 			{
 				Pimpl->Processor = Config->getProcessor(
 					Context,
-					StringCast<ANSICHAR>(InSourceColorSpace.GetData()).Get(),
-					StringCast<ANSICHAR>(InDestinationColorSpace.GetData()).Get()
+					TCHAR_TO_UTF8(*SourceColorSpace),
+					TCHAR_TO_UTF8(*DestinationColorSpace)
 				);
 			}
 		}
-	OCIO_EXCEPTION_HANDLING_CATCH(Log, TEXT("Failed to create processor for [%s, %s]. Error message: %s"), InSourceColorSpace.GetData(), InDestinationColorSpace.GetData());
+	OCIO_EXCEPTION_HANDLING_CATCH(Log, TEXT("Failed to create processor for [%s, %s]. Error message: %s"), *SourceColorSpace, *DestinationColorSpace);
 }
 
 FOpenColorIOWrapperProcessor::FOpenColorIOWrapperProcessor(
@@ -565,6 +640,10 @@ FOpenColorIOWrapperProcessor::FOpenColorIOWrapperProcessor(
 	const TMap<FString, FString>& InContextKeyValues)
 	: Pimpl(MakePimpl<FOpenColorIOProcessorPimpl, EPimplPtrMode::DeepCopy>())
 {
+	const FString SourceColorSpace(InSourceColorSpace);
+	const FString Display(InDisplay);
+	const FString View(InView);
+
 	OCIO_EXCEPTION_HANDLING_TRY();
 		if (InConfig != nullptr && InConfig->IsValid())
 		{
@@ -577,37 +656,39 @@ FOpenColorIOWrapperProcessor::FOpenColorIOWrapperProcessor(
 			}
 
 			const TCHAR* WCSColorSpaceName = OpenColorIOWrapper::GetWorkingColorSpaceName();
-			const TUniquePtr<ANSICHAR[]> AnsiWorkingColorSpaceName = OpenColorIOWrapper::MakeAnsiString(WCSColorSpaceName);
+			const FTCHARToUTF8 WorkingColorSpaceName(WCSColorSpaceName);
 
 			if (InSourceColorSpace == WCSColorSpaceName)
 			{
 				Pimpl->Processor = OCIO_NAMESPACE::Config::GetProcessorFromConfigs(
 					Context,
 					IOpenColorIOWrapperModule::Get().GetEngineBuiltInConfig().Pimpl->Config,
-					AnsiWorkingColorSpaceName.Get(),
+					WorkingColorSpaceName.Get(),
 					Context,
 					Config,
-					StringCast<ANSICHAR>(InDisplay.GetData()).Get(),
-					StringCast<ANSICHAR>(InView.GetData()).Get(),
+					TCHAR_TO_UTF8(*Display),
+					TCHAR_TO_UTF8(*View),
 					static_cast<OCIO_NAMESPACE::TransformDirection>(bInverseDirection));
 			}
 			else
 			{
 				Pimpl->Processor = Config->getProcessor(
 					Context,
-					StringCast<ANSICHAR>(InSourceColorSpace.GetData()).Get(),
-					StringCast<ANSICHAR>(InDisplay.GetData()).Get(),
-					StringCast<ANSICHAR>(InView.GetData()).Get(),
+					TCHAR_TO_UTF8(*SourceColorSpace),
+					TCHAR_TO_UTF8(*Display),
+					TCHAR_TO_UTF8(*View),
 					static_cast<OCIO_NAMESPACE::TransformDirection>(bInverseDirection)
 				);
 			}
 		}
-	OCIO_EXCEPTION_HANDLING_CATCH(Log, TEXT("Failed to create processor for [%s, %s, %s, %s]. Error message: %s"), InSourceColorSpace.GetData(), InDisplay.GetData(), InView.GetData(), (bInverseDirection ? TEXT("Inverse") : TEXT("Forward")));
+	OCIO_EXCEPTION_HANDLING_CATCH(Log, TEXT("Failed to create processor for [%s, %s, %s, %s]. Error message: %s"), *SourceColorSpace, *Display, *View, (bInverseDirection ? TEXT("Inverse") : TEXT("Forward")));
 }
 
 FOpenColorIOWrapperProcessor::FOpenColorIOWrapperProcessor(const FOpenColorIOWrapperConfig* InConfig, FStringView InNamedTransform, bool bInverseDirection, const TMap<FString, FString>& InContextKeyValues)
 	: Pimpl(MakePimpl<FOpenColorIOProcessorPimpl, EPimplPtrMode::DeepCopy>())
 {
+	const FString NamedTransform(InNamedTransform);
+
 	OCIO_EXCEPTION_HANDLING_TRY();
 		if (InConfig != nullptr && InConfig->IsValid())
 		{
@@ -621,11 +702,11 @@ FOpenColorIOWrapperProcessor::FOpenColorIOWrapperProcessor(const FOpenColorIOWra
 
 			Pimpl->Processor = Config->getProcessor(
 				Context,
-				StringCast<ANSICHAR>(InNamedTransform.GetData()).Get(),
+				TCHAR_TO_UTF8(*NamedTransform),
 				static_cast<OCIO_NAMESPACE::TransformDirection>(bInverseDirection)
 			);
 		}
-	OCIO_EXCEPTION_HANDLING_CATCH(Log, TEXT("Failed to create processor for [%s]. Error message: %s"), InNamedTransform.GetData());
+	OCIO_EXCEPTION_HANDLING_CATCH(Log, TEXT("Failed to create processor for [%s]. Error message: %s"), *NamedTransform);
 }
 
 FOpenColorIOWrapperProcessor FOpenColorIOWrapperProcessor::CreateTransformToWorkingColorSpace(const FOpenColorIOWrapperSourceColorSettings& InColorSettings)
@@ -640,11 +721,11 @@ FOpenColorIOWrapperProcessor FOpenColorIOWrapperProcessor::CreateTransformToWork
 	static FCriticalSection BuiltInConfigCriticalSection;
 	FScopeLock Lock(&BuiltInConfigCriticalSection);
 
-	if (BuiltInConfig.Pimpl->Config->getNamedTransform(StringCast<ANSICHAR>(*TransformName).Get()) == nullptr)
+	if (BuiltInConfig.Pimpl->Config->getNamedTransform(TCHAR_TO_UTF8(*TransformName)) == nullptr)
 	{
 		GroupTransformRcPtr TransformToWCS = GroupTransform::Create();
 		NamedTransformRcPtr ParentTransform = NamedTransform::Create();
-		ParentTransform->setName(StringCast<ANSICHAR>(*TransformName).Get());
+		ParentTransform->setName(TCHAR_TO_UTF8(*TransformName));
 
 		switch (InColorSettings.EncodingOverride)
 		{

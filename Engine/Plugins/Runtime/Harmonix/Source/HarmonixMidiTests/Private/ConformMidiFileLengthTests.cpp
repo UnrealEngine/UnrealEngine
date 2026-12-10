@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "MidiTestUtility.h"
 #include "Misc/AutomationTest.h"
@@ -197,6 +198,10 @@ namespace HarmonixMidiTests::ConformMidiFileLength
 		FTestConformMidiFileLength,
 		"Harmonix.Midi.ConformMidiFileLength",
 		EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+	REGISTER_SIMPLE_AUTOMATION_TEST_TAGS(
+		FTestConformMidiFileLength,
+		"Harmonix.Midi.ConformMidiFileLength",
+		"[MustPass]")
 		bool FTestConformMidiFileLength::RunTest(const FString&)
 	{
 		//input test values for creating a midi file

@@ -1,7 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "BlendProfileEditorToolkit.h"
 
+#include "FloatColumn.h"
 #include "HierarchyTableEditorModule.h"
 #include "Modules/ModuleManager.h"
 #include "PropertyEditorModule.h"
@@ -18,9 +20,9 @@ FText FBlendProfileEditorToolkit::GetBaseToolkitName() const
 	return LOCTEXT("ToolkitName", "Blend Profile Editor");
 }
 
-void FBlendProfileEditorToolkit::InitEditor(const TArray<UObject*>& InObjects)
+void FBlendProfileEditorToolkit::InitEditor(TNonNullPtr<UUAFBlendProfile> InBlendProfile)
 {
-	BlendProfile = CastChecked<UUAFBlendProfile>(InObjects[0]);
+	BlendProfile = InBlendProfile.Get();
 	
 	BlendProfile->Table->SetFlags(RF_Transactional);
 	BlendProfile->UpdateHierarchy();
@@ -43,7 +45,7 @@ void FBlendProfileEditorToolkit::InitEditor(const TArray<UObject*>& InObjects)
 			)
 		);
 
-	FAssetEditorToolkit::InitAssetEditor(EToolkitMode::Standalone, {}, "BlendProfileEditor", Layout, true, true, InObjects);
+	FAssetEditorToolkit::InitAssetEditor(EToolkitMode::Standalone, {}, "BlendProfileEditor", Layout, true, true, InBlendProfile.Get());
 
 	ExtendToolbar();
 
@@ -73,7 +75,10 @@ void FBlendProfileEditorToolkit::RegisterTabSpawners(const TSharedRef<class FTab
 	{
 		FHierarchyTableEditorModule& HierarchyTableModule = FModuleManager::GetModuleChecked<FHierarchyTableEditorModule>("HierarchyTableEditor");
 
-		TSharedRef<IHierarchyTable> TableWidget = HierarchyTableModule.CreateHierarchyTableWidget(BlendProfile->Table);
+		TSharedRef<IHierarchyTable> TableWidget = HierarchyTableModule.CreateHierarchyTableWidget(BlendProfile->Table,
+			{
+				MakeShared<FHierarchyTableColumn_Float>(UUAFBlendProfile::MinValue, BlendProfile->GetMaxValue()),
+			});
 		HierarchyTableWidgetInterface = TableWidget;
 
 		InTabManager->RegisterTabSpawner("BlendProfileEditorTableTab", FOnSpawnTab::CreateLambda([this, TableWidget](const FSpawnTabArgs&)

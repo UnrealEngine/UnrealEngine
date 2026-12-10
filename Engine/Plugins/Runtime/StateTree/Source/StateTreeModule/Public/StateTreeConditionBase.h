@@ -1,9 +1,11 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
 #include "StateTreeNodeBase.h"
 #include "StateTreeExecutionTypes.h"
+#include "StateTreeTransitionPayload.h"
 #include "StateTreeConditionBase.generated.h"
 
 struct FStateTreeExecutionContext;
@@ -22,8 +24,21 @@ struct FStateTreeConditionBase : public FStateTreeNodeBase
 {
 	GENERATED_BODY()
 	
-	/** @return True if the condition passes. */
+	/**
+	 * @return True if the condition passes.
+	 * To hand data to the tasks of the states the transition selects, call FStateTreeExecutionContext::AddTransitionPayload from here.
+	 */
 	virtual bool TestCondition(FStateTreeExecutionContext& Context) const { return false; }
+
+	/** @return the payloads authored on the transition this condition belongs to; empty for an enter condition, or outside TestCondition. */
+	STATETREEMODULE_API TConstArrayView<FInstancedStruct> GetOwningTransitionPayloads(const FStateTreeExecutionContext& Context) const;
+
+	/** @return the payload of type T authored on the transition this condition belongs to, or null. See GetOwningTransitionPayloads. */
+	template<typename T>
+	const T* FindOwningTransitionPayload(const FStateTreeExecutionContext& Context) const
+	{
+		return UE::StateTree::TransitionPayload::Find<T>(GetOwningTransitionPayloads(Context));
+	}
 
 	/**
 	 * Called when a new state is entered and task is part of active states.

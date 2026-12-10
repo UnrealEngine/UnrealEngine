@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -42,10 +43,10 @@ struct FUAFAssetPreviewFactory
 public:
 
 	/** Callback used to create the preview for the given asset data. */
-	UE_API virtual TSharedRef<IUAFAssetPreview> CreateAssetPreviewWidget(TSharedPtr<FAssetEditorToolkit> InAssetEditorToolkit, const FAssetData& InAssetData) const = 0;
+	virtual TSharedRef<IUAFAssetPreview> CreateAssetPreviewWidget(TSharedPtr<FAssetEditorToolkit> InAssetEditorToolkit, const FAssetData& InAssetData) const = 0;
 
 	/** Get the preview type this factory is used for. */
-	UE_API virtual const UStruct* GetPreviewType() const = 0;
+	virtual const UStruct* GetPreviewType() const = 0;
 
 	virtual ~FUAFAssetPreviewFactory() = default;
 };
@@ -77,7 +78,10 @@ public:
 	UE_API virtual void OnSameTypeAssetSelectedAsync(const FAssetData& InAssetData);
 
 	/** Utility method to get the current preview type this widget is associated with. */
-	UE_API virtual const UStruct* GetAssetPreviewType() const = 0;
+	virtual const UStruct* GetAssetPreviewType() const = 0;
+
+	/** Returns the currently-previewed asset, or nullptr if not yet loaded or never selected. */
+	virtual UObject* GetCurrentAsset() const { return WeakAsset.Get(); }
 
 	/** Utility method to load an asset async with function callback */
 	UE_API virtual void RequestAsyncLoad(const FSoftObjectPath& SoftObject, TFunction<void()>&& Callback);
@@ -95,7 +99,7 @@ protected:
 	 * 
 	 * @return True if we were able to set up a valid preview for the given asset
 	 */
-	UE_API virtual bool OnSameTypeAssetSelected(const FAssetData& InAssetData) = 0;
+	virtual bool OnSameTypeAssetSelected(const FAssetData& InAssetData) = 0;
 
 	/** Called to show a loading widget when the asset is loading, and a preview widget when the asset is done loading. */
 	UE_API virtual void OnConstructAsyncPreviewWidget(const FAssetData& InAssetData);
@@ -116,6 +120,9 @@ protected:
 
 	/** Last asset data previewed by this widget */
 	FAssetData CachedCurrentAssetData;
+
+	/** Last loaded asset, assigned in the post-async-load flow before OnSameTypeAssetSelected runs. */
+	TWeakObjectPtr<UObject> WeakAsset;
 
 	/** Handle for currently streaming asset, we load assets async for previews by default. */
 	TSharedPtr<FStreamableHandle> StreamingHandle;

@@ -1,6 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "BehaviorTree/Tasks/BTTask_GameplayTaskBase.h"
+#include "AIController.h"
+#include "BehaviorTree/BehaviorTree.h"
 #include "GameFramework/Actor.h"
 #include "VisualLogger/VisualLogger.h"
 
@@ -78,8 +81,17 @@ void UBTTask_GameplayTaskBase::OnGameplayTaskDeactivated(UGameplayTask& Task)
 		{
 			uint8* RawMemory = BehaviorComp->GetNodeMemory(this, BehaviorComp->FindInstanceContainingNode(this));
 			const FBTGameplayTaskMemory* MyMemory = CastInstanceNodeMemory<FBTGameplayTaskMemory>(RawMemory);
-			if (ensureMsgf(MyMemory, TEXT("OnGameplayTaskDeactivated called after behavior tree instance was shutdown."
-				" Make sure that AITask was cancelled ('ExternalCancel'), ended ('TaskOwnerEnded') or informed that owner is done ('MarkOwnerFinished')")))
+			if (ensureMsgf(MyMemory,
+				TEXT("OnGameplayTaskDeactivated called after behavior tree instance was shutdown. ")
+				TEXT("Make sure that AITask was cancelled ('ExternalCancel'), ended ('TaskOwnerEnded') or informed that owner is done ('MarkOwnerFinished'). ")
+				TEXT("[Diag] TaskClass=%s TaskInstanceName=%s TaskState=%s bOwnerFinished=%d BTNode=%s BTAsset=%s Controller=%s"),
+				*GetNameSafe(Task.GetClass()),
+				*Task.GetInstanceName().ToString(),
+				*AITask->GetTaskStateName(),
+				AITask->HasOwnerFinished() ? 1 : 0,
+				*UBehaviorTreeTypes::DescribeNodeHelper(this),
+				*GetNameSafe(BehaviorComp->GetRootTree()),
+				*GetNameSafe(AITask->GetAIController())))
 			{
 				if (MyMemory->bObserverCanFinishTask && (AITask == MyMemory->Task))
 				{

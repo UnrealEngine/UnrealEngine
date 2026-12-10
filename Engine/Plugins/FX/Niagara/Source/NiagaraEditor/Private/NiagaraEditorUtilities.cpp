@@ -1,7 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "NiagaraEditorUtilities.h"
 
+#include "AssetOperations/NiagaraSystemAssetOperations.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "AssetToolsModule.h"
 #include "ClassViewerModule.h"
@@ -586,39 +588,40 @@ bool FNiagaraEditorUtilities::NestedPropertiesAppendCompileHash(const void* Cont
 				// We currently only support maps with keys of FNames. Anything else should generate a warning.
 				if (MapHelper.GetKeyProperty()->GetClass() == FNameProperty::StaticClass())
 				{
-					// To be safe, let's gather up all the keys and sort them lexicographically so that this is stable across application runs.
-					TArray<FName> Names;
-					Names.Reserve(MapHelper.Num());
+					// Gather the valid map entries and sort them lexicographically by key so that BOTH the keys and the
+					// values are hashed in an order that is stable across processes. TMap storage order depends on FName
+					// hashing, which varies between runs; iterating it raw (and pairing sorted key labels with raw-order
+					// values) made the compile hash - and therefore the cooked NiagaraScript - non-deterministic even when
+					// the compiled output was byte-identical.
+					TArray<int32> SortedIndices;
+					SortedIndices.Reserve(MapHelper.Num());
 					for (FScriptMapHelper::FIterator It(MapHelper); It; ++It)
 					{
-						const FName* KeyPtr = (FName*)MapHelper.GetKeyPtr(It);
-						// Iterator guarantees a valid FName key
-						Names.Add(*KeyPtr);
+						SortedIndices.Add(It.GetInternalIndex());
 					}
-					// Sort stably over runs
-					Names.Sort(FNameLexicalLess());
-
-					// Now hash out the values directly.
-					// We support map values of POD types or map values of structs with POD types internally. Anything else we should generate a warning on.
-					if (MapHelper.GetValueProperty()->IsA(FStructProperty::StaticClass()))
+					SortedIndices.Sort([&MapHelper](int32 A, int32 B)
 					{
-						FStructProperty* StructProp = CastFieldChecked<FStructProperty>(MapHelper.GetValueProperty());
+						return FNameLexicalLess()(*(const FName*)MapHelper.GetKeyPtr(A), *(const FName*)MapHelper.GetKeyPtr(B));
+					});
 
-						for (FScriptMapHelper::FIterator It(MapHelper); It; ++It)
+					// Now hash each key together with its matching value, in that stable key order.
+					// We support map values of POD types or map values of structs with POD types internally. Anything else we should generate a warning on.
+					const bool bMapValueIsStruct = MapHelper.GetValueProperty()->IsA(FStructProperty::StaticClass());
+					FStructProperty* ValueStructProp = bMapValueIsStruct ? CastFieldChecked<FStructProperty>(MapHelper.GetValueProperty()) : nullptr;
+					for (int32 SortedOrdinal = 0; SortedOrdinal < SortedIndices.Num(); ++SortedOrdinal)
+					{
+						const int32 InternalIndex = SortedIndices[SortedOrdinal];
+						InVisitor->UpdateString(*FString::Printf(TEXT("Key[%d]"), SortedOrdinal), ((const FName*)MapHelper.GetKeyPtr(InternalIndex))->ToString());
+						if (bMapValueIsStruct)
 						{
-							InVisitor->UpdateString(*FString::Printf(TEXT("Key[%d]"), It.GetLogicalIndex()), Names[It.GetLogicalIndex()].ToString());
-							if (!NestedPropertiesAppendCompileHash(MapHelper.GetValuePtr(It), StructProp->Struct, EFieldIteratorFlags::IncludeSuper, FString::Printf(TEXT("Value[%d]"), It.GetLogicalIndex()), InVisitor))
+							if (!NestedPropertiesAppendCompileHash(MapHelper.GetValuePtr(InternalIndex), ValueStructProp->Struct, EFieldIteratorFlags::IncludeSuper, FString::Printf(TEXT("Value[%d]"), SortedOrdinal), InVisitor))
 							{
 								UE_LOGF(LogNiagaraEditor, Warning, "Skipping %ls because it is a map value property of unsupported underlying type, please add \"meta = (SkipForCompileHash=\"true\")\" to avoid this warning in the future or handle it yourself in NestedPropertiesAppendCompileHash!", *Property->GetName());
 							}
 						}
-					}
-					else
-					{
-						for (FScriptMapHelper::FIterator It(MapHelper); It; ++It)
+						else
 						{
-							InVisitor->UpdateString(*FString::Printf(TEXT("Key[%d]"), It.GetLogicalIndex()), Names[It.GetLogicalIndex()].ToString());
-							if (!PODPropertyAppendCompileHash(MapHelper.GetPairPtr(It), MapHelper.GetValueProperty(), FString::Printf(TEXT("Value[%d]"), It.GetLogicalIndex()), InVisitor))
+							if (!PODPropertyAppendCompileHash(MapHelper.GetPairPtr(InternalIndex), MapHelper.GetValueProperty(), FString::Printf(TEXT("Value[%d]"), SortedOrdinal), InVisitor))
 							{
 								UE_LOGF(LogNiagaraEditor, Warning, "Skipping %ls because it is a map value property of unsupported underlying type, please add \"meta = (SkipForCompileHash=\"true\")\" to avoid this warning in the future or handle it yourself in PODPropertyAppendCompileHash!", *Property->GetName());
 							}
@@ -704,7 +707,7 @@ void FNiagaraEditorUtilities::GatherChangeIds(UNiagaraEmitter& Emitter, TMap<FGu
 			if (bWriteToLogDir)
 			{
 				FNiagaraVMExecutableDataId Id;
-				Script->ComputeVMCompilationId(Id, FGuid());
+				Script->ComputeVMCompilationId(Id, FGuid(), nullptr);
 				FString KeyString;
 				Id.AppendKeyString(KeyString);
 
@@ -2137,79 +2140,12 @@ TArray<UNiagaraComponent*> FNiagaraEditorUtilities::GetComponentsThatReferenceSy
 const FGuid FNiagaraEditorUtilities::AddEmitterToSystem(UNiagaraSystem& InSystem, UNiagaraEmitter& InEmitterToAdd, FGuid EmitterVersion, bool bCreateCopy)
 {
 	FNiagaraEditorModule::Get().GetRecentsManager()->EmitterUsed(InEmitterToAdd);
-
-	// Kill all system instances before modifying the emitter handle list to prevent accessing deleted data.
-	KillSystemInstances(InSystem);
-
-	TSet<FName> EmitterHandleNames;
-	for (const FNiagaraEmitterHandle& EmitterHandle : InSystem.GetEmitterHandles())
-	{
-		EmitterHandleNames.Add(EmitterHandle.GetName());
-	}
-
-	UNiagaraSystemEditorData* SystemEditorData = CastChecked<UNiagaraSystemEditorData>(InSystem.GetEditorData(), ECastCheckedType::NullChecked);
-	FNiagaraEmitterHandle EmitterHandle;
-	if (SystemEditorData->GetOwningSystemIsPlaceholder() == false)
-	{
-		// FNiagaraUtilities::GetUniqueName will produce a unique emitter name (i.e. Empty -> Empty001 -> Empty002, etc)
-		// but it will not produce a unique number so if that UObject is already taken by another object type we need to find a unique number
-		// The number is not important to the stack / emitter name as it's not displayed but is important to avoid colliding between UNiagaraEmitter and UNiagaraStatelessEmitter types
-		FName EmitterName = FNiagaraUtilities::GetUniqueName(InEmitterToAdd.GetFName(), EmitterHandleNames);
-		while (FindObjectFast<UObject>(&InSystem, EmitterName))
-		{
-			EmitterName.SetNumber(EmitterName.GetNumber() + 1);
-		}
-
-		InSystem.Modify();
-		EmitterHandle = InSystem.AddEmitterHandle(InEmitterToAdd, EmitterName, EmitterVersion);
-	}
-	else if (bCreateCopy)
-	{
-		// When editing an emitter asset we add the emitter as a duplicate so that the parent emitter is duplicated, but it's parent emitter
-		// information is maintained.
-		checkf(InSystem.GetNumEmitters() == 0, TEXT("Can not add multiple emitters to a system being edited in emitter asset mode."));
-		FNiagaraEmitterHandle TemporaryEmitterHandle(InEmitterToAdd, EmitterVersion);
-		EmitterHandle = InSystem.DuplicateEmitterHandle(TemporaryEmitterHandle, *InEmitterToAdd.GetUniqueEmitterName());
-	}
-	else
-	{
-		EmitterHandle = FNiagaraEmitterHandle(InEmitterToAdd, EmitterVersion);
-		InSystem.AddEmitterHandleDirect(EmitterHandle);		
-	}
-
-	// We only want to use the default view state when actually adding an emitter to a system asset, not when opening up an emitter which adds said emitter to a transient system
-	if (SystemEditorData->GetOwningSystemIsPlaceholder() == false)
-	{
-		FVersionedNiagaraEmitterData* EmitterData = EmitterHandle.GetEmitterData();
-		UNiagaraEmitterEditorData* EmitterEditorData = EmitterData ? Cast<UNiagaraEmitterEditorData>(EmitterData->GetEditorData()) : nullptr;
-		if (EmitterEditorData)
-		{
-			EmitterEditorData->SetShowSummaryView(InEmitterToAdd.GetEmitterData(EmitterVersion)->AddEmitterDefaultViewState == ENiagaraEmitterDefaultSummaryState::Summary ? true : false);
-		}
-	}
-	
-	FNiagaraStackGraphUtilities::RebuildEmitterNodes(InSystem);
-	SystemEditorData->SynchronizeOverviewGraphWithSystem(InSystem);
-
-	return EmitterHandle.GetId();
+	return UE::Niagara::AssetOperations::AddEmitter(InSystem, InEmitterToAdd, EmitterVersion, bCreateCopy, false);
 }
 
 void FNiagaraEditorUtilities::RemoveEmittersFromSystemByEmitterHandleId(UNiagaraSystem& InSystem, TSet<FGuid> EmitterHandleIdsToDelete)
 {
-	// Kill all system instances before modifying the emitter handle list to prevent accessing deleted data.
-	KillSystemInstances(InSystem);
-
-	const FScopedTransaction DeleteTransaction(EmitterHandleIdsToDelete.Num() == 1
-		? LOCTEXT("DeleteEmitter", "Delete emitter")
-		: LOCTEXT("DeleteEmitters", "Delete emitters"));
-
-	InSystem.Modify();
-	InSystem.RemoveEmitterHandlesById(EmitterHandleIdsToDelete);
-
-	FNiagaraScriptMergeManager::Get()->ClearMergeAdapterCache();
-	FNiagaraStackGraphUtilities::RebuildEmitterNodes(InSystem);
-	UNiagaraSystemEditorData* SystemEditorData = CastChecked<UNiagaraSystemEditorData>(InSystem.GetEditorData(), ECastCheckedType::NullChecked);
-	SystemEditorData->SynchronizeOverviewGraphWithSystem(InSystem);
+	UE::Niagara::AssetOperations::DeleteEmitters(InSystem, EmitterHandleIdsToDelete);
 }
 
 void FNiagaraEditorUtilities::KillSystemInstances(const UNiagaraSystem& System)
@@ -3111,6 +3047,11 @@ void FNiagaraEditorUtilities::InfoWithToastAndLog(FText InfoMessage, float Toast
 	WarningNotification.Image = FCoreStyle::Get().GetBrush(TEXT("MessageLog.Note"));
 	FSlateNotificationManager::Get().AddNotification(WarningNotification);
 	UE_LOGF(LogNiagaraEditor, Log, "%ls", *InfoMessage.ToString());
+}
+
+FName FNiagaraEditorUtilities::MakeAllowedEmitterName(FName BaseName)
+{
+	return UE::Niagara::AssetOperations::MakeAllowedEmitterName(BaseName);
 }
 
 FName FNiagaraEditorUtilities::GetUniqueObjectName(UObject* Outer, UClass* ObjectClass, const FString& CandidateName)

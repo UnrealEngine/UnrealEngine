@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Engine/Engine.h"
 
@@ -9,6 +10,7 @@
 #include "Misc/App.h"
 #include "Misc/CoreMisc.h"
 #include "Misc/OutputDeviceMemory.h"
+#include "Misc/StringOutputDevice.h"
 #include "Serialization/MemoryWriter.h"
 
 
@@ -268,6 +270,27 @@ bool FCommonCommandsExecCommandTest::RunTest(const FString& Parameters)
 		const bool bCommandFound = ( Algo::BinarySearch(CommandList, CommonCommand) != INDEX_NONE );
 		TestTrue( FString::Printf( TEXT("%s failed to execute."), *CommonCommand ), bCommandFound );
 	}
+
+	return true;
+}
+
+/**
+ * open used to assert in HandleInvalidWorldContext when run against a world with no engine world context (for
+ * example a null world from script); it now reports an error and leaves the editor running.
+ */
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FOpenCommandWithoutWorldContextTest, "System.Engine.ExecCommands.Open Without World Context",
+	                             EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext | EAutomationTestFlags::EngineFilter)
+
+bool FOpenCommandWithoutWorldContextTest::RunTest(const FString& Parameters)
+{
+	if (!GEngine)
+	{
+		return false;
+	}
+
+	FStringOutputDevice Output;
+	TestTrue(TEXT("open is handled"), GEngine->Exec(nullptr, TEXT("open 127.0.0.1:17777"), Output));
+	TestTrue(FString::Printf(TEXT("open reports the missing world context, got: %s"), *Output), Output.Contains(TEXT("has no world context")));
 
 	return true;
 }

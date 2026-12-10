@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "UAF/Attributes/EngineAttributes.h"
 
@@ -8,7 +9,10 @@
 #include "UAF/ValueRuntime/Transformers/Interpolate.h"
 #include "UAF/ValueRuntime/Transformers/Layer.h"
 #include "UAF/ValueRuntime/Transformers/Overwrite.h"
-#include "UAF/ValueRuntime/Transformers/Sanitize.h"
+#include "UAF/ValueRuntime/Transformers/Normalize.h"
+#include "UAF/ValueRuntime/Transformers/Extrapolate.h"
+#include "UAF/ValueRuntime/Transformers/Inertialize.h"
+#include "UAF/ValueRuntime/Transformers/Validate.h"
 
 namespace UE::UAF
 {
@@ -74,11 +78,29 @@ namespace UE::UAF
 		RuntimeRegistry.RegisterValueTransformer<Transformers::Private::FOverwrite_VectorAttribute>();
 		RuntimeRegistry.RegisterValueTransformer<Transformers::Private::FOverwrite_QuaternionAttribute>();
 		
-		RuntimeRegistry.RegisterValueTransformer<Transformers::Private::FSanitize_BoneTransformAttribute>();
+		RuntimeRegistry.RegisterValueTransformer<Transformers::Private::FNormalize_BoneTransformAttribute>();
+		RuntimeRegistry.RegisterValueTransformer<Transformers::Private::FNormalize_TransformAttribute>();
+		RuntimeRegistry.RegisterValueTransformer<Transformers::Private::FNormalize_QuaternionAttribute>();
+
 #if UE_UAF_VALIDATE_MAPPED_VALUES
-		RuntimeRegistry.RegisterValueTransformer<Transformers::Private::FSanitize_FloatAttribute>();
+		RuntimeRegistry.RegisterValueTransformer<Transformers::Private::FValidate_BoneTransformAttribute>();
+		RuntimeRegistry.RegisterValueTransformer<Transformers::Private::FValidate_FloatAttribute>();
+		RuntimeRegistry.RegisterValueTransformer<Transformers::Private::FValidate_TransformAttribute>();
+		RuntimeRegistry.RegisterValueTransformer<Transformers::Private::FValidate_VectorAttribute>();
+		RuntimeRegistry.RegisterValueTransformer<Transformers::Private::FValidate_QuaternionAttribute>();
 #endif
-		RuntimeRegistry.RegisterValueTransformer<Transformers::Private::FSanitize_TransformAttribute>();
-		RuntimeRegistry.RegisterValueTransformer<Transformers::Private::FSanitize_QuaternionAttribute>();
+
+		RuntimeRegistry.RegisterValueTransformer<Transformers::Private::FExtrapolateTowards_BoneTransformAttribute>();
+		RuntimeRegistry.RegisterValueTransformer<Transformers::Private::FExtrapolateTowards_FloatAttribute>();
+		RuntimeRegistry.RegisterValueTransformer<Transformers::Private::FExtrapolateTowards_IntegerAttribute>();
+		RuntimeRegistry.RegisterValueTransformer<Transformers::Private::FExtrapolateTowards_TransformAttribute>();
+		RuntimeRegistry.RegisterValueTransformer<Transformers::Private::FExtrapolateTowards_VectorAttribute>();
+		RuntimeRegistry.RegisterValueTransformer<Transformers::Private::FExtrapolateTowards_QuaternionAttribute>();
+
+		RuntimeRegistry.RegisterValueTransformer<Transformers::Private::FInertialize_BoneTransformAttribute>();
+		RuntimeRegistry.RegisterValueTransformer<Transformers::Private::FInertialize_FloatAttribute>();
+		RuntimeRegistry.RegisterValueTransformer<Transformers::Private::FInertialize_TransformAttribute>();
+		RuntimeRegistry.RegisterValueTransformer<Transformers::Private::FInertialize_VectorAttribute>();
+		RuntimeRegistry.RegisterValueTransformer<Transformers::Private::FInertialize_QuaternionAttribute>();
 	}
 }

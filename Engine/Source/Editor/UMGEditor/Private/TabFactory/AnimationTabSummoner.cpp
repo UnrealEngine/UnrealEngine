@@ -1,12 +1,13 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "TabFactory/AnimationTabSummoner.h"
 #include "Widgets/Layout/SBorder.h"
 #include "Widgets/Text/STextBlock.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
-#include "MovieScene.h"
 #include "Animation/WidgetAnimation.h"
 #include "WidgetBlueprint.h"
+#include "WidgetBlueprintEditorSubsystem.h"
 #include "WidgetBlueprintEditorUtils.h"
 #include "Widgets/Docking/SDockTab.h"
 #include "Widgets/Images/SImage.h"
@@ -22,7 +23,6 @@
 #include "Blueprint/WidgetTree.h"
 
 #include "UMGEditorActions.h"
-#include "UMGEditorProjectSettings.h"
 #include "UMGStyle.h"
 #include "Widgets/Input/SSearchBox.h"
 #include "Input/DragAndDrop.h"
@@ -32,7 +32,6 @@
 #include "ScopedTransaction.h"
 #include "Kismet2/BlueprintEditorUtils.h"
 #include "Misc/TextFilter.h"
-#include "Kismet2/Kismet2NameValidators.h"
 #include "SPositiveActionButton.h"
 #include "GraphEditorActions.h"
 #include "BlueprintModes/WidgetBlueprintApplicationModes.h"
@@ -60,75 +59,6 @@ FAnimationTabSummoner::FAnimationTabSummoner(TSharedPtr<class FWidgetBlueprintEd
 
 	ViewMenuDescription = LOCTEXT("Animations_ViewMenu_Desc", "Animations");
 	ViewMenuTooltip = LOCTEXT("Animations_ViewMenu_ToolTip", "Opens a tab to manage animations");
-}
-
-
-bool VerifyAnimationRename( FWidgetBlueprintEditor& BlueprintEditor, UWidgetAnimation* Animation, FString NewAnimationName, FText& OutErrorMessage )
-{
-	if (NewAnimationName != SlugStringForValidName(NewAnimationName))
-	{
-		FString InvalidCharacters = INVALID_OBJECTNAME_CHARACTERS;
-		FString CurrentInvalidCharacter;
-		FString FoundInvalidCharacters;
-
-		// Create a string with all invalid characters found to output with the error message.
-		for (int32 StringIndex = 0; StringIndex < InvalidCharacters.Len(); ++StringIndex)
-		{
-			CurrentInvalidCharacter = InvalidCharacters.Mid(StringIndex, 1);
-
-			if (NewAnimationName.Contains(CurrentInvalidCharacter))
-			{
-				FoundInvalidCharacters += CurrentInvalidCharacter;
-			}
-		}
-		
-		OutErrorMessage = FText::Format(LOCTEXT("NameContainsInvalidCharacters", "The object name may not contain the following characters:  {0}"), FText::FromString(FoundInvalidCharacters));
-		return false;
-	}
-
-	UWidgetBlueprint* Blueprint = BlueprintEditor.GetWidgetBlueprintObj();
-	if (Blueprint && FindObject<UWidgetAnimation>( Blueprint, *NewAnimationName, EFindObjectFlags::ExactClass ) )
-	{
-		OutErrorMessage = LOCTEXT( "NameInUseByAnimation", "An animation with this name already exists" );
-		return false;
-	}
-
-	FName NewAnimationNameAsName( *NewAnimationName );
-	if ( Blueprint && Blueprint->WidgetTree->FindWidget<UWidget>( NewAnimationNameAsName ) != nullptr )
-	{
-		OutErrorMessage = LOCTEXT( "NameInUseByWidget", "A widget with this name already exists" );
-		return false;
-	}
-
-	UUserWidget* PreviewWidget = BlueprintEditor.GetPreview();
-	FName FunctionName(*NewAnimationName);
-	if (PreviewWidget && PreviewWidget->FindFunction(FunctionName))
-	{
-		OutErrorMessage = LOCTEXT("NameInUseByFunction", "A function with this name already exists");
-		return false;
-	}
-
-	// Check for BindWidgetAnim property
-	if (Blueprint)
-	{
-		FProperty* Property = Blueprint->ParentClass->FindPropertyByName(NewAnimationNameAsName);
-		if (Property && FWidgetBlueprintEditorUtils::IsBindWidgetAnimProperty(Property))
-		{
-			return true;
-		}
-	}
-
-	FKismetNameValidator Validator( Blueprint );
-	EValidatorResult ValidationResult = Validator.IsValid( NewAnimationName );
-
-	if ( ValidationResult != EValidatorResult::Ok )
-	{
-		FString ErrorString = FKismetNameValidator::GetErrorString( NewAnimationName, ValidationResult );
-		OutErrorMessage = FText::FromString( ErrorString );
-		return false;
-	}
-
-	return true;
 }
 
 
@@ -244,7 +174,7 @@ private:
 		if ( Animation->GetFName() != NewName )
 		{
 			TSharedPtr<FWidgetBlueprintEditor> Editor = BlueprintEditor.Pin();
-			return Editor.IsValid() && VerifyAnimationRename( *Editor, Animation, NewName.ToString(), OutErrorMessage );
+			return Editor.IsValid() && UWidgetBlueprintEditorSubsystem::VerifyWidgetAnimationRename(Editor->GetWidgetBlueprintObj(), NewName.ToString(), OutErrorMessage);
 		}
 
 		return true;
@@ -255,7 +185,7 @@ private:
 		UWidgetAnimation* WidgetAnimation = ListItem.Pin()->Animation;
 		UWidgetBlueprint* Blueprint = BlueprintEditor.Pin()->GetWidgetBlueprintObj();
 
-		// Name has already been checked in VerifyAnimationRename
+		// Name has already been checked in OnVerifyNameTextChanged
 		const FName NewFName = *InText.ToString();
 		const FName OldFName = WidgetAnimation->GetFName();
 
@@ -274,24 +204,12 @@ private:
 			FText TransactionName = bNewAnimation ? LOCTEXT("NewAnimation", "New Animation") : LOCTEXT("RenameAnimation", "Rename Animation");
 			{
 				const FScopedTransaction Transaction(TransactionName);
-				WidgetAnimation->Modify();
-				WidgetAnimation->GetMovieScene()->Modify();
-
-				WidgetAnimation->SetDisplayLabel(InText.ToString());
-				WidgetAnimation->Rename(*NewNameStr);
-				WidgetAnimation->GetMovieScene()->Rename(*NewNameStr);
+				UWidgetBlueprintEditorSubsystem::SetWidgetAnimationName(WidgetAnimation, NewNameStr);
 
 				if (bNewAnimation)
 				{
-					Blueprint->Modify();
-					Blueprint->Animations.Add(WidgetAnimation);
-					Blueprint->OnVariableAdded(WidgetAnimation->GetFName());
 					ListItem.Pin()->bNewAnimation = false;
-
-					if (TSharedPtr<FWidgetBlueprintEditor> WidgetBlueprintEditorPin = BlueprintEditor.Pin())
-					{
-						WidgetBlueprintEditorPin->NotifyWidgetAnimListChanged();
-					}
+					UWidgetBlueprintEditorSubsystem::AddWidgetAnimation(Blueprint, WidgetAnimation);
 				}
 				else
 				{
@@ -305,16 +223,9 @@ private:
 		else if (bNewAnimation)
 		{
 			const FScopedTransaction Transaction(LOCTEXT("NewAnimation", "New Animation"));
-			Blueprint->Modify();
-			Blueprint->Animations.Add(WidgetAnimation);
-			Blueprint->OnVariableAdded(WidgetAnimation->GetFName());
 			ListItem.Pin()->bNewAnimation = false;
+			UWidgetBlueprintEditorSubsystem::AddWidgetAnimation(Blueprint, WidgetAnimation);
 			FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(Blueprint);
-
-			if (TSharedPtr<FWidgetBlueprintEditor> WidgetBlueprintEditorPin = BlueprintEditor.Pin())
-			{
-				WidgetBlueprintEditorPin->NotifyWidgetAnimListChanged();
-			}
 		}
 	}
 
@@ -360,19 +271,14 @@ private:
 		{
 			if (UWidgetBlueprint* Blueprint = BlueprintEditor.Pin()->GetWidgetBlueprintObj())
 			{
-				Blueprint->Modify();
-				Blueprint->Animations.Remove(DragDropOp->ListItem->Animation);
+				const int32 DraggedIndex = Blueprint->Animations.IndexOfByKey(DragDropOp->ListItem->Animation);
+				const int32 TargetIndex = Blueprint->Animations.IndexOfByKey(InListItem->Animation);
 
-				int32 RelativeNewIndex = Blueprint->Animations.IndexOfByKey(InListItem->Animation);
-				RelativeNewIndex += InItemDropZone == EItemDropZone::BelowItem ? 1 : 0;
+				// The target's index once the dragged animation is out of the list, plus one to drop below it.
+				int32 NewIndex = DraggedIndex < TargetIndex ? TargetIndex - 1 : TargetIndex;
+				NewIndex += InItemDropZone == EItemDropZone::BelowItem ? 1 : 0;
 
-				Blueprint->Animations.Insert(DragDropOp->ListItem->Animation, RelativeNewIndex);
-				FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(Blueprint);
-
-				if (TSharedPtr<FWidgetBlueprintEditor> WidgetBlueprintEditorPin = BlueprintEditor.Pin())
-				{
-					WidgetBlueprintEditorPin->NotifyWidgetAnimListChanged();
-				}
+				UWidgetBlueprintEditorSubsystem::Get()->MoveWidgetAnimation(Blueprint, DragDropOp->ListItem->Animation, NewIndex);
 				return FReply::Handled();
 			}
 		}
@@ -611,7 +517,6 @@ private:
 
 	FReply OnNewAnimationClicked()
 	{
-		const float InTime = 0.f;
 		const float OutTime = 5.0f;
 
 		TSharedPtr<FWidgetBlueprintEditor> Editor = BlueprintEditor.Pin();
@@ -623,31 +528,17 @@ private:
 		UWidgetBlueprint* WidgetBlueprint = Editor->GetWidgetBlueprintObj();
 
 		FString BaseName = "NewAnimation";
-		UWidgetAnimation* NewAnimation = NewObject<UWidgetAnimation>(WidgetBlueprint, FName(), RF_Transactional);
 
 		FString UniqueName = BaseName;
 		int32 NameIndex = 1;
 		FText Unused;
-		while ( VerifyAnimationRename( *Editor, NewAnimation, UniqueName, Unused ) == false )
+		while (!UWidgetBlueprintEditorSubsystem::VerifyWidgetAnimationRename(WidgetBlueprint, UniqueName, Unused))
 		{
 			UniqueName = FString::Printf( TEXT( "%s_%i" ), *BaseName, NameIndex );
 			NameIndex++;
 		}
 
-		const FName NewFName = FName(*UniqueName);
-		NewAnimation->SetDisplayLabel( UniqueName );
-		NewAnimation->Rename(*UniqueName);
-
-		NewAnimation->MovieScene = NewObject<UMovieScene>(NewAnimation, NewFName, RF_Transactional);
-
-		const UUMGEditorProjectSettings* UMGEditorSettings = GetDefault<UUMGEditorProjectSettings>();
-		NewAnimation->MovieScene->SetDisplayRate(FFrameRate(UMGEditorSettings->DefaultWidgetAnimationFrameRate, 1));
-
-		const FFrameTime InFrame  = InTime  * NewAnimation->MovieScene->GetTickResolution();
-		const FFrameTime OutFrame = OutTime * NewAnimation->MovieScene->GetTickResolution();
-		NewAnimation->MovieScene->SetPlaybackRange(TRange<FFrameNumber>(InFrame.FrameNumber, OutFrame.FrameNumber+1));
-		NewAnimation->MovieScene->GetEditorData().WorkStart = InTime;
-		NewAnimation->MovieScene->GetEditorData().WorkEnd   = OutTime;
+		UWidgetAnimation* NewAnimation = UWidgetBlueprintEditorSubsystem::ConstructWidgetAnimation(WidgetBlueprint, FName(*UniqueName), OutTime);
 
 		bool bRequestRename = true;
 		bool bNewAnimation = true;
@@ -852,16 +743,7 @@ private:
 
 		UWidgetBlueprint* WidgetBlueprint = BlueprintEditor.Pin()->GetWidgetBlueprintObj();
 
-		UWidgetAnimation* NewAnimation = 
-			DuplicateObject<UWidgetAnimation>
-			(
-				SelectedAnimation->Animation,
-				WidgetBlueprint, 
-				MakeUniqueObjectName( WidgetBlueprint, UWidgetAnimation::StaticClass(), SelectedAnimation->Animation->GetFName() )
-			);
-	
-		NewAnimation->MovieScene->Rename(*NewAnimation->GetName(), nullptr, REN_DontCreateRedirectors | REN_AllowPackageLinkerMismatch);
-		NewAnimation->SetDisplayLabel(NewAnimation->GetName());
+		UWidgetAnimation* NewAnimation = UWidgetBlueprintEditorSubsystem::CreateWidgetAnimationDuplicate(WidgetBlueprint, SelectedAnimation->Animation);
 
 		bool bRenameRequestPending = true;
 		bool bNewAnimation = true;
@@ -878,27 +760,9 @@ private:
 
 		TSharedPtr<FWidgetAnimationListItem> SelectedAnimation = SelectedAnimations[0];
 
-		TSharedPtr<FWidgetBlueprintEditor> WidgetBlueprintEditorPin = BlueprintEditor.Pin();
+		UWidgetBlueprint* WidgetBlueprint = BlueprintEditor.Pin()->GetWidgetBlueprintObj();
 
-		UWidgetBlueprint* WidgetBlueprint = WidgetBlueprintEditorPin->GetWidgetBlueprintObj();
-
-		TArray<TObjectPtr<UWidgetAnimation>>& WidgetAnimations = WidgetBlueprint->Animations;
-
-		{
-			const FScopedTransaction Transaction(LOCTEXT("DeleteAnimationTransaction", "Delete Animation"));
-			WidgetBlueprint->Modify();
-			const FName RemovedAnimationName = SelectedAnimation->Animation->GetFName();
-			// Rename the animation and move it to the transient package to avoid collisions.
-			SelectedAnimation->Animation->Rename( NULL, GetTransientPackage() );
-			WidgetAnimations.Remove(SelectedAnimation->Animation);
-			WidgetBlueprint->OnVariableRemoved(RemovedAnimationName);
-
-			UpdateAnimationList();
-		}
-
-		FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(WidgetBlueprint);
-
-		WidgetBlueprintEditorPin->ChangeViewedAnimation(*UWidgetAnimation::GetNullAnimation());
+		UWidgetBlueprintEditorSubsystem::Get()->RemoveWidgetAnimation(WidgetBlueprint, SelectedAnimation->Animation);
 	}
 
 	void OnRenameAnimation()

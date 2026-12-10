@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 //
 // LD_PRELOAD dlsym-based "True_<func>" infrastructure: storage decls, type aliases,
 // init template, and the macro shorthands callers use (UBA_WRAPPER / TRUE_WRAPPER /
@@ -46,6 +47,8 @@
 	extern "C" int __openat_2(int dirfd, const char* pathname, int flags);
 	extern "C" int __open64_2(const char* pathname, int flags);
 	extern "C" int __openat64_2(int dirfd, const char* pathname, int flags);
+	extern "C" ssize_t __readlink_chk(const char* path, char* buffer, size_t size, size_t bufferSize);
+	extern "C" ssize_t __readlinkat_chk(int dirfd, const char* path, char* buffer, size_t size, size_t bufferSize);
 	extern "C" int pivot_root(const char* new_root, const char* put_old); // no glibc header declares it
 #endif
 
@@ -65,6 +68,7 @@
 #if PLATFORM_LINUX
 #define DETOURED_FUNCTION_MACOS
 #define DETOURED_FUNCTION_LINUX \
+	DETOURED_FUNCTION(symlinkat) \
 	DETOURED_FUNCTION(dup3) \
 	DETOURED_FUNCTION(clone) \
 	DETOURED_FUNCTION(fexecve) \
@@ -93,6 +97,11 @@
 	DETOURED_FUNCTION(__openat_2) \
 	DETOURED_FUNCTION(__open64_2) \
 	DETOURED_FUNCTION(__openat64_2) \
+	DETOURED_FUNCTION(__readlink_chk) \
+	DETOURED_FUNCTION(__readlinkat_chk) \
+	DETOURED_FUNCTION(getxattr) \
+	DETOURED_FUNCTION(lgetxattr) \
+	DETOURED_FUNCTION(fgetxattr) \
 	DETOURED_FUNCTION(listxattr) \
 	DETOURED_FUNCTION(llistxattr) \
 	DETOURED_FUNCTION(flistxattr) \

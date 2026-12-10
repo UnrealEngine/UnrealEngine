@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "SemanticSearchModule.h"
 
@@ -10,6 +11,7 @@
 #include "VectorIndex/VectorIndexFactory.h"
 
 #include "Modules/ModuleManager.h"
+#include "EmbeddingProviders/LociEmbeddingProvider.h"
 #include "EmbeddingProviders/OpenAIEmbeddingProvider.h"
 #include "Async/Async.h"
 #include "AssetRegistry/AssetRegistryModule.h"
@@ -91,12 +93,14 @@ static TUniquePtr<UE::SemanticSearch::IEmbeddingProvider> CreateConfiguredEmbedd
 
 	const ESemanticSearchEmbeddingProvider ProviderType = USemanticSearchSettings::Get()
 		? USemanticSearchSettings::Get()->Provider
-		: ESemanticSearchEmbeddingProvider::OpenAI;
+		: ESemanticSearchEmbeddingProvider::Loci;
 	switch (ProviderType)
 	{
 		case ESemanticSearchEmbeddingProvider::OpenAI:
-		default:
 			return MakeUnique<FOpenAIEmbeddingProvider>();
+		case ESemanticSearchEmbeddingProvider::Loci:
+		default:
+			return MakeUnique<FLociEmbeddingProvider>();
 	}
 }
 
@@ -137,6 +141,7 @@ void USemanticSearchSettings::PostEditChangeProperty(FPropertyChangedEvent& Prop
 				: TEXT("config field edited"));
 	}
 }
+
 
 bool UE::SemanticSearch::ISemanticSearchModule::IsInIndexedFolder(FStringView PackagePath)
 {
@@ -419,7 +424,7 @@ void FSemanticSearchModule::OnAssetAdded(const FAssetData& AssetData)
 			{
 				const USemanticSearchSettings* Settings = USemanticSearchSettings::Get();
 				UE_LOGF(LogSemanticSearch, Verbose, "OnAssetAdded: %ls", *AssetData.GetObjectPathString());
-				TriggerIndexing(AssetData, Settings && Settings->bAutoIndexUncachedOnStartup);
+				TriggerIndexing(AssetData, Settings && Settings->ShouldAutoIndexUncachedOnStartup());
 				return;
 			}
 
@@ -443,7 +448,7 @@ void FSemanticSearchModule::OnAssetAdded(const FAssetData& AssetData)
 
 					const USemanticSearchSettings* Settings = USemanticSearchSettings::Get();
 					UE_LOGF(LogSemanticSearch, Verbose, "OnAssetAdded: %ls", *AssetData.GetObjectPathString());
-					TriggerIndexing(AssetData, Settings && Settings->bAutoIndexUncachedOnStartup);
+					TriggerIndexing(AssetData, Settings && Settings->ShouldAutoIndexUncachedOnStartup());
 				});
 		});
 }
@@ -910,6 +915,7 @@ void FSemanticSearchModule::OnFilesLoaded()
 		return;
 	}
 	bFilesLoaded = true;
+	RegisterDefaultAssetProcessors();
 
 	// Anything left in LoadedPackageHashes was not seen during OnAssetAdded — the asset was deleted
 	// if (!LoadedPackageHashes.IsEmpty())
@@ -936,10 +942,22 @@ void FSemanticSearchModule::OnFilesLoaded()
 
 	// Auto-index on startup if enabled
 	const USemanticSearchSettings* Settings = USemanticSearchSettings::Get();
-	if (Settings && Settings->bAutoIndexCachedOnStartup)
+	if (Settings && Settings->ShouldAutoIndexCachedOnStartup())
 	{
-		UE_LOGF(LogSemanticSearch, Log, "Auto-indexing on startup (bBuildUncached=%d)", Settings->bAutoIndexUncachedOnStartup);
-		IndexAllAssets(/*bForceBuild=*/false);
+		UE_LOGF(LogSemanticSearch, Log, "Auto-indexing on startup (bBuildUncached=%d)", Settings->ShouldAutoIndexUncachedOnStartup());
+		if (Settings->IndexType == ESemanticSearchIndexType::Flat)
+		{
+			SwitchToQuantizedIndex(
+				ESemanticSearchIndexType::PQ,
+				/*bForceTrain=*/false,
+				/*bFailIfNoCodebook=*/true,
+				/*bForceBuild=*/false
+			);
+		}
+		else
+		{
+			IndexAllAssets(/*bForceBuild=*/false);
+		}
 	}
 }
 
@@ -1088,7 +1106,9 @@ void FSemanticSearchModule::SwitchToFlatIndex()
 	IndexAllAssets(/*bForceBuild=*/true);
 }
 
-void FSemanticSearchModule::SwitchToQuantizedIndex(ESemanticSearchIndexType NewType, bool bForceTrain)
+void FSemanticSearchModule::SwitchToQuantizedIndex(
+	ESemanticSearchIndexType NewType, bool bForceTrain, bool bFailIfNoCodebook, bool bForceBuild
+)
 {
 	const USemanticSearchSettings* Settings = USemanticSearchSettings::Get();
 	FHybridSearchIndex& Index = FHybridSearchIndex::Get();
@@ -1097,7 +1117,7 @@ void FSemanticSearchModule::SwitchToQuantizedIndex(ESemanticSearchIndexType NewT
 
 	if (Dimension == 0)
 	{
-		UE_LOGF(LogSemanticSearch, Warning, "SwitchToQuantizedIndex: Current index dimension zero, cannot switch");
+		UE_LOGF(LogSemanticSearch, Log, "SwitchToQuantizedIndex: Current index dimension zero, cannot switch");
 		bIsSwitchingIndexType = false;
 		FHybridSearchIndex::Get().OnIndexChanged().Broadcast(false);
 		return;
@@ -1133,8 +1153,13 @@ void FSemanticSearchModule::SwitchToQuantizedIndex(ESemanticSearchIndexType NewT
 		UE_LOGF(LogSemanticSearch, Log, "Switched to quantized index with existing codebook, re-indexing from DDC...");
 		bIsSwitchingIndexType = false;
 
-		// TriggerIndexing will use the quantized fast path (DDC codes) when available
-		IndexAllAssets(/*bForceBuild=*/true);
+		IndexAllAssets(/*bForceBuild=*/bForceBuild);
+	}
+	else if (bFailIfNoCodebook)
+	{
+		bIsSwitchingIndexType = false;
+		FHybridSearchIndex::Get().OnIndexChanged().Broadcast(false);
+		return;
 	}
 	else
 	{
@@ -1274,7 +1299,7 @@ void FSemanticSearchModule::IndexAllAssets(bool bForceBuild)
 	AssetRegistry.GetAllAssets(AllAssets, /*bIncludeOnlyOnDiskAssets=*/true);
 
 	const USemanticSearchSettings* Settings = USemanticSearchSettings::Get();
-	const bool bBuildOnMiss = bForceBuild || (Settings && Settings->bAutoIndexUncachedOnStartup);
+	const bool bBuildOnMiss = bForceBuild || (Settings && Settings->ShouldAutoIndexUncachedOnStartup());
 
 	// Filter to supported, indexed assets
 	TArray<FAssetData> AssetsToIndex;

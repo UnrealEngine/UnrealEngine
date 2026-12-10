@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 
 #include "CoreMinimal.h"
@@ -27,7 +28,6 @@
 #include "Factories/LevelFactory.h"
 #include "Editor/GroupActor.h"
 #include "Animation/SkeletalMeshActor.h"
-#include "Particles/Emitter.h"
 #include "Misc/FeedbackContext.h"
 #include "UObject/UObjectIterator.h"
 #include "UObject/PropertyPortFlags.h"
@@ -54,7 +54,6 @@
 #include "LevelEditorViewport.h"
 #include "Layers/LayersSubsystem.h"
 #include "ActorEditorUtils.h"
-#include "Particles/ParticleSystemComponent.h"
 #include "UnrealExporter.h"
 #include "LevelEditor.h"
 #include "Engine/LODActor.h"
@@ -143,11 +142,14 @@ namespace UE::EditorActor::Private
 		TFunction<void(const ICoreProvider& Context, RowHandle Owner, RowHandle Target)> VisitFn)
 	{
 		// Gather selected rows with matching world
+		// StandardActorTableName can't be used due to circular dependencies
+		const UScriptStruct* ActorTableTag = DataStorage.GetTagForTable("Editor_StandardActorTable");
+		checkf(ActorTableTag, TEXT("Actor table tag not found. Ensure the table is registered before this query is first built."));
 		QueryHandle Query = DataStorage.RegisterQuery(
 			Select()
 			.ReadOnly<FTypedElementWorldColumn>()
 			.Where()
-			.None<FTypedElementActorTag>()
+			.None(ActorTableTag)
 			.All<FTypedElementSelectionColumn>()
 			.Compile());
 		ON_SCOPE_EXIT{ DataStorage.UnregisterQuery(Query); };
@@ -191,11 +193,14 @@ namespace UE::EditorActor::Private
 			// This is the simpler case- just change the selected items.
 
 			// Query gets world and visibility columns for all selected non-actors
+			// StandardActorTableName can't be used due to circular dependencies
+			const UScriptStruct* ActorTableTag = DataStorage->GetTagForTable("Editor_StandardActorTable");
+			checkf(ActorTableTag, TEXT("Actor table tag not found. Ensure the table is registered before this query is first built."));
 			QueryHandle Query = DataStorage->RegisterQuery(
 				Select()
 				.ReadOnly<FTypedElementWorldColumn, FVisibleInEditorColumn>()
 				.Where()
-				.None<FTypedElementActorTag>()
+				.None(ActorTableTag)
 				.All<FTypedElementSelectionColumn>()
 				.Compile());
 			ON_SCOPE_EXIT{ DataStorage->UnregisterQuery(Query); };
@@ -244,11 +249,14 @@ namespace UE::EditorActor::Private
 			return;
 		}
 		
+		// StandardActorTableName can't be used due to circular dependencies
+		const UScriptStruct* ActorTableTag = DataStorage->GetTagForTable("Editor_StandardActorTable");
+		checkf(ActorTableTag, TEXT("Actor table tag not found. Ensure the table is registered before this query is first built."));
 		QueryHandle Query = DataStorage->RegisterQuery(
 			Select()
 			.ReadOnly<FTypedElementWorldColumn, FVisibleInEditorColumn>()
 			.Where()
-			.None<FTypedElementActorTag>()
+			.None(ActorTableTag)
 			.Compile());
 		ON_SCOPE_EXIT{ DataStorage->UnregisterQuery(Query); };
 		RunSetVisibilityQuery(*DataStorage, Query, WorldIn, bVisible);
@@ -285,11 +293,14 @@ namespace UE::EditorActor::Private
 		if (!bIncludeHierarchy)
 		{
 			// Query gets world and visibility columns for all selected non-actors
+			// StandardActorTableName can't be used due to circular dependencies
+			const UScriptStruct* ActorTableTag = DataStorage->GetTagForTable("Editor_StandardActorTable");
+			checkf(ActorTableTag, TEXT("Actor table tag not found. Ensure the table is registered before this query is first built."));
 			QueryHandle Query = DataStorage->RegisterQuery(
 				Select()
 				.ReadOnly<FTypedElementWorldColumn, FVisibleInEditorColumn>()
 				.Where()
-				.None<FTypedElementActorTag>()
+				.None(ActorTableTag)
 				.All<FTypedElementSelectionColumn>()
 				.Compile());
 			ON_SCOPE_EXIT{ DataStorage->UnregisterQuery(Query); };
@@ -3004,56 +3015,6 @@ void UUnrealEdEngine::edactSelectMatchingMaterial()
 	SelectedActors->EndBatchSelectOperation();
 	NoteSelectionChange();
 }
-
-
-void UUnrealEdEngine::edactSelectMatchingEmitter()
-{
-	TArray<UParticleSystem*> SelectedParticleSystemTemplates;
-
-	TArray<UWorld*> SelectedWorlds;
-	// Check all of the currently selected actors to find the relevant particle system templates to use to match
-	for ( FSelectionIterator SelectedIterator( GetSelectedActorIterator() ) ; SelectedIterator ; ++SelectedIterator )
-	{
-		AActor* Actor = static_cast<AActor*>( *SelectedIterator );
-		checkSlow( Actor->IsA(AActor::StaticClass()) );
-
-		AEmitter* Emitter = Cast<AEmitter>( Actor );
-		
-		if ( Emitter && Emitter->GetParticleSystemComponent() && Emitter->GetParticleSystemComponent()->Template )
-		{
-			SelectedParticleSystemTemplates.AddUnique( Emitter->GetParticleSystemComponent()->Template );
-			SelectedWorlds.AddUnique( Actor->GetWorld() );
-		}
-	}
-
-	if( SelectedWorlds.Num() == 0 )
-	{
-		UE_LOGF(LogEditorActor, Log, "No worlds found in edactSelectMatchingEmitter" );
-		return;
-	}
-	// Make sure we have only 1 valid world 
-	check( SelectedWorlds.Num() == 1 );
-
-	USelection* SelectedActors = GetSelectedActors();
-	SelectedActors->BeginBatchSelectOperation();
-	SelectedActors->Modify();
-	// Iterate over all of the non-hidden actors, selecting those who have a particle system template that matches one from the previously-found list
-	for( TActorIterator<AEmitter> ActorIterator(SelectedWorlds[0]); ActorIterator; ++ActorIterator )
-	{
-		AEmitter* ActorAsEmitter = *ActorIterator;
-		if ( !ActorAsEmitter->IsHiddenEd() )
-		{
-			if ( ActorAsEmitter->GetParticleSystemComponent() && SelectedParticleSystemTemplates.Contains( ActorAsEmitter->GetParticleSystemComponent()->Template ) )
-			{
-				SelectActor( ActorAsEmitter, true, false );
-			}
-		}
-	}
-
-	SelectedActors->EndBatchSelectOperation();
-	NoteSelectionChange();
-}
-
 
 
 void UUnrealEdEngine::edactSelectRelevantLights( UWorld* InWorld )

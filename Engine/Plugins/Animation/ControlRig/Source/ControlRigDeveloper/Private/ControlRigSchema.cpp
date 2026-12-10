@@ -1,12 +1,15 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "ControlRigSchema.h"
 #include "ControlRigBlueprintLegacy.h"
 #include "RigVMModel/RigVMController.h"
+#include "RigVMModel/Nodes/RigVMUnitNode.h"
 #include "Rigs/RigHierarchyPose.h"
 #include "Rigs/RigPhysics.h"
 #include "Curves/CurveFloat.h"
 #include "Units/RigUnitContext.h"
+#include "Units/Execution/RigUnit_DynamicHierarchy.h"
 #include "Units/Modules/RigUnit_ConnectorExecution.h"
 #include "Units/Modules/RigUnit_ConnectionCandidates.h"
 
@@ -61,4 +64,33 @@ bool UControlRigSchema::SupportsUnitFunction_NoLock(URigVMController* InControll
 		}
 	}
 	return Super::SupportsUnitFunction_NoLock(InController, InUnitFunction, InRegistry);
+}
+
+TOptional<FName> UControlRigSchema::GetVariableNameForPromotedPin(URigVMController* InController, const URigVMPin* InPin) const
+{
+	// Promoting the resulting item of a spawn node should create a variable carrying the
+	// spawned element's name rather than the generic pin name "Item".
+	const URigVMUnitNode* UnitNode = Cast<URigVMUnitNode>(InPin->GetNode());
+	const UScriptStruct* UnitStruct = UnitNode ? UnitNode->GetScriptStruct() : nullptr;
+	const bool bIsSpawnedElementItemPin = UnitStruct &&
+		UnitStruct->IsChildOf(FRigUnit_HierarchyAddElement::StaticStruct()) &&
+		!InPin->GetParentPin() &&
+		InPin->GetFName() == GET_MEMBER_NAME_CHECKED(FRigUnit_HierarchyAddElement, Item);
+
+	if (bIsSpawnedElementItemPin)
+	{
+		if (const URigVMPin* NamePin = UnitNode->FindPin(GET_MEMBER_NAME_STRING_CHECKED(FRigUnit_HierarchyAddElement, Name)))
+		{
+			// Only a static name describes the spawned element. A linked or bound name pin is
+			// evaluated at runtime, so its default value is not trustworthy.
+			const bool bNameIsStatic = NamePin->GetSourceLinks().IsEmpty() && !NamePin->IsBoundToVariable();
+			const FName SpawnedElementName(*NamePin->GetDefaultValue());
+			if (bNameIsStatic && !SpawnedElementName.IsNone())
+			{
+				return SpawnedElementName;
+			}
+		}
+	}
+
+	return Super::GetVariableNameForPromotedPin(InController, InPin);
 }

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Details/SWidgetDetailsView.h"
 #include "Widgets/Text/STextBlock.h"
@@ -31,7 +32,7 @@
 #include "WidgetBlueprintEditorUtils.h"
 #include "ScopedTransaction.h"
 #include "Styling/SlateIconFinder.h"
-#include "WidgetBlueprintOperationUtils.h"
+#include "WidgetBlueprintEditorSubsystem.h"
 #include "UMGEditorModule.h"
 #include "UMGEditorProjectSettings.h"
 
@@ -446,17 +447,9 @@ void SWidgetDetailsView::HandleCategoryTextCommitted(const FText& Text, ETextCom
 		{
 			ensureMsgf(IsWidgetCDOSelected(), TEXT("You can ony change the category if you are the preview widget."));
 
-			UUserWidget* WidgetCDO = Widget->GetClass()->GetDefaultObject<UUserWidget>();
-			WidgetCDO->PaletteCategory = Text;
+			UWidgetBlueprintEditorSubsystem::Get()->SetPaletteCategory(BlueprintEditor.Pin()->GetWidgetBlueprintObj(), Text);
 
-			// Set the new category on the widget blueprint as well so that it's available when the blueprint isn't loaded.
-			UWidgetBlueprint* Blueprint = BlueprintEditor.Pin()->GetWidgetBlueprintObj();
-			Blueprint->PaletteCategory = Text.ToString();
-
-			// Immediately force a rebuild so that all palettes update to show it in a new category.
-			FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(Blueprint);
-
-			// MarkBlueprintAsStructurallyModified will invalidate the selection. Reselect it.
+			// SetPaletteCategory marks the blueprint structurally modified, which invalidates the selection. Reselect it.
 			if (TSharedPtr<FWidgetBlueprintEditor> Editor = BlueprintEditor.Pin())
 			{
 				if (Editor->GetPreview())
@@ -650,7 +643,7 @@ void SWidgetDetailsView::HandleIsVariableChanged(ECheckBoxState CheckState)
 			const FScopedTransaction Transaction(LOCTEXT("VariableToggle", "Variable Toggle"));
 			for (UWidget* Widget : WidgetToModify)
 			{
-				FWidgetBlueprintOperationUtils::ToggleWidgetAsVariable(Blueprint, Widget, CheckState == ECheckBoxState::Checked, false);
+				UWidgetBlueprintEditorSubsystem::Get()->ToggleWidgetAsVariable(Blueprint, Widget, CheckState == ECheckBoxState::Checked, false);
 			}
 
 			// Refresh references and flush editors

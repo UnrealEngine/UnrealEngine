@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "UbaStorageClient.h"
 #include "UbaConfig.h"
@@ -40,6 +41,7 @@ namespace uba
 		table.GetValueAsBool(checkExistsOnServer, TC("CheckExistsOnServer"));
 		table.GetValueAsBool(resendCas, TC("ResendCas"));
 		table.GetValueAsU32(proxyConnectionCount, TC("ProxyConnectionCount"));
+		table.GetValueAsU32(fetchSegmentsBatchCount, TC("FetchSegmentsBatchCount"));
 	}
 
 	StorageClient::StorageClient(const StorageClientCreateInfo& info)
@@ -56,9 +58,12 @@ namespace uba
 	,	m_getProxyBackendUserData(info.getProxyBackendUserData)
 	,	m_startProxyCallback(info.startProxyCallback)
 	,	m_startProxyUserData(info.startProxyUserData)
+	,	m_stopProxyCallback(info.stopProxyCallback)
+	,	m_stopProxyUserData(info.stopProxyUserData)
 	,	m_proxyConnectionCount(info.proxyConnectionCount)
 	,	m_proxyPort(info.proxyPort)
 	,	m_proxyAddress(info.proxyAddress)
+	,	m_fetchSegmentsBatchCount(info.fetchSegmentsBatchCount)
 	{
 	}
 
@@ -239,6 +244,8 @@ namespace uba
 			if (lf.casEntry.exists)
 			{
 				out.casKey = findIt->first;
+				if (lf.casEntry.size) // Can be 0 while cas creation is deferred
+					out.size = lf.casEntry.size;
 				if (lf.casEntry.memoryHandle.IsValid())
 				{
 					out.size = lf.casEntry.size;
@@ -259,7 +266,17 @@ namespace uba
 			TimerScope ts(stats.ensureCas);
 
 			if (EnsureCasFile(casKey, nullptr))
+			{
+				// Already here, for example prefetched as a known input. For an uncompressed cas the file on disk is the content
+				if (!IsCompressed(casKey))
+				{
+					SCOPED_READ_LOCK(m_casLookupLock, sizeLock);
+					auto findCasIt = m_casLookup.find(casKey);
+					if (findCasIt != m_casLookup.end() && findCasIt->second.size)
+						out.size = findCasIt->second.size;
+				}
 				return true;
+			}
 
 			SCOPED_READ_LOCK(m_casLookupLock, lock);
 			casEntry = &m_casLookup.find(casKey)->second;
@@ -267,7 +284,11 @@ namespace uba
 
 			casEntry->internalLock.Enter();
 			if (casEntry->verified && casEntry->exists)
+			{
+				if (!IsCompressed(casKey) && casEntry->size)
+					out.size = casEntry->size;
 				return true;
+			}
 
 			if (casEntry->disallowed)
 				return false;
@@ -385,7 +406,21 @@ namespace uba
 				sizeOfFirstMessage = u32(reader.GetLeft());
 				fetchId = reader.ReadU16();
 				if (fetchId == 0)
-					return m_logger.Error(TC("Failed to fetch cas %s (%s)"), casFile.data, hint);
+				{
+					m_logger.Error(TC("Failed to fetch cas %s (%s)"), casFile.data, hint); // Log first since Disconnect mute log
+
+					// Known inputs are prefetches and server is allowed to not find them
+					if (TStrcmp(hint, TC("KnownInput")) == 0)
+						return false;
+
+					// Server gave us this cas key so the file exists. Failing here would make the process fail with a missing file
+					// that is not actually missing. Disconnect and let the server run our processes somewhere else instead
+					casEntryLock.Execute();
+					if (proxy)
+						proxy->client.Disconnect();
+					m_client.Disconnect(false); // Can't flush since we might be in a job
+					return false;
+				}
 				if (fetchId == FetchCasIdDisallowed)
 				{
 					m_logger.Error(TC("Disallowed cas %s (%s)"), casFile.data, hint); // Log first since Disconnect mute log
@@ -500,7 +535,10 @@ namespace uba
 					if (createProxyClient())
 						continue;
 
-					UBA_ASSERT(!isInProcessClient); // Should never fail to connect to itself
+					// Failing to connect to our own in-process proxy means it is broken (seen when uplink stalls wedge its message workers).
+					// Tell the owner to tear it down; a fresh one is created through m_startProxyCallback if we get re-assigned as proxy.
+					if (isInProcessClient && m_stopProxyCallback)
+						m_stopProxyCallback(m_stopProxyUserData);
 					
 					
 					// If failing to connect to proxy we report it as bad and hopefully get a new one from the server
@@ -619,7 +657,7 @@ namespace uba
 							return m_logger.Error(TC("Cas content error. Server believes %s was only one segment but client sees more. Size: %llu Left to read: %llu ResponseSize: %u. (%s)"), hint, fileSize, left, responseSize, casFile.data);
 						readBuffer = slot;
 						u32 error;
-						if (!SendBatchMessages(m_logger, *client, fetchId, readBuffer, BufferSlotSize, left, sizeOfFirstMessage, readIndex, responseSize, initForWrite, hint, &error))
+						if (!SendBatchMessages(m_logger, *client, fetchId, readBuffer, BufferSlotSize, left, sizeOfFirstMessage, readIndex, responseSize, initForWrite, hint, &error, {}, m_fetchSegmentsBatchCount)) // helpers, host and proxies always run the same binaries, so no capability gate
 						{
 							if (proxy)
 							{
@@ -701,7 +739,7 @@ namespace uba
 								}
 
 								u32 error;
-								if (!SendBatchMessages(m_logger, *client, fetchId, writeDest, writeCapacity, leftCompressed, sizeOfFirstMessage, readIndex, responseSize, initForWrite, hint, &error))
+								if (!SendBatchMessages(m_logger, *client, fetchId, writeDest, writeCapacity, leftCompressed, sizeOfFirstMessage, readIndex, responseSize, initForWrite, hint, &error, {}, m_fetchSegmentsBatchCount))
 								{
 									if (proxy)
 									{
@@ -1079,6 +1117,8 @@ namespace uba
 		TraverseDir(m_logger, ToView(dir), [&](const DirectoryEntry& e)
 			{
 				fullPath.Resize(dirLen).Append(e.name);
+				if (IsSymlink(e.attributes)) // lstat size is the link length, not the target content size
+					return;
 				if (IsDirectory(e.attributes))
 				{
 					SCOPED_FUTEX(seenIdsLock, lock);

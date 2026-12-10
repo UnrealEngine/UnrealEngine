@@ -1,9 +1,11 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Decoder/ITmvMediaDecoderFactory.h"
 #include "Decoder/ITmvMediaDemuxerFactory.h"
 #include "Encoder/ITmvMediaEncoderFactory.h"
 #include "Encoder/ITmvMediaMuxerFactory.h"
+#include "Encoder/TmvMediaImageEncoder.h"
 #include "ITmvMediaModule.h"
 #include "Misc/CoreDelegates.h"
 #include "Modules/ModuleManager.h"
@@ -23,6 +25,11 @@ public:
 		TranscodeJobManager = MakeShared<FTmvMediaTranscodeJobManager>();
 		TranscodeJobRunner = MakeShared<FTmvMediaTranscodeJobRunner>();
 
+		ImageEncoderFactory = MakeShared<UE::TmvMedia::FTmvMediaImageEncoderFactory, ESPMode::ThreadSafe>();
+		RegisterEncoderFactory(ImageEncoderFactory);
+		Bgra8EncoderFactory = MakeShared<UE::TmvMedia::FTmvMediaBgra8EncoderFactory, ESPMode::ThreadSafe>();
+		RegisterEncoderFactory(Bgra8EncoderFactory);
+
 		// Backstop for the shared tile pool: pools are normally dropped as each
 		// clip's last owner unregisters (FTmvSharedTilePoolManager::ReleaseOwner),
 		// but free any that survive (e.g. a clip still open at exit) while the RHI
@@ -41,6 +48,11 @@ public:
 			EnginePreExitHandle.Reset();
 		}
 		FTmvSharedTilePoolManager::Get().ReleaseAll();
+
+		UnregisterEncoderFactory(ImageEncoderFactory);
+		UnregisterEncoderFactory(Bgra8EncoderFactory);
+		ImageEncoderFactory.Reset();
+		Bgra8EncoderFactory.Reset();
 
 		TranscodeJobRunner.Reset();
 		TranscodeJobManager.Reset();
@@ -250,6 +262,10 @@ private:
 
 	TSharedPtr<FTmvMediaTranscodeJobManager> TranscodeJobManager;
 	TSharedPtr<FTmvMediaTranscodeJobRunner> TranscodeJobRunner;
+
+	/** The registry holds factories weakly; the encoders this module provides are kept alive here. */
+	TSharedPtr<ITmvMediaEncoderFactory, ESPMode::ThreadSafe> ImageEncoderFactory;
+	TSharedPtr<ITmvMediaEncoderFactory, ESPMode::ThreadSafe> Bgra8EncoderFactory;
 
 	FDelegateHandle EnginePreExitHandle;
 };

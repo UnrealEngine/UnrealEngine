@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
  
 #include "BaseGizmos/GizmoElementArc.h"
 #include "BaseGizmos/GizmoRenderingUtil.h"
@@ -277,6 +278,28 @@ FInputRayHit UGizmoElementArc::LineTrace(const UGizmoViewContext* ViewContext, c
 	}
 	
 	return FInputRayHit();
+}
+
+TOptional<UGizmoElementBase::FClosestPointOutput> UGizmoElementArc::GetClosestPointToRay(const UGizmoViewContext* ViewContext, const FLineTraceTraversalState& LineTraceState, const FRay& Ray, uint32 InPartIdFilter)
+{
+	if (InPartIdFilter != MatchAnyPartIdentifier && PartIdentifier != InPartIdFilter)
+	{
+		return {};
+	}
+
+	FLineTraceTraversalState CurrentLineTraceState(LineTraceState);
+	if (!UpdateLineTraceState(ViewContext, Center, CurrentLineTraceState))
+	{
+		return {};
+	}
+
+	// LineTrace accepts hits anywhere in the annulus between the inner and outer radii, so that whole region is
+	// the hit locus here. Note this uses Radius rather than GetCurrentRadius(), matching LineTrace.
+	const FCircleHitRegion Region = MakeCircleHitRegion(ViewContext, CurrentLineTraceState, InnerRadius, Radius);
+
+	const FVector WorldPoint = GetClosestPointInCircleHitRegionToRay(Region, Ray);
+
+	return FClosestPointOutput(WorldPoint, Ray, PartIdentifier);
 }
 
 void UGizmoElementArc::SetInnerRadius(double InInnerRadius)

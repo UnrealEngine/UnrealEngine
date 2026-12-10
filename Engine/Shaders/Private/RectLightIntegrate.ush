@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "DeferredShadingCommon.ush"
 #include "MonteCarlo.ush"
@@ -74,7 +75,7 @@ FAreaLight CreateAreaLight( float Roughness, half3 N, half3 V, FRect Rect, FRect
 }
 
 // UE_DEPRECATED 5.7 - Deprecated by Substrate
-FDirectLighting IntegrateBxDF(FGBufferData GBuffer, half3 N, half3 V, FRect Rect, FShadowTerms Shadow, FRectTexture SourceTexture)
+FDirectLighting IntegrateBxDF(FGBufferData GBuffer, half3 N, float3 V, FRect Rect, FShadowTerms Shadow, FRectTexture SourceTexture)
 {
 	// Compute distance to light plane and cull if not larger than threshold to 
 	// avoid numerical issue in (nearly) coplanar configuration

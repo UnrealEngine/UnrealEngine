@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 import { IconButton, Stack, Text, Spinner, SpinnerSize, Link, FontIcon, DefaultButton, TooltipHost, Icon, ITag, TagPicker, IPickerItemProps, Label, List } from "@fluentui/react";
 import { useState, useEffect, useCallback, useRef, memo, useMemo } from "react";
@@ -65,9 +66,9 @@ const TestPhaseExpandPane: React.FC<{ phase: TestPhaseStatus, onEventsLoaded?: (
 
     useEffect(() => {
         // query phase data
-        if (!handler.queryLoading) {
+        if (!handler.queryLoading && !!phase.testSession) {
             setLoadingPhaseSession(true);
-            handler.queryPhaseSessions([phase], phase.testSession?.streamId ?? handler.stream!).then(() => {
+            handler.queryPhaseSessions([phase], phase.testSession.streamId).then(() => {
                 if (!comparisonContext.isEnable) {
                     // if no phase session associated with this phase in history, it should be a preflight.
                     // we are going to prefill the commitId in the comparison context with the preflight base commit id.

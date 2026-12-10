@@ -1,7 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "DisplayClusterLightCardEditorSettings.h"
 
+#include "DisplayClusterLightCardEditorLog.h"
 #include "LightCardTemplates/DisplayClusterLightCardTemplate.h"
 
 #include "DisplayClusterMeshProjectionRenderer.h"
@@ -23,6 +25,25 @@ UDisplayClusterLightCardEditorProjectSettings::UDisplayClusterLightCardEditorPro
 	bDisplayLightCardLabels = false;
 	LightCardLabelFlags = EDisplayClusterLabelFlags::DisplayInGame | EDisplayClusterLabelFlags::DisplayInEditor;
 }
+
+#if WITH_EDITOR
+void UDisplayClusterLightCardEditorProjectSettings::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
+{
+	Super::PostEditChangeProperty(PropertyChangedEvent);
+
+	// Persist config property edits made outside the Project Settings UI (e.g. Python's edit_property). Undo and the
+	// label toggles call PostEditChange without a property, and the label visibility and flags aren't config.
+	const FProperty* Property = PropertyChangedEvent.MemberProperty ? PropertyChangedEvent.MemberProperty : PropertyChangedEvent.Property;
+	if (Property != nullptr && Property->HasAnyPropertyFlags(CPF_Config) && HasAnyFlags(RF_ClassDefaultObject))
+	{
+		if (!TryUpdateDefaultConfigFile(FString(), false))
+		{
+			UE_LOG(DisplayClusterLightCardEditorLog, Display, TEXT("%s was not saved to %s; check the file out to save it"),
+				*Property->GetName(), *GetDefaultConfigFilename());
+		}
+	}
+}
+#endif
 
 const FName FDisplayClusterLightCardEditorRecentItem::Type_LightCard = "LightCard";
 const FName FDisplayClusterLightCardEditorRecentItem::Type_Flag = "Flag";
@@ -104,9 +125,22 @@ UDisplayClusterLightCardEditorSettings::UDisplayClusterLightCardEditorSettings()
 {
 	ProjectionMode = EDisplayClusterMeshProjectionType::Azimuthal;
 	RenderViewportType = ELevelViewportType::LVT_Perspective;
+	OrthographicViewRotation = FVector::UpVector.Rotation();
 	
 	bDisplayIcons = true;
     IconScale = 0.5f;
 }
+
+#if WITH_EDITOR
+void UDisplayClusterLightCardEditorSettings::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
+{
+	Super::PostEditChangeProperty(PropertyChangedEvent);
+
+	if (HasAnyFlags(RF_ClassDefaultObject))
+	{
+		SaveConfig();
+	}
+}
+#endif
 
 #undef LOCTEXT_NAMESPACE

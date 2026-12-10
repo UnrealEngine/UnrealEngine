@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -29,7 +30,7 @@ public:
 
 	virtual UControlRig* GetControlRig() const override { return ControlRig; }
 	
-	UE_DEPRECATED(5.8, "Use GetControlRigAssetReference instead")
+	UE_DEPRECATED_OVERRIDE(5.8, "Use GetControlRigAssetReference instead")
 	virtual TSubclassOf<UControlRig> GetControlRigClass() const override { return ControlRigAssetReference.GetBlueprintClass(); }
 	virtual FControlRigAssetStrongReference GetControlRigAssetReference() const override { return ControlRigAssetReference; }
 
@@ -40,7 +41,7 @@ public:
 	UE_API virtual void Update_AnyThread(const FAnimationUpdateContext& Context) override;
 	UE_API virtual void CacheBones_AnyThread(const FAnimationCacheBonesContext& Context) override;
 	UE_API virtual void Evaluate_AnyThread(FPoseContext & Output) override;
-	virtual int32 GetLODThreshold() const override { return LODThreshold; }
+	UE_API virtual int32 GetLODThreshold() const override;
 
 	//void SetIOMapping(bool bInput, const FName& SourceProperty, const FName& TargetCurve);
 	//FName GetIOMapping(bool bInput, const FName& SourceProperty) const;
@@ -48,7 +49,9 @@ public:
 	UE_API virtual void InitializeProperties(const UObject* InSourceInstance, UClass* InTargetClass) override;
 	UE_API virtual void InitializeProperties(const UObject* InSourceInstance, FControlRigAssetStrongReference InTargetReference);
 	UE_API virtual void PropagateInputProperties(const UObject* InSourceInstance) override;
+	UE_DEPRECATED(5.9, "Use SetControlRigAssetReference instead")
 	UE_API void SetControlRigClass(TSubclassOf<UControlRig> InControlRigClass);
+	UE_API void SetControlRigAssetReference(const FControlRigAssetStrongReference& InControlRigAssetReference);
 
 private:
 	UE_API void HandleOnInitialized_AnyThread(URigVMHost*, const FName&);
@@ -123,6 +126,7 @@ private:
 	 * For example if you have LODThreshold to be 2, it will run until LOD 2 (based on 0 index)
 	 * when the component LOD becomes 3, it will stop update/evaluate
 	 * currently transition would be issue and that has to be re-visited
+	 * The a.AnimNode.ControlRig.LODThreshold cvar can lower this further, e.g. from scalability settings
 	 */
 	UPROPERTY(EditAnywhere, Category = Performance, meta = (PinHiddenByDefault, DisplayName = "LOD Threshold"))
 	int32 LODThreshold;

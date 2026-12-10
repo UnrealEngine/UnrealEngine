@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 #include "MovieGraphNamedResolutionCustomization.h"
 
 #include "Graph/MovieGraphNamedResolution.h"
@@ -7,6 +8,7 @@
 
 #include "MovieRenderPipelineCoreModule.h"
 
+#include "Customizations/Graph/MovieGraphConnectedPinUtils.h"
 #include "DetailLayoutBuilder.h"
 #include "DetailWidgetRow.h"
 #include "IDetailChildrenBuilder.h"
@@ -50,6 +52,10 @@ void FMovieGraphNamedResolutionCustomization::CustomizeHeader(TSharedRef<IProper
 	// Repopulate options when the project settings change
 	BindToOnProjectSettingsModified();
 
+	// While the OutputResolution pin is connected, the value comes from the connection, so hide the resolution child rows.
+	ConnectedPinRowEnabledAttribute = UE::MovieRenderPipelineEditor::MakeConnectedPinEnabledAttribute(InStructPropertyHandle);
+	ConnectedPinRowVisibilityAttribute = UE::MovieRenderPipelineEditor::MakeConnectedPinVisibilityAttribute(InStructPropertyHandle);
+
 	HeaderRow
 	.NameContent()
 	[
@@ -59,6 +65,7 @@ void FMovieGraphNamedResolutionCustomization::CustomizeHeader(TSharedRef<IProper
 	.HAlign(HAlign_Fill)
 	[
 		SNew(SHorizontalBox)
+		.IsEnabled(ConnectedPinRowEnabledAttribute)
 
 		+ SHorizontalBox::Slot()
 		.Padding(0, 2, 8, 2)
@@ -448,6 +455,9 @@ void FMovieGraphNamedResolutionCustomization::AddCustomRowForResolutionAxis(EAxi
 		]
 	]
 	.OverrideResetToDefault(FResetToDefaultOverride::Hide()); // Prevent showing Reset to Default
+
+	// While the OutputResolution pin is connected, the value comes from the connection, so hide the X/Y resolution row.
+	CustomRow.Visibility(ConnectedPinRowVisibilityAttribute);
 
 	if (AspectRatioLockExtensionWidget.IsValid())
 	{

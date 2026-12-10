@@ -1,4 +1,5 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "OptimusDeformerDynamicInstanceManager.h"
 
@@ -58,9 +59,18 @@ void UOptimusDeformerDynamicInstanceManager::EnqueueWork(FEnqueueWorkDesc const&
 
 	GuidsPendingInit.Reset();
 	
-	// Enqueue work
+	{
+		FScopeLock ScopeLock(&EnqueueCriticalSection);
 
-
+		// A render state creation dispatch can run with no producer evaluation since the previous dispatch, for example when
+		// per-layer modifiers recreate render state several times in one frame. Keep the committed queue in that case
+		// rather than falling back to the default deformer. Any other dispatch commits the fresh queue, even when empty,
+		// so producers that stop running fall back to the default deformer.
+		if (!InDesc.bFromCreateRenderState || !ExecutionQueueMap.IsEmpty())
+		{
+			CommittedExecutionQueueMap = MoveTemp(ExecutionQueueMap);
+		}
+	}
 
 	TArray<UOptimusDeformerInstance*> SortedInstances;
 	SortedInstances.Reserve(GuidToInstanceMap.Num());
@@ -73,7 +83,7 @@ void UOptimusDeformerDynamicInstanceManager::EnqueueWork(FEnqueueWorkDesc const&
 
 	for (EOptimusDeformerExecutionPhase Phase : Phases)
 	{
-		if (TMap<int32, TArray<FGuid>>* ExecutionGroupQueueMapPtr = ExecutionQueueMap.Find(Phase))
+		if (TMap<int32, TArray<FGuid>>* ExecutionGroupQueueMapPtr = CommittedExecutionQueueMap.Find(Phase))
 		{
 			TArray<int32> SortedExecutionGroups;
 			ExecutionGroupQueueMapPtr->GenerateKeyArray(SortedExecutionGroups);
@@ -134,9 +144,7 @@ void UOptimusDeformerDynamicInstanceManager::EnqueueWork(FEnqueueWorkDesc const&
 		
 		Instance->EnqueueWork(InDesc);
 	}
-	
 
-	ExecutionQueueMap.Reset();
 #if WITH_EDITORONLY_DATA
 	// Avoid unbounded accumulation of readback requests
 	GeometryReadbackRequests.Reset();
@@ -183,6 +191,10 @@ void UOptimusDeformerDynamicInstanceManager::OnObjectBeginDestroy(IMeshDeformerP
 
 			GuidToInstanceMap.Remove(Guid);
 		}
+
+		// The committed queue may reference the removed instances, drop it rather than reuse a partial deformer stack
+		FScopeLock ScopeLock(&EnqueueCriticalSection);
+		CommittedExecutionQueueMap.Reset();
 	}
 	
 	ProducerToGuidsMap.Remove(Cast<UObject>(InObject));
@@ -268,4 +280,3 @@ void UOptimusDeformerDynamicInstanceManager::EnqueueProducerDeformer(FGuid InIns
 	}
 	InstanceQueueRef.Add(InInstanceGuid);
 }
-

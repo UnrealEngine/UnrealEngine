@@ -1,15 +1,25 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "RewindDebugger/UAFTrace.h"
 
 #include "ObjectTrace.h"
+#include "Async/SharedLock.h"
+#include "Async/SharedMutex.h"
+#include "Async/UniqueLock.h"
 #include "Chaos/ParticleDirtyFlags.h"
+#include "AnimNextRigVMAsset.h"
 #include "UAFAssetInstance.h"
 #include "Misc/HashBuilder.h"
 #include "Module/AnimNextModuleInstance.h"
+#include "Param/ParamType.h"
 #include "Serialization/MemoryWriter.h"
 #include "ObjectAsTraceIdProxyArchive.h"
 #include "Serialization/ObjectWriter.h"
+#include "Variables/AnimNextVariableReference.h"
+#include "Variables/UAFInputVariableContext.h"
+#include "Variables/UAFNativeInputVariables.h"
+#include "Variables/UAFInstanceVariableContainer.h"
 #include "Variables/VariableOverrides.h"
 #include "Variables/StructDataCache.h"
 
@@ -49,10 +59,10 @@ UE_TRACE_CHANNEL_DEFINE(UAFChannel);
 namespace UE::UAF
 {
 
-FRWLock GTracedInstancesRWLock;
+UE::FSharedMutex GTracedInstancesLock;
 TSet<uint64> GTracedInstances;
 
-FRWLock GTracedPropertiesRWLock;
+UE::FSharedMutex GTracedPropertiesLock;
 TMap<uint32, const UPropertyBag*> GTracedPropertyDescs;
 
 const FGuid FUAFTrace::CustomVersionGUID = FGuid(0x83E9BE13, 0xB1C845DC, 0x86C4D3E5, 0xE66CBE91);
@@ -74,8 +84,16 @@ FCustomVersionRegistration GPropertyBagCustomVersion(FUAFTrace::CustomVersionGUI
 
 void FUAFTrace::Reset()
 {
-	GTracedInstances.Empty();
-	GTracedPropertyDescs.Empty();
+	// Locked separately; the two containers are independent and are never held at the same time.
+	{
+		UE::TUniqueLock InstancesLock(GTracedInstancesLock);
+		GTracedInstances.Empty();
+	}
+
+	{
+		UE::TUniqueLock PropertiesLock(GTracedPropertiesLock);
+		GTracedPropertyDescs.Empty();
+	}
 }
 
 void FUAFTrace::OutputUAFInstance(const FUAFAssetInstance* AnimNextInstance, const UObject* OuterObject)
@@ -96,15 +114,20 @@ void FUAFTrace::OutputUAFInstance(const FUAFAssetInstance* AnimNextInstance, con
 	bool bTrace = false;
 
 	{
-		FRWScopeLock RWScopeLock(GTracedInstancesRWLock, SLT_ReadOnly);
-		
-		if (!GTracedInstances.Contains(InstanceId))
-		{
-			RWScopeLock.ReleaseReadOnlyLockAndAcquireWriteLock_USE_WITH_CAUTION();
+		UE::TSharedLock SharedLock(GTracedInstancesLock);
+		bTrace = !GTracedInstances.Contains(InstanceId);
+	}
 
-			// Note that we might double add here due to 2x people writing at the same time, but it doesn't matter
+	if (bTrace)
+	{
+		// A shared lock cannot be upgraded, so re-test under the exclusive lock. This also ensures
+		// exactly one thread traces a given instance when several race to trace it at the same time.
+		UE::TUniqueLock UniqueLock(GTracedInstancesLock);
+
+		bTrace = !GTracedInstances.Contains(InstanceId);
+		if (bTrace)
+		{
 			GTracedInstances.Add(InstanceId);
-			bTrace = true;
 		}
 	}
 
@@ -178,6 +201,12 @@ void FUAFTrace::OutputUAFVariables(const FUAFAssetInstance* Instance, const UObj
 		}
 	}
 
+	// Input-scope variables live in the root input variable context, not the containers above.
+	if (OutputUAFInputVariables(Instance, InstanceId, OuterObject))
+	{
+		bVariablesOutput = true;
+	}
+
 	if (!bVariablesOutput)
 	{
 		// trace an empty InstanceVariables message, as it's used for lifetime tracking currently
@@ -202,77 +231,26 @@ bool FUAFTrace::OutputUAFVariableSet(const TSharedRef<FUAFInstanceVariableContai
 				break;
 			}
 
-			TConstArrayView<FPropertyBagPropertyDesc> PropertyDescs = InstancedPropertyBag.GetPropertyBagStruct()->GetPropertyDescs();
-			uint32 PropertyDescHash = GetPropertyDescHash(PropertyDescs);
+			// Apply overrides into the copy before serializing.
+			if (!InVariableSet->ResolvedOverrides.IsEmpty())
 			{
-				FRWScopeLock RWScopeLock(GTracedPropertiesRWLock, SLT_ReadOnly);
-				TArray<uint8> ArchiveData;
-				ArchiveData.Reserve(1024 * 10);
-				
-				if (!GTracedPropertyDescs.Contains(PropertyDescHash))
+				TConstArrayView<FPropertyBagPropertyDesc> PropertyDescs = InstancedPropertyBag.GetPropertyBagStruct()->GetPropertyDescs();
+				const int32 VariablesNum = PropertyDescs.Num();
+				for (int32 VariableIndex = 0; VariableIndex < VariablesNum; ++VariableIndex)
 				{
-					// Upgrade to write lock
-					RWScopeLock.ReleaseReadOnlyLockAndAcquireWriteLock_USE_WITH_CAUTION();
-
-					// Check in case someone just serialized before we aquired the write lock
-					if (!GTracedPropertyDescs.Contains(PropertyDescHash))
+					if (InVariableSet->ResolvedOverrides[VariableIndex] != nullptr)
 					{
-						GTracedPropertyDescs.Add(PropertyDescHash, InstancedPropertyBag.GetPropertyBagStruct());
-						
-						// Serialize prop descs
-						TArray<FPropertyBagPropertyDesc, TInlineAllocator<64>> PropertyDescriptions;
-						PropertyDescriptions.Reserve(PropertyDescs.Num());
-						PropertyDescriptions = PropertyDescs;	// need to copy since we can't serialize an array view
+						const FPropertyBagPropertyDesc& Desc = PropertyDescs[VariableIndex];
+						uint8* Target = Desc.CachedProperty->ContainerPtrToValuePtr<uint8>(InstancedPropertyBag.GetMutableValue().GetMemory());
+						uint8* Source = InVariableSet->ResolvedOverrides[VariableIndex];
 
-						FMemoryWriter WriterArchive(ArchiveData);
-						FObjectAsTraceIdProxyArchive Archive(WriterArchive);
-						Archive.UsingCustomVersion(CustomVersionGUID);
-						Archive.UsingCustomVersion(FPropertyBagCustomVersion::GUID);
-						Archive << PropertyDescriptions;
-
-						FString NameStr = InVariableSet->GetFName().ToString();
-
-						UE_TRACE_LOG(UAF, InstanceVariableDescriptions, UAFChannel)
-							<< InstanceVariableDescriptions.VariableDescriptionHash(PropertyDescHash)
-							<< InstanceVariableDescriptions.VariableDescriptionData(ArchiveData.GetData(), ArchiveData.Num())
-							<< InstanceVariableDescriptions.Name(TCHAR_TO_ANSI(*NameStr));
+						Desc.CachedProperty->CopyCompleteValue(Target, Source);
 					}
 				}
-
-				ArchiveData.SetNum(0, EAllowShrinking::No);
-				FMemoryWriter WriterArchive(ArchiveData);
-				FObjectAsTraceIdProxyArchive Archive(WriterArchive);
-				UPropertyBag* PropertyBag = const_cast<UPropertyBag*>(InstancedPropertyBag.GetPropertyBagStruct());
-				if (PropertyBag != nullptr)
-				{
-					// Apply overrides
-					if (!InVariableSet->ResolvedOverrides.IsEmpty())
-					{
-						const int32 VariablesNum = PropertyDescs.Num();
-						for (int32 VariableIndex = 0; VariableIndex < VariablesNum; ++VariableIndex)
-						{
-							if (InVariableSet->ResolvedOverrides[VariableIndex] != nullptr)
-							{
-								const FPropertyBagPropertyDesc& Desc = PropertyDescs[VariableIndex];
-								uint8* Target = Desc.CachedProperty->ContainerPtrToValuePtr<uint8>(InstancedPropertyBag.GetMutableValue().GetMemory());
-								uint8* Source = InVariableSet->ResolvedOverrides[VariableIndex];
-								
-								Desc.CachedProperty->CopyCompleteValue(Target, Source);
-							}
-						}
-					}
-				
-					PropertyBag->SerializeItem(Archive, InstancedPropertyBag.GetMutableValue().GetMemory(), nullptr);
-				}
-
-				bOutputAnything = true;
-				UE_TRACE_LOG(UAF, InstanceVariables, UAFChannel)
-						<< InstanceVariables.Cycle(FPlatformTime::Cycles64())
-						<< InstanceVariables.RecordingTime(FObjectTrace::GetWorldElapsedTime(OuterObject->GetWorld()))
-						<< InstanceVariables.InstanceId(InstanceId)
-						<< InstanceVariables.VariableDescriptionHash(PropertyDescHash)
-						<< InstanceVariables.VariableData(ArchiveData.GetData(), ArchiveData.Num());
 			}
+
+			const FString NameStr = InVariableSet->GetFName().ToString();
+			bOutputAnything = OutputVariablePropertyBag(InstancedPropertyBag, *NameStr, InstanceId, OuterObject);
 			break;
 		}
 		case FUAFInstanceVariableContainer::FVariablesContainerType::IndexOfType<FInstancedStruct>():
@@ -317,6 +295,133 @@ bool FUAFTrace::OutputUAFVariableSet(const TSharedRef<FUAFInstanceVariableContai
 	default:
 		checkNoEntry();
 		break;
+	}
+
+	return bOutputAnything;
+}
+
+bool FUAFTrace::OutputVariablePropertyBag(FInstancedPropertyBag& InBag, const TCHAR* InName, uint64 InstanceId, const UObject* OuterObject)
+{
+	if (InBag.GetNumPropertiesInBag() == 0)
+	{
+		return false;
+	}
+
+	TConstArrayView<FPropertyBagPropertyDesc> PropertyDescs = InBag.GetPropertyBagStruct()->GetPropertyDescs();
+	const uint32 PropertyDescHash = GetPropertyDescHash(PropertyDescs);
+
+	TArray<uint8> ArchiveData;
+	ArchiveData.Reserve(1024 * 10);
+
+	bool bNeedsPropertyDescs;
+	{
+		UE::TSharedLock SharedLock(GTracedPropertiesLock);
+		bNeedsPropertyDescs = !GTracedPropertyDescs.Contains(PropertyDescHash);
+	}
+
+	if (bNeedsPropertyDescs)
+	{
+		// A shared lock cannot be upgraded, so take the exclusive lock and check again in case
+		// someone just serialized before we acquired it
+		UE::TUniqueLock UniqueLock(GTracedPropertiesLock);
+
+		if (!GTracedPropertyDescs.Contains(PropertyDescHash))
+		{
+			GTracedPropertyDescs.Add(PropertyDescHash, InBag.GetPropertyBagStruct());
+
+			// Serialize prop descs
+			TArray<FPropertyBagPropertyDesc, TInlineAllocator<64>> PropertyDescriptions;
+			PropertyDescriptions.Reserve(PropertyDescs.Num());
+			PropertyDescriptions = PropertyDescs;	// need to copy since we can't serialize an array view
+
+			FMemoryWriter WriterArchive(ArchiveData);
+			FObjectAsTraceIdProxyArchive Archive(WriterArchive);
+			Archive.UsingCustomVersion(CustomVersionGUID);
+			Archive.UsingCustomVersion(FPropertyBagCustomVersion::GUID);
+			Archive << PropertyDescriptions;
+
+			UE_TRACE_LOG(UAF, InstanceVariableDescriptions, UAFChannel)
+				<< InstanceVariableDescriptions.VariableDescriptionHash(PropertyDescHash)
+				<< InstanceVariableDescriptions.VariableDescriptionData(ArchiveData.GetData(), ArchiveData.Num())
+				<< InstanceVariableDescriptions.Name(TCHAR_TO_ANSI(InName));
+		}
+	}
+
+	ArchiveData.SetNum(0, EAllowShrinking::No);
+	FMemoryWriter WriterArchive(ArchiveData);
+	FObjectAsTraceIdProxyArchive Archive(WriterArchive);
+	if (UPropertyBag* PropertyBag = const_cast<UPropertyBag*>(InBag.GetPropertyBagStruct()))
+	{
+		PropertyBag->SerializeItem(Archive, InBag.GetMutableValue().GetMemory(), nullptr);
+	}
+
+	UE_TRACE_LOG(UAF, InstanceVariables, UAFChannel)
+			<< InstanceVariables.Cycle(FPlatformTime::Cycles64())
+			<< InstanceVariables.RecordingTime(FObjectTrace::GetWorldElapsedTime(OuterObject->GetWorld()))
+			<< InstanceVariables.InstanceId(InstanceId)
+			<< InstanceVariables.VariableDescriptionHash(PropertyDescHash)
+			<< InstanceVariables.VariableData(ArchiveData.GetData(), ArchiveData.Num());
+
+	return true;
+}
+
+bool FUAFTrace::OutputUAFInputVariables(const FUAFAssetInstance* Instance, uint64 InstanceId, const UObject* OuterObject)
+{
+	const UUAFRigVMAsset* Asset = Instance->GetAsset<UUAFRigVMAsset>();
+	if (Asset == nullptr)
+	{
+		return false;
+	}
+
+	// Input variables can come from this asset, a referenced asset or a referenced native Input struct.
+	// Trace the Input bag of each distinct provider as its own set.
+	TSet<const UObject*> Providers;
+	Providers.Add(Asset);
+	Asset->VisitReferencedVariableSources([&Providers](const UObject* InReferencedVariableSource)
+	{
+		if (Cast<UUAFRigVMAsset>(InReferencedVariableSource) || IsNativeInputVariablesStruct(Cast<UScriptStruct>(InReferencedVariableSource)))
+		{
+			Providers.Add(InReferencedVariableSource);
+		}
+		return true;
+	});
+
+	bool bOutputAnything = false;
+	for (const UObject* Provider : Providers)
+	{
+		const FInstancedPropertyBag* InputDefaultsPtr = FUAFInputVariableContext::GetProviderInputDefaults(Provider);
+		if (InputDefaultsPtr == nullptr)
+		{
+			continue;
+		}
+		const FInstancedPropertyBag& InputDefaults = *InputDefaultsPtr;
+		const UPropertyBag* InputBag = InputDefaults.GetPropertyBagStruct();
+		if (InputBag == nullptr || InputBag->GetPropertyDescs().Num() == 0)
+		{
+			continue;
+		}
+
+		// Start from the compiled Input defaults, then overwrite each slot with the live
+		// value. A failed read leaves the compiled default in place.
+		FInstancedPropertyBag LiveBag = InputDefaults;
+		uint8* BasePtr = LiveBag.GetMutableValue().GetMemory();
+		for (const FPropertyBagPropertyDesc& Desc : LiveBag.GetPropertyBagStruct()->GetPropertyDescs())
+		{
+			if (Desc.CachedProperty == nullptr)
+			{
+				continue;
+			}
+			const FAnimNextVariableReference Reference = FAnimNextVariableReference::FromName(Desc.Name, Provider);
+			const FAnimNextParamType Type = FAnimNextParamType::FromPropertyBagPropertyDesc(Desc);
+			uint8* SlotPtr = Desc.CachedProperty->ContainerPtrToValuePtr<uint8>(BasePtr);
+			Instance->GetVariable(Reference, Type, TArrayView<uint8>(SlotPtr, Desc.CachedProperty->GetElementSize()));
+		}
+
+		const FString SetName = Provider->GetFName().ToString() + TEXT(" (Input)");
+		if (OutputVariablePropertyBag(LiveBag, *SetName, InstanceId, OuterObject))
+		{
+			bOutputAnything = true;
+		}
 	}
 
 	return bOutputAnything;

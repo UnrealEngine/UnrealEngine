@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -112,15 +113,15 @@ inline TSchemaRange<const FStructSchema>	GetStructSchemas(const FSchemaBatch& Ba
 
 const FSchemaBatch& GetReadSchemas(FSchemaBatchId Batch);
 
-inline const FStructSchema& ResolveStructSchema(const FSchemaBatch& Batch, FSchemaId Id)
+inline const FStructSchema& ResolveStructSchema(const FSchemaBatch& Batch, FStructSchemaId Id)
 {
-	check(Id.Idx < Batch.NumSchemas);
+	check(Id.Idx < Batch.NumStructSchemas);
 	return *reinterpret_cast<const FStructSchema*>(reinterpret_cast<const uint8*>(&Batch) + Batch.SchemaOffsets[Id.Idx]);
 }
 
-inline const FEnumSchema& ResolveEnumSchema(const FSchemaBatch& Batch, FSchemaId Id)
+inline const FEnumSchema& ResolveEnumSchema(const FSchemaBatch& Batch, FEnumSchemaId Id)
 {
-	check(Id.Idx < Batch.NumSchemas);
+	check(Id.Idx >= Batch.NumStructSchemas && Id.Idx < Batch.NumSchemas);
 	return *reinterpret_cast<const FEnumSchema*>(reinterpret_cast<const uint8*>(&Batch) + Batch.SchemaOffsets[Id.Idx]);
 }
 

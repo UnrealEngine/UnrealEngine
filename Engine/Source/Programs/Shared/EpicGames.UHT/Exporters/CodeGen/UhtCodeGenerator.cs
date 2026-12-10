@@ -1,113 +1,20 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Text;
 using System.Threading.Tasks;
 using EpicGames.Core;
 using EpicGames.UHT.Tables;
 using EpicGames.UHT.Types;
 using EpicGames.UHT.Utils;
+using Microsoft.Extensions.Logging;
 
 namespace EpicGames.UHT.Exporters.CodeGen
 {
-	/// <summary>
-	/// Type of singleton to retrieve a name or declaration for
-	/// </summary>
-	public enum UhtSingletonType
-	{
-		/// <summary>
-		/// Function that returns a fully constructed object - the distinction between this and Unregistered is only important for classes.
-		/// </summary>
-		Registered = 0,
-
-		/// <summary>
-		/// Function that returns a partially constructed object
-		/// </summary>
-		Unregistered = 1,
-
-		/// <summary>
-		/// Constinit variable (C++20 feature)
-		/// </summary>
-		ConstInit = 2,
-
-		/// <summary>
-		/// Struct containing initialization data for the object 
-		/// </summary>
-		Statics = 3,
-	}
-
-	/// <summary>
-	/// Mirror of UhtSingletonType as flags for storing sets of singleton types
-	/// </summary>
-	[Flags]
-	public enum UhtSingletonTypeFlag
-	{
-		/// <summary>
-		/// Flag matching nothing
-		/// </summary>
-		None = 0,
-		/// <summary>
-		/// Flag for UhtSingletonType.Registered
-		/// </summary>
-		Registered = 1 << UhtSingletonType.Registered,
-		/// <summary>
-		/// Flag for UhtSingletonType.Unregistered
-		/// </summary>
-		Unregistered = 1 << UhtSingletonType.Unregistered,
-		/// <summary>
-		/// Flag for UhtSingletonType.ConstInit
-		/// </summary>
-		ConstInit = 1 << UhtSingletonType.ConstInit,
-		/// <summary>
-		/// Flag for UhtSingletonType.Statics
-		/// </summary>
-		Statics = 1 << UhtSingletonType.Statics,
-	}
-
-	/// <summary>
-	/// Interface to provide singleton names during code generation. 
-	/// </summary>
-	public interface IUhtSingletonNameProvider
-	{
-		/// <summary>
-		/// Return the singleton name for the given object
-		/// </summary>
-		/// <param name="obj">Object in question - may be a struct, function, class etc or a package</param>
-		/// <param name="type">Type of declaration to get</param>
-		/// <returns>Singleton function name</returns>
-		public string GetSingletonName(UhtObject? obj, UhtSingletonType type);
-	}
-
-	/// <summary>
-	/// Interface to link objects together in generated code by initialization expressions such as
-	/// address-of or initializing encoded pointers for runtime linking
-	/// </summary>
-	public interface IUhtObjectLinker : IUhtSingletonNameProvider
-	{
-		/// <summary>
-		/// Used by code generation to determine how a reference should be linked, i.e. by direct pointer or by encoded pointe requiring runtime fixup.
-		/// </summary>
-		/// <param name="obj"></param>
-		/// <returns>True if the object should be linked as a cross-module reference</returns>
-		public bool IsCrossModuleRef(UhtObject obj);
-
-		/// <summary>
-		/// 
-		/// </summary>
-		/// <param name="obj"></param>
-		/// <returns></returns>
-		public int GetModuleIndex(UhtModule obj);
-
-		/// <summary>
-		/// 
-		/// </summary>
-		/// <param name="obj"></param>
-		/// <returns></returns>
-		public int GetObjectIndex(UhtObject obj);
-	}
-
 	[UnrealHeaderTool]
 	sealed class UhtCodeGenerator : IUhtSingletonNameProvider
 	{
@@ -124,7 +31,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 		{
 			public string StrippedName { get; set; }
 		}
-		public PackageInfo[] PackageInfos { get; set; }
+		public PackageInfo[] PackageInfos { get; internal set; }
 
 		public struct HeaderInfo
 		{
@@ -132,17 +39,9 @@ namespace EpicGames.UHT.Exporters.CodeGen
 			public string IncludePath { get; set; }
 			public string FileId { get; set; }
 			public IoHash BodyHash { get; set; }
-			public bool NeedsPushModelHeaders { get; set; }
-			public bool NeedsFastArrayHeaders { get; set; }
-			public bool NeedsVerseValue { get; set; }
-			public bool NeedsVerseString { get; set; }
-			public bool NeedsVerseCodeGen { get; set; }
-			public bool NeedsVerseField { get; set; }
-			public bool NeedsVersePointer { get; set; }
-			public bool NeedsVerseTask { get; set; }
-			public bool NeedsVerseCoroutine { get; set; }
+			public UhtHeaders Headers { get; set; }
 		}
-		public HeaderInfo[] HeaderInfos { get; set; }
+		public HeaderInfo[] HeaderInfos { get; internal set; }
 
 		public struct ObjectInfo
 		{
@@ -160,22 +59,121 @@ namespace EpicGames.UHT.Exporters.CodeGen
 			// Name of statics struct in generated cpp containing construction parameters
 			// e.g. Z_Construct_UClass_UObject_Statics
 			public string StaticsName { get; set; }
-			public UhtClass? NativeInterface { get; set; }
 			public UhtProperty? FastArrayProperty { get; set; }
 			public IoHash Hash { get; set; }
 		}
-		public ObjectInfo[] ObjectInfos { get; set; }
+		public ObjectInfo[] ObjectInfos { get; internal set; }
+
+		public struct ModuleInfo
+		{
+			public IReadOnlyDictionary<UhtModule, int> ReferencedModules { get; set; }
+			public IReadOnlyDictionary<UhtObject, int> LinkableObjects { get; set; }
+		}
+		public ModuleInfo[] ModuleInfos { get; internal set; }
 
 		public readonly IUhtExportFactory Factory;
 		public UhtSession Session => Factory.Session;
+
+		/// <summary>
+		/// UCLASS, USTRUCT and UENUM source names that get no compiled-in registration: the target's list
+		/// (UHTTargetSettings.TypeDenyListFile) less the types registered reflection data reaches (UhtTypeDenyListResolver), or null
+		/// </summary>
+		public IReadOnlySet<string>? TypeDenyList { get; }
+
+		/// <summary>
+		/// Function names that keep their reflection data besides events, RPCs, exec, delegate and Verse functions
+		/// (UHTTargetSettings.FunctionKeepListFile), or null when every function keeps it
+		/// </summary>
+		public IReadOnlySet<string>? FunctionKeepList { get; }
+
 		public UhtScriptStruct? FastArraySerializer { get; set; } = null;
 
 		private UhtCodeGenerator(IUhtExportFactory factory)
 		{
 			Factory = factory;
 			HeaderInfos = new HeaderInfo[Factory.Session.HeaderFileTypeCount];
+			for (int index = 0; index < Factory.Session.HeaderFileTypeCount; index++)
+			{
+				HeaderInfos[index].Headers = new();
+			}
 			ObjectInfos = new ObjectInfo[Factory.Session.ObjectTypeCount];
 			PackageInfos = new PackageInfo[Factory.Session.PackageTypeCount];
+			ModuleInfos = new ModuleInfo[Factory.Session.Manifest!.Modules.Count];
+			FunctionKeepList = ReadNameList(Factory, Factory.Session.TargetSettings?.FunctionKeepListFile);
+			TypeDenyList = ResolveTypeDenyList(ReadNameList(Factory, Factory.Session.TargetSettings?.TypeDenyListFile));
+		}
+
+		/// <summary>
+		/// Whether a class function keeps its reflection data (its UFunction, parameter properties and native function table
+		/// entry). With the target's keep list (UHTTargetSettings.FunctionKeepListFile), a native function that is not an event,
+		/// RPC, exec, delegate or Verse function and is not in the list has none, because nothing can call it through reflection
+		/// in that target.
+		/// </summary>
+		/// <param name="function">The class function</param>
+		/// <returns>True when the function keeps its reflection data</returns>
+		public bool KeepsReflectionData(UhtFunction function)
+		{
+			if (FunctionKeepList == null || !function.FunctionFlags.HasAnyFlags(EFunctionFlags.Native))
+			{
+				return true;
+			}
+			if (function.FunctionFlags.HasAnyFlags(EFunctionFlags.Event | EFunctionFlags.BlueprintEvent | EFunctionFlags.Net | EFunctionFlags.NetResponse | EFunctionFlags.Exec | EFunctionFlags.Delegate) || function.IsVerseField)
+			{
+				return true;
+			}
+			return FunctionKeepList.Contains(function.EngineName);
+		}
+
+		/// <summary>
+		/// The target's deny list less every listed type that registered code still reaches (UhtTypeDenyListResolver, which states
+		/// the rules). Each kept type is logged with the field that keeps it, so the list can be corrected.
+		/// </summary>
+		/// <param name="denyList">The names read from the target's list, or null when it names none</param>
+		/// <returns>The names that get no registration, or null when the target names no list</returns>
+		private HashSet<string>? ResolveTypeDenyList(HashSet<string>? denyList)
+		{
+			if (denyList == null || denyList.Count == 0)
+			{
+				return denyList;
+			}
+			UhtTypeDenyListResolution resolution = UhtTypeDenyListResolver.Resolve(Session, denyList, KeepsReflectionData);
+			if (resolution.Kept.Count > 0)
+			{
+				foreach ((string type, string field) in resolution.Kept)
+				{
+					Session.Logger.LogInformation("UHT type deny list: {Type} stays registered because {Field} references it", type, field);
+				}
+				Session.Logger.LogInformation("UHT type deny list: {Kept} of {Denied} listed types stay registered (referenced by registered types)", resolution.Kept.Count, denyList.Count);
+			}
+			return new HashSet<string>(resolution.Denied, StringComparer.Ordinal);
+		}
+
+		/// <summary>
+		/// Reads one of the target's name lists (one name per line, '#' starts a comment) and records it as an external
+		/// dependency, so that UnrealBuildTool runs UHT again when it changes. Null when the target names no file.
+		/// </summary>
+		private static HashSet<string>? ReadNameList(IUhtExportFactory factory, string? filePath)
+		{
+			if (String.IsNullOrEmpty(filePath))
+			{
+				return null;
+			}
+			if (!File.Exists(filePath))
+			{
+				throw new UhtException($"The target's name list '{filePath}' does not exist");
+			}
+			factory.AddExternalDependency(filePath);
+			HashSet<string> names = new(StringComparer.Ordinal);
+			foreach (string line in File.ReadAllLines(filePath))
+			{
+				int comment = line.IndexOf('#', StringComparison.Ordinal);
+				string name = (comment >= 0 ? line[..comment] : line).Trim();
+				if (name.Length > 0)
+				{
+					names.Add(name);
+				}
+			}
+			return names;
 		}
 
 		private void Generate()
@@ -329,6 +327,21 @@ namespace EpicGames.UHT.Exporters.CodeGen
 		{
 			StringBuilder builder = new();
 
+			ref ModuleInfo moduleInfo = ref ModuleInfos[module.ModuleIndex];
+			moduleInfo.ReferencedModules = module.Headers.SelectMany(h => h.References.Modules)
+				.Distinct()
+				.OrderBy(m => m.ShortName)
+				.Select((module, index) => (module, index))
+				.ToDictionary();
+
+			// Top-level objects, excluding those with alternate objects (native interface objects)
+			moduleInfo.LinkableObjects = module.Packages.SelectMany(p => p.Children.OfType<UhtObject>().Where(o => o.EngineType != UhtEngineType.NativeInterface && o is not UhtPartial))
+				// Objects whose outer is not a package but which need to be registered
+				.Concat(module.Headers.SelectMany(h => h.References.Singletons).Where(o => o.Package != o.Outer))
+				.OrderBy(o => (o.LinkOrder, o.SourceName, o.Outer!.SourceName))
+				.Select((obj, index) => (obj, index))
+				.ToDictionary();
+
 			foreach (UhtPackage package in module.Packages)
 			{
 				InitPackageInfo(builder, package);
@@ -404,6 +417,11 @@ namespace EpicGames.UHT.Exporters.CodeGen
 			}
 			headerInfo.FileId = new string(outFilePath);
 
+			foreach (UhtType exportedType in headerFile.References.ExportTypes)
+			{
+				exportedType.CollectHeaders(headerInfo.Headers, UhtPropertyHeaderMode.None);
+			}
+
 			foreach (UhtType headerFileChild in headerFile.Children)
 			{
 				if (headerFileChild is UhtObject obj)
@@ -428,25 +446,8 @@ namespace EpicGames.UHT.Exporters.CodeGen
 			builder.Append("Z_Construct_U").Append(obj.EngineClassName).AppendOuterNames(obj);
 
 			string api = obj.Module.Api;
-			if (obj is UhtClass classObj)
+			if (obj is UhtScriptStruct scriptStructObj)
 			{
-				if (classObj.ClassExportFlags.HasExactFlags(UhtClassExportFlags.HasReplciatedProperties, UhtClassExportFlags.SelfHasReplicatedProperties))
-				{
-					headerInfo.NeedsPushModelHeaders = true;
-				}
-				InitVerseInfo(ref headerInfo, classObj);
-				if (classObj.ClassType == UhtClassType.NativeInterface)
-				{
-					if (classObj.AlternateObject != null)
-					{
-						ObjectInfos[classObj.AlternateObject.ObjectTypeIndex].NativeInterface = classObj;
-					}
-				}
-			}
-			else if (obj is UhtScriptStruct scriptStructObj)
-			{
-				InitVerseInfo(ref headerInfo, scriptStructObj);
-
 				// Check to see if we are a FastArraySerializer and should try to deduce the FastArraySerializerItemType
 				// To fulfill that requirement the struct should be derived from FFastArraySerializer and have a single replicated TArrayProperty
 				if (scriptStructObj.IsChildOf(FastArraySerializer))
@@ -475,15 +476,8 @@ namespace EpicGames.UHT.Exporters.CodeGen
 					}
 					if (objectInfo.FastArrayProperty != null)
 					{
-						headerInfo.NeedsFastArrayHeaders = true;
+						headerInfo.Headers.FastArray = true;
 					}
-				}
-			}
-			else if (obj is UhtEnum enumObj)
-			{
-				if (enumObj.IsVerseField)
-				{
-					headerInfo.NeedsVerseCodeGen = true;
 				}
 			}
 
@@ -510,49 +504,6 @@ namespace EpicGames.UHT.Exporters.CodeGen
 				}
 			}
 		}
-
-		/// <summary>
-		/// Given a structure (class or script struct), initialize the header info based on the existence of verse elements
-		/// </summary>
-		/// <param name="headerInfo">Header information to be initialized</param>
-		/// <param name="structObj">Structure in question</param>
-		static void InitVerseInfo(ref HeaderInfo headerInfo, UhtStruct structObj)
-		{
-			if (structObj.IsVerseField)
-			{
-				headerInfo.NeedsVerseCodeGen = true;
-			}
-			foreach (UhtType childType in structObj.Children)
-			{
-				if (childType is UhtProperty childProperty)
-				{
-					if (childProperty.PropertyExportFlags.HasAnyFlags(UhtPropertyExportFlags.TVal))
-					{
-						headerInfo.NeedsVerseField = true;
-					}
-					if (childProperty.PropertyExportFlags.HasAnyFlags(UhtPropertyExportFlags.TPtr))
-					{
-						headerInfo.NeedsVersePointer = true;
-					}
-					if (childProperty.PropertyExportFlags.HasAnyFlags(UhtPropertyExportFlags.TVerseTask))
-					{
-						headerInfo.NeedsVerseTask = true;
-					}
-					if (childProperty.PropertyExportFlags.HasAnyFlags(UhtPropertyExportFlags.TVerseCall))
-					{
-						headerInfo.NeedsVerseCoroutine = true;
-					}
-					if (!headerInfo.NeedsVerseValue && childProperty is UhtVerseValueProperty)
-					{
-						headerInfo.NeedsVerseValue = true;
-					}
-					if (!headerInfo.NeedsVerseString && childProperty is UhtVerseStringProperty)
-					{
-						headerInfo.NeedsVerseString = true;
-					}
-				}
-			}
-		}
 		#endregion
 
 		#region Utility functions
@@ -575,16 +526,5 @@ namespace EpicGames.UHT.Exporters.CodeGen
 			return sortedHeaders;
 		}
 		#endregion
-	}
-
-	static class UhtCodeGeneratorExtensions
-	{
-		/// <summary>
-		/// Convenience function so allow use of ?. operator on objects to determine if they are cross-module references according to the given linker.
-		/// </summary>
-		/// <param name="obj"></param>
-		/// <param name="linker"></param>
-		/// <returns></returns>
-		public static bool IsCrossModuleRef(this UhtObject obj, IUhtObjectLinker linker) => linker.IsCrossModuleRef(obj);
 	}
 }

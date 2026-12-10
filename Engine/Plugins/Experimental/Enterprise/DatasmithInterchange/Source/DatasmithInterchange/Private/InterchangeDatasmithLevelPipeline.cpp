@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "InterchangeDatasmithLevelPipeline.h"
 
@@ -156,8 +157,8 @@ UInterchangeActorFactoryNode* UInterchangeDatasmithLevelPipeline::CreateActorFac
 	}
 }
 
-void UInterchangeDatasmithLevelPipeline::SetUpFactoryNode(UInterchangeActorFactoryNode* ActorFactoryNode, const UInterchangeSceneNode* SceneNode,
-	const UInterchangeBaseNode* TranslatedAssetNode, bool bIsRootJoint /* false */) const
+void UInterchangeDatasmithLevelPipeline::SetUpActorFactoryNode(UInterchangeActorFactoryNode* ActorFactoryNode, const UInterchangeSceneNode* SceneNode,
+	const UInterchangeBaseNode* TranslatedAssetNode) const
 {
 	if (const UInterchangeDatasmithAreaLightNode* AreaLightNode = Cast<UInterchangeDatasmithAreaLightNode>(TranslatedAssetNode))
 	{
@@ -167,7 +168,7 @@ void UInterchangeDatasmithLevelPipeline::SetUpFactoryNode(UInterchangeActorFacto
 	}
 	else
 	{
-		Super::SetUpFactoryNode(ActorFactoryNode, SceneNode, TranslatedAssetNode, bIsRootJoint);
+		Super::SetUpActorFactoryNode(ActorFactoryNode, SceneNode, TranslatedAssetNode);
 	}
 }
 

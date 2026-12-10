@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Tracks/MovieSceneCVarTrack.h"
 #include "MovieScene.h"
@@ -79,13 +80,13 @@ void UMovieSceneCVarTrack::RemoveSection(UMovieSceneSection& Section)
 
 void UMovieSceneCVarTrack::RemoveSectionAt(int32 SectionIndex)
 {
-	UMovieSceneSection* SectionToDelete = Sections[SectionIndex];
 	Sections.RemoveAt(SectionIndex);
 	MovieSceneHelpers::SortConsecutiveSections(MutableView(Sections));
 }
 
 void UMovieSceneCVarTrack::RemoveAllAnimationData()
 {
+	NotifyAllSectionsRemoved();
 	Sections.Empty();
 }
 

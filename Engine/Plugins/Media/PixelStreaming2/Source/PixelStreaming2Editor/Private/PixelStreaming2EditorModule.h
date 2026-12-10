@@ -1,7 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
+#include "Containers/Set.h"
 #include "IPixelStreaming2EditorModule.h"
 #include "IPixelStreaming2RTCModule.h"
 
@@ -24,6 +26,8 @@ namespace UE::EditorPixelStreaming2
 		virtual void											StartSignalling() override;
 		virtual void											StopSignalling(bool bForce) override;
 		virtual TSharedPtr<UE::PixelStreaming2Servers::IServer> GetSignallingServer() override;
+		virtual void											AddAllowedClientIP(const FString& InClientIP) override;
+		virtual void											RemoveAllowedClientIP(const FString& InClientIP) override;
 
 		virtual void	SetSignallingDomain(const FString& InSignallingDomain) override;
 		virtual FString GetSignallingDomain() override { return SignallingDomain; };
@@ -59,6 +63,8 @@ namespace UE::EditorPixelStreaming2
 		TSharedPtr<UE::PixelStreaming2Servers::IServer> SignallingServer;
 		// Download process for PS web frontend files (if we want to view output in the browser)
 		TSharedPtr<FMonitoredProcess> DownloadProcess;
+		// Addresses exempt from Origin filtering on the player endpoint, kept here so they survive server restarts
+		TSet<FString> AllowedClientIPs;
 		// The signalling server host: eg ws://127.0.0.1
 		FString SignallingDomain;
 		// The port the streamer will connect to. eg 8888

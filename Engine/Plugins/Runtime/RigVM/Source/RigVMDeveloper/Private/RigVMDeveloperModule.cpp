@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 	RigVMDeveloper.h: Module implementation.
@@ -10,6 +11,12 @@
 #include "RigVMModel/RigVMBuildData.h"
 
 DEFINE_LOG_CATEGORY(LogRigVMDeveloper);
+
+namespace UE::RigVM::Private
+{
+	// Implemented in RigVMCompiler.cpp.
+	void UnbindCookCompileDelegates();
+}
 
 class FRigVMDeveloperModule : public IModuleInterface
 {
@@ -41,6 +48,7 @@ void FRigVMDeveloperModule::ShutdownModule()
 		KismetCompilerModule->GetCompilers().Remove(&RigVMBlueprintCompiler);
 	}
 	URigVMBuildData::TearDownRigVMGraphFunctionPointers();
+	UE::RigVM::Private::UnbindCookCompileDelegates();
 }
 
 TSharedPtr<FKismetCompilerContext> FRigVMDeveloperModule::GetRigVMCompiler(UBlueprint* BP, FCompilerResultsLog& InMessageLog, const FKismetCompilerOptions& InCompileOptions)

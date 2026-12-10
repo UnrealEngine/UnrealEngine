@@ -1,9 +1,11 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "WorldConditionsToolset.h"
 
 #include "Editor.h"
 #include "Modules/ModuleManager.h"
+#include "ToolsetRegistry/ToolsetRegistry.h"
 #include "ToolsetRegistry/ToolsetRegistrySubsystem.h"
 #include "ToolsetRegistry/UToolsetRegistry.h"
 #include "WorldConditionQueryConverter.h"
@@ -20,15 +22,13 @@
 	if (UObjectInitialized())
 	{
 		UToolsetRegistry::UnregisterToolsetClass(UWorldConditionTools::StaticClass());
+	}
 
-		if (GEditor != nullptr && WorldConditionQueryConverter.IsValid())
+	if (WorldConditionQueryConverter.IsValid())
+	{
+		if (UE::ToolsetRegistry::FToolsetRegistry* Registry = UE::ToolsetRegistry::FToolsetRegistry::Get())
 		{
-			UToolsetRegistrySubsystem* const ToolsetRegistrySubsystem =
-				GEditor->GetEditorSubsystem<UToolsetRegistrySubsystem>();
-			if (ToolsetRegistrySubsystem != nullptr)
-			{
-				ToolsetRegistrySubsystem->ToolsetRegistry.UnregisterConverter(WorldConditionQueryConverter);
-			}
+			Registry->UnregisterConverter(WorldConditionQueryConverter);
 		}
 	}
 

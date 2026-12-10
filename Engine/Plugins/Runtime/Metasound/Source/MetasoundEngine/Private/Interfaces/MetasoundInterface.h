@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 #pragma once
 
 #include "IAudioParameterInterfaceRegistry.h"
@@ -24,7 +25,9 @@ namespace Metasound::Engine
 		virtual FName GetRouterName() const override;
 		virtual const FMetasoundFrontendInterface& GetInterface() const override;
 		virtual bool IsDeprecated() const override;
+		UE_DEPRECATED_OVERRIDE(5.7, "Transform accessor must be thread safe, and thus a shared pointer is passed via 'GetUpdateTransform'")
 		virtual bool UpdateRootGraphInterface(Frontend::FDocumentHandle InDocument) const override;
+		UE_DEPRECATED_OVERRIDE(5.8, "Transform accessor must be thread safe, and thus a shared pointer is passed via 'GetUpdateTransform'")
 		virtual bool UpdateRootGraphInterface(FMetaSoundFrontendDocumentBuilder& InDocumentBuilder) const override;
 		virtual TSharedRef<Frontend::IBuilderVersionTransform> GetUpdateTransform() const override;
 

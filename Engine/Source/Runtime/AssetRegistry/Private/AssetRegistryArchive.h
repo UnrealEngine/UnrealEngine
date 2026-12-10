@@ -1,11 +1,12 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
 #include "AssetRegistry/AssetDataTagMapSerializationDetails.h"
 #include "AssetRegistry/AssetRegistrySerializationDetails.h"
 #include "AssetRegistry/AssetRegistryStateSerialization.h"
-#include "Serialization/LargeMemoryWriter.h"
+#include "ChunkedCompressedMemoryArchive.h"
 #include "UObject/NameBatchSerialization.h"
 
 struct FAssetData;
@@ -48,10 +49,15 @@ private:
 
 #if ALLOW_NAME_BATCH_SAVING
 
+/**
+ * Holds StateBodyArchive. Must be FAssetRegistryWriter's first base so the archive is
+ * fully constructed before FArchiveProxy's base ctor copies state from its InnerArchive.
+ */
 class FAssetRegistryWriterBase
 {
 protected:
-	FLargeMemoryWriter MemWriter;
+	explicit FAssetRegistryWriterBase(int64 ChunkSizeBytes) : StateBodyArchive(ChunkSizeBytes) {}
+	FChunkedCompressedMemoryArchive StateBodyArchive;
 };
 
 struct FAssetRegistryWriterOptions
@@ -60,6 +66,12 @@ struct FAssetRegistryWriterOptions
 	explicit FAssetRegistryWriterOptions(const FAssetRegistrySerializationOptions& Options);
 
 	FixedTagPrivate::FOptions Tags;
+
+	/** Logical chunk size used for the writer's compressed scratch buffer. */
+	int64 ChunkSizeBytes = 256 * 1024;
+
+	/** Override the chunked scratch buffer's logical chunk size for this writer. */
+	void SetChunkSizeBytes(int64 InBytes) { ChunkSizeBytes = InBytes; }
 };
 
 /**

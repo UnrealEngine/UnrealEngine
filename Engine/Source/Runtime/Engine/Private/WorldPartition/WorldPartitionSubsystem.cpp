@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "WorldPartition/WorldPartitionSubsystem.h"
 #include "SceneView.h"
@@ -39,6 +40,36 @@
 #if WITH_EDITOR
 #include "Editor.h"
 #include "LevelEditorViewport.h"
+#include "Algo/Transform.h"
+#include "ComponentRecreateRenderStateContext.h"
+#include "Components/StaticMeshComponent.h"
+#include "CoreGlobals.h"
+#include "HAL/FileManager.h"
+#include "Materials/MaterialInterface.h"
+#include "MaterialShared.h"
+#include "Misc/PackagePath.h"
+#include "Misc/ScopedSlowTask.h"
+#include "UObject/StrongObjectPtr.h"
+#include "WorldPartition/ActorDescContainerInstanceCollection.h"
+#include "WorldPartition/IWorldPartitionEditorModule.h"
+#include "WorldPartition/ErrorHandling/WorldPartitionStreamingGenerationCheckMessageErrorHandler.h"
+#include "WorldPartition/WorldPartitionActorDescInstance.h"
+#include "WorldPartition/WorldPartitionHelpers.h"
+#include "WorldPartition/DataLayer/DataLayerInstance.h"
+#include "WorldPartition/HLOD/HLODActor.h"
+#include "WorldPartition/HLOD/HLODActorDesc.h"
+#include "WorldPartition/HLOD/HLODLayer.h"
+#include "WorldPartition/HLOD/HLODStats.h"
+#include "WorldPartition/RuntimeHashSet/RuntimePartition.h"
+#include "WorldPartition/WorldPartitionMiniMap.h"
+#include "WorldPartition/WorldPartitionMiniMapHelper.h"
+#include "WorldPartition/WorldPartitionStreamingDescriptor.h"
+#include "WorldPartition/WorldPartitionUtils.h"
+#include "Engine/Engine.h"
+#include "Modules/ModuleManager.h"
+#include "ScopedTransaction.h"
+#include "UObject/UObjectGlobals.h"
+#include "WorldPartition/RuntimeHashSet/WorldPartitionRuntimeHashSet.h"
 #include "LevelUtils.h"
 #include "WorldPartition/WorldPartitionPropertyOverride.h"
 #endif
@@ -50,6 +81,8 @@
 #endif
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(WorldPartitionSubsystem)
+
+#define LOCTEXT_NAMESPACE "WorldPartitionSubsystem"
 
 
 DECLARE_CYCLE_STAT(TEXT("Update Streaming State"), STAT_WorldPartitionUpdateStreamingState, STATGROUP_WorldPartition);
@@ -226,8 +259,8 @@ FAutoConsoleCommand UWorldPartitionSubsystem::OverrideLoadingRangeCommand(
 		FString ArgString = FString::Join(InArgs, TEXT(" "));
 		FName OverrideGridName;
 		int32 OverrideLoadingRange = -1;
-		FParse::Value(*ArgString, TEXT("grid="), OverrideGridName);
-		FParse::Value(*ArgString, TEXT("range="), OverrideLoadingRange);
+		(void)FParse::Value(*ArgString, TEXT("grid="), OverrideGridName);
+		(void)FParse::Value(*ArgString, TEXT("range="), OverrideLoadingRange);
 
 		if (!OnWorldPartitionSubsystemDeinitializedFDelegateHandle.IsValid())
 		{
@@ -461,9 +494,717 @@ TMap<FActorContainerID, TSet<FGuid>> UWorldPartitionSubsystem::GetFilteredActors
 
 bool UWorldPartitionSubsystem::IsRunningConvertWorldPartitionCommandlet()
 {
-	static UClass* WorldPartitionConvertCommandletClass = FindObject<UClass>(nullptr, TEXT("/Script/UnrealEd.WorldPartitionConvertCommandlet"), EFindObjectFlags::ExactClass);
-	check(WorldPartitionConvertCommandletClass);
-	return GetRunningCommandletClass() && GetRunningCommandletClass()->IsChildOf(WorldPartitionConvertCommandletClass);
+	// Nothing to compare against outside a commandlet, and the lookup below is the expensive half. Not cached in a
+	// static: a host can run several commandlets back to back, so a class resolved once would both go stale and risk
+	// outliving the module that defines it.
+	const UClass* RunningCommandletClass = GetRunningCommandletClass();
+	if (!RunningCommandletClass)
+	{
+		return false;
+	}
+
+	// UnrealEd defines the commandlet in 5.9 (WorldPartitionEditor in UE6), so a host without it cannot be running it.
+	const UClass* ConvertCommandletClass = FindObject<UClass>(nullptr, TEXT("/Script/UnrealEd.WorldPartitionConvertCommandlet"), EFindObjectFlags::ExactClass);
+	return ConvertCommandletClass && RunningCommandletClass->IsChildOf(ConvertCommandletClass);
+}
+
+UWorldPartition* UWorldPartitionSubsystem::GetWorldPartitionWithReason(FText& OutReason) const
+{
+	UWorldPartition* WorldPartition = GetWorld()->GetWorldPartition();
+	if (!WorldPartition)
+	{
+		OutReason = FText::Format(LOCTEXT("NotPartitioned", "World '{0}' is not partitioned."), FText::FromString(GetWorld()->GetName()));
+	}
+	return WorldPartition;
+}
+
+UWorldPartitionRuntimeHashSet* UWorldPartitionSubsystem::GetRuntimeHashSetWithReason(FText& OutReason) const
+{
+	const UWorldPartition* WorldPartition = GetWorldPartitionWithReason(OutReason);
+	if (!WorldPartition)
+	{
+		return nullptr;
+	}
+
+	UWorldPartitionRuntimeHashSet* RuntimeHashSet = Cast<UWorldPartitionRuntimeHashSet>(WorldPartition->RuntimeHash);
+	if (!RuntimeHashSet)
+	{
+		const UClass* RuntimeHashClass = WorldPartition->RuntimeHash ? WorldPartition->RuntimeHash->GetClass() : nullptr;
+		OutReason = FText::Format(LOCTEXT("NotRuntimeHashSet", "Runtime partitions require a WorldPartitionRuntimeHashSet, but the runtime hash of world '{0}' is {1}."), FText::FromString(GetWorld()->GetName()), FText::FromString(GetNameSafe(RuntimeHashClass)));
+	}
+	return RuntimeHashSet;
+}
+
+UWorldPartitionRuntimeHash* UWorldPartitionSubsystem::GetRuntimeHash() const
+{
+	const UWorldPartition* WorldPartition = GetWorldPartition();
+	return WorldPartition ? WorldPartition->RuntimeHash.Get() : nullptr;
+}
+
+bool UWorldPartitionSubsystem::SetRuntimeHashClass(TSubclassOf<UWorldPartitionRuntimeHash> RuntimeHashClass)
+{
+	FText Reason;
+	UWorldPartition* WorldPartition = GetWorldPartitionWithReason(Reason);
+	if (WorldPartition && WorldPartition->CanChangeSetup(Reason) && WorldPartition->CanSetRuntimeHashClass(RuntimeHashClass, Reason))
+	{
+		WorldPartition->SetRuntimeHashClass(RuntimeHashClass);
+		return true;
+	}
+
+	FWorldPartitionHelpers::ReportScriptError(Reason);
+	return false;
+}
+
+TArray<FName> UWorldPartitionSubsystem::GetRuntimePartitionNames() const
+{
+	FText Reason;
+	if (const UWorldPartitionRuntimeHashSet* RuntimeHashSet = GetRuntimeHashSetWithReason(Reason))
+	{
+		return RuntimeHashSet->GetRuntimePartitionNames();
+	}
+
+	FWorldPartitionHelpers::ReportScriptError(Reason);
+	return TArray<FName>();
+}
+
+URuntimePartition* UWorldPartitionSubsystem::GetRuntimePartition(FName Name) const
+{
+	FText Reason;
+	const UWorldPartitionRuntimeHashSet* RuntimeHashSet = GetRuntimeHashSetWithReason(Reason);
+	if (RuntimeHashSet && RuntimeHashSet->HasRuntimePartition(Name, Reason))
+	{
+		return RuntimeHashSet->GetRuntimePartition(Name);
+	}
+
+	FWorldPartitionHelpers::ReportScriptError(Reason);
+	return nullptr;
+}
+
+URuntimePartition* UWorldPartitionSubsystem::AddRuntimePartition(FName Name, TSubclassOf<URuntimePartition> PartitionClass)
+{
+	FText Reason;
+	UWorldPartitionRuntimeHashSet* RuntimeHashSet = GetRuntimeHashSetWithReason(Reason);
+	if (RuntimeHashSet && GetWorldPartition()->CanChangeSetup(Reason) && RuntimeHashSet->CanAddRuntimePartition(Name, PartitionClass, Reason))
+	{
+		return RuntimeHashSet->AddRuntimePartition(Name, PartitionClass);
+	}
+
+	FWorldPartitionHelpers::ReportScriptError(Reason);
+	return nullptr;
+}
+
+bool UWorldPartitionSubsystem::RemoveRuntimePartition(FName Name)
+{
+	FText Reason;
+	UWorldPartitionRuntimeHashSet* RuntimeHashSet = GetRuntimeHashSetWithReason(Reason);
+	if (RuntimeHashSet && GetWorldPartition()->CanChangeSetup(Reason) && RuntimeHashSet->CanRemoveRuntimePartition(Name, Reason))
+	{
+		return RuntimeHashSet->RemoveRuntimePartition(Name);
+	}
+
+	FWorldPartitionHelpers::ReportScriptError(Reason);
+	return false;
+}
+
+bool UWorldPartitionSubsystem::RenameRuntimePartition(FName Name, FName NewName)
+{
+	FText Reason;
+	UWorldPartitionRuntimeHashSet* RuntimeHashSet = GetRuntimeHashSetWithReason(Reason);
+	if (RuntimeHashSet && GetWorldPartition()->CanChangeSetup(Reason) && RuntimeHashSet->CanRenameRuntimePartition(Name, NewName, Reason))
+	{
+		return RuntimeHashSet->RenameRuntimePartition(Name, NewName);
+	}
+
+	FWorldPartitionHelpers::ReportScriptError(Reason);
+	return false;
+}
+
+TArray<FName> UWorldPartitionSubsystem::GetHLODSetupNames(FName PartitionName) const
+{
+	FText Reason;
+	const UWorldPartitionRuntimeHashSet* RuntimeHashSet = GetRuntimeHashSetWithReason(Reason);
+	if (RuntimeHashSet && RuntimeHashSet->HasRuntimePartition(PartitionName, Reason))
+	{
+		return RuntimeHashSet->GetHLODSetupNames(PartitionName);
+	}
+
+	FWorldPartitionHelpers::ReportScriptError(Reason);
+	return TArray<FName>();
+}
+
+URuntimePartition* UWorldPartitionSubsystem::GetHLODSetupPartition(FName PartitionName, FName SetupName) const
+{
+	FText Reason;
+	const UWorldPartitionRuntimeHashSet* RuntimeHashSet = GetRuntimeHashSetWithReason(Reason);
+	if (RuntimeHashSet && RuntimeHashSet->HasHLODSetup(PartitionName, SetupName, Reason))
+	{
+		return RuntimeHashSet->GetHLODSetupPartition(PartitionName, SetupName);
+	}
+
+	FWorldPartitionHelpers::ReportScriptError(Reason);
+	return nullptr;
+}
+
+TArray<UHLODLayer*> UWorldPartitionSubsystem::GetHLODSetupLayers(FName PartitionName, FName SetupName) const
+{
+	FText Reason;
+	const UWorldPartitionRuntimeHashSet* RuntimeHashSet = GetRuntimeHashSetWithReason(Reason);
+	if (RuntimeHashSet && RuntimeHashSet->HasHLODSetup(PartitionName, SetupName, Reason))
+	{
+		TArray<UHLODLayer*> HLODLayers;
+		for (const UHLODLayer* HLODLayer : RuntimeHashSet->GetHLODSetupLayers(PartitionName, SetupName))
+		{
+			// Scripts can't express const; HLOD layers are editable assets anyway
+			HLODLayers.Add(const_cast<UHLODLayer*>(HLODLayer));
+		}
+		return HLODLayers;
+	}
+
+	FWorldPartitionHelpers::ReportScriptError(Reason);
+	return TArray<UHLODLayer*>();
+}
+
+bool UWorldPartitionSubsystem::AddHLODSetup(FName PartitionName, FName SetupName)
+{
+	FText Reason;
+	UWorldPartitionRuntimeHashSet* RuntimeHashSet = GetRuntimeHashSetWithReason(Reason);
+	if (RuntimeHashSet && GetWorldPartition()->CanChangeSetup(Reason) && RuntimeHashSet->CanAddHLODSetup(PartitionName, SetupName, Reason))
+	{
+		return RuntimeHashSet->AddHLODSetup(PartitionName, SetupName);
+	}
+
+	FWorldPartitionHelpers::ReportScriptError(Reason);
+	return false;
+}
+
+bool UWorldPartitionSubsystem::RemoveHLODSetup(FName PartitionName, FName SetupName)
+{
+	FText Reason;
+	UWorldPartitionRuntimeHashSet* RuntimeHashSet = GetRuntimeHashSetWithReason(Reason);
+	if (RuntimeHashSet && GetWorldPartition()->CanChangeSetup(Reason) && RuntimeHashSet->CanRemoveHLODSetup(PartitionName, SetupName, Reason))
+	{
+		return RuntimeHashSet->RemoveHLODSetup(PartitionName, SetupName);
+	}
+
+	FWorldPartitionHelpers::ReportScriptError(Reason);
+	return false;
+}
+
+bool UWorldPartitionSubsystem::SetHLODSetupLayers(FName PartitionName, FName SetupName, const TArray<UHLODLayer*>& HLODLayers)
+{
+	FText Reason;
+	UWorldPartitionRuntimeHashSet* RuntimeHashSet = GetRuntimeHashSetWithReason(Reason);
+	if (RuntimeHashSet && GetWorldPartition()->CanChangeSetup(Reason) && RuntimeHashSet->HasHLODSetup(PartitionName, SetupName, Reason))
+	{
+		return RuntimeHashSet->SetHLODSetupLayers(PartitionName, SetupName, TArray<const UHLODLayer*>(HLODLayers));
+	}
+
+	FWorldPartitionHelpers::ReportScriptError(Reason);
+	return false;
+}
+
+bool UWorldPartitionSubsystem::CanBuildHLODs(const UWorld* InWorld, FText& OutReason)
+{
+	if (!InWorld)
+	{
+		OutReason = LOCTEXT("HLODBuildNoWorld", "A world is required to build or delete HLODs.");
+		return false;
+	}
+
+	if (InWorld->WorldType != EWorldType::Editor)
+	{
+		OutReason = FText::Format(LOCTEXT("HLODBuildNotEditorWorld", "World '{0}' isn't an editor world; only an editor world's HLODs can be built or deleted."), FText::FromString(InWorld->GetName()));
+		return false;
+	}
+
+	const UWorld* OpenWorld = nullptr;
+	bool bIsPlayInEditorRunning = false;
+	if (GEngine)
+	{
+		for (const FWorldContext& WorldContext : GEngine->GetWorldContexts())
+		{
+			if (WorldContext.WorldType == EWorldType::Editor)
+			{
+				OpenWorld = WorldContext.World();
+			}
+			else if (WorldContext.WorldType == EWorldType::PIE)
+			{
+				bIsPlayInEditorRunning = true;
+			}
+		}
+	}
+
+	// The build unloads the open world and then reopens the given one, so any other world would replace the open one
+	if (InWorld != OpenWorld)
+	{
+		OutReason = FText::Format(LOCTEXT("HLODBuildWorldNotOpen", "World '{0}' isn't the world open in the editor; only the open world's HLODs can be built or deleted."), FText::FromString(InWorld->GetName()));
+		return false;
+	}
+
+	if (!InWorld->GetWorldPartition())
+	{
+		OutReason = FText::Format(LOCTEXT("NotPartitioned", "World '{0}' is not partitioned."), FText::FromString(InWorld->GetName()));
+		return false;
+	}
+
+	if (bIsPlayInEditorRunning)
+	{
+		OutReason = LOCTEXT("HLODBuildDuringPIE", "HLODs can't be built or deleted during Play In Editor.");
+		return false;
+	}
+
+	return true;
+}
+
+bool UWorldPartitionSubsystem::RunHLODsBuilder(UWorld* InWorld, const FString& InExtraArgs, const FText& InOperationDescription)
+{
+	FText Reason;
+	if (CanBuildHLODs(InWorld, Reason))
+	{
+		// The HLODs builder is an UnrealEd class, which the Engine module can't reference
+		static UClass* HLODsBuilderClass = FindObject<UClass>(nullptr, TEXT("/Script/UnrealEd.WorldPartitionHLODsBuilder"), EFindObjectFlags::ExactClass);
+		check(HLODsBuilderClass);
+
+		IWorldPartitionEditorModule::FRunBuilderParams Params;
+		Params.BuilderClass = HLODsBuilderClass;
+		Params.World = InWorld;
+		Params.ExtraArgs = InExtraArgs;
+		Params.OperationDescription = InOperationDescription;
+		Params.bUnattended = true;
+		Params.OutFailureReason = &Reason;
+
+		if (IWorldPartitionEditorModule::Get().RunBuilder(Params))
+		{
+			return true;
+		}
+	}
+
+	FWorldPartitionHelpers::ReportScriptError(Reason);
+	return false;
+}
+
+int32 UWorldPartitionSubsystem::BuildHLODActors(const TArray<AWorldPartitionHLOD*>& HLODActors, bool bForceBuild)
+{
+	// Building during Play In Editor is fine, but not the PIE world's duplicated actors
+	if (GetWorld()->WorldType != EWorldType::Editor)
+	{
+		FWorldPartitionHelpers::ReportScriptError(FText::Format(LOCTEXT("BuildHLODActorsNotEditorWorld", "World '{0}' isn't an editor world; only an editor world's HLOD actors can be built."), FText::FromString(GetWorld()->GetName())));
+		return INDEX_NONE;
+	}
+
+	for (const AWorldPartitionHLOD* HLODActor : HLODActors)
+	{
+		if (!IsValid(HLODActor) || (HLODActor->GetWorld() != GetWorld()))
+		{
+			FWorldPartitionHelpers::ReportScriptError(LOCTEXT("BuildHLODActorsInvalidActor", "Every element must be a valid HLOD actor of the world of this subsystem."));
+			return INDEX_NONE;
+		}
+
+		// The Build HLOD button of the details panel checks the same
+		FText Reason;
+		if (!HLODActor->CanBuildHLOD(Reason))
+		{
+			FWorldPartitionHelpers::ReportScriptError(Reason);
+			return INDEX_NONE;
+		}
+	}
+
+	// Unlike the panel's selection, a script can pass an actor more than once; it's built and counted once
+	TArray<AWorldPartitionHLOD*> UniqueHLODActors;
+	UniqueHLODActors.Reserve(HLODActors.Num());
+	for (AWorldPartitionHLOD* HLODActor : HLODActors)
+	{
+		UniqueHLODActors.AddUnique(HLODActor);
+	}
+
+	// Gather all components
+	TArray<UActorComponent*> ActorComponents;
+	Algo::ForEach(UniqueHLODActors, [&ActorComponents](AWorldPartitionHLOD* HLODActor) { ActorComponents.Append(HLODActor->GetComponents().Array()); });
+
+	// BuildHLOD() destroys these and GCs before returning; keep them alive until the render state and material contexts below are destroyed.
+	TArray<TStrongObjectPtr<UObject>> KeepAlive;
+	Algo::Transform(ActorComponents, KeepAlive, [](UActorComponent* ActorComponent) { return TStrongObjectPtr<UObject>(ActorComponent); });
+
+	// Recreate render states for all the components we're about to process
+	FGlobalComponentRecreateRenderStateContext RecreateRenderStateContext(ActorComponents);
+
+	// Use a material update context to signal any change made to materials to the render thread... Exclude the recreate render state flag as this step is already performed
+	// by the FGlobalComponentRecreateRenderStateContext above.
+	FMaterialUpdateContext MaterialUpdateContext(FMaterialUpdateContext::EOptions::Default & ~FMaterialUpdateContext::EOptions::RecreateRenderStates);
+	for (UActorComponent* ActorComponent : ActorComponents)
+	{
+		if (UStaticMeshComponent* SMComponent = Cast<UStaticMeshComponent>(ActorComponent))
+		{
+			TArray<UMaterialInterface*> UsedMaterials;
+			SMComponent->GetUsedMaterials(UsedMaterials);
+
+			// Add all used materials to the material update context.
+			for (UMaterialInterface* UsedMaterial : UsedMaterials)
+			{
+				if (UsedMaterial)
+				{
+					MaterialUpdateContext.AddMaterialInterface(UsedMaterial);
+					KeepAlive.Emplace(UsedMaterial);
+				}
+			}
+		}
+	}
+
+	FScopedSlowTask Progress(UniqueHLODActors.Num(), NSLOCTEXT("FWorldPartitionHLODDetailsCustomization", "BuildingHLODsforActors", "Building HLODs for actors..."));
+	Progress.MakeDialog(true);
+
+	int32 NumHLODActorsUpdated = 0;
+
+	// Build HLODs
+	for (int32 Index = 0; Index < UniqueHLODActors.Num(); ++Index)
+	{
+		Progress.EnterProgressFrame(1.0f, FText::Format(NSLOCTEXT("FWorldPartitionHLODDetailsCustomization", "BuildingHLODsforActorProgress", "Building HLODs ({0}/{1})"), Index + 1, UniqueHLODActors.Num()));
+		if (Progress.ShouldCancel())
+		{
+			break;
+		}
+
+		AWorldPartitionHLOD* HLODActor = UniqueHLODActors[Index];
+		bool bUpdated = HLODActor->BuildHLOD(bForceBuild);
+		NumHLODActorsUpdated += bUpdated ? 1 : 0;
+	}
+
+	return NumHLODActorsUpdated;
+}
+
+bool UWorldPartitionSubsystem::BuildHLODs(UWorld* World, UHLODLayer* HLODLayer, bool bForceBuild)
+{
+	FString ExtraArgs = TEXT("-SetupHLODs -BuildHLODs -AllowCommandletRendering");
+	if (HLODLayer)
+	{
+		ExtraArgs += FString::Printf(TEXT(" -BuildHLODLayer=%s"), *HLODLayer->GetName());
+	}
+	if (bForceBuild)
+	{
+		ExtraArgs += TEXT(" -RebuildHLODs");
+	}
+
+	return RunHLODsBuilder(World, ExtraArgs, LOCTEXT("HLODBuildProgress", "Building HLODs..."));
+}
+
+bool UWorldPartitionSubsystem::DeleteHLODs(UWorld* World)
+{
+	return RunHLODsBuilder(World, TEXT("-DeleteHLODs"), LOCTEXT("HLODDeleteProgress", "Deleting HLODs..."));
+}
+
+TArray<FWorldPartitionHLODStatsEntry> UWorldPartitionSubsystem::GetHLODStats() const
+{
+	FText Reason;
+	UWorldPartition* WorldPartition = GetWorldPartitionWithReason(Reason);
+	if (!WorldPartition)
+	{
+		FWorldPartitionHelpers::ReportScriptError(Reason);
+		return TArray<FWorldPartitionHLODStatsEntry>();
+	}
+
+	const UDataLayerManager* DataLayerManager = WorldPartition->GetDataLayerManager();
+
+	TArray<FWorldPartitionHLODStatsEntry> Entries;
+	for (FActorDescContainerInstanceCollection::TIterator<AWorldPartitionHLOD> HLODIterator(WorldPartition); HLODIterator; ++HLODIterator)
+	{
+		const FHLODActorDesc* HLODActorDesc = static_cast<const FHLODActorDesc*>(HLODIterator->GetActorDesc());
+
+		FWorldPartitionHLODStatsEntry& Entry = Entries.AddDefaulted_GetRef();
+		Entry.ActorGuid = HLODIterator->GetGuid();
+		Entry.Name = HLODIterator->GetActorLabelString();
+		Entry.HLODLayer = HLODActorDesc->GetSourceHLODLayer().GetAssetName().ToString();
+		Entry.bIsSpatiallyLoaded = HLODIterator->GetIsSpatiallyLoaded();
+		for (FName DataLayerInstanceName : HLODIterator->GetDataLayerInstanceNames().ToArray())
+		{
+			const UDataLayerInstance* DataLayerInstance = DataLayerManager ? DataLayerManager->GetDataLayerInstance(DataLayerInstanceName) : nullptr;
+			Entry.DataLayers.Add(DataLayerInstance ? DataLayerInstance->GetDataLayerShortName() : DataLayerInstanceName.ToString());
+		}
+		for (FName StatName : FWorldPartitionHLODStats::GetStatNames())
+		{
+			Entry.Stats.Add(StatName, HLODActorDesc->GetStat(StatName));
+		}
+	}
+	return Entries;
+}
+
+bool UWorldPartitionSubsystem::IsMiniMapWorld(const UWorld* World, FText& OutReason)
+{
+	if (!World)
+	{
+		OutReason = LOCTEXT("MiniMapNoWorld", "A world is required.");
+		return false;
+	}
+
+	if (!World->GetWorldPartition())
+	{
+		OutReason = FText::Format(LOCTEXT("MiniMapNotPartitioned", "World '{0}' is not partitioned."), FText::FromString(World->GetName()));
+		return false;
+	}
+
+	// The minimap is editor data of the persistent level, which a game, Play In Editor or inactive world doesn't carry; a build on such a world would also unload the open map to reopen that one
+	if (World->WorldType != EWorldType::Editor)
+	{
+		OutReason = FText::Format(LOCTEXT("MiniMapNotEditorWorld", "World '{0}' isn't an editor world; the World Partition minimap is editor-only."), FText::FromString(World->GetName()));
+		return false;
+	}
+
+	return true;
+}
+
+bool UWorldPartitionSubsystem::IsOpenEditorWorld(const UWorld* World, FText& OutReason)
+{
+	// The build unloads the open world and reopens the given one, so any other editor-type world, such as one created by tooling, would replace the open one
+	const FWorldContext* WorldContext = GEngine ? GEngine->GetWorldContextFromWorld(World) : nullptr;
+	if (!WorldContext || WorldContext->WorldType != EWorldType::Editor)
+	{
+		OutReason = FText::Format(LOCTEXT("MiniMapWorldNotOpen", "World '{0}' isn't the world open in the editor; only the open world's minimap can be built."), FText::FromString(GetNameSafe(World)));
+		return false;
+	}
+
+	return true;
+}
+
+AWorldPartitionMiniMap* UWorldPartitionSubsystem::FindMiniMapWithReason(FText& OutReason) const
+{
+	UWorld* World = GetWorld();
+	if (!IsMiniMapWorld(World, OutReason))
+	{
+		return nullptr;
+	}
+
+	return FWorldPartitionMiniMapHelper::GetWorldPartitionMiniMap(World, /*bCreateNewMiniMap=*/false);
+}
+
+AWorldPartitionMiniMap* UWorldPartitionSubsystem::GetMiniMap(bool bCreateIfMissing)
+{
+	FText Reason;
+	AWorldPartitionMiniMap* MiniMap = FindMiniMapWithReason(Reason);
+	if (!MiniMap && Reason.IsEmpty() && bCreateIfMissing && GetWorldPartition()->CanChangeSetup(Reason))
+	{
+		UWorld* World = GetWorld();
+		const FScopedTransaction Transaction(LOCTEXT("CreateMiniMap", "Create World Partition Minimap"));
+		World->PersistentLevel->Modify();
+		MiniMap = FWorldPartitionMiniMapHelper::GetWorldPartitionMiniMap(World, /*bCreateNewMiniMap=*/true);
+		if (!MiniMap)
+		{
+			Reason = FText::Format(LOCTEXT("MiniMapSpawnFailed", "Failed to spawn a WorldPartitionMiniMap actor in the persistent level of world '{0}'."), FText::FromString(World->GetName()));
+		}
+	}
+
+	if (!Reason.IsEmpty())
+	{
+		FWorldPartitionHelpers::ReportScriptError(Reason);
+	}
+
+	return MiniMap;
+}
+
+FBox UWorldPartitionSubsystem::GetMiniMapWorldBounds() const
+{
+	FText Reason;
+	if (const AWorldPartitionMiniMap* MiniMap = FindMiniMapWithReason(Reason))
+	{
+		return MiniMap->GetMiniMapWorldBounds();
+	}
+
+	if (Reason.IsEmpty())
+	{
+		Reason = FText::Format(LOCTEXT("NoMiniMapForBounds", "World '{0}' has no WorldPartitionMiniMap actor; call GetMiniMap with bCreateIfMissing first."), FText::FromString(GetWorld()->GetName()));
+	}
+
+	FWorldPartitionHelpers::ReportScriptError(Reason);
+	return FBox(ForceInit);
+}
+
+bool UWorldPartitionSubsystem::TryGetMiniMapResolution(const AWorldPartitionMiniMap& MiniMap, FWorldPartitionMiniMapResolution& OutResolution, FText& OutReason)
+{
+	OutResolution = FWorldPartitionMiniMapResolution();
+
+	// The property only has a UI minimum, so a script can set any value
+	if (MiniMap.WorldUnitsPerPixel <= 0)
+	{
+		OutReason = FText::Format(LOCTEXT("MiniMapWorldUnitsPerPixelNotPositive", "The world units per pixel of the minimap actor must be positive, not {0}."), MiniMap.WorldUnitsPerPixel);
+		return false;
+	}
+
+	// The formula divides the bounds by the world units per pixel, rounds the image size down, rounds the world units per pixel back up to cover the bounds and divides again:
+	// an axis has to hold a pixel before the first division, and can still lose its only pixel to the second
+	const FBox Bounds = MiniMap.GetMiniMapWorldBounds();
+	if (Bounds.IsValid && Bounds.GetSize().X >= MiniMap.WorldUnitsPerPixel && Bounds.GetSize().Y >= MiniMap.WorldUnitsPerPixel)
+	{
+		MiniMap.GetMiniMapResolution(OutResolution.ImageSizeX, OutResolution.ImageSizeY, OutResolution.WorldUnitsPerPixel);
+	}
+
+	if (OutResolution.ImageSizeX <= 0 || OutResolution.ImageSizeY <= 0)
+	{
+		OutResolution = FWorldPartitionMiniMapResolution();
+		OutReason = FText::Format(LOCTEXT("MiniMapBoundsSmallerThanPixel", "The minimap bounds {0} are smaller than one pixel of {1} world units; add content or a WorldPartitionMiniMapVolume, or lower the world units per pixel of the minimap actor."), FText::FromString(Bounds.ToString()), MiniMap.WorldUnitsPerPixel);
+		return false;
+	}
+
+	return true;
+}
+
+FWorldPartitionMiniMapResolution UWorldPartitionSubsystem::GetMiniMapResolution() const
+{
+	FWorldPartitionMiniMapResolution Resolution;
+
+	FText Reason;
+	if (const AWorldPartitionMiniMap* MiniMap = FindMiniMapWithReason(Reason))
+	{
+		if (TryGetMiniMapResolution(*MiniMap, Resolution, Reason))
+		{
+			return Resolution;
+		}
+	}
+
+	if (Reason.IsEmpty())
+	{
+		Reason = FText::Format(LOCTEXT("NoMiniMapForResolution", "World '{0}' has no WorldPartitionMiniMap actor; call GetMiniMap with bCreateIfMissing first."), FText::FromString(GetWorld()->GetName()));
+	}
+
+	FWorldPartitionHelpers::ReportScriptError(Reason);
+	return Resolution;
+}
+
+bool UWorldPartitionSubsystem::BuildMiniMap(UWorld* World)
+{
+	FText Reason;
+	if (IsMiniMapWorld(World, Reason) && IsOpenEditorWorld(World, Reason) && World->GetWorldPartition()->CanChangeSetup(Reason))
+	{
+		// The settings live on the actor and the external process divides by the resolution and the cell size they give; checking here reports the reason instead of a failed commandlet
+		const AWorldPartitionMiniMap* MiniMap = FWorldPartitionMiniMapHelper::GetWorldPartitionMiniMap(World, /*bCreateNewMiniMap=*/false);
+		FWorldPartitionMiniMapResolution Resolution;
+		if (!MiniMap)
+		{
+			Reason = FText::Format(LOCTEXT("NoMiniMapForBuild", "World '{0}' has no WorldPartitionMiniMap actor; call GetMiniMap with bCreateIfMissing and save before building."), FText::FromString(World->GetName()));
+		}
+		else if (MiniMap->BuilderCellSize <= 0)
+		{
+			// The builder iterates the bounds in cells of this size; the property only has a UI minimum
+			Reason = FText::Format(LOCTEXT("MiniMapBuilderCellSizeNotPositive", "The builder cell size of the minimap actor must be positive, not {0}."), MiniMap->BuilderCellSize);
+		}
+		else if (TryGetMiniMapResolution(*MiniMap, Resolution, Reason))
+		{
+			// The builder and the module that runs it live in editor modules this one can't depend on, so both are reached by name, as the editor's Build menu does
+			IWorldPartitionEditorModule* WorldPartitionEditorModule = FModuleManager::GetModulePtr<IWorldPartitionEditorModule>("WorldPartitionEditor");
+			UClass* MiniMapBuilderClass = FindObject<UClass>(nullptr, TEXT("/Script/UnrealEd.WorldPartitionMiniMapBuilder"), EFindObjectFlags::ExactClass);
+			if (!WorldPartitionEditorModule || !MiniMapBuilderClass)
+			{
+				FWorldPartitionHelpers::ReportScriptError(LOCTEXT("MiniMapBuilderUnavailable", "The World Partition editor isn't loaded; the minimap can only be built from the editor."));
+				return false;
+			}
+
+			IWorldPartitionEditorModule::FRunBuilderParams Params;
+			Params.BuilderClass = MiniMapBuilderClass;
+			Params.World = World;
+			Params.OperationDescription = LOCTEXT("MiniMapBuildProgress", "Building minimap...");
+			Params.bUnattended = true;
+			Params.OutFailureReason = &Reason;
+			if (WorldPartitionEditorModule->RunBuilder(Params))
+			{
+				return true;
+			}
+
+			if (Reason.IsEmpty())
+			{
+				Reason = LOCTEXT("MiniMapBuildFailedNoReason", "The minimap build didn't complete. See log for details.");
+			}
+		}
+	}
+
+	FWorldPartitionHelpers::ReportScriptError(Reason);
+	return false;
+}
+
+TArray<FWorldPartitionCheckMessage> UWorldPartitionSubsystem::CheckForErrors() const
+{
+	FText Reason;
+	const UWorldPartition* WorldPartition = GetWorldPartitionWithReason(Reason);
+	if (WorldPartition && WorldPartition->CanCheckForErrors(Reason))
+	{
+		FStreamingGenerationCheckMessageErrorHandler ErrorHandler;
+		WorldPartition->CheckForErrors(&ErrorHandler);
+		TArray<FWorldPartitionCheckMessage> Messages = ErrorHandler.ExtractMessages();
+		Messages.Append(IWorldPartitionEditorModule::Get().GetErrors(GetWorld()));
+		return Messages;
+	}
+
+	FWorldPartitionHelpers::ReportScriptError(Reason);
+	return TArray<FWorldPartitionCheckMessage>();
+}
+
+bool UWorldPartitionSubsystem::RepairErrors()
+{
+	FText Reason;
+	const UWorldPartition* WorldPartition = GetWorldPartitionWithReason(Reason);
+	if (WorldPartition && WorldPartition->CanChangeSetup(Reason))
+	{
+		IWorldPartitionEditorModule& WorldPartitionEditorModule = IWorldPartitionEditorModule::Get();
+
+		// The repair forgets every invalid actor file, even one it fails to delete, so check their files instead
+		TArray<FName> InvalidActorPackages;
+		for (const FWorldPartitionCheckMessage& Error : WorldPartitionEditorModule.GetErrors(GetWorld()))
+		{
+			if (Error.ErrorType == EWorldPartitionCheckErrorType::InvalidActorFile)
+			{
+				InvalidActorPackages.Add(Error.ActorPackage);
+			}
+		}
+
+		{
+			// Saves without the checkout dialog, which an unattended editor cancels, skipping the save
+			TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+			WorldPartitionEditorModule.RepairErrors(GetWorld());
+		}
+
+		// The repair doesn't report failures, such as a package that couldn't be saved or deleted
+		TArray<FString> RemainingErrorMessages;
+		Algo::Transform(WorldPartitionEditorModule.GetErrors(GetWorld()), RemainingErrorMessages, &FWorldPartitionCheckMessage::Message);
+		for (FName InvalidActorPackage : InvalidActorPackages)
+		{
+			// The asset registry can still list a deleted file, so look at the file the repair deletes
+			FPackagePath InvalidActorPackagePath;
+			if (FPackagePath::TryFromPackageName(InvalidActorPackage, InvalidActorPackagePath) && IFileManager::Get().FileExists(*InvalidActorPackagePath.GetLocalFullPath()))
+			{
+				RemainingErrorMessages.Add(FText::Format(LOCTEXT("RepairErrorsInvalidActorFileRemains", "Invalid actor file '{0}' wasn't deleted."), FText::FromName(InvalidActorPackage)).ToString());
+			}
+		}
+
+		if (RemainingErrorMessages.IsEmpty())
+		{
+			return true;
+		}
+
+		Reason = FText::Format(LOCTEXT("RepairErrorsIncomplete", "Some errors of world '{0}' couldn't be repaired, see log for details: {1}"), FText::FromString(GetWorld()->GetName()), FText::FromString(FString::Join(RemainingErrorMessages, TEXT(" "))));
+	}
+
+	FWorldPartitionHelpers::ReportScriptError(Reason);
+	return false;
+}
+
+FWorldPartitionStreamingDescriptor UWorldPartitionSubsystem::GenerateStreamingDescriptor()
+{
+	FText Reason;
+	if (UWorldPartition* WorldPartition = GetWorldPartitionWithReason(Reason))
+	{
+		if (!WorldPartition->IsInitialized())
+		{
+			Reason = FText::Format(LOCTEXT("StreamingDescriptorNotInitialized", "The World Partition of world '{0}' is not initialized."), FText::FromString(GetWorld()->GetName()));
+		}
+		else if (FWorldPartitionUtils::FSimulateCookedSession::CanSimulateCook(WorldPartition, Reason))
+		{
+			FWorldPartitionStreamingDescriptor StreamingDescriptor;
+			if (FWorldPartitionStreamingDescriptor::GenerateStreamingDescriptor(GetWorld(), StreamingDescriptor))
+			{
+				return StreamingDescriptor;
+			}
+			Reason = FText::Format(LOCTEXT("StreamingGenerationFailed", "Streaming generation failed for world '{0}', see log for details."), FText::FromString(GetWorld()->GetName()));
+		}
+	}
+
+	FWorldPartitionHelpers::ReportScriptError(Reason);
+	return FWorldPartitionStreamingDescriptor();
 }
 
 #endif
@@ -849,6 +1590,32 @@ TStatId UWorldPartitionSubsystem::GetStatId() const
 {
 	RETURN_QUICK_DECLARE_CYCLE_STAT(UWorldPartitionSubsystem, STATGROUP_Tickables);
 }
+
+bool UWorldPartitionSubsystem::IsStreamingEnabled() const
+{
+	const UWorldPartition* WorldPartition = GetWorld()->GetWorldPartition();
+	return WorldPartition && WorldPartition->IsStreamingEnabled();
+}
+
+#if WITH_EDITOR
+bool UWorldPartitionSubsystem::SetStreamingEnabled(bool bEnabled)
+{
+	UWorldPartition* WorldPartition = GetWorld()->GetWorldPartition();
+	FText Reason;
+	if (!WorldPartition)
+	{
+		Reason = FText::Format(LOCTEXT("NotPartitioned", "World '{0}' is not partitioned."), FText::FromString(GetWorld()->GetName()));
+	}
+	else if (WorldPartition->CanChangeSetup(Reason) && (!bEnabled || WorldPartition->CanEnableStreaming(Reason)))
+	{
+		WorldPartition->SetEnableStreaming(bEnabled);
+		return true;
+	}
+
+	FWorldPartitionHelpers::ReportScriptError(Reason);
+	return false;
+}
+#endif
 
 bool UWorldPartitionSubsystem::IsAllStreamingCompleted()
 {
@@ -1489,7 +2256,7 @@ void UWorldPartitionSubsystem::Draw(UCanvas* Canvas, class APlayerController* PC
 
 	// When GDrawWorldPartitionIndex < 0, draw all world partitions
 	const int32 WPDrawCount = (GDrawWorldPartitionIndex < 0) ? RegisteredWorldPartitions.Num() : 1;
-	UWorldPartition* SingleWorldPartition = (WPDrawCount == 1) ? RegisteredWorldPartitions[FMath::Max(GDrawWorldPartitionIndex, 0)] : nullptr;
+	UWorldPartition* SingleWorldPartition = (WPDrawCount == 1) ? RegisteredWorldPartitions[FMath::Max(GDrawWorldPartitionIndex, 0)].Get() : nullptr;
 
 	const FVector2D CanvasTopLeftPadding(10.f, 10.f);
 	FVector2D CurrentOffset(CanvasTopLeftPadding);
@@ -1865,3 +2632,5 @@ FVector FStreamingSourceVelocity::GetAverageVelocity(const FVector& NewPosition,
 
 	return AvgVelocity;
 }
+
+#undef LOCTEXT_NAMESPACE

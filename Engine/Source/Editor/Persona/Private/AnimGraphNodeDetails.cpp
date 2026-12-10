@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "AnimGraphNodeDetails.h"
 #include "AnimationGraphSchema.h"
@@ -507,6 +508,11 @@ TSharedRef<IPropertyTypeCustomization> FBoneReferenceCustomization::MakeInstance
 	return MakeShareable(new FBoneReferenceCustomization());
 }
 
+FBoneReferenceCustomization::~FBoneReferenceCustomization()
+{
+	UPackage::PackageMarkedDirtyEvent.Remove(PackageMarkedDirtyHandle);
+}
+
 void FBoneReferenceCustomization::CustomizeHeader( TSharedRef<IPropertyHandle> StructPropertyHandle, class FDetailWidgetRow& HeaderRow, IPropertyTypeCustomizationUtils& StructCustomizationUtils )
 {
 	StructProperty = StructPropertyHandle;
@@ -561,7 +567,7 @@ void FBoneReferenceCustomization::CustomizeHeader( TSharedRef<IPropertyHandle> S
 }
 
 
-USkeleton* FBoneReferenceCustomization::GetSkeleton() const 
+void FBoneReferenceCustomization::CacheSkeletonOwners() const
 {
 	TArray<UObject*> Objects;
 	StructProperty->GetOuterObjects(Objects);
@@ -577,6 +583,16 @@ USkeleton* FBoneReferenceCustomization::GetSkeleton() const
 
 	TArray<UPackage*> CandidatePackages;
 	StructProperty->GetOuterPackages(CandidatePackages);
+
+	CachedOuterPackages.Reset(CandidatePackages.Num());
+	for (UPackage* Package : CandidatePackages)
+	{
+		CachedOuterPackages.Add(Package);
+	}
+	if (!PackageMarkedDirtyHandle.IsValid())
+	{
+		PackageMarkedDirtyHandle = UPackage::PackageMarkedDirtyEvent.AddSP(this, &FBoneReferenceCustomization::OnPackageMarkedDirty);
+	}
 
 	// Scan each candidate Package for a provider Object
 	for (const UPackage* Package : CandidatePackages)
@@ -595,6 +611,39 @@ USkeleton* FBoneReferenceCustomization::GetSkeleton() const
 			return true;
 		},
 		EGetObjectsFlags::None, RF_ClassDefaultObject | RF_Transient);
+	}
+
+	CachedSkeletonOwners.Reset(Objects.Num());
+	for (UObject* Object : Objects)
+	{
+		if (Object)
+		{
+			CachedSkeletonOwners.Add(Object);
+		}
+	}
+	bSkeletonOwnersCached = true;
+}
+
+void FBoneReferenceCustomization::OnPackageMarkedDirty(UPackage* Package, bool bWasDirty) const
+{
+	if (bSkeletonOwnersCached && CachedOuterPackages.Contains(Package))
+	{
+		bSkeletonOwnersCached = false;
+	}
+}
+
+USkeleton* FBoneReferenceCustomization::GetSkeleton() const
+{
+	if (bSkeletonOwnersCached)
+	{
+		bSkeletonOwnersCached = !CachedSkeletonOwners.ContainsByPredicate([](const TWeakObjectPtr<UObject>& Object)
+		{
+			return !Object.IsValid() || Object.IsStale();
+		});
+	}
+	if (!bSkeletonOwnersCached)
+	{
+		CacheSkeletonOwners();
 	}
 
 	auto FindSkeletonForObject = [this](UObject* InObject) -> USkeleton* 
@@ -666,9 +715,9 @@ USkeleton* FBoneReferenceCustomization::GetSkeleton() const
 		return nullptr;
 	};
 	
-	for (UObject* Object : Objects)
+	for (const TWeakObjectPtr<UObject>& Object : CachedSkeletonOwners)
 	{
-		if(USkeleton* Skeleton = FindSkeletonForObject(Object))
+		if(USkeleton* Skeleton = FindSkeletonForObject(Object.Get()))
 		{
 			return Skeleton;
 		}

@@ -32,6 +32,10 @@
 		{
 			"Name" : "DeformerGraph",
 			"Enabled" : true
+		},
+		{
+			"Name" : "SequencerScripting",
+			"Enabled" : true
 		}
 	]
 }

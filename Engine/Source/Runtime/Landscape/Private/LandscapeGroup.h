@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -22,8 +23,10 @@ struct FLandscapeGroup
 {
 	friend class ULandscapeHeightmapTextureEdgeFixup;
 
-	// read-write lock that protect access to XYToEdgeFixupMap, and registered ULandscapeHeightmapTextureEdgeFixup's Snapshots, EdgeModifiedFlags and GPUEdgeHashes
-	FRWLock RWLock;
+	// Shared by all groups and worlds, so texture streaming workers can take it before reading EdgeFixup->ActiveGroup.
+	// Protects XYToEdgeFixupMap and the registered fixups' ActiveGroup, bMapped, Snapshots, EdgeModifiedFlags and GPUEdgeHashes.
+	// Writers are game thread only. Not recursive. Never wait on texture streaming while holding it.
+	static FRWLock& GetLock();
 
 	uint32 LandscapeGroupKey = 0;
 

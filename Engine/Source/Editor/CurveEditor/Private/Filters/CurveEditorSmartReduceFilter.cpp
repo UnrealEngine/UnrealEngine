@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Filters/CurveEditorSmartReduceFilter.h"
 
@@ -14,6 +15,7 @@
 #include "Curves/KeyHandle.h"
 #include "Curves/RealCurve.h"
 #include "Curves/RichCurve.h"
+#include "Filters/FilterUtils.h"
 #include "HAL/PlatformCrt.h"
 #include "Math/NumericLimits.h"
 #include "Math/UnrealMathSSE.h"
@@ -28,6 +30,10 @@
 // cache of times and positions based on the frame rate.
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(CurveEditorSmartReduceFilter)
+
+/** Most samples Smart Reduce takes across one curve's keys; a 23 hour curve at 120 fps stays under it. */
+static constexpr int32 SmartReduceMaxSamplesPerCurve = 10'000'000;
+
 struct FCurveCache
 {
 	double Step = 0.1;
@@ -118,6 +124,14 @@ static void Difference(const TArray<double>& Input, TArray<double>& Output)
 void UCurveEditorSmartReduceFilter::SmartReduce(FCurveModel* Curve, const FSmartReduceParams& InParams, const TOptional<FKeyHandleSet>& KeyHandleSet,
 	const bool bNeedToTestExisting, FKeyHandleSet& OutHandleSet)
 {
+	// A skipped curve is unchanged, so keep its keys selected rather than let the caller clear the selection
+	auto KeepSelectedKeys = [&KeyHandleSet, &OutHandleSet]()
+	{
+		if (KeyHandleSet.IsSet())
+		{
+			OutHandleSet = KeyHandleSet.GetValue();
+		}
+	};
 
 	// bOnlyReduceStaticChannels: skip curves whose value range is not flat
 	if (InParams.bOnlyReduceStaticChannels)
@@ -126,6 +140,7 @@ void UCurveEditorSmartReduceFilter::SmartReduce(FCurveModel* Curve, const FSmart
 		Curve->GetValueRange(MinValue, MaxValue);
 		if (!FMath::IsNearlyEqual(MinValue, MaxValue, UE_KINDA_SMALL_NUMBER))
 		{
+			KeepSelectedKeys();
 			return;
 		}
 	}
@@ -159,9 +174,22 @@ void UCurveEditorSmartReduceFilter::SmartReduce(FCurveModel* Curve, const FSmart
 	Curve->GetKeys(MinKey, MaxKey, TNumericLimits<double>::Lowest(), TNumericLimits<double>::Max(), KeyHandles);
 	if (KeyHandles.Num() <= 2)
 	{
+		KeepSelectedKeys();
 		return;
 	}
-	
+
+	// The keys are removed before resampling, so check the rate first: the velocity pass reads the first two samples,
+	// and a very high rate never finishes sampling
+	const bool bValidSampleRate = InParams.SampleRate.IsValid() && InParams.SampleRate.Numerator > 0;
+	const double SampleStep = bValidSampleRate ? InParams.SampleRate.AsInterval() : 0.0;
+	if (!bValidSampleRate || MinKey + SampleStep > MaxKey || (MaxKey - MinKey) / SampleStep > SmartReduceMaxSamplesPerCurve)
+	{
+		UE_LOGF(LogCurveEditorFilter, Warning, "Smart Reduce skipped a curve: a sample rate of %d/%d fps needs between 2 and %d samples across its %f seconds of keys",
+			InParams.SampleRate.Numerator, InParams.SampleRate.Denominator, SmartReduceMaxSamplesPerCurve, MaxKey - MinKey);
+		KeepSelectedKeys();
+		return;
+	}
+
 	TMap<FFrameNumber, TPair<FKeyPosition, FKeyAttributes>> KeysToSet;
 	TArray<FKeyPosition> NewPositions;
 	TArray<FKeyAttributes> NewAttributes;
@@ -344,9 +372,24 @@ void UCurveEditorSmartReduceFilter::SmartReduce(FCurveModel* Curve, const FSmart
 	}
 }
 
+bool UCurveEditorSmartReduceFilter::CanApplyFilter_Impl(TSharedRef<FCurveEditor> InCurveEditor)
+{
+	return SmartReduceParams.SampleRate.IsValid() && SmartReduceParams.SampleRate.Numerator > 0 && Super::CanApplyFilter_Impl(InCurveEditor);
+}
+
 void UCurveEditorSmartReduceFilter::ApplyFilter_Impl(TSharedRef<FCurveEditor> InCurveEditor, const TMap<FCurveModelID, FKeyHandleSet>& InKeysToOperateOn, TMap<FCurveModelID, FKeyHandleSet>& OutKeysToSelect)
 {
 	OutKeysToSelect.Reset();
+
+	// An unusable rate skips every curve, so report it once rather than per curve
+	if (!SmartReduceParams.SampleRate.IsValid() || SmartReduceParams.SampleRate.Numerator <= 0)
+	{
+		UE_LOGF(LogCurveEditorFilter, Warning, "Smart Reduce skipped: a sample rate of %d/%d fps can't sample keys",
+			SmartReduceParams.SampleRate.Numerator, SmartReduceParams.SampleRate.Denominator);
+		OutKeysToSelect = InKeysToOperateOn;
+		return;
+	}
+
 	for (const TTuple<FCurveModelID, FKeyHandleSet>& Pair : InKeysToOperateOn)
 	{
 		FCurveModel* Curve = InCurveEditor->FindCurve(Pair.Key);

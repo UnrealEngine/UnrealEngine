@@ -1,6 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "ViewModels/Stack/NiagaraStackObject.h"
+
+#include "NiagaraTrace.h"
+#include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "ViewModels/Stack/NiagaraStackPropertyRow.h"
 #include "ViewModels/NiagaraSystemViewModel.h"
 #include "NiagaraNode.h"
@@ -9,6 +13,7 @@
 #include "NiagaraMessageUtilities.h"
 #include "NiagaraEditorSettings.h"
 
+#include "Application/SlateApplicationBase.h"
 #include "Modules/ModuleManager.h"
 #include "IPropertyRowGenerator.h"
 #include "PropertyEditorModule.h"
@@ -28,6 +33,8 @@ UNiagaraStackObject::UNiagaraStackObject()
 
 void UNiagaraStackObject::Initialize(FRequiredEntryData InRequiredEntryData, UObject* InObject, bool bInIsTopLevelObject, bool bInHideTopLevelCategories, FString InOwnerStackItemEditorDataKey, UNiagaraNode* InOwningNiagaraNode)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(UNiagaraStackObject::Initialize, NiagaraChannel);
+
 	checkf(WeakObject.IsValid() == false || DisplayedStruct.IsValid() == false, TEXT("Can only initialize once."));
 	FString ObjectStackEditorDataKey = FString::Printf(TEXT("%s-%s"), *InOwnerStackItemEditorDataKey, *InObject->GetName());
 	Super::Initialize(InRequiredEntryData, InOwnerStackItemEditorDataKey, ObjectStackEditorDataKey);
@@ -39,12 +46,15 @@ void UNiagaraStackObject::Initialize(FRequiredEntryData InRequiredEntryData, UOb
 
 	MessageLogGuid = GetSystemViewModel()->GetMessageLogGuid();
 
-	FNiagaraMessageManager::Get()->SubscribeToAssetMessagesByObject(
-		FText::FromString("StackObject")
-		, MessageLogGuid
-		, FObjectKey(InObject)
-		, MessageManagerRegistrationKey
-	).BindUObject(this, &UNiagaraStackObject::OnMessageManagerRefresh);
+	if (MessageLogGuid.IsValid())
+	{
+		FNiagaraMessageManager::Get()->SubscribeToAssetMessagesByObject(
+			FText::FromString("StackObject")
+			, MessageLogGuid
+			, FObjectKey(InObject)
+			, MessageManagerRegistrationKey
+		).BindUObject(this, &UNiagaraStackObject::OnMessageManagerRefresh);
+	}
 
 	AddChildFilter(FOnFilterChild::CreateUObject(this, &UNiagaraStackObject::FilterOnlyModified));
 }
@@ -59,6 +69,8 @@ void UNiagaraStackObject::Initialize(
 		FString InOwnerStackItemEditorDataKey,
 		UNiagaraNode* InOwningNiagaraNode)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(UNiagaraStackObject::Initialize, NiagaraChannel);
+
 	checkf(WeakObject.IsValid() == false && DisplayedStruct.IsValid() == false, TEXT("Can only initialize once."));
 	FString ObjectStackEditorDataKey = FString::Printf(TEXT("%s-%s"), *InOwnerStackItemEditorDataKey, *InStructName);
 	Super::Initialize(InRequiredEntryData, InOwnerStackItemEditorDataKey, ObjectStackEditorDataKey);
@@ -141,6 +153,8 @@ FHierarchyElementIdentity UNiagaraStackObject::DetermineSummaryIdentity() const
 
 void UNiagaraStackObject::FinalizeInternal()
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(UNiagaraStackObject::FinalizeInternal, NiagaraChannel);
+
 	if (PropertyRowGenerator.IsValid())
 	{
 		PropertyRowGenerator->OnRowsRefreshed().RemoveAll(this);
@@ -170,6 +184,8 @@ void UNiagaraStackObject::FinalizeInternal()
 
 void UNiagaraStackObject::RefreshChildrenInternal(const TArray<UNiagaraStackEntry*>& CurrentChildren, TArray<UNiagaraStackEntry*>& NewChildren, TArray<FStackIssue>& NewIssues)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(UNiagaraStackObject::RefreshChildrenInternal, NiagaraChannel);
+
 	FNiagaraEditorModule* NiagaraEditorModule = &FModuleManager::GetModuleChecked<FNiagaraEditorModule>("NiagaraEditor");
 	
 	TFunction<void(uint8*, UStruct*, bool)> GatherIssueFromProperties;
@@ -231,11 +247,15 @@ void UNiagaraStackObject::RefreshChildrenInternal(const TArray<UNiagaraStackEntr
 
 	if (Object != nullptr && DisplayedStruct.IsValid() == false)
 	{
+		TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(NiagaraStackObject_GeneratePropertyIssues, NiagaraChannel);
+
 		GatherIssueFromProperties((uint8*)Object, Object->GetClass(), true);
 	}
 
-	if (GetSystemViewModel()->GetIsForDataProcessingOnly() == false && PropertyRowGenerator.IsValid() == false)
+	if (GetSystemViewModel()->GetIsForDataProcessingOnly() == false && FSlateApplicationBase::IsInitialized() && PropertyRowGenerator.IsValid() == false)
 	{
+		TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(NiagaraStackObject_CreatePropertyRowGenerator, NiagaraChannel);
+
 		FPropertyEditorModule& PropertyEditorModule = FModuleManager::LoadModuleChecked<FPropertyEditorModule>("PropertyEditor");
 		FPropertyRowGeneratorArgs Args;
 		Args.NotifyHook = this;
@@ -421,6 +441,8 @@ void UNiagaraStackObject::RefreshChildrenInternal(const TArray<UNiagaraStackEntr
 
 void UNiagaraStackObject::PostRefreshChildrenInternal()
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(UNiagaraStackObject::PostRefreshChildrenInternal, NiagaraChannel);
+
 	Super::PostRefreshChildrenInternal();
 }
 
@@ -462,6 +484,8 @@ bool UNiagaraStackObject::FilterOnlyModified(const UNiagaraStackEntry& Child) co
 
 void UNiagaraStackObject::PropertyRowsRefreshed()
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(UNiagaraStackObject::PropertyRowsRefreshed, NiagaraChannel);
+
 	RefreshChildren();
 }
 

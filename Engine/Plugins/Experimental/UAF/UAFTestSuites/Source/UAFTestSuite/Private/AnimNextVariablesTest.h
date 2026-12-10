@@ -1,4 +1,5 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -134,6 +135,20 @@ struct FAnimNextParamTypeTestStruct
 //	TArray<TSoftClassPtr<UObject>> SoftClassPtrArray;
 };
 
+// Mirrors native structs like FActorRecordedProperty: a supported member next to an FText
+// member, a type with no RigVM representation
+USTRUCT(BlueprintInternalUseOnly)
+struct FAnimNextUnsupportedMemberTestStruct
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	bool bEnabled = false;
+
+	UPROPERTY()
+	FText Label;
+};
+
 USTRUCT(meta=(ExecuteContext="FAnimNextExecuteContext", Hidden, DocumentationPolicy="None"))
 struct FAnimNextTests_TestBase : public FRigVMStructMutable
 {
@@ -180,6 +195,13 @@ public:
 	static UAnimNextTestFuncLib* GetObj(UUAFComponent* InObj)
 	{
 		return GetMutableDefault<UAnimNextTestFuncLib>();
+	}
+
+	// Drives UOL-resolution-failure tests: matches GetObj's signature but always returns nullptr.
+	UFUNCTION(BlueprintCallable, Category=Test)
+	static UAnimNextTestFuncLib* GetObjNull(UUAFComponent* InObj)
+	{
+		return nullptr;
 	}
 
 	UFUNCTION(BlueprintCallable, Category=Test)

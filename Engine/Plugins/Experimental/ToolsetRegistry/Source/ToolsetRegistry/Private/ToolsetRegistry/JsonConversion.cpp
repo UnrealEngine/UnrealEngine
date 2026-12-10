@@ -1,7 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "ToolsetRegistry/JsonConversion.h"
 
+#include "Dom/JsonValue.h"
 #include "Misc/AssertionMacros.h"
 #include "Policies/CondensedJsonPrintPolicy.h"
 #include "Templates/Function.h"
@@ -83,5 +85,69 @@ namespace UE::ToolsetRegistry::Internal
 				FJsonSerializer::Serialize(JsonValue, TEXT(""), JsonWriter);
 			});
 		return JsonString;
+	}
+
+	TSharedPtr<FJsonValue> RestoreSchemaKeyCase(const TSharedPtr<FJsonValue>& Value, const TSharedPtr<FJsonObject>& Schema)
+	{
+		if (!Value.IsValid() || !Schema.IsValid())
+		{
+			return Value;
+		}
+		if (Value->Type == EJson::Array)
+		{
+			const TSharedPtr<FJsonObject>* ItemsSchema = nullptr;
+			if (!Schema->TryGetObjectField(TEXT("items"), ItemsSchema))
+			{
+				return Value;
+			}
+			TArray<TSharedPtr<FJsonValue>> Restored;
+			for (const TSharedPtr<FJsonValue>& Element : Value->AsArray())
+			{
+				Restored.Add(RestoreSchemaKeyCase(Element, *ItemsSchema));
+			}
+			return MakeShared<FJsonValueArray>(MoveTemp(Restored));
+		}
+		if (Value->Type != EJson::Object)
+		{
+			return Value;
+		}
+
+		const TSharedPtr<FJsonObject>* PropertiesSchema = nullptr;
+		const TSharedPtr<FJsonObject>* AdditionalPropertiesSchema = nullptr;
+		Schema->TryGetObjectField(TEXT("properties"), PropertiesSchema);
+		Schema->TryGetObjectField(TEXT("additionalProperties"), AdditionalPropertiesSchema);
+		if (!PropertiesSchema && !AdditionalPropertiesSchema)
+		{
+			return Value;
+		}
+
+		const TSharedRef<FJsonObject> Restored = MakeShared<FJsonObject>();
+		for (const auto& Field : Value->AsObject()->Values)
+		{
+			FStringView RestoredName(*Field.Key);
+			TSharedPtr<FJsonObject> FieldSchema;
+
+			// Map keys are data, not property names. So they keep their case as is
+			if (!AdditionalPropertiesSchema)
+			{
+				const FSetElementId PropertyId = (*PropertiesSchema)->Values.FindId(Field.Key);
+				if (PropertyId.IsValidId())
+				{
+					// Schema keys match case-insensitively; the stored key is the declared spelling.
+					const auto& Property = (*PropertiesSchema)->Values.Get(PropertyId);
+					const TSharedPtr<FJsonObject>* PropertySchema = nullptr;
+					RestoredName = *Property.Key;
+					FieldSchema = Property.Value.IsValid() && Property.Value->TryGetObject(PropertySchema) ? *PropertySchema : TSharedPtr<FJsonObject>();
+				}
+			}
+			else
+			{
+				FieldSchema = *AdditionalPropertiesSchema;
+			}
+
+			//Both structs and maps need to fixup the values, so recurse
+			Restored->SetField(RestoredName, RestoreSchemaKeyCase(Field.Value, FieldSchema));
+		}
+		return MakeShared<FJsonValueObject>(Restored);
 	}
 }

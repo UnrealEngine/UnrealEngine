@@ -1,7 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "MarketplaceKit.h"
 
+#include "Containers/Ticker.h"
 #include "CoreGlobals.h"
 #include "MarketplaceKitWrapperAPI.h"
 #include "Misc/CommandLine.h"
@@ -123,55 +125,48 @@ static constexpr EMarketplaceType ConvertMarketplaceType(const long Type)
 	}
 }
 
-void FMarketplaceKitModule::GetCurrentTypeAsync(TFunction<void(EMarketplaceType Type, const FString& Name)> Callback)
+void FMarketplaceKitModule::GetCurrentTypeAsync(TDelegate<void(EMarketplaceType Type, FString Name)> Callback)
 {
 	if (!IsMarketplaceKitWrapperAvailable())
 	{
-		Callback(EMarketplaceType::NotAvailable, FString());
+		Callback.ExecuteIfBound(EMarketplaceType::NotAvailable, FString());
 		return;
 	}
 
 	// C callbacks don't support captures, so store context in statics.
 	// The Swift side dispatches the callback on the main thread, so only one can be in flight at a time.
-	static TFunction<void(EMarketplaceType, const FString&)>* PendingGetCurrentCallback = nullptr;
-	static FMarketplaceKitModule* PendingSelf = nullptr;
+	static TDelegate<void(EMarketplaceType, FString), FDefaultTSDelegateUserPolicy> PendingGetCurrentCallback;
+	if (PendingGetCurrentCallback.IsBound())
+	{
+		UE_LOGF(LogMarketplaceKit, Warning, "MKW_GetCurrent is already in flight");
+		Callback.ExecuteIfBound(EMarketplaceType::NotAvailable, FString());
+		return;
+	}
 
-	PendingGetCurrentCallback = new TFunction<void(EMarketplaceType, const FString&)>(MoveTemp(Callback));
-	PendingSelf = this;
+	PendingGetCurrentCallback = TDelegate<void(EMarketplaceType, FString), FDefaultTSDelegateUserPolicy>::CreateLambda(
+		[this, UserCallback = MoveTemp(Callback)](EMarketplaceType ConvertedType, FString ConvertedName)
+		{
+			ExecuteOnGameThread(TEXT("MarketplaceKit.GetCurrentType"),
+				[this, UserCallback, ConvertedType, ConvertedName = MoveTemp(ConvertedName)]()
+				{
+					UE_LOGF(LogMarketplaceKit, Log, "MKW_GetCurrent callback %ls %ls", *LexToString(ConvertedType), *ConvertedName);
+
+					CachedType = ConvertedType;
+					CachedName = ConvertedName;
+					bCachedTypeValid = true;
+
+					EMarketplaceType EffectiveType;
+					FString EffectiveName;
+					GetEffectiveType(EffectiveType, EffectiveName);
+
+					UserCallback.ExecuteIfBound(EffectiveType, EffectiveName);
+				});
+		});
 
 	MKW_GetCurrent([](long Type, const char* Name)
-		{
-			const EMarketplaceType ConvertedType = ConvertMarketplaceType(Type);
-		const FString ConvertedName = FString(UTF8_TO_TCHAR(Name ? Name : ""));
-
-		UE_LOGF(LogMarketplaceKit, Log, "MKW_GetCurrent callback %ls %ls", *LexToString(ConvertedType), *ConvertedName);
-
-		if (PendingSelf)
-		{
-			PendingSelf->CachedType = ConvertedType;
-			PendingSelf->CachedName = ConvertedName;
-			PendingSelf->bCachedTypeValid = true;
-		}
-
-		if (PendingGetCurrentCallback)
-		{
-			EMarketplaceType EffectiveType;
-			FString EffectiveName;
-			if (PendingSelf)
-			{
-				PendingSelf->GetEffectiveType(EffectiveType, EffectiveName);
-			}
-			else
-			{
-				EffectiveType = ConvertedType;
-				EffectiveName = ConvertedName;
-			}
-
-			(*PendingGetCurrentCallback)(EffectiveType, EffectiveName);
-			delete PendingGetCurrentCallback;
-			PendingGetCurrentCallback = nullptr;
-			PendingSelf = nullptr;
-		}
+	{
+		PendingGetCurrentCallback.ExecuteIfBound(ConvertMarketplaceType(Type), FString(UTF8_TO_TCHAR(Name ? Name : "")));
+		PendingGetCurrentCallback.Unbind();
 	});
 }
 
@@ -183,13 +178,48 @@ void FMarketplaceKitModule::RequestCTTokenAsync(TDelegate<void(bool Success, FSt
 		return;
 	}
 
-	static TDelegate<void(bool, FString)> PendingCTTokenCallback;
-	PendingCTTokenCallback = MoveTemp(Callback);
+	static TDelegate<void(bool, FString), FDefaultTSDelegateUserPolicy> PendingCTTokenCallback;
+	if (PendingCTTokenCallback.IsBound())
+	{
+		UE_LOGF(LogMarketplaceKit, Warning, "MKW_RequestCTToken is already in flight");
+		Callback.ExecuteIfBound(false, FString(TEXT("CT token request already in flight")));
+		return;
+	}
+
+	PendingCTTokenCallback = TDelegate<void(bool, FString), FDefaultTSDelegateUserPolicy>::CreateLambda(
+		[UserCallback = MoveTemp(Callback)](bool Success, FString Output)
+		{
+			ExecuteOnGameThread(TEXT("MarketplaceKit.RequestCTToken"),
+				[UserCallback, Success, Output = MoveTemp(Output)]()
+				{
+					UserCallback.ExecuteIfBound(Success, Output);
+				});
+		});
 
 	MKW_RequestCTToken([](bool Success, const char* Output)
 	{
 		PendingCTTokenCallback.ExecuteIfBound(Success, FString(UTF8_TO_TCHAR(Output ? Output : "")));
 		PendingCTTokenCallback.Unbind();
+	});
+}
+
+void FMarketplaceKitModule::RequestStoreReviewAsync()
+{
+	if (!MKW_RequestStoreReview)
+	{
+		UE_LOGF(LogMarketplaceKit, Warning, "MKW_RequestStoreReview unavailable; MarketplaceKitWrapper framework not loaded");
+		return;
+	}
+
+	MKW_RequestStoreReview([](bool Success, const char* Output)
+	{
+		ExecuteOnGameThread(TEXT("MarketplaceKit.RequestStoreReview"),
+			[Success, OutputString = FString(UTF8_TO_TCHAR(Output ? Output : ""))]()
+			{
+				UE_LOGF(LogMarketplaceKit, Log, "MKW_RequestStoreReview callback [%ls] %ls",
+						Success ? TEXT("SUCCESS") : TEXT("FAILURE"),
+						*OutputString);
+			});
 	});
 }
 
@@ -210,6 +240,8 @@ void FMarketplaceKitModule::GetEligibilityRegionAsync()
 	// ShutdownModule can null it out if the module is unloaded before the callback fires.
 	GPendingEligibilityRegionSelf = this;
 
+	// Runs on the main thread, not the game thread. Deliberately not deferred with ExecuteOnGameThread the way
+	// other MKW_* Callbacks are to not delay load time / boot
 	MKW_GetEligibilityRegion([](bool Success, const char* Output)
 	{
 		const FString OutputString(UTF8_TO_TCHAR(Output ? Output : ""));

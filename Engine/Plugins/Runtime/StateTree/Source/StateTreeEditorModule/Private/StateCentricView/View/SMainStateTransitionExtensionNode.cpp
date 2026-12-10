@@ -1,17 +1,22 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "StateCentricView/View/SMainStateTransitionExtensionNode.h"
 
+#include "Customizations/Widgets/SAddTransitionMenu.h"
 #include "StateCentricView/ViewModel/StateCentricViewEditorDataExtension.h"
 #include "StateCentricView/StateCentricViewSettings.h"
 #include "StateCentricView/View/StateCentricViewUtils.h"
 #include "StateCentricView/View/STransitionNode.h"
-#include "Customizations/Widgets/SAddTransitionMenu.h"
+#include "StateTreeDragDrop.h"
 #include "StateTreeEditorStyle.h"
+#include "StateTreeTypes.h"
 
 #include "Framework/Application/SlateApplication.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "InputCoreTypes.h"
+#include "ScopedTransaction.h"
+#include "SDropTarget.h"
 #include "Styling/SlateBrush.h"
 #include "Styling/StyleColors.h"
 #include "Widgets/SCompoundWidget.h"
@@ -27,26 +32,33 @@ namespace UE::StateTree::Editor::StateCentricView
 {
 
 /**
- * Thin wrapper widget that intercepts right-mouse-button-down events in the transition body.
- * Unhandled right-clicks from deeper widgets bubble up and are captured here so the parent
- * can show the 'Add Transition' context menu without interfering with any left-click interactions
- * on existing transition rows.
+ * Wrapper widget for the transition body area. Adds support for:
+ *   - Right-mouse-button capture so the parent can open the 'Add Transition' context menu
+ *   - Standard drag drop behavior & highlighting
  */
-class STransitionBodyMouseCapture : public SCompoundWidget
+class STransitionBodyBackground : public SDropTarget
 {
 public:
-	SLATE_BEGIN_ARGS(STransitionBodyMouseCapture) {}
+	SLATE_BEGIN_ARGS(STransitionBodyBackground) {}
 		SLATE_DEFAULT_SLOT(FArguments, Content)
 		SLATE_EVENT(FPointerEventHandler, OnRightMouseButtonDown)
+		SLATE_EVENT(SDropTarget::FVerifyDrag, OnAllowDrop)
+		SLATE_EVENT(FOnDrop, OnDropped)
 	SLATE_END_ARGS()
 
 	void Construct(const FArguments& InArgs)
 	{
 		OnRightMouseButtonDownHandler = InArgs._OnRightMouseButtonDown;
-		ChildSlot
-		[ 
-			InArgs._Content.Widget 
-		];
+
+		SDropTarget::Construct(
+			SDropTarget::FArguments()
+			.OnAllowDrop(InArgs._OnAllowDrop)
+			.OnDropped(InArgs._OnDropped)
+			.Content()
+			[ 
+				InArgs._Content.Widget 
+			]
+		);
 	}
 
 	virtual FReply OnMouseButtonDown(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override
@@ -322,14 +334,26 @@ TSharedRef<SWidget> SMainStateTransitionExtensionNode::Construct_GenerateNodeBod
 		TSharedRef<SWidget> TransitionsView =
 			FStateCentricViewUtils::GenerateTransitionsViewWidget(InLOD, ViewModel.ToSharedRef(), ViewState.Get(), TransitionDirection);
 
-		// At Full LOD, wrap the body in a mouse-capture widget so right-clicking anywhere
-		// in the area (including behind existing transition rows) opens the Add Transition menu.
+		// At Full LOD, wrap the body so that:
+		//   - Right-clicks anywhere in the area open the Add Transition menu.
+		//   - A drop-accept background overlay appears while a valid state drag hovers over it.
 		if (InLOD == EExtendableNodeLOD::Full)
 		{
-			return SNew(STransitionBodyMouseCapture)
-				.OnRightMouseButtonDown(this, &SMainStateTransitionExtensionNode::HandleTransitionAreaRightClick)
-				[ 
-					TransitionsView 
+			return SNew(SOverlay)
+				+ SOverlay::Slot()
+				.Padding(4.f)
+				[
+					SNew(STransitionBodyBackground)
+					.OnRightMouseButtonDown(this, &SMainStateTransitionExtensionNode::HandleTransitionAreaRightClick)
+					.OnAllowDrop(this, &SMainStateTransitionExtensionNode::HandleOnAllowDropState)
+					.OnDropped(this, &SMainStateTransitionExtensionNode::HandleOnDroppedState)
+					[
+						SNullWidget::NullWidget
+					]
+				]
+				+ SOverlay::Slot()
+				[
+					TransitionsView
 				];
 		}
 
@@ -337,6 +361,66 @@ TSharedRef<SWidget> SMainStateTransitionExtensionNode::Construct_GenerateNodeBod
 	}
 
 	return SNullWidget::NullWidget;
+}
+
+bool SMainStateTransitionExtensionNode::HandleOnAllowDropState(TSharedPtr<FDragDropOperation> DragOp) const
+{
+	if (TransitionDirection != EStateTransitionDirection::Out || CurrentLOD != EExtendableNodeLOD::Full)
+	{
+		return false;
+	}
+
+	if (!DragOp.IsValid() 
+		|| !DragOp->IsOfType<FStateTreeSelectedDragDrop>() 
+		|| StaticCastSharedPtr<FStateTreeSelectedDragDrop>(DragOp)->IsDraggingNode())
+	{
+		return false;
+	}
+
+	TArray<UStateTreeState*> OutDroppedStates;
+	ViewModel->GetSelectedStates(OutDroppedStates);
+
+	// Reject dropping only our own state into out-transitions, our own state being in a multi-select is fine
+	if (!ViewState.IsValid() || (OutDroppedStates.Num() == 1 && OutDroppedStates.Last() == ViewState.Get()))
+	{
+		return false;
+	}
+
+	return true;
+}
+
+FReply SMainStateTransitionExtensionNode::HandleOnDroppedState(const FGeometry& /*MyGeometry*/, const FDragDropEvent& DragDropEvent)
+{
+	if (ViewState.IsValid())
+	{
+		// State centric doesn't update view state for multi or drag selection, so we can get the dragged states from the view model selection.
+		// Note: There is a chance this can drop incorrect states if selection changes mid-drag. But currently this mid-drag change does not occur.
+		TArray<UStateTreeState*> OutDroppedStates;
+		ViewModel->GetSelectedStates(OutDroppedStates);
+
+		const FScopedTransaction Transaction(LOCTEXT("StateCentricDropTransitions", "Add Transitions via DragDrop"));
+
+		FStateTreeTransition DefaultTransition;
+		for (const UStateTreeState* DroppedState : OutDroppedStates)
+		{
+			// For a multi-selection, we can drop everything but ourselves
+			if (DroppedState == ViewState.Get())
+			{
+				continue;
+			}
+
+			ViewModel->AddTransition(
+				ViewState.Get(),
+				DefaultTransition.Trigger,
+				EStateTreeTransitionType::GotoState,
+				DroppedState);
+		}
+
+		// Now that the drop is complete, go ahead and restore the selection to our view state
+		ViewModel->SetSelection(ViewState.Get());
+	}
+
+	return FReply::Handled();
 }
 
 FReply SMainStateTransitionExtensionNode::HandleOnCollapseClicked()

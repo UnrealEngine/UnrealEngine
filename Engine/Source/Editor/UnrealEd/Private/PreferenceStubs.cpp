@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 
 #include "CoreMinimal.h"
@@ -47,6 +48,7 @@ UPhysicsAssetEditorOptions::UPhysicsAssetEditorOptions(const FObjectInitializer&
 	bHideCenterOfMassForKinematicBodies = false;
 	bSimulationFloorCollisionEnabled = true;
 	COMRenderSize = 1.0f;
+	COMRenderLineThickness = 1.0f;
 	ConstraintDrawSize = 1.0f;
 
 	// view options
@@ -110,6 +112,7 @@ void FViewportConfigOptions::SetToDefault()
 {
 	ViewModeIndex = VMI_Lit;
 	ViewFOV = 53.43f;
+	NearClipPlane = 0.0f;
 	CameraSpeedSettings = FEditorViewportCameraSpeedSettings();
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	CameraSpeedSetting_DEPRECATED = 4;
@@ -214,12 +217,27 @@ void UPersonaOptions::SetMuteAudio( bool bInMuteAudio )
 	SaveConfig();
 }
 
+void UPersonaOptions::SetUseAudioAttenuation( bool bInUseAudioAttenuation )
+{
+	bUseAudioAttenuation = bInUseAudioAttenuation;
+	SaveConfig();
+}
+
 void UPersonaOptions::SetViewFOV( FName InContext, float InViewFOV, int32 InViewportIndex )
 {
 	check(InViewportIndex >= 0 && InViewportIndex < 4);
 
 	FAssetEditorOptions& Options = GetAssetEditorOptions(InContext);
 	Options.ViewportConfigs[InViewportIndex].ViewFOV = InViewFOV;
+	SaveConfig();
+}
+
+void UPersonaOptions::SetNearClipPlane( FName InContext, float InNearClipPlane, int32 InViewportIndex )
+{
+	check(InViewportIndex >= 0 && InViewportIndex < 4);
+
+	FAssetEditorOptions& Options = GetAssetEditorOptions(InContext);
+	Options.ViewportConfigs[InViewportIndex].NearClipPlane = InNearClipPlane;
 	SaveConfig();
 }
 

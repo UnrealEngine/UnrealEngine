@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 #pragma once
 
 #include "CoreMinimal.h"
@@ -141,6 +142,9 @@ public:
 	
 	UE_API virtual void AddToDetails (FInstancedPropertyBag& PropertyBag, int32 ColumnIndex, int32 RowIndex) override;
 	UE_API virtual void SetFromDetails(FInstancedPropertyBag& PropertyBag, int32 ColumnIndex, int32 RowIndex) override;
+
+	// Sets a cell's Value and keeps its ValueName in sync, so PostLoad/EnumChanged don't restore a stale value from the name
+	UE_API void SetValue(uint8 Value, int32 RowIndex);
 
 	UE_API virtual void EnumChanged(const UEnum* Enum) override;
 #endif

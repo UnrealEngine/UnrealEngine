@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -187,8 +188,19 @@ public:
 	 * 
 	 * Call with nullptr to clear the existing Collection.
 	 */
-	UFUNCTION(BlueprintCallable, Category = "MetaHuman|Instance")
 	void SetMetaHumanCollection(UMetaHumanCollection* InCollection);
+
+	/** 
+	 * Set the MetaHuman Collection that this instance will assemble from.
+	 * 
+	 * Call with nullptr to clear the existing Collection.
+	 * 
+	 * In the editor, refuses Instance assets, Instances owned by Collection assets and editing
+	 * session staged copies. An Instance asset's Collection cannot be reassigned; create a new Instance
+	 * with MetaHumanInstanceFactory instead.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "MetaHuman|Instance", meta = (DisplayName = "Set MetaHuman Collection", ScriptName = "SetMetaHumanCollection"))
+	void K2_SetMetaHumanCollection(UMetaHumanCollection* InCollection);
 
 	/** 
 	 * Return the MetaHuman Collection that this instance will assemble from.
@@ -211,18 +223,59 @@ public:
 	 */
 	void CopyContentsFrom(TNotNull<const UMetaHumanInstance*> Other);
 
+#if WITH_EDITOR
+	/**
+	 * Carries selections and parameter paths across a root-item identity rename; joins the caller's transaction.
+	 * If a remapped override path already has a bag, the renamed item's entire bag replaces it without merging.
+	 */
+	bool TryRemapRootItemKey(const FMetaHumanPaletteItemKey& OldKey, const FMetaHumanPaletteItemKey& NewKey);
+#endif
+
 	/** 
 	 * Remove any existing selections for this slot and select only the given item.
 	 * 
-	 * If ItemKey is NAME_None, no item will be selected for this slot.
+	 * If ItemKey is an empty item key, no item will be selected for this slot.
+	 *
+	 * Item keys for a slot can be found with GetItemKeysForSlot on the Collection. Some selections
+	 * constrain others, e.g. in a Crowd Collection the Body determines which Heads are compatible, so select
+	 * those items first and use GetAllowedItemKeysForSlot on this Instance to find the remaining
+	 * compatible items.
 	 */
-	UFUNCTION(BlueprintCallable, Category = "Slots")
 	void SetSingleSlotSelection(FName SlotName, const FMetaHumanPaletteItemKey& ItemKey);
 	void SetSingleSlotSelection(const FMetaHumanPaletteItemPath& ParentItemPath, FName SlotName, const FMetaHumanPaletteItemKey& ItemKey);
 
+	/** 
+	 * Remove any existing selections for this slot and select only the given item.
+	 * 
+	 * If ItemKey is an empty item key, no item will be selected for this slot.
+	 *
+	 * Item keys for a slot can be found with GetItemKeysForSlot on the Collection. Some selections
+	 * constrain others, e.g. in a Crowd Collection the Body determines which Heads are compatible, so select
+	 * those items first and use GetAllowedItemKeysForSlot on this Instance to find the remaining
+	 * compatible items.
+	 *
+	 * In the editor, refuses Instance assets, Instances owned by Collection assets and editing
+	 * session staged copies. Use the session handle's SetSlotSelection for those.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Slots", meta = (DisplayName = "Set Single Slot Selection", ScriptName = "SetSingleSlotSelection"))
+	void K2_SetSingleSlotSelection(FName SlotName, const FMetaHumanPaletteItemKey& ItemKey);
+
 	// Adds the provided slot selection if valid, e.g. won't allow duplicate selections or multiple selections for slots that don't allow it
-	UFUNCTION(BlueprintCallable, Category = Instance)
 	[[nodiscard]] bool TryAddSlotSelection(const FMetaHumanPipelineSlotSelection& Selection);
+
+	/**
+	 * Adds the provided slot selection if valid, e.g. won't allow duplicate selections or multiple
+	 * selections for slots that don't allow it.
+	 *
+	 * In the editor, refuses Instance assets, Instances owned by Collection assets and editing
+	 * session staged copies. Use the session handle's AddSlotSelection for those.
+	 */
+	UFUNCTION(BlueprintCallable, Category = Instance, meta = (DisplayName = "Try Add Slot Selection", ScriptName = "TryAddSlotSelection"))
+	[[nodiscard]] bool K2_TryAddSlotSelection(const FMetaHumanPipelineSlotSelection& Selection);
+
+	/** Returns a copy of the selections, without their internal metadata. Edit selections through an editing session. */
+	UFUNCTION(meta = (PythonCallable))
+	TArray<FMetaHumanPipelineSlotSelection> GetSlotSelections() const;
 
 	/** 
 	 * Get a single item selection for this slot, if there is at least one.
@@ -308,6 +361,10 @@ public:
 	 */
 	TMap<FMetaHumanPaletteItemPath, FInstancedPropertyBag> GetOverriddenInstanceParameters() const;
 
+	/** Returns the overrides for an item, or an empty bag if it has none. An empty path refers to the Collection. */
+	UFUNCTION(meta = (PythonCallable))
+	FInstancedPropertyBag GetInstanceParameterOverrides(const FMetaHumanPaletteItemPath& ItemPath) const;
+
 	/**
 	 * Returns the Instance Parameters produced by the last assembly and their effective values.
 	 * 
@@ -362,6 +419,15 @@ public:
 
 	virtual void PreSave(FObjectPreSaveContext ObjectSaveContext) override;
 	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+	virtual bool CanEditChange(const FProperty* InProperty) const override;
+
+	/**
+	 * Marks this Instance as an editing session's staged copy, which script and Blueprint
+	 * mutators refuse to edit directly. Set by the session that owns the copy.
+	 */
+	void MarkAsSessionStagingCopy();
+
+	bool IsSessionStagingCopy() const;
 #endif // WITH_EDITOR
 
 	// UObject interface
@@ -440,8 +506,12 @@ private:
 	 * Transient so that it's always freshly recreated on load and there's no chance of stale 
 	 * references being kept to the Collection's built data, or of other assets saving references
 	 * to this assembly output into their packages.
+	 *
+	 * NonTransactional because Transient alone doesn't stop transactions recording it, and
+	 * assembly output can be very large. An Undo that affects this Instance clears it instead.
+	 * The same applies to the other assembly output properties below.
 	 */
-	UPROPERTY(Transient, DuplicateTransient)
+	UPROPERTY(Transient, DuplicateTransient, NonTransactional)
 	FMetaHumanProcessedAssemblyOutput EditorAssemblyOutput;
 #endif
 
@@ -453,14 +523,14 @@ private:
 	 * If bIsAssemblyOutputCooked is true, this data was created during cook and the Instance can't
 	 * be modified or re-assembled at runtime.
 	 */
-	UPROPERTY(DuplicateTransient)
+	UPROPERTY(DuplicateTransient, NonTransactional)
 	FMetaHumanProcessedAssemblyOutput RuntimeAssemblyOutput;
 
 	/**
 	 * True if this Instance was loaded from a cooked package and has a valid baked
 	 * RuntimeAssemblyOutput. When true, edits and re-assembly are not permitted.
 	 */
-	UPROPERTY(Transient, DuplicateTransient)
+	UPROPERTY(Transient, DuplicateTransient, NonTransactional)
 	bool bIsAssemblyOutputCooked = false;
 
 	/**
@@ -479,10 +549,13 @@ private:
 	 */
 	UPROPERTY(VisibleAnywhere, Transient, Category = Instance)
 	EMetaHumanInstanceCookBehavior WillCookAsAssembled = EMetaHumanInstanceCookBehavior::PipelineDefault;
+
+	// Not a property, so it isn't serialized, duplicated, copied or transacted
+	bool bIsSessionStagingCopy = false;
 #endif
 
 	/** Used by the assembly that's currently in progress */
-	UPROPERTY(Transient, DuplicateTransient)
+	UPROPERTY(Transient, DuplicateTransient, NonTransactional)
 	FMetaHumanInstanceParameterCollection CurrentOverriddenAssemblyParameters;
 
 	UPROPERTY()

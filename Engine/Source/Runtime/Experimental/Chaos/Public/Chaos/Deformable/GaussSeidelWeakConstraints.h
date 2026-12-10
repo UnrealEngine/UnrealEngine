@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 #pragma once
 
 #include "Chaos/BoundingVolumeHierarchy.h"
@@ -15,6 +16,14 @@
 #include "Chaos/Triangle.h"
 #include "Chaos/TriangleCollisionPoint.h"
 #include "Chaos/TriangleMesh.h"
+
+namespace Chaos
+{
+	class FDebugDrawHandle;
+}
+struct FDeformableDebugDrawParams;
+struct FDeformableDebugDrawFilter;
+
 namespace Chaos::Softs
 {
 	using Chaos::TVec3;
@@ -102,7 +111,7 @@ namespace Chaos::Softs
 	struct FGaussSeidelSpringConstraints
 	{
 	public:
-		//TODO(Yizhou): Add unittest for Gauss Seidel Weak Constraints
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		CHAOS_API FGaussSeidelSpringConstraints(
 			const TArray<TArray<int32>>& InIndices,
 			const TArray<TArray<FSolverReal>>& InWeights,
@@ -111,7 +120,7 @@ namespace Chaos::Softs
 			const TArray<TArray<FSolverReal>>& InSecondWeights,
 			const TArray<bool>& InIsAnisotropic,
 			const TArray<bool>& InZeroRestLength,
-			const FDeformableXPBDWeightedSpringConstraintParams& InParams
+			const FDeformableXPBDWeightedSpringConstraintParams& InParams = FDeformableXPBDWeightedSpringConstraintParams()
 		);
 
 		// Scalar-bool overload: applies the same bIsAnisotropic and bIsZeroRestLength to all constraints
@@ -133,8 +142,9 @@ namespace Chaos::Softs
 			const TArray<FSolverReal>& InStiffness,
 			const TArray<TArray<int32>>& InSecondIndices,
 			const TArray<TArray<FSolverReal>>& InSecondWeights,
-			const FDeformableXPBDWeightedSpringConstraintParams& InParams
+			const FDeformableXPBDWeightedSpringConstraintParams& InParams = FDeformableXPBDWeightedSpringConstraintParams()
 		);
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 		struct FGaussSeidelConstraintHandle
 		{
@@ -187,6 +197,19 @@ namespace Chaos::Softs
 		int32 GetInitialWCSize() const { return InitialWCSize; }
 		const FGaussSeidelSpringConstraintData& GetConstraintsData() const { return ConstraintsData; }
 
+#if CHAOS_DEBUG_DRAW
+		/** Draws only static (initial) constraints in the range [0, InitialWCSize). Params.Filter is source-side;
+		 *  TargetFilter is target-side (same for single-softbody). Subclasses with class-level semantics may override. */
+		CHAOS_API virtual void DebugDrawStatic(const FSolverParticlesRange& SourceParticles, const FSolverParticlesRange& TargetParticles, const Chaos::FDebugDrawHandle& Handle, const FDeformableDebugDrawParams& Params, const FDeformableDebugDrawFilter& TargetFilter) const;
+
+		CHAOS_API virtual void DebugDrawStatic(const FSolverParticlesRange& Particles, const Chaos::FDebugDrawHandle& Handle, const FDeformableDebugDrawParams& Params) const;
+
+		/** Draws only dynamically added collision constraints in the range [InitialWCSize, Size()). Subclasses with class-level semantics (e.g. all-collision) may override. */
+		CHAOS_API virtual void DebugDrawCollision(const FSolverParticlesRange& SourceParticles, const FSolverParticlesRange& TargetParticles, const Chaos::FDebugDrawHandle& Handle, const FDeformableDebugDrawParams& Params, const FDeformableDebugDrawFilter& TargetFilter) const;
+
+		CHAOS_API virtual void DebugDrawCollision(const FSolverParticlesRange& Particles, const Chaos::FDebugDrawHandle& Handle, const FDeformableDebugDrawParams& Params) const;
+#endif
+
 	protected:
 		CHAOS_API virtual void SetConstraintsRestLength(const FSolverParticlesRange& InParticles, const FSolverParticlesRange& InSecondParticles);
 
@@ -220,6 +243,13 @@ namespace Chaos::Softs
 		TArray<TArray<int32>> NoCollisionWCIncidentElements;
 		TArray<TArray<int32>> NoCollisionWCIncidentElementsLocal;
 
+#if CHAOS_DEBUG_DRAW
+		CHAOS_API void DebugDrawRange(const FSolverParticlesRange& SourceParticles, const FSolverParticlesRange& TargetParticles,
+			int32 StartIdx, int32 EndIdx,
+			const FLinearColor& SingleVertexColor, const FLinearColor& MultiVertexColor, const FLinearColor& SpringColor,
+			const Chaos::FDebugDrawHandle& Handle, const FDeformableDebugDrawParams& Params, const FDeformableDebugDrawFilter& TargetFilter) const;
+#endif
+
 	private:
 		CHAOS_API virtual void ComputeIncidentElements();
 
@@ -233,10 +263,7 @@ namespace Chaos::Softs
 
 		void UpdatePointTriangleCollisionWCData(const FSolverParticles& Particles);
 
-		CHAOS_API void VisualizeAllBindings(const FSolverParticlesRange& InParticles, const FSolverReal Dt) const;
-
 		int32 InitialWCSize;
-		FDeformableXPBDWeightedSpringConstraintParams DebugDrawParams;
 	};
 
 	template <typename T>

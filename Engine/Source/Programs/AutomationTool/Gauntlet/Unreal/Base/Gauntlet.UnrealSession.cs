@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 using AutomationTool;
 using EpicGames.Core;
@@ -253,6 +254,12 @@ namespace Gauntlet
 
 			string RoleName = RoleType.ToString().ToLower();
 			RequiredFlavor = Globals.Params.ParseValue(RoleName + "flavor", "");
+
+			// Strip leading dash from flavor if present, since GetExecutableName adds it automatically
+			if (!string.IsNullOrEmpty(RequiredFlavor) && RequiredFlavor.StartsWith("-"))
+			{
+				RequiredFlavor = RequiredFlavor.Substring(1);
+			}
 
 			InstallOnly = false;
 			DeferredLaunch = false;
@@ -780,7 +787,7 @@ namespace Gauntlet
 					// TODO: dispose managed state (managed objects).
 				}
 
-				ShutdownSession();
+				ShutdownSession(true);
 				disposedValue = true;
 			}
 		}
@@ -1021,11 +1028,11 @@ namespace Gauntlet
 		/// Shuts down the current session (if any)
 		/// </summary>
 		/// <returns></returns>
-		public void ShutdownSession()
+		public void ShutdownSession(bool bReleaseDevices = false)
 		{
 			ShutdownInstance();
 
-			if (!ShouldRetainDevices)
+			if (!ShouldRetainDevices || bReleaseDevices)
 			{
 				ReleaseSessionDevices();
 			}

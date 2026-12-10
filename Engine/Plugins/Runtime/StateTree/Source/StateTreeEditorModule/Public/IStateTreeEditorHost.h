@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -27,6 +28,10 @@ public:
 	virtual FName GetCompilerTabName() const = 0;
 	virtual bool ShouldShowCompileButton() const = 0;
 	virtual bool CanToolkitSpawnWorkspaceTab() const = 0;
+	virtual bool ShouldCreateDefaultToolkitTab() const = 0;
+
+	// Lets a host handle compilation itself, return true to skip the default StateTree compile.
+	virtual bool HandleCompile() { return false; }
 
 	virtual UStateTree* GetStateTree() const = 0;
 	virtual FSimpleMulticastDelegate& OnStateTreeChanged() = 0;

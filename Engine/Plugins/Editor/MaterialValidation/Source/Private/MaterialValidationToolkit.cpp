@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "MaterialValidationToolkit.h"
 
@@ -11,6 +12,7 @@
 #include "MaterialValidationGroupDiff.h"
 #include "MaterialValidationLibrary.h"
 #include "MaterialValidationLibraryTypes.h"
+#include "SMaterialValidationSwitchDetailPanel.h"
 #include "MaterialValidationToolkitShared.h"
 #include "Misc/NotifyHook.h"
 #include "Misc/TextFilterExpressionEvaluator.h"
@@ -23,7 +25,9 @@
 #include "Widgets/Input/SCheckBox.h"
 #include "Widgets/Input/SComboButton.h"
 #include "Widgets/Input/SSearchBox.h"
+#include "Widgets/Layout/SBox.h"
 #include "Widgets/Layout/SScrollBox.h"
+#include "Widgets/Layout/SWidgetSwitcher.h"
 #include "Widgets/Text/STextBlock.h"
 #include "Widgets/Views/SHeaderRow.h"
 #include "Widgets/Views/SListView.h"
@@ -137,11 +141,16 @@ const FName FMaterialStats::ColumnId_ShaderCount("CID_ShaderCount");
 const FName FMaterialStats::ColumnId_StaticSwitchCount("CID_StaticSwitchCount");
 const FName FMaterialStats::ColumnId_ComponentMaskCount("CID_ComponentMaskCount");
 
+using FExperimentCustomDisplay = TFunction<TSharedPtr<SWidget>(struct FExperimentData const&)>;
+
 struct FExperimentData
 {
 	FString Name;
+	FString Category;
 	uint32 ReductionCount = 0;
 	float ReductionPercent = 0.0f;
+
+	FExperimentCustomDisplay CustomDisplay;
 
 	static const FName ColumnId_Name;
 	static const FName ColumnId_ReductionCount;
@@ -188,12 +197,121 @@ public:
 	}
 };
 
-class SExperimentsTable : public SCompoundWidget
+DECLARE_DELEGATE_OneParam(FOnExperimentRowItemSelect, TSharedPtr<FExperimentData>);
+
+/** A single tab's content: a list view of experiment rows for one category. */
+class SExperimentCategoryTab : public SCompoundWidget
 {
+	TSharedPtr<SSplitter> Splitter;
 	TSharedPtr<SListView<TSharedPtr<FExperimentData>>> ListView;
-	TSharedPtr<SHeaderRow> HeaderRow;
+	TSharedPtr<SBox> DetailPanelBox;
 	TArray<TSharedPtr<FExperimentData>> Rows;
 	float NameColumnWidth = 500.0f;
+
+public:
+	SLATE_BEGIN_ARGS(SExperimentCategoryTab) {}
+	SLATE_END_ARGS()
+
+	void Construct(const FArguments& InArgs)
+	{
+		ChildSlot
+		[
+			SAssignNew(Splitter, SSplitter)
+			.Orientation(Orient_Horizontal)
+
+			+ SSplitter::Slot()
+			.Value(0.3f)
+			[
+				SNew(SBox)
+				[
+					SAssignNew(ListView, SListView<TSharedPtr<FExperimentData>>)
+				.SelectionMode(ESelectionMode::Single)
+				.OnSelectionChanged_Lambda([this](TSharedPtr<FExperimentData> InItem, ESelectInfo::Type)
+				{
+					OnRowSelected(InItem);
+				})
+				.HeaderRow(
+					SNew(SHeaderRow)
+					+ SHeaderRow::Column(FExperimentData::ColumnId_Name)
+						.HAlignHeader(HAlign_Center).HAlignCell(HAlign_Left)
+						.DefaultLabel(LOCTEXT("ExperimentName", "Experiment"))
+					+ SHeaderRow::Column(FExperimentData::ColumnId_ReductionCount)
+						.HAlignHeader(HAlign_Center).HAlignCell(HAlign_Center)
+						.DefaultLabel(LOCTEXT("ExperimentReductionCount", "Reduction"))
+					+ SHeaderRow::Column(FExperimentData::ColumnId_ReductionPercent)
+						.HAlignHeader(HAlign_Center).HAlignCell(HAlign_Center)
+						.DefaultLabel(LOCTEXT("ExperimentReductionPercent", "Reduction %"))
+				)
+				.ListItemsSource(&Rows)
+				.OnGenerateRow_Lambda([](TSharedPtr<FExperimentData> InItem, const TSharedRef<STableViewBase>& InOwnerTable)
+				{
+					return SNew(SExperimentTableRow, InOwnerTable).Item(InItem);
+				})
+				] 
+			]
+
+			+ SSplitter::Slot()
+			.Value(0.7f)
+			[
+				SAssignNew(DetailPanelBox, SBox)
+				[
+					SNew(STextBlock)
+					.Text(LOCTEXT("DetailEmpty", "Select an experiment to see details."))
+					.Margin(FMargin(8))
+				]
+			]
+		];
+	}
+
+	void SetRows(TArray<TSharedPtr<FExperimentData>> const& InRows)
+	{
+		Rows = InRows;
+		if (ListView.IsValid())
+		{
+			ListView->RebuildList();
+		}
+	}
+
+private:
+	void OnRowSelected(TSharedPtr<FExperimentData> InItem)
+	{
+		if (!DetailPanelBox.IsValid())
+		{
+			return;
+		}
+
+		if (!InItem.IsValid() || !InItem->CustomDisplay)
+		{
+			DetailPanelBox->SetContent(
+				SNew(STextBlock)
+				.Text(LOCTEXT("DetailNone", "No details available for this experiment."))
+				.Margin(FMargin(8))
+			);
+			return;
+		}
+
+		TSharedPtr<SWidget> CustomWidget = InItem->CustomDisplay(*InItem);
+		if (CustomWidget.IsValid())
+		{
+			DetailPanelBox->SetContent(CustomWidget.ToSharedRef());
+		}
+		else
+		{
+			DetailPanelBox->SetContent(
+				SNew(STextBlock)
+				.Text(LOCTEXT("DetailNone", "No details available for this experiment."))
+				.Margin(FMargin(8))
+			);
+		}
+	}
+};
+
+/** Container widget that groups experiments into category tabs. */
+class SExperimentsTable : public SCompoundWidget
+{
+	TArray<FString> CategoryNames;
+	TArray<TSharedPtr<SExperimentCategoryTab>> CategoryTabs;
+	int32 ActiveTabIndex = 0;
 
 public:
 	SLATE_BEGIN_ARGS(SExperimentsTable) {}
@@ -201,48 +319,105 @@ public:
 
 	void Construct(const FArguments& InArgs)
 	{
-		HeaderRow = SNew(SHeaderRow)
-			+ SHeaderRow::Column(FExperimentData::ColumnId_Name)
-				.HAlignHeader(HAlign_Center).HAlignCell(HAlign_Left)
-				.DefaultLabel(LOCTEXT("ExperimentName", "Experiment"))
-				.ManualWidth(NameColumnWidth)
-				.ManualWidth_Lambda([this]() { return NameColumnWidth; })
-				.OnWidthChanged_Lambda([this](float NewWidth) { NameColumnWidth = NewWidth; })
-			+ SHeaderRow::Column(FExperimentData::ColumnId_ReductionCount)
-				.HAlignHeader(HAlign_Center).HAlignCell(HAlign_Center)
-				.DefaultLabel(LOCTEXT("ExperimentReductionCount", "Reduction"))
-				.FixedWidth(120)
-			+ SHeaderRow::Column(FExperimentData::ColumnId_ReductionPercent)
-				.HAlignHeader(HAlign_Center).HAlignCell(HAlign_Center)
-				.DefaultLabel(LOCTEXT("ExperimentReductionPercent", "Reduction %"))
-				.FixedWidth(120);
-
 		ChildSlot
 		[
-			SNew(SVerticalBox)
-			+SVerticalBox::Slot().HAlign(HAlign_Fill).FillHeight(1.0f)
-			[
-				SNew(SScrollBox)
-				.Orientation(Orient_Horizontal)
-				+SScrollBox::Slot()
-				[
-					SAssignNew(ListView, SListView<TSharedPtr<FExperimentData>>)
-					.HeaderRow(HeaderRow.ToSharedRef())
-					.ListItemsSource(&Rows)
-					.OnGenerateRow_Lambda([this](TSharedPtr<FExperimentData> InItem, const TSharedRef<STableViewBase>& InOwnerTable)
-						{
-							return SNew(SExperimentTableRow, InOwnerTable).Item(InItem);
-						})
-				]
-			]
+			SNew(STextBlock).Text(LOCTEXT("ExperimentsEmpty", "Select a material to run experiments."))
 		];
 	}
 
-	/** Set the table content. */
 	void SetContent(TArray<TSharedPtr<FExperimentData>> const& InRows)
 	{
-		Rows = InRows;
-		ListView->RequestListRefresh();
+		// Group rows by category
+		TMap<FString, TArray<TSharedPtr<FExperimentData>>> GroupedRows;
+		for (const TSharedPtr<FExperimentData>& Row : InRows)
+		{
+			const FString Cat = Row->Category.IsEmpty() ? TEXT("Other") : Row->Category;
+			GroupedRows.FindOrAdd(Cat).Add(Row);
+		}
+
+		// Sort each category by reduction percent
+		for (auto& Pair : GroupedRows)
+		{
+			Pair.Value.Sort([](const TSharedPtr<FExperimentData>& A, const TSharedPtr<FExperimentData>& B)
+			{
+				return A->ReductionPercent > B->ReductionPercent;
+			});
+		}
+
+		// Build tabs
+		CategoryNames.Empty();
+		CategoryTabs.Empty();
+		ActiveTabIndex = 0;
+
+		TSharedPtr<SWidgetSwitcher> ContentSwitcher;
+		TSharedPtr<SHorizontalBox> ButtonRow;
+
+		for (auto& Pair : GroupedRows)
+		{
+			CategoryNames.Add(Pair.Key);
+
+			TSharedPtr<SExperimentCategoryTab> Tab = SNew(SExperimentCategoryTab);
+			Tab->SetRows(Pair.Value);
+			CategoryTabs.Add(Tab);
+		}
+
+		// Rebuild entire child slot
+		ChildSlot
+		[
+			SNew(SVerticalBox)
+
+			// Tab buttons
+			+ SVerticalBox::Slot().AutoHeight().Padding(0, 0, 0, 4)
+			[
+				SAssignNew(ButtonRow, SHorizontalBox)
+			]
+
+			// Tab content (each tab has its own splitter with list + detail panel)
+			+ SVerticalBox::Slot().FillHeight(1.f)
+			[
+				SAssignNew(ContentSwitcher, SWidgetSwitcher)
+			]
+		];
+
+		// Populate switcher and buttons
+		for (int32 i = 0; i < CategoryNames.Num(); ++i)
+		{
+			ContentSwitcher->AddSlot()
+			[
+				CategoryTabs[i].ToSharedRef()
+			];
+
+			const int32 TabIndex = i;
+			ButtonRow->AddSlot().AutoWidth().Padding(0, 0, 2, 0)
+			[
+				SNew(SCheckBox)
+				.Style(FAppStyle::Get(), "DetailsView.SectionButton")
+				.IsChecked_Lambda([this, TabIndex]()
+				{
+					return (ActiveTabIndex == TabIndex) ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
+				})
+				.OnCheckStateChanged_Lambda([this, TabIndex, ContentSwitcher](ECheckBoxState)
+				{
+					ActiveTabIndex = TabIndex;
+					if (ContentSwitcher.IsValid())
+					{
+						ContentSwitcher->SetActiveWidgetIndex(TabIndex);
+					}
+				})
+				[
+					SNew(STextBlock)
+					.Text_Lambda([this, TabIndex]()
+					{
+						return FText::FromString(CategoryNames[TabIndex]);
+					})
+				]
+			];
+		}
+
+		if (ContentSwitcher.IsValid() && CategoryTabs.Num() > 0)
+		{
+			ContentSwitcher->SetActiveWidgetIndex(0);
+		}
 	}
 };
 
@@ -405,7 +580,7 @@ public:
 					return SNew(SMaterialTableRow, InOwnerTable).Item(InItem);
 				})
 				.SelectionMode(ESelectionMode::Single)
-				.OnMouseButtonDoubleClick(OnRowItemSelect)
+				.OnMouseButtonClick(OnRowItemSelect)
 			]
 		];
 	}
@@ -791,6 +966,7 @@ static const FName UsageColumnIds[] = {
 	"CID_UsageNanite",
 	"CID_UsageVoxels",
 	"CID_UsageCurves",
+	"CID_UsageNaniteAssemblies",
 	"CID_UsageVolumetricCloud",
 	"CID_UsageHeterogeneousVolumes",
 	"CID_UsageStaticMesh",
@@ -1417,39 +1593,29 @@ static TSharedPtr<SMaterialInstanceTable> CreateMaterialInstanceTable()
 	return SNew(SMaterialInstanceTable).InitialColumns(Columns).InitialRows(Rows).InitialParameterNames(ParameterNames);
 }
 
-struct FExperimentKey
-{
-	FStaticPermutationProperties StaticProperties;
-	TArray<uint32> SwitchValues;
-	TArray<uint32> MaskValues;
-	uint32 MaterialLayerHash;
-};
 
-static FExperimentKey MakeExperimentKey(FMaterialValidationAssetData_MaterialInstance const& AssetData)
-{
-	return { AssetData.StaticProperties, AssetData.StaticSwitchOverrideValues, AssetData.ComponentMaskOverrideValues, AssetData.MaterialLayerHash };
-}
+using FExperimentKeyModifier = TFunction<FMaterialValidationAssetData_MaterialInstance(FMaterialValidationAssetData_MaterialInstance const&)>;
 
-static uint32 HashExperimentKey(FExperimentKey const& Key)
-{
-	return MaterialValidation::BuildPermutationHash(Key.StaticProperties, Key.SwitchValues, Key.MaskValues, Key.MaterialLayerHash);
-}
 
-using FExperimentKeyModifier = TFunction<FExperimentKey(FExperimentKey const&)>;
 
 static void RunExperiment(
+	FString const& Category,
 	FString const& Name,
 	TArray<TSharedPtr<FMaterialInstanceRowData>> const& InstanceRows,
 	int32 BaselineCount,
 	TArray<TSharedPtr<FExperimentData>>& OutputRows,
-	FExperimentKeyModifier Modifier)
+	FExperimentKeyModifier Modifier,
+	FExperimentCustomDisplay CustomDisplay = nullptr)
 {
 	if (BaselineCount > 0 && InstanceRows.Num())
 	{
 		TSet<uint32> HypotheticalHashes;
 		for (auto const& Row : InstanceRows)
 		{
-			HypotheticalHashes.Add(HashExperimentKey(Modifier(MakeExperimentKey(Row->AssetData))));
+			const FMaterialValidationAssetData_MaterialInstance ModifiedExperimentKey = Modifier(Row->AssetData);
+			const uint32 ModifiedKeyHash = MaterialValidation::BuildPermutationHash(ModifiedExperimentKey);
+
+			HypotheticalHashes.Add(ModifiedKeyHash);
 		}
 
 		const uint32 Reduction = FMath::Max(0, BaselineCount - (int32)HypotheticalHashes.Num());
@@ -1458,8 +1624,10 @@ static void RunExperiment(
 		{
 			auto Result = MakeShared<FExperimentData>();
 			Result->Name = Name;
+			Result->Category = Category;
 			Result->ReductionCount = Reduction;
 			Result->ReductionPercent = (float)Reduction / BaselineCount;
+			Result->CustomDisplay = CustomDisplay;
 			OutputRows.Add(Result);
 		}
 	}
@@ -1469,7 +1637,7 @@ static void RunExperiment(
 static void UpdateMaterialInstanceTables(
 	TSharedPtr<SMaterialInstanceTable> InMaterialTable,
 	TSharedPtr<SExperimentsTable> InExperimentsTable,
-	UMaterialValidationGroup const* InGroup, 
+	UMaterialValidationGroup* InGroup, 
 	FSoftObjectPath const& InMaterialPath)
 {
 	// Get all the information from the material validation database.
@@ -1545,34 +1713,47 @@ static void UpdateMaterialInstanceTables(
 		TSet<uint32> BaselineHashes;
 		for (auto const& Row : Rows)
 		{ 
-			BaselineHashes.Add(HashExperimentKey(MakeExperimentKey(Row->AssetData)));
+			BaselineHashes.Add(MaterialValidation::BuildPermutationHash(Row->AssetData));
 		}
 		const int32 BaselineCount = BaselineHashes.Num();
 
-		RunExperiment(TEXT("No-op"), Rows, BaselineCount, ExperimentRows,
-			[](FExperimentKey Key) { return Key; });
+		RunExperiment(TEXT("Debug"), TEXT("No-op"), Rows, BaselineCount, ExperimentRows,
+			[](FMaterialValidationAssetData_MaterialInstance Key) { return Key; });
 
 		// No-op should add no rows
 		ensure(ExperimentRows.Num() == 0);
 
-		RunExperiment(TEXT("Normalize OpacityMaskClipValue"), Rows, BaselineCount, ExperimentRows,
-			[](FExperimentKey Key) { Key.StaticProperties.OpacityMaskClipValue = 0.f; return Key; });
+		RunExperiment(TEXT("Static Properties"), TEXT("Normalize OpacityMaskClipValue"), Rows, BaselineCount, ExperimentRows,
+			[](FMaterialValidationAssetData_MaterialInstance Key) { Key.StaticProperties.OpacityMaskClipValue = 0.f; return Key; });
 
+		TWeakObjectPtr<UMaterialValidationGroup> WeakValidationGroup(InGroup);
 		for (int32 SwitchIndex = 0; SwitchIndex < ParameterNames->StaticSwitches.Num(); ++SwitchIndex)
 		{
+			const FName StaticSwitchName = ParameterNames->StaticSwitches[SwitchIndex];
+			FExperimentCustomDisplay StaticSwitchRemovalCustomDisplay = [WeakValidationGroup, InMaterialPath, StaticSwitchName, SwitchIndex](FExperimentData const& ExperimentData) -> TSharedPtr<SWidget>
+			{
+					return SNew(SSwitchDetailPanel)
+						.MaterialPath(InMaterialPath)
+						.SwitchName(StaticSwitchName)
+						.SwitchIndex(SwitchIndex)
+						.ValidationGroup(WeakValidationGroup);
+			};
+
 			RunExperiment(
-				FString::Printf(TEXT("Eliminate Switch %s"), *ParameterNames->StaticSwitches[SwitchIndex].ToString()),
+				TEXT("Static Switches"),
+				FString::Printf(TEXT("Eliminate Switch %s"), *StaticSwitchName.ToString()),
 				Rows, BaselineCount, ExperimentRows,
-				[SwitchIndex](FExperimentKey Key)
+				[SwitchIndex](FMaterialValidationAssetData_MaterialInstance Key)
 				{
 					const uint32 DwordIndex = SwitchIndex / 32;
 					const uint32 BitIndex = SwitchIndex % 32;
-					if (DwordIndex < (uint32)Key.SwitchValues.Num())
+					if (DwordIndex < (uint32)Key.StaticSwitchOverrideValues.Num())
 					{
-						Key.SwitchValues[DwordIndex] &= ~(1u << BitIndex);
+						Key.StaticSwitchOverrideValues[DwordIndex] &= ~(1u << BitIndex);
 					}
+
 					return Key;
-				});
+				}, StaticSwitchRemovalCustomDisplay);
 		}
 
 		if (!ParameterNames->ComponentMasks.IsEmpty())
@@ -1590,7 +1771,7 @@ static void UpdateMaterialInstanceTables(
 				const uint32 BitIndex = (Index * 4) % 32;
 				if (DwordIndex < (uint32)BaseMaskValues.Num())
 				{
-					const uint32 Nibble = (BaseMaskValues[DwordIndex] >> BitIndex) & 0xf;
+					const uint32 Nibble = (BaseMaskValues[DwordIndex] >> BitIndex) & 0xf; //-V610
 					const bool bSingleChannel = Nibble != 0 && (Nibble & (Nibble - 1)) == 0;
 					if (bSingleChannel)
 					{
@@ -1599,23 +1780,17 @@ static void UpdateMaterialInstanceTables(
 				}
 			}
 
-			RunExperiment(TEXT("Single-channel Component Masks to ChannelMaskParameter"), Rows, BaselineCount, ExperimentRows,
-				[SingleChannelClearMask](FExperimentKey Key)
+			RunExperiment(TEXT("Component Masks"), TEXT("Single-channel Component Masks to ChannelMaskParameter"), Rows, BaselineCount, ExperimentRows,
+				[SingleChannelClearMask](FMaterialValidationAssetData_MaterialInstance Key)
 				{
-					for (int32 i = 0; i < Key.MaskValues.Num() && i < SingleChannelClearMask.Num(); ++i)
+					for (int32 i = 0; i < Key.ComponentMaskOverrideValues.Num() && i < SingleChannelClearMask.Num(); ++i)
 					{
-						Key.MaskValues[i] &= ~SingleChannelClearMask[i];
+						Key.ComponentMaskOverrideValues[i] &= ~SingleChannelClearMask[i];
 					}
 					return Key;
 				});
 		}
 	}
-
-	// sort by best percentage win
-	ExperimentRows.Sort([](TSharedPtr<FExperimentData> const& A, TSharedPtr<FExperimentData> const& B)
-		{
-			return A->ReductionPercent > B->ReductionPercent;
-		});
 
 	InExperimentsTable->SetContent(ExperimentRows);
 }

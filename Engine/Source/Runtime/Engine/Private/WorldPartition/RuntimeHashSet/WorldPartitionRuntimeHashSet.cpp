@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "WorldPartition/RuntimeHashSet/WorldPartitionRuntimeHashSet.h"
 #include "WorldPartition/RuntimeHashSet/WorldPartitionRuntimeCellDataHashSet.h"
@@ -18,7 +19,13 @@
 #include "Misc/HashBuilder.h"
 #include "UObject/UObjectGlobalsInternal.h"
 
+#if WITH_EDITOR
+#include "ScopedTransaction.h"
+#endif
+
 #include UE_INLINE_GENERATED_CPP_BY_NAME(WorldPartitionRuntimeHashSet)
+
+#define LOCTEXT_NAMESPACE "WorldPartitionRuntimeHashSet"
 
 static bool GRuntimeHashSetWorldAssetStreamingIncludeHLODFlagInCellHash = true;
 static FAutoConsoleVariableRef CVarRuntimeHashSetWorldAssetStreamingIncludeHLODFlagInCellHash(
@@ -268,7 +275,7 @@ void UWorldPartitionRuntimeHashSet::SetDefaultValues()
 	FRuntimePartitionDesc& RuntimePartitionDesc = RuntimePartitions.AddDefaulted_GetRef();
 	RuntimePartitionDesc.Name = TEXT("MainPartition");
 
-	RuntimePartitionDesc.MainLayer = NewObject<URuntimePartitionLHGrid>(this, NAME_None);
+	RuntimePartitionDesc.MainLayer = NewObject<URuntimePartitionLHGrid>(this, NAME_None, RF_Transactional);
 	RuntimePartitionDesc.MainLayer->Name = RuntimePartitionDesc.Name;
 	RuntimePartitionDesc.MainLayer->SetDefaultValues();
 
@@ -285,7 +292,7 @@ void UWorldPartitionRuntimeHashSet::SetDefaultValues()
 			HLODSetup.Name = HLODLayer->GetFName();
 			HLODSetup.HLODLayers = { HLODLayer };
 
-			URuntimePartitionLHGrid* HLODLHGrid = NewObject<URuntimePartitionLHGrid>(this, NAME_None);
+			URuntimePartitionLHGrid* HLODLHGrid = NewObject<URuntimePartitionLHGrid>(this, NAME_None, RF_Transactional);
 			HLODLHGrid->CellSize = CastChecked<URuntimePartitionLHGrid>(RuntimePartitionDesc.MainLayer)->CellSize * (2 << HLODIndex);
 			HLODLHGrid->LoadingRange = RuntimePartitionDesc.MainLayer->LoadingRange * (2 << HLODIndex);
 
@@ -987,6 +994,10 @@ void UWorldPartitionRuntimeHashSet::PostEditChangeChainProperty(FPropertyChanged
 	static FName NAME_HLODSetups("HLODSetups");
 	static FName NAME_HLODLayers("HLODLayers");
 
+	static const FProperty* RuntimePartitionsProperty = UWorldPartitionRuntimeHashSet::StaticClass()->FindPropertyByName(NAME_RuntimePartitions);
+	static const FProperty* HLODSetupsProperty = FRuntimePartitionDesc::StaticStruct()->FindPropertyByName(NAME_HLODSetups);
+	static const FProperty* HLODLayersProperty = FRuntimePartitionHLODSetup::StaticStruct()->FindPropertyByName(NAME_HLODLayers);
+
 	FName PropertyName = PropertyChangedEvent.GetPropertyName();
 	FName MemberPropertyName = PropertyChangedEvent.GetMemberPropertyName();
 	FName ActiveMemberNodeName = NAME_None;
@@ -1005,12 +1016,12 @@ void UWorldPartitionRuntimeHashSet::PostEditChangeChainProperty(FPropertyChanged
 
 	if (PropertyName == GET_MEMBER_NAME_CHECKED(FRuntimePartitionDesc, Name))
 	{
-		int32 RuntimePartitionIndex = PropertyChangedEvent.GetArrayIndex(NAME_RuntimePartitions.ToString());
+		int32 RuntimePartitionIndex = PropertyChangedEvent.GetArrayIndex(RuntimePartitionsProperty);
 		check(RuntimePartitions.IsValidIndex(RuntimePartitionIndex));
 
 		FRuntimePartitionDesc& RuntimePartitionDesc = RuntimePartitions[RuntimePartitionIndex];
 
-		int32 HLODSetupsIndex = PropertyChangedEvent.GetArrayIndex(NAME_HLODSetups.ToString());
+		int32 HLODSetupsIndex = PropertyChangedEvent.GetArrayIndex(HLODSetupsProperty);
 		if (RuntimePartitionDesc.HLODSetups.IsValidIndex(HLODSetupsIndex))
 		{
 			FRuntimePartitionHLODSetup& RuntimePartitionHLODSetup = RuntimePartitionDesc.HLODSetups[HLODSetupsIndex];
@@ -1039,6 +1050,7 @@ void UWorldPartitionRuntimeHashSet::PostEditChangeChainProperty(FPropertyChanged
 			};
 
 			RuntimePartitionHLODSetup.Name = FindUniqueHLODName(RuntimePartitionHLODSetup.Name, HLODSetupsIndex);
+			RuntimePartitionHLODSetup.PartitionLayer->Modify();
 			RuntimePartitionHLODSetup.PartitionLayer->Name = RuntimePartitionHLODSetup.Name;
 			RuntimePartitionHLODSetup.RowDisplayName = RuntimePartitionHLODSetup.PartitionLayer->Name;
 		}
@@ -1068,24 +1080,21 @@ void UWorldPartitionRuntimeHashSet::PostEditChangeChainProperty(FPropertyChanged
 			};
 
 			RuntimePartitionDesc.Name = FindUniquePartitionName(RuntimePartitionDesc.Name, RuntimePartitionIndex);
+			RuntimePartitionDesc.MainLayer->Modify();
 			RuntimePartitionDesc.MainLayer->Name = RuntimePartitionDesc.Name;
 		}
 	}
 	else if (PropertyName == NAME_HLODSetups)
 	{
-		int32 RuntimePartitionIndex = PropertyChangedEvent.GetArrayIndex(NAME_RuntimePartitions.ToString());
+		int32 RuntimePartitionIndex = PropertyChangedEvent.GetArrayIndex(RuntimePartitionsProperty);
 		if (RuntimePartitions.IsValidIndex(RuntimePartitionIndex))
 		{
 			FRuntimePartitionDesc& RuntimePartitionDesc = RuntimePartitions[RuntimePartitionIndex];
 
-			int32 HLODSetupsIndex = PropertyChangedEvent.GetArrayIndex(NAME_HLODSetups.ToString());
+			int32 HLODSetupsIndex = PropertyChangedEvent.GetArrayIndex(HLODSetupsProperty);
 			if (RuntimePartitionDesc.HLODSetups.IsValidIndex(HLODSetupsIndex))
 			{
-				FRuntimePartitionHLODSetup& RuntimePartitionHLODSetup = RuntimePartitionDesc.HLODSetups[HLODSetupsIndex];
-				URuntimePartition* ParentRuntimePartition = RuntimePartitionDesc.GetFirstSpatiallyLoadedHLODPartitionAncestor(HLODSetupsIndex);
-				RuntimePartitionHLODSetup.Name = *FString::Printf(TEXT("HLOD_%d"), HLODSetupsIndex);
-				RuntimePartitionHLODSetup.PartitionLayer = ParentRuntimePartition->CreateHLODRuntimePartition(HLODSetupsIndex);
-				RuntimePartitionHLODSetup.PartitionLayer->Name = RuntimePartitionHLODSetup.Name;
+				InitializeHLODSetup(RuntimePartitionDesc, HLODSetupsIndex);
 			}
 
 			FixupHLODSetup(RuntimePartitionDesc);
@@ -1093,55 +1102,39 @@ void UWorldPartitionRuntimeHashSet::PostEditChangeChainProperty(FPropertyChanged
 	}
 	else if (PropertyName == NAME_HLODLayers)
 	{
-		int32 RuntimePartitionIndex = PropertyChangedEvent.GetArrayIndex(NAME_RuntimePartitions.ToString());
+		int32 RuntimePartitionIndex = PropertyChangedEvent.GetArrayIndex(RuntimePartitionsProperty);
 		if (RuntimePartitions.IsValidIndex(RuntimePartitionIndex))
 		{
 			FRuntimePartitionDesc& RuntimePartitionDesc = RuntimePartitions[RuntimePartitionIndex];
 
-			int32 HLODSetupsIndex = PropertyChangedEvent.GetArrayIndex(NAME_HLODSetups.ToString());
+			int32 HLODSetupsIndex = PropertyChangedEvent.GetArrayIndex(HLODSetupsProperty);
 			if (RuntimePartitionDesc.HLODSetups.IsValidIndex(HLODSetupsIndex))
 			{
 				FRuntimePartitionHLODSetup& RuntimePartitionHLODSetup = RuntimePartitionDesc.HLODSetups[HLODSetupsIndex];
 
-				int32 HLODLayersIndex = PropertyChangedEvent.GetArrayIndex(NAME_HLODLayers.ToString());
+				int32 HLODLayersIndex = PropertyChangedEvent.GetArrayIndex(HLODLayersProperty);
 				if (RuntimePartitionHLODSetup.HLODLayers.IsValidIndex(HLODLayersIndex))
 				{
-					const UHLODLayer* HLODLayer = RuntimePartitionHLODSetup.HLODLayers[HLODLayersIndex];
-
-					// Remove duplicated entries
-					for (int32 CurrentHLODSetupsIndex = 0; CurrentHLODSetupsIndex < RuntimePartitionDesc.HLODSetups.Num(); CurrentHLODSetupsIndex++)
-					{
-						FRuntimePartitionHLODSetup& CurrentRuntimePartitionHLODSetup = RuntimePartitionDesc.HLODSetups[CurrentHLODSetupsIndex];
-						for (int32 CurrentHLODLayerIndex = 0; CurrentHLODLayerIndex < CurrentRuntimePartitionHLODSetup.HLODLayers.Num(); CurrentHLODLayerIndex++)
-						{
-							const UHLODLayer* CurrentHLODLayer = CurrentRuntimePartitionHLODSetup.HLODLayers[CurrentHLODLayerIndex];
-							if (((CurrentHLODSetupsIndex != HLODSetupsIndex) || (CurrentHLODLayerIndex != HLODLayersIndex)) && (CurrentHLODLayer == HLODLayer))
-							{
-								CurrentRuntimePartitionHLODSetup.HLODLayers.RemoveAt(CurrentHLODLayerIndex--);
-								break;
-							}
-						}
-					}
+					RemoveHLODLayerFromOtherSetups(RuntimePartitionDesc, HLODSetupsIndex, HLODLayersIndex);
 				}
 			}
 		}
 	}
 	else if (PropertyName == GET_MEMBER_NAME_CHECKED(FRuntimePartitionDesc, MainLayer))
 	{
-		int32 RuntimePartitionIndex = PropertyChangedEvent.GetArrayIndex(NAME_RuntimePartitions.ToString());
+		int32 RuntimePartitionIndex = PropertyChangedEvent.GetArrayIndex(RuntimePartitionsProperty);
 		check(RuntimePartitions.IsValidIndex(RuntimePartitionIndex));
 
 		FRuntimePartitionDesc& RuntimePartitionDesc = RuntimePartitions[RuntimePartitionIndex];
 
-		FixupHLODSetup(RuntimePartitionDesc);
-
-		for (const FRuntimePartitionHLODSetup& HLODSetup : RuntimePartitionDesc.HLODSetups)
+		// Transient settings such as the grid preview don't change the HLOD partitions, and recording them would dirty the map
+		const FProperty* EditedProperty = PropertyChangedEvent.PropertyChain.GetTail() ? PropertyChangedEvent.PropertyChain.GetTail()->GetValue() : PropertyChangedEvent.Property;
+		if (!EditedProperty || !EditedProperty->HasAnyPropertyFlags(CPF_Transient))
 		{
-			if (HLODSetup.PartitionLayer)
-			{
-				HLODSetup.PartitionLayer->UpdateHLODRuntimePartitionFrom(RuntimePartitionDesc.MainLayer);
-			}
+			ModifyHLODPartitions(RuntimePartitionDesc);
 		}
+
+		UpdateHLODPartitionsFromMainLayer(RuntimePartitionDesc);
 	}
 	else if (PropertyName == GET_MEMBER_NAME_CHECKED(UWorldPartitionRuntimeHashSet, RuntimePartitions))
 	{
@@ -1149,6 +1142,449 @@ void UWorldPartitionRuntimeHashSet::PostEditChangeChainProperty(FPropertyChanged
 		{
 			// Reapply the default values as we need at least a main partition
 			SetDefaultValues();
+		}
+	}
+}
+
+TArray<FName> UWorldPartitionRuntimeHashSet::GetRuntimePartitionNames() const
+{
+	TArray<FName> Names;
+	Names.Reserve(RuntimePartitions.Num());
+	for (const FRuntimePartitionDesc& RuntimePartitionDesc : RuntimePartitions)
+	{
+		Names.Add(RuntimePartitionDesc.Name);
+	}
+	return Names;
+}
+
+URuntimePartition* UWorldPartitionRuntimeHashSet::GetRuntimePartition(FName InName) const
+{
+	const int32 RuntimePartitionIndex = FindRuntimePartitionIndex(InName);
+	return RuntimePartitionIndex != INDEX_NONE ? RuntimePartitions[RuntimePartitionIndex].MainLayer.Get() : nullptr;
+}
+
+static bool IsValidRuntimePartitionName(FName InName, FText& OutReason)
+{
+	// Grid names are parsed on '.' and ':' separators, and None resolves to the default partition
+	const FString NameString = InName.ToString();
+	if (InName.IsNone() || NameString.Contains(TEXT(".")) || NameString.Contains(TEXT(":")))
+	{
+		OutReason = FText::Format(LOCTEXT("InvalidRuntimePartitionName", "'{0}' isn't a valid runtime partition name: it must not be None or contain '.' or ':'."), FText::FromString(NameString));
+		return false;
+	}
+
+	return true;
+}
+
+bool UWorldPartitionRuntimeHashSet::CanAddRuntimePartition(FName InName, const UClass* InPartitionClass, FText& OutReason) const
+{
+	if (!InPartitionClass || !InPartitionClass->IsChildOf<URuntimePartition>() || InPartitionClass->HasAnyClassFlags(CLASS_Abstract))
+	{
+		OutReason = LOCTEXT("RuntimePartitionClassNotConcrete", "The partition class must be a non-abstract RuntimePartition class.");
+		return false;
+	}
+
+	// The details panel doesn't offer these classes, such as the persistent partition, for a main partition
+	if (InPartitionClass->HasAnyClassFlags(CLASS_HideDropDown))
+	{
+		OutReason = FText::Format(LOCTEXT("RuntimePartitionClassHidden", "{0} can't be used as a main partition."), FText::FromString(InPartitionClass->GetName()));
+		return false;
+	}
+
+	if (!IsValidRuntimePartitionName(InName, OutReason))
+	{
+		return false;
+	}
+
+	if (FindRuntimePartitionIndex(InName) != INDEX_NONE)
+	{
+		OutReason = FText::Format(LOCTEXT("RuntimePartitionExists", "Runtime partition '{0}' already exists."), FText::FromName(InName));
+		return false;
+	}
+
+	return true;
+}
+
+URuntimePartition* UWorldPartitionRuntimeHashSet::AddRuntimePartition(FName InName, const UClass* InPartitionClass)
+{
+	FText Reason;
+	if (!CanAddRuntimePartition(InName, InPartitionClass, Reason))
+	{
+		return nullptr;
+	}
+
+	const FScopedTransaction Transaction(LOCTEXT("AddRuntimePartition", "Add Runtime Partition"));
+	Modify();
+
+	FRuntimePartitionDesc& RuntimePartitionDesc = RuntimePartitions.AddDefaulted_GetRef();
+	RuntimePartitionDesc.Name = InName;
+	RuntimePartitionDesc.MainLayer = NewObject<URuntimePartition>(this, InPartitionClass, NAME_None, RF_Transactional);
+	RuntimePartitionDesc.MainLayer->Name = InName;
+	// Same defaults as the main partition of a new world, rather than the bare class defaults the details panel would leave
+	RuntimePartitionDesc.MainLayer->SetDefaultValues();
+
+	UpdateHLODPartitionsFromMainLayer(RuntimePartitionDesc);
+
+	return RuntimePartitionDesc.MainLayer;
+}
+
+bool UWorldPartitionRuntimeHashSet::CanRemoveRuntimePartition(FName InName, FText& OutReason) const
+{
+	if (!HasRuntimePartition(InName, OutReason))
+	{
+		return false;
+	}
+
+	// The details panel resets an emptied array to a default main partition, which would silently replace the removed settings
+	if (RuntimePartitions.Num() == 1)
+	{
+		OutReason = FText::Format(LOCTEXT("LastRuntimePartition", "Runtime partition '{0}' is the last runtime partition and can't be removed."), FText::FromName(InName));
+		return false;
+	}
+
+	return true;
+}
+
+bool UWorldPartitionRuntimeHashSet::RemoveRuntimePartition(FName InName)
+{
+	FText Reason;
+	if (!CanRemoveRuntimePartition(InName, Reason))
+	{
+		return false;
+	}
+
+	const FScopedTransaction Transaction(LOCTEXT("RemoveRuntimePartition", "Remove Runtime Partition"));
+	Modify();
+	RuntimePartitions.RemoveAt(FindRuntimePartitionIndex(InName));
+	return true;
+}
+
+bool UWorldPartitionRuntimeHashSet::CanRenameRuntimePartition(FName InName, FName InNewName, FText& OutReason) const
+{
+	if (!HasRuntimePartition(InName, OutReason))
+	{
+		return false;
+	}
+
+	if (!IsValidRuntimePartitionName(InNewName, OutReason))
+	{
+		return false;
+	}
+
+	if ((InNewName != InName) && (FindRuntimePartitionIndex(InNewName) != INDEX_NONE))
+	{
+		OutReason = FText::Format(LOCTEXT("RuntimePartitionExists", "Runtime partition '{0}' already exists."), FText::FromName(InNewName));
+		return false;
+	}
+
+	return true;
+}
+
+bool UWorldPartitionRuntimeHashSet::RenameRuntimePartition(FName InName, FName InNewName)
+{
+	FText Reason;
+	if (!CanRenameRuntimePartition(InName, InNewName, Reason))
+	{
+		return false;
+	}
+
+	const FScopedTransaction Transaction(LOCTEXT("RenameRuntimePartition", "Rename Runtime Partition"));
+	Modify();
+
+	FRuntimePartitionDesc& RuntimePartitionDesc = RuntimePartitions[FindRuntimePartitionIndex(InName)];
+	RuntimePartitionDesc.Name = InNewName;
+	if (RuntimePartitionDesc.MainLayer)
+	{
+		RuntimePartitionDesc.MainLayer->Modify();
+		RuntimePartitionDesc.MainLayer->Name = InNewName;
+	}
+	return true;
+}
+
+void UWorldPartitionRuntimeHashSet::OnRuntimePartitionChanged(const URuntimePartition* InRuntimePartition)
+{
+	for (FRuntimePartitionDesc& RuntimePartitionDesc : RuntimePartitions)
+	{
+		if (RuntimePartitionDesc.MainLayer == InRuntimePartition)
+		{
+			Modify();
+			// The details panel notifies this hash after the partition, so the HLOD partitions must be recorded here, before they change
+			ModifyHLODPartitions(RuntimePartitionDesc);
+			UpdateHLODPartitionsFromMainLayer(RuntimePartitionDesc);
+			return;
+		}
+	}
+}
+
+int32 UWorldPartitionRuntimeHashSet::FindRuntimePartitionIndex(FName InName) const
+{
+	return RuntimePartitions.IndexOfByPredicate([InName](const FRuntimePartitionDesc& RuntimePartitionDesc) { return RuntimePartitionDesc.Name == InName; });
+}
+
+void UWorldPartitionRuntimeHashSet::UpdateHLODPartitionsFromMainLayer(FRuntimePartitionDesc& RuntimePartitionDesc)
+{
+	FixupHLODSetup(RuntimePartitionDesc);
+
+	for (const FRuntimePartitionHLODSetup& HLODSetup : RuntimePartitionDesc.HLODSetups)
+	{
+		if (HLODSetup.PartitionLayer)
+		{
+			HLODSetup.PartitionLayer->UpdateHLODRuntimePartitionFrom(RuntimePartitionDesc.MainLayer);
+		}
+	}
+}
+
+bool UWorldPartitionRuntimeHashSet::HasRuntimePartition(FName InPartitionName, FText& OutReason) const
+{
+	if (FindRuntimePartitionIndex(InPartitionName) == INDEX_NONE)
+	{
+		OutReason = FText::Format(LOCTEXT("RuntimePartitionNotFound", "Runtime partition '{0}' not found."), FText::FromName(InPartitionName));
+		return false;
+	}
+
+	return true;
+}
+
+bool UWorldPartitionRuntimeHashSet::HasHLODSetup(FName InPartitionName, FName InSetupName, FText& OutReason) const
+{
+	if (!HasRuntimePartition(InPartitionName, OutReason))
+	{
+		return false;
+	}
+
+	if (FindHLODSetupIndex(RuntimePartitions[FindRuntimePartitionIndex(InPartitionName)], InSetupName) == INDEX_NONE)
+	{
+		OutReason = FText::Format(LOCTEXT("HLODSetupNotFound", "HLOD setup '{0}' not found in runtime partition '{1}'."), FText::FromName(InSetupName), FText::FromName(InPartitionName));
+		return false;
+	}
+
+	return true;
+}
+
+TArray<FName> UWorldPartitionRuntimeHashSet::GetHLODSetupNames(FName InPartitionName) const
+{
+	TArray<FName> Names;
+	const int32 RuntimePartitionIndex = FindRuntimePartitionIndex(InPartitionName);
+	if (RuntimePartitionIndex != INDEX_NONE)
+	{
+		for (const FRuntimePartitionHLODSetup& HLODSetup : RuntimePartitions[RuntimePartitionIndex].HLODSetups)
+		{
+			Names.Add(HLODSetup.Name);
+		}
+	}
+	return Names;
+}
+
+URuntimePartition* UWorldPartitionRuntimeHashSet::GetHLODSetupPartition(FName InPartitionName, FName InSetupName) const
+{
+	const int32 RuntimePartitionIndex = FindRuntimePartitionIndex(InPartitionName);
+	if (RuntimePartitionIndex == INDEX_NONE)
+	{
+		return nullptr;
+	}
+
+	const FRuntimePartitionDesc& RuntimePartitionDesc = RuntimePartitions[RuntimePartitionIndex];
+	const int32 HLODSetupIndex = FindHLODSetupIndex(RuntimePartitionDesc, InSetupName);
+	return HLODSetupIndex != INDEX_NONE ? RuntimePartitionDesc.HLODSetups[HLODSetupIndex].PartitionLayer.Get() : nullptr;
+}
+
+TArray<const UHLODLayer*> UWorldPartitionRuntimeHashSet::GetHLODSetupLayers(FName InPartitionName, FName InSetupName) const
+{
+	TArray<const UHLODLayer*> HLODLayers;
+	const int32 RuntimePartitionIndex = FindRuntimePartitionIndex(InPartitionName);
+	if (RuntimePartitionIndex != INDEX_NONE)
+	{
+		const FRuntimePartitionDesc& RuntimePartitionDesc = RuntimePartitions[RuntimePartitionIndex];
+		const int32 HLODSetupIndex = FindHLODSetupIndex(RuntimePartitionDesc, InSetupName);
+		if (HLODSetupIndex != INDEX_NONE)
+		{
+			HLODLayers.Append(RuntimePartitionDesc.HLODSetups[HLODSetupIndex].HLODLayers);
+		}
+	}
+	return HLODLayers;
+}
+
+bool UWorldPartitionRuntimeHashSet::CanAddHLODSetup(FName InPartitionName, FName InSetupName, FText& OutReason) const
+{
+	if (!HasRuntimePartition(InPartitionName, OutReason))
+	{
+		return false;
+	}
+
+	// None is reserved for the non-spatially loaded setup, and grid names are parsed on '.' and ':' separators
+	const FString SetupNameString = InSetupName.ToString();
+	if (InSetupName.IsNone() || SetupNameString.Contains(TEXT(".")) || SetupNameString.Contains(TEXT(":")))
+	{
+		OutReason = FText::Format(LOCTEXT("InvalidHLODSetupName", "'{0}' isn't a valid HLOD setup name: it must not be None or contain '.' or ':'."), FText::FromString(SetupNameString));
+		return false;
+	}
+
+	const FRuntimePartitionDesc& RuntimePartitionDesc = RuntimePartitions[FindRuntimePartitionIndex(InPartitionName)];
+	if (FindHLODSetupIndex(RuntimePartitionDesc, InSetupName) != INDEX_NONE)
+	{
+		OutReason = FText::Format(LOCTEXT("HLODSetupExists", "HLOD setup '{0}' already exists in runtime partition '{1}'."), FText::FromName(InSetupName), FText::FromName(InPartitionName));
+		return false;
+	}
+
+	if (!RuntimePartitionDesc.MainLayer || !RuntimePartitionDesc.MainLayer->SupportsHLODs())
+	{
+		OutReason = FText::Format(LOCTEXT("HLODsNotSupported", "Runtime partition '{0}' doesn't support HLODs."), FText::FromName(InPartitionName));
+		return false;
+	}
+
+	// The new setup's partition is created from the partition of the setup before it
+	const int32 NewHLODSetupIndex = GetNewHLODSetupIndex(RuntimePartitionDesc);
+	if ((NewHLODSetupIndex > 0) && !RuntimePartitionDesc.HLODSetups[NewHLODSetupIndex - 1].PartitionLayer)
+	{
+		OutReason = FText::Format(LOCTEXT("PreviousHLODSetupWithoutPartition", "HLOD setup '{0}' of runtime partition '{1}' has no partition to create the new HLOD setup's partition from."), FText::FromName(RuntimePartitionDesc.HLODSetups[NewHLODSetupIndex - 1].Name), FText::FromName(InPartitionName));
+		return false;
+	}
+
+	return true;
+}
+
+bool UWorldPartitionRuntimeHashSet::AddHLODSetup(FName InPartitionName, FName InSetupName)
+{
+	FText Reason;
+	if (!CanAddHLODSetup(InPartitionName, InSetupName, Reason))
+	{
+		return false;
+	}
+
+	const FScopedTransaction Transaction(LOCTEXT("AddHLODSetup", "Add HLOD Setup"));
+	Modify();
+
+	FRuntimePartitionDesc& RuntimePartitionDesc = RuntimePartitions[FindRuntimePartitionIndex(InPartitionName)];
+	ModifyHLODPartitions(RuntimePartitionDesc);
+
+	const int32 HLODSetupIndex = GetNewHLODSetupIndex(RuntimePartitionDesc);
+	RuntimePartitionDesc.HLODSetups.InsertDefaulted(HLODSetupIndex);
+	InitializeHLODSetup(RuntimePartitionDesc, HLODSetupIndex);
+
+	FRuntimePartitionHLODSetup& HLODSetup = RuntimePartitionDesc.HLODSetups[HLODSetupIndex];
+	HLODSetup.Name = InSetupName;
+	HLODSetup.PartitionLayer->Name = InSetupName;
+
+	FixupHLODSetup(RuntimePartitionDesc);
+	return true;
+}
+
+bool UWorldPartitionRuntimeHashSet::CanRemoveHLODSetup(FName InPartitionName, FName InSetupName, FText& OutReason) const
+{
+	if (!HasHLODSetup(InPartitionName, InSetupName, OutReason))
+	{
+		return false;
+	}
+
+	const FRuntimePartitionDesc& RuntimePartitionDesc = RuntimePartitions[FindRuntimePartitionIndex(InPartitionName)];
+	if (!RuntimePartitionDesc.HLODSetups[FindHLODSetupIndex(RuntimePartitionDesc, InSetupName)].bIsSpatiallyLoaded)
+	{
+		OutReason = LOCTEXT("NonSpatiallyLoadedHLODSetup", "The non-spatially loaded HLOD setup can't be removed.");
+		return false;
+	}
+
+	return true;
+}
+
+bool UWorldPartitionRuntimeHashSet::RemoveHLODSetup(FName InPartitionName, FName InSetupName)
+{
+	FText Reason;
+	if (!CanRemoveHLODSetup(InPartitionName, InSetupName, Reason))
+	{
+		return false;
+	}
+
+	const FScopedTransaction Transaction(LOCTEXT("RemoveHLODSetup", "Remove HLOD Setup"));
+	Modify();
+
+	FRuntimePartitionDesc& RuntimePartitionDesc = RuntimePartitions[FindRuntimePartitionIndex(InPartitionName)];
+	ModifyHLODPartitions(RuntimePartitionDesc);
+	RuntimePartitionDesc.HLODSetups.RemoveAt(FindHLODSetupIndex(RuntimePartitionDesc, InSetupName));
+	FixupHLODSetup(RuntimePartitionDesc);
+	return true;
+}
+
+bool UWorldPartitionRuntimeHashSet::SetHLODSetupLayers(FName InPartitionName, FName InSetupName, const TArray<const UHLODLayer*>& InHLODLayers)
+{
+	FText Reason;
+	if (!HasHLODSetup(InPartitionName, InSetupName, Reason))
+	{
+		return false;
+	}
+
+	const FScopedTransaction Transaction(LOCTEXT("SetHLODSetupLayers", "Set HLOD Setup Layers"));
+	Modify();
+
+	FRuntimePartitionDesc& RuntimePartitionDesc = RuntimePartitions[FindRuntimePartitionIndex(InPartitionName)];
+	ModifyHLODPartitions(RuntimePartitionDesc);
+	const int32 HLODSetupIndex = FindHLODSetupIndex(RuntimePartitionDesc, InSetupName);
+
+	FRuntimePartitionHLODSetup& HLODSetup = RuntimePartitionDesc.HLODSetups[HLODSetupIndex];
+	HLODSetup.HLODLayers.Reset(InHLODLayers.Num());
+	for (const UHLODLayer* HLODLayer : InHLODLayers)
+	{
+		if (HLODLayer)
+		{
+			HLODSetup.HLODLayers.AddUnique(HLODLayer);
+		}
+	}
+
+	for (int32 HLODLayerIndex = 0; HLODLayerIndex < HLODSetup.HLODLayers.Num(); HLODLayerIndex++)
+	{
+		RemoveHLODLayerFromOtherSetups(RuntimePartitionDesc, HLODSetupIndex, HLODLayerIndex);
+	}
+
+	// Whether HLOD partitions load on the server depends on their layers
+	FixupHLODSetup(RuntimePartitionDesc);
+	return true;
+}
+
+int32 UWorldPartitionRuntimeHashSet::FindHLODSetupIndex(const FRuntimePartitionDesc& RuntimePartitionDesc, FName InSetupName)
+{
+	return RuntimePartitionDesc.HLODSetups.IndexOfByPredicate([InSetupName](const FRuntimePartitionHLODSetup& HLODSetup) { return HLODSetup.Name == InSetupName; });
+}
+
+int32 UWorldPartitionRuntimeHashSet::GetNewHLODSetupIndex(const FRuntimePartitionDesc& RuntimePartitionDesc)
+{
+	// Inserting before the non-spatially loaded setup keeps the new setup's HLOD index equal to its final position
+	const int32 NonSpatiallyLoadedHLODSetupIndex = RuntimePartitionDesc.HLODSetups.IndexOfByPredicate([](const FRuntimePartitionHLODSetup& HLODSetup) { return !HLODSetup.bIsSpatiallyLoaded; });
+	return (NonSpatiallyLoadedHLODSetupIndex != INDEX_NONE) ? NonSpatiallyLoadedHLODSetupIndex : RuntimePartitionDesc.HLODSetups.Num();
+}
+
+void UWorldPartitionRuntimeHashSet::InitializeHLODSetup(FRuntimePartitionDesc& RuntimePartitionDesc, int32 InHLODSetupIndex)
+{
+	FRuntimePartitionHLODSetup& RuntimePartitionHLODSetup = RuntimePartitionDesc.HLODSetups[InHLODSetupIndex];
+	URuntimePartition* ParentRuntimePartition = RuntimePartitionDesc.GetFirstSpatiallyLoadedHLODPartitionAncestor(InHLODSetupIndex);
+
+	// HLOD_<index> can already be taken, by a setup renamed or added by a script, or left over from a removal
+	int32 NameIndex = InHLODSetupIndex;
+	FName SetupName;
+	do
+	{
+		SetupName = *FString::Printf(TEXT("HLOD_%d"), NameIndex++);
+	}
+	while (RuntimePartitionDesc.HLODSetups.ContainsByPredicate([&RuntimePartitionHLODSetup, SetupName](const FRuntimePartitionHLODSetup& HLODSetup) { return (&HLODSetup != &RuntimePartitionHLODSetup) && (HLODSetup.Name == SetupName); }));
+	RuntimePartitionHLODSetup.Name = SetupName;
+	RuntimePartitionHLODSetup.PartitionLayer = ParentRuntimePartition->CreateHLODRuntimePartition(InHLODSetupIndex);
+	RuntimePartitionHLODSetup.PartitionLayer->Name = RuntimePartitionHLODSetup.Name;
+}
+
+void UWorldPartitionRuntimeHashSet::RemoveHLODLayerFromOtherSetups(FRuntimePartitionDesc& RuntimePartitionDesc, int32 InHLODSetupIndex, int32 InHLODLayerIndex)
+{
+	const UHLODLayer* HLODLayer = RuntimePartitionDesc.HLODSetups[InHLODSetupIndex].HLODLayers[InHLODLayerIndex];
+
+	// Remove duplicated entries
+	for (int32 CurrentHLODSetupsIndex = 0; CurrentHLODSetupsIndex < RuntimePartitionDesc.HLODSetups.Num(); CurrentHLODSetupsIndex++)
+	{
+		FRuntimePartitionHLODSetup& CurrentRuntimePartitionHLODSetup = RuntimePartitionDesc.HLODSetups[CurrentHLODSetupsIndex];
+		for (int32 CurrentHLODLayerIndex = 0; CurrentHLODLayerIndex < CurrentRuntimePartitionHLODSetup.HLODLayers.Num(); CurrentHLODLayerIndex++)
+		{
+			const UHLODLayer* CurrentHLODLayer = CurrentRuntimePartitionHLODSetup.HLODLayers[CurrentHLODLayerIndex];
+			if (((CurrentHLODSetupsIndex != InHLODSetupIndex) || (CurrentHLODLayerIndex != InHLODLayerIndex)) && (CurrentHLODLayer == HLODLayer))
+			{
+				CurrentRuntimePartitionHLODSetup.HLODLayers.RemoveAt(CurrentHLODLayerIndex--);
+				break;
+			}
 		}
 	}
 }
@@ -1169,6 +1605,23 @@ void UWorldPartitionRuntimeHashSet::PostDuplicate(EDuplicateMode::Type Duplicate
 void UWorldPartitionRuntimeHashSet::PostLoad()
 {
 	Super::PostLoad();
+
+	// Fix old partitions that were created without RF_Transactional
+	for (const FRuntimePartitionDesc& RuntimePartition : RuntimePartitions)
+	{
+		if (RuntimePartition.MainLayer)
+		{
+			RuntimePartition.MainLayer->SetFlags(RF_Transactional);
+		}
+
+		for (const FRuntimePartitionHLODSetup& HLODSetup : RuntimePartition.HLODSetups)
+		{
+			if (HLODSetup.PartitionLayer)
+			{
+				HLODSetup.PartitionLayer->SetFlags(RF_Transactional);
+			}
+		}
+	}
 
 	// Perform fixup for potentially wrong HLOD setups
 	for (FRuntimePartitionDesc& RuntimePartition : RuntimePartitions)
@@ -1237,7 +1690,7 @@ void UWorldPartitionRuntimeHashSet::FixupHLODSetup(FRuntimePartitionDesc& Runtim
 		if (IWorldPartitionEditorModule::Get().GetRequireExplicitHLODLayerPartitionAssignation())
 		{
 			FRuntimePartitionHLODSetup& PersistentHLODSetup = RuntimePartition.HLODSetups.Emplace_GetRef();
-			PersistentHLODSetup.PartitionLayer = NewObject<URuntimePartitionPersistent>(this, NAME_None);
+			PersistentHLODSetup.PartitionLayer = NewObject<URuntimePartitionPersistent>(this, NAME_None, RF_Transactional);
 			PersistentHLODSetup.PartitionLayer->LoadingRange = 0;
 			PersistentHLODSetup.PartitionLayer->Name = NAME_None;
 			PersistentHLODSetup.Name = NAME_None;
@@ -1245,6 +1698,17 @@ void UWorldPartitionRuntimeHashSet::FixupHLODSetup(FRuntimePartitionDesc& Runtim
 			PersistentHLODSetup.HLODLayers = MoveTemp(PersistentHLODLayers);
 			PersistentHLODSetup.bIsSpatiallyLoaded = false;
 			PersistentHLODSetup.PartitionLayer->bClientOnlyVisible = !HLODPartitionMustBeLoadedOnServer(PersistentHLODSetup);
+		}
+	}
+}
+
+void UWorldPartitionRuntimeHashSet::ModifyHLODPartitions(const FRuntimePartitionDesc& RuntimePartition)
+{
+	for (const FRuntimePartitionHLODSetup& HLODSetup : RuntimePartition.HLODSetups)
+	{
+		if (HLODSetup.PartitionLayer)
+		{
+			HLODSetup.PartitionLayer->Modify();
 		}
 	}
 }
@@ -1475,4 +1939,6 @@ const FGuid* UWorldPartitionRuntimeHashSet::GetCustomHLODActorSourceCellOverride
 {
 	return CustomHLODActorToSourceCellsMap.Find(InActorGuid);
 }
+
+#undef LOCTEXT_NAMESPACE
 

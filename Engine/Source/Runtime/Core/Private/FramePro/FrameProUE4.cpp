@@ -613,7 +613,9 @@
 #elif PLATFORM_USE_PTHREADS
 					typedef void* (*PthreadEntryPoint)(void* arg);
 					pthread_t thread_id;
+PRAGMA_DISABLE_CAST_FUNCTION_TYPE_MISMATCH_WARNINGS
 					pthread_create(&thread_id, nullptr, (PthreadEntryPoint)mp_ThreadMain, mp_Context);
+PRAGMA_ENABLE_CAST_FUNCTION_TYPE_MISMATCH_WARNINGS
 #else
 					checkf(false, TEXT("unsupported platform for -nothreading"));
 #endif

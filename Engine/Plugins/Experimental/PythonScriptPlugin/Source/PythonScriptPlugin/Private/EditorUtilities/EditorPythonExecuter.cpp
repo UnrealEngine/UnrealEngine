@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "EditorPythonExecuter.h"
 
@@ -12,6 +13,11 @@
 #include "Misc/AsyncTaskNotification.h"
 #include "Misc/CommandLine.h"
 #include "TickableEditorObject.h"
+#if UE59_COMPAT
+#include "Containers/Ticker.h" // UE59: the -game executer ticks from the core ticker
+#include "HAL/PlatformProperties.h"
+#include "Misc/CoreMisc.h"
+#endif
 
 DEFINE_LOG_CATEGORY_STATIC(LogEditorPythonExecuter, Log, All);
 
@@ -79,7 +85,11 @@ namespace InternalEditorPythonRunner
 			}
 
 			// if we are here the editor is ready.
+#if UE59_COMPAT // UE59 (5.9-first, UE-401295): an uncooked -game run has no GEditor; its world is ready once GWorld is
+			if (!bIsRunning && GWorld && GEngine && (GEditor || !GIsEditor) && DeltaTime > 0 && GLog)
+#else
 			if (!bIsRunning && GWorld && GEngine && GEditor && DeltaTime > 0 && GLog)
+#endif
 			{
 				if (!ScriptAndArgs.IsEmpty())
 				{
@@ -93,6 +103,9 @@ namespace InternalEditorPythonRunner
 						PythonCommand.Command = ScriptAndArgs;
 						if (!IPythonScriptPlugin::Get()->ExecPythonCommandEx(PythonCommand))
 						{
+#if UE59_COMPAT
+							bScriptFailed = true; // UE59 (issue UE-403147): the process exit code reports it
+#endif
 							if (bErrorsAreFatal)
 							{
 								// Flag the fatal error as not being an engine issue
@@ -123,6 +136,26 @@ namespace InternalEditorPythonRunner
 		{
 			bExitRequested = true;
 			DestroyNotification();
+#if UE59_COMPAT
+			// UE59 (5.9-first, UE-403147): a graceful editor quit always exits 0, so a script that failed (uncaught
+			// exception, sys.exit with a non-zero code) ends the process with exit code 1 instead, the way
+			// "Automation RunTests ...; Quit" reports failed tests. A -game run (UE-401295) has no editor to close.
+			if (bScriptFailed)
+			{
+				UE_LOGF(LogEditorPythonExecuter, Error, "-ExecutePythonScript: the script failed; exiting with code 1");
+				if (GLog)
+				{
+					GLog->Flush();
+				}
+				FPlatformMisc::RequestExitWithStatus(true, 1, TEXT("EditorPythonExecuter"));
+				return;
+			}
+			if (!GEditor)
+			{
+				RequestEngineExit(TEXT("-ExecutePythonScript finished"));
+				return;
+			}
+#endif
 			if (GEngine)
 			{
 				GEngine->HandleDeferCommand(TEXT("QUIT_EDITOR"), *GLog); // Defer close the editor
@@ -139,7 +172,16 @@ namespace InternalEditorPythonRunner
 
 		bool bIsRunning = false;
 		bool bExitRequested = false;
+#if UE59_COMPAT
+		bool bScriptFailed = false;
+#endif
 	};
+
+#if UE59_COMPAT
+	// UE59 (issue UE-401295): FTickableEditorObject only ticks inside the editor; an uncooked -game run ticks the executer
+	// from the core ticker instead.
+	FTSTicker::FDelegateHandle GameTickHandle;
+#endif
 }
 
 void FEditorPythonExecuter::OnStartupModule()
@@ -182,7 +224,14 @@ void FEditorPythonExecuter::OnStartupModule()
 
 	if (!ScriptAndArgs.IsEmpty())
 	{
+#if UE59_COMPAT
+		// UE59 (5.9-first, UE-401295): allowed in an uncooked -game run of the editor binaries too; editor-only
+		// libraries raise a Python error there (no GEditor).
+		const bool bGameRun = !GIsEditor && IsRunningGame() && !FPlatformProperties::RequiresCookedData();
+		if (!GIsEditor && !bGameRun)
+#else
 		if (!GIsEditor)
+#endif
 		{
 			UE_LOGF(LogEditorPythonExecuter, Error, "-ExecutePythonScript cannot be used outside of the editor.");
 		}
@@ -201,6 +250,21 @@ void FEditorPythonExecuter::OnStartupModule()
 				{
 					IPythonScriptPlugin::Get()->RegisterOnPythonInitialized(FSimpleDelegate::CreateLambda([ScriptAndArgs = MoveTemp(ScriptAndArgs), bScriptErrorsAreFatal]() mutable
 					{
+#if UE59_COMPAT
+						if (!GIsEditor)
+						{
+							InternalEditorPythonRunner::Executer = MakeUnique<InternalEditorPythonRunner::FExecuterTickable>(MoveTemp(ScriptAndArgs), bScriptErrorsAreFatal);
+							InternalEditorPythonRunner::GameTickHandle = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([](float DeltaTime)
+							{
+								if (InternalEditorPythonRunner::Executer)
+								{
+									InternalEditorPythonRunner::Executer->Tick(DeltaTime);
+								}
+								return true;
+							}));
+							return;
+						}
+#endif
 						InternalEditorPythonRunner::CreateNotification(ScriptAndArgs);
 						InternalEditorPythonRunner::Executer = MakeUnique<InternalEditorPythonRunner::FExecuterTickable>(MoveTemp(ScriptAndArgs), bScriptErrorsAreFatal);
 					}));
@@ -217,6 +281,13 @@ void FEditorPythonExecuter::OnStartupModule()
 void FEditorPythonExecuter::OnShutdownModule()
 {
 	InternalEditorPythonRunner::DestroyNotification();
+#if UE59_COMPAT
+	if (InternalEditorPythonRunner::GameTickHandle.IsValid())
+	{
+		FTSTicker::RemoveTicker(InternalEditorPythonRunner::GameTickHandle);
+		InternalEditorPythonRunner::GameTickHandle.Reset();
+	}
+#endif
 	InternalEditorPythonRunner::Executer.Reset();
 }
 

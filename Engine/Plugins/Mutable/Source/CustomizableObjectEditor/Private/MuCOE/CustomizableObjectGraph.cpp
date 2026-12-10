@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "MuCOE/CustomizableObjectGraph.h"
 
@@ -7,10 +8,223 @@
 #include "MuCOE/EdGraphSchema_CustomizableObject.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeObject.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeTunnel.h"
+#include "EdGraph/EdGraphNode.h"
+#include "EdGraph/EdGraphPin.h"
+#include "Hash/xxhash.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(CustomizableObjectGraph)
 
 class UObject;
+
+
+namespace UE::Mutable::Private
+{
+	struct FDeterministicFixupIdContext
+	{
+		int32 ScopeDepth = 0;
+		const UEdGraphNode* SourceNode = nullptr;
+		int32 Phase = FDeterministicFixupSourceScope::PostFixupPhase;
+		int32 NumNodesCreated = 0;
+	};
+
+	static thread_local FDeterministicFixupIdContext DeterministicFixupIdContext;
+
+
+	/** Hashes Value as UTF-8, so the result does not depend on the size of TCHAR. FName comparison ignores case, so callers pass names case-folded. */
+	static void UpdateFixupHashWithString(FXxHash128Builder& Hasher, const FString& Value)
+	{
+		const auto Utf8Value = StringCast<UTF8CHAR>(*Value, Value.Len());
+		const int32 Length = Utf8Value.Length();
+		Hasher.Update(&Length, sizeof(Length));
+		Hasher.Update(Utf8Value.Get(), Length * sizeof(UTF8CHAR));
+	}
+
+
+	/**
+	 * Maps HashHigh to A and B and HashLow to C and D, most significant word first, and sets the same version and variant bits
+	 * as FGuid::NewGuidFromHash.
+	 */
+	static FGuid MakeFixupGuidFromHash(const FXxHash128& Hash)
+	{
+		const uint32 A = static_cast<uint32>(Hash.HashHigh >> 32);
+		const uint32 B = (static_cast<uint32>(Hash.HashHigh) & ~0x0000F000U) | 0x00003000U; // Version 3 (name-based)
+		const uint32 C = (static_cast<uint32>(Hash.HashLow >> 32) & ~0xC0000000U) | 0x80000000U; // Variant 1 (RFC 4122 UUID)
+		const uint32 D = static_cast<uint32>(Hash.HashLow);
+		return FGuid(A, B, C, D);
+	}
+
+
+	FDeterministicFixupIdScope::FDeterministicFixupIdScope()
+		: PreviousSourceNode(DeterministicFixupIdContext.SourceNode)
+		, PreviousPhase(DeterministicFixupIdContext.Phase)
+		, PreviousNumNodesCreated(DeterministicFixupIdContext.NumNodesCreated)
+	{
+		// A fixup can load another Customizable Object, whose graph runs its own fixups on this thread.
+		++DeterministicFixupIdContext.ScopeDepth;
+		DeterministicFixupIdContext.SourceNode = nullptr;
+		DeterministicFixupIdContext.Phase = FDeterministicFixupSourceScope::PostFixupPhase;
+		DeterministicFixupIdContext.NumNodesCreated = 0;
+	}
+
+
+	FDeterministicFixupIdScope::~FDeterministicFixupIdScope()
+	{
+		--DeterministicFixupIdContext.ScopeDepth;
+		DeterministicFixupIdContext.SourceNode = PreviousSourceNode;
+		DeterministicFixupIdContext.Phase = PreviousPhase;
+		DeterministicFixupIdContext.NumNodesCreated = PreviousNumNodesCreated;
+	}
+
+
+	FDeterministicFixupSourceScope::FDeterministicFixupSourceScope(const UEdGraphNode& SourceNode, int32 Phase)
+		: PreviousSourceNode(DeterministicFixupIdContext.SourceNode)
+		, PreviousPhase(DeterministicFixupIdContext.Phase)
+		, PreviousNumNodesCreated(DeterministicFixupIdContext.NumNodesCreated)
+	{
+		DeterministicFixupIdContext.SourceNode = &SourceNode;
+		DeterministicFixupIdContext.Phase = Phase;
+		DeterministicFixupIdContext.NumNodesCreated = 0;
+	}
+
+
+	FDeterministicFixupSourceScope::~FDeterministicFixupSourceScope()
+	{
+		DeterministicFixupIdContext.SourceNode = PreviousSourceNode;
+		DeterministicFixupIdContext.Phase = PreviousPhase;
+		DeterministicFixupIdContext.NumNodesCreated = PreviousNumNodesCreated;
+	}
+
+
+	bool IsRunningDeterministicFixup()
+	{
+		return DeterministicFixupIdContext.ScopeDepth > 0;
+	}
+
+
+	void MakeFixupPinIdDeterministic(UEdGraphPin& NewPin)
+	{
+		if (!IsRunningDeterministicFixup())
+		{
+			return;
+		}
+
+		const UEdGraphNode* OwningNode = NewPin.GetOwningNodeUnchecked();
+		if (!OwningNode)
+		{
+			return;
+		}
+
+		// Generate a new guid whenever the hashed input changes, so a new scheme can never reproduce ids minted by an old one.
+		static constexpr FGuid FixupPinIdVersion(0xE3FD2888U, 0xB2154B63U, 0x859CD544U, 0x7241538CU);
+
+		for (uint32 Attempt = 0; ; ++Attempt)
+		{
+			FXxHash128Builder Hasher;
+			Hasher.Update(&FixupPinIdVersion, sizeof(FGuid));
+
+			UpdateFixupHashWithString(Hasher, OwningNode->GetName().ToLower());
+			Hasher.Update(&OwningNode->NodeGuid, sizeof(FGuid));
+
+			UpdateFixupHashWithString(Hasher, NewPin.PinName.ToString().ToLower());
+
+			const uint8 Direction = static_cast<uint8>(NewPin.Direction.GetValue());
+			Hasher.Update(&Direction, sizeof(Direction));
+
+			// The ids of the pins the node already has keep the result distinct from the old pins a reconstruct is about to replace,
+			// and from pins created earlier by the same fixup. A fixup that removes a pin and recreates it with an otherwise
+			// identical pin list gets the removed pin's id back, so stale references to it resolve to the replacement.
+			for (const UEdGraphPin* Pin : OwningNode->Pins)
+			{
+				if (Pin && Pin != &NewPin)
+				{
+					Hasher.Update(&Pin->PinId, sizeof(FGuid));
+				}
+			}
+
+			// Only a retry hashes the attempt.
+			if (Attempt > 0)
+			{
+				Hasher.Update(&Attempt, sizeof(Attempt));
+			}
+
+			const FGuid NewPinId = MakeFixupGuidFromHash(Hasher.Finalize());
+			const bool bIsUsed = OwningNode->Pins.ContainsByPredicate([&NewPin, &NewPinId](const UEdGraphPin* Pin)
+			{
+				return Pin && Pin != &NewPin && Pin->PinId == NewPinId;
+			});
+
+			if (!bIsUsed)
+			{
+				NewPin.PinId = NewPinId;
+				return;
+			}
+		}
+	}
+
+
+	void CreateNewNodeGuid(UEdGraphNode& Node)
+	{
+		if (!IsRunningDeterministicFixup())
+		{
+			Node.CreateNewGuid();
+			return;
+		}
+
+		// Generate a new guid whenever the hashed input changes, so a new scheme can never reproduce guids minted by an old one.
+		static constexpr FGuid FixupNodeGuidVersion(0xB669CF44U, 0xB5E8416FU, 0xBA9AD9DAU, 0xA16FC21FU);
+
+		FDeterministicFixupIdContext& Context = DeterministicFixupIdContext;
+		const int32 CreationIndex = Context.NumNodesCreated++;
+
+		const UObject* Outer = Node.GetOuter();
+		const UEdGraph* Graph = Cast<UEdGraph>(Outer);
+
+		for (uint32 Attempt = 0; ; ++Attempt)
+		{
+			FXxHash128Builder Hasher;
+			Hasher.Update(&FixupNodeGuidVersion, sizeof(FGuid));
+
+			// The outer path keeps the result distinct between assets that share node guids, such as duplicated assets.
+			UpdateFixupHashWithString(Hasher, Outer ? Outer->GetPathName().ToLower() : FString());
+
+			// The source node, phase and creation index tell apart every node created by fixups during one load.
+			if (Context.SourceNode)
+			{
+				UpdateFixupHashWithString(Hasher, Context.SourceNode->GetName().ToLower());
+				Hasher.Update(&Context.SourceNode->NodeGuid, sizeof(FGuid));
+			}
+
+			Hasher.Update(&Context.Phase, sizeof(Context.Phase));
+			Hasher.Update(&CreationIndex, sizeof(CreationIndex));
+			UpdateFixupHashWithString(Hasher, Node.GetClass()->GetPathName().ToLower());
+			Hasher.Update(&Attempt, sizeof(Attempt));
+
+			const FGuid NewGuid = MakeFixupGuidFromHash(Hasher.Finalize());
+			const bool bIsUsed = Graph && Graph->Nodes.ContainsByPredicate([&Node, &NewGuid](const UEdGraphNode* OtherNode)
+			{
+				return OtherNode && OtherNode != &Node && OtherNode->NodeGuid == NewGuid;
+			});
+
+			if (!bIsUsed)
+			{
+				Node.NodeGuid = NewGuid;
+				return;
+			}
+		}
+	}
+
+
+	FName MakeNewNodeName(UObject& Graph, const UEdGraphNode& NodeTemplate)
+	{
+		if (!IsRunningDeterministicFixup())
+		{
+			return NAME_None;
+		}
+
+		// The suffix counter of an outer starts at zero and skips names in use, so it only depends on the graph content.
+		return MakeUniqueObjectName(&Graph, NodeTemplate.GetClass());
+	}
+}
 
 
 UCustomizableObjectGraph::UCustomizableObjectGraph()
@@ -50,11 +264,15 @@ void UCustomizableObjectGraph::PostLoad()
 
 void UCustomizableObjectGraph::BackwardsCompatibleFixup(int32 CustomizableObjectCustomVersion)
 {
+	UE::Mutable::Private::FDeterministicFixupIdScope DeterministicIdScope;
+
 	TArray<TObjectPtr<UEdGraphNode>> NodesCopy = Nodes; // Copy to be able to remove nodes inside the BackwardsCompatibleFixup.
 	for (UEdGraphNode* Node : NodesCopy)
 	{
 		if (UCustomizableObjectNode* CustomizableObjectNode = Cast<UCustomizableObjectNode>(Node))
 		{
+			UE::Mutable::Private::FDeterministicFixupSourceScope DeterministicSourceScope(*CustomizableObjectNode, CustomizableObjectCustomVersion);
+
 			TArray<UEdGraphPin*> PinsCopy = CustomizableObjectNode->GetAllPins(); // Copy to be able to remove pins inside the BackwardsCompatibleFixup.
 			for (UEdGraphPin* Pin : PinsCopy)
 			{
@@ -80,12 +298,16 @@ void UCustomizableObjectGraph::BackwardsCompatibleFixup(int32 CustomizableObject
 
 void UCustomizableObjectGraph::PostBackwardsCompatibleFixup()
 {
+	UE::Mutable::Private::FDeterministicFixupIdScope DeterministicIdScope;
+
 	// Do any additional work which require nodes to be valid (i.e., have executed BackwardsCompatibleFixup).
 	TArray<TObjectPtr<UEdGraphNode>> NodesCopy = Nodes; // Copy to be able to remove nodes inside the PostBackwardsCompatibleFixup.
 	for (UEdGraphNode* Node : NodesCopy)
 	{
 		if (UCustomizableObjectNode* CustomizableObjectNode = Cast<UCustomizableObjectNode>(Node))
 		{
+			UE::Mutable::Private::FDeterministicFixupSourceScope DeterministicSourceScope(*CustomizableObjectNode, UE::Mutable::Private::FDeterministicFixupSourceScope::PostFixupPhase);
+
 			CustomizableObjectNode->PostBackwardsCompatibleFixup();
 		}
 	}

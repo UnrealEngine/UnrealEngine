@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -35,7 +36,9 @@ void DrawEditorSelection(
 	const FViewInfo& SceneView,
 	const FViewInfo& EditorView,
 	FSceneUniformBuffer &SceneUniformBuffer,
-	const FRasterResults* NaniteRasterResults
+	const FRasterResults* NaniteRasterResults,
+	FRDGTextureRef SceneDepthTexture,
+	const FIntRect SceneDepthViewRect
 );
 
 void DrawEditorVisualizeLevelInstance(
@@ -45,7 +48,18 @@ void DrawEditorVisualizeLevelInstance(
 	const FViewInfo& SceneView,
 	const FViewInfo& EditorView,
 	FSceneUniformBuffer &SceneUniformBuffer,
-	const FRasterResults* NaniteRasterResults
+	const FRasterResults* NaniteRasterResults,
+	FRDGTextureRef SceneDepthTexture,
+	const FIntRect SceneDepthViewRect
+);
+
+void EmitEditorNaniteSceneDepth(
+	FRDGBuilder& GraphBuilder,
+	FRDGTextureRef EditorDepthTarget,
+	FScene& Scene,
+	const FViewInfo& SceneView,
+	const FViewInfo& EditorView,
+	const FRasterResults& NaniteRasterResults
 );
 
 /** Scene extension holding the Nanite editor draw lists for selection outline and level-instance visualization. */
@@ -63,6 +77,7 @@ public:
 	{
 		FInstanceDrawList DrawList;
 		FHitProxyIdList   HitProxyIds;
+		FLinearColor      OverlayColor = FLinearColor::Transparent;
 	};
 
 	enum class ESelectionGroup : uint32
@@ -71,26 +86,14 @@ public:
 		Selected,
 		/** Secondary selection type for views with selected components when the parent is selected but this component is not. */
 		ParentOnlySelected,
+		/** Mesh sections that have been highlighted in the mesh editor. */
+		MeshSectionHighlighted,
 
 		Num
 	};
 
-	class FUpdater : public ISceneExtensionUpdater
-	{
-		DECLARE_SCENE_EXTENSION_UPDATER(FUpdater, FEditorSceneExtension);
-
-	public:
-		explicit FUpdater(FEditorSceneExtension& InSceneData);
-		virtual void End() override;
-		virtual void PreSceneUpdate(FRDGBuilder& GraphBuilder, const FScenePreUpdateChangeSet& ChangeSet) override;
-		virtual void PostSceneUpdate(FRDGBuilder& GraphBuilder, const FScenePostUpdateChangeSet& ChangeSet) override;
-
-	private:
-		FEditorSceneExtension* SceneData = nullptr;
-		const bool bEnableAsync = true;
-	};
-
-	friend class FUpdater;
+	class FUpdater;
+	friend FUpdater;
 
 	static bool ShouldCreateExtension(FScene& InScene);
 
@@ -101,6 +104,9 @@ public:
 
 	/** Returns the draw list used for the "visualize level instance" overlay. Syncs on the build task first. */
 	const FInstanceDrawList& GetVisualizeLevelInstancesDrawList() const;
+
+	/** Returns the draw list used to render overlay color in an independent pass */
+	const FInstanceDrawList& GetOverlayDrawList() const;
 
 	/** Syncs on the build task; call before reading any data directly. */
 	void SyncOnDrawLists() const;
@@ -115,9 +121,34 @@ private:
 
 	TSet<FPersistentPrimitiveIndex> RelevantPrimitives;
 	FInstanceDrawList VisualizeLevelInstancesDrawList;
+	FInstanceDrawList OverlayDrawList;
 	FSelectionGroup   SelectionGroups[uint32(ESelectionGroup::Num)];
 	TStaticArray<UE::Tasks::FTask, NumTasks> TaskHandles;
 	bool bEnabled = false;
+};
+
+class FEditorSceneExtension::FUpdater : public ISceneExtensionUpdater
+{
+	DECLARE_SCENE_EXTENSION_UPDATER(FUpdater, FEditorSceneExtension);
+	friend FEditorSceneExtension;
+
+public:
+	explicit FUpdater(FEditorSceneExtension& InSceneData);
+	virtual void End() override;
+	virtual void PreSceneUpdate(FRDGBuilder& GraphBuilder, const FScenePreUpdateChangeSet& ChangeSet) override;
+	virtual void PostSceneUpdate(FRDGBuilder& GraphBuilder, const FScenePostUpdateChangeSet& ChangeSet) override;
+
+private:
+	FEditorSceneExtension* SceneData = nullptr;
+	const bool bEnableAsync = true;
+
+	TStaticArray<UE::Tasks::FTask, FEditorSceneExtension::ETask::NumTasks> TaskHandles;
+
+	void SetTaskHandle(ETask TaskType, const UE::Tasks::FTask& Task)
+	{
+		SceneData->TaskHandles[TaskType] = Task;
+		TaskHandles[TaskType] = Task;
+	}
 };
 
 #endif

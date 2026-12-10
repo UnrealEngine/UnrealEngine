@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 AudioStreaming.h: Definitions of classes used for audio streaming.
@@ -28,6 +29,31 @@ AudioStreaming.h: Definitions of classes used for audio streaming.
 ENGINE_API DECLARE_LOG_CATEGORY_EXTERN(LogAudioStreamCaching, Display, All);
 
 class FAudioStreamCacheMemoryHandle;
+
+#define UE_API ENGINE_API
+
+namespace Audio
+{
+	// While a scope constructed with true is alive, every chunk request made on this thread waits for the chunk instead of
+	// returning nothing on a cache miss. In the editor that includes a chunk that isn't in the cache yet, which a plain
+	// blocking request doesn't wait for. For renders that run faster than wall clock, where a miss would render as silence.
+	class FScopedBlockForChunkLoads
+	{
+	public:
+		UE_API explicit FScopedBlockForChunkLoads(bool bInBlockForChunkLoads);
+		UE_API ~FScopedBlockForChunkLoads();
+
+		FScopedBlockForChunkLoads(const FScopedBlockForChunkLoads&) = delete;
+		FScopedBlockForChunkLoads& operator=(const FScopedBlockForChunkLoads&) = delete;
+
+		UE_API static bool IsBlockingOnThisThread();
+
+	private:
+		bool bWasBlocking;
+	};
+}
+
+#undef UE_API
 
 // Basic fixed-size LRU cache for retaining chunks of compressed audio data.
 class FAudioChunkCache

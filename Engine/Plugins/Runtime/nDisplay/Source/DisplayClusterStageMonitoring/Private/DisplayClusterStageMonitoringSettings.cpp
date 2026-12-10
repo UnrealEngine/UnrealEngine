@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "DisplayClusterStageMonitoringSettings.h"
 
@@ -27,6 +28,14 @@ FName UDisplayClusterStageMonitoringSettings::GetCategoryName() const
 FText UDisplayClusterStageMonitoringSettings::GetSectionText() const
 {
 	return NSLOCTEXT("nDisplayPlugin", "nDisplayStageMonitoring", "nDisplay Stage Monitoring");
+}
+
+void UDisplayClusterStageMonitoringSettings::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
+{
+	Super::PostEditChangeProperty(PropertyChangedEvent);
+
+	// The Settings window saves on its own; script edits only reach the ini through this
+	SaveConfig();
 }
 #endif
 

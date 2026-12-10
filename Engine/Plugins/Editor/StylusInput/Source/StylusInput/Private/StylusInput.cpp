@@ -1,17 +1,20 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include <StylusInput.h>
+#include <IStylusInput.h>
 #include <StylusInputInterface.h>
 #include <StylusInputUtils.h>
 
 #include <Algo/AnyOf.h>
 #include <Algo/Find.h>
+#include <Features/IModularFeatures.h>
 
 namespace UE::StylusInput
 {
 	namespace Private
 	{
-		class FStylusInputImpl
+		class FStylusInputImpl : public IStylusInput
 		{
 		public:
 			IStylusInputInstance* CreateInstance(SWindow& Window, const FName* InterfaceName, const bool bRequestedInterfaceOnly) const
@@ -78,8 +81,19 @@ namespace UE::StylusInput
 				return nullptr;
 			}
 
-			bool ReleaseInstance(IStylusInputInstance* Instance) const
+			virtual IStylusInputInstance* CreateInstance(SWindow& Window) override
 			{
+				return CreateInstance(Window, nullptr, false);
+			}
+
+			virtual bool ReleaseInstance(IStylusInputInstance* Instance) const override
+			{
+				if (!Instance)
+				{
+					UE_LOGF(LogStylusInput, Warning, "Nullptr passed into IStylusInput::ReleaseInstance().");
+					return false;
+				}
+
 				const FName InterfaceName = Instance->GetInterfaceName();
 
 				for (IStylusInputInterface* Interface : Interfaces)
@@ -91,6 +105,11 @@ namespace UE::StylusInput
 				}
 
 				return false;
+			}
+
+			bool HasRegisteredInterfaces() const
+			{
+				return !Interfaces.IsEmpty();
 			}
 
 			TArray<FName> GetAvailableInterfaces() const
@@ -169,6 +188,25 @@ namespace UE::StylusInput
 	{
 		static Private::FStylusInputImpl ImplSingleton;
 		return ImplSingleton;
+	}
+
+	namespace Private
+	{
+		void RegisterModularFeature()
+		{
+			IModularFeatures::Get().RegisterModularFeature(IStylusInput::GetModularFeatureName(), &GetImplSingleton());
+		}
+
+		void UnregisterModularFeature()
+		{
+			// Consumers reached through IStylusInput treat "feature unregistered" as "every instance is gone". That holds at engine
+			// shutdown because the backends (PostDefault) shut down before this module (Default); unloading this module by hand
+			// while backends are still registered breaks it.
+			ensureMsgf(!GetImplSingleton().HasRegisteredInterfaces(),
+			           TEXT("IStylusInput unregistered while stylus backends are still registered; instances held by consumers will dangle."));
+
+			IModularFeatures::Get().UnregisterModularFeature(IStylusInput::GetModularFeatureName(), &GetImplSingleton());
+		}
 	}
 
 	IStylusInputInstance* CreateInstance(SWindow& Window)

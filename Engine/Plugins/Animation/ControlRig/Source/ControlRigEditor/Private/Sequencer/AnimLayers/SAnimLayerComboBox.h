@@ -1,9 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
 #include "AnimLayers.h"
-#include "Styling/StyleColors.h"
 #include "Widgets/SCompoundWidget.h"
 
 class ISequencer;
@@ -29,15 +29,10 @@ public:
 	};
 	using FAnimLayerItemPtr = TSharedPtr<FItem>;
 
-	DECLARE_DELEGATE_OneParam(FOnAnimLayerChanged, UAnimLayer*)
-
 	SLATE_BEGIN_ARGS(SAnimLayerComboBox)
 		: _MinDesiredWidth(120.f)
 	{}
 		SLATE_ATTRIBUTE(FOptionalSize, MinDesiredWidth)
-
-		/** Event that broadcasts when the selected animation layer has changed */
-		SLATE_EVENT(FOnAnimLayerChanged, OnAnimLayerChanged)
 
 	SLATE_END_ARGS()
 
@@ -49,20 +44,18 @@ public:
 	virtual void Tick(const FGeometry& InGeometry, const double InCurrentTime, const float InDeltaTime) override;
 	//~ End Widget
 
-	void SetSelectedAnimLayer(UAnimLayer* const InAnimLayer);
 	void SetSelectedAnimLayers(const TSet<UAnimLayer*>& InSelectedLayers);
-	TSet<UAnimLayer*> GetSelectedAnimLayers() const;
 
 protected:
 	TSharedRef<ITableRow> GenerateListRow(const FAnimLayerItemPtr InItem, const TSharedRef<STableViewBase>& InOwnerTable);
 
-	void ReloadAnimLayerData();
+	void ReloadAnimLayerData(const bool bInForceUpdateSelectedContent = true);
 
 	void RemoveAnimLayerBindings();
 
 	void ResetCache();
 
-	void SyncListSelectionToAnimLayerSelection();
+	void SyncListSelectionToKeyTarget(const TSet<FAnimLayerItemPtr>& InKeyTargetItems);
 
 	void HandleComboMenuOpenChanged(const bool bInOpen);
 
@@ -73,7 +66,13 @@ protected:
 
 	void HandleSelectionChanged(const FAnimLayerItemPtr InItem, const ESelectInfo::Type InSelectInfo);
 
-	void UpdateSelectedContent();
+	void UpdateSelectedContent(const TSet<FAnimLayerItemPtr>& InKeyTargetItems);
+
+	/** Stateful, so each call consumes the change */
+	bool PollSelectedContentInputsChanged();
+
+	/** Stateful, so each call consumes the change */
+	bool PollSectionToKeyStateChanged();
 
 	FAnimLayerItemPtr FindItemByAnimLayer(UAnimLayer* const InAnimLayer) const;
 
@@ -83,18 +82,11 @@ protected:
 
 	void RebuildSectionToLayerMap();
 
-	bool GetSingleAnimLayerFromSections(const TArray<UMovieSceneSection*>& InSections
-		, UAnimLayer*& OutLayer, bool& bOutMultiple) const;
-
-	FAnimLayerItemPtr GetBaseLayerItem() const;
-
-	void ShowMultipleSelectedContent();
+	TSet<FAnimLayerItemPtr> GetKeyTargetItemsForCurrentSelection() const;
 
 	TSet<FAnimLayerItemPtr> GetSelectedItems() const;
 
 	TWeakPtr<ISequencer> WeakSequencer;
-
-	FOnAnimLayerChanged AnimLayerChangedDelegate;
 
 	TSharedPtr<SComboButton> ComboButton;
 	TSharedPtr<SListView<FAnimLayerItemPtr>> ListView;
@@ -107,8 +99,14 @@ protected:
 	FDelegateHandle AnimLayersChangedDelegate;
 	FDelegateHandle AnimLayerSelectionChangedDelegate;
 
+	/** The UAnimLayers the two handles above are bound to */
+	TWeakObjectPtr<UAnimLayers> WeakBoundAnimLayers;
+
 	TMap<TWeakObjectPtr<UMovieSceneSection>, TWeakObjectPtr<UAnimLayer>> SectionToLayerMap;
 
-	FAnimLayerItemPtr CachedSelectedItem;
+	TWeakObjectPtr<UAnimLayer> CachedSelectedLayer;
 	int32 CachedSelectedCount = INDEX_NONE;
+
+	uint32 LastChannelModelsSerialNumber = 0;
+	uint32 LastSectionToKeyHash = 0;
 };

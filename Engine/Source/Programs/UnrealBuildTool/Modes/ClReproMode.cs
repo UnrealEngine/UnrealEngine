@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 using System;
 using System.Collections.Generic;
@@ -16,6 +17,7 @@ namespace UnrealBuildTool.Modes
 	{
 		public static string Name => "ClRepro";
 		public static ToolModeOptions Options => ToolModeOptions.UseStartupTraceListener;
+		public static string? BaseLogName => "Log_ClRepro";
 
 		[CommandLine("-InputCpp=", Required = true)]
 		public FileReference? InputCpp { get; set; } = null;
@@ -156,12 +158,6 @@ namespace UnrealBuildTool.Modes
 		public Task<int> ExecuteAsync(CommandLineArguments arguments, ILogger logger)
 		{
 			arguments.ApplyTo(this);
-
-			DirectoryReference logDirectory = DirectoryReference.Combine(Unreal.EngineProgramSavedDirectory, "UnrealBuildTool");
-			DirectoryReference.CreateDirectory(logDirectory);
-			FileReference logFile = FileReference.Combine(logDirectory, "Log_ClRepro.txt");
-			Log.AddFileWriter("DefaultLogTraceListener", logFile);
-
 			return PrepareFullRepro(logger);
 		}
 	}

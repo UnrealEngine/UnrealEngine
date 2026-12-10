@@ -1,8 +1,12 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
+
+#include "Misc/AutomationTest.h"
+
+#if WITH_AUTOMATION_TESTS
 
 #include "HAL/PlatformFileManager.h"
 #include "Logging/LogMacros.h"
-#include "Misc/AutomationTest.h"
 #include "Modules/ModuleManager.h"
 
 // TraceAnalysis
@@ -14,43 +18,53 @@
 // TraceInsightsFrontend
 #include "InsightsFrontend/ITraceInsightsFrontendModule.h"
 #include "InsightsFrontend/Widgets/STraceStoreWindow.h"
+#include "InsightsFrontend/Tests/TestUtils.h"
 
-#if WITH_AUTOMATION_TESTS
+namespace UE::Insights::Automation
+{
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FUnrealTraceServerStartingTest, "System.Insights.Hub.UnrealTraceServer.Starting", EAutomationTestFlags::ProgramContext | EAutomationTestFlags::EngineFilter)
+namespace TestNames
+{
+FString GetUnrealTraceServerTestBaseName()
+{
+	return GetFrontendTestBaseName() + TEXT("UnrealTraceServer.");
+}
+} // namespace TestNames
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FUnrealTraceServerStartingTest, TestNames::GetUnrealTraceServerTestBaseName() + TEXT("Starting"), EAutomationTestFlags::ProgramContext | EAutomationTestFlags::EngineFilter)
 bool FUnrealTraceServerStartingTest::RunTest(const FString& Parameters)
 {
 	const FString UnrealTraceServerName = TEXT("UnrealTraceServer");
 	double Timeout = 10.0;
 
 	auto WaitForUTSProcess = [](const FString& ProcessName, double Timeout, const bool bExpectedStatus) -> bool
-	{
-		double StartTime = FPlatformTime::Seconds();
-		while (FPlatformTime::Seconds() - StartTime < Timeout)
 		{
-			if (FPlatformProcess::IsApplicationRunning(*ProcessName) == bExpectedStatus)
+			double StartTime = FPlatformTime::Seconds();
+			while (FPlatformTime::Seconds() - StartTime < Timeout)
 			{
-				return bExpectedStatus;
+				if (FPlatformProcess::IsApplicationRunning(*ProcessName) == bExpectedStatus)
+				{
+					return bExpectedStatus;
+				}
+				FPlatformProcess::Sleep(0.1f);
 			}
-			FPlatformProcess::Sleep(0.1f);
-		}
-		return !bExpectedStatus;
-	};
+			return !bExpectedStatus;
+		};
 
 	auto WaitForConnectionIconStatus = [](UE::Trace::FStoreConnection& TraceStoreConnection, double Timeout, const bool bExpectedStatus) -> bool
-	{
-		double StartTime = FPlatformTime::Seconds();
-		while (FPlatformTime::Seconds() - StartTime < Timeout)
 		{
-			bool bIsConnected = (TraceStoreConnection.GetStoreClient() != nullptr);
-			if (bIsConnected == bExpectedStatus)
+			double StartTime = FPlatformTime::Seconds();
+			while (FPlatformTime::Seconds() - StartTime < Timeout)
 			{
-				return bExpectedStatus;
+				bool bIsConnected = (TraceStoreConnection.GetStoreClient() != nullptr);
+				if (bIsConnected == bExpectedStatus)
+				{
+					return bExpectedStatus;
+				}
+				FPlatformProcess::Sleep(0.1f);
 			}
-			FPlatformProcess::Sleep(0.1f);
-		}
-		return !bExpectedStatus;
-	};
+			return !bExpectedStatus;
+		};
 
 	ITraceInsightsFrontendModule& TraceInsightsFrontendModule = FModuleManager::LoadModuleChecked<ITraceInsightsFrontendModule>("TraceInsightsFrontend");
 
@@ -121,5 +135,7 @@ bool FUnrealTraceServerStartingTest::RunTest(const FString& Parameters)
 
 	return true;
 }
+
+} //namespace UE::Insights::Automation
 
 #endif // WITH_AUTOMATION_TESTS

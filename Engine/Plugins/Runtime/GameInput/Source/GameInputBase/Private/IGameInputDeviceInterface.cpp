@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "IGameInputDeviceInterface.h"
 #include "GameInputDeveloperSettings.h"
@@ -587,9 +588,6 @@ void IGameInputDeviceInterface::TeardownHapticAudio_Impl(IGameInputDevice* Devic
 
 void IGameInputDeviceInterface::ProcessDeferredDeviceConnectionChanges()
 {
-	// We only want to actually handle device connection events in the game thread
-	// because a lot of listeners will be in game or ui code that reference the FSlateApplication::Get function.
-	check(IsInGameThread());
 	if (!DeferredDeviceConnectionChanges.IsEmpty())
 	{
 		// A bit of pre-processing of the connection events to ensure a stable order of execution

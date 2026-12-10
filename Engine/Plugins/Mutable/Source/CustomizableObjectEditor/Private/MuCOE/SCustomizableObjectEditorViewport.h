@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -124,6 +125,12 @@ public:
 	
 	/** Do not call directly. Use ICustomizableObjectEditor functions instead. */
 	void HideGizmoClipMesh() const;
+
+	/** Do not call directly. Use ICustomizableObjectEditor functions instead. */
+	void ShowGizmoPrimitive(UCustomizableObjectNode& Node, TInstancedStruct<FCustomizableObjectPrimitive>* Primitive, bool bIsParameterDefault) const;
+
+	/** Do not call directly. Use ICustomizableObjectEditor functions instead. */
+	void HideGizmoPrimitive() const;
 
 	/** Do not call directly. Use ICustomizableObjectEditor functions instead. */
 	void ShowGizmoProjector(

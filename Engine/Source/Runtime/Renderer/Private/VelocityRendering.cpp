@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "VelocityRendering.h"
 #include "DataDrivenShaderPlatformInfo.h"
@@ -12,6 +13,7 @@
 #include "SceneRendering.h"
 #include "DeferredShadingRenderer.h"
 #include "ScenePrivate.h"
+#include "MobileBasePassRendering.h"
 #include "ScreenSpaceRayTracing.h"
 #include "PostProcess/PostProcessMotionBlur.h"
 #include "UnrealEngine.h"
@@ -487,7 +489,8 @@ void FSceneRenderer::RenderVelocities(
 	bool bForceVelocity,
 	bool bBindRenderTarget,
 	FRDGTextureRef TargetVelocity,
-	FRDGTextureRef TargetDepth)
+	FRDGTextureRef TargetDepth,
+	TArrayView<const FInstanceCullingDrawParams*> CachedInstanceCullingDrawParams)
 {
 	const bool bIsTranslucentClippedDepthPass = VelocityPass == EVelocityPass::TranslucentClippedDepth;
 	const bool bSupportsTranslucentClippedDepth = SupportsTranslucentClippedDepth(ShaderPlatform);
@@ -526,6 +529,8 @@ void FSceneRenderer::RenderVelocities(
 		MotionVectorWorldOffsetTexture = GraphBuilder.CreateTexture(TargetVelocity->Desc,TEXT("MotionVectorWorldOffsetTexture"));
 		AddClearRenderTargetPass(GraphBuilder, MotionVectorWorldOffsetTexture);
 	}
+
+	const bool bCacheInstanceCullingDrawParams = CachedInstanceCullingDrawParams.Num() == InViews.Num();
 
 	for (int32 ViewIndex = 0; ViewIndex < InViews.Num(); ViewIndex++)
 	{
@@ -567,8 +572,25 @@ void FSceneRenderer::RenderVelocities(
 
 			FVelocityPassParameters* PassParameters = GraphBuilder.AllocParameters<FVelocityPassParameters>();
 			PassParameters->View = View.GetShaderParameters();
-			ParallelMeshPass.BuildRenderingCommands(GraphBuilder, Scene->GPUScene, PassParameters->InstanceCullingDrawParams);
 			PassParameters->SceneTextures = SceneTextures.GetSceneTextureShaderParameters(View.FeatureLevel);
+
+			const FInstanceCullingDrawParams* InstanceCullingDrawParams;
+			if (bCacheInstanceCullingDrawParams && CachedInstanceCullingDrawParams[ViewIndex])
+			{
+				InstanceCullingDrawParams = CachedInstanceCullingDrawParams[ViewIndex];
+				PassParameters->InstanceCullingDrawParams = *InstanceCullingDrawParams;
+			}
+			else
+			{
+				ParallelMeshPass.BuildRenderingCommands(GraphBuilder, Scene->GPUScene, PassParameters->InstanceCullingDrawParams);
+				InstanceCullingDrawParams = &PassParameters->InstanceCullingDrawParams;
+
+				if (bCacheInstanceCullingDrawParams)
+				{
+					CachedInstanceCullingDrawParams[ViewIndex] = InstanceCullingDrawParams;
+				}
+			}
+
 			PassParameters->RenderTargets.DepthStencil = FDepthStencilBinding(
 				TargetDepth,
 				ERenderTargetLoadAction::ELoad,
@@ -617,9 +639,9 @@ void FSceneRenderer::RenderVelocities(
 					RDG_EVENT_NAME("VelocityParallel"),
 					PassParameters,
 					ERDGPassFlags::Raster,
-					[&View, &ParallelMeshPass, PassParameters](FRDGDispatchPassBuilder& DispatchPassBuilder)
+					[&View, &ParallelMeshPass, InstanceCullingDrawParams](FRDGDispatchPassBuilder& DispatchPassBuilder)
 				{
-					ParallelMeshPass.Dispatch(DispatchPassBuilder, &PassParameters->InstanceCullingDrawParams);
+					ParallelMeshPass.Dispatch(DispatchPassBuilder, InstanceCullingDrawParams);
 				});
 			}
 			else
@@ -628,10 +650,10 @@ void FSceneRenderer::RenderVelocities(
 					RDG_EVENT_NAME("Velocity"),
 					PassParameters,
 					ERDGPassFlags::Raster,
-					[&View, &ParallelMeshPass, PassParameters](FRDGAsyncTask, FRHICommandList& RHICmdList)
+					[&View, &ParallelMeshPass, InstanceCullingDrawParams](FRDGAsyncTask, FRHICommandList& RHICmdList)
 				{
 					SetStereoViewport(RHICmdList, View);
-					ParallelMeshPass.Draw(RHICmdList, &PassParameters->InstanceCullingDrawParams);
+					ParallelMeshPass.Draw(RHICmdList, InstanceCullingDrawParams);
 				});
 			}
 		}
@@ -803,7 +825,9 @@ ETextureCreateFlags FVelocityRendering::GetCreateFlags(EShaderPlatform ShaderPla
 {
 	const ETextureCreateFlags FastVRamFlag = BasePassCanOutputVelocity(ShaderPlatform) ? GFastVRamConfig.GBufferVelocity : TexCreate_None;
 	const ETextureCreateFlags Atomic64CompatibleFlag = (NeedVelocityDepth(ShaderPlatform) && SupportsTranslucentClippedDepth(ShaderPlatform)) ? ETextureCreateFlags::Atomic64Compatible : TexCreate_None;
-	return TexCreate_RenderTargetable | TexCreate_UAV | TexCreate_ShaderResource | FastVRamFlag | Atomic64CompatibleFlag;
+	const ETextureCreateFlags UAVFlag = IsMobilePlatform(ShaderPlatform) ? TexCreate_None : TexCreate_UAV;
+
+	return TexCreate_RenderTargetable | UAVFlag | TexCreate_ShaderResource | FastVRamFlag | Atomic64CompatibleFlag;
 }
 
 FRDGTextureDesc FVelocityRendering::GetRenderTargetDesc(EShaderPlatform ShaderPlatform, FIntPoint Extent, const bool bRequireMultiView)
@@ -943,7 +967,7 @@ bool FOpaqueVelocityMeshProcessor::TryAddMeshBatch(
 		const ERasterizerFillMode MeshFillMode = ComputeMeshFillMode(*Material, OverrideSettings);
 		const ERasterizerCullMode MeshCullMode = ComputeMeshCullMode(*Material, OverrideSettings);
 		const bool bVFTypeSupportsNullPixelShader = MeshBatch.VertexFactory->SupportsNullPixelShader();
-		const bool bModifiesMeshPosition = DoMaterialAndPrimitiveModifyMeshPosition(*Material, PrimitiveSceneProxy);
+		const bool bModifiesMeshPosition = DoMaterialAndPrimitiveModifyMeshPosition(*Material, PrimitiveSceneProxy, MeshBatch);
 		const bool bModifiesMotionVectorStatus = Material->MaterialUsesMotionVectorWorldOffset_RenderThread() || Material->MaterialUsesTemporalResponsiveness_RenderThread();
 		const bool bSwapWithDefaultMaterial = UseDefaultMaterial(Material, bVFTypeSupportsNullPixelShader, bModifiesMeshPosition) && !bModifiesMotionVectorStatus;
 		if (bSwapWithDefaultMaterial)
@@ -1259,32 +1283,13 @@ bool FVelocityMeshProcessor::Process(
 	
 	if (FeatureLevel == ERHIFeatureLevel::ES3_1 && EarlyZPassMode == DDM_AllOpaqueNoVelocity)
 	{
-		extern TOptional<uint32> GetOptionalDitheringFlag(
-			const FSceneView * SceneView,
-			const FMeshBatch & RESTRICT Mesh,
-			int32 StaticMeshId);
+		MobileBasePass::SetPrepassDepthStencilState(
+			PassDrawRenderState,
+			MeshBatch,
+			PrimitiveSceneProxy,
+			MaterialResource,
+			GetOptionalDitheringFlag(ViewIfDynamicMeshCommand, MeshBatch, StaticMeshId));
 
-		extern void SetMobileBasePassDepthState(
-			FMeshPassProcessorRenderState& DrawRenderState, 
-			const FPrimitiveSceneProxy* PrimitiveSceneProxy,
-			const FMaterial& Material, 
-			FMaterialShadingModelField ShadingModels, 
-			bool bUsesDeferredShading,
-			TOptional<uint32> DitheringFlag, 
-			bool bKeepStencilDither);
-
-		// *Don't* get shading models from MaterialResource since it's for a default material
-		FMaterialShadingModelField ShadingModels = MeshBatch.MaterialRenderProxy->GetIncompleteMaterialWithFallback(ERHIFeatureLevel::ES3_1).GetShadingModels();
-		bool bUsesDeferredShading = IsMobileDeferredShadingEnabled(GetFeatureLevelShaderPlatform(FeatureLevel));
-		SetMobileBasePassDepthState(
-			PassDrawRenderState, 
-			PrimitiveSceneProxy, 
-			MaterialResource, 
-			ShadingModels, 
-			bUsesDeferredShading, 
-			GetOptionalDitheringFlag(ViewIfDynamicMeshCommand, MeshBatch, StaticMeshId),
-			true);
-			
 		bAllowDither = true;
 	}
 
@@ -1364,10 +1369,16 @@ bool FVelocityMeshProcessor::CollectPSOInitializersInternal(
 			ERenderTargetLoadAction::ELoad, FExclusiveDepthStencil::DepthWrite_StencilWrite, RenderTargetsInfo);
 	}
 
+	FMeshPassProcessorRenderState DrawRenderState(PassDrawRenderState);
+	if (FeatureLevel == ERHIFeatureLevel::ES3_1 && EarlyZPassMode == DDM_AllOpaqueNoVelocity)
+	{
+		MobileBasePass::SetPrepassDepthStencilStateForPSOCollection(DrawRenderState, MaterialResource);
+	}
+
 	AddGraphicsPipelineStateInitializer(
 		VertexFactoryData,
 		MaterialResource,
-		PassDrawRenderState,
+		DrawRenderState,
 		RenderTargetsInfo,
 		VelocityPassShaders,
 		MeshFillMode,

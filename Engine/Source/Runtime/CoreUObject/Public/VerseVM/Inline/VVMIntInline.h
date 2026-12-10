@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -274,11 +275,6 @@ inline VInt VInt::ModSlowPath(FAllocationContext Context, VInt Lhs, VInt Rhs)
 
 inline bool VInt::EqSlowPath(FAllocationContext Context, VInt Lhs, VInt Rhs)
 {
-	if (Lhs.IsInt32() || Rhs.IsInt32())
-	{
-		return false;
-	}
-
 	// TODO: To compare an inline int to a heap int, we have to allocate a heap int... this should be fixed somehow
 	VHeapInt& LhsHeapInt = VInt::AsHeapInt(FAllocationContext(Context), Lhs);
 	VHeapInt& RhsHeapInt = VInt::AsHeapInt(FAllocationContext(Context), Rhs);

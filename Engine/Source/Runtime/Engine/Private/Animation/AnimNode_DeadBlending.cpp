@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Animation/AnimNode_DeadBlending.h"
 #include "Animation/AnimInstanceProxy.h"
@@ -500,7 +501,7 @@ void FAnimNode_DeadBlending::InitFrom(
 			SrcPoseCurr.DeltaTime > UE_KINDA_SMALL_NUMBER)
 		{
 			RootTranslationVelocity = (FVector3f)SrcPoseCurr.RootMotionDelta.GetTranslation() / SrcPoseCurr.DeltaTime;
-			RootRotationVelocity = (FVector3f)SrcPoseCurr.RootMotionDelta.GetRotation().ToRotationVector() / SrcPoseCurr.DeltaTime;
+			RootRotationVelocity = (FVector3f)SrcPoseCurr.RootMotionDelta.GetRotation().GetShortestArcWith(FQuat::Identity).ToRotationVector() / SrcPoseCurr.DeltaTime;
 			RootScaleVelocity = bLinearlyInterpolateScales ?
 				((FVector3f)SrcPoseCurr.RootMotionDelta.GetScale3D() / SrcPoseCurr.DeltaTime) :
 				((FVector3f)UE::Anim::DeadBlending::Private::VectorLogSafe(SrcPoseCurr.RootMotionDelta.GetScale3D()) / SrcPoseCurr.DeltaTime);

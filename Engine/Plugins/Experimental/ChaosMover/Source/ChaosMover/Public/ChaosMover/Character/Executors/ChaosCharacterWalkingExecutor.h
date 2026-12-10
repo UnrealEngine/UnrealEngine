@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -15,27 +16,24 @@ class USharedChaosCharacterMovementSettings;
  * UChaosCharacterWalkingExecutor: a concrete UChaosMoveExecutorBase that applies
  * walking physics to the Chaos character ground constraint simulation.
  *
- * This executor also implements IChaosCharacterMovementModeInterface and
- * IChaosCharacterConstraintMovementModeInterface. When used inside a
- * UChaosCompositeMovementMode, CollectSimulationInterfaces automatically exposes
- * those interfaces to the simulation.
+ * Implements IChaosCharacterFloorInterface (terrain queries, constraint configuration,
+ * and character body behavior). When used inside
+ * a UChaosCompositeMovementMode, CollectSimulationInterfaces automatically exposes those
+ * interfaces to the simulation.
  *
- * The physics application logic (ExecuteMove_Async) is equivalent to
- * UChaosWalkingMode::SimulationTick_Implementation. Move generation is intentionally
- * left to the paired UChaosMoverSourceBase — use UChaosLayeredMoveSource or a custom
- * subclass to drive the proposed velocity each tick.
+ * Move generation is left to the paired UChaosMoverSourceBase: use
+ * UChaosCharacterWalkingSource or a custom subclass to drive the proposed velocity.
  *
  * OnModeRegistered resolves TargetHeight and QueryRadius from the owning character
- * and locates the shared movement settings — all on the game thread before simulation
+ * and locates the shared movement settings: all on the game thread before simulation
  * begins.
  */
 UCLASS(MinimalAPI, Blueprintable, BlueprintType, EditInlineNew, DefaultToInstanced)
 class UChaosCharacterWalkingExecutor
 	: public UChaosMoveExecutorBase
-	, public IChaosCharacterMovementModeInterface
-	, public IChaosCharacterConstraintMovementModeInterface
-	, public IChaosPreSimulationTickInterface
-	, public IChaosPostSimulationTickInterface
+	, public IChaosCharacterFloorInterface
+	, public IChaosCharacterOrientationInterface
+	, public IChaosCharacterConstraintInterface
 {
 	GENERATED_BODY()
 
@@ -99,38 +97,25 @@ public:
 	UE_API virtual void OnModeRegistered(const FName ModeName) override;
 	UE_API virtual void OnModeUnregistered() override;
 	UE_API virtual void ExecuteMove_Async(const FSimulationTickParams& Params, FMoverTickEndData& OutputState) override;
+	UE_API virtual void SetTargetHeightOverride(float InTargetHeight) override;
+	UE_API virtual void ClearTargetHeightOverride() override;
 
-	// IChaosPreSimulationTickInterface
-	UE_API virtual void PreSimulationTick_Async(FChaosMoverPreSimContext& Context) override;
-
-	// IChaosPostSimulationTickInterface
-	UE_API virtual void PostSimulationTick_Async(FChaosMoverPostSimContext& Context) override;
-
-	// IChaosCharacterMovementModeInterface — implemented directly on this executor
-	virtual float GetTargetHeight() const override { return TargetHeight; }
+	// IChaosCharacterFloorInterface
+	virtual float GetTargetHeight() const override { return TargetHeight; }           // IChaosCharacterConstraintInterface
+	virtual float GetExpectedFloorDistance() const override { return TargetHeight; } // IChaosCharacterFloorInterface
 	virtual float GetGroundQueryRadius() const override { return QueryRadius; }
 	UE_API virtual float GetMaxWalkSlopeCosine() const override;
 	virtual bool ShouldCharacterRemainUpright() const override { return bShouldCharacterRemainUpright; }
-	UE_API virtual float GetMaxSpeed() const override;
-	UE_API virtual void OverrideMaxSpeed(float Value) override;
-	UE_API virtual void ClearMaxSpeedOverride() override;
-	UE_API virtual float GetAcceleration() const override;
-	UE_API virtual void OverrideAcceleration(float Value) override;
-	UE_API virtual void ClearAccelerationOverride() override;
-	UE_API virtual void UpdateCurrentFloor(const FMoverTimeStep& TimeStep) const override;
-
-	// IChaosCharacterConstraintMovementModeInterface — implemented directly on this executor
+	virtual void SetShouldCharacterRemainUpright(bool bInValue) override { bShouldCharacterRemainUpright = bInValue; }
 	virtual bool ShouldEnableConstraint() const override { return true; }
 	UE_API virtual void UpdateConstraintSettings(Chaos::FCharacterGroundConstraintSettings& ConstraintSettings) const override;
+	virtual float GetGroundDamping() const override { return GroundDamping; }
 
 private:
 	// Resolved on the game thread in OnModeRegistered
 	float TargetHeight = 95.0f;
 	float QueryRadius = 30.0f;
 	TWeakObjectPtr<const USharedChaosCharacterMovementSettings> SharedSettingsWeakPtr;
-
-	TOptional<float> MaxSpeedOverride;
-	TOptional<float> AccelerationOverride;
 };
 
 #undef UE_API

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -39,6 +40,11 @@ public:
 	//~ End UObject Interface
 
 	virtual bool GetIsActive() const override;
+
+	virtual bool SupportsDepthProcessing() const override { return true; }
+
+	/** Whether the source camera has calibration in the TemporalSuperResolution mode required for a depth LUT. */
+	UE_API bool HasCalibrationForCamera(uint32 InCameraActorId) const;
 
 	UE_API virtual FCompositeCorePassProxy* GetProxy(const UE::CompositeCore::FPassInputDecl& InputDecl, FCompositeTraversalContext& InContext, FSceneRenderingBulkObjectAllocator& InFrameAllocator) const override;
 

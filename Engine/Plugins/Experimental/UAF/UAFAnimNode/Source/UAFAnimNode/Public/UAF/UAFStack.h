@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -66,6 +67,8 @@ namespace UE::UAF
 	class FUAFStack
 	{
 	public:
+		UE_NONCOPYABLE(FUAFStack);
+
 		// Virtual destructor to simplify destruction
 		virtual ~FUAFStack() = default;
 
@@ -128,6 +131,8 @@ namespace UE::UAF
 	class TUAFStack : public FUAFStack
 	{
 	public:
+		UE_NONCOPYABLE(TUAFStack);
+
 		// Constructs a named stack
 		TUAFStack(const FUAFStackName& Name);
 		virtual ~TUAFStack() override;
@@ -140,6 +145,11 @@ namespace UE::UAF
 
 		// Peeks at an element with the specified offset from the top and returns it
 		[[nodiscard]] const ValueType* Peek(uint32 OffsetFromTop = 0) const;
+
+		// Peeks at an element with the specified offset from the top and returns it for writing.
+		// This makes the stack slot itself writable so that the element can be replaced or upgraded in
+		// place. When the element is a CoW reference, this says nothing about whether the value it
+		// references is mutable, so it is not a substitute for going through the reference's own API
 		[[nodiscard]] ValueType* PeekMutable(uint32 OffsetFromTop = 0);
 	};
 

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "PreLoadScreenManager.h"
 
@@ -529,6 +530,38 @@ void FPreLoadScreenManager::PlatformSpecificGameLogicFrameTick()
 void FPreLoadScreenManager::EnableRendering(bool bEnabled)
 {
     bRenderingEnabled = bEnabled;
+}
+
+bool FPreLoadScreenManager::SuspendRenderingForViewportResize()
+{
+	check(IsInGameThread());
+
+	FPreLoadScreenManager* LocalInstance = Instance.Get();
+	if (LocalInstance == nullptr)
+	{
+		return true;
+	}
+
+	const bool bPreviousRenderingEnabled = bRenderingEnabled.exchange(false);
+
+	if (LocalInstance->SyncMechanism != nullptr)
+	{
+		LocalInstance->SyncMechanism->WaitForRenderCycleQuiescence();
+	}
+
+	return bPreviousRenderingEnabled;
+}
+
+void FPreLoadScreenManager::ResumeRenderingAfterViewportResize(bool bPreviousRenderingEnabled)
+{
+	check(IsInGameThread());
+
+	if (Instance.Get() == nullptr)
+	{
+		return;
+	}
+
+	bRenderingEnabled = bPreviousRenderingEnabled;
 }
 
 void FPreLoadScreenManager::EarlyPlayRenderFrameTick()

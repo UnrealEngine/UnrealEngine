@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -28,10 +29,10 @@ struct CAMERACALIBRATIONEDITOR_API FLensInfoExchange
 	FLensInfoExchange(const class ULensFile* LensFile = nullptr);
 
 	UPROPERTY()
-	FName SerialNumber;
+	FString SerialNumber;
 
 	UPROPERTY()
-	FName ModelName;
+	FString ModelName;
 
 	UPROPERTY()
 	FName DistortionModel;
@@ -161,7 +162,8 @@ struct CAMERACALIBRATIONEDITOR_API FLensFileExchange
 
 	FLensFileExchange(const TSharedRef<class FJsonObject>& InLensFileJson, bool& bOutIsValidJson, class FFeedbackContext* InWarn);
 
-	bool PopulateLensFile(class ULensFile& LensFile) const;
+	/** Apply an exchange accepted by the JSON constructor; validation must finish before asset replacement. */
+	void PopulateLensFile(class ULensFile& LensFile) const;
 
 	UPROPERTY()
 	FLensFileMetadata Metadata;

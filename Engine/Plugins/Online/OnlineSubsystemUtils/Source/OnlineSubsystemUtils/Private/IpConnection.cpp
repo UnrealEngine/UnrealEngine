@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 	IpConnection.cpp: Unreal IP network connection.
@@ -448,22 +449,16 @@ void UIpConnection::LowLevelSend(void* Data, int32 CountBits, FOutPacketTraits& 
 	{
 		// Inside an AutoRTFM transaction, we must postpone network sends until commit time, to account for the
 		// possibility of aborting the transaction. (An abort will prevent any network traffic from occurring.)
-		// We aren't allowed to send packets out of order, so we explicitly jump into the closed here; this ensures
-		// that OnCommit takes effect for _all_ transactional packets, not just packets sent in the closed.
-		const AutoRTFM::ETransactionStatus Status = AutoRTFM::Close([&]
+		int32 CountBytes = FMath::DivideAndRoundUp(CountBits, 8);
+
+		AutoRTFM::OnCommit<AutoRTFM::EOpenBehavior::SameAsClosed>([
+			this, 
+			DataCopy = TArray<uint8>(DataToSend, CountBytes),
+			CountBits,
+			TraitsCopy = Traits]() mutable
 		{
-			int32 CountBytes = FMath::DivideAndRoundUp(CountBits, 8);
-
-			AutoRTFM::OnCommit([this, 
-								DataCopy = TArray<uint8>(DataToSend, CountBytes),
-								CountBits,
-								TraitsCopy = Traits]() mutable
-			{
-				SendToRemote(DataCopy.GetData(), CountBits, TraitsCopy);
-			});
+			SendToRemote(DataCopy.GetData(), CountBits, TraitsCopy);
 		});
-
-		check(Status == AutoRTFM::ETransactionStatus::Executing);
 	}
 	else
 	{

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "MetaHumanCharacterEditorMeshImportTool.h"
 #include "MetaHumanCharacterEditorMeshImportContextObject.h"
@@ -1067,29 +1068,33 @@ void UMetaHumanCharacterEditorMeshImportTool::Shutdown(EToolShutdownType InShutd
 {
 	UMetaHumanCharacterEditorSubsystem* MetaHumanSubsystem = UMetaHumanCharacterEditorSubsystem::Get();
 
-	if (OnAsyncConformIterationDelegateHandle.IsValid())
+	// The subsystem is already gone when the tool is shut down at editor exit
+	if (MetaHumanSubsystem)
 	{
-		MetaHumanSubsystem->OnAsyncMeshConformIteration(MetaHumanCharacter).Remove(OnAsyncConformIterationDelegateHandle);
-	}
+		if (OnAsyncConformIterationDelegateHandle.IsValid())
+		{
+			MetaHumanSubsystem->OnAsyncMeshConformIteration(MetaHumanCharacter).Remove(OnAsyncConformIterationDelegateHandle);
+		}
 
-	if (OnAsyncConformCompleteDelegateHandle.IsValid())
-	{
-		MetaHumanSubsystem->OnAsyncMeshConformCompleted(MetaHumanCharacter).Remove(OnAsyncConformCompleteDelegateHandle);
-	}
+		if (OnAsyncConformCompleteDelegateHandle.IsValid())
+		{
+			MetaHumanSubsystem->OnAsyncMeshConformCompleted(MetaHumanCharacter).Remove(OnAsyncConformCompleteDelegateHandle);
+		}
 
-	if (OnBodyStateChangedDelegateHandle.IsValid())
-	{
-		MetaHumanSubsystem->OnBodyStateChanged(MetaHumanCharacter).Remove(OnBodyStateChangedDelegateHandle);
-	}
+		if (OnBodyStateChangedDelegateHandle.IsValid())
+		{
+			MetaHumanSubsystem->OnBodyStateChanged(MetaHumanCharacter).Remove(OnBodyStateChangedDelegateHandle);
+		}
 
-	if (OnTargetMeshKeyPointsChangedDelegateHandle.IsValid())
-	{
-		MetaHumanSubsystem->OnTargetMeshKeyPointsChanged(MetaHumanCharacter).Remove(OnTargetMeshKeyPointsChangedDelegateHandle);
-	}
+		if (OnTargetMeshKeyPointsChangedDelegateHandle.IsValid())
+		{
+			MetaHumanSubsystem->OnTargetMeshKeyPointsChanged(MetaHumanCharacter).Remove(OnTargetMeshKeyPointsChangedDelegateHandle);
+		}
 
-	if (OnPreviewMaterialChangedFromGrayDelagateHandle.IsValid())
-	{
-		MetaHumanSubsystem->OnPreviewMaterialChanged(MetaHumanCharacter).Remove(OnPreviewMaterialChangedFromGrayDelagateHandle);
+		if (OnPreviewMaterialChangedFromGrayDelagateHandle.IsValid())
+		{
+			MetaHumanSubsystem->OnPreviewMaterialChanged(MetaHumanCharacter).Remove(OnPreviewMaterialChangedFromGrayDelagateHandle);
+		}
 	}
 
 	// Cancel any in-flight target mesh load
@@ -1105,8 +1110,11 @@ void UMetaHumanCharacterEditorMeshImportTool::Shutdown(EToolShutdownType InShutd
 		Notification->ExpireAndFadeout();
 	}
 
-	// Cancel async process if running
-	MetaHumanSubsystem->CancelMeshAsyncProcess(MetaHumanCharacter);
+	if (MetaHumanSubsystem)
+	{
+		// Cancel async process if running
+		MetaHumanSubsystem->CancelMeshAsyncProcess(MetaHumanCharacter);
+	}
 
 	if (InputProcessor.IsValid())
 	{
@@ -1114,17 +1122,20 @@ void UMetaHumanCharacterEditorMeshImportTool::Shutdown(EToolShutdownType InShutd
 		InputProcessor.Reset();
 	}
 	
-	constexpr bool bEvaluatePose = false;
-	MetaHumanSubsystem->SetEvaluateBodyPose(MetaHumanCharacter, bEvaluatePose);
+	if (MetaHumanSubsystem)
+	{
+		constexpr bool bEvaluatePose = false;
+		MetaHumanSubsystem->SetEvaluateBodyPose(MetaHumanCharacter, bEvaluatePose);
 
-	if (bNeedsFullUpdate)
-	{
-		MetaHumanSubsystem->CommitPosedStateAsAPose(MetaHumanCharacter, ConformedTargetMeshKey);
-	}
-	else
-	{
-		MetaHumanSubsystem->ApplyBodyState(MetaHumanCharacter, SetupBodyState.ToSharedRef(), UMetaHumanCharacterEditorSubsystem::EBodyMeshUpdateMode::Minimal);
-		MetaHumanSubsystem->ApplyFaceState(MetaHumanCharacter, SetupFaceState.ToSharedRef());
+		if (bNeedsFullUpdate)
+		{
+			MetaHumanSubsystem->CommitPosedStateAsAPose(MetaHumanCharacter, ConformedTargetMeshKey);
+		}
+		else
+		{
+			MetaHumanSubsystem->ApplyBodyState(MetaHumanCharacter, SetupBodyState.ToSharedRef(), UMetaHumanCharacterEditorSubsystem::EBodyMeshUpdateMode::Minimal);
+			MetaHumanSubsystem->ApplyFaceState(MetaHumanCharacter, SetupFaceState.ToSharedRef());
+		}
 	}
 
 	KeyPointsMechanic3D->Shutdown();
@@ -1146,7 +1157,10 @@ void UMetaHumanCharacterEditorMeshImportTool::Shutdown(EToolShutdownType InShutd
 	// skipped, leaving the live MIDs stuck on Gray after the tool closes.
 	if(LastUsedPreviewMaterial.IsSet())
 	{
-		UMetaHumanCharacterEditorSubsystem::Get()->UpdateCharacterPreviewMaterial(MetaHumanCharacter, LastUsedPreviewMaterial.GetValue(), /*bWritePersistentState=*/false);
+		if (MetaHumanSubsystem)
+		{
+			MetaHumanSubsystem->UpdateCharacterPreviewMaterial(MetaHumanCharacter, LastUsedPreviewMaterial.GetValue(), /*bWritePersistentState=*/false);
+		}
 		LastUsedPreviewMaterial.Reset();
 	}
 

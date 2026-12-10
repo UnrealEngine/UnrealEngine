@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -131,7 +132,7 @@ class UMockRootMotionSource_Montage : public UMockRootMotionSource
 	GENERATED_BODY()
 
 	// (BP) Subclasses must set montage asset for this to be valid
-	virtual bool IsValidCDO() const { return Montage != nullptr; }
+	virtual bool IsValidCDO() const override { return Montage != nullptr; }
 
 	void SerializePayloadParameters(FBitArchive& Ar) override
 	{ 
@@ -160,7 +161,7 @@ class UMockRootMotionSource_Curve : public UMockRootMotionSource
 	GENERATED_BODY()
 
 	// (BP) Subclasses must set curve  asset for this to be valid
-	virtual bool IsValidCDO() const { return Curve != nullptr; }
+	virtual bool IsValidCDO() const override { return Curve != nullptr; }
 
 	void SerializePayloadParameters(FBitArchive& Ar) override
 	{ 
@@ -178,7 +179,7 @@ protected:
 	UPROPERTY(EditAnywhere, Category=RootMotion)
 	FVector TranslationScale = FVector(1.f);
 
-	virtual FMockRootMotionReturnValue Step(const FMockRootMotionStepParameters& Parameters);
+	virtual FMockRootMotionReturnValue Step(const FMockRootMotionStepParameters& Parameters) override;
 };
 
 UCLASS(Blueprintable)
@@ -187,12 +188,12 @@ class UMockRootMotionSource_MoveToLocation : public UMockRootMotionSource
 	GENERATED_BODY()
 
 	// This is always a valid source class: Destination is only set at runtime (we have no static data that must be set)
-	virtual bool IsValidCDO() const { return true; }
+	virtual bool IsValidCDO() const override { return true; }
 
 	// Require Destination to be set for this instance to be valid
-	virtual bool IsValidInstance() const { return bDestinationSet; }
+	virtual bool IsValidInstance() const override { return bDestinationSet; }
 
-	virtual FMockRootMotionReturnValue Step(const FMockRootMotionStepParameters& Parameters);
+	virtual FMockRootMotionReturnValue Step(const FMockRootMotionStepParameters& Parameters) override;
 
 	void SerializePayloadParameters(FBitArchive& Ar) override
 	{ 

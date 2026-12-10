@@ -1,10 +1,16 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Misc/AutomationTest.h"
 #include "Settings/CaptureManagerEditorSettings.h"
 #include "Tests/AutomationCommon.h"
 #include "Modules/ModuleManager.h"
 #include "ContentBrowserModule.h"
+#include "Blueprint/ScriptExceptionCapture.h"
+#include "CaptureManagerEncoderConfig.h"
+#include "Framework/Docking/TabManager.h"
+#include "Misc/NamePermissionList.h"
+#include "Misc/ScopeExit.h"
 
 BEGIN_DEFINE_SPEC(
 	FCaptureManagerEditorSettingsSpec,
@@ -13,8 +19,29 @@ BEGIN_DEFINE_SPEC(
 )
 
 UCaptureManagerEditorSettings* TestSettings;
-FString OriginalImportPath;
-FString OriginalMediaPath;
+FDirectoryPath OriginalImportPath;
+FDirectoryPath OriginalMediaPath;
+FString OriginalCaptureDataAssetName;
+FString OriginalCustomVideoCommandArguments;
+int32 OriginalMaxConcurrentIngests = 0;
+
+// RaiseScriptError only reports from inside a script frame, which a direct C++ call doesn't have.
+FString SaveSettingsAndCaptureErrors()
+{
+	FScopedScriptExceptionCapture Capture;
+	FScopedScriptExceptionCapture::CallWithinScriptContext([this]()
+	{
+		TestSettings->SaveSettings();
+	});
+	return Capture.GetCapturedMessage();
+}
+
+void ExpectSaveSettingsRaises(const FString& InExpected)
+{
+	AddExpectedMessagePlain(InExpected, ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 1);
+	const FString Raised = SaveSettingsAndCaptureErrors();
+	TestTrue(FString::Printf(TEXT("'%s' contains '%s'"), *Raised, *InExpected), Raised.Contains(InExpected));
+}
 
 END_DEFINE_SPEC(FCaptureManagerEditorSettingsSpec)
 
@@ -34,8 +61,8 @@ void FCaptureManagerEditorSettingsSpec::Define()
 					return;
 			}
 
-			OriginalImportPath = TestSettings->ImportDirectory.Path;
-			OriginalMediaPath = TestSettings->MediaDirectory.Path;
+			OriginalImportPath = TestSettings->ImportDirectory;
+			OriginalMediaPath = TestSettings->MediaDirectory;
 			
 		});
 
@@ -43,8 +70,8 @@ void FCaptureManagerEditorSettingsSpec::Define()
 		{
 			if (TestSettings)
 			{
-				TestSettings->ImportDirectory.Path = OriginalImportPath;
-				TestSettings->MediaDirectory.Path = OriginalMediaPath;
+				TestSettings->SetImportDirectory(OriginalImportPath);
+				TestSettings->SetMediaDirectory(OriginalMediaPath);
 			}
 		});
 
@@ -396,6 +423,135 @@ void FCaptureManagerEditorSettingsSpec::Define()
 					ValidPath.Path);
 			});
 #endif
+		});
+
+		// Edits are made directly on the settings object, as set_editor_property does from Python.
+		Describe("SaveSettings", [this]
+		{
+			BeforeEach([this]
+			{
+				OriginalCaptureDataAssetName = TestSettings->CaptureDataAssetName;
+				OriginalCustomVideoCommandArguments = TestSettings->CustomVideoCommandArguments;
+				OriginalMaxConcurrentIngests = TestSettings->MaxConcurrentIngests;
+			});
+
+			AfterEach([this]
+			{
+				TestSettings->CaptureDataAssetName = OriginalCaptureDataAssetName;
+				TestSettings->CustomVideoCommandArguments = OriginalCustomVideoCommandArguments;
+				TestSettings->MaxConcurrentIngests = OriginalMaxConcurrentIngests;
+				TestSettings->ImportDirectory = OriginalImportPath;
+				TestSettings->SaveConfig();
+			});
+
+			It("should be callable from Python", [this]
+			{
+				const UFunction* Function = UCaptureManagerEditorSettings::StaticClass()->FindFunctionByName(
+					GET_FUNCTION_NAME_CHECKED(UCaptureManagerEditorSettings, SaveSettings));
+
+				TestTrue(TEXT("SaveSettings is PythonCallable"), Function && Function->HasMetaData(TEXT("PythonCallable")));
+				TestFalse(TEXT("SaveSettings is not BlueprintCallable"), Function && Function->HasAnyFunctionFlags(FUNC_BlueprintCallable));
+			});
+
+			It("should persist edited settings", [this]
+			{
+				const FString SavedName = TEXT("CD_SaveSettingsSpec_{slate}_{take}");
+				const int32 SavedMaxConcurrentIngests = OriginalMaxConcurrentIngests == 5 ? 6 : 5;
+
+				TestSettings->CaptureDataAssetName = SavedName;
+				TestSettings->MaxConcurrentIngests = SavedMaxConcurrentIngests;
+
+				TestEqual(TEXT("Raised error"), SaveSettingsAndCaptureErrors(), FString());
+
+				// Reloading from config discards in-memory edits, so only what was saved comes back.
+				TestSettings->CaptureDataAssetName = TEXT("CD_Unsaved");
+				TestSettings->MaxConcurrentIngests = 1;
+				TestSettings->ReloadConfig();
+
+				TestEqual(TEXT("Capture Data asset name is saved"), TestSettings->CaptureDataAssetName, SavedName);
+				TestEqual(TEXT("Max Concurrent Ingests is saved"), TestSettings->MaxConcurrentIngests, SavedMaxConcurrentIngests);
+			});
+
+			It("should reset an empty asset name template to its default before saving", [this]
+			{
+				TestSettings->CaptureDataAssetName.Empty();
+
+				TestEqual(TEXT("Raised error"), SaveSettingsAndCaptureErrors(), FString());
+				TestEqual(TEXT("Capture Data asset name"), TestSettings->CaptureDataAssetName, FString(TEXT("CD_{slate}_{take}")));
+			});
+
+			It("should raise and save nothing for an Import Directory in a read-only content root", [this]
+			{
+				const FString SavedName = TestSettings->CaptureDataAssetName;
+
+				TestSettings->ImportDirectory.Path = TEXT("/Engine/CaptureManager/Imports");
+				TestSettings->CaptureDataAssetName = TEXT("CD_NotSaved_{slate}_{take}");
+
+				ExpectSaveSettingsRaises(TEXT("Import Directory cannot be in a read-only content root"));
+
+				TestSettings->ReloadConfig();
+				TestEqual(TEXT("Capture Data asset name is not saved"), TestSettings->CaptureDataAssetName, SavedName);
+				TestEqual(TEXT("Import Directory is not saved"), TestSettings->ImportDirectory.Path, OriginalImportPath.Path);
+			});
+
+			It("should save an empty Import Directory as the default", [this]
+			{
+				TestSettings->ImportDirectory.Path.Empty();
+
+				TestEqual(TEXT("Raised error"), SaveSettingsAndCaptureErrors(), FString());
+				TestTrue(TEXT("Import Directory is reset to the default"), TestSettings->ImportDirectory.Path.Contains(TEXT("CaptureManager/Imports")));
+
+				TestSettings->ReloadConfig();
+				TestTrue(TEXT("The default is what was saved"), TestSettings->ImportDirectory.Path.Contains(TEXT("CaptureManager/Imports")));
+			});
+
+			// The legacy video command is migrated by writing the project's default config file. A rejected call must not
+			// reach that migration; the in-memory value staying legacy shows it didn't, without the test writing the file.
+			It("should not migrate settings when it raises", [this]
+			{
+				TestSettings->CustomVideoCommandArguments = FString(UE::CaptureManager::EncoderDefaults::LegacyVideoCommandArgs_NoFpsMode);
+				TestSettings->MaxConcurrentIngests = 0;
+
+				ExpectSaveSettingsRaises(TEXT("Max Concurrent Ingests must be 1 to 8, not 0"));
+
+				TestEqual(TEXT("The legacy video command is left as it was"), TestSettings->CustomVideoCommandArguments,
+					FString(UE::CaptureManager::EncoderDefaults::LegacyVideoCommandArgs_NoFpsMode));
+			});
+
+			It("should raise for an Import Directory that is not a package path", [this]
+			{
+				TestSettings->ImportDirectory.Path = TEXT("C:/SomeFolder/Test");
+
+				ExpectSaveSettingsRaises(TEXT("Import Directory must be a valid package path"));
+			});
+
+			It("should raise for Max Concurrent Ingests outside 1 to 8", [this]
+			{
+				TestSettings->MaxConcurrentIngests = 0;
+				ExpectSaveSettingsRaises(TEXT("Max Concurrent Ingests must be 1 to 8, not 0"));
+
+				TestSettings->MaxConcurrentIngests = 9;
+				ExpectSaveSettingsRaises(TEXT("Max Concurrent Ingests must be 1 to 8, not 9"));
+			});
+
+			It("should refuse where the editor hides Project Settings", [this]
+			{
+				const FName Owner(TEXT("CaptureManagerEditorSettingsSpec"));
+				TSharedRef<FNamePermissionList>& TabPermissions = FGlobalTabmanager::Get()->GetTabPermissionList();
+				TabPermissions->AddDenyListItem(Owner, FName(TEXT("ProjectSettings")));
+				ON_SCOPE_EXIT
+				{
+					TabPermissions->UnregisterOwner(Owner);
+				};
+
+				const FString SavedName = TestSettings->CaptureDataAssetName;
+				TestSettings->CaptureDataAssetName = TEXT("CD_NotSaved_{slate}_{take}");
+
+				ExpectSaveSettingsRaises(TEXT("Project Settings aren't available"));
+
+				TestSettings->ReloadConfig();
+				TestEqual(TEXT("Capture Data asset name is not saved"), TestSettings->CaptureDataAssetName, SavedName);
+			});
 		});
 
 		Describe("GetCaptureManagerEditorSettings", [this]

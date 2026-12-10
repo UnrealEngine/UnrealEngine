@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "MetaHumanCharacterEditorSkinTool.h"
 #include "MetaHumanCharacterEditorActor.h"
@@ -588,11 +589,12 @@ void UMetaHumanCharacterEditorSkinTool::Shutdown(EToolShutdownType InShutdownTyp
 	UMetaHumanCharacter* Character = UE::ToolTarget::GetTargetMetaHumanCharacter(Target);
 	check(Character);
 
+	// The subsystem is already gone when the tool is shut down at editor exit
 	UMetaHumanCharacterEditorSubsystem* Subsystem = UMetaHumanCharacterEditorSubsystem::Get();
 
 	SkinToolProperties->SaveProperties(this, FString::Printf(TEXT("MetaHumanCharacterEditorSkinTool_%s"), *Character->GetName()));
 
-	if (bActorWasModified)
+	if (bActorWasModified && Subsystem)
 	{
 		FMetaHumanCharacterSkinSettings CurrentSkinSettings = Character->SkinSettings;
 		SkinToolProperties->CopyTo(CurrentSkinSettings);
@@ -636,7 +638,7 @@ void UMetaHumanCharacterEditorSkinTool::Shutdown(EToolShutdownType InShutdownTyp
 
 	SetShowHandsPose(false);
 
-	if (bShowHandsPoseActivated)
+	if (bShowHandsPoseActivated && Subsystem)
 	{
 		Subsystem->OnCameraFocusRequested(Character).ExecuteIfBound(Character, PreShowHandsCameraFrame);
 	}

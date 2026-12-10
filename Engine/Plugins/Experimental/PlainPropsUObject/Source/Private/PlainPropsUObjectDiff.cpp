@@ -1,16 +1,21 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "PlainPropsUObjectDiffInternal.h"
 #include "PlainPropsInternalPrivateMemberPtr.h"
 #include "PlainPropsSaveOverridableInternal.h"
 #include "UObject/Class.h"
+#include "UObject/FastReferenceCollector.h"
 #include "UObject/FieldPathProperty.h"
+#include "UObject/GarbageCollection.h"
 #include "UObject/Object.h"
 #include "UObject/Package.h"
 #include "UObject/UnrealType.h"
+#include "UObject/SparseDelegate.h"
 #include "UObject/OverridableManager.h"
 #include "Containers/StringFwd.h"
 #include "StructUtils/InstancedStruct.h"
+#include "StructUtils/InstancedStructContainer.h"
 
 // Temp hacks for non-intrusive prototype
 PP_DEFINE_PRIVATE_MEMBER_NAMESPACE_BEGIN(FFieldPath_Private)
@@ -22,6 +27,10 @@ PP_DEFINE_PRIVATE_MEMBER_NAMESPACE_BEGIN(FOverriddenPropertyNodeIdDiff_Private)
 PP_DEFINE_PRIVATE_MEMBER_PTR(FOverriddenPropertyNodeID, Object, TWeakObjectPtr<const UObject>);
 PP_DEFINE_PRIVATE_MEMBER_NAMESPACE_END()
 
+PP_DEFINE_PRIVATE_MEMBER_NAMESPACE_BEGIN(FMulticastDelegate_Private)
+PP_DEFINE_PRIVATE_MEMBER_PTR(FMulticastScriptDelegate, InvocationList, FMulticastScriptDelegate::InvocationListType);
+PP_DEFINE_PRIVATE_MEMBER_NAMESPACE_END()
+
 namespace PlainProps::UE
 {
 
@@ -31,35 +40,41 @@ static bool HasAnyCastClassFlags(uint64 Flags)
 	return (Mask & Flags) != 0;
 }
 
-// Inspired by UObjectBaseUtility::GetPathName and UObjectBaseUtility::GetFullGroupName.
-// Adjusted to handle the Object->HasAnyFlags(RF_HasExternalPackage) scenario.
-void GetRelativePathName(const UObject* Object, FStringBuilderBase& Out)
+// Inspired by UObjectBaseUtility::GetPathName,
+// Generate the object path name while purging diff specific numbering scheme
+void GetSanitizedPathName(const UObject* Object, FStringBuilderBase& Out, const UObject* StopOuter = nullptr, int32 InstanceNumber = NAME_NO_NUMBER)
 {
 	const UObject* Outer = Object->GetOuter();
-	if (Outer)
+	if (Outer && Outer != StopOuter)
 	{
-		if (const UObject* NextOuter = Outer->GetOuter())
-		{
-			GetRelativePathName(Outer, Out);
+		GetSanitizedPathName(Outer, Out, StopOuter, InstanceNumber);
 
-			// SUBOBJECT_DELIMITER_CHAR is used to indicate that this object's outer is not a UPackage
-			if (Outer->GetClass() != UPackage::StaticClass() && NextOuter->GetClass() == UPackage::StaticClass())
-			{
-				Out << SUBOBJECT_DELIMITER_CHAR;
-			}
-			else
-			{
-				Out << TEXT('.');
-			}
+		// SUBOBJECT_DELIMITER_CHAR is used to indicate that this object's outer is not a UPackage
+		if (Outer->GetClass() != UPackage::StaticClass() && Outer->GetOuter()->GetClass() == UPackage::StaticClass())
+		{
+			Out << SUBOBJECT_DELIMITER_CHAR;
 		}
+		else
+		{
+			Out << TEXT('.');
+		}	
+	}
+	FName ObjectName = Object->GetFName();
+	// Base and PP Number used to instance the packages
+	if (ObjectName.GetNumber() == NAME_EXTERNAL_TO_INTERNAL(InstanceNumber))
+	{
+		Out << ObjectName.GetPlainNameString();
+	}
+	else
+	{
 		Object->GetFName().AppendString(Out);
 	}
 }
 
-FString GetRelativePathName(const UObject* Object)
+FString GetSanitizedPathName(const UObject* Object, const UObject* StopOuter = nullptr, int32 InstanceNumber = NAME_NO_NUMBER)
 {
 	TStringBuilder<256> Out;
-	GetRelativePathName(Object, Out);
+	GetSanitizedPathName(Object, Out, StopOuter, InstanceNumber);
 	return FString(FStringView(Out));
 }
 
@@ -80,6 +95,11 @@ static bool IsChildOf(const UStruct* Struct, FName BaseName)
 		}
 	}
 	return false;
+}
+
+static void AddDiff(FDiffObjectNode DiffNode, FDiffObjectContext& Ctx)
+{
+	Ctx.Diffs.Emplace(MoveTemp(DiffNode));
 }
 
 static bool IgnoreDiff(const void* A, const void* B, const FProperty* Property, FDiffObjectContext& Ctx)
@@ -178,7 +198,7 @@ bool DiffObjectReferences(const UObject* A, const UObject* B, FDiffObjectContext
 	if (!A || !B)
 	{
 		// place breakpoint here
-		Ctx.Diffs.Emplace(!A ? EDiffObjectNodeType::NotInA : EDiffObjectNodeType::NotInB, A, B, Class);
+		AddDiff({ EDiffObjectNodeType::Object, A, B, Class }, Ctx);
 		return true;
 	}
 
@@ -191,38 +211,47 @@ bool DiffObjectReferences(const UObject* A, const UObject* B, FDiffObjectContext
 
 	if (Class != B->GetClass())
 	{
-		// Treat dynamic (non-native) classes as equal if their properties are equal.
+		// Treat dynamic (non-native) classes as equal if their sanitized paths are equal.
 		if (Class->HasAnyClassFlags(CLASS_Native) ||
 			B->GetClass()->HasAnyClassFlags(CLASS_Native) ||
 			DiffObjectReferences(Class, B->GetClass(), Ctx))
 		{
-			Ctx.Diffs.Emplace(EDiffObjectNodeType::Class, A, B, Class);
+			AddDiff({ EDiffObjectNodeType::Class, A, B, Class }, Ctx);
 			return true;
 		}
 	}
 
-	bool bIsInA = A->IsIn(Ctx.RootA);
-	bool bIsInB = B->IsIn(Ctx.RootB);
-	if (bIsInA & bIsInB)
+	TStringBuilder<256> PathA;
+	TStringBuilder<256> PathB;
+	GetSanitizedPathName(A, PathA, nullptr, Ctx.InstanceNumberA);
+	GetSanitizedPathName(B, PathB, nullptr, Ctx.InstanceNumberB);
+	bool bDiff = FStringView(PathA) != FStringView(PathB);
+	if (bDiff)
 	{
-		TStringBuilder<256> PathA;
-		TStringBuilder<256> PathB;
-		GetRelativePathName(A, PathA);
-		GetRelativePathName(B, PathB);
-		bool bDiff = FStringView(PathA) != FStringView(PathB);
-		if (bDiff)
-		{
-			// place breakpoint here
-			Ctx.Diffs.Emplace(EDiffObjectNodeType::Object, A, B, Class);
-		}
-		return bDiff;
+		// place breakpoint here
+		AddDiff({ EDiffObjectNodeType::Object, A, B, Class }, Ctx);
 	}
-	else if (bIsInA | bIsInB)
+	return bDiff;
+}
+
+bool DiffConstStructView(const FConstStructView A, const FConstStructView B, FDiffObjectContext& Ctx)
+{
+	if (A == B)
 	{
-		Ctx.Diffs.Emplace(EDiffObjectNodeType::Object, A, B, Class);
+		return false;
+	}
+
+	if (A.GetScriptStruct() != B.GetScriptStruct())
+	{
 		return true;
 	}
-	return DiffStructs(A, B, Class, Ctx);
+
+	if (!A.GetScriptStruct())
+	{
+		return false;
+	}
+
+	return DiffStructs(A.GetMemory(), B.GetMemory(), A.GetScriptStruct(), Ctx);
 }
 
 bool DiffInstancedStructs(const FInstancedStruct* A, const FInstancedStruct* B, const FStructProperty* Property, FDiffObjectContext& Ctx)
@@ -232,17 +261,50 @@ bool DiffInstancedStructs(const FInstancedStruct* A, const FInstancedStruct* B, 
 		return false;
 	}
 
-	if (!A || !B || A->GetScriptStruct() != B->GetScriptStruct())
+	if (!A || !B)
 	{
-		Ctx.Diffs.Emplace(EDiffObjectNodeType::Property, A, B, Property);
+		AddDiff({ EDiffObjectNodeType::Property, A, B, Property }, Ctx);
 		return true;
 	}
-	else if (!A->GetScriptStruct())
+
+	if (DiffConstStructView(FConstStructView(*A), FConstStructView(*B), Ctx))
+	{
+		AddDiff({ EDiffObjectNodeType::Property, A, B, Property }, Ctx);
+		return true;
+	}
+	
+	return false;
+}
+
+bool DiffInstancedStructContainer(const FInstancedStructContainer* A, const FInstancedStructContainer* B, const FStructProperty* Property, FDiffObjectContext& Ctx)
+{
+	if (A == B)
 	{
 		return false;
 	}
 
-	return DiffStructs(A->GetMemory(), B->GetMemory(), A->GetScriptStruct(), Ctx);
+	if (!A || !B)
+	{
+		AddDiff({ EDiffObjectNodeType::Property, A, B, Property }, Ctx);
+		return true;
+	}
+
+	if (A->Num() != B->Num())
+	{
+		AddDiff({ EDiffObjectNodeType::Property, A, B, Property }, Ctx);
+		return true;
+	}
+
+	for (int32 Index = 0; Index < A->Num(); ++Index)
+	{
+		if (DiffConstStructView((*A)[Index], (*B)[Index], Ctx))
+		{
+			AddDiff({ EDiffObjectNodeType::Property, A, B, Property, static_cast<uint64>(Index) }, Ctx);
+			return true;
+		}
+	}
+
+	return false;
 }
 
 bool DiffSoftObjectPaths(const FSoftObjectPath* A, const FSoftObjectPath* B, const FStructProperty* Property, FDiffObjectContext& Ctx)
@@ -254,7 +316,7 @@ bool DiffSoftObjectPaths(const FSoftObjectPath* A, const FSoftObjectPath* B, con
 
 	if (!A || !B)
 	{
-		Ctx.Diffs.Emplace(EDiffObjectNodeType::Property, A, B, Property);
+		AddDiff({ EDiffObjectNodeType::Property, A, B, Property }, Ctx);
 		return true;
 	}
 
@@ -275,7 +337,7 @@ bool DiffSoftObjectPaths(const FSoftObjectPath* A, const FSoftObjectPath* B, con
 	}
 	if (bDiff)
 	{
-		Ctx.Diffs.Emplace(EDiffObjectNodeType::Property, A, B, Property);
+		AddDiff({ EDiffObjectNodeType::Property, A, B, Property }, Ctx);
 	}
 	return bDiff;
 }
@@ -290,7 +352,7 @@ bool DiffObjects(const UObject* A, const UObject* B, FDiffObjectContext& Ctx)
 	const UClass* Class = A ? A->GetClass() : B->GetClass();
 	if (!A || !B)
 	{
-		Ctx.Diffs.Emplace(EDiffObjectNodeType::Object, A, B, Class);
+		AddDiff({ EDiffObjectNodeType::Object, A, B, Class }, Ctx);
 		return true;
 	}
 
@@ -299,36 +361,52 @@ bool DiffObjects(const UObject* A, const UObject* B, FDiffObjectContext& Ctx)
 		// Treat dynamic (non-native) classes as equal if their properties are equal.
 		if (Class->HasAnyClassFlags(CLASS_Native) ||
 			B->GetClass()->HasAnyClassFlags(CLASS_Native) ||
-			DiffObjectReferences(Class, B->GetClass(), Ctx))
+			DiffObjectReferences(Class, B->GetClass(), Ctx) ||
+			DiffStructs(Class, B->GetClass(), Class->GetClass(), Ctx)
+		)
 		{
-			Ctx.Diffs.Emplace(EDiffObjectNodeType::Class, A, B, Class);
+			AddDiff({ EDiffObjectNodeType::Class, A, B, Class }, Ctx);
 			return true;
 		}
 	}
 
 	if (DiffStructs(A, B, Class, Ctx))
 	{
-		Ctx.Diffs.Emplace(EDiffObjectNodeType::Object, A, B, Class);
+		AddDiff({ EDiffObjectNodeType::Object, A, B, Class }, Ctx);
 		return true;
 	}
 
 	return false;
 }
 
+TMap<UScriptStruct*, FDiffStructFunction> CreateCustomDiffStructFunctions()
+{
+	TMap<UScriptStruct*, FDiffStructFunction> Mapping;
+	auto AddFunction = [&Mapping]<typename T>(bool(*TypedDiffStructFunction)(const T*, const T*, const FStructProperty*, FDiffObjectContext&))
+	{
+		Mapping.Add(TBaseStructure<T>::Get(),
+					[TypedDiffStructFunction](const void* A, const void* B, const FStructProperty* Property, FDiffObjectContext& Ctx)
+					{
+						return TypedDiffStructFunction(static_cast<const T*>(A), static_cast<const T*>(B), Property, Ctx);
+					});
+	};
+	AddFunction(&DiffSoftObjectPaths);
+	AddFunction(&DiffInstancedStructs);
+	AddFunction(&DiffInstancedStructContainer);
+	return Mapping;
+}
+
+FDiffObjectContext CreateDefaultDiffObjectContext(const UObject* RootA, const UObject* RootB, const FDiffObjectFilter& Filter, int32 InstanceNumberA, int32 InstanceNumberB)
+{
+	return FDiffObjectContext { RootA, RootB, Filter, CreateCustomDiffStructFunctions(), InstanceNumberA, InstanceNumberB };
+}
+
 bool DiffStructProperties(const void* A, const void* B, const FStructProperty* Property, FDiffObjectContext& Ctx)
 {
-	static const FName SoftObjectPath{"SoftObjectPath"};
-
 	const UScriptStruct* ScriptStruct = Property->Struct;
-	if (ScriptStruct->GetFName() == SoftObjectPath)
+	if (const FDiffStructFunction* DiffStructFunction = Ctx.DiffStructFunctions.Find(ScriptStruct))
 	{
-		return DiffSoftObjectPaths(static_cast<const FSoftObjectPath*>(A), static_cast<const FSoftObjectPath*>(B), Property, Ctx);
-	}
-
-	static const FName InstancedStruct{"InstancedStruct"};
-	if (ScriptStruct->GetFName() == InstancedStruct)
-	{
-		return DiffInstancedStructs(static_cast<const FInstancedStruct*>(A), static_cast<const FInstancedStruct*>(B), Property, Ctx);
+		return (*DiffStructFunction)(A, B, Property, Ctx);
 	}
 
 	// see ScriptStruct->CompareScriptStruct(A, B, /*PortFlags*/ 0);
@@ -349,7 +427,7 @@ bool DiffStructProperties(const void* A, const void* B, const FStructProperty* P
 					{
 						return false;
 					}
-					Ctx.Diffs.Emplace(EDiffObjectNodeType::Property, A, B, Property);
+					AddDiff({ EDiffObjectNodeType::Property, A, B, Property }, Ctx);
 				}
 				return !bResult;
 			}
@@ -363,7 +441,7 @@ bool DiffStructProperties(const void* A, const void* B, const FStructProperty* P
 			return false;
 		}
 
-		Ctx.Diffs.Emplace(EDiffObjectNodeType::Property, A, B, Property);
+		AddDiff({ EDiffObjectNodeType::Property, A, B, Property }, Ctx);
 		return true;
 	}
 	return false;
@@ -375,7 +453,7 @@ bool DiffObjectProperties(const void* A, const void* B, const FObjectPropertyBas
 	const UObject* ValueB = Property->GetObjectPropertyValue(B);
 	if (DiffObjectReferences(ValueA, ValueB, Ctx))
 	{
-		Ctx.Diffs.Emplace(EDiffObjectNodeType::Property, A, B, Property);
+		AddDiff({ EDiffObjectNodeType::Property, A, B, Property }, Ctx);
 		return true;
 	}
 	return false;
@@ -392,7 +470,7 @@ bool DiffArrayProperties(const void* A, const void* B, const FArrayProperty* Pro
 		{
 			return false;
 		}
-		Ctx.Diffs.Emplace(EDiffObjectNodeType::Property, A, B, Property);
+		AddDiff({ EDiffObjectNodeType::Property, A, B, Property }, Ctx);
 		return true;
 	}
 
@@ -402,7 +480,7 @@ bool DiffArrayProperties(const void* A, const void* B, const FArrayProperty* Pro
 		const void* ValueB = ArrayB.GetRawPtr(I);
 		if (DiffProperties(ValueA, ValueB, Property->Inner, Ctx))
 		{
-			Ctx.Diffs.Emplace(EDiffObjectNodeType::Property, A, B, Property, I);
+			AddDiff({ EDiffObjectNodeType::Property, A, B, Property, static_cast<uint64>(I) }, Ctx);
 			return true;
 		}
 	}
@@ -420,7 +498,7 @@ bool DiffSetProperties(const void* A, const void* B, const FSetProperty* Propert
 		{
 			return false;
 		}
-		Ctx.Diffs.Emplace(EDiffObjectNodeType::Property, A, B, Property);
+		AddDiff({ EDiffObjectNodeType::Property, A, B, Property }, Ctx);
 		return true;
 	}
 
@@ -433,7 +511,7 @@ bool DiffSetProperties(const void* A, const void* B, const FSetProperty* Propert
 		const void* ValueB = SetB.GetElementPtr(ItB);
 		if (DiffProperties(ValueA, ValueB, Property->ElementProp, Ctx))
 		{
-			Ctx.Diffs.Emplace(EDiffObjectNodeType::Property, A, B, Property, Idx);
+			AddDiff({ EDiffObjectNodeType::Property, A, B, Property, Idx }, Ctx);
 			return true;
 		}
 	}
@@ -450,7 +528,7 @@ bool DiffMapProperties(const void* A, const void* B, const FMapProperty* Propert
 		{
 			return false;
 		}
-		Ctx.Diffs.Emplace(EDiffObjectNodeType::Property, A, B, Property);
+		AddDiff({ EDiffObjectNodeType::Property, A, B, Property }, Ctx);
 		return true;
 	}
 	FScriptMapHelper::FIterator ItA(MapA);
@@ -462,14 +540,14 @@ bool DiffMapProperties(const void* A, const void* B, const FMapProperty* Propert
 		const void* KeyB = MapB.GetKeyPtr(ItB);
 		if (DiffProperties(KeyA, KeyB, Property->KeyProp, Ctx))
 		{
-			Ctx.Diffs.Emplace(EDiffObjectNodeType::Property, A, B, Property, Idx);
+			AddDiff({ EDiffObjectNodeType::Property, A, B, Property, Idx }, Ctx);
 			return true;
 		}
 		const void* ValA = MapA.GetValuePtr(ItA);
 		const void* ValB = MapB.GetValuePtr(ItB);
 		if (DiffProperties(ValA, ValB, Property->ValueProp, Ctx))
 		{
-			Ctx.Diffs.Emplace(EDiffObjectNodeType::Property, A, B, Property, Idx);
+			AddDiff({ EDiffObjectNodeType::Property, A, B, Property, Idx }, Ctx);
 			return true;
 		}
 	}
@@ -484,7 +562,7 @@ bool DiffInterfaceProperties(const void* A, const void* B, const FInterfacePrope
 	const UObject* ObjectB = InterfaceB->GetObject();
 	if (DiffObjectReferences(ObjectA, ObjectB, Ctx))
 	{
-		Ctx.Diffs.Emplace(EDiffObjectNodeType::Property, A, B, Property);
+		AddDiff({ EDiffObjectNodeType::Property, A, B, Property }, Ctx);
 		return true;
 	}
 	return false;
@@ -497,7 +575,69 @@ bool DiffDelegateProperties(const void* A, const void* B, const FDelegatePropert
 	if (DelegateA->GetFunctionName() != DelegateB->GetFunctionName() ||
 		DiffObjectReferences(DelegateA->GetUObject(), DelegateB->GetUObject(), Ctx))
 	{
-		Ctx.Diffs.Emplace(EDiffObjectNodeType::Property, A, B, Property);
+		AddDiff({ EDiffObjectNodeType::Property, A, B, Property }, Ctx);
+		return true;
+	}
+	return false;
+}
+
+bool DiffMulticastInvocationLists(const FMulticastScriptDelegate* A, const FMulticastScriptDelegate* B, const FProperty* Property, FDiffObjectContext& Ctx)
+{
+	using namespace FMulticastDelegate_Private;
+	using FInvocationList = FMulticastScriptDelegate::InvocationListType;
+	using FInvocation = FInvocationList::ElementType;
+	const FInvocationList& ListA = (*A).*_InvocationList;
+	const FInvocationList& ListB = (*B).*_InvocationList;
+
+	if (ListA.Num() + ListB.Num() == 0)
+	{
+		return false;
+	}
+
+	const FInvocation* EndA = ListA.GetData() + ListA.Num();
+	const FInvocation* EndB = ListB.GetData() + ListB.Num();
+	for (const FInvocation* ItA = ListA.GetData(), *ItB = ListB.GetData(); true; ++ItA, ++ItB)
+	{
+		for (; ItA != EndA && ItA->IsCompactable(); ++ItA) {}
+		for (; ItB != EndB && ItB->IsCompactable(); ++ItB) {}
+
+		if (ItA == EndA || ItB == EndB)
+		{
+			if (ItA != EndA || ItB != EndB)
+			{
+				AddDiff({ EDiffObjectNodeType::Property, A, B, Property }, Ctx);
+				return true;
+			}
+			return false;
+		}
+
+		if (ItA->GetFunctionName() != ItB->GetFunctionName() ||
+			DiffObjectReferences(ItA->GetUObject(), ItB->GetUObject(), Ctx))
+		{
+			AddDiff({ EDiffObjectNodeType::Property, A, B, Property }, Ctx);
+			return true;
+		}
+	}
+}
+
+bool DiffMulticastInlineDelegateProperties(const void* A, const void* B, const FMulticastInlineDelegateProperty* Property, FDiffObjectContext& Ctx)
+{
+	const FMulticastScriptDelegate* DelegateA = static_cast<const FMulticastScriptDelegate*>(A);
+	const FMulticastScriptDelegate* DelegateB = static_cast<const FMulticastScriptDelegate*>(B);
+	return DiffMulticastInvocationLists(DelegateA, DelegateB, Property, Ctx);
+}
+
+bool DiffMulticastSparseDelegateProperties(const void* A, const void* B, const FMulticastSparseDelegateProperty* Property, FDiffObjectContext& Ctx)
+{
+	const FMulticastScriptDelegate* DelegateA = Property->GetMulticastDelegate(A);
+	const FMulticastScriptDelegate* DelegateB = Property->GetMulticastDelegate(B);
+	if (DelegateA && DelegateB)
+	{
+		return DiffMulticastInvocationLists(DelegateA, DelegateB, Property, Ctx);
+	}
+	if (!!DelegateA != !!DelegateB)
+	{
+		AddDiff({ EDiffObjectNodeType::Property, A, B, Property }, Ctx);
 		return true;
 	}
 	return false;
@@ -514,7 +654,7 @@ bool DiffFieldPathProperties(const void* A, const void* B, const FFieldPathPrope
 		{
 			return false;
 		}
-		Ctx.Diffs.Emplace(EDiffObjectNodeType::Property, A, B, Property);
+		AddDiff({ EDiffObjectNodeType::Property, A, B, Property }, Ctx);
 		return true;
 	}
 
@@ -522,7 +662,7 @@ bool DiffFieldPathProperties(const void* A, const void* B, const FFieldPathPrope
 	const UObject* OwnerB = (ValueB.*_ResolvedOwner).Get();
 	if (DiffObjectReferences(OwnerA, OwnerB, Ctx))
 	{
-		Ctx.Diffs.Emplace(EDiffObjectNodeType::Property, A, B, Property);
+		AddDiff({ EDiffObjectNodeType::Property, A, B, Property }, Ctx);
 		return true;
 	}
 	return false;
@@ -581,6 +721,20 @@ bool DiffProperties(const void* A, const void* B, const FProperty* Property, FDi
 			return true;
 		}
 	}
+	else if (HasAnyCastClassFlags<CASTCLASS_FMulticastInlineDelegateProperty>(Flags))
+	{
+		if (DiffMulticastInlineDelegateProperties(A, B, static_cast<const FMulticastInlineDelegateProperty*>(Property), Ctx))
+		{
+			return true;
+		}
+	}
+	else if (HasAnyCastClassFlags<CASTCLASS_FMulticastSparseDelegateProperty>(Flags))
+	{
+		if (DiffMulticastSparseDelegateProperties(A, B, static_cast<const FMulticastSparseDelegateProperty*>(Property), Ctx))
+		{
+			return true;
+		}
+	}
 	else if (HasAnyCastClassFlags<CASTCLASS_FFieldPathProperty>(Flags))
 	{
 		if (DiffFieldPathProperties(A, B, static_cast<const FFieldPathProperty*>(Property), Ctx))
@@ -596,7 +750,7 @@ bool DiffProperties(const void* A, const void* B, const FProperty* Property, FDi
 			{
 				return false;
 			}
-			Ctx.Diffs.Emplace(EDiffObjectNodeType::Property, A, B, Property);
+			AddDiff({ EDiffObjectNodeType::Property, A, B, Property }, Ctx);
 			return true;
 		}
 	}
@@ -627,7 +781,7 @@ bool DiffStructs(const void* A, const void* B, const UStruct* Struct, FDiffObjec
 	return false;
 }
 
-static bool EqualOverrideIds(const FOverriddenPropertyNodeID& A, const FOverriddenPropertyNodeID& B)
+static bool EqualOverrideIds(const FOverriddenPropertyNodeID& A, const FOverriddenPropertyNodeID& B, const FDiffObjectContext& Ctx)
 {
 	using namespace FOverriddenPropertyNodeIdDiff_Private;
 	const UObject* ObjectA = (A.*_Object).Get();
@@ -638,13 +792,13 @@ static bool EqualOverrideIds(const FOverriddenPropertyNodeID& A, const FOverridd
 		TStringBuilder<256> PathA;
 		if (ObjectA)
 		{
-			GetRelativePathName(ObjectA, PathA);
+			GetSanitizedPathName(ObjectA, PathA, nullptr, Ctx.InstanceNumberA);
 		}
 		
 		TStringBuilder<256> PathB;
 		if (ObjectB)
 		{
-			GetRelativePathName(ObjectB, PathB);
+			GetSanitizedPathName(ObjectB, PathB, nullptr, Ctx.InstanceNumberB);
 		}
 
 		return PathA.ToView() == PathB.ToView();
@@ -657,13 +811,15 @@ static bool EqualOverrideIds(const FOverriddenPropertyNodeID& A, const FOverridd
 
 struct FDiffNodeContext
 {
-	FDiffNodeContext(const UObject* A)
+	FDiffNodeContext(const UObject* A, const FDiffObjectContext& InObjCtx)
 	: ObjectA(A)
 	, CurrentStruct(A->GetClass())
+	, ObjCtx(InObjCtx)
 	{}
 
 	const UObject* ObjectA = nullptr;
 	UStruct* CurrentStruct = nullptr;
+	const FDiffObjectContext& ObjCtx;
 	FPropertyVisitorPath VisitorPath;
 };
 
@@ -674,7 +830,7 @@ FDiffNodeContext MakeNewContext(const FOverriddenPropertyNode& SubNodeA, const F
 		using namespace FOverriddenPropertyNodeIdDiff_Private;
 		SubA = (SubNodeA.GetNodeID().*_Object).Get();
 	}
-	FDiffNodeContext NewCtx(SubA ? SubA : Ctx.ObjectA);
+	FDiffNodeContext NewCtx(SubA ? SubA : Ctx.ObjectA, Ctx.ObjCtx);
 	NewCtx.VisitorPath = Ctx.VisitorPath;
 	FName PropertyName = GetOverridePropertyName(SubNodeA);
 	FProperty* Prop = Ctx.CurrentStruct->FindPropertyByName(PropertyName);
@@ -695,7 +851,7 @@ static bool DiffOverrideNodes(const FOverriddenPropertyNode& A, const FOverridde
 	EOverriddenPropertyOperation OpA = A.GetOperation();
 	EOverriddenPropertyOperation OpB = B.GetOperation();
 
-	if (EqualOverrideIds(A.GetNodeID(), B.GetNodeID()))
+	if (EqualOverrideIds(A.GetNodeID(), B.GetNodeID(), Ctx.ObjCtx))
 	{
 		const TArray<FOverriddenPropertyNode>& SubNodesA = A.GetSubPropertyNodes();
 		const TArray<FOverriddenPropertyNode>& SubNodesB = B.GetSubPropertyNodes();
@@ -713,7 +869,7 @@ static bool DiffOverrideNodes(const FOverriddenPropertyNode& A, const FOverridde
 					const FOverriddenPropertyNode* SubNodeB = nullptr;
 					for (const FOverriddenPropertyNode& Test : SubNodesB)
 					{
-						if (EqualOverrideIds(Test.GetNodeID(), SubNodeA.GetNodeID()))
+						if (EqualOverrideIds(SubNodeA.GetNodeID(), Test.GetNodeID(), Ctx.ObjCtx))
 						{
 							SubNodeB = &Test;
 							break;
@@ -783,23 +939,77 @@ static bool DiffOverrides(const FOverriddenPropertySet* A, const FOverriddenProp
 	return A != B;
 }
 
+// FastReferenceCollector Processor
+struct FPackageReferenceProcessor : public FSimpleReferenceProcessorBase
+{
+	const UObject* Root;
+	int32 InstanceNumber;
+	TMap<FString, const UObject*>& OutObjects;
+	TSet<const UObject*>& Visited;
+
+	FPackageReferenceProcessor(const UObject* InRoot, int32 InInstanceNumber, TMap<FString, const UObject*>& InOutObjects, TSet<const UObject*>& InVisited)
+	: Root(InRoot), InstanceNumber(InInstanceNumber), OutObjects(InOutObjects), Visited(InVisited)
+	{}
+
+	FORCEINLINE void HandleTokenStreamObjectReference(FWorkerContext& Context, UObject* ReferencingObject, UObject*& Object, FMemberId, EOrigin, bool)
+	{
+		if (!Object || Object == Root || !Object->IsIn(Root))
+		{
+			return;
+		}
+		bool bAlreadyInSet = false;
+		Visited.Add(Object, &bAlreadyInSet);
+		if (bAlreadyInSet)
+		{
+			return;
+		}
+		OutObjects.Emplace(GetSanitizedPathName(Object, Root, InstanceNumber), Object);
+		Context.ObjectsToSerialize.Add<Options>(Object);
+	}
+};
+
 bool DiffObjects(FDiffObjectContext& Ctx)
 {
 	TMap<FString, const UObject*> ObjectsA;
 	TMap<FString, const UObject*> ObjectsB;
 
-	auto FillObjectMap = [](const UObject* Root, TMap<FString, const UObject*>& OutObjects)
+	auto FillObjectMap = [](const UObject* Root, int32 InstanceNumber, TMap<FString, const UObject*>& OutObjects)
 	{
 		OutObjects.Reserve(256);
-		ForEachObjectWithOuter(Root, [Root,&OutObjects](UObject* Obj)
+		ForEachObjectWithOuter(Root, [&OutObjects, Root, InstanceNumber](UObject* Obj)
 		{
-			// const UObject* StopOuter = Obj->HasAnyFlags(RF_HasExternalPackage) ? Obj->GetOutermostObject()->GetOuter() : Root;
-			OutObjects.Emplace(GetRelativePathName(Obj), Obj);
+			OutObjects.Emplace(GetSanitizedPathName(Obj, Root, InstanceNumber), Obj);
 			return true;
 		});
 	};
-	FillObjectMap(Ctx.RootA, ObjectsA);
-	FillObjectMap(Ctx.RootB, ObjectsB);
+	auto FillObjectMapFromRoots = [](const UObject* Root, int32 InstanceNumber, TMap<FString, const UObject*>& OutObjects)
+	{
+		OutObjects.Reserve(256);
+		TSet<const UObject*> Visited;
+		TArray<UObject*> InitialObjects;
+		ForEachObjectWithOuter(Root, [&InitialObjects, &OutObjects, &Visited, Root, InstanceNumber](UObject* Obj)
+		{
+			if (Obj->HasAnyFlags(RF_Standalone|RF_HasExternalPackage))
+			{
+				InitialObjects.Add(Obj);
+				OutObjects.Emplace(GetSanitizedPathName(Obj, Root, InstanceNumber), Obj);
+				Visited.Add(Obj);
+			}
+		});
+
+		if (InitialObjects.IsEmpty())
+		{
+			return;
+		}
+
+		FPackageReferenceProcessor Processor(Root, InstanceNumber, OutObjects, Visited);
+		FSimpleReferenceProcessorBase::FWorkerContext WorkerCtx;
+		WorkerCtx.SetInitialObjectsUnpadded(InitialObjects);
+		CollectReferences(Processor, WorkerCtx);
+	};
+
+	FillObjectMapFromRoots(Ctx.RootA, Ctx.InstanceNumberA, ObjectsA);
+	FillObjectMapFromRoots(Ctx.RootB, Ctx.InstanceNumberB, ObjectsB);
 
 	FOverridableManager& OverrideManager = FOverridableManager::Get();
 
@@ -809,13 +1019,13 @@ bool DiffObjects(FDiffObjectContext& Ctx)
 		const UObject** B = ObjectsB.Find(PairA.Key);
 		if (!B)
 		{
-			Ctx.Diffs.Emplace(EDiffObjectNodeType::NotInB, A, nullptr, A->GetClass());
+			AddDiff({ EDiffObjectNodeType::NotInB, A, nullptr, A->GetClass() }, Ctx);
 			return true;
 		}
 
 		Ctx.Visited.Reset();
 
-		FDiffNodeContext NodeCtx(A);
+		FDiffNodeContext NodeCtx(A, Ctx);
 		if (DiffOverrides(OverrideManager.GetOverriddenProperties(A), OverrideManager.GetOverriddenProperties(*B), NodeCtx))
 		{
 			Ctx.OverrideDiffs.Emplace(A, *B);
@@ -833,7 +1043,7 @@ bool DiffObjects(FDiffObjectContext& Ctx)
 		const UObject** A = ObjectsA.Find(PairB.Key);
 		if (!A)
 		{
-			Ctx.Diffs.Emplace(EDiffObjectNodeType::NotInA, nullptr, B, B->GetClass());
+			AddDiff({ EDiffObjectNodeType::NotInA, nullptr, B, B->GetClass() }, Ctx);
 			return true;
 		}
 	}
@@ -842,7 +1052,19 @@ bool DiffObjects(FDiffObjectContext& Ctx)
 
 ///////////////////////////////////////////////////////////////////////////////
 
-void PrintDiff(FUtf8StringBuilderBase& Out, FDiffObjectContext& Ctx)
+const FDiffObjectNode* GetObjectDiffNode(const FDiffObjectContext& Ctx)
+{
+	for (const FDiffObjectNode& Node : Ctx.Diffs)
+	{
+		if (Node.Type == EDiffObjectNodeType::Object || Node.Type == EDiffObjectNodeType::Class)
+		{
+			return &Node;
+		}
+	}
+	return nullptr;
+}
+
+void PrintDiff(FUtf8StringBuilderBase& Out, const FDiffObjectContext& Ctx)
 {
 	check(Ctx.Diffs.Num());
 	const FDiffObjectNode& LeafNode = Ctx.Diffs[0];
@@ -875,7 +1097,7 @@ void PrintDiff(FUtf8StringBuilderBase& Out, FDiffObjectContext& Ctx)
 	}
 	Out << "') in ";
 
-	// Build path root elemeent from the last/outermost UObject
+	// Build path root element from the last/outermost UObject
 	check(RootNode.Type != EDiffObjectNodeType::Property);
 	if (&LeafNode != &RootNode)
 	{

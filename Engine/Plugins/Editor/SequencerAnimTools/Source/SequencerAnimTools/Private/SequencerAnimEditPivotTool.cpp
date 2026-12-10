@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "SequencerAnimEditPivotTool.h"
 #include "BaseGizmos/TransformProxy.h"
@@ -1507,11 +1508,12 @@ void USequencerPivotTool::PrepareRigForManipulation(UControlRig* InControlRig)
 			//if we have a parent that's selected and we are a float/bool/int/enum skip
 			if (FRigControlElement* ParentControlElement = Cast<FRigControlElement>(Hierarchy->GetFirstParent(ControlElement)))
 			{
+				const FControlSettingsTopology& ControlElementSettings = Hierarchy->GetControlSettingsTopology(ControlElement);
 				if (InControlRig->IsControlSelected(ParentControlElement->GetFName()) && (
-					ControlElement->Settings.ControlType == ERigControlType::Bool || 
-					ControlElement->Settings.ControlType == ERigControlType::Float || 
-					ControlElement->Settings.ControlType == ERigControlType::ScaleFloat || 
-					ControlElement->Settings.ControlType == ERigControlType::Integer)
+					ControlElementSettings.ControlType == ERigControlType::Bool ||
+					ControlElementSettings.ControlType == ERigControlType::Float ||
+					ControlElementSettings.ControlType == ERigControlType::ScaleFloat ||
+					ControlElementSettings.ControlType == ERigControlType::Integer)
 					)
 				{
 					continue;

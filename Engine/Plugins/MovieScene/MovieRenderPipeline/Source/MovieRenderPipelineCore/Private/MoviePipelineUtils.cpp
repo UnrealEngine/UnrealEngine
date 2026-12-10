@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "MoviePipelineUtils.h"
 #include "Engine/Blueprint.h"
@@ -36,7 +37,9 @@
 #include "GenericPlatform/GenericPlatformDriver.h"
 #include "MovieRenderPipelineCoreModule.h"
 #include "RHI.h"
+#include "RHIStats.h"
 #include "CineCameraComponent.h"
+#include "DynamicRHI.h"
 #include "EngineUtils.h"
 #include "ClothingSimulationInstance.h"
 #include "ClothingSimulationInteractor.h"
@@ -286,7 +289,7 @@ namespace MoviePipeline
 		return FrameTemplatedFormatString;
 	}
 
-	TObjectPtr<UMovieJobVariableAssignmentContainer> GetOrCreateJobVariableAssignmentsForGraph(const UMovieGraphConfig* InGraph, TArray<TObjectPtr<UMovieJobVariableAssignmentContainer>>& InVariableAssignments, UObject* InAssignmentsOwner)
+	TObjectPtr<UMovieJobVariableAssignmentContainer> GetOrCreateJobVariableAssignmentsForGraph(const UMovieGraphConfig* InGraph, TArray<TObjectPtr<UMovieJobVariableAssignmentContainer>>& InVariableAssignments, UObject* InAssignmentsOwner, bool bExcludeJobOnlyVariables)
 	{
 		for (TObjectPtr<UMovieJobVariableAssignmentContainer>& VariableAssignment : InVariableAssignments)
 		{
@@ -294,9 +297,9 @@ namespace MoviePipeline
 			if (SoftGraphConfig.Get() == InGraph)
 			{
 #if WITH_EDITOR
-				VariableAssignment->UpdateGraphVariableOverrides();
+				VariableAssignment->UpdateGraphVariableOverrides(bExcludeJobOnlyVariables);
 #endif
-				
+
 				return VariableAssignment;
 			}
 		}
@@ -307,26 +310,26 @@ namespace MoviePipeline
 		NewVariableAssignments->SetGraphConfig(const_cast<UMovieGraphConfig*>(InGraph));
 
 #if WITH_EDITOR
-		NewVariableAssignments->UpdateGraphVariableOverrides();
+		NewVariableAssignments->UpdateGraphVariableOverrides(bExcludeJobOnlyVariables);
 #endif
-	
+
 		return NewVariableAssignments;
 	}
 
-	void RefreshVariableAssignments(UMovieGraphConfig* InRootGraph, TArray<TObjectPtr<UMovieJobVariableAssignmentContainer>>& InVariableAssignments, UObject* InAssignmentsOwner)
+	void RefreshVariableAssignments(UMovieGraphConfig* InRootGraph, TArray<TObjectPtr<UMovieJobVariableAssignmentContainer>>& InVariableAssignments, UObject* InAssignmentsOwner, bool bExcludeJobOnlyVariables)
 	{
 		TSet<UMovieGraphConfig*> AllGraphs;
-		
+
 		if (InRootGraph)
 		{
 			AllGraphs = {InRootGraph};
 			InRootGraph->GetAllContainedSubgraphs(AllGraphs);
 		}
-	
+
 		// Add/update variable assignments for the graph on the job and all of its subgraphs
 		for (const UMovieGraphConfig* Graph : AllGraphs)
 		{
-			GetOrCreateJobVariableAssignmentsForGraph(Graph, InVariableAssignments, InAssignmentsOwner);
+			GetOrCreateJobVariableAssignmentsForGraph(Graph, InVariableAssignments, InAssignmentsOwner, bExcludeJobOnlyVariables);
 		}
 
 		// Remove any stale variable assignments for graphs/subgraphs which are no longer part of the job
@@ -884,13 +887,16 @@ namespace UE
 			return CVarMoviePipelineAlphaOutputOverride.GetValueOnAnyThread();
 		}
 
-		void ConformOutputFormatStringToken(FString& InOutFilenameFormatString, const FStringView InToken, const FName& InNodeName, const FName& InBranchName)
+		void ConformOutputFormatStringToken(FString& InOutFilenameFormatString, const FStringView InToken, const FName& InNodeName, const FName& InBranchName, const bool bLogWarning)
 		{
 			static const FString FrameNumberIdentifiers[] = { TEXT("{frame_number}"), TEXT("{frame_number_shot}"), TEXT("{frame_number_rel}"), TEXT("{frame_number_shot_rel}") };
 
 			if (!InOutFilenameFormatString.Contains(InToken, ESearchCase::IgnoreCase))
 			{
-				UE_LOGF(LogMovieRenderPipeline, Warning, "Missing expected %ls format token on node '%ls' in branch '%ls'. Automatically adding!", InToken.GetData(), *InNodeName.ToString(), *InBranchName.ToString());
+				if (bLogWarning)
+				{
+					UE_LOGF(LogMovieRenderPipeline, Warning, "Missing expected %ls format token on node '%ls' in branch '%ls'. Automatically adding!", InToken.GetData(), *InNodeName.ToString(), *InBranchName.ToString());
+				}
 
 				// Search for a frame number in the output string
 				int32 FrameNumberIndex = INDEX_NONE;
@@ -1176,7 +1182,7 @@ namespace UE
 			// We cache this as each time we fetch it from FPlatformMisc it prints to the log, and
 			// these values aren't going to change anyways during runtime.
 			GetCachedGPUDriverInfo(InFileMetadata);
-
+			
 			FPlatformMemoryStats MemoryStats = FPlatformMemory::GetStats();
 			InFileMetadata.Add(TEXT("unreal/stats/memory/availablePhysicalMB"), LexToString(MemoryStats.AvailablePhysical / MBDivider));
 			InFileMetadata.Add(TEXT("unreal/stats/memory/availableVirtualMB"), LexToString(MemoryStats.AvailableVirtual / MBDivider));
@@ -1184,6 +1190,28 @@ namespace UE
 			InFileMetadata.Add(TEXT("unreal/stats/memory/totalVirtualMB"), LexToString(MemoryStats.TotalVirtual / MBDivider));
 			InFileMetadata.Add(TEXT("unreal/stats/memory/peakUsedPhysicalMB"), LexToString(MemoryStats.PeakUsedPhysical / MBDivider));
 			InFileMetadata.Add(TEXT("unreal/stats/memory/peakUsedVirtualMB"), LexToString(MemoryStats.PeakUsedVirtual / MBDivider));
+			InFileMetadata.Add(TEXT("unreal/stats/memory/usedPhysicalMB"), LexToString(MemoryStats.UsedPhysical / MBDivider));
+			InFileMetadata.Add(TEXT("unreal/stats/memory/usedVirtualMB"), LexToString(MemoryStats.UsedVirtual / MBDivider));
+			
+			FRHIMemoryStats GPUMemStats;
+			RHIGetMemoryStats(GPUMemStats);
+			if (GPUMemStats.IsValid())
+			{
+				// GPU local memory (dedicated VRAM)
+				InFileMetadata.Add(TEXT("unreal/stats/memory/gpu/budgetLocalMB"), LexToString(GPUMemStats.BudgetLocal / MBDivider));
+				InFileMetadata.Add(TEXT("unreal/stats/memory/gpu/usedLocalMB"), LexToString(GPUMemStats.UsedLocal / MBDivider));
+				InFileMetadata.Add(TEXT("unreal/stats/memory/gpu/availableLocalMB"), LexToString(GPUMemStats.AvailableLocal / MBDivider));
+				InFileMetadata.Add(TEXT("unreal/stats/memory/gpu/demotedLocalMB"), LexToString(GPUMemStats.DemotedLocal / MBDivider));
+				
+				// Host/shared (non-local) memory
+				InFileMetadata.Add(TEXT("unreal/stats/memory/gpu/budgetSystemMB"), LexToString(GPUMemStats.BudgetSystem / MBDivider));
+				InFileMetadata.Add(TEXT("unreal/stats/memory/gpu/usedSystemMB"), LexToString(GPUMemStats.UsedSystem / MBDivider));
+				InFileMetadata.Add(TEXT("unreal/stats/memory/gpu/availableSystemMB"), LexToString(GPUMemStats.AvailableSystem / MBDivider));
+				InFileMetadata.Add(TEXT("unreal/stats/memory/gpu/demotedSystemMB"), LexToString(GPUMemStats.DemotedSystem / MBDivider));
+				
+				// Did the GPU exceed its local budget this frame?
+				InFileMetadata.Add(TEXT("unreal/stats/memory/gpu/isOverBudget"), LexToString(GPUMemStats.IsOverBudget()));
+			}
 		}
 
 		void GetMetadataFromCineCamera(UCineCameraComponent* InComponent, const FString& InCameraName, const FString& InRenderPassName, TMap<FString, FString>& InOutMetadata)
@@ -1429,7 +1457,7 @@ namespace UE
 
 
 				OutRenderPassMetrics.TileSize = TileResolution;
-				OutRenderPassMetrics.ProjectionMatrixJitterAmount = FVector2D((float)(OutRenderPassMetrics.SpatialShiftX) * 2.0f / BackbufferResolution.X, (float)OutRenderPassMetrics.SpatialShiftY * -2.0f / BackbufferResolution.Y);
+				OutRenderPassMetrics.ProjectionMatrixJitterAmount = SubPixelJitterToProjectionMatrixJitter(FVector2f(OutRenderPassMetrics.SpatialShiftX, OutRenderPassMetrics.SpatialShiftY), BackbufferResolution);
 
 				OutRenderPassMetrics.BackbufferSize = BackbufferResolution;
 				PRAGMA_DISABLE_DEPRECATION_WARNINGS
@@ -1471,6 +1499,13 @@ namespace UE
 			return FVector2f(HaltonOffsetX-0.5, HaltonOffsetY-0.5);
 		}
 
+		FVector2D SubPixelJitterToProjectionMatrixJitter(const FVector2f& InSubPixelJitter, const FIntPoint& InResolution)
+		{
+			return FVector2D(
+				InSubPixelJitter.X * 2.0f / static_cast<float>(InResolution.X),
+				InSubPixelJitter.Y * -2.0f / static_cast<float>(InResolution.Y));
+		}
+
 		FIntPoint ScaleResolutionByOverscan(const float OverscanPercentage, const FIntPoint& InOutputResolution)
 		{
 			const float ClampedOverscanPercentage = FMath::Clamp(OverscanPercentage, 0.0f, 1.0f);
@@ -1508,7 +1543,14 @@ namespace UE
 			{
 				// ToDo: This 110 (-55, 55) comes from TwinMotion who uses a hard-coded number of v-steps, may need adjusting.
 				const TArray<float> PitchValues = DistributeValuesInInterval(-55, 55, InPane.NumVerticalSteps, /*Inclusive Max*/true);
-				const TArray<float> YawValues = DistributeValuesInInterval(0, 360, InPane.NumHorizontalSteps, /*Inclusive Max*/false);
+
+				// For a full 360 sphere the yaw sweeps [0, 360) - the final pane wraps back onto the first, so the max
+				// is exclusive. For a partial arc (e.g. 180) we instead center the sweep on the camera's forward direction
+				// and make the endpoints inclusive, so the first and last panes land exactly on the arc's edges.
+				const bool bIsFullCircle = InPane.HorizontalCoverageDegrees >= 360.f - KINDA_SMALL_NUMBER;
+				const float YawMin = bIsFullCircle ? 0.f : -InPane.HorizontalCoverageDegrees * 0.5f;
+				const float YawMax = bIsFullCircle ? 360.f : InPane.HorizontalCoverageDegrees * 0.5f;
+				const TArray<float> YawValues = DistributeValuesInInterval(YawMin, YawMax, InPane.NumHorizontalSteps, /*Inclusive Max*/ !bIsFullCircle);
 
 				const float HorizontalRotationDeg = YawValues[InPane.HorizontalStepIndex];
 				const float VerticalRotationDeg = PitchValues[InPane.VerticalStepIndex];

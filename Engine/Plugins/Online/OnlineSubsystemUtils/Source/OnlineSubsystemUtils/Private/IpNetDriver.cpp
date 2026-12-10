@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 	IpNetDriver.cpp: Unreal IP network driver.
@@ -99,7 +100,6 @@ TAutoConsoleVariable<int32> CVarRcvThreadShouldSleepForLongRecvErrors(
 	TEXT("Whether or not the receive thread should sleep for RecvFrom errors which are expected to last a long time. ")
 		TEXT("0 = don't sleep, 1 = sleep, 2 = exit receive thread.")
 	);
-
 
 #if !UE_BUILD_SHIPPING
 TAutoConsoleVariable<int32> CVarNetDebugDualIPs(
@@ -744,6 +744,7 @@ UIpNetDriver::UIpNetDriver(const FObjectInitializer& ObjectInitializer)
 	, ClientDesiredSocketSendBufferBytes(0x8000)
 	, RecvMultiState(nullptr)
 	, Resolver(MakePimpl<UE::Net::Private::FNetDriverAddressResolution>())
+	, IngressFlowControl(UE::Net::MakeIngressFlowController())
 {
 	using namespace IPNetDriverInternal;
 
@@ -1072,6 +1073,8 @@ void UIpNetDriver::TickDispatch(float DeltaTime)
 	ISocketSubsystem* SocketSubsystem = GetSocketSubsystem();
 	bool bRetrieveTimestamps = CVarNetUseRecvTimestamps.GetValueOnAnyThread() != 0;
 
+	ApplyFlowControl();
+
 	// Process all incoming packets
 	for (FPacketIterator It(this); It; ++It)
 	{
@@ -1294,7 +1297,12 @@ void UIpNetDriver::TickDispatch(float DeltaTime)
 					It.GetCurrentPacketTimestamp(Connection);
 				}
 
+				const FDateTime PacketProcessingStartUTC = IngressFlowControl ? FDateTime::UtcNow() : FDateTime();
 				Connection->ReceivedRawPacket((uint8*)ReceivedPacket.DataView.GetData(), ReceivedPacket.DataView.NumBytes());
+				if (IngressFlowControl)
+				{
+					IngressFlowControl->OnPacketProcessed(FDateTime::UtcNow() - PacketProcessingStartUTC);
+				}
 			}
 		}
 	}
@@ -1403,6 +1411,8 @@ UNetConnection* UIpNetDriver::ProcessConnectionlessPacket(FReceivedPacketView& P
 
 						// We shouldn't need to log IncomingAddress, as the UNetConnection should dump it with it's description.
 						UE_LOGF(LogNet, Log, "Updated IP address for connection. Connection = %ls, Old Address = %ls", *FoundConn->Describe(), *OldAddress);
+
+						OnConnectionRemoteAddrUpdated.Broadcast(FoundConn);
 					}
 					else
 					{
@@ -1478,6 +1488,8 @@ UNetConnection* UIpNetDriver::ProcessConnectionlessPacket(FReceivedPacketView& P
 
 			AddClientConnection(ReturnVal);
 			RemoveFromNewIPTracking(*Address.Get());
+
+			OnConnectionRemoteAddrUpdated.Broadcast(ReturnVal);
 		}
 
 		if (StatelessConnect.IsValid())
@@ -1581,7 +1593,7 @@ void UIpNetDriver::LowLevelDestroy()
 
 		ISocketSubsystem* SocketSubsystem = GetSocketSubsystem();
 
-		// If using a recieve thread, shut down the socket, which will signal the thread to exit gracefully, then wait on the thread.
+		// If using a receive thread, shut down the socket, which will signal the thread to exit gracefully, then wait on the thread.
 		if (SocketReceiveThread.IsValid() && SocketReceiveThreadRunnable.IsValid())
 		{
 			UE_LOGF(LogNet, Log, "Shutting down and waiting for socket receive thread for %ls", *GetDescription());
@@ -2000,6 +2012,15 @@ void UIpNetDriver::SetSocket_Internal(const TSharedPtr<FSocket>& InSocket, UE::N
 	}
 }
 
+void UIpNetDriver::ApplyFlowControl()
+{
+	if (!IngressFlowControl || !SocketReceiveThreadRunnable)
+	{
+		return;
+	}
+
+	IngressFlowControl->ApplyFlowControl(SocketReceiveThreadRunnable->ReceiveQueue);
+}
 
 UIpNetDriver::FReceiveThreadRunnable::FReceiveThreadRunnable(UIpNetDriver* InOwningNetDriver)
 	: ReceiveQueue(CVarNetIpNetDriverReceiveThreadQueueMaxPackets.GetValueOnAnyThread())

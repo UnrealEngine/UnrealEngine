@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -49,6 +50,9 @@ public:
 protected:
 	// callback connected to engine/editor shutdown events to set bIsShuttingDown, which disables the subsystem static functions above
 	UE_API virtual void OnShutdown();
+
+	// callback connected to editor gizmo movement, used to catch component moves that do not rerun construction scripts
+	UE_API void OnEndObjectMovement(UObject& InObject);
 
 private:
 	static UE_API bool bIsShuttingDown;

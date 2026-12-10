@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "PlainPropsIndex.h"
 #include "Hash/xxhash.h"
@@ -176,6 +177,34 @@ FType FIdIndexerBase::Resolve(FStructId Id) const
 {
 	check(Id.Idx < uint32(Structs.Num()));
 	return Structs.Get(FSetElementId::FromInteger(Id.Idx));
+}
+
+FNameId FIdIndexerBase::IndexDecimal(uint64 N)
+{
+	static constexpr uint32 MaxDigits = 20;
+	char Digits[MaxDigits];
+	char* DigIt = Digits + MaxDigits;
+	do
+	{
+		*--DigIt = static_cast<char>('0' + (N % 10));
+	} while (N /= 10);
+
+	return IndexLiteral(FAnsiStringView(DigIt, Digits + MaxDigits - DigIt));
+}
+
+FNumeralSequence FLiteralIndexerBase::IndexMemberNumerals(uint32 N)
+{
+	check(N <= 65536);
+	if (uint32 OldNum(Numerals.Num()); N > OldNum)
+	{
+		Numerals.SetNumUninitialized(N);
+		for (uint32 Idx = OldNum; Idx < N; ++Idx)
+		{
+			Numerals[Idx] = {IndexDecimal(Idx)};
+		}
+	}
+
+	return MakeArrayView(Numerals.GetData(), int32(N));
 }
 
 } // namespace PlainProps

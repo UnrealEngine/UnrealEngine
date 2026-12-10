@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "PCGTexture2DArrayDataInterface.h"
 
@@ -194,6 +195,7 @@ void UPCGTexture2DArrayDataProvider::Reset()
 	Super::Reset();
 
 	bInitializeFromDataCollection = false;
+	bHasInputData = true;
 	BindingInfo = {};
 }
 
@@ -230,7 +232,8 @@ void UPCGTexture2DArrayDataProvider::InitializeFromDataCollection(UPCGDataBindin
 
 	if (InputTaggedData.IsEmpty())
 	{
-		UE_LOGF(LogPCG, Warning, "UPCGTexture2DArrayDataProvider::InitializeFromDataCollection: No texture data found on pin '%ls' - upstream node may not have produced output.", *GetDownstreamInputPinLabelAliases()[0].ToString());
+		bHasInputData = false;
+		UE_LOGF(LogPCG, Verbose, "UPCGTexture2DArrayDataProvider::InitializeFromDataCollection: No texture data found on pin '%ls' - upstream node may not have produced output.", *GetDownstreamInputPinLabelAliases()[0].ToString());
 	}
 	else
 	{
@@ -356,7 +359,7 @@ void FPCGTexture2DArrayDataProviderProxy::CreateTextures(FRDGBuilder& GraphBuild
 		Texture = GraphBuilder.CreateTexture(
 			FRDGTextureDesc::Create2DArray(
 				Data.BindingInfo.Size,
-				Data.BindingInfo.Format,
+				PCGComputeHelpers::GetUAVCompatibleOutputFormat(Data.BindingInfo.Format),
 				FClearValueBinding::Black,
 				ETextureCreateFlags::ShaderResource | ETextureCreateFlags::UAV,
 				Data.BindingInfo.ArraySize),

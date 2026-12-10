@@ -1,7 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
+#include "AutoRTFM/Defines.h"
 #include "CoreMinimal.h"
 
 #if WITH_ENGINE
@@ -53,9 +55,9 @@ class FEngineLoop
 public:
 
 	/** Default constructor. */
-	FEngineLoop();
+	AUTORTFM_DISABLE FEngineLoop();
 
-	virtual ~FEngineLoop() = default;
+	AUTORTFM_DISABLE virtual ~FEngineLoop() = default;
 
 public:
 
@@ -108,22 +110,22 @@ public:
 	 *
 	 * @return The error level; 0 if successful, > 0 if there were errors.
 	 */ 
-	virtual int32 Init() override;
+	AUTORTFM_DISABLE virtual int32 Init() override;
 
 	/** Initialize the timing options from the command line. */ 
 	void InitTime();
 
 	/** Performs shut down. */
-	void Exit();
+	AUTORTFM_DISABLE void Exit();
 
 	/** Whether the engine should operate in an idle mode that uses no CPU or GPU time. */
 	bool ShouldUseIdleMode() const;
 
 	/** Advances the main loop. */
-	virtual void Tick() override;
+	AUTORTFM_DISABLE virtual void Tick() override;
 
 	/** Removes references to any objects pending cleanup by deleting them. */
-	virtual void ClearPendingCleanupObjects() override;
+	AUTORTFM_DISABLE virtual void ClearPendingCleanupObjects() override;
 
 #endif // WITH_ENGINE
 
@@ -188,6 +190,19 @@ protected:
 
 private:
 
+	// PreInitPostStartupScreen helper functions, splitting up the monolithic function into more manageable functions
+	// note that currently these names are not fully accurate, as there is additional functionality in them, but this is a
+	// starting point for more refactoring and splitting
+	void InitializeConsoleExecutable();
+	int32 InitializeStartupGraphicsAndModules();
+	void MountPaksAfterEarlyStartup();
+	void InitializeGameTextLocalization();
+	int32 InitializeAssetRegistryAndUObjectSystem();
+	int32 LoadCoreAndPreLoadingScreenModules();
+	int32 InitializeMoviePlayerAndRenderThread();
+	int32 ProcessRemainingStartupModules();
+	int32 HandleCommandletExecution(class FScopeCycleCounter& CycleCount_AfterStats, bool& bExecutedCommandlet);
+	int32 FinalizePreInit();
 
 #if WITH_ENGINE
 

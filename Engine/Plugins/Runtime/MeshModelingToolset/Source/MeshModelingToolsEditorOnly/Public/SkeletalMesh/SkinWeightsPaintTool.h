@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -10,6 +11,7 @@
 #include "BoneWeights.h"
 #include "DynamicSubmesh3.h"
 #include "GroupTopology.h"
+#include "FrameTypes.h"
 #include "ISkeletalMeshGeometryIsolationAwareTool.h"
 #include "IHotkeyHintProvider.h"
 #include "SkeletalMeshAttributes.h"
@@ -23,6 +25,7 @@
 #include "ToolMeshSelector.h"
 #include "ToolTargetManager.h"
 #include "Framework/Commands/Commands.h"
+#include "Delegates/IDelegateInstance.h"
 
 
 #include "SkinWeightsPaintTool.generated.h"
@@ -34,7 +37,7 @@ class USkeletalMeshComponentReadOnlyToolTarget;
 struct FMeshDescription;
 class USkinWeightsPaintTool;
 class UMeshElementsVisualizer;
-class UPolygonSelectionMechanic;
+class UDynamicMeshElementSelectionMechanic;
 class UPersonaEditorModeManagerContext;
 class FEditorViewportClient;
 class UVolumetricBrushStampIndicator;
@@ -42,6 +45,7 @@ class USkeletonModifier;
 class USkinWeightsPaintTool;
 class SButton;
 class SReferenceSkeletonTree;
+class FSkinWeightProfileDetailsEditLock;
 class FSkeletalMeshNotifierBindScope;
 enum class ESkinWeightsPaintToolPropertiesCustomVersion : uint32;
 
@@ -111,6 +115,7 @@ enum class EMirrorDirection : uint8
 namespace SkinPaintTool
 {
 	struct FSkinToolWeights;
+	class FPolygonEdgesViewExtension;
 
 	struct FVertexBoneWeight
 	{
@@ -474,8 +479,8 @@ public:
 	EWeightEditOperation BrushMode;
 	EWeightEditOperation PriorBrushMode; // when toggling with modifier key
 
-	// are we selecting vertices, edges or faces
-	UPROPERTY(Config)
+	UE_DEPRECATED(5.9, "The selection mode is owned by the selection mechanic, use USkinWeightsPaintTool::GetMainSelectionMechanic instead.")
+	UPROPERTY(Config, meta = (DeprecatedProperty, DeprecationMessage = "The selection mode is owned by the selection mechanic, use USkinWeightsPaintTool::GetMainSelectionMechanic instead."))
 	EComponentSelectionMode ComponentSelectionMode = EComponentSelectionMode::Faces;
 
 	// weight color properties
@@ -501,6 +506,18 @@ public:
 	UPROPERTY(EditAnywhere, Config, Category = MeshDisplay)
 	float GroupBoundaryThickness = 1.5f;
 
+	/** Show a transform axis at the center of the current component selection (vertices, edges or faces). */
+	UPROPERTY(Config)
+	bool bShowSelectionAxis = false;
+
+	/** Length, in world units, of each drawn selection-axis line. */
+	UPROPERTY(Config)
+	float SelectionAxisLength = 10.0f;
+
+	/** Thickness, in world units, of each drawn selection-axis line. */
+	UPROPERTY(Config)
+	float SelectionAxisThickness = .2f;
+
 	// weight editing arguments
 	UPROPERTY(Config)
 	TEnumAsByte<EAxis::Type> MirrorAxis = EAxis::X;
@@ -525,6 +542,9 @@ public:
 
 	// save/restore user specified settings for each tool mode
 	UE_API FSkinWeightBrushConfig& GetBrushConfig();
+
+	UE_API float GetBrushModeValueMax() const;
+	
 	TMap<EWeightEditOperation, FSkinWeightBrushConfig*> BrushConfigs;
 	UPROPERTY(Config)
 	FSkinWeightBrushConfig BrushConfigAdd;
@@ -571,7 +591,7 @@ public:
 	// pointer back to paint tool
 	TObjectPtr<USkinWeightsPaintTool> WeightTool;
 
-	UE_DEPRECATED(5.8, "Instead use SetComponentSelectionMode")
+	UE_DEPRECATED(5.8, "The selection mode is owned by the selection mechanic, use USkinWeightsPaintTool::GetMainSelectionMechanic instead.")
 	UE_API void SetComponentMode(EComponentSelectionMode InComponentMode);
 	
 	/** 
@@ -580,6 +600,7 @@ public:
 	 * @param InComponentMode		The component selection mode to set
 	 * @param bInConvertSelection	When set to true, converts the current selection to the new mode
 	 */
+	UE_DEPRECATED(5.9, "The selection mode is owned by the selection mechanic, use USkinWeightsPaintTool::GetMainSelectionMechanic instead.")
 	UE_API void SetComponentSelectionMode(const EComponentSelectionMode InComponentMode, const bool bInConvertSelection);
 	
 	UE_API void SetFalloffMode(EWeightBrushFalloffMode InFalloffMode);
@@ -657,9 +678,18 @@ public:
 
 	// get the preview mesh for the source mesh
 	UPreviewMesh* GetPreviewMesh() const { return SourcePreviewMesh; };
+
+	// get the visualizer drawing the source mesh polygons
+	UMeshElementsVisualizer* GetMeshElementsDisplay() const { return MeshElementsDisplay; };
 	
-	// get the mesh selector for the source mesh
-	UToolMeshSelector* GetMeshSelector() const { return MeshSelector; };
+	UE_DEPRECATED(5.9, "The source mesh selection uses UDynamicMeshElementSelectionMechanic, use GetSelectionMechanic instead.")
+	UToolMeshSelector* GetMeshSelector() const { return nullptr; };
+
+	PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
+	// get the selection mechanic for the source mesh
+	UE_EXPERIMENTAL(5.9, "The dynamic mesh element selection mechanic is experimental while the API is under active development.")
+	UDynamicMeshElementSelectionMechanic* GetSelectionMechanic() const { return SelectionMechanic; };
+	PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 	
 	// called when tool settings are modified
 	UE_API void OnPropertyModified(const USkinWeightsPaintToolProperties* WeightToolProperties, const FProperty* ModifiedProperty);
@@ -684,7 +714,11 @@ private:
 	UPROPERTY()
 	TObjectPtr<UToolTarget> SourceTarget = nullptr;
 	UPROPERTY()
-	TObjectPtr<UToolMeshSelector> MeshSelector;
+	TObjectPtr<UMeshElementsVisualizer> MeshElementsDisplay = nullptr;
+	PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
+	UPROPERTY()
+	TObjectPtr<UDynamicMeshElementSelectionMechanic> SelectionMechanic;
+	PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 	TWeakObjectPtr<USkinWeightsPaintTool> WeightTool;
 };
 
@@ -874,11 +908,21 @@ public:
 	UE_API void ToggleEditingMode();
 	// update the state of the mesh selectors
 	UE_API void UpdateSelectorState() const;
+	// update the polygon edges and group boundaries of the target and source meshes
+	void UpdateEdgeDisplay() const;
 	
-	// get access to the mesh selector for the main mesh
+	UE_DEPRECATED(5.9, "The main mesh selection uses UDynamicMeshElementSelectionMechanic, use GetMainSelectionMechanic instead.")
 	UE_API UToolMeshSelector* GetMainMeshSelector();
-	// get access to the currently active mesh selector (may be on the transfer source mesh)
+	UE_DEPRECATED(5.9, "The mesh selection uses UDynamicMeshElementSelectionMechanic, use GetActiveSelectionMechanic instead.")
 	UE_API UToolMeshSelector* GetActiveMeshSelector();
+	PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
+	// get access to the selection mechanic for the main mesh
+	UE_EXPERIMENTAL(5.9, "The dynamic mesh element selection mechanic is experimental while the API is under active development.")
+	UE_API UDynamicMeshElementSelectionMechanic* GetMainSelectionMechanic() const;
+	// get access to the currently active selection mechanic (may be on the transfer source mesh)
+	UE_EXPERIMENTAL(5.9, "The dynamic mesh element selection mechanic is experimental while the API is under active development.")
+	UE_API UDynamicMeshElementSelectionMechanic* GetActiveSelectionMechanic() const;
+	PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 	// does the main mesh have an active selection ("active" meaning the selection is currently being rendered in the view and is editable)
 	UE_API bool HasActiveSelectionOnMainMesh();
 	// select all vertices affected by the currently selected bone(s)
@@ -899,8 +943,6 @@ public:
 
 	// toggle the display of weights on the preview mesh (if false, uses the normal skeletal mesh material)
 	UE_API void SetDisplayVertexColors(bool bShowVertexColors=true);
-	// set focus back to viewport so that hotkeys are immediately detected while hovering
-	UE_API void SetFocusInViewport() const;
 
 	// get the target manager (cached from Setup)
 	UToolTargetManager* GetTargetManager() const { return TargetManager.Get(); };
@@ -987,7 +1029,8 @@ public:
 	UE_API virtual bool IsInputSelectionValidOnOutput() override;
 
 	// IHotkeyHintProvider
-	UE_API virtual void GetHotkeyHints(TArray<FHotkeyHint>& OutHints) const override;
+	UE_API virtual FName GetHotkeyCommandContextName() const override;
+	UE_API virtual void CustomizeHotkeyHints(TArray<FHotkeyHint>& InOutHints) const override;
 protected:
 	// UInteractiveTool overrides
 	UE_API virtual void RegisterActions(FInteractiveToolActionSet& ActionSet) override;
@@ -1081,6 +1124,7 @@ protected:
 	// which bone are we currently painting?
 	UE_API void UpdateCurrentBone(const FName &BoneName);
 	UE_API BoneIndex GetBoneIndexFromName(const FName BoneName) const;
+	bool IsBoneWeighted(const FName BoneName) const;
 	UE_API bool HasSelectedBone() const;
 	FName CurrentBone = NAME_None;
 	TOptional<FName> PendingCurrentBone;
@@ -1110,9 +1154,24 @@ protected:
 	bool bBypassLocks = false;
 
 	
-	// the selection system for the main mesh
-	UPROPERTY()
+	// Cached world-space selection center the axis is drawn at. Unset while nothing is selected, or while its drawing is disabled.
+	TOptional<UE::Geometry::FFrame3d> CachedSelectionAxisWorldFrame;
+
+	/** Recomputes the cached selection axis frame, leaving it unset while its drawing is disabled. */
+	UE_API void UpdateSelectionAxis();
+
+	/** Renders the selection axis, only when its drawing is enabled */
+	UE_API void RenderSelectionAxis(IToolsContextRenderAPI* RenderAPI) const;
+
+	UE_DEPRECATED(5.9, "The main mesh selection uses UDynamicMeshElementSelectionMechanic, use SelectionMechanic instead.")
+	UPROPERTY(meta = (DeprecatedProperty, DeprecationMessage = "The main mesh selection uses UDynamicMeshElementSelectionMechanic, use SelectionMechanic instead."))
 	TObjectPtr<UToolMeshSelector> MeshSelector;
+
+	// the selection system for the main mesh
+	PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
+	UPROPERTY()
+	TObjectPtr<UDynamicMeshElementSelectionMechanic> SelectionMechanic;
+	PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 
 	// skin weight layer
 	UE_API void OnActiveSkinWeightProfileChanged();
@@ -1148,6 +1207,11 @@ protected:
 	// editor state to restore when exiting the paint tool
 	FString PreviewProfileToRestore;
 
+	// polygon edges follow the profile's mesh edges setting, refreshed on the next tick after a settings change
+	FDelegateHandle AssetViewerSettingsChangedHandle;
+	bool bEdgeDisplayDirty = false;
+	TSharedPtr<SkinPaintTool::FPolygonEdgesViewExtension, ESPMode::ThreadSafe> PolygonEdgesViewExtension;
+
 	TArray<FTransform> DefaultComponentSpaceBoneTransforms;
 
 	TUniquePtr<FSkeletalMeshNotifierBindScope> SkeletonTreeNotifierBindScope;
@@ -1166,6 +1230,9 @@ protected:
 	};
 	
 	FName GetValidNewProfileName(const FName& InProposedName) const;
+
+	/** Lock that prevents editing of the source mesh while this tool is active */
+	TPimplPtr<FSkinWeightProfileDetailsEditLock> SkinWeightProfileDetailsEditLock;
 };
 
 #undef UE_API

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -17,7 +18,11 @@ class SStackBox;
  * * Many Children
  * * Flows Vertical or Horizontal
  */
-UCLASS(meta = (ShortTooltip = "A layout panel for automatically laying child widgets out vertically or horizontally"), MinimalAPI)
+UCLASS(meta = (
+	ShortTooltip = "A layout panel for automatically laying child widgets out vertically or horizontally",
+	NavigationChildFocusPolicy = "Children are laid out along the Orientation axis and navigated in slot order.",
+	NavigationRelatedProperties = "Orientation"
+), MinimalAPI)
 class UStackBox : public UPanelWidget
 {
 	GENERATED_BODY()
@@ -26,7 +31,10 @@ public:
 	UMG_API UStackBox();
 
 private:
-	/** The orientation of the stack box. */
+	/**
+	 * The orientation of the stack box. Determines the spatial order in which directional/analog navigation steps through children
+	 * (Left/Right along a horizontal stack, Up/Down along a vertical stack).
+	 */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Setter, Getter, Category = "Behavior", meta = (AllowPrivateAccess = "true"))
 	TEnumAsByte<EOrientation> Orientation;
 

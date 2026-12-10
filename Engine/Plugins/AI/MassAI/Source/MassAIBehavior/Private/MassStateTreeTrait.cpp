@@ -1,7 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "MassStateTreeTrait.h"
 #include "MassStateTreeFragments.h"
+#include "MassStateTreeSchema.h"
 #include "MassStateTreeSubsystem.h"
 #include "MassAIBehaviorTypes.h"
 #include "StateTree.h"
@@ -53,6 +55,17 @@ void UMassStateTreeTrait::BuildTemplate(FMassEntityTemplateBuildContext& BuildCo
 
 bool UMassStateTreeTrait::ValidateTemplate(const FMassEntityTemplateBuildContext& BuildContext, const UWorld& World, FAdditionalTraitRequirements& OutTraitRequirements) const
 {
+	// The asset picker only offers Mass trees, but the property can still be set to any tree (e.g. from script).
+	// Checked before the execution mode so that validating the config in the editor world reports it.
+	// A tree that is not compiled has no schema; that is reported as not ready to run, not here.
+	const UStateTreeSchema* Schema = StateTree ? StateTree->GetSchema() : nullptr;
+	if (Schema && !Schema->IsA<UMassStateTreeSchema>())
+	{
+		UE_VLOG_UELOG(&World, LogMassBehavior, Error, TEXT("StateTree %s: uses schema %s, a Mass StateTree trait requires %s."),
+			*GetNameSafe(StateTree), *Schema->GetClass()->GetName(), *UMassStateTreeSchema::StaticClass()->GetName());
+		return false;
+	}
+
 	constexpr EProcessorExecutionFlags ExecutionFlags(EProcessorExecutionFlags::Standalone | EProcessorExecutionFlags::Server);
 	const EProcessorExecutionFlags WorldExecutionFlags = UE::Mass::Utils::DetermineProcessorExecutionFlags(&World);
 	if (!EnumHasAnyFlags(WorldExecutionFlags, ExecutionFlags))

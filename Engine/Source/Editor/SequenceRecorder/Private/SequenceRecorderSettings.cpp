@@ -1,10 +1,11 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "SequenceRecorderSettings.h"
 #include "Components/StaticMeshComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Camera/CameraComponent.h"
-#include "Particles/ParticleSystemComponent.h"
+#include "FXCommon.h"
 #include "Components/LightComponent.h"
 #include "SequenceRecorder.h"
 #include "CineCameraComponent.h"
@@ -34,7 +35,10 @@ USequenceRecorderSettings::USequenceRecorderSettings(const FObjectInitializer& O
 
 	ClassesAndPropertiesToRecord.Add(FPropertiesToRecordForClass(USkeletalMeshComponent::StaticClass()));
 	ClassesAndPropertiesToRecord.Add(FPropertiesToRecordForClass(UStaticMeshComponent::StaticClass()));
-	ClassesAndPropertiesToRecord.Add(FPropertiesToRecordForClass(UParticleSystemComponent::StaticClass()));
+	if (UClass* CascadePSCClass = FCascadeTypeLookup::GetParticleSystemComponentClass())
+	{
+		ClassesAndPropertiesToRecord.Add(FPropertiesToRecordForClass(CascadePSCClass));
+	}
 	ClassesAndPropertiesToRecord.Add(FPropertiesToRecordForClass(ULightComponent::StaticClass()));
 	ClassesAndPropertiesToRecord.Add(FPropertiesToRecordForClass(UCameraComponent::StaticClass()));
 	ClassesAndPropertiesToRecord.Add(FPropertiesToRecordForClass(UCineCameraComponent::StaticClass()));

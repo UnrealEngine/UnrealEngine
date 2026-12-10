@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -904,4 +905,44 @@ private:
 
 	UPROPERTY(Replicated)
 	int32 IntNotPushBasedC;
+};
+
+// The descriptor builder validates a class at most once per process, so each full push model validation test uses its own class.
+UCLASS()
+class UTestReplicationStateDescriptor_TestClassForPartialPushModelValidation : public UObject
+{
+	GENERATED_BODY()
+
+private:
+	UPROPERTY(Replicated)
+	int32 IntPushBased;
+
+	UPROPERTY(Replicated)
+	int32 IntNotPushBased;
+};
+
+UCLASS()
+class UTestReplicationStateDescriptor_TestClassForLatePartialPushModelValidation : public UObject
+{
+	GENERATED_BODY()
+
+private:
+	UPROPERTY(Replicated)
+	int32 IntPushBased;
+
+	UPROPERTY(Replicated)
+	int32 IntNotPushBased;
+};
+
+UCLASS()
+class UTestReplicationStateDescriptor_TestClassForFullPushModelValidation : public UObject
+{
+	GENERATED_BODY()
+
+private:
+	UPROPERTY(Replicated)
+	int32 IntPushBasedA;
+
+	UPROPERTY(Replicated)
+	int32 IntPushBasedB;
 };

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "AnimNodes/AnimNode_LayeredBoneBlend.h"
 #include "AnimationRuntime.h"
@@ -66,7 +67,10 @@ void FAnimNode_LayeredBoneBlend::RebuildPerBoneBlendWeights(const USkeleton* InS
 
 bool FAnimNode_LayeredBoneBlend::ArePerBoneBlendWeightsValid(const USkeleton* InSkeleton) const
 {
-	return (InSkeleton != nullptr && InSkeleton->GetGuid() == SkeletonGuid && InSkeleton->GetVirtualBoneGuid() == VirtualBoneGuid);
+	return InSkeleton != nullptr
+		&& InSkeleton->GetGuid() == SkeletonGuid
+		&& InSkeleton->GetVirtualBoneGuid() == VirtualBoneGuid
+		&& PerBoneBlendWeights.Num() == InSkeleton->GetReferenceSkeleton().GetNum();
 }
 
 void FAnimNode_LayeredBoneBlend::UpdateCachedBoneData(const FBoneContainer& RequiredBones, const USkeleton* Skeleton)
@@ -266,6 +270,9 @@ void FAnimNode_LayeredBoneBlend::Evaluate_AnyThread(FPoseContext& Output)
 		TArray<UE::Anim::FStackAttributeContainer, TMemStackAllocator<>> TargetBlendAttributes;
 		TargetBlendAttributes.SetNum(NumPoses);
 
+		TArray<const UE::Anim::FStackAttributeContainer*, TInlineAllocator<4>> TargetBlendAttributePtrs;
+		TargetBlendAttributePtrs.SetNum(NumPoses);
+
 		for (int32 ChildIndex = 0; ChildIndex < NumPoses; ++ChildIndex)
 		{
 			if (FAnimWeight::IsRelevant(BlendWeights[ChildIndex]))
@@ -282,6 +289,8 @@ void FAnimNode_LayeredBoneBlend::Evaluate_AnyThread(FPoseContext& Output)
 				TargetBlendPoses[ChildIndex].ResetToRefPose(BasePoseContext.Pose.GetBoneContainer());
 				TargetBlendCurves[ChildIndex].InitFrom(Output.Curve);
 			}
+
+			TargetBlendAttributePtrs[ChildIndex] = &TargetBlendAttributes[ChildIndex];
 		}
 
 		// filter to make sure it only includes curves that are linked to the correct bone filter
@@ -319,7 +328,7 @@ void FAnimNode_LayeredBoneBlend::Evaluate_AnyThread(FPoseContext& Output)
 		}
 
 		FAnimationPoseData AnimationPoseData(Output);
-		FAnimationRuntime::BlendPosesPerBoneFilter(BasePoseContext.Pose, TargetBlendPoses, BasePoseContext.Curve, TargetBlendCurves, BasePoseContext.CustomAttributes, TargetBlendAttributes, AnimationPoseData, CurrentBoneBlendWeights, BlendFlags, CurveBlendOption);
+		FAnimationRuntime::BlendPosesPerBoneFilter(BasePoseContext.Pose, TargetBlendPoses, BasePoseContext.Curve, TargetBlendCurves, BasePoseContext.CustomAttributes, TargetBlendAttributePtrs, AnimationPoseData, CurrentBoneBlendWeights, BlendFlags, CurveBlendOption);
 	}
 }
 

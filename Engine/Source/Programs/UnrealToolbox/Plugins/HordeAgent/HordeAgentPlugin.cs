@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 using Avalonia.Controls;
 using EpicGames.Core;
@@ -41,7 +42,7 @@ namespace UnrealToolbox.Plugins.HordeAgent
 
 		public override string Name => "Horde Agent";
 
-		public override IconSource Icon => new SymbolIconSource() { Symbol = Symbol.People };
+		public override FAIconSource Icon => new FASymbolIconSource() { Symbol = FASymbol.People };
 
 		public bool IsEnabled { get; private set; }
 

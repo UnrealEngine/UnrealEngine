@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "MobileSSR.h"
 
@@ -8,6 +9,7 @@
 #include "PostProcess/SceneRenderTargets.h"
 #include "SystemTextures.h"
 #include "SceneViewState.h"
+#include "RenderUtils.h"
 
 int32 GMobileScreenSpaceReflectionsSupported = 0;
 static FAutoConsoleVariableRef CVarMobileScreenSpaceReflections(
@@ -28,6 +30,10 @@ static FAutoConsoleVariableRef CVarMobileMobileSSRIntensity(
 bool IsMobileSSREnabled(const FViewInfo& View)
 {
 	const EShaderPlatform Platform = View.GetShaderPlatform();
+	if (IsMobileHZBLeftOutOfWebReducedSet(Platform))
+	{
+		return false; // The reduced web shader set builds no HZB on this platform (r.Shaders.WebReducedGlobalShaders)
+	}
 	
 	bool bDeferredWithFullDepth = false;
 	if (IsMobileDeferredShadingEnabled(Platform))

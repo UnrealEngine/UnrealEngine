@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -34,7 +35,9 @@ public:
 	virtual void GetOnScreenDebugInfo(TArray<FText>& OutDebugText) const = 0;
 };
 
+class FPendingWidgetFocus;
 class IPersonaEditorModeManager;
+class SWidget;
 
 UCLASS(MinimalAPI)
 class UPersonaEditorModeManagerContext : public UObject, public IPersonaManagerContext
@@ -45,9 +48,22 @@ public:
 	UE_API IPersonaEditorModeManager* GetPersonaEditorModeManager() const;
 	UE_API virtual bool GetCameraTarget(FSphere& OutTarget) const override;
 	UE_API virtual void GetOnScreenDebugInfo(TArray<FText>& OutDebugText) const override;
-	UE_API virtual void SetFocusInViewport();
+
+	/** Let the hovered viewport take the keyboard focus on the next key press. Off until an editor mode asks for it. */
+	UE_API void EnablePendingFocusInViewport(bool bInEnable);
+
+	/** Make the hovered viewport the pending focus, taken on the next key press. Call from an editor mode's MouseEnter. */
+	UE_API void SetPendingFocusInViewport() const;
+
+	/** Drop the focus left pending by SetPendingFocusInViewport. Call from an editor mode's MouseLeave. */
+	UE_API void ResetPendingFocusInViewport() const;
+
 private:
+	/** Content widget of the hovered viewport, falling back to the focused one. */
+	TSharedPtr<SWidget> GetViewportFocusWidget() const;
+
 	IPersonaEditorModeManager* ModeManager = nullptr;
+	TSharedPtr<FPendingWidgetFocus> PendingViewportFocus;
 	static UPersonaEditorModeManagerContext* CreateFor(IPersonaEditorModeManager* InModeManager)
 	{
 		UPersonaEditorModeManagerContext* NewPersonaContext = NewObject<UPersonaEditorModeManagerContext>();

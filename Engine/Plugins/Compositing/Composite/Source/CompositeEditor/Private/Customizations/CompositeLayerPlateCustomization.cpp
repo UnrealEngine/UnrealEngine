@@ -1,14 +1,19 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "CompositeLayerPlateCustomization.h"
 
+#include "AssetRegistry/IAssetRegistry.h"
 #include "CompositeActor.h"
+#include "CompositeMaterialOverrideAssetUserData.h"
 #include "CompositeCoreSettings.h"
 #include "CompositeCustomizationHelpers.h"
 #include "CompositeDepthMeshActor.h"
+#include "CompositeEditorLibrary.h"
 #include "CompositeEditorStyle.h"
 #include "CompositeSkySphereActor.h"
 #include "CompositeMeshActor.h"
+#include "Components/PrimitiveComponent.h"
 #include "ContentBrowserModule.h"
 #include "DetailCategoryBuilder.h"
 #include "DetailLayoutBuilder.h"
@@ -23,7 +28,6 @@
 #include "ScopedTransaction.h"
 #include "SMediaProfileSourceTexturePicker.h"
 #include "UnrealEdGlobals.h"
-#include "Camera/CameraComponent.h"
 #include "Editor/UnrealEdEngine.h"
 #include "Engine/SkyLight.h"
 #include "EngineUtils.h"
@@ -32,9 +36,7 @@
 #include "Layers/CompositeLayerPlate.h"
 #include "Materials/MaterialInstance.h"
 #include "Styling/SlateIconFinder.h"
-#include "UI/CompositePlatePassListOwner.h"
 #include "UI/SCompositeActorPickerTable.h"
-#include "UI/SCompositePassTreePanel.h"
 #include "Widgets/Images/SImage.h"
 #include "Widgets/Input/SComboButton.h"
 #include "Widgets/Text/STextBlock.h"
@@ -143,31 +145,6 @@ void FCompositeLayerPlateCustomization::CustomizeLayerDetails(IDetailLayoutBuild
 			.OnApplyMaterialToActor(this, &FCompositeLayerPlateCustomization::ApplyMaterialToActor)
 		];
 		
-		IDetailGroup& PassesGroup = PlateCategory.AddGroup("Passes", LOCTEXT("PassesGroupName", "Passes"), false, true);
-
-		PassesGroup.AddWidgetRow()
-		.WholeRowContent()
-		[
-			SAssignNew(PassPanel, SCompositePassTreePanel, MakeShared<FCompositePlatePassListOwner>(Plate))
-			.OnLayoutSizeChanged(FSimpleDelegate::CreateSP(this, &FCompositeLayerCustomization::RequestLayoutRefresh))
-		];
-	}  
-	else
-	{
-		// Can't display plate pass panel if multiple plates are selected, so simply put a "Multiple Values" entry in the property list
-		PlateCategory.AddCustomRow(LOCTEXT("PassesGroupName", "Passes"))
-		.NameContent()
-		[
-			SNew(STextBlock)
-			.Text(LOCTEXT("PassesGroupName", "Passes"))
-			.Font(IDetailLayoutBuilder::GetDetailFont())
-		]
-		.ValueContent()
-		[
-			SNew(STextBlock)
-			.Text(LOCTEXT("MultipleValues", "Multiple Values"))
-			.Font(IDetailLayoutBuilder::GetDetailFont())
-		];
 	}
 }
 
@@ -223,11 +200,7 @@ void FCompositeLayerPlateCustomization::OnHiddenColumnsListChanged()
 		return;
 	}
 
-	if (UCompositeEditorPanelSettings* Settings = GetMutableDefault<UCompositeEditorPanelSettings>())
-	{
-		Settings->CompositeMeshTableHiddenColumns = PinnedCompositeMeshPicker->GetHiddenColumnsList();
-		Settings->SaveConfig();
-	}
+	UCompositeEditorLibrary::SetCompositeMeshHiddenColumns(PinnedCompositeMeshPicker->GetHiddenColumnsList());
 }
 
 TSharedRef<SWidget> FCompositeLayerPlateCustomization::GetCompositeMeshColumnWidget(const TSoftObjectPtr<AActor>& InActor, const FName& InColumnName)
@@ -393,11 +366,7 @@ void FCompositeLayerPlateCustomization::OnExtendCompositeMeshAddMenu(FMenuBuilde
 
 void FCompositeLayerPlateCustomization::SetAutoApplyMaterial(bool bInAutoApplyMaterial)
 {
-	if (UCompositeEditorPanelSettings* Settings = GetMutableDefault<UCompositeEditorPanelSettings>())
-	{
-		Settings->bAutoApplyCompositeMeshMaterial = bInAutoApplyMaterial;
-		Settings->SaveConfig();
-	}
+	UCompositeEditorLibrary::SetAutoApplyCompositeMeshMaterial(bInAutoApplyMaterial);
 }
 
 bool FCompositeLayerPlateCustomization::IsAutoApplyMaterialChecked(bool bInAutoApplyMaterial) const
@@ -427,9 +396,9 @@ FText FCompositeLayerPlateCustomization::GetMaterialSubMenuLabel() const
 			break;
 		
 		case ECompositeMeshAppliedMaterialType::CustomMaterial:
-			if (CustomMaterialAsset.IsValid())
+			if (!Settings->CustomCompositeMeshMaterial.IsNull())
 			{
-				MaterialName = FText::FromName(CustomMaterialAsset.AssetName);
+				MaterialName = FText::FromString(Settings->CustomCompositeMeshMaterial.ToSoftObjectPath().GetAssetName());
 			}
 			break;
 		}
@@ -499,7 +468,14 @@ void FCompositeLayerPlateCustomization::CreateMaterialSubMenu(FMenuBuilder& InMe
 		AssetPickerConfig.bAllowNullSelection = false;
 		AssetPickerConfig.OnAssetSelected = FOnAssetSelected::CreateSP(this, &FCompositeLayerPlateCustomization::OnCustomMaterialSelected);
 		AssetPickerConfig.InitialAssetViewType = EAssetViewType::List;
-		AssetPickerConfig.InitialAssetSelection = CustomMaterialAsset;
+		if (const UCompositeEditorPanelSettings* Settings = GetDefault<UCompositeEditorPanelSettings>())
+		{
+			if (IAssetRegistry* AssetRegistry = IAssetRegistry::Get())
+			{
+				AssetPickerConfig.InitialAssetSelection = AssetRegistry->GetAssetByObjectPath(
+					Settings->CustomCompositeMeshMaterial.ToSoftObjectPath());
+			}
+		}
 
 		FContentBrowserModule& ContentBrowserModule = FModuleManager::Get().LoadModuleChecked<FContentBrowserModule>(TEXT("ContentBrowser"));
 
@@ -519,11 +495,7 @@ void FCompositeLayerPlateCustomization::CreateMaterialSubMenu(FMenuBuilder& InMe
 
 void FCompositeLayerPlateCustomization::SetAutoAppliedMaterialType(ECompositeMeshAppliedMaterialType InMaterialType)
 {
-	if (UCompositeEditorPanelSettings* Settings = GetMutableDefault<UCompositeEditorPanelSettings>())
-	{
-		Settings->CompositeMeshMaterialType = InMaterialType;
-		Settings->SaveConfig();
-	}
+	UCompositeEditorLibrary::SetCompositeMeshMaterialType(InMaterialType);
 }
 
 bool FCompositeLayerPlateCustomization::IsAutoAppliedMaterialTypeChecked(ECompositeMeshAppliedMaterialType InMaterialType) const
@@ -538,9 +510,10 @@ bool FCompositeLayerPlateCustomization::IsAutoAppliedMaterialTypeChecked(ECompos
 
 FText FCompositeLayerPlateCustomization::GetCustomMaterialEntryLabel() const
 {
-	if (CustomMaterialAsset.IsValid() && CustomMaterialAsset.IsInstanceOf(UMaterialInterface::StaticClass()))
+	if (const UCompositeEditorPanelSettings* Settings = GetDefault<UCompositeEditorPanelSettings>();
+		Settings && !Settings->CustomCompositeMeshMaterial.IsNull())
 	{
-		return FText::FromName(CustomMaterialAsset.AssetName);
+		return FText::FromString(Settings->CustomCompositeMeshMaterial.ToSoftObjectPath().GetAssetName());
 	}
 	
 	return LOCTEXT("SelectCustomMaterial", "Select a Custom Material");
@@ -548,12 +521,21 @@ FText FCompositeLayerPlateCustomization::GetCustomMaterialEntryLabel() const
 
 bool FCompositeLayerPlateCustomization::CanApplyCustomMaterial() const
 {
-	return CustomMaterialAsset.IsValid() && CustomMaterialAsset.IsInstanceOf(UMaterialInterface::StaticClass());
+	const UCompositeEditorPanelSettings* Settings = GetDefault<UCompositeEditorPanelSettings>();
+	return Settings && !Settings->CustomCompositeMeshMaterial.IsNull();
 }
 
 void FCompositeLayerPlateCustomization::OnCustomMaterialSelected(const FAssetData& AssetData)
 {
-	CustomMaterialAsset = AssetData;
+	if (AssetData.IsValid())
+	{
+		if (UCompositeEditorPanelSettings* Settings = GetMutableDefault<UCompositeEditorPanelSettings>())
+		{
+			// Persist the picker selection without loading the asset.
+			Settings->CustomCompositeMeshMaterial = TSoftObjectPtr<UMaterialInterface>(AssetData.GetSoftObjectPath());
+			Settings->SaveConfig();
+		}
+	}
 	FSlateApplication::Get().DismissAllMenus();
 }
 
@@ -749,44 +731,23 @@ bool FCompositeLayerPlateCustomization::IsCompositeMeshPrimitiveChecked(TSoftObj
 
 void FCompositeLayerPlateCustomization::OnCompositeMeshActorsAdded(TArray<TSoftObjectPtr<AActor>>& InActors)
 {
-	if (const UCompositeEditorPanelSettings* Settings = GetDefault<UCompositeEditorPanelSettings>())
+	TSharedPtr<IDetailLayoutBuilder> DetailBuilder = CachedDetailBuilder.Pin();
+	if (!DetailBuilder.IsValid())
 	{
-		if (Settings->bAutoApplyCompositeMeshMaterial)
+		return;
+	}
+
+	const TArray<TWeakObjectPtr<UCompositeLayerPlate>> Plates = DetailBuilder->GetObjectsOfTypeBeingCustomized<UCompositeLayerPlate>();
+	if (Plates.Num() != 1 || !Plates[0].IsValid())
+	{
+		return;
+	}
+
+	for (const TSoftObjectPtr<AActor>& Actor : InActors)
+	{
+		if (Actor.IsValid())
 		{
-			UMaterialInterface* Material = nullptr;
-			switch (Settings->CompositeMeshMaterialType)
-			{
-			case ECompositeMeshAppliedMaterialType::LitMaskedMaterial:
-				Material = LoadObject<UMaterialInterface>(nullptr, TEXT("/Composite/Materials/M_CompositeMesh_Lit_Masked.M_CompositeMesh_Lit_Masked"));
-				break;
-			
-			case ECompositeMeshAppliedMaterialType::UnlitAlphaMaterial:
-				Material = LoadObject<UMaterialInterface>(nullptr, TEXT("/Composite/Materials/M_CompositeMesh_Unlit_AlphaComposite.M_CompositeMesh_Unlit_AlphaComposite"));
-				break;
-			
-			case ECompositeMeshAppliedMaterialType::CustomMaterial:
-				if (CustomMaterialAsset.IsValid() && CustomMaterialAsset.IsInstanceOf(UMaterialInterface::StaticClass()))
-				{
-					Material = Cast<UMaterialInterface>(CustomMaterialAsset.GetAsset());
-				}
-				break;
-			}
-
-			if (Material == nullptr)
-			{
-				return;
-			}
-
-			for (TSoftObjectPtr<AActor>& Actor : InActors)
-			{
-				// Skip depth mesh actors, as they have a special material
-				if (Actor->IsA<ACompositeDepthMeshActor>())
-				{
-					continue;
-				}
-				
-				ApplyMaterialToActor(Actor, Material);
-			}
+			UCompositeEditorLibrary::ApplyCompositeMeshMaterialWithEditorDefaults(Plates[0].Get(), Actor.Get());
 		}
 	}
 }
@@ -815,12 +776,7 @@ void FCompositeLayerPlateCustomization::ApplyMaterialToActor(TSoftObjectPtr<AAct
 	
 	for (UPrimitiveComponent* Primitive : CompositeMeshPrimitives)
 	{
-		Primitive->Modify();
-		const int32 MaterialCount = Primitive->GetNumMaterials();
-		for (int32 MaterialIndex = 0; MaterialIndex < MaterialCount; MaterialIndex++)
-		{
-			Primitive->SetMaterial(MaterialIndex, InMaterial);
-		}
+		UCompositeMaterialOverrideAssetUserData::ApplyMaterial(*Primitive, InMaterial);
 	}
 }
 
@@ -850,58 +806,9 @@ void FCompositeLayerPlateCustomization::CreateCompositeMeshActor()
 		return;
 	}
 
-	FTransform SpawnTransform = FTransform::Identity;
-	if (UCameraComponent* CameraComponent = CompositeActor->GetCameraComponent())
-	{
-		// Size of one wall of the composite mesh
-		constexpr float MeshSize = 1000.0f;
-		
-		const float FieldOfView = FMath::DegreesToRadians(CameraComponent->FieldOfView);
-
-		// The distance from the camera a wall of MeshSize needs to be to fill the camera's horizontal field of view
-		const float Distance = 0.5f * MeshSize / FMath::Tan(0.5f * FieldOfView);
-		
-		const FVector Forward = CameraComponent->GetForwardVector();
-		const FVector Right = CameraComponent->GetRightVector();
-		const FVector Up = CameraComponent->GetUpVector();
-		
-		const FVector CameraLoc = CameraComponent->GetComponentLocation();
-
-		// Mesh location is set it is horizontally centered with the camera
-		const FVector MeshLoc = CameraLoc - 0.333 * MeshSize * Up + (Distance - MeshSize) * Forward;
-		
-		SpawnTransform.SetLocation(MeshLoc);
-		
-		FRotator Rotation = CameraComponent->GetComponentRotation();
-		// Only preserve the yaw to keep the mesh horizontally level
-		Rotation.Pitch = 0.0f;
-		Rotation.Roll = 0.0f;
-		Rotation.Yaw -= 45.0f; // Additional rotation so that the mesh corner is aligned with the camera direction
-		SpawnTransform.SetRotation(Rotation.Quaternion());
-
-		// Increase default mesh scale
-		SpawnTransform.SetScale3D(2.0 * FVector::One());
-	}
-
-	FScopedTransaction AddCompositeMeshTransaction(LOCTEXT("AddCompositeMeshTransaction", "Add Composite Mesh"));
-	ACompositeMeshActor* AddedMeshActor = Cast<ACompositeMeshActor>(CompositeActor->GetWorld()->SpawnActor(ACompositeMeshActor::StaticClass(), &SpawnTransform));
+	ACompositeMeshActor* AddedMeshActor = UCompositeEditorLibrary::CreateAndAddCompositeMeshActor(Plate.Get());
 	if (AddedMeshActor)
 	{
-		Plate->Modify();
-
-		FProperty* CompositeMeshesProperty = FindFProperty<FProperty>(UCompositeLayerPlate::StaticClass(), GET_MEMBER_NAME_CHECKED(UCompositeLayerPlate, CompositeMeshes));
-		Plate->PreEditChange(CompositeMeshesProperty);
-
-		Plate->CompositeMeshes.Add(AddedMeshActor);
-		
-		TArray<TSoftObjectPtr<AActor>> AddedActors;
-		AddedActors.Add(AddedMeshActor);
-
-		OnCompositeMeshActorsAdded(AddedActors);
-
-		FPropertyChangedEvent ChangedEvent(CompositeMeshesProperty, EPropertyChangeType::ArrayAdd);
-		Plate->PostEditChangeProperty(ChangedEvent);
-
 		if (GEditor)
 		{
 			GEditor->SelectNone(true, true);
@@ -949,22 +856,7 @@ void FCompositeLayerPlateCustomization::CreateCompositeDepthMeshActor()
 		return;
 	}
 
-	FTransform SpawnTransform = FTransform::Identity;
-
-	FScopedTransaction AddCompositeDepthMeshTransaction(LOCTEXT("AddCompositeDepthMeshTransaction", "Add Composite Depth Mesh"));
-	ACompositeDepthMeshActor* AddedDepthMeshActor = Cast<ACompositeDepthMeshActor>(CompositeActor->GetWorld()->SpawnActor(ACompositeDepthMeshActor::StaticClass(), &SpawnTransform));
-	if (AddedDepthMeshActor)
-	{
-		Plate->Modify();
-
-		FProperty* CompositeMeshesProperty = FindFProperty<FProperty>(UCompositeLayerPlate::StaticClass(), GET_MEMBER_NAME_CHECKED(UCompositeLayerPlate, CompositeMeshes));
-		Plate->PreEditChange(CompositeMeshesProperty);
-
-		Plate->CompositeMeshes.Add(AddedDepthMeshActor);
-
-		FPropertyChangedEvent ChangedEvent(CompositeMeshesProperty, EPropertyChangeType::ArrayAdd);
-		Plate->PostEditChangeProperty(ChangedEvent);
-	}
+	UCompositeEditorLibrary::CreateAndAddCompositeDepthMeshActor(Plate.Get());
 }
 
 bool FCompositeLayerPlateCustomization::CanCreateCompositeMeshActor() const
@@ -1025,14 +917,6 @@ void FCompositeLayerPlateCustomization::PlaceCompositeSkySphereActor()
 		return;
 	}
 
-	// Resolve the currently assigned plate texture.
-	UObject* TextureObj = nullptr;
-	if (TexturePropertyHandle.IsValid())
-	{
-		TexturePropertyHandle->GetValue(TextureObj);
-	}
-	UTexture* CurrentTexture = Cast<UTexture>(TextureObj);
-
 	UWorld* World = CompositeActor->GetWorld();
 	if (!World)
 	{
@@ -1052,16 +936,9 @@ void FCompositeLayerPlateCustomization::PlaceCompositeSkySphereActor()
 		}
 	}
 
-	FScopedTransaction Transaction(LOCTEXT("PlaceSkySphereTransaction", "Place Composite Sky Sphere"));
-
-	// Use deferred spawn so the texture is set before OnConstruction runs UpdateMaterial.
-	ACompositeSkySphereActor* SkySphereActor = World->SpawnActorDeferred<ACompositeSkySphereActor>(
-		ACompositeSkySphereActor::StaticClass(), FTransform::Identity);
+	ACompositeSkySphereActor* SkySphereActor = UCompositeEditorLibrary::CreateSkySphereForPlate(Objects[0].Get());
 	if (SkySphereActor)
 	{
-		SkySphereActor->SetTexture(CurrentTexture);
-		SkySphereActor->FinishSpawning(FTransform::Identity);
-
 		if (GEditor)
 		{
 			GEditor->SelectNone(true, true);

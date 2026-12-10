@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -77,3 +78,16 @@ enum AnimationCompressionFormat : int
 	ACF_Identity,
 	ACF_MAX UMETA(Hidden),
 };
+
+// An enum to encapsulate the shape of the animation pose format
+enum class EAnimationPoseFormatType : uint8
+{
+	// Uses FCompactPose, FBlendedCurve, FStackAttributeContainer, and similar variants
+	AnimBP,
+
+	// Uses FPoseValueBundle
+	UAF,
+};
+
+// How many animation pose formats are supported, @see EAnimationPoseFormatType
+static constexpr uint32 NUM_ANIMATION_POSE_FORMAT_TYPES = 2;

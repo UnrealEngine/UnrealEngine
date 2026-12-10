@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Passes/CompositePassDilation.h"
 
@@ -77,7 +78,7 @@ FPassTexture FCompositePassDilationProxy::Add(FRDGBuilder& GraphBuilder, const F
 	const UE::CompositeCore::FResourceMetadata& Metadata = Inputs[0].Metadata;
 	const FScreenPassTexture& InputTexture = Inputs[0].Texture;
 
-	FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(InView.GetFeatureLevel());
+	FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(InView.GetShaderPlatform());
 
 	FScreenPassRenderTarget Output = Inputs.OverrideOutput;
 	if (Output.IsValid())

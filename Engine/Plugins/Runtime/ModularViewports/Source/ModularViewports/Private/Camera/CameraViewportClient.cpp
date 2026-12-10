@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Camera/CameraViewportClient.h"
 #include "ViewportFunctions.h"
@@ -62,39 +63,6 @@ namespace UE::CameraViewportClient
 			}
 			OutProjectionData.ProjectionMatrix = FReversedZPerspectiveMatrix(MatrixFov, MatrixFov, XAxisMultiplier, YAxisMultiplier, MinZ, MaxZ);
 		}
-
-		TUniquePtr<FSceneViewFamilyContext> BuildViewFamily(const FViewport& Viewport, FSceneViewStateReference& ViewState, const UWorld& World, const UCameraComponent& Camera)
-		{
-			TUniquePtr<FSceneViewFamilyContext> ViewFamily = MakeGameplayViewFamily(Viewport, World);
-
-			FSceneViewInitOptions ViewInitOptions;
-
-			const AWorldSettings* const WorldSettings = World.GetWorldSettings();
-			if (WorldSettings)
-			{
-				ViewInitOptions.WorldToMetersScale = WorldSettings->WorldToMeters;
-			}
-
-			CalculateProjectionData(Viewport, Camera, ViewInitOptions);
-
-			ViewInitOptions.ViewFamily = ViewFamily.Get();
-			ViewInitOptions.SceneViewStateInterface = ViewState.GetReference();
-
-			ViewInitOptions.BackgroundColor = FLinearColor::Black;
-			ViewInitOptions.FOV = Camera.FieldOfView;
-
-			const FTransform CameraTransform = Camera.GetComponentTransform();
-			FSceneView* View = new FSceneView(ViewInitOptions);
-			View->ViewLocation = CameraTransform.GetLocation();
-			View->ViewRotation = CameraTransform.Rotator();
-			ViewFamily->Views.Add(View);
-
-			View->StartFinalPostprocessSettings(View->ViewLocation);
-			View->OverridePostProcessSettings(Camera.PostProcessSettings, Camera.PostProcessBlendWeight);
-			View->EndFinalPostprocessSettings(ViewInitOptions);
-
-			return ViewFamily;
-		}
 	}
 }
 
@@ -143,9 +111,69 @@ namespace UE
 		CameraViewportClient::CalculateProjectionData(Viewport, *Camera, OutProjectionData);
 	}
 
+	bool FCameraViewportClient::CalcSceneViewInitOptions(FSceneViewInitOptions& OutInitOptions, const FViewport& Viewport) const
+	{
+		const UCameraComponent* const CameraComponent = Camera.Get();
+		if (!CameraComponent)
+		{
+			return false;
+		}
+
+		if (const UWorld* const World = GetWorld())
+		{
+			if (const AWorldSettings* const WorldSettings = World->GetWorldSettings())
+			{
+				OutInitOptions.WorldToMetersScale = WorldSettings->WorldToMeters;
+			}
+		}
+
+		CalculateProjectionData(Viewport, OutInitOptions);
+
+		if (!OutInitOptions.IsValidViewRectangle())
+		{
+			return false;
+		}
+
+		OutInitOptions.BackgroundColor = FLinearColor::Black;
+		OutInitOptions.FOV = CameraComponent->FieldOfView;
+
+		return true;
+	}
+
+	TUniquePtr<FSceneViewFamilyContext> FCameraViewportClient::BuildViewFamily(const FViewport& Viewport)
+	{
+		using namespace UE::Engine;
+
+		const UCameraComponent* const CameraComponent = Camera.Get();
+		UWorld* const World = GetWorld();
+		check(CameraComponent && World);
+
+		TUniquePtr<FSceneViewFamilyContext> ViewFamily = MakeGameplayViewFamily(Viewport, *World);
+
+		FSceneViewInitOptions ViewInitOptions;
+		ViewInitOptions.ViewFamily = ViewFamily.Get();
+		ViewInitOptions.SceneViewStateInterface = ViewState.GetReference();
+
+		if (!CalcSceneViewInitOptions(ViewInitOptions, Viewport))
+		{
+			return nullptr;
+		}
+
+		const FTransform CameraTransform = CameraComponent->GetComponentTransform();
+		FSceneView* const View = new FSceneView(ViewInitOptions);
+		View->ViewLocation = CameraTransform.GetLocation();
+		View->ViewRotation = CameraTransform.Rotator();
+		ViewFamily->Views.Add(View);
+
+		View->StartFinalPostprocessSettings(View->ViewLocation);
+		View->OverridePostProcessSettings(CameraComponent->PostProcessSettings, CameraComponent->PostProcessBlendWeight);
+		View->EndFinalPostprocessSettings(ViewInitOptions);
+
+		return ViewFamily;
+	}
+
 	void FCameraViewportClient::Draw(FViewport* Viewport, FCanvas* Canvas)
 	{
-		using namespace CameraViewportClient;
 		using namespace UE::Engine;
 
 		check(Viewport);
@@ -164,7 +192,11 @@ namespace UE
 			ViewStateWorld = World;
 		}
 
-		TUniquePtr<FSceneViewFamilyContext> ViewFamily = BuildViewFamily(*Viewport, ViewState, *World, *Camera);
+		TUniquePtr<FSceneViewFamilyContext> ViewFamily = BuildViewFamily(*Viewport);
+		if (!ViewFamily)
+		{
+			return;
+		}
 		AddStreamingViewInfo(*World, *ViewFamily->Views[0]);
 		TryRenderViewFamily(*ViewFamily, *Canvas);
 	}

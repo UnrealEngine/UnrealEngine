@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -16,6 +17,42 @@ class UMLDeformerMorphModelVizSettings;
 
 namespace UE::MLDeformer
 {
+	/** A game thread snapshot of the tracked preview instance's own morph set. */
+	struct FMorphActivityStats
+	{
+		int32 ActiveCount = 0;
+		int32 TotalCount = 0;
+		int32 EffectiveLOD = INDEX_NONE;
+		float ActivityThreshold = 0.0f;
+		double Percentage = 100.0;
+		FString ComponentPath;
+		FString AnimationPath;
+		float AnimationTime = 0.0f;
+		bool bIsPlaying = false;
+		FString ErrorCode;
+		FString Error;
+	};
+
+	/** A LOD0 render vertex with its stored imported delta and current debug interpretation. */
+	struct FMorphTargetDeltaSample
+	{
+		int32 ImportedVertexIndex = INDEX_NONE;
+		FVector3f PositionDelta = FVector3f::ZeroVector;
+		FVector3f DebugPositionDelta = FVector3f::ZeroVector;
+		float InputMaskWeight = 0.0f;
+		bool bDebugIncluded = false;
+	};
+
+	/** Bounded readback of stored LOD0 deltas, before compression or skinning. */
+	struct FMorphTargetDeltaPage
+	{
+		TArray<FMorphTargetDeltaSample> Vertices;
+		int32 NumRenderVertices = 0;
+		int32 NumImportedVertices = 0;
+		int32 NumStoredTargets = 0;
+		float DeltaZeroThreshold = 0.0f;
+	};
+
 	/**
 	 * The editor model related to the runtime UMLDeformerMorphModel class, or models inherited from that.
 	 */
@@ -65,13 +102,32 @@ namespace UE::MLDeformer
 		 */
 		UE_API virtual bool IsInputMaskingSupported() const;
 
-		/**
-		 * Fill the mask buffer for a given item with a specific value.
-		 * An item can be a bone, curve, bone group or curve group.
-		 * The number of values written is always Model->GetNumBaseMeshVerts().
-		 * @param MaskBuffer The mask buffer to write to. The mask buffer view has Model->GetBaseNumVerts() elements.
-		 * @param Value The value to write for all vertices.
-		 */
+		/** Reads one current authoring mask in imported LOD0 vertex order. InputType is bone, curve, bone_group or curve_group. */
+		UE_API virtual bool GetCurrentInputMaskWeights(FName InputType, FName InputName, TArray<float>& OutWeights, FString& OutError);
+
+		/** Reads the current global mask in render LOD0 vertex order, including inversion, with the corresponding imported vertex indices. */
+		UE_API bool GetCurrentGlobalMaskWeights(TArray<float>& OutWeights, TArray<int32>& OutVertexMap, FString& OutError) const;
+
+		/** Reads the current preview without advancing playback. Missing resources return an explicit error in OutStats.
+		 * bIncludeSamplingContext includes component and animation paths, playback time and playback state. */
+		UE_API bool GetMorphActivityStats(FMorphActivityStats& OutStats, bool bIncludeSamplingContext = true) const;
+
+		/** Validates a stored target and its debug mask before exposing read only imported vertex views. */
+		UE_API bool GetMorphTargetDeltaData(
+			int32 MorphTargetIndex,
+			TConstArrayView<FVector3f>& OutDeltas,
+			TConstArrayView<float>& OutMask,
+			FString& OutError) const;
+
+		/** Reads at most 4096 render vertices. Unmapped entries retain INDEX_NONE and zero values. */
+		UE_API bool GetMorphTargetDeltaPage(
+			int32 MorphTargetIndex,
+			int32 StartVertex,
+			int32 MaxVertices,
+			FMorphTargetDeltaPage& OutPage,
+			FString& OutError) const;
+
+		/** Fills ItemMaskBuffer with Value. The buffer must contain Model->GetNumBaseMeshVerts() entries. */
 		UE_API void FillMaskValues(TArrayView<float> ItemMaskBuffer, float Value) const;
 
 		/**
@@ -82,26 +138,12 @@ namespace UE::MLDeformer
 		 */
 		UE_API void ApplyBoneToMask(int32 SkeletonBoneIndex, TArrayView<float> MaskBuffer);
 
-		/**
-		 * Recursively add bone masks for this bone and its parents.
-		 * The number of parents is controlled by the MaxHierarchyDepth.
-		 * @param RefSkel The reference skeleton.
-		 * @param SkeletonBoneIndex The bone index of our current bone to add to the mask.
-		 * @param MaxHierarchyDepth The maximum hierarchy depth. If this is 1, it means that we visit only up to the parent of the specified bone. If it is 2, we also visit the parent of the parent, etc.
-		 * @param OutBoneAdded The list of bones that we already added to the mask. Bones that are in this list will not be added to the mask again.
-		 * @param CurHierarchyDepth The current recursive hierarchy depth. This is used to track how deep we are when moving up the hierarchy. A value of 1 means we are currently adding the parent of the initial bone.
-		 */
+		/** Appends the bone and up to MaxHierarchyDepth ancestors to OutBonesAdded, without duplicate indices.
+		 * CurHierarchyDepth tracks the distance from the starting bone. */
 		UE_API void RecursiveAddBoneToMaskUpwards(const FReferenceSkeleton& RefSkel, int32 SkeletonBoneIndex, int32 MaxHierarchyDepth, TArray<int32>& OutBonesAdded, int32 CurHierarchyDepth = 0);
 
-		/**
-		 * Recursively add bone masks for this bone and its children.
-		 * The number of child steps down the hierarchy is controlled by the MaxHierarchyDepth.
-		 * @param RefSkel The reference skeleton.
-		 * @param SkeletonBoneIndex The bone index of our current bone to add to the mask.
-		 * @param MaxHierarchyDepth The maximum hierarchy depth. If this is 1, it means that we visit only down to the children of the specified bone. If it is 2, we also visit the children of the children, etc.
-		 * @param OutBoneAdded The list of bones that we already added to the mask. Bones that are in this list will not be added to the mask again.
-		 * @param CurHierarchyDepth The current recursive hierarchy depth. This is used to track how deep we are when moving down the hierarchy. A value of 1 means we are currently adding a child node of the initial bone.
-		 */
+		/** Appends the bone and descendants within MaxHierarchyDepth to OutBonesAdded, without duplicate indices.
+		 * CurHierarchyDepth tracks the distance from the starting bone. */
 		UE_API void RecursiveAddBoneToMaskDownwards(const FReferenceSkeleton& RefSkel, int32 SkeletonBoneIndex, int32 MaxHierarchyDepth, TArray<int32>& OutBonesAdded, int32 CurHierarchyDepth = 0);
 
 		/**
@@ -127,16 +169,14 @@ namespace UE::MLDeformer
 		UE_API UMLDeformerMorphModel* GetMorphModel() const;
 		UE_API UMLDeformerMorphModelVizSettings* GetMorphModelVizSettings() const;
 
+		/** Rebuild the engine morph targets from the stored morph target deltas using the current compression settings. */
+		UE_API void RebuildEngineMorphTargets();
+
 	protected:
 		UE_API void TransferMorphTargets(TArray<UMorphTarget*> MorphTargetsLODZero);
 
-		/**
-		 * Initialize a set of engine morph targets and compress them to GPU friendly buffers.
-		 * These morph targets are initialized from a set of deltas. Each morph target needs to have Model->GetNumBaseVerts() number of deltas.
-		 * All deltas are concatenated in one big array. So all deltas of all vertices for the second morph target are appended to the deltas for
-		 * the first morph target, etc. In other words, the layout is: [morph0_deltas][morph1_deltas][morph2_deltas][...].
-		 * @param Deltas The deltas for all morph targets concatenated. So the number of items in this array is a multiple of Model->GetNumBaseVerts().
-		 */
+		/** Creates and compresses morph targets from concatenated deltas.
+		 * Each target contains Model->GetNumBaseMeshVerts() vectors in imported LOD0 vertex order. */
 		UE_API virtual void InitEngineMorphTargets(const TArray<FVector3f>& Deltas);
 
 		/**
@@ -152,21 +192,8 @@ namespace UE::MLDeformer
 		 */
 		UE_API void UpdateMorphErrorValues(TArrayView<UMorphTarget*> MorphTargets);
 
-		/**
-		 * Calculate the delta normals for a given morph target.
-		 * @param LOD The LOD level.
-		 * @param SkelMesh The skeletal mesh to get the mesh data from.
-		 * @param MorphTargetIndex The morph target to calculate the normals for.
-		 * @param Deltas The per vertex deltas. The number of elements in this array is NumMorphTargets * NumImportedVertices.
-		 * @param BaseVertexPositions The positions of the base/neutral mesh, basically the unskinned vertices.
-		 * @param BaseNormals The normals of the neutral base mesh.
-		 * @param ImportedVertexToRenderVertexMapping The array of size 'NumImportedVerts' (NumBaseMeshVerts) that maps to a render vertex.
-		 * @param ColorBuffer The color buffer to use when calculating the global mask.
-		 * @param MaskChannel The global mask channel, for example which color channel to use from the color buffer.
-		 * @param bInvertGlobalMask Set to true when you want the global mask to be inverted.
-		 * @param GlobalMaskWeights The array of weights, one for each render vertex.
-		 * @param OutDeltaNormals The array that we will write the generated normals to. This will automatically be resized by this method.
-		 */
+		/** Calculates imported vertex delta normals for one target from base positions and normals.
+		 * Uses input and supplied global mask weights and resizes OutDeltaNormals. */
 		UE_API virtual void CalcMorphTargetNormals(
 			int32 LOD,
 			const USkeletalMesh* SkelMesh,
@@ -181,35 +208,14 @@ namespace UE::MLDeformer
 			const TArray<float>& GlobalMaskWeights,
 			TArray<FVector3f>& OutDeltaNormals);
 
-		/**
-		 * Debug draw specific morph targets using lines and points.
-		 * This can show the user what deltas are included in which morph target.
-		 * @param PDI A pointer to the draw interface.
-		 * @param MorphDeltas A buffer of deltas for ALL morph targets. The size of the buffer must be a multiple of Model->GetBaseNumVerts().
-		 *        So the layout of this buffer is [Morph0_Deltas][Morph1_Deltas][Morph2_Deltas] etc.
-		 * @param DeltaThreshold Deltas with a length  larger or equal to the given threshold value will be colored differently than the ones smaller than this threshold.
-		 * @param MorphTargetIndex The morph target number to visualize.
-		 * @param DrawOffset An offset to perform the debug draw at.
-		 */
-		UE_API void DebugDrawMorphTarget(FPrimitiveDrawInterface* PDI, const TArray<FVector3f>& MorphDeltas, float DeltaThreshold, int32 MorphTargetIndex, const FVector& DrawOffset);
+		/** Draws stored target deltas with the same imported vertex mask and threshold interpretation used by numerical readback. */
+		UE_API void DebugDrawMorphTarget(FPrimitiveDrawInterface* PDI, int32 MorphTargetIndex, const FVector& DrawOffset);
 
 		/** Zero all deltas with a length equal to, or smaller than the threshold value. */
 		UE_API void ZeroDeltasByLengthThreshold(TArray<FVector3f>& Deltas, float Threshold);
 
-		/**
-		 * Generate engine morph targets from a set of deltas.
-		 * @param OutMorphTargets The output array with generated morph targets. This array will be reset, and then filled with generated morph targets.
-		 * @param Deltas The per vertex deltas for all morph targets, as one big buffer. Each morph target has 'GetNumBaseMeshVerts()' number of deltas.
-		 * @param NamePrefix The morph target name prefix. If set to "MorphTarget_" the names will be "MorphTarget_000", "MorphTarget_001", "MorphTarget_002", etc.
-		 * @param LOD The LOD index to generate the morphs for.
-		 * @param DeltaThreshold Only include deltas with a length larger than this threshold in the morph targets.
-		 * @param bIncludeNormals Include normals inside the morph targets? This can be an alternative to recalculating normals at the end, although setting this to true and not 
-		 *        recomputing normals can lead to lower quality results, in trade for faster performance.
-		 * @param MaskChannel The weight mask mode, which specifies what channel to get the weight data from. Such channel allows the user to define what areas the deformer should for example not be active in.
-		 * @param bInvertMaskChannel Specifies whether the weight mask should be inverted or not.
-		 * @param MaskBuffer An optional mask buffer that contains 'Model->GetNumBaseMeshVerts() * (MorphModel->GetNumMorphTargets() - 1)' number of floats. Deltas will be multiplied by this value. 
-		 *        When the mask buffer is an empty array, it will be ignored.
-		 */
+		/** Generates engine morph targets from concatenated imported vertex deltas and input and global masks.
+		 * Resets OutMorphTargets and includes scaled position deltas with length at least DeltaThreshold. */
 		UE_API void CreateMorphTargets(
 			TArray<UMorphTarget*>& OutMorphTargets,
 			const TArray<FVector3f>& Deltas,
@@ -239,18 +245,8 @@ namespace UE::MLDeformer
 		 */
 		UE_API void CalcVertexNormals(TArrayView<const FVector3f> VertexPositions, TArrayView<const uint32> IndexArray, TArrayView<const int32> VertexMap, TArray<FVector3f>& OutNormals) const;
 
-		/**
-		 * Process and filter a vertex delta position and normal and apply scaling to it.
-		 * The scaling of these deltas is based on a given morph mask weight, a global mask weight, and a delta zero threshold, which filters out small deltas entirely.
-		 * @param OutScaledDelta The scaled version of the delta position.
-		 * @param OutScaledDeltaNormal The scaled version of the delta normal.
-		 * @param RawDelta The unscaled raw delta position.
-		 * @param RawDeltaNormal The unscaled raw delta normal.
-		 * @param DeltaThreshold Any scaled vertex delta position vector with a length smaller or equal to this value, will cause this method to return false. This basically can be used to filter out small deltas.
-		 * @param MorphMaskWeight The weight value of the morph target mask for this vertex. This can be values larger than 1 as well, but always larger or equal to 0.
-		 * @param GlobalMaskWeight The global weight value for this vertex. This global mask / weight is used to disable the deformer in specific regions on the mesh, for example where the head or neck connects with the body.
-		 * @return Returns true if this vertex should be included in the morph target, or false if it has been filtered out based on the provided delta threshold.
-		 */
+		/** Scales position by both masks and normal by the global mask.
+		 * Returns true when the scaled position length is at least DeltaThreshold. */
 		UE_API bool ProcessVertexDelta(FVector3f& OutScaledDelta, FVector3f& OutScaledDeltaNormal, const FVector3f RawDelta, const FVector3f RawDeltaNormal, float DeltaThreshold, float MorphMaskWeight, float GlobalMaskWeight) const;
 
 		/**
@@ -269,10 +265,7 @@ namespace UE::MLDeformer
 		void SetNeedsRebuildMaskBuffer() { bNeedsRebuildMaskInfo = true; }
 
 	protected:
-		/**
-		 * The entire set of morph target deltas, 3 per vertex, for each morph target, as one flattened buffer.
-		 * So the size of this buffer is: (NumVertsPerMorphTarget * NumMorphTargets).
-		 */
+		/** Backup of concatenated morph targets, with one FVector3f delta per vertex. */
 		TArray<FVector3f> MorphTargetDeltasBackup;
 
 		/** The backup of the minimum and maximum weights for each morph target. */

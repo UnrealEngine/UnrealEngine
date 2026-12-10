@@ -1,7 +1,11 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "DisplayClusterRootActorDetailsCustomization.h"
 
+#include "DisplayClusterConfiguratorBlueprintEditor.h"
+#include "DisplayClusterConfiguratorUtils.h"
+#include "Views/Details/Media/SMediaBloomConfigurationDialog.h"
 #include "Widgets/SDisplayClusterConfiguratorComponentPicker.h"
 
 #include "Render/DisplayDevice/Components/DisplayClusterDisplayDeviceBaseComponent.h"
@@ -17,7 +21,10 @@
 #include "PropertyHandle.h"
 
 #include "ColorGradingEditorUtil.h"
+#include "Editor.h"
 #include "EditorSupportDelegates.h"
+#include "Misc/MessageDialog.h"
+#include "Widgets/Input/SButton.h"
 #include "Widgets/Input/SSearchableComboBox.h"
 #include "Widgets/Text/STextBlock.h"
 #include "Algo/Transform.h"
@@ -37,6 +44,7 @@ namespace DisplayClusterRootActorDetailsCustomizationUtils
 			DisplayClusterConfigurationStrings::categories::ColorGradingCategory,
 			DisplayClusterConfigurationStrings::categories::OCIOCategory,
 			DisplayClusterConfigurationStrings::categories::ExposureCategory,
+			DisplayClusterConfigurationStrings::categories::BloomCategory,
 			DisplayClusterConfigurationStrings::categories::ChromaKeyCategory,
 			DisplayClusterConfigurationStrings::categories::LightcardCategory,
 			DisplayClusterConfigurationStrings::categories::OverrideCategory,
@@ -87,6 +95,27 @@ void FDisplayClusterRootActorDetailsCustomization::CustomizeDetails(IDetailLayou
 			.RowTag("OpenColorGrading")
 			[
 				ColorGradingEditorUtil::MakeColorGradingLaunchButton()
+			];
+	}
+
+	// The bloom map's media are set in the configuration, like the other media.
+	if (IsRunningForBlueprintEditor())
+	{
+		IDetailCategoryBuilder& BloomCategory = InLayoutBuilder.EditCategory(DisplayClusterConfigurationStrings::categories::BloomCategory);
+		BloomCategory.AddCustomRow(LOCTEXT("ConfigureBloomMediaFilter", "Configure Bloom Media"))
+			.RowTag("ConfigureBloomMedia")
+			.NameContent()
+			[
+				SNew(STextBlock)
+				.Font(IDetailLayoutBuilder::GetDetailFont())
+				.Text(LOCTEXT("BloomMediaLabel", "Bloom Media"))
+			]
+			.ValueContent()
+			[
+				SNew(SButton)
+				.Text(LOCTEXT("ConfigureBloomMediaButton", "Configure..."))
+				.ToolTipText(LOCTEXT("ConfigureBloomMediaToolTip", "Pick the media and the map and render nodes, and fill in Map Node Media Outputs and Render Node Media Inputs."))
+				.OnClicked(this, &FDisplayClusterRootActorDetailsCustomization::OnConfigureBloomMediaClicked)
 			];
 	}
 
@@ -349,6 +378,35 @@ void FDisplayClusterRootActorDetailsCustomization::OnForcePropertyWindowRebuild(
 			}
 		}
 	}
+}
+
+FReply FDisplayClusterRootActorDetailsCustomization::OnConfigureBloomMediaClicked()
+{
+	FDisplayClusterConfiguratorBlueprintEditor* BlueprintEditor = GetBlueprintEditor();
+	UDisplayClusterConfigurationData* ConfigData = BlueprintEditor ? BlueprintEditor->GetConfig() : nullptr;
+	if (!ConfigData || !ConfigData->Cluster || ConfigData->Cluster->Nodes.IsEmpty())
+	{
+		FMessageDialog::Open(EAppMsgType::Ok, LOCTEXT("NoClusterNodes", "There are no cluster nodes. Add the map and render nodes first."));
+		return FReply::Handled();
+	}
+
+	const TSharedRef<SMediaBloomConfigurationDialog> Dialog = SNew(SMediaBloomConfigurationDialog, ConfigData);
+	if (GEditor)
+	{
+		GEditor->EditorAddModalWindow(Dialog);
+	}
+
+	if (Dialog->WasConfigurationCompleted())
+	{
+		FDisplayClusterConfiguratorUtils::MarkDisplayClusterBlueprintAsModified(ConfigData, false);
+
+		if (IDetailLayoutBuilder* LayoutBuilder = GetLayoutBuilder())
+		{
+			LayoutBuilder->ForceRefreshDetails();
+		}
+	}
+
+	return FReply::Handled();
 }
 
 #undef LOCTEXT_NAMESPACE

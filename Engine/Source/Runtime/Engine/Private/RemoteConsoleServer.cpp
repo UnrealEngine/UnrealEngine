@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 // See RemoteConsoleServer.h for protocol documentation.
 
@@ -24,6 +25,22 @@ static constexpr uint32 GTrieWalkTimeoutMs = 5000;
 static constexpr uint32 GReadLineTimeoutMs = 5000;
 static constexpr float GPollIntervalSeconds = 0.01f;
 static constexpr double GConnectionTimeoutSeconds = 300.0;
+
+#if PLATFORM_DESKTOP
+static constexpr bool GRemoteConsoleEnabledByDefault = false;
+#else
+static constexpr bool GRemoteConsoleEnabledByDefault = true;
+#endif
+
+static TAutoConsoleVariable<bool> CVarRemoteConsoleEnable(
+	TEXT("RemoteConsole.Enable"),
+	GRemoteConsoleEnabledByDefault,
+	TEXT("Enable the bidirectional remote console server. "));
+
+bool FRemoteConsoleServer::IsEnabled()
+{
+	return CVarRemoteConsoleEnable.GetValueOnAnyThread();
+}
 
 static int32 SafeEnd(int32 Offset, int32 Limit)
 {

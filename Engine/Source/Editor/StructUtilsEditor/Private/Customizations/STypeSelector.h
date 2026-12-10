@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -16,8 +17,7 @@
  * 
  * Ex. 'SDoubleComboButton' (SComboButton) which inherits from 'SDoubleMenuAnchor' (SMenuAnchor) or similar with two
  * menu anchors. */
-UE_EXPERIMENTAL(5.6, "This widget is an experimental prototype for StructUtils use only.")
-class STypeSelector final : public SPinTypeSelector
+class UE_EXPERIMENTAL(5.6, "This widget is an experimental prototype for StructUtils use only.") STypeSelector final : public SPinTypeSelector
 {
 public:
 	// Replicated arguments of SPinTypeSelector

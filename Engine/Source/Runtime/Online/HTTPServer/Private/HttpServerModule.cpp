@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "HttpServerModule.h"
+#include "CoreGlobals.h"
 #include "HttpListener.h"
 #include "Modules/ModuleManager.h"
 #include "Stats/Stats.h"
@@ -8,10 +10,10 @@
 class FHttpServerModuleImpl
 {
 public:
-	/** The association of port bindings and respective HTTP listeners */
-	TMap<uint32, TUniquePtr<FHttpListener>> Listeners;
+	/** The association of port bindings and respective HTTP listeners. Shared rather than unique so a tick can hold a listener alive while a handler replaces it. */
+	TMap<uint32, TSharedPtr<FHttpListener>> Listeners;
 
-	/** Whether listeners can be started */
+	/** Whether GetHttpRouter automatically starts listeners */
 	bool bHttpListenersEnabled = false;
 };
 
@@ -115,6 +117,12 @@ FHttpServerModule& FHttpServerModule::Get()
 	return *Singleton;
 }
 
+void FHttpServerModule::SetListenerBindAddress(uint32 Port, const FString& BindAddress)
+{
+	check(IsInGameThread());
+	FHttpServerConfig::SetRuntimeBindAddress(Port, BindAddress); // UE 5.9
+}
+
 TSharedPtr<IHttpRouter> FHttpServerModule::GetHttpRouter(uint32 Port, bool bFailOnBindFailure /* = false */)
 {
 	check(Singleton == this);
@@ -122,44 +130,51 @@ TSharedPtr<IHttpRouter> FHttpServerModule::GetHttpRouter(uint32 Port, bool bFail
 	bool bFailedToListen = false;
 
 	// We may already have a listener for this port
-	TUniquePtr<FHttpListener>* ExistingListener = Impl->Listeners.Find(Port);
+	TSharedPtr<FHttpListener>* ExistingListener = Impl->Listeners.Find(Port);
 	if (ExistingListener)
 	{
 		if (Impl->bHttpListenersEnabled)
 		{
-			// if listeners are enabled, the existing listener for this port
-			// should always be listening (IsListening() will only be true
-			// if it fully initialized/successfully bound and actually started listening)
 			if (ExistingListener->Get()->IsListening())
 			{
-				UE_LOGF(LogHttpServerModule, Verbose, "[%ls] found an existing, active listener for port %d", ANSI_TO_TCHAR(__FUNCTION__), Port);
+				UE_LOGF(LogHttpServerModule, Verbose, "[%s] found an existing, active listener for port %d", __FUNCTION__, Port);
 				return ExistingListener->Get()->GetRouter();
 			}
 			else
 			{
+				// Invalid ports must be removed so global startup does not retry them.
+				const bool bPreserveRouter = bFailOnBindFailure && Port <= MAX_uint16;
+				const TSharedPtr<FHttpListener> Listener = *ExistingListener;
+				if (bPreserveRouter && Listener->StartListening())
+				{
+					return Listener->GetRouter();
+				}
+				if (bPreserveRouter)
+				{
+					UE_LOGF(LogHttpServerModule, Error, "[%s] failed to restart the existing listener for port %u", __FUNCTION__, Port);
+					return nullptr;
+				}
 				// get rid of it and create a new one for now
-				UE_LOGF(LogHttpServerModule, Error, "[%ls] the existing listener for port %d is not listening/bound and listeners are still enabled",
-					ANSI_TO_TCHAR(__FUNCTION__), Port);
 				Impl->Listeners.Remove(Port);
 			}
 		}
 		else
 		{
-			UE_LOGF(LogHttpServerModule, Verbose, "[%ls] found an existing listener for port %d but listeners are currently disabled", ANSI_TO_TCHAR(__FUNCTION__), Port);
+			UE_LOGF(LogHttpServerModule, Verbose, "[%s] found an existing listener for port %d but listeners are currently disabled", __FUNCTION__, Port);
 			return ExistingListener->Get()->GetRouter();
 		}
 	}
 
 	// Otherwise create a new one
-	UE_LOGF(LogHttpServerModule, VeryVerbose, "[%ls] creating a new listener for port %d", ANSI_TO_TCHAR(__FUNCTION__), Port);
-	TUniquePtr<FHttpListener> NewListener = MakeUnique<FHttpListener>(Port);
+	UE_LOGF(LogHttpServerModule, VeryVerbose, "[%s] creating a new listener for port %d", __FUNCTION__, Port);
+	TSharedPtr<FHttpListener> NewListener = MakeShared<FHttpListener>(Port);
 
 	// Try to start this listener now
 	if (Impl->bHttpListenersEnabled)
 	{
 		if (!NewListener->StartListening())
 		{
-			UE_LOGF(LogHttpServerModule, Warning, "[%ls] failed to start listening on port %d! (bFailOnBindFailure? %ls)", ANSI_TO_TCHAR(__FUNCTION__), Port, *LexToString(bFailOnBindFailure));
+			UE_LOGF(LogHttpServerModule, Warning, "[%s] failed to start listening on port %d! (bFailOnBindFailure? %ls)", __FUNCTION__, Port, *LexToString(bFailOnBindFailure));
 			bFailedToListen = true;
 		}
 	}
@@ -179,17 +194,76 @@ TSharedPtr<IHttpRouter> FHttpServerModule::GetHttpRouter(uint32 Port, bool bFail
 	}
 }
 
+TSharedPtr<IHttpRouter> FHttpServerModule::StartListener(uint32 Port)
+{
+	check(IsInGameThread());
+	check(Singleton == this);
+	if (Port == 0 || Port > MAX_uint16)
+	{
+		UE_LOGF(LogHttpServerModule, Error, "Invalid HTTP listener port %u", Port);
+		return nullptr;
+	}
+	TSharedPtr<FHttpListener>& RegisteredListener = Impl->Listeners.FindOrAdd(Port);
+	if (!RegisteredListener)
+	{
+		RegisteredListener = MakeShared<FHttpListener>(Port);
+	}
+	const TSharedPtr<FHttpListener> Listener = RegisteredListener;
+	if (!Listener->IsListening() && !Listener->StartListening())
+	{
+		return nullptr;
+	}
+	return Listener->GetRouter();
+}
+
+void FHttpServerModule::StopListener(uint32 Port)
+{
+	check(IsInGameThread());
+	check(Singleton == this);
+	if (const TSharedPtr<FHttpListener>* Listener = Impl->Listeners.Find(Port))
+	{
+		(*Listener)->StopListening(false);
+	}
+}
+
+bool FHttpServerModule::IsListening(uint32 Port, const TSharedPtr<IHttpRouter>& Router) const
+{
+	check(IsInGameThread());
+	check(Singleton == this);
+	const TSharedPtr<FHttpListener>* Listener = Impl->Listeners.Find(Port);
+	return Router.IsValid() && Listener && (*Listener)->IsListening() && (*Listener)->GetRouter() == Router;
+}
+
 bool FHttpServerModule::Tick(float DeltaTime)
 {
 	QUICK_SCOPE_CYCLE_COUNTER(STAT_FHttpServerModule_Tick);
 	check(Singleton == this);
 
-	if (Impl->bHttpListenersEnabled)
+	// Snapshotted because a handler runs inside this walk and can bind a fresh port, which rehashes the map, or replace an existing binding, which would free the listener being ticked.
+	TArray<TSharedPtr<FHttpListener>, TInlineAllocator<8>> ListenersToTick;
+	ListenersToTick.Reserve(Impl->Listeners.Num());
+	for (const TPair<uint32, TSharedPtr<FHttpListener>>& Listener : Impl->Listeners)
 	{
-		for (const auto& Listener : Impl->Listeners)
-		{
-			Listener.Value->Tick(DeltaTime);
-		}
+		ListenersToTick.Add(Listener.Value);
+	}
+
+	for (const TSharedPtr<FHttpListener>& Listener : ListenersToTick)
+	{
+		Listener->Tick(DeltaTime);
 	}
 	return true;
+}
+
+void FHttpServerModule::TickListener(uint32 Port, float DeltaTime)
+{
+	QUICK_SCOPE_CYCLE_COUNTER(STAT_FHttpServerModule_TickListener);
+	check(IsInGameThread());
+	check(Singleton == this);
+
+	// Hold a ref - a handler can rebind this port, which would free the listener mid-tick.
+	if (const TSharedPtr<FHttpListener>* Listener = Impl->Listeners.Find(Port))
+	{
+		const TSharedPtr<FHttpListener> ListenerToTick = *Listener;
+		ListenerToTick->Tick(DeltaTime);
+	}
 }

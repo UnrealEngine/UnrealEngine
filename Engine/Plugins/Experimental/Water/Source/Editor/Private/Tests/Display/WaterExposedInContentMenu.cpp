@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Misc/AutomationTest.h"
 #include "IPlacementModeModule.h"
@@ -32,7 +33,7 @@ bool FWaterExposedInContentMenuTest::RunTest(const FString& Parameters)
 
 	TArray<TSharedPtr<FPlaceableItem>> OutItems;
 	// We need to manually load All Classes to search for a Water Body Actor
-	PlacementModeModule.Get().RegenerateItemsForCategory(PlacementModeCategoryHandle);
+	PlacementModeModule.Get().RegenerateItemsForCategory(PlacementModeCategoryHandle, /*bSynchronous=*/true);
 
 	PlacementModeModule.GetItemsForCategory(PlacementModeCategoryHandle, OutItems);
 	bool WaterBodyFound = OutItems.ContainsByPredicate([&WaterBodyName](const TSharedPtr<FPlaceableItem>& Item) {

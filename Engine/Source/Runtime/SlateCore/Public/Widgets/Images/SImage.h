@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -64,12 +65,17 @@ public:
 	SLATECORE_API void Construct( const FArguments& InArgs );
 
 public:
+	/** @return the current color and opacity tint */
+	SLATECORE_API const FSlateColor& GetColorAndOpacity() const;
 
 	/** Set the ColorAndOpacity attribute */
 	SLATECORE_API void SetColorAndOpacity(TAttribute<FSlateColor> InColorAndOpacity);
 
 	/** See the ColorAndOpacity attribute */
 	SLATECORE_API void SetColorAndOpacity( FLinearColor InColorAndOpacity );
+	
+	/** @return the current image brush (could be null) */
+	SLATECORE_API const FSlateBrush* GetImage() const;
 
 	/** Set the Image attribute */
 	SLATECORE_API void SetImage(TAttribute<const FSlateBrush*> InImage);

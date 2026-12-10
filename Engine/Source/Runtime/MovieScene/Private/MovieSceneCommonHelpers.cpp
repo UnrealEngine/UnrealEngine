@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 #include "MovieSceneCommonHelpers.h"
 #include "Channels/MovieSceneChannelEditorData.h"
 #include "Channels/MovieSceneChannel.h"
@@ -1214,12 +1215,12 @@ bool MovieSceneHelpers::ResetSectionOrder(UMovieSceneTrack* Track, const TArray<
 			int32 NumSections = OldSections.Num();
 			for (int32 Index = NumSections - 1; Index >= 0; --Index)
 			{
-				Track->RemoveSectionAt(UMovieSceneTrack::FSectionIndexParameter(Index));
+				Track->RemoveSectionAt(Index);
 			}
 			//add back new copy in order
 			for (UMovieSceneSection* Section : NewSections)
 			{
-				Track->AddSection(UMovieSceneTrack::FSectionParameter(*Section));
+				Track->AddSection(*Section);
 			}
 			return true;
 		}
@@ -1229,7 +1230,7 @@ bool MovieSceneHelpers::ResetSectionOrder(UMovieSceneTrack* Track, const TArray<
 
 void MovieSceneHelpers::GetPrioritySortedCustomBindingTypes(TArray<const TSubclassOf<UMovieSceneCustomBinding>>& OutCustomBindingTypes)
 {
-	OutCustomBindingTypes.Empty();
+	TArray<TSubclassOf<UMovieSceneCustomBinding>> CustomBindingTypes;
 	for (TObjectIterator<UClass> It; It; ++It)
 	{
 		if (It->IsChildOf(UMovieSceneCustomBinding::StaticClass()) && !It->HasAnyClassFlags(CLASS_Abstract))
@@ -1245,11 +1246,17 @@ void MovieSceneHelpers::GetPrioritySortedCustomBindingTypes(TArray<const TSubcla
 			{
 				continue;
 			}
-			OutCustomBindingTypes.Add(*It);
+			CustomBindingTypes.Add(*It);
 		}
 	}// Sort by spawner priority to allow disambiguation for similar object types
-	OutCustomBindingTypes.Sort([](const TSubclassOf<UMovieSceneCustomBinding>& A, const TSubclassOf<UMovieSceneCustomBinding>& B) {
+	CustomBindingTypes.Sort([](const TSubclassOf<UMovieSceneCustomBinding>& A, const TSubclassOf<UMovieSceneCustomBinding>& B) {
 		return A && B && A->GetDefaultObject<UMovieSceneCustomBinding>()->GetCustomBindingPriority() > B->GetDefaultObject<UMovieSceneCustomBinding>()->GetCustomBindingPriority(); });
+
+	OutCustomBindingTypes.Empty();
+	for (const TSubclassOf<UMovieSceneCustomBinding>& Binding : CustomBindingTypes)
+	{
+		OutCustomBindingTypes.Emplace(Binding);
+	}
 }
 
 

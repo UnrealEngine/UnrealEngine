@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -63,14 +64,14 @@ namespace UE::Editor::DataStorage::Queries
 	using QueryContext_ProcessorApi = TQueryContextImpl<false, FProcessorContextEnvironment,
 		FCurrentTableInfoContextCapability,
 		FTableInfoContextCapability,
-		FSingleRowInfoContextCapability,
-		FRowBatchInfoContextCapability,
+		FCurrentRowInfoContextCapability,
+		FCurrentBatchInfoContextCapability,
 		FDynamicColumnInfoContextCapability>;
 	
 	using QueryContext_ConstProcessorApi = TQueryContextImpl<true, FConstProcessorContextEnvironment,
 		FCurrentTableInfoContextCapability,
 		FTableInfoContextCapability,
-		FSingleRowInfoContextCapability,
-		FRowBatchInfoContextCapability,
+		FCurrentRowInfoContextCapability,
+		FCurrentBatchInfoContextCapability,
 		FDynamicColumnInfoContextCapability>;
 } // namespace UE::Editor::DataStorage::Queries

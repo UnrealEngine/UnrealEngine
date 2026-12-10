@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "PostProcess/PostProcessing.h"
 #include "CoreMinimal.h"
@@ -34,6 +35,7 @@
 	#include "LightFunctionAtlas.h"
 #endif
 #include "LocalFogVolumeRendering.h"
+#include "AmbientLightingVolumeRendering.h"
 #include "Logging/LogMacros.h"
 #include "Lumen/LumenSceneData.h"
 #include "Lumen/LumenVisualize.h"
@@ -45,6 +47,7 @@
 #include "Math/Color.h"
 #include "MegaLights/MegaLights.h"
 #include "MegaLights/MegaLightsVisualize.h"
+#include "LumenPT/LumenPTVisualize.h"
 #include "Misc/LargeWorldCoordinates.h"
 #include "MobileDistortionPass.h"
 #include "MobileSeparateTranslucencyPass.h"
@@ -77,6 +80,7 @@
 #include "PostProcess/PostProcessHistogram.h"
 #include "PostProcess/PostProcessHMD.h"
 #include "PostProcess/PostProcessInputs.h"
+#include "PostProcess/MobilePostProcessInputs.h"
 #include "PostProcess/PostProcessLensFlares.h"
 #include "PostProcess/PostProcessLocalExposure.h"
 #include "PostProcess/PostProcessLODColorationLegend.h"
@@ -96,6 +100,7 @@
 #include "PostProcess/PostProcessVisualizeLevelInstance.h"
 #include "PostProcess/PostProcessVisualizeLocalExposure.h"
 #include "PostProcess/PostProcessVisualizeNanite.h"
+#include "PostProcess/PostProcessVisualizeShadowCasters.h"
 #include "PostProcess/PostProcessVisualizeVirtualTexture.h"
 #include "PostProcess/PostProcessWeightedSampleSum.h"
 #include "PostProcess/SubpixelMorphologicalAA.h"
@@ -153,8 +158,10 @@ bool IsMobileEyeAdaptationEnabled(const FViewInfo& View);
 
 bool IsValidBloomSetupVariation(bool bUseBloom, bool bUseSun, bool bUseDof, bool bUseEyeAdaptation);
 
-extern FScreenPassTexture AddVisualizeLightGridPass(FRDGBuilder& GraphBuilder, const FViewInfo& View, FScreenPassTexture ScreenPassSceneColor, FScreenPassTexture SceneDepthTexture);
+extern FScreenPassTexture AddVisualizeLightGridPass(FRDGBuilder& GraphBuilder, const FViewInfo& View, FScreenPassTexture SceneColor, FScreenPassTexture SceneDepthTexture, FScreenPassRenderTarget OverrideOutput);
 extern bool ShouldVisualizeLightGrid(EShaderPlatform ShaderPlatform);
+
+extern FScreenPassTexture AddToonProfileAtlasVisualizationPasses(FRDGBuilder& GraphBuilder, const FViewInfo& View, FScreenPassTexture& ScreenPassSceneColor, FScreenPassRenderTarget& OverrideOutput);
 
 namespace
 {
@@ -422,6 +429,7 @@ void AddPostProcessingPasses(
 	FVirtualShadowMapArray* VirtualShadowMapArray, 
 	const FLumenSceneFrameTemporaries& LumenFrameTemporaries,
 	const TSharedPtr<FMegaLightsFrameTemporaries>& MegaLightsFrameTemporaries,
+	const TSharedPtr<FLumenPTFrameTemporaries>& LumenPTFrameTemporaries,
 	const FSceneWithoutWaterTextures& SceneWithoutWaterTextures,
 	FScreenPassTexture TSRFlickeringInput,
 	FRDGTextureRef& InstancedEditorDepthTexture)
@@ -515,6 +523,7 @@ void AddPostProcessingPasses(
 		VisualizeLumenScene,
 		VisualizeMegaLights,
 		VisualizeMegaLightsComplexity,
+		VisualizeLumenPT,
 		VisualizeDepthOfField,
 		VisualizeStationaryLightOverlap,
 		VisualizeLightCulling,
@@ -524,7 +533,9 @@ void AddPostProcessingPasses(
 		VisualizeSkyAtmosphere,
 		VisualizeSkyLightIlluminanceMeter,
 		VisualizeLightFunctionAtlas,
+		VisualizeToonProfileAtlas,
 		VisualizeLocalFogVolumes,
+		VisualizeAmbientLightingVolumes,
 		VisualizeLevelInstance,
 		VisualizeVirtualShadowMaps_PreEditorPrimitives,
 		VisualizeGBuffer,
@@ -539,6 +550,7 @@ void AddPostProcessingPasses(
 		VisualizeSubsurface,
 		VisualizeLumenSceneOverview,
 		VisualizeMegaLightsOverview,
+		VisualizeLumenPTOverview,
 		VisualizeHDR,
 		VisualizeLocalExposure,
 		VisualizeMotionVectors,
@@ -580,6 +592,7 @@ void AddPostProcessingPasses(
 		TEXT("VisualizeLumenScene"),
 		TEXT("VisualizeMegaLights"),
 		TEXT("VisualizeMegaLightsComplexity"),
+		TEXT("VisualizeLumenPT"),
 		TEXT("VisualizeDepthOfField"),
 		TEXT("VisualizeStationaryLightOverlap"),
 		TEXT("VisualizeLightCulling"),
@@ -589,7 +602,9 @@ void AddPostProcessingPasses(
 		TEXT("VisualizeSkyAtmosphere"),
 		TEXT("VisualizeSkyLightIlluminanceMeter"),
 		TEXT("VisualizeLightFunctionAtlas"),
+		TEXT("VisualizeToonProfileAtlas"),
 		TEXT("VisualizeLocalFogVolumes"),
+		TEXT("VisualizeAmbientLightingVolumes"),
 		TEXT("VisualizeLevelInstance"),
 		TEXT("VisualizeVirtualShadowMaps_PreEditorPrimitives"),
 		TEXT("VisualizeGBuffer"),
@@ -604,6 +619,7 @@ void AddPostProcessingPasses(
 		TEXT("VisualizeSubsurface"),
 		TEXT("VisualizeLumenSceneOverview"),
 		TEXT("VisualizeMegaLightsOverview"),
+		TEXT("VisualizeLumenPTOverview"),
 		TEXT("VisualizeHDR"),
 		TEXT("VisualizeLocalExposure"),
 		TEXT("VisualizeMotionVectors"),
@@ -631,6 +647,7 @@ void AddPostProcessingPasses(
 	PassSequence.SetEnabled(EPass::VisualizeLumenScene, LumenVisualizeMode >= 0 && LumenVisualizeMode != VISUALIZE_MODE_OVERVIEW && LumenVisualizeMode != VISUALIZE_MODE_PERFORMANCE_OVERVIEW && bPostProcessingEnabled && !EngineShowFlags.PathTracing);
 	PassSequence.SetEnabled(EPass::VisualizeMegaLights, MegaLights::ShouldAddVisualizePostProcessingPass(View, ViewIndex, MegaLightsFrameTemporaries, /*bOverview*/ false));
 	PassSequence.SetEnabled(EPass::VisualizeMegaLightsComplexity, MegaLights::ShouldAddVisualizeLightComplexityPostProcessingPass(View, ViewIndex, MegaLightsFrameTemporaries));
+	PassSequence.SetEnabled(EPass::VisualizeLumenPT, LumenPT::ShouldAddVisualizePostProcessingPass(View, ViewIndex, LumenPTFrameTemporaries, /*bOverview*/ false) && bPostProcessingEnabled);
 	PassSequence.SetEnabled(EPass::VisualizeSubstrate, Substrate::ShouldRenderSubstrateDebugPasses(View));
 	PassSequence.SetEnabled(EPass::VisualizeLightGrid, View.Family && ShouldVisualizeLightGrid(View.Family->GetShaderPlatform()));
 
@@ -638,7 +655,9 @@ void AddPostProcessingPasses(
 	PassSequence.SetEnabled(EPass::VisualizeSkyAtmosphere, GIsEditor && Scene && View.Family && View.Family->EngineShowFlags.VisualizeSkyAtmosphere && ShouldRenderSkyAtmosphereDebugPasses(Scene, View.Family->EngineShowFlags));
 	PassSequence.SetEnabled(EPass::VisualizeSkyLightIlluminanceMeter, GIsEditor && Scene && Scene->SkyLight && View.Family && View.Family->EngineShowFlags.VisualizeSkyLightIlluminance);
 	PassSequence.SetEnabled(EPass::VisualizeLightFunctionAtlas, GIsEditor && Scene && Scene->LightFunctionAtlasSceneData.GetLightFunctionAtlasEnabled() && View.Family && View.Family->EngineShowFlags.VisualizeLightFunctionAtlas);
+	PassSequence.SetEnabled(EPass::VisualizeToonProfileAtlas, GIsEditor && Scene && View.Family && View.Family->EngineShowFlags.VisualizeToonProfileAtlas && Substrate::IsSubstrateEnabled());
 	PassSequence.SetEnabled(EPass::VisualizeLocalFogVolumes, GIsEditor && Scene && View.Family && ShouldRenderLocalFogVolume(Scene, *View.Family) && View.Family->EngineShowFlags.VisualizeLocalFogVolumes);
+	PassSequence.SetEnabled(EPass::VisualizeAmbientLightingVolumes, GIsEditor && Scene && View.Family && ShouldRenderAmbientLightingVolume(Scene, *View.Family) && View.Family->EngineShowFlags.VisualizeAmbientLightingVolumes);
 	PassSequence.SetEnabled(EPass::VisualizeLevelInstance, GIsEditor && EngineShowFlags.EditingLevelInstance && EngineShowFlags.VisualizeLevelInstanceEditing && !bVisualizeHDR);
 	PassSequence.SetEnabled(EPass::ChannelMask, View.Family->ChannelMaskParams.ColorChannelMask != EColorChannelMask::All || View.Family->ChannelMaskParams.bDrawAlphaBlendedCheckerboard);
 	PassSequence.SetEnabled(EPass::SelectionOutline, GIsEditor && EngineShowFlags.Selection && EngineShowFlags.SelectionOutline && !EngineShowFlags.Wireframe && !bVisualizeHDR);
@@ -647,7 +666,9 @@ void AddPostProcessingPasses(
 	PassSequence.SetEnabled(EPass::VisualizeSkyAtmosphere, false);
 	PassSequence.SetEnabled(EPass::VisualizeSkyLightIlluminanceMeter, false);
 	PassSequence.SetEnabled(EPass::VisualizeLightFunctionAtlas, false);
+	PassSequence.SetEnabled(EPass::VisualizeToonProfileAtlas, false);
 	PassSequence.SetEnabled(EPass::VisualizeLocalFogVolumes, false);
+	PassSequence.SetEnabled(EPass::VisualizeAmbientLightingVolumes, false);
 	PassSequence.SetEnabled(EPass::VisualizeLevelInstance, false);
 	PassSequence.SetEnabled(EPass::ChannelMask, false);
 	PassSequence.SetEnabled(EPass::SelectionOutline, false);
@@ -666,10 +687,12 @@ void AddPostProcessingPasses(
 	PassSequence.SetEnabled(EPass::VisualizeVirtualTexture, EngineShowFlags.VisualizeVirtualTexture && bViewDebugMaterialsEnabled);
 	PassSequence.SetEnabled(EPass::VisualizeShadingModels, EngineShowFlags.VisualizeShadingModels);
 	PassSequence.SetEnabled(EPass::VisualizeGBufferHints, EngineShowFlags.GBufferHints);
-	PassSequence.SetEnabled(EPass::VisualizeSubsurface, EngineShowFlags.VisualizeSSS);
+	// The reduced web shader set has no subsurface pass shaders on the desktop tier (r.Shaders.WebReducedGlobalShaders)
+	PassSequence.SetEnabled(EPass::VisualizeSubsurface, EngineShowFlags.VisualizeSSS && !IsWebReducedGlobalShaderPlatform(View.GetShaderPlatform()));
 	PassSequence.SetEnabled(EPass::VisualizeGBuffer, bVisualizeGBuffer);
 	PassSequence.SetEnabled(EPass::VisualizeLumenSceneOverview, (LumenVisualizeMode == VISUALIZE_MODE_OVERVIEW || LumenVisualizeMode == VISUALIZE_MODE_PERFORMANCE_OVERVIEW) && bPostProcessingEnabled && !EngineShowFlags.PathTracing);
 	PassSequence.SetEnabled(EPass::VisualizeMegaLightsOverview, MegaLights::ShouldAddVisualizePostProcessingPass(View, ViewIndex, MegaLightsFrameTemporaries, /*bOverview*/ true));
+	PassSequence.SetEnabled(EPass::VisualizeLumenPTOverview, LumenPT::ShouldAddVisualizePostProcessingPass(View, ViewIndex, LumenPTFrameTemporaries, /*bOverview*/ true));
 	PassSequence.SetEnabled(EPass::VisualizeHDR, bVisualizeHDR);
 	PassSequence.SetEnabled(EPass::VisualizeMotionVectors, EngineShowFlags.VisualizeMotionVectors || EngineShowFlags.VisualizeReprojection);
 	PassSequence.SetEnabled(EPass::VisualizeTemporalUpscaler, EngineShowFlags.VisualizeTemporalUpscaler);
@@ -1684,7 +1707,7 @@ void AddPostProcessingPasses(
 			PassInputs.SceneDepth = SceneDepth;
 			PassInputs.SceneTextures.SceneTextures = Inputs.SceneTextures;
 
-			SceneColor = AddVisualizeLumenScenePass(GraphBuilder, View, DiffuseIndirectMethod, ReflectionsMethod, PassInputs, LumenFrameTemporaries);
+			SceneColor = AddVisualizeLumenScenePass(GraphBuilder, View, ViewIndex, DiffuseIndirectMethod, ReflectionsMethod, PassInputs, LumenFrameTemporaries);
 		}
 
 		if (PassSequence.IsEnabled(EPass::VisualizeMegaLights))
@@ -1692,6 +1715,13 @@ void AddPostProcessingPasses(
 			FScreenPassRenderTarget OverrideOutput;
 			PassSequence.AcceptOverrideIfLastPass(EPass::VisualizeMegaLights, OverrideOutput);
 			SceneColor = MegaLights::AddVisualizePass(GraphBuilder, View, ViewIndex, SceneColor, SceneDepth, OverrideOutput, MegaLightsFrameTemporaries);
+		}
+
+		if (PassSequence.IsEnabled(EPass::VisualizeLumenPT))
+		{
+			FScreenPassRenderTarget OverrideOutput;
+			PassSequence.AcceptOverrideIfLastPass(EPass::VisualizeLumenPT, OverrideOutput);
+			SceneColor = LumenPT::AddVisualizePass(GraphBuilder, View, ViewIndex, SceneColor, SceneDepth, OverrideOutput, LumenPTFrameTemporaries);
 		}
 
 		if (PassSequence.IsEnabled(EPass::VisualizeDepthOfField))
@@ -1841,7 +1871,7 @@ void AddPostProcessingPasses(
 	{
 		FScreenPassRenderTarget OverrideOutput;
 		PassSequence.AcceptOverrideIfLastPass(EPass::VisualizeLightGrid, OverrideOutput);
-		SceneColor = AddVisualizeLightGridPass(GraphBuilder, View, OverrideOutput.IsValid() ? OverrideOutput : SceneColor, SceneDepth);
+		SceneColor = AddVisualizeLightGridPass(GraphBuilder, View, SceneColor, SceneDepth, OverrideOutput);
 	}
 
 	if (PassSequence.IsEnabled(EPass::VisualizeMegaLightsComplexity))
@@ -1856,14 +1886,34 @@ void AddPostProcessingPasses(
 	{
 		FScreenPassRenderTarget OverrideOutput;
 		PassSequence.AcceptOverrideIfLastPass(EPass::VisualizeSkyAtmosphere, OverrideOutput);
-		SceneColor = AddSkyAtmosphereDebugPasses(GraphBuilder, Scene, *View.Family, View, SceneColor);
+
+		FScreenPassTexture DebugColorOutput = AddSkyAtmosphereDebugPasses(GraphBuilder, Scene, *View.Family, View, SceneColor);
+		if (OverrideOutput.IsValid())
+		{
+			AddDrawTexturePass(GraphBuilder, View, DebugColorOutput, OverrideOutput);
+			SceneColor = OverrideOutput;
+		}
+		else
+		{
+			SceneColor = DebugColorOutput;
+		}
 	}
 
 	if (PassSequence.IsEnabled(EPass::VisualizeSkyLightIlluminanceMeter))
 	{
 		FScreenPassRenderTarget OverrideOutput;
 		PassSequence.AcceptOverrideIfLastPass(EPass::VisualizeSkyLightIlluminanceMeter, OverrideOutput);
-		SceneColor = ProcessAndRenderIlluminanceMeter(GraphBuilder, View, SceneColor);
+
+		FScreenPassTexture DebugColorOutput = ProcessAndRenderIlluminanceMeter(GraphBuilder, View, SceneColor);
+		if (OverrideOutput.IsValid())
+		{
+			AddDrawTexturePass(GraphBuilder, View, DebugColorOutput, OverrideOutput);
+			SceneColor = OverrideOutput;
+		}
+		else
+		{
+			SceneColor = DebugColorOutput;
+		}
 	}
 
 	if (PassSequence.IsEnabled(EPass::VisualizeLightFunctionAtlas))
@@ -1876,11 +1926,25 @@ void AddPostProcessingPasses(
 		}
 	}
 
+	if (PassSequence.IsEnabled(EPass::VisualizeToonProfileAtlas))
+	{
+		FScreenPassRenderTarget OverrideOutput;
+		PassSequence.AcceptOverrideIfLastPass(EPass::VisualizeToonProfileAtlas, OverrideOutput);
+		SceneColor = AddToonProfileAtlasVisualizationPasses(GraphBuilder, View, SceneColor, OverrideOutput);
+	}
+
 	if (PassSequence.IsEnabled(EPass::VisualizeLocalFogVolumes))
 	{
 		FScreenPassRenderTarget OverrideOutput;
 		PassSequence.AcceptOverrideIfLastPass(EPass::VisualizeLocalFogVolumes, OverrideOutput);
 		SceneColor = RenderLocalFogVolumeVisualizationPostProcess(GraphBuilder, View, SceneColor, SceneDepth, OverrideOutput);
+	}
+
+	if (PassSequence.IsEnabled(EPass::VisualizeAmbientLightingVolumes))
+	{
+		FScreenPassRenderTarget OverrideOutput;
+		PassSequence.AcceptOverrideIfLastPass(EPass::VisualizeAmbientLightingVolumes, OverrideOutput);
+		SceneColor = RenderAmbientLightingVolumeVisualizationPostProcess(GraphBuilder, View, SceneColor, SceneDepth, OverrideOutput);
 	}
 
 	if (PassSequence.IsEnabled(EPass::VisualizeLevelInstance))
@@ -2042,7 +2106,7 @@ void AddPostProcessingPasses(
 		PassInputs.SceneDepth = SceneDepth;
 		PassInputs.SceneTextures.SceneTextures = Inputs.SceneTextures;
 
-		SceneColor = AddVisualizeLumenScenePass(GraphBuilder, View, DiffuseIndirectMethod, ReflectionsMethod, PassInputs, LumenFrameTemporaries);
+		SceneColor = AddVisualizeLumenScenePass(GraphBuilder, View, ViewIndex, DiffuseIndirectMethod, ReflectionsMethod, PassInputs, LumenFrameTemporaries);
 	}
 
 	if (PassSequence.IsEnabled(EPass::VisualizeMegaLightsOverview))
@@ -2050,6 +2114,13 @@ void AddPostProcessingPasses(
 		FScreenPassRenderTarget OverrideOutput;
 		PassSequence.AcceptOverrideIfLastPass(EPass::VisualizeMegaLightsOverview, OverrideOutput);
 		SceneColor = MegaLights::AddVisualizePass(GraphBuilder, View, ViewIndex, SceneColor, SceneDepth, OverrideOutput, MegaLightsFrameTemporaries);
+	}
+
+	if (PassSequence.IsEnabled(EPass::VisualizeLumenPTOverview))
+	{
+		FScreenPassRenderTarget OverrideOutput;
+		PassSequence.AcceptOverrideIfLastPass(EPass::VisualizeLumenPTOverview, OverrideOutput);
+		SceneColor = LumenPT::AddVisualizePass(GraphBuilder, View, ViewIndex, SceneColor, SceneDepth, OverrideOutput, LumenPTFrameTemporaries);
 	}
 
 	if (PassSequence.IsEnabled(EPass::VisualizeHDR))
@@ -2262,6 +2333,11 @@ void AddPostProcessingPasses(
 		PassInputs.SceneColor = SceneColor;
 		SceneColor = AlphaInvert::AddAlphaInvertPass(GraphBuilder, View, PassInputs);
 	}
+
+	if (!Inputs.CSMDepthBufferTiles.IsEmpty())
+	{
+		AddVisualizeCSMDepthBuffersPass(GraphBuilder, View,	FScreenPassTexture(Inputs.ViewFamilyTexture, View.UnscaledViewRect), Inputs.CSMDepthBufferTiles);
+	}
 }
 
 void AddDebugViewPostProcessingPasses(
@@ -2453,7 +2529,39 @@ void AddDebugViewPostProcessingPasses(
 			break;
 		}
 		case DVSM_ShadowCasters:
+		{
+			FRDGTextureRef DebugAuxTexture = View.GetSceneTextures().DebugAux;
+			if (DebugAuxTexture && HasBeenProduced(DebugAuxTexture))
+			{
+				FVisualizeShadowCastersInputs PassInputs;
+				PassInputs.OverrideOutput = OverrideOutput;
+				PassInputs.SceneColor = SceneColor;
+				PassInputs.DebugAuxTexture = DebugAuxTexture;
+				PassInputs.NaniteVisBuffer64 = NaniteRasterResults ? NaniteRasterResults->VisBuffer64 : nullptr;
+				PassInputs.NaniteVisibleClustersSWHW = NaniteRasterResults ? NaniteRasterResults->VisibleClustersSWHW : nullptr;
+				PassInputs.NanitePageConstants = NaniteRasterResults ? NaniteRasterResults->PageConstants : FIntVector4(ForceInitToZero);
+				PassInputs.VirtualShadowMap = VirtualShadowMapArray ? VirtualShadowMapArray->GetUniformBuffer(ViewIndex) : nullptr;
+				SceneColor = AddVisualizeShadowCastersPass(GraphBuilder, View, PassInputs);
+			}
 			break;
+		}
+		case DVSM_FarShadowCasters:
+		{
+			FRDGTextureRef DebugAuxTexture = View.GetSceneTextures().DebugAux;
+			if (DebugAuxTexture && HasBeenProduced(DebugAuxTexture))
+			{
+				FVisualizeShadowCastersInputs PassInputs;
+				PassInputs.OverrideOutput = OverrideOutput;
+				PassInputs.SceneColor = SceneColor;
+				PassInputs.DebugAuxTexture = DebugAuxTexture;
+				PassInputs.NaniteVisBuffer64 = NaniteRasterResults ? NaniteRasterResults->VisBuffer64 : nullptr;
+				PassInputs.NaniteVisibleClustersSWHW = NaniteRasterResults ? NaniteRasterResults->VisibleClustersSWHW : nullptr;
+				PassInputs.NanitePageConstants = NaniteRasterResults ? NaniteRasterResults->PageConstants : FIntVector4(ForceInitToZero);
+				PassInputs.bFarShadowCasters = true;
+				SceneColor = AddVisualizeShadowCastersPass(GraphBuilder, View, PassInputs);
+			}
+			break;
+		}
 		case DVSM_StreamingDeficit:
 		{
 			FLODColorationLegendInputs PassInputs{};
@@ -2831,7 +2939,9 @@ void AddMobilePostProcessingPasses(FRDGBuilder& GraphBuilder, FScene* Scene, con
 	// add the passes we want to add to the graph (commenting a line means the pass is not inserted into the graph) ---------
 
 	// HQ gaussian 
-	bool bUseDof = GetMobileDepthOfFieldScale(View) > 0.0f && View.Family->EngineShowFlags.DepthOfField && !View.Family->EngineShowFlags.VisualizeDOF && View.FinalPostProcessSettings.DepthOfFieldEnabled;
+	// The mobile tier of the reduced web shader set has no depth of field or light shafts (r.Shaders.WebReducedGlobalShaders)
+	const bool bWebMobileReduced = IsWebMobileReducedGlobalShaderPlatform(View.GetShaderPlatform());
+	bool bUseDof = !bWebMobileReduced && GetMobileDepthOfFieldScale(View) > 0.0f && View.Family->EngineShowFlags.DepthOfField && !View.Family->EngineShowFlags.VisualizeDOF && View.FinalPostProcessSettings.DepthOfFieldEnabled;
 	bool bUseMobileDof = bUseDof && !View.FinalPostProcessSettings.bMobileHQGaussian;
 
 	// Do not use the tonemapper if output texture is sRGB cause the conversion will be performed by HW.
@@ -2965,7 +3075,7 @@ void AddMobilePostProcessingPasses(FRDGBuilder& GraphBuilder, FScene* Scene, con
 
 	if (bIsPostProcessingEnabled)
 	{
-		bool bUseSun = View.MobileLightShaft.IsSet();
+		bool bUseSun = !bWebMobileReduced && View.MobileLightShaft.IsSet();
 			
 		bool bUseBloom = View.FinalPostProcessSettings.BloomIntensity > 0.0f;
 
@@ -3681,7 +3791,17 @@ void AddMobilePostProcessingPasses(FRDGBuilder& GraphBuilder, FScene* Scene, con
 	{
 		FScreenPassRenderTarget OverrideOutput;
 		PassSequence.AcceptOverrideIfLastPass(EPass::VisualizeSkyLightIlluminanceMeter, OverrideOutput);
-		SceneColor = ProcessAndRenderIlluminanceMeter(GraphBuilder, View, SceneColor);
+
+		FScreenPassTexture DebugColorOutput = ProcessAndRenderIlluminanceMeter(GraphBuilder, View, SceneColor);
+		if (OverrideOutput.IsValid())
+		{
+			AddDrawTexturePass(GraphBuilder, View, DebugColorOutput, OverrideOutput);
+			SceneColor = OverrideOutput;
+		}
+		else
+		{
+			SceneColor = DebugColorOutput;
+		}
 	}
 #endif
 
@@ -3745,6 +3865,21 @@ void AddMobilePostProcessingPasses(FRDGBuilder& GraphBuilder, FScene* Scene, con
 		PassInputs.bUseMetalMSAAHDRDecode = bMetalMSAAHDRDecode;
 
 		SceneColor = AddDebugPrimitivePass(GraphBuilder, View, ViewIndex, SceneUniformBuffer, nullptr, PassInputs);
+	}
+#endif
+
+#if WITH_EDITOR || !UE_BUILD_SHIPPING
+	if (DebugViewShaderMode == DVSM_FarShadowCasters)
+	{
+		FRDGTextureRef DebugAuxTexture = View.GetSceneTextures().DebugAux;
+		if (DebugAuxTexture && HasBeenProduced(DebugAuxTexture))
+		{
+			FVisualizeShadowCastersInputs PassInputs;
+			PassInputs.SceneColor = SceneColor;
+			PassInputs.DebugAuxTexture = DebugAuxTexture;
+			PassInputs.bFarShadowCasters = true;
+			SceneColor = AddVisualizeShadowCastersPass(GraphBuilder, View, PassInputs);
+		}
 	}
 #endif
 
@@ -3861,7 +3996,7 @@ void AddMobilePostProcessingPasses(FRDGBuilder& GraphBuilder, FScene* Scene, con
 	{
 		FScreenPassRenderTarget OverrideOutput;
 		PassSequence.AcceptOverrideIfLastPass(EPass::VisualizeLightGrid, OverrideOutput);
-		SceneColor = AddVisualizeLightGridPass(GraphBuilder, View, OverrideOutput.IsValid() ? OverrideOutput : SceneColor, SceneDepth);
+		SceneColor = AddVisualizeLightGridPass(GraphBuilder, View, SceneColor, SceneDepth, OverrideOutput);
 	}
 
 	if (ShaderPrint::IsEnabled(View.ShaderPrintData))
@@ -3887,6 +4022,11 @@ void AddMobilePostProcessingPasses(FRDGBuilder& GraphBuilder, FScene* Scene, con
 	{
 		const uint32 RTMultiViewCount = View.GetMultiViewCount();
 		AddDrawTexturePass(GraphBuilder, View, SceneColor, ViewFamilyOutput, RTMultiViewCount);
+	}
+
+	if (!Inputs.CSMDepthBufferTiles.IsEmpty())
+	{
+		AddVisualizeCSMDepthBuffersPass(GraphBuilder, View,	FScreenPassTexture(Inputs.ViewFamilyTexture, View.UnscaledViewRect), Inputs.CSMDepthBufferTiles);
 	}
 }
 
@@ -3983,9 +4123,10 @@ FScreenPassTexture AddFinalPostProcessDebugInfoPasses(FRDGBuilder& GraphBuilder,
 	if (OverrideOutput.IsValid())
 	{
 		Output = OverrideOutput;
-		const FIntPoint MaxSize = Output.Texture->Desc.Extent - OverrideOutput.ViewRect.Min;
-		const FIntPoint Size{ FMath::Min(ScreenPassSceneColor.ViewRect.Size().X, MaxSize.X), FMath::Min(ScreenPassSceneColor.ViewRect.Size().Y, MaxSize.Y) };
-		AddCopyTexturePass(GraphBuilder, ScreenPassSceneColor.Texture, Output.Texture, ScreenPassSceneColor.ViewRect.Min, OverrideOutput.ViewRect.Min, Size);
+		// Uses a hardware copy when formats and sizes match, otherwise a shader blit (e.g. into a high-res screenshot target, whose format differs from scene color).
+		AddDrawTexturePass(GraphBuilder, View, ScreenPassSceneColor.Texture, Output.Texture,
+			ScreenPassSceneColor.ViewRect.Min, ScreenPassSceneColor.ViewRect.Size(),
+			OverrideOutput.ViewRect.Min, OverrideOutput.ViewRect.Size());
 	}
 	else
 	{

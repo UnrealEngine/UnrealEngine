@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Misc/LevelSequencePlaybackContext.h"
 #include "Engine/Level.h"
@@ -46,12 +47,12 @@ public:
 
 	void Construct(const FArguments& InArgs);
 
+	static FText GetContextAndClientDescription(const UWorld* Context, const IMovieScenePlaybackClient* Client);
+	static FText GetWorldDescription(const UWorld* World);
+
 private:
 
 	TSharedRef<SWidget> BuildWorldPickerMenu();
-
-	static FText GetContextAndClientDescription(const UWorld* Context, const IMovieScenePlaybackClient* Client);
-	static FText GetWorldDescription(const UWorld* World);
 
 	FText GetCurrentContextAndClientText() const
 	{
@@ -270,6 +271,40 @@ void FLevelSequencePlaybackContext::OverrideWith(UWorld* InNewContext, IMovieSce
 	WeakCurrentClient = InNewClient;
 }
 
+TArray<FLevelSequencePlaybackContext::FContextAndClient> FLevelSequencePlaybackContext::GetAvailableContextsAndClients(const ULevelSequence* InLevelSequence)
+{
+	TArray<FContextAndClient> ContextsAndClients;
+	for (const FWorldContext& Context : GEngine->GetWorldContexts())
+	{
+		UWorld* World = Context.World();
+		if (World == nullptr || (Context.WorldType != EWorldType::PIE && Context.WorldType != EWorldType::Editor))
+		{
+			continue;
+		}
+
+		TArray<IMovieScenePlaybackClient*> PlaybackClients;
+		if (InLevelSequence)
+		{
+			UE::MovieScene::FindPlaybackClientActors(World, InLevelSequence, PlaybackClients);
+		}
+
+		if (PlaybackClients.Num() == 0)
+		{
+			ContextsAndClients.Emplace(World, nullptr);
+		}
+		for (IMovieScenePlaybackClient* PlaybackClient : PlaybackClients)
+		{
+			ContextsAndClients.Emplace(World, PlaybackClient);
+		}
+	}
+	return ContextsAndClients;
+}
+
+FText FLevelSequencePlaybackContext::GetContextAndClientDescription(const UWorld* Context, const IMovieScenePlaybackClient* Client)
+{
+	return SLevelSequenceContextPicker::GetContextAndClientDescription(Context, Client);
+}
+
 TSharedRef<SWidget> FLevelSequencePlaybackContext::BuildWorldPickerCombo()
 {
 	return SNew(SLevelSequenceContextPicker)
@@ -450,65 +485,28 @@ TSharedRef<SWidget> SLevelSequenceContextPicker::BuildWorldPickerMenu()
 	const ULevelSequenceEditorSettings* Settings = GetDefault<ULevelSequenceEditorSettings>();
 	MenuBuilder.BeginSection(NAME_None, LOCTEXT("ActorsHeader", "Actors"));
 	{
-		for (const FWorldContext& Context : GEngine->GetWorldContexts())
+		for (const FContextAndClient& ContextAndClient : FLevelSequencePlaybackContext::GetAvailableContextsAndClients(LevelSequence))
 		{
-			UWorld* World = Context.World();
-			if (World == nullptr || (Context.WorldType != EWorldType::PIE && Context.WorldType != EWorldType::Editor))
-			{
-				continue;
-			}
-
-			bool bFoundClients = false;
-			if (LevelSequence)
-			{
-				TArray<IMovieScenePlaybackClient*> PlaybackClients;
-				UE::MovieScene::FindPlaybackClientActors(World, LevelSequence, PlaybackClients);
-				bFoundClients = PlaybackClients.Num() > 0;
-
-				for (IMovieScenePlaybackClient* PlaybackClient : PlaybackClients)
-				{
-					MenuBuilder.AddMenuEntry(
-							GetContextAndClientDescription(World, PlaybackClient),
-							FText(),
-							FSlateIcon(),
-							FUIAction(
-								FExecuteAction::CreateSP(
-									this, 
-									&SLevelSequenceContextPicker::OnSetPlaybackContextAndClient, 
-									MakeWeakObjectPtr(World), TWeakInterfacePtr<IMovieScenePlaybackClient>(PlaybackClient)),
-								FCanExecuteAction(),
-								FIsActionChecked::CreateSP(
-									this, 
-									&SLevelSequenceContextPicker::IsCurrentPlaybackContextAndClient, 
-									MakeWeakObjectPtr(World), TWeakInterfacePtr<IMovieScenePlaybackClient>(PlaybackClient))
-								),
-							NAME_None,
-							EUserInterfaceActionType::RadioButton
-							);
-				}
-			}
-			
-			if (!bFoundClients)
-			{
-				MenuBuilder.AddMenuEntry(
-						GetContextAndClientDescription(World, nullptr),
-						FText(),
-						FSlateIcon(),
-						FUIAction(
-							FExecuteAction::CreateSP(
-								this, 
-								&SLevelSequenceContextPicker::OnSetPlaybackContextAndClient, 
-								MakeWeakObjectPtr(World), TWeakInterfacePtr<IMovieScenePlaybackClient>()),
-							FCanExecuteAction(),
-							FIsActionChecked::CreateSP(
-								this, 
-								&SLevelSequenceContextPicker::IsCurrentPlaybackContextAndClient, 
-								MakeWeakObjectPtr(World), TWeakInterfacePtr<IMovieScenePlaybackClient>())
-							),
-						NAME_None,
-						EUserInterfaceActionType::RadioButton
-						);
-			}
+			UWorld* World = ContextAndClient.Key;
+			IMovieScenePlaybackClient* PlaybackClient = ContextAndClient.Value;
+			MenuBuilder.AddMenuEntry(
+					GetContextAndClientDescription(World, PlaybackClient),
+					FText(),
+					FSlateIcon(),
+					FUIAction(
+						FExecuteAction::CreateSP(
+							this,
+							&SLevelSequenceContextPicker::OnSetPlaybackContextAndClient,
+							MakeWeakObjectPtr(World), TWeakInterfacePtr<IMovieScenePlaybackClient>(PlaybackClient)),
+						FCanExecuteAction(),
+						FIsActionChecked::CreateSP(
+							this,
+							&SLevelSequenceContextPicker::IsCurrentPlaybackContextAndClient,
+							MakeWeakObjectPtr(World), TWeakInterfacePtr<IMovieScenePlaybackClient>(PlaybackClient))
+						),
+					NAME_None,
+					EUserInterfaceActionType::RadioButton
+					);
 		}
 	}
 	MenuBuilder.EndSection();

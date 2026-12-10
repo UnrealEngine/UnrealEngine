@@ -1,15 +1,19 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "AnimNode/RigUnit_RunAnimNode_v1.h"
 
+#include "Component/AnimNextComponent.h"
 #include "Engine/SkeletalMesh.h"
 #include "Graph/UAFSystemOutputComponent.h"
 #include "Module/AnimNextModuleInstance.h"
+#include "Module/UAFAbstractSkeletonBindingComponent.h"
 #include "Module/UAFNotifyDispatcherComponent.h"
-#include "UAF/UAFSkeletonUserData.h"
 #include "UAFLogging.h"
+#include "UAF/AbstractSkeleton/AbstractSkeletonUtils.h"
 #include "UAF/AnimNodeCore/UAFAnimNodeTrace.h"
 #include "UAF/AnimNodeCore/UAFAnimNodeUpdate.h"
+#include "UAF/AnimOpCore/UAFAnimOpNotifyEvaluator.h"
 #include "ObjectTrace.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(RigUnit_RunAnimNode_v1)
@@ -19,7 +23,12 @@ FRunAnimNodeWorkData_v1::~FRunAnimNodeWorkData_v1()
 	// Clear our instance before we destroy the reference collector
 	if (AnimNodeInstance)
 	{
-		UE::UAF::FUAFAnimGraphUpdateContext Context(nullptr, nullptr, DebugInstanceId, *GCReferences, 0.0f); 
+		UE::UAF::FUAFAnimGraphUpdateContext Context(nullptr, nullptr, *GCReferences, 0.0f);
+
+#if UAF_TRACE_ENABLED
+		Context.GetDebugContext().OuterGraphId = DebugInstanceId;
+#endif
+
 		AnimNodeInstance = nullptr;
 	}
 
@@ -37,27 +46,23 @@ FRigUnit_RunAnimNode_v1_Execute()
 
 	if (!ReferencePose.ReferencePose.IsValid())
 	{
-		UAF_RIGUNIT_LOG(Warning, TEXT("Could not run Anim Node - Ref Pose is invalid]")); 
+		UAF_RIGUNIT_LOG(Warning, TEXT("Could not run Anim Node - Ref Pose is invalid."));
 		return;
 	}
 	
 	if (!AnimNode.IsValid())
 	{
-		UAF_RIGUNIT_LOG(Warning, TEXT("Could not run Anim Node - No Anim Node Selected]")); 
+		UAF_RIGUNIT_LOG(Warning, TEXT("Could not run Anim Node - No Anim Node Selected."));
 		return;
 	}
 
-#if UAF_TRACE_ENABLED
-	if (WorkData.DebugInstanceId == 0)
-	{
-		// Trace an Instance to be the outer containing track in rewind debugger for all the node instance tracks
-		// Using this RigUnit's struct type so we can register a custom track details panel to that type in future
-		WorkData.DebugInstanceId = FObjectTrace::AllocateInstanceId();
-		TRACE_INSTANCE(ModuleContextData.GetObject(), WorkData.DebugInstanceId, ModuleInstance.GetUniqueId(), FRigUnit_RunAnimNode_v1::StaticStruct(), "UAF Anim Graph");
-	}
-#endif
-
 	const UE::UAF::FReferencePose& RefPose = ReferencePose.ReferencePose.GetRef<UE::UAF::FReferencePose>();
+
+	if (!RefPose.IsValid())
+	{
+		UAF_RIGUNIT_LOG(Warning, TEXT("Could not run Anim Node - Reference Pose is not valid."));
+		return;
+	}
 
 	int32 DesiredLOD = LOD;
 	if (DesiredLOD == -1)
@@ -86,7 +91,23 @@ FRigUnit_RunAnimNode_v1_Execute()
 		WorkData.GCReferences = MakeShared<FUAFAnimNodeReferenceCollector>();
 	}
 
-	FUAFAnimGraphUpdateContext Context(ModuleContextData.GetObject(), &ModuleInstance, WorkData.DebugInstanceId, *WorkData.GCReferences, ExecuteContext.GetDeltaTime());
+	FUAFAnimGraphUpdateContext Context(ModuleContextData.GetObject(), &ModuleInstance, *WorkData.GCReferences, ExecuteContext.GetDeltaTime());
+
+#if UAF_TRACE_ENABLED
+	if (WorkData.DebugInstanceId == 0)
+	{
+		// Trace an Instance to be the outer containing track in rewind debugger for all the node instance tracks
+		// Using this RigUnit's struct type so we can register a custom track details panel to that type in future
+		WorkData.DebugInstanceId = FObjectTrace::AllocateInstanceId();
+	}
+
+	Context.GetDebugContext().OuterGraphId = WorkData.DebugInstanceId;
+	if (Context.GetHostObject())
+	{
+		Context.GetDebugContext().RecordingTime = FObjectTrace::GetWorldElapsedTime(Context.GetHostObject()->GetWorld());
+	}
+	TRACE_INSTANCE(ModuleContextData.GetObject(), WorkData.DebugInstanceId, ModuleInstance.GetUniqueId(), FRigUnit_RunAnimNode_v1::StaticStruct(), "UAF Anim Graph");
+#endif
 
 	if (WorkData.AnimNodeInstance == nullptr)
 	{
@@ -100,7 +121,7 @@ FRigUnit_RunAnimNode_v1_Execute()
 	{
 		const TArray<FUAFAnimOp*> AnimOpList = UpdateGraph(Context, *WorkData.AnimNodeInstance);
 
-		UAF_TRACE_ANIMOPS(AnimOpList, ModuleInstance, ModuleInstance.GetObject());
+		UAF_TRACE_ANIMOPS(Context, AnimOpList);
 
 		// Use AnimOps to compute our pose
 		{
@@ -112,12 +133,48 @@ FRigUnit_RunAnimNode_v1_Execute()
 
 			if (Skeleton != nullptr)
 			{
-				TNonNullPtr<UUAFSkeletonUserData> UserData = UUAFSkeletonUserData::FromSkeleton(Skeleton);
-				UAbstractSkeletonSetBinding* Binding = UserData->GetSetBinding();
+				FUAFAbstractSkeletonBindingComponent& BindingComponent = ModuleInstance.GetOrAddComponent<FUAFAbstractSkeletonBindingComponent>();
 
-				FUAFEvaluateValuesArgs EvaluateArgs(*Binding, AttributeSet, SkeletalMesh, DesiredLOD, AnimOpList, RefPose);
+				UAbstractSkeletonSetBinding* SetBinding = nullptr;
+				UAbstractSkeletonLabelBinding* LabelBinding = nullptr;
 
-				EvaluateValues(EvaluateArgs, Result);
+				if (const UUAFComponent* UAFComponent = Cast<UUAFComponent>(ModuleContextData.GetObject()))
+				{
+					SetBinding = UAFComponent->GetSetBinding();
+					LabelBinding = UAFComponent->GetLabelBinding();
+				}
+				else
+				{
+					SetBinding = BindingComponent.GetSetBinding();
+					LabelBinding = BindingComponent.GetLabelBinding();
+				}
+
+				if (SetBinding == nullptr || LabelBinding == nullptr)
+				{
+					UAbstractSkeletonSetBinding* DefaultSetBinding = nullptr;
+					UAbstractSkeletonLabelBinding* DefaultLabelBinding = nullptr;
+					UE::UAF::AbstractSkeleton::FUtils::GetOrCreateDefaultBindings(Skeleton, DefaultSetBinding, DefaultLabelBinding);
+
+					SetBinding = SetBinding != nullptr ? SetBinding : DefaultSetBinding;
+					LabelBinding = LabelBinding != nullptr ? LabelBinding : DefaultLabelBinding;
+				}
+
+				BindingComponent.SetSetBinding(SetBinding);
+				BindingComponent.SetLabelBinding(LabelBinding);
+
+				if (SetBinding != nullptr && LabelBinding != nullptr)
+				{
+					FUAFEvaluateValuesArgs EvaluateArgs(ModuleContextData.GetObject(), SetBinding, AttributeSet, SkeletalMesh, DesiredLOD, LabelBinding, AnimOpList, RefPose);
+
+#if UE_ENABLE_DEBUG_DRAWING
+					EvaluateArgs.SetDebugDrawInterface(ModuleInstance.GetDebugDrawInterface());
+#endif
+#if UAF_TRACE_ENABLED
+				EvaluateArgs.DebugContext = Context.GetDebugContext();
+#endif
+
+					EvaluateValues(EvaluateArgs, Result);
+				}
 			}
 			else
 			{
@@ -129,15 +186,26 @@ FRigUnit_RunAnimNode_v1_Execute()
 		
 		// Use AnimOps to evaluate our notifies
 		{
-			TArray<FAnimNotifyEventReference> Notifies = EvaluateNotifies(AnimOpList);
-			if (!Notifies.IsEmpty())
+			FUAFNotifyEvaluationResult NotifyResult;
+			EvaluateNotifies(ModuleContextData.GetObject(), AnimOpList, NotifyResult);
+			if (!NotifyResult.Notifies.IsEmpty() || !NotifyResult.PredictedNotifies.IsEmpty())
 			{
 				// Ensure we have a handler component on the module
 				(void)ModuleInstance.GetOrAddComponent<FUAFNotifyDispatcherComponent>();
 
+				// These notifies are dispatched after a later update, which can destroy their sites, so they carry none.
+				for (FUAFNotifyDispatchEntry& Entry : NotifyResult.Notifies)
+				{
+					Entry.InjectionSite = nullptr;
+				}
+				for (FUAFNotifyDispatchEntry& Entry : NotifyResult.PredictedNotifies)
+				{
+					Entry.InjectionSite = nullptr;
+				}
+
 				auto NotifyDispatchEvent = MakeTraitEvent<FNotifyDispatchEvent>();
-				NotifyDispatchEvent->Notifies = MoveTemp(Notifies);
-				NotifyDispatchEvent->Weight = 1.0f;
+				NotifyDispatchEvent->Notifies = MoveTemp(NotifyResult.Notifies);
+				NotifyDispatchEvent->PredictedNotifies = MoveTemp(NotifyResult.PredictedNotifies);
 
 				ModuleInstance.QueueOutputTraitEvent(NotifyDispatchEvent);
 			}

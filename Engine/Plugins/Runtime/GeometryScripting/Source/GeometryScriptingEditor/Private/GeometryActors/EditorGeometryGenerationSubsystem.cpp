@@ -1,7 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "GeometryActors/EditorGeometryGenerationSubsystem.h"
 #include "GeometryActors/GeneratedDynamicMeshActor.h"
+#include "Components/SceneComponent.h"
 #include "Editor.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(EditorGeometryGenerationSubsystem)
@@ -63,12 +65,14 @@ void UEditorGeometryGenerationSubsystem::Initialize(FSubsystemCollectionBase& Co
 
 	GEditor->OnEditorClose().AddUObject(this, &UEditorGeometryGenerationSubsystem::OnShutdown);
 	FCoreDelegates::OnEnginePreExit.AddUObject(this, &UEditorGeometryGenerationSubsystem::OnShutdown);
+	GEditor->OnEndObjectMovement().AddUObject(this, &UEditorGeometryGenerationSubsystem::OnEndObjectMovement);
 }
 
 void UEditorGeometryGenerationSubsystem::Deinitialize()
 {
 	GEditor->OnEditorClose().RemoveAll(this);
 	FCoreDelegates::OnEnginePreExit.RemoveAll(this);
+	GEditor->OnEndObjectMovement().RemoveAll(this);
 	bIsShuttingDown = true;
 
 	if (GenerationManager)
@@ -82,6 +86,24 @@ void UEditorGeometryGenerationSubsystem::Deinitialize()
 void UEditorGeometryGenerationSubsystem::OnShutdown()
 {
 	bIsShuttingDown = true;
+}
+
+void UEditorGeometryGenerationSubsystem::OnEndObjectMovement(UObject& InObject)
+{
+	// Moving an actor with the editor gizmo reruns its construction scripts, however moving an individual component does not.
+	// Catch component moves here and mark the owner for rebuild.
+
+	const USceneComponent* const MovedComponent = Cast<USceneComponent>(&InObject);
+	if (MovedComponent == nullptr)
+	{
+		return;
+	}
+
+	AGeneratedDynamicMeshActor* const OwningActor = Cast<AGeneratedDynamicMeshActor>(MovedComponent->GetOwner());
+	if (OwningActor != nullptr)
+	{
+		OwningActor->MarkForMeshRebuild();
+	}
 }
 
 

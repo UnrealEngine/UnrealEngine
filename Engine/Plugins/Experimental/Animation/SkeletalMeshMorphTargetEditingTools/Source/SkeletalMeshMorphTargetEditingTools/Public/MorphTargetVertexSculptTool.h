@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -15,6 +16,8 @@
 
 #include "MorphTargetVertexSculptTool.generated.h"
 
+class UMeshElementsVisualizer;
+
 /**
  * MorphTarget Vertex Sculpt Tool Builder
  */
@@ -27,6 +30,68 @@ public:
 	virtual bool CanBuildTool(const FToolBuilderState& SceneState) const override;
 	virtual UMeshSurfacePointTool* CreateNewTool(const FToolBuilderState& SceneState) const override;
 	virtual const FToolTargetTypeRequirements& GetTargetRequirements() const override;
+};
+
+
+/**
+ * Mesh element display settings of the MorphTarget Sculpt Tool, saved to config so they persist across sessions.
+ */
+UCLASS(config = EditorSettings)
+class UMorphTargetVertexSculptToolMeshElementsDisplaySettings : public UObject
+{
+	GENERATED_BODY()
+
+public:
+	UPROPERTY(config)
+	bool bVisible = true;
+
+	UPROPERTY(config)
+	bool bShowWireframe = false;
+
+	UPROPERTY(config)
+	bool bShowBorders = false;
+
+	UPROPERTY(config)
+	bool bShowUVSeams = false;
+
+	UPROPERTY(config)
+	bool bShowNormalSeams = false;
+
+	UPROPERTY(config)
+	bool bShowTangentSeams = false;
+
+	UPROPERTY(config)
+	bool bShowColorSeams = false;
+
+	UPROPERTY(config)
+	bool bShowGroupBoundaries = true;
+
+	UPROPERTY(config)
+	float ThicknessScale = 0.5f;
+
+	UPROPERTY(config)
+	FColor WireframeColor = FColor(128, 128, 128);
+
+	UPROPERTY(config)
+	FColor BoundaryEdgeColor = FColor(164, 73, 164);
+
+	UPROPERTY(config)
+	FColor UVSeamColor = FColor(240, 160, 15);
+
+	UPROPERTY(config)
+	FColor NormalSeamColor = FColor(128, 128, 240);
+
+	UPROPERTY(config)
+	FColor TangentSeamColor = FColor(64, 240, 240);
+
+	UPROPERTY(config)
+	FColor ColorSeamColor = FColor(46, 204, 113);
+
+	UPROPERTY(config)
+	FColor GroupBoundaryColor = FColor(220, 100, 220);
+
+	UPROPERTY(config)
+	float DepthBias = 0.2f;
 };
 
 
@@ -117,6 +182,9 @@ protected:
 
 	UPROPERTY()
 	TObjectPtr<UDynamicMesh> ToolDynamicMesh;
+
+	UPROPERTY()
+	TObjectPtr<UMeshElementsVisualizer> MeshElementsDisplay = nullptr;
 
 	// Geometry isolation: submesh mapping for vertex ID translation (null when no isolation)
 	TOptional<UE::Geometry::FDynamicSubmesh3> IsolationSubmesh;

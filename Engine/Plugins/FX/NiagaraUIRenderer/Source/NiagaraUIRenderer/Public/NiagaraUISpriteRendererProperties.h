@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 #pragma once
 
 #include "NiagaraUIRendererProperties.h"
@@ -15,7 +16,6 @@ public:
 
 	//~ BEGIN: UNiagaraRendererProperties interface
 	virtual void GetUsedMaterials(const FNiagaraEmitterInstance* EmitterInstance, TArray<UMaterialInterface*>& OutMaterials) const override;
-	virtual void PostInitProperties() override;
 	virtual void PostLoad() override;
 #if WITH_EDITORONLY_DATA
 	virtual void GetRendererWidgets(const FNiagaraEmitterInstance* InEmitter, TArray<TSharedPtr<SWidget>>& OutWidgets, TSharedPtr<FAssetThumbnailPool> InThumbnailPool) const override;
@@ -28,11 +28,8 @@ public:
 	//~ BEGIN: UNiagaraUIRendererProperties interface
 	virtual FNiagaraUIRendererRenderData* CreateRenderData(const FNiagaraEmitterInstance& EmitterInstance) const override;
 	virtual void ExecuteRender(const FNiagaraUIRenderContext& RenderContext, const FNiagaraUIRendererRenderData& RendererRenderData) const override;
+	virtual void InitBindings() override;
 	//~ END: UNiagaraUIRendererProperties interface
-
-	void InitBindings();
-
-	static void ProcessDeferredInit();
 
 public:
 	UPROPERTY(EditAnywhere, Category="Material")//, meta=(RequiredAssetDataTags="MaterialDomain=UI"))

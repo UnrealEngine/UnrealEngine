@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "DataStorage/Queries/Conditions.h"
 
@@ -610,6 +611,10 @@ namespace UE::Editor::DataStorage::Queries
 
 	FConditions operator&&(const FConditions& Lhs, FColumnBase Rhs)
 	{
+		if (Lhs.IsEmpty())
+		{
+			return FConditions(Rhs);
+		}
 		FConditions Result = Lhs;
 		Result.Columns[Result.ColumnCount] = Rhs.TypeInfo;
 		Result.Identifiers[Result.ColumnCount++] = Rhs.Identifier;
@@ -668,6 +673,10 @@ namespace UE::Editor::DataStorage::Queries
 
 	FConditions operator||(const FConditions& Lhs, FColumnBase Rhs)
 	{
+		if (Lhs.IsEmpty())
+		{
+			return FConditions(Rhs);
+		}
 		FConditions Result = Lhs;
 		Result.Columns[Result.ColumnCount] = Rhs.TypeInfo;
 		Result.Identifiers[Result.ColumnCount++] = Rhs.Identifier;

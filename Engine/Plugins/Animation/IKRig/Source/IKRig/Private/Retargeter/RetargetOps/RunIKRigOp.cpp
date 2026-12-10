@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Retargeter/RetargetOps/RunIKRigOp.h"
 
@@ -208,6 +209,12 @@ bool FIKRetargetRunIKRigOp::Initialize(
 	GoalBoneIndicesMap.Reset();
 	for (UIKRigEffectorGoal* Goal : Settings.IKRigAsset->GetGoalArray())
 	{
+		// an undo can leave a goal entry that garbage collection then nulls (the IK Rig processor skips these too)
+		if (!Goal)
+		{
+			continue;
+		}
+
 		const int32 BoneIndex = InTargetSkeleton.FindBoneIndexByName(Goal->BoneName);
 		if (BoneIndex != INDEX_NONE)
 		{
@@ -230,7 +237,7 @@ bool FIKRetargetRunIKRigOp::Initialize(
 			
 			for (UIKRigEffectorGoal* Goal : AllGoals)
 			{
-				if (Goal->GoalName != Chain.IKGoalName)
+				if (!Goal || Goal->GoalName != Chain.IKGoalName)
 				{
 					continue;
 				}
@@ -705,12 +712,29 @@ void FIKRetargetRunIKRigOp::RegenerateChainSettings()
 
 FIKRetargetRunIKRigOpSettings UIKRetargetRunIKRigController::GetSettings()
 {
+	if (!HasOpSettings(TEXT("GetSettings")))
+	{
+		return {};
+	}
 	return *reinterpret_cast<FIKRetargetRunIKRigOpSettings*>(OpSettingsToControl);
 }
 
 void UIKRetargetRunIKRigController::SetSettings(FIKRetargetRunIKRigOpSettings InSettings)
 {
-	OpSettingsToControl->CopySettingsAtRuntime(&InSettings);
+	if (!HasOpSettings(TEXT("SetSettings")))
+	{
+		return;
+	}
+	ApplySettings(TEXT("SetSettings"), FIKRetargetRunIKRigOpSettings::StaticStruct(), InSettings);
+}
+
+void UIKRetargetRunIKRigController::SetIKRig(UIKRigDefinition* InIKRig)
+{
+	if (!HasOpSettings(TEXT("SetIKRig")))
+	{
+		return;
+	}
+	AssignTargetIKRigToOp(TEXT("SetIKRig"), InIKRig);
 }
 
 #undef LOCTEXT_NAMESPACE

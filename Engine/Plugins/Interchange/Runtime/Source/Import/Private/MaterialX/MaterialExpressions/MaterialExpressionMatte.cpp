@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 #include "MaterialExpressionMatte.h"
 #include "MaterialCompiler.h"
+#include "Materials/MIR/MIREmitter.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MaterialExpressionMatte)
 
@@ -54,6 +56,27 @@ int32 UMaterialExpressionMaterialXMatte::Compile(FMaterialCompiler* Compiler, in
 	int32 Matte = Compiler->AppendVector(XYZ, W);
 
 	return Compiler->Lerp(IndexB, Matte, IndexAlpha);
+}
+
+void UMaterialExpressionMaterialXMatte::Build(MIR::FEmitter& Em)
+{
+	MIR::FValueRef AValue = Em.Input(&A);
+	MIR::FValueRef BValue = Em.Input(&B);
+	MIR::FValueRef AlphaValue = Em.InputDefaultFloat(&Alpha, ConstAlpha);
+
+	MIR::FValueRef AlphaA = Em.Swizzle(AValue, MIR::FSwizzleMask(false, false, false, true));
+	MIR::FValueRef RgbA = Em.Swizzle(AValue, MIR::FSwizzleMask(true, true, true, false));
+	MIR::FValueRef AlphaB = Em.Swizzle(BValue, MIR::FSwizzleMask(false, false, false, true));
+	MIR::FValueRef RgbB = Em.Swizzle(BValue, MIR::FSwizzleMask(true, true, true, false));
+
+	MIR::FValueRef OneMinusAlphaA = Em.Subtract(Em.ConstantFloat(1.f), AlphaA);
+	// A.rgb * a + B.rgb * (1 - a)
+	MIR::FValueRef XYZ = Em.Add(Em.Multiply(RgbA, AlphaA), Em.Multiply(RgbB, OneMinusAlphaA));
+	// a + B.a * (1 - a)
+	MIR::FValueRef W = Em.Add(AlphaA, Em.Multiply(AlphaB, OneMinusAlphaA));
+
+	MIR::FValueRef MatteValue = Em.Vector(XYZ, W);
+	Em.Output(0, Em.Lerp(BValue, MatteValue, AlphaValue));
 }
 
 void UMaterialExpressionMaterialXMatte::GetCaption(TArray<FString>& OutCaptions) const

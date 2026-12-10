@@ -1,9 +1,11 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "UAF/BlendProfile/UAFBlendProfile.h"
 
 #if WITH_EDITOR
 #include "Animation/Skeleton.h"
+#include "HierarchyTableDefaultTypes.h"
 #include "SkeletonHierarchyTableType.h"
 #include "UObject/AssetRegistryTagsContext.h"
 #include "UObject/NoExportTypes.h"
@@ -203,6 +205,7 @@ void UUAFBlendProfile::PostLoad()
 #if WITH_EDITOR
 	// Update the hierarchy to reflect any changes made to the skeleton
 	UpdateHierarchy();
+	ClampTableValues();
 	// Cache the flattened data for runtime use
 	UpdateCachedData();
 #endif // WITH_EDITOR
@@ -246,6 +249,27 @@ void UUAFBlendProfile::SetSkeleton(TObjectPtr<USkeleton> InSkeleton)
 
 		Skeleton->RegisterOnSkeletonHierarchyChanged(
 			USkeleton::FOnSkeletonHierarchyChanged::CreateUObject(this, &UUAFBlendProfile::HandleSkeletonHierarchyChanged));
+	}
+}
+
+void UUAFBlendProfile::ClampTableValues()
+{
+	if (!Table || !Table->IsElementType<FHierarchyTable_ElementType_Float>())
+	{
+		return;
+	}
+
+	const float MaxValue = GetMaxValue().Get(TNumericLimits<float>::Max());
+
+	const int32 NumEntries = Table->GetTableData().Num();
+	for (int32 EntryIndex = 0; EntryIndex < NumEntries; ++EntryIndex)
+	{
+		FHierarchyTableEntryData* Entry = Table->GetMutableTableEntry(EntryIndex);
+		if (Entry->IsOverridden())
+		{
+			float& Value = Entry->GetMutableValue<FHierarchyTable_ElementType_Float>()->Value;
+			Value = FMath::Clamp(Value, MinValue, MaxValue);
+		}
 	}
 }
 

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -112,6 +113,7 @@ public:
 	bool HasShelvedFiles() const													{ return ChangelistService->HasShelvedFiles(); }
 
 	bool IsP4OperationRunning() const												{ return ChangelistService->HasP4OperationsRunning(); }
+	bool CanCancelP4Operations() const												{ return SourceControlService->CanCancel(); }
 	bool IsBlockingOperationRunning() const											{ return SwarmService->IsRequestRunning() || JiraService->IsBlockingRequestRunning() || P4LockdownService->IsBlockingOperationRunning(); }
 	void CancelP4Operations(FName OperationName = FName()) const					{ ChangelistService->CancelP4Operations(); SwarmService->CancelOperations(); }
 
@@ -120,7 +122,9 @@ public:
 	void ValidateByArea(const ETaskArea InValidateArea) const;
 	void ToggleValidator(const FName& ValidatorId);
 	void ValidateCLDescription() const												{ ValidationService->StopTasksByArea(ETaskArea::Changelist); ValidationService->QueueByArea(ETaskArea::Changelist); }
-	bool IsCLValid() const															{ return ValidationService->GetIsRunSuccessful(!IsIntegrationRequired()); }
+	bool IsCLValid() const															{ return ValidationService->GetIsRunSuccessful(); }
+	// Integration requests are allowed to proceed without waiting on still-running optional validators (e.g. preflight). Submit must NOT use this - use IsCLValid().
+	bool IsCLValidForIntegration() const											{ return ValidationService->GetIsRunSuccessful(false); }
 	bool CanLaunchPreflight() const;
 	void EvaluateDisabledValidatorsTag();
 	void EvaluateFailedValidatorsTag();
@@ -186,11 +190,13 @@ public:
 
 	void StartSubmitProcess(bool bSkipShelfDialog = false);
 
-	TSharedRef<FSubmitToolServiceProvider> GetServiceProvider() { return ServiceProvider.ToSharedRef(); }
+	TSharedRef<FSubmitToolServiceProvider> GetServiceProvider() const { return ServiceProvider.ToSharedRef(); }
 
-	TWeakPtr<FJiraService> GetJiraService() { return this->JiraService; }
-	TWeakPtr<FSwarmService> GetSwarmService() { return this->SwarmService; }
-	TWeakPtr<FPreflightService> GetPreflightService() { return this->PreflightService; }
+	TWeakPtr<FTasksService> GetValidationService() const { return ValidationService; }
+	TWeakPtr<FTasksService> GetPreSubmitOperationsService() const { return PresubmitOperationsService; }
+	TWeakPtr<FJiraService> GetJiraService() const { return JiraService; }
+	TWeakPtr<FSwarmService> GetSwarmService() const { return SwarmService; }
+	TWeakPtr<FPreflightService> GetPreflightService() const { return PreflightService; }
 
 	FSubmitToolLockdownData LockdownStatus;
 	TSet<FString> FixedLockdownIds;

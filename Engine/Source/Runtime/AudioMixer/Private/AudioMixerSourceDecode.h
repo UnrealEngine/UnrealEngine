@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -7,6 +8,7 @@
 #include "AudioDecompress.h"
 #include "AudioMixerBuffer.h"
 
+class FAudioDevice;
 class USoundWave;
 
 namespace Audio
@@ -44,6 +46,9 @@ namespace Audio
 		// regardless of the value of au.ForceSyncAudioDecodes. (used by time synth)
 		bool bForceSyncDecode;
 
+		// Wait for stream-cache chunks this decode needs instead of decoding silence on a miss.
+		bool bBlockForChunkLoads;
+
 		FDecodeAudioTaskData()
 			: AudioData(nullptr)
 			, DecompressionState(nullptr)
@@ -54,6 +59,7 @@ namespace Audio
 			, bLoopingMode(false)
 			, bSkipFirstBuffer(false)
 			, bForceSyncDecode(false)
+			, bBlockForChunkLoads(false)
 		{}
 	};
 
@@ -66,9 +72,14 @@ namespace Audio
 		// The sound wave object which contains the encoded file
 		USoundWave* SoundWave;
 
+		// Force this header parse to occur synchronously,
+		// regardless of the value of au.ForceSyncAudioDecodes.
+		bool bForceSyncDecode;
+
 		FHeaderParseAudioTaskData()
 			: MixerBuffer(nullptr)
 			, SoundWave(nullptr)
+			, bForceSyncDecode(false)
 		{}
 	};
 
@@ -129,6 +140,14 @@ namespace Audio
 
 	// Creates a task to decode a chunk of audio
 	IAudioTask* CreateAudioTask(Audio::FDeviceId InDeviceId, const FDecodeAudioTaskData& InJobData);
+
+	// Whether sources on this device parse headers and decode synchronously, so that a sound wave starts on the
+	// block it was played in. True for Deterministic devices unless au.Deterministic.SyncDecode is 0.
+	bool ShouldForceSyncDecode(const FAudioDevice& InAudioDevice);
+
+	// Whether sources on this device wait for stream-cache chunk loads, so that a streamed wave doesn't render silence
+	// while a chunk loads. True for Deterministic devices unless au.Deterministic.BlockForChunkLoads is 0.
+	bool ShouldBlockForChunkLoads(const FAudioDevice& InAudioDevice);
 
 #if ENABLE_AUDIO_DEBUG
 	struct FScopeDecodeTimer

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "SChooserRowHandle.h"
 #include "ChooserTableEditor.h"
@@ -17,8 +18,14 @@ namespace UE::ChooserEditor
 
 		Operation->TransactionIndex = GEditor->BeginTransaction(LOCTEXT("Drag Chooser Table Rows", "Drag Chooser Table Rows"));
 
-		Operation->RowData = InViewModel->CopyRowsInternal(InViewModel->GetSelectedRows());
-		InViewModel->DeleteRowsInternal(InViewModel->GetSelectedRows());
+		// Deleting refreshes the table, which clears the view model's selection, so copy the selection first.
+		const TArray<int32> SelectedRows(InViewModel->GetSelectedRows());
+		const TArray<int32> SelectedGroups(InViewModel->GetSelectedGroups());
+
+		// Selected groups move with the rows, as for cut and paste.
+		Operation->RowData = InViewModel->CopyRowsInternal(SelectedRows, SelectedGroups);
+		InViewModel->DeleteGroupsInternal(SelectedGroups);
+		InViewModel->DeleteRowsInternal(SelectedRows);
 		Operation->ChooserViewModel = InViewModel;
 		
 		Operation->Construct();

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 #include "GameFramework/Actor.h"
@@ -42,7 +43,7 @@ public:
 	static UE_API FDelegateHandle OnAuthoritySpawn(const TFunction<void(ANetworkPredictionReplicatedManager*)>& Func);
 	static void UnregisterOnAuthoritySpawn(FDelegateHandle Handle) { OnAuthoritySpawnDelegate.Remove(Handle); }
 
-	UE_API virtual void BeginPlay();
+	UE_API virtual void BeginPlay() override;
 
 	UE_API uint8 AddObjectToSharedPackageMap(TSoftObjectPtr<UObject> SoftPtr);
 

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "TmvMediaTranscodeCommandlet.h"
 
@@ -20,6 +21,7 @@
 #include "Transcoder/TmvMediaTranscodeJob.h"
 #include "Transcoder/TmvMediaTranscodeJobBuilder.h"
 #include "Transcoder/TmvMediaTranscodeList.h"
+#include "Transcoder/TmvMediaTranscodeMuxer.h"
 #include "Transcoder/TmvMediaTranscodeSerialization.h"
 #include "UObject/Package.h"
 #include "UObject/UObjectGlobals.h"
@@ -339,11 +341,9 @@ namespace UE::TmvMedia
 		FTmvMediaTranscodeJobSettings JobSettings;
 		const FApplyParamsStats SettingsStats = ApplyParamsToStructProperties(InParams, FTmvMediaTranscodeJobSettings::StaticStruct(), &JobSettings);
 
-		// Default the muxer to the Tmv container muxer unless the user provided an explicit override.
 		if (JobSettings.OutputFormat == ETmvMediaTranscodeOutputFormat::Container && JobSettings.Muxer.Name.IsNone())
 		{
-			static const FName DefaultContainerMuxerName(TEXT("Tmv"));
-			JobSettings.Muxer.Name = DefaultContainerMuxerName;
+			JobSettings.Muxer.Name = UTmvMediaTranscodeMuxer::GetDefaultMuxerFactoryName();
 		}
 
 		// Apply reflection-based overrides to the encoder options (derived type accessed only by reflection).
@@ -597,6 +597,11 @@ int32 UTmvMediaTranscodeCommandlet::Main(const FString& InParams)
 			UE_LOGF(LogTmvMedia, Display, "Transcode Commandlet: per-job timeout set to %.1fs.", RunOptions.TimeoutSeconds);
 		}
 	}
+
+	// Jobs are timed with the app clock, which the main loop below advances. The runner starts the first job as it is
+	// enqueued, before the loop runs: the clock has to be current then, or the job starts at time 0.
+	FApp::SetCurrentTime(FPlatformTime::Seconds());
+	FApp::UpdateLastTime();
 
 	for (int32 Index = 0; Index < TranscodeList->GetNumItems(); ++Index)
 	{

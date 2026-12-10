@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "StateCentricView/StateCentricViewSettings.h"
 #include "StateTreeEditorData.h"
@@ -6,11 +7,13 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(StateCentricViewSettings)
 
+// @TODO: Readonly for now to prevent badly cached layouts. Remove readonly once on by default.
 bool bEnableStateCentricView = false;
 FAutoConsoleVariableRef CVarEnableStateCentricView(
 	TEXT("StateTree.Editor.Experimental.EnableStateCentricView"),
 	bEnableStateCentricView,
-	TEXT("Set true to enable state centric view")
+	TEXT("Set true to enable state centric view"),
+	ECVF_ReadOnly
 );
 
 UStateCentricViewSettings::UStateCentricViewSettings()
@@ -27,13 +30,10 @@ const FStateCentricViewPerSchemaSetting& UStateCentricViewSettings::GetSchemaSet
 {
 	if (ViewModel)
 	{
-		if (const UStateTree* StateTree = ViewModel->GetStateTree())
+		if (const UStateTreeSchema* Schema = ViewModel->GetStateTreeSchema())
 		{
-			if (const UStateTreeSchema* Schema = StateTree->GetSchema())
-			{
-				const TSubclassOf<UStateTreeSchema> SchemaClass = Schema->GetClass();
-				return UStateCentricViewSettings::GetSchemaSettingsDefaultFallback(SchemaClass);
-			}
+			const TSubclassOf<UStateTreeSchema> SchemaClass = Schema->GetClass();
+			return UStateCentricViewSettings::GetSchemaSettingsDefaultFallback(SchemaClass);
 		}
 	}
 

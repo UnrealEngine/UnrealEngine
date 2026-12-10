@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "CookOnTheSide/CookLog.h"
 
@@ -292,16 +293,7 @@ void FLogHandler::SerializeRecord(const UE::FLogRecord& Record)
 {
 	FReplicatedLogData SerializedData;
 	Marshal(SerializedData, Record);
-	if (const UTF8CHAR* Utf8Format = Record.GetUtf8Format())
-	{
-		ReportActiveLog<UTF8CHAR>(MoveTemp(SerializedData), Utf8Format, Record.GetVerbosity());
-	}
-	else
-	{
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS;
-		ReportActiveLog<TCHAR>(MoveTemp(SerializedData), Record.GetFormat(), Record.GetVerbosity());
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS;
-	}
+	ReportActiveLog<UTF8CHAR>(MoveTemp(SerializedData), Record.GetFormat(), Record.GetVerbosity());
 }
 
 void FLogHandler::Flush()
@@ -339,16 +331,7 @@ void FLogHandler::Marshal(FReplicatedLogData& OutData, const FLogRecord& LogReco
 	Writer << LogRecord.GetCategory();
 	Writer << static_cast<uint8>(LogRecord.GetVerbosity());
 	Writer << LogRecord.GetTime().GetUtcTime();
-	if (const UTF8CHAR* Utf8Format = LogRecord.GetUtf8Format())
-	{
-		Writer << Utf8Format;
-	}
-	else
-	{
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS;
-		Writer << LogRecord.GetFormat();
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS;
-	}
+	Writer << LogRecord.GetFormat();
 	Writer << LogRecord.GetFields();
 	Writer << LogRecord.GetFile();
 	Writer << LogRecord.GetLine();
@@ -386,26 +369,7 @@ void FLogHandler::UnMarshalAndLog(const FReplicatedLogData& LogData,
 		FLogRecord LogRecord;
 		if (UnMarshal((*StructuredLogObject)["S"], LogRecord, MessagePassesFilter, TryTransformMessage))
 		{
-			FOutputDevice* LogOverride = nullptr;
-			switch (LogRecord.GetVerbosity())
-			{
-			case ELogVerbosity::Error:
-			case ELogVerbosity::Warning:
-			case ELogVerbosity::Display:
-			case ELogVerbosity::SetColor:
-				LogOverride = GWarn;
-				break;
-			default:
-				break;
-			}
-			if (LogOverride)
-			{
-				LogOverride->SerializeRecord(LogRecord);
-			}
-			else
-			{
-				GLog->SerializeRecord(LogRecord);
-			}
+			DispatchDynamicLogRecord(LogRecord);
 		}
 	}
 	else
@@ -454,7 +418,7 @@ bool FLogHandler::UnMarshal(FCbFieldView Field, FLogRecord& OutLogRecord,
 			SerializedString = MoveTemp(TransformedString);
 		}
 		FUtf8String& FormatString = Utf8StringTable.Emplace_GetRef(SerializedString);
-		OutLogRecord.SetUtf8Format(*FormatString);
+		OutLogRecord.SetFormat(*FormatString);
 	}
 	else
 	{
@@ -519,12 +483,12 @@ bool FLogHandler::UnMarshal(FCbFieldView Field, FLogRecord& OutLogRecord,
 
 	if (bHasTextKey)
 	{
-		FLogTemplate* LogTemplate = TemplateTable.Emplace_GetRef(OutLogRecord.GetTextNamespace(), OutLogRecord.GetTextKey(), OutLogRecord.GetUtf8Format()).Get();
+		FLogTemplate* LogTemplate = TemplateTable.Emplace_GetRef(OutLogRecord.GetTextNamespace(), OutLogRecord.GetTextKey(), OutLogRecord.GetFormat()).Get();
 		OutLogRecord.SetTemplate(LogTemplate);
 	}
 	else
 	{
-		FLogTemplate* LogTemplate = TemplateTable.Emplace_GetRef(OutLogRecord.GetUtf8Format()).Get();
+		FLogTemplate* LogTemplate = TemplateTable.Emplace_GetRef(OutLogRecord.GetFormat()).Get();
 		OutLogRecord.SetTemplate(LogTemplate);
 	}
 

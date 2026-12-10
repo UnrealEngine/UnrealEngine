@@ -1,12 +1,50 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 #include "AudioModulationTraceProvider.h"
 
 #include "AudioInsightsUtils.h"
+#include "AudioModulationInsightsQueryUtils.h"
 #include "Cache/AudioInsightsCacheManager.h"
 #include "IAudioInsightsModule.h"
+#include "ProfilingDebugging/CpuProfilerTrace.h"
+#include "Queries/AudioInsightsMixQueryUtils.h"
+#include "Queries/AudioInsightsQueryUtils.h"
 
 namespace AudioModulationInsights
 {
+	namespace FAudioModulationTraceProviderPrivate
+	{
+		EAudioModulationInsightsModulatorType ToModulatorType(const EModulatorTraceType InModulatorType)
+		{
+			switch (InModulatorType)
+			{
+				case EModulatorTraceType::ControlBus:
+					return EAudioModulationInsightsModulatorType::ControlBus;
+				case EModulatorTraceType::ControlBusMix:
+					return EAudioModulationInsightsModulatorType::ControlBusMix;
+				case EModulatorTraceType::Generator:
+					return EAudioModulationInsightsModulatorType::Generator;
+				case EModulatorTraceType::ParameterPatch:
+				default:
+					return EAudioModulationInsightsModulatorType::ParameterPatch;
+			}
+		}
+
+		FAudioModulationInsightsModulator MakeModulator(const FAudioModulationDashboardEntry& InEntry, const EAudioModulationInsightsModulatorType InModulatorType)
+		{
+			return FAudioModulationInsightsModulator{
+				.ModulatorId                 = InEntry.ModulatorId,
+				.DeviceId                    = InEntry.DeviceId,
+				.AssetPath                   = InEntry.Name,
+				.DisplayName                 = InEntry.DisplayName,
+				.ModulatorType               = InModulatorType,
+				.Value                       = InEntry.Value,
+				.bIsBypassed                 = InEntry.bIsBypassed,
+				.ContributingModulatorIds    = TArray<int64>(InEntry.ContributingModulatorIds),
+				.ContributingModulatorValues = InEntry.ContributingModulatorValues };
+		}
+	} // namespace FAudioModulationTraceProviderPrivate
+
 	const FAudioModulationDashboardEntry& FAudioModulationDashboardEntry::CastEntry(const UE::Audio::Insights::IDashboardDataViewEntry& InDataViewEntry)
 	{
 		return static_cast<const FAudioModulationDashboardEntry&>(InDataViewEntry);
@@ -123,6 +161,11 @@ namespace AudioModulationInsights
 		ensure((!InActivateModulatorTraceMessage.ModulatorName.IsEmpty()));
 		AudioModulationEntry.Name = InActivateModulatorTraceMessage.ModulatorName;
 		AudioModulationEntry.DisplayName = UE::Audio::Insights::AudioInsightsUtils::ResolveObjectDisplayName(AudioModulationEntry.Name);
+
+		if (const UObject* const ResolvedObject = AudioModulationEntry.GetObject())
+		{
+			AudioModulationEntry.bIsAsset = ResolvedObject->IsAsset();
+		}
 	}
 
 	void FAudioModulationTraceProvider::ProcessUpdateEntry(const FUpdateModulatorTraceMessage& InUpdateModulatorTraceMessage, const TSharedPtr<FAudioModulationDashboardEntry>* const OutAudioModulationDashboardEntry)
@@ -244,6 +287,93 @@ namespace AudioModulationInsights
 		}
 
 		return *FoundEntry;
+	}
+
+	TArray<FAudioModulationInsightsModulator> FAudioModulationTraceProvider::Find(const FAudioModulationInsightsModulatorFilter& InFilter) const
+	{
+		using namespace FAudioModulationTraceProviderPrivate;
+		using namespace Queries;
+		using namespace UE::Audio::Insights::Queries;
+
+		TRACE_CPUPROFILER_EVENT_SCOPE(FAudioModulationTraceProvider::Find);
+
+		TArray<FAudioModulationInsightsModulator> Modulators;
+
+		const FDeviceData* const DeviceData = FindDeviceData(*this, InFilter.DeviceId);
+		if (DeviceData == nullptr)
+		{
+			return Modulators;
+		}
+
+		for (const auto& [ModulatorId, ModulatorEntry] : *DeviceData)
+		{
+			if (!ModulatorEntry.IsValid())
+			{
+				continue;
+			}
+
+			const EAudioModulationInsightsModulatorType ModulatorType = ToModulatorType(ModulatorEntry->ModulatorType);
+
+			if (MatchesModulatorFilter(InFilter, ModulatorEntry->Name, ModulatorEntry->DisplayName, static_cast<int64>(ModulatorId), ModulatorType))
+			{
+				Modulators.Add(MakeModulator(*ModulatorEntry, ModulatorType));
+			}
+		}
+
+		return Modulators;
+	}
+
+	TArray<FAudioInsightsHistorySeries> FAudioModulationTraceProvider::GetHistory(const FAudioModulationInsightsModulatorFilter& InFilter, TConstArrayView<EAudioModulationInsightsModulatorParameter> InParameters, const double InStartTime, const double InEndTime) const
+	{
+		using namespace FAudioModulationTraceProviderPrivate;
+		using namespace Queries;
+		using namespace UE::Audio::Insights::Queries;
+
+		TRACE_CPUPROFILER_EVENT_SCOPE(FAudioModulationTraceProvider::GetHistory);
+
+		const UE::Audio::Insights::FAudioInsightsCacheManager& CacheManager = IAudioInsightsModule::GetChecked().GetCacheManager();
+		FMixHistoryBuilder Builder(IsHistoryTruncated(CacheManager, InStartTime));
+
+		// Activate messages repeat once a second while a modulator is active; looking back two seconds also finds modulators activated before the window
+		constexpr double AlivePingLookbackSeconds = 2.0;
+		const double ResolveStartTime = InStartTime - AlivePingLookbackSeconds;
+		const ::Audio::FDeviceId DeviceId = ResolveDeviceId(*this, InFilter.DeviceId);
+
+		CacheManager.IterateOverRange<FActivateModulatorTraceMessage>(ModulatorTraceMessageNames::ActivateModulatorTraceMessage, ResolveStartTime, InEndTime, [DeviceId, &InFilter, &Builder](const FActivateModulatorTraceMessage& InMessage)
+		{
+			if (InMessage.DeviceId != DeviceId || !Builder.MarkSeen(InMessage.ModulatorId))
+			{
+				return;
+			}
+
+			const FString DisplayName = UE::Audio::Insights::AudioInsightsUtils::ResolveObjectDisplayName(InMessage.ModulatorName);
+
+			if (MatchesModulatorFilter(InFilter, InMessage.ModulatorName, DisplayName, static_cast<int64>(InMessage.ModulatorId), ToModulatorType(InMessage.ModulatorType)))
+			{
+				Builder.AddEntry(InMessage.ModulatorId, InMessage.ModulatorName, DisplayName);
+			}
+		});
+
+		TArray<TMessageParameter<FUpdateModulatorTraceMessage>> UpdateParameters;
+		for (const EAudioModulationInsightsModulatorParameter Parameter : GetUniqueParameters(InParameters))
+		{
+			const FName ParameterName = GetParameterName(Parameter);
+
+			switch (Parameter)
+			{
+				case EAudioModulationInsightsModulatorParameter::Value:
+					UpdateParameters.Add({ .ParameterName = ParameterName, .GetValue = [](const FUpdateModulatorTraceMessage& InMessage) { return InMessage.ModulatorValue; } });
+					break;
+				case EAudioModulationInsightsModulatorParameter::IsBypassed:
+					UpdateParameters.Add({ .ParameterName = ParameterName, .GetValue = [](const FUpdateModulatorTraceMessage& InMessage) { return InMessage.bIsBypassed ? 1.0f : 0.0f; } });
+					break;
+			}
+		}
+
+		// Every parameter comes from the update message, so the window is read once for all of them
+		AddDeviceHistoryParameters<FUpdateModulatorTraceMessage>(CacheManager, ModulatorTraceMessageNames::UpdateModulatorTraceMessage, DeviceId, UpdateParameters, InStartTime, InEndTime, Builder);
+
+		return Builder.Build();
 	}
 
 } // namespace AudioModulationInsights

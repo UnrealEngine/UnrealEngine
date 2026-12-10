@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -29,7 +30,12 @@ struct FStaticMeshBuildVertex
 
 	float CurveRadius;
 
+	// Ensure that the UVs are zero initialized in editor to avoid non-determinism in built data
+#if WITH_EDITOR
+	FVector2f UVs[MAX_STATIC_TEXCOORDS] = {};
+#else
 	FVector2f UVs[MAX_STATIC_TEXCOORDS];
+#endif
 	FColor Color;
 };
 

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 
 /*=============================================================================
@@ -57,6 +58,7 @@ UReplicationGraph::InitConnectionGraphNodes
 
 #define UE_API REPLICATIONGRAPH_API
 
+class APlayerController;
 struct FReplicationGraphDestructionSettings;
 
 typedef TObjectKey<class UNetReplicationGraphConnection> FRepGraphConnectionKey;
@@ -154,6 +156,13 @@ public:
 
 	/** Remove all null and about to be destroyed nodes from our list */
 	UE_API void CleanChildNodes(UReplicationGraphNode::NodeOrdering NodeOrder);
+
+	UFUNCTION(meta = (PythonCallable), Category = "Replication Graph")
+	UE_API TArray<UReplicationGraphNode*> GetChildNodes() const;
+
+	/** Returns the actors in this node and its child nodes, each once. */
+	UFUNCTION(meta = (PythonCallable), Category = "Replication Graph")
+	UE_API TArray<AActor*> GetActors() const;
 
 protected:
 
@@ -610,8 +619,14 @@ public:
 	// Called if cull distance changes. Note the caller must update Global/Connection actor rep infos. This just changes cached state within this node
 	UE_API virtual void NotifyActorCullDistChange(AActor* Actor, FGlobalActorReplicationInfo& GlobalInfo, float OldDist);
 	
+	/** World-space size of one grid cell. Change at runtime with Net.RepGraph.Spatial.SetCellSize. */
+	UPROPERTY(meta = (PythonReadOnly))
 	float		CellSize;
+
+	/** World-space origin offset of the grid. */
+	UPROPERTY(meta = (PythonReadOnly))
 	FVector2D	SpatialBias;
+
 	double		ConnectionMaxZ; // Connection locations have to be <= to this to pull from the grid
 
 	/** When the GridBounds is set we limit the creation of cells to be exclusively inside the passed region.
@@ -656,7 +671,8 @@ private:
 	/** Called when an actor is out of spatial bounds */
 	UE_API void HandleActorOutOfSpatialBounds(AActor* Actor, const FVector& Location3D, const bool bStaticActor);
 
-	// Optional value to limit the grid to a specific region
+	/** Optional value to limit the grid to a specific region */
+	UPROPERTY(meta = (PythonReadOnly))
 	FBox GridBounds;
 
 	// Classmap of actor classes which CANNOT force a rebuild of the spatialization tree. They will be clamped instead. E.g, projectiles.
@@ -834,6 +850,8 @@ public:
 
 	UE_API virtual void TearDown() override;
 
+	UE_API virtual void GetAllActorsInNode_Debugging(TArray<FActorRepListType>& OutArray) const override;
+
 	/** Rebuilt-every-frame list based on UNetConnection state */
 	FActorRepListRefView ReplicationActorList;
 
@@ -902,6 +920,8 @@ public:
 
 	UE_API void NotifyTearOffActor(AActor* Actor, uint32 FrameNum);
 
+	UE_API virtual void GetAllActorsInNode_Debugging(TArray<FActorRepListType>& OutArray) const override;
+
 	// Fixme: not safe to have persistent FActorRepListrefViews yet, so need a uproperty based list to hold the persistent items.
 	UPROPERTY()
 	TArray<FTearOffActorInfo> TearOffActors;
@@ -914,6 +934,32 @@ protected:
 };
 
 // -----------------------------------
+
+/**
+ * Per native actor class counts for one connection, kept while Net.RepGraph.TrackClassReplication is above 0. Fast shared replication is not counted.
+ * Culls count the actors the default replication pass skips; nodes can leave actors out while gathering.
+ */
+USTRUCT(meta = (PythonType))
+struct FReplicationGraphClassCounts
+{
+	GENERATED_BODY()
+
+	/** Replications that sent data. */
+	UPROPERTY(meta = (PythonReadOnly))
+	TMap<TSubclassOf<AActor>, int32> Changed;
+
+	/** Replications that sent no data. */
+	UPROPERTY(meta = (PythonReadOnly))
+	TMap<TSubclassOf<AActor>, int32> Unchanged;
+
+	/** Actors skipped because they are dormant on the connection. */
+	UPROPERTY(meta = (PythonReadOnly))
+	TMap<TSubclassOf<AActor>, int32> DormancyCulled;
+
+	/** Actors skipped because every viewer of the connection is beyond their cull distance. */
+	UPROPERTY(meta = (PythonReadOnly))
+	TMap<TSubclassOf<AActor>, int32> DistanceCulled;
+};
 
 /** Manages actor replication for an entire world / net driver */
 UCLASS(MinimalAPI, transient, config=Engine)
@@ -935,7 +981,7 @@ public:
 	TObjectPtr<UNetDriver>	NetDriver;
 
 	/** List of connection managers. This list is not sorted and not stable. */
-	UPROPERTY()
+	UPROPERTY(meta = (PythonReadOnly))
 	TArray<TObjectPtr<UNetReplicationGraphConnection>> Connections;
 
 	/** ConnectionManagers that we have created but haven't officially been added to the net driver's ClientConnection list. This is a  hack for silly order of initialization issues. */
@@ -982,7 +1028,17 @@ public:
 
 	UE_API bool IsConnectionReady(UNetConnection* Connection);
 
+	/**
+	 * Sets a separate bandwidth budget for opening actor channels.
+	 * @param ActorDiscoveryBudgetInKBytesPerSec Kilobytes per second; 0 or less turns it off.
+	 *        If the net driver is invalid, or the value is not supported, the current budget is unchanged.
+	 */
+	UFUNCTION(meta = (PythonCallable), Category = "Replication Graph")
 	UE_API void SetActorDiscoveryBudget(int32 ActorDiscoveryBudgetInKBytesPerSec);
+
+	/** Returns the actor discovery budget in kilobytes per second. 0 = no budget set. */
+	UFUNCTION(meta = (PythonCallable), Category = "Replication Graph")
+	UE_API int32 GetActorDiscoveryBudget() const;
 
 	/** Sets the global and connection-specific cull distance setting of this actor */
 	UE_API void SetAllCullDistanceSettingsForActor(const FActorRepListType& Actor, float CullDistanceSquared);
@@ -1022,6 +1078,13 @@ public:
 	UE_API void RemoveConnectionGraphNode(UReplicationGraphNode* GraphNode, UNetReplicationGraphConnection* ConnectionManager);
 	void RemoveConnectionGraphNode(UReplicationGraphNode* GraphNode, UNetConnection* NetConnection) { RemoveConnectionGraphNode(GraphNode, FindOrAddConnectionManager(NetConnection)); }
 
+	UFUNCTION(meta = (PythonCallable), Category = "Replication Graph")
+	UE_API TArray<UReplicationGraphNode*> GetGlobalGraphNodes() const;
+
+	/** Returns the nodes that only Connection uses. Raises a script error if Connection is null. */
+	UFUNCTION(meta = (PythonCallable), Category = "Replication Graph")
+	UE_API TArray<UReplicationGraphNode*> GetConnectionGraphNodes(const UNetReplicationGraphConnection* Connection) const;
+
 	// --------------------------------------------------------------
 
 	virtual UWorld* GetWorld() const override final { return GraphGlobals.IsValid() ? GraphGlobals->World : nullptr; }
@@ -1044,6 +1107,25 @@ public:
 
 	/** Print the Net Culling Distance of all actors in the RepGraph. When a connection is specified will also output the cull distance in the connection info list*/
 	UE_API void DebugPrintCullDistances(UNetReplicationGraphConnection* SpecificConnection=nullptr) const;
+
+	/**
+	 * Logs the server Actor's replication to LogReplicationGraph, only on PlayerController's connection if given. A null Actor clears. Logs nothing in Shipping.
+	 * Net.RepGraph.SetDebugActor and the Net.RepGraph.ConditionalPairName threshold replace this actor. Actors that Net.RepGraph.ConditionalBreakpointActorName matches also log, on every connection.
+	 */
+	UFUNCTION(meta = (PythonCallable), Category = "Replication Graph|Debugging")
+	static UE_API void SetLoggedActor(AActor* Actor, APlayerController* PlayerController = nullptr);
+
+	/** Returns the logged actor, and the controller of its connection or null when it logs on every connection. */
+	UFUNCTION(meta = (PythonCallable), Category = "Replication Graph|Debugging")
+	static UE_API AActor* GetLoggedActor(APlayerController*& OutPlayerController);
+
+	/** Returns the class counts of Connection. Raises if Connection is null or Net.RepGraph.TrackClassReplication is 0. Always empty in Shipping and Test builds. */
+	UFUNCTION(meta = (PythonCallable), Category = "Replication Graph|Debugging")
+	static UE_API FReplicationGraphClassCounts GetConnectionClassReplicationCounts(const UNetReplicationGraphConnection* Connection);
+
+	/** Clears the class counts of every connection, and the counts Net.RepGraph.PrintTrackClassReplication logs. */
+	UFUNCTION(meta = (PythonCallable), Category = "Replication Graph|Debugging")
+	static UE_API void ResetClassReplicationCounts();
 
 	/** Prioritization Constants: these affect how the final priority of an actor is calculated in the prioritize phase */
 	struct FPrioritizationConstants
@@ -1216,6 +1298,9 @@ private:
 	/** Separate bandwidth cap for traffic used when opening actor channels. Ignored if set to 0 */
 	int32 ActorDiscoveryMaxBitsPerFrame;
 
+	/** The actor discovery budget in kilobytes per second. 0 = no budget set. */
+	int32 ActorDiscoveryBudgetKBytesPerSec = 0;
+
 	/** Optimization to update only one connection each frame */
 	int32 HeavyComputationConnectionSelector = 0;
 
@@ -1279,6 +1364,30 @@ struct FRepGraphConnectionSaturationAnalytics
 	}
 };
 
+struct FRepGraphConnectionClassAccumulators
+{
+	FNativeClassAccumulator Changed;
+	FNativeClassAccumulator Unchanged;
+	FNativeClassAccumulator DormancyCulled;
+	FNativeClassAccumulator DistanceCulled;
+
+	void Reset()
+	{
+		Changed.Reset();
+		Unchanged.Reset();
+		DormancyCulled.Reset();
+		DistanceCulled.Reset();
+	}
+
+	void CountBytes(FArchive& Ar) const
+	{
+		Changed.CountBytes(Ar);
+		Unchanged.CountBytes(Ar);
+		DormancyCulled.CountBytes(Ar);
+		DistanceCulled.CountBytes(Ar);
+	}
+};
+
 /** Manages actor replication for a specific connection */
 UCLASS(MinimalAPI, transient)
 class UNetReplicationGraphConnection : public UReplicationConnectionDriver
@@ -1289,11 +1398,14 @@ public:
 
 	UE_API UNetReplicationGraphConnection();
 
-	UPROPERTY()
+	UPROPERTY(meta = (PythonReadOnly))
 	TObjectPtr<UNetConnection> NetConnection;
 
 	/** A map of all of our per-actor data */
 	FPerConnectionActorInfoMap ActorInfoMap;
+
+	/** Source of UReplicationGraph::GetConnectionClassReplicationCounts. */
+	FRepGraphConnectionClassAccumulators ClassAccumulators;
 
 	DECLARE_MULTICAST_DELEGATE_TwoParams(FOnPostReplicatePrioritizedLists, UNetReplicationGraphConnection*, FPrioritizedRepList*);
 	FOnPostReplicatePrioritizedLists OnPostReplicatePrioritizeLists;
@@ -1314,6 +1426,7 @@ public:
 	bool bEnableFullActorPrioritizationDetails = false;
 #endif
 
+	UE_DEPRECATED(5.9, "bEnableDebugging is unused and will be removed.")
 	bool bEnableDebugging;
 
 	UPROPERTY()

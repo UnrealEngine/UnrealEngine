@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "DaySequenceActor.h"
 #include "DaySequenceCameraModifier.h"
@@ -35,6 +36,7 @@
 #include "Engine/World.h"
 
 #if WITH_EDITOR
+#include "Engine/Level.h"
 #include "PropertyHandle.h"
 #endif
 
@@ -242,6 +244,46 @@ bool ADaySequenceActor::ContainsDaySequence(const UDaySequence* InDaySequence)
 	}
 	return false;
 }
+
+#if WITH_EDITOR
+void ADaySequenceActor::FindDaySequenceActors(const UWorld* InWorld, const UDaySequence* InDaySequence, TArray<ADaySequenceActor*>& OutActors)
+{
+	if (!InWorld)
+	{
+		return;
+	}
+
+	ADaySequenceActor* Fallback = nullptr;
+
+	for (const ULevel* Level : InWorld->GetLevels())
+	{
+		if (!Level)
+		{
+			continue;
+		}
+
+		for (AActor* Actor : Level->Actors)
+		{
+			ADaySequenceActor* DayActor = Cast<ADaySequenceActor>(Actor);
+			if (!IsValid(DayActor))
+			{
+				continue;
+			}
+
+			Fallback = DayActor;
+			if (InDaySequence && (DayActor->GetRootSequence() == InDaySequence || DayActor->ContainsDaySequence(InDaySequence)))
+			{
+				OutActors.Add(DayActor);
+			}
+		}
+	}
+
+	if (OutActors.Num() == 0 && Fallback != nullptr)
+	{
+		OutActors.Add(Fallback);
+	}
+}
+#endif
 
 void ADaySequenceActor::SetReplicatePlayback(bool bInReplicatePlayback)
 {

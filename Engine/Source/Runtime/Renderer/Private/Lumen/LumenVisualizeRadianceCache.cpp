@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "LumenRadianceCache.h"
 #include "DeferredShadingRenderer.h"
@@ -150,7 +151,7 @@ class FVisualizeRadianceCachePS : public FGlobalShader
 		SHADER_PARAMETER_STRUCT_REF(FViewUniformShaderParameters, View)
 		SHADER_PARAMETER_STRUCT_INCLUDE(FVisualizeRadianceCacheCommonParameters, VisualizeCommonParameters)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer<uint>, ProbeAdaptiveIndices)
-		SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer<uint>, ProbeValid)
+		SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer<float>, ProbeValid)
 	END_SHADER_PARAMETER_STRUCT()
 
 public:
@@ -206,7 +207,7 @@ LumenRadianceCache::FRadianceCacheInputs GetFinalGatherRadianceCacheInputs(const
 	{
 		if (Lumen::UseIrradianceFieldGather())
 		{
-			return LumenIrradianceFieldGather::SetupRadianceCacheInputs();
+			return LumenIrradianceFieldGather::SetupRadianceCacheInputs(View);
 		}
 		else
 		{

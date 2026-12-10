@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -31,6 +32,13 @@ public:
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Debug|VisualLogger", meta = (BlueprintThreadSafe, DisplayName = "VisLog Location", AdvancedDisplay = "WorldContextObject, bAddToMessageLog", CallableWithoutWorldContext, DevelopmentOnly, DefaultToSelf = "WorldContextObject"))
 	static void LogLocation(UObject* WorldContextObject, FVector Location, FString Text, FLinearColor ObjectColor = FLinearColor::Blue, float Radius = 10, FName LogCategory = TEXT("VisLogBP"), bool bAddToMessageLog = false);
+
+	/** Logs world-anchored text label - recording for Visual Logs has to be enabled to record this data
+	 * @param bAddToMessageLog Indicates whether a log should also be produced.
+	 *  Message log is used for calls on game thread, otherwise regular output log is used for thread safety.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Debug|VisualLogger", meta = (BlueprintThreadSafe, DisplayName = "VisLog World Text", AdvancedDisplay = "WorldContextObject, bAddToMessageLog", CallableWithoutWorldContext, DevelopmentOnly, DefaultToSelf = "WorldContextObject"))
+	static void LogWorldText(UObject* WorldContextObject, FVector WorldLocation, FString Text, FLinearColor ObjectColor = FLinearColor::Blue, FName LogCategory = TEXT("VisLogBP"), bool bAddToMessageLog = false);
 
 	/** Logs sphere shape - recording for Visual Logs has to be enabled to record this data
 	 * @param bAddToMessageLog Indicates whether a log should also be produced.

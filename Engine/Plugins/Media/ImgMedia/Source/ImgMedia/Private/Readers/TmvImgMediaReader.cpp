@@ -1,8 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "TmvImgMediaReader.h"
 
 #include "TmvImgMediaTextureSample.h"
+#include "Async/MappedFileHandle.h"
 #include "Async/Mutex.h"
 #include "Async/UniqueLock.h"
 #include "Decoder/ITmvMediaDecoder.h"
@@ -10,6 +12,8 @@
 #include "Decoder/ITmvMediaDemuxer.h"
 #include "Decoder/ITmvMediaDemuxerFactory.h"
 #include "HAL/FileManager.h"
+#include "HAL/PlatformFileManager.h"
+#include "IImgMediaModule.h"
 #include "ITmvMediaModule.h"
 #include "ImgMediaPrivate.h"
 #include "Loader/ImgMediaLoader.h"
@@ -45,6 +49,96 @@ namespace UE::ImgMedia
 		TEXT("each other in one session."),
 		ECVF_Default);
 
+	static TAutoConsoleVariable<int32> CVarTmvReaderMapAccessUnits(
+		TEXT("r.TmvReader.MapAccessUnits"),
+		1,
+		TEXT("If 1 (default), TMV frame files are memory mapped and the decoder reads only the pages ")
+		TEXT("of the tiles it needs. On Mac and Linux, truncating a frame file while it is being played ")
+		TEXT("can then crash the process. Set to 0 to read each frame file into memory instead. ")
+		TEXT("Applies to frames read after the change."),
+		ECVF_Default);
+
+	/**
+	 * Memory mapping over an access unit's file, held for the lifetime of the access unit.
+	 *
+	 * The decoder reads each selected tile straight out of this mapping, touching only the
+	 * pages those tiles occupy.
+	 *
+	 * Mapping is a hint, not a guarantee: r.TmvReader.MapAccessUnits can turn it off, and
+	 * OpenMappedEx2 fails on platforms without support and for files that cannot be mapped
+	 * (a compressed or encrypted pak entry, for instance), so every user has to cope with
+	 * GetPtr() returning nullptr and let the decoder buffer the access unit instead. The whole file is mapped and callers offset
+	 * from the base rather than mapping a sub-range, which sidesteps any region alignment
+	 * requirement.
+	 *
+	 * Note that preloading through the mapping is deliberately not used:
+	 * IMappedFileRegion::PreloadHint() touches one byte per page on a single thread, which
+	 * measured slower than faulting lazily across the decode workers, and MapRegion()
+	 * ignores EPreloadHint on Windows in any case.
+	 */
+	class FAccessUnitFileMapping
+	{
+	public:
+		explicit FAccessUnitFileMapping(const FString& InFilename)
+		{
+			if (CVarTmvReaderMapAccessUnits.GetValueOnAnyThread() == 0)
+			{
+				return;
+			}
+
+			IPlatformFile& PlatformFile = FPlatformFileManager::Get().GetPlatformFile();
+			FOpenMappedResult Result = PlatformFile.OpenMappedEx2(*InFilename, IPlatformFile::EOpenMappedFlags::None);
+			if (Result.HasError())
+			{
+				UE_LOGF(LogImgMedia, Verbose, "FAccessUnitFileMapping: cannot map %ls (%ls), the decoder will buffer it instead",
+					*InFilename, *Result.GetError().GetMessage());
+				return;
+			}
+
+			Handle = Result.StealValue();
+			if (!Handle || Handle->GetFileSize() <= 0)
+			{
+				// An empty file has nothing to map, and some mapped file implementations assert on it.
+				Handle.Reset();
+				return;
+			}
+
+			Region.Reset(Handle->MapRegion(0, MAX_int64, EMappedFileFlags::ENone));
+			if (!Region)
+			{
+				UE_LOGF(LogImgMedia, Verbose, "FAccessUnitFileMapping: MapRegion failed for %ls, the decoder will buffer it instead", *InFilename);
+				Handle.Reset();
+				return;
+			}
+
+			// Mapping succeeding is the whole precondition for the zero-copy decode path, and
+			// it is silent otherwise, so say so once per process at Display.
+			UE_CALL_ONCE([this]
+			{
+				UE_LOGF(LogImgMedia, Display,
+					"FAccessUnitFileMapping: memory mapped access units are active (first mapping %.2f MB). "
+					"The decoder will read tile bytes in place.",
+					Region->GetMappedSize() / (1024.0 * 1024.0));
+			});
+		}
+
+		/** Base of the mapping, or nullptr when the file could not be mapped. */
+		const uint8* GetPtr() const
+		{
+			return Region ? Region->GetMappedPtr() : nullptr;
+		}
+
+		int64 GetSize() const
+		{
+			return Region ? Region->GetMappedSize() : 0;
+		}
+
+	private:
+		// Declared in this order so the region is destroyed before the handle it came from.
+		TUniquePtr<IMappedFileHandle> Handle;
+		TUniquePtr<IMappedFileRegion> Region;
+	};
+
 	/**
 	 * Implementation of an access unit interface that is backed by a single file.
 	 */
@@ -55,6 +149,7 @@ namespace UE::ImgMedia
 		: FrameId(InFrameId)
 		, Filename(InFilename)
 		, FileReader(IFileManager::Get().CreateFileReader(*InFilename))
+		, Mapping(InFilename)
 		{
 		}
 
@@ -119,6 +214,18 @@ namespace UE::ImgMedia
 		{
 			return FileReader.Get();
 		}
+
+		virtual const uint8* GetMappedData() const override
+		{
+			// The file holds exactly this access unit, so the mapping's base is the
+			// access unit's first byte. The mapping is opened separately from the reader,
+			// so reject one that does not cover what the reader reports.
+			if (Mapping.GetSize() < GetTotalSize())
+			{
+				return nullptr;
+			}
+			return Mapping.GetPtr();
+		}
 		//~ End ITmvMediaDecoder
 
 	private:
@@ -129,6 +236,9 @@ namespace UE::ImgMedia
 
 		/** File reader */
 		TUniquePtr<FArchive> FileReader;
+
+		/** Optional mapping over the same file, null when mapping is off or unsupported. */
+		FAccessUnitFileMapping Mapping;
 	};
 
 	/**
@@ -145,6 +255,7 @@ namespace UE::ImgMedia
 		, BaseOffset(InBaseOffset)
 		, SampleSize(InSampleSize)
 		, FileReader(IFileManager::Get().CreateFileReader(*InContainerPath))
+		, Mapping(InContainerPath)
 		{
 			if (FileReader)
 			{
@@ -221,6 +332,19 @@ namespace UE::ImgMedia
 		{
 			return FileReader.Get();
 		}
+
+		virtual const uint8* GetMappedData() const override
+		{
+			// The whole container is mapped, so bias to where this sample starts. Reject a
+			// mapping that does not actually cover the sample rather than hand back a
+			// pointer the decoder would read past the end of.
+			const uint8* Base = Mapping.GetPtr();
+			if (!Base || Mapping.GetSize() < BaseOffset + SampleSize)
+			{
+				return nullptr;
+			}
+			return Base + BaseOffset;
+		}
 		//~ End ITmvMediaDecoderAccessUnit
 
 	private:
@@ -229,6 +353,9 @@ namespace UE::ImgMedia
 		int64 BaseOffset = 0;
 		int64 SampleSize = 0;
 		TUniquePtr<FArchive> FileReader;
+
+		/** Optional mapping over the container, null when mapping is off or unsupported. */
+		FAccessUnitFileMapping Mapping;
 	};
 
 	/**
@@ -348,17 +475,23 @@ namespace UE::ImgMedia
 		return TotalSize;
 	}
 	
+	/** Display name of a TMV codec, given as a FOURCC or a file extension. Ex: "apv1" -> "APV (TMV)". */
+	FString GetTmvFormatName(const FString& InCodecFormat)
+	{
+		const FString CodecName = InCodecFormat.Equals(TEXT("apv1"), ESearchCase::IgnoreCase) ? FString(TEXT("APV")) : InCodecFormat.ToUpper();
+		return FString::Printf(TEXT("%s (TMV)"), *CodecName);
+	}
+
 	void FillFrameInfo(
-		const ITmvMediaDecoderFactory& InDecoderFactory, 
+		const FString& InFormatName,
 		const TArray<FTmvMediaFrameMipInfo>& InMipInfos, 
 		const FTmvMediaDemuxerTrackInfo* InVideoTrackInfo,
 		FImgMediaFrameInfo& OutInfo)
 	{
-		OutInfo.CompressionName = InDecoderFactory.GetName();	// todo: codec: APV, or one of the exr compressions.
 		OutInfo.Dim = FIntPoint(InMipInfos[0].Width, InMipInfos[0].Height);
 		OutInfo.NumMipLevels = InMipInfos.Num();
 		OutInfo.UncompressedSize = CalculateMemorySizeInBytes(InMipInfos);
-		OutInfo.FormatName = "TMV";	// todo: Could be EXR or APV.
+		OutInfo.FormatName = InFormatName;
 		if (InVideoTrackInfo)
 		{
 			if (InVideoTrackInfo->ConstantSampleDuration > 0 && InVideoTrackInfo->Timescale > 0)
@@ -419,6 +552,7 @@ namespace UE::ImgMedia
 		const TSharedPtr<FTmvMediaTextureSampleConverter>& InSampleConverter,
 		FTmvMediaFrameMipBufferPool& InConverterBufferPool,
 		const FTmvMediaFrameMipInfo& InTmvMipInfo,
+		FTmvOverflowHysteresis& InOutOverflowHysteresis,
 		FTmvMediaDecoderMipRequest& OutMipRequest
 		)
 	{
@@ -509,7 +643,8 @@ namespace UE::ImgMedia
 								// impossible (4 GB RHI ceiling, etc.). Skip the
 								// tile with a one-shot overflow warning.
 								++NumOverflowed;
-								if (NumOverflowed == 1)
+								// A persistent overflow hits every read; warn once, when it starts.
+								if (NumOverflowed == 1 && InOutOverflowHysteresis.ClaimOverflowWarning())
 								{
 									UE_LOGF(LogImgMedia, Warning,
 										"TmvSetupMipRequest mip=%d: AllocateSlot returned INDEX_NONE even after blocking-grow retries. Tile (%d,%d) skipped.",
@@ -714,7 +849,7 @@ namespace UE::ImgMedia
 			Demuxer->Close();
 			return nullptr;
 		}
-		return MakeShared<FTmvContainerImgMediaReader>(InLoader, DecoderFactory.ToSharedRef(), Demuxer, VideoTrackIndex, InMediaFilePath);
+		return MakeShared<FTmvContainerImgMediaReader>(InLoader, DecoderFactory.ToSharedRef(), CodecFormat, Demuxer, VideoTrackIndex, InMediaFilePath);
 	}
 }
 
@@ -722,9 +857,10 @@ namespace UE::ImgMedia
 // FTmvImgMediaReader (abstract base)
 // -------------------------------------------------------------------------------------------------
 
-FTmvImgMediaReader::FTmvImgMediaReader(const TSharedRef<FImgMediaLoader>& InLoader, const TSharedRef<ITmvMediaDecoderFactory>& InDecoderFactory)
+FTmvImgMediaReader::FTmvImgMediaReader(const TSharedRef<FImgMediaLoader>& InLoader, const TSharedRef<ITmvMediaDecoderFactory>& InDecoderFactory, const FString& InCodecFormat)
 	: LoaderWeak(InLoader)
 	, DecoderFactory(InDecoderFactory)
+	, FormatName(UE::ImgMedia::GetTmvFormatName(InCodecFormat))
 {
 	using namespace UE::ImgMedia;
 	DecoderPool = MakeShared<FTmvDecoderPool>();
@@ -792,6 +928,11 @@ bool FTmvImgMediaReader::IsContainerFileExtensionSupported(const FString& InExte
 	return ITmvMediaModule::GetOrLoad().FindDemuxerFactoryForExtension(InExtension).IsValid();
 }
 
+FString FTmvImgMediaReader::GetDecoderName() const
+{
+	return DecoderFactory->GetName();
+}
+
 TSharedPtr<FImgMediaTextureSample, ESPMode::ThreadSafe> FTmvImgMediaReader::CreateSample()
 {
 	return MakeShared<FTmvImgMediaTextureSample, ESPMode::ThreadSafe>();
@@ -813,7 +954,7 @@ TSharedPtr<FTmvImgMediaReader> FTmvImgMediaReader::CreateReader(const TSharedRef
 	TSharedPtr<ITmvMediaDecoderFactory, ESPMode::ThreadSafe> Factory = TmvModule.GetBestDecoderFactoryForFormat(Extension, {});
 	if (Factory.IsValid())
 	{
-		return MakeShared<FTmvFileSequenceImgMediaReader>(InLoader, Factory.ToSharedRef());
+		return MakeShared<FTmvFileSequenceImgMediaReader>(InLoader, Factory.ToSharedRef(), Extension);
 	}
 	return nullptr;
 }
@@ -844,7 +985,7 @@ bool FTmvImgMediaReader::GetFrameInfo(const FString& InImagePath, FImgMediaFrame
 		}
 	}
 
-	FillFrameInfo(*DecoderFactory, MipInfos, GetVideoTrackInfo(), OutInfo);
+	FillFrameInfo(FormatName, MipInfos, GetVideoTrackInfo(), OutInfo);
 	
 	return true;
 }
@@ -988,7 +1129,7 @@ bool FTmvImgMediaReader::ReadFrame(int32 InFrameId, const TMap<int32, FMediaTile
 	}
 
 	FImgMediaFrameInfo FrameInfo;
-	FillFrameInfo(*DecoderFactory, MipInfos, GetVideoTrackInfo(), FrameInfo);
+	FillFrameInfo(FormatName, MipInfos, GetVideoTrackInfo(), FrameInfo);
 	OutFrame->SetInfo(FrameInfo);
 
 	TSharedPtr<FTmvMediaTextureSampleConverter> SampleConverter = OutFrame->GetOrCreateSampleConverter<FTmvMediaTextureSampleConverter>();
@@ -1004,6 +1145,56 @@ bool FTmvImgMediaReader::ReadFrame(int32 InFrameId, const TMap<int32, FMediaTile
 	ConverterParams.bHasTiles = FrameInfo.bHasTiles;
 	ConverterParams.TileDimWithBorders = FrameInfo.TileDimensions + FrameInfo.TileBorder * 2;
 	ConverterParams.SourceColorSettings = Loader->GetSourceColorSettings();
+
+	const int32 NumMipLevels = Loader->GetNumMipLevels();
+
+	// Force mip level to be upscaled to all higher quality mips.
+	TMap<int32, FMediaTileSelection> MipTilesCopy = InMipTiles;
+	int32 MipToUpscale = FMath::Clamp(Loader->GetMinimumLevelToUpscale(), -1, NumMipLevels - 1);
+
+	// Force MipToUpscale to the smallest mip when the shader's overflow-fallback
+	// path (discard for unmapped tiles) can fire and we have no project-supplied
+	// upscale layer. The decision (and its post-overflow hysteresis) lives in
+	// FTmvOverflowHysteresis.
+	const bool bForceUpscaleForFallback = OverflowHysteresis.ShouldForceUpscaleFallback();
+	if (bForceUpscaleForFallback && MipToUpscale < 0 && NumMipLevels > 0)
+	{
+		MipToUpscale = NumMipLevels - 1;
+	}
+
+	if (NumMipLevels > 1 && MipToUpscale >= 0)
+	{
+		ConverterParams.UpscaleMip = MipToUpscale;
+
+		FMediaTileSelection FullSelection = FMediaTileSelection::CreateForTargetMipLevel(ConverterParams.FullResolution, FrameInfo.TileDimensions, MipToUpscale, true);
+		if (MipTilesCopy.Contains(MipToUpscale))
+		{
+			MipTilesCopy[MipToUpscale] = FullSelection;
+		}
+		else
+		{
+			MipTilesCopy.Add(MipToUpscale, FullSelection);
+		}
+	}
+
+	// A read that asks for every tile of a mip gains nothing from a virtualized buffer: the buffer holds every tile
+	// anyway, and a virtualized one caps how many frames' tiles fit. Every read of a player with no tile visibility
+	// provider is one. A mip too large for one RHI buffer stays virtualized. A mip that already has a buffer keeps its
+	// layout: the tile descriptors built below must match it.
+	{
+		const bool bVirtualizeFullMipReads = UE::TmvMedia::ShouldVirtualizeFullMipReads();
+		for (FTmvMediaFrameMipInfo& Mi : MipInfos)
+		{
+			if (const FTmvMediaFrameMipBufferHandle ExistingBuffer = SampleConverter->FindMipLevelBuffer(Mi.MipLevel))
+			{
+				Mi.bAllowVirtualization = ExistingBuffer->IsAllocatedVirtualized();
+				continue;
+			}
+			const FMediaTileSelection* Selection = MipTilesCopy.Find(Mi.MipLevel);
+			const bool bReadsEveryTile = Selection && Selection->NumVisibleTiles() >= Mi.GetWorstCaseTileCount();
+			Mi.bAllowVirtualization = !bReadsEveryTile || bVirtualizeFullMipReads || Mi.GetMemorySizeInBytes() > MAX_uint32;
+		}
+	}
 
 	// Populate per-tile byte descriptors so the structured-buffer swizzle shader can
 	// look up where each tile lives inside the mip buffer (TiledPartial path) and the
@@ -1039,37 +1230,6 @@ bool FTmvImgMediaReader::ReadFrame(int32 InFrameId, const TMap<int32, FMediaTile
 				// residency map post-decode; non-virtualized mips are filled now.
 				FTmvTileDescriptorBuilder::BuildNaturalIndex(Mi, ConverterParams.TileInfoPerMipLevel[Mi.MipLevel]);
 			}
-		}
-	}
-
-	const int32 NumMipLevels = Loader->GetNumMipLevels();
-
-	// Force mip level to be upscaled to all higher quality mips.
-	TMap<int32, FMediaTileSelection> MipTilesCopy = InMipTiles;
-	int32 MipToUpscale = FMath::Clamp(Loader->GetMinimumLevelToUpscale(), -1, NumMipLevels - 1);
-
-	// Force MipToUpscale to the smallest mip when the shader's overflow-fallback
-	// path (discard for unmapped tiles) can fire and we have no project-supplied
-	// upscale layer. The decision (and its post-overflow hysteresis) lives in
-	// FTmvOverflowHysteresis.
-	const bool bForceUpscaleForFallback = OverflowHysteresis.ShouldForceUpscaleFallback();
-	if (bForceUpscaleForFallback && MipToUpscale < 0 && NumMipLevels > 0)
-	{
-		MipToUpscale = NumMipLevels - 1;
-	}
-
-	if (NumMipLevels > 1 && MipToUpscale >= 0)
-	{
-		ConverterParams.UpscaleMip = MipToUpscale;
-
-		FMediaTileSelection FullSelection = FMediaTileSelection::CreateForTargetMipLevel(ConverterParams.FullResolution, FrameInfo.TileDimensions, MipToUpscale, true);
-		if (MipTilesCopy.Contains(MipToUpscale))
-		{
-			MipTilesCopy[MipToUpscale] = FullSelection;
-		}
-		else
-		{
-			MipTilesCopy.Add(MipToUpscale, FullSelection);
 		}
 	}
 
@@ -1151,6 +1311,7 @@ bool FTmvImgMediaReader::ReadFrame(int32 InFrameId, const TMap<int32, FMediaTile
 			SampleConverter,
 			*FrameMipBufferPool,
 			*MipInfo,
+			OverflowHysteresis,
 			MipRequests.Emplace_GetRef());
 
 		switch (Result)
@@ -1236,12 +1397,20 @@ bool FTmvImgMediaReader::ReadFrame(int32 InFrameId, const TMap<int32, FMediaTile
 			// Use the buffer's latched decision, not Mi.IsVirtualized() (live CVars):
 			// the decode that just ran could span a CVar toggle, and the rebuild must
 			// match the buffer the decoder actually wrote into.
-			if (!MipRequest.MipBuffer.IsValid() || !MipRequest.MipBuffer->IsAllocatedVirtualized())
+			if (!MipRequest.MipBuffer.IsValid() || !ConverterParams.TileInfoPerMipLevel.IsValidIndex(Mi.MipLevel))
 			{
 				continue;
 			}
-			if (!ConverterParams.TileInfoPerMipLevel.IsValidIndex(Mi.MipLevel))
+			if (!MipRequest.MipBuffer->IsAllocatedVirtualized())
 			{
+				// Another player's read of this frame can create the buffer non-virtualized after this read zeroed
+				// the mip's descriptors for a virtualized one: fill them for the buffer's natural tile order.
+				if (Mi.IsVirtualized())
+				{
+					FTmvMediaFrameMipInfo NaturalMipInfo = Mi;
+					NaturalMipInfo.bAllowVirtualization = false;
+					FTmvTileDescriptorBuilder::BuildNaturalIndex(NaturalMipInfo, ConverterParams.TileInfoPerMipLevel[Mi.MipLevel]);
+				}
 				continue;
 			}
 
@@ -1277,6 +1446,17 @@ bool FTmvImgMediaReader::ReadFrame(int32 InFrameId, const TMap<int32, FMediaTile
 			UE_LOGF(LogImgMedia, Verbose, "TmvImgMediaReader: Failed tile/mip decoding request for mip %d, frame %d.", MipLevel, InFrameId);
 		}
 	}
+
+	// Tiles and mips actually decoded for this frame, emitted to the CSV profiler so an A/B
+	// can show the two runs did the same work. Two variants that resolved to different tile
+	// residency have decoded different workloads and their frame times are not comparable,
+	// which is the easiest way for a playback comparison to be quietly wrong.
+	// Global category so the stat is captured without needing -csvCategories; the ImgMedia
+	// category is registered default-off.
+	// Accumulate rather than Set: several access units can complete within one CSV frame
+	// (decoding runs on workers), and Set would keep only the last, understating the work.
+	CSV_CUSTOM_STAT_GLOBAL(TmvTilesDecoded, OutFrame->NumTilesRead, ECsvCustomStatOp::Accumulate);
+	CSV_CUSTOM_STAT_GLOBAL(TmvFramesDecoded, 1, ECsvCustomStatOp::Accumulate);
 
 	// Create viewport(s) with all mip/tiles present in the frame.
 	UpdateTmvConverterViewports(ConverterParams, SampleConverter, OutFrame, ConverterParams.Viewports);
@@ -1337,8 +1517,8 @@ bool FTmvImgMediaReader::ReadFrame(int32 InFrameId, const TMap<int32, FMediaTile
 // FTmvFileSequenceImgMediaReader
 // -------------------------------------------------------------------------------------------------
 
-FTmvFileSequenceImgMediaReader::FTmvFileSequenceImgMediaReader(const TSharedRef<FImgMediaLoader>& InLoader, const TSharedRef<ITmvMediaDecoderFactory>& InDecoderFactory)
-	: FTmvImgMediaReader(InLoader, InDecoderFactory)
+FTmvFileSequenceImgMediaReader::FTmvFileSequenceImgMediaReader(const TSharedRef<FImgMediaLoader>& InLoader, const TSharedRef<ITmvMediaDecoderFactory>& InDecoderFactory, const FString& InCodecFormat)
+	: FTmvImgMediaReader(InLoader, InDecoderFactory, InCodecFormat)
 {
 }
 
@@ -1350,7 +1530,7 @@ TUniquePtr<ITmvMediaDecoderAccessUnit> FTmvFileSequenceImgMediaReader::CreateAcc
 		return nullptr;
 	}
 
-	const FString& ImagePath = Loader->GetImagePath(InFrameId, 0);
+	const FString& ImagePath = Loader->GetImagePath(InFrameId);
 	auto AccessUnit = MakeUnique<UE::ImgMedia::FFileAccessUnit>(ImagePath, InFrameId);
 	if (!AccessUnit->IsValid())
 	{
@@ -1367,10 +1547,11 @@ TUniquePtr<ITmvMediaDecoderAccessUnit> FTmvFileSequenceImgMediaReader::CreateAcc
 FTmvContainerImgMediaReader::FTmvContainerImgMediaReader(
 	const TSharedRef<FImgMediaLoader>& InLoader,
 	const TSharedRef<ITmvMediaDecoderFactory>& InDecoderFactory,
+	const FString& InCodecFormat,
 	const TSharedPtr<ITmvMediaDemuxer, ESPMode::ThreadSafe>& InDemuxer,
 	int32 InTrackIndex,
 	const FString& InContainerFilePath)
-	: FTmvImgMediaReader(InLoader, InDecoderFactory)
+	: FTmvImgMediaReader(InLoader, InDecoderFactory, InCodecFormat)
 	, Demuxer(InDemuxer)
 	, DemuxerTrackIndex(InTrackIndex)
 	, ContainerFilePath(InContainerFilePath)

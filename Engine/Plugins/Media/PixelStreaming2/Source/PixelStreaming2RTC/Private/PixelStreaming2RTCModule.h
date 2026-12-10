@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -38,6 +39,7 @@ namespace UE::PixelStreaming2
 		virtual bool					 SupportsFeature(EMediaFeature Feature) const override;
 		virtual FGuid					 GetPlayerPluginGUID() const override;
 		virtual const TArray<FString>&	 GetSupportedPlatforms() const override;
+		virtual TArray<FString>			 GetSupportedUriSchemes() const override;
 		// End IMediaPlayerFactory
 
 		TSharedPtr<FSharedTickableTasks>		  GetSharedTickableTasks();

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 using System;
 using System.Collections.Generic;
@@ -110,6 +111,7 @@ namespace UnrealGameSync
 
 			AutomaticallyRunAtStartupCheckBox.Checked = IsAutomaticallyRunAtStartup();
 			KeepInTrayCheckBox.Checked = settings.KeepInTray;
+			FilterProjectsByWorkspaceCheckBox.Checked = settings.FilterProjectsByWorkspace;
 
 			foreach (KeyValuePair<string, string> themeIdNamePair in settings.ThemeList)
 			{
@@ -318,11 +320,12 @@ namespace UnrealGameSync
 				key.DeleteValue("UnrealGameSync", false);
 			}
 
-			if (_settings.KeepInTray != KeepInTrayCheckBox.Checked || _settings.SyncOptions.NumThreads != ParallelSyncThreadsSpinner.Value)
+			if (_settings.KeepInTray != KeepInTrayCheckBox.Checked || _settings.SyncOptions.NumThreads != ParallelSyncThreadsSpinner.Value || _settings.FilterProjectsByWorkspace != FilterProjectsByWorkspaceCheckBox.Checked)
 			{
 				int numThreads = (int)ParallelSyncThreadsSpinner.Value;
 				_settings.SyncOptions.NumThreads = (numThreads != PerforceSyncOptions.DefaultNumThreads) ? (int?)numThreads : null;
 				_settings.KeepInTray = KeepInTrayCheckBox.Checked;
+				_settings.FilterProjectsByWorkspace = FilterProjectsByWorkspaceCheckBox.Checked;
 				_settings.Save(_logger);
 			}
 

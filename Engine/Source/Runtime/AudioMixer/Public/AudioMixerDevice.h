@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -155,6 +156,7 @@ namespace Audio
 		AUDIOMIXER_API virtual FAudioPlatformSettings GetPlatformSettings() const override;
 		AUDIOMIXER_API virtual void RegisterSoundSubmix(USoundSubmixBase* SoundSubmix, bool bInit = true) override;
 		AUDIOMIXER_API virtual void UnregisterSoundSubmix(const USoundSubmixBase* SoundSubmix, const bool bReparentChildren) override;
+		AUDIOMIXER_API virtual bool IsSubmixRunning(const USoundSubmixBase* SoundSubmix) const override;
 
 		AUDIOMIXER_API virtual int32 GetNumActiveSources() const override;
 
@@ -437,12 +439,6 @@ namespace Audio
 		void UpdateSubmixesAlivePingTime();
 		void SendSubmixesSendLevelTraceMessages();
 
-		void RegisterSubmixEnvelopeFollowerCVars();
-		void UnregisterSubmixEnvelopeFollowerCVars();
-
-		void OnStartSubmixEnvelopeFollowerCVarChanged(IConsoleVariable* InStartSubmixEnvelopeFollowerCVar);
-		void OnStopSubmixEnvelopeFollowerCVarChanged(IConsoleVariable* InStopSubmixEnvelopeFollowerCVar);
-
 		void StartSubmixEnvelopeFollowing(const FMixerSubmixPtr& InSubmix);
 		void StopSubmixEnvelopeFollowing(const FMixerSubmixPtr& InSubmix);
 
@@ -543,10 +539,7 @@ namespace Audio
 
 #if UE_AUDIO_PROFILERTRACE_ENABLED
 		TSet<uint32> SubmixesWithAutoEnvelopeFollowers;
-		TSet<FString> SubmixesWithCVarEnvelopeFollowers;
 
-		IConsoleVariable* StartSubmixEnvelopeFollowerCVar = nullptr;
-		IConsoleVariable* StopSubmixEnvelopeFollowerCVar  = nullptr;
 		IConsoleObject*   ResetMainSubmixAnalyzersCmd     = nullptr;
 
 		TUniquePtr<FEnvelopeFollower> MainSubmixTruePeakEnvelopeFollower;

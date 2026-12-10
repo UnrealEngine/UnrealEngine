@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -112,7 +113,6 @@
 #include "Internationalization/TextLocalizationManager.h"
 #include "Misc/Optional.h"
 #include "Templates/UniquePtr.h"
-#include "Templates/IsArray.h"
 #include "Templates/RemoveExtent.h"
 #include "Internationalization/Internationalization.h"
 #include "Templates/UniqueObj.h"
@@ -521,11 +521,6 @@
 #include "Model.h"
 #include "UnrealEngine.h"
 #include "Engine/BlueprintGeneratedClass.h"
-#include "ParticleHelper.h"
-#include "MeshParticleVertexFactory.h"
-#include "ParticleVertexFactory.h"
 #include "AlphaBlend.h"
 #include "Animation/AnimCompositeBase.h"
-#include "Particles/ParticleSystem.h"
-#include "Particles/Emitter.h"
 #include "TimerManager.h"

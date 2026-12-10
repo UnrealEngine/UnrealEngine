@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "UAFStyle.h"
 #include "Brushes/SlateBoxBrush.h"
@@ -15,6 +16,8 @@
 #define IMAGE_PLUGIN_BRUSH_SVG( RelativePath, ... ) FSlateVectorImageBrush( FUAFStyle::InResources(RelativePath), __VA_ARGS__)
 #define PLUGIN_BOX_BRUSH_BRUSH( RelativePath, ... ) FSlateBoxBrush( FUAFStyle::InResources(RelativePath), __VA_ARGS__)
 
+using namespace CoreStyleConstants;
+
 FUAFStyle::FUAFStyle()
 	: FSlateStyleSet(TEXT("UAFStyle"))
 {
@@ -26,6 +29,7 @@ FUAFStyle::FUAFStyle()
 	SetTraitStyles();
 	SetAssetWizardStyles();
 	SetSetBindingStyles();
+	SetBindableValueStyles();
 	SetBlendProfileStyles();
 
 	FSlateStyleRegistry::RegisterSlateStyle(*this);
@@ -38,8 +42,6 @@ FUAFStyle::~FUAFStyle()
 
 void FUAFStyle::SetClassIcons()
 {
-	const FVector2D Icon16x16(16.0f, 16.0f);
-	
 	Set("ClassIcon.UAFSharedVariables", new IMAGE_PLUGIN_BRUSH_SVG("Icons/Archive_16.svg", Icon16x16));
 	Set("ClassIcon.UAFSystem", new IMAGE_BRUSH_SVG("Starship/Common/Modules", Icon16x16 ));
 	Set("ClassIcon.UAFAnimGraph", new IMAGE_BRUSH_SVG("Starship/Blueprints/icon_BlueprintEditor_EventGraph", Icon16x16));
@@ -59,7 +61,6 @@ void FUAFStyle::SetVariablesOutlinerStyles()
 		.SetFont(DEFAULT_FONT("Regular", 8))
 		.SetColorAndOpacity(FSlateColor::UseForeground()));
 
-	const FVector2D Icon14x14(14.0f, 14.0f);
 	const FButtonStyle CloseButtonStyle = FButtonStyle()
 		.SetNormal(CORE_IMAGE_BRUSH_SVG("Starship/Common/close-small", Icon14x14, FStyleColors::Foreground))
 		.SetPressed(CORE_IMAGE_BRUSH_SVG("Starship/Common/close-small", Icon14x14, FStyleColors::Foreground))
@@ -95,9 +96,6 @@ void FUAFStyle::SetTraitStyles()
 
 void FUAFStyle::SetAssetWizardStyles()
 {
-	const FVector2D Icon16x16(16.0f, 16.0f);
-	const FVector2D Icon64x64(64.0f, 64.0f);
-	
 	Set("AssetWizard.OpenExternal", new FSlateVectorImageBrush(InResources("Icons/Wizard/OpenExternal.svg"),Icon16x16));
 	Set("AssetWizard.Template", new FSlateVectorImageBrush(InResources("Icons/Wizard/Template.svg"),Icon64x64));
 
@@ -112,18 +110,27 @@ void FUAFStyle::SetAssetWizardStyles()
 
 void FUAFStyle::SetSetBindingStyles()
 {
-	const FVector2D Icon16x16(16.0f, 16.0f);
-
 	Set("SetBindingEditorCommands.UnbindSelection", new CORE_IMAGE_BRUSH_SVG("Starship/Common/Unlinked", Icon16x16));
 	Set("SetBindingEditorCommands.SelectWithChildren", new IMAGE_PLUGIN_BRUSH_SVG("Icons/SelectAll_16.svg", Icon16x16));
 }
 
+void FUAFStyle::SetBindableValueStyles()
+{
+	Set("BindableValue.ExternalLink", new FSlateVectorImageBrush(InResources("Icons/ExternalBinding_16.svg"), Icon16x16));
+
+	// 16x16 version of the conversion icon (20x20 by default) to match other drag/drop iconography sizing.
+	FSlateBrush* CoercionFeedbackBrush = new FSlateBrush(*FAppStyle::GetBrush(TEXT("Icons.Convert")));
+	CoercionFeedbackBrush->ImageSize = Icon16x16;
+	Set("BindableValue.CoercionFeedback", CoercionFeedbackBrush);
+}
+
 void FUAFStyle::SetBlendProfileStyles()
 {
-	const FVector2D Icon16x16(16.0f, 16.0f);
-
 	Set("BlendProfiles.TimeProfile", new IMAGE_BRUSH_SVG("Starship/Common/Realtime", Icon16x16));
 	Set("BlendProfiles.WeightProfile", new FSlateVectorImageBrush(InResources("Icons/Weight_16.svg"),Icon16x16));
+
+	Set("AbstractSkeleton.Set", new FSlateVectorImageBrush(InResources("Icons/Set_16.svg"), Icon16x16));
+	Set("AbstractSkeleton.Label", new FSlateVectorImageBrush(InResources("Icons/Label_16.svg"), Icon16x16));
 }
 
 FUAFStyle& FUAFStyle::Get()

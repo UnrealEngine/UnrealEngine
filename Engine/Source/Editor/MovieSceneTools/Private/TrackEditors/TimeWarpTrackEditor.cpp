@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "TrackEditors/TimeWarpTrackEditor.h"
 #include "ISequencer.h"
@@ -125,6 +126,14 @@ struct FScrubberHotspot : ITrackAreaHotspot
 				}
 			}
 			void OnEndDrag( const FPointerEvent& MouseEvent, FVector2D LocalMousePos, const FVirtualTrackArea& VirtualTrackArea) override
+			{
+				EndScrubbing();
+			}
+			void OnDragAbandoned() override
+			{
+				EndScrubbing();
+			}
+			void EndScrubbing()
 			{
 				if (TSharedPtr<ISequencer> Sequencer = WeakSequencer.Pin())
 				{
@@ -424,7 +433,7 @@ void FTimeWarpTrackEditor::HandleAddTimeWarpTrack(TSubclassOf<UMovieSceneTimeWar
 	NewGetter->InitializeDefaults(NewSection);
 	TimeWarp->Set(NewGetter);
 
-	NewTrack->AddSection(*NewSection);
+	NewTrack->UMovieSceneTrack::AddSection(*NewSection);
 
 	FocusedMovieScene->AddGivenTrack(NewTrack);
 	SequencerPtr->OnAddTrack(NewTrack, FGuid());

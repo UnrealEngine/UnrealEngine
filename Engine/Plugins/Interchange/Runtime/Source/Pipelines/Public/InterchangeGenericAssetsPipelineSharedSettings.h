@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -105,6 +106,10 @@ public:
 	/** If checked, sections with matching materials are kept separate and will not get combined. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Common Meshes")
 	bool bKeepSectionsSeparate = false;
+	
+	/** If checked, polygons will be retained if the import format supports. Otherwise, meshes will be stored as triangulated only. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Common Meshes")
+	bool bRetainPolygons = false;
 	
 	/** Specify how vertex colors should be imported. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Common Meshes")
@@ -250,7 +255,9 @@ public:
 	}
 
 	/** Create a UInterchangeSkeletonFactoryNode */
-	UE_API UInterchangeSkeletonFactoryNode* CreateSkeletonFactoryNode(UInterchangeBaseNodeContainer* BaseNodeContainer, const FString& RootJointUid, const FString& SourceFileName/*Used for Warning generation*/);
+	UE_API UInterchangeSkeletonFactoryNode* CreateSkeletonFactoryNode(UInterchangeBaseNodeContainer* BaseNodeContainer, 
+		const FString& RootJointUid /*SkeletonId*/, const FString& SourceFileName/*Used for Warning generation*/,
+		const FString& InstancingNodeUid = TEXT(""), const bool bIsFirstInstance = false);
 
 	UE_API bool IsSkeletonValid() const;
 };

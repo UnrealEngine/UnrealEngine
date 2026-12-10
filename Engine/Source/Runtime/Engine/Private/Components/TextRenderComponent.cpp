@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Components/TextRenderComponent.h"
 #include "Internationalization/TextLocalizationManager.h"
@@ -946,15 +947,10 @@ void FTextRenderSceneProxy::GetDynamicRayTracingInstances(FRayTracingInstanceCol
 		}
 		bNeedsToUpdateRayTracingCache = false;
 	}
-	else
-	{
-		RayTracingInstance.bInstanceMaskAndFlagsDirty = false;
-	}
 
 	RayTracingInstance.MaterialsView = MakeArrayView(CachedRayTracingMaterials);
 	RayTracingInstance.Geometry = &RayTracingGeometry;
-	const FMatrix& ThisLocalToWorld = GetLocalToWorld();
-	RayTracingInstance.InstanceTransformsView = MakeArrayView(&ThisLocalToWorld, 1);
+	RayTracingInstance.NumTransforms = 1;
 
 	if (bRayTracingWithWPO && VertexFactory.GetType()->SupportsRayTracingDynamicGeometry())
 	{
@@ -1171,6 +1167,7 @@ void FTextRenderSceneProxy::UpdateRayTracingGeometry_RenderingThread(FRHICommand
 	FRayTracingGeometryInitializer Initializer;
 	Initializer.DebugName = FDebugName(DebugName, DebugNumber++);
 	Initializer.IndexBuffer = IndexBuffer.IndexBufferRHI;
+	Initializer.IndexBufferStride = sizeof(uint32); // FDynamicMeshIndexBuffer32
 	Initializer.TotalPrimitiveCount = IndexBuffer.Indices.Num() / 3;
 	Initializer.GeometryType = RTGT_Triangles;
 	Initializer.bFastBuild = true;

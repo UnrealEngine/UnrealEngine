@@ -1,10 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
 #include "uLang/SourceProject/SourceProject.h"
 #include "uLang/SourceProject/IFileSystem.h"
-#include "uLang/Common/Containers/Function.h"
 #include "uLang/Diagnostics/Glitch.h"
 #include "uLang/JSON/JSON.h"
 
@@ -16,6 +16,7 @@ namespace uLang
 struct SPackageDesc
 {
     CUTF8String _Name;
+    CUTF8String _PublicName;
     CUTF8String _DirPath; // To be used for VSCode workspace. Also for compilation unless _FilePaths is specified.
     TOptional<TArray<CUTF8String>> _FilePaths; // Optional array, so we can distinguish between absence of array vs absence of files
     CSourcePackage::SSettings _Settings;
@@ -42,6 +43,7 @@ struct SWorkspacePackageRef
     CUTF8String _Name;
     CUTF8String _DirPath;
     CUTF8String _VersePath;
+    bool _bReadOnly = false;
 };
 
 // A VSCode workspace
@@ -51,6 +53,8 @@ struct SWorkspaceDesc
     CUTF8String _WorkspaceFilePath;
     bool (*_AddSettingsFunc)(uLang::JSONDocument*, const CUTF8StringView& WorkspaceFilePath);
 };
+
+VERSECOMPILER_API CUTF8String MakeWorkspaceFolderDisplayName(const CUTF8StringView& VersePath, const CUTF8StringView& PublicName, const CUTF8StringView& Name);
 
 /**
  * Helper class to write a source project to disk
@@ -97,7 +101,7 @@ public:
     /**
      * Derive a workspace desc from a source project
      **/
-    VERSECOMPILER_API static SWorkspaceDesc GetWorkspaceDesc(const CSourceProject& Project, const CUTF8String& ProjectFilePath);
+    VERSECOMPILER_API static SWorkspaceDesc GetWorkspaceDesc(const CSourceProject& Project, const CUTF8String& ProjectFilePath, const CUTF8String& DigestsDir, const ::TArray<CUTF8String> ProjectContentDirs);
 
 private:
 

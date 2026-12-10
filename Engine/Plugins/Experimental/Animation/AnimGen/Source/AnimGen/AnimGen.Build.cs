@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 using UnrealBuildTool;
 
@@ -31,6 +32,7 @@ public class AnimGen : ModuleRules
 				"UAF",
 				"UAFAnimGraph",
 				"UAFPoseSearch",
+				"Engine",
 				// ... add other public dependencies that you statically link with here ...
 			}
 			);
@@ -42,9 +44,9 @@ public class AnimGen : ModuleRules
 				"InputCore",
 				"NetCore",
 				"CoreUObject",
-				"Engine",
 				"Slate",
 				"SlateCore",
+				"Json",
 				"Projects",
 				"NNE",
 				"NNERuntimeBasicCpu",
@@ -56,6 +58,12 @@ public class AnimGen : ModuleRules
 			);
 		
 		
+		if (Target.bBuildEditor)
+		{
+			// Public because the editor-only trainers expose training subprocess, shared memory and notification types in their headers
+			PublicDependencyModuleNames.AddRange(new string[] { "LearningTraining", "Slate" });
+		}
+
 		DynamicallyLoadedModuleNames.AddRange(
 			new string[]
 			{

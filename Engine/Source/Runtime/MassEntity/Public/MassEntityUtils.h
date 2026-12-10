@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -21,8 +22,8 @@ MASSENTITY_API extern EProcessorExecutionFlags DetermineProcessorExecutionFlags(
 /** based on the given World (which can be null), the function determines additional level tick types for the processing phases */
 uint8 DetermineProcessorSupportedTickTypes(const UWorld* World);
 
-/** 
- * Fills OutEntityCollections with per-archetype FMassArchetypeEntityCollection instances. 
+/**
+ * Fills OutEntityCollections with per-archetype FMassArchetypeEntityCollection instances.
  * @param DuplicatesHandling used to inform the function whether to expect duplicates.
  */
 MASSENTITY_API extern void CreateEntityCollections(const FMassEntityManager& EntityManager, const TConstArrayView<FMassEntityHandle> Entities

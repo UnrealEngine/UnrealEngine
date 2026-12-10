@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -51,6 +52,9 @@ struct FCachedAnimStateData
 
 	/** Is State active? */
 	ENGINE_API bool IsActiveState(class UAnimInstance& InAnimInstance) const;
+
+	/** Get the current elapsed time of the cached state machine's active state */
+	ENGINE_API float GetCurrentStateElapsedTime(UAnimInstance& InAnimInstance) const;
 
 	ENGINE_API bool WasAnimNotifyStateActive(UAnimInstance& InAnimInstance, TSubclassOf<UAnimNotifyState> AnimNotifyStateType) const;
 		

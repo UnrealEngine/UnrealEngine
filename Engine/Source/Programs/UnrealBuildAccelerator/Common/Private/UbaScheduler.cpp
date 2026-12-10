@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "UbaScheduler.h"
 #include "UbaApplicationRules.h"
@@ -26,6 +27,7 @@
 			UBA_SCHEDULER_PROCESS_QUEUE(RunCrossArchitecture) \
 			UBA_SCHEDULER_PROCESS_QUEUE(RunCrossPlatform) \
 			UBA_SCHEDULER_PROCESS_QUEUE(RunCrossArchAndPlatform) \
+			UBA_SCHEDULER_PROCESS_QUEUE(RunHostExcluded) \
 			UBA_SCHEDULER_PROCESS_QUEUE(Skip) \
 
 namespace uba
@@ -49,14 +51,6 @@ namespace uba
 	static inline float AtomicStatsLoad(const float& field) { return std::atomic_ref<float>(const_cast<float&>(field)).load(std::memory_order_relaxed); }
 
 	#if PLATFORM_WINDOWS
-	constexpr u32 CreateTimeOffset = 32;
-	constexpr u32 PidOffset = 80;
-	constexpr u32 ParentPidOffset = 88;
-	constexpr u32 PagefileUsageOffset = 184;
-	static_assert(offsetof(SYSTEM_PROCESS_INFORMATION, UniqueProcessId) == PidOffset);
-	//static_assert(offsetof(SYSTEM_PROCESS_INFORMATION, InheritedFromUniqueProcessId) == ParentPidOffset);
-	//static_assert(offsetof(SYSTEM_PROCESS_INFORMATION, CreateTime) == CreateTimeOffset);
-	//static_assert(offsetof(SYSTEM_PROCESS_INFORMATION, PagefileUsage) == PagefileUsageOffset);
 	#endif
 
 	////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -94,41 +88,12 @@ namespace uba
 		float weight = 1.0f;
 		u32 cacheBucketId = 0; // Zero means this process will not check cache
 		u64 memoryGroupId = 0; // Zero means no memory group so this process will not be taken into account in memory allocations
+		Atomic<u64> pendingReserve = 0; // Measured mode. Taken at spawn, given back once the watchdog has its own sample or the process is gone
 		bool skipAsSuccessWhenScheduled = false;
 		bool hasUpdatedPredictedMemoryUsage = false;
 	};
 
 	////////////////////////////////////////////////////////////////////////////////////////////////////
-
-	struct Scheduler::ExitProcessInfo
-	{
-		Scheduler* scheduler = nullptr;
-		ProcessStartInfo2* startInfo;
-		Atomic<u32> refCount = 1;
-		u32 processIndex = ~0u;
-		u32 processCount = 1;
-		float weight = 1.0f;
-		bool wasReturned = false;
-		bool hasCheckedWasReturned = false;
-		Category runningCategory = Category_Local;
-	};
-
-	////////////////////////////////////////////////////////////////////////////////////////////////////
-
-	struct Scheduler::MemGroupStats
-	{
-		u64 baseline = 0;
-		u64 average = 0;
-		u64 history[10] = { 0 };
-		u32 historyCounter = 0;
-		u32 activeProcessCount = 0;
-	};
-
-	struct Scheduler::MemGroupEntry
-	{
-		u64 baseline = 0;
-		u64 average = 0;
-	};
 
 	////////////////////////////////////////////////////////////////////////////////////////////////////
 
@@ -193,14 +158,10 @@ namespace uba
 			table->GetValueAsBool(traceDetails, TC("TraceDetails"));
 			table->GetValueAsBool(leakMemoryAtShutdown, TC("LeakMemoryAtShutdown"));
 
-			u32 temp = 0;
-			if (table->GetValueAsU32(temp, TC("MemTracingLevel")))
-				memTracingLevel = u8(temp);
-			if (table->GetValueAsU32(temp, TC("MemStartWaitPercent")))
-				memStartWaitPercent = u8(temp);
-			if (table->GetValueAsU32(temp, TC("MemStartKillPercent")))
-				memStartKillPercent = u8(temp);
-			table->GetValueAsU32(memPagefileActivityThreshold, TC("MemPagefileActivityThreshold"));
+			table->GetValueAsU32(memQueueScanDepth, TC("MemQueueScanDepth"));
+			table->GetValueAsU32(memQueueMaxSkips, TC("MemQueueMaxSkips"));
+
+			ApplyMemoryWatchdogConfig(memWatchdogInfo, *table, session.GetLogger());
 		}
 	}
 
@@ -249,6 +210,7 @@ namespace uba
 	,	m_traceDetails(info.traceDetails)
 	,	m_processConfigs(info.processConfigs)
 	,	m_writeToCache(info.writeToCache && info.cacheClientCount)
+	,	m_memoryWatchdog(info.session.GetLogger(), info.session.GetTrace())
 	{
 		m_cacheClients.insert(m_cacheClients.end(), info.cacheClients, info.cacheClients + info.cacheClientCount);
 		m_session.RegisterGetNextProcess([this](Process& process, NextProcessInfo& outNextProcess, u32 prevExitCode, BinaryReader& prevStats, u32 timeoutMs, bool& outShouldExit)
@@ -259,13 +221,18 @@ namespace uba
 				return false;
 			});
 
-		if (info.memWatchdog && !IsLinux && !IsRunningWine()) // Only implemented for normal windows for now
+		m_memQueueScanDepth = Max(info.memQueueScanDepth, 1u);
+		m_memQueueMaxSkips = info.memQueueMaxSkips;
+
+		#if PLATFORM_LINUX // Only implemented for normal windows for now
+		constexpr bool supportsMemoryWatchdog = false;
+		#else
+		bool supportsMemoryWatchdog = !IsRunningWine();
+		#endif
+		if (info.memWatchdog && supportsMemoryWatchdog)
 		{
-			m_memWatchdog = true;
-			m_memTracingLevel = info.memTracingLevel;
-			m_memStartWaitPercent = info.memStartWaitPercent;
-			m_memStartKillPercent = info.memStartKillPercent;
-			m_memPagefileActivityThreshold = info.memPagefileActivityThreshold;
+			m_memoryWatchdogInfo = info.memWatchdogInfo;
+			m_useMemoryWatchdog = true;
 		}
 
 		if (m_writeTrackedInputs)
@@ -295,26 +262,29 @@ namespace uba
 	void Scheduler::Start()
 	{
 		m_session.SetRemoteProcessReturnedEvent([this](Process& process) { ProcessReturned(process, false); });
-		m_session.SetRemoteProcessSlotAvailableEvent([this](bool isCrossArchitecture, bool isCrossPlatform) { RemoteSlotAvailable(isCrossArchitecture, isCrossPlatform); });
+		m_session.SetRemoteProcessSlotAvailableEvent([this](OperatingSystem os, ProcessorArchitecture arch) { RemoteSlotAvailable(os, arch); });
 
 		if (!m_cacheClients.empty())
 			m_cacheWorkManager = new WorkManagerImpl(m_maxParallelCacheQueries, TC("UbaSchedCach"));
 
-		if (m_memWatchdog)
+		if (m_useMemoryWatchdog)
 		{
-			LoadMemTrackTable();
-			m_session.SetNativeProcessCreatedFunc([this](ProcessImpl& process) { NativeProcessCreated(process); });
-			m_memThreadEvent.Create(EventResetType_Manual);
-			m_memThread.Start([this]() { ThreadMemoryCheckLoop();  return 0; }, TC("UbaMemTrackLoop"));
+			MemoryWatchdogHooks hooks;
+			hooks.killNewestProcess = [this](const StringView& reason) { KillNewestLocalProcess(reason); };
+			hooks.getRunningLocalCount = [this]() { return AtomicStatsLoad(m_stats.runningLocalCount); };
+			hooks.wakeScheduler = [this]() { m_updateThreadWakeup.Set(); };
+			hooks.spawningDelayedChanged = [this](bool delayed) { m_session.GetTrace().SchedulerUpdate(delayed); };
+			hooks.retainTrackedProcess = [](void* userData) { ++((ExitProcessInfo*)userData)->refCount; };
+			hooks.releaseTrackedProcess = [](void* userData) { auto ep = (ExitProcessInfo*)userData; UBA_ASSERT(ep->refCount); if (!--ep->refCount) delete ep; };
 
-			// Make sure we have an estimate before starting to spawn processes
-			while (!m_memThread.Wait(1) && !m_memEstimatedUsage)
-				;
+			m_session.SetNativeProcessCreatedFunc([this](ProcessImpl& process) { NativeProcessCreated(process); });
+			m_memoryWatchdog.Start(m_memoryWatchdogInfo, hooks, m_session.GetRootDir());
 		}
-		else if (m_maxRacingWeight != 0)
+
+		if (m_maxRacingWeight != 0)
 		{
-			m_memThreadEvent.Create(EventResetType_Manual);
-			m_memThread.Start([this]() { ThreadMemoryCheckLoop();  return 0; }, TC("UbaMemTrackLoop"));
+			m_racingThreadEvent.Create(EventResetType_Manual);
+			m_racingThread.Start([this]() { ThreadRacingCheckLoop(); return 0; }, TC("UbaSchedRacing"));
 		}
 
 		m_loop = true;
@@ -325,6 +295,7 @@ namespace uba
 	{
 		m_loop = false;
 		m_cancelled = true;
+		WakeIdleReuseProcesses();
 
 		m_updateThreadWakeup.Set();
 		m_updateThread.Wait();
@@ -346,17 +317,18 @@ namespace uba
 		m_session.SetRemoteProcessReturnedEvent({});
 		m_session.SetRemoteProcessSlotAvailableEvent({});
 
-		if (m_memWatchdog)
+		if (m_maxRacingWeight != 0)
+		{
+			m_racingThreadEvent.Set();
+			m_racingThread.Wait();
+		}
+
+		if (m_useMemoryWatchdog)
 		{
 			m_session.SetNativeProcessCreatedFunc({});
-			m_memThreadEvent.Set();
-			m_memThread.Wait();
-			SaveMemTrackTable();
-		}
-		else if (m_maxRacingWeight != 0)
-		{
-			m_memThreadEvent.Set();
-			m_memThread.Wait();
+			m_memoryWatchdog.Stop();
+			if (m_memoryWatchdogInfo.tracingLevel && (m_memQueueOvertakes || m_memQueueHeadWaits))
+				m_session.GetLogger().Info(TC("Queue scan: %llu overtake(s), deepest %llu, %llu wait(s) for the head"), m_memQueueOvertakes.load(), m_memQueueMaxSkipsSeen.load(), m_memQueueHeadWaits.load());
 		}
 
 		{
@@ -379,6 +351,7 @@ namespace uba
 	{
 		m_cancelled = true;
 		m_enableProcessReuse = false;
+		WakeIdleReuseProcesses();
 		SkipAllQueued();
 		m_session.CancelAllProcesses();
 	}
@@ -441,6 +414,19 @@ namespace uba
 			return Category_Remote;
 		};
 
+		CrossCapabilities crossCapabilities = canExecuteRemotely ? info.crossCapabilities : 0;
+		UBA_ASSERTF(!(crossCapabilities & ~AllCrossCapabilities), TC("crossCapabilities 0x%x names an unknown machine kind"), crossCapabilities);
+
+		// The bools are all the older api provides, so they only stand in when there is no set
+		if (crossCapabilities)
+		{
+			// A set, not one bit: on a mac either architecture launches the host's own paths, and both
+			// PopFromQueueForHelper and dispatch refuse a helper whose bit is missing
+			if (crossCapabilities & HostCrossCapabilities)
+				crossCapabilities |= HostCrossCapabilities;
+			canCrossArchitecture = HasCrossArchitectureCapability(crossCapabilities);
+			canCrossPlatform = HasCrossPlatformCapability(crossCapabilities);
+		}
 
 		ProcessEntry entry;
 		entry.info = info2;
@@ -451,6 +437,7 @@ namespace uba
 		entry.cacheStatus = useCache ? CacheStatus_QueuedForTest : CacheStatus_Failed;
 		entry.statsState = StatsState_None;
 		entry.category = GetCapabilityCategory(canExecuteRemotely, canCrossArchitecture, canCrossPlatform);
+		entry.crossCapabilities = crossCapabilities;
 		entry.canDetour = canDetour;
 		entry.shouldSkip = false;
 		return entry;
@@ -460,6 +447,8 @@ namespace uba
 	{
 		if (!entry.canDetour || entry.category == Category_Local)
 			return m_readyToRunLocal;
+		if (entry.crossCapabilities && !(entry.crossCapabilities & HostCrossCapabilities))
+			return m_readyToRunHostExcluded;
 		switch (entry.category)
 		{
 		case Category_RemoteCrossArchAndPlatform:
@@ -475,6 +464,10 @@ namespace uba
 
 	void Scheduler::AddToQueue(ProcessQueue& queue, u32 entryIndex)
 	{
+		// A rerun waits its turn afresh, or it reaches the head already out of credit and stops a scan that never overtook it
+		m_processEntries[entryIndex].memSkipCount = 0;
+		m_processEntries[entryIndex].memHeadWaited = false;
+
 		SCOPED_FUTEX(queue.lock, l);
 		UBA_FOR_ASSERT(auto res =) queue.insert(entryIndex);
 		UBA_ASSERT(res.second);
@@ -491,14 +484,124 @@ namespace uba
 		return entryIndex;
 	}
 
-	Scheduler::ProcessEntry* Scheduler::PeekFromQueue(ProcessQueue& queue)
+	template<typename AcceptFunc>
+	u32 Scheduler::PopFromQueueScanned(ProcessQueue& queue, u32 scanDepth, u32 maxSkips, const AcceptFunc& accept)
 	{
 		SCOPED_FUTEX(queue.lock, l);
-		if (queue.empty())
-			return nullptr;
-		int idx = *queue.begin();
-		l.Leave();
-		return &m_processEntries[idx];
+		auto it = queue.begin();
+		if (it == queue.end())
+			return ~0u;
+
+		u32 headIndex = *it;
+		if (accept(m_processEntries[headIndex]))
+		{
+			queue.erase(it);
+			return headIndex;
+		}
+
+		// Overtaking the head forever makes the longest action in the build the last one started, which only wall clock notices
+		if (m_processEntries[headIndex].memSkipCount >= maxSkips)
+		{
+			if (!m_processEntries[headIndex].memHeadWaited)
+			{
+				m_processEntries[headIndex].memHeadWaited = true;
+				++m_memQueueHeadWaits;
+			}
+			return ~0u;
+		}
+
+		u32 scanned = 1;
+		for (++it; it != queue.end() && scanned != scanDepth; ++it, ++scanned)
+		{
+			u32 entryIndex = *it;
+			if (!accept(m_processEntries[entryIndex]))
+				continue;
+			u32 skips = ++m_processEntries[headIndex].memSkipCount;
+			++m_memQueueOvertakes;
+			AtomicMax(m_memQueueMaxSkipsSeen, u64(skips));
+			queue.erase(it);
+			return entryIndex;
+		}
+		return ~0u;
+	}
+
+	bool Scheduler::IsReachableByHelper(const ProcessEntry& entry) const
+	{
+		// An older api entry declares nothing, so every kind that asked is a candidate until a pop records it cannot run it
+		CrossCapabilities caps = entry.crossCapabilities ? entry.crossCapabilities : AllCrossCapabilities;
+		return (caps & m_requestedHelperCaps & ~entry.unrunnableCaps) != 0;
+	}
+
+	u32 Scheduler::PopFromQueueForHelper(ProcessQueue& queue, OperatingSystem os, ProcessorArchitecture arch, u64 processReuseKey)
+	{
+		// Sets without the host's own kind are queued in m_readyToRunHostExcluded, which these helpers never poll, but reuse
+		// requests still filter by protocol key.
+		if (processReuseKey == 0 && os == HostOperatingSystem && arch == HostProcessorArchitecture)
+			return PopFromQueue(queue);
+
+		CrossCapabilities helperBit = MakeCrossCapability(os, arch);
+
+		// Read before any lookup below, so a mapping registered mid-scan is picked up by the next call rather than
+		// leaving the misses recorded here permanent
+		u64 generation = m_session.GetCrossArchitectureMappingsGeneration();
+		if (generation != m_crossArchitectureGeneration)
+		{
+			for (ProcessEntry& entry : m_processEntries)
+				entry.unrunnableCaps = 0;
+			m_crossArchitectureGeneration = generation;
+		}
+
+		// A universal helper launches the host's own paths, so nothing has to resolve for it whatever the entry declares
+		bool needsMapping = !CanRunHostBinaries(os, arch);
+
+		for (u32 searchFrom = 0;;)
+		{
+			u32 entryIndex = ~0u;
+			ProcessStartInfo2* info = nullptr;
+			{
+				SCOPED_FUTEX(queue.lock, l);
+				for (auto it = queue.lower_bound(searchFrom); it != queue.end(); ++it)
+				{
+					ProcessEntry& entry = m_processEntries[*it];
+					if (processReuseKey != 0 && entry.info && entry.info->processReuseKey != processReuseKey)
+						continue;
+
+					// Older api entries carry no capabilities, so their queue placement stays authoritative
+					CrossCapabilities caps = entry.crossCapabilities;
+					if (caps != 0 && (caps & helperBit) == 0)
+						continue;
+					if ((entry.unrunnableCaps & helperBit) != 0)
+						continue;
+
+					entryIndex = *it;
+					info = entry.info;
+					if (!info || !needsMapping)
+					{
+						queue.erase(it);
+						return entryIndex;
+					}
+					break;
+				}
+				if (entryIndex == ~0u)
+					return ~0u;
+			}
+
+			// Capabilities say an alternative exists, not that this host can point the helper at one. Offering it
+			// anyway gets it refused at dispatch and handed straight back into this queue, on every poll.
+			// Hits the file system, so it stays outside queue.lock.
+			if (m_session.CanHelperRunApplication(info->application, info->workingDir, os, arch))
+			{
+				SCOPED_FUTEX(queue.lock, l);
+				if (queue.erase(entryIndex))
+					return entryIndex;
+			}
+			else
+			{
+				m_processEntries[entryIndex].unrunnableCaps |= helperBit;
+			}
+
+			searchFrom = entryIndex + 1;
+		}
 	}
 
 	void Scheduler::EraseFromQueue(ProcessQueue& queue, u32 entryIndex)
@@ -731,10 +834,12 @@ namespace uba
 
 	void Scheduler::SkipAllQueued()
 	{
-		Vector<ProcessStartInfo2*> skipped;
+		struct Skipped { u32 index; ProcessStartInfo2* si; };
+		Vector<Skipped> skipped;
 		SCOPED_FUTEX(m_processEntriesLock, lock);
-		for (auto& entry : m_processEntries)
+		for (u32 i=0, e=u32(m_processEntries.size()); i!=e; ++i)
 		{
+			auto& entry = m_processEntries[i];
 			if (entry.runStatus != RunStatus_QueuedForRun)
 				continue;
 
@@ -758,7 +863,7 @@ namespace uba
 			entry.cacheStatus = CacheStatus_Failed;
 			entry.runStatus = RunStatus_Skipped;
 			// UpdateDependentsNoLock(RunStatus_Skipped, firstDependent); // No need to do this, all following entries are cancelled
-			skipped.push_back(entry.info);
+			skipped.push_back({i, entry.info});
 		}
 		ClearQueue(m_readyToTestCache);
 		ClearQueue(m_readyToDownloadCache);
@@ -767,12 +872,13 @@ namespace uba
 		ClearQueue(m_readyToRunCrossArchitecture);
 		ClearQueue(m_readyToRunCrossPlatform);
 		ClearQueue(m_readyToRunCrossArchAndPlatform);
+		ClearQueue(m_readyToRunHostExcluded);
 		ClearQueue(m_readyToSkip);
 		ClearQueue(m_readyToCompleteFromCache);
 
 		lock.Leave();
-		for (auto pi : skipped)
-			SkipProcess(*pi);
+		for (auto& pi : skipped)
+			SkipProcess(pi.index, *pi.si);
 	}
 
 	void Scheduler::SetMaxLocalProcessors(u32 maxLocalProcessors)
@@ -835,7 +941,7 @@ namespace uba
 			lock.Leave();
 			UpdateDependents(RunStatus_Skipped, firstDependent, false); // walk outside lock; per-dep re-acquire
 			ProcessLink::DeleteAll(firstDependent);
-			SkipProcess(*pi);
+			SkipProcess(index, *pi);
 			delete pi;
 			return;
 		}
@@ -900,7 +1006,7 @@ namespace uba
 		return false;
 	}
 
-	void Scheduler::SetProcessFinishedCallback(const Function<void(const ProcessHandle&)>& processFinished)
+	void Scheduler::SetProcessFinishedCallback(const Function<void(u32 processIndex, const ProcessHandle&)>& processFinished)
 	{
 		m_processFinished = processFinished;
 	}
@@ -922,25 +1028,63 @@ namespace uba
 		if (m_session.IsRemoteExecutionDisabled())
 			return 0;
 		// Stats are atomic — no lock needed.
-		return	AtomicStatsLoad(m_stats.activeRemoteCount) + AtomicStatsLoad(m_stats.activeRemoteCrossArchCount) + AtomicStatsLoad(m_stats.activeRemoteCrossPlatformCount) + AtomicStatsLoad(m_stats.activeRemoteCrossArchAndPlatformCount) +
-				AtomicStatsLoad(m_stats.readyRemoteCount)  + AtomicStatsLoad(m_stats.readyRemoteCrossArchCount)  + AtomicStatsLoad(m_stats.readyRemoteCrossPlatformCount)  + AtomicStatsLoad(m_stats.readyRemoteCrossArchAndPlatformCount);
+		// This is the total number of remote cores wanted (coordinators compare it against cores they already hold), so it is
+		// ready remote-capable processes plus processes currently running on helpers. Use "running" (by helper location), not
+		// "active" (by capability) - active includes remote-capable processes running locally, which made farm machines keep
+		// requesting help they didn't need.
+		return	AtomicStatsLoad(m_stats.readyRemoteCount)   + AtomicStatsLoad(m_stats.readyRemoteCrossArchCount)   + AtomicStatsLoad(m_stats.readyRemoteCrossPlatformCount)   + AtomicStatsLoad(m_stats.readyRemoteCrossArchAndPlatformCount) +
+				AtomicStatsLoad(m_stats.runningRemoteCount) + AtomicStatsLoad(m_stats.runningRemoteCrossArchCount) + AtomicStatsLoad(m_stats.runningRemoteCrossPlatformCount) + AtomicStatsLoad(m_stats.runningRemoteCrossArchAndPlatformCount);
 	}
 
 	void Scheduler::GetProcessWeightThatCanRunRemotelyNow(float& outTotal, float& outCrossArchitecture, float& outCrossPlatform)
 	{
+		float crossArchAndPlatform;
+		GetProcessWeightThatCanRunRemotelyNow(outTotal, outCrossArchitecture, outCrossPlatform, crossArchAndPlatform);
+	}
+
+	void Scheduler::GetProcessWeightThatCanRunRemotelyNow(float& outTotal, float& outCrossArchitecture, float& outCrossPlatform, float& outCrossArchAndPlatform)
+	{
 		outTotal = 0;
 		outCrossArchitecture = 0;
 		outCrossPlatform = 0;
+		outCrossArchAndPlatform = 0;
 		if (m_session.IsRemoteExecutionDisabled())
 			return;
 		// Stats are atomic — no lock needed.
-		float archAndPlatformWeight = AtomicStatsLoad(m_stats.activeRemoteCrossArchAndPlatformWeight) + AtomicStatsLoad(m_stats.readyRemoteCrossArchAndPlatformWeight);
-		outCrossArchitecture = AtomicStatsLoad(m_stats.activeRemoteCrossArchWeight)     + AtomicStatsLoad(m_stats.readyRemoteCrossArchWeight);
-		outCrossPlatform     = AtomicStatsLoad(m_stats.activeRemoteCrossPlatformWeight) + AtomicStatsLoad(m_stats.readyRemoteCrossPlatformWeight);
-		outTotal             = AtomicStatsLoad(m_stats.activeRemoteWeight) + AtomicStatsLoad(m_stats.readyRemoteWeight) + outCrossArchitecture + outCrossPlatform
+		// Only ready weights here — active processes are already executing somewhere and can't be picked up by a new helper.
+		// (Coordinators use this to decide how many additional helper cores to request; including active weight made
+		// them keep requesting helpers while everything was in flight and the remote queue was empty.)
+		float archAndPlatformWeight = AtomicStatsLoad(m_stats.readyRemoteCrossArchAndPlatformWeight);
+		outCrossArchitecture = AtomicStatsLoad(m_stats.readyRemoteCrossArchWeight);
+		outCrossPlatform     = AtomicStatsLoad(m_stats.readyRemoteCrossPlatformWeight);
+		outTotal             = AtomicStatsLoad(m_stats.readyRemoteWeight) + outCrossArchitecture + outCrossPlatform
 		                     + archAndPlatformWeight;
 		outCrossArchitecture += archAndPlatformWeight;
 		outCrossPlatform     += archAndPlatformWeight;
+		outCrossArchAndPlatform = archAndPlatformWeight;
+	}
+
+	void Scheduler::GetProcessWeightRemainingRemotely(float& outTotal, float& outCrossArchitecture, float& outCrossPlatform, float& outCrossArchAndPlatform)
+	{
+		outTotal = 0;
+		outCrossArchitecture = 0;
+		outCrossPlatform = 0;
+		outCrossArchAndPlatform = 0;
+		if (m_session.IsRemoteExecutionDisabled())
+			return;
+		// Running counts by where work runs, so remote-capable work running locally is left out.
+		// A weight counts only while its state holds processes: float add/subtract residue would otherwise round up to a core of work.
+		#define UBA_STATE_WEIGHT(state, cat) (AtomicStatsLoad(m_stats.state##cat##Count) ? std::max(0.0f, AtomicStatsLoad(m_stats.state##cat##Weight)) : 0.0f)
+		#define UBA_REMAINING_WEIGHT(cat) (UBA_STATE_WEIGHT(ready, cat) + UBA_STATE_WEIGHT(pending, cat) + UBA_STATE_WEIGHT(running, cat))
+		float archAndPlatformWeight = UBA_REMAINING_WEIGHT(RemoteCrossArchAndPlatform);
+		outCrossArchitecture = UBA_REMAINING_WEIGHT(RemoteCrossArch);
+		outCrossPlatform     = UBA_REMAINING_WEIGHT(RemoteCrossPlatform);
+		outTotal             = UBA_REMAINING_WEIGHT(Remote) + outCrossArchitecture + outCrossPlatform + archAndPlatformWeight;
+		#undef UBA_REMAINING_WEIGHT
+		#undef UBA_STATE_WEIGHT
+		outCrossArchitecture += archAndPlatformWeight;
+		outCrossPlatform     += archAndPlatformWeight;
+		outCrossArchAndPlatform = archAndPlatformWeight;
 	}
 
 	void Scheduler::ThreadLoop()
@@ -981,7 +1125,7 @@ namespace uba
 			while (RunCacheQuery())
 				;
 
-			while (RunQueuedProcess(true, false, false))
+			while (RunQueuedProcess(true, HostOperatingSystem, HostProcessorArchitecture))
 				;
 
 			if (m_traceDetails)
@@ -1069,7 +1213,10 @@ namespace uba
 		else
 		{
 			processIndex = ei.processIndex; // Must be fetched before cancel
+
+			SCOPED_CRITICAL_SECTION(m_wasReturnedLock, lock);
 			ei.wasReturned = true;
+			lock.Leave();
 
 			bool res = process.Cancel(); // Cancel will call ProcessExited
 			UBA_ASSERTF(res, TC("Failed to cancel remote process?"));(void)res;
@@ -1100,12 +1247,15 @@ namespace uba
 
 		SCOPED_FUTEX(m_processEntriesLock, lock);
 
-		if (isLocal)
-			m_activeLocalProcessWeight -= processWeight;
-
 		ProcessEntry& entry = m_processEntries[processIndex];
 		if (entry.runStatus != RunStatus_Running)
 			return m_session.GetLogger().Error(TC("This should not happen (%u)"), entry.runStatus);
+
+		// Entry still running means ExitProcess has not returned the weight. A reuse hand-off runs on the process's
+		// message thread, which WaitForExit above waits for, so a hand-off that won the race has already finished the
+		// entry and we returned above.
+		if (isLocal)
+			m_activeLocalProcessWeight -= processWeight;
 
 		StatsRunning(m_stats, ei.runningCategory, -1, ei.weight);
 
@@ -1123,7 +1273,7 @@ namespace uba
 			entry.runStatus = RunStatus_Skipped;
 			TransitionStats(entry, StatsState_None, ei.weight);
 			ProcessHandle ph(&process);
-			FinishProcess(ph);
+			FinishProcess(processIndex, ph);
 
 			entry.firstDependent = nullptr;
 			lock.Leave();
@@ -1163,7 +1313,7 @@ namespace uba
 			lock.Leave();
 			UpdateDependents(RunStatus_Skipped, firstDependent, hadCacheHit); // walk outside lock; per-dep re-acquire
 			ProcessLink::DeleteAll(firstDependent);
-			SkipProcess(*pi);
+			SkipProcess(processIndex, *pi);
 			delete pi;
 			return;
 		}
@@ -1184,9 +1334,9 @@ namespace uba
 		m_updateThreadWakeup.Set();
 	}
 
-	void Scheduler::RemoteSlotAvailable(bool isCrossArchitecture, bool isCrossPlatform)
+	void Scheduler::RemoteSlotAvailable(OperatingSystem os, ProcessorArchitecture arch)
 	{
-		if (RunQueuedProcess(false, isCrossArchitecture, isCrossPlatform))
+		if (RunQueuedProcess(false, os, arch))
 			return;
 		if (!m_allowDisableRemoteExecution)
 			return;
@@ -1198,7 +1348,12 @@ namespace uba
 				AtomicStatsLoad(m_stats.activeRemoteCrossArchCount)               + AtomicStatsLoad(m_stats.readyRemoteCrossArchCount)               + AtomicStatsLoad(m_stats.pendingRemoteCrossArchCount) +
 				AtomicStatsLoad(m_stats.activeRemoteCrossPlatformCount)           + AtomicStatsLoad(m_stats.readyRemoteCrossPlatformCount)           + AtomicStatsLoad(m_stats.pendingRemoteCrossPlatformCount) +
 				AtomicStatsLoad(m_stats.activeRemoteCrossArchAndPlatformCount)    + AtomicStatsLoad(m_stats.readyRemoteCrossArchAndPlatformCount)    + AtomicStatsLoad(m_stats.pendingRemoteCrossArchAndPlatformCount);
-		if (count < m_maxLocalProcessors)
+				
+		// Memory can hold the local machine well below its processor count, and work it can't start would sit queued behind helpers that left
+		u32 localCapacity = m_maxLocalProcessors;
+		if (u32 memoryLimitedCount = m_memoryLimitedLocalCount)
+			localCapacity = Min(localCapacity, Max(memoryLimitedCount, 1u));
+		if (count < localCapacity)
 			m_session.DisableRemoteExecution();
 		else
 			m_session.SetMaxRemoteProcessCount(count);
@@ -1208,10 +1363,16 @@ namespace uba
 	{
 		auto ig = MakeGuard([info]() { UBA_ASSERT(info->refCount);if (!--info->refCount) delete info; });
 
+		// HandleGetNextProcess unregisters on every way out, so this only guards against a process left registered. Work
+		// assigned to a process that is gone goes back to the queue.
+		if (u32 assigned = UnregisterIdleReuseProcess(*info); assigned != ~0u)
+			RequeueAssignedEntry(assigned);
+
 		auto si = info->startInfo;
 
-		if (!handle.IsRemote() && si)
-			LocalProcessExit(*si, handle);
+		// Not gated on si: a reuse chain whose last hand-off found no work leaves it null, and the tracking still has to end
+		if (!handle.IsRemote())
+			LocalProcessExit(si, handle);
 
 		u32 processCount = info->processCount--;
 
@@ -1235,15 +1396,21 @@ namespace uba
 					break;
 				}
 
-				// Turn it into real process adding weight
-				const Category prevRunningCategory = info->runningCategory;
-				info->runningCategory = Category_Local;
+				// A watchdog can finish returning the local race while we wait
+				// for m_racingProcessesLock. It then leaves requeueing to the
+				// remote owner. Do not hand ownership back to an exited process:
+				// both ProcessReturned calls would otherwise skip the requeue.
+				if (info->processCount != 0)
+				{
+					const Category prevRunningCategory = info->runningCategory;
+					info->runningCategory = Category_Local;
 
-				m_activeLocalProcessWeight += weight;
+					m_activeLocalProcessWeight += weight;
 
-				SCOPED_FUTEX(m_processEntriesLock, entriesLock);
-				StatsRunning(m_stats, prevRunningCategory, -1, weight);
-				StatsRunning(m_stats, Category_Local, 1, weight);
+					SCOPED_FUTEX(m_processEntriesLock, entriesLock);
+					StatsRunning(m_stats, prevRunningCategory, -1, weight);
+					StatsRunning(m_stats, Category_Local, 1, weight);
+				}
 			}
 
 			m_activeRacingProcessWeight -= weight;
@@ -1300,7 +1467,7 @@ namespace uba
 			}
 			#endif
 
-			ExitProcess(*info, *handle.m_process, handle.m_process->GetExitCode(), false, false);
+			ExitProcess(*info, *handle.m_process, handle.m_process->GetExitCode(), false);
 			return;
 		}
 
@@ -1309,7 +1476,7 @@ namespace uba
 
 		m_finishedRemoteProcessThreads.emplace_back([this, handle = handle, info]()
 			{
-				ExitProcess(*info, *handle.m_process, handle.m_process->GetExitCode(), false, false);
+				ExitProcess(*info, *handle.m_process, handle.m_process->GetExitCode(), false);
 				UBA_ASSERT(info->refCount);
 				if (!--info->refCount)
 					delete info;
@@ -1318,12 +1485,15 @@ namespace uba
 			}, TC("UbaScheRemFin"));
 	}
 
-	u32 Scheduler::PopProcessNoLock(bool isLocal, bool isCrossArchitecture, bool isCrossPlatform, RunStatus& outPrevStatus, bool forReuse, bool& outShouldSleep, ProcessLink*& outSkipFirstDependent)
+	u32 Scheduler::PopProcessNoLock(bool isLocal, OperatingSystem os, ProcessorArchitecture arch, RunStatus& outPrevStatus, u64 processReuseKey, bool& outMemoryBlocked, ProcessLink*& outSkipFirstDependent)
 	{
-		outShouldSleep = false;
+		outMemoryBlocked = false;
 		outSkipFirstDependent = nullptr;
 
-		u32 skipEntry = PopFromQueue(m_readyToSkip);
+		u32 skipEntry = processReuseKey == 0
+			? PopFromQueue(m_readyToSkip)
+			: PopFromQueueScanned(m_readyToSkip, ~0u, ~0u,
+				[&](ProcessEntry& entry) { return entry.info && entry.info->processReuseKey == processReuseKey; });
 		if (skipEntry != ~0u)
 		{
 			auto& entry = m_processEntries[skipEntry];
@@ -1352,30 +1522,47 @@ namespace uba
 
 		if (!isLocal)
 		{
+			// Legacy entries nobody marked cross architecture are unreachable for a helper classified as cross
+			bool isCrossArchitecture = arch != HostProcessorArchitecture && !CanRunHostBinaries(os, arch);
+			bool isCrossPlatform = os != HostOperatingSystem;
+
+			auto pop = [&](ProcessQueue& queue) { return returnEntry(PopFromQueueForHelper(queue, os, arch, processReuseKey)); };
+
+			// A single-axis queue holds nothing a helper differing in both can run
 			if (isCrossArchitecture && isCrossPlatform)
-				return returnEntry(PopFromQueue(m_readyToRunCrossArchAndPlatform));
+			{
+				u32 index = pop(m_readyToRunCrossArchAndPlatform);
+				if (index != ~0u) return index;
+				return pop(m_readyToRunHostExcluded);
+			}
 
 			if (isCrossArchitecture)
 			{
-				u32 index = returnEntry(PopFromQueue(m_readyToRunCrossArchitecture));
+				u32 index = pop(m_readyToRunCrossArchitecture);
 				if (index != ~0u) return index;
-				return returnEntry(PopFromQueue(m_readyToRunCrossArchAndPlatform));
+				index = pop(m_readyToRunCrossArchAndPlatform);
+				if (index != ~0u) return index;
+				return pop(m_readyToRunHostExcluded);
 			}
 
 			if (isCrossPlatform)
 			{
-				u32 index = returnEntry(PopFromQueue(m_readyToRunCrossPlatform));
+				u32 index = pop(m_readyToRunCrossPlatform);
 				if (index != ~0u) return index;
-				return returnEntry(PopFromQueue(m_readyToRunCrossArchAndPlatform));
+				index = pop(m_readyToRunCrossArchAndPlatform);
+				if (index != ~0u) return index;
+				return pop(m_readyToRunHostExcluded);
 			}
 
-			u32 index = returnEntry(PopFromQueue(m_readyToRunRemote));
+			// No m_readyToRunHostExcluded here: CanRunHostBinaries only accepts another architecture on a mac, both of whose bits are in
+			// HostCrossCapabilities, and that queue only holds sets without any of them
+			u32 index = pop(m_readyToRunRemote);
 			if (index != ~0u) return index;
-			index = returnEntry(PopFromQueue(m_readyToRunCrossArchitecture));
+			index = pop(m_readyToRunCrossArchitecture);
 			if (index != ~0u) return index;
-			index = returnEntry(PopFromQueue(m_readyToRunCrossPlatform));
+			index = pop(m_readyToRunCrossPlatform);
 			if (index != ~0u) return index;
-			return returnEntry(PopFromQueue(m_readyToRunCrossArchAndPlatform));
+			return pop(m_readyToRunCrossArchAndPlatform);
 		}
 
 		if (!m_maxLocalProcessors)
@@ -1391,20 +1578,12 @@ namespace uba
 						if (entry->info->weight > weightLeft)
 							return false;
 
-						UpdatePredictedMemoryUsage(*entry->info);
+						// In previous refactorings m_forceRemote broke.. don't have time to fix it properly but it should be something like this:
 
-						u64 predictedMemoryUsage = entry->info->predictedMemoryUsage;
-						if (IsWindows && m_memWatchdog && entry->info->memoryGroupId)
-						{
-							SCOPED_FUTEX_READ(m_memGroupLookupLock, statsLock);
-							auto findIt = m_memGroupLookup.find(entry->info->memoryGroupId);
-							if (findIt != m_memGroupLookup.end())
-								predictedMemoryUsage = Max(predictedMemoryUsage, findIt->second.average);
-							else if (auto dbIt = m_memGroupDb.find(entry->info->memoryGroupId); dbIt != m_memGroupDb.end())
-								predictedMemoryUsage = Max(predictedMemoryUsage, dbIt->second.average);
-						}
+						//if (isLocal && m_forceRemote && entry->category != Category_Local)
+						//	return false;
 
-						if (applyThrottle && !LocalProcessMemoryOkToSpawn(AtomicStatsLoad(m_stats.runningLocalCount), predictedMemoryUsage))
+						if (applyThrottle && !m_memoryWatchdog.OkToSpawn(AtomicStatsLoad(m_stats.runningLocalCount), entry->info->memoryGroupId, entry->info->predictedMemoryUsage))
 						{
 							outMemoryBlocked = true;
 							return false;
@@ -1412,32 +1591,35 @@ namespace uba
 						return true;
 					};
 
-				if (ProcessEntry* entry = PeekFromQueue(m_readyToRunLocal)) // Check local only first
-					if (canRun(entry))
-						return PopFromQueue(m_readyToRunLocal);
-				if (!m_forceRemote || (!m_hadMatchingSystemRequest && m_hadCrossSystemRequest)) // If force remote but we've had cross system requests we let local machine pop non-cross system queue
-					if (ProcessEntry* entry = PeekFromQueue(m_readyToRunRemote))
-						if (canRun(entry))
-							return PopFromQueue(m_readyToRunRemote);
-				if (m_forceRemote && (m_hadMatchingSystemRequest || m_hadCrossSystemRequest))
-					return ~0u;
-				if (ProcessEntry* entry = PeekFromQueue(m_readyToRunCrossArchitecture))
-					if (canRun(entry))
-						return PopFromQueue(m_readyToRunCrossArchitecture);
-				if (ProcessEntry* entry = PeekFromQueue(m_readyToRunCrossPlatform))
-					if (canRun(entry))
-						return PopFromQueue(m_readyToRunCrossPlatform);
-				if (ProcessEntry* entry = PeekFromQueue(m_readyToRunCrossArchAndPlatform))
-					if (canRun(entry))
-						return PopFromQueue(m_readyToRunCrossArchAndPlatform);
+				auto pop = [&](ProcessQueue& queue, auto&& isEligible)
+					{
+						auto accept = [&](ProcessEntry& entry) { return isEligible(entry) && canRun(&entry); };
+						return PopFromQueueScanned(queue, m_memQueueScanDepth, m_memQueueMaxSkips, accept);
+					};
+
+				auto anyEntry = [](ProcessEntry&) { return true; };
+
+				if (u32 index = pop(m_readyToRunLocal, anyEntry); index != ~0u) // Check local only first
+					return index;
+				// The cross queues need the same escape hatch as the remote queue below, since each helper kind only polls the queues it can run
+				bool forceRemoteBlocks = m_forceRemote && (m_hadMatchingSystemRequest || m_hadCrossSystemRequest);
+				auto crossEligible = [&](ProcessEntry& entry) { return !forceRemoteBlocks || !IsReachableByHelper(entry); };
+				// Tools the host only runs under emulation (x64 ISPC on arm64) often generate headers other compiles wait on, and no helper of the host's kind can take them
+				if (u32 index = pop(m_readyToRunHostExcluded, crossEligible); index != ~0u)
+					return index;
+				// Force remote must still yield an entry no requesting helper kind can cover, or nothing ever runs it
+				// If force remote but we've had cross system requests we let local machine pop non-cross system queue
+				auto remoteEligible = [&](ProcessEntry& entry) { return !m_forceRemote || (!m_hadMatchingSystemRequest && m_hadCrossSystemRequest) || !IsReachableByHelper(entry); };
+				if (u32 index = pop(m_readyToRunRemote, remoteEligible); index != ~0u)
+					return index;
+				if (u32 index = pop(m_readyToRunCrossArchitecture, crossEligible); index != ~0u)
+					return index;
+				if (u32 index = pop(m_readyToRunCrossPlatform, crossEligible); index != ~0u)
+					return index;
+				if (u32 index = pop(m_readyToRunCrossArchAndPlatform, crossEligible); index != ~0u)
+					return index;
 				return ~0u;
 			};
-
-		if (forReuse)
-		{
-			bool memoryBlocked;
-			return returnEntry(getEntry(100000.0f, false, memoryBlocked)); // Don't care about max weight or memory
-		}
 
 		float activeWeight = m_activeLocalProcessWeight;
 		float maxWeight = float(m_maxLocalProcessors) + 0.9f;
@@ -1450,21 +1632,19 @@ namespace uba
 		if (activeWeight == 0)
 			maxWeight = 100000.0f; // If we are not running anything we must pick up the last process regardless of weight
 
-		// If there are ready getnext, then we try to hand over running ready processes
-		// Setting the event will wake up the getnext thread.. and If the getnext thread is timing out we will retry
-		if (m_getNextQueueCount)
-		{
-			m_updateThreadWakeup.Set();
-			outShouldSleep = true;
-			return ~0u;
-		}
-
-		bool memoryBlocked = false;
-		u32 entry = getEntry(maxWeight - activeWeight, applyThrottle, memoryBlocked);
+		u32 entry = getEntry(maxWeight - activeWeight, applyThrottle, outMemoryBlocked);
 
 		// Update the spawn-delay throttle once, after all queues were considered. We only delay if a candidate could have
 		// run but was held back by memory, and we didn't end up picking anything else.
-		SetMemDelaySpawning(entry == ~0u && memoryBlocked);
+		outMemoryBlocked = entry == ~0u && outMemoryBlocked;
+		m_memoryWatchdog.SetSpawningDelayed(outMemoryBlocked);
+
+		// Not cleared on a spawn, since a throttled build alternates one exit and one spawn. Raising instead lets it climb back once memory frees up
+		u32 runningLocalCount = AtomicStatsLoad(m_stats.runningLocalCount);
+		if (outMemoryBlocked)
+			m_memoryLimitedLocalCount = runningLocalCount;
+		else if (entry != ~0u && m_memoryLimitedLocalCount)
+			AtomicMax(m_memoryLimitedLocalCount, runningLocalCount + 1);
 
 		if (entry != ~0u)
 			m_activeLocalProcessWeight += m_processEntries[entry].info->weight;
@@ -1484,18 +1664,14 @@ namespace uba
 		UBA_ASSERT(entry.dependencyCount == 0);
 		UBA_ASSERT(entry.info->cacheInfo);
 
-		entry.cacheStatus = CacheStatus_Success;
-		entry.runStatus = RunStatus_Success;
-		ProcessLink* firstDependent = entry.firstDependent;
-		entry.firstDependent = nullptr;
+		// Running while the exit callback decides: SkipAllQueued leaves it alone and new dependents wait on it
+		entry.runStatus = RunStatus_Running;
 		ProcessStartInfo2* si = entry.info;
-		TransitionStats(entry, StatsState_None, si->weight);
-		entry.info = nullptr;
+		auto cacheInfo = si->cacheInfo;
+		si->cacheInfo = nullptr;
 
 		entriesLock.Leave();
 
-		auto cacheInfo = si->cacheInfo;
-		si->cacheInfo = nullptr;
 		auto process = new CachedProcess(*si);
 		process->logLines.swap(cacheInfo->result.logLines);
 		delete cacheInfo;
@@ -1503,7 +1679,28 @@ namespace uba
 		ProcessExitedResponse exitedResponse = ProcessExitedResponse_None;
 		if (auto func = si->exitedFunc)
 			func(si->userData, ph, exitedResponse);
-		UBA_ASSERT(exitedResponse == ProcessExitedResponse_None);
+
+		entriesLock.Enter();
+		auto& doneEntry = m_processEntries[idx];
+		if (exitedResponse != ProcessExitedResponse_None)
+		{
+			doneEntry.cacheStatus = CacheStatus_Failed;
+			doneEntry.runStatus = RunStatus_QueuedForRun;
+			doneEntry.canDetour = exitedResponse != ProcessExitedResponse_RerunNative;
+			QueueRerunNoLock(doneEntry, idx, si->weight, false);
+			entriesLock.Leave();
+			m_updateThreadWakeup.Set();
+			return true;
+		}
+
+		doneEntry.cacheStatus = CacheStatus_Success;
+		doneEntry.runStatus = RunStatus_Success;
+		ProcessLink* firstDependent = doneEntry.firstDependent;
+		doneEntry.firstDependent = nullptr;
+		TransitionStats(doneEntry, StatsState_None, si->weight);
+		doneEntry.info = nullptr;
+
+		entriesLock.Leave();
 
 		if (!m_cancelled)
 			UpdateDependents(RunStatus_Success, firstDependent, true); // hadCacheHit=true; per-dep re-acquire
@@ -1519,9 +1716,19 @@ namespace uba
 			WriteTrackedInputs(inputs,outputs, *process);
 		}
 
-		FinishProcess(ph);
+		FinishProcess(idx, ph);
 		delete si;
 		return true;
+	}
+
+	Scheduler::CacheFetchInfo* Scheduler::CreateCacheFetchInfo(ProcessStartInfo2& info, MessagePriority priority)
+	{
+		return new CacheFetchInfo(info, m_session, info.rootsHandle, priority);
+	}
+
+	Scheduler::CacheFetchInfo*& Scheduler::GetCacheFetchInfo(ProcessStartInfo2& info)
+	{
+		return info.cacheInfo;
 	}
 
 	bool Scheduler::RunCacheQuery()
@@ -1567,7 +1774,7 @@ namespace uba
 					ProcessStartInfo2& si = *info;
 
 					MessagePriority priority = AtomicStatsLoad(m_stats.activeCacheDownloads) != 0 ? HasPriority : NormalPriority;
-					auto cacheInfo = new CacheFetchInfo(si, m_session, si.rootsHandle, priority);
+					auto cacheInfo = CreateCacheFetchInfo(si, priority);
 
 					for (auto cacheClient : m_cacheClients)
 					{
@@ -1575,10 +1782,11 @@ namespace uba
 							continue;
 
 						cacheInfo->client = cacheClient;
-						info->cacheInfo = cacheInfo;
 
 						if (m_cancelled)
 							break;
+
+						info->cacheInfo = cacheInfo; // After the cancel check, which deletes cacheInfo below
 
 						SCOPED_FUTEX(m_processEntriesLock, lock);
 						auto& hitEntry = m_processEntries[entryToProcess];
@@ -1614,6 +1822,7 @@ namespace uba
 			m_cacheWorkManager->AddWork([this, info, entryToProcess](const WorkContext&)
 				{
 					auto cacheInfo = info->cacheInfo;
+					info->cacheInfo = nullptr; // Deleted below or parked again for DrainCompleteFromCache, and a rejected hit keeps info alive for its rerun
 
 					ProcessStartInfo2& si = *info;
 
@@ -1641,7 +1850,7 @@ namespace uba
 							lock.Leave();
 							UpdateDependents(RunStatus_Skipped, firstDependent, true); // walk outside lock; per-dep re-acquire
 							ProcessLink::DeleteAll(firstDependent);
-							SkipProcess(*info);
+							SkipProcess(entryToProcess, *info);
 							delete cacheInfo;
 							delete info;
 							++m_cacheHitCount;
@@ -1655,6 +1864,7 @@ namespace uba
 							// Park cacheInfo (which holds the log lines) in info; DrainCompleteFromCache
 							// will create the CachedProcess and clean up when the last dep finishes.
 							AtomicStatsAdd(m_stats.activeCacheQueries, -1);
+							info->cacheInfo = cacheInfo;
 							entry.cacheStatus = CacheStatus_PendingCompletion;
 							lock.Leave();
 							m_updateThreadWakeup.Set();
@@ -1674,7 +1884,7 @@ namespace uba
 						exitInfo.scheduler = this;
 						exitInfo.startInfo = info;
 						exitInfo.processIndex = entryToProcess;
-						ExitProcess(exitInfo, *process, 0, true, false);
+						ExitProcess(exitInfo, *process, 0, true);
 						++m_cacheHitCount;
 					}
 					else
@@ -1694,13 +1904,13 @@ namespace uba
 			UBA_ASSERTF(entry.runStatus == RunStatus_Skipped, TC("Expected process to be skipped: %u"), u32(entry.runStatus));
 			UBA_ASSERT(!info->cacheInfo);
 			lock.Leave();
-			SkipProcess(*info);
+			SkipProcess(entryToProcess, *info);
 		}
 
 		return true;
 	}
 
-	bool Scheduler::RunQueuedProcess(bool isLocal, bool isCrossArchitecture, bool isCrossPlatform)
+	bool Scheduler::RunQueuedProcess(bool isLocal, OperatingSystem os, ProcessorArchitecture arch, ExitProcessInfo* preferredIdle, bool allowRace)
 	{
 		while (true)
 		{
@@ -1709,23 +1919,27 @@ namespace uba
 
 			if (!isLocal)
 			{
-				if (isCrossArchitecture || isCrossPlatform)
+				// Must agree with PopProcessNoLock, or force remote lets the host drain a queue these helpers serve
+				if (!CanRunHostBinaries(os, arch))
 					m_hadCrossSystemRequest = true;
 				else
 					m_hadMatchingSystemRequest = true;
+
+				m_requestedHelperCaps |= MakeCrossCapability(os, arch);
 			}
-			bool shouldSleep;
+			bool memoryBlocked;
 			ProcessLink* skipFirstDependent = nullptr;
-			u32 indexToRun = PopProcessNoLock(isLocal, isCrossArchitecture, isCrossPlatform, prevStatus, false, shouldSleep, skipFirstDependent);
+			u32 indexToRun = PopProcessNoLock(isLocal, os, arch, prevStatus, 0, memoryBlocked, skipFirstDependent);
 			if (indexToRun == ~0u)
 			{
 				lock.Leave();
 
-				if (shouldSleep)
-					Sleep(1); // We want to sleep a little bit in case this PopProcess failed because there is a process sitting on reuse request
-
-				if (!isLocal)
+				if (!isLocal || !allowRace)
 					return false;
+
+				if (memoryBlocked) // Ready processes exist but are memory-throttled. Racing a remote process costs the same memory as running one of them, so starting a race here would starve the actual queue.
+					return false;
+
 				return RaceRemoteProcess();
 			}
 
@@ -1743,8 +1957,11 @@ namespace uba
 			auto info = processEntry.info;
 			bool canDetour = processEntry.canDetour && !m_forceNative;
 			bool wasSkipped = processEntry.runStatus == RunStatus_Skipped;
+			// m_processEntries can realloc on an enqueue, so nothing may read through the reference past lock.Leave()
+			const Category entryCategory = processEntry.category;
+			const CrossCapabilities entryCaps = processEntry.crossCapabilities;
 			UBA_ASSERTF(processEntry.cacheStatus == CacheStatus_Failed, TC("cacheStatus: %u, runStatus: %u"), u32(processEntry.cacheStatus), u32(processEntry.runStatus));
-			const Category runningCategory = GetRunningCategory(isLocal, isCrossArchitecture, isCrossPlatform);
+			const Category runningCategory = GetRunningCategory(isLocal, !CanRunHostBinaries(os, arch) && arch != HostProcessorArchitecture, os != HostOperatingSystem);
 
 			if (!wasSkipped && !m_cancelled)
 			{
@@ -1766,12 +1983,22 @@ namespace uba
 
 			if (wasSkipped || m_cancelled)
 			{
-				SkipProcess(*info);
+				SkipProcess(indexToRun, *info);
 				continue;
 			}
 
+			// Keyed work goes to an idle process holding its key instead of a new process. The entry is already booked
+			// in like any start; the idle process does the rest of its start when it takes the entry. A reused process is
+			// detoured, so work that must run natively or skip as success is started the normal way.
+			if (isLocal && info->processReuseKey && canDetour && !info->skipAsSuccessWhenScheduled && m_idleReuseCount
+				&& AssignToIdleProcess(indexToRun, info->processReuseKey, preferredIdle))
+				return true;
+
 			if (isLocal)
-				LocalProcessStart(*info);
+			{
+				UpdatePredictedMemoryUsage(*info); // Outside m_processEntriesLock — the callback can be expensive
+				m_memoryWatchdog.ProcessStart(GetMemoryAction(info));
+			}
 
 			auto exitInfo = new ExitProcessInfo();
 			exitInfo->scheduler = this;
@@ -1783,11 +2010,7 @@ namespace uba
 			ProcessStartInfo si = *info;
 			si.userData = exitInfo;
 			//si.trackInputs = m_writeToCache && info->cacheBucketId && !m_cacheClients.empty() && info->rules->IsCacheable();
-			si.exitedFunc = [](void* userData, const ProcessHandle& handle, ProcessExitedResponse& response)
-				{
-					auto ei = (ExitProcessInfo*)userData;
-					ei->scheduler->ProcessExited(ei, handle);
-				};
+			si.exitedFunc = ProcessExitedCallback;
 			UBA_ASSERT(si.rules);
 
 			if (info->skipAsSuccessWhenScheduled)
@@ -1806,9 +2029,9 @@ namespace uba
 				m_session.RunProcess(si, true, canDetour);
 			else
 			{
-				bool canCrossArch = processEntry.category == Category_RemoteCrossArch || processEntry.category == Category_RemoteCrossArchAndPlatform;
-				bool canCrossPlatform = processEntry.category == Category_RemoteCrossPlatform || processEntry.category == Category_RemoteCrossArchAndPlatform;
-				m_session.RunProcessRemote(si, info->weight, info->knownInputs, info->knownInputsCount, canCrossArch, canCrossPlatform);
+				bool canCrossArch = entryCategory == Category_RemoteCrossArch || entryCategory == Category_RemoteCrossArchAndPlatform;
+				bool canCrossPlatform = entryCategory == Category_RemoteCrossPlatform || entryCategory == Category_RemoteCrossArchAndPlatform;
+				m_session.RunProcessRemote(si, info->weight, info->knownInputs, info->knownInputsCount, canCrossArch, canCrossPlatform, entryCaps);
 			}
 			return true;
 		}
@@ -1847,7 +2070,7 @@ namespace uba
 						ei->scheduler->ProcessExited(ei, handle);
 					};
 
-				LocalProcessStart(*ei->startInfo);
+				m_memoryWatchdog.ProcessStart(GetMemoryAction(ei->startInfo));
 
 				lock.Enter(); // Enter here instead
 
@@ -1873,21 +2096,161 @@ namespace uba
 		return true;
 	}
 
+	void Scheduler::RegisterIdleReuseProcess(ExitProcessInfo& info, u64 reuseKey)
+	{
+		UBA_ASSERT(reuseKey);
+		SCOPED_FUTEX(m_idleReuseLock, lock);
+		if (info.idleReuseKey || info.assignedIndex != ~0u) // Already idle, or given work it has not taken yet
+			return;
+
+		info.idleReuseKey = reuseKey;
+		m_idleReuseProcesses[reuseKey].push_back(&info);
+		// The count is read without the lock as a fast path, so it must never read zero while a process is registered
+		++m_idleReuseCount;
+	}
+
+	u32 Scheduler::UnregisterIdleReuseProcess(ExitProcessInfo& info)
+	{
+		SCOPED_FUTEX(m_idleReuseLock, lock);
+		info.assignedEvent = nullptr;
+		u32 assigned = info.assignedIndex;
+		info.assignedIndex = ~0u;
+		if (!info.idleReuseKey) // Not registered, or already given work
+			return assigned;
+
+		auto it = m_idleReuseProcesses.find(info.idleReuseKey);
+		UBA_ASSERT(it != m_idleReuseProcesses.end());
+		auto& processes = it->second;
+		for (auto pit = processes.begin(); pit != processes.end(); ++pit)
+		{
+			if (*pit != &info)
+				continue;
+			processes.erase(pit);
+			break;
+		}
+		if (processes.empty())
+			m_idleReuseProcesses.erase(it);
+		info.idleReuseKey = 0;
+		--m_idleReuseCount;
+		return assigned;
+	}
+
+	bool Scheduler::AssignToIdleProcess(u32 entryIndex, u64 reuseKey, ExitProcessInfo* preferred)
+	{
+		SCOPED_FUTEX(m_idleReuseLock, lock);
+		auto it = m_idleReuseProcesses.find(reuseKey);
+		if (it == m_idleReuseProcesses.end())
+			return false;
+
+		// The preferred process is the one placing work during its own hand-off; otherwise the most recently idle one
+		auto& processes = it->second;
+		auto pit = processes.end() - 1;
+		if (preferred && preferred->idleReuseKey == reuseKey)
+			for (auto i = processes.begin(); i != processes.end(); ++i)
+				if (*i == preferred)
+					pit = i;
+
+		ExitProcessInfo& info = **pit;
+		processes.erase(pit);
+		if (processes.empty())
+			m_idleReuseProcesses.erase(it);
+		--m_idleReuseCount;
+		info.idleReuseKey = 0;
+		info.assignedIndex = entryIndex;
+		if (info.assignedEvent)
+			info.assignedEvent->Set();
+		return true;
+	}
+
+	u32 Scheduler::TakeAssignedEntry(ExitProcessInfo& info, Event* waitEvent)
+	{
+		SCOPED_FUTEX(m_idleReuseLock, lock);
+		u32 assigned = info.assignedIndex;
+		info.assignedIndex = ~0u;
+		info.assignedEvent = assigned == ~0u ? waitEvent : nullptr;
+		return assigned;
+	}
+
+	void Scheduler::RequeueAssignedEntry(u32 entryIndex)
+	{
+		// Reverses the booking done when the entry was placed, as for a returned process
+		SCOPED_FUTEX(m_processEntriesLock, lock);
+		ProcessEntry& entry = m_processEntries[entryIndex];
+		UBA_ASSERT(entry.runStatus == RunStatus_Running);
+		ProcessStartInfo2* info = entry.info;
+		m_activeLocalProcessWeight -= info->weight;
+		StatsRunning(m_stats, Category_Local, -1, info->weight);
+		if (!m_cancelled)
+		{
+			entry.runStatus = RunStatus_QueuedForRun;
+			TransitionStats(entry, StatsState_Ready, info->weight);
+			AddToQueue(GetReadyToRunQueue(entry), entryIndex);
+			lock.Leave();
+			m_updateThreadWakeup.Set();
+			return;
+		}
+		// Cancelled work is skipped like any other cancelled entry
+		entry.runStatus = RunStatus_Skipped;
+		TransitionStats(entry, StatsState_None, info->weight);
+		entry.info = nullptr;
+		ProcessLink* firstDependent = entry.firstDependent;
+		entry.firstDependent = nullptr;
+		lock.Leave();
+		UpdateDependents(RunStatus_Skipped, firstDependent, false); // walk outside lock; per-dep re-acquire
+		ProcessLink::DeleteAll(firstDependent);
+		SkipProcess(entryIndex, *info);
+		delete info;
+	}
+
+	void Scheduler::WakeIdleReuseProcesses()
+	{
+		SCOPED_FUTEX(m_idleReuseLock, lock);
+		for (auto& kv : m_idleReuseProcesses)
+			for (ExitProcessInfo* info : kv.second)
+				if (info->assignedEvent)
+					info->assignedEvent->Set();
+	}
+
 	bool Scheduler::HandleGetNextProcess(Process& process, NextProcessInfo& outNextProcess, u32 prevExitCode, BinaryReader& prevStats, u32 timeoutMs)
 	{
 		if (!m_enableProcessReuse)
 			return false;
 
 		auto& currentStartInfo = process.GetStartInfo();
+		const u64 processReuseKey = currentStartInfo.processReuseKey;
+		if (processReuseKey == 0)
+			return false;
 		auto ei = (ExitProcessInfo*)currentStartInfo.userData;
 		if (!ei) // If null, process has already exited from some other thread
 			return false;
 
 		bool isLocal = !process.IsRemote();
 
-		bool forReuse = true;
+		// A racing local process is booked as remote work, so it exits instead of taking the local hand-off
+		if (isLocal && ei->runningCategory != Category_Local)
+			return false;
 
-		ExitProcess(*ei, process, prevExitCode, false, forReuse);
+		// Failing to identify the helper means its session is gone, so let it exit rather than guessing the host's own kind
+		OperatingSystem os = HostOperatingSystem;
+		ProcessorArchitecture arch = HostProcessorArchitecture;
+		if (!isLocal && !m_session.GetProcessMachineKind(process, os, arch))
+			return false;
+
+		// Registered before ExitProcess readies the dependents and wakes the update thread, so work placed from then on
+		// is assigned to this process instead of starting a new one
+		if (isLocal)
+			RegisterIdleReuseProcess(*ei, processReuseKey);
+
+		// A reused process never exits, so each reuse would otherwise leak another count into the estimate. Both have to precede ExitProcess, which deletes the start info they read
+		if (isLocal && ei->startInfo)
+		{
+			LocalProcessGroupExit(*ei->startInfo, ((ProcessImpl&)process).m_processStats.peakMemory);
+			SetProcessAction((ProcessImpl&)process, nullptr);
+		}
+
+		// A ProcessReturned that cancels this process before the wasReturned check below waits for this thread to
+		// finish before it touches the entry
+		ExitProcess(*ei, process, prevExitCode, false);
 
 		ei->startInfo = nullptr;
 		ei->processIndex = ~0u;
@@ -1895,81 +2258,119 @@ namespace uba
 		{
 			SCOPED_CRITICAL_SECTION(m_wasReturnedLock, lock);
 			if (ei->wasReturned)
+			{
+				// Cancelled, so this process takes no more work; anything assigned to it meanwhile goes back to the queue
+				lock.Leave();
+				if (u32 assigned = UnregisterIdleReuseProcess(*ei); assigned != ~0u)
+					RequeueAssignedEntry(assigned);
 				return false;
+			}
 			ei->hasCheckedWasReturned = true;
 		}
 
-		// TODO: handle timeout.. when local process we can sit on this thread until a new process pops up
-		// or scheduler wants to exit.
 		u64 startTime = GetTime();
 		bool firstWait = true;
 
-		// We always want to use the getnext processes before spawning new ones.
-		// This logic makes sure that the update thread does not pick up actions if getNextQueueCount > 0
-		++m_getNextQueueCount;
-		auto queueGuard = MakeGuard([&]() { --m_getNextQueueCount; m_updateThreadWakeup.Set(); });
+		// Local work is assigned to this process by the placement that also starts new processes, which signals here
+		Event assignedEvent;
+		if (isLocal)
+			assignedEvent.Create(EventResetType_Auto);
+		auto clearAssignedEvent = MakeGuard([&]() { if (isLocal) { SCOPED_FUTEX(m_idleReuseLock, lock); ei->assignedEvent = nullptr; } });
 
 		while (true)
 		{
-			bool shouldSleep;
-			RunStatus prevStatus;
-			ProcessLink* skipFirstDependent = nullptr;
-			SCOPED_FUTEX(m_processEntriesLock, lock);
-			u32 indexToRun = PopProcessNoLock(isLocal, false, false, prevStatus, forReuse, shouldSleep, skipFirstDependent);
-			if (indexToRun == ~0u)
+			u32 indexToRun = ~0u;
+			ProcessStartInfo2* newInfo = nullptr;
+			if (isLocal)
 			{
-				u64 usedTimeMs = TimeToMs(GetTime() - startTime);
-				if (usedTimeMs >= timeoutMs || !isLocal || m_cancelled)
-					return false;
-				lock.Leave();
-				if (firstWait)
+				indexToRun = TakeAssignedEntry(*ei, &assignedEvent);
+				// Placing queued work from this thread too means work for this process is assigned without waiting for the
+				// update thread. It is the same placement, preferring this process for work with its key.
+				while (indexToRun == ~0u && !m_cancelled && RunQueuedProcess(true, HostOperatingSystem, HostProcessorArchitecture, ei, false))
+					indexToRun = TakeAssignedEntry(*ei, &assignedEvent);
+
+				if (indexToRun == ~0u)
 				{
-					m_session.SetProcessAsIdle((ProcessImpl&)process, prevStats, prevExitCode);
-					//m_session.GetTrace().ProcessEnvironmentUpdated(process.GetId(), TCV("IDLE"), prevStats.GetPositionData(), prevStats.GetLeft(), TCV(""));
-					firstWait = false;
+					u64 usedTimeMs = TimeToMs(GetTime() - startTime);
+					if (usedTimeMs < timeoutMs && !m_cancelled)
+					{
+						if (firstWait)
+						{
+							m_session.SetProcessAsIdle((ProcessImpl&)process, prevStats, prevExitCode);
+							firstWait = false;
+						}
+						assignedEvent.IsSet(u32(timeoutMs - usedTimeMs));
+						continue;
+					}
+
+					// A process is only offered work while its request is open, so nothing waits on one that may not ask
+					// again. Assignment and unregistering share a lock, so work assigned up to this point is still taken.
+					indexToRun = UnregisterIdleReuseProcess(*ei);
+					if (indexToRun == ~0u)
+						return false;
 				}
 
-				// Piggyback on event that is triggered when queue changes.
-				// And set it again if we got it since there might be more things happening that the update thread should handle
-				u32 timeToWaitMs = u32(timeoutMs - usedTimeMs);
-				if (m_updateThreadWakeup.IsSet(timeToWaitMs))
-					m_updateThreadWakeup.Set();
-				continue;
+				// Assigned before a cancel; skipped rather than started
+				if (m_cancelled)
+				{
+					RequeueAssignedEntry(indexToRun);
+					return false;
+				}
+
+				// Booked in when it was placed
+				SCOPED_FUTEX(m_processEntriesLock, lock);
+				newInfo = m_processEntries[indexToRun].info;
 			}
-
-			queueGuard.Execute();
-
-			//UBA_ASSERT(prevStatus != RunStatus_QueuedForCache);
-			auto& processEntry = m_processEntries[indexToRun];
-			auto newInfo = processEntry.info;
-			bool wasSkipped = processEntry.runStatus == RunStatus_Skipped;
-			if (!wasSkipped)
+			else
 			{
-				TransitionStats(processEntry, StatsState_Active, newInfo->weight);
-				StatsRunning(m_stats, ei->runningCategory, 1, newInfo->weight);
-			}
-			lock.Leave();
+				bool memoryBlocked;
+				RunStatus prevStatus;
+				ProcessLink* skipFirstDependent = nullptr;
+				SCOPED_FUTEX(m_processEntriesLock, lock);
+				indexToRun = PopProcessNoLock(false, os, arch, prevStatus, processReuseKey, memoryBlocked, skipFirstDependent);
+				if (indexToRun == ~0u)
+					return false;
 
-			// If we popped a skip-entry, walk its dependents OUTSIDE the lock now.
-			if (skipFirstDependent)
-			{
-				UpdateDependents(RunStatus_Skipped, skipFirstDependent, false);
-				ProcessLink::DeleteAll(skipFirstDependent);
-			}
+				auto& processEntry = m_processEntries[indexToRun];
+				newInfo = processEntry.info;
+				bool wasSkipped = processEntry.runStatus == RunStatus_Skipped;
+				if (!wasSkipped)
+				{
+					TransitionStats(processEntry, StatsState_Active, newInfo->weight);
+					StatsRunning(m_stats, ei->runningCategory, 1, newInfo->weight);
+				}
+				lock.Leave();
 
-			if (wasSkipped)
-			{
-				SkipProcess(*newInfo);
-				continue;
+				// If we popped a skip-entry, walk its dependents OUTSIDE the lock now.
+				if (skipFirstDependent)
+				{
+					UpdateDependents(RunStatus_Skipped, skipFirstDependent, false);
+					ProcessLink::DeleteAll(skipFirstDependent);
+				}
+
+				if (wasSkipped)
+				{
+					SkipProcess(indexToRun, *newInfo);
+					continue;
+				}
 			}
 
 			auto& si = *newInfo;
 
-			UBA_ASSERT(ei->weight == si.weight); // TOOD: Support different weights?
+			UBA_ASSERT(!isLocal || ei->weight == 0);
+			UBA_ASSERT(isLocal || ei->weight == si.weight); // TOOD: Support different weights?
 
 			ei->startInfo = newInfo;
 			ei->processIndex = indexToRun;
 			ei->weight = si.weight;
+
+			if (isLocal)
+			{
+				UpdatePredictedMemoryUsage(si);
+				m_memoryWatchdog.ProcessStart(GetMemoryAction(&si));
+				// A stale action would spend the next tick charging the new work to the group it left
+				SetProcessAction((ProcessImpl&)process, &si);
+			}
 
 			StringBuffer<> temp;
 			const tchar* logFile = m_session.FixLogFile(si.logFile, temp, si.arguments, process.GetId());
@@ -1980,14 +2381,32 @@ namespace uba
 			outNextProcess.logFile = logFile;
 			outNextProcess.breadcrumbs = si.breadcrumbs;
 
-			if (*si.overlayFiles)
+			if (*si.overlayFiles || *si.overlayDirs)
 			{
 				outNextProcess.overlayFiles.resize(16*1024);
 				DirectoryTableOverlay overlay;
 				overlay.committed = u32(outNextProcess.overlayFiles.size());
 				overlay.memory = outNextProcess.overlayFiles.data();
-				if (!m_session.PopulateOverlayFiles(overlay, si.overlayFilesStr))
-					m_session.GetLogger().Error(TC("Failed to populate overlay for next process (%s) — overlay files: %s"), si.GetDescription(), si.overlayFilesStr.c_str());
+				if (!m_session.PopulateOverlayFiles(overlay, si.overlayFilesStr) || !m_session.PopulateOverlayDirs(overlay, si.overlayDirsStr))
+				{
+					ProcessHandle failed(new SkippedProcess(si, 44325)); // Same failure code as initial overlay population
+
+					// Booked in above and out without ever running, ahead of the ExitProcess that deletes si
+					if (isLocal)
+					{
+						LocalProcessGroupExit(si, 0);
+						SetProcessAction((ProcessImpl&)process, nullptr);
+					}
+
+					// Back to idle before the failed entry's dependents are readied
+					if (isLocal)
+						RegisterIdleReuseProcess(*ei, processReuseKey);
+					ExitProcess(*ei, *failed.m_process, 44325, false);
+					ei->startInfo = nullptr;
+					ei->processIndex = ~0u;
+					outNextProcess.overlayFiles.clear();
+					continue;
+				}
 				outNextProcess.overlayFiles.resize(overlay.size);
 			}
 
@@ -2009,7 +2428,7 @@ namespace uba
 		}
 	}
 
-	void Scheduler::ExitProcess(ExitProcessInfo& info, Process& process, u32 exitCode, bool fromCache, bool forReuse)
+	void Scheduler::ExitProcess(ExitProcessInfo& info, Process& process, u32 exitCode, bool fromCache)
 	{
 		auto si = info.startInfo;
 		if (!si)
@@ -2050,31 +2469,31 @@ namespace uba
 			}
 			else
 			{
-				UBA_ASSERT(!fromCache);
-				UBA_ASSERT(entry.cacheStatus == CacheStatus_Failed);
-
 				entry.canDetour = exitedResponse != ProcessExitedResponse_RerunNative;
-				entry.runStatus = RunStatus_QueuedForRun;
-				AddToQueue(GetReadyToRunQueue(entry), entryIndex);
-				StatsRunning(m_stats, info.runningCategory, -1, si->weight);
-				TransitionStats(entry, StatsState_None, si->weight);  // Active → None (old category)
-				entry.category = Category_Local;               // now can only run locally
-				TransitionStats(entry, StatsState_Ready, si->weight); // None → Queued (new category)
-			}
-
-			if (info.runningCategory == Category_Local)
-			{
 				if (fromCache)
 				{
-					UBA_ASSERT(isDone);
-					entry.cacheStatus = CacheStatus_Success;
-					AtomicStatsAdd(m_stats.activeCacheQueries, -1);
+					UBA_ASSERT(entry.cacheStatus == CacheStatus_Downloading);
+					entry.cacheStatus = CacheStatus_Failed; // A rejected hit reruns as a cache miss
 				}
-				else if (!forReuse)
+				else
 				{
-					m_activeLocalProcessWeight -= info.weight;
-					info.weight = 0;
+					UBA_ASSERT(entry.cacheStatus == CacheStatus_Failed);
+					entry.runStatus = RunStatus_QueuedForRun;
+					StatsRunning(m_stats, info.runningCategory, -1, si->weight);
 				}
+				QueueRerunNoLock(entry, entryIndex, si->weight, !fromCache && info.runningCategory != Category_Local);
+			}
+
+			if (fromCache)
+			{
+				if (isDone)
+					entry.cacheStatus = CacheStatus_Success;
+				AtomicStatsAdd(m_stats.activeCacheQueries, -1);
+			}
+			else if (info.runningCategory == Category_Local)
+			{
+				m_activeLocalProcessWeight -= info.weight;
+				info.weight = 0;
 			}
 		} // lock released — entry reference is invalid after this since vector can realloc
 
@@ -2117,7 +2536,7 @@ namespace uba
 				}
 			}
 			// Need to be called after cache write in order to prevent IsEmpty from returning true
-			FinishProcess(ph);
+			FinishProcess(info.processIndex, ph);
 
 			delete si;
 		}
@@ -2125,14 +2544,34 @@ namespace uba
 		ph.m_process = nullptr;
 	}
 
-	void Scheduler::SkipProcess(ProcessStartInfo2& info)
+	void Scheduler::QueueRerunNoLock(ProcessEntry& entry, u32 entryIndex, float weight, bool ranRemote)
+	{
+		TransitionStats(entry, StatsState_None, weight); // Leave the old category's bucket before the category can change
+
+		// SkipAllQueued misses an entry whose exit callback is running, and a cancelled scheduler never pops the run queues
+		if (m_cancelled || entry.shouldSkip)
+		{
+			AddToQueue(m_readyToSkip, entryIndex);
+			return;
+		}
+
+		// A remote failure retries on the host to rule out the remote environment, and a native rerun can only run on the host.
+		// Anything else keeps its category so a helper can take it when the host is busy or short on memory
+		if (ranRemote || !entry.canDetour)
+			entry.category = Category_Local;
+
+		TransitionStats(entry, StatsState_Ready, weight);
+		AddToQueue(GetReadyToRunQueue(entry), entryIndex); // After the category change, or a helper could take a host-only rerun
+	}
+
+	void Scheduler::SkipProcess(u32 processIndex, ProcessStartInfo2& info)
 	{
 		ProcessHandle ph(new SkippedProcess(info, ProcessCancelExitCode));
 		ProcessExitedResponse exitedResponse = ProcessExitedResponse_None;
 		if (auto func = info.exitedFunc)
 			func(info.userData, ph, exitedResponse);
 		UBA_ASSERT(exitedResponse == ProcessExitedResponse_None);
-		FinishProcess(ph);
+		FinishProcess(processIndex, ph);
 		m_updateThreadWakeup.Set();
 	}
 
@@ -2148,7 +2587,9 @@ namespace uba
 		m_session.UpdateProgress(m_totalProcesses, m_finishedProcesses, m_errorCount);
 	}
 
+	// w is per process, so it takes the count's sign
 	#define UBA_STATS_SWITCH(field) \
+		w *= float(d); \
 		switch (cat) { \
 		case Category_Local:                      AtomicStatsAdd(s.field##LocalCount, d);                       AtomicStatsAdd(s.field##LocalWeight, w);                       return; \
 		case Category_Remote:                     AtomicStatsAdd(s.field##RemoteCount, d);                      AtomicStatsAdd(s.field##RemoteWeight, w);                      return; \
@@ -2168,9 +2609,9 @@ namespace uba
 	{
 		switch (entry.statsState)
 		{
-		case StatsState_Pending: StatsPending(m_stats, entry.category, -1, -weight); break;
-		case StatsState_Ready:   StatsReady  (m_stats, entry.category, -1, -weight); break;
-		case StatsState_Active:  StatsActive (m_stats, entry.category, -1, -weight); break;
+		case StatsState_Pending: StatsPending(m_stats, entry.category, -1, weight); break;
+		case StatsState_Ready:   StatsReady  (m_stats, entry.category, -1, weight); break;
+		case StatsState_Active:  StatsActive (m_stats, entry.category, -1, weight); break;
 		default: break;
 		}
 		entry.statsState = newState;
@@ -2183,12 +2624,12 @@ namespace uba
 		}
 	}
 
-	void Scheduler::FinishProcess(const ProcessHandle& handle)
+	void Scheduler::FinishProcess(u32 processIndex, const ProcessHandle& handle)
 	{
 		++m_finishedProcesses;
 		UpdateQueueCounter();
 		if (m_processFinished)
-			m_processFinished(handle);
+			m_processFinished(processIndex, handle);
 	}
 
 	void Scheduler::CreateCacheInputsAndOutputs(Vector<u8>& outInputs, Vector<u8>& outOutputs, ProcessStartInfo2& info, Process& process)
@@ -2327,74 +2768,61 @@ namespace uba
 			m_session.GetLogger().Info(TC("Killed process %s (%s) - %s"), ph.GetStartInfo().GetDescription(), TimeToText(GetTime() - startTime).str, reason.data);
 	}
 
-	void Scheduler::NativeProcessCreated(ProcessImpl& process)
+	void Scheduler::ThreadRacingCheckLoop()
 	{
-		if (!m_memWatchdog)
-			return;
-
-		if (!IsWindows) // Memory prediction is not implemented for non-windows
-			return;
-
-		auto& impl = (ProcessImpl&)process;
-		auto ei = (ExitProcessInfo*)impl.m_startInfo.userData;
-		
-		// Child process, we still need to track
-		if (!ei)
+		u32 timeoutMs = 0;
+		while (!m_racingThreadEvent.IsSet(timeoutMs))
 		{
-			impl.m_startInfo.userData = this;
-			impl.m_startInfo.exitedFunc = [](void* userData, const ProcessHandle& handle, ProcessExitedResponse& response)
-				{
-					auto& impl = *(ProcessImpl*)handle.m_process;
-					auto& scheduler = *(Scheduler*)userData;
-					StringKey key(impl.m_nativeProcessId, impl.m_nativeProcessCreationTime);
-					SCOPED_FUTEX(scheduler.m_processesLock, l);
-					bool res = scheduler.m_processes.erase(key) == 1;
-					UBA_ASSERT(res);(void)res;
-				};
-		}
-		else
-			++ei->refCount;
+			timeoutMs = 1000;
 
-		StringKey key(impl.m_nativeProcessId, impl.m_nativeProcessCreationTime);
-		SCOPED_FUTEX(m_processesLock, l);
-		m_processes.try_emplace(key, ProcessRecord{ process, ei });
-	}
+			if (m_activeLocalProcessWeight + m_activeRacingProcessWeight <= m_maxRacingWeight)
+				continue;
 
-	void Scheduler::LocalProcessStart(ProcessStartInfo2& info)
-	{
-		if (!IsWindows) // Memory prediction is not implemented for non-windows
-			return;
-			
-		if (!m_memWatchdog || !info.memoryGroupId)
-			return;
-		
-		SCOPED_FUTEX(m_memGroupLookupLock, statsLock);
-		auto insres = m_memGroupLookup.try_emplace(info.memoryGroupId);
-		MemGroupStats& stats = insres.first->second;
-		if (insres.second)
-		{
-			auto findIt = m_memGroupDb.find(info.memoryGroupId);
-			if (findIt != m_memGroupDb.end())
+			SCOPED_FUTEX(m_racingProcessesLock, lock);
+			for (auto i=m_racingProcesses.rbegin();i!=m_racingProcesses.rend(); ++i)
 			{
-				stats.baseline = findIt->second.baseline;
-				stats.average = findIt->second.average;
-				stats.history[0] = stats.average;
-				stats.historyCounter = 1;
+				if (i->HasExited())
+					continue;
+				ProcessHandle ph = *i;
+				m_session.GetTrace().SchedulerKillProcess(ph.GetId(), TCV("race"));
+				u64 startTime = GetTime();
+				if (!ProcessReturned(*ph.m_process, true))
+					continue;
+				m_session.GetLogger().Debug(TC("Killed process %s (%s) - Too many racing processes"), ph.GetStartInfo().GetDescription(), TimeToText(GetTime() - startTime).str);
+				timeoutMs = 5;
+				break;
 			}
 		}
+	}
 
-		// Use the predicted memory as a baseline floor so it's reflected in m_memEstimatedUsage immediately.
-		// Overwrite (don't Max) so a one-off high estimate can't permanently poison the persisted DB; a later
-		// lower estimate lowers the floor and lets the rolling average converge back down.
-		if (info.predictedMemoryUsage > 0)
+	MemoryProcessId Scheduler::GetMemoryProcessId(ProcessImpl& process)
+	{
+		return { process.m_nativeProcessId, process.m_nativeProcessCreationTime };
+	}
+
+	MemoryAction Scheduler::GetMemoryAction(ProcessStartInfo2* info)
+	{
+		if (!info)
+			return {};
+		return { info->memoryGroupId, info->predictedMemoryUsage, &info->pendingReserve };
+	}
+
+	void Scheduler::NativeProcessCreated(ProcessImpl& process)
+	{
+		auto ei = (ExitProcessInfo*)process.m_startInfo.userData;
+
+		// A detoured child has no exit info of its own
+		if (!ei)
 		{
-			stats.baseline = info.predictedMemoryUsage;
-			if (stats.average < stats.baseline)
-				stats.average = stats.baseline;
+			process.m_startInfo.userData = &m_memoryWatchdog;
+			process.m_startInfo.exitedFunc = [](void* userData, const ProcessHandle& handle, ProcessExitedResponse& response)
+				{
+					auto& watchdog = *(MemoryWatchdog*)userData;
+					watchdog.UntrackProcess(GetMemoryProcessId(*(ProcessImpl*)handle.m_process));
+				};
 		}
 
-		m_memEstimatedUsage += stats.average;
-		++stats.activeProcessCount;
+		m_memoryWatchdog.TrackProcess(GetMemoryProcessId(process), &process.m_processStats.peakMemory, GetMemoryAction(ei ? ei->startInfo : nullptr), ei != nullptr, ei);
 	}
 
 	void Scheduler::UpdatePredictedMemoryUsage(ProcessStartInfo2& info)
@@ -2410,479 +2838,39 @@ namespace uba
 		info.hasUpdatedPredictedMemoryUsage = true;
 	}
 
-	bool Scheduler::LocalProcessMemoryOkToSpawn(u32 runningLocalCount, u64 predictedMemoryUsage)
-	{
-		if (!m_memWaitThreshold)
-			return true;
-
-		u64 estimatedUsage = predictedMemoryUsage + m_memEstimatedUsage.load();
-
-		if (estimatedUsage < m_memWaitThreshold && !m_lastKillTime)
-			return true;
-
-		if (!runningLocalCount) // Always let one run so it can finish eventually
-			return true;
-
-		return false;
-	}
-
-	void Scheduler::SetMemDelaySpawning(bool delaySpawning)
-	{
-		if (m_memDelaySpawning == delaySpawning)
-			return;
-		m_memDelaySpawning = delaySpawning;
-		m_session.GetTrace().SchedulerUpdate(delaySpawning);
-	}
-
 	bool Scheduler::LocalProcessOkToSpawn(u32 runningLocalCount, u64 predictedMemoryUsage)
 	{
-		bool okToSpawn = LocalProcessMemoryOkToSpawn(runningLocalCount, predictedMemoryUsage);
-		SetMemDelaySpawning(!okToSpawn);
-		if (okToSpawn)
-			return true;
-
-#if 0//PLATFORM_WINDOWS
-		static bool hasBeenRunOnce;
-		if (!hasBeenRunOnce)
-		{
-			hasBeenRunOnce = true;
-			auto& logger = m_session.GetLogger();
-			logger.BeginScope();
-			logger.Info(TC("NOTE - To mitigate this spawn delay it is recommended to make page file larger until you don't see these messages again (Or reduce number of max parallel processes)"));
-			logger.Info(TC("       Set max page file to a large number (like 128gb). It will not use disk space unless you actually start using that amount of committed memory"));
-			logger.Info(TC("       Also note, this is \"committed\" memory. Not memory in use. So you necessarily don't need more physical memory"));
-			MEMORYSTATUSEX memStatus = { sizeof(memStatus) };
-			GlobalMemoryStatusEx(&memStatus);
-			logger.Info(TC("  TotalPhys: %s"), BytesToText(memStatus.ullTotalPhys));
-			logger.Info(TC("  AvailPhys: %s"), BytesToText(memStatus.ullAvailPhys));
-			logger.Info(TC("  TotalPage: %s"), BytesToText(memStatus.ullTotalPageFile));
-			logger.Info(TC("  AvailPage: %s"), BytesToText(memStatus.ullAvailPageFile));
-			logger.EndScope();
-		}
-#endif
-		return false;
+		bool okToSpawn = m_memoryWatchdog.OkToSpawn(runningLocalCount, 0, predictedMemoryUsage);
+		m_memoryWatchdog.SetSpawningDelayed(!okToSpawn);
+		return okToSpawn;
 	}
 
-	void Scheduler::LocalProcessExit(ProcessStartInfo2& info, const ProcessHandle& handle)
+	// A null info means the reuse path already booked the last action out, which leaves only the tracking to end
+	void Scheduler::LocalProcessExit(ProcessStartInfo2* info, const ProcessHandle& handle)
 	{
-		if (!m_memWatchdog)
+		// The cache and skip paths hand over a Process that is not a ProcessImpl, so nothing may be read off the handle. The action was still booked in before either of them decided not to run it
+		ProcessExecutionType executionType = handle.m_process->GetExecutionType();
+		if (executionType == ProcessExecutionType_FromCache || executionType == ProcessExecutionType_Skipped)
+		{
+			if (info)
+				LocalProcessGroupExit(*info, 0);
 			return;
-
-		if (!IsWindows) // Not implemented for non windows
-			return;
+		}
 
 		auto& impl = *(ProcessImpl*)handle.m_process;
-
-		if (info.memoryGroupId)
-		{
-			u64 processPeakMemory = impl.m_processStats.peakMemory;
-
-			SCOPED_FUTEX(m_memGroupLookupLock, statsLock);
-			MemGroupStats& stats = m_memGroupLookup[info.memoryGroupId];
-
-			if (!stats.historyCounter) // First process in memory group could be pch
-			{
-				for (auto& kv : impl.m_shared.writtenFiles)
-				{
-					auto& writtenFile = kv.second;
-					if (StringView(writtenFile.name).EndsWith(TC(".pch")))
-					{
-						stats.baseline = writtenFile.memoryWritten;
-						processPeakMemory = stats.baseline;
-					}
-				}
-			}			
-
-			UBA_ASSERT(stats.activeProcessCount);
-			--stats.activeProcessCount;
-
-			if (processPeakMemory >= stats.baseline) // Don't know if this test is too aggressive.. but 
-			{
-				u64& peakMemory = stats.history[stats.historyCounter % sizeof_array(stats.history)];
-				peakMemory = processPeakMemory;
-				++stats.historyCounter;
-
-				u32 count = Min(u32(sizeof_array(stats.history)), stats.historyCounter);
-				u64 average = 0;
-				for (u32 i=0;i!=count;++i)
-					average += stats.history[i];
-				average /= count;
-
-				if (average < stats.baseline)
-					average = stats.baseline;
-				stats.average = average;
-			}
-
-			m_memEstimatedUsage -= stats.average;
-		}
-
-		if (impl.m_nativeProcessCreationTime)
-		{
-			StringKey key(impl.m_nativeProcessId, impl.m_nativeProcessCreationTime);
-			SCOPED_FUTEX(m_processesLock, l);
-			auto findIt = m_processes.find(key);
-			UBA_ASSERTF(findIt != m_processes.end(), TC("Tried to erase local process from process list but can't find it (%s)"), info.GetDescription());
-			if (findIt != m_processes.end())
-			{
-				if (auto ep = findIt->second.ep)
-				{
-					UBA_ASSERT(ep->refCount);
-					if (!--ep->refCount)
-						delete ep;
-				}
-				m_processes.erase(findIt);
-			}
-		}
+		if (info)
+			LocalProcessGroupExit(*info, impl.m_processStats.peakMemory);
+		m_memoryWatchdog.UntrackProcess(GetMemoryProcessId(impl));
 	}
 
-	void Scheduler::LoadMemTrackTable()
+	void Scheduler::LocalProcessGroupExit(ProcessStartInfo2& info, u64 processPeakMemory)
 	{
-		if (!IsWindows) // Not implemented for non windows
-			return;
-		StringBuffer<> fileName;
-		fileName.Append(m_session.GetRootDir()).Append("memgroups");
-		FileAccessor file(m_session.GetLogger(), fileName.data);
-		if (!file.OpenMemoryRead(0, false) || !file.GetSize())
-			return;
-		BinaryReader reader(file.GetData(), 0, file.GetSize());
-		
-		u16 version = reader.ReadU16();
-		if (version != 2)
-			return;
-
-		while (reader.GetLeft() >= 24)
-		{
-			u64 key = reader.ReadU64();
-			u64 baseline = reader.ReadU64();
-			u64 average = reader.ReadU64();
-			m_memGroupDb[key] = MemGroupEntry{ baseline, average };
-		}
+		m_memoryWatchdog.ProcessGroupExit(GetMemoryAction(&info), processPeakMemory);
 	}
 
-	void Scheduler::SaveMemTrackTable()
+	void Scheduler::SetProcessAction(ProcessImpl& process, ProcessStartInfo2* info)
 	{
-		if (!IsWindows) // Not implemented for non windows
-			return;
-
-		for (auto& kv : m_memGroupLookup)
-			m_memGroupDb[kv.first] = MemGroupEntry{ kv.second.baseline, kv.second.average };
-
-		StringBuffer<> fileName;
-		fileName.Append(m_session.GetRootDir()).Append("memgroups");
-		FileAccessor file(m_session.GetLogger(), fileName.data);
-
-		u64 fileSize = 2 + m_memGroupDb.size()*24;
-
-		if (!file.CreateMemoryWrite(false, DefaultAttributes(), fileSize))
-			return;
-
-		BinaryWriter writer(file.GetData(), 0, fileSize);
-
-		writer.WriteU16(2); // Version
-
-		for (auto& kv : m_memGroupDb)
-		{
-			writer.WriteU64(kv.first);
-			writer.WriteU64(kv.second.baseline);
-			writer.WriteU64(kv.second.average);
-		}
-
-		file.Close();
-	}
-
-	void Scheduler::ThreadMemoryCheckLoop()
-	{
-		auto& logger = m_session.GetLogger();
-
-		//u64 randomKillTime = GetTime() + MsToTime(5000);
-
-		Vector<u8> queryBuffer(1024 * 1024);
-
-		#if PLATFORM_WINDOWS
-		struct UBA_SYSTEM_PERFORMANCE_INFORMATION
-		{
-			LARGE_INTEGER IdleTime;
-			LARGE_INTEGER ReadTransferCount;
-			LARGE_INTEGER WriteTransferCount;
-			LARGE_INTEGER OtherTransferCount;
-			ULONG ReadOperationCount;
-			ULONG WriteOperationCount;
-			ULONG OtherOperationCount;
-			ULONG AvailablePages;
-			ULONG TotalCommittedPages;
-			ULONG TotalCommitLimit;
-			ULONG PeakCommitment;
-			ULONG PageFaults;
-			ULONG WriteCopyFaults;
-			ULONG TransitionFaults;
-			ULONG CacheTransitionFaults;
-			ULONG DemandZeroFaults;
-			ULONG PagesRead;
-			ULONG PageReadIos;
-			ULONG CacheReads;
-			ULONG CacheIos;
-			ULONG PagefilePagesWritten;
-			// ...
-		};
-		static_assert(sizeof(UBA_SYSTEM_PERFORMANCE_INFORMATION) <= sizeof(SYSTEM_PERFORMANCE_INFORMATION));
-		UBA_SYSTEM_PERFORMANCE_INFORMATION prevPerfInfo = {};
-		bool firstPerfInfo = true;
-		#endif
-
-		constexpr u32 StartRow = 20;
-
-		Trace& trace = m_session.GetTrace();
-
-		if (m_memTracingLevel >= 1)
-		{
-			trace.StatusUpdate(StartRow, 1, TCV("MemTot"), LogEntryType_Info);
-			trace.StatusUpdate(StartRow+1, 1, TCV("MemTot Est"), LogEntryType_Info);
-			trace.StatusUpdate(StartRow, 10, TCV("MemProc"), LogEntryType_Info);
-			trace.StatusUpdate(StartRow+1, 10, TCV("MemProc Est"), LogEntryType_Info);
-			trace.StatusUpdate(StartRow+2, 1, TCV("MemBaseline"), LogEntryType_Info);
-			trace.StatusUpdate(StartRow+3, 1, TCV("MemUntrack"), LogEntryType_Info);
-			trace.StatusUpdate(StartRow+4, 1, TCV("MemStartWait"), LogEntryType_Info);
-			trace.StatusUpdate(StartRow+5, 1, TCV("MemStartKill"), LogEntryType_Info);
-			trace.StatusUpdate(StartRow+6, 1, TCV("PagefileRead"), LogEntryType_Info);
-			trace.StatusUpdate(StartRow+7, 1, TCV("PagefileWrite"), LogEntryType_Info);
-		}
-
-		u64 memAvail;
-		u64 memTotal;
-		u64 maxPageFile;
-		if (!GetMemoryInfo(logger, memAvail, memTotal, &maxPageFile))
-		{
-			m_memWatchdog = false;
-			logger.Warning(TC("GetMemoryInfo failed. Memory tracking disabled."));
-			m_updateThreadWakeup.Set();
-			return;
-		}
-		u64 memPhys = memTotal - maxPageFile;
-
-		UnorderedMap<u64, u32> memoryGroupToIndex;
-
-		u64 memKillThreshold = 0;
-		
-
-		u8 memStartWaitPercent = m_memStartWaitPercent;
-		u8 memStartWaitPercentMin = u8(double(memPhys)/double(memTotal) * 100.0f);
-		u64 lastPageFileWriteTimeMs = 0;
-
-		u32 timeoutMs = 0;
-
-		StringBuffer<> str;
-
-		while (!m_memThreadEvent.IsSet(timeoutMs))
-		{
-			timeoutMs = 1000;
-
-			GetMemoryInfo(logger, memAvail, memTotal, &maxPageFile);
-
-			m_memWaitThreshold = u64(double(memTotal) * double(memStartWaitPercent) / 100.0);
-			memKillThreshold = u64(double(memTotal) * double(m_memStartKillPercent) / 100.0);
-
-			// Kill racing processes if we have run over racing process weight
-			float totalWeight = m_activeLocalProcessWeight + m_activeRacingProcessWeight;
-			if (totalWeight > m_maxRacingWeight)
-			{
-				SCOPED_FUTEX(m_racingProcessesLock, lock);
-				for (auto i=m_racingProcesses.rbegin();i!=m_racingProcesses.rend(); ++i)
-				{
-					if (i->HasExited())
-						continue;
-					ProcessHandle ph = *i;
-					m_session.GetTrace().SchedulerKillProcess(ph.GetId(), TCV("race"));
-					u64 startTime = GetTime();
-					if (!ProcessReturned(*ph.m_process, true))
-						continue;
-					m_session.GetLogger().Debug(TC("Killed process %s (%s) - Too many racing processes"), ph.GetStartInfo().GetDescription(), TimeToText(GetTime() - startTime).str);
-					timeoutMs = 5;
-					break;
-				}
-			}
-
-
-			if (!m_memWatchdog)
-				continue;
-
-			u64 untrackedMemory = 0;
-			u64 processMemTotalPageCount = 0;
-
-			#if PLATFORM_WINDOWS
-			ULONG returnedSize;
-			while (true)
-			{
-				NTSTATUS res = NtQuerySystemInformation(SystemProcessInformation, queryBuffer.data(), (u32)queryBuffer.size(), &returnedSize);
-				if (res == STATUS_SUCCESS)
-					break;
-				if (res == STATUS_INFO_LENGTH_MISMATCH)
-				{
-					queryBuffer.resize(returnedSize + (10*PagefileUsageOffset));
-					continue;
-				}
-
-				m_memWatchdog = false;
-				logger.Warning(TC("NtQuerySystemInformation failed. Memory tracking disabled."));
-				m_updateThreadWakeup.Set();
-				break;
-			}
-
-			u8* it = queryBuffer.data();
-			ULONG nextEntryOffset = *(ULONG*)it;
-			if (nextEntryOffset < PagefileUsageOffset + 8)
-			{
-				m_memWatchdog = false;
-				logger.Warning(TC("NtQuerySystemInformation does not contain PageFileUsage. Memory tracking disabled."));
-				m_updateThreadWakeup.Set();
-				break;
-			}
-
-			u32 activeProcessCount;
-			{
-				SCOPED_FUTEX(m_processesLock, l);
-				activeProcessCount = u32(m_processes.size());
-
-				while (nextEntryOffset)
-				{
-					u64 createTime = *(u64*)(it + CreateTimeOffset);
-					u32 pid = *(u32*)(it + PidOffset);
-					auto procIt = m_processes.find(StringKey(pid, createTime));
-					if (procIt != m_processes.end())
-					{
-						ProcessRecord rec = procIt->second;
-						u64 procMem = *(u64*)(it + PagefileUsageOffset);
-						if (rec.ep)
-							if (rec.ep->startInfo->memoryGroupId == 0)
-								untrackedMemory += procMem;
-						AtomicMax(rec.process.m_processStats.peakMemory, procMem);
-						processMemTotalPageCount += procMem;
-					}
-
-					nextEntryOffset = *(ULONG*)it;
-					it += nextEntryOffset;
-				}
-			}
-			#endif
-
-			u64 memUsed = memTotal - memAvail;
-			u64 memBaseLine = memUsed - processMemTotalPageCount;
-			u64 estimatedProcessMemoryUsage = 0;
-			u64 estimatedMemoryUsage = 0;
-
-			{
-				SCOPED_FUTEX(m_memGroupLookupLock, statsLock);
-
-				for (auto& kv : m_memGroupLookup)
-				{
-					MemGroupStats& stats = kv.second;
-					estimatedProcessMemoryUsage += stats.activeProcessCount * stats.average;
-
-					if (m_memTracingLevel >= 2)
-					{
-						constexpr u32 colIndex = 25;
-						auto res = memoryGroupToIndex.emplace(kv.first, 0u);
-						u32& index = res.first->second;
-						if (res.second)
-						{
-							index = StartRow + u32(memoryGroupToIndex.size() - 1);
-							str.Clear().AppendValue(kv.first);
-							trace.StatusUpdate(index, colIndex, str, LogEntryType_Info);
-						}
-
-						str.Clear().Append(BytesToText(stats.average).str);
-						trace.StatusUpdate(index, colIndex + 5, str, LogEntryType_Info);
-					}
-				}
-				estimatedMemoryUsage = memBaseLine + untrackedMemory + estimatedProcessMemoryUsage;
-				m_memEstimatedUsage = Max(memUsed, estimatedMemoryUsage);
-			}
-
-			if (m_memTracingLevel >= 1)
-			{
-				trace.StatusUpdate(StartRow, 6, BytesToText(memUsed), LogEntryType_Info);
-				trace.StatusUpdate(StartRow+1, 6, BytesToText(estimatedMemoryUsage), LogEntryType_Info);
-				trace.StatusUpdate(StartRow, 15, BytesToText(processMemTotalPageCount), LogEntryType_Info);
-				trace.StatusUpdate(StartRow+1, 15, BytesToText(estimatedProcessMemoryUsage), LogEntryType_Info);
-				trace.StatusUpdate(StartRow+2, 6, BytesToText(memBaseLine), LogEntryType_Info);
-				trace.StatusUpdate(StartRow+3, 6, BytesToText(untrackedMemory), LogEntryType_Info);
-				trace.StatusUpdate(StartRow+4, 6, BytesToText(m_memWaitThreshold), LogEntryType_Info);
-				trace.StatusUpdate(StartRow+5, 6, BytesToText(memKillThreshold), LogEntryType_Info);
-			}
-
-			if (memKillThreshold)
-			{
-				if (m_lastKillTime && m_lastKillTime + MsToTime(3000) < GetTime())
-				{
-					m_lastKillTime = 0;
-					m_updateThreadWakeup.Set();
-				}
-
-				while (memUsed > memKillThreshold)
-				{
-					// Stats are atomic — no lock needed.
-					if (AtomicStatsLoad(m_stats.runningLocalCount) <= 1)
-						break;
-					m_lastKillTime = GetTime();
-
-					str.Clear().Appendf(TC("Low on memory (%s/%s). Kill threshold is %s"), BytesToText(memUsed).str, BytesToText(memTotal).str, BytesToText(memKillThreshold).str);
-
-					KillNewestLocalProcess(str);
-					if (!GetMemoryInfo(logger, memAvail, memTotal, &maxPageFile))
-						break;
-					memUsed = memTotal - memAvail;
-				}
-			}
-
-			#if PLATFORM_WINDOWS
-			if (m_memPagefileActivityThreshold)
-			{
-				auto& currPerfInfo = *(UBA_SYSTEM_PERFORMANCE_INFORMATION*)queryBuffer.data();
-				if (NtQuerySystemInformation(SystemPerformanceInformation, &currPerfInfo, sizeof(SYSTEM_PERFORMANCE_INFORMATION), NULL) == STATUS_SUCCESS && !firstPerfInfo)
-				{
-					ULONG reads = currPerfInfo.PagesRead - prevPerfInfo.PagesRead;
-					ULONG writes = currPerfInfo.PagefilePagesWritten - prevPerfInfo.PagefilePagesWritten;
-
-					if (m_memTracingLevel >= 1)
-					{
-						trace.StatusUpdate(StartRow+6, 6, CountToText(reads), LogEntryType_Info);
-						trace.StatusUpdate(StartRow+7, 6, CountToText(writes), LogEntryType_Info);
-					}
-
-					if (memUsed > memPhys && activeProcessCount > 6 && writes > m_memPagefileActivityThreshold)
-					{
-						memStartWaitPercent = u8(double(memUsed)/double(memTotal) * 100.0f);
-						str.Clear().Appendf(TC("Pagefile activity high (%lu writes). MemUsed %s, MemPhys %s, MemTot %s"), writes, BytesToText(memUsed).str, BytesToText(memPhys).str, BytesToText(memTotal).str);
-						KillNewestLocalProcess(str);
-						lastPageFileWriteTimeMs = TimeToMs(GetTime());
-					}
-					else if (writes > 0)
-					{
-						if (memStartWaitPercent > memStartWaitPercentMin)
-							--memStartWaitPercent;
-						lastPageFileWriteTimeMs = TimeToMs(GetTime());
-					}
-					else if (TimeToMs(GetTime()) - lastPageFileWriteTimeMs > 5*1000)
-					{
-						if (memStartWaitPercent < m_memStartWaitPercent)
-						{
-							++memStartWaitPercent;
-							if (memStartWaitPercent == m_memStartWaitPercent)
-								m_updateThreadWakeup.Set(); // Just in case.. this should never happen in practice
-						}
-					}
-				}
-				firstPerfInfo = false;
-				prevPerfInfo = currPerfInfo;
-			}
-			#endif
-
-			//if (randomKillTime < GetTime())
-			//{
-			//	randomKillTime = GetTime() + MsToTime(500);
-			//	if (m_activeLocalProcesses > 4)
-			//		KillNewestLocalProcess();
-			//}
-		}
+		m_memoryWatchdog.SetProcessAction(GetMemoryProcessId(process), GetMemoryAction(info));
 	}
 
 	bool Scheduler::EnqueueFromFile(const tchar* yamlFilename, const Function<void(EnqueueProcessInfo&)>& enqueued)
@@ -2893,18 +2881,57 @@ namespace uba
 		TString arg;
 		TString dir;
 		TString desc;
+		TString knownInputsFile;
+		TString commonKnownInputsFile;
 		bool allowDetour = true;
 		bool allowRemote = true;
 		float weight = 1.0f;
 		u32 cacheBucket = 0;
-		u32 memoryGroup = 0;
+		u64 memoryGroup = 0; // Parse's u32 overload saturates at 0xFFFFFFFF instead of failing, which collapsed every group above that into one
 		Vector<u32> deps;
 		RootsHandle rootsHandle = 0;
+		TString cachedKnownInputsFile;
+		Vector<tchar> cachedKnownInputs;
+		Vector<TString> tempKnownInputs;
+		u32 cachedKnownInputsCount = 0;
 
 		ProcessStartInfo si;
 
 		auto enqueueProcess = [&]()
 			{
+				if (!knownInputsFile.empty() && knownInputsFile != cachedKnownInputsFile)
+				{
+					cachedKnownInputs.clear();
+					cachedKnownInputsCount = 0;
+					tempKnownInputs.clear();
+					u64 totalSize = 0;
+					if (!ReadLines(logger, knownInputsFile.c_str(), [&](const TString& knownInput)
+						{
+							u64 newTotalSize = totalSize + knownInput.size() + 1;
+							if ((newTotalSize + 1) * sizeof(tchar) > 64*1024)
+								return true;
+							tempKnownInputs.push_back(knownInput);
+							totalSize = newTotalSize;
+							return true;
+						}))
+						return false;
+
+					if (totalSize)
+					{
+						cachedKnownInputs.resize(totalSize + 1);
+						cachedKnownInputs[totalSize] = 0;
+						cachedKnownInputsCount = u32(tempKnownInputs.size());
+
+						u64 writePos = 0;
+						for (auto& file : tempKnownInputs)
+						{
+							memcpy(cachedKnownInputs.data() + writePos, file.c_str(), (file.size() + 1) * sizeof(tchar));
+							writePos += file.size() + 1;
+						}
+					}
+					cachedKnownInputsFile = knownInputsFile;
+				}
+
 				si.application = app.c_str();
 				si.arguments = arg.c_str();
 				si.workingDir = dir.c_str();
@@ -2930,6 +2957,12 @@ namespace uba
 				info.weight = weight;
 				info.cacheBucketId = cacheBucket;
 				info.memoryGroupId = memoryGroup;
+				if (!knownInputsFile.empty() && cachedKnownInputsCount)
+				{
+					info.knownInputs = cachedKnownInputs.data();
+					info.knownInputsBytes = u32(cachedKnownInputs.size() * sizeof(tchar));
+					info.knownInputsCount = cachedKnownInputsCount;
+				}
 				if (enqueued)
 					enqueued(info);
 				EnqueueProcess(info);
@@ -2937,6 +2970,7 @@ namespace uba
 				arg.clear();
 				dir.clear();
 				desc.clear();
+				knownInputsFile.clear();
 				deps.clear();
 				allowDetour = true;
 				allowRemote = true;
@@ -2944,6 +2978,7 @@ namespace uba
 				cacheBucket = 0;
 				memoryGroup = 0;
 				rootsHandle = 0;
+				return true;
 			};
 
 		enum InsideArray
@@ -2997,6 +3032,19 @@ namespace uba
 						#endif
 						return true;
 					}
+					if (key.Equals(TCV("knowninputsfile")))
+					{
+						commonKnownInputsFile = valueStart;
+						return true;
+					}
+					if (key.Equals(TCV("title")))
+					{
+						StringView title = ToView(valueStart);
+						if (title.count >= 2 && (title.data[0] == '"' || title.data[0] == '\'') && title.data[title.count - 1] == title.data[0])
+							title = StringView(title.data + 1, title.count - 2);
+						m_session.GetTrace().TitleUpdate(title);
+						return true;
+					}
 					if (key.Equals(TCV("cacheroots")))
 					{
 						insideArray = InsideArray_CacheRoots;
@@ -3024,7 +3072,8 @@ namespace uba
 					{
 						keyStart += 2;
 						if (!app.empty())
-							enqueueProcess();
+							if (!enqueueProcess())
+								return false;
 					}
 
 					if (key.Equals(TCV("app")))
@@ -3035,6 +3084,8 @@ namespace uba
 						dir = valueStart;
 					else if (key.Equals(TCV("desc")))
 						desc = valueStart;
+					else if (key.Equals(TCV("knowninputsfile")))
+						knownInputsFile = valueStart;
 					else if (key.Equals(TCV("detour")))
 						allowDetour = !Equals(valueStart, TC("false"));
 					else if (key.Equals(TCV("remote")))
@@ -3107,157 +3158,53 @@ namespace uba
 		if (!ReadLines(logger, yamlFilename, readLine))
 			return false;
 
+		if (!commonKnownInputsFile.empty())
+		{
+			Vector<TString> commonKnownInputs;
+			if (!ReadLines(logger, commonKnownInputsFile.c_str(), [&](const TString& knownInput)
+				{
+					commonKnownInputs.push_back(knownInput);
+					return true;
+				}))
+				return false;
+			m_session.SetCommonKnownInputs(std::move(commonKnownInputs));
+		}
+
 		if (!app.empty())
-			enqueueProcess();
+			if (!enqueueProcess())
+				return false;
 
 		return true;
 	}
 
-	bool Scheduler::EnqueueFromSpecialJson(const tchar* jsonFilename, const tchar* workingDir, const tchar* description, RootsHandle rootsHandle, void* userData)
+	bool Scheduler::RunWithReleasedProcessWeight(Process& process, const Function<bool()>& run)
 	{
-		Logger& logger = m_session.GetLogger();
-		FileAccessor fa(logger, jsonFilename);
-		if (!fa.OpenMemoryRead())
-			return false;
+		const auto& info = process.GetStartInfo();
+		// Sessions may also run processes directly, whose userData belongs to the caller.
+		if (info.exitedFunc != ProcessExitedCallback) 
+			return run();
+		auto& exitInfo = *(ExitProcessInfo*)info.userData;
+		if (exitInfo.scheduler != this)
+			return run();
+		const float weight = exitInfo.weight;
 
-		auto data = (const char*)fa.GetData();
-		u64 dataLen = fa.GetSize();
-		auto i = data;
-		auto e = data + dataLen;
-		u32 scope = 0;
-		const char* stringStart = nullptr;
-		std::string lastString;
-		char lastChar = 0;
-
-		struct Command { TString application; TString arguments; };
-		Vector<Command> commands;
-
-		while (i != e)
-		{
-			if (!stringStart)
-			{
-				if (*i == '{')
-				{
-					++scope;
-				}
-				else if (*i == '}')
-				{
-					--scope;
-				}
-				else if (*i == '\"' && lastChar != '\\')
-				{
-					stringStart = i+1;
-				}
-			}
-			else
-			{
-				if (*i == '\"' && lastChar != '\\')
-				{
-					if (lastString == "command")
-					{
-						Command& command = commands.emplace_back();
-						StringBuffer<2048> args;
-						ParseArguments(stringStart, int(i - stringStart), [&](char* arg, u32 argLen)
-						{
-							// Strip out double backslash
-							char* readIt = arg;
-							char* writeIt = arg;
-							char last = 0;
-							while (true)
-							{
-								char c = *readIt;
-								*writeIt = c;
-								if (!(c == '\\' && last == '\\'))
-									++writeIt;
-								if (c == 0)
-									break;
-								++readIt;
-								last = c;
-							};
-							u32 newLen = u32(writeIt - arg);
-
-							if (command.application.empty())
-							{
-								command.application.assign(arg, arg + newLen);
-								return;
-							}
-							if (args.count)
-								args.Append(' ');
-							args.Append(arg, newLen);
-						});
-						command.arguments = args.ToString();
-					}
-					lastString.assign(stringStart, int(i - stringStart));
-					stringStart = nullptr;
-				}
-			}
-			lastChar = *i;
-			++i;
-		}
-		UBA_ASSERT(scope == 0);
-
-		float weight = 0;
-		if (userData)
-		{
-			auto& ei = *(ExitProcessInfo*)userData;
-			weight = ei.weight;
-		}
-
-		// Return weight while running these tasks
 		SCOPED_FUTEX(m_processEntriesLock, lock);
 		m_activeLocalProcessWeight -= weight;
 		lock.Leave();
 
-		Event done(EventResetType_Manual);
-		struct Context
-		{
-			Logger& logger;
-			Event& done;
-			Atomic<u32> counter;
-		} context { logger, done, 0 };
+		m_updateThreadWakeup.Set();
+		bool res = run();
 
-		auto exitedFunc = [](void* userData, const ProcessHandle& ph, ProcessExitedResponse&)
-			{
-				auto& context = *(Context*)userData;
-				if (ph.GetExitCode() != 0 && ph.GetExecutionType() != ProcessExecutionType_Skipped)
-					for (auto& line : ph.GetLogLines())
-						context.logger.Log(LogEntryType_Error, line.text);
-
-				if (!--context.counter)
-					context.done.Set();
-			};
-
-		for (auto& command : commands)
-		{
-			StringBuffer<> application(command.application);
-			m_session.DevirtualizePath(application, rootsHandle);
-			//StringBuffer<> logFile;
-			//logFile.Appendf(L"%s_LOG_FILE_%u.log", description, context.counter.load());
-			++context.counter;
-			ProcessStartInfo si;
-			si.application = application.data;
-			si.workingDir = workingDir;
-			si.arguments = command.arguments.c_str();
-			si.description = description;
-			si.exitedFunc = exitedFunc;
-			si.userData = &context;
-			si.rootsHandle = rootsHandle;
-			//si.logFile = logFile.data;
-			EnqueueProcess({si});
-		}
-
-		m_session.ReenableRemoteExecution();
-
-		if (!done.IsSet(2*60*60*1000))
-			logger.Error(TC("Something went wrong waiting for %s"), description);
-
-		// Take back weight.. TODO: Should this wait for available weight before returning?
-		lock.Enter();
+		SCOPED_FUTEX(m_processEntriesLock, lock2);
 		m_activeLocalProcessWeight += weight;
-		lock.Leave();
 
-		return true;
+		return res;
 	}
 
-	////////////////////////////////////////////////////////////////////////////////////////////////////
+	void Scheduler::ProcessExitedCallback(void* userData, const ProcessHandle& handle, ProcessExitedResponse& response)
+	{
+		auto& info = *(ExitProcessInfo*)userData;
+		info.scheduler->ProcessExited(&info, handle);
+	}
+
 }

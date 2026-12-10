@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -16,6 +17,7 @@
 #include "Misc/MemStack.h"
 #include "Misc/MTAccessDetector.h"
 #include "Containers/ArrayView.h"
+#include "Templates/PimplPtr.h"
 #include "MeshPassProcessor.h"
 #include "RayTracingShaderBindingTable.h"
 #include "RayTracingInstanceBufferUtil.h"
@@ -198,7 +200,7 @@ public:
 
 	FRayTracingGeometryInstance& GetInstance(FInstanceHandle Handle) { return Layers[uint8(Handle.Layer)].Instances[Handle.Index]; }
 
-	uint32 GetNumNativeInstances(ERayTracingSceneLayer Layer, FViewHandle ViewHandle) const;
+	uint32 GetNumTLASInstances(ERayTracingSceneLayer Layer, FViewHandle ViewHandle) const;
 
 	FRDGBufferRef GetInstanceDebugBuffer(ERayTracingSceneLayer Layer) const { return Layers[uint8(Layer)].InstanceDebugBuffer; }
 
@@ -226,7 +228,9 @@ private:
 
 	struct FLayerView
 	{
+		// Instances are split into independent streams, each built by its own dispatch into a disjoint range of InstanceBuffer.
 		FRayTracingInstanceBufferBuilder InstanceBufferBuilder;
+		TPimplPtr<FRayTracingInstanceStreamData> NaniteInstanceStreamData;
 
 		FRayTracingSceneRHIRef RayTracingSceneRHI;
 
@@ -236,7 +240,7 @@ private:
 
 		// Feedback		
 		FRDGBufferRef InstanceHitCountBuffer = nullptr;
-		FRDGBufferUAVRef InstanceHitCountBufferUAV;
+		FRDGBufferUAVRef InstanceHitCountBufferUAV = nullptr;
 		FRDGBufferRef AccelerationStructureIndexBuffer = nullptr;
 
 		TRefCountPtr<FRDGPooledBuffer> RayTracingScenePooledBuffer;
@@ -246,6 +250,7 @@ private:
 		FRDGBufferRef InstanceExtraDataBuffer = nullptr;
 
 		TBitArray<> VisibleInstances;
+		TBitArray<> VisibleNaniteInstances;
 
 		uint32 NumActiveInstances = 0;
 		uint32 MaxNumInstances = 0;
@@ -256,8 +261,8 @@ private:
 		uint32 GetCachedInstanceSectionSize();
 
 		// Feedback
-		FRDGBufferRef GeometryHandleBuffer = nullptr;
-		TArray<RayTracing::FGeometryHandle> GeometryHandles;
+		FRDGBufferRef InstanceGeometryHandleBuffer = nullptr;
+		TArray<RayTracing::FGeometryHandle> InstanceGeometryHandles;
 
 		// Special data for debugging purposes
 		FRDGBufferRef InstanceDebugBuffer = nullptr;
@@ -266,6 +271,10 @@ private:
 		// The array is divided into two sections [Cached instances | Transient Instances]
 		// Transient instances are cleared every frame.
 		TArray<FRayTracingGeometryInstance> Instances;
+
+		// Mirrors ERayTracingInstanceFlags::NaniteRayTracing of each entry in Instances, kept in lockstep with it.
+		// Used to speed up MarkInstanceVisibleInStream(...) by avoiding reading from Instances array.
+		TBitArray<> NaniteInstanceMask;
 
 		TArray<FRayTracingInstanceDebugData> InstancesDebugData;
 
@@ -279,6 +288,10 @@ private:
 	};
 
 	TArray<FLayer> Layers;
+
+	static void MarkInstanceVisibleInStream(const FLayer& Layer, FLayerView& LayerView, int32 InstanceIndex);
+
+	static uint32 GetNumNaniteInstances(const FLayerView& LayerView);
 
 	// Transient memory allocator
 	FMemStackBase Allocator;
@@ -327,10 +340,16 @@ private:
 	uint32 FeedbackReadbackWriteIndex = 0;
 	uint32 FeedbackReadbackNumPending = 0;
 
+	struct FStatsReadbackView
+	{
+		uint32 ViewKey = 0;
+		int32 ViewIndex = INDEX_NONE;
+	};
+
 	struct FStatsReadbackData
 	{
 		FRHIGPUBufferReadback* ReadbackBuffer = nullptr;
-		TArray<uint32> ViewKeys;
+		TArray<FStatsReadbackView> RecordedViews;
 		uint32 MaxNumViews = 0;
 	};
 

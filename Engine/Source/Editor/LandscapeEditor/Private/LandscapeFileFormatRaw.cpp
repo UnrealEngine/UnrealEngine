@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "LandscapeFileFormatRaw.h"
 
@@ -37,58 +38,165 @@ namespace
 			FFileHelper::SaveStringToFile(JsonStr, *RawMetadataFilename);
 		}
 	}
-}
 
-bool GetRawResolution(const TCHAR* InFilename, FLandscapeFileResolution& OutResolution, int32& OutBitsPerPixel)
-{
-	FString Extension = FPaths::GetExtension(InFilename);
-	FString RawMetadataFilename = FPaths::SetExtension(InFilename, ".json");
-	
-	OutBitsPerPixel = 0;
-
-	if (FPaths::FileExists(RawMetadataFilename))
+	enum class ERawResolutionError
 	{
-		FString JsonStr;
-		FFileHelper::LoadFileToString(JsonStr, *RawMetadataFilename);
-		TSharedRef<TJsonReader<TCHAR>> JsonReader = TJsonReaderFactory<TCHAR>::Create(JsonStr);
-		TSharedPtr<FJsonObject> JsonObject;
-		if (FJsonSerializer::Deserialize(JsonReader, JsonObject))
+		CannotReadFileSize,
+		EmptyFile,
+		FileTooLarge,
+		InvalidMetadata,
+		InvalidMetadata_Width,
+		InvalidMetadata_Height,
+		InvalidMetadata_BitsPerPixel,
+		CannotDeduceBitsPerPixel,
+		CannotDeduceResolution,
+		FileSizeNotMultipleOfBytesPerPixel,
+		FileSizeMismatch
+	};
+
+	struct FGetRawResolutionResults
+	{
+		// Width and height of the image.
+		FLandscapeFileResolution Resolution;
+		// 8 or 16
+		int32 BitsPerPixel = 0;
+	};
+
+	/**
+	 * Works out the resolution and bit depth of a headerless raw file, from the <name>.json beside it or else from its extension and size.
+	 * @param InFilename		Path of the raw file.
+	 * @return					The resolution and bit depth, or the reason they could not be worked out (see GetRawResolutionErrorMessage).
+	 */
+	using FRawResolutionValueOrError = TValueOrError<FGetRawResolutionResults, ERawResolutionError>;
+	TValueOrError<FGetRawResolutionResults, ERawResolutionError> GetRawResolution(const TCHAR* InFilename)
+	{
+		FGetRawResolutionResults Result;
+
+		const int64 FileSize = IFileManager::Get().FileSize(InFilename);
+		if (FileSize < 0)
 		{
-			OutResolution.Width = JsonObject->GetIntegerField(TEXT("width"));
-			OutResolution.Height = JsonObject->GetIntegerField(TEXT("height"));
-
-			OutBitsPerPixel = JsonObject->GetIntegerField(TEXT("bpp"));
-			
-			return true;
+			return MakeError(ERawResolutionError::CannotReadFileSize);
 		}
-		
-		return false;
+
+		if (FileSize == 0)
+		{
+			return MakeError(ERawResolutionError::EmptyFile);
+		}
+
+		// Import reads the whole file with FFileHelper::LoadFileToArray, which cannot load more than this.
+		if (FileSize > MAX_int32 - 2)
+		{
+			return MakeError(ERawResolutionError::FileTooLarge);
+		}
+
+		int64 BytesPerPixel = 0;
+
+		const FString RawMetadataFilename = FPaths::SetExtension(InFilename, ".json");
+		if (FPaths::FileExists(RawMetadataFilename))
+		{
+			FString JsonStr;
+			FFileHelper::LoadFileToString(JsonStr, *RawMetadataFilename);
+			TSharedRef<TJsonReader<TCHAR>> JsonReader = TJsonReaderFactory<TCHAR>::Create(JsonStr);
+			TSharedPtr<FJsonObject> JsonObject;
+			if (!FJsonSerializer::Deserialize(JsonReader, JsonObject))
+			{
+				return MakeError(ERawResolutionError::InvalidMetadata);
+			}
+
+			// Read as int32: the import code holds resolutions in an FIntPoint, and it keeps the size check below from overflowing.
+			int32 Width = 0;
+			int32 Height = 0;
+			if (!JsonObject->TryGetNumberField(TEXT("width"), Width) || Width <= 0)
+			{
+				return MakeError(ERawResolutionError::InvalidMetadata_Width);
+			}
+
+			if (!JsonObject->TryGetNumberField(TEXT("height"), Height) || Height <= 0)
+			{
+				return MakeError(ERawResolutionError::InvalidMetadata_Height);
+			}
+
+			if (!JsonObject->TryGetNumberField(TEXT("bpp"), Result.BitsPerPixel) || (Result.BitsPerPixel != 8 && Result.BitsPerPixel != 16))
+			{
+				return MakeError(ERawResolutionError::InvalidMetadata_BitsPerPixel);
+			}
+
+			Result.Resolution.Width = Width;
+			Result.Resolution.Height = Height;
+			BytesPerPixel = Result.BitsPerPixel / 8;
+		}
+		else
+		{
+			// No metadata, try to deduce the bit depth from the file extension.
+			const FString Extension = FPaths::GetExtension(InFilename);
+			const bool bIs16Bit = Extension == FString(TEXT("r16"));
+			const bool bIs8Bit = Extension == FString(TEXT("r8"));
+
+			if (!(bIs16Bit || bIs8Bit))
+			{
+				return MakeError(ERawResolutionError::CannotDeduceBitsPerPixel);
+			}
+
+			BytesPerPixel = bIs16Bit ? 2 : 1;
+			if (FileSize % BytesPerPixel != 0)
+			{
+				return MakeError(ERawResolutionError::FileSizeNotMultipleOfBytesPerPixel);
+			}
+
+			const int64 NumValues = FileSize / BytesPerPixel;
+			const int64 Dimension = FMath::TruncToInt64(FMath::Sqrt(static_cast<double>(NumValues)));
+
+			// Without metadata, the only resolutions we can deduce are square resolutions.
+			if (Dimension * Dimension != NumValues)
+			{
+				return MakeError(ERawResolutionError::CannotDeduceResolution);
+			}
+
+			Result.Resolution.Width = static_cast<uint32>(Dimension);
+			Result.Resolution.Height = static_cast<uint32>(Dimension);
+			Result.BitsPerPixel = bIs16Bit ? 16 : 8;
+		}
+
+		const int64 ExpectedFileSize = BytesPerPixel * Result.Resolution.Width * Result.Resolution.Height;
+		if (ExpectedFileSize != FileSize)
+		{
+			return MakeError(ERawResolutionError::FileSizeMismatch);
+		}
+
+		return MakeValue(Result);
 	}
 
-	const bool bIs16Bit = Extension == FString(TEXT("r16"));
-	const bool bIs8Bit = Extension == FString(TEXT("r8"));
-
-	if (!(bIs16Bit || bIs8Bit))
+	FText GetRawResolutionErrorMessage(ERawResolutionError InResult, const TCHAR* InFilename)
 	{
-		return false;
+		const FText BaseFilename = FText::FromString(FPaths::GetBaseFilename(InFilename));
+		switch (InResult)
+		{
+		case ERawResolutionError::CannotReadFileSize:
+			return LOCTEXT("Import_RawFileReadError", "Error reading file");
+		case ERawResolutionError::EmptyFile:
+			return LOCTEXT("Import_RawFileEmpty", "The file is empty");
+		case ERawResolutionError::FileTooLarge:
+			return LOCTEXT("Import_RawFileTooLarge", "The file is too large to import (2 GB at most)");
+		case ERawResolutionError::InvalidMetadata:
+			return FText::Format(LOCTEXT("Import_RawFileInvalidMetadata", "{0}.json beside the file is not valid JSON"), BaseFilename);
+		case ERawResolutionError::InvalidMetadata_Width:
+			return FText::Format(LOCTEXT("Import_RawFileInvalidWidth", "{0}.json beside the file has a missing or invalid width: use a whole number greater than 0"), BaseFilename);
+		case ERawResolutionError::InvalidMetadata_Height:
+			return FText::Format(LOCTEXT("Import_RawFileInvalidHeight", "{0}.json beside the file has a missing or invalid height: use a whole number greater than 0"), BaseFilename);
+		case ERawResolutionError::InvalidMetadata_BitsPerPixel:
+			return FText::Format(LOCTEXT("Import_RawFileInvalidBitsPerPixel", "{0}.json beside the file has a missing or invalid bpp: use 16 (height) or 8 (weight)"), BaseFilename);
+		case ERawResolutionError::CannotDeduceBitsPerPixel:
+			return FText::Format(LOCTEXT("Import_UnknownBitsPerPixel", "Could not deduce the bit depth from the file extension: use .r16 (height) or .r8 (weight), or put a {0}.json beside the file with width, height and bpp"), BaseFilename);
+		case ERawResolutionError::CannotDeduceResolution:
+			return FText::Format(LOCTEXT("Import_UnknownResolution", "The file's value count is not a square, so its resolution cannot be deduced: use a .png, or put a {0}.json beside the file with width, height and bpp"), BaseFilename);
+		case ERawResolutionError::FileSizeNotMultipleOfBytesPerPixel:
+			// Only a 16-bit file can get here: every size is a whole number of 8-bit values.
+			return LOCTEXT("Import_RawFileSizeNot16Bit", "The file's size is not a whole number of 16-bit values (possibly not 16-bit?)");
+		case ERawResolutionError::FileSizeMismatch:
+			return FText::Format(LOCTEXT("Import_RawFileSizeMismatch", "The file's size does not match its resolution and bit depth: check that the file is complete and that {0}.json, if there is one beside it, describes this file"), BaseFilename);
+		}
+		return FText::GetEmpty();
 	}
-
-	const int32 BytesPerPixel = bIs16Bit ? 2 : 1;
-	int64 FileSize = IFileManager::Get().FileSize(InFilename);
-	
-	const int64 NumPixels = FileSize / BytesPerPixel;
-	const uint32 Dimension = FMath::TruncToInt32(FMath::Sqrt(static_cast<double>(NumPixels)));
-	if (Dimension * Dimension == NumPixels)
-	{
-		OutResolution.Width = Dimension;
-		OutResolution.Height = Dimension;
-
-		OutBitsPerPixel = BytesPerPixel * 8;
-
-		return true;
-	}
-
-	return false;
 }
 
 FLandscapeHeightmapFileFormat_Raw::FLandscapeHeightmapFileFormat_Raw()
@@ -103,50 +211,26 @@ FLandscapeFileInfo FLandscapeHeightmapFileFormat_Raw::Validate(const TCHAR* Heig
 {
 	FLandscapeFileInfo Result;
 
-	int64 ImportFileSize = IFileManager::Get().FileSize(HeightmapFilename);
-
-	if (ImportFileSize < 0)
+	const FRawResolutionValueOrError RawResolutionResultOrError = GetRawResolution(HeightmapFilename);
+	if (RawResolutionResultOrError.HasError())
 	{
 		Result.ResultCode = ELandscapeImportResult::Error;
-		Result.ErrorMessage = LOCTEXT("Import_HeightmapFileReadError", "Error reading heightmap file");
-	}
-	else if (ImportFileSize == 0 || ImportFileSize % 2 != 0)
-	{
-		Result.ResultCode = ELandscapeImportResult::Error;
-		Result.ErrorMessage = LOCTEXT("Import_HeightmapFileInvalidSizeNot16bit", "The heightmap file has an invalid size (possibly not 16-bit?)");
+		Result.ErrorMessage = GetRawResolutionErrorMessage(RawResolutionResultOrError.GetError(), HeightmapFilename);
 	}
 	else
 	{
-		FLandscapeFileResolution Resolution;
-		int32 BitsPerPixel;
-		if (GetRawResolution(HeightmapFilename, Resolution, BitsPerPixel))
+		const FGetRawResolutionResults& RawResolutionResult = RawResolutionResultOrError.GetValue();
+		if (RawResolutionResult.BitsPerPixel != 16)
 		{
-			if (BitsPerPixel != 16)
-			{
-				Result.ResultCode = ELandscapeImportResult::Error;
-				Result.ErrorMessage = LOCTEXT("Import_HeightmapFileBitsPerPixel", "Height file has an invalid number of bits per pixel");
-			}
-			else
-			{
-				Result.PossibleResolutions = { Resolution };
-			}
+			Result.ResultCode = ELandscapeImportResult::Error;
+			Result.ErrorMessage = LOCTEXT("Import_HeightmapFileBitsPerPixel", "Height file has an invalid number of bits per pixel (possibly not 16-bit?)");
 		}
 		else
 		{
-			if (BitsPerPixel == 0)
-			{
-				Result.ResultCode = ELandscapeImportResult::Error;
-				Result.ErrorMessage = LOCTEXT("Import_RawFileInvalidExtension", "The file bit depth unknown bit depth use .r16 (height) or .r8 (weight)");
-			}
-			else
-			{
-				Result.ResultCode = ELandscapeImportResult::Error;
-				Result.ErrorMessage = LOCTEXT("Import_HeightmapFileInvalidSize", "The heightmap file has an invalid size (possibly not 16-bit?)");
-			}
-			
+			Result.PossibleResolutions = { RawResolutionResult.Resolution };
 		}
 	}
-
+	
 	return Result;
 }
 
@@ -207,45 +291,26 @@ FLandscapeFileInfo FLandscapeWeightmapFileFormat_Raw::Validate(const TCHAR* Weig
 {
 	FLandscapeFileInfo Result;
 
-	int64 ImportFileSize = IFileManager::Get().FileSize(WeightmapFilename);
-
-	if (ImportFileSize < 0)
+	const FRawResolutionValueOrError RawResolutionResultOrError = GetRawResolution(WeightmapFilename);
+	if (RawResolutionResultOrError.HasError())
 	{
 		Result.ResultCode = ELandscapeImportResult::Error;
-		Result.ErrorMessage = LOCTEXT("Import_LayerFileReadError", "Error reading layer file");
+		Result.ErrorMessage = GetRawResolutionErrorMessage(RawResolutionResultOrError.GetError(), WeightmapFilename);
 	}
 	else
 	{
-		FLandscapeFileResolution Resolution;
-		int32 BitsPerPixel;
-		if (GetRawResolution(WeightmapFilename, Resolution, BitsPerPixel))
+		const FGetRawResolutionResults& RawResolutionResult = RawResolutionResultOrError.GetValue();
+		if (RawResolutionResult.BitsPerPixel != 8)
 		{
-			if (BitsPerPixel != 8)
-			{
-				Result.ResultCode = ELandscapeImportResult::Error;
-				Result.ErrorMessage = LOCTEXT("Import_WeightmapFileBitsPerPixel", "Weightmap file has an invalid number of bits per pixel");
-				
-			}
-			else
-			{
-				Result.PossibleResolutions = { Resolution };
-			}
+			Result.ResultCode = ELandscapeImportResult::Error;
+			Result.ErrorMessage = LOCTEXT("Import_WeightmapFileBitsPerPixel", "Weightmap file has an invalid number of bits per pixel (possibly not 8-bit?)");
 		}
 		else
 		{
-			if (BitsPerPixel == 0)
-			{
-				Result.ResultCode = ELandscapeImportResult::Error;
-				Result.ErrorMessage = LOCTEXT("Import_RawFileInvalidExtension", "The file bit depth unknown bit depth use .r16 (height) or .r8 (weight)");
-			}
-			else
-			{
-				Result.ResultCode = ELandscapeImportResult::Error;
-				Result.ErrorMessage = LOCTEXT("Import_WeightmapFileInvalidSize", "The layer file has an invalid size");
-			}			
+			Result.PossibleResolutions = { RawResolutionResult.Resolution };
 		}
 	}
-
+	
 	return Result;
 }
 

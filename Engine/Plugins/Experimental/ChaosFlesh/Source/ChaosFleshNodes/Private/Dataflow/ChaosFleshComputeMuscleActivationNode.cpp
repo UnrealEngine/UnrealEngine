@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Dataflow/ChaosFleshComputeMuscleActivationNode.h"
 
@@ -17,8 +18,26 @@
 #include "GeometryCollection/Facades/CollectionTransformFacade.h"
 #include "GeometryCollection/Facades/CollectionTransformSourceFacade.h"
 #include "GeometryCollection/Facades/CollectionVertexBoneWeightsFacade.h"
+#if WITH_EDITOR
+#include "Framework/Notifications/NotificationManager.h"
+#include "Widgets/Notifications/SNotificationList.h"
+#endif
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(ChaosFleshComputeMuscleActivationNode)
+
+// Editor toast for button results; dataflow context messages cover the node badge and tooltip.
+static void ShowToast(const FString& Message, const bool bSuccess)
+{
+#if WITH_EDITOR
+	FNotificationInfo Info(FText::FromString(Message));
+	Info.ExpireDuration = 6.f;
+	Info.bUseSuccessFailIcons = true;
+	if (const TSharedPtr<SNotificationItem> Item = FSlateNotificationManager::Get().AddNotification(Info))
+	{
+		Item->SetCompletionState(bSuccess ? SNotificationItem::CS_Success : SNotificationItem::CS_Fail);
+	}
+#endif
+}
 
 void FComputeMuscleActivationDataNode::Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const
 {
@@ -300,6 +319,7 @@ FSetMuscleActivationParameterNode::FSetMuscleActivationParameterNode(const UE::D
 						ParameterArray[MuscleIdx].FiberLengthRatioAtMaxActivation = MuscleActivationData.FiberLengthRatioAtMaxActivation;
 						ParameterArray[MuscleIdx].MuscleLengthRatioThresholdForMaxActivation = MuscleActivationData.MuscleLengthRatioThresholdForMaxActivation;
 						ParameterArray[MuscleIdx].InflationVolumeScale = MuscleActivationData.InflationVolumeScale;
+						ParameterArray[MuscleIdx].PeakIsometricTension = MuscleActivationData.PeakIsometricTension;
 					}
 					else
 					{
@@ -307,6 +327,7 @@ FSetMuscleActivationParameterNode::FSetMuscleActivationParameterNode(const UE::D
 						ParameterArray[MuscleIdx].FiberLengthRatioAtMaxActivation = GlobalFiberLengthRatioAtMaxActivation;
 						ParameterArray[MuscleIdx].MuscleLengthRatioThresholdForMaxActivation = GlobalMuscleLengthRatioThresholdForMaxActivation;
 						ParameterArray[MuscleIdx].InflationVolumeScale = GlobalInflationVolumeScale;
+						ParameterArray[MuscleIdx].PeakIsometricTension = GlobalPeakIsometricTension;
 					}
 				}
 			}))
@@ -319,6 +340,7 @@ FSetMuscleActivationParameterNode::FSetMuscleActivationParameterNode(const UE::D
 					ParameterArray[Idx].FiberLengthRatioAtMaxActivation = GlobalFiberLengthRatioAtMaxActivation;
 					ParameterArray[Idx].MuscleLengthRatioThresholdForMaxActivation = GlobalMuscleLengthRatioThresholdForMaxActivation;
 					ParameterArray[Idx].InflationVolumeScale = GlobalInflationVolumeScale;
+					ParameterArray[Idx].PeakIsometricTension = GlobalPeakIsometricTension;
 				}
 			}))
 	, ApplyCustomParameters(
@@ -355,6 +377,7 @@ void FSetMuscleActivationParameterNode::Evaluate(UE::Dataflow::FContext& Context
 					GlobalFiberLengthRatioAtMaxActivation,
 					GlobalMuscleLengthRatioThresholdForMaxActivation,
 					GlobalInflationVolumeScale);
+			MuscleActivation.UpdateGlobalPeakIsometricTension(GlobalPeakIsometricTension);
 			if (bUseLengthActivationCurve)
 			{
 				Chaos::FLinearCurve ChaosCurve;
@@ -376,6 +399,7 @@ void FSetMuscleActivationParameterNode::Evaluate(UE::Dataflow::FContext& Context
 							Params.FiberLengthRatioAtMaxActivation,
 							Params.MuscleLengthRatioThresholdForMaxActivation,
 							Params.InflationVolumeScale);
+						MuscleActivation.UpdatePeakIsometricTension(MuscleIndex, Params.PeakIsometricTension);
 						if (Params.bUseLengthActivationCurve)
 						{
 							Chaos::FLinearCurve ChaosCurve;
@@ -410,31 +434,86 @@ FReadSkeletalMeshCurvesDataflowNode::FReadSkeletalMeshCurvesDataflowNode(const U
 		FDataflowFunctionProperty::FDelegate::CreateLambda([this](UE::Dataflow::FContext& Context)
 			{
 				CurveMuscleNameArray.Empty();
-				if (TObjectPtr<const USkeletalMesh> InSkeletalMesh = GetValue(Context, &SkeletalMesh))
+				TObjectPtr<const USkeletalMesh> InSkeletalMesh = GetValue(Context, &SkeletalMesh);
+				if (!InSkeletalMesh)
 				{
-					for (const UAssetUserData* AssetUserData : *InSkeletalMesh->GetAssetUserDataArray())
+					const FString Message(TEXT("ImportSKMCurveNames: no SkeletalMesh to import curve names from."));
+					Context.Error(Message, this);
+					ShowToast(Message, false);
+					return;
+				}
+				for (const UAssetUserData* AssetUserData : *InSkeletalMesh->GetAssetUserDataArray())
+				{
+					if (const UAnimCurveMetaData* AnimCurveMetaData = Cast<UAnimCurveMetaData>(AssetUserData))
 					{
-						if (const UAnimCurveMetaData* AnimCurveMetaData = Cast<UAnimCurveMetaData>(AssetUserData))
+						TArray<FName> CurveNamesArray;
+						AnimCurveMetaData->GetCurveMetaDataNames(CurveNamesArray);
+						CurveNamesArray.Sort([](const FName& A, const FName& B)
 						{
-							TArray<FName> CurveNamesArray;
-							AnimCurveMetaData->GetCurveMetaDataNames(CurveNamesArray);
-							CurveNamesArray.Sort([](const FName& A, const FName& B)
-							{
-								return A.ToString() < B.ToString();
-							});
+							return A.ToString() < B.ToString();
+						});
 
-							for (FName Curvename : CurveNamesArray)
-							{
-								CurveMuscleNameArray.Add(FCurveMuscleName(Curvename.ToString(), FString()));
-							}
+						for (FName Curvename : CurveNamesArray)
+						{
+							CurveMuscleNameArray.Add(FCurveMuscleName(Curvename.ToString(), FString()));
 						}
 					}
+				}
+				if (CurveMuscleNameArray.IsEmpty())
+				{
+					const FString Message = FString::Printf(TEXT("ImportSKMCurveNames: SkeletalMesh '%s' has no animation curve metadata; nothing imported."), *InSkeletalMesh->GetName());
+					Context.Warning(Message, this);
+					ShowToast(Message, false);
+				}
+				else
+				{
+					const FString Message = FString::Printf(TEXT("ImportSKMCurveNames: imported %d curve name(s) from SkeletalMesh '%s'."), CurveMuscleNameArray.Num(), *InSkeletalMesh->GetName());
+					Context.Info(Message, this);
+					ShowToast(Message, true);
 				}
 			}))
 	, AssignSKMCurveToMuscle(
 		FDataflowFunctionProperty::FDelegate::CreateLambda([this](UE::Dataflow::FContext& Context)
 			{
-				// just triggers node invalidation
+				// Validate the curve/muscle table for immediate feedback; the assignment itself happens in Evaluate via node invalidation.
+				const FManagedArrayCollection& InCollection = GetValue(Context, &Collection);
+				const GeometryCollection::Facades::FMuscleActivationFacade MuscleActivationFacade(InCollection);
+				if (!MuscleActivationFacade.IsValid())
+				{
+					const FString Message(TEXT("AssignSKMCurveToMuscle: Collection input has no muscle activation data."));
+					Context.Error(Message, this);
+					ShowToast(Message, false);
+					return;
+				}
+				int32 NumAssigned = 0;
+				int32 NumUnassigned = 0;
+				int32 NumUnmatched = 0;
+				for (const FCurveMuscleName& CurveMuscleName : CurveMuscleNameArray)
+				{
+					if (CurveMuscleName.MuscleName.IsEmpty())
+					{
+						++NumUnassigned;
+					}
+					else if (MuscleActivationFacade.FindMuscleIndexByName(CurveMuscleName.MuscleName) == INDEX_NONE)
+					{
+						++NumUnmatched;
+						Context.Error(FString::Printf(TEXT("AssignSKMCurveToMuscle: '%s' (curve '%s') is not an active muscle."), *CurveMuscleName.MuscleName, *CurveMuscleName.CurveName), this);
+					}
+					else
+					{
+						++NumAssigned;
+					}
+				}
+				const FString Message = FString::Printf(TEXT("AssignSKMCurveToMuscle: %d curve(s) assigned to muscles, %d unassigned, %d not matching any muscle."), NumAssigned, NumUnassigned, NumUnmatched);
+				if (NumUnmatched > 0)
+				{
+					Context.Warning(Message, this);
+				}
+				else
+				{
+					Context.Info(Message, this);
+				}
+				ShowToast(Message, NumUnmatched == 0);
 			}))
 {
 	RegisterInputConnection(&Collection);
@@ -455,6 +534,11 @@ void FReadSkeletalMeshCurvesDataflowNode::Evaluate(UE::Dataflow::FContext& Conte
 		{
 			for (const FCurveMuscleName& CurveMuscleName : CurveMuscleNameArray)
 			{
+				// Imported curves left without a muscle name are not errors.
+				if (CurveMuscleName.MuscleName.IsEmpty())
+				{
+					continue;
+				}
 				const int32 MuscleIdx = MuscleActivationFacade.AssignCurveName(CurveMuscleName.CurveName, CurveMuscleName.MuscleName);
 				if (MuscleIdx != INDEX_NONE)
 				{
@@ -465,6 +549,7 @@ void FReadSkeletalMeshCurvesDataflowNode::Evaluate(UE::Dataflow::FContext& Conte
 					UE_LOGF(LogChaosFlesh, Error,
 						"ReadSkeletalMeshCurves: Geometry %ls (connecting to curve %ls) is not an active muscle.",
 						*CurveMuscleName.MuscleName, *CurveMuscleName.CurveName);
+					Context.Error(FString::Printf(TEXT("ReadSkeletalMeshCurves: '%s' (connecting to curve '%s') is not an active muscle."), *CurveMuscleName.MuscleName, *CurveMuscleName.CurveName), this, Out);
 				}
 			}
 		}

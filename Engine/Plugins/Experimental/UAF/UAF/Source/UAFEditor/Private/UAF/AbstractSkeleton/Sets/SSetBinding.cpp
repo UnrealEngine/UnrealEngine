@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "UAF/AbstractSkeleton/Sets/SSetBinding.h"
 
@@ -204,7 +205,7 @@ namespace UE::UAF::Editor
 				else if (Selected->GetType() == FTreeItem_Attribute::StaticGetType())
 				{
 					TSharedPtr<FTreeItem_Attribute> AttributeItem = StaticCastSharedPtr<FTreeItem_Attribute>(Selected);
-					SetBinding->RemoveAttributeFromSet(AttributeItem->Binding.Attribute);
+					SetBinding->RemoveAttributeFromSet(AttributeItem->Binding.AttributeName);
 				}
 			}
 
@@ -214,37 +215,10 @@ namespace UE::UAF::Editor
 				if (Selected->GetType() == FTreeItem_Set::StaticGetType())
 				{
 					TSharedPtr<FTreeItem_Set> SetItem = StaticCastSharedPtr<FTreeItem_Set>(Selected);
-					SetBinding->RemoveAllFromSet(SetItem->Set.SetName);
+					SetBinding->RemoveAllFromSet(SetItem->Set.Guid);
 				}
 			}
 		}
-	}
-
-	void SSetBinding::PostUndo(bool bSuccess)
-	{
-		RepopulateTreeData();
-	}
-
-	void SSetBinding::PostRedo(bool bSuccess)
-	{
-		RepopulateTreeData();
-	}
-
-	void SSetBinding::SetSetBinding(TWeakObjectPtr<UAbstractSkeletonSetBinding> InSetBinding)
-	{
-		if (SetBinding.IsValid())
-		{
-			SetBinding->UnregisterOnBindingsChanged(OnBindingsChangedHandle);
-		}
-
-		SetBinding = InSetBinding;
-
-		if (SetBinding.IsValid())
-		{
-			OnBindingsChangedHandle = SetBinding->RegisterOnBindingsChanged(FSimpleMulticastDelegate::FDelegate::CreateSP(this, &SSetBinding::HandleBindingsChanged));
-		}
-
-		RepopulateTreeData();
 	}
 
 	void SSetBinding::RepopulateTreeData()
@@ -270,27 +244,27 @@ namespace UE::UAF::Editor
 
 		if (SetBinding.IsValid())
 		{
-			TMap<FName, TSharedPtr<FTreeItem_Set>> TreeItemMap;
+			TMap<FUAFSetGuid, TSharedPtr<FTreeItem_Set>> TreeItemMap;
 				
 			if (SetBinding->GetSetCollection())
 			{
-				for (const FAbstractSkeletonSet& Set : SetBinding->GetSetCollection()->GetSetHierarchy())
+				for (const FUAFSet& Set : SetBinding->GetSetCollection()->GetSetHierarchy())
 				{
 					TSharedPtr<FTreeItem_Set> SetItem = MakeShared<FTreeItem_Set>(*this, Set, false, SetIndex++);
 
-					if (Set.ParentSetName == NAME_None)
+					if (!Set.ParentGuid.IsValid())
 					{
 						RootItems.Add(SetItem);
 					}
 					else
 					{
-						ensure(TreeItemMap.Contains(Set.ParentSetName));
+						ensure(TreeItemMap.Contains(Set.ParentGuid));
 							
-						TSharedPtr<FTreeItem_Set> ParentItem = TreeItemMap[Set.ParentSetName];
+						TSharedPtr<FTreeItem_Set> ParentItem = TreeItemMap[Set.ParentGuid];
 						ParentItem->Children.Add(SetItem);
 					}
 
-					TreeItemMap.Add(Set.SetName, SetItem);
+					TreeItemMap.Add(Set.Guid, SetItem);
 				}
 			}
 
@@ -304,23 +278,14 @@ namespace UE::UAF::Editor
 
 				TSharedPtr<FTreeItem_Bone> BindingItem = MakeShared<FTreeItem_Bone>(*this, Binding, BoneIndex);
 
-				if (TreeItemMap.Contains(Binding.SetName))
+				if (TreeItemMap.Contains(Binding.SetGuid))
 				{
-					TSharedPtr<FTreeItem_Set> SetItem = TreeItemMap[Binding.SetName];
+					TSharedPtr<FTreeItem_Set> SetItem = TreeItemMap[Binding.SetGuid];
 					SetItem->Children.Insert(BindingItem, 0);
 				}
 				else
 				{
-					// This binding binds to a set that no longer exists in the set collection
-					// These bindings are not auto-deleted to avoid implicit destructive edits
-					// This binding can be fixed by re-adding the set in the set collection or
-					// by removing this binding. Show this binding as an orphan.
-
-					TSharedPtr<FTreeItem_Set> DeletedSet = MakeShared<FTreeItem_Set>(*this, FAbstractSkeletonSet(Binding.SetName, NAME_None), true, SetIndex++);
-					DeletedSet->Children.Insert(BindingItem, 0);
-
-					TreeItemMap.Add(Binding.SetName, DeletedSet);
-					RootItems.Add(DeletedSet);
+					UE_LOGF(LogAnimation, Warning, "Set binding widget encountered orphaned set, this should not happen.");
 				}
 			}
 
@@ -328,9 +293,9 @@ namespace UE::UAF::Editor
 			{
 				TSharedPtr<FTreeItem_Attribute> BindingItem = MakeShared<FTreeItem_Attribute>(*this, Binding);
 
-				if (TreeItemMap.Contains(Binding.SetName))
+				if (TreeItemMap.Contains(Binding.SetGuid))
 				{
-					TSharedPtr<FTreeItem_Set> SetItem = TreeItemMap[Binding.SetName];
+					TSharedPtr<FTreeItem_Set> SetItem = TreeItemMap[Binding.SetGuid];
 					SetItem->Children.Insert(BindingItem, 0);
 				}
 			}
@@ -435,11 +400,46 @@ namespace UE::UAF::Editor
 				{
 					if (MouseEvent.IsMouseButtonDown(EKeys::LeftMouseButton))
 					{
-						const TSharedRef<Editor::FSetDragDropOp> DragDropOp = Editor::FSetDragDropOp::New({ Set });
+						const UAbstractSkeletonSetCollection* SetCollection = SetBindingWidget.SetBinding.Get()->GetSetCollection();
+						const TSharedRef<FSetDragDropOp> DragDropOp = FSetDragDropOp::New({ FUAFSetReference(SetCollection, Set.Guid) });
 						return FReply::Handled().BeginDragDrop(DragDropOp);
 					}
 
 					return FReply::Unhandled();
+				})
+			.OnDragEnter_Lambda([this](const FDragDropEvent& DragDropEvent)
+				{
+					{
+						const TSharedPtr<FSetBindingEditor_BonesDragDropOp> DragDropOp = DragDropEvent.GetOperationAs<FSetBindingEditor_BonesDragDropOp>();
+						if (DragDropOp.IsValid())
+						{
+							DragDropOp->SetHoveredLabel(Set.SetName);
+						}
+					}
+					{
+						const TSharedPtr<FSetBindingEditor_AttributesDragDropOp> DragDropOp = DragDropEvent.GetOperationAs<FSetBindingEditor_AttributesDragDropOp>();
+						if (DragDropOp.IsValid())
+						{
+							DragDropOp->SetHoveredLabel(Set.SetName);
+						}
+					}
+				})
+			.OnDragLeave_Lambda([this](const FDragDropEvent& DragDropEvent)
+				{
+					{
+						const TSharedPtr<FSetBindingEditor_BonesDragDropOp> DragDropOp = DragDropEvent.GetOperationAs<FSetBindingEditor_BonesDragDropOp>();
+						if (DragDropOp.IsValid())
+						{
+							DragDropOp->SetHoveredLabel(NAME_None);
+						}
+					}
+					{
+						const TSharedPtr<FSetBindingEditor_AttributesDragDropOp> DragDropOp = DragDropEvent.GetOperationAs<FSetBindingEditor_AttributesDragDropOp>();
+						if (DragDropOp.IsValid())
+						{
+							DragDropOp->SetHoveredLabel(NAME_None);
+						}
+					}
 				})
 			.OnCanAcceptDrop_Lambda([](const FDragDropEvent& DragDropEvent, EItemDropZone DropZone, TSharedPtr<ITreeItem> TargetItem) -> TOptional<EItemDropZone>
 				{
@@ -447,12 +447,12 @@ namespace UE::UAF::Editor
 
 					TOptional<EItemDropZone> ReturnedDropZone;
 
-					if (const TSharedPtr<FSkeletonTreeDragDropOp> DragDropOp = DragDropEvent.GetOperationAs<FSkeletonTreeDragDropOp>())
+					if (const TSharedPtr<FSetBindingEditor_BonesDragDropOp> DragDropOp = DragDropEvent.GetOperationAs<FSetBindingEditor_BonesDragDropOp>())
 					{
 						ReturnedDropZone = EItemDropZone::OntoItem;
 					}
 
-					if (const TSharedPtr<FAttributeDragDropOp> DragDropOp = DragDropEvent.GetOperationAs<FAttributeDragDropOp>())
+					if (const TSharedPtr<FSetBindingEditor_AttributesDragDropOp> DragDropOp = DragDropEvent.GetOperationAs<FSetBindingEditor_AttributesDragDropOp>())
 					{
 						ReturnedDropZone = EItemDropZone::OntoItem;
 					}
@@ -461,7 +461,7 @@ namespace UE::UAF::Editor
 				})
 			.OnAcceptDrop_Lambda([this](const FDragDropEvent& DragDropEvent, EItemDropZone DropZone, TSharedPtr<ITreeItem> TargetTreeItem) -> FReply
 				{
-					if (const TSharedPtr<FSkeletonTreeDragDropOp> DragDropOp = DragDropEvent.GetOperationAs<FSkeletonTreeDragDropOp>())
+					if (const TSharedPtr<FSetBindingEditor_BonesDragDropOp> DragDropOp = DragDropEvent.GetOperationAs<FSetBindingEditor_BonesDragDropOp>())
 					{
 						TSharedPtr<FTreeItem_Set> TargetSetTreeItem = StaticCastSharedPtr<FTreeItem_Set>(TargetTreeItem);
 
@@ -469,17 +469,17 @@ namespace UE::UAF::Editor
 						{
 							const FScopedTransaction Transaction(LOCTEXT("BindAttributeToSet", "Bind Attribute to Set"));
 							
-							for (const TSharedPtr<SSetsSkeletonTree::FTreeItem>& Item : DragDropOp->Items)
+							for (const FSetBindingEditor_BonesDragDropOp::FBonePayload& Item : DragDropOp->Bones)
 							{
-								SetBindingWidget.SetBinding->RemoveBoneFromSet(Item->BoneName);
-								SetBindingWidget.SetBinding->AddBoneToSet(Item->BoneName, TargetSetTreeItem->Set.SetName);
+								SetBindingWidget.SetBinding->RemoveBoneFromSet(Item.BoneName);
+								SetBindingWidget.SetBinding->AddBoneToSet(Item.BoneName, TargetSetTreeItem->Set.Guid);
 							}
 						}
 
 						return FReply::Handled();
 					}
 
-					if (const TSharedPtr<FAttributeDragDropOp> DragDropOp = DragDropEvent.GetOperationAs<FAttributeDragDropOp>())
+					if (const TSharedPtr<FSetBindingEditor_AttributesDragDropOp> DragDropOp = DragDropEvent.GetOperationAs<FSetBindingEditor_AttributesDragDropOp>())
 					{
 						TSharedPtr<FTreeItem_Set> TargetSetTreeItem = StaticCastSharedPtr<FTreeItem_Set>(TargetTreeItem);
 
@@ -487,10 +487,9 @@ namespace UE::UAF::Editor
 						{
 							const FScopedTransaction Transaction(LOCTEXT("BindAttributeToSet", "Bind Attribute to Set"));
 							
-							for (const FAnimationAttributeIdentifier& Attribute : DragDropOp->Attributes)
+							for (const FName Attribute : DragDropOp->Attributes)
 							{
-								SetBindingWidget.SetBinding->RemoveAttributeFromSet(Attribute);
-								SetBindingWidget.SetBinding->AddAttributeToSet(Attribute, TargetSetTreeItem->Set.SetName);
+								SetBindingWidget.SetBinding->SetAttributeSet(Attribute, TargetSetTreeItem->Set.Guid);
 							}
 						}
 
@@ -536,34 +535,113 @@ namespace UE::UAF::Editor
 
 		return SNew(STableRow<TSharedPtr<ITreeItem>>, OwnerTable)
 			.Style(FAppStyle::Get(), "TableView.AlternatingRow")
+			.OnDragDetected_Lambda([this](const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
+			{
+				if (MouseEvent.IsMouseButtonDown(EKeys::LeftMouseButton))
+				{
+					TArray<FSetBindingEditor_BonesDragDropOp::FBonePayload> SelectedBoneNames;
+					for (TSharedPtr<ITreeItem> SelectedTreeItem : SetBindingWidget.TreeView->GetSelectedItems())
+					{
+						if (SelectedTreeItem->GetType() ==	ETreeItem::Bone)
+						{
+							SelectedBoneNames.Add({ .BoneName = StaticCastSharedPtr<FTreeItem_Bone>(SelectedTreeItem)->Binding.BoneName });
+						}
+					}
+					const TSharedRef<Editor::FSetBindingEditor_BonesDragDropOp> DragDropOp = Editor::FSetBindingEditor_BonesDragDropOp::New(MoveTemp(SelectedBoneNames));
+					return FReply::Handled().BeginDragDrop(DragDropOp);
+				}
+
+				return FReply::Unhandled();
+			})
 			.OnCanAcceptDrop_Lambda([](const FDragDropEvent& DragDropEvent, EItemDropZone DropZone, TSharedPtr<ITreeItem> TargetItem) -> TOptional<EItemDropZone>
 				{
 					using namespace UE::UAF;
 
 					TOptional<EItemDropZone> ReturnedDropZone;
 
-					const TSharedPtr<FSkeletonTreeDragDropOp> DragDropOp = DragDropEvent.GetOperationAs<FSkeletonTreeDragDropOp>();
-					if (DragDropOp.IsValid())
 					{
-						ReturnedDropZone = EItemDropZone::OntoItem;
+						const TSharedPtr<FSetBindingEditor_BonesDragDropOp> DragDropOp = DragDropEvent.GetOperationAs<FSetBindingEditor_BonesDragDropOp>();
+						if (DragDropOp.IsValid())
+						{
+							ReturnedDropZone = EItemDropZone::OntoItem;
+						}
+					}
+					{
+						const TSharedPtr<FSetBindingEditor_AttributesDragDropOp> DragDropOp = DragDropEvent.GetOperationAs<FSetBindingEditor_AttributesDragDropOp>();
+						if (DragDropOp.IsValid())
+						{
+							ReturnedDropZone = EItemDropZone::OntoItem;
+						}
 					}
 
 					return ReturnedDropZone;
 				})
+			.OnDragEnter_Lambda([this](const FDragDropEvent& DragDropEvent)
+			{
+				{
+					const TSharedPtr<FSetBindingEditor_BonesDragDropOp> DragDropOp = DragDropEvent.GetOperationAs<FSetBindingEditor_BonesDragDropOp>();
+					if (DragDropOp.IsValid())
+					{
+						const UAbstractSkeletonSetCollection* SetCollection = SetBindingWidget.SetBinding->GetSetCollection();
+						DragDropOp->SetHoveredLabel(SetCollection->FindSetName(Binding.SetGuid));
+					}
+				}
+				{
+					const TSharedPtr<FSetBindingEditor_AttributesDragDropOp> DragDropOp = DragDropEvent.GetOperationAs<FSetBindingEditor_AttributesDragDropOp>();
+					if (DragDropOp.IsValid())
+					{
+						const UAbstractSkeletonSetCollection* SetCollection = SetBindingWidget.SetBinding->GetSetCollection();
+						DragDropOp->SetHoveredLabel(SetCollection->FindSetName(Binding.SetGuid));
+					}
+				}
+			})
+			.OnDragLeave_Lambda([this](const FDragDropEvent& DragDropEvent)
+			{
+				{
+					const TSharedPtr<FSetBindingEditor_BonesDragDropOp> DragDropOp = DragDropEvent.GetOperationAs<FSetBindingEditor_BonesDragDropOp>();
+					if (DragDropOp.IsValid())
+					{
+						DragDropOp->SetHoveredLabel(NAME_None);
+					}
+				}
+				{
+					const TSharedPtr<FSetBindingEditor_AttributesDragDropOp> DragDropOp = DragDropEvent.GetOperationAs<FSetBindingEditor_AttributesDragDropOp>();
+					if (DragDropOp.IsValid())
+					{
+						DragDropOp->SetHoveredLabel(NAME_None);
+					}
+				}
+			})
 			.OnAcceptDrop_Lambda([this](const FDragDropEvent& DragDropEvent, EItemDropZone DropZone, TSharedPtr<ITreeItem> TargetTreeItem) -> FReply
 				{
-					const TSharedPtr<FSkeletonTreeDragDropOp> DragDropOp = DragDropEvent.GetOperationAs<FSkeletonTreeDragDropOp>();
-					if (DragDropOp.IsValid() && SetBindingWidget.SetBinding.IsValid())
 					{
-						const FScopedTransaction Transaction(LOCTEXT("AddAttributeToSet", "Add Attribute to Set"));
-
-						for (const TSharedPtr<SSetsSkeletonTree::FTreeItem>& Item : DragDropOp->Items)
+						const TSharedPtr<FSetBindingEditor_BonesDragDropOp> DragDropOp = DragDropEvent.GetOperationAs<FSetBindingEditor_BonesDragDropOp>();
+						if (DragDropOp.IsValid() && SetBindingWidget.SetBinding.IsValid())
 						{
-							SetBindingWidget.SetBinding->RemoveBoneFromSet(Item->BoneName);
-							SetBindingWidget.SetBinding->AddBoneToSet(Item->BoneName, Binding.SetName);
-						}
+							const FScopedTransaction Transaction(LOCTEXT("AddAttributeToSet", "Add Attribute to Set"));
 
-						return FReply::Handled();
+							for (const FSetBindingEditor_BonesDragDropOp::FBonePayload& Item : DragDropOp->Bones)
+							{
+								SetBindingWidget.SetBinding->RemoveBoneFromSet(Item.BoneName);
+								SetBindingWidget.SetBinding->AddBoneToSet(Item.BoneName, Binding.SetGuid);
+							}
+
+							return FReply::Handled();
+						}
+					}
+					{
+						const TSharedPtr<FSetBindingEditor_AttributesDragDropOp> DragDropOp = DragDropEvent.GetOperationAs<FSetBindingEditor_AttributesDragDropOp>();
+						if (DragDropOp.IsValid() && SetBindingWidget.SetBinding.IsValid())
+						{
+							const FScopedTransaction Transaction(LOCTEXT("AddAttributeToSet", "Add Attribute to Set"));
+
+							for (const FName Item : DragDropOp->Attributes)
+							{
+								SetBindingWidget.SetBinding->SetAttributeSet(Item, Binding.SetGuid);
+							}
+
+							return FReply::Handled();
+						}
 					}
 					return FReply::Unhandled();
 				})
@@ -586,7 +664,6 @@ namespace UE::UAF::Editor
 						SNew(STextBlock)
 							.Text(FText::FromName(Binding.BoneName))
 					]
-
 			];
 	}
 
@@ -602,28 +679,89 @@ namespace UE::UAF::Editor
 
 					TOptional<EItemDropZone> ReturnedDropZone;
 
-					const TSharedPtr<FSkeletonTreeDragDropOp> DragDropOp = DragDropEvent.GetOperationAs<FSkeletonTreeDragDropOp>();
-					if (DragDropOp.IsValid())
 					{
-						ReturnedDropZone = EItemDropZone::OntoItem;
+						const TSharedPtr<FSetBindingEditor_BonesDragDropOp> DragDropOp = DragDropEvent.GetOperationAs<FSetBindingEditor_BonesDragDropOp>();
+						if (DragDropOp.IsValid())
+						{
+							ReturnedDropZone = EItemDropZone::OntoItem;
+						}
+					}
+					{
+						const TSharedPtr<FSetBindingEditor_AttributesDragDropOp> DragDropOp = DragDropEvent.GetOperationAs<FSetBindingEditor_AttributesDragDropOp>();
+						if (DragDropOp.IsValid())
+						{
+							ReturnedDropZone = EItemDropZone::OntoItem;
+						}
 					}
 
 					return ReturnedDropZone;
 				})
+			.OnDragEnter_Lambda([this](const FDragDropEvent& DragDropEvent)
+			{
+				{
+					const TSharedPtr<FSetBindingEditor_BonesDragDropOp> DragDropOp = DragDropEvent.GetOperationAs<FSetBindingEditor_BonesDragDropOp>();
+					if (DragDropOp.IsValid())
+					{
+						const UAbstractSkeletonSetCollection* SetCollection = SetBindingWidget.SetBinding->GetSetCollection();
+						DragDropOp->SetHoveredLabel(SetCollection->FindSetName(Binding.SetGuid));
+					}
+				}
+				{
+					const TSharedPtr<FSetBindingEditor_AttributesDragDropOp> DragDropOp = DragDropEvent.GetOperationAs<FSetBindingEditor_AttributesDragDropOp>();
+					if (DragDropOp.IsValid())
+					{
+						const UAbstractSkeletonSetCollection* SetCollection = SetBindingWidget.SetBinding->GetSetCollection();
+						DragDropOp->SetHoveredLabel(SetCollection->FindSetName(Binding.SetGuid));
+					}
+				}
+			})
+		.OnDragLeave_Lambda([this](const FDragDropEvent& DragDropEvent)
+			{
+				{
+					const TSharedPtr<FSetBindingEditor_BonesDragDropOp> DragDropOp = DragDropEvent.GetOperationAs<FSetBindingEditor_BonesDragDropOp>();
+					if (DragDropOp.IsValid())
+					{
+						DragDropOp->SetHoveredLabel(NAME_None);
+					}
+				}
+				{
+					const TSharedPtr<FSetBindingEditor_AttributesDragDropOp> DragDropOp = DragDropEvent.GetOperationAs<FSetBindingEditor_AttributesDragDropOp>();
+					if (DragDropOp.IsValid())
+					{
+						DragDropOp->SetHoveredLabel(NAME_None);
+					}
+				}
+			})
 			.OnAcceptDrop_Lambda([this](const FDragDropEvent& DragDropEvent, EItemDropZone DropZone, TSharedPtr<ITreeItem> TargetTreeItem) -> FReply
 				{
-					const TSharedPtr<FSkeletonTreeDragDropOp> DragDropOp = DragDropEvent.GetOperationAs<FSkeletonTreeDragDropOp>();
-					if (DragDropOp.IsValid() && SetBindingWidget.SetBinding.IsValid())
 					{
-						const FScopedTransaction Transaction(LOCTEXT("AddAttributeToSet", "Add Attribute to Set"));
-
-						for (const TSharedPtr<SSetsSkeletonTree::FTreeItem>& Item : DragDropOp->Items)
+						const TSharedPtr<FSetBindingEditor_BonesDragDropOp> DragDropOp = DragDropEvent.GetOperationAs<FSetBindingEditor_BonesDragDropOp>();
+						if (DragDropOp.IsValid() && SetBindingWidget.SetBinding.IsValid())
 						{
-							SetBindingWidget.SetBinding->RemoveBoneFromSet(Item->BoneName);
-							SetBindingWidget.SetBinding->AddBoneToSet(Item->BoneName, Binding.SetName);
-						}
+							const FScopedTransaction Transaction(LOCTEXT("AddAttributeToSet", "Add Attribute to Set"));
 
-						return FReply::Handled();
+							for (const FSetBindingEditor_BonesDragDropOp::FBonePayload& Item : DragDropOp->Bones)
+							{
+								SetBindingWidget.SetBinding->RemoveBoneFromSet(Item.BoneName);
+								SetBindingWidget.SetBinding->AddBoneToSet(Item.BoneName, Binding.SetGuid);
+							}
+
+							return FReply::Handled();
+						}
+					}
+					{
+						const TSharedPtr<FSetBindingEditor_AttributesDragDropOp> DragDropOp = DragDropEvent.GetOperationAs<FSetBindingEditor_AttributesDragDropOp>();
+						if (DragDropOp.IsValid() && SetBindingWidget.SetBinding.IsValid())
+						{
+							const FScopedTransaction Transaction(LOCTEXT("AddAttributeToSet", "Add Attribute to Set"));
+
+							for (const FName Item : DragDropOp->Attributes)
+							{
+								SetBindingWidget.SetBinding->SetAttributeSet(Item, Binding.SetGuid);
+							}
+
+							return FReply::Handled();
+						}
 					}
 					return FReply::Unhandled();
 				})
@@ -644,7 +782,7 @@ namespace UE::UAF::Editor
 					.Padding(4.0f, 0.0f, 0.0f, 0.0f)
 					[
 						SNew(STextBlock)
-							.Text(FText::FromName(Binding.Attribute.GetName()))
+							.Text(FText::FromName(Binding.AttributeName))
 					]
 
 			];
@@ -685,7 +823,7 @@ namespace UE::UAF::Editor
 						TSharedPtr<FTreeItem_Attribute> AttributeA = StaticCastSharedPtr<FTreeItem_Attribute>(A);
 						TSharedPtr<FTreeItem_Attribute> AttributeB = StaticCastSharedPtr<FTreeItem_Attribute>(B);
 
-						return AttributeA->Binding.Attribute.GetName().Compare(AttributeB->Binding.Attribute.GetName()) < 0;
+						return AttributeA->Binding.AttributeName.Compare(AttributeB->Binding.AttributeName) < 0;
 					}
 				}
 

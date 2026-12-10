@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "BehaviorTree/Blackboard/BlackboardKeyType_Enum.h"
 #include "BehaviorTree/BTNode.h"
@@ -84,51 +85,96 @@ void UBlackboardKeyType_Enum::InitializeMemory(UBlackboardComponent& OwnerComp, 
 }
 
 #if WITH_EDITOR
+namespace UE::AI::Private
+{
+	static void OpenUnsupportedEnumDialog()
+	{
+		FMessageDialog::Open(EAppMsgType::Ok
+			, NSLOCTEXT("BehaviorTree", "Unsupported enumeration"
+				, "Specified enumeration contains one or more values outside supported value range for enum keys "
+				"and can not be used in the Blackboard. See log for details."));
+	}
+}
+
 void UBlackboardKeyType_Enum::PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent)
 {
 	Super::PostEditChangeProperty(PropertyChangedEvent);
 
-	if (PropertyChangedEvent.Property &&
-		PropertyChangedEvent.Property->GetFName() == GET_MEMBER_NAME_CHECKED(UBlackboardKeyType_Enum, EnumName))
+	// logs why EnumType has entries the key cannot hold and clears it; true when it did
+	const auto ClearEnumOutOfRange = [this]()
 	{
-		EnumType = UClass::TryFindTypeSlow<UEnum>(EnumName, EFindFirstObjectOptions::ExactClass);
-
-		if (EnumType != nullptr && !ValidateEnum(*EnumType))
+		const TOptional<FString> Reason = EnumType != nullptr ? ValidateEnumRange(EnumType.Get()) : TOptional<FString>();
+		if (!Reason)
 		{
-			EnumType = nullptr;
+			return false;
 		}
+		UE_LOGF(LogBehaviorTree, Error, "%ls", *Reason.GetValue());
+		EnumType = nullptr;
+		return true;
+	};
+
+	const FName PropertyName = PropertyChangedEvent.Property ? PropertyChangedEvent.Property->GetFName() : NAME_None;
+	if (PropertyName == GET_MEMBER_NAME_CHECKED(UBlackboardKeyType_Enum, EnumName))
+	{
+		const UEnum* PreviousEnumType = EnumType.Get();
+		EnumType = UClass::TryFindTypeSlow<UEnum>(EnumName, EFindFirstObjectOptions::ExactClass);
+		// the default holds a value of the previous enum, which may name no entry of the new one
+		if (EnumType != PreviousEnumType)
+		{
+			DefaultValue = 0;
+		}
+		if (ClearEnumOutOfRange())
+		{
+			UE::AI::Private::OpenUnsupportedEnumDialog();
+		}
+	}
+	else if (PropertyName == GET_MEMBER_NAME_CHECKED(UBlackboardKeyType_Enum, EnumType))
+	{
+		// the default value indexed the previous enum; the details panel resets it the same way
+		DefaultValue = 0;
+		ClearEnumOutOfRange();
 	}
 
 	bIsEnumNameValid = EnumType && !EnumName.IsEmpty();
 }
 
-bool UBlackboardKeyType_Enum::ValidateEnum(const UEnum& EnumType)
+TOptional<FString> UBlackboardKeyType_Enum::ValidateEnumRange(TNotNull<const UEnum*> Enum)
 {
-	bool bAllValid = true;
-
-	// Do not test the max value (if present) since it is an internal value and users don't have access to it
-	const int32 NumEnums = EnumType.ContainsExistingMax() ? EnumType.NumEnums() - 1 : EnumType.NumEnums();
-	for (int32 i = 0; i < NumEnums; i++)
+	// the names UEnum::ContainsExistingMax looks for; such an entry need not be last
+	const int32 MaxIndex = Enum->GetIndexByName(*Enum->GenerateFullEnumName(TEXT("MAX")), EGetByNameFlags::CaseSensitive);
+	const int32 PrefixedMaxIndex = Enum->GetIndexByName(*Enum->GenerateFullEnumName(*(Enum->GenerateEnumPrefix() + TEXT("_MAX")))
+		, EGetByNameFlags::CaseSensitive);
+	FString OutOfRange;
+	for (int32 Index = 0; Index < Enum->NumEnums(); Index++)
 	{
-		const int64 Value = EnumType.GetValueByIndex(i);
+		if (Index == MaxIndex || Index == PrefixedMaxIndex)
+		{
+			continue;
+		}
+		const int64 Value = Enum->GetValueByIndex(Index);
 		if (Value < std::numeric_limits<FDataType>::min() || Value > std::numeric_limits<FDataType>::max())
 		{
-			UE_LOG(LogBehaviorTree, Error, TEXT("'%s' value %" INT64_FMT " is outside the range of supported key values for enum [%d, %d].")
-				, *EnumType.GenerateFullEnumName(*EnumType.GetDisplayNameTextByIndex(i).ToString())
-				, Value, std::numeric_limits<FDataType>::min(), std::numeric_limits<FDataType>::max());
-			bAllValid = false;
+			OutOfRange += FString::Printf(TEXT("%s%s (%s)")
+				, OutOfRange.IsEmpty() ? TEXT("") : TEXT(", "), *Enum->GetNameStringByIndex(Index), *LexToString(Value));
 		}
 	}
-
-	if (!bAllValid)
+	if (OutOfRange.IsEmpty())
 	{
-		FMessageDialog::Open(EAppMsgType::Ok,
-			NSLOCTEXT("BehaviorTree"
-				, "Unsupported enumeration"
-				, "Specified enumeration contains one or more values outside supported value range for enum keys and can not be used in the Blackboard. See log for details."));
+		return {};
 	}
+	return FString::Printf(TEXT("enum '%s' has entries outside the range an Enum key can hold [%d, %d]: %s.")
+		, *Enum->GetName(), int32(std::numeric_limits<FDataType>::min()), int32(std::numeric_limits<FDataType>::max()), *OutOfRange);
+}
 
-	return bAllValid;
+bool UBlackboardKeyType_Enum::ValidateEnum(const UEnum& EnumType)
+{
+	if (const TOptional<FString> Reason = ValidateEnumRange(&EnumType))
+	{
+		UE_LOGF(LogBehaviorTree, Error, "%ls", *Reason.GetValue());
+		UE::AI::Private::OpenUnsupportedEnumDialog();
+		return false;
+	}
+	return true;
 }
 #endif // WITH_EDITOR
 

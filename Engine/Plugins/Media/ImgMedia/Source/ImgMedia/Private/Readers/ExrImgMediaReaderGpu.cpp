@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "ExrImgMediaReaderGpu.h"
 
@@ -256,7 +257,7 @@ bool FExrImgMediaReaderGpu::ReadFrame(int32 FrameId, const TMap<int32, FMediaTil
 		return FExrImgMediaReader::ReadFrame(FrameId, InMipTiles, OutFrame);
 	}
 
-	const FString& LargestImagePath = Loader->GetImagePath(FrameId, 0);
+	const FString& LargestImagePath = Loader->GetImagePath(FrameId);
 	FImgMediaFrameInfo FrameInfo;
 	if (!GetInfo(LargestImagePath, FrameInfo, OutFrame))
 	{
@@ -278,7 +279,6 @@ bool FExrImgMediaReaderGpu::ReadFrame(int32 FrameId, const TMap<int32, FMediaTil
 	ConverterParams.PixelSize = sizeof(uint16) * ConverterParams.FrameInfo.NumChannels;
 	ConverterParams.TileDimWithBorders = FrameInfo.TileDimensions + FrameInfo.TileBorder * 2;
 	ConverterParams.NumMipLevels = Loader->GetNumMipLevels();
-	ConverterParams.bMipsInSeparateFiles = Loader->MipsInSeparateFiles();
 	ConverterParams.SourceColorSettings = Loader->GetSourceColorSettings();
 
 	{
@@ -312,8 +312,7 @@ bool FExrImgMediaReaderGpu::ReadFrame(int32 FrameId, const TMap<int32, FMediaTil
 				continue;
 			}
 
-			// Get highest resolution mip level path.
-			FString ImagePath = Loader->GetImagePath(ConverterParams.FrameId, ConverterParams.bMipsInSeparateFiles ? CurrentMipLevel : 0);
+			FString ImagePath = Loader->GetImagePath(ConverterParams.FrameId);
 
 			EReadResult ReadResult = ReadMip(CurrentMipLevel, CurrentTileSelection, OutFrame, ConverterParams, SampleConverterPtr, ImagePath);
 			switch (ReadResult)
@@ -339,7 +338,6 @@ bool FExrImgMediaReaderGpu::ReadFrame(int32 FrameId, const TMap<int32, FMediaTil
 
 					return FExrImgMediaReader::ReadFrame(ConverterParams.FrameId, InMipTiles, OutFrame);
 				}
-				break;
 			case FExrImgMediaReader::Cancelled:
 				// Abort further reading
 				return false;
@@ -588,7 +586,7 @@ void FExrImgMediaReaderGpu::CreateSampleConverterCallback(TSharedPtr<FExrMediaTe
 
 			Parameters.UnswizzledBuffer = BufferData->ShaderResourceView;
 
-			FGlobalShaderMap* ShaderMap = GetGlobalShaderMap(GMaxRHIFeatureLevel);
+			FGlobalShaderMap* ShaderMap = GetGlobalShaderMap(GMaxRHIShaderPlatform);
 
 			TShaderMapRef<FExrSwizzleVS> SwizzleShaderVS(ShaderMap);
 			TShaderMapRef<FExrSwizzlePS> SwizzleShaderPS(ShaderMap, PermutationVector);

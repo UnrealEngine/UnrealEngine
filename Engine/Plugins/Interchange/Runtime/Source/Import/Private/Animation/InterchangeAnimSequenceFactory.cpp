@@ -1,4 +1,5 @@
-// Copyright Epic Games, Inc. All Rights Reserved. 
+// Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 #include "Animation/InterchangeAnimSequenceFactory.h"
 
 #include "Animation/AnimSequence.h"
@@ -12,7 +13,8 @@
 #include "InterchangeImportCommon.h"
 #include "InterchangeImportLog.h"
 #include "InterchangeMeshNode.h"
-#include "InterchangeJointNode.h"
+#include "InterchangeBoneNode.h"
+#include "InterchangeSceneNode.h"
 #include "InterchangeSkeletonFactoryNode.h"
 #include "InterchangeSourceData.h"
 #include "InterchangeTranslatorBase.h"
@@ -87,6 +89,32 @@ namespace UE::Interchange::Private
 		return true;
 	}
 
+	TArray<FString> BuildPerChannelCurveNames(const FString& CurveName, int32 CurveCount, const TArray<FString>& ChannelNames)
+	{
+		TArray<FString> PerChannelNames;
+		PerChannelNames.Reserve(CurveCount);
+		for (int32 Index = 0; Index < CurveCount; ++Index)
+		{
+			const bool bHasChannelName = Index < ChannelNames.Num() && !ChannelNames[Index].IsEmpty();
+			if (bHasChannelName)
+			{
+				PerChannelNames.Add(CurveName + TEXT("_") + ChannelNames[Index]);
+			}
+			else
+			{
+				if (CurveCount == 1)
+				{
+					PerChannelNames.Add(CurveName);
+				}
+				else
+				{
+					PerChannelNames.Add(CurveName + TEXT("_") + FString::FromInt(Index));
+				}
+			}
+		}
+		return PerChannelNames;
+	}
+
 	bool InternalCreateCurve(UAnimSequence* TargetSequence
 		, TArray<FRichCurve>& Curves
 		, const TArray<FString>& CurveNames
@@ -102,7 +130,6 @@ namespace UE::Interchange::Private
 		{
 			return bResult;
 		}
-
 
 		for (int32 CurveIndex = 0; CurveIndex < Curves.Num(); ++CurveIndex)
 		{
@@ -178,7 +205,7 @@ namespace UE::Interchange::Private
 
 	bool CreateAttributeStepCurve(UAnimSequence* TargetSequence
 		, TArray<FInterchangeStepCurve>& StepCurves
-		, const FString& CurveName
+		, const TArray<FString>& CurveNames
 		, const FString& BoneName
 		, const int32 CurveFlags
 		, const bool bDoNotImportCurveWithZero
@@ -187,8 +214,7 @@ namespace UE::Interchange::Private
 		, const bool bIsMaterialCurve
 		, const bool bShouldTransact)
 	{
-		//For bone attribute we support only single curve type (structured type like vector are not allowed)
-		if (!TargetSequence || StepCurves.Num() != 1 || CurveName.IsEmpty())
+		if (!TargetSequence || StepCurves.Num() == 0 || CurveNames.Num() != StepCurves.Num())
 		{
 			return false;
 		}
@@ -243,11 +269,17 @@ namespace UE::Interchange::Private
 		RichCurves.Reserve(StepCurves.Num());
 
 		bool bResult = false;
-		for (const FInterchangeStepCurve& StepCurve : StepCurves)
+		for (int32 ChannelIdx = 0; ChannelIdx < StepCurves.Num(); ++ChannelIdx)
 		{
+			const FInterchangeStepCurve& StepCurve = StepCurves[ChannelIdx];
+			const FString& ChannelCurveName = CurveNames[ChannelIdx];
+			if (ChannelCurveName.IsEmpty())
+			{
+				continue;
+			}
 			if (StepCurve.FloatKeyValues.IsSet())
 			{
-				bResult |= UE::Anim::AddTypedCustomAttribute<FFloatAnimationAttribute, float>(FName(CurveName)
+				bResult |= UE::Anim::AddTypedCustomAttribute<FFloatAnimationAttribute, float>(FName(ChannelCurveName)
 					, FName(BoneName)
 					, TargetSequence
 					, MakeArrayView(StepCurve.KeyTimes)
@@ -255,7 +287,7 @@ namespace UE::Interchange::Private
 			}
 			else if (StepCurve.IntegerKeyValues.IsSet())
 			{
-				bResult |= UE::Anim::AddTypedCustomAttribute<FIntegerAnimationAttribute, int32>(FName(CurveName)
+				bResult |= UE::Anim::AddTypedCustomAttribute<FIntegerAnimationAttribute, int32>(FName(ChannelCurveName)
 					, FName(BoneName)
 					, TargetSequence
 					, MakeArrayView(StepCurve.KeyTimes)
@@ -263,7 +295,7 @@ namespace UE::Interchange::Private
 			}
 			else if (StepCurve.StringKeyValues.IsSet())
 			{
-				bResult |= UE::Anim::AddTypedCustomAttribute<FStringAnimationAttribute, FString>(FName(CurveName)
+				bResult |= UE::Anim::AddTypedCustomAttribute<FStringAnimationAttribute, FString>(FName(ChannelCurveName)
 					, FName(BoneName)
 					, TargetSequence
 					, MakeArrayView(StepCurve.KeyTimes)
@@ -279,16 +311,7 @@ namespace UE::Interchange::Private
 			if (bRichCurveConverted)
 			{
 				RichCurves.Add(RichCurve);
-				if (RichCurveNames.Num() > 0)
-				{
-					//As CurveNames are used as uids:
-					FString CurveNamePerCurve = CurveName + TEXT("_") + FString::FromInt(RichCurveNames.Num());
-					RichCurveNames.Add(CurveNamePerCurve);
-				}
-				else
-				{
-					RichCurveNames.Add(CurveName);
-				}
+				RichCurveNames.Add(ChannelCurveName);
 			}
 		}
 
@@ -448,19 +471,19 @@ namespace UE::Interchange::Private
 		return InternalCreateCurve(TargetSequence, Curves, { CurveName }, CurveFlags, bDoNotImportCurveWithZero, bAddCurveMetadataToSkeleton, bIsMorphTargetCurve, bIsMaterialCurve, bShouldTransact);
 	}
 
-	bool CreateMaterialCurve(UAnimSequence* TargetSequence, TArray<FRichCurve>& Curves, const FString& CurveName, int32 CurveFlags, bool bDoNotImportCurveWithZero, bool bAddCurveMetadataToSkeleton, bool bShouldTransact)
+	bool CreateMaterialCurve(UAnimSequence* TargetSequence, TArray<FRichCurve>& Curves, const TArray<FString>& CurveNames, int32 CurveFlags, bool bDoNotImportCurveWithZero, bool bAddCurveMetadataToSkeleton, bool bShouldTransact)
 	{
 		constexpr bool bIsMorphTargetCurve = false;
 		constexpr bool bIsMaterialCurve = true;
-		return InternalCreateCurve(TargetSequence, Curves, { CurveName }, CurveFlags, bDoNotImportCurveWithZero, bAddCurveMetadataToSkeleton, bIsMorphTargetCurve, bIsMaterialCurve, bShouldTransact);
+		return InternalCreateCurve(TargetSequence, Curves, CurveNames, CurveFlags, bDoNotImportCurveWithZero, bAddCurveMetadataToSkeleton, bIsMorphTargetCurve, bIsMaterialCurve, bShouldTransact);
 	}
 
-	bool CreateAttributeCurve(UAnimSequence* TargetSequence, TArray<FRichCurve>& Curves, const FString& CurveName, int32 CurveFlags, bool bDoNotImportCurveWithZero, bool bAddCurveMetadataToSkeleton, bool bShouldTransact)
+	bool CreateAttributeCurve(UAnimSequence* TargetSequence, TArray<FRichCurve>& Curves, const TArray<FString>& CurveNames, int32 CurveFlags, bool bDoNotImportCurveWithZero, bool bAddCurveMetadataToSkeleton, bool bShouldTransact)
 	{
 		//This curve don't animate morph target or material parameter.
 		constexpr bool bIsMorphTargetCurve = false;
 		constexpr bool bIsMaterialCurve = false;
-		return InternalCreateCurve(TargetSequence, Curves, { CurveName }, CurveFlags, bDoNotImportCurveWithZero, bAddCurveMetadataToSkeleton, bIsMorphTargetCurve, bIsMaterialCurve, bShouldTransact);
+		return InternalCreateCurve(TargetSequence, Curves, CurveNames, CurveFlags, bDoNotImportCurveWithZero, bAddCurveMetadataToSkeleton, bIsMorphTargetCurve, bIsMaterialCurve, bShouldTransact);
 	}
 
 	void RetrieveAnimationPayloads(UAnimSequence* AnimSequence
@@ -475,13 +498,55 @@ namespace UE::Interchange::Private
 		, TArray<FString>& OutCurvesNotFound
 		, UInterchangeAnimSequenceFactory* Factory)
 	{
-		TMap<const UInterchangeSceneNode*, TFuture<TOptional<UE::Interchange::FAnimationPayloadData>>> AnimationPayloads;
-
 		FString SkeletonRootUid;
 		if (!SkeletonFactoryNode->GetCustomRootJointUid(SkeletonRootUid))
 		{
 			//Cannot import animation without a skeleton
 			return;
+		}
+		
+		bool bBakeMeshes = false;
+		FTransform SkeletonTransform = FTransform::Identity;
+		FTransform3f SkeletonTransform3f = FTransform3f::Identity;
+
+		//We need to apply RootJoint Parent global transform if there is one.
+		// If there is no RootJointParent (because the JointNodeHierarchySeparated), then we need to use the SkeletonTransform from SkeletonFactoryNode.
+		{
+			if (UInterchangeCommonPipelineDataFactoryNode* CommonPipelineDataFactoryNode = UInterchangeCommonPipelineDataFactoryNode::GetUniqueInstance(NodeContainer))
+			{
+				CommonPipelineDataFactoryNode->GetBakeMeshes(bBakeMeshes);
+
+				if (bBakeMeshes)
+				{
+					FTransform GlobalOffsetTransform;
+					CommonPipelineDataFactoryNode->GetCustomGlobalOffsetTransform(GlobalOffsetTransform);
+
+					bool bIsSkeletonTransformSet = false;
+					if (const UInterchangeBoneNode* RootJointNode = Cast<UInterchangeBoneNode>(NodeContainer->GetNode(SkeletonRootUid)))
+					{
+						FString RootJointParentNodeUid = RootJointNode->GetParentUid();
+						if (const UInterchangeSceneNode* RootJointParentNode = Cast<UInterchangeSceneNode>(NodeContainer->GetNode(RootJointParentNodeUid)))
+						{
+							RootJointParentNode->GetCustomGlobalTransform(NodeContainer, GlobalOffsetTransform, SkeletonTransform);
+							SkeletonTransform3f = FTransform3f(SkeletonTransform);
+							bIsSkeletonTransformSet = true;
+						}
+						else if (!RootJointParentNodeUid.IsEmpty())
+						{
+							ensure(false);
+						}
+					}
+
+					if (!bIsSkeletonTransformSet)
+					{
+						//SkeletonFactoryNode stores SkeletonTransform offset-free, so apply the GlobalOffsetTransform explicitly here
+						//to match the RootJointParent path above (which bakes the offset in via GetCustomGlobalTransform).
+						SkeletonFactoryNode->GetCustomSkeletonTransform(SkeletonTransform);
+						SkeletonTransform = SkeletonTransform * GlobalOffsetTransform;
+						SkeletonTransform3f = FTransform3f(SkeletonTransform);
+					}
+				}
+			}
 		}
 		
 		IAnimationDataController& Controller = AnimSequence->GetController();
@@ -517,17 +582,6 @@ namespace UE::Interchange::Private
 			//This destroy all previously imported animation raw data
 			Controller.RemoveAllBoneTracks(bShouldTransact);
 
-			FTransform GlobalOffsetTransform;
-			bool bBakeMeshes = false;
-			{
-				GlobalOffsetTransform = FTransform::Identity;
-				if (UInterchangeCommonPipelineDataFactoryNode* CommonPipelineDataFactoryNode = UInterchangeCommonPipelineDataFactoryNode::GetUniqueInstance(NodeContainer))
-				{
-					CommonPipelineDataFactoryNode->GetCustomGlobalOffsetTransform(GlobalOffsetTransform);
-					CommonPipelineDataFactoryNode->GetBakeMeshes(bBakeMeshes);
-				}
-			}
-
 			const double SequenceLength = FMath::Max<double>(BoneTrackData.MergedRangeEnd - BoneTrackData.MergedRangeStart, MINIMUM_ANIMATION_LENGTH);
 			int32 FrameCount = FMath::RoundToInt32(SequenceLength * SampleRate);
 			int32 BakeKeyCount = FrameCount + 1;
@@ -552,7 +606,7 @@ namespace UE::Interchange::Private
 				}
 			}
 
-			for (TTuple< const UInterchangeSceneNode*, UE::Interchange::FAnimationPayloadData>& AnimationPayload : BoneTrackData.PreProcessedAnimationPayloads)
+			for (TTuple< const UInterchangeTransformNode*, UE::Interchange::FAnimationPayloadData>& AnimationPayload : BoneTrackData.PreProcessedAnimationPayloads)
 			{
 				NonAnimatedSkeletonNodes.Remove(AnimationPayload.Key->GetUniqueID());
 
@@ -607,16 +661,7 @@ namespace UE::Interchange::Private
 					FTransform3f AnimKeyTransform = FTransform3f(AnimationTransformPayload.Transforms[BakeIndex]);
 					if (bApplyGlobalOffset && bBakeMeshes)
 					{
- 						if (const UInterchangeSceneNode* RootJointNode = Cast<UInterchangeSceneNode>(NodeContainer->GetNode(SkeletonRootUid)))
-						{
-							FString RootJointParentNodeUid = RootJointNode->GetParentUid();
-							if (const UInterchangeSceneNode* RootJointParentNode = Cast<UInterchangeSceneNode>(NodeContainer->GetNode(RootJointParentNodeUid)))
-							{
-								FTransform GlobalTransform;
-								RootJointParentNode->GetCustomGlobalTransform(NodeContainer, GlobalOffsetTransform, GlobalTransform);
-								AnimKeyTransform = AnimKeyTransform * FTransform3f(GlobalTransform);
-							}
-						}
+						AnimKeyTransform = AnimKeyTransform * SkeletonTransform3f;
 					}
 					//Default value to identity
 					FVector3f Position(0.0f);
@@ -664,7 +709,7 @@ namespace UE::Interchange::Private
 			// If not, Add one animation track with only one transform key at time 0 with the Local transform.
 			for (const FString& NonAnimatedSkeletonNodeUID : NonAnimatedSkeletonNodes)
 			{
-				if (const UInterchangeSceneNode* SkeletonNode = Cast<UInterchangeSceneNode>(NodeContainer->GetNode(NonAnimatedSkeletonNodeUID)))
+				if (const UInterchangeTransformNode* SkeletonNode = Cast<UInterchangeTransformNode>(NodeContainer->GetNode(NonAnimatedSkeletonNodeUID)))
 				{
 					TOptional<FTransform> ReferenceTransform;
 					if (Skeleton)
@@ -681,7 +726,7 @@ namespace UE::Interchange::Private
 					FTransform LocalBindPoseTransform;
 					FTransform LocalTransform;
 
-					if (const UInterchangeJointNode* JointNode = Cast<UInterchangeJointNode>(SkeletonNode))
+					if (const UInterchangeBoneNode* JointNode = Cast<UInterchangeBoneNode>(SkeletonNode))
 					{
 						if (JointNode->GetBindPoseLocalTransform(LocalBindPoseTransform)
 							&& JointNode->GetCustomLocalTransform(LocalTransform)
@@ -690,12 +735,9 @@ namespace UE::Interchange::Private
 							)
 						{
 							//If we bake the mesh and the current non animated node is the root joint, get the global transform instead of the local
-							if (bBakeMeshes && JointNode->GetUniqueID().Equals(SkeletonRootUid))
+							if (JointNode->GetUniqueID().Equals(SkeletonRootUid))
 							{
-								if (const UInterchangeSceneNode* RootJointNode = Cast<UInterchangeSceneNode>(NodeContainer->GetNode(SkeletonRootUid)))
-								{
-									RootJointNode->GetCustomGlobalTransform(NodeContainer, GlobalOffsetTransform, LocalTransform);
-								}
+								LocalTransform = LocalTransform * SkeletonTransform;
 							}
 
 							FTransform3f AnimKeyTransform = static_cast<FTransform3f>(LocalTransform);
@@ -839,10 +881,10 @@ namespace UE::Interchange::Private
 				};
 
 				//Get if the SkeletonSceneNode has a _AnimationPayloadType attribute set, and if so, does it equal to input
-				auto DoesSourceAnimationAllowCurve = [](const FString& AttibuteName, const UInterchangeSceneNode* SkeletonSceneNode, EInterchangeAnimationPayLoadType AnimationPayloadTypeToCheck) -> bool
+				auto DoesSourceAnimationAllowCurve = [](const FString& AttibuteName, const UInterchangeTransformNode* JointNode, EInterchangeAnimationPayLoadType AnimationPayloadTypeToCheck) -> bool
 					{
 						EInterchangeAnimationPayLoadType AnimationPayloadType = EInterchangeAnimationPayLoadType::NONE;
-						return SkeletonSceneNode->GetAnimationCurveTypeForCurveName(AttibuteName, AnimationPayloadType) && (AnimationPayloadType == AnimationPayloadTypeToCheck);
+						return JointNode->GetAnimationCurveTypeForCurveName(AttibuteName, AnimationPayloadType) && (AnimationPayloadType == AnimationPayloadTypeToCheck);
 					};
 
 				//Import Attribute curves (FRichCurve)
@@ -853,15 +895,17 @@ namespace UE::Interchange::Private
 					TMap<TPair<FString, FString>, FString> CurveNames; // <<NodeUid,PayloadUID>, Name>
 					for (const FString& NodeUid : SkeletonNodes)
 					{
-						if (const UInterchangeSceneNode* SkeletonSceneNode = Cast<UInterchangeSceneNode>(NodeContainer->GetNode(NodeUid)))
+						//Accept any skeleton scene node (UInterchangeTransformNode), not just UInterchangeBoneNode: 
+						// rigid-mesh animation produces an AnimSequence whose skeleton node keeps its SceneNode specialization.
+						if (const UInterchangeTransformNode* JointNode = Cast<UInterchangeTransformNode>(NodeContainer->GetNode(NodeUid)))
 						{
 							//Import material parameter curves (FRichCurve)
 							TMap<FString, FString> CurveNamePayloads;
-							TArray<FInterchangeUserDefinedAttributeInfo> AttributeInfos = UInterchangeUserDefinedAttributesAPI::GetUserDefinedAttributeInfos(SkeletonSceneNode);
+							TArray<FInterchangeUserDefinedAttributeInfo> AttributeInfos = UInterchangeUserDefinedAttributesAPI::GetUserDefinedAttributeInfos(JointNode);
 							for (const FInterchangeUserDefinedAttributeInfo& AttributeInfo : AttributeInfos)
 							{
 								//Material curve must be convertible to float since we need a FRichCurve
-								if (AttributeInfo.PayloadKey.IsSet() && (IsDecimalType(AttributeInfo.Type) || DoesSourceAnimationAllowCurve(AttributeInfo.Name, SkeletonSceneNode, EInterchangeAnimationPayLoadType::CURVE)) && AttributeCurveNames.Contains(AttributeInfo.Name))
+								if (AttributeInfo.PayloadKey.IsSet() && (IsDecimalType(AttributeInfo.Type) || DoesSourceAnimationAllowCurve(AttributeInfo.Name, JointNode, EInterchangeAnimationPayLoadType::CURVE)) && AttributeCurveNames.Contains(AttributeInfo.Name))
 								{
 									CurveNamePayloads.Add(AttributeInfo.Name, AttributeInfo.PayloadKey.GetValue());
 								}
@@ -880,7 +924,7 @@ namespace UE::Interchange::Private
 
 					for (FAnimationPayloadData& CurvePayloadData : Payloads)
 					{
-						FString* CurveNamePtr = CurveNames.Find(TPair<FString, FString>(CurvePayloadData.SceneNodeUniqueID, CurvePayloadData.PayloadKey.UniqueId));
+						FString* CurveNamePtr = CurveNames.Find(TPair<FString, FString>(CurvePayloadData.NodeUniqueID, CurvePayloadData.PayloadKey.UniqueId));
 						FString CurveName = CurveNamePtr ? *CurveNamePtr : TEXT("Unknown");
 
 						if (bRemoveCurveRedundantKeys)
@@ -891,14 +935,17 @@ namespace UE::Interchange::Private
 							}
 						}
 						OutCurvesNotFound.Remove(CurveName);
+
+						TArray<FString> PerChannelNames = BuildPerChannelCurveNames(CurveName, CurvePayloadData.Curves.Num(), CurvePayloadData.ChannelNames);
+
 						constexpr int32 CurveFlags = 0;
 						if (bMaterialDriveParameterOnCustomAttribute || IsCurveHookToMaterial(CurveName))
 						{
-							CreateMaterialCurve(AnimSequence, CurvePayloadData.Curves, CurveName, CurveFlags, bDoNotImportCurveWithZero, bAddCurveMetadataToSkeleton, bShouldTransact);
+							CreateMaterialCurve(AnimSequence, CurvePayloadData.Curves, PerChannelNames, CurveFlags, bDoNotImportCurveWithZero, bAddCurveMetadataToSkeleton, bShouldTransact);
 						}
 						else
 						{
-							CreateAttributeCurve(AnimSequence, CurvePayloadData.Curves, CurveName, CurveFlags, bDoNotImportCurveWithZero, bAddCurveMetadataToSkeleton, bShouldTransact);
+							CreateAttributeCurve(AnimSequence, CurvePayloadData.Curves, PerChannelNames, CurveFlags, bDoNotImportCurveWithZero, bAddCurveMetadataToSkeleton, bShouldTransact);
 						}
 					}
 				}
@@ -916,7 +963,7 @@ namespace UE::Interchange::Private
 					TMap<FString, FString> AnimationBoneNames;
 					for (const FString& NodeUid : SkeletonNodes)
 					{
-						if (const UInterchangeSceneNode* SkeletonSceneNode = Cast<UInterchangeSceneNode>(NodeContainer->GetNode(NodeUid)))
+						if (const UInterchangeTransformNode* SkeletonSceneNode = Cast<UInterchangeTransformNode>(NodeContainer->GetNode(NodeUid)))
 						{
 							FString BoneName = SkeletonSceneNode->GetDisplayLabel();
 							//Import material parameter curves (FRichCurve)
@@ -969,11 +1016,13 @@ namespace UE::Interchange::Private
 							}
 						}
 
+						TArray<FString> PerChannelNames = BuildPerChannelCurveNames(CurveName, StepCurvePayload.StepCurves.Num(), StepCurvePayload.ChannelNames);
+
 						constexpr bool bIsMorphTargetCurve = false;
 						constexpr bool bIsMaterialCurve = false;
 
 						constexpr int32 CurveFlags = 0;
-						CreateAttributeStepCurve(AnimSequence, StepCurvePayload.StepCurves, CurveName, BoneName, CurveFlags, bDoNotImportCurveWithZero, bAddCurveMetadataToSkeleton, bIsMorphTargetCurve, bIsMaterialCurve, bShouldTransact);
+						CreateAttributeStepCurve(AnimSequence, StepCurvePayload.StepCurves, PerChannelNames, BoneName, CurveFlags, bDoNotImportCurveWithZero, bAddCurveMetadataToSkeleton, bIsMorphTargetCurve, bIsMaterialCurve, bShouldTransact);
 					};
 
 					TArray<FAnimationPayloadData> CurvePayloads = AnimSequenceTranslatorPayloadInterface->GetAnimationPayloadData(CurvePayloadQueries);
@@ -981,7 +1030,7 @@ namespace UE::Interchange::Private
 					{
 						CurvePayloadData.CalculateDataFor(EInterchangeAnimationPayLoadType::STEPCURVE);
 
-						FString* CurveNamePtr = CurveNames.Find(TPair<FString, FString>(CurvePayloadData.SceneNodeUniqueID, CurvePayloadData.PayloadKey.UniqueId));
+						FString* CurveNamePtr = CurveNames.Find(TPair<FString, FString>(CurvePayloadData.NodeUniqueID, CurvePayloadData.PayloadKey.UniqueId));
 						FString CurveName = CurveNamePtr ? *CurveNamePtr : TEXT("Unknown");
 
 						AddAttributeCurveToAnimSequence(CurvePayloadData, CurveName, AnimationBoneNames.FindChecked(CurveName));
@@ -990,7 +1039,7 @@ namespace UE::Interchange::Private
 					TArray<FAnimationPayloadData> StepCurvePayloads = AnimSequenceTranslatorPayloadInterface->GetAnimationPayloadData(StepCurvePayloadQueries);
 					for (FAnimationPayloadData& StepCurvePayloadData : StepCurvePayloads)
 					{
-						FString* CurveNamePtr = StepCurveNames.Find(TPair<FString, FString>(StepCurvePayloadData.SceneNodeUniqueID, StepCurvePayloadData.PayloadKey.UniqueId));
+						FString* CurveNamePtr = StepCurveNames.Find(TPair<FString, FString>(StepCurvePayloadData.NodeUniqueID, StepCurvePayloadData.PayloadKey.UniqueId));
 						FString CurveName = CurveNamePtr ? *CurveNamePtr : TEXT("Unknown");
 
 						AddAttributeCurveToAnimSequence(StepCurvePayloadData, CurveName, AnimationBoneNames.FindChecked(CurveName));
@@ -1009,6 +1058,81 @@ namespace UE::Interchange::Private
 					OutCurvesNotFound.Add(Curve.GetName().ToString());
 				}
 			}
+		}
+	}
+
+	// Curves are written into the data model via SetCurveKeys, which never resizes the sequence.
+	// Bone tracks set the play length from their sampled range; a curve-only import leaves the
+	// sequence at its default minimum length, and a curve running past the bone range would be
+	// clipped. Extend (never shrink) the play length so it covers the longest imported curve.
+	void EnsurePlayLengthIncludesCurves(UAnimSequence* AnimSequence, bool bShouldTransact)
+	{
+		const IAnimationDataModel* DataModel = AnimSequence ? AnimSequence->GetDataModel() : nullptr;
+		if (!DataModel)
+		{
+			return;
+		}
+
+		double MaxCurveTime = 0.0;
+		auto AccumulateRichCurveEndTime = [&MaxCurveTime](const FRichCurve& RichCurve)
+		{
+			if (!RichCurve.IsEmpty())
+			{
+				float MinTime = 0.f;
+				float MaxTime = 0.f;
+				RichCurve.GetTimeRange(MinTime, MaxTime);
+				MaxCurveTime = FMath::Max<double>(MaxCurveTime, MaxTime);
+			}
+		};
+
+		//TranslationCurve/RotationCurve/ScaleCurve are existing FVectorCurve members (no construction);
+		//each holds FRichCurve FloatCurves[3], which we just read.
+		auto AccumulateVectorCurveEndTime = [&AccumulateRichCurveEndTime](const FVectorCurve& VectorCurve)
+		{
+			for (const FRichCurve& ChannelCurve : VectorCurve.FloatCurves)
+			{
+				AccumulateRichCurveEndTime(ChannelCurve);
+			}
+		};
+
+		//Float curves (morph target, material and attribute curves).
+		for (const FFloatCurve& FloatCurve : DataModel->GetFloatCurves())
+		{
+			AccumulateRichCurveEndTime(FloatCurve.FloatCurve);
+		}
+
+		//Transform curves. Interchange does not author these, but they can pre-exist on a reimport
+		//(user-added additive curves, or curves from another importer), so cover them too.
+		for (const FTransformCurve& TransformCurve : DataModel->GetTransformCurves())
+		{
+			AccumulateVectorCurveEndTime(TransformCurve.TranslationCurve);
+			AccumulateVectorCurveEndTime(TransformCurve.RotationCurve);
+			AccumulateVectorCurveEndTime(TransformCurve.ScaleCurve);
+		}
+
+		if (MaxCurveTime <= 0.0)
+		{
+			return;
+		}
+
+		const FFrameRate FrameRate = DataModel->GetFrameRate();
+		
+		FFrameTime CurveEndFrameTime = FrameRate.AsFrameTime(MaxCurveTime);
+		//FRichCurveKey::Time is a float, so a key authored exactly on a frame lands a few ULPs either side of it.
+		// For example: a frame number of 22 with 30FPS as float is ABOVE 22 Frames. 
+		// For this reason we Snap before rounding up, otherwise CeilToFrame() invents a whole extra frame.
+		const float SubFrame = CurveEndFrameTime.GetSubFrame();
+		if (FMath::IsNearlyZero(SubFrame, UE_KINDA_SMALL_NUMBER) || FMath::IsNearlyEqual(SubFrame, 1.0f, UE_KINDA_SMALL_NUMBER))
+		{
+			CurveEndFrameTime = CurveEndFrameTime.RoundToFrame();
+		}
+
+		//Round up so the final key stays inside the play window (no sub-frame clipping) for any significant deltas.
+		const FFrameNumber RequiredFrames = CurveEndFrameTime.CeilToFrame();
+
+		if (RequiredFrames.Value > DataModel->GetNumberOfFrames())
+		{
+			AnimSequence->GetController().SetNumberOfFrames(RequiredFrames, bShouldTransact);
 		}
 	}
 } //namespace UE::Interchange::Private
@@ -1057,12 +1181,12 @@ void UInterchangeAnimSequenceFactory::CreatePayloadTasks(const FImportAssetObjec
 		if (AnimSequenceTranslatorPayloadInterface->PreferGroupingBoneAnimationQueriesTogether())
 		{
 			//Create one task for all queries
-			for (const TTuple<FString, FInterchangeAnimationPayLoadKey>& SceneNodeUidAndPayloadKey : PayloadKeys)
+			for (const TTuple<FString, FInterchangeAnimationPayLoadKey>& NodeUidAndPayloadKey : PayloadKeys)
 			{
-				UE::Interchange::FAnimationPayloadQuery AnimationPayloadQuery(SceneNodeUidAndPayloadKey.Key, SceneNodeUidAndPayloadKey.Value, SampleRate, RangeStart, RangeEnd);
-				BoneAnimationPayloadQueries.Add(SceneNodeUidAndPayloadKey, AnimationPayloadQuery);
+				UE::Interchange::FAnimationPayloadQuery AnimationPayloadQuery(NodeUidAndPayloadKey.Key, NodeUidAndPayloadKey.Value, SampleRate, RangeStart, RangeEnd);
+				BoneAnimationPayloadQueries.Add(NodeUidAndPayloadKey, AnimationPayloadQuery);
 				//Allocate the results so we do not need any mutex
-				BoneAnimationPayloadResults.FindOrAdd(SceneNodeUidAndPayloadKey, UE::Interchange::FAnimationPayloadData(SceneNodeUidAndPayloadKey.Key, SceneNodeUidAndPayloadKey.Value));
+				BoneAnimationPayloadResults.FindOrAdd(NodeUidAndPayloadKey, UE::Interchange::FAnimationPayloadData(NodeUidAndPayloadKey.Key, NodeUidAndPayloadKey.Value));
 			}
 			
 			TSharedPtr<UE::Interchange::FInterchangeTaskLambda, ESPMode::ThreadSafe> TaskGetAnimationPayload = MakeShared<UE::Interchange::FInterchangeTaskLambda, ESPMode::ThreadSafe>(bAsync ? UE::Interchange::EInterchangeTaskThread::AsyncThread : UE::Interchange::EInterchangeTaskThread::GameThread
@@ -1290,21 +1414,21 @@ UInterchangeFactoryBase::FImportAssetResult UInterchangeAnimSequenceFactory::Imp
 		BoneTrackData.MergedRangeEnd = RangeEnd;
 		BoneTrackData.MergedRangeStart = RangeStart;
 		BoneTrackData.PreProcessedAnimationPayloads.Reset();
-		for (const TTuple<FString, FInterchangeAnimationPayLoadKey>& SceneNodeUidAndPayloadKey : PayloadKeys)
+		for (const TTuple<FString, FInterchangeAnimationPayLoadKey>& NodeUidAndPayloadKey : PayloadKeys)
 		{
-			if (!BoneAnimationPayloadResults.Contains(SceneNodeUidAndPayloadKey))
+			if (!BoneAnimationPayloadResults.Contains(NodeUidAndPayloadKey))
 			{
 				continue;
 			}
-			UE::Interchange::FAnimationPayloadData& AnimationPayload = BoneAnimationPayloadResults.FindChecked(SceneNodeUidAndPayloadKey);
+			UE::Interchange::FAnimationPayloadData& AnimationPayload = BoneAnimationPayloadResults.FindChecked(NodeUidAndPayloadKey);
 
-			const UInterchangeSceneNode* SkeletonSceneNode = Cast<UInterchangeSceneNode>(Arguments.NodeContainer->GetNode(AnimationPayload.SceneNodeUniqueID));
-			if (!SkeletonSceneNode)
+			const UInterchangeTransformNode* SkeletonNode = Cast<UInterchangeTransformNode>(Arguments.NodeContainer->GetNode(AnimationPayload.NodeUniqueID));
+			if (!SkeletonNode)
 			{
 				continue;
 			}
 
-			const FName BoneName = FName(*(SkeletonSceneNode->GetDisplayLabel()));
+			const FName BoneName = FName(*(SkeletonNode->GetDisplayLabel()));
 			const int32 BoneIndex = Skeleton->GetReferenceSkeleton().FindBoneIndex(BoneName);
 			if (BoneIndex == INDEX_NONE)
 			{
@@ -1318,7 +1442,7 @@ UInterchangeFactoryBase::FImportAssetResult UInterchangeAnimSequenceFactory::Imp
 			{
 				//Where Curve is null the LocalTransform should be used for the Baked Transform generation.
 				FTransform LocalTransform;
-				SkeletonSceneNode->GetCustomLocalTransform(LocalTransform);
+				SkeletonNode->GetCustomLocalTransform(LocalTransform);
 
 				//As non-baked transforms do not have BakeFrequency concept we set the BakeFrequency here, in order for the CalculateDataFor can pick it up correctly.
 				AnimationTransformPayload.BakeFrequency = SampleRate;
@@ -1333,7 +1457,7 @@ UInterchangeFactoryBase::FImportAssetResult UInterchangeAnimSequenceFactory::Imp
 				}
 			}
 
-			BoneTrackData.PreProcessedAnimationPayloads.Add(SkeletonSceneNode, AnimationTransformPayload);
+			BoneTrackData.PreProcessedAnimationPayloads.Add(SkeletonNode, AnimationTransformPayload);
 		}
 	}
 
@@ -1535,6 +1659,11 @@ UInterchangeFactoryBase::FImportAssetResult UInterchangeAnimSequenceFactory::End
 				UE_LOGF(LogInterchangeImport, Verbose, "Curve (%ls) was not found in the new Animation", *CurveName);
 			}
 		}
+
+		//Curves are applied via SetCurveKeys, which does not resize the sequence. Grow the play
+		//length so it covers the longest imported curve (e.g. curve/morph-only animations).
+		UE::Interchange::Private::EnsurePlayLengthIncludesCurves(AnimSequence, bShouldTransact);
+
 		Controller.NotifyPopulated();
 		Controller.CloseBracket(bShouldTransact);
 	}

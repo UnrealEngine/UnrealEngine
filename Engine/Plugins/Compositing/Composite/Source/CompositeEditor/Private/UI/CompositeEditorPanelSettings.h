@@ -1,32 +1,13 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
-#include "CoreMinimal.h"
+#include "CompositeEditorSettingsTypes.h"
 #include "UObject/Object.h"
 #include "CompositeEditorPanelSettings.generated.h"
 
-UENUM()
-enum class ECompositeMeshAppliedMaterialType : uint8
-{
-	LitMaskedMaterial,
-	UnlitAlphaMaterial,
-	CustomMaterial
-};
-
-/** Mode controlling the composite mesh visualization overlay driven by the MPC_Composite "MeshVisualization" scalar. */
-UENUM()
-enum class ECompositeMeshVisualizationMode : uint8
-{
-	/** Visualization overlay is off. */
-	Disabled,
-
-	/** Overlay is shown only while the active composite actor's camera is not being piloted. */
-	EnabledWhenNotPiloting,
-
-	/** Overlay is always shown. */
-	Enabled,
-};
+class UMaterialInterface;
 
 /** Settings for the Composure panel */
 UCLASS(MinimalAPI, Config=EditorPerProjectUserSettings)
@@ -43,6 +24,10 @@ public:
 	UPROPERTY(Config)
 	ECompositeMeshAppliedMaterialType CompositeMeshMaterialType = ECompositeMeshAppliedMaterialType::LitMaskedMaterial;
 
+	/** Custom material to apply when CompositeMeshMaterialType is CustomMaterial. */
+	UPROPERTY(Config)
+	TSoftObjectPtr<UMaterialInterface> CustomCompositeMeshMaterial;
+
 	/** List of columns that have been hidden by the user in the composite meshes list in the Plate layer */
 	UPROPERTY(Config)
 	TArray<FName> CompositeMeshTableHiddenColumns = TArray<FName>();
@@ -54,4 +39,8 @@ public:
 	/** Composite mesh visualization mode driving the MPC_Composite.MeshVisualization scalar. */
 	UPROPERTY(Config)
 	ECompositeMeshVisualizationMode MeshVisualizationMode = ECompositeMeshVisualizationMode::Disabled;
+
+	/** Whether passes added or dropped onto a plate layer row in the Composure panel go to its media passes rather than its layer passes */
+	UPROPERTY(Config)
+	bool bAddPlatePassesToMediaPasses = true;
 };

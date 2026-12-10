@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "../Common.ush"
 #include "../SceneData.ush"
@@ -247,12 +248,14 @@ void MainVS(
 
 	OutInstanceId = InstanceId;
 
-#if DIM_MULTI_VIEW
+#if DIM_MULTI_VIEW && !COMPILER_WGSL
 	const uint OldVisibilityMask = RWVisibilityMask[InstanceId];
 	OutVisibilityMask = OldVisibilityMask | ViewMask;
-#else // DIM_MULTI_VIEW
+#else // DIM_MULTI_VIEW && !COMPILER_WGSL
+	// WebGPU has no writable storage buffers in the vertex stage, so the vertex shader never binds RWVisibilityMask there:
+	// MainPS merges the other views' bits instead
 	OutVisibilityMask = ViewMask;
-#endif // DIM_MULTI_VIEW
+#endif // DIM_MULTI_VIEW && !COMPILER_WGSL
 }
 
 
@@ -263,7 +266,14 @@ void MainPS(
 	out float4 OutColor : SV_Target0
 )
 {
+#if COMPILER_WGSL
+	// The setup pass cleared this view's bit for every instance drawn here and kept the other views' bits (or cleared all
+	// of them with one view), so OR-ing this view's bit in gives the value the vertex shader computes on other platforms.
+	// Atomic, since many pixels of one instance write the same element (typed buffers are 32-bit per element on the web)
+	InterlockedOr(RWVisibilityMask[InstanceId], VisibilityMask);
+#else
 	RWVisibilityMask[InstanceId] = VisibilityMask;
+#endif
 	OutColor = float4(1, 0, 0, 1);
 }
 

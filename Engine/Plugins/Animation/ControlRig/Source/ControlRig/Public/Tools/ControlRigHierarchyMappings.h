@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -107,6 +108,11 @@ struct FControlRigHierarchyMappings
 		, const TWeakObjectPtr<UNodeMappingContainer>& InNodeMappingContainer
 		, bool bInTransferPoseInGlobalSpace
 		, bool bInResetInputPoseToInitial);
+
+	// After PerformUpdateToDate re-commits mappings mid-frame, PostLinked leaves
+	// local=not-dirty/global=dirty (input-copy state). FK has already run -- flip to
+	// global=not-dirty/local=dirty so ConvertToLocalPose re-derives locals from FK globals.
+	UE_API void UpdateDirtyStatesAfterEvaluate(URigHierarchy* InHierarchy);
 
 private:
 	UE_API void SetEnablePoseAdapter(bool bInEnablePoseAdapter);

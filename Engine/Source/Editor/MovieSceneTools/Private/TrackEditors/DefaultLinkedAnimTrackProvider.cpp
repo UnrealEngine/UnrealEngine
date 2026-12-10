@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "TrackEditors/DefaultLinkedAnimTrackProvider.h"
 #include "TrackEditors/CommonAnimationTrackEditor.h"
@@ -103,6 +104,15 @@ UMovieSceneTrack* FDefaultLinkedAnimTrackProvider::GetOrCreateLinkedAnimTrack(
 	FGuid BindingID,
 	FCommonAnimationTrackEditor& TrackEditor)
 {
+	return GetOrCreateLinkedAnimTrackForAnimSequence(InSequencer, BindingID, TrackEditor, nullptr);
+}
+
+UMovieSceneTrack* FDefaultLinkedAnimTrackProvider::GetOrCreateLinkedAnimTrackForAnimSequence(
+	const TWeakPtr<ISequencer>& InSequencer,
+	FGuid BindingID,
+	FCommonAnimationTrackEditor& TrackEditor,
+	UAnimSequence* InExistingAnimSequence)
+{
 	// First try read-only lookup
 	if (UMovieSceneTrack* Track = GetLinkedAnimTrack(InSequencer, BindingID))
 	{
@@ -151,7 +161,8 @@ UMovieSceneTrack* FDefaultLinkedAnimTrackProvider::GetOrCreateLinkedAnimTrack(
 		for (int32 LinkedIndex = 0; LinkedIndex < LinkedItems.Num(); ++LinkedIndex)
 		{
 			FLevelSequenceAnimSequenceLinkItem* LinkedItem = LinkedItems[LinkedIndex];
-			if (LinkedItem && LinkedItem->bUseCustomTimeRange == false)
+			// A supplied anim sequence always goes through the link step below, which links it without baking.
+			if (LinkedItem && LinkedItem->bUseCustomTimeRange == false && !InExistingAnimSequence)
 			{
 				bNeedToCreateLinkedAnim = false;
 				LinkedItemNum = LinkedIndex;
@@ -160,9 +171,20 @@ UMovieSceneTrack* FDefaultLinkedAnimTrackProvider::GetOrCreateLinkedAnimTrack(
 	}
 	if (bNeedToCreateLinkedAnim)
 	{
-		TrackEditor.CreateLinkedAnimationSequence(SkelMeshComp, Skeleton, BindingID, bNeedToCreateLinkedAnim);
+		if (!TrackEditor.CreateLinkedAnimationSequence(SkelMeshComp, Skeleton, BindingID, bNeedToCreateLinkedAnim, InExistingAnimSequence))
+		{
+			return nullptr;
+		}
 		LinkedItems = FCommonAnimationTrackEditor::GetLinkedAnimSequences(SequencerPtr, BindingID);
 		LinkedItemNum = LinkedItems.Num() - 1;
+		if (InExistingAnimSequence)
+		{
+			// Linking can update an existing item for the binding rather than append, so find ours. INDEX_NONE if linking failed.
+			LinkedItemNum = LinkedItems.IndexOfByPredicate([InExistingAnimSequence](FLevelSequenceAnimSequenceLinkItem* Item)
+			{
+				return Item && Item->ResolveAnimSequence() == InExistingAnimSequence;
+			});
+		}
 	}
 	if (LinkedItems.Num() > 0 && LinkedItemNum != INDEX_NONE)
 	{

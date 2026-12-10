@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Containers/Ticker.h"
 #include "Misc/AutomationTest.h"
@@ -24,7 +25,7 @@ bool FAutoRTFMTickerTest::RunTest(const FString & Parameters)
 
 	// A ticker delegate that appends the delta-time to CallbackEvents.
 	std::vector<float> CallbackEvents;
-	auto Delegate = [&](float DeltaTime)
+	auto Delegate = [&] AUTORTFM_ENABLE (float DeltaTime)
 	{ 
 		AutoRTFM::Open([&]{ CallbackEvents.push_back(DeltaTime); });
 		return /* reschedule? */ false;

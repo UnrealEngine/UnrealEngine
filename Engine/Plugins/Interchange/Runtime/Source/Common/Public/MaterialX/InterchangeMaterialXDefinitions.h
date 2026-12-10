@@ -1,4 +1,5 @@
-// Copyright Epic Games, Inc. All Rights Reserved. 
+// Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 #pragma once
 
 #include "Math/Color.h"
@@ -717,7 +718,10 @@ MATERIALX_NAMESPACE_BEGIN
 		inline constexpr const char* ParentName = "UE:ParentName";
 		inline constexpr const char* UniqueName = "UE:UniqueName";
 		inline constexpr const char* GeomPropImage = "UE:GeomPropImage";
-		inline constexpr const char* GeomPropSparseVolume = "UE:GeomPropSparseVolume";
+		inline constexpr const char* GeomPropName = "UE:GeomPropName";
+
+		UE_DEPRECATED(5.8, "Unified with GeomPropName; use that instead.")
+		inline constexpr const char* GeomPropSparseVolume = "UE:GeomPropName";
 	}
 
 	namespace Category

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Passes/CompositePassTranslucency.h"
 
@@ -19,6 +20,7 @@ class FCompositePassTranslucencyShader : public FGlobalShader
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER_STRUCT(FScreenPassTextureInput, Input)
 		SHADER_PARAMETER(FScreenTransform, SvPositionToInputTextureUV)
+		SHADER_PARAMETER(uint32, bInvertAlpha)
 		SHADER_PARAMETER(uint32, PremultOp)
 		SHADER_PARAMETER(float, Fade)
 		SHADER_PARAMETER(uint32, OverrideOutputAlpha)
@@ -51,12 +53,13 @@ namespace UE
 				}
 
 				FRHISamplerState* InputSampler = Metadata.GetSamplerState();
-				FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(InView.GetFeatureLevel());
+				FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(InView.GetShaderPlatform());
 				FCompositePassTranslucencyShader::FParameters* Parameters = GraphBuilder.AllocParameters<FCompositePassTranslucencyShader::FParameters>();
 				Parameters->Input = GetScreenPassTextureInput(InputTexture, InputSampler);
 				Parameters->SvPositionToInputTextureUV = (
 					FScreenTransform::ChangeTextureBasisFromTo(FScreenPassTextureViewport(Output), FScreenTransform::ETextureBasis::TexelPosition, FScreenTransform::ETextureBasis::ViewportUV) *
 					FScreenTransform::ChangeTextureBasisFromTo(FScreenPassTextureViewport(InputTexture), FScreenTransform::ETextureBasis::ViewportUV, FScreenTransform::ETextureBasis::TextureUV));
+				Parameters->bInvertAlpha = static_cast<uint32>(bInvertAlpha);
 				Parameters->PremultOp = static_cast<uint32>(PremultOp);
 				Parameters->Fade = Fade;
 				Parameters->OverrideOutputAlpha = static_cast<uint32>(OverrideOutputAlpha);
@@ -94,6 +97,7 @@ FCompositeCorePassProxy* UCompositePassTranslucency::GetProxy(const UE::Composit
 	using namespace UE::Composite::Private;
 
 	FTranslucencyPassProxy* Proxy = InFrameAllocator.Create<FTranslucencyPassProxy>(FPassInputDeclArray{ InputDecl });
+	Proxy->bInvertAlpha = bInvertAlpha;
 	Proxy->PremultOp = PremultOp;
 	Proxy->Fade = Fade;
 	Proxy->OverrideOutputAlpha = OverrideOutputAlpha;

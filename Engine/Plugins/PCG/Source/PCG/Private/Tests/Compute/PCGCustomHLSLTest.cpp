@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #if WITH_EDITOR
 
@@ -6,6 +7,7 @@
 
 #include "PCGCommon.h"
 #include "PCGGraph.h"
+#include "PCGNode.h"
 #include "Compute/Elements/PCGCustomHLSL.h"
 #include "Compute/PCGComputeCommon.h"
 #include "Compute/PCGPinPropertiesGPU.h"
@@ -710,9 +712,10 @@ bool FPCGCustomHLSLNestedAttributeArgTest::RunTest(const FString& Parameters)
     UPCGCustomHLSLSettings* ASPSettings = nullptr;
     UPCGNode* ASPNode = Runner.Graph->AddNodeOfType<UPCGCustomHLSLSettings>(ASPSettings);
     ASPSettings->SetKernelType(EPCGKernelType::AttributeSetProcessor);
+    ASPNode->UpdateAfterSettingsChangeDuringCreation();
     // Empty body - just forces the attribute set onto the GPU.
 
-    Runner.Graph->AddEdge(CreateAttrNode, PCGPinConstants::DefaultOutputLabel, ASPNode, PCGPinConstants::DefaultInputLabel);
+    UTEST_TRUE_EXPR(Runner.Graph->AddEdge(CreateAttrNode, PCGPinConstants::DefaultOutputLabel, ASPNode, PCGPinConstants::DefaultInputLabel) != nullptr);
 
     // PointGenerator with an extra LayerData attribute set input pin.
     UPCGCustomHLSLSettings* HLSLSettings = nullptr;
@@ -734,8 +737,8 @@ bool FPCGCustomHLSLNestedAttributeArgTest::RunTest(const FString& Parameters)
     UPCGGatherSettings* GatherSettings = nullptr;
     UPCGNode* GatherNode = Runner.Graph->AddNodeOfType<UPCGGatherSettings>(GatherSettings);
 
-    Runner.Graph->AddEdge(ASPNode,   PCGPinConstants::DefaultOutputLabel, HLSLNode,  LayerDataPinLabel);
-    Runner.Graph->AddEdge(HLSLNode,  PCGPinConstants::DefaultOutputLabel, GatherNode, PCGPinConstants::DefaultInputLabel);
+    UTEST_TRUE_EXPR(Runner.Graph->AddEdge(ASPNode, PCGPinConstants::DefaultOutputLabel, HLSLNode, LayerDataPinLabel) != nullptr);
+    UTEST_TRUE_EXPR(Runner.Graph->AddEdge(HLSLNode, PCGPinConstants::DefaultOutputLabel, GatherNode, PCGPinConstants::DefaultInputLabel) != nullptr);
 
     TArray<FPCGDataCollection> OutNodeData;
     if (!Runner.Execute({ .Test = this, .CollectOutputDataForNodes = { GatherNode } }, /*OutNodeData=*/OutNodeData))
@@ -812,14 +815,15 @@ bool FPCGCustomHLSLAttributeSetProcessorEmptyOutputTest::RunTest(const FString& 
     UPCGCustomHLSLSettings* ASPSettings = nullptr;
     UPCGNode* ASPNode = Runner.Graph->AddNodeOfType<UPCGCustomHLSLSettings>(ASPSettings);
     ASPSettings->SetKernelType(EPCGKernelType::AttributeSetProcessor);
+    ASPNode->UpdateAfterSettingsChangeDuringCreation();
 
     // Gather output collected by the test runner - readback should yield no tagged data items.
     UPCGGatherSettings* GatherSettings = nullptr;
     UPCGNode* GatherNode = Runner.Graph->AddNodeOfType<UPCGGatherSettings>(GatherSettings);
 
-    Runner.Graph->AddEdge(CreateAttrNode, PCGPinConstants::DefaultOutputLabel,    FilterNode, PCGPinConstants::DefaultInputLabel);
-    Runner.Graph->AddEdge(FilterNode,     PCGPinConstants::DefaultOutFilterLabel, ASPNode,    PCGPinConstants::DefaultInputLabel);
-    Runner.Graph->AddEdge(ASPNode,        PCGPinConstants::DefaultOutputLabel,    GatherNode, PCGPinConstants::DefaultInputLabel);
+    UTEST_TRUE_EXPR(Runner.Graph->AddEdge(CreateAttrNode, PCGPinConstants::DefaultOutputLabel, FilterNode, PCGPinConstants::DefaultInputLabel) != nullptr);
+    UTEST_TRUE_EXPR(Runner.Graph->AddEdge(FilterNode, PCGPinConstants::DefaultOutFilterLabel, ASPNode, PCGPinConstants::DefaultInputLabel) != nullptr);
+    UTEST_TRUE_EXPR(Runner.Graph->AddEdge(ASPNode, PCGPinConstants::DefaultOutputLabel, GatherNode, PCGPinConstants::DefaultInputLabel) != nullptr);
 
     TArray<FPCGDataCollection> OutNodeData;
     if (!Runner.Execute({ .Test = this, .CollectOutputDataForNodes = { GatherNode } }, /*OutNodeData=*/OutNodeData))
@@ -981,6 +985,92 @@ bool FPCGCustomHLSLLegacyDataCollectionAlwaysReadWriteTest::RunTest(const FStrin
         return TestNotNull(TEXT("Readback data is point data"), OutPoints)
             && TestEqual(TEXT("Legacy kernel produced one output point"), OutPoints->GetNumPoints(), 1);
     });
+}
+
+/**
+ * GPU test: CustomHLSL source containing non-ASCII whitespace compiles and runs correctly.
+ *
+ *   CustomHLSL PointGenerator (4 points; Functions + Source bodies indented with U+00A0 no-break
+ *   spaces, a leading U+FEFF BOM, and a trailing U+200B zero-width space) -> Gather
+ */
+IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(
+	FPCGCustomHLSLNonASCIIWhitespaceTest,
+	FPCGTestBaseClass,
+	"Plugins.PCG.Compute.CustomHLSL.NonASCIIWhitespace",
+	PCGTestsCommon::TestFlags | EAutomationTestFlags::NonNullRHI)
+
+bool FPCGCustomHLSLNonASCIIWhitespaceTest::RunTest(const FString& Parameters)
+{
+	const FString NoBreakSpace = FString::Chr(TCHAR(0x00A0)); // Unicode space separator; narrows to '?'.
+	const FString ZeroWidthSpace = FString::Chr(TCHAR(0x200B)); // Zero-width format char; should be dropped.
+	const FString ByteOrderMark = FString::Chr(TCHAR(0xFEFF)); // BOM; common when pasting, should be dropped.
+	const FString Indent = NoBreakSpace + NoBreakSpace; // Two no-break spaces masquerading as indentation.
+	
+	// Function body indented with no-break spaces.
+	FString Functions;
+	Functions += TEXT("float OffsetForIndex(uint Index)\n");
+	Functions += TEXT("{\n");
+	Functions += Indent + TEXT("return (float)Index * 10.0f;\n");
+	Functions += TEXT("}\n");
+	
+	// Multi-line float3() whose argument lines are indented with no-break spaces.
+	// Also leads with a BOM and ends a line with a zero-width space to cover the dropped-char path.
+	FString Source;
+	Source += ByteOrderMark;
+	Source += TEXT("const float Offset = OffsetForIndex(ElementIndex);\n");
+	Source += TEXT("const float3 Position = float3(\n");
+	Source += Indent + TEXT("Offset,\n");
+	Source += Indent + TEXT("Offset + 1.0f,\n");
+	Source += Indent + TEXT("Offset + 2.0f);\n");
+	Source += TEXT("Out_SetPosition(Out_DataIndex, ElementIndex, Position);") + ZeroWidthSpace + TEXT("\n");
+	
+	FPCGGPUGraphTestRunner Runner;
+	
+	UPCGCustomHLSLSettings* HLSLSettings = nullptr;
+	UPCGNode* HLSLNode = Runner.Graph->AddNodeOfType<UPCGCustomHLSLSettings>(HLSLSettings);
+	HLSLSettings->SetKernelType(EPCGKernelType::PointGenerator);
+	HLSLSettings->NumElements = 4;
+	HLSLSettings->SetFunctionsText(Functions);
+	HLSLSettings->SetSourceText(Source);
+	
+	UPCGGatherSettings* GatherSettings = nullptr;
+	UPCGNode* GatherNode = Runner.Graph->AddNodeOfType<UPCGGatherSettings>(GatherSettings);
+	Runner.Graph->AddEdge(HLSLNode, PCGPinConstants::DefaultOutputLabel, GatherNode, PCGPinConstants::DefaultInputLabel);
+	
+	TArray<FPCGDataCollection> OutNodeData;
+	if (!Runner.Execute({ .Test = this, .CollectOutputDataForNodes = { GatherNode } }, /*OutNodeData=*/OutNodeData))
+	{
+		return false;
+	}
+	
+	return PCGTestsCommon::ValidateSingleTaggedData(this, OutNodeData[0], [&](const FPCGTaggedData& TaggedData)
+	{
+		const UPCGBasePointData* OutPoints = Cast<UPCGBasePointData>(TaggedData.Data);
+		if (!TestNotNull(TEXT("Readback data is point data"), OutPoints))
+		{
+			return false;
+		}
+		
+		constexpr int32 ExpectedPointCount = 4;
+		if (!TestEqual(TEXT("Output point count"), OutPoints->GetNumPoints(), ExpectedPointCount))
+		{
+			return false;
+		}
+		
+		bool bTestPassed = true;
+		const FConstPCGPointValueRanges Ranges(OutPoints);
+		for (int32 i = 0; i < ExpectedPointCount; ++i)
+		{
+			// OffsetForIndex(i) == i * 10; Position == (Offset, Offset + 1, Offset + 2).
+			const FVector ExpectedPos(i * 10.0, i * 10.0 + 1.0, i * 10.0 + 2.0);
+			const FVector ActualPos = Ranges.GetPoint(i).Transform.GetLocation();
+			const FString P = FString::Printf(TEXT("Point[%d]"), i);
+			bTestPassed &= TestNearlyEqual(P + TEXT(" position X"), ActualPos.X, ExpectedPos.X, 0.1);
+			bTestPassed &= TestNearlyEqual(P + TEXT(" position Y"), ActualPos.Y, ExpectedPos.Y, 0.1);
+			bTestPassed &= TestNearlyEqual(P + TEXT(" position Z"), ActualPos.Z, ExpectedPos.Z, 0.1);
+		}
+		return bTestPassed;
+	});
 }
 
 #endif // WITH_EDITOR

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -188,9 +189,12 @@ private:
 	void CollectAllActions(FGraphActionListBuilderBase& OutAllActions);
 	TSharedRef<SWidget> OnCreateWidgetForAction(struct FCreateWidgetForActionData* const InCreateData);
 	void OnActionSelected(const TArray< TSharedPtr<FEdGraphSchemaAction> >& SelectedActions, ESelectInfo::Type InSelectionType);
+	void OnBindingValueChanged();
 
 	TSharedPtr<IPropertyHandle>					PropertyHandle;
 	TSharedPtr<SComboButton>					ComboButton;
+
+	bool										bIsRevertingIncompatibleBinding = false;
 
 	FVersionedNiagaraEmitterBaseWeakPtr			WeakVersionedEmitter;
 	FGuid										EmitterHandleGuid;		/** The emitter handle guid this binding is used in. Used to gather available parameters for the system & this emitter (not all emitters) */

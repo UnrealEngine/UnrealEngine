@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -28,7 +29,7 @@ struct VNameValueMap
 		return NameAndValues->Num() / 2;
 	}
 
-	void Reset(FAllocationContext Context)
+	AUTORTFM_DISABLE void Reset(FAllocationContext Context)
 	{
 		NameAndValues->Reset(Context);
 	}
@@ -52,13 +53,13 @@ struct VNameValueMap
 		return GetValue(Index).StaticCast<CellType>();
 	}
 
-	void AddValue(FAllocationContext Context, VUniqueString& Name, VValue Value)
+	AUTORTFM_DISABLE void AddValue(FAllocationContext Context, VUniqueString& Name, VValue Value)
 	{
 		NameAndValues->AddValue(Context, VValue(Name));
 		NameAndValues->AddValue(Context, Value);
 	}
 
-	TOptional<VValue> RemoveValue(FAccessContext Context, FUtf8StringView Name)
+	AUTORTFM_DISABLE TOptional<VValue> RemoveValue(FAccessContext Context, FUtf8StringView Name)
 	{
 		uint32 Index = IndexOf(Name);
 		if (Index == INDEX_NONE)

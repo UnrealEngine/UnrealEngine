@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -9,6 +10,27 @@
 #include "CommonUIEditorSettings.generated.h"
 
 #define UE_API COMMONUI_API
+
+/**
+ * Identifies an editor FUICommandInfo by its binding context and command name. Used by
+ * UCommonUIActionRouterBase in PIE to decide which editor shortcuts should pass through to
+ * the editor when a CommonUI menu would otherwise consume the input.
+ */
+#if WITH_EDITORONLY_DATA 
+USTRUCT()
+struct FCommonUIEditorPassthroughCommand
+{
+	GENERATED_BODY()
+
+	/** Binding context the command lives in (e.g. "PlayWorld", "MainFrame"). */
+	UPROPERTY(EditAnywhere, Category = "Editor Input")
+	FName BindingContext;
+
+	/** Command name within the binding context (e.g. "StopPlaySession", "ToggleFullscreen"). */
+	UPROPERTY(EditAnywhere, Category = "Editor Input")
+	FName CommandName;
+};
+#endif
 
 UCLASS(MinimalAPI, config = Editor, defaultconfig)
 class UCommonUIEditorSettings : public UObject
@@ -30,6 +52,10 @@ public:
 
 	UE_API const TSubclassOf<UCommonBorderStyle>& GetTemplateBorderStyle() const;
 
+	UE_API bool GetPassthroughStopPlaySession() const;
+
+	UE_API const TArray<FCommonUIEditorPassthroughCommand>& GetEditorPassthroughCommands() const;
+
 private:
 	void LoadEditorData();
 #endif
@@ -48,6 +74,15 @@ private:
 	TSoftClassPtr<UCommonBorderStyle> TemplateBorderStyle;
 
 #if WITH_EDITORONLY_DATA
+
+	/** If true, the StopPlaySession editor command will always pass through to the editor in PIE. */
+	UPROPERTY(config, EditAnywhere, Category = "Editor Input")
+	bool bPassthroughStopPlaySession = true;
+
+	/** Additional editor commands that the CommonUI action router should pass through to the editor in PIE rather than consuming. */
+	UPROPERTY(config, EditAnywhere, Category = "Editor Input")
+	TArray<FCommonUIEditorPassthroughCommand> EditorPassthroughCommands;
+
 	UPROPERTY(Transient)
 	TSubclassOf<UCommonTextStyle> TemplateTextStyleClass;
 

@@ -1,6 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "ViewModels/Stack/NiagaraStackEntry.h"
+
+#include "NiagaraTrace.h"
+#include "ProfilingDebugging/CpuProfilerTrace.h"
 
 #include "NiagaraEditorUtilities.h"
 #include "NiagaraEmitter.h"
@@ -34,6 +38,23 @@ const FName UNiagaraStackEntry::FExecutionSubcategoryNames::SimulationStage = TE
 const FName UNiagaraStackEntry::FExecutionSubcategoryNames::Render = TEXT("Render");
 
 #define LOCTEXT_NAMESPACE "UNiagaraStackEntry"
+
+#if CPUPROFILERTRACE_ENABLED
+UE_TRACE_EVENT_BEGIN(Cpu, NiagaraStackEntry_Initialize, NoSync)
+	UE_TRACE_EVENT_FIELD(UE::Trace::WideString, Class)
+	UE_TRACE_EVENT_FIELD(UE::Trace::WideString, EditorDataKey)
+UE_TRACE_EVENT_END()
+
+UE_TRACE_EVENT_BEGIN(Cpu, NiagaraStackEntry_RefreshChildren, NoSync)
+	UE_TRACE_EVENT_FIELD(UE::Trace::WideString, EditorDataKey)
+	UE_TRACE_EVENT_FIELD(int32, ChildCount)
+UE_TRACE_EVENT_END()
+
+UE_TRACE_EVENT_BEGIN(Cpu, NiagaraStackEntry_Finalize, NoSync)
+	UE_TRACE_EVENT_FIELD(UE::Trace::WideString, EditorDataKey)
+	UE_TRACE_EVENT_FIELD(int32, ChildCount)
+UE_TRACE_EVENT_END()
+#endif
 
 namespace
 {
@@ -207,6 +228,12 @@ UNiagaraStackEntry::UNiagaraStackEntry()
 
 void UNiagaraStackEntry::Initialize(FRequiredEntryData InRequiredEntryData, FString InStackEditorDataKey)
 {
+#if CPUPROFILERTRACE_ENABLED
+	UE_TRACE_LOG_SCOPED_T(Cpu, NiagaraStackEntry_Initialize, CpuChannel | NiagaraChannel)
+		<< NiagaraStackEntry_Initialize.Class(*GetClass()->GetName())
+		<< NiagaraStackEntry_Initialize.EditorDataKey(*InStackEditorDataKey);
+#endif
+
 	checkf(bIsFinalized == false, TEXT("Can not initialize an entry after it has been finalized."));
 	SystemViewModel = InRequiredEntryData.SystemViewModel;
 	EmitterViewModel = InRequiredEntryData.EmitterViewModel;
@@ -218,6 +245,12 @@ void UNiagaraStackEntry::Initialize(FRequiredEntryData InRequiredEntryData, FStr
 
 void UNiagaraStackEntry::Finalize()
 {
+#if CPUPROFILERTRACE_ENABLED
+	UE_TRACE_LOG_SCOPED_T(Cpu, NiagaraStackEntry_Finalize, CpuChannel | NiagaraChannel)
+		<< NiagaraStackEntry_Finalize.EditorDataKey(*StackEditorDataKey)
+		<< NiagaraStackEntry_Finalize.ChildCount(Children.Num());
+#endif
+
 	if (ensureMsgf(IsFinalized() == false, TEXT("Can not finalize a stack entry more than once.")) == false)
 	{
 		return;
@@ -765,11 +798,19 @@ void UNiagaraStackEntry::ChildStructureChangedInternal()
 
 void UNiagaraStackEntry::FinalizeInternal()
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(UNiagaraStackEntry::FinalizeInternal, NiagaraChannel);
+
 	bIsFinalized = true;
 }
 
 void UNiagaraStackEntry::RefreshChildren()
 {
+#if CPUPROFILERTRACE_ENABLED
+	UE_TRACE_LOG_SCOPED_T(Cpu, NiagaraStackEntry_RefreshChildren, CpuChannel | NiagaraChannel)
+		<< NiagaraStackEntry_RefreshChildren.EditorDataKey(*StackEditorDataKey)
+		<< NiagaraStackEntry_RefreshChildren.ChildCount(Children.Num());
+#endif
+
 	checkf(bIsFinalized == false, TEXT("Can not refresh children on an entry after it has been finalized."));
 	//-TODO:Stateless: Do we need stateless support here?
 	//checkf(SystemViewModel.IsValid(), TEXT("Base stack entry not initialized."));
@@ -922,6 +963,8 @@ void UNiagaraStackEntry::RefreshChildren()
 
 void UNiagaraStackEntry::RefreshFilteredChildren()
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(UNiagaraStackEntry::RefreshFilteredChildren, NiagaraChannel);
+
 	InvalidateFilteredChildren();
 	for (UNiagaraStackEntry* Child : Children)
 	{
@@ -935,6 +978,8 @@ void UNiagaraStackEntry::RefreshFilteredChildren()
 
 void UNiagaraStackEntry::RefreshStackErrorChildren()
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(UNiagaraStackEntry::RefreshStackErrorChildren, NiagaraChannel);
+
 	// keep the error entries that are already built
 	TArray<UNiagaraStackErrorItem*> NewErrorChildren;
 	for (int i = 0; i < StackIssues.Num(); i++)
@@ -1079,6 +1124,8 @@ void UNiagaraStackEntry::InvalidateCollectedUsage()
 
 void UNiagaraStackEntry::BeginDestroy()
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(UNiagaraStackEntry::BeginDestroy, NiagaraChannel);
+
 	ensureMsgf(HasAnyFlags(RF_ClassDefaultObject) || bIsFinalized, TEXT("Stack entry being destroyed but it was not finalized."));
 	Super::BeginDestroy();
 }
@@ -1385,6 +1432,8 @@ bool UNiagaraStackEntry::ExistsInParentEmitterSummary() const
 
 void UNiagaraStackSpacer::Initialize(FRequiredEntryData InRequiredEntryData, float InSpacerHeight, TAttribute<bool> InShouldShowInStack, FString InOwningStackItemEditorDataKey)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(UNiagaraStackSpacer::Initialize, NiagaraChannel);
+
 	Super::Initialize(InRequiredEntryData, InOwningStackItemEditorDataKey + TEXT("Spacer"));
 	SpacerHeight = InSpacerHeight;
 	ShouldShowInStack = InShouldShowInStack;

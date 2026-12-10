@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -260,6 +261,11 @@ public:
 	 * @return base directory
 	 */
 	static CORE_API FString ProjectDir();
+
+	/**
+	 * Called by FGenericPlatformMisc::ProjectDir() when it changes, so any caches can be updated
+	 */
+	static CORE_API void OnProjectDirChanged(const FString& NewProjectDir);
 
 	/**
 	* Returns the root directory for user-specific game files.
@@ -540,6 +546,13 @@ public:
 
 	// Returns the leaf in the path
 	static CORE_API FString GetPathLeaf(FString&& InPath);
+
+	// Returns the first InclusiveComponentCount components of InPath, e.g.
+	// GetPathPrefix("/foo/bar/baz.ini", 2) == "/foo/bar". Both '/' and '\' are
+	// treated as separators. Path normalization is not performed, so '..' and
+	// duplicate slashes are not collapsed--if that matters for your input, call
+	// FPaths::NormalizeFilename and FPaths::CollapseRelativeDirectories first.
+	static CORE_API FString GetPathPrefix(const FString& InPath, int32 InclusiveComponentCount);
 
 	/** Changes the extension of the given filename (does nothing if the file has no extension) */
 	static CORE_API FString ChangeExtension(const FString& InPath, const FString& InNewExtension);

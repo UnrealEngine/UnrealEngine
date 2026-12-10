@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "GeometryMaskPostProcess_Blur.h"
 
@@ -198,7 +199,7 @@ void FGeometryMaskPostProcess_Blur::Execute_RenderThread(FRHICommandListImmediat
 		FRDGTextureRef OutputTexture = GraphBuilder.CreateTexture(OutputTextureDesc, TEXT("GeometryMaskBlur.OutputTexture"));
 		FRDGTextureUAVRef OutputTexture_UAV = GraphBuilder.CreateUAV(FRDGTextureUAVDesc(OutputTexture));
 
-		TShaderMapRef<FGeometryMaskBlurCS> ComputeShader(GetGlobalShaderMap(GMaxRHIFeatureLevel));
+		TShaderMapRef<FGeometryMaskBlurCS> ComputeShader(GetGlobalShaderMap(GMaxRHIShaderPlatform));
 		const FIntVector NumGroups = FComputeShaderUtils::GetGroupCount(InputSize.Size(), FIntPoint(8, 8));
 
 		// Horizontal Blur

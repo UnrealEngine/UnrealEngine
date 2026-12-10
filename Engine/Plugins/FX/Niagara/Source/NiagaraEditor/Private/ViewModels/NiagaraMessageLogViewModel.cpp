@@ -1,6 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "NiagaraMessageLogViewModel.h"
+
+#include "NiagaraTrace.h"
+#include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "MessageLogModule.h"
 #include "Modules/ModuleManager.h"
 #include "NiagaraMessages.h"
@@ -9,6 +13,8 @@
 FNiagaraMessageLogViewModel::FNiagaraMessageLogViewModel(const FName& InMessageLogName, const FGuid& InMessageLogGuidKey, TSharedPtr<class SWidget>& OutMessageLogWidget)
 	: MessageLogGuidKey(InMessageLogGuidKey)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(FNiagaraMessageLogViewModel::FNiagaraMessageLogViewModel, NiagaraChannel);
+
 	FNiagaraMessageManager* MessageManager = FNiagaraMessageManager::Get();
 	TArray<FName> MessageTopicsToSubscribe;
 	MessageTopicsToSubscribe.Add(FNiagaraMessageTopics::CompilerTopicName);
@@ -48,6 +54,8 @@ FNiagaraMessageLogViewModel::FNiagaraMessageLogViewModel(const FName& InMessageL
 
 FNiagaraMessageLogViewModel::~FNiagaraMessageLogViewModel()
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(FNiagaraMessageLogViewModel::~FNiagaraMessageLogViewModel, NiagaraChannel);
+
 	FNiagaraMessageManager* MessageManager = FNiagaraMessageManager::Get();
 	MessageManager->Unsubscribe(FText::FromString("MessageLogViewModel"), MessageLogGuidKey, MessageManagerRegistrationKey);
 	MessageManager->ClearAssetMessages(MessageLogGuidKey);
@@ -55,6 +63,8 @@ FNiagaraMessageLogViewModel::~FNiagaraMessageLogViewModel()
 
 void FNiagaraMessageLogViewModel::RefreshMessageLog(const TArray<TSharedRef<const INiagaraMessage>>& InNewMessages)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(FNiagaraMessageLogViewModel::RefreshMessageLog, NiagaraChannel);
+
 	MessageLogListing->ClearMessages();
 	TArray<TSharedRef<FTokenizedMessage>> NewTokenizedMessages;
 	for (const TSharedRef<const INiagaraMessage>& NewMessage : InNewMessages)

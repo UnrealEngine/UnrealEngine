@@ -1,9 +1,11 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #if WITH_LOW_LEVEL_TESTS
 
 #include "Containers/StaticArray.h"
 #include "Containers/UnrealString.h"
+#include "Containers/Utf8String.h"
 #include "Delegates/IntegerSequence.h"
 #include "Logging/StructuredLogFormat.h"
 #include "Misc/StringBuilder.h"
@@ -135,20 +137,20 @@ public:
 
 TEST_CASE_NAMED(FStructuredLogBenchmark_FormatName, "Core::Logging::StructuredLog::Benchmark::FormatName", "[Core][!benchmark]")
 {
-	TArray<FString> TemplateStrings;
+	TArray<FUtf8String> TemplateStrings;
 	for (int32 Variant=0; Variant < NumTemplateTypes; ++Variant)
 	{
-		TStringBuilder<1024> Template;
-		Template << TEXTVIEW("Structured log test: ");
+		TUtf8StringBuilder<1024> Template;
+		Template << UTF8TEXTVIEW("Structured log test: ");
 		for (int32 ParamIndex=0; ParamIndex <= Variant; ++ParamIndex)
 		{
-			Template << TEXTVIEW("{Param") << ParamIndex << TEXTVIEW("} ");
+			Template << UTF8TEXTVIEW("{Param") << ParamIndex << UTF8TEXTVIEW("} ");
 		}
 		TemplateStrings.Emplace(Template.ToString());
 	}
 	TArray<UE::FUniqueLogTemplate> Templates;
 	Templates.Reserve(NumTemplateTypes);
-	for (int32 i=0; i < NumTemplateTypes; ++i)			
+	for (int32 i=0; i < NumTemplateTypes; ++i)
 	{
 		Templates.Emplace(*TemplateStrings[i]);
 	}
@@ -184,27 +186,27 @@ TEST_CASE_NAMED(FStructuredLogBenchmark_FormatName, "Core::Logging::StructuredLo
 
 TEST_CASE_NAMED(FStructuredLogBenchmark_FormatPath, "Core::Logging::StructuredLog::Benchmark::FormatPath", "[Core][!benchmark]")
 {
-	TArray<FString> TemplateStrings;
-	for (int32 Variant=0; Variant < NumTemplateTypes; ++Variant)			
+	TArray<FUtf8String> TemplateStrings;
+	for (int32 Variant=0; Variant < NumTemplateTypes; ++Variant)
 	{
-		TStringBuilder<1024> Template;
-		Template << TEXTVIEW("Structured log test: ");
+		TUtf8StringBuilder<1024> Template;
+		Template << UTF8TEXTVIEW("Structured log test: ");
 		// For variant n, add n fields
 		// Each field is nested n levels under an object called Root, e.g. Root/Param0, Root/Param1/Param0
 		for (int32 j=0; j < Variant; ++j)
 		{
-			Template << TEXTVIEW("{Root"); 
+			Template << UTF8TEXTVIEW("{Root");
 			for (int32 k=j; k >= 0; --k)
 			{
-				Template << TEXTVIEW("/Param") << k;
+				Template << UTF8TEXTVIEW("/Param") << k;
 			}
-			Template << TEXTVIEW("} ");
+			Template << UTF8TEXTVIEW("} ");
 		}
 		TemplateStrings.Emplace(Template.ToString());
 	}
 	TArray<UE::FUniqueLogTemplate> Templates;
 	Templates.Reserve(NumTemplateTypes);
-	for (int32 i=0; i < NumTemplateTypes; ++i)			
+	for (int32 i=0; i < NumTemplateTypes; ++i)
 	{
 		Templates.Emplace(*TemplateStrings[i], UE::FLogTemplateOptions{ .bAllowSubObjectReferences = true });
 	}
@@ -246,28 +248,28 @@ TEST_CASE_NAMED(FStructuredLogBenchmark_FormatPath, "Core::Logging::StructuredLo
 
 TEST_CASE_NAMED(FStructuredLogBenchmark_FormatPath, "Core::Logging::StructuredLog::Benchmark::FormatPathArrayIndex", "[Core][!benchmark]")
 {
-	TArray<FString> TemplateStrings;
-	for (int32 i=0; i < NumTemplateTypes; ++i)			
+	TArray<FUtf8String> TemplateStrings;
+	for (int32 i=0; i < NumTemplateTypes; ++i)
 	{
 		int32 Variant = i % NumTemplateTypes;
-		TStringBuilder<1024> Template;
-		Template << TEXTVIEW("Structured log test: ");
+		TUtf8StringBuilder<1024> Template;
+		Template << UTF8TEXTVIEW("Structured log test: ");
 		// For variant n, add n fields
 		// Each field is nested n levels under an object called Root and terminates with an array index n, e.g. Root/Param0[0], Root/Param1/Param0[1]
 		for (int32 j=0; j < Variant; ++j)
 		{
-			Template << TEXTVIEW("{Root"); 
+			Template << UTF8TEXTVIEW("{Root");
 			for (int32 k=j; k >= 0; --k)
 			{
-				Template << TEXTVIEW("/Param") << k;
+				Template << UTF8TEXTVIEW("/Param") << k;
 			}
-			Template << TEXTVIEW("[") << j << TEXTVIEW("]} ");
+			Template << UTF8TEXTVIEW("[") << j << UTF8TEXTVIEW("]} ");
 		}
 		TemplateStrings.Emplace(Template.ToString());
 	}
 	TArray<UE::FUniqueLogTemplate> Templates;
 	Templates.Reserve(NumTemplateTypes);
-	for (int32 i=0; i < NumTemplateTypes; ++i)			
+	for (int32 i=0; i < NumTemplateTypes; ++i)
 	{
 		Templates.Emplace(*TemplateStrings[i], UE::FLogTemplateOptions{ .bAllowSubObjectReferences = true });
 	}

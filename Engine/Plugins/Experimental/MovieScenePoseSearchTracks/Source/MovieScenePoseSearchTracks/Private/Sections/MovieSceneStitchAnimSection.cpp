@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Sections/MovieSceneStitchAnimSection.h"
 #include "Animation/AnimInstance.h"
@@ -6,6 +7,9 @@
 #include "Animation/AnimSequence.h"
 #include "Animation/BuiltInAttributeTypes.h"
 #include "AnimMixerComponentTypes.h"
+#include "AnimMixerDescReconcile.h"
+#include "AnimMixerNodes/MovieSceneSequencerPlayerNode.h"
+#include "AnimMixerOps/MovieSceneAnimMixerRootMotionOps.h"
 #include "Channels/MovieSceneChannelProxy.h"
 #include "EvaluationVM/Tasks/DecompressionTools.h"
 #include "MovieScene.h"
@@ -27,6 +31,9 @@
 #include "VisualLogger/VisualLogger.h"
 #include "PoseHistoryEvaluation.h"
 #include "PoseSearch/AnimNode_PoseSearchHistoryCollector.h"
+#include "UAF/AnimNodeCore/UAFAnimNodeUpdate.h"
+#include "UAFAssetInstance.h"
+#include "Variables/AnimNextVariableReference.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MovieSceneStitchAnimSection)
 
@@ -52,43 +59,14 @@ namespace UE::MovieScene
 	};
 } // namespace UE::MovieScene
 
-void FMovieSceneStitchAnimEvaluationTask::Execute(UE::UAF::FEvaluationVM& VM) const
+// Runs the motion match once and caches the animation it settles on. A section is evaluated many
+// times over, and re-searching each time would let the match drift as the trajectory does.
+void FMovieSceneStitchAnimEvaluationTask::ResolveMatchedAsset(const UE::PoseSearch::IPoseHistory* PoseHistory) const
 {
-	using namespace UE::UAF;
 	using namespace UE::MovieScene;
 	using namespace UE::PoseSearch;
-	using namespace UE::Anim;
-
-	if (VM.GetActiveNamedSet())
-	{
-		// TODO: Implement with new attribute runtime
-		FValueBundleStack Collection(VM.GetActiveNamedSet());
-		Collection.InitWithValueSpace(FValueSpace(EValueSpaceType::Local));
-
-		VM.PushValue(ATTRIBUTE_STACK_NAME, MakeUnique<FValueBundle>(MoveTemp(Collection)));
-		return;
-	}
-
-	const FAnimMixerComponentTypes* AnimMixerComponents = FAnimMixerComponentTypes::Get();
-
-	// We rely on the pose history having been stored first.
-	// TODO: Find a way to initialize a pose history here for the first time and store it in something the task can access (stitch anim system?)
-	// if not already present.
-	const IPoseHistory* PoseHistory = nullptr;
-	if (const TUniquePtr<FPoseHistoryEvaluationHelper>* PoseHistoryEvalHelper = VM.PeekValue<TUniquePtr<FPoseHistoryEvaluationHelper>>(POSEHISTORY_STACK_NAME, 0))
-	{
-		PoseHistory = (*PoseHistoryEvalHelper)->PoseHistoryPtr.Get();
-	}
 
 	const UObject* AnimContext = ContextObject.Get();
-	const UAnimInstance* AnimInstance = Cast<UAnimInstance>(AnimContext);
-	if (PoseHistory == nullptr && AnimInstance != nullptr && !StitchData.OverridePoseHistoryTag.IsNone())
-	{
-		if (const FAnimNode_PoseSearchHistoryCollector_Base* PoseHistoryNode = UPoseSearchLibrary::FindPoseHistoryNode(StitchData.OverridePoseHistoryTag, AnimInstance))
-		{
-			PoseHistory = PoseHistoryNode->GetPoseHistoryPtr();
-		}
-	}
 
 	// If we haven't yet run a search and found an animation, do that
 	if (!MatchedAsset)
@@ -174,25 +152,58 @@ void FMovieSceneStitchAnimEvaluationTask::Execute(UE::UAF::FEvaluationVM& VM) co
 			}
 		}
 	}
+}
 
-	if (!MatchedAsset)
+const UE::PoseSearch::IPoseHistory* FMovieSceneStitchAnimEvaluationTask::FindPoseHistory() const
+{
+	return FindPoseHistory(nullptr);
+}
+
+const UE::PoseSearch::IPoseHistory* FMovieSceneStitchAnimEvaluationTask::FindPoseHistory(
+	FUAFAssetInstance* VariablesOwner) const
+{
+	if (StitchData.OverridePoseHistoryTag.IsNone())
 	{
-		constexpr bool bIsAdditive = false;
-		FKeyframeState ReferenceKeyframe = VM.MakeReferenceKeyframe(bIsAdditive);
-		VM.PushValue(KEYFRAME_STACK_NAME, MakeUnique<FKeyframeState>(MoveTemp(ReferenceKeyframe)));
-		return;
+		return nullptr;
 	}
 
-	FKeyframeState Keyframe = VM.MakeUninitializedKeyframe(false);
-	// TODO: For now assume this asset is a UAnimSequence
+	// A UAF host publishes its pose history into a variable of this name. Built from the name alone
+	// because a section has no asset to resolve it against; the tag becomes a variable reference of
+	// its own once the task path retires.
+	if (VariablesOwner)
+	{
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		const FAnimNextVariableReference PoseHistoryVariable(StitchData.OverridePoseHistoryTag);
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
+		FPoseHistoryReference Reference;
+		if (VariablesOwner->GetVariable(PoseHistoryVariable, Reference) == EPropertyBagResult::Success)
+		{
+			if (const UE::PoseSearch::IPoseHistory* PoseHistory = Reference.PoseHistory.Get())
+			{
+				return PoseHistory;
+			}
+		}
+	}
+
+	// An anim blueprint host tags its collector node with it instead.
+	if (const UAnimInstance* AnimInstance = Cast<UAnimInstance>(ContextObject.Get()))
+	{
+		if (const FAnimNode_PoseSearchHistoryCollector_Base* PoseHistoryNode = UPoseSearchLibrary::FindPoseHistoryNode(StitchData.OverridePoseHistoryTag, AnimInstance))
+		{
+			return PoseHistoryNode->GetPoseHistoryPtr();
+		}
+	}
+
+	return nullptr;
+}
+
+bool FMovieSceneStitchAnimEvaluationTask::ResolveSample(FMovieSceneStitchAnimSample& OutSample) const
+{
 	UAnimSequence* AnimSequence = Cast<UAnimSequence>(MatchedAsset);
 	if (!AnimSequence)
 	{
-		constexpr bool bIsAdditive = false;
-		FKeyframeState ReferenceKeyframe = VM.MakeReferenceKeyframe(bIsAdditive);
-		VM.PushValue(KEYFRAME_STACK_NAME, MakeUnique<FKeyframeState>(MoveTemp(ReferenceKeyframe)));
-		return;
+		return false;
 	}
 
 	// Calculate the root transform by warping linearly the animation root transforms to the target StitchData.TargetTransform (after converting it to the correct animation space in MeshComponent space)
@@ -237,45 +248,11 @@ void FMovieSceneStitchAnimEvaluationTask::Execute(UE::UAF::FEvaluationVM& VM) co
 	// CurrentMeshTransform converted back to world actor space, used only for VLOG debugging below.
 	const FTransform CurrentRootTransform = MeshToActorTransform.GetRelativeTransformReverse(CurrentMeshTransform);
 
-	FDeltaTimeRecord DeltaTime;
-	DeltaTime.Set(PreviousAnimationTime, AnimationTime-PreviousAnimationTime);
-	const FAnimExtractContext ExtractionContext((double)AnimationTime, false, DeltaTime, false);
-	const bool bUseRawData = FDecompressionTools::ShouldUseRawData(AnimSequence, ExtractionContext);
-
-	if (EnumHasAnyFlags(VM.GetFlags(), EEvaluationFlags::Bones))
-	{
-		FDecompressionTools::GetAnimationPose(AnimSequence, ExtractionContext, Keyframe.Pose, bUseRawData);
-
-		// Stash the warped world-space transform on the root bone so the standard
-		// FAnimNextExtractRootMotionTask will lift it onto RootTransformAttribute
-		// (and zero the bone) the same way it does for every other section.
-		const int32 RootIndex = Keyframe.Pose.GetRefPose().GetLODBoneIndexFromSkeletonBoneIndex(0);
-		if (RootIndex != INDEX_NONE)
-		{
-			Keyframe.Pose.LocalTransformsView[RootIndex] = CurrentMeshTransform;
-		}
-	}
-
-	if (EnumHasAnyFlags(VM.GetFlags(), EEvaluationFlags::Curves))
-	{
-		FDecompressionTools::GetAnimationCurves(AnimSequence, ExtractionContext, Keyframe.Curves, bUseRawData);
-	}
-
-	if (EnumHasAnyFlags(VM.GetFlags(), EEvaluationFlags::Attributes))
-	{
-		FDecompressionTools::GetAnimationAttributes(AnimSequence, ExtractionContext, Keyframe.Pose.GetRefPose(), Keyframe.Attributes, bUseRawData);
-	}
-
-	if (EnumHasAnyFlags(VM.GetFlags(), EEvaluationFlags::Attributes | EEvaluationFlags::Trajectory))
-	{
-		if (StitchData.bAuthoritativeRootMotion)
-		{
-			FIntegerAnimationAttribute* RootMotionIsAuthoritativeAttribute = Keyframe.Attributes.FindOrAdd<FIntegerAnimationAttribute>(AnimMixerComponents->RootTransformIsAuthoritativeAttributeId);
-			RootMotionIsAuthoritativeAttribute->Value = 1;
-		}
-	}
-
-	VM.PushValue(KEYFRAME_STACK_NAME, MakeUnique<FKeyframeState>(MoveTemp(Keyframe)));
+	OutSample.Sequence = AnimSequence;
+	OutSample.AnimationTime = AnimationTime;
+	OutSample.PreviousAnimationTime = PreviousAnimationTime;
+	OutSample.RootTransform = CurrentMeshTransform;
+	OutSample.bIsAuthoritativeRootMotion = StitchData.bAuthoritativeRootMotion;
 
 #if ENABLE_VISUAL_LOG
 	if (FVisualLogger::IsRecording())
@@ -287,13 +264,13 @@ void FMovieSceneStitchAnimEvaluationTask::Execute(UE::UAF::FEvaluationVM& VM) co
 		UE_VLOG_CIRCLE(ContextObject.Get(), LogName, Display, CurrentRootTransform.GetLocation(), FVector::UpVector, 10.f, FColorList::Blue, TEXT(""));
 		UE_VLOG_CIRCLE(ContextObject.Get(), LogName, Display, StitchData.TargetTransform.GetLocation(), FVector::UpVector, 10.f, FColorList::Blue, TEXT(""));
 		UE_VLOG_SEGMENT(ContextObject.Get(), LogName, Display, InitialRootTransform.GetLocation(), StitchData.TargetTransform.GetLocation(), FColorList::Blue, TEXT(""));
-		
+
 		// mesh space animation debug lines
 		UE_VLOG_CIRCLE(ContextObject.Get(), LogName, Display, InitialMeshTransform.GetLocation(), FVector::UpVector, 15.f, FColorList::Green, TEXT(""));
 		UE_VLOG_CIRCLE(ContextObject.Get(), LogName, Display, CurrentAnimationTransform.GetLocation(), FVector::UpVector, 15.f, FColorList::Green, TEXT(""));
 		UE_VLOG_CIRCLE(ContextObject.Get(), LogName, Display, FinalAnimationTransform.GetLocation(), FVector::UpVector, 15.f, FColorList::Green, TEXT(""));
 		UE_VLOG_SEGMENT(ContextObject.Get(), LogName, Display, InitialMeshTransform.GetLocation(), FinalAnimationTransform.GetLocation(), FColorList::Green, TEXT(""));
-		
+
 		// mesh space full aligned warped animation debug lines
 		UE_VLOG_CIRCLE(ContextObject.Get(), LogName, Display, InitialMeshTransform.GetLocation(), FVector::UpVector, 18.f, FColorList::Black, TEXT(""));
 		UE_VLOG_CIRCLE(ContextObject.Get(), LogName, Display, CurrentMeshTransform.GetLocation(), FVector::UpVector, 18.f, FColorList::Black, TEXT(""));
@@ -301,6 +278,212 @@ void FMovieSceneStitchAnimEvaluationTask::Execute(UE::UAF::FEvaluationVM& VM) co
 		UE_VLOG_SEGMENT(ContextObject.Get(), LogName, Display, InitialMeshTransform.GetLocation(), FinalMeshTransform.GetLocation(), FColorList::Black, TEXT(""));
 	}
 #endif
+
+	return true;
+}
+
+namespace UE::MovieScene
+{
+
+/**
+ * Runs a stitch's motion match and plays what it settles on.
+ *
+ * The search needs a pose history, which is only reachable from inside a graph update, so it happens
+ * here rather than where the description is built. It runs once: the task caches the animation it
+ * matched and every later update just samples it.
+ */
+struct FMovieSceneStitchAnimNode : public UE::UAF::FUAFModifierAnimNode
+{
+	FMovieSceneStitchAnimNode(
+		UE::UAF::FUAFAnimGraphUpdateContext& Context,
+		const FMovieSceneStitchAnimNodeDesc& InDesc)
+		: UE::UAF::FUAFModifierAnimNode(Context)
+		, Desc(InDesc)
+	{
+		InitializeAs<FMovieSceneStitchAnimNode>(Context);
+		InitializeModifier(Context, InDesc);
+	}
+
+	virtual void PreUpdate(UE::UAF::FUAFAnimGraphUpdateContext& Context) override
+	{
+		UE::UAF::FUAFModifierAnimNode::PreUpdate(Context);
+
+		// A re-imported section arrives with a fresh task whose match has not run, reconciled into the
+		// same description. The child was built for the old task's match, so it goes with the task.
+		if (AnimTask != Desc.AnimTask)
+		{
+			AnimTask = Desc.AnimTask;
+			if (bHasResolvedChild)
+			{
+				SetChild(Context, nullptr);
+				bHasResolvedChild = false;
+			}
+		}
+
+		if (!AnimTask.IsValid())
+		{
+			return;
+		}
+
+		AnimTask->ResolveMatchedAsset(AnimTask->FindPoseHistory(Context.GetVariablesOwner()));
+
+		FMovieSceneStitchAnimSample Sample;
+		if (!AnimTask->ResolveSample(Sample))
+		{
+			// The match has not settled, so the stitch contributes nothing this update.
+			if (bHasResolvedChild)
+			{
+				SetChild(Context, nullptr);
+				bHasResolvedChild = false;
+			}
+			return;
+		}
+
+		// Held on the node so its address is stable: the child reads it every update.
+		FMovieSceneSetRootBoneOpDesc& RootDesc =
+			DescReconcile::GetOrCreateDesc<FMovieSceneSetRootBoneOpDesc>(ResolvedDesc);
+		RootDesc.RootTransform = Sample.RootTransform;
+		RootDesc.bRootMotionIsAuthoritative = Sample.bIsAuthoritativeRootMotion;
+
+		FMovieSceneSequencerPlayerNodeDesc& PlayerDesc =
+			DescReconcile::GetOrCreateDesc<FMovieSceneSequencerPlayerNodeDesc>(RootDesc.Input);
+		PlayerDesc.Sequence = Sample.Sequence;
+		PlayerDesc.CurrentTime = Sample.AnimationTime;
+		PlayerDesc.DeltaTimeRecord.Set(Sample.PreviousAnimationTime, Sample.AnimationTime - Sample.PreviousAnimationTime);
+		PlayerDesc.bIsLooping = false;
+
+		// A stitch has no notifies of its own to fire; the matched animation is chosen by the search
+		// rather than authored against this section.
+		PlayerDesc.bFireNotifies = false;
+
+		if (!bHasResolvedChild)
+		{
+			SetChild(Context, ResolvedDesc.Get<UE::UAF::FUAFAnimNodeDesc>().CreateInstance(Context));
+			bHasResolvedChild = true;
+		}
+	}
+
+#if UAF_TRACE_ENABLED
+	virtual FString GetDebugName() const override { return TEXT("Sequencer Stitch"); }
+	virtual UStruct* GetDebugStruct() const override { return FMovieSceneStitchAnimNodeDesc::StaticStruct(); }
+#endif
+
+private:
+	/** Owned by the tree this node was built in, which outlives the node. Re-read each update. */
+	const FMovieSceneStitchAnimNodeDesc& Desc;
+
+	/** The task the child was built against, so a swapped task is noticed. */
+	TSharedPtr<const FMovieSceneStitchAnimEvaluationTask> AnimTask;
+
+	/** The arrangement the match resolved to, rebuilt in place each update. */
+	TInstancedStruct<UE::UAF::FUAFAnimNodeDesc> ResolvedDesc;
+
+	/** Whether the child beneath was built from ResolvedDesc, as opposed to the modifier's placeholder. */
+	bool bHasResolvedChild = false;
+};
+
+} // namespace UE::MovieScene
+
+UE::UAF::FUAFAnimNodePtr FMovieSceneStitchAnimNodeDesc::CreateInstance(
+	UE::UAF::FUAFAnimGraphUpdateContext& Context) const
+{
+	return UE::UAF::MakeAnimNode<UE::MovieScene::FMovieSceneStitchAnimNode>(Context, *this);
+}
+
+void UE::MovieScene::BuildStitchNodeDesc(
+	const TSharedPtr<FMovieSceneStitchAnimEvaluationTask>& AnimTask,
+	UE::MovieScene::FAnimMixerNodeDescPtr& OutNodeDesc)
+{
+	using namespace UE::MovieScene;
+
+	if (!AnimTask.IsValid())
+	{
+		OutNodeDesc.Reset();
+		return;
+	}
+
+	// Only the task is handed over. Resolving the match needs a pose history, which the node reaches
+	// during its own update.
+	FMovieSceneStitchAnimNodeDesc& StitchDesc =
+		DescReconcile::GetOrCreateSectionDesc<FMovieSceneStitchAnimNodeDesc>(OutNodeDesc);
+	StitchDesc.AnimTask = AnimTask;
+}
+
+void FMovieSceneStitchAnimEvaluationTask::Execute(UE::UAF::FEvaluationVM& VM) const
+{
+	using namespace UE::UAF;
+	using namespace UE::MovieScene;
+	using namespace UE::PoseSearch;
+	using namespace UE::Anim;
+
+	const FAnimMixerComponentTypes* AnimMixerComponents = FAnimMixerComponentTypes::Get();
+
+	// We rely on the pose history having been stored first.
+	// TODO: Find a way to initialize a pose history here for the first time and store it in something the task can access (stitch anim system?)
+	// if not already present.
+	const IPoseHistory* PoseHistory = nullptr;
+	if (const TUniquePtr<FPoseHistoryEvaluationHelper>* PoseHistoryEvalHelper = VM.PeekValue<TUniquePtr<FPoseHistoryEvaluationHelper>>(POSEHISTORY_STACK_NAME, 0))
+	{
+		PoseHistory = (*PoseHistoryEvalHelper)->PoseHistoryPtr.Get();
+	}
+
+	if (PoseHistory == nullptr)
+	{
+		PoseHistory = FindPoseHistory();
+	}
+
+	ResolveMatchedAsset(PoseHistory);
+
+	FMovieSceneStitchAnimSample Sample;
+	if (!ResolveSample(Sample))
+	{
+		constexpr bool bIsAdditive = false;
+		FKeyframeState ReferenceKeyframe = VM.MakeReferenceKeyframe(bIsAdditive);
+		VM.PushValue(KEYFRAME_STACK_NAME, MakeUnique<FKeyframeState>(MoveTemp(ReferenceKeyframe)));
+		return;
+	}
+
+	FKeyframeState Keyframe = VM.MakeUninitializedKeyframe(false);
+
+	FDeltaTimeRecord DeltaTime;
+	DeltaTime.Set(Sample.PreviousAnimationTime, Sample.AnimationTime - Sample.PreviousAnimationTime);
+	const FAnimExtractContext ExtractionContext((double)Sample.AnimationTime, false, DeltaTime, false);
+	const bool bUseRawData = FDecompressionTools::ShouldUseRawData(Sample.Sequence, ExtractionContext);
+
+	if (EnumHasAnyFlags(VM.GetFlags(), EEvaluationFlags::Bones))
+	{
+		FDecompressionTools::GetAnimationPose(Sample.Sequence, ExtractionContext, Keyframe.Pose, bUseRawData);
+
+		// Stash the warped world-space transform on the root bone so the standard root motion
+		// extraction lifts it onto the root transform attribute the same way it does for every
+		// other section.
+		const int32 RootIndex = Keyframe.Pose.GetRefPose().GetLODBoneIndexFromSkeletonBoneIndex(0);
+		if (RootIndex != INDEX_NONE)
+		{
+			Keyframe.Pose.LocalTransformsView[RootIndex] = Sample.RootTransform;
+		}
+	}
+
+	if (EnumHasAnyFlags(VM.GetFlags(), EEvaluationFlags::Curves))
+	{
+		FDecompressionTools::GetAnimationCurves(Sample.Sequence, ExtractionContext, Keyframe.Curves, bUseRawData);
+	}
+
+	if (EnumHasAnyFlags(VM.GetFlags(), EEvaluationFlags::Attributes))
+	{
+		FDecompressionTools::GetAnimationAttributes(Sample.Sequence, ExtractionContext, Keyframe.Pose.GetRefPose(), Keyframe.Attributes, bUseRawData);
+	}
+
+	if (EnumHasAnyFlags(VM.GetFlags(), EEvaluationFlags::Attributes | EEvaluationFlags::Trajectory))
+	{
+		if (Sample.bIsAuthoritativeRootMotion)
+		{
+			FIntegerAnimationAttribute* RootMotionIsAuthoritativeAttribute = Keyframe.Attributes.FindOrAdd<FIntegerAnimationAttribute>(AnimMixerComponents->RootTransformIsAuthoritativeAttributeId);
+			RootMotionIsAuthoritativeAttribute->Value = 1;
+		}
+	}
+
+	VM.PushValue(KEYFRAME_STACK_NAME, MakeUnique<FKeyframeState>(MoveTemp(Keyframe)));
 }
 
 UMovieSceneStitchAnimSection::UMovieSceneStitchAnimSection(const FObjectInitializer& ObjectInitializer)
@@ -396,6 +579,7 @@ void UMovieSceneStitchAnimSection::ImportEntityImpl(UMovieSceneEntitySystemLinke
 		.AddConditional(BuiltInComponents->WeightChannel, &Weight, Weight.HasAnyData())
 		.AddTag(TrackComponents->Tags.AnimMixerPoseProducer)
 		.Add(AnimMixerComponents->Task, EvalTask)
+		.Add(AnimMixerComponents->NodeDesc, UE::MovieScene::FAnimMixerNodeDescPtr())
 		.Add(AnimMixerComponents->Target, TInstancedStruct<FMovieSceneMixedAnimationTarget>::Make())
 		.Add(AnimMixerComponents->MixerEntry, nullptr)
 		.Add(AnimMixerComponents->Priority, 0)
@@ -407,5 +591,35 @@ double FMovieSceneStitchAnimComponentData::MapTimeToSectionSeconds(FFrameTime In
 	return InFrameRate.AsSeconds(InPosition - StartFrame);
 }
 
+namespace UE::MovieScene
+{
+	void AddDefaultStitchRootMotionDecoration(UMovieSceneStitchAnimSection& Section)
+	{
+		UMovieSceneRootMotionSettingsDecoration* RootMotionSettings = NewObject<UMovieSceneRootMotionSettingsDecoration>(
+			&Section, UMovieSceneRootMotionSettingsDecoration::StaticClass(), NAME_None, RF_Transactional);
+		RootMotionSettings->RootMotionSpace.SetDefault((uint8)EMovieSceneRootMotionSpace::WorldSpace);
+		Section.AddDecoration(RootMotionSettings);
+	}
+
+	UMovieSceneStitchAnimSection* MakeMixerStitchSection(UMovieSceneTrack& Track, UPoseSearchDatabase& Database, FFrameNumber StartFrame)
+	{
+		const UMovieScene* MovieScene = Track.GetTypedOuter<UMovieScene>();
+		if (!MovieScene)
+		{
+			return nullptr;
+		}
+
+		// The track is the outer so the section's editor can find the mixer track it belongs to.
+		UMovieSceneStitchAnimSection* Section = NewObject<UMovieSceneStitchAnimSection>(&Track, NAME_None, RF_Transactional);
+		Section->StitchDatabase = &Database;
+		Section->SetRange(TRange<FFrameNumber>(StartFrame,
+			StartFrame + (int32)FMath::FloorToInt(MixerStitchSectionDurationSeconds * MovieScene->GetTickResolution().AsDecimal())));
+		AddDefaultStitchRootMotionDecoration(*Section);
+		return Section;
+	}
+}
+
 #undef LOCTEXT_NAMESPACE
 
+
+UE_MOVIESCENE_REGISTER_MIXER_DESC(FMovieSceneStitchAnimNodeDesc)

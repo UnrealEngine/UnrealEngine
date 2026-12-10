@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "ImageViewers/LevelEditorViewportImageViewer.h"
 
@@ -19,24 +20,46 @@ namespace UE::MediaViewer::Private
 namespace LevelEditorViewport
 {
 
-	const FGuid ViewportGuids[4] = {
-		FGuid(0xFDD736C4, 0xFD7A98CB, 0x7C28F833, 0xD00B4BB3),
-		FGuid(0xB7929682, 0x749CED27, 0x357D74D5, 0xC5E19053),
-		FGuid(0xD82E7C42, 0xB038A8A1, 0x9C608700, 0x9C3B589C),
-		FGuid(0xF0FE7988, 0xE5DE498B, 0x4AC6026B, 0x255B3BEC)
-	};
+	/** Keeps ids derived from a viewport's value clear of those derived for any other item type. */
+	constexpr uint64 ViewportIdSeed = 0x4D65646961566965;
 
+	/**
+	 * The tab index a value carries, or INDEX_NONE if it does not carry one.
+	 *
+	 * Falling back to tab 0 would resolve a malformed value against a real tab and hand back whichever
+	 * viewport there shared its config key, which is the mis-resolution standalone viewports already had.
+	 */
 	int32 GetTabIndex(const FString& InValue)
 	{
-		if (InValue.Len() > 1 && InValue[1] == TEXT('_')
-			&& InValue[0] >= TEXT('0') && InValue[0] <= TEXT('3'))
+		if (InValue.Len() > 1 && InValue[1] == TEXT('_'))
 		{
-			return InValue[0] - TEXT('0');
+			const int32 TabIndex = InValue[0] - TEXT('0');
+
+			if (TabIndex >= 0 && TabIndex <= FLevelEditorViewportImageViewer::MaxTabIndex)
+			{
+				return TabIndex;
+			}
 		}
 
-		return 0;
+		return INDEX_NONE;
 	}
 
+	/** Shared by the id and the resolver so that one cannot accept a value the other turns away. */
+	bool IsResolvableStringValue(const FString& InValue)
+	{
+		return GetTabIndex(InValue) != INDEX_NONE && InValue.Len() > 2;
+	}
+
+	/** The offset of the config key within a value, once it is known to carry one. */
+	constexpr int32 ConfigKeyOffset = 2;
+
+	/**
+	 * The viewport's number within its tab, read from the digits its config key ends in, or INDEX_NONE.
+	 *
+	 * A guess at a viewport's position from the shape of its key, for labelling only - its identity is the
+	 * whole key - so a key it cannot read says so rather than answering 0 and naming every such viewport
+	 * in a tab identically.
+	 */
 	int32 GetViewportIndex(const FString& InValue)
 	{
 		const int32 LastIndex = InValue.Len() - 1;
@@ -48,96 +71,89 @@ namespace LevelEditorViewport
 				continue;
 			}
 
-			// No numbers
+			// Ends in no digits at all
 			if (Index == LastIndex)
 			{
-				return 0;
+				return INDEX_NONE;
 			}
 
 			// We've found a non-number
 			return FCString::Atoi(*InValue.Mid(Index + 1));
 		}
 
-		// Whole string is a number... somehow!
-		return FCString::Atoi(*InValue);
+		// Whole string is a number, or there is no string at all.
+		return InValue.IsEmpty() ? INDEX_NONE : FCString::Atoi(*InValue);
 	}
 }
 
-/** 
- * Can take either a string value (Viewport0..3) or a config key and return the string value (Viewport0..3) 
- * Now also processed tab index (X_...)
- */
-FString ConfigKeyToStringValue(const FString& InConfigKey)
-{
-	return InConfigKey;
-}
-
-/** Could be a config key or a direct value (Viewport0..3) */
-FText GetViewportDisplayName(const FString& InViewportValue)
+/** InStringValue is "<TabIndex>_<ConfigKey>". @see FLevelEditorViewportGroup::GetLevelEditorViewportItems */
+FText GetViewportDisplayName(const FString& InStringValue)
 {
 	using namespace LevelEditorViewport;
 
-	const int32 TabIndex = GetTabIndex(InViewportValue);
-	const int32 ViewportIndex = GetViewportIndex(InViewportValue);
+	if (!IsResolvableStringValue(InStringValue))
+	{
+		// Nothing to name it after, so show it as it is rather than inventing a tab and a number.
+		return FText::FromString(InStringValue);
+	}
 
-	return FText::FromString(FString(TEXT("Tab")) + FString::FromInt(TabIndex + 1)
-		+ TEXT(":")
-		+ FString(TEXT("Viewport")) + FString::FromInt(ViewportIndex + 1));
+	// @see FLevelEditorViewportImageViewer::StandaloneTabIndex
+	const int32 TabIndex = GetTabIndex(InStringValue);
+
+	const FString TabName = TabIndex == FLevelEditorViewportImageViewer::StandaloneTabIndex
+		? FString(TEXT("Standalone"))
+		: FString(TEXT("Tab")) + FString::FromInt(TabIndex + 1);
+
+	// A convenience rather than an identity: two keys ending in the same digits earn the same name. The
+	// tooltip carries the whole key, which is what tells any two rows apart.
+	const int32 ViewportIndex = GetViewportIndex(InStringValue);
+
+	const FString ViewportName = ViewportIndex == INDEX_NONE
+		? InStringValue.Mid(ConfigKeyOffset)
+		: FString(TEXT("Viewport")) + FString::FromInt(ViewportIndex + 1);
+
+	return FText::FromString(TabName + TEXT(":") + ViewportName);
 }
 
-FText GetViewportTooltip(const FString& InViewportValue)
+/** InStringValue is "<TabIndex>_<ConfigKey>". @see FLevelEditorViewportGroup::GetLevelEditorViewportItems */
+FText GetViewportTooltip(const FString& InStringValue)
 {
-	return FText::GetEmpty();
+	using namespace LevelEditorViewport;
+
+	if (!IsResolvableStringValue(InStringValue))
+	{
+		return FText::GetEmpty();
+	}
+
+	// Two viewports can share a display name, so the key that does identify one belongs here.
+	return FText::FromString(InStringValue.Mid(ConfigKeyOffset));
 }
 
 const FLazyName FLevelEditorViewportImageViewer::ItemTypeName = TEXT("LevelEditorViewport");
 
-bool FLevelEditorViewportImageViewer::FFactory::SupportsItemType(FName InItemType) const
+FGuid FLevelEditorViewportImageViewer::FItem::GetIdForViewport(const FString& InStringValue)
 {
-	return InItemType == ItemTypeName;
-}
+	using namespace LevelEditorViewport;
 
-TSharedPtr<FMediaViewerLibraryItem> FLevelEditorViewportImageViewer::FFactory::CreateLibraryItem(const FMediaViewerLibraryItem& InSavedItem) const
-{
-	return MakeShared<FLevelEditorViewportImageViewer::FItem>(FPrivateToken(), InSavedItem);
-}
-
-FGuid FLevelEditorViewportImageViewer::FItem::GetIdForViewport(const FString& InConfigKey, bool bCreateIfInvalid)
-{
-	if (!InConfigKey.IsEmpty())
+	// Only a value the resolver can use gets an id, or the result is an item that looks fine and never
+	// resolves.
+	if (IsResolvableStringValue(InStringValue))
 	{
-		using namespace LevelEditorViewport;
-
-		const int32 TabIndex = FMath::Clamp(GetTabIndex(InConfigKey), 0, 3);
-		const int32 ViewportIndex = FMath::Clamp(GetViewportIndex(InConfigKey), 0, 3);
-
-		if (TabIndex == 0)
-		{
-			return ViewportGuids[ViewportIndex];
-		}
-
-		FGuid ViewportGuid = ViewportGuids[ViewportIndex];
-		ViewportGuid.D += TabIndex;
-
-		return ViewportGuid;
+		// The whole value, not the tab index and its trailing digits: reducing it to a slot in a fixed
+		// table handed one id to two viewports whose keys agreed on those digits, and the group dropped
+		// all but the first as a duplicate.
+		return FGuid::NewDeterministicGuid(InStringValue, ViewportIdSeed);
 	}
 
-	if (bCreateIfInvalid)
-	{
-		return FGuid::NewGuid();
-	}
-
+	// Not a fresh id, which would also take a different one every time it was asked for.
 	return FGuid();
-}
-
-TSharedPtr<FSceneViewport> FLevelEditorViewportImageViewer::FItem::GetViewportFromConfigKey(const FString& InConfigKey)
-{
-	return GetViewportFromStringValue(ConfigKeyToStringValue(InConfigKey));
 }
 
 TSharedPtr<FSceneViewport> FLevelEditorViewportImageViewer::FItem::GetViewportFromStringValue(const FString& InStringValue)
 {
-	if (InStringValue.IsEmpty())
+	using namespace LevelEditorViewport;
+
+	if (!IsResolvableStringValue(InStringValue))
 	{
 		return nullptr;
 	}
@@ -153,36 +169,43 @@ TSharedPtr<FSceneViewport> FLevelEditorViewportImageViewer::FItem::GetViewportFr
 
 	TMap<int32, TArray<TSharedPtr<SLevelViewport>>> Viewports = LevelEditor->GetViewportsByTab();
 
-	using namespace LevelEditorViewport;
+	const TArray<TSharedPtr<SLevelViewport>>* TabViewports = Viewports.Find(GetTabIndex(InStringValue));
 
-	const int32 TabIndex = GetTabIndex(InStringValue);
-	const int32 ViewportIndex = GetViewportIndex(InStringValue);
-
-	if (!Viewports.Contains(TabIndex))
+	if (!TabViewports)
 	{
 		return nullptr;
 	}
 
-	if (!Viewports[TabIndex].IsValidIndex(ViewportIndex))
+	// Resolved once rather than rebuilding each viewport's key to compare against, this running every
+	// frame from PaintImage while a viewer waits to re-acquire a viewport.
+	const FName TargetConfigKey(*InStringValue.Mid(ConfigKeyOffset), FNAME_Find);
+
+	if (TargetConfigKey.IsNone())
 	{
 		return nullptr;
 	}
 
-	return Viewports[TabIndex][ViewportIndex]->GetSharedActiveViewport();
+	// A tab's viewports come from a map, so their position in the array is not their viewport index.
+	for (const TSharedPtr<SLevelViewport>& Viewport : *TabViewports)
+	{
+		if (Viewport.IsValid() && Viewport->GetConfigKey() == TargetConfigKey)
+		{
+			return Viewport->GetSharedActiveViewport();
+		}
+	}
+
+	return nullptr;
 }
 
-FLevelEditorViewportImageViewer::FItem::FItem(const FString& InConfigKey)
-	: FItem(GetIdForViewport(InConfigKey, /* Create id if invalid */ true), InConfigKey)
-{
-}
-
-FLevelEditorViewportImageViewer::FItem::FItem(const FGuid& InId, const FString& InConfigKey)
-	: FMediaViewerLibraryItem(InId, GetViewportDisplayName(InConfigKey), GetViewportTooltip(InConfigKey), /* Transient */ false, ConfigKeyToStringValue(InConfigKey))
+// Transient: the dynamic group produces an item for every viewport open each time it regenerates, so a
+// restored entry would either duplicate one of those or name a viewport that no longer exists.
+FLevelEditorViewportImageViewer::FItem::FItem(const FGuid& InId, const FString& InStringValue)
+	: FMediaViewerLibraryItem(InId, GetViewportDisplayName(InStringValue), GetViewportTooltip(InStringValue), /* Transient */ true, InStringValue)
 {
 }
 
 FLevelEditorViewportImageViewer::FItem::FItem(FPrivateToken&& InPrivateToken, const FMediaViewerLibraryItem& InItem)
-	: FMediaViewerLibraryItem(InItem.GetId(), InItem.Name, InItem.ToolTip, /* Transient */ false, InItem.GetStringValue())
+	: FMediaViewerLibraryItem(InItem.GetId(), InItem.Name, InItem.ToolTip, /* Transient */ true, InItem.GetStringValue())
 {
 }
 
@@ -215,14 +238,25 @@ UTextureRenderTarget2D* FLevelEditorViewportImageViewer::FItem::CreateRenderTarg
 		return nullptr;
 	}
 
-	const FIntPoint RenderTargetSize = {128, 128};
-	UTextureRenderTarget2D* RenderTarget = FMediaViewerUtils::CreateRenderTarget(RenderTargetSize, /* Transparent */ false);
+	// Nothing to copy from yet, so skip the thumbnail rather than the item itself.
+	const FIntPoint ViewportSize = Viewport->GetSize();
+
+	if (ViewportSize.X < MinRenderDimension || ViewportSize.Y < MinRenderDimension)
+	{
+		return nullptr;
+	}
+
+	// Sized to the viewport, not to a thumbnail: AddDrawTexturePass resolves to a texel copy when the
+	// formats match, so a smaller target would take the top-left corner instead of a scaled-down image.
+	// Slate scales the result down when it paints it. The cost is a viewport-sized render target per row,
+	// which a filtered draw would avoid - but the helpers for one live in the Renderer module this plugin
+	// does not depend on.
+	UTextureRenderTarget2D* RenderTarget = FMediaViewerUtils::CreateRenderTarget(ViewportSize, /* Transparent */ false);
 
 	RenderViewport(
-		TNotNull<FViewport*>(Viewport.Get()),
+		Viewport.ToSharedRef(),
 		TNotNull<UTextureRenderTarget2D*>(RenderTarget),
-		FRenderComplete(),
-		/* Resize render target */ true
+		FRenderComplete()
 	);
 
 	return RenderTarget;
@@ -237,7 +271,7 @@ TSharedPtr<FSlateBrush> FLevelEditorViewportImageViewer::FItem::CreateThumbnail(
 		return nullptr;
 	}
 
-	TSharedRef<FSlateImageBrush> ThumbnailBrush = MakeShared<FStrongSlateImageBrush>(RenderTarget, FVector2D(RenderTarget->GetSurfaceWidth(), RenderTarget->GetSurfaceDepth()));
+	TSharedRef<FSlateImageBrush> ThumbnailBrush = MakeShared<FStrongSlateImageBrush>(RenderTarget, FVector2D(RenderTarget->GetSurfaceWidth(), RenderTarget->GetSurfaceHeight()));
 
 	return ThumbnailBrush;
 }
@@ -249,12 +283,13 @@ TSharedPtr<FMediaImageViewer> FLevelEditorViewportImageViewer::FItem::CreateImag
 		return nullptr;
 	}
 
-	if (Id.IsValid())
+	// Without an id there is no viewport this names, and minting one produces a viewer that stays blank.
+	if (!Id.IsValid())
 	{
-		return MakeShared<FLevelEditorViewportImageViewer>(Id, StringValue);
+		return nullptr;
 	}
 
-	return MakeShared<FLevelEditorViewportImageViewer>(StringValue);
+	return MakeShared<FLevelEditorViewportImageViewer>(Id, StringValue);
 }
 
 TSharedPtr<FMediaViewerLibraryItem> FLevelEditorViewportImageViewer::FItem::Clone() const
@@ -267,14 +302,9 @@ TSharedPtr<FMediaViewerLibraryItem> FLevelEditorViewportImageViewer::FItem::Clon
 	return MakeShared<FLevelEditorViewportImageViewer::FItem>(FPrivateToken(), *this);
 }
 
-FLevelEditorViewportImageViewer::FLevelEditorViewportImageViewer(const FString& InViewportValue)
-	: FLevelEditorViewportImageViewer(FItem::GetIdForViewport(InViewportValue, /* Create id if invalid */ true), InViewportValue)
-{
-}
-
-FLevelEditorViewportImageViewer::FLevelEditorViewportImageViewer(const FGuid& InId, const FString& InViewportValue)
-	: FSceneViewportImageViewer(InId, FItem::GetViewportFromConfigKey(InViewportValue), GetViewportDisplayName(InViewportValue))
-	, StringValue(ConfigKeyToStringValue(InViewportValue))
+FLevelEditorViewportImageViewer::FLevelEditorViewportImageViewer(const FGuid& InId, const FString& InStringValue)
+	: FSceneViewportImageViewer(InId, FItem::GetViewportFromStringValue(InStringValue), GetViewportDisplayName(InStringValue))
+	, StringValue(InStringValue)
 {
 }
 
@@ -285,7 +315,7 @@ TSharedPtr<FMediaViewerLibraryItem> FLevelEditorViewportImageViewer::CreateLibra
 
 void FLevelEditorViewportImageViewer::PaintImage(FMediaImageSlatePaintParams& InPaintParams, const FMediaImageSlatePaintGeometry& InPaintGeometry)
 {
-	if (ViewportSettings.bRealTime && !ViewportWeak.IsValid())
+	if (ViewportSettings.bRealTime && !GetViewport().IsValid())
 	{
 		if (StringValue.IsEmpty())
 		{
@@ -299,7 +329,7 @@ void FLevelEditorViewportImageViewer::PaintImage(FMediaImageSlatePaintParams& In
 			return;
 		}
 
-		ViewportWeak = NewViewport;
+		SetViewport(NewViewport);
 	}
 
 	FSceneViewportImageViewer::PaintImage(InPaintParams, InPaintGeometry);

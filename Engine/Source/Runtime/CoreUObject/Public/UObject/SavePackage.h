@@ -1,7 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
+#include "AutoRTFM/Defines.h"
 #include "Containers/Array.h"
 #include "Containers/Map.h"
 #include "Containers/Set.h"
@@ -12,6 +14,7 @@
 #include "Logging/LogMacros.h"
 #include "Misc/DateTime.h"
 #include "Misc/EnumClassFlags.h"
+#include "Misc/FeedbackContext.h"
 #include "Misc/Optional.h"
 #include "Misc/OutputDeviceError.h"
 #include "ObjectMacros.h"
@@ -87,7 +90,7 @@ struct FSavePackageArgs
 	 */
 	FDateTime FinalTimeStamp;
 	/** Receives error/warning messages sent by the Save, to log and respond to their severity level. */
-	FOutputDevice* Error = GError;
+	FOutputDevice* Error = GWarn;
 	/** Structure to hold longer-lifetime parameters that apply to multiple saves */
 	FSavePackageContext* SavePackageContext = nullptr;
 
@@ -279,7 +282,7 @@ namespace UE::SavePackageUtilities::Private
  * used to setup all the common flags. This type is an implementation detail of SavePackage (placed in this public
  * header so it can be shared with some SavePackage implementation present in the cooker) and might change without deprecation.
  */
-class FArchiveSavePackageCollector : public FArchiveUObject
+class AUTORTFM_OVERRIDE_MAY_DISABLE FArchiveSavePackageCollector : public FArchiveUObject
 {
 public:
 	/** The default constructor sets no flags and relies on subclass calling SetArchiveFlags later instead. */

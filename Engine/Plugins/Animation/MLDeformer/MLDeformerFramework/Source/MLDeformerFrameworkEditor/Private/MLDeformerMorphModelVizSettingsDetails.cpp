@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "MLDeformerMorphModelVizSettingsDetails.h"
 #include "MLDeformerMorphModel.h"
@@ -45,27 +46,6 @@ namespace UE::MLDeformer
 		return MorphModelVizSettings->GetDrawMorphTargets() && !MorphModel->GetMorphTargetDeltas().IsEmpty();
 	}
 
-	int32 GetNumActiveMorphs(FMLDeformerMorphModelEditorModel* MorphEditorModel)
-	{
-		const UMLDeformerComponent* MLDeformerComponent = MorphEditorModel->FindMLDeformerComponent(ActorID_Test_MLDeformed);
-		if (MLDeformerComponent)
-		{
-			const UMLDeformerMorphModelInstance* MorphInstance = Cast<UMLDeformerMorphModelInstance>(MLDeformerComponent->GetModelInstance());
-			if (MorphInstance && MorphInstance->GetFinalSkeletalMeshComponent())
-			{
-				const int32 LOD = MorphInstance->GetFinalSkeletalMeshComponent()->GetPredictedLODLevel();
-				FExternalMorphSetWeights* WeightData = MorphInstance->FindWeightData(LOD);
-				if (WeightData)
-				{
-					WeightData->UpdateNumActiveMorphTargets();
-					return WeightData->NumActiveMorphTargets;
-				}
-			}
-		}
-
-		return 0;
-	}
-
 	void FMLDeformerMorphModelVizSettingsDetails::AddAdditionalSettings()
 	{
 		IDetailGroup& MorphsGroup = LiveSettingsCategory->AddGroup("Morph Targets", LOCTEXT("MorphTargetsLabel", "Morph Targets"), false, true);
@@ -91,25 +71,15 @@ namespace UE::MLDeformer
 				(
 					[MorphEditorModel]()
 					{
-						int32 LOD = 0;
-						const UMLDeformerComponent* MLDeformerComponent = MorphEditorModel->FindMLDeformerComponent(ActorID_Test_MLDeformed);
-						if (MLDeformerComponent)
+						FMorphActivityStats Stats;
+						if (!MorphEditorModel || !MorphEditorModel->GetMorphActivityStats(Stats, false))
 						{
-							const UMLDeformerMorphModelInstance* MorphInstance = Cast<UMLDeformerMorphModelInstance>(MLDeformerComponent->GetModelInstance());
-							if (MorphInstance)
-							{
-								LOD = MorphInstance->GetFinalSkeletalMeshComponent() ? MorphInstance->GetFinalSkeletalMeshComponent()->GetPredictedLODLevel() : 0;
-							}
+							return FText::FromString(Stats.Error);
 						}
-
-						const UMLDeformerMorphModel* MorphModelPtr = Cast<UMLDeformerMorphModel>(MorphEditorModel->GetModel());					
-						const int32 NumActiveMorphs = GetNumActiveMorphs(MorphEditorModel);
-						const int32 NumMorphs = MorphModelPtr->GetNumMorphTargets(LOD);
-						const float Percentage = (NumMorphs > 0) ? (NumActiveMorphs / static_cast<float>(NumMorphs)) * 100.0f : 100.0f;
 
 						FNumberFormattingOptions TwoDigitsFormat;
 						TwoDigitsFormat.SetMaximumFractionalDigits(0);
-						return FText::Format(LOCTEXT("ActiveMorphsFormat", "{0} / {1} ({2} %) - LOD {3}"), NumActiveMorphs, NumMorphs, FText::AsNumber(Percentage, &TwoDigitsFormat), LOD);
+						return FText::Format(LOCTEXT("ActiveMorphsFormat", "{0} / {1} ({2} %) - LOD {3}"), Stats.ActiveCount, Stats.TotalCount, FText::AsNumber(Stats.Percentage, &TwoDigitsFormat), Stats.EffectiveLOD);
 					}
 				)
 			];

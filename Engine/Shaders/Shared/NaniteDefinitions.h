@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -48,6 +49,10 @@
 
 #define NANITE_STREAMING_REQUEST_MAGIC_BITS					6
 #define NANITE_STREAMING_REQUEST_MAGIC_MASK					((1 << NANITE_STREAMING_REQUEST_MAGIC_BITS) - 1)
+
+#define NANITE_STREAMING_REQUEST_FLAG_BITS					1
+#define NANITE_STREAMING_REQUEST_FLAG_NONE					(0)
+#define NANITE_STREAMING_REQUEST_FLAG_RAYTRACING			(1u << 31)
 
 #define NANITE_ROOT_PAGE_GPU_SIZE_BITS						15
 #define NANITE_ROOT_PAGE_GPU_SIZE							(1u << NANITE_ROOT_PAGE_GPU_SIZE_BITS)
@@ -105,8 +110,9 @@
 #define NANITE_MAX_BVH_NODE_FANOUT							(1 << NANITE_MAX_BVH_NODE_FANOUT_BITS)
 #define NANITE_BVH_NODE_ENABLE_MASK							((1 << NANITE_MAX_BVH_NODE_FANOUT)-1)
 
-#define NANITE_PERSISTENT_CLUSTER_CULLING_GROUP_SIZE		64
-#define NANITE_MAX_BVH_NODES_PER_GROUP						(NANITE_PERSISTENT_CLUSTER_CULLING_GROUP_SIZE / NANITE_MAX_BVH_NODE_FANOUT)
+#define NANITE_NODE_CULLING_GROUP_SIZE						64
+
+#define NANITE_NODE_MAX_LEVELS_PER_DISPATCH					3
 
 #define NANITE_HIERARCHY_NODE_SLICE_SIZE_DWORDS				60
 
@@ -141,11 +147,22 @@
 #define NANITE_CLUSTER_FLAG_STREAMING_LEAF					0x2		// Cluster is a leaf in the current streaming state
 #define NANITE_CLUSTER_FLAG_FULL_LEAF						0x4		// Cluster is a leaf when fully streamed in
 #define NANITE_CLUSTER_FLAG_ROOT_GROUP						0x8		// Cluster is in a group that is fully inside the root pages
+#define NANITE_CLUSTER_FLAG_RAYTRACING_LEAF					0x10	// Cluster is a leaf in the current ray tracing cut because its children don't have valid CLAS.
+
+#define NANITE_CLUSTER_RAYTRACING_LEAF_STORAGE_BIT			9		// storage bit position in Flags_NumClusterBoneInfluences dword
+
+#define NANITE_HIERARCHY_RAYTRACING_LOADED_BIT				(NANITE_HIERARCHY_ASSEMBLY_TRANSFORM_INDEX_BITS + NANITE_MAX_CLUSTERS_PER_GROUP_BITS)
 
 #define NANITE_MAX_TRANSCODE_GROUPS_PER_PAGE				128
 
 #define NANITE_NUM_PACKED_CLUSTER_FLOAT4S					8
 #define NANITE_GPU_PAGE_HEADER_SIZE							16
+
+// Keep in sync with FPageDiskHeader
+#define NANITE_PAGE_DISK_HEADER_SIZE                       (5*4)
+
+// Keep in sync with FClusterDiskHeader
+#define NANITE_CLUSTER_DISK_HEADER_SIZE                    (10*4)
 
 #define NANITE_MAX_COORDINATE_VALUE							1e12f	// Should be large enough for all practical purposes, while still leaving enough headroom to avoid overflows.
 																	// At 1e12, even x^3 fits comfortable in float range.
@@ -191,7 +208,6 @@
 
 #define NANITE_CULLING_TYPE_NODES							0
 #define NANITE_CULLING_TYPE_CLUSTERS						1
-#define NANITE_CULLING_TYPE_PERSISTENT_NODES_AND_CLUSTERS	2
 
 #define NANITE_VERTEX_COLOR_MODE_CONSTANT					0
 #define NANITE_VERTEX_COLOR_MODE_VARIABLE					1
@@ -220,6 +236,8 @@
 #define NANITE_RENDER_FLAG_WRITE_STATS						0x8000
 #define NANITE_RENDER_FLAG_IS_MATERIAL_CACHE				0x10000
 #define NANITE_RENDER_FLAG_DRAW_ONLY_RAYTRACING_FAR_FIELD	0x20000
+#define NANITE_RENDER_FLAG_EXTINCTION_SPLAT					0x40000
+#define NANITE_RENDER_FLAG_EXTINCTION_FORCE_SW				0x80000
 
 #define NANITE_MATERIAL_FLAG_WORLD_POSITION_OFFSET			0x1
 #define NANITE_MATERIAL_FLAG_PIXEL_DEPTH_OFFSET				0x2
@@ -272,7 +290,6 @@
 #define NANITE_INVALID_RASTER_GROUP		0xFFFFu
 #define NANITE_INVALID_SHADING_GROUP	0xFFFFu
 
-#define NANITE_RASTER_BIN_INIT			0
 #define NANITE_RASTER_BIN_COUNT			1
 #define NANITE_RASTER_BIN_RESERVE		2
 #define NANITE_RASTER_BIN_SCATTER		3
@@ -287,11 +304,26 @@
 #define NANITE_SHADING_BIN_GROUP_COUNT		5
 #define NANITE_SHADING_BIN_GROUP_RESERVE	6
 
-// 3x for SW, 1x for padding, 4x for HW
+// 3x for SW, 1x for total attempted visible clusters, 4x for HW
 // These need to be po2 aligned to make sure we don't violate PLATFORM_DISPATCH_INDIRECT_ARGUMENT_BOUNDARY_SIZE
 #define NANITE_RASTERIZER_ARG_COUNT		8u
 #define NANITE_NODE_CULLING_ARG_COUNT	8u
 #define NANITE_PATCH_SPLIT_ARG_COUNT	8u
+
+#define NANITE_NODE_CULLING_ARG_LEVEL_COUNT				(NANITE_MAX_CLUSTER_HIERARCHY_DEPTH + 2)
+#define NANITE_CULLING_CLASS_COUNT						2u
+#define NANITE_NODE_CULLING_ARG_OFFSET(ClassIndex, Level)	(((ClassIndex) * NANITE_NODE_CULLING_ARG_LEVEL_COUNT + (Level)) * NANITE_NODE_CULLING_ARG_COUNT)
+
+#define NANITE_CANDIDATE_STREAM_COUNT					4u	// [pass][class]
+
+#ifndef NANITE_CANDIDATE_RANGE_RECORDS
+	#define NANITE_CANDIDATE_RANGE_RECORDS (!COMPILER_METAL) // Workaround for Metal shader converter not supporting 64-bit buffer atomics
+#endif
+
+// Header layout: {start mask, record index, range progress}.
+#define NANITE_CANDIDATE_HEADER_SIZE_DWORDS				3u
+#define NANITE_CANDIDATE_HEADER_COUNT(ClusterCount)		(((ClusterCount) + 31u) >> 5u)
+#define NANITE_CANDIDATE_HEADER_CAPACITY(MaxClusters)	(NANITE_CANDIDATE_HEADER_COUNT(MaxClusters) + NANITE_CANDIDATE_STREAM_COUNT - 1u)
 
 
 // Debug Visualization Modes
@@ -336,6 +368,7 @@
 #define NANITE_VISUALIZE_ASSEMBLIES							38u
 #define NANITE_VISUALIZE_SKINNING							39u
 #define NANITE_VISUALIZE_CURVES								40u
+#define NANITE_VISUALIZE_FAR_SHADOW_CASTERS					41u
 
 #define NANITE_VISUALIZE_FLAG_ENABLE_OUTLINE		(1u << 0u)
 #define NANITE_VISUALIZE_FLAG_ENABLE_DEBUG_SHADING	(1u << 1u)
@@ -514,6 +547,28 @@ INLINE_ATTR UINT_TYPE PackNaniteMaterialBitFlags(FNaniteMaterialFlags Flags)
 	return MaterialBitFlags;
 }
 
+#if defined(__cplusplus) || COMPILER_SUPPORTS_HLSL2021
+	#if defined(__cplusplus)
+		#define NANITE_CANDIDATE_CURSOR_TYPE uint64
+	#elif NANITE_CANDIDATE_RANGE_RECORDS
+		#define NANITE_CANDIDATE_CURSOR_TYPE uint64_t
+	#else
+		#define NANITE_CANDIDATE_CURSOR_TYPE uint2
+	#endif
+
+struct FQueueState
+{
+	// [pass][class]
+	NANITE_CANDIDATE_CURSOR_TYPE CandidateRecordCursors[2][2];
+	UINT_TYPE NodeWriteOffset[2][2];
+	UINT_TYPE NodeWriteTotal[2];
+	UINT_TYPE TotalClusters;
+	UINT_TYPE AssemblyTransformsWriteOffset;
+};
+
+	#undef NANITE_CANDIDATE_CURSOR_TYPE
+#endif
+
 struct FNaniteStats
 {
 	UINT_TYPE NumTris;
@@ -523,11 +578,11 @@ struct FNaniteStats
 	UINT_TYPE NumViews;
 	UINT_TYPE NumMainInstancesPreCull;
 	UINT_TYPE NumMainInstancesPostCull;
-	UINT_TYPE NumMainVisitedNodes;
+	UINT_TYPE NumMainQueuedNodes;
 	UINT_TYPE NumMainCandidateClusters;
 	UINT_TYPE NumPostInstancesPreCull;
 	UINT_TYPE NumPostInstancesPostCull;
-	UINT_TYPE NumPostVisitedNodes;
+	UINT_TYPE NumPostQueuedNodes;
 	UINT_TYPE NumPostCandidateClusters;
 	UINT_TYPE NumLargePageRectClusters;
 	UINT_TYPE NumPrimaryViews;
@@ -554,6 +609,10 @@ struct FNaniteStats
 	UINT_TYPE NumVisibleSplitPatches;
 	UINT_TYPE NumAssemblyTransforms;
 	UINT_TYPE Debug[4];
+	// [pass][class]
+	UINT_TYPE NumQueuedNodes[2][2];
+	UINT_TYPE NumCandidateClusters[2][2];
+	UINT_TYPE NumCandidateRanges[2][2];
 };
 
 struct FNanitePickingFeedback

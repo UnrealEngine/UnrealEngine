@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "DeferredShadingRenderer.h"
+#include "RenderUtils.h"
 
 #if RHI_RAYTRACING
 
@@ -27,10 +29,19 @@ static int32 GRayTracingAmbientOcclusion = -1;
 static FAutoConsoleVariableRef CVarRayTracingAmbientOcclusion(
 	TEXT("r.RayTracing.AmbientOcclusion"),
 	GRayTracingAmbientOcclusion,
+	TEXT("Deprecated: Requires setting r.RayTracing.AmbientOcclusion.Supported=1.\n")
 	TEXT("-1: Value driven by postprocess volume (default) \n")
 	TEXT(" 0: ray tracing ambient occlusion off \n")
 	TEXT(" 1: ray tracing ambient occlusion enabled"),
 	ECVF_RenderThreadSafe | ECVF_Scalability
+);
+
+static bool GRayTracingAmbientOcclusionSupported = false;
+static FAutoConsoleVariableRef CVarRayTracingAmbientOcclusionSupported(
+	TEXT("r.RayTracing.AmbientOcclusion.Supported"),
+	GRayTracingAmbientOcclusionSupported,
+	TEXT("Enables support for RayTracing Ambient Occlusion in the project (Deprecated)"),
+	ECVF_ReadOnly | ECVF_RenderThreadSafe
 );
 
 static TAutoConsoleVariable<int32> CVarUseAODenoiser(
@@ -65,6 +76,10 @@ static TAutoConsoleVariable<int32> CVarRayTracingAmbientOcclusionEnableMaterials
 
 bool ShouldRenderRayTracingAmbientOcclusion(const FViewInfo& View)
 {
+	if (!GRayTracingAmbientOcclusionSupported)
+	{
+		return false;
+	}
 	bool bEnabled = GRayTracingAmbientOcclusion < 0
 		? View.FinalPostProcessSettings.RayTracingAO > 0
 		: GRayTracingAmbientOcclusion != 0;
@@ -88,7 +103,7 @@ class FRayTracingAmbientOcclusionRGS : public FGlobalShader
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
-		return ShouldCompileRayTracingShadersForProject(Parameters.Platform);
+		return ShouldCompileRayTracingShadersForProject(Parameters.Platform) && GRayTracingAmbientOcclusionSupported;
 	}
 
 	static ERayTracingPayloadType GetRayTracingPayloadType(const int32 PermutationId)
@@ -181,12 +196,12 @@ void FDeferredShadingSceneRenderer::RenderRayTracingAmbientOcclusion(
 	PassParameters->ViewUniformBuffer = View.ViewUniformBuffer;
 	PassParameters->SceneTextures = SceneTextures;
 	PassParameters->Scene = GetSceneUniformBufferRef(GraphBuilder);
-	PassParameters->NaniteRayTracing = Nanite::GRayTracingManager.GetUniformBuffer();
+	PassParameters->NaniteRayTracing = Nanite::GetRayTracingUniformBuffer(GraphBuilder);
 
 	FRayTracingAmbientOcclusionRGS::FPermutationDomain PermutationVector;
 	PermutationVector.Set<FRayTracingAmbientOcclusionRGS::FEnableTwoSidedGeometryDim>(CVarRayTracingAmbientOcclusionEnableTwoSidedGeometry.GetValueOnRenderThread() != 0);
 	PermutationVector.Set<FRayTracingAmbientOcclusionRGS::FEnableMaterialsDim>(CVarRayTracingAmbientOcclusionEnableMaterials.GetValueOnRenderThread() != 0);
-	TShaderMapRef<FRayTracingAmbientOcclusionRGS> RayGenerationShader(GetGlobalShaderMap(FeatureLevel), PermutationVector);
+	TShaderMapRef<FRayTracingAmbientOcclusionRGS> RayGenerationShader(GetGlobalShaderMap(Scene->GetShaderPlatform()), PermutationVector);
 	ClearUnusedGraphResources(RayGenerationShader, PassParameters);
 	
 	FIntPoint RayTracingResolution = View.ViewRect.Size();
@@ -210,7 +225,8 @@ void FDeferredShadingSceneRenderer::RenderRayTracingAmbientOcclusion(
 		{
 			// Declare default pipeline
 			FRayTracingPipelineStateInitializer Initializer;
-			Initializer.MaxPayloadSizeInBytes = GetRayTracingPayloadTypeMaxSize(ERayTracingPayloadType::RayTracingMaterial);
+			Initializer.MaxPayloadSizeInBytes = GetRayTracingPayloadTypeMaxSize(ERayTracingPayloadType::RayTracingMaterial, ShaderPlatform);
+			Initializer.bAllowOpacityMicromaps = AreOpacityMicromapsEnabled();
 			
 			const FShaderBindingLayout* ShaderBindingLayout = RayTracing::GetShaderBindingLayout(ShaderPlatform);
 			if (ShaderBindingLayout)

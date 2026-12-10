@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "AnimDatabaseEditorMode.h"
 #include "AnimDatabaseEditorToolkit.h"
@@ -55,41 +56,72 @@ namespace UE::AnimDatabase::Editor
 				FVector::ZeroVector;
 		}
 
+		static inline FTransform GetRangeViewportTransform(
+			const bool bRangesStartAtOrigin,
+			const bool bRangesEndAtOrigin,
+			UAnimDatabase* Database,
+			const int32 CharacterIdx,
+			const int32 CharacterNum,
+			const int32 SequenceIdx,
+			const int32 RangeStart,
+			const int32 RangeLength,
+			const float RangeOffsetSpacing,
+			const bool bOffsetRanges,
+			const bool bOffsetRangesInGrid)
+		{
+			FTransform RangeViewportTransform = FTransform::Identity;
+
+			if (bRangesStartAtOrigin || bRangesEndAtOrigin)
+			{
+				FTransform RangeRootTransform = FTransform::Identity;
+				Database->GetRootTransform(TLearningArrayView<1, FTransform>(&RangeRootTransform, 1),
+					SequenceIdx,
+					bRangesStartAtOrigin ?
+					RangeStart :
+					RangeStart + FMath::Max(RangeLength - 1, 0));
+
+				RangeViewportTransform = RangeRootTransform.Inverse() * FTransform(FQuat::Identity, GetRangeOffset(
+					CharacterIdx, CharacterNum,
+					RangeOffsetSpacing,
+					bOffsetRanges,
+					bOffsetRangesInGrid), FVector::OneVector);
+			}
+
+			return RangeViewportTransform;
+		}
+
 		/** Adjusts a character's location, rotation, and velocities based off some offset, relative translation and various settings */
 		static inline void AdjustTransformRootTransform(
 			FVector& InOutLocation,
 			FQuat4f& InOutRotation,
 			FVector3f& InOutLinearVelocity,
 			FVector3f& InOutAngularVelocity,
-			const FVector Offset,
-			const FTransform RelativeTransform,
+			const FTransform OffsetTransform,
+			const FVector RangeOffset,
 			const bool bDisableRootTranslation,
 			const bool bDisableRootRotation)
 		{
-			const FTransform RootOffsetTransform = FTransform(FQuat::Identity, Offset, FVector::OneVector);
-			const FTransform RootAdjustmenTransform = RelativeTransform.Inverse() * RootOffsetTransform;
-
 			if (bDisableRootTranslation && bDisableRootRotation)
 			{
 				const FQuat4f RootRotationOffset = InOutRotation;
-				InOutLocation = RootOffsetTransform.GetLocation();
+				InOutLocation = RangeOffset;
 				InOutRotation = FQuat4f::Identity;
 				InOutLinearVelocity = RootRotationOffset.UnrotateVector(InOutLinearVelocity);
 				InOutAngularVelocity = RootRotationOffset.UnrotateVector(InOutAngularVelocity);
 			}
 			else if (bDisableRootTranslation)
 			{
-				InOutLocation = RootOffsetTransform.GetLocation();
-				InOutRotation = ((FQuat4f)RootAdjustmenTransform.GetRotation()) * InOutRotation;
-				InOutLinearVelocity = (FVector3f)RootAdjustmenTransform.TransformVectorNoScale((FVector)InOutLinearVelocity);
-				InOutAngularVelocity = (FVector3f)RootAdjustmenTransform.TransformVectorNoScale((FVector)InOutAngularVelocity);
+				InOutLocation = RangeOffset;
+				InOutRotation = ((FQuat4f)OffsetTransform.GetRotation()) * InOutRotation;
+				InOutLinearVelocity = (FVector3f)OffsetTransform.TransformVectorNoScale((FVector)InOutLinearVelocity);
+				InOutAngularVelocity = (FVector3f)OffsetTransform.TransformVectorNoScale((FVector)InOutAngularVelocity);
 			}
 			else 
 			{
-				InOutLocation = RootAdjustmenTransform.TransformPosition(InOutLocation);
-				InOutRotation = ((FQuat4f)RootAdjustmenTransform.GetRotation()) * InOutRotation;
-				InOutLinearVelocity = (FVector3f)RootAdjustmenTransform.TransformVectorNoScale((FVector)InOutLinearVelocity);
-				InOutAngularVelocity = (FVector3f)RootAdjustmenTransform.TransformVectorNoScale((FVector)InOutAngularVelocity);
+				InOutLocation = OffsetTransform.TransformPosition(InOutLocation);
+				InOutRotation = ((FQuat4f)OffsetTransform.GetRotation()) * InOutRotation;
+				InOutLinearVelocity = (FVector3f)OffsetTransform.TransformVectorNoScale((FVector)InOutLinearVelocity);
+				InOutAngularVelocity = (FVector3f)OffsetTransform.TransformVectorNoScale((FVector)InOutAngularVelocity);
 			}
 		}
 	}
@@ -589,31 +621,39 @@ namespace UE::AnimDatabase::Editor
 
 		// Adjust root based on range settings
 
-		if (Database->ViewportSettings->bRangesStartAtOrigin)
+		for (int32 CharacterIdx = 0; CharacterIdx < CharacterNum; CharacterIdx++)
 		{
-			for (int32 CharacterIdx = 0; CharacterIdx < CharacterNum; CharacterIdx++)
-			{
-				const FVector RootOffset = Database::Private::GetRangeOffset(
+			const FTransform RangeViewportTransform = Database::Private::GetRangeViewportTransform(
+				Database->ViewportSettings->bRangesStartAtOrigin,
+				Database->ViewportSettings->bRangesEndAtOrigin,
+				Database,
+				CharacterIdx,
+				CharacterNum,
+				CharacterSequenceIndices[CharacterIdx],
+				CharacterRangeStarts[CharacterIdx],
+				CharacterRangeLengths[CharacterIdx],
+				Database->ViewportSettings->RangeOffsetSpacing,
+				Database->ViewportSettings->bOffsetRanges,
+				Database->ViewportSettings->bOffsetRangesInGrid);
+
+			// The root can only be disabled when ranges are aligned to the origin, but the settings retain their values when hidden
+			const bool bAlignRanges = Database->ViewportSettings->bRangesStartAtOrigin || Database->ViewportSettings->bRangesEndAtOrigin;
+			const bool bDisableRootTranslation = bAlignRanges && Database->ViewportSettings->bDisableRootTranslation;
+			const bool bDisableRootRotation = bDisableRootTranslation && Database->ViewportSettings->bDisableRootRotation;
+
+			Database::Private::AdjustTransformRootTransform(
+				PoseState.CurrPoseData->RootData.RootLocations[CharacterIdx],
+				PoseState.CurrPoseData->RootData.RootRotations[CharacterIdx],
+				PoseState.CurrPoseData->RootData.RootLinearVelocities[CharacterIdx],
+				PoseState.CurrPoseData->RootData.RootAngularVelocities[CharacterIdx],
+				RangeViewportTransform,
+				Database::Private::GetRangeOffset(
 					CharacterIdx, CharacterNum,
 					Database->ViewportSettings->RangeOffsetSpacing,
 					Database->ViewportSettings->bOffsetRanges,
-					Database->ViewportSettings->bOffsetRangesInGrid);
-
-				FTransform RangeStartRootTransform = FTransform::Identity;
-				Database->GetRootTransform(TLearningArrayView<1, FTransform>(&RangeStartRootTransform, 1), 
-					CharacterSequenceIndices[CharacterIdx], 
-					CharacterRangeStarts[CharacterIdx]);
-
-				Database::Private::AdjustTransformRootTransform(
-					PoseState.CurrPoseData->RootData.RootLocations[CharacterIdx],
-					PoseState.CurrPoseData->RootData.RootRotations[CharacterIdx],
-					PoseState.CurrPoseData->RootData.RootLinearVelocities[CharacterIdx],
-					PoseState.CurrPoseData->RootData.RootAngularVelocities[CharacterIdx],
-					RootOffset,
-					RangeStartRootTransform,
-					Database->ViewportSettings->bDisableRootTranslation,
-					Database->ViewportSettings->bDisableRootRotation);
-			}
+					Database->ViewportSettings->bOffsetRangesInGrid),
+				bDisableRootTranslation,
+				bDisableRootRotation);
 		}
 
 		// Forward Kinematics
@@ -863,8 +903,8 @@ namespace UE::AnimDatabase::Editor
 			// Draw Trajectory
 
 			if (ToolKit->Database->ViewportSettings->bDrawTrajectories &&
-				(!ToolKit->Database->ViewportSettings->bRangesStartAtOrigin || 
-					!ToolKit->Database->ViewportSettings->bDisableRootTranslation))
+				!((ToolKit->Database->ViewportSettings->bRangesStartAtOrigin || ToolKit->Database->ViewportSettings->bRangesEndAtOrigin) &&
+					ToolKit->Database->ViewportSettings->bDisableRootTranslation))
 			{
 				FVector ForwardVector = FVector::ForwardVector;
 				switch (ToolKit->Database->GetSkeleton()->GetPreviewForwardAxis())
@@ -876,8 +916,15 @@ namespace UE::AnimDatabase::Editor
 
 				for (int32 CharacterIdx = 0; CharacterIdx < CharacterNum; CharacterIdx++)
 				{
-					const FVector RootOffset = Database::Private::GetRangeOffset(
-						CharacterIdx, CharacterNum,
+					const FTransform RangeViewportTransform = Database::Private::GetRangeViewportTransform(
+						ToolKit->Database->ViewportSettings->bRangesStartAtOrigin,
+						ToolKit->Database->ViewportSettings->bRangesEndAtOrigin,
+						ToolKit->Database,
+						CharacterIdx,
+						CharacterNum,
+						CharacterSequenceIndices[CharacterIdx],
+						CharacterRangeStarts[CharacterIdx],
+						CharacterRangeLengths[CharacterIdx],
 						ToolKit->Database->ViewportSettings->RangeOffsetSpacing,
 						ToolKit->Database->ViewportSettings->bOffsetRanges,
 						ToolKit->Database->ViewportSettings->bOffsetRangesInGrid);
@@ -889,8 +936,7 @@ namespace UE::AnimDatabase::Editor
 						true,
 						ForwardVector,
 						ToolKit->Database->ViewportSettings->bDrawTrajectoryOrientations,
-						ToolKit->Database->ViewportSettings->bRangesStartAtOrigin,
-						RootOffset);
+						RangeViewportTransform);
 				}
 			}
 
@@ -904,19 +950,18 @@ namespace UE::AnimDatabase::Editor
 						ToolKit->Database->ViewportSettings->RangeIdentifierColorOverride : ToolKit->Database->Query->QueryEntries[ActiveRanges[CharacterIdx]]->Color;
 					IdentifierColor.A = ToolKit->Database->ViewportSettings->DrawRangeIdentifierOpacity;
 
-					const FVector RootOffset = Database::Private::GetRangeOffset(
-						CharacterIdx, CharacterNum,
+					const FTransform RangeViewportTransform = Database::Private::GetRangeViewportTransform(
+						ToolKit->Database->ViewportSettings->bRangesStartAtOrigin,
+						ToolKit->Database->ViewportSettings->bRangesEndAtOrigin,
+						ToolKit->Database,
+						CharacterIdx,
+						CharacterNum,
+						CharacterSequenceIndices[CharacterIdx],
+						CharacterRangeStarts[CharacterIdx],
+						CharacterRangeLengths[CharacterIdx],
 						ToolKit->Database->ViewportSettings->RangeOffsetSpacing,
 						ToolKit->Database->ViewportSettings->bOffsetRanges,
 						ToolKit->Database->ViewportSettings->bOffsetRangesInGrid);
-
-					FTransform RangeStartRootTransform = FTransform::Identity;
-					ToolKit->Database->GetRootTransform(TLearningArrayView<1, FTransform>(&RangeStartRootTransform, 1),
-						CharacterSequenceIndices[CharacterIdx],
-						CharacterRangeStarts[CharacterIdx]);
-
-					const FTransform RangeViewportTransform = !ToolKit->Database->ViewportSettings->bRangesStartAtOrigin ? FTransform::Identity
-						: RangeStartRootTransform.Inverse() * FTransform(FQuat::Identity, RootOffset, FVector::OneVector);
 
 					PoseState.PoseIdx = CharacterIdx;
 

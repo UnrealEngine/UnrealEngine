@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -15,6 +16,21 @@
 
 #define MUTABLE_OP_MAX_INTERPOLATE_COUNT	6
 #define MUTABLE_OP_MAX_SWIZZLE_CHANNELS		4
+
+/** Highest number of LODs that Mutable can handle. LOD counts are packed in 4 bits in the SkeletalMesh
+  * execution options, so they cannot go above this value. See SkeletalMeshOptionsPack. */
+#define MUTABLE_MAX_LOD_COUNT				15
+
+/** Highest LOD index that Mutable can handle. Derived from the LOD count above, since the LOD ranges
+  * are half open: a LOD index is only reachable while it is below the count. */
+#define MUTABLE_MAX_LOD_INDEX				(MUTABLE_MAX_LOD_COUNT - 1)
+
+/** Highest number of texture coordinates channels that Mutable can remap. It matches the engine MAX_TEXCOORDS, which is
+  * checked with static_asserts where both are visible. */
+#define MUTABLE_MAX_UV_CHANNELS				4
+
+/** Source channel of a remapped texture coordinates channel that leaves it set to zero. */
+#define MUTABLE_REMAP_UVS_NONE				(-1)
 
 
 namespace UE::Mutable::Private
@@ -54,6 +70,9 @@ namespace UE::Mutable::Private
 
         /** Logical not */
         BO_NOT,
+        
+    	/** Whether a strong object is null */
+    	BO_IS_STRONGOBJECT_NULL,
         
 
         //-----------------------------------------------------------------------------------------
@@ -103,6 +122,12 @@ namespace UE::Mutable::Private
         /** Get a scalar value from a curve */
         SC_CURVE,
 		
+    	/** Get a scalar from a given skeletal mesh */
+		SC_SKELETALMESH_BREAK,
+
+    	/** Get a scalar from a given skeletal mesh object */
+		SC_SKELETALMESHOBJECT_BREAK,
+    	
     	/** External operation */
 		SC_EXTERNAL,
 
@@ -171,6 +196,11 @@ namespace UE::Mutable::Private
         
 		PR_PARAMETER,
 
+        /** Select one value or the other depending on a boolean input */
+		PR_CONDITIONAL,
+
+        /** Select one of several values depending on an int input */
+		PR_SWITCH,
 
         //-----------------------------------------------------------------------------------------
         // Image operations
@@ -180,9 +210,6 @@ namespace UE::Mutable::Private
         
         PR_RANGE_END   = IM_CONSTANT,
         IM_RANGE_BEGIN = PR_RANGE_END,
-        
-        /** User parameter */
-		IM_PARAMETER,
         
 		/** A referenced, but opaque engine image */
 		IM_REFERENCE,
@@ -194,7 +221,7 @@ namespace UE::Mutable::Private
         
         IM_MATERIAL_BREAK,
 
-		/** Converts a texture of a material parameter into a texture parameter to process it at runtime. */
+		/** Read the texture bound to a parameter of a loaded engine material, to process it at runtime. */
 		IM_PARAMETER_FROM_MATERIAL,
         
         /** Combine an image on top of another one using a specific effect (Blend, SoftLight,
@@ -270,9 +297,6 @@ namespace UE::Mutable::Private
         /** Apply an image displacement on another image. */
         IM_DISPLACE,
 
-        /** Repeately apply */
-        IM_MULTILAYER,
-
         /** Inverts the colors of an image */
         IM_INVERT,
 
@@ -282,8 +306,8 @@ namespace UE::Mutable::Private
 		/** Apply linear transform to Image content. Resulting samples outside the original image are tiled. */
 		IM_TRANSFORM,
 
-        /** Convert an FIamge in Passthrough Parameter mode to an FImage with data. */
-    	IM_PARAMETER_CONVERT,
+        /** Turn a loaded engine texture into an FImage, either as a passthrough reference or with its data. */
+    	IM_TOMUTABLE,
 			
         /** External operation */
 		IM_EXTERNAL,
@@ -415,13 +439,10 @@ namespace UE::Mutable::Private
     	/** Create a new Skeletal Mesh from LODs. */
 		SK_NEW,
 	
-    	/** User parameter */
-		SK_PARAMETER,
-
 		SK_MERGE,
     
-        /** Convert a SkeletalMesh in Passthrough mode to an FSkeletalMesh with data. */
-		SK_CONVERT,
+        /** Turn a loaded engine skeletal mesh into an FSkeletalMesh, either as a passthrough reference or with its data. */
+		SK_TOMUTABLE,
 
 		/** Apply a morph to a Skeletal Mesh */
 		SK_MORPH,
@@ -429,20 +450,45 @@ namespace UE::Mutable::Private
 		/** Transfer a mesh defromation from one SkletalMesh to another */
 		SK_RESHAPE,
 
-		/** SkeletalMesh material modification. */
+		/** Replace the material of a material slot of a Skeletal Mesh. */
 		SK_MATERIALMODIFY,
+
+		/** Replace the overlay material of a material slot of a Skeletal Mesh, or the overlay material of the mesh. */
+		SK_OVERLAYMATERIALMODIFY,
 
 		/** Clip parts of a skeletal mesh inside the volume defined by another SkeletalMesh */
 		SK_CLIPMESHWITHMESH,
     	
+		/** Clip a skeletal mesh with an primitive */
+		SK_CLIPWITHPRIMITIVE,
+
 		/** Apply a transform in a 4x4 matrix to the geometry channels of the Skeletal Mesh */
 		SK_TRANSFORM,
 
 		/** Transform with a 4x4 matrix the geometry channels of a Skeletal Mesh that are skinned to a bone or hierarchy */
 		SK_TRANSFORMWITHBONE,
 
+		/** Makes a mesh representation of an primitive. */
+		SK_MAKEFROMPRIMITIVE,
+
+		/** Restrict the range of LODs generated for a Skeletal Mesh. */
+		SK_CLAMPLODS,
+
+		/** Merge the sections of a Skeletal Mesh that use the same material. */
+		SK_COLLAPSEMESHSECTIONS,
+
+		/** Remap the texture coordinates channels of a Skeletal Mesh. */
+		SK_REMAPUVS,
+
+		/** Replace the Post Process Anim Blueprint of a Skeletal Mesh. */
+		SK_SETPOSTPROCESSANIMCLASS,
+
+		/** Bake a SkinWeightProfile into the skin weights of a Skeletal Mesh and discard the profile. */
+		SK_BAKESKINWEIGHTPROFILE,
+
 		/** Convert a FSkeletalMesh to USkeletalMesh. */
     	SKO_CONVERT,
+
 
         //-----------------------------------------------------------------------------------------
         // Instance operations
@@ -471,6 +517,12 @@ namespace UE::Mutable::Private
 
 		/** Add override material to an instance */
 		IN_ADDOVERRIDEMATERIAL,
+
+		/** Add an Anim Class to an instance. */
+		IN_ADDANIMCLASS,
+
+		/** Add a Post Process Anim Blueprint to an instance. It overrides the one of the skeletal mesh. */
+		IN_ADDPOSTPROCESSANIMCLASS,
 
         //-----------------------------------------------------------------------------------------
         // Layout operations
@@ -513,9 +565,9 @@ namespace UE::Mutable::Private
         LA_RANGE_END   = MI_CONSTANT,
         MI_RANGE_BEGIN = LA_RANGE_END,
 
-        /** User parameter */
-    	MI_PARAMETER,
-        
+        /** Turn a loaded engine material into an FMaterial. */
+    	MI_TOMUTABLE,
+
         /** Select one value or the other depending on a boolean input */
 		MI_CONDITIONAL,
         
@@ -551,6 +603,12 @@ namespace UE::Mutable::Private
         /** User parameter */
     	MA_PARAMETER,
    
+        /** Select one value or the other depending on a boolean input */
+    	MA_CONDITIONAL,
+
+        /** Select one of several values depending on an int input */
+    	MA_SWITCH,
+
     	//-----------------------------------------------------------------------------------------
 	    // ExtensionData operations
 	    //-----------------------------------------------------------------------------------------
@@ -583,20 +641,106 @@ namespace UE::Mutable::Private
     	
     	IS_SWITCH,
     
-        IS_RANGE_END,
+        //-----------------------------------------------------------------------------------------
+        // Anim Class operations
+        //-----------------------------------------------------------------------------------------
+
+        /** Constant passthrough anim class */
+        AC_CONSTANT,
+
+        IS_RANGE_END   = AC_CONSTANT,
+        AC_RANGE_BEGIN = IS_RANGE_END,
+
+        /** Wrap a loaded object into a passthrough Anim Class. */
+        AC_TOMUTABLE,
+
+        /** Link an added Anim Class onto a base Anim Class by tag (UAnimInstance::LinkAnimGraphByTag). */
+        AC_LINK,
+
+        /** Select between two Anim Classes based on a boolean condition. */
+        AC_CONDITIONAL,
+
+        /** Select an Anim Class from a set of options based on an int parameter. */
+        AC_SWITCH,
+
+        /** Get the Post Process Anim Blueprint of a Skeletal Mesh. */
+        AC_SKELETALMESH_BREAK,
+
+        /** Get the Post Process Anim Blueprint of a Skeletal Mesh Object. */
+        AC_SKELETALMESHOBJECT_BREAK,
+
+		//-----------------------------------------------------------------------------------------
+		// Primitive expression operations
+		//-----------------------------------------------------------------------------------------
+		PE_CONSTANT,
+
+		AC_RANGE_END   = PE_CONSTANT,
+		PE_RANGE_BEGIN = AC_RANGE_END,
+
+		PE_PARAMETER,
+
+		PE_BUILDEXPR,
+
+		/** Select between two primitives based on a boolean condition. */
+		PE_CONDITIONAL,
+
+		PE_SWITCH,
+
+		/** Transform the primitives in an expression */
+		PE_TRANSFORM,
+
+		//-----------------------------------------------------------------------------------------
+		// StrongObjectPtr operations
+		//-----------------------------------------------------------------------------------------
+		HO_LOAD,
+
+        PE_RANGE_END   = HO_LOAD,
+        HO_RANGE_BEGIN = PE_RANGE_END,
+    	
+		/** Select between two objects based on a boolean condition. */
+		HO_CONDITIONAL,
+
+		/** Select an object from a set of options based on an int parameter. */
+		HO_SWITCH,
+
+		//-----------------------------------------------------------------------------------------
+		// SoftObjectPtr operations
+		//-----------------------------------------------------------------------------------------
+
+		/** Reference to a passthrough object that has not been loaded yet. */
+		SO_CONSTANT,
+
+		HO_RANGE_END   = SO_CONSTANT,
+		SO_RANGE_BEGIN = HO_RANGE_END,
+
+		/** User parameter. The parameter type tells which kind of object is referenced. */
+		SO_PARAMETER,
+
+		SO_RANGE_END,
 
         //-----------------------------------------------------------------------------------------
         // Utility values
         //-----------------------------------------------------------------------------------------
 
         /** */
-        COUNT = IS_RANGE_END, 
+        COUNT = SO_RANGE_END,
     };
 
 	inline uint32 GetTypeHash(const EOpType& OpType)
 	{
 		return static_cast<uint32>(OpType);
 	}
+
+	/**
+	 * Where the Code Runner executes an operation. Game Thread operations run in the Mutable task graph Game Thread pipe.
+	 */
+	enum class EExecutionStreamId : uint8
+	{
+		WorkerThread = 0,
+		GameThread   = 1,
+
+		NumExecutionStreams,
+	};
 
 	/** Types of data handled by the Mutable runtime. */
 	enum class EDataType : uint8
@@ -618,6 +762,10 @@ namespace UE::Mutable::Private
 		InstancedStruct,
 		SkeletalMesh,
 		LOD,
+		AnimClass,
+		PrimitiveExpr,
+		StrongObject,
+		SoftObject,
 
 		// Supporting data types : Never returned as an actual data type for any operation.
 		Shape,
@@ -679,9 +827,42 @@ namespace UE::Mutable::Private
     	uint8 OpLd = static_cast<uint8>(((OpType >= EOpType::LD_RANGE_BEGIN) & (OpType < EOpType::LD_RANGE_END)) 
 			? EDataType::LOD : EDataType::None);
     	
+    	uint8 OpAc = static_cast<uint8>(((OpType >= EOpType::AC_RANGE_BEGIN) & (OpType < EOpType::AC_RANGE_END))
+			? EDataType::AnimClass : EDataType::None);
+
+		uint8 OpPe = static_cast<uint8>(((OpType >= EOpType::PE_RANGE_BEGIN) & (OpType < EOpType::PE_RANGE_END)) 
+			? EDataType::PrimitiveExpr : EDataType::None);
+
+    	uint8 OpHo = static_cast<uint8>(((OpType >= EOpType::HO_RANGE_BEGIN) & (OpType < EOpType::HO_RANGE_END))
+			? EDataType::StrongObject : EDataType::None);
+
+    	uint8 OpSo = static_cast<uint8>(((OpType >= EOpType::SO_RANGE_BEGIN) & (OpType < EOpType::SO_RANGE_END))
+			? EDataType::SoftObject : EDataType::None);
+
         return static_cast<EDataType>(
-                OpBo | OpNu | OpSc | OpCo | OpLa | OpIm | OpMe | OpIn | OpPr | OpSt | OpEd | OpMa | OpMi | OpIs | OpSk | OpLd);
+                OpBo | OpNu | OpSc | OpCo | OpLa | OpIm | OpMe | OpIn | OpPr | OpSt | OpEd | OpMa | OpMi | OpIs | OpSk | OpLd | OpAc | OpPe | OpHo | OpSo);
     }
+
+	FORCEINLINE EExecutionStreamId GetOpTypeExecutionStreamId(EOpType OpType)
+	{
+		// Currently we don't have game thread tasks, return directly.
+		return EExecutionStreamId::WorkerThread;
+
+		// A structure like the following can be used once GT tasks are introduced.
+		//switch (OpType)
+		//{
+		//	case EOpType::EXAMPLEOP1_GT:
+		//	case EOpType::EXAMPLEOP2_GT:
+		//	case EOpType::EXAMPLEOP3_GT:
+		//	{
+		//		return EExecutionStreamId::GameThread;
+		//	}
+		//	default:
+		//	{
+		//		return EExecutionStreamId::WorkerThread;
+		//	}
+		//}
+	}
 
 	enum class EMeshBindShapeFlags : uint32
 	{
@@ -732,6 +913,7 @@ namespace UE::Mutable::Private
     	typedef ADDRESS_TYPE CONSTANT_LIST_PASSTHROUGH_ID;
     	typedef ADDRESS_TYPE CONSTANT_LIST_FLOAT;
     	typedef ADDRESS_TYPE CONSTANT_LIST_BOOL;
+    	typedef ADDRESS_TYPE CONSTANT_LIST_UVCHANNELDENSITIES;
 
         static constexpr uint32 AddressByteCodeOffsetBits = 26;
         static constexpr uint32 MaxAddressByteCodeOffset = (1 << AddressByteCodeOffsetBits) - 1;
@@ -790,15 +972,31 @@ namespace UE::Mutable::Private
     		PASSTHROUGH_ID ID;
     	};
 
+		struct PrimitiveExprConstantArgs
+		{
+			ADDRESS Value;
+		};
     	
 		struct ParameterArgs
 		{
 			PARAMETER variable;
 		};
 
-		struct MaterialParameterArgs
+		struct FObjectLoadArgs
 		{
-			PARAMETER Variable;
+			/** Soft object to resolve into a loaded object. */
+			ADDRESS SoftObject;
+		};
+
+		struct FSoftObjectConstantArgs
+		{
+			PASSTHROUGH_ID ObjectID;
+		};
+
+		struct FMaterialConvertArgs
+		{
+			/** Loaded object to wrap as an FMaterial. */
+			ADDRESS Object;
 
 			CONSTANT_LIST_UINT32 ImageParameterNames;
 			CONSTANT_LIST_UINT32 ImageParameterAddress;
@@ -816,9 +1014,19 @@ namespace UE::Mutable::Private
     		ADDRESS SkeletalMesh;
     	};
     	
+    	struct ScalarSkeletalMeshBreakArgs
+    	{
+    		ADDRESS SkeletalMesh;
+    	};
+
+    	struct ScalarSkeletalMeshObjectBreakArgs
+    	{
+    		ADDRESS SkeletalMeshObject;
+    	};
+    	
     	struct MeshSkeletalMeshBreakArgs
     	{
-    		PARAMETER SkeletalMeshParameter;
+    		ADDRESS SkeletalMeshObject;
     		uint8 BaseLOD = 0;
 			uint8 BaseSection = 0;
 			uint8 LODBias = 0;
@@ -855,6 +1063,13 @@ namespace UE::Mutable::Private
         {
             ADDRESS A,B;
         };
+
+    	/** Arguments of BO_IS_STRONGOBJECT_NULL. */
+    	struct BoolIsStrongObjectNullArgs
+    	{
+    		/** Object op checked for null. */
+    		ADDRESS Object;
+    	};
 
         struct BoolNotArgs
         {
@@ -936,24 +1151,6 @@ namespace UE::Mutable::Private
 				F_BLENDED_RGB_FROM_ALPHA = 1 << 4,
 			} FLAGS;
         };
-
-        struct ImageMultiLayerArgs
-        {
-            ADDRESS base;
-            ADDRESS mask;
-            ADDRESS blended;
-            ADDRESS rangeSize;
-            uint16 rangeId;
-			uint8 blendType;		// One of EBlendType
-			
-			/** One of EBlendType. If this is different than NONE, it will be applied to the alpha with the channel BlendAlphaSourceChannel of the blended. */
-			uint8 blendTypeAlpha;
-
-			/** Channel to use from the source color argument to apply blendTypeAlpha, if any. */
-			uint8 BlendAlphaSourceChannel;
-
-			uint8 bUseMaskFromBlended;	
-		};
 
         struct ImageLayerColorArgs
         {
@@ -1388,6 +1585,7 @@ namespace UE::Mutable::Private
 			ADDRESS Matrix;
 			uint32 BoneId;
 			float ThresholdFactor;
+			uint8 bTransformBonePose;
 		};
 
 		struct MeshOptimizeSkinningArgs
@@ -1400,14 +1598,8 @@ namespace UE::Mutable::Private
             enum class EnumFlags : uint16
             {
 				None = 0,
-				HasGameplayTags = 1 << 0,
-				IsGameplayTagList = 1 << 1,
 				HasAssetUserData = 1 << 2,
             	IsAssetUserDataList = 1 << 4,
-            	HasAnimationSlots = 1 << 5,
-            	IsAnimationSlotList = 1 << 6,
-				HasAdditionalPhysicsAsset = 1 << 7,
-				IsAdditionalPhysicsAssetList = 1 << 8,
 				HasRealTimeMorphNames = 1 << 9,
 				IsRealTimeMorphNamesList = 1 << 10,	
 				HasSockets = 1 << 11,	
@@ -1449,16 +1641,12 @@ namespace UE::Mutable::Private
 			int8 SocketPriority;
             ADDRESS Source;
             PASSTHROUGH_ID SkeletonId;
-            NameOrUInt32ListIndex GameplayTags;
             PassthroughIDOrUInt32ListAddress AssetUserDataIds;
-        	NameOrUInt32ListIndex AnimSlotNames;
-        	PassthroughIDOrUInt32ListAddress AnimInstances;
 			PASSTHROUGH_ID PhysicsAssetId; // Main Physics Asset of the mesh
-			PassthroughIDOrUInt32ListAddress AdditionalPhysicsAssetsIds; // Physics Assets used by AnimBPs
             StringAddressOrUInt32ListAddress RealTimeMorphNames;
 			SocketIdOrUInt32ListAddress Sockets;
         };
-        static_assert(sizeof(MeshAddMetadataArgs) == 44, "MeshAddMetadataArgs has an unexpected size.");
+        static_assert(sizeof(MeshAddMetadataArgs) == 28, "MeshAddMetadataArgs has an unexpected size.");
 
 		struct MeshSetMaterialSlotIdArgs
 		{
@@ -1476,13 +1664,19 @@ namespace UE::Mutable::Private
     		CONSTANT_LIST_ADDRESS MaterialSlotMaterials;
     		CONSTANT_LIST_UINT32 MaterialSlotNames;
     		CONSTANT_LIST_UINT32 MaterialSlotIds;
+    		CONSTANT_LIST_UVCHANNELDENSITIES MaterialSlotUVChannelDensities;
     		CONSTANT_LIST_ADDRESS LODs;
+    		
+    		ADDRESS OverlayMaterial;
+    		ADDRESS OverlayMaterialMaxDrawDistance;
+    		ADDRESS PostProcessAnimClass;
     	};
 
 		struct FSkeletalMeshMergeArgs
 		{
 			ADDRESS BaseMesh;
 			ADDRESS AddedMesh;
+			uint8 bBakeAddedOverlayMaterial; // Non-zero => the overlay material of the added mesh is written into its slots that have none
 		};
     
     	struct FSkeletalMeshMorphArgs
@@ -1510,6 +1704,44 @@ namespace UE::Mutable::Private
 			CONSTANT_NAME MaterialSlotName;
 			ADDRESS SkeletalMesh;
 			ADDRESS NewMaterial;
+			int8 MaterialSlotIndex; // INDEX_NONE => target the material slot by MaterialSlotName
+		};
+
+		struct FSkeletalMeshOverlayMaterialModifyArgs
+		{
+			CONSTANT_NAME MaterialSlotName;
+			ADDRESS SkeletalMesh;
+			ADDRESS NewMaterial; // 0 => no overlay material: a slot inherits the one of the mesh, the mesh has none
+			int8 MaterialSlotIndex; // INDEX_NONE => target the material slot by MaterialSlotName
+			uint8 bMeshOverlayMaterial; // Non-zero => replace the overlay material of the mesh. The slot fields are ignored.
+		};
+
+		struct FAnimClassConstantArgs
+		{
+			PASSTHROUGH_ID AnimClassId;
+		};
+
+		struct FAnimClassLinkArgs
+		{
+			CONSTANT_NAME Tag;
+			ADDRESS BaseAnimClass;
+			ADDRESS AddedAnimClass;
+		};
+
+		struct FAnimClassSkeletalMeshBreakArgs
+		{
+			ADDRESS SkeletalMesh;
+		};
+
+		struct FAnimClassSkeletalMeshObjectBreakArgs
+		{
+			ADDRESS SkeletalMeshObject;
+		};
+
+		struct FAnimClassConvertArgs
+		{
+			/** Loaded object to wrap as a passthrough Anim Class. */
+			ADDRESS Object;
 		};
 
 		struct FSkeletalMeshClipMeshWithMeshArgs
@@ -1519,7 +1751,15 @@ namespace UE::Mutable::Private
 
 			EFaceCullStrategy FaceCullStrategy;
 		};
-    	
+    
+		struct FSkeletalMeshClipWithPrimitiveExprArgs
+		{
+			ADDRESS Source;
+			ADDRESS Primitive;
+
+			EFaceCullStrategy FaceCullStrategy;
+		};
+
     	struct FSkeletalMeshTransformArgs
     	{
     		ADDRESS Source;
@@ -1532,11 +1772,55 @@ namespace UE::Mutable::Private
     		ADDRESS Matrix;
     		uint32 BoneId;
     		float ThresholdFactor;
+    		uint8 bTransformBonePose;
+    	};
+
+    	struct FSkeletalMeshClampLODsArgs
+    	{
+    		ADDRESS Source;
+
+    		/** First LOD index of the resulting range. It is included in it. */
+    		uint8 MinLODIndex;
+
+    		/** Last LOD index of the resulting range. It is included in it. */
+    		uint8 MaxLODIndex;
+    	};
+
+    	struct FSkeletalMeshCollapseMeshSectionsArgs
+    	{
+    		ADDRESS Source;
+    	};
+
+    	struct FSkeletalMeshRemapUVsArgs
+    	{
+    		ADDRESS Source;
+
+    		/** Source texture coordinates channel of every target channel, or MUTABLE_REMAP_UVS_NONE to set it to zero. */
+    		int8 UVSources[MUTABLE_MAX_UV_CHANNELS];
+    	};
+
+    	struct FSkeletalMeshSetPostProcessAnimClassArgs
+    	{
+    		ADDRESS SkeletalMesh;
+    		ADDRESS PostProcessAnimClass;
+    	};
+
+    	struct FSkeletalMeshBakeSkinWeightProfileArgs
+    	{
+    		ADDRESS Source;
+
+    		/** Name of the SkinWeightProfile to bake. */
+    		CONSTANT_NAME ProfileName;
     	};
 
     	struct FSkeletalMeshObjectConvertArgs
     	{
     		ADDRESS SkeletalMesh;
+    		PASSTHROUGH_ID PhysicsAssetId;
+    		PASSTHROUGH_ID ShadowPhysicsAssetId;
+    		PASSTHROUGH_ID LODSettingsId;
+    		PASSTHROUGH_ID SkeletonId;
+    		bool bEnablePerPolyCollision = false;
     		CONSTANT_NAME Name;
     		int32 NumLODs = 0;
     		int32 FirstLODAvailable = 0;
@@ -1547,10 +1831,8 @@ namespace UE::Mutable::Private
     		int32 MinQualityLevelLODsDefault = 0;
     		CONSTANT_LIST_INT32 MinQualityLevelLODsKeys;
     		CONSTANT_LIST_INT32 MinQualityLevelLODsValues;
-    		CONSTANT_LIST_FLOAT ScreenSize;
-			CONSTANT_LIST_FLOAT LODHysteresis;
-			CONSTANT_LIST_BOOL bSupportUniformlyDistributedSampling;
 			CONSTANT_LIST_BOOL bAllowCPUAccess;
+			CONSTANT_LIST_BOOL bSupportUniformlyDistributedSampling;
     	};
 
     	struct FSkeletalMeshConvertArgs
@@ -1558,6 +1840,7 @@ namespace UE::Mutable::Private
     		ADDRESS SkeletalMeshObject;
 			uint32 MeshID;
 			uint8 ConversionFlags;
+			uint8 bAsPassthrough;
     	};
 
         struct InstanceAddArgs
@@ -1641,7 +1924,8 @@ namespace UE::Mutable::Private
 
 		struct MaterialBreakImageParameterArgs
 		{
-			ADDRESS MaterialParameter;
+			/** Loaded object of the material parameter to read the texture from. */
+			ADDRESS MaterialObject;
 			CONSTANT_STRING ParameterName;
 			int8 LayerIndex;
 		};
@@ -1651,9 +1935,13 @@ namespace UE::Mutable::Private
     		int32 NumOperants;
     	};
 
-    	struct ImageParameterConvertArgs
+    	struct FImageConvertArgs
     	{
-    		ADDRESS ImageParameter;
+    		/** Loaded object to turn into an FImage. */
+    		ADDRESS Object;
+
+    		/** If true the image only references the object, without pulling in its pixel data. */
+    		uint8 bAsPassthrough;
     	};
 
     	struct MaterialModifyArgs
@@ -1661,12 +1949,24 @@ namespace UE::Mutable::Private
     		ADDRESS Material;
     		uint32 NumParameters;
     	};
+
+		struct FPrimitiveExprTransformArgs
+		{
+			ADDRESS Source;
+			ADDRESS Matrix;
+		};
+
+		struct FPrimitiveExprBuildArgs
+		{
+			uint8 OpType;
+			uint8 NumOperants;
+		};
     };
 
 	void SkeletalMeshOptionsUnpack(uint16 ExecutionOptions, bool& bInitialGeneration, uint8& LODIndex, uint8& FirstLODResident, uint8& FirstLODAvailable, uint8& NumLODs);
     	
-	uint16 SkeletalMeshOptionsPack(bool bInitialGeneration, uint8 LODIndex, uint8 FirstLODResident, uint8 FirstLODAvailable, uint8 NumLODs);
-    
+	MUTABLERUNTIME_API uint16 SkeletalMeshOptionsPack(bool bInitialGeneration, uint8 LODIndex, uint8 FirstLODResident, uint8 FirstLODAvailable, uint8 NumLODs);
+
 	void SkeletalMeshObjectOptionsUnpack(uint16 ExecutionOptions, bool& bInitialGeneration, bool& bStreamMeshLODs, uint8& LODIndex);
     	
 	MUTABLERUNTIME_API uint16 SkeletalMeshObjectOptionsPack(bool bInitialGeneration, bool bStreamMeshLODs, uint8 LODIndex);
@@ -1717,8 +2017,13 @@ namespace UE::Mutable::Private
 		case EDataType::ExtensionData: return EOpType::ED_SWITCH;
 		case EDataType::InstancedStruct: return EOpType::IS_SWITCH;
 		case EDataType::SkeletalMesh: return EOpType::SK_SWITCH;
+		case EDataType::AnimClass: return EOpType::AC_SWITCH;
 		case EDataType::LOD: return EOpType::LD_SWITCH;
 		case EDataType::Material: return EOpType::MI_SWITCH;
+		case EDataType::Matrix: return EOpType::MA_SWITCH;
+		case EDataType::PrimitiveExpr: return EOpType::PE_SWITCH;
+		case EDataType::Projector: return EOpType::PR_SWITCH;
+		case EDataType::StrongObject: return EOpType::HO_SWITCH;
 
 		default:
 			check(false);
@@ -1741,8 +2046,13 @@ namespace UE::Mutable::Private
 		case EDataType::ExtensionData: return EOpType::ED_CONDITIONAL;
 		case EDataType::InstancedStruct: return EOpType::IS_CONDITIONAL;
 		case EDataType::SkeletalMesh: return EOpType::SK_CONDITIONAL;
+		case EDataType::AnimClass: return EOpType::AC_CONDITIONAL;
 		case EDataType::LOD: return EOpType::LD_CONDITIONAL;
 		case EDataType::Material: return EOpType::MI_CONDITIONAL;
+		case EDataType::Matrix: return EOpType::MA_CONDITIONAL;
+		case EDataType::Projector: return EOpType::PR_CONDITIONAL;
+		case EDataType::PrimitiveExpr: return EOpType::PE_CONDITIONAL;
+		case EDataType::StrongObject: return EOpType::HO_CONDITIONAL;
 
 		default:
 			check(false);

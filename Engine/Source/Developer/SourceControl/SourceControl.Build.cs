@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 using UnrealBuildTool;
 
@@ -6,11 +7,16 @@ public class SourceControl : ModuleRules
 {
 	public SourceControl(ReadOnlyTargetRules Target) : base(Target)
 	{
+		// Script-facing function descriptions are the tool schema, so keep them in Shipping editors.
+		bForcePreserveMetaDataInShippingEditor = true;
+
 		PublicDependencyModuleNames.AddRange(
 			new string[] {
+				"AsyncFunctionResult",
 				"Core",
 				"CoreUObject",
 				"DeveloperSettings",
+				"ToolsetCore",
 			}
 		);
 

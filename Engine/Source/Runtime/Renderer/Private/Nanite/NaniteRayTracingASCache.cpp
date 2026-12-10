@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "NaniteRayTracingASCache.h"
 
@@ -14,8 +15,6 @@ static constexpr int32 MaxReadbackBuffers = 4;
 FNaniteRayTracingBLASCache::FNaniteRayTracingBLASCache(uint32 InMaxSizeBytes)
 	: MaxSizeBytes(AlignArbitrary(InMaxSizeBytes, GRHIGlobals.RayTracing.AccelerationStructureAlignment))
 {
-	CachedASes.SetNumZeroed(NANITE_MAX_GPU_PAGES);
-
 	FRDGBufferDesc Desc;
 	Desc.Usage = EBufferUsageFlags::AccelerationStructure;
 	Desc.BytesPerElement = GRHIGlobals.RayTracing.AccelerationStructureAlignment;
@@ -34,9 +33,33 @@ FNaniteRayTracingBLASCache::FNaniteRayTracingBLASCache(uint32 InMaxSizeBytes)
 
 FNaniteRayTracingBLASCache::~FNaniteRayTracingBLASCache() = default;
 
-FNaniteRayTracingASCacheEntry& FNaniteRayTracingBLASCache::GetEntry(uint32 RuntimeResourceId)
+void FNaniteRayTracingBLASCache::GrowToNumSlots(uint32 NumSlots)
 {
-	return CachedASes[RuntimeResourceId & NANITE_MAX_GPU_PAGES_MASK];
+	// Growth is monotonic by design.
+	// A readback submitted several frames ago recorded its element count at submit time and indexes CachedASes directly when it lands,
+	// so shrinking would leave it reading past the end.
+	// Nothing in the cache requires the slot space to track the caller's current allocation range.
+
+	// Keep at least one slot so the allocation table and metadata buffers are never zero-sized.
+	NumSlots = FMath::Max(NumSlots, 1u);
+
+	// The GPU metadata buffer is zero-cleared and 0 is reserved for "never written by a build", so a fresh entry must not carry 0 either. 
+	// Otherwise a never-allocated slot would compare equal to its own metadata and fall through to the error tolerance test.
+	FNaniteRayTracingASCacheEntry NewEntry = {};
+	NewEntry.UpdateSequenceId = 1;
+
+	CachedASes.PadToNum((int32)NumSlots, NewEntry);
+}
+
+void FNaniteRayTracingBLASCache::InvalidateEntry(uint32 CacheIndex)
+{
+	InvalidateEntry(GetEntry(CacheIndex));
+}
+
+FNaniteRayTracingASCacheEntry& FNaniteRayTracingBLASCache::GetEntry(uint32 CacheIndex)
+{
+	check(CachedASes.IsValidIndex((int32)CacheIndex));
+	return CachedASes[CacheIndex];
 }
 
 void FNaniteRayTracingBLASCache::InvalidateEntry(FNaniteRayTracingASCacheEntry& Entry)
@@ -69,9 +92,15 @@ void FNaniteRayTracingBLASCache::ProcessReadbacks()
 	}
 }
 
-FRDGBufferRef FNaniteRayTracingBLASCache::CreateRequestBuffer(FRDGBuilder& GraphBuilder, uint32 NumRootPages)
+FRDGBufferRef FNaniteRayTracingBLASCache::CreateRequestBuffer(FRDGBuilder& GraphBuilder)
 {
-	const uint32 BufferElements = FMath::Min(FMath::RoundUpToPowerOfTwo(FMath::Max(NumRootPages, 1u)), (uint32)NANITE_MAX_GPU_PAGES);
+	// Drive the request/readback range from the cache's own slot count, which never shrinks.
+	// Currently eviction from the cache is driven by requests so need to make sure every slot is included in the readback range,
+	// otherwise we would hold those allocations forever.
+	const uint32 NumSlots = GetNumSlots();
+
+	// Round up to keep the buffer pool from churning as the slot count grows.
+	const uint32 BufferElements = FMath::RoundUpToPowerOfTwo(FMath::Max(NumSlots, 1u));
 	FRDGBufferDesc Desc = FRDGBufferDesc::CreateByteAddressDesc(sizeof(FNaniteRayTracingASCacheRequest) * BufferElements);
 	Desc.Usage |= EBufferUsageFlags::SourceCopy;
 	FRDGBufferRef RequestBuffer = GraphBuilder.CreateBuffer(Desc, TEXT("NaniteRayTracing.BLAS.CacheRequest"));
@@ -79,18 +108,20 @@ FRDGBufferRef FNaniteRayTracingBLASCache::CreateRequestBuffer(FRDGBuilder& Graph
 	return RequestBuffer;
 }
 
-void FNaniteRayTracingBLASCache::SubmitRequestBuffer(FRDGBuilder& GraphBuilder, FRDGBufferRef RequestBuffer, uint32 NumRootPages)
+void FNaniteRayTracingBLASCache::SubmitRequestBuffer(FRDGBuilder& GraphBuilder, FRDGBufferRef RequestBuffer)
 {
-	check((RequestBuffer->Desc.Usage & EBufferUsageFlags::SourceCopy) == EBufferUsageFlags::SourceCopy);
-
 	if (AvailableReadbacks.IsEmpty())
-	{		
+	{
 		return;
 	}
 
+	const uint32 NumSlots = GetNumSlots();
+
 	FReadbackInfo Readback = AvailableReadbacks.Pop();
 	FRHIGPUBufferReadback* ReadbackBufferRaw = Readback.Buffer.Get();
-	Readback.Size = sizeof(FNaniteRayTracingASCacheRequest) * NumRootPages;
+	Readback.Size = sizeof(FNaniteRayTracingASCacheRequest) * NumSlots;
+
+	check(RequestBuffer->Desc.GetSize() >= Readback.Size);
 
 	AddReadbackBufferPass(GraphBuilder, RDG_EVENT_NAME("NaniteRayTracing::CacheReadback"), RequestBuffer,
 		[ReadbackBufferRaw, RequestBuffer](FRDGAsyncTask, FRHICommandList& RHICmdList)
@@ -105,13 +136,13 @@ void FNaniteRayTracingBLASCache::ProcessCacheRequests(TConstArrayView<FNaniteRay
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FNaniteRayTracingBLASCache::ProcessCacheRequests);
 
-	check(Requests.Num() <= NANITE_MAX_GPU_PAGES);
+	check(Requests.Num() <= CachedASes.Num());
 
 	// Do all evictions first to reduce fragmentation
-	for (int32 RootPageIndex = 0; RootPageIndex < Requests.Num(); ++RootPageIndex)
+	for (int32 CacheIndex = 0; CacheIndex < Requests.Num(); ++CacheIndex)
 	{
-		const FNaniteRayTracingASCacheRequest Request = Requests[RootPageIndex];
-		FNaniteRayTracingASCacheEntry& Entry = CachedASes[RootPageIndex];
+		const FNaniteRayTracingASCacheRequest Request = Requests[CacheIndex];
+		FNaniteRayTracingASCacheEntry& Entry = CachedASes[CacheIndex];
 
 		// NOTE: The CPU side is only concerned with allocation.
 		if (Entry.ByteSize != 0)
@@ -119,29 +150,32 @@ void FNaniteRayTracingBLASCache::ProcessCacheRequests(TConstArrayView<FNaniteRay
 			if (Request.Size != Entry.ByteSize)
 			{
 				Allocator.Free(Entry.ByteOffset, Entry.ByteSize);
-				// Preserve UpdateSequenceId across eviction so it stays ahead of the GPU metadata
-				// and prevents false cache hits after reallocation (see allocation loop below).
+
+				// Preserve UpdateSequenceId across eviction, then bump it. 
+				// The GPU tells a freed slot apart from a legitimately empty one by this id alone, 
+				// so releasing the bytes has to invalidate any metadata that described them.
 				uint32 PrevSequenceId = Entry.UpdateSequenceId;
 				Entry = {};
 				Entry.UpdateSequenceId = PrevSequenceId;
+				InvalidateEntry(Entry);
 			}
 		}
 	}
 
 	// Now do any allocations
-	for (int32 RootPageIndex = 0; RootPageIndex < Requests.Num(); ++RootPageIndex)
+	for (int32 CacheIndex = 0; CacheIndex < Requests.Num(); ++CacheIndex)
 	{
-		const FNaniteRayTracingASCacheRequest Request = Requests[RootPageIndex];
-		FNaniteRayTracingASCacheEntry& Entry = CachedASes[RootPageIndex];
+		const FNaniteRayTracingASCacheRequest Request = Requests[CacheIndex];
+		FNaniteRayTracingASCacheEntry& Entry = CachedASes[CacheIndex];
 
 		// Allocate if there is an active request and the slot is empty
 		if (Entry.ByteSize == 0 && Request.Size != 0)
 		{
-			check((Request.Size % GRHIGlobals.RayTracing.AccelerationStructureAlignment) == 0)
+			check((Request.Size % GRHIGlobals.RayTracing.AccelerationStructureAlignment) == 0);
 			const int32 AllocOffset = Allocator.Allocate(Request.Size);
 			if (Allocator.GetMaxSize() > (int32)MaxSizeBytes)
 			{
-				//UE_LOGF(LogRenderer, Warning, "FNaniteRayTracingBLASCache [%d] failed to allocate %d, %d/%d", RootPageIndex, Request.Size, Allocator.GetSparselyAllocatedSize(), MaxSizeBytes);
+				//UE_LOGF(LogRenderer, Warning, "FNaniteRayTracingBLASCache [%d] failed to allocate %d, %d/%d", CacheIndex, Request.Size, Allocator.GetSparselyAllocatedSize(), MaxSizeBytes);
 				// If we went over the limit, undo that last one and bail
 				Allocator.Free(AllocOffset, Request.Size);
 			}
@@ -163,17 +197,34 @@ FRDGBufferSRV* FNaniteRayTracingBLASCache::UploadAllocationTable(FRDGBuilder& Gr
 	return GraphBuilder.CreateSRV(TableBuffer);
 }
 
-FRDGBufferRef FNaniteRayTracingBLASCache::RegisterOrCreateMetadataBuffer(FRDGBuilder& GraphBuilder)
+FRDGBufferRef FNaniteRayTracingBLASCache::GetMetadataBuffer(FRDGBuilder& GraphBuilder)
 {
-	if (!BLASCacheMetadataBuffer)
+	const uint32 NumSlots = GetNumSlots();
+	check(NumSlots > 0);
+	const uint32 RequiredSizeBytes = sizeof(FNaniteRayTracingASCacheMetadata) * NumSlots;
+
+	if (BLASCacheMetadataBuffer && BLASCacheMetadataBuffer->GetSize() >= RequiredSizeBytes)
 	{
-		FRDGBufferDesc Desc = FRDGBufferDesc::CreateStructuredDesc(sizeof(FNaniteRayTracingASCacheMetadata), NANITE_MAX_GPU_PAGES);
-		FRDGBufferRef MetadataBuffer = GraphBuilder.CreateBuffer(Desc, TEXT("NaniteRayTracing.BLASCache.Metadata"));
-		AddClearUAVPass(GraphBuilder, GraphBuilder.CreateUAV(MetadataBuffer), 0u);
-		GraphBuilder.QueueBufferExtraction(MetadataBuffer, &BLASCacheMetadataBuffer);
-		return MetadataBuffer;
+		return GraphBuilder.RegisterExternalBuffer(BLASCacheMetadataBuffer);
 	}
-	return GraphBuilder.RegisterExternalBuffer(BLASCacheMetadataBuffer);
+
+	FRDGBufferDesc Desc = FRDGBufferDesc::CreateStructuredDesc(sizeof(FNaniteRayTracingASCacheMetadata), NumSlots);
+	FRDGBufferRef MetadataBuffer = GraphBuilder.CreateBuffer(Desc, TEXT("NaniteRayTracing.BLASCache.Metadata"));
+
+	// Need to keep existing entries and clear new entries to zero.
+	// For now we clear the whole buffer, then copy the previous contents back over the head so only the newly added tail is left zeroed.
+	// TODO: Optimize this
+	AddClearUAVPass(GraphBuilder, GraphBuilder.CreateUAV(MetadataBuffer), 0u);
+
+	if (BLASCacheMetadataBuffer)
+	{
+		const uint32 PrevSizeBytes = BLASCacheMetadataBuffer->GetSize();
+		FRDGBufferRef PrevMetadataBuffer = GraphBuilder.RegisterExternalBuffer(BLASCacheMetadataBuffer);
+		AddCopyBufferPass(GraphBuilder, MetadataBuffer, 0, PrevMetadataBuffer, 0, PrevSizeBytes);
+	}
+
+	GraphBuilder.QueueBufferExtraction(MetadataBuffer, &BLASCacheMetadataBuffer);
+	return MetadataBuffer;
 }
 
 } // namespace Nanite

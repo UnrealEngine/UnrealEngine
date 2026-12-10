@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 
 #include "TimeTrialPlayerController.h"
@@ -66,6 +67,9 @@ void ATimeTrialPlayerController::SetupInputComponent()
 			{
 				// add the controls to the player screen
 				MobileControlsWidget->AddToPlayerScreen(0);
+
+				// hide the controls until the race starts
+				MobileControlsWidget->SetVisibility(ESlateVisibility::Collapsed);
 
 			} else {
 
@@ -153,6 +157,12 @@ void ATimeTrialPlayerController::StartRace()
 	if (GetPawn())
 	{
 		GetPawn()->EnableInput(this);
+	}
+
+	// show the mobile controls
+	if (MobileControlsWidget)
+	{
+		MobileControlsWidget->SetVisibility(ESlateVisibility::Visible);
 	}
 }
 

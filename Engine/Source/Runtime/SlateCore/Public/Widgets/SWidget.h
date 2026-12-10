@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -664,6 +665,9 @@ public:
 	//
 
 	bool NeedsPrepass() const { return bNeedsPrepass; }
+
+	/** True once the widget painted at least once, which a widget constructed but never laid out has not. Never reset. */
+	bool HasEverPainted() const { return bHasEverPainted; }
 	/** DEPRECATED version of SlatePrepass that assumes no scaling beyond AppScale*/
 	//UE_DEPRECATED(4.20, "SlatePrepass requires a layout scale to be accurate.")
 	SLATECORE_API void SlatePrepass();
@@ -906,13 +910,11 @@ public:
 	 */
 	virtual FChildren* GetAllChildren() { return GetChildren(); }
 
-#if WITH_SLATE_DEBUGGING
 	/**
 	 * Returns all Widgets, including widget hidden from the invalidation system.
 	 * This is used by the WidgetReflector.
 	 */
 	virtual FChildren* Debug_GetChildrenForReflector() { return GetAllChildren(); }
-#endif
 
 	/**
 	 * Checks is this widget can ever support keyboard focus.
@@ -1918,6 +1920,9 @@ private:
 
 	/** Is the PrepassLayoutScaleMultiplier set. */
 	uint8 bPrepassLayoutScaleMultiplierSet : 1;
+
+	/** Set by the first Paint, see HasEverPainted. */
+	uint8 bHasEverPainted : 1;
 
 #if UE_SLATE_WITH_DYNAMIC_INVALIDATION
 	template<class WidgetType, typename RequiredArgsPayloadType>

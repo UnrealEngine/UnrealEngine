@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "SReferenceViewer.h"
 #include "Dialogs/Dialogs.h"
@@ -36,7 +37,6 @@
 #include "Engine/AssetManager.h"
 #include "ReferenceViewer/SReferenceViewerFilterBar.h"
 #include "ReferenceViewer/SReferencedPropertiesNode.h"
-#include "Widgets/Docking/SDockTab.h"
 #include "Widgets/Input/SCheckBox.h"
 #include "Widgets/Input/SComboBox.h"
 #include "Widgets/Input/SComboButton.h"
@@ -46,7 +46,6 @@
 #include "ObjectTools.h"
 #include "Selection.h"
 #include "Interfaces/IPluginManager.h"
-#include "StatusBarSubsystem.h"
 
 #define LOCTEXT_NAMESPACE "ReferenceViewer"
 
@@ -223,18 +222,6 @@ void SReferenceViewer::Construct(const FArguments& InArgs)
 		{
 			Settings->SetSearchBreadthLimit(FixAndHideSearchBreadthLimit);
 			Settings->SetShowSearchableNames(bShowShowSearchableNames);
-		}
-	}
-
-	// Build the status bar widget if a parent tab was provided
-	TSharedRef<SWidget> StatusBarWidget = SNullWidget::NullWidget;
-	if (InArgs._ParentTab.IsValid())
-	{
-		const FName StatusBarName(FString::Printf(TEXT("ReferenceViewer_0x%llx"), reinterpret_cast<uint64>(this)));
-		if (UStatusBarSubsystem* StatusBarSubsystem = GEditor->GetEditorSubsystem<UStatusBarSubsystem>())
-		{
-			StatusBarWidget = StatusBarSubsystem->MakeStatusBarWidget(StatusBarName, InArgs._ParentTab.ToSharedRef());
-			StatusBarWidget->SetVisibility(TAttribute<EVisibility>::CreateLambda([ParentTab = TWeakPtr<SDockTab>(InArgs._ParentTab)]() { return (ParentTab.IsValid() && ParentTab.Pin()->GetVisualTabRole() == ETabRole::MajorTab) ? EVisibility::Visible : EVisibility::Collapsed; }));
 		}
 	}
 
@@ -685,13 +672,6 @@ void SReferenceViewer::Construct(const FArguments& InArgs)
 					]
 				]
 			]
-		]
-
-		// Status bar
-		+SVerticalBox::Slot()
-		.AutoHeight()
-		[
-			StatusBarWidget
 		]
 	];
 

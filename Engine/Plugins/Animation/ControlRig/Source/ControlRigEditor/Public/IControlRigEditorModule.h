@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -15,6 +16,7 @@
 DECLARE_LOG_CATEGORY_EXTERN(LogControlRigEditor, Log, All);
 
 class IToolkitHost;
+class IControlRigEditorAssetInterface;
 class UControlRigBlueprint;
 class UControlRigRuntimeAsset;
 class UControlRigGraphNode;
@@ -29,6 +31,10 @@ public:
 	UE_API virtual bool IsUnloadedClassAllowed(const FClassViewerInitializationOptions& InInitOptions, const TSharedRef< const IUnloadedBlueprintData > InUnloadedClassData, TSharedRef< FClassViewerFilterFuncs > InFilterFuncs) override;	
 
 	UE_API virtual bool MatchesFilter(const FAssetData& AssetData);
+
+	/** Toggles whether assets are filtered against the construction skeleton. The owning view
+	 *  (e.g. SControlRigAssetReferencePicker) must be refreshed afterward to re-run the filter. */
+	void SetFilterAssetBySkeleton(bool bInFilterAssetBySkeleton) { bFilterAssetBySkeleton = bInFilterAssetBySkeleton; }
 
 private:
 	bool bFilterAssetBySkeleton;
@@ -47,6 +53,9 @@ public:
 	{
 		return FModuleManager::LoadModuleChecked< IControlRigEditorModule >(TEXT("ControlRigEditor"));
 	}
+
+	/** Upgrades a control rig asset to store promisses. Needs to be called when an asset that didn't hold promises yet was loaded. */
+	virtual void UpgradeAssetToStorePromises(IControlRigEditorAssetInterface& InAsset) = 0;
 
 	/**
 	 * Creates an instance of a Control Rig editor.

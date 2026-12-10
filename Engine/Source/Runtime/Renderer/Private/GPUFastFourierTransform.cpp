@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "GPUFastFourierTransform.h"
 #include "SceneUtils.h"
@@ -105,38 +106,6 @@ namespace GPUFFT
 		}
 		return Result;
 	}
-
-	/**
-	* Decompose the input PowTwoLenght, as PowTwoLength = N X PowTwoBase X PowTwoBase X .. X PowTwoBase
-	* NB: This assumes the PowTwoLength and PowTwoBase are powers of two. 
-	*/
-	TArray<uint32> GetFactors(const uint32 PowTwoLength, const uint32 PowTwoBase)
-	{
-		TArray<uint32> FactorList;
-
-		// Early out. 
-		if (!FMath::IsPowerOfTwo(PowTwoLength) || !FMath::IsPowerOfTwo(PowTwoBase)) return FactorList;
-
-		const uint32 LogTwoLength = BitSize(PowTwoLength) - 1;
-		const uint32 LogTwoBase = BitSize(PowTwoBase) - 1;
-
-		const uint32 RemainderPower = LogTwoLength % LogTwoBase;
-		const uint32 BasePower = LogTwoLength / LogTwoBase;
-
-		for (uint32 idx = 0; idx < BasePower; idx++) 
-		{
-			FactorList.Add(PowTwoBase);
-		}
-
-		if (RemainderPower != 0)
-		{
-			uint32 Factor = 1 << RemainderPower;
-			FactorList.Add(Factor);
-		}
-			
-		return FactorList;
-	}
-
 
 	void SwapContents(FRDGTextureRef& TmpBuffer, FRDGTextureRef& DstBuffer)
 	{

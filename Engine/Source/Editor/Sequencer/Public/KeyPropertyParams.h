@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -97,6 +98,14 @@ public:
 
 	UE_API TPair<const FProperty*, FSourcePropertyValue> GetPropertyAndValue() const;
 	UE_API FSourcePropertyValue GetPropertyValue() const;
+
+	/**
+	 * Resolves the changed property's leaf property and the address of its value from ObjectsThatChanged[0].
+	 * Returns { nullptr, nullptr } on failure. Unlike GetPropertyValue(), this does not collapse object
+	 * properties to a raw UObject*, so callers can interpret the leaf themselves (e.g. read a soft object
+	 * property as its FSoftObjectPath, which survives even while the target asset is unloaded).
+	 */
+	UE_API TPair<const FProperty*, void*> GetLeafPropertyAndValueAddress() const;
 
 	/**
 	 * Gets the value of the property that changed.

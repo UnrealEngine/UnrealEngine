@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 using System;
 using System.Collections.Generic;
@@ -41,17 +42,17 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Chain of references to this plugin
 		/// </summary>
-		public string ReferenceChain;
+		public ReferenceChain ReferenceChain { get; set; }
 
 		/// <summary>
 		/// Constructor
 		/// </summary>
-		/// <param name="Info">The static plugin information</param>
-		/// <param name="ReferenceChain">Chain of references to this plugin</param>
-		public UEBuildPlugin(PluginInfo Info, string ReferenceChain)
+		/// <param name="info">The static plugin information</param>
+		/// <param name="referenceChain">Chain of references to this plugin</param>
+		public UEBuildPlugin(PluginInfo info, ReferenceChain referenceChain)
 		{
-			this.Info = Info;
-			this.ReferenceChain = ReferenceChain;
+			Info = info;
+			ReferenceChain = referenceChain;
 		}
 
 		/// <summary>

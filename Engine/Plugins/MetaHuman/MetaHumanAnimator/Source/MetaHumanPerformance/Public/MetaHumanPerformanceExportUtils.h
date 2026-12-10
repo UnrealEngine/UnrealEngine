@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -24,11 +25,10 @@ enum class EPerformanceExportRange : uint8
 };
 
 UENUM()
-enum class EPerformanceExportSkeleton
+enum class EPerformanceExportSkeleton : uint8
 {
-	PerformerSkeleton      UMETA(DisplayName = "Performer Skeleton", Tooltip = "Output a copy of the skeleton the body was solved against, preserving the performer's proportions"),
-	ExistingSkeleton	   UMETA(DisplayName = "Existing Skeleton", Tooltip = "Retarget onto a user-selected target skeleton via IK retargeting"),
-	Raw					   UMETA(Hidden, DisplayName = "Raw")
+	PerformerSkeleton      UMETA(DisplayName = "Performer (SMPL-FN)", Tooltip = "Output the body on the SMPL-FN skeleton the body was solved as, shaped to the performer's proportions"),
+	ExistingSkeleton	   UMETA(DisplayName = "Retarget", Tooltip = "Retarget onto a user-selected target skeleton via IK retargeting")
 };
 
 /** How to handle frames without solved body data during Animation Sequence export. */
@@ -134,15 +134,11 @@ public:
 	UPROPERTY(BlueprintReadWrite, Category = "Asset Placement")
 	FString PackagePath;
 
-	// The source skeletal mesh the body animation was solved against (populated by the body tracker actor).
-	// Required for body export; set automatically by the editor toolkit.Scripted callers must set it manually.
+	// The SMPL-FN skeletal mesh the body animation was solved as, shaped to the performer (populated by the
+	// body tracker actor). Set automatically by the editor toolkit; when left empty, as by scripted callers,
+	// it is built from the performance's body shape.
 	UPROPERTY(Transient)
 	TObjectPtr<class USkeletalMesh> SourceSkeletalMesh;
-
-	// The SMPL skeletal mesh the raw body animation was solved against (populated by the body tracker actor).
-	// Required for SMPL body export; set automatically by the editor toolkit.Scripted callers must set it manually.
-	UPROPERTY(Transient)
-	TObjectPtr<class USkeletalMesh> SMPLSourceSkeletalMesh;
 
 public:
 
@@ -313,8 +309,13 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "MetaHuman|Export")
 	static UE_API class ULevelSequence* ExportLevelSequence(class UMetaHumanPerformance* InPerformance, UMetaHumanPerformanceExportLevelSequenceSettings* InExportSettings = nullptr);
 
-	/** Bake Control Rig animation data of a particular frame from a Performance in the given Control Rig section */
-	static UE_API void BakeControlRigAnimationData(class UMetaHumanPerformance* InPerformance, class UMovieSceneSequence* InSequence, int32 InFrameNumber, class UMovieSceneControlRigParameterSection* InControlRigSection, const FTransform& InReferenceFrameRootPose, ERichCurveInterpMode InCurveInterpolation = RCIM_Constant, class UControlRig* InRecordControlRig = nullptr, const FVector& InVisualizeMeshHeightOffset = FVector::ZeroVector);
+	/**
+	 * Bake Control Rig animation data of a particular frame from a Performance in the given Control Rig section.
+	 * InBodyBoneTransforms are the frame's local bone transforms of the body the Control Rig drives, retargeted
+	 * from the SMPL-FN body; null for a Control Rig without body bones.
+	 * InHeadPoseFrameNumber is the frame whose head pose is keyed when InFrameNumber has none; INDEX_NONE for none.
+	 */
+	static UE_API void BakeControlRigAnimationData(class UMetaHumanPerformance* InPerformance, class UMovieSceneSequence* InSequence, int32 InFrameNumber, class UMovieSceneControlRigParameterSection* InControlRigSection, const FTransform& InReferenceFrameRootPose, ERichCurveInterpMode InCurveInterpolation = RCIM_Constant, class UControlRig* InRecordControlRig = nullptr, const FVector& InVisualizeMeshHeightOffset = FVector::ZeroVector, const TMap<FString, FTransform>* InBodyBoneTransforms = nullptr, int32 InHeadPoseFrameNumber = INDEX_NONE);
 
 	/** Bake Transform animation data of a particular frame from a Performance in the given 3D Transform section */
 	static UE_API void BakeTransformAnimationData(class UMetaHumanPerformance* InPerformance, class UMovieSceneSequence* InSequence, int32 InFrameNumber, class UMovieScene3DTransformSection* InTransformSection, ERichCurveInterpMode InCurveInterpolation = RCIM_Constant, const FTransform& InOffsetTransform = FTransform::Identity, const FVector& InVisualizeMeshHeightOffset = FVector::ZeroVector);
@@ -354,6 +355,9 @@ private:
 		FGuid Binding;
 		UObject* ObjectToBind = nullptr;
 		bool bEnableHeadMovementSwitch = false;
+
+		/** For a body Control Rig: the body's local bone transforms, one map per entry of the performance's animation data */
+		const TArray<TMap<FString, FTransform>>* BodyBoneTransforms = nullptr;
 	};
 
 	/** Internal helper function to bake the Animation data from a MetaHuman Performance into a Control Rig Track */

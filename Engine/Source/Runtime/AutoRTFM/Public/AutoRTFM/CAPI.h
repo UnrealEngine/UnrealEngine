@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -49,11 +50,6 @@ extern "C"
 		autortfm_transaction_committed,
 		autortfm_transaction_aborted_by_request,
 		autortfm_transaction_aborted_by_language,
-		autortfm_transaction_rejected_during_unwind,
-		autortfm_transaction_rejected_during_commit,
-		autortfm_transaction_rejected_during_abort,
-		autortfm_transaction_rejected_during_retry,
-		autortfm_transaction_rejected_during_complete,
 		autortfm_transaction_aborted_by_cascading_abort,
 		autortfm_transaction_aborted_by_cascading_retry,
 	} autortfm_transaction_status;
@@ -226,7 +222,7 @@ UE_AUTORTFM_CRITICAL_INLINE void autortfm_debug_dump_ir(void) AUTORTFM_NOEXCEPT 
 	// This function is handled specially in the compiler and will be constant
 	// folded as autortfm_status_on_track in closed code, or preserved as a
 	// function call in open code.
-	UE_AUTORTFM_API autortfm_context_status autortfm_get_context_status(void) AUTORTFM_NOEXCEPT;
+	AUTORTFM_OPEN UE_AUTORTFM_API autortfm_context_status autortfm_get_context_status(void) AUTORTFM_NOEXCEPT;
 #else
 UE_AUTORTFM_CRITICAL_INLINE autortfm_context_status autortfm_get_context_status(void) AUTORTFM_NOEXCEPT
 {
@@ -240,7 +236,7 @@ UE_AUTORTFM_CRITICAL_INLINE autortfm_context_status autortfm_get_context_status(
 	// as a constant-folding optimization for non-optimized builds.
 	// This function is handled specially in the compiler and will be constant
 	// folded if possible.
-	UE_AUTORTFM_API bool autortfm_is_context_status(autortfm_context_status Status) AUTORTFM_NOEXCEPT;
+	AUTORTFM_OPEN UE_AUTORTFM_API bool autortfm_is_context_status(autortfm_context_status Status) AUTORTFM_NOEXCEPT;
 #else
 UE_AUTORTFM_CRITICAL_INLINE bool autortfm_is_context_status(autortfm_context_status Status) AUTORTFM_NOEXCEPT
 {
@@ -394,8 +390,10 @@ UE_AUTORTFM_CRITICAL_INLINE void autortfm_record_open_write_with_flags(
 	};
 
 #if UE_AUTORTFM_ENABLED
-	UE_AUTORTFM_API void autortfm_register_open_to_closed_functions(struct autortfm_open_to_closed_table* Table) AUTORTFM_NOEXCEPT;
-	UE_AUTORTFM_API void autortfm_unregister_open_to_closed_functions(struct autortfm_open_to_closed_table* Table) AUTORTFM_NOEXCEPT;
+	AUTORTFM_DISABLE UE_AUTORTFM_API void autortfm_register_open_to_closed_functions(
+		struct autortfm_open_to_closed_table* Table) AUTORTFM_NOEXCEPT;
+	AUTORTFM_DISABLE UE_AUTORTFM_API void autortfm_unregister_open_to_closed_functions(
+		struct autortfm_open_to_closed_table* Table) AUTORTFM_NOEXCEPT;
 #else
 UE_AUTORTFM_CRITICAL_INLINE void autortfm_register_open_to_closed_functions(autortfm_open_to_closed_table* Table) AUTORTFM_NOEXCEPT
 {
@@ -408,7 +406,7 @@ UE_AUTORTFM_CRITICAL_INLINE void autortfm_unregister_open_to_closed_functions(au
 #endif
 
 #if UE_AUTORTFM_ENABLED
-	UE_AUTORTFM_API bool autortfm_is_on_current_transaction_stack(void* Ptr) AUTORTFM_NOEXCEPT;
+	AUTORTFM_OPEN UE_AUTORTFM_API bool autortfm_is_on_current_transaction_stack(void* Ptr) AUTORTFM_NOEXCEPT;
 #else
 UE_AUTORTFM_CRITICAL_INLINE bool autortfm_is_on_current_transaction_stack(void* Ptr) AUTORTFM_NOEXCEPT
 {
@@ -490,7 +488,7 @@ UE_AUTORTFM_CRITICAL_INLINE void autortfm_did_free(void* ptr) AUTORTFM_NOEXCEPT
 // be injected by the compiler into a global constructor in the AutoRTFM compiled
 // code.
 #if UE_AUTORTFM_ENABLED
-	UE_AUTORTFM_API void autortfm_check_abi(void* ptr, size_t size) AUTORTFM_NOEXCEPT;
+	AUTORTFM_DISABLE UE_AUTORTFM_API void autortfm_check_abi(void* ptr, size_t size) AUTORTFM_NOEXCEPT;
 #else
 UE_AUTORTFM_CRITICAL_INLINE void autortfm_check_abi(void* ptr, size_t size) AUTORTFM_NOEXCEPT
 {

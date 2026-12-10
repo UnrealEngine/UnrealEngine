@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -171,9 +172,10 @@ public:
 		: FEdGraphSchemaAction()
 		, EdGraphPin(nullptr)
 		, bLocalVariable(false)
+		, bCreateVariableNode(true)
 	{}
 
-	UE_API FRigVMEdGraphSchemaAction_PromoteToVariable(UEdGraphPin* InEdGraphPin, bool InLocalVariable);
+	UE_API FRigVMEdGraphSchemaAction_PromoteToVariable(UEdGraphPin* InEdGraphPin, bool InLocalVariable, bool InCreateVariableNode = true);
 
 	virtual bool IsA(const FName& InType) const override
 	{
@@ -182,10 +184,17 @@ public:
 
 	UE_API virtual UEdGraphNode* PerformAction(UEdGraph* ParentGraph, UEdGraphPin* FromPin, const FVector2f& Location, bool bSelectNewNode) override;
 
+	/** Delegate raised after a pin is interactively promoted to a variable */
+	DECLARE_MULTICAST_DELEGATE_ThreeParams(FRigVMOnPinPromotedToVariable, UObject* /** OwningAsset */, const FName& /** VariableName */, bool /** bIsLocalVariable */);
+
+	/** Broadcasts once each time a pin is interactively promoted to a member or local variable. */
+	static UE_API FRigVMOnPinPromotedToVariable OnPinPromotedToVariable;
+
 private:
 
 	UEdGraphPin* EdGraphPin;
 	bool bLocalVariable;
+	bool bCreateVariableNode;
 };
 
 USTRUCT()
@@ -220,6 +229,30 @@ public:
 private:
 
 	UEdGraphPin* EdGraphPin;
+};
+
+USTRUCT()
+struct FRigVMEdGraphSchemaAction_NewComment : public FEdGraphSchemaAction
+{
+	GENERATED_BODY()
+
+public:
+
+	static FName StaticGetTypeId()
+	{
+		static const FLazyName Type("FRigVMEdGraphSchemaAction_NewComment");
+		return Type;
+	}
+	virtual FName GetTypeId() const override { return StaticGetTypeId(); }
+
+	UE_API FRigVMEdGraphSchemaAction_NewComment();
+
+	virtual bool IsA(const FName& InType) const override
+	{
+		return InType == GetTypeId();
+	}
+
+	UE_API virtual UEdGraphNode* PerformAction(UEdGraph* ParentGraph, UEdGraphPin* FromPin, const FVector2f& Location, bool bSelectNewNode) override;
 };
 
 USTRUCT()
@@ -342,6 +375,8 @@ public:
 	using UEdGraphSchema::RequestVariableDropOnPin;
 	UE_API virtual bool RequestVariableDropOnPin(UEdGraph* InGraph, const FRigVMExternalVariable& InVariableToDrop, UEdGraphPin* InPin, const FVector2D& InDropPosition, const FVector2D& InScreenPosition) const;
 	UE_API virtual bool IsStructEditable(UStruct* InStruct) const;
+	static UE_API void RegisterEditableStruct(TNonNullPtr<const UScriptStruct> InStruct); // Game-thread only
+	static UE_API void UnregisterEditableStruct(TNonNullPtr<const UScriptStruct> InStruct); // Game-thread only
 	UE_API virtual void SetNodePosition(UEdGraphNode* Node, const FVector2f& Position) const override;
 	using UEdGraphSchema::SetNodePosition;
 	UE_API void SetNodePosition(UEdGraphNode* Node, const FVector2D& Position, bool bSetupUndo) const;
@@ -367,6 +402,9 @@ public:
 	UE_API virtual bool SupportsPreviewFromHereOnNode(const UEdGraphNode* InNode) const;
 	UE_API virtual bool AllowsFuzzyActionFiltering(const FEdGraphSchemaAction& InCurrentAction) const override;
 	UE_API virtual float GetActionFilteredWeight(const FEdGraphSchemaAction& InCurrentAction, const TArray<FString>& InFilterTerms, const TArray<FString>& InSanitizedFilterTerms, const TArray<UEdGraphPin*>& DraggedFromPins) const override;
+	UE_API virtual bool IsCacheVisualizationOutOfDate(int32 InVisualizationCacheID) const override;
+	UE_API virtual int32 GetCurrentVisualizationCacheID() const override;
+	UE_API virtual void ForceVisualizationCacheClear() const override;
 
 	/** Returns true if the schema supports the script type */
 	UE_API bool SupportsPinType(const UScriptStruct* ScriptStruct) const;
@@ -410,6 +448,8 @@ private:
 	const UEdGraphPin* LastPinForCompatibleCheck = nullptr;
 	bool bLastPinWasInput;
 	mutable UEdGraphPin* PinBeingDropped = nullptr;
+
+	static UE_API int32 CurrentCacheRefreshID;
 
 #if WITH_EDITOR
 	mutable TArray<UEdGraphNode*> NodesBeingInteracted;

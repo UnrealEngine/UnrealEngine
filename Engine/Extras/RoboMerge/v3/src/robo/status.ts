@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 import { ContextualLogger } from '../common/logger';
 import { Branch } from './branch-interfaces';
@@ -23,6 +24,7 @@ export class Status {
 			// No running bot (e.g. preview) — set display_name from config or fall back to branch name
 			status.display_name = branch.displayName
 		}
+		return status
 	}
 
 	addWarning(warning: string) {
@@ -73,7 +75,7 @@ export class Status {
 			}
 		}
 
-		if (this.allBranches.length > 0 && branches.length === 0) {
+		if (this.filteredToNothing || (this.allBranches.length > 0 && branches.length === 0)) {
 			result.insufficientPrivelege = true
 		}
 		return result
@@ -93,6 +95,7 @@ export class Status {
 		const result = new Status(data.startTime, data.version, logger)
 		result.allBranches = data.allBranches
 		result.botStates = data.botStates
+		result.filteredToNothing = data.filteredToNothing === true
 		return result
 	}
 
@@ -115,11 +118,21 @@ export class Status {
 
 		for (const vis of branchVisibility) {
 			if (userPrivileges.has(vis)) {
-				// @todo filter flow lists if individual branch bot filtered
 				return true
 			}
 		}
 		return false
+	}
+
+	restrictToUser(tags: Set<string>) {
+		const visible = this.allBranches.filter(
+			status => Status.includeBranch(status.def.visibility, tags, this.statusLogger))
+
+		this.filteredToNothing = this.filteredToNothing || (visible.length === 0 && this.allBranches.length > 0)
+		this.allBranches = visible
+
+		const visibleBots = new Set(visible.map(status => status.bot))
+		this.botStates = this.botStates.filter(([name]) => visibleBots.has(name))
 	}
 
 	static makeBranchDef(branch: Branch) {
@@ -138,6 +151,7 @@ export class Status {
 	private allBranches: BranchStatus[] = []
 	private botStates: [string, GraphBotState][] = []
 	private validationWarnings: string[] = []
+	private filteredToNothing: boolean = false
 }
 
 export function preprocess(data: UserStatusData) {

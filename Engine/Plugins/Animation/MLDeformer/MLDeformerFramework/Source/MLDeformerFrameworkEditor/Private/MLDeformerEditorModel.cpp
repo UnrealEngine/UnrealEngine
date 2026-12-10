@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "MLDeformerEditorModel.h"
 #include "IDetailsView.h"
@@ -623,14 +624,21 @@ namespace UE::MLDeformer
 		UWorld* World = PreviewScene->GetWorld();
 		for (FMLDeformerEditorActor* EditorActor : EditorActors)
 		{
-			if (EditorActor)
-			{				
+			if (EditorActor && EditorActor->GetActor())
+			{
 				ActorsToDestroy.Add(EditorActor->GetActor());
 			}
 		}
 
 		// Now delete the editor actors, which removes components.
 		DeleteEditorActors();
+
+		// The preview scene releases its world on engine pre-exit, before Slate shutdown destroys the toolkit that owns this model.
+		// QUIT_EDITOR takes that path with the asset editor still open, and the actors are collected together with the world.
+		if (!World)
+		{
+			return;
+		}
 
 		for (AActor* Actor : ActorsToDestroy)
 		{
@@ -970,6 +978,10 @@ namespace UE::MLDeformer
 			{
 				USkeletalMesh* CompareSkelMesh = Model->GetSkeletalMesh();
 				const int32 InstanceIndex = EditorActor->GetActorTypeInstanceIndex();
+				if (!VizSettings->GetCompareActors().IsValidIndex(InstanceIndex))
+				{
+					continue;
+				}
 				const FMLDeformerCompareActor& CompareActor = VizSettings->GetCompareActors()[InstanceIndex];
 				UMLDeformerAsset* DeformerAsset = CompareActor.DeformerAsset.LoadSynchronous();
 				if (!IsCompatibleDeformer(DeformerAsset))
@@ -1015,17 +1027,17 @@ namespace UE::MLDeformer
 
 	void FMLDeformerEditorModel::OnTimeSliderScrubPositionChanged(double NewScrubTime, bool bIsScrubbing)
 	{
+		bIsScrubbingTimeline = bIsScrubbing;
 		float PlayOffset = static_cast<float>(NewScrubTime);
 
 		UMLDeformerVizSettings* VizSettings = Model->GetVizSettings();
-		bool bFrameChanged = true;
 		if (VizSettings->GetVisualizationMode() == EMLDeformerVizMode::TrainingData)
 		{
 			const int32 TargetFrame = GetTrainingFrameAtTime(NewScrubTime);
 			PlayOffset = GetTrainingTimeAtFrame(TargetFrame);
 			for (FMLDeformerEditorActor* EditorActor : EditorActors)
 			{
-				if (EditorActor && EditorActor->IsTrainingActor())
+				if (EditorActor && EditorActor->IsTrainingActor() && (!bIsScrubbing || EditorActor->GetTypeID() == ActorID_Train_Base))
 				{
 					EditorActor->SetPlayPosition(PlayOffset);
 				}
@@ -1058,7 +1070,6 @@ namespace UE::MLDeformer
 			VizSettings->SetTestingFrameNumber(TargetFrame);
 		}
 		
-		bIsScrubbingTimeline = bIsScrubbing;
 		UpdatePaintModePose(/*bFullUpdate=*/!bIsScrubbing);
 
 		// If we scrubbed and we were playing before, and we are in ground truth heat map mode, then we need to possibly enable the heatmap again.
@@ -1209,7 +1220,7 @@ namespace UE::MLDeformer
 		}
 		else if (Property->GetFName() == UMLDeformerVizSettings::GetCompareActorsPropertyName())
 		{
-			const int32 ArrayIndex = PropertyChangedEvent.GetArrayIndex(PropertyChangedEvent.Property->GetFName().ToString());
+			const int32 ArrayIndex = PropertyChangedEvent.GetArrayIndex(PropertyChangedEvent.Property);
 
 			// Make sure we're not moving elements.
 			switch (PropertyChangedEvent.ChangeType)
@@ -1237,7 +1248,13 @@ namespace UE::MLDeformer
 					AddCompareActor(ArrayIndex);
 					break;
 				}
-				default:;
+				default:
+				{
+					RemoveAllCompareActors();
+					CreateTestCompareActors(GetWorld());
+					UpdateMeshOffsetFactors();
+					break;
+				}
 			};
 
 			TriggerInputAssetChanged(true);
@@ -1405,7 +1422,6 @@ namespace UE::MLDeformer
 		const FMLDeformerEditorActor* BaseActor = GetVisualizationModeBaseActor();
 		const bool bIsPlaying = (BaseActor && BaseActor->IsPlaying());
 		const UMLDeformerVizSettings* VizSettings = Model->GetVizSettings();
-		const bool bInTestMode = (VizSettings->GetVisualizationMode() == EMLDeformerVizMode::TestData);
 
 		if (bIsPlaying && VizSettings->GetHeatMapMode() == EMLDeformerHeatMapMode::GroundTruth)
 		{
@@ -1623,7 +1639,13 @@ namespace UE::MLDeformer
 		FText Result;
 		if (InSkelMesh && InAnimSeq)
 		{
-			if (!InSkelMesh->GetSkeleton()->IsCompatibleForEditor(InAnimSeq->GetSkeleton()))
+			const USkeleton* MeshSkeleton = InSkelMesh->GetSkeleton();
+			const USkeleton* AnimSkeleton = InAnimSeq->GetSkeleton();
+			if (!MeshSkeleton || !AnimSkeleton)
+			{
+				return LOCTEXT("SkeletonMissing", "The skeletal mesh or animation sequence has no skeleton.");
+			}
+			if (!MeshSkeleton->IsCompatibleForEditor(AnimSkeleton))
 			{
 				Result = LOCTEXT("SkeletonMismatch", "The base skeletal mesh and anim sequence use incompatible skeletons. The animation might not play correctly.");
 			}
@@ -1926,7 +1948,7 @@ namespace UE::MLDeformer
 		FMLDeformerSampler* Sampler = GetSamplerForActiveAnim();
 
 		// Make sure that before we render anything, that our sampler is ready.
-		if (Sampler && !Sampler->IsInitialized())
+		if (!IsScrubbingTimeline() && Sampler && !Sampler->IsInitialized())
 		{
 			const int32 ActiveAnimIndex = GetActiveTrainingInputAnimIndex();
 			Sampler->Init(this, ActiveAnimIndex); // This can still fail.
@@ -1942,7 +1964,7 @@ namespace UE::MLDeformer
 		{
 			const TArray<float>& VertexDeltas = Sampler->GetVertexDeltas();
 			const TArray<FVector3f>& LinearSkinnedPositions = Sampler->GetSkinnedVertexPositions();
-			bool bDrawDeltas = VizSettings->GetDrawVertexDeltas();
+			bool bDrawDeltas = VizSettings->GetDrawVertexDeltas() && !IsScrubbingTimeline();
 
 			// Disable drawing deltas when we're playing the training anim sequence, as that can get too slow.
 			const FMLDeformerEditorActor* BaseActor = FindEditorActor(ActorID_Train_Base);
@@ -1979,6 +2001,10 @@ namespace UE::MLDeformer
 					// Render a delta for every render vertex in this LOD.
 					if (!Mapping.IsEmpty()) // If we have LOD mapping data.
 					{
+						if (SkinnedPositions.IsEmpty())
+						{
+							return;
+						}
 						const TArray<int32>& MeshToImportVertexMap = SkelMesh->GetImportedModel()->LODModels[0].MeshToImportVertexMap;
 						for (int32 RenderVertexIndex = 0; RenderVertexIndex < Mapping.Num(); ++RenderVertexIndex)
 						{
@@ -2025,24 +2051,23 @@ namespace UE::MLDeformer
 			TSharedPtr<SMLDeformerDebugSelectionWidget> DebugWidget = Editor->GetDebugWidget();
 			for (TSharedPtr<FMLDeformerDebugActor> DebuggableActor : DebugWidget->GetActors())
 			{
-				if (!DebuggableActor.IsValid() || 
-					!IsValid(DebuggableActor->Actor) || 
-					!DebuggableActor->Actor->GetOuter())
+				const AActor* Actor = DebuggableActor.IsValid() ? DebuggableActor->Actor.Get() : nullptr;
+				if (!Actor || !Actor->GetOuter())
 				{
 					continue;
 				}
 
 				// Get the actor's bounding box.
-				const UWorld* World = DebuggableActor->Actor->GetWorld();
+				const UWorld* World = Actor->GetWorld();
 				FVector Center;
 				FVector Extents;
-				DebuggableActor->Actor->GetActorBounds(true, Center, Extents, false);
+				Actor->GetActorBounds(true, Center, Extents, false);
 
-				const FVector TextStart = DebuggableActor->Actor->GetTransform().GetTranslation();
-				Name = DebuggableActor->Actor->GetName();
+				const FVector TextStart = Actor->GetTransform().GetTranslation();
+				Name = Actor->GetName();
 				FColor TextColor;
 				FColor BoxColor;
-				if (DebuggableActor->Actor == ActiveDebugActor)
+				if (Actor == ActiveDebugActor)
 				{
 					TextColor = FColor::Yellow;
 					BoxColor = FColor::Green;
@@ -2061,6 +2086,11 @@ namespace UE::MLDeformer
 
 	void FMLDeformerEditorModel::SampleDeltas()
 	{
+		if (IsScrubbingTimeline())
+		{
+			return;
+		}
+
 		UMLDeformerVizSettings* VizSettings = Model->GetVizSettings();
 		ClampCurrentTrainingFrameIndex();
 
@@ -2084,7 +2114,7 @@ namespace UE::MLDeformer
 	{
 		UMLDeformerVizSettings* VizSettings = Model->GetVizSettings();
 		ClampCurrentTrainingFrameIndex();
-		if (CurrentTrainingFrame != VizSettings->GetTrainingFrameNumber())
+		if (!IsScrubbingTimeline() && CurrentTrainingFrame != VizSettings->GetTrainingFrameNumber())
 		{
 			OnTrainingDataFrameChanged();
 		}
@@ -2095,7 +2125,7 @@ namespace UE::MLDeformer
 		UMLDeformerVizSettings* VizSettings = Model->GetVizSettings();
 
 		// If the current frame number changed, re-sample the deltas if needed.
-		if (CurrentTrainingFrame != VizSettings->GetTrainingFrameNumber())
+		if (!IsScrubbingTimeline() && CurrentTrainingFrame != VizSettings->GetTrainingFrameNumber())
 		{
 			CurrentTrainingFrame = VizSettings->GetTrainingFrameNumber();
 			if (VizSettings->GetDrawVertexDeltas() && VizSettings->GetVisualizationMode() == EMLDeformerVizMode::TrainingData)

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 #pragma once
 
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
@@ -14,6 +15,7 @@
 #include "VerseVM/VVMProcedure.h"
 #include "VerseVM/VVMRestValue.h"
 #include "VerseVM/VVMShape.h"
+#include "VerseVM/VVMVerseAccessSpecifier.h"
 
 class UObject;
 class UVerseClass;
@@ -63,8 +65,28 @@ enum class EArchetypeEntryFlags : uint8
 	Var = 1 << 5,
 	/// If the field is accessible from engine gameplay systems
 	AccessibleFromEngineGameplay = 1 << 6,
+	/// If the field has the @predicts_extern attribute
+	PredictsExtern = 1 << 7,
 };
 ENUM_CLASS_FLAGS(EArchetypeEntryFlags)
+
+/// VM-side access specifier: bundles an access level with optional scope paths (one per scoped-access scope).
+struct VAccessSpecifier : VCell
+{
+	DECLARE_DERIVED_VCPPCLASSINFO(COREUOBJECT_API, VCell);
+	COREUOBJECT_API static TGlobalTrivialEmergentTypePtr<&StaticCppClassInfo> GlobalTrivialEmergentType;
+
+	AUTORTFM_DISABLE COREUOBJECT_API static VAccessSpecifier& New(FAllocationContext Context, EVerseAccessLevel InKind, VArray* InScopePaths = nullptr);
+
+	AUTORTFM_DISABLE static void SerializeLayout(FAllocationContext Context, VAccessSpecifier*& This, FStructuredArchiveVisitor& Visitor);
+	AUTORTFM_DISABLE void SerializeImpl(FAllocationContext Context, FStructuredArchiveVisitor& Visitor);
+
+	EVerseAccessLevel Kind = EVerseAccessLevel::Public;
+	TWriteBarrier<VArray> ScopePaths;
+
+private:
+	AUTORTFM_DISABLE VAccessSpecifier(FAllocationContext Context, EVerseAccessLevel InKind, VArray* InScopePaths);
+};
 
 /// Represents the sequence of fields in a class body, a constructor function or an archetype instantiation.
 struct VArchetype : VCell
@@ -86,12 +108,16 @@ struct VArchetype : VCell
 		bool HasDefaultValueExpression() const;
 		bool IsInstanced() const;
 		bool IsPredicts() const;
+		bool IsPredictsExtern() const;
 		bool IsVar() const;
 
 		/// Checks if the entry refers to a method that is unbound (i.e. has no `Self`).
 		COREUOBJECT_API bool IsMethod() const;
 
 		TWriteBarrier<VUniqueString> Name;
+
+		/// Verse access level declared on this field, plus scope paths for scoped access. Null means default (Public).
+		TWriteBarrier<VAccessSpecifier> Access;
 
 		/// For data members, the declared type.
 		TWriteBarrier<VValue> Type;
@@ -131,18 +157,20 @@ struct VArchetype : VCell
 	AUTORTFM_DISABLE static void SerializeLayout(FAllocationContext Context, VArchetype*& This, FStructuredArchiveVisitor& Visitor);
 	AUTORTFM_DISABLE void SerializeImpl(FAllocationContext Context, FStructuredArchiveVisitor& Visitor);
 
+	TArrayView<VEntry> GetEntries() { return TArrayView<VEntry>(Entries, NumEntries); }
+
 	/// This loads the method that matches the given name. If it does not exist, returns `VValue()`.
 	AUTORTFM_DISABLE COREUOBJECT_API VValue LoadFunction(FAllocationContext Context, VUniqueString& FieldName, VValue SelfObject);
 
 private:
-	static VArchetype& NewUninitialized(FAllocationContext Context, const uint32 InNumEntries)
+	AUTORTFM_DISABLE static VArchetype& NewUninitialized(FAllocationContext Context, const uint32 InNumEntries)
 	{
 		size_t NumBytes = offsetof(VArchetype, Entries) + InNumEntries * sizeof(Entries[0]);
 		return *new (Context.AllocateFastCell(NumBytes)) VArchetype(Context, InNumEntries);
 	}
 
-	VArchetype(FAllocationContext Context, VValue InNextArchetype, const TArray<VEntry>& InEntries);
-	VArchetype(FAllocationContext Context, const uint32 InNumEntries);
+	AUTORTFM_DISABLE VArchetype(FAllocationContext Context, VValue InNextArchetype, const TArray<VEntry>& InEntries);
+	AUTORTFM_DISABLE VArchetype(FAllocationContext Context, const uint32 InNumEntries);
 
 	friend struct VClass;
 };
@@ -174,6 +202,7 @@ struct VClass : VNamedType
 		CustomAttribute = 1 << 10,
 		Unique = 1 << 11,
 		EmulateCaseInsensitiveOverrides = 1 << 12,
+		RequiresNativeProperties = 1 << 13,
 	};
 
 	EKind GetKind() const { return Kind; }
@@ -181,6 +210,7 @@ struct VClass : VNamedType
 	bool IsInterface() const { return GetKind() == EKind::Interface; }
 
 	bool IsNativeRepresentation() const { return EnumHasAllFlags(Flags, EFlags::NativeRepresentation); }
+	bool RequiresNativeProperties() const { return EnumHasAllFlags(Flags, EFlags::RequiresNativeProperties); }
 	bool IsNativeStruct() const { return IsNativeRepresentation() && IsStruct(); }
 	bool IsNativeStructWithObjectReferences() const { return EnumHasAllFlags(Flags, EFlags::NativeStructWithObjectReferences); }
 	bool IsPredicts() const { return EnumHasAllFlags(Flags, EFlags::Predicts); }
@@ -228,7 +258,7 @@ struct VClass : VNamedType
 	   @param InArchetype           The sequence of fields and blocks in the class body.
 	   @param InConstructor         The class body's bytecode that initializes its fields.
 	 */
-	static VClass& New(
+	AUTORTFM_DISABLE static VClass& New(
 		FAllocationContext Context,
 		VPackage* InPackageScope,
 		VArray* InRelativePath,
@@ -244,7 +274,7 @@ struct VClass : VNamedType
 		VProcedure& InConstructor,
 		VProcedure* InBlocks = nullptr);
 
-	bool SubsumesImpl(FAllocationContext, VValue);
+	AUTORTFM_DISABLE bool SubsumesImpl(FAllocationContext, VValue);
 
 	AUTORTFM_DISABLE static void SerializeLayout(FAllocationContext Context, VClass*& This, FStructuredArchiveVisitor& Visitor);
 	AUTORTFM_DISABLE void SerializeImpl(FAllocationContext Context, FStructuredArchiveVisitor& Visitor);
@@ -271,16 +301,13 @@ private:
 
 	AUTORTFM_DISABLE COREUOBJECT_API VClass(FAllocationContext Context, int32 NumInherited);
 
-	/// Walks a chain of archetypes recursively, calling FieldCallbackProc for each entry.
-	/// BaseIndex is added to the entry indices passed to FieldCallbackProc; initial callers probably just want 0.
-	AUTORTFM_DISABLE static void WalkArchetypeFields(
+	AUTORTFM_DISABLE static void WalkArchetypeChain(
 		FAllocationContext Context,
 		VArchetype& InArchetype,
 		VClass& InClass,
 		VArchetype* InNextArchetype,
-		int32& BaseIndex,
-		TFunction<void(int32&)> WalkSuper,
-		TFunction<void(VArchetype::VEntry&, int32, VClass&)> FieldCallbackProc);
+		TFunction<void()> WalkSuper,
+		TFunction<void(VClass&, VArchetype&)> WalkArchetype);
 
 	/// Creates an associated UClass or UScriptStruct for this VClass
 	AUTORTFM_DISABLE FOpResult BindNativeClass(FAllocationContext Context, bool bImported);
@@ -292,7 +319,7 @@ private:
 
 	AUTORTFM_DISABLE VShape* CreateShapeForUStruct(
 		FAllocationContext Context,
-		TFunction<FProperty*(VArchetype::VEntry&, int32)>&& CreateProperty,
+		TFunction<FProperty*(VClass&, VArchetype&, int32)>&& CreateProperty,
 		TFunction<UFunction*(VArchetype::VEntry&)>&& CreateFunction);
 	AUTORTFM_DISABLE VShape* CreateShapeForExistingUStruct(FAllocationContext Context);
 	UFunction* MaybeCreateUFunctionForCallee(Verse::FAllocationContext Context, VFunction& Callee);

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "EOSSharedModule.h"
 
@@ -16,12 +17,18 @@
 
 #define CONFIG_SECTION_NAME TEXT("EOSSDK")
 
+// UE 5.9: an offline game target (GlobalDefinitions "UE59_OFFLINE_GAME=1") never loads the EOS SDK, as -NoEOS does
+// at all; its editor keeps EOS. Default 0: 5.8's behaviour.
+#ifndef UE59_OFFLINE_GAME
+#define UE59_OFFLINE_GAME 0
+#endif
+
 IMPLEMENT_MODULE(FEOSSharedModule, EOSShared);
 
 void FEOSSharedModule::StartupModule()
 {
 #if WITH_EOS_SDK
-	const bool bNoEOS = FParse::Param(FCommandLine::Get(), TEXT("NoEOS"));
+	const bool bNoEOS = (UE59_OFFLINE_GAME && !WITH_EDITOR) || FParse::Param(FCommandLine::Get(), TEXT("NoEOS")); // UE 5.9
 	const bool bAlreadyRegistered = IModularFeatures::Get().IsModularFeatureAvailable(IEOSSDKManager::GetModularFeatureName());
 	if (bNoEOS || bAlreadyRegistered)
 	{

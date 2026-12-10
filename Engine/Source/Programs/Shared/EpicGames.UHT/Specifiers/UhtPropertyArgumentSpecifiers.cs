@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 using System;
 using System.Collections.Generic;
@@ -75,6 +76,10 @@ namespace EpicGames.UHT.Parsers
 				else if (key.Equals("hasdefault", StringComparison.OrdinalIgnoreCase))
 				{
 					context.PropertySettings.PropertyExportFlags |= UhtPropertyExportFlags.VerseDefaultValue;
+				}
+				else
+				{
+					specifierContext.Type.LogError($"Verse specifier option '{kvp.Key}' is unknown or not valid on a function");
 				}
 			}
 		}

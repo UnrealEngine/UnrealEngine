@@ -70,14 +70,25 @@ set COMPILER_VERSION_NAME=VS2015
 set UE_MODULE_LOCATION=%BUILD_SCRIPT_DIR%..\..
 set UE_ENGINE_LOCATION=%UE_MODULE_LOCATION%\..\..\..
 
-set PYTHON_EXECUTABLE_LOCATION=%UE_ENGINE_LOCATION%\Binaries\ThirdParty\Python3\Win64\python.exe
-set PYTHON_VERSION=3.11
+rem Python locations and version come from Python3\PythonVersions.bat (it sets PYTHON_VERSION, PYTHON_EXE and the
+rem SDK paths). Set UE_PYTHON_VERSION=<major.minor> to build boost::python for a checked-in version other than the default.
+call "%UE_ENGINE_LOCATION%\Source\ThirdParty\Python3\PythonVersions.bat" %UE_PYTHON_VERSION% Win64
+if errorlevel 1 exit /B 1
+set PYTHON_EXECUTABLE_LOCATION=%PYTHON_EXE%
 
 set BUILD_LOCATION=%UE_MODULE_LOCATION%\Intermediate
 
 set INSTALL_INCLUDEDIR=include
 
-set INSTALL_LOCATION=%UE_MODULE_LOCATION%\Deploy\%REPOSITORY_NAME%-%LIBRARY_VERSION%
+rem Set BOOST_INSTALL_LOCATION=<folder> to install somewhere other than Deploy, e.g. to build one library (such as
+rem boost::python for a new Python version) without replacing the deployed ones: the install location's include and
+rem <compiler>\<arch> folders are deleted before installing, so pointing it at a scratch folder leaves Deploy untouched.
+rem Then copy the new library's files into Deploy by hand.
+if defined BOOST_INSTALL_LOCATION (
+    set INSTALL_LOCATION=%BOOST_INSTALL_LOCATION%
+) else (
+    set INSTALL_LOCATION=%UE_MODULE_LOCATION%\Deploy\%REPOSITORY_NAME%-%LIBRARY_VERSION%
+)
 set INSTALL_INCLUDE_LOCATION=%INSTALL_LOCATION%\%INSTALL_INCLUDEDIR%
 set INSTALL_WIN_ARCH_LOCATION=%INSTALL_LOCATION%\%COMPILER_VERSION_NAME%\%ARCH_NAME%
 set INSTALL_LIB_LOCATION=%INSTALL_WIN_ARCH_LOCATION%\lib
@@ -115,12 +126,14 @@ if %ALREADY_HAVE_SOURCES%==0 (
     set BOOST_URL=https://archives.boost.io/release/%LIBRARY_VERSION%/source/!BOOST_ZIP_FILE!
     echo [!time!] Downloading !BOOST_URL!...
     powershell -Command "(New-Object Net.WebClient).DownloadFile('!BOOST_URL!', '!BOOST_ZIP_FILE!')"
-    if not errorlevel 0 goto error
+    if errorlevel 1 goto error
+    if not exist !BOOST_ZIP_FILE! goto error
 
-    rem Extract ZIP file.
+    rem Extract ZIP file. Windows' tar exits with an error on Boost's zips even when extraction works (it skips
+    rem entries with an empty name), so check the extracted sources instead of its exit code.
     echo [!time!] Extracting !BOOST_ZIP_FILE!...
     tar -xf !BOOST_ZIP_FILE!
-    if not errorlevel 0 goto error
+    if not exist %LIBRARY_VERSION_FILENAME%\bootstrap.bat goto error
 ) else (
     echo Expecting sources to already be available at '%BUILD_LOCATION%\%LIBRARY_VERSION_FILENAME%'.
 )
@@ -144,10 +157,19 @@ if !BOOST_BUILD_LIBRARIES!==1 (
         --with-python=%PYTHON_EXECUTABLE_LOCATION%^
         --with-python-version=%PYTHON_VERSION%^
         > !LOG_FILE! 2>&1
-    if not errorlevel 0 goto error
+    if errorlevel 1 goto error
+    if not exist b2.exe goto error
 
-    rem Provide user config to provide tool set version and Python configuration.
-    set BOOST_USER_CONFIG=%BUILD_SCRIPT_DIR%\user-config.jam
+    rem Provide user config with the Python configuration. It's generated from PythonVersions.bat's paths
+    rem rather than checked in, so it follows the selected Python version.
+    set BOOST_USER_CONFIG=%BUILD_LOCATION%\user-config.jam
+    (
+        echo using python : !PYTHON_VERSION!
+        echo     : "!PYTHON_EXE:\=/!"
+        echo     : "!PYTHON_INCLUDE:\=/!"
+        echo     : "!PYTHON_SDK_DIR:\=/!/libs"
+        echo     ;
+    ) > "!BOOST_USER_CONFIG!"
 
     set NUM_CPU=8
 
@@ -172,7 +194,7 @@ if !BOOST_BUILD_LIBRARIES!==1 (
         architecture=!BOOST_ARCH_NAME!^
         install^
         > !LOG_FILE! 2>&1
-    if not errorlevel 0 goto error
+    if errorlevel 1 goto error
 ) else (
     rem Copy header files using robocopy to prevent issues with long file paths.
     if not exist %INSTALL_LOCATION% (
@@ -183,10 +205,8 @@ if !BOOST_BUILD_LIBRARIES!==1 (
     set HEADERS_SOURCE=boost
     set HEADERS_DESTINATION=%INSTALL_LOCATION%\include\boost
     robocopy !HEADERS_SOURCE! !HEADERS_DESTINATION! /e > !LOG_FILE! 2>&1
-    set ROBOCOPY_SUCCESS=false
-    if errorlevel 0 set ROBOCOPY_SUCCESS=true
-    if errorlevel 1 set ROBOCOPY_SUCCESS=true
-    if !ROBOCOPY_SUCCESS!=="false" goto error
+    rem Robocopy exit codes 0-7 mean success (files copied, extra files, ...); 8 and above mean failure.
+    if errorlevel 8 goto error
 )
 
 popd
@@ -221,6 +241,11 @@ echo       -- Installs %LIBRARY_NAME% version %CURRENT_LIBRARY_VERSION% for x64 
 echo.
 echo     %BUILD_SCRIPT_NAME% %CURRENT_LIBRARY_VERSION% ARM64 all
 echo       -- Installs %LIBRARY_NAME% version %CURRENT_LIBRARY_VERSION% for ARM64 architecture with all of its libraries.
+echo.
+echo     set BOOST_INSTALL_LOCATION=C:\BoostStage
+echo     %BUILD_SCRIPT_NAME% %CURRENT_LIBRARY_VERSION% x64 python
+echo       -- Builds only boost::python (for the Python PythonVersions.bat selects) into C:\BoostStage,
+echo          leaving Deploy untouched; copy the new boost_python files into Deploy afterwards.
 echo.
 exit /B 1
 

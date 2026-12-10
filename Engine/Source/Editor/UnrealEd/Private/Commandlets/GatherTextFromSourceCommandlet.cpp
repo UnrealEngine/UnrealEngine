@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Commandlets/GatherTextFromSourceCommandlet.h"
 
@@ -2790,7 +2791,7 @@ void UGatherTextFromSourceCommandlet::FNestedMacroDescriptor::TryParse(const FSt
 			UE_LOGFMT(LogGatherTextFromSourceCommandlet, Error, "{file}({line}): Expected minimum of {minimumNbArguments} arguments for {macroName} variadic macro, but got {nbArguments}. {context}",
 				("file", *Context.Filename),
 				("line", Context.LineNumber),
-				("expectedNbArguments", (ArgArray.Num() - 1)),
+				("minimumNbArguments", (ArgArray.Num() - 1)),
 				("macroName", *GetToken()),
 				("nbArguments", ArgArrayValues.Num()),
 				("context", *FLocTextHelper::SanitizeLogOutput(Context.LineText.TrimStartAndEnd())),

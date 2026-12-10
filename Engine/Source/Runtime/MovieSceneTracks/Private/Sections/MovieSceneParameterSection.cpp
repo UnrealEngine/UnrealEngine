@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Sections/MovieSceneParameterSection.h"
 #include "UObject/SequencerObjectVersion.h"
@@ -6,7 +7,10 @@
 
 #include "Evaluation/MovieSceneEvaluationField.h"
 #include "EntitySystem/BuiltInComponentTypes.h"
+#include "Kismet/KismetSystemLibrary.h"
+#include "MovieSceneFwd.h"
 #include "MovieSceneTracksComponentTypes.h"
+#include "UObject/Stack.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MovieSceneParameterSection)
 
@@ -225,8 +229,39 @@ void UMovieSceneParameterSection::ReconstructChannelProxy()
 	ChannelProxy = MakeShared<FMovieSceneChannelProxy>(MoveTemp(Channels));
 }
 
+namespace UE::MovieScene::Private
+{
+
+/** Modifies Section before a parameter key is added. Reports and returns false for a locked or read-only section. */
+bool TryModifyToAddParameterKey(UMovieSceneSection& Section)
+{
+	if (Section.TryModify())
+	{
+		return true;
+	}
+
+	// RaiseScriptError only reports from inside a script call, so native callers get a log warning instead.
+	if (FFrame::GetThreadLocalTopStackFrame())
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("Cannot add a parameter key to a locked or read-only section"));
+	}
+	else
+	{
+		UE_LOGF(LogMovieScene, Warning, "Cannot add a parameter key to locked or read-only section %ls", *Section.GetPathName());
+	}
+	return false;
+}
+
+} // namespace UE::MovieScene::Private
+
 void UMovieSceneParameterSection::AddScalarParameterKey( FName InParameterName, FFrameNumber InTime, float InValue, EMovieSceneKeyInterpolation DefaultInterpolation)
 {
+	// Modify before any change so undo captures the new key and a locked section is left untouched.
+	if (!UE::MovieScene::Private::TryModifyToAddParameterKey(*this))
+	{
+		return;
+	}
+
 	FMovieSceneFloatChannel* ExistingChannel = nullptr;
 	for ( FScalarParameterNameAndCurve& ScalarParameterNameAndCurve : ScalarParameterNamesAndCurves )
 	{
@@ -247,14 +282,17 @@ void UMovieSceneParameterSection::AddScalarParameterKey( FName InParameterName, 
 	EMovieSceneKeyInterpolation Interpolation = GetInterpolationMode(ExistingChannel, InTime, DefaultInterpolation);
 	AddKeyToChannel(ExistingChannel, InTime, InValue, Interpolation);
 
-	if (TryModify())
-	{
-		SetRange(TRange<FFrameNumber>::Hull(TRange<FFrameNumber>(InTime), GetRange()));
-	}
+	SetRange(TRange<FFrameNumber>::Hull(TRange<FFrameNumber>(InTime), GetRange()));
 }
 
 void UMovieSceneParameterSection::AddBoolParameterKey(FName InParameterName, FFrameNumber InTime, bool InValue)
 {
+	// Modify before any change so undo captures the new key and a locked section is left untouched.
+	if (!UE::MovieScene::Private::TryModifyToAddParameterKey(*this))
+	{
+		return;
+	}
+
 	FMovieSceneBoolChannel* ExistingChannel = nullptr;
 	for (FBoolParameterNameAndCurve& BoolParameterNameAndCurve : BoolParameterNamesAndCurves)
 	{
@@ -274,15 +312,18 @@ void UMovieSceneParameterSection::AddBoolParameterKey(FName InParameterName, FFr
 
 	ExistingChannel->GetData().UpdateOrAddKey(InTime, InValue);
 
-	if (TryModify())
-	{
-		SetRange(TRange<FFrameNumber>::Hull(TRange<FFrameNumber>(InTime), GetRange()));
-	}
+	SetRange(TRange<FFrameNumber>::Hull(TRange<FFrameNumber>(InTime), GetRange()));
 }
 
 
 void UMovieSceneParameterSection::AddVector2DParameterKey(FName InParameterName, FFrameNumber InTime, FVector2D InValue, EMovieSceneKeyInterpolation DefaultInterpolation)
 {
+	// Modify before any change so undo captures the new key and a locked section is left untouched.
+	if (!UE::MovieScene::Private::TryModifyToAddParameterKey(*this))
+	{
+		return;
+	}
+
 	FVector2DParameterNameAndCurves* ExistingCurves = nullptr;
 	for (FVector2DParameterNameAndCurves& VectorParameterNameAndCurve : Vector2DParameterNamesAndCurves)
 	{
@@ -305,14 +346,17 @@ void UMovieSceneParameterSection::AddVector2DParameterKey(FName InParameterName,
 	EMovieSceneKeyInterpolation YInterpolation = GetInterpolationMode(&ExistingCurves->YCurve, InTime, DefaultInterpolation);
 	AddKeyToChannel(&ExistingCurves->YCurve, InTime, InValue.Y, YInterpolation);
 
-	if (TryModify())
-	{
-		SetRange(TRange<FFrameNumber>::Hull(TRange<FFrameNumber>(InTime), GetRange()));
-	}
+	SetRange(TRange<FFrameNumber>::Hull(TRange<FFrameNumber>(InTime), GetRange()));
 }
 
 void UMovieSceneParameterSection::AddVectorParameterKey( FName InParameterName, FFrameNumber InTime, FVector InValue, EMovieSceneKeyInterpolation DefaultInterpolation)
 {
+	// Modify before any change so undo captures the new key and a locked section is left untouched.
+	if (!UE::MovieScene::Private::TryModifyToAddParameterKey(*this))
+	{
+		return;
+	}
+
 	FVectorParameterNameAndCurves* ExistingCurves = nullptr;
 	for ( FVectorParameterNameAndCurves& VectorParameterNameAndCurve : VectorParameterNamesAndCurves )
 	{
@@ -337,14 +381,17 @@ void UMovieSceneParameterSection::AddVectorParameterKey( FName InParameterName, 
 	EMovieSceneKeyInterpolation ZInterpolation = GetInterpolationMode(&ExistingCurves->ZCurve, InTime, DefaultInterpolation);
 	AddKeyToChannel(&ExistingCurves->ZCurve, InTime, InValue.Z, ZInterpolation);
 
-	if (TryModify())
-	{
-		SetRange(TRange<FFrameNumber>::Hull(TRange<FFrameNumber>(InTime), GetRange()));
-	}
+	SetRange(TRange<FFrameNumber>::Hull(TRange<FFrameNumber>(InTime), GetRange()));
 }
 
 void UMovieSceneParameterSection::AddColorParameterKey( FName InParameterName, FFrameNumber InTime, FLinearColor InValue, EMovieSceneKeyInterpolation DefaultInterpolation)
 {
+	// Modify before any change so undo captures the new key and a locked section is left untouched.
+	if (!UE::MovieScene::Private::TryModifyToAddParameterKey(*this))
+	{
+		return;
+	}
+
 	FColorParameterNameAndCurves* ExistingCurves = nullptr;
 	for ( FColorParameterNameAndCurves& ColorParameterNameAndCurve : ColorParameterNamesAndCurves )
 	{
@@ -371,14 +418,17 @@ void UMovieSceneParameterSection::AddColorParameterKey( FName InParameterName, F
 	EMovieSceneKeyInterpolation AlphaInterpolation = GetInterpolationMode(&ExistingCurves->AlphaCurve, InTime, DefaultInterpolation);
 	AddKeyToChannel(&ExistingCurves->AlphaCurve, InTime, InValue.A, AlphaInterpolation);
 
-	if (TryModify())
-	{
-		SetRange(TRange<FFrameNumber>::Hull(TRange<FFrameNumber>(InTime), GetRange()));
-	}
+	SetRange(TRange<FFrameNumber>::Hull(TRange<FFrameNumber>(InTime), GetRange()));
 }
 
 void UMovieSceneParameterSection::AddTransformParameterKey(FName InParameterName, FFrameNumber InTime, const FTransform& InValue, EMovieSceneKeyInterpolation DefaultInterpolation)
 {
+	// Modify before any change so undo captures the new key and a locked section is left untouched.
+	if (!UE::MovieScene::Private::TryModifyToAddParameterKey(*this))
+	{
+		return;
+	}
+
 	FTransformParameterNameAndCurves* ExistingCurves = nullptr;
 	for (FTransformParameterNameAndCurves& TransformParameterNamesAndCurve : TransformParameterNamesAndCurves)
 	{
@@ -413,10 +463,7 @@ void UMovieSceneParameterSection::AddTransformParameterKey(FName InParameterName
 	ExistingCurves->Scale[1].GetData().UpdateOrAddKey(InTime, FMovieSceneFloatValue(Scale[1]));
 	ExistingCurves->Scale[2].GetData().UpdateOrAddKey(InTime, FMovieSceneFloatValue(Scale[2]));
 
-	if (TryModify())
-	{
-		SetRange(TRange<FFrameNumber>::Hull(TRange<FFrameNumber>(InTime), GetRange()));
-	}
+	SetRange(TRange<FFrameNumber>::Hull(TRange<FFrameNumber>(InTime), GetRange()));
 }
 
 bool UMovieSceneParameterSection::RemoveScalarParameter( FName InParameterName )

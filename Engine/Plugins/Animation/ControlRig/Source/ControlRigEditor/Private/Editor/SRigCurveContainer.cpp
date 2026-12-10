@@ -1,7 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
-
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Editor/SRigCurveContainer.h"
+
+#include "Algo/AnyOf.h"
 #include "Framework/Commands/UICommandList.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "Graph/ControlRigGraphNode.h"
@@ -13,9 +15,13 @@
 #include "Editor/RigCurveContainerCommands.h"
 #include "Editor/RigVMEdGraphNodeRegistry.h"
 #include "Editor/ControlRigEditor.h"
+#include "Editor/Hierarchy/DragDrop/RigHierarchyElementDragDropOp.h"
+#include "Editor.h"
+#include "TimerManager.h"
 #include "Engine/SkeletalMesh.h"
 #include "Animation/Skeleton.h"
 #include "ControlRigBlueprintLegacy.h"
+#include "ControlRigEditorStyle.h"
 #include "ScopedTransaction.h"
 #include "Kismet2/BlueprintEditorUtils.h"
 #include "Rigs/RigHierarchyController.h"
@@ -42,13 +48,19 @@ void SRigCurveListRow::Construct( const FArguments& InArgs, const TSharedRef<STa
 
 	check( Item.IsValid() );
 
-	SMultiColumnTableRow< FDisplayedRigCurveInfoPtr >::Construct( FSuperRowType::FArguments(), InOwnerTableView );
+	SMultiColumnTableRow<FDisplayedRigCurveInfoPtr>::Construct(
+		FSuperRowType::FArguments()
+		.OnDragDetected(InArgs._OnDragDetected),
+		InOwnerTableView);
 }
 
 TSharedRef< SWidget > SRigCurveListRow::GenerateWidgetForColumn( const FName& ColumnName )
 {
 	if ( ColumnName == ColumnId_RigCurveNameLabel )
 	{
+		// When the construction event created the curve, the asset cannot edit it
+		const bool bIsReadOnly = Item->bIsProcedural;
+
 		return
 			SNew(SVerticalBox)
 
@@ -60,6 +72,7 @@ TSharedRef< SWidget > SRigCurveListRow::GenerateWidgetForColumn( const FName& Co
 				SAssignNew(Item->EditableText, SInlineEditableTextBlock)
 				.OnTextCommitted(OnTextCommitted)
 				.ColorAndOpacity(Item->TextColor)
+				.IsReadOnly(bIsReadOnly)
 				.IsSelected(this, &SRigCurveListRow::IsSelected)
 				.Text(this, &SRigCurveListRow::GetItemName)
 				.HighlightText(this, &SRigCurveListRow::GetFilterText)
@@ -296,7 +309,8 @@ TSharedRef<ITableRow> SRigCurveContainer::GenerateRigCurveRow(FDisplayedRigCurve
 		.OnTextCommitted(this, &SRigCurveContainer::OnNameCommitted, InInfo)
 		.OnSetRigCurveValue(this, &SRigCurveContainer::SetCurveValue)
 		.OnGetRigCurveValue(this, &SRigCurveContainer::GetCurveValue)
-		.OnGetFilterText(this, &SRigCurveContainer::GetFilterText);
+		.OnGetFilterText(this, &SRigCurveContainer::GetFilterText)
+		.OnDragDetected(this, &SRigCurveContainer::OnCurveDragDetected);
 }
 
 TSharedPtr<SWidget> SRigCurveContainer::OnGetContextMenuContent() const
@@ -308,8 +322,8 @@ TSharedPtr<SWidget> SRigCurveContainer::OnGetContextMenuContent() const
 
 	MenuBuilder.BeginSection("RigCurveAction", LOCTEXT( "CurveAction", "Curve Actions" ) );
 
-	MenuBuilder.AddMenuEntry(FGenericCommands::Get().Rename, NAME_None, LOCTEXT("RenameSmartNameLabel", "Rename Curve"), LOCTEXT("RenameSmartNameToolTip", "Rename the selected curve"));
-	MenuBuilder.AddMenuEntry(FGenericCommands::Get().Delete, NAME_None, LOCTEXT("DeleteSmartNameLabel", "Delete Curve"), LOCTEXT("DeleteSmartNameToolTip", "Delete the selected curve"));
+	MenuBuilder.AddMenuEntry(FGenericCommands::Get().Rename, NAME_None, LOCTEXT("RenameSmartNameLabel", "Rename Curve"), TAttribute<FText>::CreateSP(this, &SRigCurveContainer::GetRenameToolTip));
+	MenuBuilder.AddMenuEntry(FGenericCommands::Get().Delete, NAME_None, LOCTEXT("DeleteSmartNameLabel", "Delete Curve"), TAttribute<FText>::CreateSP(this, &SRigCurveContainer::GetDeleteToolTip));
 	MenuBuilder.AddMenuEntry(Actions.AddCurve);
 	MenuBuilder.AddMenuSeparator();
 	MenuBuilder.AddSubMenu(
@@ -338,6 +352,17 @@ void SRigCurveContainer::OnEditorClose(IControlRigBaseEditor* InEditor, FControl
 		InEditor->OnEditorClosed().RemoveAll(this);
 	}
 
+	if (UControlRig* ControlRigBeingDebugged = ControlRigBeingDebuggedPtr.Get())
+	{
+		if (!URigVMHost::IsGarbageOrDestroyed(ControlRigBeingDebugged))
+		{
+			ControlRigBeingDebugged->GetHierarchy()->OnModified().RemoveAll(this);
+			ControlRigBeingDebugged->OnPreConstructionForUI_AnyThread().RemoveAll(this);
+			ControlRigBeingDebugged->OnPostConstruction_AnyThread().RemoveAll(this);
+		}
+	}
+
+	ControlRigBeingDebuggedPtr.Reset();
 	ControlRigBlueprint.Reset();
 	ControlRigEditor.Reset();
 }
@@ -354,7 +379,36 @@ void SRigCurveContainer::OnRenameClicked()
 
 bool SRigCurveContainer::CanRename()
 {
-	return RigCurveListView->GetNumItemsSelected() == 1;
+	return RigCurveListView->GetNumItemsSelected() == 1 && !IsProceduralSelected();
+}
+
+FText SRigCurveContainer::GetRenameToolTip() const
+{
+	if (IsProceduralSelected())
+	{
+		return LOCTEXT("RenameProceduralCurveToolTip", "Cannot rename a procedurally generated curve, it only exists in the debugged instance");
+	}
+
+	return LOCTEXT("RenameSmartNameToolTip", "Rename the selected curve");
+}
+
+FText SRigCurveContainer::GetDeleteToolTip() const
+{
+	if (IsProceduralSelected())
+	{
+		return LOCTEXT("DeleteProceduralCurveToolTip", "Cannot delete a procedurally generated curve, it only exists in the debugged instance");
+	}
+
+	return LOCTEXT("DeleteSmartNameToolTip", "Delete the selected curve");
+}
+
+bool SRigCurveContainer::IsProceduralSelected() const
+{
+	return Algo::AnyOf(RigCurveListView->GetSelectedItems(),
+		[](const FDisplayedRigCurveInfoPtr& SelectedItem)
+		{
+			return SelectedItem->bIsProcedural;
+		});
 }
 
 void SRigCurveContainer::OnAddClicked()
@@ -406,38 +460,89 @@ void SRigCurveContainer::CreateRigCurveList( const FString& SearchText )
 	{
 		return;
 	}
+
+	// Defer to after the current rig evaluation, reading the hierarchy mid-run would see a half-built topology
+	if (const URigHierarchy* RunningHierarchy = GetHierarchy())
+	{
+		if (RunningHierarchy->HasExecuteContext() && GEditor)
+		{
+			GEditor->GetTimerManager()->SetTimerForNextTick(FTimerDelegate::CreateLambda(
+				[SearchText, WeakThis = SharedThis(this).ToWeakPtr()]()
+				{
+					if (const TSharedPtr<SRigCurveContainer> This = WeakThis.Pin())
+					{
+						This->CreateRigCurveList(SearchText);
+					}
+				}));
+
+			return;
+		}
+	}
+
 	TGuardValue<bool> GuardReentry(bIsChangingRigHierarchy, true);
 
 	if (!ControlRigBlueprint.IsValid())
 	{
 		return;
 	}
-	
+
+	// Use the default and instance hierarchy, so everything authored and everything procuedurally generated shows
 	URigHierarchy* Hierarchy = GetDefaultHierarchy();
-	if (Hierarchy)
+	URigHierarchy* InstanceHierarchy = GetHierarchy();
+	if (InstanceHierarchy == Hierarchy)
+	{
+		InstanceHierarchy = nullptr;
+	}
+
+	if (Hierarchy || InstanceHierarchy)
 	{
 		RigCurveList.Reset();
 
-		// Iterate through all curves..
-		Hierarchy->ForEach<FRigCurveElement>([this](FRigCurveElement* CurveElement) -> bool
+		TSet<FName> ListedCurveNames;
+
+		const FSlateColor ProceduralColor = FControlRigEditorStyle::Get().GetColor("ControlRig.Colors.Procedural");
+		const FSlateColor SubduedProceduralColor = FControlRigEditorStyle::Get().GetColor("ControlRig.Colors.Procedural.Subdued");
+
+		auto AddCurvesFrom = [this, &ListedCurveNames, &ProceduralColor, &SubduedProceduralColor](URigHierarchy* InHierarchy, bool bInIsProcedural)
 		{
-			const FString CurveString = CurveElement->GetName();
-			
-			// See if we pass the search filter
-            if (!FilterText.IsEmpty() && !CurveString.Contains(*FilterText.ToString()))
-            {
-                return true;
-            }
+			if (InHierarchy == nullptr)
+			{
+				return;
+			}
 
-			const FSlateColor ItemTextColor = IsCurveElementUsedInGraph(*CurveElement) ?
-				FSlateColor::UseForeground() :
-				FSlateColor::UseSubduedForeground();
+			InHierarchy->ForEach<FRigCurveElement>([this, &ListedCurveNames, &ProceduralColor, &SubduedProceduralColor, bInIsProcedural](FRigCurveElement* CurveElement) -> bool
+			{
+				const FString CurveString = CurveElement->GetName();
 
-            const TSharedRef<FDisplayedRigCurveInfo> NewItem = FDisplayedRigCurveInfo::Make(CurveElement->GetFName(), ItemTextColor);
-            RigCurveList.Add(NewItem);
+				// See if we pass the search filter
+				if (!FilterText.IsEmpty() && !CurveString.Contains(*FilterText.ToString()))
+				{
+					return true;
+				}
 
-			return true;
-		});
+				bool bAlreadyListed = false;
+				ListedCurveNames.Add(CurveElement->GetFName(), &bAlreadyListed);
+				if (bAlreadyListed)
+				{
+					return true;
+				}
+
+				const bool bIsUsedInGraph = IsCurveElementUsedInGraph(*CurveElement);
+
+				const FSlateColor ItemTextColor = CurveElement->IsProcedural() ?
+					(bIsUsedInGraph ? ProceduralColor : SubduedProceduralColor) :
+					(bIsUsedInGraph ? FSlateColor::UseForeground() : FSlateColor::UseSubduedForeground());
+
+				const TSharedRef<FDisplayedRigCurveInfo> NewItem = FDisplayedRigCurveInfo::Make(CurveElement->GetFName(), ItemTextColor, bInIsProcedural);
+				RigCurveList.Add(NewItem);
+
+				return true;
+			});
+		};
+
+		// Add curves from the default hierarchy first, so a curve in both is listed as authored rather than procedural
+		AddCurvesFrom(Hierarchy, false);
+		AddCurvesFrom(InstanceHierarchy, true);
 
 		// Sort final list
 		struct FSortNamesAlphabetically
@@ -452,16 +557,22 @@ void SRigCurveContainer::CreateRigCurveList( const FString& SearchText )
 	}
 	RigCurveListView->RequestListRefresh();
 
-	if (Hierarchy)
+	// Selection is held per hierarchy, so both are consulted
+	TSet<FName> SelectedCurveNames;
+	for (URigHierarchy* SelectionSource : { Hierarchy, InstanceHierarchy })
 	{
-		TArray<FRigElementKey> SelectedCurveKeys = Hierarchy->GetSelectedKeys(ERigElementType::Curve);
-		for (const FRigElementKey& SelectedCurveKey : SelectedCurveKeys)
+		if (SelectionSource)
 		{
-			if(FRigCurveElement* CurveElement = Hierarchy->Find<FRigCurveElement>(SelectedCurveKey))
+			for (const FRigElementKey& SelectedCurveKey : SelectionSource->GetSelectedKeys(ERigElementType::Curve))
 			{
-				OnHierarchyModified(ERigHierarchyNotification::ElementSelected, Hierarchy, CurveElement);
+				SelectedCurveNames.Add(SelectedCurveKey.Name);
 			}
 		}
+	}
+
+	for (const FDisplayedRigCurveInfoPtr& Item : RigCurveList)
+	{
+		RigCurveListView->SetItemSelection(Item, SelectedCurveNames.Contains(Item->CurveName));
 	}
 }
 
@@ -531,6 +642,11 @@ void SRigCurveContainer::RefreshCurveList()
 
 void SRigCurveContainer::OnNameCommitted(const FText& InNewName, ETextCommit::Type CommitType, FDisplayedRigCurveInfoPtr Item)
 {
+	if (!Item.IsValid() || Item->bIsProcedural)
+	{
+		return;
+	}
+
 	URigHierarchy* Hierarchy = GetDefaultHierarchy();
 	if (Hierarchy)
 	{
@@ -572,6 +688,11 @@ void SRigCurveContainer::OnDeleteNameClicked()
 		TArray< FDisplayedRigCurveInfoPtr > SelectedItems = RigCurveListView->GetSelectedItems();
 		for (auto Item : SelectedItems)
 		{
+			if (Item->bIsProcedural)
+			{
+				continue;
+			}
+
 			if(URigHierarchyController* Controller = Hierarchy->GetController())
 			{
 				Controller->RemoveElement(FRigElementKey(Item->CurveName, ERigElementType::Curve), true, true);
@@ -585,7 +706,7 @@ void SRigCurveContainer::OnDeleteNameClicked()
 
 bool SRigCurveContainer::CanDelete()
 {
-	return RigCurveListView->GetNumItemsSelected() > 0;
+	return RigCurveListView->GetNumItemsSelected() > 0 && !IsProceduralSelected();
 }
 
 void SRigCurveContainer::SetCurveValue(const FName& CurveName, float CurveValue)
@@ -630,10 +751,11 @@ void SRigCurveContainer::OnSelectionChanged(FDisplayedRigCurveInfoPtr Selection,
 		return;
 	}
 
-	URigHierarchy* Hierarchy = GetDefaultHierarchy();
+	// Select on the debugged instance, which is the hierarchy holding the procedurally generated curves
+	URigHierarchy* Hierarchy = GetHierarchy();
 	if (Hierarchy)
 	{
-		URigHierarchyController* Controller = Hierarchy->GetController();
+		URigHierarchyController* Controller = Hierarchy->GetController(true);
 		if(Controller == nullptr)
 		{
 			return;
@@ -668,13 +790,52 @@ void SRigCurveContainer::OnSelectionChanged(FDisplayedRigCurveInfoPtr Selection,
 	}
 }
 
+FReply SRigCurveContainer::OnCurveDragDetected(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
+{
+	if (!MouseEvent.IsMouseButtonDown(EKeys::LeftMouseButton))
+	{
+		return FReply::Unhandled();
+	}
+
+	const TSharedPtr<IControlRigBaseEditor> Editor = ControlRigEditor.Pin();
+	if (!Editor.IsValid())
+	{
+		return FReply::Unhandled();
+	}
+
+	// The row is selected before the drag fires, so the selection holds the curves to drag
+	TArray<FRigHierarchyKey> DraggedKeys;
+	const TArray<FDisplayedRigCurveInfoPtr> SelectedItems = RigCurveListView->GetSelectedItems();
+	for (const FDisplayedRigCurveInfoPtr& SelectedItem : SelectedItems)
+	{
+		DraggedKeys.Add(FRigHierarchyKey(FRigElementKey(SelectedItem->CurveName, ERigElementType::Curve)));
+	}
+
+	if (DraggedKeys.IsEmpty())
+	{
+		return FReply::Unhandled();
+	}
+
+	const TSharedRef<FRigHierarchyElementDragDropOp> DragDropOp = FRigHierarchyElementDragDropOp::New(MoveTemp(DraggedKeys));
+
+	DragDropOp->OnPerformDropToGraphAtLocation.BindSP(Editor.ToSharedRef(), &FControlRigBaseEditor::OnGraphNodeDropToPerform);
+
+	return FReply::Handled().BeginDragDrop(DragDropOp);
+}
+
 void SRigCurveContainer::OnHierarchyModified_AnyThread(ERigHierarchyNotification InNotif, URigHierarchy* InHierarchy, const FRigNotificationSubject& InSubject)
 {
 	if(bIsChangingRigHierarchy)
 	{
 		return;
 	}
-	
+
+	// Let OnPostConstruction rebuild once the event is over, it notifies one element at a time
+	if(bIsConstructionEventRunning)
+	{
+		return;
+	}
+
 	if(!ControlRigBeingDebuggedPtr.IsValid())
 	{
 		return;
@@ -691,14 +852,8 @@ void SRigCurveContainer::OnHierarchyModified_AnyThread(ERigHierarchyNotification
 	}
 	else
 	{
-		FRigElementKey Key;
-		if(const FRigBaseElement* InElement = InSubject.Element)
-		{
-			Key = InElement->GetKey();
-		}
-		
 		TWeakObjectPtr<URigHierarchy> WeakHierarchy = InHierarchy;
-		ExecuteOnGameThread(UE_SOURCE_LOCATION, [this, InNotif, WeakHierarchy,Key]()
+		ExecuteOnGameThread(UE_SOURCE_LOCATION, [this, InNotif, WeakHierarchy, Key = InSubject.ElementKey]()
 		{
 			if(!WeakHierarchy.IsValid())
 			{
@@ -720,10 +875,9 @@ void SRigCurveContainer::OnHierarchyModified(ERigHierarchyNotification InNotif, 
 		return;
 	}
 
-	const FRigBaseElement* InElement = InSubject.Element;
-	if(InElement)
+	if(InSubject.ElementKey.IsValid())
 	{
-		if(!InElement->IsTypeOf(ERigElementType::Curve))
+		if(!InSubject.ElementKey.IsTypeOf(ERigElementType::Curve))
 		{
 			return;
 		}
@@ -751,12 +905,12 @@ void SRigCurveContainer::OnHierarchyModified(ERigHierarchyNotification InNotif, 
 		case ERigHierarchyNotification::ElementSelected:
     	case ERigHierarchyNotification::ElementDeselected:
 		{
-			if(InElement)
+			if(InSubject.ElementKey.IsValid())
 			{
 				const bool bSelected = InNotif == ERigHierarchyNotification::ElementSelected;
 				for(const FDisplayedRigCurveInfoPtr& Item : RigCurveList)
 				{
-					if (Item->CurveName == InElement->GetFName())
+					if (Item->CurveName == InSubject.ElementKey.Name)
 					{
 						RigCurveListView->SetItemSelection(Item, bSelected);
 						break;
@@ -772,8 +926,34 @@ void SRigCurveContainer::OnHierarchyModified(ERigHierarchyNotification InNotif, 
     }
 }
 
+void SRigCurveContainer::OnPreConstruction(UControlRig* InControlRig, const FName& InName)
+{
+	if(InControlRig != ControlRigBeingDebuggedPtr.Get())
+	{
+		return;
+	}
+
+	bIsConstructionEventRunning = true;
+}
+
 void SRigCurveContainer::OnPostConstruction(UControlRig* InControlRig, const FName& InName)
 {
+	if(InControlRig != ControlRigBeingDebuggedPtr.Get())
+	{
+		return;
+	}
+
+	bIsConstructionEventRunning = false;
+
+	// Skip the rebuild when the topology is unchanged, so construction mode does not rebuild the list every tick
+	const URigHierarchy* ConstructedHierarchy = InControlRig->GetHierarchy();
+	const uint32 HierarchyVersion = ConstructedHierarchy ? ConstructedHierarchy->GetTopologyVersion() : 0;
+	if(LastHierarchyVersion == HierarchyVersion)
+	{
+		return;
+	}
+	LastHierarchyVersion = HierarchyVersion;
+
 	RefreshCurveList_AnyThread();
 }
 
@@ -791,6 +971,8 @@ void SRigCurveContainer::HandleSetObjectBeingDebugged(UObject* InObject)
 			if(!URigVMHost::IsGarbageOrDestroyed(ControlRigBeingDebugged))
 			{
 				ControlRigBeingDebugged->GetHierarchy()->OnModified().RemoveAll(this);
+				ControlRigBeingDebugged->OnPreConstructionForUI_AnyThread().RemoveAll(this);
+				ControlRigBeingDebugged->OnPostConstruction_AnyThread().RemoveAll(this);
 			}
 		}
 	}
@@ -805,9 +987,16 @@ void SRigCurveContainer::HandleSetObjectBeingDebugged(UObject* InObject)
 			Hierarchy->OnModified().RemoveAll(this);
 			Hierarchy->OnModified().AddSP(this, &SRigCurveContainer::OnHierarchyModified_AnyThread);
 		}
+		ControlRig->OnPreConstructionForUI_AnyThread().RemoveAll(this);
+		ControlRig->OnPreConstructionForUI_AnyThread().AddSP(this, &SRigCurveContainer::OnPreConstruction);
 		ControlRig->OnPostConstruction_AnyThread().RemoveAll(this);
 		ControlRig->OnPostConstruction_AnyThread().AddSP(this, &SRigCurveContainer::OnPostConstruction);
+
+		// Forget the previous rig's topology version, so the new rig's first construction rebuilds the list
+		LastHierarchyVersion = TNumericLimits<uint32>::Max();
 	}
+
+	bIsConstructionEventRunning = false;
 
 	RefreshCurveList_AnyThread();
 }

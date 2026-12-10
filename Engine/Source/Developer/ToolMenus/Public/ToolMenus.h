@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -243,6 +244,12 @@ public:
 	static UE_API UObject* FindContext(const FToolMenuContext& InContext, UClass* InClass);
 
 	/**
+	 * Resolves the action of a non-command entry (script object, tool UI action choice or string command) against a context.
+	 * For callers that execute entries outside a MultiBox.
+	 */
+	static UE_API FUIAction ConvertUIAction(const FToolMenuEntry& Block, const FToolMenuContext& Context);
+
+	/**
 	 * Generate widget from a hierarchy of menus. For advanced specialized use cases.
 	 * @param	Hierarchy	Array of menus to combine into a final widget
 	 * @param	Context	Additional information specific to the menu being generated
@@ -434,7 +441,6 @@ private:
 	UE_API FOnGetContent ConvertWidgetChoice(const FNewToolMenuChoice& Choice, const FToolMenuContext& Context, const FToolMenuEntry& Block) const;
 
 	/** Converts a string command to a FUIAction */
-	static UE_API FUIAction ConvertUIAction(const FToolMenuEntry& Block, const FToolMenuContext& Context);
 	static UE_API FUIAction ConvertUIAction(const FToolUIActionChoice& Choice, const FToolMenuContext& Context);
 	static UE_API FUIAction ConvertUIAction(const FToolUIAction& Actions, const FToolMenuContext& Context);
 	static UE_API FUIAction ConvertUIAction(const FToolDynamicUIAction& Actions, const FToolMenuContext& Context);

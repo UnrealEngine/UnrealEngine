@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -47,6 +48,7 @@ namespace UE::MovieScene
 
 	private:
 		void OnLevelViewportClientListChanged();
+		void OnWorldCleanup(UWorld* InWorld, bool bSessionEnded, bool bCleanupResources);
 
 	private:
 		TMap<FInstanceHandle, TSharedRef<FCameraShakePreviewer>> Previewers;

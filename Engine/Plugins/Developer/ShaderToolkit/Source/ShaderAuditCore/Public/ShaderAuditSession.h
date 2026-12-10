@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -161,11 +162,20 @@ public:
 	SHADERAUDITCORE_API bool GetShaderBytecodeInfo(const FShaderHash& Hash, uint8& OutFrequency, uint32& OutCompressedSize, uint32& OutUncompressedSize) const;
 
 	/**
-	 * Read all compressed shader blobs from disk in archive-sequential order.
+	 * Read compressed shader blobs for the given set of OutputHashes.
+	 * Only archives that contain a wanted hash are opened. Hashes not in the bytecode
+	 * database are silently skipped. Pass an empty view to read every shader (equivalent
+	 * to ReadAllCompressedShaderBlobs).
 	 * Returns the number of blobs read. OutBlobs maps OutputHash -> compressed bytes.
 	 * Optional OutArchivesDone atomic is incremented as each archive file completes (for progress).
 	 */
-	SHADERAUDITCORE_API int32 ReadAllCompressedShaderBlobs(TMap<FShaderHash, TArray<uint8>>& OutBlobs, std::atomic<int32>* OutArchivesDone = nullptr) const;
+	SHADERAUDITCORE_API int32 ReadCompressedShaderBlobs(TConstArrayView<FShaderHash> WantedHashes, TMap<FShaderHash, TArray<uint8>>& OutBlobs, std::atomic<int32>* OutArchivesDone = nullptr) const;
+
+	/** Convenience: read every shader. Thin wrapper over ReadCompressedShaderBlobs. */
+	int32 ReadAllCompressedShaderBlobs(TMap<FShaderHash, TArray<uint8>>& OutBlobs, std::atomic<int32>* OutArchivesDone = nullptr) const
+	{
+		return ReadCompressedShaderBlobs({}, OutBlobs, OutArchivesDone);
+	}
 
 	// --- Extension data (keyed by module name, see IShaderAuditExtension) ---
 
@@ -357,7 +367,7 @@ struct FSessionFileInventory
 	 * @param bShowProgress     If true, show a progress dialog.
 	 * @param PrecomputedStats Optional map of path->stat data. Skips stat for paths found here.
 	 */
-	static FSessionFileInventory Gather(
+	SHADERAUDITCORE_API static FSessionFileInventory Gather(
 		const TArrayView<const FString>& FilesToLoad,
 		bool bShowProgress = true,
 		const TMap<FString, FFileStatData>* PrecomputedStats = nullptr);
@@ -367,11 +377,13 @@ struct FSessionFileInventory
 	 * Enumerates the directory for files matching the same session name suffix.
 	 * E.g. for ShaderStableInfo-Game-PCD3D_SM6.shk, finds all *-PCD3D_SM6.shk siblings.
 	 * Returns the full list including the input file itself.
-	 * If the session name cannot be parsed, returns just the input path.
+	 * For a NAS mirror file ({Branch}-{Project}-{CL}-{TargetType}-{Library}-{Format}.shk), finds the other libraries
+	 * of the same build, target type and format.
+	 * If neither name form can be parsed, returns just the input path.
 	 *
 	 * @param bShowProgress  If true, show a progress dialog during directory enumeration (useful for NAS paths).
 	 */
-	static TArray<FString> FindSHKSiblings(const FString& SHKPath, bool bShowProgress = false);
+	SHADERAUDITCORE_API static TArray<FString> FindSHKSiblings(const FString& SHKPath, bool bShowProgress = false);
 };
 
 /** Which file categories to include when caching. */

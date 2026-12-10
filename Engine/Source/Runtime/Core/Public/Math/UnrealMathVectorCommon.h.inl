@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -938,3 +939,56 @@ FORCEINLINE uint32 appCountTrailingZeros(uint32 Value)
 	return __builtin_ffs(Value) - 1;
 }
 #endif // _MSC_VER
+
+// Casts a vector register of one type into another (float <-> double)
+template<typename DestinationType, typename SourceType>
+DestinationType VectorRegisterCast(SourceType Vec);
+
+template<>
+FORCEINLINE VectorRegister4Float VectorRegisterCast<VectorRegister4Float, VectorRegister4Float>(VectorRegister4Float Vec)
+{
+	// Float to float
+	return Vec;
+}
+
+template<>
+FORCEINLINE VectorRegister4Double VectorRegisterCast<VectorRegister4Double, VectorRegister4Float>(VectorRegister4Float Vec)
+{
+	// Float to double
+	return VectorRegister4Double(Vec);
+}
+
+template<>
+FORCEINLINE VectorRegister4Double VectorRegisterCast<VectorRegister4Double, VectorRegister4Double>(VectorRegister4Double Vec)
+{
+	// Double to double
+	return Vec;
+}
+
+template<>
+FORCEINLINE VectorRegister4Float VectorRegisterCast<VectorRegister4Float, VectorRegister4Double>(VectorRegister4Double Vec)
+{
+	// Double to float
+	return MakeVectorRegisterFloatFromDouble(Vec);
+}
+
+// On some platforms, PersistentVectorRegister4Double and VectorRegister4Double can differ
+template<typename DestinationType, typename SourceType>
+	requires(!std::is_same_v<VectorRegister4Double, PersistentVectorRegister4Double> && std::is_same_v<SourceType, PersistentVectorRegister4Double>)
+FORCEINLINE DestinationType VectorRegisterCast(SourceType Vec)
+{
+	if constexpr (std::is_same_v<DestinationType, VectorRegister4Double>)
+	{
+		// Persistent double to double
+		return Vec;
+	}
+	else if constexpr (std::is_same_v<DestinationType, VectorRegister4Float>)
+	{
+		// Persistent double to float
+		return MakeVectorRegisterFloatFromDouble(Vec);
+	}
+	else
+	{
+		static_assert(false, "Unsupported specialization");
+	}
+}

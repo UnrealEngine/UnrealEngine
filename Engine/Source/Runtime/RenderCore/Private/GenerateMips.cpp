@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "GenerateMips.h"
 #include "RenderGraphUtils.h"
@@ -133,7 +134,8 @@ void FGenerateMips::ExecuteRaster(FRDGBuilder& GraphBuilder, ERHIFeatureLevel::T
 
 	const FRDGTextureDesc& TextureDesc = Texture->Desc;
 
-	auto ShaderMap = GetGlobalShaderMap(FeatureLevel);
+	//ue-todo: Refactor to use EShaderPlatform directly instead of converting from FeatureLevel
+	auto ShaderMap = GetGlobalShaderMap(GShaderPlatformForFeatureLevel[FeatureLevel]);
 	TShaderMapRef<FGenerateMipsVS> VertexShader(ShaderMap);
 	TShaderMapRef<FGenerateMipsPS> PixelShader(ShaderMap);
 
@@ -212,7 +214,8 @@ void FGenerateMips::ExecuteCompute(FRDGBuilder& GraphBuilder, ERHIFeatureLevel::
 	FGenerateMipsCS::FPermutationDomain PermutationVector;
 	PermutationVector.Set<FGenerateMipsCS::FGenMipsSRGB>(bMipsSRGB);
 	PermutationVector.Set<FGenerateMipsCS::FGenMipsSwizzle>(bMipsSwizzle);
-	TShaderMapRef<FGenerateMipsCS> ComputeShader(GetGlobalShaderMap(FeatureLevel), PermutationVector);
+	//ue-todo: Refactor to use EShaderPlatform directly instead of converting from FeatureLevel
+	TShaderMapRef<FGenerateMipsCS> ComputeShader(GetGlobalShaderMap(GShaderPlatformForFeatureLevel[FeatureLevel]), PermutationVector);
 
 	int32 SliceCount = 1;
 
@@ -272,7 +275,8 @@ void FGenerateMips::ExecuteCompute(
 	check(Texture);
 	check(Sampler);
 
-	FGlobalShaderMap* ShaderMap = GetGlobalShaderMap(FeatureLevel);
+	//ue-todo: Refactor to use EShaderPlatform directly instead of converting from FeatureLevel
+	FGlobalShaderMap* ShaderMap = GetGlobalShaderMap(GShaderPlatformForFeatureLevel[FeatureLevel]);
 
 	const FRDGTextureDesc& TextureDesc = Texture->Desc;
 

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
  PlanarReflectionRendering.cpp
@@ -320,7 +321,8 @@ static bool UpdatePlanarReflectionContents_RenderThread(
 				FIndividualOcclusionHistory& OcclusionHistory = ViewState->PlanarReflectionOcclusionHistories.FindOrAdd(Inputs.SceneProxy->PlanarReflectionId);
 
 				// +1 to buffered frames because the query is submitted late into the main frame, but read at the beginning of a reflection capture frame
-				const int32 NumBufferedFrames = FOcclusionQueryHelpers::GetNumBufferedFrames(SceneRenderer->FeatureLevel) + 1;
+				// (at most MaxBufferedOcclusionFrames: the history holds that many queries)
+				const int32 NumBufferedFrames = FMath::Min(FOcclusionQueryHelpers::GetNumBufferedFrames(SceneRenderer->FeatureLevel) + 1, (int32)FOcclusionQueryHelpers::MaxBufferedOcclusionFrames);
 				// +1 to frame counter because we are operating before the main view's InitViews, which is where OcclusionFrameCounter is incremented
 				uint32 OcclusionFrameCounter = ViewState->OcclusionFrameCounter + 1;
 				FRHIRenderQuery* PastQuery = OcclusionHistory.GetPastQuery(OcclusionFrameCounter, NumBufferedFrames);

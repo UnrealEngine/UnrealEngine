@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Slate/SPostBufferUpdate.h"
 
@@ -54,6 +55,9 @@ public:
 	/** Proxies used to update a post processor within a frame */
 	TMap<ESlatePostRT, TSharedPtr<FSlatePostProcessorUpdaterProxy>> ProcessorUpdaters;
 
+	/** Game instance this updater is associated with, used as a map key only (never dereferenced on the render thread) */
+	UGameInstance* GameInstance = nullptr;
+
 	/** Paint geometry to use for subregion processing */
 	FPaintGeometry PaintGeometry_Renderthread = FPaintGeometry();
 };
@@ -93,7 +97,7 @@ void FPostBufferUpdater::Draw_RenderThread(FRDGBuilder& GraphBuilder, const FDra
 			continue;
 		}
 
-		TSharedPtr<FSlateRHIPostBufferProcessorProxy> PostProcessorProxy = USlateFXSubsystem::GetPostProcessorProxy(SlatePostBufferBit);
+		TSharedPtr<FSlateRHIPostBufferProcessorProxy> PostProcessorProxy = USlateFXSubsystem::GetPostProcessorProxy(SlatePostBufferBit, GameInstance);
 
 		if (PostProcessorProxy)
 		{
@@ -187,7 +191,7 @@ void FPostBufferUpdater::PostCustomElementAdded(FSlateElementBatcher& ElementBat
 				continue;
 			}
 
-			if (TSharedPtr<FSlateRHIPostBufferProcessorProxy> PostProcessorProxy = USlateFXSubsystem::GetPostProcessorProxy(SlatePostBufferBit))
+			if (TSharedPtr<FSlateRHIPostBufferProcessorProxy> PostProcessorProxy = USlateFXSubsystem::GetPostProcessorProxy(SlatePostBufferBit, GameInstance))
 			{
 				PostProcessorProxy->OnUpdateValuesRenderThread();
 			}
@@ -207,6 +211,7 @@ void SPostBufferUpdate::PrivateRegisterAttributes(FSlateAttributeInitializer& At
 
 SPostBufferUpdate::SPostBufferUpdate()
 	: bUsePaintGeometry(false)
+	, GameInstance(nullptr)
 	, BuffersToUpdate({})
 	, PostBufferUpdater(nullptr)
 {
@@ -216,6 +221,7 @@ void SPostBufferUpdate::Construct(const FArguments& InArgs)
 {
 #if !UE_SERVER
 	bUsePaintGeometry = InArgs._bUsePaintGeometry;
+	GameInstance = InArgs._GameInstance;
 
 	BuffersToUpdate = {};
 
@@ -224,6 +230,7 @@ void SPostBufferUpdate::Construct(const FArguments& InArgs)
 	{
 		// Safe to set RT values here on construct
 		PostBufferUpdater->bUsePaintGeometry_Renderthread = bUsePaintGeometry;
+		PostBufferUpdater->GameInstance = GameInstance;
 	}
 #endif // !UE_SERVER
 }

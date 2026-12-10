@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -19,6 +20,7 @@
 #define UE_API PERSONA_API
 
 class FCanvas;
+class SDockTab;
 class UPersonaOptions;
 class USkeletalMeshSocket;
 struct FCompactHeapPose;
@@ -58,6 +60,8 @@ public:
 	UE_API virtual void ReceivedFocus(FViewport* InViewport) override;
 	UE_API virtual void LostFocus(FViewport* InViewport) override;
 	UE_API virtual void SetCameraSpeedSettings(const FEditorViewportCameraSpeedSettings& InCameraSpeedSettings) override;
+	UE_API virtual void SetFOVAngle(float InFOVAngle) override;
+	UE_API virtual void SetNearClipPlane(float InNearPlane) override;
 
 	// Sets what bones are drawn by DrawMeshBones and ShowBoneNames
 	UE_API virtual void UpdateBonesToDraw();
@@ -252,6 +256,18 @@ public:
 	/** Sets the UV Channel that will be drawn when Draw UV Overlay is turned on */
 	void SetUVChannelToDraw(int32 UVChannel) { UVChannelToDraw = UVChannel; }
 
+	/** Returns the UV tile range (number of tiles to display) */
+	int32 GetUVTileRange() const { return UVTileRange; }
+
+	/** Sets the UV tile range (1 = standard 0-1 range, higher values show more tiles) */
+	void SetUVTileRange(int32 InUVTileRange) { UVTileRange = FMath::Clamp(InUVTileRange, 1, 5); }
+
+	/** Returns the material slot index used to filter UV display (INDEX_NONE = all) */
+	int32 GetUVMaterialSlotFilter() const { return UVMaterialSlotFilter; }
+
+	/** Sets the material slot index used to filter UV display (INDEX_NONE = show all) */
+	void SetUVMaterialSlotFilter(int32 InMaterialSlotIndex) { UVMaterialSlotFilter = InMaterialSlotIndex; }
+
 	/* Returns the floor height offset */	
 	UE_API float GetFloorOffset() const;
 
@@ -306,6 +322,27 @@ private:
 	 */
 	void UpdateAudioListener() const;
 
+	/** Applies this Animation Editor's persisted attenuation preference to the non-game-world flag on its preview world's audio device. */
+	void ApplyAudioAttenuationSetting();
+
+	/** Restores the global (UAudioEditorSettings) non-game-world attenuation baseline on this preview world's audio device. */
+	void RestoreGlobalAudioAttenuationSetting();
+
+	/** Tab-manager activation hook (active-tab change and tab foregrounding); both routes re-evaluate which editor owns the attenuation flag. */
+	void HandleActiveTabChanged(TSharedPtr<SDockTab> NewlyActivated, TSharedPtr<SDockTab> PreviouslyActivated);
+
+	/** Host-window activation hook, covering the case where the editor is brought forward by its title bar rather than by a tab. */
+	void HandleHostWindowActivated();
+
+	/** Host-window deactivation hook: when the editor's window loses focus to another window, release the global attenuation flag (no tab or activation event fires for this client otherwise). */
+	void HandleHostWindowDeactivated();
+
+	/** Applies this editor's preference when it is the foreground editor (its major tab is the active major tab of the active top-level window) and restores the baseline otherwise. bHostWindowActivating short-circuits the active-window test for the window-activation path, where Slate has not yet published the newly active window. */
+	void RefreshAudioAttenuationForActiveState(bool bHostWindowActivating);
+
+	/** Keeps HostWindowActivatedHandle bound to whichever window currently hosts OwnerTab, since tearing the editor into a new window changes the title bar we must watch. */
+	void UpdateHostWindowSubscription(const TSharedPtr<SDockTab>& OwnerTab);
+
 public:
 
 	/** persona config options **/
@@ -315,7 +352,16 @@ public:
 	FOnBoneSizeSet OnSetBoneSize;
 	FOnGetBoneSize OnGetBoneSize;
 
+	/** Set per-bone color overrides. Bone selection colors will still be applied on top of these colors. */
+	UE_API void SetBoneColorOverrides(TArray<FLinearColor> InColors);
+
+	/** Clear per-bone color overrides and revert to standard bone coloring. */
+	UE_API void ClearBoneColorOverrides();
+
 private:
+	/** Per-bone color overrides set externally. Empty when not active. */
+	TArray<FLinearColor> BoneColorOverrides;
+
 	/** Shared pointer back to the preview scene we are viewing 
 	* Workaround fix for FORT-495476, UE-159733, UE-160424, UE-145060
 	* We hold a shared because if the PreviewScene gets destroyed before we reach
@@ -326,6 +372,21 @@ private:
 
 	/** Weak pointer back to asset editor we are embedded in */
 	TWeakPtr<class FAssetEditorToolkit> AssetEditorToolkitPtr;
+
+	/** Subscription to global tab foregrounding, which catches this editor's host tab (major tabs never raise active-tab changes). */
+	FDelegateHandle TabForegroundedHandle;
+
+	/** The window currently hosting this editor, tracked so window activation (e.g. a title-bar click) is followed and re-subscribed when the editor moves windows. */
+	TWeakPtr<class SWindow> SubscribedHostWindow;
+
+	/** Subscription to SubscribedHostWindow's activation event. */
+	FDelegateHandle HostWindowActivatedHandle;
+
+	/** Subscription to SubscribedHostWindow's deactivation event. */
+	FDelegateHandle HostWindowDeactivatedHandle;
+
+	/** True while this client currently owns the global non-game-world attenuation flag, guarding restore against stomping another editor. */
+	bool bHasAppliedAudioAttenuation = false;
 
 	// Current widget mode
 	UE::Widget::EWidgetMode WidgetMode;
@@ -365,6 +426,12 @@ private:
 
 	/** Which UV channel to draw */
 	int32 UVChannelToDraw;
+
+	/** How many UV tiles to display (1 = standard 0-1 range) */
+	int32 UVTileRange = 1;
+
+	/** Material slot index to filter UV display (INDEX_NONE = show all) */
+	int32 UVMaterialSlotFilter = INDEX_NONE;
 
 	enum GridParam
 	{

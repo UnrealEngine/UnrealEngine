@@ -1,10 +1,20 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "GenericPlatform/GenericApplication.h"
 #include "GenericPlatform/Accessibility/GenericAccessibleInterfaces.h"
+#include "GenericPlatform/GameThreadInputEventConsumer.h"
+#include "GenericPlatform/GenericPlatformInputPump.h"
+#include "GenericPlatform/MultiThreadedInputMessageHandler.h"
+#include "Features/IModularFeatures.h"
 #include "HAL/IConsoleManager.h"
+#include "IInputDeviceModule.h"
 #include "Misc/CoreDelegates.h"
 #include "Misc/CommandLine.h"
+#include "Misc/ScopeLock.h"
+#include "Templates/Function.h"
+
+DEFINE_LOG_CATEGORY_STATIC(LogGenericApplication, Log, All);
 
 const FGamepadKeyNames::Type FGamepadKeyNames::Invalid(NAME_None);
 
@@ -295,7 +305,205 @@ GenericApplication::GenericApplication(const TSharedPtr< ICursor >& InCursor)
 {
 
 }
-GenericApplication::~GenericApplication() = default;
+GenericApplication::~GenericApplication()
+{
+	IModularFeatures::Get().OnModularFeatureRegistered().RemoveAll(this);
+}
+
+void GenericApplication::RegisterInputDeviceModules()
+{
+	// Registration touches the module manager and subscribes to the (non-thread-safe) OnModularFeatureRegistered
+	// multicast delegate, so it must run on the game thread. Because of that contract bHasLoadedInputPlugins is a
+	// plain bool that needs no synchronization. (Device access via ForEachInputDevice/AddExternalInputDevice is
+	// separately protected by ExternalInputDevicesLock, since the registration callback can fire from any thread.)
+	check(IsInGameThread());
+
+	if (bHasLoadedInputPlugins)
+	{
+		return;
+	}
+
+	// Lock the modular feature list so that enumerating the currently-loaded modules and subscribing to
+	// future registrations happens atomically. Without this a module registering between the two steps
+	// could be missed entirely or created twice.
+	IModularFeatures::FScopedLockModularFeatureList LockModularFeatureList;
+
+	// Create all externally-implemented input devices from already-loaded modules.
+	const TArray<IInputDeviceModule*> PluginImplementations = IModularFeatures::Get().GetModularFeatureImplementations<IInputDeviceModule>(IInputDeviceModule::GetModularFeatureName());
+	for (IInputDeviceModule* DeviceModule : PluginImplementations)
+	{
+		// CreateInputDeviceIfPreferred falls through to CreateInputDevice unless the module opts into
+		// "preferred device API" handling, so it is a safe superset for every platform.
+		AddExternalInputDevice(DeviceModule->CreateInputDeviceIfPreferred(MessageHandler));
+	}
+
+	// Modules loaded after this point are handled by this callback.
+	IModularFeatures::Get().OnModularFeatureRegistered().AddRaw(this, &GenericApplication::OnInputDeviceModuleRegistered);
+
+	bHasLoadedInputPlugins = true;
+}
+
+void GenericApplication::OnInputDeviceModuleRegistered(const FName& Type, IModularFeature* ModularFeature)
+{
+	if (Type == IInputDeviceModule::GetModularFeatureName())
+	{
+		IInputDeviceModule* DeviceModule = static_cast<IInputDeviceModule*>(ModularFeature);
+		AddExternalInputDevice(DeviceModule->CreateInputDeviceIfPreferred(MessageHandler));
+	}
+}
+
+void GenericApplication::AddExternalInputDevice(TSharedPtr<IInputDevice> InputDevice)
+{
+	if (InputDevice.IsValid())
+	{
+		int32 NumRegisteredDevices = 0;
+		{
+			FScopeLock Lock(&ExternalInputDevicesLock);
+			ExternalInputDevices.Add(MoveTemp(InputDevice));
+			NumRegisteredDevices = ExternalInputDevices.Num();
+		}
+
+		UE_LOG(LogGenericApplication, Log, TEXT("Registered external input device (%d external input device(s) now registered)."), NumRegisteredDevices);
+	}
+}
+
+void GenericApplication::ForEachInputDevice(TFunctionRef<void(const TSharedPtr<IInputDevice>&)> Func) const
+{
+	TArray<TSharedPtr<IInputDevice>> DevicesSnapshot;
+	{
+		FScopeLock Lock(&ExternalInputDevicesLock);
+		DevicesSnapshot = ExternalInputDevices;
+	}
+
+	for (const TSharedPtr<IInputDevice>& InputDevice : DevicesSnapshot)
+	{
+		Func(InputDevice);
+	}
+}
+
+TArray<TSharedPtr<IInputDevice>> GenericApplication::GetExternalInputDevices() const
+{
+	FScopeLock Lock(&ExternalInputDevicesLock);
+	return ExternalInputDevices;
+}
+
+void GenericApplication::InitializeInputProcessing()
+{
+	check(IsInGameThread());
+
+	if (InputMessageHandlerProxy.IsValid())
+	{
+		return;
+	}
+	
+	const TSharedRef<FGenericApplicationMessageHandler> RealHandler = MessageHandler;
+
+	// We always register the game-thread consumers, even if we aren't using the input thread, so the
+	// input thread can be toggled on/off at runtime without a registration race; the queues just stay
+	// empty while it's off. One consumer per channel:
+	//  - Game channel: gamepad/controller, drained inside the PollGameDeviceState guard; coalesces axes.
+	//  - Platform channel: keyboard/mouse + IInputDevice platform input, drained unguarded so it survives
+	//    modal windows; no analog coalescing.
+	GameThreadInputEventConsumer = MakeShared<FGameThreadInputEventConsumer>(RealHandler, /*bCoalesceAnalogAxis*/ true);
+	FGenericPlatformInputPump::Get().RegisterConsumer(GameThreadInputEventConsumer.ToSharedRef(), EInputEventChannel::Game);
+
+	PlatformInputEventConsumer = MakeShared<FGameThreadInputEventConsumer>(RealHandler, /*bCoalesceAnalogAxis*/ false);
+	FGenericPlatformInputPump::Get().RegisterConsumer(PlatformInputEventConsumer.ToSharedRef(), EInputEventChannel::Platform);
+
+	// CREATE the proxy message handler but leave it idle (the real handler stays installed). Whether
+	// the proxy is actually swapped in is owned entirely by FInputThread::ReconcileInputPipeline via
+	// SetInputProxyEnabled — it is the single authority on threaded-input intent and calls us, then
+	// installs the proxy, at the right point in the lifecycle. Deciding here would be wrong anyway:
+	// this runs at FSlateApplication::Create (before the thread is spawned) and inside
+	// SetPlatformApplication (while the thread is suspended), so the thread is never "running" yet.
+	InputMessageHandlerProxy = MakeShared<FMultiThreadedInputMessageHandler>(RealHandler);
+
+	UE_LOG(LogGenericApplication, Log, TEXT("Input pipeline initialized (game-thread consumer registered; proxy created idle)."));
+}
+
+void GenericApplication::SetInputProxyEnabled(bool bEnabled)
+{
+	check(IsInGameThread());
+
+	if (!InputMessageHandlerProxy.IsValid())
+	{
+		return; // InitializeInputProcessing has not created the proxy yet
+	}
+
+	// Installed == the proxy is currently this application's message handler.
+	const bool bInstalled = (&MessageHandler.Get() == InputMessageHandlerProxy.Get());
+	if (bEnabled == bInstalled)
+	{
+		return; // already in the desired state
+	}
+
+	if (bEnabled)
+	{
+		// Divert device input through the proxy -> FGenericPlatformInputPump queue (drained by the GT consumer).
+		SetMessageHandler(InputMessageHandlerProxy.ToSharedRef());
+	}
+	else
+	{
+		// Restore the real handler — device input dispatches synchronously again. The GT consumer
+		// stays registered; its queue just goes quiet. Caller must have stopped the input thread
+		// first so this device-handler rebind can't race an off-thread poll.
+		SetMessageHandler(InputMessageHandlerProxy->GetInnerHandler());
+	}
+}
+
+void GenericApplication::ShutdownInputProcessing()
+{
+	check(IsInGameThread());
+
+	if (!InputMessageHandlerProxy.IsValid())
+	{
+		return; // nothing installed
+	}
+
+	// Restore the real handler the proxy was wrapping (rebinds devices back on platforms that
+	// override SetMessageHandler). The caller must have stopped the input thread first so no
+	// off-game-thread poll reads a device handler mid-rebind.
+	SetMessageHandler(InputMessageHandlerProxy->GetInnerHandler());
+	InputMessageHandlerProxy.Reset();
+
+	if (GameThreadInputEventConsumer.IsValid())
+	{
+		FGenericPlatformInputPump::Get().UnregisterConsumer(GameThreadInputEventConsumer.ToSharedRef());
+		GameThreadInputEventConsumer.Reset();
+	}
+
+	if (PlatformInputEventConsumer.IsValid())
+	{
+		FGenericPlatformInputPump::Get().UnregisterConsumer(PlatformInputEventConsumer.ToSharedRef());
+		PlatformInputEventConsumer.Reset();
+	}
+
+	UE_LOG(LogGenericApplication, Log, TEXT("Multi-threaded input pipeline shut down (proxy removed, real handler restored)."));
+}
+
+void GenericApplication::ProcessPlatformInputEvents()
+{
+	if (PlatformInputEventConsumer.IsValid())
+	{
+		PlatformInputEventConsumer->ProcessQueuedEvents();
+	}
+}
+
+void GenericApplication::ProcessGameInputEvents()
+{
+	if (GameThreadInputEventConsumer.IsValid())
+	{
+		GameThreadInputEventConsumer->ProcessQueuedEvents();
+	}
+}
+
+void GenericApplication::DiscardGameInputEvents()
+{
+	if (GameThreadInputEventConsumer.IsValid())
+	{
+		GameThreadInputEventConsumer->DiscardQueuedEvents();
+	}
+}
 
 #if WITH_ACCESSIBILITY
 void GenericApplication::SetAccessibleMessageHandler(const TSharedRef<FGenericAccessibleMessageHandler>& InAccessibleMessageHandler)

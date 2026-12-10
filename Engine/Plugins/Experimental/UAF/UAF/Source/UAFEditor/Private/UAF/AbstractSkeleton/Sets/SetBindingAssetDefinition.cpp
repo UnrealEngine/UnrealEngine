@@ -1,8 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "UAF/AbstractSkeleton/Sets/SetBindingAssetDefinition.h"
 
-#include "UAF/AbstractSkeleton/AbstractSkeletonEditor.h"
+#include "UAF/AbstractSkeleton/SetBindingEditor.h"
 #include "UAF/AbstractSkeleton/AbstractSkeletonSetBinding.h"
 
 #define LOCTEXT_NAMESPACE "UE::UAF"
@@ -26,9 +27,11 @@ EAssetCommandResult UAssetDefinition_AbstractSkeletonSetBinding::OpenAssets(cons
 {
 	if (OpenArgs.OpenMethod == EAssetOpenMethod::Edit)
 	{
-		TArray<UObject*> Assets = OpenArgs.LoadObjects<UObject>();
-		
-		MakeShared<UE::UAF::Editor::FAbstractSkeletonEditor>()->InitEditor(Assets, OpenArgs.ToolkitHost);
+		// The toolkit can edit only one asset.
+		for (UAbstractSkeletonSetBinding* SetBinding : OpenArgs.LoadObjects<UAbstractSkeletonSetBinding>())
+		{
+			MakeShared<UE::UAF::Editor::FSetBindingEditor>()->InitEditor(SetBinding, OpenArgs.ToolkitHost);
+		}
 	}
 
 	return EAssetCommandResult::Handled;

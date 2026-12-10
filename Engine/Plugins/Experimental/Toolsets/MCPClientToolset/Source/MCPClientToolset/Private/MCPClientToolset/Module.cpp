@@ -1,17 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
-#include "Module.h"
+#include "MCPClientToolset/MCPClientToolsetLog.h"
 
 #include "Modules/ModuleManager.h"
 
 DEFINE_LOG_CATEGORY(LogMCPClientToolset);
 
-void FMCPClientToolsetModule::StartupModule()
-{
-}
-
-void FMCPClientToolsetModule::ShutdownModule()
-{
-}
-
-IMPLEMENT_MODULE(FMCPClientToolsetModule, MCPClientToolset)
+IMPLEMENT_MODULE(FDefaultModuleImpl, MCPClientToolset)

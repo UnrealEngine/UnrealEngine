@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -157,6 +158,8 @@ enum class ECookMetadataCustomFieldType : uint8
 	Bool,
 	String
 };
+
+UE_API FString LexToString(ECookMetadataCustomFieldType);
 
 /** The name and dependency information for a plugin that was enabled during cooking. */
 struct FCookMetadataPluginEntry

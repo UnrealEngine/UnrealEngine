@@ -1,4 +1,5 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -55,7 +56,7 @@ namespace UE::StylusInput::RealTimeStylus
 		HRESULT ProcessTabletRemoved(LONG TabletIndex);
 
 	private:
-		const FPacketPropertyHandler* GetPacketPropertyHandlers(uint32 TabletContextID) const;
+		const FTabletContext* GetTabletContext(uint32 TabletContextID) const;
 		HRESULT UpdateTabletContexts(IRealTimeStylus* RealTimeStylus, uint32 TabletContextIDsNum, const TABLET_CONTEXT_ID* TabletContextIDs);
 
 		IStylusInputInstance *const Instance;

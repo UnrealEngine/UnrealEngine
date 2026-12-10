@@ -1,9 +1,12 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "MeshPartitionCollisionTransformer.h"
 
+#include "MeshPartition.h"
 #include "MeshPartitionCompiledSection.h"
 #include "MeshPartitionDefinition.h"
+#include "MeshPartitionPreviewSection.h"
 #include "MeshPartitionDependencyInterface.h"
 #include "MeshPartitionEditorModule.h"
 #include "MeshPartitionPreviewSection.h"
@@ -15,7 +18,21 @@ namespace UE::MeshPartition
 
 namespace MeshPartitionCollisionTransformerLocals
 {
-	
+	// Collision meshes are built in MeshPartition-actor-local space, while sections spawn at identity,
+	// so we use the section's parent AMeshPartition actor to find the world transform of the collision mesh
+	FTransform GetSectionLocalToWorld(AActor* InSection)
+	{
+		const MeshPartition::AMeshPartition* Parent = nullptr;
+		if (const MeshPartition::APreviewSection* PreviewSection = Cast<MeshPartition::APreviewSection>(InSection))
+		{
+			Parent = PreviewSection->GetParent();
+		}
+		else if (const MeshPartition::ACompiledSection* CompiledSection = Cast<MeshPartition::ACompiledSection>(InSection))
+		{
+			Parent = CompiledSection->GetParentMegaMesh();
+		}
+		return Parent ? Parent->GetActorTransform() : FTransform::Identity;
+	}
 } // namespace MeshPartitionCollisionTransformerLocals
 
 void FCollisionTransformer::Initialize(const MeshPartition::UMeshPartitionDefinition* InDefinition, const MeshPartition::FCommonBuildVariant& InVariant)
@@ -102,6 +119,7 @@ void FCollisionTransformer::BuildCollisionData(const MeshPartition::FTransformer
 	Settings.bDisableActiveEdgePrecompute = bDisableActiveEdgePrecompute;
 	Settings.PhysicalMaterialChannels = PhysicalMaterialChannels;
 	Settings.DefaultPhysicalMaterial = DefaultPhysicalMaterial;
+	Settings.LocalToWorld = MeshPartitionCollisionTransformerLocals::GetSectionLocalToWorld(MeshPartition::GetSectionChecked(TransformerUnit));
 			
 	check(InEntryIndex < OutCollisionData.Num());
 	Collision::ConvertMeshToCollisionData(*TransformerUnit.MeshData, *OutCollisionData[InEntryIndex], Settings);

@@ -1,8 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
 #include "Compilation/IMovieSceneTrackTemplateProducer.h"
+#include "Decorations/IMovieSceneLifetimeDecoration.h"
 #include "Evaluation/MovieSceneEvalTemplate.h"
 #include "GameFramework/Actor.h"
 #include "MovieScene.h"
@@ -13,6 +15,7 @@
 #include "Sections/MovieSceneSubSection.h"
 #include "StructUtils/InstancedStruct.h"
 #include "Tracks/MovieSceneSubTrack.h"
+#include "UObject/Interface.h"
 
 #include "MovieSceneTestObjects.generated.h"
 
@@ -60,6 +63,134 @@ public:
 	GENERATED_BODY()
 };
 
+/** Counts the lifetime callbacks a decoration receives so tests can assert they fire exactly once. */
+UCLASS(MinimalAPI)
+class UTestMovieSceneLifetimeDecoration
+	: public UObject
+	, public IMovieSceneLifetimeDecoration
+{
+public:
+
+	GENERATED_BODY()
+
+	void ResetCounters()
+	{
+		NumReconstruct = 0;
+		NumDestroy = 0;
+	}
+
+	int32 NumReconstruct = 0;
+	int32 NumDestroy = 0;
+
+private:
+
+	virtual void OnReconstruct(UMovieScene* MovieScene) override { ++NumReconstruct; }
+	virtual void OnDestroy(UMovieScene* MovieScene) override { ++NumDestroy; }
+};
+
+/**
+ * Track that stores its sections in the conventional way and counts the track-side section
+ * lifecycle callbacks. RemoveAllAnimationData uses the NotifyAllSectionsRemoved pattern.
+ */
+UCLASS(MinimalAPI)
+class UTestSectionLifecycleTrack : public UMovieSceneTrack
+{
+public:
+
+	GENERATED_BODY()
+
+	virtual const TArray<UMovieSceneSection*>& GetAllSections() const override { return SectionArray; }
+	virtual bool IsEmpty() const override { return SectionArray.Num() == 0; }
+	virtual bool SupportsType(TSubclassOf<UMovieSceneSection> SectionClass) const override { return true; }
+	virtual bool HasSection(const UMovieSceneSection& Section) const override { return SectionArray.Contains(&Section); }
+	virtual UMovieSceneSection* CreateNewSection() override { return NewObject<UTestMovieSceneSection>(this, NAME_None, RF_Transactional); }
+
+	virtual void AddSection(UMovieSceneSection& Section) override { SectionArray.Add(&Section); }
+	virtual void RemoveSection(UMovieSceneSection& Section) override { SectionArray.Remove(&Section); }
+	virtual void RemoveSectionAt(int32 SectionIndex) override { SectionArray.RemoveAt(SectionIndex); }
+
+	virtual void RemoveAllAnimationData() override
+	{
+		NotifyAllSectionsRemoved();
+		SectionArray.Empty();
+	}
+
+#if WITH_EDITORONLY_DATA
+	virtual FText GetDisplayName() const override { return FText::FromString(TEXT("Section Lifecycle Track")); }
+#endif
+
+	void ResetCounters()
+	{
+		NumSectionAdded = 0;
+		NumSectionRemoved = 0;
+	}
+
+	int32 NumSectionAdded = 0;
+	int32 NumSectionRemoved = 0;
+
+	UPROPERTY()
+	TArray<TObjectPtr<UMovieSceneSection>> SectionArray;
+
+protected:
+
+	virtual void OnSectionAddedImpl(UMovieSceneSection* Section) override { ++NumSectionAdded; }
+	virtual void OnSectionRemovedImpl(UMovieSceneSection* Section) override { ++NumSectionRemoved; }
+};
+
+/**
+ * Cascades on removal: taking one section off the track also removes any section registered as
+ * dependent on it, through the public wrapper. Mirrors UMovieSceneAnimationMixerTrack, whose
+ * OnSectionRemovedImpl removes the transition sections related to the section being removed.
+ * Exists so tests can prove a bulk clear does not notify a cascade-removed section twice.
+ */
+UCLASS(MinimalAPI)
+class UTestCascadingLifecycleTrack : public UTestSectionLifecycleTrack
+{
+public:
+
+	GENERATED_BODY()
+
+	/** Removing Key also removes Value. */
+	TMap<UMovieSceneSection*, UMovieSceneSection*> Dependents;
+
+private:
+
+	virtual void OnSectionRemovedImpl(UMovieSceneSection* Section) override
+	{
+		Super::OnSectionRemovedImpl(Section);
+
+		if (UMovieSceneSection** Dependent = Dependents.Find(Section))
+		{
+			if (*Dependent && HasSection(**Dependent))
+			{
+				UMovieSceneTrack::RemoveSection(**Dependent);
+			}
+		}
+	}
+};
+
+/**
+ * Clears itself by removing each section through the public wrapper instead of calling
+ * NotifyAllSectionsRemoved. Mirrors UMetaHumanMovieSceneMediaTrack, and exists so tests can
+ * prove that pattern still fires each callback exactly once rather than twice.
+ */
+UCLASS(MinimalAPI)
+class UTestWrapperClearLifecycleTrack : public UTestSectionLifecycleTrack
+{
+public:
+
+	GENERATED_BODY()
+
+	virtual void RemoveAllAnimationData() override
+	{
+		const TArray<UMovieSceneSection*> SectionsToRemove(GetAllSections());
+		for (UMovieSceneSection* Section : SectionsToRemove)
+		{
+			UMovieSceneTrack::RemoveSection(*Section);
+		}
+	}
+};
+
 UCLASS(MinimalAPI)
 class UTestMovieSceneSequence : public UMovieSceneSequence
 {
@@ -78,6 +209,7 @@ public:
 	//~ UMovieSceneSequence interface
 	virtual void BindPossessableObject(const FGuid& ObjectId, UObject& PossessedObject, UObject* Context) override {}
 	virtual bool CanPossessObject(UObject& Object, UObject* InPlaybackContext) const override { return false; }
+	UE_DEPRECATED_OVERRIDE(5.4, "Please call the FResolveParams overload")
 	virtual void LocateBoundObjects(const FGuid& ObjectId, UObject* Context, TArray<UObject*, TInlineAllocator<1>>& OutObjects) const override {}
 	virtual UObject* GetParentObject(UObject* Object) const override { return nullptr; }
 	virtual void UnbindPossessableObjects(const FGuid& ObjectId) override {}
@@ -268,3 +400,54 @@ public:
 	}
 };
 
+/**
+ * Mirrors the pre-instanced-struct layout of FMovieSceneDecorationContainer so tests can produce
+ * legacy-format archives. The property name and type must continue to match what
+ * FMovieSceneDecorationContainer::Decorations serialized as before the FInstancedStruct conversion.
+ */
+USTRUCT()
+struct FTestMovieSceneLegacyDecorationContainer
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	TArray<TObjectPtr<UObject>> Decorations;
+};
+
+/** Plain struct decoration type for exercising the struct decoration container API. */
+USTRUCT()
+struct FTestMovieSceneDecorationStruct
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	int32 Value = 0;
+};
+
+/** Derived object decoration for the base class matching tests */
+UCLASS(MinimalAPI)
+class UTestMovieSceneDerivedObject : public UTestMovieSceneObject
+{
+	GENERATED_BODY()
+};
+
+/** Track whose removal handler removes another decoration, so removal can be tested with a re-entrant callback */
+UCLASS(MinimalAPI)
+class UTestReentrantRemovalTrack : public UTestMovieSceneTrack
+{
+	GENERATED_BODY()
+
+public:
+
+	TArray<UObject*> RemovedDecorations;
+
+private:
+
+	virtual void OnDecorationRemoved(UObject* Decoration) override
+	{
+		Super::OnDecorationRemoved(Decoration);
+
+		RemovedDecorations.Add(Decoration);
+		RemoveDecoration<UTestMovieSceneLifetimeDecoration>();
+	}
+};

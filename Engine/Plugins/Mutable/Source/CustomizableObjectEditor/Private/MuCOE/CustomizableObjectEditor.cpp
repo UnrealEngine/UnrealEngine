@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "MuCOE/CustomizableObjectEditor.h"
 
@@ -64,6 +65,8 @@
 #include "ActorFactories/ActorFactoryBasicShape.h"
 #include "MuCOE/CompilationOptions.h"
 #include "Nodes/CONodeClipSkeletalMeshWithSkeletalMesh.h"
+#include "Nodes/CONodePrimitiveConstant.h"
+#include "Nodes/CONodePrimitiveParameter.h"
 #include "Nodes/CONodeTransformInMesh.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(CustomizableObjectEditor)
@@ -645,6 +648,7 @@ void FCustomizableObjectEditor::HideGizmo()
 	HideGizmoProjectorParameter();
 	HideGizmoClipMorph();
 	HideGizmoClipMesh();
+	HideGizmoPrimitive();
 	HideGizmoLight();
 }
 
@@ -824,7 +828,7 @@ void FCustomizableObjectEditor::HideGizmoProjectorNodeProjectorParameter()
 }
 
 
-void FCustomizableObjectEditor::ShowGizmoProjectorParameter(const FString& ParamName, int32 RangeIndex)
+void FCustomizableObjectEditor::ShowGizmoProjectorParameter(const FString& ParamName)
 {
 	if (GizmoType != EGizmoType::ProjectorParameter)
 	{
@@ -832,7 +836,7 @@ void FCustomizableObjectEditor::ShowGizmoProjectorParameter(const FString& Param
 		GizmoType = EGizmoType::ProjectorParameter;
 	}
 	
-	FCustomizableObjectInstanceEditor::ShowGizmoProjectorParameter(ParamName, RangeIndex, SharedThis(this), Viewport, CustomizableInstanceDetailsView, ProjectorParameter, PreviewInstance);
+	FCustomizableObjectInstanceEditor::ShowGizmoProjectorParameter(ParamName, SharedThis(this), Viewport, CustomizableInstanceDetailsView, ProjectorParameter, PreviewInstance);
 }
 
 
@@ -846,6 +850,33 @@ void FCustomizableObjectEditor::HideGizmoProjectorParameter()
 	GizmoType = EGizmoType::Hidden;
 
 	FCustomizableObjectInstanceEditor::HideGizmoProjectorParameter(SharedThis(this), Viewport, CustomizableInstanceDetailsView);
+}
+
+
+void FCustomizableObjectEditor::ShowGizmoPrimitive(UCustomizableObjectNode& Node, TInstancedStruct<FCustomizableObjectPrimitive>* Primitive, bool bIsParameterDefault)
+{
+	if (GizmoType != EGizmoType::Primitive)
+	{
+		HideGizmo();
+		GizmoType = EGizmoType::Primitive;
+	}
+
+	SelectSingleNode(Node);
+
+	Viewport->ShowGizmoPrimitive(Node, Primitive, bIsParameterDefault);
+}
+
+
+void FCustomizableObjectEditor::HideGizmoPrimitive()
+{
+	if (GizmoType != EGizmoType::Primitive)
+	{
+		return;
+	}
+
+	GizmoType = EGizmoType::Hidden;
+
+	Viewport->HideGizmoPrimitive();
 }
 
 
@@ -1516,8 +1547,8 @@ void FCustomizableObjectEditor::CodeViewer() const
 
 		return;
 	}
-	
-	TSharedPtr<FUnrealMutableResourceProvider> ExternalResourceProvider = MakeShared<FUnrealMutableResourceProvider>();
+
+	TSharedPtr<FUnrealMutableResourceProvider> ExternalResourceProvider = MakeShared<FUnrealMutableResourceProvider>(nullptr);
 	
 	const TSharedPtr<SDockTab> NewMutableObjectTab = SNew(SDockTab)
 	.Label(LOCTEXT("CodeViewer", "Code Viewer"))
@@ -1624,6 +1655,7 @@ void FCustomizableObjectEditor::OnSelectedGraphNodesChanged(const FGraphPanelSel
 		{
 			HideGizmoClipMorph();
 			HideGizmoClipMesh();
+			HideGizmoPrimitive();
 			HideGizmoProjectorNodeProjectorConstant();
 			HideGizmoProjectorNodeProjectorParameter();
 
@@ -1667,6 +1699,14 @@ void FCustomizableObjectEditor::OnSelectedGraphNodesChanged(const FGraphPanelSel
 				// If we do not do this it may happen that the node gets removed 
 				PreviouslySelectedNodeWithPreview = TStrongObjectPtr<UCONodeClipSkeletalMeshWithSkeletalMesh>(NodeClipSkeletalMeshWithSkeletalMesh);
 			}
+		}
+		else if (UCONodePrimitiveConstant* NodePrimitiveConstant = Cast<UCONodePrimitiveConstant>(Objects[0]))
+		{
+			ShowGizmoPrimitive(*NodePrimitiveConstant, &NodePrimitiveConstant->Value, false);
+		}
+		else if (UCONodePrimitiveParameter* NodePrimitiveParameter = Cast<UCONodePrimitiveParameter>(Objects[0]))
+		{
+			ShowGizmoPrimitive(*NodePrimitiveParameter, &NodePrimitiveParameter->DefaultValue, true);
 		}
 		else if (UCustomizableObjectNodeModifierTransformInMesh* NodeModifierTransformInMesh = Cast<UCustomizableObjectNodeModifierTransformInMesh>(Objects[0]))
 		{

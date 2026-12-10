@@ -1,8 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
-#include "GameplayTagContainer.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeMeshInterface.h"
 #include "MuCOE/CustomizableObjectEditor_Deprecated.h"
 #include "MuCOE/Nodes/SCustomizableObjectNode.h"
@@ -20,7 +20,6 @@ class FAssetThumbnailPool;
 class ISinglePropertyView;
 class SOverlay;
 class SVerticalBox;
-class UAnimInstance;
 class UCustomizableObjectLayout;
 class UCustomizableObjectNodeRemapPins;
 class UCustomizableObjectNodeRemapPinsByName;
@@ -187,33 +186,20 @@ public:
 	UPROPERTY(EditAnywhere, Category = CustomizableObject)
 	TSoftObjectPtr<USkeletalMesh> SkeletalMesh;
 
-	/** Default pin when there is no mesh. */
+	/** Mutable SkeletalMesh Pin */
 	UPROPERTY()
-	FEdGraphPinReference DefaultPin;
-	
+	FEdGraphPinReference MutableSkeletalMeshPin;
+
+	/** Immutable Object SkeletalMesh Pin */
+	UPROPERTY()
+	FEdGraphPinReference ObjectSkeletalMeshPin;
+
 	/** Morphs */
 	UPROPERTY(EditAnywhere, Category = CustomizableObject)
 	TArray<FString> UsedRealTimeMorphTargetNames;
 
 	UPROPERTY(EditAnywhere, Category = CustomizableObject)
-    bool bUseAllRealTimeMorphs = false; 
-	
-	/** The anim instance that will be gathered by a Generated instance if it contains this skeletal mesh part, 
-		it will be grouped by component and AnimBlueprintSlot (the next UProperty). */
-	UPROPERTY(EditAnywhere, Category = CustomizableObject)
-	TSoftClassPtr<UAnimInstance> AnimInstance;
-
-	UPROPERTY()
-	int32 AnimBlueprintSlot_DEPRECATED;
-	
-	/** The anim slot associated with the AnimInstance */
-	UPROPERTY(EditAnywhere, Category = CustomizableObject)
-	FName AnimBlueprintSlotName;
-
-	/** Animation tags that will be gathered by a Generated instance if it contains this skeletal mesh part,
-		it will not be grouped by component or AnimBlueprintSlot */
-	UPROPERTY(EditAnywhere, Category = CustomizableObject)
-	FGameplayTagContainer AnimationGameplayTags;
+    bool bUseAllRealTimeMorphs = false;
 
 	// UObject interface.
 	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
@@ -245,9 +231,6 @@ public:
 
 	UE_API const FSkelMeshSection* GetSkeletalMeshSectionFor(const UEdGraphPin& Pin) const;
 
-
-	virtual bool ProvidesCustomPinRelevancyTest() const override { return true; }
-	UE_API virtual bool IsPinRelevant(const UEdGraphPin* Pin) const override;
 
 	UE_API virtual bool IsNodeOutDatedAndNeedsRefresh() override;
 	UE_API virtual FString GetRefreshMessage() const override;

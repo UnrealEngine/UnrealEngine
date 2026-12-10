@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "CoreTypes.h"
 
@@ -107,7 +108,7 @@ void FElectraMediaTexConvApple::ConvertTexture(FTextureRHIRef& InDstTexture, CVI
 
 			{
 				// configure media shaders
-				auto GlobalShaderMap = GetGlobalShaderMap(GMaxRHIFeatureLevel);
+				auto GlobalShaderMap = GetGlobalShaderMap(GMaxRHIShaderPlatform);
 
 				RHICmdList.Transition(FRHITransitionInfo(InDstTexture, ERHIAccess::SRVMask, ERHIAccess::RTV));
 				FRHIRenderPassInfo RPInfo(InDstTexture, ERenderTargetActions::DontLoad_Store);
@@ -286,7 +287,12 @@ void FElectraTextureSample::ShutdownPoolable()
 
 bool FElectraTextureSample::FinishInitialization()
 {
-	if (ImageBufferRef)
+	if (YUVAPlaneDesc.IsSet())
+	{
+		SampleFormat = YUVAPlaneDesc.GetValue().Planes[0].BitDepth <= 8 ? EMediaTextureSampleFormat::CharBGRA : EMediaTextureSampleFormat::ABGR16;
+		return IElectraTextureSampleBase::FinishInitialization();
+	}
+	else if (ImageBufferRef)
     {
         OSType PixelFormat = CVPixelBufferGetPixelFormatType(ImageBufferRef);
 		switch(PixelFormat)
@@ -308,7 +314,7 @@ bool FElectraTextureSample::FinishInitialization()
 				break;
 			}
 		}
-		return true;
+		return IElectraTextureSampleBase::FinishInitialization();
     }
 	else
 	{
@@ -362,7 +368,7 @@ bool FElectraTextureSample::FinishInitialization()
 				return false;
 			}
 		}
-		return true;
+		return IElectraTextureSampleBase::FinishInitialization();
 	}
 }
 
@@ -384,17 +390,21 @@ uint32 FElectraTextureSample::GetStride() const
 
 IMediaTextureSampleConverter* FElectraTextureSample::GetMediaTextureSampleConverter()
 {
-	return ImageBufferRef != nullptr ? this : nullptr;
+	return (YUVAPlaneDesc.IsSet() || ImageBufferRef != nullptr) ? this : nullptr;
 }
 
 uint32 FElectraTextureSample::GetConverterInfoFlags() const
 {
-	return ImageBufferRef && CVPixelBufferIsPlanar(ImageBufferRef) ? ConverterInfoFlags_Default : ConverterInfoFlags_WillCreateOutputTexture;
+	return YUVAPlaneDesc.IsSet() ? IElectraTextureSampleBase::GetConverterInfoFlags() : (ImageBufferRef && CVPixelBufferIsPlanar(ImageBufferRef) ? ConverterInfoFlags_Default : ConverterInfoFlags_WillCreateOutputTexture);
 }
 
 bool FElectraTextureSample::Convert(FRHICommandListImmediate& RHICmdList, FTextureRHIRef& InDstTexture, const FConversionHints& Hints)
 {
-	if (TSharedPtr<FElectraMediaTexConvApple, ESPMode::ThreadSafe> PinnedTexConv = TexConv.Pin())
+	if (YUVAPlaneDesc.IsSet())
+	{
+		return IElectraTextureSampleBase::Convert(RHICmdList, InDstTexture, Hints);
+	}
+	else if (TSharedPtr<FElectraMediaTexConvApple, ESPMode::ThreadSafe> PinnedTexConv = TexConv.Pin())
 	{
 		PinnedTexConv->ConvertTexture(InDstTexture, ImageBufferRef,
 			Colorimetry.IsValid() ? bIsFullRange : true,

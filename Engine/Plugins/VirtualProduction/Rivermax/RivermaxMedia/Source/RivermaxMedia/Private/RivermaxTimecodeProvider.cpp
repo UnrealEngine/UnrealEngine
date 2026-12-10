@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "RivermaxTimecodeProvider.h"
 
@@ -8,6 +9,16 @@
 #include "RivermaxPTPUtils.h"
 
 #define LOCTEXT_NAMESPACE "RivermaxTimecodeProvider"
+
+namespace UE::RivermaxMedia::Private
+{
+	/** Returns the Rivermax manager, or null if RivermaxCore module isn't loaded. */
+	static TSharedPtr<UE::RivermaxCore::IRivermaxManager> GetRivermaxManager()
+	{
+		IRivermaxCoreModule* RivermaxModule = FModuleManager::GetModulePtr<IRivermaxCoreModule>("RivermaxCore");
+		return RivermaxModule ? RivermaxModule->GetRivermaxManager() : nullptr;
+	}
+}
 
 
 bool URivermaxTimecodeProvider::FetchTimecode(FQualifiedFrameTime& OutFrameTime)
@@ -42,30 +53,73 @@ bool URivermaxTimecodeProvider::Initialize(class UEngine* InEngine)
 {
 	State = ETimecodeProviderSynchronizationState::Closed;
 
-	IRivermaxCoreModule* RivermaxModule = FModuleManager::GetModulePtr<IRivermaxCoreModule>("RivermaxCore");
-	if(RivermaxModule == nullptr || RivermaxModule->IsAvailable() == false)
+	TSharedPtr<UE::RivermaxCore::IRivermaxManager> Manager = UE::RivermaxMedia::Private::GetRivermaxManager();
+	if (!Manager)
 	{
 		UE_LOGF(LogRivermaxMedia, Warning, "Can't initialize Rivermax TimecodeProvider, Rivermax Core Module isn't available.");
 		State = ETimecodeProviderSynchronizationState::Error;
 		return false;
 	}
 
-	TSharedPtr<UE::RivermaxCore::IRivermaxManager> Manager = RivermaxModule->GetRivermaxManager();
-	if(!Manager->ValidateLibraryIsLoaded())
+	// On engine startup, the timecode provider is initialized before Rivermax library is loaded. Wait for it.
+	if (!Manager->IsManagerInitialized())
+	{
+		UE_LOGF(LogRivermaxMedia, Log, "Rivermax TimecodeProvider is waiting for Rivermax library initialization.");
+		State = ETimecodeProviderSynchronizationState::Synchronizing;
+		Manager->OnPostRivermaxManagerInit().RemoveAll(this);
+		Manager->OnPostRivermaxManagerInit().AddUObject(this, &URivermaxTimecodeProvider::OnRivermaxManagerInitialized);
+		return true;
+	}
+
+	return InitializeFromManager(*Manager);
+}
+
+void URivermaxTimecodeProvider::Shutdown(class UEngine* InEngine)
+{
+	State = ETimecodeProviderSynchronizationState::Closed;
+
+	if (TSharedPtr<UE::RivermaxCore::IRivermaxManager> Manager = UE::RivermaxMedia::Private::GetRivermaxManager())
+	{
+		Manager->OnPostRivermaxManagerInit().RemoveAll(this);
+	}
+}
+
+void URivermaxTimecodeProvider::OnRivermaxManagerInitialized()
+{
+	// Shutdown may have been called while waiting
+	if (State != ETimecodeProviderSynchronizationState::Synchronizing)
+	{
+		return;
+	}
+
+	if (TSharedPtr<UE::RivermaxCore::IRivermaxManager> Manager = UE::RivermaxMedia::Private::GetRivermaxManager())
+	{
+		InitializeFromManager(*Manager);
+	}
+	else
+	{
+		UE_LOGF(LogRivermaxMedia, Warning, "Can't initialize Rivermax TimecodeProvider, Rivermax Core Module isn't available.");
+		State = ETimecodeProviderSynchronizationState::Error;
+	}
+}
+
+bool URivermaxTimecodeProvider::InitializeFromManager(UE::RivermaxCore::IRivermaxManager& Manager)
+{
+	if (!Manager.ValidateLibraryIsLoaded())
 	{
 		UE_LOGF(LogRivermaxMedia, Warning, "Can't initialize Rivermax TimecodeProvider, library isn't initialized.");
 		State = ETimecodeProviderSynchronizationState::Error;
 		return false;
 	}
 
-	if(RivermaxModule->GetRivermaxManager()->GetDevices().Num() <= 0)
+	if (Manager.GetDevices().Num() <= 0)
 	{
 		UE_LOGF(LogRivermaxMedia, Warning, "Can't initialize Rivermax TimecodeProvider, no compatible devices were found.");
 		State = ETimecodeProviderSynchronizationState::Error;
 		return false;
 	}
 
-	const ERivermaxTimeSource TimeSource = RivermaxModule->GetRivermaxManager()->GetTimeSource();
+	const ERivermaxTimeSource TimeSource = Manager.GetTimeSource();
 	if ((TimeSource != ERivermaxTimeSource::PTP) && (TimeSource != ERivermaxTimeSource::System))
 	{
 		UE_LOGF(LogRivermaxMedia, Warning, "Can't initialize Rivermax TimecodeProvider, Rivermax clock type isn't supported.");
@@ -81,11 +135,6 @@ bool URivermaxTimecodeProvider::Initialize(class UEngine* InEngine)
 	State = ETimecodeProviderSynchronizationState::Synchronized;
 
 	return true;
-}
-
-void URivermaxTimecodeProvider::Shutdown(class UEngine* InEngine)
-{
-	State = ETimecodeProviderSynchronizationState::Closed;
 }
 
 #undef LOCTEXT_NAMESPACE

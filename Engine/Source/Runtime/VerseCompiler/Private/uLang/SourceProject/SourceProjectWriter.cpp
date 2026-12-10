@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "uLang/SourceProject/SourceProjectWriter.h"
+#include "Containers/Array.h"
 #include "uLang/Common/Misc/EnumUtils.h"
 #include "uLang/SourceProject/PackageRole.h"
 #include "uLang/SourceProject/SourceFileProject.h"
@@ -20,28 +22,8 @@ bool ToJSON(const SWorkspacePackageRef& Value, JSONValue* JSON, JSONMemoryPoolAl
 
     JSON->SetObject();
 
-    // NOTE: (yiliang.siew) We're writing the Verse path of the package as the `name` entry in the workspace,
-    // because we want the workspace (whether for VS Code or otherwise) to contain a human-readable name rather
-    // than the project UUID - in order to disambiguate between multiple Verse packages with the same name
-    // published at different Verse paths, using the Verse path consistently here to disambiguate is the best
-    // option.
-    CUTF8StringBuilder DisplayName(Value._VersePath.IsFilled() ? Value._VersePath : Value._Name);
-    // We also distinguish between the source code versus the implicitly-created `Assets` package for asset reflection,
-    // since they would otherwise have the same Verse path in VS Code and potentially confuse creators.
-    // TODO: (yiliang.siew) This HACK should just use `GetPackageType`, but right now this is split between `uLang` and
-    // the rest of the UE codebase.
-    static constexpr char AssetsPackageSuffix[] = "/Assets";
-    if (Value._Name.IsFilled() &&
-        ULANG_ENSUREF(Value._Name != AssetsPackageSuffix,
-                      "A Verse package should not be able to be given the name of `/Assets`! This indicates an issue "
-                      "with the way the package was created! (Verse path: %s)",
-                      Value._VersePath.AsCString()) &&
-        Value._Name.ToStringView().EndsWith(AssetsPackageSuffix))
-    {
-        DisplayName.Append(" (Assets)");
-    }
-    return ToJSON(DisplayName.MoveToString(), "name", JSON, Allocator) &&
-           ToJSON(Value._DirPath, "path", JSON, Allocator);
+    return ToJSON(Value._Name, "name", JSON, Allocator)
+        && ToJSON(Value._DirPath, "path", JSON, Allocator);
 }
 
 bool ToJSON(const SWorkspaceDesc& Value, JSONDocument* JSON)
@@ -113,7 +95,8 @@ bool ToJSON(const CSourcePackage::SSettings& Value, JSONValue* JSON, JSONMemoryP
         && (!Value._bTreatModulesAsImplicit || ToJSON(Value._bTreatModulesAsImplicit, "treatModulesAsImplicit", JSON, Allocator))
         && ToJSON(Value._DependencyPackages, "dependencyPackages", JSON, Allocator)
         && ToJSON(Value._VniDestDir, "vniDestDir", JSON, Allocator)
-        && ToJSON(Value._bAllowExperimental, "allowExperimental", JSON, Allocator);
+        && ToJSON(Value._bAllowExperimental, "allowExperimental", JSON, Allocator)
+        && ToJSON(Value._bEnableVNI, "enableVNI", JSON, Allocator);
 }
 
 bool ToJSON(const CSourcePackage& Value, JSONDocument* JSON)
@@ -131,6 +114,7 @@ bool ToJSON(const SPackageDesc& Value, JSONValue* JSON, JSONMemoryPoolAllocator&
     JSON->SetObject();
 
     return ToJSON(Value._Name, "name", JSON, Allocator)
+        && ToJSON(Value._PublicName, "publicName", JSON, Allocator)
         && ToJSON(Value._DirPath, "dirPath", JSON, Allocator)
         && ToJSON(Value._FilePaths, "filePaths", JSON, Allocator)
         && ToJSON(Value._Settings, "settings", JSON, Allocator);
@@ -332,15 +316,6 @@ bool CSourceProjectWriter::WriteProject(const CSourceProject& Project, const CUT
             return false;
         }
 
-        // NOTE: (yiliang.siew) For any user-scoped package, we are forcing its role to be a source package -
-        // because there is no use case today for the project descriptor to treat the user package as cooked alongside
-        // its digest.
-        if (PackageDesc._Settings._VerseScope ==
-            uLang::Cases<uLang::EVerseScope::InternalUser, uLang::EVerseScope::PublicUser>)
-        {
-            PackageDesc._Settings._Role = uLang::EPackageRole::Source;
-        }
-
         // Keep track in project descriptor
         ProjectDesc._Packages.Add({ 
             ._FilePath=EResult::Unspecified,
@@ -382,7 +357,7 @@ SProjectDesc CSourceProjectWriter::GetProjectDesc(const CSourceProject& Project)
         }
         else
         {
-            PackageRef._Desc = SPackageDesc{ Package._Package->GetName(), Package._Package->GetDirPath(), {}, Package._Package->GetSettings() };
+            PackageRef._Desc = SPackageDesc{ ._Name = Package._Package->GetName(), ._PublicName = Package._Package->GetPublicName(), ._DirPath = Package._Package->GetDirPath(), ._FilePaths = {}, ._Settings = Package._Package->GetSettings() };
         }
         PackageRef._ReadOnly = Package._bReadonly;
         ProjectDesc._Packages.Add(PackageRef);
@@ -391,24 +366,77 @@ SProjectDesc CSourceProjectWriter::GetProjectDesc(const CSourceProject& Project)
     return ProjectDesc;
 }
 
-SWorkspaceDesc CSourceProjectWriter::GetWorkspaceDesc(const CSourceProject& Project, const CUTF8String& ProjectFilePath)
+CUTF8String MakeWorkspaceFolderDisplayName(const CUTF8StringView& VersePath, const CUTF8StringView& PublicName, const CUTF8StringView& Name)
+{
+    CUTF8StringBuilder Builder;
+    if (!VersePath.IsEmpty())
+    {
+        Builder.Append(VersePath);
+        Builder.Append(' ');
+    }
+    Builder.Append('(');
+    Builder.Append(!PublicName.IsEmpty() ? PublicName : Name);
+    Builder.Append(')');
+    return Builder.MoveToString();
+}
+
+SWorkspaceDesc CSourceProjectWriter::GetWorkspaceDesc(const CSourceProject& Project, const CUTF8String& ProjectFilePath, const CUTF8String& DigestsDir, const ::TArray<CUTF8String> ProjectContentDirs)
 {
     SWorkspaceDesc WorkspaceDesc;
 
-    for (const CSourceProject::SPackage& Package : Project._Packages)
+    auto AddPackageFolder = [&WorkspaceDesc](const CSourceProject::SPackage& Package)
     {
-        if (Package._Package->GetSettings()._Role != ConstraintPackageRole)
+        const CSourcePackage::SSettings& PackageSettings = Package._Package->GetSettings();
+        if (PackageSettings._Role == ConstraintPackageRole)
         {
-            WorkspaceDesc._Folders.Add({._Name = Package._Package->GetName(),
-                                        ._DirPath = Package._Package->GetDirPath(),
-                                        ._VersePath = Package._Package->GetSettings()._VersePath});
+            return;
+        }
+        WorkspaceDesc._Folders.Add({._Name = MakeWorkspaceFolderDisplayName(
+                                        PackageSettings._VersePath.ToStringView(),
+                                        Package._Package->GetPublicName().ToStringView(),
+                                        Package._Package->GetName().ToStringView()),
+                                    ._DirPath = Package._Package->GetDirPath(),
+                                    ._VersePath = PackageSettings._VersePath,
+                                    ._bReadOnly = Package._bReadonly});
+    };
+
+    // The folders in VS Code and Verse Explorer will visually appear in the order which they are written to the workspace.
+    // We want the "built-in Verse" library folders to appear after last, in a `Digests` top-level folder,
+    // and for ProjectContentDirs to be sorted in order at the top
+    TArray<int32_t> AddedIdxs;
+    if (!ProjectContentDirs.IsEmpty())
+    {
+        for (const CUTF8String& ContentDir : ProjectContentDirs)
+        {
+            int32_t Idx = Project._Packages.IndexOfByPredicate([&](const CSourceProject::SPackage& Package) { 
+                return Package._Package->GetDirPath() == ContentDir;
+            });
+            if (Idx != INDEX_NONE)
+            {
+                const CSourceProject::SPackage& ContentPackage = Project._Packages[AddedIdxs.Add_GetRef(Idx)];
+                AddPackageFolder(ContentPackage);
+                ++Idx;
+                if (ULANG_ENSUREF(Project._Packages.Num() > Idx && ContentPackage._Package->GetSettings()._VersePath == Project._Packages[Idx]._Package->GetSettings()._VersePath,
+                    "Expected /Asset dir with matching Verse path following /Content dir entry"))
+                {
+                    AddPackageFolder(Project._Packages[AddedIdxs.Add_GetRef(Idx)]);
+                }
+            }
         }
     }
 
-    if (ProjectFilePath.IsFilled())
+    for (int32_t Idx = 0; Idx < Project._Packages.Num(); ++Idx)
+    {
+        if (!AddedIdxs.Contains(Idx))
+        {
+            AddPackageFolder(Project._Packages[Idx]);
+        }
+    }
+
+    if (ULANG_ENSUREF(ProjectFilePath.IsFilled(), "An invalid project file path was passed when trying to create the workspace descriptor!"))
     {
         WorkspaceDesc._Folders.Add({
-            ._Name="vproject - DO NOT MODIFY", 
+            ._Name="vproject (read-only)",
             ._DirPath=FilePathUtils::GetDirectory(ProjectFilePath)});
     }
 

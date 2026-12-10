@@ -1,4 +1,5 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -16,6 +17,7 @@
 class FEditorViewportClient;
 class UControlRig;
 class ULevelEditorViewportSettings;
+class UPrimitiveComponent;
 class URigHierarchy;
 class UTickableConstraint;
 
@@ -161,21 +163,24 @@ struct FSelectionHelper
 		TMap<TWeakObjectPtr<UControlRig>, TArray<FRigElementKey>>& OutElements);
 
 	/**
-	 * Gets the elements contained in the frustum.
-	 * Note that the function will actually use a screen space rectangle selection if occluded objects must be skipped.
+	 * Gets the controls whose shape geometry intersects the frustum.
+	 * Region membership is geometry-based, so it is deterministic and complete (the viewport hit-proxy
+	 * buffer is intentionally not used: the gizmos are translucent and overlap, so it records only a varying
+	 * subset of them each render). Controls whose shape is entirely occluded by the rig's mesh are dropped
+	 * unless the editor's "Box Select Occluded Objects" preference is enabled.
 	 */
 	void GetFromFrustum(const FConvexVolume& InFrustum) const;
 
 private:
 
-	/** Returns true if the viewport to select into is not null. */
+	/** @return True if the viewport to select into is not null. */
 	bool IsValid() const;
-	
-	/** Returns a screen space rectangle based of the frustum. (it assumes that there's a valid near plane) */
-	TOptional<FIntRect> RectangleFromFrustum(const FConvexVolume& InFrustum) const;
 
-	/** Gets the no-occluded elements contained in the screen space rectangle. */
-	void GetNonOccludedElements(const FIntRect& InRect) const;
+	/** @return True if the control's actor belongs to a layer hidden in this viewport. */
+	bool IsInHiddenLayer(const AControlRigShapeActor* const InShapeActor) const;
+
+	/** @return True if any part of the gizmo component is not occluded by the supplied mesh from the current view. */
+	bool IsComponentVisible(const UPrimitiveComponent& InComponent, UPrimitiveComponent& InOccluderMesh, const FVector& InViewLocation) const;
 
 	/** The viewport client being interacted with. */
 	FEditorViewportClient* ViewportClient = nullptr;
@@ -186,7 +191,7 @@ private:
 	/** The elements to be selected. */
 	TMap<TWeakObjectPtr<UControlRig>, TArray<FRigElementKey>>& Elements;
 
-	/** Current viewport settings. (used for strict box & transparent selection) */
+	/** Current viewport settings. (used to gate occlusion-aware selection) */
 	const ULevelEditorViewportSettings* LevelEditorViewportSettings = nullptr;
 
 	/** List of layers that are hidden in this view. (only valid for level editor vpc) */

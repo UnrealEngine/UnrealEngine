@@ -1,10 +1,12 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #if WITH_EDITOR
 
 #include "SubstrateTranslatorCommon.h"
 #include "HLSLMaterialTranslator.h"
-#include "Materials/MaterialIREmitter.h"
+#include "Materials/MaterialExpressionsToMIRCommon.h"
+#include "Materials/MIR/MIREmitter.h"
 #include "MaterialShared.h"
 #include "Materials/MaterialExpressionClearCoatNormalCustomOutput.h"
 #include "Materials/MaterialExpressionTangentOutput.h"
@@ -15,6 +17,11 @@
 #include "Materials/MaterialExpressionStaticSwitchParameter.h"
 
 #include <functional>
+
+namespace MIR
+{
+	FSubstrateRegisteredSharedLocalBasis RegisterSubstrateSharedLocalBasis(Substrate::FSubstrateTranslatorData* SubstrateTranslatorData, FValueRef* NormalArg, FValueRef* TangentArg);
+}
 
 namespace Substrate
 {
@@ -2114,6 +2121,19 @@ bool FSubstrateTranslatorData::GenerateSubstrateTreeHLSLCode(bool bSubstrateFron
 	return true;
 }
 
+void FSubstrateTranslatorData::EnableAnisotropy(bool bUsesAnisotropy)
+{
+	if (bSubstrateMaterialUsesLegacyMaterialCompilation && bUsesAnisotropy)
+	{
+		MaterialCompilationOutput->SubstrateMaterialCompilationOutput.SubstrateMaterialType = SUBSTRATE_MATERIAL_TYPE_COMPLEX;
+		MaterialCompilationOutput->SubstrateMaterialCompilationOutput.SubstrateMaterialBsdfFeatures |= ESubstrateBsdfFeature::Anisotropy;
+	}
+	// Flag bUsesAnisotropy when a Substrate BSDF request anisotropy regardless of the legacy property.
+	if (uint16(MaterialCompilationOutput->SubstrateMaterialCompilationOutput.SubstrateMaterialBsdfFeatures & (ESubstrateBsdfFeature::Anisotropy)) == uint16(ESubstrateBsdfFeature::Anisotropy))
+	{
+		MaterialCompilationOutput->bUsesAnisotropy = true;
+	}
+}
 
 void FSubstrateTranslatorData::GeneratePixelMemberDeclarationHLSLCode(FString& OutHLSLCode, const FString& FrontMaterialSubstrateDataHLSLType)
 {
@@ -2465,7 +2485,8 @@ FSubstrateOperator& FSubstrateTranslatorData::SubstrateGetDefaultBSDFOperator(FG
 	}
 	else
 	{
-		check(false); // Missing NewRegisteredSharedLocalBasis for CompilerNew
+		MIR::FValueRef NormalArg = MaterialToMIR::EmitVertexNormal(*CompilerNew);
+		NewRegisteredSharedLocalBasis = MIR::RegisterSubstrateSharedLocalBasis(this, &NormalArg, nullptr);
 	}
 
 	FSubstrateOperator& SlabOperator = SubstrateCompilationRegisterOperator(SUBSTRATE_OPERATOR_BSDF, SubstrateTreeStackGetPathUniqueId(), MaterialExpressionGuid, Parent, SubstrateTreeStackGetParentPathUniqueId());

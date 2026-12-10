@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "OptimusDeformer.h"
 
@@ -228,8 +229,9 @@ UOptimusFunctionNodeGraph* UOptimusDeformer::FindFunctionByGuid(FGuid InFunction
 }
 
 UOptimusVariableDescription* UOptimusDeformer::AddVariable(
-	FOptimusDataTypeRef InDataTypeRef, 
-	FName InName /*= NAME_None */
+	FOptimusDataTypeRef InDataTypeRef,
+	FName InName /*= NAME_None */,
+	const FString& InDefaultValue /*= FString() */
 	)
 {
 	if (InName.IsNone())
@@ -255,7 +257,7 @@ UOptimusVariableDescription* UOptimusDeformer::AddVariable(
 	InName = Optimus::GetUniqueNameForScope(Variables, InName);
 
 	FOptimusVariableAction_AddVariable* AddVariabAction =
-	    new FOptimusVariableAction_AddVariable(InDataTypeRef, InName);
+	    new FOptimusVariableAction_AddVariable(InDataTypeRef, InName, InDefaultValue);
 
 	if (GetActionStack()->RunAction(AddVariabAction))
 	{
@@ -573,6 +575,46 @@ bool UOptimusDeformer::RenameVariableDirect(
 	}
 	
 	return false;
+}
+
+
+bool UOptimusDeformer::SetVariableDefaultValue(
+	UOptimusVariableDescription* InVariableDesc,
+	const FString& InDefaultValue
+	)
+{
+	if (!ensure(InVariableDesc))
+	{
+		return false;
+	}
+	if (InVariableDesc->GetOuter() != Variables)
+	{
+		UE_LOGF(LogOptimusCore, Error, "Variable not owned by this deformer.");
+		return false;
+	}
+
+	return GetActionStack()->RunAction<FOptimusVariableAction_SetDefaultValue>(InVariableDesc, InDefaultValue);
+}
+
+
+bool UOptimusDeformer::SetVariableDefaultValueDirect(
+	UOptimusVariableDescription* InVariableDesc,
+	const FString& InDefaultValue
+	)
+{
+	// Do we actually own this variable?
+	if (Variables->Descriptions.IndexOfByKey(InVariableDesc) == INDEX_NONE)
+	{
+		return false;
+	}
+
+	if (InVariableDesc->DefaultValueStruct.Value.SetValueSerializedString(FOptimusValueContainerStruct::ValuePropertyName, InDefaultValue) != EPropertyBagResult::Success)
+	{
+		return false;
+	}
+	(void)MarkPackageDirty();
+
+	return true;
 }
 
 
@@ -1015,6 +1057,59 @@ bool UOptimusDeformer::SetResourceDataTypeDirect(
 		(void)MarkPackageDirty();
 	}
 	
+	return true;
+}
+
+
+bool UOptimusDeformer::SetResourceComponentBinding(
+	UOptimusResourceDescription* InResourceDesc,
+	UOptimusComponentSourceBinding* InComponentBinding
+	)
+{
+	if (!ensure(InResourceDesc) || !ensure(InComponentBinding))
+	{
+		return false;
+	}
+	if (InResourceDesc->GetOuter() != Resources)
+	{
+		UE_LOGF(LogOptimusCore, Error, "Resource not owned by this deformer.");
+		return false;
+	}
+
+	return GetActionStack()->RunAction<FOptimusResourceAction_SetComponentBinding>(InResourceDesc, InComponentBinding);
+}
+
+
+bool UOptimusDeformer::SetResourceComponentBindingDirect(
+	UOptimusResourceDescription* InResourceDesc,
+	UOptimusComponentSourceBinding* InComponentBinding
+	)
+{
+	// Do we actually own this resource?
+	if (Resources->Descriptions.IndexOfByKey(InResourceDesc) == INDEX_NONE)
+	{
+		return false;
+	}
+
+#if WITH_EDITOR
+	FProperty* const BindingProperty = FindFProperty<FProperty>(UOptimusResourceDescription::StaticClass(), GET_MEMBER_NAME_CHECKED(UOptimusResourceDescription, ComponentBinding));
+	if (!ensure(BindingProperty))
+	{
+		return false;
+	}
+
+	// the resource derives its data domain and data interface settings from the binding in
+	// PostEditChangeProperty, so go through the property change rather than assigning on its own
+	InResourceDesc->PreEditChange(BindingProperty);
+	InResourceDesc->ComponentBinding = InComponentBinding;
+	FPropertyChangedEvent Event(BindingProperty, EPropertyChangeType::ValueSet);
+	InResourceDesc->PostEditChangeProperty(Event);
+#else
+	InResourceDesc->ComponentBinding = InComponentBinding;
+#endif
+
+	(void)MarkPackageDirty();
+
 	return true;
 }
 

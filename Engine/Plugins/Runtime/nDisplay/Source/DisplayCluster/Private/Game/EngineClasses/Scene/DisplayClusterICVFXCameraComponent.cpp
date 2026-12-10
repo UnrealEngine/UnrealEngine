@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Components/DisplayClusterICVFXCameraComponent.h"
 #include "Components/DrawFrustumComponent.h"
@@ -488,6 +489,10 @@ void UDisplayClusterICVFXCameraComponent::OnRegister()
 
 void UDisplayClusterICVFXCameraComponent::SetDepthOfFieldParameters(const FDisplayClusterConfigurationICVFX_CameraDepthOfField& NewDepthOfFieldParams)
 {
+#if WITH_EDITOR
+	Modify();
+#endif
+
 	CameraSettings.CameraDepthOfField.bEnableDepthOfFieldCompensation = NewDepthOfFieldParams.bEnableDepthOfFieldCompensation;
 	CameraSettings.CameraDepthOfField.bAutomaticallySetDistanceToWall = NewDepthOfFieldParams.bAutomaticallySetDistanceToWall;
 	CameraSettings.CameraDepthOfField.DistanceToWallOffset = NewDepthOfFieldParams.DistanceToWallOffset;
@@ -527,6 +532,15 @@ void UDisplayClusterICVFXCameraComponent::PreEditChange(FProperty* PropertyThatW
 
 void UDisplayClusterICVFXCameraComponent::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
 {
+	// A new upscaling method gets that method's settings (as the details panel does before it sets the method).
+	// Script edits may write the whole CameraSettings, so any CameraSettings edit checks it; a matching bag is kept.
+	if (PropertyChangedEvent.GetMemberPropertyName() == GET_MEMBER_NAME_CHECKED(UDisplayClusterICVFXCameraComponent, CameraSettings)
+		&& PropertyChangedEvent.ChangeType != EPropertyChangeType::Interactive
+		&& !GIsTransacting)
+	{
+		CameraSettings.UpscalerSettings.RefreshEditingData();
+	}
+
 	Super::PostEditChangeProperty(PropertyChangedEvent);
 
 	FName PropertyName = PropertyChangedEvent.GetPropertyName();

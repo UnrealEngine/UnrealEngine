@@ -1,8 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "DisplayClusterConfiguratorClusterEditorUtils.h"
 
 #include "ClusterConfiguration/DisplayClusterConfiguratorClusterUtils.h"
+#include "ClusterConfiguration/DisplayClusterConfiguratorIdentityTracker.h"
 #include "DisplayClusterConfiguratorBlueprintEditor.h"
 #include "DisplayClusterConfigurationTypes.h"
 #include "DisplayClusterConfiguratorLog.h"
@@ -766,6 +768,21 @@ TArray<UObject*> UE::DisplayClusterConfiguratorClusterEditorUtils::PasteClusterI
 	TOptional<FVector2D> ReferencePosition = TOptional<FVector2D>();
 	TOptional<FVector2D> ReferenceTargetPosition = TOptional<FVector2D>();
 
+	// [UE-395294] One tracker per cluster for the whole paste, so the undo entry holds two snapshots of the cluster rather
+	// than two per pasted item. Created right before the first item is added to a cluster, so a paste that adds nothing
+	// stores no records. The trackers live to the end of the function, after the last item.
+	TArray<TUniquePtr<FScopedClusterIdentityTracker>> IdentityTrackers;
+	TSet<UDisplayClusterConfigurationCluster*> TrackedClusters;
+	auto TrackCluster = [&IdentityTrackers, &TrackedClusters](UDisplayClusterConfigurationCluster* ClusterToTrack)
+	{
+		bool bAlreadyTracked = false;
+		TrackedClusters.Add(ClusterToTrack, &bAlreadyTracked);
+		if (!bAlreadyTracked)
+		{
+			IdentityTrackers.Add(MakeUnique<FScopedClusterIdentityTracker>(ClusterToTrack));
+		}
+	};
+
 	for (const TTuple<UDisplayClusterConfigurationCluster*, FString>& ClusterRootHost : SelectedRootHosts)
 	{
 		UDisplayClusterConfigurationCluster* ClusterRoot = ClusterRootHost.Key;
@@ -783,6 +800,7 @@ TArray<UObject*> UE::DisplayClusterConfiguratorClusterEditorUtils::PasteClusterI
 			}
 
 			ClusterNodeCopy->SetFlags(RF_Transactional);
+			TrackCluster(ClusterRoot);
 			ClusterNodeCopy = AddClusterNodeToCluster(ClusterNodeCopy, ClusterRoot, ClusterNode->GetName());
 
 			// [UE-386933] AddClusterNodeToCluster() returns nullptr instead of asserting when the cluster
@@ -868,6 +886,7 @@ TArray<UObject*> UE::DisplayClusterConfiguratorClusterEditorUtils::PasteClusterI
 			}
 
 			ViewportCopy->SetFlags(RF_Transactional);
+			TrackCluster(Cast<UDisplayClusterConfigurationCluster>(ClusterNode->GetOuter()));
 
 			// [UE-386933] AddViewportToClusterNode() returns nullptr instead of asserting when the parent
 			// node cannot be used. Skip this viewport rather than adding null to CopiedObjects.

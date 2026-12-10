@@ -1,10 +1,12 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
 // Turns an preprocessor token into a real string (see UBT_COMPILED_PLATFORM)
-#define UE_STRINGIZE(Token) UE_PRIVATE_STRINGIZE(Token)
-#define UE_PRIVATE_STRINGIZE(Token) #Token
+#define UE_STRINGIZE(...) UE_PRIVATE_STRINGIZE(__VA_ARGS__)
+#define UE_PRIVATE_STRINGIZE(...) UE_PRIVATE_STRINGIZE2(__VA_ARGS__)
+#define UE_PRIVATE_STRINGIZE2(...) #__VA_ARGS__
 
 // Concatenates two or more preprocessor tokens, performing macro expansion on them first
 #define UE_JOIN(TokenA, TokenB, ...) UE_APPEND_VA_ARG_COUNT(UE_PRIVATE_JOIN, __VA_ARGS__)(TokenA, TokenB, __VA_ARGS__)
@@ -34,7 +36,9 @@
 // Example:
 //   UE_APPEND_VA_ARG_COUNT(SOME_MACRO_)          => SOME_MACRO_0
 //   UE_APPEND_VA_ARG_COUNT(SOME_MACRO_, a, b, c) => SOME_MACRO_3
-#if !defined(_MSVC_TRADITIONAL) || !_MSVC_TRADITIONAL
+// Clang 23 is mostly _MSVC_TRADITIONAL=1 except for this case so check for __clang__ to be defined.
+// Previous versions of Clang didn't define _MSVC_TRADITIONAL, so they still enter the same path.
+#if defined(__clang__) || !defined(_MSVC_TRADITIONAL) || !_MSVC_TRADITIONAL
 	#define UE_APPEND_VA_ARG_COUNT(Prefix, ...) UE_PRIVATE_APPEND_VA_ARG_COUNT(Prefix, ##__VA_ARGS__, 26, 25, 24, 23, 22, 21, 20, 19, 18, 17, 16, 15, 14, 13, 12, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1, 0)
 #else
 	#define UE_APPEND_VA_ARG_COUNT(Prefix, ...) UE_PRIVATE_APPEND_VA_ARG_COUNT_INVOKE(UE_PRIVATE_APPEND_VA_ARG_COUNT, (Prefix, ##__VA_ARGS__, 26, 25, 24, 23, 22, 21, 20, 19, 18, 17, 16, 15, 14, 13, 12, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1, 0))
@@ -73,6 +77,15 @@
 #define UE_PRIVATE_PREPROCESSOR_REMOVE_OPTIONAL_PARENS(...) UE_PRIVATE_PREPROCESSOR_REMOVE_OPTIONAL_PARENS __VA_ARGS__
 #define UE_PRIVATE_PREPROCESSOR_REMOVE_OPTIONAL_PARENSUE_PRIVATE_PREPROCESSOR_REMOVE_OPTIONAL_PARENS
 
+// Adds a single layer of parentheses to a macro argument if they are not present - used to allow
+// a function-like macro to be invoked with a token which may be bracketed, e.g.:
+//
+// #define DECLARE_FUNC(RetType, Name, Parameters) RetType Name UE_ADD_OPTIONAL_PARENS(Parameters);
+//
+// DECLARE_FUNC(void, FuncTakingInt, int)                  // expands to: void FuncTakingInt(int);
+// DECLARE_FUNC(void, FuncTakingIntAndFloat, (int, float)) // expands to: void FuncTakingIntAndFloat(int, float);
+#define UE_ADD_OPTIONAL_PARENS(...) (UE_REMOVE_OPTIONAL_PARENS(__VA_ARGS__))
+
 // Removes a single layer of parentheses from a macro argument unconditionally
 // Note that this macro accepts any number of arguments but will only remove parentheses from the first
 // e.g. UE_REMOVE_PARENS((1,2), (3,4)) will expand to 1,2,(3,4)
@@ -85,31 +98,60 @@
 // expressions or statements.
 //
 // e.g. 
+// #define DECLARE_VARIABLE(Type, Name) Type Name;
+// #define DECLARE_STRUCT(TypeName, ...) struct TypeName { UE_FOR_EACH(DECLARE_VARIABLE, ## __VA_ARGS__) };
+// DECLARE_STRUCT(Foo, (int, One), (float, Two), (char, Three))
+// expands to
+// struct Foo { int One; float Two; char Three; };
+//
+// If the macro is unary, the arguments do not have to be wrapped in parentheses:
+//
 // #define DECLARE_INT_VARIABLE(Name) int Name;
-// #define DECLARE_TYPE(TypeName, ...) struct TypeName { UE_FOR_EACH(DECLARE_INT_VARIABLE, ## __VA_ARGS__) };
-// DECLARE_TYPE(Foo, (One), (Two), (Three))
+// #define DECLARE_INT_STRUCT(TypeName, ...) struct TypeName { UE_FOR_EACH(DECLARE_INT_VARIABLE, ## __VA_ARGS__) };
+// DECLARE_INT_STRUCT(Foo, (One), (Two), (Three))
 // expands to
 // struct Foo { int One; int Two; int Three; };
-// 
+//
+// DECLARE_INT_STRUCT(Foo, One, Two, Three)
+// expands to
+// struct Foo { int One; int Two; int Three; };
+//
 // To expand macro arguments as a comma-separated list, use UE_COMMA as the separator
 // e.g.
 //  SomeFunction(UE_FOR_EACH_WITH_SEPARATOR(PASSTHROUGH, UE_COMMA, ## __VA_ARGS__))
-// may expand to to
+// may expand to
 //  SomeFunction(One, Two, Three)
-#define UE_FOR_EACH(Macro, ...) UE_FOR_EACH_WITH_SEPARATOR(Macro, UE_EMPTY, ## __VA_ARGS__)
-#define UE_FOR_EACH_WITH_SEPARATOR(Macro, Separator, ...) UE_APPEND_VA_ARG_COUNT(UE_PRIVATE_FOR_EACH_, ## __VA_ARGS__)(Macro, UE_ADD_PARENS(Separator), ## __VA_ARGS__)
+#define UE_FOR_EACH(Macro, ...) UE_FOR_EACH_WITH_SEPARATOR(Macro, UE_EMPTY __VA_OPT__(,) __VA_ARGS__)
+#define UE_FOR_EACH_WITH_SEPARATOR(Macro, Separator, ...) UE_APPEND_VA_ARG_COUNT(UE_PRIVATE_FOR_EACH_ __VA_OPT__(,) __VA_ARGS__)(Macro, UE_ADD_OPTIONAL_PARENS(Separator) __VA_OPT__(,) __VA_ARGS__)
 
 #define UE_PRIVATE_FOR_EACH_0(Macro, Separator)
-#define UE_PRIVATE_FOR_EACH_1(Macro, Separator, A1) Macro A1
-#define UE_PRIVATE_FOR_EACH_2(Macro, Separator, A1, A2) Macro A1 UE_REMOVE_OPTIONAL_PARENS(Separator) Macro A2
-#define UE_PRIVATE_FOR_EACH_3(Macro, Separator, A1, A2, A3) Macro A1 UE_REMOVE_OPTIONAL_PARENS(Separator) Macro A2 UE_REMOVE_OPTIONAL_PARENS(Separator) Macro A3
-#define UE_PRIVATE_FOR_EACH_4(Macro, Separator, A1, A2, A3, A4) Macro A1 UE_REMOVE_OPTIONAL_PARENS(Separator) Macro A2 UE_REMOVE_OPTIONAL_PARENS(Separator) Macro A3 UE_REMOVE_OPTIONAL_PARENS(Separator) Macro A4
-#define UE_PRIVATE_FOR_EACH_5(Macro, Separator, A1, A2, A3, A4, A5) Macro A1 UE_REMOVE_OPTIONAL_PARENS(Separator) Macro A2 UE_REMOVE_OPTIONAL_PARENS(Separator) Macro A3 UE_REMOVE_OPTIONAL_PARENS(Separator) Macro A4 UE_REMOVE_OPTIONAL_PARENS(Separator) Macro A5
-#define UE_PRIVATE_FOR_EACH_6(Macro, Separator, A1, A2, A3, A4, A5, A6) Macro A1 UE_REMOVE_OPTIONAL_PARENS(Separator) Macro A2 UE_REMOVE_OPTIONAL_PARENS(Separator) Macro A3 UE_REMOVE_OPTIONAL_PARENS(Separator) Macro A4 UE_REMOVE_OPTIONAL_PARENS(Separator) Macro A5 UE_REMOVE_OPTIONAL_PARENS(Separator) Macro A6
-#define UE_PRIVATE_FOR_EACH_7(Macro, Separator, A1, A2, A3, A4, A5, A6, A7) Macro A1 UE_REMOVE_OPTIONAL_PARENS(Separator) Macro A2 UE_REMOVE_OPTIONAL_PARENS(Separator) Macro A3 UE_REMOVE_OPTIONAL_PARENS(Separator) Macro A4 UE_REMOVE_OPTIONAL_PARENS(Separator) Macro A5 UE_REMOVE_OPTIONAL_PARENS(Separator) Macro A6 UE_REMOVE_OPTIONAL_PARENS(Separator) Macro A7
-#define UE_PRIVATE_FOR_EACH_8(Macro, Separator, A1, A2, A3, A4, A5, A6, A7, A8) Macro A1 UE_REMOVE_OPTIONAL_PARENS(Separator) Macro A2 UE_REMOVE_OPTIONAL_PARENS(Separator) Macro A3 UE_REMOVE_OPTIONAL_PARENS(Separator) Macro A4 UE_REMOVE_OPTIONAL_PARENS(Separator) Macro A5 UE_REMOVE_OPTIONAL_PARENS(Separator) Macro A6 UE_REMOVE_OPTIONAL_PARENS(Separator) Macro A7 UE_REMOVE_OPTIONAL_PARENS(Separator) Macro A8
-#define UE_PRIVATE_FOR_EACH_9(Macro, Separator, A1, A2, A3, A4, A5, A6, A7, A8, A9) Macro A1 UE_REMOVE_OPTIONAL_PARENS(Separator) Macro A2 UE_REMOVE_OPTIONAL_PARENS(Separator) Macro A3 UE_REMOVE_OPTIONAL_PARENS(Separator) Macro A4 UE_REMOVE_OPTIONAL_PARENS(Separator) Macro A5 UE_REMOVE_OPTIONAL_PARENS(Separator) Macro A6 UE_REMOVE_OPTIONAL_PARENS(Separator) Macro A7 UE_REMOVE_OPTIONAL_PARENS(Separator) Macro A8 UE_REMOVE_OPTIONAL_PARENS(Separator) Macro A9
-#define UE_PRIVATE_FOR_EACH_10(Macro, Separator, A1, A2, A3, A4, A5, A6, A7, A8, A9, A10) Macro A1 UE_REMOVE_OPTIONAL_PARENS(Separator) Macro A2 UE_REMOVE_OPTIONAL_PARENS(Separator) Macro A3 UE_REMOVE_OPTIONAL_PARENS(Separator) Macro A4 UE_REMOVE_OPTIONAL_PARENS(Separator) Macro A5 UE_REMOVE_OPTIONAL_PARENS(Separator) Macro A6 UE_REMOVE_OPTIONAL_PARENS(Separator) Macro A7 UE_REMOVE_OPTIONAL_PARENS(Separator) Macro A8 UE_REMOVE_OPTIONAL_PARENS(Separator) Macro A9 UE_REMOVE_OPTIONAL_PARENS(Separator) Macro A10
+#define UE_PRIVATE_FOR_EACH_1(Macro, Separator, A1) UE_EXPAND(Macro UE_ADD_OPTIONAL_PARENS(A1))
+#define UE_PRIVATE_FOR_EACH_2(Macro, Separator, A1, A2) UE_EXPAND(Macro UE_ADD_OPTIONAL_PARENS(A1)) UE_REMOVE_OPTIONAL_PARENS(Separator) UE_EXPAND(Macro UE_ADD_OPTIONAL_PARENS(A2))
+#define UE_PRIVATE_FOR_EACH_3(Macro, Separator, A1, A2, A3) UE_EXPAND(Macro UE_ADD_OPTIONAL_PARENS(A1)) UE_REMOVE_OPTIONAL_PARENS(Separator) UE_EXPAND(Macro UE_ADD_OPTIONAL_PARENS(A2)) UE_REMOVE_OPTIONAL_PARENS(Separator) UE_EXPAND(Macro UE_ADD_OPTIONAL_PARENS(A3))
+#define UE_PRIVATE_FOR_EACH_4(Macro, Separator, A1, A2, A3, A4) UE_EXPAND(Macro UE_ADD_OPTIONAL_PARENS(A1)) UE_REMOVE_OPTIONAL_PARENS(Separator) UE_EXPAND(Macro UE_ADD_OPTIONAL_PARENS(A2)) UE_REMOVE_OPTIONAL_PARENS(Separator) UE_EXPAND(Macro UE_ADD_OPTIONAL_PARENS(A3)) UE_REMOVE_OPTIONAL_PARENS(Separator) UE_EXPAND(Macro UE_ADD_OPTIONAL_PARENS(A4))
+#define UE_PRIVATE_FOR_EACH_5(Macro, Separator, A1, A2, A3, A4, A5) UE_EXPAND(Macro UE_ADD_OPTIONAL_PARENS(A1)) UE_REMOVE_OPTIONAL_PARENS(Separator) UE_EXPAND(Macro UE_ADD_OPTIONAL_PARENS(A2)) UE_REMOVE_OPTIONAL_PARENS(Separator) UE_EXPAND(Macro UE_ADD_OPTIONAL_PARENS(A3)) UE_REMOVE_OPTIONAL_PARENS(Separator) UE_EXPAND(Macro UE_ADD_OPTIONAL_PARENS(A4)) UE_REMOVE_OPTIONAL_PARENS(Separator) UE_EXPAND(Macro UE_ADD_OPTIONAL_PARENS(A5))
+#define UE_PRIVATE_FOR_EACH_6(Macro, Separator, A1, A2, A3, A4, A5, A6) UE_EXPAND(Macro UE_ADD_OPTIONAL_PARENS(A1)) UE_REMOVE_OPTIONAL_PARENS(Separator) UE_EXPAND(Macro UE_ADD_OPTIONAL_PARENS(A2)) UE_REMOVE_OPTIONAL_PARENS(Separator) UE_EXPAND(Macro UE_ADD_OPTIONAL_PARENS(A3)) UE_REMOVE_OPTIONAL_PARENS(Separator) UE_EXPAND(Macro UE_ADD_OPTIONAL_PARENS(A4)) UE_REMOVE_OPTIONAL_PARENS(Separator) UE_EXPAND(Macro UE_ADD_OPTIONAL_PARENS(A5)) UE_REMOVE_OPTIONAL_PARENS(Separator) UE_EXPAND(Macro UE_ADD_OPTIONAL_PARENS(A6))
+#define UE_PRIVATE_FOR_EACH_7(Macro, Separator, A1, A2, A3, A4, A5, A6, A7) UE_EXPAND(Macro UE_ADD_OPTIONAL_PARENS(A1)) UE_REMOVE_OPTIONAL_PARENS(Separator) UE_EXPAND(Macro UE_ADD_OPTIONAL_PARENS(A2)) UE_REMOVE_OPTIONAL_PARENS(Separator) UE_EXPAND(Macro UE_ADD_OPTIONAL_PARENS(A3)) UE_REMOVE_OPTIONAL_PARENS(Separator) UE_EXPAND(Macro UE_ADD_OPTIONAL_PARENS(A4)) UE_REMOVE_OPTIONAL_PARENS(Separator) UE_EXPAND(Macro UE_ADD_OPTIONAL_PARENS(A5)) UE_REMOVE_OPTIONAL_PARENS(Separator) UE_EXPAND(Macro UE_ADD_OPTIONAL_PARENS(A6)) UE_REMOVE_OPTIONAL_PARENS(Separator) UE_EXPAND(Macro UE_ADD_OPTIONAL_PARENS(A7))
+#define UE_PRIVATE_FOR_EACH_8(Macro, Separator, A1, A2, A3, A4, A5, A6, A7, A8) UE_EXPAND(Macro UE_ADD_OPTIONAL_PARENS(A1)) UE_REMOVE_OPTIONAL_PARENS(Separator) UE_EXPAND(Macro UE_ADD_OPTIONAL_PARENS(A2)) UE_REMOVE_OPTIONAL_PARENS(Separator) UE_EXPAND(Macro UE_ADD_OPTIONAL_PARENS(A3)) UE_REMOVE_OPTIONAL_PARENS(Separator) UE_EXPAND(Macro UE_ADD_OPTIONAL_PARENS(A4)) UE_REMOVE_OPTIONAL_PARENS(Separator) UE_EXPAND(Macro UE_ADD_OPTIONAL_PARENS(A5)) UE_REMOVE_OPTIONAL_PARENS(Separator) UE_EXPAND(Macro UE_ADD_OPTIONAL_PARENS(A6)) UE_REMOVE_OPTIONAL_PARENS(Separator) UE_EXPAND(Macro UE_ADD_OPTIONAL_PARENS(A7)) UE_REMOVE_OPTIONAL_PARENS(Separator) UE_EXPAND(Macro UE_ADD_OPTIONAL_PARENS(A8))
+#define UE_PRIVATE_FOR_EACH_9(Macro, Separator, A1, A2, A3, A4, A5, A6, A7, A8, A9) UE_EXPAND(Macro UE_ADD_OPTIONAL_PARENS(A1)) UE_REMOVE_OPTIONAL_PARENS(Separator) UE_EXPAND(Macro UE_ADD_OPTIONAL_PARENS(A2)) UE_REMOVE_OPTIONAL_PARENS(Separator) UE_EXPAND(Macro UE_ADD_OPTIONAL_PARENS(A3)) UE_REMOVE_OPTIONAL_PARENS(Separator) UE_EXPAND(Macro UE_ADD_OPTIONAL_PARENS(A4)) UE_REMOVE_OPTIONAL_PARENS(Separator) UE_EXPAND(Macro UE_ADD_OPTIONAL_PARENS(A5)) UE_REMOVE_OPTIONAL_PARENS(Separator) UE_EXPAND(Macro UE_ADD_OPTIONAL_PARENS(A6)) UE_REMOVE_OPTIONAL_PARENS(Separator) UE_EXPAND(Macro UE_ADD_OPTIONAL_PARENS(A7)) UE_REMOVE_OPTIONAL_PARENS(Separator) UE_EXPAND(Macro UE_ADD_OPTIONAL_PARENS(A8)) UE_REMOVE_OPTIONAL_PARENS(Separator) UE_EXPAND(Macro UE_ADD_OPTIONAL_PARENS(A9))
+#define UE_PRIVATE_FOR_EACH_10(Macro, Separator, A1, A2, A3, A4, A5, A6, A7, A8, A9, A10) UE_EXPAND(Macro UE_ADD_OPTIONAL_PARENS(A1)) UE_REMOVE_OPTIONAL_PARENS(Separator) UE_EXPAND(Macro UE_ADD_OPTIONAL_PARENS(A2)) UE_REMOVE_OPTIONAL_PARENS(Separator) UE_EXPAND(Macro UE_ADD_OPTIONAL_PARENS(A3)) UE_REMOVE_OPTIONAL_PARENS(Separator) UE_EXPAND(Macro UE_ADD_OPTIONAL_PARENS(A4)) UE_REMOVE_OPTIONAL_PARENS(Separator) UE_EXPAND(Macro UE_ADD_OPTIONAL_PARENS(A5)) UE_REMOVE_OPTIONAL_PARENS(Separator) UE_EXPAND(Macro UE_ADD_OPTIONAL_PARENS(A6)) UE_REMOVE_OPTIONAL_PARENS(Separator) UE_EXPAND(Macro UE_ADD_OPTIONAL_PARENS(A7)) UE_REMOVE_OPTIONAL_PARENS(Separator) UE_EXPAND(Macro UE_ADD_OPTIONAL_PARENS(A8)) UE_REMOVE_OPTIONAL_PARENS(Separator) UE_EXPAND(Macro UE_ADD_OPTIONAL_PARENS(A9)) UE_REMOVE_OPTIONAL_PARENS(Separator) UE_EXPAND(Macro UE_ADD_OPTIONAL_PARENS(A10))
+
+// Like UE_FOR_EACH and UE_FOR_EACH_WITH_SEPARATOR, but the arguments are provided as a single bracketed tuple
+// rather than entries in a variadic parameter list.
+//
+// The following are equivalent:
+//
+// - UE_FOR_EACH(UnaryMacro, a, b, c)
+// - UE_FOR_EACH_IN_TUPLE(UnaryMacro, (a, b, c))
+//
+// - UE_FOR_EACH_WITH_SEPARATOR(BinaryMacro, (a, b), (c, d))
+// - UE_FOR_EACH_IN_TUPLE_WITH_SEPARATOR(BinaryMacro, ((a, b), (c, d)))
+//
+// - UE_FOR_EACH(Macro)
+// - UE_FOR_EACH_IN_TUPLE(Macro, ())
+//
+#define UE_FOR_EACH_IN_TUPLE(Macro, Tuple) UE_FOR_EACH(Macro, UE_REMOVE_PARENS(Tuple))
+#define UE_FOR_EACH_IN_TUPLE_WITH_SEPARATOR(Macro, Separator, Tuple) UE_FOR_EACH_WITH_SEPARATOR(Macro, UE_ADD_OPTIONAL_PARENS(Separator), UE_REMOVE_PARENS(Tuple))
 
 // Performs macro expansion on the given arguments which will allow the preprocessor to then apply further macro
 // expansion to the result.

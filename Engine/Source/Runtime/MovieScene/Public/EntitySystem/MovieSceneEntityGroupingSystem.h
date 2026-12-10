@@ -1,7 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
+#include "Containers/Array.h"
 #include "Containers/Map.h"
 #include "Containers/SparseArray.h"
 #include "CoreTypes.h"
@@ -123,6 +125,11 @@ protected:
 	/** The group keys that we know about, mapped to their corresponding group index */
 	TMap<GroupKeyType, int32> GroupKeyToIndex;
 	TMap<int32, GroupKeyType> IndexToGroupKey;
+
+#if WITH_EDITOR
+	/** Groups that object replacement left sharing their key with a group that owns it, keyed by that group key */
+	TMultiMap<GroupKeyType, int32> SharedKeyGroups;
+#endif
 };
 
 
@@ -231,37 +238,106 @@ struct TEntityGroupingHandlerImpl<GroupingPolicy, TIntegerSequence<int, Componen
 
 	virtual void OnGroupIndexFreed(int32 GroupIndex) override
 	{
-		GroupKeyType Key = this->IndexToGroupKey.FindChecked(GroupIndex);
-		ensure(this->IndexToGroupKey.Remove(GroupIndex) == 1);
-		ensure(this->GroupKeyToIndex.Remove(Key) == 1);
+		const GroupKeyType* Key = this->IndexToGroupKey.Find(GroupIndex);
+		if (!ensure(Key))
+		{
+			return;
+		}
+
+#if WITH_EDITOR
+		const bool bSharedKey = this->SharedKeyGroups.RemoveSingle(*Key, GroupIndex) > 0;
+#else
+		const bool bSharedKey = false;
+#endif
+
+		int32* OwnerGroupIndex = this->GroupKeyToIndex.Find(*Key);
+		if (OwnerGroupIndex && *OwnerGroupIndex == GroupIndex)
+		{
+			// Hand the key to a group that still shares it, so that new entities with this key join that group
+			// instead of allocating another one.
+			if (!TransferKeyToSharingGroup(*Key, *OwnerGroupIndex))
+			{
+				this->GroupKeyToIndex.Remove(*Key);
+			}
+		}
+		else
+		{
+			ensureMsgf(bSharedKey, TEXT("Freeing group %d, which does not own its group key."), GroupIndex);
+		}
+		this->IndexToGroupKey.Remove(GroupIndex);
 	}
 
 #if WITH_EDITOR
 	virtual void OnObjectsReplaced(const TMap<UObject*, UObject*>& ReplacementMap) override
 	{
-		// Get a list of keys that contain replaced objects.
-		TMap<GroupKeyType, GroupKeyType> ReplacedKeys;
-		for (const TPair<GroupKeyType, int32>& Pair : this->GroupKeyToIndex)
-		{
-			GroupKeyType NewKey = Pair.Key;
-			if (Policy.OnObjectsReplaced(NewKey, ReplacementMap))
-			{
-				ReplacedKeys.Add(Pair.Key, NewKey);
-			}
-		}
-		// Replace the keys but keep the group indices.
-		for (const TPair<GroupKeyType, GroupKeyType>& Pair : ReplacedKeys)
+		struct FReplacedGroup
 		{
 			int32 GroupIndex;
-			const bool bRemoved = this->GroupKeyToIndex.RemoveAndCopyValue(Pair.Key, GroupIndex);
-			if (ensure(bRemoved))
+			GroupKeyType NewKey;
+			bool bOwnedOldKey;
+		};
+
+		// Release every replaced key before adding any new one, so that a replacement chain (A->B, B->C)
+		// cannot have a new key overwritten or removed by a later replacement.
+		TArray<FReplacedGroup> ReplacedGroups;
+		for (TPair<int32, GroupKeyType>& Pair : this->IndexToGroupKey)
+		{
+			GroupKeyType NewKey = Pair.Value;
+			if (Policy.OnObjectsReplaced(NewKey, ReplacementMap))
 			{
-				this->GroupKeyToIndex.Add(Pair.Value, GroupIndex);
-				this->IndexToGroupKey.Add(GroupIndex, Pair.Value);
+				const int32* OwnerGroupIndex = this->GroupKeyToIndex.Find(Pair.Value);
+				const bool bOwnedOldKey = OwnerGroupIndex && *OwnerGroupIndex == Pair.Key;
+				if (bOwnedOldKey)
+				{
+					this->GroupKeyToIndex.Remove(Pair.Value);
+				}
+				else
+				{
+					this->SharedKeyGroups.RemoveSingle(Pair.Value, Pair.Key);
+				}
+				Pair.Value = NewKey;
+				ReplacedGroups.Add(FReplacedGroup{ Pair.Key, MoveTemp(NewKey), bOwnedOldKey });
+			}
+		}
+
+		// If the new key already belongs to a live group, keep that group as the key's owner. This happens when the
+		// replacement object was already animated, or when several objects are replaced with the same object (the
+		// reinstancer replaces unmatched subobjects with null). The replaced group shares that key until it is freed.
+		// Groups that owned their old key claim first, so that a key already shared by several groups keeps its owner.
+		for (const bool bClaimOwnedKeys : { true, false })
+		{
+			for (const FReplacedGroup& Replaced : ReplacedGroups)
+			{
+				if (Replaced.bOwnedOldKey != bClaimOwnedKeys)
+				{
+					continue;
+				}
+
+				const int32 OwnerGroupIndex = this->GroupKeyToIndex.FindOrAdd(Replaced.NewKey, Replaced.GroupIndex);
+				if (OwnerGroupIndex != Replaced.GroupIndex)
+				{
+					this->SharedKeyGroups.AddUnique(Replaced.NewKey, Replaced.GroupIndex);
+				}
 			}
 		}
 	}
 #endif
+
+private:
+
+	/** Makes a group that shares the given key its owner. Returns false if no group shares it. */
+	bool TransferKeyToSharingGroup(const GroupKeyType& Key, int32& InOutOwnerGroupIndex)
+	{
+#if WITH_EDITOR
+		if (const int32* SharingGroupIndex = this->SharedKeyGroups.Find(Key))
+		{
+			InOutOwnerGroupIndex = *SharingGroupIndex;
+			this->SharedKeyGroups.RemoveSingle(Key, InOutOwnerGroupIndex);
+			return true;
+		}
+#endif
+		return false;
+	}
 };
 
 namespace Private

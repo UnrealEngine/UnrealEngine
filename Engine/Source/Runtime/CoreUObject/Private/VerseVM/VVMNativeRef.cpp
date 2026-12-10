@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #if !WITH_VERSE_BPVM || defined(__INTELLISENSE__)
 
@@ -18,6 +19,7 @@
 #include "VerseVM/Inline/VVMShapeInline.h"
 #include "VerseVM/VBPVMRuntimeType.h"
 #include "VerseVM/VVMCVars.h"
+#include "VerseVM/VVMInt.h"
 #include "VerseVM/VVMNativeConverter.h"
 #include "VerseVM/VVMNativeRational.h"
 #include "VerseVM/VVMOpResult.h"
@@ -218,6 +220,35 @@ FOpResult VNativeRef::Get(FAllocationContext Context)
 		return {FOpResult::Error};
 	}
 	return VNativeRef::Get(Context, Container, Property);
+}
+
+FOpResult VNativeRef::GetLength(FAllocationContext Context)
+{
+	void* Container;
+	FProperty* Property;
+	Tie(Container, Property) = GetData(Context);
+	if (Container == nullptr)
+	{
+		return {FOpResult::Error};
+	}
+
+	if (FArrayProperty* ArrayProperty = CastField<FArrayProperty>(Property))
+	{
+		FScriptArrayHelper_InContainer NativeValue(ArrayProperty, Container);
+		V_RETURN(VInt{static_cast<int32>(NativeValue.Num())});
+	}
+	else if (FMapProperty* MapProperty = CastField<FMapProperty>(Property))
+	{
+		FScriptMapHelper_InContainer NativeValue(MapProperty, Container);
+		V_RETURN(VInt{static_cast<int32>(NativeValue.Num())});
+	}
+	else if (FVerseStringProperty* StringProperty = CastField<FVerseStringProperty>(Property))
+	{
+		const FNativeString* NativeValue = StringProperty->ContainerPtrToValuePtr<FNativeString>(Container);
+		V_RETURN(VInt{static_cast<int32>(NativeValue->Len())});
+	}
+
+	V_DIE("VNativeRef::GetLength called on non-container property");
 }
 
 FOpResult VNativeRef::Get(FAllocationContext Context, const void* Container, FProperty* Property)

@@ -1,9 +1,11 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "ProceduralVegetationEditorModule.h"
 #include "ContentBrowserMenuContexts.h"
 #include "LevelEditor.h"
 #include "PCGModule.h"
+#include "ProceduralVegetationEditorSubsystem.h"
 #include "ProceduralVegetationLink.h"
 #include "PropertyEditorModule.h"
 #include "PVEditorCommands.h"
@@ -87,10 +89,14 @@ void FProceduralVegetationEditorModule::StartupModule()
 	
 	FMessageLogModule& MessageLogModule = FModuleManager::LoadModuleChecked<FMessageLogModule>("MessageLog");
 	MessageLogModule.RegisterLogListing(PVEditor::MessageLogName, LOCTEXT("PVEditorLogLabel", "Procedural Vegetation Editor"));
+
+	// Registers whenever a toolset registrar exists, so the PVE plugin doesn't depend on the ToolsetRegistry plugin.
+	ToolsetRegistration = MakeUnique<UE::Toolset::FToolsetRegistration>(UProceduralVegetationEditorSubsystem::StaticClass());
 }
 
 void FProceduralVegetationEditorModule::ShutdownModule()
 {
+	ToolsetRegistration.Reset();
 	UnregisterLevelEditorMenuExtension();
 	UnregisterPinColorAndIcons();
 	FPVEditorCommands::Unregister();

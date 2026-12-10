@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "MoverModule.h"
 
@@ -7,6 +8,8 @@
 #include "GameFramework/PlayerController.h"
 #include "GameFramework/Pawn.h"
 #include "Engine/World.h"
+#include "MoverLog.h"
+#include "UserDefinedStructSupport.h"
 
 #if WITH_GAMEPLAY_DEBUGGER
 #include "GameplayDebugger.h"
@@ -31,6 +34,8 @@ namespace UE::Mover
 void FMoverModule::StartupModule()
 {
 	// This code will execute after your module is loaded into memory; the exact timing is specified in the .uplugin file per-module
+
+	UE::Mover::Private::RegisterUserDefinedDataStructTypeRetainer();
 
 	ConsoleCommands.Add(IConsoleManager::Get().RegisterConsoleCommand(
 	TEXT("Mover.LocalPlayer.ShowTrail"),
@@ -64,6 +69,21 @@ void FMoverModule::ShutdownModule()
 {
 	// This function may be called during shutdown to clean up your module.  For modules that support dynamic reloading,
 	// we call this function before unloading the module.
+
+	// Wrappers still alive here are already unsafe to use: their code unloads with this module. The retainer must be
+	// unregistered regardless, or every later GC would call into the unloaded module. At engine exit, Network Prediction
+	// data stores can legitimately outlive module shutdown, so only warn about a runtime unload.
+	if (!IsEngineExitRequested())
+	{
+		const int32 NumLiveUserDefinedDataStructs = UE::Mover::Private::GetNumLiveUserDefinedDataStructs();
+
+		if (NumLiveUserDefinedDataStructs > 0)
+		{
+			UE_LOGF(LogMover, Warning, "Mover module is shutting down with %d FMoverUserDefinedDataStruct instance(s) still alive. Their User-Defined Struct types are no longer kept alive, and the instances must not be used or destroyed after the module unloads.", NumLiveUserDefinedDataStructs);
+		}
+	}
+
+	UE::Mover::Private::UnregisterUserDefinedDataStructTypeRetainer();
 
 #if WITH_GAMEPLAY_DEBUGGER
 	if (IGameplayDebugger::IsAvailable())

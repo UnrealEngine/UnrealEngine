@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "PBDRigidsSolver.h"
 
@@ -1248,16 +1249,31 @@ namespace Chaos
 
 		RemoveDirtyProxy(SuspensionProxy);
 
+		// As before, set to null, but deliberately NOT freed
+		// There are situations where the there are tasks/jobs in flight already which can
+		// can access the memory we previously tore down, specifically 
+		// UChaosWheeledVehicleSimulation::ApplySuspensionForces. 
 		GTConstraint->SetProxy(static_cast<FSuspensionConstraintPhysicsProxy*>(nullptr));
 
-		FParticlesType* InParticles = &GetParticles();
-		SuspensionProxy->DestroyOnGameThread();	//destroy the game thread portion of the proxy
+		int32 DelayDestroyFrames = 0;
+		if (MRewindData && bResimDelayDestroyObject)
+		{
+			DelayDestroyFrames = MRewindData->Capacity();
+		}
 
 		// Finish registration on the physics thread...
-		EnqueueCommandImmediate([InParticles, SuspensionProxy, this]()
+		EnqueueCommandImmediate([SuspensionProxy, DelayDestroyFrames, this]()
 			{
+				// Take the constraint out of the solver straight away so it stops contributing
+				// forces for a vehicle that no longer exists. This also clears Constraint_PT, so
+				// UpdateTargetOnPhysicsThread's own guard starts failing safely too.
 				SuspensionProxy->DestroyOnPhysicsThread(this);
-				delete SuspensionProxy;
+
+				// Copy similar logic to the ClusterUnion and Single particle above.
+				// Open question around if we just delay it by a few frames, or by the networking
+				// resimulation range
+				PendingDestroySuspensionConstraintProxy.Add(
+					FPendingProxyDestroyInfo<FSuspensionConstraintPhysicsProxy>{ SuspensionProxy, GetCurrentFrame() + DelayDestroyFrames });
 			});
 	}
 
@@ -1357,8 +1373,29 @@ namespace Chaos
 
 	void FPBDRigidsSolver::DestroyPendingProxies_Internal()
 	{
+		// Suspension constraints retired by UnregisterObject. DestroyOnPhysicsThread has already
+		// run for these; all that is left is to free the memory, now that the proxy is out of
+		// rewind history and no resimulated step can reach the constraint through a stale handle.
+		for (int32 Idx = PendingDestroySuspensionConstraintProxy.Num() - 1; Idx >= 0; --Idx)
+		{
+			FPendingProxyDestroyInfo<FSuspensionConstraintPhysicsProxy>& Info = PendingDestroySuspensionConstraintProxy[Idx];
+
+			// Are we on or after the frame where we want to destroy the proxy
+			// Note: GetCurrentFrame() - 1 because this happens at the end of the physics frame after frame number has been incremented already
+			if (Info.DestroyOnStep <= (GetCurrentFrame() - 1) || IsShuttingDown())
+			{
+				if (Info.Proxy != nullptr)
+				{
+					Info.Proxy->DestroyOnGameThread();	//frees the game thread FSuspensionConstraint
+					delete Info.Proxy;
+				}
+
+				PendingDestroySuspensionConstraintProxy.RemoveAtSwap(Idx, EAllowShrinking::No);
+			}
+		}
+
 		MarshallingManager.GetCurrentPullData_Internal()->DirtyClusterUnions.Reset();
-		
+
 		for (int32 Idx = PendingDestroyClusterUnionProxy.Num() - 1; Idx >= 0; --Idx)
 		{
 			FPendingProxyDestroyInfo<FClusterUnionPhysicsProxy>& Info = PendingDestroyClusterUnionProxy[Idx];
@@ -1983,41 +2020,48 @@ namespace Chaos
 		{
 			QUICK_SCOPE_CYCLE_COUNTER(Chaos_ProcessPushedData_AddCallbacks);
 			SimCallbackObjects.Reserve(SimCallbackObjects.Num() + PushData.SimCallbackObjectsToAdd.Num());
+
+			// Insert into the callback list keeping ascending ExecutionOrder.
+			auto AddSortedByExecutionOrder = [](TArray<ISimCallbackObject*>& Array, ISimCallbackObject* Callback)
+			{
+				Private::AddByExecutionOrder(Array, Callback);
+			};
+
 			for(ISimCallbackObject* SimCallbackObject : PushData.SimCallbackObjectsToAdd)
 			{
 				if (HasSimulationCallback(SimCallbackObject))
 				{
-					SimCallbackObjects.Add(SimCallbackObject);
+					AddSortedByExecutionOrder(SimCallbackObjects, SimCallbackObject);
 				}
 
 				if (SimCallbackObject->HasOption(ESimCallbackOptions::MidPhaseModification))
 				{
-					MidPhaseModifiers.Add(SimCallbackObject);
+					AddSortedByExecutionOrder(MidPhaseModifiers, SimCallbackObject);
 				}
 
 				if (SimCallbackObject->HasOption(ESimCallbackOptions::CCDModification))
 				{
-					CCDModifiers.Add(SimCallbackObject);
+					AddSortedByExecutionOrder(CCDModifiers, SimCallbackObject);
 				}
 
 				if (SimCallbackObject->HasOption(ESimCallbackOptions::StrainModification))
 				{
-					StrainModifiers.Add(SimCallbackObject);
+					AddSortedByExecutionOrder(StrainModifiers, SimCallbackObject);
 				}
 
 				if (SimCallbackObject->HasOption(ESimCallbackOptions::ContactModification))
 				{
-					ContactModifiers.Add(SimCallbackObject);
+					AddSortedByExecutionOrder(ContactModifiers, SimCallbackObject);
 				}
 
 				if (SimCallbackObject->HasOption(ESimCallbackOptions::ParticleRegister))
 				{
-					RegistrationWatchers.Add(SimCallbackObject);
+					AddSortedByExecutionOrder(RegistrationWatchers, SimCallbackObject);
 				}
 
 				if (SimCallbackObject->HasOption(ESimCallbackOptions::ParticleUnregister))
 				{
-					UnregistrationWatchers.Add(SimCallbackObject);
+					AddSortedByExecutionOrder(UnregistrationWatchers, SimCallbackObject);
 				}
 
 				if (SimCallbackObject->HasOption(ESimCallbackOptions::Rewind))
@@ -2030,12 +2074,12 @@ namespace Chaos
 
 				if (SimCallbackObject->HasOption(ESimCallbackOptions::ProcessInputsInternal))
 				{
-					ProcessInputsWatchers.Add(SimCallbackObject);
+					AddSortedByExecutionOrder(ProcessInputsWatchers, SimCallbackObject);
 				}
 
 				if (SimCallbackObject->HasOption(ESimCallbackOptions::PhysicsObjectUnregister))
 				{
-					PhysicsObjectUnregistrationWatchers.Add(SimCallbackObject);
+					AddSortedByExecutionOrder(PhysicsObjectUnregistrationWatchers, SimCallbackObject);
 				}
 			}
 		}
@@ -2069,7 +2113,7 @@ namespace Chaos
 			{
 				if (SimCallbackObjects[Idx]->bPendingDelete)
 				{
-					SimCallbackObjects.RemoveAtSwap(Idx, EAllowShrinking::No);
+					Private::RemoveByExecutionOrder(SimCallbackObjects, Idx);
 				}
 			}
 
@@ -2078,7 +2122,7 @@ namespace Chaos
 				if (MidPhaseModifiers[Idx]->bPendingDelete)
 				{
 					//will also be in SimCallbackObjects so we'll delete it in that loop
-					MidPhaseModifiers.RemoveAtSwap(Idx, EAllowShrinking::No);
+					Private::RemoveByExecutionOrder(MidPhaseModifiers, Idx);
 				}
 			}
 
@@ -2087,7 +2131,7 @@ namespace Chaos
 				if (CCDModifiers[Idx]->bPendingDelete)
 				{
 					//will also be in SimCallbackObjects so we'll delete it in that loop
-					CCDModifiers.RemoveAtSwap(Idx, EAllowShrinking::No);
+					Private::RemoveByExecutionOrder(CCDModifiers, Idx);
 				}
 			}
 
@@ -2096,7 +2140,7 @@ namespace Chaos
 				if (StrainModifiers[Idx]->bPendingDelete)
 				{
 					//will also be in SimCallbackObjects so we'll delete it in that loop
-					StrainModifiers.RemoveAtSwap(Idx, EAllowShrinking::No);
+					Private::RemoveByExecutionOrder(StrainModifiers, Idx);
 				}
 			}
 
@@ -2105,7 +2149,7 @@ namespace Chaos
 				if (ContactModifiers[Idx]->bPendingDelete)
 				{
 					//will also be in SimCallbackObjects so we'll delete it in that loop
-					ContactModifiers.RemoveAtSwap(Idx, EAllowShrinking::No);
+					Private::RemoveByExecutionOrder(ContactModifiers, Idx);
 				}
 			}
 
@@ -2114,7 +2158,7 @@ namespace Chaos
 				if (RegistrationWatchers[Idx]->bPendingDelete)
 				{
 					//will also be in SimCallbackObjects so we'll delete it in that loop
-					RegistrationWatchers.RemoveAtSwap(Idx, EAllowShrinking::No);
+					Private::RemoveByExecutionOrder(RegistrationWatchers, Idx);
 				}
 			}
 
@@ -2123,7 +2167,7 @@ namespace Chaos
 				if (UnregistrationWatchers[Idx]->bPendingDelete)
 				{
 					//will also be in SimCallbackObjects so we'll delete it in that loop
-					UnregistrationWatchers.RemoveAtSwap(Idx, EAllowShrinking::No);
+					Private::RemoveByExecutionOrder(UnregistrationWatchers, Idx);
 				}
 			}
 
@@ -2131,7 +2175,7 @@ namespace Chaos
 			{
 				if (ProcessInputsWatchers[Idx]->bPendingDelete)
 				{
-					ProcessInputsWatchers.RemoveAtSwap(Idx, EAllowShrinking::No);
+					Private::RemoveByExecutionOrder(ProcessInputsWatchers, Idx);
 				}
 			}
 
@@ -2140,7 +2184,7 @@ namespace Chaos
 				if (PhysicsObjectUnregistrationWatchers[Idx]->bPendingDelete)
 				{
 					//will also be in SimCallbackObjects so we'll delete it in that loop
-					PhysicsObjectUnregistrationWatchers.RemoveAtSwap(Idx, EAllowShrinking::No);
+					Private::RemoveByExecutionOrder(PhysicsObjectUnregistrationWatchers, Idx);
 				}
 			}
 		}
@@ -2212,41 +2256,48 @@ namespace Chaos
 		// Process callback additions to keep callback lists consistent
 		{
 			SimCallbackObjects.Reserve(SimCallbackObjects.Num() + PushData.SimCallbackObjectsToAdd.Num());
+
+			// Insert into the callback list keeping ascending ExecutionOrder.
+			auto AddSortedByExecutionOrder = [](TArray<ISimCallbackObject*>& Array, ISimCallbackObject* Callback)
+			{
+				Private::AddByExecutionOrder(Array, Callback);
+			};
+
 			for (ISimCallbackObject* SimCallbackObject : PushData.SimCallbackObjectsToAdd)
 			{
 				if (HasSimulationCallback(SimCallbackObject))
 				{
-					SimCallbackObjects.Add(SimCallbackObject);
+					AddSortedByExecutionOrder(SimCallbackObjects, SimCallbackObject);
 				}
 
 				if (SimCallbackObject->HasOption(ESimCallbackOptions::MidPhaseModification))
 				{
-					MidPhaseModifiers.Add(SimCallbackObject);
+					AddSortedByExecutionOrder(MidPhaseModifiers, SimCallbackObject);
 				}
 
 				if (SimCallbackObject->HasOption(ESimCallbackOptions::CCDModification))
 				{
-					CCDModifiers.Add(SimCallbackObject);
+					AddSortedByExecutionOrder(CCDModifiers, SimCallbackObject);
 				}
 
 				if (SimCallbackObject->HasOption(ESimCallbackOptions::StrainModification))
 				{
-					StrainModifiers.Add(SimCallbackObject);
+					AddSortedByExecutionOrder(StrainModifiers, SimCallbackObject);
 				}
 
 				if (SimCallbackObject->HasOption(ESimCallbackOptions::ContactModification))
 				{
-					ContactModifiers.Add(SimCallbackObject);
+					AddSortedByExecutionOrder(ContactModifiers, SimCallbackObject);
 				}
 
 				if (SimCallbackObject->HasOption(ESimCallbackOptions::ParticleRegister))
 				{
-					RegistrationWatchers.Add(SimCallbackObject);
+					AddSortedByExecutionOrder(RegistrationWatchers, SimCallbackObject);
 				}
 
 				if (SimCallbackObject->HasOption(ESimCallbackOptions::ParticleUnregister))
 				{
-					UnregistrationWatchers.Add(SimCallbackObject);
+					AddSortedByExecutionOrder(UnregistrationWatchers, SimCallbackObject);
 				}
 
 				if (SimCallbackObject->HasOption(ESimCallbackOptions::Rewind))
@@ -2259,12 +2310,12 @@ namespace Chaos
 
 				if (SimCallbackObject->HasOption(ESimCallbackOptions::ProcessInputsInternal))
 				{
-					ProcessInputsWatchers.Add(SimCallbackObject);
+					AddSortedByExecutionOrder(ProcessInputsWatchers, SimCallbackObject);
 				}
 
 				if (SimCallbackObject->HasOption(ESimCallbackOptions::PhysicsObjectUnregister))
 				{
-					PhysicsObjectUnregistrationWatchers.Add(SimCallbackObject);
+					AddSortedByExecutionOrder(PhysicsObjectUnregistrationWatchers, SimCallbackObject);
 				}
 			}
 		}
@@ -2290,7 +2341,7 @@ namespace Chaos
 				{
 					if (Array[Idx]->bPendingDelete)
 					{
-						Array.RemoveAtSwap(Idx, EAllowShrinking::No);
+						Private::RemoveByExecutionOrder(Array, Idx);
 					}
 				}
 			};
@@ -2356,7 +2407,7 @@ namespace Chaos
 			if (bEnableNetworkPredictionDebug)
 			{
 				UE_LOGF(LogChaos, Log, "	-> Trying to Rewind Frame = %d | At Time = %f | Num Steps = %d | Resim Step = %d | Last Step = %d | Manager Size = %d", CurrentFrame,  MTime, NumResimSteps, ResimStep, LastStep, MarshallingManager.GetNumHistory_Internal());
-				for(auto& Handle : GetParticles().GetNonDisabledDynamicView())
+				for(Chaos::FTransientPBDRigidParticleHandle& Handle : GetParticles().GetNonDisabledDynamicView())
 				{
 					if(!Handle.IsSleeping())
 					{
@@ -2518,13 +2569,39 @@ namespace Chaos
 										GetEvolution()->ResetCollisions();
 									}
 
+									// On rewind, update the spacial acceleration after
+									if (bFirst)
+									{
+										SCOPED_NAMED_EVENT(ChaosRewindAndResim_ComputeSpacialAcceleration, FColor::Red);
+										const FReal BoundsExpansion = GetEvolution()->GetCollisionConstraints().GetDetectorSettings().BoundsExpansion;
+										auto ReseedForResim = [this, BoundsExpansion](Chaos::FTransientPBDRigidParticleHandle& Particle)
+											{
+												// Refresh particle bounds and mark dirty
+												if (Particle.HasCollision())
+												{
+													Particle.UpdateWorldSpaceState(FRigidTransform3(Particle.GetX(), Particle.GetR()), FVec3(BoundsExpansion));
+													GetEvolution()->DirtyParticle(Particle);
+												}
+											};
+										for (Chaos::FTransientPBDRigidParticleHandle& Particle : GetParticles().GetNonDisabledDynamicView())
+										{
+											ReseedForResim(Particle);
+										}
+										for (Chaos::FTransientPBDRigidParticleHandle& Particle : GetParticles().GetActiveMovingKinematicParticlesView())
+										{
+											ReseedForResim(Particle);
+										}
+										GetEvolution()->ComputeIntermediateSpatialAcceleration();
+									}
+
+
 									GetEvolution()->SetReset(bFirst);
 
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
 									if (bEnableNetworkPredictionDebug)
 									{
 										UE_LOGF(LogChaos, Log, "		-> Re-simulating Frame = %d (x%d dt)", TargetStep, ActualMultiplier);
-										for (auto& Handle : GetParticles().GetNonDisabledDynamicView())
+										for (Chaos::FTransientPBDRigidParticleHandle& Handle : GetParticles().GetNonDisabledDynamicView())
 										{
 											if (GetEvolution()->GetIslandManager().GetParticleIsland(Handle.Handle()))
 											{

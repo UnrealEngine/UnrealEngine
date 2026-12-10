@@ -1,10 +1,12 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
 #include "AnimationEvaluation.h"
 #include "TransformableHandle.h"
 #include "HAL/Platform.h"
+#include "Templates/SharedPointer.h"
 
 class USceneComponent;
 class USkeletalMeshComponent;
@@ -27,6 +29,12 @@ namespace TransformableHandleUtils
 	 */
 	CONSTRAINTS_API void MarkComponentForEvaluation(const USceneComponent* InSceneComponent, const bool bRecursive = false);
 
+	/**
+	 * Mark the skeletal mesh components a constraint parent depends on for animation evaluation.
+	 * Component handles mark their target and its attach parents, other handles only their target's attach parents.
+	 */
+	CONSTRAINTS_API void MarkParentForEvaluation(const UTransformableHandle* InParentHandle);
+
 	UE_DEPRECATED(5.8, "Use TransformableHandleUtils::EvaluateGlobalTransform instead")
 	CONSTRAINTS_API FTransform GetGlobalTransform(USceneComponent* InSceneComponent, const FName InSocketName);
 	
@@ -45,10 +53,10 @@ namespace TransformableHandleUtils
 	CONSTRAINTS_API FTransform GetGlobalTransform(const USceneComponent* InSceneComponent, const FName InSocketName);
 	
 	/** Returns an updated version of InSceneComponent's animation evaluator. */
-	CONSTRAINTS_API const UE::Anim::FAnimationEvaluator& EvaluateComponent(USceneComponent* InSceneComponent);
-	
+	CONSTRAINTS_API TSharedRef<const UE::Anim::FAnimationEvaluator> EvaluateComponent(USceneComponent* InSceneComponent);
+
 	/** Returns an updated version of InSceneComponent's animation evaluator and adds the input post-evaluation task if not already added. */
-	CONSTRAINTS_API const UE::Anim::FAnimationEvaluator& EvaluateComponent(
+	CONSTRAINTS_API TSharedRef<const UE::Anim::FAnimationEvaluator> EvaluateComponent(
 		USceneComponent* InSceneComponent,
 		const UE::Anim::FAnimationEvaluationTask& InTask);
 

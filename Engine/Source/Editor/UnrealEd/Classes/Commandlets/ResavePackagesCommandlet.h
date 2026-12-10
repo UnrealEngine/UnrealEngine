@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -181,6 +182,8 @@ protected:
 	 * @return	0 to indicate that the commandlet should continue; otherwise, the error code that should be returned by Main()
 	 */
 	UNREALED_API virtual int32 InitializeResaveParameters( const TArray<FString>& Tokens, TArray<FString>& MapPathNames );
+
+	UNREALED_API uint8 BuildPackageFilterFlags() const;
 
 	UNREALED_API void ParseSourceControlOptions(const TArray<FString>& Tokens);
 

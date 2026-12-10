@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 VirtualShadowMapClipmap.cpp
@@ -324,8 +325,14 @@ FVirtualShadowMapClipmap::FVirtualShadowMapClipmap(
 	LevelData.Empty();
 	LevelData.AddDefaulted(LevelCount);
 
+	// Clipmap page-space panning snaps the view center to a grid of (VSM_LEVEL0_DIM_PAGES_XY / RadiiPerLevel)
+	// pages per unit (see the PageOffset computation below). If VSM_LEVEL0_DIM_PAGES_XY < RadiiPerLevel the
+	// snap grid is sub-page, and the panning (as implemented at the moment) does not work anymore.
+	const int RadiiPerLevel = 4;
+	const bool bClipmapCachingSupported = VSM_LEVEL0_DIM_PAGES_XY >= (uint32)RadiiPerLevel;
+
 	// Enable various fast paths if we are not storing cache data
-	bool bUncached = Config.bForceInvalidate || !VirtualShadowMapArrayCacheManager->IsCacheEnabled();
+	bool bUncached = Config.bForceInvalidate || !VirtualShadowMapArrayCacheManager->IsCacheEnabled() || !bClipmapCachingSupported;
 
 	// TODO: We need a light/cache entry for every light/VSM now, but scene captures may not have persistent view state for indexing
 	// This is likely to all change as we refactor the multiple cache managers stuff anyways; for now this is hopefully safe since they do have separate copies
@@ -333,7 +340,6 @@ FVirtualShadowMapClipmap::FVirtualShadowMapClipmap(
 	PerLightCacheEntry = VirtualShadowMapArrayCacheManager->FindCreateLightCacheEntry(LightSceneInfo.Id, UniqueViewKey, LevelCount, Config.ShadowTypeId);
 	PerLightCacheEntry->UpdateClipmap( { LightDirection, FirstLevel }, bUncached, Config.bUseReceiverMask);
 
-	const int RadiiPerLevel = 4;
 	FVector SnappedOriginLn = WorldToLightViewRotationMatrix.TransformPosition(WorldOrigin);
 	{
 		const int RadiusLn = GetLevelRadius(static_cast<float>(LastLevel));
@@ -397,9 +403,11 @@ FVirtualShadowMapClipmap::FVirtualShadowMapClipmap(
 		double ViewRadiusZ = RawLevelRadius * ViewRadiusZScale;
 		double ViewCenterDeltaZ = 0.0f;
 
-		// We snap to half the size of the VSM at each level
-		check((FVirtualShadowMap::Level0DimPagesXY & 1) == 0);
-		FInt64Point PageOffset(CornerOffset * (FVirtualShadowMap::Level0DimPagesXY >> 2));
+		// PageOffset expresses the cross-frame clipmap pan as an integer number of pages: one snap unit
+		// is (VSM_LEVEL0_DIM_PAGES_XY / RadiiPerLevel) pages.
+		// If !bClipmapCachingSupported, clipmap panning is disabled, and PageOffset should not be used.
+		check(!bClipmapCachingSupported || (VSM_LEVEL0_DIM_PAGES_XY % RadiiPerLevel) == 0);
+		FInt64Point PageOffset(CornerOffset * (int64_t)(VSM_LEVEL0_DIM_PAGES_XY / RadiiPerLevel));
 
 		// This is the "WPO distance disable" threshold at which we allow WPO animation into this clipmap
 		// See VirtualShadowMapIsWPOAllowed in VirtualShadowMappageCacheCommon.ush

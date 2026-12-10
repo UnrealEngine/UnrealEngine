@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -8,6 +9,7 @@
 #include "Containers/Set.h"
 #include "Containers/UnrealString.h"
 #include "CoreMinimal.h"
+#include "Delegates/IDelegateInstance.h"
 #include "Engine/EngineBaseTypes.h"
 #include "GenericPlatform/ICursor.h"
 #include "HitProxies.h"
@@ -687,6 +689,7 @@ protected:
 private:
 
 	FDelegateHandle OnObjectTransactedHandle;
+	FDelegateHandle OnViewportSettingChangedHandle;
 
 	mutable TMap<TWeakObjectPtr<const USplineComponent>, FPDICache> PDICache;
 	void DirtyPDICache(const USplineComponent* SplineComp);

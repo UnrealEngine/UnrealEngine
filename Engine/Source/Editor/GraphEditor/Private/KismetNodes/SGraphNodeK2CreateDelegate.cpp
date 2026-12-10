@@ -1,9 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "KismetNodes/SGraphNodeK2CreateDelegate.h"
 
-#include "BlueprintEventNodeSpawner.h"
-#include "BlueprintNodeBinder.h"
 #include "Containers/UnrealString.h"
 #include "CoreTypes.h"
 #include "EdGraph/EdGraph.h"
@@ -14,14 +13,11 @@
 #include "HAL/PlatformCrt.h"
 #include "Internationalization/Internationalization.h"
 #include "K2Node_CustomEvent.h"
-#include "Kismet2/BlueprintEditorUtils.h"
 #include "Kismet2/KismetEditorUtilities.h"
 #include "KismetCompilerMisc.h"
 #include "K2Node.h"
 #include "K2Node_CreateDelegate.h"
 #include "Layout/Margin.h"
-#include "Math/Vector2D.h"
-#include "Misc/AssertionMacros.h"
 #include "Misc/Attribute.h"
 #include "ScopedTransaction.h"
 #include "Widgets/Input/SSearchableComboBox.h"
@@ -38,15 +34,6 @@
 #include "Widgets/Text/STextBlock.h"
 
 class SWidget;
-
-namespace UE::SGraphNodeK2::Private
-{
-	bool MatchEventGraphPredicate(const TObjectPtr<UEdGraph>& Entry)
-	{
-		check(Entry);
-		return Entry->GetFName() == UEdGraphSchema_K2::GN_EventGraph;
-	};
-}
 
 FText SGraphNodeK2CreateDelegate::FunctionDescription(const UFunction* Function, const bool bOnlyDescribeSignature /*= false*/, const int32 CharacterLimit /*= 32*/)
 {
@@ -180,66 +167,50 @@ FText SGraphNodeK2CreateDelegate::GetCurrentFunctionDescription() const
 
 void SGraphNodeK2CreateDelegate::OnFunctionSelected(TSharedPtr<FString> FunctionItemData, ESelectInfo::Type SelectInfo)
 {
-	const FScopedTransaction Transaction(NSLOCTEXT("GraphNodeK2Create", "CreateMatchingSignature", "Create matching signature"));
-
 	if (FunctionItemData.IsValid())
 	{
 		if (UK2Node_CreateDelegate* Node = Cast<UK2Node_CreateDelegate>(GraphNode))
 		{
-			UBlueprint* NodeBP = Node->GetBlueprint();
-			UEdGraph* const SourceGraph = Node->GetGraph();
-			check(NodeBP && SourceGraph);
-			SourceGraph->Modify();
-			NodeBP->Modify();
-			Node->Modify();
-
+			FScopedTransaction Transaction(NSLOCTEXT("GraphNodeK2Create", "CreateMatchingSignature", "Create matching signature"));
+			bool bSelectionChanged = false;
 			if (FunctionItemData == CreateMatchingFunctionData)
 			{
-				// Get a valid name for the function graph
-				FString ProposedFuncName = NodeBP->GetName() + "_AutoGenFunc";
-				FName NewFuncName = FBlueprintEditorUtils::GenerateUniqueGraphName(NodeBP, ProposedFuncName);
-				
-				UEdGraph* NewGraph = nullptr;
-				NewGraph = FBlueprintEditorUtils::CreateNewGraph(NodeBP, NewFuncName, SourceGraph->GetClass(), SourceGraph->GetSchema() ? SourceGraph->GetSchema()->GetClass() : GetDefault<UEdGraphSchema_K2>()->GetClass());
-
-				if (NewGraph != nullptr)
+				if (UEdGraph* NewGraph = Node->CreateMatchingFunction())
 				{
-					FBlueprintEditorUtils::AddFunctionGraph<UFunction>(NodeBP, NewGraph, true, Node->GetDelegateSignature());
 					FKismetEditorUtilities::BringKismetToFocusAttentionOnObject(NewGraph);
+					bSelectionChanged = true;
 				}
-				
-				Node->SetFunction(NewFuncName);
 			}
 			else if (FunctionItemData == CreateMatchingEventData)
 			{
-				TObjectPtr<UEdGraph>* EventGraphPtr = NodeBP->UbergraphPages.FindByPredicate(UE::SGraphNodeK2::Private::MatchEventGraphPredicate);
-				check(EventGraphPtr);
-				UEdGraph* EventGraph = *EventGraphPtr;
-				check(EventGraph);
-
-				FName NewEventName = FBlueprintEditorUtils::FindUniqueCustomEventName(NodeBP);
-				UBlueprintEventNodeSpawner* Spawner = UBlueprintEventNodeSpawner::Create(UK2Node_CustomEvent::StaticClass(), NewEventName);
-				FVector2f SpawnPos = EventGraph->GetGoodPlaceForNewNode();
-
-				UEdGraphNode* NewNode = Spawner->Invoke(EventGraph, IBlueprintNodeBinder::FBindingSet(), FDeprecateSlateVector2D(SpawnPos));
-
-				UK2Node_CustomEvent* NewEventNode = CastChecked<UK2Node_CustomEvent>(NewNode);
-				NewEventNode->SetDelegateSignature(Node->GetDelegateSignature());
-				// Reconstruct to get the new parameters to show in the editor
-				NewEventNode->ReconstructNode();
-				NewEventNode->bIsEditable = true;
-				FKismetEditorUtilities::BringKismetToFocusAttentionOnObject(NewEventNode);
-
-				Node->SetFunction(NewEventName);
-				FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(NodeBP);
+				if (UK2Node_CustomEvent* NewEventNode = Node->CreateMatchingEvent())
+				{
+					FKismetEditorUtilities::BringKismetToFocusAttentionOnObject(NewEventNode);
+					bSelectionChanged = true;
+				}
 			}
 			else
 			{
-				FName FuncName( **FunctionItemData.Get());
-				Node->SetFunction(FuncName);
+				// HandleAnyChange below dirties the Blueprint without taking it into the transaction itself
+				if (UBlueprint* NodeBP = Node->HasValidBlueprint() ? Node->GetBlueprint() : nullptr)
+				{
+					NodeBP->Modify();
+				}
+				Node->Modify();
+				Node->SetFunction(FName(**FunctionItemData.Get()));
+				bSelectionChanged = true;
 			}
-			
-			Node->HandleAnyChange(true);
+
+			// The create helpers Modify() the node, its graph and the Blueprint before they can bail out,
+			// so a failed create discards the transaction rather than committing a no-op undo entry
+			if (bSelectionChanged)
+			{
+				Node->HandleAnyChange(true);
+			}
+			else
+			{
+				Transaction.Cancel();
+			}
 
 			TSharedPtr<SSearchableComboBox> SelectFunctionWidgetPtr = FunctionOptionComboBox.Pin();
 			if (SelectFunctionWidgetPtr.IsValid())
@@ -261,9 +232,6 @@ void SGraphNodeK2CreateDelegate::CreateBelowPinControls(TSharedPtr<SVerticalBox>
 {
 	if (UK2Node_CreateDelegate* Node = Cast<UK2Node_CreateDelegate>(GraphNode))
 	{
-		const UBlueprint* NodeBP = Node->GetBlueprint();
-		check(NodeBP);
-
 		UFunction* FunctionSignature = Node->GetDelegateSignature();
 		UClass* ScopeClass = Node->GetScopeClass();
 
@@ -301,14 +269,7 @@ void SGraphNodeK2CreateDelegate::CreateBelowPinControls(TSharedPtr<SVerticalBox>
 			// Option to create a function based on the event parameters
 			CreateMatchingFunctionData = AddDefaultFunctionDataOption(NSLOCTEXT("GraphNodeK2Create", "CreateMatchingFunctionOption", "[Create a matching function]"));
 
-			// Only signatures with no output parameters can be events
-			// There must also be an event graph to add the event to
-			const bool bCanCreateEvent =
-				!UEdGraphSchema_K2::HasFunctionAnyOutputParameter(FunctionSignature) &&
-				NodeBP->UbergraphPages.ContainsByPredicate(UE::SGraphNodeK2::Private::MatchEventGraphPredicate)
-			;
-
-			if (bCanCreateEvent)
+			if (Node->CanCreateMatchingEvent())
 			{
 				CreateMatchingEventData = AddDefaultFunctionDataOption(NSLOCTEXT("GraphNodeK2Create", "CreateMatchingEventOption", "[Create a matching event]"));
 			}

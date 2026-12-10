@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Traits/BlendStackTrait.h"
 
@@ -221,7 +222,7 @@ namespace UE::UAF
 							.ParentGraphInstance = Owner.AsShared(),
 						},
 						MoveTemp(Graph.Request.FactoryParams));
-					if (Graph.Request.FactoryObject)
+					if (Graph.Request.FactoryObject && Graph.Instance)
 					{
 						Graph.Instance->SetDebugName(Graph.Request.FactoryObject->GetFName());
 					}
@@ -462,7 +463,17 @@ namespace UE::UAF
 			return nullptr;
 		}
 
-		return InstanceData->ChildGraphs[InChildIndex].Instance.Get();
+		const FGraphState& GraphState = InstanceData->ChildGraphs[InChildIndex];
+		switch (GraphState.Request.Type)
+		{
+		case EGraphRequestType::Owned:
+			return GraphState.Instance.Get();
+		case EGraphRequestType::Child:
+			// Child requests are evaluated within the graph instance hosting this blend stack
+			return &Binding.GetTraitPtr().GetNodeInstance()->GetOwner();
+		default:
+			return nullptr;
+		}
 	}
 
 	const UUAFBlendProfile* FBlendStackCoreTrait::GetBlendProfile(FExecutionContext& Context, const TTraitBinding<ISmoothBlendPerBone>& Binding, int32 ChildIndex) const

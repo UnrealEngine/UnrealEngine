@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "GeometryScript/MeshPolygroupFunctions.h"
 
@@ -49,30 +50,25 @@ ReturnType SimpleMeshPolygroupQuery(const UDynamicMesh* Mesh, FGeometryScriptGro
 	{
 		Mesh->ProcessMesh([ScriptGroupLayer, &bHasGroups, &RetVal, QueryFunc](const FDynamicMesh3& ReadMesh)
 		{
+			if (!ScriptGroupLayer.CheckExists(ReadMesh))
+			{
+				return;
+			}
+			bHasGroups = true;
 			if (ScriptGroupLayer.bDefaultLayer)
 			{
-				if (ReadMesh.HasTriangleGroups())
+				RetVal = QueryFunc(ReadMesh, [&ReadMesh](int32 TID) -> int32
 				{
-					bHasGroups = true;
-					RetVal = QueryFunc(ReadMesh, [&ReadMesh](int32 TID) -> int32 
-					{
-						return ReadMesh.GetTriangleGroup(TID); 
-					});
-				}
+					return ReadMesh.GetTriangleGroup(TID);
+				});
 			}
 			else
 			{
-				if (ReadMesh.HasAttributes())
+				const FDynamicMeshPolygroupAttribute* GroupLayer = ReadMesh.Attributes()->GetPolygroupLayer(ScriptGroupLayer.ExtendedLayerIndex);
+				RetVal = QueryFunc(ReadMesh, [GroupLayer](int32 TID) -> int32
 				{
-					if (const FDynamicMeshPolygroupAttribute* GroupLayer = ReadMesh.Attributes()->GetPolygroupLayer(ScriptGroupLayer.ExtendedLayerIndex))
-					{
-						bHasGroups = true;
-						RetVal = QueryFunc(ReadMesh, [GroupLayer](int32 TID) -> int32 
-						{
-							return GroupLayer->GetValue(TID); 
-						});
-					}
-				}
+					return GroupLayer->GetValue(TID);
+				});
 			}
 		});
 	}

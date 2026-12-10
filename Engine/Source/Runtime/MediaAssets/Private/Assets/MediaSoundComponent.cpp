@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "MediaSoundComponent.h"
 #include "MediaAssetsPrivate.h"
@@ -246,6 +247,8 @@ UMediaPlayer* UMediaSoundComponent::GetMediaPlayer() const
 void UMediaSoundComponent::SetMediaPlayer(UMediaPlayer* NewMediaPlayer)
 {
 	CurrentPlayer = NewMediaPlayer;
+
+	UpdateClockSinkBinding();
 }
 
 #if WITH_EDITOR
@@ -254,6 +257,8 @@ void UMediaSoundComponent::SetDefaultMediaPlayer(UMediaPlayer* NewMediaPlayer)
 {
 	MediaPlayer = NewMediaPlayer;
 	CurrentPlayer = MediaPlayer;
+
+	UpdateClockSinkBinding();
 }
 
 #endif
@@ -261,6 +266,11 @@ void UMediaSoundComponent::SetDefaultMediaPlayer(UMediaPlayer* NewMediaPlayer)
 
 void UMediaSoundComponent::UpdatePlayer()
 {
+#if DO_GUARD_SLOW
+	ensureMsgf(!ClockSink.IsValid() || ClockSinkBinding.GetClock() == UE::MediaAssets::Private::ResolveClock(CurrentPlayer.Get()),
+		TEXT("Media sound component %s isn't on its player's clock: call SetMediaPlayer after UMediaPlayer::SetMediaClock."), *GetName());
+#endif
+
 	UMediaPlayer* CurrentPlayerPtr = CurrentPlayer.Get();
 	if (CurrentPlayerPtr == nullptr)
 	{
@@ -448,6 +458,7 @@ void UMediaSoundComponent::PostEditChangeProperty(FPropertyChangedEvent& Propert
 		if (PropertyName == MediaPlayerName)
 		{
 			CurrentPlayer = MediaPlayer;
+			UpdateClockSinkBinding();
 		}
 	}
 
@@ -731,28 +742,41 @@ void UMediaSoundComponent::AddClockSink()
 {
 	if (!ClockSink.IsValid())
 	{
-		IMediaModule* MediaModule = FModuleManager::LoadModulePtr<IMediaModule>("Media");
-
-		if (MediaModule != nullptr)
+		// Only create the sink once there is a clock to put it on. If the Media module
+		// isn't loaded yet this runs again the next time the component is activated.
+		if (const TSharedPtr<IMediaClock, ESPMode::ThreadSafe> Clock = UE::MediaAssets::Private::ResolveClock(CurrentPlayer.Get()))
 		{
 			ClockSink = MakeShared<FMediaSoundComponentClockSink, ESPMode::ThreadSafe>(*this);
-			MediaModule->GetClock().AddSink(ClockSink.ToSharedRef());
+			ClockSinkBinding.Bind(Clock.ToSharedRef(), ClockSink.ToSharedRef());
 		}
 	}
 }
 
 void UMediaSoundComponent::RemoveClockSink()
 {
-	if (ClockSink.IsValid())
+	ClockSinkBinding.Unbind();
+	ClockSink.Reset();
+}
+
+void UMediaSoundComponent::UpdateClockSinkBinding()
+{
+	if (!ClockSink.IsValid())
 	{
-		IMediaModule* MediaModule = FModuleManager::LoadModulePtr<IMediaModule>("Media");
+		return;
+	}
 
-		if (MediaModule != nullptr)
-		{
-			MediaModule->GetClock().RemoveSink(ClockSink.ToSharedRef());
-		}
+	// A sound component runs on whatever timebase its player runs on.
+	const TSharedPtr<IMediaClock, ESPMode::ThreadSafe> DesiredClock = UE::MediaAssets::Private::ResolveClock(CurrentPlayer.Get());
 
-		ClockSink.Reset();
+	if (!DesiredClock.IsValid())
+	{
+		// The Media module isn't loaded yet. Leave the sink unbound and try again next time.
+		return;
+	}
+
+	if (ClockSinkBinding.GetClock() != DesiredClock)
+	{
+		ClockSinkBinding.Bind(DesiredClock.ToSharedRef(), ClockSink.ToSharedRef());
 	}
 }
 

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -46,7 +47,7 @@ public:
 	virtual bool IsHMDConnected() = 0;
 
 	/**
-	 * Whether or not switching to stereo is enabled; if it is false, then EnableStereo(true) will do nothing.
+	 * Whether or not switching to stereo is enabled; if it is false, then EnableHMD(true) will do nothing.
 	 */
 	virtual bool IsHMDEnabled() const = 0;
 

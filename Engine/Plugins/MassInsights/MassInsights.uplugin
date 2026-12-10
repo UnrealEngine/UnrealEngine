@@ -14,14 +14,6 @@
 	"SupportedPrograms": [ "UnrealInsights" ],
 	"Modules": [
 	{
-		"Name": "MassInsightsAnalysis",
-		"Type": "EditorAndProgram",
-		"LoadingPhase": "Default",
-		"ProgramAllowList": [
-		"UnrealInsights"
-			]
-	},
-	{
 		"Name": "MassInsightsUI",
 		"Type": "EditorAndProgram",
 		"LoadingPhase": "Default",

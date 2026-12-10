@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Animation/AnimCompressionTypes.h"
 #include "Animation/AnimSequence.h"
@@ -1479,7 +1480,44 @@ void FCompressedAnimSequence::SerializeCompressedData(FArchive& Ar, bool bDDCDat
 
 	Ar << CompressedRawDataSize;
 	Ar << CompressedTrackToSkeletonMapTable;
-	Ar << IndexedCurveNames;
+
+	if (bDDCData)
+	{
+		// For the DDC value, serialize the curve names as case-folded strings instead of as FNames.
+		// A memory archive serializes an FName as its display string, and the display case is whichever
+		// case the name was first registered with globally — which varies between builds — so writing
+		// the FName directly makes the cached bytes non-deterministic and produces spurious
+		// AnimationSequence DDC-Verify mismatches between two builds of the same changelist.
+		// Curve names are only used for case-insensitive lookups, so folding to lower case is safe, and
+		// the byte layout (count followed by one string per name) is identical to the FName array above,
+		// so existing cache entries still load. The cooked package path (the else branch) keeps name-map
+		// FName serialization unchanged.
+		int32 NumIndexedCurveNames = IndexedCurveNames.Num();
+		Ar << NumIndexedCurveNames;
+		if (Ar.IsLoading())
+		{
+			IndexedCurveNames.Reset(NumIndexedCurveNames);
+			IndexedCurveNames.AddDefaulted(NumIndexedCurveNames);
+		}
+		for (FAnimCompressedCurveIndexedName& IndexedCurveName : IndexedCurveNames)
+		{
+			if (Ar.IsLoading())
+			{
+				FString CurveNameString;
+				Ar << CurveNameString;
+				IndexedCurveName.CurveName = FName(*CurveNameString);
+			}
+			else
+			{
+				FString CurveNameString = IndexedCurveName.CurveName.ToString().ToLower();
+				Ar << CurveNameString;
+			}
+		}
+	}
+	else
+	{
+		Ar << IndexedCurveNames;
+	}
 
 	// Serialize the compressed byte stream from the archive to the buffer.
 	int32 NumBytes = CompressedByteStream.Num();

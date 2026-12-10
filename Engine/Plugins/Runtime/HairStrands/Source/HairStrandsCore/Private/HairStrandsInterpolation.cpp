@@ -1,4 +1,5 @@
-// Copyright Epic Games, Inc. All Rights Reserved. 
+// Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "HairStrandsInterpolation.h"
 #include "HairStrandsDatas.h"
@@ -33,6 +34,7 @@
 #include "DataDrivenShaderPlatformInfo.h"
 #include "ProfilingDebugging/RealtimeGPUProfiler.h"
 #include "GroomVisualizationData.h"
+#include "RayTracingGeometry.h"
 
 static float GHairRaytracingRadiusScale = 0;
 static FAutoConsoleVariableRef CVarHairRaytracingRadiusScale(TEXT("r.HairStrands.RaytracingRadiusScale"), GHairRaytracingRadiusScale, TEXT("Override the per instance scale factor for raytracing hair strands geometry (0: disabled, >0:enabled)"));
@@ -154,7 +156,8 @@ FGroomCacheResources CreateGroomCacheBuffer(FRDGBuilder& GraphBuilder, FGroomCac
 				InVertexData.PointsPosition.GetData(),
 				DataSizeInBytes,
 				ERDGInitialDataFlags::None);
-			GraphBuilder.QueueBufferExtraction(PositionBuffer, &InVertexData.PositionBuffer);
+			// Not QueueBufferExtraction: it writes at graph execution, after the caller released the cache lock and the frame may be unmapped
+			InVertexData.PositionBuffer = GraphBuilder.ConvertToExternalBuffer(PositionBuffer);
 		}
 		else
 		{
@@ -177,7 +180,7 @@ FGroomCacheResources CreateGroomCacheBuffer(FRDGBuilder& GraphBuilder, FGroomCac
 				InVertexData.PointsRadius.GetData(),
 				RadiusDataSizeInBytes,
 				ERDGInitialDataFlags::None);
-			GraphBuilder.QueueBufferExtraction(RadiusBuffer, &InVertexData.RadiusBuffer);
+			InVertexData.RadiusBuffer = GraphBuilder.ConvertToExternalBuffer(RadiusBuffer);
 		}
 		else
 		{
@@ -1462,7 +1465,11 @@ static void UpdateHairAccelerationStructure(FRHICommandList& RHICmdList, FRayTra
 	Params.Geometry = RayTracingGeometry->GetRHI();
 	Params.Segments = RayTracingGeometry->GetInitializer().Segments;
 
-	RHICmdList.BuildAccelerationStructures(MakeArrayView(&Params, 1));
+	const uint64 ScratchSize = InMode == EAccelerationStructureBuildMode::Update
+		? RayTracingGeometry->GetSizeInfo().UpdateScratchSize
+		: RayTracingGeometry->GetSizeInfo().BuildScratchSize;
+
+	RayTracing::BuildAccelerationStructures(RHICmdList, MakeConstArrayView(&Params, 1), MakeConstArrayView(&ScratchSize, 1));
 }
 
 static void BuildHairAccelerationStructure_Strands(
@@ -1496,6 +1503,7 @@ static void BuildHairAccelerationStructure_Strands(
 	{
 		Initializer.IndexBuffer = IndexBuffer;
 		Initializer.IndexBufferOffset = 0;
+		Initializer.IndexBufferStride = IndexBuffer->GetStride();
 		Initializer.GeometryType = RTGT_LinearSweptSpheres;
 		Initializer.TotalPrimitiveCount = RayTracingIndexCount / 2;
 	}
@@ -1508,6 +1516,7 @@ static void BuildHairAccelerationStructure_Strands(
 	{
 		Initializer.IndexBuffer = IndexBuffer;
 		Initializer.IndexBufferOffset = 0;
+		Initializer.IndexBufferStride = IndexBuffer->GetStride();
 		Initializer.GeometryType = RTGT_Triangles;
 		Initializer.TotalPrimitiveCount = RayTracingIndexCount / 3;
 	}
@@ -1568,6 +1577,7 @@ static void BuildHairAccelerationStructure_Cards(FRHICommandList& RHICmdList,
 	Initializer.OwnerName = OwnerName;
 #endif
 	Initializer.IndexBuffer = RestResource->RestIndexBuffer.IndexBufferRHI;
+	Initializer.IndexBufferStride = RestResource->RestIndexBuffer.IndexBufferRHI->GetStride();
 	Initializer.IndexBufferOffset = 0;
 	Initializer.GeometryType = RTGT_Triangles;
 	Initializer.TotalPrimitiveCount = RestResource->GetPrimitiveCount();
@@ -1612,6 +1622,7 @@ static void BuildHairAccelerationStructure_Meshes(FRHICommandList& RHICmdList,
 	Initializer.DebugName = FDebugName(DebugName, DebugNumber++);
 #endif
 	Initializer.IndexBuffer = RestResource->IndexBuffer.IndexBufferRHI;
+	Initializer.IndexBufferStride = RestResource->IndexBuffer.IndexBufferRHI->GetStride();
 	Initializer.IndexBufferOffset = 0;
 	Initializer.GeometryType = RTGT_Triangles;
 	Initializer.TotalPrimitiveCount = RestResource->GetPrimitiveCount();
@@ -1971,8 +1982,15 @@ void CreateHairStrandsDebugAttributeBuffer(FRDGBuilder& GraphBuilder, FRDGExtern
 
 EGroomCacheType GetHairInstanceCacheType(const FHairGroupInstance* Instance)
 {
-	const bool bHasValidGroomCacheBuffers = Instance->Debug.GroomCacheBuffers.IsValid() && 
-		Instance->Debug.GroomCacheBuffers->GetCurrentFrameBuffer().GroupsData.IsValidIndex(Instance->Debug.GroupIndex) && 
-		Instance->Debug.GroomCacheBuffers->GetNextFrameBuffer().GroupsData.IsValidIndex(Instance->Debug.GroupIndex);
+	IGroomCacheBuffers* Buffers = Instance->Debug.GroomCacheBuffers.Get();
+	if (!Buffers)
+	{
+		return EGroomCacheType::None;
+	}
+	// The game thread unmaps the frames under this lock (FGroomCacheStreamedBuffers). Recursive: callers using the frames hold it too.
+	FScopeLock Lock(Buffers->GetCriticalSection());
+	const bool bHasValidGroomCacheBuffers =
+		Buffers->GetCurrentFrameBuffer().GroupsData.IsValidIndex(Instance->Debug.GroupIndex) &&
+		Buffers->GetNextFrameBuffer().GroupsData.IsValidIndex(Instance->Debug.GroupIndex);
 	return bHasValidGroomCacheBuffers ? Instance->Debug.GroomCacheType : EGroomCacheType::None;
 }

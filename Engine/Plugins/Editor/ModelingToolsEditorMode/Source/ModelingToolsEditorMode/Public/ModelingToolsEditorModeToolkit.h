@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -14,6 +15,7 @@ namespace ETextCommit { enum Type : int; }
 #define LOCTEXT_NAMESPACE "ModelingToolsEditorModeToolkit"
 
 class STransformGizmoNumericalUIOverlay;
+class SDynamicMeshElementSelectionOverlayWidget;
 class IDetailsView;
 class SButton;
 class STextBlock;
@@ -103,6 +105,8 @@ public:
 	// created gizmos are bound to the numerical UI.
 	void BindGizmoNumericalUI();
 
+	void BindElementSelectionOverlay();
+
 	// get cached UGeometrySelectionManager pointer for the current Mode
 	UGeometrySelectionManager* GetMeshSelectionManager();
 
@@ -151,6 +155,8 @@ private:
 	
 	void MakeGizmoNumericalUIOverlayWidget();
 	TSharedPtr<STransformGizmoNumericalUIOverlay> GizmoNumericalUIOverlayWidget;
+
+	TSharedPtr<SDynamicMeshElementSelectionOverlayWidget> ElementSelectionOverlayWidget;
 
 	TSharedRef<SWidget> MakeMenu_ModelingModeConfigSettings();
 
@@ -217,7 +223,7 @@ private:
 	/**
 	 *  Updates the mesh element selection colors based off of the current editor preference for it
 	 */
-	void UpdateSelectionColors(UObject* Obj, FPropertyChangedEvent& ChangeEvent) const;
+	void UpdateSelectionColors() const;
 
 	TArray<TSharedPtr<FString>> AssetLODModes;
 	TSharedPtr<STextBlock> AssetLODModeLabel;

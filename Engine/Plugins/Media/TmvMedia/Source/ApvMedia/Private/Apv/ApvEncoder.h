@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -48,6 +49,9 @@ namespace UE::ApvMedia
 
 		/** OpenApv metadata container */
 		oapvm_t mid = nullptr;
+
+		/** Size of the bitstream buffer an access unit needs: its worst case, capped by UApvMediaSettings::MaxEncoderBitStreamBufferSize. */
+		int32 MaxBitStreamBytes = 0;
 		
 		/** Contains the frame buffers the encoder will read from. */
 		FApvFrames Frames;

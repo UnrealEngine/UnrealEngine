@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "EaseCurve.h"
 
@@ -66,11 +67,13 @@ void UEaseCurve::SetTangents(const FEaseCurveTangents& InTangents)
 
 void UEaseCurve::SetStartTangent(const float InTangent, const float InTangentWeight)
 {
+	// Without the auto tangent pass, which would rewrite the tangent of the other key while that key is in auto mode
+	constexpr bool bAutoSetTangents = false;
 	FloatCurve.SetKeyTime(StartKeyHandle, 0);
-	FloatCurve.SetKeyValue(StartKeyHandle, 0);
-	FloatCurve.SetKeyInterpMode(StartKeyHandle, ERichCurveInterpMode::RCIM_Cubic);
-	FloatCurve.SetKeyTangentWeightMode(StartKeyHandle, ERichCurveTangentWeightMode::RCTWM_WeightedBoth, false);
-	FloatCurve.SetKeyTangentMode(StartKeyHandle, ERichCurveTangentMode::RCTM_Break, false);
+	FloatCurve.SetKeyValue(StartKeyHandle, 0, bAutoSetTangents);
+	FloatCurve.SetKeyInterpMode(StartKeyHandle, ERichCurveInterpMode::RCIM_Cubic, bAutoSetTangents);
+	FloatCurve.SetKeyTangentWeightMode(StartKeyHandle, ERichCurveTangentWeightMode::RCTWM_WeightedBoth, bAutoSetTangents);
+	FloatCurve.SetKeyTangentMode(StartKeyHandle, ERichCurveTangentMode::RCTM_Break, bAutoSetTangents);
 
 	FRichCurveKey& StartKey = GetStartKey();
 	StartKey.ArriveTangent = 0;
@@ -81,11 +84,13 @@ void UEaseCurve::SetStartTangent(const float InTangent, const float InTangentWei
 
 void UEaseCurve::SetEndTangent(const float InTangent, const float InTangentWeight)
 {
+	// Without the auto tangent pass, which would rewrite the tangent of the other key while that key is in auto mode
+	constexpr bool bAutoSetTangents = false;
 	FloatCurve.SetKeyTime(EndKeyHandle, 1);
-	FloatCurve.SetKeyValue(EndKeyHandle, 1);
-	FloatCurve.SetKeyInterpMode(EndKeyHandle, ERichCurveInterpMode::RCIM_Cubic);
-	FloatCurve.SetKeyTangentWeightMode(EndKeyHandle, ERichCurveTangentWeightMode::RCTWM_WeightedBoth, false);
-	FloatCurve.SetKeyTangentMode(EndKeyHandle, ERichCurveTangentMode::RCTM_Break, false);
+	FloatCurve.SetKeyValue(EndKeyHandle, 1, bAutoSetTangents);
+	FloatCurve.SetKeyInterpMode(EndKeyHandle, ERichCurveInterpMode::RCIM_Cubic, bAutoSetTangents);
+	FloatCurve.SetKeyTangentWeightMode(EndKeyHandle, ERichCurveTangentWeightMode::RCTWM_WeightedBoth, bAutoSetTangents);
+	FloatCurve.SetKeyTangentMode(EndKeyHandle, ERichCurveTangentMode::RCTM_Break, bAutoSetTangents);
 
 	FRichCurveKey& EndKey = GetEndKey();
 	EndKey.LeaveTangent = 0;
@@ -124,11 +129,15 @@ void UEaseCurve::SetInterpMode(const ERichCurveInterpMode InInterpMode, const ER
 {
 	if (InInterpMode != RCIM_Cubic)
 	{
-		FloatCurve.SetKeyInterpMode(StartKeyHandle, InInterpMode);
-		FloatCurve.SetKeyTangentMode(StartKeyHandle, InTangentMode);
+		// Without the auto tangent pass, which zeroes the start key's leave tangent, so a graph drawn as the step or line a
+		// selection plays still holds the ease a later edit starts from
+		constexpr bool bAutoSetTangents = false;
 
-		FloatCurve.SetKeyInterpMode(EndKeyHandle, InInterpMode);
-		FloatCurve.SetKeyTangentMode(EndKeyHandle, InTangentMode);
+		FloatCurve.SetKeyInterpMode(StartKeyHandle, InInterpMode, bAutoSetTangents);
+		FloatCurve.SetKeyTangentMode(StartKeyHandle, InTangentMode, bAutoSetTangents);
+
+		FloatCurve.SetKeyInterpMode(EndKeyHandle, InInterpMode, bAutoSetTangents);
+		FloatCurve.SetKeyTangentMode(EndKeyHandle, InTangentMode, bAutoSetTangents);
 	}
 }
 

@@ -1,6 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "MVVM/Extensions/IDeactivatableExtension.h"
+#include "MVVM/ViewModelPtr.h"
+#include "MVVM/ViewModels/ViewModel.h"
+#include "MVVM/ViewModels/ViewModelIterators.h"
 
 namespace UE::Sequencer
 {
@@ -87,6 +91,29 @@ void FDeactiveStateCacheExtension::PostComputeChildrenFlags(const FViewModelPtr&
 	if (bIsDeactivatable)
 	{
 		OutPropagateToParentFlags |= ECachedDeactiveState::DeactivatableChildren;
+	}
+}
+
+
+void SetOutlinerItemDeactivated(const FViewModelPtr& Item, bool bIsDeactivated)
+{
+	if (!Item)
+	{
+		return;
+	}
+
+	if (const TViewModelPtr<IDeactivatableExtension> Deactivatable = Item.ImplicitCast())
+	{
+		Deactivatable->SetIsDeactivated(bIsDeactivated);
+		return;
+	}
+
+	for (const TViewModelPtr<IDeactivatableExtension>& Child : Item->GetDescendantsOfType<IDeactivatableExtension>())
+	{
+		if (Child->IsInheritable())
+		{
+			Child->SetIsDeactivated(bIsDeactivated);
+		}
 	}
 }
 

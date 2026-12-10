@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "TakeRecorderActorSource.h"
 #include "Styling/SlateIconFinder.h"
@@ -22,14 +23,23 @@
 #include "Bindings/MovieSceneSpawnableBinding.h"
 #include "ActorSequenceInformation.h"
 #include "Templates/Function.h"
+#include "Templates/UnrealTemplate.h"
+#include "Algo/Reverse.h"
+#include "Containers/AllowShrinking.h"
+#include "Containers/ArrayView.h"
 #include "MovieSceneSpawnableAnnotation.h"
 
+#include "Engine/EngineTypes.h"
+#include "Engine/World.h"
 #include "EngineUtils.h"
 #include "GameFramework/Actor.h"
 #include "GameFramework/Pawn.h"
 #include "GameFramework/MovementComponent.h"
 #include "Camera/CameraComponent.h"
 #include "Components/SkeletalMeshComponent.h"
+#include "Templates/Casts.h"
+#include "UObject/Object.h"
+#include "UObject/UObjectBaseUtility.h"
 
 #include "TrackRecorders/IMovieSceneTrackRecorderFactory.h"
 #include "TrackRecorders/MovieSceneTrackRecorder.h"
@@ -53,12 +63,16 @@
 #include "NamingTokens/TakeRecorderNamingTokensContext.h"
 #include "Recorder/TakeRecorderSubsystem.h"
 #include "Containers/Ticker.h"
+#include "ITakeRecorderSourcesModule.h"
 #include "TakeRecorderSourcesModule.h"
+#include "TakeRecorderSourceHelpers.h"
 #include "TakeRecorderTimeProcessing.h"
 #include "Compilation/MovieSceneCompiledDataManager.h"
 
 #if WITH_EDITOR
 #include "AnimationRecorder.h"
+#include "Editor.h"
+#include "Editor/EditorEngine.h"
 #include "SequencerUtilities.h"
 #include "ILevelSequenceEditorToolkit.h"
 #include "ISequencer.h"
@@ -438,7 +452,7 @@ bool TryAuthorTransformTrack(UMovieScene* MovieScene, const FGuid& BindingGuid,
 	DefaultTransformSectionToRelativeTransform(*TransformSection, StartFrame, EndFrame, ChildRelativeTransform);
 	TransformSection->EvalOptions.EnableAndSetCompletionMode(EMovieSceneCompletionMode::RestoreState);
 
-	TransformTrack->AddSection(*TransformSection);
+	TransformTrack->UMovieSceneTrack::AddSection(*TransformSection);
 
 	return true;
 }
@@ -552,53 +566,10 @@ UTakeRecorderSource* UTakeRecorderActorSource::AddSourceForActor(AActor* InActor
 		return nullptr;
 	}
 
-#if WITH_EDITOR
-	//Look through our sources and see if one actor matches the incoming one either from editor or PIE world.
+	if (UTakeRecorderSource* ExistingSource = TakeRecorderSourceHelpers::FindMatchingSourceForActor(InSources, InActor))
 	{
-		//Cache  InputActor comparison data
-		const bool bIsAlreadyPIEActor = InActor->GetOutermost()->HasAnyPackageFlags(PKG_PlayInEditor);
-		const AActor* InputActorEditor = EditorUtilities::GetEditorWorldCounterpartActor(InActor);
-		const AActor* InputActorPIE = EditorUtilities::GetSimWorldCounterpartActor(InActor);
-
-		TArray<UTakeRecorderSource*> SourceArray = InSources->GetSourcesCopy();
-		for (UTakeRecorderSource* CurrentSource : SourceArray)
-		{
-			UTakeRecorderActorSource* CurrentActorSource = Cast<UTakeRecorderActorSource>(CurrentSource);
-			if (CurrentActorSource != nullptr)
-			{
-				AActor* CurrentActor = CurrentActorSource->Target.Get();
-				if (CurrentActor == nullptr)
-				{
-					continue;
-				}
-
-				if (InActor == CurrentActor)
-				{
-					return CurrentActorSource;
-				}
-				else 
-				{
-					if (bIsAlreadyPIEActor)
-					{
-						//The input actor is from PIE -> Bring it into Editor world and compare. 
-						if (InputActorEditor == CurrentActor)
-						{
-							return CurrentActorSource;
-						}
-					}
-					else
-					{
-						//The input actor is from Editor -> Bring it into PIE world and compare. 
-						if (InputActorPIE == CurrentActor)
-						{
-							return CurrentActorSource;
-						}
-					}
-				}
-			}
-		}
+		return ExistingSource;
 	}
-#endif // WITH_EDITOR
 
 	UTakeRecorderActorSource* NewSource = InSources->AddSource<UTakeRecorderActorSource>();
 	NewSource->SetSourceActor(InActor);
@@ -619,50 +590,10 @@ void UTakeRecorderActorSource::RemoveActorFromSources(AActor* InActor, UTakeReco
 		return;
 	}
 
-#if WITH_EDITOR
-	//Cache  InputActor comparison data
-	const bool bIsAlreadyPIEActor = InActor->GetOutermost()->HasAnyPackageFlags(PKG_PlayInEditor);
-	const AActor* InputActorEditor = EditorUtilities::GetEditorWorldCounterpartActor(InActor);
-	const AActor* InputActorPIE = EditorUtilities::GetSimWorldCounterpartActor(InActor);
-
-	TArray<UTakeRecorderSource*> SourceArray = InSources->GetSourcesCopy();
-	for (UTakeRecorderSource* CurrentSource : SourceArray)
+	if (UTakeRecorderSource* ExistingSource = TakeRecorderSourceHelpers::FindMatchingSourceForActor(InSources, InActor))
 	{
-		UTakeRecorderActorSource* CurrentActorSource = Cast<UTakeRecorderActorSource>(CurrentSource);
-		if (CurrentActorSource != nullptr)
-		{
-			const AActor* CurrentActor = CurrentActorSource->Target.Get();
-			if (CurrentActor == nullptr)
-			{
-				continue;
-			}
-
-			if (InActor == CurrentActor)
-			{
-				InSources->RemoveSource(CurrentSource);
-			}
-			else
-			{
-				if (bIsAlreadyPIEActor)
-				{
-					//The input actor is from PIE -> Bring it into Editor world and compare. 
-					if (InputActorEditor == CurrentActor)
-					{
-						InSources->RemoveSource(CurrentSource);
-					}
-				}
-				else
-				{
-					//The input actor is from Editor -> Bring it into PIE world and compare. 
-					if (InputActorPIE == CurrentActor)
-					{
-						InSources->RemoveSource(CurrentSource);
-					}
-				}
-			}
-		}
+		InSources->RemoveSource(ExistingSource);
 	}
-#endif // WITH_EDITOR
 }
 
 namespace TakeRecorderActorSource
@@ -763,6 +694,8 @@ TArray<UTakeRecorderSource*> UTakeRecorderActorSource::PreRecording(ULevelSequen
 	// Resolve which actor we wish to record 
 	AActor* ActorToRecord = Target.Get();
 	TargetLevelSequence = InSequence;
+	// Resolved once so the record type stays fixed for the whole take. The query iterates all loaded classes, which is too costly per tick.
+	bTargetLevelSequenceAllowsSpawnableObjects = TargetLevelSequence && TargetLevelSequence->AllowsSpawnableObjects();
 	RootLevelSequence = InRootSequence;
 	TargetSequenceID = InSequenceID;
 
@@ -1021,8 +954,12 @@ TArray<UTakeRecorderSource*> UTakeRecorderActorSource::PreRecording(ULevelSequen
 		bSkipSectionRecorders = ExistingBinding && ExistingBinding->GetTracks().Num() > 0;
 	}
 
-	// Update our cached list of components so that we don't detect them all as new components on the first Tick
-	GetAllComponents(CachedComponentList, false);
+	// Update our cached list of components so that we don't detect them all as new components on the first Tick.
+	// Skipped components are logged here and in TickRecording, but only once per take each because they are tracked in ReportedSkippedComponents.
+	ReportedSkippedComponents.Reset();
+	const bool bUpdateReferencedActorList = false;
+	const bool bLogSkippedComponents = true;
+	CollectAllComponents(CachedComponentList, bUpdateReferencedActorList, bLogSkippedComponents);
 
 	// Walk our parent chain until we get to the root and make sure all of our parent actors are recorded. This allows our transforms
 	// to always be in local space (conversion to world space can be done in Sequencer via baking transforms) and attach tracks
@@ -1330,8 +1267,12 @@ void UTakeRecorderActorSource::TickRecording(const FQualifiedFrameTime& CurrentS
 	// Each frame we want to compare against the list of components we were recording last frame. 
 	// This will allow us to detect newly added components and components that were removed at runtime,
 	// which allows us to properly update their resulting spawn track.
-	TSet<TWeakObjectPtr<UActorComponent>> CurrentComponentList;
-	GetAllComponents(CurrentComponentList, false);
+	// Reuses the allocation from the cached list of the previous frame; the two are swapped at the end of the tick.
+	TSet<TWeakObjectPtr<UActorComponent>> CurrentComponentList = MoveTemp(ScratchComponentList);
+	CurrentComponentList.Reset();
+	const bool bUpdateReferencedActorList = false;
+	const bool bLogSkippedComponents = true;
+	CollectAllComponents(CurrentComponentList, bUpdateReferencedActorList, bLogSkippedComponents);
 
 	TArray<TWeakObjectPtr<UActorComponent>> NewComponentsAdded;
 	TArray<TWeakObjectPtr<UActorComponent>> NewComponentsRemoved;
@@ -1424,8 +1365,9 @@ void UTakeRecorderActorSource::TickRecording(const FQualifiedFrameTime& CurrentS
 		}
 	}
 
-	// Update our cached list
-	CachedComponentList = CurrentComponentList;
+	// Update our cached list, keeping last frame's allocation for reuse.
+	ScratchComponentList = MoveTemp(CachedComponentList);
+	CachedComponentList = MoveTemp(CurrentComponentList);
 }
 
 void UTakeRecorderActorSource::StopRecording(ULevelSequence* InSequence)
@@ -1630,6 +1572,10 @@ TArray<UTakeRecorderSource*> UTakeRecorderActorSource::PostRecording(ULevelSeque
 	}
 	CachedObjectTemplate = nullptr;
 	CachedComponentList.Empty();
+	ReportedSkippedComponents.Empty();
+	ScratchComponentList.Empty();
+	ScratchActorComponents.Empty();
+	ScratchPendingSceneComponents.Empty();
 
 	if (bIsTemporarySource)
 	{
@@ -1775,7 +1721,7 @@ void UTakeRecorderActorSource::FinalizeRecording()
 				{
 					SpawnSection->GetChannel().SetDefault(true);
 					SpawnSection->SetRange(TRange<FFrameNumber>::All());
-					SpawnTrack->AddSection(*SpawnSection);
+					SpawnTrack->UMovieSceneTrack::AddSection(*SpawnSection);
 					SpawnTrack->SetObjectId(CachedObjectBindingGuid);
 				}
 			}
@@ -1789,6 +1735,7 @@ void UTakeRecorderActorSource::FinalizeRecording()
 	
 	// Null these out there and NOT in PostRecording because they are used for cross sequence object binding via GetLevelSequenceID in PostRecording
 	TargetLevelSequence = nullptr;
+	bTargetLevelSequenceAllowsSpawnableObjects = false;
 	RootLevelSequence = nullptr;
 
 	ParentSource = nullptr;
@@ -2595,39 +2542,296 @@ void UTakeRecorderActorSource::CleanExistingDataFromSequence(const FGuid& ForGui
 	CleanExistingDataFromSequenceImpl(ForGuid, InSequence);
 }
 
+namespace UE::TakeRecorderActorSource::Private
+{
+
+/** Controls whether, and how often, components that are skipped from recording are logged. */
+struct FSkipLogging
+{
+	FSkipLogging()
+		: bEnabled(true)
+	{
+	}
+
+	explicit FSkipLogging(bool bInEnabled, TSet<TWeakObjectPtr<const UActorComponent>>& InReportedComponents)
+		: bEnabled(bInEnabled)
+		, ReportedComponents(&InReportedComponents)
+	{
+	}
+
+	/** Returns true if the skip of InComponent should be logged now. Marks InComponent as reported when ReportedComponents is set. */
+	bool ShouldLog(const UActorComponent* InComponent) const
+	{
+		if (!bEnabled)
+		{
+			return false;
+		}
+
+		if (!ReportedComponents)
+		{
+			return true;
+		}
+
+		bool bAlreadyReported = false;
+		ReportedComponents->Add(InComponent, &bAlreadyReported);
+		return !bAlreadyReported;
+	}
+
+private:
+	/** If false, skipped components are never logged. */
+	bool bEnabled = false;
+
+	/** If non-null, each component is logged at most once and is added here when logged. If null, every skip is logged. */
+	TSet<TWeakObjectPtr<const UActorComponent>>* ReportedComponents = nullptr;
+};
+
+/**
+ * Returns true if the given InComponent has the Tag DoNotRecordTag and is therefore considered excluded.
+ * If InSkipLogging allows it, then a Warning is logged when the component is considered excluded.
+ */
+static bool IsComponentExcludedByTag(const UActorComponent* InComponent, const FSkipLogging& InSkipLogging)
+{
+	if (!InComponent->ComponentHasTag(DoNotRecordTag))
+	{
+		return false;
+	}
+
+	if (InSkipLogging.ShouldLog(InComponent))
+	{
+		UE_LOGF(LogTakesCore, Warning, "Skipping record component: %ls with do not record tag", *InComponent->GetName());
+	}
+	return true;
+}
+
+/**
+ * Common checks performed to confirm if the InComponent should be recorded or not. Runs CanRecord from InModule.
+ * If InSkipLogging allows it, then messages are logged when the component is skipped or considered excluded.
+ */
+static bool ShouldRecordComponent(UActorComponent* InComponent, UE::TakeRecorderSources::FTakeRecorderSourcesModule& InModule, const FSkipLogging& InSkipLogging)
+{
+	if (IsComponentExcludedByTag(InComponent, InSkipLogging))
+	{
+		return false;
+	}
+
+	if (!InModule.CanRecord(UE::TakeRecorderSources::FCanRecordArgs(InComponent)))
+	{
+		if (InSkipLogging.ShouldLog(InComponent))
+		{
+			// GetName is still safe if the delegate destroyed the component, as garbage collection cannot run during this check.
+			UE_LOGF(LogTakesCore, Warning, "Skipping record component: %ls because an external module skipped it", *InComponent->GetName());
+		}
+		return false;
+	}
+
+	// This is an extra protection as nothing prevents CanRecord delegates from destroying the component they are asked about.
+	return ::IsValid(InComponent);
+}
+
+/**
+ * Adds the components in InActorComponents that should be recorded for InTarget to OutComponents.
+ * Scene components with an attach parent are skipped. CollectSceneComponents gathers those attached within InTarget's root hierarchy,
+ * so a component attached to another actor's component is gathered by neither.
+ */
+static void FilterActorComponents(const AActor* InTarget, TConstArrayView<TObjectPtr<UActorComponent>> InActorComponents, UE::TakeRecorderSources::FTakeRecorderSourcesModule& InModule,
+	TSet<TWeakObjectPtr<UActorComponent>>& OutComponents, const FSkipLogging& InSkipLogging)
+{
+	OutComponents.Reserve(InActorComponents.Num());
+
+	for (UActorComponent* ActorComponent : InActorComponents)
+	{
+		// A CanRecord delegate for an earlier component may have destroyed this one.
+		if (!::IsValid(ActorComponent))
+		{
+			continue;
+		}
+
+		// Attached scene components are gathered in CollectSceneComponents().
+		if (USceneComponent* SceneComponent = Cast<USceneComponent>(ActorComponent);
+			SceneComponent && SceneComponent->GetAttachParent())
+		{
+			continue;
+		}
+
+		if (ActorComponent->GetOwner() != InTarget)
+		{
+			if (InSkipLogging.ShouldLog(ActorComponent))
+			{
+				UE_LOGF(LogTakesCore, Warning, "Unsupported Functionality: Actor Component: %ls is owned by another Actor: %ls, skipping record!",
+					*ActorComponent->GetName(), *GetNameSafe(ActorComponent->GetOwner()));
+			}
+			continue;
+		}
+
+		if (!ShouldRecordComponent(ActorComponent, InModule, InSkipLogging))
+		{
+			continue;
+		}
+
+		OutComponents.Add(ActorComponent);
+	}
+}
+
+/**
+ * Returns true if InChildComponent, a valid direct attach child within InTarget's hierarchy, should be recorded by the source targeting InTarget.
+ * Children without an owner are never recorded.
+ * When bUpdateReferencedActorList is true, owners of components from other actors are added to InOutReferencedActors where required, and logged.
+ * When InSkipLogging allows it, components skipped by the DoNotRecordTag or a CanRecord delegate are logged.
+ */
+static bool ShouldRecordChildSceneComponent(const AActor* InTarget, USceneComponent* InChildComponent, UE::TakeRecorderSources::FTakeRecorderSourcesModule& InModule,
+	TSet<AActor*>& InOutReferencedActors, bool bUpdateReferencedActorList, const FSkipLogging& InSkipLogging)
+{
+	AActor* ChildOwner = InChildComponent->GetOwner();
+	if (!ChildOwner)
+	{
+		return false;
+	}
+
+	// If this scene component is owned by another Actor we have to make a complicated decision. In general, we don't want to record
+	// components that are owned by another Actor because if that Actor is also being recorded we end up with duplicate bindings in the resulting
+	// sequence. To solve this one, we want to create a recording for the Actor that owns that component (if it's not already being recorded) and
+	// re-create the effect using Attach tracks in Sequencer.
+	// Unfortunately, this leads to its own set of problems. In a situation where a complex hierarchy has been created via the World Outliner and you
+	// are recording the root object, it will create bindings for all children as they will all show up as belonging to different actors and we'll create
+	// a recording for each one. This isn't desirable either so we could just not record components that belong to other actors unless you specifically add
+	// them. In the usual twist of fate this isn't desirable either as character setups (especially QAPawn) use a separate actor for inventory and hot-swap
+	// which gun your Pawn is holding by changing the attachment of the weapon skeletal mesh. In this case we do want to record the separate actor automatically
+	// as it's pretty hard for the user to add the player already, much less actors the player spawns.
+	// The current solution is as follows:
+	// If the Scene Component is the Root Component of its owner then we do NOT add that actor to be recorded. This solves the case of nestled hierarchies. Do not recurse children.
+	// If the Scene Component is not the Root Component of its owner, then we DO add the owner actor to be recorded (but skip the component as that actor will record it)
+	// If the Scene Component's owner is spawned at Runtime, we record it.
+	if (ChildOwner != InTarget)
+	{
+		// Components owned by another actor are never recorded by this source; only collect/log them if the caller cares.
+		if (!bUpdateReferencedActorList)
+		{
+			return false;
+		}
+
+	#if WITH_EDITOR
+		const UWorld* OwnerWorld = ChildOwner->GetWorld();
+		const bool bActorIsTemporary = GEditor && OwnerWorld && (OwnerWorld->WorldType == EWorldType::PIE && !GEditor->ObjectsThatExistInEditorWorld.Get(ChildOwner));
+	#else // WITH_EDITOR
+		const bool bActorIsTemporary = false;
+	#endif // WITH_EDITOR
+
+		if (bActorIsTemporary)
+		{
+			UE_LOGF(LogTakesCore, Log, "Detected Runtime-Spawned Actor %ls that is attached to current hierarchy. Adding Actor to list to be recorded so we can re-create this hierarchy through Attach Tracks!",
+				*InChildComponent->GetName());
+			InOutReferencedActors.Add(ChildOwner);
+		}
+		else if (InChildComponent == ChildOwner->GetRootComponent())
+		{
+			UE_LOGF(LogTakesCore, Warning, "Detected Root Component %ls on Actor %ls attached to current hierarchy. Skipping the automatic addition of this actor to the Recording to avoid recording hierarchies created in the World Outliner!",
+				*InChildComponent->GetName(), *ChildOwner->GetName());
+		}
+		else
+		{
+			UE_LOGF(LogTakesCore, Log, "Detected Component %ls from Actor %ls that is attached to current hierarchy. Adding Actor to list to be recorded so we can re-create this hierarchy through Attach Tracks!",
+				*InChildComponent->GetName(), *ChildOwner->GetName());
+			InOutReferencedActors.Add(ChildOwner);
+		}
+
+		return false;
+	}
+
+	return ShouldRecordComponent(InChildComponent, InModule, InSkipLogging);
+}
+
+} // namespace UE::TakeRecorderActorSource::Private
+
 void UTakeRecorderActorSource::GetAllComponents(TSet<TWeakObjectPtr<UActorComponent>>& OutArray, bool bUpdateReferencedActorList)
 {
-	if (Target.IsValid())
+	const bool bLogSkippedComponents = true;
+	CollectAllComponents(OutArray, bUpdateReferencedActorList, bLogSkippedComponents);
+}
+
+void UTakeRecorderActorSource::CollectAllComponents(TSet<TWeakObjectPtr<UActorComponent>>& OutArray, bool bUpdateReferencedActorList, bool bLogSkippedComponents)
+{
+	if (Target.IsLoaded())
 	{
-		GetActorComponents(Target.Get(), OutArray);
-		GetSceneComponents(Target->GetRootComponent(), OutArray, bUpdateReferencedActorList);
+		CollectActorComponents(Target.Get(), OutArray, bLogSkippedComponents);
+		CollectSceneComponents(Target->GetRootComponent(), OutArray, bUpdateReferencedActorList, bLogSkippedComponents);
 	}
 }
 
 void UTakeRecorderActorSource::GetSceneComponents(USceneComponent* OnSceneComponent, TSet<TWeakObjectPtr<UActorComponent>>& OutArray, bool bUpdateReferencedActorList)
 {
-	if (!OnSceneComponent)
+	const bool bLogSkippedComponents = true;
+	CollectSceneComponents(OnSceneComponent, OutArray, bUpdateReferencedActorList, bLogSkippedComponents);
+}
+
+void UTakeRecorderActorSource::CollectSceneComponents(USceneComponent* OnSceneComponent, TSet<TWeakObjectPtr<UActorComponent>>& OutArray, bool bUpdateReferencedActorList, bool bLogSkippedComponents)
+{
+	if (!::IsValid(OnSceneComponent))
 	{
 		return;
 	}
 
-	// Add the passed in component to the out array and then we'll recursively call GetSceneComponents on each child
-	// so that each child gets added to the out array and their children recursively.
-	if (OnSceneComponent->ComponentHasTag(DoNotRecordTag))
+	UE::TakeRecorderSources::FTakeRecorderSourcesModule& Module = UE::TakeRecorderSources::FTakeRecorderSourcesModule::Get();
+	const UE::TakeRecorderActorSource::Private::FSkipLogging SkipLogging(bLogSkippedComponents, ReportedSkippedComponents);
+
+	// The member is moved so a re-entrant call cannot change the stack while it is in use.
+	TArray<TWeakObjectPtr<USceneComponent>> PendingComponents = MoveTemp(ScratchPendingSceneComponents);
+
+	auto PushAcceptedChildren = [this, &PendingComponents, &Module, bUpdateReferencedActorList, &SkipLogging](const USceneComponent* InParent)
 	{
-		UE_LOGF(LogTakesCore, Verbose, "Skipping record component: %ls with do not record tag", *OnSceneComponent->GetName());
-		return;
+		const int32 FirstChildIndex = PendingComponents.Num();
+		for (USceneComponent* ChildComponent : InParent->GetAttachChildren())
+		{
+			if (ChildComponent)
+			{
+				PendingComponents.Add(ChildComponent);
+			}
+		}
+
+		// Filter after copying so CanRecord delegates cannot change the attach children while they are iterated.
+		int32 AcceptedEndIndex = FirstChildIndex;
+		for (int32 ChildIndex = FirstChildIndex; ChildIndex < PendingComponents.Num(); ++ChildIndex)
+		{
+			USceneComponent* ChildComponent = PendingComponents[ChildIndex].Get();
+			if (ChildComponent
+				&& UE::TakeRecorderActorSource::Private::ShouldRecordChildSceneComponent(Target.Get(), ChildComponent, Module, NewReferencedActors, bUpdateReferencedActorList, SkipLogging))
+			{
+				PendingComponents[AcceptedEndIndex] = ChildComponent;
+				++AcceptedEndIndex;
+			}
+		}
+		PendingComponents.SetNum(AcceptedEndIndex, EAllowShrinking::No);
+
+		// Reversed so siblings are visited in attach order.
+		Algo::Reverse(PendingComponents.GetData() + FirstChildIndex, AcceptedEndIndex - FirstChildIndex);
+	};
+
+	PendingComponents.Add(OnSceneComponent);
+
+	while (!PendingComponents.IsEmpty())
+	{
+		// CanRecord delegates for other components may have destroyed this one since it was accepted.
+		USceneComponent* SceneComponent = PendingComponents.Pop(EAllowShrinking::No).Get();
+		if (!SceneComponent)
+		{
+			continue;
+		}
+
+		// Children are already checked for the tag when accepted, but a CanRecord delegate may have tagged one since.
+		if (SceneComponent->ComponentHasTag(DoNotRecordTag))
+		{
+			if (SkipLogging.ShouldLog(SceneComponent))
+			{
+				UE_LOGF(LogTakesCore, Verbose, "Skipping record component: %ls with do not record tag", *SceneComponent->GetName());
+			}
+			continue;
+		}
+
+		OutArray.Add(SceneComponent);
+		PushAcceptedChildren(SceneComponent);
 	}
 
-	OutArray.Add(OnSceneComponent);
-
-	TSet<TWeakObjectPtr<UActorComponent>> ChildComponents;
-	GetChildSceneComponents(OnSceneComponent, ChildComponents, bUpdateReferencedActorList);
-
-	for (TWeakObjectPtr<UActorComponent> Component : ChildComponents)
-	{
-		GetSceneComponents(Cast<USceneComponent>(Component), OutArray, bUpdateReferencedActorList);
-	}
+	PendingComponents.Reset();
+	ScratchPendingSceneComponents = MoveTemp(PendingComponents);
 }
 
 void UTakeRecorderActorSource::GetChildSceneComponents(USceneComponent* OnSceneComponent, TSet<TWeakObjectPtr<UActorComponent>>& OutArray, bool bUpdateReferencedActorList)
@@ -2640,86 +2844,15 @@ void UTakeRecorderActorSource::GetChildSceneComponents(USceneComponent* OnSceneC
 		
 		using namespace UE::TakeRecorderSources;
 		FTakeRecorderSourcesModule& Module = FTakeRecorderSourcesModule::Get();
-		
-		// Add Scene Components to the OutArray
+		const UE::TakeRecorderActorSource::Private::FSkipLogging SkipLogging;
+
 		for (USceneComponent* SceneComponent : OutDirectChildren)
 		{
-			if (!SceneComponent)
+			if (::IsValid(SceneComponent)
+				&& UE::TakeRecorderActorSource::Private::ShouldRecordChildSceneComponent(Target.Get(), SceneComponent, Module, NewReferencedActors, bUpdateReferencedActorList, SkipLogging))
 			{
-				continue;
+				OutArray.Add(SceneComponent);
 			}
-
-			// If this scene component is owned by another Actor we have to make a complicated decision. In general, we don't want to record
-			// components that are owned by another Actor because if that Actor is also being recorded we end up with duplicate bindings in the resulting
-			// sequence. To solve this one, we want to create a recording for the Actor that owns that component (if it's not already being recorded) and
-			// re-create the effect using Attach tracks in Sequencer.
-			// Unfortunately, this leads to its own set of problems. In a situation where a complex hierarchy has been created via the World Outliner and you
-			// are recording the root object, it will create bindings for all children as they will all show up as belonging to different actors and we'll create
-			// a recording for each one. This isn't desirable either so we could just not record components that belong to other actors unless you specifically add
-			// them. In the usual twist of fate this isn't desirable either as character setups (especially QAPawn) use a separate actor for inventory and hot-swap
-			// which gun your Pawn is holding by changing the attachment of the weapon skeletal mesh. In this case we do want to record the separate actor automatically
-			// as it's pretty hard for the user to add the player already, much less actors the player spawns.
-			// The current solution is as follows:
-			// If the Scene Component is the Root Component of its owner then we do NOT add that actor to be recorded. This solves the case of nestled hierarchies. Do not recurse children.
-			// If the Scene Component is not the Root Component of its owner, then we DO add the owner actor to be recorded (but skip the component as that actor will record it)
-			// If the Scene Component's owner is spawned at Runtime, we record it.
-			if (SceneComponent->GetOwner() != Target.Get())
-			{
-			#if WITH_EDITOR
-				const bool bActorIsTemporary = GEditor && (SceneComponent->GetOwner()->GetWorld()->WorldType == EWorldType::PIE && !GEditor->ObjectsThatExistInEditorWorld.Get(SceneComponent->GetOwner()));
-			#else // WITH_EDITOR
-				const bool bActorIsTemporary = false;
-			#endif // WITH_EDITOR
-				
-				if (bActorIsTemporary)
-				{
-					if (bUpdateReferencedActorList)
-					{
-						// Only log if they care about the referenced actors
-						UE_LOGF(LogTakesCore, Log, "Detected Runtime-Spawned Actor %ls that is attached to current hierarchy. Adding Actor to list to be recorded so we can re-create this hierarchy through Attach Tracks!",
-							*SceneComponent->GetName());
-						NewReferencedActors.Add(SceneComponent->GetOwner());
-					}
-					continue;
-				}
-				// This component belongs to another actor. We check to see if it's the root component to decide if we should record it or not.
-				else if (SceneComponent == SceneComponent->GetOwner()->GetRootComponent())
-				{
-					if (bUpdateReferencedActorList)
-					{
-						// Only log if they care about the referenced actors.
-						UE_LOGF(LogTakesCore, Warning, "Detected Root Component %ls on Actor %ls attached to current hierarchy. Skipping the automatic addition of this actor to the Recording to avoid recording hierarchies created in the World Outliner!",
-							*SceneComponent->GetName(), *SceneComponent->GetOwner()->GetName());
-					}
-					continue;
-				}
-				else
-				{
-					if (bUpdateReferencedActorList)
-					{
-						// Only log if they care about the referenced actors
-						UE_LOGF(LogTakesCore, Log, "Detected Component %ls from Actor %ls that is attached to current hierarchy. Adding Actor to list to be recorded so we can re-create this hierarchy through Attach Tracks!",
-							*SceneComponent->GetName(), *SceneComponent->GetOwner()->GetName());
-						NewReferencedActors.Add(SceneComponent->GetOwner());
-					}
-					continue;
-				}
-			}
-
-			if (SceneComponent->ComponentHasTag(DoNotRecordTag))
-			{
-				UE_LOGF(LogTakesCore, Warning, "Skipping record component: %ls with do not record tag", *SceneComponent->GetName());
-				continue;
-			}
-
-			if (!Module.CanRecord(FCanRecordArgs(SceneComponent)))
-			{
-				UE_LOGF(LogTakesCore, Warning, "Skipping record component: %ls because an external module skipped it", *SceneComponent->GetName());
-				continue;
-			}
-
-			// We own this component so we're going to go ahead and return it so that we record it.
-			OutArray.Add(SceneComponent);
 		}
 	}
 }
@@ -2728,45 +2861,27 @@ void UTakeRecorderActorSource::GetActorComponents(AActor* OnActor, TSet<TWeakObj
 {
 	if (OnActor)
 	{
-		TInlineComponentArray<UActorComponent*> ActorComponents(OnActor);
-		OutArray.Reserve(ActorComponents.Num());
-
-		using namespace UE::TakeRecorderSources;
-		FTakeRecorderSourcesModule& Module = FTakeRecorderSourcesModule::Get();
-		
-		for (UActorComponent* ActorComponent : ActorComponents)
-		{
-			USceneComponent* SceneComponent = Cast<USceneComponent>(ActorComponent);
-
-			// Child of the root component are gathered in GetSceneComponents(). 
-			// Here we gather the rest of the components - either non scene components or 
-			// scene components that are not directly attached to the root component. This 
-			// includes spawned particle systems
-			if (!SceneComponent || !SceneComponent->GetAttachParent())
-			{
-				if (ActorComponent->GetOwner() != Target.Get())
-				{
-					UE_LOGF(LogTakesCore, Warning, "Unsupported Functionality: Actor Component: %ls is owned by another Actor: %ls, skipping record!",
-						*ActorComponent->GetName(), *ActorComponent->GetOwner()->GetName());
-					continue;
-				}
-
-				if (ActorComponent->ComponentHasTag(DoNotRecordTag))
-				{
-					UE_LOGF(LogTakesCore, Warning, "Skipping record component: %ls with do not record tag", *ActorComponent->GetName());
-					continue;
-				}
-
-				if (!Module.CanRecord(FCanRecordArgs(ActorComponent)))
-				{
-					UE_LOGF(LogTakesCore, Warning, "Skipping record component: %ls because an external module skipped it", *ActorComponent->GetName());
-					continue;
-				}
-
-				OutArray.Add(ActorComponent);
-			}
-		}
+		TInlineComponentArray<TObjectPtr<UActorComponent>> ActorComponents(OnActor);
+		const UE::TakeRecorderActorSource::Private::FSkipLogging SkipLogging;
+		UE::TakeRecorderActorSource::Private::FilterActorComponents(Target.Get(), ActorComponents, UE::TakeRecorderSources::FTakeRecorderSourcesModule::Get(), OutArray, SkipLogging);
 	}
+}
+
+void UTakeRecorderActorSource::CollectActorComponents(AActor* OnActor, TSet<TWeakObjectPtr<UActorComponent>>& OutArray, bool bLogSkippedComponents)
+{
+	if (!OnActor)
+	{
+		return;
+	}
+
+	// The member is moved so a re-entrant call cannot change the array while it is iterated.
+	TArray<TObjectPtr<UActorComponent>> ActorComponents = MoveTemp(ScratchActorComponents);
+	OnActor->GetComponents(ActorComponents);
+	const UE::TakeRecorderActorSource::Private::FSkipLogging SkipLogging(bLogSkippedComponents, ReportedSkippedComponents);
+	UE::TakeRecorderActorSource::Private::FilterActorComponents(Target.Get(), ActorComponents, UE::TakeRecorderSources::FTakeRecorderSourcesModule::Get(), OutArray, SkipLogging);
+
+	ActorComponents.Reset();
+	ScratchActorComponents = MoveTemp(ActorComponents);
 }
 
 void UTakeRecorderActorSource::CreateNewActorSourceForReferencedActors()
@@ -2913,6 +3028,13 @@ bool UTakeRecorderActorSource::IsActorSourceForActor(const AActor* Actor) const
 #endif
 }
 
+bool UTakeRecorderActorSource::GetRecordedActor(TObjectPtr<AActor>& OutActor) const
+{
+	// Get and not LoadSynchronous: an unresolved target records nothing, and loading here would stall the caller.
+	OutActor = Target.Get();
+	return true;
+}
+
 bool UTakeRecorderActorSource::OverwriteExistingTrackData() const
 {
 	const UTakeRecorderSubsystem* TakeRecorderSubsystem = GEngine->GetEngineSubsystem<UTakeRecorderSubsystem>();
@@ -3014,7 +3136,7 @@ bool UTakeRecorderActorSource::CheckIfBindingCanBeReused(const UE::TakesCore::FA
 
 bool UTakeRecorderActorSource::GetRecordToPossessable() const
 {	
-	if (TargetLevelSequence && !TargetLevelSequence->AllowsSpawnableObjects())
+	if (TargetLevelSequence && !bTargetLevelSequenceAllowsSpawnableObjects)
 	{
 		return true;
 	}

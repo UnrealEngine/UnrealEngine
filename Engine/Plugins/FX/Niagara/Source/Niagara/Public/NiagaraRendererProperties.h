@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -292,7 +293,7 @@ struct FNiagaraRendererMaterialParameters
 * of those specific properties is stored on UNiagaraEmitter (on the System) for serialization
 * and handed back to the System renderer on load.
 */
-UCLASS(ABSTRACT, MinimalAPI)
+UCLASS(ABSTRACT, MinimalAPI, meta = (PythonType))
 class UNiagaraRendererProperties : public UNiagaraMergeable
 {
 	GENERATED_BODY()
@@ -316,6 +317,8 @@ public:
 #endif //WITH_EDITOR
 #if WITH_EDITORONLY_DATA
 	NIAGARA_API virtual void PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent) override;
+	NIAGARA_API virtual void PostEditChangeChainProperty(struct FPropertyChangedChainEvent& PropertyChangedEvent) override;
+	NIAGARA_API virtual void PostEditUndo() override;
 #endif
 
 	//UObject Interface End
@@ -405,6 +408,12 @@ public:
 	Automaticaly called from GetRendererFeedback where OutFeedback results in Errors
 	*/
 	virtual void GetRendererMaterialUsageFeedback(TArray<FNiagaraRendererFeedback>& OutFeedback) const {}
+
+	/**
+	Provides feedback on any particle binding that failed to resolve because the emitter authors that attribute with a different type.
+	Automatically called from GetRendererFeedback where OutFeedback results in Warnings
+	*/
+	NIAGARA_API void GetBindingTypeMismatchFeedback(const FVersionedNiagaraEmitter& InEmitter, TArray<FNiagaraRendererFeedback>& OutFeedback) const;
 
 	NIAGARA_API void GetMaterialUsageFeedback(EMaterialUsage Usage, TConstArrayView<EMaterialDomain> InvalidMaterialDomains, TArray<FNiagaraRendererFeedback>& OutFeedback) const;
 	NIAGARA_API void GetMaterialUsageFeedback(EMaterialUsage Usage, TArray<FNiagaraRendererFeedback>& OutFeedback) const;

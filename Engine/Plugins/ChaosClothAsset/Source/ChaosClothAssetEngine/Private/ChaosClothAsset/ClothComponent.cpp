@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "ChaosClothAsset/ClothComponent.h"
 #include "ChaosClothAsset/ClothAsset.h"
@@ -13,6 +14,7 @@
 #include "Components/SkeletalMeshComponent.h"
 #include "GeometryCollection/ManagedArrayCollection.h"
 #include "HAL/IConsoleManager.h"
+#include "PSOPrecache.h"
 #include "Rendering/SkeletalMeshRenderData.h"
 #include "SkeletalRenderPublic.h"
 #include "Dataflow/DataflowSimulationManager.h"
@@ -593,6 +595,25 @@ void UChaosClothComponent::OnAttachmentChanged()
 bool UChaosClothComponent::IsVisible() const
 {
 	return bHasValidRenderDataForVisibility && Super::IsVisible();
+}
+
+void UChaosClothComponent::CollectPSOPrecacheData(const FPSOPrecacheParams& BasePrecachePSOParams, FMaterialInterfacePSOPrecacheParamsList& OutParams)
+{
+	const UChaosClothAssetBase* ClothAsset = GetAsset();
+	if (!ClothAsset || !ClothAsset->GetResourceForRendering())
+	{
+		return;
+	}
+
+	const int32 EntryCountBefore = OutParams.Num();
+	Super::CollectPSOPrecacheData(BasePrecachePSOParams, OutParams);
+
+	// Cloth simulation rewrites the rendered position buffer every frame, independent of material WPO.
+	// Force RT dynamic-geometry update on entries we just appended so ray-tracing PSO variants are precached.
+	for (int32 Index = EntryCountBefore; Index < OutParams.Num(); ++Index)
+	{
+		OutParams[Index].PSOPrecacheParams.bRequireRTDynamicGeometryUpdate = true;
+	}
 }
 
 void UChaosClothComponent::RefreshBoneTransforms(FActorComponentTickFunction* /*TickFunction*/)

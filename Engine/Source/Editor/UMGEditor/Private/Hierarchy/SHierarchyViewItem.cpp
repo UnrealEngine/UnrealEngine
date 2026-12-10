@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Hierarchy/SHierarchyViewItem.h"
 #include "Components/NamedSlotInterface.h"
@@ -35,7 +36,7 @@
 #include "WidgetBlueprintEditorUtils.h"
 #include "ScopedTransaction.h"
 #include "Styling/SlateIconFinder.h"
-#include "WidgetBlueprintOperationUtils.h"
+#include "WidgetBlueprintEditorSubsystem.h"
 
 #define LOCTEXT_NAMESPACE "UMG"
 
@@ -227,7 +228,7 @@ TOptional<EItemDropZone> ProcessHierarchyDragDrop(const FDragDropEvent& DragDrop
 			if (UWidget* Widget = FWidgetBlueprintEditorUtils::GetWidgetTemplateFromDragDrop(Blueprint, Blueprint->WidgetTree, DragDropOp))
 			{
 				FText OutErrorMessage;
-				if (FWidgetBlueprintOperationUtils::AddWidget(Blueprint, Widget, TargetTemplate, Index.IsSet() ? Index.GetValue() : -1, OutErrorMessage))
+				if (UWidgetBlueprintEditorSubsystem::AddWidget(Blueprint, Widget, TargetTemplate, Index.IsSet() ? Index.GetValue() : -1, OutErrorMessage))
 				{
 					if (DecoratedDragDropOp.IsValid())
 					{
@@ -242,14 +243,14 @@ TOptional<EItemDropZone> ProcessHierarchyDragDrop(const FDragDropEvent& DragDrop
 						DecoratedDragDropOp->CurrentIconBrush = FAppStyle::GetBrush(TEXT("Graph.ConnectorFeedback.Error"));
 						DecoratedDragDropOp->CurrentHoverText = OutErrorMessage;
 					}
-					FWidgetBlueprintOperationUtils::RemoveTransientWidgetFromTree(Blueprint, Widget);
+					UWidgetBlueprintEditorSubsystem::RemoveTransientWidgetFromTree(Blueprint, Widget);
 				}
 			}
 		}
 		else
 		{
 			FText OutErrorMessage;
-			if (FWidgetBlueprintOperationUtils::CanAddToParent(Blueprint, TargetTemplate, OutErrorMessage))
+			if (UWidgetBlueprintEditorSubsystem::CanAddToParent(Blueprint, TargetTemplate, OutErrorMessage))
 			{
 				if (DecoratedDragDropOp.IsValid())
 				{
@@ -291,7 +292,7 @@ TOptional<EItemDropZone> ProcessHierarchyDragDrop(const FDragDropEvent& DragDrop
 
 			FText OutErrorMessage;
 
-			if (!FWidgetBlueprintOperationUtils::CanAddToParent(Blueprint, TargetTemplate, OutErrorMessage))
+			if (!UWidgetBlueprintEditorSubsystem::CanAddToParent(Blueprint, TargetTemplate, OutErrorMessage))
 			{
 				HierarchyDragDropOp->CurrentIconBrush = FAppStyle::GetBrush(TEXT("Graph.ConnectorFeedback.Error"));
 				HierarchyDragDropOp->CurrentHoverText = OutErrorMessage;
@@ -317,7 +318,7 @@ TOptional<EItemDropZone> ProcessHierarchyDragDrop(const FDragDropEvent& DragDrop
 			{
 				UWidget* TemplateWidget = DraggedWidget.Widget.GetTemplate();
 
-				if (!FWidgetBlueprintOperationUtils::IsParentChildCycleFree(Blueprint, TemplateWidget, NewParent))
+				if (!UWidgetBlueprintEditorSubsystem::IsParentChildCycleFree(Blueprint, TemplateWidget, NewParent))
 				{
 					bFoundNewParentInChildSet = true;
 					break;
@@ -340,7 +341,7 @@ TOptional<EItemDropZone> ProcessHierarchyDragDrop(const FDragDropEvent& DragDrop
 					UWidget* TemplateWidget = DraggedWidget.Widget.GetTemplate();
 					OutErrorMessage = FText::GetEmpty();
 
-					if (FWidgetBlueprintOperationUtils::MoveWidget(Blueprint, TemplateWidget, NewParent, Index.IsSet() ? Index.GetValue() : -1, OutErrorMessage))
+					if (UWidgetBlueprintEditorSubsystem::MoveWidget(Blueprint, TemplateWidget, NewParent, Index.IsSet() ? Index.GetValue() : -1, OutErrorMessage))
 					{
 						if (Index.IsSet() && NewParent)
 						{
@@ -522,7 +523,7 @@ void FHierarchyModel::DetermineDragDropPreviewWidgets(TArray<UWidget*>& OutWidge
 
 void FHierarchyModel::RemovePreviewWidget(UWidgetBlueprint* Blueprint, UWidget* Widget)
 {
-	FWidgetBlueprintOperationUtils::RemoveTransientWidgetFromTree(Blueprint, Widget);
+	UWidgetBlueprintEditorSubsystem::RemoveTransientWidgetFromTree(Blueprint, Widget);
 }
 
 void FHierarchyModel::InitializeChildren()
@@ -792,6 +793,8 @@ TOptional<EItemDropZone> FNamedSlotModelBase::HandleCanAcceptDrop(const FDragDro
 	UWidgetBlueprint* Blueprint = BlueprintEditor.Pin()->GetWidgetBlueprintObj();
 
 	TSharedPtr<FDragDropOperation> DragDropOp = DragDropEvent.GetOperation();
+
+	// Dropped widget is a new instance.
 	if (DragDropOp.IsValid() && !DragDropOp->IsOfType<FHierarchyWidgetDragDropOpImpl>())
 	{
 		TSharedPtr<FDecoratedDragDropOp> DecoratedDragDropOp = nullptr;
@@ -803,29 +806,34 @@ TOptional<EItemDropZone> FNamedSlotModelBase::HandleCanAcceptDrop(const FDragDro
 
 		if (INamedSlotInterface* NamedSlotHost = GetNamedSlotHost())
 		{
-			// Only assign content to the named slot if it is null.
-			if (NamedSlotHost->GetContentForSlot(SlotName) != nullptr)
-			{
-				if (DecoratedDragDropOp.IsValid())
-				{
-					DecoratedDragDropOp->CurrentIconBrush = FAppStyle::GetBrush(TEXT("Graph.ConnectorFeedback.Error"));
-					DecoratedDragDropOp->CurrentHoverText = LOCTEXT("NamedSlotAlreadyFull", "Named Slot already has a child.");
-				}
-				return TOptional<EItemDropZone>();
-			}
-
 			if (UWidget* Widget = FWidgetBlueprintEditorUtils::GetWidgetTemplateFromDragDrop(Blueprint, Blueprint->WidgetTree, DragDropOp))
 			{
-				const bool bIsFreeFromCircularReferences = !HasCircularReferences(Blueprint, Widget, DragDropOp);
-				if (DecoratedDragDropOp.IsValid())
+				FText OutErrorMessage;
+				if (UWidgetBlueprintEditorSubsystem::CanSetContentInNamedSlot(Blueprint, NamedSlotHost, SlotName, Widget, OutErrorMessage))
 				{
-					DecoratedDragDropOp->CurrentIconBrush = FAppStyle::GetBrush(TEXT("Graph.ConnectorFeedback.OK"));
+					if (DecoratedDragDropOp.IsValid())
+					{
+						DecoratedDragDropOp->CurrentIconBrush = FAppStyle::GetBrush(TEXT("Graph.ConnectorFeedback.OK"));
+					}
+					RemovePreviewWidget(Blueprint, Widget);
+					return EItemDropZone::OntoItem;
 				}
-				return bIsFreeFromCircularReferences ? EItemDropZone::OntoItem : TOptional<EItemDropZone>();
+				else
+				{
+					if (DecoratedDragDropOp.IsValid())
+					{
+						DecoratedDragDropOp->CurrentIconBrush = FAppStyle::GetBrush(TEXT("Graph.ConnectorFeedback.Error"));
+						DecoratedDragDropOp->CurrentHoverText = OutErrorMessage;
+					}
+
+					RemovePreviewWidget(Blueprint, Widget);
+					return TOptional<EItemDropZone>();
+				}
 			}
 		}
 	}
 
+	// Dropped widget already exists in the hierarhcy, we're just moving it around.
 	TSharedPtr<FHierarchyWidgetDragDropOpImpl> HierarchyDragDropOp = DragDropEvent.GetOperationAs<FHierarchyWidgetDragDropOpImpl>();
 	if (HierarchyDragDropOp.IsValid() && HierarchyDragDropOp->DraggedWidgets.Num() == 1)
 	{
@@ -833,34 +841,27 @@ TOptional<EItemDropZone> FNamedSlotModelBase::HandleCanAcceptDrop(const FDragDro
 
 		if (INamedSlotInterface* NamedSlotHost = GetNamedSlotHost())
 		{
-			// Only assign content to the named slot if it is null.
-			if (NamedSlotHost->GetContentForSlot(SlotName) != nullptr)
+			if (UWidget* TemplateWidget = HierarchyDragDropOp->DraggedWidgets[0].Widget.GetTemplate())
 			{
-				HierarchyDragDropOp->CurrentIconBrush = FAppStyle::GetBrush(TEXT("Graph.ConnectorFeedback.Error"));
-				HierarchyDragDropOp->CurrentHoverText = LOCTEXT("NamedSlotAlreadyFull", "Named Slot already has a child.");
-				return TOptional<EItemDropZone>();
-			}
-
-			bool bFoundNewParentInChildSet = false;
-			UWidget* TemplateWidget = HierarchyDragDropOp->DraggedWidgets[0].Widget.GetTemplate();
-
-			// Verify that the new location we're placing the widget is not inside of its existing children.
-			Blueprint->WidgetTree->ForWidgetAndChildren(TemplateWidget, [&](UWidget* Widget) {
-				if (GetNamedSlotHostWidget() == Widget)
+				FText OutErrorMessage;
+				if (UWidgetBlueprintEditorSubsystem::CanSetContentInNamedSlot(Blueprint, NamedSlotHost, SlotName, TemplateWidget, OutErrorMessage))
 				{
-					bFoundNewParentInChildSet = true;
+					if (HierarchyDragDropOp.IsValid())
+					{
+						HierarchyDragDropOp->CurrentIconBrush = FAppStyle::GetBrush(TEXT("Graph.ConnectorFeedback.OK"));
+					}
+					return EItemDropZone::OntoItem;
 				}
-			});
-
-			if (bFoundNewParentInChildSet)
-			{
-				HierarchyDragDropOp->CurrentIconBrush = FAppStyle::GetBrush(TEXT("Graph.ConnectorFeedback.Error"));
-				HierarchyDragDropOp->CurrentHoverText = LOCTEXT("CantMakeWidgetChildOfChildren", "Can't make widget a child of its children.");
-				return TOptional<EItemDropZone>();
+				else
+				{
+					if (HierarchyDragDropOp.IsValid())
+					{
+						HierarchyDragDropOp->CurrentIconBrush = FAppStyle::GetBrush(TEXT("Graph.ConnectorFeedback.Error"));
+						HierarchyDragDropOp->CurrentHoverText = OutErrorMessage;
+					}
+					return TOptional<EItemDropZone>();
+				}
 			}
-
-			HierarchyDragDropOp->CurrentIconBrush = FAppStyle::GetBrush(TEXT("Graph.ConnectorFeedback.OK"));
-			return EItemDropZone::OntoItem;
 		}
 	}
 
@@ -879,20 +880,19 @@ FReply FNamedSlotModelBase::HandleAcceptDrop(FDragDropEvent const& DragDropEvent
 		return FReply::Unhandled();
 	}
 
+	bool bIsReplyHandled = false;
+	UWidgetBlueprint* Blueprint = BlueprintEditor.Pin()->GetWidgetBlueprintObj();
+	UWidget* DroppingWidget = nullptr;
+
+	// Dropped widget is a new instance.
 	TSharedPtr<FDragDropOperation> DragDropOp = DragDropEvent.GetOperation();
 	if (DragDropOp.IsValid() && !DragDropOp->IsOfType<FHierarchyWidgetDragDropOpImpl>())
 	{
-		FScopedTransaction Transaction(LOCTEXT("AddWidgetFromTemplate", "Add Widget"));
-
-		UWidgetBlueprint* Blueprint = BlueprintEditor.Pin()->GetWidgetBlueprintObj();
-		Blueprint->WidgetTree->SetFlags(RF_Transactional);
-		Blueprint->WidgetTree->Modify();
-
-		if (UWidget* DroppingWidget = FWidgetBlueprintEditorUtils::GetWidgetTemplateFromDragDrop(Blueprint, Blueprint->WidgetTree, DragDropOp))
+		DroppingWidget = FWidgetBlueprintEditorUtils::GetWidgetTemplateFromDragDrop(Blueprint, Blueprint->WidgetTree, DragDropOp);
+		if (DroppingWidget)
 		{
-			Blueprint->OnVariableAdded(DroppingWidget->GetFName());
-			DoDrop(NamedSlotHost, DroppingWidget);
-			return FReply::Handled();
+			UWidgetBlueprintEditorSubsystem::AddNewContentToNamedSlot(Blueprint, NamedSlotHost, SlotName, DroppingWidget);
+			bIsReplyHandled = true;
 		}
 		else
 		{
@@ -900,62 +900,26 @@ FReply FNamedSlotModelBase::HandleAcceptDrop(FDragDropEvent const& DragDropEvent
 		}
 	}
 
+	// Dropped widget already exists in the hierarhcy, we're just moving it around.
 	TSharedPtr<FHierarchyWidgetDragDropOpImpl> HierarchyDragDropOp = DragDropEvent.GetOperationAs<FHierarchyWidgetDragDropOpImpl>();
-	if (HierarchyDragDropOp.IsValid() && HierarchyDragDropOp->DraggedWidgets.Num() == 1)
+	if (!bIsReplyHandled && HierarchyDragDropOp.IsValid() && HierarchyDragDropOp->DraggedWidgets.Num() == 1)
 	{
-		UWidgetBlueprint* Blueprint = BlueprintEditor.Pin()->GetWidgetBlueprintObj();
-		Blueprint->WidgetTree->SetFlags(RF_Transactional);
-		Blueprint->WidgetTree->Modify();
+		DroppingWidget = HierarchyDragDropOp->DraggedWidgets[0].Widget.GetTemplate();
 
-		UWidget* DroppingWidget = HierarchyDragDropOp->DraggedWidgets[0].Widget.GetTemplate();
+		UWidgetBlueprintEditorSubsystem::MoveContentToNamedSlot(Blueprint, NamedSlotHost, SlotName, DroppingWidget);
+		bIsReplyHandled = true;
+	}
 
-		// We don't know if this widget is being removed from a named slot and RemoveFromParent is not enough to take care of this
-		if (UWidget* SourceNamedSlotHostWidget = FWidgetBlueprintEditorUtils::FindNamedSlotHostWidgetForContent(DroppingWidget, Blueprint->WidgetTree))
-		{
-			if (TScriptInterface<INamedSlotInterface> SourceNamedSlotHost = TScriptInterface<INamedSlotInterface>(SourceNamedSlotHostWidget))
-			{
-				SourceNamedSlotHostWidget->SetFlags(RF_Transactional);
-				SourceNamedSlotHostWidget->Modify();
-				FWidgetBlueprintEditorUtils::RemoveNamedSlotHostContent(DroppingWidget, SourceNamedSlotHost);
-			}
-		}
-		else
-		{
-			FName SourceSlotName = Blueprint->WidgetTree->FindSlotForContent(DroppingWidget);
-			if (SourceSlotName != NAME_None)
-			{
-				Blueprint->WidgetTree->SetContentForSlot(SourceSlotName, nullptr);
-			}
-		}
-
-		DroppingWidget->RemoveFromParent();
-
-		DoDrop(NamedSlotHost, DroppingWidget);
+	if (bIsReplyHandled)
+	{
+		TSet<FWidgetReference> SelectedTemplates;
+		SelectedTemplates.Add(BlueprintEditor.Pin()->GetReferenceFromTemplate(DroppingWidget));
+		BlueprintEditor.Pin()->SelectWidgets(SelectedTemplates, false);
 
 		return FReply::Handled();
 	}
 
 	return FReply::Unhandled();
-}
-
-void FNamedSlotModelBase::DoDrop(INamedSlotInterface* NamedSlotHost, UWidget* DroppingWidget)
-{
-	UWidgetBlueprint* Blueprint = BlueprintEditor.Pin()->GetWidgetBlueprintObj();
-
-	if (UObject* NamedSlotHostObject = Cast<UObject>(NamedSlotHost))
-	{
-		NamedSlotHostObject->SetFlags(RF_Transactional);
-		NamedSlotHostObject->Modify();
-	}
-	
-	NamedSlotHost->SetContentForSlot(SlotName, DroppingWidget);
-
-	FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(Blueprint);
-
-	TSet<FWidgetReference> SelectedTemplates;
-	SelectedTemplates.Add(BlueprintEditor.Pin()->GetReferenceFromTemplate(DroppingWidget));
-
-	BlueprintEditor.Pin()->SelectWidgets(SelectedTemplates, false);
 }
 
 //////////////////////////////////////////////////////////////////////////

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -223,8 +224,6 @@ public:
 
 	using FUpdateFromComputeCommands = FScenePrimitiveUpdates::TPayloadRangeView<FUpdateInstanceFromComputeCommand>;
 
-	void SetEnabled(EShaderPlatform InShaderPlatform);
-	bool IsEnabled() const { return bIsEnabled; }
 	/**
 	 * Call at start of rendering (but after scene primitives are updated) to let GPU-Scene record scene primitive count 
 	 * and prepare for dynamic primitive allocations.
@@ -362,14 +361,18 @@ public:
 
 	FGPUSceneResourceParametersRHI GetShaderParametersRHI() const;
 
-private:
 	/**
 	 * Fills in the FGPUSceneWriterParameters to use for read/write access to the GPU Scene.
 	 */
-	TRDGUniformBufferRef<FGPUSceneWriterUniformParameters> GetWriteParameters(FRDGBuilder& GraphBuilder, FGPUSceneWriterParameters* LegacyParameters = nullptr, bool bSkipBarriers = true);
+	RENDERER_API TRDGUniformBufferRef<FGPUSceneWriterUniformParameters> GetWriteParameters(FRDGBuilder& GraphBuilder, FGPUSceneWriterParameters* LegacyParameters = nullptr, bool bSkipBarriers = true);
+
+private:
 
 	// set to true if the requested (cvar) tile size is >0, otherwise the tile size is re-derived from the instance count
 	bool bUseTiledInstanceDataLayout = true;
+
+	// One-way latch that allows allocating GPU Scene as a reserved resource (when it is large enough)
+	bool bAllowReservedResources = false;
 
 	// log2(TileSize) in number of instances, thus the tile-size in memory is #float4s per instance * tilesize
 	int32 InstanceDataTileSizeLog2 = -1;
@@ -416,7 +419,7 @@ private:
 
 	FORCEINLINE void ResizeDirtyState(int32 NewSizeIn)
 	{
-		if (IsEnabled() && NewSizeIn > PrimitiveDirtyState.Num())
+		if (NewSizeIn > PrimitiveDirtyState.Num())
 		{
 			const int32 NewSize = Align(NewSizeIn, 64);
 			static_assert(static_cast<uint32>(EPrimitiveDirtyState::None) == 0U, "Using AddZeroed to ensure efficent add, requires None == 0");
@@ -464,7 +467,6 @@ private:
 	int32 PrevDynamicPrimitivePayloadMaxSize = 0;
 	int32 PrevDynamicPrimitiveInstanceMaxSize = 0;
 
-	bool bIsEnabled = false;
 	bool bInBeginEndBlock = false;
 	FGPUSceneDynamicContext* CurrentDynamicContext = nullptr;
 
@@ -535,7 +537,7 @@ private:
 
 struct FBatchedPrimitiveShaderData
 {
-	static const uint32 DataStrideInFloat4s = BATCHED_PRIMITIVE_DATA_STRIDE_FLOAT4;
+	static constexpr uint32 DataStrideInFloat4s = BATCHED_PRIMITIVE_DATA_STRIDE_FLOAT4;
 
 	TStaticArray<FVector4f, DataStrideInFloat4s> Data;
 
@@ -559,6 +561,37 @@ struct FBatchedPrimitiveShaderData
 private:
 	void Setup(const FPrimitiveUniformShaderParameters& PrimitiveUniformShaderParameters);
 };
+
+// Per-instance record for the mobile UBO path, paired with FBatchedPrimitiveShaderData.
+// PrimitiveSlotIndex links each instance record back to its primitive record in the parallel FBatchedPrimitiveShaderData array
+struct FBatchedInstanceShaderData
+{
+	static constexpr uint32 DataStrideInFloat4s = BATCHED_INSTANCE_DATA_STRIDE_FLOAT4;
+
+	TStaticArray<FVector4f, DataStrideInFloat4s> Data;
+
+	FBatchedInstanceShaderData()
+		: Data(InPlace, NoInit)
+	{
+		Setup(GetIdentityPrimitiveParameters(), 0u);
+	}
+
+	FBatchedInstanceShaderData(const FPrimitiveUniformShaderParameters& PrimitiveUniformShaderParameters, uint32 PrimitiveSlotIndex)
+		: Data(InPlace, NoInit)
+	{
+		Setup(PrimitiveUniformShaderParameters, PrimitiveSlotIndex);
+	}
+
+	FBatchedInstanceShaderData(const FPrimitiveSceneProxy* Proxy, uint32 PrimitiveSlotIndex);
+
+	static void Emplace(FBatchedInstanceShaderData* Dest, const FPrimitiveUniformShaderParameters& ShaderParams, uint32 PrimitiveSlotIndex);
+	static void Emplace(FBatchedInstanceShaderData* Dest, const FPrimitiveSceneProxy* Proxy, uint32 PrimitiveSlotIndex);
+
+private:
+	void Setup(const FPrimitiveUniformShaderParameters& PrimitiveUniformShaderParameters, uint32 PrimitiveSlotIndex);
+};
+static_assert(sizeof(FBatchedInstanceShaderData) == BATCHED_INSTANCE_DATA_STRIDE_FLOAT4 * sizeof(FVector4f),
+	"FBatchedInstanceShaderData must be exactly BATCHED_INSTANCE_DATA_STRIDE_FLOAT4 float4");
 
 
 /**

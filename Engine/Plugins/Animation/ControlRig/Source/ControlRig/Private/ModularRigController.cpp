@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "ModularRigController.h"
 
@@ -13,6 +14,7 @@
 #include "Misc/DefaultValueHelper.h"
 #include "Rigs/RigHierarchyController.h"
 #include "RigVMFunctions/Math/RigVMMathLibrary.h"
+#include "RigVMCore/RigVMScriptErrors.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(ModularRigController)
 
@@ -31,6 +33,12 @@ UModularRigController::UModularRigController(const FObjectInitializer& ObjectIni
 
 FName UModularRigController::AddModule(const FName& InModuleName, TSubclassOf<UControlRig> InClass, const FName& InParentModuleName, bool bSetupUndo)
 {
+	if (!Model)
+	{
+		UE_RIGVM_RAISE_SCRIPT_ERROR_OR_ENSURE(FString::Printf(TEXT("%hs: the controller doesn't hold a modular rig model."), __FUNCTION__));
+		return NAME_None;
+	}
+
 	if (!InClass)
 	{
 		UE_LOGF(LogControlRig, Error, "Invalid InClass");
@@ -54,7 +62,7 @@ FName UModularRigController::AddModule(const FName& InModuleName, TSubclassOf<UC
 #endif 
 
 	const FName SanitizedName = GetSafeNewName(InModuleName);
-	Model->Modules.Add(FRigModuleReference(SanitizedName, TSoftClassPtr<UControlRig>(InClass), InParentModuleName, Model));
+	Model->Modules.Add(FRigModuleReference(SanitizedName, InClass, InParentModuleName, Model));
 	FRigModuleReference* NewModule = &Model->Modules.Last();
 
 	Model->UpdateCachedChildren();
@@ -70,6 +78,12 @@ FName UModularRigController::AddModule(const FName& InModuleName, TSubclassOf<UC
 
 FName UModularRigController::AddModuleFromAssetReference(const FName& InModuleName, FControlRigAssetStrongReference InHandle, const FName& InParentModuleName, bool bSetupUndo)
 {
+	if (!Model)
+	{
+		UE_RIGVM_RAISE_SCRIPT_ERROR_OR_ENSURE(FString::Printf(TEXT("%hs: the controller doesn't hold a modular rig model."), __FUNCTION__));
+		return NAME_None;
+	}
+
 	if (!InHandle.IsValid())
     {
     	UE_LOGF(LogControlRig, Error, "Invalid InClass");
@@ -92,7 +106,7 @@ FName UModularRigController::AddModuleFromAssetReference(const FName& InModuleNa
 #endif 
 
     const FName SanitizedName = GetSafeNewName(InModuleName);
-    Model->Modules.Add(FRigModuleReference(SanitizedName, InHandle.Get(), InParentModuleName, Model));
+    Model->Modules.Add(FRigModuleReference(SanitizedName, InHandle, InParentModuleName, Model));
     FRigModuleReference* NewModule = &Model->Modules.Last();
 
     Model->UpdateCachedChildren();
@@ -118,6 +132,12 @@ const FRigModuleReference* UModularRigController::FindModule(const FName& InModu
 
 FRigModuleReference UModularRigController::GetModuleReference(FName InModuleName) const
 {
+	if (!Model)
+	{
+		UE_RIGVM_RAISE_SCRIPT_ERROR_OR_ENSURE(FString::Printf(TEXT("%hs: the controller doesn't hold a modular rig model."), __FUNCTION__));
+		return FRigModuleReference();
+	}
+
 	if(const FRigModuleReference* Module = FindModule(InModuleName))
 	{
 		return *Module;
@@ -127,12 +147,18 @@ FRigModuleReference UModularRigController::GetModuleReference(FName InModuleName
 
 TArray<FRigElementKey> UModularRigController::GetConnectorsForModule(FName InModuleName) const
 {
+	if (!Model)
+	{
+		UE_RIGVM_RAISE_SCRIPT_ERROR_OR_ENSURE(FString::Printf(TEXT("%hs: the controller doesn't hold a modular rig model."), __FUNCTION__));
+		return TArray<FRigElementKey>();
+	}
+
 	TArray<FRigElementKey> ConnectorsForModule;
 
 	const FString ModuleNameString = InModuleName.ToString();
 	if(const FRigModuleReference* Module = FindModule(InModuleName))
 	{
-		const TArray<FRigModuleConnector>& ExposedConnectors = Module->ControlRigAssetReference.LoadStrongReference().GetRigModuleSettings().ExposedConnectors;
+		const TArray<FRigModuleConnector>& ExposedConnectors = Module->GetModuleAsset().GetRigModuleSettings().ExposedConnectors;
 		for(const FRigModuleConnector& ExposedConnector : ExposedConnectors)
 		{
 			ConnectorsForModule.Emplace(FRigHierarchyModulePath(ModuleNameString, ExposedConnector.Name).GetPathFName(), ERigElementType::Connector);
@@ -146,6 +172,51 @@ TArray<FRigElementKey> UModularRigController::GetConnectorsForModule(FName InMod
 	return ConnectorsForModule;
 }
 
+TMap<FString, FName> UModularRigController::GetPreviousModulePaths() const
+{
+	if (!Model)
+	{
+		UE_RIGVM_RAISE_SCRIPT_ERROR_OR_ENSURE(FString::Printf(TEXT("%hs: the controller doesn't hold a modular rig model."), __FUNCTION__));
+		return TMap<FString, FName>();
+	}
+
+	TMap<FString, FName> PreviousModulePaths;
+	for (const TPair<FRigHierarchyModulePath, FName>& PreviousModulePath : Model->PreviousModulePaths)
+	{
+		PreviousModulePaths.Add(PreviousModulePath.Key.GetPath(), PreviousModulePath.Value);
+	}
+
+	return PreviousModulePaths;
+}
+
+bool UModularRigController::SetPreviousModulePath(const FString& InModulePath, const FName& InModuleName, bool bSetupUndo)
+{
+	if (!Model)
+	{
+		UE_RIGVM_RAISE_SCRIPT_ERROR_OR_ENSURE(FString::Printf(TEXT("%hs: the controller doesn't hold a modular rig model."), __FUNCTION__));
+		return false;
+	}
+
+	if (InModulePath.IsEmpty())
+	{
+		UE_LOGF(LogControlRig, Error, "Cannot record a module name for an empty module path");
+		return false;
+	}
+
+#if WITH_EDITOR
+	TSharedPtr<FScopedTransaction> TransactionPtr;
+	if (bSetupUndo)
+	{
+		TransactionPtr = MakeShared<FScopedTransaction>(NSLOCTEXT("ModularRigController", "SetPreviousModulePathTransaction", "Set Previous Module Path"), !GIsTransacting);
+		GetOuter()->Modify();
+	}
+#endif
+
+	Model->PreviousModulePaths.Add(FRigHierarchyModulePath(InModulePath), InModuleName);
+
+	return true;
+}
+
 bool UModularRigController::CanConnectConnectorToElement(const FRigElementKey& InConnectorKey, const FRigElementKey& InTargetKey, FText& OutErrorMessage)
 {
 	return CanConnectConnectorToElements(InConnectorKey, {InTargetKey}, OutErrorMessage);
@@ -154,6 +225,12 @@ bool UModularRigController::CanConnectConnectorToElement(const FRigElementKey& I
 bool UModularRigController::CanConnectConnectorToElements(const FRigElementKey& InConnectorKey, const TArray<FRigElementKey>& InTargetKeys,
 	FText& OutErrorMessage)
 {
+	if (!Model)
+	{
+		UE_RIGVM_RAISE_SCRIPT_ERROR_OR_ENSURE(FString::Printf(TEXT("%hs: the controller doesn't hold a modular rig model."), __FUNCTION__));
+		return false;
+	}
+
 	const FRigHierarchyModulePath ConnectorModulePath(InConnectorKey.Name);
 	if (!ConnectorModulePath.IsValid())
 	{
@@ -168,7 +245,7 @@ bool UModularRigController::CanConnectConnectorToElements(const FRigElementKey& 
 		return false;
 	}
 	
-	const FControlRigAssetStrongReference ModuleAssetReference = Module->ControlRigAssetReference.LoadStrongReference();
+	const FControlRigAssetStrongReference ModuleAssetReference = Module->GetModuleAsset();
 	const FRigModuleConnector* ModuleConnector = ModuleAssetReference.GetRigModuleSettings().ExposedConnectors.FindByPredicate(
 		[&ConnectorModulePath](FRigModuleConnector& Connector)
 		{
@@ -281,18 +358,87 @@ bool UModularRigController::CanConnectConnectorToElements(const FRigElementKey& 
 	return true;
 }
 
-bool UModularRigController::ConnectConnectorToElement(const FRigElementKey& InConnectorKey, const FRigElementKey& InTargetKey, bool bSetupUndo, bool bAutoResolveOtherConnectors, bool bCheckValidConnection)
+TArray<FRigElementKey> UModularRigController::FilterTargetsForConnector(const FRigElementKey& InConnectorKey, const TArray<FRigElementKey>& InTargetKeys)
+{
+	if (!Model)
+	{
+		UE_RIGVM_RAISE_SCRIPT_ERROR_OR_ENSURE(FString::Printf(TEXT("%hs: the controller doesn't hold a modular rig model."), __FUNCTION__));
+		return TArray<FRigElementKey>();
+	}
+
+	TArray<FRigElementKey> FilteredTargets;
+
+#if WITH_EDITOR
+
+	const FRigHierarchyModulePath ConnectorModulePath(InConnectorKey.Name);
+	if (!ConnectorModulePath.IsValid())
+	{
+		return FilteredTargets;
+	}
+
+	FRigModuleReference* Module = FindModule(ConnectorModulePath.GetModuleFName());
+	UModularRig* ModularRig = GetDebuggedModularRig();
+	URigHierarchy* Hierarchy = ModularRig ? ModularRig->GetHierarchy() : nullptr;
+	UModularRigRuleManager* RuleManager = Hierarchy ? Hierarchy->GetRuleManager() : nullptr;
+	const FRigConnectorElement* Connector = Hierarchy ? Cast<FRigConnectorElement>(Hierarchy->Find(InConnectorKey)) : nullptr;
+	if (!Module || !RuleManager || !Connector)
+	{
+		return FilteredTargets;
+	}
+
+	const FRigModuleInstance* ModuleInstance = ModularRig->FindModule(Module->GetFName());
+	const FModularRigResolveResult RuleResults = RuleManager->FindMatches(Connector, ModuleInstance, ModularRig->GetElementKeyRedirector());
+
+	const bool bIsArrayConnector = Connector->IsArrayConnector();
+	for (const FRigElementKey& TargetKey : InTargetKeys)
+	{
+		if (TargetKey == InConnectorKey || !RuleResults.ContainsMatch(TargetKey))
+		{
+			continue;
+		}
+
+		FilteredTargets.AddUnique(TargetKey);
+
+		if (!bIsArrayConnector)
+		{
+			break;
+		}
+	}
+
+	const int32 NumIgnored = InTargetKeys.Num() - FilteredTargets.Num();
+	if (NumIgnored > 0)
+	{
+		UE_LOGF(LogControlRig, Display, "Connector %ls could not use %d of the %d elements offered to it.",
+			*InConnectorKey.ToString(), NumIgnored, InTargetKeys.Num());
+	}
+
+#endif
+
+	return FilteredTargets;
+}
+
+bool UModularRigController::ConnectConnectorToElement(FRigElementKey InConnectorKey, const FRigElementKey& InTargetKey, bool bSetupUndo, bool bAutoResolveOtherConnectors, bool bCheckValidConnection)
 {
 	return ConnectConnectorToElements(InConnectorKey, {InTargetKey}, bSetupUndo, bAutoResolveOtherConnectors, bCheckValidConnection);
 }
 
-bool UModularRigController::ConnectConnectorToElements(const FRigElementKey& InConnectorKey, const TArray<FRigElementKey>& InTargetKeys,
+// Pass InConnectorKey by value: the Notify(ConnectionChanged) call below runs
+// outside the suspend guard and can trigger listeners that reconstruct the
+// rig hierarchy, freeing the FRigConnectorElement that a caller's reference
+// (e.g. PrimaryConnector->GetKey()) points into.
+bool UModularRigController::ConnectConnectorToElements(FRigElementKey InConnectorKey, const TArray<FRigElementKey>& InTargetKeys,
 	bool bSetupUndo, bool bAutoResolveOtherConnectors, bool bCheckValidConnection)
 {
+	if (!Model)
+	{
+		UE_RIGVM_RAISE_SCRIPT_ERROR_OR_ENSURE(FString::Printf(TEXT("%hs: the controller doesn't hold a modular rig model."), __FUNCTION__));
+		return false;
+	}
+
 	const FRigElementKeyRedirector::FKeyArray TargetKeys(InTargetKeys);
 	if(TargetKeys.IsEmpty())
 	{
-		UE_LOGF(LogControlRig, Error, "Could not connect %ls: Target Keys array is empty.", *InConnectorKey.ToString());
+		UE::RigVM::RaiseScriptErrorOrLog(FString::Printf(TEXT("Could not connect %s: Target Keys array is empty."), *InConnectorKey.ToString()), LogControlRig);
 		return false;
 	}
 	
@@ -314,7 +460,7 @@ bool UModularRigController::ConnectConnectorToElements(const FRigElementKey& InC
 	if (bCheckValidConnection && !CanConnectConnectorToElements(InConnectorKey, InTargetKeys, ErrorMessage))
 	{
 		FString TargetKeyString = GenerateTargetKeyString();
-		UE_LOGF(LogControlRig, Error, "Could not connect %ls to %ls: %ls", *InConnectorKey.ToString(), *TargetKeyString, *ErrorMessage.ToString());
+		UE::RigVM::RaiseScriptErrorOrLog(FString::Printf(TEXT("Could not connect %s to %s: %s"), *InConnectorKey.ToString(), *TargetKeyString, *ErrorMessage.ToString()), LogControlRig);
 		return false;
 	}
 	
@@ -447,9 +593,15 @@ bool UModularRigController::ConnectConnectorToElements(const FRigElementKey& InC
 	return true;
 }
 
-bool UModularRigController::AddTargetToArrayConnector(const FRigElementKey& InConnectorKey, const FRigElementKey& InTargetKey, bool bSetupUndo,
+bool UModularRigController::AddTargetToArrayConnector(FRigElementKey InConnectorKey, FRigElementKey InTargetKey, bool bSetupUndo,
 	bool bAutoResolveOtherConnectors, bool bCheckValidConnection)
 {
+	if (!Model)
+	{
+		UE_RIGVM_RAISE_SCRIPT_ERROR_OR_ENSURE(FString::Printf(TEXT("%hs: the controller doesn't hold a modular rig model."), __FUNCTION__));
+		return false;
+	}
+
 	TArray<FRigElementKey> ExistingTargets = Model->Connections.FindTargetsFromConnector(InConnectorKey);
 	ExistingTargets.Add(InTargetKey);
 	
@@ -486,12 +638,18 @@ bool UModularRigController::AddTargetToArrayConnector(const FRigElementKey& InCo
 	return true;
 }
 
-bool UModularRigController::DisconnectConnector(const FRigElementKey& InConnectorKey, bool bDisconnectSubModules, bool bSetupUndo)
+bool UModularRigController::DisconnectConnector(FRigElementKey InConnectorKey, bool bDisconnectSubModules, bool bSetupUndo)
 {
+	if (!Model)
+	{
+		UE_RIGVM_RAISE_SCRIPT_ERROR_OR_ENSURE(FString::Printf(TEXT("%hs: the controller doesn't hold a modular rig model."), __FUNCTION__));
+		return false;
+	}
+
 	return DisconnectConnector_Internal(InConnectorKey, bDisconnectSubModules, nullptr, bSetupUndo);
 };
 
-bool UModularRigController::DisconnectConnector_Internal(const FRigElementKey& InConnectorKey, bool bDisconnectSubModules,
+bool UModularRigController::DisconnectConnector_Internal(FRigElementKey InConnectorKey, bool bDisconnectSubModules,
 	TMap<FRigElementKey, TArray<FRigElementKey>>* OutRemovedConnections, bool bSetupUndo)
 {
 	const FRigHierarchyModulePath ConnectorModulePath(InConnectorKey.Name);
@@ -509,14 +667,14 @@ bool UModularRigController::DisconnectConnector_Internal(const FRigElementKey& I
 	}
 
 	const FName ConnectorName = ConnectorModulePath.GetElementFName();
-	const FRigModuleConnector* ModuleConnector = Module->ControlRigAssetReference.LoadStrongReference().GetRigModuleSettings().ExposedConnectors.FindByPredicate(
+	const FRigModuleConnector* ModuleConnector = Module->GetModuleAsset().GetRigModuleSettings().ExposedConnectors.FindByPredicate(
 		[ConnectorName](FRigModuleConnector& Connector)
 		{
 			return Connector.Name == ConnectorName;
 		});
 	if (!ModuleConnector)
 	{
-		UE_LOGF(LogControlRig, Error, "Could not find connector %ls in class %ls", *ConnectorName.ToString(), *Module->ControlRigAssetReference.GetPathName());
+		UE_LOGF(LogControlRig, Error, "Could not find connector %ls in class %ls", *ConnectorName.ToString(), *Module->GetModuleAsset().GetPathName());
 		return false;
 	}
 
@@ -606,6 +764,12 @@ bool UModularRigController::DisconnectConnector_Internal(const FRigElementKey& I
 
 TArray<FRigElementKey> UModularRigController::DisconnectCyclicConnectors(bool bSetupUndo)
 {
+	if (!Model)
+	{
+		UE_RIGVM_RAISE_SCRIPT_ERROR_OR_ENSURE(FString::Printf(TEXT("%hs: the controller doesn't hold a modular rig model."), __FUNCTION__));
+		return TArray<FRigElementKey>();
+	}
+
 	TArray<FRigElementKey> DisconnectedConnectors;
 
 #if WITH_EDITOR
@@ -697,6 +861,12 @@ TArray<FRigElementKey> UModularRigController::DisconnectCyclicConnectors(bool bS
 
 bool UModularRigController::AutoConnectSecondaryConnectors(const TArray<FRigElementKey>& InConnectorKeys, bool bReplaceExistingConnections, bool bSetupUndo)
 {
+	if (!Model)
+	{
+		UE_RIGVM_RAISE_SCRIPT_ERROR_OR_ENSURE(FString::Printf(TEXT("%hs: the controller doesn't hold a modular rig model."), __FUNCTION__));
+		return false;
+	}
+
 #if WITH_EDITOR
 
 	UObject* Blueprint = GetOuter();
@@ -839,6 +1009,12 @@ bool UModularRigController::AutoConnectSecondaryConnectors(const TArray<FRigElem
 
 bool UModularRigController::AutoConnectModules(const TArray<FName>& InModuleNames, bool bReplaceExistingConnections, bool bSetupUndo)
 {
+	if (!Model)
+	{
+		UE_RIGVM_RAISE_SCRIPT_ERROR_OR_ENSURE(FString::Printf(TEXT("%hs: the controller doesn't hold a modular rig model."), __FUNCTION__));
+		return false;
+	}
+
 #if WITH_EDITOR
 	TArray<FRigElementKey> ConnectorKeys;
 
@@ -887,6 +1063,12 @@ bool UModularRigController::AutoConnectModules(const TArray<FName>& InModuleName
 
 bool UModularRigController::SetConfigValueInModule(const FName& InModuleName, const FName& InVariableName, const FString& InValue, bool bSetupUndo)
 {
+	if (!Model)
+	{
+		UE_RIGVM_RAISE_SCRIPT_ERROR_OR_ENSURE(FString::Printf(TEXT("%hs: the controller doesn't hold a modular rig model."), __FUNCTION__));
+		return false;
+	}
+
 	FRigModuleReference* Module = FindModule(InModuleName);
 	if (!Module)
 	{
@@ -894,18 +1076,26 @@ bool UModularRigController::SetConfigValueInModule(const FName& InModuleName, co
 		return false;
 	}
 
-	if (!Module->ControlRigAssetReference.IsValid())
+	if (!Module->GetModuleAsset().IsValid())
 	{
 		UE_LOGF(LogControlRig, Error, "Class defined in module %ls is not valid", *InModuleName.ToString());
 		return false;
 	}
 
-	const FControlRigOverrideValue OverrideValue(InVariableName.ToString(), Module->ControlRigAssetReference.LoadStrongReference().GetVariablesStruct(), InValue, Module->Name);
+	const FControlRigAssetStrongReference AssetReference = Module->GetModuleAsset();
+	const FControlRigOverrideValue OverrideValue(AssetReference.GetOverrideRootPath() + InVariableName.ToString(),
+		AssetReference.GetOverrideOwnerStruct(), AssetReference.GetOverrideSubjectMemory(), InValue, Module->Name);
 	return SetConfigValueInModule(InModuleName, OverrideValue, bSetupUndo);
 }
 
 bool UModularRigController::SetConfigValueInModule(const FName& InModuleName, const FControlRigOverrideValue& InValue, bool bSetupUndo)
 {
+	if (!Model)
+	{
+		UE_RIGVM_RAISE_SCRIPT_ERROR_OR_ENSURE(FString::Printf(TEXT("%hs: the controller doesn't hold a modular rig model."), __FUNCTION__));
+		return false;
+	}
+
 	FRigModuleReference* Module = FindModule(InModuleName);
 	if (!Module)
 	{
@@ -913,7 +1103,7 @@ bool UModularRigController::SetConfigValueInModule(const FName& InModuleName, co
 		return false;
 	}
 
-	if (!Module->ControlRigAssetReference.IsValid())
+	if (!Module->GetModuleAsset().IsValid())
 	{
 		UE_LOGF(LogControlRig, Error, "Class defined in module %ls is not valid", *InModuleName.ToString());
 		return false;
@@ -931,13 +1121,23 @@ bool UModularRigController::SetConfigValueInModule(const FName& InModuleName, co
 	// so for example you can't override Color.R if Color itself has been overridden already.
 	if(Module->ConfigOverrides.ContainsParentPathOf(InValue))
 	{
-		UE_LOGF(LogControlRig, Error, "Cannot set a config value for '%ls' for the module instance class %ls since there's a value on a parent already.", *Path, *Module->ControlRigAssetReference.GetPathName());
+		UE_LOGF(LogControlRig, Error, "Cannot set a config value for '%ls' for the module instance class %ls since there's a value on a parent already.", *Path, *Module->GetModuleAsset().GetPathName());
 		return false;
 	}
 
-	if(InValue.GetRootProperty()->GetOwnerUObject() != Module->ControlRigAssetReference.LoadStrongReference().GetVariablesStruct())
+	// Does the override's first path segment exist on the asset? IsChildOf rather than equality because
+	// the declaring struct need not be the asset's own class - 'Variables' is declared on
+	// URigVMRuntimeAsset, and a blueprint variable can be inherited from a parent blueprint. A record
+	// still rooted on the module's property bag is accepted too: it is legacy data on its way to being
+	// re-rooted by FRigModuleReference::PatchModelsOnLoad, and dropping it here would lose it first.
+	const FControlRigAssetStrongReference ModuleAsset= Module->GetModuleAsset();
+	const UStruct* OverrideOwnerStruct = ModuleAsset.GetOverrideOwnerStruct();
+	const UStruct* RootOwnerStruct = InValue.GetRootProperty()->GetOwnerStruct();
+	const bool bIsRootedOnAsset = OverrideOwnerStruct && RootOwnerStruct && OverrideOwnerStruct->IsChildOf(RootOwnerStruct);
+	const bool bIsRootedOnVariables = RootOwnerStruct && RootOwnerStruct == ModuleAsset.GetVariablesStruct();
+	if(!bIsRootedOnAsset && !bIsRootedOnVariables)
 	{
-		UE_LOGF(LogControlRig, Error, "Provided path '%ls' does not belong to the module instance class %ls.", *Path, *Module->ControlRigAssetReference.GetPathName());
+		UE_LOGF(LogControlRig, Error, "Provided path '%ls' does not belong to the module instance class %ls.", *Path, *Module->GetModuleAsset().GetPathName());
 		return false;
 	}
 
@@ -986,6 +1186,12 @@ bool UModularRigController::SetConfigValueInModule(const FName& InModuleName, co
 
 bool UModularRigController::ResetConfigValueInModule(const FName& InModuleName, const FString& InPath, bool bClearOverride, bool bSetupUndo)
 {
+	if (!Model)
+	{
+		UE_RIGVM_RAISE_SCRIPT_ERROR_OR_ENSURE(FString::Printf(TEXT("%hs: the controller doesn't hold a modular rig model."), __FUNCTION__));
+		return false;
+	}
+
 	FRigModuleReference* Module = FindModule(InModuleName);
 	if (!Module)
 	{
@@ -993,7 +1199,7 @@ bool UModularRigController::ResetConfigValueInModule(const FName& InModuleName, 
 		return false;
 	}
 
-	if (!Module->ControlRigAssetReference.IsValid())
+	if (!Module->GetModuleAsset().IsValid())
 	{
 		UE_LOGF(LogControlRig, Error, "Class defined in module %ls is not valid", *InModuleName.ToString());
 		return false;
@@ -1005,8 +1211,8 @@ bool UModularRigController::ResetConfigValueInModule(const FName& InModuleName, 
 		return false;
 	}
 
-	const FControlRigAssetStrongReference AssetReference = Module->ControlRigAssetReference.LoadStrongReference();
-	const FControlRigOverrideValue DefaultValue(InPath, AssetReference.GetVariablesStruct(), AssetReference.GetVariablesMemory());
+	const FControlRigAssetStrongReference AssetReference = Module->GetModuleAsset();
+	const FControlRigOverrideValue DefaultValue(InPath, AssetReference.GetOverrideOwnerStruct(), AssetReference.GetOverrideSubjectMemory());
 	if(!DefaultValue.IsValid())
 	{
 		UE_LOGF(LogControlRig, Error, "Provided path '%ls' does not belong to the module instance class %ls.", *InPath, *AssetReference.GetPathName());
@@ -1065,12 +1271,12 @@ TArray<FString> UModularRigController::GetPossibleBindings(const FName& InModule
 		return PossibleBindings;
 	}
 
-	if (!Module->ControlRigAssetReference.IsValid())
+	if (!Module->GetModuleAsset().IsValid())
 	{
 		return PossibleBindings;
 	}
 
-	const FProperty* TargetProperty = Module->ControlRigAssetReference.LoadStrongReference().FindVariablePropertyByName(InVariableName);
+	const FProperty* TargetProperty = Module->GetModuleAsset().FindVariablePropertyByName(InVariableName);
 	if (!TargetProperty)
 	{
 		return PossibleBindings;
@@ -1103,7 +1309,7 @@ TArray<FString> UModularRigController::GetPossibleBindings(const FName& InModule
 		const FName CurModuleName = InModule->Name;
 		if (InModuleName != CurModuleName)
 		{
-			FControlRigAssetStrongReference AssetReference = InModule->ControlRigAssetReference.LoadStrongReference();
+			const FControlRigAssetStrongReference AssetReference = InModule->GetModuleAsset();
 			if (AssetReference.IsValid())
 			{
 				TArray<FRigVMExternalVariable> Variables = AssetReference.GetExternalVariables();
@@ -1133,7 +1339,7 @@ bool UModularRigController::CanBindModuleVariable(const FName& InModuleName, con
 		return false;
 	}
 
-	FControlRigAssetStrongReference AssetReference = Module->ControlRigAssetReference.LoadStrongReference();
+	const FControlRigAssetStrongReference AssetReference = Module->GetModuleAsset();
 	if (!AssetReference.IsValid())
 	{
 		OutErrorMessage = FText::FromString(FString::Printf(TEXT("Class defined in module %s is not valid"), *InModuleName.ToString()));
@@ -1180,7 +1386,7 @@ bool UModularRigController::CanBindModuleVariable(const FName& InModuleName, con
 	const FProperty* SourceProperty = nullptr;
 	if (SourceModule)
 	{
-		SourceProperty = SourceModule->ControlRigAssetReference.LoadStrongReference().FindVariablePropertyByName(*SourceVariableName);
+		SourceProperty = SourceModule->GetModuleAsset().FindVariablePropertyByName(*SourceVariableName);
 	}
 	else
 	{
@@ -1209,6 +1415,12 @@ bool UModularRigController::CanBindModuleVariable(const FName& InModuleName, con
 
 bool UModularRigController::BindModuleVariable(const FName& InModuleName, const FName& InVariableName, const FString& InSourcePath, bool bSetupUndo)
 {
+	if (!Model)
+	{
+		UE_RIGVM_RAISE_SCRIPT_ERROR_OR_ENSURE(FString::Printf(TEXT("%hs: the controller doesn't hold a modular rig model."), __FUNCTION__));
+		return false;
+	}
+
 	FText ErrorMessage;
 	if (!CanBindModuleVariable(InModuleName, InVariableName, InSourcePath, ErrorMessage))
 	{
@@ -1217,7 +1429,7 @@ bool UModularRigController::BindModuleVariable(const FName& InModuleName, const 
 	}
 	
 	FRigModuleReference* Module = FindModule(InModuleName);
-	const FProperty* TargetProperty = Module->ControlRigAssetReference.LoadStrongReference().FindVariablePropertyByName(InVariableName);
+	const FProperty* TargetProperty = Module->GetModuleAsset().FindVariablePropertyByName(InVariableName);
 
 	FString SourceModuleName, SourceVariableName = InSourcePath;
 	(void)FRigHierarchyModulePath(InSourcePath).Split(&SourceModuleName, &SourceVariableName);
@@ -1247,6 +1459,12 @@ bool UModularRigController::BindModuleVariable(const FName& InModuleName, const 
 
 bool UModularRigController::UnBindModuleVariable(const FName& InModuleName, const FName& InVariableName, bool bSetupUndo)
 {
+	if (!Model)
+	{
+		UE_RIGVM_RAISE_SCRIPT_ERROR_OR_ENSURE(FString::Printf(TEXT("%hs: the controller doesn't hold a modular rig model."), __FUNCTION__));
+		return false;
+	}
+
 	FRigModuleReference* Module = FindModule(InModuleName);
 	if (!Module)
 	{
@@ -1282,6 +1500,12 @@ bool UModularRigController::UnBindModuleVariable(const FName& InModuleName, cons
 
 bool UModularRigController::DeleteModule(const FName& InModuleName, bool bSetupUndo)
 {
+	if (!Model)
+	{
+		UE_RIGVM_RAISE_SCRIPT_ERROR_OR_ENSURE(FString::Printf(TEXT("%hs: the controller doesn't hold a modular rig model."), __FUNCTION__));
+		return false;
+	}
+
 	FRigModuleReference* Module = FindModule(InModuleName);
 	if (!Module)
 	{
@@ -1317,10 +1541,12 @@ bool UModularRigController::DeleteModule(const FName& InModuleName, bool bSetupU
 
 	for (const FName& ModuleName : ModuleNamesToDelete)
 	{
-		const FRigModuleReference* ModuleToDelete = Model->FindModule(ModuleName);
-		Model->DeletedModules.Add(*Module);
-		Model->DeletedModules.Last().CachedChildren.Reset();
-		Model->Modules.RemoveSingle(*ModuleToDelete);
+		if (const FRigModuleReference* ModuleToDelete = Model->FindModule(ModuleName))
+		{
+			Model->DeletedModules.Add(*ModuleToDelete);
+			Model->DeletedModules.Last().CachedChildren.Reset();
+			Model->Modules.RemoveSingle(*ModuleToDelete);
+		}
 	}
 	
 	Model->UpdateCachedChildren();
@@ -1382,11 +1608,17 @@ bool UModularRigController::DeleteModule(const FName& InModuleName, bool bSetupU
 #if WITH_EDITOR
 	TransactionPtr.Reset();
 #endif
-	return false;
+	return true;
 }
 
 FName UModularRigController::RenameModule(const FName& InModuleName, const FName& InNewName, bool bSetupUndo)
 {
+	if (!Model)
+	{
+		UE_RIGVM_RAISE_SCRIPT_ERROR_OR_ENSURE(FString::Printf(TEXT("%hs: the controller doesn't hold a modular rig model."), __FUNCTION__));
+		return NAME_None;
+	}
+
 	FRigModuleReference* Module = FindModule(InModuleName);
 	if (!Module)
 	{
@@ -1529,7 +1761,7 @@ bool UModularRigController::CanRenameModule(const FName& InModuleName, const FNa
 	}
 
 	FString ErrorMessage;
-	if(!IsNameAvailable(InNewName, &ErrorMessage))
+	if(!IsNameAvailable(InNewName, &ErrorMessage, Module))
 	{
 		OutErrorMessage = FText::FromString(ErrorMessage);
 		return false;
@@ -1539,6 +1771,12 @@ bool UModularRigController::CanRenameModule(const FName& InModuleName, const FNa
 
 bool UModularRigController::ReparentModule(const FName& InModuleName, const FName& InNewParentModuleName, bool bSetupUndo)
 {
+	if (!Model)
+	{
+		UE_RIGVM_RAISE_SCRIPT_ERROR_OR_ENSURE(FString::Printf(TEXT("%hs: the controller doesn't hold a modular rig model."), __FUNCTION__));
+		return false;
+	}
+
 	FRigModuleReference* Module = FindModule(InModuleName);
 	if (!Module)
 	{
@@ -1591,6 +1829,12 @@ bool UModularRigController::ReparentModule(const FName& InModuleName, const FNam
 
 bool UModularRigController::ReorderModule(const FName& InModuleName, int32 InModuleIndex, bool bSetupUndo)
 {
+	if (!Model)
+	{
+		UE_RIGVM_RAISE_SCRIPT_ERROR_OR_ENSURE(FString::Printf(TEXT("%hs: the controller doesn't hold a modular rig model."), __FUNCTION__));
+		return false;
+	}
+
 	FRigModuleReference* Module = FindModule(InModuleName);
 	if (!Module)
 	{
@@ -1686,10 +1930,83 @@ bool UModularRigController::ReorderModule(const FName& InModuleName, int32 InMod
 	return true;
 }
 
+namespace UE::ControlRig::Private
+{
+	// Carries the case of a found occurrence over to the string replacing it. Only an occurrence
+	// which is entirely lower or entirely upper case says anything about the case to use.
+	static FString MatchCaseOfFoundString(const FString& InFoundString, const FString& InReplaceString)
+	{
+		const bool bIsLowerCase = InFoundString.Equals(InFoundString.ToLower(), ESearchCase::CaseSensitive);
+		const bool bIsUpperCase = InFoundString.Equals(InFoundString.ToUpper(), ESearchCase::CaseSensitive);
+
+		if (bIsLowerCase && !bIsUpperCase)
+		{
+			return InReplaceString.ToLower();
+		}
+		if (bIsUpperCase && !bIsLowerCase)
+		{
+			return InReplaceString.ToUpper();
+		}
+		return InReplaceString;
+	}
+
+	/**
+	 * Applies the search & replace of the mirror settings to a name.
+	 *
+	 * Module names are authored by the user while the names they get mirrored alongside - connection
+	 * targets, variable bindings - belong to rig elements imported from the mesh, and the two
+	 * conventionally spell the side suffix in a different case ("Leg_L" resolving to "thigh_l").
+	 * A case sensitive search & replace therefore only ever mirrors one of the two, so if it finds
+	 * nothing at all we search again ignoring case and carry the case of each occurrence over to the
+	 * replacement, mirroring "thigh_l" to "thigh_r" rather than to "thigh_R".
+	 */
+	static FString MirrorName(const FString& InName, const FRigVMMirrorSettings& InSettings)
+	{
+		if (InSettings.SearchString.IsEmpty())
+		{
+			return InName;
+		}
+
+		const FString CaseSensitiveResult = InName.Replace(*InSettings.SearchString, *InSettings.ReplaceString, ESearchCase::CaseSensitive);
+		if (!CaseSensitiveResult.Equals(InName, ESearchCase::CaseSensitive))
+		{
+			return CaseSensitiveResult;
+		}
+
+		const int32 SearchLength = InSettings.SearchString.Len();
+		FString Result;
+		int32 CopiedUpTo = 0;
+		int32 FoundIndex = InName.Find(InSettings.SearchString, ESearchCase::IgnoreCase, ESearchDir::FromStart, 0);
+		while (FoundIndex != INDEX_NONE)
+		{
+			Result += InName.Mid(CopiedUpTo, FoundIndex - CopiedUpTo);
+			Result += MatchCaseOfFoundString(InName.Mid(FoundIndex, SearchLength), InSettings.ReplaceString);
+			CopiedUpTo = FoundIndex + SearchLength;
+			FoundIndex = InName.Find(InSettings.SearchString, ESearchCase::IgnoreCase, ESearchDir::FromStart, CopiedUpTo);
+		}
+
+		if (CopiedUpTo == 0)
+		{
+			return InName;
+		}
+
+		Result += InName.Mid(CopiedUpTo);
+		return Result;
+	}
+}
+
 FName UModularRigController::MirrorModule(const FName& InModuleName, const FRigVMMirrorSettings& InSettings, bool bSetupUndo)
 {
+	if (!Model)
+	{
+		UE_RIGVM_RAISE_SCRIPT_ERROR_OR_ENSURE(FString::Printf(TEXT("%hs: the controller doesn't hold a modular rig model."), __FUNCTION__));
+		return NAME_None;
+	}
+
+	using namespace UE::ControlRig::Private;
+
 	FRigModuleReference* OriginalModule = FindModule(InModuleName);
-	if (!OriginalModule || !OriginalModule->ControlRigAssetReference.IsValid())
+	if (!OriginalModule || !OriginalModule->GetModuleAsset().IsValid())
 	{
 		return NAME_None;
 	}
@@ -1697,14 +2014,15 @@ FName UModularRigController::MirrorModule(const FName& InModuleName, const FRigV
 	FString NewModuleNameString = OriginalModule->Name.ToString();
 	if (!InSettings.SearchString.IsEmpty())
 	{
-		NewModuleNameString = NewModuleNameString.Replace(*InSettings.SearchString, *InSettings.ReplaceString, ESearchCase::CaseSensitive);
+		NewModuleNameString = MirrorName(NewModuleNameString, InSettings);
 		NewModuleNameString = GetSafeNewName(FRigName(NewModuleNameString)).ToString();
 	}
 
 	// Before any changes, gather all the information we need from the OriginalModule, as the pointer might become invalid afterwards
 	const FRigElementKeyRedirector::FKeyMap OriginalConnectionMap = Model->Connections.GetModuleConnectionMap(InModuleName);
+	const FName OriginalModuleName = OriginalModule->Name;
 	const TMap<FName, FString> OriginalBindings = OriginalModule->Bindings;
-	const FControlRigAssetStrongReference OriginalSource = OriginalModule->ControlRigAssetReference.LoadStrongReference();
+	const FControlRigAssetStrongReference OriginalSource = OriginalModule->GetModuleAsset();
 	const FName OriginalParentName = OriginalModule->ParentModuleName;
 	const FControlRigOverrideContainer OriginalConfigValues = OriginalModule->ConfigOverrides;
 
@@ -1719,26 +2037,36 @@ FName UModularRigController::MirrorModule(const FName& InModuleName, const FRigV
 
 	for (const  FRigElementKeyRedirector::FKeyPair& Pair : OriginalConnectionMap)
 	{
+		if (Pair.Value.IsEmpty())
+		{
+			continue;
+		}
+
+		TArray<FRigElementKey> NewTargetKeys;
+		NewTargetKeys.Reserve(Pair.Value.Num());
+
 		for(const FRigElementKey& Target : Pair.Value)
 		{
-			FString OriginalTargetName = Target.Name.ToString();
-			FString NewTargetName = OriginalTargetName.Replace(*InSettings.SearchString, *InSettings.ReplaceString, ESearchCase::CaseSensitive);
-			FRigElementKey NewTargetKey(*NewTargetName, Target.Type);
-
-			const FRigHierarchyModulePath NewConnectorPath(NewModuleName.ToString(), Pair.Key.Name.ToString());
-			FRigElementKey NewConnectorKey(NewConnectorPath.GetPathFName(), ERigElementType::Connector);
-			ConnectConnectorToElement(NewConnectorKey, NewTargetKey, bSetupUndo, false, false);
+			const FString OriginalTargetName = Target.Name.ToString();
+			const FString NewTargetName = MirrorName(OriginalTargetName, InSettings);
+			NewTargetKeys.Emplace(*NewTargetName, Target.Type);
 		}
+
+		const FRigHierarchyModulePath NewConnectorPath(NewModuleName.ToString(), Pair.Key.Name.ToString());
+		const FRigElementKey NewConnectorKey(NewConnectorPath.GetPathFName(), ERigElementType::Connector);
+		ConnectConnectorToElements(NewConnectorKey, NewTargetKeys, bSetupUndo, false, false);
 	}
 
 	for (const TPair<FName, FString>& Pair : OriginalBindings)
 	{
-		FString NewSourcePath = Pair.Value.Replace(*InSettings.SearchString, *InSettings.ReplaceString, ESearchCase::CaseSensitive);
+		FString NewSourcePath = MirrorName(Pair.Value, InSettings);
 		BindModuleVariable(NewModuleName, Pair.Key, NewSourcePath, bSetupUndo);
 	}
 
 	TSet<FString> ConfigValueSet;
 #if WITH_EDITOR
+	// Iterated on the struct that declares them, but addressed by override path - hence the prefix.
+	const FString& OverrideRootPath = OriginalSource.GetOverrideRootPath();
 	for (TFieldIterator<FProperty> PropertyIt(OriginalSource.GetVariablesStruct()); PropertyIt; ++PropertyIt)
 	{
 		const FProperty* Property = *PropertyIt;
@@ -1773,7 +2101,7 @@ FName UModularRigController::MirrorModule(const FName& InModuleName, const FRigV
 		}
 
 		FString NewValueStr;
-		if (const FControlRigOverrideValue* OriginalValue = OriginalConfigValues.Find(Property->GetName(), OriginalModule->Name))
+		if (const FControlRigOverrideValue* OriginalValue = OriginalConfigValues.Find(OverrideRootPath + Property->GetName(), OriginalModuleName))
 		{
 			if (bIsVector)
 			{
@@ -1809,9 +2137,10 @@ FName UModularRigController::MirrorModule(const FName& InModuleName, const FRigV
 			}
 		}
 
-		ConfigValueSet.Add(Property->GetName());
+		ConfigValueSet.Add(OverrideRootPath + Property->GetName());
 
-		const FControlRigOverrideValue NewValue(Property->GetName(), OriginalSource.GetVariablesStruct(), NewValueStr, NewModuleName);
+		const FControlRigOverrideValue NewValue(OverrideRootPath + Property->GetName(),
+			OriginalSource.GetOverrideOwnerStruct(), OriginalSource.GetOverrideSubjectMemory(), NewValueStr, NewModuleName);
 		SetConfigValueInModule(NewModuleName, NewValue, bSetupUndo);
 	}
 #endif
@@ -1821,7 +2150,12 @@ FName UModularRigController::MirrorModule(const FName& InModuleName, const FRigV
 	{
 		if (!ConfigValueSet.Contains(OriginalOverride.GetPath()))
 		{
-			SetConfigValueInModule(NewModuleName, OriginalOverride, bSetupUndo);
+			// the container hashes the subject key into its lookup, so an override still keyed to the
+			// original module would be invisible to any Find/Contains against the new module's name
+			FControlRigOverrideValue NewOverride = OriginalOverride;
+			NewOverride.SubjectKey = NewModuleName;
+			NewOverride.UpdateHash();
+			SetConfigValueInModule(NewModuleName, NewOverride, bSetupUndo);
 		}
 	}
 	
@@ -1835,6 +2169,12 @@ bool UModularRigController::SwapModuleClass(const FName& InModuleName, TSubclass
 
 bool UModularRigController::SwapModuleSource(const FName& InModuleName, FControlRigAssetStrongReference InNewSource, bool bSetupUndo)
 {
+	if (!Model)
+	{
+		UE_RIGVM_RAISE_SCRIPT_ERROR_OR_ENSURE(FString::Printf(TEXT("%hs: the controller doesn't hold a modular rig model."), __FUNCTION__));
+		return false;
+	}
+
 	FRigModuleReference* Module = FindModule(InModuleName);
 	if (!Module)
 	{
@@ -1854,10 +2194,20 @@ bool UModularRigController::SwapModuleSource(const FName& InModuleName, FControl
 		return false;
 	}
 
-	if (Module->ControlRigAssetReference.Get() == InNewSource.Get())
+	if (Module->GetModuleAsset().Get() == InNewSource.Get())
 	{
 		// Nothing to do here
 		return true;
+	}
+
+	// RefreshModuleVariables below needs the new source to supply the struct the overrides are rooted
+	// on. Check before committing: past here connectors are already gone, and the state a failure would
+	// leave - module on one source, overrides on another - is what makes an owner unresolvable on load.
+	if (InNewSource.GetOverrideOwnerStruct() == nullptr)
+	{
+		UE_LOGF(LogControlRig, Error, "Cannot swap module %ls to %ls: the new source provides no variables struct to re-bind its overrides to.",
+			*InModuleName.ToString(), *InNewSource.GetPathName());
+		return false;
 	}
 
 #if WITH_EDITOR
@@ -1869,7 +2219,7 @@ bool UModularRigController::SwapModuleSource(const FName& InModuleName, FControl
 	}
 #endif
 
-	Module->ControlRigAssetReference = InNewSource.Get();
+	Module->SetModuleAsset(InNewSource);
 
 	// Remove invalid connectors/connections
 	{
@@ -1909,7 +2259,15 @@ bool UModularRigController::SwapModuleSource(const FName& InModuleName, FControl
 		}
 	}
 
-	// Remove config values and bindings that are not supported anymore
+	// Remove config values and bindings that are not supported anymore. This module goes first and
+	// alone, so a failed re-bind is reported against the swap rather than lost in a pass over all of them.
+	if (!RefreshModuleVariables(Module))
+	{
+		UE_LOGF(LogControlRig, Error, "Module %ls was repointed to %ls but its overrides could not be re-bound; they still reference the previous source and will not resolve when this asset is loaded again.",
+			*InModuleName.ToString(), *InNewSource.GetPathName());
+	}
+
+	// Other modules can hold bindings that named this one.
 	RefreshModuleVariables();
 
 	Notify(EModularRigNotification::ModuleClassChanged, Module);
@@ -1928,6 +2286,12 @@ bool UModularRigController::SwapModulesOfClass(TSubclassOf<UControlRig> InOldCla
 
 bool UModularRigController::SwapModulesWithSource(FControlRigAssetStrongReference InOldSource, FControlRigAssetStrongReference InNewSource, bool bSetupUndo)
 {
+	if (!Model)
+	{
+		UE_RIGVM_RAISE_SCRIPT_ERROR_OR_ENSURE(FString::Printf(TEXT("%hs: the controller doesn't hold a modular rig model."), __FUNCTION__));
+		return false;
+	}
+
 #if WITH_EDITOR
 	TSharedPtr<FScopedTransaction> TransactionPtr;
 	if (bSetupUndo)
@@ -1939,7 +2303,7 @@ bool UModularRigController::SwapModulesWithSource(FControlRigAssetStrongReferenc
 	
 	Model->ForEachModule([this, &InOldSource, &InNewSource, bSetupUndo](const FRigModuleReference* Module) -> bool
 	{
-		if (Module->ControlRigAssetReference.Get() == InOldSource.Get())
+		if (Module->GetModuleAsset().Get() == InOldSource.Get())
 		{
 			SwapModuleSource(Module->Name, InNewSource, bSetupUndo);
 		}
@@ -1955,6 +2319,12 @@ bool UModularRigController::SwapModulesWithSource(FControlRigAssetStrongReferenc
 
 bool UModularRigController::SelectModule(const FName& InModuleName, const bool InSelected)
 {
+	if (!Model)
+	{
+		UE_RIGVM_RAISE_SCRIPT_ERROR_OR_ENSURE(FString::Printf(TEXT("%hs: the controller doesn't hold a modular rig model."), __FUNCTION__));
+		return false;
+	}
+
 	const bool bCurrentlySelected = Model->SelectedModuleNames.Contains(InModuleName);
 	if(bCurrentlySelected == InSelected)
 	{
@@ -1987,6 +2357,12 @@ bool UModularRigController::DeselectModule(const FName& InModuleName)
 
 bool UModularRigController::SetModuleSelection(const TArray<FName>& InModuleNames)
 {
+	if (!Model)
+	{
+		UE_RIGVM_RAISE_SCRIPT_ERROR_OR_ENSURE(FString::Printf(TEXT("%hs: the controller doesn't hold a modular rig model."), __FUNCTION__));
+		return false;
+	}
+
 	bool bResult = false;
 	const TArray<FName> OldSelection = GetSelectedModules();
 
@@ -2016,6 +2392,12 @@ bool UModularRigController::SetModuleSelection(const TArray<FName>& InModuleName
 
 TArray<FName> UModularRigController::GetAllModules() const
 {
+	if (!Model)
+	{
+		UE_RIGVM_RAISE_SCRIPT_ERROR_OR_ENSURE(FString::Printf(TEXT("%hs: the controller doesn't hold a modular rig model."), __FUNCTION__));
+		return TArray<FName>();
+	}
+
 	TArray<FName> Names;
 	Model->ForEachModule([&Names](const FRigModuleReference* Module) -> bool
 	{
@@ -2027,6 +2409,12 @@ TArray<FName> UModularRigController::GetAllModules() const
 
 TArray<FName> UModularRigController::GetSelectedModules() const
 {
+	if (!Model)
+	{
+		UE_RIGVM_RAISE_SCRIPT_ERROR_OR_ENSURE(FString::Printf(TEXT("%hs: the controller doesn't hold a modular rig model."), __FUNCTION__));
+		return TArray<FName>();
+	}
+
 	return Model->SelectedModuleNames;
 }
 
@@ -2040,18 +2428,20 @@ void UModularRigController::RefreshModuleVariables(bool bSetupUndo)
 	});
 }
 
-void UModularRigController::RefreshModuleVariables(const FRigModuleReference* InModule, bool bSetupUndo)
+bool UModularRigController::RefreshModuleVariables(const FRigModuleReference* InModule, bool bSetupUndo)
 {
 	if (!InModule)
 	{
-		return;
+		return false;
 	}
-	
+
 	// avoid dead class pointers
-	const FControlRigAssetStrongReference ModuleSource = InModule->ControlRigAssetReference.LoadStrongReference();
+	const FControlRigAssetStrongReference ModuleSource = InModule->GetModuleAsset();
 	if(!ModuleSource.IsValid())
 	{
-		return;
+		UE_LOGF(LogControlRig, Verbose, "Cannot refresh variables for module %ls: its source %ls is not loaded, so its overrides are still bound to whatever they referenced before.",
+			*InModule->Name.ToString(), *InModule->GetModuleAsset().GetPathName());
+		return false;
 	}
 
 	// Make sure the provided module belongs to our ModularRigModel
@@ -2059,7 +2449,7 @@ void UModularRigController::RefreshModuleVariables(const FRigModuleReference* In
 	FRigModuleReference* Module = FindModule(ModuleName);
 	if (Module != InModule)
 	{
-		return;
+		return false;
 	}
 
 #if WITH_EDITOR
@@ -2071,6 +2461,8 @@ void UModularRigController::RefreshModuleVariables(const FRigModuleReference* In
 	}
 #endif
 
+	// Iterated on the struct that declares them, but addressed by override path - hence the prefix.
+	const FString& OverrideRootPath = ModuleSource.GetOverrideRootPath();
 	for (TFieldIterator<FProperty> PropertyIt(ModuleSource.GetVariablesStruct()); PropertyIt; ++PropertyIt)
 	{
 		const FProperty* Property = *PropertyIt;
@@ -2081,7 +2473,7 @@ void UModularRigController::RefreshModuleVariables(const FRigModuleReference* In
 		const bool bIsInstanceEditable = !Property->HasAnyPropertyFlags(CPF_DisableEditOnInstance);
 		if (bIsAdvanced || !bIsPublic || !bIsInstanceEditable)
 		{
-			FString PropertyName = Property->GetName();
+			FString PropertyName = OverrideRootPath + Property->GetName();
 			FString PropertyPrefix = PropertyName + TEXT("->");
 
 			TArray<FString> ConfigValuesToRemove;
@@ -2121,35 +2513,32 @@ void UModularRigController::RefreshModuleVariables(const FRigModuleReference* In
 	Module->Bindings.Reset();
 	for (const FControlRigOverrideValue& Override : ConfigOverrides)
 	{
-		// Make sure the Override properties belong to the module class
-		FControlRigOverrideValue CorrectedOverride = Override;
-		if (CorrectedOverride.GetRootProperty() == nullptr)
+		// A swap can cross representations, and then the path itself has to change: the root prefix differs
+		// and a blueprint variable's name is sanitized once it lives in a property bag. Rebinding the owner
+		// alone would leave every override still addressing the module it came from. Conversion also
+		// re-roots a record left on the module's property bag, which PatchModelsOnLoad would otherwise own.
+		const FString ConvertedPath = ModuleSource.ConvertOverridePath(Override.GetPath());
+		const FControlRigOverrideValue CorrectedOverride(ConvertedPath, ModuleSource.GetOverrideOwnerStruct(),
+			ModuleSource.GetOverrideSubjectMemory(), Override.ToString(), Override.GetSubjectKey());
+		if (CorrectedOverride.IsValid())
 		{
-			UE_LOGF(LogControlRig, Display, "Cannot determine root property '%ls' in instance class %ls.", *CorrectedOverride.GetPath(), *Module->ControlRigAssetReference.GetPathName());
-			continue;
+			SetConfigValueInModule(ModuleName, CorrectedOverride, false);
 		}
-		if (CorrectedOverride.GetLeafProperty() == nullptr)
+		else
 		{
-			UE_LOGF(LogControlRig, Display, "Cannot determine leaf property '%ls' in instance class %ls.", *CorrectedOverride.GetPath(), *Module->ControlRigAssetReference.GetPathName());
-			continue;
-		}
-		if(Override.GetRootProperty()->GetOwnerUObject() != Module->ControlRigAssetReference.Get())
-		{
-			for (int32 i=0; i<Override.Properties.Num(); i++)
+			// Warning where someone can act on it, Display in a cook where nobody can. At Display
+			// everywhere - as this was - a swap could shed values without anything reading as a problem.
+			const FString Message = FString::Printf(TEXT("Dropping override '%ls' on module '%ls' of rig '%ls': it does not resolve against the module's current source %ls."),
+				*Override.GetPath(), *ModuleName.ToString(), *GetPathNameSafe(GetOuter()), *Module->GetModuleAsset().GetPathName());
+			if (IsRunningCookCommandlet())
 			{
-				const FControlRigOverrideValue::FPropertyInfo& Property = Override.Properties[i];
-				if (const FProperty* TargetProperty = Module->ControlRigAssetReference.LoadStrongReference().FindVariablePropertyByName(Property.Property->GetFName()))
-				{
-					CorrectedOverride.Properties[i].Property = const_cast<FProperty*>(TargetProperty);
-				}
-				else
-				{
-					UE_LOGF(LogControlRig, Error, "Provided path '%ls' does not belong to the module instance class %ls.", *ModuleName.ToString(), *Module->ControlRigAssetReference.GetPathName());
-					continue;
-				}
+				UE_LOGF(LogControlRig, Display, "%ls", *Message);
+			}
+			else
+			{
+				UE_LOGF(LogControlRig, Warning, "%ls", *Message);
 			}
 		}
-		SetConfigValueInModule(ModuleName, CorrectedOverride, false);
 	}
 	for (const TPair<FName, FString>& Pair : Bindings)
 	{
@@ -2201,10 +2590,18 @@ void UModularRigController::RefreshModuleVariables(const FRigModuleReference* In
 #if WITH_EDITOR
 	TransactionPtr.Reset();
 #endif
+
+	return true;
 }
 
 FString UModularRigController::ExportModuleSettingsToString(TArray<FName> InModuleNames) const
 {
+	if (!Model)
+	{
+		UE_RIGVM_RAISE_SCRIPT_ERROR_OR_ENSURE(FString::Printf(TEXT("%hs: the controller doesn't hold a modular rig model."), __FUNCTION__));
+		return FString();
+	}
+
 	FModularRigModuleSettingsSetForClipboard Content;
 	for(const FName& ModuleName : InModuleNames)
 	{
@@ -2215,16 +2612,17 @@ FString UModularRigController::ExportModuleSettingsToString(TArray<FName> InModu
 				continue;
 			}
 			
-			const UStruct* ControlRigClass = Module->ControlRigAssetReference.LoadStrongReference().GetVariablesStruct();
+			const FControlRigAssetStrongReference AssetReference = Module->GetModuleAsset();
+			const UStruct* ControlRigClass = AssetReference.GetVariablesStruct();
 			if(!ControlRigClass)
 			{
-				UE_LOGF(LogControlRig, Error, "Module '%ls' does not have a valid control rig class (%ls) associated.", *ModuleName.ToString(), *Module->ControlRigAssetReference.GetPathName());
+				UE_LOGF(LogControlRig, Error, "Module '%ls' does not have a valid control rig class (%ls) associated.", *ModuleName.ToString(), *Module->GetModuleAsset().GetPathName());
 				return FString();
 			}
 
 			FModularRigModuleSettingsForClipboard& Settings = Content.Settings.Add(ModuleName);
 			
-			Settings.ModuleClass = Module->ControlRigAssetReference.ToSoftObjectPath();
+			Settings.ModuleClass = Module->GetModuleAsset().ToSoftObjectPath();
 
 			// store the overrides as configured by the user
 			for(const FControlRigOverrideValue& Override : Module->ConfigOverrides)
@@ -2244,10 +2642,11 @@ FString UModularRigController::ExportModuleSettingsToString(TArray<FName> InModu
 					continue;
 				}
 
-				const FString PropertyPath = Property->GetName();
+				// Iterated on the struct that declares them, but stored by override path.
+				const FString PropertyPath = AssetReference.GetOverrideRootPath() + Property->GetName();
 
 				// store the default
-				const FControlRigOverrideValue Default(PropertyPath, ControlRigClass, Module->ControlRigAssetReference.LoadStrongReference().GetVariablesMemory());
+				const FControlRigOverrideValue Default(PropertyPath, AssetReference.GetOverrideOwnerStruct(), AssetReference.GetOverrideSubjectMemory());
 				if(Default.IsValid())
 				{
 					Settings.Defaults.Add(Default.GetPath(), Default.ToString());
@@ -2271,6 +2670,12 @@ FString UModularRigController::ExportModuleSettingsToString(TArray<FName> InModu
 
 bool UModularRigController::ImportModuleSettingsFromString(FString InContent, TArray<FName> InOptionalModuleNames, bool bSetupUndo)
 {
+	if (!Model)
+	{
+		UE_RIGVM_RAISE_SCRIPT_ERROR_OR_ENSURE(FString::Printf(TEXT("%hs: the controller doesn't hold a modular rig model."), __FUNCTION__));
+		return false;
+	}
+
 	FControlRigOverrideValueErrorPipe ErrorPipe(ELogVerbosity::Warning, [this](const TCHAR* V, ELogVerbosity::Type Verbosity)
 	{
 		UE_LOGF(LogControlRig, Warning, "Error during import: %ls", V);
@@ -2331,15 +2736,14 @@ bool UModularRigController::ImportModuleSettingsFromString(FString InContent, TA
 				continue;
 			}
 
-			const FControlRigAssetSoftReference ControlRigSoftClass = Module->ControlRigAssetReference;
-			const FControlRigAssetStrongReference ControlRigClass = ControlRigSoftClass.LoadStrongReference();
+			const FControlRigAssetStrongReference ControlRigClass = Module->GetModuleAsset();
 			if(!ControlRigClass.IsValid())
 			{
-				UE_LOGF(LogControlRig, Error, "Module '%ls' does not have a valid control rig class (%ls) associated.", *ModuleName.ToString(), *Module->ControlRigAssetReference.GetPathName());
+				UE_LOGF(LogControlRig, Error, "Module '%ls' does not have a valid control rig class (%ls) associated.", *ModuleName.ToString(), *Module->GetModuleAsset().GetPathName());
 				return false;
 			}
 			
-			if(Module->ControlRigAssetReference.ToSoftObjectPath() != Content.Settings.FindChecked(ModuleName).ModuleClass)
+			if(Module->GetModuleAsset().ToSoftObjectPath() != Content.Settings.FindChecked(ModuleName).ModuleClass)
 			{
 				UE_LOGF(LogControlRig, Warning, "Classes for Module '%ls' don't match between the current rig and the clipboard content. Still attempting to apply settings.", *ModuleName.ToString());
 			}
@@ -2368,14 +2772,14 @@ bool UModularRigController::ImportModuleSettingsFromString(FString InContent, TA
 					UE_LOGF(LogControlRig, Warning, "Problem during import of property '%ls' for module '%ls': %ls", *Pair.Key, *ModuleName.ToString(), V);
 				};
 
-				const FControlRigOverrideValue CopiedDefault(Pair.Key, ControlRigClass.GetVariablesStruct(), Pair.Value, Module->Name, ReportFunction);
+				const FControlRigOverrideValue CopiedDefault(Pair.Key, ControlRigClass.GetOverrideOwnerStruct(), ControlRigClass.GetOverrideSubjectMemory(), Pair.Value, Module->Name, ReportFunction);
 				if(!CopiedDefault.IsValid())
 				{
 					UE_LOGF(LogControlRig, Warning, "Cannot apply top level override Module '%ls' with path '%ls'.", *ModuleName.ToString(), *Pair.Key);
 					continue;
 				}
 				
-				const FControlRigOverrideValue DefaultOverride(CopiedDefault.GetPath(), ControlRigClass.GetVariablesStruct(), ControlRigClass.GetVariablesMemory(), Module->Name);
+				const FControlRigOverrideValue DefaultOverride(CopiedDefault.GetPath(), ControlRigClass.GetOverrideOwnerStruct(), ControlRigClass.GetOverrideSubjectMemory(), Module->Name);
 				if(DefaultOverride.Identical(CopiedDefault))
 				{
 					continue;
@@ -2383,7 +2787,7 @@ bool UModularRigController::ImportModuleSettingsFromString(FString InContent, TA
 				
 				// copy the original default to the temporary rig
 				//CopiedDefault.CopyToUObject(TemporaryRig);
-				(void) CopiedDefault.CopyToSubject(TemporaryRig->GetVariablesMemory(), TemporaryRig->GetVariablesStruct());
+				(void) CopiedDefault.CopyToSubject(TemporaryRig->GetOverrideSubjectMemory(), TemporaryRig->GetOverrideOwnerStruct());
 
 				// copy all other overrides that potentially sit under there
 				for(const TPair<FString,FString>& OverridePair : Settings.Overrides)
@@ -2392,18 +2796,18 @@ bool UModularRigController::ImportModuleSettingsFromString(FString InContent, TA
 					{
 						continue;
 					}
-					const FControlRigOverrideValue ChildOverride(OverridePair.Key, ControlRigClass.GetVariablesStruct(), OverridePair.Value, Module->Name, ReportFunction);
+					const FControlRigOverrideValue ChildOverride(OverridePair.Key, ControlRigClass.GetOverrideOwnerStruct(), ControlRigClass.GetOverrideSubjectMemory(), OverridePair.Value, Module->Name, ReportFunction);
 					if(!ChildOverride.IsValid())
 					{
 						continue;
 					}
 
 					// ChildOverride.CopyToUObject(TemporaryRig);
-					(void) ChildOverride.CopyToSubject(TemporaryRig->GetVariablesMemory(), TemporaryRig->GetVariablesStruct());
+					(void) ChildOverride.CopyToSubject(TemporaryRig->GetOverrideSubjectMemory(), TemporaryRig->GetOverrideOwnerStruct());
 				}
 
 				// construct the new override from the temporary rig, combining the copied default and any additional child override
-				const FControlRigOverrideValue CombinedOverride(CopiedDefault.GetPath(), ControlRigClass.GetVariablesStruct(), TemporaryRig, Module->Name);
+				const FControlRigOverrideValue CombinedOverride(CopiedDefault.GetPath(), TemporaryRig->GetOverrideOwnerStruct(), TemporaryRig->GetOverrideSubjectMemory(), Module->Name);
 				if(!CombinedOverride.IsValid())
 				{
 					continue;
@@ -2421,7 +2825,7 @@ bool UModularRigController::ImportModuleSettingsFromString(FString InContent, TA
 					UE_LOGF(LogControlRig, Warning, "Problem during import of property '%ls' for module '%ls': %ls", *Pair.Key, *ModuleName.ToString(), V);
 				};
 				
-				const FControlRigOverrideValue UserProvidedOverride(Pair.Key, ControlRigClass.GetVariablesStruct(), Pair.Value, Module->Name, ReportFunction);
+				const FControlRigOverrideValue UserProvidedOverride(Pair.Key, ControlRigClass.GetOverrideOwnerStruct(), ControlRigClass.GetOverrideSubjectMemory(), Pair.Value, Module->Name, ReportFunction);
 				if(!UserProvidedOverride.IsValid())
 				{
 					UE_LOGF(LogControlRig, Warning, "Cannot apply top level override Module '%ls' with path '%ls'.", *ModuleName.ToString(), *Pair.Key);

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "AI/MassEngineNavigationProcessors.h"
 
@@ -14,6 +15,7 @@
 #include "AI/Navigation/NavCollisionBase.h"
 #include "AI/Navigation/NavigationElement.h"
 #include "AI/Navigation/NavigationRelevantData.h"
+#include "HAL/IConsoleManager.h"
 
 // Helper
 
@@ -21,6 +23,49 @@
 
 namespace UE::NavigationRelevant
 {
+
+// When enabled, a moving entity is removed from the navmesh while it moves and only (re)added once it has
+// settled, so continuous motion does not rebuild navigation every frame.
+static bool bThrottleNavigationDirtyUpdates = true;
+static FAutoConsoleVariableRef CVarThrottleNavigationDirtyUpdates(
+	TEXT("mass.navigation.ThrottleDirtyUpdates"),
+	bThrottleNavigationDirtyUpdates,
+	TEXT("When true, a moving entity is removed from the navmesh while it moves and re-added once it settles, instead of rebuilding navigation on every transform change."));
+
+// Movement past which a settled entity is considered to have changed its navigation footprint enough to update.
+static constexpr float NavigationDirtyDistanceThreshold = 50.f;    // cm
+static constexpr float NavigationDirtyRotationThresholdDeg = 15.f; // degrees
+static constexpr float NavigationDirtyScaleThreshold = 0.1f;       // per-axis absolute
+
+// Speed at or above which the entity counts as moving and is kept out of the navmesh
+static constexpr float NavigationMovingSpeedThreshold = 7.f;       // cm/s
+
+// Minimum per-sample displacement for a move to count as motion. Filters physics jitter at rest, which the
+// position-difference speed estimate (we have no velocity fragment) would otherwise read as a high speed.
+static constexpr float NavigationJitterDistanceThreshold = 1.f;    // cm
+
+// Time without a qualifying move after which a settled entity is (re)added to the navmesh
+static constexpr float NavigationSettleDelaySeconds = 2.f;
+
+// Internal signal this processor schedules on itself to re-evaluate an entity once it has stopped moving.
+const FName NavigationSettleSignalName(TEXT("NavigationSettleCheck"));
+
+// Returns true if the entity moved far enough from the last dirtied transform to warrant a navigation update.
+bool HasMovedEnoughToDirtyNavigation(const FTransform& NewTransform, const FTransform& LastDirtiedTransform)
+{
+	if ((NewTransform.GetLocation() - LastDirtiedTransform.GetLocation()).SizeSquared() >= FMath::Square(NavigationDirtyDistanceThreshold))
+	{
+		return true;
+	}
+
+	const double DeltaRotationDeg = FMath::RadiansToDegrees(NewTransform.GetRotation().AngularDistance(LastDirtiedTransform.GetRotation()));
+	if (DeltaRotationDeg >= NavigationDirtyRotationThresholdDeg)
+	{
+		return true;
+	}
+
+	return !NewTransform.GetScale3D().Equals(LastDirtiedTransform.GetScale3D(), NavigationDirtyScaleThreshold);
+}
 
 bool IsNavigationRelevant(const FMassPhysicsCollisionSettingsFragment& CollisionSettingsFragment,
 	const FMassStaticMeshFragment& MeshFragment,
@@ -182,6 +227,9 @@ void UMassNavigationElementProcessor::Execute(FMassEntityManager& EntityManager,
 			const FMassStaticMeshFragment& MeshFragment = Context.GetConstSharedFragment<FMassStaticMeshFragment>();
 			const FMassPhysicsCollisionSettingsFragment& CollisionSettingsFragment = Context.GetConstSharedFragment<FMassPhysicsCollisionSettingsFragment>();
 
+			const UWorld* World = EntityManagerOwner->GetWorld();
+			const double NowSeconds = World ? World->GetTimeSeconds() : 0.;
+
 			for (FMassExecutionContext::FEntityIterator EntityIt = Context.CreateEntityIterator(); EntityIt; ++EntityIt)
 			{
 				const FMassEntityHandle EntityHandle = Context.GetEntity(EntityIt);
@@ -197,10 +245,16 @@ void UMassNavigationElementProcessor::Execute(FMassEntityManager& EntityManager,
 				FMassArchetypeSharedFragmentValues SharedValues;
 				SharedValues.Add(ParametersSharedFragment);
 
+				const FTransform& EntityTransform = TransformFragments[EntityIt].GetTransform();
 				FNavigationElement Element(*EntityManagerOwner, EntityHandle.AsNumber());
 				ConfigureElement(EntityManagerOwner, Element, MeshFragment, TransformFragments[EntityIt], ParametersSharedFragment.Get<const FMassNavigationRelevantParameters>());
 				const FNavigationElementHandle NavigationElementHandle = FNavigationSystem::AddNavigationElement(EntityManagerOwner->GetWorld(), MoveTemp(Element));
-				Context.Defer().AddFragmentInstancesWithSharedFragments(EntityHandle, MoveTemp(SharedValues), FMassNavigationRelevantFragment(NavigationElementHandle), FMassNavigationEvaluatedTag{});
+
+				FMassNavigationRelevantFragment NavigationRelevantFragment(NavigationElementHandle);
+				NavigationRelevantFragment.LastDirtiedTransform = EntityTransform;
+				NavigationRelevantFragment.LastSampledLocation = EntityTransform.GetLocation();
+				NavigationRelevantFragment.LastSampledTimeSeconds = NowSeconds;
+				Context.Defer().AddFragmentInstancesWithSharedFragments(EntityHandle, MoveTemp(SharedValues), MoveTemp(NavigationRelevantFragment), FMassNavigationEvaluatedTag{});
 			}
 		});
 }
@@ -225,6 +279,7 @@ void UMassDirtyNavigationRelevantUpdateProcessor::InitializeInternal(UObject& Ow
 		{
 			SubscribeToSignal(*SignalSubsystem, UE::Mass::Signals::TransformChanged);
 			SubscribeToSignal(*SignalSubsystem, UE::Mass::Signals::MeshChanged);
+			SubscribeToSignal(*SignalSubsystem, UE::NavigationRelevant::NavigationSettleSignalName);
 		}
 	}
 }
@@ -248,8 +303,19 @@ void UMassDirtyNavigationRelevantUpdateProcessor::SignalEntities(
 	const UObject* EntityManagerOwner = ExecutionContext.GetEntityManagerChecked().GetOwner();
 	check(EntityManagerOwner);
 
+	UWorld* World = GetWorld();
+	UMassSignalSubsystem* SignalSubsystem = World ? World->GetSubsystem<UMassSignalSubsystem>() : nullptr;
+
+	// SignalEntities only runs because the signal subsystem delivered a signal to this world, so both are normally
+	// valid; bail out rather than run the speed/settle math against a null world if that ever does not hold.
+	if (!World || !SignalSubsystem)
+	{
+		return;
+	}
+
+	TArray<FName> SignalsForEntity;
 	EntityQuery.ForEachEntityChunk(ExecutionContext,
-		[EntityManagerOwner, World = GetWorld()](FMassExecutionContext& Context)
+		[EntityManagerOwner, World, SignalSubsystem, &EntitySignals, &SignalsForEntity](FMassExecutionContext& Context)
 		{
 			const TConstArrayView<FTransformFragment> TransformFragments = Context.GetFragmentView<FTransformFragment>();
 			const TArrayView<FMassNavigationRelevantFragment> NavigationRelevantFragments = Context.GetMutableFragmentView<FMassNavigationRelevantFragment>();
@@ -258,27 +324,142 @@ void UMassDirtyNavigationRelevantUpdateProcessor::SignalEntities(
 			const FMassStaticMeshFragment& MeshFragment = Context.GetConstSharedFragment<FMassStaticMeshFragment>();
 			const FMassNavigationRelevantParameters& NavigationRelevantParameters = Context.GetConstSharedFragment<FMassNavigationRelevantParameters>();
 
+			const double NowSeconds = World->GetTimeSeconds();
+
+			// Add the element if it is not registered yet, otherwise update it in place. Refreshes LastDirtiedTransform.
+			auto DirtyNavigationElement =
+				[EntityManagerOwner, World, &Context, &NavigationRelevantFragments,
+				&TransformFragments, &MeshFragment, &NavigationRelevantParameters]
+				(const FMassExecutionContext::FEntityIterator& EntityIt)
+			{
+				FMassNavigationRelevantFragment& NavFragment = NavigationRelevantFragments[EntityIt];
+				FNavigationElement Element(*EntityManagerOwner, Context.GetEntity(EntityIt).AsNumber());
+				ConfigureElement(EntityManagerOwner, Element, MeshFragment, TransformFragments[EntityIt], NavigationRelevantParameters);
+				if (NavFragment.Handle.IsValid())
+				{
+					FNavigationSystem::UpdateNavigationElement(World, NavFragment.Handle, MoveTemp(Element));
+				}
+				else
+				{
+					NavFragment.Handle = FNavigationSystem::AddNavigationElement(World, MoveTemp(Element));
+				}
+				NavFragment.LastDirtiedTransform = TransformFragments[EntityIt].GetTransform();
+			};
+
 			for (FMassExecutionContext::FEntityIterator EntityIt = Context.CreateEntityIterator(); EntityIt; ++EntityIt)
 			{
-				const bool bWasRelevant = NavigationRelevantFragments[EntityIt].Handle.IsValid();
+				FMassNavigationRelevantFragment& NavFragment = NavigationRelevantFragments[EntityIt];
+				const FTransform& CurrentTransform = TransformFragments[EntityIt].GetTransform();
+				const bool bWasRegistered = NavFragment.Handle.IsValid();
 
-				if (IsNavigationRelevant(CollisionSettingsFragment, MeshFragment, TransformFragments[EntityIt]))
+				SignalsForEntity.Reset();
+				EntitySignals.GetSignalsForEntity(Context.GetEntity(EntityIt), SignalsForEntity);
+				const bool bMeshChanged = SignalsForEntity.Contains(UE::Mass::Signals::MeshChanged);
+				const bool bTransformChanged = SignalsForEntity.Contains(UE::Mass::Signals::TransformChanged);
+				const bool bSettleCheck = SignalsForEntity.Contains(NavigationSettleSignalName);
+
+				// A settle signal that fires is no longer in flight: clear the flag now, before any early-out, so it stays
+				// accurate across relevance changes and we never leave the flag set with no signal queued (or vice versa).
+				if (bSettleCheck)
 				{
-					FNavigationElement Element(*EntityManagerOwner, Context.GetEntity(EntityIt).AsNumber());
-					ConfigureElement(EntityManagerOwner, Element, MeshFragment, TransformFragments[EntityIt], NavigationRelevantParameters);
+					NavFragment.bSettleCheckScheduled = false;
+				}
 
-					if (bWasRelevant)
+				// No longer navigation-relevant (e.g. collision disabled or zero scale): make sure it is unregistered.
+				if (!IsNavigationRelevant(CollisionSettingsFragment, MeshFragment, TransformFragments[EntityIt]))
+				{
+					if (bWasRegistered)
 					{
-						FNavigationSystem::UpdateNavigationElement(World, NavigationRelevantFragments[EntityIt].Handle, MoveTemp(Element));
+						FNavigationSystem::RemoveNavigationElement(World, NavFragment.Handle);
+						NavFragment.Handle.Invalidate();
+					}
+
+					// Keep the settle alive if it fired here: the entity may regain relevance with no further signal to
+					// wake us, so retry until it is relevant again (and re-added) or destroyed.
+					if (bSettleCheck && bThrottleNavigationDirtyUpdates)
+					{
+						SignalSubsystem->DelaySignalEntityDeferred(Context, NavigationSettleSignalName, Context.GetEntity(EntityIt), NavigationSettleDelaySeconds);
+						NavFragment.bSettleCheckScheduled = true;
+					}
+
+					continue;
+				}
+
+				// Throttling disabled: restore the original behavior of dirtying on every transform or mesh change. Also
+				// re-add if a previous throttled run removed the element, so toggling the cvar off cannot leave it stale.
+				if (!bThrottleNavigationDirtyUpdates)
+				{
+					if (bTransformChanged || bMeshChanged || !NavFragment.Handle.IsValid())
+					{
+						DirtyNavigationElement(EntityIt);
+					}
+					continue;
+				}
+
+				// A move below the jitter floor is treated as rest: we neither read it as speed nor advance the sample, so
+				// rest jitter cannot be mistaken for motion nor keep the settle clock from advancing.
+				bool bMovingFast = false;
+				if (bTransformChanged)
+				{
+					const double DeltaTimeSeconds = NowSeconds - NavFragment.LastSampledTimeSeconds;
+					const float MoveDistance = static_cast<float>((CurrentTransform.GetLocation() - NavFragment.LastSampledLocation).Size());
+					if (MoveDistance >= NavigationJitterDistanceThreshold)
+					{
+						// A gap longer than the settle delay means the entity was at rest, so the elapsed time spans the idle
+						// period rather than the move. Re-base the sample and read the real speed on the next move instead.
+						if (DeltaTimeSeconds > UE_KINDA_SMALL_NUMBER && DeltaTimeSeconds <= NavigationSettleDelaySeconds)
+						{
+							const float SpeedCmPerSecond = static_cast<float>(MoveDistance / DeltaTimeSeconds);
+							bMovingFast = SpeedCmPerSecond >= NavigationMovingSpeedThreshold;
+						}
+						NavFragment.LastSampledLocation = CurrentTransform.GetLocation();
+						NavFragment.LastSampledTimeSeconds = NowSeconds;
+					}
+				}
+
+				// Consume a settle-check signal: it is settled if no move happened for the delay, otherwise wait the rest.
+				bool bSettledLongEnough = false;
+				if (bSettleCheck)
+				{
+					const double IdleSeconds = NowSeconds - NavFragment.LastSampledTimeSeconds;
+					if (IdleSeconds + UE_KINDA_SMALL_NUMBER >= NavigationSettleDelaySeconds)
+					{
+						bSettledLongEnough = true;
 					}
 					else
 					{
-						NavigationRelevantFragments[EntityIt].Handle = FNavigationSystem::AddNavigationElement(World, MoveTemp(Element));
+						SignalSubsystem->DelaySignalEntityDeferred(Context, NavigationSettleSignalName, Context.GetEntity(EntityIt), static_cast<float>(NavigationSettleDelaySeconds - IdleSeconds));
+						NavFragment.bSettleCheckScheduled = true;
 					}
 				}
-				else if (bWasRelevant)
+
+				// Arm a settle check after a move so we re-evaluate once the entity stops. bSettleCheckScheduled keeps exactly
+				// one delayed signal in flight per entity; it is cleared above when that signal fires.
+				if (bTransformChanged && !NavFragment.bSettleCheckScheduled)
 				{
-					FNavigationSystem::RemoveNavigationElement(World, NavigationRelevantFragments[EntityIt].Handle);
+					SignalSubsystem->DelaySignalEntityDeferred(Context, NavigationSettleSignalName, Context.GetEntity(EntityIt), NavigationSettleDelaySeconds);
+					NavFragment.bSettleCheckScheduled = true;
+				}
+
+				// While moving fast, keep the entity out of the navmesh; the armed settle check re-adds it once it stops.
+				if (bMovingFast)
+				{
+					if (bWasRegistered)
+					{
+						FNavigationSystem::RemoveNavigationElement(World, NavFragment.Handle);
+						NavFragment.Handle.Invalidate();
+					}
+					continue;
+				}
+
+				// Dirty on a mesh change, a slow move that crossed the footprint threshold, or once the entity has settled.
+				const bool bShouldDirty = bMeshChanged
+					|| (bTransformChanged && HasMovedEnoughToDirtyNavigation(CurrentTransform, NavFragment.LastDirtiedTransform))
+					|| (bSettledLongEnough && (!NavFragment.Handle.IsValid() || HasMovedEnoughToDirtyNavigation(CurrentTransform, NavFragment.LastDirtiedTransform)));
+
+				if (bShouldDirty)
+				{
+					DirtyNavigationElement(EntityIt);
 				}
 			}
 		});

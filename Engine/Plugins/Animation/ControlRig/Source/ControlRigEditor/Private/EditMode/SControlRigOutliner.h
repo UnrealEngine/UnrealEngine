@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 /**
 * View for holding ControlRig Animation Outliner
 */
@@ -12,7 +13,9 @@
 #include "ISequencer.h"
 #include "Rigs/RigHierarchy.h"
 #include "Editor/Hierarchy/Widgets/SRigHierarchyTreeView.h"
+#include "Misc/TextFilterExpressionEvaluator.h"
 #include "Widgets/SBoxPanel.h"
+#include "UObject/StrongObjectPtr.h"
 
 #define UE_API CONTROLRIGEDITOR_API
 
@@ -20,6 +23,7 @@
 class ISequencer;
 class SExpandableArea;
 class SRigHierarchySearchableTreeView;
+class UTexture2D;
 
 class SMultiRigHierarchyTreeView;
 class SMultiRigHierarchyItem;
@@ -151,6 +155,8 @@ public:
 	FMultiRigData Data;
 	TArray<TSharedPtr<FMultiRigTreeElement>> Children;
 
+	FString PathToken;
+
 	TSharedRef<ITableRow> MakeTreeRowWidget(const TSharedRef<STableViewBase>& InOwnerTable, TSharedRef<FMultiRigTreeElement> InRigTreeElement, TSharedPtr<SMultiRigHierarchyTreeView> InTreeView, const FRigHierarchyTreeDisplaySettings& InSettings, bool bPinned);
 
 	void RefreshDisplaySettings(const URigHierarchy* InHierarchy, const FRigHierarchyTreeDisplaySettings& InSettings);
@@ -198,6 +204,9 @@ private:
 
 	static TMap<FSoftObjectPath, TSharedPtr<FSlateBrush>> IconPathToBrush;
 
+	/** Keeps the textures of the cached brushes alive, as these brushes do not reference their texture for garbage collection. */
+	static TArray<TStrongObjectPtr<UTexture2D>> Icons;
+
 };
 
 class SMultiRigHierarchyTreeView : public STreeView<TSharedPtr<FMultiRigTreeElement>>
@@ -223,7 +232,15 @@ public:
 		// Only save the info if there is something to save (do not overwrite info with an empty map)
 		if (!SparseItemInfos.IsEmpty())
 		{
-			OldSparseItemInfos = SparseItemInfos;
+			OldExpansionStates.Reset();
+			OldExpansionStates.Reserve(SparseItemInfos.Num());
+			for (const TPair<TSharedPtr<FMultiRigTreeElement>, FSparseItemInfo>& Pair : SparseItemInfos)
+			{
+				if (Pair.Key.IsValid())
+				{
+					OldExpansionStates.Add(GetElementPathName(Pair.Key), Pair.Value);
+				}
+			}
 		}
 		ClearExpandedItems();
 	}
@@ -231,16 +248,20 @@ public:
 	/** Restore the expansion infos map from the saved snapshot after tree reconstruction */
 	void RestoreSparseItemInfos(TSharedPtr<FMultiRigTreeElement> ItemPtr)
 	{
-		for (const auto& Pair : OldSparseItemInfos)
+		if (const FSparseItemInfo* OldInfo = OldExpansionStates.Find(GetElementPathName(ItemPtr)))
 		{
-			if (Pair.Key->Data == ItemPtr->Data)
-			{
-				// the SparseItemInfos now reference the new element, but keep the same expansion state
-				SparseItemInfos.Add(ItemPtr, Pair.Value);
-				break;
-			}
+			// the SparseItemInfos now reference the new element, but keep the same expansion state
+			SparseItemInfos.Add(ItemPtr, *OldInfo);
 		}
 	}
+
+	/**
+	 * Joins an element's PathToken with those of its ancestors to identify it across tree reconstructions.
+	 *
+	 * FMultiRigData identifies the live objects an element was built from, so it cannot be used for this: it changes
+	 * whenever those objects are recreated, and it reads as invalid once they are gone.
+	 */
+	FString GetElementPathName(const TSharedPtr<FMultiRigTreeElement>& InElement) const;
 
 	static TSharedPtr<FMultiRigTreeElement> FindElement(const FMultiRigData& InData, TSharedPtr<FMultiRigTreeElement> CurrentItem);
 
@@ -271,8 +292,8 @@ public:
 	
 private:
 
-	/** A temporary snapshot of the SparseItemInfos in STreeView, used during RefreshTreeView() */
-	TSparseItemMap OldSparseItemInfos;
+	/** A temporary snapshot of the SparseItemInfos in STreeView, keyed by element path name, used during RefreshTreeView() */
+	TMap<FString, FSparseItemInfo> OldExpansionStates;
 
 	/** Backing array for tree view */
 	TArray<TSharedPtr<FMultiRigTreeElement>> RootElements;
@@ -284,6 +305,8 @@ private:
 	TMap<FMultiRigData, FMultiRigData> ParentMap;
 
 	FMultiRigTreeDelegates Delegates;
+
+	FTextFilterExpressionEvaluator TextFilter = FTextFilterExpressionEvaluator(ETextFilterExpressionEvaluatorMode::BasicString);
 
 	friend class SRigHierarchy;
 

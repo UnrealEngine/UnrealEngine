@@ -1,4 +1,5 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 using System;
 using System.Collections.Generic;
@@ -857,6 +858,7 @@ namespace Gauntlet
 		/// <summary>
 		/// Log channels that should be treated as events for this test. Warnings & Errors in these
 		/// channels will be promoted to test warnings and errors. For LogFoo return "Foo".
+		/// If a phase was started, the events are streamed into it additionally.
 		/// </summary>
 		public List<string> LogCategoriesForEvents { get; protected set; } = new List<string>();
 

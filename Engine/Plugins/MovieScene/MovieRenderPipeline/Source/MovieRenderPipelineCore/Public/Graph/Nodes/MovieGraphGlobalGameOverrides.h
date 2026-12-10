@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -55,6 +56,12 @@ public:
 	 */
 	static UE_API TSubclassOf<AGameModeBase> GetGameModeOverride(const UMoviePipelineExecutorJob* InJob);
 
+	/**
+	 * Gets the preview platform the job's graph renders with, or NAME_None if it doesn't set one (or the job doesn't use a
+	 * graph). Read before the render starts, because worlds take the editor's preview platform when they are created.
+	 */
+	static UE_API FName GetPreviewPlatformOverride(const UMoviePipelineExecutorJob* InJob);
+
 #if WITH_EDITOR
 	UE_API virtual FText GetNodeTitle(const bool bGetDescriptive = false) const override;
 	UE_API virtual FText GetMenuCategory() const override;
@@ -72,6 +79,9 @@ public:
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Overrides, meta = (InlineEditConditionToggle))
 	uint8 bOverride_ScalabilityQualityLevel : 1;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Overrides, meta = (InlineEditConditionToggle))
+	uint8 bOverride_PreviewPlatform : 1;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Overrides, meta = (ScriptName="Override_DisableTextureStreaming;Override_bDisableTextureStreaming", InlineEditConditionToggle))
 	uint8 bOverride_bDisableTextureStreaming : 1;
@@ -121,10 +131,22 @@ public:
 
 	/**
 	 * The scalability quality level that should be used in renders. See the Scalability Reference documentation for
-	 * information on how to edit cvars to add/change default quality values.
+	 * information on how to edit cvars to add/change default quality values. When the editor renders as a preview platform
+	 * (Preview Platform below, or the editor's Preview Platform menu), it is only applied if set here; otherwise the
+	 * platform's device profile decides.
 	 */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Game", meta = (EditCondition = "bOverride_ScalabilityQualityLevel"))
 	EMovieGraphScalabilityQualityLevel ScalabilityQualityLevel;
+
+	/**
+	 * Renders as the editor's Preview Platform menu previews a platform: with that platform's shaders, feature level and
+	 * device profile, such as a mobile renderer with a phone's quality settings. The editor switches to it before the render
+	 * starts, which compiles the platform's shaders the first time, and switches back when the queue finishes. Unless
+	 * Scalability Quality Level is also set, the scalability levels are the device profile's. None renders with the
+	 * editor's current platform. Renders in a new process don't use it.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Game", meta = (EditCondition = "bOverride_PreviewPlatform", GetOptions = "/Script/UnrealEd.EditorSubsystemBlueprintLibrary.GetPreviewPlatformOptionsWithFriendlyNames"))
+	FName PreviewPlatform;
 
 	/**
 	 * Toggles whether texture streaming is disabled. Can solve objects being blurry after camera cuts.
@@ -217,7 +239,13 @@ public:
 	bool bRebuildLumenSceneBetweenRenderLayers;
 
 private:
+	/** The Global Game Overrides node of the job's flattened graph, or null if the job doesn't use a graph or the graph has none. */
+	static const UMovieGraphGlobalGameOverridesNode* GetFlattenedNode(const UMoviePipelineExecutorJob* InJob);
+
+	bool HasPreviewPlatform() const;
+
 	Scalability::FQualityLevels PreviousQualityLevels;
+	bool bAppliedScalability = false;
 	int32 PreviousTextureStreaming;
 	int32 PreviousForceLOD;
 	int32 PreviousSkeletalMeshBias;

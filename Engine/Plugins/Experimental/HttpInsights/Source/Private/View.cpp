@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Model.h"
 
@@ -62,6 +63,7 @@ class FHttpTimingViewExtender
 public:
 	virtual void	OnBeginSession(ITimingViewSession& TimingViewSession) override;
 	virtual void	OnEndSession(ITimingViewSession& TimingViewSession) override;
+	UE_DEPRECATED_OVERRIDE(5.7, "Use newer Tick overload taking TimingViewExtenderTickParams. Be advised that one can be called with a null AnalysisSession.")
 	virtual void	Tick(ITimingViewSession& TimingViewSession, const IAnalysisSession& AnalysisSession) override;
 	void			AddView(IHttpTimingView* View);
 	void			RemoveView(IHttpTimingView* View);

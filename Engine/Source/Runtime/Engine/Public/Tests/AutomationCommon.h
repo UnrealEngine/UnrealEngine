@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -6,6 +7,7 @@
 #include "Misc/AutomationTest.h"
 #include "Engine/GameViewportClient.h"
 #include "Engine/World.h"
+#include "Tests/ScopedCDOProperty.h"
 
 class AActor;
 class SWindow;
@@ -97,18 +99,17 @@ struct FTestConsoleVariable
 	ENGINE_API void Restore();
 
 private:
-	bool bModified;
 	FString ConsoleVariableName;
-	FString OriginalValue;
+	TOptional<FString> OriginalValue = NullOpt;
 };
 
 /**
- * Utility for setting and management of temporary CVars
- * Will handle restoring the Console Variables (CVars) back to the original state on destruction.
+ * Utility for setting and management of temporary CVars and CDOs
+ * Will handle restoring the Console Variables (CVars) and CDOs back to the original state on destruction.
  */
 struct FScopedTestEnvironment
 {
-	/** Restores all set Console Variables back to the original value */
+	/** Restores all set Console Variables and CDO property overrides back to their original values */
 	ENGINE_API ~FScopedTestEnvironment();
 
 	/**
@@ -132,7 +133,67 @@ struct FScopedTestEnvironment
 	 */
 	ENGINE_API bool TryGetConsoleVariableValue(const FString& ConsoleVariableName, FString* OutValue);
 
-	/** Restores all set Console Variables back to the original value */
+	/**
+	 * Temporarily overrides a CDO property. Restores on Restore() or destruction.
+	 * Calling with the same property more than once updates the CDO value without losing the original.
+	 */
+	template<typename UObjectType, typename PropertyType>
+	void SetCDOPropertyValue(FName PropertyName, const PropertyType& NewValue)
+	{
+		check(IsInGameThread());
+		FString Key = FString::Printf(TEXT("%s.%s"),
+			*UObjectType::StaticClass()->GetName(), *PropertyName.ToString());
+
+		if (TFunction<void()>* Existing = CDOPropertyRestorers.Find(Key))
+		{
+			// Original already saved, update CDO directly.
+			// A lambda is used here (rather than TScopedCDOProperty) because TMap requires a uniform
+			// value type, and TScopedCDOProperty<UObjectType, PropertyType> varies per call site.
+			// The lambda provides type erasure (UObjectType/PropertyType) without a base class.
+			//
+			// Note: calling this method for the same property with a different PropertyType will be
+			// caught by ValidateCDOPropertyType below for struct and numeric types.
+			UObjectType* CDO = GetMutableDefault<UObjectType>();
+			FProperty* Prop = FindFProperty<FProperty>(UObjectType::StaticClass(), PropertyName);
+			ensureMsgf(Prop, TEXT("SetCDOPropertyValue: property '%s' lost between calls on %s"),
+				*PropertyName.ToString(), *UObjectType::StaticClass()->GetName());
+			if (Prop)
+			{
+				UE::Automation::Private::ValidateCDOPropertyType<PropertyType>(Prop, PropertyName);
+				UE::Automation::Private::WriteCDOProperty<PropertyType>(Prop, CDO, NewValue);
+			}
+		}
+		else
+		{
+			UObjectType* CDO = GetMutableDefault<UObjectType>();
+			FProperty* Prop = FindFProperty<FProperty>(UObjectType::StaticClass(), PropertyName);
+			if (ensureMsgf(Prop, TEXT("SetCDOPropertyValue: property '%s' not found on %s"),
+				*PropertyName.ToString(), *UObjectType::StaticClass()->GetName()))
+			{
+				UE::Automation::Private::ValidateCDOPropertyType<PropertyType>(Prop, PropertyName);
+				PropertyType OriginalValue = UE::Automation::Private::ReadCDOProperty<PropertyType>(Prop, CDO);
+				UE::Automation::Private::WriteCDOProperty<PropertyType>(Prop, CDO, NewValue);
+				// Capture PropertyName and OriginalValue only resolving the CDO and property fresh
+				// at restore time avoids holding a raw pointer into engine-owned memory that could be
+				// invalidated by hot-reload or CDO reinstancing. The lambda's template captures
+				// (UObjectType, PropertyType) provide type erasure without a base class.
+
+				// Note: CDO restorers are stored in a TMap and restored in unspecified iteration order.
+				// If multiple overridden properties have ordering dependencies, use TScopedCDOProperty directly.
+				CDOPropertyRestorers.Add(Key, [PropertyName, OriginalValue]()
+				{
+					FProperty* CurrentProp = FindFProperty<FProperty>(UObjectType::StaticClass(), PropertyName);
+					if (ensureMsgf(CurrentProp, TEXT("SetCDOPropertyValue: property '%s' not found during restore on %s - original value lost"),
+							*PropertyName.ToString(), *UObjectType::StaticClass()->GetName()))
+					{
+						UE::Automation::Private::WriteCDOProperty<PropertyType>(CurrentProp, GetMutableDefault<UObjectType>(), OriginalValue);
+					}
+				});
+			}
+		}
+	}
+
+	/** Restores all set Console Variables and CDO property overrides back to their original values */
 	ENGINE_API void Restore();
 
 private:
@@ -144,6 +205,7 @@ private:
 	FScopedTestEnvironment& operator=(const FScopedTestEnvironment&) = delete;
 
 	TMap<FString, FTestConsoleVariable> Variables;
+	TMap<FString, TFunction<void()>> CDOPropertyRestorers;
 
 	static TWeakPtr<struct FScopedTestEnvironment> EnvironmentInstance;
 };

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "EditMode/ControlRigEditMode.h"
 
@@ -76,6 +77,7 @@
 #include "Animation/DebugSkelMeshComponent.h"
 #include "TrackEditors/CommonAnimationTrackEditor.h"
 #include "Tools/ControlRigPose.h"
+#include "Sequencer/ControlRigSelectedKeys.h"
 #include "Materials/Material.h"
 #include "ControlRigEditorStyle.h"
 #include "DragTool_BoxSelect.h"
@@ -95,26 +97,18 @@
 #include "SpacePicker/Views/SRigSpacePickerMenuEntry.h"
 #include "Sequencer/AnimLayers/AnimLayers.h"
 #include "Tools/ControlRigFrustumSelectInteraction.h"
-#include "Tools/MotionTrailOptions.h"
+#include "Tools/MotionTrailMenuHelpers.h"
 #include "Transform/TransformableHandleUtils.h"
 #include "Features/IModularFeatures.h"
 #include "IMovieSceneRootMotionOffsetProvider.h"
 #include "UnrealWidget.h"
 #include "ViewportInteractions/ViewportInteractionsBehaviorSource.h"
 #include "ViewportInteractions/ViewportLegacyClickInteraction.h"
+#include "Tools/ControlRigPoseController.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(ControlRigEditMode)
 
 TAutoConsoleVariable<bool> CVarClickSelectThroughGizmo(TEXT("ControlRig.Sequencer.ClickSelectThroughGizmo"), false, TEXT("When false you can't click through a gizmo and change selection if you will select the gizmo when in Animation Mode, default to false."));
-
-TAutoConsoleVariable<bool> CVarMarqueePivotSelect(
-	TEXT("ControlRig.Sequencer.MarqueePivotSelect"),
-	false,
-	TEXT("If true, marquee selection (BoxSelect/FrustumSelect) in Control Rig edit mode ")
-	TEXT("additionally picks any control whose pivot lies inside the marquee region, ")
-	TEXT("in addition to the existing bounds/hit-proxy tests. Catches controls whose ")
-	TEXT("gizmo mesh is asymmetric, sparse, or occluded. Set to false to restore the ")
-	TEXT("prior bounds-only behavior."));
 
 namespace UE::ControlRigEditMode::Private
 {
@@ -234,7 +228,6 @@ FControlRigEditMode::FControlRigEditMode()
 	, InteractionType((uint8)EControlRigInteractionType::None)
 	, bIsConstructionEventRunning(false)
 {
-	StoredPose = NewObject<UControlRigPoseAsset>(GetTransientPackage(), NAME_None);
 	DetailKeyFrameCache = MakeShared<FDetailKeyFrameCacheAndHandler>();
 
 	bShowControlsAsOverlay = IsControlsAsOverlayEnabled();
@@ -562,7 +555,7 @@ void FControlRigEditMode::Enter()
 	}
 
 	RegisterPendingFocusMode();
-	BindDirectControl();
+	UpdateDirectControlBinding();
 
 	// initialize the gizmo context
 	WeakGizmoContext = GetModeManager()->GetGizmoContext();
@@ -803,60 +796,95 @@ void FControlRigEditMode::Tick(FEditorViewportClient* ViewportClient, float Delt
 
 		if (!AreEditingControlRigDirectly() == false) //only do this check if not in level editor
 		{
+			UE::Widget::EWidgetMode CurrentWidgetMode = ViewportClient->GetWidgetMode();
+			if (!RequestedWidgetModes.IsEmpty())
+			{
+				if (RequestedWidgetModes.Last() != CurrentWidgetMode)
+				{
+					CurrentWidgetMode = RequestedWidgetModes.Last();
+					ViewportClient->SetWidgetMode(CurrentWidgetMode);
+				}
+				RequestedWidgetModes.Reset();
+			}
+
+			TArray<AControlRigShapeActor*> SelectedShapeActors;
 			for (TWeakObjectPtr<UControlRig>& RuntimeRigPtr : RuntimeControlRigs)
 			{
 				if (UControlRig* ControlRig = RuntimeRigPtr.Get())
 				{
-					TArray<FRigElementKey> SelectedRigElements = GetSelectedRigElements(ControlRig);
-					UE::Widget::EWidgetMode CurrentWidgetMode = ViewportClient->GetWidgetMode();
-					if(!RequestedWidgetModes.IsEmpty())
+					for (const FRigElementKey& SelectedRigElement : GetSelectedRigElements(ControlRig))
 					{
-						if(RequestedWidgetModes.Last() != CurrentWidgetMode)
-						{
-							CurrentWidgetMode = RequestedWidgetModes.Last();
-							ViewportClient->SetWidgetMode(CurrentWidgetMode);
-						}
-						RequestedWidgetModes.Reset();
-					}
-					for (FRigElementKey SelectedRigElement : SelectedRigElements)
-					{
-						//need to loop through the shape actors and set widget based upon the first one
 						if (AControlRigShapeActor* ShapeActor = GetControlShapeFromControlName(ControlRig, SelectedRigElement.Name))
 						{
-							if (!ModeSupportedByShapeActor(ShapeActor, CurrentWidgetMode))
-							{
-								if (FRigControlElement* ControlElement = ControlRig->FindControl(SelectedRigElement.Name))
-								{
-									switch (ControlElement->Settings.ControlType)
-									{
-									case ERigControlType::Float:
-									case ERigControlType::Integer:
-									case ERigControlType::Vector2D:
-									case ERigControlType::Position:
-									case ERigControlType::Transform:
-									case ERigControlType::TransformNoScale:
-									case ERigControlType::EulerTransform:
-									{
-										ViewportClient->SetWidgetMode(UE::Widget::WM_Translate);
-										break;
-									}
-									case ERigControlType::Rotator:
-									{
-										ViewportClient->SetWidgetMode(UE::Widget::WM_Rotate);
-										break;
-									}
-									case ERigControlType::Scale:
-									case ERigControlType::ScaleFloat:
-									{
-										ViewportClient->SetWidgetMode(UE::Widget::WM_Scale);
-										break;
-									}
-									}
-									return; //exit if we switchted
-								}
-							}
+							SelectedShapeActors.Add(ShapeActor);
 						}
 					}
+				}
+			}
+
+			// A mixed selection has no mode that every control supports - a Float only takes Translate while a
+			// Rotator only takes Rotate - so switching as soon as one control rejects the current mode leaves the
+			// two fighting over it and the widget flips every tick. Keep the mode while it still drives at least
+			// one selected control, and only fall back when it drives none of them.
+			const bool bAnyControlSupportsMode = SelectedShapeActors.ContainsByPredicate(
+				[this, CurrentWidgetMode](const AControlRigShapeActor* ShapeActor)
+				{
+					return ModeSupportedByShapeActor(ShapeActor, CurrentWidgetMode);
+				});
+
+			if (!SelectedShapeActors.IsEmpty() && !bAnyControlSupportsMode)
+			{
+				//need to loop through the shape actors and set widget based upon the first one
+				UE::Widget::EWidgetMode SupportedWidgetMode = UE::Widget::WM_None;
+				for (const AControlRigShapeActor* ShapeActor : SelectedShapeActors)
+				{
+					UControlRig* ControlRig = ShapeActor->ControlRig.Get();
+					const FRigControlElement* ControlElement = ControlRig ? ControlRig->FindControl(ShapeActor->ControlName) : nullptr;
+					if (ControlElement == nullptr)
+					{
+						continue;
+					}
+
+					const ERigControlType ControlType = ControlRig->GetHierarchy()->GetControlType(ControlElement);
+					switch (ControlType)
+					{
+					case ERigControlType::Float:
+					case ERigControlType::Integer:
+					case ERigControlType::Vector2D:
+					case ERigControlType::Position:
+					case ERigControlType::Transform:
+					case ERigControlType::TransformNoScale:
+					case ERigControlType::EulerTransform:
+					{
+						SupportedWidgetMode = UE::Widget::WM_Translate;
+						break;
+					}
+					case ERigControlType::Rotator:
+					{
+						SupportedWidgetMode = UE::Widget::WM_Rotate;
+						break;
+					}
+					case ERigControlType::Scale:
+					case ERigControlType::ScaleFloat:
+					{
+						SupportedWidgetMode = UE::Widget::WM_Scale;
+						break;
+					}
+					default:
+					{
+						break;
+					}
+					}
+
+					if (SupportedWidgetMode != UE::Widget::WM_None)
+					{
+						break;
+					}
+				}
+
+				if (SupportedWidgetMode != UE::Widget::WM_None)
+				{
+					ViewportClient->SetWidgetMode(SupportedWidgetMode);
 				}
 			}
 		}
@@ -877,7 +905,7 @@ void FControlRigEditMode::Tick(FEditorViewportClient* ViewportClient, float Delt
 				
 				for (const TWeakObjectPtr<UTickableConstraint>& WeakConstraint: ConstraintsCache.Get(BoundComponent, WorldPtr))
 				{
-					if (UTickableConstraint* Constraint = WeakConstraint.Get(); Constraint->Active)
+					if (UTickableConstraint* Constraint = WeakConstraint.Get(); Constraint && Constraint->Active)
 					{
 						if (UTickableParentConstraint* ParentConst = Cast<UTickableParentConstraint>(Constraint))
 						{
@@ -926,6 +954,37 @@ struct  HFKRigBoneProxy : public HHitProxy
 };
 
 IMPLEMENT_HIT_PROXY(HFKRigBoneProxy, HHitProxy)
+
+//Hit proxy for the null axes drawn by FControlRigEditMode::Render.
+struct HRigNullProxy : public HHitProxy
+{
+	DECLARE_HIT_PROXY()
+
+	FRigElementKey NullKey;
+	TObjectPtr<UControlRig> ControlRig;
+
+	HRigNullProxy()
+		: HHitProxy(HPP_Foreground)
+		, ControlRig(nullptr)
+	{}
+
+	HRigNullProxy(const FRigElementKey& InNullKey, UControlRig* InControlRig)
+		: HHitProxy(HPP_Foreground)
+		, NullKey(InNullKey)
+		, ControlRig(InControlRig)
+	{
+	}
+
+	// HHitProxy interface
+	virtual EMouseCursor::Type GetMouseCursor() override { return EMouseCursor::Crosshairs; }
+	virtual void AddReferencedObjects(FReferenceCollector& Collector) override
+	{
+		Collector.AddReferencedObject(ControlRig);
+	}
+	// End of HHitProxy interface
+};
+
+IMPLEMENT_HIT_PROXY(HRigNullProxy, HHitProxy)
 
 
 TSet<FName> FControlRigEditMode::GetActiveControlsFromSequencer(UControlRig* ControlRig)
@@ -995,6 +1054,11 @@ void FControlRigEditMode::Render(const FSceneView* View, FViewport* Viewport, FP
 {
 	DragToolHandler.Render3DDragTool(View, PDI);
 
+	if (Toolkit.IsValid())
+	{
+		StaticCastSharedPtr<FControlRigEditModeToolkit>(Toolkit)->Render(View, Viewport, PDI);
+	}
+
 	const UControlRigEditModeSettings* EditModeSettings = GetSettings();
 	if (!IsDisplayControlsEnabled())
 	{
@@ -1036,15 +1100,19 @@ void FControlRigEditMode::Render(const FSceneView* View, FViewport* Viewport, FP
 			{
 				const bool bBoolSetHitProxies = PDI && PDI->IsHitTesting() && bHasFKRig;
 				TSet<FName> ActiveControlName;
+				// FK controls have no shape actor, so the HiddenControls set (populated by selection-set
+				// Isolate/Show/Hide) is filtered here rather than in UpdateControlShape.
+				const TSet<FString>* HiddenControlNames = bHasFKRig ? ControlRigEditMode::Shapes::GetHiddenControlNames(ControlRig) : nullptr;
 				if (bHasFKRig)
 				{
 					ActiveControlName = GetActiveControlsFromSequencer(ControlRig);
 				}
-				Hierarchy->ForEach<FRigTransformElement>([PDI, Hierarchy, ComponentTransform, ControlRig, bHasFKRig, bBoolSetHitProxies, ActiveControlName](FRigTransformElement* TransformElement) -> bool
+				Hierarchy->ForEach<FRigTransformElement>([PDI, Hierarchy, ComponentTransform, ControlRig, bHasFKRig, bBoolSetHitProxies, ActiveControlName, HiddenControlNames](FRigTransformElement* TransformElement) -> bool
 					{
 						if(const FRigControlElement* ControlElement = Cast<FRigControlElement>(TransformElement))
 						{
-							if(ControlElement->Settings.AnimationType != ERigControlAnimationType::AnimationControl)
+							const FControlSettingsTopology& ControlElementSettings = Hierarchy->GetControlSettingsTopology(ControlElement);
+							if(ControlElementSettings.AnimationType != ERigControlAnimationType::AnimationControl)
 							{
 								return true;
 							}
@@ -1080,6 +1148,10 @@ void FControlRigEditMode::Render(const FSceneView* View, FViewport* Viewport, FP
 									{
 										continue;
 									}
+									if (HiddenControlNames && HiddenControlNames->Contains(ControlName.ToString()))
+									{
+										continue;
+									}
 									if (ControlRig->IsControlSelected(ControlName))
 									{
 										Color = FLinearColor::Yellow;
@@ -1110,6 +1182,10 @@ void FControlRigEditMode::Render(const FSceneView* View, FViewport* Viewport, FP
 							{
 								return true;
 							}
+							if (HiddenControlNames && HiddenControlNames->Contains(ControlName.ToString()))
+							{
+								return true;
+							}
 							if (ControlRig->IsControlSelected(ControlName))
 							{
 								Color = FLinearColor::Yellow;
@@ -1135,26 +1211,44 @@ void FControlRigEditMode::Render(const FSceneView* View, FViewport* Viewport, FP
 			}
 
 			const float AxisScale = GetAxesOnSelectionScale();
+			const float AxisThickness = GetAxesOnSelectionThickness();
 
-			if (bIsEditorWorld && (IsDisplayNullsEnabled() || ControlRig->IsConstructionModeEnabled()))
+			if (PDI &&
+				bIsEditorWorld &&
+				(IsDisplayNullsEnabled() || ControlRig->IsConstructionModeEnabled()))
 			{
-				TArray<FTransform> SpaceTransforms;
-				TArray<FTransform> SelectedSpaceTransforms;
-				Hierarchy->ForEach<FRigNullElement>([&SpaceTransforms, &SelectedSpaceTransforms, Hierarchy](FRigNullElement* NullElement) -> bool
+				// Nulls go straight to the PDI rather than through ControlRig->DrawInterface: that is a deferred
+				// instruction list with no hit proxy support, so nulls drawn through it cannot be clicked.
+				static const FLinearColor SelectedNullColor(1.0f, 0.34f, 0.0f, 1.0f);
+				const bool bHitTesting = PDI->IsHitTesting();
+				const float Scale = AxisScale;
+				const float Thickness = AxisThickness;
+				PDI->AddReserveLines(SDPG_Foreground, Hierarchy->Num(ERigElementType::Null) * 3, false, Thickness > SMALL_NUMBER);
+
+				Hierarchy->ForEach<FRigNullElement>([Hierarchy, PDI, ControlRig, ComponentTransform, Scale, Thickness, bHitTesting](FRigNullElement* NullElement) -> bool
 				{
-					if (Hierarchy->IsSelected(NullElement->GetIndex()))
+					const FTransform ElementTransform = Hierarchy->GetTransform(NullElement, ERigTransformType::CurrentGlobal) * ComponentTransform;
+					const bool bIsSelected = Hierarchy->IsSelected(NullElement->GetIndex());
+					const FLinearColor ColorX = bIsSelected ? SelectedNullColor : FLinearColor::Red;
+					const FLinearColor ColorY = bIsSelected ? SelectedNullColor : FLinearColor::Green;
+					const FLinearColor ColorZ = bIsSelected ? SelectedNullColor : FLinearColor::Blue;
+
+					if (bHitTesting)
 					{
-						SelectedSpaceTransforms.Add(Hierarchy->GetTransform(NullElement, ERigTransformType::CurrentGlobal));
+						PDI->SetHitProxy(new HRigNullProxy(NullElement->GetKey(), ControlRig));
 					}
-					else
+
+					PDI->DrawLine(ElementTransform.GetTranslation(), ElementTransform.TransformPosition(FVector(Scale, 0.f, 0.f)), ColorX, SDPG_Foreground, Thickness);
+					PDI->DrawLine(ElementTransform.GetTranslation(), ElementTransform.TransformPosition(FVector(0.f, Scale, 0.f)), ColorY, SDPG_Foreground, Thickness);
+					PDI->DrawLine(ElementTransform.GetTranslation(), ElementTransform.TransformPosition(FVector(0.f, 0.f, Scale)), ColorZ, SDPG_Foreground, Thickness);
+
+					if (bHitTesting)
 					{
-						SpaceTransforms.Add(Hierarchy->GetTransform(NullElement, ERigTransformType::CurrentGlobal));
+						PDI->SetHitProxy(nullptr);
 					}
+
 					return true;
 				});
-
-				ControlRig->DrawInterface.DrawAxes(FTransform::Identity, SpaceTransforms, AxisScale);
-				ControlRig->DrawInterface.DrawAxes(FTransform::Identity, SelectedSpaceTransforms, FLinearColor(1.0f, 0.34f, 0.0f, 1.0f), AxisScale);
 			}
 
 			const bool bDisplayAxesOnSelection = IsDisplayAxesOnSelectionEnabled();
@@ -1171,9 +1265,9 @@ void FControlRigEditMode::Render(const FSceneView* View, FViewport* Viewport, FP
 					FTransform ElementTransform = Hierarchy->GetGlobalTransform(SelectedElement);
 					ElementTransform = ElementTransform * ComponentTransform;
 
-					PDI->DrawLine(ElementTransform.GetTranslation(), ElementTransform.TransformPosition(FVector(AxisScale, 0.f, 0.f)), FLinearColor::Red, SDPG_Foreground);
-					PDI->DrawLine(ElementTransform.GetTranslation(), ElementTransform.TransformPosition(FVector(0.f, AxisScale, 0.f)), FLinearColor::Green, SDPG_Foreground);
-					PDI->DrawLine(ElementTransform.GetTranslation(), ElementTransform.TransformPosition(FVector(0.f, 0.f, AxisScale)), FLinearColor::Blue, SDPG_Foreground);
+					PDI->DrawLine(ElementTransform.GetTranslation(), ElementTransform.TransformPosition(FVector(AxisScale, 0.f, 0.f)), FLinearColor::Red, SDPG_Foreground, AxisThickness);
+					PDI->DrawLine(ElementTransform.GetTranslation(), ElementTransform.TransformPosition(FVector(0.f, AxisScale, 0.f)), FLinearColor::Green, SDPG_Foreground, AxisThickness);
+					PDI->DrawLine(ElementTransform.GetTranslation(), ElementTransform.TransformPosition(FVector(0.f, 0.f, AxisScale)), FLinearColor::Blue, SDPG_Foreground, AxisThickness);
 				}
 			}
 
@@ -1184,17 +1278,18 @@ void FControlRigEditMode::Render(const FSceneView* View, FViewport* Viewport, FP
 				AxisScale > SMALL_NUMBER)
 			{
 				const float Scale = AxisScale;
+				const float Thickness = AxisThickness;
 				PDI->AddReserveLines(SDPG_Foreground, Hierarchy->Num(ERigElementType::Socket) * 3);
 				static const FLinearColor SocketColor = FControlRigEditorStyle::Get().SocketUserInterfaceColor;
 
-				Hierarchy->ForEach<FRigSocketElement>([this, Hierarchy, PDI, ComponentTransform, Scale](FRigSocketElement* Socket)
+				Hierarchy->ForEach<FRigSocketElement>([this, Hierarchy, PDI, ComponentTransform, Scale, Thickness](FRigSocketElement* Socket)
 					{
 						FTransform ElementTransform = Hierarchy->GetGlobalTransform(Socket->GetIndex());
 						ElementTransform = ElementTransform * ComponentTransform;
 
-						PDI->DrawLine(ElementTransform.GetTranslation(), ElementTransform.TransformPosition(FVector(Scale, 0.f, 0.f)), SocketColor, SDPG_Foreground);
-						PDI->DrawLine(ElementTransform.GetTranslation(), ElementTransform.TransformPosition(FVector(0.f, Scale, 0.f)), SocketColor, SDPG_Foreground);
-						PDI->DrawLine(ElementTransform.GetTranslation(), ElementTransform.TransformPosition(FVector(0.f, 0.f, Scale)), SocketColor, SDPG_Foreground);
+						PDI->DrawLine(ElementTransform.GetTranslation(), ElementTransform.TransformPosition(FVector(Scale, 0.f, 0.f)), SocketColor, SDPG_Foreground, Thickness);
+						PDI->DrawLine(ElementTransform.GetTranslation(), ElementTransform.TransformPosition(FVector(0.f, Scale, 0.f)), SocketColor, SDPG_Foreground, Thickness);
+						PDI->DrawLine(ElementTransform.GetTranslation(), ElementTransform.TransformPosition(FVector(0.f, 0.f, Scale)), SocketColor, SDPG_Foreground, Thickness);
 
 						return true;
 					});
@@ -1431,10 +1526,29 @@ bool FControlRigEditMode::HandleBeginTransform(const FEditorViewportClient* InVi
 
 	const bool bInteractingWithControls = !InteractionScopes.IsEmpty();
 	
+	{
+		// update hovered based on interaction state
+		static const TArray<FRigElementKey> Dummy;
+		for (const auto& [ControlRig, Shapes] : ControlRigShapeActors)
+		{
+			TUniquePtr<FControlRigInteractionScope>* const& Found = ControlRig.Get() ? InteractionScopes.Find(ControlRig.Get()) : nullptr;
+			const FControlRigInteractionScope* InteractionScope = Found ? Found->Get() : nullptr;
+			const TArray<FRigElementKey>& ControlsBeingInteracted = InteractionScope ? InteractionScope->GetElementsBeingInteracted() : Dummy;
+			for (AControlRigShapeActor* ShapeActor : Shapes)
+			{
+				if (ShapeActor)
+				{
+					const bool bHovered = ControlsBeingInteracted.IsEmpty() ? false : ControlsBeingInteracted.Contains(ShapeActor->GetElementKey());
+					ShapeActor->SetHovered(bHovered);
+				}
+			}
+		}
+	}
+	
 	// do not stop if there are other selected objects that are not related to the control rig mode
 	// note that we are only interested in this value if controls are also being manipulated
 	CacheAnyOtherSelectedObjects();
-	CacheNonInteractingRigsToUpdate();
+	CacheNonInteractingObjectsToUpdate();
 	
 	bOtherSelectedObjects = bInteractingWithControls ? !SelectedObjects.IsEmpty() : false;
 	
@@ -1459,6 +1573,7 @@ bool FControlRigEditMode::HandleEndTransform(FEditorViewportClient* InViewportCl
 	SelectedObjects.Reset();
 	bUpdateNonInteractingRigs = false;
 	NonInteractingRigs.Reset();
+	NonInteractingChildren.Reset();
 	
 	if (InteractionScopes.Num() > 0)
 	{		
@@ -1691,6 +1806,11 @@ bool FControlRigEditMode::HandleClick(FEditorViewportClient* InViewportClient, H
 		}
 	}
 
+	if (Toolkit.IsValid() && StaticCastSharedPtr<FControlRigEditModeToolkit>(Toolkit)->HandleClick(InViewportClient, HitProxy, Click))
+	{
+		return true;
+	}
+
 	InteractionType = GetInteractionType(InViewportClient);
 
 	if(HActor* ActorHitProxy = HitProxyCast<HActor>(HitProxy))
@@ -1849,6 +1969,41 @@ bool FControlRigEditMode::HandleClick(FEditorViewportClient* InViewportClient, H
 			return true;
 		}
 	}
+	else if (HRigNullProxy* NullProxy = HitProxyCast<HRigNullProxy>(HitProxy))
+	{
+		if (UControlRig* ControlRig = NullProxy->ControlRig)
+		{
+			URigHierarchy* Hierarchy = ControlRig->GetHierarchy();
+			if (Hierarchy && Hierarchy->Contains(NullProxy->NullKey))
+			{
+				FScopedTransaction ScopedTransaction(LOCTEXT("SelectNullTransaction", "Select Null"), !AreEditingControlRigDirectly() && !GIsTransacting);
+
+				if (Click.IsShiftDown())
+				{
+					SetRigElementSelection(ControlRig, ERigElementType::Null, NullProxy->NullKey.Name, true);
+				}
+				else if (Click.IsControlDown())
+				{
+					const bool bIsSelected = Hierarchy->IsSelected(NullProxy->NullKey);
+					SetRigElementSelection(ControlRig, ERigElementType::Null, NullProxy->NullKey.Name, !bIsSelected);
+				}
+				else
+				{
+					// mirrors the marquee: a plain click replaces whatever the viewport is able to select,
+					// not just the controls
+					ClearRigElementSelection(ValidControlTypeMask() | (uint32)ERigElementType::Bone | (uint32)ERigElementType::Null | (uint32)ERigElementType::Socket);
+					SetRigElementSelection(ControlRig, ERigElementType::Null, NullProxy->NullKey.Name, true);
+				}
+
+				if (Click.GetKey() == EKeys::RightMouseButton)
+				{
+					OpenContextMenu(InViewportClient);
+				}
+
+				return true;
+			}
+		}
+	}
 	else if (HPersonaBoneHitProxy* BoneHitProxy = HitProxyCast<HPersonaBoneHitProxy>(HitProxy))
 	{
 		if (RuntimeControlRigs.Num() > 0)
@@ -1902,7 +2057,7 @@ bool FControlRigEditMode::HandleClick(FEditorViewportClient* InViewportClient, H
 	if (Click.IsShiftDown() ==false && Click.IsControlDown() == false)
 	{
 		FScopedTransaction ScopedTransaction(LOCTEXT("SelectControlTransaction", "Select Control"), !AreEditingControlRigDirectly() && !GIsTransacting);
-		ClearRigElementSelection(FRigElementTypeHelper::ToMask(ERigElementType::All));
+		ClearRigElementSelection((uint32)ERigElementType::All);
 	}
 
 	const UControlRigEditModeSettings* Settings = GetSettings();
@@ -1950,7 +2105,7 @@ void FControlRigEditMode::OpenContextMenu(FEditorViewportClient* InViewportClien
 }
 
 
-bool IntersectsBox( AActor& InActor, const FBox& InBox, FLevelEditorViewportClient* LevelViewportClient, bool bUseStrictSelection )
+bool IntersectsBox( AActor& InActor, const FBox& InBox, const TArray<FName>& InHiddenLayers, const FEngineShowFlags& InShowFlags, bool bUseStrictSelection )
 {
 	bool bActorHitByBox = false;
 	if (InActor.IsHiddenEd())
@@ -1958,12 +2113,11 @@ bool IntersectsBox( AActor& InActor, const FBox& InBox, FLevelEditorViewportClie
 		return false;
 	}
 
-	const TArray<FName>& HiddenLayers = LevelViewportClient->ViewHiddenLayers;
 	bool bActorIsVisible = true;
 	for ( auto Layer : InActor.Layers )
 	{
 		// Check the actor isn't in one of the layers hidden from this viewport.
-		if( HiddenLayers.Contains( Layer ) )
+		if( InHiddenLayers.Contains( Layer ) )
 		{
 			return false;
 		}
@@ -1975,31 +2129,149 @@ bool IntersectsBox( AActor& InActor, const FBox& InBox, FLevelEditorViewportClie
 		UPrimitiveComponent* PrimitiveComponent = Cast<UPrimitiveComponent>(Component);
 		if (PrimitiveComponent && PrimitiveComponent->IsRegistered() && PrimitiveComponent->IsVisibleInEditor())
 		{
-			if (PrimitiveComponent->IsShown(LevelViewportClient->EngineShowFlags) && PrimitiveComponent->ComponentIsTouchingSelectionBox(InBox, false, bUseStrictSelection))
+			if (PrimitiveComponent->IsShown(InShowFlags) && PrimitiveComponent->ComponentIsTouchingSelectionBox(InBox, false, bUseStrictSelection))
 			{
 				return true;
 			}
 		}
 	}
-	
+
 	return false;
+}
+
+namespace ControlRigEditMode::MarqueeSelection
+{
+
+/**
+ * Returns the bones the viewport is currently drawing. Marquee selection has to be limited to those: the bone
+ * draw mode defaults to "Selected", so testing the whole hierarchy lets a marquee pick up bones that aren't
+ * visible at all - for example when dragging a box around a couple of sockets.
+ * This mirrors the filtering done in FControlRigEditorEditMode::Render.
+ */
+static void GetVisibleBones(URigHierarchy* InHierarchy, const EBoneDrawMode::Type InBoneDrawMode, TBitArray<>& OutVisibleBones)
+{
+	OutVisibleBones.Init(false, InHierarchy->Num());
+
+	if (InBoneDrawMode == EBoneDrawMode::None)
+	{
+		return;
+	}
+
+	const TArray<FRigBoneElement*>& Bones = InHierarchy->GetBoneElements();
+
+	if (InBoneDrawMode == EBoneDrawMode::All)
+	{
+		for (const FRigBoneElement* Bone : Bones)
+		{
+			OutVisibleBones[Bone->GetIndex()] = true;
+		}
+		return;
+	}
+
+	// every remaining mode draws the selected bones and - depending on the mode - their parents and / or children
+	const bool bDrawParents = InBoneDrawMode == EBoneDrawMode::SelectedAndParents || InBoneDrawMode == EBoneDrawMode::SelectedAndParentsAndChildren;
+	const bool bDrawChildren = InBoneDrawMode == EBoneDrawMode::SelectedAndChildren || InBoneDrawMode == EBoneDrawMode::SelectedAndParentsAndChildren;
+
+	for (const FRigBoneElement* Bone : Bones)
+	{
+		const int32 BoneIndex = Bone->GetIndex();
+		if (!InHierarchy->IsSelected(BoneIndex))
+		{
+			continue;
+		}
+
+		OutVisibleBones[BoneIndex] = true;
+
+		if (bDrawParents)
+		{
+			for (int32 ParentIndex = InHierarchy->GetFirstParent(BoneIndex); ParentIndex != INDEX_NONE; ParentIndex = InHierarchy->GetFirstParent(ParentIndex))
+			{
+				OutVisibleBones[ParentIndex] = true;
+			}
+		}
+
+		if (bDrawChildren)
+		{
+			for (const int32 ChildIndex : InHierarchy->GetChildren(BoneIndex, true))
+			{
+				OutVisibleBones[ChildIndex] = true;
+			}
+		}
+	}
+}
+
+/**
+ * Collects every socket whose glyph falls into the marquee region. Sockets are drawn as three axis lines (see
+ * FControlRigEditMode::Render), so the very same three segments are used for the intersection test - that way
+ * what the marquee picks up matches what the user sees.
+ */
+static void GetSocketsInRegion(
+	URigHierarchy* InHierarchy,
+	const FTransform& InComponentTransform,
+	const float InAxisScale,
+	TFunctionRef<bool(const FVector&, const FVector&)> InIntersectsSegment,
+	TArray<FRigElementKey>& OutKeys)
+{
+	for (const FRigSocketElement* Socket : InHierarchy->GetSocketElements())
+	{
+		const FTransform SocketTransform = InHierarchy->GetGlobalTransform(Socket->GetIndex()) * InComponentTransform;
+		const FVector Origin = SocketTransform.GetTranslation();
+
+		const bool bIntersects =
+			InIntersectsSegment(Origin, SocketTransform.TransformPosition(FVector(InAxisScale, 0.f, 0.f))) ||
+			InIntersectsSegment(Origin, SocketTransform.TransformPosition(FVector(0.f, InAxisScale, 0.f))) ||
+			InIntersectsSegment(Origin, SocketTransform.TransformPosition(FVector(0.f, 0.f, InAxisScale)));
+
+		if (bIntersects)
+		{
+			OutKeys.AddUnique(Socket->GetKey());
+		}
+	}
+}
+
 }
 
 bool FControlRigEditMode::BoxSelect(FBox& InBox, bool InSelect)
 {
 	const UControlRigEditModeSettings* Settings = GetSettings();
-	FLevelEditorViewportClient* LevelViewportClient = GCurrentLevelEditingViewportClient;
-	if (LevelViewportClient->IsInGameView() == true || !IsDisplayControlsEnabled())
+
+	// ortho viewports marquee via a box rather than a frustum (cf. UFrustumSelectInteraction::CanBeginClickDragSequence),
+	// so the asset editor viewports end up here as well - and those are not level editor clients
+	FEditorViewportClient* ViewportClient = Owner ? Owner->GetFocusedViewportClient() : nullptr;
+	const bool bIsAssetEditor = ViewportClient && !ViewportClient->IsLevelEditorClient();
+
+	TArray<FName> HiddenLayers;
+	if (!bIsAssetEditor)
+	{
+		FLevelEditorViewportClient* LevelViewportClient = GCurrentLevelEditingViewportClient;
+		if (!LevelViewportClient)
+		{
+			return FEdMode::BoxSelect(InBox, InSelect);
+		}
+		ViewportClient = LevelViewportClient;
+		HiddenLayers = LevelViewportClient->ViewHiddenLayers;
+	}
+
+	if (ViewportClient->IsInGameView() == true || !IsDisplayControlsEnabled())
 	{
 		return  FEdMode::BoxSelect(InBox, InSelect);
 	}
 	const bool bStrictDragSelection = GetDefault<ULevelEditorViewportSettings>()->bStrictBoxSelection;
 
 	FScopedTransaction ScopedTransaction(LOCTEXT("SelectControlTransaction", "Select Control"), !AreEditingControlRigDirectly() && !GIsTransacting);
-	const bool bShiftDown = LevelViewportClient->Viewport->KeyState(EKeys::LeftShift) || LevelViewportClient->Viewport->KeyState(EKeys::RightShift);
-	if (!bShiftDown)
+	const bool bShiftDown = ViewportClient->Viewport->KeyState(EKeys::LeftShift) || ViewportClient->Viewport->KeyState(EKeys::RightShift);
+	if (InSelect && !bShiftDown)
 	{
-		ClearRigElementSelection(ValidControlTypeMask());
+		// in the asset editor the marquee picks up hierarchy elements as well, so those have to be cleared too -
+		// otherwise successive marquees keep accumulating sockets. Bones and nulls are cleared here as well
+		// even though only FrustumSelect can re-select them, so that an ortho marquee cannot leave one behind
+		// to be dragged along with the new selection.
+		uint32 TypesToClear = ValidControlTypeMask();
+		if (bIsAssetEditor)
+		{
+			TypesToClear |= (uint32)ERigElementType::Bone | (uint32)ERigElementType::Null | (uint32)ERigElementType::Socket;
+		}
+		ClearRigElementSelection(TypesToClear);
 	}
 
 	// Select all actors that are within the selection box area.  Be aware that certain modes do special processing below.
@@ -2018,27 +2290,66 @@ bool FControlRigEditMode::BoxSelect(FBox& InBox, bool InSelect)
 						continue;
 					}
 
-					const bool bPivotInBox = CVarMarqueePivotSelect.GetValueOnGameThread()
-						&& InBox.IsInsideOrOn(ShapeActor->GetActorLocation());
-
-					if (bPivotInBox || IntersectsBox(*ShapeActor, InBox, LevelViewportClient, bStrictDragSelection))
+					if (IntersectsBox(*ShapeActor, InBox, HiddenLayers, ViewportClient->EngineShowFlags, bStrictDragSelection))
 					{
 						TArray<FRigElementKey>& Controls = ControlsToSelect.FindOrAdd(ControlRig.Get());
-						Controls.Add(ShapeActor->GetElementKey());
+						Controls.AddUnique(ShapeActor->GetElementKey());
 					}
 				}
 			}
 		}
 	}
 
-	const bool bSomethingSelected = !ControlsToSelect.IsEmpty();
+	bool bSomethingSelected = !ControlsToSelect.IsEmpty();
 	if (bSomethingSelected)
 	{
-		static constexpr bool bSelected = true;
-		SetRigElementsSelectionInternal(ControlsToSelect, bSelected);
+		SetRigElementsSelectionInternal(ControlsToSelect, InSelect);
+	}
+
+	if (bIsAssetEditor)
+	{
+		const float AxisScale = GetAxesOnSelectionScale();
+		if (AxisScale > SMALL_NUMBER)
+		{
+			for (TWeakObjectPtr<UControlRig> WeakControlRig : RuntimeControlRigs)
+			{
+				if (UControlRig* ControlRig = WeakControlRig.Get())
+				{
+					if (IsDisplaySocketsEnabled() || ControlRig->IsConstructionModeEnabled())
+					{
+						if (URigHierarchy* Hierarchy = ControlRig->GetHierarchy())
+						{
+							FTransform ComponentTransform = FTransform::Identity;
+							if (!AreEditingControlRigDirectly())
+							{
+								ComponentTransform = GetHostingSceneComponentTransform(ControlRig);
+							}
+
+							TArray<FRigElementKey> SocketsToSelect;
+							ControlRigEditMode::MarqueeSelection::GetSocketsInRegion(Hierarchy, ComponentTransform, AxisScale,
+								[&InBox](const FVector& InStart, const FVector& InEnd)
+								{
+									return FMath::LineBoxIntersection(InBox, InStart, InEnd, InEnd - InStart);
+								},
+								SocketsToSelect);
+
+							for (const FRigElementKey& SocketKey : SocketsToSelect)
+							{
+								bSomethingSelected = true;
+								SetRigElementSelection(ControlRig, ERigElementType::Socket, SocketKey.Name, InSelect);
+							}
+						}
+					}
+				}
+			}
+		}
+	}
+
+	if (bSomethingSelected)
+	{
 		return true;
 	}
-	
+
 	ScopedTransaction.Cancel();
 	//if only selecting controls return true to stop any more selections
 	if (Settings && Settings->bOnlySelectRigControls)
@@ -2051,11 +2362,11 @@ bool FControlRigEditMode::BoxSelect(FBox& InBox, bool InSelect)
 bool FControlRigEditMode::FrustumSelect(const FConvexVolume& InFrustum, FEditorViewportClient* InViewportClient, bool InSelect)
 {
 	const UControlRigEditModeSettings* Settings = GetSettings();
-	if (!Settings)
+	if (!Settings || !InViewportClient)
 	{
 		return false;
 	}
-	
+
 	//need to check for a zero frustum since ComponentIsTouchingSelectionFrustum will return true, selecting everything, when this is the case
 	// cf. FDragTool_ActorFrustumSelect::CalculateFrustum 
 	const bool bAreTopBottomMalformed = InFrustum.Planes[0].IsNearlyZero() && InFrustum.Planes[2].IsNearlyZero();
@@ -2066,38 +2377,53 @@ bool FControlRigEditMode::FrustumSelect(const FConvexVolume& InFrustum, FEditorV
 		return Settings->bOnlySelectRigControls;
 	}
 
-	FScopedTransaction ScopedTransaction(LOCTEXT("SelectControlTransaction", "Select Control"), !AreEditingControlRigDirectly() && !GIsTransacting);
-	const bool bShiftDown = InViewportClient->Viewport->KeyState(EKeys::LeftShift) || InViewportClient->Viewport->KeyState(EKeys::RightShift);
-	if (!bShiftDown)
-	{
-		ClearRigElementSelection(ValidControlTypeMask());
-	}
+	const EWorldType::Type WorldType = InViewportClient->GetWorld()->WorldType;
+	const bool bIsAssetEditor =
+		(WorldType == EWorldType::Editor || WorldType == EWorldType::EditorPreview) &&
+			!InViewportClient->IsLevelEditorClient();
 
-	TMap<TWeakObjectPtr<UControlRig>, TArray<FRigElementKey>> ControlsToSelect;
-
-	if (CVarMarqueePivotSelect.GetValueOnGameThread())
+	// bones, nulls and sockets are only drawn (and thus only selectable) in the asset editor viewport
+	float BoneRadius = 1;
+	EBoneDrawMode::Type BoneDrawMode = EBoneDrawMode::None;
+	TMap<TWeakObjectPtr<UControlRig>, TBitArray<>> VisibleBonesPerRig;
+	if (bIsAssetEditor)
 	{
-		for (const auto& [WeakControlRig, ShapeActors] : ControlRigShapeActors)
+		const FAnimationViewportClient* AnimViewportClient = static_cast<const FAnimationViewportClient*>(InViewportClient);
+		BoneDrawMode = AnimViewportClient->GetBoneDrawMode();
+		BoneRadius = AnimViewportClient->GetBoneDrawSize();
+
+		// gather the drawn bones up front - the bone draw modes other than "All" derive visibility from the
+		// current selection, which is about to be cleared below
+		if (BoneDrawMode != EBoneDrawMode::None)
 		{
-			if (TStrongObjectPtr<UControlRig> ControlRig = WeakControlRig.Pin())
+			for (TWeakObjectPtr<UControlRig> WeakControlRig : RuntimeControlRigs)
 			{
-				if (ControlRig && ControlRig->GetControlsVisible())
+				if (UControlRig* ControlRig = WeakControlRig.Get())
 				{
-					for (AControlRigShapeActor* ShapeActor : ShapeActors)
+					if (URigHierarchy* Hierarchy = ControlRig->GetHierarchy())
 					{
-						if (!ShapeActor || !ShapeActor->IsSelectable() || ShapeActor->IsTemporarilyHiddenInEditor())
-						{
-							continue;
-						}
-						if (InFrustum.IntersectPoint(ShapeActor->GetActorLocation()))
-						{
-							ControlsToSelect.FindOrAdd(ControlRig.Get()).AddUnique(ShapeActor->GetElementKey());
-						}
+						ControlRigEditMode::MarqueeSelection::GetVisibleBones(Hierarchy, BoneDrawMode, VisibleBonesPerRig.FindOrAdd(WeakControlRig));
 					}
 				}
 			}
 		}
 	}
+
+	FScopedTransaction ScopedTransaction(LOCTEXT("SelectControlTransaction", "Select Control"), !AreEditingControlRigDirectly() && !GIsTransacting);
+	const bool bShiftDown = InViewportClient->Viewport->KeyState(EKeys::LeftShift) || InViewportClient->Viewport->KeyState(EKeys::RightShift);
+	if (InSelect && !bShiftDown)
+	{
+		// in the asset editor the marquee picks up hierarchy elements as well, so those have to be cleared too -
+		// otherwise successive marquees keep accumulating bones, nulls and sockets
+		uint32 TypesToClear = ValidControlTypeMask();
+		if (bIsAssetEditor)
+		{
+			TypesToClear |= (uint32)ERigElementType::Bone | (uint32)ERigElementType::Null | (uint32)ERigElementType::Socket;
+		}
+		ClearRigElementSelection(TypesToClear);
+	}
+
+	TMap<TWeakObjectPtr<UControlRig>, TArray<FRigElementKey>> ControlsToSelect;
 
 	FSelectionHelper SelectionHelper(InViewportClient, ControlRigShapeActors, ControlsToSelect);
 	SelectionHelper.GetFromFrustum(InFrustum);
@@ -2105,25 +2431,11 @@ bool FControlRigEditMode::FrustumSelect(const FConvexVolume& InFrustum, FEditorV
 	bool bSomethingSelected = !ControlsToSelect.IsEmpty();
 	if (bSomethingSelected)
 	{
-		static constexpr bool bSelected = true;
-		SetRigElementsSelectionInternal(ControlsToSelect, bSelected);
+		SetRigElementsSelectionInternal(ControlsToSelect, InSelect);
 	}
-
-	EWorldType::Type WorldType = InViewportClient->GetWorld()->WorldType;
-	const bool bIsAssetEditor =
-		(WorldType == EWorldType::Editor || WorldType == EWorldType::EditorPreview) &&
-			!InViewportClient->IsLevelEditorClient();
 
 	if (bIsAssetEditor)
 	{
-		float BoneRadius = 1;
-		EBoneDrawMode::Type BoneDrawMode = EBoneDrawMode::None;
-		if (const FAnimationViewportClient* AnimViewportClient = static_cast<FAnimationViewportClient*>(InViewportClient))
-		{
-			BoneDrawMode = AnimViewportClient->GetBoneDrawMode();
-			BoneRadius = AnimViewportClient->GetBoneDrawSize();
-		}
-
 		if(BoneDrawMode != EBoneDrawMode::None)
 		{
 			for(TWeakObjectPtr<UControlRig> WeakControlRig : RuntimeControlRigs)
@@ -2132,10 +2444,20 @@ bool FControlRigEditMode::FrustumSelect(const FConvexVolume& InFrustum, FEditorV
 				{
 					if(URigHierarchy* Hierarchy = ControlRig->GetHierarchy())
 					{
-						TArray<FRigBoneElement*> Bones = Hierarchy->GetBones();
+						const TBitArray<>& VisibleBones = VisibleBonesPerRig.FindOrAdd(WeakControlRig);
+						const TArray<FRigBoneElement*>& Bones = Hierarchy->GetBoneElements();
 						for(int32 Index = 0; Index < Bones.Num(); Index++)
 						{
-							const int32 BoneIndex = Bones[Index]->GetIndex();
+							const FRigBoneElement* Bone = Cast<FRigBoneElement>(Bones[Index]);
+
+							const int32 BoneIndex = Bone->GetIndex();
+
+							// don't let the marquee pick up bones the viewport isn't drawing
+							if(!VisibleBones.IsValidIndex(BoneIndex) || !VisibleBones[BoneIndex])
+							{
+								continue;
+							}
+
 							const TArray<int32> Children = Hierarchy->GetChildren(BoneIndex);
 
 							const FVector Start = Hierarchy->GetGlobalTransform(BoneIndex).GetLocation();
@@ -2143,7 +2465,7 @@ bool FControlRigEditMode::FrustumSelect(const FConvexVolume& InFrustum, FEditorV
 							if(InFrustum.IntersectSphere(Start, 0.1f * BoneRadius))
 							{
 								bSomethingSelected = true;
-								SetRigElementSelection(ControlRig, ERigElementType::Bone, Bones[Index]->GetFName(), true);
+								SetRigElementSelection(ControlRig, ERigElementType::Bone, Bone->GetFName(), InSelect);
 								continue;
 							}
 
@@ -2170,7 +2492,7 @@ bool FControlRigEditMode::FrustumSelect(const FConvexVolume& InFrustum, FEditorV
 									{
 										bSomethingSelected = true;
 										bSelectedBone = true;
-										SetRigElementSelection(ControlRig, ERigElementType::Bone, Bones[Index]->GetFName(), true);
+										SetRigElementSelection(ControlRig, ERigElementType::Bone, Bone->GetFName(), InSelect);
 										break;
 									}
 									Position += Step;
@@ -2195,7 +2517,7 @@ bool FControlRigEditMode::FrustumSelect(const FConvexVolume& InFrustum, FEditorV
 				{
 					if(URigHierarchy* Hierarchy = ControlRig->GetHierarchy())
 					{
-						TArray<FRigNullElement*> Nulls = Hierarchy->GetNulls();
+						const TArray<FRigNullElement*>& Nulls = Hierarchy->GetNullElements();
 						for(int32 Index = 0; Index < Nulls.Num(); Index++)
 						{
 							const int32 NullIndex = Nulls[Index]->GetIndex();
@@ -2208,7 +2530,43 @@ bool FControlRigEditMode::FrustumSelect(const FConvexVolume& InFrustum, FEditorV
 							if(InFrustum.IntersectSphere(Origin, MaxScale * AxisScale))
 							{
 								bSomethingSelected = true;
-								SetRigElementSelection(ControlRig, ERigElementType::Null, Nulls[Index]->GetFName(), true);
+								SetRigElementSelection(ControlRig, ERigElementType::Null, Nulls[Index]->GetFName(), InSelect);
+							}
+						}
+					}
+				}
+			}
+		}
+
+		const float AxisScale = GetAxesOnSelectionScale();
+		if(AxisScale > SMALL_NUMBER)
+		{
+			for(TWeakObjectPtr<UControlRig> WeakControlRig : RuntimeControlRigs)
+			{
+				if(UControlRig* ControlRig = WeakControlRig.Get())
+				{
+					if (IsDisplaySocketsEnabled() || ControlRig->IsConstructionModeEnabled())
+					{
+						if(URigHierarchy* Hierarchy = ControlRig->GetHierarchy())
+						{
+							FTransform ComponentTransform = FTransform::Identity;
+							if (!AreEditingControlRigDirectly())
+							{
+								ComponentTransform = GetHostingSceneComponentTransform(ControlRig);
+							}
+
+							TArray<FRigElementKey> SocketsToSelect;
+							ControlRigEditMode::MarqueeSelection::GetSocketsInRegion(Hierarchy, ComponentTransform, AxisScale,
+								[&InFrustum](const FVector& InStart, const FVector& InEnd)
+								{
+									return InFrustum.IntersectLineSegment(InStart, InEnd);
+								},
+								SocketsToSelect);
+
+							for(const FRigElementKey& SocketKey : SocketsToSelect)
+							{
+								bSomethingSelected = true;
+								SetRigElementSelection(ControlRig, ERigElementType::Socket, SocketKey.Name, InSelect);
 							}
 						}
 					}
@@ -2233,7 +2591,7 @@ bool FControlRigEditMode::FrustumSelect(const FConvexVolume& InFrustum, FEditorV
 
 void FControlRigEditMode::SelectNone()
 {
-	ClearRigElementSelection(FRigElementTypeHelper::ToMask(ERigElementType::All));
+	ClearRigElementSelection((uint32)ERigElementType::All);
 
 	FEdMode::SelectNone();
 }
@@ -2559,14 +2917,13 @@ bool FControlRigEditMode::InputDelta(FEditorViewportClient* InViewportClient, FV
 		RigsToTick.Append(NonInteractingRigs);
 
 		// mark non-interacting constraints for evaluation
-		for (const TWeakObjectPtr<UControlRig>& NonInteractingRig: NonInteractingRigs)
+		for (const TWeakObjectPtr<UObject>& NonInteractingChild: NonInteractingChildren)
 		{
-			UControlRig* Rig = NonInteractingRig.Get();
-			if (USceneComponent* BoundComponent = Rig ? GetHostingSceneComponent(Rig) : nullptr)
+			if (UObject* Child = NonInteractingChild.Get())
 			{
-				for (const TWeakObjectPtr<UTickableConstraint>& WeakConstraint: ConstraintsCache.Get(BoundComponent, WorldPtr))
+				for (const TWeakObjectPtr<UTickableConstraint>& WeakConstraint: ConstraintsCache.Get(Child, WorldPtr))
 				{
-					if (UTickableConstraint* Constraint = WeakConstraint.Get(); Constraint->Active)
+					if (UTickableConstraint* Constraint = WeakConstraint.Get(); Constraint && Constraint->Active)
 					{
 						FConstraintsManagerController::Get(WorldPtr).MarkConstraintForEvaluation(Constraint);
 					}
@@ -2601,7 +2958,7 @@ bool FControlRigEditMode::ShouldDrawWidget() const
 		}
 	}
 
-	return FEdMode::ShouldDrawWidget();
+	return false;
 }
 
 bool FControlRigEditMode::IsCompatibleWith(FEditorModeID OtherModeID) const
@@ -2620,11 +2977,6 @@ void FControlRigEditMode::AddReferencedObjects( FReferenceCollector& Collector )
 	}
 	
 	Collector.AddReferencedObject(AnimDetailsProxyManager);
-	
-	if (StoredPose)
-	{
-		Collector.AddReferencedObject(StoredPose);
-	}
 }
 
 void FControlRigEditMode::ClearRigElementSelection(uint32 InTypes)
@@ -2671,7 +3023,7 @@ void FControlRigEditMode::ClearRigElementSelection(uint32 InTypes)
 		if (URigHierarchyController* Controller = GetController(RuntimeRigPtr.Get()))
 		{
 			constexpr bool bSetupUndo = true;
-			Controller->ClearSelection(bSetupUndo);
+			Controller->ClearSelection((ERigElementType)InTypes, bSetupUndo);
 		}
 	}
 }
@@ -2829,7 +3181,7 @@ bool FControlRigEditMode::AreRigElementsSelected(uint32 InTypes, UControlRig* In
 			
 		return Hierarchy->HasAnythingSelectedByPredicate([InTypes](const FRigElementKey& InSelectedKey)
 		{
-			return FRigElementTypeHelper::DoesHave(InTypes, InSelectedKey.Type);
+			return ((uint32)InSelectedKey.Type & InTypes) != 0;
 		});
 	}
 	if (InControlRig == nullptr && GetControlRigs().Num() > 0)
@@ -2839,7 +3191,7 @@ bool FControlRigEditMode::AreRigElementsSelected(uint32 InTypes, UControlRig* In
 	const TArray<FRigElementKey> SelectedRigElements = GetSelectedRigElements(InControlRig);
 	for (const FRigElementKey& Ele : SelectedRigElements)
 	{
-		if (FRigElementTypeHelper::DoesHave(InTypes, Ele.Type))
+		if (((uint32)Ele.Type & InTypes) != 0)
 		{
 			return true;
 		}
@@ -3371,6 +3723,10 @@ void FControlRigEditMode::BindCommands()
 		FExecuteAction::CreateRaw(this, &FControlRigEditMode::SavePose,0));
 
 	CommandBindings->MapAction(
+		Commands.SaveWholePose,
+		FExecuteAction::CreateRaw(this, &FControlRigEditMode::SaveWholePose, 0));
+
+	CommandBindings->MapAction(
 		Commands.SelectPose,
 		FExecuteAction::CreateRaw(this, &FControlRigEditMode::SelectPose,false, 0));
 
@@ -3380,11 +3736,23 @@ void FControlRigEditMode::BindCommands()
 
 	CommandBindings->MapAction(
 		Commands.PastePose,
-		FExecuteAction::CreateRaw(this, &FControlRigEditMode::PastePose, false, 0));
+		FExecuteAction::CreateRaw(this, &FControlRigEditMode::PastePose, false, 0),
+		FCanExecuteAction::CreateRaw(this, &FControlRigEditMode::HasStoredPose, 0));
 
 	CommandBindings->MapAction(
 		Commands.PasteMirrorPose,
-		FExecuteAction::CreateRaw(this, &FControlRigEditMode::PastePose, true, 0));
+		FExecuteAction::CreateRaw(this, &FControlRigEditMode::PastePose, true, 0),
+		FCanExecuteAction::CreateRaw(this, &FControlRigEditMode::HasStoredPose, 0));
+
+	CommandBindings->MapAction(
+		Commands.PasteSelectedWorldPose,
+		FExecuteAction::CreateRaw(this, &FControlRigEditMode::PasteSelectedWorldPose, 0),
+		FCanExecuteAction::CreateRaw(this, &FControlRigEditMode::HasStoredWorldPose, 0));
+
+	CommandBindings->MapAction(
+		Commands.PasteSelectedWorldPoseRelative,
+		FExecuteAction::CreateRaw(this, &FControlRigEditMode::PasteSelectedWorldPoseRelative, 0),
+		FCanExecuteAction::CreateRaw(this, &FControlRigEditMode::CanPasteWorldPoseRelative, 0));
 
 	CommandBindings->MapAction(
 		Commands.SetAnimLayerPassthroughKey,
@@ -3437,7 +3805,7 @@ void FControlRigEditMode::IsolateLinkedAnimTracksForAllBindings(bool bIsolate)
 
 bool FControlRigEditMode::IsControlSelected(const bool bUseShapes) const
 {
-	static constexpr uint32 ControlType = static_cast<uint32>(ERigElementType::Control);
+	static constexpr uint32 ControlType = (uint32)ERigElementType::Control;
 	
 	if (bUseShapes)
 	{
@@ -3497,7 +3865,7 @@ void FControlRigEditMode::ClearSelection()
 	const bool bShouldActuallyTransact = !AreEditingControlRigDirectly() && !GIsTransacting;
 	const FScopedTransaction ScopedTransaction(LOCTEXT("AnimMode_ClearSelectionTransaction", "Clear Selection"), bShouldActuallyTransact);
 	
-	ClearRigElementSelection(FRigElementTypeHelper::ToMask(ERigElementType::All));
+	ClearRigElementSelection((uint32)ERigElementType::All);
 	
 	if (GEditor)
 	{
@@ -3689,15 +4057,19 @@ void FControlRigEditMode::SelectAnimLayerWeightChannel()
 	}
 }
 
+FControlRigTabMenuExtension& FControlRigEditMode::OnExtendTabMenu()
+{
+	static FControlRigTabMenuExtension TabMenuExtension;
+	return TabMenuExtension;
+}
+
+//defined later in this file; forward-declared so OpenTabMenu can gate the Pose submenu on the same target the pose actions use
+static TArray<UControlRig*> GetControlRigsForPoseOperation(const TArray<UControlRig*>& InControlRigs, FEditorModeTools* InModeTools, bool& bOutUsedBoundObject);
+
 void FControlRigEditMode::OpenTabMenu()
 {
 	using namespace UE::ControlRigBlutility;
-		
-	if (!SupportUtilityActions())
-	{
-		return OpenSpacePickerWidget();
-	}
-	
+
 	auto GetViewportWidget = [ModeTools = GetModeManager()]() -> TWeakPtr<SViewport>
 	{
 		// NOTE: remove ModeTools == &GLevelEditorModeTools() to extend the tab menu in the ControlRig editor as well.
@@ -3713,16 +4085,22 @@ void FControlRigEditMode::OpenTabMenu()
 		return nullptr;
 	};
 	
-	FControlRigUtilityActions Actions;
 	const TWeakPtr<SViewport>& ViewportWidget = GetViewportWidget();
-	if (!ViewportWidget.IsValid() ||
-		(Actions = FControlRigUtilityActions::GetControlRigUtilityActions(WorldPtr, RuntimeControlRigs), Actions.UtilityAndRigIndices.IsEmpty()))
+	if (!ViewportWidget.IsValid())
 	{
 		return OpenSpacePickerWidget();
 	}
 
+	FControlRigUtilityActions Actions;
+	if (SupportUtilityActions())
+	{
+		Actions = FControlRigUtilityActions::GetControlRigUtilityActions(WorldPtr, RuntimeControlRigs);
+	}
+	const bool bHasUtilityActions = !Actions.UtilityAndRigIndices.IsEmpty();
+
 	constexpr bool bCloseAfterSelection = true;
-	FMenuBuilder MenuBuilder(bCloseAfterSelection, nullptr);
+	//pass the edit mode's command list so command-driven entries (e.g. the Pose submenu) resolve and pick up their CanExecute
+	FMenuBuilder MenuBuilder(bCloseAfterSelection, CommandBindings);
 
 	// add space picker widget
 	{
@@ -3735,7 +4113,51 @@ void FControlRigEditMode::OpenTabMenu()
 		}
 	}
 
+	// add a Pose submenu (the quick pose buffer) only when a rig's controls or its bound actor/component is selected
+	// (i.e. there is a target to save/paste); Paste is disabled until a pose is saved
+	bool bUnusedBoundObject = false;
+	const bool bHasPoseSection = !GetControlRigsForPoseOperation(GetControlRigsArray(false), GetModeManager(), bUnusedBoundObject).IsEmpty();
+	if (bHasPoseSection)
+	{
+		//paste labels end in (Key) for a pose saved from selected keys, or (Pose) for a single saved pose
+		auto GetPasteLabel = [](const TSharedPtr<FUICommandInfo>& InCommand, bool bHasPose, bool bSavedOnKeys) -> FText
+		{
+			if (!bHasPose)
+			{
+				return InCommand->GetLabel();
+			}
+			return bSavedOnKeys
+				? FText::Format(LOCTEXT("PasteSavedFromKeysLabel", "{0} (Key)"), InCommand->GetLabel())
+				: FText::Format(LOCTEXT("PasteSavedPoseLabel", "{0} (Pose)"), InCommand->GetLabel());
+		};
+		const FControlRigEditModeCommands& PoseCommands = FControlRigEditModeCommands::Get();
+		const FText PastePoseLabel = GetPasteLabel(PoseCommands.PastePose, StoredPose.HasPose(0), StoredPose.HasFramedEntries());
+		const FText PasteWorldPoseLabel = GetPasteLabel(PoseCommands.PasteSelectedWorldPose, StoredWorldPose.HasPose(), StoredWorldPose.IsSavedOnKeys());
+		FText PasteWorldPoseRelativeLabel = GetPasteLabel(PoseCommands.PasteSelectedWorldPoseRelative, StoredWorldPose.HasPose(), StoredWorldPose.IsSavedOnKeys());
+		//the relative paste also names the control it pastes relative to
+		const FControlRigWorldPoseAnchor RelativeAnchor = FControlRigWorldPoseController::FindRelativeAnchor(GetControlRigsArray(false));
+		if (RelativeAnchor.IsValid())
+		{
+			PasteWorldPoseRelativeLabel = FText::Format(LOCTEXT("PasteRelativeToAnchorLabel", "{0} : {1}"), PasteWorldPoseRelativeLabel, FText::FromName(RelativeAnchor.ControlName));
+		}
+
+		MenuBuilder.AddSubMenu(
+			LOCTEXT("PoseSubMenu", "Pose"),
+			LOCTEXT("PoseSubMenuTooltip", "Save and paste the quick pose buffer"),
+			FNewMenuDelegate::CreateLambda([PastePoseLabel, PasteWorldPoseLabel, PasteWorldPoseRelativeLabel](FMenuBuilder& InPoseMenuBuilder)
+			{
+				//drive the entries off the registered commands so tooltips and the saved-pose gate stay in one place
+				const FControlRigEditModeCommands& Commands = FControlRigEditModeCommands::Get();
+				InPoseMenuBuilder.AddMenuEntry(Commands.SaveWholePose);
+				InPoseMenuBuilder.AddMenuEntry(Commands.PastePose, NAME_None, PastePoseLabel);
+				InPoseMenuBuilder.AddMenuSeparator();
+				InPoseMenuBuilder.AddMenuEntry(Commands.PasteSelectedWorldPose, NAME_None, PasteWorldPoseLabel);
+				InPoseMenuBuilder.AddMenuEntry(Commands.PasteSelectedWorldPoseRelative, NAME_None, PasteWorldPoseRelativeLabel);
+			}));
+	}
+
 	// add utility actions
+	if (bHasUtilityActions)
 	{
 		const FBlutilityMenuExtensions::FMenuParams MenuParams({
 		   LOCTEXT("ControlRigMode_Actions", "Control Rig Actions"),
@@ -3748,10 +4170,21 @@ void FControlRigEditMode::OpenTabMenu()
 			MoveTemp(Actions.UtilityAndRigIndices),
 			[](const FProperty*) { return true; }
 		});
-	
+
 		FBlutilityMenuExtensions::CreateObjectBlutilityActionsMenu(MenuBuilder, MenuParams, ActionParams);
 	}
-	
+
+	// add external entries. The block count tells whether any extender contributed, since nothing is added for an
+	// empty menu section.
+	const int32 NumBlocksBeforeExtensions = MenuBuilder.GetMultiBox()->GetBlocks().Num();
+	OnExtendTabMenu().Broadcast(MenuBuilder, *this);
+	const bool bHasExtensions = MenuBuilder.GetMultiBox()->GetBlocks().Num() > NumBlocksBeforeExtensions;
+
+	if (!bHasUtilityActions && !bHasExtensions && !bHasPoseSection)
+	{
+		return OpenSpacePickerWidget();
+	}
+
 	// create menu
 	FSlateApplication::Get().PushMenu(
 			ViewportWidget.Pin().ToSharedRef(),
@@ -3759,6 +4192,26 @@ void FControlRigEditMode::OpenTabMenu()
 			MenuBuilder.MakeWidget(),
 		FSlateApplication::Get().GetCursorPos(),
 		FPopupTransitionEffect( FPopupTransitionEffect::ContextMenu ) );
+}
+
+bool FControlRigEditMode::CanOpenTabMenu()
+{
+	// keep in sync with OpenTabMenu: the space picker and the Pose submenu need selected controls or a selected bound object.
+	// Utility actions are only offered for a rig selected that way, so they need no check of their own.
+	if (HasPoseTarget())
+	{
+		return true;
+	}
+
+	if (!OnExtendTabMenu().IsBound())
+	{
+		return false;
+	}
+
+	constexpr bool bCloseAfterSelection = true;
+	FMenuBuilder MenuBuilder(bCloseAfterSelection, CommandBindings);
+	OnExtendTabMenu().Broadcast(MenuBuilder, *this);
+	return MenuBuilder.GetMultiBox()->GetBlocks().Num() > 0;
 }
 
 void FControlRigEditMode::OpenSpacePickerWidget()
@@ -3808,12 +4261,8 @@ void FControlRigEditMode::TogglePivotMode()
 
 void FControlRigEditMode::ToggleMotionTrails()
 {
-	if (UMotionTrailToolOptions* Settings = GetMutableDefault<UMotionTrailToolOptions>())
-	{
-		Settings->bShowTrails = !Settings->bShowTrails;
-		FPropertyChangedEvent ShowTrailEvent(UMotionTrailToolOptions::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UMotionTrailToolOptions, bShowTrails)));
-		Settings->PostEditChangeProperty(ShowTrailEvent);
-	}
+	const ETrailCategory ControlRigCategory = ETrailCategory::Transform | ETrailCategory::ControlRig;
+	UE::Sequencer::MotionTrailMenu::ToggleMotionTrailCategory(ControlRigCategory, /*bApplyModifierKeys*/ false);
 }
 
 FText FControlRigEditMode::GetToggleControlShapeTransformEditHotKey() const
@@ -4002,6 +4451,11 @@ float FControlRigEditMode::GetAxesOnSelectionScale() const
 	return GetDefault<UControlRigEditModeSettings>()->AxisScale;
 }
 
+float FControlRigEditMode::GetAxesOnSelectionThickness() const
+{
+	return GetDefault<UControlRigEditModeSettings>()->AxisThickness;
+}
+
 bool FControlRigEditMode::AreControlsVisible() const
 {
 	if (!AreEditingControlRigDirectly())
@@ -4039,7 +4493,7 @@ TArray<FRigElementKey> FControlRigEditMode::GetRigElementsForSettingTransforms(U
 				{
 					if (FRigControlElement* Element = ControlRig->FindControl(Key.Name))
 					{
-						return Element->CanTreatAsAdditive();
+						return Element->TypeAllowsAdditiveValues();
 					}
 					return true;
 				});
@@ -4053,7 +4507,7 @@ TArray<FRigElementKey> FControlRigEditMode::GetRigElementsForSettingTransforms(U
 			// For additive rigs, ignore non-additive controls
 			if (const FRigControlElement* Control = Cast<FRigControlElement>(Element))
 			{
-				if (ControlRig->IsAdditive() && !Control->CanTreatAsAdditive())
+				if (ControlRig->IsAdditive() && !Control->TypeAllowsAdditiveValues())
 				{
 					continue;
 				}
@@ -4126,8 +4580,9 @@ void FControlRigEditMode::ZeroTransforms(UControlRig* ControlRig, const FRigCont
 		ControlsInteracting.SetNum(0);
 		for (const FRigControlElement* Control : Controls)
 		{
-			// For additive rigs, ignore boolean controls
-			if (ControlRig->IsAdditive() && Control->Settings.ControlType == ERigControlType::Bool)
+			const FControlSettingsTopology& ControlElementSettings = ControlRig->GetHierarchy()->GetControlSettingsTopology(Control);
+			// For additive rigs, ignore non-additive controls
+			if (ControlRig->IsAdditive() && !Control->CanTreatAsAdditive())
 			{
 				continue;
 			}
@@ -4136,7 +4591,7 @@ void FControlRigEditMode::ZeroTransforms(UControlRig* ControlRig, const FRigCont
 				continue;
 			}
 			ControlsToReset.Add(Control->GetKey());
-			if(Control->Settings.AnimationType == ERigControlAnimationType::AnimationControl ||
+			if(ControlElementSettings.AnimationType == ERigControlAnimationType::AnimationControl ||
 				Control->IsAnimationChannel())
 			{
 				ControlsInteracting.Add(Control->GetKey());
@@ -4164,11 +4619,15 @@ void FControlRigEditMode::ZeroTransforms(UControlRig* ControlRig, const FRigCont
 		if (ElementToReset.Type == ERigElementType::Control)
 		{
 			ControlElement = ControlRig->FindControl(ElementToReset.Name);
-			if (ControlElement->Settings.bIsTransientControl)
+			if (ControlElement)
 			{
-				if(UControlRig::GetNodeNameFromTransientControl(ControlElement->GetKey()).IsEmpty())
+				const FControlSettingsTopology& ControlElementSettings = Hierarchy->GetControlSettingsTopology(ControlElement);
+				if (ControlElementSettings.bIsTransientControl)
 				{
-					ControlElement = nullptr;
+					if(UControlRig::GetNodeNameFromTransientControl(ControlElement->GetKey()).IsEmpty())
+					{
+						ControlElement = nullptr;
+					}
 				}
 			}
 		}
@@ -4181,8 +4640,10 @@ void FControlRigEditMode::ZeroTransforms(UControlRig* ControlRig, const FRigCont
 		}
 		if (ControlElement)
 		{
-			const FVector InitialAngles = Hierarchy->GetControlPreferredEulerAngles(ControlElement, ControlElement->Settings.PreferredRotationOrder, true);
-			Hierarchy->SetControlPreferredEulerAngles(ControlElement, InitialAngles, ControlElement->Settings.PreferredRotationOrder);
+			const FControlSettingsTopology& ControlSettings = Hierarchy->GetControlSettingsTopology(ControlElement);
+
+			const FVector InitialAngles = Hierarchy->GetControlPreferredEulerAngles(ControlElement, ControlSettings.PreferredRotationOrder, true);
+			Hierarchy->SetControlPreferredEulerAngles(ControlElement, InitialAngles, ControlSettings.PreferredRotationOrder);
 			ControlRig->SetControlLocalTransform(ElementToReset.Name, InitialLocalTransform, true, Context, true, true);
 
 			NotifyDrivenControls(ControlRig, ElementToReset, Context);
@@ -4219,10 +4680,14 @@ void FControlRigEditMode::ZeroTransforms(UControlRig* ControlRig, const FRigCont
 			if (ElementToReset.IsTypeOf(ERigElementType::Control))
 			{
 				FRigControlElement* ControlElement = ControlRig->FindControl(ElementToReset.Name);
-				if (ControlElement && !ControlElement->Settings.bIsTransientControl)
+				if (ControlElement)
 				{
-					FTransform GlobalTransform = Hierarchy->GetGlobalTransform(ElementToReset);
-					GlobalTransforms.Emplace(ElementToReset, GlobalTransform);
+					const FControlSettingsTopology& ControlSettings = Hierarchy->GetControlSettingsTopology(ControlElement);
+					if (!ControlSettings.bIsTransientControl)
+					{
+						FTransform GlobalTransform = Hierarchy->GetGlobalTransform(ElementToReset);
+						GlobalTransforms.Emplace(ElementToReset, GlobalTransform);
+					}
 				}
 				NotifyDrivenControls(ControlRig, ElementToReset,Context);
 			}
@@ -4240,9 +4705,13 @@ void FControlRigEditMode::ZeroTransforms(UControlRig* ControlRig, const FRigCont
 				if (ElementToReset.IsTypeOf(ERigElementType::Control))
 				{
 					FRigControlElement* ControlElement = ControlRig->FindControl(ElementToReset.Name);
-					if (ControlElement && !ControlElement->Settings.bIsTransientControl)
+					if (ControlElement)
 					{
-						Hierarchy->SwitchToParent(ElementToReset, *SpaceKey);
+						const FControlSettingsTopology& ControlSettings = Hierarchy->GetControlSettingsTopology(ControlElement);
+						if (!ControlSettings.bIsTransientControl)
+						{
+							Hierarchy->SwitchToParent(ElementToReset, *SpaceKey);
+						}
 					}
 				}
 				else
@@ -4267,11 +4736,15 @@ void FControlRigEditMode::ZeroTransforms(UControlRig* ControlRig, const FRigCont
 					if (ElementToReset.IsTypeOf(ERigElementType::Control))
 					{
 						FRigControlElement* ControlElement = ControlRig->FindControl(ElementToReset.Name);
-						if (ControlElement && !ControlElement->Settings.bIsTransientControl)
+						if (ControlElement)
 						{
-							ControlRig->SetControlGlobalTransform(ElementToReset.Name, *GlobalTransform, bNotify, DefaultContext, bSetupUndo, bNoPython, bFixEuler);
-							ControlRig->Evaluate_AnyThread();
-							NotifyDrivenControls(ControlRig, ElementToReset, Context);
+							const FControlSettingsTopology& ControlSettings = Hierarchy->GetControlSettingsTopology(ControlElement);
+							if (!ControlSettings.bIsTransientControl)
+							{
+								ControlRig->SetControlGlobalTransform(ElementToReset.Name, *GlobalTransform, bNotify, DefaultContext, bSetupUndo, bNoPython, bFixEuler);
+								ControlRig->Evaluate_AnyThread();
+								NotifyDrivenControls(ControlRig, ElementToReset, Context);
+							}
 						}
 					}
 					else
@@ -4285,10 +4758,13 @@ void FControlRigEditMode::ZeroTransforms(UControlRig* ControlRig, const FRigCont
 		//send notifies
 		for (const FRigElementKey& ControlToReset : ControlsToReset)
 		{
-			FRigControlElement* ControlElement = ControlRig->FindControl(ControlToReset.Name);
-			if (ControlElement && !ControlElement->Settings.bIsTransientControl)
+			if (FRigControlElement* ControlElement = ControlRig->FindControl(ControlToReset.Name))
 			{
-				ControlRig->ControlModified().Broadcast(ControlRig, ControlElement, EControlRigSetKey::DoNotCare);
+				const FControlSettingsTopology& ControlSettings = Hierarchy->GetControlSettingsTopology(ControlElement);
+				if (!ControlSettings.bIsTransientControl)
+				{
+					ControlRig->ControlModified().Broadcast(ControlRig, ControlElement, EControlRigSetKey::DoNotCare);
+				}
 			}
 		}
 	}
@@ -4854,7 +5330,8 @@ bool FControlRigEditMode::TryUpdatingControlsShapes(UControlRig* InControlRig)
 		if (ShapeActor && ControlElement)
 		{
 			const FTransform ShapeTransform = Hierarchy->GetControlShapeTransform(ControlElement, ERigTransformType::CurrentLocal);
-			if (const FControlRigShapeDefinition* ShapeDef = UControlRigShapeLibrary::GetShapeByName(ControlElement->Settings.ShapeName, ShapeLibraries, InControlRig->ShapeLibraryNameMap))
+			const FRigControlShapeData& ControlShapeData = Hierarchy->GetControlSettingsShapeData(ControlElement);
+			if (const FControlRigShapeDefinition* ShapeDef = UControlRigShapeLibrary::GetShapeByName(ControlShapeData.ShapeName, ShapeLibraries, InControlRig->ShapeLibraryNameMap))
 			{
 				const FTransform& MeshTransform = ShapeDef->Transform;
 				if (UObject* ShapeProxy = ShapeDef->GetShapeProxy())
@@ -4866,17 +5343,11 @@ bool FControlRigEditMode::TryUpdatingControlsShapes(UControlRig* InControlRig)
 					}
 				}
 
-				if (UPrimitiveComponent* ProxyComponent = ShapeActor->ProxyComponent.Get())
-				{
-					ProxyComponent->SetRelativeTransform(MeshTransform * ShapeTransform);
-				}
+				ShapeActor->SetShapeRelativeTransform(MeshTransform, ShapeTransform);
 			}
 			else
 			{
-				if (UPrimitiveComponent* ProxyComponent = ShapeActor->ProxyComponent.Get())
-				{
-					ProxyComponent->SetRelativeTransform(ShapeTransform);
-				}
+				ShapeActor->SetShapeRelativeTransform(FTransform::Identity, ShapeTransform);
 			}
 		}
 	}
@@ -5004,19 +5475,20 @@ void FControlRigEditMode::CreateShapeActors(UControlRig* InControlRig)
 
 		// Copied rather than referenced: spawning the shape actor below re-enters the engine,
 		// which can destroy the element this would otherwise point into.
-		const FRigControlSettings ControlSettings = ControlElement->Settings;
+		const FControlSettingsTopology ControlElementSettings = Hierarchy->GetControlSettingsTopology(ControlElement);
+		const FRigControlShapeData ControlShapeSettings = Hierarchy->GetControlSettingsShapeData(ControlElement);
 		
 		FControlShapeActorCreationParam Param;
 		Param.ManipObj = InControlRig;
 		Param.ControlRigIndex = ControlRigIndex;
 		Param.ControlRig = InControlRig;
 		Param.ControlName = ControlElement->GetFName();
-		Param.ShapeName = ControlSettings.ShapeName;
+		Param.ShapeName = ControlShapeSettings.ShapeName;
 		Param.SpawnTransform = InControlRig->GetControlGlobalTransform(ControlElement->GetFName());
 		Param.ShapeTransform = Hierarchy->GetControlShapeTransform(ControlElement, ERigTransformType::CurrentLocal);
-		Param.bSelectable = ControlSettings.IsSelectable(false);
+		Param.bSelectable = ControlElementSettings.IsSelectable(ControlShapeSettings.IsVisible(ControlElementSettings), false);
 
-		const FControlRigShapeDefinition* ShapeDef = UControlRigShapeLibrary::GetShapeByName(ControlSettings.ShapeName, ShapeLibraries, InControlRig->ShapeLibraryNameMap);
+		const FControlRigShapeDefinition* ShapeDef = UControlRigShapeLibrary::GetShapeByName(ControlShapeSettings.ShapeName, ShapeLibraries, InControlRig->ShapeLibraryNameMap);
 		if (ShapeDef)
 		{
 			Param.MeshTransform = ShapeDef->Transform;
@@ -5044,7 +5516,7 @@ void FControlRigEditMode::CreateShapeActors(UControlRig* InControlRig)
 			Param.PostSetupFunction = ShapeDef->PostSetupFunction;
 		}
 
-		Param.Color = ControlSettings.ShapeColor;
+		Param.Color = ControlShapeSettings.ShapeColor;
 
 		// create a new shape actor that will represent that control in the editor
 		AControlRigShapeActor* NewShapeActor = FControlRigShapeHelper::CreateDefaultShapeActor(WorldPtr, Param);
@@ -5052,6 +5524,9 @@ void FControlRigEditMode::CreateShapeActors(UControlRig* InControlRig)
 		{
 			//not drawn in game or in game view.
 			NewShapeActor->SetActorHiddenInGame(true);
+
+			NewShapeActor->SetSelected(Hierarchy->IsSelected(ControlKey));
+
 			NewShapeActors.Add(NewShapeActor);
 			ShapeDefinitions.Add(ShapeDef);
 		}
@@ -5205,7 +5680,7 @@ namespace UE::Private
 
 bool IsControlSelectedAndTransformable(const URigHierarchy* InHierarchy, const FRigElementKey& InSelectedKey)
 {
-    if (!FRigElementTypeHelper::DoesHave(FControlRigEditMode::ValidControlTypeMask(), InSelectedKey.Type))
+    if (((uint32)InSelectedKey.Type & FControlRigEditMode::ValidControlTypeMask()) == 0)
     {
     	return false;
     }
@@ -5216,8 +5691,9 @@ bool IsControlSelectedAndTransformable(const URigHierarchy* InHierarchy, const F
     	return false;
     }
     
+	const FControlSettingsTopology& ControlElementSettings = InHierarchy->GetControlSettingsTopology(ControlElement);
 	constexpr bool bRespectVisibility = false;
-    return ControlElement->Settings.IsSelectable(bRespectVisibility);
+    return ControlElementSettings.IsSelectable(InHierarchy->GetControlSettingsShapeData(ControlElement).IsVisible(ControlElementSettings), bRespectVisibility);
 }
 	
 }
@@ -5285,6 +5761,16 @@ void FControlRigEditMode::ReplaceControlRig(UControlRig* OldControlRig, UControl
 	{
 		RemoveControlRig(OldControlRig);
 	}
+
+	// NewControlRig is null when the source rig was deleted (e.g. a ControlRig subobject removed and the
+	// Blueprint recompiled): object replacement maps the old rig to nullptr. AddControlRigInternal and
+	// CopyControlsVisibility below both write through it (SetControlsVisible/bControlsVisible), so once the
+	// old rig has been removed there is nothing left to add.
+	if (NewControlRig == nullptr)
+	{
+		return;
+	}
+
 	AddControlRigInternal(NewControlRig);
 	SetObjects_Internal();
 	RequestToRecreateControlShapeActors(NewControlRig);
@@ -5293,9 +5779,6 @@ void FControlRigEditMode::ReplaceControlRig(UControlRig* OldControlRig, UControl
 }
 void FControlRigEditMode::OnHierarchyModified(ERigHierarchyNotification InNotif, URigHierarchy* InHierarchy, const FRigNotificationSubject& InSubject)
 {
-	const FRigBaseElement* InElement = InSubject.Element;
-	const FRigBaseComponent* InComponent = InSubject.Component;
-
 	if(bSuspendHierarchyNotifs)
 	{
 		return;
@@ -5303,17 +5786,23 @@ void FControlRigEditMode::OnHierarchyModified(ERigHierarchyNotification InNotif,
 
 	// Recreate shape actors when the hierarchy is reset, even when the element is null.
 	// This handles cases where another rig is compiled and somehow affects the shape actors of this rig.
-	if (InNotif == ERigHierarchyNotification::HierarchyReset)
+	if (InNotif == ERigHierarchyNotification::HierarchyReset && !InHierarchy->IsCopyingHierarchy())
 	{
 		RequestToRecreateControlShapeActors();
 	}
 
-	if (!InElement)
+	// CopyHierarchy suppresses HierarchyReset recreation (IsCopyingHierarchy()=true above);
+	// recreate here so shape actors are refreshed after every copy-triggered reset.
+	if (InNotif == ERigHierarchyNotification::HierarchyCopied)
+	{
+		RequestToRecreateControlShapeActors();
+	}
+
+	if (!InSubject.ElementKey.IsValid())
 	{
 		return;
 	}
 
-	check(InElement);
 	switch(InNotif)
 	{
 		case ERigHierarchyNotification::ElementAdded:
@@ -5329,12 +5818,12 @@ void FControlRigEditMode::OnHierarchyModified(ERigHierarchyNotification InNotif,
 		case ERigHierarchyNotification::ControlSettingChanged:
 		case ERigHierarchyNotification::ControlVisibilityChanged:
 		case ERigHierarchyNotification::ControlShapeTransformChanged:
-		{			
-			const FRigElementKey Key = InElement->GetKey();
+		{
+			const FRigElementKey& Key = InSubject.ElementKey;
 			UControlRig* ControlRig = InHierarchy->GetTypedOuter<UControlRig>();
 			if (Key.Type == ERigElementType::Control)
 			{
-				if (const FRigControlElement* ControlElement = Cast<FRigControlElement>(InElement))
+				if (const FRigControlElement* ControlElement = InHierarchy->Find<FRigControlElement>(Key))
 				{
 					if (AControlRigShapeActor* ShapeActor = GetControlShapeFromControlName(ControlRig,Key.Name))
 					{
@@ -5342,6 +5831,11 @@ void FControlRigEditMode::OnHierarchyModified(ERigHierarchyNotification InNotif,
 						const bool bHideManipulators = !IsDisplayControlsEnabled();
 						if (ShapeActor->UpdateControlSettings(InNotif, ControlRig, ControlElement, bHideManipulators, !AreEditingControlRigDirectly()))
 						{
+							const UControlRigEditModeSettings* Settings = GetSettings();
+							if (Settings && !ShapeActor->HoveredColorParameterName.IsNone())
+							{
+								ShapeActor->SetHoveredColor(Settings->HoveredColor);
+							}
 							break;
 						}
 					}
@@ -5363,7 +5857,7 @@ void FControlRigEditMode::OnHierarchyModified(ERigHierarchyNotification InNotif,
 				// we re-select the control. during deselection we recover the previously set driven list
 				// and then select the control again with the up2date list. this makes sure that the tracks
 				// are correctly selected in sequencer to match what the proxy control is driving.
-				if (FRigControlElement* ControlElement = InHierarchy->Find<FRigControlElement>(InElement->GetKey()))
+				if (FRigControlElement* ControlElement = InHierarchy->Find<FRigControlElement>(InSubject.ElementKey))
 				{
 					const UControlRig* ControlRig = InHierarchy->GetTypedOuter<UControlRig>();
 					const UAnimDetailsSelection* Selection = AnimDetailsProxyManager ? AnimDetailsProxyManager->GetAnimDetailsSelection() : nullptr;
@@ -5375,11 +5869,12 @@ void FControlRigEditMode::OnHierarchyModified(ERigHierarchyNotification InNotif,
 						{
 							const FRigElementKey Key = ControlElement->GetKey();
 							{
+								FControlSettingsData& ControlSettingsData = InHierarchy->GetControlSettingsData(ControlElement);
 								// Restore the previously selected driven elements
 								// so that we can deselect them accordingly.
 								TGuardValue<TArray<FRigElementKey>> DrivenGuard(
-									ControlElement->Settings.DrivenControls,
-									ControlElement->Settings.PreviouslyDrivenControls);
+									ControlSettingsData.DrivenControls,
+									ControlSettingsData.PreviouslyDrivenControls);
 								
 								Controller->DeselectElement(Key);
 							}
@@ -5395,9 +5890,9 @@ void FControlRigEditMode::OnHierarchyModified(ERigHierarchyNotification InNotif,
 		case ERigHierarchyNotification::ElementSelected:
 		case ERigHierarchyNotification::ElementDeselected:
 		{
-			const FRigElementKey Key = InElement->GetKey();
+			const FRigElementKey& Key = InSubject.ElementKey;
 
-			switch (InElement->GetType())
+			switch (Key.Type)
 			{
 				case ERigElementType::Bone:
             	case ERigElementType::Null:
@@ -5445,7 +5940,8 @@ void FControlRigEditMode::OnHierarchyModified(ERigHierarchyNotification InNotif,
 						{
 							const UControlRigEditModeSettings* Settings = GetSettings();
 
-							const TArray<FRigElementKey>& DrivenKeys = ControlElement->Settings.DrivenControls;
+							const FControlSettingsData& ControlSettingsData = ControlRig->GetHierarchy()->GetControlSettingsData(ControlElement);
+							const TArray<FRigElementKey>& DrivenKeys = ControlSettingsData.DrivenControls;
 							for(const FRigElementKey& DrivenKey : DrivenKeys)
 							{
 								if (FRigControlElement* DrivenControl = ControlRig->GetHierarchy()->Find<FRigControlElement>(DrivenKey))
@@ -5524,21 +6020,9 @@ void FControlRigEditMode::OnHierarchyModified_AnyThread(ERigHierarchyNotificatio
 		return;
 	}
 	
-	FRigElementKey ElementKey;
-	FRigComponentKey ComponentKey;
-	if(InSubject.Element)
-	{
-		ElementKey = InSubject.Element->GetKey();
-	}
-	else if(InSubject.Component)
-	{
-		ElementKey = InSubject.Component->GetElementKey();
-		ComponentKey = InSubject.Component->GetKey();
-	}
-
 	TWeakObjectPtr<URigHierarchy> WeakHierarchy = InHierarchy;
 
-	ExecuteOnGameThread(UE_SOURCE_LOCATION, [this, InNotif, WeakHierarchy, ElementKey, ComponentKey]()
+	ExecuteOnGameThread(UE_SOURCE_LOCATION, [this, InNotif, WeakHierarchy, ElementKey = InSubject.ElementKey, ComponentKey = InSubject.ComponentKey]()
 	{
 		if(!WeakHierarchy.IsValid())
 		{
@@ -5582,17 +6066,17 @@ void FControlRigEditMode::OnPostConstruction_AnyThread(UControlRig* InRig, const
 	bIsConstructionEventRunning = false;
 
 	const int32 RigIndex = RuntimeControlRigs.Find(InRig);
-	if(!LastHierarchyHash.IsValidIndex(RigIndex) || !LastShapeLibraryHash.IsValidIndex(RigIndex))
+	if(!LastHierarchyVersions.IsValidIndex(RigIndex) || !LastShapeLibraryHash.IsValidIndex(RigIndex))
 	{
 		return;
 	}
 	
-	const int32 HierarchyHash = InRig->GetHierarchy()->GetTopologyHash(false, true);
+	const uint32 HierarchyVersion = InRig->GetHierarchy()->GetTopologyVersion();
 	const int32 ShapeLibraryHash = InRig->GetShapeLibraryHash();
-	if((LastHierarchyHash[RigIndex] != HierarchyHash) ||
+	if((LastHierarchyVersions[RigIndex] != HierarchyVersion) ||
 		(LastShapeLibraryHash[RigIndex] != ShapeLibraryHash))
 	{
-		LastHierarchyHash[RigIndex] = HierarchyHash;
+		LastHierarchyVersions[RigIndex] = HierarchyVersion;
 		LastShapeLibraryHash[RigIndex] = ShapeLibraryHash;
 
 		auto Task = [this, InRig]()
@@ -5671,7 +6155,9 @@ bool FControlRigEditMode::CanChangeControlShapeTransform()
 						// only enable for a Control with Gizmo enabled and visible
 						if (FRigControlElement* ControlElement = ControlRig->GetHierarchy()->Find<FRigControlElement>(SelectedRigElements[0]))
 						{
-							if (ControlElement->Settings.IsVisible())
+							const FControlSettingsTopology& ControlElementSettings = ControlRig->GetHierarchy()->GetControlSettingsTopology(ControlElement);
+							const FRigControlShapeData& ControlShapeSettings = ControlRig->GetHierarchy()->GetControlSettingsShapeData(ControlElement);
+							if (ControlShapeSettings.IsVisible(ControlElementSettings))
 							{
 								if (AControlRigShapeActor* ShapeActor = GetControlShapeFromControlName(ControlRig,SelectedRigElements[0].Name))
 								{
@@ -5722,7 +6208,14 @@ void FControlRigEditMode::OnSettingsPropertyChanged(UObject* InObject, FProperty
 		return;
 	}
 	
-	if (PropertyChangedEvent.GetPropertyName() == GET_MEMBER_NAME_CHECKED(UControlRigEditModeSettings, HoveredColor))
+	const FName PropertyName = PropertyChangedEvent.GetPropertyName();
+	if (PropertyName == GET_MEMBER_NAME_CHECKED(UControlRigEditModeSettings, ClickAndDragBehavior))
+	{
+		UpdateDirectControlBinding();
+		return;
+	}
+
+	if (PropertyName == GET_MEMBER_NAME_CHECKED(UControlRigEditModeSettings, HoveredColor))
 	{
 		if (RecreateControlShapesRequired == ERecreateControlRigShape::RecreateNone)
 		{
@@ -5740,6 +6233,7 @@ void FControlRigEditMode::OnSettingsPropertyChanged(UObject* InObject, FProperty
 				}
 			}
 		}
+		return;
 	}
 }
 
@@ -5765,6 +6259,10 @@ void FControlRigEditMode::SetControlShapeTransform(
 		return;
 	}
 
+	// Proxy controls drive their driven controls via the forward solve in SetControlGlobalTransform (below).
+	const bool bIsProxyControl =
+		Hierarchy->GetControlSettingsTopology(ControlElement).AnimationType == ERigControlAnimationType::ProxyControl;
+
 	static constexpr bool bNotify = true, bUndo = true;
 	const FExplicitRotationInteraction ExplicitRotation(InTransformContext, ControlRig, Hierarchy, ControlElement, InToWorldTransform);
 	const bool bApplyExplicitRotation = ExplicitRotation.IsValid();
@@ -5784,8 +6282,14 @@ void FControlRigEditMode::SetControlShapeTransform(
 		return;
 	}
 
-	auto EvaluateRigIfAdditive = [ControlRig]()
+	auto EvaluateRigIfAdditive = [ControlRig, bIsProxyControl]()
 	{
+		// For additive proxy controls, evaluating here would wipe the just-driven controls before
+		// NotifyDrivenControls reads them; the trailing EvaluateRig keys them instead.
+		if (bIsProxyControl)
+		{
+			return;
+		}
 		// skip compensation and evaluate the rig to force notifications: auto-key and constraints updates (among others) are based on
 		// UControlRig::OnControlModified being broadcast but this only happens on evaluation for additive rigs.
 		// constraint compensation is disabled while manipulating in that case to avoid re-entrant evaluations 
@@ -6157,10 +6661,11 @@ void FControlRigEditMode::MoveControlShape( AControlRigShapeActor* ShapeActor,
 			Context.SetKey = EControlRigSetKey::Never;
 		}
 
+		URigHierarchy* Hierarchy = ControlRig->GetHierarchy();
+
 		FTransform TransformSpace = FTransform::Identity; 
 		if (bCalcLocal && InOutLocal)
 		{
-			URigHierarchy* Hierarchy = ControlRig->GetHierarchy();
 			*InOutLocal = ControlRig->GetControlLocalTransform(ShapeActor->ControlName);
 
 			switch (InTransformContext.Space)
@@ -6210,7 +6715,7 @@ void FControlRigEditMode::MoveControlShape( AControlRigShapeActor* ShapeActor,
 		const UWorld* World = ControlRig->GetWorld();
 		const bool bPrintPythonCommands = World ? World->IsPreviewWorld() : false;
 
-		const bool bIsTransientControl = ControlElement ? ControlElement->Settings.bIsTransientControl : false;
+		const bool bIsTransientControl = ControlElement ? Hierarchy->GetControlSettingsTopology(ControlElement).bIsTransientControl : false;
 
 		// if we are operating on a PIE instance which is playing we need to reapply the input pose
 		// since the hierarchy will also have been brought into the solved pose. by reapplying the
@@ -6337,8 +6842,28 @@ void FControlRigEditMode::ChangeControlShapeTransform(AControlRigShapeActor* InS
 
 	if (InContext.bScale)
 	{
+		// the scale above multiplies the control's scale onto the shape's axes, while the drawn shape
+		// composes it through ComposeShapeTransform - under a non-uniform control scale the two stretch
+		// each axis by a different amount. Rescale the drag so the drawn shape grows by what was dragged
+		// along the handle, which follows the shape transform - a shape library mesh rotated inside it
+		// has no single rate per handle, but none of the stock shapes are.
+		const FTransform ParentTransform = Hierarchy->GetTransform(ControlElement, ERigTransformType::CurrentGlobal) * ToWorldTransform;
+		const FTransform LocalShapeTransform = Hierarchy->GetControlShapeTransform(ControlElement, ERigTransformType::CurrentLocal);
+		const FVector MultipliedScale = ParentTransform.GetScale3D();
+		const FVector ComposedScale = UControlRigShapeLibrary::ComposeShapeTransform(
+			FTransform(LocalShapeTransform.GetRotation()), ParentTransform).GetScale3D();
+
+		FVector ScaleDelta = InContext.Scale;
+		for (int32 Axis = 0; Axis < 3; ++Axis)
+		{
+			if (!FMath::IsNearlyZero(ComposedScale[Axis]))
+			{
+				ScaleDelta[Axis] *= FMath::Abs(MultipliedScale[Axis]) / FMath::Abs(ComposedScale[Axis]);
+			}
+		}
+
 		FVector CurrentScale = CurrentTransform.GetScale3D();
-		CurrentScale = CurrentScale + InContext.Scale;
+		CurrentScale = CurrentScale + ScaleDelta;
 		CurrentTransform.SetScale3D(CurrentScale);
 	}
 
@@ -6352,15 +6877,13 @@ void FControlRigEditMode::ChangeControlShapeTransform(AControlRigShapeActor* InS
 
 	FTransform MeshTransform = FTransform::Identity;
 	FTransform ShapeTransform = CurrentLocalShapeTransform;
-	if (const FControlRigShapeDefinition* Gizmo = UControlRigShapeLibrary::GetShapeByName(ControlElement->Settings.ShapeName, ControlRig->GetShapeLibraries(), ControlRig->ShapeLibraryNameMap))
+	const FRigControlShapeData& ControlShapeSettings = Hierarchy->GetControlSettingsShapeData(ControlElement);
+	if (const FControlRigShapeDefinition* Gizmo = UControlRigShapeLibrary::GetShapeByName(ControlShapeSettings.ShapeName, ControlRig->GetShapeLibraries(), ControlRig->ShapeLibraryNameMap))
 	{
 		MeshTransform = Gizmo->Transform;
 	}
 	
-	if (UPrimitiveComponent* ProxyComponent = InShapeActor->ProxyComponent.Get())
-	{
-		ProxyComponent->SetRelativeTransform(MeshTransform * ShapeTransform);
-	}
+	InShapeActor->SetShapeRelativeTransform(MeshTransform, ShapeTransform);
 }
 
 
@@ -6375,7 +6898,8 @@ bool FControlRigEditMode::ModeSupportedByShapeActor(const AControlRigShapeActor*
 				return true;
 			}
 
-			return ControlRigEditMode::Shapes::IsModeSupported(ControlElement->Settings.ControlType, InMode);
+			const FControlSettingsTopology& ControlElementSettings = ControlRig->GetHierarchy()->GetControlSettingsTopology(ControlElement);
+			return ControlRigEditMode::Shapes::IsModeSupported(ControlElementSettings.ControlType, InMode);
 		}
 	}
 	return false;
@@ -6417,8 +6941,13 @@ AControlRigShapeActor* FControlRigEditMode::GetControlShapeFromControlName(UCont
 
 void FControlRigEditMode::AddControlRigInternal(UControlRig* InControlRig)
 {
+	if (InControlRig == nullptr)
+	{
+		return;
+	}
+
 	RuntimeControlRigs.AddUnique(InControlRig);
-	LastHierarchyHash.Add(INDEX_NONE);
+	LastHierarchyVersions.Add(TNumericLimits<uint32>::Max());
 	LastShapeLibraryHash.Add(INDEX_NONE);
 
 	InControlRig->SetControlsVisible(true);
@@ -6435,10 +6964,13 @@ void FControlRigEditMode::AddControlRigInternal(UControlRig* InControlRig)
 	}
 	InControlRig->PostInitInstanceIfRequired();
 
-	InControlRig->GetHierarchy()->OnModified().RemoveAll(this);
+	if (URigHierarchy* Hierarchy = InControlRig->GetHierarchy())
+	{
+		Hierarchy->OnModified().RemoveAll(this);
+		Hierarchy->OnModified().AddSP(this, &FControlRigEditMode::OnHierarchyModified_AnyThread);
+	}
+
 	InControlRig->OnPostConstruction_AnyThread().RemoveAll(this);
-	
-	InControlRig->GetHierarchy()->OnModified().AddSP(this, &FControlRigEditMode::OnHierarchyModified_AnyThread);
 	InControlRig->OnPostConstruction_AnyThread().AddSP(this, &FControlRigEditMode::OnPostConstruction_AnyThread);
 
 	//needed for the control rig track editor delegates to get hooked up
@@ -6520,9 +7052,9 @@ void FControlRigEditMode::RemoveControlRig(UControlRig* InControlRig)
 	{
 		RuntimeControlRigs.RemoveAt(Index);
 	}
-	if (LastHierarchyHash.IsValidIndex(Index))
+	if (LastHierarchyVersions.IsValidIndex(Index))
 	{
-		LastHierarchyHash.RemoveAt(Index);
+		LastHierarchyVersions.RemoveAt(Index);
 	}
 	if (LastShapeLibraryHash.IsValidIndex(Index))
 	{
@@ -6920,7 +7452,8 @@ void FControlRigEditMode::NotifyDrivenControls(UControlRig* InControlRig, const 
 			FRigControlModifiedContext Context(InContext);
 			Context.EventName = FRigUnit_BeginExecution::EventName;
 
-			for(const FRigElementKey& DrivenKey : ControlElement->Settings.DrivenControls)
+			const FControlSettingsData& ControlSettingsData = InControlRig->GetHierarchy()->GetControlSettingsData(ControlElement);
+			for(const FRigElementKey& DrivenKey : ControlSettingsData.DrivenControls)
 			{
 				if(DrivenKey.Type == ERigElementType::Control)
 				{
@@ -6962,7 +7495,9 @@ bool FControlRigEditMode::IsViewportHitProxySelectable(HHitProxy* const InHitPro
 		return false;
 	}
 
-	if (InHitProxy->IsA(HWidgetAxis::StaticGetType()) || InHitProxy->IsA(HFKRigBoneProxy::StaticGetType()))
+	if (InHitProxy->IsA(HWidgetAxis::StaticGetType()) ||
+		InHitProxy->IsA(HFKRigBoneProxy::StaticGetType()) ||
+		InHitProxy->IsA(HRigNullProxy::StaticGetType()))
 	{
 		return true;
 	}
@@ -7026,6 +7561,64 @@ static TArray<UControlRig*> GetControlRigsWithSelectedControls(const TArray<UCon
 	return SelectedControlRigs;
 }
 
+//true when the actor or scene component the rig is bound to is selected in the editor (as opposed to any of the rig's controls)
+static bool IsControlRigBoundObjectSelected(UControlRig* ControlRig, FEditorModeTools* InModeTools)
+{
+	if (!ControlRig || !InModeTools)
+	{
+		return false;
+	}
+	const TSharedPtr<IControlRigObjectBinding> Binding = ControlRig->GetObjectBinding();
+	UObject* BoundObject = Binding.IsValid() ? Binding->GetBoundObject() : nullptr;
+	if (!BoundObject)
+	{
+		return false;
+	}
+	const USelection* SelectedActors = InModeTools->GetSelectedActors();
+	if (USceneComponent* Component = Cast<USceneComponent>(BoundObject))
+	{
+		const USelection* SelectedComponents = InModeTools->GetSelectedComponents();
+		if (SelectedComponents && SelectedComponents->IsSelected(Component))
+		{
+			return true;
+		}
+		//selecting the object binding in Sequencer selects the owning actor rather than the component itself
+		AActor* Owner = Component->GetOwner();
+		return Owner && SelectedActors && SelectedActors->IsSelected(Owner);
+	}
+	if (AActor* Actor = Cast<AActor>(BoundObject))
+	{
+		return SelectedActors && SelectedActors->IsSelected(Actor);
+	}
+	return false;
+}
+
+static TArray<UControlRig*> GetControlRigsWithSelectedBoundObject(const TArray<UControlRig*>& InControlRigs, FEditorModeTools* InModeTools)
+{
+	TArray<UControlRig*> SelectedControlRigs;
+	for (UControlRig* ControlRig : InControlRigs)
+	{
+		if (IsControlRigBoundObjectSelected(ControlRig, InModeTools))
+		{
+			SelectedControlRigs.Add(ControlRig);
+		}
+	}
+	return SelectedControlRigs;
+}
+
+//shared pose-op target resolution: rigs with selected controls, else (bOutUsedBoundObject=true) rigs whose bound object is selected
+static TArray<UControlRig*> GetControlRigsForPoseOperation(const TArray<UControlRig*>& InControlRigs, FEditorModeTools* InModeTools, bool& bOutUsedBoundObject)
+{
+	bOutUsedBoundObject = false;
+	TArray<UControlRig*> TargetControlRigs = GetControlRigsWithSelectedControls(InControlRigs);
+	if (TargetControlRigs.Num() == 0)
+	{
+		TargetControlRigs = GetControlRigsWithSelectedBoundObject(InControlRigs, InModeTools);
+		bOutUsedBoundObject = TargetControlRigs.Num() > 0;
+	}
+	return TargetControlRigs;
+}
+
 /** Select Mirrored Controls on Current Selection*/
 void FControlRigEditMode::SelectMirroredControls()
 {
@@ -7037,16 +7630,14 @@ void FControlRigEditMode::SelectMirroredControls()
 	}
 
 	FScopedTransaction ScopedTransaction(LOCTEXT("SelectMirroredControls", "Select Mirrored Controls"), !GIsTransacting);
-	FGCScopeGuard Guard;
-	UControlRigPoseAsset* TempPose = NewObject<UControlRigPoseAsset>(GetTransientPackage(), NAME_None);
-	
+	FControlRigPoseController Controller;
 	for (UControlRig* ControlRig : ControlRigs)
 	{
 		if (ControlRig)
 		{
 			ControlRig->Modify();
-			TempPose->SavePose(ControlRig, false, false/*bSaveValues*/);
-			TempPose->SelectControls(ControlRig, true);
+			Controller.SavePose(ControlRig, false, false/*bSaveValues*/);
+			Controller.SelectControls(ControlRig, true);
 		}
 	}
 }
@@ -7062,15 +7653,14 @@ void FControlRigEditMode::AddMirroredControlsToSelection()
 	}
 
 	FScopedTransaction ScopedTransaction(LOCTEXT("AddMirroredControlsToSelection", "Add Mirrored Controls to Selection"), !GIsTransacting);
-	FGCScopeGuard Guard;
-	UControlRigPoseAsset* TempPose = NewObject<UControlRigPoseAsset>(GetTransientPackage(), NAME_None);
+	FControlRigPoseController Controller;
 	for (UControlRig* ControlRig : ControlRigs)
 	{
 		if (ControlRig)
 		{
 			ControlRig->Modify();
-			TempPose->SavePose(ControlRig, false, false/*bSaveValues*/);
-			TempPose->SelectControls(ControlRig, true, false);
+			Controller.SavePose(ControlRig, false, false/*bSaveValues*/);
+			Controller.SelectControls(ControlRig, true, false);
 		}
 	}
 }
@@ -7078,51 +7668,21 @@ void FControlRigEditMode::AddMirroredControlsToSelection()
 /** Put Selected Controls To Mirrored Pose*/
 void FControlRigEditMode::MirrorSelectedControls()
 {
-	TArray<UControlRig*> ControlRigs = GetControlRigsArray(false);
-	ControlRigs = GetControlRigsWithSelectedControls(ControlRigs);
-	if (ControlRigs.Num() == 0)
-	{
-		return;
-	}
-	FScopedTransaction ScopedTransaction(LOCTEXT("MirrorSelectedControls", "Mirror Selected Controls"), !GIsTransacting);
-	FGCScopeGuard Guard;
-	UControlRigPoseAsset* TempPose = NewObject<UControlRigPoseAsset>(GetTransientPackage(), NAME_None);
-
-	for (UControlRig* ControlRig : ControlRigs)
-	{
-		if (ControlRig)
-		{
-			ControlRig->Modify();
-			TempPose->SavePose(ControlRig, true);
-			TempPose->PastePose(ControlRig, /*setkey*/false, true);
-		}
-	}
+	const TArray<UControlRig*> AllControlRigs = GetControlRigsArray(false);
+	const TArray<UControlRig*> SelectedControlRigs = GetControlRigsWithSelectedControls(AllControlRigs);
+	const UControlRigEditModeSettings* Settings = GetSettings();
+	FControlRigPoseController::MirrorControls(AllControlRigs, SelectedControlRigs, GetWeakSequencer().Pin(), /*bMirrorUnselected*/false,
+		Settings->bMirrorControlsOnKeys, Settings->bMirrorControlsAtCurrentTime, Settings->bMirrorControlsCopyTangents, Settings->bMirrorControlsFlipTangents);
 }
 
 /** Put Unselected Controls To Mirrored selcted controls*/
 void FControlRigEditMode::MirrorUnselectedControls()
 {
-	TArray<UControlRig*> ControlRigs = GetControlRigsArray(false);
-	ControlRigs = GetControlRigsWithSelectedControls(ControlRigs);
-	if (ControlRigs.Num() == 0)
-	{
-		return;
-	}
-	FScopedTransaction ScopedTransaction(LOCTEXT("MirrorSelectedControls", "Mirror Selected Controls"), !GIsTransacting);
-	FGCScopeGuard Guard;
-	UControlRigPoseAsset* TempPose = NewObject<UControlRigPoseAsset>(GetTransientPackage(), NAME_None);
-
-	for (UControlRig* ControlRig : ControlRigs)
-	{
-		if (ControlRig)
-		{
-			ControlRig->Modify();
-			TempPose->SavePose(ControlRig, false);
-			TempPose->SelectControls(ControlRig, true); //select mirrored controls
-			TempPose->PastePose(ControlRig, /*setkey*/false, true); //paste it
-			TempPose->SelectControls(ControlRig, false);//put it back
-		}
-	}
+	const TArray<UControlRig*> AllControlRigs = GetControlRigsArray(false);
+	const TArray<UControlRig*> SelectedControlRigs = GetControlRigsWithSelectedControls(AllControlRigs);
+	const UControlRigEditModeSettings* Settings = GetSettings();
+	FControlRigPoseController::MirrorControls(AllControlRigs, SelectedControlRigs, GetWeakSequencer().Pin(), /*bMirrorUnselected*/true,
+		Settings->bMirrorControlsOnKeys, Settings->bMirrorControlsAtCurrentTime, Settings->bMirrorControlsCopyTangents, Settings->bMirrorControlsFlipTangents);
 }
 
 /** Select All Controls*/
@@ -7135,68 +7695,161 @@ void FControlRigEditMode::SelectAllControls()
 		return;
 	}
 	FScopedTransaction ScopedTransaction(LOCTEXT("SelectAllControls", "Select All Controls"), !GIsTransacting);
-	FGCScopeGuard Guard;
-	UControlRigPoseAsset* TempPose = NewObject<UControlRigPoseAsset>(GetTransientPackage(), NAME_None);
+	FControlRigPoseController Controller;
 	for (UControlRig* ControlRig : ControlRigs)
 	{
 		if (ControlRig)
 		{
 			ControlRig->Modify();
-			TempPose->SavePose(ControlRig, true, false/*bSaveValues*/); //this will save the whole pose
-			TempPose->SelectControls(ControlRig);
+			Controller.SavePose(ControlRig, true, false/*bSaveValues*/); //this will save the whole pose
+			Controller.SelectControls(ControlRig);
 		}
 	}
 }
 
-/** Save a pose of selected controls*/
-void FControlRigEditMode::SavePose(int32 PoseNum)
+//saves one pose per selected key frame (Curve Editor first, then Sequencer) of the first rig with selected keys;
+//returns false when no keys are selected
+static bool SavePoseFromSelectedKeys(FControlRigPoseController& InOutPose, const TArray<UControlRig*>& InControlRigs, const TSharedPtr<ISequencer>& InSequencer, bool bUseAll)
 {
-	if (StoredPose)
+	if (!InSequencer.IsValid() || InControlRigs.IsEmpty())
 	{
-		TArray<UControlRig*> ControlRigs = GetControlRigsArray(false);
-		ControlRigs = GetControlRigsWithSelectedControls(ControlRigs);
-		for (UControlRig* ControlRig : ControlRigs)
+		return false;
+	}
+	const FControlRigSelectedKeysResult Keys = FControlRigSelectedKeys::Gather(InSequencer, InControlRigs);
+	for (UControlRig* ControlRig : InControlRigs)
+	{
+		if (ControlRig && Keys.HasKeysForRig(ControlRig))
 		{
-			if (ControlRig)
-			{
-				StoredPose->SavePose(ControlRig, false);
-				return;
-			}
+			InOutPose.SavePoseOnKeys(ControlRig, InSequencer, Keys, bUseAll);
+			return true;
 		}
 	}
+	return false;
+}
+
+/** Save a pose of selected controls (or of the keyed controls at each selected key frame), plus the world pose of their rigs */
+void FControlRigEditMode::SavePose(int32 PoseNum)
+{
+	const TArray<UControlRig*> SelectedControlRigs = GetControlRigsWithSelectedControls(GetControlRigsArray(false));
+	if (SelectedControlRigs.IsEmpty())
+	{
+		return;
+	}
+	const TSharedPtr<ISequencer> Sequencer = GetWeakSequencer().Pin();
+
+	//local pose of one rig: one per selected key frame, else its selected controls now
+	if (!SavePoseFromSelectedKeys(StoredPose, SelectedControlRigs, Sequencer, /*bUseAll*/false))
+	{
+		StoredPose.SavePose(SelectedControlRigs[0], /*bUseAll*/false);
+	}
+
+	//world pose of the same rigs
+	StoredWorldPose.SaveWholeWorldPose(SelectedControlRigs, SelectedControlRigs, Sequencer);
+}
+
+/** Save the whole pose of the rigs with selected controls (else the selected bound object's rig), both local and world */
+void FControlRigEditMode::SaveWholePose(int32 PoseNum)
+{
+	bool bUsedBoundObject = false;
+	const TArray<UControlRig*> TargetControlRigs = GetControlRigsForPoseOperation(GetControlRigsArray(false), GetModeManager(), bUsedBoundObject);
+	if (TargetControlRigs.IsEmpty())
+	{
+		return;
+	}
+	const TSharedPtr<ISequencer> Sequencer = GetWeakSequencer().Pin();
+
+	//local pose of one rig: one per selected key frame, else its current pose
+	if (!SavePoseFromSelectedKeys(StoredPose, TargetControlRigs, Sequencer, /*bUseAll*/true))
+	{
+		StoredPose.SavePose(TargetControlRigs[0], /*bUseAll*/true);
+	}
+
+	//world pose of the target rigs: per selected key frame of each rig with keys, else now
+	StoredWorldPose.SaveWholeWorldPose(TargetControlRigs, TargetControlRigs, Sequencer);
+}
+
+bool FControlRigEditMode::HasStoredPose(int32 PoseNum) const
+{
+	return StoredPose.HasPose(PoseNum);
+}
+
+/** Paste the saved world-space pose onto the selected controls, or the whole pose with the bound object selected (keyed from the current time when saved from keys, else onto selected keys or the current time) */
+void FControlRigEditMode::PasteSelectedWorldPose(int32 PoseNum)
+{
+	if (!StoredWorldPose.HasPose())
+	{
+		return;
+	}
+	bool bPasteEntirePose = false;
+	const TArray<UControlRig*> TargetControlRigs = GetControlRigsForPoseOperation(GetControlRigsArray(false), GetModeManager(), bPasteEntirePose);
+	if (TargetControlRigs.IsEmpty())
+	{
+		return;
+	}
+	FScopedTransaction ScopedTransaction(LOCTEXT("PasteSelectedWorldPose", "Paste Selected World Pose"), !GIsTransacting);
+	StoredWorldPose.PasteSelectedWorldPose(TargetControlRigs, GetWeakSequencer().Pin(), bPasteEntirePose);
+}
+
+/** Paste the saved world-space pose onto the selected controls relative to the last selected control */
+void FControlRigEditMode::PasteSelectedWorldPoseRelative(int32 PoseNum)
+{
+	if (!StoredWorldPose.HasPose())
+	{
+		return;
+	}
+	const TArray<UControlRig*> SelectedControlRigs = GetControlRigsWithSelectedControls(GetControlRigsArray(false));
+	if (SelectedControlRigs.IsEmpty())
+	{
+		return;
+	}
+	FScopedTransaction ScopedTransaction(LOCTEXT("PasteSelectedWorldPoseRelative", "Paste Selected World Pose Relative"), !GIsTransacting);
+	StoredWorldPose.PasteSelectedWorldPoseRelative(SelectedControlRigs, GetWeakSequencer().Pin());
+}
+
+bool FControlRigEditMode::HasStoredWorldPose(int32 PoseNum) const
+{
+	return StoredWorldPose.HasPose();
+}
+
+bool FControlRigEditMode::CanPasteWorldPoseRelative(int32 PoseNum)
+{
+	return StoredWorldPose.HasPose() && FControlRigWorldPoseController::FindRelativeAnchor(GetControlRigsArray(false)).IsValid();
+}
+
+bool FControlRigEditMode::HasPoseTarget()
+{
+	bool bUnusedBoundObject = false;
+	return !GetControlRigsForPoseOperation(GetControlRigsArray(false), GetModeManager(), bUnusedBoundObject).IsEmpty();
 }
 
 /** Select controls in saved pose*/
 void FControlRigEditMode::SelectPose(bool bMirror, int32 PoseNum)
 {
-	if (StoredPose)
+	TArray<UControlRig*> ControlRigs = GetControlRigsArray(false);
+	if (ControlRigs.Num() < 0)
 	{
-		TArray<UControlRig*> ControlRigs = GetControlRigsArray(false);
-		if (ControlRigs.Num() < 0)
-		{
-			return;
-		}
-		else if (ControlRigs.Num() == 1 && ControlRigs[0])
-		{
-			FScopedTransaction ScopedTransaction(LOCTEXT("SelectPoseControls", "Select Pose Controls"), !GIsTransacting);
-			ControlRigs[0]->Modify();
-			StoredPose->SelectControls(ControlRigs[0], bMirror);
-			return;
-		}
-		ControlRigs = GetControlRigsWithSelectedControls(ControlRigs);
-		if (ControlRigs.Num() == 0)
-		{
-			return;
-		}
+		return;
+	}
+	else if (ControlRigs.Num() == 1 && ControlRigs[0])
+	{
 		FScopedTransaction ScopedTransaction(LOCTEXT("SelectPoseControls", "Select Pose Controls"), !GIsTransacting);
+		ControlRigs[0]->Modify();
+		StoredPose.SelectControls(ControlRigs[0], bMirror);
+		return;
+	}
+	ControlRigs = GetControlRigsWithSelectedControls(ControlRigs);
+	if (ControlRigs.Num() == 0)
+	{
+		return;
+	}
+	FScopedTransaction ScopedTransaction(LOCTEXT("SelectPoseControls", "Select Pose Controls"), !GIsTransacting);
 
-		for (UControlRig* ControlRig : ControlRigs)
+	for (UControlRig* ControlRig : ControlRigs)
+	{
+		if (ControlRig)
 		{
-			if (ControlRig)
-			{
-				ControlRig->Modify();
-				StoredPose->SelectControls(ControlRig, bMirror);
-			}
+			ControlRig->Modify();
+			StoredPose.SelectControls(ControlRig, bMirror);
 		}
 	}
 }
@@ -7204,23 +7857,36 @@ void FControlRigEditMode::SelectPose(bool bMirror, int32 PoseNum)
 /** Paste saved pose */
 void FControlRigEditMode::PastePose(bool bMirror, int32 PoseNum)
 {
-	if (StoredPose)
+	const TArray<UControlRig*> ControlRigs = GetControlRigsArray(false);
+
+	//controls selected on a rig paste onto exactly that selection; with no controls selected, a rig whose bound
+	//actor or component is selected pastes the entire stored pose
+	bool bPasteEntirePose = false;
+	TArray<UControlRig*> TargetControlRigs = GetControlRigsForPoseOperation(ControlRigs, GetModeManager(), bPasteEntirePose);
+	if (TargetControlRigs.Num() == 0)
 	{
-		TArray<UControlRig*> ControlRigs = GetControlRigsArray(false);
-		ControlRigs = GetControlRigsWithSelectedControls(ControlRigs);
-		if (ControlRigs.Num() == 0)
+		return;
+	}
+
+	//null keeps the legacy per-control-selection paste unchanged; the whole-pose case overrides it with an empty set
+	const TSet<FName> EntirePoseOverride;
+	const TSet<FName>* SelectedControls = bPasteEntirePose ? &EntirePoseOverride : nullptr;
+
+	FScopedTransaction ScopedTransaction(LOCTEXT("PastePose", "Paste Pose"), !GIsTransacting);
+	for (UControlRig* ControlRig : TargetControlRigs)
+	{
+		if (ControlRig)
 		{
-			return;
-		}
-		FScopedTransaction ScopedTransaction(LOCTEXT("PastePose", "Paste Pose"), !GIsTransacting);
-		for (UControlRig* ControlRig : ControlRigs)
-		{
-			if (ControlRig)
+			//a pose saved from selected keys is keyed relative to the current time, keeping the saved key spacing
+			if (StoredPose.HasFramedEntries())
 			{
-				ControlRig->Modify();
-				StoredPose->PastePose(ControlRig,/*setkey*/false, bMirror);
-				return;
+				StoredPose.PasteEntriesFromCurrentTime(ControlRig, GetWeakSequencer().Pin(), bMirror, SelectedControls);
 			}
+			else
+			{
+				StoredPose.PastePose(ControlRig, /*bDoKey*/false, bMirror, /*bDoAdditive*/false, SelectedControls);
+			}
+			return;
 		}
 	}
 }
@@ -7546,16 +8212,11 @@ EPropertyKeyedStatus FDetailKeyFrameCacheAndHandler::GetPropertyKeyedStatus(cons
 	if (WeakSequencer.IsValid() == false)
 	{
 		return EPropertyKeyedStatus::NotKeyed;
-	}		
+	}
 
 	if (const EPropertyKeyedStatus* ExistingKeyedStatus = CachedPropertyKeyedStatusMap.Find(&PropertyHandle))
 	{
 		return *ExistingKeyedStatus;
-	}
-	//hack so we can get the reset cache state updated, use ToggleEditable state
-	{
-		IPropertyHandle* NotConst = const_cast<IPropertyHandle*>(&PropertyHandle);
-		NotConst->NotifyPostChange(EPropertyChangeType::ToggleEditable);
 	}
 
 	TSharedPtr<ISequencer> SequencerPtr = WeakSequencer.Pin();
@@ -7780,7 +8441,7 @@ void FControlRigEditMode::CacheAnyOtherSelectedObjects()
 	SelectedObjects.Append(Selection);
 }
 
-void FControlRigEditMode::CacheNonInteractingRigsToUpdate()
+void FControlRigEditMode::CacheNonInteractingObjectsToUpdate()
 {
 	if (!IsInLevelEditor())
 	{
@@ -7789,12 +8450,13 @@ void FControlRigEditMode::CacheNonInteractingRigsToUpdate()
 
 	bUpdateNonInteractingRigs = false;
 	NonInteractingRigs.Reset();
+	NonInteractingChildren.Reset();
 
 	// cache any other rig which is not currently interacting
 	if (!InteractionScopes.IsEmpty())
 	{
 		TSet<TWeakObjectPtr<UControlRig>> InteractingRigs;
-		TSet<USceneComponent*> InteractingComponents;
+		TSet<UObject*> InteractingComponents;
 
 		for (const auto& [InteractingRig, InteractionScope] : InteractionScopes)
 		{
@@ -7804,6 +8466,23 @@ void FControlRigEditMode::CacheNonInteractingRigsToUpdate()
 				if (USceneComponent* BoundComponent = GetHostingSceneComponent(InteractingRig))
 				{
 					InteractingComponents.Add(BoundComponent);
+				}
+			}
+		}
+
+		if (!InteractingComponents.IsEmpty())
+		{
+			const FConstraintsManagerController& Controller = FConstraintsManagerController::Get(WorldPtr);
+			for (const TWeakObjectPtr<UTickableConstraint>& Constraint: Controller.GetAllConstraints())
+			{
+				if (const UTickableTransformConstraint* TransformConstraint = Cast<UTickableTransformConstraint>(Constraint.Get()))
+				{
+					UObject* Child = TransformableHandleUtils::GetTarget(TransformConstraint->ChildTRSHandle);
+					UObject* Parent = TransformableHandleUtils::GetTarget(TransformConstraint->ParentTRSHandle);
+					if (Child && Parent && InteractingComponents.Contains(Parent) && !InteractingComponents.Contains(Child))
+					{
+						NonInteractingChildren.Add(Child);
+					}
 				}
 			}
 		}
@@ -7820,10 +8499,11 @@ void FControlRigEditMode::CacheNonInteractingRigsToUpdate()
 			{
 				if (USceneComponent* BoundComponent = GetHostingSceneComponent(NonInteractingRig))
 				{
-					for (USceneComponent* ComponentToTick: InteractingComponents)
+					for (UObject* ComponentToTick: InteractingComponents)
 					{
 						if (ConstraintsCache.HasAnyDependency(BoundComponent, ComponentToTick, WorldPtr))
 						{
+							NonInteractingChildren.Add(BoundComponent);
 							NonInteractingRigs.Add(NonInteractingRig);
 							break;
 						}
@@ -7859,12 +8539,14 @@ void FControlRigEditMode::CacheNonInteractingRigsToUpdate()
 
 								if (bDepends)
 								{
+									NonInteractingChildren.Add(BoundComponent);
 									NonInteractingRigs.Add(NonInteractingRig);
 									break;
 								}
 							}
 							else if (ComponentDependency.DependsOn(Object))
 							{
+								NonInteractingChildren.Add(BoundComponent);
 								NonInteractingRigs.Add(NonInteractingRig);
 								break;
 							}
@@ -7876,8 +8558,16 @@ void FControlRigEditMode::CacheNonInteractingRigsToUpdate()
 	}
 }
 
-void FControlRigEditMode::BindDirectControl()
+void FControlRigEditMode::UpdateDirectControlBinding()
 {
+	const UControlRigEditModeSettings* Settings = UControlRigEditModeSettings::Get();
+	const bool bDirectControlEnabled = Settings && Settings->ClickAndDragBehavior != EClickAndDragBehavior::Disabled;
+	if (!bDirectControlEnabled)
+	{
+		DirectControl.UnBind();
+		return;
+	}
+
 	DirectControl.Bind(Owner);
 	
 	auto GetSequencer = [this]()

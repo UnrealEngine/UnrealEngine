@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -13,6 +14,8 @@
 class IXRSystemIdentifier
 {
 public:
+	virtual ~IXRSystemIdentifier() = default;
+
 	/**
 	 * Returns a unique identifier that's supposed to represent the third party 
 	 * system that this object is part of (Vive, Oculus, etc.).

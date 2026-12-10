@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -52,7 +53,7 @@ public:
 	 * @param ArrayIndexMap - for the current object, what properties use which array offsets
 	 * @param InNode - node to start adding array offsets for.  This function will move upward until it gets to an object node
 	 */
-	static void GenerateArrayIndexMapToObjectNode( TMap<FString,int32>& OutArrayIndexMap, FPropertyNode* PropertyNode );
+	static void GenerateArrayIndexMapToObjectNode( TMap<FPropertyChangeEventContainerKey,int32>& OutArrayIndexMap, FPropertyNode* PropertyNode );
 
 	/**
 	 * Gets the value as a string formatted for multiple values in an array                 

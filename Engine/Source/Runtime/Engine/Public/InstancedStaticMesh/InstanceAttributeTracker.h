@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -214,8 +215,8 @@ public:
 					// we shifted some as we shouldn't, put them back
 					CurrentElementResult = (CurrentElementResult & Mask) | (CurrentElement & (~Mask));
 				}
-				// Move the first item from the next step
-				CurrentElementResult |= NextElement << (MasksPerElement - 1u) * uint32(EFlag::Num);
+				// Move the first item from the next step, masked so the next element's remainder doesn't reach the padding bits
+				CurrentElementResult |= (NextElement << (MasksPerElement - 1u) * uint32(EFlag::Num)) & AllMasksElementMask;
 				Data[FirstElementIndex] = CurrentElementResult;
 			}
 			// 2. Do the middle, whole, elements...
@@ -223,7 +224,7 @@ public:
 			{
 				CurrentElement = NextElement >> uint32(EFlag::Num);
 				NextElement = LoadCountAndMask(ElementIndex + 1, true);
-				ElementType CurrentElementResult = CurrentElement | NextElement << (MasksPerElement - 1u) * uint32(EFlag::Num);
+				ElementType CurrentElementResult = CurrentElement | ((NextElement << (MasksPerElement - 1u) * uint32(EFlag::Num)) & AllMasksElementMask);
 				Data[ElementIndex] = CurrentElementResult;
 			}
 			// 2. Do the last element...
@@ -675,4 +676,5 @@ private:
 	/** Masks replicated to all masks that fit inside ElementType */
 	static constexpr ElementType IndexChangedElementMask = FBitManip::FRepMask<FToBit<EFlag::IndexChanged>::Bit, uint32(EFlag::Num)>::Result;
 	static constexpr ElementType AddedElementMask = FBitManip::FRepMask<FToBit<EFlag::Added>::Bit, uint32(EFlag::Num)>::Result;
+	static constexpr ElementType AllMasksElementMask = FBitManip::FRepMask<AnyFlagMask, uint32(EFlag::Num)>::Result;
 };

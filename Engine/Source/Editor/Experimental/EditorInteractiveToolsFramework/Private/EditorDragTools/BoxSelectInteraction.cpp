@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "EditorDragTools/BoxSelectInteraction.h"
 #include "BaseBehaviors/ClickDragBehavior.h"
@@ -81,6 +82,11 @@ UBoxSelectInteraction::UBoxSelectInteraction()
 
 FInputRayHit UBoxSelectInteraction::CanBeginClickDragSequence(const FInputDeviceRay& InPressPos)
 {
+	if (!IsEnabled())
+	{
+		return FInputRayHit();
+	}
+
 	if (FEditorViewportClient* const EditorViewportClient = GetEditorViewportClient())
 	{
 		if (EditorViewportClient->IsOrtho())
@@ -114,7 +120,7 @@ void UBoxSelectInteraction::OnDragStart(const FInputDeviceRay& InPressPos)
 	OnActivateTool().Broadcast();
 	bIsDragging = true;
 
-	const FVector2D MouseDownPosition = ClickDragInputBehavior->GetMouseDownPosition();
+	const FVector2D MouseDownPosition = ClickDragInputBehavior->GetMouseDownRay().ScreenPosition;
 	Start = FVector(MouseDownPosition.X, MouseDownPosition.Y, 0.0);
 	End = Start;
 

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "HierarchyTableEditorModule.h"
 #include "Modules/ModuleManager.h"
@@ -94,9 +95,10 @@ TArray<TSharedPtr<IHierarchyTableColumn>> FHierarchyTableEditorModule::GetElemen
 	return TArray<TSharedPtr<IHierarchyTableColumn>>();
 }
 
-TSharedRef<IHierarchyTable> FHierarchyTableEditorModule::CreateHierarchyTableWidget(const TObjectPtr<UHierarchyTable> HierarchyTable)
+TSharedRef<IHierarchyTable> FHierarchyTableEditorModule::CreateHierarchyTableWidget(const TObjectPtr<UHierarchyTable> HierarchyTable, TArray<TSharedPtr<IHierarchyTableColumn>> Columns)
 {
-	return SNew(SHierarchyTable, HierarchyTable);
+	return SNew(SHierarchyTable, HierarchyTable)
+		.Columns(MoveTemp(Columns));
 }
 
 IMPLEMENT_MODULE(FHierarchyTableEditorModule, HierarchyTableEditor)

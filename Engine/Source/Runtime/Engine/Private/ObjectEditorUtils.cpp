@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "ObjectEditorUtils.h"
 #include "Internationalization/TextKey.h"
@@ -8,6 +9,9 @@
 
 #if WITH_EDITOR
 #include "EditorCategoryUtils.h"
+#include "Engine/Blueprint.h"
+#include "Engine/SCS_Node.h"
+#include "Engine/SimpleConstructionScript.h"
 
 namespace FObjectEditorUtils
 {
@@ -48,6 +52,27 @@ namespace FObjectEditorUtils
 			const FString& NativeCategory = InField->GetMetaData(CategoryMetaDataKey);
 			if (!NativeCategory.IsEmpty())
 			{
+				// The compiler stores a Blueprint variable's category here already translated; its own text keeps the source.
+				const UClass* OwnerClass = InField->GetOwnerClass();
+				if (const UBlueprint* Blueprint = OwnerClass ? Cast<UBlueprint>(OwnerClass->ClassGeneratedBy) : nullptr)
+				{
+					const FName FieldName = InField->GetFName();
+					for (const FBPVariableDescription& Variable : Blueprint->NewVariables)
+					{
+						if (Variable.VarName == FieldName && !Variable.Category.IsEmpty())
+						{
+							return Variable.Category;
+						}
+					}
+					// Component variables come from the construction script, whose nodes keep the category text too.
+					if (const USCS_Node* Node = Blueprint->SimpleConstructionScript ? Blueprint->SimpleConstructionScript->FindSCSNode(FieldName) : nullptr)
+					{
+						if (!Node->CategoryName.IsEmpty())
+						{
+							return Node->CategoryName;
+						}
+					}
+				}
 				return FText::AsLocalizable_Advanced(CategoryLocalizationNamespace, NativeCategory, NativeCategory);
 			}
 		}
@@ -134,7 +159,10 @@ namespace FObjectEditorUtils
 		bool bResult = false;
 		if( InVariable && Class )
 		{
-			bResult = FEditorCategoryUtils::IsCategoryHiddenFromClass(Class, GetCategory(InVariable));
+			// HideCategories hold source (untranslated) names; a name hidden as it reads translated still counts.
+			const FText Category = GetCategoryText(InVariable);
+			bResult = FEditorCategoryUtils::IsCategoryHiddenFromClass(Class, Category.BuildSourceString())
+				|| FEditorCategoryUtils::IsCategoryHiddenFromClass(Class, Category.ToString());
 		}
 		return bResult;
 	}

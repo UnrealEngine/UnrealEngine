@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 #include "MetasoundEditorModule.h"
 
 #include "Algo/Transform.h"
@@ -1073,6 +1074,7 @@ namespace Metasound::Editor
 
 			IAssetTools& AssetTools = FModuleManager::LoadModuleChecked<FAssetToolsModule>(AssetToolName).Get();
 			AssetTools.GetOnPackageMigration().AddRaw(this, &FModule::OnPackageMigration);
+			AssetTools.GetOnAdvancedCopyPackagesPreSaveObjects().AddRaw(this, &FModule::OnAdvancedCopyPackagesPreSaveObjects);
 
 			RegisterSettingsDelegates();
 			RegisterFolderBulkOperations();
@@ -1123,6 +1125,7 @@ namespace Metasound::Editor
 			{
 				IAssetTools& AssetTools = FModuleManager::LoadModuleChecked<FAssetToolsModule>(AssetToolName).Get();
 				AssetTools.GetOnPackageMigration().RemoveAll(this);
+				AssetTools.GetOnAdvancedCopyPackagesPreSaveObjects().RemoveAll(this);
 			}
 
 			if (GraphConnectionFactory.IsValid())
@@ -1150,6 +1153,12 @@ namespace Metasound::Editor
 			LiteralCustomizationFactories.Reset();
 
 			FGraphNodeVisualizationRegistry::TearDown();
+		}
+
+		void OnAdvancedCopyPackagesPreSaveObjects(const FDuplicatedObjects& InDuplicatedObjects)
+		{
+			using namespace Metasound::Engine;
+			FMetaSoundAssetManager::GetChecked().ReplaceReferencesInBatchDuplicates(InDuplicatedObjects);
 		}
 
 		void OnPackageMigration(UE::AssetTools::FPackageMigrationContext& MigrationContext)

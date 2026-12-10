@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "UbaApplicationRules.h"
 #include "UbaPlatform.h"
@@ -7,14 +8,23 @@ namespace uba
 {
 	bool GlobalRules::FileCanBeCompressed(const StringView& fileName)
 	{
-		if constexpr (!IsWindows)
-			return false;
 		return fileName.EndsWith(TCV(".obj"))
 			|| (fileName.EndsWith(TCV(".o")) && !fileName.EndsWith(TCV(".native.o"))) // We can't compress the .native.o because thinlto distributed does messy things
 			|| fileName.EndsWith(TCV(".pch"))
 			|| fileName.EndsWith(TCV(".gch"))
 			|| fileName.EndsWith(TCV(".ifc"))
 			;
+	}
+
+	bool GlobalRules::FileCanBeCompressedIgnoringTmp(const StringView& fileName)
+	{
+		constexpr auto tmpExtension = TCV(".tmp");
+		if (!fileName.EndsWith(tmpExtension))
+			return FileCanBeCompressed(fileName);
+		// Note that a truncated StringView can't be passed to EndsWith (case insensitive compare reads up to the terminator), so copy it
+		StringBuffer<MaxPath> withoutTmp;
+		withoutTmp.Append(fileName.data, fileName.count - tmpExtension.count);
+		return FileCanBeCompressed(withoutTmp);
 	}
 
 	u8 GlobalRules::GetUsedCountBeforeFree(const StringView& fileName)
@@ -343,7 +353,7 @@ namespace uba
 
 		virtual u64 FileTypeMaxSize(const StringView& file, bool isSystemOrTempFile) const override
 		{
-			if (file.EndsWith(TCV(".obj")) || file.EndsWith(TCV(".o")) || file.EndsWith(TCV(".o.tmp")) || file.EndsWith(TCV(".obj.tmp")))
+			if (file.EndsWith(TCV(".obj")) || file.EndsWith(TCV(".o")) || file.EndsWith(TCV(".o.tmp")) || file.EndsWith(TCV(".obj.tmp")) || file.EndsWith(TCV(".dwo")))
 				return 1024 * 1024 * 1024; // There are huge obj files when building with -stresstestunity
 			if (file.EndsWith(TCV(".d")) || file.EndsWith(TCV(".d.tmp")))
 				return 32 * 1024 * 1024;
@@ -367,6 +377,7 @@ namespace uba
 				|| fileName.EndsWith(TCV(".d.tmp"))
 				|| fileName.EndsWith(TCV(".o"))
 				|| fileName.EndsWith(TCV(".o.tmp"))
+				|| fileName.EndsWith(TCV(".dwo"))
 				|| fileName.EndsWith(TCV(".gch"))
 				|| fileName.EndsWith(TCV(".gch.tmp"))
 				|| fileName.EndsWith(TCV(".obj"))
@@ -414,6 +425,15 @@ namespace uba
 		}
 	};
 
+	class ApplicationRulesClangTidyExe : public ApplicationRulesClangPlusPlusExe
+	{
+	public:
+		virtual DependencyCrawlerType GetDependencyCrawlerType() const override
+		{
+			return DependencyCrawlerType_None;
+		}
+	};
+
 	class ApplicationRulesClangClExe : public ApplicationRulesClangPlusPlusExe
 	{
 		using Super = ApplicationRulesClangPlusPlusExe;
@@ -453,6 +473,11 @@ namespace uba
 			return true;
 		}
 
+		virtual DependencyCrawlerType GetDependencyCrawlerType() const override
+		{
+			return DependencyCrawlerType_ClangLinker; // Used to decompress obj files in parallel instead of one by one as the linker opens them
+		}
+
 		virtual bool CloseFileMappingAfterUse(StringView fileName) const override
 		{
 			return true;
@@ -490,7 +515,7 @@ namespace uba
 
 		virtual bool AllowDetach() const override
 		{
-			return true;
+			return false;
 		}
 
 		virtual bool IsOutputFile(StringView fileName, StringView systemTemp) const override
@@ -588,6 +613,14 @@ namespace uba
 		{
 			return Super::IsThrowAway(fileName, isRunningRemote)
 				|| IsPlatform12ThrowAway(fileName); // Seems like these can collide when running distributed thinlto
+		}
+
+		virtual bool AllowStorageProxy(const StringView& file) const override
+		{
+			// Each ThinLTO index belongs to one backend. Object inputs can be imported by many backends.
+			if (file.EndsWith(TCV(".thinlto.bc")))
+				return false;
+			return Super::AllowStorageProxy(file);
 		}
 	};
 
@@ -720,7 +753,21 @@ namespace uba
 			return fileName.EndsWith(TCV(".d"))
 				|| fileName.EndsWith(TCV(".d.tmp"))
 				|| fileName.EndsWith(TCV(".iwyu"))
+				|| fileName.EndsWith(TCV(".wio"))
 				;
+		}
+
+		virtual bool IsRarelyRead(const StringView& file) const override
+		{
+			return file.EndsWith(TCV(".cc"))
+				|| file.EndsWith(TCV(".cpp"))
+				|| file.EndsWith(TCV(".rsp"))
+				|| (file.EndsWith(TCV(".wio")) && !file.EndsWith(TCV(".h.cpp.wio")));
+		}
+
+		virtual DependencyCrawlerType GetDependencyCrawlerType() const override
+		{
+			return DependencyCrawlerType_ClangCompiler;
 		}
 	};
 
@@ -744,6 +791,19 @@ namespace uba
 		virtual bool IsInvisible(const StringView& fileName) const override
 		{
 			return fileName.EndsWith(TCV(".tmp")) || fileName.EndsWith(TCV(".out"));
+		}
+	};
+
+	class ApplicationRulesRga : public ApplicationRules
+	{
+		virtual bool IsOutputFile(StringView fileName, StringView systemTemp) const override
+		{
+			return fileName.EndsWith(TCV(".rgastats"));
+		}
+
+		virtual bool IsInvisible(const StringView& fileName) const override
+		{
+			return fileName.EndsWith(TCV(".rgastats"));
 		}
 	};
 
@@ -791,6 +851,11 @@ namespace uba
 		virtual bool IsInvisible(const StringView& fileName) const override
 		{
 			return fileName.EndsWith(TCV(".out"));
+		}
+
+		virtual bool CanDependOnCompressedFiles() override
+		{
+			return true; // Tests reading compressed intermediate files
 		}
 	};
 
@@ -866,13 +931,19 @@ namespace uba
 			{ ApplicationHash(TC("pvs-studio.exe")),			new ApplicationRulesPVSStudio() },
 			{ ApplicationHash(TC("ubaobjtool.exe")),			new ApplicationRulesUbaObjTool() },
 			{ ApplicationHash(TC("shadercompileworker.exe")),	new ApplicationRulesShaderCompileWorker() },
+			{ ApplicationHash(TC("rga.exe")),					new ApplicationRulesRga() },
+			{ ApplicationHash(TC("dx12_backend.exe")),			new ApplicationRulesRga() },
 			{ ApplicationHash(TC("instr-clang-cl.exe")),		new ApplicationRulesClangClExe() },
 			{ ApplicationHash(TC("include-what-you-use.exe")),	new ApplicationRulesIWYU() },
+			{ ApplicationHash(TC("whyinclude.exe")),			new ApplicationRulesIWYU() },
 			{ ApplicationHash(TC("ubatestapp.exe")),			new ApplicationRulesUbaTestApp() },
 			{ ApplicationHash(TC("pgocvt.exe")),				new ApplicationRulesLinkExe() },
 			{ ApplicationHash(TC("pgomgr.exe")),				new ApplicationRulesVcLink() },
 			{ ApplicationHash(TC("icx.exe")),					new ApplicationRulesIcxExe() },
 			{ ApplicationHash(TC("dumpbin.exe")),				new ApplicationRulesDumpbin() },
+			{ ApplicationHash(TC("clang-tidy.exe")),			new ApplicationRulesClangTidyExe() },
+			{ 1741671757,										new ApplicationRulesClangTidyExe() },
+			{ 1377834792,										new ApplicationRulesClangTidyExe() },
 			//{ L"MSBuild.dll"),				new ApplicationRules() },
 			//{ L"BreakpadSymbolEncoder.exe"),	new ApplicationRulesClang() },
 			//{ L"cmd.exe"),		new ApplicationRules() },
@@ -890,6 +961,7 @@ namespace uba
 			{ 138829736,										new ApplicationRulesLldExePlatform2() },
 			{ 286314299,										new ApplicationRulesISPCExe() },
 			{ 3836757465,										new ApplicationRulesStageSplitMergeApplication() },
+			{ ApplicationHash(TC("clang-tidy")),				new ApplicationRulesClangTidyExe() },
 #endif
 			{ 0, nullptr }
 		};

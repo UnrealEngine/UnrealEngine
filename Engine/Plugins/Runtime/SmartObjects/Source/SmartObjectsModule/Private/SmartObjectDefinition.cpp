@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "SmartObjectDefinition.h"
 #include "SmartObjectSettings.h"
@@ -84,7 +85,24 @@ EDataValidationResult USmartObjectDefinition::IsDataValid(FDataValidationContext
 		Context.AddMessage(this, MessagePair.Key, MessagePair.Value);
 		bAtLeastOneError |= MessagePair.Key == EMessageSeverity::Error;
 	}
-	
+
+	// Conditions the editor's pickers would have refused (only a script edit produces them). Warnings: the runtime already skips them.
+	TArray<FText> QueryIssues;
+	Preconditions.GetValidationIssues(QueryIssues);
+	for (const FText& Issue : QueryIssues)
+	{
+		Context.AddMessage(this, EMessageSeverity::Warning, FText::Format(LOCTEXT("PreconditionsIssue", "Preconditions: {0}"), Issue));
+	}
+	for (int32 SlotIndex = 0; SlotIndex < Slots.Num(); SlotIndex++)
+	{
+		QueryIssues.Reset();
+		Slots[SlotIndex].SelectionPreconditions.GetValidationIssues(QueryIssues);
+		for (const FText& Issue : QueryIssues)
+		{
+			Context.AddMessage(this, EMessageSeverity::Warning, FText::Format(LOCTEXT("SlotPreconditionsIssue", "Slot {0} selection preconditions: {1}"), SlotIndex, Issue));
+		}
+	}
+
 	return CombineDataValidationResults(Result, bAtLeastOneError ? EDataValidationResult::Invalid : EDataValidationResult::Valid);
 }
 
@@ -394,6 +412,28 @@ void USmartObjectDefinition::PostEditChangeChainProperty(FPropertyChangedChainEv
 					DataProxy.ID = FGuid::NewGuid();
 				}
 			}
+		}
+	}
+
+	// A script replaces whole values (ValueSet) instead of sending the ArrayAdd/Duplicate events handled above, and unlike the
+	// details panel it does not recompile the queries it edits, so repair and recompile here.
+	static const FSmartObjectEditPropertyPath PreconditionsPath(USmartObjectDefinition::StaticClass(), TEXT("Preconditions"));
+	static const FSmartObjectEditPropertyPath SlotsSelectionPreconditionsPath(USmartObjectDefinition::StaticClass(), TEXT("Slots.SelectionPreconditions"));
+	const bool bPreconditionsChanged = ChangePropertyPath.ContainsPath(PreconditionsPath);
+	bool bQuerySchemaChanged = false;
+	if (bPreconditionsChanged || ChangePropertyPath.ContainsPath(SlotsPath))
+	{
+		bQuerySchemaChanged = EnsureValidSlotsAndQuerySchemas();
+	}
+	if (bPreconditionsChanged || bQuerySchemaChanged)
+	{
+		Preconditions.Initialize(this);
+	}
+	if (bQuerySchemaChanged || ChangePropertyPath.IsPathExact(SlotsPath) || ChangePropertyPath.ContainsPath(SlotsSelectionPreconditionsPath))
+	{
+		for (FSmartObjectSlotDefinition& Slot : Slots)
+		{
+			Slot.SelectionPreconditions.Initialize(this);
 		}
 	}
 
@@ -934,6 +974,70 @@ void USmartObjectDefinition::EnsureValidGuids()
 	{
 		ParametersID = FGuid::NewDeterministicGuid(GetPathName(), FCrc::StrCrc32<TCHAR>(TEXT("ParametersID")));
 	}
+}
+
+bool USmartObjectDefinition::EnsureValidSlotsAndQuerySchemas()
+{
+	bool bQuerySchemaChanged = false;
+
+	// The runtime builds a query's context data from the definition's schema, so a query must use that schema or one it derives from.
+	// A script can bring another schema in by copying a whole query from another owner.
+	const auto EnsureCompatibleSchema = [this, &bQuerySchemaChanged](FWorldConditionQueryDefinition& Query)
+	{
+		const UClass* QuerySchemaClass = Query.GetSchemaClass().Get();
+		if (QuerySchemaClass == nullptr || (WorldConditionSchemaClass && !WorldConditionSchemaClass->IsChildOf(QuerySchemaClass)))
+		{
+			Query.SetSchemaClass(WorldConditionSchemaClass);
+			bQuerySchemaChanged = true;
+		}
+	};
+	EnsureCompatibleSchema(Preconditions);
+
+	// The first occurrence of an ID keeps it, so existing references and bindings stay valid.
+	TSet<FGuid> SlotIDs;
+	TSet<FGuid> DataIDs;
+	for (int32 SlotIndex = 0; SlotIndex < Slots.Num(); ++SlotIndex)
+	{
+		FSmartObjectSlotDefinition& Slot = Slots[SlotIndex];
+		bool bDuplicateSlotID = false;
+		if (Slot.ID.IsValid())
+		{
+			SlotIDs.Add(Slot.ID, &bDuplicateSlotID);
+		}
+		if (bDuplicateSlotID)
+		{
+			UE_LOGF(LogSmartObject, Warning, "%ls: slot %d had the ID of an earlier slot and was given a new one; references to that ID resolve to the earlier slot.",
+				*GetPathName(), SlotIndex);
+		}
+		if (!Slot.ID.IsValid() || bDuplicateSlotID)
+		{
+			Slot.ID = FGuid::NewGuid();
+			SlotIDs.Add(Slot.ID);
+		}
+
+		EnsureCompatibleSchema(Slot.SelectionPreconditions);
+
+		for (int32 DataIndex = 0; DataIndex < Slot.DefinitionData.Num(); ++DataIndex)
+		{
+			FSmartObjectDefinitionDataProxy& DataProxy = Slot.DefinitionData[DataIndex];
+			bool bDuplicateDataID = false;
+			if (DataProxy.ID.IsValid())
+			{
+				DataIDs.Add(DataProxy.ID, &bDuplicateDataID);
+			}
+			if (bDuplicateDataID)
+			{
+				UE_LOGF(LogSmartObject, Warning, "%ls: data %d of slot %d had the ID of earlier slot data and was given a new one; bindings to that ID resolve to the earlier data.",
+					*GetPathName(), DataIndex, SlotIndex);
+			}
+			if (!DataProxy.ID.IsValid() || bDuplicateDataID)
+			{
+				DataProxy.ID = FGuid::NewGuid();
+				DataIDs.Add(DataProxy.ID);
+			}
+		}
+	}
+	return bQuerySchemaChanged;
 }
 
 void USmartObjectDefinition::UpdatePropertyBindings()

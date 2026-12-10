@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "ModifyCurveTrait.h"
 
@@ -52,44 +53,6 @@ void FModifyCurveTask::Execute(UE::UAF::FEvaluationVM& VM) const
 {
 	using namespace UE::UAF;
 
-	if (VM.GetActiveNamedSet())
-	{
-		if (const TUniquePtr<FValueBundle>* Collection = VM.PeekValue<TUniquePtr<FValueBundle>>(ATTRIBUTE_STACK_NAME, 0))
-		{
-			FAttributeNamedSetPtr NamedSet = (*Collection)->GetNamedSet();
-			if (FAttributeTypedSetPtr FloatTypedSet = NamedSet->FindTypedSet<FFloatAnimationAttribute>())
-			{
-				FAttributeMappingKey MappingKey = FAttributeMappingKey::MakeFromTo<FFloatAnimationAttribute>();
-				
-				if (TUnboundValueMap<FFloatAnimationAttribute>* FloatMap = (*Collection)->GetUnboundValueMaps().Find<FFloatAnimationAttribute>())
-				{
-					for (const FModifyCurveParameters& CurveParameters : ModifyCurveParameters)
-					{
-						if (FFloatAnimationAttribute* Float = FloatMap->Find(CurveParameters.CurveName))
-						{
-							const float CurrentValue = (*Float).Value;
-							const float UpdatedValue = ProcessCurveOperation(CurrentValue, CurveParameters.CurveValue, Alpha, ApplyMode);
-							(*Float).Value = UpdatedValue;
-						}
-					}
-				}
-
-				if (TBoundValueMap<FFloatAnimationAttribute>* FloatMap = (*Collection)->GetBoundValueMaps().Find<FFloatAnimationAttribute>(MappingKey))
-				{
-					for (const FModifyCurveParameters& CurveParameters : ModifyCurveParameters)
-					{
-						if (const FAttributeSetIndex RootMotionAttributeIndex = FloatTypedSet->FindIndex(CurveParameters.CurveName))
-						{
-							const float CurrentValue = (*FloatMap)[RootMotionAttributeIndex].Value;
-							const float UpdatedValue = ProcessCurveOperation(CurrentValue, CurveParameters.CurveValue, Alpha, ApplyMode);
-							(*FloatMap)[RootMotionAttributeIndex].Value = UpdatedValue;
-						}
-					}
-				}
-			}
-		}
-	}
-	
 	if (const TUniquePtr<FKeyframeState>* Keyframe = VM.PeekValue<TUniquePtr<FKeyframeState>>(KEYFRAME_STACK_NAME, 0))
 	{
 		for (const FModifyCurveParameters& CurveParameters : ModifyCurveParameters)

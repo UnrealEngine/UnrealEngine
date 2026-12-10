@@ -1,6 +1,11 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "SimpleView/SequencerSimpleViewExtender.h"
+
+#include "Sequencer.h"
+#include "SimpleView/SimpleViewTimeline.h"
+#include "ToolableTimeline/ToolableTimeline.h"
 
 namespace UE::Sequencer::SimpleView
 {
@@ -66,6 +71,80 @@ TMap<FDelegateHandle, FOnEnumerateAdditionalSimpleViewSelectedModels::FDelegate>
 {
 	static TMap<FDelegateHandle, FOnEnumerateAdditionalSimpleViewSelectedModels::FDelegate> RegisteredAdditionalSelectedModels;
 	return RegisteredAdditionalSelectedModels;
+}
+
+namespace Private
+{
+	static TArray<FOnCreateSimpleViewOverlayWidget>& GetRegisteredOverlayWidgetDelegates()
+	{
+		static TArray<FOnCreateSimpleViewOverlayWidget> RegisteredOverlayWidgets;
+		return RegisteredOverlayWidgets;
+	}
+}
+
+FDelegateHandle FSequencerSimpleViewExtender::RegisterOverlayWidget(FOnCreateSimpleViewOverlayWidget InDelegate)
+{
+	TArray<FOnCreateSimpleViewOverlayWidget>& Registered = Private::GetRegisteredOverlayWidgetDelegates();
+	Registered.Add(MoveTemp(InDelegate));
+	return Registered.Last().GetHandle();
+}
+
+void FSequencerSimpleViewExtender::UnregisterOverlayWidget(const FDelegateHandle& InDelegateHandle)
+{
+	Private::GetRegisteredOverlayWidgetDelegates().RemoveAll(
+		[&InDelegateHandle](const FOnCreateSimpleViewOverlayWidget& InDelegate)
+		{
+			return InDelegate.GetHandle() == InDelegateHandle;
+		});
+}
+
+TArrayView<const FOnCreateSimpleViewOverlayWidget> FSequencerSimpleViewExtender::GetRegisteredOverlayWidgets()
+{
+	return Private::GetRegisteredOverlayWidgetDelegates();
+}
+
+void FSequencerSimpleViewExtender::RequestRevalidateSimpleViewChannelFilters(const ISequencer& InSequencer)
+{
+	// FSequencer is the only ISequencer implementation
+	const FSequencer& Sequencer = static_cast<const FSequencer&>(InSequencer);
+
+	const TSharedPtr<FSimpleViewTimeline> Timeline = Sequencer.GetSimpleViewTimeline();
+	if (!Timeline.IsValid())
+	{
+		return;
+	}
+
+	Timeline->RequestRevalidateChannelFilters();
+}
+
+const TSet<TWeakViewModelPtr<FChannelModel>>& FSequencerSimpleViewExtender::GetSimpleViewPreFilterChannelModels(const ISequencer& InSequencer)
+{
+	static const TSet<TWeakViewModelPtr<FChannelModel>> EmptyChannelModels;
+
+	// FSequencer is the only ISequencer implementation
+	const FSequencer& Sequencer = static_cast<const FSequencer&>(InSequencer);
+
+	const TSharedPtr<FSimpleViewTimeline> Timeline = Sequencer.GetSimpleViewTimeline();
+	if (!Timeline.IsValid())
+	{
+		return EmptyChannelModels;
+	}
+
+	return Timeline->GetPreFilterChannelModels();
+}
+
+uint32 FSequencerSimpleViewExtender::GetSimpleViewChannelModelsSerialNumber(const ISequencer& InSequencer)
+{
+	// FSequencer is the only ISequencer implementation
+	const FSequencer& Sequencer = static_cast<const FSequencer&>(InSequencer);
+
+	const TSharedPtr<FSimpleViewTimeline> Timeline = Sequencer.GetSimpleViewTimeline();
+	if (!Timeline.IsValid())
+	{
+		return 0;
+	}
+
+	return Timeline->GetChannelModelsSerialNumber();
 }
 
 } // UE::Sequencer::SimpleView

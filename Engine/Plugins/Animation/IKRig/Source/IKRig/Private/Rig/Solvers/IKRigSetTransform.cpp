@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Rig/Solvers/IKRigSetTransform.h"
 #include "Rig/IKRigDataTypes.h"
@@ -65,7 +66,7 @@ void FIKRigSetTransform::GetRequiredBones(TSet<FName>& OutRequiredBones) const
 
 void FIKRigSetTransform::GetRequiredGoals(TSet<FName>& OutRequiredGoals) const
 {
-	if (Settings.Goal != NAME_Name)
+	if (Settings.Goal != NAME_None)
 	{
 		OutRequiredGoals.Add(Settings.Goal);
 	}
@@ -114,11 +115,22 @@ void FIKRigSetTransform::OnGoalMovedToDifferentBone(const FName& InGoalName, con
 
 FIKRigSetTransformSettings UIKRigSetTransformController::GetSolverSettings()
 {
+	if (!HasSolver(TEXT("GetSolverSettings")))
+	{
+		return FIKRigSetTransformSettings();
+	}
+
 	return *static_cast<FIKRigSetTransformSettings*>(SolverToControl->GetSolverSettings());
 }
 
 void UIKRigSetTransformController::SetSolverSettings(FIKRigSetTransformSettings InSettings)
 {
+	if (!HasSolver(TEXT("SetSolverSettings")))
+	{
+		return;
+	}
+
+	FScopedSolverEdit Edit(*this);
 	SolverToControl->SetSolverSettings(&InSettings);
 }
 

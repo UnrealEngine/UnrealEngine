@@ -1,4 +1,5 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 
 #include "ComponentConstraintChannelInterface.h"
@@ -26,7 +27,7 @@ UMovieSceneSection* FComponentConstraintChannelInterface::GetHandleSection(const
 
 	const UTransformableComponentHandle* ComponentHandle = static_cast<const UTransformableComponentHandle*>(InHandle);
 	static constexpr bool bConstraintSection = false;
-	return GetComponentSection(ComponentHandle, InSequencer, bConstraintSection);
+	return FindComponentSection(ComponentHandle, InSequencer, bConstraintSection);
 }
 
 UMovieSceneSection* FComponentConstraintChannelInterface::GetHandleConstraintSection(const UTransformableHandle* InHandle, const TSharedPtr<ISequencer>& InSequencer)
@@ -38,7 +39,7 @@ UMovieSceneSection* FComponentConstraintChannelInterface::GetHandleConstraintSec
 
 	const UTransformableComponentHandle* ComponentHandle = static_cast<const UTransformableComponentHandle*>(InHandle);
 	static constexpr bool bConstraintSection = true;
-	return GetComponentSection(ComponentHandle, InSequencer, bConstraintSection);
+	return FindComponentSection(ComponentHandle, InSequencer, bConstraintSection);
 }
 
 UWorld* FComponentConstraintChannelInterface::GetHandleWorld(UTransformableHandle* InHandle)
@@ -65,9 +66,13 @@ bool FComponentConstraintChannelInterface::SmartConstraintKey(
 	}
 	
 	const UTransformableComponentHandle* ComponentHandle = static_cast<UTransformableComponentHandle*>(InConstraint->ChildTRSHandle);
+	if (!ComponentHandle)
+	{
+		return false;
+	}
 
-	UMovieScene3DTransformSection* ConstraintSection = GetComponentSection(ComponentHandle, InSequencer, true);
-	UMovieScene3DTransformSection* TransformSection = GetComponentSection(ComponentHandle, InSequencer, false);
+	UMovieScene3DTransformSection* ConstraintSection = FindOrAddComponentSection(ComponentHandle, InSequencer, true);
+	UMovieScene3DTransformSection* TransformSection = FindOrAddComponentSection(ComponentHandle, InSequencer, false);
 	if ((!ConstraintSection) || (!TransformSection))
 	{
 		return false;
@@ -188,24 +193,40 @@ bool FComponentConstraintChannelInterface::SmartConstraintKey(
 				}
 			}
 			
+			// Tangent Compensation: capture the OLD parent world transform (fallback) before the Evaluator runs or the constraint activates.
+			FTransform OldParentToWorld = FTransform::Identity;
+			if (const USceneComponent* Component = ComponentHandle->Component.Get())
+			{
+				OldParentToWorld = Component->GetRelativeTransform().Inverse() * Component->GetComponentTransform();
+			}
+
 			// store child and space transforms for these frames
 			FCompensationEvaluator Evaluator(InConstraint);
 			Evaluator.ComputeLocalTransforms(GetHandleWorld(InConstraint->ChildTRSHandle), EvalParams);
 			TArray<FTransform>& ChildLocals = Evaluator.ChildLocals;
 
-			// store tangents at this time
-			TArray<FMovieSceneTangentData> Tangents;
+			// Tangent Compensation: capture per-frame tangents at EVERY frame in FramesToCompensate BEFORE modifying the section.
+			TArray<TArray<FMovieSceneConstraintTangentCacheEntry>> TangentsPerFrame;
 			static constexpr int32 ChannelIndex = 0, NumChannels = 9;
-			
+			int32 TimeIndexInFrames = INDEX_NONE;
+
 			if (bNeedsCompensation && !bInfiniteInput)
 			{
-				EvaluateTangentAtThisTime<FMovieSceneDoubleChannel>(ChannelIndex, NumChannels, TransformSection, *Time, Tangents);
+				TangentsPerFrame.SetNum(FramesToCompensate.Num());
+				for (int32 FrameIdx = 0; FrameIdx < FramesToCompensate.Num(); ++FrameIdx)
+				{
+					EvaluateTangentAtThisTime<FMovieSceneDoubleChannel>(ChannelIndex, NumChannels, TransformSection, FramesToCompensate[FrameIdx], TangentsPerFrame[FrameIdx]);
+					if (FramesToCompensate[FrameIdx] == *Time)
+					{
+						TimeIndexInFrames = FrameIdx;
+					}
+				}
 			}
 
 			const EMovieSceneTransformChannel ChannelsToKey = InConstraint->GetChannelsToKey();
 
 			// add child's transform key at Time-1 to keep animation
-			if (bNeedsCompensation && !bInfiniteInput)
+			if (bNeedsCompensation && !bInfiniteInput && !ChildLocals.IsEmpty())
 			{
 				const FFrameNumber TimeMinusOne(*Time - 1);
 
@@ -216,7 +237,10 @@ bool FComponentConstraintChannelInterface::SmartConstraintKey(
 				}
 				MovieSceneToolHelpers::AddTransformKeys(TransformSection, { TimeMinusOne }, TransformMinusOne, ChannelsToKey);
 
-				SetTangentsAtThisTime<FMovieSceneDoubleChannel>(ChannelIndex, NumChannels, TransformSection, TimeMinusOne, Tangents);
+				if (TangentsPerFrame.IsValidIndex(TimeIndexInFrames))
+				{
+					SetTangentsAtThisTime<FMovieSceneDoubleChannel>(ChannelIndex, NumChannels, TransformSection, TimeMinusOne, TangentsPerFrame[TimeIndexInFrames]);
+				}
 			}
 
 			// add active key
@@ -257,9 +281,72 @@ bool FComponentConstraintChannelInterface::SmartConstraintKey(
 				MovieSceneToolHelpers::AddTransformKeys(TransformSection, FramesToCompensate, ChildLocals, ChannelsToKey);
 
 				// set tangents at Time
+				if (bNeedsCompensation && !bInfiniteInput && TangentsPerFrame.IsValidIndex(TimeIndexInFrames))
+				{
+					SetTangentsAtThisTime<FMovieSceneDoubleChannel>(ChannelIndex, NumChannels, TransformSection, *Time, TangentsPerFrame[TimeIndexInFrames]);
+				}
+
+				// Tangent Compensation: re-route per-frame captured tangents old->world->new parent PER FRAME (both parents may animate); FMovieScene3DTransformSection layout: trans 0/1/2, rotation 3/4/5.
 				if (bNeedsCompensation && !bInfiniteInput)
 				{
-					SetTangentsAtThisTime<FMovieSceneDoubleChannel>(ChannelIndex, NumChannels, TransformSection, *Time, Tangents);
+					for (int32 FrameIdx = 0; FrameIdx < FramesToCompensate.Num(); ++FrameIdx)
+					{
+						// Evaluator arrays are NumFrames+1 (index 0 = FramesToCompensate[0]-1), so this frame is at EvalIdx.
+						const int32 EvalIdx = FrameIdx + 1;
+						const FTransform FrameOldParent = Evaluator.OldParentGlobals.IsValidIndex(EvalIdx) ? Evaluator.OldParentGlobals[EvalIdx] : OldParentToWorld;
+						const FTransform FrameNewParent = Evaluator.SpaceGlobals.IsValidIndex(EvalIdx) ? Evaluator.SpaceGlobals[EvalIdx] : InConstraint->GetParentGlobalTransform();
+
+						const FFrameNumber SingleFrame[1] = { FramesToCompensate[FrameIdx] };
+						const TArray<FMovieSceneConstraintTangentCacheEntry> SingleCache[1] = { TangentsPerFrame[FrameIdx] };
+						const TArrayView<const FFrameNumber> FrameView(SingleFrame, 1);
+						const TArrayView<const TArray<FMovieSceneConstraintTangentCacheEntry>> CacheView(SingleCache, 1);
+
+						UE::MovieScene::TangentCompensation::CompensateTranslationTangents<FMovieSceneDoubleChannel>(
+							TransformSection, ChannelIndex, FrameView, CacheView, FrameOldParent, FrameNewParent);
+						UE::MovieScene::TangentCompensation::CompensateRotationTangents<FMovieSceneDoubleChannel>(
+							TransformSection, ChannelIndex + 3, /*RotationCacheStartIndex=*/3, FrameView, CacheView, FrameOldParent, FrameNewParent);
+					}
+
+					// Per-frame calls leave CompensateRotationTangents' internal winding dead; wind the double rotation channels (3/4/5) + AutoSetTangents once over the range (includes the Time-1 key).
+					if (!FramesToCompensate.IsEmpty())
+					{
+						const TArrayView<FMovieSceneDoubleChannel*> DoubleChannels = TransformSection->GetChannelProxy().GetChannels<FMovieSceneDoubleChannel>();
+						const TRange<FFrameNumber> WindRange(FMath::Min(FramesToCompensate[0], *Time - 1), FramesToCompensate.Last());
+						TArray<FFrameNumber> KeyTimes;
+						TArray<FKeyHandle> KeyHandles;
+						const bool bSkipOneTickPairs = IsSwitchBoundaryTickShorterThanFrame(TransformSection);
+						for (int32 RotChannel = ChannelIndex + 3; RotChannel <= ChannelIndex + 5; ++RotChannel)
+						{
+							if (!DoubleChannels.IsValidIndex(RotChannel) || DoubleChannels[RotChannel] == nullptr)
+							{
+								continue;
+							}
+							KeyTimes.Reset();
+							KeyHandles.Reset();
+							TMovieSceneChannelData<FMovieSceneDoubleValue> ChannelData = DoubleChannels[RotChannel]->GetData();
+							ChannelData.GetKeys(WindRange, &KeyTimes, &KeyHandles);
+							TArrayView<FMovieSceneDoubleValue> Values = ChannelData.GetValues();
+							for (int32 KeyIndex = 0; KeyIndex + 1 < KeyTimes.Num(); ++KeyIndex)
+							{
+								// Skip winding a key that is only 1 tick after the previous one (start fresh there).
+								if (bSkipOneTickPairs && (KeyTimes[KeyIndex + 1] - KeyTimes[KeyIndex]).Value <= 1)
+								{
+									continue;
+								}
+								const int32 ValueIndex     = ChannelData.GetIndex(KeyHandles[KeyIndex]);
+								const int32 NextValueIndex = ChannelData.GetIndex(KeyHandles[KeyIndex + 1]);
+								if (!Values.IsValidIndex(ValueIndex) || !Values.IsValidIndex(NextValueIndex))
+								{
+									continue;
+								}
+								double Value     = Values[ValueIndex].Value;
+								double NextValue = Values[NextValueIndex].Value;
+								FMath::WindRelativeAnglesDegrees(Value, NextValue);
+								Values[NextValueIndex].Value = NextValue;
+							}
+							DoubleChannels[RotChannel]->AutoSetTangents();
+						}
+					}
 				}
 			}
 
@@ -337,7 +424,7 @@ void FComponentConstraintChannelInterface::AddHandleTransformKeys(
 		return;
 	}
 
-	UMovieScene3DTransformSection* TransformSection = GetComponentSection(Handle, InSequencer, false);
+	UMovieScene3DTransformSection* TransformSection = FindOrAddComponentSection(Handle, InSequencer, false);
 	if (!TransformSection)
 	{
 		return;
@@ -345,7 +432,7 @@ void FComponentConstraintChannelInterface::AddHandleTransformKeys(
 
 	const UMovieScene* MovieScene = InSequencer->GetFocusedMovieSceneSequence()->GetMovieScene();
 	
-	const UMovieScene3DTransformSection* ConstraintSection = GetComponentSection(Handle, InSequencer, true);
+	const UMovieScene3DTransformSection* ConstraintSection = FindOrAddComponentSection(Handle, InSequencer, true);
 	if (ConstraintSection && TransformSection != ConstraintSection)
 	{
 		TArray<FTransform> Transforms(InTransforms);
@@ -358,40 +445,10 @@ void FComponentConstraintChannelInterface::AddHandleTransformKeys(
 	}
 }
 
-UMovieScene3DTransformSection* FComponentConstraintChannelInterface::GetComponentSection(
-	const UTransformableComponentHandle* InHandle, const TSharedPtr<ISequencer>& InSequencer, const bool bIsConstraint)
+namespace UE::MovieSceneTools::ComponentConstraintDetail
 {
-	if (!IsValid(InHandle) || !InHandle->IsValid())
-	{
-		return nullptr;
-	}
-
-	AActor* Actor = InHandle->Component->GetOwner();
-	if (!Actor)
-	{
-		return nullptr;
-	}
-
-	const FGuid Guid = InSequencer->GetHandleToObject(Actor, true);
-	if (!Guid.IsValid())
-	{
-		return nullptr;
-	}
-
-
-	const FTransform DefaultTransform = InHandle->GetLocalTransform();
-	if (!bIsConstraint)
-	{
-		return MovieSceneToolHelpers::GetTransformSection(InSequencer.Get(), Guid, DefaultTransform);
-	}
-
-	const UMovieSceneSequence* MovieSceneSequence = InSequencer ? InSequencer->GetFocusedMovieSceneSequence() : nullptr;
-	UMovieScene* MovieScene = MovieSceneSequence ? MovieSceneSequence->GetMovieScene() : nullptr;
-	if (!MovieScene)
-	{
-		return nullptr;
-	}
-
+static UMovieScene3DTransformSection* CreateSection(UMovieScene* MovieScene, const FGuid& Guid, const UTransformableComponentHandle* InHandle)
+{
 	UMovieScene3DTransformTrack* TransformTrack = MovieScene->FindTrack<UMovieScene3DTransformTrack>(Guid);
 	if (!TransformTrack)
 	{
@@ -430,6 +487,7 @@ UMovieScene3DTransformSection* FComponentConstraintChannelInterface::GetComponen
 			SectionChannelProxy.GetChannelByName<FMovieSceneDoubleChannel>("Scale.Z")
 		};
 
+		const FTransform DefaultTransform = InHandle->GetLocalTransform();
 		const FVector Location0 = DefaultTransform.GetLocation();
 		const FRotator Rotation0 = DefaultTransform.GetRotation().Rotator();
 		const FVector Scale3D0 = DefaultTransform.GetScale3D();
@@ -446,6 +504,113 @@ UMovieScene3DTransformSection* FComponentConstraintChannelInterface::GetComponen
 	}
 
 	return TransformSection;
+}
+
+/** @return Guid's existing transform section, or null when the track or its sections haven't been created. */
+static UMovieScene3DTransformSection* FindSection(const UMovieScene* MovieScene, const FGuid& Guid, const bool bIsConstraint)
+{
+	const UMovieScene3DTransformTrack* TransformTrack = MovieScene->FindTrack<UMovieScene3DTransformTrack>(Guid);
+	if (!TransformTrack)
+	{
+		return nullptr;
+	}
+
+	// Constraint channels live on the track's first section, whereas transform keys belong on the section being keyed.
+	if (!bIsConstraint)
+	{
+		if (UMovieScene3DTransformSection* SectionToKey = Cast<UMovieScene3DTransformSection>(TransformTrack->GetSectionToKey()))
+		{
+			return SectionToKey;
+		}
+	}
+
+	const TArray<UMovieSceneSection*>& AllSections = TransformTrack->GetAllSections();
+	if (AllSections.IsEmpty())
+	{
+		return nullptr;
+	}
+
+	return Cast<UMovieScene3DTransformSection>(AllSections[0]);
+}
+
+static UMovieScene3DTransformSection* ResolveSection(
+	const UTransformableComponentHandle* InHandle, const TSharedPtr<ISequencer>& InSequencer, UMovieScene* MovieScene,
+	const FGuid& Guid, bool bIsConstraint
+	)
+{
+	if (!bIsConstraint)
+	{
+		const FTransform DefaultTransform = InHandle->GetLocalTransform();
+		return MovieSceneToolHelpers::GetTransformSection(InSequencer.Get(), Guid, DefaultTransform);
+	}
+	
+	return FindSection(MovieScene, Guid, bIsConstraint);
+}
+}
+
+UMovieScene3DTransformSection* FComponentConstraintChannelInterface::FindComponentSection(
+	const UTransformableComponentHandle* InHandle, const TSharedPtr<ISequencer>& InSequencer, const bool bInConstraint)
+{
+	using namespace UE::MovieSceneTools::ComponentConstraintDetail;
+
+	const UMovieSceneSequence* MovieSceneSequence = InSequencer ? InSequencer->GetFocusedMovieSceneSequence() : nullptr;
+	const UMovieScene* MovieScene = MovieSceneSequence ? MovieSceneSequence->GetMovieScene() : nullptr;
+	const bool bIsHandleValid = IsValid(InHandle) && InHandle->IsValid();
+	AActor* Actor = bIsHandleValid ? InHandle->Component->GetOwner() : nullptr;
+	if (!MovieScene || !Actor)
+	{
+		return nullptr;
+	}
+
+	// Resolving must not create the handle: callers query this to inspect the sequence, where creating a binding would
+	// bring back an object binding the user has just deleted.
+	constexpr bool bCreateHandleIfMissing = false;
+	const FGuid Guid = InSequencer->GetHandleToObject(Actor, bCreateHandleIfMissing);
+	if (!Guid.IsValid())
+	{
+		return nullptr;
+	}
+
+	return FindSection(MovieScene, Guid, bInConstraint);
+}
+
+UMovieScene3DTransformSection* FComponentConstraintChannelInterface::FindOrAddComponentSection(
+	const UTransformableComponentHandle* InHandle, const TSharedPtr<ISequencer>& InSequencer, const bool bInConstraint)
+{
+	using namespace UE::MovieSceneTools::ComponentConstraintDetail;
+	
+	const UMovieSceneSequence* MovieSceneSequence = InSequencer ? InSequencer->GetFocusedMovieSceneSequence() : nullptr;
+	UMovieScene* MovieScene = MovieSceneSequence ? MovieSceneSequence->GetMovieScene() : nullptr;
+	const bool bIsHandleValid = IsValid(InHandle) && InHandle->IsValid();
+	AActor* Actor = bIsHandleValid ? InHandle->Component->GetOwner() : nullptr;
+	if (!MovieScene || !Actor)
+	{
+		return nullptr;
+	}
+	
+	// First try to find the section without creating a handle in Sequencer because it can invalidate the cache...
+	const FGuid GuidWithoutCreation = InSequencer->GetHandleToObject(Actor, false);
+	UMovieScene3DTransformSection* ResolvedSection = GuidWithoutCreation.IsValid() 
+		? ResolveSection(InHandle, InSequencer, MovieScene, GuidWithoutCreation, bInConstraint) 
+		: nullptr;
+	if (ResolvedSection)
+	{
+		return ResolvedSection;
+	}
+	
+	// ... then try again but allow creating the handle (which will invalidate the cache)
+	const FGuid GuidWithCreation = InSequencer->GetHandleToObject(Actor, true);
+	if (!GuidWithCreation.IsValid())
+	{
+		return nullptr;
+	}
+	
+	UMovieScene3DTransformSection* SectionWithHandleCreation = ResolveSection(InHandle, InSequencer, MovieScene, GuidWithCreation, bInConstraint);
+	if (SectionWithHandleCreation)
+	{
+		return SectionWithHandleCreation;
+	}
+	return CreateSection(MovieScene, GuidWithCreation, InHandle);
 }
 
 void FComponentConstraintChannelInterface::RecomposeTransforms(

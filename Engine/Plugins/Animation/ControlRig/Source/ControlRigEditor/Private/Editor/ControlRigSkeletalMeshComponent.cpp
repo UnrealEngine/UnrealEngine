@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Editor/ControlRigSkeletalMeshComponent.h"
 #include "Sequencer/ControlRigLayerInstance.h" 
@@ -101,7 +102,7 @@ void UControlRigSkeletalMeshComponent::RebuildDebugDrawSkeleton()
 			FReferenceSkeletonModifier RefSkelModifier(DebugDrawSkeleton, nullptr);
 
 			TMap<FName, int32> AddedBoneMap;
-			TArray<FRigBoneElement*> BoneElements = Hierarchy->GetBones(true);
+			TArray<FRigBoneElement*> BoneElements = Hierarchy->GetBonesDepthFirst();
 			for(FRigBoneElement* BoneElement : BoneElements)
 			{
 				AddedBoneMap.FindOrAdd(BoneElement->GetFName(), DebugDrawBones.Num());
@@ -281,15 +282,9 @@ void UControlRigSkeletalMeshComponent::OnHierarchyModified_AnyThread(ERigHierarc
 		return;
 	}
 	
-	FRigElementKey Key;
-	if(InSubject.Element)
-	{
-		Key = InSubject.Element->GetKey();
-	}
-
 	TWeakObjectPtr<URigHierarchy> WeakHierarchy = InHierarchy;
-	
-	auto Task = [this, InNotif, WeakHierarchy, Key]()
+
+	auto Task = [this, InNotif, WeakHierarchy, Key = InSubject.ElementKey]()
 	{
 		if(!WeakHierarchy.IsValid())
 		{

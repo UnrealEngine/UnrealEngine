@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Graph/ControlRigGraph.h"
 #include "ControlRigBlueprintLegacy.h"
@@ -39,6 +40,30 @@ void UControlRigGraph::InitializeFromAsset(FRigVMEditorAssetInterfacePtr InAsset
 }
 
 #if WITH_EDITOR
+
+namespace
+{
+	bool GetRigElementTypeForCustomWidget(const FName& InCustomWidgetName, ERigElementType& OutElementType)
+	{
+		static const TMap<FName, ERigElementType> WidgetNameToElementType =
+		{
+			{ FName("BoneName"), ERigElementType::Bone },
+			{ FName("ControlName"), ERigElementType::Control },
+			{ FName("CurveName"), ERigElementType::Curve },
+			{ FName("SpaceName"), ERigElementType::Null },
+			{ FName("NullName"), ERigElementType::Null },
+			{ FName("ConnectorName"), ERigElementType::Connector },
+		};
+
+		if (const ERigElementType* ElementType = WidgetNameToElementType.Find(InCustomWidgetName))
+		{
+			OutElementType = *ElementType;
+			return true;
+		}
+
+		return false;
+	}
+}
 
 TArray<TSharedPtr<FRigVMStringWithTag>> UControlRigGraph::EmptyElementNameList;
 
@@ -257,6 +282,7 @@ const TArray<TSharedPtr<FRigVMStringWithTag>>* UControlRigGraph::GetShapeNameLis
 FReply UControlRigGraph::HandleGetSelectedClicked(URigVMEdGraph* InEdGraph, URigVMPin* InPin, FString InDefaultValue)
 {
 	FControlRigAssetInterfacePtr RigVMBlueprint = InEdGraph->GetAsset()->GetObject();
+	ERigElementType ElementTypeFromWidget = ERigElementType::None;
 	if(InPin->GetCustomWidgetName() == TEXT("ElementName"))
 	{
 		if (URigVMPin* ParentPin = InPin->GetParentPin())
@@ -266,12 +292,11 @@ FReply UControlRigGraph::HandleGetSelectedClicked(URigVMEdGraph* InEdGraph, URig
 		}
 	}
 
-	else if (InPin->GetCustomWidgetName() == TEXT("BoneName"))
+	else if (GetRigElementTypeForCustomWidget(InPin->GetCustomWidgetName(), ElementTypeFromWidget))
 	{
 		URigHierarchy* Hierarchy = RigVMBlueprint->GetHierarchy();
-		TArray<FRigElementKey> Keys = Hierarchy->GetSelectedKeys();
-		FRigBaseElement* Element = Hierarchy->FindChecked(Keys[0]);
-		if (Element->GetType() == ERigElementType::Bone)
+		TArray<FRigElementKey> Keys = Hierarchy->GetSelectedKeys(ElementTypeFromWidget);
+		if (!Keys.IsEmpty())
 		{
 			InEdGraph->GetController()->SetPinDefaultValue(InPin->GetPinPath(), Keys[0].Name.ToString(), true, true, false, true);
 			return FReply::Handled();
@@ -283,26 +308,29 @@ FReply UControlRigGraph::HandleGetSelectedClicked(URigVMEdGraph* InEdGraph, URig
 	// there's nothing better in place for now.
 	else if(const URigVMUnitNode* UnitNode = Cast<URigVMUnitNode>(InPin->GetNode()))
 	{
-		const int32 LastIndex = StaticEnum<ERigElementType>()->GetIndexByName(TEXT("Last")); 
-		const FString UnitName = UnitNode->GetScriptStruct()->GetStructCPPName();
-		for(int32 EnumIndex = 0; EnumIndex < LastIndex; EnumIndex++)
+		const int32 LastIndex = StaticEnum<ERigElementType>()->GetIndexByName(TEXT("Last"));
+		if (UnitNode->GetScriptStruct())
 		{
-			const FString EnumDisplayName = StaticEnum<ERigElementType>()->GetDisplayNameTextByIndex(EnumIndex).ToString();
-			if(UnitName.Contains(EnumDisplayName))
+			const FString UnitName = UnitNode->GetScriptStruct()->GetStructCPPName();
+			for (int32 EnumIndex = 0; EnumIndex < LastIndex; EnumIndex++)
 			{
-				const ERigElementType ElementType = (ERigElementType)StaticEnum<ERigElementType>()->GetValueByIndex(EnumIndex);
-
-				FRigElementKey Key;
-				FRigElementKey::StaticStruct()->ImportText(*InDefaultValue, &Key, nullptr, EPropertyPortFlags::PPF_None, nullptr, FRigElementKey::StaticStruct()->GetName(), true);
-				if (Key.IsValid())
+				const FString EnumDisplayName = StaticEnum<ERigElementType>()->GetDisplayNameTextByIndex(EnumIndex).ToString();
+				if (UnitName.Contains(EnumDisplayName))
 				{
-					if(Key.Type == ElementType)
+					const ERigElementType ElementType = (ERigElementType)StaticEnum<ERigElementType>()->GetValueByIndex(EnumIndex);
+
+					FRigElementKey Key;
+					FRigElementKey::StaticStruct()->ImportText(*InDefaultValue, &Key, nullptr, EPropertyPortFlags::PPF_None, nullptr, FRigElementKey::StaticStruct()->GetName(), true);
+					if (Key.IsValid())
 					{
-						InEdGraph->GetController()->SetPinDefaultValue(InPin->GetPinPath(), Key.Name.ToString(), true, true, false, true);
-						return FReply::Handled();
+						if (Key.Type == ElementType)
+						{
+							InEdGraph->GetController()->SetPinDefaultValue(InPin->GetPinPath(), Key.Name.ToString(), true, true, false, true);
+							return FReply::Handled();
+						}
 					}
+					break;
 				}
-				break;
 			}
 		}
 	}
@@ -313,6 +341,7 @@ FReply UControlRigGraph::HandleBrowseClicked(URigVMEdGraph* InEdGraph, URigVMPin
 {
 	FControlRigAssetInterfacePtr RigVMBlueprint = InEdGraph->GetAsset()->GetObject();
 	URigVMPin* KeyPin = InPin->GetParentPin();
+	ERigElementType ElementTypeFromWidget = ERigElementType::None;
 	if(KeyPin && KeyPin->GetCPPTypeObject() == FRigElementKey::StaticStruct())
 	{
 		// browse to rig element key
@@ -327,12 +356,15 @@ FReply UControlRigGraph::HandleBrowseClicked(URigVMEdGraph* InEdGraph, URigVMPin
 			}
 		}
 	}
-	else if (InPin->GetCustomWidgetName() == TEXT("BoneName"))
+	else if (GetRigElementTypeForCustomWidget(InPin->GetCustomWidgetName(), ElementTypeFromWidget))
 	{
-		// browse to named bone
+		// browse to named element
 		const FString DefaultValue = InPin->GetDefaultValue();
-		FRigElementKey Key(*DefaultValue, ERigElementType::Bone);
-		RigVMBlueprint->GetHierarchyController()->SetSelection({Key});
+		FRigElementKey Key(*DefaultValue, ElementTypeFromWidget);
+		if (Key.IsValid())
+		{
+			RigVMBlueprint->GetHierarchyController()->SetSelection({Key});
+		}
 	}
 	else
 	{
@@ -341,18 +373,21 @@ FReply UControlRigGraph::HandleBrowseClicked(URigVMEdGraph* InEdGraph, URigVMPin
 		// there's nothing better in place for now.
 		if(const URigVMUnitNode* UnitNode = Cast<URigVMUnitNode>(InPin->GetNode()))
 		{
-			const int32 LastIndex = StaticEnum<ERigElementType>()->GetIndexByName(TEXT("Last")); 
-			const FString UnitName = UnitNode->GetScriptStruct()->GetStructCPPName();
-			for(int32 EnumIndex = 0; EnumIndex < LastIndex; EnumIndex++)
+			const int32 LastIndex = StaticEnum<ERigElementType>()->GetIndexByName(TEXT("Last"));
+			if (UnitNode->GetScriptStruct())
 			{
-				const FString EnumDisplayName = StaticEnum<ERigElementType>()->GetDisplayNameTextByIndex(EnumIndex).ToString();
-				if(UnitName.Contains(EnumDisplayName))
+				const FString UnitName = UnitNode->GetScriptStruct()->GetStructCPPName();
+				for (int32 EnumIndex = 0; EnumIndex < LastIndex; EnumIndex++)
 				{
-					const FString DefaultValue = InPin->GetDefaultValue();
-					const ERigElementType ElementType = (ERigElementType)StaticEnum<ERigElementType>()->GetValueByIndex(EnumIndex);
-					FRigElementKey Key(*DefaultValue, ElementType);
-					RigVMBlueprint->GetHierarchyController()->SetSelection({Key});
-					break;
+					const FString EnumDisplayName = StaticEnum<ERigElementType>()->GetDisplayNameTextByIndex(EnumIndex).ToString();
+					if (UnitName.Contains(EnumDisplayName))
+					{
+						const FString DefaultValue = InPin->GetDefaultValue();
+						const ERigElementType ElementType = (ERigElementType)StaticEnum<ERigElementType>()->GetValueByIndex(EnumIndex);
+						FRigElementKey Key(*DefaultValue, ElementType);
+						RigVMBlueprint->GetHierarchyController()->SetSelection({ Key });
+						break;
+					}
 				}
 			}
 		}

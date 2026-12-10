@@ -1,9 +1,11 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 
 #include "SequencerCurveEditorTimeSliderController.h"
 
 #include "CurveEditor.h"
+#include "CurveEditorSettings.h"
 #include "Sequencer.h"
 #include "SequencerSettings.h"
 
@@ -126,4 +128,27 @@ FAnimatedRange FSequencerCurveEditorTimeSliderController::GetViewRange() const
 	}
 
 	return FAnimatedRange();
+}
+
+EMarkedFrameDisplayMode FSequencerCurveEditorTimeSliderController::GetMarkedFrameDisplayMode() const
+{
+	const UCurveEditorSettings* const CurveEditorSettings = GetDefault<UCurveEditorSettings>();
+	return CurveEditorSettings ? CurveEditorSettings->GetMarkedFrameDisplayMode() : EMarkedFrameDisplayMode::CurveEditorDefault;
+}
+
+void FSequencerCurveEditorTimeSliderController::SetMarkedFrameDisplayMode(const EMarkedFrameDisplayMode InDisplayMode)
+{
+	if (UCurveEditorSettings* const CurveEditorSettings = GetMutableDefault<UCurveEditorSettings>())
+	{
+		CurveEditorSettings->SetMarkedFrameDisplayMode(InDisplayMode);
+	}
+}
+
+double FSequencerCurveEditorTimeSliderController::ComputeHeight() const
+{
+	// The mark row draws over the top of the tick strip, so the base needs room for both. The main timeline
+	// gets that room from the outliner filter row it is sized to; this slider sizes itself.
+	const double MinBaseHeight = GetMarkedFrameLayerHeight(1) + GetTickStripHeight();
+	const double BaseHeight = FMath::Max(FSequencerTimeSliderController::ComputeHeight(), MinBaseHeight);
+	return BaseHeight + GetMarkedFrameLayerHeight();
 }

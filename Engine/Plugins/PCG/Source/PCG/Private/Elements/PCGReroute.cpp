@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Elements/PCGReroute.h"
 
@@ -54,7 +55,7 @@ FPCGDataTypeIdentifier UPCGRerouteSettings::GetCurrentPinTypesID(const UPCGPin* 
 	if (InPin && InPin->IsOutputPin())
 	{		
 		const UPCGNode* Node = Cast<const UPCGNode>(GetOuter());
-		const UPCGPin* FirstPin = Node && !Node->GetInputPins().IsEmpty() ? Node->GetInputPins()[0] : nullptr;
+		const UPCGPin* FirstPin = Node && !Node->GetInputPins().IsEmpty() ? Node->GetInputPins()[0].Get() : nullptr;
 
 		if (const UPCGPin* OtherPin = (FirstPin && !FirstPin->Edges.IsEmpty() && FirstPin->Edges[0]) ? FirstPin->Edges[0]->InputPin : nullptr)
 		{

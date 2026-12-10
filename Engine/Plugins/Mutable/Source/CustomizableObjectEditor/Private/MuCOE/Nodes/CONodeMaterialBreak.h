@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -52,6 +53,8 @@ public:
 	virtual TSharedPtr<IDetailsView> CustomizePinDetails(const UEdGraphPin& Pin) const override;
 	virtual bool HasPinViewer() const override;
 	virtual EAddPinNodeButtonLocation GetAddPinButtonNodeSide() const override;
+	virtual FText GetAddPinButtonText() const override;
+	virtual FText GetAddPinButtonTooltipText() const override;
 	virtual void AddPinFromUI() override;
 	virtual bool CanPinBeRemoved(const UEdGraphPin& Pin) const override;
 	virtual UCustomizableObjectNodeRemapPins* CreateRemapPinsDefault() const override;

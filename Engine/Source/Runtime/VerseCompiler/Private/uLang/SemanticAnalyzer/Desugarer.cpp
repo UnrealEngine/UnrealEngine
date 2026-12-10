@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Desugarer.h"
 
@@ -160,7 +161,8 @@ private:
             VstPackage._UploadedAtFNVersion,
             VstPackage._VniDestDir.IsSet(),
             VstPackage._bTreatModulesAsImplicit,
-            VstPackage._bAllowExperimental);
+            VstPackage._bAllowExperimental,
+            VstPackage._bEnableVNI);
 
         uLang::TGuardValue<uLang::CAstPackage*> CurrentPackageGuard(_Package, AstPackage.Get());
 

@@ -1,9 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "uLang/Semantics/DataDefinition.h"
+#include "uLang/Semantics/ClassKind.h"
 #include "uLang/Semantics/SemanticClass.h"
 #include "uLang/Semantics/SemanticFunction.h"
-#include "uLang/Semantics/SemanticInterface.h"
 #include "uLang/Semantics/SemanticProgram.h"
 #include "uLang/Semantics/SemanticScope.h"
 
@@ -52,7 +53,7 @@ bool CDataDefinition::IsNativeRepresentation() const
     if (HasPredictsAttribute())
     {
         // A data member with <predicts> and non-class type uses a native representation.
-        const CClassDefinition* MaybeClass = SemanticTypeUtils::RemovePointer(GetType(), ETypePolarity::Positive)->GetNormalType().AsNullable<CClassDefinition>();
+        const CClass* MaybeClass = SemanticTypeUtils::RemovePointer(GetType(), ETypePolarity::Positive)->GetNormalType().AsNullable<CClass>();
         if (!MaybeClass)
         {
             return true;
@@ -60,7 +61,7 @@ bool CDataDefinition::IsNativeRepresentation() const
     }
 
     CSemanticProgram& Program = _EnclosingScope.GetProgram();
-    uLang::CClassDefinition* ReplicatedClass = Program._replicated.Get();
+    uLang::CClass* ReplicatedClass = Program._replicated.Get();
     if (ReplicatedClass && HasAttributeClass(ReplicatedClass, Program))
     {
         return true;
@@ -136,13 +137,18 @@ bool CDataDefinition::IsPersistenceCompatConstraint() const
 bool CDataDefinition::CanHaveCustomAccessors() const
 {
     return IsVar()
-        && _EnclosingScope.GetLogicalScope().GetKind() == Cases<uLang::CScope::EKind::Class, uLang::CScope::EKind::Interface>
+        && _EnclosingScope.GetLogicalScope().GetKind() == uLang::CScope::EKind::Class
         && GetType()->GetNormalType().AsChecked<uLang::CPointerType>().NegativeValueType()->CanBeCustomAccessorDataType();
 }
 
 bool CDataDefinition::HasPredictsAttribute() const
 {
     return GetPrototypeDefinition()->HasAttributeClass(_EnclosingScope.GetProgram()._predictsClass, _EnclosingScope.GetProgram());
+}
+
+bool CDataDefinition::HasPredictsExternAttribute() const
+{
+    return GetPrototypeDefinition()->HasAttributeClass(_EnclosingScope.GetProgram()._predictsExternClass, _EnclosingScope.GetProgram());
 }
 
 bool CDataDefinition::CanBeAccessedFromPredicts() const

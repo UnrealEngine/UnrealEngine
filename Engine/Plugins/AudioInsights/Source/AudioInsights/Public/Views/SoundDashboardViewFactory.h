@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 #pragma once
 
 #include "Delegates/Delegate.h"
@@ -123,6 +124,10 @@ namespace UE::Audio::Insights
 		DECLARE_MULTICAST_DELEGATE_OneParam(FOnUpdatePlotSelection, const TArray<TSharedPtr<IDashboardDataTreeViewEntry>>& /*SelectedEntries*/);
 		FOnUpdatePlotSelection OnUpdatePlotSelection;
 
+		// Fired only when the user activates a plot, never on filter-driven or streaming updates. Used to draw attention to the Plots tab.
+		DECLARE_MULTICAST_DELEGATE(FOnUserActivatedPlot);
+		FOnUserActivatedPlot OnUserActivatedPlot;
+
 	private:
 		UE_API void BindCommands();
 
@@ -210,6 +215,7 @@ namespace UE::Audio::Insights
 		void ResetPlots();
 		void BroadcastPlotUpdate();
 		void ProcessPlotData();
+		TArray<TSharedPtr<IDashboardDataTreeViewEntry>> GetEntriesForPlotData() const;
 
 		UE_API bool SelectedItemsIncludesAnAsset() const;
 		UE_API bool SelectionIncludesUnpinnedItem() const;
@@ -228,11 +234,12 @@ namespace UE::Audio::Insights
 		UE_API void CreatePinnedEntry(TSharedPtr<IDashboardDataTreeViewEntry> Entry);
 		UE_API void UpdatePinnedSection();
 		UE_API void RebuildPinnedSection();
+		void SyncPinnedOriginalPlotStates();
 
 #if WITH_EDITOR
 		UE_API void BrowseSoundAsset() const;
 		UE_API void OpenSoundAsset() const;
-#endif // !WITH_EDITOR
+#endif // WITH_EDITOR
 
 		static constexpr ESoundDashboardFilterFlags AllFilterFlags = 
 			ESoundDashboardFilterFlags::MetaSound        |

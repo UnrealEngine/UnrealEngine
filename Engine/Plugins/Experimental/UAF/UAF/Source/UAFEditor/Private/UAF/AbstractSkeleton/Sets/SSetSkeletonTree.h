@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -14,9 +15,21 @@ class FUICommandList;
 
 namespace UE::UAF::Editor
 {
-	class SSetsSkeletonTree : public SCompoundWidget, public FSelfRegisteringEditorUndoClient
+	class SSetsSkeletonTreeRow;
+	
+	class SSetsSkeletonTree : public SCompoundWidget
 	{
-	public:
+	public:		
+		SLATE_BEGIN_ARGS(SSetsSkeletonTree) {}
+			SLATE_EVENT(FSimpleDelegate, OnBoneSelected)
+		SLATE_END_ARGS()
+
+		void Construct(const FArguments& InArgs, TWeakObjectPtr<UAbstractSkeletonSetBinding> SetBinding);
+
+		void SetSelection(const TArray<FName>& BoneNames);
+		TArray<FName> GetSelection() const;
+
+	private:
 		struct FTreeItem
 		{
 			FName BoneName;
@@ -26,21 +39,11 @@ namespace UE::UAF::Editor
 			TArray<TSharedPtr<FTreeItem>> Children;
 		};
 
-		SLATE_BEGIN_ARGS(SSetsSkeletonTree) {}
-		SLATE_END_ARGS()
-
-		void Construct(const FArguments& InArgs, TWeakObjectPtr<UAbstractSkeletonSetBinding> SetBinding);
-
-		void SetSetBinding(TWeakObjectPtr<UAbstractSkeletonSetBinding> InSetBinding);
-
-	private:
+		using FTreeItemPtr = TSharedPtr<FTreeItem>;
+		
 		/** SCompoundWidget */
 		virtual void Tick(const FGeometry& AllocatedGeometry, const double InCurrentTime, const float InDeltaTime) override;
 		virtual FReply OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent) override;
-
-		/** FSelfRegisteringEditorUndoClient interface */
-		virtual void PostUndo(bool bSuccess) override;
-		virtual void PostRedo(bool bSuccess) override;
 
 		void RepopulateTreeData();
 
@@ -49,9 +52,13 @@ namespace UE::UAF::Editor
 		// Called when the bindings inside the set binding asset we're editing have been modified
 		void HandleBindingsChanged();
 
+		void HandleSkeletonChanged();
+
 		void HandleUnbindSelection();
 
 		void HandleSelectWithChildren();
+
+		bool CanUnbindSelection() const;
 
 		bool IsSelectionNonEmpty() const;
 		
@@ -67,6 +74,8 @@ namespace UE::UAF::Editor
 
 		TSharedPtr<SWidget> TreeView_OnContextMenuOpening();
 
+		TArray<TSharedPtr<FTreeItem>> GetAllTreeItems() const;
+		
 	private:
 		TWeakObjectPtr<UAbstractSkeletonSetBinding> SetBinding;
 
@@ -74,11 +83,18 @@ namespace UE::UAF::Editor
 
 		TSharedPtr<STreeView<TSharedPtr<FTreeItem>>> TreeView;
 
+		FDelegateHandle OnSkeletonChangedHandle;
 		FDelegateHandle OnBindingsChangedHandle;
 
 		bool bTreeDirty = false;
 
 		TSharedPtr<FUICommandList> CommandList;
+
+		FSimpleDelegate OnBoneSelected;
+
+		bool bSelecting = false;
+
+		friend SSetsSkeletonTreeRow;
 	};
 
 }

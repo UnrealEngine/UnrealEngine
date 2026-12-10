@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -98,7 +99,32 @@ float GetMaxEncodableHoleFillingPixelLength()
 
 //------------------------------------------------------- CLOSEST OCCLUDER SCATTERING
 
+#ifndef TSR_PREV_ATOMICS_IN_BUFFER
+	#define TSR_PREV_ATOMICS_IN_BUFFER 0
+#endif
+
+#if TSR_PREV_ATOMICS_IN_BUFFER
+// WebGPU has no texture atomics, so the closest occluders scatter into a storage buffer
+// of 8x8 pixel tiles over the input extent, one tile grid per slice. A buffer has no dropped out-of-bounds accesses, so a pixel
+// outside the extent (the x = ~0 the scatter uses to skip a sample) is skipped here, and reads as 0 as the texture's would.
+uint PrevAtomicBufferIndex(uint2 PixelPos, uint Slice)
+{
+	const uint2 Tiles = (uint2(InputInfo_Extent) + 7u) / 8u;
+	const uint2 Tile = PixelPos / 8u;
+	return ((Slice * Tiles.y + Tile.y) * Tiles.x + Tile.x) * 64u + (PixelPos.y % 8u) * 8u + (PixelPos.x % 8u);
+}
+
+bool IsPrevAtomicBufferPixel(uint2 PixelPos)
+{
+	return all(PixelPos < uint2(InputInfo_Extent));
+}
+#endif
+
+#if TSR_PREV_ATOMICS_IN_BUFFER
+void ScatterClosestOccluder(RWStructuredBuffer<uint> PrevAtomicOutput, bool bValidOutputPixel, float2 ScreenPos, float2 FinalScreenVelocity, float PrevClosestDeviceZ)
+#else
 void ScatterClosestOccluder(globallycoherent RWTexture2DArray<uint> PrevAtomicOutput, bool bValidOutputPixel, float2 ScreenPos, float2 FinalScreenVelocity, float PrevClosestDeviceZ)
+#endif
 {
 	const float PrevUseCountQuantization = 63.0;
 
@@ -130,11 +156,23 @@ void ScatterClosestOccluder(globallycoherent RWTexture2DArray<uint> PrevAtomicOu
 			
 			PixelPos.x = ((FinalAdd > 0) && bValidHistoryCoord) ? PixelPos.x : (~0);
 
+			#if TSR_PREV_ATOMICS_IN_BUFFER
+			if (IsPrevAtomicBufferPixel(PixelPos))
+			{
+				uint PreviousDepth0;
+				InterlockedMax(PrevAtomicOutput[PrevAtomicBufferIndex(PixelPos, 0)], PrevClosestDepth0, /* out */ PreviousDepth0);
+				if (PreviousDepth0 < PrevClosestDepth0)
+				{
+					InterlockedMax(PrevAtomicOutput[PrevAtomicBufferIndex(PixelPos, 1)], PrevClosestDepth1);
+				}
+			}
+			#else
 			uint PreviousDepth0;
 			InterlockedMax(PrevAtomicOutput[tsr_ushort3(PixelPos, 0)], PrevClosestDepth0, /* out */ PreviousDepth0);
 
 			PixelPos.x = select(PreviousDepth0 < PrevClosestDepth0, PixelPos.x, ~0u);
 			InterlockedMax(PrevAtomicOutput[tsr_ushort3(PixelPos, 1)], PrevClosestDepth1);
+			#endif
 		}
 	}
 	else
@@ -152,13 +190,24 @@ void ScatterClosestOccluder(globallycoherent RWTexture2DArray<uint> PrevAtomicOu
 			
 			PixelPos.x = ((FinalAdd > 0) && bValidHistoryCoord) ? PixelPos.x : (~0);
 
+			#if TSR_PREV_ATOMICS_IN_BUFFER
+			if (IsPrevAtomicBufferPixel(PixelPos))
+			{
+				InterlockedMax(PrevAtomicOutput[PrevAtomicBufferIndex(PixelPos, 0)], PrevClosestDepth);
+			}
+			#else
 			InterlockedMax(PrevAtomicOutput[tsr_ushort3(PixelPos, 0)], PrevClosestDepth);
+			#endif
 		}
 	}
 } // ScatterClosestOccluder()
 
 void LoadPrevAtomicTexturesSamples(
+#if TSR_PREV_ATOMICS_IN_BUFFER
+	StructuredBuffer<uint> PrevAtomicTextureArray,
+#else
 	Texture2DArray<uint> PrevAtomicTextureArray,
+#endif
 	float2 PrevScreenPos,
 	out uint HistoryClosestDeviceZSamples0[4],
 	out uint HistoryClosestDeviceZSamples1[4])
@@ -173,11 +222,20 @@ void LoadPrevAtomicTexturesSamples(
 		float BilinearWeight = GetSampleWeight(BilinearInter, i);
 		uint2 PixelPos = GetSamplePixelCoord(BilinearInter, i);
 
+		#if TSR_PREV_ATOMICS_IN_BUFFER
+			const bool bPrevAtomicPixel = IsPrevAtomicBufferPixel(PixelPos);
+			HistoryClosestDeviceZSamples0[i] = bPrevAtomicPixel ? PrevAtomicTextureArray[PrevAtomicBufferIndex(PixelPos, 0)] : 0u;
+		#else
 		HistoryClosestDeviceZSamples0[i] = PrevAtomicTextureArray[uint3(PixelPos, 0)];
+		#endif
 
 		#if CONFIG_SUPPORT_ORTHO_VIEW
 		{
+			#if TSR_PREV_ATOMICS_IN_BUFFER
+				HistoryClosestDeviceZSamples1[i] = bPrevAtomicPixel ? PrevAtomicTextureArray[PrevAtomicBufferIndex(PixelPos, 1)] : 0u;
+			#else
 			HistoryClosestDeviceZSamples1[i] = PrevAtomicTextureArray[uint3(PixelPos, 1)];
+			#endif
 		}
 		#else
 		{

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "ProcessRunner/ProcessRunner.h"
 
@@ -73,6 +74,7 @@ FProcessRunnerResult FProcessRunner::Run(
 		if (bTerminateOnScopeExit)
 		{
 			FPlatformProcess::TerminateProc(ProcHandle);
+			FPlatformProcess::WaitForProc(ProcHandle);
 		}
 		FPlatformProcess::CloseProc(ProcHandle);
 	};
@@ -103,7 +105,7 @@ FProcessRunnerResult FProcessRunner::Run(
 		if (InTimeoutSeconds.IsSet())
 		{
 			int32 TimeoutSeconds = InTimeoutSeconds.GetValue();
-			if ((FDateTime::Now() - StartDateTime).GetSeconds() > TimeoutSeconds)
+			if ((FDateTime::Now() - StartDateTime).GetTotalSeconds() > TimeoutSeconds)
 			{
 				bTerminateOnScopeExit = true;
 				UE_LOGF(LogCaptureManagerProcessRunner, Error, "\"%ls\" timed out after %d seconds", *FPaths::GetCleanFilename(InProcessPath), TimeoutSeconds);
@@ -114,8 +116,8 @@ FProcessRunnerResult FProcessRunner::Run(
 		if (InStopToken && InStopToken->IsStopRequested())
 		{
 			bTerminateOnScopeExit = true;
-			UE_LOGF(LogCaptureManagerProcessRunner, Warning, "\"%ls\" cancelled by the user", *FPaths::GetCleanFilename(InProcessPath));
-			return MakeError(EProcessRunnerError::Cancelled);
+			UE_LOGF(LogCaptureManagerProcessRunner, Warning, "\"%ls\" canceled by the user", *FPaths::GetCleanFilename(InProcessPath));
+			return MakeError(EProcessRunnerError::Canceled);
 		}
 	}
 
@@ -128,6 +130,13 @@ FProcessRunnerResult FProcessRunner::Run(
 	{
 		UE_LOGF(LogCaptureManagerProcessRunner, Error, "Failed to get return code when running \"%ls\"", *FPaths::GetCleanFilename(InProcessPath))
 		return MakeError(EProcessRunnerError::FailedToGetReturnCode);
+	}
+
+	// Preserve cancellation when a failed process is classified after the final running-state poll.
+	if (ReturnCode != 0 && InStopToken && InStopToken->IsStopRequested())
+	{
+		UE_LOGF(LogCaptureManagerProcessRunner, Warning, "\"%ls\" was canceled after exiting with error code %d", *FPaths::GetCleanFilename(InProcessPath), ReturnCode);
+		return MakeError(EProcessRunnerError::Canceled);
 	}
 
 	if (ReturnCode != 0)

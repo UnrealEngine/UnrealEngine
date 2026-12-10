@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -8,6 +9,7 @@
 #include "Containers/Map.h"
 #include "HAL/Platform.h"
 #include "Misc/CoreMiscDefines.h"
+#include "Misc/Optional.h"
 
 #define UE_API TWEENINGUTILSEDITOR_API
 
@@ -53,6 +55,13 @@ struct FBlendRangesData
 
 	/** @return The key before the blend range defined by InKeys */
 	const FVector2d& GetBeforeBlendRange(const FContiguousKeys& InKeys) const;
+	/**
+	 * @return The key before the blend range, only when a true previous key exists.
+	 * Unlike GetBeforeBlendRange (which falls back to Indices[0]), this returns an unset optional when there is no preceding key.
+	 */
+	TOptional<FVector2d> GetBeforeBlendRangeOpt(const FContiguousKeys& InKeys) const;
+	/** @return The key two positions before the blend range, if one exists. Used by trajectory-style blends that need a slope. */
+	TOptional<FVector2d> GetSecondBeforeBlendRange(const FContiguousKeys& InKeys) const;
 	/** @retuirn The first key that is blended in the specified range. */
 	const FVector2D& GetFirstInBlendRange(const FContiguousKeys& InKeys) const;
 
@@ -75,6 +84,13 @@ struct FBlendRangesData
 	const FVector2D& GetLastInBlendRange(const FContiguousKeys& InKeys) const;
 	/** @return The key after the blend range defined by InKeys */
 	const FVector2d& GetAfterBlendRange(const FContiguousKeys& InKeys) const;
+	/**
+	 * @return The key after the blend range, only when a true next key exists.
+	 * Unlike GetAfterBlendRange (which falls back to the last blended index), this returns an unset optional when there is no following key.
+	 */
+	TOptional<FVector2d> GetAfterBlendRangeOpt(const FContiguousKeys& InKeys) const;
+	/** @return The key two positions after the blend range, if one exists. Used by trajectory-style blends that need a slope. */
+	TOptional<FVector2d> GetSecondAfterBlendRange(const FContiguousKeys& InKeys) const;
 
 	UE_API void AddBlendRange(const TArray<int32>& InContiguousKeyIndices);
 };
@@ -99,6 +115,13 @@ struct FContiguousKeyMapping
 	/** Appends keys from the given curve.*/
 	UE_API void Append(const FCurveEditor& InCurveEditor, const FCurveModelID& InCurveId, TConstArrayView<FKeyHandle> InKeysToBlend);
 
+	/**
+	 * @return Whether KeyMap has at least one curve with a non-empty blend range.
+	 * A KeyMap entry can exist with no blend ranges: Append adds it before computing ranges, so a curve whose
+	 * selected keys could not be resolved to a position leaves behind an entry with an empty KeysArray.
+	 */
+	UE_API bool HasAnyBlendRange() const;
+
 	TMap<FCurveModelID, FContiguousKeysArray> KeyMap;
 };
 }
@@ -110,7 +133,25 @@ inline const FVector2d& FBlendRangesData::GetBeforeBlendRange(const FContiguousK
 	const int32 BeforeIndex = InKeys.PreviousIndex != INDEX_NONE ? InKeys.PreviousIndex : InKeys.Indices[0];
 	return AllKeyPositions[BeforeIndex];
 }
-	
+
+inline TOptional<FVector2d> FBlendRangesData::GetBeforeBlendRangeOpt(const FContiguousKeys& InKeys) const
+{
+	if (InKeys.PreviousIndex == INDEX_NONE)
+	{
+		return {};
+	}
+	return AllKeyPositions[InKeys.PreviousIndex];
+}
+
+inline TOptional<FVector2d> FBlendRangesData::GetSecondBeforeBlendRange(const FContiguousKeys& InKeys) const
+{
+	if (InKeys.PreviousIndex == INDEX_NONE || !AllKeyPositions.IsValidIndex(InKeys.PreviousIndex - 1))
+	{
+		return {};
+	}
+	return AllKeyPositions[InKeys.PreviousIndex - 1];
+}
+
 inline const FVector2D& FBlendRangesData::GetFirstInBlendRange(const FContiguousKeys& InKeys) const
 {
 	return AllKeyPositions[InKeys.Indices[0]];
@@ -140,6 +181,24 @@ inline const FVector2d& FBlendRangesData::GetAfterBlendRange(const FContiguousKe
 {
 	const int32 AfterIndex = InKeys.NextIndex != INDEX_NONE ? InKeys.NextIndex : InKeys.Indices[InKeys.Indices.Num() - 1];
 	return AllKeyPositions[AfterIndex];
+}
+
+inline TOptional<FVector2d> FBlendRangesData::GetAfterBlendRangeOpt(const FContiguousKeys& InKeys) const
+{
+	if (InKeys.NextIndex == INDEX_NONE)
+	{
+		return {};
+	}
+	return AllKeyPositions[InKeys.NextIndex];
+}
+
+inline TOptional<FVector2d> FBlendRangesData::GetSecondAfterBlendRange(const FContiguousKeys& InKeys) const
+{
+	if (InKeys.NextIndex == INDEX_NONE || !AllKeyPositions.IsValidIndex(InKeys.NextIndex + 1))
+	{
+		return {};
+	}
+	return AllKeyPositions[InKeys.NextIndex + 1];
 }
 }
 

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -19,6 +20,7 @@ class UCharacterMovementComponent;
 class UMotionWarpingBaseAdapter;
 class UMotionWarpingComponent;
 class UAnimNotifyState_MotionWarping;
+class USkeletalMeshComponent;
 struct FAnimMontageInstance;
 struct FCompactPose;
 template<class PoseType> struct FCSPose;
@@ -65,6 +67,12 @@ public:
 	/** Extract bone pose in component space for all bones in BoneContainer. If Animation is a Montage the pose is extracted from the first track */
 	static UE_API void ExtractComponentSpacePose(const UAnimSequenceBase* Animation, const FBoneContainer& BoneContainer, float Time, bool bExtractRootMotion, FCSPose<FCompactPose>& OutPose);
 
+	/** Extract the component space transform of a single bone at a given time. Only the bone and its parents are evaluated */
+	static UE_API FTransform ExtractBoneTransformFromAnimation(const UAnimSequenceBase* Animation, const FBoneContainer& BoneContainer, float Time, int32 MeshBoneIndex);
+
+	/** Resolves a bone or socket name on the mesh to the mesh bone that drives it and the local offset from that bone. A socket resolves to its parent bone with the socket's unscaled local transform; a bone resolves to itself with an identity offset. Returns false if the name is neither a bone nor a socket */
+	static UE_API bool ResolveBoneOrSocket(const USkeletalMeshComponent* Mesh, FName Name, int32& OutMeshBoneIndex, FTransform& OutLocalOffset);
+
 	/** Extract Root Motion transform from a contiguous position range */
 	UFUNCTION(BlueprintCallable, Category = "Motion Warping")
 	static UE_API FTransform ExtractRootMotionFromAnimation(const UAnimSequenceBase* Animation, float StartTime, float EndTime);
@@ -80,7 +88,7 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Motion Warping")
 	static UE_API void GetMotionWarpingWindowsForWarpTargetFromAnimation(const UAnimSequenceBase* Animation, FName WarpTargetName, TArray<FMotionWarpingWindowData>& OutWindows);
 
-	/** @return root transform relative to the warp point bone at the supplied time */
+	/** @return root transform relative to the warp point bone or socket at the supplied time */
 	static UE_API FTransform CalculateRootTransformRelativeToWarpPointAtTime(const ACharacter& Character, const UAnimSequenceBase* Animation, float Time, const FName& WarpPointBoneName);
 	static UE_API FTransform CalculateRootTransformRelativeToWarpPointAtTime(const UMotionWarpingBaseAdapter& WarpingAdapter, const UAnimSequenceBase* Animation, float Time, const FName& WarpPointBoneName);
 
@@ -88,7 +96,7 @@ public:
 	static UE_API FTransform CalculateRootTransformRelativeToWarpPointAtTime(const ACharacter& Character, const UAnimSequenceBase* Animation, float Time, const FTransform& WarpPointTransform);
 	static UE_API FTransform CalculateRootTransformRelativeToWarpPointAtTime(const UMotionWarpingBaseAdapter& WarpingAdapter, const UAnimSequenceBase* Animation, float Time, const FTransform& WarpPointTransform);
 
-	/** Extract bone transform from animation at a given time */
+	/** Extract bone or socket transform from animation at a given time. A socket is its parent bone's transform with the socket's unscaled local offset applied */
 	UFUNCTION(BlueprintCallable, Category = "Motion Warping")
 	static UE_API void ExtractBoneTransformFromAnimationAtTime(const UAnimInstance* AnimInstance, const UAnimSequenceBase* Animation, float Time, bool bExtractRootMotion, FName BoneName, bool bLocalSpace, FTransform& OutTransform);
 };
@@ -136,8 +144,11 @@ public:
 	/** Returns the list of root motion modifiers */
 	inline const TArray<URootMotionModifier*>& GetModifiers() const { return Modifiers; }
 
-	/** Check if we contain a RootMotionModifier for the supplied animation and time range */
-	UE_API bool ContainsModifier(const UAnimSequenceBase* Animation, float StartTime, float EndTime) const;
+	/**
+	 * Check if we contain a RootMotionModifier for the supplied animation and time range.
+	 * If TrackIndex is not INDEX_NONE, only modifiers from that notify track, or modifiers with no track, are considered a match.
+	 */
+	UE_API bool ContainsModifier(const UAnimSequenceBase* Animation, float StartTime, float EndTime, int32 TrackIndex = INDEX_NONE) const;
 
 	/** Add a new modifier */
 	UE_API int32 AddModifier(URootMotionModifier* Modifier);
@@ -146,7 +157,7 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Motion Warping")
 	UE_API void DisableAllRootMotionModifiers();
 
-	UE_API URootMotionModifier* AddModifierFromTemplate(URootMotionModifier* Template, const UAnimSequenceBase* Animation, float StartTime, float EndTime);
+	UE_API URootMotionModifier* AddModifierFromTemplate(URootMotionModifier* Template, const UAnimSequenceBase* Animation, float StartTime, float EndTime, int32 TrackIndex = INDEX_NONE);
 
 	/** Find the target associated with a specified name */
 	inline const FMotionWarpingTarget* FindWarpTarget(const FName& WarpTargetName) const
@@ -156,7 +167,7 @@ public:
 
 	UE_EXPERIMENTAL(5.8, "This API is experimental and might be removed without warning, not for production use.")
 	UFUNCTION(BlueprintCallable, Category = "Motion Warping")
-	UE_API void FindWarpTarget(FName WarpTargetName, FMotionWarpingTarget& MotionWarpingTarget, bool& bFound)
+	void FindWarpTarget(FName WarpTargetName, FMotionWarpingTarget& MotionWarpingTarget, bool& bFound)
 	{
 		if (const FMotionWarpingTarget* FoundMotionWarpingTarget = FindWarpTarget(WarpTargetName))
 		{
@@ -223,6 +234,22 @@ public:
 	{
 		AddOrUpdateWarpTargetFromTransform(WarpTargetName, FTransform(TargetRotation, TargetLocation));
 	}
+	
+	/**
+	 * Create and adds or update a target associated with a specified name. 
+	 * Target transform is cached at the beginning of motion warping anim window, instead of when adding this target.
+	 * When operating in this mode, it is not valid to update the warp target after the warp window has started.
+	 * 
+	 * @param WarpTargetName Warp target identifier
+	 * @param Component Scene Component used to get the target transform
+	 * @param BoneName Optional bone or socket in the component used to get the target transform.
+	 * @param LocationOffsetDirection Direction of LocationOffset
+	 * @param LocationOffset Optional translation offset to apply to the transform we get from the component
+	 * @param RotationOffset Optional rotation offset to apply to the transform we get from the component
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Motion Warping")
+	UE_EXPERIMENTAL(5.9, "AddOrUpdateWarpTargetFromComponentAtWarpWindowStart is experimental and may change in a future release.")
+	UE_API void AddOrUpdateWarpTargetFromComponentAtWarpWindowStart(FName WarpTargetName, const USceneComponent* Component, FName BoneName, EWarpTargetLocationOffsetDirection LocationOffsetDirection = EWarpTargetLocationOffsetDirection::TargetsForwardVector, FVector LocationOffset = FVector::ZeroVector, FRotator RotationOffset = FRotator::ZeroRotator);
 
 	/** Removes the warp target associated with the specified key  */
 	UFUNCTION(BlueprintCallable, Category = "Motion Warping")

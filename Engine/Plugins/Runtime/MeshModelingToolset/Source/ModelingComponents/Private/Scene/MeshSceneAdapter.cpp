@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 
 #include "Scene/MeshSceneAdapter.h"
@@ -1316,6 +1317,8 @@ public:
 
 	virtual void InitializeSourceMeshDescription() = 0;
 
+	virtual bool ShouldApplyBuildScale() const = 0;
+
 	virtual TUniquePtr<FMeshDescriptionTriangleMeshSurfaceAdapter> MakeMeshAdapter(const FMeshSceneAdapterBuildOptions& BuildOptions) override
 	{
 #if WITH_EDITOR
@@ -1323,8 +1326,11 @@ public:
 		SplineMeshComponent->PropagateSplineDeformationToMesh(DeformedSourceMeshDescription);
 
 		TUniquePtr<FMeshDescriptionTriangleMeshSurfaceAdapter> SurfaceAdapter = MakeUnique<FMeshDescriptionTriangleMeshSurfaceAdapter>(&DeformedSourceMeshDescription, StaticMesh, BuildOptions.bOnlySurfaceMaterials);
-		const FMeshBuildSettings& LODBuildSettings = StaticMesh->GetSourceModel(LODIndex).BuildSettings;
-		SurfaceAdapter->SetBuildScale(LODBuildSettings.BuildScale3D, false);
+		if (ShouldApplyBuildScale() && StaticMesh->IsSourceModelValid(LODIndex))
+		{
+			const FMeshBuildSettings& LODBuildSettings = StaticMesh->GetSourceModel(LODIndex).BuildSettings;
+			SurfaceAdapter->SetBuildScale(LODBuildSettings.BuildScale3D, false);
+		}
 		return SurfaceAdapter;
 #else
 		// cannot use this path in non-editor builds, but this should have been handled higher up by instantiating 
@@ -1344,6 +1350,8 @@ class FSplineStaticMeshSourceDataSpatialWrapper : public FSplineStaticMeshSpatia
 		StaticMesh->CloneMeshDescription(LODIndex, DeformedSourceMeshDescription);
 #endif
 	}
+
+	virtual bool ShouldApplyBuildScale() const override { return true; }
 };
 
 
@@ -1358,6 +1366,8 @@ class FSplineStaticMeshRenderDataSpatialWrapper : public FSplineStaticMeshSpatia
 		}
 #endif
 	}
+
+	virtual bool ShouldApplyBuildScale() const override { return false; }
 };
 
 

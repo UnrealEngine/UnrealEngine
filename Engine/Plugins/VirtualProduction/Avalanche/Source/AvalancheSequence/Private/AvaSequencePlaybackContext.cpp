@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "AvaSequencePlaybackContext.h"
 #include "AvaSequence.h"
@@ -206,7 +207,7 @@ void FAvaSequencePlaybackContext::JumpToSelf()
 	// Restore Jumped Last Frame as Jump to Self shouldn't be really considered a Jump
 	TOptional<FFrameTime> PrevJumpedFrame = JumpedFrame;
 
-	FFrameTime TargetFrame = GetMarkedFrame().FrameNumber;
+	FFrameTime TargetFrame = GetMarkedFrame().GetStartFrame();
 
 	// Add a Small Offset to Target Frame when Jumping to Self so as not to evaluate anything that starts directly on that frame
 	TargetFrame += bPlayingForwards

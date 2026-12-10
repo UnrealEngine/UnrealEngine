@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -445,8 +446,9 @@ namespace ElectraDecodersUtil
 						FMemory::Memzero(delta_poc_s1_minus1);
 						FMemory::Memzero(used_by_curr_pic_s1_flag);
 					}
-					uint8 used_by_curr_pic_flag[32] {};					// u(1)
-					uint8 use_delta_flag[32] {};						// u(1)
+					// Prediction signals NumDeltaPocs + 1 flag pairs, including delta_rps itself.
+					uint8 used_by_curr_pic_flag[33] {};					// u(1)
+					uint8 use_delta_flag[33] {};						// u(1)
 					uint32 delta_poc_s0_minus1[16] {};					// ue(v)
 					uint8 used_by_curr_pic_s0_flag[16] {};				// u(1)
 					uint32 delta_poc_s1_minus1[16] {};					// ue(v)
@@ -1128,9 +1130,9 @@ namespace ElectraDecodersUtil
 					int32 delta_chroma_log2_weight_denom = 0;			// se(v), default 0
 					uint8 luma_weight_lX_flag[2][16] {};				// u(1)
 					uint8 chroma_weight_lX_flag[2][16] {};				// u(1)
-					int32 delta_luma_weight_lX[2][16] {};				// se(v), -128 to 127, defaults to 1 << luma_log2_weight_denom
+					int32 delta_luma_weight_lX[2][16] {};				// se(v), -128 to 127, defaults to 0
 					int32 luma_offset_lX[2][16] {};						// se(v), default 0
-					int32 delta_chroma_weight_lX[2][16][2] {};			// se(v), -127 to 128, defaults to 1 << (luma_log2_weight_denom + delta_chroma_log2_weight_denom)
+					int32 delta_chroma_weight_lX[2][16][2] {};			// se(v), -127 to 128, defaults to 0
 					int32 delta_chroma_offset_lX[2][16][2] {};			// se(v), default 0
 				};
 				FPredWeightTable pred_weight_table;

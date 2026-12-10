@@ -1,9 +1,11 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
 #include "CoreMinimal.h"
-#include "EditorUndoClient.h"
+#include "UAF/AbstractSkeleton/AbstractSkeletonLabelCollection.h"
+#include "UAF/AbstractSkeleton/LabelReference.h"
 #include "Widgets/SCompoundWidget.h"
 
 class FUICommandList;
@@ -15,35 +17,38 @@ class STableViewBase;
 
 namespace UE::UAF::Editor
 {
-	class SLabelCollection : public SCompoundWidget, public FSelfRegisteringEditorUndoClient
+	class SLabelCollection : public SCompoundWidget
 	{
 		SLATE_BEGIN_ARGS(SLabelCollection) {}
 		SLATE_END_ARGS()
 
-	public:
+		virtual ~SLabelCollection();
+
+		virtual void Construct(const FArguments& InArgs, TWeakObjectPtr<UAbstractSkeletonLabelCollection> InLabelCollection);
+
+	private:
 		struct FListItem
 		{
-			FName Label;
+			FUAFLabelReference Label;
 
 			DECLARE_DELEGATE(FOnRequestRename);
 			FOnRequestRename OnRequestRename;
 
-			DECLARE_DELEGATE_RetVal_TwoParams(bool, FCanRenameTo, const FName /* Old Name */, const FName /* New Name */);
+			DECLARE_DELEGATE_RetVal_TwoParams(bool, FCanRenameTo, const FUAFLabelReference, const FName /* New Name */);
 			FCanRenameTo CanRenameTo;
 
-			DECLARE_DELEGATE_TwoParams(FOnRenamed, const FName /* Old Name */, const FName /* New Name */);
+			DECLARE_DELEGATE_TwoParams(FOnRenamed, const FUAFLabelReference, const FName /* New Name */);
 			FOnRenamed OnRenamed;
+
+			TDelegate<void(const FUAFLabelReference, const UScriptStruct*)> OnTypeChanged;
 		};
 
+		friend class SLabelCollectionRow;
+		
 		using FListItemPtr = TSharedPtr<FListItem>;
 
-		virtual void Construct(const FArguments& InArgs, TWeakObjectPtr<UAbstractSkeletonLabelCollection> InLabelCollection);
-
-		/** FSelfRegisteringEditorUndoClient interface */
-		virtual void PostUndo(bool bSuccess) override;
-		virtual void PostRedo(bool bSuccess) override;
-
-	private:
+		// SCompoundWidget
+		virtual void Tick(const FGeometry& AllocatedGeometry, const double InCurrentTime, const float InDeltaTime) override;
 		virtual FReply OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent) override;
 
 		TSharedRef<ITableRow> ListView_OnGenerateRow(FListItemPtr InItem, const TSharedRef<STableViewBase>& OwnerTable);
@@ -54,22 +59,28 @@ namespace UE::UAF::Editor
 
 		void ListView_OnMouseButtonDoubleClick(FListItemPtr InItem);
 
-		void OnAddLabel();
+		void HandleAddLabel();
 
-		void OnRenameLabel();
+		void HandleRenameLabel();
 
-		void OnRemoveLabel();
+		void HandleRemoveLabel();
 
-		void RepopulateListData();
+		void RepopulateListDataIfNeeded();
+		
+		void RequestRepopulateListData();
 
 		void BindCommands();
 
-		void OnItemRenamed(const FName OldLabel, const FName NewLabel);
+		void HandleItemRenamed(const FUAFLabelReference InLabel, const FName NewLabel);
 
-		bool CanRenameItem(const FName OldLabel, const FName NewLabel) const;
+		bool CanRenameItem(const FUAFLabelReference InLabel, const FName NewLabel) const;
+
+		void HandleChangeLabelType(const FUAFLabelReference InLabel, const UScriptStruct* NewType);
 
 		void ApplySearchFilter();
 
+		void HandleLabelsChanged();
+		
 	private:
 		TWeakObjectPtr<UAbstractSkeletonLabelCollection> LabelCollection;
 
@@ -86,5 +97,9 @@ namespace UE::UAF::Editor
 		FListItemPtr ItemToRename;
 
 		FText SearchText;
+
+		FDelegateHandle OnLabelsChangedDelegateHandle;
+
+		bool bListDirty = false;
 	};
 }

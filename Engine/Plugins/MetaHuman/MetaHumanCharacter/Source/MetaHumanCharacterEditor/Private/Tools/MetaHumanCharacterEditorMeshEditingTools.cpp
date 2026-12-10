@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "MetaHumanCharacterEditorMeshEditingTools.h"
 #include "MetaHumanCharacterEditorToolTargetUtil.h"
@@ -193,7 +194,12 @@ void UMetaHumanCharacterEditorMeshEditingTool::UpdateManipulatorPositions()
 
 void UMetaHumanCharacterEditorMeshEditingTool::Shutdown(EToolShutdownType InShutdownType)
 {
-	MeshStateChangeTransactor->CommitShutdownState(GetToolManager(), MetaHumanCharacter, InShutdownType, GetCommandChangeDescription());
+	// The subsystem is already gone when the tool is shut down at editor exit, so there is no state to commit
+	const bool bHasSubsystem = UMetaHumanCharacterEditorSubsystem::Get() != nullptr;
+	if (bHasSubsystem)
+	{
+		MeshStateChangeTransactor->CommitShutdownState(GetToolManager(), MetaHumanCharacter, InShutdownType, GetCommandChangeDescription());
+	}
 
 	MeshEditingToolProperties->SaveProperties(this, GetCommandChangeDescription().ToString());
 
@@ -203,7 +209,10 @@ void UMetaHumanCharacterEditorMeshEditingTool::Shutdown(EToolShutdownType InShut
 		ManipulatorsActor = nullptr;
 	}
 
-	MeshStateChangeTransactor->GetStateChangedDelegate(MetaHumanCharacter).Remove(DelegateHandle);
+	if (bHasSubsystem)
+	{
+		MeshStateChangeTransactor->GetStateChangedDelegate(MetaHumanCharacter).Remove(DelegateHandle);
+	}
 	DelegateHandle.Reset();
 
 	FViewport* Viewport = GetToolManager()->GetContextQueriesAPI()->GetFocusedViewport();

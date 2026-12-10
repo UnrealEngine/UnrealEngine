@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 #pragma once
 
 #include "MovieRenderPipelineDataTypes.h"
@@ -19,6 +20,17 @@ enum class EMoviePipelinePanoramicFilterType : uint8
 	Catmull,
 	/** Cubic Mitchell-Netravali interpolation. More neutral look. Uses B=0.33, C=0.33 in parameterized cubic equation. */
 	Mitchell
+};
+
+/** The different types of panoramic renders that can be done. */
+UENUM(BlueprintType)
+enum class EMoviePipelinePanoramicMode : uint8
+{
+	/** Render the full sphere (360 degrees horizontal), producing a 2:1 equirectangular image. */
+	Pano360 UMETA(DisplayName = "360°"),
+
+	/** Render only the front-facing hemisphere (180 degrees horizontal, centered on the camera). Faster than a full sphere and is the common VR180 layout. Expects a square (1:1) output resolution. */
+	Pano180 UMETA(DisplayName = "180°")
 };
 
 namespace UE::MoviePipeline
@@ -43,6 +55,11 @@ namespace UE::MoviePipeline
 		// The horizontal field of view this pane was rendered with
 		float HorizontalFieldOfView;
 		float VerticalFieldOfView;
+
+		// The total horizontal arc (in degrees) covered by the final equirectangular map. 360 covers the full
+		// sphere; a smaller value (e.g. 180) covers a front-facing arc centered on the camera. Drives both the
+		// per-pane camera yaw distribution and the blend mapping, so it must match across every pane in a frame.
+		float HorizontalCoverageDegrees = 360.f;
 
 		FIntPoint Resolution;
 

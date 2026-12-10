@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "UAF/AbstractSkeleton/Sets/SetCollectionAssetDefinition.h"
 
@@ -26,8 +27,11 @@ EAssetCommandResult UAssetDefinition_AbstractSkeletonSetCollection::OpenAssets(c
 {
 	if (OpenArgs.OpenMethod == EAssetOpenMethod::Edit)
 	{
-		TArray<UObject*> Assets = OpenArgs.LoadObjects<UObject>();
-		MakeShared<UE::UAF::Editor::FSetCollectionEditorToolkit>()->InitEditor(Assets);
+		// The toolkit can edit only one asset.
+		for (UAbstractSkeletonSetCollection* SetCollection : OpenArgs.LoadObjects<UAbstractSkeletonSetCollection>())
+		{
+			MakeShared<UE::UAF::Editor::FSetCollectionEditorToolkit>()->InitEditor(SetCollection);
+		}
 	}
 
 	return EAssetCommandResult::Handled;

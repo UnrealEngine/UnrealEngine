@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -20,6 +21,7 @@
 #include "WorkflowOrientedApp/WorkflowTabManager.h"
 #include "IMaterialEditor.h"
 #include "IDetailsView.h"
+#include "MaterialEditorActions.h"
 #include "SMaterialEditorViewport.h"
 #include "Materials/Material.h"
 #include "Tickable.h"
@@ -58,7 +60,7 @@ class FMatExpressionPreview : public FEditorMaterialResourceBase, public FMateri
 {
 public:
 	FMatExpressionPreview();
-	FMatExpressionPreview(UMaterialExpression* InExpression);
+	FMatExpressionPreview(UMaterialExpression* InExpression, int32 InOutputIndex = INDEX_NONE);
 
 	virtual ~FMatExpressionPreview();
 
@@ -117,10 +119,20 @@ public:
 	virtual int32 CompilePropertyAndSetMaterialProperty(EMaterialProperty Property, FMaterialCompiler* Compiler, EShaderFrequency OverrideShaderFrequency, bool bUsePreviousFrameTime) const override;
 
 	virtual UMaterialExpression* GetMaterialGraphNodePreviewExpression() const override { return Expression.Get(); }
+	virtual int32 GetMaterialGraphNodePreviewOutputIndex() const override { return OutputIndex != INDEX_NONE ? OutputIndex : 0; }
 
 	virtual EMaterialDomain GetMaterialDomain() const override { return MD_Surface; }
 	virtual FString GetMaterialUsageDescription() const override { return FString::Printf(TEXT("FMatExpressionPreview %s"), Expression.IsValid() ? *Expression->GetName() : TEXT("NULL")); }
 	virtual bool IsPreview() const override { return true; }
+
+	/**
+	 * FMatExpressionPreview points to the the main material that owns the previewed expression, not a separate material
+	 * this resource owns.  Translating this thumbnail preview shouldn't write to insights, as that would be overwriting
+	 * the main material's full graph insights, blanking wire colors not reachable from the node until the next editing
+	 * action that refreshes the UX.
+	 */ 
+	virtual bool ShouldWriteMaterialInsights() const override { return false; }
+
 	virtual bool IsTwoSided() const override { return false; }
 	virtual bool IsThinSurface() const override { return false; }
 	virtual bool IsDitheredLODTransition() const override { return false; }
@@ -177,11 +189,13 @@ public:
 	float UnrelatedNodesOpacity;
 
 	int32 GetCompiledPreviewNumChannels() const { return CompiledPreviewNumChannels; }
+	int32 GetOutputIndex() const { return OutputIndex; }
 
 private:
 	TWeakObjectPtr<UMaterialExpression> Expression;
 	FGuid Id;
 	mutable int32 CompiledPreviewNumChannels = 0;
+	int32 OutputIndex = INDEX_NONE;
 };
 
 /** Wrapper for each material expression, including a trimmed name */
@@ -426,6 +440,16 @@ public:
 	/** call this to notify the editor that the edited material changed from outside */
 	virtual void NotifyExternalMaterialChange() override;
 
+private:
+	/**
+	 * Recompiles the working material (regenerating its FMaterialInsights) and repaints wire colors, in response to
+	 * an external dependency change (e.g. a material function this material uses was re-Applied).  Runs from Tick via
+	 * bPendingInsightRefresh so multiple notifications coalesce.
+	 */
+	void RefreshInsightsFromDependencyChange();
+
+public:
+
 	/** Called to bring focus to the details panel */
 	void FocusDetailsPanel();
 
@@ -452,6 +476,9 @@ public:
 
 	/** Set to true when modifications have been made to the material */
 	bool bMaterialDirty;
+
+	/** Set by NotifyExternalMaterialChange; consumed on the next Tick to refresh insights/wire colors from a dependency change. */
+	bool bPendingInsightRefresh = false;
 
 	/** Set to true if stats should be displayed from the preview material. */
 	bool bStatsFromPreviewMaterial;
@@ -494,6 +521,8 @@ public:
 
 	/** Factory that spawns graph editors; used to look up all tabs spawned by it. */
 	TWeakPtr<FDocumentTabFactory> GraphEditorTabFactoryPtr;
+
+	TArray<TSharedRef<FWorkflowTabFactory>> ExternalTabSpawners;
 	
 protected:
 	/**
@@ -811,10 +840,8 @@ private:
 
 	/** Command for using currently selected texture */
 	void OnUseCurrentTexture();
-	/** Command for converting nodes to objects */
-	void OnConvertObjects();
-	/** Command for converting nodes to textures */
-	void OnConvertTextures();
+	/** Command for converting selected expressions to a target type (parameter, constant, function input, texture object/sample). */
+	void OnConvertObjects(EMaterialEditorConvertTarget Target);
 	/** Command for collapsing nodes to a function */
 	void OnCollapseToFunction();
 	bool CanCollapseToFunction() const;
@@ -946,6 +973,14 @@ private:
 	 * Otherwise, refreshes only those previews that have a bRealtimePreview of true.
 	 */
 	void RefreshExpressionPreviews(bool bForceRefreshAll = false);
+
+	/** (Re)subscribe to the OnCollectionChanged delegate of each parameter collection the edited material references. */
+	void UpdateParameterCollectionSubscriptions();
+
+	/** Called when a referenced parameter collection is edited. Rebuilds the expression previews when a referenced
+	 *  collection's StateId changed (a structural edit) - which the collection's own UMaterial-only recompile pass
+	 *  does not cover - and ignores value-only edits (the collection's uniform buffer updates in place). */
+	void OnReferencedParameterCollectionChanged();
 
 	virtual void RefreshGraphFromOriginal() override;
 
@@ -1103,6 +1138,14 @@ private:
 
 	/** Material expression previews. */
 	TArray<TRefCountPtr<FMatExpressionPreview>> ExpressionPreviews;
+
+	/** Per-referenced-collection subscription state: the OnCollectionChanged handle plus the StateId last observed. */
+	struct FReferencedParameterCollection
+	{
+		FDelegateHandle ChangedHandle;
+		FGuid LastStateId;
+	};
+	TMap<TWeakObjectPtr<class UMaterialParameterCollection>, FReferencedParameterCollection> ReferencedParameterCollections;
 
 	/** Used to store material errors */
 	TArray<TSharedPtr<FMaterialInfo>> MaterialInfoList;

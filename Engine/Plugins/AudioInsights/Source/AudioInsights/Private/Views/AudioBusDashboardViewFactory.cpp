@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 #include "Views/AudioBusDashboardViewFactory.h"
 
 #include "AudioInsightsModule.h"
@@ -14,8 +15,6 @@
 #if WITH_EDITOR
 #include "Editor.h"
 #include "Subsystems/AssetEditorSubsystem.h"
-#else
-#include "AudioInsightsComponent.h"
 #endif // WITH_EDITOR
 
 #define LOCTEXT_NAMESPACE "AudioInsights"
@@ -28,22 +27,6 @@ namespace UE::Audio::Insights
 		{
 			return static_cast<const FAudioBusDashboardEntry&>(InData);
 		};
-
-		void SendAudioBusEnvelopeFollowerCVar(const bool bInIsAudioBusChecked, const uint32 InAudioBusId)
-		{
-#if WITH_EDITOR
-			const IAudioInsightsModule& AudioInsightsModule = IAudioInsightsModule::GetEditorChecked();
-#else
-			const IAudioInsightsModule& AudioInsightsModule = IAudioInsightsModule::GetChecked();
-#endif // WITH_EDITOR
-
-			const ::Audio::FDeviceId AudioDeviceId = AudioInsightsModule.GetDeviceId();
-
-			const FString AudioBusCommandStr = FString::Printf(TEXT("au.%sAudioBusEnvelopeFollower_AD%d %u"), bInIsAudioBusChecked ? TEXT("Start") : TEXT("Stop"), AudioDeviceId, InAudioBusId);
-			
-			IAudioInsightsTraceModule& AudioInsightsTraceModule = IAudioInsightsModule::GetChecked().GetTraceModule();
-			AudioInsightsTraceModule.ExecuteConsoleCommand(AudioBusCommandStr);
-		}
 
 		const FSlateColor AudioBusMeterTextColor(FColor(80, 200, 255));
 	}
@@ -147,31 +130,11 @@ namespace UE::Audio::Insights
 				.AutoWidth()
 				[
 					SNew(SCheckBox)
-					.IsEnabled_Lambda([this, InRowData]()
-					{
-#if WITH_EDITOR
-						return AudioBusProvider && AudioBusProvider->GetMessageCacheAndProcessingStatus() == ECacheAndProcess::Latest;
-#else
-						return IAudioInsightsModule::IsLiveSession();
-#endif // WITH_EDITOR
-					})
 					.IsChecked_Lambda([this, InRowData]()
 					{
 						const FAudioBusDashboardEntry& AudioBusDashboardEntry = CastEntry(*InRowData);
 
-						if (CheckedAudioBuses.Contains(AudioBusDashboardEntry.AudioBusId))
-						{
-							return ECheckBoxState::Checked;
-						}
-
-#if !WITH_EDITOR
-						if (!IAudioInsightsModule::IsLiveSession())
-						{
-							return AudioBusDashboardEntry.bEnvelopeFollowerEnabled ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
-						}
-#endif // !WITH_EDITOR
-
-						return ECheckBoxState::Unchecked;
+						return CheckedAudioBuses.Contains(AudioBusDashboardEntry.AudioBusId) ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
 					})
 					.OnCheckStateChanged_Lambda([this, InRowData](ECheckBoxState NewState)
 					{
@@ -373,12 +336,11 @@ namespace UE::Audio::Insights
 	{
 		using namespace FAudioBusDashboardViewFactoryPrivate;
 
-		SendAudioBusEnvelopeFollowerCVar(bInEnabled, InAudioBusDashboardEntry.AudioBusId);
-
 		if (bInEnabled)
 		{
 			CheckedAudioBuses.Emplace(InAudioBusDashboardEntry.AudioBusId);
-			FAudioMeterProvider::OnAddAudioMeter.ExecuteIfBound(InAudioBusDashboardEntry.AudioBusId, InAudioBusDashboardEntry.AudioMeterInfo, InAudioBusDashboardEntry.GetDisplayName(), AudioBusMeterTextColor);
+			FAudioMeterProvider::OnAddAudioMeter.ExecuteIfBound(InAudioBusDashboardEntry.AudioBusId, InAudioBusDashboardEntry.AudioMeterInfo, InAudioBusDashboardEntry.GetDisplayName(), AudioBusMeterTextColor, NAME_None);
+			FAudioMeterProvider::OnUserEnabledAudioMeter.ExecuteIfBound();
 		}
 		else
 		{
@@ -403,6 +365,7 @@ namespace UE::Audio::Insights
 						nullptr,	/* GetIconName */
 						false,		/* bDefaultHidden */
 						0.08f,		/* FillWidth */
+						{},			/* FixedWidth */
 						EHorizontalAlignment::HAlign_Center
 					}
 				},
@@ -414,6 +377,7 @@ namespace UE::Audio::Insights
 						nullptr,	/* GetIconName */
 						false,		/* bDefaultHidden */
 						0.92f,		/* FillWidth */
+						{},			/* FixedWidth */
 						EHorizontalAlignment::HAlign_Left
 					}
 				}
@@ -531,7 +495,7 @@ namespace UE::Audio::Insights
 
 			if (ShouldUpdateAudioMeter(AudioBusDashboardEntry))
 			{
-				FAudioMeterProvider::OnAddAudioMeter.ExecuteIfBound(AudioBusDashboardEntry.AudioBusId, AudioBusDashboardEntry.AudioMeterInfo, AudioBusDashboardEntry.GetDisplayName(), AudioBusMeterTextColor);
+				FAudioMeterProvider::OnAddAudioMeter.ExecuteIfBound(AudioBusDashboardEntry.AudioBusId, AudioBusDashboardEntry.AudioMeterInfo, AudioBusDashboardEntry.GetDisplayName(), AudioBusMeterTextColor, NAME_None);
 
 				if (!AudioBusDashboardEntry.AudioMeterInfo->EnvelopeValues.IsEmpty())
 				{
@@ -554,19 +518,7 @@ namespace UE::Audio::Insights
 		}
 #endif // WITH_EDITOR
 
-		if (CheckedAudioBuses.Contains(InAudioBusDashboardEntry.AudioBusId))
-		{
-			return true;
-		}
-
-#if !WITH_EDITOR
-		if (!IAudioInsightsModule::IsLiveSession())
-		{
-			return InAudioBusDashboardEntry.bEnvelopeFollowerEnabled;
-		}
-#endif // !WITH_EDITOR
-
-		return false;
+		return CheckedAudioBuses.Contains(InAudioBusDashboardEntry.AudioBusId);
 	}
 
 	void FAudioBusDashboardViewFactory::UpdateAudioMeters() const
@@ -579,7 +531,6 @@ namespace UE::Audio::Insights
 
 			if (CheckedAudioBuses.Find(AudioBusDashboardEntry.AudioBusId) != nullptr)
 			{
-				SendAudioBusEnvelopeFollowerCVar(true, AudioBusDashboardEntry.AudioBusId);
 				FAudioMeterProvider::OnUpdateAudioMeterInfo.ExecuteIfBound(AudioBusDashboardEntry.AudioBusId, AudioBusDashboardEntry.AudioMeterInfo, AudioBusDashboardEntry.GetDisplayName());
 			}
 		}
@@ -603,8 +554,7 @@ namespace UE::Audio::Insights
 				const TSharedPtr<IDashboardDataViewEntry> Entry = *FoundEntry;
 				const FAudioBusDashboardEntry& AudioBusDashboardEntry = CastEntry(*Entry);
 
-				SendAudioBusEnvelopeFollowerCVar(true, AudioBusDashboardEntry.AudioBusId);
-				FAudioMeterProvider::OnAddAudioMeter.ExecuteIfBound(AudioBusDashboardEntry.AudioBusId, AudioBusDashboardEntry.AudioMeterInfo, AudioBusDashboardEntry.GetDisplayName(), AudioBusMeterTextColor);
+				FAudioMeterProvider::OnAddAudioMeter.ExecuteIfBound(AudioBusDashboardEntry.AudioBusId, AudioBusDashboardEntry.AudioMeterInfo, AudioBusDashboardEntry.GetDisplayName(), AudioBusMeterTextColor, NAME_None);
 				FAudioMeterProvider::OnUpdateAudioMeterInfo.ExecuteIfBound(AudioBusDashboardEntry.AudioBusId, AudioBusDashboardEntry.AudioMeterInfo, AudioBusDashboardEntry.GetDisplayName());
 
 				It.RemoveCurrent();
@@ -619,9 +569,6 @@ namespace UE::Audio::Insights
 
 	void FAudioBusDashboardViewFactory::HandleOnAudioBusRemoved(const uint32 InAudioBusId)
 	{
-		using namespace FAudioBusDashboardViewFactoryPrivate;
-
-		SendAudioBusEnvelopeFollowerCVar(false, InAudioBusId);
 		FAudioMeterProvider::OnRemoveAudioMeter.ExecuteIfBound(InAudioBusId);
 		RequestListRefresh();
 	}

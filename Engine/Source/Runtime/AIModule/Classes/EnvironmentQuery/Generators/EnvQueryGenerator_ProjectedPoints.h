@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -13,7 +14,7 @@
 
 class EnvQueryContext;
 
-UENUM()
+UENUM(meta = (PythonType))
 enum class EEnvQueryPointSpacingMethod :uint8
 {
 	// Use the SpaceBetween value to determine how far apart points should be.

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "PlainPropsSaveOverridableInternal.h"
 #include "PlainPropsRestoreOverridableInternal.h"
@@ -88,7 +89,7 @@ static void SaveStructMember(FMemberBuilder& Out, const void* Struct, const FOve
 {
 	FMemberBuilder TempBuilder;
 	const void* MemberDefault = Default ? At(Default, Member.Offset) : nullptr;
-	const FStructDeclaration& Declaration = SaveStructOverrides(TempBuilder, At(Struct, Member.Offset), Override, MemberDefault, Member.Id, Ctx, false);
+	const FStructDeclaration& Declaration = SaveStructOverrides(TempBuilder, At(Struct, Member.Offset), Override, FBaseline(MemberDefault), Member.Id, Ctx, false);
 
 	FBuiltStruct* Result = TempBuilder.IsEmpty() ? nullptr : TempBuilder.BuildAndReset(Ctx.Scratch, Declaration, Ctx.Schemas.GetDebug());
 
@@ -228,6 +229,21 @@ FBuiltStruct* SaveStructOverrides(const FOverriddenPropertySet& Overrides,
 const FOverriddenPropertySet* GetSaveOverrides()
 {
 	return TlsSaveOverrides;
+}
+
+bool IsExternalizedArray(const FOverriddenPropertyNode* ArrayNode)
+{
+	if (ArrayNode)
+	{
+		for (const FOverriddenPropertyNode& SubNode : ArrayNode->GetSubPropertyNodes())
+		{
+			if (SubNode.GetOperation() == EOverriddenPropertyOperation::Externalized)
+			{
+				return true;
+			}
+		}
+	}
+	return false;
 }
 
 } // namespace PlainProps::UE

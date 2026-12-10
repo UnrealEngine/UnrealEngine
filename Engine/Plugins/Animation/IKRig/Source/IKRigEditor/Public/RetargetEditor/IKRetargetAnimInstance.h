@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -70,9 +71,19 @@ public:
 
 	const TArray<FTransform>& GetLocalRetargetPose() const { return PreviewPoseNode.GetLocalRetargetPose(); };
 	const TArray<FTransform>& GetGlobalRetargetPose() const { return PreviewPoseNode.GetGlobalRetargetPose(); };
+	
+	void RequestFixedTick(){bFixedTickRequested = true;};
 
 protected:
 	virtual FAnimInstanceProxy* CreateAnimInstanceProxy() override;
+	
+	/** Override preupdateanim to allows preview editor fixed-dt ticks */
+	virtual void PreUpdateAnimation(float DeltaSeconds) override;
+	
+	//** Helper to get fixed dt from anim or fallback */
+	float GetFixedStepDeltaTime();
+	
+	bool bFixedTickRequested = false;
 
 	UPROPERTY(Transient)
 	FAnimNode_PreviewRetargetPose PreviewPoseNode;

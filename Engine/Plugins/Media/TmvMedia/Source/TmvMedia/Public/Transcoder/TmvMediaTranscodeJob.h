@@ -1,9 +1,16 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
+#include "Math/Color.h"
+#include "Math/IntPoint.h"
+#include "Math/Range.h"
+#include "Math/Vector2D.h"
 #include "Misc/FrameRate.h"
+#include "Misc/Optional.h"
 #include "Misc/Timecode.h"
+#include "Misc/Timespan.h"
 #include "Transcoder/TmvMediaTranscodeStage.h"
 #include "UObject/SoftObjectPtr.h"
 
@@ -68,12 +75,143 @@ struct FTmvMediaTranscodeMuxerSettings
 };
 
 /**
+ * Picture transform applied to every frame as it is read.
+ *
+ * In order: a region of the source is cropped, scaled to the layer size, flipped, rotated clockwise about its centre,
+ * and drawn over a flat background on a canvas, centred plus an offset. A layer position that falls between pixels is
+ * truncated toward zero. Zero sizes take their natural value: the whole source, the cropped size, the rotated layer.
+ */
+USTRUCT(BlueprintType)
+struct FTmvMediaTranscodeTransform
+{
+	GENERATED_BODY()
+
+	/** Top-left corner of the kept region, in source pixels. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Transform")
+	FIntPoint CropOrigin = FIntPoint::ZeroValue;
+
+	/** Size of the kept region, in source pixels. Zero keeps the whole source. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Transform", meta = (ClampMin = 0))
+	FIntPoint CropSize = FIntPoint::ZeroValue;
+
+	/** Size the kept region is scaled to, before rotation. Zero keeps the cropped size. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Transform", meta = (ClampMin = 0))
+	FIntPoint LayerSize = FIntPoint::ZeroValue;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Transform")
+	bool bFlipHorizontal = false;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Transform")
+	bool bFlipVertical = false;
+
+	/** Clockwise rotation in degrees. Multiples of 90 move pixels without resampling. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Transform")
+	double RotationDegrees = 0.0;
+
+	/** Output frame size. Zero fits the rotated layer exactly. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Transform", meta = (ClampMin = 0))
+	FIntPoint CanvasSize = FIntPoint::ZeroValue;
+
+	/** Offset of the layer's centre from the canvas centre, in output pixels. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Transform")
+	FVector2D Offset = FVector2D::ZeroVector;
+
+	/** Canvas colour where the layer does not cover it. A transparent background keeps alpha for outputs that carry it. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Transform")
+	FLinearColor BackgroundColor = FLinearColor::Black;
+};
+
+/** How an overlay combines with the frame under it. Blend modes work on the sRGB-encoded values, as image editors do. */
+UENUM(BlueprintType)
+enum class ETmvMediaTranscodeBlendMode : uint8
+{
+	/** The overlay on top, the frame showing through its transparent parts. */
+	Over,
+	/** Lightens: black in the overlay leaves the frame as it is. */
+	Screen,
+	/** Adds the colours, up to white. */
+	Add,
+	/** The lighter of the two, per colour channel. */
+	Lighten,
+	/** The darker of the two, per colour channel. */
+	Darken,
+	/** Darkens: white in the overlay leaves the frame as it is. */
+	Multiply,
+	/** How far apart the two are: matching pixels turn black. */
+	Difference,
+};
+
+/** What a video overlay shows once its last frame has passed. */
+UENUM(BlueprintType)
+enum class ETmvMediaTranscodeOverlayEnd : uint8
+{
+	/** Its last frame. */
+	Hold,
+	/** It starts again. */
+	Loop,
+	/** Nothing: the frame shows alone. */
+	Hide,
+};
+
+/**
+ * An image or video drawn over every frame, after the transform: placed on a canvas of the frame's size by its own
+ * transform (over its transform's background, transparent by default), then combined with the frame by a blend mode, as
+ * far as it is opaque: out = frame + (mode(frame, overlay) - frame) * alpha. Where the frame is transparent, a blend mode
+ * fades back to the plain overlay. A video overlay starts with the output and runs on its own time, stepped with the
+ * source's frames: an output frame that repeats a source frame repeats its overlay too.
+ */
+USTRUCT(BlueprintType)
+struct FTmvMediaTranscodeOverlay
+{
+	GENERATED_BODY()
+
+	FTmvMediaTranscodeOverlay()
+	{
+		Transform.BackgroundColor = FLinearColor::Transparent;
+	}
+
+	/** Image or video file to draw over each frame. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Overlay")
+	FFilePath FilePath;
+
+	/** Places the overlay. Its canvas size must be the frame's; zero takes the frame's. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Overlay")
+	FTmvMediaTranscodeTransform Transform;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Overlay")
+	ETmvMediaTranscodeBlendMode BlendMode = ETmvMediaTranscodeBlendMode::Over;
+
+	/** Scales the overlay's alpha. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Overlay", meta = (ClampMin = 0.0, ClampMax = 1.0))
+	float Opacity = 1.0f;
+
+	/** Video overlay only. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Overlay")
+	ETmvMediaTranscodeOverlayEnd End = ETmvMediaTranscodeOverlayEnd::Hold;
+};
+
+/**
  * Common Transcode Job Settings
  */
 USTRUCT(BlueprintType)
 struct FTmvMediaTranscodeJobSettings
 {
 	GENERATED_BODY()
+
+	/**
+	 * Returns the part of the source's playback range the job reads: the whole range, or the trim window clamped to it.
+	 * An empty source range stays empty.
+	 */
+	UE_API TRange<FTimespan> GetTrimmedRange(const TRange<FTimespan>& InSourceRange) const;
+
+	/**
+	 * Returns the file the output's audio is read from, or an empty string when the job carries no audio: audio is off,
+	 * or the input is image files with no audio input path.
+	 */
+	UE_API FString GetAbsoluteAudioInputPath() const;
+
+	/** Returns the overlay's absolute file path, or an empty string when the job has no overlay. */
+	UE_API FString GetAbsoluteOverlayPath() const;
 
 	/** Returns the input url (either media source or file). */
 	UE_API FString GetInputPath() const;
@@ -84,11 +222,21 @@ struct FTmvMediaTranscodeJobSettings
 	/** Returns true if the input path is set. */
 	UE_API bool IsInputPathSet() const;
 
-	/** 
-	 * Returns the input frame rate setting. 
+	/**
+	 * Returns the input frame rate setting.
 	 * @remark will return the frame rate from the media source if specified.
 	 */
+	UE_DEPRECATED(6.0, "The output frame rate is the frame producer's video track frame rate: the rate a media player plays the input at, or the Frame Rate setting with Override Frame Rate on.")
 	UE_API FFrameRate GetInputFramerate() const;
+
+	/** Returns the Frame Rate setting if Override Frame Rate is on and it is valid. */
+	UE_API TOptional<FFrameRate> GetFrameRateOverride() const;
+
+	/**
+	 * Returns the input media source's Fill Gaps In Sequence setting (image sequence media sources), else true, as the
+	 * image media player fills gaps by default.
+	 */
+	UE_API bool GetMediaSourceFillGapsInSequence() const;
 
 	/** Returns true if the output path is set. */
 	UE_API bool IsOutputPathSet() const;
@@ -107,13 +255,6 @@ struct FTmvMediaTranscodeJobSettings
 	FFilePath InputPath;
 
 	/**
-	 * Allow to specify a frame rate if the media sources don't provide it.
-	 * Remark: Overriding the source frame rate is not possible with the current implementation.
-	 */
-	UPROPERTY(EditAnywhere, Category = "Input Sequence", meta = (EditCondition = "InputSource ==  ETmvMediaTranscodeInputSource::File", EditConditionHides))
-	FFrameRate FrameRate = FFrameRate(24, 1);
-
-	/**
 	 * Specify an existing media source as the input.
 	 *
 	 * @remark Restricted to UFileMediaSource and UImgMediaSource: these are the only source types the
@@ -121,6 +262,16 @@ struct FTmvMediaTranscodeJobSettings
 	 */
 	UPROPERTY(EditAnywhere, Category = "Input Sequence", meta = (EditCondition = "InputSource ==  ETmvMediaTranscodeInputSource::MediaSource", EditConditionHides, AllowedClasses = "/Script/MediaAssets.FileMediaSource,/Script/ImgMedia.ImgMediaSource"))
 	TSoftObjectPtr<UMediaSource> InputMediaSource;
+
+	UPROPERTY(EditAnywhere, Category = "Input Sequence", meta = (InlineEditConditionToggle))
+	bool bOverrideFrameRate = false;
+
+	/**
+	 * Frame rate of the output. Without the override, the output has the frame rate a media player plays the input at.
+	 * With it, the input's frames are output one for one at this rate (e.g. an image sequence that states no frame rate).
+	 */
+	UPROPERTY(EditAnywhere, Category = "Input Sequence", meta = (EditCondition = "bOverrideFrameRate", DisplayName = "Override Frame Rate"))
+	FFrameRate FrameRate = FFrameRate(24, 1);
 
 	UPROPERTY(EditAnywhere, Category = "Input Sequence", AdvancedDisplay, meta = (InlineEditConditionToggle))
 	bool bEnableStartTimecodeOverride = false;
@@ -170,9 +321,72 @@ struct FTmvMediaTranscodeJobSettings
 	UPROPERTY(EditAnywhere, Category = "Frame Producer")
 	bool bUseMediaPlayer = true;
 
-	/** Number of threads for the frame producer pipeline. */
+	/**
+	 * Number of frames the pipeline processes at once. 0 = automatic: one per hardware thread. Either way, it is lowered
+	 * to what available memory can hold once the first frame's size is known.
+	 */
 	UPROPERTY(EditAnywhere, Category = "Frame Producer")
 	int32 NumProducerThreads = 0;
+
+	UPROPERTY(EditAnywhere, Category = "Frame Producer", AdvancedDisplay, meta = (InlineEditConditionToggle))
+	bool bEnableTransform = false;
+
+	/** Crop, scale, flip, rotate and place each frame on a canvas. Media player input only. */
+	UPROPERTY(EditAnywhere, Category = "Frame Producer", AdvancedDisplay, meta = (EditCondition = "bEnableTransform"))
+	FTmvMediaTranscodeTransform Transform;
+
+	UPROPERTY(EditAnywhere, Category = "Frame Producer", AdvancedDisplay, meta = (InlineEditConditionToggle))
+	bool bEnableOverlay = false;
+
+	/** An image or video drawn over each frame, after the transform. Media player input only. */
+	UPROPERTY(EditAnywhere, Category = "Frame Producer", AdvancedDisplay, meta = (EditCondition = "bEnableOverlay"))
+	FTmvMediaTranscodeOverlay Overlay;
+
+	UPROPERTY(EditAnywhere, Category = "Frame Producer", AdvancedDisplay, meta = (InlineEditConditionToggle))
+	bool bEnableTrim = false;
+
+	/** Time in the source, in seconds, of the first frame to read. Media player input only. */
+	UPROPERTY(EditAnywhere, Category = "Frame Producer", AdvancedDisplay, meta = (EditCondition = "bEnableTrim", ClampMin = 0.0, Units = "Seconds"))
+	double TrimStartSeconds = 0.0;
+
+	/** How much of the source to read from the trim start, in seconds. Zero reads to the end. */
+	UPROPERTY(EditAnywhere, Category = "Frame Producer", AdvancedDisplay, meta = (EditCondition = "bEnableTrim", ClampMin = 0.0, Units = "Seconds"))
+	double TrimDurationSeconds = 0.0;
+
+	UPROPERTY(EditAnywhere, Category = "Frame Producer", AdvancedDisplay, meta = (InlineEditConditionToggle))
+	bool bEnableOutputFrameRate = false;
+
+	/**
+	 * Frame rate of the output. Each output frame shows the source frame on screen at its time, so source frames are
+	 * dropped or repeated as needed. Media player input only.
+	 */
+	UPROPERTY(EditAnywhere, Category = "Frame Producer", AdvancedDisplay, meta = (EditCondition = "bEnableOutputFrameRate"))
+	FFrameRate OutputFrameRate = FFrameRate(30, 1);
+
+	/**
+	 * Carry the source's audio into the output, for output containers that hold audio. The audio follows the trim
+	 * window. Outputs without an audio track ignore it.
+	 */
+	UPROPERTY(EditAnywhere, Category = "Output Sequence")
+	bool bIncludeAudio = false;
+
+	/** Read the output's audio from this file instead of the input, e.g. a sound track for an image sequence. */
+	UPROPERTY(EditAnywhere, Category = "Output Sequence", meta = (EditCondition = "bIncludeAudio"))
+	FFilePath AudioInputPath;
+
+	UPROPERTY(EditAnywhere, Category = "Output Sequence", AdvancedDisplay, meta = (InlineEditConditionToggle))
+	bool bEnableAudioInputTrim = false;
+
+	/**
+	 * Time in the audio input, in seconds, the output's audio starts at: frames cut from a trimmed video keep the
+	 * sound of that part. Without it, the audio follows the trim window.
+	 */
+	UPROPERTY(EditAnywhere, Category = "Output Sequence", AdvancedDisplay, meta = (EditCondition = "bEnableAudioInputTrim", ClampMin = 0.0, Units = "Seconds"))
+	double AudioInputTrimStartSeconds = 0.0;
+
+	/** How much of the audio input to carry from its trim start, in seconds. Zero reads to the end. */
+	UPROPERTY(EditAnywhere, Category = "Output Sequence", AdvancedDisplay, meta = (EditCondition = "bEnableAudioInputTrim", ClampMin = 0.0, Units = "Seconds"))
+	double AudioInputTrimDurationSeconds = 0.0;
 };
 
 /** Job event enumeration used in delegates (for UI refresh mostly) */
@@ -267,8 +481,8 @@ public:
 
 	/**
 	 * Request Stop (cancel) the job.
-	 * This will request a stop for all stages and return immediately.
-	 * The async tasks will not stop immediately. The job should keep ticking until then.
+	 * This requests a stop of the frame producer, and of the stages after it once the producer has stopped, and returns
+	 * immediately. The async tasks will not stop immediately. The job should keep ticking until then.
 	 * 
 	 * @param InCurrentTime Absolute application time
 	 * @param InReason Indicate the reason for stopping (completed, cancelled, etc)
@@ -343,6 +557,7 @@ public:
 		if (IsValid(InJob))
 		{
 			const TSharedPtr<ITmvMediaTranscodeNotification> Notification = InJob->Notification;
+			InJob->RecordErrorMessage(InErrorMessage);
 			InJob->bIsError = true;
 
 			if (!InErrorMessage.IsEmpty() && Notification.IsValid())
@@ -399,6 +614,9 @@ public:
 	/** Returns a copy of job stats (thread safe). */
 	UE_API FTmvMediaTranscodingJobStats GetJobStats() const;
 
+	/** Returns the first error reported since the job was started, or empty if none was reported (thread safe). */
+	UE_API FText GetErrorMessage() const;
+
 	//~ Begin UObject
 	UE_API virtual void BeginDestroy() override;
 	//~ End UObject
@@ -406,7 +624,16 @@ public:
 private:
 	/** Called when the job stopped (all stages have stopped). */
 	void OnStopped(double InCurrentTime);
-	
+
+	/**
+	 * Requests a stop of the frame producer, then of the other stages once it has stopped: frames it already handed on
+	 * can still be on their way to the encoder and the muxer.
+	 */
+	void RequestStopStages();
+
+	/** Keeps the first non-empty error message (thread safe). */
+	UE_API void RecordErrorMessage(const FText& InErrorMessage);
+
 public:
 	/** Original Job Item Name. */
 	FString JobName;
@@ -432,6 +659,12 @@ public:
 	/** Keep track of the stopping reason. This is mostly used for UI and logging. */
 	ETmvMediaTranscodeJobStopReason StopReason = ETmvMediaTranscodeJobStopReason::None;
 
+	/**
+	 * Frames the frame producer currently allows between capture and encoder, once its memory budget is known.
+	 * The encode stage divides the hardware threads between these frames. 0 until a producer sets it.
+	 */
+	std::atomic<int32> FramesInFlight = 0;
+
 protected:
 	/** Notification object that lets the job propagate notifications to UI. */
 	TSharedPtr<ITmvMediaTranscodeNotification> Notification;
@@ -444,7 +677,13 @@ protected:
 
 	/** Job statistics. */
 	FTmvMediaTranscodingJobStats JobStats;
-	
+
+	/** Error message critical section. */
+	mutable FCriticalSection ErrorMessageLock;
+
+	/** See GetErrorMessage. */
+	FText ErrorMessage;
+
 private:
 	/** 
 	 * Unique Id of this job item (from a corresponding job list). 

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 using EpicGames.Horde.Agents;
 using EpicGames.Horde.Agents.Pools;
@@ -180,7 +181,7 @@ namespace HordeServer.Tests.Jobs
 
 		[TestMethod]
 		[DataRow(0, true, DisplayName = "Conform is requested when assigning JobTask and agent has low disk free space")]
-		[DataRow(1000, false, DisplayName = "Conform is not requested when assigning JobTask and agent has enough disk free space")]
+		[DataRow(4096, false, DisplayName = "Conform is not requested when assigning JobTask and agent has enough disk free space")]
 		public async Task AgentAssignLeaseWithConformCheckAsync(long diskFreeSpaceInMb, bool expectingConform)
 		{
 			// TODO Make workspace conform size an input parameter rather than be hardcoded in Fixture.PopulateAsync

@@ -1,7 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 #include "VerseVM/VVMAttribute.h"
+#include "VerseVM/Inline/VVMArrayBaseInline.h"
 #include "VerseVM/Inline/VVMObjectInline.h"
 #include "VerseVM/Inline/VVMValueInline.h"
 #include "VerseVM/Inline/VVMVerseClassInline.h"
@@ -138,33 +140,40 @@ void InvokeAttributeHandler(FAllocationContext Context, VValue AttributeValue, T
 
 } // namespace
 
-void FClassAttribute::ApplyClassAttribute(FAllocationContext Context, VValue AttributeValue, VClass& Class, UStruct* Struct, TArray<FString>& OutErrors)
+void InvokeAttributeHandler(FAllocationContext Context, VValue AttributeValue, VClass& Class, UStruct* Struct, TArray<FString>& OutErrors)
 {
-	InvokeAttributeHandler(Context, AttributeValue, OutErrors, FClassDefinition(Struct));
+	InvokeAttributeHandler(Context, AttributeValue, OutErrors, FClassDefinition(Struct, Class.IsNativeBound()));
 }
 
-FClassEntryAttributeElement::FClassEntryAttributeElement(FProperty* InUeDefinition)
-	: UeDefinition(InUeDefinition)
-{
-}
-
-void FClassEntryAttributeElement::Apply(FAllocationContext Context, VValue AttributeValue, VArchetype::VEntry& Entry, TArray<FString>& OutErrors) const
+void InvokeAttributeHandler(FAllocationContext Context, VValue AttributeValue, VArchetype::VEntry& Entry, FProperty* Property, TArray<FString>& OutErrors)
 {
 	FDataDefinition::EKind DataDefinitionKind = EnumHasAnyFlags(Entry.Flags, EArchetypeEntryFlags::Var) ? FDataDefinition::EKind::Variable : FDataDefinition::EKind::Constant;
 
-	FProperty* UeProperty = UeDefinition;
-
 	// TODO: Custom attribute handlers expect legacy property types. They will need to be updated,
 	// and this branch removed, before using VerseVM in the editor.
-	if (FVRestValueProperty* VerseProperty = CastField<FVRestValueProperty>(UeProperty))
+	if (FVRestValueProperty* VerseProperty = CastField<FVRestValueProperty>(Property))
 	{
-		UeProperty = VerseProperty->GetOrCreateLegacyProperty(Context);
+		Property = VerseProperty->GetOrCreateLegacyProperty(Context);
 	}
 
 	const bool bIsAccessibleFromEngineGameplay = EnumHasAnyFlags(Entry.Flags, EArchetypeEntryFlags::AccessibleFromEngineGameplay);
 	const bool bHasNativeRepresentation = EnumHasAnyFlags(Entry.Flags, EArchetypeEntryFlags::NativeRepresentation);
 
-	FDataDefinition VerseDefinition(UeProperty, DataDefinitionKind, bIsAccessibleFromEngineGameplay, bHasNativeRepresentation);
+	FVerseAccessSpecifier AccessSpec;
+	if (VAccessSpecifier* Spec = Entry.Access.Get())
+	{
+		AccessSpec.Kind = Spec->Kind;
+		if (VArray* ScopeArray = Spec->ScopePaths.Get())
+		{
+			AccessSpec.ScopeModulePaths.Reserve(static_cast<int32>(ScopeArray->Num()));
+			for (uint32 ScopeIdx = 0; ScopeIdx < ScopeArray->Num(); ++ScopeIdx)
+			{
+				const FUtf8StringView StrView = ScopeArray->GetValue(ScopeIdx).StaticCast<VUniqueString>().AsStringView();
+				AccessSpec.ScopeModulePaths.Add(FString(StringCast<TCHAR>(StrView.GetData(), StrView.Len()).Get()));
+			}
+		}
+	}
+	FDataDefinition VerseDefinition(Property, DataDefinitionKind, bIsAccessibleFromEngineGameplay, bHasNativeRepresentation, AccessSpec);
 	InvokeAttributeHandler(Context, AttributeValue, OutErrors, VerseDefinition);
 }
 

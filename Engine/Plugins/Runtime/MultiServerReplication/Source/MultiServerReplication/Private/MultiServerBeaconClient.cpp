@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "MultiServerBeaconClient.h"
 #include "MultiServerBeaconHostObject.h"
@@ -128,7 +129,9 @@ void AMultiServerBeaconClient::ClientPeerConnected_Implementation(const FString&
 
 void AMultiServerBeaconClient::OnFailure()
 {
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	Super::OnFailure();
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 
 bool AMultiServerBeaconClient::InitBase()

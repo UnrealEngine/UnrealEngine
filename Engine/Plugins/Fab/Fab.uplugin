@@ -1,7 +1,7 @@
 {
 	"FileVersion": 3,
-	"Version": 13,
-	"VersionName": "0.0.13",
+	"Version": 23,
+	"VersionName": "0.0.23",
 	"FriendlyName": "Fab",
 	"Description": "Fab Plugin",
 	"Category": "Other",
@@ -21,6 +21,19 @@
 				"Linux",
 				"Win64",
 				"Mac"
+			]
+		},
+		{
+			"Name": "FabToolset",
+			"Type": "Editor",
+			"LoadingPhase": "None",
+			"PlatformAllowList": [
+				"Linux",
+				"Win64",
+				"Mac"
+			],
+			"TargetAllowList": [
+				"Editor"
 			]
 		}
 	],
@@ -53,6 +66,11 @@
 			"TargetAllowList": [
 				"Editor"
 			]
+		},
+		{
+			"Name": "ToolsetRegistry",
+			"Enabled": false,
+			"Optional": true
 		}
 	]
 }

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 	LumenTranslucencyLightingShared.ush
@@ -8,6 +9,7 @@
 
 #include "../BlueNoise.ush"
 #include "../HZB.ush"
+#include "../Froxel/FroxelGrid.ush"
 
 #define PROBE_SOURCE_MODE_NONE				0
 #define PROBE_SOURCE_MODE_RADIANCE_CACHE	1
@@ -26,28 +28,9 @@ float4x4 UnjitteredClipToTranslatedWorld;
 float GridCenterOffsetFromDepthBuffer;
 float GridCenterOffsetThresholdToAcceptDepthBufferOffset;
 
-float ComputeDepthFromZSlice(float ZSlice)
-{
-	float SliceDepth = (exp2(ZSlice / TranslucencyGIGridZParams.z) - TranslucencyGIGridZParams.y) / TranslucencyGIGridZParams.x;
-	return SliceDepth;
-}
-
-float ComputeZSliceFromDepth(float SliceDepth)
-{
-	float ZSlice = log2(SliceDepth * TranslucencyGIGridZParams.x + TranslucencyGIGridZParams.y) * TranslucencyGIGridZParams.z;
-	return ZSlice;
-}
-
 float3 ComputeCellTranslatedWorldPosition(uint3 GridCoordinate, float3 CellOffset, out float SceneDepth)
 {
-	float2 VolumeUV = (GridCoordinate.xy + CellOffset.xy) / TranslucencyGIGridSize.xy;
-	float2 VolumeNDC = (VolumeUV * 2 - 1) * float2(1, -1);
-
-	SceneDepth = ComputeDepthFromZSlice(GridCoordinate.z + CellOffset.z);
-
-	float TileDeviceZ = ConvertToDeviceZ(SceneDepth);
-	float4 CenterPosition = mul(float4(VolumeNDC, TileDeviceZ, 1), UnjitteredClipToTranslatedWorld);
-	return CenterPosition.xyz / CenterPosition.w;
+	return ComputeFroxelGridCellTranslatedWorldPosition(TranslucencyGIGridSize.xy, TranslucencyGIGridZParams, UnjitteredClipToTranslatedWorld, GridCoordinate, CellOffset, SceneDepth);
 }
 
 float3 ComputeCellTranslatedWorldPosition(uint3 GridCoordinate, float3 CellOffset)
@@ -62,43 +45,27 @@ float3 ComputeCellWorldPosition(uint3 GridCoordinate, float3 CellOffset)
 }
 
 // Applying an offset from the depth buffer helps with reducing self intersection with global distance field tracing.
-void ApplyDepthConstraintsToOffset(float3 GridCoordinate, inout float3 LocalFrameJitterOffset)
+void ApplyDepthConstraintsToOffset(uint3 GridCoordinate, inout float3 LocalFrameJitterOffset)
 {
 	if (GridCenterOffsetFromDepthBuffer >= 0.0)
 	{
-		float4 GridSampleClip = mul(float4(ComputeCellTranslatedWorldPosition(GridCoordinate, LocalFrameJitterOffset), 1), View.TranslatedWorldToClip);
-		float3 GridSampleScreen = GridSampleClip.xyz / GridSampleClip.w;
-		float3 GridSampleUVz = float3(GridSampleScreen.xy * View.ScreenPositionScaleBias.xy + View.ScreenPositionScaleBias.wz, GridSampleScreen.z);
-		float GridSampleSceneDepth = ConvertFromDeviceZ(SceneTexturesStruct.SceneDepthTexture.SampleLevel(SceneTexturesStruct_SceneDepthTextureSampler, GridSampleUVz.xy, 0).r);
+		const float2 GridSampleUV = ComputeFroxelGridCellScreenUV(TranslucencyGIGridSize.xy, TranslucencyGIGridZParams, UnjitteredClipToTranslatedWorld, GridCoordinate, LocalFrameJitterOffset, View.TranslatedWorldToClip);
+		const float GridSampleSceneDepth = ConvertFromDeviceZ(SceneTexturesStruct.SceneDepthTexture.SampleLevel(SceneTexturesStruct_SceneDepthTextureSampler, GridSampleUV, 0).r);
 
-		float DepthGridCoordinateWithZOffset = ComputeZSliceFromDepth(GridSampleSceneDepth) - GridCenterOffsetFromDepthBuffer;
-
-		float3 GridCoordinateOffset = float3(GridCoordinate) + LocalFrameJitterOffset;
-		
-		const float DepthToSampleGridOffset = DepthGridCoordinateWithZOffset - GridCoordinateOffset.z; // <0 if samples is in front of the depth buffer
-		if (DepthToSampleGridOffset < 0.0 // Move the sample forward only if the depth buffer grid coordinate is closer,
-			&& (-DepthToSampleGridOffset < GridCenterOffsetThresholdToAcceptDepthBufferOffset) // But only if it is less than N slice away (to not bring all the sample behind forward)
-			)
-		{
-			// If the grid sample is further than the grid z for the depth buffer, adjust the offset 
-			LocalFrameJitterOffset.z += DepthToSampleGridOffset;
-		}
+		ApplyFroxelGridDepthConstraintsToOffset(TranslucencyGIGridZParams, GridCoordinate, GridSampleSceneDepth, GridCenterOffsetFromDepthBuffer, GridCenterOffsetThresholdToAcceptDepthBufferOffset, LocalFrameJitterOffset);
 	}
 }
 
-float3 ComputeTranslucencyGIVolumeUV(float3 WorldPosition, float4x4 WorldToClip, out float3 ScreenUV )
- {
-    float4 NDCPosition = mul(float4(WorldPosition, 1), WorldToClip);
-    NDCPosition.xy /= NDCPosition.w;
-    // Apply dynamic resolution scaling to the UV coordinates
-    ScreenUV.xy = NDCPosition.xy * float2(.5f, -.5f) + .5f;
-    float2 ResourceUV = min(ScreenUV.xy * TranslucencyGIScreenToResourceUV, TranslucencyGIScreenToResourceMaxUV);
+float3 ComputeTranslucencyGIVolumeUV(float3 WorldPosition, float4x4 WorldToClip, out float3 ScreenUV)
+{
+	const float4 ClipPos = mul(float4(WorldPosition, 1), WorldToClip);
+	ScreenUV = ComputeFroxelGridUVFromClipPos(TranslucencyGIGridSize, TranslucencyGIGridZParams, ClipPos);
 
-    float NormalizedZSlice = log2(NDCPosition.w * TranslucencyGIGridZParams.x + TranslucencyGIGridZParams.y) * TranslucencyGIGridZParams.z / (float)TranslucencyGIGridSize.z;
-    ScreenUV.z = NormalizedZSlice;
+	// Apply dynamic resolution scaling to the UV coordinates
+	const float2 ResourceUV = min(ScreenUV.xy * TranslucencyGIScreenToResourceUV, TranslucencyGIScreenToResourceMaxUV);
 
-    return float3(ResourceUV, NormalizedZSlice);
- }
+	return float3(ResourceUV, ScreenUV.z);
+}
 
 void GetProbeTracingUV(
 	float2 TracingTexelCoord,
@@ -131,7 +98,7 @@ bool IsFroxelVisible(uint3 GridCoordinate)
 #if HZB_OCCLUSION_TEST
 	float MaxVisibleDepth = GetMaxVisibleDepth(GridCoordinate.xy);
 	float TrilinearFootprintBias = -1.0f;
-	float FroxelMinSceneDepth = ComputeDepthFromZSlice(max((float)GridCoordinate.z + TrilinearFootprintBias, 0.0f));
+	float FroxelMinSceneDepth = ComputeDepthFromZSlice(TranslucencyGIGridZParams, max((float)GridCoordinate.z + TrilinearFootprintBias, 0.0f));
 	return FroxelMinSceneDepth < MaxVisibleDepth;
 #else
 	return true;

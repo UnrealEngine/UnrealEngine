@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -10,6 +11,7 @@
 #include "RigVMModel/Nodes/RigVMFunctionReferenceNode.h"
 #include "RigVMModel/Nodes/RigVMVariableNode.h"
 #include "RigVMModel/RigVMClient.h"
+#include "ScopedTransaction.h"
 #include "Widgets/Notifications/SNotificationList.h"
 #include <type_traits>
 
@@ -35,13 +37,6 @@ namespace UE::RigVMEditor
 			const TScriptInterface<IRigVMEditorAssetInterface>& InAsset,
 			const TSharedRef<FRigVMEdGraphNodeRegistry>& InEdGraphNodeRegistry,
 			TMap<FRigVMUnusedMemberCategory, TArray<FName>>& OutCategoryToUnusedMemberNamesMap);
-
-		/** Removes disconnected nodes */
-		template <typename TRigVMNode> requires ConceptTypeSupportsRemoveUnusedMembers<TRigVMNode>
-		void RemoveDisconnectedNodes(
-			URigVMController& Controller,
-			const TSharedRef<FRigVMEdGraphNodeRegistry>& EdGraphNodeRegistry,
-			const TArray<FName>& MemberNamesToRemove);
 
 		/** Removes members */
 		template <typename TRigVMNode> requires ConceptTypeSupportsRemoveUnusedMembers<TRigVMNode>
@@ -111,19 +106,13 @@ namespace UE::RigVMEditor
 		else
 		{
 			const bool bTransact = !GIsTransacting && !TransactionText.IsEmpty();
+			const FScopedTransaction Transaction(TransactionText, bTransact);
 			if (bTransact)
 			{
 				Asset->GetObject()->Modify();
-				Controller->OpenUndoBracket(TransactionText.ToString());
 			}
 
-			Private::RemoveDisconnectedNodes<TRigVMNode>(*Controller, EdGraphNodeRegistry, DialogResult.MemberNames);
 			Private::RemoveMembers<TRigVMNode>(Asset, DialogResult.MemberNames);
-
-			if (bTransact)
-			{
-				Controller->CloseUndoBracket();
-			}
 		}
 	}
 }

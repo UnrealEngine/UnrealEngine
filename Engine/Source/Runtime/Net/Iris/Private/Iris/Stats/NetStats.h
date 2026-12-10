@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -204,8 +205,8 @@ public:
 	/** Accumulate stats from context to main context */
 	void Accumulate(FNetStatsContext& Context);
 
-	/** ReportCSVStats and reset context */
-	void ReportCSVStats();
+	/** Report stats to CSV and NetTrace, then reset context */
+	void ReportStats(uint32 GameInstanceId, uint64 EngineFrameNumber);
 
 	/** Wipes the Child NetStatsContext Map, ready for the next frame */
 	void CleanupChildNetStatsContexts();

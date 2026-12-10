@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -888,6 +889,8 @@ struct FHairStrandsClusterBulkData : FHairStrandsBulkCommon
 	UE_API virtual uint32 GetResourceCount() const override;
 	UE_API virtual void GetResources(FQuery& Out) override;
 	UE_API uint32 GetCurveCount(float InLODIndex) const;
+	/** LODs past FHairClusterInfo::MaxLOD are not built: point culling at such a LOD would drop every point. */
+	UE_API float GetClampedLODIndex(float InLODIndex) const;
 	UE_API uint32 GetSize() const;
 #if !WITH_EDITORONLY_DATA
 	UE_API bool IsCookedBulkDataLoadedForCPUAccess() const;

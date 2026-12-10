@@ -1,8 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "MVVMBlueprintViewConversionFunction.h"
 #include "MVVMDeveloperProjectSettings.h"
 
+#include "Algo/AnyOf.h"
 #include "Bindings/MVVMBindingHelper.h"
 #include "Bindings/MVVMConversionFunctionHelper.h"
 #include "Bindings/MVVMBindingHelper.h"
@@ -117,7 +119,9 @@ bool UMVVMBlueprintViewConversionFunction::NeedsWrapperGraphInternal(const UClas
 		const UFunction* Function = ConversionFunction.GetFunction(SkeletalSelfContext);
 		if (ensure(Function))
 		{
-			bool bNeedsWrapper = SavedPins.Num() > 1 || !UE::MVVM::BindingHelper::IsValidForSimpleRuntimeConversion(Function);
+			bool bNeedsWrapper = SavedPins.Num() > 1
+				|| !UE::MVVM::BindingHelper::IsValidForSimpleRuntimeConversion(Function)
+				|| SavedPins.ContainsByPredicate([](const FMVVMBlueprintPin& Pin) { return Pin.UsedConversionFunctionAsValue(); });
 			if (!bNeedsWrapper)
 			{
 				// Confirms there are no autocast/autopromote node
@@ -563,8 +567,17 @@ void UMVVMBlueprintViewConversionFunction::RemoveWrapperGraph(UBlueprint* Bluepr
 
 void UMVVMBlueprintViewConversionFunction::SetGraphPin(UBlueprint* Blueprint, const FMVVMBlueprintPinId& PinId, const FMVVMBlueprintPropertyPath& Path)
 {
+	// An argument of a nested conversion function that failed to build has no graph pin.
 	UEdGraphPin* GraphPin = GetOrCreateGraphPin(Blueprint, PinId);
-	check(GraphPin);
+	if (GraphPin == nullptr)
+	{
+		return;
+	}
+
+	Modify(false);
+
+	// The arguments of a previous nested conversion function are removed with its node.
+	SavedPins.RemoveAll([&PinId](const FMVVMBlueprintPin& Other) { return Other.GetId().IsChildOf(PinId); });
 
 	// Set the value and make the blueprint as dirty before creating the pin.
 	//A property may not be created yet and the skeletal needs to be recreated.
@@ -578,6 +591,45 @@ void UMVVMBlueprintViewConversionFunction::SetGraphPin(UBlueprint* Blueprint, co
 	FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(Blueprint);
 
 	UE::MVVM::ConversionFunctionHelper::SetPropertyPathForPin(Blueprint, Path, GraphPin);
+}
+
+bool UMVVMBlueprintViewConversionFunction::SetGraphPinConversionFunction(UBlueprint* Blueprint, const FMVVMBlueprintPinId& PinId, const FMVVMBlueprintFunctionReference& Function)
+{
+	if (bIsUbergraphPage)
+	{
+		return false;
+	}
+
+	UEdGraphPin* GraphPin = GetOrCreateGraphPin(Blueprint, PinId);
+	if (GraphPin == nullptr)
+	{
+		return false;
+	}
+
+	// A graph notify while the nodes are built must not re-save the pins, SavedPins is updated below.
+	TGuardValue<bool> LoadingGuard(bLoadingPins, true);
+
+	// Leaves the graph untouched when the function can't connect.
+	UK2Node* NestedNode = UE::MVVM::ConversionFunctionHelper::SetConversionFunctionForPin(Blueprint, Function, GraphPin);
+	if (NestedNode == nullptr)
+	{
+		return false;
+	}
+
+	Modify(false);
+
+	// The arguments of the previous nested conversion function were removed with its node.
+	SavedPins.RemoveAll([&PinId](const FMVVMBlueprintPin& Other) { return Other.GetId().IsChildOf(PinId); });
+	FMVVMBlueprintPin* Pin = SavedPins.FindByPredicate([&PinId](const FMVVMBlueprintPin& Other) { return PinId == Other.GetId(); });
+	if (Pin == nullptr)
+	{
+		Pin = &SavedPins.Add_GetRef(FMVVMBlueprintPin::CreateFromPin(Blueprint, GraphPin));
+	}
+	Pin->SetConversionFunction(Function);
+	SavedPins.Append(FMVVMBlueprintPin::CreateFromNode(Blueprint, NestedNode));
+
+	FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(Blueprint);
+	return true;
 }
 
 bool UMVVMBlueprintViewConversionFunction::IsConversionFunctionAsyncNode()
@@ -597,10 +649,42 @@ void UMVVMBlueprintViewConversionFunction::SavePinValues(UBlueprint* Blueprint)
 {
 	if (!bLoadingPins) // While loading pins value, the node can trigger a notify that would then trigger a save.
 	{
+		Modify(false);
+
+		// A nested conversion function that failed to build leaves nothing in the graph. Keep it, and its arguments, until the pin is set again.
+		TArray<FMVVMBlueprintPinId, TInlineAllocator<4>> FailedNestedIds;
+		for (const FMVVMBlueprintPin& Pin : SavedPins)
+		{
+			// Only while the pin it feeds still exists, otherwise nothing could clear it.
+			if (Pin.GetStatus() == EMVVMBlueprintPinStatus::Orphaned
+				&& Pin.GetConversionFunction().GetType() != EMVVMBlueprintFunctionReferenceType::None
+				&& Pin.FindGraphPin(CachedWrapperGraph) != nullptr)
+			{
+				FailedNestedIds.Add(Pin.GetId());
+			}
+		}
+		TArray<FMVVMBlueprintPin> FailedNestedPins = SavedPins.FilterByPredicate([&FailedNestedIds](const FMVVMBlueprintPin& Pin)
+			{
+				return Pin.GetStatus() == EMVVMBlueprintPinStatus::Orphaned
+					&& FailedNestedIds.ContainsByPredicate([&Pin](const FMVVMBlueprintPinId& Id) { return Pin.GetId() == Id || Pin.GetId().IsChildOf(Id); });
+			});
+
 		SavedPins.Empty();
 		if (CachedWrapperNode)
 		{
 			SavedPins = FMVVMBlueprintPin::CreateFromNode(Blueprint, CachedWrapperNode);
+		}
+
+		for (FMVVMBlueprintPin& FailedNestedPin : FailedNestedPins)
+		{
+			if (FMVVMBlueprintPin* Existing = SavedPins.FindByPredicate([&FailedNestedPin](const FMVVMBlueprintPin& Other) { return Other.GetId() == FailedNestedPin.GetId(); }))
+			{
+				*Existing = MoveTemp(FailedNestedPin);
+			}
+			else
+			{
+				SavedPins.Add(MoveTemp(FailedNestedPin));
+			}
 		}
 	}
 }
@@ -611,7 +695,18 @@ void UMVVMBlueprintViewConversionFunction::UpdatePinValues(UBlueprint* Blueprint
 	{
 		TArray<FMVVMBlueprintPin> TmpSavedPins = FMVVMBlueprintPin::CreateFromNode(Blueprint, CachedWrapperNode);
 		SavedPins.RemoveAll([](const FMVVMBlueprintPin& Pin) { return Pin.GetStatus() != EMVVMBlueprintPinStatus::Orphaned; });
-		SavedPins.Append(TmpSavedPins);
+		// A nested conversion that failed to build is orphaned but its graph pin still exists, keep only the orphaned one.
+		for (FMVVMBlueprintPin& Pin : TmpSavedPins)
+		{
+			const bool bFailedNested = SavedPins.ContainsByPredicate([&Pin](const FMVVMBlueprintPin& Other)
+				{
+					return Other.GetId() == Pin.GetId() && Other.GetConversionFunction().GetType() != EMVVMBlueprintFunctionReferenceType::None;
+				});
+			if (!bFailedNested)
+			{
+				SavedPins.Add(MoveTemp(Pin));
+			}
+		}
 	}
 }
 
@@ -662,6 +757,12 @@ void UMVVMBlueprintViewConversionFunction::HandleGraphChanged(const FEdGraphEdit
 			SavePinValues(Blueprint);
 			OnWrapperGraphModified.Broadcast();
 		}
+		else if (EditAction.Action == EEdGraphActionType::GRAPHACTION_EditNode
+			&& Algo::AnyOf(EditAction.Nodes, [](const UEdGraphNode* Node) { return UE::MVVM::ConversionFunctionHelper::IsNestedConversionNode(Node); }))
+		{
+			SavePinValues(Blueprint);
+			OnWrapperGraphModified.Broadcast();
+		}
 	}
 }
 
@@ -675,10 +776,36 @@ void UMVVMBlueprintViewConversionFunction::HandleUserDefinedPinRenamed(UK2Node* 
 	}
 }
 
-void UMVVMBlueprintViewConversionFunction::PostLoad()
+void UMVVMBlueprintViewConversionFunction::Serialize(FArchive& Ar)
 {
-	Super::PostLoad();
+	Super::Serialize(Ar);
+	if (Ar.IsLoading())
+	{
+		Deprecate();
+	}
+}
 
+void UMVVMBlueprintViewConversionFunction::PostInitProperties()
+{
+	Super::PostInitProperties();
+
+	// SavedPins must be in the undo transaction, or undo reverts the wrapper graph without them.
+	if (!HasAnyFlags(RF_ClassDefaultObject))
+	{
+		SetFlags(RF_Transactional);
+	}
+}
+
+#if WITH_EDITOR
+void UMVVMBlueprintViewConversionFunction::PostEditUndo()
+{
+	Super::PostEditUndo();
+	OnWrapperGraphModified.Broadcast();
+}
+#endif
+
+void UMVVMBlueprintViewConversionFunction::Deprecate()
+{
 	if (FunctionNode_DEPRECATED.Get())
 	{
 		ConversionFunction = FMVVMBlueprintFunctionReference(FunctionNode_DEPRECATED.Get());

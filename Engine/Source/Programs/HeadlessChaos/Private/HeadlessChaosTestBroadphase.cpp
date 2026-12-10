@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 
 #include "HeadlessChaosTestBroadphase.h"
@@ -13,6 +14,7 @@
 #include "ChaosLog.h"
 #include "PBDRigidsSolver.h"
 #include "Chaos/SpatialAccelerationCollection.h"
+#include "Misc/ScopedCVar.h"
 
 namespace ChaosTest
 {
@@ -941,6 +943,84 @@ namespace ChaosTest
 		}
 	}
 
+	// Regression test: ProgressCopyTimeSliced()'s elapsed-time check must fire once every
+	// MinDataChunkToProcessBetweenTimeChecks elements, not almost every element.
+	void AABBTreeProgressCopyTimesliceTest()
+	{
+		using TreeType = TAABBTree<int32, TAABBTreeLeafArray<int32>>;
+
+		constexpr int32 TestMinDataChunk = 50;
+		// Force a known chunk size and enable the millisecond-budget path; each guard restores its
+		// cvar when it goes out of scope.
+		FScopedCVar<bool> UseMillisecondBudgetGuard(TEXT("p.aabbtree.UseTimeSliceMillisecondBudget"), true);
+		FScopedCVar<int32> MinDataChunkGuard(TEXT("p.aabbtree.MinDataChunkToProcessBetweenTimeChecks"), TestMinDataChunk);
+
+		FImplicitObjectPtr Box;
+
+		// Enough boxes that the built tree will have well more than TestMinDataChunk nodes.
+		TUniquePtr<FGeometryParticles> Boxes = BuildBoxes(Box, 100, FVec3(15, 15, 15));
+
+		// Fully build the source tree (drain async time-slicing) before copying from it below.
+		TreeType Source(MakeParticleView(Boxes.Get()));
+		while (!Source.IsAsyncTimeSlicingComplete())
+		{
+			Source.ProgressAsyncTimeSlicing(false);
+		}
+
+		const int32 SourceNumNodes = Source.GetNodes().Num();
+		// Sanity check on the fixture: the checks below only mean anything if copying takes multiple chunks.
+		EXPECT_GT(SourceNumNodes, TestMinDataChunk * 2);
+
+		// Checks that the time-check cadence itself is correct: a single slice should stop after
+		// ~TestMinDataChunk nodes, not after ~0 (the reported bug) or all of them.
+		{
+			FScopedCVar<float> MaxProcessingTimeGuard(TEXT("p.aabbtree.MaxProcessingTimePerSliceSeconds"), 0.0f);
+
+			TreeType Destination;
+			Destination.PrepareCopyTimeSliced(Source);
+
+			// -1 would skip time-slicing entirely (bForceCopyAll), so use a large real budget instead.
+			Destination.ProgressCopyTimeSliced(Source, TNumericLimits<int32>::Max());
+
+			const int32 NodesCopiedInFirstSlice = Destination.GetNodes().Num();
+
+			// Should stop around TestMinDataChunk nodes. If the check fires almost every element
+			// (the bug), this will be ~0 instead.
+			EXPECT_GT(NodesCopiedInFirstSlice, TestMinDataChunk / 2);
+			EXPECT_LT(NodesCopiedInFirstSlice, SourceNumNodes);
+			EXPECT_FALSE(Destination.IsAsyncTimeSlicingComplete());
+		}
+
+		// Checks that a copy spanning multiple slices still ends up identical to the source tree.
+		{
+			FScopedCVar<float> MaxProcessingTimeGuard(TEXT("p.aabbtree.MaxProcessingTimePerSliceSeconds"), 10.0f);
+
+			TreeType Destination;
+			Destination.PrepareCopyTimeSliced(Source);
+
+			while (!Destination.IsAsyncTimeSlicingComplete())
+			{
+				Destination.ProgressCopyTimeSliced(Source, TNumericLimits<int32>::Max());
+			}
+
+			FAABB3 Tmp = FAABB3::ZeroAABB();
+
+			TArray<FAABB3> AllBoundsSource;
+			Source.GetAsBoundsArray(AllBoundsSource, 0, -1, Tmp);
+
+			TArray<FAABB3> AllBoundsDestination;
+			Destination.GetAsBoundsArray(AllBoundsDestination, 0, -1, Tmp);
+
+			EXPECT_EQ(AllBoundsSource.Num(), AllBoundsDestination.Num());
+
+			for (int32 i = 0; i < AllBoundsSource.Num(); i++)
+			{
+				EXPECT_EQ(AllBoundsSource[i].Center(), AllBoundsDestination[i].Center());
+				EXPECT_EQ(AllBoundsSource[i].Extents(), AllBoundsDestination[i].Extents());
+			}
+		}
+	}
+
 	// specific  sweep query seems to generate infinite loop
 	// the values are outside of the function to avoid optimizing away the values
 	// (the issue would only appear when optimization is enable)
@@ -967,7 +1047,7 @@ namespace ChaosTest
 		constexpr int32 DirtyElementMaxGridCellQueryCount = 340;
 
 		TArray<TVec2<FReal>> VisitedCells;
-		// this should report only be as much as 4 hits as teh grid is 2D and the ray downward vertical and the halfextends are smaller than a cell size
+		// this should report only be as much as 4 hits as the grid is 2D and the ray downward vertical and the halfextends are smaller than a cell size
 		{
 			DoForSweepIntersectCells(EdgeCase::QueryHalfExtents, EdgeCase::StartPoint, EdgeCase::Dir, EdgeCase::CurrentLength, DirtyElementGridCellSize, DirtyElementGridCellSizeInv,
 				[&VisitedCells](FReal X, FReal Y)

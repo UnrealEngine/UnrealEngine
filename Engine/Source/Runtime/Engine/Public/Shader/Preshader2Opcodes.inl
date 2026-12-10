@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 // Unary ops with integer support -- each has 3 opcode variants, with Cast having 3 extra custom "Reuse" opcode variants for different destination types.
 // The three extra opcodes conveniently maintain the 3-element stride for surrounding standard unary opcode variants.
@@ -36,17 +37,19 @@ PRESHADER2_UNARY_OP(Truncate, false)
 // Non-standard unary ops -- single opcode variant
 PRESHADER2_UNARY_OP_CUSTOM(Length)
 
-// Binary ops with integer support -- each has 7 opcode variants
+// Commutative binary ops with integer support -- 7 opcode variants
 PRESHADER2_BINARY_OP(Add, true)
-PRESHADER2_BINARY_OP(Divide, true)
-PRESHADER2_BINARY_OP(Fmod, true)
 PRESHADER2_BINARY_OP(Max, true)
 PRESHADER2_BINARY_OP(Min, true)
 PRESHADER2_BINARY_OP(Multiply, true)
-PRESHADER2_BINARY_OP(Subtract, true)
 
-// Binary ops without integer support
-PRESHADER2_BINARY_OP(ATan2, false)
+// Non-commutative binary ops with integer support -- 9 opcode variants
+PRESHADER2_BINARY_OP_NONCOMM(Divide, true)
+PRESHADER2_BINARY_OP_NONCOMM(Fmod, true)
+PRESHADER2_BINARY_OP_NONCOMM(Subtract, true)
+
+// Non-commutative Binary ops without integer support -- 9 opcode variants
+PRESHADER2_BINARY_OP_NONCOMM(ATan2, false)
 
 // Non-standard binary ops -- single opcode variant
 PRESHADER2_BINARY_OP_CUSTOM(Cross)

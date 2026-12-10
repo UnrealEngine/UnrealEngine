@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "ChannelBase.h"
 
@@ -57,6 +58,8 @@ namespace AJA
 			, KeySource(NTV2_INPUTSOURCE_INVALID)
 			, AudioSystem(NTV2_AUDIOSYSTEM_INVALID)
 			, FormatDescriptor(NTV2_STANDARD_1080p, NTV2_FBF_8BIT_YCBCR)
+			, DesiredVideoFormat(NTV2_FORMAT_UNKNOWN)
+			, VideoFormat(NTV2_FORMAT_UNKNOWN)
 			, TimecodeBurner(nullptr)
 			, BaseFrameIndex(0)
 			, AncBufferSize(0)
@@ -196,6 +199,19 @@ namespace AJA
 					InCommandList.UnregisterChannel(KeyChannel, bAsOwner);
 				}
 
+				// The card keeps its output settings after the process exits, and software that doesn't know RGB 4:4:4
+				// would send YUV through the RGB Level A converter.
+				// Registration routes the channel before the video is configured, so a stop in between leaves only the desired format.
+				const NTV2VideoFormat RoutedVideoFormat = VideoFormat != NTV2_FORMAT_UNKNOWN ? VideoFormat : DesiredVideoFormat;
+				if (IsOutput() && GetOptions().bRGB444Signal && bRegisteredChannel)
+				{
+					Helpers::ResetRGB444OutputLevel(Device->GetCard(), GetOptions().TransportType, Channel, RoutedVideoFormat);
+				}
+				if (GetOptions().bRGB444Signal && bRegisteredChannel && GetOptions().TransportType == ETransportType::TT_SdiSingle && NTV2_IS_4K_VIDEO_FORMAT(RoutedVideoFormat))
+				{
+					Device->GetCard()->SetTsiFrameEnable(false, Channel);
+				}
+
 				if (bConnectedChannel)
 				{
 					InCommandList.SetChannelConnected(Channel, false);
@@ -310,11 +326,11 @@ namespace AJA
 
 			if (IsInput() && Options.bAutoDetectFormat)
 			{
-				// We autodetect level B but we want level A
-				DesiredVideoFormat = Helpers::GetLevelA(DesiredVideoFormat);
+				// The device detects the signal when the channel registers and refuses a YUV dual-link signal that isn't SMPTE 372.
+				Helpers::ConvertDetectedFormatForTransport(Options.TransportType, GetOptions().bRGB444Signal, DesiredVideoFormat);
 			}
 
-			if (!InCommandList.RegisterChannel(GetOptions().TransportType, InputSource, Channel, IsInput(), bAsGenlock, bConnectChannel, GetOptions().TimecodeFormat, GetOptions().PixelFormat, DesiredVideoFormat, Options.HDROptions, bAsOwner, Options.bAutoDetectFormat))
+			if (!InCommandList.RegisterChannel(GetOptions().TransportType, InputSource, Channel, IsInput(), bAsGenlock, bConnectChannel, GetOptions().TimecodeFormat, GetOptions().PixelFormat, DesiredVideoFormat, Options.HDROptions, bAsOwner, Options.bAutoDetectFormat, GetOptions().bRGB444Signal))
 			{
 				return false;
 			}
@@ -502,13 +518,20 @@ namespace AJA
 
 		bool ChannelThreadBase::ChannelThread_ConfigureRouting(DeviceConnection::CommandList& InCommandList, NTV2FrameBufferFormat InPixelFormat)
 		{
+			// A YUV registration of the same channel (a timecode provider) may have turned on SMPTE 372, which gangs the frame
+			// stores; for RGB 4:4:4 the dual-link widget splits the frame instead.
+			if (GetOptions().bRGB444Signal && GetOptions().TransportType == ETransportType::TT_SdiDual)
+			{
+				AJA_CHECK(GetDevice().SetSmpte372(false, Channel));
+			}
+
 			if (IsInput())
 			{
 				if (!InCommandList.IsChannelConnect(Channel))
 				{
 					if (Helpers::IsSdiTransport(GetOptions().TransportType))
 					{
-						const bool bIsSignalRgb = false;
+						const bool bIsSignalRgb = GetOptions().bRGB444Signal;
 						const bool bWillUseKey = false;
 						Helpers::RouteSdiSignal(GetDevicePtr(), GetOptions().TransportType, Channel, VideoFormat, InPixelFormat, IsInput(), bIsSignalRgb, bWillUseKey);
 					}
@@ -527,9 +550,21 @@ namespace AJA
 
 				if (Helpers::IsSdiTransport(GetOptions().TransportType))
 				{
-					if (!Helpers::SetSDIOutLevelAtoLevelBConversion(Device->GetCard(), GetOptions().TransportType, Channel, VideoFormat, GetOptions().bConvertOutputLevelAToB))
+					// RGB 4:4:4 selects Level A or B on its dual-link output instead of going through the Level A to B converter.
+					const bool bIsSignalRgb = GetOptions().bRGB444Signal;
+					if (bIsSignalRgb && UseKey())
 					{
-						if (GetOptions().bConvertOutputLevelAToB)
+						UE_LOGF(LogAjaCore, Error, "ConfigureVideo: RGB 4:4:4 can't be used with a key on channel %d of device '%s'.", uint32_t(Channel) + 1, GetDevice().GetDisplayName().c_str());
+						return false;
+					}
+					const bool bUseLevelConverter = GetOptions().bConvertOutputLevelAToB && !bIsSignalRgb;
+					if (!bIsSignalRgb)
+					{
+						Helpers::ResetRGB444OutputLevel(Device->GetCard(), GetOptions().TransportType, Channel, VideoFormat);
+					}
+					if (!Helpers::SetSDIOutLevelAtoLevelBConversion(Device->GetCard(), GetOptions().TransportType, Channel, VideoFormat, bUseLevelConverter))
+					{
+						if (bUseLevelConverter)
 						{
 							UE_LOGF(LogAjaCore, Warning,  "ConfigureVideo: Can't convert level A to B for channel %d on device '%s'.", uint32_t(Channel) + 1, GetDevice().GetDisplayName().c_str());
 						}
@@ -537,7 +572,6 @@ namespace AJA
 
 					if (!InCommandList.IsChannelConnect(Channel))
 					{
-						const bool bIsSignalRgb = false;
 						Helpers::RouteSdiSignal(GetDevicePtr(), GetOptions().TransportType, Channel, VideoFormat, InPixelFormat, IsInput(), bIsSignalRgb, UseKey());
 
 						InCommandList.SetChannelConnected(Channel, true);
@@ -546,6 +580,17 @@ namespace AJA
 
 					const NTV2Standard OutputStandard = ::GetNTV2StandardFromVideoFormat(VideoFormat);
 					AJA_CHECK(GetDevice().SetSDIOutputStandard(Channel, OutputStandard));
+					if (bIsSignalRgb && GetOptions().TransportType == ETransportType::TT_SdiDual)
+					{
+						AJA_CHECK(GetDevice().SetSDIOutputStandard(NTV2Channel(int32_t(Channel) + 1), OutputStandard));
+					}
+
+					// The channel may have been routed by an earlier registration, so the level is applied here in every case.
+					if (bIsSignalRgb && !Helpers::SetRGB444OutputLevel(Device->GetCard(), GetOptions().TransportType, Channel, VideoFormat, GetOptions().bConvertOutputLevelAToB))
+					{
+						UE_LOGF(LogAjaCore, Error, "ConfigureVideo: Can't send RGB 4:4:4 as 3G Level %s on channel %d of device '%s'.", GetOptions().bConvertOutputLevelAToB ? "B" : "A", uint32_t(Channel) + 1, GetDevice().GetDisplayName().c_str());
+						return false;
+					}
 
 					if (UseKey())
 					{
@@ -561,6 +606,7 @@ namespace AJA
 
 						if (!InCommandList.IsChannelConnect(KeyChannel))
 						{
+							Helpers::ResetRGB444OutputLevel(Device->GetCard(), GetOptions().TransportType, KeyChannel, VideoFormat);
 							if (!Helpers::SetSDIOutLevelAtoLevelBConversion(Device->GetCard(), GetOptions().TransportType, KeyChannel, VideoFormat, GetOptions().bConvertOutputLevelAToB))
 							{
 								if (GetOptions().bConvertOutputLevelAToB)

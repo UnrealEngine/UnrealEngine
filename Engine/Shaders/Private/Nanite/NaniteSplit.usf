@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #define SPLIT_WORK_QUEUE 1 							// TODO: Remove once shader rewriter has been fixed (UE-202409)
 #define OCCLUDED_PATCHES_QUEUE (CULLING_PASS == 1)	// TODO: Remove once shader rewriter has been fixed (UE-202409)
@@ -44,6 +45,7 @@ Buffer<uint>	CurrentIndirectArgs;
 RWBuffer<uint>	NextIndirectArgs;
 
 uint Level;
+uint IsLastLevel;
 
 #if WRITE_STATS
 RWStructuredBuffer<FNaniteStats> OutStatsBuffer;
@@ -236,6 +238,11 @@ uint FSplitTask::Run()
 	}
 #endif
 
+	if( IsLastLevel != 0u )
+	{
+		TessFactors = min( TessFactors, NANITE_TESSELLATION_TABLE_SIZE );
+	}
+
 	bool bNeedsSplitting = max3( TessFactors.x, TessFactors.y, TessFactors.z ) > NANITE_TESSELLATION_TABLE_SIZE;
 
 	if( Cull.bWasOccluded )
@@ -404,7 +411,7 @@ RWBuffer< uint > OutPatchSplitArgs1;
 [numthreads(NANITE_TESSELLATION_MAX_PATCH_SPLIT_LEVELS, 1, 1)]
 void InitPatchSplitArgs(uint GroupID : SV_GroupID, uint GroupIndex : SV_GroupIndex)
 {
-	const uint Offset = GroupIndex * 8;
+	const uint Offset = GroupIndex * NANITE_PATCH_SPLIT_ARG_COUNT;
 	if( GroupID == 0 )
 	{
 		uint NumGroups = 0;

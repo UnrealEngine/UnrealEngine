@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "RuntimeGen/PCGRuntimeGenExecutionSource.h"
 
@@ -248,12 +249,10 @@ void UPCGRuntimeGenExecutionSource::OnGraphExecutionAborted(bool bQuiet, bool bC
 		ContainerHelper.CleanupUnusedManagedResources();
 	}
 
-#if PCG_PROFILING_ENABLED
 	if (IPCGBaseSubsystem* Subsystem = GetExecutionState().GetSubsystem())
 	{
 		Subsystem->OnPCGSourceGenerationDone(this, EPCGGenerationStatus::Aborted);
 	}
-#endif // PCG_PROFILING_ENABLED
 }
 
 bool UPCGRuntimeGenExecutionSource::IsGenerating() const
@@ -295,12 +294,10 @@ FPCGTaskId UPCGRuntimeGenExecutionSource::Generate(const IPCGGraphExecutionState
 				This->bGenerated = true;
 				This->GenerationTaskId = InvalidPCGTaskId;
 
-#if PCG_PROFILING_ENABLED
 				if (IPCGBaseSubsystem* Subsystem = This->GetExecutionState().GetSubsystem())
 				{
 					Subsystem->OnPCGSourceGenerationDone(This, EPCGGenerationStatus::Completed);
 				}
-#endif // PCG_PROFILING_ENABLED
 
 				return true;
 			};

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "PCGSubsystem.h"
 
@@ -181,13 +182,15 @@ UPCGSubsystem* UPCGSubsystem::GetSubsystemForCurrentWorld()
 	UWorld* World = nullptr;
 
 #if WITH_EDITOR
-	if (GEditor)
+	// Safeguard to never query the world if the editor is not yet initialized.
+	if (GEditor && GEditor->IsInitialized())
 	{
 		if (GEditor->PlayWorld)
 		{
 			World = GEditor->PlayWorld;
 		}
-		else
+		// If the number of worlds is 0 (not yet initialized), `GetEditorWorldContext` asserts. So make sure to verify the number of worlds first.
+		else if (GEditor->GetWorldContexts().Num() > 0)
 		{
 			World = GEditor->GetEditorWorldContext().World();
 		}
@@ -1117,6 +1120,25 @@ void UPCGSubsystem::DirtyRuntimeGenExecutionSources(EPCGChangeType ChangeType, E
 	bDirtyRuntimeGenExecutionSources = true;
 	DirtyRuntimeGenChangeType |= ChangeType;
 	DirtyRuntimeGenReason |= Reason;
+}
+
+bool UPCGSubsystem::PauseRuntimeGeneration()
+{
+	if (!RuntimeGenScheduler)
+	{
+		return false;
+	}
+
+	RuntimeGenScheduler->PauseGeneration();
+	return true;
+}
+
+void UPCGSubsystem::ResumeRuntimeGeneration()
+{
+	if (RuntimeGenScheduler)
+	{
+		RuntimeGenScheduler->ResumeGeneration();
+	}
 }
 
 #if WITH_EDITOR

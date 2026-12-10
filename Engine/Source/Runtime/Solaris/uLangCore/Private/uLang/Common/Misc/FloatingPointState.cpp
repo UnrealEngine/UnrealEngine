@@ -1,8 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "uLang/Common/Misc/FloatingPointState.h"
 
 #include "AutoRTFM.h"
+#include "AutoRTFM/Defines.h"
 
 // The way to access the control registers, and what should go
 // into these control registers, depends on the target
@@ -12,14 +14,12 @@
 
 #include <pmmintrin.h>
 
-UE_AUTORTFM_ALWAYS_OPEN
-static uint32_t ReadFloatingPointState()
+AUTORTFM_OPEN static uint32_t ReadFloatingPointState()
 {
     return _mm_getcsr();
 }
 
-UE_AUTORTFM_ALWAYS_OPEN
-static void WriteFloatingPointState(uint32_t State)
+AUTORTFM_OPEN static void WriteFloatingPointState(uint32_t State)
 {
     _mm_setcsr(State);
 }
@@ -38,8 +38,7 @@ static constexpr uint32_t ProblematicFloatingPointState = _MM_MASK_MASK | _MM_RO
 // With VC++, there are intrinsics
 #include <intrin.h>
 
-UE_AUTORTFM_ALWAYS_OPEN
-static uint32_t ReadFloatingPointState()
+AUTORTFM_OPEN static uint32_t ReadFloatingPointState()
 {
     // The system register read/write instructions use 64-bit registers,
     // but the actual register in AArch64 is defined to be 32-bit in the
@@ -47,16 +46,14 @@ static uint32_t ReadFloatingPointState()
     return (uint32_t)_ReadStatusReg(ARM64_FPCR);
 }
 
-UE_AUTORTFM_ALWAYS_OPEN
-static void WriteFloatingPointState(uint32_t State)
+AUTORTFM_OPEN static void WriteFloatingPointState(uint32_t State)
 {
     _WriteStatusReg(ARM64_FPCR, State);
 }
 
 #elif defined(__GNUC__) || defined(__clang__)
 
-UE_AUTORTFM_ALWAYS_OPEN
-static uint32_t ReadFloatingPointState()
+AUTORTFM_OPEN static uint32_t ReadFloatingPointState()
 {
     uint64_t Value;
     // The system register read/write instructions use 64-bit registers,
@@ -66,8 +63,7 @@ static uint32_t ReadFloatingPointState()
     return (uint32_t)Value;
 }
 
-UE_AUTORTFM_ALWAYS_OPEN
-static void WriteFloatingPointState(uint32_t State)
+AUTORTFM_OPEN static void WriteFloatingPointState(uint32_t State)
 {
     uint64_t State64 = State; // Actual reg is 32b, instruction wants a 64b reg
     __asm__ volatile("msr fpcr, %0" : : "r"(State64));
@@ -86,6 +82,23 @@ static constexpr uint32_t FloatingPointStateCheckMask = 0x01c00000;
 // Our problematic state for AArch64 is FZ enabled and RMode=RZ
 static constexpr uint32_t ProblematicFloatingPointState = 0x01c00000;
 
+#elif defined(__wasm__)
+
+// WebAssembly has no floating-point control register: arithmetic is always IEEE 754 with all exceptions
+// masked, round to nearest and no flush to zero, which is the desired state. Nothing to read, write or check.
+AUTORTFM_OPEN static uint32_t ReadFloatingPointState()
+{
+    return 0;
+}
+
+AUTORTFM_OPEN static void WriteFloatingPointState(uint32_t State)
+{
+}
+
+static constexpr uint32_t DesiredFloatingPointState = 0;
+static constexpr uint32_t FloatingPointStateCheckMask = 0;
+static constexpr uint32_t ProblematicFloatingPointState = 0;
+
 #else
 
 #error Unrecognized target platform!
@@ -103,7 +116,6 @@ void AssertExpectedFloatingPointState()
     ULANG_ASSERTF(CurrentStateMasked == DesiredStateMasked, "Unsupported floating-point state set");
 }
 
-UE_AUTORTFM_NOAUTORTFM
 void SetProblematicFloatingPointStateForTesting()
 {
     WriteFloatingPointState(ProblematicFloatingPointState);

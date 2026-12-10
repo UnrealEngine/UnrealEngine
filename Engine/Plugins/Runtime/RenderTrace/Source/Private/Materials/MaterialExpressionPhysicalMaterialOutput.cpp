@@ -1,10 +1,12 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Materials/MaterialExpressionPhysicalMaterialOutput.h"
 
 #include "EdGraph/EdGraphNode.h"
 #include "MaterialCompiler.h"
 #include "Materials/Material.h"
+#include "Materials/MIR/MIREmitter.h"
 #include "PhysicalMaterials/PhysicalMaterial.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MaterialExpressionPhysicalMaterialOutput)
@@ -112,6 +114,39 @@ int32 UMaterialExpressionPhysicalMaterialOutput::Compile(class FMaterialCompiler
 	}
 
 	return INDEX_NONE;
+}
+
+void UMaterialExpressionPhysicalMaterialOutput::Build(MIR::FEmitter& Em)
+{
+	// PhysicalMaterialSampler.usf hardcodes calls to GetRenderTracePhysicalMaterial0..15.
+	if (Inputs.Num() > 16)
+	{
+		Em.Error(TEXTVIEW("PhysicalMaterialSampler.usf only supports 16 inputs."));
+		return;
+	}
+
+	TArray<MIR::FValueRef, TInlineAllocator<16>> OutputValues;
+	OutputValues.Reserve(Inputs.Num());
+
+	for (FPhysicalMaterialTraceInput const& Slot : Inputs)
+	{
+		if (Slot.PhysicalMaterial == nullptr)
+		{
+			Em.Error(TEXTVIEW("Physical material not set."));
+			return;
+		}
+
+		if (Slot.Input.Expression == nullptr)
+		{
+			Em.Error(TEXTVIEW("Input missing."));
+			return;
+		}
+
+		// The shader treats each output as a scalar float contribution weight.
+		OutputValues.Add(Em.CastToFloat(Em.Input(&Slot.Input), 1));
+	}
+
+	Em.SetCustomOutputs(TEXTVIEW("RenderTracePhysicalMaterial"), OutputValues, MIR::EMaterialOutputFrequency::PerPixel);
 }
 
 void UMaterialExpressionPhysicalMaterialOutput::PostLoad()

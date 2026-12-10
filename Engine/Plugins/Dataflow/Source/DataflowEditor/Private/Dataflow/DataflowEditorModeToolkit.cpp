@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Dataflow/DataflowEditorModeToolkit.h"
 
@@ -15,6 +16,8 @@
 #include "InteractiveToolManager.h"
 #include "MeshAttributePaintTool.h"
 #include "SBaseCharacterFXEditorViewport.h"
+#include "SDynamicMeshElementSelectionOverlayWidget.h"
+#include "Selection/DynamicMeshElementSelectionMechanicContextObject.h"
 #include "SPrimaryButton.h"
 #include "Tools/UEdMode.h"
 #include "Widgets/Images/SImage.h"
@@ -112,6 +115,8 @@ void FDataflowEditorModeToolkit::Init(const TSharedPtr<IToolkitHost>& InitToolki
 
 	// add viewport overlay widget to accept / cancel tool
 	MakeToolAcceptCancelWidget();
+
+	MakeElementSelectionOverlayWidget();
 }
 
 void FDataflowEditorModeToolkit::OnSettingsPropertiesChanged(const FPropertyChangedEvent& PropertyChangedEvent)
@@ -208,6 +213,19 @@ void FDataflowEditorModeToolkit::MakeToolAcceptCancelWidget()
 			]
 		]	
 	];
+}
+
+void FDataflowEditorModeToolkit::MakeElementSelectionOverlayWidget()
+{
+	ElementSelectionOverlayWidget = SNew(SDynamicMeshElementSelectionOverlayWidget)
+		.DefaultLeftPadding(15.0f)
+		.DefaultVerticalPadding(50.0f)
+		.bPositionRelativeToBottom(false);
+	if (UEditorInteractiveToolsContext* Context = GetScriptableEditorMode()->GetInteractiveToolsContext())
+	{
+		UDynamicMeshElementSelectionMechanicContextObject::Register(Context);
+		ElementSelectionOverlayWidget->BindToContextObject(Context);
+	}
 }
 
 void FDataflowEditorModeToolkit::RegisterPalettes()
@@ -368,6 +386,7 @@ void FDataflowEditorModeToolkit::OnToolStarted(UInteractiveToolManager* Manager,
 		if (SBaseCharacterFXEditorViewport* Widget = GetViewportWidgetForManager(Manager))
 		{
 			Widget->AddOverlayWidget(ViewportOverlayWidget.ToSharedRef());
+			Widget->AddOverlayWidget(ElementSelectionOverlayWidget.ToSharedRef());
 
 			// Manually set keyboard focus to this viewport. Otherwise the user has to click on the viewport before Tool keyboard shortcuts will work.
 			FSlateApplication::Get().SetUserFocus(FSlateApplication::Get().GetUserIndexForKeyboard(), Widget->AsShared(), EFocusCause::SetDirectly);
@@ -386,6 +405,7 @@ void FDataflowEditorModeToolkit::OnToolEnded(UInteractiveToolManager* Manager, U
 	if (SBaseCharacterFXEditorViewport* const Widget = GetViewportWidgetForManager(Manager))
 	{
 		Widget->RemoveOverlayWidget(ViewportOverlayWidget.ToSharedRef());
+		Widget->RemoveOverlayWidget(ElementSelectionOverlayWidget.ToSharedRef());
 	}
 
 	if (UInteractiveTool* const CurTool = Manager->GetActiveTool(EToolSide::Left))

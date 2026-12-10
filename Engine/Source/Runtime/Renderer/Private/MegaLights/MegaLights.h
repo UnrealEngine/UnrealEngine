@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -13,6 +14,7 @@ namespace EMegaLightsShadowMethod
 }
 
 class FSceneViewFamily;
+class FSceneViewState;
 class FViewInfo;
 struct FGlobalShaderPermutationParameters;
 struct FLumenSceneFrameTemporaries;
@@ -41,7 +43,7 @@ public:
 	FRDGTextureRef TranslucencyDirectional[TVC_MAX] = {};
 };
 
-enum class EMegaLightsMode
+enum class EStochasticLightingMode
 {
 	Disabled,
 	EnabledRT,
@@ -55,16 +57,13 @@ namespace MegaLights
 	bool IsEnabledInProject(EShaderPlatform ShaderPlatform);
 
 	bool IsUsingClosestHZB(const FSceneViewFamily& ViewFamily);
-	bool IsUsingGlobalSDF(const FSceneViewFamily& ViewFamily);
 	bool IsUsingLightFunctions(const FSceneViewFamily& ViewFamily);
 	bool IsUsingLightingChannels();
 
-	bool IsSoftwareRayTracingSupported(const FSceneViewFamily& ViewFamily);
 	bool IsHardwareRayTracingSupported(const FSceneViewFamily& ViewFamily);
 
-	EMegaLightsMode GetMegaLightsMode(const FSceneViewFamily& ViewFamily, uint8 LightType, bool bLightAllowsMegaLights, TEnumAsByte<EMegaLightsShadowMethod::Type> ShadowMethod);
+	EStochasticLightingMode GetStochasticLightingMode(const FSceneViewFamily& ViewFamily, uint8 LightType, bool bLightAllowsMegaLights, TEnumAsByte<EMegaLightsShadowMethod::Type> ShadowMethod);
 	bool UseHardwareRayTracing(const FSceneViewFamily& ViewFamily);
-	bool UseInlineHardwareRayTracing(const FSceneViewFamily& ViewFamily);
 	bool ShouldCompileShaders(EShaderPlatform ShaderPlatform);
 	bool ShouldCompileShadersForReferenceMode(EShaderPlatform ShaderPlatform, bool HasEditorOnlyData);
 
@@ -90,6 +89,9 @@ namespace MegaLights
 	bool VolumeUseAsyncCompute(const TSharedPtr<FMegaLightsFrameTemporaries>& MegaLightsFrameTemporaries);
 	bool GenerateSamplesUseAsyncCompute(const TSharedPtr<FMegaLightsFrameTemporaries>& MegaLightsFrameTemporaries);
 
+	/** Whether front layer translucency can run on async compute. */
+	bool ShouldFrontLayerTranslucencyUseAsyncCompute(const FSceneViewFamily& ViewFamily);
+
 	bool ShouldAddVisualizePostProcessingPass(const FViewInfo& View);
 	bool ShouldAddVisualizePostProcessingPass(const FViewInfo& View, int32 ViewIndex, const TSharedPtr<FMegaLightsFrameTemporaries>& MegaLightsFrameTemporaries, bool bOverview);
 	bool IsUsingLightNames(const FViewInfo& View);
@@ -105,10 +107,9 @@ namespace MegaLights
 	bool IsVisualizeRaysEnabled();
 
 	uint32 GetSampleMargin();
-	float GetMinSampleWeightEstimate();
+	uint32 GetStateFrameIndex(FSceneViewState* ViewState, EShaderPlatform InPlatform, int32 ReferenceShadingPassCountOverride);
 
-	bool HasWarning(const FViewInfo& View);
-	void WriteWarnings(const FViewInfo& View, FScreenMessageWriter& Writer);
+	bool WriteWarnings(const FViewInfo& View, FScreenMessageWriter* Writer);
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FTileClassifyParameters, )
 		SHADER_PARAMETER(float, MegaLightsHistoryDistanceThreshold)
@@ -117,5 +118,5 @@ namespace MegaLights
 
 	void SetupTileClassifyParameters(const FViewInfo& View, MegaLights::FTileClassifyParameters& OutParameters);
 
-	FIntPoint GetDownsampleFactorXY(StochasticLighting::EMaterialSource MaterialSource, EShaderPlatform ShaderPlatform);
+	FIntPoint GetDownsampleFactorXY(StochasticLighting::EMaterialSource MaterialSource, EShaderPlatform ShaderPlatform, const FSceneViewFamily& ViewFamily);
 };

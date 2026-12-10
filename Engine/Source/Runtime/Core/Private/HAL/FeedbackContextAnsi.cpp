@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "HAL/FeedbackContextAnsi.h"
 
@@ -6,6 +7,11 @@
 
 void FFeedbackContextAnsi::LocalPrint(const TCHAR* Str)
 {
+#if !UE_ALLOW_ENGINE_STDIO_OUTPUT
+	// If target opted out of engine writes to stdout/stderr, only call FPlatformMisc::LocalPrint and allow 
+	// the implementation to have a body if it doesn't write to stdout/stderr
+	FPlatformMisc::LocalPrint(Str);
+#else
 #if PLATFORM_APPLE || PLATFORM_UNIX
 	printf("%s", (const char*)StringCast<UTF8CHAR>(Str).Get());
 #elif PLATFORM_MICROSOFT
@@ -15,11 +21,17 @@ void FFeedbackContextAnsi::LocalPrint(const TCHAR* Str)
 	// do the right thing. For instance, LocalPrint is OutputDebugString on Windows, which messes up a lot of stuff
 	FPlatformMisc::LocalPrint(Str);
 #endif
+#endif // !UE_ALLOW_ENGINE_STDIO_OUTPUT
 	fflush(stdout);
 }
 
 bool FFeedbackContextAnsi::IsUsingLocalPrint() const
 {
+#if !UE_ALLOW_ENGINE_STDIO_OUTPUT
+	// The target opted out of engine writes to stdout/stderr. Skip the wprintf mirror that would
+	// otherwise duplicate Error/Warning/Display lines onto stdout.
+	return false;
+#else
 	// When -stdout is specified then FOutputDeviceStdOutput will be installed and pipe logging to stdout.
 	// Skip calling LocalPrint in that case or else duplicate messages will be written to stdout.
 	// A similar issue happens when a Console is shown.
@@ -27,6 +39,7 @@ bool FFeedbackContextAnsi::IsUsingLocalPrint() const
 		!FParse::Param(FCommandLine::Get(), TEXT("stdout")) &&
 		(!GLogConsole || !GLogConsole->IsShown());
 	return bIsUsingLocalPrint;
+#endif
 }
 
 void FFeedbackContextAnsi::Serialize(const TCHAR* V, ELogVerbosity::Type Verbosity, const FName& Category)
@@ -73,6 +86,9 @@ void FFeedbackContextAnsi::SerializeRecord(const UE::FLogRecord& Record)
 
 bool FFeedbackContextAnsi::YesNof(const FText& Question)
 {
+#if !UE_ALLOW_ENGINE_STDIO_OUTPUT
+	return false;
+#else
 	if (GIsClient || GIsEditor)
 	{
 		LocalPrint(*Question.ToString());
@@ -92,4 +108,5 @@ bool FFeedbackContextAnsi::YesNof(const FText& Question)
 		}
 	}
 	return true;
+#endif // !UE_ALLOW_ENGINE_STDIO_OUTPUT 
 }

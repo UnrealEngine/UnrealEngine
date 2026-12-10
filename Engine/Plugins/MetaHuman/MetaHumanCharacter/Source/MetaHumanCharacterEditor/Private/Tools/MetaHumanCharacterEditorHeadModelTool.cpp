@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "MetaHumanCharacterEditorHeadModelTool.h"
 
@@ -368,15 +369,23 @@ void UMetaHumanCharacterEditorHeadModelTool::Shutdown(EToolShutdownType InShutdo
 {
 	Super::Shutdown(InShutdownType);
 
-	ProcessPending();
+	// The subsystem is already gone when the tool is shut down at editor exit
+	const bool bHasSubsystem = UMetaHumanCharacterEditorSubsystem::Get() != nullptr;
+	if (bHasSubsystem)
+	{
+		ProcessPending();
+	}
 
 	EyelashesProperties->SaveProperties(this);
 
 	// disable show teeth
 	TeethProperties->Teeth.EnableShowTeethExpression = false;
 
-	const bool bCommitChange = true;
-	UpdateHeadModelState(bCommitChange);
+	if (bHasSubsystem)
+	{
+		const bool bCommitChange = true;
+		UpdateHeadModelState(bCommitChange);
+	}
 
 	TeethProperties->SaveProperties(this);
 }

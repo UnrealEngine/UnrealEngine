@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "ControlRigModule.h"
 
@@ -9,6 +10,8 @@
 #include "ControlRigObjectVersion.h"
 #include "Constraints/ControlRigTransformableHandle.h"
 #include "UObject/DevObjectVersion.h"
+#include "AssetRegistry/AssetRegistryModule.h"
+#include "AssetRegistry/IAssetRegistry.h"
 #include "ControlRig.h"
 
 // Unique Control Rig Object version id
@@ -24,6 +27,19 @@ void FControlRigModule::StartupModule()
 	
 	FShapeProxyComponentProviderRegistry& ProviderRegistry = FShapeProxyComponentProviderRegistry::Get();
 	ProviderRegistry.RegisterDefaultProviders();
+
+	// Cache the AssetRegistry on the game thread so the off-thread dynamic-import path
+	// (UControlRigRuntimeAsset::InjectDynamicImportsFor, which runs on async-loading / cook worker threads)
+	// can read it without calling FModuleManager off the game thread. Prefer the lock-free singleton; fall
+	// back to a game-thread module load if it isn't up yet.
+	AssetRegistry = IAssetRegistry::Get();
+	if (AssetRegistry == nullptr)
+	{
+		AssetRegistry = &FModuleManager::LoadModuleChecked<FAssetRegistryModule>("AssetRegistry").Get();
+	}
+
+	// Legacy ControlRig classes needing the linker's forced dynamic-import path are listed in
+	// [CoreUObject.ForceDynamicImports] in the engine ini.
 }
 
 void FControlRigModule::ShutdownModule()

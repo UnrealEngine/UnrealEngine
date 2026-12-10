@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Elements/IO/PCGSaveAssetElement.h"
 
@@ -65,6 +66,12 @@ FPCGElementPtr UPCGSaveDataAssetSettings::CreateElement() const
 
 bool FPCGSaveDataAssetElement::ExecuteInternal(FPCGContext* Context) const
 {
+	check(Context);
+	return static_cast<FPCGAssetExportContext*>(Context)->ExecuteExport(&ExecuteExportInternal);
+}
+
+bool FPCGSaveDataAssetElement::ExecuteExportInternal(FPCGContext* Context)
+{
 	TRACE_CPUPROFILER_EVENT_SCOPE(FPCGSaveDataAssetElement::Execute);
 	check(Context);
 	const UPCGSaveDataAssetSettings* Settings = Context->GetInputSettings<UPCGSaveDataAssetSettings>();
@@ -91,7 +98,18 @@ bool FPCGSaveDataAssetElement::ExecuteInternal(FPCGContext* Context) const
 		// Accept data if its pin matches any of the actual input pins
 		if (InputPins.FindByPredicate([&TaggedData](const FPCGPinProperties& Pin) { return TaggedData.Pin == Pin.Label; }))
 		{
-			Exporter->Data.TaggedData.Add(TaggedData);
+			// It is important that we check that the data is transient, otherwise it could have come from the outside.
+			// If it is not transient, we need to duplicate it.
+			if (TaggedData.Data->GetOuter() != GetTransientPackage())
+			{
+				FPCGTaggedData Copy = TaggedData;
+				Copy.Data = TaggedData.Data->DuplicateData(Context);
+				Exporter->Data.TaggedData.Add(Copy);
+			}
+			else
+			{
+				Exporter->Data.TaggedData.Add(TaggedData);
+			}
 		}
 	}
 

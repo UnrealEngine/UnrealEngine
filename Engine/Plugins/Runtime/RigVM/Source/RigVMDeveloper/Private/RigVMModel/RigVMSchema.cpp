@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "RigVMModel/RigVMSchema.h"
 #include "RigVMStringUtils.h"
@@ -238,12 +239,12 @@ bool URigVMSchema::SupportsGraphFunction_NoLock(URigVMController* InController, 
 		if(IRigVMClientHost* ClientHost = Graph->GetImplementingOuter<IRigVMClientHost>())
 		{
 			bool bIsAvailable = ClientHost->GetRigVMClient()->GetFunctionLibrary()->GetFunctionHostObjectPath() ==
-				InGraphFunction->LibraryPointer.HostObject;
+				InGraphFunction->LibraryPointer.GetHostPath();
 			if (!bIsAvailable)
 			{
-				if (IRigVMGraphFunctionHost* Host = Cast<IRigVMGraphFunctionHost>(InGraphFunction->LibraryPointer.HostObject.TryLoad()))
+				if (IRigVMGraphFunctionHost* Host = InGraphFunction->LibraryPointer.ResolveHost(true))
 				{
-					bIsAvailable = Host->GetRigVMGraphFunctionStore()->IsFunctionPublic(InGraphFunction->LibraryPointer);		
+					bIsAvailable = Host->GetRigVMGraphFunctionStore()->IsFunctionPublic(InGraphFunction->LibraryPointer);
 				}
 			}
 			if (!bIsAvailable)
@@ -276,7 +277,7 @@ bool URigVMSchema::SupportsGraphFunction_NoLock(URigVMController* InController, 
 	URigVMLibraryNode* ParentLibraryNode = Cast<URigVMLibraryNode>(Graph->GetOuter());
 	while (ParentLibraryNode)
 	{
-		if (TSoftObjectPtr<UObject>(ParentLibraryNode).ToSoftObjectPath() == InGraphFunction->LibraryPointer.GetNodeSoftPath())
+		if (TSoftObjectPtr<UObject>(ParentLibraryNode).ToSoftObjectPath() == InGraphFunction->LibraryPointer.GetLibraryNodePath())
 		{
 			if (InController)
 			{
@@ -346,7 +347,7 @@ bool URigVMSchema::ShouldUnfoldStruct(URigVMController* InController, const UStr
 
 bool URigVMSchema::IsValidNodeName(const URigVMGraph* InGraph, const FName& InNodeName) const
 {
-	return InGraph->IsNameAvailable(InNodeName.ToString());
+	return InGraph->IsNameAvailable(InNodeName);
 }
 
 bool URigVMSchema::CanAddNode(URigVMController* InController, const URigVMNode* InNode) const
@@ -384,6 +385,15 @@ bool URigVMSchema::CanAddNode(URigVMController* InController, const URigVMNode* 
 		{
 			URigVMFunctionLibrary* TargetLibrary = Graph->GetDefaultFunctionLibrary();
 			URigVMLibraryNode* LocalizedFunctionDefinition = TargetLibrary->FindPreviouslyLocalizedFunction(FunctionDefinition.LibraryPointer);
+
+			// The localization meta data only covers functions this library localized itself. A function
+			// can also arrive here by other means - most notably copy / paste, where the user pastes a
+			// nested function and its parent one by one - so fall back to matching by name and signature
+			// before localizing (or dropping) the reference.
+			if(LocalizedFunctionDefinition == nullptr)
+			{
+				LocalizedFunctionDefinition = TargetLibrary->FindFunctionMatchingHeader(FunctionDefinition);
+			}
 
 			if((LocalizedFunctionDefinition == nullptr) && InController->RequestLocalizeFunctionDelegate.IsBound())
 			{
@@ -462,11 +472,10 @@ bool URigVMSchema::CanAddNode(URigVMController* InController, const URigVMNode* 
 	{
 		if (const URigVMPin* NamePin = VariableNode->FindPin(URigVMVariableNode::VariableName))
 		{
-			const FString VarNameString = NamePin->GetDefaultValue();
-			if (!VarNameString.IsEmpty())
+			const FStringView VarNameStringView = NamePin->GetDefaultValueView();
+			if (!VarNameStringView.IsEmpty())
 			{
-				const FName VarName = *VarNameString;
-
+				const FName VarName(VarNameStringView);
 				TArray<FRigVMExternalVariable> AllVariables = InController->GetAllVariables(true);
 				for(const FRigVMExternalVariable& Variable : AllVariables)
 				{
@@ -924,10 +933,16 @@ FString URigVMSchema::GetGraphOuterName(const URigVMGraph* InGraph) const
 FString URigVMSchema::GetValidNodeName(const URigVMGraph* InGraph, const FString& InPrefix) const
 {
 	check(InGraph);
+	
+	return GetValidNodeFName(InGraph, *InPrefix).ToString();
+}
 
-	return GetUniqueName(*InPrefix, [&](const FName& InName) {
+FName URigVMSchema::GetValidNodeFName(const URigVMGraph* InGraph, const FName& InPrefix) const
+{
+	return GetUniqueName(InPrefix, [&](const FName& InName) 
+	{
 		return InGraph->IsNameAvailable(InName);
-	}, false, true).ToString();
+	}, false, true);
 }
 
 void URigVMSchema::SanitizeName(FString& InOutName, bool bAllowPeriod, bool bAllowSpace)
@@ -958,6 +973,11 @@ FName URigVMSchema::GetUniqueName(const FName& InName, TFunction<bool(const FNam
 		NameSuffix++;
 	}
 	return Name;
+}
+
+TOptional<FName> URigVMSchema::GetVariableNameForPromotedPin(URigVMController* InController, const URigVMPin* InPin) const
+{
+	return TOptional<FName>();
 }
 
 void URigVMSchema::SetExecuteContextStruct(UScriptStruct* InExecuteContextStruct)

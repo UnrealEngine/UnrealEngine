@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "MultiServerTransport.h"
 #include "Serialization/BufferArchive.h"
@@ -185,22 +186,25 @@ FMultiServerTransport::FMultiServerTransport(
 		// now we're good to go!
 	}
 
-	// create all of the RPC endpoints before returning (we have to create these UObjects here on the game thread)
-	for (int32 PeerIndex = 0; PeerIndex < PeerStates.Num(); PeerIndex++)
+	// create all of the RPC endpoints before returning
 	{
-		TUniquePtr<FPeer>& PeerState = PeerStates[PeerIndex];
-		PeerState->Endpoint = NewObject<UMultiServerTransportEndpoint>(GetTransientPackage(), EndpointClass);
-		PeerState->Endpoint->Transport = this;
-		PeerState->Endpoint->PeerIndex = PeerIndex;
+		// (this is expected to execute on the game thread, but in test harnesses we may 
+		// be in a helper thread, so we need the FGCScopeGuard)
+		FGCScopeGuard Guard;
+		
+		for (int32 PeerIndex = 0; PeerIndex < PeerStates.Num(); PeerIndex++)
+		{
+			TUniquePtr<FPeer>& PeerState = PeerStates[PeerIndex];
+			PeerState->Endpoint = NewObject<UMultiServerTransportEndpoint>(GetTransientPackage(), EndpointClass);
+			PeerState->Endpoint->Transport = this;
+			PeerState->Endpoint->PeerIndex = PeerIndex;
+		}
 	}
 }
 
 FMultiServerTransport::~FMultiServerTransport()
 {
-	bIsRunning = false;
-	SignalThreadWake();
-
-	TransportThread->WaitForCompletion();
+	Stop();
 }
 
 void FMultiServerTransport::CreatePendingPeerState(FUniqueSocket&& PeerSocket)
@@ -975,6 +979,10 @@ void FMultiServerTransport::ForEachEndpoint(TFunctionRef<void(UMultiServerTransp
 
 bool FMultiServerTransport::GameThreadTick()
 {
+	// (this is expected to execute on the game thread, but in test harnesses we may 
+	// be in a helper thread, so we need the FGCScopeGuard)
+	FGCScopeGuard Guard;
+
 	const uint32 AllocaBufferSize = 1024;
 	uint8* AllocaBuffer = static_cast<uint8*>(FMemory_Alloca(AllocaBufferSize));
 
@@ -1059,50 +1067,48 @@ FString UMultiServerTransportEndpoint::GetRemotePeerId() const
 	return PeerState->RemotePeerId;
 }
 
-int32 UMultiServerTransportEndpoint::GetFunctionCallspace( UFunction* Function, FFrame* Stack )
+void UMultiServerTransportEndpoint::ProcessEvent(UFunction* Function, void* Parms)
 {
-	if (!(Function->FunctionFlags & FUNC_Net))
+	// (this is expected to execute on the game thread, but in test harnesses we may 
+	// be in a helper thread, so we need the FGCScopeGuard)
+	FGCScopeGuard Guard;
+
+	check(Function->FunctionFlags & FUNC_Net);
+
+	// are we the sender or receiver?
+	if (UE::Net::Private::FCoreNetContext::Get()->GetCurrentRemoteFunctionMode() == UE::Net::Private::ERemoteFunctionMode::Sending)
 	{
-		// Not a network function
-		return FunctionCallspace::Local;
-	}
+		// we are the sender - serialize and send it out
+		TArray<uint8> RPCMessageBuffer;
+		FMultiServerTransportWriter RPCMessage(RPCMessageBuffer);
 
-	// it is a network function - are we the sender or receiver?
-	if (UE::Net::Private::FCoreNetContext::Get()->GetCurrentRemoteFunctionMode() == UE::Net::Private::ERemoteFunctionMode::Receiving)
-	{
-		// we are the receiver - execute it locally
-		return FunctionCallspace::Local;
-	}
+		FName FunctionName = Function->GetFName();
+		RPCMessage << FunctionName;
 
-	// else, execute it remotely
-	return FunctionCallspace::Remote;
-}
-
-bool UMultiServerTransportEndpoint::CallRemoteFunction( UFunction* Function, void* Parms, struct FOutParmRec* OutParms, FFrame* Stack )
-{
-	TArray<uint8> RPCMessageBuffer;
-	FMultiServerTransportWriter RPCMessage(RPCMessageBuffer);
-
-	FName FunctionName = Function->GetFName();
-	RPCMessage << FunctionName;
-
-	for (TFieldIterator<FProperty> ParamIt(Function); ParamIt && (ParamIt->PropertyFlags & CPF_Parm); ++ParamIt)
-	{
-		FProperty* Param = *ParamIt;
-
-		const bool bIsInput = !Param->HasAnyPropertyFlags(CPF_OutParm) || Param->HasAnyPropertyFlags(CPF_ReferenceParm);
-		if (bIsInput)
+		for (TFieldIterator<FProperty> ParamIt(Function); ParamIt && (ParamIt->PropertyFlags & CPF_Parm); ++ParamIt)
 		{
-			void* PropertyPtr = (uint8*)Parms + Param->GetOffset_ForUFunction();
-			Param->SerializeItem(FStructuredArchiveFromArchive(RPCMessage).GetSlot(), PropertyPtr);
+			FProperty* Param = *ParamIt;
+
+			const bool bIsInput = !Param->HasAnyPropertyFlags(CPF_OutParm) || Param->HasAnyPropertyFlags(CPF_ReferenceParm);
+			if (bIsInput)
+			{
+				void* PropertyPtr = (uint8*)Parms + Param->GetOffset_ForUFunction();
+				Param->SerializeItem(FStructuredArchiveFromArchive(RPCMessage).GetSlot(), PropertyPtr);
+			}
 		}
+
+		// send it out!
+		UE_AUTORTFM_ONCOMMIT(this, RPCMessageBuffer)
+		{
+			Transport->SendToPeer(PeerIndex, MoveTemp(RPCMessageBuffer));
+		};
 	}
-
-	// send it out!
-	UE_AUTORTFM_ONCOMMIT(this, RPCMessageBuffer)
+	else
 	{
-		Transport->SendToPeer(PeerIndex, MoveTemp(RPCMessageBuffer));
-	};
-
-	return true;
+		// execute locally
+		FFrame NewStack(this, Function, Parms, nullptr, Function->ChildProperties);
+		const bool bHasReturn = Function->ReturnValueOffset != MAX_uint16;
+		uint8* ReturnAddr = bHasReturn ? ((uint8*)Parms + Function->ReturnValueOffset) : nullptr;
+		Function->Invoke(this, NewStack, ReturnAddr);
+	}
 }

@@ -12,12 +12,12 @@
   </ItemGroup>
 
   <ItemGroup>
-    <PackageReference Include="JsonPath.Net" Version="0.6.8" />
-    <PackageReference Include="Meziantou.Analyzer" Version="2.0.220">
+    <PackageReference Include="JsonPath.Net" />
+    <PackageReference Include="Meziantou.Analyzer">
       <PrivateAssets>all</PrivateAssets>
       <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
     </PackageReference>
-    <PackageReference Include="T-Digest.NET" Version="1.0.3" />
+    <PackageReference Include="T-Digest.NET" />
   </ItemGroup>
 
 </Project>

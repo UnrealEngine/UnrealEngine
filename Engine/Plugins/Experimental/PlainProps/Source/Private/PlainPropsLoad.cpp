@@ -1,8 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "PlainPropsLoad.h"
 #include "PlainPropsLoadMember.h"
 #include "PlainPropsBind.h"
+#include "PlainPropsMount.h"
 #include "PlainPropsInternalBind.h"
 #include "PlainPropsInternalFormat.h"
 #include "PlainPropsInternalRead.h"
@@ -647,69 +649,89 @@ private:
 	class FInnerStructSchemaIterator
 	{
 	public:
-		FInnerStructSchemaIterator(const FStructSchema& Schema) : FInnerStructSchemaIterator(Schema, UsesSuper(Schema.Inheritance)) {}
+		FInnerStructSchemaIterator(const FStructSchema& Schema)
+			: FInnerStructSchemaIterator(Schema, UsesSuper(Schema.Inheritance)) {}
 
-		FStructSchemaId GrabMemberStruct(FMemberId InName)
+		FOptionalStructSchemaId GrabMemberStruct(int32& OutNameIdx)
 		{
-			while (true)
+			while (MemberIdx < Types.Num())
 			{
-				FMemberId Name = Names[NameIdx];
-				FMemberType Type = NamedTypes[NameIdx];
-				FMemberType InnermostType = Type.IsRange() ? GrabInnerRangeTypes(RangeTypes, /* in-out */ RangeTypeIdx).Last() : Type;
-				++NameIdx;
-				InnerIdIt += IsStructOrEnum(InnermostType);
-				
-				if (Name == InName)
+				FMemberType Type = Types[MemberIdx];
+				FMemberType InnermostType = Type.IsRange() ?
+					GrabInnerRangeTypes(InnerRangeTypes, /* in-out */ InnerRangeIdx).Last() : Type;
+				if (HasInnerSchema(InnermostType))
 				{
-					check(InnermostType.IsStruct());
-					return static_cast<FStructSchemaId>(InnerIdIt[-1]);
+					if (InnermostType.IsStruct())
+					{
+						OutNameIdx = MemberIdx++;
+						return FStructSchemaId{InnerSchemas[InnerSchemaIdx++]};
+					}
+					++InnerSchemaIdx;
 				}
+				++MemberIdx;
 			}
+			return NoId;
 		}
 
 	private:
-		FMemberType const* const			NamedTypes;
-		const TConstArrayView<FMemberId>	Names;
-		const TConstArrayView<FMemberType>	RangeTypes;
+		const TConstArrayView<FMemberType>	Types;
+		const TConstArrayView<FMemberType>	InnerRangeTypes;
+		const TConstArrayView<FSchemaId>	InnerSchemas;
 		
-		int32								NameIdx = 0;
-		int32								RangeTypeIdx = 0;
-		const FSchemaId*					InnerIdIt;
+		int32								MemberIdx = 0;
+		int32								InnerRangeIdx = 0;
+		int32								InnerSchemaIdx;
 
 		FInnerStructSchemaIterator(const FStructSchema& Schema, bool bSkipSuper)
-		: NamedTypes(FStructSchema::GetMemberTypes(Schema.Footer) + bSkipSuper)
-		, Names(Schema.GetMemberNames())
-		, RangeTypes(Schema.GetRangeTypes())
-		, InnerIdIt(Schema.GetInnerSchemas() + /* super schema */ (bSkipSuper && !Schema.GetMemberTypes()[0].AsStruct().IsDynamic))
-		{}
+		: Types(Schema.GetMemberTypes().RightChop(bSkipSuper))
+		, InnerRangeTypes(Schema.GetRangeTypes())
+		, InnerSchemas(Schema.GetInnerSchemas(), Schema.NumInnerSchemas)
+		, InnerSchemaIdx(bSkipSuper && !Schema.GetMemberTypes()[0].AsStruct().IsDynamic)
+		{
+		}
+
+		bool HasInnerSchema(FMemberType Member) const
+		{
+			return Member.IsStruct() ? !Member.AsStruct().IsDynamic : IsEnum(Member);
+		}
 	};
+
+	// Get load ids for all inner structs present in schema being read from
+	void GetLoadIds(const FStructSchema& Schema, TConstArrayView<FInnerStruct> Inners, TArray<FStructSchemaId, TInlineAllocator<16>>& Out)
+	{
+		const TConstArrayView<FMemberId> Names = Schema.GetMemberNames();
+		int32 InnerIdx = 0;
+		int32 NameIdx;
+		FInnerStructSchemaIterator SchemaIt(Schema);
+		while (FOptionalStructSchemaId ReadId = SchemaIt.GrabMemberStruct(NameIdx))
+		{
+			bool bLowered = InnerIdx < Inners.Num() && Names[NameIdx] == Inners[InnerIdx].Name;
+			Out.Add(bLowered ? LoadIds.BindLoadId(ReadId.Get(), Inners[InnerIdx].Id) : ReadId.Get());
+			InnerIdx += bLowered;
+		}
+		check(InnerIdx == Inners.Num());
+	}
 
 	[[nodiscard]] FCustomLoadPlan* CreateCustomLoadIdsPlan(const ICustomBinding* Custom, const FStructSchema& Schema, TConstArrayView<FInnerStruct> Inners)
 	{
-		const uint32 Num = static_cast<uint32>(Inners.Num());
-		check(Num);
+		check(Inners.Num());
 		check(Schema.NumInnerSchemas > 0);
 		check(IsAligned(SubsetSchemaData.Num(), alignof(FCustomLoadPlan)));
 
-		// Calculate padding and size needed
-		uint32 Size = offsetof(FCustomLoadPlan, LoadIds) + sizeof(FStructSchemaId) * Num;
-		uint32 Pad = Align(SubsetSchemaData.Num(), alignof(FCustomLoadPlan)) - SubsetSchemaData.Num();
-		SubsetSchemaData.AddUninitialized(Pad + Size);
+		// Populate FLoadIdMapping and init LoadIds
+		TArray<FStructSchemaId, TInlineAllocator<16>> InnerLoadIds;
+		GetLoadIds(Schema, Inners, InnerLoadIds);
+		check(InnerLoadIds.Num() >= Inners.Num());
 
-		// Construct and init header
-		FCustomLoadPlan Header = {Custom, Num};
-		FCustomLoadPlan* Out = new (&SubsetSchemaData[SubsetSchemaData.Num() - Size]) FCustomLoadPlan {Header};
+		// Allocate and init header
+		uint32 Size = Align(offsetof(FCustomLoadPlan, LoadIds) + sizeof(FStructSchemaId) * InnerLoadIds.Num(), alignof(FCustomLoadPlan));
+		int32 Offset = SubsetSchemaData.Num();
+		SubsetSchemaData.AddUninitialized(Size);
+		FCustomLoadPlan Header = {Custom, InnerLoadIds.Num()};
+		FCustomLoadPlan* Out = new (&SubsetSchemaData[Offset]) FCustomLoadPlan {Header};
+		FMemory::Memcpy(Out->LoadIds, InnerLoadIds.GetData(), InnerLoadIds.NumBytes());
 		check(IsAligned(Out, alignof(FCustomLoadPlan)));
-		FStructSchemaId* OutLoadIdIt = Out->LoadIds;
-	
-		// Populate FLoadIdMapping and init Out->LoadIds
-		FInnerStructSchemaIterator SchemaIt(Schema);
-		for (FInnerStruct Inner : Inners)
-		{
-			FStructSchemaId ReadId = SchemaIt.GrabMemberStruct(Inner.Name);
-			*OutLoadIdIt++ = LoadIds.BindLoadId(ReadId, Inner.Id);
-		}
-		check((void*)OutLoadIdIt == SubsetSchemaData.GetData() + SubsetSchemaData.Num());
+		check(IsAligned(SubsetSchemaData.Num(), alignof(FCustomLoadPlan)));
 
 		// Return unstable pointer that's later replaced in CreateBatch()
 		return Out;
@@ -862,7 +884,7 @@ private:
 
 		// Allocate and init header 
 		bool bSkipSuperSchema = SkipDeclaredSuperSchema(From.Inheritance);
-		FSchemaBinding Header = { To.DeclId, From.NumMembers, From.NumInnerSchemas - NumEnums - bSkipSuperSchema, From.NumRangeTypes };
+		FSchemaBinding Header = { To.DeclId, 1, From.NumMembers, From.NumInnerSchemas - NumEnums - bSkipSuperSchema, From.NumRangeTypes };
 		int32 Offset = SubsetSchemaData.Num();
 		SubsetSchemaData.AddUninitialized(Header.CalculateSize());
 		FSchemaBinding* Schema = new (&SubsetSchemaData[Offset]) FSchemaBinding {Header};
@@ -931,6 +953,8 @@ private:
 		check(IsAligned(Schema, alignof(FSchemaBinding)));
 		FMemory::Memcpy(Schema, &To, Size);
 
+		// Schema->RefCount doesn't matter here. It won't change, memory will be owned by FLoadBatch.
+		
 		// Replace inner bind ids with batch load ids
 		const FStructSchemaId* ReadIdIt = static_cast<const FStructSchemaId*>(FromIds);
 		FInnerId* InnerIt = const_cast<FInnerId*>(Schema->GetInnerIds());
@@ -1277,7 +1301,7 @@ private:
 
 		while (MemberIdx < Types.Num() && BitIt.GrabNext(ByteIt))
 		{
-			FMemberBindType Type = Types.GetData()[MemberIdx];		
+			FMemberBindType Type = Types[MemberIdx];		
 			EMemberKind Kind = Type.GetKind();
 			if (Kind == EMemberKind::Struct)
 			{

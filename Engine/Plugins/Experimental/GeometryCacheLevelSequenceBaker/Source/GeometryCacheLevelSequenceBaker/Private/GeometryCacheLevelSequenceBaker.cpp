@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 #include "GeometryCacheLevelSequenceBaker.h"
 
 #include "Components/SkeletalMeshComponent.h"
@@ -11,6 +12,11 @@
 #include "GeometryCacheTrackStreamable.h"
 #include "MovieScene.h"
 #include "MovieSceneSequencePlayer.h"
+#include "MovieSceneTransformTypes.h"
+#include "Evaluation/MovieSceneSequenceTransform.h"
+#include "GameFramework/WorldSettings.h"
+#include "HAL/PlatformMemory.h"
+#include "SequencerTimeDomainOverride.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "Dialogs/DlgPickAssetPath.h"
 #include "Framework/Notifications/NotificationManager.h"
@@ -34,6 +40,8 @@
 #include "Animation/MeshDeformerGeometryReadback.h"
 #include "Async/ParallelFor.h"
 #include "Materials/MaterialInstanceDynamic.h"
+#include "Misc/PackageName.h"
+#include "UObject/Package.h"
 
 
 #define LOCTEXT_NAMESPACE "GeometryCacheLevelSequenceBaker"
@@ -136,16 +144,18 @@ public:
 
 void FGeometryCacheLevelSequenceBaker::Bake(TSharedRef<ISequencer> InSequencer)
 {
-	TSharedPtr<ISequencer> Sequencer = InSequencer;
-	UMovieSceneSequence* MovieSceneSequence = Sequencer->GetFocusedMovieSceneSequence();
-	UMovieScene* MovieScene = MovieSceneSequence->GetMovieScene();
-	
+	if (IsBaking())
+	{
+		ShowErrorToast(LOCTEXT("FailToBakeGeometryCache_AlreadyBaking", "Another Geometry Cache bake is already in progress"));
+		return;
+	}
+
 	TArray<FGuid> Bindings = GetBindingsToBake(InSequencer);
 	if (Bindings.Num() == 0 )
 	{
 		return;
 	}
-	
+
 	FString PackageName;
 	FString AssetName;
 
@@ -175,6 +185,91 @@ void FGeometryCacheLevelSequenceBaker::Bake(TSharedRef<ISequencer> InSequencer)
 		return;
 	}
 
+	FString Error;
+	if (!StartBake(InSequencer, Bindings, PackageName, Option->NumSamplesPerFrame, nullptr, nullptr, Error))
+	{
+		UE_LOGF(LogGeometryCacheLevelSequenceBaker, Error, "Bake to Geometry Cache failed: %ls", *Error);
+		ShowErrorToast(FText::FromString(Error));
+	}
+}
+
+void FGeometryCacheLevelSequenceBaker::ShowErrorToast(const FText& Message)
+{
+	FNotificationInfo ErrorToast(LOCTEXT("FailToBakeGeometryCache_Title", "Bake to Geometry Cache failed"));
+	ErrorToast.ExpireDuration = 10.0f;
+	ErrorToast.bFireAndForget = true;
+	ErrorToast.Image = FCoreStyle::Get().GetBrush(TEXT("MessageLog.Error"));
+	ErrorToast.SubText = Message;
+	FSlateNotificationManager::Get().AddNotification(ErrorToast);
+}
+
+bool FGeometryCacheLevelSequenceBaker::IsAssetPathFree(const FString& PackageName, FString& OutError)
+{
+	// Writing over an existing object would reconstruct it in place, or fail fatally if its class differs
+	const UPackage* Package = FindPackage(nullptr, *PackageName);
+	const UObject* Existing = Package ? FindObject<UObject>(nullptr, *(PackageName + TEXT(".") + FPackageName::GetLongPackageAssetName(PackageName))) : nullptr;
+	if (IsValid(Existing) || FPackageName::DoesPackageExist(PackageName))
+	{
+		OutError = FString::Printf(TEXT("an asset already exists at '%s'"), *PackageName);
+		return false;
+	}
+	if (Package)
+	{
+		OutError = (!IsValid(Package) || Existing)
+			? FString::Printf(TEXT("the asset deleted from '%s' is still in memory until garbage collection runs; use another path"), *PackageName)
+			: FString::Printf(TEXT("a package is already loaded at '%s'"), *PackageName);
+		return false;
+	}
+	return true;
+}
+
+bool FGeometryCacheLevelSequenceBaker::StartBake(
+	TSharedRef<ISequencer> InSequencer,
+	const TArray<FGuid>& Bindings,
+	const FString& PackageName,
+	int32 NumSamplesPerFrame,
+	FOnBakeComplete&& OnComplete,
+	TFunction<bool()>&& ShouldCancel,
+	FString& OutError)
+{
+	if (IsBaking())
+	{
+		OutError = TEXT("another Geometry Cache bake is already in progress");
+		return false;
+	}
+
+	if (NumSamplesPerFrame < 1 || NumSamplesPerFrame > MaxSamplesPerFrame)
+	{
+		OutError = FString::Printf(TEXT("NumSamplesPerFrame must be between 1 and %d"), MaxSamplesPerFrame);
+		return false;
+	}
+
+	if (Bindings.Num() == 0)
+	{
+		OutError = TEXT("there are no bindings to bake");
+		return false;
+	}
+
+	if (!FPackageName::IsValidLongPackageName(PackageName))
+	{
+		OutError = FString::Printf(TEXT("'%s' is not a valid package name; it must be a long package name under a mounted content root, such as /Game/GeometryCaches/MyCache"), *PackageName);
+		return false;
+	}
+
+	if (!IsAssetPathFree(PackageName, OutError))
+	{
+		return false;
+	}
+
+	TSharedPtr<ISequencer> Sequencer = InSequencer;
+	UMovieSceneSequence* MovieSceneSequence = Sequencer->GetFocusedMovieSceneSequence();
+	UMovieScene* MovieScene = MovieSceneSequence ? MovieSceneSequence->GetMovieScene() : nullptr;
+	if (!MovieScene)
+	{
+		OutError = TEXT("Sequencer has no focused sequence");
+		return false;
+	}
+
 	const TRange<FFrameNumber> PlaybackRange = MovieScene->GetPlaybackRange();
 	const FFrameRate Resolution = MovieScene->GetTickResolution();
 	const FFrameRate DisplayRate = MovieScene->GetDisplayRate();
@@ -184,39 +279,115 @@ void FGeometryCacheLevelSequenceBaker::Bake(TSharedRef<ISequencer> InSequencer)
 	FFrameTime EndFrame = UE::MovieScene::DiscreteExclusiveUpper(PlaybackRange);
 
 	int32 NumFrames = FMath::FloorToInt32((EndFrame.AsDecimal() - StartFrame.AsDecimal()) / Interval.AsDecimal());
-	int32 NumSamplesPerFrame = Option->NumSamplesPerFrame;
-	int32 TotalSamples = NumFrames * NumSamplesPerFrame;
 	// Also capture the last frame since geometry cache use the last frame's time to compute total duration
-	TotalSamples += 1;
+	const int64 TotalSamples = int64(NumFrames) * NumSamplesPerFrame + 1;
+	if (TotalSamples > MAX_int32)
+	{
+		OutError = TEXT("the playback range is too long to bake at this many samples per frame");
+		return false;
+	}
 
-	
+	const UObject* PlaybackContext = Sequencer->GetPlaybackContext();
+	UWorld* PlaybackWorld = PlaybackContext ? PlaybackContext->GetWorld() : nullptr;
+	if (!PlaybackWorld)
+	{
+		OutError = TEXT("Sequencer has no playback world to bake from");
+		return false;
+	}
+
+	// Each world tick must move the focused playhead exactly one sample. A tick advances root time, so a focused
+	// subsequence scaled in its parent needs the tick's delta time scaled to match.
+	const FFrameRate RootResolution = Sequencer->GetRootTickResolution();
+	const FMovieSceneSequenceTransform RootToLocal = Sequencer->GetFocusedMovieSceneSequenceTransformUnwarped();
+	UE::MovieScene::FTransformTimeParams IgnoreClamps;
+	IgnoreClamps.IgnoreClamps();
+	const FFrameTime RootProbeStart = Sequencer->GetGlobalTime().Time;
+	const FFrameTime RootProbeEnd = RootProbeStart + RootResolution.AsFrameTime(0.1);
+	const double LocalSecondsPerRootSecond = 10.0
+		* (RootToLocal.TransformTime(RootProbeEnd, IgnoreClamps) - RootToLocal.TransformTime(RootProbeStart, IgnoreClamps)).AsDecimal()
+		/ Resolution.AsDecimal();
+	if (!(LocalSecondsPerRootSecond > 0.0))
+	{
+		OutError = TEXT("the focused sequence does not play forwards in its parent sequence");
+		return false;
+	}
 
 	// Setup bake task
 	FGeometryCacheLevelSequenceBaker& Baker = Get();
-	check(Baker.CurrentBakeTask == nullptr);
-	Baker.CurrentBakeTask =  MakeUnique<FBakeTask>();
-
-	TUniquePtr<FBakeTask>& BakeTask	= Baker.CurrentBakeTask;
+	TUniquePtr<FBakeTask> BakeTask = MakeUnique<FBakeTask>();
+	BakeTask->BakeId = ++Baker.LastBakeId;
 	BakeTask->PackageName = PackageName;
-	BakeTask->AssetName = AssetName;
+	BakeTask->AssetName = FPackageName::GetLongPackageAssetName(PackageName);
+	BakeTask->OnComplete = MoveTemp(OnComplete);
+	BakeTask->ShouldCancel = MoveTemp(ShouldCancel);
 
 	BakeTask->Sequencer = Sequencer;
+	BakeTask->FocusedSequence = MovieSceneSequence;
+	BakeTask->FocusedTemplateID = Sequencer->GetFocusedTemplateID();
+	BakeTask->PlaybackWorld = PlaybackWorld;
+	BakeTask->SampleIntervalTicks = Interval.AsDecimal() / NumSamplesPerFrame;
+	// The slack covers float drift in the fixed delta time and the end of the root range stopping a root tick early
+	const double FocusedTicksPerRootTick = LocalSecondsPerRootSecond * Resolution.AsDecimal() / RootResolution.AsDecimal();
+	const double RoundingSlackTicks = 0.05 * BakeTask->SampleIntervalTicks + 2.0 * FocusedTicksPerRootTick;
+	BakeTask->SampleWindowAheadTicks = RoundingSlackTicks;
+	BakeTask->SampleWindowBehindTicks = RoundingSlackTicks;
+	// A frame-locked root floors the playhead to one of its own display frames, which only ever moves it back
+	const UMovieScene* RootMovieScene = Sequencer->GetRootMovieSceneSequence()->GetMovieScene();
+	if (RootMovieScene->GetEvaluationType() == EMovieSceneEvaluationType::FrameLocked)
+	{
+		BakeTask->SampleWindowBehindTicks += RootMovieScene->GetDisplayRate().AsInterval() * LocalSecondsPerRootSecond * Resolution.AsDecimal();
+	}
 	BakeTask->Bindings = Bindings;
 	BakeTask->StartFrame = StartFrame;
 	BakeTask->EndFrame = EndFrame;
-	
-	BakeTask->NumSamples = TotalSamples;
+
+	BakeTask->NumSamples = static_cast<uint32>(TotalSamples);
 	BakeTask->CurrentSampleIndex = 0;
 	BakeTask->SamplesPerSecond = static_cast<float>(NumSamplesPerFrame * DisplayRate.AsDecimal());
 
-	BakeTask->SlowTask = MakeUnique<FScopedSlowTask>(1.0f, LOCTEXT("BakeGeometryCacheSlowTask", "Baking Geometry Cache..."));
-	BakeTask->SlowTask->MakeDialog(true);
-	
-	double DeltaTime = DisplayRate.AsInterval() / NumSamplesPerFrame;	
+	// The slow task dialog is created on the first Tick: slow tasks must be destroyed in the reverse order of creation,
+	// and the caller's frame may hold one that ends long before this bake does.
+	const double DeltaTime = BakeTask->SampleIntervalTicks / Resolution.AsDecimal() / LocalSecondsPerRootSecond;
 	BakeTask->FixedDeltaTimeScope = MakeUnique<FEngineFixedDeltaTimeScope>(DeltaTime);
 	BakeTask->SequencerStateScope = MakeUnique<FSequencerSettingScope>(Sequencer);
 	BakeTask->ConsoleVariableOverrideScope = MakeUnique<FConsoleVariableOverrideScope>();
 	BakeTask->WorldTickEndDelegateScope = MakeUnique<FWorldTickEndDelegateScope>();
+
+	{
+		// Readback callbacks read CurrentBakeTask under this lock on worker threads
+		FScopeLock BakeTaskLifeTimeLock(&Baker.CurrentBakeTaskLifeTimeCriticalSection);
+		Baker.CurrentBakeTask = MoveTemp(BakeTask);
+	}
+	return true;
+}
+
+bool FGeometryCacheLevelSequenceBaker::IsBaking()
+{
+	return Get().CurrentBakeTask.IsValid();
+}
+
+void FGeometryCacheLevelSequenceBaker::CancelBake(const FString& Reason)
+{
+	FGeometryCacheLevelSequenceBaker& Baker = Get();
+	if (Baker.CurrentBakeTask)
+	{
+		if (TSharedPtr<ISequencer> Sequencer = Baker.CurrentBakeTask->Sequencer.Pin())
+		{
+			Sequencer->Pause();
+		}
+		Baker.EndTask(nullptr, Reason, true);
+	}
+}
+
+bool FGeometryCacheLevelSequenceBaker::RequestCancel()
+{
+	FGeometryCacheLevelSequenceBaker& Baker = Get();
+	if (!Baker.CurrentBakeTask)
+	{
+		return false;
+	}
+	Baker.CurrentBakeTask->bCancelRequested = true;
+	return true;
 }
 
 TArray<FGuid> FGeometryCacheLevelSequenceBaker::GetBindingsToBake(TSharedRef<ISequencer> InSequencer)
@@ -249,7 +420,12 @@ TArray<FGuid> FGeometryCacheLevelSequenceBaker::GetBindingsToBake(TSharedRef<ISe
 
 		CandidateBindings.Add(MovieSceneBinding.GetObjectGuid());
 	}
-	
+
+	return RemoveChildBindings(MovieScene, CandidateBindings);
+}
+
+TArray<FGuid> FGeometryCacheLevelSequenceBaker::RemoveChildBindings(UMovieScene* MovieScene, const TArray<FGuid>& CandidateBindings)
+{
 	// Skip a child binding if its parent binding is already getting baked
 	TArray<FMovieScenePossessable*> Possessables;
 	TArray<FMovieSceneSpawnable*> Spawnables;
@@ -275,14 +451,13 @@ TArray<FGuid> FGeometryCacheLevelSequenceBaker::GetBindingsToBake(TSharedRef<ISe
 	{
 		check(Possessable);
 		// Skip possessables that belong to a spawnable that we are already baking
-		for (FMovieSceneSpawnable* Spawnable : Spawnables)
+		const bool bOwnedBySpawnable = Spawnables.ContainsByPredicate([Possessable](const FMovieSceneSpawnable* Spawnable)
 		{
-			check(Spawnable);
-			
-			if (Spawnable->GetChildPossessables().Contains(Possessable->GetGuid()))
-			{
-				continue;
-			}
+			return Spawnable->GetChildPossessables().Contains(Possessable->GetGuid());
+		});
+		if (bOwnedBySpawnable)
+		{
+			continue;
 		}
 
 		// Skip possessables that belong to a Possessable that we are already baking
@@ -367,11 +542,60 @@ bool FGeometryCacheLevelSequenceBaker::GetGeometryCacheAssetPathFromUser(FString
 
 void FGeometryCacheLevelSequenceBaker::Tick(float DeltaTime)
 {
+	TSharedPtr<ISequencer> Sequencer = CurrentBakeTask->Sequencer.Pin();
+	if (!Sequencer)
+	{
+		EndTask(nullptr, TEXT("Sequencer was closed during the bake"));
+		return;
+	}
+
+	if (!CurrentBakeTask->SlowTask)
+	{
+		CurrentBakeTask->SlowTask = MakeUnique<FScopedSlowTask>(1.0f, LOCTEXT("BakeGeometryCacheSlowTask", "Baking Geometry Cache..."));
+		CurrentBakeTask->SlowTask->MakeDialog(true);
+	}
+
+	if (CurrentBakeTask->bCancelRequested || CurrentBakeTask->SlowTask->ShouldCancel() || (CurrentBakeTask->ShouldCancel && CurrentBakeTask->ShouldCancel()))
+	{
+		Sequencer->Pause();
+		EndTask(nullptr, TEXT("the bake was canceled"), true);
+		return;
+	}
+
+	if (Sequencer->GetFocusedMovieSceneSequence() != CurrentBakeTask->FocusedSequence.Get()
+		|| Sequencer->GetFocusedTemplateID() != CurrentBakeTask->FocusedTemplateID)
+	{
+		Sequencer->Pause();
+		EndTask(nullptr, TEXT("the focused sequence changed during the bake"));
+		return;
+	}
+
+	if (!CurrentBakeTask->SamplingError.IsEmpty())
+	{
+		Sequencer->Pause();
+		EndTask(nullptr, CurrentBakeTask->SamplingError);
+		return;
+	}
+
+	// Starting or stopping PIE can move Sequencer to another world, whose actors the bake must not mix in
+	const UObject* PlaybackContext = Sequencer->GetPlaybackContext();
+	const UWorld* PlaybackWorld = PlaybackContext ? PlaybackContext->GetWorld() : nullptr;
+	if (!PlaybackWorld || PlaybackWorld != CurrentBakeTask->PlaybackWorld.Get())
+	{
+		Sequencer->Pause();
+		EndTask(nullptr, TEXT("Sequencer's playback world changed during the bake"));
+		return;
+	}
+
+	// Playback starts from the world tick, right after the first sample is taken at the start of the range
 	if (CurrentBakeTask->Stage == EStage::Gather)
 	{
 		if (CurrentBakeTask->CurrentSampleIndex == 0)
 		{
-			CurrentBakeTask->PlaySequencer();
+			if (!CurrentBakeTask->bPassStarted)
+			{
+				CurrentBakeTask->MoveSequencerToStart();
+			}
 			return;
 		}
 
@@ -381,25 +605,51 @@ void FGeometryCacheLevelSequenceBaker::Tick(float DeltaTime)
 			{
 				return;
 			}
-			
+
 			CurrentBakeTask->CurrentSampleIndex = 0;
+			CurrentBakeTask->bPassStarted = false;
 			CurrentBakeTask->GatherStageComponentSettingScopes.Reset();
 			SetupComponentBakeTasks();
-		
-			CurrentBakeTask->Stage = EStage::RequestReadback;	
+
+			if (CurrentBakeTask->ComponentTasks.Num() == 0)
+			{
+				EndTask(nullptr, TEXT("the bindings have no skeletal mesh components to bake"));
+				return;
+			}
+
+			// Every sample keeps a position, normal and tangent per vertex until the asset is written
+			uint64 EstimatedBytes = 0;
+			for (const FComponentTask& ComponentTask : CurrentBakeTask->ComponentTasks)
+			{
+				const FSkeletalMeshRenderData* RenderData = ComponentTask.ComponentInfo.SkeletalMeshAsset ? ComponentTask.ComponentInfo.SkeletalMeshAsset->GetResourceForRendering() : nullptr;
+				const uint64 NumVertices = RenderData && RenderData->LODRenderData.IsValidIndex(LODIndexToBake) ? RenderData->LODRenderData[LODIndexToBake].GetNumVertices() : 0;
+				EstimatedBytes += uint64(CurrentBakeTask->NumSamples) * NumVertices * 3 * sizeof(FVector3f);
+			}
+			const uint64 AvailableBytes = FPlatformMemory::GetStats().AvailablePhysical;
+			if (EstimatedBytes > AvailableBytes / 2)
+			{
+				EndTask(nullptr, FString::Printf(TEXT("the bake would need about %.1f GB of memory but only %.1f GB is available; use fewer samples per frame or a shorter playback range"),
+					EstimatedBytes / double(1 << 30), AvailableBytes / double(1 << 30)));
+				return;
+			}
+
+			CurrentBakeTask->Stage = EStage::RequestReadback;
 		}
 	}
-		
+
 
 
 	if (CurrentBakeTask->Stage == EStage::RequestReadback)
 	{
 		if (CurrentBakeTask->CurrentSampleIndex == 0)
 		{
-			CurrentBakeTask->PlaySequencer();
+			if (!CurrentBakeTask->bPassStarted)
+			{
+				CurrentBakeTask->MoveSequencerToStart();
+			}
 			return;
 		}
-		
+
 		if (!CurrentBakeTask->IsSequencerPlaying())
 		{
 			if (CurrentBakeTask->CurrentSampleIndex < CurrentBakeTask->NumSamples)
@@ -413,43 +663,118 @@ void FGeometryCacheLevelSequenceBaker::Tick(float DeltaTime)
 
 	if (CurrentBakeTask->Stage == EStage::WriteToAsset)
 	{
-		if (!CurrentBakeTask->SlowTask->ShouldCancel())
+		if (CurrentBakeTask->NumComponentTasksPending > 0)
 		{
-			if (CurrentBakeTask->NumComponentTasksPending > 0)
-			{
-				return;
-			}
-			
-			WriteToAsset();
+			return;
 		}
 
-		EndTask();
+		FString Error;
+		UGeometryCache* GeometryCache = WriteToAsset(Error);
+		EndTask(GeometryCache, Error);
 	}
 }
 
 
-void FGeometryCacheLevelSequenceBaker::OnWorldTickEnd(UWorld*, ELevelTick, float)
+void FGeometryCacheLevelSequenceBaker::OnWorldTickEnd(UWorld* World, ELevelTick, float)
 {
-	if (CurrentBakeTask->Stage == EStage::Gather)
+	// Tick ends the bake once it sees Sequencer has closed
+	TSharedPtr<ISequencer> Sequencer = CurrentBakeTask->Sequencer.Pin();
+	if (!Sequencer)
 	{
-		if (CurrentBakeTask->CurrentSampleIndex < CurrentBakeTask->NumSamples)
-		{
-			Gather();
-			CurrentBakeTask->CurrentSampleIndex++;
-		}
 		return;
 	}
 
-	if (CurrentBakeTask->Stage == EStage::RequestReadback)
+	// Other worlds, such as asset editor preview scenes, tick too and must not add samples. If Sequencer moves to another
+	// world nothing is sampled, and Tick ends the bake.
+	if (!World || World != CurrentBakeTask->PlaybackWorld.Get())
 	{
-		if (CurrentBakeTask->CurrentSampleIndex < CurrentBakeTask->NumSamples)
+		return;
+	}
+
+	const bool bIsSamplingPass = CurrentBakeTask->Stage == EStage::Gather || CurrentBakeTask->Stage == EStage::RequestReadback;
+	if (!bIsSamplingPass || CurrentBakeTask->CurrentSampleIndex >= CurrentBakeTask->NumSamples || !CurrentBakeTask->SamplingError.IsEmpty())
+	{
+		return;
+	}
+
+	// The first sample of a pass is taken with Sequencer stopped at the start of the range, and playback starts right
+	// after it, so each later sample follows exactly one Sequencer update. Starting playback from Tick instead made the
+	// first sample depend on whether Sequencer or this baker ticked first in that frame.
+	const uint32 SampleIndex = CurrentBakeTask->CurrentSampleIndex;
+	if (SampleIndex == 0 && !CurrentBakeTask->bPassStarted)
+	{
+		return;
+	}
+
+	// Playback is started at 1x and each tick's delta time is one sample, so anything else scaling time breaks the bake
+	const bool bIsPlaying = CurrentBakeTask->IsSequencerPlaying();
+	if (bIsPlaying && Sequencer->GetPlaybackSpeed() != 1.0f)
+	{
+		CurrentBakeTask->SamplingError = TEXT("Sequencer's playback speed was changed during the bake");
+		return;
+	}
+	if (World->GetWorldSettings()->CinematicTimeDilation != 1.0f)
+	{
+		CurrentBakeTask->SamplingError = TEXT("the bake does not support cinematic time dilation, which Time Dilation tracks set");
+		return;
+	}
+
+	// Each sample must be taken at its own time, measured in unwarped time like playback itself. A playhead ahead of it,
+	// or a stopped one anywhere else, means something paused, moved or skipped playback and the sample would hold the
+	// wrong pose.
+	const double SampleTime = CurrentBakeTask->StartFrame.AsDecimal() + SampleIndex * CurrentBakeTask->SampleIntervalTicks;
+	const double PlayheadOffset = Sequencer->GetUnwarpedLocalTime().Time.AsDecimal() - SampleTime;
+	if (PlayheadOffset > CurrentBakeTask->SampleWindowAheadTicks)
+	{
+		CurrentBakeTask->SamplingError = bIsPlaying
+			? TEXT("Sequencer playback moved past a sample before it was baked")
+			: TEXT("Sequencer playback stopped before the end of the playback range");
+		return;
+	}
+	if (PlayheadOffset < -CurrentBakeTask->SampleWindowBehindTicks)
+	{
+		if (!bIsPlaying)
 		{
-			RequestReadback();	
-			CurrentBakeTask->CurrentSampleIndex++;
+			CurrentBakeTask->SamplingError = TEXT("Sequencer playback stopped before the end of the playback range");
+			return;
 		}
 
+		// Sequencer has not updated since the last sample. Give up if it keeps not getting closer, as in a focused
+		// subsequence that loops or plays backwards in its parent.
+		CurrentBakeTask->NumStalledWaits = PlayheadOffset > CurrentBakeTask->LastWaitOffsetTicks ? 0 : CurrentBakeTask->NumStalledWaits + 1;
+		CurrentBakeTask->LastWaitOffsetTicks = PlayheadOffset;
+		if (CurrentBakeTask->NumStalledWaits >= 3)
+		{
+			CurrentBakeTask->SamplingError = TEXT("Sequencer playback is not moving towards the next sample; the focused sequence may loop or play backwards in its parent");
+		}
 		return;
-	}	
+	}
+	CurrentBakeTask->LastWaitOffsetTicks = TNumericLimits<double>::Lowest();
+	CurrentBakeTask->NumStalledWaits = 0;
+
+	if (CurrentBakeTask->Stage == EStage::Gather)
+	{
+		if (!Gather())
+		{
+			return;
+		}
+	}
+	else
+	{
+		RequestReadback();
+	}
+	CurrentBakeTask->CurrentSampleIndex++;
+
+	if (SampleIndex == 0 && CurrentBakeTask->NumSamples > 1)
+	{
+		CurrentBakeTask->PlaySequencerForwards();
+	}
+	else if (CurrentBakeTask->CurrentSampleIndex == CurrentBakeTask->NumSamples && bIsPlaying)
+	{
+		// The pass ends on its last sample. Sequencer's own stop at the end of the range is judged in warped time, so a
+		// time warp can stop it early or never.
+		Sequencer->Pause();
+	}
 }
 
 bool FGeometryCacheLevelSequenceBaker::IsTickable() const
@@ -484,7 +809,7 @@ void FGeometryCacheLevelSequenceBaker::SetupComponentBakeTasks()
 	CurrentBakeTask->NumComponentTasksPending = CurrentBakeTask->ComponentTasks.Num();	
 }
 
-void FGeometryCacheLevelSequenceBaker::Gather()
+bool FGeometryCacheLevelSequenceBaker::Gather()
 {
 	TSharedPtr<ISequencer> Sequencer = CurrentBakeTask->Sequencer.Pin();
 	IMovieScenePlayer* MovieScenePlayer = Sequencer.Get();
@@ -525,22 +850,12 @@ void FGeometryCacheLevelSequenceBaker::Gather()
 					FName Name = SkeletalMeshComponent->GetFName();
 					if (FComponentInfo* ComponentInfo = ComponentInfosRef.Find(Name))
 					{
-						// At the moment we don't support changing mesh assets
-						if (!ensure(ComponentInfo->SkeletalMeshAsset == SkeletalMesh))
+						// At the moment we don't support changing mesh assets, which a skeletal mesh track can do
+						if (ComponentInfo->SkeletalMeshAsset != SkeletalMesh)
 						{
-							FNotificationInfo ErrorToast(
-								LOCTEXT("FailToBakeGeometryCache_Title",
-								        "Bake to Geometry Cache failed"));
-							ErrorToast.ExpireDuration = 10.0f;
-							ErrorToast.bFireAndForget = true;
-							ErrorToast.Image = FCoreStyle::Get().GetBrush(TEXT("MessageLog.Error"));
-							ErrorToast.SubText = LOCTEXT("FailToBakeGeometryCache_MismatchedMeshAsset",
-							                             "Changing Skeletal Mesh Asset during Playback is not Supported");
-							FSlateNotificationManager::Get().AddNotification(ErrorToast);
-
 							// clear the task and abort
-							EndTask();
-							return;
+							EndTask(nullptr, TEXT("changing the Skeletal Mesh asset during playback is not supported"));
+							return false;
 						}
 					}
 
@@ -577,6 +892,7 @@ void FGeometryCacheLevelSequenceBaker::Gather()
 	}
 
 	CurrentBakeTask->UpdateGatherProgress();
+	return true;
 }
 
 void FGeometryCacheLevelSequenceBaker::RequestReadback()
@@ -636,13 +952,15 @@ void FGeometryCacheLevelSequenceBaker::RequestReadback()
 				[
 					Transform,
 					SampleIndex = CurrentBakeTask->CurrentSampleIndex,
-					TaskIndex
+					TaskIndex,
+					BakeId = CurrentBakeTask->BakeId
 				](const FMeshDeformerGeometryReadbackVertexDataArrays& VertexDataArrays)
 				{
-					// Making sure current bake task is alive when this callback is invoked on a worker thread
+					// Making sure current bake task is alive when this callback is invoked on a worker thread, and is the
+					// bake that requested it rather than one started after it ended
 					FScopeLock BakeTaskLifeTimeLock(&Get().CurrentBakeTaskLifeTimeCriticalSection);
-					TUniquePtr<FBakeTask>& BakeTask = Get().CurrentBakeTask; 
-					if (BakeTask == nullptr)
+					TUniquePtr<FBakeTask>& BakeTask = Get().CurrentBakeTask;
+					if (BakeTask == nullptr || BakeTask->BakeId != BakeId)
 					{
 						return;
 					}
@@ -687,7 +1005,7 @@ void FGeometryCacheLevelSequenceBaker::RequestReadback()
 						}
 					}
 
-					OnReadbackResultConfirmed(ComponentTask, SampleIndex, bMeshAvailable);	
+					OnReadbackResultConfirmed(ComponentTask, SampleIndex, bMeshAvailable, BakeId);	
 				};
 				
 			Component->RequestReadbackRenderGeometry(MoveTemp(Request));
@@ -698,13 +1016,29 @@ void FGeometryCacheLevelSequenceBaker::RequestReadback()
 		if (!bReadbackRequested)
 		{
 			constexpr bool bMeshAvailable = false;
-			OnReadbackResultConfirmed(ComponentTask, CurrentBakeTask->CurrentSampleIndex, bMeshAvailable);		
+			OnReadbackResultConfirmed(ComponentTask, CurrentBakeTask->CurrentSampleIndex, bMeshAvailable, CurrentBakeTask->BakeId);		
 		}
 	}
 }
 
-void FGeometryCacheLevelSequenceBaker::WriteToAsset()
+UGeometryCache* FGeometryCacheLevelSequenceBaker::WriteToAsset(FString& OutError)
 {
+	const bool bAnyMeshVisible = CurrentBakeTask->ComponentTasks.ContainsByPredicate([](const FComponentTask& Task)
+	{
+		return Task.VisibilitySamples.ContainsByPredicate([](const FVisibilitySample& Sample) { return Sample.bVisible; });
+	});
+	if (!bAnyMeshVisible)
+	{
+		OutError = TEXT("no skeletal mesh geometry could be read back during the bake; the meshes may be hidden or have no mesh deformer");
+		return nullptr;
+	}
+
+	// The bake took many frames, so something may have been created at the path since it started
+	if (!IsAssetPathFree(CurrentBakeTask->PackageName, OutError))
+	{
+		return nullptr;
+	}
+
 	UPackage* Package = CreatePackage(*CurrentBakeTask->PackageName);
 	check(Package);
 	UGeometryCache* GeometryCache = NewObject<UGeometryCache>(Package, *CurrentBakeTask->AssetName, RF_Public | RF_Standalone);
@@ -809,6 +1143,8 @@ void FGeometryCacheLevelSequenceBaker::WriteToAsset()
 			Notification->SetCompletionState(SNotificationItem::CS_Success);
 		}
 	}
+
+	return GeometryCache;
 }
 
 FGeometryCacheLevelSequenceBaker::FSkeletalMeshComponentSettingScope::FSkeletalMeshComponentSettingScope(USkeletalMeshComponent* InComponent)
@@ -835,7 +1171,7 @@ FGeometryCacheLevelSequenceBaker::FSkeletalMeshComponentSettingScope::~FSkeletal
 	}
 }
 
-void FGeometryCacheLevelSequenceBaker::OnReadbackResultConfirmed(FComponentTask& ComponentTask, int32 SampleIndex, bool bMeshAvailable)
+void FGeometryCacheLevelSequenceBaker::OnReadbackResultConfirmed(FComponentTask& ComponentTask, int32 SampleIndex, bool bMeshAvailable, uint32 BakeId)
 {
 	ComponentTask.VisibilitySamples[SampleIndex].FrameIndex = SampleIndex;
 	ComponentTask.VisibilitySamples[SampleIndex].bVisible = bMeshAvailable;
@@ -846,9 +1182,9 @@ void FGeometryCacheLevelSequenceBaker::OnReadbackResultConfirmed(FComponentTask&
 	}
 	else
 	{
-		FFunctionGraphTask::CreateAndDispatchWhenReady([]()
+		FFunctionGraphTask::CreateAndDispatchWhenReady([BakeId]()
 		{
-			if (Get().CurrentBakeTask)
+			if (Get().CurrentBakeTask && Get().CurrentBakeTask->BakeId == BakeId)
 			{
 				Get().CurrentBakeTask->UpdateBakeProgress();
 			}
@@ -879,12 +1215,15 @@ FGeometryCacheLevelSequenceBaker::FEngineFixedDeltaTimeScope::~FEngineFixedDelta
 FGeometryCacheLevelSequenceBaker::FSequencerSettingScope::FSequencerSettingScope(TSharedPtr<ISequencer> InSequencer)
 {
 	Sequencer = InSequencer;
-	PreviousLocalTime = InSequencer->GetLocalTime();
-	PreviousLoopMode = InSequencer->GetSequencerSettings()->GetLoopMode();
-	InSequencer->GetSequencerSettings()->SetLoopMode(ESequencerLoopMode::SLM_NoLoop);
+	Settings = InSequencer->GetSequencerSettings();
+	PreviousGlobalTime = InSequencer->GetGlobalTime();
+	PreviousPlaybackSpeed = InSequencer->GetPlaybackSpeed();
+	PreviousLoopMode = Settings->GetLoopMode();
+	Settings->SetLoopMode(ESequencerLoopMode::SLM_NoLoop);
 
-	UMovieSceneSequence* MovieSceneSequence = InSequencer->GetFocusedMovieSceneSequence();
-	UMovieScene* MovieScene = MovieSceneSequence->GetMovieScene();
+	// The time controller follows the root sequence's clock even when a subsequence is focused
+	RootSequence = InSequencer->GetRootMovieSceneSequence();
+	MovieScene = RootSequence->GetMovieScene();
 
 	// ensure 1 sample per tick
 	PreviousClockSource = MovieScene->GetClockSource();
@@ -894,15 +1233,27 @@ FGeometryCacheLevelSequenceBaker::FSequencerSettingScope::FSequencerSettingScope
 
 FGeometryCacheLevelSequenceBaker::FSequencerSettingScope::~FSequencerSettingScope()
 {
-	if (ensure(Sequencer.Pin()))
+	// Sequencer can close mid-bake, but the clock source is saved with the sequence and the loop mode with the
+	// settings, so both must still be restored
+	if (UMovieScene* PinnedMovieScene = MovieScene.Get())
 	{
-		UMovieSceneSequence* MovieSceneSequence = Sequencer.Pin()->GetFocusedMovieSceneSequence();
-		UMovieScene* MovieScene = MovieSceneSequence->GetMovieScene();
-		MovieScene->SetClockSource(PreviousClockSource);
-		Sequencer.Pin()->ResetTimeController();
-		
-		Sequencer.Pin()->GetSequencerSettings()->SetLoopMode(PreviousLoopMode);
-		Sequencer.Pin()->SetLocalTime(PreviousLocalTime.Time);
+		PinnedMovieScene->SetClockSource(PreviousClockSource);
+	}
+
+	if (USequencerSettings* PinnedSettings = Settings.Get())
+	{
+		PinnedSettings->SetLoopMode(PreviousLoopMode);
+	}
+
+	if (TSharedPtr<ISequencer> PinnedSequencer = Sequencer.Pin())
+	{
+		PinnedSequencer->ResetTimeController();
+		PinnedSequencer->SetPlaybackSpeed(PreviousPlaybackSpeed);
+		// The saved time belongs to the root the bake started in, which Sequencer may have replaced
+		if (PinnedSequencer->GetRootMovieSceneSequence() == RootSequence.Get())
+		{
+			PinnedSequencer->SetGlobalTime(PreviousGlobalTime.ConvertTo(PinnedSequencer->GetRootTickResolution()));
+		}
 	}
 }
 
@@ -951,32 +1302,83 @@ bool FGeometryCacheLevelSequenceBaker::FBakeTask::IsSequencerPlaying()
 	return Sequencer.Pin()->GetPlaybackStatus() == EMovieScenePlayerStatus::Playing;
 }
 
-void FGeometryCacheLevelSequenceBaker::FBakeTask::PlaySequencer()
+void FGeometryCacheLevelSequenceBaker::FBakeTask::MoveSequencerToStart()
 {
-	Sequencer.Pin()->SetLocalTime(StartFrame);
-	Sequencer.Pin()->PlayTo({EndFrame, EUpdatePositionMethod::Play});
+	TSharedPtr<ISequencer> PinnedSequencer = Sequencer.Pin();
+	if (IsSequencerPlaying())
+	{
+		PinnedSequencer->Pause();
+	}
+	{
+		// Playback and the sample times are in unwarped time, so the start must be too
+		UE::Sequencer::FTimeDomainOverride UnwarpedTime = PinnedSequencer->OverrideTimeDomain(UE::Sequencer::ETimeDomain::Unwarped);
+		PinnedSequencer->SetLocalTime(StartFrame);
+	}
+	bPassStarted = true;
+}
+
+void FGeometryCacheLevelSequenceBaker::FBakeTask::PlaySequencerForwards()
+{
+	// Pausing restores the speed from before playback, so set it every time playback starts. PlayTo is avoided: it picks
+	// its direction by comparing the warped playhead with an unwarped target, so a time warp can make it play backwards.
+	TSharedPtr<ISequencer> PinnedSequencer = Sequencer.Pin();
+	PinnedSequencer->SetPlaybackSpeed(1.0f);
+	PinnedSequencer->OnPlay(false);
 }
 
 void FGeometryCacheLevelSequenceBaker::FBakeTask::UpdateGatherProgress()
 {
-	SlowTask->EnterProgressFrame(AmountOfWorkGatherStage/NumSamples);
+	if (SlowTask)
+	{
+		SlowTask->EnterProgressFrame(AmountOfWorkGatherStage/NumSamples);
+	}
 }
 
 void FGeometryCacheLevelSequenceBaker::FBakeTask::UpdateBakeProgress()
 {
-	SlowTask->EnterProgressFrame(AmountOfWorkBakeStage/(NumSamples * ComponentTasks.Num()));
+	if (SlowTask && ComponentTasks.Num() > 0)
+	{
+		SlowTask->EnterProgressFrame(AmountOfWorkBakeStage/(NumSamples * ComponentTasks.Num()));
+	}
 }
 
 void FGeometryCacheLevelSequenceBaker::FBakeTask::TickProgress()
 {
-	SlowTask->TickProgress();
+	if (SlowTask)
+	{
+		SlowTask->TickProgress();
+	}
 }
 
-void FGeometryCacheLevelSequenceBaker::EndTask()
+void FGeometryCacheLevelSequenceBaker::EndTask(UGeometryCache* GeometryCache, FString Error, bool bCanceled)
 {
-	// Make sure to wait for ongoing readback callbacks to finish
-	FScopeLock BakeTaskLifeTimeLock(&CurrentBakeTaskLifeTimeCriticalSection);
-	CurrentBakeTask = nullptr;
+	FOnBakeComplete OnComplete = MoveTemp(CurrentBakeTask->OnComplete);
+
+	TUniquePtr<FBakeTask> EndedTask;
+	{
+		// Make sure to wait for ongoing readback callbacks to finish
+		FScopeLock BakeTaskLifeTimeLock(&CurrentBakeTaskLifeTimeCriticalSection);
+		EndedTask = MoveTemp(CurrentBakeTask);
+	}
+	// Restoring Sequencer and the components evaluates the sequence, so do it without holding the lock that readback
+	// callbacks on render workers wait on
+	EndedTask.Reset();
+
+	// Logged here as well because a script caller may have dropped the result
+	if (!Error.IsEmpty())
+	{
+		UE_LOGF(LogGeometryCacheLevelSequenceBaker, Warning, "Bake to Geometry Cache did not complete: %ls", *Error);
+	}
+
+	// Called after the task is gone so that OnComplete can start another bake
+	if (OnComplete)
+	{
+		OnComplete(GeometryCache, Error);
+	}
+	else if (!Error.IsEmpty() && !bCanceled)
+	{
+		ShowErrorToast(FText::FromString(Error));
+	}
 }
 
 #undef LOCTEXT_NAMESPACE

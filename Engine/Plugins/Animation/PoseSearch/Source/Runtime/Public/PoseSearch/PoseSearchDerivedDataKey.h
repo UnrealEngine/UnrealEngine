@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -17,7 +18,7 @@ namespace UE::PoseSearch
 using HashDigestType = FBlake3Hash;
 using HashBuilderType = FBlake3;
 
-static UObject* GetNonPackageOuter(UObject* Object)
+static UObject* GetNonPackageOuter(const UObject* Object)
 {
 	if (UObject* Outer = Object->GetOuter())
 	{

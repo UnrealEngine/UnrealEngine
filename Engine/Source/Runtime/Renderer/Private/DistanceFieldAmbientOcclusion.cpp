@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "DistanceFieldAmbientOcclusion.h"
 #include "DataDrivenShaderPlatformInfo.h"
@@ -16,7 +17,6 @@
 #include "VisualizeTexture.h"
 #include "RayTracing/RaytracingOptions.h"
 #include "Lumen/Lumen.h"
-#include "MegaLights/MegaLights.h"
 #include "ScenePrivate.h"
 #include "SceneProxies/SkyLightSceneProxy.h"
 #include "Substrate/Substrate.h"
@@ -763,7 +763,8 @@ bool ShouldPrepareForDistanceFieldAO(const FSceneRenderUpdateInputs& SceneUpdate
 
 bool ShouldPrepareGlobalDistanceField(const FSceneRenderer* Renderer)
 {
-	if (!DoesProjectSupportDistanceFields() || !UseGlobalDistanceField())
+	// The global distance field update shaders compile under ShouldCompileDistanceFieldAOShaders.
+	if (!DoesProjectSupportDistanceFields() || !UseGlobalDistanceField() || !ShouldCompileDistanceFieldAOShaders(Renderer->ShaderPlatform))
 	{
 		return false;
 	}
@@ -793,11 +794,6 @@ bool ShouldPrepareGlobalDistanceField(const FSceneRenderer* Renderer)
 	}
 
 	if (Renderer->IsLumenEnabled(View) && Lumen::UseGlobalSDFObjectGrid(ViewFamily))
-	{
-		return true;
-	}
-
-	if (MegaLights::IsUsingGlobalSDF(ViewFamily))
 	{
 		return true;
 	}

@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "CaptureManagerIngestBlueprintLibrary.h"
+#include "CaptureManagerIngestAsyncResult.h"
 #include "CaptureManagerIngestLog.h"
 
 #include "Async/StopToken.h"
@@ -23,6 +25,7 @@
 #include "Async/HelperFunctions.h"
 #include "Asset/CaptureAssetSanitization.h"
 #include "Misc/Guid.h"
+#include "Kismet/KismetSystemLibrary.h"
 #include "Misc/Paths.h"
 
 DEFINE_LOG_CATEGORY(LogCaptureManagerIngest);
@@ -35,7 +38,8 @@ namespace UE::CaptureManager::Ingest::Private
 // Mirrors FLiveLinkHubImportWorker::EvaluateSettings: pre-substitutes general named args
 // (id, device, slate, take) then evaluates remaining naming tokens via the subsystem.
 // Safe to call from any thread - marshals the subsystem call to the game thread internally.
-static FString EvaluateMediaDirectory(const FTakeMetadata& InMetadata, const UCaptureManagerEditorSettings* Settings)
+// Unset when the editor began exiting before the game thread could evaluate it.
+static TOptional<FString> EvaluateMediaDirectory(const FTakeMetadata& InMetadata, const UCaptureManagerEditorSettings* Settings)
 {
 	FStringFormatNamedArguments GeneralNamedArgs;
 	if (const TObjectPtr<const UCaptureManagerIngestNamingTokens> Tokens = Settings->GetGeneralNamingTokens())
@@ -50,7 +54,7 @@ static FString EvaluateMediaDirectory(const FTakeMetadata& InMetadata, const UCa
 
 	FString Result;
 	// Naming tokens subsystem consults asset registry - must run on game thread.
-	CallOnGameThread(
+	const bool bEvaluated = TryCallOnGameThread(
 		[&Result, &MediaDir, Settings]()
 		{
 			UNamingTokensEngineSubsystem* NamingTokensSubsystem = GEngine ? GEngine->GetEngineSubsystem<UNamingTokensEngineSubsystem>() : nullptr;
@@ -68,6 +72,11 @@ static FString EvaluateMediaDirectory(const FTakeMetadata& InMetadata, const UCa
 			Result = NamingTokensSubsystem->EvaluateTokenString(MediaDir, NamingTokenArgs).EvaluatedText.ToString();
 		}
 	);
+
+	if (!bEvaluated)
+	{
+		return {};
+	}
 
 	return Result;
 }
@@ -106,7 +115,14 @@ static bool BuildPipelineOptions(
 	FText& OutErrorMessage
 )
 {
-	const FString WorkingDirectory = EvaluateMediaDirectory(InMetadata, Settings);
+	const TOptional<FString> EvaluatedDirectory = EvaluateMediaDirectory(InMetadata, Settings);
+	if (!EvaluatedDirectory.IsSet())
+	{
+		OutErrorMessage = LOCTEXT("IngestInterruptedByExit", "Ingest was interrupted because the editor is shutting down");
+		return false;
+	}
+
+	const FString& WorkingDirectory = EvaluatedDirectory.GetValue();
 	if (WorkingDirectory.IsEmpty())
 	{
 		OutErrorMessage = LOCTEXT("MediaDirectoryEvaluatedEmpty", "Media directory evaluated to an empty path");
@@ -147,7 +163,9 @@ static UFootageCaptureData* IngestTakeArchive_Internal(
 	const FString& InTakeArchivePath,
 	const FCaptureManagerConversionParams& InParams,
 	FText& OutErrorMessage,
-	TOptional<UE::CaptureManager::FStopToken> InStopToken = {}
+	TOptional<UE::CaptureManager::FStopToken> InStopToken = {},
+	FCaptureManagerIngestConversionProgress InOnConversionProgress = FCaptureManagerIngestConversionProgress(),
+	UE::CaptureManager::EIngestAssetCreationProgress InAssetCreationProgress = UE::CaptureManager::EIngestAssetCreationProgress::Dialog
 )
 {
 	using namespace UE::CaptureManager;
@@ -237,10 +255,11 @@ static UFootageCaptureData* IngestTakeArchive_Internal(
 	{
 		return nullptr;
 	}
+	Options.AssetCreationProgress = InAssetCreationProgress;
 
 
 	const FString TakeOriginDirectory = FPaths::GetPath(TakeMetadataFilePath);
-	return IngestFromMetadata(TakeMetadata.GetValue(), TakeOriginDirectory, InParams, Options, OutErrorMessage, InStopToken);
+	return IngestFromMetadata(TakeMetadata.GetValue(), TakeOriginDirectory, InParams, Options, OutErrorMessage, InStopToken, MoveTemp(InOnConversionProgress));
 }
 
 static UFootageCaptureData* IngestMonoVideo_Internal(
@@ -250,7 +269,9 @@ static UFootageCaptureData* IngestMonoVideo_Internal(
 	int32 InTakeNumber,
 	const FCaptureManagerConversionParams& InParams,
 	FText& OutErrorMessage,
-	TOptional<UE::CaptureManager::FStopToken> InStopToken = {}
+	TOptional<UE::CaptureManager::FStopToken> InStopToken = {},
+	FCaptureManagerIngestConversionProgress InOnConversionProgress = FCaptureManagerIngestConversionProgress(),
+	UE::CaptureManager::EIngestAssetCreationProgress InAssetCreationProgress = UE::CaptureManager::EIngestAssetCreationProgress::Dialog
 )
 {
 	using namespace UE::CaptureManager;
@@ -312,10 +333,11 @@ static UFootageCaptureData* IngestMonoVideo_Internal(
 	{
 		return nullptr;
 	}
+	Options.AssetCreationProgress = InAssetCreationProgress;
 
 
 	const FString TakeOriginDirectory = FPaths::GetPath(InVideoFilePath);
-	return IngestFromMetadata(TakeMetadata.GetValue(), TakeOriginDirectory, InParams, Options, OutErrorMessage, InStopToken);
+	return IngestFromMetadata(TakeMetadata.GetValue(), TakeOriginDirectory, InParams, Options, OutErrorMessage, InStopToken, MoveTemp(InOnConversionProgress));
 }
 
 static UFootageCaptureData* IngestStereoVideo_Internal(
@@ -327,7 +349,9 @@ static UFootageCaptureData* IngestStereoVideo_Internal(
 	int32 InTakeNumber,
 	const FCaptureManagerConversionParams& InParams,
 	FText& OutErrorMessage,
-	TOptional<UE::CaptureManager::FStopToken> InStopToken = {}
+	TOptional<UE::CaptureManager::FStopToken> InStopToken = {},
+	FCaptureManagerIngestConversionProgress InOnConversionProgress = FCaptureManagerIngestConversionProgress(),
+	UE::CaptureManager::EIngestAssetCreationProgress InAssetCreationProgress = UE::CaptureManager::EIngestAssetCreationProgress::Dialog
 )
 {
 	using namespace UE::CaptureManager;
@@ -422,17 +446,20 @@ static UFootageCaptureData* IngestStereoVideo_Internal(
 	{
 		return nullptr;
 	}
+	Options.AssetCreationProgress = InAssetCreationProgress;
 
 
 	const FString TakeOriginDirectory = FPaths::GetPath(InVideoPathA);
-	return IngestFromMetadata(TakeMetadata.GetValue(), TakeOriginDirectory, InParams, Options, OutErrorMessage, InStopToken);
+	return IngestFromMetadata(TakeMetadata.GetValue(), TakeOriginDirectory, InParams, Options, OutErrorMessage, InStopToken, MoveTemp(InOnConversionProgress));
 }
 
 static UFootageCaptureData* IngestLiveLinkFace_Internal(
 	const FString& InTakeDirectoryPath,
 	const FCaptureManagerConversionParams& InParams,
 	FText& OutErrorMessage,
-	TOptional<UE::CaptureManager::FStopToken> InStopToken = {}
+	TOptional<UE::CaptureManager::FStopToken> InStopToken = {},
+	FCaptureManagerIngestConversionProgress InOnConversionProgress = FCaptureManagerIngestConversionProgress(),
+	UE::CaptureManager::EIngestAssetCreationProgress InAssetCreationProgress = UE::CaptureManager::EIngestAssetCreationProgress::Dialog
 )
 {
 	using namespace UE::CaptureManager;
@@ -499,16 +526,18 @@ static UFootageCaptureData* IngestLiveLinkFace_Internal(
 	{
 		return nullptr;
 	}
+	Options.AssetCreationProgress = InAssetCreationProgress;
 
 
-	return IngestFromMetadata(TakeMetadata.GetValue(), InTakeDirectoryPath, InParams, Options, OutErrorMessage, InStopToken);
+	return IngestFromMetadata(TakeMetadata.GetValue(), InTakeDirectoryPath, InParams, Options, OutErrorMessage, InStopToken, MoveTemp(InOnConversionProgress));
 }
 
 static UFootageCaptureData* IngestCalibration_Internal(
 	const FString& InCalibrationFilePath,
 	const FString& InCalibrationName,
 	FText& OutErrorMessage,
-	TOptional<UE::CaptureManager::FStopToken> InStopToken = {}
+	TOptional<UE::CaptureManager::FStopToken> InStopToken = {},
+	UE::CaptureManager::EIngestAssetCreationProgress InAssetCreationProgress = UE::CaptureManager::EIngestAssetCreationProgress::Dialog
 )
 {
 	using namespace UE::CaptureManager;
@@ -572,6 +601,7 @@ static UFootageCaptureData* IngestCalibration_Internal(
 	{
 		return nullptr;
 	}
+	Options.AssetCreationProgress = InAssetCreationProgress;
 
 
 	const FString TakeOriginDirectory = FPaths::GetPath(InCalibrationFilePath);
@@ -582,6 +612,23 @@ static UFootageCaptureData* IngestCalibration_Internal(
 // ---------------------------------------------------------------------------
 // UFUNCTION wrappers
 // ---------------------------------------------------------------------------
+
+// Shared by the delegate-based Blueprint functions (no progress, asset-creation dialog kept) and the
+// Start*Ingest script/AI functions (progress feeds the result and its toast, no dialog). OnConversionProgress runs on
+// worker threads; see FCaptureManagerIngestConversionProgress.
+static int32 RunTakeArchiveIngestAsync(FString InTakeArchivePath, FCaptureManagerConversionParams InParams,
+	FCaptureManagerIngestSuccess OnSuccess, FCaptureManagerIngestFailed OnFailure, FCaptureManagerIngestConversionProgress OnConversionProgress,
+	UE::CaptureManager::EIngestAssetCreationProgress InAssetCreationProgress);
+static int32 RunMonoVideoIngestAsync(FString InVideoFilePath, FString InAudioFilePath, FString InSlate, int32 InTakeNumber,
+	FCaptureManagerConversionParams InParams, FCaptureManagerIngestSuccess OnSuccess, FCaptureManagerIngestFailed OnFailure,
+	FCaptureManagerIngestConversionProgress OnConversionProgress, UE::CaptureManager::EIngestAssetCreationProgress InAssetCreationProgress);
+static int32 RunStereoVideoIngestAsync(FString InVideoPathA, FString InVideoPathB, FString InAudioFilePath, FString InCalibrationFilePath,
+	FString InSlate, int32 InTakeNumber, FCaptureManagerConversionParams InParams, FCaptureManagerIngestSuccess OnSuccess,
+	FCaptureManagerIngestFailed OnFailure, FCaptureManagerIngestConversionProgress OnConversionProgress,
+	UE::CaptureManager::EIngestAssetCreationProgress InAssetCreationProgress);
+static int32 RunLiveLinkFaceIngestAsync(FString InTakeDirectoryPath, FCaptureManagerConversionParams InParams,
+	FCaptureManagerIngestSuccess OnSuccess, FCaptureManagerIngestFailed OnFailure, FCaptureManagerIngestConversionProgress OnConversionProgress,
+	UE::CaptureManager::EIngestAssetCreationProgress InAssetCreationProgress);
 
 UFootageCaptureData* UCaptureManagerIngestBlueprintLibrary::IngestTakeArchiveSync(
 	const FString& InTakeArchivePath,
@@ -599,13 +646,26 @@ int32 UCaptureManagerIngestBlueprintLibrary::IngestTakeArchive(
 	FCaptureManagerIngestFailed OnFailure
 )
 {
+	return RunTakeArchiveIngestAsync(MoveTemp(InTakeArchivePath), MoveTemp(InParams), MoveTemp(OnSuccess), MoveTemp(OnFailure), FCaptureManagerIngestConversionProgress(),
+		UE::CaptureManager::EIngestAssetCreationProgress::Dialog);
+}
+
+static int32 RunTakeArchiveIngestAsync(
+	FString InTakeArchivePath,
+	FCaptureManagerConversionParams InParams,
+	FCaptureManagerIngestSuccess OnSuccess,
+	FCaptureManagerIngestFailed OnFailure,
+	FCaptureManagerIngestConversionProgress OnConversionProgress,
+	UE::CaptureManager::EIngestAssetCreationProgress InAssetCreationProgress
+)
+{
 	return UE::CaptureManager::RunIngestAsync(
 		ECaptureManagerIngestType::TakeArchive,
-		[Path = MoveTemp(InTakeArchivePath), Params = MoveTemp(InParams)]
+		[Path = MoveTemp(InTakeArchivePath), Params = MoveTemp(InParams), OnConversionProgress = MoveTemp(OnConversionProgress), InAssetCreationProgress]
 		(FText& OutError, int32 IngestId, const UE::CaptureManager::FStopToken& StopToken)
 		{
 			UE_LOG(LogCaptureManagerIngest, Display, TEXT("Ingesting as TakeArchive (IngestId=%d): %s"), IngestId, *Path);
-			return IngestTakeArchive_Internal(Path, Params, OutError, StopToken);
+			return IngestTakeArchive_Internal(Path, Params, OutError, StopToken, OnConversionProgress, InAssetCreationProgress);
 		},
 		MoveTemp(OnSuccess),
 		MoveTemp(OnFailure)
@@ -634,14 +694,32 @@ int32 UCaptureManagerIngestBlueprintLibrary::IngestMonoVideo(
 	FCaptureManagerIngestFailed OnFailure
 )
 {
+	return RunMonoVideoIngestAsync(MoveTemp(InVideoFilePath), MoveTemp(InAudioFilePath), MoveTemp(InSlate), InTakeNumber,
+		MoveTemp(InParams), MoveTemp(OnSuccess), MoveTemp(OnFailure), FCaptureManagerIngestConversionProgress(),
+		UE::CaptureManager::EIngestAssetCreationProgress::Dialog);
+}
+
+static int32 RunMonoVideoIngestAsync(
+	FString InVideoFilePath,
+	FString InAudioFilePath,
+	FString InSlate,
+	int32 InTakeNumber,
+	FCaptureManagerConversionParams InParams,
+	FCaptureManagerIngestSuccess OnSuccess,
+	FCaptureManagerIngestFailed OnFailure,
+	FCaptureManagerIngestConversionProgress OnConversionProgress,
+	UE::CaptureManager::EIngestAssetCreationProgress InAssetCreationProgress
+)
+{
 	return UE::CaptureManager::RunIngestAsync(
 		ECaptureManagerIngestType::MonoVideo,
 		[VideoPath = MoveTemp(InVideoFilePath), AudioPath = MoveTemp(InAudioFilePath),
-		 Slate = MoveTemp(InSlate), TakeNumber = InTakeNumber, Params = MoveTemp(InParams)]
+		 Slate = MoveTemp(InSlate), TakeNumber = InTakeNumber, Params = MoveTemp(InParams),
+		 OnConversionProgress = MoveTemp(OnConversionProgress), InAssetCreationProgress]
 		(FText& OutError, int32 IngestId, const UE::CaptureManager::FStopToken& StopToken)
 		{
 			UE_LOG(LogCaptureManagerIngest, Display, TEXT("Ingesting as MonoVideo (IngestId=%d): %s"), IngestId, *VideoPath);
-			return IngestMonoVideo_Internal(VideoPath, AudioPath, Slate, TakeNumber, Params, OutError, StopToken);
+			return IngestMonoVideo_Internal(VideoPath, AudioPath, Slate, TakeNumber, Params, OutError, StopToken, OnConversionProgress, InAssetCreationProgress);
 		},
 		MoveTemp(OnSuccess),
 		MoveTemp(OnFailure)
@@ -674,16 +752,36 @@ int32 UCaptureManagerIngestBlueprintLibrary::IngestStereoVideo(
 	FCaptureManagerIngestFailed OnFailure
 )
 {
+	return RunStereoVideoIngestAsync(MoveTemp(InVideoPathA), MoveTemp(InVideoPathB), MoveTemp(InAudioFilePath), MoveTemp(InCalibrationFilePath),
+		MoveTemp(InSlate), InTakeNumber, MoveTemp(InParams), MoveTemp(OnSuccess), MoveTemp(OnFailure), FCaptureManagerIngestConversionProgress(),
+		UE::CaptureManager::EIngestAssetCreationProgress::Dialog);
+}
+
+static int32 RunStereoVideoIngestAsync(
+	FString InVideoPathA,
+	FString InVideoPathB,
+	FString InAudioFilePath,
+	FString InCalibrationFilePath,
+	FString InSlate,
+	int32 InTakeNumber,
+	FCaptureManagerConversionParams InParams,
+	FCaptureManagerIngestSuccess OnSuccess,
+	FCaptureManagerIngestFailed OnFailure,
+	FCaptureManagerIngestConversionProgress OnConversionProgress,
+	UE::CaptureManager::EIngestAssetCreationProgress InAssetCreationProgress
+)
+{
 	return UE::CaptureManager::RunIngestAsync(
 		ECaptureManagerIngestType::StereoVideo,
 		[VideoA = MoveTemp(InVideoPathA), VideoB = MoveTemp(InVideoPathB),
 		 Audio = MoveTemp(InAudioFilePath), Calibration = MoveTemp(InCalibrationFilePath),
 		 Slate = MoveTemp(InSlate),
-		 TakeNumber = InTakeNumber, Params = MoveTemp(InParams)]
+		 TakeNumber = InTakeNumber, Params = MoveTemp(InParams),
+		 OnConversionProgress = MoveTemp(OnConversionProgress), InAssetCreationProgress]
 		(FText& OutError, int32 IngestId, const UE::CaptureManager::FStopToken& StopToken)
 		{
 			UE_LOG(LogCaptureManagerIngest, Display, TEXT("Ingesting as StereoVideo (IngestId=%d): A=%s, B=%s"), IngestId, *VideoA, *VideoB);
-			return IngestStereoVideo_Internal(VideoA, VideoB, Audio, Calibration, Slate, TakeNumber, Params, OutError, StopToken);
+			return IngestStereoVideo_Internal(VideoA, VideoB, Audio, Calibration, Slate, TakeNumber, Params, OutError, StopToken, OnConversionProgress, InAssetCreationProgress);
 		},
 		MoveTemp(OnSuccess),
 		MoveTemp(OnFailure)
@@ -706,13 +804,26 @@ int32 UCaptureManagerIngestBlueprintLibrary::IngestLiveLinkFace(
 	FCaptureManagerIngestFailed OnFailure
 )
 {
+	return RunLiveLinkFaceIngestAsync(MoveTemp(InTakeDirectoryPath), MoveTemp(InParams), MoveTemp(OnSuccess), MoveTemp(OnFailure), FCaptureManagerIngestConversionProgress(),
+		UE::CaptureManager::EIngestAssetCreationProgress::Dialog);
+}
+
+static int32 RunLiveLinkFaceIngestAsync(
+	FString InTakeDirectoryPath,
+	FCaptureManagerConversionParams InParams,
+	FCaptureManagerIngestSuccess OnSuccess,
+	FCaptureManagerIngestFailed OnFailure,
+	FCaptureManagerIngestConversionProgress OnConversionProgress,
+	UE::CaptureManager::EIngestAssetCreationProgress InAssetCreationProgress
+)
+{
 	return UE::CaptureManager::RunIngestAsync(
 		ECaptureManagerIngestType::LiveLinkFace,
-		[Path = MoveTemp(InTakeDirectoryPath), Params = MoveTemp(InParams)]
+		[Path = MoveTemp(InTakeDirectoryPath), Params = MoveTemp(InParams), OnConversionProgress = MoveTemp(OnConversionProgress), InAssetCreationProgress]
 		(FText& OutError, int32 IngestId, const UE::CaptureManager::FStopToken& StopToken)
 		{
 			UE_LOG(LogCaptureManagerIngest, Display, TEXT("Ingesting as LiveLinkFace (IngestId=%d): %s"), IngestId, *Path);
-			return IngestLiveLinkFace_Internal(Path, Params, OutError, StopToken);
+			return IngestLiveLinkFace_Internal(Path, Params, OutError, StopToken, OnConversionProgress, InAssetCreationProgress);
 		},
 		MoveTemp(OnSuccess),
 		MoveTemp(OnFailure)
@@ -759,6 +870,215 @@ TArray<FCaptureManagerTakeDirectoryInfo> UCaptureManagerIngestBlueprintLibrary::
 )
 {
 	return UE::CaptureManager::FindTakesInDirectory(InSearchDirectory, bRecursive);
+}
+
+namespace UE::CaptureManager::Ingest::Private
+{
+
+static FText GetIngestToastTitle(ECaptureManagerIngestType InIngestType, const FText& InSourceName)
+{
+	FText TypeTitle;
+	switch (InIngestType)
+	{
+		case ECaptureManagerIngestType::MonoVideo:
+			TypeTitle = LOCTEXT("IngestTitleMonoVideo", "Ingesting mono video");
+			break;
+		case ECaptureManagerIngestType::StereoVideo:
+			TypeTitle = LOCTEXT("IngestTitleStereoVideo", "Ingesting stereo video");
+			break;
+		case ECaptureManagerIngestType::LiveLinkFace:
+			TypeTitle = LOCTEXT("IngestTitleLiveLinkFace", "Ingesting Live Link Face take");
+			break;
+		case ECaptureManagerIngestType::TakeArchive:
+			TypeTitle = LOCTEXT("IngestTitleTakeArchive", "Ingesting take archive");
+			break;
+		case ECaptureManagerIngestType::Calibration:
+		default:
+			TypeTitle = LOCTEXT("IngestTitleGeneric", "Ingesting capture data");
+			break;
+	}
+
+	if (InSourceName.IsEmpty())
+	{
+		return TypeTitle;
+	}
+
+	// Arguments are inserted verbatim, so a source name containing braces is never parsed as format syntax.
+	return FText::Format(LOCTEXT("IngestTitleWithSource", "{0}: {1}"), TypeTitle, InSourceName);
+}
+
+/** Creates a started result whose delegates the caller passes to the matching Run*IngestAsync function. */
+static UCaptureManagerIngestAsyncResult* MakeStartedResult(
+	ECaptureManagerIngestType InIngestType,
+	const FText& InSourceName,
+	FCaptureManagerIngestSuccess& OutSuccess,
+	FCaptureManagerIngestFailed& OutFailure)
+{
+	UCaptureManagerIngestAsyncResult* Result = NewObject<UCaptureManagerIngestAsyncResult>();
+	Result->Start(InIngestType, GetIngestToastTitle(InIngestType, InSourceName), OutSuccess, OutFailure);
+	return Result;
+}
+
+/**
+ * The dispatcher refuses a job only while the editor is shutting down, returning INDEX_NONE without calling either
+ * delegate. Settle the result then, so it does not stay pending (and rooted, with its toast open) until teardown.
+ */
+static void FailIfNotQueued(UCaptureManagerIngestAsyncResult* InResult, ECaptureManagerIngestType InIngestType, const FCaptureManagerIngestFailed& InOnFailure)
+{
+	if (InResult->IngestId == INDEX_NONE && InResult->IsPending())
+	{
+		InOnFailure.ExecuteIfBound(INDEX_NONE, InIngestType,
+			LOCTEXT("IngestNotQueued", "The ingest could not be queued because the editor is shutting down."));
+	}
+}
+
+/**
+ * Label for a source before ingest starts: the leaf folder name for a directory, or the file name without
+ * extension for a file. Take metadata is only parsed later on the ingest worker, so this names the source on
+ * disk, not the slate recorded in the metadata.
+ */
+static FText MakePathSourceLabel(const FString& InPath)
+{
+	FString Path = InPath;
+	FPaths::NormalizeDirectoryName(Path);
+
+	// GetBaseFilename would strip a dotted folder name such as "Take.001" as if it were an extension.
+	const FString Label = FPaths::DirectoryExists(Path) ? FPaths::GetCleanFilename(Path) : FPaths::GetBaseFilename(Path);
+	return FText::AsCultureInvariant(Label);
+}
+
+/** Mirrors the video extractors: an explicit slate wins, otherwise the source is named from its path. */
+static FText MakeSlateSourceLabel(const FString& InSlate, const FString& InFallbackPath)
+{
+	return InSlate.IsEmpty() ? MakePathSourceLabel(InFallbackPath) : FText::AsCultureInvariant(InSlate);
+}
+
+}
+
+FCaptureManagerScanForTakesResult UCaptureManagerIngestBlueprintLibrary::ScanForTakes(
+	const FString& InSearchDirectory,
+	bool bInRecursive,
+	int32 InMaxResults)
+{
+	FCaptureManagerScanForTakesResult Result;
+
+	// FindTakeDirectories returns nothing for a missing folder, which would read as "no takes here".
+	if (InSearchDirectory.IsEmpty() || FPaths::IsRelative(InSearchDirectory) || !FPaths::DirectoryExists(InSearchDirectory))
+	{
+		UKismetSystemLibrary::RaiseScriptError(UE::CaptureManager::FormatAsyncError(TEXT("InvalidArgument"), FString::Printf(
+			TEXT("SearchDirectory '%s' is not an existing directory. Pass an absolute path to a folder, such as the shoot's root folder."),
+			*InSearchDirectory)));
+		return Result;
+	}
+
+	Result.Entries = FindTakeDirectories(InSearchDirectory, bInRecursive);
+	Result.TotalFound = Result.Entries.Num();
+
+	if (InMaxResults > 0 && Result.Entries.Num() > InMaxResults)
+	{
+		Result.Entries.SetNum(InMaxResults);
+		Result.bTruncated = true;
+	}
+
+	return Result;
+}
+
+UCaptureManagerIngestAsyncResult* UCaptureManagerIngestBlueprintLibrary::StartTakeArchiveIngest(
+	const FString& InTakeArchivePath,
+	const FCaptureManagerConversionParams& InConversionParams)
+{
+	using namespace UE::CaptureManager::Ingest::Private;
+
+	FCaptureManagerIngestSuccess OnSuccess;
+	FCaptureManagerIngestFailed OnFailure;
+	UCaptureManagerIngestAsyncResult* Result = MakeStartedResult(
+		ECaptureManagerIngestType::TakeArchive, MakePathSourceLabel(InTakeArchivePath), OnSuccess, OnFailure);
+
+	Result->IngestId = RunTakeArchiveIngestAsync(
+		InTakeArchivePath, InConversionParams, OnSuccess, OnFailure, Result->MakeConversionProgressCallback(),
+		UE::CaptureManager::EIngestAssetCreationProgress::None);
+	FailIfNotQueued(Result, ECaptureManagerIngestType::TakeArchive, OnFailure);
+	return Result;
+}
+
+UCaptureManagerIngestAsyncResult* UCaptureManagerIngestBlueprintLibrary::StartMonoVideoIngest(
+	const FString& InVideoFilePath,
+	const FString& InAudioFilePath,
+	const FString& InSlate,
+	int32 InTakeNumber,
+	const FCaptureManagerConversionParams& InConversionParams)
+{
+	using namespace UE::CaptureManager::Ingest::Private;
+
+	FCaptureManagerIngestSuccess OnSuccess;
+	FCaptureManagerIngestFailed OnFailure;
+	UCaptureManagerIngestAsyncResult* Result = MakeStartedResult(
+		ECaptureManagerIngestType::MonoVideo, MakeSlateSourceLabel(InSlate, InVideoFilePath), OnSuccess, OnFailure);
+
+	Result->IngestId = RunMonoVideoIngestAsync(
+		InVideoFilePath, InAudioFilePath, InSlate, InTakeNumber, InConversionParams, OnSuccess, OnFailure,
+		Result->MakeConversionProgressCallback(), UE::CaptureManager::EIngestAssetCreationProgress::None);
+	FailIfNotQueued(Result, ECaptureManagerIngestType::MonoVideo, OnFailure);
+	return Result;
+}
+
+UCaptureManagerIngestAsyncResult* UCaptureManagerIngestBlueprintLibrary::StartStereoVideoIngest(
+	const FString& InVideoPathA,
+	const FString& InVideoPathB,
+	const FString& InAudioFilePath,
+	const FString& InCalibrationFilePath,
+	const FString& InSlate,
+	int32 InTakeNumber,
+	const FCaptureManagerConversionParams& InConversionParams)
+{
+	using namespace UE::CaptureManager::Ingest::Private;
+
+	FCaptureManagerIngestSuccess OnSuccess;
+	FCaptureManagerIngestFailed OnFailure;
+	UCaptureManagerIngestAsyncResult* Result = MakeStartedResult(
+		ECaptureManagerIngestType::StereoVideo, MakeSlateSourceLabel(InSlate, InVideoPathA), OnSuccess, OnFailure);
+
+	Result->IngestId = RunStereoVideoIngestAsync(
+		InVideoPathA, InVideoPathB, InAudioFilePath, InCalibrationFilePath, InSlate, InTakeNumber, InConversionParams,
+		OnSuccess, OnFailure, Result->MakeConversionProgressCallback(), UE::CaptureManager::EIngestAssetCreationProgress::None);
+	FailIfNotQueued(Result, ECaptureManagerIngestType::StereoVideo, OnFailure);
+	return Result;
+}
+
+UCaptureManagerIngestAsyncResult* UCaptureManagerIngestBlueprintLibrary::StartLiveLinkFaceIngest(
+	const FString& InTakeDirectoryPath,
+	const FCaptureManagerConversionParams& InConversionParams)
+{
+	using namespace UE::CaptureManager::Ingest::Private;
+
+	FCaptureManagerIngestSuccess OnSuccess;
+	FCaptureManagerIngestFailed OnFailure;
+	UCaptureManagerIngestAsyncResult* Result = MakeStartedResult(
+		ECaptureManagerIngestType::LiveLinkFace, MakePathSourceLabel(InTakeDirectoryPath), OnSuccess, OnFailure);
+
+	Result->IngestId = RunLiveLinkFaceIngestAsync(
+		InTakeDirectoryPath, InConversionParams, OnSuccess, OnFailure, Result->MakeConversionProgressCallback(),
+		UE::CaptureManager::EIngestAssetCreationProgress::None);
+	FailIfNotQueued(Result, ECaptureManagerIngestType::LiveLinkFace, OnFailure);
+	return Result;
+}
+
+FSoftObjectPath UCaptureManagerIngestBlueprintLibrary::IngestCalibrationFile(
+	const FString& InCalibrationFilePath,
+	const FString& InCalibrationName)
+{
+	FText Error;
+	UFootageCaptureData* Asset = IngestCalibration_Internal(
+		InCalibrationFilePath, InCalibrationName, Error, {}, UE::CaptureManager::EIngestAssetCreationProgress::None);
+
+	if (!Asset)
+	{
+		UKismetSystemLibrary::RaiseScriptError(UE::CaptureManager::FormatAsyncError(TEXT("IngestFailed"),
+			Error.IsEmpty() ? FString(TEXT("The calibration file could not be ingested.")) : Error.ToString()));
+		return FSoftObjectPath();
+	}
+
+	return FSoftObjectPath(Asset);
 }
 
 #undef LOCTEXT_NAMESPACE

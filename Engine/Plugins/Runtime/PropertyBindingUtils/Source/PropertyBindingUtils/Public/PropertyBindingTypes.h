@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -24,7 +25,7 @@ enum class UE_DEPRECATED(5.6, "Use EPropertyBindingPropertyAccessType instead") 
 	IndexArray,		// Access node indexes a dynamic array
 };
 
-UENUM()
+UENUM(BlueprintType)
 enum class EPropertyBindingPropertyAccessType : uint8
 {
 	Offset,						// Access node is a simple basePtr + offset
@@ -125,6 +126,24 @@ struct TStructOpsTypeTraits<FPropertyBindingIndex16>
 };
 
 
+/**
+ * Enum describing property compatibility.
+ *
+ * At global scope because it is reflected: UHT registers a UENUM under its unqualified name and cannot
+ * resolve a namespace-qualified reference to it from a UPROPERTY. UE::PropertyBinding::EPropertyCompatibility
+ * remains valid through the alias below.
+ */
+UENUM(BlueprintType)
+enum class EPropertyCompatibility : uint8
+{
+	/** Properties are incompatible */
+	Incompatible,
+	/** Properties are directly compatible */
+	Compatible,
+	/** Properties can be copied with a simple type promotion */
+	Promotable,
+};
+
 namespace UE::PropertyBinding
 {
 #if WITH_EDITORONLY_DATA
@@ -135,16 +154,7 @@ namespace UE::PropertyBinding
 	extern PROPERTYBINDINGUTILS_API TArray<TFunction<bool(const FPropertyTag& Tag, FStructuredArchive::FSlot Slot, TNotNull<FPropertyBindingIndex16*> Index)>> PropertyBindingIndex16ConversionFuncList;
 #endif
 
-/** Enum describing property compatibility */
-enum class EPropertyCompatibility : uint8
-{
-	/** Properties are incompatible */
-	Incompatible,
-	/** Properties are directly compatible */
-	Compatible,
-	/** Properties can be copied with a simple type promotion */
-	Promotable,
-};
+using EPropertyCompatibility = ::EPropertyCompatibility;
 
 /** Struct of parameters used to create a property in a property bag. */
 struct FPropertyCreationDescriptor
@@ -161,6 +171,13 @@ struct FPropertyCreationDescriptor
 
 /** @return how properties are compatible for copying. */
 PROPERTYBINDINGUTILS_API EPropertyCompatibility GetPropertyCompatibility(const FProperty* FromProperty, const FProperty* ToProperty);
+
+/**
+ * @return whether a whole struct can be copied into the property, which needs an exact struct match or,
+ *         for an object property, a struct that derives from the property's class.
+ * @note Unlike GetPropertyCompatibility there is no promotion to grade here, so this answers with a bool.
+ */
+PROPERTYBINDINGUTILS_API bool IsStructCompatibleWithProperty(const UStruct* FromStruct, const FProperty* ToProperty);
 
 /**
  * Helper function to

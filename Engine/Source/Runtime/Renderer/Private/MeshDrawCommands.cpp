@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 MeshDrawCommandSetup.cpp: Mesh draw command setup.
@@ -994,7 +995,6 @@ FMeshDrawCommandPassSetupTaskContext::FMeshDrawCommandPassSetupTaskContext()
 	, Scene(nullptr)
 	, ShadingPath(EShadingPath::Num)
 	, PassType(EMeshPass::Num)
-	, bUseGPUScene(false)
 	, bDynamicInstancing(false)
 	, bReverseCulling(false)
 	, bRenderSceneTwoSided(false)
@@ -1163,18 +1163,15 @@ public:
 				Context.MeshDrawCommands.Sort(FCompareFMeshDrawCommands());
 			}
 
-			if (Context.bUseGPUScene)
-			{
-				Context.InstanceCullingContext.SetupDrawCommands(
-					Context.MeshDrawCommands, 
-					true, 
-					Context.Scene,
-					Context.MaxInstances, 
-					Context.VisibleMeshDrawCommandsNum, 
-					Context.NewPassVisibleMeshDrawCommandsNum);
+			Context.InstanceCullingContext.SetupDrawCommands(
+				Context.MeshDrawCommands, 
+				true, 
+				Context.Scene,
+				Context.MaxInstances, 
+				Context.VisibleMeshDrawCommandsNum, 
+				Context.NewPassVisibleMeshDrawCommandsNum);
 
-				CollectMeshDrawCommandPassStats(Context.MeshDrawCommands, Context.InstanceCullingContext);
-			}
+			CollectMeshDrawCommandPassStats(Context.MeshDrawCommands, Context.InstanceCullingContext);
 		}
 	}
 
@@ -1245,11 +1242,12 @@ void SortAndMergeDynamicPassMeshDrawCommands(
 	FMeshCommandOneFrameArray& VisibleMeshDrawCommands,
 	FDynamicMeshDrawCommandStorage& MeshDrawCommandStorage,
 	FRHIBuffer*& OutPrimitiveIdVertexBuffer,
+	FRHIBuffer*& OutInstanceIdVertexBuffer,
 	uint32 InstanceFactor,
 	const FGPUScenePrimitiveCollector* DynamicPrimitiveCollector)
 {
+	OutInstanceIdVertexBuffer = nullptr;
 	const ERHIFeatureLevel::Type FeatureLevel = SceneView.GetFeatureLevel();
-	const bool bUseGPUScene = UseGPUScene(SceneView.GetShaderPlatform());
 
 	const int32 NumDrawCommands = VisibleMeshDrawCommands.Num();
 	if (NumDrawCommands > 0)
@@ -1260,8 +1258,6 @@ void SortAndMergeDynamicPassMeshDrawCommands(
 		int32 NewPassVisibleMeshDrawCommandsNum = 0;
 
 		VisibleMeshDrawCommands.Sort(FCompareFMeshDrawCommands());
-
-		if (bUseGPUScene)
 		{
 			// GPUCULL_TODO: workaround for the fact that DrawDynamicMeshPassPrivate et al. don't work with GPU-Scene instancing
 			//               we don't support dynamic instancing for this path since we require one primitive per draw command
@@ -1295,12 +1291,23 @@ void SortAndMergeDynamicPassMeshDrawCommands(
 			if (bUsesUniformView)
 			{
 				check(PrimitiveIdBufferStride == sizeof(FBatchedPrimitiveShaderData));
+				static_assert(sizeof(FBatchedPrimitiveShaderData) == sizeof(FBatchedInstanceShaderData),
+					"Primitive and Instance shader records must share the same stride for the parallel CPU writer.");
+
+				// Parallel instance buffer holds one canonical instance record per draw command, 1:1 with the primitive array.
+				const int32 InstanceIdBufferDataSize = PrimitiveIdBufferDataSize;
+				FPrimitiveIdVertexBufferPoolEntry InstanceEntry = GPrimitiveIdVertexBufferPool.Allocate(RHICmdList, InstanceIdBufferDataSize);
+				OutInstanceIdVertexBuffer = InstanceEntry.BufferRHI;
+				void* InstanceIdBufferData = RHICmdList.LockBuffer(OutInstanceIdVertexBuffer, 0, InstanceIdBufferDataSize, RLM_WriteOnly);
+
 				const FPrimitiveUniformShaderParameters* IdentityShaderParams = (const FPrimitiveUniformShaderParameters*)GIdentityPrimitiveUniformBuffer.GetContents();
 			
 				auto WritePrimitiveDataFn = [&](int32 PrimitiveIndex, int32 DrawPrimitiveId, int32 ScenePrimitiveId)
 				{
 					checkSlow(PrimitiveIndex < MaxNumPrimitives);
 					FBatchedPrimitiveShaderData* PrimitiveData = reinterpret_cast<FBatchedPrimitiveShaderData*>(PrimitiveIdBufferData) + PrimitiveIndex;
+					FBatchedInstanceShaderData* InstanceData = reinterpret_cast<FBatchedInstanceShaderData*>(InstanceIdBufferData) + PrimitiveIndex;
+					const uint32 PrimitiveSlotIndex = static_cast<uint32>(PrimitiveIndex);
 
 					if ((DrawPrimitiveId & GPrimIDDynamicFlag) != 0)
 					{
@@ -1310,6 +1317,7 @@ void SortAndMergeDynamicPassMeshDrawCommands(
 							ShaderParams = IdentityShaderParams;
 						}
 						FBatchedPrimitiveShaderData::Emplace(PrimitiveData, *ShaderParams);
+						FBatchedInstanceShaderData::Emplace(InstanceData, *ShaderParams, PrimitiveSlotIndex);
 					}
 					else
 					{
@@ -1318,10 +1326,12 @@ void SortAndMergeDynamicPassMeshDrawCommands(
 						{
 							FPrimitiveSceneProxy* PrimitiveProxy = Scene->PrimitiveSceneProxies[ScenePrimitiveId];
 							FBatchedPrimitiveShaderData::Emplace(PrimitiveData, PrimitiveProxy);
+							FBatchedInstanceShaderData::Emplace(InstanceData, PrimitiveProxy, PrimitiveSlotIndex);
 						}
 						else
 						{
 							FBatchedPrimitiveShaderData::Emplace(PrimitiveData, *IdentityShaderParams);
+							FBatchedInstanceShaderData::Emplace(InstanceData, *IdentityShaderParams, PrimitiveSlotIndex);
 						}
 					}
 				};
@@ -1337,6 +1347,9 @@ void SortAndMergeDynamicPassMeshDrawCommands(
 					GShaderPlatformForFeatureLevel[FeatureLevel],
 					InstanceFactor,
 					WritePrimitiveDataFn);
+
+				RHICmdList.UnlockBuffer(OutInstanceIdVertexBuffer);
+				GPrimitiveIdVertexBufferPool.ReturnToFreeList(InstanceEntry);
 			}
 			else
 			{
@@ -1404,7 +1417,6 @@ void FParallelMeshDrawCommandPass::DispatchPassSetup(
 	TaskContext.ShadingPath = GetFeatureLevelShadingPath(View.GetFeatureLevel());
 	TaskContext.ShaderPlatform = Scene->GetShaderPlatform();
 	TaskContext.PassType = PassType;
-	TaskContext.bUseGPUScene = UseGPUScene(View.GetShaderPlatform());
 	TaskContext.bDynamicInstancing = IsDynamicInstancingEnabled(View.GetFeatureLevel());
 	TaskContext.bReverseCulling = View.bReverseCulling;
 	TaskContext.bRenderSceneTwoSided = View.bRenderSceneTwoSided;
@@ -1645,27 +1657,19 @@ void FParallelMeshDrawCommandPass::BuildRenderingCommands(
 	const FGPUScene& GPUScene,
 	FInstanceCullingDrawParams& OutInstanceCullingDrawParams)
 {
-	if (TaskContext.InstanceCullingContext.IsEnabled())
+	check(!bHasInstanceCullingDrawParameters);
+
+	if (CVarDeferredMeshPassSetupTaskSync.GetValueOnRenderThread() != 0)
 	{
-		check(!bHasInstanceCullingDrawParameters);
-
-		if (CVarDeferredMeshPassSetupTaskSync.GetValueOnRenderThread() != 0)
-		{
-			TaskContext.InstanceCullingContext.BuildRenderingCommands(GraphBuilder, GPUScene, &OutInstanceCullingDrawParams);
-		}
-		else
-		{
-			TaskContext.InstanceCullingContext.WaitForSetupTask();
-			TaskContext.InstanceCullingContext.BuildRenderingCommands(GraphBuilder, GPUScene, &OutInstanceCullingDrawParams);
-		}
-
-		bHasInstanceCullingDrawParameters = true;
-		return;
+		TaskContext.InstanceCullingContext.BuildRenderingCommands(GraphBuilder, GPUScene, &OutInstanceCullingDrawParams);
 	}
-	OutInstanceCullingDrawParams.DrawIndirectArgsBuffer = nullptr;
-	OutInstanceCullingDrawParams.InstanceIdOffsetBuffer = nullptr;
-	OutInstanceCullingDrawParams.InstanceDataByteOffset = 0U;
-	OutInstanceCullingDrawParams.IndirectArgsByteOffset = 0U;
+	else
+	{
+		TaskContext.InstanceCullingContext.WaitForSetupTask();
+		TaskContext.InstanceCullingContext.BuildRenderingCommands(GraphBuilder, GPUScene, &OutInstanceCullingDrawParams);
+	}
+
+	bHasInstanceCullingDrawParameters = true;
 }
 
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
@@ -1747,24 +1751,16 @@ void FParallelMeshDrawCommandPass::Draw(FRHICommandList& RHICmdList, const FInst
 
 	check(TaskEventRef == nullptr);
 
-	if (TaskContext.bUseGPUScene)
+	if (TaskContext.MeshDrawCommands.Num() > 0)
 	{
-		if (TaskContext.MeshDrawCommands.Num() > 0)
-		{
-			TaskContext.InstanceCullingContext.SubmitDrawCommands(
-				TaskContext.MeshDrawCommands,
-				TaskContext.MinimalPipelineStatePassSet,
-				OverrideArgs,
-				0,
-				TaskContext.MeshDrawCommands.Num(),
-				TaskContext.InstanceFactor,
-				RHICmdList);
-		}
-	}
-	else
-	{
-		FMeshDrawCommandSceneArgs SceneArgs;
-		SubmitMeshDrawCommandsRange(TaskContext.MeshDrawCommands, TaskContext.MinimalPipelineStatePassSet, SceneArgs, 0, TaskContext.bDynamicInstancing, 0, TaskContext.MeshDrawCommands.Num(), TaskContext.InstanceFactor, RHICmdList);
+		TaskContext.InstanceCullingContext.SubmitDrawCommands(
+			TaskContext.MeshDrawCommands,
+			TaskContext.MinimalPipelineStatePassSet,
+			OverrideArgs,
+			0,
+			TaskContext.MeshDrawCommands.Num(),
+			TaskContext.InstanceFactor,
+			RHICmdList);
 	}
 }
 

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -7,6 +8,7 @@
 #include "Containers/Ticker.h"
 #include "EditorUndoClient.h"
 #include "Engine/TimerHandle.h"
+#include "Misc/QualifiedFrameTime.h"
 #include "TimerManager.h"
 
 #include "AnimDetailsProxyManager.generated.h"
@@ -146,6 +148,12 @@ private:
 
 	/** Convenience to add a proxy to ExternalSelection, only if the proxy is valid */
 	void AddProxyToExternalSelectionIfValid(UAnimDetailsProxyBase* Proxy);
+
+	/** The last frame during scrubbing */
+	FQualifiedFrameTime LastScrubFrame;
+
+	/** Tick counter until values are updated when scrubbing without moving the playhead */
+	int32 UpdateDuringScrubCounter = 0;
 
 	/** While true, the manager is not updated */
 	bool bSuspended = true;

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 	ScriptCore.cpp: Kismet VM execution and support code.
@@ -125,7 +126,10 @@ static FORCEINLINE void CheckRunaway()
 
 COREUOBJECT_API void GInitRunaway() 
 {
-	FBlueprintContextTracker::Get().ResetRunaway();
+	if (!AutoRTFM::IsTransactional() || AutoRTFM::IsClosed())
+	{
+		FBlueprintContextTracker::Get().ResetRunaway();
+	}
 }
 
 #else
@@ -222,6 +226,26 @@ FBlueprintContext* FBlueprintContext::GetThreadSingleton()
 	return Result;
 }
 
+namespace
+{
+	thread_local int32 GScriptExceptionClaimDepth = 0;
+}
+
+int32 FBlueprintCoreDelegates::GetScriptExceptionClaimDepth()
+{
+	return GScriptExceptionClaimDepth;
+}
+
+FScopedClaimScriptException::FScopedClaimScriptException()
+{
+	++GScriptExceptionClaimDepth;
+}
+
+FScopedClaimScriptException::~FScopedClaimScriptException()
+{
+	--GScriptExceptionClaimDepth;
+}
+
 void FBlueprintCoreDelegates::ThrowScriptException(const UObject* ActiveObject, FFrame& StackFrame, const FBlueprintExceptionInfo& Info)
 {
 	bool bShouldLogWarning = true;
@@ -236,7 +260,10 @@ void FBlueprintCoreDelegates::ThrowScriptException(const UObject* ActiveObject, 
 		break;
 #if WITH_EDITOR && DO_BLUEPRINT_GUARD
 	case EBlueprintExceptionType::AccessViolation:
-		bShouldLogWarning = FBlueprintContextTracker::Get().RecordAccessViolation(ActiveObject);
+		if (!AutoRTFM::IsTransactional() || AutoRTFM::IsClosed())
+		{
+			bShouldLogWarning = FBlueprintContextTracker::Get().RecordAccessViolation(ActiveObject);
+		}
 		break;
 #endif // WITH_EDITOR && DO_BLUEPRINT_GUARD
 	default:
@@ -381,6 +408,10 @@ bool FBlueprintContextTracker::RecordAccessViolation(const UObject* Object)
 	return true;
 }
 
+#endif // DO_BLUEPRINT_GUARD
+
+#if UE_ENABLE_PRINT_SCRIPT_CALLSTACK
+
 // This is meant to be called from the immediate mode, and for confusing reasons the optimized code isn't always safe in that case
 UE_DISABLE_OPTIMIZATION_SHIP
 
@@ -420,7 +451,7 @@ void PrintScriptCallStackImpl()
 
 	ScriptStack << MoveTemp(VerseVMStack);
 #endif
-
+#if DO_BLUEPRINT_GUARD
 	if (const FBlueprintContextTracker* BlueprintExceptionTracker = FBlueprintContextTracker::TryGet())
 	{
 		TArrayView<const FFrame* const> RawStack = BlueprintExceptionTracker->GetCurrentScriptStack();
@@ -432,6 +463,7 @@ void PrintScriptCallStackImpl()
 			ScriptStack << TEXT("\n");
 		}
 	}
+#endif
 
 	if (ScriptStack.Len() > 0)
 	{
@@ -443,16 +475,25 @@ UE_ENABLE_OPTIMIZATION_SHIP
 
 extern CORE_API void (*GPrintScriptCallStackFn)();
 
-#endif // DO_BLUEPRINT_GUARD
+#endif // UE_ENABLE_PRINT_SCRIPT_CALLSTACK
 
 //////////////////////////////////////////////////////////////////////////
 // FEditorScriptExecutionGuard
+static EEditorScriptExecutionGuardCallspacePolicy GEditorScriptExecutionGuardCallspacePolicy = EEditorScriptExecutionGuardCallspacePolicy::ForceLocal;
+
 FEditorScriptExecutionGuard::FEditorScriptExecutionGuard()
+	: FEditorScriptExecutionGuard(EEditorScriptExecutionGuardCallspacePolicy::ForceLocal)
+{
+}
+
+FEditorScriptExecutionGuard::FEditorScriptExecutionGuard(EEditorScriptExecutionGuardCallspacePolicy InPolicy)
 	: bOldGAllowScriptExecutionInEditor(GAllowActorScriptExecutionInEditor)
+	, OldPolicy(GEditorScriptExecutionGuardCallspacePolicy)
 {
 	check(IsInGameThread());
 
 	GAllowActorScriptExecutionInEditor = true;
+	GEditorScriptExecutionGuardCallspacePolicy = InPolicy;
 
 	if( GIsEditor && !FApp::IsGame() )
 	{
@@ -463,6 +504,12 @@ FEditorScriptExecutionGuard::FEditorScriptExecutionGuard()
 FEditorScriptExecutionGuard::~FEditorScriptExecutionGuard()
 {
 	GAllowActorScriptExecutionInEditor = bOldGAllowScriptExecutionInEditor;
+	GEditorScriptExecutionGuardCallspacePolicy = OldPolicy;
+}
+
+EEditorScriptExecutionGuardCallspacePolicy FEditorScriptExecutionGuard::GetCurrentPolicy()
+{
+	return GEditorScriptExecutionGuardCallspacePolicy;
 }
 
 bool IsValidCPPIdentifierChar(TCHAR Char)
@@ -654,7 +701,7 @@ void FFrame::GetStackDescription(FStringBuilderBase& StringBuilder) const
 	StringBuilder << TEXT(".") << Node->GetName();
 }
 
-#if DO_BLUEPRINT_GUARD
+#if UE_ENABLE_PRINT_SCRIPT_CALLSTACK
 void FFrame::InitPrintScriptCallstack()
 {
 	GPrintScriptCallStackFn = &PrintScriptCallStackImpl;
@@ -664,13 +711,19 @@ void FFrame::InitPrintScriptCallstack()
 COREUOBJECT_API FFrame* FFrame::PushThreadLocalTopStackFrame(FFrame* NewTopStackFrame)
 {
 	FFrame* Result = GTopTrackingStackFrame;
-	GTopTrackingStackFrame = NewTopStackFrame;
+	if (!AutoRTFM::IsTransactional() || AutoRTFM::IsClosed())
+	{
+		GTopTrackingStackFrame = NewTopStackFrame;
+	}
 	return Result;
 }
 
 COREUOBJECT_API void FFrame::PopThreadLocalTopStackFrame(FFrame* NewTopStackFrame)
 {
-	GTopTrackingStackFrame = NewTopStackFrame;
+	if (!AutoRTFM::IsTransactional() || AutoRTFM::IsClosed())
+	{
+		GTopTrackingStackFrame = NewTopStackFrame;
+	}
 }
 
 COREUOBJECT_API FFrame* FFrame::GetThreadLocalTopStackFrame()
@@ -2058,7 +2111,7 @@ void UObject::ProcessEvent( UFunction* Function, void* Parms )
 	// UObject functions are unsafe to call off-GameThread unless precautions are taken not to coincide with garbage collection (analysis) on the GameThread.
 	checkf(!IsUnreachable(), TEXT("Function '%s' called on Object '%s' that was marked unreachable. Object is possibly about to be garbage collected due to not being referenced. %s"),
 		*Function->GetPathName(), *GetFullName(), !IsInGameThread() ? TEXT("Alternatively, this function was called from a non-GameThread which is unsafe.") : TEXT(""));
-	checkf(!FUObjectThreadContext::Get().IsRoutingPostLoad, TEXT("Cannot call UnrealScript (%s - %s) while PostLoading objects"), *GetFullName(), *Function->GetFullName());
+	checkf(!FUObjectThreadContext::Get().IsRoutingPostLoad, TEXT("Cannot call UnrealScript (%s - %s) while PostLoading objects. See ExecuteOnGameThread if you need to schedule code to run on the game thread, outside of post load, in a tick group"), *GetFullName(), *Function->GetFullName());
 
 #if TOTAL_OVERHEAD_SCRIPT_STATS
 	FBlueprintEventTimer::FScopedVMTimer VMTime;
@@ -2121,11 +2174,14 @@ void UObject::ProcessEvent( UFunction* Function, void* Parms )
 
 #if DO_BLUEPRINT_GUARD
 	FBlueprintContextTracker& BlueprintContextTracker = FBlueprintContextTracker::Get();
-	const int32 ProcessEventDepth = BlueprintContextTracker.GetScriptEntryTag();
-	BlueprintContextTracker.EnterScriptContext(this, Function);
+	
+	if (!AutoRTFM::IsTransactional() || AutoRTFM::IsClosed())
+	{
+		BlueprintContextTracker.EnterScriptContext(this, Function);
 
-	// Only start stat if this is the top level context
-	CONDITIONAL_SCOPE_CYCLE_COUNTER(STAT_BlueprintTime, IsInGameThread() && BlueprintContextTracker.GetScriptEntryTag() == 1);
+		// Only start stat if this is the top level context
+		CONDITIONAL_SCOPE_CYCLE_COUNTER(STAT_BlueprintTime, IsInGameThread() && BlueprintContextTracker.GetScriptEntryTag() == 1);
+	}
 #endif
 
 #if UE_BLUEPRINT_EVENTGRAPH_FASTCALLS
@@ -2250,7 +2306,10 @@ void UObject::ProcessEvent( UFunction* Function, void* Parms )
 	}
 
 #if DO_BLUEPRINT_GUARD
-	BlueprintContextTracker.ExitScriptContext();
+	if (!AutoRTFM::IsTransactional() || AutoRTFM::IsClosed())
+	{
+		BlueprintContextTracker.ExitScriptContext();
+	}
 #endif
 }
 

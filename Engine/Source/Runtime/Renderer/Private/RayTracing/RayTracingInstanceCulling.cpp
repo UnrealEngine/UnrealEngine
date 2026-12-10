@@ -1,4 +1,5 @@
-// Copyright Epic Games, Inc.All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "RayTracingInstanceCulling.h"
 
@@ -116,21 +117,21 @@ bool ShouldConsiderCulling(const FRayTracingCullingParameters& CullingParameters
 	return bBehindCamera || bNearEnoughToCull;
 }
 
-bool CullPrimitiveByFlags(const FRayTracingCullingParameters& CullingParameters, const FScene* RESTRICT Scene, int32 PrimitiveIndex)
+bool CullPrimitiveByFlags(const FRayTracingCullingParameters& CullingParameters, ERayTracingPrimitiveFlags PrimitiveRayTracingFlags)
 {
-	if (EnumHasAnyFlags(Scene->PrimitiveRayTracingFlags[PrimitiveIndex], ERayTracingPrimitiveFlags::UnsupportedProxyType))
+	if (EnumHasAnyFlags(PrimitiveRayTracingFlags, ERayTracingPrimitiveFlags::UnsupportedProxyType))
 	{
-		checkf(Scene->PrimitiveRayTracingFlags[PrimitiveIndex] == ERayTracingPrimitiveFlags::UnsupportedProxyType, TEXT("ERayTracingPrimitiveFlags::UnsupportedProxyType should not be combined with other flags"));
+		checkf(PrimitiveRayTracingFlags == ERayTracingPrimitiveFlags::UnsupportedProxyType, TEXT("ERayTracingPrimitiveFlags::UnsupportedProxyType should not be combined with other flags"));
 		return true;
 	}
 
-	if (EnumHasAnyFlags(Scene->PrimitiveRayTracingFlags[PrimitiveIndex], ERayTracingPrimitiveFlags::Exclude))
+	if (EnumHasAnyFlags(PrimitiveRayTracingFlags, ERayTracingPrimitiveFlags::Exclude))
 	{
 		return true;
 	}
 
 	// Skip far field if not enabled
-	const bool bIsFarFieldPrimitive = EnumHasAnyFlags(Scene->PrimitiveRayTracingFlags[PrimitiveIndex], ERayTracingPrimitiveFlags::FarField);
+	const bool bIsFarFieldPrimitive = EnumHasAnyFlags(PrimitiveRayTracingFlags, ERayTracingPrimitiveFlags::FarField);
 	if (!CullingParameters.bIsRayTracingFarField && bIsFarFieldPrimitive)
 	{
 		return true;

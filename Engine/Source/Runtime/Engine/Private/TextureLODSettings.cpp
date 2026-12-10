@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Engine/TextureLODSettings.h"
 #include "Engine/TextureCube.h"
@@ -49,6 +50,14 @@ FAutoConsoleVariableRef CVarTextureGroupQualityLevel(
 	TEXT("r.TextureGroup.QualityLevel"),
 	TextureGroupQualityLevel,
 	TEXT("Used to apply texture quality bias to streamable textures at runtime. Clamped by r.TextureGroup.MaxQualityLevel. (default=-1)"),
+	ECVF_Default
+);
+
+bool TextureQualitySettingsAffectEditor = false;
+FAutoConsoleVariableRef CVarTextureQualitySettingsAffectEditor(
+	TEXT("r.TextureQualitySettingsAffectEditor"),
+	TextureQualitySettingsAffectEditor,
+	TEXT("Enable the Texture Quality settings from the game menus to affect texture quality in PIE/Editor. (default=false)"),
 	ECVF_Default
 );
 
@@ -296,7 +305,7 @@ int32 UTextureLODSettings::CalculateLODBias(int32 Width, int32 Height, int32 Min
 	//	MinLODSize prevents LODBias from making the largest mip smaller than the given value. Does *not*
 	//	affect the size of the smallest mip. Almost never used.
 	int32 MaxLODSize = LODGroupInfo.MaxLODSize;
-	if (!GIsEditor)
+	if (!GIsEditor || TextureQualitySettingsAffectEditor)
 	{
 		// Non-streamable textures effectively bake in the bias once created and don't respond to changes, which means we can't apply bias that can change at runtime
 		if (bCurrentlyStreamableTexture && !bVirtualTexture && TextureGroupQualityLevel >= 0 && TextureGroupQualityLevel < 4)

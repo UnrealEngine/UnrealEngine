@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "MovementBases/FollowPathMode.h"
 #include "MoveLibrary/MovementUtils.h"
@@ -21,7 +22,7 @@ void UFollowPathMode::GenerateMove_Implementation(const FMoverSimContext& SimCon
 void UFollowPathMode::SimulationTick_Implementation(const FSimulationTickParams& Params, FMoverTickEndData& OutputState)
 {
 	const FMoverTickStartData& StartState = Params.StartState;
-	USceneComponent* UpdatedComponent = Params.MovingComps.UpdatedComponent.Get();
+	USceneComponent* UpdatedComponent = UMovementUtils::GetMovingComponentSet(Params.SimContext).UpdatedComponent.Get();
 
 	const FMoverDefaultSyncState* StartingMoveState = StartState.SyncState.SyncStateCollection.FindDataByType<FMoverDefaultSyncState>();
 	const FFollowPathState* StartingPathState		= StartState.SyncState.SyncStateCollection.FindDataByType<FFollowPathState>();
@@ -430,3 +431,4 @@ FMoverDataStructBase* FFollowPathState::Clone() const
 	FFollowPathState* CopyPtr = new FFollowPathState(*this);
 	return CopyPtr;
 }
+

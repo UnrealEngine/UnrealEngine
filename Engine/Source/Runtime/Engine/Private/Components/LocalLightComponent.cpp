@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Components/LocalLightComponent.h"
 #include "Engine/Scene.h"
@@ -57,10 +58,11 @@ bool ULocalLightComponent::AffectsBounds(const FBoxSphereBounds& InBounds) const
 void ULocalLightComponent::SendRenderTransform_Concurrent()
 {
 	// Update the scene info's cached radius-dependent data.
-	if(SceneProxy)
-	{
-		((FLocalLightSceneProxy*)SceneProxy)->UpdateRadius_GameThread(AttenuationRadius);
-	}
+	UpdateProxy(
+		[NewRadius = AttenuationRadius](FLightSceneProxy* Proxy)
+		{
+			static_cast<FLocalLightSceneProxy*>(Proxy)->UpdateRadius(NewRadius);
+		});
 
 	Super::SendRenderTransform_Concurrent();
 }
@@ -136,10 +138,11 @@ void ULocalLightComponent::PushRadiusToRenderThread()
 	}
 	else
 	{
-		if (SceneProxy)
-		{
-			((FLocalLightSceneProxy*)SceneProxy)->UpdateRadius_GameThread(AttenuationRadius);
-		}
+		UpdateProxy(
+			[NewRadius = AttenuationRadius](FLightSceneProxy* Proxy)
+			{
+				static_cast<FLocalLightSceneProxy*>(Proxy)->UpdateRadius(NewRadius);
+			});
 	}
 }
 

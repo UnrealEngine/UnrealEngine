@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -97,6 +98,7 @@ extern "C"
 	UBA_API uba::u8 ProcessHandle_GetExecutionType(const uba::ProcessHandle* handle);
 	UBA_API const uba::tchar* ProcessHandle_GetExecutingHost(const uba::ProcessHandle* handle);
 	UBA_API const uba::tchar* ProcessHandle_GetLogLine(const uba::ProcessHandle* handle, uba::u32 index);
+	UBA_API uba::u8 ProcessHandle_GetLogLineType(const uba::ProcessHandle* handle, uba::u32 index);
 	UBA_API uba::u64 ProcessHandle_GetHash(const uba::ProcessHandle* handle);
 	UBA_API uba::u64 ProcessHandle_GetTotalProcessorTime(const uba::ProcessHandle* handle);
 	UBA_API uba::u64 ProcessHandle_GetTotalWallTime(const uba::ProcessHandle* handle);
@@ -120,11 +122,14 @@ extern "C"
 	UBA_API uba::SessionServer* SessionServer_Create2(uba::StorageServer& s, uba::NetworkServer& ns, const uba::Config& c, uba::LogWriter& lw = uba::g_consoleLogWriter, const uba::u8* environment = nullptr, uba::u32 environmentSize = 0);
 	UBA_API void SessionServer_SetRemoteProcessAvailable(uba::SessionServer* server, SessionServer_RemoteProcessAvailableCallback* available, void* userData);
 	UBA_API void SessionServer_SetRemoteProcessReturned(uba::SessionServer* server, SessionServer_RemoteProcessReturnedCallback* returned, void* userData);
+	UBA_API void SessionServer_SetCommonKnownInputs(uba::SessionServer* server, const void* commonKnownInputs, uba::u32 commonKnownInputsCount); // commonKnownInputs contains commonKnownInputsCount zero-terminated tchar strings. Must be called before helpers connect.
 
 	UBA_API bool SessionServer_RefreshDirectory(uba::SessionServer* server, const uba::tchar* directory);
 	UBA_API bool SessionServer_RegisterNewFile(uba::SessionServer* server, const uba::tchar* filePath);
 	UBA_API void SessionServer_RegisterDeleteFile(uba::SessionServer* server, const uba::tchar* filePath);
 	UBA_API bool SessionServer_RegisterNewDirectory(uba::SessionServer* server, const uba::tchar* directoryPath);
+	UBA_API bool SessionServer_WriteDirectoryTableToFile(uba::SessionServer* server, const uba::tchar* filePath);
+	UBA_API bool SessionServer_WriteDirectoryTableJournalToFile(uba::SessionServer* server, const uba::tchar* filePath);
 	UBA_API bool SessionServer_RegisterVirtualFile(uba::SessionServer* server, const uba::tchar* filename, const uba::tchar* sourceFile, uba::u64 sourceOffset, uba::u64 sourceSize);
 	UBA_API bool SessionServer_CreateVirtualFile(uba::SessionServer* server, const uba::tchar* filename, const void* memory, uba::u64 memorySize, bool transient, bool registerToDir);
 	UBA_API bool SessionServer_DeleteVirtualFile(uba::SessionServer* server, const uba::tchar* filename, bool registerToDir);
@@ -146,9 +151,11 @@ extern "C"
 	UBA_API void SessionServer_EndExternalProcess(uba::SessionServer* server, uba::u32 id, uba::u32 exitCode);
 	UBA_API void SessionServer_UpdateProgress(uba::SessionServer* server, uba::u32 processesTotal, uba::u32 processesDone, uba::u32 errorCount);
 	UBA_API void SessionServer_UpdateStatus(uba::SessionServer* server, uba::u32 statusRow, uba::u32 statusColumn, const uba::tchar* statusText, uba::LogEntryType statusType, const uba::tchar* statusLink);
+	UBA_API void SessionServer_UpdateTitle(uba::SessionServer* server, const uba::tchar* title); // Title of the trace, shown by UbaVisualizer. Can be called multiple times
 	UBA_API void SessionServer_AddProcessBreadcrumbs(uba::SessionServer* server, uba::u32 processId, const uba::tchar* breadcrumbs, bool deleteOld = false);
 	UBA_API void SessionServer_RegisterCustomService(uba::SessionServer* server, SessionServer_CustomServiceFunction* function, void* userData = nullptr);
 	UBA_API void SessionServer_RegisterCrossArchitectureMapping(uba::SessionServer* server, const uba::tchar* from, const uba::tchar* to);
+	UBA_API void SessionServer_RegisterCrossOsArchitectureMapping(uba::SessionServer* server, const uba::tchar* from, const uba::tchar* to, uba::u8 os, uba::u8 arch);
 	UBA_API void SessionServer_SaveSnapshotOfTrace(uba::SessionServer* server);
 	UBA_API void SessionServer_AddInfo(uba::SessionServer* server, const uba::tchar* info);
 	UBA_API uba::Trace* SessionServer_GetTrace(uba::SessionServer* server);
@@ -156,6 +163,7 @@ extern "C"
 	UBA_API void SessionServer_TaskHint(uba::SessionServer* server, uba::u32 taskId, const uba::tchar* hint);
 	UBA_API void SessionServer_TaskEnd(uba::SessionServer* server, uba::u32 taskId, bool success);
 	UBA_API bool SessionServer_DisableRemoteExecutionOnAgent(uba::SessionServer* server, const uba::tchar* agentName);
+	UBA_API bool SessionServer_IsAgentConnected(uba::SessionServer* server, const uba::tchar* agentName);
 	UBA_API void SessionServer_Destroy(uba::SessionServer* server);
 
 	// Scheduler
@@ -168,6 +176,13 @@ extern "C"
 	UBA_API uba::u32 Scheduler_EnqueueProcess3(uba::Scheduler* scheduler, const uba::ProcessStartInfo& info, float weight, bool canDetour, bool canExecuteRemotely, const uba::u32* dependencies, uba::u32 dependencyCount, const void* knownInputs, uba::u32 knownInputsBytes, uba::u32 knownInputsCount, uba::u32 cacheBucket, uba::u32 memoryGroup, uba::u64 predictedMemoryUsage);
 	UBA_API uba::u32 Scheduler_EnqueueProcess4(uba::Scheduler* scheduler, const uba::ProcessStartInfo& info, float weight, bool canDetour, bool canExecuteRemotely, bool canCrossArchitecture, bool canCrossPlatform, const uba::u32* dependencies, uba::u32 dependencyCount, const void* knownInputs, uba::u32 knownInputsBytes, uba::u32 knownInputsCount, uba::u32 cacheBucket, uba::u32 memoryGroup, uba::u64 predictedMemoryUsage);
 	UBA_API uba::u32 Scheduler_EnqueueProcess5(uba::Scheduler* scheduler, const uba::ProcessStartInfo& info, float weight, bool canDetour, bool canExecuteRemotely, bool canCrossArchitecture, bool canCrossPlatform, const uba::u32* dependencies, uba::u32 dependencyCount, const void* knownInputs, uba::u32 knownInputsBytes, uba::u32 knownInputsCount, uba::u32 cacheBucket, uba::u64 memoryGroup, uba::u64 predictedMemoryUsage);
+	// crossCapabilities holds one bit per machine kind this process has binaries for, in the layout
+	// 1u << ((os - 1) * <ProcessorArchitecture count excluding Any> + (arch - 1)) over the uba::OperatingSystem
+	// and uba::ProcessorArchitecture values. Bits outside that layout are dropped here, so a set made only of them
+	// behaves as zero, which in turn behaves like Scheduler_EnqueueProcess5 with both bools false.
+	// A set that includes a machine kind the host itself can launch gets all of them, which on a mac is either
+	// architecture. A set without one (an emulated binary) still runs locally but never goes to a helper of the host's kind.
+	UBA_API uba::u32 Scheduler_EnqueueProcess6(uba::Scheduler* scheduler, const uba::ProcessStartInfo& info, float weight, bool canDetour, bool canExecuteRemotely, uba::u8 crossCapabilities, const uba::u32* dependencies, uba::u32 dependencyCount, const void* knownInputs, uba::u32 knownInputsBytes, uba::u32 knownInputsCount, uba::u32 cacheBucket, uba::u64 memoryGroup, uba::u64 predictedMemoryUsage);
 	UBA_API void Scheduler_SetMaxLocalProcessors(uba::Scheduler* scheduler, uba::u32 maxLocalProcessors);
 	UBA_API void Scheduler_Stop(uba::Scheduler* scheduler);
 	UBA_API void Scheduler_Cancel(uba::Scheduler* scheduler);
@@ -178,6 +193,10 @@ extern "C"
 	UBA_API void Scheduler_SetPredictedMemoryCallback(uba::Scheduler* scheduler, ProcessHandle_PredictedMemoryCallback* predictedMemory);
 	UBA_API float Scheduler_GetProcessWeightThatCanRunRemotelyNow(uba::Scheduler* scheduler);
 	UBA_API void Scheduler_GetProcessWeightThatCanRunRemotelyNow2(uba::Scheduler* scheduler, float& outTotal, float& outCrossArchitecture, float& outCrossPlatform);
+	// outCrossArchAndPlatform is already counted in outCrossArchitecture, outCrossPlatform and outTotal, so summing
+	// the buckets over-counts it.
+	UBA_API void Scheduler_GetProcessWeightThatCanRunRemotelyNow3(uba::Scheduler* scheduler, float& outTotal, float& outCrossArchitecture, float& outCrossPlatform, float& outCrossArchAndPlatform);
+	UBA_API void Scheduler_GetProcessWeightRemainingRemotely(uba::Scheduler* scheduler, float& outTotal, float& outCrossArchitecture, float& outCrossPlatform, float& outCrossArchAndPlatform);
 	UBA_API void Scheduler_SetAllowDisableRemoteExecution(uba::Scheduler* scheduler, bool allow);
 
 	// Cache
@@ -186,6 +205,9 @@ extern "C"
 	UBA_API bool CacheClient_RegisterPathHash(uba::CacheClient* cacheClient, const uba::tchar* path, const uba::tchar* hashString);
 	UBA_API bool CacheClient_WriteToCache2(uba::CacheClient* cacheClient, uba::u32 bucket, const uba::ProcessHandle* process, const uba::u8* inputs, uba::u32 inputsSize, const uba::u8* outputs, uba::u32 outputsSize);
 	UBA_API uba::CacheResult* CacheClient_FetchFromCache3(uba::CacheClient* cacheClient, uba::u64 rootsHandle, uba::u32 bucket, const uba::ProcessStartInfo& info);
+	UBA_API bool CacheClient_AddBucketMetadata(uba::CacheClient* cacheClient, uba::u32 bucket, const uba::tchar* metadata);
+	UBA_API bool CacheClient_AddMetadata(uba::CacheClient* cacheClient, const uba::tchar* key, const uba::tchar* value);
+	UBA_API bool CacheClient_GetMetadata(uba::CacheClient* cacheClient, const uba::tchar* key, uba::tchar* outValue, uba::u32 valueCapacity);
 	UBA_API void CacheClient_RequestServerShutdown(uba::CacheClient* cacheClient, const uba::tchar* reason);
 	UBA_API void CacheClient_Disconnect(uba::CacheClient* cacheClient);
 	UBA_API void CacheClient_Destroy(uba::CacheClient* cacheClient);

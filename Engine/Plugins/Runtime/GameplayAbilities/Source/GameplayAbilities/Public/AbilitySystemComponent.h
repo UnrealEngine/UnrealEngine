@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -1895,6 +1896,42 @@ protected:
 	UE_API void UpdateTagMapSingle_Internal(const FGameplayTag& Tag, int32 CountDelta, EGameplayTagReplicationState TagRepState);
 	UE_API void UpdateTagMap_Internal(const FGameplayTagContainer& Container, int32 CountDelta, EGameplayTagReplicationState TagRepState);
 
+private:
+	/** Implementations behind UpdateTagMap(Single)_Internal: _Deferred is the re-entrancy-safe path; _Legacy is the pre-CL 53060761 inline path (AbilitySystem.TagMap.UseLegacyInlineCallbacks). */
+	void UpdateTagMapSingle_Internal_Deferred(const FGameplayTag& Tag, int32 CountDelta, EGameplayTagReplicationState TagRepState);
+	void UpdateTagMapSingle_Internal_Legacy(const FGameplayTag& Tag, int32 CountDelta, EGameplayTagReplicationState TagRepState);
+	void UpdateTagMap_Internal_Deferred(const FGameplayTagContainer& Container, int32 CountDelta, EGameplayTagReplicationState TagRepState);
+	void UpdateTagMap_Internal_Legacy(const FGameplayTagContainer& Container, int32 CountDelta, EGameplayTagReplicationState TagRepState);
+
+	/** Iris-fallback replicated-tag-map helpers shared by the deferred and legacy paths. */
+	bool ShouldMirrorTagsToReplicatedMaps() const;
+	void ApplyReplicatedTagMapDelta(const FGameplayTag& Tag, int32 CountDelta, EGameplayTagReplicationState TagRepState);
+	void RemoveTagFromReplicatedMaps(const FGameplayTag& Tag);
+	void ClearTagFromReplicatedMaps(const FGameplayTag& Tag);
+	void MarkReplicatedTagCountContainerDirtyForIris();
+
+	/** Latches the legacy-vs-deferred mode at the outermost call so a mid-operation cvar flip can't mix paths. */
+	bool LatchTagMapLegacyMode();
+
+	/** Tag-map update scope depth. Tag data is mutated immediately at any depth; gathered callbacks fire when this returns to 0. */
+	int32 TagMapUpdateDepth = 0;
+
+	/** Captured value of AbilitySystem.TagMap.UseLegacyInlineCallbacks for the current outermost operation. */
+	bool bTagMapUseLegacyInline = false;
+
+	/** True while draining PendingTagCallbacks, so re-entrant updates queue instead of starting a nested flush. */
+	bool bFlushingTagCallbacks = false;
+
+	/** Tag change delegates + OnTagUpdated notifications gathered during mutation; fired after the outermost scope. */
+	TArray<FDeferredTagChangeDelegate> PendingTagCallbacks;
+
+	/** Drains PendingTagCallbacks. Called by FScopedTagMapUpdateLock when the outermost scope exits. */
+	void FlushPendingTagCallbacks();
+
+	/** Queues OnTagUpdated for deferred dispatch (weak, so it is skipped if this component is torn down mid-flush). */
+	void QueueDeferredOnTagUpdated(const FGameplayTag& Tag, bool bTagExists);
+
+	friend struct FScopedTagMapUpdateLock;
 	friend struct FActiveGameplayEffect;
 	friend struct FActiveGameplayEffectAction;
 	friend struct FActiveGameplayEffectsContainer;
@@ -1981,11 +2018,37 @@ protected:
 private:
 	UE_API float PlayMontageInternal(UGameplayAbility* AnimatingAbility, FGameplayAbilityActivationInfo ActivationInfo, UAnimMontage* Montage, float InPlayRate, FName StartSectionName, float StartTimeSeconds, TFunctionRef<void(FGameplayAbilityRepAnimMontage&)> MutateRepAnimMontageFunction);
 
+	/**
+	 * Per-ASC monotonic counter used to generate FActiveGameplayEffectHandle values owned by this ASC.
+	 * Read/advanced only by FActiveGameplayEffectHandle.
+	 */
+	UPROPERTY(Transient)
+	uint32 NextActiveGameplayEffectHandleCounter = 0;
+
+	friend struct FActiveGameplayEffectHandle;
+
 protected:
 	/** Called before activation for LocalPredicted Ability to execute CharacterMovementComponent->FlushServerMoves 
 	 * When overriding make sure to include Super::PrePredictionActivation(Ability) */
 	UE_API virtual void PrePredictionActivation(const UGameplayAbility* Ability);
 	
 };
+
+/**
+ *	FScopedTagMapUpdateLock
+ *	Tag data is mutated immediately even when nested, but tag change delegates (which can re-enter
+ *	UpdateTagMap) are gathered and only fired once the outermost scope exits. This keeps observers
+ *	from seeing stale tag state mid-update while still preventing a delegate from reallocating a tag
+ *	map an outer scope is iterating.
+ */
+struct FScopedTagMapUpdateLock
+{
+	FScopedTagMapUpdateLock(UAbilitySystemComponent& InASC) : ASC(InASC) { ++ASC.TagMapUpdateDepth; }
+	GAMEPLAYABILITIES_API ~FScopedTagMapUpdateLock();
+private:
+	UAbilitySystemComponent& ASC;
+};
+
+#define TAGMAPUPDATE_SCOPE_LOCK()	FScopedTagMapUpdateLock TagMapUpdateScopeLock(*this);
 
 #undef UE_API

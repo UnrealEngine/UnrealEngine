@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -39,6 +40,19 @@ enum class EPythonEnabledOverrideState : uint8
 	Enable,
 
 	/** Disable Python, even if the project has it enabled by default (behaves like '-DisablePython' on the command line). Note: Does not take precedence over '-EnablePython' on the command line. */
+	Disable,
+};
+
+UENUM()
+enum class EPythonContentBrowserIntegrationOverrideState : uint8
+{
+	/** The Content Browser integration will be enabled based on the current project settings (CVar 'Engine.Python.IsContentBrowserIntegrationEnabledByDefault'). */
+	None,
+
+	/** Enable the Content Browser integration, even if the project has it disabled by default. */
+	Enable,
+
+	/** Disable the Content Browser integration, even if the project has it enabled by default. */
 	Disable,
 };
 
@@ -186,7 +200,7 @@ public:
 	UPROPERTY(config, EditAnywhere, Category=Python, meta=(ConfigRestartRequired=true))
 	ETypeHintingMode TypeHintingMode = ETypeHintingMode::AutoCompletion;
 
-	/** Should Python scripts be available in the Content Browser? */
+	/** Should we override the default enabled state for making Python scripts available in the Content Browser for this project? */
 	UPROPERTY(config, EditAnywhere, Category=Python, meta=(ConfigRestartRequired=true))
-	bool bEnableContentBrowserIntegration;
+	EPythonContentBrowserIntegrationOverrideState EnableContentBrowserIntegrationOverride = EPythonContentBrowserIntegrationOverrideState::None;
 };

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -12,6 +13,8 @@
 #include "MuT/NodeScalar.h"
 #include "MuT/NodeString.h"
 #include "MuT/NodeColor.h"
+
+#include "MuR/MutableMeshUVChannelInfo.h"
 
 #include "Misc/Guid.h"
 
@@ -33,6 +36,8 @@ namespace UE::Mutable::Private
 
 		/** Source surface Guid, used to share layouts between LODs and generate a deterministic SharedSurfaceId. */
 		FGuid SurfaceGuid;
+
+		FMutableMeshUVChannelInfo UVChannelDensities;
 
 		Ptr<NodeMesh> Mesh;
 

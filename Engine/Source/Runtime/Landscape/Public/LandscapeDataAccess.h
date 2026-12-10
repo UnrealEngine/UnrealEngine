@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 LandscapeDataAccess.h: Classes for the editor to access to Landscape data
@@ -83,11 +84,86 @@ namespace LandscapeDataAccess
 class ULandscapeComponent;
 class ULandscapeLayerInfoObject;
 
+/**
+ * Readers of landscape texture sources that never fail: a source that can't be decoded (corrupt or missing payload) is reset to default
+ * data (mid height, zero weights) by the first game thread reader to hit it, so the rest of the landscape keeps working on that data.
+ * Only mip 0 is probed, so a payload truncated after mip 0 isn't reset and reading one of its later mips still asserts.
+ */
+namespace UE::Landscape::Private
+{
+	/** What a reset does besides replacing an unreadable source with default data. */
+	enum class EUnreadableTextureSourceReset : uint8
+	{
+		/** Rebuild the texture resource from the default data, dirty the package and report the loss in the map check. */
+		RebuildResource,
+		/**
+		 * Only the source is replaced and the reset is logged; the resource, package and components are left alone, as the caller needs just the
+		 * bytes (a cook) or is about to write the source itself (the edit layer readback).
+		 */
+		SourceOnly,
+	};
+
+	/**
+	 * Same as FTextureSource::GetMipData, but never fails. Game thread or parallel game thread only: from a parallel game thread worker (e.g. the
+	 * ParallelFor of the PCG landscape cache), the read gets default data and the source is left to the next game thread reader to reset.
+	 *
+	 * @param InTexture   Landscape texture to read.
+	 * @param InMipIndex  Mip to read.
+	 * @param OutMipData  Receives the mip data: decoded from the source, or default data if the source can't be decoded.
+	 * @param InResetMode What the reset does besides replacing the source. Pass SourceOnly when reading for a cook, so the source is reset
+	 *                    without rebuilding the resource.
+	 */
+	void ReadTextureSourceMip(UTexture2D* InTexture, int32 InMipIndex, TArray64<uint8>& OutMipData, EUnreadableTextureSourceReset InResetMode = EUnreadableTextureSourceReset::RebuildResource);
+
+	/**
+	 * Same as FTextureSource::GetMipData(IImageWrapperModule*), a snapshot of the whole mip chain, but never fails. Game thread only.
+	 *
+	 * @param InTexture Landscape texture to read.
+	 * @return The mip chain: decoded from the source, or default data if the source couldn't be decoded and was reset.
+	 */
+	FTextureSource::FMipData ReadTextureSourceMips(UTexture2D* InTexture);
+
+	/**
+	 * Same as FTextureSource::LockMip, but never fails. Game thread only.
+	 *
+	 * @param InTexture  Landscape texture to lock.
+	 * @param InMipIndex Mip to lock.
+	 * @return The writable mip data, to release with FTextureSource::UnlockMip. Default data if the source couldn't be decoded and was reset.
+	 */
+	uint8* LockTextureSourceMip(UTexture2D* InTexture, int32 InMipIndex);
+
+	/**
+	 * Same as FTextureSource::LockMipReadOnly, but never fails. Game thread only.
+	 *
+	 * @param InTexture    Landscape texture to lock.
+	 * @param InMipIndex   Mip to lock.
+	 * @param InResetMode  What the reset does besides replacing the source. Pass SourceOnly when the caller writes the source itself afterwards.
+	 * @param bOutWasReset Optional. Set to true if the source couldn't be decoded and was reset, false otherwise.
+	 * @return The read-only mip data, to release with FTextureSource::UnlockMip. Default data if the source was reset.
+	 */
+	const uint8* LockTextureSourceMipReadOnly(
+		UTexture2D* InTexture,
+		int32 InMipIndex,
+		EUnreadableTextureSourceReset InResetMode = EUnreadableTextureSourceReset::RebuildResource,
+		bool* bOutWasReset = nullptr);
+
+	/**
+	 * Resets the source to default data if it can't be decoded. Game thread only.
+	 *
+	 * @param InTexture   Landscape texture to probe and reset.
+	 * @param InResetMode What the reset does besides replacing the source.
+	 * @return True if the source was reset. False if it was readable, or has no dimensions to reset with (reading it then asserts).
+	 */
+	bool ResetTextureSourceIfUnreadable(UTexture2D* InTexture, EUnreadableTextureSourceReset InResetMode = EUnreadableTextureSourceReset::RebuildResource);
+}
+
 //
 // FLandscapeDataInterface
 //
 struct FLandscapeDataInterface
 {
+	friend struct FLandscapeComponentDataInterface;
+
 private:
 
 	struct FLockedMipDataInfo
@@ -146,6 +222,13 @@ public:
 	}
 
 private:
+	/**
+	 * Same as LockMip, but a source that can't be decoded is reset to default data (mid height, zero weights), which is what the lock then
+	 * returns. Defined in the .cpp: it reaches into the engine-internal UE::Landscape::Private helpers, which LockMip, inline in a public
+	 * header, must not.
+	 */
+	void* LockMipOrResetSource(UTexture2D* Texture, int32 MipLevel);
+
 	TMap<UTexture2D*, TArray<FLockedMipDataInfo> > LockedMipInfoMap;
 };
 	

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 // ActorComponent.cpp: Actor component implementation.
 
 #include "Components/ActorComponent.h"
@@ -869,6 +870,12 @@ void UActorComponent::PostMigrate(const struct FUObjectMigrationContext& Migrati
 
 				ensureMsgf(AppliedState == NewState, TEXT("%hs: ReturnedLoan State Application code path was not correct for %s"), __func__, *GetName());
 			}
+
+			// Workaround to mark all replicated properties dirty until UE-362892 is implemented
+			for (const FRepRecord& RepRecord : GetClass()->ClassReps)
+			{
+				MARK_PROPERTY_DIRTY_UNSAFE(this, RepRecord.Property->RepIndex);
+			}
 		}
 		else // if (RecvType != EObjectMigrationRecvType::ReturnedLoan)
 		{
@@ -1702,11 +1709,8 @@ void FActorComponentTickFunction::ExecuteTick(float DeltaTime, enum ELevelTick T
 	});
 
 #if UE_WITH_REMOTE_OBJECT_HANDLE
-	UE_AUTORTFM_OPEN
-	{
-		CachedDiagnosticContext = DiagnosticContext(true);
-		CachedDiagnosticMessage = DiagnosticMessage();
-	};
+	CachedDiagnosticContext = AutoRTFM::Open([&] { return DiagnosticContext(true); });
+	CachedDiagnosticMessage = AutoRTFM::Open([&] { return DiagnosticMessage(); });
 #endif
 }
 
@@ -3018,6 +3022,11 @@ void UActorComponent::AddReplicatedSubObject(UObject* SubObject, ELifetimeCondit
 
 void UActorComponent::RemoveReplicatedSubObject(UObject* SubObject)
 {
+	if (!ensureMsgf(SubObject != nullptr, TEXT("Ignoring RemoveReplicatedSubObject for %s. Null pointer received."), *GetNameSafe(this)))
+	{
+		return;
+	}
+
 	if (AActor* MyOwner=GetOwner())
 	{
 		MyOwner->RemoveActorComponentReplicatedSubObject(this, SubObject);

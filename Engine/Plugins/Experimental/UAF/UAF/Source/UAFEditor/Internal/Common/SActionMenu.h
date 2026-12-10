@@ -1,4 +1,5 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 #pragma once
 
 #include "GraphEditor.h"
@@ -38,6 +39,7 @@ struct FActionMenuContextData
 	URigVMController* RigVMController = nullptr;
 	UUAFRigVMAssetEditorData* EditorData = nullptr;
 	bool bShowGlobalManifestNodes = true;
+	bool bContextSensitive = true;
 };
 
 class SActionMenu : public SBorder
@@ -84,6 +86,7 @@ private:
 
 	bool bAutoExpandActionMenu = false;
 	bool bActionExecuted = false;
+	bool bContextSensitive = true;
 
 	TArray<UEdGraphPin*> DraggedFromPins;
 	FDeprecateSlateVector2D NewNodePosition = FVector2f::ZeroVector;

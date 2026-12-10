@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 
 #pragma once
@@ -28,6 +29,7 @@ class UTypedElementSelectionSet;
 struct FWorldContext;
 struct FTypedElementHandle;
 struct FGizmoState;
+enum class ECameraSpaceNudgeDirection : uint8;
 
 /** Describes an object that's currently hovered over in the level viewport */
 struct FViewportHoverTarget
@@ -324,6 +326,13 @@ public:
 	UNREALED_API virtual void NudgeSelectedObjects( const struct FInputEventState& InputState ) override;
 
 	/**
+	 * Nudges the current selection in camera space. The step size is derived from the world distance a screen
+	 * pixel covers at the gizmo, so it scales with camera distance. In translate mode all four directions move
+	 * the selection; in rotate mode Left/Right spin about the view axis and Up/Down are ignored.
+	 */
+	UNREALED_API void ApplyCameraSpaceNudge( ECameraSpaceNudgeDirection Direction );
+
+	/**
 	 * Moves the viewport camera according to the locked actors location and rotation
 	 * @param bInvalidateHitProxies Whether to invalidate hit proxies when refreshing the viewport. Set to false during mouse-look to avoid unnecessary rebuilds.
 	 */
@@ -468,7 +477,7 @@ public:
 	UNREALED_API virtual bool DropObjectsAtCoordinates(int32 MouseX, int32 MouseY, const TArray<UObject*>& DroppedObjects, 
 		TArray<FTypedElementHandle>& OutNewItems, const FDropObjectOptions& Options = FDropObjectOptions()) override;
 
-	//~ TODO: UE_DEPRECATED(5.4, "Use the overload that uses FDropObjectOptions instead.")
+	UE_DEPRECATED_OVERRIDE(5.4, "Use the overload that takes FDropObjectOptions instead.")
 	UNREALED_API virtual bool DropObjectsAtCoordinates(int32 MouseX, int32 MouseY, const TArray<UObject*>& DroppedObjects, TArray<AActor*>& OutNewActors, bool bOnlyDropOnTarget = false, bool bCreateDropPreview = false, bool bSelectActors = true, UActorFactory* FactoryToUse = NULL) override;
 
 
@@ -569,15 +578,25 @@ public:
 		return ActorLocks.ActorLock;
 	}
 
-	/** 
+	/**
 	 * Set the actor lock. This is the actor locked to the viewport via the viewport menus.
 	 */
 	UNREALED_API void SetActorLock(AActor* Actor);
 
-	/** 
+	/**
 	 * Set the actor lock. This is the actor locked to the viewport via the viewport menus.
 	 */
 	UNREALED_API void SetActorLock(const FLevelViewportActorLock& InActorLock);
+
+	/**
+	 * Returns the camera view transform captured the moment this viewport began piloting, if any. 
+	 * Used by the pilot toolbar's eject path to restore the pre-piloting view regardless of which caller
+	 * initiated the lock.
+	 */
+	const TOptional<FViewportCameraTransform>& GetCachedPrePilotCameraTransform() const
+	{
+		return CachedPrePilotCameraTransform;
+	}
 
 	/**
 	 * Get the actor locked to the viewport by cinematic tools like Sequencer.
@@ -635,6 +654,18 @@ public:
 	bool IsLockedToCinematic() const
 	{
 		return ActorLocks.CinematicActorLock.HasValidLockedActor();
+	}
+
+	/** Fired when an actor is locked to / unlocked from the viewport */
+	FSimpleMulticastDelegate& OnLockChanged()
+	{
+		return LockChangedDelegate;
+	}
+
+	/** Fired when an actor is locked to / unlocked from the viewport by cinematic tools like Sequencer */
+	FSimpleMulticastDelegate& OnCinematicLockChanged()
+	{
+		return CinematicLockChangedDelegate;
 	}
 
 	UNREALED_API void UpdateHoveredObjects( const TSet<FViewportHoverTarget>& NewHoveredObjects );
@@ -997,6 +1028,9 @@ private:
 	/** Cached transform of pilot actor before transaction, used to allow other transactions while piloting by performing a single end-transaction */
 	TOptional<FTransform> CachedPilotTransform;
 
+	/** Viewport camera view captured on the no-lock to lock transition */
+	TOptional<FViewportCameraTransform> CachedPrePilotCameraTransform;
+
 	/** Represents the last known drop preview mouse position. */
 	int32 DropPreviewMouseX;
 	int32 DropPreviewMouseY;
@@ -1053,4 +1087,10 @@ private:
 
 	/** Handle to a timer event raised in ::ReceivedFocus*/
 	FTimerHandle			FocusTimerHandle;
+
+	/** Fired when an element is locked to / unlocked from the viewport */
+	FSimpleMulticastDelegate LockChangedDelegate;
+
+	/** Fired when an element is locked to / unlocked from the viewport by cinematic tools like Sequencer */
+	FSimpleMulticastDelegate CinematicLockChangedDelegate;
 };

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Subsystem/MetaHumanCharacterBuild.h"
 #include "MetaHumanDefaultPipelineBase.h"
@@ -146,7 +147,7 @@ public:
 				{
 					UE_LOGFMT(LogMetaHumanCharacterUAF, Error,
 						"Cannot assemble UAF MetaHuman as the actor blueprint '{AssetPath}' for quality level '{Quality}' is invalid. Does the asset exist on disk?",
-						AssetPath, ("Quality", UEnum::GetValueAsString(QualityLevel)));
+						("AssetPath", AssetPath), ("Quality", UEnum::GetValueAsString(QualityLevel)));
 				}
 			}
 			else

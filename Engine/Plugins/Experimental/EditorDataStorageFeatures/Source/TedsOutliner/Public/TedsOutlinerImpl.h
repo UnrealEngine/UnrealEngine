@@ -1,10 +1,12 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
 #include "Elements/Interfaces/TypedElementDataStorageInterface.h"
 #include "ISceneOutlinerHierarchy.h"
 #include "ISceneOutlinerMode.h"
+#include "SceneOutlinerMenuContext.h"
 #include "Columns/TedsOutlinerColumns.h"
 #include "Elements/Columns/TypedElementHiearchyColumns.h"
 #include "Elements/Framework/TypedElementRowHandleArray.h"
@@ -53,8 +55,11 @@ namespace UE::Editor::Outliner
 	DECLARE_DELEGATE_OneParam(FOnExtendViewMenu, TSharedPtr<FExtender>);
 	DECLARE_DELEGATE_RetVal_ThreeParams(FReply, FOnOutlinerItemDoubleClick, ICoreProvider*, DataStorage::RowHandle /* Outliner */, DataStorage::RowHandle /* Item */);
 	DECLARE_DELEGATE_OneParam(FOnExtendOptionsMenu, FMenuBuilder&);
+	DECLARE_DELEGATE_RetVal_ThreeParams(USceneOutlinerMenuContext*, FOnGetSceneOutlinerMenuContext, SSceneOutliner*, ICoreProvider*, DataStorage::RowHandle /* Outliner */);
 	DECLARE_DELEGATE_RetVal_TwoParams(bool, FOnCanPopulate, ICoreProvider*, DataStorage::RowHandle /* Outliner */);
 	DECLARE_DELEGATE_TwoParams(FOnCustomAddToToolbar, TSharedPtr<SHorizontalBox> /* Toolbar */, DataStorage::RowHandle /* Outliner */);
+	DECLARE_DELEGATE_FourParams(FOnCustomAddToBanner, TSharedPtr<SVerticalBox> /* Banner */, DataStorage::ICoreProvider*, DataStorage::IUiProvider*,
+		DataStorage::RowHandle /* Outliner */);
 	DECLARE_DELEGATE_OneParam(FOnRegisterInteractiveFilters, SSceneOutliner&);
 
 struct FTedsOutlinerColumnParams
@@ -147,8 +152,7 @@ protected:
 	TSet<TWeakObjectPtr<const UScriptStruct>> ExcludedColumns;
 };
 	
-UE_EXPERIMENTAL(5.8, "This struct is a temporary bridge for expansion state introp until we have persistent expansion state in TEDS")
-struct FTedsOutlinerExpansionStateBridge
+struct UE_EXPERIMENTAL(5.8, "This struct is a temporary bridge for expansion state introp until we have persistent expansion state in TEDS") FTedsOutlinerExpansionStateBridge
 {
 	TFunction<bool(RowHandle)> GetExpansionState;
 	TFunction<void(RowHandle, bool)> SetExpansionState;
@@ -184,6 +188,9 @@ struct FTedsOutlinerParams
 
 	// Delegate called before the default double-click behavior. Return true if handled.
 	FOnOutlinerItemDoubleClick OnItemDoubleClick;
+
+	// Delegate called to create a SceneOutlinerMenuContext that can be used in Mode::CreateContextMenu
+	FOnGetSceneOutlinerMenuContext OnGetSceneOutlinerMenuContext;
 	
 	// Expansion state bridge (temporary)
 	FTedsOutlinerExpansionStateBridge ExpansionStateBridge;
@@ -193,6 +200,9 @@ struct FTedsOutlinerParams
 
 	// Delegate fired by the mode's CustomAddToToolbar - extender adds widgets to the outliner toolbar.
 	FOnCustomAddToToolbar OnCustomAddToToolbar;
+
+	// Delegate fired by the mode's CustomAddToBanner - extender adds widgets to the outliner top banner area.
+	FOnCustomAddToBanner OnCustomAddToBanner;
 
 	// Delegate invoked once after the outliner is constructed so callers can register interactive filters via SSceneOutliner::AddInteractiveFilter.
 	FOnRegisterInteractiveFilters OnRegisterInteractiveFilters;
@@ -439,6 +449,10 @@ protected:
 	// Additional observer queries
 	DataStorage::QueryHandle AdditionalAddObserverQuery = DataStorage::InvalidQueryHandle;
 	DataStorage::QueryHandle AdditionalRemoveObserverQuery = DataStorage::InvalidQueryHandle;
+
+	// Pending rows from the additional add observers, combined so that one ticker drains them per frame
+	DataStorage::FRowHandleArray AdditionalObserverPendingAddRows;
+	bool bAdditionalObserverPendingAddRows = false;
 
 	// Handle to keep track of the lifetime of the OnChanged delegate handler for the SelectionSet
 	// This handler is responsible for setting bSelectionDirty

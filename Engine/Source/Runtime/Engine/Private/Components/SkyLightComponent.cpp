@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 	SkyLightComponent.cpp: SkyLightComponent implementation.
@@ -27,6 +28,7 @@
 #include "UObject/ReleaseObjectVersion.h"
 #include "UObject/UE5MainStreamObjectVersion.h"
 #include "Engine/TextureCube.h"
+#include "TextureResource.h"
 #include "ComponentRecreateRenderStateContext.h"
 
 #if RHI_RAYTRACING
@@ -129,6 +131,36 @@ FAutoConsoleVariableRef CVarSkylightRealTimeReflectionCapture(
 	ECVF_Scalability
 	);
 
+DEFINE_LOG_CATEGORY_STATIC(LogSkyLightPreFiltered, Log, All);
+
+// A change recaptures every sky light, as one of r.SkyLight.RealTimeReflectionCapture does, hidden ones included when shown
+void OnChangeSkylightUsePreFiltered(IConsoleVariable* Var)
+{
+	if (!GIsRHIInitialized)
+	{
+		return;
+	}
+	for (TObjectIterator<USkyLightComponent> It; It; ++It)
+	{
+		USkyLightComponent* SkylightComponent = *It;
+		if (IsValid(SkylightComponent))
+		{
+			SkylightComponent->RefreshPreFilteredSky();
+		}
+	}
+	OnChangeSkylightRealTimeReflectionCapture(Var);
+}
+
+int32 GSkylightUsePreFiltered = 0;
+FAutoConsoleVariableRef CVarSkylightUsePreFiltered(
+	TEXT("r.SkyLight.UsePreFiltered"),
+	GSkylightUsePreFiltered,
+	TEXT("1: a sky light given a pre-filtered cube and SH (USkyLightComponent::SetPreFilteredSky) uses them and runs no real-time ")
+	TEXT("capture, capture or filter passes. 0 (default): the data is ignored."),
+	FConsoleVariableDelegate::CreateStatic(&OnChangeSkylightUsePreFiltered),
+	ECVF_Default
+	);
+
 int32 GSkylightCubemapMaxResolution = -1;
 FAutoConsoleVariableRef CVarSkylightCubemapMaxResolution(
 	TEXT("r.SkyLight.CubemapMaxResolution"),
@@ -140,12 +172,29 @@ constexpr EPixelFormat SKYLIGHT_CUBEMAP_FORMAT = PF_FloatRGBA;
 
 void FSkyTextureCubeResource::InitRHI(FRHICommandListBase& RHICmdList)
 {
+	if (PreFilteredSource.IsValid())
+	{
+		// The pre-filtered cube's own texture (USkyLightComponent::SetPreFilteredSky): nothing is created or filtered.
+		// The cube's render resource is read here, on the rendering thread, so a re-initialization picks up its current one.
+		const UTextureCube* SourceCube = CastChecked<UTextureCube>(PreFilteredSource.Get());
+		const FTextureResource* SourceResource = SourceCube->GetResource();
+		if (SourceResource && SourceResource->TextureRHI)
+		{
+			TextureCubeRHI = SourceResource->TextureRHI;
+			TextureRHI = TextureCubeRHI;
+			SamplerStateRHI = GetOrCreateSamplerState(FSamplerStateInitializerRHI(SF_Trilinear, AM_Clamp, AM_Clamp, AM_Clamp));
+			return;
+		}
+		// No resource: fall through and create an empty texture of the same size, as a light that has not captured yet has
+	}
+
 	if (GetFeatureLevel() >= ERHIFeatureLevel::SM5 || GSupportsRenderTargetFormat_PF_FloatRGBA)
 	{
 		checkf(FMath::IsPowerOfTwo(Size), TEXT("Size of SkyTextureCube must be a power of two; size is %d"), Size);
 
 		const FRHITextureCreateDesc Desc =
 			FRHITextureCreateDesc::CreateCube(TEXT("SkyTextureCube"), Size, Format)
+			.SetFlags(TexCreate_ShaderResource)
 			.SetNumMips(NumMips);
 
 		TextureCubeRHI = RHICmdList.CreateTexture(Desc);
@@ -161,6 +210,12 @@ void FSkyTextureCubeResource::InitRHI(FRHICommandListBase& RHICmdList)
 		);
 		SamplerStateRHI = GetOrCreateSamplerState(SamplerStateInitializer);
 	}
+}
+
+void FSkyTextureCubeResource::SetPreFilteredSource(UTextureCube* InSource)
+{
+	check(IsInGameThread());
+	PreFilteredSource.Reset(InSource);
 }
 
 void FSkyTextureCubeResource::Release()
@@ -236,7 +291,7 @@ FLinearColor FSkyLightSceneProxy::GetEffectiveLightColor() const
 FSkyLightSceneProxy::FSkyLightSceneProxy(const USkyLightComponent* InLightComponent)
 	: LightComponent(InLightComponent)
 	, ProcessedTexture(InLightComponent->ProcessedSkyTexture)
-	, SkyDistanceThreshold(InLightComponent->SkyDistanceThreshold)
+	, SkyDistanceThreshold(FMath::Max(InLightComponent->SkyDistanceThreshold, 5.0f))
 	, BlendDestinationProcessedTexture(InLightComponent->BlendDestinationProcessedSkyTexture)
 	, bCastShadows(InLightComponent->CastShadows)
 	, bWantsStaticShadowing(InLightComponent->Mobility == EComponentMobility::Stationary)
@@ -433,7 +488,8 @@ void USkyLightComponent::CreateRenderState_Concurrent(FRegisterComponentContext*
 {
 	Super::CreateRenderState_Concurrent(Context);
 
-	const bool bIsValid = SourceType != SLS_SpecifiedCubemap || Cubemap != NULL || IsRealTimeCaptureEnabled();
+	// A pre-filtered sky (SetPreFilteredSky) needs no source cubemap; it also turns the real-time capture off
+	const bool bIsValid = SourceType != SLS_SpecifiedCubemap || Cubemap != NULL || IsRealTimeCaptureEnabled() || UsesPreFilteredSky();
 
 	if (bAffectsWorld && bIsValid && ShouldComponentAddToScene() && ShouldRender())
 	{
@@ -468,7 +524,7 @@ void USkyLightComponent::PostLoad()
 
 	SanitizeCubemapSize();
 
-	if (!GIsCookerLoadingPackage)
+	if (!UE::GetIsCookerLoadingPackage())
 	{
 		// All components are queued for update on creation by default. But we do not want this top happen in some cases.
 		if (!GetVisibleFlag() || HasAnyFlags(RF_ClassDefaultObject | RF_ArchetypeObject) || SkipStaticSkyLightCapture(*this))
@@ -732,6 +788,16 @@ void USkyLightComponent::ApplyComponentInstanceData(FPrecomputedSkyLightInstance
 	MarkRenderStateDirty();
 }
 
+/** True once a pre-filtered cube (USkyLightComponent::SetPreFilteredSky) has a render resource that is neither pending nor a placeholder */
+static bool IsPreFilteredCubeReady(const UTextureCube& Cube)
+{
+	bool bReady = Cube.GetResource() != nullptr && !Cube.HasPendingInitOrStreaming();
+#if WITH_EDITOR
+	bReady = bReady && !Cube.IsDefaultTexture();
+#endif
+	return bReady;
+}
+
 void USkyLightComponent::UpdateSkyCaptureContentsArray(UWorld* WorldToUpdate, TArray<USkyLightComponent*>& ComponentArray, bool bOperateOnBlendSource)
 {
 	const bool bIsCompilingShaders = GShaderCompilingManager != nullptr && GShaderCompilingManager->IsCompiling();
@@ -748,6 +814,20 @@ void USkyLightComponent::UpdateSkyCaptureContentsArray(UWorld* WorldToUpdate, TA
 
 		if (CaptureComponent->GetWorld() != WorldToUpdate)
 		{
+			continue;
+		}
+
+		// The pre-filtered data stands in for the capture and filter of the source (SetPreFilteredSky), so it needs no source cubemap.
+		// The light stays queued until the cube has a finished render resource.
+		const bool bUsePreFilteredSky = bOperateOnBlendSource && CaptureComponent->UsesPreFilteredSky();
+		if (bUsePreFilteredSky && !IsPreFilteredCubeReady(*CaptureComponent->PreFilteredCubemap))
+		{
+#if WITH_EDITOR
+			if (CaptureComponent->PreFilteredCubemap->IsDefaultTexture())
+			{
+				FTextureCompilingManager::Get().RequestPriorityChange(CaptureComponent->PreFilteredCubemap, EQueuedWorkPriority::Highest);
+			}
+#endif
 			continue;
 		}
 
@@ -789,18 +869,37 @@ void USkyLightComponent::UpdateSkyCaptureContentsArray(UWorld* WorldToUpdate, TA
 			)
 		{
 			// Only capture valid sky light components
-			if (CaptureComponent->SourceType != SLS_SpecifiedCubemap || CaptureComponent->Cubemap)
+			if (CaptureComponent->SourceType != SLS_SpecifiedCubemap || CaptureComponent->Cubemap || bUsePreFilteredSky)
 			{
 #if WITH_EDITOR
 				FStaticLightingSystemInterface::OnLightComponentUnregistered.Broadcast(CaptureComponent);
 #endif
 
-				if (bOperateOnBlendSource)
+				if (bUsePreFilteredSky)
+				{
+					// A resource of its own that wraps the cube's texture; it is never a capture target (see IsPreFiltered below)
+					UTextureCube* PreFilteredCube = CaptureComponent->PreFilteredCubemap;
+					const FTexture* Source = PreFilteredCube->GetResource();
+					CaptureComponent->ProcessedSkyTexture = new FSkyTextureCubeResource();
+					CaptureComponent->ProcessedSkyTexture->SetupParameters(Source ? Source->GetSizeX() : 1, PreFilteredCube->GetNumMips(), PreFilteredCube->GetPixelFormat());
+					CaptureComponent->ProcessedSkyTexture->SetPreFilteredSource(PreFilteredCube);
+					BeginInitResource(CaptureComponent->ProcessedSkyTexture);
+
+					// Written on the rendering thread, as the capture writes them, and covered by IrradianceMapFence below
+					ENQUEUE_RENDER_COMMAND(SetPreFilteredSkyLightIrradiance)(
+						[CaptureComponent, Irradiance = CaptureComponent->PreFilteredIrradiance, Brightness = CaptureComponent->PreFilteredAverageBrightness](FRHICommandListBase&)
+						{
+							CaptureComponent->IrradianceEnvironmentMap = Irradiance;
+							CaptureComponent->AverageBrightness = Brightness;
+						});
+				}
+				else if (bOperateOnBlendSource)
 				{
 					ensure(!CaptureComponent->ProcessedSkyTexture || CaptureComponent->ProcessedSkyTexture->GetSizeX() == CaptureComponent->ProcessedSkyTexture->GetSizeY());
 
-					// Allocate the needed texture on first capture
-					if (!CaptureComponent->ProcessedSkyTexture || CaptureComponent->ProcessedSkyTexture->GetSizeX() != CaptureComponent->CubemapResolution)
+					// Allocate the needed texture on first capture, and replace a pre-filtered cube's texture, which must not be written
+					if (!CaptureComponent->ProcessedSkyTexture || CaptureComponent->ProcessedSkyTexture->GetSizeX() != CaptureComponent->CubemapResolution
+						|| CaptureComponent->ProcessedSkyTexture->IsPreFiltered())
 					{
 						CaptureComponent->ProcessedSkyTexture = new FSkyTextureCubeResource();
 						CaptureComponent->ProcessedSkyTexture->SetupParameters(CaptureComponent->CubemapResolution, FMath::CeilLogTwo(CaptureComponent->CubemapResolution) + 1, SKYLIGHT_CUBEMAP_FORMAT);
@@ -1158,7 +1257,67 @@ bool USkyLightComponent::IsOcclusionSupported() const
 
 bool USkyLightComponent::IsRealTimeCaptureEnabled() const
 {
-	return bRealTimeCapture && (Mobility == EComponentMobility::Movable || Mobility == EComponentMobility::Stationary) && GSkylightRealTimeReflectionCapture > 0;
+	return bRealTimeCapture && (Mobility == EComponentMobility::Movable || Mobility == EComponentMobility::Stationary) && GSkylightRealTimeReflectionCapture > 0
+		&& !UsesPreFilteredSky();
+}
+
+void USkyLightComponent::SetPreFilteredSky(UTextureCube* InCube, const FSHVectorRGB3& InIrradiance, float InAverageBrightness)
+{
+	if (InCube && (InCube->GetSizeX() != CubemapResolution || InCube->GetNumMips() != FMath::CeilLogTwo(CubemapResolution) + 1))
+	{
+		// The blend of two sky lights and the reflection shaders index the cube's mips by CubemapResolution's roughness levels
+		UE_LOGF(LogSkyLightPreFiltered, Warning, "SetPreFilteredSky: '%ls' is %d pixels with %d mips; this sky light needs %d with %d, so it keeps its own capture",
+			*InCube->GetName(), InCube->GetSizeX(), InCube->GetNumMips(), CubemapResolution, FMath::CeilLogTwo(CubemapResolution) + 1);
+	}
+	PreFilteredCubemap = InCube;
+	PreFilteredIrradiance = InIrradiance;
+	PreFilteredAverageBrightness = InAverageBrightness;
+	// The render state first (it reads IsRealTimeCaptureEnabled), then the capture queue. A hidden light is not queued:
+	// clearing bHasEverCaptured makes OnVisibilityChanged queue it when it is shown.
+	MarkRenderStateDirty();
+	bHasEverCaptured = false;
+	SetCaptureIsDirty();
+
+#if WITH_EDITOR
+	// The light wraps the cube's texture as it was at the capture. When the editor rebuilds the cube's resource (an edit, a
+	// reimport or a finished compilation, each of which broadcasts OnObjectPropertyChanged), the lights using it capture again.
+	static const FDelegateHandle PreFilteredCubeChangedHandle = FCoreUObjectDelegates::OnObjectPropertyChanged.AddLambda(
+		[](UObject* Object, FPropertyChangedEvent&)
+		{
+			if (!Object || !Object->IsA<UTextureCube>())
+			{
+				return;
+			}
+			for (TObjectIterator<USkyLightComponent> It; It; ++It)
+			{
+				USkyLightComponent* SkyLight = *It;
+				// Whether or not the rebuilt cube still matches the light (UsesPreFilteredSky): either way its render state and
+				// processed texture must be rebuilt, from the new cube or from the light's own capture
+				if (IsValid(SkyLight) && SkyLight->PreFilteredCubemap == Object)
+				{
+					SkyLight->RefreshPreFilteredSky();
+				}
+			}
+		});
+#endif
+}
+
+bool USkyLightComponent::UsesPreFilteredSky() const
+{
+	// Does not depend on the cube's resource, so the light's mode does not change by itself; the capture waits for the resource.
+	// A cube of another size than CubemapResolution would be blended and sampled with mismatched roughness levels
+	return GSkylightUsePreFiltered > 0 && PreFilteredCubemap != nullptr && PreFilteredCubemap->GetSizeX() == CubemapResolution
+		&& PreFilteredCubemap->GetNumMips() == FMath::CeilLogTwo(CubemapResolution) + 1;
+}
+
+void USkyLightComponent::RefreshPreFilteredSky()
+{
+	if (PreFilteredCubemap)
+	{
+		MarkRenderStateDirty();
+		bHasEverCaptured = false;
+		SetCaptureIsDirty();
+	}
 }
 
 void USkyLightComponent::SetRealTimeCaptureEnabled(bool bNewRealTimeCaptureEnabled)

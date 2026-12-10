@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "StateTreeFactory.h"
 #include "StateTree.h"
@@ -13,11 +14,22 @@
 #include "StateTreeEditorSchema.h"
 #include "StateTreeEditingSubsystem.h"
 #include "StateTreeNodeClassCache.h"
+#include "Kismet/KismetSystemLibrary.h"
 #include "Modules/ModuleManager.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(StateTreeFactory)
 
 #define LOCTEXT_NAMESPACE "StateTreeEditor"
+
+namespace UE::StateTree::Editor::Private
+{
+	static TAutoConsoleVariable<bool> CVarShowHiddenSchemas(
+		TEXT("StateTree.Editor.ShowHiddenSchemas"),
+		false,
+		TEXT("If true, schemas marked with UCLASS(HideDropDown) are shown in the New StateTree schema picker. ")
+		TEXT("Default false matches production behavior; useful when authoring test fixtures schemas that aren't meant for regular asset creation."),
+		ECVF_Default);
+}
 
 /////////////////////////////////////////////////////
 // FStateTreeClassFilter
@@ -99,7 +111,12 @@ bool UStateTreeFactory::ConfigureProperties()
 		}
 	}
 
-	Filter->DisallowedClassFlags = CLASS_Deprecated | CLASS_NewerVersionExists | CLASS_Abstract | CLASS_HideDropDown;
+	EClassFlags DisallowedFlags = CLASS_Deprecated | CLASS_NewerVersionExists | CLASS_Abstract;
+	if (!UE::StateTree::Editor::Private::CVarShowHiddenSchemas.GetValueOnGameThread())
+	{
+		DisallowedFlags |= CLASS_HideDropDown;
+	}
+	Filter->DisallowedClassFlags = DisallowedFlags;
 	Filter->AllowedChildrenOfClasses.Add(UStateTreeSchema::StaticClass());
 
 	const FText TitleText = LOCTEXT("CreateStateTree", "Pick Schema for State Tree");
@@ -113,13 +130,21 @@ bool UStateTreeFactory::ConfigureProperties()
 
 void UStateTreeFactory::SetSchemaClass(const TObjectPtr<UClass>& InSchemaClass)
 {
-	StateTreeSchemaClass = InSchemaClass;
+	StateTreeSchemaClass = InSchemaClass.Get();
 }
 
 UObject* UStateTreeFactory::FactoryCreateNew(UClass* Class, UObject* InParent, FName Name, EObjectFlags Flags, UObject* Context, FFeedbackContext* Warn)
 {
+	// The schema class is script-settable, so refuse what the schema picker would not offer: NewObject cannot
+	// instantiate an abstract class, and a deprecated or replaced class is not saved, which would drop the schema.
 	if (StateTreeSchemaClass == nullptr)
 	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("Set the factory's StateTreeSchemaClass before creating a State Tree."));
+		return nullptr;
+	}
+	if (StateTreeSchemaClass->HasAnyClassFlags(CLASS_Abstract | CLASS_Deprecated | CLASS_NewerVersionExists))
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("Schema class '%s' is abstract, deprecated or replaced; choose a concrete, current State Tree schema."), *StateTreeSchemaClass->GetName()));
 		return nullptr;
 	}
 

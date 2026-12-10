@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Dataflow/DataflowSNode.h"
 
@@ -411,6 +412,10 @@ void SDataflowEdNode::UpdateErrorInfo()
 	// 2. Warning
 	// 4. Deprecated
 	// 5. Experimental
+
+	// Clear any previous state, the widget is refreshed in place and must not keep a resolved error
+	// (see p.Dataflow.Editor.AlwaysPurgeOnModification)
+	ErrorMsg.Empty();
 
 	if (DataflowGraphNode)
 	{

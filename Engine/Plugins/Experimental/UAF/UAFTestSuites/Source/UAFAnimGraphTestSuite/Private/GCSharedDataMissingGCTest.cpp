@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "GCTestsUtil.h"
 
@@ -26,7 +27,7 @@ namespace UE::UAF
 	/** A test trait with a latent UObject property that incorrectly does not implement IGarbageCollection */
 	struct FTestTrait_SharedDataMissingGC : FBaseTrait
 	{
-		DECLARE_ANIM_TRAIT(FTestTrait_MissingGC, FBaseTrait)
+		DECLARE_ANIM_TRAIT(FTestTrait_SharedDataMissingGC, FBaseTrait)
 
 		using FSharedData = FUAFTestAnimSequenceSharedData;
 	};
@@ -43,13 +44,18 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAnimationUAFRuntimeTest_SharedDataMissingGC, "
  */
 bool FAnimationUAFRuntimeTest_SharedDataMissingGC::RunTest(const FString& InParameters)
 {
+	const UE::UAF::UncookedOnly::FScopedHideTraitNodesOverride AllowTraitNodes(false);
+
 	using namespace UE::UAF;
 
 	{
 		AUTO_REGISTER_ANIM_TRAIT(FTestTrait_SharedDataMissingGC)
 		FScopedClearNodeTemplateRegistry ScopedClearNodeTemplateRegistry;
 
-		AddExpectedError(TEXT("Trait is connected to a UObject but does not implement IGarbageCollection"), EAutomationExpectedErrorFlags::Contains, 6);
+		// An occurrence count of 0 means "at least once". The graph auto-recompiles an unspecified number of
+		// times while the test builds it up, so the exact error count is an implementation detail we must not
+		// assert on. What matters is that the missing interface is reported at all.
+		AddExpectedError(TEXT("Trait is connected to a UObject but does not implement IGarbageCollection"), EAutomationExpectedErrorFlags::Contains, 0);
 
 		UFactory* GraphFactory = NewObject<UUAFAnimGraphFactory>();
 		UUAFAnimGraph* AnimationGraph = CastChecked<UUAFAnimGraph>(GraphFactory->FactoryCreateNew(UUAFAnimGraph::StaticClass(), GetTransientPackage(), TEXT("TestAnimNextGraph"), RF_Transient, nullptr, nullptr, NAME_None));
@@ -126,7 +132,7 @@ bool FAnimationUAFRuntimeTest_SharedDataMissingGC::RunTest(const FString& InPara
 				TestNode->FindPin(GET_MEMBER_NAME_STRING_CHECKED(FRigUnit_AnimSequenceTest, AnimSequence)),
 				DecoratorPin->GetSubPins()[1]);	// TestAnimSequence
 
-			UE_RETURN_ON_ERROR(TestNode != nullptr, TEXT("FAnimationUAFRuntimeTest_TraitMissingGC -> Failed to add link"));
+			UE_RETURN_ON_ERROR(bSuccess, TEXT("FAnimationUAFRuntimeTest_TraitMissingGC -> Failed to add link"));
 		}
 
 		TSharedPtr<FAnimNextGraphInstance> GraphInstance = AnimationGraph->AllocateInstance();

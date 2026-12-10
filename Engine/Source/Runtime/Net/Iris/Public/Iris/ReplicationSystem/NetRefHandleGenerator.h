@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -8,9 +9,11 @@
 #include "Iris/ReplicationSystem/ReplicationSystemTypes.h"
 #include "NetRefHandleGenerator.generated.h"
 
+#define UE_API IRISCORE_API
+
 namespace UE::Net
 {
-	struct IRISCORE_API FNetRefHandleGeneratorBindParams
+	struct FNetRefHandleGeneratorBindParams
 	{
 		/**
 		 * If set, this delegate will override the delegate in FReplicationSystemParams::ObjectToNetRefHandleSerial.
@@ -24,8 +27,8 @@ namespace UE::Net
 	};
 }
 
-UCLASS(Abstract, Transient)
-class IRISCORE_API UNetRefHandleGenerator : public UObject
+UCLASS(MinimalAPI, Abstract, Transient)
+class UNetRefHandleGenerator : public UObject
 {
 	GENERATED_BODY()
 
@@ -43,13 +46,13 @@ public:
  *
  * This generator requires UE_WITH_REMOTE_OBJECT_HANDLE to be defined.
  */
-UCLASS()
-class IRISCORE_API URemoteObjectNetRefHandleGenerator : public UNetRefHandleGenerator
+UCLASS(MinimalAPI)
+class URemoteObjectNetRefHandleGenerator : public UNetRefHandleGenerator
 {
 	GENERATED_BODY()
 
 public:
-	virtual void Bind(UE::Net::FNetRefHandleGeneratorBindParams& Params) override;
+	UE_API virtual void Bind(UE::Net::FNetRefHandleGeneratorBindParams& Params) override;
 };
 
 /** 
@@ -58,13 +61,13 @@ public:
  * The FNetRefHandle serial will reserve bits for a server id, and the remaining bits of the serial
  * will be used for an auto-incrementing serial number.
  */ 
-UCLASS(Config=Engine, DefaultConfig)
-class IRISCORE_API UMultiServerNetRefHandleGenerator : public UNetRefHandleGenerator
+UCLASS(MinimalAPI, Config=Engine, DefaultConfig)
+class UMultiServerNetRefHandleGenerator : public UNetRefHandleGenerator
 {
 	GENERATED_BODY()
 
 public:
-	virtual void Bind(UE::Net::FNetRefHandleGeneratorBindParams& Params) override;
+	UE_API virtual void Bind(UE::Net::FNetRefHandleGeneratorBindParams& Params) override;
 
 private:
 	uint64 NextSerial = 1;
@@ -78,3 +81,5 @@ private:
 	UPROPERTY(Config)
 	uint32 InitialSerial = 1;
 };
+
+#undef UE_API

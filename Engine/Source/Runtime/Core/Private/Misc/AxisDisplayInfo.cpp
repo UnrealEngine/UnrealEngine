@@ -1,7 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Misc/AxisDisplayInfo.h"
 #include "Math/IntVector.h"
+#include "Math/Vector.h"
 
 #include "Features/IModularFeatures.h"
 #include "Internationalization/Internationalization.h"
@@ -187,6 +189,24 @@ FIntVector4 AxisDisplayInfo::GetTransformAxisSwizzle()
 	}
 	
 	return FIntVector4(0, 1, 2, 3);
+}
+
+FString AxisDisplayInfo::FormatSpatialExtent(const FVector& Extent)
+{
+	const FIntVector4 Swizzle = GetTransformAxisSwizzle();
+	return FString::Printf(TEXT("%" INT64_FMT "x%" INT64_FMT "x%" INT64_FMT),
+		FMath::RoundToInt(Extent[Swizzle[0]]),
+		FMath::RoundToInt(Extent[Swizzle[1]]),
+		FMath::RoundToInt(Extent[Swizzle[2]]));
+}
+
+FText AxisDisplayInfo::FormatSpatialExtentText(const FVector& Extent)
+{
+	const FIntVector4 Swizzle = GetTransformAxisSwizzle();
+	return FText::Format(LOCTEXT("SpatialExtentFormat", "{0}x{1}x{2}"),
+		FText::AsNumber(FMath::RoundToInt(Extent[Swizzle[0]])),
+		FText::AsNumber(FMath::RoundToInt(Extent[Swizzle[1]])),
+		FText::AsNumber(FMath::RoundToInt(Extent[Swizzle[2]])));
 }
 
 #undef LOCTEXT_NAMESPACE

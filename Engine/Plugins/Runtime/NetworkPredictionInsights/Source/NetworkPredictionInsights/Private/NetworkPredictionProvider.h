@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 #include "INetworkPredictionProvider.h"
@@ -15,7 +16,7 @@ public:
 
 	// -----------------------------------------------------
 	virtual uint32 GetNetworkPredictionTraceVersion() const override { return NetworkPredictionTraceVersion; }
-	virtual uint64 GetNetworkPredictionDataCounter() const { return DataCounter; }
+	virtual uint64 GetNetworkPredictionDataCounter() const override { return DataCounter; }
 
 	// -----------------------------------------------------
 	

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -43,13 +44,6 @@ private:
 	FAccessAsset OnAccessAsset;
 	TSharedPtr<FAssetThumbnail> AssetThumbnail;
 };
-
-namespace LandscapeEditorNames
-{
-	static const FName Manage(TEXT("ToolMode_Manage")); 
-	static const FName Sculpt(TEXT("ToolMode_Sculpt")); 
-	static const FName Paint(TEXT("ToolMode_Paint"));
-}
 
 /**
  * Mode Toolkit for the Landscape Editor Mode

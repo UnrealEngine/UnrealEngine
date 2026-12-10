@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "SMLDeformerCurvePickerWidget.h"
 #include "DetailLayoutBuilder.h"
@@ -147,8 +148,6 @@ namespace UE::MLDeformer
 
 	TSharedRef<SWidget> SCurveSelectionWidget::CreateSkeletonWidgetMenu()
 	{
-		bool bMultipleValues = false;
-
 		TSharedRef<SCurvePickerWidget> ListWidget = SNew(SCurvePickerWidget)
 			.OnCurveNamePicked(this, &SCurveSelectionWidget::OnSelectionChanged)
 			.OnGetSkeletalMesh(OnGetSkeletalMesh);

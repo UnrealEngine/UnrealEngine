@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 
 #pragma once
@@ -185,6 +186,14 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	/** Toggles showing the exact camera view when locking a viewport to a camera */
 	TSharedPtr< FUICommandInfo > ToggleActorPilotCameraView;
+
+	/** Camera-space nudge commands. Step size scales with camera distance; direction is relative to the view. */
+	TSharedPtr< FUICommandInfo > NudgeCameraSpaceUp;
+	TSharedPtr< FUICommandInfo > NudgeCameraSpaceDown;
+	TSharedPtr< FUICommandInfo > NudgeCameraSpaceLeft;
+	TSharedPtr< FUICommandInfo > NudgeCameraSpaceRight;
+	TSharedPtr< FUICommandInfo > NudgeCameraSpaceForward;
+	TSharedPtr< FUICommandInfo > NudgeCameraSpaceBackward;
 
 	/** Viewport pane configurations */
 	TSharedPtr< FUICommandInfo > ViewportConfig_OnePane;

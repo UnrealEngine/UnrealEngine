@@ -1,8 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "ChaosMoverAsyncCallback.h"
 
 #include "Chaos/Framework/Parallel.h"
+#include "Chaos/PBDRigidsEvolutionGBF.h"
 #include "Chaos/ResimConsoleVariables.h"
 #include "ChaosMover/Backends/ChaosMoverBackend.h"
 #include "ChaosMover/ChaosMoverConsoleVariables.h"
@@ -19,7 +21,7 @@ namespace UE::ChaosMover
 
 		if (Subsystem)
 		{
-			TArray<TWeakObjectPtr<UChaosMoverBackendComponent>>& Backends = Subsystem->ValidateAndGetBackends();
+			TArray<TWeakObjectPtr<UChaosMoverBackend>>& Backends = Subsystem->ValidateAndGetBackends();
 			const FMoverTimeStep& TimeStep = Subsystem->GetMoverTimeStep();
 			const int32 NetPhysicsTickOffset = Subsystem->GetNetworkPhysicsTickOffset();
 
@@ -30,11 +32,11 @@ namespace UE::ChaosMover
 			AsyncInput->NetworkPhysicsTickOffset = NetPhysicsTickOffset;
 			for (int Idx = 0; Idx < Backends.Num(); ++Idx)
 			{
-				TWeakObjectPtr<UChaosMoverBackendComponent>& Backend = Backends[Idx];
+				TWeakObjectPtr<UChaosMoverBackend>& Backend = Backends[Idx];
 				AsyncInput->Backends.Add(Backend);
-				if (Backend.Get())
+				if (UChaosMoverBackend* BackendPtr = Backend.Get())
 				{
-					Backend->ProduceInputData(PhysicsStep, NumSteps, TimeStep, AsyncInput->InputData[Idx]);
+					BackendPtr->ProduceInputData(PhysicsStep, NumSteps, TimeStep, AsyncInput->InputData[Idx]);
 				}
 			}
 		}
@@ -59,7 +61,7 @@ namespace UE::ChaosMover
 
 		auto LambdaParallelUpdate = [&TimeStep, &AsyncInput, PhysicsStep, ResimulatedBackendIndicesPtr](int32 Idx) {
 			int32 BackendIndex = ResimulatedBackendIndicesPtr ? (*ResimulatedBackendIndicesPtr)[Idx] : Idx;
-			if (TStrongObjectPtr<UChaosMoverBackendComponent> Backend = AsyncInput->Backends[BackendIndex].Pin())
+			if (TStrongObjectPtr<UChaosMoverBackend> Backend = AsyncInput->Backends[BackendIndex].Pin())
 			{				
 				Backend->GetSimulation()->ProcessInputs(PhysicsStep, TimeStep, AsyncInput->InputData[BackendIndex]);
 			}
@@ -103,19 +105,14 @@ namespace UE::ChaosMover
 		auto LambdaParallelUpdate = [&TimeStep, &AsyncInput, &AsyncOutput, ResimulatedBackendIndicesPtr, this](int32 Idx) {
 			int32 BackendIndex = ResimulatedBackendIndicesPtr ? (*ResimulatedBackendIndicesPtr)[Idx] : Idx;
 			AsyncOutput.TimeStep[BackendIndex] = TimeStep;
-			if (TStrongObjectPtr<UChaosMoverBackendComponent> Backend = AsyncInput->Backends[BackendIndex].Pin())
+			if (TStrongObjectPtr<UChaosMoverBackend> Backend = AsyncInput->Backends[BackendIndex].Pin())
 			{
-				FMoverSimContext SimContext;
-				SimContext.Simulation = Backend->GetSimulation();
-				SimContext.Blackboard = SimContext.Simulation->GetRollbackBlackboardSimWrapper();
-				SimContext.SimulationOwner = nullptr;	// Not required for ChaosMover modes
-
 				if (TimeStep.bIsFirstResimFrame)
 				{
 					AsyncOutput.RollbackNewSyncState[BackendIndex] = Backend->GetSimulation()->GetCurrentSyncState();
 				}
 
-				Backend->GetSimulation()->SimulationTick(SimContext, TimeStep, AsyncInput->InputData[BackendIndex], AsyncOutput.OutputData[BackendIndex]);
+				Backend->GetSimulation()->SimulationTick(TimeStep, AsyncInput->InputData[BackendIndex], AsyncOutput.OutputData[BackendIndex]);
 			}
 		};
 
@@ -149,7 +146,7 @@ namespace UE::ChaosMover
 		for (int Idx = 0; Idx < NumSimulatedBackends; ++Idx)
 		{
 			int32 BackendIndex = ResimulatedBackendIndicesPtr ? (*ResimulatedBackendIndicesPtr)[Idx] : Idx;
-			if (TStrongObjectPtr<UChaosMoverBackendComponent> Backend = AsyncInput->Backends[BackendIndex].Pin())
+			if (TStrongObjectPtr<UChaosMoverBackend> Backend = AsyncInput->Backends[BackendIndex].Pin())
 			{
 				Backend->GetSimulation()->ModifyContacts(TimeStep, AsyncInput->InputData[BackendIndex], AsyncOutput.OutputData[BackendIndex], Modifier);
 			}
@@ -184,7 +181,7 @@ namespace UE::ChaosMover
 			for (int Idx = 0; Idx < NumSimulatedBackends; ++Idx)
 			{
 				int32 BackendIndex = ResimulatedBackendIndicesPtr ? (*ResimulatedBackendIndicesPtr)[Idx] : Idx;
-				if (TStrongObjectPtr<UChaosMoverBackendComponent> Backend = AsyncInput->Backends[BackendIndex].Pin())
+				if (TStrongObjectPtr<UChaosMoverBackend> Backend = AsyncInput->Backends[BackendIndex].Pin())
 				{
 					Backend->GetSimulation()->TraceMoverData(TimeStep, AsyncOutput.OutputData[BackendIndex]);
 				}
@@ -205,7 +202,7 @@ namespace UE::ChaosMover
 		}
 	}
 
-	const TArray<int32, TInlineAllocator<64>>* FAsyncCallback::DetermineResimulatedBackendIndices(const TArray<TWeakObjectPtr<UChaosMoverBackendComponent>>& InBackends)
+	const TArray<int32, TInlineAllocator<64>>* FAsyncCallback::DetermineResimulatedBackendIndices(const TArray<TWeakObjectPtr<UChaosMoverBackend>>& InBackends)
 	{
 		if (Chaos::ResimConsoleVars::bIsBubbleResimEnabled)
 		{
@@ -217,7 +214,7 @@ namespace UE::ChaosMover
 
 			for (int32 BackendIndex = 0; BackendIndex < NumBackends; ++BackendIndex)
 			{
-				if (TStrongObjectPtr<UChaosMoverBackendComponent> Backend = InBackends[BackendIndex].Pin())
+				if (TStrongObjectPtr<UChaosMoverBackend> Backend = InBackends[BackendIndex].Pin())
 				{
 					if (Backend->ShouldResim())
 					{

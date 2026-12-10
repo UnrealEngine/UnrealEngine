@@ -1,8 +1,11 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Tests/ToolCallAsyncResultTest.h"
 
 #include "Async/Async.h"
+#include "Async/TaskGraphInterfaces.h"
+#include "Tasks/Task.h"
 #include "Dom/JsonObject.h"
 #include "Misc/AssertionMacros.h"
 #include "Misc/AutomationTest.h"
@@ -11,19 +14,18 @@
 #include "Templates/FunctionFwd.h"
 #include "Templates/SharedPointer.h"
 #include "Templates/UnrealTemplate.h"
+#include "Templates/ValueOrError.h"
 #include "UObject/Field.h"
 #include "UObject/Object.h"
 #include "UObject/ObjectPtr.h"
 #include "UObject/UnrealType.h"
 
+#include "AsyncFunctionResult/AsyncFunctionResultFutureHandler.h"
 #include "ToolsetRegistry/JsonConversion.h"
-#include "ToolsetRegistry/JsonValueOrError.h"
-#include "ToolsetRegistry/ToolCallAsyncResult.h"
-#include "ToolsetRegistry/ToolsetJson.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 
-// On destruction or when calling Validate(), validates the completion of a UToolCallAsyncResult.
+// On destruction or when calling Validate(), validates the completion of a UAsyncFunctionResult.
 class FToolCallAsyncResultCompletionValidator
 {
 public:
@@ -38,7 +40,7 @@ public:
 public:
 	FToolCallAsyncResultCompletionValidator(
 		FAutomationTestBase& TestCaseIn,
-		TObjectPtr<UToolCallAsyncResult> ResultIn,
+		TObjectPtr<UAsyncFunctionResult> ResultIn,
 		EResultHandlerMode ResultHandlerMode = EResultHandlerMode::Enabled) :
 		TestCase(TestCaseIn),
 		Result(ResultIn)
@@ -87,7 +89,7 @@ public:
 		bShouldComplete = bShouldCompleteIn;
 		return *this;
 	}
-	
+
 	FToolCallAsyncResultCompletionValidator& ExpectError(
 		const FString& Error)
 	{
@@ -108,18 +110,18 @@ public:
 	{
 		if (!ResultHandler)
 		{
-			ResultHandler = UToolCallAsyncResultFutureHandler::Create(Result.Get());
+			ResultHandler = UAsyncFunctionResultFutureHandler::Create(Result.Get());
 			ResultHandlerFuture.Emplace(ResultHandler->GetValueAsJson());
 		}
 	}
 
-	TStrongObjectPtr<UToolCallAsyncResultFutureHandler> GetResultHandler()
+	TStrongObjectPtr<UAsyncFunctionResultFutureHandler> GetResultHandler()
 	{
 		EnsureResultHandler();
 		return ResultHandler;
 	}
 
-	TFuture<UE::ToolsetRegistry::FJsonValueOrError>& GetResultHandlerFuture()
+	TFuture<TValueOrError<TSharedPtr<FJsonValue>, FString>>& GetResultHandlerFuture()
 	{
 		EnsureResultHandler();
 		return ResultHandlerFuture.GetValue();
@@ -148,7 +150,7 @@ public:
 		}
 
 		// Verify the OnCompleted event fired and was handled by the handler.
-		if (ResultHandlerFuture.IsSet() && 
+		if (ResultHandlerFuture.IsSet() &&
 			TestCase.TestTrue(
 				TEXT("Handler was signaled"), ResultHandlerFuture->IsReady()) &&
 			TestCase.TestTrue(
@@ -176,7 +178,7 @@ public:
 			TEXT("Result has no JSON string"), Result->GetValueAsJsonString(), TEXT(""));
 
 		// Verify the OnCompleted event fired and was handled by the handler.
-		if (ResultHandlerFuture.IsSet() && 
+		if (ResultHandlerFuture.IsSet() &&
 			TestCase.TestTrue(TEXT("Handler was signaled"), ResultHandlerFuture->IsReady()) &&
 			TestCase.TestTrue(
 				TEXT("Handler result has error"),
@@ -208,9 +210,9 @@ public:
 
 private:
 	FAutomationTestBase& TestCase;
-	TStrongObjectPtr<UToolCallAsyncResult> Result;
-	TStrongObjectPtr<UToolCallAsyncResultFutureHandler> ResultHandler;
-	TOptional<TFuture<UE::ToolsetRegistry::FJsonValueOrError>> ResultHandlerFuture;
+	TStrongObjectPtr<UAsyncFunctionResult> Result;
+	TStrongObjectPtr<UAsyncFunctionResultFutureHandler> ResultHandler;
+	TOptional<TFuture<TValueOrError<TSharedPtr<FJsonValue>, FString>>> ResultHandlerFuture;
 	bool bShouldComplete = true;
 	FString ExpectedError;
 	TSharedPtr<FJsonValue> ExpectedJsonValue;
@@ -422,7 +424,7 @@ void FToolCallAsyncResultBaseSpec::Define()
 		Result->SetError(FakeError);  // Should have no effect on the unsubscribed handler.
 
 		Validator.EnsureResultCompletedWithError(
-			FakeError, UToolCallAsyncResultFutureHandler::CanceledError);
+			FakeError, UAsyncFunctionResultFutureHandler::CanceledError);
 	});
 
 	// If a value setter and expected value are not set, skip value tests.
@@ -485,54 +487,11 @@ void FToolCallAsyncResultBaseSpec::Define()
 					}),
 				TEXT("Schedule broadcast on completed")));
 	});
-
-	It(TEXT("Should provide the value's JSON schema"), [this]()
-	{
-		using namespace UE::ToolsetRegistry::Internal;
-
-		// This is a bit odd since it partially mirrors the implementation. However, the
-		// alternative would be to force all value types to specify their expected schema.
-		FProperty* Property = Result->GetClass()->FindPropertyByName(TEXT("Value"));
-		if (!Property) return;  // No value, ignore
-
-		TSharedPtr<FJsonObject> ExpectedSchema = ToolsetJson::PropertyToJsonSchema(Property);
-		if (!TestTrue(TEXT("Value has schema"), ExpectedSchema.IsValid())) return;
-
-		TestEqual(
-			TEXT("Value schema"),
-			JsonToString(UToolCallAsyncResult::GetValueJsonSchema(Result->GetClass())),
-			JsonToString(ExpectedSchema.ToSharedRef()));
-	});
-}
-
-// Test functionality of UToolCallAsyncResult where there is no way to successfully complete.
-class FToolCallAsyncResultNoCompletionSpec :
-	public FToolCallAsyncResultBaseSpec
-{
-public:
-	using BaseSpec::BaseSpec;
-
-	virtual void Define() override
-	{
-		SetupCreateResult<UToolCallAsyncResult>();
-		BaseSpec::Define();
-	}
-
-	virtual FString GetBeautifiedTestName() const override
-	{
-		return TEXT("AI.ToolsetRegistry.ToolCallAsyncResult.NoCompletion");
-	}
-};
-
-namespace
-{
-	FToolCallAsyncResultNoCompletionSpec FToolCallAsyncResultNoCompletionSpecInstance(
-		TEXT("FToolCallAsyncResultNoCompletionSpec"));
 }
 
 BEGIN_DEFINE_SPEC(
 	FToolCallAsyncResultTestProperty,
-	"AI.ToolsetRegistry.ToolCallAsyncResult.Property",
+	"AIAssistant.ToolsetRegistry.ToolCallAsyncResult.Property",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 END_DEFINE_SPEC(FToolCallAsyncResultTestProperty)
 
@@ -552,14 +511,14 @@ void FToolCallAsyncResultTestProperty::Define()
 			{
 				return;
 			}
-			UClass* ReturnClass = UToolCallAsyncResult::MatchesProperty(ReturnProperty);
+			UClass* ReturnClass = UAsyncFunctionResult::MatchesProperty(ReturnProperty);
 			if (!TestTrue(TEXT("Is a class"), ReturnClass != nullptr) || !ReturnClass)
 			{
 				return;
 			}
 			TestTrue(
 				TEXT("Returns async result class"),
-				ReturnClass->IsChildOf<UToolCallAsyncResult>());
+				ReturnClass->IsChildOf<UAsyncFunctionResult>());
 		});
 
 		It(TEXT("Should not match a non-async result class"), [this]()
@@ -570,7 +529,7 @@ void FToolCallAsyncResultTestProperty::Define()
 			if (!TestTrue(TEXT("Has argument"), Argument != nullptr) || !Argument) return;
 			TestTrue(
 				TEXT("Does not match non-async result property"),
-				UToolCallAsyncResult::MatchesProperty(Argument) == nullptr);
+				UAsyncFunctionResult::MatchesProperty(Argument) == nullptr);
 		});
 	});
 }

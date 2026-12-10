@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -103,7 +104,7 @@ public:
 	//~ End  UObject Interface
 
 	//~ Begin FCurveOwnerInterface Interface.
-	UE_DEPRECATED(5.6, "Use version taking a TAdderReserverRef")
+	UE_DEPRECATED_OVERRIDE(5.6, "Use version taking a TAdderReserverRef")
 	virtual TArray<FRichCurveEditInfoConst> GetCurves() const override;
 	virtual void GetCurves(TAdderReserverRef<FRichCurveEditInfoConst> Curves) const override;
 	virtual TArray<FRichCurveEditInfo> GetCurves() override;

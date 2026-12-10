@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -19,6 +20,7 @@
 #include "Templates/UnrealTypeTraits.h"
 #include "UObject/FortniteMainBranchObjectVersion.h"
 #include "UObject/NameTypes.h"
+#include <atomic>
 #include <type_traits>
 
 /* Specifies whether or not dynamic delegates can have payloads. */
@@ -29,6 +31,12 @@
 	#ifndef UE_USE_DYNAMIC_DELEGATE_PAYLOADS_RETVAL
 		#define UE_USE_DYNAMIC_DELEGATE_PAYLOADS_RETVAL 0
 	#endif
+#endif
+
+#if UE_USE_DYNAMIC_DELEGATE_PAYLOADS
+	#define UE_IF_DYNAMIC_DELEGATE_PAYLOADS(...) __VA_ARGS__
+#else
+	#define UE_IF_DYNAMIC_DELEGATE_PAYLOADS(...)
 #endif
 
 /* A hack to force unscoped enums to be a TEnumAsByte.  This should be enforced by UHT but it wasn't being caught
@@ -43,14 +51,14 @@
 
 #if UE_USE_DYNAMIC_DELEGATE_PAYLOADS
 	#include "Concepts/Arithmetic.h"
+	#include "Concepts/TSoftClassPtr.h"
+	#include "Concepts/TWeakObjectPtr.h"
 	#include "Concepts/UEnum.h"
 	#include "Concepts/UnscopedEnum.h"
 	#include "Concepts/UObject.h"
 	#include "Concepts/UScriptStruct.h"
 	#include "Templates/Tuple.h"
-	#include "Traits/FunctionArity.h"
 	#include "UObject/DelegatePayloadSchema.h"
-	#include "UObject/NativeTypeToPropertyType.h"
 	#include "UObject/UObjectHierarchyFwd.h"
 	#include "UObject/WeakObjectPtrTemplatesFwd.h"
 #endif
@@ -73,31 +81,6 @@ namespace UE::Core::Private
 	};
 
 #if UE_USE_DYNAMIC_DELEGATE_PAYLOADS
-	// Can't use TWeakObjectPtr directly here, so take a guess it being one by checking for one of its unique members
-	template <typename T>
-	concept CWeakPointerish =
-		requires(const T & Ptr)
-	{
-		Ptr.HasSameIndexAndSerialNumber(Ptr);
-	};
-
-	// Wrapper for TWeakObjectPtr that implicitly converts to and from its raw pointer, for use in payload captures.
-	template <typename T, typename WeakPtrType>
-	struct TImplicitWeakObjectPtr
-	{
-		TImplicitWeakObjectPtr(T* Ptr)
-			: WeakObjPtr(Ptr)
-		{
-		}
-
-		UE_REWRITE operator T* () const
-		{
-			return this->WeakObjPtr.Get();
-		}
-
-		TWeakObjectPtr<T, WeakPtrType> WeakObjPtr;
-	};
-
 	// This trait defines how different dynamic delegate payload arguments are captured.
 	// If the trait is not specialized for a particular type, that type is not currently supported as a payload argument.
 	template <typename WeakPtrType, typename T>
@@ -123,26 +106,36 @@ namespace UE::Core::Private
 	// - Numeric types.
 	// - void (only for return types, not parameters, but C++ will stop you having a void parameter before getting here)
 	// - Strings and FNames.
-	template <typename WeakPtrType, UE::CUObject T>       struct TDynamicDelegateParamPayloadCaptureType<WeakPtrType, T*>          { using Type = TImplicitWeakObjectPtr<T, WeakPtrType>; };
-	template <typename WeakPtrType, UE::CArithmetic T>    struct TDynamicDelegateParamPayloadCaptureType<WeakPtrType, T>           { using Type = T; };
-	template <typename WeakPtrType, CWeakPointerish T>    struct TDynamicDelegateParamPayloadCaptureType<WeakPtrType, T>           { using Type = T; };
-	template <typename WeakPtrType>                       struct TDynamicDelegateParamPayloadCaptureType<WeakPtrType, void>        { using Type = void; };
-	template <typename WeakPtrType>                       struct TDynamicDelegateParamPayloadCaptureType<WeakPtrType, FAnsiString> { using Type = FAnsiString; };
-	template <typename WeakPtrType>                       struct TDynamicDelegateParamPayloadCaptureType<WeakPtrType, FString>     { using Type = FString; };
-	template <typename WeakPtrType>                       struct TDynamicDelegateParamPayloadCaptureType<WeakPtrType, FUtf8String> { using Type = FUtf8String; };
-	template <typename WeakPtrType>                       struct TDynamicDelegateParamPayloadCaptureType<WeakPtrType, FName>       { using Type = FName; };
-	template <typename WeakPtrType>                       struct TDynamicDelegateParamPayloadCaptureType<WeakPtrType, FText>       { using Type = FText; };
-	template <typename WeakPtrType, UE::CUScriptStruct T> struct TDynamicDelegateParamPayloadCaptureType<WeakPtrType, T>           { using Type = T; };
+	// - FText
+	// - UStructs
+	// - UEnums
+	// - TOptional, TArray, TSet, TMap
+	template <typename WeakPtrType, UE::CUObject T>        struct TDynamicDelegateParamPayloadCaptureType<WeakPtrType, T*>          { using Type = TWeakObjectPtr<T, WeakPtrType>; };
+	template <typename WeakPtrType, UE::CArithmetic T>     struct TDynamicDelegateParamPayloadCaptureType<WeakPtrType, T>           { using Type = T; };
+	template <typename WeakPtrType, UE::CTSoftClassPtr T>  struct TDynamicDelegateParamPayloadCaptureType<WeakPtrType, T>           { using Type = T; };
+	template <typename WeakPtrType, UE::CTWeakObjectPtr T> struct TDynamicDelegateParamPayloadCaptureType<WeakPtrType, T>           { using Type = T; };
+	template <typename WeakPtrType>                        struct TDynamicDelegateParamPayloadCaptureType<WeakPtrType, void>        { using Type = void; };
+	template <typename WeakPtrType>                        struct TDynamicDelegateParamPayloadCaptureType<WeakPtrType, FAnsiString> { using Type = FAnsiString; };
+	template <typename WeakPtrType>                        struct TDynamicDelegateParamPayloadCaptureType<WeakPtrType, FString>     { using Type = FString; };
+	template <typename WeakPtrType>                        struct TDynamicDelegateParamPayloadCaptureType<WeakPtrType, FUtf8String> { using Type = FUtf8String; };
+	template <typename WeakPtrType>                        struct TDynamicDelegateParamPayloadCaptureType<WeakPtrType, FName>       { using Type = FName; };
+	template <typename WeakPtrType>                        struct TDynamicDelegateParamPayloadCaptureType<WeakPtrType, FText>       { using Type = FText; };
+	template <typename WeakPtrType, UE::CUScriptStruct T>  struct TDynamicDelegateParamPayloadCaptureType<WeakPtrType, T>           { using Type = T; };
 
 	template <typename WeakPtrType, UE::CUEnum T>
 	struct TDynamicDelegateParamPayloadCaptureType<WeakPtrType, T>
 	{
-#if UE_DYNAMIC_DELEGATE_UNSCOPED_ENUM_HACK
-		using Type = std::conditional_t<UE::CUnscopedEnum<T>, TEnumAsByte<T>, T>;
-#else
 		using Type = T;
-#endif
 	};
+
+#if UE_DYNAMIC_DELEGATE_UNSCOPED_ENUM_HACK
+	template <typename WeakPtrType, UE::CUEnum T>
+		requires UE::CUnscopedEnum<T>
+	struct TDynamicDelegateParamPayloadCaptureType<WeakPtrType, T>
+	{
+		using Type = TEnumAsByte<T>;
+	};
+#endif
 
 	template <typename WeakPtrType, typename T>
 	struct TDynamicDelegateParamPayloadCaptureType<WeakPtrType, TOptional<T>>
@@ -181,41 +174,12 @@ namespace UE::Core::Private
 	template <typename WeakPtrType, typename T>
 	using TDynamicDelegateParamPayloadCaptureType_T = typename TDynamicDelegateParamPayloadCaptureType<WeakPtrType, T>::Type;
 
-	template <typename FunctionType, typename TupleType>
-	struct TDynamicDelegateHasExactPayloadType
-	{
-		static constexpr inline bool Value = false;
-	};
-
-	template <typename... ParamTypes, typename... VarTypes>
-	struct TDynamicDelegateHasExactPayloadType<void(ParamTypes...), TTuple<VarTypes...>>
-	{
-		static constexpr inline bool Value = (std::is_same_v<std::decay_t<ParamTypes>, VarTypes> && ...);
-	};
-
-	template <typename FunctionType, typename TupleType>
-	constexpr inline bool DynamicDelegatePayloadIsLayoutCompatible()
-	{
-		if constexpr (TFunctionArity_V<FunctionType> != TTupleArity<TupleType>::Value)
-		{
-			return false;
-		}
-		else
-		{
-			return TDynamicDelegateHasExactPayloadType<FunctionType, TupleType>::Value;
-		}
-	}
-
 	// An interface to a dynamic delegate payload.  Type-erases payload operations.
 	template <typename WeakPtrType>
 	struct IDynamicDelegatePayload
 	{
 		// Calls ObjectPtr->ProcessEvent(Function, ParametersPlusPayload...) on ObjectPtr.
 		virtual void ProcessEvent(WeakPtrType ObjectPtr, UFunction* Function, void* Parameters) const = 0;
-
-		// Serializes the payload in binary form - only intended for saving, so const.
-		// Payloads are always binary, even within structured text archives.
-		virtual void Serialize(FArchive& Ar) const = 0;
 
 		// Returns the CoreUObject-neutral schema describing the payload's field types.
 		virtual const FDelegatePayloadSchema& GetSchema() const = 0;
@@ -226,106 +190,56 @@ namespace UE::Core::Private
 	template <typename WeakPtrType>
 	UE_REWRITE IDynamicDelegatePayload<WeakPtrType>::~IDynamicDelegatePayload() = default;
 
-	template <typename WeakPtrType, typename MemFnType, typename... VarTypes>
-	struct TDynamicDelegatePayload;
-
-	template <typename WeakPtrType, typename... ParamTypes, typename... VarTypes>
-	struct TDynamicDelegatePayload<WeakPtrType, void(ParamTypes...), VarTypes...> : IDynamicDelegatePayload<WeakPtrType>
-	{
-		using VarsTupleType = TTuple<VarTypes...>;
-
-		static_assert(sizeof...(VarTypes) != 0, "Allocating an object to hold an empty payload is wasteful");
-
-		template <typename... ArgTypes>
-		[[nodiscard]] UE_REWRITE explicit TDynamicDelegatePayload(ArgTypes&&... Args)
-			: Payload((ArgTypes&&)Args...)
-		{
-		}
-
-		void ProcessEvent(WeakPtrType ObjectPtr, UFunction* Function, void* Parameters) const override
-		{
-			// The incoming Parameters will point to a block of arguments which were passed to the dynamic delegate
-			// invocation.  These will be combined with the payload in order to produce a new parameters struct to
-			// be passed to the ProcessEvent call.
-
-			// If the payload replaces every argument, just pass the tuple itself as it should be the same layout.
-			if constexpr (DynamicDelegatePayloadIsLayoutCompatible<void(ParamTypes...), VarsTupleType>())
-			{
-				ObjectPtr.Get()->ProcessEvent(Function, (void*)&Payload);
-			}
-			// ... otherwise we need to combine Params and Payload into a single struct
-			else
-			{
-#if UE_DYNAMIC_DELEGATE_UNSCOPED_ENUM_HACK
-				using FullTupleType   = TTuple<std::conditional_t<UE::CUnscopedEnum<std::decay_t<ParamTypes>>, TEnumAsByte<std::decay_t<ParamTypes>>, std::decay_t<ParamTypes>>...>;
-#else
-				using FullTupleType   = TTuple<std::decay_t<ParamTypes>...>;
-#endif
-				using ParamsTupleType = TTuplePopBack_T<FullTupleType, sizeof...(VarTypes)>;
-
-				((ParamsTupleType*)Parameters)->ApplyBefore(
-					[&Payload = Payload, ObjectPtr, Function](auto&&... Params)
-					{
-						Payload.ApplyAfter(
-							[&Payload = Payload, ObjectPtr, Function](auto&&... ParamsAndVars)
-							{
-								FullTupleType NewParameters(Forward<decltype(ParamsAndVars)>(ParamsAndVars)...);
-								ObjectPtr.Get()->ProcessEvent(Function, &NewParameters);
-							},
-							Forward<decltype(Params)>(Params)...
-						);
-					}
-				);
-			}
-		}
-
-		void Serialize(FArchive& Ar) const override
-		{
-			// Function is const because it's only expected to be used for saving.  The Payload is mutable so this is ok.
-			checkSlow(!Ar.IsLoading());
-
-			// TODO - implement serialization.
-		}
-
-		const FDelegatePayloadSchema& GetSchema() const override
-		{
-			// Stub — TDynamicDelegatePayload is replaced by FDynamicDelegatePropertyPayload (CoreUObject) in Step 3,
-			// which builds the full schema with parameter names from the UFunction at bind time.
-			static const FDelegatePayloadSchema Schema;
-			return Schema;
-		}
-
-	private:
-		// Mutable because ProcessEvent takes a non-const param pointer
-		mutable VarsTupleType Payload;
-	};
-
-	template <typename WeakPtrType, typename BoundFuncType, typename... VarTypes>
-	UE_REWRITE TSharedPtr<const IDynamicDelegatePayload<WeakPtrType>> MakeDynamicDelegatePayload(VarTypes&&... Vars)
-	{
-		return MakeShared<TDynamicDelegatePayload<WeakPtrType, BoundFuncType, TDynamicDelegateParamPayloadCaptureType_T<WeakPtrType, VarTypes>...>>(Forward<VarTypes>(Vars)...);
-	}
-
-	/** Callback function pointers for serializing/deserializing delegate payloads.
-	*  Null until CoreUObject registers them at module startup (Step 4).
+	/** Interface for serializing/deserializing delegate payloads.
 	*  All payload serialization is implemented in CoreUObject — Core only holds
 	*  an opaque IDynamicDelegatePayload handle without knowing the details.
 	*  Payloads are always serialized in binary form, even within structured text
 	*  archives (where they appear as a base-64 blob via FArchiveUObjectFromStructuredArchive). */
-	using FDelegatePayloadSerializeFunc      = void(*)(FArchive& Ar, const IDynamicDelegatePayload<FWeakObjectPtr>& Payload);
-	using FDelegatePayloadDeserializeFunc    = TSharedPtr<IDynamicDelegatePayload<FWeakObjectPtr>>(*)(FArchive& Ar);
-	using FDelegatePayloadSerializeSlotFunc  = void(*)(FStructuredArchiveSlot Slot, const IDynamicDelegatePayload<FWeakObjectPtr>& Payload);
-	using FDelegatePayloadDeserializeSlotFunc = TSharedPtr<IDynamicDelegatePayload<FWeakObjectPtr>>(*)(FStructuredArchiveSlot Slot);
+	struct IDelegatePayloadCoreUObjectOps
+	{
+		[[nodiscard]] virtual TSharedPtr<IDynamicDelegatePayload<FWeakObjectPtr>> Create(FWeakObjectPtr Object, FName FunctionName, FDelegatePayloadSchema&& Schema, const void* ElementPtrs, int32 NumElements) const = 0;
+		virtual void Serialize(FArchive& Ar, const IDynamicDelegatePayload<FWeakObjectPtr>& Payload) const = 0;
+		// Resolves the loaded UFunction, runs the prefix-compatibility check against TargetSchema,
+		// and returns a default-init payload sized to the loaded function's trailing slice
+		// (LoadedSchema[TargetSchema.Num() ..]). Returns nullptr with bOutDiscard=false when the
+		// trailing slice is empty (binding kept, no payload). Returns nullptr with bOutDiscard=true
+		// when the binding is incompatible (function not found, prefix mismatch, etc.).
+		[[nodiscard]] virtual TSharedPtr<IDynamicDelegatePayload<FWeakObjectPtr>> CreateForMigration(const FDelegatePayloadSchema* TargetSchema, const FWeakObjectPtr& Object, FName FunctionName, bool& bOutDiscard) const = 0;
+		// TargetPayload is a pre-created migration target (from CreateForMigration) into which saved
+		// values are mapped by name+type. nullptr trusts the serialized schema as-is and creates a
+		// fresh payload from it (bare path, also used to drain bytes after a discard).
+		[[nodiscard]] virtual TSharedPtr<IDynamicDelegatePayload<FWeakObjectPtr>> Deserialize(FArchive& Ar, IDynamicDelegatePayload<FWeakObjectPtr>* TargetPayload) const = 0;
+		virtual void SerializeSlot(FStructuredArchiveSlot Slot, const IDynamicDelegatePayload<FWeakObjectPtr>& Payload) const = 0;
+		[[nodiscard]] virtual TSharedPtr<IDynamicDelegatePayload<FWeakObjectPtr>> DeserializeSlot(FStructuredArchiveSlot Slot, IDynamicDelegatePayload<FWeakObjectPtr>* TargetPayload) const = 0;
 
-	CORE_API extern FDelegatePayloadSerializeFunc       GDelegatePayloadSerializeFunc;
-	CORE_API extern FDelegatePayloadDeserializeFunc     GDelegatePayloadDeserializeFunc;
-	CORE_API extern FDelegatePayloadSerializeSlotFunc   GDelegatePayloadSerializeSlotFunc;
-	CORE_API extern FDelegatePayloadDeserializeSlotFunc GDelegatePayloadDeserializeSlotFunc;
-#endif
+		virtual ~IDelegatePayloadCoreUObjectOps() = default;
+	};
+
+	// Returns a reference to the registered interface pointer. Null until CoreUObject sets it
+	// during StartupModule.
+	CORE_API std::atomic<const IDelegatePayloadCoreUObjectOps*>& GetDelegatePayloadCoreUObjectOps();
+#endif // UE_USE_DYNAMIC_DELEGATE_PAYLOADS
 
 	// Describes a type which is constructible with a ForceInit argument.
 	template <typename T>
 	concept CForceInitable = UE::CCompleteType<T> && std::is_constructible_v<T, EForceInit>;
+
+#if UE_DYNAMIC_DELEGATE_UNSCOPED_ENUM_HACK
+	// This maps a type to a TEnumAsByte.  std::conditional_t can't be used because TEnumAsByte<NonEnumType>
+	// will fail to compile, even if the condition would reject it.
+	template <typename T, bool bIsUnscopedEnum = UE::CUnscopedEnum<T>>
+	struct TRemappedDynamicDelegatePayloadType
+	{
+		using Type = TEnumAsByte<T>;
+	};
+	template <typename T>
+	struct TRemappedDynamicDelegatePayloadType<T, false>
+	{
+		using Type = T;
+	};
+	template <typename T>
+	using TRemappedDynamicDelegatePayloadType_T = typename TRemappedDynamicDelegatePayloadType<T>::Type;
+#endif
 
 	// The code below effectively reimplements a minimal version of TTuple, tailored to the needs
 	// of delegates' param structs passed to ProcessEvent.
@@ -342,7 +256,7 @@ namespace UE::Core::Private
 		using MemberType = std::remove_cv_t<std::remove_reference_t<T>>;
 
 #if UE_DYNAMIC_DELEGATE_UNSCOPED_ENUM_HACK
-		using RemappedMemberType = std::conditional_t<UE::CUnscopedEnum<MemberType>, TEnumAsByte<MemberType>, MemberType>;
+		using RemappedMemberType = TRemappedDynamicDelegatePayloadType_T<MemberType>;
 		RemappedMemberType ReturnValue = {};
 #else
 		MemberType ReturnValue = {};
@@ -354,7 +268,7 @@ namespace UE::Core::Private
 		using MemberType = std::remove_cv_t<std::remove_reference_t<T>>;
 
 #if UE_DYNAMIC_DELEGATE_UNSCOPED_ENUM_HACK
-		using RemappedMemberType = std::conditional_t<UE::CUnscopedEnum<MemberType>, TEnumAsByte<MemberType>, MemberType>;
+		using RemappedMemberType = TRemappedDynamicDelegatePayloadType_T<MemberType>;
 		RemappedMemberType ReturnValue = T(ForceInit);
 #else
 		MemberType ReturnValue = T(ForceInit);
@@ -367,7 +281,7 @@ namespace UE::Core::Private
 		using MemberType = std::remove_cv_t<std::remove_reference_t<T>>;
 
 #if UE_DYNAMIC_DELEGATE_UNSCOPED_ENUM_HACK
-		using RemappedMemberType = std::conditional_t<UE::CUnscopedEnum<MemberType>, TEnumAsByte<MemberType>, MemberType>;
+		using RemappedMemberType = TRemappedDynamicDelegatePayloadType_T<MemberType>;
 		RemappedMemberType Member;
 #else
 		MemberType Member;
@@ -677,8 +591,13 @@ public:
 		return TEXT( "<Unbound>" );
 	}
 
-	/** Delegate serialization */
-	friend FArchive& operator<<( FArchive& Ar, TScriptDelegate& D )
+private:
+	// TargetSchema is the migration target from FDelegateProperty::SignatureFunction; nullptr means no migration.
+	friend void SerializeScriptDelegateWithSchema(FArchive& Ar, TScriptDelegate& D
+#if UE_USE_DYNAMIC_DELEGATE_PAYLOADS
+		, const UE::Core::Private::FDelegatePayloadSchema* TargetSchema = nullptr
+#endif
+	)
 	{
 		FReadAccessScope ReadScope = D.GetReadAccessScope();
 
@@ -726,19 +645,38 @@ public:
 			}
 		}
 
+#if UE_USE_DYNAMIC_DELEGATE_PAYLOADS
+		// On the property path (TargetSchema != nullptr) CreateForMigration runs unconditionally so the
+		// final payload — when one is needed — is shaped to the loaded function's tail and default-init
+		// before any saved bytes are read.  Deserialize then populates that target in place; the framing
+		// adopts Target as D.Payload regardless of whether saved payload bytes were present.
+		TSharedPtr<UE::Core::Private::IDynamicDelegatePayload<FWeakObjectPtr>> Target;
+		bool bDiscard = false;
+		if (Ar.IsLoading() && TargetSchema)
+		{
+			const UE::Core::Private::IDelegatePayloadCoreUObjectOps* Ops = UE::Core::Private::GetDelegatePayloadCoreUObjectOps().load(std::memory_order_acquire);
+			check(Ops);
+			Target = Ops->CreateForMigration(TargetSchema, D.Object, D.FunctionName, bDiscard);
+		}
+#endif
+
 		if (bHasPayload)
 		{
 			if (Ar.IsLoading())
 			{
 #if UE_USE_DYNAMIC_DELEGATE_PAYLOADS
-				if (ensureMsgf(UE::Core::Private::GDelegatePayloadDeserializeFunc, TEXT("Trying to deserialize a dynamic delegate payload without CoreUObject's deserialize factory being registered")))
+				const UE::Core::Private::IDelegatePayloadCoreUObjectOps* Ops = UE::Core::Private::GetDelegatePayloadCoreUObjectOps().load(std::memory_order_acquire);
+				// CoreUObject must be initialized before any asset containing a delegate payload is loaded.
+				// If this fires, the module load order is wrong — not a recoverable state.
+				check(Ops);
+				// Migration path (TargetSchema != nullptr): Deserialize drains the stream and writes
+				// saved values into Target's data buffer in place; its return is null.
+				// Bare path (TargetSchema == nullptr): Deserialize returns a fresh-from-saved payload
+				// (duplication semantic), which we adopt as D.Payload.
+				TSharedPtr<UE::Core::Private::IDynamicDelegatePayload<FWeakObjectPtr>> BarePayload = Ops->Deserialize(Ar, Target.Get());
+				if (!TargetSchema)
 				{
-					D.Payload = UE::Core::Private::GDelegatePayloadDeserializeFunc(Ar);
-				}
-				else
-				{
-					D.Unbind();
-					// TODO: drain payload bytes once FDynamicDelegatePropertyPayload exists (Step 3)
+					D.Payload = MoveTemp(BarePayload);
 				}
 #else
 				ensureMsgf(false, TEXT("Trying to deserialize a dynamic delegate payload when payloads are disabled"));
@@ -749,16 +687,53 @@ public:
 #if UE_USE_DYNAMIC_DELEGATE_PAYLOADS
 			else
 			{
-				UE::Core::Private::GDelegatePayloadSerializeFunc(Ar, *D.Payload);
+				const UE::Core::Private::IDelegatePayloadCoreUObjectOps* Ops = UE::Core::Private::GetDelegatePayloadCoreUObjectOps().load(std::memory_order_acquire);
+				// D.Payload is non-null (bHasPayload was derived from !!D.Payload), so the ops must
+				// have been registered before the payload was created.
+				check(Ops);
+				Ops->Serialize(Ar, *D.Payload);
 			}
 #endif
 		}
 
+#if UE_USE_DYNAMIC_DELEGATE_PAYLOADS
+		if (Ar.IsLoading())
+		{
+			if (TargetSchema)
+			{
+				// Migration path: Target carries the final shape (default-init from CreateForMigration,
+				// populated in place by Deserialize when bHasPayload, or null for empty-tail / discard).
+				if (bDiscard)
+				{
+					D.Object = nullptr;
+					D.FunctionName = NAME_None;
+					Target.Reset();
+				}
+				D.Payload = MoveTemp(Target);
+			}
+			else if (!bHasPayload)
+			{
+				// Bare path with no payload bytes in stream — clear any prior payload state on D.
+				D.Payload.Reset();
+			}
+		}
+#endif
+	}
+
+public:
+	/** Delegate serialization */
+	friend FArchive& operator<<( FArchive& Ar, TScriptDelegate& D )
+	{
+		SerializeScriptDelegateWithSchema(Ar, D);
 		return Ar;
 	}
 
-	/** Delegate serialization */
-	friend void operator<<(FStructuredArchive::FSlot Slot, TScriptDelegate& D)
+private:
+	friend void SerializeScriptDelegateWithSchema(FStructuredArchive::FSlot Slot, TScriptDelegate& D
+#if UE_USE_DYNAMIC_DELEGATE_PAYLOADS
+		, const UE::Core::Private::FDelegatePayloadSchema* TargetSchema = nullptr
+#endif
+	)
 	{
 		FReadAccessScope ReadScope = D.GetReadAccessScope();
 
@@ -809,20 +784,38 @@ public:
 			Record << SA_VALUE(TEXT("Object"), D.Object) << SA_VALUE(TEXT("FunctionName"), D.FunctionName);
 		}
 
+#if UE_USE_DYNAMIC_DELEGATE_PAYLOADS
+		// On the property path (TargetSchema != nullptr) CreateForMigration runs unconditionally so the
+		// final payload — when one is needed — is shaped to the loaded function's tail and default-init
+		// before any saved bytes are read.  Deserialize then populates that target in place; the framing
+		// adopts Target as D.Payload regardless of whether saved payload bytes were present.
+		TSharedPtr<UE::Core::Private::IDynamicDelegatePayload<FWeakObjectPtr>> Target;
+		bool bDiscard = false;
+		if (UnderlyingAr.IsLoading() && TargetSchema)
+		{
+			const UE::Core::Private::IDelegatePayloadCoreUObjectOps* Ops = UE::Core::Private::GetDelegatePayloadCoreUObjectOps().load(std::memory_order_acquire);
+			check(Ops);
+			Target = Ops->CreateForMigration(TargetSchema, D.Object, D.FunctionName, bDiscard);
+		}
+#endif
+
 		// Serialize payload data
-		auto SerializePayload = [&UnderlyingAr, &D](FStructuredArchiveSlot PayloadSlot)
+		auto SerializePayload = [&UnderlyingAr, &D UE_IF_DYNAMIC_DELEGATE_PAYLOADS(, &Target, TargetSchema)](FStructuredArchiveSlot PayloadSlot)
 		{
 			if (UnderlyingAr.IsLoading())
 			{
 #if UE_USE_DYNAMIC_DELEGATE_PAYLOADS
-				if (ensureMsgf(UE::Core::Private::GDelegatePayloadDeserializeSlotFunc, TEXT("Trying to deserialize a dynamic delegate payload without CoreUObject's deserialize factory being registered")))
+				const UE::Core::Private::IDelegatePayloadCoreUObjectOps* Ops = UE::Core::Private::GetDelegatePayloadCoreUObjectOps().load(std::memory_order_acquire);
+				// CoreUObject must be initialized before any asset containing a delegate payload is loaded.
+				// If this fires, the module load order is wrong — not a recoverable state.
+				check(Ops);
+				// Migration path: DeserializeSlot drains the slot and writes saved values into Target's
+				// data buffer in place; its return is null.  Bare path: DeserializeSlot returns a
+				// fresh-from-saved payload which we adopt as D.Payload.
+				TSharedPtr<UE::Core::Private::IDynamicDelegatePayload<FWeakObjectPtr>> BarePayload = Ops->DeserializeSlot(PayloadSlot, Target.Get());
+				if (!TargetSchema)
 				{
-					D.Payload = UE::Core::Private::GDelegatePayloadDeserializeSlotFunc(PayloadSlot);
-				}
-				else
-				{
-					D.Unbind();
-					// TODO: drain payload bytes once FDynamicDelegatePropertyPayload exists (Step 3)
+					D.Payload = MoveTemp(BarePayload);
 				}
 #else
 				ensureMsgf(false, TEXT("Trying to deserialize a dynamic delegate payload when payloads are disabled"));
@@ -833,19 +826,25 @@ public:
 #if UE_USE_DYNAMIC_DELEGATE_PAYLOADS
 			else
 			{
-				UE::Core::Private::GDelegatePayloadSerializeSlotFunc(PayloadSlot, *D.Payload);
+				const UE::Core::Private::IDelegatePayloadCoreUObjectOps* Ops = UE::Core::Private::GetDelegatePayloadCoreUObjectOps().load(std::memory_order_acquire);
+				// D.Payload is non-null (bHasPayload was derived from !!D.Payload), so the ops must
+				// have been registered before the payload was created.
+				check(Ops);
+				Ops->SerializeSlot(PayloadSlot, *D.Payload);
 			}
 #endif
 		};
 
 		if (bSerializePayloadData)
 		{
+			bool bPayloadSlotEntered = false;
 			if (bPayloadDataUsesCompactFormat && !UnderlyingAr.IsTextFormat())
 			{
 				// Binary v263+: bHasPayload already determined from suffix
 				if (bHasPayload)
 				{
 					SerializePayload(Record.EnterField(TEXT("Payload")));
+					bPayloadSlotEntered = true;
 				}
 			}
 			else
@@ -854,9 +853,41 @@ public:
 				if (TOptional<FStructuredArchiveSlot> PayloadSlot = Record.TryEnterField(TEXT("Payload"), bHasPayload))
 				{
 					SerializePayload(*PayloadSlot);
+					bPayloadSlotEntered = true;
 				}
 			}
+
+#if UE_USE_DYNAMIC_DELEGATE_PAYLOADS
+			if (UnderlyingAr.IsLoading())
+			{
+				if (TargetSchema)
+				{
+					// Migration path: Target carries the final shape (default-init from CreateForMigration,
+					// populated in place by DeserializeSlot when a slot was entered, or null for empty-tail
+					// / discard).
+					if (bDiscard)
+					{
+						D.Object = nullptr;
+						D.FunctionName = NAME_None;
+						Target.Reset();
+					}
+					D.Payload = MoveTemp(Target);
+				}
+				else if (!bPayloadSlotEntered)
+				{
+					// Bare path with no payload slot — clear any prior payload state on D.
+					D.Payload.Reset();
+				}
+			}
+#endif
 		}
+	}
+
+public:
+	/** Delegate serialization */
+	friend void operator<<(FStructuredArchive::FSlot Slot, TScriptDelegate& D)
+	{
+		SerializeScriptDelegateWithSchema(Slot, D);
 	}
 
 	/** Comparison operators */
@@ -971,6 +1002,19 @@ public:
 		return FunctionName;
 	}
 
+#if WITH_TESTS && UE_USE_DYNAMIC_DELEGATE_PAYLOADS
+	/**
+	 * Test-only accessor for the bound payload — exposes the payload object so the dynamic-delegate
+	 * migration test suite can inspect schema/data after a serialize/deserialize round trip.  Not part
+	 * of the public surface; do not depend on it from production code.
+	 */
+	const UE::Core::Private::IDynamicDelegatePayload<WeakPtrType>* GetPayloadForTest() const
+	{
+		FReadAccessScope ReadScope = GetReadAccessScope();
+		return Payload.Get();
+	}
+#endif
+
 	/**
 	 * Executes a delegate by calling the named function on the object bound to the delegate.  You should
 	 * always first verify that the delegate is safe to execute by calling IsBound() before calling this function.
@@ -1051,7 +1095,33 @@ protected:
 		this->FunctionName = InFunctionName;
 		if constexpr (sizeof...(VarTypes) != 0)
 		{
-			this->Payload = UE::Core::Private::MakeDynamicDelegatePayload<WeakPtrType, BoundFuncType>(Forward<VarTypes>(Vars)...);
+			// Remap types for correct property-compatible storage:
+			// - UObject* -> TWeakObjectPtr (weak reference)
+			// - Unscoped enums -> TEnumAsByte (correct byte size)
+			using CapturedTupleType = TTuple<UE::Core::Private::TDynamicDelegateParamPayloadCaptureType_T<WeakPtrType, std::decay_t<VarTypes>>...>;
+
+			// Build a type-only schema from the remapped types.
+			// CoreUObject will add parameter names from the UFunction.
+			UE::Core::Private::FDelegatePayloadSchema Schema;
+			Schema.Fields = { UE::Core::Private::MakePayloadFieldDesc<UE::Core::Private::TDynamicDelegateParamPayloadCaptureType_T<WeakPtrType, std::decay_t<VarTypes>>>(NAME_None)... };
+
+			// Store the remapped values in a tuple and collect per-element pointers.
+			// Passing element pointers rather than a flat buffer avoids relying on
+			// TTuple's internal memory layout matching what UScriptStruct::StaticLink computes.
+			CapturedTupleType PayloadValues(Forward<VarTypes>(Vars)...);
+			const void* ElementPtrs[sizeof...(VarTypes)];
+			int32 ElemIdx = 0;
+			VisitTupleElements([&](const auto& Elem) { ElementPtrs[ElemIdx++] = &Elem; }, PayloadValues);
+
+			const UE::Core::Private::IDelegatePayloadCoreUObjectOps* Ops = UE::Core::Private::GetDelegatePayloadCoreUObjectOps().load(std::memory_order_acquire);
+			check(Ops);
+			this->Payload = Ops->Create(
+				InObject,
+				InFunctionName,
+				MoveTemp(Schema),
+				ElementPtrs,
+				static_cast<int32>(sizeof...(VarTypes))
+			);
 		}
 	}
 #else
@@ -1357,18 +1427,57 @@ public:
 		return TEXT( "<Unbound>" );
 	}
 
-	/** Multi-cast delegate serialization */
-	friend FArchive& operator<<(FArchive& Ar, TMulticastScriptDelegate& D)
+private:
+	// Replicates `Ar << List` (where List is a TArray<UnicastDelegateType, ...>) so each entry can be
+	// routed through SerializeScriptDelegateWithSchema with the supplied TargetSchema.  Assumes the
+	// same binary format as TArray's operator<<: int32 element count followed by element-wise
+	// serialization.  Byte-compatible with the prior TArray-based path because TScriptDelegate's bare
+	// operator<< forwards to SerializeScriptDelegateWithSchema with a null schema.
+	template <typename ListType>
+	static void SerializeInvocationListWithSchema(FArchive& Ar, ListType& InvocationList
+#if UE_USE_DYNAMIC_DELEGATE_PAYLOADS
+		, const UE::Core::Private::FDelegatePayloadSchema* TargetSchema = nullptr
+#endif
+	)
+	{
+		int32 NumEntries = InvocationList.Num();
+		Ar << NumEntries;
+
+		// Mirror TArray's operator<< validation: a negative count signals a corrupt or hostile archive,
+		// and continuing would allocate with a bogus size.  Set the archive into error mode so callers
+		// can detect the failure.
+		if (Ar.IsError() || NumEntries < 0)
+		{
+			Ar.SetError();
+			return;
+		}
+
+		if (Ar.IsLoading())
+		{
+			InvocationList.SetNum(NumEntries);
+		}
+		for (UnicastDelegateType& Entry : InvocationList)
+		{
+			SerializeScriptDelegateWithSchema(Ar, Entry UE_IF_DYNAMIC_DELEGATE_PAYLOADS(, TargetSchema));
+		}
+	}
+
+	// TargetSchema is the migration target from FMulticastDelegateProperty::SignatureFunction; nullptr means no migration.
+	friend void SerializeMulticastScriptDelegateWithSchema(FArchive& Ar, TMulticastScriptDelegate& D
+#if UE_USE_DYNAMIC_DELEGATE_PAYLOADS
+		, const UE::Core::Private::FDelegatePayloadSchema* TargetSchema = nullptr
+#endif
+	)
 	{
 		// Note that !IsSaving is not the same as IsLoading. See, e.g., FArchiveReplaceObjectRef
 		if (!Ar.IsSaving())
 		{
 			FWriteAccessScope WriteScope = D.GetWriteAccessScope();
-			Ar << D.InvocationList;
+			SerializeInvocationListWithSchema(Ar, D.InvocationList UE_IF_DYNAMIC_DELEGATE_PAYLOADS(, TargetSchema));
 			// After loading the delegate, clean up the list to make sure there are no bad object references
 			// unless the archive is used to migrate remote objects in which case we don't want to resolve weak object pointers
 			// which may be pointing to objects that haven't been migrated yet
-			if (Ar.IsLoading() 
+			if (Ar.IsLoading()
 #if UE_WITH_REMOTE_OBJECT_HANDLE
 				&& !Ar.HasAnyPortFlags(PPF_AvoidRemoteObjectMigration)
 #endif
@@ -1391,8 +1500,15 @@ public:
 					CompactedList.Add(Delegate);
 				}
 			}
-			Ar << CompactedList;
+			SerializeInvocationListWithSchema(Ar, CompactedList UE_IF_DYNAMIC_DELEGATE_PAYLOADS(, TargetSchema));
 		}
+	}
+
+public:
+	/** Multi-cast delegate serialization */
+	friend FArchive& operator<<(FArchive& Ar, TMulticastScriptDelegate& D)
+	{
+		SerializeMulticastScriptDelegateWithSchema(Ar, D);
 		return Ar;
 	}
 

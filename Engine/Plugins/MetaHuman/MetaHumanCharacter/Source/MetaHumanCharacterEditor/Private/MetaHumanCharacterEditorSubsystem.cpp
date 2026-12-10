@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 #include "MetaHumanCharacterEditorSubsystem.h"
 #include "MetaHumanCharacterAnalytics.h"
 
@@ -67,6 +68,8 @@
 #include "ObjectTools.h"
 #include "InterchangeDnaModule.h"
 #include "Logging/StructuredLog.h"
+#include "Logging/MessageLog.h"
+#include "MetaHumanSDKEditor.h"
 #include "PhysicsEngine/PhysicsAsset.h"
 #include "PhysicsEngine/SkeletalBodySetup.h"
 #include "PhysicsEngine/PhysicsConstraintTemplate.h"
@@ -97,6 +100,32 @@ extern UNREALED_API UEditorEngine* GEditor;
 static const TCHAR* AutoriggingTransactionContext = TEXT("AutoriggingTransaction");
 static const TCHAR* MeshImportTransactionContext = TEXT("MeshImportTransaction");
 static constexpr bool bOutfitResizingRequiresNormals = false;
+
+// FTextureSource::Init(FImageView) trusts claimed layout, not allocation size.
+static bool DoesPayloadFitImageInfo(const FImageInfo& InImageInfo, const FSharedBuffer& InPayload)
+{
+	const int64 ExpectedBytes = InImageInfo.GetImageSizeBytes();
+	return ExpectedBytes > 0 && InPayload.GetSize() >= static_cast<uint64>(ExpectedBytes);
+}
+
+static void LogTextureSourcePayloadMismatch(const TCHAR* InTextureFamily, const FString& InTextureType, const FImageInfo& InImageInfo, const FSharedBuffer& InPayload)
+{
+	UE_LOGFMT(LogMetaHumanCharacterEditor, Error,
+		"High-res {TextureFamily} texture {TextureType} layout requires {Expected} bytes but payload is {Actual} bytes",
+		InTextureFamily, InTextureType, InImageInfo.GetImageSizeBytes(), InPayload.GetSize());
+}
+
+// Neutral tangent-space normal is (128, 128, 255) linear; other maps can be black.
+static FImage MakeTextureSourcePlaceholder(bool bNormalMap)
+{
+	FImage Image;
+	Image.Init(128, 128, ERawImageFormat::BGRA8, bNormalMap ? EGammaSpace::Linear : EGammaSpace::sRGB);
+	for (FColor& Pixel : MakeArrayView(reinterpret_cast<FColor*>(Image.RawData.GetData()), Image.RawData.Num() / sizeof(FColor)))
+	{
+		Pixel = bNormalMap ? FColor(128, 128, 255, 255) : FColor::Black;
+	}
+	return Image;
+}
 
 RIGLOGICMODULE_API TSharedPtr<IDNAReader> ReadDNAFromFile(const FString& Path, const FDNAConfig& DNAConfig);
 
@@ -553,12 +582,19 @@ void UMetaHumanCharacterEditorSubsystem::Initialize(FSubsystemCollectionBase& Co
 		for (const TTuple<TObjectKey<UMetaHumanCharacter>, TSharedRef<FMetaHumanCharacterEditorData>>& CharacterData: CharacterDataMap)
 		{
 			const TSharedRef<FMetaHumanCharacterEditorData>& CharacterEditorData = CharacterData.Value;
-			ForEachCharacterActor(CharacterEditorData, [CharacterEditorData](const TScriptInterface<IMetaHumanCharacterEditorActorInterface>& CharacterActor)
+
+			USkeletalMeshComponent* DrivingSkelMeshComponent = nullptr;
+			if (IsValid(CharacterEditorData->InvisibleDrivingActor))
 			{
-				USkeletalMeshComponent* SkelMeshComponent = CharacterEditorData->InvisibleDrivingActor->GetSkeletalMeshComponent();
-				if (ensureMsgf(IsValid(SkelMeshComponent), TEXT("Cannot set driving skeletal mesh. Skeletal mesh component is invalid.")))
+				DrivingSkelMeshComponent = CharacterEditorData->InvisibleDrivingActor->GetSkeletalMeshComponent();
+				ensureMsgf(IsValid(DrivingSkelMeshComponent), TEXT("Cannot set driving skeletal mesh. Skeletal mesh component is invalid."));
+			}
+
+			ForEachCharacterActor(CharacterEditorData, [DrivingSkelMeshComponent](const TScriptInterface<IMetaHumanCharacterEditorActorInterface>& CharacterActor)
+			{
+				if (IsValid(DrivingSkelMeshComponent))
 				{
-					CharacterActor->SetDrivingSkeletalMesh(SkelMeshComponent);
+					CharacterActor->SetDrivingSkeletalMesh(DrivingSkelMeshComponent);
 				}
 				CharacterActor->ReinitAnimation();
 			});
@@ -977,9 +1013,28 @@ void UMetaHumanCharacterEditorSubsystem::UpdatePendingSynthesizedTextures(
 				{
 					if (const FMetaHumanCharacterTextureInfo* TextureInfo = InCharacter->SynthesizedFaceTexturesInfo.Find(TextureType))
 					{
+						const FImageInfo ImageInfo = TextureInfo->ToImageInfo();
+						if (!DoesPayloadFitImageInfo(ImageInfo, PayloadData))
+						{
+							InCharacterData->bTextureSourceValidationFailed = true;
+							LogTextureSourcePayloadMismatch(TEXT("face"),
+								StaticEnum<EFaceTextureType>()->GetAuthoredNameStringByValue(static_cast<int64>(TextureType)),
+								ImageInfo, PayloadData);
+							// Keep an existing preview texture, or seed a safe placeholder so re-download can repair this key.
+							TObjectPtr<UTexture2D>& Texture = OutSynthesizedFaceTextures.FindOrAdd(TextureType);
+							if (!Texture)
+							{
+								const bool bNormalMap = TextureType == EFaceTextureType::Normal || TextureType == EFaceTextureType::Normal_Animated_WM1
+									|| TextureType == EFaceTextureType::Normal_Animated_WM2 || TextureType == EFaceTextureType::Normal_Animated_WM3;
+								FImage Placeholder = MakeTextureSourcePlaceholder(bNormalMap);
+								Texture = FMetaHumanCharacterTextureSynthesis::CreateFaceTextureFromSource(TextureType, Placeholder, InCharacterData->bFaceVirtualTextures);
+							}
+							continue;
+						}
+
 						OutSynthesizedFaceTextures.FindOrAdd(TextureType) =
 							FMetaHumanCharacterTextureSynthesis::CreateFaceTextureFromSource(TextureType,
-																							 FImageView(TextureInfo->ToImageInfo(), const_cast<void*>(PayloadData.GetData())),
+																							 FImageView(ImageInfo, const_cast<void*>(PayloadData.GetData())),
 																							 InCharacterData->bFaceVirtualTextures);
 					}
 				}
@@ -1042,9 +1097,30 @@ void UMetaHumanCharacterEditorSubsystem::UpdatePendingHighResBodyTextures(
 				// Body textures can "by pass" the HasHighResolutionTextures() check and store both downloaded and local textures
 				if (const FMetaHumanCharacterTextureInfo* TextureInfo = InCharacter->HighResBodyTexturesInfo.Find(TextureType))
 				{
+					const FImageInfo ImageInfo = TextureInfo->ToImageInfo();
+					if (!DoesPayloadFitImageInfo(ImageInfo, PayloadData))
+					{
+						InCharacterData->bTextureSourceValidationFailed = true;
+						LogTextureSourcePayloadMismatch(TEXT("body"),
+							StaticEnum<EBodyTextureType>()->GetAuthoredNameStringByValue(static_cast<int64>(TextureType)),
+							ImageInfo, PayloadData);
+						// Body material updates dereference map values; retain a valid, repairable preview entry.
+						TObjectPtr<UTexture2D>& Texture = OutBodyTextures.FindOrAdd(TextureType);
+						if (!Texture)
+						{
+							const bool bIsNormalMap = TextureType == EBodyTextureType::Body_Normal
+								|| TextureType == EBodyTextureType::Chest_Normal
+								|| TextureType == EBodyTextureType::Body_Underwear_Normal
+								|| TextureType == EBodyTextureType::Chest_Underwear_Normal;
+							FImage Placeholder = MakeTextureSourcePlaceholder(bIsNormalMap);
+							Texture = FMetaHumanCharacterBodyTextureUtils::CreateBodyTextureFromSource(TextureType, Placeholder, InCharacterData->bBodyVirtualTextures);
+						}
+						continue;
+					}
+
 					OutBodyTextures.FindOrAdd(TextureType) =
 						FMetaHumanCharacterBodyTextureUtils::CreateBodyTextureFromSource(TextureType,
-																						 FImageView(TextureInfo->ToImageInfo(), const_cast<void*>(PayloadData.GetData())),
+																						 FImageView(ImageInfo, const_cast<void*>(PayloadData.GetData())),
 																						 InCharacterData->bBodyVirtualTextures);
 				}
 			}
@@ -1118,6 +1194,12 @@ bool UMetaHumanCharacterEditorSubsystem::TryAddObjectToEdit(UMetaHumanCharacter*
 		return false;
 	}
 
+	if (bIsAddingObjectToEdit)
+	{
+		UE_LOGFMT(LogMetaHumanCharacterEditor, Error, "TryAddObjectToEdit called re-entrantly for '{Character}' while another add is in progress", InCharacter->GetName());
+		return false;
+	}
+
 	TGuardValue<bool> TryAddObjectGuard{ bIsAddingObjectToEdit, true };
 
 	// Start loading the texture synthesis data in an async task
@@ -1158,13 +1240,13 @@ bool UMetaHumanCharacterEditorSubsystem::TryAddObjectToEdit(UMetaHumanCharacter*
 
 		InCharacter->SynthesizedFaceTextures = MoveTemp(TempSynthesizedFaceTextures);
 		InCharacter->BodyTextures = MoveTemp(TempBodyTextures);
-		
-		CharacterData->PreviewCollection = DuplicateObject<UMetaHumanCollection>(InCharacter->GetInternalCollection(), this);
-		CharacterData->PreviewCollection->SetQuality(EMetaHumanCharacterPaletteBuildQuality::Preview);
 	}
 
 	if (CharacterData.IsValid())
 	{
+		CharacterData->PreviewCollection = DuplicateObject<UMetaHumanCollection>(InCharacter->GetInternalCollection(), this);
+		CharacterData->PreviewCollection->SetQuality(EMetaHumanCharacterPaletteBuildQuality::Preview);
+
 		CharacterDataMap.Add(InCharacter, CharacterData.ToSharedRef());
 
 		// If the face state was loaded from a pre-UE5.7 asset (serialization version 1), the neck
@@ -1184,7 +1266,13 @@ bool UMetaHumanCharacterEditorSubsystem::TryAddObjectToEdit(UMetaHumanCharacter*
 	}
 	else
 	{
+		// CreateEditorDataForCharacter can fail before it waits for the texture synthesizer load task, for example
+		// when the stored face state fails to deserialize. Wait here so the task doesn't keep writing to
+		// FaceTextureSynthesizer after we return, where it would race with the next load or with its release.
+		FaceTextureSynthesizerLoadTask.Wait();
+
 		UE_LOGF(LogMetaHumanCharacterEditor, Error, "Failed to create editing state for %ls", *InCharacter->GetFullName());
+		return false;
 	}
 
 	if (!InCharacter->HasSynthesizedTextures())
@@ -1231,6 +1319,42 @@ void UMetaHumanCharacterEditorSubsystem::GetFaceAndBodySkeletalMeshes(TNotNull<c
 	const FName BodyMeshName = MakeUniqueObjectName(InParams.OuterForGeneratedAssets, USkeletalMesh::StaticClass(), TEXT("BodyMesh"), EUniqueObjectNameOptions::GloballyUnique);
 	bool bFaceMeshCreatedFromDNA = false;
 	bool bBodyMeshCreatedFromDNA = false;
+
+	OutFaceMesh = nullptr;
+	OutBodyMesh = nullptr;
+
+	// Importing a mesh from DNA goes through a temporary .mhdna file in the user temp directory.
+	// When the disk is full that file is written truncated, the import produces no mesh, and the
+	// failure would otherwise only surface as an unrelated null mesh further down the build.
+	auto ReportMeshFromDNAFailure = [InCharacter, &OutFaceMesh, &OutBodyMesh](const bool bIsFaceMesh)
+	{
+		const FString TempDir = FPaths::ConvertRelativePathToFull(FPlatformProcess::UserTempDir());
+		FText FreeSpaceText = LOCTEXT("MeshFromDNAFailedUnknownFreeSpace", "unknown");
+		uint64 TotalBytes = 0;
+		uint64 FreeBytes = 0;
+		if (FPlatformMisc::GetDiskTotalAndFreeSpace(TempDir, TotalBytes, FreeBytes))
+		{
+			FreeSpaceText = FText::AsMemory(FreeBytes);
+		}
+
+		const FText MessageFormat = bIsFaceMesh
+			? LOCTEXT("FaceMeshFromDNAFailed", "Failed to create the face mesh for Character {Character} from DNA. This can happen when there is not enough free disk space: the DNA import writes temporary files to {TempDir} ({FreeSpace} free). Free up disk space and try again.")
+			: LOCTEXT("BodyMeshFromDNAFailed", "Failed to create the body mesh for Character {Character} from DNA. This can happen when there is not enough free disk space: the DNA import writes temporary files to {TempDir} ({FreeSpace} free). Free up disk space and try again.");
+
+		FFormatNamedArguments Arguments;
+		Arguments.Add(TEXT("Character"), FText::FromString(InCharacter->GetName()));
+		Arguments.Add(TEXT("TempDir"), FText::FromString(TempDir));
+		Arguments.Add(TEXT("FreeSpace"), FreeSpaceText);
+		const FText Message = FText::Format(MessageFormat, Arguments);
+
+		UE_LOGF(LogMetaHumanCharacterEditor, Error, "%ls", *Message.ToString());
+
+		FMessageLog MessageLog(UE::MetaHuman::MessageLogName);
+		MessageLog.Error(Message);
+
+		OutFaceMesh = nullptr;
+		OutBodyMesh = nullptr;
+	};
 	
 	// Re-create Face mesh from DNA if blendshapes are present
 	if (InCharacter->HasFaceDNA())
@@ -1242,6 +1366,13 @@ void UMetaHumanCharacterEditorSubsystem::GetFaceAndBodySkeletalMeshes(TNotNull<c
 		{
 			FString FullPackagePath = InParams.OuterForGeneratedAssets->GetPackage()->GetName();			
 			OutFaceMesh = FMetaHumanCharacterSkelMeshUtils::GetSkeletalMeshAssetFromDNA(FaceDNAReader, FullPackagePath, FaceMeshName.ToString(), EMetaHumanImportDNAType::Face);
+			if (!OutFaceMesh)
+			{
+				const bool bIsFaceMesh = true;
+				ReportMeshFromDNAFailure(bIsFaceMesh);
+				return;
+			}
+
 			FMetaHumanCharacterSkelMeshUtils::PopulateSkelMeshData(OutFaceMesh, FaceDNAReader, true /*bIsFace*/);
 			bFaceMeshCreatedFromDNA = true;
 		}
@@ -1255,6 +1386,13 @@ void UMetaHumanCharacterEditorSubsystem::GetFaceAndBodySkeletalMeshes(TNotNull<c
 		{
 			FString FullPackagePath = InParams.OuterForGeneratedAssets->GetPackage()->GetName();			
 			OutBodyMesh = FMetaHumanCharacterSkelMeshUtils::GetSkeletalMeshAssetFromDNA(BodyDNAReader, FullPackagePath, BodyMeshName.ToString(), EMetaHumanImportDNAType::Body);
+			if (!OutBodyMesh)
+			{
+				const bool bIsFaceMesh = false;
+				ReportMeshFromDNAFailure(bIsFaceMesh);
+				return;
+			}
+
 			FMetaHumanCharacterSkelMeshUtils::PopulateSkelMeshData(OutBodyMesh, BodyDNAReader, false /*bIsFace*/);
 			bBodyMeshCreatedFromDNA = true;
 		}
@@ -1266,6 +1404,12 @@ void UMetaHumanCharacterEditorSubsystem::GetFaceAndBodySkeletalMeshes(TNotNull<c
 		if (!bFaceMeshCreatedFromDNA)
 		{
 			OutFaceMesh = GetFaceArchetypeMesh(InCharacter->TemplateType, InParams.OuterForGeneratedAssets);
+			if (!OutFaceMesh)
+			{
+				const bool bIsFaceMesh = true;
+				ReportMeshFromDNAFailure(bIsFaceMesh);
+				return;
+			}
 		}
 
 		if (!bBodyMeshCreatedFromDNA)
@@ -1315,12 +1459,18 @@ void UMetaHumanCharacterEditorSubsystem::GetFaceAndBodySkeletalMeshes(TNotNull<c
 		}
 	}
 
+	// The archetype meshes are also imported from DNA through a temporary file, so they can fail for the same reason
+	if (!OutFaceMesh || !OutBodyMesh)
+	{
+		const bool bIsFaceMeshMissing = !OutFaceMesh;
+		ReportMeshFromDNAFailure(bIsFaceMeshMissing);
+		return;
+	}
+
 	if (bFaceMeshCreatedFromDNA)
 	{
 		UE::MetaHuman::Analytics::RecordCreateMeshFromDNAEvent(InCharacter);
 	}
-
-	check(OutFaceMesh && OutBodyMesh);
 }
 
 bool UMetaHumanCharacterEditorSubsystem::InitializeIdentityStateForFaceAndBody(TNotNull<const UMetaHumanCharacter*> InCharacter,
@@ -1914,8 +2064,9 @@ bool UMetaHumanCharacterEditorSubsystem::TryGenerateCharacterAssets(
 																						   OutGeneratedAssets.SynthesizedFaceTextures,
 																						   OutGeneratedAssets.BodyTextures);
 
-	if (!CharacterData.IsValid())
+	if (!CharacterData.IsValid() || CharacterData->bTextureSourceValidationFailed)
 	{
+		OutGeneratedAssets = FMetaHumanCharacterGeneratedAssets();
 		return false;
 	}
 
@@ -1998,14 +2149,30 @@ bool UMetaHumanCharacterEditorSubsystem::TryGenerateCharacterAssets(
 				if (!ensureMsgf(Pair.Value->Source.IsValid(), TEXT("Texture generated for assembly without source data.")))
 				{
 					const TFuture<FSharedBuffer>& TextureDataFuture = InCharacter->GetSynthesizedFaceTextureDataAsync(Pair.Key);
-					TextureDataFuture.Wait();
+					const FSharedBuffer& Payload = TextureDataFuture.Get();
+					if (Payload.IsNull())
+					{
+						UE_LOGFMT(LogMetaHumanCharacterEditor, Error, "Cannot generate face texture {TextureType}: source payload is missing",
+							StaticEnum<EFaceTextureType>()->GetAuthoredNameStringByValue(static_cast<int64>(Pair.Key)));
+						OutGeneratedAssets = FMetaHumanCharacterGeneratedAssets();
+						return false;
+					}
 
-					// Initialize the source from the original data if needed
-					Pair.Value->Source.Init(FImageView(
-						const_cast<void*>(TextureDataFuture.Get().GetData()), // ImageView expects non-const, but Source.Init uses const void*
+					const FImageView ImageView(
+						const_cast<void*>(Payload.GetData()),
 						Pair.Value->GetSizeX(),
 						Pair.Value->GetSizeY(),
-						FImageCoreUtils::GetRawImageFormatForPixelFormat(Pair.Value->GetPixelFormat())));
+						FImageCoreUtils::GetRawImageFormatForPixelFormat(Pair.Value->GetPixelFormat()));
+					if (!DoesPayloadFitImageInfo(ImageView, Payload))
+					{
+						LogTextureSourcePayloadMismatch(TEXT("face"),
+							StaticEnum<EFaceTextureType>()->GetAuthoredNameStringByValue(static_cast<int64>(Pair.Key)),
+							ImageView, Payload);
+						OutGeneratedAssets = FMetaHumanCharacterGeneratedAssets();
+						return false;
+					}
+
+					Pair.Value->Source.Init(ImageView);
 				}
 
 				OutGeneratedAssets.Metadata.Emplace(Pair.Value, TEXT("Face/Textures"), TextureName);
@@ -2055,19 +2222,27 @@ bool UMetaHumanCharacterEditorSubsystem::TryGenerateCharacterAssets(
 				// source to be empty, effectively making textures black on reload.
 
 				const TFuture<FSharedBuffer>& PayloadData = InCharacter->GetHighResBodyTextureDataAsync(Pair.Key);
-				PayloadData.Wait();
 				const FSharedBuffer& Payload = PayloadData.Get();
 				if (!Payload.IsNull())
 				{
 					ensureAlwaysMsgf(Pair.Value->Source.IsValid(), TEXT("Texture generated for assembly without source data."));
 					if (!Pair.Value->Source.IsValid())
 					{
-						// Initialize the source from the original data if needed
-						Pair.Value->Source.Init(FImageView(
-							const_cast<void*>(Payload.GetData()), // ImageView expects non-const, but Source.Init uses const void*
+						const FImageView ImageView(
+							const_cast<void*>(Payload.GetData()),
 							Pair.Value->GetSizeX(),
 							Pair.Value->GetSizeY(),
-							FImageCoreUtils::GetRawImageFormatForPixelFormat(Pair.Value->GetPixelFormat())));
+							FImageCoreUtils::GetRawImageFormatForPixelFormat(Pair.Value->GetPixelFormat()));
+						if (!DoesPayloadFitImageInfo(ImageView, Payload))
+						{
+							LogTextureSourcePayloadMismatch(TEXT("body"),
+								StaticEnum<EBodyTextureType>()->GetAuthoredNameStringByValue(static_cast<int64>(Pair.Key)),
+								ImageView, Payload);
+							OutGeneratedAssets = FMetaHumanCharacterGeneratedAssets();
+							return false;
+						}
+
+						Pair.Value->Source.Init(ImageView);
 					}
 
 					OutGeneratedAssets.Metadata.Emplace(Pair.Value, TEXT("Body/Textures"), TextureName);
@@ -2829,6 +3004,19 @@ void UMetaHumanCharacterEditorSubsystem::ImportFaceDNA(TNotNull<const UMetaHuman
 
 	FDNAConfig DNAConfig = FDNAConfig::Legacy(ECoordinateSystemTransformPolicy::Transform);
 	USkeletalMesh* RigSkeletalMesh = DNAImportModule.ImportSync(NewRigAssetName, NewRigPath, InFaceDNAReader, FaceSkel, DNAConfig);
+	if (!RigSkeletalMesh)
+	{
+		const FText Message = FText::Format(
+			LOCTEXT("ImportFaceDNAFailed", "Failed to create skeletal mesh {0} from DNA. This can happen when there is not enough free disk space for temporary files."),
+			FText::FromString(NewRigAssetName));
+		UE_LOGF(LogMetaHumanCharacterEditor, Error, "%ls", *Message.ToString());
+
+		FMessageLog MessageLog(UE::MetaHuman::MessageLogName);
+		MessageLog.Error(Message);
+		MessageLog.Notify(Message);
+		return;
+	}
+
 	FMetaHumanCharacterSkelMeshUtils::PopulateSkelMeshData(RigSkeletalMesh, InFaceDNAReader, true /*bIsFace*/);
 
 	UPackage* NewPackage = CreatePackage(*NewRigPath);
@@ -3783,6 +3971,13 @@ int32 UMetaHumanCharacterEditorSubsystem::GetMaxHighFrequencyIndex() const
 
 void UMetaHumanCharacterEditorSubsystem::UpdateCharacterPreviewMaterial(TNotNull<UMetaHumanCharacter*> InCharacter, EMetaHumanCharacterSkinPreviewMaterial InPreviewMaterial, bool bWritePersistentState) const
 {
+	const TSharedRef<FMetaHumanCharacterEditorData>* CharacterDataPtr = CharacterDataMap.Find(InCharacter);
+	if (!CharacterDataPtr)
+	{
+		UE_LOGFMT(LogMetaHumanCharacterEditor, Error, "UpdateCharacterPreviewMaterial called with {Character} that is not added for editing", InCharacter->GetName());
+		return;
+	}
+
 	// When the caller treats this as a transient visualization
 	if (bWritePersistentState)
 	{
@@ -3790,7 +3985,7 @@ void UMetaHumanCharacterEditorSubsystem::UpdateCharacterPreviewMaterial(TNotNull
 		InCharacter->MarkPackageDirty();
 	}
 
-	TSharedRef<FMetaHumanCharacterEditorData> CharacterData = CharacterDataMap[InCharacter];
+	TSharedRef<FMetaHumanCharacterEditorData> CharacterData = *CharacterDataPtr;
 
 	const FMetaHumanCharacterSkinSettings& SkinSettingsForPreview = CharacterData->SkinSettings.IsSet() ? CharacterData->SkinSettings.GetValue() : InCharacter->SkinSettings;
 	UpdateActorsSkinPreviewMaterial(CharacterData, InPreviewMaterial, &SkinSettingsForPreview);
@@ -4878,7 +5073,6 @@ const UMetaHumanCharacterEditorSubsystem::FMetaHumanCharacterIdentityModels& UMe
 {
 	FMetaHumanCharacterIdentityModels& IdentityModels = CharacterIdentities.FindOrAdd(InTemplateType);
 
-	const FString BodyModelPath = GetBodyIdentityModelPath();
 	const FString ModelPath = GetFaceIdentityTemplateModelPath(InTemplateType);
 	UDNA* FaceArchetypeDNA = FMetaHumanCharacterSkelMeshUtils::GetArchetypeDNAAsset(EMetaHumanImportDNAType::Face, GetTransientPackage());
 	check(FaceArchetypeDNA);
@@ -4887,14 +5081,26 @@ const UMetaHumanCharacterEditorSubsystem::FMetaHumanCharacterIdentityModels& UMe
 	{
 		const EMetaHumanCharacterOrientation HeadOrientation = EMetaHumanCharacterOrientation::Y_UP;
 
+		FString CombinedBodyDNAPath;
+
+		if (InTemplateType == EMetaHumanCharacterTemplateType::MetaHuman)
+		{
+			CombinedBodyDNAPath = FMetaHumanCommonDataUtils::GetBodyDNAFilesystemPath();
+		}
+		else
+		{
+			checkNoEntry();
+		}
+
 		IdentityModels.Face = MakeShared<FMetaHumanCharacterIdentity>();
-		const bool bIsInitialized = IdentityModels.Face->Init(ModelPath, BodyModelPath, FaceArchetypeDNA->GetDNAReader()->Unwrap(), HeadOrientation);
+		const bool bIsInitialized = IdentityModels.Face->Init(ModelPath, CombinedBodyDNAPath, FaceArchetypeDNA->GetDNAReader()->Unwrap(), HeadOrientation);
 		check(bIsInitialized);
 	}
 
 	if (!IdentityModels.Body.IsValid())
 	{
 		const FString LegacyBodiesPath = GetLegacyBodiesPath();
+		const FString BodyModelPath = GetBodyIdentityModelPath();
 
 		IdentityModels.Body = MakeShared<FMetaHumanCharacterBodyIdentity>();
 		const bool bIsInitialized = IdentityModels.Body->Init(BodyModelPath, LegacyBodiesPath, IdentityModels.Face);

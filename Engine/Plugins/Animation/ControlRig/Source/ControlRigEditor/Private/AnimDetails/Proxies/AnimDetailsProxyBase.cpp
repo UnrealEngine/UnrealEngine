@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "AnimDetailsProxyBase.h"
 
@@ -71,7 +72,8 @@ namespace UE::ControlRigEditor
 
 			const TArrayView<FMovieSceneFloatChannel*> FloatChannels = FControlRigSequencerHelpers::GetFloatChannels(ControlRig, ControlName, Section);
 
-			switch (ControlElement->Settings.ControlType)
+			const FControlSettingsTopology& ControlSettings = ControlRig->GetHierarchy()->GetControlSettingsTopology(ControlElement);
+			switch (ControlSettings.ControlType)
 			{
 			case ERigControlType::Float:
 			case ERigControlType::ScaleFloat:
@@ -253,7 +255,8 @@ namespace UE::ControlRigEditor
 				return SectionKeyedStatus;
 			}
 			
-			switch (ControlElement->Settings.ControlType)
+			const FControlSettingsTopology& TopologyControlSettings = ControlRig->GetHierarchy()->GetControlSettingsTopology(ControlElement);
+			switch (TopologyControlSettings.ControlType)
 			{
 			case ERigControlType::Bool:
 			{
@@ -384,7 +387,8 @@ namespace UE::ControlRigEditor
 
 			Section->Modify();
 
-			switch (ControlElement->Settings.ControlType)
+			const FControlSettingsTopology& ControlSettings = ControlRig->GetHierarchy()->GetControlSettingsTopology(ControlElement);
+			switch (ControlSettings.ControlType)
 			{
 			case ERigControlType::Bool:
 			{
@@ -734,7 +738,8 @@ void UAnimDetailsProxyBase::SetControlFromControlRig(UControlRig* InControlRig, 
 
 		// Test if this yields a valid proxy
 		const FRigControlElement* ControlElement = GetControlElement();
-		const bool bValidControlElement = ControlElement && GetSupportedControlTypes().Contains(ControlElement->Settings.ControlType);
+		const bool bValidControlElement = ControlElement &&
+			GetSupportedControlTypes().Contains(Hierarchy->GetControlSettingsTopology(ControlElement).ControlType);
 		
 		if (!ensureMsgf(bValidControlElement, TEXT("Created invalid anim details proxy, control element is invalid, or control type does not match proxy type")))
 		{
@@ -838,6 +843,91 @@ FText UAnimDetailsProxyBase::GetDisplayNameText(const EElementNameDisplayMode El
 	}
 
 	return FText::GetEmpty();
+}
+
+TOptional<ERigControlLayeredCombineMode> UAnimDetailsProxyBase::GetLayeredCombineMode() const
+{
+	const UControlRig* ControlRig = GetControlRig();
+	const FRigControlElement* ControlElement = ControlRig ? GetControlElement() : nullptr;
+	if (!ControlRig || !ControlElement || !ControlRig->IsAdditive())
+	{
+		return {};
+	}
+
+	// A control that can be treated as additive combines with the backwards solve, which is Default.
+	// Otherwise the sequencer value replaces it, which is Override. This covers both an authored Override
+	// and a control whose type forces Override.
+	return ControlElement->CanTreatAsAdditive()
+		? ERigControlLayeredCombineMode::Default
+		: ERigControlLayeredCombineMode::Override;
+}
+
+FText UAnimDetailsProxyBase::GetLayeredCombineModeText() const
+{
+	const TOptional<ERigControlLayeredCombineMode> Mode = GetLayeredCombineMode();
+	if (!Mode.IsSet())
+	{
+		return FText::GetEmpty();
+	}
+
+	if (Mode.GetValue() == ERigControlLayeredCombineMode::Override)
+	{
+		return NSLOCTEXT("AnimDetailsProxyBase", "CombineModeOverride", "Layered Combine Mode: Override");
+	}
+
+	// Default composes as the value type implies. A scale multiplies with the backwards solve, every
+	// other type adds. Say which, so the exposed value is not a mystery.
+	const ERigControlType ControlType = GetControlRig()->GetHierarchy()->GetControlType(GetControlElement());
+	if (ControlType == ERigControlType::Scale || ControlType == ERigControlType::ScaleFloat)
+	{
+		return NSLOCTEXT("AnimDetailsProxyBase", "CombineModeDefaultMultiply",
+			"Layered Combine Mode: Default (Multiply)");
+	}
+	return NSLOCTEXT("AnimDetailsProxyBase", "CombineModeDefaultAdditive",
+		"Layered Combine Mode: Default (Additive)");
+}
+
+FText UAnimDetailsProxyBase::GetLayeredCombineModeTooltip(const TArray<UObject*>& InOuterObjects)
+{
+	TOptional<FText> CommonText;
+	bool bMixed = false;
+
+	for (const UObject* OuterObject : InOuterObjects)
+	{
+		const UAnimDetailsProxyBase* Proxy = Cast<const UAnimDetailsProxyBase>(OuterObject);
+		if (!Proxy)
+		{
+			continue;
+		}
+
+		const FText Text = Proxy->GetLayeredCombineModeText();
+		if (Text.IsEmpty())
+		{
+			continue;
+		}
+
+		if (!CommonText.IsSet())
+		{
+			CommonText = Text;
+		}
+		else if (!CommonText.GetValue().EqualTo(Text))
+		{
+			bMixed = true;
+		}
+	}
+
+	if (!CommonText.IsSet())
+	{
+		return FText::GetEmpty();
+	}
+
+	if (bMixed)
+	{
+		return NSLOCTEXT("AnimDetailsProxyBase", "CombineModeMixed",
+			"These controls use different Layered Combine Modes.");
+	}
+
+	return CommonText.GetValue();
 }
 
 void UAnimDetailsProxyBase::SetKey(const IPropertyHandle& KeyedPropertyHandle)
@@ -1016,8 +1106,12 @@ void UAnimDetailsProxyBase::UpdateOverrideableProperties()
 {
 	if(const FRigControlElement* ControlElement = GetControlElement())
 	{
-		DisplayName = ControlElement->GetDisplayName().ToString();
-		Shape.ConfigureFrom(ControlElement, ControlElement->Settings);
+		if (const URigHierarchy* Hierarchy = WeakControlRig.IsValid() ? WeakControlRig->GetHierarchy() : nullptr)
+		{
+			const FRigControlSettings ControlSettings = Hierarchy->MakeControlSettings(ControlElement);
+			DisplayName = ControlElement->GetDisplayName().ToString();
+			Shape.ConfigureFrom(Hierarchy, ControlElement, ControlSettings);
+		}
 	}
 }
 

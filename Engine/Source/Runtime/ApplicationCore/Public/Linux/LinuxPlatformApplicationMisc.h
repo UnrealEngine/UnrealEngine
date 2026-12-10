@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -9,6 +10,15 @@ struct FLinuxPlatformApplicationMisc : public FGenericPlatformApplicationMisc
 	static APPLICATIONCORE_API void PreInit();
 	static APPLICATIONCORE_API void Init();
 	static APPLICATIONCORE_API bool InitSDL();
+
+	/**
+	 * Hints SDL to use its 'dummy' audio driver when this process has no use for a real audio device (-RenderOffScreen,
+	 * null RHI, or audio rendering disabled), unless the user picked a driver through SDL_AUDIO_DRIVER / SDL_AUDIODRIVER.
+	 * SDL selects its audio driver once, on the first SDL_InitSubSystem(SDL_INIT_AUDIO) in the process, so call this
+	 * before every SDL_InitSubSystem(SDL_INIT_AUDIO).
+	 */
+	static APPLICATIONCORE_API void ApplySDLAudioDriverHint();
+
 	static APPLICATIONCORE_API void TearDown();
 	static APPLICATIONCORE_API void LoadPreInitModules();
 	static APPLICATIONCORE_API void LoadStartupModules();
@@ -28,6 +38,7 @@ struct FLinuxPlatformApplicationMisc : public FGenericPlatformApplicationMisc
 	static APPLICATIONCORE_API bool IsUsingWayland();			// Is SDL using native Wayland video driver
 	static APPLICATIONCORE_API bool IsUsingX11();			    // Is SDL using X11 video driver
 	static APPLICATIONCORE_API bool RequiresParentedNotifications();	// True on pure Wayland (cannot position top-level windows)
+	static APPLICATIONCORE_API bool RequiresCursorBasedTabDrag();	// True on Linux (X11 focus-steal + Wayland cannot position top-levels)
 
 	// Unix specific
 	static APPLICATIONCORE_API void EarlyUnixInitialization(class FString& OutCommandLine);
@@ -36,7 +47,7 @@ struct FLinuxPlatformApplicationMisc : public FGenericPlatformApplicationMisc
 	/** Mark a window for destruction once all RHI surface refs are released. The actual
 	 *  SDL_DestroyWindow runs on the game thread in PumpMessages once the refcount reaches
 	 *  zero (or a wall-clock backstop elapses). Replaces the old fixed-frame defer. */
-	static APPLICATIONCORE_API void DeferDestroyWindow(struct SDL_Window* Window);
+	static APPLICATIONCORE_API void RequestDestroyWindow(struct SDL_Window* Window);
 
 	/** Register that an RHI surface now backs this window. Called from the RHI right after a
 	 *  Vulkan surface is created for the window. Thread-safe (RHI thread). Returns the SDL window

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Data/PCGSplineData.h"
 
@@ -324,38 +325,23 @@ void UPCGSplineData::WriteMetadataToEntry(float InputKey, PCGMetadataEntryKey& O
 	TConstArrayView<PCGMetadataEntryKey> EntryKeys = SplineStruct.GetConstControlPointsEntryKeys();
 	if (!EntryKeys.IsEmpty())
 	{
-		const TTuple<int, float> PreviousIndexAndKey = SplineStruct.GetSegmentStartIndexAndKeyAtInputKey(InputKey);
-		const int PreviousIndex = PreviousIndexAndKey.Get<0>();
-		const float PreviousInputKey = PreviousIndexAndKey.Get<1>();
+		const FPCGSplineStruct::FSegmentInfo Info = SplineStruct.GetSegmentInfoAtInputKey(InputKey);
+		
+		const int32 PreviousIndex = Info.StartIndex;
+		const int32 NextIndex = Info.NextIndex;
+		const float Alpha = Info.Ratio;
 
 		if (PreviousIndex == INDEX_NONE)
 		{
 			return;
-		}
-		
-		int32 NextIndex = PreviousIndex + 1;
-		float NextInputKey = 0;
-		// In case the spline is not closed, we cannot go further than the last point.
-		// In case the spline is closed, we have to get the input key first (to get the input key associated with the last point, not the first point)
-		// then reset it to zero if it is the last point.
-		if (!IsClosed())
-		{
-			NextIndex = FMath::Min(NextIndex, SplineStruct.GetNumberOfPoints() - 1);
-			NextInputKey = SplineStruct.GetInputKeyAtSegmentStart(NextIndex);
-		}
-		else
-		{
-			NextInputKey = SplineStruct.GetInputKeyAtSegmentStart(NextIndex);
-			NextIndex %= SplineStruct.GetNumberOfPoints();
 		}
 
 		check(EntryKeys.IsValidIndex(PreviousIndex) && EntryKeys.IsValidIndex(NextIndex));
 		
 		OutMetadataDomain->InitializeOnSet(OutEntryKey, EntryKeys[PreviousIndex], MetadataDomain);
 		
-		if (PreviousIndex != NextIndex && !FMath::IsNearlyEqual(PreviousInputKey, NextInputKey))
+		if (PreviousIndex != NextIndex && !FMath::IsNearlyZero(Alpha))
 		{
-			const float Alpha = (InputKey - PreviousInputKey) / (NextInputKey - PreviousInputKey);
 			TStaticArray<TPair<PCGMetadataEntryKey, float>, 2> Coefficients;
 			Coefficients[0] = {EntryKeys[PreviousIndex], 1.0f - Alpha};
 			Coefficients[1] = {EntryKeys[NextIndex], Alpha};

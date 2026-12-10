@@ -4,6 +4,8 @@
 
 #include "NiagaraDataInterface.h"
 #include "RHIUtilities.h"
+#include "Templates/SharedPointer.h"
+#include "Templates/UniquePtr.h"
 #include "GeometryCollection/GeometryCollectionObject.h"
 
 #include "NiagaraDataInterfaceGeometryCollection.generated.h"
@@ -23,15 +25,8 @@ struct FNDIGeometryCollectionArrays
 	TArray<FTransform> ComponentRestTransformBuffer;
 	TArray<uint32> ElementIndexToTransformBufferMapping;
 
-	FNDIGeometryCollectionArrays()
-	{
-		Resize(100);
-	}
-
-	FNDIGeometryCollectionArrays(uint32 Num)
-	{
-		Resize(Num);
-	}
+	/** Raw data for the element transform buffer, produced on the game thread and consumed by the next pre stage */
+	TArray<uint8> DataToUpload;
 
 	void CopyFrom(const FNDIGeometryCollectionArrays* Other)
 	{
@@ -59,7 +54,7 @@ struct FNDIGeometryCollectionArrays
 		ElementIndexToTransformBufferMapping.Init(0, NumPieces);
 	}
 
-	uint32 NumPieces = 100;
+	uint32 NumPieces = 0;
 };
 
 /** Render buffers that will be used in hlsl functions */
@@ -92,11 +87,8 @@ struct FNDIGeometryCollectionBuffer : public FRenderResource
 	/** Per-element transform buffer */
 	TRefCountPtr<FRDGPooledBuffer>	ComponentRestTransformBuffer;
 
-	/** Raw data for the transform buffer */
-	TArray<uint8> DataToUpload;
-
 	/** number of transforms */
-	int32 NumPieces;
+	int32 NumPieces = 0;
 
 	void SetNumPieces(int32 Num)
 	{
@@ -141,10 +133,10 @@ struct FNDIGeometryCollectionData
 	FVector3f BoundsExtent;
 
 	/** Physics asset Gpu buffer */
-	FNDIGeometryCollectionBuffer* AssetBuffer = nullptr;
+	TSharedPtr<FNDIGeometryCollectionBuffer> AssetBuffer;
 
 	/** Physics asset Cpu arrays */
-	FNDIGeometryCollectionArrays* AssetArrays = nullptr;
+	TUniquePtr<FNDIGeometryCollectionArrays> AssetArrays;
 
 	// Flag when there pending transform writes that need to go back to the component
 	bool bHasPendingComponentTransformUpdate = false;
@@ -153,6 +145,20 @@ struct FNDIGeometryCollectionData
 	bool bNeedsRenderUpdate = false;
 
 	FResolvedNiagaraGeometryCollection ResolvedSource;
+};
+
+/** Data stored on the render thread per physics asset instance*/
+struct FNDIGeometryCollectionData_RenderThread
+{
+	TSharedPtr<FNDIGeometryCollectionBuffer> AssetBuffer;
+
+	TUniquePtr<FNDIGeometryCollectionArrays> AssetArrays;
+
+	FTransform RootTransform = FTransform::Identity;
+
+	FVector3f BoundsOrigin = FVector3f::ZeroVector;
+
+	FVector3f BoundsExtent = FVector3f::ZeroVector;
 };
 
 UENUM()
@@ -292,20 +298,14 @@ private:
 struct FNDIGeometryCollectionProxy : public FNiagaraDataInterfaceProxy
 {
 	/** Get the size of the data that will be passed to render*/
-	virtual int32 PerInstanceDataPassedToRenderThreadSize() const override { return sizeof(FNDIGeometryCollectionData); }
+	virtual int32 PerInstanceDataPassedToRenderThreadSize() const override { return sizeof(FNDIGeometryCollectionData_RenderThread); }
 
 	/** Get the data that will be passed to render*/
 	virtual void ConsumePerInstanceDataFromGameThread(void* PerInstanceData, const FNiagaraSystemInstanceID& Instance) override;
-
-	/** Initialize the Proxy data buffer */
-	void InitializePerInstanceData(const FNiagaraSystemInstanceID& SystemInstance);
-
-	/** Destroy the proxy data if necessary */
-	void DestroyPerInstanceData(const FNiagaraSystemInstanceID& SystemInstance);
 
 	/** Launch all pre stage functions */
 	virtual void PreStage(const FNDIGpuComputePreStageContext& Context) override;
 
 	/** List of proxy data for each system instances*/
-	TMap<FNiagaraSystemInstanceID, FNDIGeometryCollectionData> SystemInstancesToProxyData;
+	TMap<FNiagaraSystemInstanceID, FNDIGeometryCollectionData_RenderThread> SystemInstancesToProxyData;
 };

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "StreamerReconnectTimer.h"
 
@@ -67,13 +68,13 @@ namespace UE::PixelStreaming2
 			{
 				// Maxmimum exceeded so don't attempt it and instead stop the timer
 				Stop();
-				UE_LOGFMT(LogPixelStreaming2, Log, "Exceeded maximum reconnect attempts!", NumReconnectAttempts);
+				UE_LOGFMT(LogPixelStreaming2, Log, "Exceeded maximum reconnect attempts ({NumAttempts})!", NumReconnectAttempts);
 				OnExceededMaxReconnectAttempts.Broadcast();
 				return;
 			}
 
 			NumReconnectAttempts++;
-			UE_LOGFMT(LogPixelStreaming2, Log, "Streamer reconnecting... Attempt {0}", NumReconnectAttempts);
+			UE_LOGFMT(LogPixelStreaming2, Log, "Streamer reconnecting... Attempt {NumAttempts}", NumReconnectAttempts);
 			Streamer->StartStreaming();
 			LastReconnectCycles = CyclesNow;
 		}

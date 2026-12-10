@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "NiagaraBakerRenderer.h"
 #include "NiagaraBakerSettings.h"
@@ -10,15 +11,21 @@
 #include "NiagaraGpuComputeDispatchInterface.h"
 #include "NiagaraBatchedElements.h"
 #include "NiagaraEditorCommon.h"
+#include "NiagaraPlatformSet.h"
 #include "NiagaraScriptRuntimeData.h"
+#include "NiagaraSettings.h"
+#include "NiagaraWorldManager.h"
 
 #include "NiagaraDataInterfaceGrid2DCollection.h"
 
+#include "AssetCompilingManager.h"
 #include "Components/SceneCaptureComponent2D.h"
 #include "Components/StaticMeshComponent.h"
+#include "Materials/MaterialInterface.h"
 #include "Engine/TextureRenderTarget2D.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
+#include "Misc/ScopedSlowTask.h"
 #include "Modules/ModuleManager.h"
 #include "AdvancedPreviewScene.h"
 #include "BufferVisualizationData.h"
@@ -42,6 +49,8 @@
 
 DEFINE_LOG_CATEGORY(LogNiagaraBaker);
 
+#define LOCTEXT_NAMESPACE "NiagaraBakerRenderer"
+
 //////////////////////////////////////////////////////////////////////////
 
 namespace NiagaraBakerRendererPrivate
@@ -58,11 +67,14 @@ namespace NiagaraBakerRendererPrivate
 		OutComponent->SetAgeUpdateMode(ENiagaraAgeUpdateMode::DesiredAge);
 		OutComponent->SetCanRenderWhileSeeking(true);
 		OutComponent->SetMaxSimTime(0.0f);
-		OutComponent->Activate(true);
+		OutComponent->bWaitForCompilationOnActivate = true;
 
 		OutPreviewScene = MakeShareable(new FAdvancedPreviewScene(FPreviewScene::ConstructionValues()));
 		OutPreviewScene->SetFloorVisibility(false);
 		OutPreviewScene->AddComponent(OutComponent, OutComponent->GetRelativeTransform());
+
+		// Activating before the scene gives us a world always fails IsWorldReadyToRun, deferring activation into the component tick
+		OutComponent->Activate(true);
 	}
 
 	template<typename TComponentType>
@@ -342,6 +354,139 @@ FNiagaraBakerRenderer::~FNiagaraBakerRenderer()
 	DestroyPreviewScene(SVTPreviewComponent, SVTPreviewScene);
 }
 
+FNiagaraBakerFeedbackContext FNiagaraBakerRenderer::RenderBaker()
+{
+	FNiagaraBakerFeedbackContext FeedbackContext;
+
+	// The generated settings below are written to the asset, so baking from anything but the asset's own
+	// settings would record a bake the asset cannot reproduce.
+	if ( BakerSettingsOverride != nullptr )
+	{
+		FeedbackContext.Errors.Emplace(TEXT("Cannot bake with override settings, they are for previewing only."));
+		return FeedbackContext;
+	}
+
+	UNiagaraBakerSettings* BakerSettings = NiagaraSystem ? GetBakerSettings() : nullptr;
+	if ( BakerSettings == nullptr )
+	{
+		FeedbackContext.Errors.Emplace(TEXT("Nothing to bake as we don't have valid settings or system to bake with."));
+		return FeedbackContext;
+	}
+
+	if ( BakerSettings->Outputs.Num() == 0 )
+	{
+		NiagaraSystem->SetBakerGeneratedSettings(nullptr);
+		FeedbackContext.Errors.Emplace(TEXT("Nothing to bake as we have no outputs."));
+		return FeedbackContext;
+	}
+
+	// Create output renderers
+	TArray<TUniquePtr<FNiagaraBakerOutputRenderer>> OutputRenderers;
+	OutputRenderers.AddDefaulted(BakerSettings->Outputs.Num());
+
+	bool bHasValidRenderer = false;
+	for ( int iOutput=0; iOutput < BakerSettings->Outputs.Num(); ++iOutput)
+	{
+		UNiagaraBakerOutput* Output = BakerSettings->Outputs[iOutput];
+		FNiagaraBakerOutputRenderer* OutputRenderer = Output ? FNiagaraBakerRenderer::GetOutputRenderer(Output->GetClass()) : nullptr;
+		if (OutputRenderer)
+		{
+			OutputRenderers[iOutput].Reset(OutputRenderer);
+			bHasValidRenderer |= OutputRenderer->BeginBake(FeedbackContext, Output);
+		}
+	}
+
+	// Early out if we have no valid renderers
+	if ( !bHasValidRenderer )
+	{
+		NiagaraSystem->SetBakerGeneratedSettings(nullptr);
+		FeedbackContext.Errors.Emplace(TEXT("Nothing to bake as all outputs will not genreate any data."));
+		return FeedbackContext;
+	}
+
+	// Ensure materials / static meshes are ready for rendering with to avoid incorrect baking results
+	UMaterialInterface::SubmitRemainingJobsForWorld(GetWorld());
+	FAssetCompilingManager::Get().FinishAllCompilation();
+
+	// Render frames
+	{
+		const int32 TotalFrames = FMath::Max(BakerSettings->FramesPerDimension.X * BakerSettings->FramesPerDimension.Y, 1);
+		const float FrameDeltaSeconds = BakerSettings->DurationSeconds / float(TotalFrames);
+
+		FScopedSlowTask SlowTask(TotalFrames);
+		SlowTask.MakeDialog();
+
+		if (BakerSettings->BakeQualityLevel.IsNone() == false)
+		{
+			const UNiagaraSettings* NiagaraSettings = GetDefault<UNiagaraSettings>();
+			for (int32 i=0; i < NiagaraSettings->QualityLevels.Num(); ++i)
+			{
+				if (FName(NiagaraSettings->QualityLevels[i].ToString()) == BakerSettings->BakeQualityLevel)
+				{
+					FNiagaraPlatformSet::SetNiagaraQualityLevelOverride(i);
+					break;
+				}
+			}
+		}
+
+		for ( int32 iFrame=0; iFrame < TotalFrames; ++iFrame )
+		{
+			SlowTask.EnterProgressFrame(1, FText::Format(LOCTEXT("BakingFormat", "Baking Frame ({0} / {1})"), iFrame + 1, TotalFrames));
+
+			// Tick to right location
+			const float FrameTime = BakerSettings->StartSeconds + (float(iFrame) * FrameDeltaSeconds);
+			SetAbsoluteTime(FrameTime);
+
+			// Capture frames
+			for ( int32 i=0; i < OutputRenderers.Num(); ++i )
+			{
+				if (OutputRenderers[i].IsValid())
+				{
+					OutputRenderers[i]->BakeFrame(FeedbackContext, BakerSettings->Outputs[i], iFrame, *this);
+				}
+			}
+		}
+
+		if (BakerSettings->BakeQualityLevel.IsNone() == false)
+		{
+			FNiagaraPlatformSet::ClearNiagaraQualityLevelOverride();
+		}
+	}
+
+	// Ensure we flush everything from the render thread
+	if ( UWorld* World = GetWorld() )
+	{
+		if (FNiagaraWorldManager* WorldManager = FNiagaraWorldManager::Get(World))
+		{
+			WorldManager->FlushComputeAndDeferredQueues(true);
+		}
+	}
+
+	// Complete bake
+	{
+		FScopedSlowTask SlowTask(OutputRenderers.Num());
+		SlowTask.MakeDialog();
+
+		for (int32 i = 0; i < OutputRenderers.Num(); ++i)
+		{
+			if (OutputRenderers[i].IsValid())
+			{
+				SlowTask.EnterProgressFrame(1, FText::Format(LOCTEXT("FinishBakeFormat", "Finish Bake for Output '{0}'"), FText::FromString(BakerSettings->Outputs[i]->OutputName)));
+
+				OutputRenderers[i]->EndBake(FeedbackContext, BakerSettings->Outputs[i]);
+			}
+		}
+	}
+
+	// Duplicate and set as generated data
+	NiagaraSystem->SetBakerGeneratedSettings(DuplicateObject<UNiagaraBakerSettings>(BakerSettings, NiagaraSystem));
+
+	// GC to cleanup any transient objects we created or ones we have ditched
+	CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS);
+
+	return FeedbackContext;
+}
+
 void FNiagaraBakerRenderer::SetAbsoluteTime(float AbsoluteTime, bool bShouldTickComponent)
 {
 	UNiagaraBakerSettings* BakerSettings = GetBakerSettings();
@@ -387,12 +532,12 @@ void FNiagaraBakerRenderer::SetAbsoluteTime(float AbsoluteTime, bool bShouldTick
 	}
 }
 
-void FNiagaraBakerRenderer::RenderSceneCapture(UTextureRenderTarget2D* RenderTarget, ESceneCaptureSource CaptureSource) const
+void FNiagaraBakerRenderer::RenderSceneCapture(UTextureRenderTarget2D* RenderTarget, ESceneCaptureSource CaptureSource, const FPostProcessSettings* PostProcessOverride) const
 {
-	RenderSceneCapture(RenderTarget, GetPreviewComponent(), CaptureSource);
+	RenderSceneCapture(RenderTarget, GetPreviewComponent(), CaptureSource, PostProcessOverride);
 }
 
-void FNiagaraBakerRenderer::RenderSceneCapture(UTextureRenderTarget2D* RenderTarget, UPrimitiveComponent* BakedDataComponent, ESceneCaptureSource CaptureSource) const
+void FNiagaraBakerRenderer::RenderSceneCapture(UTextureRenderTarget2D* RenderTarget, UPrimitiveComponent* BakedDataComponent, ESceneCaptureSource CaptureSource, const FPostProcessSettings* PostProcessOverride) const
 {
 	UNiagaraBakerSettings* BakerSettings = GetBakerSettings();
 	if (!BakedDataComponent || !RenderTarget || !BakerSettings)
@@ -420,6 +565,9 @@ void FNiagaraBakerRenderer::RenderSceneCapture(UTextureRenderTarget2D* RenderTar
 	SceneCaptureComponent->RegisterComponentWithWorld(World);
 	SceneCaptureComponent->TextureTarget = RenderTarget;
 	SceneCaptureComponent->CaptureSource = CaptureSource;
+
+	SceneCaptureComponent->PostProcessSettings = PostProcessOverride ? *PostProcessOverride : FPostProcessSettings();
+	SceneCaptureComponent->PostProcessBlendWeight = PostProcessOverride ? 1.0f : 0.0f;
 
 	// Set view location
 	const FNiagaraBakerCameraSettings& CurrentCamera = BakerSettings->GetCurrentCamera();
@@ -843,6 +991,7 @@ UNiagaraSystem* FNiagaraBakerRenderer::GetNiagaraSystem() const
 void FNiagaraBakerRenderer::AddReferencedObjects(FReferenceCollector& Collector)
 {
 	Collector.AddReferencedObject(NiagaraSystem);
+	Collector.AddReferencedObject(BakerSettingsOverride);
 	Collector.AddReferencedObject(PreviewComponent);
 	Collector.AddReferencedObject(SceneCaptureComponent);
 	Collector.AddReferencedObject(SimCachePreviewComponent);
@@ -987,3 +1136,4 @@ bool FVolumeDataInterfaceHelper::Initialize(const TArray<FString>& InputDataInte
 
 	return true;
 }
+#undef LOCTEXT_NAMESPACE

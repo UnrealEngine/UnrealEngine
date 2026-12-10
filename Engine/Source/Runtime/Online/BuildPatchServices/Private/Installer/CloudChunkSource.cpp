@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Installer/CloudChunkSource.h"
 #include "CoreMinimal.h"
@@ -130,7 +131,7 @@ namespace BuildPatchServices
 
 	/**
 	 * Helper class for limiting download rate using an implementation of the token bucket algorithm.
-	 * 
+	 *
 	 * One 'token' in this context is a byte that we can schedule for download. On tick, we increase
 	 * the number of available tokens according to the configured download rate limit. When we want
 	 * to schedule a chunk for download we must confirm that enough tokens are available and consume
@@ -892,7 +893,7 @@ namespace BuildPatchServices
 						}
 
 						CurrentBestCloudDir = MinAtIndex;
-						UE_LOGF(LogCloudChunkSource, Warning, "CDN %ls failed download, updating CDN selection to: %ls", *Configuration.CloudRoots[TaskInfo.CloudDirUsed], *Configuration.CloudRoots[MinAtIndex]);
+						UE_LOGF(LogCloudChunkSource, Display, "CDN %ls failed download, updating CDN selection to: %ls", *Configuration.CloudRoots[TaskInfo.CloudDirUsed], *Configuration.CloudRoots[MinAtIndex]);
 						CloudChunkSourceStat->OnCloudDirectoryError(Configuration.CloudRoots[TaskInfo.CloudDirUsed]);
 					}
 
@@ -1128,7 +1129,7 @@ namespace BuildPatchServices
 
 	public:
 		FConstructorCloudChunkSource(FConstructorCloudChunkSourceConfig&& InConfiguration, IDownloadService* InDownloadService, IChunkDataSerialization* InChunkDataSerialization,
-			ICloudChunkSourceStat* InCloudChunkSourceStat, IBuildManifestSet* InManifestSet, IDownloadConnectionCount* InDownloadCount, IMessagePump* InMessagePump)
+			ICloudChunkSourceStat* InCloudChunkSourceStat, IBuildManifestSet* InManifestSet, IMessagePump* InMessagePump)
 			: Configuration(MoveTemp(InConfiguration))
 			, DownloadDelegates(MakeShareable(new FDownloadDelegates(*this)))
 			, OnDownloadProgressDelegate(FDownloadProgressDelegate::CreateThreadSafeSP(DownloadDelegates, &FDownloadDelegates::OnDownloadProgress))
@@ -1137,7 +1138,6 @@ namespace BuildPatchServices
 			, ChunkDataSerialization(InChunkDataSerialization)
 			, CloudChunkSourceStat(InCloudChunkSourceStat)
 			, ManifestSet(InManifestSet)
-			, DownloadCount(InDownloadCount)
 			, MessagePump(InMessagePump)
 			, DownloadRateLimiter(InConfiguration.DownloadRateLimitBps)
 		{
@@ -1259,7 +1259,7 @@ namespace BuildPatchServices
 				CurrentBestCloudDir = MinAtIndex;
 				CurrentBestCloudDir = MinAtIndex;
 				const TCHAR* Reason = Read->bDecompressionSuccess ? TEXT("download") : TEXT("decompress");
-				UE_LOGF(LogCloudChunkSource, Warning, "CDN %ls failed %ls, updating CDN selection to: %ls", 
+				UE_LOGF(LogCloudChunkSource, Display, "CDN %ls failed %ls, updating CDN selection to: %ls", 
 					*Configuration.CloudRoots[Read->CloudDirUsed],
 					Reason,
 					*Configuration.CloudRoots[MinAtIndex]);
@@ -1281,6 +1281,7 @@ namespace BuildPatchServices
 			if (Configuration.MaxRetryCount >= 0 && Read->RetryNum >= Configuration.MaxRetryCount)
 			{
 				// Fail the request.
+				UE_LOGF(LogCloudChunkSource, Error, "Giving up on chunk %ls after %d retries: %ls", *WriteToString<40>(Read->DataId), Read->RetryNum, *Read->UrlUsed);
 				Read->CompleteFn.Execute(Read->DataId, false, true, Read->UserPtr);
 				delete Read;
 			}
@@ -1303,7 +1304,6 @@ namespace BuildPatchServices
 		IChunkDataSerialization* ChunkDataSerialization;
 		ICloudChunkSourceStat* CloudChunkSourceStat;
 		IBuildManifestSet* ManifestSet;
-		IDownloadConnectionCount* DownloadCount;
 		IMessagePump* MessagePump;
 
 		// Called when we get a completed download and we want to get ticked again.
@@ -1545,12 +1545,12 @@ namespace BuildPatchServices
 					// during the verification task;
 					FChunkHeader Header;
 					FUniqueBuffer CompressedBuffer;
-					bool Result = ChunkDataSerialization->ValidateAndRead(ReaderThunk, Read->Destination, Header, CompressedBuffer);
+					const bool Result = ChunkDataSerialization->ValidateAndRead(ReaderThunk, Read->Destination, Header, CompressedBuffer);
 
 					if (!Result)
 					{
 						// The header or chunk data was bad.
-						UE_LOGF(LogCloudChunkSource, Error, "Failed to ValidateAndRead chunk %ls, download size %d", *WriteToString<64>(Read->DataId), DownloadedData.Num());
+						UE_LOGF(LogCloudChunkSource, Display, "Failed to ValidateAndRead chunk %ls, download size %d", *WriteToString<64>(Read->DataId), DownloadedData.Num());
 						bDownloadSuccess = false;
 					}
 					else
@@ -1583,7 +1583,7 @@ namespace BuildPatchServices
 				{
 					CloudChunkSourceStat->OnDownloadFailed(Read->DataId, Read->UrlUsed);
 					CloudChunkSourceStat->OnCloudDirectoryError(Configuration.CloudRoots[Read->CloudDirUsed]);
-					UE_LOGF(LogCloudChunkSource, Error, "FAILED: %ls", *Read->UrlUsed);
+					UE_LOGF(LogCloudChunkSource, Display, "Failed to download: %ls", *Read->UrlUsed);
 				}
 
 				// Handle failed (note this also launches a retry on a bad serialization, not just download.
@@ -1637,7 +1637,7 @@ namespace BuildPatchServices
 		uint64 WaitingForTokensUntilMs = 0;
 		while (bStartNewDownloads)
 		{
-			const uint32 MaxDownloads = FMath::Min(InMaxDownloads, FMath::Max(1U, DownloadCount->GetAdjustedCount(InFlightDownloads.Num(), DownloadHealth)));
+			const uint32 MaxDownloads = InMaxDownloads;
 			if (((uint32)InFlightDownloads.Num() + (uint32)InFlightURLRequests.Num()) >= MaxDownloads)
 			{
 				break;
@@ -1708,8 +1708,9 @@ namespace BuildPatchServices
 				StartTime = Read->SecondsAtRequested;
 			}
 		}
-
-		TRACE_INT_VALUE(TEXT("BPS.Cloud.OldestDownload"), NewestReadId - OldestReadId);
+		const int32 DownloadSpread = NewestReadId - OldestReadId;
+		TRACE_INT_VALUE(TEXT("BPS.Cloud.OldestDownload"), DownloadSpread);
+		CloudChunkSourceStat->OnDownloadSpreadUpdated(DownloadSpread);
 
 		if (StartingDownloadCount != InFlightDownloads.Num())
 		{
@@ -1779,10 +1780,10 @@ namespace BuildPatchServices
 	}
 
 
-	IConstructorCloudChunkSource* IConstructorCloudChunkSource::CreateCloudSource(FConstructorCloudChunkSourceConfig&& Configuration, IDownloadService* InDownloadService, 
-		IChunkDataSerialization* InChunkDataSerialization, IDownloadConnectionCount* InDownloadCount, IMessagePump* InMessagePump, ICloudChunkSourceStat* InCloudChunkSourceStat, 
+	IConstructorCloudChunkSource* IConstructorCloudChunkSource::CreateCloudSource(FConstructorCloudChunkSourceConfig&& Configuration, IDownloadService* InDownloadService,
+		IChunkDataSerialization* InChunkDataSerialization, IMessagePump* InMessagePump, ICloudChunkSourceStat* InCloudChunkSourceStat,
 		IBuildManifestSet* InManifestSet)
 	{
-		return new FConstructorCloudChunkSource(MoveTemp(Configuration), InDownloadService, InChunkDataSerialization, InCloudChunkSourceStat, InManifestSet, InDownloadCount, InMessagePump);
+		return new FConstructorCloudChunkSource(MoveTemp(Configuration), InDownloadService, InChunkDataSerialization, InCloudChunkSourceStat, InManifestSet, InMessagePump);
 	}
 }

@@ -1,10 +1,12 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "PropertyPath.h"
 
 #include "UObject/PropertyPathName.h"
 #include "UObject/PropertyTypeName.h"
 #include "UObject/PropertyPathFunctions.h"
+#include "UObject/PropertyOptional.h"
 
 TArray<UE::FPropertyPathName> FPropertyPath::ToPropertyPathName() const
 {
@@ -29,6 +31,11 @@ TArray<UE::FPropertyPathName> FPropertyPath::ToPropertyPathName() const
 			{
 				ArrayIndex = Properties[PropIndex].ArrayIndex;
 			}
+		}
+		else if (Info.Property->IsA<FOptionalProperty>())
+		{
+			// FPropertyPaths store the inner type of optionals as separate entries but FPropertyPathNames don't
+			++PropIndex;
 		}
 
 		PathName.Push({ Info.Property->GetFName(), TypeName.Build(), ArrayIndex });

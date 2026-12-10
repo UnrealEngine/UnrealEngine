@@ -1,8 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "DynamicResolutionProxy.h"
 #include "DynamicResolutionState.h"
 
+#include "DataDrivenShaderPlatformInfo.h"
 #include "Engine/Engine.h"
 #include "Misc/App.h"
 #include "RenderingThread.h"
@@ -571,6 +573,15 @@ public:
 	{
 		check(IsInRenderingThread());
 		ensure(GRHISupportsFrameCyclesBubblesRemoval);
+
+		// WebGPU has no RDG timestamps (DynamicRenderScaling::IsSupported() is false) and drives only the primary budget, from the
+		// RHI's whole-frame GPU time. That budget's settings (budget, minimum, maximum) are read here too: otherwise it keeps its
+		// default settings, disabled, and the resolution never leaves its maximum. Only the primary budget: the others have no
+		// timings on this RHI and stay disabled, as before. Other RHIs read every budget's settings below, as before
+		if (!DynamicRenderScaling::IsSupported() && IsWebGPUShaderPlatform(GMaxRHIShaderPlatform))
+		{
+			DynamicRenderScaling::UpdateHeuristicsSettings(GDynamicPrimaryResolutionFraction);
+		}
 
 		if (DynamicRenderScaling::IsSupported())
 		{

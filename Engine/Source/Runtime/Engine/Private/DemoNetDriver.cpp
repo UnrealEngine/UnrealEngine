@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 	UDemoNetDriver.cpp: Simulated network driver for recording and playing back game sessions.
@@ -32,6 +33,7 @@
 #include "Engine/ChildConnection.h"
 #include "Net/ReplayPlaylistTracker.h"
 #include "Net/NetworkGranularMemoryLogging.h"
+#include "Net/RPCParameterHelper.h"
 #include "HAL/LowLevelMemStats.h"
 #include "ProfilingDebugging/AssetMetadataTrace.h"
 #include "ProfilingDebugging/CsvProfiler.h"
@@ -1530,6 +1532,16 @@ void UDemoNetDriver::ProcessRemoteFunction(AActor* Actor, UFunction* Function, v
 				{
 					// Handle role swapping if this is a client-recorded replay.
 					FScopedActorRoleSwap RoleSwap(Actor);
+
+					// Copy out-params to local storage so they remain valid even if
+					// another net driver's ProcessRemoteFunction destroys the originals
+					// before we finish reading them.
+					TArray<UE::Net::Private::FAutoDestructProperty> LocalOutParms;
+					if (Stack == nullptr)
+					{
+						UObject* TargetObj = SubObject ? SubObject : Actor;
+						LocalOutParms = UE::Net::Private::CopyOutParametersToLocalParameters(Function, OutParms, Parameters, TargetObj);
+					}
 
 					InternalProcessRemoteFunction(Actor, SubObject, ClientConnections[0], Function, Parameters, OutParms, Stack, IsServer());
 				}

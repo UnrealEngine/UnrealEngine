@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 using System;
 using System.Threading;
@@ -21,7 +22,7 @@ namespace JobDriver.Tests
 		public static Tracer NoOpTracer { get;  }= TracerProvider.Default.GetTracer("NoOp");
 
 		public SimpleTestExecutor(Func<JobStepInfo, ILogger, CancellationToken, Task<JobStepOutcome>> func)
-			: base(new JobExecutorOptions(null!, null!, null, default, default, default, null!), NoOpTracer, NullLogger.Instance)
+			: base(new JobExecutorOptions(null!, null!, null, default, default, default, default, default, null!), NoOpTracer, NullLogger.Instance)
 		{
 			_func = func;
 		}

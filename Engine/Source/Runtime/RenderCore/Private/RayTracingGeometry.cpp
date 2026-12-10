@@ -1,7 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "RayTracingGeometry.h"
 #include "RHICommandList.h"
+#include "RHIGlobals.h"
 #include "HAL/IConsoleManager.h"
 #include "RayTracingGeometryManagerInterface.h"
 #include "RenderUtils.h"
@@ -25,6 +27,80 @@ bool RayTracing::ShouldForceRuntimeBLAS()
 	static const bool bDebugForceRuntimeBLAS = CVarDebugForceRuntimeBLAS.GetValueOnAnyThread() != 0;
 	return bDebugForceRuntimeBLAS;
 }
+
+#if RHI_RAYTRACING
+
+static TAutoConsoleVariable<int32> CVarMaxAccelerationStructureBuildScratchSize(
+	TEXT("r.RayTracing.MaxAccelerationStructureBuildScratchSize"),
+	-1,
+	TEXT("Set the maximum size in bytes of scratch buffer used for acceleration structures build. Setting it to 0 will serialize all builds. (default 2GB)"));
+
+void RayTracing::BuildAccelerationStructures(FRHIComputeCommandList& RHICmdList, TConstArrayView<FRayTracingGeometryBuildParams> Params, TConstArrayView<uint64> ScratchSizes)
+{
+	checkf(Params.Num() == ScratchSizes.Num(), TEXT("Expected one scratch size per build param (%d params, %d sizes)."), Params.Num(), ScratchSizes.Num());
+
+	if (Params.IsEmpty())
+	{
+		return;
+	}
+
+	// Buffer size is limited to 2Gb, thus split acceleration structure building into pieces to accommodate this limitation
+	const uint64 MaxScratchMemorySize = FMath::Min(uint32(CVarMaxAccelerationStructureBuildScratchSize.GetValueOnRenderThread()), 2147483647u);
+
+	const uint64 ScratchAlignment = FMath::Max<uint64>(GRHIGlobals.RayTracing.ScratchBufferAlignment, 1);
+
+	uint64 TotalScratchMemorySize = 0;
+	uint64 LargestScratchMemorySize = 0;
+	for (const uint64 ScratchSize : ScratchSizes)
+	{
+		const uint64 AlignedScratchSize = Align(ScratchSize, ScratchAlignment);
+		TotalScratchMemorySize += AlignedScratchSize;
+		LargestScratchMemorySize = FMath::Max(AlignedScratchSize, LargestScratchMemorySize);
+	}
+
+	const uint64 TotalRequiredScratchMemorySize = FMath::Max(LargestScratchMemorySize, FMath::Min(MaxScratchMemorySize, TotalScratchMemorySize));
+
+	check(uint32(TotalRequiredScratchMemorySize) == TotalRequiredScratchMemorySize);
+	const FRHIBufferCreateDesc CreateDesc =
+		FRHIBufferCreateDesc::Create(TEXT("RHIScratchBuffer"), TotalRequiredScratchMemorySize, 0, EBufferUsageFlags::StructuredBuffer | EBufferUsageFlags::RayTracingScratch)
+		.SetInitialState(ERHIAccess::UAVCompute);
+	const FBufferRHIRef ScratchBuffer = RHICmdList.CreateBuffer(CreateDesc);
+
+	FRHIBufferRange ScratchBufferRange{};
+	ScratchBufferRange.Buffer = ScratchBuffer;
+
+	const int32 ParamTotalCount = Params.Num();
+	int32 ParamIt = 0;
+	while (ParamIt < ParamTotalCount)
+	{
+		const int32 ParamBegin = ParamIt;
+		int32 ParamCount = 0;
+
+		// Select a sub-range of input params which fits into TotalRequiredScratchMemorySize
+		uint64 RequiredScratchMemorySize = 0;
+		for (; ParamIt < ParamTotalCount; ++ParamIt)
+		{
+			const uint64 ScratchSize = Align(ScratchSizes[ParamIt], ScratchAlignment);
+			if (ScratchSize + RequiredScratchMemorySize <= TotalRequiredScratchMemorySize)
+			{
+				RequiredScratchMemorySize += ScratchSize;
+				ParamCount++;
+			}
+			else
+			{
+				break;
+			}
+		}
+
+		// Build the acceleration structures for the selected sub-range
+		if (ParamCount > 0)
+		{
+			RHICmdList.BuildAccelerationStructures(Params.Slice(ParamBegin, ParamCount), ScratchBufferRange);
+		}
+	}
+}
+
+#endif // RHI_RAYTRACING
 
 PRAGMA_DISABLE_DEPRECATION_WARNINGS // Remove this in UE 5.10 once Initializer is made private
 
@@ -72,6 +148,7 @@ void FRayTracingGeometry::InitRHIForStreaming(FRHIRayTracingGeometry* Intermedia
 	Initializer.Type = ERayTracingGeometryInitializerType::Rendering;
 
 	Batcher.EnqueueReplace(RayTracingGeometryRHI, IntermediateGeometry);
+	SizeInfo = IntermediateGeometry->GetSizeInfo();
 
 	EnumAddFlags(GeometryState, EGeometryStateFlags::Valid);
 	EnumAddFlags(GeometryState, EGeometryStateFlags::StreamedIn);
@@ -89,6 +166,7 @@ void FRayTracingGeometry::ReleaseRHIForStreaming(FRHIResourceReplaceBatcher& Bat
 	EnumRemoveFlags(GeometryState, EGeometryStateFlags::Valid);
 
 	Batcher.EnqueueReplace(RayTracingGeometryRHI, nullptr);
+	SizeInfo = {};
 
 	Initializer.Type = ERayTracingGeometryInitializerType::StreamingDestination;
 
@@ -134,6 +212,7 @@ void FRayTracingGeometry::Evict()
 
 	RemoveBuildRequest();
 	RayTracingGeometryRHI.SafeRelease();
+	SizeInfo = {};
 	EnumAddFlags(GeometryState, EGeometryStateFlags::Evicted);
 	
 	GRayTracingGeometryManager->RefreshRegisteredGeometry(RayTracingGeometryHandle);
@@ -170,6 +249,11 @@ void FRayTracingGeometry::CreateRayTracingGeometry(FRHICommandListBase& RHICmdLi
 		if (IsRayTracingEnabled())
 		{
 			RayTracingGeometryRHI = RHICmdList.CreateRayTracingGeometry(Initializer);
+
+			if (RayTracingGeometryRHI)
+			{
+				SizeInfo = RayTracingGeometryRHI->GetSizeInfo();
+			}
 
 			// Offline data ownership is transferred to the RHI, which discards it after use.
 			// It is no longer valid to use it after this point.
@@ -256,6 +340,7 @@ void FRayTracingGeometry::ReleaseRHI()
 {
 	RemoveBuildRequest();
 	RayTracingGeometryRHI.SafeRelease();
+	SizeInfo = {};
 	GeometryState = EGeometryStateFlags::Invalid;
 
 	GRayTracingGeometryManager->RefreshRegisteredGeometry(RayTracingGeometryHandle);

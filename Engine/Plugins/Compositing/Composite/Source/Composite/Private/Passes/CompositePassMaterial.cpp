@@ -1,8 +1,12 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Passes/CompositePassMaterial.h"
 
+#include "MaterialShared.h"
+#include "Materials/Material.h"
 #include "Materials/MaterialInterface.h"
+#include "RHIShaderPlatform.h"
 #include "RenderGraphBuilder.h"
 #include "RenderGraphUtils.h"
 #include "SceneView.h"
@@ -11,6 +15,69 @@
 #include "PostProcess/PostProcessMaterialInputs.h"
 
 DECLARE_GPU_STAT_NAMED(FCompositeMaterial, TEXT("Composite.Material"));
+
+namespace UE
+{
+	namespace Composite
+	{
+		namespace Private
+		{
+			/**
+			* Returns true when material output cannot be shared between post-processing locations. Conservative when
+			* scene-texture usage cannot be established.
+			*/
+			static bool NeedsLocationSpecificInputs(const UMaterialInterface* InMaterial)
+			{
+				checkSlow(IsInGameThread() || IsInParallelGameThread());
+
+				const UMaterial* BaseMaterial = InMaterial ? InMaterial->GetMaterial() : nullptr;
+				// This location implicitly uses the view's separate-translucency texture as its output basis.
+				if (BaseMaterial == nullptr || InMaterial->GetBlendableLocation(BaseMaterial) == BL_TranslucencyAfterDOF)
+				{
+					return true;
+				}
+
+				// MIR does not yet record all location dependencies, including eye adaptation, in the shader map.
+				if (InMaterial->IsUsingNewHLSLGenerator())
+				{
+					return true;
+				}
+
+				const FMaterialResource* MaterialResource = InMaterial->GetMaterialResource(GMaxRHIShaderPlatform);
+				const FMaterialShaderMap* ShaderMap = MaterialResource ? MaterialResource->GetGameThreadShaderMap() : nullptr;
+
+				// Eye adaptation is updated between SSR input and tonemap, independently of scene-texture usage.
+				return ShaderMap == nullptr || ShaderMap->NeedsSceneTextures() || ShaderMap->UsesEyeAdaptation();
+			}
+
+			/**
+			* Returns true when the post-process material renderer can write in place to a private copy of the input and
+			* keep the input alpha, which the material does not write.
+			*
+			* UE5 adaptation of the UE6 renderer change from CL 60606635 (PostProcessMaterial.cpp, private-input copy
+			* when bAllowSceneColorInputAsOutput is false). UE5 keeps the renderer unchanged and makes the copy in the plugin.
+			* Remove when the renderer change reaches this branch.
+			*/
+			static bool CanPreserveInputAlphaWithPrivateCopy(const UMaterialInterface* InMaterial)
+			{
+				checkSlow(IsInGameThread() || IsInParallelGameThread());
+
+				const UMaterial* BaseMaterial = InMaterial ? InMaterial->GetMaterial() : nullptr;
+				// The renderer writes this location to the separate-translucency input, not the scene color copy.
+				if (BaseMaterial == nullptr || BaseMaterial->BlendableOutputAlpha || InMaterial->GetBlendableLocation(BaseMaterial) == BL_TranslucencyAfterDOF)
+				{
+					return false;
+				}
+
+				const FMaterialResource* MaterialResource = InMaterial->GetMaterialResource(GMaxRHIShaderPlatform);
+				const FMaterialShaderMap* ShaderMap = MaterialResource ? MaterialResource->GetGameThreadShaderMap() : nullptr;
+
+				// A material that samples its input cannot render in place, so the renderer allocates a new output and a copy would be wasted.
+				return ShaderMap != nullptr && !ShaderMap->UsesSceneTexture(PPI_PostProcessInput0);
+			}
+		}
+	}
+}
 
 class FCompositePassMaterialProxy : public FCompositeCorePassProxy
 {
@@ -24,6 +91,11 @@ public:
 
 	/** Whether this proxy runs as a standalone pass (outside the normal post-process pipeline). */
 	bool bStandalone = false;
+	bool bDepthProcessing = false;
+	EPixelFormat DepthOutputFormat = PF_FloatRGBA;
+
+	/** Whether to render into a private copy of the input to preserve its alpha (UE5 adaptation, ported from UE6 CL 60606635). */
+	bool bPreserveInputAlpha = false;
 
 	UE::CompositeCore::FPassTexture Add(FRDGBuilder& GraphBuilder, const FSceneView& InView, const UE::CompositeCore::FPassInputArray& Inputs, const UE::CompositeCore::FPassContext& PassContext) const override
 	{
@@ -83,12 +155,43 @@ public:
 		FPostProcessMaterialInputs PostInputs = Inputs.ToPostProcessInputs(GraphBuilder, SceneTextures);
 		PostInputs.OverrideOutput = Inputs.OverrideOutput;
 		PostInputs.bStandalonePass = bStandalone;
+		// Inputs may be external textures or cached outputs still needed by other layers and locations.
+		PostInputs.bAllowSceneColorInputAsOutput = false;
 
-		if (!bStandalone && !PostInputs.OverrideOutput.IsValid())
+		if (bDepthProcessing)
 		{
-			// Specify the scene color output format in case a render target needs to be created and our input is render target incompatible.
+			// Intermediate depth passes use the same explicit float precision as the final depth target.
+			// The material API accepts an output target OR a format override, never both.
+			PostInputs.OutputFormat = PostInputs.OverrideOutput.IsValid() ? PF_Unknown : DepthOutputFormat;
+			// The source can be a shared media texture. Never let the material renderer reuse it as output.
+			PostInputs.bAllowSceneColorInputAsOutput = false;
+		}
+		else if (!bStandalone && !PostInputs.OverrideOutput.IsValid())
+		{
+			// Preserve layer coverage even if the scene color format has no alpha channel.
 			// An override output already determines the format and cannot be combined with OutputFormat.
-			PostInputs.OutputFormat = GetSceneColorFormatChecked();
+			PostInputs.OutputFormat = GetIntermediateFormat(GetSceneColorFormatChecked());
+		}
+
+		// UE5 adaptation, ported from the UE6 renderer change in CL 60606635 (PostProcessMaterial.cpp): preserve the alpha
+		// the material does not write without modifying an input that other passes may still need. Render in place, with
+		// alpha writes masked, into a private copy of the input. Remove when the renderer change reaches this branch.
+		if (bPreserveInputAlpha && !PostInputs.OverrideOutput.IsValid() && !PostInputs.bUserSceneTextureOutput && PostInputs.UserSceneTextureSceneColorInput == INDEX_NONE)
+		{
+			const FScreenPassTexture SceneColor = FScreenPassTexture::CopyFromSlice(GraphBuilder, PostInputs.GetInput(EPostProcessMaterialInput::SceneColor));
+
+			FRDGTextureDesc CopyDesc = SceneColor.Texture->Desc;
+			CopyDesc.Reset();
+			if (PostInputs.OutputFormat != PF_Unknown)
+			{
+				CopyDesc.Format = PostInputs.OutputFormat;
+			}
+
+			const FScreenPassRenderTarget PrivateInput(GraphBuilder.CreateTexture(CopyDesc, TEXT("Composite.Material.PrivateInput")), SceneColor.ViewRect, ERenderTargetLoadAction::ENoAction);
+			AddDrawTexturePass(GraphBuilder, InView, SceneColor, PrivateInput);
+
+			PostInputs.SetInput(GraphBuilder, EPostProcessMaterialInput::SceneColor, PrivateInput);
+			PostInputs.bAllowSceneColorInputAsOutput = true;
 		}
 
 		constexpr bool bEvenIfPendingKill = false;
@@ -118,19 +221,33 @@ bool UCompositePassMaterial::GetIsActive() const
 	return Super::GetIsActive() && IsValid(PostProcessMaterial) && PostProcessMaterial->IsPostProcessMaterial();
 }
 
+bool UCompositePassMaterial::CanProcessDepth() const
+{
+	const UMaterial* BaseMaterial = PostProcessMaterial ? PostProcessMaterial->GetMaterial() : nullptr;
+	if (!BaseMaterial || !PostProcessMaterial->IsPostProcessMaterial())
+	{
+		return false;
+	}
+	const EBlendableLocation Location = PostProcessMaterial->GetBlendableLocation(BaseMaterial);
+	// Instance overrides change scheduling, but shader pre-exposure is compiled from the base material.
+	return Location != BL_TranslucencyAfterDOF
+		&& (BaseMaterial->bDisablePreExposureScale || BaseMaterial->BlendableLocation == BL_SceneColorAfterTonemapping);
+}
+
 FCompositeCorePassProxy* UCompositePassMaterial::GetProxy(const UE::CompositeCore::FPassInputDecl& InputDecl, FCompositeTraversalContext& InContext, FSceneRenderingBulkObjectAllocator& InFrameAllocator) const
 {
 	FCompositePassMaterialProxy* Proxy = InFrameAllocator.Create<FCompositePassMaterialProxy>(UE::CompositeCore::FPassInputDeclArray{ InputDecl });
-	Proxy->Material = PostProcessMaterial;
+	Proxy->Material = InContext.bIsDepthProcessing && !CanProcessDepth() ? nullptr : PostProcessMaterial;
 	Proxy->bStandalone = InContext.bIsPreprocessing;
+	Proxy->bPreserveInputAlpha = UE::Composite::Private::CanPreserveInputAlphaWithPrivateCopy(PostProcessMaterial);
+	Proxy->bDepthProcessing = InContext.bIsDepthProcessing;
+	Proxy->DepthOutputFormat = InContext.DepthOutputFormat;
 
-	// Conservatively mark post-processing materials as potentially using scene textures,
-	// unless we are collecting passes for preprocessing where scene textures are not available.
-	if (!InContext.bIsPreprocessing)
+	// Preprocessing runs once. Otherwise, share only when the shader map reports no location-specific inputs.
+	if (!InContext.bIsPreprocessing && UE::Composite::Private::NeedsLocationSpecificInputs(PostProcessMaterial))
 	{
 		InContext.bNeedsSceneTextures = true;
 	}
 
 	return Proxy;
 }
-

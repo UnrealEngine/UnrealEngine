@@ -1,12 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "SNavigationToolColor.h"
 #include "Engine/Engine.h"
 #include "Extensions/IColorExtension.h"
-#include "Framework/MultiBox/MultiBoxBuilder.h"
-#include "NavigationTool.h"
 #include "NavigationToolView.h"
-#include "Styling/StyleColors.h"
 #include "Widgets/Colors/SColorBlock.h"
 #include "Widgets/Colors/SColorPicker.h"
 #include "Widgets/Layout/SBox.h"
@@ -18,79 +16,6 @@ namespace UE::SequenceNavigator
 {
 
 using namespace Sequencer;
-
-DECLARE_DELEGATE_RetVal_OneParam(FReply, FOnColorEntrySelected, FName EntryName);
-
-class SNavigationToolColorEntry : public SCompoundWidget
-{
-public:
-	SLATE_BEGIN_ARGS(SNavigationToolColorEntry) {}
-		SLATE_EVENT(FOnColorEntrySelected, OnColorEntrySelected)
-	SLATE_END_ARGS()
-
-	/** Constructs this widget with InArgs */
-	void Construct(const FArguments& InArgs, FName InEntryName, const FLinearColor& InEntryColor)
-	{
-		ColorEntryName = InEntryName;
-		MenuButtonStyle = &FAppStyle::Get().GetWidgetStyle<FButtonStyle>(TEXT("Menu.Button"));
-
-		OnColorEntrySelected = InArgs._OnColorEntrySelected;
-
-		ChildSlot
-		[
-			SNew(SBox)
-			.WidthOverride(120.f)
-			[
-				SNew(SBorder)
-				.BorderImage(this, &SNavigationToolColorEntry::GetBorderImage)
-				.Padding(FMargin(12.f, 1.f, 12.f, 1.f))
-				[
-					SNew(SHorizontalBox)
-					+ SHorizontalBox::Slot()
-					.FillWidth(0.8f)
-					.Padding(FMargin(0.f, 2.f, 0.f, 0.f))
-					[
-						SNew(STextBlock)
-						.Text(FText::FromName(InEntryName))
-						.ColorAndOpacity(FLinearColor::White)
-					]
-					+ SHorizontalBox::Slot()
-					.FillWidth(0.2f)
-					[
-						SNew(SBorder)
-						[
-							SNew(SColorBlock)
-							.Color(InEntryColor)
-						]
-					]
-				]
-			]
-		];
-	}
-
-	const FSlateBrush* GetBorderImage() const
-	{
-		if (IsHovered())
-		{
-			return &MenuButtonStyle->Hovered;
-		}
-		return &MenuButtonStyle->Normal;
-	}
-
-	virtual FReply OnMouseButtonUp(const FGeometry& InGeometry, const FPointerEvent& InPointerEvent) override
-	{
-		if (OnColorEntrySelected.IsBound())
-		{
-			return OnColorEntrySelected.Execute(ColorEntryName);
-		}
-		return FReply::Handled();
-	}
-
-protected:
-	FName ColorEntryName;
-	FOnColorEntrySelected OnColorEntrySelected;
-	const FButtonStyle* MenuButtonStyle = nullptr;
-};
 
 class FColorDragDropOp : public FDragDropOperation
 {
@@ -122,8 +47,6 @@ void SNavigationToolColor::Construct(const FArguments& InArgs
 	WeakView = InView;
 	WeakRowWidget = InRowWidget;
 
-	WeakTool = InView->GetOwnerTool();
-
 	SetColorAndOpacity(TAttribute<FLinearColor>(this, &SNavigationToolColor::GetStateColorAndOpacity));
 
 	ChildSlot
@@ -137,6 +60,10 @@ void SNavigationToolColor::Construct(const FArguments& InArgs
 			[
 				SNew(SColorBlock)
 				.Color(this, &SNavigationToolColor::GetColorBlockColor)
+				.IsEnabled_Lambda([this]()
+					{
+						return GetEditableItem().IsValid();
+					})
 				.Size(FVector2D(14.f, 22.f))
 				.OnMouseButtonDown(this, &SNavigationToolColor::OnColorMouseButtonDown)
 			]
@@ -157,13 +84,6 @@ FLinearColor SNavigationToolColor::GetColorBlockColor() const
 	}
 
 	return ItemColor;
-}
-
-void SNavigationToolColor::RemoveItemColor() const
-{
-	const TSharedPtr<INavigationTool> Tool = WeakTool.Pin();
-	check(Tool.IsValid());
-	Tool->RemoveItemColor(WeakItem.Pin());
 }
 
 FSlateColor SNavigationToolColor::GetBorderColor() const
@@ -194,10 +114,9 @@ FLinearColor SNavigationToolColor::GetStateColorAndOpacity() const
 	const TSharedPtr<SNavigationToolTreeRow> Row = WeakRowWidget.Pin();
 
 	const bool IsRowNotHovered = Row.IsValid() && !Row->IsHovered();
-	const bool IsColorOptionsClosed = ColorOptions.IsValid() && !ColorOptions->IsOpen();
 
 	// make the foreground brush transparent if it is not selected and it doesn't have an Item Color
-	if (ItemColor == FColor() && IsRowNotHovered && !bIsSelected && IsColorOptionsClosed)
+	if (ItemColor == FColor() && IsRowNotHovered && !bIsSelected)
 	{
 		return FLinearColor::Transparent;
 	}
@@ -205,20 +124,31 @@ FLinearColor SNavigationToolColor::GetStateColorAndOpacity() const
 	return FLinearColor::White;
 }
 
-FReply SNavigationToolColor::OnColorEntrySelected(const FColor& InColor) const
+FNavigationToolViewModelPtr SNavigationToolColor::GetEditableItem() const
 {
-	if (ColorOptions.IsValid())
+	const FNavigationToolViewModelPtr Item = WeakItem.Pin();
+	return (Item.IsValid() && Item->CanEdit()) ? Item : FNavigationToolViewModelPtr();
+}
+
+bool SNavigationToolColor::TrySetItemColor(const FColor& InColor) const
+{
+	// Reject writes to non-editable items. The swatch's enabled state blocks the click paths, but
+	// color drag-and-drop reaches this directly.
+	const FNavigationToolViewModelPtr Item = GetEditableItem();
+	if (!Item.IsValid())
 	{
-		ColorOptions->SetIsOpen(false);
+		return false;
 	}
 
-	if (const TSharedPtr<INavigationTool> Tool = WeakTool.Pin())
+	// Route through the item's color virtual so items that store their color outside the tool's
+	// item color map (marks and mark ranges) receive the write
+	if (const TViewModelPtr<IColorExtension> ColorExtension = Item.ImplicitCast())
 	{
-		Tool->SetItemColor(WeakItem.Pin(), InColor);
-		return FReply::Handled();
+		ColorExtension->SetColor(InColor);
+		return true;
 	}
 
-	return FReply::Unhandled();
+	return false;
 }
 
 FReply SNavigationToolColor::OnDragDetected(const FGeometry& InGeometry, const FPointerEvent& InPointerEvent)
@@ -235,7 +165,7 @@ void SNavigationToolColor::OnDragEnter(const FGeometry& InGeometry, const FDragD
 {
 	if (const TSharedPtr<FColorDragDropOp> ColorOp = InDragDropEvent.GetOperationAs<FColorDragDropOp>())
 	{
-		OnColorEntrySelected(ColorOp->Color);
+		TrySetItemColor(ColorOp->Color);
 	}
 
 	SCompoundWidget::OnDragEnter(InGeometry, InDragDropEvent);
@@ -254,25 +184,28 @@ void SNavigationToolColor::OpenColorPickerDialog()
 
 	FColorPickerArgs PickerArgs;
 	PickerArgs.bUseAlpha = false;
+	// Commit on each gesture's mouse-up rather than continuously, so transactional item colors
+	// (e.g. mark colors) produce one undo entry per gesture instead of one per drag tick
+	PickerArgs.bOnlyRefreshOnMouseUp = true;
 	PickerArgs.DisplayGamma = TAttribute<float>::Create(TAttribute<float>::FGetter::CreateUObject(GEngine, &UEngine::GetDisplayGamma));
 	PickerArgs.InitialColor = ItemColor;
 	PickerArgs.ParentWidget = GetParentWidget();
-	PickerArgs.OnColorCommitted = FOnLinearColorValueChanged::CreateLambda([this](const FLinearColor InNewColor)
-		{
-			if (const TViewModelPtr<IColorExtension> ColorExtension = WeakItem.ImplicitPin())
-			{
-				ColorExtension->SetColor(InNewColor.ToFColor(true));
-			}
-		});
-	PickerArgs.OnColorPickerCancelled = FOnColorPickerCancelled::CreateLambda([this, PreviousColor](const FLinearColor& InNewColor)
-		{
-			if (const TViewModelPtr<IColorExtension> ColorExtension = WeakItem.ImplicitPin())
-			{
-				ColorExtension->SetColor(PreviousColor.ToFColor(true));
-			}
-		});
+	// Bind via CreateSP, not a raw this capture. The modeless picker outlives the click that opened it,
+	// and can fire after the tree row hosting this widget is destroyed.
+	PickerArgs.OnColorCommitted = FOnLinearColorValueChanged::CreateSP(this, &SNavigationToolColor::OnColorPickerCommitted);
+	PickerArgs.OnColorPickerCancelled = FOnColorPickerCancelled::CreateSP(this, &SNavigationToolColor::OnColorPickerCancelled, PreviousColor);
 
 	OpenColorPicker(PickerArgs);
+}
+
+void SNavigationToolColor::OnColorPickerCommitted(const FLinearColor InNewColor)
+{
+	TrySetItemColor(InNewColor.ToFColor(true));
+}
+
+void SNavigationToolColor::OnColorPickerCancelled(const FLinearColor InNewColor, const FLinearColor InPreviousColor)
+{
+	TrySetItemColor(InPreviousColor.ToFColor(true));
 }
 
 } // namespace UE::SequenceNavigator

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -77,6 +78,7 @@ public:
 	void		AddCurves(
 		const FConstMeshBuildVertexView& Verts,
 		TArrayView< const FCurveIndex > CurveIndexes,
+		TArrayView< const uint32 > InCurveSkinningIndexes,
 		TArrayView< const int32 > MaterialIndexes,
 		const FBounds3f& VertexBounds,
 		const FVertexFormat& VertexFormat );
@@ -135,7 +137,7 @@ public:
 private:
 	uint32	FindAdjacentClusters( TArray< TMap< uint32, uint32 > >& OutAdjacency, TArrayView< const FClusterRef > LevelClusters, uint32 NumExternalEdges );
 	void	GroupTriangleClusters( TArrayView< const FClusterRef > LevelClusters, uint32 NumExternalEdges );
-	void	GroupVoxelClusters( TArrayView< const FClusterRef > LevelClusters );
+	void	GroupVoxelClusters( TArrayView< FClusterRef > LevelClusters );
 	void 	GroupCurveClusters(TArrayView<const FClusterRef> LevelClusters);
 
 public:	//TEMP

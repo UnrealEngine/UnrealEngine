@@ -1,8 +1,11 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "BehaviorTree/BlackboardData.h"
 #include "GameFramework/Actor.h"
 #include "BehaviorTree/BTNode.h"
+#include "BehaviorTree/Blackboard/BlackboardKeyType_Enum.h"
+#include "BehaviorTree/Blackboard/BlackboardKeyType_NativeEnum.h"
 #include "BehaviorTree/Blackboard/BlackboardKeyType_Object.h"
 #include "UObject/UObjectHash.h"
 #include "UObject/UObjectIterator.h"
@@ -15,6 +18,7 @@ UBlackboardData::FKeyUpdate UBlackboardData::OnUpdateKeys;
 #if WITH_EDITOR
 #include "Async/Async.h"
 #include "Editor/EditorEngine.h"
+#include "Misc/DataValidation.h"
 
 extern UNREALED_API UEditorEngine* GEditor;
 UBlackboardData::FBlackboardDataChanged UBlackboardData::OnBlackboardDataChanged;
@@ -85,7 +89,8 @@ const FBlackboardEntry* UBlackboardData::GetKey(FBlackboard::FKey KeyID) const
 	{
 		if ((int32)KeyID >= (int32)FirstKeyID)
 		{
-			return &Keys[(int32)KeyID - (int32)FirstKeyID];
+			const int32 KeyIndex = (int32)KeyID - (int32)FirstKeyID;
+			return Keys.IsValidIndex(KeyIndex) ? &Keys[KeyIndex] : nullptr;
 		}
 		else if (Parent)
 		{
@@ -137,6 +142,21 @@ bool UBlackboardData::IsValid() const
 	return true;
 }
 
+#if WITH_EDITOR
+const UBlackboardData* UBlackboardData::FindKeyOwner(FName KeyName) const
+{
+	for (const UBlackboardData* It = this; It; It = It->Parent)
+	{
+		if (It->Keys.ContainsByPredicate([KeyName](const FBlackboardEntry& Entry) { return Entry.EntryName == KeyName; }))
+		{
+			return It;
+		}
+	}
+
+	return nullptr;
+}
+#endif // WITH_EDITOR
+
 void UBlackboardData::UpdateIfHasSynchronizedKeys()
 {
 	bHasSynchronizedKeys = Parent != nullptr && Parent->bHasSynchronizedKeys;
@@ -177,42 +197,148 @@ void UBlackboardData::PostLoad()
 void UBlackboardData::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
 {
 	static const FName NAME_Parent = GET_MEMBER_NAME_CHECKED(UBlackboardData, Parent);
-	static const FName NAME_InstanceSynced = GET_MEMBER_NAME_CHECKED(FBlackboardEntry, bInstanceSynced);
 	static const FName NAME_Keys = GET_MEMBER_NAME_CHECKED(UBlackboardData, Keys);
 
 	Super::PostEditChangeProperty(PropertyChangedEvent);
 
-	if (PropertyChangedEvent.Property)
+	const bool bParentChanged = PropertyChangedEvent.Property && PropertyChangedEvent.Property->GetFName() == NAME_Parent;
+	const bool bKeysChanged = PropertyChangedEvent.MemberProperty && PropertyChangedEvent.MemberProperty->GetFName() == NAME_Keys;
+
+	if (bParentChanged)
 	{
-		if (PropertyChangedEvent.Property->GetFName() == NAME_Parent)
+		// look for cycles
+		if (Parent && Parent->IsChildOf(*this))
 		{
-			// look for cycles
-			if (Parent && Parent->IsChildOf(*this))
-			{
-				UE_LOGF(LogBehaviorTree, Warning, "Blackboard asset (%ls) has (%ls) in parent chain! Clearing value to avoid cycle.",
-					*GetNameSafe(Parent), *GetNameSafe(this));
+			UE_LOGF(LogBehaviorTree, Warning, "Blackboard asset (%ls) has (%ls) in parent chain! Clearing value to avoid cycle.",
+				*GetNameSafe(Parent), *GetNameSafe(this));
 
-				Parent = NULL;
-			}
-
-			UpdateParentKeys();
+			Parent = NULL;
 		}
 
-		if (PropertyChangedEvent.Property->GetFName() == NAME_InstanceSynced || PropertyChangedEvent.Property->GetFName() == NAME_Parent)
-		{
-			UpdateIfHasSynchronizedKeys();
-		}
+		UpdateParentKeys();
 	}
-	if (PropertyChangedEvent.MemberProperty)
+
+	if (bParentChanged || bKeysChanged)
 	{
-		if (PropertyChangedEvent.MemberProperty->GetFName() == NAME_Keys)
-		{
-			// look for BB assets using this one as a parent and update them as well
-			PropagateKeyChangesToDerivedBlackboardAssets();
-		}
+		// a key may have been added, removed, retyped or made instance synced, or the whole chain above may have changed
+		UpdateIfHasSynchronizedKeys();
+
+		// look for BB assets using this one as a parent and update them as well
+		PropagateKeyChangesToDerivedBlackboardAssets();
 	}
 
 	UBlackboardData::OnBlackboardDataChanged.Broadcast(this);
+}
+
+EDataValidationResult UBlackboardData::IsDataValid(FDataValidationContext& Context) const
+{
+	const EDataValidationResult Result = Super::IsDataValid(Context);
+	const FText AssetName = FText::FromString(GetName());
+
+	// a cyclic chain, which only a hand-edited or merged asset can carry, would never end the parent walks below
+	bool bChainIsCyclic = false;
+	{
+		TSet<const UBlackboardData*> Visited;
+		for (const UBlackboardData* Link = this; Link; Link = Link->Parent)
+		{
+			bool bAlreadyVisited = false;
+			Visited.Add(Link, &bAlreadyVisited);
+			if (bAlreadyVisited)
+			{
+				bChainIsCyclic = true;
+				break;
+			}
+		}
+	}
+	if (bChainIsCyclic)
+	{
+		Context.AddWarning(FText::Format(
+			NSLOCTEXT("BlackboardData", "ParentChainCyclic", "Blackboard '{0}' has a cycle in its parent chain."), AssetName));
+	}
+
+	for (int32 KeyIndex = 0; KeyIndex < Keys.Num(); ++KeyIndex)
+	{
+		const FBlackboardEntry& Entry = Keys[KeyIndex];
+		const FText KeyName = FText::FromName(Entry.EntryName);
+
+		if (Entry.EntryName.IsNone())
+		{
+			Context.AddWarning(FText::Format(
+				NSLOCTEXT("BlackboardData", "KeyWithoutName", "Blackboard '{0}' has a key without a name."), AssetName));
+		}
+		else
+		{
+			for (int32 OtherIndex = 0; OtherIndex < KeyIndex; ++OtherIndex)
+			{
+				if (Keys[OtherIndex].EntryName == Entry.EntryName)
+				{
+					Context.AddWarning(FText::Format(
+						NSLOCTEXT("BlackboardData", "KeyDeclaredTwice", "Blackboard '{0}' declares key '{1}' more than once.")
+						, AssetName, KeyName));
+					break;
+				}
+			}
+			if (const UBlackboardData* ParentOwner = (Parent && !bChainIsCyclic) ? Parent->FindKeyOwner(Entry.EntryName) : nullptr)
+			{
+				Context.AddWarning(FText::Format(
+					NSLOCTEXT("BlackboardData", "KeyDuplicatesParentChain"
+						, "Key '{1}' of blackboard '{0}' is already declared by parent blackboard '{2}'.")
+					, AssetName, KeyName, FText::FromString(ParentOwner->GetName())));
+			}
+		}
+
+		// both enum key types store a uint8, so they share the enum checks
+		const UEnum* EnumType = nullptr;
+		const FString* EnumName = nullptr;
+		if (const UBlackboardKeyType_Enum* EnumKey = Cast<UBlackboardKeyType_Enum>(Entry.KeyType))
+		{
+			EnumType = EnumKey->EnumType;
+			EnumName = &EnumKey->EnumName;
+		}
+		else if (const UBlackboardKeyType_NativeEnum* NativeEnumKey = Cast<UBlackboardKeyType_NativeEnum>(Entry.KeyType))
+		{
+			EnumType = NativeEnumKey->EnumType;
+			EnumName = &NativeEnumKey->EnumName;
+		}
+
+		if (!Entry.KeyType)
+		{
+			Context.AddWarning(FText::Format(
+				NSLOCTEXT("BlackboardData", "KeyWithoutType", "Key '{1}' of blackboard '{0}' has no type.")
+				, AssetName, KeyName));
+		}
+		else if (EnumName && !EnumType)
+		{
+			Context.AddWarning(EnumName->IsEmpty()
+				? FText::Format(
+					NSLOCTEXT("BlackboardData", "EnumKeyWithoutEnum", "Enum key '{1}' of blackboard '{0}' has no enum.")
+					, AssetName, KeyName)
+				: FText::Format(
+					NSLOCTEXT("BlackboardData", "EnumKeyUnusableEnum"
+						, "Enum key '{1}' of blackboard '{0}' names enum '{2}', which was not found or has values outside the key's range.")
+					, AssetName, KeyName, FText::FromString(*EnumName)));
+		}
+		else if (const TOptional<FString> OutOfRange = EnumType ? UBlackboardKeyType_Enum::ValidateEnumRange(EnumType) : TOptional<FString>())
+		{
+			Context.AddWarning(FText::Format(
+				NSLOCTEXT("BlackboardData", "EnumKeyOutOfRangeEnum", "Enum key '{1}' of blackboard '{0}': {2}")
+				, AssetName, KeyName, FText::FromString(OutOfRange.GetValue())));
+		}
+	}
+
+	// Super reports NotValidated; the checks above only warn
+	return CombineDataValidationResults(Result, EDataValidationResult::Valid);
+}
+
+void UBlackboardData::PostEditUndo()
+{
+	// the transaction restores Parent and Keys; FirstKeyID, ParentKeys, the sync flag and derived assets follow from them,
+	// and are rebuilt before Super's PostEditChange broadcasts OnBlackboardDataChanged
+	UpdateParentKeys();
+	UpdateIfHasSynchronizedKeys();
+	PropagateKeyChangesToDerivedBlackboardAssets();
+
+	Super::PostEditUndo();
 }
 #endif // WITH_EDITOR
 

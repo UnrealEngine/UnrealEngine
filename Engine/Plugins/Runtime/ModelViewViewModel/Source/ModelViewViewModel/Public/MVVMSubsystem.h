@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -17,6 +18,7 @@ struct FMVVMAvailableBinding;
 struct FMVVMBindingName;
 template <typename ValueType, typename ErrorType> class TValueOrError;
 
+class INotifyFieldValueChanged;
 class UMVVMView;
 class UMVVMViewModelBase;
 class UUserWidget;
@@ -42,6 +44,16 @@ public:
 	UE_API UMVVMView* K2_GetViewFromUserWidget(const UUserWidget* UserWidget) const;
 
 	static UE_API UMVVMView* GetViewFromUserWidget(const UUserWidget* UserWidget);
+
+	/** Like GetViewFromUserWidget, but returns the view owned by OwningClass, or null if there is none. */
+	UFUNCTION(BlueprintCallable, Category = "Viewmodel", meta = (BlueprintInternalUseOnly = "true"))
+	UE_API UMVVMView* K2_GetViewForClass(const UUserWidget* UserWidget, TSubclassOf<UUserWidget> OwningClass) const;
+
+	static UE_API UMVVMView* GetViewForClass(const UUserWidget* UserWidget, const UClass* OwningClass);
+
+	/** Set the viewmodel on ALL views attached to the widget that have a source with the given name. */
+	UFUNCTION(BlueprintCallable, Category = "Viewmodel")
+	static UE_API bool SetViewModelByNameOnAllViews(UUserWidget* UserWidget, FName ViewModelName, TScriptInterface<INotifyFieldValueChanged> ViewModel);
 
 	UFUNCTION(BlueprintCallable, Category = "Viewmodel")
 	UE_API bool DoesWidgetTreeContainedWidget(const UWidgetTree* WidgetTree, const UWidget* ViewWidget) const;

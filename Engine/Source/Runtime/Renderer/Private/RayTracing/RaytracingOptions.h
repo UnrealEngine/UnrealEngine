@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 	RaytracingOptions.h declares ray tracing options for use in rendering
@@ -51,11 +52,14 @@ struct FRayTracingPrimaryRaysOptions
 
 enum class ERayTracingPipelineCompatibilityFlags
 {
-	// Rendering feature can use the full ray tracing pipeline, with raygen, hit and miss shaders.
-	FullPipeline = 1 << 0,
-
 	// Rendering feature can use inline ray tracing
-	Inline  = 1 << 1,
+	Inline = 1 << 0,
+
+	// Rendering feature can use the full ray tracing pipeline, with raygen, hit and miss shaders, using simplified material payload.
+	SimplifiedMaterialPipeline = 1 << 1,
+
+	// Rendering feature can use the full ray tracing pipeline, with raygen, hit and miss shaders.
+	FullPipeline = 1 << 2,
 };
 ENUM_CLASS_FLAGS(ERayTracingPipelineCompatibilityFlags);
 
@@ -103,6 +107,7 @@ extern float GetRayTracingCullingRadius();
 extern bool IsRayTracingInstanceDebugDataEnabled(const FViewInfo& View);
 extern bool IsRayTracingInstanceOverlapEnabled(const FViewInfo& View);
 extern bool RaytracingDebugViewModeNeedsTonemapping(const FSceneView& View);
+extern bool CanUseRayTracingFeedback(EShaderPlatform ShaderPlatform);
 extern bool IsRayTracingFeedbackEnabled(const FSceneViewFamily& ViewFamily);
 
 extern bool CanUseRayTracingAMDHitToken();
@@ -188,6 +193,11 @@ FORCEINLINE bool IsRayTracingInstanceDebugDataEnabled(const FViewInfo& View)
 }
 
 FORCEINLINE bool IsRayTracingInstanceOverlapEnabled(const FViewInfo& View)
+{
+	return false;
+}
+
+FORCEINLINE bool CanUseRayTracingFeedback(EShaderPlatform ShaderPlatform)
 {
 	return false;
 }

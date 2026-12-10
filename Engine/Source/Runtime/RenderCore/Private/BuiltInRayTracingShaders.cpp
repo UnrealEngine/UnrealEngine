@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "BuiltInRayTracingShaders.h"
 #include "ShaderParameterUtils.h"
@@ -9,9 +10,15 @@
 
 #include "RayTracingPayloadType.h"
 
-uint32 GetRaytracingMaterialPayloadSizeFullySimplified()
+uint32 GetRaytracingMaterialPayloadSizeFullySimplified(EShaderPlatform ShaderPlatform)
 {
-	if (Substrate::IsSubstrateEnabled())
+	if (IsRayTracingSimplifiedMaterialPlatform(ShaderPlatform))
+	{
+		return 16u;
+	}
+
+	const bool bSubstrateAdaptive = Substrate::IsSubstrateEnabled() && !Substrate::IsSubstrateBlendableGBufferEnabled(ShaderPlatform);
+	if (bSubstrateAdaptive)
 	{
 		// All the data from FPackedMaterialClosestHitPayload except FSubstrateRaytracingPayload (see RayTracingCommon.ush)
 		uint32 PayloadSizeBytes = 7 * sizeof(uint32);
@@ -23,7 +30,8 @@ uint32 GetRaytracingMaterialPayloadSizeFullySimplified()
 		return PayloadSizeBytes;
 	}
 
-	return 64u;
+	// FPackedMaterialClosestHitPayload for SUBSTRATE_GBUFFER_FORMAT==0
+	return 32u;
 }
 
 IMPLEMENT_RT_PAYLOAD_TYPE(ERayTracingPayloadType::Default, 24);
@@ -58,7 +66,7 @@ void FRayTracingDispatchDescCS::Dispatch(FRHICommandList& RHICmdList,
 
 	check(DispatchDescSizeDwords <= DispatchDescMaxSizeDwords);
 
-	TShaderMapRef<FRayTracingDispatchDescCS> ComputeShader(GetGlobalShaderMap(GMaxRHIFeatureLevel));
+	TShaderMapRef<FRayTracingDispatchDescCS> ComputeShader(GetGlobalShaderMap(GMaxRHIShaderPlatform));
 	FRHIComputeShader* ShaderRHI = ComputeShader.GetComputeShader();
 	SetComputePipelineState(RHICmdList, ShaderRHI);
 

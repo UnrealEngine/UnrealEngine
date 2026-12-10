@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "UObject/UnrealType.h"
 
@@ -20,6 +21,7 @@
 #include "Misc/QualifiedFrameTime.h"
 #include "Misc/FrameNumber.h"
 #include "Misc/Timecode.h"
+#include "Misc/Variant.h"
 #include "Serialization/ArchiveSerializedPropertyChain.h"
 #include "Serialization/TestUndeclaredScriptStructObjectReferences.h"
 #include "Templates/Casts.h"
@@ -524,6 +526,19 @@ struct TStructOpsTypeTraits<FDateTime> : public TStructOpsTypeTraitsBase2<FDateT
 	static constexpr EPropertyObjectReferenceType WithSerializerObjectReferences = EPropertyObjectReferenceType::None;
 };
 UE_IMPLEMENT_STRUCT("/Script/CoreUObject", DateTime);
+
+template<>
+struct TStructOpsTypeTraits<FVariant> : public TStructOpsTypeTraitsBase2<FVariant>
+{
+	enum
+	{
+		WithCopy = true,
+		WithSerializer = true,
+		WithIdenticalViaEquality = true,
+	};
+	static constexpr EPropertyObjectReferenceType WithSerializerObjectReferences = EPropertyObjectReferenceType::None;
+};
+UE_IMPLEMENT_STRUCT("/Script/CoreUObject", Variant);
 
 template<>
 struct TStructOpsTypeTraits<FTimespan> : public TStructOpsTypeTraitsBase2<FTimespan>
@@ -1667,7 +1682,7 @@ const TCHAR* FProperty::ImportSingleProperty( const TCHAR* Str, void* DestData, 
 			return Str;
 		}
 
-		FOverridableTextPortPropertyPathScope Scope(Property);
+		FOverridablePropertyPathScope Scope(Property);
 
 		// Parse an array operation, if present.
 		enum EArrayOp

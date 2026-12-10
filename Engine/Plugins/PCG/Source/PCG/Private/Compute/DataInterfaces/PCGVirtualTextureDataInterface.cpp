@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "PCGVirtualTextureDataInterface.h"
 
@@ -135,6 +136,12 @@ void UPCGVirtualTextureDataProvider::Initialize(const UComputeDataInterface* InD
 		return;
 	}
 
+	if (InputTaggedData.IsEmpty())
+	{
+		bHasInputData = false;
+		UE_LOGF(LogPCG, Verbose, "UPCGVirtualTextureDataProvider::Initialize: No virtual texture data found on pin '%ls' - upstream node may not have produced output.", *GetDownstreamInputPinLabelAliases()[0].ToString());
+	}
+
 	for (const FPCGTaggedData& TaggedData : InputTaggedData)
 	{
 		const UPCGVirtualTextureData* VirtualTextureData = Cast<UPCGVirtualTextureData>(TaggedData.Data);
@@ -171,6 +178,7 @@ void UPCGVirtualTextureDataProvider::Reset()
 	Super::Reset();
 
 	VirtualTextures.Empty();
+	bHasInputData = true;
 }
 
 FPCGVirtualTextureDataProviderProxy::FPCGVirtualTextureDataProviderProxy(const TArray<TObjectPtr<const URuntimeVirtualTexture>>& InVirtualTextures)

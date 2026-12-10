@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "StandardEventSubscribers/SubsonicRelay.h"
 
@@ -38,17 +39,25 @@ namespace UE::Subsonic
 
 				switch (Cmd.Type)
 				{
-				case FRelayCommand::EType::SetParameters:
-					if (Cmd.Params)
+					case FRelayCommand::EType::SetParameters:
 					{
-						Cmd.Target->ApplyParameters(*Cmd.Params);
+						if (Cmd.Payload.IsValid())
+						{
+							Cmd.Target->ApplyParameters(*Cmd.Payload);
+						}
 					}
 					break;
-				case FRelayCommand::EType::Play:
-					Cmd.Target->Play();
+
+					case FRelayCommand::EType::Play:
+					{
+						Cmd.Target->Play();
+					}
 					break;
-				case FRelayCommand::EType::Stop:
-					Cmd.Target->Stop();
+
+					case FRelayCommand::EType::Stop:
+					{
+						Cmd.Target->Stop();
+					}
 					break;
 				}
 			}

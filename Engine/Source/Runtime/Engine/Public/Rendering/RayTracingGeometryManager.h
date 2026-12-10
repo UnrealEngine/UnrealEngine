@@ -1,8 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 #pragma once
 
 #include "RayTracingGeometryManagerInterface.h"
 
+#include "SceneRenderingAllocator.h"
 #include "Containers/SparseArray.h"
 #include "Containers/Map.h"
 #include "IO/IoBuffer.h"
@@ -14,6 +16,7 @@
 class FPrimitiveSceneProxy;
 class UStaticMesh;
 class FRayTracingStreamableAsset;
+class FRingBufferAllocator;
 
 class FRayTracingGeometryManager : public IRayTracingGeometryManager
 {
@@ -51,8 +54,8 @@ public:
 
 	ENGINE_API void AddReferencedGeometry(const FRayTracingGeometry* Geometry);
 	ENGINE_API void AddReferencedGeometries(const TSet<RayTracing::FGeometryHandle>& Geometries);
-	ENGINE_API void AddReferencedGeometryGroups(const TSet<RayTracing::FGeometryGroupHandle>& GeometryGroups);
-	ENGINE_API void AddReferencedGeometryGroupsForDynamicUpdate(const TSet<RayTracing::FGeometryGroupHandle>& GeometryGroups);
+	ENGINE_API void AddReferencedGeometryGroups(const RayTracing::FGeometryGroupReferenceMask& GeometryGroups);
+	ENGINE_API void AddReferencedGeometryGroupsForDynamicUpdate(const RayTracing::FGeometryGroupReferenceMask& GeometryGroups);
 
 #if DO_CHECK
 	ENGINE_API bool IsGeometryReferenced(const FRayTracingGeometry* Geometry) const;
@@ -76,7 +79,14 @@ private:
 		bool bReleaseBuffersAfterBuild = false;
 	};
 
-	void SetupBuildParams(const FBuildRequest& InBuildRequest, TArray<FRayTracingGeometryBuildParams>& InBuildParams, TArray<FRayTracingGeometry*>& InReleaseBuffers);
+	void SetupBuildParams(
+		const FBuildRequest& InBuildRequest,
+		TArray<FRayTracingGeometryBuildParams, SceneRenderingAllocator>& OutBuildParams,
+		TArray<uint64, SceneRenderingAllocator>& OutBuildScratchSizes,
+		TArray<FRayTracingGeometry*, SceneRenderingAllocator>& OutReleaseBuffers);
+
+	void RemoveBuildRequestAt(uint32 InRequestIndex);
+	void BumpBuildRequestVersion(uint32 InRequestIndex);
 
 	void ReleaseRayTracingGeometryGroupReference(RayTracing::FGeometryGroupHandle Handle);
 
@@ -90,10 +100,6 @@ private:
 
 	TSparseArray<FBuildRequest> GeometryBuildRequests;
 	TArray<uint16> GeometryBuildRequestsVersions;
-
-	// Working array with all active build build params in the RHI
-	TArray<FBuildRequest> SortedRequests;
-	TArray<FRayTracingGeometryBuildParams> BuildParams;
 
 	// Operations such as registering geometry/groups can be done from different render command pipes (eg: SkeletalMesh)
 	// so need to use critical section in relevant functions
@@ -138,8 +144,8 @@ private:
 		uint32 GeometrySize = 0;
 
 		bool bBuffersOnly = false;
-
 		bool bCancelled = false;
+		bool bUsedStagingPool = false;
 
 		bool IsValid() const { return !GeometryHandle.IsNull() || bCancelled; }
 
@@ -158,6 +164,7 @@ private:
 		{
 			GeometryHandle = {};
 			bCancelled = false;
+			bUsedStagingPool = false;
 
 			checkf(!Request.IsPending(), TEXT("Can't cancel ray tracing geometry streaming request that is still in-flight."));
 			Request.Reset();
@@ -189,6 +196,10 @@ private:
 #if DO_CHECK
 	void CheckIntegrity() const;
 #endif // DO_CHECK
+
+#if UE_RAYTRACING_VALIDATE_GROUP_REFERENCES
+	void ValidateReferencedGroups(const RayTracing::FGeometryGroupReferenceMask& InGroups) const;
+#endif // UE_RAYTRACING_VALIDATE_GROUP_REFERENCES
 
 #if !UE_BUILD_SHIPPING
 	bool DumpRayTracingGeometries(TArrayView<RayTracing::FGeometryHandle> Geometries, const FString& Filename) const;
@@ -224,15 +235,22 @@ private:
 	int64 TotalAlwaysResidentSize = 0;
 
 	TSet<RayTracing::FGeometryHandle> ReferencedGeometries;
-	TSet<RayTracing::FGeometryGroupHandle> ReferencedGeometryGroups;
+	RayTracing::FGeometryGroupReferenceMask ReferencedGeometryGroups;
 
-	TSet<RayTracing::FGeometryGroupHandle> ReferencedGeometryGroupsForDynamicUpdate;
+	RayTracing::FGeometryGroupReferenceMask ReferencedGeometryGroupsForDynamicUpdate;
 
-	TSet<RayTracing::FGeometryHandle> PendingStreamingRequests;
+	// set of geometries that require streaming (either because they're always resident or reference based residency is disabled)
+	TSet<RayTracing::FGeometryHandle> PendingRequiredStreamingRequests;
+
+	int32 NumPendingRBRStreamingRequests = 0;
+
+	TArray<uint8> StreamingStagingMemory;
+	TPimplPtr<FRingBufferAllocator> StreamingStagingAllocator;
 
 	TArray<FStreamingRequest> StreamingRequests;
 	int32 NumStreamingRequests = 0;
 	int32 NextStreamingRequestIndex = 0;
+	int64 InflightStreamingDataSize = 0;
 
 	// Total size of the BLASes currently being streamed.
 	// Used to keep track of how much TotalResidentSize will increase when the requests complete.

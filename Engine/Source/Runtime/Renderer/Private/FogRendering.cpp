@@ -1,7 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "FogRendering.h"
 #include "DataDrivenShaderPlatformInfo.h"
+#include "RenderUtils.h"
 #include "DeferredShadingRenderer.h"
 #include "LightSceneProxy.h"
 #include "ScenePrivate.h"
@@ -286,6 +288,15 @@ class FExponentialHeightFogPS : public FGlobalShader
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
+		// The reduced web shader set: no inscattering cubemap, trilinear volumetric fog filtering, local fog volumes only where the
+		// project supports them (RenderViewFog)
+		const FPermutationDomain PermutationVector(Parameters.PermutationId);
+		if (IsWebReducedGlobalShaderPlatform(Parameters.Platform)
+			&& (PermutationVector.Get<FSupportFogInScatteringTexture>() || PermutationVector.Get<FVolumetricFogFilteringQuality>() != 0
+				|| (PermutationVector.Get<FSupportLocalFogVolume>() && AreLocalFogVolumesLeftOutOfWebReducedSet(Parameters.Platform))))
+		{
+			return false;
+		}
 		return IsFeatureLevelSupported(Parameters.Platform, ERHIFeatureLevel::SM5);
 	}
 };
@@ -413,6 +424,18 @@ void FSceneRenderer::InitFogConstants()
 				View.ExponentialFogParameters3 = FVector4f(FogInfo.FogData[0].Density, FogInfo.FogData[0].Height, FogInfo.InscatteringColorCubemap ? 1.0f : 0.0f, FogInfo.FogCutoffDistance);
 				View.SinCosInscatteringColorCubemapRotation = FVector2f(FMath::Sin(FogInfo.InscatteringColorCubemapAngle), FMath::Cos(FogInfo.InscatteringColorCubemapAngle));
 				View.FogInscatteringColorCubemap = FogInfo.InscatteringColorCubemap;
+				// The reduced web shader set has no fog inscattering cubemap, and on the mobile tier no second fog term
+				// (r.Shaders.WebReducedGlobalShaders). Left out here, in the view's fog constants, so the full screen fog and the fog of
+				// translucent and forward materials agree
+				if (IsWebReducedGlobalShaderPlatform(View.GetShaderPlatform()))
+				{
+					View.FogInscatteringColorCubemap = nullptr;
+					View.ExponentialFogParameters3.Z = 0.0f;
+					if (IsWebMobileReducedGlobalShaderPlatform(View.GetShaderPlatform()))
+					{
+						View.ExponentialFogParameters2 = FVector4f(0, 1, 0, 0);
+					}
+				}
 				const float InvRange = 1.0f / FMath::Max(FogInfo.FullyDirectionalInscatteringColorDistance - FogInfo.NonDirectionalInscatteringColorDistance, .00001f);
 				float NumMips = 1.0f;
 
@@ -581,7 +604,10 @@ static void RenderViewFog(
 	GraphicsPSOInit.BoundShaderState.VertexDeclarationRHI = GFogVertexDeclaration.VertexDeclarationRHI;
 	GraphicsPSOInit.BoundShaderState.VertexShaderRHI = VertexShader.GetVertexShader();
 
-	const bool bUseFogInscatteringColorCubemap = View.FogInscatteringColorCubemap != nullptr && !IsSkyLightCaptureAffectsHeightFogTextureEnabled(View);
+	// The reduced web shader set (FExponentialHeightFogPS::ShouldCompilePermutation)
+	const bool bWebReduced = IsWebReducedGlobalShaderPlatform(View.GetShaderPlatform());
+	const bool bUseFogInscatteringColorCubemap = !bWebReduced && View.FogInscatteringColorCubemap != nullptr && !IsSkyLightCaptureAffectsHeightFogTextureEnabled(View);
+	bFogComposeLocalFogVolumes = bFogComposeLocalFogVolumes && !AreLocalFogVolumesLeftOutOfWebReducedSet(View.GetShaderPlatform());
 	FExponentialHeightFogPS::FPermutationDomain PsPermutationVector;
 	PsPermutationVector.Set<FSupportFogInScatteringTexture>(bUseFogInscatteringColorCubemap);
 	PsPermutationVector.Set<FSupportFogDirectionalLightInScattering>(!bUseFogInscatteringColorCubemap && View.bUseDirectionalInscattering);
@@ -590,7 +616,7 @@ static void RenderViewFog(
 	PsPermutationVector.Set<FSampleFogOnClouds>(bSampleFogOnClouds);
 
 	//Ensure Trilinear for Reflection Capture to avoid needless cost
-	int VolumetricFogFilteringQuality = View.CachedViewUniformShaderParameters->RenderingReflectionCaptureMask == 0.0f ? CVarVolumetricFogFilteringQuality.GetValueOnAnyThread() : 0;
+	int VolumetricFogFilteringQuality = (View.CachedViewUniformShaderParameters->RenderingReflectionCaptureMask == 0.0f && !bWebReduced) ? CVarVolumetricFogFilteringQuality.GetValueOnAnyThread() : 0;
 	PsPermutationVector.Set<FVolumetricFogFilteringQuality>(FMath::Clamp(VolumetricFogFilteringQuality, 0, 2));
 
 	TShaderMapRef<FExponentialHeightFogPS> PixelShader(View.ShaderMap, PsPermutationVector);
@@ -802,7 +828,7 @@ void FDeferredShadingSceneRenderer::RenderFogSeparateCompositionTextures(
 				PermutationVector.Set<FSupportVolumetricFog>(bShouldRenderVolumetricFog);
 				PermutationVector.Set<FSupportLocalFogVolume>(bFogComposeLocalFogVolumes);
 				PermutationVector.Set<FSampleSkyAtmosphereOnOpaque>(bRenderSkyAtmosphereInLayer);
-				TShaderMapRef<FRenderSeparateCompositionTexturesCS> ComputeShader(GetGlobalShaderMap(FeatureLevel), PermutationVector);
+				TShaderMapRef<FRenderSeparateCompositionTexturesCS> ComputeShader(GetGlobalShaderMap(ShaderPlatform), PermutationVector);
 
 				ERDGPassFlags PassFlag = ERDGPassFlags::Compute;
 

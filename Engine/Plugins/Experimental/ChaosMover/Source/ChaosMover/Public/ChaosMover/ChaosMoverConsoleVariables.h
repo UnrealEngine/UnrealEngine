@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -16,6 +17,7 @@ namespace UE::ChaosMover
 		CHAOSMOVER_API extern bool bDisableResimDuplicateEventChecking;
 		CHAOSMOVER_API extern int32 InstantMovementEffectIDHistorySize;
 		CHAOSMOVER_API extern int32 LayeredMoveIDHistorySize;
+		CHAOSMOVER_API extern int32 LocalSimStateHistorySize;
 		CHAOSMOVER_API extern int32 FrameDifferenceLeniencyForEventTimeComparison;
 		CHAOSMOVER_API extern float FallingCheckRelativeSpeedLimit;
 

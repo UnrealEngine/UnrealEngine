@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 #pragma once
 
 #include "Containers/Array.h"
@@ -151,18 +152,37 @@ enum class EMetasoundFrontendClassAccessFlags : uint16
 	// editor or by builder Blueprint API.
 	Referenceable = 1 << 1,
 
+	// Native classes only; see ENodeClassAccessFlags.
+	Experimental = 1 << 2 UMETA(Hidden),
+	Hidden = 1 << 3 UMETA(Hidden),
+
 	Default = Referenceable UMETA(Hidden)
 };
 
 static_assert(static_cast<uint16>(EMetasoundFrontendClassAccessFlags::None) == static_cast<uint16>(Metasound::ENodeClassAccessFlags::None), "Enum values must match");
 static_assert(static_cast<uint16>(EMetasoundFrontendClassAccessFlags::Deprecated) == static_cast<uint16>(Metasound::ENodeClassAccessFlags::Deprecated), "Enum values must match");
 static_assert(static_cast<uint16>(EMetasoundFrontendClassAccessFlags::Referenceable) == static_cast<uint16>(Metasound::ENodeClassAccessFlags::Referenceable), "Enum values must match");
+static_assert(static_cast<uint16>(EMetasoundFrontendClassAccessFlags::Experimental) == static_cast<uint16>(Metasound::ENodeClassAccessFlags::Experimental), "Enum values must match");
+static_assert(static_cast<uint16>(EMetasoundFrontendClassAccessFlags::Hidden) == static_cast<uint16>(Metasound::ENodeClassAccessFlags::Hidden), "Enum values must match");
 static_assert(static_cast<uint16>(EMetasoundFrontendClassAccessFlags::Default) == static_cast<uint16>(Metasound::ENodeClassAccessFlags::Default), "Enum values must match");
 
 UE_API FString LexToString(const EMetasoundFrontendClassAccessFlags& InFlag);
 
 ENUM_CLASS_FLAGS(EMetasoundFrontendClassAccessFlags)
 
+#if WITH_EDITOR
+namespace Metasound::Frontend
+{
+	/**
+	 * Whether the editor offers new nodes of a class with these access flags, through its add menus, scripting search and the builder.
+	 * Hidden is never offered; Experimental only while au.MetaSound.Editor.ShowExperimentalNodes is set, so the answer can change
+	 * between calls. Editor builds only. Game thread.
+	 */
+	UE_API bool IsNodeClassOffered(EMetasoundFrontendClassAccessFlags InAccessFlags);
+} // namespace Metasound::Frontend
+#endif // WITH_EDITOR
+
+// Experimental and Hidden are set by native classes only, so the asset access-flag dialog that walks this range leaves them out.
 ENUM_RANGE_BY_VALUES(EMetasoundFrontendClassAccessFlags,
 	EMetasoundFrontendClassAccessFlags::Deprecated,
 	EMetasoundFrontendClassAccessFlags::Referenceable)
@@ -475,10 +495,10 @@ struct FMetasoundFrontendVertexHandle
 	GENERATED_BODY()
 
 public:
-	UPROPERTY()
+	UPROPERTY(meta = (PythonReadWrite))
 	FGuid NodeID;
 
-	UPROPERTY()
+	UPROPERTY(meta = (PythonReadWrite))
 	FGuid VertexID;
 
 	// Returns whether or not the vertex handle is set (may or may not be
@@ -2122,6 +2142,9 @@ namespace Metasound::Frontend
 
 	// Convert access type between enums
 	METASOUNDFRONTEND_API EVertexAccessType FrontendVertexAccessTypeToCoreVertexAccessType(EMetasoundFrontendVertexAccessType InAccessType);
+
+	// Returns invalid characters that cannot be included in member names.
+	METASOUNDFRONTEND_API const FString& GetInvalidMemberNameCharacters();
 
 	METASOUNDFRONTEND_API bool StringToClassType(const FString& InString, EMetasoundFrontendClassType& OutClassType);
 

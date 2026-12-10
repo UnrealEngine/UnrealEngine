@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 	RHIValidationContext.h: Public RHI Validation Context definitions.
@@ -53,6 +54,7 @@ public:
 
 		// Reset the compute UAV tracker since the renderer must re-bind all resources after changing a shader.
 		Tracker->ResetUAVState(RHIValidation::EUAVMode::Compute);
+		State.BoundUniformBuffers.Reset();
 
 		State.StaticUniformBuffers.bInSetPipelineStateCall = true;
 		RHIContext->RHISetComputePipelineState(ComputePipelineState);
@@ -79,6 +81,11 @@ public:
 	virtual void RHISetAsyncComputeBudget(EAsyncComputeBudget Budget) override final
 	{
 		RHIContext->RHISetAsyncComputeBudget(Budget);
+	}
+
+	virtual void RHISetLowLatencyHint(bool bLowLatencyHint) override final
+	{
+		RHIContext->RHISetLowLatencyHint(bLowLatencyHint);
 	}
 
 	virtual void RHIBeginTransitions(TArrayView<const FRHITransition*> Transitions) override final
@@ -154,6 +161,10 @@ public:
 		FRHIShaderBindingTable* SBT, const FRayTracingShaderBindings& GlobalResourceBindings,
 		uint32 Width, uint32 Height) override final
 	{
+		RHI_VALIDATION_CHECK(GetPipeline() != ERHIPipeline::AsyncCompute || GRHIGlobals.RayTracing.SupportsAsyncRayTraceDispatch,
+			TEXT("Ray trace dispatch on the async compute pipe is not supported by this RHI. Check GRHIGlobals.RayTracing.SupportsAsyncRayTraceDispatch."));
+
+		FValidationRHI::ValidateRayTracingPipelineOpacityMicromaps(RayTracingPipelineState, RayGenShader, GlobalResourceBindings);
 		SBT->ValidateStateForDispatch(Tracker);
 		RHIContext->RHIRayTraceDispatch(RayTracingPipelineState, RayGenShader, SBT, GlobalResourceBindings, Width, Height);
 	}
@@ -162,10 +173,14 @@ public:
 		FRHIShaderBindingTable* SBT, const FRayTracingShaderBindings& GlobalResourceBindings,
 		FRHIBuffer* ArgumentBuffer, uint32 ArgumentOffset) override final
 	{
+		RHI_VALIDATION_CHECK(GetPipeline() != ERHIPipeline::AsyncCompute || GRHIGlobals.RayTracing.SupportsAsyncRayTraceDispatchIndirect,
+			TEXT("Indirect ray trace dispatch on the async compute pipe is not supported by this RHI. Check GRHIGlobals.RayTracing.SupportsAsyncRayTraceDispatchIndirect."));
+
 		FValidationRHI::ValidateDispatchIndirectArgsBuffer(ArgumentBuffer, ArgumentOffset);
 		Tracker->Assert(ArgumentBuffer->GetWholeResourceIdentity(), ERHIAccess::IndirectArgs);
 		Tracker->Assert(ArgumentBuffer->GetWholeResourceIdentity(), ERHIAccess::SRVCompute);
 
+		FValidationRHI::ValidateRayTracingPipelineOpacityMicromaps(RayTracingPipelineState, RayGenShader, GlobalResourceBindings);
 		SBT->ValidateStateForDispatch(Tracker);
 		RHIContext->RHIRayTraceDispatchIndirect(RayTracingPipelineState, RayGenShader, SBT, GlobalResourceBindings, ArgumentBuffer, ArgumentOffset);
 	}
@@ -323,7 +338,20 @@ public:
 
 	virtual void RHISetStaticUniformBuffer(FUniformBufferStaticSlot Slot, FRHIUniformBuffer* UniformBuffer) override final
 	{
+		// Record it the way the multi-slot version does, otherwise ValidateBoundUniformBuffers cannot see buffers bound one slot at a time.
+		TArray<FRHIUniformBuffer*>& Bindings = State.StaticUniformBuffers.Bindings;
+		if (Slot >= Bindings.Num())
+		{
+			Bindings.SetNumZeroed(Slot + 1);
+		}
+		Bindings[Slot] = UniformBuffer;
+
 		RHIContext->RHISetStaticUniformBuffer(Slot, UniformBuffer);
+	}
+
+	virtual void RHISetUniformBlockOffset(FRHIShaderResourceView* SRV, uint32 Offset) override final
+	{
+		RHIContext->RHISetUniformBlockOffset(SRV, Offset);
 	}
 
 #if WITH_RHI_BREADCRUMBS
@@ -407,11 +435,25 @@ public:
 
 			for (const FRayTracingGeometrySegment& Segment : Initializer.Segments)
 			{
-				const FBufferRHIRef& RHIVertexBuffer = Segment.VertexBuffer;
 				Tracker->Assert(Segment.VertexBuffer->GetWholeResourceIdentity(), ERHIAccess::SRVCompute);
+			}
+
+			for (const FRHIRayTracingGeometryOpacityMicromapLink& Link : Initializer.SegmentsOpacityMicromaps)
+			{
+				if (Link.IndexBuffer)
+				{
+					Tracker->Assert(Link.IndexBuffer->GetWholeResourceIdentity(), ERHIAccess::SRVCompute);
+				}
+				// #hwrt_todo: assert that Link.MicromapArray is in BVHRead state once explicit transitions for OMM are implemented
 			}
 		}
 
+		RHIContext->RHIBuildAccelerationStructures(Params, ScratchBufferRange);
+	}
+
+	virtual void RHIBuildAccelerationStructures(TConstArrayView<FRHIOpacityMicromapBuildParams> Params, const FRHIBufferRange& ScratchBufferRange) override final
+	{
+		// #hwrt_todo: explicit transitions and state validation for OMMs
 		RHIContext->RHIBuildAccelerationStructures(Params, ScratchBufferRange);
 	}
 
@@ -503,6 +545,7 @@ public:
 
 		// Reset the compute UAV tracker since the renderer must re-bind all resources after changing a shader.
 		Tracker->ResetUAVState(RHIValidation::EUAVMode::Compute);
+		State.BoundUniformBuffers.Reset();
 
 		State.StaticUniformBuffers.bInSetPipelineStateCall = true;
 		RHIContext->RHISetComputePipelineState(ComputePipelineState);
@@ -529,6 +572,11 @@ public:
 	virtual void RHISetAsyncComputeBudget(EAsyncComputeBudget Budget) override final
 	{
 		RHIContext->RHISetAsyncComputeBudget(Budget);
+	}
+
+	virtual void RHISetLowLatencyHint(bool bLowLatencyHint) override final
+	{
+		RHIContext->RHISetLowLatencyHint(bLowLatencyHint);
 	}
 
 	// Useful when used with geometry shader (emit polygons to different viewports), otherwise SetViewPort() is simpler
@@ -681,7 +729,7 @@ public:
 		RHIContext->RHIResummarizeHTile(DepthTexture);
 	}
 
-	virtual void* RHIGetNativeCommandBuffer() override final
+	PRAGMA_SUPPRESS_NEXT_DEPRECATION_WARNING virtual void* RHIGetNativeCommandBuffer() override final
 	{
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		return RHIContext->RHIGetNativeCommandBuffer();
@@ -811,6 +859,7 @@ public:
 
 		// Setting a new PSO unbinds all previous bound resources
 		Tracker->ResetUAVState(RHIValidation::EUAVMode::Graphics);
+		State.BoundUniformBuffers.Reset();
 
 		State.StaticUniformBuffers.bInSetPipelineStateCall = true;
 		RHIContext->RHISetGraphicsPipelineState(GraphicsState, StencilRef, bApplyAdditionalState);
@@ -834,6 +883,7 @@ public:
 
 		// Setting a new PSO unbinds all previous bound resources
 		Tracker->ResetUAVState(RHIValidation::EUAVMode::Graphics);
+		State.BoundUniformBuffers.Reset();
 
 		State.StaticUniformBuffers.bInSetPipelineStateCall = true;
 		RHIContext->RHISetGraphicsPipelineState(PsoInit, StencilRef, bApplyAdditionalState);
@@ -911,12 +961,20 @@ public:
 
 	virtual void RHISetStaticUniformBuffer(FUniformBufferStaticSlot Slot, FRHIUniformBuffer* UniformBuffer) override final
 	{
+		// Record it the way the multi-slot version does, otherwise ValidateBoundUniformBuffers cannot see buffers bound one slot at a time.
+		TArray<FRHIUniformBuffer*>& Bindings = State.StaticUniformBuffers.Bindings;
+		if (Slot >= Bindings.Num())
+		{
+			Bindings.SetNumZeroed(Slot + 1);
+		}
+		Bindings[Slot] = UniformBuffer;
+
 		RHIContext->RHISetStaticUniformBuffer(Slot, UniformBuffer);
 	}
 
-	virtual void RHISetUniformBufferDynamicOffset(FUniformBufferStaticSlot Slot, uint32 Offset) override final
+	virtual void RHISetUniformBlockOffset(FRHIShaderResourceView* SRV, uint32 Offset) override final
 	{
-		RHIContext->RHISetUniformBufferDynamicOffset(Slot, Offset);
+		RHIContext->RHISetUniformBlockOffset(SRV, Offset);
 	}
 
 	virtual void RHISetStencilRef(uint32 StencilRef) override final
@@ -1230,6 +1288,7 @@ public:
 
 	virtual void RHIBuildAccelerationStructures(TConstArrayView<FRayTracingGeometryBuildParams> Params, const FRHIBufferRange& ScratchBufferRange) override final
 	{
+		// #hwrt_todo: explicit transitions and state validation for BLAS
 		for (const FRayTracingGeometryBuildParams& P : Params)
 		{
 			const FRayTracingGeometryInitializer& Initializer = P.Geometry->GetInitializer();
@@ -1243,13 +1302,29 @@ public:
 			{
 				Tracker->Assert(Segment.VertexBuffer->GetWholeResourceIdentity(), ERHIAccess::SRVCompute);
 			}
+
+			for (const FRHIRayTracingGeometryOpacityMicromapLink& Link : Initializer.SegmentsOpacityMicromaps)
+			{
+				if (Link.IndexBuffer)
+				{
+					Tracker->Assert(Link.IndexBuffer->GetWholeResourceIdentity(), ERHIAccess::SRVCompute);
+				}
+				// #hwrt_todo: assert that Link.MicromapArray is in BVHRead state once explicit transitions for OMM are implemented
+			}
 		}
 
 		RHIContext->RHIBuildAccelerationStructures(Params, ScratchBufferRange);
 	}
 
+	virtual void RHIBuildAccelerationStructures(TConstArrayView<FRHIOpacityMicromapBuildParams> Params, const FRHIBufferRange& ScratchBufferRange) override final
+	{
+		// #hwrt_todo: explicit transitions and state validation for OMMs
+		RHIContext->RHIBuildAccelerationStructures(Params, ScratchBufferRange);
+	}
+
 	virtual void RHIBuildAccelerationStructures(TConstArrayView<FRayTracingSceneBuildParams> Params) override final
 	{
+		// #hwrt_todo: validate all referenced BLAS states
 		for (const FRayTracingSceneBuildParams& P : Params)
 		{
 			if (P.Scene)
@@ -1280,6 +1355,7 @@ public:
 		FRHIShaderBindingTable* SBT, const FRayTracingShaderBindings& GlobalResourceBindings,
 		uint32 Width, uint32 Height) override final
 	{
+		FValidationRHI::ValidateRayTracingPipelineOpacityMicromaps(RayTracingPipelineState, RayGenShader, GlobalResourceBindings);
 		SBT->ValidateStateForDispatch(Tracker);
 		RHIContext->RHIRayTraceDispatch(RayTracingPipelineState, RayGenShader, SBT, GlobalResourceBindings, Width, Height);
 	}
@@ -1292,6 +1368,7 @@ public:
 		Tracker->Assert(ArgumentBuffer->GetWholeResourceIdentity(), ERHIAccess::IndirectArgs);
 		Tracker->Assert(ArgumentBuffer->GetWholeResourceIdentity(), ERHIAccess::SRVCompute);
 
+		FValidationRHI::ValidateRayTracingPipelineOpacityMicromaps(RayTracingPipelineState, RayGenShader, GlobalResourceBindings);
 		SBT->ValidateStateForDispatch(Tracker);
 		RHIContext->RHIRayTraceDispatchIndirect(RayTracingPipelineState, RayGenShader, SBT, GlobalResourceBindings, ArgumentBuffer, ArgumentOffset);
 	}

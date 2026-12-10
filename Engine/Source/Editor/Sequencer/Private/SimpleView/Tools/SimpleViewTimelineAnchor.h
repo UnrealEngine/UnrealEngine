@@ -1,4 +1,5 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -27,12 +28,13 @@ struct FSimpleViewTimelineAnchor
 		return FrameTime == InOther.FrameTime;
 	}
 
+	/** Calculate the geometry for this anchor based on the supplied base timeline geometry from a paint pass. */
 	void GetPaintGeometry(const TSharedRef<UE::Sequencer::ToolableTimeline::FToolableTimeline>& InTimeline
 		, const FGeometry& InGeometry
 		, FGeometry& OutAnchorBarGeometry
 		, FGeometry& OutCloseButtonGeometry) const;
 
-	/** Calculate the geometry for this anchor based on the supplied geometry. */
+	/** Calculate the geometry for this anchor based on the supplied full time slider geometry from a mouse event. */
 	void GetHitGeometry(const TSharedRef<UE::Sequencer::ToolableTimeline::FToolableTimeline>& InTimeline
 		, const FGeometry& InGeometry
 		, FGeometry& OutAnchorBarGeometry

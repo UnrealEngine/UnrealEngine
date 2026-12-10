@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "RewindDebugger.h"
 
@@ -9,7 +10,6 @@
 #include "EditorModeManager.h"
 #include "Editor/UnrealEdEngine.h"
 #include "Framework/Application/SlateApplication.h"
-#include "HAL/PlatformFileManager.h"
 #include "IDesktopPlatform.h"
 #include "IPIEAuthorizer.h"
 #include "IRewindDebuggerExtension.h"
@@ -33,6 +33,7 @@
 #include "ToolMenus.h"
 #include "TraceSessionsManager.h"
 #include "UnrealEdGlobals.h"
+#include "VisualLogger/VisualLogger.h"
 #include "Widgets/Docking/SDockTab.h"
 #include "Widgets/Input/SNumericEntryBox.h"
 #include "Widgets/Layout/SSpacer.h"
@@ -251,6 +252,14 @@ void FRewindDebugger::OnPIEPaused(bool bSimulating)
 	bPIESimulating = false;
 	ControlState = EControlState::Pause;
 
+	// Disable the immediate render sink to prevent any code that still emits during pause from producing visible 2x opacity on alpha-blended shapes.
+	// Save the user's pre-pause state and force immediate render off for the duration of the pause; OnPIEResumed restores it.
+	bImmediateRenderEnabledBeforePIEPause = FVisualLogger::IsImmediateRenderEnabled();
+	if (bImmediateRenderEnabledBeforePIEPause)
+	{
+		FVisualLogger::SetImmediateRenderEnabled(false);
+	}
+
 	if (ShouldAutoEject() && FPlayWorldCommandCallbacks::IsInPIE())
 	{
 		bool CanEject = false;
@@ -269,6 +278,13 @@ void FRewindDebugger::OnPIEPaused(bool bSimulating)
 void FRewindDebugger::OnPIEResumed(bool bSimulating)
 {
 	bPIESimulating = true;
+
+	// Restore the immediate-render state we captured in OnPIEPaused. No-op if the user was not using it (the typical case).
+	if (bImmediateRenderEnabledBeforePIEPause)
+	{
+		FVisualLogger::SetImmediateRenderEnabled(true);
+		bImmediateRenderEnabledBeforePIEPause = false;
+	}
 
 	if (IsRecordingLocalSession())
 	{
@@ -618,7 +634,20 @@ void FRewindDebugger::OpenTrace()
 
 bool FRewindDebugger::CanClearAnalysis() const
 {
+	if (IsRecordingSelectedAnalysisSession())
+	{
+		return false;
+	}
+
 	return GetAnalysisSession() != nullptr || RecordingDuration.Get() > 0.f;
+}
+
+bool FRewindDebugger::IsRecordingSelectedAnalysisSession() const
+{
+	return RecordingControls
+		&& SelectedDescriptor.IsValid()
+		&& SelectedDescriptor.RemoteSessionID.IsValid()
+		&& RecordingControls->IsRecordingSession(SelectedDescriptor.RemoteSessionID);
 }
 
 void FRewindDebugger::ClearAnalysis()
@@ -958,7 +987,8 @@ void FRewindDebugger::GetScrubTimeInformation(double InDebugTime, FScrubTimeInfo
 
 			if (EventCount > 0)
 			{
-				int ScrubFrameIndex = InOutTimeInformation.FrameIndex;
+				// The cached frame index may exceed the event count, since FGameplayProvider restarts the timeline and recordings replace one another.
+				int ScrubFrameIndex = FMath::Min<int64>(InOutTimeInformation.FrameIndex, static_cast<int64>(EventCount) - 1);
 				const FRecordingInfoMessage& FirstEvent = Recording->GetEvent(0);
 				const FRecordingInfoMessage& LastEvent = Recording->GetEvent(EventCount - 1);
 
@@ -1466,7 +1496,7 @@ void FRewindDebugger::TrackSelectionChanged(const TSharedPtr<RewindDebugger::FRe
 		const FLevelEditorModule& LevelEditorModule = FModuleManager::GetModuleChecked<FLevelEditorModule>("LevelEditor");
 		const TSharedPtr<FTabManager> LevelEditorTabManager = LevelEditorModule.GetLevelEditorTabManager();
 
-		const TSharedPtr<SDockTab> DetailsTab = LevelEditorTabManager->TryInvokeTab(FRewindDebuggerModule::DetailsTabName );
+		const TSharedPtr<SDockTab> DetailsTab = LevelEditorTabManager->TryInvokeTab(FRewindDebuggerModule::DetailsTabName);
 
 		if (DetailsTab.IsValid())
 		{
@@ -1608,9 +1638,13 @@ void FRewindDebugger::MakeWorldsMenu(UToolMenu* Menu)
 {
 	const FRewindDebugger* RewindDebugger = Instance();
 
-	FToolMenuSection& ServerWorldsSection = Menu->AddSection("Server Worlds", LOCTEXT("Server", "Server"));
-	FToolMenuSection& GameWorldsSection = Menu->AddSection("Game Worlds", LOCTEXT("Game Worlds", "Game Worlds"));
-	FToolMenuSection& OtherWorldsSection = Menu->AddSection("Other Worlds", LOCTEXT("Other Worlds", "Other Worlds"));
+	Menu->AddSection("Server Worlds", LOCTEXT("Server", "Server"));
+	Menu->AddSection("Game Worlds", LOCTEXT("Game Worlds", "Game Worlds"));
+	Menu->AddSection("Other Worlds", LOCTEXT("Other Worlds", "Other Worlds"));
+	// Re-resolve after all adds; later AddSection calls can reallocate Sections and dangle earlier refs.
+	FToolMenuSection& ServerWorldsSection = Menu->FindOrAddSection("Server Worlds");
+	FToolMenuSection& GameWorldsSection = Menu->FindOrAddSection("Game Worlds");
+	FToolMenuSection& OtherWorldsSection = Menu->FindOrAddSection("Other Worlds");
 
 	OtherWorldsSection.AddSubMenu("Other Worlds",
 		LOCTEXT("Other Worlds", "Other Worlds"),
@@ -1795,7 +1829,7 @@ void FRewindDebugger::RegisterToolBar()
 					return UToolMenus::Get()->GenerateWidget(MenuName, Context);
 				})
 			),
-			FText::GetEmpty(),
+			LOCTEXT("PlaybackOptionsLabel", "Playback Speed"),
 			LOCTEXT("PlaybackOptionsTooltip", "Playback options")
 		));
 		PlayBackOptions.StyleNameOverride = FName("RewindDebugger.Toolbar.Primary");
@@ -1867,7 +1901,7 @@ void FRewindDebugger::RegisterToolBar()
 			}));
 	}
 
-	// Preview world selector — sits after TraceActions
+	// Preview world selector - sits after TraceActions
 	{
 		RegisterPreviewMenu();
 
@@ -1889,7 +1923,7 @@ void FRewindDebugger::RegisterToolBar()
 		));
 	}
 	
-	// Categories section — populated by the Visual Logger plugin with per-category record/display filters.
+	// Categories section - populated by the Visual Logger plugin with per-category record/display filters.
 	{
 		FToolMenuSection& CategoriesSection = Menu->FindOrAddSection("CategoriesControls");
 		CategoriesSection.AddEntry(FToolMenuEntry::InitComboButton(

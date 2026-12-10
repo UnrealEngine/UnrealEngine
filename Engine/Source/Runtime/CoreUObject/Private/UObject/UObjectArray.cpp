@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 	UnObjArray.cpp: Unreal array of all objects
@@ -317,7 +318,15 @@ void FUObjectArray::AllocateUObjectIndex(UObjectBase* Object, EInternalObjectFla
 #endif
 
 #if UE_WITH_REMOTE_OBJECT_HANDLE
-	ObjectItem->SetRemoteId(RemoteId);
+	// Objects created before the UObjectArray (see DeferredRegister::DeferredRegister) may already have an Id assigned.
+	// It needs to be identical to the one we're assigning here.
+	checkf(!Object->GetRemoteId().IsValid() || Object->GetRemoteId() == RemoteId, TEXT("Attempting to change an existing object remote id (%s) to (%s) when constructing %s"),
+		*Object->GetRemoteId().ToString(ERemoteIdToStringVerbosity::Id),
+		*RemoteId.ToString(ERemoteIdToStringVerbosity::Id),
+		*Object->GetFName().ToString());
+	Object->SetRemoteId(RemoteId);
+	// Sanity check: every UObject must have a valid remote id assigned by the time it's added to the global array.
+	checkf(Object->GetRemoteId().IsValid(), TEXT("UObject %s was constructed without a valid RemoteId"), *Object->GetFName().ToString());
 #endif // UE_WITH_REMOTE_OBJECT_HANDLE
 	Object->InternalIndex = Index;
 
@@ -351,7 +360,7 @@ void FUObjectArray::ResetSerialNumber(UObjectBase* Object)
 	checkSlow(ObjectItem);
 	ObjectItem->SerialNumber = 0;
 #if UE_WITH_REMOTE_OBJECT_HANDLE
-	ObjectItem->RemoteId = FRemoteObjectId();
+	Object->RemoteIdPrivate = FRemoteObjectId();
 #endif
 }
 
@@ -422,7 +431,8 @@ void FUObjectArray::FreeUObjectIndex(UObjectBase* Object)
 	ObjectItem->ClusterRootIndex = 0;
 	ObjectItem->SerialNumber = 0;
 #if UE_WITH_REMOTE_OBJECT_HANDLE
-	ObjectItem->RemoteId = FRemoteObjectId();
+	// The id lives on the object; clear it before the slot is recycled. Set the member directly to avoid localizing an invalid id.
+	Object->RemoteIdPrivate = FRemoteObjectId();
 #endif
 	Object->InternalIndex = INDEX_NONE;
 

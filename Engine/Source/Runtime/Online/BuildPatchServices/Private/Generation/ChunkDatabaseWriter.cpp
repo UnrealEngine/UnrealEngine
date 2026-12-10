@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Generation/ChunkDatabaseWriter.h"
 #include "HAL/ThreadSafeBool.h"
@@ -183,6 +184,7 @@ namespace BuildPatchServices
 			TUniquePtr<FMemoryWriter> MemoryWriter;
 			uint64 LastHeaderWrite = 0;
 			int64 FileDataPos = 0;
+			bool bHeaderDirty = true;
 			auto SendHeaderMessage = [&]()
 			{
 				DataMessage.Reset(new FDataMessage(0));
@@ -194,6 +196,7 @@ namespace BuildPatchServices
 				MessageCount.Increment();
 				ThreadTrigger->Trigger();
 				LastHeaderWrite = FStatsCollector::GetCycles();
+				bHeaderDirty = false; // Header now reflects all currently queued chunks
 				return NumBytesSent;
 			};
 			FileDataPos = SendHeaderMessage();
@@ -230,6 +233,7 @@ namespace BuildPatchServices
 						                       : SaveResult == EChunkSaveResult::SerializationError ? ConstructionErrorCodes::SerializationError
 						                       : ConstructionErrorCodes::UnknownFail;
 						InstallerError.SetError(EBuildPatchInstallError::FileConstructionFail, ErrorCode);
+						break;
 					}
 
 					// Set the positional data in the header.
@@ -250,12 +254,14 @@ namespace BuildPatchServices
 					DataPipe.Enqueue(MakeShareable(DataMessage.Release()));
 					MessageCount.Increment();
 					ThreadTrigger->Trigger();
+					bHeaderDirty = true; // Header is now stale, this chunk's position isn't written to disk yet
 
 					// Pop the chunk we just saved out.
 					bSuccess = ChunkReferenceTracker.PopReference(ChunkDataId);
 					if (!bSuccess)
 					{
 						InstallerError.SetError(EBuildPatchInstallError::InitializationError, InitializationErrorCodes::ChunkReferenceTracking);
+						// Keep bHeaderDirty unchanged, failed PopReference doesn't affect already-queued chunk data.
 					}
 					else if (Configuration.HeaderUpdateFrequency > 0.0f)
 					{
@@ -279,9 +285,11 @@ namespace BuildPatchServices
 					FPlatformProcess::Sleep(0.5f);
 				}
 			}
-			if (bSuccess)
+			
+			// Save header for successfully queued chunks even if the last chunk failed.
+			if (bHeaderDirty)
 			{
-				// Write back the header with all chunk positions now filled out accurately.
+				UE_LOG(LogChunkDatabaseWriter, Log, TEXT("Saving header: bSuccess=%d bShouldCancel=%d bHeaderDirty=%d"), bSuccess, (bool)bShouldCancel, bHeaderDirty);
 				SendHeaderMessage();
 			}
 
@@ -308,7 +316,9 @@ namespace BuildPatchServices
 		TArray<FString> FilesCreated;
 		TSharedPtr<FDataMessage, ESPMode::ThreadSafe> DataMessage;
 		TUniquePtr<FArchive> CurrentFile;
-		while (bSuccess && !bShouldCancel && !InstallerError.HasError())
+		// We monitor by bProcessingComplete to process the queue till the end, ensuring any pending
+		// header updates are written even when cancelled (for download resume support).
+		while (bSuccess)
 		{
 			// See if we have a message.
 			if (DataPipe.Dequeue(DataMessage))
@@ -359,6 +369,11 @@ namespace BuildPatchServices
 					ActivityRecord.CyclesEnd = FStatsCollector::GetCycles();
 					FileConstructorStat.OnAfterWrite(ActivityRecord);
 					FileConstructorStat.OnFileProgress(CurrentFile->GetArchiveName(), CurrentFile->TotalSize());
+					const bool bIsHeaderWrite = DataMessage->DataInfo == 0;
+					if (bIsHeaderWrite && bProcessingComplete)
+					{
+						UE_LOG(LogChunkDatabaseWriter, Log , TEXT("Header update written to %s, error=%d"), *CurrentFile->GetArchiveName(), CurrentFile->IsError());
+					}
 					ProcessedNumChunksFloat += 1.0f;
 					HandleProgress(ProcessedNumChunksFloat / TotalNumChunksFloat);
 				}

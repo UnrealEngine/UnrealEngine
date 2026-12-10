@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -6,8 +7,9 @@
 
 #include "DisplayClusterLaunchEditorProjectSettings.generated.h"
 
-UENUM()
-enum EDisplayClusterLaunchLogVerbosity : int
+/** Log verbosity of a category on launched nodes (-LogCmds). Names match ELogVerbosity. */
+UENUM(BlueprintType)
+enum class EDisplayClusterLaunchLogVerbosity : uint8
 {
 	/** Always prints a fatal error to console (and log file) and crashes (even if logging is disabled) */
 	Fatal,
@@ -43,24 +45,39 @@ enum EDisplayClusterLaunchLogVerbosity : int
 	VeryVerbose
 };
 
-USTRUCT()
-struct FDisplayClusterLaunchLoggingConstruct
+/** A log category and the verbosity launched nodes use for it. */
+USTRUCT(BlueprintType)
+struct DISPLAYCLUSTERLAUNCHEDITOR_API FDisplayClusterLaunchLoggingConstruct
 {
 	GENERATED_BODY()
 
-	UPROPERTY(config, EditAnywhere, Category="nDisplay Launch Settings")
+	/** Log category name, e.g. LogDisplayClusterRender. None = the entry is ignored. */
+	UPROPERTY(config, EditAnywhere, BlueprintReadWrite, Category="nDisplay Launch Settings")
 	FName Category;
 
-	UPROPERTY(config, EditAnywhere, Category="nDisplay Launch Settings")
-	TEnumAsByte<EDisplayClusterLaunchLogVerbosity> VerbosityLevel = EDisplayClusterLaunchLogVerbosity::VeryVerbose;
+	UPROPERTY(config, EditAnywhere, BlueprintReadWrite, Category="nDisplay Launch Settings")
+	EDisplayClusterLaunchLogVerbosity VerbosityLevel = EDisplayClusterLaunchLogVerbosity::VeryVerbose;
 };
 
-UCLASS(config = DisplayClusterLaunch, defaultconfig)
+/**
+ * nDisplay Launch settings (Project Settings > Plugins > nDisplay Launch). Script edits (edit_property,
+ * set_editor_property) are saved to the project's DefaultDisplayClusterLaunch.ini, like edits in the Project Settings window.
+ * A script edit always applies to the session; it is saved only when that file is writable (a failed save is logged as an
+ * error naming the file).
+ */
+UCLASS(config = DisplayClusterLaunch, defaultconfig, BlueprintType)
 class DISPLAYCLUSTERLAUNCHEDITOR_API UDisplayClusterLaunchEditorProjectSettings : public UObject
 {
 	GENERATED_BODY()
 	
 public:
+
+	//~ Begin UObject interface
+	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+	//~ End UObject interface
+
+	/** The -LogCmds value built from Logging: "Category Verbosity" pairs separated by ", ". Empty when there are none. */
+	FString GetLogCommands() const;
 
 	/**
 	 * If true, the editor will be closed on session launch to optimize session performance.

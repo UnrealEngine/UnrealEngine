@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -7,7 +8,7 @@
 #include "ContextDataWidgetExtension.generated.h"
 
 /**
- * This extention is just a data container that can be used to attach arbitrary data to a widget
+ * This extention holds info that can be used to resolve vms that use the context creation type.
  */
 UCLASS()
 class UContextDataWidgetExtension : public UUserWidgetExtension
@@ -42,7 +43,21 @@ public:
 		}
 	}
 
+	const UUserWidget* GetContextWidget() const
+	{
+		return ContextWidget;
+	}
+
+	void SetContextWidget(const UUserWidget* Widget)
+	{
+		ensure(!ContextWidget);
+		ContextWidget = Widget;
+	}
+
 private:
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<UObject>> ContextData;
+
+	UPROPERTY(Transient)
+	TObjectPtr<const UUserWidget> ContextWidget;
 };

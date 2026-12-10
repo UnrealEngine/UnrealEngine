@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -13,6 +14,8 @@ namespace UE::PCG::EditorMode
 
 	namespace Actor
 	{
+		/** Level that tool actors are spawned in: the world's current level, or its persistent level if there is none. */
+		ULevel* GetSpawnLevel(UWorld* World);
 		/** Spawn an actor for the toolkit with spawn parameters. */
 		AActor* Spawn(const UPCGActorHelpers::FSpawnDefaultActorParams& SpawnParams);
 		/** Spawn an actor for the toolkit with explicit parameters. */

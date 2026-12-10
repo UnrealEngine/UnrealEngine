@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -25,4 +26,7 @@ public:
 
 	/** Requires the landscape editor mode, if active, to invalidate all of its thumbnails */
 	virtual void RegenerateLayerThumbnails() = 0;
+
+	/** Snaps all existing foliage instances to the landscapes in the editor world */
+	virtual void SnapFoliageInstances() = 0;
 };

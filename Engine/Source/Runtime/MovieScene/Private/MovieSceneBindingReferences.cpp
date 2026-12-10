@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "MovieSceneBindingReferences.h"
 #include "IMovieSceneBoundObjectProxy.h"
@@ -259,7 +260,7 @@ void FMovieSceneBindingReferences::RemoveObjects(const FGuid& ObjectId, const TA
 {
 	const int32 StartIndex = Algo::LowerBoundBy(SortedReferences, ObjectId, &FMovieSceneBindingReference::ID);
 
-	for (int32 Index = StartIndex; Index < SortedReferences.Num() && SortedReferences[Index].ID == ObjectId; ++Index)
+	for (int32 Index = StartIndex; Index < SortedReferences.Num() && SortedReferences[Index].ID == ObjectId;)
 	{
 		UObject* ResolvedObject = SortedReferences[Index].Locator.SyncFind(InContext);
 		ResolvedObject = UE::MovieScene::FindBoundObjectProxy(ResolvedObject);
@@ -279,7 +280,7 @@ void FMovieSceneBindingReferences::RemoveInvalidObjects(const FGuid& ObjectId, U
 {
 	const int32 StartIndex = Algo::LowerBoundBy(SortedReferences, ObjectId, &FMovieSceneBindingReference::ID);
 
-	for (int32 Index = StartIndex; Index < SortedReferences.Num() && SortedReferences[Index].ID == ObjectId; ++Index)
+	for (int32 Index = StartIndex; Index < SortedReferences.Num() && SortedReferences[Index].ID == ObjectId;)
 	{
 		UObject* ResolvedObject = SortedReferences[Index].Locator.SyncFind(InContext);
 		ResolvedObject = UE::MovieScene::FindBoundObjectProxy(ResolvedObject);

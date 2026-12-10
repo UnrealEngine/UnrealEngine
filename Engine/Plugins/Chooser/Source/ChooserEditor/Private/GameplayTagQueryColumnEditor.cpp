@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "GameplayTagQueryColumnEditor.h"
 
@@ -7,6 +8,7 @@
 #include "GameplayTagQueryColumn.h"
 #include "ObjectChooserWidgetFactories.h"
 #include "OutputGameplayTagQueryColumn.h"
+#include "ScopedTransaction.h"
 #include "SGameplayTagQueryEntryBox.h"
 #include "SGameplayTagWidget.h"
 #include "SPropertyAccessChainWidget.h"
@@ -73,12 +75,15 @@ TSharedRef<SWidget> CreateGameplayTagQueryColumnWidget(UChooserTable* Chooser, F
 		})
 		.ReadOnly(false)
 		.DescriptionMaxWidth(1000.f)
-		.OnTagQueryChanged_Lambda([GameplayTagQueryColumn, Row](const FGameplayTagQuery& UpdatedQuery)
+		.OnTagQueryChanged_Lambda([Chooser, GameplayTagQueryColumn, Row](const FGameplayTagQuery& UpdatedQuery)
 		{
+			const FScopedTransaction Transaction(LOCTEXT("Edit Gameplay Tag Query", "Edit Gameplay Tag Query"));
+			Chooser->Modify(true);
 			if (GameplayTagQueryColumn->RowValues.IsValidIndex(Row))
 			{
 				GameplayTagQueryColumn->RowValues[Row] = UpdatedQuery;
 			}
+			Chooser->PostEditChange();
 		});
 }
 
@@ -113,12 +118,15 @@ TSharedRef<SWidget> CreateOutputGameplayTagQueryColumnWidget(UChooserTable* Choo
 		})
 		.ReadOnly(false)
 		.DescriptionMaxWidth(1000.f)
-		.OnTagQueryChanged_Lambda([OutputGameplayTagQueryColumn, Row](const FGameplayTagQuery& UpdatedQuery)
+		.OnTagQueryChanged_Lambda([Chooser, OutputGameplayTagQueryColumn, Row](const FGameplayTagQuery& UpdatedQuery)
 		{
+			const FScopedTransaction Transaction(LOCTEXT("Edit Output Gameplay Tag Query", "Edit Output Gameplay Tag Query"));
+			Chooser->Modify(true);
 			if (OutputGameplayTagQueryColumn->RowValues.IsValidIndex(Row))
 			{
 				OutputGameplayTagQueryColumn->RowValues[Row] = UpdatedQuery;
 			}
+			Chooser->PostEditChange();
 		});
 }
 

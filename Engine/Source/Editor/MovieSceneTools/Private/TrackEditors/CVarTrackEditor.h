@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -88,6 +89,7 @@ public:
 	virtual void ResizeSection(ESequencerSectionResizeMode ResizeMode, FFrameNumber ResizeTime) override;
 	virtual void BeginSlipSection() override;
 	virtual void SlipSection(FFrameNumber SlipTime) override;
+	UE_DEPRECATED_OVERRIDE(5.4, "Please call GetSectionHeight(const FViewDensityInfo& ViewDensity) instead.")
 	virtual float GetSectionHeight() const { return SequencerSectionConstants::DefaultSectionHeight*3.f; }
 
 private:

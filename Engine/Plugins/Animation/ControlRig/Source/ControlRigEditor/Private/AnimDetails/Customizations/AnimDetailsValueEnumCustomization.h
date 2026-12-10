@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -39,8 +40,17 @@ namespace UE::ControlRigEditor
 		/** Returns the enum type */
 		const UEnum* GetEnumType() const;
 
+		/** Returns the enum values the control's limits allow, or an empty array if the limits don't restrict the choice */
+		TArray<int32> GetLimitedEnumValues() const;
+
 		/** Returns the current enum index */
 		int32 GetEnumIndex() const;
+
+		/** Returns true if the enum's reset to default button is visible, that is the enum index differs from the control's default */
+		bool IsResetToDefaultVisible() const;
+
+		/** Resets the enum index to the control's default and propagates it, replacing the standard cached reset path */
+		void OnResetToDefaultClicked();
 
 		/** Property handle for the EnumIndex property */
 		TSharedPtr<IPropertyHandle> EnumIndexPropertyHandle;

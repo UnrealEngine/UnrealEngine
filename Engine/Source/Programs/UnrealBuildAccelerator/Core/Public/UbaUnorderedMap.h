@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -163,6 +164,11 @@ namespace uba
 
 		size_type size() const { return m_size; }
 		bool empty() const { return m_size == 0; }
+
+		#if UBA_FIND_MEM_LEAK
+		u64 GetMemoryLeakNodeBytes() const { return u64(m_size) * sizeof(Node); }
+		u64 GetMemoryLeakBucketBytes() const { return u64(m_bucketCount) * sizeof(Node*); }
+		#endif
 
 		iterator       begin()       { return first_iter<iterator>(); }
 		iterator       end()         { return iterator(this, m_bucketCount, nullptr); }
@@ -595,6 +601,11 @@ namespace uba
 
 		size_type size() const { return m_size; }
 		bool empty() const { return m_size == 0; }
+
+		#if UBA_FIND_MEM_LEAK
+		u64 GetMemoryLeakNodeBytes() const { return u64(m_size) * sizeof(Node); }
+		u64 GetMemoryLeakBucketBytes() const { return u64(m_bucketCount) * sizeof(Node*); }
+		#endif
 
 		iterator begin()       { return first_iter(); }
 		iterator end()         { return iterator(this, m_bucketCount, nullptr); }

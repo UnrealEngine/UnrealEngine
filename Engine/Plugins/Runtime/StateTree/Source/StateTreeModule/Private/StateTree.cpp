@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "StateTree.h"
 #include "Containers/RingBuffer.h"
@@ -184,7 +185,7 @@ const UStateTreeExtension* UStateTree::K2_GetExtension(TSubclassOf<UStateTreeExt
 	return nullptr;
 }
 
-UE_AUTORTFM_ALWAYS_OPEN
+AUTORTFM_OPEN
 static int32 GetThreadIndexForSharedInstanceData()
 {
 	// Create a unique index for each thread.
@@ -444,7 +445,7 @@ EDataValidationResult UStateTree::IsDataValid(FDataValidationContext& Context) c
 			const uint32 CurrentHash = UE::StateTree::Delegates::OnRequestEditorHash.Execute(*this);
 			if (CurrentHash != LastCompiledEditorDataHash)
 			{
-				Context.AddWarning(FText::FromString(FString::Printf(TEXT("%s is not compiled. Please recompile the State Tree."), *GetPathName())));
+				Context.AddWarning(FText::FromString(FString::Printf(TEXT("%s is not compiled. Please recompile the State Tree. (CurrentHash: %d, LastCompiledHash: %d)"), *GetPathName(), CurrentHash, LastCompiledEditorDataHash)));
 				return EDataValidationResult::Invalid;
 			}
 		}
@@ -1744,14 +1745,18 @@ FString UStateTree::DebugInternalLayoutAsString() const
 				}
 			};
 
-		DebugString.Appendf(TEXT("\n  [ (Idx) | %32s | %8s ]\n"),
-			TEXT("CompMask"), TEXT("CustTick"));
+		DebugString.Appendf(TEXT("\n  [ (Idx) | %32s | %6s | %6s | %8s | %8s ]\n"),
+			TEXT("CompMask"), TEXT("BufIdx"), TEXT("BitOff"), TEXT("Ctrl"), TEXT("CustTick"));
 		for (int32 StateIndex = 0; StateIndex < States.Num(); ++StateIndex)
 		{
 			const FCompactStateTreeState& State = States[StateIndex];
 			DebugString.Appendf(TEXT("  | (%3d) | "), StateIndex);
 			AppendBinary(State.CompletionTasksMask);
-			DebugString.Appendf(TEXT(" | %3f |\n"), State.CustomTickRate);
+			DebugString.Appendf(TEXT(" | %6d | %6d | %8s | %8f |\n"),
+				State.CompletionTasksMaskBufferIndex,
+				State.CompletionTasksMaskBitsOffset,
+				*UEnum::GetDisplayValueAsText(State.CompletionTasksControl).ToString(),
+				State.CustomTickRate);
 		}
 	}
 
@@ -1801,8 +1806,13 @@ FString UStateTree::DebugInternalLayoutAsString() const
 		NumberOfTasks += State.TasksNum;
 	}
 
-	DebugString.Appendf(TEXT("\nTasks(%d)\n  [ (Idx) | %-30s | %-30s | %12s | %12s | %14s ]\n"),
-		NumberOfTasks, TEXT("State"), TEXT("Name"), TEXT("In Bindings"), TEXT("Out Bindings"), TEXT("Struct Idx"));
+	DebugString.Appendf(TEXT("\nTasks(%d)\n  [ (Idx) | %-30s | %-30s | %6s | %6s | %6s | %12s | %12s | %14s"),
+		NumberOfTasks, TEXT("State"), TEXT("Name"), TEXT("LclIdx"), TEXT("BitIdx"), TEXT("InMask"),
+		TEXT("In Bindings"), TEXT("Out Bindings"), TEXT("Struct Idx"));
+#if WITH_EDITOR
+	DebugString.Appendf(TEXT(" | %-23s"), TEXT("ConsideredForCompletion"));
+#endif
+	DebugString.Append(TEXT(" ]\n"));
 	for (const FCompactStateTreeState& State : States)
 	{
 		if (State.TasksNum)
@@ -1810,26 +1820,45 @@ FString UStateTree::DebugInternalLayoutAsString() const
 			for (int32 TaskIndex = State.TasksBegin; TaskIndex < (State.TasksBegin + State.TasksNum); TaskIndex++)
 			{
 				const FStateTreeTaskBase& Task = Nodes[TaskIndex].Get<const FStateTreeTaskBase>();
-				DebugString.Appendf(TEXT("  | (%3d) | %-30s | %-30s | %12d | %12d | %14s |\n"),
+				const int32 LocalTaskIndex = TaskIndex - State.TasksBegin;
+				const int32 BitIndex = State.CompletionTasksMaskBitsOffset + LocalTaskIndex;
+				const bool bInMask = BitIndex < 32 && (State.CompletionTasksMask & (1u << BitIndex)) != 0;
+				DebugString.Appendf(TEXT("  | (%3d) | %-30s | %-30s | %6d | %6d | %6s | %12d | %12d | %14s"),
 					TaskIndex,
 					*State.Name.ToString(),
 					*Task.Name.ToString(),
+					LocalTaskIndex,
+					BitIndex,
+					bInMask ? TEXT("Yes") : TEXT("No"),
 					Task.BindingsBatch.Get(),
 					Task.OutputBindingsBatch.Get(),
 					*Task.InstanceDataHandle.Describe());
+#if WITH_EDITOR
+				DebugString.Appendf(TEXT(" | %-23s"), Task.bConsideredForCompletion ? TEXT("Yes") : TEXT("No"));
+#endif
+				DebugString.Append(TEXT(" |\n"));
 			}
 		}
 	}
 	for (int32 TaskIndex = GlobalTasksBegin; TaskIndex < (GlobalTasksBegin + GlobalTasksNum); TaskIndex++)
 	{
 		const FStateTreeTaskBase& Task = Nodes[TaskIndex].Get<const FStateTreeTaskBase>();
-		DebugString.Appendf(TEXT("  | (%3d) | %-30s | %-30s | %8d | %12d | %14s |\n"),
+		const int32 LocalTaskIndex = TaskIndex - GlobalTasksBegin;
+		const bool bInMask = LocalTaskIndex < 32 && (CompletionGlobalTasksMask & (1u << LocalTaskIndex)) != 0;
+		DebugString.Appendf(TEXT("  | (%3d) | %-30s | %-30s | %6d | %6d | %6s | %12d | %12d | %14s"),
 			TaskIndex,
 			TEXT("Global"),
 			*Task.Name.ToString(),
+			LocalTaskIndex,
+			LocalTaskIndex,
+			bInMask ? TEXT("Yes") : TEXT("No"),
 			Task.BindingsBatch.Get(),
 			Task.OutputBindingsBatch.Get(),
 			*Task.InstanceDataHandle.Describe());
+#if WITH_EDITOR
+		DebugString.Appendf(TEXT(" | %-23s"), Task.bConsideredForCompletion ? TEXT("Yes") : TEXT("No"));
+#endif
+		DebugString.Append(TEXT(" |\n"));
 	}
 
 	// Conditions

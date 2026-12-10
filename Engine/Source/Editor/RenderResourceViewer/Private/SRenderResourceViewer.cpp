@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "SRenderResourceViewer.h"
+
 #include "Widgets/Input/SSearchBox.h"
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Input/STextComboBox.h"
@@ -8,9 +10,14 @@
 #include "Framework/Commands/Commands.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "RHI.h"
+#include "RHIResourceSnapshot.h"
 #include "ContentBrowserModule.h"
+#include "DesktopPlatformModule.h"
+#include "Framework/Application/SlateApplication.h"
 #include "IContentBrowserSingleton.h"
+#include "IDesktopPlatform.h"
 #include "Developer/TreeMap/Public/STreeMap.h"
+#include "Misc/MessageDialog.h"
 #include "RenderResourceViewerSettings.h"
 #include "Toolkits/GlobalEditorCommonCommands.h"
 
@@ -178,15 +185,26 @@ void SRenderResourceViewerWidget::Construct(const FArguments& InArgs, const TSha
 					RENDER_RESOURCE_VIEWER_ADD_COMBOBOX(LOCTEXT("RTASText", "RTAS"), LOCTEXT("RTASTooltip", "Resource is a Ray Tracing Acceleration Structure. 'Any' will show all resources, 'Yes' only resources which are RTAS and 'No' resources which are not RTAS."), 
 						ComboBoxNames, ComboBoxTypeToName(ShowRTAS), SRenderResourceViewerWidget::OnRTASComboboxChanged)
 
-					// Refresh button to update the resource list
+					// Refresh button to update the resource list from the live RHI
 					+ SHorizontalBox::Slot()
 					.AutoWidth()
 					.Padding(FMargin(0.0f, 0.0f, 10.0f, 0.0f))
 					[
 						SNew(SButton)
-						.Text(LOCTEXT("RefreshText", "Refresh"))
-						.ToolTipText(LOCTEXT("RefreshTooltip", "Refresh the resource list"))
+						.Text(LOCTEXT("RefreshText", "Refresh Live RHI"))
+						.ToolTipText(LOCTEXT("RefreshTooltip", "Update the resource list to reflect the live RHI."))
 						.OnClicked(this, &SRenderResourceViewerWidget::OnRefreshButtonClicked)
+					]
+
+					// Load button for populating the resource list from a snapshot file
+					+ SHorizontalBox::Slot()
+					.AutoWidth()
+					.Padding(FMargin(0.0f, 0.0f, 10.0f, 0.0f))
+					[
+						SNew(SButton)
+						.Text(LOCTEXT("LoadSnapshotText", "Load Snapshot"))
+						.ToolTipText(LOCTEXT("LoadSnapshotTooltip", "Load an RHI resource snapshot file. Other tools in the engine, like Movie Render Graph, write snapshot files."))
+						.OnClicked(this, &SRenderResourceViewerWidget::OnLoadSnapshotButtonClicked)
 					]
 				]
 
@@ -235,6 +253,14 @@ void SRenderResourceViewerWidget::Construct(const FArguments& InArgs, const TSha
 					[
 						SNew(STextBlock)
 						.Text(this, &SRenderResourceViewerWidget::GetResourceSizeText)
+					]
+
+					+ SHorizontalBox::Slot()
+					.Padding(FMargin(20.0f, 0.0f, 10.0f, 0.0f))
+					.AutoWidth()
+					[
+						SNew(STextBlock)
+						.Text(this, &SRenderResourceViewerWidget::GetResourceSourceText)
 					]
 				]
 
@@ -310,6 +336,7 @@ void SRenderResourceViewerWidget::RefreshNodes(bool bUpdateRHIResources)
 	{
 		RHIResources.Reset();
 		RHIGetTrackedResourceStats(RHIResources);
+		ResourceSourceText = LOCTEXT("LiveResourceSource", "Source: Live RHI");
 	}
 #endif
 
@@ -406,6 +433,68 @@ void SRenderResourceViewerWidget::OnColumnSortModeChanged(const EColumnSortPrior
 FText SRenderResourceViewerWidget::GetResourceSizeText() const
 {
 	return FText::FromString(RenderResourceViewerInternal::GetFormatedSize(TotalResourceSize));
+}
+
+FText SRenderResourceViewerWidget::GetResourceSourceText() const
+{
+	return ResourceSourceText.IsEmpty() ? LOCTEXT("NoResourceSource", "Source: Not loaded") : ResourceSourceText;
+}
+
+bool SRenderResourceViewerWidget::LoadSnapshotFile(const FString& Filename, FString* OutError)
+{
+	UE::RHIResourceSnapshot::FSnapshot Snapshot;
+	if (!UE::RHIResourceSnapshot::LoadFromFile(Filename, Snapshot, OutError))
+	{
+		return false;
+	}
+
+	ApplySnapshot(MoveTemp(Snapshot));
+	return true;
+}
+
+void SRenderResourceViewerWidget::ApplySnapshot(UE::RHIResourceSnapshot::FSnapshot&& Snapshot)
+{
+	RHIResources = MoveTemp(Snapshot.Resources);
+	ResourceSourceText = FText::Format(
+		LOCTEXT("SnapshotResourceSource", "Source: Snapshot [{0} - {1}]"),
+		FText::FromString(Snapshot.Metadata.CaptureReason),
+		FText::FromString(Snapshot.Metadata.CaptureName));
+
+	// Don't refresh from the live RHI when populating via a snapshot file
+	RefreshNodes(false);
+}
+
+FReply SRenderResourceViewerWidget::OnLoadSnapshotButtonClicked()
+{
+	IDesktopPlatform* DesktopPlatform = FDesktopPlatformModule::Get();
+	if (!DesktopPlatform)
+	{
+		return FReply::Handled();
+	}
+
+	TArray<FString> OpenFilenames;
+	const bool bOpened = DesktopPlatform->OpenFileDialog(
+		FSlateApplication::Get().FindBestParentWindowHandleForDialogs(nullptr),
+		LOCTEXT("OpenSnapshotDialogTitle", "Open RHI Resource Snapshot").ToString(),
+		FPaths::ProfilingDir(),
+		TEXT(""),
+		TEXT("RHI Resource Snapshot (*.rhiresourcesnapshot)|*.rhiresourcesnapshot|All Files (*.*)|*.*"),
+		EFileDialogFlags::None,
+		OpenFilenames);
+
+	if (!bOpened || OpenFilenames.IsEmpty())
+	{
+		return FReply::Handled();
+	}
+
+	FString Error;
+	if (!LoadSnapshotFile(OpenFilenames[0], &Error))
+	{
+		FMessageDialog::Open(EAppMsgType::Ok, FText::Format(LOCTEXT("LoadSnapshotFailed", "Failed to load RHI resource snapshot:\n{0}"), FText::FromString(Error)));
+		return FReply::Handled();
+	}
+
+	return FReply::Handled();
 }
 
 FReply SRenderResourceViewerWidget::OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent)

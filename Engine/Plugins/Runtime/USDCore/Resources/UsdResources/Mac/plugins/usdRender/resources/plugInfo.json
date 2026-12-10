@@ -70,7 +70,7 @@
                     }
                 }
             }, 
-            "LibraryPath": "../../../../../Source/ThirdParty/USD/Mac/lib/libusd_usdRender.dylib", 
+            "LibraryPath": "../../../../../Source/ThirdParty/USD/3.13/Mac/lib/libusd_usdRender.dylib", 
             "Name": "usdRender", 
             "ResourcePath": "resources", 
             "Root": "..", 

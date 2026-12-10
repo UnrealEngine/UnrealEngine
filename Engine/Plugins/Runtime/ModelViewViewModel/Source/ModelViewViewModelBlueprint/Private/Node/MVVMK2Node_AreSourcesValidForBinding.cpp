@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Node/MVVMK2Node_AreSourcesValidForBinding.h"
 
@@ -6,6 +7,7 @@
 #include "BlueprintNodeSpawner.h"
 #include "EdGraph/EdGraphPin.h"
 #include "EdGraphSchema_K2.h"
+#include "Engine/BlueprintGeneratedClass.h"
 #include "Kismet2/CompilerResultsLog.h"
 #include "KismetCompiledFunctionContext.h"
 #include "KismetCompiler.h"
@@ -61,8 +63,12 @@ void UMVVMK2Node_AreSourcesValidForBinding::ExpandNode(FKismetCompilerContext& C
 
 	UK2Node_CallFunction* CallGetViewNode = CompilerContext.SpawnIntermediateNode<UK2Node_CallFunction>(this, SourceGraph);
 	{
-		CallGetViewNode->FunctionReference.SetExternalMember(GET_FUNCTION_NAME_CHECKED(UMVVMSubsystem, K2_GetViewFromUserWidget), UMVVMSubsystem::StaticClass());
+		CallGetViewNode->FunctionReference.SetExternalMember(GET_FUNCTION_NAME_CHECKED(UMVVMSubsystem, K2_GetViewForClass), UMVVMSubsystem::StaticClass());
 		CallGetViewNode->AllocateDefaultPins();
+
+		// The key is only valid for this class's view.
+		UEdGraphPin* OwningClassPin = CallGetViewNode->FindPinChecked(FName("OwningClass"));
+		OwningClassPin->DefaultObject = CompilerContext.NewClass;
 	}
 
 	UK2Node_Self* SelfNode = CompilerContext.SpawnIntermediateNode<UK2Node_Self>(this, SourceGraph);
@@ -86,11 +92,11 @@ void UMVVMK2Node_AreSourcesValidForBinding::ExpandNode(FKismetCompilerContext& C
 
 	// Casting subsytem.result into MVVMSubsystem
 	CallGetSubsystemNode->GetReturnValuePin()->PinType = CallGetViewNode->FindPinChecked(UEdGraphSchema_K2::PN_Self)->PinType;
-	// subsystem.result to GetViewFromUserWidget.target
+	// subsystem.result to GetViewForClass.target
 	ensure(Schema->TryCreateConnection(CallGetSubsystemNode->GetReturnValuePin(), CallGetViewNode->FindPinChecked(UEdGraphSchema_K2::PN_Self)));
-	// self to GetViewFromUserWidget.UserWidget
+	// self to GetViewForClass.UserWidget
 	ensure(Schema->TryCreateConnection(SelfNode->FindPinChecked(UEdGraphSchema_K2::PN_Self), CallGetViewNode->FindPinChecked(FName("UserWidget"))));
-	// GetViewFromUserWidget.Result to AreSourcesValidForBinding.target
+	// GetViewForClass.Result to AreSourcesValidForBinding.target
 	ensure(Schema->TryCreateConnection(CallGetViewNode->FindPinChecked(UEdGraphSchema_K2::PN_ReturnValue), CallAreSourcesValidForBindingNode->FindPinChecked(UEdGraphSchema_K2::PN_Self)));
 	// AreSourcesValidForBinding.result to branch.condition
 	ensure(Schema->TryCreateConnection(CallAreSourcesValidForBindingNode->FindPinChecked(UEdGraphSchema_K2::PN_ReturnValue), BranchNode->GetConditionPin()));

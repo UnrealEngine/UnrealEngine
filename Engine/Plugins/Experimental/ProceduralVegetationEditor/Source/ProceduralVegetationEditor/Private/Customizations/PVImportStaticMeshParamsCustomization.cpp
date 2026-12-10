@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "PVImportStaticMeshParamsCustomization.h"
 
@@ -65,7 +66,7 @@ namespace PVImportStaticMeshParamsCustomization
 			return false;
 		}
 
-		const UStaticMesh* FirstMesh = AllParams[0] ? AllParams[0]->StaticMeshAsset : nullptr;
+		const UStaticMesh* FirstMesh = AllParams[0] ? AllParams[0]->StaticMeshAsset.Get() : nullptr;
 		if (!FirstMesh)
 		{
 			return false;

@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "GeometryScript/MeshQueryFunctions.h"
+#include "DegenerateTriangleUtil.h"
 #include "UDynamicMesh.h"
 
 #include "DynamicMesh/DynamicMesh3.h"
@@ -849,6 +851,225 @@ FGeometryScriptWeightMapHandle UGeometryScriptLibrary_MeshQueryFunctions::GetWei
 	FoundWeights = Handle.IsValid() ? EGeometryScriptSearchOutcomePins::Found : EGeometryScriptSearchOutcomePins::NotFound;
 
 	return Handle;
+}
+
+
+UDynamicMesh* UGeometryScriptLibrary_MeshQueryFunctions::GetAllDegenerateTriangleIDs(UDynamicMesh* TargetMesh, FGeometryScriptIndexList& TriangleIDList, double MinTriangleArea, double MinEdgeLength)
+{
+	TriangleIDList.Reset(EGeometryScriptIndexType::Triangle);
+	if (TargetMesh)
+	{
+		TargetMesh->ProcessMesh([&](const FDynamicMesh3& ReadMesh)
+		{
+			*TriangleIDList.List = UE::Private::DegenerateTriangles::CollectDegenerateTriangles(ReadMesh, MinTriangleArea, MinEdgeLength);
+		});
+	}
+	return TargetMesh;
+}
+
+UDynamicMesh* UGeometryScriptLibrary_MeshQueryFunctions::GetAllBowtieVertexIDs(UDynamicMesh* TargetMesh, FGeometryScriptIndexList& VertexIDList)
+{
+	VertexIDList.Reset(EGeometryScriptIndexType::Vertex);
+	if (TargetMesh)
+	{
+		TargetMesh->ProcessMesh([&](const FDynamicMesh3& ReadMesh)
+		{
+			for (const int32 VertexID : ReadMesh.VertexIndicesItr())
+			{
+				if (ReadMesh.IsBowtieVertex(VertexID))
+				{
+					VertexIDList.List->Add(VertexID);
+				}
+			}
+		});
+	}
+	return TargetMesh;
+}
+
+UDynamicMesh* UGeometryScriptLibrary_MeshQueryFunctions::GetAllUVBowtieVertexIDs(UDynamicMesh* TargetMesh, int32 UVChannel, FGeometryScriptIndexList& VertexIDList, bool& bIsValidUVChannel)
+{
+	VertexIDList.Reset(EGeometryScriptIndexType::Vertex);
+	SimpleMeshUVSetQuery<bool>(TargetMesh, UVChannel, bIsValidUVChannel, false,
+		[&](const FDynamicMesh3& Mesh, const FDynamicMeshUVOverlay& UVOverlay)
+		{
+			for (const int32 VertexID : Mesh.VertexIndicesItr())
+			{
+				if (UVOverlay.IsBowtieInOverlay(VertexID))
+				{
+					VertexIDList.List->Add(VertexID);
+				}
+			}
+			return true;
+		});
+	return TargetMesh;
+}
+
+UDynamicMesh* UGeometryScriptLibrary_MeshQueryFunctions::GetAllBoundaryEdgeIDs(UDynamicMesh* TargetMesh, FGeometryScriptIndexList& EdgeIDList)
+{
+	EdgeIDList.Reset(EGeometryScriptIndexType::Edge);
+	if (TargetMesh)
+	{
+		TargetMesh->ProcessMesh([&](const FDynamicMesh3& ReadMesh)
+		{
+			for (const int32 EdgeID : ReadMesh.EdgeIndicesItr())
+			{
+				if (ReadMesh.IsBoundaryEdge(EdgeID))
+				{
+					EdgeIDList.List->Add(EdgeID);
+				}
+			}
+		});
+	}
+	return TargetMesh;
+}
+
+UDynamicMesh* UGeometryScriptLibrary_MeshQueryFunctions::GetAllNormalSeamEdgeIDs(UDynamicMesh* TargetMesh, FGeometryScriptIndexList& EdgeIDList, bool& bHasNormals)
+{
+	EdgeIDList.Reset(EGeometryScriptIndexType::Edge);
+	bHasNormals = false;
+	if (TargetMesh)
+	{
+		TargetMesh->ProcessMesh([&](const FDynamicMesh3& ReadMesh)
+		{
+			const FDynamicMeshNormalOverlay* Normals = ReadMesh.HasAttributes() ? ReadMesh.Attributes()->PrimaryNormals() : nullptr;
+			if (Normals == nullptr)
+			{
+				return;
+			}
+			bHasNormals = true;
+			for (const int32 EdgeID : ReadMesh.EdgeIndicesItr())
+			{
+				if (Normals->IsSeamEdge(EdgeID))
+				{
+					EdgeIDList.List->Add(EdgeID);
+				}
+			}
+		});
+	}
+	return TargetMesh;
+}
+
+UDynamicMesh* UGeometryScriptLibrary_MeshQueryFunctions::GetAllPolygroupBoundaryEdgeIDs(UDynamicMesh* TargetMesh, FGeometryScriptIndexList& EdgeIDList)
+{
+	EdgeIDList.Reset(EGeometryScriptIndexType::Edge);
+	if (TargetMesh)
+	{
+		TargetMesh->ProcessMesh([&](const FDynamicMesh3& ReadMesh)
+		{
+			if (!ReadMesh.HasTriangleGroups())
+			{
+				return;
+			}
+			for (const int32 EdgeID : ReadMesh.EdgeIndicesItr())
+			{
+				if (ReadMesh.IsGroupBoundaryEdge(EdgeID))
+				{
+					EdgeIDList.List->Add(EdgeID);
+				}
+			}
+		});
+	}
+	return TargetMesh;
+}
+
+UDynamicMesh* UGeometryScriptLibrary_MeshQueryFunctions::GetAllUnsetUVTriangleIDs(UDynamicMesh* TargetMesh, int32 UVChannel, FGeometryScriptIndexList& TriangleIDList, bool& bIsValidUVChannel)
+{
+	TriangleIDList.Reset(EGeometryScriptIndexType::Triangle);
+	SimpleMeshUVSetQuery<bool>(TargetMesh, UVChannel, bIsValidUVChannel, false,
+		[&](const FDynamicMesh3& Mesh, const FDynamicMeshUVOverlay& UVOverlay)
+		{
+			for (const int32 TriangleID : Mesh.TriangleIndicesItr())
+			{
+				if (!UVOverlay.IsSetTriangle(TriangleID))
+				{
+					TriangleIDList.List->Add(TriangleID);
+				}
+			}
+			return true;
+		});
+	return TargetMesh;
+}
+
+UDynamicMesh* UGeometryScriptLibrary_MeshQueryFunctions::GetMeshInspectionSummary(UDynamicMesh* TargetMesh, FGeometryScriptMeshInspectionSummary& Summary, double MinTriangleArea, double MinEdgeLength)
+{
+	Summary = FGeometryScriptMeshInspectionSummary();
+	if (TargetMesh)
+	{
+		TargetMesh->ProcessMesh([&](const FDynamicMesh3& ReadMesh)
+		{
+			const FDynamicMeshAttributeSet* Attributes = ReadMesh.HasAttributes() ? ReadMesh.Attributes() : nullptr;
+			const FDynamicMeshNormalOverlay* Normals = Attributes ? Attributes->PrimaryNormals() : nullptr;
+			const bool bHasTangentSpace = Attributes && Attributes->HasTangentSpace();
+			const FDynamicMeshNormalOverlay* Tangents = bHasTangentSpace ? Attributes->PrimaryTangents() : nullptr;
+			const FDynamicMeshNormalOverlay* BiTangents = bHasTangentSpace ? Attributes->PrimaryBiTangents() : nullptr;
+
+			const int32 NumUVChannels = Attributes ? Attributes->NumUVLayers() : 0;
+			Summary.UVChannels.SetNum(NumUVChannels);
+
+			Summary.VertexCount = ReadMesh.VertexCount();
+			Summary.TriangleCount = ReadMesh.TriangleCount();
+			Summary.EdgeCount = ReadMesh.EdgeCount();
+			Summary.bIsClosed = ReadMesh.IsClosed();
+			Summary.bHasNormals = (Normals != nullptr);
+			Summary.bHasTangents = bHasTangentSpace;
+
+			for (const int32 EdgeID : ReadMesh.EdgeIndicesItr())
+			{
+				if (ReadMesh.IsBoundaryEdge(EdgeID))
+				{
+					Summary.BoundaryEdgeCount++;
+				}
+				for (int32 UVChannelIndex = 0; UVChannelIndex < NumUVChannels; ++UVChannelIndex)
+				{
+					if (Attributes->GetUVLayer(UVChannelIndex)->IsSeamEdge(EdgeID))
+					{
+						Summary.UVChannels[UVChannelIndex].UVSeamEdgeCount++;
+					}
+				}
+				if (Normals && Normals->IsSeamEdge(EdgeID))
+				{
+					Summary.NormalSeamEdgeCount++;
+				}
+				if (Tangents && (Tangents->IsSeamEdge(EdgeID) || BiTangents->IsSeamEdge(EdgeID)))
+				{
+					Summary.TangentSeamEdgeCount++;
+				}
+				if (ReadMesh.HasTriangleGroups() && ReadMesh.IsGroupBoundaryEdge(EdgeID))
+				{
+					Summary.PolygroupBoundaryEdgeCount++;
+				}
+			}
+
+			for (const int32 VertexID : ReadMesh.VertexIndicesItr())
+			{
+				if (ReadMesh.IsBowtieVertex(VertexID))
+				{
+					Summary.BowtieVertexCount++;
+				}
+				for (int32 UVChannelIndex = 0; UVChannelIndex < NumUVChannels; ++UVChannelIndex)
+				{
+					if (Attributes->GetUVLayer(UVChannelIndex)->IsBowtieInOverlay(VertexID))
+					{
+						Summary.UVChannels[UVChannelIndex].UVBowtieVertexCount++;
+					}
+				}
+			}
+
+			Summary.DegenerateTriangleCount = UE::Private::DegenerateTriangles::CollectDegenerateTriangles(ReadMesh, MinTriangleArea, MinEdgeLength).Num();
+
+			for (const int32 TriangleID : ReadMesh.TriangleIndicesItr())
+			{
+				for (int32 UVChannelIndex = 0; UVChannelIndex < NumUVChannels; ++UVChannelIndex)
+				{
+					if (!Attributes->GetUVLayer(UVChannelIndex)->IsSetTriangle(TriangleID))
+					{
+						Summary.UVChannels[UVChannelIndex].UnsetUVTriangleCount++;
+					}
+				}
+			}
+		});
+	}
+	return TargetMesh;
 }
 
 

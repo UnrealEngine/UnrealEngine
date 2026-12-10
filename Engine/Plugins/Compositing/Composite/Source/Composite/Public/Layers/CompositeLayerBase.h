@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -27,8 +28,8 @@ enum class ECompositeStateChangeType : uint8
 };
 
 /**
- * Base class for a composite layer: a named unit that merges an input into the composite stack and runs sub-passes on it.
- * Subclasses spawn a per-frame render proxy via GetProxy() and own a list of UCompositePassBase to apply after merging.
+ * Base class for a composite layer: a named unit that processes a source input, then merges it into the accumulated composite stack.
+ * GetProxy receives that accumulated background in InputDecl. Subclasses spawn a per-frame render proxy and own UCompositePassBase child passes that process the source before merging.
  */
 UCLASS(MinimalAPI, Abstract, EditInlineNew)
 class UCompositeLayerBase : public UCompositePassBase
@@ -71,7 +72,7 @@ public:
 	*/
 	UE_API virtual void OnRemoved(ACompositeActor* LastOwner) {}
 
-	/** Override to return a render-thread proxy for this layer. Proxy objects should be allocated from the provided allocator. Only called when GetIsActive() returns true. */
+	/** Override to return a render-thread proxy for this layer. InputDecl is the accumulated background from preceding root entries; proxy objects should be allocated from the provided allocator. Only called when GetIsActive() returns true. */
 	UE_API virtual FCompositeCorePassProxy* GetProxy(const UE::CompositeCore::FPassInputDecl& InputDecl, FCompositeTraversalContext& InContext, FSceneRenderingBulkObjectAllocator& InFrameAllocator) const override;
 
 protected:
@@ -82,8 +83,16 @@ protected:
 	UE_API void RegisterEndOfFrameUpdate(bool bInEnabled);
 
 public:
+	/** Get whether this layer is solo. */
+	UFUNCTION(BlueprintGetter)
+	UE_API bool GetIsSolo() const { return bIsSolo; }
+
+	/** Set the solo state and clear solo on sibling layers. */
+	UFUNCTION(BlueprintSetter)
+	UE_API void SetIsSolo(bool bInSolo);
+
 	/** Whether or not the pass is solo. */
-	UPROPERTY()
+	UPROPERTY(BlueprintGetter = GetIsSolo, BlueprintSetter = SetIsSolo, Category = "Composite")
 	bool bIsSolo = false;
 
 #if WITH_EDITORONLY_DATA
@@ -96,7 +105,7 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Interp, Category = "Composite", meta = (DisplayPriority = "3"))
 	ECompositeCoreMergeOp Operation = ECompositeCoreMergeOp::Over;
 
-	/** Sub-passes applied to this layer's input before it is merged into the composite stack. */
+	/** Process this layer's image during post-processing, before merging it into the composite. These passes are available on all layer types. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Instanced, Category = "Composite",
 		meta = (DisallowedClasses = "/Script/Composite.CompositeLayerBase, /Script/Composite.CompositePassDistortion"))
 	TArray<TObjectPtr<UCompositePassBase>> LayerPasses;
@@ -104,13 +113,23 @@ public:
 	/** Convenience function to register post-processing child passes. */
 	void AddChildPasses(UE::CompositeCore::FPassInputDecl& InBasePassInput, FCompositeTraversalContext& InContext, FSceneRenderingBulkObjectAllocator& InFrameAllocator, TArrayView<const TObjectPtr<UCompositePassBase>> InPasses) const;
 
+	/**
+	 * Returns this layer's own pass chain, built by BuildChain during the collecting registration. Additional
+	 * post-processing locations reuse the same proxies, so the chain runs once per frame, when it reads no
+	 * location-specific input and none of its passes needs scene textures or eye adaptation. Otherwise each
+	 * location rebuilds the chain. Post-processing external writes disable sharing for the whole traversal.
+	 * Composite.ShareLayerPassChains=0 disables sharing and rebuilds every location's chain.
+	 */
+	UE::CompositeCore::FPassInputDecl GetSharedLayerPassChain(FCompositeTraversalContext& InContext, TFunctionRef<UE::CompositeCore::FPassInputDecl()> BuildChain) const;
+
 	/** Fixed number of inputs used by layer merge passes. */
 	static constexpr int32 FixedNumLayerInputs = 2;
 
 	/** Convenience function that returns the merge operation depending on the traversal context. */
 	ECompositeCoreMergeOp GetMergeOperation(const FCompositeTraversalContext& InContext) const;
 
-	/** Convenience function that returns the default secondary input depending on the traversal context. */
+	/** Legacy compatibility helper for external subclasses that still infer their merge background from traversal state. Built-in layers use GetProxy InputDecl instead. */
+	UE_DEPRECATED(5.9, "Use the InputDecl supplied to GetProxy as the accumulated composite input.")
 	UE::CompositeCore::FPassInputDecl GetDefaultSecondInput(const FCompositeTraversalContext& InContext) const;
 
 private:
@@ -122,4 +141,3 @@ private:
 };
 
 #undef UE_API
-

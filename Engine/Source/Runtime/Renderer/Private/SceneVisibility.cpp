@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "SceneVisibility.h"
 #include "SceneVisibilityPrivate.h"
@@ -37,6 +38,7 @@
 #include "TranslucentRendering.h"
 #include "TranslucentLighting.h"
 #include "FrontLayerTranslucency.h"
+#include "OIT/AVBOIT.h"
 #include "Async/ParallelFor.h"
 #include "HairStrands/HairStrandsRendering.h"
 #include "HairStrands/HairStrandsData.h"
@@ -49,6 +51,7 @@
 #include "PostProcess/TemporalAA.h"
 #include "RayTracing/RayTracingInstanceCulling.h"
 #include "RayTracing/RayTracing.h"
+#include "RayTracing/RayTracingSceneExtension.h"
 #include "HeterogeneousVolumes/HeterogeneousVolumes.h"
 
 #include "SceneViewExtension.h"
@@ -281,6 +284,17 @@ static FAutoConsoleVariableRef CVarForceSceneHasDecals(
 	TEXT("r.ForceSceneHasDecals"),
 	GForceSceneHasDecals,
 	TEXT("Whether to always assume that scene has decals, so we don't switch depth state conditionally. This can significantly reduce total number of PSOs at a minor GPU cost."),
+	ECVF_RenderThreadSafe
+);
+
+// UE59: results read N frames late (r.NumBufferedOcclusionQueries) are from before a cut for N-1 frames after it
+static TAutoConsoleVariable<int32> CVarOcclusionResetHoldsBufferedFrames(
+	TEXT("r.Occlusion.ResetHoldsBufferedFrames"),
+	0,
+	TEXT("After a camera cut or a large camera move, keep ignoring occlusion query results until every result read was begun after it\n")
+	TEXT("(the buffered frames of r.NumBufferedOcclusionQueries), not for one frame only. Without it, results from before the move\n")
+	TEXT("keep objects that came into view hidden for those frames. For platforms that buffer several frames of queries because\n")
+	TEXT("their results arrive several frames late. 0 (default): only the frame of the cut or move ignores them."),
 	ECVF_RenderThreadSafe
 );
 
@@ -645,17 +659,16 @@ inline bool IsPrimitiveHidden(const FScene& Scene, FViewInfo& View, int32 Primit
 
 #if RHI_RAYTRACING
 
-inline bool ShouldCullForRayTracing(const FScene& Scene, FViewInfo& View, int32 PrimitiveIndex)
+inline bool ShouldCullForRayTracing(const FScene& Scene, FViewInfo& View, int32 PrimitiveIndex, ERayTracingPrimitiveFlags PrimitiveRayTracingFlags, Experimental::FHashElementId GroupId)
 {
 	const FRayTracingCullingParameters& RayTracingCullingParameters = View.RayTracingCullingParameters;
 
-	if (RayTracing::CullPrimitiveByFlags(RayTracingCullingParameters, &Scene, PrimitiveIndex))
+	if (RayTracing::CullPrimitiveByFlags(RayTracingCullingParameters, PrimitiveRayTracingFlags))
 	{
 		return true;
 	}
 
-	const bool bIsFarFieldPrimitive = EnumHasAnyFlags(Scene.PrimitiveRayTracingFlags[PrimitiveIndex], ERayTracingPrimitiveFlags::FarField);
-	const Experimental::FHashElementId GroupId = Scene.PrimitiveRayTracingGroupIds[PrimitiveIndex];
+	const bool bIsFarFieldPrimitive = EnumHasAnyFlags(PrimitiveRayTracingFlags, ERayTracingPrimitiveFlags::FarField);
 
 	if (RayTracingCullingParameters.bCullUsingGroupIds && GroupId.IsValid())
 	{
@@ -667,6 +680,41 @@ inline bool ShouldCullForRayTracing(const FScene& Scene, FViewInfo& View, int32 
 	{
 		const FPrimitiveBounds& RESTRICT Bounds = Scene.PrimitiveBounds[PrimitiveIndex];
 		return RayTracing::ShouldCullBounds(RayTracingCullingParameters, Bounds.BoxSphereBounds, Bounds.MinDrawDistance, bIsFarFieldPrimitive);
+	}
+};
+
+/**
+ * Ray tracing culling for the packed-index visibility loops. The ray tracing flags and group ids are indexed by persistent primitive index,
+ * so they are looked up through FScene::PackedToPersistentIndexMap. Only valid while ray tracing is enabled, since the ray tracing scene
+ * extension may not exist otherwise.
+ */
+struct FRayTracingCullingHelper
+{
+	const FPersistentPrimitiveIndex* RESTRICT PackedToPersistentIndexMap = nullptr;
+	const ERayTracingPrimitiveFlags* RESTRICT PrimitiveRayTracingFlags = nullptr;
+	const Experimental::FHashElementId* RESTRICT PrimitiveRayTracingGroupIds = nullptr;
+
+	FRayTracingCullingHelper(const FScene& Scene, bool bRayTracingEnabled)
+	{
+		if (bRayTracingEnabled)
+		{
+			const FRayTracingSceneExtension& RayTracingSceneExtension = Scene.GetExtension<FRayTracingSceneExtension>();
+			PackedToPersistentIndexMap = Scene.PackedToPersistentIndexMap.GetData();
+			PrimitiveRayTracingFlags = RayTracingSceneExtension.PrimitiveRayTracingFlags.GetData();
+			PrimitiveRayTracingGroupIds = RayTracingSceneExtension.PrimitiveRayTracingGroupIds.GetData();
+		}
+	}
+
+	bool ShouldCull(const FScene& Scene, FViewInfo& View, int32 PackedIndex) const
+	{
+		const int32 PersistentIndex = PackedToPersistentIndexMap[PackedIndex].Index;
+
+		// Group culling (r.RayTracing.Culling.UseGroupIds) is off by default, so only read the group id when it is used.
+		const Experimental::FHashElementId GroupId = View.RayTracingCullingParameters.bCullUsingGroupIds
+			? PrimitiveRayTracingGroupIds[PersistentIndex]
+			: Experimental::FHashElementId();
+
+		return ShouldCullForRayTracing(Scene, View, PackedIndex, PrimitiveRayTracingFlags[PersistentIndex], GroupId);
 	}
 };
 #endif //RHI_RAYTRACING
@@ -785,6 +833,7 @@ static void UpdateAlwaysVisible(const FScene& Scene, FViewInfo& View, FFrustumCu
 	uint32* RESTRICT  RTWords = View.PrimitiveRayTracingVisibilityMap.GetData();
 
 	const bool bRayTracingEnabled = IsRayTracingEnabled(View.GetShaderPlatform()) && View.IsRayTracingAllowedForView();
+	const FRayTracingCullingHelper RayTracingCullingHelper(Scene, bRayTracingEnabled);
 #endif
 
 	for (int32 WordIndex = TaskWordOffset; WordIndex < TaskWordOffset + int32(TaskConfig.AlwaysVisible.NumWordsPerTask) && WordIndex * NumBitsPerDWORD < BitArrayNumInner; ++WordIndex)
@@ -797,23 +846,23 @@ static void UpdateAlwaysVisible(const FScene& Scene, FViewInfo& View, FFrustumCu
 	#endif
 
 		for (int32 BitSubIndex = 0; BitSubIndex < NumBitsPerDWORD && WordIndex * NumBitsPerDWORD + BitSubIndex < BitArrayNumInner; ++BitSubIndex, Mask <<= 1)
-		{
+			{
 			const int32 Index = (StartWord + WordIndex) * NumBitsPerDWORD + BitSubIndex;
 			VisBits |= Mask;
 
 		#if RHI_RAYTRACING
-			if (bRayTracingEnabled && !IsPrimitiveHidden(Scene, View, Index, Flags) && !ShouldCullForRayTracing(Scene, View, Index))
-			{
-				RayTracingBits |= Mask;
-			}
+			if (bRayTracingEnabled && !IsPrimitiveHidden(Scene, View, Index, Flags) && !RayTracingCullingHelper.ShouldCull(Scene, View, Index))
+					{
+						RayTracingBits |= Mask;
+					}
 		#endif
-		}
+			}
 
 		VisWords[StartWord + WordIndex] = VisBits;
 
 	#if RHI_RAYTRACING
-		if (RayTracingBits)
-		{
+			if (RayTracingBits)
+			{
 			RTWords[StartWord + WordIndex] = RayTracingBits;
 		}
 	#endif
@@ -881,6 +930,7 @@ static int32 FrustumCull(const FScene& Scene, FViewInfo& View, FFrustumCullingFl
 	uint32* RESTRICT  RTWords = View.PrimitiveRayTracingVisibilityMap.GetData();
 
 	const bool bRayTracingEnabled = IsRayTracingEnabled(View.GetShaderPlatform()) && View.IsRayTracingAllowedForView();
+	const FRayTracingCullingHelper RayTracingCullingHelper(Scene, bRayTracingEnabled);
 #endif
 
 	const float MinScreenBoundsRadiusSquared = ScreenVisibilityGetMinScreenBoundsRadiusSquared(View);
@@ -895,10 +945,10 @@ static int32 FrustumCull(const FScene& Scene, FViewInfo& View, FFrustumCullingFl
 	#endif
 
 		// If visibility culling is disabled, make sure to use the existing visibility state
-		if (!Flags.bShouldVisibilityCull)
-		{
+			if (!Flags.bShouldVisibilityCull)
+			{
 			VisBits = VisWords[WordIndex];
-		}
+			}
 
 		for (int32 BitSubIndex = 0; BitSubIndex < NumBitsPerDWORD && WordIndex * NumBitsPerDWORD + BitSubIndex < BitArrayNumInner; BitSubIndex++, Mask <<= 1)
 		{
@@ -911,7 +961,7 @@ static int32 FrustumCull(const FScene& Scene, FViewInfo& View, FFrustumCullingFl
 		#if RHI_RAYTRACING
 			bool bIsVisibleInRayTracing = true;
 
-			if (bPrimitiveIsHidden || !bRayTracingEnabled || ShouldCullForRayTracing(Scene, View, Index))
+			if (bPrimitiveIsHidden || !bRayTracingEnabled || RayTracingCullingHelper.ShouldCull(Scene, View, Index))
 			{
 				bIsVisibleInRayTracing = false;
 			}
@@ -951,9 +1001,9 @@ static int32 FrustumCull(const FScene& Scene, FViewInfo& View, FFrustumCullingFl
 						// If the parent octree node is partially in the frustum, perform an additional test on the primitive bounds
 						uint32 OctreeNodeIndex = Scene.PrimitiveOctreeIndex[Index];
 
-						bIsVisible = (*VisibleNodes)[OctreeNodeIndex * 2];
-						bPartiallyOutside = (*VisibleNodes)[OctreeNodeIndex * 2 + 1];
-					}
+							bIsVisible = (*VisibleNodes)[OctreeNodeIndex * 2];
+							bPartiallyOutside = (*VisibleNodes)[OctreeNodeIndex * 2 + 1];
+						}
 
 					if (bIsVisible)
 					{
@@ -1180,7 +1230,8 @@ static void UpdatePrimitiveFading(const FScene& Scene, FViewInfo& View, FSceneVi
 
 #if RHI_RAYTRACING
 	const bool bRayTracingEnabled = IsRayTracingEnabled(View.GetShaderPlatform()) && View.IsRayTracingAllowedForView();
-#endif 
+	const FRayTracingCullingHelper RayTracingCullingHelper(Scene, bRayTracingEnabled);
+#endif
 
 	// Should we allow fading transitions at all this frame?  For frames where the camera moved
 	// a large distance or where we haven't rendered a view in awhile, it's best to disable
@@ -1204,7 +1255,7 @@ static void UpdatePrimitiveFading(const FScene& Scene, FViewInfo& View, FSceneVi
 				// This should be a very rare occurrence, so the hit is not worrisome.
 				// TODO:  Could this be moved into the actual culling phase?
 
-				if (bRayTracingEnabled && !ShouldCullForRayTracing(Scene, View, BitIt.GetIndex()))
+				if (bRayTracingEnabled && !RayTracingCullingHelper.ShouldCull(Scene, View, BitIt.GetIndex()))
 				{
 					View.PrimitiveRayTracingVisibilityMap.AccessCorrespondingBit(BitIt) = true;
 				}
@@ -1294,18 +1345,14 @@ void FDrawCommandRelevancePacket::AddCommandsForMesh(
 		if (StaticMeshCommandInfoIndex >= 0)
 		{
 			const FCachedMeshDrawCommandInfo& CachedMeshDrawCommand = InPrimitiveSceneInfo->StaticMeshCommandInfos[StaticMeshCommandInfoIndex];
-			const FCachedPassMeshDrawList& SceneDrawList = Scene.CachedDrawLists[PassType];
-
+			
 			// AddUninitialized_GetRef()
 			VisibleCachedDrawCommands[(uint32)PassType].AddUninitialized();
 			FVisibleMeshDrawCommand& NewVisibleMeshDrawCommand = VisibleCachedDrawCommands[(uint32)PassType].Last();
-
-			const FMeshDrawCommand* MeshDrawCommand = CachedMeshDrawCommand.StateBucketId >= 0
-				? &Scene.CachedMeshDrawCommandStateBuckets[PassType].GetByElementId(CachedMeshDrawCommand.StateBucketId).Key
-				: &SceneDrawList.MeshDrawCommands[CachedMeshDrawCommand.CommandIndex];
+			const FMeshDrawCommand& MeshDrawCommand = Scene.CachedMeshDrawCommandStateBuckets[PassType].GetByElementId(CachedMeshDrawCommand.StateBucketId).Key;
 
 			NewVisibleMeshDrawCommand.Setup(
-				MeshDrawCommand,
+				&MeshDrawCommand,
 				InPrimitiveSceneInfo->GetMDCIdInfo(),
 				CachedMeshDrawCommand.StateBucketId,
 				CachedMeshDrawCommand.MeshFillMode,
@@ -1538,6 +1585,7 @@ void FRelevancePacket::ComputeRelevance(FDynamicPrimitiveIndexList& DynamicPrimi
 	const bool bIsLumenTranslucencyRadianceCacheEnabled = ShouldRenderLumenDiffuseGI(&Scene, View);
 	const bool bIsTLVUsingVoxelMarking = IsTranslucencyLightingVolumeUsingVoxelMarking();
 	const bool bIsFrontLayerTranslucencyEnabled = ShouldRenderFrontLayerTranslucency(View);
+	const bool bIsAVBOITExtinctionEnabled = AVBOIT::IsEnabledForView(*View.Family, View.GetShaderPlatform()) && AVBOIT::IsNonNaniteTranslucencyEnabled();
 
 	int32 NumVisibleStaticMeshElements = 0;
 	FViewInfo& WriteView = const_cast<FViewInfo&>(View);
@@ -1935,6 +1983,11 @@ void FRelevancePacket::ComputeRelevance(FDynamicPrimitiveIndexList& DynamicPrimi
 							{
 								DrawCommandPacket.AddCommandsForMesh(PrimitiveIndex, PrimitiveSceneInfo, StaticMeshRelevance, StaticMesh, CullingPayloadFlags, Scene, bCanCache, EMeshPass::Distortion);
 							}
+
+							if (bIsAVBOITExtinctionEnabled)
+							{
+								DrawCommandPacket.AddCommandsForMesh(PrimitiveIndex, PrimitiveSceneInfo, StaticMeshRelevance, StaticMesh, CullingPayloadFlags, Scene, bCanCache, EMeshPass::AVBOITExtinction);
+							}
 						}
 
 #if WITH_EDITOR
@@ -2013,10 +2066,6 @@ void FRelevancePacket::ComputeRelevance(FDynamicPrimitiveIndexList& DynamicPrimi
 			NotDrawRelevant.AddPrim(BitIndex);
 			continue;
 		}
-
-		// Note: Nanite editor draw lists (selection outline + visualize-level-instance) used to be populated
-		// here per-packet into FViewInfo::NaniteEditorDraws. That data has moved to Nanite::FEditorSceneExtension
-		// and is now built scene-wide by the extension's updater via an RDG setup task.
 
 		if (bEditorRelevance)
 		{
@@ -2392,6 +2441,7 @@ void FComputeAndMarkRelevance::Finalize()
 			SecondaryView->CustomDepthStencilValues = View.CustomDepthStencilValues;
 			SecondaryView->bUsesCustomDepth = View.bUsesCustomDepth;
 			SecondaryView->bUsesCustomStencil = View.bUsesCustomStencil;
+			SecondaryView->VolumetricMeshBatches = View.VolumetricMeshBatches;
 			SecondaryView->SubstrateViewData.MaxClosurePerPixel = View.SubstrateViewData.MaxClosurePerPixel;
 			SecondaryView->SubstrateViewData.MaxBytesPerPixel = View.SubstrateViewData.MaxBytesPerPixel;
 			SecondaryView->SubstrateViewData.UsesTileTypeMask = View.SubstrateViewData.UsesTileTypeMask;
@@ -2590,6 +2640,12 @@ static void ComputeDynamicMeshRelevance(
 		{
 			PassMask.Set(EMeshPass::Distortion);
 			View.NumVisibleDynamicMeshElements[EMeshPass::Distortion] += NumElements;
+		}
+
+		if (AVBOIT::IsEnabledForView(*View.Family, View.GetShaderPlatform()) && AVBOIT::IsNonNaniteTranslucencyEnabled())
+		{
+			PassMask.Set(EMeshPass::AVBOITExtinction);
+			View.NumVisibleDynamicMeshElements[EMeshPass::AVBOITExtinction] += NumElements;
 		}
 	}
 
@@ -2805,9 +2861,9 @@ bool FGPUOcclusionPacket::OcclusionCullPrimitive(VisitorType& Visitor, FOcclusio
 			{
 				if (bUseOcclusionFeedback)
 				{
-					bIsOccluded = OcclusionFeedback.IsOccluded(FPrimitiveOcclusionHistoryKey(PrimitiveId, SubQuery));
-					bOcclusionStateIsDefinite = true;
-				}
+							bIsOccluded = OcclusionFeedback.IsOccluded(FPrimitiveOcclusionHistoryKey(PrimitiveId, SubQuery));
+							bOcclusionStateIsDefinite = true;
+						}
 				else if (OcclusionState.bHZBOcclusion)
 				{
 					if (HZBOcclusionTests.IsValidFrame(PrimitiveOcclusionHistory->LastTestFrameNumber))
@@ -2907,7 +2963,7 @@ bool FGPUOcclusionPacket::OcclusionCullPrimitive(VisitorType& Visitor, FOcclusio
 			}
 
 			const FBoxSphereBounds PrimitiveOcclusionBounds = (bSubQueries ? (*SubBounds)[SubQuery] : Scene.PrimitiveOcclusionBounds[Index]);
-
+				
 			// Print unexpanded bounding boxes in green if not already visualized by GVisualizeOccludedPrimitives
 			if (GVisualizePrimitiveBBoxes == 2 && !(GVisualizeOccludedPrimitives == 1 && bIsOccluded))
 			{
@@ -3598,13 +3654,13 @@ FVisibilityTaskConfig::FVisibilityTaskConfig(const FScene& Scene, TConstArrayVie
 	NumVisiblePrimitives = 0u;
 
 	if (Scene.PrimitivesAlwaysVisibleOffset != ~0u)
-	{
+		{
 		NumTestedPrimitives  = Scene.PrimitivesAlwaysVisibleOffset;
 		NumVisiblePrimitives = uint32(Scene.Primitives.Num()) - NumTestedPrimitives;
 
 		// Ensure that the dword alignment code is correct and we never have partial dword offsets
 		check(uint32(NumTestedPrimitives % NumBitsPerDWORD) == 0u);
-	}
+			}
 
 	// Clear out the list of primitives if we are rendering timesliced shadows only.  This makes visibility and mesh command generation a NOP,
 	// more or less.  Completely disabling the visibility task might be another option, but it requires still running light visibility (handled
@@ -4776,9 +4832,6 @@ void FVisibilityTaskData::SetupMeshPasses(FExclusiveDepthStencil::Type BasePassD
 	{
 		FViewInfo& View = *Views[ViewIndex];
 
-		// Note: The per-view Nanite editor hit-proxy sort + power-of-two pad has moved to
-		// Nanite::FEditorSceneExtension::FUpdater's setup task (scene-wide, runs once per frame).
-
 	#if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
 		FSceneViewState* ViewState = static_cast<FSceneViewState*>(View.State);
 
@@ -5183,6 +5236,12 @@ void FSceneRenderer::PrepareViewStateForVisibility(const FSceneTexturesConfig& S
 		{
 			View.bDisableQuerySubmissions = true;
 			View.bIgnoreExistingQueries = true;
+			if (ViewState && !DoOcclusionQueries())
+			{
+				// If occlusion queries are disabled, make sure occlusion history is cleared
+				ViewState->Occlusion.PrimitiveOcclusionHistorySet.Reset();
+				ViewState->OcclusionFeedback.AdvanceFrame(ViewState->OcclusionFrameCounter);
+			}
 		}
 
 		// set up the screen area for occlusion
@@ -5582,6 +5641,13 @@ void FSceneRenderer::PrepareViewStatePrevFrameViewInfo()
 			{
 				View.bIgnoreExistingQueries = true;
 				View.bDisableDistanceBasedFadeTransitions = true;
+				ViewState->OcclusionResetFrameCounter = ViewState->OcclusionFrameCounter;
+			}
+			else if (CVarOcclusionResetHoldsBufferedFrames.GetValueOnRenderThread() != 0 &&
+				ViewState->OcclusionFrameCounter - ViewState->OcclusionResetFrameCounter < uint32(FOcclusionQueryHelpers::GetNumBufferedFrames(View.GetFeatureLevel())))
+			{
+				// Still reading results begun before the reset: treat them as unknown (visible) until they are from after it
+				View.bIgnoreExistingQueries = true;
 			}
 
 			// Turn on/off round-robin occlusion querying in the ViewState
@@ -5967,8 +6033,7 @@ void FDeferredShadingSceneRenderer::BeginInitViews(
 
 	FRHICommandListImmediate& RHICmdList = GraphBuilder.RHICmdList;
 
-	if (InstanceCullingManager.IsEnabled()
-		&& Scene->InstanceCullingOcclusionQueryRenderer
+	if (Scene->InstanceCullingOcclusionQueryRenderer
 		&& Scene->InstanceCullingOcclusionQueryRenderer->InstanceOcclusionQueryBuffer)
 	{
 		InstanceCullingManager.InstanceOcclusionQueryBuffer = GraphBuilder.RegisterExternalBuffer(Scene->InstanceCullingOcclusionQueryRenderer->InstanceOcclusionQueryBuffer);
@@ -6076,19 +6141,19 @@ void FDeferredShadingSceneRenderer::EndInitViews(
 
 	FRHICommandListImmediate& RHICmdList = GraphBuilder.RHICmdList;
 
-	// If parallel ILC update is disabled, then process it in place.
-	if (ViewFamily.EngineShowFlags.HitProxies == 0
+		// If parallel ILC update is disabled, then process it in place.
+		if (ViewFamily.EngineShowFlags.HitProxies == 0
 		&& Scene->PrecomputedLightVolumes.Num() > 0
-		&& !(GILCUpdatePrimTaskEnabled && FPlatformProcess::SupportsMultithreading()))
-	{
-		QUICK_SCOPE_CYCLE_COUNTER(STAT_PostVisibilityFrameSetup_IndirectLightingCache_Update);
-		check(!TaskDatas.ILCUpdatePrim);
+			&& !(GILCUpdatePrimTaskEnabled && FPlatformProcess::SupportsMultithreading()))
+		{
+			QUICK_SCOPE_CYCLE_COUNTER(STAT_PostVisibilityFrameSetup_IndirectLightingCache_Update);
+			check(!TaskDatas.ILCUpdatePrim);
 		Scene->IndirectLightingCache.UpdateCache(RHICmdList, Scene, *this, true);
-	}
+		}
 
-	// If we kicked off ILC update via task, wait and finalize.
-	if (TaskDatas.ILCUpdatePrim)
-	{
+		// If we kicked off ILC update via task, wait and finalize.
+		if (TaskDatas.ILCUpdatePrim)
+		{
 		Scene->IndirectLightingCache.FinalizeCacheUpdates(RHICmdList, Scene, *this, *TaskDatas.ILCUpdatePrim);
 	}
 

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 	ScenePrivate.h: Private scene manager definitions.
@@ -8,6 +9,7 @@
 
 #include "CoreMinimal.h"
 #include "SceneRenderingAllocator.h"
+#include "PersistentPrimitiveIndex.h"
 
 #if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_8
 #include "SceneViewOcclusionHistory.h"
@@ -140,7 +142,9 @@ public:
 	using TBitArray<Allocator>::TBitArray;
 
 	using Super::SetNum;
+	using Super::Num;
 	using Super::IsEmpty;
+	using Super::GetData;
 
 	void PadToId(FIndex Index, bool bPadValue = false)
 	{
@@ -283,13 +287,15 @@ public:
 
 };
 
-// TODO: Specializations for Scene / Renderer data arrays using FPersistentPrimitiveIndex
 
-//template<typename ItemType, typename Allocator = FDefaultAllocator>
-//using TScenePersistentPrimitiveArray = TIdBasedArray<FPersistentPrimitiveIndex, ItemType, Allocator>;
-//template<typename Allocator = FDefaultBitArrayAllocator>
-//using TScenePersistentPrimitiveBitArray = TIdBasedBitArray<FPersistentPrimitiveIndex, Allocator>;
+/**
+ * BitArray indexed by FPersistentPrimitiveIndex for use in the Scene - uses persistent allocation via FDefaultBitArrayAllocator.
+ */
+using FScenePrimitiveBitArray = TIdBasedBitArray<FPersistentPrimitiveIndex, FDefaultBitArrayAllocator>;
+using FSceneRendererPrimitiveBitArray = TIdBasedBitArray<FPersistentPrimitiveIndex, SceneRenderingAllocator>;
 
+template<typename ItemType, typename Allocator = FDefaultAllocator>
+using TPrimitiveIdBasedArray = TIdBasedArray<FPersistentPrimitiveIndex, ItemType, Allocator>;
 
 // Specializations for Scene / Renderer data arrays using FLightSceneId
 

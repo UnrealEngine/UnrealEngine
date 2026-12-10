@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "LandscapeEditorUtils.h"
 #include "LandscapeSettings.h"
@@ -9,6 +10,7 @@
 #include "LandscapeEditorObject.h"
 #include "LandscapeTiledImage.h"
 #include "LandscapeStreamingProxy.h"
+#include "LandscapeEditorPrivate.h"
 
 #include "DesktopPlatformModule.h"
 #include "EditorModeManager.h"
@@ -25,14 +27,13 @@
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "LandscapeEditLayerCustomization.h"
 
-namespace LandscapeEditorUtils
+namespace UE::Landscape::Editor::Private
 {
 	int32 GetMaxSizeInComponents()
 	{
 		const ULandscapeSettings* Settings = GetDefault<ULandscapeSettings>();
 		return Settings->MaxComponents;
 	}
-
 
 	TOptional<FString> GetImportExportFilename(const FString& InDialogTitle, const FString& InStartPath, const FString& InDialogTypeString, bool bInImporting)
 	{
@@ -97,7 +98,7 @@ namespace LandscapeEditorUtils
 		// Save the proxies
 		TRACE_CPUPROFILER_EVENT_SCOPE(SaveCreatedActors);
 		UWorldPartition::FDisableNonDirtyActorTrackingScope Scope(World->GetWorldPartition(), true);
-		LandscapeEditorUtils::SaveObjects(Proxies);
+		UE::Landscape::Editor::SaveObjects(Proxies);
 	}
 
 	TArray<FAssetData> GetLandscapeTargetLayerInfoAssets()

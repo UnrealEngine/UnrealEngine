@@ -1,4 +1,5 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -10,7 +11,7 @@
 
 
 /** Enumeration representing when the ability cancellation logic for the 'CancelAbilityTagsGameplayEffectComponent' happens */
-UENUM()
+UENUM(meta = (PythonType))
 enum class ECancelAbilityTagsGameplayEffectComponentMode : uint8
 {
 	/** Component applies cancellation logic when the owning gameplay effect is Applied. Use this if we want to cancel abilities a single time on GE application, regardless of GE duration type. */

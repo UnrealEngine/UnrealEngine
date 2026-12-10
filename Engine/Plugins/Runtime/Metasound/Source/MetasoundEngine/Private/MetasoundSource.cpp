@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "MetasoundSource.h"
 
@@ -86,6 +87,7 @@ namespace Metasound
 	namespace ConsoleVariables
 	{
 		bool bEnableExperimentalRuntimePresetGraphInflation = false;
+		bool bSyncMetaSoundBuildOnDeterministicDevices = true;
 	}
 
 	namespace SourcePrivate
@@ -366,6 +368,15 @@ FAutoConsoleVariableRef CVarMetaSoundEnableExperimentalRUntimePresetGraphInflati
 	Metasound::ConsoleVariables::bEnableExperimentalRuntimePresetGraphInflation,
 	TEXT("Enables experimental feature of MetaSounds which reduces overhead of preset graphs\n")
 	TEXT("Default: false"),
+	ECVF_Default);
+
+FAutoConsoleVariableRef CVarDeterministicSyncMetaSoundBuild(
+	TEXT("au.Deterministic.SyncMetaSoundBuild"),
+	Metasound::ConsoleVariables::bSyncMetaSoundBuildOnDeterministicDevices,
+	TEXT("On audio devices in the Deterministic render mode (such as the main device under -DeterministicAudio), builds each MetaSound source's generator synchronously, ")
+	TEXT("so the MetaSound starts in the audio block it was played in. When false, those devices build asynchronously like any other ")
+	TEXT("device, and the MetaSound plays silence until the build finishes.\n")
+	TEXT("Default: true"),
 	ECVF_Default);
 
 // FAudioParameterCollector is used during preset graph inflation to collect audio parameters
@@ -1275,7 +1286,10 @@ ISoundGeneratorPtr UMetaSoundSource::CreateSoundGenerator(const FSoundGeneratorI
 	// Graph analyzer currently only enabled for preview sounds (but can theoretically be supported for all sounds)
 	BuilderSettings.bPopulateInternalDataReferences = InParams.bIsPreviewSound;
 
-	constexpr bool bBuildSynchronous = false;
+	// An async build leaves the source silent for however long the build takes, which a
+	// Deterministic device can't allow: the same input must give the same samples.
+	const bool bBuildSynchronous = InParams.RenderMode == Audio::EDeviceRenderMode::Deterministic
+		&& Metasound::ConsoleVariables::bSyncMetaSoundBuildOnDeterministicDevices;
 
 	const bool bIsDynamic = DynamicTransactor.IsValid();
 	TSharedPtr<FMetasoundGenerator> Generator;

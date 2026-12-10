@@ -1,10 +1,11 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "OutlinerColumns.h"
 
 #include "IAnimNextRigVMExportInterface.h"
 #include "ISceneOutliner.h"
-#include "OutlinerEntryItem.h"
+#include "OutlinerAccessSpecifierItem.h"
 #include "CommonOutlinerMode.h"
 #include "Misc/NotifyHook.h"
 #include "UObject/NameTypes.h"
@@ -52,9 +53,9 @@ class SOutlinerAccessSpecifier : public SCompoundWidget, public FNotifyHook
 	SLATE_BEGIN_ARGS(SOutlinerAccessSpecifier) {}
 	SLATE_END_ARGS()
 
-	void Construct(const FArguments& InArgs, FOutlinerEntryItem& InTreeItem, ISceneOutliner& SceneOutliner, const STableRow<FSceneOutlinerTreeItemPtr>& InRow)
+	void Construct(const FArguments& InArgs, FOutlinerAccessSpecifierItem& InTreeItem, ISceneOutliner& SceneOutliner, const STableRow<FSceneOutlinerTreeItemPtr>& InRow)
 	{
-		WeakTreeItem = StaticCastSharedRef<FOutlinerEntryItem>(InTreeItem.AsShared());
+		WeakTreeItem = StaticCastSharedRef<FOutlinerAccessSpecifierItem>(InTreeItem.AsShared());
 
 		ChildSlot
 		[
@@ -82,62 +83,68 @@ class SOutlinerAccessSpecifier : public SCompoundWidget, public FNotifyHook
 
 	FReply OnClicked() const
 	{
-		TSharedPtr<FOutlinerEntryItem> TreeItem = WeakTreeItem.Pin();
+		TSharedPtr<FOutlinerAccessSpecifierItem> TreeItem = WeakTreeItem.Pin();
 		if(!TreeItem.IsValid() || !TreeItem->IsValid())
 		{
 			return FReply::Unhandled();
 		}
 
-		TreeItem->SetAccessSpecifier(TreeItem->GetAccessSpecifier() == EAnimNextExportAccessSpecifier::Public ? EAnimNextExportAccessSpecifier::Private : EAnimNextExportAccessSpecifier::Public);
+		TreeItem->SetExportScope(UE::UAF::IsCrossAssetVisible(TreeItem->GetExportScope()) ? EUAFVariableScope::Local : EUAFVariableScope::Internal);
 
 		return FReply::Handled();	// Fall through so we dont deselect our item
 	}
 
 	const FSlateBrush* GetImage() const
 	{
-		TSharedPtr<FOutlinerEntryItem> TreeItem = WeakTreeItem.Pin();
+		TSharedPtr<FOutlinerAccessSpecifierItem> TreeItem = WeakTreeItem.Pin();
 		if(!TreeItem.IsValid() || !TreeItem->IsValid())
 		{
 			return nullptr;
 		}
 
-		return TreeItem->GetAccessSpecifier() == EAnimNextExportAccessSpecifier::Public ?
+		return UE::UAF::IsCrossAssetVisible(TreeItem->GetExportScope()) ?
 			FAppStyle::GetBrush("Level.VisibleIcon16x") :
 			FAppStyle::GetBrush("Level.NotVisibleHighlightIcon16x");
 	}
 
 	bool IsButtonEnabled() const
 	{
-		TSharedPtr<FOutlinerEntryItem> TreeItem = WeakTreeItem.Pin();
+		TSharedPtr<FOutlinerAccessSpecifierItem> TreeItem = WeakTreeItem.Pin();
 		if(!TreeItem.IsValid() || !TreeItem->IsValid())
 		{
 			return false;
 		}
 
-		return TreeItem->CanSetAccessSpecifier();
+		// The toggle only switches between Internal and Local, so it would turn a Parameter into an Internal variable.
+		return TreeItem->CanSetExportScope() && !UE::UAF::IsParameter(TreeItem->GetExportScope());
 	}
 
 	FText GetTooltipText() const
 	{
-		TSharedPtr<FOutlinerEntryItem> TreeItem = WeakTreeItem.Pin();
+		TSharedPtr<FOutlinerAccessSpecifierItem> TreeItem = WeakTreeItem.Pin();
 		if(!TreeItem.IsValid() || !TreeItem->IsValid())
 		{
 			return FText::GetEmpty();
 		}
 
-		const FText AccessSpecifier = TreeItem->GetAccessSpecifier() == EAnimNextExportAccessSpecifier::Public ? LOCTEXT("PublicSpecifier", "public") : LOCTEXT("PrivateSpecifier", "private");
-		const FText AccessSpecifierDesc = TreeItem->GetAccessSpecifier()  == EAnimNextExportAccessSpecifier::Public ?
+		if (UE::UAF::IsParameter(TreeItem->GetExportScope()))
+		{
+			return LOCTEXT("ParameterSpecifierEntryTooltip", "This entry is a parameter.\nThis means that it is public, and that the nodes that play this asset can bind it.\nChange its scope to hide it.");
+		}
+
+		const FText AccessSpecifier = UE::UAF::IsCrossAssetVisible(TreeItem->GetExportScope()) ? LOCTEXT("PublicSpecifier", "public") : LOCTEXT("PrivateSpecifier", "private");
+		const FText AccessSpecifierDesc = UE::UAF::IsCrossAssetVisible(TreeItem->GetExportScope()) ?
 			LOCTEXT("PublicSpecifierDesc", "This means that the entry is usable from gameplay and from other AnimNext assets") :
 			LOCTEXT("PrivateSpecifierDesc", "This means that the entry is only usable inside this asset");
 		return FText::Format(LOCTEXT("AccessSpecifierEntryTooltip", "This entry is {0}.\n{1}"), AccessSpecifier, AccessSpecifierDesc);
 	}
 
-	TWeakPtr<FOutlinerEntryItem> WeakTreeItem;
+	TWeakPtr<FOutlinerAccessSpecifierItem> WeakTreeItem;
 };
 
 const TSharedRef<SWidget> FOutlinerAccessSpecifierColumn::ConstructRowWidget(FSceneOutlinerTreeItemRef Item, const STableRow<FSceneOutlinerTreeItemPtr>& Row)
 {
-	FOutlinerEntryItem* TreeItem = Item->CastTo<FOutlinerEntryItem>();
+	FOutlinerAccessSpecifierItem* TreeItem = Item->CastTo<FOutlinerAccessSpecifierItem>();
 	if(TreeItem == nullptr || !TreeItem->IsValid())
 	{
 		return SNullWidget::NullWidget;

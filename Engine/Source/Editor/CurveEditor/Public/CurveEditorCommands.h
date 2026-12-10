@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -54,10 +55,14 @@ public:
 	TSharedPtr<FUICommandInfo> InterpolationCubicUser;
 	TSharedPtr<FUICommandInfo> InterpolationCubicBreak;
 	TSharedPtr<FUICommandInfo> InterpolationToggleWeighted;
+	TSharedPtr<FUICommandInfo> LockBrokenTangentsAngle;
 
 
 	TSharedPtr<FUICommandInfo> FlattenTangents;
 	TSharedPtr<FUICommandInfo> StraightenTangents;
+
+	TSharedPtr<FUICommandInfo> FlipSelectedKeysVertical;
+	TSharedPtr<FUICommandInfo> FlattenKeys;
 
 	TSharedPtr<FUICommandInfo> SmartSnapKeys;
 

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 #include "NiagaraDataInterfaceNeighborQuery.h"
 #include "NiagaraCompileHashVisitor.h"
 #include "NiagaraGpuComputeDispatchInterface.h"
@@ -1009,7 +1010,7 @@ void UNiagaraDataInterfaceNeighborQuery::GetFeedback(UNiagaraSystem* InAsset, UN
 						));
 
 						// #todo(dmp): duplicate error since it doesn't propagate properly
-						UE_LOGF(LogNiagara, Warning, "NiagaraDataInterfaceNeighborQuery - AddParticle should be in a particle-writing stage.  Use at your own risk.'");
+						UE_LOGF(LogNiagara, Warning, "NiagaraDataInterfaceNeighborQuery - AddParticle should be in a particle-writing stage.  Use at your own risk.");
 					}
 				}
 			}

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 	InstancedStaticMesh.cpp: Static mesh rendering code.
@@ -65,6 +66,8 @@
 
 #include "InstancedStaticMesh/ISMInstanceUpdateChangeSet.h"
 
+#include "Rendering/RayTracingWPO.h"
+
 #if WITH_EDITOR
 #include "Rendering/StaticLightingSystemInterface.h"
 #include "WorldPartition/HLOD/HLODHashBuilder.h"
@@ -83,7 +86,6 @@ static const uint32 MaxSimulatedInstances = 256;
 
 IMPLEMENT_HIT_PROXY(HInstancedStaticMeshInstance, HHitProxy);
 
-IMPLEMENT_GLOBAL_SHADER_PARAMETER_STRUCT(FInstancedStaticMeshVertexFactoryUniformShaderParameters, "InstanceVF");
 IMPLEMENT_GLOBAL_SHADER_PARAMETER_STRUCT(FInstancedStaticMeshVFLooseUniformShaderParameters, "InstancedVFLooseParameters");
 
 TAutoConsoleVariable<int32> CVarGpuLodSelection(
@@ -113,7 +115,10 @@ static TAutoConsoleVariable<int32> CVarCullAllInVertexShader(
 static TAutoConsoleVariable<int32> CVarRayTracingRenderInstances(
 	TEXT("r.RayTracing.Geometry.InstancedStaticMeshes"),
 	1,
-	TEXT("Include static mesh instances in ray tracing effects (default = 1 (Instances enabled in ray tracing))"));
+	TEXT("Defines if instanced static meshes are added to the ray tracing scene.\n")
+	TEXT(" 0: raytracing cached MDCs for ISMs are not created.\n")
+	TEXT(" 1: raytracing cached MDCs for ISMs are created and instances are added to the RayTracing scene (default).\n")
+	TEXT(" 2: ISMs are runtime culled from the RayTracing scene, but keeps the cached state for fast toggling."));
 
 static TAutoConsoleVariable<int32> CVarRayTracingInstancedStaticMeshesMinLOD(
 	TEXT("r.RayTracing.Geometry.InstancedStaticMeshes.MinLOD"),
@@ -151,37 +156,6 @@ static TAutoConsoleVariable<float> CVarRayTracingInstancesCullAngle(
 	TEXT("Solid angle to test instance bounds against for culling (default 2 degrees)\n")
 	TEXT("  -1 => use distance based culling")
 );
-
-static TAutoConsoleVariable<int32> CVarRayTracingInstancesEvaluateWPO(
-	TEXT("r.RayTracing.Geometry.InstancedStaticMeshes.EvaluateWPO"),
-	0,
-	TEXT("Whether to evaluate WPO on instanced static meshes\n")
-	TEXT("  0 - off (default)")
-	TEXT("  1 - on for all with WPO")
-	TEXT(" -1 - on only for meshes with evaluate WPO enabled")
-);
-
-FAutoConsoleVariableSink CVarRayTracingInstancesEvaluateWPOSink(FConsoleCommandDelegate::CreateLambda([]()
-	{
-		static int32 CachedValue = CVarRayTracingInstancesEvaluateWPO.GetValueOnGameThread();
-
-		int32 Value = CVarRayTracingInstancesEvaluateWPO.GetValueOnGameThread();
-
-		if (CachedValue != Value)
-		{
-			CachedValue = Value;
-
-			// NV-JIRA UE-668: Do this as a task on the game thread to break up a possible
-			// reentry call to USkeletalMeshComponent::PostAnimEvaluation if BP toggles this CVar
-			FFunctionGraphTask::CreateAndDispatchWhenReady([]()
-				{
-					// Easiest way to update all static scene proxies is to recreate them
-					FlushRenderingCommands();
-					FGlobalComponentReregisterContext ReregisterContext;
-
-				}, TStatId(), nullptr, ENamedThreads::GameThread);
-		}
-	}));
 
 static TAutoConsoleVariable<float> CVarRayTracingInstancesSimulationClusterRadius(
 	TEXT("r.RayTracing.Geometry.InstancedStaticMeshes.SimulationClusterRadius"),
@@ -393,220 +367,6 @@ EMouseCursor::Type HInstancedStaticMeshInstance::GetMouseCursor()
 	return EMouseCursor::Crosshairs;
 }
 
-FStaticMeshInstanceBuffer::FStaticMeshInstanceBuffer(ERHIFeatureLevel::Type InFeatureLevel, bool InRequireCPUAccess)
-	: FRenderResource(InFeatureLevel)
-	, RequireCPUAccess(InRequireCPUAccess)
-	, bFlushToGPUPending(false)
-{
-}
-
-FStaticMeshInstanceBuffer::~FStaticMeshInstanceBuffer()
-{
-	CleanUp();
-}
-
-/** Delete existing resources */
-void FStaticMeshInstanceBuffer::CleanUp()
-{
-	InstanceData.Reset();
-}
-
-void FStaticMeshInstanceBuffer::InitFromPreallocatedData(FStaticMeshInstanceData& Other)
-{
-	QUICK_SCOPE_CYCLE_COUNTER(STAT_FStaticMeshInstanceBuffer_InitFromPreallocatedData);
-
-	InstanceData = MakeShared<FStaticMeshInstanceData, ESPMode::ThreadSafe>();
-	Swap(Other, *InstanceData.Get());
-	InstanceData->SetAllowCPUAccess(RequireCPUAccess);
-}
-
-/**
- * Specialized assignment operator, only used when importing LOD's.  
- */
-void FStaticMeshInstanceBuffer::operator=(const FStaticMeshInstanceBuffer &Other)
-{
-	checkf(0, TEXT("Unexpected assignment call"));
-}
-
-void FStaticMeshInstanceBuffer::InitRHI(FRHICommandListBase& RHICmdList)
-{
-	TRACE_CPUPROFILER_EVENT_SCOPE_STR("FStaticMeshInstanceBuffer::InitRHI");
-
-	check(InstanceData);
-	if (InstanceData->GetNumInstances() > 0)
-	{
-		QUICK_SCOPE_CYCLE_COUNTER(STAT_FStaticMeshInstanceBuffer_InitRHI);
-		SCOPED_LOADTIMER(FStaticMeshInstanceBuffer_InitRHI);
-
-		LLM_SCOPE(ELLMTag::InstancedMesh);
-		auto AccessFlags = BUF_Static;
-		CreateVertexBuffer(RHICmdList, InstanceData->GetOriginResourceArray(), AccessFlags | BUF_ShaderResource, 16, PF_A32B32G32R32F, InstanceOriginBuffer.VertexBufferRHI, InstanceOriginSRV);
-		CreateVertexBuffer(RHICmdList, InstanceData->GetTransformResourceArray(), AccessFlags | BUF_ShaderResource, InstanceData->GetTranslationUsesHalfs() ? 8 : 16, InstanceData->GetTranslationUsesHalfs() ? PF_FloatRGBA : PF_A32B32G32R32F, InstanceTransformBuffer.VertexBufferRHI, InstanceTransformSRV);
-		CreateVertexBuffer(RHICmdList, InstanceData->GetLightMapResourceArray(), AccessFlags | BUF_ShaderResource, 8, PF_R16G16B16A16_SNORM, InstanceLightmapBuffer.VertexBufferRHI, InstanceLightmapSRV);
-		if (InstanceData->GetNumCustomDataFloats() > 0)
-		{
-			CreateVertexBuffer(RHICmdList, InstanceData->GetCustomDataResourceArray(), AccessFlags | BUF_ShaderResource, 4, PF_R32_FLOAT, InstanceCustomDataBuffer.VertexBufferRHI, InstanceCustomDataSRV);
-			// Make sure we still create custom data SRV on platforms that do not support/use MVF 
-			if (InstanceCustomDataSRV == nullptr)
-			{
-				InstanceCustomDataSRV = RHICmdList.CreateShaderResourceView(
-					InstanceCustomDataBuffer.VertexBufferRHI, 
-					FRHIViewDesc::CreateBufferSRV()
-						.SetType(FRHIViewDesc::EBufferType::Typed)
-						.SetFormat(PF_R32_FLOAT));
-			}
-		}
-		else
-		{
-			InstanceCustomDataSRV = GDummyFloatBuffer.ShaderResourceViewRHI;
-		}
-	}
-}
-
-void FStaticMeshInstanceBuffer::ReleaseRHI()
-{
-	InstanceOriginSRV.SafeRelease();
-	InstanceTransformSRV.SafeRelease();
-	InstanceLightmapSRV.SafeRelease();
-	InstanceCustomDataSRV.SafeRelease();
-
-	InstanceOriginBuffer.ReleaseRHI();
-	InstanceTransformBuffer.ReleaseRHI();
-	InstanceLightmapBuffer.ReleaseRHI();
-	InstanceCustomDataBuffer.ReleaseRHI();
-}
-
-void FStaticMeshInstanceBuffer::InitResource(FRHICommandListBase& RHICmdList)
-{
-	FRenderResource::InitResource(RHICmdList);
-	InstanceOriginBuffer.InitResource(RHICmdList);
-	InstanceTransformBuffer.InitResource(RHICmdList);
-	InstanceLightmapBuffer.InitResource(RHICmdList);
-	InstanceCustomDataBuffer.InitResource(RHICmdList);
-}
-
-void FStaticMeshInstanceBuffer::ReleaseResource()
-{
-	FRenderResource::ReleaseResource();
-	InstanceOriginBuffer.ReleaseResource();
-	InstanceTransformBuffer.ReleaseResource();
-	InstanceLightmapBuffer.ReleaseResource();
-	InstanceCustomDataBuffer.ReleaseResource();
-}
-
-SIZE_T FStaticMeshInstanceBuffer::GetResourceSize() const
-{
-	if (InstanceData && InstanceData->GetNumInstances() > 0)
-	{
-		return InstanceData->GetResourceSize();
-	}
-	return 0;
-}
-
-void FStaticMeshInstanceBuffer::CreateVertexBuffer(FRHICommandListBase& RHICmdList, FResourceArrayInterface* InResourceArray, EBufferUsageFlags InUsage, uint32 InStride, uint8 InFormat, FBufferRHIRef& OutVertexBufferRHI, FShaderResourceViewRHIRef& OutInstanceSRV)
-{
-	check(InResourceArray);
-	check(InResourceArray->GetResourceDataSize() > 0);
-
-	const FRHIBufferCreateDesc CreateDesc =
-		FRHIBufferCreateDesc::CreateVertex(TEXT("FStaticMeshInstanceBuffer"), InResourceArray->GetResourceDataSize())
-		.AddUsage(InUsage)
-		.SetInitActionResourceArray(InResourceArray)
-		.DetermineInitialState();
-
-	// TODO: possibility over allocated the vertex buffer when we support partial update for when working in the editor
-	OutVertexBufferRHI = RHICmdList.CreateBuffer(CreateDesc);
-
-	if (RHISupportsManualVertexFetch(GMaxRHIShaderPlatform))
-	{
-		OutInstanceSRV = RHICmdList.CreateShaderResourceView(
-			OutVertexBufferRHI, 
-			FRHIViewDesc::CreateBufferSRV()
-				.SetType(FRHIViewDesc::EBufferType::Typed)
-				.SetFormat(static_cast<EPixelFormat>(InFormat)));
-	}
-}
-
-void FStaticMeshInstanceBuffer::BindInstanceVertexBuffer(const class FVertexFactory* VertexFactory, FInstancedStaticMeshDataType& InstancedStaticMeshData) const
-{
-	if (InstanceData->GetNumInstances())
-	{
-		if (RHISupportsManualVertexFetch(GMaxRHIShaderPlatform))
-		{
-			check(InstanceOriginSRV);
-			check(InstanceTransformSRV);
-			check(InstanceLightmapSRV);
-		}
-		check(InstanceCustomDataSRV); // Should not be nullptr, but can be assigned a dummy buffer
-	}
-
-	{
-		InstancedStaticMeshData.InstanceOriginSRV = InstanceOriginSRV;
-		InstancedStaticMeshData.InstanceTransformSRV = InstanceTransformSRV;
-		InstancedStaticMeshData.InstanceLightmapSRV = InstanceLightmapSRV;
-		InstancedStaticMeshData.InstanceCustomDataSRV = InstanceCustomDataSRV;
-		InstancedStaticMeshData.NumCustomDataFloats = InstanceData->GetNumCustomDataFloats();
-	}
-
-	{
-		InstancedStaticMeshData.InstanceOriginComponent = FVertexStreamComponent(
-			&InstanceOriginBuffer,
-			0,
-			16,
-			VET_Float4,
-			EVertexStreamUsage::ManualFetch | EVertexStreamUsage::Instancing
-		);
-
-		EVertexElementType TransformType = InstanceData->GetTranslationUsesHalfs() ? VET_Half4 : VET_Float4;
-		uint32 TransformStride = InstanceData->GetTranslationUsesHalfs() ? 8 : 16;
-
-		InstancedStaticMeshData.InstanceTransformComponent[0] = FVertexStreamComponent(
-			&InstanceTransformBuffer,
-			0 * TransformStride,
-			3 * TransformStride,
-			TransformType,
-			EVertexStreamUsage::ManualFetch | EVertexStreamUsage::Instancing
-		);
-		InstancedStaticMeshData.InstanceTransformComponent[1] = FVertexStreamComponent(
-			&InstanceTransformBuffer,
-			1 * TransformStride,
-			3 * TransformStride,
-			TransformType,
-			EVertexStreamUsage::ManualFetch | EVertexStreamUsage::Instancing
-		);
-		InstancedStaticMeshData.InstanceTransformComponent[2] = FVertexStreamComponent(
-			&InstanceTransformBuffer,
-			2 * TransformStride,
-			3 * TransformStride,
-			TransformType,
-			EVertexStreamUsage::ManualFetch | EVertexStreamUsage::Instancing
-		);
-
-		InstancedStaticMeshData.InstanceLightmapAndShadowMapUVBiasComponent = FVertexStreamComponent(
-			&InstanceLightmapBuffer,
-			0,
-			8,
-			VET_Short4N,
-			EVertexStreamUsage::ManualFetch | EVertexStreamUsage::Instancing
-		);
-	}
-}
-
-void FStaticMeshInstanceBuffer::FlushGPUUpload(FRHICommandListBase& RHICmdList)
-{
-	if (bFlushToGPUPending)
-	{
-		if (!IsInitialized())
-		{
-			InitResource(RHICmdList);
-		}
-		else
-		{
-			UpdateRHI(RHICmdList);
-		}
-		bFlushToGPUPending = false;
-	}
-}
 
 
 void FStaticMeshInstanceData::Serialize(FArchive& Ar)
@@ -714,15 +474,8 @@ void FInstancedStaticMeshVertexFactory::ModifyCompilationEnvironment(const FVert
 		OutEnvironment.SetDefineIfUnset(TEXT("MANUAL_VERTEX_FETCH"), TEXT("1"));
 	}
 
-	if (UseGPUScene(Parameters.Platform))
-	{
-		// USE_INSTANCE_CULLING - set up additional instancing attributes (basic instancing is the default)
-		OutEnvironment.SetDefine(TEXT("USE_INSTANCE_CULLING"), TEXT("1"));
-	}
-	else
-	{
-		OutEnvironment.SetDefine(TEXT("USE_INSTANCING"), TEXT("1"));
-	}
+	// USE_INSTANCE_CULLING - set up additional instancing attributes (basic instancing is the default)
+	OutEnvironment.SetDefine(TEXT("USE_INSTANCE_CULLING"), TEXT("1"));
 
 	FLocalVertexFactory::ModifyCompilationEnvironment(Parameters, OutEnvironment);
 }
@@ -734,25 +487,6 @@ void FInstancedStaticMeshVertexFactory::GetPSOPrecacheVertexFetchElements(EVerte
 {
 	// Fallback to local vertex factory because manual vertex fetch is supported
 	FLocalVertexFactory::GetPSOPrecacheVertexFetchElements(VertexInputStreamType, Elements);
-	
-	const bool bCanUseGPUScene = UseGPUScene(GMaxRHIShaderPlatform);
-	const bool bMobileUsesGPUScene = MobileSupportsGPUScene();
-	
-	if (GMaxRHIFeatureLevel > ERHIFeatureLevel::ES3_1 || !bMobileUsesGPUScene)
-	{
-		uint8 StreamIndex = Elements.Last().StreamIndex + 1;
-
-		// InstanceOriginComponent
-		Elements.Add(FVertexElement(StreamIndex++, 0, VET_Float4, 8, 0, false));
-
-		// InstanceTransformComponent
-		Elements.Add(FVertexElement(StreamIndex, 0, VET_Float4, 9, 0, false));
-		Elements.Add(FVertexElement(StreamIndex, 8, VET_Float4, 10, 0, false));
-		Elements.Add(FVertexElement(StreamIndex++, 16, VET_Float4, 11, 0, false));
-
-		// InstanceLightmapAndShadowMapUVBiasComponent
-		Elements.Add(FVertexElement(StreamIndex++, 16, VET_Short4N, 12, 0, false));
-	}
 }
 
 /**
@@ -763,12 +497,10 @@ void FInstancedStaticMeshVertexFactory::Copy(const FInstancedStaticMeshVertexFac
 {
 	FInstancedStaticMeshVertexFactory* VertexFactory = this;
 	const FLocalVertexFactory::FDataType* DataCopy = &Other.Data;
-	const FInstancedStaticMeshDataType* InstanceDataCopy = &Other.InstanceData;
 	ENQUEUE_RENDER_COMMAND(FInstancedStaticMeshVertexFactoryCopyData)(
-	[VertexFactory, DataCopy, InstanceDataCopy] (FRHICommandListBase&)
+	[VertexFactory, DataCopy] (FRHICommandListBase&)
 	{
 		VertexFactory->Data = *DataCopy;
-		VertexFactory->InstanceData = *InstanceDataCopy;
 	});
 	BeginUpdateResourceRHI(this);
 }
@@ -782,27 +514,15 @@ void FInstancedStaticMeshVertexFactory::InitRHI(FRHICommandListBase& RHICmdList)
 	check(HasValidFeatureLevel());
 
 	const ERHIFeatureLevel::Type ThisFeatureLevel = GetFeatureLevel();
-	const bool bCanUseGPUScene = UseGPUScene(GShaderPlatformForFeatureLevel[ThisFeatureLevel]);
 	const bool bUseManualVertexFetch = GetType()->SupportsManualVertexFetch(ThisFeatureLevel);
 
 	FVertexDeclarationElementList Elements;
-	GetVertexElements(ThisFeatureLevel, EVertexInputStreamType::Default, bUseManualVertexFetch, Data, InstanceData, Elements, Streams);
+	GetVertexElements(ThisFeatureLevel, EVertexInputStreamType::Default, bUseManualVertexFetch, Data, Elements, Streams);
 
-	AddPrimitiveIdStreamElement(EVertexInputStreamType::Default, Elements, 13, 13);
+	AddPrimitiveIdStreamElement(EVertexInputStreamType::Default, Elements, 13);
 
 	// we don't need per-vertex shadow or lightmap rendering
 	InitDeclaration(Elements);
-
-	if (!bCanUseGPUScene)
-	{
-		FInstancedStaticMeshVertexFactoryUniformShaderParameters UniformParameters;
-		UniformParameters.VertexFetch_InstanceOriginBuffer = GetInstanceOriginSRV();
-		UniformParameters.VertexFetch_InstanceTransformBuffer = GetInstanceTransformSRV();
-		UniformParameters.VertexFetch_InstanceLightmapBuffer = GetInstanceLightmapSRV();
-		UniformParameters.InstanceCustomDataBuffer = GetInstanceCustomDataSRV();
-		UniformParameters.NumCustomDataFloats = InstanceData.NumCustomDataFloats;
-		UniformBuffer = TUniformBufferRef<FInstancedStaticMeshVertexFactoryUniformShaderParameters>::CreateUniformBufferImmediate(UniformParameters, UniformBuffer_MultiFrame, EUniformBufferValidation::None);
-	}
 }
 
 void FInstancedStaticMeshVertexFactory::GetVertexElements(
@@ -810,14 +530,12 @@ void FInstancedStaticMeshVertexFactory::GetVertexElements(
 	EVertexInputStreamType InputStreamType,
 	bool bSupportsManualVertexFetch,
 	FDataType& Data,
-	FInstancedStaticMeshDataType& InstanceData,
 	FVertexDeclarationElementList& Elements)
 {
 	FVertexStreamList VertexStreams;
-	GetVertexElements(FeatureLevel, InputStreamType, bSupportsManualVertexFetch, Data, InstanceData, Elements, VertexStreams);
+	GetVertexElements(FeatureLevel, InputStreamType, bSupportsManualVertexFetch, Data, Elements, VertexStreams);
 
-	if (UseGPUScene(GMaxRHIShaderPlatform) 
-		&& !PlatformGPUSceneUsesUniformBufferView(GMaxRHIShaderPlatform))
+	if (!PlatformGPUSceneUsesUniformBufferView(GMaxRHIShaderPlatform))
 	{
 		Elements.Add(FVertexElement(VertexStreams.Num(), 0, VET_UInt, 13, sizeof(uint32), true));
 	}
@@ -828,7 +546,6 @@ void FInstancedStaticMeshVertexFactory::GetVertexElements(
 	EVertexInputStreamType InputStreamType, 
 	bool bSupportsManualVertexFetch, 
 	FDataType& Data, 
-	FInstancedStaticMeshDataType& InstanceData,
 	FVertexDeclarationElementList& Elements, 
 	FVertexStreamList& Streams)
 {
@@ -893,32 +610,6 @@ void FInstancedStaticMeshVertexFactory::GetVertexElements(
 			}
 		}
 	}
-
-	const bool bCanUseGPUScene = UseGPUScene(GShaderPlatformForFeatureLevel[FeatureLevel]);
-	const bool bMobileUsesGPUScene = MobileSupportsGPUScene();
-	
-	if (FeatureLevel > ERHIFeatureLevel::ES3_1 || !bMobileUsesGPUScene)
-	{
-		// toss in the instanced location stream
-		check(bCanUseGPUScene || InstanceData.InstanceOriginComponent.VertexBuffer);
-		if (InstanceData.InstanceOriginComponent.VertexBuffer)
-		{
-			Elements.Add(AccessStreamComponent(InstanceData.InstanceOriginComponent, 8, Streams));
-		}
-
-		check(bCanUseGPUScene || InstanceData.InstanceTransformComponent[0].VertexBuffer);
-		if (InstanceData.InstanceTransformComponent[0].VertexBuffer)
-		{
-			Elements.Add(AccessStreamComponent(InstanceData.InstanceTransformComponent[0], 9, Streams));
-			Elements.Add(AccessStreamComponent(InstanceData.InstanceTransformComponent[1], 10, Streams));
-			Elements.Add(AccessStreamComponent(InstanceData.InstanceTransformComponent[2], 11, Streams));
-		}
-
-		if (InstanceData.InstanceLightmapAndShadowMapUVBiasComponent.VertexBuffer)
-		{
-			Elements.Add(AccessStreamComponent(InstanceData.InstanceLightmapAndShadowMapUVBiasComponent, 12, Streams));
-		}
-	}
 }
 
 IMPLEMENT_VERTEX_FACTORY_PARAMETER_TYPE(FInstancedStaticMeshVertexFactory, SF_Vertex, FInstancedStaticMeshVertexFactoryShaderParameters);
@@ -938,7 +629,7 @@ IMPLEMENT_VERTEX_FACTORY_TYPE(FInstancedStaticMeshVertexFactory,"/Engine/Private
 	| EVertexFactoryFlags::SupportsRayTracing
 	| EVertexFactoryFlags::SupportsRayTracingDynamicGeometry
 	| EVertexFactoryFlags::SupportsLightmapBaking
-	| EVertexFactoryFlags::SupportsPrimitiveIdStream
+	| EVertexFactoryFlags::SupportsGPUScene
 	| EVertexFactoryFlags::DoesNotSupportNullPixelShader
 	| EVertexFactoryFlags::SupportsManualVertexFetch
 	| EVertexFactoryFlags::SupportsPSOPrecaching
@@ -986,12 +677,10 @@ void FInstancedStaticMeshRenderData::ReleaseResources(FSceneInterface* Scene, co
 void FInstancedStaticMeshVertexFactory::InitInstancedStaticMeshVertexFactoryComponents(
 	const FStaticMeshVertexBuffers& VertexBuffers,
 	const FColorVertexBuffer* ColorVertexBuffer,
-	const FStaticMeshInstanceBuffer* InstanceBuffer,
 	const FInstancedStaticMeshVertexFactory* VertexFactory,
 	int32 LightMapCoordinateIndex,
 	bool bRHISupportsManualVertexFetch,
-	FInstancedStaticMeshVertexFactory::FDataType& OutData,
-	FInstancedStaticMeshDataType& OutInstanceData)
+	FInstancedStaticMeshVertexFactory::FDataType& OutData)
 {
 	VertexBuffers.PositionVertexBuffer.BindPositionVertexBuffer(VertexFactory, OutData);
 	VertexBuffers.StaticMeshVertexBuffer.BindTangentVertexBuffer(VertexFactory, OutData);
@@ -1011,28 +700,17 @@ void FInstancedStaticMeshVertexFactory::InitInstancedStaticMeshVertexFactoryComp
 		// shouldn't this check if ISM component actually has a color data for override?
 		FColorVertexBuffer::BindDefaultColorVertexBuffer(VertexFactory, OutData, bRHISupportsManualVertexFetch ? FColorVertexBuffer::NullBindStride::FColorSizeForComponentOverride : FColorVertexBuffer::NullBindStride::ZeroForDefaultBufferBind);
 	}
-
-	if (InstanceBuffer)
-	{
-		InstanceBuffer->BindInstanceVertexBuffer(VertexFactory, OutInstanceData);
-	}
 }
 
-void FInstancedStaticMeshRenderData::BindBuffersToVertexFactories(FRHICommandListBase& RHICmdList, FStaticMeshInstanceBuffer* InstanceBuffer)
+void FInstancedStaticMeshRenderData::BindBuffersToVertexFactories(FRHICommandListBase& RHICmdList)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE_STR("FInstancedStaticMeshRenderData::BindBuffersToVertexFactories");
-
-	if (InstanceBuffer)
-	{
-		InstanceBuffer->FlushGPUUpload(RHICmdList);
-	}
 
 	const bool bRHISupportsManualVertexFetch = RHISupportsManualVertexFetch(GShaderPlatformForFeatureLevel[FeatureLevel]);
 	for (int32 LODIndex = 0; LODIndex < VertexFactories.Num(); LODIndex++)
 	{
 		const FStaticMeshLODResources* RenderData = &LODModels[LODIndex];
 
-		FInstancedStaticMeshDataType InstanceData;
 		FInstancedStaticMeshVertexFactory::FDataType Data;
 		// Assign to the vertex factory for this LOD.
 		FInstancedStaticMeshVertexFactory& VertexFactory = VertexFactories[LODIndex];
@@ -1042,8 +720,8 @@ void FInstancedStaticMeshRenderData::BindBuffersToVertexFactories(FRHICommandLis
 		{
 			ColorVertexBuffer = Component->LODData[LODIndex].OverrideVertexColors;
 		}
-		FInstancedStaticMeshVertexFactory::InitInstancedStaticMeshVertexFactoryComponents(RenderData->VertexBuffers, ColorVertexBuffer, InstanceBuffer, &VertexFactory, LightMapCoordinateIndex, bRHISupportsManualVertexFetch, Data, InstanceData);
-		VertexFactory.SetData(RHICmdList, Data, InstanceBuffer ? &InstanceData : nullptr);
+		FInstancedStaticMeshVertexFactory::InitInstancedStaticMeshVertexFactoryComponents(RenderData->VertexBuffers, ColorVertexBuffer, &VertexFactory, LightMapCoordinateIndex, bRHISupportsManualVertexFetch, Data);
+		VertexFactory.SetData(RHICmdList, Data);
 		VertexFactory.InitResource(RHICmdList);
 	}
 
@@ -1051,12 +729,11 @@ void FInstancedStaticMeshRenderData::BindBuffersToVertexFactories(FRHICommandLis
 	{
 		const FStaticMeshRayTracingProxyLOD* RenderData = &(*RayTracingProxyLODs)[LODIndex];
 
-		FInstancedStaticMeshDataType InstanceData;
 		FInstancedStaticMeshVertexFactory::FDataType Data;
 		// Assign to the vertex factory for this LOD.
 		FInstancedStaticMeshVertexFactory& VertexFactory = RayTracingProxyVertexFactories[LODIndex];
-		FInstancedStaticMeshVertexFactory::InitInstancedStaticMeshVertexFactoryComponents(*RenderData->VertexBuffers, /*ColorVertexBuffer*/ nullptr, InstanceBuffer, &VertexFactory, LightMapCoordinateIndex, bRHISupportsManualVertexFetch, Data, InstanceData);
-		VertexFactory.SetData(RHICmdList, Data, InstanceBuffer ? &InstanceData : nullptr);
+		FInstancedStaticMeshVertexFactory::InitInstancedStaticMeshVertexFactoryComponents(*RenderData->VertexBuffers, /*ColorVertexBuffer*/ nullptr, &VertexFactory, LightMapCoordinateIndex, bRHISupportsManualVertexFetch, Data);
+		VertexFactory.SetData(RHICmdList, Data);
 		VertexFactory.InitResource(RHICmdList);
 	}
 }
@@ -1108,6 +785,11 @@ void FInstancedStaticMeshSceneProxy::GetDynamicMeshElements(const TArray<const F
 	bool bBatchRenderSelection = bSelectionRenderEnabled && IsSelected();
 	const bool bIsWireframe = ViewFamily.EngineShowFlags.Wireframe;
 
+	// Suppress the mesh draw under collision view modes; collision is drawn below instead.
+	bool bDrawSimpleCollision = false;
+	bool bDrawComplexCollision = false;
+	const bool bInCollisionView = IsCollisionView(ViewFamily.EngineShowFlags, bDrawSimpleCollision, bDrawComplexCollision);
+
 	for (int32 ViewIndex = 0; ViewIndex < Views.Num(); ViewIndex++)
 	{
 		if (VisibilityMap & (1 << ViewIndex))
@@ -1115,6 +797,7 @@ void FInstancedStaticMeshSceneProxy::GetDynamicMeshElements(const TArray<const F
 			const FSceneView* View = Views[ViewIndex];
 			FPrimitiveDrawInterface* PDI = Collector.GetPDI(ViewIndex);
 
+			if (!bInCollisionView)
 			{
 				const int32 FirstLODIndex = RenderData->GetFirstValidLODIdx(RenderData->CurrentFirstLODIdx);
 				const int32 LODIndex = FMath::Max(GetLOD(View), FirstLODIndex);
@@ -1162,14 +845,14 @@ void FInstancedStaticMeshSceneProxy::GetDynamicMeshElements(const TArray<const F
 								// make sure overlay is always rendered on top of base mesh
 								OverlayMeshBatch.MeshIdInPrimitive += LODModel.Sections.Num();
 								Collector.AddMesh(ViewIndex, OverlayMeshBatch);
-								
+
 								INC_DWORD_STAT_BY(STAT_StaticMeshTriangles, OverlayMeshBatch.GetNumPrimitives());
 							}
 						}
 					}
 				}
 			}
-			
+
 			// Draw the bounds
 			RenderBounds(PDI, View->Family->EngineShowFlags, GetBounds(), IsSelected());
 
@@ -1180,7 +863,7 @@ void FInstancedStaticMeshSceneProxy::GetDynamicMeshElements(const TArray<const F
 			}
 #endif
 
-#if ENABLE_DRAW_DEBUG	
+#if ENABLE_DRAW_DEBUG
 			if(AllowDebugViewmodes())
 			{
 				if (ViewFamily.EngineShowFlags.InstancedStaticMeshes)
@@ -1191,6 +874,11 @@ void FInstancedStaticMeshSceneProxy::GetDynamicMeshElements(const TArray<const F
 #endif
 		}
 	}
+
+#if STATICMESH_ENABLE_DEBUG_RENDERING
+	DrawDebugCollision(Views, ViewFamily, VisibilityMap, Collector,
+		bInCollisionView, bDrawSimpleCollision, bDrawComplexCollision);
+#endif
 }
 
 static uint32 GetTypeHash(const FInstancedStaticMeshVFLooseUniformShaderParameters& Params)
@@ -1496,21 +1184,23 @@ void FInstancedStaticMeshSceneProxy::SetupProxy(const FInstancedStaticMeshSceneP
 #if RHI_RAYTRACING
 	if (bSupportRayTracing)
 	{
-		const bool bWantsRayTracingWPO = bEvaluateWorldPositionOffset && bAnySegmentUsesWorldPositionOffset && InProxyDesc.bEvaluateWorldPositionOffsetInRayTracing;
+		FRayTracingWPOInputs WPOInputs;
+		WPOInputs.bInstanced = true;
+		WPOInputs.bMaterialsUseWorldPositionOffset = bAnySegmentUsesWorldPositionOffset;
+		WPOInputs.bEvaluateWorldPositionOffset = bEvaluateWorldPositionOffset;
+		WPOInputs.bEvaluateWorldPositionOffsetInRayTracing = InProxyDesc.bEvaluateWorldPositionOffsetInRayTracing;
 
-		if (bWantsRayTracingWPO)
-		{
-			// Need to use these temporary variables since compiler doesn't accept 'bitfield bool' as bool&
-			bool bHasRayTracingRepresentationTmp;
-			bool bDynamicRayTracingGeometryTmp;
-			GetRayTracingWPOConfig(bHasRayTracingRepresentationTmp, bDynamicRayTracingGeometryTmp);
+		// TODO: Update FInstancedStaticMeshSceneProxy to make it compatible with GPU Scene when using WPO materials.
+		WPOInputs.bSupportsPerInstanceDynamicGeometry = !GetInstanceSceneDataBuffers()->IsInstanceDataGPUOnly();
 
-			bHasRayTracingRepresentation = bHasRayTracingRepresentationTmp;
-			bDynamicRayTracingGeometry = bDynamicRayTracingGeometryTmp;
-		}
-		else
+		const FRayTracingWPOConfig WPOConfig = ResolveRayTracingWPOConfig(WPOInputs);
+
+		bHasRayTracingRepresentation = WPOConfig.bHasRayTracingRepresentation;
+		bDynamicRayTracingGeometry = WPOConfig.bDynamicRayTracingGeometry;
+
+		if (WPOConfig.bPerInstanceDynamicGeometryRefused)
 		{
-			bHasRayTracingRepresentation = true;
+			UE_LOGF(LogStaticMesh, Warning, "Dynamic ray tracing geometry not currently supported for GPU instanced static meshes (%ls). Falling back to static ray tracing geometry.", *StaticMesh->GetPathName());
 		}
 	}
 
@@ -1535,28 +1225,20 @@ void FInstancedStaticMeshSceneProxy::SetupProxy(const FInstancedStaticMeshSceneP
 	UserData_AllInstances.StartCullDistance = InProxyDesc.InstanceStartCullDistance;
 	UserData_AllInstances.EndCullDistance = InProxyDesc.InstanceEndCullDistance;
 	UserData_AllInstances.LODDistanceScale = 1.0f;
-	UserData_AllInstances.InstancingOffset = InProxyDesc.GetStaticMesh()->GetBoundingBox().GetCenter();
 	UserData_AllInstances.MinLOD = ClampedMinLOD;
 	UserData_AllInstances.RenderData = nullptr;
 
 	// Only used by HISM, and thus set in the descendant ctor
 	UserData_AllInstances.AverageInstancesScale = FVector::Zero();
 
-	const bool bUseGPUScene = UseGPUScene(GetScene().GetShaderPlatform());
-	
 	const bool bEnableGpuLodSelection = CVarGpuLodSelection.GetValueOnAnyThread() != 0;
-	bUseGpuLodSelection = InProxyDesc.bUseGpuLodSelection && bUseGPUScene && bEnableGpuLodSelection;
+	bUseGpuLodSelection = InProxyDesc.bUseGpuLodSelection && bEnableGpuLodSelection;
 
-	if (bUseGPUScene)
+	if (PlatformGPUSceneUsesUniformBufferView(GetScene().GetShaderPlatform()))
 	{
-		if (PlatformGPUSceneUsesUniformBufferView(GetScene().GetShaderPlatform()))
+		for (int32 LODIdx = 0; LODIdx < LODs.Num(); ++LODIdx)
 		{
-			// Only instance data comes from GPUScene on platforms that use uniform buffer views
-			bVFRequiresPrimitiveUniformBuffer = true;
-			for (int32 LODIdx = 0; LODIdx < LODs.Num(); ++LODIdx)
-			{
-				LODs[LODIdx].bCanUsePrecomputedLightingParametersFromGPUScene = false;
-			}
+			LODs[LODIdx].bCanUsePrecomputedLightingParametersFromGPUScene = false;
 		}
 	}
 }
@@ -1591,7 +1273,7 @@ void FInstancedStaticMeshSceneProxy::CreateRenderThreadResources(FRHICommandList
 
 	if (InstancedRenderData)
 	{
-		InstancedRenderData->BindBuffersToVertexFactories(RHICmdList, InstanceDataSceneProxy->GetLegacyInstanceBuffer());
+		InstancedRenderData->BindBuffersToVertexFactories(RHICmdList);
 		for (int32 i = 0; i < LODs.Num(); ++i)
 		{
 			FInstancedStaticMeshVFLooseUniformShaderParametersRef LooseUniformBuffer = CreateLooseUniformBuffer(nullptr, 0, i, EUniformBufferUsage::UniformBuffer_MultiFrame);
@@ -1614,18 +1296,6 @@ void FInstancedStaticMeshSceneProxy::DestroyRenderThreadResources()
 #if RHI_RAYTRACING
 	ReleaseRayTracingDynamicInstances();
 #endif
-}
-
-void FInstancedStaticMeshSceneProxy::UpdateInstances_RenderThread(FRHICommandListBase& RHICmdList, const FBoxSphereBounds& InBounds, const FBoxSphereBounds& InLocalBounds)
-{
-	if (InstancedRenderData)
-	{
-		if (FStaticMeshInstanceBuffer *LegacyInstanceBuffer = InstanceDataSceneProxy->GetLegacyInstanceBuffer())
-		{
-			InstancedRenderData->BindBuffersToVertexFactories(RHICmdList, LegacyInstanceBuffer);
-		}
-	}
-	return FPrimitiveSceneProxy::UpdateInstances_RenderThread(RHICmdList, InBounds, InLocalBounds);
 }
 
 void FInstancedStaticMeshSceneProxy::SetupInstancedMeshBatch(int32 LODIndex, int32 BatchIndex, FMeshBatch& OutMeshBatch) const
@@ -1734,6 +1404,16 @@ bool FInstancedStaticMeshSceneProxy::GetWireframeMeshElement(int32 LODIndex, int
 	return false;
 }
 
+bool FInstancedStaticMeshSceneProxy::GetCollisionMeshElement(int32 LODIndex, int32 BatchIndex, int32 ElementIndex, uint8 InDepthPriorityGroup, const FMaterialRenderProxy* RenderProxy, FMeshBatch& OutMeshBatch) const
+{
+	if (CanSetupInstancedMeshBatch(LODIndex) && FStaticMeshSceneProxy::GetCollisionMeshElement(LODIndex, BatchIndex, ElementIndex, InDepthPriorityGroup, RenderProxy, OutMeshBatch))
+	{
+		SetupInstancedMeshBatch(LODIndex, BatchIndex, OutMeshBatch);
+		return true;
+	}
+	return false;
+}
+
 bool FInstancedStaticMeshSceneProxy::GetRayTracingMeshElement(int32 LODIndex, int32 BatchIndex, int32 SectionIndex, uint8 InDepthPriorityGroup, FMeshBatch& OutMeshBatch) const
 {
 	if (CanSetupRayTracingInstancedMeshBatch(LODIndex) && FStaticMeshSceneProxy::GetRayTracingMeshElement(LODIndex, BatchIndex, SectionIndex, InDepthPriorityGroup, OutMeshBatch))
@@ -1813,16 +1493,23 @@ void FInstancedStaticMeshSceneProxy::SetEvaluateWorldPositionOffsetInRayTracing(
 		return;
 	}
 
-	bool bPrevDynamicRayTracingGeometry = bDynamicRayTracingGeometry;
+	FRayTracingWPOInputs WPOInputs;
+	WPOInputs.bInstanced = true;
+	WPOInputs.bMaterialsUseWorldPositionOffset = bAnySegmentUsesWorldPositionOffset;
+	WPOInputs.bEvaluateWorldPositionOffset = bEvaluateWorldPositionOffset;
+	WPOInputs.bEvaluateWorldPositionOffsetInRayTracing = bEvaluate;
+	WPOInputs.bSupportsPerInstanceDynamicGeometry = !GetInstanceSceneDataBuffers()->IsInstanceDataGPUOnly();
 
-	FStaticMeshSceneProxy::SetEvaluateWorldPositionOffsetInRayTracing(RHICmdList, bEvaluate);
+	const FRayTracingWPOConfig WPOConfig = ResolveRayTracingWPOConfig(WPOInputs);
 
-	if (bPrevDynamicRayTracingGeometry && !bDynamicRayTracingGeometry)
+	// Released before the cached ray tracing state is refreshed,
+	// so the scene never re-caches this primitive while the per-instance geometries it is dropping are still alive.
+	if (bDynamicRayTracingGeometry && !WPOConfig.bDynamicRayTracingGeometry)
 	{
 		ReleaseRayTracingDynamicInstances();
 	}
 
-	GetScene().UpdateCachedRayTracingState(this);
+	ApplyRayTracingWPOConfig(RHICmdList, WPOConfig);
 #endif // RHI_RAYTRACING
 }
 
@@ -2300,26 +1987,6 @@ void FInstancedStaticMeshSceneProxy::ReleaseRayTracingDynamicInstances()
 	}
 
 	RayTracingDynamicInstanceData.Empty();
-}
-
-void FInstancedStaticMeshSceneProxy::GetRayTracingWPOConfig(bool& bOutHasRayTracingRepresentation, bool& bOutDynamicRayTracingGeometry) const
-{
-	FStaticMeshSceneProxy::GetRayTracingWPOConfig(bOutHasRayTracingRepresentation, bOutDynamicRayTracingGeometry);
-
-	const int32 WPOEvalMode = CVarRayTracingInstancesEvaluateWPO.GetValueOnAnyThread();
-
-	bOutDynamicRayTracingGeometry = WPOEvalMode < 0 ? bOutDynamicRayTracingGeometry : WPOEvalMode != 0;
-	bOutDynamicRayTracingGeometry &= bAnySegmentUsesWorldPositionOffset;
-
-	const FInstanceSceneDataBuffers* InstanceSceneDataBuffers = GetInstanceSceneDataBuffers();
-
-	if (InstanceSceneDataBuffers->IsInstanceDataGPUOnly())
-	{
-		UE_LOGF(LogStaticMesh, Warning, "Dynamic ray tracing geometry not currently supported for GPU instanced static meshes (%ls). Falling back to static ray tracing geometry.", *StaticMesh->GetPathName());
-
-		// TODO: Update FInstancedStaticMeshSceneProxy to make it compatible with GPU Scene when using WPO materials.
-		bOutDynamicRayTracingGeometry = false;
-	}
 }
 
 #endif // RHI_RAYTRACING
@@ -5590,7 +5257,7 @@ void UInstancedStaticMeshComponent::PostEditChangeChainProperty(FPropertyChanged
 			if (PropertyChangedEvent.ChangeType == EPropertyChangeType::ArrayAdd
 				|| PropertyChangedEvent.ChangeType == EPropertyChangeType::Duplicate)
 			{
-				int32 AddedAtIndex = PropertyChangedEvent.GetArrayIndex(PropertyChangedEvent.Property->GetFName().ToString());
+				int32 AddedAtIndex = PropertyChangedEvent.GetArrayIndex(PropertyChangedEvent.Property);
 				check(AddedAtIndex != INDEX_NONE);
 
 				AddInstanceInternal(AddedAtIndex, &PerInstanceSMData[AddedAtIndex], PropertyChangedEvent.ChangeType == EPropertyChangeType::ArrayAdd ? FTransform::Identity : FTransform(PerInstanceSMData[AddedAtIndex].Transform), /*bWorldSpace*/false);
@@ -5603,7 +5270,7 @@ void UInstancedStaticMeshComponent::PostEditChangeChainProperty(FPropertyChanged
 			}
 			else if (PropertyChangedEvent.ChangeType == EPropertyChangeType::ArrayRemove)
 			{
-				int32 RemovedAtIndex = PropertyChangedEvent.GetArrayIndex(PropertyChangedEvent.Property->GetFName().ToString());
+				int32 RemovedAtIndex = PropertyChangedEvent.GetArrayIndex(PropertyChangedEvent.Property);
 				check(RemovedAtIndex != INDEX_NONE);
 
 				RemoveInstanceInternal(RemovedAtIndex, true);
@@ -5644,7 +5311,7 @@ void UInstancedStaticMeshComponent::PostEditChangeChainProperty(FPropertyChanged
 		}
 		else if (PropertyChangedEvent.PropertyChain.GetActiveMemberNode()->GetValue()->GetFName() == "PerInstanceSMCustomData")
 		{
-			int32 ChangedCustomValueIndex = PropertyChangedEvent.GetArrayIndex(PropertyChangedEvent.Property->GetFName().ToString());
+			int32 ChangedCustomValueIndex = PropertyChangedEvent.GetArrayIndex(PropertyChangedEvent.Property);
 			if (ensure(NumCustomDataFloats > 0))
 			{
 				int InstanceIndex = ChangedCustomValueIndex / NumCustomDataFloats;
@@ -5897,38 +5564,6 @@ void FInstancedStaticMeshVertexFactoryShaderParameters::GetElementShaderBindings
 	// Decode VertexFactoryUserData as VertexFactoryUniformBuffer
 	FRHIUniformBuffer* VertexFactoryUniformBuffer = static_cast<FRHIUniformBuffer*>(BatchElement.VertexFactoryUserData);
 	FLocalVertexFactoryShaderParametersBase::GetElementShaderBindingsBase(Scene, View, Shader, InputStreamType, FeatureLevel, VertexFactory, BatchElement, VertexFactoryUniformBuffer, ShaderBindings, VertexStreams);
-
-	const FInstancingUserData* InstancingUserData = (const FInstancingUserData*)BatchElement.UserData;
-	const auto* InstancedVertexFactory = static_cast<const FInstancedStaticMeshVertexFactory*>(VertexFactory);
-	const int32 InstanceOffsetValue = BatchElement.UserIndex;
-
-	ShaderBindings.Add(InstanceOffset, InstanceOffsetValue);
-	
-	if (!UseGPUScene(Scene ? Scene->GetShaderPlatform() : GMaxRHIShaderPlatform))
-	{
-		ShaderBindings.Add(Shader->GetUniformBufferParameter<FInstancedStaticMeshVertexFactoryUniformShaderParameters>(), InstancedVertexFactory->GetUniformBuffer());
-		if (InstancedVertexFactory->SupportsManualVertexFetch(FeatureLevel))
-		{
-			ShaderBindings.Add(VertexFetch_InstanceOriginBufferParameter, InstancedVertexFactory->GetInstanceOriginSRV());
-			ShaderBindings.Add(VertexFetch_InstanceTransformBufferParameter, InstancedVertexFactory->GetInstanceTransformSRV());
-			ShaderBindings.Add(VertexFetch_InstanceLightmapBufferParameter, InstancedVertexFactory->GetInstanceLightmapSRV());
-		}
-		if (InstanceOffsetValue > 0 && VertexStreams.Num() > 0)
-		{
-			// GPUCULL_TODO: This here can still work together with the instance attributes for index, but note that all instance attributes then must assume they are offset wrt the on-the-fly generate buffer
-			//          so with the new scheme there is no clear way this can work in the vanilla instancing way as there is an indirection. So either other attributes must be loaded in the shader or they
-			//          would have to be copied as the instance ID is now - not good.
-			VertexFactory->OffsetInstanceStreams(InstanceOffsetValue, InputStreamType, VertexStreams);
-		}
-	}
-
-	FVector4f InstancingOffset(ForceInit);
-	// InstancedLODRange is only set for HierarchicalInstancedStaticMeshes
-	if (InstancingUserData && BatchElement.InstancedLODRange)
-	{
-		InstancingOffset = (FVector3f)InstancingUserData->InstancingOffset; // LWC_TODO: precision loss
-	}
-	ShaderBindings.Add(InstancingOffsetParameter, InstancingOffset);
 
 	ShaderBindings.Add(Shader->GetUniformBufferParameter<FInstancedStaticMeshVFLooseUniformShaderParameters>(), BatchElement.LooseParametersUniformBuffer);
 }

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "SCreateClothingSettingsPanel.h"
 
@@ -210,7 +211,9 @@ TSharedRef<SWidget> FClothCreateSettingsCustomization::OnGetTargetLodMenu()
 	{
 		if(const UClothingAssetCommon* const ClothingAsset = Cast<const UClothingAssetCommon>(ParamsStruct->TargetAsset.Get()))
 		{
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 			const int32 NumLodEntries = ClothingAsset->GetNumLods();
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			for(int32 LodEntryIndex = 0; LodEntryIndex < NumLodEntries + 1; ++LodEntryIndex)
 			{
 				FText EntryText;

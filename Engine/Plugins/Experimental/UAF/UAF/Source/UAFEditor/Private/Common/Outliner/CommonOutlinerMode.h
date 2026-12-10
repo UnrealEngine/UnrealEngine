@@ -1,10 +1,12 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
 #include "IAnimNextRigVMExportInterface.h"
 #include "ISceneOutlinerMode.h"
 #include "Common/AnimNextAssetFindReplaceVariables.h"
+#include "Variables/UAFVariableScope.h"
 
 class UUAFRigVMAssetEditorData;
 class UUAFRigVMAsset;
@@ -38,6 +40,7 @@ public:
 	virtual void OnItemSelectionChanged(FSceneOutlinerTreeItemPtr Item, ESelectInfo::Type SelectionType, const FSceneOutlinerItemSelection& Selection) override;
 	virtual FReply OnKeyDown(const FKeyEvent& InKeyEvent) override;
 	virtual bool CanCustomizeToolbar() const override { return true; }
+	virtual bool ShowViewButton() const override { return true; }
 	virtual ESelectionMode::Type GetSelectionMode() const override { return ESelectionMode::Multi; }
 	virtual bool CanSupportDragAndDrop() const override { return true; }
 	virtual TSharedPtr<FDragDropOperation> CreateDragDropOperation(const FPointerEvent& MouseEvent, const TArray<FSceneOutlinerTreeItemPtr>& InTreeItems) const override;
@@ -75,18 +78,27 @@ protected:
 	virtual void ReorderCategory(const FString& CategoryPath, const FString& BeforeCategoryPath, UUAFRigVMAsset* Asset) const {}
 	virtual void MoveCategoryToAsset(const FString& CategoryPath, UUAFRigVMAsset* FromAsset, UUAFRigVMAsset* ToAsset) const {}
 	
-	virtual void FindReferences(ESearchScope InSearchScope) const {}
-	virtual bool CanFindReferences() const { return false; }
+	virtual void ReplaceReferences(ESearchScope InSearchScope) const {}
+	virtual void FindReferences() const;
+
+	// @TODO: Separate these two into Find/Replace since requirements for both are different (Find is a simple string search. Replace is an actual asset reference.)
+	virtual bool CanFindReferences() const;
 	virtual bool IsFindReferencesVisible(ESearchScope InSearchScope) const { return false; }
 
+	void SetOutlinerSelection(const FSceneOutlinerItemSelection& Selection) const;
 	void ResetOutlinerSelection() const;
 
-	void SetEntryExportAccessSpecifiersOnSelection(EAnimNextExportAccessSpecifier AnimNextExportAccessSpecifier) const;
+	void SetEntryExportScopesOnSelection(EUAFVariableScope InScope) const;
 	bool CanModifyEntryExport() const;
-	
+
 	void SetExpansionOnSelectedEntries(bool bExpand) const;
 	bool CanExpandEntries() const;
 	bool CanCollapseEntries() const;
+
+	void ExpandAllEntries() const;
+	void CollapseAllEntries() const;
+	void CollapseEntriesExceptSelected() const;
+	bool CanCollapseEntriesExceptSelected() const;
 	
 protected:
 	typedef TFunction<TSharedPtr<FDragDropOperation>(const FSceneOutlinerTreeItemPtr&)> FDragDropOpConstructor;

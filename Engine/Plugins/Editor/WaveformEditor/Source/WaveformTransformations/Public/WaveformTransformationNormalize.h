@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -8,7 +9,7 @@
 
 #define UE_API WAVEFORMTRANSFORMATIONS_API
 
-UENUM()
+UENUM(meta = (PythonType))
 enum class ENormalizationMode : uint8
 {
 	Peak,
@@ -30,7 +31,7 @@ private:
 	ENormalizationMode Mode = ENormalizationMode::Peak;
 };
 
-UCLASS(MinimalAPI)
+UCLASS(MinimalAPI, meta = (PythonType))
 class UWaveformTransformationNormalize final : public UWaveformTransformationBase
 {
 	GENERATED_BODY()

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "SettingsEditorCustomization.h"
 
@@ -58,7 +59,7 @@ void FSettingsEditorCustomization::CustomizeDetails(IDetailLayoutBuilder& InDeta
 	InDetailLayoutBuilder.GetObjectsBeingCustomized(SettingsObjects);
 
 	static const FTextFormat TokenCombineFormat = INVTEXT("{0} {1}");
-	static const FText SearchKeyCVar = LOCTEXT("SearchKeyCVar", "CVar:");
+	static const FText SearchKeyCVar = ISettingsEditorModule::FSearchTerm::SearchKeyCVar;
 	static const FTextFormat TokenDelimiter = INVTEXT("\"{0}\""); // Use for strict search instead of partial...
 
 	ISettingsEditorModule::FSearchTerm* CVarSearchTerm = nullptr;
@@ -275,6 +276,9 @@ void FSettingsEditorCustomization::CacheResetDefaultPropertyValues(const IDetail
 
 			// Initialize temporary object by loading the default config values
 			(*SettingsClass->ClassConstructor)(FObjectInitializer(TempDefaultObject, nullptr, InitOptions));
+
+			// Release the reserved Default__ name so later temp CDO allocations (eg. FSettingsSection::ResetDefaults) don't collide before GC
+			TempDefaultObject->Rename(nullptr, nullptr, REN_DoNotDirty | REN_DontCreateRedirectors | REN_NonTransactional);
 
 			// Look into this temp object next
 			DefaultObject = TempDefaultObject;

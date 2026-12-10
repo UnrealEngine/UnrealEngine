@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -215,6 +216,18 @@ public:
 	/** Safe Zones of the preview platform */
 	UPROPERTY(config)
 	FVector4f PreviewSafeZones;
+
+	/** Whether the constrained aspect ratio is applied to viewports while in preview */
+	UPROPERTY(config)
+	bool bPreviewAllowConstrainedAspectRatio = true;
+
+	/** Whether the constrained aspect ratio is flipped (portrait/landscape) while in preview */
+	UPROPERTY(config)
+	bool bPreviewFlipConstrainedAspectRatio = false;
+
+	/** Path of the device Json the preview was created from, or empty if the preview did not come from a Json. Used to restore the device profile selector state on restart. */
+	UPROPERTY(config)
+	FString PreviewDeviceJsonPath;
 
 	/** Is shader platform preview currently active */
 	UPROPERTY(config)

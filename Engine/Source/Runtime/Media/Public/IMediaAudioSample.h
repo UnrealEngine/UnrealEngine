@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -33,6 +34,11 @@ enum class EMediaAudioSampleFormat
 	Int32
 };
 
+enum class EMediaAudioSampleOutputProtection
+{
+	None,
+	Silence
+};
 
 /**
  * Interface for media audio samples.
@@ -113,6 +119,15 @@ public:
 	 * @see GetTime
 	 */
 	virtual TOptional<FTimecode> GetTimecode() const { return TOptional<FTimecode>(); }
+
+
+	/**
+	 * Get the intended output protection.
+	 */
+	virtual EMediaAudioSampleOutputProtection GetOutputProtection() const
+	{
+		return EMediaAudioSampleOutputProtection::None;
+	}
 
 public:
 

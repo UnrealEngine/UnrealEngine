@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -7,6 +8,7 @@
 #include "MassEntityTemplate.h"
 #include "MassLODLogic.h"
 #include "HierarchicalHashGrid2D.h"
+#include "MassNetTypes.h"
 #if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
 #include "MassLODSubsystem.h"
 #include "MassObserverProcessor.h"
@@ -26,20 +28,6 @@
 #define UE_ALLOW_DEBUG_REPLICATION_BUBBLES_STANDALONE 1
 #else
 #define UE_ALLOW_DEBUG_REPLICATION_BUBBLES_STANDALONE 0
-#endif
-
-// WITH_SERVER_CODE is all builds except client only.
-#if WITH_SERVER_CODE
-#define UE_REPLICATION_COMPILE_SERVER_CODE 1
-#else
-#define UE_REPLICATION_COMPILE_SERVER_CODE 0
-#endif
-
-// If not a dedicated server build then we may need client code
-#if !UE_SERVER
-#define UE_REPLICATION_COMPILE_CLIENT_CODE 1
-#else
-#define UE_REPLICATION_COMPILE_CLIENT_CODE 0
 #endif
 
 #ifndef UE_DEBUG_SLOW_REPLICATION

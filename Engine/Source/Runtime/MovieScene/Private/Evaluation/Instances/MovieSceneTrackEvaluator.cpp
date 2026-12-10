@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Evaluation/Instances/MovieSceneTrackEvaluator.h"
 #include "Containers/SortedMap.h"
@@ -153,6 +154,11 @@ void FMovieSceneTrackEvaluator::ConstructEvaluationPtrCache()
 	if (CachedPtrs.Num() == 0 || CurrentReallocationVersion > CachedReallocationVersion)
 	{
 		check(CompiledDataManager);
+
+		// Rebuild from scratch so we never retain pointers to compiled data that has since been reallocated
+		// or destroyed within the manager.
+		CachedPtrs.Reset();
+		CachedReallocationVersion = CurrentReallocationVersion;
 
 		const FMovieSceneSequenceHierarchy* RootHierarchy = CompiledDataManager->FindHierarchy(RootCompiledDataID);
 		if (RootHierarchy)

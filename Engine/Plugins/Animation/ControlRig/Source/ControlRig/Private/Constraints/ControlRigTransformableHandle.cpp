@@ -1,4 +1,5 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 
 #include "Constraints/ControlRigTransformableHandle.h"
@@ -16,7 +17,8 @@
 #include "Sequencer/ControlRigSequencerHelpers.h"
 #include "Sequencer/MovieSceneControlRigParameterSection.h"
 #include "Sequencer/MovieSceneControlRigParameterTrack.h"
-#include "UObject/Package.h"
+#include "Transform/DependencyBuilder.h"
+#include "Transform/TransformConstraint.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(ControlRigTransformableHandle)
 
@@ -267,10 +269,10 @@ FTransform UTransformableControlHandle::GetGlobalTransform() const
 		{
 			if (!ControlRig->IsEvaluating())
 			{
-				const UE::Anim::FAnimationEvaluator& Evaluator = TransformableHandleUtils::EvaluateComponent( SkeletalMeshComponent, GetEvaluationTask() );
+				const TSharedRef<const UE::Anim::FAnimationEvaluator> Evaluator = TransformableHandleUtils::EvaluateComponent( SkeletalMeshComponent, GetEvaluationTask() );
 				if (BoundComponent->GetAttachParent())
 				{
-					return Cache * Evaluator.GetGlobalTransform(NAME_None);
+					return Cache * Evaluator->GetGlobalTransform(NAME_None);
 				}
 			}
 			return Cache * ComponentTransform;
@@ -430,10 +432,15 @@ bool UTransformableControlHandle::HasDirectDependencyWith(const UTransformableHa
 			return true;
 		}
 		
+		const UObject* OtherTarget = InOther.GetTarget().Get();
 		for (const USceneComponent* Comp=BoundComponent->GetAttachParent(); Comp!=nullptr; Comp=Comp->GetAttachParent() )
 		{
 			const uint32 AttachParentHash = GetTypeHash(Comp);
 			if (AttachParentHash == OtherHash)
+			{
+				return true;
+			}
+			if (Comp == OtherTarget)
 			{
 				return true;
 			}
@@ -464,7 +471,7 @@ bool UTransformableControlHandle::HasDirectDependencyWith(const UTransformableHa
 	}
 
 	// otherwise, check if there are any dependency in the graph that would cause a cycle
-	const TArray<FRigControlElement*> AllControls = Hierarchy->GetControls();
+	const TArray<FRigControlElement*>& AllControls = Hierarchy->GetControlElements();
 	const int32 IndexOfPossibleParent = AllControls.IndexOfByPredicate([ControlRigPtr, OtherHash](const FRigBaseElement* Parent)
 	{
 		const uint32 ChildHash = ComputeHash(ControlRigPtr, Parent->GetFName());
@@ -475,7 +482,6 @@ bool UTransformableControlHandle::HasDirectDependencyWith(const UTransformableHa
 	{
 		// at this point, we know that both handles belong to the same rig
 		FRigControlElement* PossibleParent = AllControls[IndexOfPossibleParent];
-
 		auto CanCauseCycle = [ControlElement, PossibleParent](UControlRig* InControlRig, const URigHierarchy* InRigHierarchy)
 		{
 			if (InControlRig && InRigHierarchy)
@@ -630,6 +636,15 @@ void UTransformableControlHandle::UnregisterDelegates() const
 			Binding->OnControlRigBind().RemoveAll(this);
 		}
 		ControlRig->ControlRigBound().RemoveAll(this);
+		
+		ControlRig->OnPreConstruction_AnyThread().RemoveAll(this);
+		ControlRig->OnPostConstruction_AnyThread().RemoveAll(this);
+	}
+
+	if (ConstructionScope)
+	{
+		ConstructionScope->Cancel();
+		ConstructionScope.Reset();
 	}
 }
 
@@ -667,6 +682,10 @@ void UTransformableControlHandle::RegisterDelegates()
 		{
 			ControlRig->ControlRigBound().AddUObject(this, &UTransformableControlHandle::OnControlRigBound);
 		}
+		
+		ControlRig->OnPreConstruction_AnyThread().AddUObject(this, &UTransformableControlHandle::OnControlRigPreConstructionEvent);
+		ControlRig->OnPostConstruction_AnyThread().AddUObject(this, &UTransformableControlHandle::OnControlRigPostConstructionEvent);
+		
 		OnControlRigBound(ControlRig.Get());
 	}
 }
@@ -687,8 +706,6 @@ void UTransformableControlHandle::OnHierarchyModified(
 		return;
 	}
 
-	const FRigBaseElement* InElement = InSubject.Element;
-
 	switch (InNotif)
 	{
 		case ERigHierarchyNotification::ElementAdded:
@@ -699,15 +716,15 @@ void UTransformableControlHandle::OnHierarchyModified(
 		case ERigHierarchyNotification::ElementRemoved:
 		{
 			// FIXME this leaves the constraint invalid as the element won't exist anymore
-			// find a way to remove this from the constraints list 
+			// find a way to remove this from the constraints list
 			break;
 		}
 		case ERigHierarchyNotification::ElementRenamed:
 		{
-			const FName OldName = Hierarchy->GetPreviousName(InElement->GetKey());
+			const FName OldName = Hierarchy->GetPreviousName(InSubject.ElementKey);
 			if (OldName == ControlName)
 			{
-				ControlName = InElement->GetFName();
+				ControlName = InSubject.ElementKey.Name;
 			}
 			break;
 		}
@@ -727,6 +744,11 @@ void UTransformableControlHandle::OnControlModified(
 	}
 
 	if (bNotifying)
+	{
+		return;
+	}
+
+	if (InContext.bSettingsOrShapeChange)
 	{
 		return;
 	}
@@ -858,6 +880,28 @@ void UTransformableControlHandle::OnObjectBoundToControlRig(UObject* InObject)
 		{
 			Notify(EHandleEvent::ComponentUpdated);
 		}
+	}
+}
+
+void UTransformableControlHandle::OnControlRigPreConstructionEvent(UControlRig* InControlRig, const FName& InEventName)
+{
+	if (IsInGameThread() && InControlRig && ControlRig.Get() == InControlRig)
+	{
+		if (UTickableTransformConstraint* OuterConstraint = GetTypedOuter<UTickableTransformConstraint>())
+		{
+			if (!ConstructionScope)
+			{
+				ConstructionScope = MakeUnique<FConstraintDependencyScope>(OuterConstraint);
+			}
+		}
+	}
+}
+
+void UTransformableControlHandle::OnControlRigPostConstructionEvent(UControlRig* InControlRig, const FName& InEventName)
+{
+	if (IsInGameThread() && InControlRig && ControlRig.Get() == InControlRig)
+	{
+		ConstructionScope.Reset();
 	}
 }
 

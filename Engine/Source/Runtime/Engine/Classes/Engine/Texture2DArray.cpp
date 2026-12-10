@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 	Texture2DArray.cpp: UTexture2DArray implementation.
@@ -633,7 +634,7 @@ ENGINE_API void UTexture2DArray::PostEditChangeProperty(FPropertyChangedEvent & 
 		// Couldn't add to non-empty array (Error msg logged).
 		else if (UpdateSourceFromSourceTextures(false) == false)
 		{
-			int32 ChangedIndex = PropertyChangedEvent.GetArrayIndex(PropertyName.ToString());
+			int32 ChangedIndex = PropertyChangedEvent.GetArrayIndex(PropertyChangedEvent.Property);
 			int32 LastIndex = SourceTextures.Num() - 1;
 
 			// But don't remove an empty texture, only an incompatible one.

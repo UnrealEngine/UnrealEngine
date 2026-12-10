@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -228,16 +229,34 @@ struct FRigVMFunctionCompilationData
 			DataHash = HashCombine(DataHash, GetTypeHash(Path));
 		}
 		
-		for (const TPair<int32,FName>& Pair : Data.ExternalRegisterIndexToVariable)
+		// Sort map entries before hashing (like InterfaceOperands below): TMap iteration order is not part of
+		// the compilation content, and hashing it made FunctionHash differ between cook processes over
+		// byte-identical compiled output - serialized into every consumer's bytecode, that was a chronic
+		// source of non-deterministic cooked packages.
 		{
-			DataHash = HashCombine(DataHash, GetTypeHash(Pair.Key));
-			DataHash = HashCombine(DataHash, GetTypeHash(Pair.Value.ToString()));
+			TArray<TPair<int32, FName>> SortedExternalRegisters = Data.ExternalRegisterIndexToVariable.Array();
+			SortedExternalRegisters.Sort([](const TPair<int32, FName>& A, const TPair<int32, FName>& B)
+			{
+				return A.Key < B.Key;
+			});
+			for (const TPair<int32, FName>& Pair : SortedExternalRegisters)
+			{
+				DataHash = HashCombine(DataHash, GetTypeHash(Pair.Key));
+				DataHash = HashCombine(DataHash, GetTypeHash(Pair.Value.ToString()));
+			}
 		}
 
-		for (const TPair<FString, FRigVMOperand>& Pair : Data.Operands)
 		{
-			DataHash = HashCombine(DataHash, GetTypeHash(Pair.Key));
-			DataHash = HashCombine(DataHash, GetTypeHash(Pair.Value));
+			TArray<TPair<FString, FRigVMOperand>> SortedOperands = Data.Operands.Array();
+			SortedOperands.Sort([](const TPair<FString, FRigVMOperand>& A, const TPair<FString, FRigVMOperand>& B)
+			{
+				return A.Key < B.Key;
+			});
+			for (const TPair<FString, FRigVMOperand>& Pair : SortedOperands)
+			{
+				DataHash = HashCombine(DataHash, GetTypeHash(Pair.Key));
+				DataHash = HashCombine(DataHash, GetTypeHash(Pair.Value));
+			}
 		}
 
 		{
@@ -312,8 +331,13 @@ struct FRigVMGraphFunctionArgument
 	UPROPERTY(BlueprintReadOnly, VisibleAnywhere, Category=FunctionArgument)
 	bool bIsInputVariable;
 
+	// Cosmetic only — must not participate in argument identity (operator==/GetTypeHash).
 	UPROPERTY()
 	TMap<FString, FText> PathToTooltip;
+
+	// Stable identity across renames and cosmetic edits; no stored GUID falls back to identity-field comparison.
+	UPROPERTY(BlueprintReadOnly, VisibleAnywhere, Category=FunctionArgument)
+	FGuid Guid;
 
 	// True if CPP Type or obj type is valid. May potentially load the CPP Type Object
 	UE_API bool IsValid() const;
@@ -324,27 +348,35 @@ struct FRigVMGraphFunctionArgument
 	// returns true if this argument is an execute context
 	UE_API bool IsExecuteContext() const;
 
+	// Must agree with operator==: GUID-primary when valid, else the identity-defining fields.
 	friend uint32 GetTypeHash(const FRigVMGraphFunctionArgument& Argument)
 	{
-		uint32 Hash = HashCombine(GetTypeHash(Argument.Name.ToString()), GetTypeHash(Argument.DisplayName.ToString()));
-		Hash = HashCombine(Hash, GetTypeHash(Argument.CPPType.ToString()));
-		Hash = HashCombine(Hash, GetTypeHash(Argument.CPPTypeObject));
-		Hash = HashCombine(Hash, GetTypeHash(Argument.bIsArray));
-		Hash = HashCombine(Hash, GetTypeHash(Argument.Direction));
-		Hash = HashCombine(Hash, GetTypeHash(Argument.DefaultValue));
-		Hash = HashCombine(Hash, GetTypeHash(Argument.bIsConst));
-		Hash = HashCombine(Hash, GetTypeHash(Argument.bIsInputVariable));
-		for (const TPair<FString, FText>& Pair : Argument.PathToTooltip)
+		if (Argument.Guid.IsValid())
 		{
-			Hash = HashCombine(Hash, GetTypeHash(Pair.Key));
-			Hash = HashCombine(Hash, GetTypeHash(Pair.Value.ToString()));
+			return GetTypeHash(Argument.Guid);
 		}
+		// No Guid: hash identity-defining fields only (cosmetic excluded).
+		// Hash the FNames directly — case-insensitive like the FName == in operator==.
+		uint32 Hash = GetTypeHash(Argument.Name);
+		Hash = HashCombine(Hash, GetTypeHash(Argument.CPPType));
+		Hash = HashCombine(Hash, GetTypeHash(Argument.Direction));
 		return Hash;
 	}
 
+	// GUID-primary equality with an identity-field fallback when no GUID is stored.
 	bool operator==(const FRigVMGraphFunctionArgument& Other) const
 	{
-		return true;
+		if (Guid.IsValid() && Other.Guid.IsValid())
+		{
+			return Guid == Other.Guid;
+		}
+		// Mixed validity is distinct: promoting a Guid-less entry must be an explicit rewrite, not silent dedup.
+		if (Guid.IsValid() != Other.Guid.IsValid())
+		{
+			return false;
+		}
+		// Neither has a Guid: compare identity-defining fields only (cosmetic excluded).
+		return Name == Other.Name && CPPType == Other.CPPType && Direction == Other.Direction;
 	}
 
 	UE_API void Serialize(FArchive& Ar);
@@ -413,7 +445,7 @@ struct FRigVMGraphFunctionHeader
 
 	FString GetHash() const
 	{
-		return RigVMStringUtils::JoinStrings(LibraryPointer.HostObject.ToString(), Name.ToString(), TEXT(":"));
+		return RigVMStringUtils::JoinStrings(LibraryPointer.GetHostPath().ToString(), Name.ToString(), TEXT(":"));
 	}
 
 	friend uint32 GetTypeHash(const FRigVMGraphFunctionHeader& Header)
@@ -436,7 +468,7 @@ struct FRigVMGraphFunctionHeader
 	{
 		FString TooltipStr = FString::Printf(TEXT("%s (%s)\n%s"),
 		*Name.ToString(),
-		*LibraryPointer.GetNodeSoftPath().GetAssetPathString(),
+		*LibraryPointer.GetLibraryNodePath().GetAssetPathString(),
 		*Description);
 		return FText::FromString(TooltipStr);
 	}

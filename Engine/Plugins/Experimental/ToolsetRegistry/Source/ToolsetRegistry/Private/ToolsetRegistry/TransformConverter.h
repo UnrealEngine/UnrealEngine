@@ -1,37 +1,18 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
 #include "CoreMinimal.h"
-#include "ToolsetRegistry/ToolsetJsonConverter.h"
-
-#include "TransformConverter.generated.h"
-
-/// Represents a 3D transformation with optional location, rotation, and scale.
-/// Unset fields mean "identity" when creating objects and "don't change" when modifying existing ones.
-USTRUCT(BlueprintType, MinimalAPI)
-struct FToolsetTransform
-{
-	GENERATED_BODY()
-public:
-	/// The world-space location.
-	UPROPERTY(BlueprintReadWrite, Category = "Transform")
-	TOptional<FVector> Location;
-
-	/// The world-space rotation.
-	UPROPERTY(BlueprintReadWrite, Category = "Transform")
-	TOptional<FRotator> Rotation;
-
-	/// The scale.
-	UPROPERTY(BlueprintReadWrite, Category = "Transform")
-	TOptional<FVector> Scale;
-};
+#include "ToolsetRegistry/SpatialConverter.h"
 
 namespace UE::ToolsetRegistry
 {
-	/// Converts FTransform properties to/from JSON using optional translation, rotation, and scale
-	/// fields, matching the semantics of the Python Transform struct's to_ue / from_ue methods.
-	class FToolsetTransformConverter : public FToolsetJsonConverter
+	/// Converts FTransform properties to/from JSON using FTransform's own member names (translation,
+	/// rotation, scale3D), except that rotation is a rotator rather than a quaternion. All three
+	/// members go through the spatial converters, so they follow the display axis convention
+	/// (x/y/z or left/up/forward). A field omitted from the JSON keeps its existing value.
+	class FToolsetTransformConverter : public FSpatialConverter
 	{
 	public:
 		virtual FString GetName() const override;
@@ -47,17 +28,36 @@ namespace UE::ToolsetRegistry
 		virtual TSharedPtr<FJsonValue> PropertyToJsonData(
 			TNotNull<FProperty*> Property, const void* Value) override;
 
-		virtual bool JsonDataToProperty(
+		virtual FToolsetJsonImportResult JsonDataToProperty(
 			const TSharedPtr<FJsonValue>& JsonValue, TNotNull<FProperty*> Property,
-			void* OutValue, UObject* Outer) override;
+			void* OutValue, const FToolsetJsonImportContext& Context) override;
 
 	private:
-		// Equivalent to Python's to_ue: applies set fields on top of Base, leaves unset fields
-		// at their Base values.
-		static FTransform ToUE(const FToolsetTransform& Transform,
-			const FTransform& Base = FTransform::Identity);
+		// Builds the JSON for Transform, always with all three fields.
+		static TSharedPtr<FJsonObject> BuildJsonObject(const FTransform& Transform);
 
-		// Equivalent to Python's from_ue: always populates all three fields from the transform.
-		static FToolsetTransform FromUE(const FTransform& Transform);
+		// Applies the fields present in JsonObject onto InOutTransform, leaving the others as they are.
+		// Each vector/rotator is seeded from the transform's current value before parsing, so axes
+		// omitted from a partial field keep that value. Never Unhandled: a field that fails to import
+		// rejects the whole transform with its reason.
+		static FToolsetJsonImportResult ParseJsonObject(
+			const TSharedPtr<FJsonObject>& JsonObject, FTransform& InOutTransform,
+			TArray<FJsonImportDiagnostic>* OutDiagnostics, EJsonObjectImportFlags ImportFlags);
+
+		// Imports one translation/rotation/scale3D field into InOutValue: the {left, up, forward} form
+		// when the field uses it, otherwise the generic struct import. Field names the field in a
+		// rejection's reason.
+		static FToolsetJsonImportResult ImportVectorField(
+			const TCHAR* Field, const TSharedPtr<FJsonValue>& FieldValue, FVector& InOutValue, bool bIsScale,
+			TArray<FJsonImportDiagnostic>* OutDiagnostics, EJsonObjectImportFlags ImportFlags);
+		static FToolsetJsonImportResult ImportRotatorField(
+			const TCHAR* Field, const TSharedPtr<FJsonValue>& FieldValue, FRotator& InOutValue,
+			TArray<FJsonImportDiagnostic>* OutDiagnostics, EJsonObjectImportFlags ImportFlags);
+
+		// The generic struct import behind ImportVectorField and ImportRotatorField, for a field that
+		// doesn't use the {left, up, forward} form.
+		static FToolsetJsonImportResult ImportStructField(
+			const TCHAR* Field, const TSharedPtr<FJsonObject>& FieldObject, const UScriptStruct* Struct, void* OutValue,
+			TArray<FJsonImportDiagnostic>* OutDiagnostics, EJsonObjectImportFlags ImportFlags);
 	};
 }

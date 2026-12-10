@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "BlackmagicMediaOutput.h"
 
@@ -44,6 +45,13 @@ bool UBlackmagicMediaOutput::Validate(FString& OutFailureReason) const
 		return false;
 	}
 
+	// r210 capture produces tightly packed rows; DeckLink requires 256-byte row alignment.
+	if (PixelFormat == EBlackmagicMediaOutputPixelFormat::PF_10BIT_RGB_444 && GetRequestedSize().X % 64 != 0)
+	{
+		OutFailureReason = FString::Printf(TEXT("'%s', Blackmagic 10bit RGB 4:4:4 output requires a width divisible by 64 pixels."), *GetName());
+		return false;
+	}
+
 	IBlackmagicMediaModule& MediaModule = FModuleManager::LoadModuleChecked<IBlackmagicMediaModule>(TEXT("BlackmagicMedia"));
 	if (!MediaModule.IsInitialized())
 	{
@@ -83,6 +91,12 @@ bool UBlackmagicMediaOutput::Validate(FString& OutFailureReason) const
 		return false;
 	}
 
+	if (OutputConfiguration.OutputType == EMediaIOOutputType::FillAndKey && PixelFormat == EBlackmagicMediaOutputPixelFormat::PF_10BIT_RGB_444)
+	{
+		OutFailureReason = FString::Printf(TEXT("'%s', Blackmagic devices do not support 10bit RGB 4:4:4 key."), *GetName());
+		return false;
+	}
+
 	return true;
 }
 
@@ -105,6 +119,9 @@ EPixelFormat UBlackmagicMediaOutput::GetRequestedPixelFormat() const
 		Result = EPixelFormat::PF_B8G8R8A8;
 		break;
 	case EBlackmagicMediaOutputPixelFormat::PF_10BIT_YUV:
+		Result = EPixelFormat::PF_A2B10G10R10;
+		break;
+	case EBlackmagicMediaOutputPixelFormat::PF_10BIT_RGB_444:
 		Result = EPixelFormat::PF_A2B10G10R10;
 		break;
 	}
@@ -133,6 +150,9 @@ EMediaCaptureConversionOperation UBlackmagicMediaOutput::GetConversionOperation(
 		break;
 	case EBlackmagicMediaOutputPixelFormat::PF_10BIT_YUV:
 		Result = EMediaCaptureConversionOperation::RGB10_TO_YUVv210_10BIT;
+		break;
+	case EBlackmagicMediaOutputPixelFormat::PF_10BIT_RGB_444:
+		Result = EMediaCaptureConversionOperation::RGB10_TO_R210_444;
 		break;
 	}
 	return Result;

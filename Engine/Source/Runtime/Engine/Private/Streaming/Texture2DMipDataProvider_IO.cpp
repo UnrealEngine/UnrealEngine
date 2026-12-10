@@ -1,4 +1,6 @@
-// Copyright Epic Games, Inc. All Rights Reserved.FTexture2DMipDataProvider_IO
+// Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
+// FTexture2DMipDataProvider_IO
 
 /*=============================================================================
 Texture2DMipDataProvider_IO.cpp : Implementation of FTextureMipDataProvider using cooked file IO.
@@ -11,6 +13,7 @@ Texture2DMipDataProvider_IO.cpp : Implementation of FTextureMipDataProvider usin
 #include "Streaming/TextureStreamingHelpers.h"
 #include "ContentStreaming.h"
 #include "ProfilingDebugging/IoStoreTrace.h"
+#include "Streaming/IoStoreStreamingMetadata.h"
 
 FTexture2DMipDataProvider_IO::FTexture2DMipDataProvider_IO(const UTexture* InTexture, bool InPrioritizedIORequest)
 	: FTextureMipDataProvider(InTexture, ETickState::Init, ETickThread::Async)
@@ -119,6 +122,23 @@ int32 FTexture2DMipDataProvider_IO::GetMips(
 				Priority = AIOP_BelowNormal;
 			}
 		}
+
+		// Register asset metadata for prioritization BEFORE issuing the IO
+		// request. CreateStreamingRequest hands the request to the dispatcher
+		// thread, which can reach the HTTP backend's GetPriority concurrently
+		// with this caller-thread code; if we registered after issuing, the
+		// first GetPriority pass would see an empty registry and miss the
+		// rule match. Static/skeletal-mesh streaming follows the same order.
+		// For textures, mip index IS the LOD index (0 = highest quality,
+		// larger = lower quality). Pass INDEX_NONE for MipLevel to avoid
+		// duplicating the LODLevel value.
+		UE::IoStore::RegisterStreamingAssetChunk(
+			OwnerMip.BulkData.CreateChunkId(),
+			UE::IoStore::StreamingAssetTypes::Texture2D,
+			/*LODLevel*/ StartingMipIndex,
+			/*SizeKB*/ static_cast<int32>(OwnerMip.BulkData.GetBulkDataSize() / 1024),
+			/*MipLevel*/ INDEX_NONE,
+			/*DesiredLODLevel*/ PendingFirstLODIdx);
 
 		TRACE_IOSTORE_METADATA_SCOPE_TAG("Texture2DMip");
 		IORequests[StartingMipIndex].BulkDataIORequest.Reset(

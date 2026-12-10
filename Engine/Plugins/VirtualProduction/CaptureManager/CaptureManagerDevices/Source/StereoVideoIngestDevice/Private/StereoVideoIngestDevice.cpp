@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "StereoVideoIngestDevice.h"
 
@@ -411,7 +412,11 @@ TOptional<UStereoVideoIngestDevice::FTakeWithComponents> UStereoVideoIngestDevic
 	FString SlateName = TakeName;
 	int32 TakeNumber = 1;
 
-	FString ComponentName = FPaths::GetCleanFilename(ComponentPath);
+	// For video/audio files, strip the extension so the component name reflects only the source
+	// filename stem. Image sequences pass a directory path here, so keep the leaf directory name intact.
+	FString ComponentName = (ComponentType == ETakeComponentType::IMAGE_SEQUENCE)
+		? FPaths::GetCleanFilename(ComponentPath)
+		: FPaths::GetBaseFilename(ComponentPath);
 	UE::CaptureManager::SanitizePackagePath(ComponentName, '_');
 
 	return FTakeWithComponents { TakePath, SlateName, TakeNumber, { { ComponentName, ComponentType, ComponentPath } } };
@@ -571,7 +576,10 @@ TOptional<FTakeMetadata> UStereoVideoIngestDevice::CreateTakeMetadata(const FTak
 		if (Name.IsEmpty())
 		{
 			Name = VideoComponents[VideoIndex].Path.Mid(InTakeWithComponents.TakePath.Len() + 1);
-			Name = FPaths::GetCleanFilename(Name);
+			// Strip extension for files, preserve the leaf directory name for image sequences.
+			Name = (VideoComponents[VideoIndex].Type == ETakeComponentType::IMAGE_SEQUENCE)
+				? FPaths::GetCleanFilename(Name)
+				: FPaths::GetBaseFilename(Name);
 			SanitizePackagePath(Name, '_');
 		}
 

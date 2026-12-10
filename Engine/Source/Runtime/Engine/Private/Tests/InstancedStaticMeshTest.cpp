@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Misc/AutomationTest.h"
 #include "Components/InstancedStaticMeshComponent.h"
@@ -48,8 +49,8 @@ namespace InstancedStaticMeshTests
 			GET_MEMBER_NAME_CHECKED(UInstancedStaticMeshComponent, PerInstanceSMData));
 		check(PerInstanceSMDataProp);
 
-		TMap<FString, int32> ArrayIndices;
-		ArrayIndices.Add(PerInstanceSMDataProp->GetFName().ToString(), IndexToRemove);
+		TMap<FPropertyChangeEventContainerKey, int32> ArrayIndices;
+		ArrayIndices.Add(PerInstanceSMDataProp, IndexToRemove);
 
 		FPropertyChangedEvent ChangeEvent(PerInstanceSMDataProp, EPropertyChangeType::ArrayRemove);
 		ChangeEvent.ObjectIteratorIndex = 0;

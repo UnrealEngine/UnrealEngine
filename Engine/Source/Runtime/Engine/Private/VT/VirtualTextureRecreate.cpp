@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "VT/VirtualTextureRecreate.h"
 
@@ -25,7 +26,7 @@ namespace VirtualTexture
 		UE_LOGF(LogVirtualTexturing, Display, "Recreating virtual texture pools.");
 
 		// Reinit streaming virtual textures.
-		for (TObjectIterator<UTexture> It(RF_ClassDefaultObject, true, EInternalObjectFlags::Garbage); It; ++It)
+		for (TObjectIterator<UTexture> It(RF_ClassDefaultObject, EInternalObjectFlags::Garbage); It; ++It)
 		{
 			if (It->IsCurrentlyVirtualTextured())
 			{
@@ -34,18 +35,18 @@ namespace VirtualTexture
 		}
 
 		// Reinit runtime virtual textures.
-		for (TObjectIterator<URuntimeVirtualTextureComponent> It(RF_ClassDefaultObject, true, EInternalObjectFlags::Garbage); It; ++It)
+		for (TObjectIterator<URuntimeVirtualTextureComponent> It(RF_ClassDefaultObject, EInternalObjectFlags::Garbage); It; ++It)
 		{
 			It->MarkRenderStateDirty();
 		}
 
 		// Reinit material cache virtual textures.
-		for (TObjectIterator<UMaterialCacheVirtualTexture> It(RF_ClassDefaultObject, true, EInternalObjectFlags::Garbage); It; ++It)
+		for (TObjectIterator<UMaterialCacheVirtualTexture> It(RF_ClassDefaultObject, EInternalObjectFlags::Garbage); It; ++It)
 		{
 			It->RecreateAllocation();
 		}
 		
-		for (TObjectIterator<UVirtualTextureCollection> It(RF_ClassDefaultObject, true, EInternalObjectFlags::Garbage); It; ++It)
+		for (TObjectIterator<UVirtualTextureCollection> It(RF_ClassDefaultObject, EInternalObjectFlags::Garbage); It; ++It)
 		{
 			It->UpdateResource();
 		}
@@ -61,7 +62,7 @@ namespace VirtualTexture
 		UE_LOGF(LogVirtualTexturing, Display, "Recreating virtual texture pools for formats.");
 
 		// Reinit streaming virtual textures that match one of our passed in format arrays.
-		for (TObjectIterator<UTexture> It(RF_ClassDefaultObject, true, EInternalObjectFlags::Garbage); It; ++It)
+		for (TObjectIterator<UTexture> It(RF_ClassDefaultObject, EInternalObjectFlags::Garbage); It; ++It)
 		{
 			if (It->IsCurrentlyVirtualTextured())
 			{
@@ -86,7 +87,7 @@ namespace VirtualTexture
 		}
 
 		// Reinit runtime virtual textures that match one of our passed in format arrays.
-		for (TObjectIterator<URuntimeVirtualTextureComponent> It(RF_ClassDefaultObject, true, EInternalObjectFlags::Garbage); It; ++It)
+		for (TObjectIterator<URuntimeVirtualTextureComponent> It(RF_ClassDefaultObject, EInternalObjectFlags::Garbage); It; ++It)
 		{
 			if (URuntimeVirtualTexture* VirtualTexture = It->GetVirtualTexture())
 			{
@@ -108,7 +109,7 @@ namespace VirtualTexture
 		}
 
 		// Reinit material cache virtual textures that match the formats
-		for (TObjectIterator<UMaterialCacheVirtualTexture> It(RF_ClassDefaultObject, true, EInternalObjectFlags::Garbage); It; ++It)
+		for (TObjectIterator<UMaterialCacheVirtualTexture> It(RF_ClassDefaultObject, EInternalObjectFlags::Garbage); It; ++It)
 		{
 			FMaterialCacheTagLayout Layout = It->GetRuntimeLayout();
 
@@ -133,7 +134,7 @@ namespace VirtualTexture
 			}
 		}
 		
-		for (TObjectIterator<UVirtualTextureCollection> It(RF_ClassDefaultObject, true, EInternalObjectFlags::Garbage); It; ++It)
+		for (TObjectIterator<UVirtualTextureCollection> It(RF_ClassDefaultObject, EInternalObjectFlags::Garbage); It; ++It)
 		{
 			if (InFormat.Num() == 1 && It->RuntimePixelFormat == InFormat[0])
 			{

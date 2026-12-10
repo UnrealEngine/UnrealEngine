@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -48,6 +49,14 @@ public:
 #define V_PRESERVE_NONE
 #else
 #define V_PRESERVE_NONE __attribute__((preserve_none))
+#endif
+
+#if defined(__INTELLISENSE__)
+#define V_NOSTACKPROT
+#elif PLATFORM_COMPILER_CLANG
+#define V_NOSTACKPROT __attribute__((no_stack_protector))
+#else
+#define V_NOSTACKPROT __declspec(safebuffers)
 #endif
 
 const FName InternalCodegenAssetRegistryTagName("VerseInternalCodegen");

@@ -1,14 +1,20 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "TmvMediaFrameRender.h"
 
 #include "ColorManagement/TransferFunctions.h"
+#include "GenerateMips.h"
 #include "MediaShaders.h"
 #include "PixelShaderUtils.h"
 #include "RenderGraphUtils.h"
 #include "TextureResource.h"
 #include "TmvMediaLog.h"
+#include "TmvTextureBlendShader.h"
+#include "TmvTextureTransformShader.h"
 #include "TmvTextureYuvConvertShader.h"
+#include "Transcoder/TmvMediaTranscodeJob.h"
+#include "Transcoder/TmvMediaTranscodeTransformLayout.h"
 #include "Utils/TmvMediaFrameUtils.h"
 #include "Utils/TmvMediaGpuReadback.h"
 
@@ -21,7 +27,7 @@ namespace UE::TmvMedia
 			return;
 		}
 
-		const FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(GMaxRHIFeatureLevel);
+		const FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(GMaxRHIShaderPlatform);
 
 		// Note: this also deals with differing formats.
 		FRDGDrawTextureInfo DrawInfo;
@@ -69,7 +75,7 @@ namespace UE::TmvMedia
 			return;
 		}
 
-		const FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(GMaxRHIFeatureLevel);
+		const FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(GMaxRHIShaderPlatform);
 
 		FRDGDrawTextureInfo DrawInfo;
 		DrawInfo.NumMips = FMath::Min(InSourceTexture->Desc.NumMips, InDestTarget->Desc.NumMips); // Convert all the mips.
@@ -144,6 +150,7 @@ namespace UE::TmvMedia
 
 				float DataScale = GetEncodeDataScale(ComponentType, BitDepth);
 				PassParameters->DataScale = FVector4f(DataScale, DataScale, DataScale, DataScale);
+				PassParameters->bClampToFullScale = ComponentType == ETmvMediaFrameComponentType::Int ? 1u : 0u;
 				
 				PassParameters->RenderTargets[0] = FRenderTargetBinding(InDestTarget, LoadAction, DestMipIndex, DestSliceIndex);
 
@@ -160,6 +167,98 @@ namespace UE::TmvMedia
 				);
 			}
 		}
+	}
+
+	void AddTransformTexturePass(FRDGBuilder& InBuilder, FRDGTexture* InSourceTexture, FRDGTexture* InDestTarget, const FTranscodeTransformLayout& InLayout)
+	{
+		if (!InSourceTexture || !InDestTarget)
+		{
+			return;
+		}
+
+		const FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(GMaxRHIShaderPlatform);
+		TShaderMapRef<FTmvTextureTransformPS> PixelShader(GlobalShaderMap);
+
+		FTmvTextureTransformPS::FParameters* PassParameters = InBuilder.AllocParameters<FTmvTextureTransformPS::FParameters>();
+		PassParameters->InTexture = InBuilder.CreateSRV(FRDGTextureSRVDesc(InSourceTexture));
+		PassParameters->InTextureSampler = TStaticSamplerState<SF_Trilinear, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI();
+		PassParameters->SourceSize = FVector2f(InLayout.SourceSize);
+		PassParameters->CropRect = FVector4f(InLayout.CropOrigin.X, InLayout.CropOrigin.Y, InLayout.CropSize.X, InLayout.CropSize.Y);
+		PassParameters->LayerSize = FVector2f(InLayout.LayerSize);
+		PassParameters->Box = FVector4f(InLayout.BoxSize.X, InLayout.BoxSize.Y, InLayout.BoxOrigin.X, InLayout.BoxOrigin.Y);
+		PassParameters->RotationSinCos = FVector2f(static_cast<float>(InLayout.Sin), static_cast<float>(InLayout.Cos));
+		PassParameters->Flip = FVector2f(InLayout.bFlipHorizontal ? 1.0f : 0.0f, InLayout.bFlipVertical ? 1.0f : 0.0f);
+		PassParameters->BackgroundColor = FVector4f(InLayout.BackgroundColor);
+		PassParameters->MaxSourceMip = static_cast<float>(InSourceTexture->Desc.NumMips - 1);
+		PassParameters->RenderTargets[0] = FRenderTargetBinding(InDestTarget, ERenderTargetLoadAction::ENoAction, 0);
+
+		FPixelShaderUtils::AddFullscreenPass(
+			InBuilder,
+			GlobalShaderMap,
+			RDG_EVENT_NAME("TransformFrame (%s -> %s)", InSourceTexture->Name, InDestTarget->Name),
+			PixelShader,
+			PassParameters,
+			FIntRect(FIntPoint::ZeroValue, InLayout.CanvasSize));
+	}
+
+	void AddTransformTexturePasses(FRDGBuilder& InBuilder, FRDGTexture* InSourceTexture, FRDGTexture* InDestTarget, const FTranscodeTransformLayout& InLayout)
+	{
+		if (!InSourceTexture || !InDestTarget)
+		{
+			return;
+		}
+
+		const bool bScalesDown = InLayout.LayerSize.X < InLayout.CropSize.X || InLayout.LayerSize.Y < InLayout.CropSize.Y;
+		if (!bScalesDown)
+		{
+			AddTransformTexturePass(InBuilder, InSourceTexture, InDestTarget, InLayout);
+			return;
+		}
+
+		const FIntPoint CropSize = InLayout.CropSize;
+		const uint8 CropNumMips = static_cast<uint8>(FMath::FloorLog2(FMath::Max(CropSize.X, CropSize.Y)) + 1);
+		const FRDGTextureDesc CropDesc = FRDGTextureDesc::Create2D(
+			CropSize, PF_FloatRGBA, FClearValueBinding::Transparent,
+			TexCreate_RenderTargetable | TexCreate_ShaderResource | TexCreate_UAV, CropNumMips);
+		FRDGTextureRef CropRdg = InBuilder.CreateTexture(CropDesc, TEXT("TransformSource"));
+		FRDGDrawTextureInfo CropInfo;
+		CropInfo.Size = CropSize;
+		CropInfo.SourcePosition = InLayout.CropOrigin;
+		AddDrawTexturePass(InBuilder, GetGlobalShaderMap(GMaxRHIShaderPlatform), InSourceTexture, CropRdg, CropInfo);
+		FGenerateMips::Execute(InBuilder, GMaxRHIFeatureLevel, CropRdg, FGenerateMipsParams{ SF_Bilinear });
+
+		FTranscodeTransformLayout CropLayout = InLayout;
+		CropLayout.SourceSize = CropSize;
+		CropLayout.CropOrigin = FIntPoint::ZeroValue;
+		AddTransformTexturePass(InBuilder, CropRdg, InDestTarget, CropLayout);
+	}
+
+	void AddBlendTexturePass(FRDGBuilder& InBuilder, FRDGTexture* InBaseTexture, FRDGTexture* InOverlayTexture, FRDGTexture* InDestTarget,
+		ETmvMediaTranscodeBlendMode InBlendMode, float InOpacity, bool bInKeepBaseAlpha)
+	{
+		if (!InBaseTexture || !InOverlayTexture || !InDestTarget)
+		{
+			return;
+		}
+
+		const FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(GMaxRHIShaderPlatform);
+		TShaderMapRef<FTmvTextureBlendPS> PixelShader(GlobalShaderMap);
+
+		FTmvTextureBlendPS::FParameters* PassParameters = InBuilder.AllocParameters<FTmvTextureBlendPS::FParameters>();
+		PassParameters->BaseTexture = InBuilder.CreateSRV(FRDGTextureSRVDesc(InBaseTexture));
+		PassParameters->OverlayTexture = InBuilder.CreateSRV(FRDGTextureSRVDesc(InOverlayTexture));
+		PassParameters->BlendMode = static_cast<uint32>(InBlendMode);
+		PassParameters->Opacity = FMath::Clamp(InOpacity, 0.0f, 1.0f);
+		PassParameters->bKeepBaseAlpha = bInKeepBaseAlpha ? 1u : 0u;
+		PassParameters->RenderTargets[0] = FRenderTargetBinding(InDestTarget, ERenderTargetLoadAction::ENoAction, 0);
+
+		FPixelShaderUtils::AddFullscreenPass(
+			InBuilder,
+			GlobalShaderMap,
+			RDG_EVENT_NAME("BlendOverlay (%s over %s)", InOverlayTexture->Name, InBaseTexture->Name),
+			PixelShader,
+			PassParameters,
+			FIntRect(FIntPoint::ZeroValue, InDestTarget->Desc.Extent));
 	}
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FEnqueueCopyTexturePass, )

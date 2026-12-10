@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "SCineAssemblyAssetTreeView.h"
 
@@ -419,7 +420,7 @@ namespace UE::CineAssemblyTools::Private
 		// IF the track has no other sections after deleting the section, then remove the whole track.
 		if (UMovieSceneSubAssemblyTrack* Track = SubAssemblySection->GetTypedOuter<UMovieSceneSubAssemblyTrack>())
 		{
-			Track->RemoveSection(*SubAssemblySection);
+			Track->UMovieSceneTrack::RemoveSection(*SubAssemblySection);
 			if (Track->GetAllSections().IsEmpty())
 			{
 				if (UMovieScene* OwningMovieScene = Track->GetTypedOuter<UMovieScene>())

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "OptimusVariableDescription.h"
 
@@ -30,7 +31,8 @@ void UOptimusVariableDescription::SetDataType(FOptimusDataTypeRef InDataType)
 
 UOptimusDeformer* UOptimusVariableDescription::GetOwningDeformer() const
 {
-	const UOptimusVariableContainer* Container = CastChecked<UOptimusVariableContainer>(GetOuter());
+	// the description is moved to the transient package when it is removed, so the outer is not always a container
+	const UOptimusVariableContainer* Container = Cast<UOptimusVariableContainer>(GetOuter());
 	return Container ? CastChecked<UOptimusDeformer>(Container->GetOuter()) : nullptr;
 }
 
@@ -129,8 +131,10 @@ void UOptimusVariableDescription::PostEditUndo()
 
 	if (VariableNameForUndo != VariableName)
 	{
-		const UOptimusDeformer *Deformer = GetOwningDeformer();
-		Deformer->Notify(EOptimusGlobalNotifyType::VariableRenamed, this);
+		if (const UOptimusDeformer* Deformer = GetOwningDeformer())
+		{
+			Deformer->Notify(EOptimusGlobalNotifyType::VariableRenamed, this);
+		}
 	}
 }
 #endif

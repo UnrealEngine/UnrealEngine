@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Dataflow/DataflowObject.h"
 #include "Dataflow/DataflowCore.h"
@@ -6,6 +7,7 @@
 #include "Dataflow/DataflowNodeParameters.h"
 #include "Dataflow/DataflowObjectInterface.h"
 #include "Dataflow/DataflowSubGraph.h"
+#include "Dataflow/DataflowSubGraphNodes.h"
 #include "Dataflow/DataflowCompiler.h"
 #include "Dataflow/DataflowCompiledGraph.h"
 #include "EdGraph/EdGraphSchema.h"
@@ -200,6 +202,14 @@ void UDataflow::PostEditUndo()
 
 void UDataflow::PostLoad()
 {
+	for (const TSharedPtr<FDataflowNode>& Node : Dataflow->GetNodes())
+	{
+		if (FDataflowCallSubGraphNode* const CallSubGraphNode = Node ? Node->AsType<FDataflowCallSubGraphNode>() : nullptr)
+		{
+			CallSubGraphNode->PostLoad();
+		}
+	}
+
 #if WITH_EDITOR
 	const TSet<FName>& DisabledNodes = Dataflow->GetDisabledNodes();
 
@@ -421,11 +431,12 @@ void UDataflow::AddSubGraph(UDataflowSubGraph* SubGraph)
 	{
 		if (ensure(SubGraph->IsInOuter(this)))
 		{
+			// make sure we snapshot the list before changing it, or undo has nothing to restore
+			Modify();
 #if WITH_EDITORONLY_DATA
 			SubGraphs.AddUnique(SubGraph);
 #endif
 			DataflowSubGraphs.AddUnique(SubGraph);
-			Modify();
 		}
 	}	
 }
@@ -434,11 +445,12 @@ void UDataflow::RemoveSubGraph(UDataflowSubGraph* SubGraph)
 {
 	if (ensure(SubGraph))
 	{
+		// make sure we snapshot the list before changing it, or undo has nothing to restore
+		Modify();
 #if WITH_EDITORONLY_DATA
-			SubGraphs.Remove(SubGraph);
+		SubGraphs.Remove(SubGraph);
 #endif
-			DataflowSubGraphs.Remove(SubGraph);
-			Modify();
+		DataflowSubGraphs.Remove(SubGraph);
 	}
 }
 

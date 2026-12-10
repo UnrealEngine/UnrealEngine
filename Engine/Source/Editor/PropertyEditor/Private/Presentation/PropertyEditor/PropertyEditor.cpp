@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Presentation/PropertyEditor/PropertyEditor.h"
 #include "Modules/ModuleManager.h"
@@ -290,7 +291,7 @@ void FPropertyEditor::OnAddGivenItem(const FString InGivenItem)
 	PropertyNode->GetReadAddress(!!PropertyNode->HasNodeFlags(EPropertyNodeFlags::SingleSelectOnly), ReadAddresses, true, false, true);
 	if (ReadAddresses.Num())
 	{
-		TArray< TMap<FString, int32> > ArrayIndicesPerObject;
+		TArray< TMap<FPropertyChangeEventContainerKey, int32> > ArrayIndicesPerObject;
 
 		// List of top level objects sent to the PropertyChangedEvent
 		TArray<const UObject*> TopLevelObjects;
@@ -307,7 +308,7 @@ void FPropertyEditor::OnAddGivenItem(const FString InGivenItem)
 			if (Addr)
 			{
 				//add on array index so we can tell which entry just changed
-				ArrayIndicesPerObject.Add(TMap<FString, int32>());
+				ArrayIndicesPerObject.Add(TMap<FPropertyChangeEventContainerKey, int32>());
 				FPropertyValueImpl::GenerateArrayIndexMapToObjectNode(ArrayIndicesPerObject[i], &PropertyNode.Get());
 
 				UObject* Obj = ObjectNode ? ObjectNode->GetUObject(i) : nullptr;
@@ -327,7 +328,7 @@ void FPropertyEditor::OnAddGivenItem(const FString InGivenItem)
 				FScriptArrayHelper	ArrayHelper(Array, Addr);
 				Index = ArrayHelper.AddValue();
 
-				ArrayIndicesPerObject[i].Add(NodeProperty->GetName(), Index);
+				ArrayIndicesPerObject[i].Add(NodeProperty, Index);
 			}
 		}
 
@@ -615,7 +616,7 @@ void FPropertyEditor::ToggleEditConditionState()
 	const FPropertyNode* Cur = &PropertyNode.Get();
 	const FComplexPropertyNode* Found = nullptr;
 
-	TArray<TMap<FString, int32>> ArrayIndicesPerObject;
+	TArray<TMap<FPropertyChangeEventContainerKey, int32>> ArrayIndicesPerObject;
 	while( InstanceObjects.Num() == 0 )
 	{
 		Found = Cur->AsComplexNode();

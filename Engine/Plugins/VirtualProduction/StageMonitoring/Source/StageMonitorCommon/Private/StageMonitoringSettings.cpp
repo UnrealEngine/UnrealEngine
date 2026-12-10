@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "StageMonitoringSettings.h"
 
@@ -24,6 +25,14 @@ FName UStageMonitoringSettings::GetCategoryName() const
 FText UStageMonitoringSettings::GetSectionText() const
 {
 	return NSLOCTEXT("StageMonitoringPlugin", "StageMonitorSettingsSection", "Stage Monitor");
+}
+
+void UStageMonitoringSettings::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
+{
+	Super::PostEditChangeProperty(PropertyChangedEvent);
+
+	// The Settings window saves on its own; script edits only reach the ini through this
+	SaveConfig();
 }
 #endif
 

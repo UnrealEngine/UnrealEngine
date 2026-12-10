@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "CoreMinimal.h"
 #include "EdGraph/EdGraphNode.h"
@@ -42,6 +43,8 @@
 #include "MeshMaterialShaderType.h"
 #include "MeshMaterialShader.h"
 #include "Materials/Material.h"
+#include "Materials/MIR/MIREmitter.h"
+#include "Materials/MIR/MIRTypes.h"
 #include "LandscapeGrassType.h"
 #include "Materials/MaterialExpressionLandscapeGrassOutput.h"
 #include "Engine/TextureRenderTarget2D.h"
@@ -303,7 +306,7 @@ static FAutoConsoleCommand ConsoleCommandDumpLandscapeGrassData(
 		TSet<FName> UniqueGrassNames;
 
 		// Gather all data first : 
-		for (TObjectIterator<const ULandscapeComponent> It(RF_ClassDefaultObject, true, EInternalObjectFlags::Garbage); It; ++It)
+		for (TObjectIterator<const ULandscapeComponent> It(RF_ClassDefaultObject, EInternalObjectFlags::Garbage); It; ++It)
 		{
 			const ULandscapeComponent* Component = *It;
 			if (Component->GrassData->HasValidData() && (bIncludeEmpty || !Component->GrassData->HeightWeightData.IsEmpty()))
@@ -1011,13 +1014,13 @@ static void GrassCVarSinkFunction()
 		CachedDetailMode = DetailMode;
 		CachedNaniteEnabled = NaniteEnabled;
 
-		for (UWorld* World : TObjectRange<UWorld>(RF_ClassDefaultObject | RF_ArchetypeObject, true, EInternalObjectFlags::Garbage))
+		for (UWorld* World : TObjectRange<UWorld>(RF_ClassDefaultObject | RF_ArchetypeObject, EInternalObjectFlags::Garbage))
 		{
 			if (!World->bIsTearingDown)
 			{
 				if (ULandscapeSubsystem* LandscapeSubsystem = World->GetSubsystem<ULandscapeSubsystem>())
 				{
-					LandscapeSubsystem->RegenerateGrass(/*bInFlushGrass = */true, /*bInForceSync = */true);
+					LandscapeSubsystem->RegenerateGrass(ULandscapeSubsystem::FRegenerateGrassParams{ .bFlushGrass = true, .bForceSync = true });
 				}
 			}
 		}
@@ -1305,7 +1308,7 @@ bool ALandscapeProxy::ShouldGenerateGrass() const
 	{
 		return LandscapeActor->GetGrassEnabled();
 	}
-
+	
 	// No landscape actor available, don't generate grass
 	return false;
 }
@@ -1379,6 +1382,18 @@ int32 UMaterialExpressionLandscapeGrassOutput::Compile(class FMaterialCompiler* 
 	}
 
 	return INDEX_NONE;
+}
+
+void UMaterialExpressionLandscapeGrassOutput::Build(MIR::FEmitter& Em)
+{
+	TArray<MIR::FValueRef> GrassWeightRefs;
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	for (FExpressionInput* GrassInput : GetInputsView())
+	{
+		GrassWeightRefs.Add(Em.InputDefault(GrassInput, Em.ConstantZero(MIR::EScalarKind::Float)));
+	}
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	Em.SetCustomOutputs(TEXTVIEW("GrassWeight"), GrassWeightRefs, MIR::EMaterialOutputFrequency::PerPixel);
 }
 
 void UMaterialExpressionLandscapeGrassOutput::GetCaption(TArray<FString>& OutCaptions) const
@@ -1596,7 +1611,7 @@ void ULandscapeGrassType::PostEditChangeProperty(FPropertyChangedEvent& Property
 	// Look for landscape components using this grass type, and clear their grass type caches
 	if (GIsEditor)
 	{
-		for (TObjectIterator<ALandscapeProxy> It(/*AdditionalExclusionFlags = */RF_ClassDefaultObject, /*bIncludeDerivedClasses = */true, /*InInternalExclusionFlags = */EInternalObjectFlags::Garbage); It; ++It)
+		for (TObjectIterator<ALandscapeProxy> It(/*AdditionalExclusionFlags = */RF_ClassDefaultObject, /*InInternalExclusionFlags = */EInternalObjectFlags::Garbage); It; ++It)
 		{
 			ALandscapeProxy* Proxy = *It;
 			if (Proxy->GetWorld() && !Proxy->GetWorld()->IsPlayInEditor())
@@ -1779,10 +1794,10 @@ void FLandscapeComponentGrassData::FixupFallbackGrassNames(const TMap<FName, TOb
 					const ULandscapeGrassType* GrassType = InPair.Value;
 					return (GrassType != nullptr) && (GrassType->GetGrassNameFallback() == GrassNameToFixup);
 				}))
-			{ 
+			{
 				// We've found the new, proper, grass name corresponding to the grass type's fallback name, let's use this
-				FixedUpWeightOffsets.Add(FoundPair->Key, Offset);
-			}
+					FixedUpWeightOffsets.Add(FoundPair->Key, Offset);
+				}
 			else
 			{
 				UE_LOGF(LogLandscape, Log, "Couldn't fixup grass name %ls : this grass type will be unavailable for spawning grass until generating new grass data", *GrassNameToFixup.ToString());
@@ -2277,7 +2292,13 @@ struct FAsyncGrassBuilder : public FGrassBuilderBase
 				LightmapBaseScale = MeshMapBuildData->LightMap->GetLightMap2D()->GetCoordinateScale();
 			}
 
+#if PLATFORM_WASM
+			// UE 5.9: Wasm cooks drop the shadow-map texture (FShadowMap2D::Serialize), and the coordinate
+			// getters check it; without it the grass keeps the default scale and bias (no shadow map)
+			if (MeshMapBuildData->ShadowMap.IsValid() && MeshMapBuildData->ShadowMap->GetShadowMap2D()->IsValid())
+#else
 			if (MeshMapBuildData->ShadowMap.IsValid())
+#endif // PLATFORM_WASM
 			{
 				ShadowmapBaseBias = MeshMapBuildData->ShadowMap->GetShadowMap2D()->GetCoordinateBias();
 				ShadowmapBaseScale = MeshMapBuildData->ShadowMap->GetShadowMap2D()->GetCoordinateScale();
@@ -2916,7 +2937,9 @@ void ALandscapeProxy::UpdateGrass(const TArray<FVector>& Cameras, int32& InOutNu
 			for (ULandscapeComponent* Component : LandscapeComponents)
 			{
 				// skip if we have no data and no way to generate it
-				if (Component == nullptr || !Component->GrassData->HasValidData() || !Component->GrassData->HasWeightData())
+				if ((Component == nullptr )
+					|| !ensure(Component->IsRegistered())
+					|| !Component->GrassData->HasValidData() || !Component->GrassData->HasWeightData())
 				{
 					continue;
 				}
@@ -3448,7 +3471,7 @@ FAsyncGrassTask::~FAsyncGrassTask()
 
 static void FlushGrass(const TArray<FString>& Args)
 {
-	for (ALandscapeProxy* Landscape : TObjectRange<ALandscapeProxy>(RF_ClassDefaultObject | RF_ArchetypeObject, true, EInternalObjectFlags::Garbage))
+	for (ALandscapeProxy* Landscape : TObjectRange<ALandscapeProxy>(RF_ClassDefaultObject | RF_ArchetypeObject, EInternalObjectFlags::Garbage))
 	{
 		Landscape->FlushGrassComponents();
 	}
@@ -3456,7 +3479,7 @@ static void FlushGrass(const TArray<FString>& Args)
 
 static void FlushGrassPIE(const TArray<FString>& Args)
 {
-	for (ALandscapeProxy* Landscape : TObjectRange<ALandscapeProxy>(RF_ClassDefaultObject | RF_ArchetypeObject, true, EInternalObjectFlags::Garbage))
+	for (ALandscapeProxy* Landscape : TObjectRange<ALandscapeProxy>(RF_ClassDefaultObject | RF_ArchetypeObject, EInternalObjectFlags::Garbage))
 	{
 		Landscape->FlushGrassComponents(nullptr, false);
 	}

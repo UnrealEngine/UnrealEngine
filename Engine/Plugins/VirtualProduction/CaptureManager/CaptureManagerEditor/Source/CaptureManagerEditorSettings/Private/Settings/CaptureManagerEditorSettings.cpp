@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Settings/CaptureManagerEditorSettings.h"
 #include "Settings/CaptureManagerEditorTemplateTokens.h"
@@ -16,7 +17,10 @@
 #include "ILiveLinkClient.h"
 #include "ILiveLinkHubMessagingModule.h"
 
+#include "Framework/Docking/TabManager.h"
 #include "Framework/Notifications/NotificationManager.h"
+#include "Kismet/KismetSystemLibrary.h"
+#include "Misc/NamePermissionList.h"
 #include "Widgets/Notifications/SNotificationList.h"
 #include "Styling/SlateTypes.h"
 #include "CaptureManagerStyle.h"
@@ -252,66 +256,8 @@ void UCaptureManagerEditorSettings::SetMediaDirectory(const FDirectoryPath& InMe
 
 void UCaptureManagerEditorSettings::SetImportDirectory(const FDirectoryPath& InImportDirectory)
 {
-	bool bIsValidPath = false;
 	FText ValidationError;
-
-	if (!InImportDirectory.Path.IsEmpty())
-	{
-		if (InImportDirectory.Path.EndsWith(TEXT("/")))
-		{
-			ValidationError = FText::Format(
-				LOCTEXT("ImportDirectoryTrailingSlash",
-					"Import Directory path cannot end with a trailing slash. Invalid path: {0}"),
-					FText::FromString(InImportDirectory.Path));
-		}
-		else if (FPackageName::IsValidLongPackageName(InImportDirectory.Path, false))
-		{
-			FString InContentRoot;
-			FString InRelativePath;
-			FString InLeafName;
-
-			if (FPackageName::SplitLongPackageName(InImportDirectory.Path, InContentRoot,
-				InRelativePath, InLeafName))
-			{
-				// Note: This list covers the common read-only roots in both UE and UEFN.
-				// In UEFN, /Game is also read-only (the UEFN writable root is /VerseDevices), but we
-				// cannot detect the environment here without a dependency on GetBaseImportDirectory().
-				// Callers in UEFN contexts should ensure they use appropriate paths.
-				if (!InContentRoot.StartsWith(TEXT("/Engine")) &&
-					!InContentRoot.StartsWith(TEXT("/Script")) &&
-					!InContentRoot.StartsWith(TEXT("/Temp")))
-				{
-					bIsValidPath = true;
-				}
-				else
-				{
-					ValidationError = FText::Format(
-						LOCTEXT("ImportDirectoryReadOnlyRoot",
-							"Import Directory cannot be in a read-only content root: {0}"),
-							FText::FromString(InContentRoot));
-				}
-			}
-			else
-			{
-				ValidationError = FText::Format(
-					LOCTEXT("ImportDirectoryCannotParse",
-						"Could not parse import directory path: {0}"),
-						FText::FromString(InImportDirectory.Path));
-			}
-		}
-		else
-		{
-			ValidationError = FText::Format(
-				LOCTEXT("ImportDirectoryInvalidPackageName",
-					"Import Directory must be a valid package path. Invalid path: {0}"),
-					FText::FromString(InImportDirectory.Path));
-		}
-	}
-	else
-	{
-		ValidationError = LOCTEXT("ImportDirectoryEmpty",
-			"Import Directory cannot be empty. Provide a valid writeable content path.");
-	}
+	const bool bIsValidPath = ValidateImportDirectory(InImportDirectory.Path, ValidationError);
 
 	if (!bIsValidPath)
 	{
@@ -349,7 +295,103 @@ void UCaptureManagerEditorSettings::SetImportDirectory(const FDirectoryPath& InI
 		OnCaptureManagerEditorSettingsChanged.Broadcast();
 	}
 }
+
+void UCaptureManagerEditorSettings::SaveSettings()
+{
+	const auto Raise = [](const FString& InReason)
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("SaveSettings: %s"), *InReason));
+	};
+
+	// Saving is something the Project Settings tab does, so a script can't save where that tab is hidden (UEFN).
+	if (!FGlobalTabmanager::Get()->GetTabPermissionList()->PassesFilter(FName(TEXT("ProjectSettings"))))
+	{
+		Raise(TEXT("Project Settings aren't available in this editor"));
+		return;
+	}
+
+	// Check before InitializeValuesIfNotSet: it can write a migrated value to the default config file, and a rejected call
+	// must save nothing. An empty Import Directory is checked as the default it will be reset to.
+	const FString ImportDirectoryToSave = ImportDirectory.Path.IsEmpty()
+		? FPaths::Combine(GetBaseImportDirectory(), UE::CaptureManager::Private::DefaultImportDirectory)
+		: ImportDirectory.Path;
+
+	FText ImportDirectoryError;
+	if (!ValidateImportDirectory(ImportDirectoryToSave, ImportDirectoryError))
+	{
+		Raise(ImportDirectoryError.ToString());
+		return;
+	}
+
+	constexpr int32 MinConcurrentIngests = 1;
+	constexpr int32 MaxConcurrentIngestsLimit = 8;
+	if (MaxConcurrentIngests < MinConcurrentIngests || MaxConcurrentIngests > MaxConcurrentIngestsLimit)
+	{
+		Raise(FString::Printf(TEXT("Max Concurrent Ingests must be %d to %d, not %d"), MinConcurrentIngests, MaxConcurrentIngestsLimit, MaxConcurrentIngests));
+		return;
+	}
+
+	InitializeValuesIfNotSet();
+	SaveConfig();
+}
 #endif
+
+bool UCaptureManagerEditorSettings::ValidateImportDirectory(const FString& InPath, FText& OutError)
+{
+	if (InPath.IsEmpty())
+	{
+		OutError = LOCTEXT("ImportDirectoryEmpty",
+			"Import Directory cannot be empty. Provide a valid writeable content path.");
+		return false;
+	}
+
+	if (InPath.EndsWith(TEXT("/")))
+	{
+		OutError = FText::Format(
+			LOCTEXT("ImportDirectoryTrailingSlash",
+				"Import Directory path cannot end with a trailing slash. Invalid path: {0}"),
+				FText::FromString(InPath));
+		return false;
+	}
+
+	if (!FPackageName::IsValidLongPackageName(InPath, false))
+	{
+		OutError = FText::Format(
+			LOCTEXT("ImportDirectoryInvalidPackageName",
+				"Import Directory must be a valid package path. Invalid path: {0}"),
+				FText::FromString(InPath));
+		return false;
+	}
+
+	FString ContentRoot;
+	FString RelativePath;
+	FString LeafName;
+	if (!FPackageName::SplitLongPackageName(InPath, ContentRoot, RelativePath, LeafName))
+	{
+		OutError = FText::Format(
+			LOCTEXT("ImportDirectoryCannotParse",
+				"Could not parse import directory path: {0}"),
+				FText::FromString(InPath));
+		return false;
+	}
+
+	// Note: This list covers the common read-only roots in both UE and UEFN.
+	// In UEFN, /Game is also read-only (the UEFN writable root is /VerseDevices), but we
+	// cannot detect the environment here without a dependency on GetBaseImportDirectory().
+	// Callers in UEFN contexts should ensure they use appropriate paths.
+	if (ContentRoot.StartsWith(TEXT("/Engine")) ||
+		ContentRoot.StartsWith(TEXT("/Script")) ||
+		ContentRoot.StartsWith(TEXT("/Temp")))
+	{
+		OutError = FText::Format(
+			LOCTEXT("ImportDirectoryReadOnlyRoot",
+				"Import Directory cannot be in a read-only content root: {0}"),
+				FText::FromString(ContentRoot));
+		return false;
+	}
+
+	return true;
+}
 
 FString UCaptureManagerEditorSettings::GetVerifiedImportDirectory()
 {

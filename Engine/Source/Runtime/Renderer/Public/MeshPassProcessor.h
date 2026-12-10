@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 	MeshPassProcessor.h
@@ -14,6 +15,7 @@
 #include "Shader.h"
 #include "PSOPrecache.h"
 #include "PSOPrecacheMaterial.h"
+#include "MeshPassProcessorPSOValidation.h"
 #include "PipelineStateCache.h"
 #include "Misc/ScopeRWLock.h"
 #include "MeshDrawCommandStatsDefines.h"
@@ -28,6 +30,7 @@
 #include "DebugViewModeHelpers.h"
 #include "ProfilingDebugging/RealtimeGPUProfiler.h"
 #include <atomic>
+#include "PersistentPrimitiveIndex.h"
 
 #if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_8
 #include "MeshDrawCommandStatsDefines.h"
@@ -78,6 +81,7 @@ namespace EMeshPass
 		TranslucencyAfterMotionBlur,
 		TranslucencyHoldout, /** A standalone pass to render all translucency for holdout, inferring the background visibility*/
 		TranslucencyAll, /** Drawing all translucency, regardless of separate or standard.  Used when drawing translucency outside of the main renderer, eg FRendererModule::DrawTile. */
+		AVBOITExtinction, /** Low resolution extinction splat over all translucent draws for Adaptive Voxel-Based OIT. */
 		LightmapDensity,
 		DebugViewMode, /** Any of EDebugViewShaderMode */
 		CustomDepth,
@@ -136,6 +140,7 @@ inline const TCHAR* GetMeshPassName(EMeshPass::Type MeshPass)
 	case EMeshPass::TranslucencyAfterMotionBlur: return TEXT("TranslucencyAfterMotionBlur");
 	case EMeshPass::TranslucencyHoldout: return TEXT("TranslucencyHoldout");
 	case EMeshPass::TranslucencyAll: return TEXT("TranslucencyAll");
+	case EMeshPass::AVBOITExtinction: return TEXT("AVBOITExtinction");
 	case EMeshPass::LightmapDensity: return TEXT("LightmapDensity");
 	case EMeshPass::DebugViewMode: return TEXT("DebugViewMode");
 	case EMeshPass::CustomDepth: return TEXT("CustomDepth");
@@ -163,9 +168,9 @@ inline const TCHAR* GetMeshPassName(EMeshPass::Type MeshPass)
 	}
 
 #if WITH_EDITOR
-	static_assert(EMeshPass::Num == 39 + 4, "Need to update switch(MeshPass) after changing EMeshPass"); // GUID to prevent incorrect auto-resolves, please change when changing the expression: {674D7D62-CFD8-4971-9A8D-CD91E5612CD8}
+	static_assert(EMeshPass::Num == 40 + 4, "Need to update switch(MeshPass) after changing EMeshPass"); // GUID to prevent incorrect auto-resolves, please change when changing the expression: {8B1C2E5A-53D0-4F44-9A21-A4B017000C01}
 #else
-	static_assert(EMeshPass::Num == 39, "Need to update switch(MeshPass) after changing EMeshPass"); // GUID to prevent incorrect auto-resolves, please change when changing the expression: {674D7D62-CFD8-4971-9A8D-CD91E5612CD8}
+	static_assert(EMeshPass::Num == 40, "Need to update switch(MeshPass) after changing EMeshPass"); // GUID to prevent incorrect auto-resolves, please change when changing the expression: {8B1C2E5A-53D0-4F44-9A21-A4B017000C01}
 #endif
 
 	checkf(0, TEXT("Missing case for EMeshPass %u"), (uint32)MeshPass);
@@ -868,10 +873,6 @@ struct FMeshDrawCommandDebugData
 	// sorted from larger to smaller to minimize padding
 	TShaderRef<FShader> VertexShader;
 	TShaderRef<FShader> PixelShader;
-	// Warning: the following members may not be valid if state buckets are being used (ie if GPUScene is enabled); they can point to invalid or even deleted resources
-	// This is because multiple proxies can share the same MDC. In the case of MaterialRenderProxies, it's rare for them to differ, but it can happen
-	const FPrimitiveSceneProxy* PrimitiveSceneProxyIfNotUsingStateBuckets;
-	const FMaterialRenderProxy* MaterialRenderProxyIfNotUsingStateBuckets;
 
 	// This could in theory be inaccurate when bucketing is active, but it should be correct the vast majority of the time (even if the Proxy ptr changes), so it's good enough for draw events
 	FString MaterialRenderProxyName;
@@ -1236,7 +1237,10 @@ struct FMeshDrawCommandOverrideArgs
 	FRHIBuffer* InstanceBuffer;
 	FRHIBuffer* IndirectArgsBuffer;
 	FRHIUniformBuffer* InstanceCullingStaticUB;
+	FRHIShaderResourceView* BatchedPrimitiveDataSRV;
+	FRHIShaderResourceView* BatchedInstanceDataSRV;
 	uint32 InstanceDataByteOffset;
+	uint32 PrimitiveDataByteOffset;
 	uint32 IndirectArgsByteOffset;
 	TOptional<FUintVector4> RootConstants;
 	
@@ -1245,7 +1249,10 @@ struct FMeshDrawCommandOverrideArgs
 		InstanceBuffer = nullptr;
 		IndirectArgsBuffer = nullptr;
 		InstanceCullingStaticUB = nullptr;
+		BatchedPrimitiveDataSRV = nullptr;
+		BatchedInstanceDataSRV = nullptr;
 		InstanceDataByteOffset = 0u;
+		PrimitiveDataByteOffset = 0u;
 		IndirectArgsByteOffset = 0u;
 	}
 };
@@ -1254,18 +1261,24 @@ struct FMeshDrawCommandSceneArgs
 {
 	FRHIBuffer* PrimitiveIdsBuffer;
 	FRHIBuffer* IndirectArgsBuffer;
+	FRHIShaderResourceView* BatchedPrimitiveDataSRV;
+	FRHIShaderResourceView* BatchedInstanceDataSRV;
 	uint32 PrimitiveIdOffset;
 	uint32 IndirectArgsByteOffset;
-	FUniformBufferStaticSlot BatchedPrimitiveSlot;
+	uint32 BatchedPrimitiveDataOffset;
+	uint32 BatchedInstanceDataOffset;
 	TOptional<FUintVector4> RootConstants;
 
 	FMeshDrawCommandSceneArgs()
 	{
 		PrimitiveIdsBuffer = nullptr;
 		IndirectArgsBuffer = nullptr;
+		BatchedPrimitiveDataSRV = nullptr;
+		BatchedInstanceDataSRV = nullptr;
 		PrimitiveIdOffset = 0u;
+		BatchedPrimitiveDataOffset = 0u;
+		BatchedInstanceDataOffset = 0u;
 		IndirectArgsByteOffset = 0u;
-		BatchedPrimitiveSlot = MAX_UNIFORM_BUFFER_STATIC_SLOTS;
 	}
 };
 
@@ -1507,11 +1520,6 @@ public:
 	}
 
 #if MESH_DRAW_COMMAND_DEBUG_DATA
-	void ClearDebugPrimitiveSceneProxy() const
-	{
-		DebugData.PrimitiveSceneProxyIfNotUsingStateBuckets = nullptr;
-	}
-
 	const FMeshDrawCommandDebugData& GetDebugData() const
 	{
 		return DebugData;
@@ -1606,25 +1614,6 @@ enum class EFVisibleMeshDrawCommandFlags : uint8
 };
 ENUM_CLASS_FLAGS(EFVisibleMeshDrawCommandFlags);
 static_assert(uint32(EFVisibleMeshDrawCommandFlags::All) < (1U << uint32(EFVisibleMeshDrawCommandFlags::NumBits)), "EFVisibleMeshDrawCommandFlags::NumBits too small to represent all flags in EFVisibleMeshDrawCommandFlags.");
-
-/**
- * Wrapper to make it harder to confuse the packed and persistent index when used as arguments etc.
- */
-struct FPersistentPrimitiveIndex
-{
-	bool IsValid() const { return Index != INDEX_NONE; }
-	int32 Index = INDEX_NONE;
-
-	FORCEINLINE bool operator == (FPersistentPrimitiveIndex B) const
-	{
-		return Index == B.Index;
-	}
-
-	friend uint32 GetTypeHash(FPersistentPrimitiveIndex PersistentPrimitiveIndex)
-	{
-		return GetTypeHash(PersistentPrimitiveIndex.Index);
-	}
-};
 
 /**
  * Container for primtive ID info that needs to be passed around, in the future will likely be condensed to just the instance ID.
@@ -1937,7 +1926,6 @@ public:
 
 	explicit FCachedMeshDrawCommandInfo(EMeshPass::Type InMeshPass) :
 		SortKey(FMeshDrawCommandSortKey::Default),
-		CommandIndex(INDEX_NONE),
 		StateBucketId(INDEX_NONE),
 		MeshPass(InMeshPass),
 		MeshFillMode(ERasterizerFillMode_Num),
@@ -1946,9 +1934,6 @@ public:
 	{}
 
 	FMeshDrawCommandSortKey SortKey;
-
-	// Stores the index into FScene::CachedDrawLists of the corresponding FMeshDrawCommand, or -1 if not stored there
-	int32 CommandIndex;
 
 	// Stores the index into FScene::CachedMeshDrawCommandStateBuckets of the corresponding FMeshDrawCommand, or -1 if not stored there
 	int32 StateBucketId;
@@ -1969,19 +1954,6 @@ public:
 #if PLATFORM_SUPPORTS_PRAGMA_PACK
 	#pragma pack (pop)
 #endif
-
-class FCachedPassMeshDrawList
-{
-public:
-
-	FCachedPassMeshDrawList() :
-		LowestFreeIndexSearchStart(0)
-	{}
-
-	/** Indices held by FStaticMeshBatch::CachedMeshDrawCommands must be stable */
-	TSparseArray<FMeshDrawCommand> MeshDrawCommands;
-	int32 LowestFreeIndexSearchStart;
-};
 
 struct FMeshDrawCommandCount 
 {
@@ -2073,7 +2045,6 @@ protected:
 	FMeshDrawCommand MeshDrawCommandForStateBucketing;
 	FCachedMeshDrawCommandInfo CommandInfo;
 	EMeshPass::Type CurrMeshPass = EMeshPass::Num;
-	bool bUseGPUScene = false;
 	bool bAnyLooseParameterBuffers = false;
 };
 
@@ -2105,10 +2076,7 @@ public:
 		if (LIKELY(MaxCommandsExpected))
 		{
 			DeferredCommands.Reserve(MaxCommandsExpected);
-			if (LIKELY(bUseGPUScene))
-			{
-				DeferredCommandHashes.Reserve(DeferredCommands.Max());
-			}
+			DeferredCommandHashes.Reserve(DeferredCommands.Max());
 		}
 	}
 
@@ -2359,41 +2327,10 @@ protected:
 		const FPrimitiveSceneProxy* RESTRICT PrimitiveSceneProxy
 	) const;
 
-	RENDERER_API bool PipelineVariableRateShadingEnabled() const;
+	RENDERER_API static bool PipelineVariableRateShadingEnabled();
 	RENDERER_API bool HardwareVariableRateShadingSupportedByScene() const;
 };
 
-#if PSO_PRECACHING_VALIDATE
-
-namespace PSOCollectorStats
-{
-	/**
-	 * Create a shaders-only initializer where all state except for shaders is removed from the given initializer.
-	 */
-	RENDERER_API extern FGraphicsMinimalPipelineStateInitializer GetShadersOnlyInitializer(const FGraphicsMinimalPipelineStateInitializer& Initializer);
-
-	/**
-	 * Apply a custom mask to the given initializer removing some state.
-	 */
-	RENDERER_API extern FGraphicsMinimalPipelineStateInitializer PatchMinimalPipelineStateToCheck(const FGraphicsMinimalPipelineStateInitializer& Initializer);
-
-	/**
-	 * Compute the hash of a minimal graphics PSO initializer to be used by PSO precaching validation.
-	 */
-	RENDERER_API extern uint64 GetPSOPrecacheHash(const FGraphicsMinimalPipelineStateInitializer& Initializer);
-
-	/**
-	 * Check if ShaderOnly PSO is precached and if not log information
-	 */
-	RENDERER_API extern void CheckShaderOnlyStateInCache(const FGraphicsMinimalPipelineStateInitializer& Initializer, const FMaterial& Material, const FVertexFactoryType* VFType, const FPrimitiveSceneProxy* PrimitiveSceneProxy, int32 PSOCollectorIndex);
-
-	/**
-	 * Check if minimal graphics PSO is precached and if not log information
-	 */
-	RENDERER_API extern void CheckMinimalPipelineStateInCache(const FGraphicsMinimalPipelineStateInitializer& Initializer, const FMaterial& Material, const FVertexFactoryType* VFType, const FPrimitiveSceneProxy* PrimitiveSceneProxy, int32 PSOCollectorIndex);
-}
-
-#endif // PSO_PRECACHING_VALIDATE
 
 typedef FMeshPassProcessor* (*DeprecatedPassProcessorCreateFunction)(const FScene* Scene, const FSceneView* InViewIfDynamicMeshCommand, FMeshPassDrawListContext* InDrawListContext);
 typedef FMeshPassProcessor* (*PassProcessorCreateFunction)(ERHIFeatureLevel::Type FeatureLevel, const FScene* Scene, const FSceneView* InViewIfDynamicMeshCommand, FMeshPassDrawListContext* InDrawListContext);
@@ -2527,15 +2464,12 @@ RENDERER_API extern void DrawDynamicMeshPassPrivate(
 	bool& InNeedsShaderInitialisation,
 	uint32 InstanceFactor);
 
+UE_DEPRECATED(5.9, "Raw pointer variant doesn't have access to sort keys. Please use TShaderRef variant.")
 RENDERER_API extern FMeshDrawCommandSortKey CalculateMeshStaticSortKey(const FMeshMaterialShader* VertexShader, const FMeshMaterialShader* PixelShader);
+RENDERER_API extern FMeshDrawCommandSortKey CalculateMeshStaticSortKey(const TShaderRef<FMeshMaterialShader>& VertexShader, const TShaderRef<FMeshMaterialShader>& PixelShader);
 
 RENDERER_API extern void AddRenderTargetInfo(EPixelFormat PixelFormat, ETextureCreateFlags CreateFlags, FGraphicsPipelineRenderTargetsInfo& RenderTargetsInfo);
 RENDERER_API extern void SetupDepthStencilInfo(EPixelFormat DepthStencilFormat, ETextureCreateFlags DepthStencilCreateFlags, ERenderTargetLoadAction DepthTargetLoadAction, ERenderTargetLoadAction StencilTargetLoadAction, FExclusiveDepthStencil DepthStencilAccess, FGraphicsPipelineRenderTargetsInfo& RenderTargetsInfo);
 RENDERER_API extern void SetupGBufferRenderTargetInfo(const FSceneTexturesConfig& SceneTexturesConfig, FGraphicsPipelineRenderTargetsInfo& RenderTargetsInfo, bool bSetupDepthStencil, EGBufferLayout Layout = GBL_Default);
 RENDERER_API extern void ApplyTargetsInfo(FGraphicsPipelineStateInitializer& GraphicsPSOInit, const FGraphicsPipelineRenderTargetsInfo& RenderTargetsInfo);
 RENDERER_API extern ESubpassHint GetSubpassHint(const FStaticShaderPlatform Platform, bool bIsUsingGBuffers, bool bMultiViewRendering, uint32 NumSamples);
-
-inline FMeshDrawCommandSortKey CalculateMeshStaticSortKey(const TShaderRef<FMeshMaterialShader>& VertexShader, const TShaderRef<FMeshMaterialShader>& PixelShader)
-{
-	return CalculateMeshStaticSortKey(VertexShader.GetShader(), PixelShader.GetShader());
-}

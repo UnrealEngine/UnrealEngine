@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Filters/CurveEditorBakeFilter.h"
 
@@ -12,6 +13,7 @@
 #include "CurveModel.h"
 #include "Curves/KeyHandle.h"
 #include "Curves/RealCurve.h"
+#include "Filters/FilterUtils.h"
 #include "HAL/PlatformCrt.h"
 #include "Math/NumericLimits.h"
 #include "Math/UnrealMathSSE.h"
@@ -21,6 +23,9 @@
 #include "Templates/UnrealTemplate.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(CurveEditorBakeFilter)
+
+/** Most keys Bake adds to one curve; a 23 hour range at 120 fps stays under it. */
+static constexpr int32 BakeMaxKeysPerCurve = 10'000'000;
 
 
 void UCurveEditorBakeFilter::InitializeFilter_Impl(TSharedRef<FCurveEditor> InCurveEditor)
@@ -54,7 +59,9 @@ void UCurveEditorBakeFilter::InitializeFilter_Impl(TSharedRef<FCurveEditor> InCu
 
 bool UCurveEditorBakeFilter::CanApplyFilter_Impl(TSharedRef<FCurveEditor> InCurveEditor)
 {
-	return bCustomRangeOverride || InCurveEditor->GetSelection().Count() > 0 || InCurveEditor->GetCurves().Num() > 0;
+	// The details panel allows a zero interval, which leaves nothing to step by
+	const bool bHasInterval = bUseSeconds ? BakeIntervalInSeconds > 0.f : BakeInterval.Value > 0;
+	return bHasInterval && (bCustomRangeOverride || InCurveEditor->GetSelection().Count() > 0 || InCurveEditor->GetCurves().Num() > 0);
 }
 
 void UCurveEditorBakeFilter::ApplyFilter_Impl(TSharedRef<FCurveEditor> InCurveEditor, const TMap<FCurveModelID, FKeyHandleSet>& InKeysToOperateOn, TMap<FCurveModelID, FKeyHandleSet>& OutKeysToSelect)
@@ -67,6 +74,15 @@ void UCurveEditorBakeFilter::ApplyFilter_Impl(TSharedRef<FCurveEditor> InCurveEd
 
 	const FFrameRate DisplayRate = InCurveEditor->GetTimeSliderController() ? InCurveEditor->GetTimeSliderController()->GetDisplayRate() : FFrameRate();
 	const FFrameRate TickResolution = InCurveEditor->GetTimeSliderController() ? InCurveEditor->GetTimeSliderController()->GetTickResolution() : FFrameRate();
+
+	// Determine new times for new keys. A non-positive interval skips every curve, so report it once rather than per curve.
+	const double Interval = bUseSeconds ? BakeIntervalInSeconds : DisplayRate.AsSeconds(FFrameRate::TransformTime(BakeInterval, TickResolution, DisplayRate));
+	if (!(Interval > 0.0))
+	{
+		UE_LOGF(LogCurveEditorFilter, Warning, "Bake skipped: an interval of %f seconds leaves nothing to step by", Interval);
+		OutKeysToSelect = InKeysToOperateOn;
+		return;
+	}
 
 	// @todo: This code is a bit convoluted because the filter API is set up to only ever operate on key selections,
 	//        which needs correcting.
@@ -143,6 +159,12 @@ void UCurveEditorBakeFilter::ApplyFilter_Impl(TSharedRef<FCurveEditor> InCurveEd
 		}
 		else
 		{
+			// An unkeyed curve has nothing to bake, and its inverted hull doesn't convert to frames
+			if (SelectedKeyPositions.IsEmpty())
+			{
+				continue;
+			}
+
 			for (FKeyPosition Key : SelectedKeyPositions)
 			{
 				SampleMinKey = MinKey = FMath::Min(Key.InputValue, MinKey);
@@ -168,9 +190,16 @@ void UCurveEditorBakeFilter::ApplyFilter_Impl(TSharedRef<FCurveEditor> InCurveEd
 		KeyHandles.Reset();
 		Curve->GetKeys(MinKey, MaxKey, TNumericLimits<double>::Lowest(), TNumericLimits<double>::Max(), KeyHandles);
 
-		// Determine new times for new keys
-		
-		double Interval = bUseSeconds ? BakeIntervalInSeconds : DisplayRate.AsSeconds(FFrameRate::TransformTime(BakeInterval, TickResolution, DisplayRate));
+		// The key count is reserved up front and held in an int32
+		const double NumIntervals = (SampleMaxKey - SampleMinKey) / Interval;
+		if (!(NumIntervals >= 0.0) || NumIntervals > BakeMaxKeysPerCurve)
+		{
+			UE_LOGF(LogCurveEditorFilter, Warning, "Bake skipped a curve: an interval of %f seconds needs more than %d keys across its %f seconds",
+				Interval, BakeMaxKeysPerCurve, SampleMaxKey - SampleMinKey);
+			// The curve is unchanged, so keep its keys selected rather than let the caller clear them
+			OutKeysToSelect.Add(Pair.Key, Pair.Value);
+			continue;
+		}
 
 		int32 KeyIndex = 0;
 		if (bDeleteFirstKey == false)
@@ -178,7 +207,7 @@ void UCurveEditorBakeFilter::ApplyFilter_Impl(TSharedRef<FCurveEditor> InCurveEd
 			++KeyIndex;
 		}
 
-		int32 NumKeysToAdd = FMath::RoundToInt((SampleMaxKey - SampleMinKey) / Interval) + 1;
+		int32 NumKeysToAdd = FMath::RoundToInt(NumIntervals) + 1;
 	
 		NewKeyPositions.Reset(NumKeysToAdd);
 		NewKeyAttributes.Reset(NumKeysToAdd);

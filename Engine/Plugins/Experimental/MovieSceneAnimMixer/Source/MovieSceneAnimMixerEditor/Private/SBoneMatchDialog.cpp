@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "SBoneMatchDialog.h"
 
@@ -18,6 +19,7 @@
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Input/SCheckBox.h"
 #include "Widgets/Input/SComboBox.h"
+#include "Widgets/Layout/SBox.h"
 #include "Widgets/Layout/SSpacer.h"
 #include "Widgets/SWindow.h"
 #include "Widgets/Text/STextBlock.h"
@@ -119,6 +121,7 @@ void SBoneMatchDialog::Construct(const FArguments& InArgs)
 	bMatchRotationX = Existing.bMatchRotationX;
 	bMatchRotationY = Existing.bMatchRotationY;
 	bMatchRotationZ = Existing.bMatchRotationZ;
+	RotationReference = Existing.RotationReference;
 
 	BuildReferenceSectionList();
 	RebuildMatchTimeModeOptions();
@@ -140,6 +143,28 @@ void SBoneMatchDialog::Construct(const FArguments& InArgs)
 			.Padding(4.f, 0.f, 12.f, 0.f)
 			[
 				SNew(STextBlock).Text(Label)
+			];
+	};
+
+	auto MakeRotationReferenceOption = [this](const FText& Label, const FText& ToolTip, EBoneMatchRotationReference Option) -> TSharedRef<SWidget>
+	{
+		return SNew(SBox)
+			.Padding(0.f, 0.f, 12.f, 0.f)
+			[
+				SNew(SCheckBox)
+				.Style(FAppStyle::Get(), "RadioButton")
+				.ToolTipText(ToolTip)
+				.IsChecked_Lambda([this, Option]() { return RotationReference == Option ? ECheckBoxState::Checked : ECheckBoxState::Unchecked; })
+				.OnCheckStateChanged_Lambda([this, Option](ECheckBoxState State)
+				{
+					if (State == ECheckBoxState::Checked)
+					{
+						RotationReference = Option;
+					}
+				})
+				[
+					SNew(STextBlock).Text(Label)
+				]
 			];
 	};
 
@@ -309,6 +334,36 @@ void SBoneMatchDialog::Construct(const FArguments& InArgs)
 				+ SHorizontalBox::Slot().AutoWidth() [ MakeCheckbox(LOCTEXT("Roll", "Roll"), bMatchRotationX) ]
 				+ SHorizontalBox::Slot().AutoWidth() [ MakeCheckbox(LOCTEXT("Pitch", "Pitch"), bMatchRotationY) ]
 				+ SHorizontalBox::Slot().AutoWidth() [ MakeCheckbox(LOCTEXT("Yaw", "Yaw"), bMatchRotationZ) ]
+			]
+
+			// What the rotation axes align
+			+ SVerticalBox::Slot()
+			.AutoHeight()
+			.Padding(0.f, 0.f, 0.f, 8.f)
+			[
+				SNew(SHorizontalBox)
+				.IsEnabled_Lambda([this]() { return bMatchRotationX || bMatchRotationY || bMatchRotationZ; })
+				+ SHorizontalBox::Slot()
+				.AutoWidth()
+				.VAlign(VAlign_Center)
+				.Padding(0.f, 0.f, 8.f, 0.f)
+				[
+					SNew(STextBlock).Text(LOCTEXT("RotationFromLabel", "Rotation From"))
+				]
+				+ SHorizontalBox::Slot().AutoWidth()
+				[
+					MakeRotationReferenceOption(
+						LOCTEXT("RotationFromMatchedBone", "Matched Bone"),
+						LOCTEXT("RotationFromMatchedBoneToolTip", "Align the rotation of the matched bone."),
+						EBoneMatchRotationReference::MatchedBone)
+				]
+				+ SHorizontalBox::Slot().AutoWidth()
+				[
+					MakeRotationReferenceOption(
+						LOCTEXT("RotationFromRootMotion", "Root Motion"),
+						LOCTEXT("RotationFromRootMotionToolTip", "Align the root motion's rotation, so this section continues the underlying heading while the matched bone sets the location."),
+						EBoneMatchRotationReference::RootMotion)
+				]
 			]
 
 			// OK / Cancel
@@ -535,6 +590,7 @@ FReply SBoneMatchDialog::OnOKClicked()
 	MatchData.bMatchRotationX = bMatchRotationX;
 	MatchData.bMatchRotationY = bMatchRotationY;
 	MatchData.bMatchRotationZ = bMatchRotationZ;
+	MatchData.RotationReference = RotationReference;
 
 	OnAccepted.ExecuteIfBound(MatchData);
 	CloseDialog();

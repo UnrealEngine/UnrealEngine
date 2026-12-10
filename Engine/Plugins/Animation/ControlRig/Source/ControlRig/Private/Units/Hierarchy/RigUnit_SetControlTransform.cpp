@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Units/Hierarchy/RigUnit_SetControlTransform.h"
 #include "Units/RigUnitContext.h"
@@ -181,7 +182,9 @@ FRigUnit_SetControlVector_Execute()
 		const FRigElementKey Key(Control, ERigElementType::Control);
 		if (CachedControlIndex.UpdateCache(Key, Hierarchy))
 		{
-			const ERigControlType ControlType = Hierarchy->GetChecked<FRigControlElement>(CachedControlIndex)->Settings.ControlType;
+			const FRigControlElement* ControlElement = Hierarchy->GetChecked<FRigControlElement>(CachedControlIndex);
+			const FControlSettingsTopology& ControlElementSettings = Hierarchy->GetControlSettingsTopology(ControlElement);
+			const ERigControlType ControlType = ControlElementSettings.ControlType;
 			
 			FTransform Transform = FTransform::Identity;
 			if (Space == ERigVMTransformSpace::GlobalSpace)

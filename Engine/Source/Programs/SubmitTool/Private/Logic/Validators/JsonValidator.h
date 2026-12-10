@@ -1,8 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
-#include "ValidatorBaseAsync.h"
+#include "Logic/Validators/ValidatorBaseAsync.h"
 #include "Tasks/Task.h"
 
 namespace SubmitToolParseConstants
@@ -10,7 +11,7 @@ namespace SubmitToolParseConstants
 	const FString JsonValidator = TEXT("JsonValidator");
 }
 
-class FJsonValidator final : public FValidatorBaseAsync
+class FJsonValidator : public FValidatorBaseAsync
 {
 public:
 	FJsonValidator(const FName& InNameId, const FSubmitToolParameters& InParameters, TSharedRef<FSubmitToolServiceProvider> InServiceProvider, const FString& InDefinition);

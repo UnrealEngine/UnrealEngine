@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 #pragma once
 
 #include "CoreMinimal.h"
@@ -168,14 +169,19 @@ public:
 		}
 		const FString FullDirectoryPath = FPaths::Combine(DocSourcePath, Path);
 
-		const FString WildCard = FString::Printf(TEXT("%s/*.%s.udn"), *FullDirectoryPath, *(Culture->GetUnrealLegacyThreeLetterISOLanguageName()));
-
-		TArray<FString> Filenames;
-		IFileManager::Get().FindFiles(Filenames, *WildCard, true, false);
-
-		if (Filenames.Num() > 0)
+		// Get BCP-47 fallback chain: lang-Script-Region -> lang-Region -> lang-Script -> lang then
+		// append UE legacy 3-letter (e.g. JPN, ZHO, INT) so existing UDN files keep resolving.
+		TArray<FString> LocaleCodes = Culture->GetPrioritizedParentCultureNames();
+		LocaleCodes.Add(Culture->GetUnrealLegacyThreeLetterISOLanguageName());
+		for (const FString& Code : LocaleCodes)
 		{
-			return FPaths::Combine(FullDirectoryPath, Filenames[0]);
+			const FString WildCard = FString::Printf(TEXT("%s/*.%s.udn"), *FullDirectoryPath, *Code);
+			TArray<FString> Filenames;
+			IFileManager::Get().FindFiles(Filenames, *WildCard, true, false);
+			if (Filenames.Num() > 0)
+			{
+				return FPaths::Combine(FullDirectoryPath, Filenames[0]);
+			}
 		}
 
 		// Since the source file doesn't exist already make up a valid name for a new one

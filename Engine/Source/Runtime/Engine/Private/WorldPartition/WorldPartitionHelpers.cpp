@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "WorldPartition/WorldPartitionHelpers.h"
 
@@ -11,6 +12,7 @@
 #include "GameFramework/PlayerController.h"
 #include "Engine/Engine.h"
 #include "Algo/AnyOf.h"
+#include "Misc/CoreMisc.h"
 
 #include "Commandlets/Commandlet.h"
 #include "WorldPartition/WorldPartitionLog.h"
@@ -66,6 +68,11 @@ void FWorldPartitionHelpers::ServerExecConsoleCommand(UWorld* InWorld, const FSt
 		}
 	}
 #endif
+}
+
+void FWorldPartitionHelpers::ReportScriptError(const FText& Reason)
+{
+	FScriptExceptionHandler::Get().HandleException(ELogVerbosity::Error, *Reason.ToString(), TEXT(""));
 }
 
 #if WITH_EDITOR

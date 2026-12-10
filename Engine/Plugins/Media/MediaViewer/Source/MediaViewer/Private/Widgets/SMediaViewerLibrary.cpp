@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "SMediaViewerLibrary.h"
 
@@ -17,6 +18,38 @@
 
 namespace UE::MediaViewer::Private
 {
+
+/**
+ * How often the dynamic groups are regenerated to pick up changes made outside the Library, such as
+ * a level editor viewport being opened or closed.
+ *
+ * Fast enough to feel live, and not free: a generator rebuilds its items from scratch, which for the
+ * media groups means walking every object of their class. A waiting timer also keeps Slate from going
+ * idle, so an open Library panel wakes it twice a second whether or not anything has changed.
+ */
+constexpr float DynamicGroupPollInterval = 0.5f;
+
+namespace
+{
+	/**
+	 * Whether the tree can show a row for anything this group holds.
+	 *
+	 * The test OnGetChildren applies rather than a count of what the group holds, because that is what
+	 * decides whether the row gets an expander for the user to work.
+	 */
+	bool HasVisibleItems(const IMediaViewerLibrary& InLibrary, const FMediaViewerLibraryGroup& InGroup)
+	{
+		for (const FGuid& ItemId : InGroup.GetItems())
+		{
+			if (InLibrary.GetItem(ItemId).IsValid())
+			{
+				return true;
+			}
+		}
+
+		return false;
+	}
+}
 
 SMediaViewerLibrary::SMediaViewerLibrary()
 {
@@ -51,12 +84,21 @@ void SMediaViewerLibrary::Construct(const FArguments& InArgs, const IMediaViewer
 		.SelectionMode(ESelectionMode::Single)
 		.OnGenerateRow(this, &SMediaViewerLibrary::OnGenerateItemRow)
 		.OnGetChildren(this, &SMediaViewerLibrary::OnGetChildren)
-		.OnExpansionChanged(this, &SMediaViewerLibrary::OnGroupExpanded);
-		
+		.OnExpansionChanged(this, &SMediaViewerLibrary::OnGroupExpansionChanged);
+
 	ChildSlot
 	[
 		TreeView.ToSharedRef()
 	];
+
+	// The timer only runs after the first interval has passed, so fill the groups in for the first frame.
+	// Every group, none being expanded yet, so that a collapsed row names a count rather than zero.
+	UpdateDynamicGroups(/* Expanded only */ false);
+
+	RegisterActiveTimer(
+		DynamicGroupPollInterval,
+		FWidgetActiveTimerDelegate::CreateSP(this, &SMediaViewerLibrary::PollDynamicGroups)
+	);
 }
 
 TSharedRef<SWidget> SMediaViewerLibrary::ToWidget()
@@ -89,7 +131,74 @@ void SMediaViewerLibrary::OnLibraryChanged(TSharedRef<IMediaViewerLibrary> InLib
 			break;
 	}
 
-	TreeView->RequestListRefresh();
+	if (TreeView.IsValid())
+	{
+		TreeView->RequestListRefresh();
+	}
+}
+
+void SMediaViewerLibrary::UpdateDynamicGroups(bool bInExpandedOnly)
+{
+	// GetGroups aliases the library's own array and UpdateItems broadcasts to arbitrary listeners, so the
+	// ids are collected before any of them are updated rather than iterating it directly.
+	TArray<FGuid> DynamicGroupIds;
+
+	TSharedRef<const IMediaViewerLibrary> ConstLibrary = Library.ToSharedRef();
+
+	for (const TSharedRef<const FMediaViewerLibraryGroup>& Group : Library->GetGroups())
+	{
+		// Regenerating adds and releases the library's items for a group, so a group this widget was told
+		// not to show would have library state churned on its behalf.
+		if (GroupFilter.IsBound() && !GroupFilter.Execute(ConstLibrary, Group))
+		{
+			continue;
+		}
+
+		if (!Group->IsDynamic())
+		{
+			continue;
+		}
+
+		// A group with no children has no expander, so skipping it as collapsed would leave one whose first
+		// item has yet to appear with nothing to ever notice that it had.
+		if (bInExpandedOnly
+			&& HasVisibleItems(*ConstLibrary, *Group)
+			&& TreeView.IsValid()
+			&& !TreeView->IsItemExpanded({Group->GetId(), FGuid()}))
+		{
+			continue;
+		}
+
+		DynamicGroupIds.Add(Group->GetId());
+	}
+
+	for (const FGuid& GroupId : DynamicGroupIds)
+	{
+		TSharedPtr<FMediaViewerLibraryGroup> Group = Library->GetGroup(GroupId);
+
+		if (Group.IsValid() && Group->IsDynamic())
+		{
+			StaticCastSharedPtr<FMediaViewerLibraryDynamicGroup>(Group)->UpdateItems();
+		}
+	}
+}
+
+EActiveTimerReturnType SMediaViewerLibrary::PollDynamicGroups(double, float)
+{
+	// Nothing else notices a level editor viewport being opened or closed.
+	UpdateDynamicGroups(/* Expanded only */ true);
+
+	return EActiveTimerReturnType::Continue;
+}
+
+void SMediaViewerLibrary::OnGroupExpansionChanged(IMediaViewerLibrary::FGroupItem InItem, bool bInExpanded)
+{
+	// Safe to regenerate from here, unlike from OnGetChildren: the tree calls this when the user works the
+	// expander rather than from its own repopulation.
+	if (bInExpanded && !InItem.ItemId.IsValid())
+	{
+		UpdateDynamicGroups(/* Expanded only */ true);
+	}
 }
 
 void SMediaViewerLibrary::UpdateGroups()
@@ -132,11 +241,9 @@ void SMediaViewerLibrary::OnGetChildren(IMediaViewerLibrary::FGroupItem InParent
 		return;
 	}
 
-	if (Group->IsDynamic())
-	{
-		StaticCastSharedPtr<FMediaViewerLibraryDynamicGroup>(Group)->UpdateItems();
-	}
-
+	// Deliberately does not regenerate a dynamic group. The tree calls this for every visible row,
+	// expanded or not, and regenerating here would re-enter the repopulation this was called from.
+	// @see SMediaViewerLibrary::UpdateDynamicGroups
 	OutChildren.Reserve(OutChildren.Num() + Group->GetItems().Num());
 
 	for (const FGuid& ItemId : Group->GetItems())
@@ -145,21 +252,6 @@ void SMediaViewerLibrary::OnGetChildren(IMediaViewerLibrary::FGroupItem InParent
 		{
 			OutChildren.Add({ InParent.GroupId, ItemId });
 		}
-	}
-}
-
-void SMediaViewerLibrary::OnGroupExpanded(IMediaViewerLibrary::FGroupItem InGroup, bool bExpanded)
-{
-	if (InGroup.ItemId.IsValid())
-	{
-		return;
-	}
-
-	TSharedPtr<FMediaViewerLibraryGroup> Group = Library->GetGroup(InGroup.GroupId);
-
-	if (Group.IsValid() && Group->IsDynamic())
-	{
-		StaticCastSharedPtr<FMediaViewerLibraryDynamicGroup>(Group)->UpdateItems();
 	}
 }
 

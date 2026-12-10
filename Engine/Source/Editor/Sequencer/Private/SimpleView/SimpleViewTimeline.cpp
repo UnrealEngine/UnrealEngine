@@ -1,17 +1,16 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "SimpleViewTimeline.h"
-#include "Framework/Docking/SDockingTabStack.h"
 #include "ISequencer.h"
 #include "Sequencer.h"
 #include "SequencerSettings.h"
 #include "SequencerSimpleViewSettings.h"
 #include "Misc/KeyHelperUtils.h"
-#include "MVVM/Selection/Selection.h"
 #include "SimpleView/Menus/ToolableTimelineMenuExtension.h"
+#include "SimpleView/SequencerSimpleViewExtender.h"
 #include "SimpleView/SimpleViewCommands.h"
 #include "ToolableTimeline/ToolableTimeSliderController.h"
-#include "ToolableTimeline/Widgets/SToolableTimeline.h"
 #include "Tools/Factories/SimpleViewMoveFrameKeysToolFactory.h"
 #include "Tools/Factories/SimpleViewRetimeToolFactory.h"
 #include "Widgets/SSequencerSimpleView.h"
@@ -27,8 +26,6 @@ FSimpleViewTimeline::FSimpleViewTimeline(const FPrivateToken& InToken)
 
 	AddToolFactory<FSimpleViewMoveFrameKeysToolFactory>();
 	AddToolFactory<FSimpleViewRetimeToolFactory>();
-
-	ChannelFilters = FSequencerSimpleViewExtender::GetRegisteredChannelFilters();
 }
 
 void FSimpleViewTimeline::Initialize()
@@ -158,7 +155,7 @@ void FSimpleViewTimeline::NotifyToolDeactivated()
 {
 }
 
-TArray<ToolableTimeline::FRegisteredChannelFilter>& FSimpleViewTimeline::GetChannelFilters()
+const TArray<ToolableTimeline::FRegisteredChannelFilter>& FSimpleViewTimeline::GetChannelFilters() const
 {
 	return FSequencerSimpleViewExtender::GetRegisteredChannelFilters();
 }
@@ -193,7 +190,10 @@ void FSimpleViewTimeline::EnableSimpleView(const bool bInEnable)
 
 			RequestRecacheChannels();
 
-			FSimpleViewTabAutosizeHelper::SetParentDockTabStackTabWellHiddenIfOnlyTab(ExistingTabRef, true);
+			if (!SequencerSettings->IsSimpleView())
+			{
+				HandleEnterSimpleViewTabWell(ExistingTabRef);
+			}
 
 			ExistingTabRef->SetAutosizePolicy(EDockTabAutosizePolicy::VerticalOnly);
 		}
@@ -204,7 +204,10 @@ void FSimpleViewTimeline::EnableSimpleView(const bool bInEnable)
 			TabAutosizer.UnregisterAutoSizeTimer(ExistingTabRef);
 			TabAutosizer.UnregisterResetAutosizeTimer(ExistingTabRef);
 
-			FSimpleViewTabAutosizeHelper::SetParentDockTabStackTabWellHiddenIfOnlyTab(ExistingTab.ToSharedRef(), false);
+			if (SequencerSettings->IsSimpleView())
+			{
+				HandleExitSimpleViewTabWell(ExistingTabRef);
+			}
 
 			ExistingTabRef->SetAutosizePolicy(EDockTabAutosizePolicy::None);
 		}
@@ -216,6 +219,51 @@ void FSimpleViewTimeline::EnableSimpleView(const bool bInEnable)
 void FSimpleViewTimeline::ToggleSimpleView()
 {
 	EnableSimpleView(!IsInSimpleView());
+}
+
+void FSimpleViewTimeline::HandleEnterSimpleViewTabWell(const TSharedRef<SDockTab>& InSequencerTab)
+{
+	USequencerSimpleViewSettings* const SimpleViewSettings = GetMutableDefault<USequencerSimpleViewSettings>();
+	if (!SimpleViewSettings)
+	{
+		return;
+	}
+
+	if (const TOptional<bool> bFullViewTabWellHidden = FSimpleViewTabAutosizeHelper::GetParentDockTabStackTabWellHiddenIfOnlyTab(InSequencerTab))
+	{
+		SimpleViewSettings->SetFullViewTabWellRestore(*bFullViewTabWellHidden);
+	}
+	else
+	{
+		SimpleViewSettings->ClearFullViewTabWellRestore();
+	}
+
+	FSimpleViewTabAutosizeHelper::SetParentDockTabStackTabWellHiddenIfOnlyTab(InSequencerTab, SimpleViewSettings->IsTabWellHidden());
+}
+
+void FSimpleViewTimeline::HandleExitSimpleViewTabWell(const TSharedRef<SDockTab>& InSequencerTab)
+{
+	USequencerSimpleViewSettings* const SimpleViewSettings = GetMutableDefault<USequencerSimpleViewSettings>();
+	if (!SimpleViewSettings)
+	{
+		return;
+	}
+
+	const TOptional<bool> bCurrentSimpleViewTabWellHidden = FSimpleViewTabAutosizeHelper::GetParentDockTabStackTabWellHiddenIfOnlyTab(InSequencerTab);
+	if (bCurrentSimpleViewTabWellHidden.IsSet())
+	{
+		SimpleViewSettings->SetTabWellHidden(bCurrentSimpleViewTabWellHidden.GetValue());
+	}
+
+	if (!SimpleViewSettings->HasFullViewTabWellRestore())
+	{
+		return;
+	}
+
+	const bool bRestoreTabWellHidden = SimpleViewSettings->GetFullViewTabWellRestoreHidden();
+	SimpleViewSettings->ClearFullViewTabWellRestore();
+
+	FSimpleViewTabAutosizeHelper::SetParentDockTabStackTabWellHiddenIfOnlyTab(InSequencerTab, bRestoreTabWellHidden);
 }
 
 void FSimpleViewTimeline::HandleSimpleViewSettingsChanged(UObject* const InObject, FPropertyChangedEvent& InEvent)
@@ -259,8 +307,6 @@ void FSimpleViewTimeline::HandleToggleTemporarilySidebaredTabs(const bool bInSid
 
 void FSimpleViewTimeline::HandleChannelFiltersChanged()
 {
-	ChannelFilters = FSequencerSimpleViewExtender::GetRegisteredChannelFilters();
-
 	RequestRecacheChannels();
 }
 
@@ -288,7 +334,7 @@ bool FSimpleViewTimeline::HasKeySelection() const
 	return GetKeySelection().HasAnySelectedKeys();
 }
 
-void FSimpleViewTimeline::TranslateKeyLeft()
+void FSimpleViewTimeline::TransformKeys(const FFrameNumber InDeltaTime, const float InScale)
 {
 	const TSharedPtr<FSequencer> Sequencer = GetSequencer();
 	if (!Sequencer.IsValid() || Sequencer->IsReadOnly())
@@ -296,61 +342,45 @@ void FSimpleViewTimeline::TranslateKeyLeft()
 		return;
 	}
 
+	KeyHelperUtils::TransformSelectedOrRelativeKeys(*Sequencer
+		, GetFilteredChannelModelsToKey(), KeySelection.GetSelectedKeys(), InDeltaTime, InScale);
+}
+
+void FSimpleViewTimeline::TranslateKeyLeft()
+{
 	const FFrameNumber DeltaTime = FFrameTime::FromDecimal(KeyTranslateDelta).GetFrame();
 	if (DeltaTime == 0)
 	{
 		return;
 	}
 
-	KeyHelperUtils::TransformSelectedOrRelativeKeys(*Sequencer
-		, GetChannelModels(), KeySelection.GetSelectedKeys(), -DeltaTime, 1.f);
+	TransformKeys(-DeltaTime, 1.f);
 }
 
 void FSimpleViewTimeline::TranslateKeyRight()
 {
-	const TSharedPtr<FSequencer> Sequencer = GetSequencer();
-	if (!Sequencer.IsValid() || Sequencer->IsReadOnly())
-	{
-		return;
-	}
-
 	const FFrameNumber DeltaTime = FFrameTime::FromDecimal(KeyTranslateDelta).GetFrame();
 	if (DeltaTime == 0)
 	{
 		return;
 	}
 
-	KeyHelperUtils::TransformSelectedOrRelativeKeys(*Sequencer
-		, GetChannelModels(), KeySelection.GetSelectedKeys(), DeltaTime, 1.f);
+	TransformKeys(DeltaTime, 1.f);
 }
 
 void FSimpleViewTimeline::ScaleKeyDivide()
 {
-	const TSharedPtr<FSequencer> Sequencer = GetSequencer();
-	if (!Sequencer.IsValid() || Sequencer->IsReadOnly())
-	{
-		return;
-	}
-
 	if (KeyScaleFactor != 0.f && KeyScaleFactor != 1.f)
 	{
-		KeyHelperUtils::TransformSelectedOrRelativeKeys(*Sequencer
-			, GetChannelModels(), KeySelection.GetSelectedKeys(), 0, 1.f / KeyScaleFactor);
+		TransformKeys(0, 1.f / KeyScaleFactor);
 	}
 }
 
 void FSimpleViewTimeline::ScaleKeyMultiply()
 {
-	const TSharedPtr<FSequencer> Sequencer = GetSequencer();
-	if (!Sequencer.IsValid() || Sequencer->IsReadOnly())
-	{
-		return;
-	}
-
 	if (KeyScaleFactor != 0.f && KeyScaleFactor != 1.f)
 	{
-		KeyHelperUtils::TransformSelectedOrRelativeKeys(*Sequencer
-			, GetChannelModels(), KeySelection.GetSelectedKeys(), 0, KeyScaleFactor);
+		TransformKeys(0, KeyScaleFactor);
 	}
 }
 

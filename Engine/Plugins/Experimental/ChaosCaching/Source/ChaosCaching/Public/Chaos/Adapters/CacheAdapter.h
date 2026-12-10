@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -211,6 +212,10 @@ namespace Chaos
 		void SetRestartTimeRange(float InRestartTimeStart, float InRestartTimeEnd) {
 			RestartTimeStart = InRestartTimeStart; RestartTimeEnd = InRestartTimeEnd;
 		};
+		void SetStopCacheOnNonFinite(bool InbStopCacheOnNonFinite) { bStopCacheOnNonFinite = InbStopCacheOnNonFinite; };
+
+		/** Whether recording should stop now (e.g. the simulation hit a non-finite/exploded frame). */
+		virtual bool ShouldStopRecording() const { return false; };
 
 		/**
 		* Stall on any solver tasks that could broadcast events via the EventsSolver. Called from game thread.
@@ -220,8 +225,9 @@ namespace Chaos
 
 	protected:
 		bool bRestartSimulation = false;
-		float RestartTimeStart = TNumericLimits<float>::Max(); // if bRestartSimulation, use RestartTimeStart as an offset when saving, and clear cache data in [RestartTimeStart, RestartTimeEnd] 
+		float RestartTimeStart = TNumericLimits<float>::Max(); // if bRestartSimulation, use RestartTimeStart as an offset when saving, and clear cache data in [RestartTimeStart, RestartTimeEnd]
 		float RestartTimeEnd = -TNumericLimits<float>::Max();
+		bool bStopCacheOnNonFinite = false; // if set, the adapter should request a recording stop when a non-finite frame is produced
 
 	private:
 	};

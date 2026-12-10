@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -45,6 +46,16 @@ namespace Audio
 		const float TimeDelta = FMath::Max(UpperDatum.Timestamp - LowerDatum.Timestamp, SMALL_NUMBER);
 		OutAlpha = (InTimestamp - LowerDatum.Timestamp) / TimeDelta;
 		OutAlpha = FMath::Clamp(OutAlpha, 0.0f, 1.0f);
+	}
+
+	/** InterpolateDecibels
+	 *
+	 *  Linearly interpolates between two decibel values, after raising each to InFloorDb.
+	 *  Digital silence is -inf dB, and interpolating -inf directly gives NaN, so silent analysis frames must go through this.
+	 */
+	inline float InterpolateDecibels(float InLowerDb, float InUpperDb, float InAlpha, float InFloorDb)
+	{
+		return FMath::Lerp(FMath::Max(InLowerDb, InFloorDb), FMath::Max(InUpperDb, InFloorDb), InAlpha);
 	}
 }
 

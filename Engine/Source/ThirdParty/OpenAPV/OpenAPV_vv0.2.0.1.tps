@@ -4,8 +4,8 @@ TPS
   <Name>OpenAPV</Name>
   <!-- Software Name and Version  -->
 <!-- Software Name: OpenAPV
-    Download Link: https://github.com/AcademySoftwareFoundation/openapv
-    Version: v0.2.0.1
+    Download Link: https://github.com/alejandro-arango-epicgames/openapv (TMV fork of https://github.com/AcademySoftwareFoundation/openapv)
+    Version: ue5.9.0 (upstream v1.1.3.0 with TMV changes)
     Notes: 
         -->
 <Location>Engine/Source/ThirdParty/OpenAPV/</Location>

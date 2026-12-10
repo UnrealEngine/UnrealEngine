@@ -1,15 +1,18 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Widgets/SBindWidgetView.h"
 #include "WidgetBlueprint.h"
 #include "WidgetBlueprintEditor.h"
-#include "WidgetBlueprintEditorUtils.h"
+#include "WidgetBlueprintEditorSubsystem.h"
 
 #include "IDocumentation.h"
 #include "Editor.h"
+#include "Misc/Optional.h"
 #include "SourceCodeNavigation.h"
 #include "Styling/AppStyle.h"
 #include "Styling/SlateIconFinder.h"
+#include "UObject/UnrealType.h"
 #include "Widgets/SBoxPanel.h"
 #include "Widgets/SNullWidget.h"
 #include "Widgets/Images/SImage.h"
@@ -17,8 +20,6 @@
 #include "Widgets/Text/STextBlock.h"
 #include "Widgets/Views/STableRow.h"
 #include "Widgets/Views/STreeView.h"
-
-#include "Animation/WidgetAnimation.h"
 
 
 #define LOCTEXT_NAMESPACE "UMG.BindWidget"
@@ -37,31 +38,11 @@ static FName Column_WidgetType = "WidgetType";
 static FName Column_Optional = "Optional";
 
 
-/**
- * 
- */
+/** A row of the Bind Widgets tree: the Widget or Animation category, or one requirement under it. */
 struct FBindWidgetListEntry
 {
-	enum class EEntryType
-	{
-		Category,
-		Binding,
-	};
-	enum class EBindingType
-	{
-		Widget,		//UWidget
-		Animation,	//UWidgetAnimation
-	};
-
-	EEntryType EntryType = EEntryType::Category;
-	EBindingType BindingType = EBindingType::Widget;
-
-	FObjectProperty* Property = nullptr;
-	bool bIsOptional = false;
-	bool bIsBound = false;
-	bool bIsCorrectClass = false;
-
-	FText CategoryName;
+	/** Unset for the Widget and Animation category rows. */
+	TOptional<FUMGBindWidgetRequirement> Requirement;
 };
 
 typedef TSharedPtr<FBindWidgetListEntry> FBindWidgetListEntryPtr;
@@ -79,11 +60,15 @@ public:
 	void Construct(const FArguments& Args, const TSharedRef<STableViewBase>& OwnerTableView)
 	{
 		EntryPtr = Args._Entry;
+		if (EntryPtr->Requirement.IsSet())
+		{
+			Property = FindFProperty<FObjectProperty>(EntryPtr->Requirement->DeclaringClass, EntryPtr->Requirement->PropertyName);
+		}
 
 		SMultiColumnTableRow<FBindWidgetListEntryPtr>::Construct(
 			FSuperRowType::FArguments()
 			.Padding(1.0f)
-			.ShowSelection(EntryPtr->EntryType == FBindWidgetListEntry::EEntryType::Binding)
+			.ShowSelection(EntryPtr->Requirement.IsSet())
 			,
 			OwnerTableView
 		);
@@ -91,18 +76,20 @@ public:
 
 	virtual TSharedRef<SWidget> GenerateWidgetForColumn(const FName& ColumnName) override
 	{
-		if (EntryPtr->EntryType == FBindWidgetListEntry::EEntryType::Binding)
+		if (EntryPtr->Requirement.IsSet())
 		{
+			const FUMGBindWidgetRequirement& Requirement = EntryPtr->Requirement.GetValue();
 			if (ColumnName == Column_PropertyName)
 			{
 				return SNew(STextBlock)
-					.Text(FText::FromName(EntryPtr->Property->GetFName()))
+					.Text(FText::FromName(Requirement.PropertyName))
+					.Font(FAppStyle::Get().GetFontStyle(Requirement.bIsBound ? "SmallFontBold" : "SmallFont"))
 					.ToolTipText(this, &SBindWidgetListRow::HandleGetTooltip);
 					
 			}
 			if (ColumnName == Column_WidgetType)
 			{
-				const FSlateBrush* Icon = FSlateIconFinder::FindIconBrushForClass(EntryPtr->Property->PropertyClass);
+				const FSlateBrush* Icon = FSlateIconFinder::FindIconBrushForClass(Requirement.RequiredClass);
 				return SNew(SHorizontalBox)
 					.ToolTipText(this, &SBindWidgetListRow::HandleGetTooltip)
 					+ SHorizontalBox::Slot()
@@ -118,24 +105,24 @@ public:
 					.VAlign(EVerticalAlignment::VAlign_Center)
 					[
 						SNew(STextBlock)
-						.Text(EntryPtr->Property->PropertyClass->GetDisplayNameText())
+						.Text(Requirement.RequiredClass->GetDisplayNameText())
 					];
 			}
 			if (ColumnName == Column_Optional)
 			{
 				const FSlateBrush* Image = nullptr;
 				FText Tooltip = FText::GetEmpty();
-				if (EntryPtr->bIsBound && EntryPtr->bIsCorrectClass)
+				if (Requirement.bIsBound && Requirement.bIsCorrectClass)
 				{
 					Image = FAppStyle::GetBrush("Icons.SuccessWithColor");
 					Tooltip = LOCTEXT("BoundCorrectlyTooltip", "The widget is bound");
 				}
-				else if (EntryPtr->bIsBound) // is not of the correct class
+				else if (Requirement.bIsBound) // is not of the correct class
 				{
 					Image = FAppStyle::GetBrush("Icons.ErrorWithColor");
 					Tooltip = LOCTEXT("BoundWidgetWrongClassTooltip", "The bound widget is not of the correct type.");
 				}
-				else if (EntryPtr->bIsOptional) // is not of the correct class
+				else if (Requirement.bIsOptional) // is not of the correct class
 				{
 					Image = FAppStyle::GetBrush("Icons.FilledCircle");
 					Tooltip = LOCTEXT("BoundOptionalTooltip", "The widget is not bound but it is optional.");
@@ -162,11 +149,9 @@ public:
 
 	virtual FReply OnMouseButtonDoubleClick(const FGeometry& InMyGeometry, const FPointerEvent& InMouseEvent) override
 	{
-		if (EntryPtr->EntryType == FBindWidgetListEntry::EEntryType::Binding
-			&& EntryPtr->Property
-			&& FSourceCodeNavigation::CanNavigateToProperty(EntryPtr->Property))
+		if (Property && FSourceCodeNavigation::CanNavigateToProperty(Property))
 		{
-			FSourceCodeNavigation::NavigateToProperty(EntryPtr->Property);
+			FSourceCodeNavigation::NavigateToProperty(Property);
 			return FReply::Handled();
 		}
 
@@ -176,11 +161,14 @@ public:
 private:
 	FText HandleGetTooltip() const
 	{
-		return EntryPtr->Property->GetToolTipText();
+		return Property ? Property->GetToolTipText() : FText::GetEmpty();
 	}
 
 private:
 	FBindWidgetListEntryPtr EntryPtr;
+
+	/** The property the requirement comes from, for its tooltip and code navigation. */
+	FObjectProperty* Property = nullptr;
 };
 
 
@@ -199,22 +187,7 @@ public:
 	void Construct(const FArguments& Args, TArray<FBindWidgetListEntryPtr> InSourceData)
 	{
 		AllSourceData = MoveTemp(InSourceData);
-		{
-			TSharedRef<FBindWidgetListEntry> Ref = MakeShared<FBindWidgetListEntry>();
-			Ref->CategoryName = LOCTEXT("Widget", "Widget");
-			Ref->EntryType = FBindWidgetListEntry::EEntryType::Category;
-			Ref->BindingType = FBindWidgetListEntry::EBindingType::Widget;
-
-			CategorySourceData.Add(Ref);
-		}
-		{
-			TSharedRef<FBindWidgetListEntry> Ref = MakeShared<FBindWidgetListEntry>();
-			Ref->CategoryName = LOCTEXT("Animation", "Animation");
-			Ref->EntryType = FBindWidgetListEntry::EEntryType::Category;
-			Ref->BindingType = FBindWidgetListEntry::EBindingType::Animation;
-
-			CategorySourceData.Add(Ref);
-		}
+		CategorySourceData = { WidgetCategory, AnimationCategory };
 
 		Super::Construct(Super::FArguments()
 			.SelectionMode(ESelectionMode::Single)
@@ -259,7 +232,7 @@ public:
 private:
 	TSharedRef<ITableRow> HandleGenerateRow(FBindWidgetListEntryPtr Entry, const TSharedRef<STableViewBase>& OwnerTable) const
 	{
-		if (Entry->EntryType == FBindWidgetListEntry::EEntryType::Category)
+		if (!Entry->Requirement.IsSet())
 		{
 			return SNew(STableRow<FBindWidgetListEntryPtr>, OwnerTable)
 				.Style(FAppStyle::Get(), "UMGEditor.PaletteHeader")
@@ -268,7 +241,7 @@ private:
 				[
 					SNew(STextBlock)
 					.TransformPolicy(ETextTransformPolicy::ToUpper)
-					.Text(Entry->CategoryName)
+					.Text(Entry == AnimationCategory ? LOCTEXT("Animation", "Animation") : LOCTEXT("Widget", "Widget"))
 					.Font(FAppStyle::Get().GetFontStyle("SmallFontBold"))
 				];
 		}
@@ -281,11 +254,12 @@ private:
 
 	void HandleGetChildren(FBindWidgetListEntryPtr Parent, TArray<FBindWidgetListEntryPtr>& FilteredChildren)
 	{
-		if (Parent->EntryType == FBindWidgetListEntry::EEntryType::Category)
+		if (!Parent->Requirement.IsSet())
 		{
+			const bool bIsAnimationCategory = Parent == AnimationCategory;
 			for(const FBindWidgetListEntryPtr& Data : AllSourceData)
 			{
-				if (Data->EntryType == FBindWidgetListEntry::EEntryType::Binding && Data->BindingType == Parent->BindingType)
+				if (Data->Requirement.IsSet() && Data->Requirement->bIsAnimation == bIsAnimationCategory)
 				{
 					FilteredChildren.Add(Data);
 				}
@@ -311,58 +285,33 @@ private:
 
 	bool OnIsSelectableOrNavigable(FBindWidgetListEntryPtr InItem) const
 	{
-		return InItem->EntryType == FBindWidgetListEntry::EEntryType::Binding;
+		return InItem->Requirement.IsSet();
 	}
 
 	void GotoNativeCodeVarDefinition()
 	{
 		const TArray<FBindWidgetListEntryPtr> CurSelectedItems = GetSelectedItems();
-		if (CurSelectedItems.Num() == 1)
+		if (CurSelectedItems.Num() == 1 && CurSelectedItems[0]->Requirement.IsSet())
 		{
-			if (CurSelectedItems[0]->Property
-				&& FSourceCodeNavigation::CanNavigateToProperty(CurSelectedItems[0]->Property))
+			const FUMGBindWidgetRequirement& Requirement = CurSelectedItems[0]->Requirement.GetValue();
+			FObjectProperty* Property = FindFProperty<FObjectProperty>(Requirement.DeclaringClass, Requirement.PropertyName);
+			if (Property && FSourceCodeNavigation::CanNavigateToProperty(Property))
 			{
-				FSourceCodeNavigation::NavigateToProperty(CurSelectedItems[0]->Property);
+				FSourceCodeNavigation::NavigateToProperty(Property);
 			}
 		}
 	}
 	
 private:
 	TArray<FBindWidgetListEntryPtr> AllSourceData;
+
+	/** The category rows. The tree tells them apart by identity, since neither has a requirement. */
+	FBindWidgetListEntryPtr WidgetCategory = MakeShared<FBindWidgetListEntry>();
+	FBindWidgetListEntryPtr AnimationCategory = MakeShared<FBindWidgetListEntry>();
+
 	TArray<FBindWidgetListEntryPtr> CategorySourceData;
 	TSharedPtr<FUICommandList> CommandList;
 };
-
-
-TArray<UWidget*> GetAllSourceWidgets(UWidgetBlueprint* WidgetBlueprint)
-{
-	TArray<UWidget*> Widgets;
-	UWidgetBlueprint* WidgetBPToScan = WidgetBlueprint;
-	while (WidgetBPToScan != nullptr)
-	{
-		Widgets = WidgetBPToScan->GetAllSourceWidgets();
-		if (Widgets.Num() != 0)
-		{
-			break;
-		}
-		// Get the parent WidgetBlueprint
-		WidgetBPToScan = WidgetBPToScan->ParentClass && WidgetBPToScan->ParentClass->ClassGeneratedBy ? Cast<UWidgetBlueprint>(WidgetBPToScan->ParentClass->ClassGeneratedBy) : nullptr;
-	}
-	return Widgets;
-}
-
-
-TArray<UWidgetAnimation*> GetAllSourceWidgetAnimations(UWidgetBlueprint* WidgetBlueprint)
-{
-	TArray<UWidgetAnimation*> WidgetAnimations;
-	UWidgetBlueprint* WidgetBPToScan = WidgetBlueprint;
-	while (WidgetBPToScan != nullptr)
-	{
-		WidgetAnimations.Append(WidgetBPToScan->Animations);
-		WidgetBPToScan = WidgetBPToScan->ParentClass && WidgetBPToScan->ParentClass->ClassGeneratedBy ? Cast<UWidgetBlueprint>(WidgetBPToScan->ParentClass->ClassGeneratedBy) : nullptr;
-	}
-	return WidgetAnimations;
-}
 
 
 TArray<FBindWidgetListEntryPtr> BuildSourceDataList(TSharedPtr<FWidgetBlueprintEditor> InBlueprintEditor)
@@ -370,53 +319,11 @@ TArray<FBindWidgetListEntryPtr> BuildSourceDataList(TSharedPtr<FWidgetBlueprintE
 	TArray<FBindWidgetListEntryPtr> Result;
 
 	UWidgetBlueprint* WidgetBlueprint = CastChecked<UWidgetBlueprint>(InBlueprintEditor->GetBlueprintObj());
-	TArray<UWidget*> AllWidgets = GetAllSourceWidgets(WidgetBlueprint);
-	TArray<UWidgetAnimation*> AllWidgetAnimations = GetAllSourceWidgetAnimations(WidgetBlueprint);
-
-	for (FObjectProperty* WidgetProperty : TFieldRange<FObjectProperty>(WidgetBlueprint->ParentClass, EFieldIterationFlags::IncludeSuper))
+	for (const FUMGBindWidgetRequirement& Requirement : UWidgetBlueprintEditorSubsystem::Get()->GetBindWidgetRequirements(WidgetBlueprint))
 	{
-		if (WidgetProperty->PropertyClass->IsChildOf(UWidget::StaticClass()))
-		{
-			bool bIsOptional = false;
-			if (FWidgetBlueprintEditorUtils::IsBindWidgetProperty(WidgetProperty, bIsOptional))
-			{
-				TSharedRef<FBindWidgetListEntry> Ref = MakeShared<FBindWidgetListEntry>();
-				Ref->Property = WidgetProperty;
-				Ref->bIsOptional = bIsOptional;
-				Ref->EntryType = FBindWidgetListEntry::EEntryType::Binding;
-				Ref->BindingType = FBindWidgetListEntry::EBindingType::Widget;
-
-				int32 FoundIndex = AllWidgets.IndexOfByPredicate([WidgetProperty](UWidget* Widget){ return Widget->GetFName() == WidgetProperty->GetFName();});
-				Ref->bIsBound = FoundIndex != INDEX_NONE;
-				if (Ref->bIsBound)
-				{
-					Ref->bIsCorrectClass = AllWidgets[FoundIndex]->IsA(WidgetProperty->PropertyClass);
-				}
-
-				Result.Add(Ref);
-			}
-		}
-		else if (WidgetProperty->PropertyClass->IsChildOf(UWidgetAnimation::StaticClass()))
-		{
-			bool bIsOptional = false;
-			if (FWidgetBlueprintEditorUtils::IsBindWidgetAnimProperty(WidgetProperty, bIsOptional))
-			{
-				TSharedRef<FBindWidgetListEntry> Ref = MakeShared<FBindWidgetListEntry>();
-				Ref->Property = WidgetProperty;
-				Ref->bIsOptional = bIsOptional;
-				Ref->EntryType = FBindWidgetListEntry::EEntryType::Binding;
-				Ref->BindingType = FBindWidgetListEntry::EBindingType::Animation;
-
-				int32 FoundIndex = AllWidgetAnimations.IndexOfByPredicate([WidgetProperty](UWidgetAnimation* Widget) { return Widget->GetFName() == WidgetProperty->GetFName(); });
-				Ref->bIsBound = FoundIndex != INDEX_NONE;
-				if (Ref->bIsBound)
-				{
-					Ref->bIsCorrectClass = AllWidgetAnimations[FoundIndex]->IsA(WidgetProperty->PropertyClass);
-				}
-
-				Result.Add(Ref);
-			}
-		}
+		TSharedRef<FBindWidgetListEntry> Ref = MakeShared<FBindWidgetListEntry>();
+		Ref->Requirement = Requirement;
+		Result.Add(MoveTemp(Ref));
 	}
 
 	return Result;

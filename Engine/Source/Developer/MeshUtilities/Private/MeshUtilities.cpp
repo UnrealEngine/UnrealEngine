@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "MeshUtilities.h"
 #include "MeshUtilitiesPrivate.h"
@@ -62,6 +63,9 @@
 #include "Rendering/SkeletalMeshModel.h"
 #include "Rendering/SkeletalMeshRenderData.h"
 #include "Math/Bounds.h"
+#include "Containers/BitArray.h"
+#include "ProfilingDebugging/CpuProfilerTrace.h"
+#include "Rendering/SkeletalMeshLODImporterData.h"
 
 #include "LandscapeProxy.h"
 #include "Landscape.h"
@@ -142,6 +146,111 @@ MeshUtilities module.
 #define LOCTEXT_NAMESPACE "MeshUtils"
 
 IMPLEMENT_MODULE(FMeshUtilities, MeshUtilities);
+
+namespace 
+{
+struct FWingedEdge
+{
+	uint32 VertexA, VertexB;
+				
+	[[nodiscard]] bool operator==(FWingedEdge InOtherEdge) const
+	{
+		return (VertexA == InOtherEdge.VertexA && VertexB == InOtherEdge.VertexB) ||
+			   (VertexB == InOtherEdge.VertexA && VertexA == InOtherEdge.VertexB);
+	}
+
+	/** Returns a key identifying the edge between two vertices, independent of the order of the vertices. */
+	[[nodiscard]] static uint64 MakeKey(uint32 InVertexA, uint32 InVertexB)
+	{
+		return (static_cast<uint64>(FMath::Min(InVertexA, InVertexB)) << 32) | static_cast<uint64>(FMath::Max(InVertexA, InVertexB));
+	}
+		
+	[[nodiscard]] uint32 GetTypeHash() const
+	{
+		// The hash function needs to be symmetric for each vertex, so hash the vertex pair in a canonical order.
+		// Hashing the XOR of the two indices collides heavily, since neighboring vertices tend to have nearby indices,
+		// which degrades hashed containers of edges to linear searches.
+		return ::GetTypeHash(MakeKey(VertexA, VertexB));
+	}
+};
+			
+static uint32 GetTypeHash(const FWingedEdge& InEdge)
+{
+	return InEdge.GetTypeHash();
+};
+
+}
+
+namespace MeshUtilitiesLocals
+{
+struct FEdgePolygonInfo
+{
+	int32 PolygonId = INDEX_NONE;
+	int32 FaceCount = 0;
+	bool bHasMixedPolygons = false;
+};
+
+/**
+ * Computes, for each face corner, whether the edge from that corner to the next one is a polygon edge that should be
+ * shown in the polygon wireframe, as opposed to an edge internal to the triangulation of a polygon. The result holds
+ * three bits per face, in face order.
+ */
+void ComputePolygonEdgeVisibility(
+	const TArray<SkeletalMeshImportData::FMeshFace>& InFaces,
+	const TArray<SkeletalMeshImportData::FMeshWedge>& InWedges,
+	TBitArray<>& OutEdgeVisibility)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(ComputePolygonEdgeVisibility);
+
+	TMap<uint64, FEdgePolygonInfo> EdgeInfoMap;
+	// Each edge of a closed manifold mesh is shared by two faces.
+	EdgeInfoMap.Reserve(InFaces.Num() * 3 / 2);
+
+	for (const SkeletalMeshImportData::FMeshFace& Face : InFaces)
+	{
+		for (int32 CornerIndex = 0; CornerIndex < 3; CornerIndex++)
+		{
+			const uint32 PointIndexA = InWedges[Face.iWedge[CornerIndex]].iVertex;
+			const uint32 PointIndexB = InWedges[Face.iWedge[(CornerIndex + 1) % 3]].iVertex;
+			if (PointIndexA != PointIndexB)
+			{
+				FEdgePolygonInfo& EdgeInfo = EdgeInfoMap.FindOrAdd(FWingedEdge::MakeKey(PointIndexA, PointIndexB));
+				if (EdgeInfo.FaceCount == 0)
+				{
+					EdgeInfo.PolygonId = Face.PolygonId;
+				}
+				else if (EdgeInfo.PolygonId != Face.PolygonId)
+				{
+					EdgeInfo.bHasMixedPolygons = true;
+				}
+				EdgeInfo.FaceCount++;
+			}
+		}
+	}
+
+	OutEdgeVisibility.Reset();
+	OutEdgeVisibility.Reserve(InFaces.Num() * 3);
+
+	for (const SkeletalMeshImportData::FMeshFace& Face : InFaces)
+	{
+		for (int32 CornerIndex = 0; CornerIndex < 3; CornerIndex++)
+		{
+			const uint32 PointIndexA = InWedges[Face.iWedge[CornerIndex]].iVertex;
+			const uint32 PointIndexB = InWedges[Face.iWedge[(CornerIndex + 1) % 3]].iVertex;
+
+			bool bIsVisibleEdge = false;
+			if (PointIndexA != PointIndexB)
+			{
+				// An edge is visible if it's a boundary edge, or if it separates faces from different polygons.
+				const FEdgePolygonInfo& EdgeInfo = EdgeInfoMap.FindChecked(FWingedEdge::MakeKey(PointIndexA, PointIndexB));
+				bIsVisibleEdge = EdgeInfo.FaceCount == 1 || EdgeInfo.bHasMixedPolygons;
+			}
+			OutEdgeVisibility.Add(bIsVisibleEdge);
+		}
+	}
+}
+}
+
 
 void FMeshUtilities::CacheOptimizeIndexBuffer(TArray<uint16>& Indices)
 {
@@ -780,14 +889,16 @@ UStaticMesh* FMeshUtilities::ConvertMeshesToStaticMesh(const TArray<UMeshCompone
 * @param RefSkeleton			The reference skeleton associated with the model.
 * @param Chunks					Skinned mesh chunks from which to build the renderable model.
 * @param PointToOriginalMap		Maps a vertex's RawPointIdx to its index at import time.
-* @param bCacheOptimize			Whether or not to cache optimize the index buffer in each section.
+* @param bBuildPolygonWireframe	If true, build a wireframe draw info from polygon edges.  
+* @param bCacheOptimize			If true, cache optimize the index buffer in each section.
 */
 void FMeshUtilities::BuildSkeletalModelFromChunks(
 	FSkeletalMeshLODModel& LODModel,
 	const FReferenceSkeleton& RefSkeleton,
 	TArray<FSkinnedMeshChunk*>& Chunks,
 	const TArray<int32>& PointToOriginalMap,
-	bool bCacheOptimize
+	const bool bBuildPolygonWireframe,
+	const bool bCacheOptimize
 )
 {
 #if WITH_EDITORONLY_DATA
@@ -795,6 +906,8 @@ void FMeshUtilities::BuildSkeletalModelFromChunks(
 	LODModel.Sections.Empty();
 	LODModel.NumVertices = 0;
 	LODModel.IndexBuffer.Empty();
+	
+	LODModel.WireframeIndexBuffer.Empty();
 
 	// Setup the section and chunk arrays on the model.
 	for (int32 ChunkIndex = 0; ChunkIndex < Chunks.Num(); ++ChunkIndex)
@@ -830,6 +943,13 @@ void FMeshUtilities::BuildSkeletalModelFromChunks(
 	// Pack the chunk vertices into a single vertex buffer.
 	LODModel.NumVertices = 0;
 
+	// Store for the wireframe edges. Ordering is not important, so we use a set to store only unique edges per section.
+	TArray<TSet<FWingedEdge>> PerSectionWireframeEdges;
+	PerSectionWireframeEdges.Empty(LODModel.Sections.Num());
+	
+	TArray<TArray<int32>> SectionReorderingIndexCache;
+	SectionReorderingIndexCache.Empty(LODModel.Sections.Num());
+
 	int32 PrevMaterialIndex = -1;
 	int32 CurrentChunkBaseVertexIndex = -1; 	// base vertex index for all chunks of the same material
 	int32 CurrentChunkVertexCount = -1; 		// total vertex count for all chunks of the same material
@@ -848,6 +968,32 @@ void FMeshUtilities::BuildSkeletalModelFromChunks(
 		TArray<FSoftSkinBuildVertex>& ChunkVertices = SrcChunk->Vertices;
 		TArray<uint32>& ChunkIndices = SrcChunk->Indices;
 
+		TBitArray<>& EdgeVisibilityMap = Chunks[SectionIndex]->EdgeVisibilityMap;
+		TSet<FWingedEdge>& WireframeEdges = PerSectionWireframeEdges.AddDefaulted_GetRef();
+		if (bBuildPolygonWireframe && !EdgeVisibilityMap.IsEmpty())
+		{
+			// Turn the edge map into a set of line segments gathered from the indexes forming the
+			// triangles, using the 3 bits to determine the visibility in the line buffer of each
+			// of the triangle's edges.
+			// This is done before the cache reordering of the index buffer, so that we can subsequently
+			// remap the referenced vertices once they have been reordered based on the index buffer's
+			// optimized layout.
+			TRACE_CPUPROFILER_EVENT_SCOPE(BuildSkeletalModelFromChunks_GatherWireframeEdges);
+			WireframeEdges.Reserve(EdgeVisibilityMap.Num());
+			for (int32 Index = 0; Index < EdgeVisibilityMap.Num(); Index += 3)
+			{
+				for (int32 Corner = 0; Corner < 3; Corner++)
+				{
+					if (EdgeVisibilityMap[Index + Corner])
+					{
+						const int32 IndexA = Index + Corner;
+						const int32 IndexB = Index + (Corner + 1) % 3;
+						WireframeEdges.Emplace(InPlace, ChunkIndices[IndexA], ChunkIndices[IndexB]);
+					}
+				}
+			}
+		}
+		
 		// Reorder the section index buffer for better vertex cache efficiency.
 		if (bCacheOptimize)
 		{
@@ -860,7 +1006,7 @@ void FMeshUtilities::BuildSkeletalModelFromChunks(
 		Exchange(ChunkVertices, OriginalVertices);
 		ChunkVertices.AddUninitialized(OriginalVertices.Num());
 
-		TArray<int32> IndexCache;
+		TArray<int32>& IndexCache = SectionReorderingIndexCache.AddDefaulted_GetRef();
 		IndexCache.AddUninitialized(ChunkVertices.Num());
 		FMemory::Memset(IndexCache.GetData(), INDEX_NONE, IndexCache.Num() * IndexCache.GetTypeSize());
 		int32 NextAvailableIndex = 0;
@@ -971,11 +1117,35 @@ void FMeshUtilities::BuildSkeletalModelFromChunks(
 
 		Section.BaseIndex = LODModel.IndexBuffer.Num();
 		const int32 NumIndices = SectionIndices.Num();
+		
 		const TArray<uint32>& SectionVertexIndexRemap = VertexIndexRemap[SectionIndex];
 		for (int32 Index = 0; Index < NumIndices; Index++)
 		{
 			uint32 VertexIndex = SectionVertexIndexRemap[SectionIndices[Index]];
 			LODModel.IndexBuffer.Add(VertexIndex);
+		}
+
+		const TSet<FWingedEdge>& WireframeEdges = PerSectionWireframeEdges[SectionIndex];
+		if (!WireframeEdges.IsEmpty())
+		{
+			// Copy the raw wireframe indexes and translate them to the same ordering as the (potentially) re-ordered triangle
+			// index buffer was used to arrange the point data.
+			const TArray<int32>& IndexCache = SectionReorderingIndexCache[SectionIndex];
+			
+			Section.WireframeBaseIndex = LODModel.WireframeIndexBuffer.Num();
+			Section.NumWireLines = 0;
+			LODModel.WireframeIndexBuffer.Reserve(LODModel.WireframeIndexBuffer.Num() + WireframeEdges.Num() * 2);
+			for (const FWingedEdge& Edge: WireframeEdges)
+			{
+				const uint32 UnmappedIndexA = IndexCache[Edge.VertexA];
+				const uint32 UnmappedIndexB = IndexCache[Edge.VertexB];
+				if (UnmappedIndexA != INDEX_NONE && UnmappedIndexB != INDEX_NONE)
+				{
+					LODModel.WireframeIndexBuffer.Add(SectionVertexIndexRemap[UnmappedIndexA]);
+					LODModel.WireframeIndexBuffer.Add(SectionVertexIndexRemap[UnmappedIndexB]);
+					Section.NumWireLines++;
+				}
+			}
 		}
 	}
 
@@ -3316,6 +3486,7 @@ public:
 	bool bTooManyVerts;
 };
 
+
 class FSkeletalMeshUtilityBuilder
 {
 public:
@@ -4018,8 +4189,10 @@ public:
 		BeginSlowTask();
 
 		// Find wedge influences.
-		TArray<int32>	WedgeInfluenceIndices; // TODO: Reserve
-		TMap<uint32, uint32> VertexIndexToInfluenceIndexMap; // TODO: Reserve
+		TArray<int32>	WedgeInfluenceIndices; 
+		TMap<uint32, uint32> VertexIndexToInfluenceIndexMap;
+		WedgeInfluenceIndices.Reserve(BuildData.Wedges.Num());
+		VertexIndexToInfluenceIndexMap.Reserve(BuildData.Influences.Num());
 
 		for (uint32 LookIdx = 0; LookIdx < (uint32)BuildData.Influences.Num(); LookIdx++)
 		{
@@ -4053,6 +4226,14 @@ public:
 					}
 				}
 			}
+		}
+		
+		// Build an edge map from polygon association of neighboring faces.
+		TBitArray<> EdgeVisibilityMap; 
+		
+		if (BuildData.BuildOptions.bKeepPolygons)
+		{
+			MeshUtilitiesLocals::ComputePolygonEdgeVisibility(BuildData.Faces, BuildData.Wedges, EdgeVisibilityMap);
 		}
 
 		check(BuildData.Wedges.Num() == WedgeInfluenceIndices.Num());
@@ -4201,7 +4382,7 @@ public:
 		}
 
 		// Generate chunks and their vertices and indices
-		SkeletalMeshTools::BuildSkeletalMeshChunks(BuildData.Faces, RawVertices, VertIndexAndZ, BuildData.BuildOptions.OverlappingThresholds, BuildData.Chunks, BuildData.bTooManyVerts);
+		SkeletalMeshTools::BuildSkeletalMeshChunks(BuildData.Faces, RawVertices, VertIndexAndZ, BuildData.BuildOptions.OverlappingThresholds, EdgeVisibilityMap, BuildData.Chunks, BuildData.bTooManyVerts);
 
 		//Get alternate skinning weights map to retrieve easily the data
 		TMap<uint32, TArray<FBoneIndexType>> AlternateBoneIDs;
@@ -4368,7 +4549,7 @@ bool FMeshUtilities::BuildSkeletalMesh(
 
 	// Build the skeletal model from chunks.
 	Builder.BeginSlowTask();
-	BuildSkeletalModelFromChunks(BuildData.LODModel, BuildData.RefSkeleton, BuildData.Chunks, BuildData.PointToOriginalMap, BuildOptions.bCacheOptimize);
+	BuildSkeletalModelFromChunks(BuildData.LODModel, BuildData.RefSkeleton, BuildData.Chunks, BuildData.PointToOriginalMap, BuildOptions.bKeepPolygons, BuildOptions.bCacheOptimize);
 	UpdateOverlappingVertices(BuildData.LODModel);
 	Builder.EndSlowTask();
 

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "DefaultMovementSet/LayeredMoves/BasicLayeredMoves.h"
 #include "MoverSimulationTypes.h"
@@ -23,9 +24,12 @@ FLayeredMove_LinearVelocity::FLayeredMove_LinearVelocity()
 {
 }
 
-bool FLayeredMove_LinearVelocity::GenerateMove(const FMoverTickStartData& StartState, const FMoverTimeStep& TimeStep, const UMoverComponent* MoverComp, UMoverBlackboard* SimBlackboard, FProposedMove& OutProposedMove)
+bool FLayeredMove_LinearVelocity::GenerateMove(const FLayeredMoveGenerateMoveParams& Params, FProposedMove& OutProposedMove)
 {
-	bool GeneratedAProposedMove = GenerateMove_Async(StartState, TimeStep, SimBlackboard, OutProposedMove);
+	const FMoverTickStartData& StartState = Params.StartState;
+	const FMoverTimeStep& TimeStep = Params.TimeStep;
+
+	bool GeneratedAProposedMove = GenerateMove_Async(StartState, TimeStep, Params.SimBlackboard, OutProposedMove);
 	
 	if (GeneratedAProposedMove && MagnitudeOverTime && DurationMs > 0)
 	{
@@ -182,9 +186,20 @@ FLayeredMove_JumpImpulseOverDuration::FLayeredMove_JumpImpulseOverDuration()
 }
 
 
-bool FLayeredMove_JumpImpulseOverDuration::GenerateMove(const FMoverTickStartData& SimState, const FMoverTimeStep& TimeStep, const UMoverComponent* MoverComp, UMoverBlackboard* SimBlackboard, FProposedMove& OutProposedMove)
+bool FLayeredMove_JumpImpulseOverDuration::GenerateMove(const FLayeredMoveGenerateMoveParams& Params, FProposedMove& OutProposedMove)
 {	
-	const FMoverDefaultSyncState* SyncState = SimState.SyncState.SyncStateCollection.FindDataByType<FMoverDefaultSyncState>();
+	const FMoverTickStartData& StartState = Params.StartState;
+	const FMoverTimeStep& TimeStep = Params.TimeStep;
+	const UMoverComponent* MoverComp = Cast<UMoverComponent>(Params.SimContext.SimulationOwner);
+	if (!MoverComp)
+	{
+		// This move needs the component to produce any motion, so without one it can never contribute. End it
+		// rather than leaving it active for the remainder of its duration.
+		DurationMs = 0.f;
+		return false;
+	}
+
+	const FMoverDefaultSyncState* SyncState = Params.StartState.SyncState.SyncStateCollection.FindDataByType<FMoverDefaultSyncState>();
 	check(SyncState);
 
 	const FVector UpDir = MoverComp->GetUpDirection();
@@ -256,8 +271,19 @@ FLayeredMove_JumpTo::FLayeredMove_JumpTo()
 	MixMode = EMoveMixMode::OverrideVelocity;
 }
 
-bool FLayeredMove_JumpTo::GenerateMove(const FMoverTickStartData& StartState, const FMoverTimeStep& TimeStep, const UMoverComponent* MoverComp, UMoverBlackboard* SimBlackboard, FProposedMove& OutProposedMove)
+bool FLayeredMove_JumpTo::GenerateMove(const FLayeredMoveGenerateMoveParams& Params, FProposedMove& OutProposedMove)
 {
+	const FMoverTickStartData& StartState = Params.StartState;
+	const FMoverTimeStep& TimeStep = Params.TimeStep;
+	const UMoverComponent* MoverComp = Cast<UMoverComponent>(Params.SimContext.SimulationOwner);
+	if (!MoverComp)
+	{
+		// This move needs the component to produce any motion, so without one it can never contribute. End it
+		// rather than leaving it active for the remainder of its duration.
+		DurationMs = 0.f;
+		return false;
+	}
+
 	const FMoverDefaultSyncState* SyncState = StartState.SyncState.SyncStateCollection.FindDataByType<FMoverDefaultSyncState>();
 	check(SyncState);
 
@@ -434,8 +460,19 @@ float FLayeredMove_MoveTo::EvaluateFloatCurveAtFraction(const UCurveFloat& Curve
 	return Curve.GetFloatValue(FMath::GetRangeValue(FVector2f(MinCurveTime, MaxCurveTime), Fraction));
 }
 
-bool FLayeredMove_MoveTo::GenerateMove(const FMoverTickStartData& StartState, const FMoverTimeStep& TimeStep, const UMoverComponent* MoverComp, UMoverBlackboard* SimBlackboard, FProposedMove& OutProposedMove)
+bool FLayeredMove_MoveTo::GenerateMove(const FLayeredMoveGenerateMoveParams& Params, FProposedMove& OutProposedMove)
 {
+	const FMoverTickStartData& StartState = Params.StartState;
+	const FMoverTimeStep& TimeStep = Params.TimeStep;
+	const UMoverComponent* MoverComp = Cast<UMoverComponent>(Params.SimContext.SimulationOwner);
+	if (!MoverComp)
+	{
+		// This move needs the component to produce any motion, so without one it can never contribute. End it
+		// rather than leaving it active for the remainder of its duration.
+		DurationMs = 0.f;
+		return false;
+	}
+
 	OutProposedMove.MixMode = MixMode;
 
 	const float DeltaSeconds = TimeStep.StepMs / 1000.f;
@@ -530,14 +567,14 @@ FLayeredMove_MoveToDynamic::FLayeredMove_MoveToDynamic()
 	MixMode = EMoveMixMode::OverrideVelocity;
 }
 
-bool FLayeredMove_MoveToDynamic::GenerateMove(const FMoverTickStartData& StartState, const FMoverTimeStep& TimeStep, const UMoverComponent* MoverComp, UMoverBlackboard* SimBlackboard, FProposedMove& OutProposedMove)
+bool FLayeredMove_MoveToDynamic::GenerateMove(const FLayeredMoveGenerateMoveParams& Params, FProposedMove& OutProposedMove)
 {
 	if (LocationActor)
 	{
 		TargetLocation = LocationActor->GetActorLocation();
 	}
 	
-	return Super::GenerateMove(StartState, TimeStep, MoverComp, SimBlackboard, OutProposedMove);
+	return Super::GenerateMove(Params, OutProposedMove);
 }
 
 FLayeredMoveBase* FLayeredMove_MoveToDynamic::Clone() const
@@ -569,6 +606,124 @@ void FLayeredMove_MoveToDynamic::AddReferencedObjects(FReferenceCollector& Colle
 }
 
 // -------------------------------------------------------------------
+// FLayeredMove_TransformTrajectory
+// -------------------------------------------------------------------
+
+FLayeredMove_TransformTrajectory::FLayeredMove_TransformTrajectory()
+{
+	DurationMs = -1.f;
+	MixMode = EMoveMixMode::OverrideAll;
+}
+
+void FLayeredMove_TransformTrajectory::InitializeFromTrajectory()
+{
+	for (FTransformTrajectorySample& Sample : Trajectory.Samples)
+	{
+		// FTransformTrajectorySample::Lerp asserts that the facings are normalized, and these samples may have come from
+		// Blueprint or from a serialized asset, so they are fixed up here rather than trusted.
+		Sample.Facing.Normalize();
+	}
+
+	if (DurationMs < 0.f && !Trajectory.Samples.IsEmpty())
+	{
+		DurationMs = FMath::Max(Trajectory.Samples.Last().TimeInSeconds, 0.f) * 1000.f;
+	}
+}
+
+void FLayeredMove_TransformTrajectory::OnActivated(const FLayeredMoveOnActivatedParams& Params)
+{
+	Super::OnActivated(Params);
+
+	InitializeFromTrajectory();
+}
+
+void FLayeredMove_TransformTrajectory::OnStart_Async(UMoverBlackboard* SimBlackboard, const FMoverTime& SimTime)
+{
+	Super::OnStart_Async(SimBlackboard, SimTime);
+
+	InitializeFromTrajectory();
+}
+
+bool FLayeredMove_TransformTrajectory::GenerateMove(const FLayeredMoveGenerateMoveParams& Params, FProposedMove& OutProposedMove)
+{
+	return GenerateMove_Async(Params.StartState, Params.TimeStep, Params.SimBlackboard, OutProposedMove);
+}
+
+bool FLayeredMove_TransformTrajectory::GenerateMove_Async(const FMoverTickStartData& StartState, const FMoverTimeStep& TimeStep, UMoverBlackboard* SimBlackboard, FProposedMove& OutProposedMove)
+{
+	if (Trajectory.Samples.Num() < 2)
+	{
+		DurationMs = 0.f;
+		return false;
+	}
+
+	const float DeltaSeconds = TimeStep.StepMs / 1000.f;
+	if (DeltaSeconds <= UE_KINDA_SMALL_NUMBER)
+	{
+		return false;
+	}
+
+	const float ElapsedSeconds = (float)((TimeStep.BaseSimTimeMs - StartSimTimeMs) / 1000.0);
+
+	const FTransform TrajectoryStepStart = Trajectory.GetSampleAtTime(ElapsedSeconds, bExtrapolate).GetTransform();
+	const FTransform TrajectoryStepEnd = Trajectory.GetSampleAtTime(ElapsedSeconds + DeltaSeconds, bExtrapolate).GetTransform();
+
+	OutProposedMove = FProposedMove();
+	OutProposedMove.MixMode = MixMode;
+
+	FTransform StepFrom = TrajectoryStepStart;
+
+	if (bCorrectDrift)
+	{
+		// Measure from where the actor actually is instead, so that displacement it failed to achieve is made up over the
+		// following substeps. The sync state rather than the actor, because the movement simulation may be running ahead of
+		// the actor's visual representation and be positioned differently, such as in an async physics sim.
+		const FMoverDefaultSyncState* SyncState = StartState.SyncState.SyncStateCollection.FindDataByType<FMoverDefaultSyncState>();
+		check(SyncState);
+
+		StepFrom = FTransform(SyncState->GetOrientation_WorldSpace().Quaternion(), SyncState->GetLocation_WorldSpace());
+	}
+
+	OutProposedMove.LinearVelocity = (TrajectoryStepEnd.GetTranslation() - StepFrom.GetTranslation()) / DeltaSeconds;
+
+	const FQuat WorldSpaceRotationDelta = TrajectoryStepEnd.GetRotation() * StepFrom.GetRotation().Inverse();
+	const FQuat ShortestArcRotationDelta = WorldSpaceRotationDelta.GetShortestArcWith(FQuat::Identity);
+	OutProposedMove.AngularVelocityDegrees = FMath::RadiansToDegrees(ShortestArcRotationDelta.ToRotationVector() / DeltaSeconds);
+
+	return true;
+}
+
+FLayeredMoveBase* FLayeredMove_TransformTrajectory::Clone() const
+{
+	FLayeredMove_TransformTrajectory* CopyPtr = new FLayeredMove_TransformTrajectory(*this);
+	return CopyPtr;
+}
+
+void FLayeredMove_TransformTrajectory::NetSerialize(FArchive& Ar)
+{
+	Super::NetSerialize(Ar);
+
+	Ar << Trajectory;
+	Ar << bCorrectDrift;
+	Ar << bExtrapolate;
+}
+
+UScriptStruct* FLayeredMove_TransformTrajectory::GetScriptStruct() const
+{
+	return FLayeredMove_TransformTrajectory::StaticStruct();
+}
+
+FString FLayeredMove_TransformTrajectory::ToSimpleString() const
+{
+	return FString::Printf(TEXT("Transform Trajectory"));
+}
+
+void FLayeredMove_TransformTrajectory::AddReferencedObjects(FReferenceCollector& Collector)
+{
+	Super::AddReferencedObjects(Collector);
+}
+
+// -------------------------------------------------------------------
 // FLayeredMove_RadialImpulse
 // -------------------------------------------------------------------
 
@@ -588,8 +743,19 @@ FLayeredMove_RadialImpulse::FLayeredMove_RadialImpulse()
 	MixMode = EMoveMixMode::AdditiveVelocity;
 }
 
-bool FLayeredMove_RadialImpulse::GenerateMove(const FMoverTickStartData& StartState, const FMoverTimeStep& TimeStep, const UMoverComponent* MoverComp, UMoverBlackboard* SimBlackboard, FProposedMove& OutProposedMove)
+bool FLayeredMove_RadialImpulse::GenerateMove(const FLayeredMoveGenerateMoveParams& Params, FProposedMove& OutProposedMove)
 {
+	const FMoverTickStartData& StartState = Params.StartState;
+	const FMoverTimeStep& TimeStep = Params.TimeStep;
+	const UMoverComponent* MoverComp = Cast<UMoverComponent>(Params.SimContext.SimulationOwner);
+	if (!MoverComp)
+	{
+		// This move needs the component to produce any motion, so without one it can never contribute. End it
+		// rather than leaving it active for the remainder of its duration.
+		DurationMs = 0.f;
+		return false;
+	}
+
 	const FMoverDefaultSyncState* SyncState = StartState.SyncState.SyncStateCollection.FindDataByType<FMoverDefaultSyncState>();
 	check(SyncState);
 	

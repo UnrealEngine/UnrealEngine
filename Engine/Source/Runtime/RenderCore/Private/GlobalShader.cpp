@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 	GlobalShader.cpp: Global shader implementation.
@@ -16,6 +17,227 @@
 #include "ShaderCodeLibrary.h"
 #include "ShaderSerialization.h"
 #include "Tasks/Task.h"
+#include "GlobalShaderRequestRecord.h"
+
+#if WITH_GLOBAL_SHADER_REQUEST_RECORD
+#include "Containers/BitArray.h"
+#include "Containers/Ticker.h"
+#include "HAL/IConsoleManager.h"
+#include "HAL/PlatformProcess.h"
+#include "HAL/PlatformTime.h"
+#include "HAL/ThreadManager.h"
+#include "Misc/App.h"
+#include "Misc/CommandLine.h"
+#include "Misc/CoreDelegates.h"
+#include "Misc/DateTime.h"
+#include "Misc/FileHelper.h"
+#include "Misc/Parse.h"
+#include "Misc/ScopeLock.h"
+#include "Misc/ScopeRWLock.h"
+
+DEFINE_LOG_CATEGORY_STATIC(LogGlobalShaderRequests, Log, All);
+
+// The global shader request record (GlobalShaderRequestRecord.h).
+namespace UE::GlobalShaderRequestRecord::Private
+{
+	static thread_local int32 GSuppressDepth = 0;
+
+	struct FEntry
+	{
+		FString TypeName;
+		int32 PermutationId = 0;
+		int32 PermutationCount = 0;
+		bool bFound = false;
+		uint64 Frame = 0;
+		double Seconds = 0.0;
+		FString Thread;
+	};
+
+	struct FRecorder
+	{
+		FRWLock Lock;
+		TMap<const FShaderType*, TBitArray<>> Seen;
+		TArray<FEntry> Entries;
+		FCriticalSection FileLock;
+		FString Path;
+		int32 NumWritten = -1;
+	};
+
+	static FRecorder& GetRecorder()
+	{
+		static FRecorder Recorder;
+		return Recorder;
+	}
+
+	static FString CVarString(const TCHAR* Name)
+	{
+		IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(Name);
+		return CVar ? CVar->GetString() : FString(TEXT("(none)"));
+	}
+
+	static bool Initialize()
+	{
+		if (!FParse::Param(FCommandLine::Get(), TEXT("RecordGlobalShaderRequests")))
+		{
+			return false;
+		}
+
+		FRecorder& Recorder = GetRecorder();
+		FString Path;
+		if (!FParse::Value(FCommandLine::Get(), TEXT("GlobalShaderRequestsFile="), Path) || Path.IsEmpty())
+		{
+			Path = FPaths::Combine(FPaths::ProjectLogDir(), FString::Printf(TEXT("GlobalShaderRequests-%u-%s.csv"),
+				FPlatformProcess::GetCurrentProcessId(), *FDateTime::Now().ToString(TEXT("%Y%m%d-%H%M%S"))));
+		}
+		Recorder.Path = FPaths::ConvertRelativePathToFull(Path);
+
+		FTSTicker::GetCoreTicker().AddTicker(TEXT("GlobalShaderRequestRecord"), 10.0f, [](float) { Flush(); return true; });
+		FCoreDelegates::OnEnginePreExit.AddStatic(&Flush);
+		UE_LOG(LogGlobalShaderRequests, Display, TEXT("GlobalShaderRequest record on: %s"), *Recorder.Path);
+		return true;
+	}
+
+	static FAutoConsoleCommand GDumpCommand(
+		TEXT("r.GlobalShaderRequests.Dump"),
+		TEXT("Writes the global shader request record now (needs -RecordGlobalShaderRequests)."),
+		FConsoleCommandDelegate::CreateStatic(&Flush));
+}
+
+bool UE::GlobalShaderRequestRecord::IsActive()
+{
+	static const bool bActive = Private::Initialize();
+	return bActive;
+}
+
+void UE::GlobalShaderRequestRecord::RecordRequest(const FShaderType* ShaderType, int32 PermutationId, bool bFound)
+{
+	if (!IsActive() || Private::GSuppressDepth > 0 || ShaderType == nullptr)
+	{
+		return;
+	}
+
+	Private::FRecorder& Recorder = Private::GetRecorder();
+	const int32 PermutationCount = ShaderType->GetPermutationCount();
+	if (PermutationId < 0 || PermutationId >= PermutationCount)
+	{
+		UE_LOG(LogGlobalShaderRequests, Error, TEXT("GlobalShaderRequest OUT_OF_RANGE %s %d of %d"), ShaderType->GetName(), PermutationId, PermutationCount);
+		return;
+	}
+
+	{
+		FReadScopeLock ReadLock(Recorder.Lock);
+		const TBitArray<>* Bits = Recorder.Seen.Find(ShaderType);
+		if (Bits && (*Bits)[PermutationId])
+		{
+			return;
+		}
+	}
+
+	Private::FEntry Entry;
+	Entry.TypeName = ShaderType->GetName();
+	Entry.PermutationId = PermutationId;
+	Entry.PermutationCount = PermutationCount;
+	Entry.bFound = bFound;
+	Entry.Frame = GFrameCounter;
+	Entry.Seconds = FPlatformTime::Seconds() - GStartTime;
+	Entry.Thread = FThreadManager::GetThreadName(FPlatformTLS::GetCurrentThreadId());
+
+	{
+		FWriteScopeLock WriteLock(Recorder.Lock);
+		TBitArray<>& Bits = Recorder.Seen.FindOrAdd(ShaderType);
+		if (Bits.Num() != PermutationCount)
+		{
+			Bits.Init(false, PermutationCount);
+		}
+		if (Bits[PermutationId])
+		{
+			return;
+		}
+		Bits[PermutationId] = true;
+		Recorder.Entries.Add(Entry);
+	}
+
+	if (!bFound)
+	{
+		if (PermutationCount > 1)
+		{
+			UE_LOG(LogGlobalShaderRequests, Error, TEXT("GlobalShaderRequest MISSING %s %d"), *Entry.TypeName, PermutationId);
+		}
+		else
+		{
+			UE_LOG(LogGlobalShaderRequests, Warning, TEXT("GlobalShaderRequest MISSING %s %d (no permutation domain; an optional reference)"), *Entry.TypeName, PermutationId);
+		}
+	}
+	else
+	{
+		UE_LOG(LogGlobalShaderRequests, Log, TEXT("GlobalShaderRequest %s %d frame %llu"), *Entry.TypeName, PermutationId, Entry.Frame);
+	}
+}
+
+void UE::GlobalShaderRequestRecord::Flush()
+{
+	if (!IsActive())
+	{
+		return;
+	}
+
+	Private::FRecorder& Recorder = Private::GetRecorder();
+	FScopeLock FileLock(&Recorder.FileLock);
+
+	TArray<Private::FEntry> Entries;
+	{
+		FReadScopeLock ReadLock(Recorder.Lock);
+		if (Recorder.Entries.Num() == Recorder.NumWritten)
+		{
+			return;
+		}
+		Entries = Recorder.Entries;
+	}
+
+	FString Out;
+	Out.Reserve(4096 + Entries.Num() * 96);
+	Out += TEXT("# GlobalShaderRequests\n");
+	Out.Appendf(TEXT("# command line: %s\n"), FCommandLine::Get());
+	Out.Appendf(TEXT("# build: %s %s\n"), LexToString(FApp::GetBuildConfiguration()), FApp::GetBuildVersion());
+	Out.Appendf(TEXT("# written at frame %llu, %.3f s\n"), GFrameCounter, FPlatformTime::Seconds() - GStartTime);
+	static const TCHAR* const RecordedCVars[] = {
+		TEXT("r.HairStrands.Enable"), TEXT("r.Shaders.ProjectReachableGlobalPermutations"),
+		TEXT("sg.ViewDistanceQuality"), TEXT("sg.AntiAliasingQuality"), TEXT("sg.ShadowQuality"), TEXT("sg.GlobalIlluminationQuality"),
+		TEXT("sg.ReflectionQuality"), TEXT("sg.PostProcessQuality"), TEXT("sg.TextureQuality"), TEXT("sg.EffectsQuality"),
+		TEXT("sg.FoliageQuality"), TEXT("sg.ShadingQuality"), TEXT("r.ScreenPercentage"), TEXT("r.Lumen.HardwareRayTracing"),
+	};
+	for (const TCHAR* Name : RecordedCVars)
+	{
+		Out.Appendf(TEXT("# cvar %s=%s\n"), Name, *Private::CVarString(Name));
+	}
+	Out += TEXT("type,permutation,permutation_count,found,first_frame,first_seconds,thread\n");
+	for (const Private::FEntry& Entry : Entries)
+	{
+		const FString Thread = Entry.Thread.Replace(TEXT(","), TEXT(";"));
+		Out.Appendf(TEXT("%s,%d,%d,%d,%llu,%.3f,%s\n"), *Entry.TypeName, Entry.PermutationId, Entry.PermutationCount, Entry.bFound ? 1 : 0,
+			Entry.Frame, Entry.Seconds, *Thread);
+	}
+
+	if (FFileHelper::SaveStringToFile(Out, *Recorder.Path, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM))
+	{
+		Recorder.NumWritten = Entries.Num();
+	}
+	else
+	{
+		UE_LOG(LogGlobalShaderRequests, Error, TEXT("GlobalShaderRequest record: could not write %s"), *Recorder.Path);
+	}
+}
+
+UE::GlobalShaderRequestRecord::FScopedSuppress::FScopedSuppress()
+{
+	++Private::GSuppressDepth;
+}
+
+UE::GlobalShaderRequestRecord::FScopedSuppress::~FScopedSuppress()
+{
+	--Private::GSuppressDepth;
+}
+#endif // WITH_GLOBAL_SHADER_REQUEST_RECORD
 
 /** The global shader map. */
 FGlobalShaderMap* GGlobalShaderMap[SP_NumPlatforms] = {};
@@ -488,7 +710,7 @@ void FGlobalShaderMapId::AppendKeyString(FString& KeyString, const TArray<FShade
 		KeyString.AppendChar('_');
 	}
 
-	AppendKeyStringShaderDependencies(Dependencies, ShaderPipelineTypeDependencies, TConstArrayView<FVertexFactoryTypeDependency>(), LayoutParams, KeyString);
+	AppendKeyStringShaderDependencies(Dependencies, ShaderPipelineTypeDependencies, TConstArrayView<FVertexFactoryTypeDependency>(), LayoutParams, ShaderPlatform, KeyString);
 
 	// Extra logic, just for Global shaders
 	for (const FShaderTypeDependency& ShaderTypeDependency : Dependencies)
@@ -693,7 +915,13 @@ FGlobalShaderMap::~FGlobalShaderMap()
 TShaderRef<FShader> FGlobalShaderMap::GetShader(FShaderType* ShaderType, int32 PermutationId) const
 {
 	FGlobalShaderMapSection* const* Section = SectionMap.Find(ShaderType->GetHashedShaderFilename());
+#if WITH_GLOBAL_SHADER_REQUEST_RECORD
+	TShaderRef<FShader> Shader = Section ? (*Section)->GetShader(Platform, ShaderType, PermutationId) : TShaderRef<FShader>();
+	UE::GlobalShaderRequestRecord::RecordRequest(ShaderType, PermutationId, Shader.IsValid());
+	return Shader;
+#else
 	return Section ? (*Section)->GetShader(Platform, ShaderType, PermutationId) : TShaderRef<FShader>();
+#endif
 }
 
 FShaderPipelineRef FGlobalShaderMap::GetShaderPipeline(const FShaderPipelineType* ShaderPipelineType) const
@@ -790,6 +1018,7 @@ void FGlobalShaderMap::Empty()
 	for (const auto& It : SectionMap)
 	{
 		It.Value->GetMutableContent()->Empty();
+		It.Value->GetResourceCode()->Empty();
 	}
 }
 
@@ -800,6 +1029,11 @@ void FGlobalShaderMap::ReleaseAllSections()
 		delete It.Value;
 	}
 	SectionMap.Empty();
+	for (FGlobalShaderMapSection* Section : ReplacedSections)
+	{
+		delete Section;
+	}
+	ReplacedSections.Empty();
 }
 
 FShader* FGlobalShaderMap::FindOrAddShader(const FShaderType* ShaderType, int32 PermutationId, FShader* Shader)
@@ -823,12 +1057,17 @@ FShaderPipeline* FGlobalShaderMap::FindOrAddShaderPipeline(const FShaderPipeline
 	return Section->GetMutableContent()->FindOrAddShaderPipeline(ShaderPipeline);
 }
 
-void FGlobalShaderMap::RemoveShaderTypePermutaion(const FShaderType* Type, int32 PermutationId)
+void FGlobalShaderMap::RemoveShaderTypePermutation(const FShaderType* Type, int32 PermutationId)
 {
 	FGlobalShaderMapSection** Section = SectionMap.Find(Type->GetHashedShaderFilename());
 	if (Section)
 	{
-		(*Section)->GetMutableContent()->RemoveShaderTypePermutaion(Type->GetHashedName(), PermutationId);
+		TSet<FShaderHash> RemovedShaders = (*Section)->GetMutableContent()->RemoveShaderTypePermutation(Type->GetHashedName(), PermutationId);
+
+		for (const FShaderHash& RemovedShader : RemovedShaders)
+		{
+			(*Section)->GetResourceCode()->RemoveShader(RemovedShader);
+		}
 	}
 }
 
@@ -847,7 +1086,20 @@ void FGlobalShaderMap::AddSection(FGlobalShaderMapSection* InSection)
 	const FGlobalShaderMapContent* Content = InSection->GetContent();
 	const FHashedName& HashedFilename = Content->HashedSourceFilename;
 
-	SectionMap.Add(HashedFilename, InSection);
+	// UE 5.9: 5.8's behaviour unless late shader registration is on (UnrealConsole): there a replaced section
+	// stays alive with the map, since shaders already handed out may point into it
+	if (!GAllowLateShaderRegistration)
+	{
+		SectionMap.Add(HashedFilename, InSection);
+		return;
+	}
+	FGlobalShaderMapSection*& Section = SectionMap.FindOrAdd(HashedFilename);
+	if (Section && Section != InSection)
+	{
+		ReplacedSections.AddUnique(Section);
+	}
+	ReplacedSections.Remove(InSection);	// a retired section added again is live: never delete it twice
+	Section = InSection;
 }
 
 FGlobalShaderMapSection* FGlobalShaderMap::FindSection(const FHashedName& HashedShaderFilename)
@@ -904,6 +1156,7 @@ RENDERCORE_API ERecursiveShader GRequiredRecursiveShaders = ERecursiveShader::No
 void ForceInitGlobalShaderType(FShaderType& ShaderType)
 {
 	FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(GMaxRHIFeatureLevel);
+	UE_GLOBAL_SHADER_REQUEST_SUPPRESS_SCOPE();
 	for (int32 Permutation = 0; Permutation < ShaderType.GetPermutationCount(); ++Permutation)
 	{
 		TShaderRef<FShader> ShaderRef = GlobalShaderMap->GetShader(&ShaderType, Permutation);

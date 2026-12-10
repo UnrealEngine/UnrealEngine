@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "LevelCapture.h"
 #include "UObject/LazyObjectPtr.h"
@@ -14,7 +15,7 @@ ULevelCapture::ULevelCapture(const FObjectInitializer& Init)
 
 void ULevelCapture::SetPrerequisiteActor(AActor* InPrerequisiteActor)
 {
-	PrerequisiteActorId = TLazyObjectPtr<>(InPrerequisiteActor).GetUniqueID().GetGuid();
+	PrerequisiteActorId = FUniqueObjectGuid::GetOrCreateIDForObject(InPrerequisiteActor).GetGuid();
 }
 
 void ULevelCapture::Initialize(TSharedPtr<FSceneViewport> InViewport, int32 PIEInstance)
@@ -37,17 +38,17 @@ void ULevelCapture::OnTick(float DeltaSeconds)
 	if (!Actor)
 	{
 		// We need to look the actor up
-		TLazyObjectPtr<AActor> LazyActor;
+		FUniqueObjectGuid ActorGuid;
 		if (PIECaptureInstance != -1)
 		{
-			LazyActor = FUniqueObjectGuid(PrerequisiteActorId).FixupForPIE(PIECaptureInstance);
+			ActorGuid = FUniqueObjectGuid(PrerequisiteActorId).FixupForPIE(PIECaptureInstance);
 		}
 		else
 		{
-			LazyActor = FUniqueObjectGuid(PrerequisiteActorId);
+			ActorGuid = FUniqueObjectGuid(PrerequisiteActorId);
 		}
 
-		PrerequisiteActor = Actor = LazyActor.Get();
+		PrerequisiteActor = Actor = Cast<AActor>(ActorGuid.ResolveObject());
 	}
 
 	if (Actor && Actor->GetWorld() && !Actor->GetWorld()->HasBegunPlay())

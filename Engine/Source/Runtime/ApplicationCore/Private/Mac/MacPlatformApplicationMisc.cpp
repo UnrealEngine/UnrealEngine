@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Mac/MacPlatformApplicationMisc.h"
 #include "Apple/AppleAsyncTask.h"
@@ -560,6 +561,12 @@ void FMacPlatformApplicationMisc::ClipboardCopy(const TCHAR* Str)
 	// The MallocZone used for crash reporting will be enabled before this call if we've crashed so that will do for testing.
 	if (UE::Private::GMalloc != GCrashMalloc)
 	{
+		if (FGenericPlatformApplicationMisc::IsUsingInProcessClipboard())
+		{
+			FGenericPlatformApplicationMisc::InProcessClipboardCopy(Str);
+			return;
+		}
+
 		SCOPED_AUTORELEASE_POOL;
 
 		NSString* CocoaString = FString(Str).GetNSString();
@@ -580,6 +587,11 @@ void FMacPlatformApplicationMisc::ClipboardCopy(const TCHAR* Str)
 
 void FMacPlatformApplicationMisc::ClipboardPaste(class FString& Result)
 {
+	if (FGenericPlatformApplicationMisc::IsUsingInProcessClipboard())
+	{
+		FGenericPlatformApplicationMisc::InProcessClipboardPaste(Result);
+		return;
+	}
 	SCOPED_AUTORELEASE_POOL;
 
 	NSPasteboard *Pasteboard = [NSPasteboard generalPasteboard];

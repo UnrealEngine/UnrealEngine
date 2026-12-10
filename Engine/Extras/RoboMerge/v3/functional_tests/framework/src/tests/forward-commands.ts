@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 import { FunctionalTest, P4Client, P4Util, RobomergeBranchSpec, Stream } from '../framework'
 import { Change, Perforce } from '../test-perforce'
 
@@ -68,7 +69,7 @@ export class ForwardCommands extends FunctionalTest {
 		return this.getClient(stream, 'testuser1', DEPOT_NAME)
 	}
 
-	private mainClient: P4Client
+	private mainClient!: P4Client
 }
 
 export class ForwardCommands2 extends FunctionalTest {

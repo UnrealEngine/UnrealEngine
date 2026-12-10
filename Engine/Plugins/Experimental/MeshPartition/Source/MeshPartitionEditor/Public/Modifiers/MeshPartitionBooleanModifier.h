@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -137,6 +138,66 @@ public:
 	 * @return The amount to expand the global Boolean operation bounds beyond the tool mesh bounds.
 	 */
 	const FVector3d& GetExpandOperatorBounds() const { return ExpandOperatorBounds; }
+
+	/**
+	 * @return The target edge length used to simplify the boolean's source mesh; 0 = no simplification.
+	 */
+	double GetPreOpSimplifierStrength() const { return PreOpSimplifierStrength; }
+
+	/**
+	 * @param InPreOpSimplifierStrength The new target edge length for the simplifier; 0 = no simplification.
+	 */
+	UE_API void SetPreOpSimplifierStrength(const double InPreOpSimplifierStrength);
+
+	/**
+	 * @return Whether the simplifier preserves boundary edge flow when simplifying the boolean's source mesh.
+	 */
+	bool GetSimplifierConstrainBoundary() const { return bSimplifierConstrainBoundary; }
+
+	/**
+	 * @param bInSimplifierConstrainBoundary When true the simplifier preserves boundary edge flow; when false it is allowed to collapse boundary edges.
+	 */
+	UE_API void SetSimplifierConstrainBoundary(const bool bInSimplifierConstrainBoundary);
+
+	/**
+	 * @return Whether newly-created cut edges where the input meshes meet are welded.
+	 */
+	bool GetWeldSharedEdges() const { return bWeldSharedEdges; }
+
+	/**
+	 * @param bInWeldSharedEdges When true, newly-created cut edges where the input meshes meet are welded.
+	 */
+	void SetWeldSharedEdges(const bool bInWeldSharedEdges) { bWeldSharedEdges = bInWeldSharedEdges; }
+
+	/**
+	 * @return The CSG operation applied between the tool mesh and the target mesh.
+	 */
+	MeshPartition::EBooleanOperation GetBooleanOp() const { return BooleanOp; }
+
+	/**
+	 * @param InBooleanOp The CSG operation to apply between the tool mesh and the target mesh.
+	 */
+	void SetBooleanOp(const MeshPartition::EBooleanOperation InBooleanOp) { BooleanOp = InBooleanOp; }
+
+	/**
+	 * @return The fast-winding-number threshold used to classify the inside of the tool mesh.
+	 */
+	double GetToolWindingThreshold() const { return ToolWindingThreshold; }
+
+	/**
+	 * @param InToolWindingThreshold The fast-winding-number threshold used to classify the inside of the tool mesh.
+	 */
+	void SetToolWindingThreshold(const double InToolWindingThreshold) { ToolWindingThreshold = InToolWindingThreshold; }
+
+	/**
+	 * @return The fast-winding-number threshold used to classify the inside of the target mesh.
+	 */
+	double GetTargetWindingThreshold() const { return TargetWindingThreshold; }
+
+	/**
+	 * @param InTargetWindingThreshold The fast-winding-number threshold used to classify the inside of the target mesh.
+	 */
+	void SetTargetWindingThreshold(const double InTargetWindingThreshold) { TargetWindingThreshold = InTargetWindingThreshold; }
 
 	// UObject
 	UE_API virtual void Serialize(FArchive& Ar) override;

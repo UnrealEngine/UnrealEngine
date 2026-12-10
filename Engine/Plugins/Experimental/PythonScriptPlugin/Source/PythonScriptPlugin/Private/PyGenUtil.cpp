@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "PyGenUtil.h"
 #include "PyUtil.h"
@@ -6,7 +7,10 @@
 #include "PyConversion.h"
 #include "PyWrapperBase.h"
 #include "PyWrapperEnum.h"
+#include "PyWrapperName.h"
 #include "PyWrapperStruct.h"
+#include "PyWrapperText.h"
+#include "PyWrapperTypeRegistry.h"
 #include "Internationalization/BreakIterator.h"
 #include "Misc/Paths.h"
 #include "Misc/ScopeExit.h"
@@ -28,6 +32,7 @@
 #include "Containers/ConsumeAllMpmcQueue.h"
 #include "Engine/BlueprintCore.h"
 #include "Engine/BlueprintGeneratedClass.h"
+#include "Engine/LevelScriptBlueprint.h"
 #include "StructUtils/UserDefinedStruct.h"
 #include "Engine/UserDefinedEnum.h"
 #include "GameFramework/Actor.h"
@@ -58,9 +63,11 @@ struct FCaseSensitiveStringSetFuncs : BaseKeyFuncs<FString, FString>
 
 const FName ScriptNameMetaDataKey = TEXT("ScriptName");
 const FName ScriptNoExportMetaDataKey = TEXT("ScriptNoExport");
+const FName PythonCallableMetaDataKey = TEXT("PythonCallable");
 const FName ScriptMethodMetaDataKey = TEXT("ScriptMethod");
 const FName ScriptMethodSelfReturnMetaDataKey = TEXT("ScriptMethodSelfReturn");
 const FName ScriptMethodMutableMetaDataKey = TEXT("ScriptMethodMutable");
+const FName ScriptMethodNotifyOwnerMetaDataKey = TEXT("ScriptMethodNotifyOwner");
 const FName ScriptOperatorMetaDataKey = TEXT("ScriptOperator");
 const FName ScriptConstantMetaDataKey = TEXT("ScriptConstant");
 const FName ScriptConstantHostMetaDataKey = TEXT("ScriptConstantHost");
@@ -68,6 +75,9 @@ const FName ScriptDefaultMakeMetaDataKey = TEXT("ScriptDefaultMake");
 const FName ScriptDefaultBreakMetaDataKey = TEXT("ScriptDefaultBreak");
 const FName BlueprintTypeMetaDataKey = TEXT("BlueprintType");
 const FName NotBlueprintTypeMetaDataKey = TEXT("NotBlueprintType");
+const FName PythonTypeMetaDataKey = TEXT("PythonType");
+const FName PythonReadOnlyMetaDataKey = TEXT("PythonReadOnly");
+const FName PythonReadWriteMetaDataKey = TEXT("PythonReadWrite");
 const FName BlueprintSpawnableComponentMetaDataKey = TEXT("BlueprintSpawnableComponent");
 const FName BlueprintGetterMetaDataKey = TEXT("BlueprintGetter");
 const FName BlueprintSetterMetaDataKey = TEXT("BlueprintSetter");
@@ -86,6 +96,10 @@ const TCHAR* HiddenMetaDataKey = TEXT("Hidden");
 
 static thread_local TSharedPtr<IBreakIterator> NameBreakIterator;
 static ETypeHintingMode GTypeHintingMode = ETypeHintingMode::Off; // Use through SetTypeHintingMode()/IsTypeHintingEnabled()
+
+
+// Types currently holding retired members
+static TArray<FGeneratedWrappedType*> GTypesWithRetiredMembers;
 
 namespace MultithreadedGenerationImpl
 {
@@ -188,7 +202,11 @@ bool& FMultithreadedGenerationContext::GetMultithreadedGenerationRef()
 void FNativePythonModule::AddType(PyTypeObject* InType)
 {
 	Py_INCREF(InType);
-	PyModule_AddObject(PyModule, InType->tp_name, (PyObject*)InType);
+	if (PyModule_AddObject(PyModule, InType->tp_name, (PyObject*)InType) != 0)
+	{
+		Py_DECREF(InType);
+		PyUtil::LogPythonError();
+	}
 	PyModuleTypes.Add(InType);
 }
 
@@ -237,6 +255,25 @@ void FGeneratedWrappedMethods::Finalize()
 		TypeMethod.ToPython(PyMethod);
 	}
 	PyMethods.AddZeroed(); // null terminator
+}
+
+FRetiredGeneratedWrappedMethods::FRetiredGeneratedWrappedMethods(FGeneratedWrappedMethods&& InMethods)
+	: Methods(MoveTemp(InMethods))
+{
+	for (FGeneratedWrappedMethod& RetiredMethod : Methods.TypeMethods)
+	{
+		RetiredMethod.MethodFunc.Func = nullptr;
+	}
+}
+
+bool FRetiredGeneratedWrappedMethods::IsUnreferenced() const
+{
+	const bool bIsReferenced = Methods.PyMethods.ContainsByPredicate([](const FPyMethodWithClosureDef& InPyMethod)
+		{
+			return InPyMethod.NumPythonReferences > 0;
+		});
+
+	return !bIsReferenced;
 }
 
 
@@ -523,6 +560,83 @@ void FGeneratedWrappedGetSets::Finalize()
 	PyGetSets.AddZeroed(); // null terminator
 }
 
+void FGeneratedWrappedGetSets::HoldPyGetSetDescrs(PyTypeObject& InPyType)
+{
+	check(PyGILState_Check());
+
+	if (!InPyType.tp_dict)
+	{
+		return;
+	}
+
+	for (int32 GetSetIndex = 0; GetSetIndex < TypeGetSets.Num(); ++GetSetIndex)
+	{
+		PyObject* PyGetSetDescr = PyDict_GetItemString(InPyType.tp_dict, TypeGetSets[GetSetIndex].GetSetName.GetData());
+		if (!PyGetSetDescr || !PyGetSets.IsValidIndex(GetSetIndex))
+		{
+			continue;
+		}
+
+		// Is it a get/set descriptor
+		const bool bIsGetSetDescr = !!Py_IS_TYPE(PyGetSetDescr, &PyGetSetDescr_Type);
+		// Is it ours, on a name clash only the winner's get/set matches
+		const bool bPointsIntoThisGetSet = bIsGetSetDescr && ((PyGetSetDescrObject*)PyGetSetDescr)->d_getset == &PyGetSets[GetSetIndex];
+		
+		if (bPointsIntoThisGetSet)
+		{
+			Py_INCREF(PyGetSetDescr);
+			PyGetSetDescrs.Add(PyGetSetDescr);
+		}
+	}
+}
+
+void FGeneratedWrappedGetSets::RemoveFromPyType(PyTypeObject& InPyType) const
+{
+	check(PyGILState_Check());
+
+	if (!InPyType.tp_dict)
+	{
+		return;
+	}
+
+	for (const FGeneratedWrappedGetSet& TypeGetSet : TypeGetSets)
+	{
+		PyDict_DelItemString(InPyType.tp_dict, TypeGetSet.GetSetName.GetData());
+	}
+}
+
+FRetiredGeneratedWrappedGetSets::FRetiredGeneratedWrappedGetSets(FGeneratedWrappedGetSets&& InGetSets)
+	: GetSets(MoveTemp(InGetSets))
+{
+	for (FGeneratedWrappedGetSet& RetiredGetSet : GetSets.TypeGetSets)
+	{
+		RetiredGetSet.Prop.Prop = nullptr;
+		RetiredGetSet.GetFunc.Func = nullptr;
+		RetiredGetSet.SetFunc.Func = nullptr;
+	}
+}
+
+void FRetiredGeneratedWrappedGetSets::ReleaseUnreferencedDescrs()
+{
+	GetSets.PyGetSetDescrs.RemoveAllSwap([](PyObject* InPyGetSetDescr)
+	{
+		// Only our reference is left, so Python no longer holds it
+		const bool bIsHeldByPython = Py_REFCNT(InPyGetSetDescr) > 1;
+		if (bIsHeldByPython)
+		{
+			return false;
+		}
+
+		Py_DECREF(InPyGetSetDescr);
+		return true;
+	});
+}
+
+bool FRetiredGeneratedWrappedGetSets::IsUnreferenced() const
+{
+	return GetSets.PyGetSetDescrs.IsEmpty();
+}
+
 
 void FGeneratedWrappedConstant::ToPython(FPyConstantDef& OutPyConstant) const
 {
@@ -577,6 +691,21 @@ void FGeneratedWrappedConstants::Finalize()
 		TypeConstant.ToPython(PyConstant);
 	}
 	PyConstants.AddZeroed(); // null terminator
+}
+
+FRetiredGeneratedWrappedConstants::FRetiredGeneratedWrappedConstants(FGeneratedWrappedConstants&& InConstants)
+	: Constants(MoveTemp(InConstants))
+{
+	for (FGeneratedWrappedConstant& RetiredConstant : Constants.TypeConstants)
+	{
+		RetiredConstant.ConstantFunc.Func = nullptr;
+	}
+}
+
+bool FRetiredGeneratedWrappedConstants::IsUnreferenced() const
+{
+	const bool bIsReferenced = Constants.PyConstants.ContainsByPredicate([](const FPyConstantDef& InPyConstant) { return InPyConstant.NumPythonReferences > 0; });
+	return !bIsReferenced;
 }
 
 
@@ -724,7 +853,7 @@ void FGeneratedWrappedFieldTracker::RegisterPythonFieldName(const FString& InPyt
 			return OwnerStruct.IsValid() ? FString::Printf(TEXT("%s.%s"), *OwnerStruct.GetName(), *InField.GetName()) : InField.GetName();
 		};
 
-		REPORT_PYTHON_GENERATION_ISSUE(Warning, TEXT("'%s' and '%s' have the same name (%s) when exposed to Python. Rename one of them using 'ScriptName' meta-data (or 'ScriptMethod' or 'ScriptConstant' for extension functions)."), *GetScopedFieldName(ExistingUnrealField), *GetScopedFieldName(InUnrealField), *InPythonFieldName);
+		REPORT_PYTHON_GENERATION_ISSUE(Warning, "'%ls' and '%ls' have the same name (%ls) when exposed to Python. Rename one of them using 'ScriptName' meta-data (or 'ScriptMethod' or 'ScriptConstant' for extension functions).", *GetScopedFieldName(ExistingUnrealField), *GetScopedFieldName(InUnrealField), *InPythonFieldName);
 	}
 }
 
@@ -750,6 +879,9 @@ bool FGeneratedWrappedType::Finalize()
 			FPyObjectPtr PyDocString = FPyObjectPtr::StealReference(PyUnicode_FromString(PyType.tp_doc ? PyType.tp_doc : ""));
 			PyDict_SetItemString(PyType.tp_dict, "__doc__", PyDocString);
 
+			// PyType_Modified doesn't update Descriptors
+			Finalize_RebuildDescriptors();
+
 			bSuccess = true;
 		}
 		FinalizedState = EFinalizedState::Finalized;
@@ -767,6 +899,27 @@ bool FGeneratedWrappedType::Finalize()
 	return false;
 }
 
+FGeneratedWrappedType::~FGeneratedWrappedType()
+{
+	SetHasRetiredMembers(false);
+}
+
+void FGeneratedWrappedType::SetHasRetiredMembers(const bool bInHasRetiredMembers)
+{
+	if (bHasRetiredMembers != bInHasRetiredMembers)
+	{
+		bHasRetiredMembers = bInHasRetiredMembers;
+		if (bInHasRetiredMembers)
+		{
+			GTypesWithRetiredMembers.Add(this);
+		}
+		else
+		{
+			GTypesWithRetiredMembers.RemoveSwap(this);
+		}
+	}
+}
+
 void FGeneratedWrappedType::Reset()
 {
 	Reset_CleansePyType();
@@ -780,6 +933,10 @@ void FGeneratedWrappedType::Finalize_PreReady()
 }
 
 void FGeneratedWrappedType::Finalize_PostReady()
+{
+}
+
+void FGeneratedWrappedType::Finalize_RebuildDescriptors()
 {
 }
 
@@ -808,6 +965,102 @@ void FGeneratedWrappedStructType::Finalize_PreReady()
 	PyType.tp_getset = GetSets.PyGetSets.GetData();
 }
 
+void FGeneratedWrappedStructType::Finalize_PostReady()
+{
+	FGeneratedWrappedType::Finalize_PostReady();
+
+	// Held from creation, so retiring doesn't rely on the dict entry being unchanged
+	const UScriptStruct* Struct = MetaData ? Cast<const UScriptStruct>(MetaData->GetMetaType()) : nullptr;
+	if (Struct && IsBlueprintGeneratedStruct(Struct))
+	{
+		FPyScopedGIL GIL;
+		GetSets.HoldPyGetSetDescrs(PyType);
+	}
+}
+
+
+void FGeneratedWrappedStructType::Reset_CleansePyType()
+{
+	// Execute Python code within this block
+	{
+		// Drop the old descriptors so removed members stop resolving
+		FPyScopedGIL GIL;
+		GetSets.RemoveFromPyType(PyType);
+
+		// Missing names set an error that would leak into the next Python call
+		PyErr_Clear();
+
+		// Python's attribute cache still points at the descriptors that were just released
+		PyType_Modified(&PyType);
+	}
+
+	PyType.tp_getset = nullptr;
+
+	FGeneratedWrappedType::Reset_CleansePyType();
+}
+
+void FGeneratedWrappedStructType::Reset_CleanseSelf()
+{
+	// Python may still point into these, so retire instead of destroying
+	if (GetSets.TypeGetSets.IsEmpty())
+	{
+		GetSets.PyGetSets.Reset();
+	}
+	else
+	{
+		RetiredGetSets.Emplace(MoveTemp(GetSets));
+		SetHasRetiredMembers(true);
+	}
+
+	// Frees what was just retired unless Python still uses it
+	FreeUnreferencedRetiredMembers();
+
+	PropertyDocs.Reset();
+	FieldTracker = FGeneratedWrappedFieldTracker();
+
+	FGeneratedWrappedType::Reset_CleanseSelf();
+}
+
+void FGeneratedWrappedStructType::FreeUnreferencedRetiredMembers()
+{
+	// Needs Python alive
+	if (!Py_IsInitialized())
+	{
+		return;
+	}
+
+	FPyScopedGIL GIL;
+	RetiredGetSets.RemoveAllSwap([](FRetiredGeneratedWrappedGetSets& InRetiredGetSets)
+	{
+		InRetiredGetSets.ReleaseUnreferencedDescrs();
+		return InRetiredGetSets.IsUnreferenced();
+	});
+	SetHasRetiredMembers(RetiredGetSets.Num() > 0);
+}
+
+void FGeneratedWrappedStructType::Finalize_RebuildDescriptors()
+{
+	FGeneratedWrappedType::Finalize_RebuildDescriptors();
+
+	// Execute Python code within this block
+	{
+		// PyType_Ready is done, so the descriptors have to be added by hand
+		FPyScopedGIL GIL;
+		for (PyGetSetDef& PyGetSet : GetSets.PyGetSets)
+		{
+			if (!PyGetSet.name)
+			{
+				continue;
+			}
+
+			FPyObjectPtr PyGetSetDesc = FPyObjectPtr::StealReference(PyDescr_NewGetSet(&PyType, &PyGetSet));
+			if (!PyGetSetDesc || PyDict_SetItemString(PyType.tp_dict, PyGetSet.name, PyGetSetDesc) != 0)
+			{
+				PyUtil::LogPythonError();
+			}
+		}
+	}
+}
 
 void FGeneratedWrappedClassType::Finalize_PreReady()
 {
@@ -828,8 +1081,150 @@ void FGeneratedWrappedClassType::Finalize_PostReady()
 	// Execute Python code within this block
 	{
 		FPyScopedGIL GIL;
+
+		// Held from creation, as a reparent can let Python replace the dict entry
+		const UClass* Class = MetaData ? Cast<const UClass>(MetaData->GetMetaType()) : nullptr;
+		if (Class && IsBlueprintGeneratedClass(Class))
+		{
+			GetSets.HoldPyGetSetDescrs(PyType);
+		}
+
 		FPyMethodWithClosureDef::AddMethods(Methods.PyMethods.GetData(), &PyType);
 		FPyConstantDef::AddConstantsToType(Constants.PyConstants.GetData(), &PyType);
+	}
+}
+
+void FGeneratedWrappedClassType::Reset_CleansePyType()
+{
+	// Execute Python code within this block
+	{
+		// Unregister what Finalize_PostReady added, or a rebuild leaves removed members callable
+		FPyScopedGIL GIL;
+		for (const FGeneratedWrappedMethod& TypeMethod : Methods.TypeMethods)
+		{
+			PyDict_DelItemString(PyType.tp_dict, TypeMethod.MethodName.GetData());
+		}
+		for (const FGeneratedWrappedConstant& TypeConstant : Constants.TypeConstants)
+		{
+			PyDict_DelItemString(PyType.tp_dict, TypeConstant.ConstantName.GetData());
+		}
+
+		GetSets.RemoveFromPyType(PyType);
+
+		// Deleting a name that is not in the dict is harmless, but the error it sets would leak into the next Python call
+		PyErr_Clear();
+
+		// Python's attribute cache still points at the descriptors that were just released
+		PyType_Modified(&PyType);
+	}
+
+	PyType.tp_getset = nullptr;
+
+	FGeneratedWrappedType::Reset_CleansePyType();
+}
+
+bool FGeneratedWrappedClassType::FRetiredMembers::FreeUnreferenced()
+{
+	check(PyGILState_Check());
+
+	Methods.RemoveAllSwap([](const FRetiredGeneratedWrappedMethods& InRetiredMethods) { return InRetiredMethods.IsUnreferenced(); });
+	Constants.RemoveAllSwap([](const FRetiredGeneratedWrappedConstants& InRetiredConstants) { return InRetiredConstants.IsUnreferenced(); });
+	GetSets.RemoveAllSwap([](FRetiredGeneratedWrappedGetSets& InRetiredGetSets)
+	{
+		InRetiredGetSets.ReleaseUnreferencedDescrs();
+		return InRetiredGetSets.IsUnreferenced();
+	});
+
+	return Methods.Num() > 0 || GetSets.Num() > 0 || Constants.Num() > 0;
+}
+
+FGeneratedWrappedClassType::FRetiredMembers& FGeneratedWrappedClassType::GetOrCreateRetiredMembers()
+{
+	if (!RetiredMembers)
+	{
+		RetiredMembers = MakeUnique<FRetiredMembers>();
+		SetHasRetiredMembers(true);
+	}
+
+	return *RetiredMembers;
+}
+
+void FGeneratedWrappedClassType::FreeUnreferencedRetiredMembers()
+{
+	// Needs Python alive
+	if (!RetiredMembers || !Py_IsInitialized())
+	{
+		return;
+	}
+
+	FPyScopedGIL GIL;
+	if (!RetiredMembers->FreeUnreferenced())
+	{
+		RetiredMembers.Reset();
+		SetHasRetiredMembers(false);
+	}
+}
+
+void FGeneratedWrappedClassType::Reset_CleanseSelf()
+{
+	// Python may hold raw pointers into these, so retire them rather than destroy them
+	if (Methods.TypeMethods.IsEmpty())
+	{
+		Methods.PyMethods.Reset();
+	}
+	else
+	{
+		GetOrCreateRetiredMembers().Methods.Emplace(MoveTemp(Methods));
+	}
+
+	if (GetSets.TypeGetSets.IsEmpty())
+	{
+		GetSets.PyGetSets.Reset();
+	}
+	else
+	{
+		GetOrCreateRetiredMembers().GetSets.Emplace(MoveTemp(GetSets));
+	}
+
+	if (Constants.TypeConstants.IsEmpty())
+	{
+		Constants.PyConstants.Reset();
+	}
+	else
+	{
+		GetOrCreateRetiredMembers().Constants.Emplace(MoveTemp(Constants));
+	}
+
+	// Frees what was just retired unless Python still uses it
+	FreeUnreferencedRetiredMembers();
+
+	PropertyDocs.Reset();
+	FieldTracker = FGeneratedWrappedFieldTracker();
+
+	FGeneratedWrappedType::Reset_CleanseSelf();
+}
+
+void FGeneratedWrappedClassType::Finalize_RebuildDescriptors()
+{
+	FGeneratedWrappedType::Finalize_RebuildDescriptors();
+
+	// Execute Python code within this block
+	{
+		// Only PyType_Ready set tp_getset, so add the property descriptors by hand from the defs Finalize sized here
+		FPyScopedGIL GIL;
+		for (PyGetSetDef& PyGetSet : GetSets.PyGetSets)
+		{
+			if (!PyGetSet.name)
+			{
+				continue;
+			}
+
+			FPyObjectPtr PyGetSetDesc = FPyObjectPtr::StealReference(PyDescr_NewGetSet(&PyType, &PyGetSet));
+			if (!PyGetSetDesc || PyDict_SetItemString(PyType.tp_dict, PyGetSet.name, PyGetSetDesc) != 0)
+			{
+				PyUtil::LogPythonError();
+			}
+		}
 	}
 }
 
@@ -990,23 +1385,60 @@ void AddStructInitParam(const FProperty* InUnrealProp, const TCHAR* InPythonAttr
 	InitParam.ParamDefaultValue = FString();
 }
 
+namespace
+{
+	/**
+	 * A function's own documentation and display meta-data shares the namespace of its parameter defaults, so a
+	 * parameter of a native function named after one of these keys (such as "Comment") must not read the function's
+	 * value as its default. Other function meta-data keys can still clash.
+	 * Blueprint functions are excluded: the Blueprint compiler writes each input's default after the function's own
+	 * meta-data, so for them the key always holds the parameter's default.
+	 */
+	bool IsFunctionDocumentationMetaDataKey(const UFunction* InFunc, const FName InKey)
+	{
+		const UClass* OwnerClass = InFunc->GetOwnerClass();
+		if (OwnerClass && !OwnerClass->HasAnyClassFlags(CLASS_Native))
+		{
+			return false;
+		}
+
+		static const FName DocumentationMetaDataKeys[] = { "Comment", "ToolTip", "ShortToolTip", "DisplayName", "Category", "Keywords", "CompactNodeTitle" };
+		for (const FName DocumentationMetaDataKey : DocumentationMetaDataKeys)
+		{
+			if (InKey == DocumentationMetaDataKey)
+			{
+				return true;
+			}
+		}
+		return false;
+	}
+}
+
 void ExtractFunctionParams(const UFunction* InFunc, TArray<FGeneratedWrappedMethodParameter>& OutInputParams, TArray<FGeneratedWrappedMethodParameter>& OutOutputParams)
 {
-	auto AddGeneratedWrappedMethodParameter = [InFunc](const FProperty* InParam, TArray<FGeneratedWrappedMethodParameter>& OutParams)
+	// bCalculateDefaultValue is false for output/return parameters: only input parameters can be given a default by Python
+	auto AddGeneratedWrappedMethodParameter = [InFunc](const FProperty* InParam, TArray<FGeneratedWrappedMethodParameter>& OutParams, const bool bCalculateDefaultValue)
 	{
 		const FString ParamName = InParam->GetName();
-		FString PythonParamName = PythonizePropertyName(ParamName, EPythonizeNameCase::Lower);
-		const FName DefaultValueMetaDataKey = *FString::Printf(TEXT("CPP_Default_%s"), *ParamName);
+
+		FString PythonParamName = GetParameterPythonName(InParam);
 
 		FGeneratedWrappedMethodParameter& GeneratedWrappedMethodParam = OutParams.AddDefaulted_GetRef();
 		GeneratedWrappedMethodParam.ParamName = TCHARToUTF8Buffer(*PythonParamName);
 		GeneratedWrappedMethodParam.ParamProp = InParam;
+
+		if (!bCalculateDefaultValue)
+		{
+			return;
+		}
+
+		const FName DefaultValueMetaDataKey = *FString::Printf(TEXT("CPP_Default_%s"), *ParamName);
 		if (InFunc->HasMetaData(DefaultValueMetaDataKey))
 		{
 			// This is a default specified in C++ that UHT was able to parse and set as meta-data
 			GeneratedWrappedMethodParam.ParamDefaultValue = InFunc->GetMetaData(DefaultValueMetaDataKey);
 		}
-		else if (InFunc->HasMetaData(InParam->GetFName()))
+		else if (InFunc->HasMetaData(InParam->GetFName()) && !IsFunctionDocumentationMetaDataKey(InFunc, InParam->GetFName()))
 		{
 			// This is either a default specified in Blueprint, or specified in C++ directly as meta-data
 			// (ie, because UHT can't parse the C++ default argument, eg, a default TMap argument)
@@ -1038,21 +1470,44 @@ void ExtractFunctionParams(const UFunction* InFunc, TArray<FGeneratedWrappedMeth
 
 	if (const FProperty* ReturnProp = InFunc->GetReturnProperty())
 	{
-		AddGeneratedWrappedMethodParameter(ReturnProp, OutOutputParams);
+		AddGeneratedWrappedMethodParameter(ReturnProp, OutOutputParams, /*bCalculateDefaultValue*/false);
 	}
 
+	// Python only allows a contiguous trailing run of optional input parameters, unlike a UFUNCTION which may have a 
+	// meta-data defined default on a parameter that is followed by a later parameter with no default at all.
+	// PendingDefaultRunStart tracks the start of the current unbroken run of defaulted input parameters as we go; 
+	// if a later parameter turns out to have no default, that run wasn't trailing after all, so clear it rather than 
+	// letting callers silently skip an argument they didn't intend to default.
+	int32 PendingDefaultRunStart = INDEX_NONE;
 	for (TFieldIterator<const FProperty> ParamIt(InFunc); ParamIt; ++ParamIt)
 	{
 		const FProperty* Param = *ParamIt;
 
 		if (PyUtil::IsInputParameter(Param))
 		{
-			AddGeneratedWrappedMethodParameter(Param, OutInputParams);
+			AddGeneratedWrappedMethodParameter(Param, OutInputParams, /*bCalculateDefaultValue*/true);
+
+			if (OutInputParams.Last().ParamDefaultValue.IsSet())
+			{
+				if (PendingDefaultRunStart == INDEX_NONE)
+				{
+					PendingDefaultRunStart = OutInputParams.Num() - 1;
+				}
+			}
+			else if (PendingDefaultRunStart != INDEX_NONE)
+			{
+				for (int32 ClearIndex = PendingDefaultRunStart; ClearIndex < OutInputParams.Num() - 1; ++ClearIndex)
+				{
+					UE_LOGF(LogPython, Verbose, "Discarding non-contiguous default value for '%ls' since '%ls' does not have a default value", *OutInputParams[ClearIndex].ParamProp->GetPathName(), *OutInputParams.Last().ParamProp->GetPathName());
+					OutInputParams[ClearIndex].ParamDefaultValue.Reset();
+				}
+				PendingDefaultRunStart = INDEX_NONE;
+			}
 		}
 
 		if (PyUtil::IsOutputParameter(Param))
 		{
-			AddGeneratedWrappedMethodParameter(Param, OutOutputParams);
+			AddGeneratedWrappedMethodParameter(Param, OutOutputParams, /*bCalculateDefaultValue*/false);
 		}
 	}
 }
@@ -1415,7 +1870,7 @@ bool InvokePythonCallableFromUnrealFunctionThunk(FPyObjectPtr InSelf, PyObject* 
 	return true;
 }
 
-PyObject* GetPropertyValue(const UStruct* InStruct, const void* InStructData, const FGeneratedWrappedProperty& InPropDef, const char *InAttributeName, PyObject* InOwnerPyObject, const TCHAR* InErrorCtxt)
+bool ValidatePropertyDeprecation(const UStruct* InStruct, const FGeneratedWrappedProperty& InPropDef, const char *InAttributeName, const TCHAR* InErrorCtxt)
 {
 	// Has this property been deprecated?
 	if (InStruct && InPropDef.Prop && InPropDef.DeprecationMessage.IsSet())
@@ -1425,44 +1880,39 @@ PyObject* GetPropertyValue(const UStruct* InStruct, const void* InStructData, co
 		if (InPropDef.Prop->HasAnyPropertyFlags(CPF_Deprecated))
 		{
 			PyUtil::SetPythonError(PyExc_DeprecationWarning, InErrorCtxt, *FormattedDeprecationMessage);
-			return nullptr;
+			return false;
 		}
 		else
 		{
 			if (PyUtil::SetPythonWarning(PyExc_DeprecationWarning, InErrorCtxt, *FormattedDeprecationMessage) == -1)
 			{
 				// -1 from SetPythonWarning means the warning should be an exception
-				return nullptr;
+				return false;
 			}
 		}
+	}
+
+	return true;
+}
+
+PyObject* GetPropertyValue(const UStruct* InStruct, const void* InStructData, const FGeneratedWrappedProperty& InPropDef, const char *InAttributeName, PyObject* InOwnerPyObject, const TCHAR* InErrorCtxt)
+{
+	if (!ValidatePropertyDeprecation(InStruct, InPropDef, InAttributeName, InErrorCtxt))
+	{
+		return nullptr;
 	}
 
 	return PyUtil::GetPropertyValue(InStruct, InStructData, InPropDef.Prop, InAttributeName, InOwnerPyObject, InErrorCtxt);
 }
 
-int SetPropertyValue(const UStruct* InStruct, void* InStructData, PyObject* InValue, const FGeneratedWrappedProperty& InPropDef, const char *InAttributeName, const FPropertyAccessChangeNotify* InChangeNotify, const uint64 InReadOnlyFlags, const bool InOwnerIsTemplate, const TCHAR* InErrorCtxt, const TConstArrayView<void*>& InArchetypeInstContainers)
+int SetPropertyValue(const UStruct* InStruct, void* InStructData, PyObject* InValue, const FGeneratedWrappedProperty& InPropDef, const char *InAttributeName, const FPropertyAccessChangeNotify* InChangeNotify, const uint64 InReadOnlyFlags, const bool InOwnerIsTemplate, const TCHAR* InErrorCtxt, const TConstArrayView<void*>& InArchetypeInstContainers, const UObject* InOwnerObject)
 {
-	// Has this property been deprecated?
-	if (InStruct && InPropDef.Prop && InPropDef.DeprecationMessage.IsSet())
+	if (!ValidatePropertyDeprecation(InStruct, InPropDef, InAttributeName, InErrorCtxt))
 	{
-		// If the property is fully deprecated (rather than just renamed) it can no longer be accessed and cause an error rather than a warning
-		const FString FormattedDeprecationMessage = FString::Printf(TEXT("Property '%s' on '%s' is deprecated: %s"), UTF8_TO_TCHAR(InAttributeName), *InStruct->GetName(), *InPropDef.DeprecationMessage.GetValue());
-		if (InPropDef.Prop->HasAnyPropertyFlags(CPF_Deprecated))
-		{
-			PyUtil::SetPythonError(PyExc_DeprecationWarning, InErrorCtxt, *FormattedDeprecationMessage);
-			return -1;
-		}
-		else
-		{
-			if (PyUtil::SetPythonWarning(PyExc_DeprecationWarning, InErrorCtxt, *FormattedDeprecationMessage) == -1)
-			{
-				// -1 from SetPythonWarning means the warning should be an exception
-				return -1;
-			}
-		}
+		return -1;
 	}
 
-	return PyUtil::SetPropertyValue(InStruct, InStructData, InValue, InPropDef.Prop, InAttributeName, InChangeNotify, InReadOnlyFlags, InOwnerIsTemplate, InErrorCtxt, InArchetypeInstContainers);
+	return PyUtil::SetPropertyValue(InStruct, InStructData, InValue, InPropDef.Prop, InAttributeName, InChangeNotify, InReadOnlyFlags, InOwnerIsTemplate, InErrorCtxt, InArchetypeInstContainers, InOwnerObject);
 }
 
 FString BuildFunctionDocString(const UFunction* InFunc, const FString& InFuncPythonName, const TArray<FGeneratedWrappedMethodParameter>& InInputParams, const TArray<FGeneratedWrappedMethodParameter>& InOutputParams, const bool* InStaticOverride)
@@ -1536,8 +1986,20 @@ FString BuildFunctionDocString(const UFunction* InFunc, const FString& InFuncPyt
 
 bool IsScriptExposedClass(const UClass* InClass)
 {
+	// PythonType overrides NotBlueprintType, so keep walking after one is found to look for a PythonType on a parent
+	bool bIsBlockedByNotBlueprintType = false;
 	for (const UClass* ParentClass = InClass; ParentClass; ParentClass = ParentClass->GetSuperClass())
 	{
+		if (ParentClass->HasMetaData(PythonTypeMetaDataKey))
+		{
+			return true;
+		}
+
+		if (bIsBlockedByNotBlueprintType)
+		{
+			continue;
+		}
+
 		if (IsBlueprintGeneratedClass(ParentClass))
 		{
 			return true;
@@ -1550,7 +2012,7 @@ bool IsScriptExposedClass(const UClass* InClass)
 
 		if (ParentClass->GetBoolMetaData(NotBlueprintTypeMetaDataKey))
 		{
-			return false;
+			bIsBlockedByNotBlueprintType = true;
 		}
 	}
 
@@ -1559,8 +2021,20 @@ bool IsScriptExposedClass(const UClass* InClass)
 
 bool IsScriptExposedStruct(const UScriptStruct* InStruct)
 {
+	// PythonType overrides NotBlueprintType, so keep walking after one is found to look for a PythonType on a parent
+	bool bIsBlockedByNotBlueprintType = false;
 	for (const UScriptStruct* ParentStruct = InStruct; ParentStruct; ParentStruct = Cast<UScriptStruct>(ParentStruct->GetSuperStruct()))
 	{
+		if (ParentStruct->HasMetaData(PythonTypeMetaDataKey))
+		{
+			return true;
+		}
+
+		if (bIsBlockedByNotBlueprintType)
+		{
+			continue;
+		}
+
 		if (IsBlueprintGeneratedStruct(ParentStruct))
 		{
 			return true;
@@ -1573,7 +2047,7 @@ bool IsScriptExposedStruct(const UScriptStruct* InStruct)
 
 		if (ParentStruct->GetBoolMetaData(NotBlueprintTypeMetaDataKey))
 		{
-			return false;
+			bIsBlockedByNotBlueprintType = true;
 		}
 	}
 
@@ -1587,7 +2061,8 @@ bool IsScriptExposedEnum(const UEnum* InEnum)
 		return true;
 	}
 
-	if (InEnum->GetBoolMetaData(BlueprintTypeMetaDataKey))
+	// UEnum::HasMetaData hides the FName overload of UField::HasMetaData
+	if (InEnum->GetBoolMetaData(BlueprintTypeMetaDataKey) || InEnum->UField::HasMetaData(PythonTypeMetaDataKey))
 	{
 		return true;
 	}
@@ -1608,14 +2083,79 @@ bool IsScriptExposedEnumEntry(const UEnum* InEnum, int32 InEnumEntryIndex)
 
 bool IsScriptExposedProperty(const FProperty* InProp)
 {
-	return !InProp->HasMetaData(ScriptNoExportMetaDataKey) 
-		&& InProp->HasAnyPropertyFlags(CPF_BlueprintVisible | CPF_BlueprintAssignable);
+	return !InProp->HasMetaData(ScriptNoExportMetaDataKey)
+		&& (InProp->HasAnyPropertyFlags(CPF_BlueprintVisible | CPF_BlueprintAssignable) || IsPythonMetaDataOnlyProperty(InProp));
+}
+
+bool HasPythonPropertyMetaData(const FProperty* InProp)
+{
+	return InProp->HasMetaData(PythonReadOnlyMetaDataKey) || InProp->HasMetaData(PythonReadWriteMetaDataKey);
+}
+
+// Validates a property that is already known to have PythonReadOnly or PythonReadWrite
+static bool ValidateTaggedPythonPropertyMetaData(const FProperty* InProp, FString* OutError)
+{
+	auto Fail = [OutError](const TCHAR* InReason)
+	{
+		if (OutError)
+		{
+			*OutError = InReason;
+		}
+		return false;
+	};
+
+	if (InProp->HasMetaData(PythonReadOnlyMetaDataKey) && InProp->HasMetaData(PythonReadWriteMetaDataKey))
+	{
+		return Fail(TEXT("cannot be marked as both PythonReadOnly and PythonReadWrite"));
+	}
+
+	if (InProp->HasAnyPropertyFlags(CPF_Edit | CPF_BlueprintVisible | CPF_BlueprintAssignable))
+	{
+		return Fail(TEXT("cannot be marked as PythonReadOnly or PythonReadWrite as it is already exposed by its editor or Blueprint flags"));
+	}
+
+	if (InProp->HasMetaData(ScriptNoExportMetaDataKey))
+	{
+		return Fail(TEXT("cannot be marked as PythonReadOnly or PythonReadWrite as it is also marked as ScriptNoExport"));
+	}
+
+	return true;
+}
+
+bool ValidatePythonPropertyMetaData(const FProperty* InProp, FString* OutError)
+{
+	return !HasPythonPropertyMetaData(InProp) || ValidateTaggedPythonPropertyMetaData(InProp, OutError);
+}
+
+bool IsPythonMetaDataOnlyProperty(const FProperty* InProp)
+{
+	// Test the flags first as they're cheaper than the meta-data lookups, and most exposed properties have them
+	// An invalid property is treated as untagged
+	return !InProp->HasAnyPropertyFlags(CPF_Edit | CPF_BlueprintVisible | CPF_BlueprintAssignable)
+		&& HasPythonPropertyMetaData(InProp)
+		&& ValidateTaggedPythonPropertyMetaData(InProp, nullptr);
+}
+
+bool IsPythonMetaDataReadOnlyProperty(const FProperty* InProp, const uint64 InReadOnlyFlags)
+{
+	// PythonReadOnly behaves like VisibleAnywhere, so it is read-only wherever the caller treats CPF_EditConst as read-only
+	return InProp->HasMetaData(PythonReadOnlyMetaDataKey) && (InReadOnlyFlags & CPF_EditConst) != 0;
+}
+
+bool IsPythonReadOnlyProperty(const FProperty* InProp, const uint64 InReadOnlyFlags)
+{
+	if (IsPythonMetaDataOnlyProperty(InProp))
+	{
+		return IsPythonMetaDataReadOnlyProperty(InProp, InReadOnlyFlags);
+	}
+
+	return InProp->HasAnyPropertyFlags(InReadOnlyFlags);
 }
 
 bool IsScriptExposedFunction(const UFunction* InFunc)
 {
 	return !InFunc->HasMetaData(ScriptNoExportMetaDataKey)
-		&& InFunc->HasAnyFunctionFlags(FUNC_BlueprintCallable | FUNC_BlueprintEvent)
+		&& (InFunc->HasAnyFunctionFlags(FUNC_BlueprintCallable | FUNC_BlueprintEvent) || InFunc->HasMetaData(PythonCallableMetaDataKey))
 		&& !InFunc->HasMetaData(BlueprintGetterMetaDataKey)
 		&& !InFunc->HasMetaData(BlueprintSetterMetaDataKey)
 		&& !InFunc->HasMetaData(BlueprintInternalUseOnlyMetaDataKey)
@@ -1654,14 +2194,86 @@ bool IsBlueprintGeneratedClass(const UClass* InClass)
 	return ClassObject->IsA<UBlueprintGeneratedClass>();
 }
 
+void FreeUnreferencedRetiredMembers()
+{
+	// Backwards, as an emptied type swaps itself out of the list
+	for (int32 TypeIndex = GTypesWithRetiredMembers.Num() - 1; TypeIndex >= 0; --TypeIndex)
+	{
+		GTypesWithRetiredMembers[TypeIndex]->FreeUnreferencedRetiredMembers();
+	}
+}
+
+bool IsBlueprintSkeletonClass(const UClass* InClass)
+{
+	const UBlueprintCore* Blueprint = Cast<UBlueprintCore>(InClass->ClassGeneratedBy);
+	return Blueprint && Blueprint->SkeletonGeneratedClass.Get() == InClass;
+}
+
+bool IsBlueprintLevelScriptClass(const UClass* InClass)
+{
+	return InClass->ClassGeneratedBy && InClass->ClassGeneratedBy->IsA<ULevelScriptBlueprint>();
+}
+
+bool ShouldWrapBlueprintClass(const UClass* InClass)
+{
+	return IsBlueprintGeneratedClass(InClass)
+		&& !IsBlueprintSkeletonClass(InClass)
+		&& !IsBlueprintLevelScriptClass(InClass)
+		&& !InClass->HasAnyClassFlags(CLASS_NewerVersionExists);
+}
+
 bool IsBlueprintGeneratedStruct(const UScriptStruct* InStruct)
 {
 	return InStruct->IsA<UUserDefinedStruct>();
 }
 
+bool ShouldWrapBlueprintStruct(const UScriptStruct* InStruct)
+{
+	// Mid-edit or failed structs have no valid default instance
+	const UUserDefinedStruct* UserDefinedStruct = Cast<UUserDefinedStruct>(InStruct);
+	return UserDefinedStruct && UserDefinedStruct->Status == UDSS_UpToDate;
+}
+
 bool IsBlueprintGeneratedEnum(const UEnum* InEnum)
 {
 	return InEnum->IsA<UUserDefinedEnum>();
+}
+
+bool IsBlueprintAuthoredField(const FFieldVariant& InField)
+{
+	const UClass* OwnerClass = InField.GetOwnerClass();
+	if (OwnerClass && IsBlueprintGeneratedClass(OwnerClass))
+	{
+		return true;
+	}
+
+	// UDS members are Blueprint authored too
+	const FField* Field = InField.ToField();
+	const UScriptStruct* OwnerStruct = Field ? Cast<UScriptStruct>(Field->GetOwnerStruct()) : nullptr;
+	return OwnerStruct && IsBlueprintGeneratedStruct(OwnerStruct);
+}
+
+bool IsMulticastDelegate(const UFunction* InDelegateSignature)
+{
+	// This flag is for the native C++ multicast delegate macros
+	if (InDelegateSignature->HasAnyFunctionFlags(FUNC_MulticastDelegate))
+	{
+		return true;
+	}
+
+	// A Blueprint event dispatcher carries no such flag, so ask whether it declares a multicast property bound to it
+	if (const UClass* OwnerClass = InDelegateSignature->GetOwnerClass())
+	{
+		for (TFieldIterator<const FMulticastDelegateProperty> PropIt(OwnerClass, EFieldIteratorFlags::IncludeSuper, EFieldIteratorFlags::IncludeDeprecated); PropIt; ++PropIt)
+		{
+			if (PropIt->SignatureFunction == InDelegateSignature)
+			{
+				return true;
+			}
+		}
+	}
+
+	return false;
 }
 
 bool IsDeprecatedClass(const UClass* InClass, FString* OutDeprecationMessage)
@@ -1850,6 +2462,26 @@ bool IsValidName(FStringView InName, FText* OutError)
 				*OutError = FText::Format(NSLOCTEXT("PyGenUtil", "InvalidName_RestrictedCharacter", "Name contains '{0}' which is invalid for Python"), FText::AsCultureInvariant(FString::ConstructFromPtrSize(&Char, 1)));
 			}
 			return false;
+		}
+	}
+
+	return true;
+}
+
+bool SanitizeBlueprintAuthoredName(FString& InOutName)
+{
+	// A name that isn't pure ANSI is left untouched, since the sanitized result would be very mangled
+	if (!FCString::IsPureAnsi(*InOutName))
+	{
+		return false;
+	}
+
+	// Blueprint only rejects '.' in a name, so anything else Python cannot use has to become an underscore
+	for (TCHAR& Char : InOutName)
+	{
+		if (!FChar::IsAlnum(Char))
+		{
+			Char = TEXT('_');
 		}
 	}
 
@@ -2508,7 +3140,12 @@ void PythonizeStructValueImpl(const UScriptStruct* InStruct, const void* InStruc
 		const FString MakeBreakName = InStruct->GetMetaData(InKey);
 		if (!MakeBreakName.IsEmpty())
 		{
-			return FindObject<UFunction>(nullptr, *MakeBreakName, EFindObjectFlags::ExactClass);
+			// Mirror SetMakeFunction/SetBreakFunction, which fall back to the generic make/break for CustomThunk functions
+			if (const UFunction* MakeBreakFunc = FindObject<UFunction>(nullptr, *MakeBreakName, EFindObjectFlags::ExactClass);
+				MakeBreakFunc && !MakeBreakFunc->HasMetaData(CustomThunkMetaDataKey))
+			{
+				return MakeBreakFunc;
+			}
 		}
 		return nullptr;
 	};
@@ -2810,7 +3447,7 @@ bool GetFieldPythonNameFromMetaDataImpl(const FFieldVariant& InField, const FNam
 				{
 					const FString FieldPathName = InField.IsUObject() ? InField.Get<UField>()->GetPathName() : InField.Get<FField>()->GetPathName();
 
-					REPORT_PYTHON_GENERATION_ISSUE(Error, TEXT("'%s' has an invalid '%s' meta-data value '%s': %s."), *FieldPathName, *InMetaDataKey.ToString(), *OutFieldName, *ValidationError.ToString());
+					REPORT_PYTHON_GENERATION_ISSUE(Error, "'%ls' has an invalid '%ls' meta-data value '%ls': %ls.", *FieldPathName, *InMetaDataKey.ToString(), *OutFieldName, *ValidationError.ToString());
 				}
 				
 			}
@@ -2857,7 +3494,7 @@ bool GetDeprecatedFieldPythonNamesFromMetaDataImpl(const FFieldVariant& InField,
 					FText ValidationError;
 					if (!IsValidName(FieldNamePart, &ValidationError))
 					{
-						REPORT_PYTHON_GENERATION_ISSUE(Error, TEXT("'%s' has an invalid '%s' meta-data value '%s' (from '%s'): %s."), *FieldPathName, *InMetaDataKey.ToString(), *FieldNamePart, *FieldName, *ValidationError.ToString());
+						REPORT_PYTHON_GENERATION_ISSUE(Error, "'%ls' has an invalid '%ls' meta-data value '%ls' (from '%ls'): %ls.", *FieldPathName, *InMetaDataKey.ToString(), *FieldNamePart, *FieldName, *ValidationError.ToString());
 					}
 
 					FString DeprecatedFieldPathName = FieldPathName;
@@ -3125,7 +3762,7 @@ FString GetEnumEntryPythonName(const UEnum* InEnum, const int32 InEntryIndex)
 			FText ValidationError;
 			if (!IsValidName(EnumEntryName, &ValidationError))
 			{
-				REPORT_PYTHON_GENERATION_ISSUE(Error, TEXT("'%s' has an invalid 'ScriptName' meta-data value '%s': %s."), *InEnum->GetPathName(), *EnumEntryName, *ValidationError.ToString());
+				REPORT_PYTHON_GENERATION_ISSUE(Error, "'%ls' has an invalid 'ScriptName' meta-data value '%ls': %ls.", *InEnum->GetPathName(), *EnumEntryName, *ValidationError.ToString());
 			}
 		}
 	}
@@ -3134,20 +3771,9 @@ FString GetEnumEntryPythonName(const UEnum* InEnum, const int32 InEntryIndex)
 	if (IsBlueprintGeneratedEnum(InEnum))
 	{
 		EnumEntryName = InEnum->GetAuthoredNameStringByIndex(InEntryIndex);
-		if (FCString::IsPureAnsi(*EnumEntryName))
+		if (!SanitizeBlueprintAuthoredName(EnumEntryName))
 		{
-			// Sanitize out any invalid characters in the name
-			for (TCHAR& Char : EnumEntryName)
-			{
-				if (!FChar::IsAlnum(Char))
-				{
-					Char = TEXT('_');
-				}
-			}
-		}
-		else
-		{
-			// If the name isn't pure-ANSI then don't attempt to sanitize it as the result will be very mangled
+			// Fall back to the internal name, since the authored one could not be sanitized
 			EnumEntryName.Reset();
 		}
 	}
@@ -3192,7 +3818,7 @@ TArray<FString> GetDeprecatedEnumEntryPythonNames(const UEnum* InEnum, const int
 				FText ValidationError;
 				if (!IsValidName(EnumEntryNamePart, &ValidationError))
 				{
-					REPORT_PYTHON_GENERATION_ISSUE(Error, TEXT("'%s' has an invalid 'ScriptName' meta-data value '%s' (from '%s'): %s."), *InEnum->GetPathName(), *EnumEntryNamePart, *EnumEntryName, *ValidationError.ToString());
+					REPORT_PYTHON_GENERATION_ISSUE(Error, "'%ls' has an invalid 'ScriptName' meta-data value '%ls' (from '%ls'): %ls.", *InEnum->GetPathName(), *EnumEntryNamePart, *EnumEntryName, *ValidationError.ToString());
 				}
 
 				EnumEntryNamePart = PythonizeName(EnumEntryNamePart, EPythonizeNameCase::Upper);
@@ -3213,6 +3839,12 @@ FString GetDelegatePythonName(const UFunction* InDelegateSignature)
 FString GetFunctionPythonName(const UFunction* InFunc)
 {
 	FString FuncName = GetFieldPythonNameImpl(InFunc, ScriptNameMetaDataKey);
+
+	if (IsBlueprintAuthoredField(InFunc))
+	{
+		SanitizeBlueprintAuthoredName(FuncName);
+	}
+
 	return PythonizeName(FuncName, EPythonizeNameCase::Lower);
 }
 
@@ -3295,10 +3927,51 @@ TArray<TTuple<FSoftObjectPath, FString>> GetDeprecatedScriptConstantPythonNames(
 	return ScriptConstantNames;
 }
 
+namespace
+{
+
+/** Display name for a UDS member (the raw name has a GUID suffix), otherwise the raw name */
+FString GetAuthoredPropertyName(const FProperty* InProp)
+{
+	// ScriptName wins
+	FString PropName;
+	if (GetFieldPythonNameFromMetaDataImpl(InProp, ScriptNameMetaDataKey, PropName))
+	{
+		return PropName;
+	}
+
+	if (const UUserDefinedStruct* OwnerStruct = Cast<UUserDefinedStruct>(InProp->GetOwnerStruct()))
+	{
+		return OwnerStruct->GetAuthoredNameForField(InProp);
+	}
+
+	return GetFieldPythonNameImpl(InProp, ScriptNameMetaDataKey);
+}
+
+}
+
 FString GetPropertyPythonName(const FProperty* InProp)
 {
-	FString PropName = GetFieldPythonNameImpl(InProp, ScriptNameMetaDataKey);
+	FString PropName = GetAuthoredPropertyName(InProp);
+
+	if (IsBlueprintAuthoredField(InProp))
+	{
+		SanitizeBlueprintAuthoredName(PropName);
+	}
+
 	return PythonizePropertyName(PropName, EPythonizeNameCase::Lower);
+}
+
+FString GetParameterPythonName(const FProperty* InParam)
+{
+	FString ParamName = InParam->GetName();
+
+	if (IsBlueprintAuthoredField(InParam))
+	{
+		SanitizeBlueprintAuthoredName(ParamName);
+	}
+
+	return PythonizePropertyName(ParamName, EPythonizeNameCase::Lower);
 }
 
 TArray<TTuple<FSoftObjectPath, FString>> GetDeprecatedPropertyPythonNames(const FProperty* InProp)
@@ -3394,15 +4067,19 @@ FString GetPropertyTypePythonName(const FProperty* InProp, const bool InIncludeU
 	}
 	if (const FObjectPropertyBase* ObjProp = CastField<const FObjectPropertyBase>(InProp))
 	{
+		// The class is null when its asset was force-deleted or failed to load
+		const UClass* PropertyClass = ObjProp->PropertyClass ? ObjProp->PropertyClass.Get() : UObject::StaticClass();
 		return (EnumHasAnyFlags(InPythonizeFlags, EPythonizeFlags::WithOptionalType))
-			? FString::Printf(TEXT("Optional[%s%s]"), UnrealNamespace, *GetClassPythonName(ObjProp->PropertyClass)) // None can be assigned to object.
-			: FString::Printf(TEXT("%s%s"), UnrealNamespace, *GetClassPythonName(ObjProp->PropertyClass));
+			? FString::Printf(TEXT("Optional[%s%s]"), UnrealNamespace, *GetClassPythonName(PropertyClass)) // None can be assigned to object.
+			: FString::Printf(TEXT("%s%s"), UnrealNamespace, *GetClassPythonName(PropertyClass));
 	}
 	if (const FInterfaceProperty* InterfaceProp = CastField<const FInterfaceProperty>(InProp))
 	{
+		// The interface class is null when its asset was force-deleted or failed to load
+		const UClass* InterfaceClass = InterfaceProp->InterfaceClass ? InterfaceProp->InterfaceClass.Get() : UObject::StaticClass();
 		return (EnumHasAnyFlags(InPythonizeFlags, EPythonizeFlags::WithOptionalType))
-			? FString::Printf(TEXT("Optional[%s%s]"), UnrealNamespace, *GetClassPythonName(InterfaceProp->InterfaceClass)) // None can be assigned to Interface.
-			: FString::Printf(TEXT("%s%s"), UnrealNamespace, *GetClassPythonName(InterfaceProp->InterfaceClass));
+			? FString::Printf(TEXT("Optional[%s%s]"), UnrealNamespace, *GetClassPythonName(InterfaceClass)) // None can be assigned to Interface.
+			: FString::Printf(TEXT("%s%s"), UnrealNamespace, *GetClassPythonName(InterfaceClass));
 	}
 	if (const FOptionalProperty* OptionalProperty = CastField<const FOptionalProperty>(InProp))
 	{
@@ -3461,6 +4138,316 @@ FString GetPropertyTypePythonName(const FProperty* InProp, const bool InIncludeU
 #undef GET_PROPERTY_TYPE
 }
 
+namespace Private
+{
+	// Build a `types.GenericAlias` for a single-arg generic (list[T] / set[T]).
+	// Steals nothing; caller owns the returned reference. Returns nullptr on failure
+	// with the Python error already set.
+	PyObject* BuildSingleArgGeneric(PyTypeObject* ContainerType, PyObject* InnerType)
+	{
+		PyObject* Result = PyObject_GetItem((PyObject*)ContainerType, InnerType);
+		Py_DECREF(InnerType);
+		return Result;
+	}
+}
+
+PyObject* GetPythonTypeForProperty(const FProperty* Prop)
+{
+	if (!Prop)
+	{
+		PyUtil::SetPythonError(PyExc_TypeError, TEXT("GetPythonTypeForProperty"), TEXT("Property is null"));
+		return nullptr;
+	}
+
+	// Scalar: bool
+	if (CastField<const FBoolProperty>(Prop))
+	{
+		Py_INCREF(&PyBool_Type);
+		return (PyObject*)&PyBool_Type;
+	}
+
+	// Scalar: int variants
+	if (CastField<const FInt8Property>(Prop) ||
+		CastField<const FInt16Property>(Prop) ||
+		CastField<const FIntProperty>(Prop) ||
+		CastField<const FInt64Property>(Prop) ||
+		CastField<const FUInt16Property>(Prop) ||
+		CastField<const FUInt32Property>(Prop) ||
+		CastField<const FUInt64Property>(Prop))
+	{
+		Py_INCREF(&PyLong_Type);
+		return (PyObject*)&PyLong_Type;
+	}
+
+	// Byte: plain uint8 or enum-backed
+	if (const FByteProperty* ByteProp = CastField<const FByteProperty>(Prop))
+	{
+		if (UEnum* EnumDef = ByteProp->Enum)
+		{
+			PyTypeObject* PyEnumType = FPyWrapperTypeRegistry::Get().GetWrappedEnumType(EnumDef);
+			if (PyEnumType)
+			{
+				Py_INCREF(PyEnumType);
+				return (PyObject*)PyEnumType;
+			}
+		}
+		Py_INCREF(&PyLong_Type);
+		return (PyObject*)&PyLong_Type;
+	}
+
+	// Scalar: real
+	if (CastField<const FFloatProperty>(Prop) || CastField<const FDoubleProperty>(Prop))
+	{
+		Py_INCREF(&PyFloat_Type);
+		return (PyObject*)&PyFloat_Type;
+	}
+
+	// FString -> Python str (no separate wrapper)
+	if (CastField<const FStrProperty>(Prop))
+	{
+		Py_INCREF(&PyUnicode_Type);
+		return (PyObject*)&PyUnicode_Type;
+	}
+
+	// FName -> unreal.Name (distinct wrapper, NOT str â would mis-route in
+	// callers that key behaviour on the Python type, e.g. AsyncResult carrier
+	// lookups that need to distinguish FName carriers from FString carriers).
+	if (CastField<const FNameProperty>(Prop))
+	{
+		Py_INCREF(&PyWrapperNameType);
+		return (PyObject*)&PyWrapperNameType;
+	}
+
+	// FText -> unreal.Text (distinct wrapper, NOT str â same reasoning as FName).
+	if (CastField<const FTextProperty>(Prop))
+	{
+		Py_INCREF(&PyWrapperTextType);
+		return (PyObject*)&PyWrapperTextType;
+	}
+
+	// Enum (modern FEnumProperty form)
+	if (const FEnumProperty* EnumProp = CastField<const FEnumProperty>(Prop))
+	{
+		PyTypeObject* PyEnumType = FPyWrapperTypeRegistry::Get().GetWrappedEnumType(EnumProp->GetEnum());
+		if (!PyEnumType)
+		{
+			PyUtil::SetPythonError(PyExc_TypeError, TEXT("GetPythonTypeForProperty"),
+				*FString::Printf(TEXT("No Python type registered for enum '%s'"), *EnumProp->GetEnum()->GetName()));
+			return nullptr;
+		}
+		Py_INCREF(PyEnumType);
+		return (PyObject*)PyEnumType;
+	}
+
+	// Object pointer
+	if (const FObjectProperty* ObjProp = CastField<const FObjectProperty>(Prop))
+	{
+		PyTypeObject* PyType = FPyWrapperTypeRegistry::Get().GetWrappedClassType(ObjProp->PropertyClass);
+		if (!PyType)
+		{
+			PyUtil::SetPythonError(PyExc_TypeError, TEXT("GetPythonTypeForProperty"),
+				*FString::Printf(TEXT("No Python type registered for class '%s'"), *ObjProp->PropertyClass->GetName()));
+			return nullptr;
+		}
+		Py_INCREF(PyType);
+		return (PyObject*)PyType;
+	}
+
+	// Weak object pointer (TWeakObjectPtr<X>) â surfaces as the wrapped class in Python.
+	if (const FWeakObjectProperty* WeakObjProp = CastField<const FWeakObjectProperty>(Prop))
+	{
+		PyTypeObject* PyType = FPyWrapperTypeRegistry::Get().GetWrappedClassType(WeakObjProp->PropertyClass);
+		if (!PyType)
+		{
+			PyUtil::SetPythonError(PyExc_TypeError, TEXT("GetPythonTypeForProperty"),
+				*FString::Printf(TEXT("No Python type registered for weak object '%s'"), *WeakObjProp->PropertyClass->GetName()));
+			return nullptr;
+		}
+		Py_INCREF(PyType);
+		return (PyObject*)PyType;
+	}
+
+	// Lazy object pointer object pointer (TLazyObjectPtr<X>) â surfaces as the wrapped class in Python.
+	if (const FLazyObjectProperty* LazyObjProp = CastField<const FLazyObjectProperty>(Prop))
+	{
+		PyTypeObject* PyType = FPyWrapperTypeRegistry::Get().GetWrappedClassType(LazyObjProp->PropertyClass);
+		if (!PyType)
+		{
+			PyUtil::SetPythonError(PyExc_TypeError, TEXT("GetPythonTypeForProperty"),
+				*FString::Printf(TEXT("No Python type registered for lazy object '%s'"), *LazyObjProp->PropertyClass->GetName()));
+			return nullptr;
+		}
+		Py_INCREF(PyType);
+		return (PyObject*)PyType;
+	}
+
+	// Class pointer (TSubclassOf<X>). At runtime the value is a UClass instance â
+	// its Python type is `unreal.Class`, NOT `unreal.X`. The MetaClass is only a
+	// subclass-of constraint on which UClass values are legal to store; it does
+	// not change the wrapper type of the value itself. (PythonizeClass forwards
+	// to PythonizeObject with the value's own UClass, which for any UClass* is
+	// always UClass::StaticClass() â unreal.Class.)
+	if (CastField<const FClassProperty>(Prop))
+	{
+		PyTypeObject* PyType = FPyWrapperTypeRegistry::Get().GetWrappedClassType(UClass::StaticClass());
+		if (!PyType)
+		{
+			PyUtil::SetPythonError(PyExc_TypeError, TEXT("GetPythonTypeForProperty"),
+				TEXT("No Python type registered for UClass"));
+			return nullptr;
+		}
+		Py_INCREF(PyType);
+		return (PyObject*)PyType;
+	}
+
+	// Interface
+	if (const FInterfaceProperty* InterfaceProp = CastField<const FInterfaceProperty>(Prop))
+	{
+		PyTypeObject* PyType = FPyWrapperTypeRegistry::Get().GetWrappedClassType(InterfaceProp->InterfaceClass);
+		if (!PyType)
+		{
+			PyUtil::SetPythonError(PyExc_TypeError, TEXT("GetPythonTypeForProperty"),
+				*FString::Printf(TEXT("No Python type registered for interface '%s'"), *InterfaceProp->InterfaceClass->GetName()));
+			return nullptr;
+		}
+		Py_INCREF(PyType);
+		return (PyObject*)PyType;
+	}
+
+	// Soft class reference (TSoftClassPtr<X>). PythonizeProperty_Direct loads the
+	// value as a UClass* and pythonizes it via PythonizeClass â same as
+	// FClassProperty above. Returns unreal.Class regardless of MetaClass.
+	if (CastField<const FSoftClassProperty>(Prop))
+	{
+		PyTypeObject* PyType = FPyWrapperTypeRegistry::Get().GetWrappedClassType(UClass::StaticClass());
+		if (!PyType)
+		{
+			PyUtil::SetPythonError(PyExc_TypeError, TEXT("GetPythonTypeForProperty"),
+				TEXT("No Python type registered for UClass"));
+			return nullptr;
+		}
+		Py_INCREF(PyType);
+		return (PyObject*)PyType;
+	}
+	if (const FSoftObjectProperty* SoftObjProp = CastField<const FSoftObjectProperty>(Prop))
+	{
+		PyTypeObject* PyType = FPyWrapperTypeRegistry::Get().GetWrappedClassType(SoftObjProp->PropertyClass);
+		if (!PyType)
+		{
+			PyUtil::SetPythonError(PyExc_TypeError, TEXT("GetPythonTypeForProperty"),
+				*FString::Printf(TEXT("No Python type registered for soft object '%s'"), *SoftObjProp->PropertyClass->GetName()));
+			return nullptr;
+		}
+		Py_INCREF(PyType);
+		return (PyObject*)PyType;
+	}
+
+	// Struct
+	if (const FStructProperty* StructProp = CastField<const FStructProperty>(Prop))
+	{
+		PyTypeObject* PyType = FPyWrapperTypeRegistry::Get().GetOrGenerateWrappedStructType(StructProp->Struct);
+		if (!PyType)
+		{
+			PyUtil::SetPythonError(PyExc_TypeError, TEXT("GetPythonTypeForProperty"),
+				*FString::Printf(TEXT("No Python type registered for struct '%s'"), *StructProp->Struct->GetName()));
+			return nullptr;
+		}
+		Py_INCREF(PyType);
+		return (PyObject*)PyType;
+	}
+
+	// Delegates
+	if (const FDelegateProperty* DelegateProp = CastField<const FDelegateProperty>(Prop))
+	{
+		PyTypeObject* PyType = FPyWrapperTypeRegistry::Get().GetWrappedDelegateType(DelegateProp->SignatureFunction);
+		if (!PyType)
+		{
+			PyUtil::SetPythonError(PyExc_TypeError, TEXT("GetPythonTypeForProperty"),
+				*FString::Printf(TEXT("No Python type registered for delegate '%s'"), *DelegateProp->SignatureFunction->GetName()));
+			return nullptr;
+		}
+		Py_INCREF(PyType);
+		return (PyObject*)PyType;
+	}
+	if (const FMulticastDelegateProperty* MultiDelegateProp = CastField<const FMulticastDelegateProperty>(Prop))
+	{
+		PyTypeObject* PyType = FPyWrapperTypeRegistry::Get().GetWrappedDelegateType(MultiDelegateProp->SignatureFunction);
+		if (!PyType)
+		{
+			PyUtil::SetPythonError(PyExc_TypeError, TEXT("GetPythonTypeForProperty"),
+				*FString::Printf(TEXT("No Python type registered for multicast delegate '%s'"), *MultiDelegateProp->SignatureFunction->GetName()));
+			return nullptr;
+		}
+		Py_INCREF(PyType);
+		return (PyObject*)PyType;
+	}
+
+	// Containers â recursive.
+	if (const FArrayProperty* ArrayProp = CastField<const FArrayProperty>(Prop))
+	{
+		PyObject* InnerType = GetPythonTypeForProperty(ArrayProp->Inner);
+		if (!InnerType)
+		{
+			return nullptr;
+		}
+		return Private::BuildSingleArgGeneric(&PyList_Type, InnerType);
+	}
+
+	if (const FSetProperty* SetProp = CastField<const FSetProperty>(Prop))
+	{
+		PyObject* InnerType = GetPythonTypeForProperty(SetProp->ElementProp);
+		if (!InnerType)
+		{
+			return nullptr;
+		}
+		return Private::BuildSingleArgGeneric(&PySet_Type, InnerType);
+	}
+
+	// Optional (TOptional<X>) â surfaces as `X | None` (types.UnionType).
+	if (const FOptionalProperty* OptionalProp = CastField<const FOptionalProperty>(Prop))
+	{
+		PyObject* InnerType = GetPythonTypeForProperty(OptionalProp->GetValueProperty());
+		if (!InnerType)
+		{
+			return nullptr;
+		}
+		// Build `InnerType | NoneType` via type.__or__ (Python 3.10+ union syntax).
+		PyObject* Result = PyNumber_Or(InnerType, (PyObject*)Py_TYPE(Py_None));
+		Py_DECREF(InnerType);
+		return Result;
+	}
+
+	if (const FMapProperty* MapProp = CastField<const FMapProperty>(Prop))
+	{
+		PyObject* KeyType = GetPythonTypeForProperty(MapProp->KeyProp);
+		if (!KeyType)
+		{
+			return nullptr;
+		}
+		PyObject* ValueType = GetPythonTypeForProperty(MapProp->ValueProp);
+		if (!ValueType)
+		{
+			Py_DECREF(KeyType);
+			return nullptr;
+		}
+		PyObject* TypeTuple = PyTuple_Pack(2, KeyType, ValueType);
+		Py_DECREF(KeyType);
+		Py_DECREF(ValueType);
+		if (!TypeTuple)
+		{
+			return nullptr;
+		}
+		PyObject* Result = PyObject_GetItem((PyObject*)&PyDict_Type, TypeTuple);
+		Py_DECREF(TypeTuple);
+		return Result;
+	}
+
+	PyUtil::SetPythonError(PyExc_TypeError, TEXT("GetPythonTypeForProperty"),
+		*FString::Printf(TEXT("Unsupported property type '%s' for property '%s'"),
+			*Prop->GetClass()->GetName(), *Prop->GetName()));
+	return nullptr;
+}
+
 FString GetPropertyPythonType(const FProperty* InProp)
 {
 	FString RetStr;
@@ -3475,7 +4462,7 @@ void AppendPropertyPythonType(const FProperty* InProp, FString& OutStr)
 
 void AppendPropertyPythonReadWriteState(const FProperty* InProp, FString& OutStr, const uint64 InReadOnlyFlags)
 {
-	OutStr += (InProp->HasAnyPropertyFlags(InReadOnlyFlags) ? TEXT(" [Read-Only]") : TEXT(" [Read-Write]"));
+	OutStr += (IsPythonReadOnlyProperty(InProp, InReadOnlyFlags) ? TEXT(" [Read-Only]") : TEXT(" [Read-Write]"));
 }
 
 template <typename FieldType>
@@ -3483,7 +4470,7 @@ FString GetFieldTooltipImpl(const FieldType* InField)
 {
 	// We use the source string here as the culture may change while the editor is running, and also because some versions 
 	// of Python (<3.4) can't override the default encoding to UTF-8 so produce errors when trying to print the help docs
-	return *FTextInspector::GetSourceString(InField->GetToolTipText());
+	return FTextInspector::GetSourceStringRef(InField->GetToolTipText());
 }
 
 FString GetFieldTooltip(const UField* InField)
@@ -3500,7 +4487,7 @@ FString GetEnumEntryTooltip(const UEnum* InEnum, const int64 InEntryIndex)
 {
 	// We use the source string here as the culture may change while the editor is running, and also because some versions 
 	// of Python (<3.4) can't override the default encoding to UTF-8 so produce errors when trying to print the help docs
-	return *FTextInspector::GetSourceString(InEnum->GetToolTipTextByIndex(InEntryIndex));
+	return FTextInspector::GetSourceStringRef(InEnum->GetToolTipTextByIndex(InEntryIndex));
 }
 
 FString BuildSourceInformationDocString(const UField* InOwnerType)

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -52,20 +53,6 @@ public:
 		ERHIPipeline ResourceAccessPipelines,
 		FRDGBufferRef& OutDynamicGeometryScratchBuffer);
 
-	UE_DEPRECATED(5.8, "Use the version that doesn't take bUseTracingFeedback parameter and manually call ScheduleUpdates() instead.")
-	void AddDynamicGeometryUpdatePass(
-		FRDGBuilder& GraphBuilder,
-		ERDGPassFlags ComputePassFlags,
-		const TRDGUniformBufferRef<FSceneUniformParameters>& SceneUB,
-		bool bUseTracingFeedback,
-		ERHIPipeline ResourceAccessPipelines,
-		FRDGBufferRef& OutDynamicGeometryScratchBuffer)
-	{
-		ScheduleUpdates(GraphBuilder, bUseTracingFeedback);
-
-		AddDynamicGeometryUpdatePass(GraphBuilder, ComputePassFlags, SceneUB, ResourceAccessPipelines, OutDynamicGeometryScratchBuffer);
-	}
-
 	/** Clears the working arrays to not hold any references. */
 	RENDERER_API void Clear();
 
@@ -84,7 +71,7 @@ private:
 		EAccelerationStructureBuildMode ScheduledBuildMode = EAccelerationStructureBuildMode::Build;
 	};
 
-	static void DispatchUpdates(FRHICommandList& RHICmdList, TConstArrayView<FMeshComputeDispatchCommand> DispatchCommands, ERHIPipeline SrcResourceAccessPipelines = ERHIPipeline::Graphics, ERHIPipeline DstResourceAccessPipelines = ERHIPipeline::Graphics);
+	static void DispatchUpdates(FRHICommandList& RHICmdList, TArrayView<FMeshComputeDispatchCommand> DispatchCommands, ERHIPipeline SrcResourceAccessPipelines = ERHIPipeline::Graphics, ERHIPipeline DstResourceAccessPipelines = ERHIPipeline::Graphics);
 
 	void EndUpdate();
 
@@ -111,6 +98,7 @@ private:
 	TMap<FRHIUniformBuffer*, TArray<FMeshComputeDispatchCommand, SceneRenderingAllocator>*> DispatchCommandsPerView;
 	TMap<FRHIUniformBuffer*, FRHIUniformBuffer*> InstancedViewUniformBuffers;
 	TArray<FRayTracingGeometryBuildParams, SceneRenderingAllocator>* BuildParams = nullptr;
+	TArray<uint64, SceneRenderingAllocator>* BuildScratchSizes = nullptr; // One entry per BuildParams entry
 
 	struct FSharedBuffer
 	{
@@ -132,7 +120,7 @@ private:
 	// if the vertex buffer data is still valid for that frame - validated before generation the TLAS
 	int64 SharedBufferGenerationID = 0;
 
-	uint32 ScratchBufferSize = 0;
+	uint64 ScratchBufferSize = 0;
 };
 
 #endif // RHI_RAYTRACING

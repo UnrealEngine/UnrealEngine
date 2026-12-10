@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "MuT/ASTOpImageResizeRel.h"
 
@@ -21,7 +22,6 @@
 #include "MuT/ASTOpImageMultiCompose.h"
 #include "MuT/ASTOpImageMakeGrowMap.h"
 #include "MuT/ASTOpImageResize.h"
-#include "MuT/ASTOpImageMultiLayer.h"
 #include "MuT/ASTOpImageMipmap.h"
 #include "MuT/ASTOpImageBlankLayout.h"
 #include "MuT/ASTOpImageInterpolate.h"
@@ -490,16 +490,6 @@ namespace UE::Mutable::Private
 				}
 
 				Result = NewOp;
-				break;
-			}
-
-			case EOpType::IM_MULTILAYER:
-			{
-				Ptr<ASTOpImageMultiLayer> nop = UE::Mutable::Private::Clone<ASTOpImageMultiLayer>(at);
-				nop->base = Visit(nop->base.child(), CurrentSinkingOp);
-				nop->mask = Visit(nop->mask.child(), CurrentSinkingOp);
-				nop->blend = Visit(nop->blend.child(), CurrentSinkingOp);
-				Result = nop;
 				break;
 			}
 

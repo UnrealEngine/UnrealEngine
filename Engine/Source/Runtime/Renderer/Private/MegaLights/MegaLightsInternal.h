@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -51,17 +52,15 @@ BEGIN_SHADER_PARAMETER_STRUCT(FMegaLightsParameters, )
 	SHADER_PARAMETER(FIntPoint, DownsampleFactor)
 	SHADER_PARAMETER(uint32, MegaLightsStateFrameIndex)
 	SHADER_PARAMETER(uint32, StochasticLightingStateFrameIndex)
-	SHADER_PARAMETER(float, MinSampleWeight)
-	SHADER_PARAMETER(float, MinSampleWeightEstimate)
 	SHADER_PARAMETER(int32, TileDataStride)
 	SHADER_PARAMETER(int32, DownsampledTileDataStride)
-	SHADER_PARAMETER(FIntPoint, DebugCursorPosition)
 	SHADER_PARAMETER(int32, DebugLightId)
 	SHADER_PARAMETER(int32, DebugVisualizeLight)
 	SHADER_PARAMETER(int32, DebugVisualizeTraces)
 	SHADER_PARAMETER(int32, UseIESProfiles)
 	SHADER_PARAMETER(int32, UseLightFunctionAtlas)
 	SHADER_PARAMETER(int32, bCloudShadowEnabled)
+	SHADER_PARAMETER(int32, bDirectionalLightPerPixelTransmittanceEnabled)
 	SHADER_PARAMETER(int32, SelectedForwardDirectionalLightIndex)
 	SHADER_PARAMETER(int32, FrontLayerTranslucencySpecularOnly)
 	SHADER_PARAMETER(int32, bUseLightPowerDelta)
@@ -85,7 +84,6 @@ BEGIN_SHADER_PARAMETER_STRUCT(FMegaLightsVolumeParameters, )
 	SHADER_PARAMETER(FIntVector, DownsampledVolumeViewSize)
 	SHADER_PARAMETER(FIntVector, VolumeViewSize)
 	SHADER_PARAMETER(FIntVector, VolumeSampleViewSize)
-	SHADER_PARAMETER(FVector3f, VolumeInvBufferSize)
 	SHADER_PARAMETER(FVector3f, MegaLightsVolumeZParams)
 	SHADER_PARAMETER(uint32, MegaLightsVolumePixelSize)
 	SHADER_PARAMETER(FVector3f, VolumeFrameJitterOffset)
@@ -97,7 +95,6 @@ BEGIN_SHADER_PARAMETER_STRUCT(FMegaLightsVolumeParameters, )
 	SHADER_PARAMETER(uint32, UseHZBOcclusionTest)
 	SHADER_PARAMETER(uint32, IsUnifiedVolume)
 	SHADER_PARAMETER(FIntVector, ResampleVolumeViewSize)
-	SHADER_PARAMETER(FVector3f, ResampleVolumeInvBufferSize)
 	SHADER_PARAMETER(FVector3f, ResampleVolumeZParams)
 END_SHADER_PARAMETER_STRUCT()
 
@@ -133,6 +130,8 @@ enum class EMegaLightsDebugTarget : uint32
 	VolumeMask = Volume | TranslucencyLightingVolume
 };
 ENUM_CLASS_FLAGS(EMegaLightsDebugTarget)
+
+struct FScreenMessageWriter;
 
 // Internal functions, don't use outside of the MegaLights
 namespace MegaLights
@@ -199,6 +198,8 @@ namespace MegaLights
 	END_SHADER_PARAMETER_STRUCT()
 
 	void SetRayTracingParameters(FRDGBuilder& GraphBuilder, const FViewInfo& View, FRayTracingParameters& PassParameters);
+
+	void WriteHardwareRayTracingWarnings(const FSceneViewFamily& ViewFamily, FScreenMessageWriter& Writer);
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FCompactedTraceParameters, )
 		RDG_BUFFER_ACCESS(IndirectArgs, ERHIAccess::IndirectArgs | ERHIAccess::SRVCompute)
@@ -281,13 +282,13 @@ namespace MegaLights
 	EMegaLightsDebugMode GetDebugMode();
 	bool IsDebugEnabled(EMegaLightsInput InputType);
 	bool IsDebugEnabled(EMegaLightsDebugMode DebugMode);
-	bool IsDebugEnabledForShadingPass(int32 ShadingPassIndex, EShaderPlatform InPlatform);
+	bool IsDebugEnabledForShadingPass(int32 ShadingPassIndex, int32 ReferenceShadingPassCount);
 	int32 GetDebugTileClassificationMode();
 	int32 GetVisualizeMode(const FViewInfo& View);
 	EMegaLightsDebugTarget GetVisualizeLightComplexityTarget(const FViewInfo& View);
 	bool ShouldShowLightSamplingCostHeatmap(const FViewInfo& View, EMegaLightsInput InputType);
 
-	FIntPoint GetDownsampleFactorXY(EMegaLightsInput InputType, EShaderPlatform ShaderPlatform);
+	FIntPoint GetDownsampleFactorXY(EMegaLightsInput InputType, EShaderPlatform ShaderPlatform, int32 ReferenceShadingPassCountOverride);
 	FIntPoint GetNumSamplesPerPixel2d(EMegaLightsInput InputType);
 	FIntPoint GetNumSamplesPerPixel2d(int32 NumSamplesPerPixel1d);
 	FIntVector GetNumSamplesPerVoxel3d(int32 NumSamplesPerVoxel1d);
@@ -346,18 +347,21 @@ namespace MegaLights
 		MAX
 	};
 
-	EMaterialMode GetMaterialMode();
+	EMaterialMode GetMaterialMode(EShaderPlatform ShaderPlatform);
+
+	/** Whether ray tracing can run on async compute, i.e. no raygen shader is dispatched or the RHI supports async ray trace dispatch. */
+	bool CanTraceOnAsyncCompute(const FSceneViewFamily& ViewFamily, bool bIsVolumePass);
 };
 
 namespace MegaLightsVolume
 {
-	uint32 GetDownsampleFactor(EShaderPlatform ShaderPlatform);
+	uint32 GetDownsampleFactor(EShaderPlatform ShaderPlatform, int32 ReferenceShadingPassCountOverride);
 	FIntVector GetNumSamplesPerVoxel3d();
 };
 
 namespace MegaLightsTranslucencyVolume
 {
-	uint32 GetDownsampleFactor(EShaderPlatform ShaderPlatform, bool bUnifiedVolume);
+	uint32 GetDownsampleFactor(EShaderPlatform ShaderPlatform, bool bUnifiedVolume, int32 ReferenceShadingPassCountOverride);
 	FIntVector GetNumSamplesPerVoxel3d(bool bUnifiedVolume);
 };
 

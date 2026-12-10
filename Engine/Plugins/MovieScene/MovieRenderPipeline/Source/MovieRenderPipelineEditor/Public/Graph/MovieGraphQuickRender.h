@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -15,6 +16,7 @@
 #define UE_API MOVIERENDERPIPELINEEDITOR_API
 
 class FEditorViewportClient;
+class UMovieSceneEntitySystemLinker;
 
 /**
  * Provides the ability to perform a "Quick Render". A Quick Render is a render which requires no conventional Movie Render Queue setup, like
@@ -62,12 +64,6 @@ private:
 		/** The cameras that were selected. When PIE starts, the Outliner selection is cleared out, so it needs to be cached prior to PIE. */
 		TArray<TWeakObjectPtr<ACameraActor>> SelectedCameras;
 
-		/** Actors that have been temporarily flagged as RF_NonPIEDuplicateTransient. This enables them to be copied to the PIE world when they typically would not. */
-		TArray<TWeakObjectPtr<AActor>> TemporarilyNonTransientActors;
-
-		/** Components that have been temporarily flagged as RF_NonPIEDuplicateTransient. This enables them to be copied to the PIE world when they typically would not. */
-		TArray<TWeakObjectPtr<UActorComponent>> TemporarilyNonTransientComponents;
-
 		/** The actor that the viewport is locked to (also referred to as the pilot camera). Nullptr if no actor lock is active. */
 		TStrongObjectPtr<AActor> ViewportActorLock = nullptr;
 
@@ -95,6 +91,19 @@ private:
 			bool bIsPerspective = true;
 			bool bIsValid = false;
 		} ViewportCamera;
+	};
+
+	/** Binds an editor-world Control Rig control to the PIE shape actor that mirrors it each frame. */
+	struct FPIEShapeActorBinding
+	{
+		/** The editor-world track used to locate the matching PIE ControlRig once Sequencer creates it. */
+		TWeakObjectPtr<class UMovieSceneControlRigParameterTrack> EditorControlRigTrack;
+
+		/** Name of the control within the rig hierarchy. */
+		FName ControlName;
+
+		/** The PIE-world shape actor that visually represents this control. */
+		TWeakObjectPtr<AActor> PIEShapeActor;
 	};
 	
 	/**
@@ -166,8 +175,8 @@ private:
 	UE_API UWorld* GetWorldOfType(const EWorldType::Type WorldType) const;
 
 	/**
-	 * Gets the explicitly-set playback range of the level sequence being rendered (set either by a selection in Sequencer, or custom start/end
-	 * frames). If using the unaltered playback range of the level sequence, this will return an empty range.
+	 * Gets the explicitly-set full playback range of the level sequence being rendered. If using the unaltered playback range of the level sequence,
+	 * or if using individually overridden custom start/end frames, this will return an empty range.
 	 */
 	UE_API TRange<FFrameNumber> GetPlaybackRange();
 
@@ -180,6 +189,18 @@ private:
 	/** Does any setup needed in the PIE world prior to the render starting. */
 	UE_API void PerformPreRenderSetup(UWorld* InEditorWorld);
 
+	/** Finds the MovieScene entity linker used by the Quick Render level sequence in the PIE world. */
+	UE_API UMovieSceneEntitySystemLinker* FindQuickRenderPIEEntityLinker(UWorld* InPIEWorld, const ULevelSequence* InRenderingLevelSequence) const;
+
+	/** Spawns copies of Control Rig shape actors from the editor world directly into the PIE world so they appear in the render. */
+	UE_API void SpawnControlRigShapeActorsInPIE(UWorld* InEditorWorld, UWorld* InPIEWorld);
+
+	/** Destroys Control Rig shape actors spawned directly into the PIE world and clears the transform sync delegate. */
+	UE_API void DestroyControlRigShapeActorsInPIE();
+
+	/** Called after each PIE world actor tick to update PIE shape actor transforms from the PIE ControlRig hierarchy. */
+	UE_API void OnWorldPostActorTick(UWorld* InWorld, ELevelTick InTickType, float InDeltaTime);
+
 	/** Determines if the given viewport look flag is currently active. */
 	UE_API bool IsViewportLookFlagActive(const EMovieGraphQuickRenderViewportLookFlags ViewportLookFlag) const;
 
@@ -190,7 +211,7 @@ private:
 
 	/** The temporary executor that drives the quick render. */
 	UPROPERTY(Transient)
-	TObjectPtr<UMoviePipelinePIEExecutor> TemporaryExecutor = nullptr;
+	TObjectPtr<UMoviePipelineExecutorBase> TemporaryExecutor = nullptr;
 
 	/** The temporary graph that is used by quick render. Usually a duplicate of a graph created outside of quick render, but will be modified by quick render. */
 	UPROPERTY(Transient)
@@ -235,6 +256,18 @@ private:
 
 	/** Any data that needed to be cached prior to starting PIE. */
 	FCachedPrePieData CachedPrePieData;
+
+	/** The PIE world used by Quick Render. */
+	TWeakObjectPtr<UWorld> QuickRenderPIEWorld;
+
+	/** MovieScene linker for the sequence being rendered in the Quick Render PIE world. */
+	TWeakObjectPtr<UMovieSceneEntitySystemLinker> QuickRenderPIEEntityLinker;
+
+	/** Per-control bindings used to update PIE shape actor transforms from the PIE ControlRig hierarchy each frame. */
+	TArray<FPIEShapeActorBinding> PIEShapeActorBindings;
+
+	/** Handle for the post-actor-tick delegate that reads from the PIE ControlRig hierarchy to reposition PIE shape actors. */
+	FDelegateHandle PIEActorTransformSyncHandle;
 };
 
 #undef UE_API

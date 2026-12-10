@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "AttributeEditorTool.h"
 #include "InteractiveToolManager.h"
@@ -309,6 +310,63 @@ static bool RemoveAttribute(FMeshDescription* Mesh, EAttributeEditorElementType 
 }
 
 
+template<typename AttribType>
+static bool CopyAttributeToNewNameOfType(FAttributesSetBase& AttribSet, FName SourceName, FName NewName)
+{
+	if (!AttribSet.HasAttributeOfType<AttribType>(SourceName))
+	{
+		return false;
+	}
+
+	// Attribute arrays are heap allocated, so SourceRef survives the map reallocating
+	TMeshAttributesRef<int32, AttribType> SourceRef = AttribSet.GetAttributesRef<AttribType>(SourceName);
+	const int32 NumChannels = SourceRef.GetNumChannels();
+	TMeshAttributesRef<int32, AttribType> NewRef = AttribSet.RegisterAttribute<AttribType>(NewName, NumChannels, SourceRef.GetDefaultValue(), SourceRef.GetFlags());
+	for (int32 Channel = 0; Channel < NumChannels; ++Channel)
+	{
+		NewRef.Copy(SourceRef, Channel, Channel);
+	}
+	return true;
+}
+
+/** Returns false if the attribute does not exist or its value type is not supported */
+static bool CopyAttributeToNewName(FMeshDescription* Mesh, EAttributeEditorElementType ElemType, FName SourceName, FName NewName)
+{
+	FAttributesSetBase* AttribSetBase = GetAttributeSetByType(Mesh, ElemType);
+	if (AttribSetBase == nullptr)
+	{
+		return false;
+	}
+
+	return CopyAttributeToNewNameOfType<int32>(*AttribSetBase, SourceName, NewName)
+		|| CopyAttributeToNewNameOfType<float>(*AttribSetBase, SourceName, NewName)
+		|| CopyAttributeToNewNameOfType<bool>(*AttribSetBase, SourceName, NewName)
+		|| CopyAttributeToNewNameOfType<FVector2f>(*AttribSetBase, SourceName, NewName)
+		|| CopyAttributeToNewNameOfType<FVector3f>(*AttribSetBase, SourceName, NewName)
+		|| CopyAttributeToNewNameOfType<FVector4f>(*AttribSetBase, SourceName, NewName)
+		|| CopyAttributeToNewNameOfType<FName>(*AttribSetBase, SourceName, NewName);
+}
+
+/** Element types listed in ModifyAttributeProps->AttributeNamesList, in list order */
+static constexpr EAttributeEditorElementType ModifiableAttributeElementTypes[] =
+{
+	EAttributeEditorElementType::Vertex, EAttributeEditorElementType::Polygon, EAttributeEditorElementType::Triangle
+};
+
+/** Returns the first listed element type that has an attribute with this name, if any */
+static TOptional<EAttributeEditorElementType> FindModifiableAttributeElementType(const FMeshDescription* Mesh, FName AttributeName)
+{
+	for (const EAttributeEditorElementType CandidateType : ModifiableAttributeElementTypes)
+	{
+		if (HasAttribute(Mesh, CandidateType, AttributeName))
+		{
+			return CandidateType;
+		}
+	}
+	return {};
+}
+
+
 
 void UAttributeEditorTool::InitializeAttributeLists()
 {
@@ -360,12 +418,23 @@ void UAttributeEditorTool::InitializeAttributeLists()
 	//	&this->VertexAttributes, &this->InstanceAttributes,
 	//	&this->TriangleAttributes, & this->PolygonAttributes,
 	//	& this->EdgeAttributes, & this->GroupAttributes };
-	TArray<TArray<FAttributeEditorAttribInfo>*> AttribInfos = {
-		&VertexAttributes, &PolygonAttributes, &TriangleAttributes };
-
-	for (TArray<FAttributeEditorAttribInfo>* AttribInfoList : AttribInfos)
+	auto GetModifiableAttributeList = [&VertexAttributes, &PolygonAttributes, &TriangleAttributes](const EAttributeEditorElementType ElemType) -> TArray<FAttributeEditorAttribInfo>&
 	{
-		for (FAttributeEditorAttribInfo& AttribInfo : *AttribInfoList)
+		switch (ElemType)
+		{
+		case EAttributeEditorElementType::Polygon:
+			return PolygonAttributes;
+		case EAttributeEditorElementType::Triangle:
+			return TriangleAttributes;
+		default:
+			check(ElemType == EAttributeEditorElementType::Vertex);
+			return VertexAttributes;
+		}
+	};
+
+	for (const EAttributeEditorElementType ElemType : ModifiableAttributeElementTypes)
+	{
+		for (FAttributeEditorAttribInfo& AttribInfo : GetModifiableAttributeList(ElemType))
 		{
 			if (FSkeletalMeshAttributes::IsReservedAttributeName(AttribInfo.Name) == false)
 			{
@@ -443,6 +512,12 @@ void UAttributeEditorTool::OnTick(float DeltaTime)
 		break;
 	case EAttributeEditorToolActions::DeleteAttribute:
 		DeleteAttribute();
+		break;
+	case EAttributeEditorToolActions::RenameAttribute:
+		RenameAttribute();
+		break;
+	case EAttributeEditorToolActions::DuplicateAttribute:
+		DuplicateAttribute();
 		break;
 
 	case EAttributeEditorToolActions::EnableLightmapUVs:
@@ -773,38 +848,105 @@ void UAttributeEditorTool::DeleteAttribute()
 		return;
 	}
 
-	EAttributeEditorElementType ElemType = EAttributeEditorElementType::Vertex;
-	bool bIsDeletableAttribute = false;
-	if (HasAttribute(CurMesh, EAttributeEditorElementType::Vertex, SelectedName))
-	{
-		bIsDeletableAttribute = true;
-		ElemType = EAttributeEditorElementType::Vertex;
-	}
-	else if (HasAttribute(CurMesh, EAttributeEditorElementType::PolygonGroup, SelectedName))
-	{
-		bIsDeletableAttribute = true;
-		ElemType = EAttributeEditorElementType::Polygon;
-	}
-	else if (HasAttribute(CurMesh, EAttributeEditorElementType::Triangle, SelectedName))
-	{
-		bIsDeletableAttribute = true;
-		ElemType = EAttributeEditorElementType::Triangle;
-	}
-
-	if (!bIsDeletableAttribute)
+	const TOptional<EAttributeEditorElementType> ElemType = FindModifiableAttributeElementType(CurMesh, SelectedName);
+	if (!ElemType.IsSet())
 	{
 		GetToolManager()->DisplayMessage(LOCTEXT("CannotDeleteAttribError", "Cannot delete the selected attribute"), EToolMessageLevel::UserWarning);
 		return;
 	}
 
 	FMeshDescription NewMesh = *CurMesh;
-	if (RemoveAttribute(&NewMesh, ElemType, SelectedName) == false)
+	if (RemoveAttribute(&NewMesh, ElemType.GetValue(), SelectedName) == false)
 	{
 		GetToolManager()->DisplayMessage(LOCTEXT("FailedRemovingNewMessage", "Unknown error removing Attribute"), EToolMessageLevel::UserWarning);
 		return;
 	}
 
 	GetToolManager()->BeginUndoTransaction(LOCTEXT("RemoveAttributeTransactionMessage", "Remove Attribute"));
+	UE::ToolTarget::CommitMeshDescriptionUpdate(Targets[0], &NewMesh);
+
+	EmitAttributesChange();
+
+	GetToolManager()->EndUndoTransaction();
+
+	bAttributeListsValid = false;
+}
+
+void UAttributeEditorTool::RenameAttribute()
+{
+	CopySelectedAttribute(EAttributeCopyMode::RemoveSource);
+}
+
+void UAttributeEditorTool::DuplicateAttribute()
+{
+	CopySelectedAttribute(EAttributeCopyMode::KeepSource);
+}
+
+void UAttributeEditorTool::CopySelectedAttribute(EAttributeCopyMode CopyMode)
+{
+	const bool bRemoveSource = (CopyMode == EAttributeCopyMode::RemoveSource);
+	const FMeshDescription* CurMesh = UE::ToolTarget::GetMeshDescription(Targets[0]);
+	const FName SelectedName(ModifyAttributeProps->Attribute);
+
+	// FName asserts on names that do not fit in NAME_SIZE
+	const bool bIsNewNameTooLong = ModifyAttributeProps->DestinationName.Len() >= NAME_SIZE;
+	if (bIsNewNameTooLong)
+	{
+		GetToolManager()->DisplayMessage(LOCTEXT("AttributeNameTooLong", "Destination name is too long"), EToolMessageLevel::UserWarning);
+		return;
+	}
+	const FName NewName(ModifyAttributeProps->DestinationName);
+
+	// We check on the skeletal mesh attributes because it is a superset of the static mesh attributes.
+	if (FSkeletalMeshAttributes::IsReservedAttributeName(SelectedName))
+	{
+		GetToolManager()->DisplayMessage(LOCTEXT("CannotCopyReservedNameError", "Cannot rename or duplicate reserved mesh Attributes"), EToolMessageLevel::UserWarning);
+		return;
+	}
+
+	if (NewName.IsNone())
+	{
+		GetToolManager()->DisplayMessage(LOCTEXT("InvalidAttributeName", "Invalid attribute name"), EToolMessageLevel::UserWarning);
+		return;
+	}
+
+	if (FSkeletalMeshAttributes::IsReservedAttributeName(NewName))
+	{
+		GetToolManager()->DisplayMessage(LOCTEXT("CannotUseReservedNameError", "Destination name is reserved for mesh Attributes"), EToolMessageLevel::UserWarning);
+		return;
+	}
+
+	const TOptional<EAttributeEditorElementType> ElemType = FindModifiableAttributeElementType(CurMesh, SelectedName);
+	if (!ElemType.IsSet())
+	{
+		GetToolManager()->DisplayMessage(LOCTEXT("CannotFindAttribError", "Cannot find the selected attribute"), EToolMessageLevel::UserWarning);
+		return;
+	}
+
+	// The selector lists names only, so the new name must be unique across every listed element type
+	if (FindModifiableAttributeElementType(CurMesh, NewName).IsSet())
+	{
+		GetToolManager()->DisplayMessage(LOCTEXT("ErrorAddingDuplicateNameMessage", "Attribute with this name already exists"), EToolMessageLevel::UserWarning);
+		return;
+	}
+
+	FMeshDescription NewMesh = *CurMesh;
+	if (CopyAttributeToNewName(&NewMesh, ElemType.GetValue(), SelectedName, NewName) == false)
+	{
+		GetToolManager()->DisplayMessage(LOCTEXT("UnsupportedCopyAttribTypeError", "Attributes of this type cannot be renamed or duplicated"), EToolMessageLevel::UserWarning);
+		return;
+	}
+
+	if (bRemoveSource && RemoveAttribute(&NewMesh, ElemType.GetValue(), SelectedName) == false)
+	{
+		GetToolManager()->DisplayMessage(LOCTEXT("FailedRemovingNewMessage", "Unknown error removing Attribute"), EToolMessageLevel::UserWarning);
+		return;
+	}
+
+	const FText TransactionLabel = bRemoveSource
+		? LOCTEXT("RenameAttributeTransactionMessage", "Rename Attribute")
+		: LOCTEXT("DuplicateAttributeTransactionMessage", "Duplicate Attribute");
+	GetToolManager()->BeginUndoTransaction(TransactionLabel);
 	UE::ToolTarget::CommitMeshDescriptionUpdate(Targets[0], &NewMesh);
 
 	EmitAttributesChange();

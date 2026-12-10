@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -23,7 +24,6 @@ class UObject;
 class USkeletalMesh;
 class UTexture2D;
 class UTexture2DArray;
-class UAnimInstance;
 struct FGuid;
 struct FSkeletalMaterial;
 struct FSkelMeshSection;
@@ -65,25 +65,6 @@ enum class ETableCompilationFilterOperationType : uint8
 
 	/** All filters should be in the Data Table row */
 	TCFOT_AND = 1 UMETA(DisplayName = "AND")
-};
-
-
-USTRUCT()
-struct FTableNodeColumnData
-{
-	GENERATED_USTRUCT_BODY()
-
-	/** Anim Instance Column name related to this Mesh pin */
-	UPROPERTY()
-	FString AnimInstanceColumnName = "";
-
-	/** Anim Slot Column name related to this Mesh pin */
-	UPROPERTY()
-	FString AnimSlotColumnName = "";
-
-	/** Anim Tag Column name related to this Mesh pin */
-	UPROPERTY()
-	FString AnimTagColumnName = "";
 };
 
 
@@ -149,18 +130,6 @@ class UCustomizableObjectNodeTableMeshPinData : public UCustomizableObjectNodeTa
 	GENERATED_BODY()
 
 public:
-
-	/** Anim Instance Column name related to this Mesh pin */
-	UPROPERTY()
-	FString AnimInstanceColumnName_DEPRECATED = "";
-
-	/** Anim Slot Column name related to this Mesh pin */
-	UPROPERTY()
-	FString AnimSlotColumnName_DEPRECATED = "";
-
-	/** Anim Tag Column name related to this Mesh pin */
-	UPROPERTY()
-	FString AnimTagColumnName_DEPRECATED = "";
 
 	/** LOD of the mesh related to this Mesh pin */
 	UPROPERTY()
@@ -268,22 +237,18 @@ public:
 	// TODO Remove. Only used because poses are the diff from a Reference Skeleton. Once the pose is absolute remove this.
 	UPROPERTY(EditAnywhere, Category = TableProperties)
 	TObjectPtr<USkeletalMesh> PoseReferenceMesh;
-	
-	/** Map to relate a Structure Column with its Data */
-	UPROPERTY()
-	TMap<FGuid, FTableNodeColumnData> ColumnDataMap_DEPRECATED;
-
-	/** Map to relate a Structure Column with its Data 
-	* Key: ColumnPropertyName variable of the PinData	
-	*/
-	UPROPERTY()
-	TMap<FString, FTableNodeColumnData> PinColumnDataMap;
 
 	/** If true, the "None" colors will use the color of the material parameter.
 		If false, the "None" colors will be black.
 		Note: if this option is true and the colors are used to generate textures, "None" option colors will be set to black.*/
 	UPROPERTY(EditAnywhere, Category = TableProperties, meta = (DisplayAfter = "bAddNoneOption", EditCondition = "bAddNoneOption==true", EditConditionHides))
 	bool bUseMaterialColor = false;
+
+	/** If true, the "None" floats will use the value of the material parameter.
+		If false, the "None" floats will be zero.
+		Note: if this option is true and the floats are used to generate textures, "None" option floats will be set to zero.*/
+	UPROPERTY(EditAnywhere, Category = TableProperties, meta = (DisplayAfter = "bUseMaterialColor", EditCondition = "bAddNoneOption==true", EditConditionHides))
+	bool bUseMaterialFloat = false;
 
 	UPROPERTY(EditAnywhere, Category = CompilationRestrictions)
 	TArray<FTableNodeCompilationFilter> CompilationFilterOptions;
@@ -334,10 +299,7 @@ public:
 	// Returns the LOD of the mesh associated to the input pin
 	UE_API void GetPinLODAndSection(const UEdGraphPin* Pin, int32& LODIndex, int32& SectionIndex) const;
 
-	// Get the anim blueprint and anim slot columns related to a mesh
-	UE_API void GetAnimationColumns(const FString& ColumnPropertyName, FString& AnimBPColumnName, FString& AnimSlotColumnName, FString& AnimTagColumnName) const;
-
-	template<class T> 
+	template<class T>
 	T* GetColumnDefaultAssetByType(FString ColumnPropertyName) const
 	{
 		T* ObjectToReturn = nullptr;
@@ -401,8 +363,7 @@ public:
 	// Generation Mutable Source Methods
 	// We should do this in a template!
 	UE_API FSoftObjectPtr GetSkeletalMeshAt(const UEdGraphPin* Pin, const UDataTable* DataTable, const FName& RowName) const;
-	UE_API TSoftClassPtr<UAnimInstance> GetAnimInstanceAt(const UEdGraphPin* Pin, const UDataTable* DataTable, const FName& RowName) const;
-	
+
 	// Returns the image mode of the column
 	UE_API ETableTextureType GetColumnImageMode(const FString& ColumnPropertyName) const;
 

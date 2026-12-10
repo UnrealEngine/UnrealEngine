@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -10,8 +11,11 @@
 #include "MuCO/CustomizableObjectExtension.h"
 #include "Containers/Ticker.h"
 #include "Containers/Deque.h"
+#include "MuR/MutableMeshUVChannelInfo.h"
 
 #include "MuCO/CustomizableObjectInstanceDescriptor.h"
+#include "MuCO/DescriptorWrapper.h"
+#include "MuR/GeneratedResourceCache.h"
 #include "MuR/Mesh.h"
 #include "MuR/Parameters.h"
 #include "MuR/System.h"
@@ -19,13 +23,16 @@
 #include "MuR/Image.h"
 #include "MuR/Material.h"
 #include "MuR/ResourceID.h"
+#include "MuR/SkeletalMeshConversionUtils.h"
 #include "Framework/Notifications/NotificationManager.h"
-#include "MuCO/FMutableTaskGraph.h"
+#include "MuR/MutableTaskGraph.h"
 #include "ContentStreaming.h"
 #include "Animation/MorphTarget.h"
 #include "MuCO/MutableStreamableManager.h"
 #include "UObject/StrongObjectPtr.h"
 #include "Tasks/Task.h"
+
+#include <atomic>
 
 #include "CustomizableObjectSystemPrivate.generated.h"
 
@@ -34,10 +41,11 @@
 class AActor;
 class FMutableUpdateImageContext;
 class FUnrealMutableResourceProvider;
-class FMutableStreamRequest;
 class UEditorImageProvider;
 class UCustomizableObjectSystem;
-struct FParameters;
+class UAnimInstance;
+class USkeletalMesh;
+class USkeleton;
 namespace LowLevelTasks { enum class ETaskPriority : int8; }
 struct FTexturePlatformData;
 
@@ -47,6 +55,7 @@ struct FTexturePlatformData;
 
 extern TAutoConsoleVariable<bool> CVarMutableHighPriorityLoading;
 
+extern TAutoConsoleVariable<bool> CVarMutableFailOnParameterReadError;
 
 /** Key to identify an image inside a generated mutable runtime instance. */
 struct FMutableImageReference
@@ -54,21 +63,9 @@ struct FMutableImageReference
 	UE::Mutable::Private::FImageId ImageID;
 
 	uint8 BaseMip = 0;
-
-	TArray<int32> ConstantImagesNeededToGenerate;
 };
 
-/** 
- * Reconstruct the final Morph Targets using the mesh compressed morphs.
- * @param Mesh Mesh containing the compressed data.
- * @param OutMorphTargets Resulting Morph Targets LOD models filtered by usage.
- * @param UsageFilter Usage filter applied to the OutMorphTargets.
- */
-void ReconstructMorphTargetsFromMeshCompressedData(const UE::Mutable::Private::FMesh& Mesh, TArray<FMorphTargetLODModel>& OutMorphTargets, UE::Mutable::Private::EMorphUsageFlags UsageFilter);
 
-#if !WITH_EDITOR
-void ReconstructMorphTargetsFromMeshCompressedData(const UE::Mutable::Private::FMesh& Mesh, TArray<FMorphTargetCompressedLODModel>& OutMorphTargets, UE::Mutable::Private::EMorphUsageFlags UsageFilter);
-#endif
 /** End a Customizable Object Instance Update. All code paths of an update have to end here. */
 void FinishUpdateGlobal(const TSharedRef<FUpdateContextPrivate>& Context);
 
@@ -103,8 +100,6 @@ struct FInstanceUpdateData
 
 		UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FImage> Image;
 
-		TArray<int32> ConstantImagesNeededToGenerate;
-
 		int32 ImagePropertiesIndex = INDEX_NONE; // TODO MATERIAL_PIN This does not belong to the Image but the Material
 
 		bool bIsPassThrough = false;
@@ -131,23 +126,23 @@ struct FInstanceUpdateData
 		FName MaterialSlotName;
 		
 		uint32 MaterialIndex = INDEX_NONE;
+
+		/** Index in the Materials array of the overlay material of the slot. INDEX_NONE when the slot has none. */
+		uint32 OverlayMaterialIndex = INDEX_NONE;
+
+		UE::Mutable::Private::FMutableMeshUVChannelInfo UVChannelDensities;
 	};
 
 	struct FLOD
 	{		
 		UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FMesh> Mesh;
 
+		/** Half edge data of Mesh, built by Task_Mutable_GetLODs. Unset if the LOD doesn't need it or the build failed. */
+		TOptional<UE::Mutable::Private::SkeletalMeshConversionUtils::FHalfEdgeData> HalfEdgeData;
+
 		/** Range in the Surfaces array */
 		uint16 FirstSurface = 0;
 		uint16 SurfaceCount = 0;
-
-		/** Range in the external Bones array */
-		uint32 FirstActiveBone = 0;
-		uint32 ActiveBoneCount = 0;
-
-		/** Range in the external Bones array */
-		uint32 FirstBoneMap = 0;
-		uint32 BoneMapCount = 0;
 	};
 
 	struct FOverrideMaterial
@@ -162,14 +157,6 @@ struct FInstanceUpdateData
 		FName SlotName;
 		
 		uint32 MaterialIndex = INDEX_NONE;
-	};
-
-	struct FBone
-	{
-		FName BoneName;
-		FMatrix44f MatrixWithScale;
-
-		bool operator==(const FName& OtherBoneName) const { return BoneName == OtherBoneName; };
 	};
 
 	struct FComponent
@@ -188,10 +175,22 @@ struct FInstanceUpdateData
 
 		uint32 OverlayMaterialIndex = INDEX_NONE;
 		
+		uint32 SkeletalMeshOverlayMaterialIndex = INDEX_NONE;
 		UE::Mutable::Private::FSkeletalMeshId SkeletalMeshId;
+		UE::Mutable::Private::FSkeletalMeshGeometryId SkeletalMeshGeometryId;
 		UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FSkeletalMesh> SkeletalMesh;
 
-		TArray<FBone> BonePose;
+		UE::Mutable::Private::FAnimClassId AnimClassId;
+		UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FAnimClass> AnimClass;
+
+		UE::Mutable::Private::FAnimClassId PostProcessAnimClassId;
+		UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FAnimClass> PostProcessAnimClass;
+		
+		/** Skeletal Mesh with all Materials already set. */
+		TStrongObjectPtr<USkeletalMesh> SkeletalMeshObject;
+
+		/** Skeletal Mesh without Materials. */
+		TStrongObjectPtr<USkeletalMesh> SkeletalMeshObjectReuse;
 	};
 
 	TArray<TSharedRef<FComponent>> Components;
@@ -201,10 +200,6 @@ struct FInstanceUpdateData
 	TArray<TSharedRef<FMaterial>> Materials;
 	TArray<TSharedRef<FSurface>> Surfaces;
 	TArray<TSharedRef<FImage>> Images;
-
-	TArray<FName> ActiveBones;
-	TArray<FName> BoneMaps;
-	
 
 	/** Key is the Component Name. Value is the final Morph Target data to copy into the Skeletal Mesh. */
 	TMap<UE::Mutable::Private::FComponentId, FSkeletalMeshMorphTargets> RealTimeMorphTargets;
@@ -236,16 +231,14 @@ public:
 
 	const FDescriptorHash& GetCapturedDescriptorHash() const;
 
-	const FCustomizableObjectInstanceDescriptor&& MoveCommittedDescriptor();
-	
+	/** Descriptor which the update will be performed on. Becomes the instance committed descriptor if the update succeeds. */
+	TStrongObjectPtr<UDescriptorWrapper> CapturedDescriptor;
+
 	UE::Mutable::Private::FImageOperator::FImagePixelFormatFunc PixelFormatOverride;
 
 	FInstanceUpdateData InstanceUpdateData;
 
 private:
-	/** Descriptor which the update will be performed on. */
-	FCustomizableObjectInstanceDescriptor CapturedDescriptor;
-
 	/** Hash of the descriptor. */
 	FDescriptorHash CapturedDescriptorHash;
 
@@ -259,7 +252,6 @@ public:
 	// between AdditionalAssetsAsyncLoaded() and their setting into the generated materials in BuildResources()
 	TArray<TStrongObjectPtr<const UTexture>> LoadedPassThroughTexturesPendingSetMaterial;
 	
-
 	TArray<UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FExtensionData>> ExtensionData;
 	
 	/** Used to know if the updated instances' meshes are different from the previous ones. 
@@ -267,23 +259,30 @@ public:
 	  * @return true if the mesh is new or new to this instance (e.g. mesh cached by another instance). */
 	TArray<bool> MeshChangedPerInstanceComponent;
 
-	/** List of component names. Key is the FComponentId. */
-	TArray<FName> ComponentNames;
+	/** Outcome of building a resource in this update. The flags are part of the outcome, not just the object: a texture
+	 * whose mips were patched into a reused one is not a stable resource, and the second material to ask for it has to
+	 * know that as much as the first one did. */
+	struct FMaterialUpdateCacheEntry
+	{
+		TStrongObjectPtr<UMaterialInterface> Material;
+
+		bool bNotifyPrimitiveUpdated = false;
+
+		bool bFunctionalHolds = true;
+	};
+
+	struct FTextureUpdateCacheEntry
+	{
+		TStrongObjectPtr<UTexture> Texture;
+
+		bool bFunctionalHolds = true;
+	};
 
 	/** Materials already build in this update. */
-	TMap<UE::Mutable::Private::FMaterialId, TStrongObjectPtr<UMaterialInterface>> MaterialUpdateCache;
+	TMap<UE::Mutable::Private::FMaterialId, FMaterialUpdateCacheEntry> MaterialUpdateCache;
 
 	/** Textures already build in this update. */
-	TMap<FTextureCache::FId, TStrongObjectPtr<UTexture>> TextureUpdateCache;
-	
-	/** Calculated at runtime. */
-	TMap<FName, uint8> FirstLODAvailable;
-	
-	/** Calculated at runtime. */
-	TMap<FName, uint8> NumLODsAvailable;
-
-	/** Calculated at runtime. */
-	TMap<FName, uint8> FirstResidentLOD;
+	TMap<UE::Mutable::Private::FGeneratedResourceCache::FTextureKey, FTextureUpdateCacheEntry> TextureUpdateCache;
 
 	TMap<UE::Mutable::Private::FImageId, TUniquePtr<FTexturePlatformData>> ImageToPlatformDataMap;
 	
@@ -305,10 +304,24 @@ public:
 	TSharedPtr<FUnrealMutableResourceProvider> ExternalResourceProvider;
 
 	TSharedPtr<FMutableUpdateImageContext> UpdateImageContext;
-	
-	/** Manage loading Passthrough Objects discovered on the StartUpdate. */
-	TSharedPtr<UE::Mutable::Private::FPassthroughObjectLoader> PassthroughObjectLoader;
-	
+
+	/** Passthrough object loads returned by the FSystem Get results. They are the prerequisites of Task_Game_ConvertResources. */
+	TArray<UE::Tasks::FTask> PassthroughLoadEvents;
+
+	/** The Get result tasks can complete concurrently. */
+	FCriticalSection PassthroughLoadEventsLock;
+
+	void AddPassthroughLoadEvents(TArray<UE::Tasks::FTask>&& EndEvents)
+	{
+		if (!EndEvents.IsEmpty())
+		{
+			FScopeLock ScopeLock(&PassthroughLoadEventsLock);
+			PassthroughLoadEvents.Append(MoveTemp(EndEvents));
+		}
+	}
+
+	TArray<FSoftObjectPath> ExternalAssetsToLoad;
+
 	/** Weak reference to the instance we are operating on.
 	 *It is weak because we don't want to lock it in case it becomes irrelevant in the game while operations are pending and it needs to be destroyed. */
 	TWeakObjectPtr<UCustomizableObjectInstance> Instance;
@@ -337,9 +350,6 @@ public:
 	
 	int64 UpdateEndRealPeakBytes = 0;
 	
-	/** This option comes from the operation request. It is used to reduce the number of mipmaps that mutable must generate for images.  */
-	int32 MipsToSkip = 0;
-	
 	EUpdateResult UpdateResult = EUpdateResult::Success;
 	
 	/** This option comes from the operation request */
@@ -356,10 +366,7 @@ public:
 	
 	/** Whether the mesh to generate should support Mesh LOD streaming or not. */
 	uint8 bStreamMeshLODs : 1 = false;
-
-	/** true if the Update has blocked Low Priority Tasks from launching. */
-	uint8 bLowPriorityTasksBlocked : 1 = false;
-
+	
 	/** Add to the high priority queue or not */
 	uint8 bIsHighPriority : 1 = false;
 	
@@ -369,8 +376,6 @@ public:
 	/** Update due to a bake. */
 	uint8 bBake : 1 = false;
 	
-	uint8 bIsUpdateAborted : 1 = false;
-		
 	uint8 bKeepOwnershipOfGeneratedResources : 1 = false;
 	
 	uint8 UpdateStarted : 1 = false;
@@ -384,6 +389,12 @@ public:
 	 * It is only useful during the initial generation as we do not need to consider clearing the layer one during LOD or MIP generation
 	 */
 	bool bClearCacheLayer1 = false;
+
+	/** Cached in Task_Game_StartUpdate since GetBuildParameterRelevancy() is game thread only. Not a bitfield since it is read from the Mutable thread. */
+	bool bBuildParameterRelevancy = false;
+
+	/** Can be set concurrently from multiple Mutable worker tasks. */
+	std::atomic<bool> bIsUpdateAborted = false;
 };
 
 
@@ -510,15 +521,22 @@ public:
 	/** See UCustomizableObjectInstance::IsUpdating. */
 	bool IsUpdating(const UCustomizableObjectInstance& Instance) const;
 
-	/** Mutable TaskGraph system (Mutable Thread). */
-	FMutableTaskGraph MutableTaskGraph;
+	/** Mutable TaskGraph system (Mutable Thread).
+	 * Owned here, and shared with MutableSystem so that Mutable Runtime code can schedule work without
+	 * reaching back into this module.
+	 */
+	TSharedRef<FMutableTaskGraph> MutableTaskGraph = MakeShared<FMutableTaskGraph>();
 
 	/** Last Mutable task from the previous update. The next update can not start until this task has been completed. */
 	UE::Tasks::FTask LastUpdateMutableTask = UE::Tasks::MakeCompletedTask<void>();
 	
 	FLogBenchmarkUtil LogBenchmarkUtil;
-	
-	bool bAutoCompileCommandletEnabled = false;
+
+	/**
+	 * Whether this process can compile uncompiled Customizable Objects automatically, whenever an instance update needs them:
+	 * outside commandlets, and in the commandlets that run editor scripts (PythonScript). Never in the cook.
+	 */
+	static bool IsAutoCompileSupported();
 
 	// mutable.GenerateInstancesWithinRange = true
 	void UpdateViewLocations();
@@ -611,6 +629,15 @@ CUSTOMIZABLEOBJECT_API TUniquePtr<FTexturePlatformData> MutableCreateImagePlatfo
 
 /** Return true if Streaming is enabled for the given Object. */
 bool IsStreamingEnabled(const UCustomizableObject& Object, int32 State);
+
+
+/** Whether switching a component from CurrentSkeletalMesh to NewSkeletalMesh requires reinitializing its pose. */
+bool RequiresReinitPose(USkeletalMesh* CurrentSkeletalMesh, USkeletalMesh* NewSkeletalMesh);
+
+
+/** Recursively link the tagged sub-graphs described by AnimClass onto AnimInstance. A tag without a class empties its slot.
+ * Returns true if any slot changed. */
+bool LinkAnimClassSubGraphs(UAnimInstance& AnimInstance, const UE::Mutable::Private::FAnimClass& AnimClass, USkeleton* BaseSkeleton);
 
 
 template<typename Type>

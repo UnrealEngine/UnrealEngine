@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Analysis/Engine.h"
 
@@ -180,6 +181,7 @@ public:
 		uint32			ThreadId = ~0u;
 		uint32			SystemId = 0;
 		int32			SortHint = 0xff;
+		EThreadPriority	Priority = TPri_Num;
 	};
 
 						FThreads();
@@ -279,6 +281,12 @@ int32 IAnalyzer::FThreadInfo::GetSortHint() const
 {
 	const auto* Info = (const FThreads::FInfo*)this;
 	return Info->SortHint;
+}
+////////////////////////////////////////////////////////////////////////////////
+EThreadPriority IAnalyzer::FThreadInfo::GetPriority() const
+{
+	const auto* Info = (const FThreads::FInfo*)this;
+	return Info->Priority;
 }
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -1996,7 +2004,33 @@ void FTraceAnalyzer::OnThreadInfoInternal(const FOnEventContext& Context)
 	}
 
 	ThreadInfo->SystemId = EventData.GetValue<uint32>("SystemId");
-	ThreadInfo->SortHint = EventData.GetValue<int32>("SortHint");
+	ThreadInfo->SortHint = EventData.GetValue<int32>("SortHint", INT_MAX);
+	ThreadInfo->Priority = static_cast<EThreadPriority>(EventData.GetValue<uint32>("Priority", TPri_Num));
+
+	// For backward compatibility, infer the thread priority from the SortHint value.
+	if (ThreadInfo->Priority == TPri_Num &&
+		ThreadInfo->SortHint != INT_MAX)
+	{
+		// See FThreadManager::AddThread() in Engine\Source\Runtime\Core\Private\HAL\ThreadingBase.cpp
+		int8 PriRemap[][2] = {
+			{ TPri_TimeCritical,		0x10 },
+			{ TPri_Highest,				0x20 },
+			{ TPri_AboveNormal,			0x30 },
+			{ TPri_Normal,				0x40 },
+			{ TPri_SlightlyBelowNormal,	0x50 },
+			{ TPri_BelowNormal,			0x60 },
+			{ TPri_Lowest,				0x70 },
+		};
+		static_assert(TPri_Num == UE_ARRAY_COUNT(PriRemap), "Please update PriRemap when adding/removing thread priorities. Many thanks.");
+		for (auto Candidate : PriRemap)
+		{
+			if (ThreadInfo->SortHint == Candidate[1])
+			{
+				ThreadInfo->Priority = static_cast<EThreadPriority>(Candidate[0]);
+				break;
+			}
+		}
+	}
 
 	FAnsiStringView Name;
 	EventData.GetString("Name", Name);
@@ -2012,7 +2046,12 @@ void FTraceAnalyzer::OnThreadInfoInternal(const FOnEventContext& Context)
 		}
 	}
 
-	UE_TRACE_ANALYSIS_DEBUG_LOG("Thread: Tid=%u SysId=0x%X Name=\"%s\"", ThreadInfo->ThreadId, ThreadInfo->SystemId, ThreadInfo->Name.GetData());
+	UE_TRACE_ANALYSIS_DEBUG_LOG("Thread: Tid=%u SysId=0x%X Pri=%u SortHint=%d Name=\"%s\"",
+		ThreadInfo->ThreadId,
+		ThreadInfo->SystemId,
+		uint32(ThreadInfo->Priority),
+		ThreadInfo->SortHint,
+		ThreadInfo->Name.GetData());
 
 	ThreadInfoCallback.OnThreadInfo(*ThreadInfo);
 }
@@ -3580,6 +3619,8 @@ protected:
 
 	virtual EStatus			OnData(FStreamReader& Reader, const FMachineContext& Context) override;
 	EStatus					OnDataNewEvents(const FMachineContext& Context);
+	EStatus					OnDataNewTrace(const FMachineContext& Context);
+	void					CheckNewTraceEventDispatched(const FMachineContext& Context);
 	EStatus					OnDataImportant(const FMachineContext& Context);
 	EStatus					OnDataPseudoImportant(const FMachineContext& Context);
 	EStatus					OnDataNormal(const FMachineContext& Context);
@@ -3607,6 +3648,7 @@ protected:
 	uint32					NextSerial = ~0u;
 	uint32					OldNextSerial = ~0u;
 	uint32					NextSerialWaitCount = 0;
+	uint32					NewTraceUid = 0; // set when a normal (not important) NoSync $Trace.NewTrace type is declared, until the event is dispatched; see OnDataNewTrace()
 	uint32					SyncCount;
 	uint32					EventVersion = 4; //Protocol version 5 uses the event version from protocol 4
 	bool					bSkipSerialError = false;
@@ -3631,6 +3673,8 @@ FProtocol5Stage::~FProtocol5Stage()
 ////////////////////////////////////////////////////////////////////////////////
 void FProtocol5Stage::ExitStage(const FMachineContext& Context)
 {
+	CheckNewTraceEventDispatched(Context);
+
 	// Ensure the transport does not have pending buffers (i.e. event data not yet processed).
 	if (!Transport.IsEmpty())
 	{
@@ -3667,6 +3711,18 @@ FProtocol5Stage::EStatus FProtocol5Stage::OnData(
 		if (Ret == EStatus::Error)
 		{
 			return Ret;
+		}
+
+		// If the $Trace.NewTrace event was declared as a normal NoSync event, then it
+		// must be processed before the important events as it provides the trace's timing.
+		if (NewTraceUid != 0)
+		{
+			Ret = OnDataNewTrace(Context);
+			if (Ret != EStatus::EndOfStream)
+			{
+				// Error, or still waiting for the NewTrace event.
+				return Ret;
+			}
 		}
 
 		// Important events
@@ -3733,9 +3789,77 @@ FProtocol5Stage::EStatus FProtocol5Stage::OnDataNewEvents(const FMachineContext&
 		Context.Bridge.DebugLogNewEvent(uint32(EventDesc.Uid), TypeInfo, EventDesc.EventSize + EventDesc.AuxSize);
 #endif
 		Context.Bridge.OnNewType(TypeInfo);
+
+		// Look for $Trace.NewTrace declared as a normal NoSync event.
+		if (!TypeInfo->IsImportant() && TypeInfo->IsNoSync())
+		{
+			const IAnalyzer::FEventTypeInfo& EventTypeInfo = *(const IAnalyzer::FEventTypeInfo*)TypeInfo;
+			if (FCStringAnsi::Strcmp(EventTypeInfo.GetLoggerName(), "$Trace") == 0 &&
+				FCStringAnsi::Strcmp(EventTypeInfo.GetName(), "NewTrace") == 0)
+			{
+				NewTraceUid = TypeInfo->Uid;
+			}
+		}
 	}
 
 	return EStatus::EndOfStream;
+}
+
+////////////////////////////////////////////////////////////////////////////////
+FProtocol5Stage::EStatus FProtocol5Stage::OnDataNewTrace(const FMachineContext& Context)
+{
+	// Newer runtimes emit $Trace.NewTrace as a normal NoSync event, on the thread that
+	// opened the connection, while the important events are dispatched before the
+	// thread streams. Analyzers would then see the important events (the whole
+	// important cache plus the on-connect events) before the trace's timing.
+	// TraceLog writes the new-trace event ahead of the event descriptions, so once
+	// its type is known the event is at the head of its thread's stream. Other
+	// writers may write it after the descriptions and after other events, in a later
+	// chunk of data, so the thread streams are checked on each pass until the event
+	// is dispatched. No event is dispatched until then.
+	for (uint32 i = (uint32)FTidPacketTransport::EThreadStreamIndex::RealThreadsStart, n = Transport.GetThreadCount(); i < n; ++i)
+	{
+		FStreamReader* ThreadReader = Transport.GetThreadStream(i);
+		if (ThreadReader->IsEmpty())
+		{
+			continue;
+		}
+
+		// Dispatch looks ahead to the next desc looking for runs of aux blobs, hence the terminal desc.
+		FEventDesc NewTraceDescs[2];
+		const int32 Size = ParseEvent(*ThreadReader, NewTraceDescs[0], Context);
+		if (Size <= 0 || uint32(NewTraceDescs[0].Uid) != NewTraceUid || NewTraceDescs[0].bHasAux)
+		{
+			continue;
+		}
+		NewTraceDescs[1].Serial = ESerial::Terminal;
+
+		Context.Bridge.SetActiveThread(Transport.GetThreadId(i));
+		if (DispatchEvents(Context, NewTraceDescs, 1) < 0)
+		{
+			UE_TRACE_ANALYSIS_DEBUG_LOG("Error: Failed to dispatch the $Trace.NewTrace event");
+			return EStatus::Error;
+		}
+
+		ThreadReader->Advance(Size);
+
+		NewTraceUid = 0;
+
+		// The NewTrace event is now successfully dispatched.
+		return EStatus::EndOfStream;
+	}
+
+	// The NewTrace event is not at the head of a thread's stream yet.
+	return EStatus::NotEnoughData;
+}
+
+////////////////////////////////////////////////////////////////////////////////
+void FProtocol5Stage::CheckNewTraceEventDispatched(const FMachineContext& Context)
+{
+	if (NewTraceUid != 0)
+	{
+		Context.EmitMessage(EAnalysisMessageSeverity::Error, TEXT("The $Trace.NewTrace event type was declared, but the event was not found as the first event of a thread."));
+	}
 }
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -5061,6 +5185,8 @@ FProtocol6Stage::FProtocol6Stage(FTransport* InTransport)
 ////////////////////////////////////////////////////////////////////////////////
 void FProtocol6Stage::ExitStage(const FMachineContext& Context)
 {
+	CheckNewTraceEventDispatched(Context);
+
 	// Ensure the transport does not have pending buffers (i.e. event data not yet processed).
 	if (!Transport.IsEmpty())
 	{
@@ -5102,6 +5228,8 @@ FProtocol7Stage::FProtocol7Stage(FTransport* InTransport)
 ////////////////////////////////////////////////////////////////////////////////
 void FProtocol7Stage::ExitStage(const FMachineContext& Context)
 {
+	CheckNewTraceEventDispatched(Context);
+
 	// Ensure the transport does not have pending buffers (i.e. event data not yet processed).
 	if (!Transport.IsEmpty())
 	{

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -191,6 +192,10 @@ struct FMovieGraphPostRenderSettings
 	/** These options are used to determine how to play the rendered images. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Play Render Output", DisplayName = "Image Sequences")
 	FMovieGraphPostRenderImageSequencePlayOptions PostRenderImageSequencePlayOptions;
+
+	/** These options are used to determine how to play rendered PSD images. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Play Render Output", DisplayName = "PSD Images")
+	FMovieGraphPostRenderImageSequencePlayOptions PostRenderPSDImagePlayOptions;
 
 	/** These options are used to determine how to play Apple ProRes movies. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Play Render Output", DisplayName = "Apple ProRes Movies")

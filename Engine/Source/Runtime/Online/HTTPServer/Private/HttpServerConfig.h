@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 #pragma once
 
 #include "CoreMinimal.h"
@@ -48,4 +49,7 @@ struct FHttpServerConfig
 	* Callback when the IniConfig is updated so that the internal cache can be updated
 	*/
 	static void OnConfigSectionsChanged(const FString& IniFilename, const TSet<FString>& SectionNames);
+
+	/** UE 5.9: a bind address set at run time for one port; it wins over the ini. Empty clears it. */
+	static void SetRuntimeBindAddress(uint32 Port, const FString& BindAddress);
 };

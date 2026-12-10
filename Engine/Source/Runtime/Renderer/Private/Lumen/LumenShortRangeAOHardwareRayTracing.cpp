@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "ScenePrivate.h"
+#include "RenderUtils.h"
 #include "SceneUtils.h"
 #include "PipelineStateCache.h"
 #include "ShaderParameterStruct.h"
@@ -42,8 +44,8 @@ namespace Lumen
 	bool UseHardwareRayTracedShortRangeAO(const FSceneViewFamily& ViewFamily)
 	{
 #if RHI_RAYTRACING
-		return IsRayTracingEnabled()
-			&& Lumen::UseHardwareRayTracing(ViewFamily)
+		return Lumen::UseHardwareRayTracing(ViewFamily)
+			&& CanUseRayTracingShaders(ViewFamily.GetShaderPlatform())
 			&& (CVarLumenShortRangeAOHardwareRayTracing.GetValueOnAnyThread() != 0)
 			&& (!Lumen::SupportsMultipleClosureEvaluation(ViewFamily.GetShaderPlatform()) || GRHISupportsRayTracingDispatchIndirect);
 #else
@@ -116,6 +118,7 @@ class FLumenShortRangeAOHardwareRayTracing : public FGlobalShader
 		OutEnvironment.SetDefine(TEXT("UE_RAY_TRACING_DYNAMIC_ANY_HIT_SHADER"), 1);
 		OutEnvironment.SetDefine(TEXT("UE_RAY_TRACING_DYNAMIC_MISS_SHADER"), 0);
 		OutEnvironment.SetDefine(TEXT("UE_RAY_TRACING_COHERENT_RAYS"), 1);
+		OutEnvironment.SetDefine(TEXT("RAY_TRACING_RAYGEN_THREAD_GROUP_TILE_2D"), 1);
 	}
 
 	static ERayTracingPayloadType GetRayTracingPayloadType(const int32 PermutationId)
@@ -183,7 +186,7 @@ void RenderHardwareRayTracingShortRangeAO(
 		PassParameters->SceneTexturesStruct = SceneTextures.UniformBuffer;
 		PassParameters->SceneTextures = SceneTextureParameters;
 		PassParameters->Scene = GetSceneUniformBufferRef(GraphBuilder, View);
-		PassParameters->NaniteRayTracing = Nanite::GRayTracingManager.GetUniformBuffer();
+		PassParameters->NaniteRayTracing = Nanite::GetRayTracingUniformBuffer(GraphBuilder);
 		PassParameters->BlueNoise = CreateUniformBufferImmediate(BlueNoise, EUniformBufferUsage::UniformBuffer_SingleDraw);
 		PassParameters->ScreenProbeGatherStateFrameIndex = LumenScreenProbeGather::GetStateFrameIndex(View.ViewState);
 		PassParameters->ShortRangeAOViewMin = BentNormalParameters.ShortRangeAOViewMin;
@@ -256,7 +259,8 @@ void RenderHardwareRayTracingShortRangeAO(
 						Initializer.ShaderBindingLayout = &ShaderBindingLayout->RHILayout;
 					}
 
-					Initializer.MaxPayloadSizeInBytes = GetRayTracingPayloadTypeMaxSize(ERayTracingPayloadType::RayTracingMaterial);
+					Initializer.MaxPayloadSizeInBytes = GetRayTracingPayloadTypeMaxSize(ERayTracingPayloadType::RayTracingMaterial, View.GetShaderPlatform());
+					Initializer.bAllowOpacityMicromaps = AreOpacityMicromapsEnabled();
 
 					FRHIRayTracingShader* RayGenShaderTable[] = { RayGenerationShader.GetRayTracingShader() };
 					Initializer.SetRayGenShaderTable(RayGenShaderTable);

@@ -1,10 +1,12 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "TakeMetaData.h"
 
 #include "Engine/Engine.h"
 #include "Engine/Level.h"
 #include "ITakeRecorderNamingTokensModule.h"
+#include "Kismet/KismetSystemLibrary.h"
 #include "NamingTokenData.h"
 #include "NamingTokens/TakeRecorderNamingTokensContext.h"
 #include "NamingTokensEngineSubsystem.h"
@@ -17,6 +19,21 @@
 #include "Misc/App.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(TakeMetaData)
+
+namespace UE::TakesCore::Private
+{
+// Setters on locked meta-data (every editor-recorded take is locked; it can also be locked from the Take Recorder UI)
+// are dropped. C++ callers see a no-op as before; script callers (Blueprint/Python) get a script error naming the setter.
+static bool CheckUnlocked(bool bIsLocked, const TCHAR* SetterName)
+{
+	if (bIsLocked)
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("UTakeMetaData::%s: this take's meta-data is locked, so the value was not changed. Unlock it first."), SetterName));
+		return false;
+	}
+	return true;
+}
+}
 
 const FName UTakeMetaData::AssetRegistryTag_Slate       = "TakeMetaData_Slate";
 const FName UTakeMetaData::AssetRegistryTag_TakeNumber  = "TakeMetaData_TakeNumber";
@@ -245,7 +262,7 @@ bool UTakeMetaData::GetFrameRateFromTimecode() const
 
 void UTakeMetaData::SetSlate(FString InSlate, bool bEmitChanged)
 {
-	if (!bIsLocked)
+	if (UE::TakesCore::Private::CheckUnlocked(bIsLocked, TEXT("SetSlate")))
 	{
 		Slate = MoveTemp(InSlate);
 
@@ -259,7 +276,7 @@ void UTakeMetaData::SetSlate(FString InSlate, bool bEmitChanged)
 
 void UTakeMetaData::SetTakeNumber(int32 InTakeNumber, bool bEmitChanged)
 {
-	if (!bIsLocked)
+	if (UE::TakesCore::Private::CheckUnlocked(bIsLocked, TEXT("SetTakeNumber")))
 	{
 		TakeNumber = FMath::Max(1, InTakeNumber);
 
@@ -273,7 +290,7 @@ void UTakeMetaData::SetTakeNumber(int32 InTakeNumber, bool bEmitChanged)
 
 void UTakeMetaData::SetTimestamp(FDateTime InTimestamp)
 {
-	if (!bIsLocked)
+	if (UE::TakesCore::Private::CheckUnlocked(bIsLocked, TEXT("SetTimestamp")))
 	{
 		Timestamp = InTimestamp;
 	}
@@ -281,7 +298,7 @@ void UTakeMetaData::SetTimestamp(FDateTime InTimestamp)
 
 void UTakeMetaData::SetTimecodeIn(FTimecode InTimecodeIn)
 {
-	if (!bIsLocked)
+	if (UE::TakesCore::Private::CheckUnlocked(bIsLocked, TEXT("SetTimecodeIn")))
 	{
 		TimecodeIn = InTimecodeIn;
 	}
@@ -289,7 +306,7 @@ void UTakeMetaData::SetTimecodeIn(FTimecode InTimecodeIn)
 
 void UTakeMetaData::SetTimecodeOut(FTimecode InTimecodeOut)
 {
-	if (!bIsLocked)
+	if (UE::TakesCore::Private::CheckUnlocked(bIsLocked, TEXT("SetTimecodeOut")))
 	{
 		TimecodeOut = InTimecodeOut;
 	}
@@ -297,7 +314,7 @@ void UTakeMetaData::SetTimecodeOut(FTimecode InTimecodeOut)
 
 void UTakeMetaData::SetDuration(FFrameTime InDuration)
 {
-	if (!bIsLocked)
+	if (UE::TakesCore::Private::CheckUnlocked(bIsLocked, TEXT("SetDuration")))
 	{
 		Duration = InDuration;
 	}
@@ -305,7 +322,7 @@ void UTakeMetaData::SetDuration(FFrameTime InDuration)
 
 void UTakeMetaData::SetFrameRate(FFrameRate InFrameRate)
 {
-	if (!bIsLocked)
+	if (UE::TakesCore::Private::CheckUnlocked(bIsLocked, TEXT("SetFrameRate")))
 	{
 		FrameRate = InFrameRate;
 	}
@@ -313,7 +330,7 @@ void UTakeMetaData::SetFrameRate(FFrameRate InFrameRate)
 
 void UTakeMetaData::SetDescription(FString InDescription)
 {
-	if (!bIsLocked)
+	if (UE::TakesCore::Private::CheckUnlocked(bIsLocked, TEXT("SetDescription")))
 	{
 		Description = InDescription;
 	}
@@ -321,7 +338,7 @@ void UTakeMetaData::SetDescription(FString InDescription)
 
 void UTakeMetaData::SetPresetOrigin(UTakePreset* InPresetOrigin)
 {
-	if (!bIsLocked)
+	if (UE::TakesCore::Private::CheckUnlocked(bIsLocked, TEXT("SetPresetOrigin")))
 	{
 		PresetOrigin = InPresetOrigin;
 	}
@@ -330,16 +347,16 @@ void UTakeMetaData::SetPresetOrigin(UTakePreset* InPresetOrigin)
 void UTakeMetaData::SetLevelOrigin(ULevel* InLevelOrigin)
 {
 #if WITH_EDITORONLY_DATA
-	if (!bIsLocked)
+	if (UE::TakesCore::Private::CheckUnlocked(bIsLocked, TEXT("SetLevelOrigin")))
 	{
-		LevelOrigin = InLevelOrigin; 
+		LevelOrigin = InLevelOrigin;
 	}
 #endif // WITH_EDITORONLY_DATA
 }
 
 void UTakeMetaData::SetFrameRateFromTimecode(bool InFromTimecode)
 {
-	if (!bIsLocked)
+	if (UE::TakesCore::Private::CheckUnlocked(bIsLocked, TEXT("SetFrameRateFromTimecode")))
 	{
 		bFrameRateFromTimecode = InFromTimecode;
 	}

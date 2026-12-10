@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "GraphEditorSettings.h"
 #include "UObject/UnrealType.h"
@@ -36,6 +37,9 @@ UGraphEditorSettings::UGraphEditorSettings( const FObjectInitializer& ObjectInit
 {
 	DataPinStyle = BPST_VariantA;
 
+	bUsePinColorAlphaAsWireThickness = false;
+	bMaterialGraphAlphaAsWireThickness = true;
+
 	// graph node pin type colors
 	DefaultPinTypeColor = FLinearColor(0.750000f, 0.6f, 0.4f, 1.0f);			// light brown
 	ExecutionPinTypeColor = FLinearColor(1.0f, 1.0f, 1.0f, 1.0f);				// white
@@ -44,7 +48,8 @@ UGraphEditorSettings::UGraphEditorSettings( const FObjectInitializer& ObjectInit
 	ClassPinTypeColor = FLinearColor(0.1f, 0.0f, 0.5f, 1.0f);					// deep purple (violet)
 	IntPinTypeColor = FLinearColor(0.013575f, 0.770000f, 0.429609f, 1.0f);		// green-blue
 	Int64PinTypeColor = FLinearColor(0.413575f, 0.770000f, 0.429609f, 1.0f);	
-	FloatPinTypeColor = FLinearColor(0.357667f, 1.0f, 0.060000f, 1.0f);			// bright green
+	FloatPinTypeColor = FLinearColor(0.357667f, 1.0f, 0.060000f, 1.75f);		// bright green, +increased thickness
+	HalfFloatPinTypeColor = FLinearColor(0.31f, 0.61f, 0.31f, 1.0f);			// desaturated darker green
 	DoublePinTypeColor = FLinearColor(0.039216f, 0.666667f, 0.0f, 1.0f);		// darker green
 	RealPinTypeColor = FLinearColor(0.039216f, 0.666667f, 0.0f, 1.0f);			// darker green
 	NamePinTypeColor = FLinearColor(0.607717f, 0.224984f, 1.0f, 1.0f);			// lilac
@@ -57,10 +62,12 @@ UGraphEditorSettings::UGraphEditorSettings( const FObjectInitializer& ObjectInit
 	TextPinTypeColor = FLinearColor(0.8f, 0.2f, 0.4f, 1.0f);					// salmon (light pink)
 	StructPinTypeColor = FLinearColor(0.0f, 0.1f, 0.6f, 1.0f);					// deep blue
 	WildcardPinTypeColor = FLinearColor(0.220000f, 0.195800f, 0.195800f, 1.0f);	// dark gray
-	VectorPinTypeColor = FLinearColor(1.0f, 0.591255f, 0.016512f, 1.0f);		// yellow
+	VectorPinTypeColor = FLinearColor(1.0f, 0.591255f, 0.016512f, 1.75f);		// yellow, +increased thickness
+	HalfVectorPinTypeColor = FLinearColor(0.8f, 0.57f, 0.24f, 1.0f);			// light brown
 	RotatorPinTypeColor = FLinearColor(0.353393f, 0.454175f, 1.0f, 1.0f);		// periwinkle 
 	TransformPinTypeColor = FLinearColor(1.0f, 0.172585f, 0.0f, 1.0f);			// orange
 	IndexPinTypeColor = FLinearColor(0.013575f, 0.770000f, 0.429609f, 1.0f);	// green-blue
+	MaterialTooltipTypeNameColor = FLinearColor(0.25f, 0.25f, 0.25f, 1.0f);		// dim grey for the type label in the material wire-hover tooltip
 
 	DefaultDataWireThickness = 1.5f;
 	DefaultExecutionWireThickness = 2.5f;

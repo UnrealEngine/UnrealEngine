@@ -1,4 +1,5 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -29,6 +30,9 @@ struct FAnimNextVariableReference
 
 	FAnimNextVariableReference() = default;
 
+	UAF_API FAnimNextVariableReference(const FAnimNextVariableReference& InOther);
+	UAF_API FAnimNextVariableReference& operator=(const FAnimNextVariableReference& InOther);
+
 	// Construct a reference from an existing soft reference. NOTE: can load the object
 	//UAF_API static FAnimNextVariableReference FromSoftReference(const FAnimNextSoftVariableReference& InSoftReference);
 
@@ -37,6 +41,11 @@ struct FAnimNextVariableReference
 
 	// Construct a reference to an asset/struct variable using its name.
 	UAF_API static FAnimNextVariableReference FromName(FName InName, const UObject* InObject);
+
+	// Construct a reference InObject resolves by bare name at runtime; InObject does not
+	// declare the variable. Skips the guid lookup; a guid is only meaningful on the
+	// declaring asset.
+	UAF_API static FAnimNextVariableReference FromNameUnqualified(FName InName, const UObject* InObject);
 	
 #if WITH_EDITOR
 	// Construct a reference to an asset/struct variable using its guid and name. (Editor only)
@@ -75,6 +84,14 @@ struct FAnimNextVariableReference
 		return Object;
 	}
 
+#if WITH_EDITORONLY_DATA
+	// Get the cached GUID of the variable. May be invalid for legacy data not yet validated.
+	const FGuid& GetGuid() const
+	{
+		return CachedGuid;
+	}
+#endif // WITH_EDITORONLY_DATA
+
 	// Check whether this can ever refer to a valid variable
 	bool IsNone() const
 	{
@@ -82,16 +99,8 @@ struct FAnimNextVariableReference
 		return Name.IsNone();
 	}
 
-	// Set this reference to None
-	void Reset()
-	{
-		Name = NAME_None;
-		Object = nullptr;
-		CachedProperty = nullptr;
-#if WITH_EDITORONLY_DATA 
-		CachedGuid.Invalidate();		
-#endif // WITH_EDITORONLY_DATA
-	}
+	// Set this reference to None.
+	UAF_API void Reset();
 
 	// Check whether refers to a valid variable
 	UAF_API bool IsValid() const;

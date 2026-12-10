@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #if WITH_EDITOR
 
@@ -193,7 +194,11 @@ void FGLTFMaterialProxyFactory::SetProxyParameter(UMaterialInstanceConstant* Pro
 	ParameterInfo.UVOffset.Set(ProxyMaterial, FLinearColor(TextureInfo.Transform.Offset.X, TextureInfo.Transform.Offset.Y, 0, 0), true);
 	ParameterInfo.UVScale.Set(ProxyMaterial, FLinearColor(TextureInfo.Transform.Scale.X, TextureInfo.Transform.Scale.Y, 0, 0), true);
 	ParameterInfo.UVRotation.Set(ProxyMaterial, TextureInfo.Transform.Rotation, true);
-	ParameterInfo.TilingMethod.Set(ProxyMaterial, FLinearColor(FGLTFMaterialUtilities::FromTextureWrap(TextureInfo.Index->Sampler->WrapS), FGLTFMaterialUtilities::FromTextureWrap(TextureInfo.Index->Sampler->WrapT), 0, 0), true);
+	// Sampler is optional per the glTF spec (absent means repeat wrapping); it can also end up null here
+	// if an earlier delayed texture task failed to read back pixel data and bailed out before assigning one.
+	const EGLTFJsonTextureWrap WrapS = TextureInfo.Index->Sampler != nullptr ? TextureInfo.Index->Sampler->WrapS : EGLTFJsonTextureWrap::Repeat;
+	const EGLTFJsonTextureWrap WrapT = TextureInfo.Index->Sampler != nullptr ? TextureInfo.Index->Sampler->WrapT : EGLTFJsonTextureWrap::Repeat;
+	ParameterInfo.TilingMethod.Set(ProxyMaterial, FLinearColor(FGLTFMaterialUtilities::FromTextureWrap(WrapS), FGLTFMaterialUtilities::FromTextureWrap(WrapT), 0, 0), true);
 }
 
 UTexture2D* FGLTFMaterialProxyFactory::FindOrCreateTexture(FGLTFJsonTexture* JsonTexture, const FGLTFProxyMaterialTextureParameterInfo& ParameterInfo)

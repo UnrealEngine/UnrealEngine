@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 #include "QueryEditor/TedsQueryEditorModel.h"
 
 #include "DataStorage/CommonTypes.h"
@@ -426,6 +427,7 @@ namespace UE::Editor::DataStorage::Debug::QueryEditor
 	{
 		CurrentHierarchy = InHierarchy;
 		CurrentRelationType.Reset();
+		bReverseRelationDirection = false;
 		TableViewerRefreshRequiredDelegate.Broadcast();
 	}
 
@@ -444,6 +446,7 @@ namespace UE::Editor::DataStorage::Debug::QueryEditor
 	{
 		CurrentRelationType = InRelationType;
 		CurrentHierarchy = NAME_None;
+		bReverseRelationDirection = false;
 		TableViewerRefreshRequiredDelegate.Broadcast();
 	}
 
@@ -455,6 +458,21 @@ namespace UE::Editor::DataStorage::Debug::QueryEditor
 	RelationTypeHandle FTedsQueryEditorModel::GetRelationType() const
 	{
 		return CurrentRelationType.Get(InvalidRelationTypeHandle);
+	}
+
+	void FTedsQueryEditorModel::SetReverseRelationDirection(bool bInReverse)
+	{
+		if (bReverseRelationDirection == bInReverse)
+		{
+			return;
+		}
+		bReverseRelationDirection = bInReverse;
+		TableViewerRefreshRequiredDelegate.Broadcast();
+	}
+
+	bool FTedsQueryEditorModel::GetReverseRelationDirection() const
+	{
+		return bReverseRelationDirection;
 	}
 
 	FName FTedsQueryEditorModel::GetHierarchyName() const

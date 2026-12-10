@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "DisplayClusterShadersPostprocess_OutputRemap.h"
 
@@ -161,8 +162,7 @@ bool FDisplayClusterShadersPostprocess_OutputRemap::RenderPostprocess_OutputRema
 		const FIntPoint TargetSizeXY = InRenderTargetableDestTexture->GetSizeXY();
 		RHICmdList.SetViewport(0, 0, 0.0f, TargetSizeXY.X, TargetSizeXY.Y, 1.0f);
 
-		const ERHIFeatureLevel::Type RenderFeatureLevel = GMaxRHIFeatureLevel;
-		const auto GlobalShaderMap = GetGlobalShaderMap(RenderFeatureLevel);
+		const auto GlobalShaderMap = GetGlobalShaderMap(GMaxRHIShaderPlatform);
 
 		TShaderMapRef<FOutputRemapVS> VertexShader(GlobalShaderMap);
 		TShaderMapRef<FOutputRemapPS> PixelShader(GlobalShaderMap);

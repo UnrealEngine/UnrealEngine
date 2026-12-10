@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -22,6 +23,8 @@
 #include "Transform/TransformConstraintUtil.h"
 #include "ControlRigEditModeUtil.h"
 #include "Sequencer/EditModeAnimationUtil.h"
+#include "Tools/ControlRigPoseController.h"
+#include "Tools/ControlRigWorldPose.h"
 
 #include "ControlRigEditMode.generated.h"
 
@@ -60,6 +63,7 @@ class UMovieSceneSection;
 class UControlRigEditModeSettings;
 class UEditorTransformGizmoContextObject;
 struct FRotationContext;
+class FControlRigEditMode;
 namespace UE::ControlRigEditor { class FRigFloatingSpacePickerManager; }
 
 DECLARE_DELEGATE_RetVal_ThreeParams(FTransform, FOnGetRigElementTransform, const FRigElementKey& /*RigElementKey*/, bool /*bLocal*/, bool /*bOnDebugInstance*/);
@@ -69,8 +73,7 @@ DECLARE_MULTICAST_DELEGATE_TwoParams(FControlRigAddedOrRemoved, UControlRig*, bo
 DECLARE_MULTICAST_DELEGATE_ThreeParams(FControlRigSelected, UControlRig*, const FRigElementKey& /*RigElementKey*/,const bool /*bIsSelected*/);
 DECLARE_MULTICAST_DELEGATE_OneParam(FOnControlRigVisibilityChanged, TArray<UControlRig*>);
 DECLARE_DELEGATE_RetVal(UToolMenu*, FOnGetContextMenu);
-
-class FControlRigEditMode;
+DECLARE_MULTICAST_DELEGATE_TwoParams(FControlRigTabMenuExtension, FMenuBuilder& /*MenuBuilder*/, FControlRigEditMode& /*EditMode*/);
 
 enum class ERecreateControlRigShape
 {
@@ -231,6 +234,12 @@ public:
 	FNewMenuCommandsDelegate& OnContextMenuCommands() { return OnContextMenuCommandsDelegate; }
 	FSimpleMulticastDelegate& OnAnimSystemInitialized() { return OnAnimSystemInitializedDelegate; }
 
+	/**
+	 * Extends the level viewport TAB menu. Extenders append their entries after the space picker and the utility
+	 * actions, and can query the mode for its rigs and their selection.
+	 */
+	static UE_API FControlRigTabMenuExtension& OnExtendTabMenu();
+
 	/* Control Rig Changed Delegate*/
 	FControlRigAddedOrRemoved& OnControlRigAddedOrRemoved() { return OnControlRigAddedOrRemovedDelegate; }
 
@@ -273,20 +282,19 @@ public:
 
 	static uint32 ValidControlTypeMask()
 	{
-		return FRigElementTypeHelper::ToMask(ERigElementType::Control);
+		return (uint32)ERigElementType::Control;
 	}
 
 	//show or hide the specified Controls on this Control Rig;
 	UE_API void ShowControlRigControls(UControlRig* InControlRig,const TSet<FString>& Names, bool bVal);
 	UE_API void ClearOutHidden(UControlRig* InControlRig);
 
+	/** Returns the shape actor representing the named control of the given control rig, or null when none exists. */
+	UE_API AControlRigShapeActor* GetControlShapeFromControlName(UControlRig* InControlRig,const FName& InControlName) const;
+
 protected:
 
 	UE_API EControlRigInteractionTransformSpace GetTransformSpace() const;
-	
-	// shape related functions wrt enable/selection
-	/** Get the node name from the property path */
-	UE_API AControlRigShapeActor* GetControlShapeFromControlName(UControlRig* InControlRig,const FName& InControlName) const;
 
 	/** Helper function: set ControlRigs array to the details panel */
 	UE_API void SetObjects_Internal();
@@ -337,6 +345,8 @@ public:
 
 	UE_API virtual float GetAxesOnSelectionScale() const;
 
+	UE_API virtual float GetAxesOnSelectionThickness() const;
+
 	/** Toggles visibility of acive control rig shapes inside the selected module in the viewport */
 	UE_API void ToggleModuleManipulators();
 
@@ -378,17 +388,45 @@ public:
 
 	//for the following pose functions we only support one pose(PoseNum = 0)
 	//but may support more later
-	/** Save a pose of selected controls*/
+	/** Save a pose of selected controls, or with keys selected, one pose of the keyed controls per selected key frame; also saves the world pose*/
 	UE_API void SavePose(int32 PoseNum = 0);
+
+	/** Save the whole pose, both local and world, of the rigs indicated by the current selection, or with keys selected, one per selected key frame*/
+	UE_API void SaveWholePose(int32 PoseNum = 0);
+
+	/** True when a pose has been saved (index 0 for now) and is available to paste. */
+	UE_API bool HasStoredPose(int32 PoseNum = 0) const;
+
+	/** Paste the saved world-space pose onto the selected controls (the whole pose with the bound actor selected): keyed from the current time when saved from keys, else onto selected keys or the current time. */
+	UE_API void PasteSelectedWorldPose(int32 PoseNum = 0);
+
+	/** Paste Selected World Pose, keeping the selected controls' saved offset from the last selected control (not pasted) at every pasted frame. */
+	UE_API void PasteSelectedWorldPoseRelative(int32 PoseNum = 0);
+
+	/** True when a world-space pose has been saved (index 0 for now) and is available to paste. */
+	UE_API bool HasStoredWorldPose(int32 PoseNum = 0) const;
+
+	/** True when a world-space pose has been saved and a selected control can anchor a relative paste. */
+	UE_API bool CanPasteWorldPoseRelative(int32 PoseNum = 0);
+
+	/** True when the pose operations have a target: selected controls, or else a selected actor or component bound to a Control Rig. */
+	UE_API bool HasPoseTarget();
 
 	/** Select controls in saved pose*/
 	UE_API void SelectPose(bool bDoMirror, int32 PoseNum = 0 );
 
-	/** Paste saved pose */
+	/** Paste saved pose; a pose saved from keys is keyed from the current time, keeping the saved key spacing */
 	UE_API void PastePose(bool bDoMirror, int32 PoseNum = 0);
 
 	/** Opens up the space picker widget */
 	UE_API void OpenSpacePickerWidget();
+
+	/**
+	 * True when the Tab menu has something to show: selected controls or a selected bound actor or component (which
+	 * Blueprint utility actions also need), or entries added through OnExtendTabMenu. Otherwise Tab opens nothing.
+	 * It runs every OnExtendTabMenu extension, so call it once rather than every frame.
+	 */
+	UE_API bool CanOpenTabMenu();
 
 	/** Reset Transforms to Default(which may not be zero if initial values are present*/
 	UE_API void ZeroTransforms(bool bSelectionOnly, bool bIncludeChannels = true, UControlRig* InControlRig = nullptr);
@@ -764,7 +802,7 @@ private:
 	bool bPivotsNeedUpdate = true;
 
 	bool bIsConstructionEventRunning;
-	TArray<uint32> LastHierarchyHash;
+	TArray<uint32> LastHierarchyVersions;
 	TArray<uint32> LastShapeLibraryHash;
 
 	/** A list of rigs we need to run during this tick */
@@ -802,8 +840,11 @@ private:
 	UE_API UControlRigEditModeSettings* GetMutableSettings() const;
 	mutable TWeakObjectPtr<UControlRigEditModeSettings> WeakSettings;
 
-	//pose used by the hotkeys
-	TObjectPtr<UControlRigPoseAsset> StoredPose;
+	//poses used by the hotkeys (an array internally, so multiple stored poses can be supported)
+	FControlRigPoseController StoredPose;
+
+	//world-space pose buffer for the Save/Paste Selected World Pose actions
+	FControlRigWorldPoseController StoredWorldPose;
 	
 	TWeakObjectPtr<UEditorTransformGizmoContextObject> WeakGizmoContext;
 	UE_API FRotationContext& GetRotationContext() const;
@@ -822,16 +863,17 @@ private:
 
 	void HandleActorMoving(AActor* InMovedActor);
 	bool bUpdateNonInteractingRigs = false;
-	void CacheNonInteractingRigsToUpdate();
+	void CacheNonInteractingObjectsToUpdate();
 	TArray<TWeakObjectPtr<UControlRig>> NonInteractingRigs;
+	TSet<TWeakObjectPtr<UObject>> NonInteractingChildren;
 	
 	FDelegateHandle BuildViewportInteractionsDelegate;
 	
 	// direct control system for viewport click-and-drag interactions
 	UE::AnimationEditMode::FDirectControl DirectControl;
 	
-	// binds the direct control system to the gizmo
-	void BindDirectControl();
+	// binds the direct control system to the gizmo if enabled in the settings, unbinds it otherwise
+	void UpdateDirectControlBinding();
 	
 	// This structure is used to cache the last mouse screen position and last viewport in FControlRigEditMode::MouseMove
 	// to prevent synthesized mouse movements from triggering useless hover updates. 

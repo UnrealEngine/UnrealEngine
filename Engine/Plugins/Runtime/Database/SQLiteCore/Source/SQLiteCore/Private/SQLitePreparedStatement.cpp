@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "SQLitePreparedStatement.h"
 #include "SQLiteDatabase.h"
@@ -295,22 +296,24 @@ bool FSQLitePreparedStatement::SetBindingValueByIndex(const int32 InBindingIndex
 
 bool FSQLitePreparedStatement::SetBindingValueByName(const TCHAR* InBindingName, const FString& InValue)
 {
-	return SetBindingValueByName(InBindingName, *InValue);
+	return SetBindingValueByName(InBindingName, FStringView(InValue));
 }
 
 bool FSQLitePreparedStatement::SetBindingValueByIndex(const int32 InBindingIndex, const FString& InValue)
 {
-	return SetBindingValueByIndex(InBindingIndex, *InValue);
+	return SetBindingValueByIndex(InBindingIndex, FStringView(InValue));
 }
 
 bool FSQLitePreparedStatement::SetBindingValueByName(const TCHAR* InBindingName, const FName InValue)
 {
-	return SetBindingValueByName(InBindingName, *InValue.ToString());
+	return SetBindingValueByIndex(GetBindingIndexByName(InBindingName), InValue);
 }
 
 bool FSQLitePreparedStatement::SetBindingValueByIndex(const int32 InBindingIndex, const FName InValue)
 {
-	return SetBindingValueByIndex(InBindingIndex, *InValue.ToString());
+	// Convert here so that ansi names can be copied directly to UTF8 rather than going via TCHAR
+	TUtf8StringBuilder<FName::StringBufferSize> Builder(InPlace, InValue);
+	return SetBindingValueByIndex(InBindingIndex, Builder.ToView());
 }
 
 bool FSQLitePreparedStatement::SetBindingValueByName(const TCHAR* InBindingName, const FText& InValue)
@@ -325,6 +328,47 @@ bool FSQLitePreparedStatement::SetBindingValueByIndex(const int32 InBindingIndex
 	FString TextStr;
 	FTextStringHelper::WriteToBuffer(TextStr, InValue);
 	return SetBindingValueByIndex(InBindingIndex, TextStr);
+}
+
+bool FSQLitePreparedStatement::SetBindingValueByName(const TCHAR* InBindingName, FStringView InValue)
+{
+	return SetBindingValueByIndex(GetBindingIndexByName(InBindingName), InValue);
+}
+
+bool FSQLitePreparedStatement::SetBindingValueByIndex(const int32 InBindingIndex, FStringView InValue)
+{
+	if (!Statement || InBindingIndex < 1)
+	{
+		return false;
+	}
+
+	auto Converted = StringCast<UTF8CHAR>(InValue.GetData(), InValue.Len());
+	return sqlite3_bind_text(Statement, InBindingIndex, (const char*)Converted.Get(), Converted.Length(), SQLITE_TRANSIENT) == SQLITE_OK;
+}
+
+bool FSQLitePreparedStatement::SetBindingValueByName(const TCHAR* InBindingName, FAnsiStringView InValue)
+{
+	return SetBindingValueByIndex(GetBindingIndexByName(InBindingName), InValue);
+}
+
+bool FSQLitePreparedStatement::SetBindingValueByIndex(const int32 InBindingIndex, FAnsiStringView InValue)
+{
+	return SetBindingValueByIndex(InBindingIndex, FUtf8StringView(InValue));
+}
+
+bool FSQLitePreparedStatement::SetBindingValueByName(const TCHAR* InBindingName, FUtf8StringView InValue)
+{
+	return SetBindingValueByIndex(GetBindingIndexByName(InBindingName), InValue);
+}
+
+bool FSQLitePreparedStatement::SetBindingValueByIndex(const int32 InBindingIndex, FUtf8StringView InValue)
+{
+	if (!Statement || InBindingIndex < 1)
+	{
+		return false;
+	}
+
+	return sqlite3_bind_text(Statement, InBindingIndex, (const char*)InValue.GetData(), InValue.Len(), SQLITE_TRANSIENT) == SQLITE_OK;
 }
 
 bool FSQLitePreparedStatement::SetBindingValueByName(const TCHAR* InBindingName, TArrayView<const uint8> InBlobData, const bool bCopy)

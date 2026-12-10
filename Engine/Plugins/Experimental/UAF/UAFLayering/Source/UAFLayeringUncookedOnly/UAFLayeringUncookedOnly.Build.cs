@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 using System.Collections.Generic;
 using UnrealBuildTool;
@@ -25,7 +26,8 @@ public class UAFLayeringUncookedOnly : ModuleRules
 				"PropertyEditor",
 				"HierarchyTableRuntime",
 				"HierarchyTableAnimationRuntime",
-				"InputCore"
+				"InputCore",
+				"UAFAnimNode"
 				
 				// ... add other public dependencies that you statically link with here ...
 			}
@@ -39,10 +41,13 @@ public class UAFLayeringUncookedOnly : ModuleRules
 				"RigVMDeveloper",
 				"UAFAnimGraph",
 				"UnrealEd",
+				"EditorSubsystem",
 				"EditorWidgets",
 				"EditorInteractiveToolsFramework",
-				"InteractiveToolsFramework",
-				// ... add private dependencies that you statically link with here ...	
+				"InteractiveToolsFramework", 
+				"UAFAnimNodeEditor",
+				"StructViewer",
+				// ... add private dependencies that you statically link with here ...
 			}
 		);
 		

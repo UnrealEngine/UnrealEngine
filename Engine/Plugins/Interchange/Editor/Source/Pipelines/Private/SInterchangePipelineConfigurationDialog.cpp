@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 #include "SInterchangePipelineConfigurationDialog.h"
 
 #include "InterchangeEditorPipelineDetails.h"
@@ -1362,8 +1363,7 @@ bool SInterchangePipelineConfigurationDialog::ValidateAllPipelineSettings(TOptio
 {
 	for (TSharedPtr<FInterchangePipelineItemType> PipelineElement : PipelineListViewItems)
 	{
-		check(PipelineElement->Pipeline);
-		if (!PipelineElement->Pipeline->IsSettingsAreValid(OutInvalidReason))
+		if (ensure(PipelineElement->Pipeline) && !PipelineElement->Pipeline->IsSettingsAreValid(OutInvalidReason))
 		{
 			return false;
 		}

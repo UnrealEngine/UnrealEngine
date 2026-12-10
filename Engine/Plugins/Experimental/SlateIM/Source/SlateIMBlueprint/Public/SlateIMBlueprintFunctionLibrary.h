@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -260,16 +261,21 @@ public:
 	/**
 	 * Begin the content for the next table cell. The column and row are tracked internally based on the number of columns.
 	 *
-	 * @param bOutRowSelected If supplied, will return true if the row this cell belongs to is selected.
+	 * @param bOutRowSelected return true if the row this cell belongs to is selected.
+	 * @param bInRowSelected indicate if the row should currently be selected
+	 * @param bOutPressed return true if the row selection was changed by the user this frame. It allows to update the caller saved selection
 	 *
 	 * @return Whether the contents of this table cell are visible. When false, the content can be skipped to save cycles.
 	 *
 	 * @note There is no "End" function counterpart to this call. This function supports the various slot functions (Padding, HAlign, VAlign, Min/Max Width/Height, etc).
 	 */
 	UFUNCTION(BlueprintCallable, Category = "SlateIM|Containers|Table")
-	static bool NextTableCell(bool& bOutRowSelected)
+	static bool NextTableCell(bool& bOutRowSelected, const bool bInRowSelected, bool& bOutPressed)
 	{
-		return SlateIM::NextTableCell(&bOutRowSelected);
+		bool bInOutRowSelected = bInRowSelected;
+		const bool bIsCellVisible = SlateIM::NextTableCell(&bInOutRowSelected, &bOutPressed);
+		bOutRowSelected = bInOutRowSelected;
+		return bIsCellVisible;
 	}
 
 	/**

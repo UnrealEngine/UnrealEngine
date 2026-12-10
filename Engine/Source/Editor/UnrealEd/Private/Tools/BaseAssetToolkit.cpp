@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Tools/BaseAssetToolkit.h"
 #include "Framework/Docking/TabManager.h"
@@ -148,13 +149,18 @@ TSharedPtr<FEditorViewportClient> FBaseAssetToolkit::CreateEditorViewportClient(
 	return MakeShared<FEditorViewportClient>(EditorModeManager.Get(), PreviewScene);
 }
 
+TSharedPtr<FEditorViewportTabContent> FBaseAssetToolkit::CreateEditorViewportTabContent() const
+{
+	return MakeShareable(new FEditorViewportTabContent());
+}
+
 void FBaseAssetToolkit::CreateWidgets()
 {
 	RegisterToolbar();
 	CreateEditorModeManager();
 	ViewportClient = CreateEditorViewportClient();
 	ViewportDelegate = GetViewportDelegate();
-	ViewportTabContent = MakeShareable(new FEditorViewportTabContent());
+	ViewportTabContent = CreateEditorViewportTabContent();
 	LayoutExtender = MakeShared<FLayoutExtender>();
 
 	DetailsView = CreateDetailsView();

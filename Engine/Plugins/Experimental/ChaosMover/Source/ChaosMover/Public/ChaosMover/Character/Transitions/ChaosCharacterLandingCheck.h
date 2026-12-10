@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -24,6 +25,15 @@ public:
 	/** Height at which we consider the character to be on the ground */
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Parameters, meta = (Units = "cm"))
 	float FloorDistanceTolerance = 0.5f;
+
+	/**
+	 * Controls how much of the landing impulse the character applies to the surface it lands on.
+	 * 0 = no impulse applied (surface does not react to the character landing).
+	 * 1 = full equal and opposite landing impulse applied based on the character's velocity
+	 * relative to the surface at the moment of contact.
+	 */
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Parameters, meta = (ClampMin = "0", UIMin = "0", ClampMax = "1", UIMax = "1"))
+	float FractionalLandingImpulse = 1.0f;
 
 	/** Name of movement mode to transition to when landing on ground */
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Parameters)

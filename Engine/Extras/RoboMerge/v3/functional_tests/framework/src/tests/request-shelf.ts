@@ -1,8 +1,14 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 import { P4Client, P4Util } from '../framework'
 import { SimpleMainAndReleaseTestBase, streams } from '../SimpleMainAndReleaseTestBase'
 
 export class RequestShelf extends SimpleMainAndReleaseTestBase {
+	// Place testuser1's Main workspace on the edge. createShelf('Release', 'Main')
+	// asks robomerge to land the shelf on the Main-side user workspace; pinning
+	// that workspace to the edge exercises _mergeClViaEdges + edge shelf placement.
+	getEdgePinnedStreams() { return ['Main'] }
+
 	async setup() {
 		await this.p4.depot('stream', this.depotSpec())
 		await this.createStreamsAndWorkspaces(streams)
@@ -34,7 +40,7 @@ export class RequestShelf extends SimpleMainAndReleaseTestBase {
 	async verify() {
 		await this.mainClient.unshelve(this.shelfCl)
 		await Promise.all([
-			this.mainClient.resolve(this.shelfCl, true), // clobber
+			this.mainClient.resolve('at', this.shelfCl),
 			this.mainClient.deleteShelved(this.shelfCl)
 		])
 		await this.mainClient.submit(this.shelfCl)
@@ -45,6 +51,6 @@ export class RequestShelf extends SimpleMainAndReleaseTestBase {
 		])
 	}
 
-	private mainClient: P4Client
-	private shelfCl: number
+	private mainClient!: P4Client
+	private shelfCl!: number
 }

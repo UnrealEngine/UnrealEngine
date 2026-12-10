@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "BrushDetails.h"
 
@@ -59,6 +60,8 @@ class FUICommandList;
 class SWidget;
 
 #define LOCTEXT_NAMESPACE "BrushDetails"
+
+DEFINE_LOG_CATEGORY_STATIC(LogBrushDetails, Log, All);
 
 
 TSharedRef<IDetailCustomization> FBrushDetails::MakeInstance()
@@ -296,39 +299,34 @@ void FBrushDetails::OnClassPicked(UClass* InChosenClass)
 	TArray<UObject*> OuterObjects;
 	BrushBuilderHandle->GetOuterObjects(OuterObjects);
 
-	struct FNewBrushBuilder
-	{
-		UBrushBuilder* Builder;
-		ABrush* Brush;
-	};
-
-	TArray<FNewBrushBuilder> NewBuilders;
-	TArray<FString> NewObjectPaths;
-
 	if(BrushBuilderHandle->IsValidHandle() && OuterObjects.Num() > 0)
 	{
-		const FScopedTransaction Transaction(NSLOCTEXT("UnrealEd", "BrushSet", "Brush Set"));
+		UBrushBuilder* BuilderTemplate = NewObject<UBrushBuilder>(GetTransientPackage(), InChosenClass);
+		FScopedTransaction Transaction(NSLOCTEXT("UnrealEd", "BrushSet", "Brush Set"));
+		bool bAnyRebuilt = false;
+
+		// Rebuild the BSP once for the whole selection instead of once per brush.
 		for (UObject* OuterObject : OuterObjects)
 		{
-			UBrushBuilder* NewUObject = NewObject<UBrushBuilder>(OuterObject, InChosenClass, NAME_None, RF_Transactional);
-
-			FNewBrushBuilder NewBuilder;
-			NewBuilder.Builder = NewUObject;
-			NewBuilder.Brush = CastChecked<ABrush>(OuterObject);
-
-			NewBuilders.Add(NewBuilder);
-			NewObjectPaths.Add(NewUObject->GetPathName());
+			ABrush* Brush = CastChecked<ABrush>(OuterObject);
+			if (GEditor->RebuildBrush(Brush, BuilderTemplate, EBrushBSPRebuild::Deferred))
+			{
+				bAnyRebuilt = true;
+			}
+			else
+			{
+				UE_LOGF(LogBrushDetails, Warning, "Failed to rebuild brush '%ls' with builder class %ls.", *Brush->GetActorLabel(), *InChosenClass->GetName());
+			}
 		}
 
-		// make sure the brushes are rebuilt
-		for (FNewBrushBuilder& NewObject : NewBuilders)
+		if (!bAnyRebuilt)
 		{
-			NewObject.Builder->Build(NewObject.Brush->GetWorld(), NewObject.Brush);
+			Transaction.Cancel();
 		}
-
-		BrushBuilderHandle->SetPerObjectValues(NewObjectPaths);
-
-		GEditor->RebuildAlteredBSP();
+		else if (!ABrush::GetSuppressBSPRegeneration())
+		{
+			GEditor->RebuildAlteredBSP();
+		}
 
 		if (PropertyUtils.IsValid())
 		{

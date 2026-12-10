@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "VideoDecoder_D3D12.h"
 #include "VideoDecoder_D3D12_Common.h"
@@ -62,8 +63,7 @@ int32 FCodecFormatHelper::FindSupportedFormats(ID3D12Device* InD3D12Device)
 	ID3D12Device* DxDevice = InD3D12Device;
 	if (!DxDevice)
 	{
-		// Not D3D 12, nothing to do.
-		if (RHIGetInterfaceType() != ERHIInterfaceType::D3D12)
+		if (GDynamicRHI == nullptr || RHIGetInterfaceType() != ERHIInterfaceType::D3D12)
 		{
 			return 0;
 		}
@@ -353,6 +353,15 @@ public:
 			bps = ElectraDecodersUtil::GetVariantValueSafeI64(InAdditionalOptions, TEXT("max_bitrate"), 0);
 			fps_n = ElectraDecodersUtil::GetVariantValueSafeI64(InAdditionalOptions, TEXT("max_fps_n"), 0);
 			fps_d = (uint32)ElectraDecodersUtil::GetVariantValueSafeI64(InAdditionalOptions, TEXT("max_fps_d"), 0);
+		}
+
+		// Drivers can report a tiny frame as supported and then lose the device when the decoder heap is created
+		// (seen with a 32x64 H.264 stream). Such streams are left to the other decoders.
+		constexpr int32 MinFrameSize = 64;
+		if (Width > 0 && Height > 0 && (Width < MinFrameSize || Height < MinFrameSize))
+		{
+			UE_LOGF(LogD3D12VideoDecodersElectra, Log, "Decoding of %d*%d is left to other decoders: frames under %d pixels on a side are not decoded here", (int)Width, (int)Height, MinFrameSize);
+			return nullptr;
 		}
 
 		const FCodecFormatHelper::FCodecInfo* Codec = nullptr;

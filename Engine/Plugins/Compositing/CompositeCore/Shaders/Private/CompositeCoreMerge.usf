@@ -1,15 +1,12 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "/Engine/Private/Common.ush"
-#include "/Engine/Private/GammaCorrectionCommon.ush"
+#include "/Plugin/CompositeCore/Public/CompositeTextureSampling.ush"
 #include "/Engine/Private/ScreenPass.ush"
 #include "/Engine/Private/LensDistortion.ush"
 
 #include "CompositeCoreBlending.ush"
-
-#define ESourceEncoding_None  0
-#define ESourceEncoding_Gamma 1
-#define ESourceEncoding_sRGB  2
 
 #define EDistortionUV_None        0
 #define EDistortionUV_Distorted   1
@@ -49,6 +46,7 @@ SCREEN_PASS_TEXTURE_VIEWPORT(Output)
 	INPUT_PASS_TEXTURE_MEMBER(StructName, SamplerState, Sampler) \
     INPUT_PASS_TEXTURE_MEMBER(StructName, uint, bInvertedAlpha) \
     INPUT_PASS_TEXTURE_MEMBER(StructName, uint, SourceEncoding) \
+	INPUT_PASS_TEXTURE_MEMBER(StructName, uint, ReconstructionMask) \
     INPUT_PASS_TEXTURE_MEMBER(StructName, uint, DistortionUV) \
     INPUT_PASS_TEXTURE_MEMBER(StructName, float, Exposure)
     
@@ -68,41 +66,6 @@ uint bFlags; // 0: bInvertedAlphaOutput
 uint bBlendInDisplaySpace;
 uint bLuminanceOnly; // Divide-only: when set, the matte's RGB uses a single luminance ratio uniformly across all channels.
 
-float3 Decode(float3 InColor, uint InEncoding)
-{
-    // TODO: HDR cases will need to be handled explicitely.
-    BRANCH
-    if(InEncoding == ESourceEncoding_Gamma)
-    {
-        return pow(InColor, DisplayGamma.x);
-    }
-    else if(InEncoding == ESourceEncoding_sRGB)
-    {
-        return sRGBToLinear(InColor);
-    }
-    else
-    {
-        return InColor;
-    }
-}
-
-float3 Encode(float3 InColor, uint InEncoding)
-{
-    BRANCH
-    if(InEncoding == ESourceEncoding_Gamma)
-    {
-        return pow(InColor, DisplayGamma.y);
-    }
-    else if(InEncoding == ESourceEncoding_sRGB)
-    {
-        return LinearToSrgb(InColor);
-    }
-    else
-    {
-        return InColor;
-    }
-}
-
 float2 CalcInputUVs(float2 ViewportUV, float2 ViewportSize, float2 ViewportMin, float2 ExtentInverse, uint DistortionUVType)
 {
 #if USE_DISTORTION
@@ -118,11 +81,6 @@ float2 CalcInputUVs(float2 ViewportUV, float2 ViewportSize, float2 ViewportMin, 
 #endif
 
     return (ViewportUV * ViewportSize + ViewportMin) * ExtentInverse;
-}
-
-float GetOpacity(float InAlpha, uint bInvertedAlpha)
-{
-	return select(bInvertedAlpha > 0, 1.0 - InAlpha, InAlpha);
 }
 
 float SafeDiv(float A, float B)
@@ -169,17 +127,16 @@ void MainPS(
     float2 Tex0_UV = CalcInputUVs(ViewportUV, Input0_ViewportSize, Input0_ViewportMin, Input0_ExtentInverse, Tex0_DistortionUV);
     float2 Tex1_UV = CalcInputUVs(ViewportUV, Input1_ViewportSize, Input1_ViewportMin, Input1_ExtentInverse, Tex1_DistortionUV);
 
-    // Sample textures
-    float4 Color0 = Tex0_Texture.SampleLevel(Tex0_Sampler, Tex0_UV, 0);
-    float4 Color1 = Tex1_Texture.SampleLevel(Tex1_Sampler, Tex1_UV, 0);
+	FCompositeTextureSampling Sampling0 = MakeCompositeTextureSampling(
+		Input0_Extent, float4(Input0_UVViewportBilinearMin, Input0_UVViewportBilinearMax),
+		Tex0_SourceEncoding, DisplayGamma.x, Tex0_bInvertedAlpha);
 
-    // Linearize source colors
-    Color0.rgb = Decode(Color0.rgb, Tex0_SourceEncoding);
-    Color1.rgb = Decode(Color1.rgb, Tex1_SourceEncoding);
+	FCompositeTextureSampling Sampling1 = MakeCompositeTextureSampling(
+		Input1_Extent, float4(Input1_UVViewportBilinearMin, Input1_UVViewportBilinearMax),
+		Tex1_SourceEncoding, DisplayGamma.x, Tex1_bInvertedAlpha);
 
-    // Normalize alpha as opacity
-	Color0.a = GetOpacity(Color0.a, Tex0_bInvertedAlpha);
-	Color1.a = GetOpacity(Color1.a, Tex1_bInvertedAlpha);
+	float4 Color0 = CompositeSampleTexture(Tex0_Texture, Tex0_Sampler, Tex0_UV, Sampling0, Tex0_ReconstructionMask);
+	float4 Color1 = CompositeSampleTexture(Tex1_Texture, Tex1_Sampler, Tex1_UV, Sampling1, Tex1_ReconstructionMask);
 
     // Adjust exposure if necessary
     Color0.rgb *= Tex0_Exposure;
@@ -303,7 +260,7 @@ void MainPS(
     }
 
     // Re-encode color
-    OutColor.rgb = Encode(OutColor.rgb, OutputEncoding);
+    OutColor.rgb = CompositeEncode(OutColor.rgb, OutputEncoding, DisplayGamma.y);
 
 	const bool bInvertedAlphaOutput = (bFlags & 1);
 	OutColor.a = saturate(select(bInvertedAlphaOutput, 1.0 - OutColor.a, OutColor.a));

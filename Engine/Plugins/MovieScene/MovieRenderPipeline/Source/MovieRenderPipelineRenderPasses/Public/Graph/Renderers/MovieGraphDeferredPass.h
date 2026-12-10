@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 #pragma once
 
 #include "Graph/Renderers/MovieGraphImagePassBase.h"
@@ -81,6 +82,40 @@ namespace UE::MovieGraph::Rendering
 
 		/** Computes the projection matrix jitter amount for the current sample. Override to provide a custom jitter. */
 		UE_API virtual FVector2D ComputeProjectionMatrixJitter(const FVector2D& InDefaultJitter, const FIntPoint& InBackbufferResolution) const;
+
+		/**
+		 * Called on the game thread once per submitted view family, right after BeginRenderingViewFamily() and after the
+		 * render target's RTV to SRV transition has been enqueued. Lets passes that consume the result GPU-side (for example
+		 * handing it to another system for compositing) access the render target without a CPU readback. No-op by default.
+		 * 
+		 * Unlike PostRendererSubmission(), this is called for every submission: each tile, each spatial sample, and warm-up
+		 * or history-only samples. It is called whether or not the output is discarded or written to disk, and it is not
+		 * delayed by the post-submission queue. Overrides should check bInIsOutputDiscarded, InCameraInfo's tiling/sampling
+		 * params (and InSampleState) if only specific samples are relevant.
+		 *
+		 * InRenderTarget is pooled and gets overwritten by the next submission of this pass. Any work that reads it must be
+		 * enqueued on the render thread from within this call so it runs in order.
+		 *
+		 * bInIsOutputDiscarded is true when the renderer discards the result of this submission: warm-up and history-only
+		 * samples, and samples rejected by ShouldDiscardOutput() (e.g. every path tracer sample before the last, while it is
+		 * still converging). Such submissions never reach PostRendererSubmission(). It does not depend on whether the pass
+		 * writes its beauty pass to disk.
+		 *
+		 * Note: this is called only from FMovieGraphDeferredPass::Render(). Derived passes that override Render() with their
+		 *       own submission path must call it themselves if they want this behavior.
+		 */
+		UE_API virtual void OnViewFamilySubmitted(
+			const UE::MovieGraph::FMovieGraphSampleState& InSampleState,
+			const UE::MovieGraph::DefaultRenderer::FRenderTargetInitParams& InRenderTargetInitParams,
+			FRenderTarget* InRenderTarget,
+			const UE::MovieGraph::DefaultRenderer::FCameraInfo& InCameraInfo,
+			const bool bInIsOutputDiscarded) const;
+
+		/**
+		 * Whether this pass renders and outputs the parent node's additional post-process materials.
+		 * Returning false drops only the PPM passes, the beauty pass is unaffected.
+		 */
+		UE_API virtual bool ShouldRenderAdditionalPostProcessMaterials() const;
 
 		/**
 		 * Populates the standard per-layer/per-view metadata (camera matrices, location/rotation,

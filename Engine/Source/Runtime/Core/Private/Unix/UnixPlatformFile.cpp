@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Unix/UnixPlatformFile.h"
 #include "GenericPlatform/GenericPlatformProcess.h"
@@ -174,7 +175,7 @@ public:
 
 		if (!FileOpenAsWrite)
 		{
-			FileOffset = NewPosition >= FileSize ? FileSize - 1 : NewPosition;
+			FileOffset = NewPosition > FileSize ? FileSize : NewPosition;
 			return true;
 		}
 		else
@@ -197,7 +198,7 @@ public:
 
 		if (!FileOpenAsWrite)
 		{
-			FileOffset = (NewPositionRelativeToEnd >= FileSize) ? 0 : (FileSize + NewPositionRelativeToEnd - 1);
+			FileOffset = (NewPositionRelativeToEnd >= FileSize) ? 0 : (FileSize + NewPositionRelativeToEnd);
 			return true;
 		}
 		else
@@ -453,6 +454,7 @@ namespace
 		virtual const FileEntry* Find(const FString& Key) = 0;
 		virtual void AddEntry(const FString& Key, const FString& Elem) = 0;
 		virtual void Invalidate(const FString& Key) = 0;
+		virtual void Reset() = 0;
 		virtual void Lock() = 0;
 		virtual void Unlock() = 0;
 	};
@@ -469,6 +471,9 @@ namespace
 		{ }
 
 		void Invalidate(const FString& Key) override
+		{ }
+
+		void Reset() override
 		{ }
 
 		void Lock() override
@@ -501,6 +506,11 @@ namespace
 			Cache.Remove(Key);
 		}
 
+		void Reset() override
+		{
+			Cache.Empty(GMaxNumberFileMappingCache);
+		}
+
 		void Lock() override
 		{
 			Mutex.Lock();
@@ -522,6 +532,14 @@ namespace
 		static FileMapCacheDummy DummyCache;
 
 		return GMaxNumberFileMappingCache > 0 ? *static_cast<FileMapCache*>(&DefaultCache) : *static_cast<FileMapCache*>(&DummyCache);
+	}
+
+	void InvalidatePathAndParents(FileMapCache& Cache, const FString& Path)
+	{
+		for (FString Current = Path; !Current.IsEmpty(); Current = FPaths::GetPath(Current))
+		{
+			Cache.Invalidate(Current);
+		}
 	}
 }
 
@@ -601,18 +619,31 @@ public:
 		return FMath::Max(NumComponents, 1);
 	}
 
+	// Outcome of a recursive case-insensitive walk.
+	enum class EMapResult : uint8
+	{
+		Found,			// matched the full path; ConstructedPath holds the result
+		NotFound,		// the directory was searched but nothing matched
+		BaseDirMissing,	// the directory we were asked to start from couldn't be opened
+	};
+
 	/**
 	 * Tries to recursively find (using case-insensitive comparison) and open the file.
 	 * The first file found will be opened.
-	 * 
+	 *
 	 * @param Filename Original file path as requested (absolute)
 	 * @param PathComponentToLookFor Part of path we are currently trying to find.
 	 * @param MaxPathComponents Maximum number of path components (directories), i.e. how deep the path is.
 	 * @param ConstructedPath The real (absolute) path that we have found so far
-	 * 
-	 * @return a handle opened with open()
+	 *
+	 * @return EMapResult::Found on success (ConstructedPath updated); NotFound if the walk ran
+	 *         but nothing matched; BaseDirMissing if the starting directory couldn't be opened
+	 *         (lets the caller spot a stale cached prefix without a separate stat).
+	 *
+	 * @note Writes intermediate directory mappings into the cache via AddEntry, so the
+	 *       caller must hold the cache lock.
 	 */
-	bool MapFileRecursively(const FString & Filename, int PathComponentToLookFor, int MaxPathComponents, FString & ConstructedPath)
+	AUTORTFM_DISABLE EMapResult MapFileRecursively(const FString & Filename, int PathComponentToLookFor, int MaxPathComponents, FString & ConstructedPath)
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(FUnixFileMapper::MapFileRecursively);
 
@@ -623,65 +654,75 @@ public:
 		FString PathComponent = GetPathComponent(Filename, PathComponentToLookFor);
 		FString PathComponentLower = PathComponent.ToLower();
 
-		bool bFound = false;
-
-		// see if we can open this (we should)
+		// See if we can open this. If not, the directory we were handed is gone -
+		// report it directly so the caller can tell a stale prefix apart from "not found".
 		DIR* DirHandle = opendir(TCHAR_TO_UTF8(*BaseDir));
-		if (DirHandle)
+		if (!DirHandle)
 		{
-			struct dirent *Entry;
-			while ((Entry = readdir(DirHandle)) != nullptr)
+			return EMapResult::BaseDirMissing;
+		}
+
+		EMapResult Result = EMapResult::NotFound;
+		struct dirent *Entry;
+		while ((Entry = readdir(DirHandle)) != nullptr)
+		{
+			FString DirEntry = UTF8_TO_TCHAR(Entry->d_name);
+			if (DirEntry.ToLower() == PathComponentLower)
 			{
-				FString DirEntry = UTF8_TO_TCHAR(Entry->d_name);
-				if (DirEntry.ToLower() == PathComponentLower)
+				if (PathComponentToLookFor < MaxPathComponents - 1)
 				{
-					if (PathComponentToLookFor < MaxPathComponents - 1)
+					// make sure this is a directory
+					bool bIsDirectory = Entry->d_type == DT_DIR;
+					if(Entry->d_type == DT_UNKNOWN || Entry->d_type == DT_LNK)
 					{
-						// make sure this is a directory
-						bool bIsDirectory = Entry->d_type == DT_DIR;
-						if(Entry->d_type == DT_UNKNOWN || Entry->d_type == DT_LNK)
+						struct stat StatInfo;
+						if(stat(TCHAR_TO_UTF8(*(BaseDir / Entry->d_name)), &StatInfo) == 0)
 						{
-							struct stat StatInfo;
-							if(stat(TCHAR_TO_UTF8(*(BaseDir / Entry->d_name)), &StatInfo) == 0)
-							{
-								bIsDirectory = S_ISDIR(StatInfo.st_mode);
-							}
-						}
-
-						if (bIsDirectory)
-						{
-							// recurse with the new filename
-							FString NewConstructedPath = ConstructedPath;
-							NewConstructedPath /= DirEntry;
-
-							bFound = MapFileRecursively(Filename, PathComponentToLookFor + 1, MaxPathComponents, NewConstructedPath);
-							if (bFound)
-							{
-								ConstructedPath = NewConstructedPath;
-								break;
-							}
+							bIsDirectory = S_ISDIR(StatInfo.st_mode);
 						}
 					}
-					else
-					{
-						// last level, try opening directly
-						FString ConstructedFilename = ConstructedPath;
-						ConstructedFilename /= DirEntry;
 
-						struct stat StatInfo;
-						bFound = (stat(TCHAR_TO_UTF8(*ConstructedFilename), &StatInfo) == 0);
-						if (bFound)
+					if (bIsDirectory)
+					{
+						// recurse with the new filename
+						FString NewConstructedPath = ConstructedPath;
+						NewConstructedPath /= DirEntry;
+
+						// Cache the intermediate directory mapping so subsequent lookups
+						// sharing this prefix can skip re-walking from the root.
+						GetFileMapCache().AddEntry(
+							FPaths::GetPathPrefix(Filename, PathComponentToLookFor + 1),
+							NewConstructedPath);
+
+						// A deeper NotFound/BaseDirMissing just means "not down this branch";
+						// keep scanning siblings. Only a match short-circuits the search.
+						if (MapFileRecursively(Filename, PathComponentToLookFor + 1, MaxPathComponents, NewConstructedPath) == EMapResult::Found)
 						{
-							ConstructedPath = ConstructedFilename;
+							ConstructedPath = NewConstructedPath;
+							Result = EMapResult::Found;
 							break;
 						}
 					}
 				}
+				else
+				{
+					// last level, try opening directly
+					FString ConstructedFilename = ConstructedPath;
+					ConstructedFilename /= DirEntry;
+
+					struct stat StatInfo;
+					if (stat(TCHAR_TO_UTF8(*ConstructedFilename), &StatInfo) == 0)
+					{
+						ConstructedPath = ConstructedFilename;
+						Result = EMapResult::Found;
+						break;
+					}
+				}
 			}
-			closedir(DirHandle);
 		}
-		
-		return bFound;
+		closedir(DirHandle);
+
+		return Result;
 	}
 
 	/**
@@ -703,15 +744,14 @@ public:
 			return false;
 		}
 
-		bool bFound = false;
-		ExistingFilename = AutoRTFM::Open([this, &PossiblyWrongFilename, &bFound]
+		EMapResult Found = EMapResult::NotFound;
+		ExistingFilename = AutoRTFM::Open([this, &PossiblyWrongFilename, &Found] AUTORTFM_DISABLE
 		{
 			// Try the filename as given first.
 			struct stat StatInfo;
-			bFound = stat(TCHAR_TO_UTF8(*PossiblyWrongFilename), &StatInfo) == 0;
-
-			if (bFound)
+			if (stat(TCHAR_TO_UTF8(*PossiblyWrongFilename), &StatInfo) == 0)
 			{
+				Found = EMapResult::Found;
 				return PossiblyWrongFilename;
 			}
 
@@ -724,12 +764,11 @@ public:
 			{
 				if (Entry->IsInvalid())
 				{
-					bFound = false;
 					return FString();
 				}
 				else
 				{
-					bFound = true;
+					Found = EMapResult::Found;
 					return Entry->File;
 				}
 			}
@@ -742,9 +781,39 @@ public:
 				return FString();
 			}
 
-			FString FoundFilename("/");	// Start from the root.
-			bFound = MapFileRecursively(PossiblyWrongFilename, 0, MaxPathComponents, FoundFilename);
-			if (bFound)
+			// Look for the longest cached prefix so we can skip already-resolved components.
+			// Walk up a component at a time with GetPath rather than re-deriving each prefix from
+			// the front; it produces the same strings MapFileRecursively used as keys.
+			FString FoundFilename("/");
+			FString MatchedPrefix;
+			int StartDepth = 0;
+			FString Prefix = PossiblyWrongFilename;
+			for (int PrefixLen = MaxPathComponents - 1; PrefixLen >= 1; --PrefixLen)
+			{
+				Prefix = FPaths::GetPath(Prefix);
+				const FileEntry* PrefixEntry = Cache.Find(Prefix);
+				if (PrefixEntry != nullptr && !PrefixEntry->File.IsEmpty())
+				{
+					FoundFilename = PrefixEntry->File;
+					MatchedPrefix = Prefix;
+					StartDepth = PrefixLen;
+					break;
+				}
+			}
+
+			Found = MapFileRecursively(PossiblyWrongFilename, StartDepth, MaxPathComponents, FoundFilename);
+
+			// A plain NotFound just means the file doesn't exist, in which case the cached prefix
+			// is still good and we leave it alone. BaseDirMissing means the prefix directory has
+			// been moved or removed since, so drop the stale entries and retry from the root.
+			if (Found == EMapResult::BaseDirMissing && StartDepth > 0)
+			{
+				InvalidatePathAndParents(Cache, MatchedPrefix);
+				FoundFilename = TEXT("/");
+				Found = MapFileRecursively(PossiblyWrongFilename, 0, MaxPathComponents, FoundFilename);
+			}
+
+			if (Found == EMapResult::Found)
 			{
 				Cache.AddEntry(PossiblyWrongFilename, FoundFilename);
 				return FoundFilename;
@@ -757,7 +826,7 @@ public:
 			}
 		});
 
-		if (bFound && !PossiblyWrongFilename.Equals(ExistingFilename, ESearchCase::CaseSensitive) && !ExistingFilename.IsEmpty())
+		if (Found == EMapResult::Found && !PossiblyWrongFilename.Equals(ExistingFilename, ESearchCase::CaseSensitive) && !ExistingFilename.IsEmpty())
 		{
 			// Can't just log directly here.  Use LowLevelOutputDebugString if logging isn't hooked up.
 			if (GLog && FPlatformOutputDevices::GetLog() && GLog->IsRedirectingTo(FPlatformOutputDevices::GetLog()))
@@ -774,16 +843,16 @@ public:
 		{
 			TRACE_COUNTER_ADD(FUnixFileMapper_UnnecessaryFileRemapping, 1);
 		}
-		return bFound;
+		return Found == EMapResult::Found;
 	}
 
 	/**
 	 * Opens a file for reading, disregarding the case.
-	 * 
+	 *
 	 * @param Filename absolute filename
 	 * @param MappedToFilename absolute filename that we mapped the Filename to (always filled out on success, even if the same as Filename)
 	 */
-	int32 OpenCaseInsensitiveRead(const FString & Filename, FString & MappedToFilename)
+	AUTORTFM_DISABLE int32 OpenCaseInsensitiveRead(const FString & Filename, FString & MappedToFilename)
 	{
 		// We can get some "absolute" filenames like "D:/Blah/" here (e.g. non-Linux paths to source files embedded in assets).
 		// In that case, fail silently.
@@ -825,7 +894,16 @@ public:
 				if (MaxPathComponents > 0)
 				{
 					FString FoundFilename("/");	// start with root
-					if (MapFileRecursively(Filename, 0, MaxPathComponents, FoundFilename))
+
+					// MapFileRecursively writes into the cache, so hold the cache lock across it.
+					bool bMapped = false;
+					{
+						FileMapCache& Cache = GetFileMapCache();
+						UE::TScopeLock Lock(Cache);
+						bMapped = MapFileRecursively(Filename, 0, MaxPathComponents, FoundFilename) == EMapResult::Found;
+					}
+
+					if (bMapped)
 					{
 						Handle = open(TCHAR_TO_UTF8(*FoundFilename), O_RDONLY | O_CLOEXEC);
 						if (Handle != -1)
@@ -1031,11 +1109,42 @@ int64 FUnixPlatformFile::FileSize(const TCHAR* Filename)
 	return FileInfo.st_size;
 }
 
+namespace UE::UnixPlatformFile::Private
+{
+	/** True when the path itself is a symlink, whether or not its target exists (lstat() does not follow the link) */
+	static bool IsSymbolicLink(const FString& Path)
+	{
+		struct stat LinkInfo;
+		return lstat(TCHAR_TO_UTF8(*Path), &LinkInfo) == 0 && S_ISLNK(LinkInfo.st_mode);
+	}
+
+	/**
+	 * The path without any trailing '/', since lstat() and unlink() on "link/" resolve through the link instead of acting on it.
+	 * Not FPaths::NormalizeDirectoryName: that also turns '\' (legal in a Linux file name) into '/', which can name a different
+	 * entry, and it strips only one '/'.
+	 */
+	static FString WithoutTrailingSlashes(const FString& Path)
+	{
+		FString Result = Path;
+		while (Result.Len() > 1 && Result.EndsWith(TEXT("/"), ESearchCase::CaseSensitive))
+		{
+			Result.LeftChopInline(1);
+		}
+		return Result;
+	}
+}
+
 bool FUnixPlatformFile::DeleteFile(const TCHAR* Filename)
 {
 	FString CaseSensitiveFilename;
 	FString IntendedFilename(NormalizeFilename(Filename, true));
-	if (!GCaseInsensMapper.MapCaseInsensitiveFile(IntendedFilename, CaseSensitiveFilename))
+	// A symlink is taken by its exact name before asking the mapper: the mapper stat()s, which follows the link, so it
+	// cannot find a dangling one and could match a different entry that differs only in case
+	if (UE::UnixPlatformFile::Private::IsSymbolicLink(IntendedFilename))
+	{
+		CaseSensitiveFilename = IntendedFilename;
+	}
+	else if (!GCaseInsensMapper.MapCaseInsensitiveFile(IntendedFilename, CaseSensitiveFilename))
 	{
 		// could not find the file
 		return false;
@@ -1044,7 +1153,7 @@ bool FUnixPlatformFile::DeleteFile(const TCHAR* Filename)
 	{
 		FileMapCache& Cache = GetFileMapCache();
 		UE::TScopeLock Lock(Cache);
-		Cache.Invalidate(IntendedFilename);
+		InvalidatePathAndParents(Cache, IntendedFilename);
 	}
 
 	// removing mapped file is too dangerous
@@ -1086,7 +1195,9 @@ bool FUnixPlatformFile::MoveFile(const TCHAR* To, const TCHAR* From)
 	{
 		FileMapCache& Cache = GetFileMapCache();
 		UE::TScopeLock Lock(Cache);
-		Cache.Invalidate(IntendedFilename);
+		InvalidatePathAndParents(Cache, IntendedFilename);
+		// Drop any negative entry for the destination so the moved-in file is found.
+		InvalidatePathAndParents(Cache, NormalizeFilename(To, true));
 	}
 
 	int32 Result = rename(TCHAR_TO_UTF8(*CaseSensitiveFilename), TCHAR_TO_UTF8(*NormalizeFilename(To, true)));
@@ -1466,7 +1577,13 @@ bool FUnixPlatformFile::DeleteDirectory(const TCHAR* Directory)
 	FString CaseSensitiveFilename;
 	FString IntendedFilename(NormalizeFilename(Directory,true));
 #if !UNIX_PLATFORM_FILE_SPEEDUP_FILE_OPERATIONS
-	if (!GCaseInsensMapper.MapCaseInsensitiveFile(IntendedFilename, CaseSensitiveFilename))
+	// A symlink is taken by its exact name before asking the mapper: the mapper stat()s, which follows the link, so it
+	// cannot find a dangling one and could match a different entry that differs only in case
+	if (UE::UnixPlatformFile::Private::IsSymbolicLink(UE::UnixPlatformFile::Private::WithoutTrailingSlashes(IntendedFilename)))
+	{
+		CaseSensitiveFilename = IntendedFilename;
+	}
+	else if (!GCaseInsensMapper.MapCaseInsensitiveFile(IntendedFilename, CaseSensitiveFilename))
 	{
 		// could not find the directory
 		return false;
@@ -1478,13 +1595,38 @@ bool FUnixPlatformFile::DeleteDirectory(const TCHAR* Directory)
 	{
 		FileMapCache& Cache = GetFileMapCache();
 		UE::TScopeLock Lock(Cache);
-		GetFileMapCache().Invalidate(IntendedFilename);
+		// Cached entries (including prefixes) resolved through this directory can't be
+		// range-removed from the LRU, so clear the whole cache.
+		Cache.Reset();
 	}
 
 	// removing mapped directory is too dangerous
 	if (IntendedFilename != CaseSensitiveFilename)
 	{
 		UE_LOGF(LogUnixPlatformFile, Warning, "Could not find directory '%ls', deleting '%ls' instead (for consistency with the rest of file ops)", *IntendedFilename, *CaseSensitiveFilename);
+	}
+
+	// rmdir() fails on a symlink to a directory; remove the link itself (never its target), as Windows does for a junction.
+	// A link to a file is left alone, since this only deletes directories.
+	const FString LinkName = UE::UnixPlatformFile::Private::WithoutTrailingSlashes(CaseSensitiveFilename);
+	if (UE::UnixPlatformFile::Private::IsSymbolicLink(LinkName))
+	{
+		struct stat TargetInfo;
+		if (stat(TCHAR_TO_UTF8(*LinkName), &TargetInfo) == 0)
+		{
+			if (!S_ISDIR(TargetInfo.st_mode))
+			{
+				// Same error rmdir() reports for a non-directory
+				errno = ENOTDIR;
+				return false;
+			}
+		}
+		else if (errno != ENOENT && errno != ENOTDIR)
+		{
+			// The target may exist but cannot be checked (including ELOOP), so do not risk removing a link to a file
+			return false;
+		}
+		return unlink(TCHAR_TO_UTF8(*LinkName)) == 0;
 	}
 	return rmdir(TCHAR_TO_UTF8(*CaseSensitiveFilename)) == 0;
 }
@@ -1600,54 +1742,69 @@ bool FUnixPlatformFile::CopyFile(const TCHAR* To, const TCHAR* From, EPlatformFi
 
 bool FUnixPlatformFile::CreateDirectoriesFromPath(const TCHAR* Path)
 {
+	const FTCHARToUTF8 Utf8Path(*NormalizeFilename(Path, true));
+
 	// if the file already exists, then directories exist.
 	struct stat FileInfo;
-	if (stat(TCHAR_TO_UTF8(*NormalizeFilename(Path, true)), &FileInfo) != -1)
+	if (stat(Utf8Path.Get(), &FileInfo) != -1)
 	{
 		return true;
 	}
 
-	// convert path to native char string.
-	int32 Len = strlen(TCHAR_TO_UTF8(*NormalizeFilename(Path, true)));
-	char *DirPath = reinterpret_cast<char *>(FMemory::Malloc((Len+2) * sizeof(char)));
-	char *SubPath = reinterpret_cast<char *>(FMemory::Malloc((Len+2) * sizeof(char)));
-	strcpy(DirPath, TCHAR_TO_UTF8(*NormalizeFilename(Path, true)));
-
-	for (int32 i=0; i<Len; ++i)
+	char DirPath[UNIX_MAX_PATH + 1];
+	const int32 Len = Utf8Path.Length();
+	if (Len > UNIX_MAX_PATH)
 	{
-		SubPath[i] = DirPath[i];
+		UE_LOGF_UNIX_FILE(Warning, "create dir('%s') failed: path is longer than %d bytes", Utf8Path.Get(), UNIX_MAX_PATH);
+		return false;
+	}
+	FMemory::Memcpy(DirPath, Utf8Path.Get(), Len);
+	DirPath[Len] = 0;
 
-		if (SubPath[i] == '/')
+	// Speed up the common case: if the final directory already exists, skip the mkdir of every directory above it
+	if (char* LastSeparator = strrchr(DirPath, '/'))
+	{
+		if (LastSeparator != DirPath)
 		{
-			SubPath[i+1] = 0;
-
-			if (mkdir(SubPath, 0775) == -1)
+			*LastSeparator = 0;
+			const bool bParentExists = stat(DirPath, &FileInfo) != -1 && S_ISDIR(FileInfo.st_mode);
+			*LastSeparator = '/';
+			if (bParentExists)
 			{
-				int ErrNo = errno;
-
-				// Folder already exists, continue and make sure the rest of the path is created
-				if (ErrNo == EEXIST)
-				{
-					continue;
-				}
-
-				UE_LOGF_UNIX_FILE(Warning, "create dir('%s') failed: errno=%d (%s)", SubPath, ErrNo, strerror(ErrNo));
-
-				FMemory::Free(DirPath);
-				FMemory::Free(SubPath);
-
-				return false;
+				return true;
 			}
 		}
 	}
 
-	FMemory::Free(DirPath);
-	FMemory::Free(SubPath);
+	// Create each directory in turn: end the string after each separator, mkdir, then put the next character back
+	for (int32 i = 0; i < Len; ++i)
+	{
+		if (DirPath[i] == '/')
+		{
+			const char NextChar = DirPath[i + 1];
+			DirPath[i + 1] = 0;
+			const int Result = mkdir(DirPath, 0775);
+			const int ErrNo = errno;
+
+			// If mkdir failed for any reason other than the folder already existing, the rest of the path cannot be created
+			if (Result == -1 && ErrNo != EEXIST)
+			{
+				UE_LOGF_UNIX_FILE(Warning, "create dir('%s') failed: errno=%d (%s)", DirPath, ErrNo, strerror(ErrNo));
+				return false;
+			}
+			DirPath[i + 1] = NextChar;
+		}
+	}
+
 	return true;
 }
 
 FRegisteredFileHandle* FUnixFileRegistry::PlatformInitialOpenFile(const TCHAR* Filename)
 {
+	// OpenCaseInsensitiveRead opens a file descriptor and is AUTORTFM_DISABLE; opening files is
+	// not something we ever do inside a transaction, so assert we are not in a closed one here.
+	AutoRTFM::UnreachableIfClosed("FUnixFileRegistry::PlatformInitialOpenFile opens files; not valid in a closed transaction");
+
 	FString MappedToName;
 	int32 Handle = GCaseInsensMapper.OpenCaseInsensitiveRead(Filename, MappedToName);
 	if (Handle != -1)

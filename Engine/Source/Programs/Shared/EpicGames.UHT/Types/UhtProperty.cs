@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 using System;
 using System.Collections.Generic;
@@ -592,6 +593,11 @@ namespace EpicGames.UHT.Types
 		/// Used when mangling a function
 		/// </summary>
 		VerseMangledType,
+
+		/// <summary>
+		/// If the V_MARSHAL_PARAM_ macro requires an argument, this is used to fetch that argument
+		/// </summary>
+		VerseFunctionThunkParameterArgType,
 	}
 
 	/// <summary>
@@ -691,6 +697,16 @@ namespace EpicGames.UHT.Types
 	[DebuggerDisplay("Type = {TypeTokens}")]
 	public class UhtPropertySettings
 	{
+		private static readonly UhtInstanceCache<UhtPropertySettings> s_cache = new();
+
+		/// <summary>
+		/// Rent an instance of the settings
+		/// </summary>
+		/// <returns>Rented instance</returns>
+		public static UhtRentedInstance<UhtPropertySettings> Rent()
+		{
+			return new(s_cache);
+		}
 
 		/// <summary>
 		/// For nested properties, this points to the parent
@@ -2093,7 +2109,7 @@ namespace EpicGames.UHT.Types
 				}
 				else
 				{
-					return builder.Append($"V_MARSHAL_PARAM_TYPED({SourceName}, V_COMMA_SEPARATED(").AppendFunctionThunkParameterArgType(this, true).Append("))");
+					return builder.Append($"V_MARSHAL_PARAM_TYPED({SourceName}, V_COMMA_SEPARATED(").AppendVerseFunctionThunkParameterArgType(this, true).Append("))");
 				}
 			}
 			return AppendTypedVerseArgumentUnmarshal(builder);
@@ -2107,7 +2123,7 @@ namespace EpicGames.UHT.Types
 		/// <exception cref="UhtIceException"></exception>
 		protected virtual StringBuilder AppendTypedVerseArgumentUnmarshal(StringBuilder builder)
 		{
-			return builder.Append($"V_MARSHAL_PARAM_TYPED({SourceName}, V_COMMA_SEPARATED(").AppendFunctionThunkParameterArgType(this, true).Append("))");
+			return builder.Append($"V_MARSHAL_PARAM_TYPED({SourceName}, V_COMMA_SEPARATED(").AppendVerseFunctionThunkParameterArgType(this, true).Append("))");
 		}
 
 		/// <summary>
@@ -2181,6 +2197,7 @@ namespace EpicGames.UHT.Types
 		#endregion
 
 		#region Resolution support
+			
 		/// <inheritdoc/>
 		protected override bool ResolveSelf(UhtResolvePhase phase)
 		{
@@ -2189,94 +2206,7 @@ namespace EpicGames.UHT.Types
 			switch (phase)
 			{
 				case UhtResolvePhase.Final:
-					if (ArrayDimensions != null)
-					{
-						ReadOnlySpan<char> dim = ArrayDimensions.AsSpan();
-
-						bool again;
-						do
-						{
-							again = false;
-
-							// Remove any irrelevant whitespace
-							dim = dim.Trim();
-
-							// Remove any outer brackets
-							if (dim.Length > 0 && dim[0] == '(')
-							{
-								for (int index = 1, depth = 1; index < dim.Length; ++index)
-								{
-									if (dim[index] == ')')
-									{
-										if (--depth == 0)
-										{
-											if (index == dim.Length - 1)
-											{
-												dim = dim[1..index];
-												again = true;
-											}
-											break;
-										}
-									}
-									else if (dim[index] == '(')
-									{
-										++depth;
-									}
-								}
-							}
-
-							// Remove any well known casts
-							if (dim.Length > 0)
-							{
-								foreach (string cast in s_casts)
-								{
-									if (dim.StartsWith(cast, StringComparison.Ordinal))
-									{
-										dim = dim[cast.Length..];
-										again = true;
-										break;
-									}
-								}
-							}
-						} while (again && dim.Length > 0);
-
-						//COMPATIBILITY-TODO - This method is more robust, but causes differences.  See UhtSession for future
-						// plans on fix in 
-						//// Now try to see if this is an enum
-						//UhtEnum? Enum = null;
-						//int Sep = Dim.IndexOf("::");
-						//if (Sep >= 0)
-						//{
-						//	//COMPATIBILITY-TODO "Bob::Type::Value" did not generate a match with the old code
-						//	if (Dim.LastIndexOf("::") != Sep)
-						//	{
-						//		break;
-						//	}
-						//	Dim = Dim.Slice(0, Sep);
-						//}
-						//else
-						//{
-						//	Enum = Session.FindRegularEnumValue(Dim.ToString());
-						//}
-						//if (Enum == null)
-						//{
-						//	Enum = Session.FindType(Outer, UhtFindOptions.Enum | UhtFindOptions.SourceName, Dim.ToString()) as UhtEnum;
-						//}
-						//if (Enum != null)
-						//{
-						//	MetaData.Add(UhtNames.ArraySizeEnum, Enum.GetPathName());
-						//}
-
-						if (dim.Length > 0 && !UhtFCString.IsDigit(dim[0]))
-						{
-							UhtEnum? enumObj = Session.FindRegularEnumValue(dim.ToString());
-							enumObj ??= Session.FindType(Outer, UhtFindOptions.Enum | UhtFindOptions.SourceName, dim.ToString()) as UhtEnum;
-							if (enumObj != null)
-							{
-								MetaData.Add(UhtNames.ArraySizeEnum, enumObj.PathName);
-							}
-						}
-					}
+					ResolveArrayDimensions();
 					break;
 			}
 			return result;
@@ -2292,6 +2222,102 @@ namespace EpicGames.UHT.Types
 		{
 			return false;
 		}
+
+		/// <summary>
+		/// Parse the array dimensions string and lookup and referenced enumeration
+		/// </summary>
+		private void ResolveArrayDimensions()
+		{
+			if (ArrayDimensions != null)
+			{
+				ReadOnlySpan<char> dim = ArrayDimensions.AsSpan();
+
+				bool again;
+				do
+				{
+					again = false;
+
+					// Remove any irrelevant whitespace
+					dim = dim.Trim();
+
+					// Remove any outer brackets
+					if (dim.Length > 0 && dim[0] == '(')
+					{
+						for (int index = 1, depth = 1; index < dim.Length; ++index)
+						{
+							if (dim[index] == ')')
+							{
+								if (--depth == 0)
+								{
+									if (index == dim.Length - 1)
+									{
+										dim = dim[1..index];
+										again = true;
+									}
+									break;
+								}
+							}
+							else if (dim[index] == '(')
+							{
+								++depth;
+							}
+						}
+					}
+
+					// Remove any well known casts
+					if (dim.Length > 0)
+					{
+						foreach (string cast in s_casts)
+						{
+							if (dim.StartsWith(cast, StringComparison.Ordinal))
+							{
+								dim = dim[cast.Length..];
+								again = true;
+								break;
+							}
+						}
+					}
+				} while (again && dim.Length > 0);
+
+				//COMPATIBILITY-TODO - This method is more robust, but causes differences.  See UhtSession for future
+				// plans on fix in 
+				//// Now try to see if this is an enum
+				//UhtEnum? Enum = null;
+				//int Sep = Dim.IndexOf("::");
+				//if (Sep >= 0)
+				//{
+				//	//COMPATIBILITY-TODO "Bob::Type::Value" did not generate a match with the old code
+				//	if (Dim.LastIndexOf("::") != Sep)
+				//	{
+				//		break;
+				//	}
+				//	Dim = Dim.Slice(0, Sep);
+				//}
+				//else
+				//{
+				//	Enum = Session.FindRegularEnumValue(Dim.ToString());
+				//}
+				//if (Enum == null)
+				//{
+				//	Enum = Session.FindType(Outer, UhtFindOptions.Enum | UhtFindOptions.SourceName, Dim.ToString()) as UhtEnum;
+				//}
+				//if (Enum != null)
+				//{
+				//	MetaData.Add(UhtNames.ArraySizeEnum, Enum.GetPathName());
+				//}
+
+				if (dim.Length > 0 && !UhtFCString.IsDigit(dim[0]))
+				{
+					UhtEnum? enumObj = Session.FindRegularEnumValue(dim.ToString());
+					enumObj ??= Session.FindType(Outer, UhtFindOptions.Enum | UhtFindOptions.SourceName, dim.ToString()) as UhtEnum;
+					if (enumObj != null)
+					{
+						MetaData.Add(UhtNames.ArraySizeEnum, enumObj.PathName);
+					}
+				}
+			}
+		}
+
 		#endregion
 
 		#region Validation support
@@ -2699,6 +2725,29 @@ namespace EpicGames.UHT.Types
 		{
 			return [];
 		}
+
+		/// <inheritdoc/>
+		public override void CollectHeaders(UhtHeaders headers, UhtPropertyHeaderMode mode)
+		{
+			if (PropertyExportFlags.HasAnyFlags(UhtPropertyExportFlags.TVal))
+			{
+				headers.VerseField = true;
+			}
+			if (PropertyExportFlags.HasAnyFlags(UhtPropertyExportFlags.TPtr))
+			{
+				headers.VersePointer = true;
+			}
+			if (PropertyExportFlags.HasAnyFlags(UhtPropertyExportFlags.TVerseTask))
+			{
+				headers.VerseTask = true;
+			}
+			if (PropertyExportFlags.HasAnyFlags(UhtPropertyExportFlags.TVerseCall))
+			{
+				headers.VerseCoroutine = true;
+			}
+			// We don't forward to UhtType...
+		}
+
 		#endregion
 
 		#region Incremental GC Support
@@ -2706,20 +2755,20 @@ namespace EpicGames.UHT.Types
 		/// Determines whether or not GC barriers need to run after passing this to a function
 		/// </summary>
 		/// <returns>True if GC barriers need to run</returns>				
-		public bool NeedsGCBarrierWhenPassedToFunction(UhtFunction function)
+		public bool NeedsGCBarrierWhenPassedToFunction()
 		{
 			if (RefQualifier != UhtPropertyRefQualifier.NonConstRef)
 			{
 				return false;
 			}
-			return NeedsGCBarrierWhenPassedToFunctionImpl(function);
+			return NeedsGCBarrierWhenPassedToFunctionInternal();
 		}
 
 		/// <summary>
 		/// Customization point for subclasses for NeedsGCBarrierWhenPassedToFunction
 		/// </summary>
 		/// <returns>True if GC barriers need to run</returns>		
-		protected virtual bool NeedsGCBarrierWhenPassedToFunctionImpl(UhtFunction uhtFunction)
+		protected virtual bool NeedsGCBarrierWhenPassedToFunctionInternal()
 		{
 			return false;
 		}
@@ -2757,6 +2806,16 @@ namespace EpicGames.UHT.Types
 				return false;
 			}
 			return IsSameType(other);
+		}
+
+		/// <summary>
+		/// Collect the list of where identifiers
+		/// </summary>
+		/// <param name="collection">Destination collection</param>
+		/// <param name="isTemplateArgument">If true, this is a template argument (i.e. TMap argument)</param>
+		public virtual void CollectVerseWhereIdentifiers(ref UhtVerseWhereCollection collection, bool isTemplateArgument)
+		{
+			return;
 		}
 		#endregion
 	}
@@ -2922,6 +2981,18 @@ namespace EpicGames.UHT.Types
 		public static StringBuilder AppendFunctionThunkParameterArgType(this StringBuilder builder, UhtProperty property, bool isTemplateArgument = false)
 		{
 			return property.AppendText(builder, UhtPropertyTextType.FunctionThunkParameterArgType, isTemplateArgument);
+		}
+
+		/// <summary>
+		/// Append the verse function thunk parameter argument type
+		/// </summary>
+		/// <param name="builder">Destination builder</param>
+		/// <param name="property">Property in question</param>
+		/// <param name="isTemplateArgument">If true, this is a template argument instead of the top level property</param>
+		/// <returns>Destination builder</returns>
+		public static StringBuilder AppendVerseFunctionThunkParameterArgType(this StringBuilder builder, UhtProperty property, bool isTemplateArgument = false)
+		{
+			return property.AppendText(builder, UhtPropertyTextType.VerseFunctionThunkParameterArgType, isTemplateArgument);
 		}
 
 		/// <summary>

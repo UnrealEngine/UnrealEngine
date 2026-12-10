@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "SequencerTrailHierarchy.h"
 
@@ -235,6 +236,13 @@ void FSequencerTrailHierarchy::Initialize()
 
 void FSequencerTrailHierarchy::Destroy()
 {
+	// Torn down mid-drag: end the Time Posing scope without spreading a partial edit.
+	if (TimePosingScope.IsValid())
+	{
+		TimePosingScope->Cancel();
+		TimePosingScope.Reset();
+	}
+
 	TSharedPtr<ISequencer> Sequencer = WeakSequencer.Pin();
 	if (Sequencer)
 	{
@@ -397,6 +405,32 @@ bool FSequencerTrailHierarchy::IsTrailEvaluating(const FGuid& InGuid, bool bIndi
 		return true;
 	}
 	return false;
+}
+
+bool FSequencerTrailHierarchy::StartTracking()
+{
+	// Frames this drag will key; more than one distinct frame keys without spreading.
+	TArray<FFrameNumber> EditFrames;
+	for (const TPair<FGuid, TUniquePtr<FTrail>>& GuidTrailPair : GetAllTrails())
+	{
+		// A whole selected trail moves every key it has.
+		EditFrames.Append(GuidTrailPair.Value->IsTrailSelected() ? GuidTrailPair.Value->GetKeyTimes() : GuidTrailPair.Value->GetSelectedKeyTimes());
+	}
+
+	TimePosingScope.Reset();
+	if (!EditFrames.IsEmpty())
+	{
+		TimePosingScope = MakeUnique<UE::AIE::TimePosing::FTimePosingOffFrameEditScope>(WeakSequencer.Pin(), EditFrames);
+	}
+
+	return FTrailHierarchy::StartTracking();
+}
+
+bool FSequencerTrailHierarchy::EndTracking()
+{
+	const bool bHandled = FTrailHierarchy::EndTracking();
+	TimePosingScope.Reset();
+	return bHandled;
 }
 
 struct FTrailControlTransforms
@@ -946,10 +980,11 @@ void FSequencerTrailHierarchy::RegisterControlRigDelegates(USkeletalMeshComponen
 			{
 				return;
 			}
-				
-			if (ControlElement->Settings.ControlType != ERigControlType::Transform &&
-				ControlElement->Settings.ControlType != ERigControlType::TransformNoScale &&
-				ControlElement->Settings.ControlType != ERigControlType::EulerTransform)
+
+			const FControlSettingsTopology& ControlElementSettings = ControlRig->GetHierarchy()->GetControlSettingsTopology(ControlElement);
+			if (ControlElementSettings.ControlType != ERigControlType::Transform &&
+				ControlElementSettings.ControlType != ERigControlType::TransformNoScale &&
+				ControlElementSettings.ControlType != ERigControlType::EulerTransform)
 			{
 				return;
 			}
@@ -1010,25 +1045,26 @@ void FSequencerTrailHierarchy::RegisterControlRigDelegates(USkeletalMeshComponen
 				return;
 			}
 			
-			const FRigControlElement* ControlElement = Cast<FRigControlElement>(InSubject.Element); 
-			if(ControlElement == nullptr)
+			// Filter: only Control elements have trails. Use ElementKey (not Subject.Element)
+			// because destructive notifications may fire with the element already freed.
+			if (InSubject.ElementKey.Type != ERigElementType::Control)
 			{
 				return;
 			}
-			
+
 			if(InNotif == ERigHierarchyNotification::ElementRemoved)
 			{
-				if (!ControlsTracked.Contains(ControlRig) || !ControlsTracked[ControlRig].NameToTrail.Contains(ControlElement->GetFName())) // We only care about controls
+				if (!ControlsTracked.Contains(ControlRig) || !ControlsTracked[ControlRig].NameToTrail.Contains(InSubject.ElementKey.Name))
 				{
 					return;
 				}
-				
-				const FGuid TrailGuid = ControlsTracked[ControlRig].NameToTrail[ControlElement->GetFName()];
+
+				const FGuid TrailGuid = ControlsTracked[ControlRig].NameToTrail[InSubject.ElementKey.Name];
 				RemoveTrail(TrailGuid);
 			}
             else if(InNotif == ERigHierarchyNotification::ElementRenamed)
             {
-            	const FName OldName = InHierarchy->GetPreviousName(ControlElement->GetKey());
+            	const FName OldName = InHierarchy->GetPreviousName(InSubject.ElementKey);
 
             	if (!ControlsTracked.Contains(ControlRig) || !ControlsTracked[ControlRig].NameToTrail.Contains(OldName))
 				{
@@ -1037,7 +1073,7 @@ void FSequencerTrailHierarchy::RegisterControlRigDelegates(USkeletalMeshComponen
 
 				const FGuid TempTrailGuid = ControlsTracked[ControlRig].NameToTrail[OldName];
 				ControlsTracked[ControlRig].NameToTrail.Remove(OldName);
-				ControlsTracked[ControlRig].NameToTrail.Add(ControlElement->GetFName(), TempTrailGuid);
+				ControlsTracked[ControlRig].NameToTrail.Add(InSubject.ElementKey.Name, TempTrailGuid);
             }
         }
     );
@@ -1101,6 +1137,97 @@ void FSequencerTrailHierarchy::PinTrail(FGuid InGuid)
 			}
 		}
 	}
+}
+
+FGuid FSequencerTrailHierarchy::FindComponentTrail(USceneComponent* InComponent) const
+{
+	const FGuid* Guid = ObjectsTracked.Find(InComponent);
+	return (Guid && AllTrails.Contains(*Guid)) ? *Guid : FGuid();
+}
+
+FGuid FSequencerTrailHierarchy::FindControlRigTrail(UControlRig* InControlRig, FName InControlName) const
+{
+	const FControlMapAndTransforms* Controls = ControlsTracked.Find(InControlRig);
+	const FGuid* Guid = Controls ? Controls->NameToTrail.Find(InControlName) : nullptr;
+	return (Guid && AllTrails.Contains(*Guid)) ? *Guid : FGuid();
+}
+
+FGuid FSequencerTrailHierarchy::FindSocketTrail(USceneComponent* InComponent, FName InSocketName) const
+{
+	const TMap<FName, FGuid>* Sockets = SocketsTracked.Find(InComponent);
+	const FGuid* Guid = Sockets ? Sockets->Find(InSocketName) : nullptr;
+	return (Guid && AllTrails.Contains(*Guid)) ? *Guid : FGuid();
+}
+
+FGuid FSequencerTrailHierarchy::PinComponentTrail(const FGuid& InBindingGuid, USceneComponent* InComponent, UMovieScene3DTransformTrack* InTransformTrack)
+{
+	FGuid Guid = FindComponentTrail(InComponent);
+	const bool bAdded = !Guid.IsValid();
+	if (bAdded)
+	{
+		Guid = AddComponentToHierarchy(InBindingGuid, InComponent, InTransformTrack);
+	}
+
+	if (!VisibilityManager.IsTrailAlwaysVisible(Guid))
+	{
+		PinTrail(Guid);
+	}
+	if (!VisibilityManager.IsTrailAlwaysVisible(Guid))
+	{
+		if (bAdded && !VisibilityManager.Selected.Contains(Guid))
+		{
+			RemoveTrail(Guid);
+		}
+		return FGuid();
+	}
+	return Guid;
+}
+
+FGuid FSequencerTrailHierarchy::PinControlRigTrail(USkeletalMeshComponent* InComponent, UControlRig* InControlRig, UMovieSceneControlRigParameterTrack* InTrack, FName InControlName)
+{
+	FGuid Guid = FindControlRigTrail(InControlRig, InControlName);
+	const bool bAdded = !Guid.IsValid();
+	if (bAdded)
+	{
+		Guid = AddControlRigTrail(InComponent, InControlRig, InTrack, InControlName);
+		if (!Guid.IsValid())
+		{
+			return FGuid();
+		}
+		// AddControlRigTrail marks the trail as control-selected; only a selected control keeps that.
+		if (!InControlRig->IsControlSelected(InControlName))
+		{
+			VisibilityManager.ControlSelected.Remove(Guid);
+		}
+	}
+
+	if (!VisibilityManager.IsTrailAlwaysVisible(Guid))
+	{
+		PinTrail(Guid);
+	}
+	const bool bPinned = VisibilityManager.IsTrailAlwaysVisible(Guid);
+	if (!bPinned && bAdded && !VisibilityManager.ControlSelected.Contains(Guid))
+	{
+		RemoveTrail(Guid);
+		return FGuid();
+	}
+
+	// Registers the rig's delegates, also for a selected control's trail kept after a failed pin, and adds trails for its selected
+	// transform controls.
+	if (!ControlRigDelegateHandles.Contains(InTrack))
+	{
+		RegisterControlRigDelegates(InComponent, InTrack);
+		for (const FName& SelectedControlName : InControlRig->CurrentControlSelection())
+		{
+			const FRigControlElement* ControlElement = InControlRig->FindControl(SelectedControlName);
+			const ERigControlType ControlType = ControlElement ? InControlRig->GetHierarchy()->GetControlType(ControlElement) : ERigControlType::Bool;
+			if (ControlType == ERigControlType::Transform || ControlType == ERigControlType::TransformNoScale || ControlType == ERigControlType::EulerTransform)
+			{
+				AddControlRigTrail(InComponent, InControlRig, InTrack, SelectedControlName);
+			}
+		}
+	}
+	return bPinned ? Guid : FGuid();
 }
 
 void FSequencerTrailHierarchy::OnPinSelection(ETrailCategory Category)
@@ -1193,14 +1320,23 @@ FGuid FSequencerTrailHierarchy::PinComponent(USceneComponent* InSceneComponent, 
 	}
 
 	TMap<FName, FGuid>& BoneNameGuidPair = SocketsTracked.FindOrAdd(InSceneComponent);
-	const FGuid* Guid = BoneNameGuidPair.Find(InSocketName);
-	if (Guid)
+	if (const FGuid* Guid = BoneNameGuidPair.Find(InSocketName))
 	{
-		if (AllTrails.Contains(*Guid))
+		const FGuid OldGuid = *Guid;
+		// Drops the replaced trail's pinned entry; its OnDeletePinned also removes it from BoneNameGuidPair.
+		if (UMotionTrailToolOptions* Settings = UMotionTrailToolOptions::GetTrailOptions())
 		{
-			AllTrails.Remove(*Guid);
+			const int32 OldIndex = Settings->GetIndexFromGuid(OldGuid);
+			if (OldIndex != INDEX_NONE)
+			{
+				Settings->DeletePinned(OldIndex);
+			}
 		}
-		VisibilityManager.AlwaysVisible.Remove(*Guid);
+		if (AllTrails.Contains(OldGuid))
+		{
+			AllTrails.Remove(OldGuid);
+		}
+		VisibilityManager.AlwaysVisible.Remove(OldGuid);
 	}
 	
 	const FMovieSceneObjectBindingID Binding = Bindings[0];

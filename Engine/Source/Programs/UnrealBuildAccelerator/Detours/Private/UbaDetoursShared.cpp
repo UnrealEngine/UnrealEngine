@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #define UBA_IS_DETOURED_INCLUDE 1
 
@@ -8,6 +9,10 @@
 #include "UbaTimer.h"
 
 #include <atomic>
+
+#if !PLATFORM_WINDOWS && !UBA_STUB_BUILD
+#include "PosixOS/UbaDetoursRealPosix.h"
+#endif
 
 #if PLATFORM_MAC
 #include <locale.h>
@@ -41,7 +46,6 @@ namespace uba
 	#endif
 
 	DirectoryTable* g_directoryTable;
-	bool g_conEnabled[2];
 	u32 g_rulesIndex;
 	ApplicationRules* g_rules;
 	bool g_runningRemote;
@@ -79,8 +83,6 @@ namespace uba
 
 	void InitSharedVariables()
 	{
-		g_conEnabled[0] = true;
-		g_conEnabled[1] = true;
 		g_virtualApplicationMem.Create();
 		g_virtualApplicationDirMem.Create();
 		g_statsMem.Create();
@@ -374,7 +376,7 @@ namespace uba
 		g_trackInputsMem = (u8*)g_memoryBlock.Allocate(TrackInputsMemCapacity, 1, TC("TrackInputs"));
 	}
 
-	void SendInput()
+	static void SendInputNoLock()
 	{
 		if (!g_trackInputsMem)
 			return;
@@ -397,6 +399,13 @@ namespace uba
 		g_trackInputsBufPos = 0;
 	}
 
+	void SendInput()
+	{
+		// Exit can overlap an in-flight TrackInput flush. Serialize complete
+		// batches: interleaving their RPC chunks corrupts the string stream.
+		SCOPED_FUTEX(g_trackInputsLock, lock);
+		SendInputNoLock();
+	}
 
 	void TrackInput(StringView file)
 	{
@@ -415,7 +424,7 @@ namespace uba
 		SCOPED_FUTEX(g_trackInputsLock, l);
 
 		if (g_trackInputsBufPos > TrackInputsMemCapacity - 2048)
-			SendInput();
+			SendInputNoLock();
 		UBA_ASSERTF(!file.StartsWith(TCV("\\")), TC("Error %s is not an absolute path. All tracked files must be absolute"), file.data);
 
 		BinaryWriter w(g_trackInputsMem, g_trackInputsBufPos, TrackInputsMemCapacity);
@@ -480,9 +489,23 @@ namespace uba
 		g_vfsMatchingLength = shortest;
 	}
 
+	static u8 g_vfsLocalOrder[256];
+
 	// Caller holds g_vfsLock for write. Called only on mutation.
 	static void RebuildVfsIndex()
 	{
+		// Reverse mappings also need longest-prefix semantics. Sort once on
+		// mutation, not on the path-lookup hot path.
+		for (u32 i = 0; i < g_vfsEntryCount; ++i)
+		{
+			u32 j = i;
+			while (j && g_vfsEntries[g_vfsLocalOrder[j - 1]].local.count < g_vfsEntries[i].local.count)
+			{
+				g_vfsLocalOrder[j] = g_vfsLocalOrder[j - 1];
+				--j;
+			}
+			g_vfsLocalOrder[j] = u8(i);
+		}
 		g_vfsIndexValid = false;
 		g_vfsRootEntryCount = 0;
 		g_vfsBucketEntryCount = 0;
@@ -736,9 +759,17 @@ namespace uba
 			out.Resize(0);
 	}
 
+	static bool VfsPathHasPrefix(StringView path, StringView prefix)
+	{
+		return prefix.count && path.count >= prefix.count &&
+			Equals(path.data, prefix.data, prefix.count, CaseInsensitiveFs) &&
+			(path.count == prefix.count || prefix.data[prefix.count - 1] == PathSeparator ||
+				path.data[prefix.count] == PathSeparator);
+	}
+
 	bool DevirtualizePath(StringBufferBase& path)
 	{
-		if (!g_vfsEntryCount)
+		if (!g_vfsEntryCount || !path.count)
 			return false;
 
 		SCOPED_READ_LOCK(g_vfsLock, vfsLock);
@@ -784,9 +815,9 @@ namespace uba
 						if (applied[idx])
 							continue;
 						VfsEntry& entry = g_vfsEntries[idx];
-						if (!path.StartsWith(entry.vfs.data))
+						if (!VfsPathHasPrefix(path, entry.vfs))
 							continue;
-						if (path.StartsWith(entry.local.data))
+						if (VfsPathHasPrefix(path, entry.local))
 							continue;
 						bestLen = entry.vfs.count;
 						bestIdx = idx;
@@ -802,9 +833,9 @@ namespace uba
 						if (applied[idx])
 							continue;
 						VfsEntry& entry = g_vfsEntries[idx];
-						if (!path.StartsWith(entry.vfs.data))
+						if (!VfsPathHasPrefix(path, entry.vfs))
 							continue;
-						if (path.StartsWith(entry.local.data))
+						if (VfsPathHasPrefix(path, entry.local))
 							continue;
 						// Skip vfs="/" if path already starts with any other entry's local (host-real).
 						bool isHostReal = false;
@@ -812,7 +843,7 @@ namespace uba
 						{
 							if (j == idx) continue;
 							VfsEntry& other = g_vfsEntries[j];
-							if (other.local.count > 1 && path.StartsWith(other.local.data))
+							if (other.local.count > 1 && VfsPathHasPrefix(path, other.local))
 								isHostReal = true;
 						}
 						if (isHostReal)
@@ -833,9 +864,9 @@ namespace uba
 					if (applied[i])
 						continue;
 					VfsEntry& entry = g_vfsEntries[i];
-					if (!path.StartsWith(entry.vfs.data))
+					if (!VfsPathHasPrefix(path, entry.vfs))
 						continue;
-					if (path.StartsWith(entry.local.data))
+					if (VfsPathHasPrefix(path, entry.local))
 						continue;
 					if (entry.vfs.count == 1 && entry.vfs.data[0] == '/')
 					{
@@ -844,7 +875,7 @@ namespace uba
 						{
 							if (j == i) continue;
 							VfsEntry& other = g_vfsEntries[j];
-							if (other.local.count > 1 && path.StartsWith(other.local.data))
+							if (other.local.count > 1 && VfsPathHasPrefix(path, other.local))
 								isHostReal = true;
 						}
 						if (isHostReal)
@@ -894,27 +925,30 @@ namespace uba
 		bool applied[256] = {};
 		for (u32 pass = 0, maxPasses = g_vfsEntryCount + 1; pass != maxPasses; ++pass)
 		{
-			bool substituted = false;
-			for (u32 i = 0, e = g_vfsEntryCount; i != e; ++i)
+			u32 best = ~u32(0);
+			for (u32 k = 0; k < g_vfsEntryCount; ++k)
 			{
+				u32 i = g_vfsLocalOrder[k];
 				if (applied[i]) continue;
 				VfsEntry& entry = g_vfsEntries[i];
-				if (path.count < entry.local.count || !path.StartsWith(entry.local.data))
+				if (!VfsPathHasPrefix(path, entry.local))
 					continue;
-				StringBuffer<MaxPath> temp2(path.data + entry.local.count);
-				// vfs="/": skip leading slash so remainder doesn't produce "//..." (symmetric with DevirtualizePath).
-				bool vfsIsRoot = entry.vfs.count == 1 && entry.vfs.data[0] == '/';
-				path.Clear();
-				if (!vfsIsRoot)
-					path.Append(entry.vfs);
-				path.Append(temp2);
-				applied[i] = true;
-				substituted = true;
-				everSubstituted = true;
+				best = i;
 				break;
 			}
-			if (!substituted)
+			if (best == ~u32(0))
 				return everSubstituted;
+			VfsEntry& entry = g_vfsEntries[best];
+			StringBuffer<MaxPath> temp2(path.data + entry.local.count);
+			bool vfsIsRoot = entry.vfs.count == 1 && entry.vfs.data[0] == '/';
+			path.Clear();
+			if (!vfsIsRoot)
+				path.Append(entry.vfs);
+			else if (!temp2.count || temp2.data[0] != PathSeparator)
+				path.Append(PathSeparator);
+			path.Append(temp2);
+			applied[best] = true;
+			everSubstituted = true;
 		}
 		return everSubstituted;
 	}
@@ -942,7 +976,7 @@ namespace uba
 		}
 
 		StringBuffer<MaxPath> prePivot;
-		if (haveNsRoot && !path.StartsWith(nsRoot))
+		if (haveNsRoot && !VfsPathHasPrefix(path, nsRoot))
 			prePivot.Append(nsRoot);
 		prePivot.Append(path);
 		while (prePivot.count > 1 && prePivot.data[prePivot.count - 1] == '/')
@@ -1178,12 +1212,20 @@ namespace uba
 		va_start(arg, format);
 		sb.Append(format, arg);
 		va_end(arg);
+		#if PLATFORM_WINDOWS
 		Rpc_WriteLog(sb.data, sb.count, true, true);
-
-		#if PLATFORM_WINDOWS // Maybe all platforms should call exit()?
 		ExitProcess(code);
 		#else
-		exit(code);
+		// Fatal errors include failed RPC decoding and mapping attachment. Neither logging via
+		// that channel nor running Deinit (which sends more RPCs) is safe on those paths.
+		char prefix[96];
+		int prefixLen = snprintf(prefix, sizeof(prefix), "[UBA-FATAL] pid=%u code=%u; exiting without RPC: ", u32(Real_getpid()), code);
+		int error = 0;
+		if (prefixLen > 0)
+			Real_write(error, STDERR_FILENO, prefix, Min(u64(prefixLen), u64(sizeof(prefix) - 1)));
+		Real_write(error, STDERR_FILENO, sb.data, sb.count);
+		Real_write(error, STDERR_FILENO, "\n", 1);
+		Real_exit_group(int(code));
 		#endif
 	}
 
@@ -1263,30 +1305,33 @@ namespace uba
 
 	//TODO: Implement SetConsoleTextAttribute.. clang is using it to color errors
 
-	tchar g_consoleString[4096];
-	u32 g_consoleStringIndex;
+	tchar g_consoleString[2][4096];
+	u32 g_consoleStringIndex[2];
 
 	template<typename CharType>
-	void Shared_WriteConsoleT(const CharType* chars, u32 charCount, bool isError)
+	void Shared_WriteConsoleT(const CharType* chars, u32 charCount, bool isError, bool enabled)
 	{
-		if (!g_conEnabled[isError?0:1] || g_suppressLogging)
+		if (!enabled || g_suppressLogging)
 			return;
 
 		SCOPED_WRITE_LOCK(g_consoleStringCs, lock);
+		u32 streamIndex = isError ? 0 : 1;
+		tchar* consoleString = g_consoleString[streamIndex];
+		u32& consoleStringIndex = g_consoleStringIndex[streamIndex];
 		const CharType* read = chars;
-		tchar* write = g_consoleString + g_consoleStringIndex;
-		int left = sizeof_array(g_consoleString) - g_consoleStringIndex - 1;
+		tchar* write = consoleString + consoleStringIndex;
+		int left = sizeof_array(g_consoleString[streamIndex]) - consoleStringIndex - 1;
 		int available = charCount;
 		while (available)
 		{
 			if (*read == '\n' || !left)
 			{
 				*write = 0;
-				u32 strLen = u32(write - g_consoleString);
-				if (!g_rules->SuppressLogLine(g_consoleString, strLen))
-					Rpc_WriteLog(g_consoleString, strLen, false, isError);
-				write = g_consoleString;
-				left = sizeof_array(g_consoleString) - 1;
+				u32 strLen = u32(write - consoleString);
+				if (!g_rules->SuppressLogLine(consoleString, strLen))
+					Rpc_WriteLog(consoleString, strLen, false, isError);
+				write = consoleString;
+				left = sizeof_array(g_consoleString[streamIndex]) - 1;
 			}
 			else
 			{
@@ -1297,16 +1342,29 @@ namespace uba
 			--left;
 			--available;
 		}
-		g_consoleStringIndex = u32(write - g_consoleString);
+		consoleStringIndex = u32(write - consoleString);
 	}
 
-	void Shared_WriteConsole(const char* chars, u32 charCount, bool isError) { Shared_WriteConsoleT(chars, charCount, isError); }
+	void Shared_WriteConsole(const char* chars, u32 charCount, bool isError, bool enabled) { Shared_WriteConsoleT(chars, charCount, isError, enabled); }
 
 	#if PLATFORM_WINDOWS
-	void Shared_WriteConsole(const wchar_t* chars, u32 charCount, bool isError) { Shared_WriteConsoleT(chars, charCount, isError); }
+	void Shared_WriteConsole(const wchar_t* chars, u32 charCount, bool isError, bool enabled) { Shared_WriteConsoleT(chars, charCount, isError, enabled); }
 	#endif
 
 #endif // !UBA_STUB_BUILD
+
+	#if PLATFORM_WINDOWS
+	static bool IsKnownDrive(tchar drive)
+	{
+		drive = ToLower(drive);
+		if (drive == ToLower(g_virtualWorkingDir[0]) || drive == g_systemRoot[0])
+			return true;
+		for (u32 i = 0; i != g_vfsEntryCount; ++i)
+			if (g_vfsEntries[i].local.count && drive == ToLower(g_vfsEntries[i].local.data[0]))
+				return true;
+		return false;
+	}
+	#endif
 
 	const tchar* Shared_GetFileAttributes(FileAttributes& outAttr, StringView fileName, bool followSymlink, bool checkIfDir)
 	{
@@ -1326,7 +1384,7 @@ namespace uba
 		u64 fileSize = InvalidValue;
 
 		#if PLATFORM_WINDOWS
-		if (fileName[1] == ':' && fileName[3] == 0 && (ToLower(fileName[0]) == ToLower(g_virtualWorkingDir[0]) || ToLower(fileName[0]) == g_systemRoot[0]))
+		if (fileName[1] == ':' && fileName[3] == 0 && IsKnownDrive(fileName[0]))
 		{
 			// This is the root of the drive.. let's just return it as a directory
 			outAttr.exists = true;
@@ -1340,12 +1398,31 @@ namespace uba
 		// .. in msvc's case it doesn't matter much because these tables are already up to date when msvc use CreateFile.
 		// .. clang otoh is using CreateFile with tooons of different paths trying to open files.. in remote worker case this becomes super expensive
 		DirectoryTableEntryInformation info;
-		if (!Rpc_GetEntryInformation(info, fileNameKey, fileName, checkIfDir, followSymlink))
+		StringKey identityKey;
+		if (!Rpc_GetEntryInformation(info, fileNameKey, fileName, checkIfDir, followSymlink, nullptr, &identityKey))
 		{
 			outAttr.exists = false;
 			outAttr.lastError = ErrorFileNotFound;
 			return fileName.data;
 		}
+
+#if !PLATFORM_WINDOWS
+		// Remote processes read files from the local cas copy, which is uncompressed even when the machine that produced the file
+		// stored it compressed. The directory table has that machine's size, the mapped file table has the size of the copy.
+		// Only done for remote since a local process that can read compressed files gets its size from CouldBeCompressedFile below.
+		// Files written by this process tree are in the overlay and have the right size in the directory table, while the mapped size is only updated by the process that closed the file
+		if (fileSize == InvalidValue && g_runningRemote && !IsOverlayOffset(info.dirTableOffset))
+		{
+			SCOPED_READ_LOCK(g_mappedFileTable.m_lookupLock, mappedFileLock);
+			auto mappedIt = g_mappedFileTable.m_lookup.find(fileNameKey);
+			if (mappedIt != g_mappedFileTable.m_lookup.end())
+			{
+				const FileInfo& mappedInfo = mappedIt->second;
+				if (mappedInfo.size != InvalidValue && mappedInfo.name && mappedInfo.originalName && TStrcmp(mappedInfo.name, mappedInfo.originalName) != 0)
+					fileSize = mappedInfo.size;
+			}
+		}
+#endif
 
 		if (fileSize == InvalidValue)
 			fileSize = info.size; // This can also be InvalidValue if file is open for write (Used in posix path)
@@ -1385,7 +1462,8 @@ namespace uba
 		// st_ino from pathKey (XXH3-128), not info.fileIndex — info.fileIndex collides across unrelated paths
 		// (kernel inode reuse + dirtable caching). mkfs.erofs hardlink-dedups on (st_dev, st_ino), so collisions
 		// corrupt EROFS dirent topology. Same precedent: UbaDetoursFunctionsPosix.cpp:691 vfs-parent dirs.
-		outAttr.data.st_ino = (decltype(outAttr.data.st_ino))fileNameKey.a;
+		// Followed symlinks share their target's identity; lstat keeps the link's own key.
+		outAttr.data.st_ino = (decltype(outAttr.data.st_ino))identityKey.a;
 		outAttr.data.st_size = fileSize;
 #if !UBA_STUB_BUILD
 		// getuid/getgid are libc; freestanding stub uses 0/0 (some tools like

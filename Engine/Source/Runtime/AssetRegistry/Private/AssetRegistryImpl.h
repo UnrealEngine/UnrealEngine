@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -352,8 +353,13 @@ public:
 	/** Set the directories watched by PackageName. Removes previous list, call with empty array to clear. */
 	void SetDirectoriesWatchedByPackage(FName PackageName, TConstArrayView<FString> Directories);
 
-	/** Called when new gatherer is registered. Requires subsequent call to RebuildAssetDependencyGathererMapIfNeeded */
-	void OnAssetDependencyGathererRegistered() { bRegisteredDependencyGathererClassesDirty = true; }
+	/**
+	 * Marks the gatherer map dirty; RebuildAssetDependencyGathererMapIfNeeded rebuilds it on the next tick.
+	 * Intentionally a lock-free atomic store - do NOT add logic here that needs the interface lock: this runs
+	 * from a gatherer's static-init ctor under the loader lock, where taking the interface lock could deadlock.
+	 * See UAssetRegistryImpl::OnAssetDependencyGathererRegistered.
+	 */
+	void MarkRegisteredDependencyGathererClassesDirty() { bRegisteredDependencyGathererClassesDirty = true; }
 
 	void ApplyObjectRedirectsToGatheredAssetDatas();
 #endif
@@ -382,7 +388,7 @@ public:
 	bool IsTempCachingAlwaysEnabled() const { return bIsTempCachingAlwaysEnabled; }
 	bool IsInitialSearchStarted() const { return bInitialSearchStarted; }
 	bool IsAdditionalMountSearchInProgress() const { return bAdditionalMountSearchInProgress.load(std::memory_order_relaxed); }
-	bool IsSearchAllAssets() const { return bSearchAllAssets; }
+	bool IsSearchAllAssets() const { return bSearchAllAssets.load(std::memory_order_relaxed); }
 	Impl::FClassInheritanceBuffer& GetTempCachedInheritanceBuffer() { return TempCachedInheritanceBuffer; }
 	uint64 GetSavedGeneratorClassesVersionNumber() const { return SavedGeneratorClassesVersionNumber; }
 	uint64 GetSavedAllClassesVersionNumber() const { return SavedAllClassesVersionNumber; }
@@ -674,8 +680,11 @@ private:
 	 */
 	bool bVerifyMountPointAfterGather;
 
-	/** Record whether SearchAllAssets has been called; if so we will also search new mountpoints when added */
-	bool bSearchAllAssets;
+	/** Record whether SearchAllAssets has been called; if so we will also search new mountpoints when added.
+	 *  Atomic so callers (e.g. UAssetRegistryImpl::SearchAllAssets, IsSearchAllAssets, FEditorDomain's ctor)
+	 *  can observe this without taking InterfaceLock. 
+	 */
+	std::atomic<bool> bSearchAllAssets = false;
 
 	bool bVerboseLogging;
 
@@ -728,7 +737,8 @@ private:
 	/** A map of per asset class dependency gatherer called in LoadCalculatedDependencies */
 	TMultiMap<FTopLevelAssetPath, UE::AssetDependencyGatherer::Private::FRegisteredAssetDependencyGatherer*> RegisteredDependencyGathererClasses;
 	mutable FRWLock RegisteredDependencyGathererClassesLock;
-	bool bRegisteredDependencyGathererClassesDirty;
+	// Atomic so it can be set from a gatherer's static-init ctor without holding the interface lock (see OnAssetDependencyGathererRegistered).
+	std::atomic<bool> bRegisteredDependencyGathererClassesDirty{false};
 
 	bool bGatherNeedsApplyObjectRedirects = false;
 #endif

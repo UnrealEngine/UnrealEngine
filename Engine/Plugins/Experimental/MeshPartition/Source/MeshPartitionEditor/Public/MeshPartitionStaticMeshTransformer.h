@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -7,6 +8,7 @@
 #include "Engine/StaticMesh.h"
 #include "MeshPartitionDefinition.h"
 #include "MeshPartitionMeshSkirt.h"
+#include "MeshPartitionSimplifyUtils.h"
 #include "MeshPartitionTransformer.h"
 #include "Engine/CollisionProfile.h"
 
@@ -152,6 +154,24 @@ struct FMeshPartitionTransformerSimplificationSettings
 	 */
 	UPROPERTY(EditAnywhere, Category = "Simplification|Advanced", meta = (ClampMin = "0.0", UIMin = "0.0"))
 	float WeightLayerWeight = 0.2f;
+
+	/** Copy mesh-simplification parameters to the SimplifyDynamicMesh parameter struct. */
+	FMeshPartitionSimplifyCoreParams ToCoreParams() const
+	{
+		FMeshPartitionSimplifyCoreParams Out;
+		Out.ErrorTolerance         = ErrorTolerance;
+		Out.EdgeLength             = EdgeLength;
+		Out.MinTrianglesFraction   = MinTrianglesFraction;
+		Out.MaxTrianglesFraction   = MaxTrianglesFraction;
+		Out.ScaleCorrection        = ScaleCorrection;
+		Out.MeshRegularization     = MeshRegularization;
+		Out.NormalAttributeWeight  = NormalAttributeWeight;
+		Out.TangentAttributeWeight = TangentAttributeWeight;
+		Out.ColorAttributeWeight   = ColorAttributeWeight;
+		Out.TexCoordAttributeWeight= TexCoordAttributeWeight;
+		Out.WeightLayerWeight      = WeightLayerWeight;
+		return Out;
+	}
 };
 
 USTRUCT()
@@ -223,6 +243,18 @@ private:
 
 	UPROPERTY(EditAnywhere, Category = "Nanite", meta = (EditCondition = "bUseNanite && NaniteFallbackTarget == ENaniteFallbackTarget::RelativeError", ClampMin = "0.0"))
 	float NaniteFallbackRelativeError = 1.0f;
+
+	UPROPERTY(EditAnywhere, Category = "Nanite", meta = (EditCondition = "bUseNanite"))
+	bool bEnableRayTracingProxy = false;
+
+	UPROPERTY(EditAnywhere, Category = "Nanite", meta = (EditCondition = "bUseNanite && bEnableRayTracingProxy"))
+	ENaniteFallbackTarget RayTracingFallbackTarget = ENaniteFallbackTarget::Auto;
+
+	UPROPERTY(EditAnywhere, Category = "Nanite", meta = (EditCondition = "bUseNanite && bEnableRayTracingProxy"))
+	float RayTracingFallbackPercentTriangles = 1.f;
+
+	UPROPERTY(EditAnywhere, Category = "Nanite", meta = (EditCondition = "bUseNanite && bEnableRayTracingProxy"))
+	float RayTracingFallbackRelativeError = 2.f;
 };
 
 } // namespace UE::MeshPartition

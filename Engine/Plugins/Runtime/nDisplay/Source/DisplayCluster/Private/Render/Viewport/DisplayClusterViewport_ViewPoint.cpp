@@ -1,7 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Render/Viewport/DisplayClusterViewport.h"
 #include "Render/Viewport/DisplayClusterViewportManager.h"
+#include "Render/Features/Bloom/DisplayClusterBloom.h"
 
 #include "Render/Projection/IDisplayClusterProjectionPolicy.h"
 #include "Math/DisplayClusterProjectionMath.h"
@@ -264,6 +266,25 @@ bool FDisplayClusterViewport::SetupViewPoint(const uint32 InContextNum, FMinimal
 		return false;
 	}
 
+	// DoF FocalLength: the lens focal length, taken from the camera view as the camera set it up.
+	// It comes before ClearOverscan(): a CineCamera's overscan scales both its field of view and its DoF sensor width,
+	// and only the two together give the lens. It also comes before the nDisplay frustum is encoded into InOutViewInfo
+	// below: OverrideDepthOfFieldPostProcessSettings() divides by the render frustum's M00 to restore this focal length
+	// for tiles and overscan, so computing it from the render frustum would cancel that.
+	//
+	// Convert FOV to focal length,
+	//
+	// fov = 2 * atan(d/(2*f))
+	// where,
+	//   d = sensor dimension (APS-C 24.576 mm)
+	//   f = focal length
+	//
+	// f = 0.5 * d * (1/tan(fov/2))
+	const bool bHasDepthOfField = InOutViewInfo.PostProcessSettings.DepthOfFieldFocalDistance > 0.0f;
+	const float CameraSensorFocalLength = bHasDepthOfField
+		? 0.5f * InOutViewInfo.PostProcessSettings.DepthOfFieldSensorWidth * InOutViewInfo.CalculateProjectionMatrix().M[0][0]
+		: 0.0f;
+
 	// nDisplay always uses its own overscan - ignore camera overscan settings.
 	InOutViewInfo.ClearOverscan();
 
@@ -275,6 +296,17 @@ bool FDisplayClusterViewport::SetupViewPoint(const uint32 InContextNum, FMinimal
 		return false;
 	}
 
+	// Save additional data at this point: DoF FocalLength
+	if (bHasDepthOfField)
+	{
+		FDisplayClusterViewport_Context& DestContext = Contexts[InContextNum];
+
+		DestContext.DepthOfField.SensorFocalLength = CameraSensorFocalLength;
+
+		// Save actual squeeze factor value
+		DestContext.DepthOfField.SqueezeFactor = FMath::Clamp(InOutViewInfo.PostProcessSettings.DepthOfFieldSqueezeFactor, 1.0f, 2.0f);
+	}
+
 	const FDisplayClusterViewport_Context& SrcContext = Contexts[InContextNum];
 
 	// Calculate nDisplay ViewInfo
@@ -283,6 +315,11 @@ bool FDisplayClusterViewport::SetupViewPoint(const uint32 InContextNum, FMinimal
 		if (!CalculateView(InContextNum, InOutViewInfo.Location, InOutViewInfo.Rotation, 0.f))
 		{
 			return false;
+		}
+
+		if (FDisplayClusterViewportManager* ViewportManager = Configuration->GetViewportManagerImpl())
+		{
+			ViewportManager->Bloom->UpdateContext(*this, Contexts[InContextNum]);
 		}
 
 		// SetupViewPoint() should return Origin for ULocalPlayer::GetProjectionData()
@@ -335,32 +372,12 @@ bool FDisplayClusterViewport::SetupViewPoint(const uint32 InContextNum, FMinimal
 		// Optionally set the previous-frame view transform for motion blur.
 		if (PreviousFrameData.Contexts.IsValidIndex(InContextNum))
 		{
+			// UE-394781: Use the per-eye render origin.
 			const FDisplayClusterViewport_Context& PrevFrameContext = PreviousFrameData.Contexts[InContextNum];
 			InOutViewInfo.PreviousViewTransform = FTransform(
 				PrevFrameContext.ViewData.RenderRotation,
-				PrevFrameContext.ViewData.RenderCameraLocation);
+				PrevFrameContext.ViewData.RenderLocation);
 		}
-	}
-
-	// Save additional data at this point: DoF FocalLength
-	if (InOutViewInfo.PostProcessSettings.DepthOfFieldFocalDistance > 0.0f)
-	{
-		// Convert FOV to focal length,
-		// 
-		// fov = 2 * atan(d/(2*f))
-		// where,
-		//   d = sensor dimension (APS-C 24.576 mm)
-		//   f = focal length
-		// 
-		// f = 0.5 * d * (1/tan(fov/2))
-		const FMatrix ProjectionMatrix = InOutViewInfo.CalculateProjectionMatrix();
-
-		FDisplayClusterViewport_Context& DestContext = Contexts[InContextNum];
-
-		DestContext.DepthOfField.SensorFocalLength = 0.5f * InOutViewInfo.PostProcessSettings.DepthOfFieldSensorWidth * ProjectionMatrix.M[0][0];
-
-		// Save actual squeeze factor value
-		DestContext.DepthOfField.SqueezeFactor = FMath::Clamp(InOutViewInfo.PostProcessSettings.DepthOfFieldSqueezeFactor, 1.0f, 2.0f);
 	}
 
 	// Update cache

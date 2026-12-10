@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 #pragma once
 
 #include "EdGraph/EdGraphNode.h"
@@ -176,6 +177,15 @@ namespace Metasound::Editor
 		virtual void Play() override;
 		virtual void Stop() override;
 
+		/** Plays from StartTime seconds in. Returns false when nothing started, as when the graph has errors. */
+		bool Play(float StartTime);
+
+		bool HasGraphErrors() const { return HighestMessageSeverity == EMessageSeverity::Error; }
+
+#if WITH_DEV_AUTOMATION_TESTS
+		TSharedPtr<FActiveTimerHandle> GetPlaybackTimerForTesting() const { return PlaybackTimer.Pin(); }
+#endif // WITH_DEV_AUTOMATION_TESTS
+
 		/** Returns whether or not template visibility settings should be ignored (for debugging/development) */
 		static bool IgnoreDocTemplateVisibilitySettings();
 
@@ -294,6 +304,10 @@ namespace Metasound::Editor
 		void OnSelectedNodesChanged(const TSet<UObject*>& NewSelection);
 
 		FGraphAppearanceInfo GetGraphAppearance() const;
+
+		// Returns the user-assigned page color for the page currently being edited, or
+		// FLinearColor::Transparent when no color is assigned or no valid page context exists.
+		FLinearColor GetGraphPageColor() const;
 
 		UMetasoundEditorGraph& GetMetaSoundGraphChecked();
 		UMetasoundEditorGraph* GetMetaSoundGraph();
@@ -469,6 +483,18 @@ namespace Metasound::Editor
 		void UpdateEnabledTabs();
 
 		void SetPreviewID(uint32 InPreviewID);
+
+		/** Points the editor's preview UI (meters, live values, input widgets) at the playing preview component. */
+		void AttachToPreview(UAudioComponent& PreviewComp);
+
+		/** Clears the play time and max render stats when a preview restarts while the playback timer is still running. */
+		void ResetRenderInfoOnRestart();
+
+		/** Keeps the render info updated while the preview plays, and detaches the preview UI when it stops. */
+		void StartPlaybackTimer();
+
+		/** Attaches the editor to previews of its MetaSound started elsewhere, such as the Content Browser or a script. */
+		void HandleSoundBasePreview(TObjectPtr<USoundBase> Sound);
 
 		void ExportNodesToText(FString& OutText) const;
 
@@ -647,6 +673,9 @@ namespace Metasound::Editor
 		};
 
 		TUniquePtr<FGraphConnectionManager> GraphConnectionManager;
+
+		/** Active while a preview plays; StartPlaybackTimer won't register a second. */
+		TWeakPtr<FActiveTimerHandle> PlaybackTimer;
 
 		/** Command list for this editor */
 		TSharedPtr<FUICommandList> GraphEditorCommands;

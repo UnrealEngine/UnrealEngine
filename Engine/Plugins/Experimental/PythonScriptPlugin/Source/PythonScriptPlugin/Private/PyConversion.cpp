@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "PyConversion.h"
 #include "PyUtil.h"
@@ -17,13 +18,17 @@
 #include "PyWrapperMap.h"
 #include "PyWrapperFieldPath.h"
 #include "PyWrapperTypeRegistry.h"
+#include "PyWriteScope.h"
 
+#include "Kismet/BlueprintTypeConversions.h"
 #include "Templates/Casts.h"
 #include "UObject/UnrealType.h"
 #include "UObject/EnumProperty.h"
 #include "UObject/TextProperty.h"
 #include "UObject/PropertyOptional.h"
 #include "UObject/PropertyPortFlags.h"
+
+#include <limits>
 
 #if WITH_PYTHON
 
@@ -34,7 +39,11 @@
 		{																			\
 			if (SetErrorState == ESetErrorState::Yes)								\
 			{																		\
-				PyUtil::SetPythonError(PyExc_TypeError, (ERROR_CTX), (ERROR_MSG));	\
+				/* An out-of-range failure has already set a more specific error */	\
+				if (!PyConversionReturnResult_Internal.IsOutOfRange())				\
+				{																	\
+					PyUtil::SetPythonError(PyExc_TypeError, (ERROR_CTX), (ERROR_MSG));	\
+				}																	\
 			}																		\
 			else																	\
 			{																		\
@@ -44,30 +53,71 @@
 		return PyConversionReturnResult_Internal;									\
 	}
 
+#define PYCONVERSION_RETURN_OUT_OF_RANGE(ERROR_CTX, ERROR_MSG)						\
+	{																				\
+		if (SetErrorState == ESetErrorState::Yes)									\
+		{																			\
+			PyUtil::SetPythonError(PyExc_OverflowError, (ERROR_CTX), (ERROR_MSG));	\
+		}																			\
+		return FPyConversionResult::FailureOutOfRange();							\
+	}
+
 namespace PyConversion
 {
 
 namespace Internal
 {
 
-FPyConversionResult NativizeStructInstance(PyObject* PyObj, UScriptStruct* StructType, void* StructInstance, const ESetErrorState SetErrorState)
+/** Cast to the wrapped type of the struct, also accepting a value of the struct that was created before that type existed or while it was stale (it is not an instance of it), or of a struct Blueprint converts to it implicitly (eg, FVector2D to FDeprecateSlateVector2D) */
+FPyWrapperStruct* CastPyObjectToStruct(PyObject* InPyObj, const UScriptStruct* InStruct, PyTypeObject* InWrappedType, FPyConversionResult& OutResult)
 {
-	FPyConversionResult Result = FPyConversionResult::Failure();
-
-	PyTypeObject* PyStructType = FPyWrapperTypeRegistry::Get().GetWrappedStructType(StructType);
-	FPyWrapperStructPtr PyStruct = FPyWrapperStructPtr::StealReference(FPyWrapperStruct::CastPyObject(PyObj, PyStructType, &Result));
-	if (PyStruct && ensureAlways(PyStruct->ScriptStruct->IsChildOf(StructType)))
+	FPyWrapperStruct* PyStruct = FPyWrapperStruct::CastPyObject(InPyObj, InWrappedType, &OutResult);
+	if (!PyStruct && !PyErr_Occurred())
 	{
-		StructType->CopyScriptStruct(StructInstance, PyStruct->StructInstance);
-	}
+		FPyWrapperStructPtr AnyStruct = FPyWrapperStructPtr::StealReference(FPyWrapperStruct::CastPyObject(InPyObj, &OutResult));
+		if (AnyStruct && AnyStruct->ScriptStruct && AnyStruct->StructInstance)
+		{
+			if (AnyStruct->ScriptStruct->IsChildOf(InStruct))
+			{
+				OutResult = FPyConversionResult::SuccessWithCoercion();
+				return AnyStruct.Release();
+			}
 
-	PYCONVERSION_RETURN(Result, TEXT("NativizeStructInstance"), *FString::Printf(TEXT("Cannot nativize '%s' as '%s'"), *PyUtil::GetFriendlyTypename(PyObj), *PyUtil::GetFriendlyTypename(PyStructType)));
+			using namespace UE::Kismet::BlueprintTypeConversions;
+			if (TOptional<ConversionFunctionPairT> Conversion = FStructConversionTable::Get().GetConversionFunction(AnyStruct->ScriptStruct, InStruct))
+			{
+				FPyWrapperStructPtr ConvertedStruct = FPyWrapperStructPtr::StealReference(FPyWrapperStruct::New(InWrappedType));
+				if (FPyWrapperStruct::Init(ConvertedStruct) != 0)
+				{
+					return nullptr;
+				}
+				Conversion->Key(AnyStruct->StructInstance, ConvertedStruct->StructInstance);
+				OutResult = FPyConversionResult::SuccessWithCoercion();
+				return ConvertedStruct.Release();
+			}
+		}
+		OutResult = FPyConversionResult::Failure();
+	}
+	return PyStruct;
 }
 
-FPyConversionResult PythonizeStructInstance(UScriptStruct* StructType, const void* StructInstance, PyObject*& OutPyObj, const ESetErrorState SetErrorState)
+/** Whether the given real value can be truncated (toward zero) to the integer type T without overflowing */
+template <typename T>
+bool IsRealInIntegerRange(const double InValue)
 {
-	OutPyObj = (PyObject*)FPyWrapperStructFactory::Get().CreateInstance(StructType, (void*)StructInstance, FPyWrapperOwnerContext(), EPyConversionMethod::Copy);
-	return FPyConversionResult::Success();
+	// The bounds are powers of two, so are exactly representable as a double (NaN fails both comparisons)
+	const double UpperBound = 2.0 * (double)((uint64)1 << (std::numeric_limits<T>::digits - 1));
+	const double LowerBound = std::numeric_limits<T>::is_signed ? -UpperBound : 0.0;
+	const double TruncatedValue = FMath::TruncToDouble(InValue);
+	return TruncatedValue >= LowerBound && TruncatedValue < UpperBound;
+}
+
+/** Whether the given real value can be converted to the real type T without overflowing (infinity and NaN are representable by every real type) */
+template <typename T>
+bool IsRealInRealRange(const double InValue)
+{
+	// A finite value only overflows if it rounds to infinity (values just above the max of T round down to it), as for PyFloat_Pack4
+	return !FMath::IsFinite(InValue) || FMath::IsFinite((T)InValue);
 }
 
 template <typename T>
@@ -78,14 +128,40 @@ FPyConversionResult NativizeSigned(PyObject* PyObj, T& OutVal, const ESetErrorSt
 	{
 		if (PyLong_Check(PyObj))
 		{
-			OutVal = PyLong_AsLongLong(PyObj);
+			int Overflow = 0;
+			const long long Value = PyLong_AsLongLongAndOverflow(PyObj, &Overflow);
+			if (Value == -1 && PyErr_Occurred())
+			{
+				PYCONVERSION_RETURN(FPyConversionResult::Failure(), TEXT("Nativize"), *FString::Printf(TEXT("Cannot nativize '%s' as '%s'"), *PyUtil::GetFriendlyTypename(PyObj), InErrorType));
+			}
+
+			bool bIsInRange = Overflow == 0;
+			if constexpr (sizeof(T) < sizeof(long long))
+			{
+				bIsInRange &= Value >= std::numeric_limits<T>::min() && Value <= std::numeric_limits<T>::max();
+			}
+			if (!bIsInRange)
+			{
+				PYCONVERSION_RETURN_OUT_OF_RANGE(TEXT("Nativize"), *FString::Printf(TEXT("Cannot nativize '%s' as '%s' (the value is out of range)"), *PyUtil::GetFriendlyTypename(PyObj), InErrorType));
+			}
+
+			OutVal = (T)Value;
 			return FPyConversionResult::Success();
 		}
 
 		if (PyFloat_Check(PyObj))
 		{
-			OutVal = PyFloat_AsDouble(PyObj);
-			return FPyConversionResult::SuccessWithCoercion();
+			const double Value = PyFloat_AsDouble(PyObj);
+			if (!FMath::IsNaN(Value))
+			{
+				if (!IsRealInIntegerRange<T>(Value))
+				{
+					PYCONVERSION_RETURN_OUT_OF_RANGE(TEXT("Nativize"), *FString::Printf(TEXT("Cannot nativize '%s' as '%s' (the value is out of range)"), *PyUtil::GetFriendlyTypename(PyObj), InErrorType));
+				}
+
+				OutVal = (T)Value;
+				return FPyConversionResult::SuccessWithCoercion();
+			}
 		}
 	}
 
@@ -100,14 +176,55 @@ FPyConversionResult NativizeUnsigned(PyObject* PyObj, T& OutVal, const ESetError
 	{
 		if (PyLong_Check(PyObj))
 		{
-			OutVal = PyLong_AsUnsignedLongLong(PyObj);
+			int Overflow = 0;
+			const long long SignedValue = PyLong_AsLongLongAndOverflow(PyObj, &Overflow);
+			if (SignedValue == -1 && PyErr_Occurred())
+			{
+				PYCONVERSION_RETURN(FPyConversionResult::Failure(), TEXT("Nativize"), *FString::Printf(TEXT("Cannot nativize '%s' as '%s'"), *PyUtil::GetFriendlyTypename(PyObj), InErrorType));
+			}
+
+			bool bIsInRange = Overflow == 0 ? SignedValue >= 0 : Overflow > 0;
+			unsigned long long Value = (unsigned long long)SignedValue;
+			if (Overflow > 0)
+			{
+				// Too large for a signed 64-bit integer, but may still fit in an unsigned one
+				Value = PyLong_AsUnsignedLongLong(PyObj);
+				if (Value == (unsigned long long)-1 && PyErr_Occurred())
+				{
+					if (!PyErr_ExceptionMatches(PyExc_OverflowError))
+					{
+						PYCONVERSION_RETURN(FPyConversionResult::Failure(), TEXT("Nativize"), *FString::Printf(TEXT("Cannot nativize '%s' as '%s'"), *PyUtil::GetFriendlyTypename(PyObj), InErrorType));
+					}
+					PyErr_Clear();
+					bIsInRange = false;
+				}
+			}
+			if constexpr (sizeof(T) < sizeof(unsigned long long))
+			{
+				bIsInRange &= Value <= std::numeric_limits<T>::max();
+			}
+			if (!bIsInRange)
+			{
+				PYCONVERSION_RETURN_OUT_OF_RANGE(TEXT("Nativize"), *FString::Printf(TEXT("Cannot nativize '%s' as '%s' (the value is out of range)"), *PyUtil::GetFriendlyTypename(PyObj), InErrorType));
+			}
+
+			OutVal = (T)Value;
 			return FPyConversionResult::Success();
 		}
 
 		if (PyFloat_Check(PyObj))
 		{
-			OutVal = PyFloat_AsDouble(PyObj);
-			return FPyConversionResult::SuccessWithCoercion();
+			const double Value = PyFloat_AsDouble(PyObj);
+			if (!FMath::IsNaN(Value))
+			{
+				if (!IsRealInIntegerRange<T>(Value))
+				{
+					PYCONVERSION_RETURN_OUT_OF_RANGE(TEXT("Nativize"), *FString::Printf(TEXT("Cannot nativize '%s' as '%s' (the value is out of range)"), *PyUtil::GetFriendlyTypename(PyObj), InErrorType));
+				}
+
+				OutVal = (T)Value;
+				return FPyConversionResult::SuccessWithCoercion();
+			}
 		}
 	}
 
@@ -122,13 +239,34 @@ FPyConversionResult NativizeReal(PyObject* PyObj, T& OutVal, const ESetErrorStat
 	{
 		if (PyLong_Check(PyObj))
 		{
-			OutVal = PyLong_AsDouble(PyObj);
+			const double Value = PyLong_AsDouble(PyObj);
+			if (Value == -1.0 && PyErr_Occurred())
+			{
+				if (!PyErr_ExceptionMatches(PyExc_OverflowError))
+				{
+					PYCONVERSION_RETURN(FPyConversionResult::Failure(), TEXT("Nativize"), *FString::Printf(TEXT("Cannot nativize '%s' as '%s'"), *PyUtil::GetFriendlyTypename(PyObj), InErrorType));
+				}
+				PyErr_Clear();
+				PYCONVERSION_RETURN_OUT_OF_RANGE(TEXT("Nativize"), *FString::Printf(TEXT("Cannot nativize '%s' as '%s' (the value is out of range)"), *PyUtil::GetFriendlyTypename(PyObj), InErrorType));
+			}
+			if (!IsRealInRealRange<T>(Value))
+			{
+				PYCONVERSION_RETURN_OUT_OF_RANGE(TEXT("Nativize"), *FString::Printf(TEXT("Cannot nativize '%s' as '%s' (the value is out of range)"), *PyUtil::GetFriendlyTypename(PyObj), InErrorType));
+			}
+
+			OutVal = (T)Value;
 			return FPyConversionResult::SuccessWithCoercion();
 		}
 
 		if (PyFloat_Check(PyObj))
 		{
-			OutVal = PyFloat_AsDouble(PyObj);
+			const double Value = PyFloat_AsDouble(PyObj);
+			if (!IsRealInRealRange<T>(Value))
+			{
+				PYCONVERSION_RETURN_OUT_OF_RANGE(TEXT("Nativize"), *FString::Printf(TEXT("Cannot nativize '%s' as '%s' (the value is out of range)"), *PyUtil::GetFriendlyTypename(PyObj), InErrorType));
+			}
+
+			OutVal = (T)Value;
 			return FPyConversionResult::Success();
 		}
 	}
@@ -158,6 +296,28 @@ FPyConversionResult PythonizeReal(const T Val, PyObject*& OutPyObj, const ESetEr
 }
 
 } // namespace Internal
+
+FPyConversionResult NativizeStructInstance(PyObject* PyObj, UScriptStruct* StructType, void* StructInstance, const ESetErrorState SetErrorState)
+{
+	FPyConversionResult Result = FPyConversionResult::Failure();
+
+	PyTypeObject* PyStructType = FPyWrapperTypeRegistry::Get().GetOrGenerateWrappedStructType(StructType);
+	FPyWrapperStructPtr PyStruct = FPyWrapperStructPtr::StealReference(Internal::CastPyObjectToStruct(PyObj, StructType, PyStructType, Result));
+	if (PyStruct && ensureAlways(PyStruct->ScriptStruct->IsChildOf(StructType)))
+	{
+		StructType->CopyScriptStruct(StructInstance, PyStruct->StructInstance);
+	}
+
+	PYCONVERSION_RETURN(Result, TEXT("NativizeStructInstance"), *FString::Printf(TEXT("Cannot nativize '%s' as '%s'"), *PyUtil::GetFriendlyTypename(PyObj), *PyUtil::GetFriendlyTypename(PyStructType)));
+}
+
+FPyConversionResult PythonizeStructInstance(UScriptStruct* StructType, const void* StructInstance, PyObject*& OutPyObj, const ESetErrorState SetErrorState)
+{
+	FPyWrapperTypeRegistry::Get().GetOrGenerateWrappedStructType(StructType);
+
+	OutPyObj = (PyObject*)FPyWrapperStructFactory::Get().CreateInstance(StructType, (void*)StructInstance, FPyWrapperOwnerContext(), EPyConversionMethod::Copy);
+	return FPyConversionResult::Success();
+}
 
 FPyConversionResult Nativize(PyObject* PyObj, bool& OutVal, const ESetErrorState SetErrorState)
 {
@@ -315,7 +475,7 @@ FPyConversionResult Nativize(PyObject* PyObj, FString& OutVal, const ESetErrorSt
 		}
 	}
 
-	if (PyObject_IsInstance(PyObj, (PyObject*)&PyWrapperNameType) == 1)
+	if (PyObject_TypeCheck(PyObj, &PyWrapperNameType))
 	{
 		FPyWrapperName* PyWrappedName = (FPyWrapperName*)PyObj;
 		OutVal = PyWrappedName->Value.ToString();
@@ -333,7 +493,7 @@ FPyConversionResult Pythonize(const FString& Val, PyObject*& OutPyObj, const ESe
 
 FPyConversionResult Nativize(PyObject* PyObj, FName& OutVal, const ESetErrorState SetErrorState)
 {
-	if (PyObject_IsInstance(PyObj, (PyObject*)&PyWrapperNameType) == 1)
+	if (PyObject_TypeCheck(PyObj, &PyWrapperNameType))
 	{
 		FPyWrapperName* PyWrappedName = (FPyWrapperName*)PyObj;
 		OutVal = PyWrappedName->Value;
@@ -363,7 +523,7 @@ FPyConversionResult Pythonize(const FName& Val, PyObject*& OutPyObj, const ESetE
 
 FPyConversionResult Nativize(PyObject* PyObj, FText& OutVal, const ESetErrorState SetErrorState)
 {
-	if (PyObject_IsInstance(PyObj, (PyObject*)&PyWrapperTextType) == 1)
+	if (PyObject_TypeCheck(PyObj, &PyWrapperTextType))
 	{
 		FPyWrapperText* PyWrappedText = (FPyWrapperText*)PyObj;
 		OutVal = PyWrappedText->Value;
@@ -388,7 +548,7 @@ FPyConversionResult Pythonize(const FText& Val, PyObject*& OutPyObj, const ESetE
 
 FPyConversionResult Nativize(PyObject* PyObj, FFieldPath& OutVal, const ESetErrorState SetErrorState)
 {
-	if (PyObject_IsInstance(PyObj, (PyObject*)&PyWrapperFieldPathType) == 1)
+	if (PyObject_TypeCheck(PyObj, &PyWrapperFieldPathType))
 	{
 		FPyWrapperFieldPath* PyWrappedFieldPath = (FPyWrapperFieldPath*)PyObj;
 		OutVal = PyWrappedFieldPath->Value;
@@ -487,11 +647,18 @@ FPyConversionResult NativizeObject(PyObject* PyObj, UObject*& OutVal, UClass* Ex
 			: ObjectInstance->IsA(ExpectedType);
 	};
 
-	if (PyObject_IsInstance(PyObj, (PyObject*)&PyWrapperObjectType) == 1)
+	if (PyObject_TypeCheck(PyObj, &PyWrapperObjectType))
 	{
 		FPyWrapperObject* PyWrappedObj = (FPyWrapperObject*)PyObj;
 		if (FPyWrapperObject::ValidateInternalState(PyWrappedObj) && IsObjectExpectedType(PyWrappedObj->ObjectInstance))
 		{
+			// Wrap a Blueprint generated class on first use, whether the object is a class or an instance of one
+			if (UClass* ObjectAsClass = Cast<UClass>(PyWrappedObj->ObjectInstance))
+			{
+				FPyWrapperTypeRegistry::Get().GetOrGenerateWrappedClassType(ObjectAsClass);
+			}
+			FPyWrapperTypeRegistry::Get().GetOrGenerateWrappedClassType(PyWrappedObj->ObjectInstance->GetClass());
+
 			OutVal = PyWrappedObj->ObjectInstance;
 			return FPyConversionResult::Success();
 		}
@@ -510,6 +677,13 @@ FPyConversionResult PythonizeObject(UObject* Val, PyObject*& OutPyObj, const ESe
 {
 	if (Val)
 	{
+		// Wrap a Blueprint generated class on first use, whether the value is a class or an instance of one
+		if (UClass* ValAsClass = Cast<UClass>(Val))
+		{
+			FPyWrapperTypeRegistry::Get().GetOrGenerateWrappedClassType(ValAsClass);
+		}
+		FPyWrapperTypeRegistry::Get().GetOrGenerateWrappedClassType(Val->GetClass());
+
 		OutPyObj = (PyObject*)FPyWrapperObjectFactory::Get().CreateInstance(Val);
 	}
 	else
@@ -596,7 +770,8 @@ PyObject* PythonizeStruct(UScriptStruct* Val, const ESetErrorState SetErrorState
 
 void EnsureWrappedBlueprintEnumType(const UEnum* EnumType)
 {
-	if (PyGenUtil::IsBlueprintGeneratedEnum(EnumType))
+	// Nativizing Python None yields a null enum, which IsBlueprintGeneratedEnum would not check
+	if (EnumType && PyGenUtil::IsBlueprintGeneratedEnum(EnumType))
 	{
 		FPyWrapperTypeRegistry& PyWrapperTypeRegistry = FPyWrapperTypeRegistry::Get();
 
@@ -608,6 +783,40 @@ void EnsureWrappedBlueprintEnumType(const UEnum* EnumType)
 		PyWrapperTypeRegistry.GenerateWrappedTypesForReferences(GeneratedWrappedTypeReferences, DirtyModules);
 		PyWrapperTypeRegistry.NotifyModulesDirtied(DirtyModules);
 	}
+}
+
+FPyConversionResult NativizeEnum(PyObject* PyObj, UEnum*& OutVal, const ESetErrorState SetErrorState)
+{
+	UEnum* Enum = nullptr;
+
+	if (PyType_Check(PyObj) && PyType_IsSubtype((PyTypeObject*)PyObj, &PyWrapperEnumType))
+	{
+		Enum = FPyWrapperEnumMetaData::GetEnum((PyTypeObject*)PyObj);
+	}
+
+	if (Enum || NativizeObject(PyObj, (UObject*&)Enum, UEnum::StaticClass(), SetErrorState))
+	{
+		EnsureWrappedBlueprintEnumType(Enum);
+
+		OutVal = Enum;
+		return FPyConversionResult::Success();
+	}
+
+	PYCONVERSION_RETURN(FPyConversionResult::Failure(), TEXT("NativizeEnum"), *FString::Printf(TEXT("Cannot nativize '%s' as 'Enum'"), *PyUtil::GetFriendlyTypename(PyObj)));
+}
+
+FPyConversionResult PythonizeEnum(UEnum* Val, PyObject*& OutPyObj, const ESetErrorState SetErrorState)
+{
+	EnsureWrappedBlueprintEnumType(Val);
+
+	return PythonizeObject(Val, OutPyObj, SetErrorState);
+}
+
+PyObject* PythonizeEnum(UEnum* Val, const ESetErrorState SetErrorState)
+{
+	PyObject* Obj = nullptr;
+	PythonizeEnum(Val, Obj, SetErrorState);
+	return Obj;
 }
 
 FPyConversionResult NativizeEnumEntry(PyObject* PyObj, const UEnum* EnumType, int64& OutVal, const ESetErrorState SetErrorState)
@@ -666,9 +875,17 @@ FPyConversionResult NativizeProperty(PyObject* PyObj, const FProperty* Prop, voi
 		FPyWrapperFixedArrayPtr PyFixedArray = FPyWrapperFixedArrayPtr::StealReference(FPyWrapperFixedArray::CastPyObject(PyObj, &PyWrapperFixedArrayType, Prop));
 		if (PyFixedArray)
 		{
+			const int32 ArrSize = FMath::Min(Prop->ArrayDim, PyFixedArray->ArrayProp->ArrayDim);
+			for (int32 ArrIndex = 0; ArrIndex < ArrSize; ++ArrIndex)
+			{
+				if (!PyUtil::FWriteScope::PassesValueChecks(Prop, FPyWrapperFixedArray::GetItemPtr(PyFixedArray, ArrIndex)))
+				{
+					return FPyConversionResult::Failure();
+				}
+			}
+
 			EmitPropertyChangeNotifications(InChangeNotify, /*bIdenticalValue*/false, [&]()
 			{
-				const int32 ArrSize = FMath::Min(Prop->ArrayDim, PyFixedArray->ArrayProp->ArrayDim);
 				for (int32 ArrIndex = 0; ArrIndex < ArrSize; ++ArrIndex)
 				{
 					for (void* ArchInstValueAddr : InArchetypeInstValueAddrs)
@@ -842,6 +1059,10 @@ FPyConversionResult NativizeProperty_Direct(PyObject* PyObj, const FProperty* Pr
 		const FPyConversionResult Result = NativizeClass(PyObj, NewValue, CastProp->MetaClass, SetErrorState);
 		if (Result)
 		{
+			if (!PyUtil::FWriteScope::PassesChecks(NewValue))
+			{
+				return FPyConversionResult::Failure();
+			}
 			UObject* OldValue = CastProp->GetObjectPropertyValue(ValueAddr);
 			EmitPropertyChangeNotifications(InChangeNotify, OldValue == NewValue, [&]()
 			{
@@ -861,6 +1082,10 @@ FPyConversionResult NativizeProperty_Direct(PyObject* PyObj, const FProperty* Pr
 		const FPyConversionResult Result = NativizeClass(PyObj, NewValue, CastProp->MetaClass, SetErrorState);
 		if (Result)
 		{
+			if (!PyUtil::FWriteScope::PassesChecks(NewValue))
+			{
+				return FPyConversionResult::Failure();
+			}
 			UObject* OldValue = CastProp->GetObjectPropertyValue(ValueAddr);
 			EmitPropertyChangeNotifications(InChangeNotify, OldValue == NewValue, [&]()
 			{
@@ -880,6 +1105,10 @@ FPyConversionResult NativizeProperty_Direct(PyObject* PyObj, const FProperty* Pr
 		const FPyConversionResult Result = NativizeObject(PyObj, NewValue, CastProp->PropertyClass, SetErrorState);
 		if (Result)
 		{
+			if (!PyUtil::FWriteScope::PassesChecks(NewValue))
+			{
+				return FPyConversionResult::Failure();
+			}
 			UObject* OldValue = CastProp->GetObjectPropertyValue(ValueAddr);
 			EmitPropertyChangeNotifications(InChangeNotify, OldValue == NewValue, [&]()
 			{
@@ -899,6 +1128,10 @@ FPyConversionResult NativizeProperty_Direct(PyObject* PyObj, const FProperty* Pr
 		const FPyConversionResult Result = NativizeObject(PyObj, NewValue, CastProp->InterfaceClass, SetErrorState);
 		if (Result)
 		{
+			if (!PyUtil::FWriteScope::PassesChecks(NewValue))
+			{
+				return FPyConversionResult::Failure();
+			}
 			UObject* OldValue = CastProp->GetPropertyValue(ValueAddr).GetObject();
 			EmitPropertyChangeNotifications(InChangeNotify, OldValue == NewValue, [&]()
 			{
@@ -916,10 +1149,15 @@ FPyConversionResult NativizeProperty_Direct(PyObject* PyObj, const FProperty* Pr
 	if (const FStructProperty* CastProp = CastField<FStructProperty>(Prop))
 	{
 		FPyConversionResult Result = FPyConversionResult::Failure();
-		PyTypeObject* PyStructType = FPyWrapperTypeRegistry::Get().GetWrappedStructType(CastProp->Struct);
-		FPyWrapperStructPtr PyStruct = FPyWrapperStructPtr::StealReference(FPyWrapperStruct::CastPyObject(PyObj, PyStructType, &Result));
+		PyTypeObject* PyStructType = FPyWrapperTypeRegistry::Get().GetOrGenerateWrappedStructType(CastProp->Struct);
+		FPyWrapperStructPtr PyStruct = FPyWrapperStructPtr::StealReference(Internal::CastPyObjectToStruct(PyObj, CastProp->Struct, PyStructType, Result));
 		if (PyStruct && ensureAlways(PyStruct->ScriptStruct->IsChildOf(CastProp->Struct)))
 		{
+			// The struct is copied as a whole, rather than converted one reference at a time
+			if (!PyUtil::FWriteScope::PassesStructChecks(CastProp->Struct, PyStruct->StructInstance))
+			{
+				return FPyConversionResult::Failure();
+			}
 			EmitPropertyChangeNotifications(InChangeNotify, CastProp->Identical(ValueAddr, PyStruct->StructInstance, PPF_None), [&]()
 			{
 				for (void* ArchInstValueAddr : InArchetypeInstValueAddrs)
@@ -963,16 +1201,19 @@ FPyConversionResult NativizeProperty_Direct(PyObject* PyObj, const FProperty* Pr
 	{
 		FPyConversionResult Result = FPyConversionResult::Failure();
 		PyTypeObject* PyDelegateType = FPyWrapperTypeRegistry::Get().GetWrappedDelegateType(CastProp->SignatureFunction);
-		FPyWrapperMulticastDelegatePtr PyDelegate = FPyWrapperMulticastDelegatePtr::StealReference(FPyWrapperMulticastDelegate::CastPyObject(PyObj, PyDelegateType, &Result));
+		FPyWrapperMulticastDelegateBasePtr PyDelegate = FPyWrapperMulticastDelegateBasePtr::StealReference(FPyWrapperMulticastDelegateBase::CastPyObject(PyObj, PyDelegateType, &Result));
 		if (PyDelegate)
 		{
-			EmitPropertyChangeNotifications(InChangeNotify, CastProp->Identical(ValueAddr, PyDelegate->DelegateInstance, PPF_None), [&]()
+			const FMulticastScriptDelegate Delegate = FPyWrapperMulticastDelegateBase::GetDelegate(PyDelegate);
+			// Identical expects two property values, so an ordinary invocation list cannot stand in for sparse storage.
+			const bool bIdentical = !CastField<FMulticastSparseDelegateProperty>(CastProp) && CastProp->Identical(ValueAddr, &Delegate, PPF_None);
+			EmitPropertyChangeNotifications(InChangeNotify, bIdentical, [CastProp, ValueAddr, &Delegate, &InArchetypeInstValueAddrs]()
 			{
 				for (void* ArchInstValueAddr : InArchetypeInstValueAddrs)
 				{
-					CastProp->SetMulticastDelegate(ArchInstValueAddr, *PyDelegate->DelegateInstance);
+					CastProp->SetMulticastDelegate(ArchInstValueAddr, Delegate);
 				}
-				CastProp->SetMulticastDelegate(ValueAddr, *PyDelegate->DelegateInstance);
+				CastProp->SetMulticastDelegate(ValueAddr, Delegate);
 			});
 		}
 		PYCONVERSION_PROPERTY_RETURN(Result);
@@ -984,6 +1225,10 @@ FPyConversionResult NativizeProperty_Direct(PyObject* PyObj, const FProperty* Pr
 		FPyWrapperArrayPtr PyArray = FPyWrapperArrayPtr::StealReference(FPyWrapperArray::CastPyObject(PyObj, &PyWrapperArrayType, CastProp->Inner, &Result));
 		if (PyArray)
 		{
+			if (!PyUtil::FWriteScope::PassesValueChecks(CastProp, PyArray->ArrayInstance))
+			{
+				return FPyConversionResult::Failure();
+			}
 			EmitPropertyChangeNotifications(InChangeNotify, CastProp->Identical(ValueAddr, PyArray->ArrayInstance, PPF_None), [&]()
 			{
 				for (void* ArchInstValueAddr : InArchetypeInstValueAddrs)
@@ -1002,6 +1247,10 @@ FPyConversionResult NativizeProperty_Direct(PyObject* PyObj, const FProperty* Pr
 		FPyWrapperSetPtr PySet = FPyWrapperSetPtr::StealReference(FPyWrapperSet::CastPyObject(PyObj, &PyWrapperSetType, CastProp->ElementProp, &Result));
 		if (PySet)
 		{
+			if (!PyUtil::FWriteScope::PassesValueChecks(CastProp, PySet->SetInstance))
+			{
+				return FPyConversionResult::Failure();
+			}
 			EmitPropertyChangeNotifications(InChangeNotify, CastProp->Identical(ValueAddr, PySet->SetInstance, PPF_None), [&]()
 			{
 				for (void* ArchInstValueAddr : InArchetypeInstValueAddrs)
@@ -1020,6 +1269,10 @@ FPyConversionResult NativizeProperty_Direct(PyObject* PyObj, const FProperty* Pr
 		FPyWrapperMapPtr PyMap = FPyWrapperMapPtr::StealReference(FPyWrapperMap::CastPyObject(PyObj, &PyWrapperMapType, CastProp->KeyProp, CastProp->ValueProp, &Result));
 		if (PyMap)
 		{
+			if (!PyUtil::FWriteScope::PassesValueChecks(CastProp, PyMap->MapInstance))
+			{
+				return FPyConversionResult::Failure();
+			}
 			EmitPropertyChangeNotifications(InChangeNotify, CastProp->Identical(ValueAddr, PyMap->MapInstance, PPF_None), [&]()
 			{
 				for (void* ArchInstValueAddr : InArchetypeInstValueAddrs)
@@ -1150,6 +1403,15 @@ FPyConversionResult PythonizeProperty_Direct(const FProperty* Prop, const void* 
 		UObject* Value = CastProp->GetPropertyValue(ValueAddr).GetObject();
 		if (Value)
 		{
+			// The interface class is null when its asset was force-deleted or failed to load
+			if (!CastProp->InterfaceClass)
+			{
+				return PythonizeObject(Value, OutPyObj, SetErrorState);
+			}
+
+			// Wrap the interface before creating an instance of it
+			FPyWrapperTypeRegistry::Get().GetOrGenerateWrappedClassType(CastProp->InterfaceClass);
+
 			OutPyObj = (PyObject*)FPyWrapperObjectFactory::Get().CreateInstance(CastProp->InterfaceClass, Value);
 		}
 		else
@@ -1162,6 +1424,8 @@ FPyConversionResult PythonizeProperty_Direct(const FProperty* Prop, const void* 
 
 	if (const FStructProperty* CastProp = CastField<FStructProperty>(Prop))
 	{
+		FPyWrapperTypeRegistry::Get().GetOrGenerateWrappedStructType(CastProp->Struct);
+
 		OutPyObj = (PyObject*)FPyWrapperStructFactory::Get().CreateInstance(CastProp->Struct, (void*)ValueAddr, OwnerContext, ConversionMethod);
 		return FPyConversionResult::Success();
 	}
@@ -1173,20 +1437,18 @@ FPyConversionResult PythonizeProperty_Direct(const FProperty* Prop, const void* 
 		return FPyConversionResult::Success();
 	}
 
+	if (const FMulticastSparseDelegateProperty* CastProp = CastField<FMulticastSparseDelegateProperty>(Prop))
+	{
+		OutPyObj = reinterpret_cast<PyObject*>(FPyWrapperSparseMulticastDelegateFactory::Get().CreateInstance(CastProp, const_cast<void*>(ValueAddr), OwnerContext, ConversionMethod));
+		return OutPyObj ? FPyConversionResult::Success() : FPyConversionResult::Failure();
+	}
+
 	if (const FMulticastDelegateProperty* CastProp = CastField<FMulticastDelegateProperty>(Prop))
 	{
 		const FMulticastScriptDelegate* Value = CastProp->GetMulticastDelegate(ValueAddr);
 		OutPyObj = (PyObject*)FPyWrapperMulticastDelegateFactory::Get().CreateInstance(CastProp->SignatureFunction, (FMulticastScriptDelegate*)Value, OwnerContext, ConversionMethod);
 		return FPyConversionResult::Success();
 	}
-
-	// TODO: We're just not handling sparse delegates at this time
-	/*if (const FMulticastSparseDelegateProperty* CastProp = CastField<FMulticastSparseDelegateProperty>(Prop))
-	{
-		const FMulticastScriptDelegate* Value = CastProp->GetMulticastDelegate(ValueAddr);
-		OutPyObj = (PyObject*)FPyWrapperMulticastDelegateFactory::Get().CreateInstance(CastProp->SignatureFunction, (FMulticastScriptDelegate*)Value, OwnerContext, ConversionMethod);
-		return FPyConversionResult::Success();
-	}*/
 
 	if (const FArrayProperty* CastProp = CastField<FArrayProperty>(Prop))
 	{
@@ -1210,7 +1472,22 @@ FPyConversionResult PythonizeProperty_Direct(const FProperty* Prop, const void* 
 	{
 		if (CastProp->IsSet(ValueAddr))
 		{
-			PYCONVERSION_PROPERTY_RETURN(PythonizeProperty_Direct(CastProp->GetValueProperty(), CastProp->GetValuePointerForRead(ValueAddr), OutPyObj, ConversionMethod, OwnerPyObj, SetErrorState));
+			// The value is always copied, as a reference to it would be left dangling if the optional was reset
+			const FPyConversionResult Result = PythonizeProperty_Direct(CastProp->GetValueProperty(), CastProp->GetValuePointerForRead(ValueAddr), OutPyObj, EPyConversionMethod::Copy, nullptr, SetErrorState);
+
+			// A copy that was requested with an owner (eg, by an element editor) is owned via the optional property (rather than its value property, which isn't a member of the owner)
+			if (Result && OutPyObj && OwnerPyObj && ConversionMethod == EPyConversionMethod::Copy)
+			{
+				PyUtil::SetCopyOwner(OutPyObj, FPyWrapperOwnerContext(OwnerPyObj, CastProp));
+			}
+
+			// A copy returned in place of a reference (eg, by attribute access) is marked, as a change made to it while it's a temporary would be lost
+			if (Result && OutPyObj && ConversionMethod == EPyConversionMethod::Reference)
+			{
+				FPyWrapperStruct::MarkCopySource(OutPyObj, EPyWrapperStructCopySource::OptionalValue);
+			}
+
+			PYCONVERSION_PROPERTY_RETURN(Result);
 		}
 		else
 		{
@@ -1261,5 +1538,6 @@ void EmitPropertyChangeNotifications(const FPropertyAccessChangeNotify* InChange
 }
 
 #undef PYCONVERSION_RETURN
+#undef PYCONVERSION_RETURN_OUT_OF_RANGE
 
 #endif	// WITH_PYTHON

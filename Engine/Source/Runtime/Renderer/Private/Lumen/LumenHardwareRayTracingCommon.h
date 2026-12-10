@@ -1,10 +1,12 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
 #include "RHIDefinitions.h"
 #include "GlobalShader.h"
 #include "Lumen/LumenTracingUtils.h"
+#include "Lumen/LumenWorldCache.h"
 #include "RayTracing/RayTracingLighting.h"
 #include "RayTracing/RayTracing.h"
 #include "RayTracingPayloadType.h"
@@ -38,8 +40,8 @@ namespace LumenHardwareRayTracing
 		MAX
 	};
 
-	bool IsInlineSupported();
-	bool IsRayGenSupported();
+	bool IsInlineSupported(EShaderPlatform ShaderPlatform);
+	bool IsRayGenSupported(EShaderPlatform ShaderPlatform, bool bSupportsSimplifiedMaterialMode = false);
 	float GetFarFieldBias();
 	EAvoidSelfIntersectionsMode GetAvoidSelfIntersectionsMode();
 
@@ -52,7 +54,7 @@ namespace LumenHardwareRayTracing
 	bool UseHitLightingSkylight(EDiffuseIndirectMethod DiffuseIndirectMethod);
 	bool UseReflectionCapturesForHitLighting();
 
-	bool UseShaderExecutionReordering();
+	bool UseShaderExecutionReordering(EShaderPlatform InPlatform);
 
 	void SetRayTracingSceneOptions(const FViewInfo& View, EDiffuseIndirectMethod DiffuseIndirectMethod, EReflectionsMethod ReflectionsMethod, RayTracing::FSceneOptions& SceneOptions);
 }
@@ -71,6 +73,16 @@ namespace Lumen
 	{
 		RayGen = 0,
 		Inline = 1
+	};
+
+	// Describes how ray tracing shaders map their thread groups to waves
+	enum class EThreadGroupShape : uint8
+	{
+		// 32x1 or 64x1 groups for passes dispatched over linear lists of traces
+		Linear,
+
+		// 8x4 or 8x8 groups for passes dispatches over screen pixels
+		Tile2D
 	};
 }
 
@@ -93,9 +105,9 @@ public:
 		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FNaniteRayTracingUniformParameters, NaniteRayTracing)
 
 		// Lighting structures
-		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FRayTracingLightGrid, LightGridParameters)
 		SHADER_PARAMETER_STRUCT_REF(FReflectionCaptureShaderData, ReflectionCapture)
 		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FForwardLightUniformParameters, ForwardLightStruct)
+		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(LightFunctionAtlas::FLightFunctionAtlasGlobalParameters, LightFunctionAtlas)
 
 		// Lumen
 		SHADER_PARAMETER_STRUCT_INCLUDE(FLumenCardTracingParameters, TracingParameters)
@@ -123,13 +135,16 @@ public:
 
 	static void ModifyCompilationEnvironmentInternal(Lumen::ERayTracingShaderDispatchType ShaderDispatchType, bool UseThreadGroupSize64, FShaderCompilerEnvironment& OutEnvironment);
 
-	static FIntPoint GetThreadGroupSizeInternal(Lumen::ERayTracingShaderDispatchType ShaderDispatchType, bool UseThreadGroupSize64);
+	static FIntPoint GetThreadGroupSizeInternal(Lumen::ERayTracingShaderDispatchType ShaderDispatchType, bool UseThreadGroupSize64, Lumen::EThreadGroupShape InThreadGroupShape = Lumen::EThreadGroupShape::Linear);
 
-	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters, Lumen::ERayTracingShaderDispatchType ShaderDispatchType);
+	static Lumen::EThreadGroupShape GetThreadGroupShape() { return Lumen::EThreadGroupShape::Linear; }
+
+	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters, Lumen::ERayTracingShaderDispatchType ShaderDispatchType, bool bSupportsSimplifiedMaterialMode = false);
+
+	static bool ShouldPrecacheBasePermutation(const FBasePermutationDomain& BasePermutationVector, EShaderPlatform ShaderPlatform);
 
 	static bool UseThreadGroupSize64(EShaderPlatform ShaderPlatform);
 };
-
 
 #define DECLARE_LUMEN_RAYTRACING_SHADER(ShaderClass) \
 	public: \
@@ -151,11 +166,20 @@ public:
 			} \
 			return ShaderClass::ShouldCompilePermutation(Parameters, Lumen::ERayTracingShaderDispatchType::Inline); \
 		}\
+		static EShaderPermutationPrecacheRequest ShouldPrecachePermutation(const FGlobalShaderPermutationParameters& Parameters) \
+		{ \
+			FPermutationDomain PermutationVector(Parameters.PermutationId); \
+			if (!ShouldPrecacheBasePermutation(PermutationVector.Get<FLumenHardwareRayTracingShaderBase::FBasePermutationDomain>(), Parameters.Platform)) \
+			{ \
+				return EShaderPermutationPrecacheRequest::NotPrecached; \
+			} \
+			return ShaderClass::ShouldPrecachePermutation(Parameters); \
+		}\
 		static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)\
 		{ \
 			FPermutationDomain PermutationVector(Parameters.PermutationId); \
 			const bool UseThreadGroupSize64 = PermutationVector.Get<FLumenHardwareRayTracingShaderBase::FBasePermutationDomain>().Get<FUseThreadGroupSize64>() ; \
-			FIntPoint Size = GetThreadGroupSizeInternal(Lumen::ERayTracingShaderDispatchType::Inline, UseThreadGroupSize64); \
+			FIntPoint Size = GetThreadGroupSizeInternal(Lumen::ERayTracingShaderDispatchType::Inline, UseThreadGroupSize64, ShaderClass::GetThreadGroupShape()); \
 			OutEnvironment.SetDefine(TEXT("INLINE_RAY_TRACING_THREAD_GROUP_SIZE_X"), Size.X); \
 			OutEnvironment.SetDefine(TEXT("INLINE_RAY_TRACING_THREAD_GROUP_SIZE_Y"), Size.Y); \
 			const bool bUseTracingFeedback = PermutationVector.Get<FLumenHardwareRayTracingShaderBase::FBasePermutationDomain>().Get<FUseTracingFeedback>(); \
@@ -172,8 +196,8 @@ public:
 			PermutationVector.Set<FLumenHardwareRayTracingShaderBase::FBasePermutationDomain>(Base); \
 			return PermutationVector; \
 		} \
-		static FIntPoint GetThreadGroupSize(EShaderPlatform ShaderPlatform) { return GetThreadGroupSizeInternal(Lumen::ERayTracingShaderDispatchType::Inline, UseThreadGroupSize64(ShaderPlatform)); } \
-		static ERayTracingPayloadType GetRayTracingPayloadType(const int32 PermutationId) { return static_cast<ERayTracingPayloadType>(0); } 
+		static FIntPoint GetThreadGroupSize(EShaderPlatform ShaderPlatform) { return GetThreadGroupSizeInternal(Lumen::ERayTracingShaderDispatchType::Inline, UseThreadGroupSize64(ShaderPlatform), ShaderClass::GetThreadGroupShape()); } \
+		static ERayTracingPayloadType GetRayTracingPayloadType(const int32 PermutationId) { return static_cast<ERayTracingPayloadType>(0); }
 
 #define IMPLEMENT_LUMEN_COMPUTE_RAYTRACING_SHADER(ShaderClass) \
 	class ShaderClass##CS : public ShaderClass \
@@ -212,6 +236,16 @@ public:
 	};
 
 // Pass helpers
+
+inline void AddRayTracingShaderBindingTableDependency(FRDGBuilder& GraphBuilder, const FViewInfo& View, FRDGPassRef RayTracingPass, ERDGPassFlags PassFlags)
+{
+	if (EnumHasAnyFlags(PassFlags, ERDGPassFlags::AsyncCompute))
+	{
+		checkf(View.RayTracingBindingsPass, TEXT("Async compute ray tracing pass '%s' was added before SetupRayTracingRenderingData and cannot be ordered after the SBT commit."), RayTracingPass->GetName());
+		GraphBuilder.AddPassDependency(View.RayTracingBindingsPass, RayTracingPass);
+	}
+}
+
 template<typename TShaderClass>
 static void AddStochasticLightingRayTraceDispatchPass(
 	FRDGBuilder& GraphBuilder,
@@ -222,35 +256,30 @@ static void AddStochasticLightingRayTraceDispatchPass(
 	TRDGUniformBufferBinding<FNaniteRayTracingUniformParameters>& NaniteRayTracingUniformBuffer,
 	FIntPoint Resolution,
 	const FViewInfo& View,
-	bool bUseMinimalPayload, 
 	ERDGPassFlags ComputePassFlags)
 {
+	checkf(!EnumHasAnyFlags(ComputePassFlags, ERDGPassFlags::AsyncCompute) || GRHIGlobals.RayTracing.SupportsAsyncRayTraceDispatch,
+		TEXT("RHI doesn't support ray trace dispatch on the async compute pipe"));
+
 	ClearUnusedGraphResources(RayGenerationShader, Parameters);
 
-	GraphBuilder.AddPass(
+	FRDGPassRef RayTracingPass = GraphBuilder.AddPass(
 		Forward<FRDGEventName>(PassName),
 		Parameters,
 		ComputePassFlags,
-		[Parameters, SceneUniformBuffer, NaniteRayTracingUniformBuffer, &View, RayGenerationShader, bUseMinimalPayload, Resolution](FRDGAsyncTask, FRHICommandList& RHICmdList)
+		[Parameters, SceneUniformBuffer, NaniteRayTracingUniformBuffer, &View, RayGenerationShader, Resolution](FRDGAsyncTask, FRHICommandList& RHICmdList)
 		{
 			FRHIBatchedShaderParameters& GlobalResources = RHICmdList.GetScratchShaderParameters();
 			SetShaderParameters(GlobalResources, RayGenerationShader, *Parameters);
 
 			TOptional<FScopedUniformBufferStaticBindings> StaticUniformBufferScope = RayTracing::BindStaticUniformBufferBindings(View, SceneUniformBuffer->GetRHI(), NaniteRayTracingUniformBuffer->GetRHI(), RHICmdList);
 
-			FRayTracingPipelineState* Pipeline = View.MaterialRayTracingData.PipelineState;
-			FRHIShaderBindingTable* SBT = View.MaterialRayTracingData.ShaderBindingTable;
-
-			if (bUseMinimalPayload)
-			{
-				Pipeline = View.LumenRayTracingData.PipelineState;
-				SBT = View.LumenRayTracingData.ShaderBindingTable;
-			}
-
-			RHICmdList.RayTraceDispatch(Pipeline, RayGenerationShader.GetRayTracingShader(), SBT, GlobalResources,
+			RHICmdList.RayTraceDispatch(View.MaterialRayTracingData.PipelineState, RayGenerationShader.GetRayTracingShader(), View.MaterialRayTracingData.ShaderBindingTable, GlobalResources,
 				Resolution.X, Resolution.Y);
 		}
 	);
+
+	AddRayTracingShaderBindingTableDependency(GraphBuilder, View, RayTracingPass, ComputePassFlags);
 }
 
 template<typename TShaderClass>
@@ -264,17 +293,19 @@ static void AddStochasticLightingRayTraceDispatchIndirectPass(
 	FRDGBufferRef IndirectArgsBuffer,
 	uint32 IndirectArgsOffset,
 	const FViewInfo& View,
-	bool bUseMinimalPayload,
 	ERDGPassFlags ComputePassFlags
 	)
 {
+	checkf(!EnumHasAnyFlags(ComputePassFlags, ERDGPassFlags::AsyncCompute) || GRHIGlobals.RayTracing.SupportsAsyncRayTraceDispatchIndirect,
+		TEXT("RHI doesn't support indirect ray trace dispatch on the async compute pipe"));
+
 	ClearUnusedGraphResources(RayGenerationShader, Parameters, { IndirectArgsBuffer });
 	
-	GraphBuilder.AddPass(
+	FRDGPassRef RayTracingPass = GraphBuilder.AddPass(
 		Forward<FRDGEventName>(PassName),
 		Parameters,
 		ComputePassFlags,
-		[Parameters, SceneUniformBuffer, NaniteRayTracingUniformBuffer, &View, RayGenerationShader, bUseMinimalPayload, IndirectArgsBuffer, IndirectArgsOffset](FRDGAsyncTask, FRHICommandList& RHICmdList)
+		[Parameters, SceneUniformBuffer, NaniteRayTracingUniformBuffer, &View, RayGenerationShader, IndirectArgsBuffer, IndirectArgsOffset](FRDGAsyncTask, FRHICommandList& RHICmdList)
 		{
 			IndirectArgsBuffer->MarkResourceAsUsed();
 
@@ -283,22 +314,15 @@ static void AddStochasticLightingRayTraceDispatchIndirectPass(
 
 			TOptional<FScopedUniformBufferStaticBindings> StaticUniformBufferScope = RayTracing::BindStaticUniformBufferBindings(View, SceneUniformBuffer->GetRHI(), NaniteRayTracingUniformBuffer->GetRHI(), RHICmdList);
 			
-			FRayTracingPipelineState* Pipeline = View.MaterialRayTracingData.PipelineState;
-			FRHIShaderBindingTable* SBT = View.MaterialRayTracingData.ShaderBindingTable;
-
-			if (bUseMinimalPayload)
-			{
-				Pipeline = View.LumenRayTracingData.PipelineState;
-				SBT = View.LumenRayTracingData.ShaderBindingTable;
-			}
-
-			RHICmdList.RayTraceDispatchIndirect(Pipeline, RayGenerationShader.GetRayTracingShader(), SBT, GlobalResources,
+			RHICmdList.RayTraceDispatchIndirect(View.MaterialRayTracingData.PipelineState, RayGenerationShader.GetRayTracingShader(), View.MaterialRayTracingData.ShaderBindingTable, GlobalResources,
 				IndirectArgsBuffer->GetIndirectRHICallBuffer(), IndirectArgsOffset);
 		}
 	);
+
+	AddRayTracingShaderBindingTableDependency(GraphBuilder, View, RayTracingPass, ComputePassFlags);
 }
 
-#define DECLARE_STOCHASTIC_LIGHTING_RAYGEN_RAYTRACING_SHADER(ShaderClass) \
+#define DECLARE_STOCHASTIC_LIGHTING_RAYGEN_RAYTRACING_SHADER(ShaderClass, bNaniteRayTracing) \
 		DECLARE_GLOBAL_SHADER(ShaderClass##RGS) \
 		SHADER_USE_ROOT_PARAMETER_STRUCT(ShaderClass##RGS, ShaderClass) \
 		static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters) \
@@ -306,54 +330,108 @@ static void AddStochasticLightingRayTraceDispatchIndirectPass(
 			FPermutationDomain PermutationVector(Parameters.PermutationId); \
 			if (PermutationVector.Get<FLumenHardwareRayTracingShaderBase::FBasePermutationDomain>().Get<FUseThreadGroupSize64>()) \
 			{ \
-				return false; /* Wave 64 is only relevant for CS */ \
+				return false; /*Only relevant for compute shaders*/ \
+			} \
+			if (PermutationVector.Get<FLumenHardwareRayTracingShaderBase::FBasePermutationDomain>().Get<FUseTracingFeedback>() || (!(bNaniteRayTracing) && PermutationVector.Get<FLumenHardwareRayTracingShaderBase::FBasePermutationDomain>().Get<FNaniteRayTracing>())) \
+			{ \
+				return false; /*Only relevant for inline ray tracing*/ \
 			} \
 			return ShaderClass::ShouldCompilePermutation(Parameters, Lumen::ERayTracingShaderDispatchType::RayGen); \
 		} \
 		static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment) \
 		{ \
 			ShaderClass::ModifyCompilationEnvironment(Parameters, Lumen::ERayTracingShaderDispatchType::RayGen, OutEnvironment); \
-			ModifyCompilationEnvironmentInternal(Lumen::ERayTracingShaderDispatchType::RayGen, false, OutEnvironment); \
+			ModifyCompilationEnvironmentInternal(Lumen::ERayTracingShaderDispatchType::RayGen, /*UseThreadGroupSize64*/ false, OutEnvironment); \
+			if (ShaderClass::GetThreadGroupShape() == Lumen::EThreadGroupShape::Tile2D) \
+			{ \
+				OutEnvironment.SetDefine(TEXT("RAY_TRACING_RAYGEN_THREAD_GROUP_TILE_2D"), 1); \
+			} \
 		} \
-		static FIntPoint GetThreadGroupSize() { return GetThreadGroupSizeInternal(Lumen::ERayTracingShaderDispatchType::RayGen, false); } \
+		static FPermutationDomain MakePermutationVector(ShaderClass::FPermutationDomain PermutationVector, const FViewInfo& View) \
+		{ \
+			FLumenHardwareRayTracingShaderBase::FBasePermutationDomain Base; \
+			if (bNaniteRayTracing) \
+			{ \
+				Base.Set<FNaniteRayTracing>(Nanite::GetRayTracingMode() != Nanite::ERayTracingMode::Fallback); \
+			} \
+			PermutationVector.Set<FLumenHardwareRayTracingShaderBase::FBasePermutationDomain>(Base); \
+			return PermutationVector; \
+		} \
+		static FIntPoint GetThreadGroupSize() { return GetThreadGroupSizeInternal(Lumen::ERayTracingShaderDispatchType::RayGen, /*UseThreadGroupSize64*/ false); } \
 		static const FShaderBindingLayout* GetShaderBindingLayout(const FShaderPermutationParameters& Parameters) \
 		{ \
 			return RayTracing::GetShaderBindingLayout(Parameters.Platform); \
-		} 
+		} \
 
 #define IMPLEMENT_LUMEN_RAYGEN_RAYTRACING_SHADER(ShaderClass) \
 	class ShaderClass##RGS : public ShaderClass \
 	{ \
-		DECLARE_STOCHASTIC_LIGHTING_RAYGEN_RAYTRACING_SHADER(ShaderClass) \
+		DECLARE_STOCHASTIC_LIGHTING_RAYGEN_RAYTRACING_SHADER(ShaderClass, /*bNaniteRayTracing*/ false) \
 		static void AddLumenRayTracingDispatchIndirect(FRDGBuilder& GraphBuilder, FRDGEventName&& EventName, const FViewInfo& View, ShaderClass::FPermutationDomain PermutationVector, \
-			ShaderClass::FParameters* PassParameters, FRDGBufferRef IndirectArgsBuffer, uint32 IndirectArgsOffset, bool bUseMinimalPayload, ERDGPassFlags ComputePassFlags) \
+			ShaderClass::FParameters* PassParameters, FRDGBufferRef IndirectArgsBuffer, uint32 IndirectArgsOffset, ERDGPassFlags ComputePassFlags) \
 		{ \
 			TShaderRef<ShaderClass##RGS> RayGenerationShader = View.ShaderMap->GetShader<ShaderClass##RGS>(PermutationVector); \
-			AddStochasticLightingRayTraceDispatchIndirectPass(GraphBuilder, std::move(EventName), RayGenerationShader, PassParameters, PassParameters->SharedParameters.TracingParameters.Scene, PassParameters->SharedParameters.NaniteRayTracing, IndirectArgsBuffer, IndirectArgsOffset, View, bUseMinimalPayload, ComputePassFlags); \
+			AddStochasticLightingRayTraceDispatchIndirectPass(GraphBuilder, std::move(EventName), RayGenerationShader, PassParameters, PassParameters->SharedParameters.TracingParameters.Scene, PassParameters->SharedParameters.NaniteRayTracing, IndirectArgsBuffer, IndirectArgsOffset, View, ComputePassFlags); \
 		} \
 		static void AddLumenRayTracingDispatch(FRDGBuilder& GraphBuilder, FRDGEventName&& EventName, const FViewInfo& View, ShaderClass::FPermutationDomain PermutationVector, \
-			ShaderClass::FParameters* PassParameters, FIntPoint DispatchResolution, bool bUseMinimalPayload, ERDGPassFlags ComputePassFlags) \
+			ShaderClass::FParameters* PassParameters, FIntPoint DispatchResolution, ERDGPassFlags ComputePassFlags) \
 		{ \
 			TShaderRef<ShaderClass##RGS> RayGenerationShader = View.ShaderMap->GetShader<ShaderClass##RGS>(PermutationVector); \
-			AddStochasticLightingRayTraceDispatchPass(GraphBuilder, std::move(EventName), RayGenerationShader, PassParameters, PassParameters->SharedParameters.TracingParameters.Scene, PassParameters->SharedParameters.NaniteRayTracing, DispatchResolution, View, bUseMinimalPayload, ComputePassFlags); \
+			AddStochasticLightingRayTraceDispatchPass(GraphBuilder, std::move(EventName), RayGenerationShader, PassParameters, PassParameters->SharedParameters.TracingParameters.Scene, PassParameters->SharedParameters.NaniteRayTracing, DispatchResolution, View, ComputePassFlags); \
 		} \
 	};
 	
 #define IMPLEMENT_MEGALIGHT_RAYGEN_RAYTRACING_SHADER(ShaderClass) \
 	class ShaderClass##RGS : public ShaderClass \
 	{ \
-		DECLARE_STOCHASTIC_LIGHTING_RAYGEN_RAYTRACING_SHADER(ShaderClass) \
+		DECLARE_STOCHASTIC_LIGHTING_RAYGEN_RAYTRACING_SHADER(ShaderClass, /*bNaniteRayTracing*/ false) \
 		static void AddMegaLightRayTracingDispatchIndirect(FRDGBuilder& GraphBuilder, FRDGEventName&& EventName, const FViewInfo& View, ShaderClass::FPermutationDomain PermutationVector, \
-			ShaderClass::FParameters* PassParameters, FRDGBufferRef IndirectArgsBuffer, uint32 IndirectArgsOffset, bool bUseMinimalPayload, ERDGPassFlags ComputePassFlags) \
+			ShaderClass::FParameters* PassParameters, FRDGBufferRef IndirectArgsBuffer, uint32 IndirectArgsOffset, ERDGPassFlags ComputePassFlags) \
 		{ \
 			TShaderRef<ShaderClass##RGS> RayGenerationShader = View.ShaderMap->GetShader<ShaderClass##RGS>(PermutationVector); \
-			AddStochasticLightingRayTraceDispatchIndirectPass(GraphBuilder, std::move(EventName), RayGenerationShader, PassParameters, PassParameters->MegaLightsParameters.Scene, PassParameters->RayTracingParameters.NaniteRayTracing, IndirectArgsBuffer, IndirectArgsOffset, View, bUseMinimalPayload, ComputePassFlags); \
+			AddStochasticLightingRayTraceDispatchIndirectPass(GraphBuilder, std::move(EventName), RayGenerationShader, PassParameters, PassParameters->MegaLightsParameters.Scene, PassParameters->RayTracingParameters.NaniteRayTracing, IndirectArgsBuffer, IndirectArgsOffset, View, ComputePassFlags); \
 		} \
 		static void AddMegaLightRayTracingDispatch(FRDGBuilder& GraphBuilder, FRDGEventName&& EventName, const FViewInfo& View, ShaderClass::FPermutationDomain PermutationVector, \
-			ShaderClass::FParameters* PassParameters, FIntPoint DispatchResolution, bool bUseMinimalPayload, ERDGPassFlags ComputePassFlags) \
+			ShaderClass::FParameters* PassParameters, FIntPoint DispatchResolution, ERDGPassFlags ComputePassFlags) \
 		{ \
 			TShaderRef<ShaderClass##RGS> RayGenerationShader = View.ShaderMap->GetShader<ShaderClass##RGS>(PermutationVector); \
-			AddStochasticLightingRayTraceDispatchPass(GraphBuilder, std::move(EventName), RayGenerationShader, PassParameters, PassParameters->MegaLightsParameters.Scene, PassParameters->RayTracingParameters.NaniteRayTracing, DispatchResolution, View, bUseMinimalPayload, ComputePassFlags); \
+			AddStochasticLightingRayTraceDispatchPass(GraphBuilder, std::move(EventName), RayGenerationShader, PassParameters, PassParameters->MegaLightsParameters.Scene, PassParameters->RayTracingParameters.NaniteRayTracing, DispatchResolution, View, ComputePassFlags); \
+		} \
+	};
+
+#define IMPLEMENT_LUMEN_PT_COMPUTE_RAYTRACING_SHADER(ShaderClass) \
+	class ShaderClass##CS : public ShaderClass \
+	{ \
+		DECLARE_STOCHASTIC_LIGHTING_COMPUTE_RAYTRACING_SHADER(ShaderClass) \
+		static void AddLumenPTRayTracingDispatchIndirect(FRDGBuilder& GraphBuilder, FRDGEventName&& EventName, const FViewInfo& View, ShaderClass::FPermutationDomain PermutationVector, \
+			ShaderClass::FParameters* PassParameters, FRDGBufferRef IndirectArgsBuffer, uint32 IndirectArgsOffset, ERDGPassFlags ComputePassFlags) \
+		{ \
+			TShaderRef<ShaderClass##CS> ComputeShader = View.ShaderMap->GetShader<ShaderClass##CS>(MakePermutationVector(PermutationVector, View)); \
+			FComputeShaderUtils::AddPass(GraphBuilder, std::move(EventName), ComputePassFlags, ComputeShader, PassParameters, IndirectArgsBuffer, IndirectArgsOffset); \
+		} \
+		static void AddLumenPTRayTracingDispatch(FRDGBuilder& GraphBuilder, FRDGEventName&& EventName, const FViewInfo& View, ShaderClass::FPermutationDomain PermutationVector, \
+			ShaderClass::FParameters* PassParameters, FIntVector GroupCount, ERDGPassFlags ComputePassFlags) \
+		{ \
+			TShaderRef<ShaderClass##CS> ComputeShader = View.ShaderMap->GetShader<ShaderClass##CS>(MakePermutationVector(PermutationVector, View)); \
+			FComputeShaderUtils::AddPass(GraphBuilder, std::move(EventName), ComputePassFlags, ComputeShader, PassParameters, GroupCount); \
+		} \
+	};
+
+#define IMPLEMENT_LUMEN_PT_RAYGEN_RAYTRACING_SHADER(ShaderClass) \
+	class ShaderClass##RGS : public ShaderClass \
+	{ \
+		DECLARE_STOCHASTIC_LIGHTING_RAYGEN_RAYTRACING_SHADER(ShaderClass, /*bNaniteRayTracing*/ true) \
+		static void AddLumenPTRayTracingDispatchIndirect(FRDGBuilder& GraphBuilder, FRDGEventName&& EventName, const FViewInfo& View, ShaderClass::FPermutationDomain PermutationVector, \
+			ShaderClass::FParameters* PassParameters, FRDGBufferRef IndirectArgsBuffer, uint32 IndirectArgsOffset, ERDGPassFlags ComputePassFlags) \
+		{ \
+			TShaderRef<ShaderClass##RGS> RayGenerationShader = View.ShaderMap->GetShader<ShaderClass##RGS>(MakePermutationVector(PermutationVector, View)); \
+			AddStochasticLightingRayTraceDispatchIndirectPass(GraphBuilder, std::move(EventName), RayGenerationShader, PassParameters, PassParameters->LumenPTParameters.Scene, PassParameters->RayTracingParameters.NaniteRayTracing, IndirectArgsBuffer, IndirectArgsOffset, View, ComputePassFlags); \
+		} \
+		static void AddLumenPTRayTracingDispatch(FRDGBuilder& GraphBuilder, FRDGEventName&& EventName, const FViewInfo& View, ShaderClass::FPermutationDomain PermutationVector, \
+			ShaderClass::FParameters* PassParameters, FIntPoint DispatchResolution, ERDGPassFlags ComputePassFlags) \
+		{ \
+			TShaderRef<ShaderClass##RGS> RayGenerationShader = View.ShaderMap->GetShader<ShaderClass##RGS>(MakePermutationVector(PermutationVector, View)); \
+			AddStochasticLightingRayTraceDispatchPass(GraphBuilder, std::move(EventName), RayGenerationShader, PassParameters, PassParameters->LumenPTParameters.Scene, PassParameters->RayTracingParameters.NaniteRayTracing, DispatchResolution, View, ComputePassFlags); \
 		} \
 	};	
 	

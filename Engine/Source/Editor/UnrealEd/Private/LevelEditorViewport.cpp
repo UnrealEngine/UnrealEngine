@@ -1,7 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 
 #include "LevelEditorViewport.h"
+#include "FXCommon.h"
 #include "Animation/Skeleton.h"
 #include "Materials/MaterialInterface.h"
 #include "Modules/ModuleManager.h"
@@ -56,6 +58,7 @@
 #include "AudioDevice.h"
 #include "MouseDeltaTracker.h"
 #include "ScopedTransaction.h"
+#include "CameraSpaceNudge.h"
 #include "HModel.h"
 #include "Layers/LayersSubsystem.h"
 #include "StaticLightingSystem/StaticLightingPrivate.h"
@@ -107,6 +110,7 @@
 #include "Materials/MaterialExpressionBounds.h"
 #include "LevelEditorDragDropHandler.h"
 #include "UnrealWidget.h"
+#include "TransformGizmoEditorSettings.h"
 #include "Tools/EdModeInteractiveToolsContext.h"
 #include "GenericPlatform/GenericPlatformInputDeviceMapper.h"
 #include "Rendering/StaticLightingSystemInterface.h"
@@ -467,7 +471,7 @@ static UTexture* GetTextureWithNameVariations( const FString& BasePackageName, c
 	FAssetRegistryModule& AssetRegistryModule = FModuleManager::LoadModuleChecked<FAssetRegistryModule>( TEXT( "AssetRegistry" ) );
 
 	// Try all the variations of suffixes, if we find a package matching the suffix, return it.
-	const FTopLevelAssetPath Texture2DClassPath(TEXT("/Script/Engine"), TEXT("Texture2D"));
+	const FTopLevelAssetPath Texture2DClassPath(NAME_EnginePackage, TEXT("Texture2D"));
 	for ( int i = 0; i < Suffixes.Num(); i++ )
 	{
 		TArray<FAssetData> OutAssetData;
@@ -3057,7 +3061,7 @@ void FLevelEditorViewportClient::UpdateViewForLockedActor(float DeltaTime)
 	// We can't be locked to a cinematic actor if this viewport doesn't allow cinematic control
 	if (!bAllowCinematicControl && ActorLocks.CinematicActorLock.HasValidLockedActor())
 	{
-		ActorLocks.CinematicActorLock = FLevelViewportActorLock::None;
+		SetCinematicActorLock(FLevelViewportActorLock::None);
 	}
 
 	bUseControllingActorViewInfo = false;
@@ -3987,6 +3991,99 @@ void FLevelEditorViewportClient::NudgeSelectedObjects( const struct FInputEventS
 	RedrawAllViewportsIntoThisScene();
 }
 
+void FLevelEditorViewportClient::ApplyCameraSpaceNudge( ECameraSpaceNudgeDirection Direction )
+{
+	const UE::Widget::EWidgetMode WidgetMode = GetWidgetMode();
+
+	bool bRotate = false;
+	switch (WidgetMode)
+	{
+	case UE::Widget::WM_Translate:
+	case UE::Widget::WM_TranslateRotateZ:
+	case UE::Widget::WM_2D:
+		bRotate = false;
+		break;
+	case UE::Widget::WM_Rotate:
+		bRotate = true;
+		break;
+	default:
+		// Scale and other modes are not nudged.
+		return;
+	}
+
+	if (bRotate && Direction != ECameraSpaceNudgeDirection::Left && Direction != ECameraSpaceNudgeDirection::Right)
+	{
+		return;
+	}
+
+	if (!Viewport)
+	{
+		return;
+	}
+
+	// Build a live scene view to measure the camera-space delta at the gizmo.
+	FSceneViewFamilyContext ViewFamily(FSceneViewFamily::ConstructionValues(
+		Viewport,
+		GetScene(),
+		EngineShowFlags)
+		.SetRealtimeUpdate( IsRealtime() ));
+	FSceneView* View = CalcSceneView( &ViewFamily );
+	if (!View)
+	{
+		return;
+	}
+
+	// Measure at the gizmo's drawn location.
+	const FVector GizmoLocation = GetWidgetLocation();
+
+	// Rotate-ring radius the gizmo draws here, from the widget scale and Ctrl+/- gizmo size.
+	double RotationWorldRadius = 0.0;
+	const double ViewToClipXX = View->ViewMatrices.GetViewToClip().M[0][0];
+	const int32 ViewWidth = View->UnscaledViewRect.Width();
+	if (ViewToClipXX != 0.0 && ViewWidth > 0)
+	{
+		const double GizmoScale = FMath::Abs(View->WorldToScreen(GizmoLocation).W) * (4.0 / (ViewWidth * ViewToClipXX)) * GetModeTools()->GetWidgetScale();
+		RotationWorldRadius = (FWidget::OUTER_AXIS_CIRCLE_RADIUS * 1.25 * GizmoScale) + GetDefault<UTransformGizmoEditorSettings>()->TransformGizmoSize;
+	}
+
+	FVector Drag = FVector::ZeroVector;
+	FRotator Rot = FRotator::ZeroRotator;
+	if (!ComputeCameraSpaceNudgeDelta(*View, GizmoLocation, RotationWorldRadius, Direction, bRotate, Drag, Rot))
+	{
+		return;
+	}
+
+	// Apply the delta through the same tracking path as a mouse drag.
+	const int32 MouseX = Viewport->GetMouseX();
+	const int32 MouseY = Viewport->GetMouseY();
+	const FInputEventState InputState( Viewport, EKeys::Invalid, IE_Pressed );
+
+	const EAxisList::Type SavedAxis = GetCurrentWidgetAxis();
+
+	// Set the screen axis before starting the tracked move.
+	SetCurrentWidgetAxis( EAxisList::Screen );
+
+	MouseDeltaTracker->StartTracking( this, MouseX, MouseY, InputState, /*bNudge=*/true );
+	bIsTracking = true;
+	bWidgetAxisControlledByDrag = false;
+
+	// Send the delta through the widget input and flag the tracker as having received it.
+	MouseDeltaTracker->SetHasReceivedDelta( true );
+	FVector Scale = FVector::ZeroVector;
+	InputWidgetDelta( Viewport, EAxisList::Screen, Drag, Rot, Scale );
+	if (!Rot.IsZero() && Widget)
+	{
+		Widget->UpdateDeltaRotation();
+	}
+	Invalidate( false, false );
+
+	MouseDeltaTracker->EndTracking( this );
+	bIsTracking = false;
+	SetCurrentWidgetAxis( SavedAxis );
+
+	RedrawAllViewportsIntoThisScene();
+}
+
 
 /**
  * Returns the horizontal axis for this viewport.
@@ -4512,11 +4609,28 @@ void FLevelEditorViewportClient::SetActorLock(const FLevelViewportActorLock& InA
 	{
 		SetIsCameraCut();
 	}
+
+	// Capture the current view on the no-lock to lock transition so the eject path can
+	// restore it later. Clear the cache on transition back to no-lock once any restore has had a
+	// chance to consume it.
+	const bool bWasLocked = ActorLocks.ActorLock.HasValidLockedActor();
+	const bool bWillBeLocked = InActorLock.HasValidLockedActor();
+	if (!bWasLocked && bWillBeLocked && IsPerspective())
+	{
+		CachedPrePilotCameraTransform = GetViewTransform();
+	}
+
 	if (ActorLocks.ActorLock.LockedActor.IsValid())
 	{
 		PreviousActorLocks.ActorLock = ActorLocks.ActorLock;
 	}
 	ActorLocks.ActorLock = InActorLock;
+	LockChangedDelegate.Broadcast();
+
+	if (!bWillBeLocked)
+	{
+		CachedPrePilotCameraTransform.Reset();
+	}
 }
 
 void FLevelEditorViewportClient::SetCinematicActorLock(AActor* Actor)
@@ -4535,6 +4649,7 @@ void FLevelEditorViewportClient::SetCinematicActorLock(const FLevelViewportActor
 		PreviousActorLocks.CinematicActorLock = ActorLocks.CinematicActorLock;
 	}
 	ActorLocks.CinematicActorLock = InActorLock;
+	CinematicLockChangedDelegate.Broadcast();
 }
 
 bool FLevelEditorViewportClient::IsActorLocked(const TWeakObjectPtr<const AActor> InActor) const
@@ -5101,8 +5216,7 @@ void FLevelEditorViewportClient::Draw(const FSceneView* View,FPrimitiveDrawInter
 	{
 		if (View->Family->EngineShowFlags.Game)
 		{
-			extern ENGINE_API void DrawParticleSystemHelpers(const FSceneView* View,FPrimitiveDrawInterface* PDI);
-			DrawParticleSystemHelpers(View, PDI);
+			FEngineFXDelegates::OnDrawFXSystemHelpers.Broadcast(View, PDI);
 		}
 	}
 
@@ -5237,7 +5351,7 @@ void FLevelEditorViewportClient::DrawBrushDetails(const FSceneView* View, FPrimi
 			for (FSelectionIterator It(*ModeTools->GetSelectedActors()); It; ++It)
 			{
 				ABrush* Brush = Cast<ABrush>(*It);
-				if(Brush && Brush->Brush && !FActorEditorUtils::IsABuilderBrush(Brush))
+				if(Brush && Brush->Brush && Brush->Brush->Polys && !FActorEditorUtils::IsABuilderBrush(Brush))
 				{
 					for(int32 p = 0; p < Brush->Brush->Polys->Element.Num(); ++p)
 					{
@@ -5467,6 +5581,8 @@ void FLevelEditorViewportClient::CopyLayoutFromViewport( const FLevelEditorViewp
 	ViewportType = InViewport.ViewportType;
 	SetOrthoZoom( InViewport.GetOrthoZoom() );
 	ActorLocks = InViewport.ActorLocks;
+	LockChangedDelegate.Broadcast();
+	CinematicLockChangedDelegate.Broadcast();
 	bAllowCinematicControl = InViewport.bAllowCinematicControl;
 }
 

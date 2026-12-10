@@ -1,8 +1,11 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "ConstrainToolsManager.h"
 
 #include "EditMode/ControlRigEditModeToolkit.h"
+#include "Editor/Constraints/Commands/ConstraintsCommandBinder.h"
+#include "Editor/Constraints/ConstraintsApp.h"
 #include "Framework/Docking/TabManager.h"
 #include "SConstrainToolsRoot.h"
 #include "EditMode/ControlRigEditModeCommands.h"
@@ -18,12 +21,14 @@ FConstrainToolsManager::FConstrainToolsManager(
 	const TSharedRef<FWorkspaceItem>& InWorkspaceMenuGroup,
 	const TSharedRef<FUICommandList>& InToolkitCommandList,
 	FControlRigEditMode& InOwningEditMode,
-	const TSharedRef<FRigSelectionViewModel>& InSelectionViewModel
+	const TSharedRef<FRigSelectionViewModel>& InSelectionViewModel,
+	FConstraintVisualizationManager& InVisualizationManager
 	)
 	: TabManager(InToolkitTabManager)
 	, WeakCommandList(InToolkitCommandList)
 	, OwningEditMode(InOwningEditMode)
 	, SelectionViewModel(InSelectionViewModel)
+	, App(MakeUnique<FConstraintsApp>(FConstraintsAppArgs(InOwningEditMode, InSelectionViewModel, InVisualizationManager)))
 {
 	RegisterTabSpawner(TabManager, InWorkspaceMenuGroup);
 	BindCommands();
@@ -38,6 +43,15 @@ FConstrainToolsManager::~FConstrainToolsManager()
 
 void FConstrainToolsManager::ToggleVisibility() const
 {
+	// If the tab is docked to a sidebar, toggle its drawer (expand/collapse) rather than
+	// showing/hiding the tab. When the tab is not in a sidebar, fall back to the regular
+	// show/hide behaviour.
+	if (const TSharedPtr<SDockTab> Tab = SpawnedTab.Pin(); Tab.IsValid() && Tab->IsInSidebar())
+	{
+		TabManager->TryToggleSidebarTab(FTabId(FControlRigEditModeToolkit::ConstrainingTabName));
+		return;
+	}
+
 	if (IsShowingWidget())
 	{
 		HideWidget();
@@ -93,7 +107,8 @@ TSharedRef<SDockTab> FConstrainToolsManager::SpawnSnapperTab(const FSpawnTabArgs
 {
 	return SAssignNew(SpawnedTab, SDockTab)
 	[
-		SAssignNew(ConstrainWindowContent, SConstrainToolsRoot, OwningEditMode, SelectionViewModel)
+		SAssignNew(ConstrainWindowContent, SConstrainToolsRoot, OwningEditMode, SelectionViewModel, *App)
+		.CommandList(WeakCommandList.Pin())
 		.OnTabSelected_Lambda([](EControlRigConstrainTab NewTab)
 		{
 			UControlRigEditModeSettings* Settings = UControlRigEditModeSettings::Get();
@@ -111,6 +126,10 @@ void FConstrainToolsManager::BindCommands()
 		return;
 	}
 	
+	// Link the constraints commands into the toolkit command list so they keep working while the tab is closed.
+	// Append stores weak references both ways, so this self-cleans when the app (and its binder) is destroyed.
+	CommandListPin->Append(App->GetCommandBinder().GetCommandList());
+
 	FControlRigEditModeCommands& Commands = FControlRigEditModeCommands::Get();
 	CommandListPin->MapAction(Commands.ToggleConstrainTab, FExecuteAction::CreateRaw(this, &FConstrainToolsManager::ToggleVisibility));
 	CommandListPin->MapAction(Commands.OpenSpacesTab, FExecuteAction::CreateRaw(this, &FConstrainToolsManager::HandleOpenTabCommand, EControlRigConstrainTab::Spaces));

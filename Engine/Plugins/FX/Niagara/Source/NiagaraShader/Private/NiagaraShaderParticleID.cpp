@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "NiagaraShaderParticleID.h"
 #include "GlobalShader.h"
@@ -38,7 +39,7 @@ class FNiagaraInitFreeIDBufferCS : public FGlobalShader
 
 IMPLEMENT_GLOBAL_SHADER(FNiagaraInitFreeIDBufferCS, "/Plugin/FX/Niagara/Private/NiagaraInitFreeIDBuffer.usf", "InitIDBufferCS", SF_Compute);
 
-void NiagaraInitGPUFreeIDList(FRHICommandList& RHICmdList, ERHIFeatureLevel::Type FeatureLevel, FRHIUnorderedAccessView* NewBufferUAV, uint32 NewBufferNumElements, FRHIShaderResourceView* ExistingBufferSRV, uint32 ExistingBufferNumElements)
+void NiagaraInitGPUFreeIDList(FRHICommandList& RHICmdList, EShaderPlatform ShaderPlatform, FRHIUnorderedAccessView* NewBufferUAV, uint32 NewBufferNumElements, FRHIShaderResourceView* ExistingBufferSRV, uint32 ExistingBufferNumElements)
 {
 	// To simplify the shader code, the size of the ID table must be a multiple of the thread count.
 	check(NewBufferNumElements % FNiagaraInitFreeIDBufferCS::ThreadGroupSize == 0);
@@ -47,7 +48,7 @@ void NiagaraInitGPUFreeIDList(FRHICommandList& RHICmdList, ERHIFeatureLevel::Typ
 	check(NewBufferNumElements >= ExistingBufferNumElements);
 	const uint32 NumNewElements = NewBufferNumElements - ExistingBufferNumElements;
 
-	TShaderMapRef<FNiagaraInitFreeIDBufferCS> ComputeShader(GetGlobalShaderMap(FeatureLevel));
+	TShaderMapRef<FNiagaraInitFreeIDBufferCS> ComputeShader(GetGlobalShaderMap(ShaderPlatform));
 	const uint32 NumThreadGroups = FMath::DivideAndRoundUp(NewBufferNumElements, FNiagaraInitFreeIDBufferCS::ThreadGroupSize);
 
 	FNiagaraInitFreeIDBufferCS::FParameters Parameters;
@@ -105,9 +106,9 @@ class NiagaraComputeFreeIDsCS : public FGlobalShader
 
 IMPLEMENT_GLOBAL_SHADER(NiagaraComputeFreeIDsCS, "/Plugin/FX/Niagara/Private/NiagaraComputeFreeIDs.usf", "ComputeFreeIDs", SF_Compute);
 
-void NiagaraComputeGPUFreeIDs(FRHICommandList& RHICmdList, ERHIFeatureLevel::Type FeatureLevel, FRHIShaderResourceView* IDToIndexTableSRV, uint32 NumIDs, FRHIUnorderedAccessView* FreeIDUAV, FRHIUnorderedAccessView* FreeIDListSizesUAV, uint32 FreeIDListIndex)
+void NiagaraComputeGPUFreeIDs(FRHICommandList& RHICmdList, EShaderPlatform ShaderPlatform, FRHIShaderResourceView* IDToIndexTableSRV, uint32 NumIDs, FRHIUnorderedAccessView* FreeIDUAV, FRHIUnorderedAccessView* FreeIDListSizesUAV, uint32 FreeIDListIndex)
 {
-	const EShaderPlatform Platform = GShaderPlatformForFeatureLevel[FeatureLevel];
+	const EShaderPlatform Platform = ShaderPlatform;
 	const bool bUseWaveOps = FDataDrivenShaderPlatformInfo::GetSupportsIntrinsicWaveOnce(Platform) && GNiagaraWaveIntrinsics != 0;
 	const uint32 ThreadGroupSize = bUseWaveOps ? NiagaraComputeFreeIDsCS::ThreadGroupSize_WaveEnabled : NiagaraComputeFreeIDsCS::ThreadGroupSize_WaveDisabled;
 
@@ -116,7 +117,7 @@ void NiagaraComputeGPUFreeIDs(FRHICommandList& RHICmdList, ERHIFeatureLevel::Typ
 	NiagaraComputeFreeIDsCS::FPermutationDomain PermutationVector;
 	PermutationVector.Set<NiagaraComputeFreeIDsCS::FWaveIntrinsicsDim>(bUseWaveOps);
 
-	TShaderMapRef<NiagaraComputeFreeIDsCS> ComputeShader(GetGlobalShaderMap(FeatureLevel), PermutationVector);
+	TShaderMapRef<NiagaraComputeFreeIDsCS> ComputeShader(GetGlobalShaderMap(ShaderPlatform), PermutationVector);
 	const uint32 NumThreadGroups = FMath::DivideAndRoundUp(NumIDs, ThreadGroupSize);
 
 	NiagaraComputeFreeIDsCS::FParameters Parameters;
@@ -152,9 +153,9 @@ class NiagaraFillIntBufferCS : public FGlobalShader
 
 IMPLEMENT_GLOBAL_SHADER(NiagaraFillIntBufferCS, "/Plugin/FX/Niagara/Private/NiagaraFillIntBuffer.usf", "FillIntBuffer", SF_Compute);
 
-void NiagaraFillGPUIntBuffer(FRHICommandList& RHICmdList, ERHIFeatureLevel::Type FeatureLevel, FRHIUnorderedAccessView* BufferUAV, uint32 NumElements, int32 FillValue)
+void NiagaraFillGPUIntBuffer(FRHICommandList& RHICmdList, EShaderPlatform ShaderPlatform, FRHIUnorderedAccessView* BufferUAV, uint32 NumElements, int32 FillValue)
 {
-	TShaderMapRef<NiagaraFillIntBufferCS> ComputeShader(GetGlobalShaderMap(FeatureLevel));
+	TShaderMapRef<NiagaraFillIntBufferCS> ComputeShader(GetGlobalShaderMap(ShaderPlatform));
 	const uint32 NumThreadGroups = FMath::DivideAndRoundUp(NumElements, NiagaraFillIntBufferCS::ThreadGroupSize);
 
 	NiagaraFillIntBufferCS::FParameters Parameters;
@@ -163,4 +164,19 @@ void NiagaraFillGPUIntBuffer(FRHICommandList& RHICmdList, ERHIFeatureLevel::Type
 	Parameters.FillValue	= FillValue;
 
 	FComputeShaderUtils::Dispatch(RHICmdList, ComputeShader, Parameters, FIntVector(NumThreadGroups, 1, 1));
+}
+
+void NiagaraInitGPUFreeIDList(FRHICommandList& RHICmdList, ERHIFeatureLevel::Type FeatureLevel, FRHIUnorderedAccessView* NewBufferUAV, uint32 NewBufferNumElements, FRHIShaderResourceView* ExistingBufferSRV, uint32 ExistingBufferNumElements)
+{
+	NiagaraInitGPUFreeIDList(RHICmdList, GShaderPlatformForFeatureLevel[FeatureLevel], NewBufferUAV, NewBufferNumElements, ExistingBufferSRV, ExistingBufferNumElements);
+}
+
+void NiagaraComputeGPUFreeIDs(FRHICommandList& RHICmdList, ERHIFeatureLevel::Type FeatureLevel, FRHIShaderResourceView* IDToIndexTableSRV, uint32 NumIDs, FRHIUnorderedAccessView* FreeIDUAV, FRHIUnorderedAccessView* FreeIDListSizesUAV, uint32 FreeIDListIndex)
+{
+	NiagaraComputeGPUFreeIDs(RHICmdList, GShaderPlatformForFeatureLevel[FeatureLevel], IDToIndexTableSRV, NumIDs, FreeIDUAV, FreeIDListSizesUAV, FreeIDListIndex);
+}
+
+void NiagaraFillGPUIntBuffer(FRHICommandList& RHICmdList, ERHIFeatureLevel::Type FeatureLevel, FRHIUnorderedAccessView* BufferUAV, uint32 NumElements, int32 FillValue)
+{
+	NiagaraFillGPUIntBuffer(RHICmdList, GShaderPlatformForFeatureLevel[FeatureLevel], BufferUAV, NumElements, FillValue);
 }

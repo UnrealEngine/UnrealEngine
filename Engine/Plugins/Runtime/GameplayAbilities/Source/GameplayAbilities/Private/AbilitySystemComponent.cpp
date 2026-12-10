@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "AbilitySystemComponent.h"
 #include "AbilitySystemLog.h"
@@ -48,6 +49,13 @@ static bool bForceReplicationAlsoUpdatesReplicatedProxyInterface = true;
 static FAutoConsoleVariableRef CVarForceReplicationAlsoUpdatesReplicatedProxyInterface(TEXT("AbilitySystem.Fix.ForceReplicationAlsoUpdatesReplicatedProxyInterface"), bForceReplicationAlsoUpdatesReplicatedProxyInterface, TEXT("Default: True.  When true, Calling ForceReplication() on the AbilitySystemComponent will also call ForceReplication() on the ReplicationProxy to ensure prompt replication of Cues and Tags"));
 
 extern TAutoConsoleVariable<bool> CVarReplicateTagCountContainerWithIris;
+
+static TAutoConsoleVariable<bool> CVarUseLegacyInlineTagMapCallbacks(
+	TEXT("AbilitySystem.TagMap.UseLegacyInlineCallbacks"),
+	false,
+	TEXT("Default false: tag-change delegates are deferred to the outermost UpdateTagMap call (re-entrancy safe). "
+	     "True: fire them inline as before CL 53060761 -- WARNING reintroduces the original re-entrancy heap-buffer-overflow under nested tag updates."),
+	ECVF_Default);
 
 UAbilitySystemComponent::UAbilitySystemComponent(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
@@ -263,6 +271,7 @@ void UAbilitySystemComponent::Serialize(FArchive& Ar)
 {
 	Super::Serialize(Ar);
 
+#if UE_WITH_REMOTE_OBJECT_HANDLE
 	if (Ar.IsMigratingRemoteObjects())
 	{
 		bool bHasAbilityActorInfo = AbilityActorInfo.IsValid();
@@ -324,6 +333,7 @@ void UAbilitySystemComponent::Serialize(FArchive& Ar)
 			LoadTagToGASpecMap(OwnedTagTriggeredAbilities);
 		}
 	}
+#endif // UE_WITH_REMOTE_OBJECT_HANDLE
 }
 
 void UAbilitySystemComponent::ReadyForReplication()
@@ -712,27 +722,249 @@ FOnGivenActiveGameplayEffectRemoved& UAbilitySystemComponent::OnAnyGameplayEffec
 	return ActiveGameplayEffects.OnActiveGameplayEffectRemovedDelegate;
 }
 
+bool UAbilitySystemComponent::ShouldMirrorTagsToReplicatedMaps() const
+{
+	// Iris doesn't mirror the tag count container yet, so on the server we fall back to the Minimal/replicated-loose maps.
+	if (!UE::Net::ShouldUseIrisReplication() || CVarReplicateTagCountContainerWithIris.GetValueOnAnyThread())
+	{
+		return false;
+	}
+	const UWorld* World = GetWorld();
+	const ENetMode NetMode = World ? World->GetNetMode() : NM_Standalone;
+	return NetMode == NM_DedicatedServer || NetMode == NM_ListenServer;
+}
+
+void UAbilitySystemComponent::ApplyReplicatedTagMapDelta(const FGameplayTag& Tag, const int32 CountDelta, EGameplayTagReplicationState TagRepState)
+{
+	if (!ShouldMirrorTagsToReplicatedMaps())
+	{
+		return;
+	}
+	if (TagRepState > EGameplayTagReplicationState::TagOnly)
+	{
+		int32& TagCount = GetReplicatedLooseTags_Mutable().TagMap.FindOrAdd(Tag);
+		GetReplicatedLooseTags_Mutable().SetTagCount(Tag, FMath::Max(0, TagCount + CountDelta));
+	}
+	else if (TagRepState > EGameplayTagReplicationState::None)
+	{
+		int32& TagCount = GetMinimalReplicationTags_Mutable().TagMap.FindOrAdd(Tag);
+		GetMinimalReplicationTags_Mutable().SetTagCount(Tag, FMath::Max(0, TagCount + CountDelta));
+	}
+}
+
+// Single-tag removal mirrors by decrementing (RemoveTag); the container path clears to zero (ClearTagFromReplicatedMaps).
+// This Single/container difference predates this refactor and is preserved intentionally.
+void UAbilitySystemComponent::RemoveTagFromReplicatedMaps(const FGameplayTag& Tag)
+{
+	if (!ShouldMirrorTagsToReplicatedMaps())
+	{
+		return;
+	}
+	FMinimalReplicationTagCountMap& MTagMap = GetMinimalReplicationTags_Mutable();
+	if (MTagMap.TagMap.Contains(Tag))
+	{
+		MTagMap.RemoveTag(Tag);
+	}
+
+	FMinimalReplicationTagCountMap& RLTagMap = GetReplicatedLooseTags_Mutable();
+	if (RLTagMap.TagMap.Contains(Tag))
+	{
+		RLTagMap.RemoveTag(Tag);
+	}
+}
+
+void UAbilitySystemComponent::ClearTagFromReplicatedMaps(const FGameplayTag& Tag)
+{
+	if (!ShouldMirrorTagsToReplicatedMaps())
+	{
+		return;
+	}
+	FMinimalReplicationTagCountMap& MTagMap = GetMinimalReplicationTags_Mutable();
+	if (MTagMap.TagMap.Contains(Tag))
+	{
+		MTagMap.SetTagCount(Tag, 0);
+	}
+
+	FMinimalReplicationTagCountMap& RLTagMap = GetReplicatedLooseTags_Mutable();
+	if (RLTagMap.TagMap.Contains(Tag))
+	{
+		RLTagMap.SetTagCount(Tag, 0);
+	}
+}
+
+void UAbilitySystemComponent::MarkReplicatedTagCountContainerDirtyForIris()
+{
+	if (UE::Net::ShouldUseIrisReplication() && CVarReplicateTagCountContainerWithIris.GetValueOnAnyThread())
+	{
+		MARK_PROPERTY_DIRTY_FROM_NAME(ThisClass, GameplayTagCountContainer, this);
+	}
+}
+
+bool UAbilitySystemComponent::LatchTagMapLegacyMode()
+{
+	// Latch the mode once per outermost operation so a mid-operation cvar flip can't mix the two paths.
+	if (TagMapUpdateDepth == 0 && !bFlushingTagCallbacks)
+	{
+		bTagMapUseLegacyInline = CVarUseLegacyInlineTagMapCallbacks.GetValueOnAnyThread();
+	}
+	return bTagMapUseLegacyInline;
+}
+
 void UAbilitySystemComponent::UpdateTagMapSingle_Internal(const FGameplayTag& Tag, const int32 CountDelta, EGameplayTagReplicationState TagRepState)
 {
-	if (UE::Net::ShouldUseIrisReplication() && !CVarReplicateTagCountContainerWithIris.GetValueOnAnyThread())
+	if (LatchTagMapLegacyMode())
 	{
-		// Iris replication doesn't work the same so we're falling back to using the Minimal and replicated loose tags until it's fixed.
-		const UWorld* World = GetWorld();
-		ENetMode NetMode = World ? World->GetNetMode() : NM_Standalone;
-		if (NetMode == NM_DedicatedServer || NetMode == NM_ListenServer)
+		UpdateTagMapSingle_Internal_Legacy(Tag, CountDelta, TagRepState);
+	}
+	else
+	{
+		UpdateTagMapSingle_Internal_Deferred(Tag, CountDelta, TagRepState);
+	}
+}
+
+void UAbilitySystemComponent::UpdateTagMapSingle_Internal_Deferred(const FGameplayTag& Tag, const int32 CountDelta, EGameplayTagReplicationState TagRepState)
+{
+	TAGMAPUPDATE_SCOPE_LOCK();
+
+	ApplyReplicatedTagMapDelta(Tag, CountDelta, TagRepState);
+
+	// For removal, reorder calls so that FillParentTags is only called once
+	if (CountDelta > 0)
+	{
+		if (GameplayTagCountContainer.UpdateTagCount_Deferred(Tag, CountDelta, PendingTagCallbacks, TagRepState))
 		{
-			if (TagRepState > EGameplayTagReplicationState::TagOnly)
+			QueueDeferredOnTagUpdated(Tag, true);
+		}
+	}
+	else if (CountDelta < 0)
+	{
+		if (GameplayTagCountContainer.UpdateTagCount_DeferredParentRemoval(Tag, CountDelta, PendingTagCallbacks))
+		{
+			GameplayTagCountContainer.FillParentTags();
+			RemoveTagFromReplicatedMaps(Tag);
+
+			// Queue OnTagUpdated after the change delegates so it still observes the fully-updated container.
+			QueueDeferredOnTagUpdated(Tag, false);
+		}
+	}
+
+	MarkReplicatedTagCountContainerDirtyForIris();
+}
+
+FScopedTagMapUpdateLock::~FScopedTagMapUpdateLock()
+{
+	--ASC.TagMapUpdateDepth;
+	check(ASC.TagMapUpdateDepth >= 0);
+	if (ASC.TagMapUpdateDepth == 0)
+	{
+		ASC.FlushPendingTagCallbacks();
+	}
+}
+
+void UAbilitySystemComponent::FlushPendingTagCallbacks()
+{
+	if (bFlushingTagCallbacks)
+	{
+		return;
+	}
+	TGuardValue<bool> FlushGuard(bFlushingTagCallbacks, true);
+
+	// A callback may re-enter UpdateTagMap and append more (its tag data is already applied).
+	// Move each delegate out before executing so a re-entrant append that reallocates the array
+	// can't invalidate the one we're running.
+	for (int32 Index = 0; Index < PendingTagCallbacks.Num(); ++Index)
+	{
+		FDeferredTagChangeDelegate Callback = MoveTemp(PendingTagCallbacks[Index]);
+		Callback.ExecuteIfBound();
+
+		// A callback can tear down the owning component; stop touching its state if so.
+		if (!IsValid(this))
+		{
+			return;
+		}
+	}
+	PendingTagCallbacks.Reset();
+}
+
+void UAbilitySystemComponent::QueueDeferredOnTagUpdated(const FGameplayTag& Tag, bool bTagExists)
+{
+	// Weak so it is skipped if this component is torn down by an earlier callback in the same flush.
+	PendingTagCallbacks.Add(FDeferredTagChangeDelegate::CreateWeakLambda(this, [this, Tag, bTagExists]()
+	{
+		OnTagUpdated(Tag, bTagExists);
+	}));
+}
+
+void UAbilitySystemComponent::UpdateTagMap_Internal(const FGameplayTagContainer& Container, const int32 CountDelta, EGameplayTagReplicationState TagRepState)
+{
+	if (LatchTagMapLegacyMode())
+	{
+		UpdateTagMap_Internal_Legacy(Container, CountDelta, TagRepState);
+	}
+	else
+	{
+		UpdateTagMap_Internal_Deferred(Container, CountDelta, TagRepState);
+	}
+}
+
+void UAbilitySystemComponent::UpdateTagMap_Internal_Deferred(const FGameplayTagContainer& Container, const int32 CountDelta, EGameplayTagReplicationState TagRepState)
+{
+	TAGMAPUPDATE_SCOPE_LOCK();
+
+	for (TArray<FGameplayTag>::TConstIterator TagIt = Container.CreateConstIterator(); TagIt; ++TagIt)
+	{
+		ApplyReplicatedTagMapDelta(*TagIt, CountDelta, TagRepState);
+	}
+	
+	// For removal, reorder calls so that FillParentTags is only called once
+	if (CountDelta > 0)
+	{
+		for (TArray<FGameplayTag>::TConstIterator TagIt = Container.CreateConstIterator(); TagIt; ++TagIt)
+		{
+			const FGameplayTag& Tag = *TagIt;
+			if (GameplayTagCountContainer.UpdateTagCount_Deferred(Tag, CountDelta, PendingTagCallbacks, TagRepState))
 			{
-				int32& TagCount = GetReplicatedLooseTags_Mutable().TagMap.FindOrAdd(Tag);
-				GetReplicatedLooseTags_Mutable().SetTagCount(Tag, FMath::Max(0, TagCount + CountDelta));
-			}
-			else if (TagRepState > EGameplayTagReplicationState::None)
-			{
-				int32& TagCount = GetMinimalReplicationTags_Mutable().TagMap.FindOrAdd(Tag);
-				GetMinimalReplicationTags_Mutable().SetTagCount(Tag, FMath::Max(0, TagCount + CountDelta));
+				QueueDeferredOnTagUpdated(Tag, true);
 			}
 		}
 	}
+	else if (CountDelta < 0)
+	{
+		// Defer FillParentTags until all Tags have been removed
+		TArray<FGameplayTag> RemovedTags;
+		RemovedTags.Reserve(Container.Num()); // pre-allocate max number (if all are removed)
+
+		for (TArray<FGameplayTag>::TConstIterator TagIt = Container.CreateConstIterator(); TagIt; ++TagIt)
+		{
+			const FGameplayTag& Tag = *TagIt;
+			if (GameplayTagCountContainer.UpdateTagCount_DeferredParentRemoval(Tag, CountDelta, PendingTagCallbacks))
+			{
+				RemovedTags.Add(Tag);
+				ClearTagFromReplicatedMaps(Tag);
+			}
+		}
+
+		// All removals applied; rebuild parent tags once.
+		if (RemovedTags.Num() > 0)
+		{
+			GameplayTagCountContainer.FillParentTags();
+		}
+
+		// Queue OnTagUpdated after the change delegates so it still observes the fully-updated container.
+		for (const FGameplayTag& Tag : RemovedTags)
+		{
+			QueueDeferredOnTagUpdated(Tag, false);
+		}
+	}
+
+	MarkReplicatedTagCountContainerDirtyForIris();
+}
+
+// LEGACY escape hatch (cvar AbilitySystem.TagMap.UseLegacyInlineCallbacks). Verbatim pre-CL 53060761 body:
+// fires tag-change delegates inline
+void UAbilitySystemComponent::UpdateTagMapSingle_Internal_Legacy(const FGameplayTag& Tag, const int32 CountDelta, EGameplayTagReplicationState TagRepState)
+{
+	ApplyReplicatedTagMapDelta(Tag, CountDelta, TagRepState);
 	
 	// For removal, reorder calls so that FillParentTags is only called once
 	if (CountDelta > 0)
@@ -749,26 +981,7 @@ void UAbilitySystemComponent::UpdateTagMapSingle_Internal(const FGameplayTag& Ta
 		{
 			GameplayTagCountContainer.FillParentTags();
 			OnTagUpdated(Tag, false);
-			if (UE::Net::ShouldUseIrisReplication() && !CVarReplicateTagCountContainerWithIris.GetValueOnAnyThread())
-			{
-				// Iris replication doesn't work the same so we're falling back to using the Minimal and replicated loose tags until it's fixed.
-				const UWorld* World = GetWorld();
-				ENetMode NetMode = World ? World->GetNetMode() : NM_Standalone;
-				if (NetMode == NM_DedicatedServer || NetMode == NM_ListenServer)
-				{
-					FMinimalReplicationTagCountMap& MTagMap = GetMinimalReplicationTags_Mutable();
-					if (MTagMap.TagMap.Contains(Tag))
-					{
-						MTagMap.RemoveTag(Tag);
-					}
-
-					FMinimalReplicationTagCountMap& RLTagMap = GetReplicatedLooseTags_Mutable();
-					if (RLTagMap.TagMap.Contains(Tag))
-					{
-						RLTagMap.RemoveTag(Tag);
-					}
-				}
-			}
+			RemoveTagFromReplicatedMaps(Tag);
 
 			for (FDeferredTagChangeDelegate& Delegate : DeferredTagChangeDelegates)
 			{
@@ -777,40 +990,16 @@ void UAbilitySystemComponent::UpdateTagMapSingle_Internal(const FGameplayTag& Ta
 		}
 	}
 	
-	if (UE::Net::ShouldUseIrisReplication() && CVarReplicateTagCountContainerWithIris.GetValueOnAnyThread())
-	{
-		MARK_PROPERTY_DIRTY_FROM_NAME(ThisClass, GameplayTagCountContainer, this);
-	}
+	MarkReplicatedTagCountContainerDirtyForIris();
 }
 
-void UAbilitySystemComponent::UpdateTagMap_Internal(const FGameplayTagContainer& Container, const int32 CountDelta, EGameplayTagReplicationState TagRepState)
+// LEGACY escape hatch (cvar AbilitySystem.TagMap.UseLegacyInlineCallbacks). Verbatim pre-CL 53060761 body:
+// fires tag-change delegates inline
+void UAbilitySystemComponent::UpdateTagMap_Internal_Legacy(const FGameplayTagContainer& Container, const int32 CountDelta, EGameplayTagReplicationState TagRepState)
 {
-	if (UE::Net::ShouldUseIrisReplication() && !CVarReplicateTagCountContainerWithIris.GetValueOnAnyThread())
+	for (TArray<FGameplayTag>::TConstIterator TagIt = Container.CreateConstIterator(); TagIt; ++TagIt)
 	{
-		// Iris replication doesn't work the same so we're falling back to using the Minimal and replicated loose tags until it's fixed.
-		const UWorld* World = GetWorld();
-		ENetMode NetMode = World ? World->GetNetMode() : NM_Standalone;
-		if (NetMode == NM_DedicatedServer || NetMode == NM_ListenServer)
-		{
-			if (TagRepState > EGameplayTagReplicationState::TagOnly)
-			{
-				for (TArray<FGameplayTag>::TConstIterator TagIt = Container.CreateConstIterator(); TagIt; ++TagIt)
-				{
-					const FGameplayTag& Tag = *TagIt;
-					int32& TagCount = GetReplicatedLooseTags_Mutable().TagMap.FindOrAdd(Tag);
-					GetReplicatedLooseTags_Mutable().SetTagCount(Tag, FMath::Max(0, TagCount + CountDelta));
-				}
-			}
-			else if (TagRepState > EGameplayTagReplicationState::None)
-			{
-				for (TArray<FGameplayTag>::TConstIterator TagIt = Container.CreateConstIterator(); TagIt; ++TagIt)
-				{
-					const FGameplayTag& Tag = *TagIt;
-					int32& TagCount = GetMinimalReplicationTags_Mutable().TagMap.FindOrAdd(Tag);
-					GetMinimalReplicationTags_Mutable().SetTagCount(Tag, FMath::Max(0, TagCount + CountDelta));
-				}
-			}
-		}
+		ApplyReplicatedTagMapDelta(*TagIt, CountDelta, TagRepState);
 	}
 	
 	// For removal, reorder calls so that FillParentTags is only called once
@@ -838,26 +1027,7 @@ void UAbilitySystemComponent::UpdateTagMap_Internal(const FGameplayTagContainer&
 			if (GameplayTagCountContainer.UpdateTagCount_DeferredParentRemoval(Tag, CountDelta, DeferredTagChangeDelegates))
 			{
 				RemovedTags.Add(Tag);
-				if (UE::Net::ShouldUseIrisReplication() && !CVarReplicateTagCountContainerWithIris.GetValueOnAnyThread())
-				{
-					// Iris replication doesn't work the same so we're falling back to using the Minimal and replicated loose tags until it's fixed.
-					const UWorld* World = GetWorld();
-					ENetMode NetMode = World ? World->GetNetMode() : NM_Standalone;
-					if (NetMode == NM_DedicatedServer || NetMode == NM_ListenServer)
-					{
-						FMinimalReplicationTagCountMap& MTagMap = GetMinimalReplicationTags_Mutable();
-						if (MTagMap.TagMap.Contains(Tag))
-						{
-							MTagMap.SetTagCount(Tag, 0);
-						}
-
-						FMinimalReplicationTagCountMap& RLTagMap = GetReplicatedLooseTags_Mutable();
-						if (RLTagMap.TagMap.Contains(Tag))
-						{
-							RLTagMap.SetTagCount(Tag, 0);
-						}
-					}
-				}
+				ClearTagFromReplicatedMaps(Tag);
 			}
 		}
 
@@ -879,11 +1049,9 @@ void UAbilitySystemComponent::UpdateTagMap_Internal(const FGameplayTagContainer&
 		}
 	}
 	
-	if (UE::Net::ShouldUseIrisReplication() && CVarReplicateTagCountContainerWithIris.GetValueOnAnyThread())
-	{
-		MARK_PROPERTY_DIRTY_FROM_NAME(ThisClass, GameplayTagCountContainer, this);
-	}
+	MarkReplicatedTagCountContainerDirtyForIris();
 }
+
 
 int32 UAbilitySystemComponent::GetGameplayTagCount(FGameplayTag GameplayTag) const
 {
@@ -2291,6 +2459,7 @@ bool UAbilitySystemComponent::ServerPrintDebug_RequestWithStrings_Validate(const
 
 void UAbilitySystemComponent::ServerPrintDebug_RequestWithStrings_Implementation(const TArray<FString>& Strings)
 {
+#if WITH_SERVER_CODE && !UE_BUILD_SHIPPING
 	ABILITY_LOG(Display, TEXT(" "));
 	ABILITY_LOG(Display, TEXT("Received Client AbilitySystem Debug information: "));
 	for (const FString& Str : Strings)
@@ -2300,6 +2469,7 @@ void UAbilitySystemComponent::ServerPrintDebug_RequestWithStrings_Implementation
 
 	SetClientDebugStrings(TArray<FString>(Strings));
 	ServerPrintDebug_Request_Implementation();
+#endif // WITH_SERVER_CODE && !UE_BUILD_SHIPPING
 }
 
 bool UAbilitySystemComponent::ServerPrintDebug_Request_Validate()
@@ -2309,6 +2479,7 @@ bool UAbilitySystemComponent::ServerPrintDebug_Request_Validate()
 
 void UAbilitySystemComponent::ServerPrintDebug_Request_Implementation()
 {
+#if WITH_SERVER_CODE && !UE_BUILD_SHIPPING
 	OnServerPrintDebug_Request();
 
 	FAbilitySystemComponentDebugInfo DebugInfo;
@@ -2323,6 +2494,7 @@ void UAbilitySystemComponent::ServerPrintDebug_Request_Implementation()
 	SetServerDebugStrings(MoveTemp(DebugInfo.Strings));
 
 	ClientPrintDebug_Response(DebugInfo.Strings, DebugInfo.GameFlags);
+#endif // WITH_SERVER_CODE && !UE_BUILD_SHIPPING
 }
 
 void UAbilitySystemComponent::OnServerPrintDebug_Request()

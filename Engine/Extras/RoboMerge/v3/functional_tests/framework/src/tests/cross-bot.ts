@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 import { EdgeProperties, FunctionalTest, P4Util, RobomergeBranchSpec, Stream } from '../framework'
 import { Perforce } from '../test-perforce'
@@ -125,8 +126,7 @@ export class CrossBotTest extends FunctionalTest {
 	}
 }
 
-// assuming this comes after CrossBotTest in the tests list, and that that
-// means they live in different bots
+// Each test has its own bot, so CrossBotTest2 always lives on a different bot from CrossBotTest.
 export class CrossBotTest2 extends FunctionalTest {
 	async setup() {
 		crossBot2 = this

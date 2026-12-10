@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -13,6 +14,7 @@ class FSourceControlFileStatusMonitor;
 
 class FSourceControlAssetDataCache;
 class FSourceControlInitSettings;
+struct FSourceControlSubmitOverrides;
 
 typedef TSharedPtr<class ISourceControlChangelist, ESPMode::ThreadSafe> FSourceControlChangelistPtr;
 typedef TSharedRef<class ISourceControlState, ESPMode::ThreadSafe> FSourceControlStateRef;
@@ -66,6 +68,8 @@ DECLARE_DELEGATE_FourParams(FSourceControlPreSubmitFilesValidationDelegate, TArr
 /** Structure to hold result of pre-submit data validation. */
 struct FSourceControlValidationDelegateResult
 {
+	/** Set by the caller before validating: when true, validators report only through this struct and open no UI (message log, dialogs). */
+	bool bSilent = false;
 	/** Validation result. */
 	EDataValidationResult Result = EDataValidationResult::NotValidated;
 	/** Error messages output during validation. */
@@ -385,6 +389,13 @@ public:
 	 * Returns the object used to monitor the source control status of a collection of files.
 	 */
 	virtual FSourceControlFileStatusMonitor& GetSourceControlFileStatusMonitor() = 0;
+
+	/**
+	 * Delegates a provider plugin binds to take over the submit flow. Game thread only.
+	 *
+	 * @return The process-wide override delegates, valid whether or not the module is loaded.
+	 */
+	static SOURCECONTROL_API FSourceControlSubmitOverrides& GetSubmitOverrides();
 
 	/**
 	 * Gets a reference to the source control module instance.

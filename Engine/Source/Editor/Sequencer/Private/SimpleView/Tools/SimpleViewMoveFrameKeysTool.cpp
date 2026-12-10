@@ -1,10 +1,9 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "SimpleViewMoveFrameKeysTool.h"
-#include "Channels/MovieSceneChannel.h"
 #include "Framework/Commands/UICommandList.h"
 #include "Misc/InputState.h"
-#include "MovieSceneSection.h"
 #include "MVVM/Selection/Selection.h"
 #include "MVVM/ViewModels/ChannelModel.h"
 #include "Sequencer.h"
@@ -14,8 +13,8 @@
 #include "ToolableTimeline/Drawing/ToolableTimelineDrawer.h"
 #include "ToolableTimeline/MouseInputData.h"
 #include "ToolableTimeline/ToolableTimeline.h"
+#include "ToolableTimeline/ToolableTimelineUtils.h"
 #include "ToolableTimeline/ToolableTimeSliderController.h"
-#include "ToolableTimeline/Widgets/SToolableTimeline.h"
 
 #define LOCTEXT_NAMESPACE "TimelineMoveFrameKeysTool"
 
@@ -23,110 +22,6 @@ namespace UE::Sequencer::SimpleView
 {
 
 using namespace UE::Sequencer::ToolableTimeline;
-
-/**
- * Simple view has its own key selection separate from full view. @See FToolableTimelineKeySelection::SyncKeySelectionToSequencer()
- * Because of that, SequencerHelpers::RemoveDuplicateKeys cannot map these moved key
- * handles back to channel models. Ideally that helper would have a channel-model based
- * overload so Sequencer full and simple views can share the same duplicate-key removal logic.
- * This helper can stay smaller because the Simple View drag cache already carries the
- * channel model for each moved key.
- */
-static bool RemoveDuplicateKeysForMovedKeys(FMultiChannelKeyCache<FChannelKeyCache>& InChannelCache)
-{
-	TMap<TViewModelPtr<FChannelModel>, TArray<FKeyHandle>> ChannelToMovedKeyHandles;
-
-	InChannelCache.ForEachChannelKey([&ChannelToMovedKeyHandles](FChannelKeyRangeCache<FChannelKeyCache>&
-			, const TViewModelPtr<FChannelModel>& InChannelModel
-			, const int32
-			, const FChannelKeyCache& InKeyCache)
-		{
-			FMovieSceneChannel* const Channel = InChannelModel.IsValid() ? InChannelModel->GetChannel() : nullptr;
-			if (!Channel || Channel->GetIndex(InKeyCache.Handle) == INDEX_NONE)
-			{
-				return true;
-			}
-
-			ChannelToMovedKeyHandles.FindOrAdd(InChannelModel).AddUnique(InKeyCache.Handle);
-			return true;
-		});
-
-	bool bRemovedDuplicateKeys = false;
-
-	for (const TPair<TViewModelPtr<FChannelModel>, TArray<FKeyHandle>>& ChannelToMovedKeys : ChannelToMovedKeyHandles)
-	{
-		if (!ChannelToMovedKeys.Key.IsValid() || ChannelToMovedKeys.Value.IsEmpty())
-		{
-			continue;
-		}
-
-		UMovieSceneSection* const Section = ChannelToMovedKeys.Key->GetSection();
-		FMovieSceneChannel* const Channel = ChannelToMovedKeys.Key->GetChannel();
-		if (!Section || Section->IsReadOnly() || !Channel)
-		{
-			continue;
-		}
-
-		TArray<FFrameNumber> CheckedKeyTimes;
-		TArray<FKeyHandle> HandlesToRemove;
-
-		for (const FKeyHandle MovedHandle : ChannelToMovedKeys.Value)
-		{
-			if (Channel->GetIndex(MovedHandle) == INDEX_NONE)
-			{
-				continue;
-			}
-
-			FFrameNumber KeyTime;
-			Channel->GetKeyTime(MovedHandle, KeyTime);
-			if (CheckedKeyTimes.Contains(KeyTime))
-			{
-				continue;
-			}
-
-			CheckedKeyTimes.Add(KeyTime);
-
-			TArray<FFrameNumber> OutKeyTimes;
-			TArray<FKeyHandle> OutKeyHandles;
-			Channel->GetKeys(TRange<FFrameNumber>(KeyTime, KeyTime), &OutKeyTimes, &OutKeyHandles);
-			if (OutKeyHandles.Num() <= 1)
-			{
-				continue;
-			}
-
-			FKeyHandle KeyHandleToKeep = OutKeyHandles[0];
-
-			for (const FKeyHandle CandidateHandle : ChannelToMovedKeys.Value)
-			{
-				if (OutKeyHandles.Contains(CandidateHandle))
-				{
-					KeyHandleToKeep = CandidateHandle;
-					break;
-				}
-			}
-
-			for (const FKeyHandle Handle : OutKeyHandles)
-			{
-				if (Handle != KeyHandleToKeep)
-				{
-					HandlesToRemove.AddUnique(Handle);
-				}
-			}
-		}
-
-		if (HandlesToRemove.IsEmpty())
-		{
-			continue;
-		}
-
-		Section->Modify();
-		Channel->DeleteKeys(HandlesToRemove);
-
-		bRemovedDuplicateKeys = true;
-	}
-
-	return bRemovedDuplicateKeys;
-}
 
 FSimpleViewMoveFrameKeysTool::FSimpleViewMoveFrameKeysTool(const TSharedRef<FToolableTimeline>& InTimeline)
 	: FToolableTimelineBaseTool(InTimeline)
@@ -150,8 +45,17 @@ FText FSimpleViewMoveFrameKeysTool::GetDescription() const
 
 bool FSimpleViewMoveFrameKeysTool::CanMoveSelectedKeysAndMarks(const FMouseInputData& InMouseInput)
 {
-	bool bCanMoveSelectedKeys = !ToolableTimeline::Utils::ShouldUseControlModifierToMoveKeys()
-		|| InMouseInput.PointerEvent.IsControlDown();
+	const bool bUseControlModifierToMoveKeys = ToolableTimeline::Utils::ShouldUseControlModifierToMoveKeys();
+
+	// When direct LMB key dragging is enabled, Shift + LMB is reserved for range selection (a scrub-drag
+	// that selects keys across the swept time range) and must not move keys. In control-modifier mode this
+	// carve-out does not apply, so the existing Ctrl-based move gestures are preserved.
+	if (!bUseControlModifierToMoveKeys && InMouseInput.PointerEvent.IsShiftDown())
+	{
+		return false;
+	}
+
+	bool bCanMoveSelectedKeys = !bUseControlModifierToMoveKeys || InMouseInput.PointerEvent.IsControlDown();
 
 	if (!bCanMoveSelectedKeys)
 	{
@@ -190,13 +94,15 @@ bool FSimpleViewMoveFrameKeysTool::WantsInputPrepass(const FMouseInputData& InMo
 	return CanMoveSelectedKeysAndMarks(InMouseInput)
 		&& !CurveEditor::InputState::IsScrubTimeCommandPressed(FSequencerCommands::Get().ScrubTimeViewport)
 		&& (InMouseInput.PointerEvent.GetEffectingButton() == EKeys::LeftMouseButton
-		|| InMouseInput.PointerEvent.IsMouseButtonDown(EKeys::LeftMouseButton));
+			|| InMouseInput.PointerEvent.IsMouseButtonDown(EKeys::LeftMouseButton));
 }
 
 int32 FSimpleViewMoveFrameKeysTool::Paint(FMouseDrawInputData& MouseDrawInput) const
 {
+	// Use IsDragging() (drag trigger distance crossed) rather than HasDragOp() (drag op merely created on mouse down).
+	// Otherwise, a plain click briefly flashes the move indicators before any drag has actually started.
 	if (!MouseDownOp.IsSet()
-		|| !MouseDownOp->HasDragOp()
+		|| !MouseDownOp->IsDragging()
 		|| !MouseDownOp->HasCachedKeys())
 	{
 		return MouseDrawInput.LayerId;
@@ -275,9 +181,19 @@ bool FSimpleViewMoveFrameKeysTool::IsDragging() const
 		&& !MouseDownOp->GetAccumulatedLocalDelta().IsNearlyZero();
 }
 
+bool FSimpleViewMoveFrameKeysTool::HasMouseDownOperation() const
+{
+	return MouseDownOp.IsSet();
+}
+
 bool FSimpleViewMoveFrameKeysTool::HasHoverHit() const
 {
 	return GetTimelineKeySelection().HasAnyHoveredKeys();
+}
+
+const TSet<FSequencerSelectedKey>* FSimpleViewMoveFrameKeysTool::GetDraggedKeys() const
+{
+	return MouseDownOp.IsSet() ? &DraggedKeys : nullptr;
 }
 
 FCursorReply FSimpleViewMoveFrameKeysTool::OnCursorQuery(const SWidget& OwnerWidget
@@ -301,10 +217,27 @@ FReply FSimpleViewMoveFrameKeysTool::OnMouseButtonDown(SWidget& OwnerWidget
 		return FReply::Unhandled();
 	}
 
+	// Nothing holds the capture a live drag needs, so any drag state still set here is abandoned
+	if (!OwnerWidget.HasMouseCapture() && !HasTimelineMouseCapture())
+	{
+		const bool bSettledAbandonedTransaction = ActiveTransaction.IsValid();
+		StopDragIfPossible(/*bInCommit=*/false);
+
+		// Settling runs OnDragEnd, which requests the tool close, so this press only settles
+		if (bSettledAbandonedTransaction)
+		{
+			return FReply::Handled();
+		}
+	}
+
 	if (CurveEditor::InputState::IsScrubTimeCommandPressed(FSequencerCommands::Get().ScrubTimeViewport))
 	{
 		return FReply::Unhandled();
 	}
+
+	// A new interaction owns the mouse-down state now. Tear down any abandoned drag before the key
+	// hit test below, so it runs against restored key times.
+	BeginDragInteraction();
 
 	const FMouseInputData MouseInput(GetTimelineChecked(), InGeometry, InPointerEvent);
 	const TSharedRef<FToolableTimeSliderController> TimeSliderController = MouseInput.Timeline->GetTimeSliderController();
@@ -350,11 +283,10 @@ FReply FSimpleViewMoveFrameKeysTool::OnMouseButtonDown(SWidget& OwnerWidget
 	}
 
 	MouseDownOp.Emplace(MouseInput, KeysToDrag, SelectedMarkedFrames, TimeSliderController->GetViewRange());
+	DraggedKeys = MoveTemp(KeysToDrag);
 
-	return FReply::Handled()
-		.CaptureMouse(OwnerWidget.AsShared())
-		.UseHighPrecisionMouseMovement(OwnerWidget.AsShared())
-		.PreventThrottling();
+	// Capture on the time slider widget, one of the two surfaces HasTimelineMouseCapture tests
+	return ToolableTimeline::Utils::MakeDragCaptureReply(MouseInput.OwnerWidget);
 }
 
 FReply FSimpleViewMoveFrameKeysTool::OnMouseMove(SWidget& OwnerWidget
@@ -364,19 +296,31 @@ FReply FSimpleViewMoveFrameKeysTool::OnMouseMove(SWidget& OwnerWidget
 
 	if (MouseDownOp.IsSet())
 	{
+		// A hover move must not drive an abandoned drag, settle it and let go of any capture
+		if (!InPointerEvent.IsMouseButtonDown(EKeys::LeftMouseButton))
+		{
+			const bool bHadCapture = OwnerWidget.HasMouseCapture() || HasTimelineMouseCapture();
+			StopDragIfPossible(/*bInCommit=*/false);
+			return bHadCapture ? FReply::Handled().ReleaseMouseCapture() : FReply::Unhandled();
+		}
+
 		MouseDownOp->UpdateDrag(MouseInput);
 
-		if (!ActiveTransaction.IsValid())
+		// Windows can deliver move messages without movement, the transaction may only open on real movement
+		const bool bPointerMoved = !InPointerEvent.GetCursorDelta().IsNearlyZero()
+			|| InPointerEvent.GetScreenSpacePosition() != InPointerEvent.GetLastScreenSpacePosition();
+
+		if (!ActiveTransaction.IsValid() && bPointerMoved)
 		{
 			OnDragStart(MouseInput);
 		}
 
-		OnDrag(MouseInput);
+		if (ActiveTransaction.IsValid())
+		{
+			OnDrag(MouseInput);
+		}
 
-		return FReply::Handled()
-			.CaptureMouse(OwnerWidget.AsShared())
-			.UseHighPrecisionMouseMovement(OwnerWidget.AsShared())
-			.PreventThrottling();
+		return ToolableTimeline::Utils::MakeDragCaptureReply(MouseInput.OwnerWidget);
 	}
 
 	return FReply::Unhandled();
@@ -390,29 +334,38 @@ FReply FSimpleViewMoveFrameKeysTool::OnMouseButtonUp(SWidget& OwnerWidget
 		return FReply::Unhandled();
 	}
 
-	const FVector2D AccumulatedDelta = MouseDownOp->GetAccumulatedLocalDelta();
-	const bool bDidActuallyDrag = !FMath::IsNearlyZero(AccumulatedDelta.X) || !FMath::IsNearlyZero(AccumulatedDelta.Y);
+	// Only the left button that drives the drag may conclude it
+	if (InPointerEvent.GetEffectingButton() != EKeys::LeftMouseButton)
+	{
+		return FReply::Unhandled();
+	}
+
+	const FMouseInputData MouseInput(GetTimelineChecked(), InGeometry, InPointerEvent);
+	MouseDownOp->UpdateDrag(MouseInput);
+
+	// No transaction means no drag ever started, no capture means it was already abandoned
+	const bool bDidActuallyDrag = ActiveTransaction.IsValid()
+		&& (OwnerWidget.HasMouseCapture() || HasTimelineMouseCapture());
 
 	if (bDidActuallyDrag)
 	{
+		// Recompute the exact release position, OnDragEnd applies it once
+		DragUpdateCoalescer.Reset();
+		RecomputeDragResults(GetTimelineChecked(), MouseDownOp->DragPixelsToTickFrameTime(MouseInput));
 		OnDragEnd();
 	}
 	else
 	{
-		MouseDownOp->ResetDrag();
-		MouseDownOp.Reset();
-		UpdateKeyTimeThrottle.Reset();
-
+		StopDragIfPossible(/*bInCommit=*/false);
 		RequestClose();
 	}
 
 	return FReply::Handled().ReleaseMouseCapture();
 }
 
-void FSimpleViewMoveFrameKeysTool::OnFocusLost(SWidget& OwnerWidget, const FFocusEvent& InFocusEvent)
+void FSimpleViewMoveFrameKeysTool::OnDragAbandoned()
 {
-	// We need to end our drag if we lose Window focus to close the transaction, otherwise alt-tabbing while dragging
-	// can cause a transaction to get stuck open.
+	// End the abandoned drag without committing
 	StopDragIfPossible(/*bInCommit*/false);
 
 	RequestClose();
@@ -420,6 +373,12 @@ void FSimpleViewMoveFrameKeysTool::OnFocusLost(SWidget& OwnerWidget, const FFocu
 
 void FSimpleViewMoveFrameKeysTool::OnDragStart(const FMouseInputData& InMouseInput)
 {
+	DragUpdateCoalescer.Reset();
+	DragUpdateCoalescer.SetApplyFunction([this](const FFrameTime& InDeltaTickTime)
+		{
+			ApplyDragUpdate(InDeltaTickTime);
+		});
+
 	ActiveTransaction = MakeUnique<FScopedTransaction>(TEXT("MoveKeys")
 		, LOCTEXT("MoveKeysTransaction", "Move Key(s)"), nullptr);
 }
@@ -431,44 +390,46 @@ void FSimpleViewMoveFrameKeysTool::OnDrag(const FMouseInputData& InMouseInput)
 		return;
 	}
 
-	const TSharedRef<FToolableTimeline> Timeline = GetTimelineChecked();
-
-	const FFrameTime DeltaTickTime = MouseDownOp->DragPixelsToTickFrameTime(InMouseInput);
-
-	MouseDownOp->GetChannelCache().RecomputeForDrag(Timeline, DeltaTickTime);
-	MouseDownOp->UpdateMarkedFramesFromKeyDrag(Timeline, DeltaTickTime);
-
-	ApplyDragResultsIfThrottleOpen(Timeline, /*bInForceApply=*/false);
+	// The frame's first update applies inline, the rest coalesce into the newest delta for the pre-paint flush
+	DragUpdateCoalescer.Submit(MouseDownOp->DragPixelsToTickFrameTime(InMouseInput));
 }
 
 void FSimpleViewMoveFrameKeysTool::OnDragEnd(const bool bInCommit)
 {
+	DragUpdateCoalescer.Reset();
+
 	const TSharedRef<FToolableTimeline> Timeline = GetTimelineChecked();
+
+	bool bMarksSorted = false;
+
+	const TSharedPtr<FSequencer> Sequencer = Timeline->GetSequencer();
 
 	// Because we are throttling and may have missed an update, make sure the key times get updated
 	if (MouseDownOp.IsSet())
 	{
 		if (bInCommit)
 		{
-			// Apply the final key times without broadcasting so duplicate-key cleanup and
-			// the commit refresh produce one TrackValueChanged notification. A non-hotfix
-			// cleanup should move this into a shared apply/remove path so callers do not
-			// have to manually coordinate this notification order.
-			UpdateKeyTimeThrottle.NotifyActivity();
+			// Apply the final key times without broadcasting, then remove any keys that were dragged on
+			// top of existing keys. Suppressing the notification until the duplicate-key cleanup is done
+			// keeps the whole commit to a single TrackValueChanged broadcast.
 			UpdateKeyTimes(Timeline, /*bInNotifyMovieSceneDataChanged=*/false);
 
 			RemoveDuplicateKeysForMovedKeys(MouseDownOp->GetChannelCache());
 
-			if (const TSharedPtr<FSequencer> Sequencer = Timeline->GetSequencer())
+			if (Sequencer.IsValid())
 			{
 				Sequencer->NotifyMovieSceneDataChanged(EMovieSceneDataChangeType::TrackValueChanged);
 			}
 
-			MouseDownOp->SortMarkedFrames(Timeline);
+			bMarksSorted = MouseDownOp->SortMarkedFrames(Timeline);
 		}
 		else
 		{
 			MouseDownOp->RestoreInitialKeyAndMarkTimes(Timeline);
+
+			// The restore only rewinds the cached key and mark times and any section growth. Anything else
+			// the transaction recorded (switch companion re-solves, commands run mid-drag) survives it, so
+			// the transaction must be accepted as the only path that can still undo those writes.
 		}
 	}
 
@@ -481,20 +442,79 @@ void FSimpleViewMoveFrameKeysTool::OnDragEnd(const bool bInCommit)
 		MouseDownOp->ResetDrag();
 	}
 	MouseDownOp.Reset();
+	DraggedKeys.Reset();
+
+	// The sort can reorder mark indices, so index-keyed mirrors of the mark list need a structural
+	// rebuild. Notify after the transaction closes, matching FSequencer::OnMarkEndDrag.
+	if (bMarksSorted)
+	{
+		if (Sequencer.IsValid())
+		{
+			Sequencer->NotifyMovieSceneDataChanged(EMovieSceneDataChangeType::MovieSceneStructureItemsChanged);
+		}
+	}
 
 	RequestClose();
+}
+
+void FSimpleViewMoveFrameKeysTool::RecomputeDragResults(const TSharedRef<FToolableTimeline>& InTimeline, const FFrameTime& InDeltaTickTime)
+{
+	if (!MouseDownOp.IsSet())
+	{
+		return;
+	}
+
+	MouseDownOp->GetChannelCache().RecomputeForDrag(InTimeline, InDeltaTickTime);
+	MouseDownOp->UpdateMarkedFramesFromKeyDrag(InTimeline, InDeltaTickTime);
+}
+
+void FSimpleViewMoveFrameKeysTool::ApplyDragUpdate(const FFrameTime& InDeltaTickTime)
+{
+	if (!MouseDownOp.IsSet())
+	{
+		return;
+	}
+
+	// Without the capture this drag is abandoned and the queued delta must not write keys
+	if (!HasTimelineMouseCapture())
+	{
+		return;
+	}
+
+	const TSharedRef<FToolableTimeline> Timeline = GetTimelineChecked();
+
+	// Recompute every frame so the drag visuals stay smooth
+	RecomputeDragResults(Timeline, InDeltaTickTime);
+
+	// Throttle the expensive apply stage: Modify + SetKeyTime + Recache
+	if (Timeline->GetTimelineSettings().Settings.bUseThrottledUpdates
+		&& !UpdateKeyTimeThrottle.ShouldApply())
+	{
+		return;
+	}
+
+	// Defer the single TrackValueChanged broadcast until duplicate-key cleanup in OnDragEnd
+	UpdateKeyTimes(Timeline, /*bInNotifyMovieSceneDataChanged=*/false);
+	UpdateKeyTimeThrottle.NotifyApplyComplete();
+}
+
+bool FSimpleViewMoveFrameKeysTool::HasTimelineMouseCapture() const
+{
+	return ToolableTimeline::Utils::HasTimelineMouseCapture(*GetTimelineChecked());
 }
 
 void FSimpleViewMoveFrameKeysTool::StopDragIfPossible(const bool bInCommit)
 {
 	if (!MouseDownOp.IsSet())
 	{
+		DragUpdateCoalescer.Reset();
 		UpdateKeyTimeThrottle.Reset();
 		ActiveTransaction.Reset();
 		return;
 	}
 
-	if (MouseDownOp->HasDragOp())
+	// A click never opened a transaction and must not reach the restore path, its Modify would be untransacted
+	if (ActiveTransaction.IsValid())
 	{
 		OnDragEnd(bInCommit);
 	}
@@ -502,6 +522,8 @@ void FSimpleViewMoveFrameKeysTool::StopDragIfPossible(const bool bInCommit)
 	{
 		MouseDownOp->ResetDrag();
 		MouseDownOp.Reset();
+		DraggedKeys.Reset();
+		DragUpdateCoalescer.Reset();
 		UpdateKeyTimeThrottle.Reset();
 		ActiveTransaction.Reset();
 	}
@@ -603,21 +625,6 @@ void FSimpleViewMoveFrameKeysTool::UpdateKeyTimes(const TSharedRef<FToolableTime
 	}
 
 	MouseDownOp->GetChannelCache().ApplyKeyTimes(InTimeline, bInNotifyMovieSceneDataChanged);
-}
-
-void FSimpleViewMoveFrameKeysTool::ApplyDragResultsIfThrottleOpen(const TSharedRef<FToolableTimeline>& InTimeline, const bool bInForceApply)
-{
-	// Throttle the expensive "apply" stage: Modify + SetKeyTime + Notify + Recache
-	if (InTimeline->GetTimelineSettings().Settings.bUseThrottledUpdates
-		&& !bInForceApply
-		&& !UpdateKeyTimeThrottle.ShouldApply())
-	{
-		return;
-	}
-
-	UpdateKeyTimeThrottle.NotifyActivity();
-
-	UpdateKeyTimes(InTimeline, /*bInNotifyMovieSceneDataChanged=*/bInForceApply);
 }
 
 bool FSimpleViewMoveFrameKeysTool::CalculateKeyBoundsTickSpan(FFrameTime& OutStartTick, FFrameTime& OutEndExclusiveTick) const

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -36,6 +37,16 @@ public:
 	static UE_API bool GenerateReferencePose(const USkeletalMeshComponent* SkeletalMeshComponent
 		, USkeletalMesh* SkeletalMesh
 		, UE::UAF::FReferencePose& OutAnimationReferencePose);
+
+	/**
+	 * Rebuilds in place the skeleton bone indices of a reference pose, after a skeleton hierarchy change.
+	 * Call it only when no other thread reads the pose.
+	 * Mesh bones that the skeleton does not have map to INVALID_BONE_INDEX, and the skeleton does not change.
+	 * Sets a new serial number, so the caches of the skeleton bone indices rebuild.
+	 * Returns false and leaves the pose unchanged if the pose has no skeleton or skeletal mesh, is not a fast path pose, has no LOD bone maps, or no longer matches its skeletal mesh.
+	 * The pose no longer matches its skeletal mesh when the mesh uses another skeleton, or when the mesh bones changed.
+	 */
+	static UE_API bool UpdateSkeletonBoneIndices(UE::UAF::FReferencePose& InOutReferencePose);
 
 	// Generates the full list of bones required by a LOD, based on the SkeletalRetrieve RequiredBones
 	// Compute ExcludedBones versus LOD0 and PreviousLOD
@@ -153,6 +164,9 @@ public:
 
 	// Converts a local space to component space buffer given a number of required bones
 	static UE_API void ConvertLocalSpaceToComponentSpace(TConstArrayView<FBoneIndexType> InParentIndices, TConstArrayView<FTransform> InBoneSpaceTransforms, TConstArrayView<FBoneIndexType> InRequiredBoneIndices, TArrayView<FTransform> OutComponentSpaceTransforms);
+
+	// Compose the component-space transform of a single bone by walking its parent chain to the root
+	static UE_API bool GetBoneComponentSpaceTransform(TConstArrayView<FBoneIndexType> InLODBoneIndexToParentLODBoneIndexMap, const FTransformArrayView& InLocalSpaceTransforms, FBoneIndexType InLODBoneIndex, FTransform& OutComponentSpaceTransform);
 };
 
 } // namespace UE::UAF

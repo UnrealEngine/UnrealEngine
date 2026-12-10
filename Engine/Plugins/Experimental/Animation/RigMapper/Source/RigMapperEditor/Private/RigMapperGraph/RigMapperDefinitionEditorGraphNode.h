@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -10,6 +11,8 @@
 #include "RigMapperDefinitionEditorGraphNode.generated.h"
 
 #define UE_API RIGMAPPEREDITOR_API
+
+class URigMapperDefinitionEditorGraph;
 
 /**
  * 
@@ -37,8 +40,13 @@ public:
 	void PinConnectionListChanged(UEdGraphPin* Pin) override;
 	UE_API virtual void PreEditChange(FProperty* PropertyAboutToChange) override;
 	UE_API virtual void PostEditChangeChainProperty(FPropertyChangedChainEvent& Event) override;
+	UE_API virtual void PostEditUndo() override;
 	UE_API virtual void PostLoad() override;
+	UE_API virtual void Serialize(FArchive& Ar) override;
 	// !UEdGraphNode implementation
+
+	/** Drops the sync-state recompute PostEditUndo deferred for InGraph, for a caller that has just recomputed it. */
+	static void CancelPendingUndoRecompute(const URigMapperDefinitionEditorGraph* InGraph);
 
 	virtual void LoadFromFeature(const FRigMapperFeature* InFeature) {}
 	virtual void ApplyToDefinition(URigMapperDefinition* OutDefinition) const {}
@@ -85,7 +93,11 @@ protected:
 	/** Our output pins */
 	TArray<UEdGraphPin*> OutputPins;
 
-	/** Cached dimensions of this node (used for layout) */
+	/**
+	 * Cached dimensions of this node (used for layout). Saved so a comment box fitted around the measured node still
+	 * encloses it after a reload, before a widget measures it again. Not transacted: it follows the widget.
+	 */
+	UPROPERTY(NonTransactional)
 	FVector2D Dimensions = { 300, 50 };
 
 	/** Cached dimensions of this node (used for layout) */
@@ -95,6 +107,9 @@ protected:
 	ERigMapperFeatureType NodeType;
 
 	FString PreviousNodeName;
+
+private:
+	void RebuildPinCaches();
 };
 
 UCLASS(MinimalAPI)

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 //=============================================================================
 // PersonaOptions
@@ -51,6 +52,10 @@ struct FViewportConfigOptions
 	UPROPERTY(EditAnywhere, config, Category = "Viewport")
 	float ViewFOV;
 
+	/** Persisted near clipping plane for a viewport, <= 0 to use the global near clipping plane */
+	UPROPERTY(EditAnywhere, config, Category = "Viewport")
+	float NearClipPlane;
+
 	UPROPERTY(EditAnywhere, config, Category = "Viewport")
 	FEditorViewportCameraSpeedSettings CameraSpeedSettings;
 
@@ -70,6 +75,7 @@ struct FViewportConfigOptions
 	FViewportConfigOptions()
 		: ViewModeIndex(EViewModeIndex::VMI_Lit)
 		, ViewFOV(53.43f)
+		, NearClipPlane(0.0f)
 		, CameraSpeedSetting_DEPRECATED(4)
 		, CameraSpeedScalar_DEPRECATED(1.0f)
 		, CameraFollowMode(EAnimationViewportCameraFollowMode::None)
@@ -137,6 +143,10 @@ class UPersonaOptions : public UObject
 	/** Whether or not audio should be muted by default for the Animation Editor(s)*/
 	UPROPERTY(EditAnywhere, config, Category = "Audio")
 	uint32 bMuteAudio:1;
+
+	/** Whether or not audio attenuation should be applied by default for the Animation Editor(s)*/
+	UPROPERTY(EditAnywhere, config, Category = "Audio")
+	uint32 bUseAudioAttenuation:1;
 
 	/** Currently Stats can have None, Basic and Detailed. Please refer to EDisplayInfoMode. */
 	UPROPERTY(EditAnywhere, config, Category = "Viewport", meta=(ClampMin ="0", ClampMax = "3", UIMin = "0", UIMax = "3"))
@@ -262,13 +272,21 @@ class UPersonaOptions : public UObject
 	/** Delimiters to split animation curve names for grouping*/
 	UPROPERTY(EditAnywhere, config, Category = "Timeline")
 	FString AnimationCurveGroupingDelimiters = TEXT("._/|\\");
+
+	UPROPERTY(EditAnywhere, config, Category = "Set Binding Editor")
+	FLinearColor BoundBoneColor = FLinearColor(0.2f, 0.7f, 1.0f, 1.0f);
+
+	UPROPERTY(EditAnywhere, config, Category = "Set Binding Editor")
+	FLinearColor UnboundBoneColor = FLinearColor(0.0f ,0.0f, 0.025f, 1.0f);
 public:
 	UNREALED_API void SetShowGrid( bool bInShowGrid );
 	UNREALED_API void SetHighlightOrigin( bool bInHighlightOrigin );
 	UNREALED_API void SetAutoAlignFloorToMesh(bool bInAutoAlignFloorToMesh);
 	UNREALED_API void SetMuteAudio( bool bInMuteAudio );
+	UNREALED_API void SetUseAudioAttenuation( bool bInUseAudioAttenuation );
 	UNREALED_API void SetViewModeIndex( FName InContext, EViewModeIndex InViewModeIndex, int32 InViewportIndex );
 	UNREALED_API void SetViewFOV( FName InContext, float InViewFOV, int32 InViewportIndex );
+	UNREALED_API void SetNearClipPlane( FName InContext, float InNearClipPlane, int32 InViewportIndex );
 	UNREALED_API void SetCameraSpeedSettings(FName InContext, const FEditorViewportCameraSpeedSettings& SpeedSettings, int32 InViewportIndex);
 	UE_DEPRECATED(5.7, "Use SetCameraSpeedSettings instead")
 	UNREALED_API void SetCameraSpeed(FName InContext, int32 InCameraSpeed, int32 InViewportIndex);

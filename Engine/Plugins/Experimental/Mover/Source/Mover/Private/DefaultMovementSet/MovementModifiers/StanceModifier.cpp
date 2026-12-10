@@ -1,4 +1,5 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "DefaultMovementSet/MovementModifiers/StanceModifier.h"
 
@@ -37,8 +38,15 @@ void FStanceModifier::GetGameplayTags(FGameplayTagContainer& InOutTags) const
 	InOutTags.AddTag(Mover_IsCrouching);
 }
 
-void FStanceModifier::OnStart(UMoverComponent* MoverComp, const FMoverTimeStep& TimeStep, const FMoverSyncState& SyncState, const FMoverAuxStateContext& AuxState)
+void FStanceModifier::OnActivated(const FMovementModifierActivatedParams& Params)
 {
+	UMoverComponent* MoverComp = Cast<UMoverComponent>(Params.SimContext.SimulationOwner);
+
+	if (!MoverComp)
+	{
+		return;
+	}
+
 	if (UStanceSettings* StanceSettings = MoverComp->FindSharedSettings_Mutable<UStanceSettings>())
 	{
 		if (const UCapsuleComponent* CapsuleComponent = Cast<UCapsuleComponent>(MoverComp->GetUpdatedComponent()))
@@ -69,8 +77,15 @@ void FStanceModifier::OnStart(UMoverComponent* MoverComp, const FMoverTimeStep& 
 	}
 }
 
-void FStanceModifier::OnEnd(UMoverComponent* MoverComp, const FMoverTimeStep& TimeStep, const FMoverSyncState& SyncState, const FMoverAuxStateContext& AuxState)
+void FStanceModifier::OnDeactivated(const FMovementModifierDeactivatedParams& Params)
 {
+	UMoverComponent* MoverComp = Cast<UMoverComponent>(Params.SimContext.SimulationOwner);
+
+	if (!MoverComp)
+	{
+		return;
+	}
+
 	const AActor* OwnerCDO = Cast<AActor>(MoverComp->GetOwner()->GetClass()->GetDefaultObject());
 
 	if (UCapsuleComponent* CapsuleComponent = Cast<UCapsuleComponent>(MoverComp->GetUpdatedComponent()))
@@ -86,7 +101,7 @@ void FStanceModifier::OnEnd(UMoverComponent* MoverComp, const FMoverTimeStep& Ti
 	}
 }
 
-void FStanceModifier::OnPreMovement(UMoverComponent* MoverComp, const FMoverTimeStep& TimeStep)
+void FStanceModifier::OnPreMovement(const FMovementModifierPreMovementParams& Params)
 {
 	// TODO: Check for different inputs/state here and manage swapping between stances - use AdjustCapsule and Apply/Revert movement settings.
 
@@ -98,10 +113,6 @@ void FStanceModifier::OnPreMovement(UMoverComponent* MoverComp, const FMoverTime
 	}
 }
 
-void FStanceModifier::OnPostMovement(UMoverComponent* MoverComp, const FMoverTimeStep& TimeStep, const FMoverSyncState& SyncState, const FMoverAuxStateContext& AuxState)
-{
-	FMovementModifierBase::OnPostMovement(MoverComp, TimeStep, SyncState, AuxState);
-}
 
 FMovementModifierBase* FStanceModifier::Clone() const
 {
@@ -155,7 +166,12 @@ bool FStanceModifier::CanExpand(const UCharacterMoverComponent* MoverComp) const
 	UMovementUtils::InitCollisionParams(UpdatedCompAsPrimitive, CapsuleParams, ResponseParam);
 
 	const FMoverDefaultSyncState* SyncState = MoverComp->GetSyncState().SyncStateCollection.FindDataByType<FMoverDefaultSyncState>();
-	
+	if (!SyncState)
+	{
+		UE_LOGF(LogMover, Warning, "FStanceModifier::CanExpand found no FMoverDefaultSyncState, so the expanded pose cannot be tested. Treating the stance as unable to expand.");
+		return false;
+	}
+
 	FVector PawnLocation = SyncState->GetLocation_WorldSpace();
 	FQuat PawnRot = SyncState->GetOrientation_WorldSpace().Quaternion();
 	float PawnRadius = 0.0f;
@@ -222,14 +238,18 @@ void FStanceModifier::AdjustCapsule(UMoverComponent* MoverComp, float OldHalfHei
 	// Adjust location of capsule as setting it's size left it floating
 	TSharedPtr<FTeleportEffect> TeleportEffect = MakeShared<FTeleportEffect>();
 	TeleportEffect->TargetLocation = MoverComp->GetUpdatedComponentTransform().GetLocation() + (CapsuleOffset);
-	MoverComp->QueueInstantMovementEffect(TeleportEffect);
+	MoverComp->QueueInstantMovementEffect(FQueueInstantMovementEffectParams(TeleportEffect));
 	
 	// Add offset to visual component as the base location has changed
 	FTransform MoverVisualComponentOffset = MoverComp->GetBaseVisualComponentTransform();
 	MoverVisualComponentOffset.SetLocation(MoverVisualComponentOffset.GetLocation() + VisualOffset);
 	MoverComp->SetBaseVisualComponentTransform(MoverVisualComponentOffset);
 	
-	MoverComp->GetPrimaryVisualComponent()->SetRelativeLocation(MoverVisualComponentOffset.GetLocation(), false, nullptr, ETeleportType::TeleportPhysics);
+	// A primary visual component is optional; without one there's nothing to move.
+	if (USceneComponent* VisualComponent = MoverComp->GetPrimaryVisualComponent())
+	{
+		VisualComponent->SetRelativeLocation(MoverVisualComponentOffset.GetLocation(), false, nullptr, ETeleportType::TeleportPhysics);
+	}
 }
 
 void FStanceModifier::ApplyMovementSettings(UMoverComponent* MoverComp)

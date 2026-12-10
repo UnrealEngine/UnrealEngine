@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "SHierarchyTable.h"
 
@@ -60,9 +61,9 @@ void SHierarchyTable::Construct(const FArguments& InArgs, TObjectPtr<UHierarchyT
 				)
 		];
 
-	TArray<TSharedPtr<IHierarchyTableColumn>> ElementTypeColumns = HierarchyTableModule.GetElementTypeEditorColumns(InHierarchyTable);
+	Columns = InArgs._Columns.IsEmpty() ? HierarchyTableModule.GetElementTypeEditorColumns(InHierarchyTable) : InArgs._Columns;
 
-	for (TSharedPtr<IHierarchyTableColumn> Column : ElementTypeColumns)
+	for (TSharedPtr<IHierarchyTableColumn> Column : Columns)
 	{
 		HeaderRow->AddColumn(SHeaderRow::Column(Column->GetColumnId())
 			.DefaultLabel(Column->GetColumnLabel())

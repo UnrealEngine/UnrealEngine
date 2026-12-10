@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Cooker/ValidationCookArtifact.h"
 
@@ -249,12 +250,13 @@ void FValidationCookArtifact::FilterExternalPackagesToValidate(const FName Packa
 					{
 						FNameBuilder ClassNameStr(ClassName);
 
-						// Note: This only includes C++ and Verse classes, as BP classes will be handled via the dependency code below (without needing to load them)
+						// Note: This only includes C++ and Verse types, as BP classes will be handled via the dependency code below (without needing to load them)
 						if (FPackageName::IsScriptPackage(ClassNameStr.ToView()) || FPackageName::IsVersePackage(ClassNameStr.ToView()))
 						{
-							if (const UClass* ImportedClass = LoadObject<UClass>(nullptr, ClassNameStr.ToView()))
+							// ImportedClasses lists imported script symbols, which can be UClass, UScriptStruct, or UEnum. Load as the common base UStruct
+							if (const UStruct* ImportedStruct = LoadObject<UStruct>(nullptr, ClassNameStr.ToView()))
 							{
-								const FBlake3Hash& SchemaHash = ImportedClass->GetSchemaHash(/*bSkipEditorOnly*/false);
+								const FBlake3Hash& SchemaHash = ImportedStruct->GetSchemaHash(/*bSkipEditorOnly*/false);
 								Hasher.Update(MakeMemoryView(SchemaHash.GetBytes(), sizeof(FBlake3Hash)));
 							}
 						}

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -56,6 +57,15 @@ struct FAnimNode_SaveCachedPose : public FAnimNode_Base
 
 	float GlobalWeight;
 
+private:
+	int32 NumActiveConsumers;
+
+	/** Set while the subgraph updates from PostGraphUpdate, so a subgraph that links back here cannot grow CachedUpdateContexts under the reference being read */
+	bool bIsUpdatingSubgraph;
+
+	/** Set while the subgraph evaluates, so a subgraph that links back here is caught before it recurses */
+	bool bIsEvaluatingSubgraph;
+
 protected:
 	struct FCachedUpdateContext
 	{
@@ -75,7 +85,6 @@ protected:
 
 	FGraphTraversalCounter InitializationCounter;
 	FGraphTraversalCounter CachedBonesCounter;
-	FGraphTraversalCounter UpdateCounter;
 	FGraphTraversalCounter EvaluationCounter;
 
 public:	

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 using System;
 using System.Collections.Generic;
@@ -11,8 +12,6 @@ using EpicGames.UHT.Utils;
 
 namespace EpicGames.UHT.Exporters.CodeGen
 {
-	using static UhtExpressionFactory;
-
 	internal sealed class UhtPackageCodeGeneratorCppFile : UhtPackageCodeGenerator
 	{
 		/// <summary>
@@ -140,12 +139,13 @@ namespace EpicGames.UHT.Exporters.CodeGen
 					}
 				}
 
-				List<UhtObject> linkableObjectsOrdered = [.. Module.Linking!.LinkableObjects
+				ref UhtCodeGenerator.ModuleInfo moduleInfo = ref ModuleInfos[Module.ModuleIndex];
+				List<UhtObject> linkableObjectsOrdered = [.. moduleInfo.LinkableObjects!
 					.Select((int order, UhtObject obj) (p) => (p.Value, p.Key))
 					.OrderBy(p => p.order)
 					.Select(p => p.obj)];
 
-				List<UhtPartial> partials = Module.Packages.SelectMany(p => p.Children.OfType<UhtPartial>().Where(o => o.AlternateObject is null)).ToList();
+				List<UhtPartial> partials = [.. Module.Packages.SelectMany(p => p.Children.OfType<UhtPartial>().Where(o => o.EngineType != UhtEngineType.NativeInterface))];
 
 				if (Session.IsUsingCompiledInObjectFormat(UhtCompiledInObjectFormat.ConstInit))
 				{
@@ -154,7 +154,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 					{
 						builder.Append(GetExternalDecl(obj, UhtSingletonType.ConstInit));
 					}
-					foreach ((UhtObject obj, int index) in Module.Linking!.LinkableObjects)
+					foreach ((UhtObject obj, int index) in moduleInfo.LinkableObjects!)
 					{
 						builder.Append(GetExternalDecl(obj, UhtSingletonType.ConstInit));
 					}
@@ -171,7 +171,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 					foreach (UhtObject obj in linkableObjectsOrdered)
 					{
 						using UhtMacroBlockEmitter macroBlockEmitter = new(builder, obj.DefineScope);
-						builder.AppendLine($"\t{SingletonRef(this, obj, UhtSingletonType.ConstInit)}, ");
+						builder.AppendLine($"\t{this.ConstInitSingletonRef(obj)}, ");
 						if (obj.DefineScope != UhtDefineScope.None)
 						{
 							macroBlockEmitter.SetElse(UhtDefineScope.None);
@@ -192,7 +192,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 						foreach (UhtPartial partial in partials)
 						{
 							using UhtMacroBlockEmitter macroBlockEmitter = new(builder, partial.DefineScope);
-							builder.AppendLine($"\t{SingletonRef(this, partial, UhtSingletonType.ConstInit)}, ");
+							builder.AppendLine($"\t{this.ConstInitSingletonRef(partial)}, ");
 							if (partial.DefineScope != UhtDefineScope.None)
 							{
 								macroBlockEmitter.SetElse(UhtDefineScope.None);
@@ -205,7 +205,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 							""");
 					}
 
-					List<UhtModule> orderedLinkedModules = [.. Module.Linking!.ReferencedModules
+					List<UhtModule> orderedLinkedModules = [.. moduleInfo.ReferencedModules!
 						.Select((int Index, UhtModule M) (p) => (p.Value, p.Key))
 						.OrderBy(p => p.Index)
 						.Select(p => p.M)
@@ -216,16 +216,16 @@ namespace EpicGames.UHT.Exporters.CodeGen
 						builder.AppendLine("#if !IS_MONOLITHIC");
 						foreach (UhtModule otherModule in orderedLinkedModules)
 						{
-							builder.AppendLine($"extern {otherModule.Api}UObject* const {ModuleLinkableObjects(otherModule)}[{otherModule.Linking!.LinkableObjects.Count}];");
+							builder.AppendLine($"extern {otherModule.Api}UObject* const {ModuleLinkableObjects(otherModule)}[{ModuleInfos[otherModule.ModuleIndex].LinkableObjects!.Count}];");
 						}
 
 						builder.AppendLine($$"""
 							const TConstArrayView<UObject* const> {{ModuleLinkedModules(Module)}}[{{orderedLinkedModules.Count}}] = 
 							{
 							""");
-						foreach (UhtModule module in orderedLinkedModules)
+						foreach (UhtModule otherModule in orderedLinkedModules)
 						{
-							builder.AppendLine($"\tMakeArrayView({ModuleLinkableObjects(module)}, {module.Linking!.LinkableObjects.Count}), ");
+							builder.AppendLine($"\tMakeArrayView({ModuleLinkableObjects(otherModule)}, {ModuleInfos[otherModule.ModuleIndex].LinkableObjects!.Count}), ");
 						}
 						builder.AppendLine($$"""
 							};	
@@ -235,7 +235,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 					}
 				}
 
-				builder.AppendLinkingMacros(Session, Module.Linking!.ReferencedModules.Keys);
+				builder.AppendLinkingMacros(Session, moduleInfo.ReferencedModules!.Keys);
 
 				foreach (UhtPackage package in Module.Packages)
 				{
@@ -252,7 +252,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 							.Append("\tUE::CodeGen::ConstInit::FPackageParams{\r\n")
 							.Append("\t\t.Object = UE::CodeGen::ConstInit::FObjectParams{\r\n")
 							.Append("\t\t\t.Flags = RF_Public,\r\n")
-							.Append($"\t\t\t.Class = {ConstInitSingletonRef(this, Session.UPackage)},\r\n")
+							.Append($"\t\t\t.Class = {this.ConstInitSingletonRef(Session.UPackage)},\r\n")
 							.Append("\t\t\t.NameUTF8 = UTF8TEXT(").AppendUTF8LiteralString(package.SourceName).Append("),\r\n")
 							.Append("\t\t\t.Outer = nullptr,\r\n")
 							.Append("\t\t},\r\n")
@@ -307,7 +307,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 					builder.AppendLine($"static UPackage* const Z_Packages_{Module.ShortName}[] = {{");
 					foreach (UhtPackage package in Module.Packages)
 					{
-						builder.AppendLine($"\t{SingletonRef(this, package, UhtSingletonType.ConstInit)}, ");
+						builder.AppendLine($"\t{this.ConstInitSingletonRef(package)}, ");
 					}
 					builder.AppendLine($"}};");
 
@@ -338,7 +338,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 				// Verse registration
 				if (Module.Module.HasVerse)
 				{
-					builder.Append($"namespace {VniModuleStatics(Module)}\r\n");
+					builder.Append($"namespace {Module.VniModuleStatics}\r\n");
 					builder.Append("{\r\n");
 					if (Module.Module.VerseDependencies.Count > 0)
 					{
@@ -354,16 +354,18 @@ namespace EpicGames.UHT.Exporters.CodeGen
 					builder.Append("\t\tUHT,\r\n");
 					builder.Append($"\t\t{Module.Module.Name},\r\n");
 					builder.Append("\t\tName,\r\n");
+					builder.Append($"\t\tTEXT(\"{Module.Module.VerseModulePublicName}\"),\r\n");
 					builder.Append($"\t\tTEXT(\"{Module.Module.VersePath}\"),\r\n");
 					builder.Append($"\t\tEVerseScope::{Module.Module.VerseScope},\r\n");
 					builder.Append($"\t\tTEXT(\"{Module.Module.VerseDirectoryPath}\"),\r\n");
 					builder.Append($"\t\t").Append(Module.Module.VerseDependencies.Count > 0 ? "Dependencies" : "nullptr").Append(",\r\n");
 					builder.Append($"\t\t{Module.Module.VerseDependencies.Count},\r\n");
-					builder.Append($"\t\tnullptr);\r\n");
+					builder.Append($"\t\tnullptr,\r\n");
+					builder.Append($"\t\t{(Module.Module.VerseEnableVNI ? "true" : "false")});\r\n");
 					builder.Append("}\r\n");
 				}
 
-				builder.AppendLinkingMacrosUndef(Session, Module.Linking!.ReferencedModules.Keys);
+				builder.AppendLinkingMacrosUndef(Session, moduleInfo.ReferencedModules!.Keys);
 
 				builder.Append(EnableDeprecationWarnings).Append("\r\n");
 
@@ -405,7 +407,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 		}
 
 		private static SimpleExpression ModuleLinkableObjects(UhtModule module) => new("Z_LinkableObjects_", module.ShortName);
-		private static SimpleExpression ModuleLinkedModules(UhtModule module) => module.Linking!.ReferencedModules.Count == 0
+		private SimpleExpression ModuleLinkedModules(UhtModule module) => ModuleInfos[module.ModuleIndex].ReferencedModules!.Count == 0
 			? new SimpleExpression("", "{}")
 			: new SimpleExpression("Z_LinkedModules_", module.ShortName);
 	}

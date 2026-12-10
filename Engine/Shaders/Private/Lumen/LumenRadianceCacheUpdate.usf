@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "../Common.ush"
 #include "../ShaderPrint.ush"
@@ -13,6 +14,42 @@ RWBuffer<int> RWProbeFreeListAllocator;
 RWBuffer<uint> RWProbeFreeList;
 RWBuffer<float4> RWProbeWorldOffset;
 RWBuffer<uint> RWProbeInterpolationMisses;
+RWBuffer<uint2> RWAllocatedProbeData;
+
+Buffer<uint> ProbeAllocator;
+Buffer<uint2> AllocatedProbeDataBuffer;
+
+#ifdef ClearProbeIndirectionCS
+
+#if CLEAR_VALID_ONLY
+[numthreads(THREADGROUP_SIZE, 1, 1)]
+#else
+[numthreads(THREADGROUP_SIZE, THREADGROUP_SIZE, THREADGROUP_SIZE)]
+#endif
+void ClearProbeIndirectionCS(
+	uint3 GroupId : SV_GroupID,
+	uint3 DispatchThreadId : SV_DispatchThreadID,
+	uint3 GroupThreadId : SV_GroupThreadID)
+{
+#if CLEAR_VALID_ONLY
+	uint ProbeIndex = DispatchThreadId.x;
+
+	if (ProbeIndex < min(ProbeAllocator[0], MaxNumProbes))
+	{
+		FAllocatedProbeData AllocatedProbeData = DecodeAllocatedProbeData(LoadAllocatedProbeData(AllocatedProbeDataBuffer, ProbeIndex));
+
+		if (AllocatedProbeData.bValid)
+		{
+			uint3 ProbeCoord = AllocatedProbeData.ProbeCoord + uint3(AllocatedProbeData.ClipmapIndex * RadianceProbeClipmapResolution, 0, 0);
+			RWRadianceProbeIndirectionTexture[ProbeCoord] = INVALID_PROBE_INDEX;
+		}
+	}
+#else
+	RWRadianceProbeIndirectionTexture[DispatchThreadId] = INVALID_PROBE_INDEX;
+#endif
+}
+
+#endif
 
 #ifdef ClearProbeFreeListCS
 
@@ -35,6 +72,8 @@ void ClearProbeFreeListCS(
 		RWProbeLastUsedFrame[ThreadIndex] = 0;
 		RWProbeWorldOffset[ThreadIndex] = 0;
 
+		StoreAllocatedProbeData(RWAllocatedProbeData, ThreadIndex, GetDefaultAllocatedProbeData());
+
 		#if ADAPTIVE_PROBES
 			RWProbeInterpolationMisses[MaxNumProbes * 0 + ThreadIndex] = 0;
 			RWProbeInterpolationMisses[MaxNumProbes * 1 + ThreadIndex] = 0;
@@ -51,8 +90,6 @@ RWBuffer<uint> RWProbeAdaptiveIndices;
 
 #ifdef UpdateCacheForUsedProbesCS
 
-Buffer<uint> ProbeAllocator;
-Texture3D<uint> LastFrameRadianceProbeIndirectionTexture;
 float4 LastFrameClipmapCornerTWSAndCellSize[RADIANCE_PROBE_MAX_CLIPMAPS];
 uint NumFramesToKeepCachedProbes;
 
@@ -73,22 +110,23 @@ void FreeProbeIndex(uint ProbeIndex)
 	RWProbeFreeList[FreeIndex] = ProbeIndex;
 }
 
-[numthreads(THREADGROUP_SIZE, THREADGROUP_SIZE, THREADGROUP_SIZE)]
+[numthreads(THREADGROUP_SIZE, 1, 1)]
 void UpdateCacheForUsedProbesCS(
 	uint3 GroupId : SV_GroupID,
 	uint3 DispatchThreadId : SV_DispatchThreadID,
 	uint3 GroupThreadId : SV_GroupThreadID)
 {
-	uint ClipmapIndex = DispatchThreadId.x / RadianceProbeClipmapResolution;
-	uint3 LastFrameProbeCoord = uint3(DispatchThreadId.x - ClipmapIndex * RadianceProbeClipmapResolution, DispatchThreadId.yz);
+	uint ProbeIndex = DispatchThreadId.x;
 
-	if (ClipmapIndex < NumRadianceProbeClipmaps && all(LastFrameProbeCoord < RadianceProbeClipmapResolution))
+	if (ProbeIndex < ProbeAllocator[0])
 	{
-		uint3 LastFrameProbeIndirectionTextureCoord = uint3(LastFrameProbeCoord.x + ClipmapIndex * RadianceProbeClipmapResolution, LastFrameProbeCoord.yz);
-		FProbeIndirectionDesc LastFrameProbe = DecodeProbeIndirection(LastFrameRadianceProbeIndirectionTexture.Load(uint4(LastFrameProbeIndirectionTextureCoord, 0)));
+		FAllocatedProbeData AllocatedProbeData = DecodeAllocatedProbeData(LoadAllocatedProbeData(RWAllocatedProbeData, ProbeIndex));
 
-		if (LastFrameProbe.bValid)
+		if (AllocatedProbeData.bValid)
 		{
+			uint ClipmapIndex = AllocatedProbeData.ClipmapIndex;
+			uint3 LastFrameProbeCoord = AllocatedProbeData.ProbeCoord;
+
 			float3 ProbeTranslatedWorldPosition = GetLastFrameProbeTranslatedWorldPosition(LastFrameProbeCoord, ClipmapIndex);
 			int3 ProbeCoord = GetRadianceProbeCoord(ProbeTranslatedWorldPosition, ClipmapIndex);
 
@@ -98,7 +136,7 @@ void UpdateCacheForUsedProbesCS(
 			{
 				uint3 ProbeIndirectionTextureCoord = uint3(ProbeCoord.x + ClipmapIndex * RadianceProbeClipmapResolution, ProbeCoord.yz);
 				uint ProbeUsedMarker = RWRadianceProbeIndirectionTexture[ProbeIndirectionTextureCoord];
-				uint LastUsedFrameNumber = RWProbeLastUsedFrame[LastFrameProbe.ProbeIndex];
+				uint LastUsedFrameNumber = RWProbeLastUsedFrame[ProbeIndex];
 
 				uint NumFramesToKeepCachedProbesHeuristic = NumFramesToKeepCachedProbes;
 
@@ -113,52 +151,61 @@ void UpdateCacheForUsedProbesCS(
 					|| FrameNumber - LastUsedFrameNumber < NumFramesToKeepCachedProbes)
 				{
 					bReused = true;
+					AllocatedProbeData.ProbeCoord = ProbeCoord;
 
 					if (ProbeUsedMarker == USED_PROBE_INDEX)
 					{
-						RWProbeLastUsedFrame[LastFrameProbe.ProbeIndex] = FrameNumber;
+						RWProbeLastUsedFrame[ProbeIndex] = FrameNumber;
 					}
 	
-					#if ADAPTIVE_PROBES
-						uint CompactedIndex = 0;
-						// Free adaptive probes if they haven't been used and compact the list
-						for (uint i = 0; i < LastFrameProbe.NumAdaptiveProbes; i++)
+				#if ADAPTIVE_PROBES
+					uint CompactedIndex = 0;
+					// Free adaptive probes if they haven't been used and compact the list
+					for (uint SlotIndex = 0; SlotIndex < AllocatedProbeData.NumAdaptiveProbes; ++SlotIndex)
+					{
+						uint AdaptiveProbeIndex = RWProbeAdaptiveIndices[ProbeIndex * MAX_ADAPTIVE_PROBES + SlotIndex];
+						uint LastUsedFrameNumber = RWProbeLastUsedFrame[AdaptiveProbeIndex];
+
+						if (FrameNumber - LastUsedFrameNumber >= NumFramesToKeepCachedProbes)
 						{
-							uint AdaptiveProbeIndex = RWProbeAdaptiveIndices[LastFrameProbe.ProbeIndex * MAX_ADAPTIVE_PROBES + i];
-							uint LastUsedFrameNumber = RWProbeLastUsedFrame[AdaptiveProbeIndex];
-
-							if (FrameNumber - LastUsedFrameNumber >= NumFramesToKeepCachedProbes)
-							{
-								FreeProbeIndex(AdaptiveProbeIndex);
-							}
-							else
-							{
-								if (i != CompactedIndex)
-								{
-									RWProbeAdaptiveIndices[LastFrameProbe.ProbeIndex * MAX_ADAPTIVE_PROBES + CompactedIndex] = AdaptiveProbeIndex;
-								}
-							
-								CompactedIndex++;
-							}
+							FreeProbeIndex(AdaptiveProbeIndex);
 						}
-			
-						LastFrameProbe.NumAdaptiveProbes = CompactedIndex;
-					#endif
+						else
+						{
+							if (SlotIndex != CompactedIndex)
+							{
+								RWProbeAdaptiveIndices[ProbeIndex * MAX_ADAPTIVE_PROBES + CompactedIndex] = AdaptiveProbeIndex;
+							}
 
-					RWRadianceProbeIndirectionTexture[ProbeIndirectionTextureCoord] = EncodeProbeIndirection(LastFrameProbe);
+							++CompactedIndex;
+						}
+					}
+
+					AllocatedProbeData.NumAdaptiveProbes = CompactedIndex;
+				#endif
+
+					FProbeIndirectionDesc NewIndirection;
+					NewIndirection.ProbeIndex = ProbeIndex;
+					NewIndirection.NumAdaptiveProbes = AllocatedProbeData.NumAdaptiveProbes;
+					NewIndirection.bValid = true;
+					RWRadianceProbeIndirectionTexture[ProbeIndirectionTextureCoord] = EncodeProbeIndirection(NewIndirection);
+
+					// Reused probes will be processed again in AllocateUsedProbesCS where their AllocatedProbeData will be updated
 				}
 			}
 
 			if (!bReused)
 			{
-				FreeProbeIndex(LastFrameProbe.ProbeIndex);
+				FreeProbeIndex(ProbeIndex);
 
-				#if ADAPTIVE_PROBES
-				for (uint i = 0; i < LastFrameProbe.NumAdaptiveProbes; i++)
+			#if ADAPTIVE_PROBES
+				for (uint SlotIndex = 0; SlotIndex < AllocatedProbeData.NumAdaptiveProbes; ++SlotIndex)
 				{
-					FreeProbeIndex(RWProbeAdaptiveIndices[LastFrameProbe.ProbeIndex * MAX_ADAPTIVE_PROBES + i]);
+					FreeProbeIndex(RWProbeAdaptiveIndices[ProbeIndex * MAX_ADAPTIVE_PROBES + SlotIndex]);
 				}
-				#endif
+			#endif
+
+				StoreAllocatedProbeData(RWAllocatedProbeData, ProbeIndex, GetDefaultAllocatedProbeData());
 			}
 		}
 	}
@@ -267,7 +314,7 @@ uint AllocateProbeIndex()
 
 Buffer<uint> LastFrameProbeInterpolationMisses;
 
-void UpdatePriorityHistogram(uint LastTracedFrameIndex, uint LastUsedFrameIndex, uint ClipmapIndex, uint3 ProbeCoord)
+uint2 UpdatePriorityHistogram(uint LastTracedFrameIndex, uint LastUsedFrameIndex, uint ClipmapIndex, uint3 ProbeCoord)
 {
 	// Update histogram
 	const uint PriorityBucketIndex = GetPriorityBucketIndex(LastTracedFrameIndex, LastUsedFrameIndex, ClipmapIndex);
@@ -280,6 +327,8 @@ void UpdatePriorityHistogram(uint LastTracedFrameIndex, uint LastUsedFrameIndex,
 		// Cost of updating all probes in the first bucket if they would be all force downsampled
 		InterlockedAdd(RWMinNewProbeTraceCost[0], PROBE_TRACE_COST_DOWNSAMPLED);
 	}
+
+	return uint2(PriorityBucketIndex, ProbeTraceCost);
 }
 
 /** 
@@ -305,6 +354,8 @@ void AllocateUsedProbesCS(
 			ProbeIndirection.NumAdaptiveProbes = 0;
 			ProbeIndirection.bValid = false;
 
+			uint2 ProbePriorityAndTraceCost = 0;
+
 			// If the probe is marked as used but wasn't modified in UpdateCacheForUsedProbesCS then we need to allocate a new probe
 			if (EncodedProbeIndirection == USED_PROBE_INDEX)
 			{
@@ -320,7 +371,7 @@ void AllocateUsedProbesCS(
 					RWProbeLastUsedFrame[ProbeIndirection.ProbeIndex] = LastUsedFrameIndex;
 					RWProbeWorldOffset[ProbeIndirection.ProbeIndex] = 0;
 
-					UpdatePriorityHistogram(LastTracedFrameIndex, LastUsedFrameIndex, ClipmapIndex, ProbeCoord);
+					ProbePriorityAndTraceCost = UpdatePriorityHistogram(LastTracedFrameIndex, LastUsedFrameIndex, ClipmapIndex, ProbeCoord);
 				}
 			}
 			else
@@ -330,9 +381,9 @@ void AllocateUsedProbesCS(
 				uint LastTracedFrameIndex = RWProbeLastTracedFrame[ProbeIndirection.ProbeIndex];
 				uint LastUsedFrameIndex = RWProbeLastUsedFrame[ProbeIndirection.ProbeIndex];
 
-				UpdatePriorityHistogram(LastTracedFrameIndex, LastUsedFrameIndex, ClipmapIndex, ProbeCoord);
+				ProbePriorityAndTraceCost = UpdatePriorityHistogram(LastTracedFrameIndex, LastUsedFrameIndex, ClipmapIndex, ProbeCoord);
 
-				#if ADAPTIVE_PROBES
+			#if ADAPTIVE_PROBES
 				// Update histogram for this probe's adaptive probes
 				for (uint i = 0; i < ProbeIndirection.NumAdaptiveProbes; i++)
 				{
@@ -373,12 +424,22 @@ void AllocateUsedProbesCS(
 						ProbeIndirection.NumAdaptiveProbes++;
 					}
 				}
-				#endif
+			#endif
 			}
 
 			if (ProbeIndirection.ProbeIndex < MaxNumProbes)
 			{
 				RWRadianceProbeIndirectionTexture[DispatchThreadId] = EncodeProbeIndirection(ProbeIndirection);
+
+				FAllocatedProbeData AllocatedProbeData;
+				AllocatedProbeData.ProbeCoord = ProbeCoord;
+				AllocatedProbeData.ClipmapIndex = ClipmapIndex;
+				AllocatedProbeData.NumAdaptiveProbes = ProbeIndirection.NumAdaptiveProbes;
+				AllocatedProbeData.PriorityBucketIndex = ProbePriorityAndTraceCost.x;
+				AllocatedProbeData.ProbeTraceCost = ProbePriorityAndTraceCost.y;
+				AllocatedProbeData.bValid = true;
+
+				StoreAllocatedProbeData(RWAllocatedProbeData, ProbeIndirection.ProbeIndex, EncodeAllocatedProbeData(AllocatedProbeData));
 			}
 			else
 			{
@@ -391,6 +452,8 @@ void AllocateUsedProbesCS(
 #endif
 
 #ifdef SelectMaxPriorityBucketCS
+
+RWBuffer<uint> RWDispatchAllocatedProbesIndirectArgs;
 
 /** 
  * Compute max bucket histogram to update and how many tiles should be updated in that last bucket 
@@ -423,6 +486,8 @@ void SelectMaxPriorityBucketCS(
 
 		RWMaxUpdateBucket[0] = PriorityBucketIndex;
 		RWMaxTracesFromMaxUpdateBucket[0] = NumTracesFromPriorityBucket;
+
+		WriteDispatchIndirectArgs(RWDispatchAllocatedProbesIndirectArgs, 0, DivideAndRoundUp64(min(ProbeAllocator[0], MaxNumProbes)), 1, 1);
 	}
 }
 
@@ -434,64 +499,73 @@ Buffer<uint> ProbeAdaptiveIndices;
 
 uint MaxProbesToTrace;
 
-void AllocateProbeTraces(uint ProbeTraceCost, uint ProbeIndex, uint ClipmapIndex, uint3 ProbeCoord)
+void AllocateProbeTraces(int PriorityBucketIndex, uint ProbeTraceCost, uint ProbeIndex, uint ClipmapIndex, uint3 ProbeCoord)
 {
-	if (ProbeIndex < MaxNumProbes)
+	const uint MaxUpdateBucketIndex = MaxUpdateBucket[0];
+	const uint LocalMaxTracesFromMaxUpdateBucket = MaxTracesFromMaxUpdateBucket[0];
+
+	if (PriorityBucketIndex < 0)
 	{
-		const uint MaxUpdateBucketIndex = MaxUpdateBucket[0];
-		const uint LocalMaxTracesFromMaxUpdateBucket = MaxTracesFromMaxUpdateBucket[0];
 		const uint LastTracedFrameIndex = RWProbeLastTracedFrame[ProbeIndex];
 		const uint LastUsedFrameIndex = ProbeLastUsedFrame[ProbeIndex];
 
 		// Update everything up to the max selected priority bucket
-		const uint PriorityBucketIndex = GetPriorityBucketIndex(LastTracedFrameIndex, LastUsedFrameIndex, ClipmapIndex);
+		PriorityBucketIndex = GetPriorityBucketIndex(LastTracedFrameIndex, LastUsedFrameIndex, ClipmapIndex);
+	}
 
-		bool bTraceProbe = PriorityBucketIndex <= MaxUpdateBucketIndex;
-		bool bForceDownsampleProbe = false;
+	bool bTraceProbe = PriorityBucketIndex <= MaxUpdateBucketIndex;
+	bool bForceDownsampleProbe = false;
 
-		// Can't trace more than MaxTracesFromMaxUpdateBucket from the last bucket
-        if (bTraceProbe)
+	// Can't trace more than MaxTracesFromMaxUpdateBucket from the last bucket
+    if (bTraceProbe)
+    {
+		if (PriorityBucketIndex == MaxUpdateBucketIndex && MaxUpdateBucketIndex > 0)
         {
-			if (PriorityBucketIndex == MaxUpdateBucketIndex && MaxUpdateBucketIndex > 0)
+            // Accumulate allocated probe trace cost for the last bucket
+            uint ProbeTraceAllocatedFromMaxUpdateBucket = 0;
+            InterlockedAdd(RWProbesToUpdateTraceCost[1], ProbeTraceCost, ProbeTraceAllocatedFromMaxUpdateBucket);
+
+            if (ProbeTraceAllocatedFromMaxUpdateBucket + ProbeTraceCost > LocalMaxTracesFromMaxUpdateBucket)
             {
-                // Accumulate allocated probe trace cost for the last bucket
-                uint ProbeTraceAllocatedFromMaxUpdateBucket = 0;
-                InterlockedAdd(RWProbesToUpdateTraceCost[1], ProbeTraceCost, ProbeTraceAllocatedFromMaxUpdateBucket);
-
-                if (ProbeTraceAllocatedFromMaxUpdateBucket + ProbeTraceCost > LocalMaxTracesFromMaxUpdateBucket)
-                {
-                    bTraceProbe = false;
-                }
+                bTraceProbe = false;
             }
-			else if (PriorityBucketIndex == 0)
-			{
-				// Special case for the first bucket.
-				// It contains probes without valid data so all those probes need to be updated.
-
-				uint PrevMinNewProbeTraceCost = 0;
-                InterlockedAdd(RWMinNewProbeTraceCost[0], ProbeTraceCost - PROBE_TRACE_COST_DOWNSAMPLED, PrevMinNewProbeTraceCost);
-
-				// Downsample anything exceeding allowed budget in order to keep performance reasonable
-				if (PrevMinNewProbeTraceCost + ProbeTraceCost - PROBE_TRACE_COST_DOWNSAMPLED > GetProbeTraceCostBudget())
-				{
-					bForceDownsampleProbe = true;
-				}
-			}
         }
-			
-		if (bTraceProbe)
+		else if (PriorityBucketIndex == 0)
 		{
-			InterlockedAdd(RWProbesToUpdateTraceCost[0], ProbeTraceCost);
+			// Special case for the first bucket.
+			// It contains probes without valid data so all those probes need to be updated.
 
-			uint TraceIndex;
-			InterlockedAdd(RWProbeTraceAllocator[0], 1, TraceIndex); 
+			uint PrevMinNewProbeTraceCost = 0;
+            InterlockedAdd(RWMinNewProbeTraceCost[0], ProbeTraceCost - PROBE_TRACE_COST_DOWNSAMPLED, PrevMinNewProbeTraceCost);
 
-			if (TraceIndex < MaxProbesToTrace)
+			// Downsample anything exceeding allowed budget in order to keep performance reasonable
+			if (PrevMinNewProbeTraceCost + ProbeTraceCost - PROBE_TRACE_COST_DOWNSAMPLED > GetProbeTraceCostBudget())
 			{
-				float3 ProbeTranslatedWorldPosition = GetProbeTranslatedWorldPositionNoOffset(ProbeCoord, ClipmapIndex);
-				RWProbeTraceData[TraceIndex] = PackProbeTraceData(ProbeTranslatedWorldPosition, ClipmapIndex, ProbeIndex, bForceDownsampleProbe);
-				RWProbeLastTracedFrame[ProbeIndex] = FrameNumber;
+				bForceDownsampleProbe = true;
 			}
+		}
+    }
+			
+	if (bTraceProbe)
+	{
+		InterlockedAdd(RWProbesToUpdateTraceCost[0], ProbeTraceCost);
+
+		uint TraceIndex;
+		InterlockedAdd(RWProbeTraceAllocator[0], 1, TraceIndex); 
+
+		if (TraceIndex < MaxProbesToTrace)
+		{
+			float3 ProbeTranslatedWorldPosition = GetProbeTranslatedWorldPositionNoOffset(ProbeCoord, ClipmapIndex);
+
+			FProbeTraceData TraceData;
+			TraceData.ProbeTranslatedWorldCenter = ProbeTranslatedWorldPosition;
+			TraceData.ClipmapIndex = ClipmapIndex;
+			TraceData.ProbeIndex = ProbeIndex;
+			TraceData.bForceDownsample = bForceDownsampleProbe;
+			TraceData.bFirstTrace = PriorityBucketIndex == 0;
+
+			RWProbeTraceData[TraceIndex] = PackProbeTraceData(TraceData);
+			RWProbeLastTracedFrame[ProbeIndex] = FrameNumber;
 		}
 	}
 }
@@ -499,31 +573,36 @@ void AllocateProbeTraces(uint ProbeTraceCost, uint ProbeIndex, uint ClipmapIndex
 /**
  * Iterate again over all probes and update them based on the histogram priority max update bucket
  */
-[numthreads(THREADGROUP_SIZE, THREADGROUP_SIZE, THREADGROUP_SIZE)]
+[numthreads(THREADGROUP_SIZE, 1, 1)]
 void AllocateProbeTracesCS(
 	uint3 GroupId : SV_GroupID,
 	uint3 DispatchThreadId : SV_DispatchThreadID,
 	uint3 GroupThreadId : SV_GroupThreadID)
 {
-	uint ClipmapIndex = DispatchThreadId.x / RadianceProbeClipmapResolution;
-	uint3 ProbeCoord = uint3(DispatchThreadId.x - ClipmapIndex * RadianceProbeClipmapResolution, DispatchThreadId.y, DispatchThreadId.z);
+	uint ProbeIndex = DispatchThreadId.x;
 
-	if (ClipmapIndex < NumRadianceProbeClipmaps && all(ProbeCoord < RadianceProbeClipmapResolution))
+	if (ProbeIndex < min(ProbeAllocator[0], MaxNumProbes))
 	{
-		const FProbeIndirectionDesc ProbeIndirection = DecodeProbeIndirection(RadianceProbeIndirectionTexture[DispatchThreadId]);
-		float3 ProbeTranslatedWorldPositionForCost = GetProbeTranslatedWorldPositionNoOffset(ProbeCoord, ClipmapIndex);
-		const uint ProbeTraceCost = GetProbeTraceCost(ProbeTranslatedWorldPositionForCost);
+		FAllocatedProbeData AllocatedProbeData = DecodeAllocatedProbeData(LoadAllocatedProbeData(AllocatedProbeDataBuffer, ProbeIndex));
 
-		AllocateProbeTraces(ProbeTraceCost, ProbeIndirection.ProbeIndex, ClipmapIndex, ProbeCoord);
+		if (AllocatedProbeData.bValid)
+		{
+			uint3 ProbeCoord = AllocatedProbeData.ProbeCoord;
+			uint ClipmapIndex = AllocatedProbeData.ClipmapIndex;
+			uint PriorityBucketIndex = AllocatedProbeData.PriorityBucketIndex;
+			uint ProbeTraceCost = AllocatedProbeData.ProbeTraceCost;
+
+			AllocateProbeTraces(PriorityBucketIndex, ProbeTraceCost, ProbeIndex, ClipmapIndex, ProbeCoord);
 
 		#if ADAPTIVE_PROBES
-		//@todo - always downsample adaptive probes
-		for (uint i = 0; i < ProbeIndirection.NumAdaptiveProbes; i++)
-		{
-			uint AdaptiveProbeIndex = ProbeAdaptiveIndices[ProbeIndirection.ProbeIndex * MAX_ADAPTIVE_PROBES + i];
-			AllocateProbeTraces(ProbeTraceCost, AdaptiveProbeIndex, ClipmapIndex, ProbeCoord);
-		}
+			//@todo - always downsample adaptive probes
+			for (uint SlotIndex = 0; SlotIndex < AllocatedProbeData.NumAdaptiveProbes; ++SlotIndex)
+			{
+				uint AdaptiveProbeIndex = ProbeAdaptiveIndices[ProbeIndex * MAX_ADAPTIVE_PROBES + SlotIndex];
+				AllocateProbeTraces(-1, ProbeTraceCost, AdaptiveProbeIndex, ClipmapIndex, ProbeCoord);
+			}
 		#endif
+		}
 	}
 }
 

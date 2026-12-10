@@ -1,21 +1,11 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Graph/Nodes/DisplayClusterMovieGraphDeferredPassNode.h"
 
-#include "Graph/DisplayClusterMovieGraphRenderCameraSource.h"
-#include "Graph/Renderers/DisplayClusterMovieGraphDeferredPass.h"
-#include "Render/Viewport/IDisplayClusterViewport.h"
-
-#include "Graph/MovieGraphPipeline.h"
-#include "MoviePipelineTelemetry.h"
-#include "MoviePipelineUtils.h"
-#include "MovieRenderPipelineCoreModule.h"
-
-#include "EngineUtils.h"
-#include "LevelSequence.h"
-#include "LevelSequencePlayer.h"
-#include "MovieScene.h"
-#include "MovieSceneBinding.h"
+#include "Graph/Nodes/DisplayClusterMovieGraphRenderPassNodeHelper.h"
+#include "Graph/Renderers/DisplayClusterMovieGraphPass.h"
+#include "UObject/ObjectSaveContext.h"
 
 
 UDisplayClusterMovieGraphDeferredRenderPassNode::UDisplayClusterMovieGraphDeferredRenderPassNode()
@@ -25,48 +15,35 @@ UDisplayClusterMovieGraphDeferredRenderPassNode::UDisplayClusterMovieGraphDeferr
 
 UDisplayClusterMovieGraphDeferredRenderPassNode::~UDisplayClusterMovieGraphDeferredRenderPassNode() = default;
 
-void UDisplayClusterMovieGraphDeferredRenderPassNode::SetupImpl(const FMovieGraphRenderPassSetupData& InSetupData)
+void UDisplayClusterMovieGraphDeferredRenderPassNode::PostLoad()
 {
-	Super::SetupImpl(InSetupData);
+	Super::PostLoad();
+
+	FDisplayClusterMovieGraphRenderPassNodeHelper::PostLoad(*this);
 }
 
-void UDisplayClusterMovieGraphDeferredRenderPassNode::TeardownImpl()
+void UDisplayClusterMovieGraphDeferredRenderPassNode::PreSave(FObjectPreSaveContext SaveContext)
 {
-	Super::TeardownImpl();
+	FDisplayClusterMovieGraphRenderPassNodeHelper::SyncRootActorClass(*this);
+
+	Super::PreSave(SaveContext);
 }
 
 TSharedPtr<FMovieGraphRenderCameraSource> UDisplayClusterMovieGraphDeferredRenderPassNode::CreateRenderCameraSourceImpl(
 	const UMovieGraphPipeline* InMovieGraphPipeline,
 	const UMovieGraphEvaluatedConfig* InEvaluatedConfig)
 {
-	// Camera source is per-instance — the CDO has no shot context to initialize against.
-	if (IsTemplate(RF_ClassDefaultObject))
-	{
-		return nullptr;
-	}
-
-	// Lazy-initialize once per shot. bRenderCameraSourceInitialized guards against
-	// re-initialization if Initialize() fails (RenderCameraSource stays null in that case,
-	// and the renderer falls back to default sequence cameras).
-	if (!bRenderCameraSourceInitialized && InMovieGraphPipeline)
-	{
-		bRenderCameraSourceInitialized = true;
-
-		TSharedPtr<FDisplayClusterMovieGraphRenderCameraSource> NewRenderCameraSource =
-			MakeShared<FDisplayClusterMovieGraphRenderCameraSource>();
-
-		if (NewRenderCameraSource->Initialize(*this, InMovieGraphPipeline, InEvaluatedConfig))
-		{
-			RenderCameraSource = NewRenderCameraSource;
-		}
-	}
-
-	return RenderCameraSource;
+	return FDisplayClusterMovieGraphRenderPassNodeHelper::CreateRenderCameraSource(*this, InMovieGraphPipeline, InEvaluatedConfig);
 }
 
 TUniquePtr<UE::MovieGraph::Rendering::FMovieGraphImagePassBase> UDisplayClusterMovieGraphDeferredRenderPassNode::CreateInstance() const
 {
 	return MakeUnique<UE::MovieGraph::Rendering::FDisplayClusterMovieGraphDeferredPass>();
+}
+
+bool UDisplayClusterMovieGraphDeferredRenderPassNode::GetAllowOCIO() const
+{
+	return FDisplayClusterMovieGraphRenderPassNodeHelper::GetAllowOCIO(*this) && Super::GetAllowOCIO();
 }
 
 #if WITH_EDITOR
@@ -77,23 +54,7 @@ FText UDisplayClusterMovieGraphDeferredRenderPassNode::GetNodeTitle(const bool b
 
 void UDisplayClusterMovieGraphDeferredRenderPassNode::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
 {
-	static const FName PropMemberName_RootActor = GET_MEMBER_NAME_CHECKED(UDisplayClusterMovieGraphDeferredRenderPassNode, RootActorRef);
-
-	if (PropertyChangedEvent.Property
-		&& PropertyChangedEvent.Property->GetFName() == PropMemberName_RootActor)
-	{
-		if (RootActorRef.IsNull())
-		{
-			// Path was cleared: drop the cached class.
-			RootActorClassRef = nullptr;
-		}
-		else if (RootActorRef.IsValid())
-		{
-			// Path is set and the asset is loaded: capture the class now.
-			RootActorClassRef = RootActorRef->GetClass();
-		}
-		// else: path is set but asset is not yet loaded; keep the existing RootActorClassRef.
-	}
+	FDisplayClusterMovieGraphRenderPassNodeHelper::PostEditChangeProperty(*this, PropertyChangedEvent);
 
 	Super::PostEditChangeProperty(PropertyChangedEvent);
 }
@@ -104,19 +65,12 @@ void UDisplayClusterMovieGraphDeferredRenderPassNode::GetFormatResolveArgs(FMovi
 {
 	Super::GetFormatResolveArgs(OutMergedFormatArgs, InRenderDataIdentifier);
 
-	if (HasAnyFlags(RF_ClassDefaultObject))
-	{
-		// this is the CDO
-		FDisplayClusterMovieGraphRenderCameraSource::GetFormatResolveArgs(InRenderDataIdentifier, OutMergedFormatArgs);
-	}
+	FDisplayClusterMovieGraphRenderPassNodeHelper::GetFormatResolveArgs(*this, OutMergedFormatArgs, InRenderDataIdentifier);
 }
 
 void UDisplayClusterMovieGraphDeferredRenderPassNode::UpdateTelemetry(FMoviePipelineShotRenderTelemetry* InTelemetry) const
 {
 	Super::UpdateTelemetry(InTelemetry);
 
-	if (InTelemetry)
-	{
-		InTelemetry->bUsesNDisplay = true;
-	}
+	FDisplayClusterMovieGraphRenderPassNodeHelper::UpdateTelemetry(InTelemetry);
 }

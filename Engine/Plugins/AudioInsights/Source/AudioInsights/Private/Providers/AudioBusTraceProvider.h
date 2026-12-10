@@ -1,9 +1,13 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
 #include "AudioInsightsTraceProviderBase.h"
+#include "Containers/Array.h"
+#include "Containers/ArrayView.h"
 #include "Messages/AudioBusTraceMessages.h"
+#include "Queries/AudioInsightsQueryTypes.h"
 #include "UObject/NameTypes.h"
 
 #if WITH_EDITOR
@@ -24,6 +28,13 @@ namespace UE::Audio::Insights
 		virtual UE::Trace::IAnalyzer* ConstructAnalyzer(TraceServices::IAnalysisSession& InSession) override;
 
 		void RequestEntriesUpdate();
+
+		// Latest values of the audio buses InFilter matches on the device it selects. In the editor this includes every audio bus asset, active or not.
+		TArray<FAudioInsightsAudioBus> Find(const FAudioInsightsAudioBusFilter& InFilter) const;
+
+		// One series per matched audio bus and requested parameter (per channel for Envelope), read from the cache. Audio bus alive pings are not
+		// analyzed, so buses are matched from the current entries and every start message the cache holds up to InEndTime.
+		TArray<FAudioInsightsHistorySeries> GetHistory(const FAudioInsightsAudioBusFilter& InFilter, TConstArrayView<EAudioInsightsAudioBusParameter> InParameters, const double InStartTime, const double InEndTime) const;
 
 		DECLARE_DELEGATE_OneParam(FOnAudioBusChanged, const uint32 /*AudioBusId*/);
 		FOnAudioBusChanged OnAudioBusAdded;

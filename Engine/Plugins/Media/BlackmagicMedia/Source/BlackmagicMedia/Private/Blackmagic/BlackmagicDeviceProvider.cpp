@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "BlackmagicDeviceProvider.h"
 
@@ -486,7 +487,6 @@ FText FBlackmagicDeviceProvider::ToText(const FMediaIOConnection& InConnection) 
 	{
 		return FText::Format(LOCTEXT("FMediaIOConnectionToText", "{0} [device{1}]")
 			, FText::FromName(InConnection.Device.DeviceName)
-			, LOCTEXT("Device", "device")
 			, FText::AsNumber(InConnection.Device.DeviceIdentifier)
 			);
 	}

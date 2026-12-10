@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -141,6 +142,16 @@ namespace Audio
 		const FChannelTypeFamily* GetDefaultChild() const { return DefaultChild; }
 
 		/**
+		 * If this type is its parent's default child, clear the parent's DefaultChild back-pointer
+		 * (so the parent can accept a new default child later). Called by the registry when this
+		 * type is unregistered — otherwise the parent keeps a dangling DefaultChild and a later
+		 * re-registration of a default child trips the FChannelTypeFamily ctor's
+		 * check(DefaultChild == nullptr). Const because it mutates the parent, not this.
+		 */
+		UE_EXPERIMENTAL(5.8,"AudioChannelAgnosticCore is experimental and in flux")
+		AUDIOCHANNELAGNOSTICCORE_API void DetachFromParentDefault() const;
+
+		/**
 		 * Num of channels  
 		 * @return >= 0
 		 */
@@ -245,7 +256,7 @@ namespace Audio
 		AUDIOCHANNELAGNOSTICCORE_API FDiscreteChannelTypeFamily(const FName& InUniqueName, FChannelTypeFamily* InParentType, const FString& InFriendlyName,
 			const TArray<FSpeaker>& InOrder, const bool bIsParentsDefault, const bool bIsAbstract);
 
-		UE_EXPERIMENTAL(5.8,"AudioChannelAgnosticCore is experimental and in flux")
+		UE_EXPERIMENTAL_OVERRIDE(5.8, "AudioChannelAgnosticCore is experimental and in flux")
 		AUDIOCHANNELAGNOSTICCORE_API virtual ~FDiscreteChannelTypeFamily() override;
 		
 		/**
@@ -294,8 +305,8 @@ namespace Audio
 		 * Get the function used for translating/transcoding between this and the "To" type.
 		 * @param InToType The Type we are transcoding into.
 		 * @return The Function Object. (this will be not be set if a function wasn't returned)
-		 */	
-		UE_EXPERIMENTAL(5.8,"AudioChannelAgnosticCore is experimental and in flux")
+		 */
+		UE_EXPERIMENTAL_OVERRIDE(5.8, "AudioChannelAgnosticCore is experimental and in flux")
 		AUDIOCHANNELAGNOSTICCORE_API virtual TOptional<FChannelName> GetChannelName(const int32 InChannelIndex) const override;
 
 		/**
@@ -313,7 +324,7 @@ namespace Audio
 			return Ids;
 		}
 
-		UE_EXPERIMENTAL(5.8,"AudioChannelAgnosticCore is experimental and in flux")
+		UE_EXPERIMENTAL_OVERRIDE(5.8, "AudioChannelAgnosticCore is experimental and in flux")
 		virtual void Accept(IChannelTypeVisitor& InVisitor) const override
 		{
 			PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
@@ -321,12 +332,10 @@ namespace Audio
 			PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 		}
 
-		UE_EXPERIMENTAL(5.8,"AudioChannelAgnosticCore is experimental and in flux")
+		UE_EXPERIMENTAL_OVERRIDE(5.8, "AudioChannelAgnosticCore is experimental and in flux")
 		virtual const IPanner* GetPanner(const FGetPannerParams& InParams ={}) const override
 		{
-			PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
-			return Panner.Get();	
-			PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
+			return Panner.Get();
 		}
 
 	protected:

@@ -1,10 +1,14 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
 #include "StateTreeState.h"
 #include "StateTreeEditorPropertyBindings.h"
 #include "StateTreeEditorTypes.h"
+#include "StateTreeEditorResult.h"
+#include "StateTreeDelegate.h"
+#include "Misc/Optional.h"
 #include "Debugger/StateTreeDebuggerTypes.h"
 #include "StateTreeEditorData.generated.h"
 
@@ -15,6 +19,8 @@ struct FStateTreeBindableStructDesc;
 class UStateTreeEditorDataExtension;
 class UStateTreeEditorSchema;
 class UStateTreeSchema;
+
+namespace UE::StateTree::Editor::GraphView{ class UHierarchyGraph; }
 
 namespace UE::StateTree::Editor
 {
@@ -30,7 +36,7 @@ namespace UE::StateTree::Compiler::Private
 	class FCompilerManagerImpl;
 }
 
-USTRUCT()
+USTRUCT(meta = (PythonType))
 struct FStateTreeEditorBreakpoint
 {
 	GENERATED_BODY()
@@ -43,11 +49,11 @@ struct FStateTreeEditorBreakpoint
 	}
 
 	/** Unique Id of the Node or State associated to the breakpoint. */
-	UPROPERTY()
+	UPROPERTY(meta = (PythonReadOnly))
 	FGuid ID;
 
 	/** The event type that should trigger the breakpoint (e.g. OnEnter, OnExit, etc.). */
-	UPROPERTY()
+	UPROPERTY(meta = (PythonReadOnly))
 	EStateTreeBreakpointType BreakpointType = EStateTreeBreakpointType::Unset;
 };
 
@@ -129,6 +135,7 @@ public:
 #endif
 
 	/** @return the public parameters ID that could be used for bindings within the Tree. */
+	UFUNCTION(Category = "StateTree|Bindings", meta = (PythonCallable))
 	FGuid GetRootParametersGuid() const
 	{
 		return RootParametersGuid;
@@ -198,6 +205,15 @@ public:
 	UE_API EStateTreeVisitor VisitStateBindings(TNotNull<const UStateTreeState*> State, TFunctionRef<EStateTreeVisitor(TNotNull<const UStateTreeState*> State, const FStateTreePropertyPathBinding& Binding, const FStateTreeBindableStructDesc& BindingTargetNodeDesc, const FStateTreeDataView BindingTargetNodeValue)> InFunc) const;
 
 	/**
+	 * Find a node inside the global level (evaluators, global tasks)
+	 * and in all states (enter conditions, transition conditions, considerations, tasks, and the single task)
+	 * and in all bindings (property functions).
+	 * @param ID the FStateTreeEditorNode::ID of the node.
+	 * @return the pointer of the node, null if it could not be found.
+	 */
+	UE_API FStateTreeEditorNode* FindNode(FGuid ID);
+
+	/**
 	 * Returns array of nodes along the execution path, up to the TargetStruct.
 	 * @param Path The states to visit during the check
 	 * @param TargetStructID The ID of the node where to stop.
@@ -243,7 +259,7 @@ public:
 	}
 
 	/** Find the first extension of the requested type. */
-	UFUNCTION(BlueprintCallable, Category = "StateTree|Extension", Meta = (DisplayName="Get Extension", DeterminesOutputType = "ExtensionType"))
+	UFUNCTION(BlueprintCallable, Category = "StateTree|Extension", Meta = (DisplayName="Get Extension", ScriptName = "GetExtension", DeterminesOutputType = "ExtensionType"))
 	UE_API UStateTreeEditorDataExtension* K2_GetExtension(TSubclassOf<UStateTreeEditorDataExtension> ExtensionType);
 
 	/** Make sure the child and parent states are pointing to each other. */
@@ -266,7 +282,7 @@ public:
 	// StateTree Builder API
 
 	/**
-	 * Adds new Subtree with specified name.
+	 * Adds new sub tree with specified name.
 	 * @return Pointer to the new Subtree.
 	 */
 	UStateTreeState& AddSubTree(const FName Name, EStateTreeStateType StateType = EStateTreeStateType::State)
@@ -280,40 +296,123 @@ public:
 	}
 
 	/**
+	 * Adds new sub tree with specified name.
+	 * @note You must call UStateTreeEditingSubsystem::MarkAsModified to notify the system that the tree has been modified.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "StateTree", meta = (DisplayName = "Add Sub Tree", ScriptName = "AddSubTree"))
+	UE_API UStateTreeState* K2_AddSubTree(FName Name, EStateTreeStateType StateType);
+
+	/**
+	 * Moves an existing sub tree to a specific location in the sub tree list.
+	 * @return true if moved; false when the subtree is already at that index.
+	 * @note You must call UStateTreeEditingSubsystem::MarkAsModified to notify the system that the tree has been modified.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "StateTree", meta = (DisplayName = "Move Sub Tree", ScriptName = "MoveSubTree"))
+	UE_API bool K2_MoveSubTree(UStateTreeState* SubTree, int32 Index);
+
+	/**
+	 * Removes a sub tree.
+	 * @note You must call UStateTreeEditingSubsystem::MarkAsModified to notify the system that the tree has been modified.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "StateTree", meta = (DisplayName = "Remove Sub Tree", ScriptName = "RemoveSubTree"))
+	UE_API bool K2_RemoveSubTree(UStateTreeState* StateTree);
+
+	/**
 	 * Adds new Subtree named "Root".
 	 * @return Pointer to the new Subtree.
 	 */
 	UStateTreeState& AddRootState()
 	{
-		return AddSubTree(FName(TEXT("Root")));
+		return AddSubTree(FName("Root"), EStateTreeStateType::State);
 	}
 
 	/**
-	 * Adds Evaluator of specified type.
-	 * @return reference to the new Evaluator. 
+	 * Adds an evaluator of specified type.
+	 * @return reference to the new evaluator.
 	 */
 	template<typename T, typename... TArgs>
 	TStateTreeEditorNode<T>& AddEvaluator(TArgs&&... InArgs)
 	{
 		FStateTreeEditorNode& EditorNode = Evaluators.AddDefaulted_GetRef();
 		EditorNode.InitializeAs<T>(this, Forward<TArgs>(InArgs)...);
-		OnNodeAdded(EditorNode);
 		return static_cast<TStateTreeEditorNode<T>&>(EditorNode);
 	}
 
 	/**
+	 * Adds an evaluator of specified type.
+	 * @param Evaluator The evaluator's struct. From Python, pass the struct object, found by its path when its type is not exported:
+	 * unreal.find_object(None, "/Script/<ModuleName>.<EvaluatorStructName>").
+	 * @note You must call UStateTreeEditingSubsystem::MarkAsModified to notify the system that the tree has been modified.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "StateTree", meta = (DisplayName = "Add Evaluator", ScriptName = "AddEvaluator", MetaStruct = "/Script/StateTreeModule.StateTreeEvaluatorBase"))
+	UE_API FGuid K2_AddEvaluator(UScriptStruct* Evaluator);
+
+	/**
+	 * Adds a Blueprint evaluator of specified type.
+	 * @note You must call UStateTreeEditingSubsystem::MarkAsModified to notify the system that the tree has been modified.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "StateTree", meta = (DisplayName = "Add Blueprint Evaluator", ScriptName = "AddBlueprintEvaluator"))
+	UE_API FGuid K2_AddBlueprintEvaluator(TSubclassOf<UStateTreeEvaluatorBlueprintBase> Evaluator);
+
+	/**
+	 * Moves an existing evaluator to a specific location in the evaluator list.
+	 * @return true if moved; false when the evaluator is already at that index.
+	 * @note You must call UStateTreeEditingSubsystem::MarkAsModified to notify the system that the tree has been modified.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "StateTree", meta = (DisplayName = "Move Evaluator", ScriptName = "MoveEvaluator"))
+	UE_API bool K2_MoveEvaluator(FGuid Evaluator, int32 Index);
+
+	/**
+	 * Removes an existing evaluator.
+	 * @note You must call UStateTreeEditingSubsystem::MarkAsModified to notify the system that the tree has been modified.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "StateTree", meta = (DisplayName = "Remove Evaluator", ScriptName = "RemoveEvaluator"))
+	UE_API bool K2_RemoveEvaluator(FGuid Evaluator);
+
+	/**
 	 * Adds Global Task of specified type.
-	 * @return reference to the new task. 
+	 * @return reference to the new task.
 	 */
 	template<typename T, typename... TArgs>
 	TStateTreeEditorNode<T>& AddGlobalTask(TArgs&&... InArgs)
 	{
 		FStateTreeEditorNode& EditorNode = GlobalTasks.AddDefaulted_GetRef();
 		EditorNode.InitializeAs<T>(this, Forward<TArgs>(InArgs)...);
-		OnNodeAdded(EditorNode);
 		return static_cast<TStateTreeEditorNode<T>&>(EditorNode);
 	}
 
+	/**
+	 * Adds a global task of specified type.
+	 * @param GlobalTask The task's struct. From Python, pass the struct object, found by its path when its type is not exported:
+	 * unreal.find_object(None, "/Script/StateTreeModule.StateTreeDelayTask").
+	 * @note You must call UStateTreeEditingSubsystem::MarkAsModified to notify the system that the tree has been modified.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "StateTree", meta = (DisplayName = "Add Global Task", ScriptName = "AddGlobalTask", MetaStruct = "/Script/StateTreeModule.StateTreeTaskBase"))
+	UE_API FGuid K2_AddGlobalTask(UScriptStruct* GlobalTask);
+
+	/**
+	 * Adds a Blueprint global task of specified type.
+	 * @note You must call UStateTreeEditingSubsystem::MarkAsModified to notify the system that the tree has been modified.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "StateTree", meta = (DisplayName = "Add Blueprint Global Task", ScriptName = "AddBlueprintGlobalTask"))
+	UE_API FGuid K2_AddBlueprintGlobalTask(TSubclassOf<UStateTreeTaskBlueprintBase> GlobalTask);
+
+	/**
+	 * Moves an existing global task to a specific location in the global task list.
+	 * @return true if moved; false when the global task is already at that index.
+	 * @note You must call UStateTreeEditingSubsystem::MarkAsModified to notify the system that the tree has been modified.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "StateTree", meta = (DisplayName = "Move Global Task", ScriptName = "MoveGlobalTask"))
+	UE_API bool K2_MoveGlobalTask(FGuid GlobalTask, int32 Index);
+
+	/**
+	 * Removes an existing global task.
+	 * @note You must call UStateTreeEditingSubsystem::MarkAsModified to notify the system that the tree has been modified.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "StateTree", meta = (DisplayName = "Remove Global Task", ScriptName = "RemoveGlobalTask"))
+	UE_API bool K2_RemoveGlobalTask(FGuid GlobalTask);
+
+public:
 	/**
 	 * Adds property binding between two structs.
 	 */
@@ -356,6 +455,78 @@ public:
 		return false;
 	}
 
+	// Script binding API. Refusals and unresolvable addresses raise a script error, which only reaches a caller from script (Python);
+	// C++ callers should use UE::StateTree::Editor::Bindings, which returns the full result.
+
+	/**
+	 * Lists typed property addresses, descending through value structs. Owner IDs must be refreshed after duplicating an asset.
+	 * Raises a script error for an owner that does not exist in this asset.
+	 */
+	UFUNCTION(Category = "StateTree|Bindings", meta = (PythonCallable))
+	UE_API TArray<FStateTreeBindingEndpoint> GetBindableProperties(FGuid OwnerID) const;
+
+	/**
+	 * Lists compatible sources in scope, exact matches before numeric promotions. Unset MaxDepth is unlimited; 1 is top-level only.
+	 * Function options identify templates. Whole-task listener options require an explicit CompletionCondition when binding.
+	 * Raises a script error for a target that does not resolve.
+	 */
+	UFUNCTION(Category = "StateTree|Bindings", meta = (PythonCallable))
+	UE_API TArray<FStateTreeBindingEndpoint> GetBindingOptions(const FPropertyBindingPath& Target, bool bExactOnly, TOptional<int32> MaxDepth) const;
+
+	/**
+	 * Resolves a known address using internal names and array indices. Prefer paths returned by discovery.
+	 * Raises a script error when the owner or path does not resolve.
+	 */
+	UFUNCTION(Category = "StateTree|Bindings", meta = (PythonCallable))
+	UE_API FPropertyBindingPath ResolveBindingPath(FGuid OwnerID, const FString& Path) const;
+
+	/** Checks a proposed binding without editing. Leave CompletionCondition unset except for a whole-task source bound to a listener. */
+	UFUNCTION(Category = "StateTree|Bindings", meta = (PythonCallable))
+	UE_API FStateTreeEditorResult CanBind(
+		const FPropertyBindingPath& Target,
+		const FPropertyBindingPath& Source,
+		TOptional<UE::StateTree::ETaskCompletionCondition> CompletionCondition) const;
+
+	/**
+	 * Returns an exact target binding; bOutFound is false when the target has none. A stored binding is returned even if its
+	 * target property no longer exists. Raises a script error for an unbound target that does not resolve.
+	 */
+	UFUNCTION(Category = "StateTree|Bindings", meta = (PythonCallable))
+	UE_API FStateTreeBindingInfo GetBinding(const FPropertyBindingPath& Target, bool& bOutFound) const;
+
+	/** Lists all bindings, or only bindings targeting the supplied State. */
+	UFUNCTION(Category = "StateTree|Bindings", meta = (PythonCallable))
+	UE_API TArray<FStateTreeBindingInfo> GetBindings(const UStateTreeState* State = nullptr) const;
+
+	/**
+	 * Validates and replaces a binding. Output targets write into the source address.
+	 * Leave CompletionCondition unset except for a whole-task source bound to a listener. Caller owns the undo transaction.
+	 * On refusal, raises a script error with CanBind's diagnostics and keeps the previous binding.
+	 */
+	UFUNCTION(Category = "StateTree|Bindings", meta = (PythonCallable))
+	UE_API void SetBinding(
+		const FPropertyBindingPath& Target,
+		const FPropertyBindingPath& Source,
+		TOptional<UE::StateTree::ETaskCompletionCondition> CompletionCondition);
+
+	/**
+	 * Removes bindings at or below Target, including owned functions. A whole-owner path removes all its bindings. Caller owns the undo transaction.
+	 * Raises a script error when there is nothing to remove.
+	 */
+	UFUNCTION(Category = "StateTree|Bindings", meta = (PythonCallable))
+	UE_API void ClearBinding(const FPropertyBindingPath& Target);
+
+	/**
+	 * Creates a parameter from Target's type and current value and binds Target to it, like Promote to Parameter in the details panel.
+	 * The parameter goes to ParameterState's parameters, or the tree's global parameters when ParameterState is null. ParameterState must
+	 * be Target's state or an ancestor, in this tree, and neither linked nor linked-asset. A None ParameterName uses the property's name,
+	 * and the created name is made unique. An existing binding on Target is replaced; its old source is left as is.
+	 * Caller owns the undo transaction.
+	 * @return the created parameter's address. Raises a script error and changes nothing when refused.
+	 */
+	UFUNCTION(Category = "StateTree|Bindings", meta = (PythonCallable))
+	UE_API FPropertyBindingPath PromoteToParameter(const FPropertyBindingPath& Target, const UStateTreeState* ParameterState, FName ParameterName);
+
 #if WITH_STATETREE_TRACE_DEBUGGER
 	UE_API bool HasAnyBreakpoint(FGuid ID) const;
 	UE_API bool HasBreakpoint(FGuid ID, EStateTreeBreakpointType BreakpointType) const;
@@ -381,7 +552,6 @@ private:
 	UE_API void FixObjectNodes();
 	UE_API void DuplicateIDs();
 	UE_API void CallPostLoadOnNodes();
-	UE_API void OnNodeAdded(FStateTreeEditorNode& EditorNode);
 
 #if WITH_EDITORONLY_DATA
 	FDelegateHandle OnParametersChangedHandle;
@@ -451,6 +621,9 @@ public:
 	 */
 	UPROPERTY(DuplicateTransient)
 	TArray<FStateTreeEditorDelegateDispatcherCompiledBinding> CompiledDispatchers;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UE::StateTree::Editor::GraphView::UHierarchyGraph> ViewGraph;
 
 	friend class FStateTreeEditorDataDetails;
 	friend class UE::StateTree::Compiler::Private::FCompilerManagerImpl;

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -40,7 +41,7 @@ namespace uba
 		using CreateFileFunc = Function<bool(TrackWorkScope& tracker, const StringView& fileName, const AccessFileFunc& func, bool& stopCrawling)>;
 
 		inline void Init(FileExistsFunc&& fileExistsFunc, TraverseFilesFunc&& traverseFilesFunc, bool useBloomFilter = true);
-		inline bool AddRsp(const tchar* rsp, const tchar* workDir, CreateFileFunc&& createFileFunc, DevirtualizePathFunc&& devirtualizePathFunc, const tchar* app, DependencyCrawlerType type, u32 ruleIndex);
+		inline bool AddRsp(const tchar* commandLine, const tchar* workDir, CreateFileFunc&& createFileFunc, DevirtualizePathFunc&& devirtualizePathFunc, const tchar* app, DependencyCrawlerType type, u32 ruleIndex);
 		inline bool AddCommandLine(const tchar* commandLine, const tchar* workDir, CreateFileFunc&& createFileFunc, DevirtualizePathFunc&& devirtualizePathFunc, const tchar* app, DependencyCrawlerType type, u32 ruleIndex);
 
 		Logger& m_logger;
@@ -138,13 +139,22 @@ namespace uba
 		m_useBloomFilter = useBloomFilter;
 	}
 
-	bool DependencyCrawler::AddRsp(const tchar* rsp, const tchar* workDir, CreateFileFunc&& createFileFunc, DevirtualizePathFunc&& devirtualizePathFunc, const tchar* app, DependencyCrawlerType type, u32 ruleIndex)
+	bool DependencyCrawler::AddRsp(const tchar* commandLine, const tchar* workDir, CreateFileFunc&& createFileFunc, DevirtualizePathFunc&& devirtualizePathFunc, const tchar* app, DependencyCrawlerType type, u32 ruleIndex)
 	{
+		TString rsp;
+		ParseArguments(commandLine, [&](const tchar* arg, u32 argLen)
+			{
+				if (rsp.empty() && argLen > 1 && arg[0] == '@')
+					rsp.assign(arg + 1, argLen - 1);
+			});
+		if (rsp.empty())
+			return false;
+
 		auto& instance = *new Instance();
 
 		instance.type = type;
 		instance.application = app;
-		instance.rsp = rsp;
+		instance.rsp = std::move(rsp);
 		instance.workDir = workDir;
 		UBA_ASSERT(*workDir);
 		if (CaseInsensitiveFs)
@@ -252,6 +262,44 @@ namespace uba
 				instance.includeRoots.push_back({fixedPath2.ToString(), bloomFilter});
 			};
 
+		auto HandleFI = [&](const StringView& sb)
+			{
+				// Check if there is a precompiled header deps file
+				StringBuffer<> fixedFile;
+				FixPath(sb.data + 3, instance.workDir.data(), instance.workDir.size(), fixedFile);
+				if (!instance.devirtualizePathFunc(fixedFile))
+					UBA_LOG_DEVIRTUALIZATION_ERROR("Failed to devirtualize path %s in %s", fixedFile.data, rsp);
+
+				if (CaseInsensitiveFs)
+					fixedFile.MakeLower();
+
+				if (fixedFile.Contains(TC("\\Definitions.")))
+				{
+					AddCodeFile(fixedFile, true, false, false);
+				}
+				else
+				{
+					StringKey key = ToStringKey(fixedFile);
+					SCOPED_FUTEX(m_handledFiles.lookupLock, lock);
+					auto insres = m_handledFiles.lookup.try_emplace(key);
+					lock.Leave();
+
+					HandledFile& handledFile = insres.first->second;
+					SCOPED_FUTEX(handledFile.lock, fileLock);
+					if (!handledFile.handled)
+					{
+						handledFile.handled = true;
+
+						fixedFile.Append(TCV(".pch"));
+
+						u32 attributes = 0;
+						bool hasPch = m_fileExistsFunc(fixedFile, attributes);
+						fixedFile.Resize(fixedFile.count - 4);
+						AddCodeFile(fixedFile, true, hasPch, false);
+					}
+				}
+			};
+
 		auto IgnoreOption = [](const StringView& path) { UBA_CRAWLER_DEBUG_PRINT("IGNORED", path.data); };
 
 		if (instance.type == DependencyCrawlerType_MsvcCompiler)
@@ -312,41 +360,7 @@ namespace uba
 
 						if (sb.StartsWith(TC("/FI")))
 						{
-							// Check if there is a precompiled header deps file
-							StringBuffer<> fixedFile;
-							FixPath(sb.data + 3, instance.workDir.data(), instance.workDir.size(), fixedFile);
-							if (!instance.devirtualizePathFunc(fixedFile))
-								UBA_LOG_DEVIRTUALIZATION_ERROR("Failed to devirtualize path %s in %s", fixedFile.data, rsp);
-
-							if (CaseInsensitiveFs)
-								fixedFile.MakeLower();
-
-							if (fixedFile.Contains(TC("\\Definitions.")))
-							{
-								AddCodeFile(fixedFile, true, false, false);
-							}
-							else
-							{
-								StringKey key = ToStringKey(fixedFile);
-								SCOPED_FUTEX(m_handledFiles.lookupLock, lock);
-								auto insres = m_handledFiles.lookup.try_emplace(key);
-								lock.Leave();
-
-								HandledFile& handledFile = insres.first->second;
-								SCOPED_FUTEX(handledFile.lock, fileLock);
-								if (!handledFile.handled)
-								{
-									handledFile.handled = true;
-
-									fixedFile.Append(TCV(".pch"));
-
-									u32 attributes = 0;
-									bool hasPch = m_fileExistsFunc(fixedFile, attributes);
-									fixedFile.Resize(fixedFile.count - 4);
-									AddCodeFile(fixedFile, true, hasPch, false);
-								}
-							}
-
+							HandleFI(sb);
 							prevArg.Clear();
 							return;
 						}
@@ -416,13 +430,35 @@ namespace uba
 				{ TCV("-MT"), ArgType_Ignore },
 			};
 
+			#if PLATFORM_WINDOWS
+			constexpr const OptionWithArg slashOptionsWithArg[] =
+			{
+				{ TCV("/external:I"), ArgType_RootPath },
+				{ TCV("/imsvc"), ArgType_RootPath },
+				{ TCV("/I"), ArgType_RootPath },
+			};
+			#endif
+
 			//StringBuffer<> prevArg;
+			bool addRoot = false;
+			bool handled = false;
+
 			ArgType type = ArgType_None;
 			ParseArguments((const char*)data, dataSize, [&](const char* arg, u32 argLen)
 				{
 					StringBuffer<> sb;
 					sb.Append(arg, argLen);
 
+					if (handled)
+					{
+						handled = false;
+						if (addRoot)
+							AddRoot(sb);
+						else
+							IgnoreOption(sb);
+						addRoot = false;
+						return;
+					}
 					if (type == ArgType_None)
 					{
 						if (sb[0] == '-')
@@ -467,6 +503,35 @@ namespace uba
 								return;
 							}
 						}
+						#if PLATFORM_WINDOWS
+						else if (sb[0] == '/')
+						{
+							for (auto& option : slashOptionsWithArg)
+							{
+								if (!sb.Equals(option.name, false))
+									continue;
+								if (option.type == ArgType_RootPath)
+								{
+									handled = true;
+									addRoot = true;
+									return;
+								}
+							}
+
+							if (sb.StartsWith(TC("/FI")))
+							{
+								HandleFI(sb);
+								return;
+							}
+
+
+							if (type == ArgType_None && (sb.StartsWith(TCV("/clang:"), false) || (!StringView(sb).Skip(1).Contains('/') && !StringView(sb).Skip(1).Contains('\\'))))
+							{
+								IgnoreOption(sb);
+								return;
+							}
+						}
+						#endif
 					}
 
 					if (type != ArgType_None)
@@ -530,6 +595,25 @@ namespace uba
 						if (sb.Contains('/') && sb.EndsWith(TCV(".lib")))
 							AddCodeFile(sb, false, false);
 					}
+				});
+		}
+		else if (instance.type == DependencyCrawlerType_ClangLinker)
+		{
+			// Only used to decompress object files in parallel ahead of the linker opening them (see TraverseCodeFiles)
+			ParseArguments((const char*)data, dataSize, [&](const char* arg, u32 argLen)
+				{
+					StringBuffer<> sb;
+					sb.Append(arg, argLen);
+
+					if (sb[0] == '-')
+					{
+						if (sb.StartsWith(TCV("-L")))
+							AddRoot(StringView(sb).Skip(2));
+						return;
+					}
+
+					if (sb.EndsWith(TCV(".o")) || sb.EndsWith(TCV(".obj")))
+						AddCodeFile(sb, false, false);
 				});
 		}
 				
@@ -928,7 +1012,7 @@ namespace uba
 				}
 				instance.pch = &pch;
 			}
-			else if (instance.type == DependencyCrawlerType_MsvcLinker)
+			else if (instance.type == DependencyCrawlerType_MsvcLinker || instance.type == DependencyCrawlerType_ClangLinker)
 			{
 				// If we end up here it means that we have compressed obj files enabled and want to decompress them in parallel
 				m_workManager.AddWork([this, ref = InstanceRef(instance), codeFile = cf.path](const WorkContext& context)

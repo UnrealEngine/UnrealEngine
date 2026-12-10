@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "MuR/System.h"
 
@@ -13,8 +14,10 @@
 #include "Logging/LogCategory.h"
 #include "Logging/LogMacros.h"
 #include "Misc/AssertionMacros.h"
+#include "Misc/ScopeLock.h"
 #include "MuR/CodeRunner.h"
 #include "MuR/CodeVisitor.h"
+#include "MuR/AnimClass.h"
 #include "MuR/Mesh.h"
 #include "MuR/Model.h"
 #include "MuR/MutableMath.h"
@@ -26,6 +29,7 @@
 #include "MuR/Serialisation.h"
 #include "MuR/MutableRuntimeModule.h"
 #include "MuR/RomManager.h"
+#include "Templates/Invoke.h"
 #include "Templates/SharedPointer.h"
 #include "Templates/Tuple.h"
 #include "ProfilingDebugging/CountersTrace.h"
@@ -33,6 +37,14 @@
 #include "Engine/SkeletalMesh.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(System)
+
+
+TAutoConsoleVariable<bool> CVarRollbackReuseProgramCacheBetweenUpdates (
+	TEXT("Mutable.Rollback.ReuseProgramCacheBetweenUpdates"),
+	true,
+	TEXT("If set to true, the program cache will be kept untouched between calls to the BeginUpdate_mutableThread. If set to false, then the LiveInstance program cache will be fully cleared between calls to the mentioned method."),
+	ECVF_Default
+);
 
 
 DECLARE_STATS_GROUP(TEXT("MutableCore"), STATGROUP_MutableCore, STATCAT_Advanced);
@@ -102,6 +114,25 @@ namespace UE::Mutable::Private
     }
 
 
+	void FSystem::SetTaskGraph(const TSharedPtr<FMutableTaskGraph>& InTaskGraph)
+	{
+		LLM_SCOPE_BYNAME(TEXT("MutableRuntime"));
+
+		FScopeLock Lock(&TaskGraphLock);
+
+		TaskGraph = InTaskGraph;
+	}
+
+
+	TSharedPtr<FMutableTaskGraph> FSystem::GetTaskGraph() const
+	{
+		// Locked against SetTaskGraph.
+		FScopeLock Lock(&TaskGraphLock);
+
+		return TaskGraph;
+	}
+
+
 	void FSystem::SetWorkingMemoryBytes(uint64 InBytes)
 	{
 		LLM_SCOPE_BYNAME(TEXT("MutableRuntime"));
@@ -115,11 +146,7 @@ namespace UE::Mutable::Private
 	
    
     TSharedRef<FLiveInstance> FSystem::NewInstance( const TSharedPtr<FModel>& InModel,
-		const TSharedPtr<UE::Mutable::Private::FImageIdRegistry>& InImageIdRegistry,
-		const TSharedPtr<UE::Mutable::Private::FMaterialIdRegistry>& InMaterialIdRegistry,
-		const TSharedPtr<UE::Mutable::Private::FSkeletalMeshIdRegistry>& InSkeletalMeshIdRegistry,
     	const TSharedPtr<FExternalResourceProvider>& ExternalResourceProvider,
-    	const TSharedPtr<FPassthroughObjectLoader>& PassthroughObjectLoader,
     	const FImageOperator::FImagePixelFormatFunc& PixelFormatOverride,
 		const TSharedPtr<FLiveInstanceLogger>& LiveInstanceLogger)
     {
@@ -132,16 +159,8 @@ namespace UE::Mutable::Private
 		InstanceData->Model = InModel;
 		InstanceData->State = -1;
     	InstanceData->ExternalResourceProvider = ExternalResourceProvider;
-    	InstanceData->PassthroughObjectLoader = PassthroughObjectLoader;
-    	InstanceData->ImageIdRegistry = InImageIdRegistry;
-    	InstanceData->MaterialIdRegistry = InMaterialIdRegistry;
-    	InstanceData->SkeletalMeshIdRegistry = InSkeletalMeshIdRegistry;
     	InstanceData->PixelFormatOverride = PixelFormatOverride;
     	InstanceData->UpdateLogger = LiveInstanceLogger;
-    	
-		check(InstanceData->ImageIdRegistry.IsValid())
-		check(InstanceData->MaterialIdRegistry.IsValid())
-		check(InstanceData->SkeletalMeshIdRegistry.IsValid())
 
 		InstanceData->UpdateLogger->LogUpdateMessage(TEXT("Creating Mutable instance"), ELogVerbosity::Verbose);
     	
@@ -172,10 +191,6 @@ namespace UE::Mutable::Private
     	InstanceData->Model = InModel;
     	InstanceData->State = -1;
     	InstanceData->ExternalResourceProvider = ExternalResourceProvider;
-    	InstanceData->PassthroughObjectLoader = nullptr;
-    	InstanceData->ImageIdRegistry = MakeShared<FImageIdRegistry>();
-    	InstanceData->MaterialIdRegistry = MakeShared<FMaterialIdRegistry>();
-    	InstanceData->SkeletalMeshIdRegistry = MakeShared<FSkeletalMeshIdRegistry>();
     	InstanceData->UpdateLogger = MakeShared<FLiveInstanceLogger>();
 
     	return InstanceData;
@@ -193,32 +208,152 @@ namespace UE::Mutable::Private
     	CodeRunnerBegin Runner(LiveInstance, InLodMask);
 
     	check(LiveInstance->State >= 0);
-    	FScheduledOpInline Root(LiveInstance->Model->GetProgram().States[LiveInstance->State].Root, 0, 0, true);
+    	FScheduledOpInline Root(LiveInstance->Model->GetProgram().States[LiveInstance->State].Root, 0, true);
     	Runner.RunCode(FScheduledOpInline(Root, 0));
 	}
 
 	
-    TManagedPtr<const FInstance> FSystem::BeginUpdate_MutableThread(const TSharedRef<FLiveInstance>& LiveInstance, bool bClearCacheLayer1)
+	namespace
+	{
+		/** State of a finished single root run, see LaunchCodeRun. */
+		struct FCodeRunCompletion
+		{
+			FProgramCache& Cache;
+			FCacheAddress Root;
+
+			/** False if the root was aborted: its hit is already released and it must not be loaded. */
+			bool bRootComputed = false;
+
+			/** The root was computed without unrecoverable errors. */
+			bool bSuccess = false;
+		};
+
+
+		/** Heleper to return Result once Prerequisite completes. Used as the continuation tasks when we early-out. */
+		template<typename ResultType>
+		UE::Tasks::TTask<ResultType> LaunchResultAfter(const TCHAR* DebugName, const UE::Tasks::FTask& Prerequisite, ResultType Result)
+		{
+			return UE::Tasks::Launch(DebugName,
+				[Result = MoveTemp(Result)]() mutable -> ResultType
+				{
+					return MoveTemp(Result);
+				},
+				UE::Tasks::Prerequisites(Prerequisite),
+				UE::Tasks::ETaskPriority::Inherit,
+				UE::Tasks::EExtendedTaskPriority::Inline);
+		}
+
+
+		/**
+		 * Computes Root once Prerequisite completes, then OnCompleted(const FCodeRunCompletion&) returns the result.
+		 * OnCompleted must load the root if it was computed. It runs right after the run, possibly in the Game Thread,
+		 * keep it cheap.
+		 */
+		template<typename ResultType, typename OnCompletedType>
+		UE::Tasks::TTask<ResultType> LaunchCodeRun(
+			const TCHAR* DebugName,
+			const UE::Tasks::FTask& Prerequisite,
+			const TSharedRef<FSystem>& System,
+			const TSharedRef<FLiveInstance>& LiveInstance,
+			FCacheAddress Root,
+			OnCompletedType&& OnCompleted)
+		{
+			struct FContext
+			{
+				TSharedPtr<CodeRunner> Runner;
+			};
+			TSharedRef<FContext> Context = MakeShared<FContext>();
+
+			UE::Tasks::FTask RunnerTask = UE::Tasks::Launch(DebugName,
+				[Context, System, LiveInstance, Root]()
+				{
+					Context->Runner = CodeRunner::Create(LiveInstance, System->Settings, System, EExecutionStrategy::MinimizeMemory);
+					Context->Runner->StartRun(MakeConstArrayView(&Root, 1));
+				},
+				UE::Tasks::Prerequisites(Prerequisite),
+				UE::Tasks::ETaskPriority::Inherit);
+
+			return UE::Tasks::Launch(DebugName,
+				[Context, LiveInstance, Root, OnCompleted = Forward<OnCompletedType>(OnCompleted)]() mutable -> ResultType
+				{
+					FProgramCache& Cache = *LiveInstance->Cache;
+
+					// An aborted root will not be loaded, balance the hit added by the runner.
+					const bool bRootComputed = !Cache.IsAborted(Root);
+					if (!bRootComputed)
+					{
+						Cache.UpdateHitCount(Root, -1);
+					}
+
+					const bool bSuccess = bRootComputed && !Context->Runner->HasUnrecoverableError();
+					return OnCompleted(FCodeRunCompletion{ Cache, Root, bRootComputed, bSuccess });
+				},
+				UE::Tasks::Prerequisites(RunnerTask),
+				UE::Tasks::ETaskPriority::Inherit,
+				UE::Tasks::EExtendedTaskPriority::Inline);
+		}
+
+
+		/** Evaluates Root, which must have the given data type. The value stays default unless the run succeeded. */
+		template<typename ValueType>
+		UE::Tasks::TTask<TGetResult<ValueType>> LaunchGetValue(
+			const TCHAR* DebugName,
+			const UE::Tasks::FTask& Prerequisite,
+			const TSharedRef<FSystem>& System,
+			const TSharedRef<FLiveInstance>& LiveInstance,
+			FCacheAddress Root,
+			EDataType DataType,
+			ValueType (FProgramCache::*Load)(FCacheAddress),
+			const ValueType& DefaultValue = ValueType())
+		{
+			if (GetOpDataType(LiveInstance->Model->GetProgram().GetOpType(Root.At)) != DataType)
+			{
+				return LaunchResultAfter(DebugName, Prerequisite, TGetResult<ValueType>{ DefaultValue, false });
+			}
+
+			return LaunchCodeRun<TGetResult<ValueType>>(DebugName, Prerequisite, System, LiveInstance, Root,
+				[Load, DefaultValue](const FCodeRunCompletion& Completion)
+				{
+					TGetResult<ValueType> Result { DefaultValue, false };
+
+					if (Completion.bRootComputed)
+					{
+						ValueType Value = Invoke(Load, Completion.Cache, Completion.Root);
+						if (Completion.bSuccess)
+						{
+							Result.Value = MoveTemp(Value);
+							Result.bWasOperationSuccessful = true;
+						}
+					}
+
+					return Result;
+				});
+		}
+	}
+
+
+    UE::Tasks::TTask<TManagedPtr<const FInstance>> FSystem::BeginUpdate_MutableThread(const TSharedRef<FLiveInstance>& LiveInstance, bool bClearCacheLayer1)
     {
 		LLM_SCOPE_BYNAME(TEXT("MutableRuntime"));
 		MUTABLE_CPUPROFILER_SCOPE(BeginUpdate_MutableThread);
 		TRACE_COUNTER_INCREMENT(MutableRuntime_Updates);
 
+		// In case of failure return an empty instance, to prevent following code to have to check it every time.
 		if (!LiveInstance->Parameters)
 		{
 			LiveInstance->UpdateLogger->LogUpdateMessage(TEXT("Invalid parameters in mutable update."));
-			return nullptr;
+			return UE::Tasks::MakeCompletedTask<TManagedPtr<const FInstance>>(MakeManaged<FInstance>());
 		}
 
 		const FProgram& Program = LiveInstance->Model->GetProgram();
 
     	const int32 LiveInstanceState = LiveInstance->State;
-    	
+
 		const bool bValidState = LiveInstanceState >= 0 && LiveInstanceState < (int32)Program.States.Num();
 		if (!bValidState)
 		{
 			LiveInstance->UpdateLogger->LogUpdateMessage(TEXT("Invalid state in mutable update."));
-			return nullptr;
+			return UE::Tasks::MakeCompletedTask<TManagedPtr<const FInstance>>(MakeManaged<FInstance>());
 		}
 
 		// This may free resources that allow us to use less memory.
@@ -240,59 +375,36 @@ namespace UE::Mutable::Private
 				const FProgram::FState& State = Program.States[LiveInstanceState];
 				for (uint32 Address : State.m_updateCache)
 				{
-					LiveInstance->Cache->LockAddress(FCacheAddress(Address, 0, 0));
+					LiveInstance->Cache->LockAddress(FCacheAddress(Address, 0));
 				}
 			}
     	}
 
-    	
-    	TManagedPtr<const FInstance> Result;
-		{
-			const FOperation::ADDRESS RootAt = Program.States[LiveInstanceState].Root;
-			
-			if (RunCodeInline(LiveInstance, RootAt, 0))
+		const FCacheAddress Root(Program.States[LiveInstanceState].Root, 0);
+
+		return LaunchCodeRun<TManagedPtr<const FInstance>>(TEXT("FSystem::BeginUpdate_MutableThread"), UE::Tasks::FTask(), AsShared(), LiveInstance, Root,
+			[LiveInstance](const FCodeRunCompletion& Completion)
 			{
-				Result = LiveInstance->Cache->LoadInstance(FCacheAddress(RootAt, 0, 0));
-			}
+				TManagedPtr<const FInstance> Result;
+				if (Completion.bRootComputed)
+				{
+					Result = Completion.Cache.LoadInstance(Completion.Root);
+				}
 
-			// Debug check to see if we managed the op-hit-counts correctly
-			LiveInstance->Instance = Result;
+				if (!Completion.bSuccess)
+				{
+					Result = nullptr;
+				}
 
-			if (!Result)
-			{
-				// In case of failure return an empty instance, to prevent following code to have to check it every time
-				Result = MakeManaged<FInstance>();
-			}
-		}
-		return Result;
-	}
+				LiveInstance->Instance = Result;
 
+				if (!Result)
+				{
+					Result = MakeManaged<FInstance>();
+				}
 
-    TManagedRef<FImage> BlackImage()
-    {
-    	return MakeManaged<FImage>(16, 16, 1, EImageFormat::RGBA_UByte, EInitializationType::Black);
-    }
-	
-
-	TManagedPtr<const FImage> FSystem::GetImageInline(const TSharedRef<FLiveInstance>& LiveInstance, const FImageId& ImageId, int32 MipsToSkip)
-	{
-		LLM_SCOPE_BYNAME(TEXT("MutableRuntime"));
-		MUTABLE_CPUPROFILER_SCOPE(SystemGetImage);
-
-    	if (!ImageId)
-    	{
-			return BlackImage();
-    	}
-
-		FOperation::ADDRESS RootAddress = ImageId.GetKey()->Address;
-		TManagedPtr<const FImage> Result = BuildImage(LiveInstance, RootAddress, MipsToSkip);
-
-		if (!Result)
-		{
-			Result = BlackImage();
-		}
-    	
-		return Result;
+				return Result;
+			});
 	}
 
 	UE::Tasks::TTask<FGetImageResult> FSystem::GetImage(UE::Tasks::FTask Prerequisite, const TSharedRef<FLiveInstance>& LiveInstance, const FImageId& ImageId, int32 MipsToSkip)
@@ -300,394 +412,269 @@ namespace UE::Mutable::Private
 		LLM_SCOPE_BYNAME(TEXT("MutableRuntime"));
 		MUTABLE_CPUPROFILER_SCOPE(SystemGetImage);
 
-    	if (!ImageId)
-    	{
-    		return UE::Tasks::Launch(TEXT("FSystem::GetImageInvalid"),
-			[]() -> FGetImageResult
-			{
-				FGetImageResult Output;
-				Output.bWasOperationSuccessful = false;
-				Output.MutableImage = MakeManaged<FImage>();
-				return Output;
-			},
-			UE::Tasks::Prerequisites(Prerequisite),
-			UE::Tasks::ETaskPriority::Inherit,
-			UE::Tasks::EExtendedTaskPriority::Inline);
-    	}
-
-    	FOperation::ADDRESS RootAddress = ImageId.GetKey()->Address;
-    	
-    	EOpType OpType = LiveInstance->Model->GetProgram().GetOpType(RootAddress);
-    	if (GetOpDataType(OpType) != EDataType::Image)
-    	{
-    		return UE::Tasks::Launch(TEXT("FSystem::GetImageInvalid"),
-			[]() -> FGetImageResult
-			{
-				FGetImageResult Output;
-				Output.bWasOperationSuccessful = false;
-				Output.MutableImage = MakeManaged<FImage>();
-				return Output;
-			},
-			UE::Tasks::Prerequisites(Prerequisite),
-			UE::Tasks::ETaskPriority::Inherit,
-			UE::Tasks::EExtendedTaskPriority::Inline);
-    	}
-
-    	struct FContext
-    	{
-    		TSharedPtr<CodeRunner> Runner;
-    	};
-    	TSharedRef<FContext> Context = MakeShared<FContext>();
-
-    	UE::Tasks::FTask RunnerTask = UE::Tasks::Launch(TEXT("FSystem::GetImage"),
-		[Context, System = this, RootAddress, LiveInstance, MipsToSkip]()
+		const bool bIsValidImage = ImageId && GetOpDataType(LiveInstance->Model->GetProgram().GetOpType(ImageId.GetKey()->Address)) == EDataType::Image;
+		if (!bIsValidImage)
 		{
-			Context->Runner = CodeRunner::Create(
-				LiveInstance,
-				System->Settings,
-				*System,
-				EExecutionStrategy::MinimizeMemory,
-				RootAddress,
-				MipsToSkip,
-				FScheduledOp::EType::Full);
-				
-			constexpr bool bForceInlineExecution = false;
-			Context->Runner->StartRun(bForceInlineExecution);
-		},
-		UE::Tasks::Prerequisites(Prerequisite),
-		UE::Tasks::ETaskPriority::Inherit);
-    	
-		return UE::Tasks::Launch(TEXT("FSystem::GetImageResultTask"),
-		[Context, System = this, RootAddress, MipsToSkip, LiveInstance]() -> FGetImageResult
-		{
-			TManagedPtr<const FImage> Result;
-
-			const FCacheAddress RootCacheAddress = FCacheAddress(RootAddress, 0, MipsToSkip);
-			const bool bAborted = LiveInstance->Cache->IsAborted(RootCacheAddress);
-			
-			if (!bAborted)
-			{
-				Result = LiveInstance->Cache->LoadImage(RootCacheAddress);
-			}
-
-			if (!Result)
-			{
-				Result = MakeManaged<FImage>(16, 16, 1, EImageFormat::RGBA_UByte, EInitializationType::Black);
-			}
-			
 			FGetImageResult Output;
-			Output.MutableImage = Result;
-			Output.bWasOperationSuccessful = !Context->Runner->bUnrecoverableError && !bAborted;
-				
-			return Output;
-		},
-		UE::Tasks::Prerequisites(RunnerTask),
-		UE::Tasks::ETaskPriority::Inherit,
-		UE::Tasks::EExtendedTaskPriority::Inline);
+			Output.bWasOperationSuccessful = false;
+			Output.MutableImage = MakeManaged<FImage>();
+			return LaunchResultAfter(TEXT("FSystem::GetImageInvalid"), Prerequisite, MoveTemp(Output));
+		}
+
+		const FCacheAddress Root(ImageId.GetKey()->Address, MipsToSkip);
+
+		return LaunchCodeRun<FGetImageResult>(TEXT("FSystem::GetImage"), Prerequisite, AsShared(), LiveInstance, Root,
+			[](const FCodeRunCompletion& Completion)
+			{
+				TManagedPtr<const FImage> Result;
+				if (Completion.bRootComputed)
+				{
+					Result = Completion.Cache.LoadImage(Completion.Root);
+				}
+
+				if (!Result)
+				{
+					Result = MakeManaged<FImage>(16, 16, 1, EImageFormat::RGBA_UByte, EInitializationType::Black);
+				}
+
+				FGetImageResult Output;
+				Output.MutableImage = Result;
+				Output.bWasOperationSuccessful = Completion.bSuccess;
+				Output.EndEvents = Completion.Cache.GetPendingLoads();
+
+				return Output;
+			});
 	}
-	
-	
-	FExtendedImageDesc FSystem::GetImageDescInline(const TSharedRef<FLiveInstance>& LiveInstance, const FImageId& ImageId)
+
+
+	UE::Tasks::TTask<FGetImageDescResult> FSystem::GetImageDesc(UE::Tasks::FTask Prerequisite, const TSharedRef<FLiveInstance>& LiveInstance, const FImageId& ImageId)
 	{
 		LLM_SCOPE_BYNAME(TEXT("MutableRuntime"));
 		MUTABLE_CPUPROFILER_SCOPE(SystemGetImageDesc);
 
-		if (!ImageId)
+		const bool bIsValidImage = ImageId && GetOpDataType(LiveInstance->Model->GetProgram().GetOpType(ImageId.GetKey()->Address)) == EDataType::Image;
+		if (!bIsValidImage)
 		{
-			return {};
+			FGetImageDescResult Output;
+			Output.bWasOperationSuccessful = false;
+			return LaunchResultAfter(TEXT("FSystem::GetImageDescInvalid"), Prerequisite, MoveTemp(Output));
 		}
-		
-		FExtendedImageDesc Result;
 
-		FOperation::ADDRESS RootAddress = ImageId.GetKey()->Address;
+		// GetImageDesc may call normal execution paths where meshes are computed.
+		const FCacheAddress Root(ImageId.GetKey()->Address, 0, FScheduledOp::EType::ImageDesc);
 
-		const UE::Mutable::Private::FModel* Model = LiveInstance->Model.Get();
-		const UE::Mutable::Private::FProgram& Program = Model->GetProgram();
+		return LaunchCodeRun<FGetImageDescResult>(TEXT("FSystem::GetImageDesc"), Prerequisite, AsShared(), LiveInstance, Root,
+			[](const FCodeRunCompletion& Completion)
+			{
+				FGetImageDescResult Result;
+				if (Completion.bRootComputed)
+				{
+					Result.ImageDesc = Completion.Cache.LoadImageDesc(Completion.Root);
+				}
+				Result.bWasOperationSuccessful = Completion.bSuccess;
+				Result.EndEvents = Completion.Cache.GetPendingLoads();
 
-		UE::Mutable::Private::EOpType OpType = Program.GetOpType(RootAddress);
-		if (GetOpDataType(OpType) == EDataType::Image)
-		{
-			// GetImageDesc may call normal execution paths where meshes are computed.
-					
-			uint16 ExecutionOptions = 0;
-			TSharedRef<CodeRunner> Runner = CodeRunner::Create(
-					LiveInstance,
-					Settings,
-					*this,
-					EExecutionStrategy::MinimizeMemory,
-					RootAddress,
-					ExecutionOptions,
-					FScheduledOp::EType::ImageDesc);
-			
-			constexpr bool bForceInlineExecution = true;
-			Runner->StartRun(bForceInlineExecution);
+				Completion.Cache.Clear(FProgramCache::EClearFlags::ImageDesc);
 
-			Result = Runner->GetImageDescResult(RootAddress);
-			
-			LiveInstance->Cache->Clear(FProgramCache::EClearFlags::ImageDesc);
-		}
-		
-		return Result;
+				return Result;
+			});
 	}
 
 
-	UE::Tasks::TTask<FExtendedImageDesc> FSystem::GetImageDesc(UE::Tasks::FTask Prerequisite, const TSharedRef<FLiveInstance>& LiveInstance, const FImageId& ImageId)
-	{
-		LLM_SCOPE_BYNAME(TEXT("MutableRuntime"));
-		MUTABLE_CPUPROFILER_SCOPE(SystemGetImageDesc);
-
-		if (!ImageId)
-		{
-			return UE::Tasks::Launch(TEXT("FSystem::GetImageDescInvalid"),
-			[]()
-			{
-				return FExtendedImageDesc();
-			},
-			UE::Tasks::Prerequisites(Prerequisite),
-			UE::Tasks::ETaskPriority::Inherit,
-			UE::Tasks::EExtendedTaskPriority::Inline);
-		}
-		
-		FOperation::ADDRESS RootAddress = ImageId.GetKey()->Address;
-		
-		EOpType OpType = LiveInstance->Model->GetProgram().GetOpType(RootAddress);
-		if (GetOpDataType(OpType) != EDataType::Image)
-		{
-			return UE::Tasks::Launch(TEXT("FSystem::GetImageDescInvalid"),
-			[]()
-			{
-				return FExtendedImageDesc();
-			},
-			UE::Tasks::Prerequisites(Prerequisite),
-			UE::Tasks::ETaskPriority::Inherit,
-			UE::Tasks::EExtendedTaskPriority::Inline);
-		}
-
-		struct FContext
-		{
-			TSharedPtr<CodeRunner> Runner;
-		};
-		TSharedRef<FContext> Context = MakeShared<FContext>();
-		
-		uint16 ExecutionOptions = 0;
-		UE::Tasks::FTask RunnerTask = UE::Tasks::Launch(TEXT("FSystem::GetImageDesc"),
-		[Context, System = this, LiveInstance, RootAddress, ExecutionOptions]()
-		{
-			// GetImageDesc may call normal execution paths where meshes are computed.
-			Context->Runner = CodeRunner::Create(
-			LiveInstance,
-				System->Settings,
-				*System,
-				EExecutionStrategy::MinimizeMemory,
-				RootAddress,
-				ExecutionOptions,
-				FScheduledOp::EType::ImageDesc);
-
-			constexpr bool bForceInlineExecution = false;
-			Context->Runner->StartRun(bForceInlineExecution);
-		}, 
-		UE::Tasks::Prerequisites(Prerequisite),
-		UE::Tasks::ETaskPriority::Inherit);
-		
-		return UE::Tasks::Launch(TEXT("FSystem::GetImageDescResultTask"),
-		[Context, System = this, RootAddress, LiveInstance, ExecutionOptions]() -> FExtendedImageDesc
-		{
-			FExtendedImageDesc Result = Context->Runner->LoadImageDesc(FCacheAddress(RootAddress, 0, ExecutionOptions, FScheduledOp::EType::ImageDesc));
-
-			LiveInstance->Cache->Clear(FProgramCache::EClearFlags::ImageDesc);
-				
-			return Result;
-		},
-		UE::Tasks::Prerequisites(RunnerTask),
-		UE::Tasks::ETaskPriority::Inherit,
-		UE::Tasks::EExtendedTaskPriority::Inline);
-	}	
-	
-	
-	UE::Tasks::TTask<FGetSkeletalMeshResult> FSystem::GetSkeletalMesh(UE::Tasks::FTask Prerequisite, const TSharedRef<FLiveInstance>& LiveInstance, const FSkeletalMeshId& SkeletalMeshId, const uint16 ExecutionOptions)
+	UE::Tasks::TTask<FGetSkeletalMeshResult> FSystem::GetSkeletalMesh(UE::Tasks::FTask Prerequisite, const TSharedRef<FLiveInstance>& LiveInstance, FOperation::ADDRESS RootAddress, uint16 ExecutionOptions)
     {
 		LLM_SCOPE_BYNAME(TEXT("MutableRuntime"));
 		MUTABLE_CPUPROFILER_SCOPE(SystemGetSkeletalMesh);
-		
-		if (!SkeletalMeshId)
-		{
-			return UE::Tasks::Launch(TEXT("FSystem::GetSkeletalMeshInvalid"),
-			[]() -> FGetSkeletalMeshResult
-			{
-				FGetSkeletalMeshResult Output;
-				Output.MutableSkeletalMesh = MakeManaged<FSkeletalMesh>();
-				Output.bWasOperationSuccessful = false;
-				return Output;
-			},
-			UE::Tasks::Prerequisites(Prerequisite),
-			UE::Tasks::ETaskPriority::Inherit,
-			UE::Tasks::EExtendedTaskPriority::Inline);
-		}
 
-		FOperation::ADDRESS RootAddress = SkeletalMeshId.GetKey()->Address;
-		
 		UE::Mutable::Private::EOpType OpType = LiveInstance->Model->GetProgram().GetOpType(RootAddress);
 		if (GetOpDataType(OpType) != EDataType::SkeletalMesh)
 		{
-			return UE::Tasks::Launch(TEXT("FSystem::GetSkeletalMeshInvalid"),
-				[]() -> FGetSkeletalMeshResult
-				{
-					FGetSkeletalMeshResult Output;
-					Output.MutableSkeletalMesh = MakeManaged<FSkeletalMesh>();
-					Output.bWasOperationSuccessful = false;
-					return Output;
-				},
-				UE::Tasks::Prerequisites(Prerequisite),
-				UE::Tasks::ETaskPriority::Inherit,
-				UE::Tasks::EExtendedTaskPriority::Inline);
+			FGetSkeletalMeshResult Output;
+			Output.MutableSkeletalMesh = MakeManaged<FSkeletalMesh>();
+			Output.bWasOperationSuccessful = false;
+			return LaunchResultAfter(TEXT("FSystem::GetSkeletalMeshInvalid"), Prerequisite, MoveTemp(Output));
 		}
 
-		struct FContext
-		{
-			TSharedPtr<CodeRunner> Runner;
-		};
-		TSharedRef<FContext> Context = MakeShared<FContext>();
-		
-		UE::Tasks::FTask RunnerTask = UE::Tasks::Launch(TEXT("FSystem::GetSkeletalMesh"),
-		[Context, System = this, RootAddress, LiveInstance, ExecutionOptions]()
-		{
-			Context->Runner = CodeRunner::Create(
-			LiveInstance,
-					System->Settings,
-					*System, 
-					EExecutionStrategy::MinimizeMemory, 
-					RootAddress, 
-					ExecutionOptions, 
-					FScheduledOp::EType::Full);
+		const FCacheAddress Root(RootAddress, ExecutionOptions);
 
-			constexpr bool bForceInlineExecution = false;
-			Context->Runner->StartRun(bForceInlineExecution);
-		},
-		UE::Tasks::Prerequisites(Prerequisite),
-		UE::Tasks::ETaskPriority::Inherit);
-		
-		return UE::Tasks::Launch(TEXT("FSystem::GetSkeletalMeshResultTask"),
-		[Context, System = this, RootAddress, ExecutionOptions, LiveInstance]() -> FGetSkeletalMeshResult
-		{
-			TManagedPtr<const FSkeletalMesh> Result;
-
-			FCacheAddress RootCacheAddress = FCacheAddress(RootAddress, 0, ExecutionOptions);
-
-			bool bAborted = LiveInstance->Cache->IsAborted(RootCacheAddress);
-			if (!bAborted)
+		return LaunchCodeRun<FGetSkeletalMeshResult>(TEXT("FSystem::GetSkeletalMesh"), Prerequisite, AsShared(), LiveInstance, Root,
+			[](const FCodeRunCompletion& Completion)
 			{
-				check(LiveInstance->Cache->IsSet(RootCacheAddress));
-				Result = LiveInstance->Cache->LoadSkeletalMesh(RootCacheAddress);
-			}
-				
-			if (!Result)
-			{
-				Result = MakeManaged<FSkeletalMesh>();
-			}
-				
-			FGetSkeletalMeshResult Output;
-			Output.MutableSkeletalMesh = Result;
-			Output.bWasOperationSuccessful = !Context->Runner->bUnrecoverableError && !bAborted;
-				
-			return Output;
-		},
-		UE::Tasks::Prerequisites(RunnerTask),
-		UE::Tasks::ETaskPriority::Inherit,
-		UE::Tasks::EExtendedTaskPriority::Inline);
+				TManagedPtr<const FSkeletalMesh> Result;
+				if (Completion.bRootComputed)
+				{
+					check(Completion.Cache.IsSet(Completion.Root));
+					Result = Completion.Cache.LoadSkeletalMesh(Completion.Root);
+				}
+
+				if (!Result)
+				{
+					Result = MakeManaged<FSkeletalMesh>();
+				}
+
+				FGetSkeletalMeshResult Output;
+				Output.MutableSkeletalMesh = Result;
+				Output.bWasOperationSuccessful = Completion.bSuccess;
+				Output.EndEvents = Completion.Cache.GetPendingLoads();
+
+				return Output;
+			});
 	}
 
-	
+	UE::Tasks::TTask<FGetSkeletalMeshResult> FSystem::GetSkeletalMesh(UE::Tasks::FTask Prerequisite, const TSharedRef<FLiveInstance>& LiveInstance, const FSkeletalMeshGeometryId& SkeletalMeshGeometryId, const uint16 ExecutionOptions)
+    {
+		LLM_SCOPE_BYNAME(TEXT("MutableRuntime"));
+		MUTABLE_CPUPROFILER_SCOPE(SystemGetSkeletalMeshFromId);
+
+		if (!SkeletalMeshGeometryId)
+		{
+			FGetSkeletalMeshResult Output;
+			Output.MutableSkeletalMesh = MakeManaged<FSkeletalMesh>();
+			Output.bWasOperationSuccessful = false;
+			return LaunchResultAfter(TEXT("FSystem::GetSkeletalMeshInvalid"), Prerequisite, MoveTemp(Output));
+		}
+
+		FOperation::ADDRESS RootAddress = SkeletalMeshGeometryId.GetKey()->Address;
+		return GetSkeletalMesh(Prerequisite, LiveInstance, RootAddress, ExecutionOptions);
+	}
+
+
+	UE::Tasks::TTask<FGetAnimClassResult> FSystem::GetAnimClass(UE::Tasks::FTask Prerequisite, const TSharedRef<FLiveInstance>& LiveInstance, const FAnimClassId& AnimClassId)
+    {
+		LLM_SCOPE_BYNAME(TEXT("MutableRuntime"));
+		MUTABLE_CPUPROFILER_SCOPE(SystemGetAnimClass);
+
+		const bool bIsValidAnimClass = AnimClassId && GetOpDataType(LiveInstance->Model->GetProgram().GetOpType(AnimClassId.GetKey()->Address)) == EDataType::AnimClass;
+		if (!bIsValidAnimClass)
+		{
+			FGetAnimClassResult Output;
+			Output.MutableAnimClass = MakeManaged<FAnimClass>();
+			Output.bWasOperationSuccessful = false;
+			return LaunchResultAfter(TEXT("FSystem::GetAnimClassInvalid"), Prerequisite, MoveTemp(Output));
+		}
+
+		const FCacheAddress Root(AnimClassId.GetKey()->Address, 0);
+
+		return LaunchCodeRun<FGetAnimClassResult>(TEXT("FSystem::GetAnimClass"), Prerequisite, AsShared(), LiveInstance, Root,
+			[](const FCodeRunCompletion& Completion)
+			{
+				TManagedPtr<const FAnimClass> Result;
+				if (Completion.bRootComputed)
+				{
+					check(Completion.Cache.IsSet(Completion.Root));
+					Result = Completion.Cache.LoadAnimClass(Completion.Root);
+				}
+
+				if (!Result)
+				{
+					Result = MakeManaged<FAnimClass>();
+				}
+
+				FGetAnimClassResult Output;
+				Output.MutableAnimClass = Result;
+				Output.bWasOperationSuccessful = Completion.bSuccess;
+				Output.EndEvents = Completion.Cache.GetPendingLoads();
+
+				return Output;
+			});
+	}
+
+
 	UE::Tasks::TTask<FGetMaterialResult> FSystem::GetMaterial(UE::Tasks::FTask Prerequisite, const TSharedRef<FLiveInstance>& LiveInstance, const FMaterialId& MaterialId)
 	{
 		LLM_SCOPE_BYNAME(TEXT("MutableRuntime"));
 		MUTABLE_CPUPROFILER_SCOPE(SystemGetMaterial);
-		
-		if (!MaterialId)
-		{
-			return UE::Tasks::Launch(TEXT("FSystem::GetMaterialInvalid"),
-			[]() -> FGetMaterialResult
-			{
-				FGetMaterialResult Output;
-				Output.MutableMaterial = MakeManaged<FMaterial>();
-				Output.bWasOperationSuccessful = false;
-				return Output;
-			},
-			UE::Tasks::Prerequisites(Prerequisite),
-			UE::Tasks::ETaskPriority::Inherit,
-			UE::Tasks::EExtendedTaskPriority::Inline);
-		}
-		
-		FOperation::ADDRESS RootAddress = MaterialId.GetKey()->Address;
-	
-		EOpType OpType = LiveInstance->Model->GetProgram().GetOpType(RootAddress);
-		if (GetOpDataType(OpType) != EDataType::Material)
-		{
-			return UE::Tasks::Launch(TEXT("FSystem::GetMaterialInvalid"),
-			[]() -> FGetMaterialResult
-			{
-				FGetMaterialResult Output;
-				Output.MutableMaterial = MakeManaged<FMaterial>();
-				Output.bWasOperationSuccessful = false;
-				return Output;
-			},
-			UE::Tasks::Prerequisites(Prerequisite),
-			UE::Tasks::ETaskPriority::Inherit,
-			UE::Tasks::EExtendedTaskPriority::Inline);
-		}
 
-		struct FContext
+		const bool bIsValidMaterial = MaterialId && GetOpDataType(LiveInstance->Model->GetProgram().GetOpType(MaterialId.GetKey()->Address)) == EDataType::Material;
+		if (!bIsValidMaterial)
 		{
-			TSharedPtr<CodeRunner> Runner;
-		};
-		TSharedRef<FContext> Context = MakeShared<FContext>();
-		
-		UE::Tasks::FTask RunnerTask = UE::Tasks::Launch(TEXT("FSystem::GetMaterial"),
-		[Context, System = this, RootAddress, LiveInstance]()
-		{
-			Context->Runner = CodeRunner::Create(
-			LiveInstance,
-					System->Settings,
-					*System, 
-					EExecutionStrategy::MinimizeMemory, 
-					RootAddress, 
-					0,
-					FScheduledOp::EType::Full);
-
-			constexpr bool bForceInlineExecution = false;
-			Context->Runner->StartRun(bForceInlineExecution);
-		},
-		UE::Tasks::Prerequisites(Prerequisite),
-		UE::Tasks::ETaskPriority::Inherit);
-		
-		return UE::Tasks::Launch(TEXT("FSystem::GetMaterialResultTask"),
-		[Context, System = this, RootAddress, LiveInstance]() -> FGetMaterialResult
-		{
-			TManagedPtr<const FMaterial> Result;
-
-			FCacheAddress RootCacheAddress = FCacheAddress(RootAddress, 0, 0);
-
-			const bool bAborted = LiveInstance->Cache->IsAborted(RootCacheAddress);
-			if (!bAborted)
-			{
-				Result = Context->Runner->LoadMaterial(RootCacheAddress);
-			}
-			
-			if (!Result)
-			{
-				Result = MakeManaged<FMaterial>();
-			}
-				
 			FGetMaterialResult Output;
-			Output.MutableMaterial = Result;
-			Output.bWasOperationSuccessful = !Context->Runner->bUnrecoverableError && !bAborted;
-						
-			return Output;
-		},
-		UE::Tasks::Prerequisites(RunnerTask),
-		UE::Tasks::ETaskPriority::Inherit,
-		UE::Tasks::EExtendedTaskPriority::Inline);
+			Output.MutableMaterial = MakeManaged<FMaterial>();
+			Output.bWasOperationSuccessful = false;
+			return LaunchResultAfter(TEXT("FSystem::GetMaterialInvalid"), Prerequisite, MoveTemp(Output));
+		}
+
+		const FCacheAddress Root(MaterialId.GetKey()->Address, 0);
+
+		return LaunchCodeRun<FGetMaterialResult>(TEXT("FSystem::GetMaterial"), Prerequisite, AsShared(), LiveInstance, Root,
+			[](const FCodeRunCompletion& Completion)
+			{
+				TManagedPtr<const FMaterial> Result;
+				if (Completion.bRootComputed)
+				{
+					Result = Completion.Cache.LoadMaterial(Completion.Root);
+				}
+
+				if (!Result)
+				{
+					Result = MakeManaged<FMaterial>();
+				}
+
+				FGetMaterialResult Output;
+				Output.MutableMaterial = Result;
+				Output.bWasOperationSuccessful = Completion.bSuccess;
+				Output.EndEvents = Completion.Cache.GetPendingLoads();
+
+				return Output;
+			});
 	}
-	
+
+
+	UE::Tasks::TTask<TGetResult<bool>> FSystem::GetBool(UE::Tasks::FTask Prerequisite, const TSharedRef<FLiveInstance>& LiveInstance, FOperation::ADDRESS Address)
+	{
+		return LaunchGetValue(TEXT("FSystem::GetBool"), Prerequisite, AsShared(), LiveInstance, FCacheAddress(Address, 0), EDataType::Bool, &FProgramCache::LoadBool);
+	}
+
+
+	UE::Tasks::TTask<TGetResult<int32>> FSystem::GetInt(UE::Tasks::FTask Prerequisite, const TSharedRef<FLiveInstance>& LiveInstance, FOperation::ADDRESS Address)
+	{
+		return LaunchGetValue(TEXT("FSystem::GetInt"), Prerequisite, AsShared(), LiveInstance, FCacheAddress(Address, 0), EDataType::Int, &FProgramCache::LoadInt);
+	}
+
+
+	UE::Tasks::TTask<TGetResult<float>> FSystem::GetScalar(UE::Tasks::FTask Prerequisite, const TSharedRef<FLiveInstance>& LiveInstance, FOperation::ADDRESS Address)
+	{
+		return LaunchGetValue(TEXT("FSystem::GetScalar"), Prerequisite, AsShared(), LiveInstance, FCacheAddress(Address, 0), EDataType::Scalar, &FProgramCache::LoadScalar);
+	}
+
+
+	UE::Tasks::TTask<TGetResult<FVector4f>> FSystem::GetColor(UE::Tasks::FTask Prerequisite, const TSharedRef<FLiveInstance>& LiveInstance, FOperation::ADDRESS Address)
+	{
+		return LaunchGetValue(TEXT("FSystem::GetColor"), Prerequisite, AsShared(), LiveInstance, FCacheAddress(Address, 0), EDataType::Color, &FProgramCache::LoadColor, FVector4f(0, 0, 0, 1));
+	}
+
+
+	UE::Tasks::TTask<TGetResult<FProjector>> FSystem::GetProjector(UE::Tasks::FTask Prerequisite, const TSharedRef<FLiveInstance>& LiveInstance, FOperation::ADDRESS Address)
+	{
+		return LaunchGetValue(TEXT("FSystem::GetProjector"), Prerequisite, AsShared(), LiveInstance, FCacheAddress(Address, 0), EDataType::Projector, &FProgramCache::LoadProjector);
+	}
+
+
+	UE::Tasks::TTask<TGetResult<TManagedPtr<const String>>> FSystem::GetString(UE::Tasks::FTask Prerequisite, const TSharedRef<FLiveInstance>& LiveInstance, FOperation::ADDRESS Address)
+	{
+		return LaunchGetValue(TEXT("FSystem::GetString"), Prerequisite, AsShared(), LiveInstance, FCacheAddress(Address, 0), EDataType::String, &FProgramCache::LoadString);
+	}
+
+
+	UE::Tasks::TTask<TGetResult<TManagedPtr<const FLayout>>> FSystem::GetLayout(UE::Tasks::FTask Prerequisite, const TSharedRef<FLiveInstance>& LiveInstance, FOperation::ADDRESS Address)
+	{
+		return LaunchGetValue(TEXT("FSystem::GetLayout"), Prerequisite, AsShared(), LiveInstance, FCacheAddress(Address, 0), EDataType::Layout, &FProgramCache::LoadLayout);
+	}
+
+
+	UE::Tasks::TTask<TGetResult<TManagedPtr<const FMesh>>> FSystem::GetMesh(UE::Tasks::FTask Prerequisite, const TSharedRef<FLiveInstance>& LiveInstance, FOperation::ADDRESS Address, EMeshContentFlags MeshContentFilter)
+	{
+		const FCacheAddress Root(Address, static_cast<uint16>(MeshContentFilter));
+		return LaunchGetValue(TEXT("FSystem::GetMesh"), Prerequisite, AsShared(), LiveInstance, Root, EDataType::Mesh, &FProgramCache::LoadMesh);
+	}
+
+
+	UE::Tasks::TTask<TGetResult<TManagedPtr<const FImage>>> FSystem::GetImage(UE::Tasks::FTask Prerequisite, const TSharedRef<FLiveInstance>& LiveInstance, FOperation::ADDRESS Address, int32 MipsToSkip)
+	{
+		const FCacheAddress Root(Address, MipsToSkip);
+		return LaunchGetValue(TEXT("FSystem::GetImageFromAddress"), Prerequisite, AsShared(), LiveInstance, Root, EDataType::Image, &FProgramCache::LoadImage);
+	}
+
 
 	void FSystem::EndUpdate(const TSharedRef<FLiveInstance>& LiveInstance, bool bClearRoms, bool bFreeCache)
 	{
@@ -725,21 +712,80 @@ namespace UE::Mutable::Private
 	
 
     //---------------------------------------------------------------------------------------------
-    class RelevantParameterVisitor : public UniqueDiscreteCoveredCodeVisitor<>
+    class FParameterRelevancyVisitor : public UniqueDiscreteCoveredCodeVisitor<>, public TSharedFromThis<FParameterRelevancyVisitor>
     {
     public:
 
-        RelevantParameterVisitor(
-                FSystem* InSystem,
-				const TSharedRef<FLiveInstance>& InLiveInstance,
-                TArray<uint32>& OutRelevantParameters) :
-				UniqueDiscreteCoveredCodeVisitor<>(InSystem, InLiveInstance),
-		    	RelevantParameters(OutRelevantParameters)
+        FParameterRelevancyVisitor(const TSharedRef<FSystem>& InSystem, const TSharedRef<FLiveInstance>& InLiveInstance)
+			: UniqueDiscreteCoveredCodeVisitor<>(InLiveInstance)
+			, System(InSystem)
         {
-			const FOperation::ADDRESS At = InLiveInstance->Model->GetProgram().States[0].Root;
-
-            Run(At);
         }
+
+		/**
+		 * Visits until every path waits for a selector, then evaluates all of them in a single run and resumes once they
+		 * are known. Must be called inside a task, the next steps are nested in it.
+		 */
+		void Step()
+		{
+			MUTABLE_CPUPROFILER_SCOPE(ParameterRelevancy);
+
+			const TArray<FOperation::ADDRESS> Selectors = Continue();
+			if (Selectors.IsEmpty())
+			{
+				// Every wave has loaded or released its roots, any hit left means the counts went out of balance.
+				checkSlow(!bHitCountsClearedAtBegin || LiveInstance->Cache->CheckHitCountsCleared());
+				return;
+			}
+
+			TArray<FCacheAddress> Roots;
+			Roots.Reserve(Selectors.Num());
+			for (FOperation::ADDRESS Selector : Selectors)
+			{
+				Roots.Emplace(Selector, 0);
+			}
+
+			TSharedRef<FParameterRelevancyVisitor> Visitor = AsShared();
+
+			UE::Tasks::FTask RunnerTask = UE::Tasks::Launch(TEXT("FSystem::GetParameterRelevancySelectors"),
+				[Visitor, Roots]()
+				{
+					CodeRunner::Create(Visitor->LiveInstance, Visitor->System->Settings, Visitor->System, EExecutionStrategy::MinimizeMemory)->StartRun(Roots);
+				},
+				UE::Tasks::ETaskPriority::Inherit);
+
+			UE::Tasks::AddNested(UE::Tasks::Launch(TEXT("FSystem::GetParameterRelevancyStep"),
+				[Visitor, Roots = MoveTemp(Roots)]()
+				{
+					FProgramCache& Cache = *Visitor->LiveInstance->Cache;
+					const FProgram& Program = Visitor->Model->GetProgram();
+
+					for (const FCacheAddress& Root : Roots)
+					{
+						// Checked per selector, the run-wide error flag would also fail the unrelated ones. A failed
+						// selector reads as false or 0.
+						int32 Value = 0;
+						if (Cache.IsAborted(Root))
+						{
+							Cache.UpdateHitCount(Root, -1);
+						}
+						else if (GetOpDataType(Program.GetOpType(Root.At)) == EDataType::Bool)
+						{
+							Value = Cache.LoadBool(Root);
+						}
+						else
+						{
+							Value = Cache.LoadInt(Root);
+						}
+
+						Visitor->SetSelectorValue(Root.At, Value);
+					}
+
+					Visitor->Step();
+				},
+				UE::Tasks::Prerequisites(RunnerTask),
+				UE::Tasks::ETaskPriority::Inherit));
+		}
 
         bool Visit(FOperation::ADDRESS At, const FProgram& Program) override
         {
@@ -750,11 +796,10 @@ namespace UE::Mutable::Private
             case EOpType::SC_PARAMETER:
             case EOpType::CO_PARAMETER:
             case EOpType::PR_PARAMETER:
-			case EOpType::IM_PARAMETER:
-			case EOpType::SK_PARAMETER:
+			case EOpType::SO_PARAMETER:
 			case EOpType::MA_PARAMETER:
-			case EOpType::MI_PARAMETER:
 			case EOpType::IS_PARAMETER:
+			case EOpType::PE_PARAMETER:
             {
 				FOperation::ParameterArgs args = Program.GetOpArgs<FOperation::ParameterArgs>(At);
 				FOperation::ADDRESS ParamIndex = args.variable;
@@ -768,16 +813,43 @@ namespace UE::Mutable::Private
             return UniqueDiscreteCoveredCodeVisitor<>::Visit( At, Program );
         }
 
+		TArray<uint32> RelevantParameters;
+
+		/** The cache is shared with earlier runs, their leftover hits must not be blamed on the relevancy runs. */
+		bool bHitCountsClearedAtBegin = false;
+
     private:
-        TArray<uint32>& RelevantParameters;
+		TSharedRef<FSystem> System;
     };
 
-	
-    void FSystem::GetParameterRelevancy(const TSharedRef<FLiveInstance>& LiveInstance, TArray<uint32>& OutRelevantParameters)
+
+    UE::Tasks::TTask<TArray<uint32>> FSystem::GetParameterRelevancy(UE::Tasks::FTask Prerequisite, const TSharedRef<FLiveInstance>& LiveInstance)
     {
 		LLM_SCOPE_BYNAME(TEXT("MutableRuntime"));
-    	
-		RelevantParameterVisitor visitor(this, LiveInstance, OutRelevantParameters);
+		MUTABLE_CPUPROFILER_SCOPE(SystemGetParameterRelevancy);
+
+		TSharedRef<FParameterRelevancyVisitor> Visitor = MakeShared<FParameterRelevancyVisitor>(AsShared(), LiveInstance);
+
+		UE::Tasks::FTask TraverseTask = UE::Tasks::Launch(TEXT("FSystem::GetParameterRelevancy"),
+			[Visitor, LiveInstance]()
+			{
+#if DO_GUARD_SLOW
+				Visitor->bHitCountsClearedAtBegin = LiveInstance->Cache->CheckHitCountsCleared();
+#endif
+				Visitor->Begin(LiveInstance->Model->GetProgram().States[0].Root);
+				Visitor->Step();
+			},
+			UE::Tasks::Prerequisites(Prerequisite),
+			UE::Tasks::ETaskPriority::Inherit);
+
+		return UE::Tasks::Launch(TEXT("FSystem::GetParameterRelevancyResult"),
+			[Visitor]()
+			{
+				return MoveTemp(Visitor->RelevantParameters);
+			},
+			UE::Tasks::Prerequisites(TraverseTask),
+			UE::Tasks::ETaskPriority::Inherit,
+			UE::Tasks::EExtendedTaskPriority::Inline);
     }
 
 	
@@ -814,186 +886,6 @@ namespace UE::Mutable::Private
         return bFullBuild;
     }
 
-
-	bool FSystem::RunCodeInline(
-		const TSharedRef<FLiveInstance>& InLiveInstance,
-		FOperation::ADDRESS InCodeRoot,
-		uint16 ExecutionOptions)
-	{
-		TSharedRef<CodeRunner> Runner = CodeRunner::Create(
-			InLiveInstance,
-			Settings,
-			*this,
-			EExecutionStrategy::MinimizeMemory,
-			InCodeRoot,
-			ExecutionOptions,
-			FScheduledOp::EType::Full);
-    	
-		constexpr bool bForceInlineExecution = true;
-		Runner->StartRun(bForceInlineExecution);
-
-    	// The runner will display an unrecoverable error if one was found during the run operation or if the cache reports that the operation was marked as aborted
-    	const bool bWasRunSuccessful = !Runner->bUnrecoverableError;
-    	return bWasRunSuccessful;
-	}
-	
-	
-	bool FSystem::BuildBool(const TSharedRef<FLiveInstance>& InLiveInstance, FOperation::ADDRESS InAddress)
-    {
-    	bool bResult = false;
-    	if (RunCodeInline(InLiveInstance, InAddress))
-    	{
-    		bResult = InLiveInstance->Cache->LoadBool(FCacheAddress(InAddress, 0, 0));
-    	}
-	
-    	return bResult;    
-    }
-	
-	
-	int32 FSystem::BuildInt(const TSharedRef<FLiveInstance>& InLiveInstance, FOperation::ADDRESS InAddress)
-	{
-		int32 Result = 0;
-		if (RunCodeInline(InLiveInstance, InAddress))
-		{
-			Result = InLiveInstance->Cache->LoadInt(FCacheAddress(InAddress, 0, 0));
-		}
-
-		return Result;
-	}
-
-	
-	float FSystem::BuildScalar(const TSharedRef<FLiveInstance>& InLiveInstance, FOperation::ADDRESS InAddress)
-	{
-    	float Result = 0.0f;		
-    	if (RunCodeInline(InLiveInstance, InAddress))
-    	{
-    		Result = InLiveInstance->Cache->LoadScalar(FCacheAddress(InAddress, 0, 0));
-    	}
-
-    	return Result;
-	}
-
-
-	FVector4f FSystem::BuildColor(const TSharedRef<FLiveInstance>& InLiveInstance, FOperation::ADDRESS InAddress)
-	{
-		FVector4f Result(0,0,0,1);
-    	
-		UE::Mutable::Private::EOpType OpType = InLiveInstance->Model->GetProgram().GetOpType(InAddress);
-		if (GetOpDataType(OpType) == EDataType::Color)
-		{
-			if (RunCodeInline(InLiveInstance, InAddress))
-			{
-				Result = InLiveInstance->Cache->LoadColor(FCacheAddress(InAddress, 0, 0));
-			}
-		}
-
-		return Result;
-	}
-
-	
-	FProjector FSystem::BuildProjector(const TSharedRef<FLiveInstance>& InLiveInstance, FOperation::ADDRESS InAddress)
-	{
-		FProjector Result;
-		if (RunCodeInline(InLiveInstance, InAddress))
-		{
-			Result = InLiveInstance->Cache->LoadProjector(FCacheAddress(InAddress, 0, 0));
-		}
-
-		return Result;
-	}
-
-
-	TManagedPtr<const FImage> FSystem::BuildImage(const TSharedRef<FLiveInstance>& InLiveInstance, FOperation::ADDRESS InAddress, int32 MipsToSkip)
-	{
-		TManagedPtr<const FImage> Result;
-    	
-		UE::Mutable::Private::EOpType OpType = InLiveInstance->Model->GetProgram().GetOpType(InAddress);
-		if (GetOpDataType(OpType) == EDataType::Image)
-		{
-			if (RunCodeInline(InLiveInstance, InAddress, uint8(MipsToSkip)))
-			{
-				Result = InLiveInstance->Cache->LoadImage(FCacheAddress(InAddress, 0, MipsToSkip));
-			}			
-		}
-
-		return Result;
-	}
-
-
-	TManagedPtr<const FMesh> FSystem::BuildMesh(const TSharedRef<FLiveInstance>& InLiveInstance, FOperation::ADDRESS InRootAddress, EMeshContentFlags MeshContentFilter)
-	{
-		TManagedPtr<const FMesh> Result;
-    	
-		UE::Mutable::Private::EOpType OpType = InLiveInstance->Model->GetProgram().GetOpType(InRootAddress);
-		if (GetOpDataType(OpType) == EDataType::Mesh)
-		{
-			const uint16 ExecutionOptions = static_cast<uint16>(MeshContentFilter);
-			if (RunCodeInline(InLiveInstance, InRootAddress, ExecutionOptions))
-			{
-				Result = InLiveInstance->Cache->LoadMesh(FCacheAddress(InRootAddress, 0, ExecutionOptions));
-			}
-		}
-
-		return Result;
-	}
-
-
-	TManagedPtr<const FInstance> FSystem::BuildInstance(const TSharedRef<FLiveInstance>& InLiveInstance, FOperation::ADDRESS InAddress)
-	{
-		TManagedPtr<const FInstance> Result;
-    	
-		UE::Mutable::Private::EOpType OpType = InLiveInstance->Model->GetProgram().GetOpType(InAddress);
-		if (GetOpDataType(OpType) == EDataType::Instance)
-		{
-			if (RunCodeInline(InLiveInstance, InAddress))
-			{
-				Result = InLiveInstance->Cache->LoadInstance(FCacheAddress(InAddress, 0, 0));
-			}
-		}
-
-		return Result;
-	}
-
-
-	TManagedPtr<const FLayout> FSystem::BuildLayout(const TSharedRef<FLiveInstance>& InLiveInstance, FOperation::ADDRESS InAddress)
-	{
-		TManagedPtr<const FLayout> Result;
-    	
-		if (InLiveInstance->Model->GetProgram().States[0].Root)
-		{
-			UE::Mutable::Private::EOpType OpType = InLiveInstance->Model->GetProgram().GetOpType(InAddress);
-			if (GetOpDataType(OpType) == EDataType::Layout)
-			{
-				if (RunCodeInline(InLiveInstance, InAddress))
-				{
-					Result = InLiveInstance->Cache->LoadLayout(FCacheAddress(InAddress, 0, 0));
-				}
-			}
-		}
-
-		return Result;
-	}
-
-
-	TManagedPtr<const String> FSystem::BuildString(const TSharedRef<FLiveInstance>& InLiveInstance, FOperation::ADDRESS InAddress)
-	{
-		TManagedPtr<const String> Result;
-    	
-		if (InLiveInstance->Model->GetProgram().States[0].Root)
-		{
-			UE::Mutable::Private::EOpType OpType = InLiveInstance->Model->GetProgram().GetOpType(InAddress);
-			if (GetOpDataType(OpType) == EDataType::String)
-			{
-				if (RunCodeInline(InLiveInstance, InAddress))
-				{
-					Result = InLiveInstance->Cache->LoadString(FCacheAddress(InAddress, 0, 0));
-				}
-			}
-		}
-
-		return Result;
-	}
-	
 
 	void FSystem::UpdateStats()
 	{
@@ -1211,7 +1103,7 @@ namespace UE::Mutable::Private
 
 				// We failed to free enough memory. Log this, but try to continue anyway.
 				// This is a good place to insert a breakpoint to detect callstacks with memory peaks
-				UE_LOG(LogMutableCore, Log, TEXT("Failed to keep memory budget. Budget: %" INT64_FMT ", Current: %" INT64_FMT ", New: %" UINT64_FMT),
+				UE_LOGF(LogMutableCore, Log, "Failed to keep memory budget. Budget: %" INT64_FMT ", Current: %" INT64_FMT ", New: %" UINT64_FMT,
 					BudgetBytes / 1024, (TotalBytes - AdditionalMemory) / 1024, AdditionalMemory / 1024);
 				
 				if (bEnableDetailedMemoryBudgetExceededLogging)
@@ -1226,24 +1118,10 @@ namespace UE::Mutable::Private
     }
 	
 
-	static void AddMultiValueKeys(FBitWriter& Blob, const TMap< TArray<int32>, FParameterValue >& Multi)
-	{
-		uint16 Num = uint16(Multi.Num());
-		Blob.Serialize(&Num, 2);
-
-		for (const TPair< TArray<int32>, FParameterValue >& v : Multi)
-		{
-			uint16 RangeNum = uint16(v.Key.Num());
-			Blob.Serialize(&RangeNum, 2);
-			Blob.Serialize((void*)v.Key.GetData(), RangeNum * sizeof(int32));
-		}
-	}
-
-
 	void GetResourceKey(const FModel& Model, const FParameters& Params, uint32 ParamListIndex, TMemoryTrackedArray<uint8>& ParameterValuesBlob)
 	{
 		MUTABLE_CPUPROFILER_SCOPE(GetResourceKey);
-    	
+
 		const FProgram& Program = Model.GetProgram();
 
 		// Find the list of relevant parameters
@@ -1252,297 +1130,194 @@ namespace UE::Mutable::Private
 		{
 			RelevantParams = &Program.ParameterLists[ParamListIndex];
 		}
-    	
+
 		if (!RelevantParams)
 		{
 			return;
 		}
 
-		// Generate the relevant parameters blob
+		// Generate the relevant parameters blob: a mask with a bit for each relevant parameter, followed by the values of the parameters
+		// in the mask. A parameter is excluded from the blob if it has the default value.
+		// Each value is read once. The values are written to their own blob since the mask goes first.
 		FBitWriterResourceKey Blob(2048*8, true);
+		FBitWriterResourceKey ValuesBlob(2048*8, true);
 
 		const TArray<FParameterDesc>& ParamDescs = Program.Parameters;
 
-		// First make a mask with a bit for each relevant parameter. It will be on for parameters included in the blob.
-		// A parameter will be excluded from the blob if it has the default value, and no multivalues.
 		TBitArray IncludedParameters(0, RelevantParams->Num());
-		if (RelevantParams->Num())
-		{
-			for (int32 IndexIndex = 0; IndexIndex < RelevantParams->Num(); ++IndexIndex)
-			{
-				int32 ParamIndex = (*RelevantParams)[IndexIndex];
-				bool bInclude = Params.HasMultipleValues(ParamIndex);
-				if (!bInclude)
-				{
-					bInclude = !(
-						Params.Values[ParamIndex]
-						==
-						ParamDescs[ParamIndex].DefaultValue
-						);
-				}
-
-				IncludedParameters[IndexIndex] = bInclude;
-			}
-			Blob.SerializeBits(IncludedParameters.GetData(), IncludedParameters.Num());
-		}
-
-		// Second: serialize the value of the selected parameters.
 		for (int32 IndexIndex = 0; IndexIndex < RelevantParams->Num(); ++IndexIndex)
 		{
-			int32 ParamIndex = (*RelevantParams)[IndexIndex];
-			if (!IncludedParameters[IndexIndex])
-			{
-				continue;
-			}
+			const int32 ParamIndex = (*RelevantParams)[IndexIndex];
+			const FParameterValue& DefaultValue = ParamDescs[ParamIndex].DefaultValue;
 
-			int32 DataSize = 0;
-
-			switch (Program.Parameters[ParamIndex].Type)
+			switch (ParamDescs[ParamIndex].Type)
 			{
 			case EParameterType::Bool:
-				Blob.WriteBit(Params.Values[ParamIndex].Get<FParamBoolType>() ? 1 : 0);
-
-				// Multi-values
-				if (Params.HasMultipleValues(ParamIndex))
+			{
+				const bool Value = Params.GetBoolValue(ParamIndex);
+				if (Value != DefaultValue.Get<FParamBoolType>())
 				{
-					const TMap< TArray<int32>, FParameterValue >& Multi = Params.MultiValues[ParamIndex];
-					AddMultiValueKeys(Blob, Multi);
-					for (const TPair< TArray<int32>, FParameterValue >& v : Multi)
-					{
-						Blob.WriteBit(v.Value.Get<FParamBoolType>() ? 1 : 0);
-					}
+					IncludedParameters[IndexIndex] = true;
+					ValuesBlob.WriteBit(Value ? 1 : 0);
 				}
 				break;
+			}
 
 			case EParameterType::Int:
 			{
-				int32 MaxValue = ParamDescs[ParamIndex].PossibleValues.Num();
-				int32 Value = Params.Values[ParamIndex].Get<FParamIntType>();
-				if (MaxValue)
+				int32 Value = Params.GetIntValue(ParamIndex);
+				if (Value != DefaultValue.Get<FParamIntType>())
 				{
-					// It is an enum
-					uint32 LimitedValue = FMath::Clamp( Params.GetIntValueIndex(ParamIndex,Value), 0, MaxValue-1 );
-					Blob.SerializeInt(LimitedValue, uint32(MaxValue));
-				}
-				else
-				{
-					// It may have any value
-					DataSize = sizeof(FParamIntType);
-					Blob.Serialize(&Value, DataSize);
-				}
+					IncludedParameters[IndexIndex] = true;
 
-				// Multi-values
-				if (Params.HasMultipleValues(ParamIndex))
-				{
-					const TMap< TArray<int32>, FParameterValue >& Multi = Params.MultiValues[ParamIndex];
-					AddMultiValueKeys(Blob, Multi);
-					for (const TPair< TArray<int32>, FParameterValue >& v : Multi)
+					const int32 MaxValue = ParamDescs[ParamIndex].PossibleValues.Num();
+					if (MaxValue)
 					{
-						Value = v.Value.Get<FParamIntType>();
-						if (MaxValue)
-						{
-							// It is an enum
-							uint32 LimitedValue = Value;
-							Blob.SerializeInt(LimitedValue, uint32(MaxValue));
-						}
-						else
-						{
-							// It may have any value
-							DataSize = sizeof(FParamIntType);
-							Blob.Serialize(&Value, DataSize);
-						}
+						// It is an enum
+						uint32 LimitedValue = FMath::Clamp(Params.GetIntValueIndex(ParamIndex, Value), 0, MaxValue - 1);
+						ValuesBlob.SerializeInt(LimitedValue, uint32(MaxValue));
+					}
+					else
+					{
+						// It may have any value
+						ValuesBlob.Serialize(&Value, sizeof(FParamIntType));
 					}
 				}
 				break;
 			}
 
 			case EParameterType::Float:
-				DataSize = sizeof(FParamFloatType);
-				Blob.Serialize(&const_cast<FParameters*>(&Params)->Values[ParamIndex].Get<FParamFloatType>(), DataSize);
-
-				// Multi-values
-				if (Params.HasMultipleValues(ParamIndex))
+			{
+				float Value = Params.GetFloatValue(ParamIndex);
+				if (Value != DefaultValue.Get<FParamFloatType>())
 				{
-					const TMap< TArray<int32>, FParameterValue >& Multi = Params.MultiValues[ParamIndex];
-					AddMultiValueKeys(Blob, Multi);
-					for (const TPair< TArray<int32>, FParameterValue >& v : Multi)
-					{
-						Blob.Serialize((void*)&v.Value.Get<FParamFloatType>(), DataSize);
-					}
+					IncludedParameters[IndexIndex] = true;
+					ValuesBlob.Serialize(&Value, sizeof(FParamFloatType));
 				}
 				break;
+			}
 
 			case EParameterType::Color:
-				DataSize = sizeof(FParamColorType);
-				Blob.Serialize(&const_cast<FParameters*>(&Params)->Values[ParamIndex].Get<FParamColorType>(), DataSize);
-
-				// Multi-values
-				if (Params.HasMultipleValues(ParamIndex))
+			{
+				FVector4f Value;
+				Params.GetColorValue(ParamIndex, Value);
+				if (Value != DefaultValue.Get<FParamColorType>())
 				{
-					const TMap< TArray<int32>, FParameterValue >& Multi = Params.MultiValues[ParamIndex];
-					AddMultiValueKeys(Blob, Multi);
-					for (const TPair< TArray<int32>, FParameterValue >& v : Multi)
-					{
-						Blob.Serialize((void*)&v.Value.Get<FParamColorType>(), DataSize);
-					}
+					IncludedParameters[IndexIndex] = true;
+					ValuesBlob.Serialize(&Value, sizeof(FParamColorType));
 				}
 				break;
+			}
 
 			case EParameterType::Projector:
 			{
-				FPackedNormal TempVec;
-				const FProjector& Value = Params.Values[ParamIndex].Get<FParamProjectorType>();
-				Blob.Serialize((void*)&Value.position, sizeof(FVector3f));
-				TempVec = FPackedNormal(Value.direction);
-				Blob.Serialize(&TempVec, sizeof(FPackedNormal));
-				TempVec = FPackedNormal(Value.up);
-				Blob.Serialize(&TempVec, sizeof(FPackedNormal));
-				Blob.Serialize((void*)&Value.scale, sizeof(FVector3f));
-				Blob.Serialize((void*)&Value.projectionAngle, sizeof(float));
-
-				// Multi-values
-				if (Params.HasMultipleValues(ParamIndex))
+				FProjector Value = Params.GetProjectorValue(ParamIndex);
+				if (!(Value == DefaultValue.Get<FParamProjectorType>().Get()))
 				{
-					const TMap< TArray<int32>, FParameterValue >& Multi = Params.MultiValues[ParamIndex];
-					AddMultiValueKeys(Blob, Multi);
-					for (const TPair< TArray<int32>, FParameterValue >& v : Multi)
-					{
-						const FProjector& MultiValue = v.Value.Get<FParamProjectorType>();
-						Blob.Serialize((void*)&MultiValue.position, sizeof(FVector3f));
-						TempVec = FPackedNormal(MultiValue.direction);
-						Blob.Serialize(&TempVec, sizeof(FPackedNormal));
-						TempVec = FPackedNormal(MultiValue.up);
-						Blob.Serialize(&TempVec, sizeof(FPackedNormal));
-						Blob.Serialize((void*)&MultiValue.scale, sizeof(FVector3f));
-						Blob.Serialize((void*)&MultiValue.projectionAngle, sizeof(float));
-					}
+					IncludedParameters[IndexIndex] = true;
+
+					FPackedNormal TempVec;
+					ValuesBlob.Serialize(&Value.position, sizeof(FVector3f));
+					TempVec = FPackedNormal(Value.direction);
+					ValuesBlob.Serialize(&TempVec, sizeof(FPackedNormal));
+					TempVec = FPackedNormal(Value.up);
+					ValuesBlob.Serialize(&TempVec, sizeof(FPackedNormal));
+					ValuesBlob.Serialize(&Value.scale, sizeof(FVector3f));
+					ValuesBlob.Serialize(&Value.projectionAngle, sizeof(float));
 				}
 				break;
 			}
 
 			case EParameterType::Texture:
-			{
-				TStrongObjectPtr<UTexture> Object = Params.Values[ParamIndex].Get<FParamTextureType>();
-				FString Path = Object ? Object->GetPathName() : FString();
-				Blob.Serialize(GetData(Path), Path.Len() * sizeof(FString::ElementType));
-
-				// Multi-values
-				if (Params.HasMultipleValues(ParamIndex))
-				{
-					const TMap< TArray<int32>, FParameterValue >& Multi = Params.MultiValues[ParamIndex];
-					AddMultiValueKeys(Blob, Multi);
-					for (const TPair< TArray<int32>, FParameterValue >& v : Multi)
-					{
-						Object = v.Value.Get<FParamTextureType>();
-						Path = Object ? Object->GetPathName() : FString();
-						Blob.Serialize(GetData(Path), Path.Len() * sizeof(FString::ElementType));
-					}
-				}
-				break;
-			}
-
 			case EParameterType::SkeletalMesh:
-			{
-				TStrongObjectPtr<USkeletalMesh> Object = Params.Values[ParamIndex].Get<FParamSkeletalMeshType>();
-				FString Path = Object ? Object->GetPathName() : FString();
-				Blob.Serialize(GetData(Path), Path.Len() * sizeof(FString::ElementType));
-
-				// Multi-values
-				if (Params.HasMultipleValues(ParamIndex))
-				{
-					const TMap< TArray<int32>, FParameterValue >& Multi = Params.MultiValues[ParamIndex];
-					AddMultiValueKeys(Blob, Multi);
-					for (const TPair< TArray<int32>, FParameterValue >& v : Multi)
-					{
-						Object = v.Value.Get<FParamSkeletalMeshType>();
-						Path = Object ? Object->GetPathName() : FString();
-						Blob.Serialize(GetData(Path), Path.Len() * sizeof(FString::ElementType));
-					}
-				}
-				break;
-			}
-
+			case EParameterType::AnimClass:
 			case EParameterType::Material:
 			{
-				TStrongObjectPtr<UMaterialInterface> Object = Params.Values[ParamIndex].Get<FParamMaterialType>();
-				FString Path = Object ? Object->GetPathName() : FString();
-				Blob.Serialize(GetData(Path), Path.Len() * sizeof(FString::ElementType));
-
-				// Multi-values
-				if (Params.HasMultipleValues(ParamIndex))
+				const TSoftObjectPtr<UObject> Value = Params.GetSoftObjectValue(ParamIndex);
+				if (!(Value == DefaultValue.Get<FParamSoftObjectType>()))
 				{
-					const TMap< TArray<int32>, FParameterValue >& Multi = Params.MultiValues[ParamIndex];
-					AddMultiValueKeys(Blob, Multi);
-					for (const TPair< TArray<int32>, FParameterValue >& v : Multi)
-					{
-						Object = v.Value.Get<FParamMaterialType>();
-						Path = Object ? Object->GetPathName() : FString();
-						Blob.Serialize(GetData(Path), Path.Len() * sizeof(FString::ElementType));
-					}
+					IncludedParameters[IndexIndex] = true;
+
+					// Use the soft path: a soft value may not be resident, and hashing the resident object
+					// would make every unloaded object collide on the same key.
+					FString Path = Value.ToString();
+					ValuesBlob.Serialize(GetData(Path), Path.Len() * sizeof(FString::ElementType));
 				}
+				break;
+			}
+
+			case EParameterType::String:
+			{
+				// Strings are not supported in resource keys.
+				FString Value;
+				Params.GetStringValue(ParamIndex, Value);
+				check(Value == DefaultValue.Get<FParamStringType>().Get());
 				break;
 			}
 
 			case EParameterType::Matrix:
 			{
-				DataSize = sizeof(FMatrix44f);
-
-				const FMatrix44f& Value = Params.Values[ParamIndex].Get<FParamMatrixType>();
-				Blob.Serialize((void*)&Value, DataSize);
-
-				// Multi-values
-				if (Params.HasMultipleValues(ParamIndex))
+				FMatrix44f Value;
+				Params.GetMatrixValue(ParamIndex, Value);
+				if (!(Value == DefaultValue.Get<FParamMatrixType>().Get()))
 				{
-					const TMap<TArray<int32>, FParameterValue>& Multi = Params.MultiValues[ParamIndex];
-					AddMultiValueKeys(Blob, Multi);
-					for (const TPair<TArray<int32>, FParameterValue>& MultiValuePair : Multi)
-					{
-						const FMatrix44f& MultiValue = MultiValuePair.Value.Get<FParamMatrixType>();
-						Blob.Serialize((void*)&MultiValue, DataSize);
-					}
+					IncludedParameters[IndexIndex] = true;
+					ValuesBlob.Serialize(&Value, sizeof(FMatrix44f));
 				}
 				break;
 			}
 
 			case EParameterType::InstancedStruct:
 			{
-				const FParamInstancedStructType& Value = Params.Values[ParamIndex].Get<FParamInstancedStructType>();
-
-				FInstancedStruct* ValueInstancedStruct = const_cast<FInstancedStruct*>(Value.Get());
-				ValueInstancedStruct->Serialize(Blob);
-
-				// Multi-values
-				if (Params.HasMultipleValues(ParamIndex))
+				// Compared by value since the values may be different copies.
+				const TManagedPtr<const FInstancedStruct> Value = Params.GetInstancedStructValue(ParamIndex);
+				const FParamInstancedStructType& Default = DefaultValue.Get<FParamInstancedStructType>();
+				const bool bIsDefault = (!Value || !Default) ? (!Value && !Default) : (*Value.Get() == *Default.Get());
+				if (!bIsDefault)
 				{
-					const TMap<TArray<int32>, FParameterValue>& Multi = Params.MultiValues[ParamIndex];
-					AddMultiValueKeys(Blob, Multi);
-					for (const TPair<TArray<int32>, FParameterValue>& MultiValuePair : Multi)
-					{
-						const FParamInstancedStructType& MultiValue = MultiValuePair.Value.Get<FParamInstancedStructType>();
-
-						FInstancedStruct* MultiValueInstancedStruct = const_cast<FInstancedStruct*>(MultiValue.Get());
-						MultiValueInstancedStruct->Serialize(Blob);
-					}
+					IncludedParameters[IndexIndex] = true;
+					const_cast<FInstancedStruct*>(Value.Get())->Serialize(ValuesBlob);
 				}
 				break;
 			}
-				
+
+			case EParameterType::Primitive:
+			{
+				FPrimitiveExpr Value;
+				Params.GetPrimitiveValue(ParamIndex, Value);
+				if (!(Value == DefaultValue.Get<FParamPrimitiveType>().Get()))
+				{
+					IncludedParameters[IndexIndex] = true;
+
+					TArray<uint8, TInlineAllocator<256>> ScratchBuffer;
+					ScratchBuffer.SetNumUninitialized(BufferSizeSerialize(Value));
+					BufferSerialize(ScratchBuffer, Value);
+
+					ValuesBlob.Serialize(ScratchBuffer.GetData(), ScratchBuffer.Num());
+				}
+				break;
+			}
+
 			default:
 				// unsupported parameter type
 				check(false);
 			}
 		}
-    	
+
+		if (RelevantParams->Num())
+		{
+			Blob.SerializeBits(IncludedParameters.GetData(), IncludedParameters.Num());
+			Blob.SerializeBits(ValuesBlob.GetData(), ValuesBlob.GetNumBits());
+		}
+
 		int32 BlobBytes = Blob.GetNumBytes();
 		ParameterValuesBlob.SetNum(BlobBytes);
 		FMemory::Memcpy(ParameterValuesBlob.GetData(), Blob.GetData(), BlobBytes);
 	}
-	
-    	
-	FImageId FSystem::GetImageId(const TSharedPtr<FImageIdRegistry>& Registry, const FModel& Model, const FParameters& Params, FOperation::ADDRESS RootAt)
+
+
+	FImageId FSystem::GetImageId(const FModel& Model, const FParameters& Params, FOperation::ADDRESS RootAt)
     {
-    	check(Registry)
-    
     	FGeneratedImageKey NewKey;
     	NewKey.Address = RootAt;
 
@@ -1550,14 +1325,12 @@ namespace UE::Mutable::Private
     	const int32 ParamListIndex = Result ? *Result : INDEX_NONE; 
     	GetResourceKey(Model, Params, ParamListIndex, NewKey.ParameterValuesBlob);
 
-    	return Registry->Add(NewKey, {});
+    	return Model.ImageIdRegistry->Add(NewKey, {});
     }
 
 	
-	FMaterialId FSystem::GetMaterialId(const TSharedPtr<FMaterialIdRegistry>& Registry, const FModel& Model, const FParameters& Params, FOperation::ADDRESS RootAt)
+	FMaterialId FSystem::GetMaterialId(const FModel& Model, const FParameters& Params, FOperation::ADDRESS RootAt)
     {
-    	check(Registry)
-    
     	FGeneratedMaterialKey NewKey;
     	NewKey.Address = RootAt;
 
@@ -1565,22 +1338,46 @@ namespace UE::Mutable::Private
     	const int32 ParamListIndex = Result ? *Result : INDEX_NONE; 
     	GetResourceKey(Model, Params, ParamListIndex, NewKey.ParameterValuesBlob);
 
-    	return Registry->Add(NewKey, {});
+    	return Model.MaterialIdRegistry->Add(NewKey, {});
     }
 
 	
-	FSkeletalMeshId FSystem::GetSkeletalMeshId(const TSharedPtr<FSkeletalMeshIdRegistry>& Registry, const FModel& Model, const FParameters& Params, FOperation::ADDRESS RootAt)
+	FSkeletalMeshId FSystem::GetSkeletalMeshId(const FModel& Model, const FParameters& Params, FOperation::ADDRESS RootAt)
 	{
-		check(Registry)
-	
     	FGeneratedSkeletalMeshKey NewKey;
     	NewKey.Address = RootAt;
 
     	const int32* Result = Model.GetProgram().RelevantParameterList.Find(RootAt);
-    	const int32 ParamListIndex = Result ? *Result : INDEX_NONE; 
+    	const int32 ParamListIndex = Result ? *Result : INDEX_NONE;
     	GetResourceKey(Model, Params, ParamListIndex, NewKey.ParameterValuesBlob);
 
-    	return Registry->Add(NewKey, {});
+    	return Model.SkeletalMeshIdRegistry->Add(NewKey, {});
+	}
+
+
+	FSkeletalMeshGeometryId FSystem::GetSkeletalMeshGeometryId(const FModel& Model, const FParameters& Params, FOperation::ADDRESS RootAt)
+	{
+    	FGeneratedSkeletalMeshGeometryKey NewKey;
+    	NewKey.Address = RootAt;
+
+    	const int32* Result = Model.GetProgram().PartialRelevantParameterList.Find(RootAt);
+    	const int32 ParamListIndex = Result ? *Result : INDEX_NONE;
+    	GetResourceKey(Model, Params, ParamListIndex, NewKey.ParameterValuesBlob);
+
+    	return Model.SkeletalMeshGeometryIdRegistry->Add(NewKey, {});
+	}
+
+
+	FAnimClassId FSystem::GetAnimClassId(const FModel& Model, const FParameters& Params, FOperation::ADDRESS RootAt)
+	{
+    	FGeneratedAnimClassKey NewKey;
+    	NewKey.Address = RootAt;
+
+    	const int32* Result = Model.GetProgram().RelevantParameterList.Find(RootAt);
+    	const int32 ParamListIndex = Result ? *Result : INDEX_NONE;
+    	GetResourceKey(Model, Params, ParamListIndex, NewKey.ParameterValuesBlob);
+
+    	return Model.AnimClassIdRegistry->Add(NewKey, {});
 	}
 
 

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 	Texture2DResource.cpp: Implementation of FTexture2DResource.
@@ -222,6 +223,7 @@ void FStreamableTextureResource::InitRHI(FRHICommandListBase& RHICmdList)
 		CreateTexture(RHICmdList);
 	}
 
+	ResolvePendingTextureReference();
 	if (ensure(TextureReferenceRHI.IsValid()))
 	{
 		RHICmdList.UpdateTextureReference(TextureReferenceRHI, TextureRHI);
@@ -280,7 +282,9 @@ void FStreamableTextureResource::RefreshSamplerStates()
 		AddressV,
 		AddressW,
 		MipBias,
-		ComputeAnisotropyRT(MaxAniso) // Need this in case anisotropy is changed at runtime
+		ComputeAnisotropyRT(MaxAniso), // Need this in case anisotropy is changed at runtime
+		0,
+		MaxMipLevel
 	);
 	SamplerStateRHI = GetOrCreateSamplerState(SamplerStateInitializer);
 
@@ -297,7 +301,7 @@ void FStreamableTextureResource::RefreshSamplerStates()
 		0,
 		// Prevent the less detailed mip levels from being used, which hides artifacts on silhouettes due to ddx / ddy being very large
 		// This has the side effect that it increases minification aliasing on light functions
-		2
+		FMath::Min(2.0f, MaxMipLevel)
 	);
 
 	DeferredPassSamplerStateRHI = GetOrCreateSamplerState(DeferredPassSamplerStateInitializer);

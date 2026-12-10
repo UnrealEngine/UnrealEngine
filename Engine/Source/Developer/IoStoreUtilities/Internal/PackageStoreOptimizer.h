@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -159,7 +160,6 @@ private:
 		FName FromPackageName;
 		int32 FromPackageNameLen = 0;
 		bool bIsScriptImport = false;
-		bool bIsVerseVNIImport = false;
 		bool bIsImportOfPackage = false;
 	};
 
@@ -251,6 +251,8 @@ public:
 	FIoBuffer CreatePackageBuffer(const FPackageStorePackage* Package, const FIoBuffer& CookedExportsBuffer) const;
 	FPackageStoreEntryResource CreatePackageStoreEntry(const FPackageStorePackage* Package, const FPackageStorePackage* OptionalSegmentPackage) const;
 	IOSTOREUTILITIES_API FIoBuffer CreateScriptObjectsBuffer() const;
+	/** A ScriptObjects chunk with no names and no entries (-ScriptObjectsEmpty) */
+	static FIoBuffer CreateEmptyScriptObjectsBuffer();
 	void LoadScriptObjectsBuffer(const FIoBuffer& ScriptObjectsBuffer);
 
 	IOSTOREUTILITIES_API static void FindScriptObjects(TMap<FPackageObjectIndex, FScriptObjectData>& OutScriptObjectsMap);
@@ -290,7 +292,7 @@ private:
 	void CreateExportBundle(FPackageStorePackage* Package) const;
 	void FinalizePackageHeader(FPackageStorePackage* Package) const;
 	static void FindScriptObjectsRecursive(TMap<FPackageObjectIndex, FScriptObjectData>& OutScriptObjectsMap,
-		FPackageObjectIndex OuterIndex, bool bOuterIsVerseVNI, UObject* Object);
+		FPackageObjectIndex OuterIndex, UObject* Object);
 	void FindScriptObjects();
 
 	TMap<FPackageObjectIndex, FScriptObjectData> ScriptObjectsMap;

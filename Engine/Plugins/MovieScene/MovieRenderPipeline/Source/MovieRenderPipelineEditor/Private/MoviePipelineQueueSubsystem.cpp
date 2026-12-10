@@ -1,18 +1,36 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "MoviePipelineQueueSubsystem.h"
 
+#include "Editor.h"
+#include "Editor/EditorEngine.h"
 #include "Framework/Notifications/NotificationManager.h"
+#include "Graph/MovieGraphEditorExecutor.h"
 #include "LevelSequenceEditorModule.h"
 #include "Misc/MessageDialog.h"
 #include "Modules/ModuleManager.h"
 #include "MoviePipelineBlueprintLibrary.h"
+#include "MoviePipelinePIEExecutor.h"
 #include "Widgets/Notifications/SNotificationList.h"
 #include "LevelSequence.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MoviePipelineQueueSubsystem)
 
 #define LOCTEXT_NAMESPACE "MoviePipelineQueueSubsystem"
+
+namespace UE::MoviePipeline::Private
+{
+	/**
+	* The PIE executor doesn't report IsRendering() until PIE has actually started, so a PIE executor is still in flight
+	* while a play session request is queued. Starting another executor in that window would attach both to the same PIE
+	* world. Other executor types don't depend on PIE, so a queued play session says nothing about whether they are starting.
+	*/
+	bool IsExecutorWaitingOnPlaySession(const UMoviePipelineExecutorBase* InExecutor)
+	{
+		return Cast<UMoviePipelinePIEExecutor>(InExecutor) && GEditor && GEditor->IsPlaySessionRequestQueued();
+	}
+}
 
 bool UMoviePipelineQueueSubsystem::LoadQueue(UMoviePipelineQueue* QueueToLoad, const bool bPromptOnReplacingDirtyQueue)
 {
@@ -91,22 +109,23 @@ bool UMoviePipelineQueueSubsystem::IsQueueDirty() const
 
 UMoviePipelineExecutorBase* UMoviePipelineQueueSubsystem::RenderQueueInstanceWithExecutor(UMoviePipelineQueue* InQueue, TSubclassOf<UMoviePipelineExecutorBase> InExecutorType)
 {
-	if(!ensureMsgf(!IsRendering(), TEXT("RenderQueueWithExecutor cannot be called while already rendering!")))
+	if(!ensureMsgf(!IsRendering() && !UE::MoviePipeline::Private::IsExecutorWaitingOnPlaySession(ActiveExecutor), TEXT("RenderQueueWithExecutor cannot be called while a render is already in progress or still starting up!")))
 	{
 		return nullptr;
 	}
 
-	ActiveExecutor = NewObject<UMoviePipelineExecutorBase>(this, InExecutorType);
+	// Assigning ActiveExecutor here would trip the rendering check that the instance functions below re-run.
+	UMoviePipelineExecutorBase* NewExecutor = NewObject<UMoviePipelineExecutorBase>(this, InExecutorType);
 
 	if (InQueue)
 	{
-		RenderQueueInstanceWithExecutorInstance(InQueue, ActiveExecutor);
+		RenderQueueInstanceWithExecutorInstance(InQueue, NewExecutor);
 	}
 	else
 	{
-		RenderQueueWithExecutorInstance(ActiveExecutor);
+		RenderQueueWithExecutorInstance(NewExecutor);
 	}
-	
+
 	return ActiveExecutor;
 }
 
@@ -117,9 +136,9 @@ UMoviePipelineExecutorBase* UMoviePipelineQueueSubsystem::RenderQueueWithExecuto
 
 void UMoviePipelineQueueSubsystem::RenderQueueInstanceWithExecutorInstance(UMoviePipelineQueue* InQueue, UMoviePipelineExecutorBase* InExecutor)
 {
-	if (!ensureMsgf(!IsRendering(), TEXT("RenderQueueWithExecutor cannot be called while already rendering!")))
+	if (!ensureMsgf(!IsRendering() && !UE::MoviePipeline::Private::IsExecutorWaitingOnPlaySession(ActiveExecutor), TEXT("RenderQueueWithExecutor cannot be called while a render is already in progress or still starting up!")))
 	{
-		FFrame::KismetExecutionMessage(TEXT("Render already in progress."), ELogVerbosity::Error);
+		FFrame::KismetExecutionMessage(TEXT("Render already in progress or still starting up."), ELogVerbosity::Error);
 		return;
 	}
 
@@ -147,7 +166,7 @@ void UMoviePipelineQueueSubsystem::RenderQueueWithExecutorInstance(UMoviePipelin
 
 void UMoviePipelineQueueSubsystem::OnSequencerContextBinding(bool& bAllowBinding)
 {
-	if (ActiveExecutor && ActiveExecutor->IsRendering())
+	if (ActiveExecutor && ActiveExecutor->IsRendering() && !ActiveExecutor->IsA<UMovieGraphEditorExecutor>())
 	{
 		bAllowBinding = false;
 	}
@@ -155,7 +174,7 @@ void UMoviePipelineQueueSubsystem::OnSequencerContextBinding(bool& bAllowBinding
 
 void UMoviePipelineQueueSubsystem::OnExecutorFinished(UMoviePipelineExecutorBase* InPipelineExecutor, bool bSuccess)
 {
-	ILevelSequenceEditorModule* LevelSequenceEditorModule = FModuleManager::GetModulePtr<ILevelSequenceEditorModule>("LevelSequenceEditorModule");
+	ILevelSequenceEditorModule* LevelSequenceEditorModule = FModuleManager::GetModulePtr<ILevelSequenceEditorModule>("LevelSequenceEditor");
 	if (LevelSequenceEditorModule)
 	{
 		LevelSequenceEditorModule->OnComputePlaybackContext().RemoveAll(this);

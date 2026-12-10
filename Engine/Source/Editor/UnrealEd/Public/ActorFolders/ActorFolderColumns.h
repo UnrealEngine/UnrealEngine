@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -10,9 +11,8 @@
 /**
  * Column that stores a constructed FFolder
  */
-UE_EXPERIMENTAL(5.8, "The TEDS+Folders integration is experimental and the API subject to change.")
 USTRUCT(meta = (DisplayName = "FFolder compatibility"))
-struct FFolderCompatibilityColumn final : public FEditorDataStorageColumn
+struct UE_EXPERIMENTAL(5.8, "The TEDS+Folders integration is experimental and the API subject to change.") FFolderCompatibilityColumn final : public FEditorDataStorageColumn
 {
 	GENERATED_BODY()
 	FFolder Folder;
@@ -21,9 +21,8 @@ struct FFolderCompatibilityColumn final : public FEditorDataStorageColumn
 /**
  * Event column that is added to a folder row for one frame when it is duplicated or pasted, to redirect to the new folder
  */
-UE_EXPERIMENTAL(5.8, "The TEDS+Folders integration is experimental and the API subject to change.")
 USTRUCT(meta = (DisplayName = "FFolder duplicate event"))
-struct FFolderDuplicateEventColumn final : public FEditorDataStorageColumn
+struct UE_EXPERIMENTAL(5.8, "The TEDS+Folders integration is experimental and the API subject to change.") FFolderDuplicateEventColumn final : public FEditorDataStorageColumn
 {
 	GENERATED_BODY()
 	FFolder DuplicatedFolder;
@@ -32,9 +31,8 @@ struct FFolderDuplicateEventColumn final : public FEditorDataStorageColumn
 /**
  * Column that stores the FFolder::FRootObject of the row's owning level / level instance / world.
  */
-UE_EXPERIMENTAL(5.8, "The TEDS+Folders integration is experimental and the API subject to change.")
 USTRUCT(meta = (DisplayName = "FFolder root object"))
-struct FRootObjectColumn final : public FEditorDataStorageColumn
+struct UE_EXPERIMENTAL(5.8, "The TEDS+Folders integration is experimental and the API subject to change.") FRootObjectColumn final : public FEditorDataStorageColumn
 {
 	GENERATED_BODY()
 	FFolder::FRootObject RootObject = FFolder::GetInvalidRootObject();
@@ -44,9 +42,8 @@ struct FRootObjectColumn final : public FEditorDataStorageColumn
  * Tag placed on folder rows whose visibility needs recomputing. Removed once the folder has been
  * processed by the PostOrder visibility walk.
  */
-UE_EXPERIMENTAL(5.8, "The TEDS+Folders integration is experimental and the API subject to change.")
 USTRUCT()
-struct FFolderVisibilityDirtyTag final : public FEditorDataStorageTag
+struct UE_EXPERIMENTAL(5.8, "The TEDS+Folders integration is experimental and the API subject to change.") FFolderVisibilityDirtyTag final : public FEditorDataStorageTag
 {
 	GENERATED_BODY()
 };

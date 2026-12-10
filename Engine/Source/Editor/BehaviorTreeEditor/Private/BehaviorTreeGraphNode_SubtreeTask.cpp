@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "BehaviorTreeGraphNode_SubtreeTask.h"
 
@@ -45,6 +46,10 @@ bool UBehaviorTreeGraphNode_SubtreeTask::UpdateInjectedNodes()
 	{
 		return bUpdated;
 	}
+
+	// precedes the writes below so an active transaction records the keys and the copies together;
+	// refreshes also run untransacted on editor open and after package saves, which must not dirty the package
+	Modify(/*bAlwaysMarkDirty*/false);
 
 	SubtreePath = MyPath;
 	SubtreeVersion = MyVersion;

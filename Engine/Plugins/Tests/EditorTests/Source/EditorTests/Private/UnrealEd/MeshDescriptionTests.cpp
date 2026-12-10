@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "CoreMinimal.h"
 #include "UObject/Object.h"
@@ -1024,5 +1025,321 @@ bool FMeshDescriptionArrayAttributeTest::RunTest(const FString& Parameters)
 	Element0.Remove(44);
 	TestEqual("Remove", Element0.Num(), 6);
 
+	return true;
+}
+
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMeshDescriptionCreatePolygonFromTrianglesTest, "Editor.Meshes.MeshDescription.CreatePolygonFromTriangles", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter);
+bool FMeshDescriptionCreatePolygonFromTrianglesTest::RunTest(const FString& Parameters)
+{
+	auto MakeMesh = [](
+		TArrayView<const FVector3f> InPoints, 
+		TArrayView<const FIntVector3> InTriangulation,
+		TArray<FEdgeID>& OutPerimeterEdgeIDs 
+		) -> FMeshDescription
+		{
+			FMeshDescription Mesh;
+			FPolygonGroupID GroupID = Mesh.CreatePolygonGroup();
+			
+			TArray<FVertexInstanceID> VertexInstanceIDs;
+			for (const FVector3f& Pos: InPoints)
+			{
+				FVertexID VertexID = Mesh.CreateVertex();
+				Mesh.GetVertexPositions().Set(VertexID, Pos);
+				VertexInstanceIDs.Add(Mesh.CreateVertexInstance(VertexID));
+			}
+	
+			Mesh.CreatePolygonFromTriangles(GroupID, VertexInstanceIDs, InTriangulation, nullptr, &OutPerimeterEdgeIDs);
+			return Mesh;
+		};
+	
+	{
+		static const FVector3f Square[4] = {
+			{0.0f, 0.0f, 0.0f},
+			{1.0f, 0.0f, 0.0f},
+			{1.0f, 1.0f, 0.0f},
+			{0.0f, 1.0f, 0.0f},
+		};
+	
+		// 3---2
+		// | / |
+		// 0---1
+	
+		FIntVector3 Triangulation[2] = {
+			{0, 1, 2},
+			{0, 2, 3},
+		};
+		
+		TArray<FEdgeID> PerimeterEdgeIDs;
+		FMeshDescription Mesh{MakeMesh(Square, Triangulation, PerimeterEdgeIDs)};
+		
+		TestEqual("Triangle count", Mesh.Triangles().Num(), 2);
+		TestEqual("Perimeter Edge count", PerimeterEdgeIDs.Num(), 4);
+		TestEqual("Total Edge count", Mesh.Edges().Num(), 5);
+	}
+	
+	{
+		// Test a polygon with a Steiner point.
+		// 
+		// 6---7---8
+		// | / | / |
+		// 3---4---5
+		// | / | / |
+		// 0---1---2
+		static const FVector3f Vertexes[9] = {
+			{0.0f, 0.0f, 0.0f},
+			{0.5f, 0.0f, 0.0f},
+			{1.0f, 0.0f, 0.0f},
+			{0.0f, 0.5f, 0.0f},
+			{0.5f, 0.5f, 0.0f},
+			{1.0f, 0.5f, 0.0f},
+			{0.0f, 1.0f, 0.0f},
+			{0.5f, 1.0f, 0.0f},
+			{1.0f, 1.0f, 0.0f},
+		};
+		
+		static const FIntVector3 Triangulation[8] = {
+			{0, 3, 4},
+			{0, 4, 1},
+			{1, 4, 5},
+			{1, 5, 2},
+			{3, 6, 7},
+			{3, 7, 4},
+			{4, 7, 8},
+			{4, 8, 5},
+		};
+		
+		TArray<FEdgeID> PerimeterEdgeIDs;
+		FMeshDescription Mesh{MakeMesh(Vertexes, Triangulation, PerimeterEdgeIDs)};
+		
+		TestEqual("Triangle count", Mesh.Triangles().Num(), 8);
+		TestEqual("Perimeter Edge count", PerimeterEdgeIDs.Num(), 8);
+		TestEqual("Total Edge count", Mesh.Edges().Num(), 16);
+	}
+	
+	return true;
+}
+
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMeshDescriptionPolygonizeMeshTest, "Editor.Meshes.MeshDescription.PolygonizeMesh", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter);
+bool FMeshDescriptionPolygonizeMeshTest::RunTest(const FString& Parameters)
+{
+	const FName AttrName("TriangleAttr");
+	
+	auto MakeMesh = [&AttrName](TConstArrayView<FVector3f> InVertexes, TConstArrayView<FIntVector4> InTriangulation) -> FMeshDescription
+		{
+			FMeshDescription Mesh;
+			TArray<FVertexInstanceID> VertexInstances;
+			for (const FVector3f& Pos: InVertexes)
+			{
+				FVertexID VertexID = Mesh.CreateVertex();
+				Mesh.GetVertexPositions().Set(VertexID, Pos);
+				VertexInstances.Add(Mesh.CreateVertexInstance(VertexID));
+			}
+		
+			TTriangleAttributesRef<int32> Attr = Mesh.TriangleAttributes().RegisterAttribute<int32>(AttrName, 1, INDEX_NONE, EMeshAttributeFlags::Transient);
+		
+			FPolygonGroupID GroupID = Mesh.CreatePolygonGroup();
+		
+			TArray<FEdgeID> PerimeterEdgeIDs;
+			TArray<FTriangleID> TriangleIDs;
+			TArray<FVertexInstanceID> TriangleVertices;
+			TriangleVertices.SetNumUninitialized(3);
+		
+			for (const FIntVector4& Triangle: InTriangulation)
+			{
+				for (int32 Index = 0; Index < 3; Index++)
+				{
+					TriangleVertices[Index] = VertexInstances[Triangle[Index]];
+				}
+			
+				TriangleIDs.Add(Mesh.CreateTriangle(GroupID,  TriangleVertices));
+			
+				// Set the polygon assignment value.
+				Attr.Set(TriangleIDs.Last(), Triangle[3]);
+			}
+			
+			return Mesh;
+		};
+	
+	// Test basic segmentation
+	{
+		// 6---7---8
+		// |C/C|D/C|
+		// 3---4---5
+		// |A/A|B/A|
+		// 0---1---2
+		static const FVector3f Vertexes[9] = {
+			{0.0f, 0.0f, 0.0f},
+			{0.5f, 0.0f, 0.0f},
+			{1.0f, 0.0f, 0.0f},
+			{0.0f, 0.5f, 0.0f},
+			{0.5f, 0.5f, 0.0f},
+			{1.0f, 0.5f, 0.0f},
+			{0.0f, 1.0f, 0.0f},
+			{0.5f, 1.0f, 0.0f},
+			{1.0f, 1.0f, 0.0f},
+		};
+		
+		static const FIntVector4 Triangulation[8] = {
+			{0,3,4, 0},
+			{0,4,1, 0},
+			{1,4,5, 1},
+			{1,5,2, 0},
+			{3,6,7, 2},
+			{3,7,4, 2},
+			{4,7,8, 3},
+			{4,8,5, 2},
+		};
+
+		static constexpr int32 PerimeterCounts[6] = {
+			4, 3, 3, 
+			4, 3, 3
+		};
+		
+		FMeshDescription Mesh(MakeMesh(Vertexes, Triangulation));
+		
+		TestEqual("Triangle count", Mesh.Triangles().Num(), UE_ARRAY_COUNT(Triangulation));
+		TestEqual("Polygon count", Mesh.Polygons().Num(), UE_ARRAY_COUNT(Triangulation));
+		
+		Mesh.PolygonizeMesh(AttrName);
+		
+		TestEqual("Polygon count", Mesh.Polygons().Num(), 6);
+		
+		for (int32 Index = 0; Index < UE_ARRAY_COUNT(PerimeterCounts); ++Index)
+		{
+			TArray<FEdgeID> PerimeterEdges = Mesh.GetPolygonPerimeterEdges(FPolygonID(Index));
+			const FString TestTitle = FString::Printf(TEXT("Polygon %d Perimeter Count"), Index);
+			TestEqual(TestTitle, PerimeterEdges.Num(), PerimeterCounts[Index]);
+		}
+	}
+
+	// Test larger polygon fill-in to ensure we do proper work set filling.
+	{
+		//   
+		//       0---1   
+		//     /A|A/A|A\
+		//   2---3---4---5
+		//   |A/A|A/A|A/B|
+		//   6---7---8---9
+		//     \B|B/B|B/
+		//      10--11
+		 
+		static const FVector3f Vertexes[12] = {
+			{1.0f, 0.0f, 0.0f},
+			{2.0f, 0.0f, 0.0f},
+			
+			{0.0f, 1.0f, 0.0f},
+			{1.0f, 1.0f, 0.0f},
+			{2.0f, 1.0f, 0.0f},
+			{3.0f, 1.0f, 0.0f},
+
+			{0.0f, 2.0f, 0.0f},
+			{1.0f, 2.0f, 0.0f},
+			{2.0f, 2.0f, 0.0f},
+			{3.0f, 2.0f, 0.0f},
+			
+			{1.0f, 3.0f, 0.0f},
+			{2.0f, 3.0f, 0.0f},
+		};
+		
+		static const FIntVector4 Triangulation[14] = {
+			{0,3,2, 0},		// 0
+			{0,1,3, 0},		// 1
+			{1,4,3, 0},		// 2
+			{1,5,4, 0},		// 3
+			
+			{2,3,6, 0},		// 4
+			{3,7,6, 0},		// 5
+			{3,4,7, 0},		// 6
+			{4,8,7, 0},		// 7
+			{4,5,8, 0},		// 8
+						
+			{5,9,8, 1},		// 9
+			{6,7,10, 1},	// 10
+			{7,8,10, 1},	// 11
+			{8,11,10, 1},	// 12 
+			{8,9,11, 1},	// 13
+		};
+
+		static constexpr int32 PerimeterCounts[2] = {
+			7, 7
+		};
+		
+		FMeshDescription Mesh(MakeMesh(Vertexes, Triangulation));
+		
+		TestEqual("Triangle count", Mesh.Triangles().Num(), UE_ARRAY_COUNT(Triangulation));
+		TestEqual("Polygon count", Mesh.Polygons().Num(), UE_ARRAY_COUNT(Triangulation));
+		
+		Mesh.PolygonizeMesh(AttrName);
+		
+		TestEqual("Polygon count", Mesh.Polygons().Num(), UE_ARRAY_COUNT(PerimeterCounts));
+		
+		for (int32 Index = 0; Index < UE_ARRAY_COUNT(PerimeterCounts); ++Index)
+		{
+			TArray<FEdgeID> PerimeterEdges = Mesh.GetPolygonPerimeterEdges(FPolygonID(Index));
+			const FString TestTitle = FString::Printf(TEXT("Polygon %d Perimeter Count"), Index);
+			TestEqual(TestTitle, PerimeterEdges.Num(), PerimeterCounts[Index]);
+		}
+	}
+
+	// Test multi-edge rejection
+	{
+		// Overlaid topology:
+		// 3---4---5
+		// |A/A|A/A|	0/1 2/3
+		// 0---1---2
+		//     + 
+		// 3---4---7
+		// |A/A|A/A|	0/1 4/5
+		// 0---1---6
+		// 
+		// In this case, 1-4 edge is shared between three triangles, and the polygonizer isolates triangle
+		// islands with a non-manifold edges, so we end up with 3 polygons, instead of 1: [0,1], [2,3], [4,5]
+		
+		static const FVector3f Vertexes[8] = {
+			{0.0f, 0.0f, 0.0f},
+			{0.5f, 0.0f, 0.0f},
+			{1.0f, 0.0f, 0.0f},
+			{0.0f, 1.0f, 0.0f},
+			{0.5f, 1.0f, 0.0f},
+			{1.0f, 1.0f, 0.0f},
+			
+			{1.0f, 0.0f, 1.0f},
+			{1.0f, 1.0f, 1.0f},
+		};
+		
+		static const FIntVector4 Triangulation[6] = {
+			{0,3,4, 0},
+			{0,4,1, 0},
+			{1,4,5, 0},
+			{1,5,2, 0},
+			
+			{1,4,7, 0},
+			{1,7,6, 0},
+		};
+		
+		static constexpr int32 PerimeterCounts[3] = {
+			4, 4, 4
+		};
+		
+		FMeshDescription Mesh(MakeMesh(Vertexes, Triangulation));
+		
+		TestEqual("Triangle count", Mesh.Triangles().Num(), UE_ARRAY_COUNT(Triangulation));
+		TestEqual("Polygon count", Mesh.Polygons().Num(), UE_ARRAY_COUNT(Triangulation));
+		
+		Mesh.PolygonizeMesh(AttrName);
+		
+		TestEqual("Polygon count", Mesh.Polygons().Num(), UE_ARRAY_COUNT(PerimeterCounts));
+		
+		for (int32 Index = 0; Index < UE_ARRAY_COUNT(PerimeterCounts); ++Index)
+		{
+			TArray<FEdgeID> PerimeterEdges = Mesh.GetPolygonPerimeterEdges(FPolygonID(Index));
+			const FString TestTitle = FString::Printf(TEXT("Polygon %d Perimeter Count"), Index);
+			TestEqual(TestTitle, PerimeterEdges.Num(), PerimeterCounts[Index]);
+		}
+	}
+	
+	
 	return true;
 }

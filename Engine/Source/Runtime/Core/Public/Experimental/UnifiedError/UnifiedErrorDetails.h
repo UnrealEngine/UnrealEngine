@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -161,7 +162,7 @@ namespace UE::UnifiedError
 
 #define UE_PRIVATE_DECLARE_ERROR_MODULE(DeclareApi, ModuleNamespace) \
 	namespace ModuleNamespace { \
-		constexpr FUtf8StringView StaticModuleName = UTF8TEXTVIEW(#ModuleNamespace); \
+		inline constexpr FUtf8StringView StaticModuleName = UTF8TEXTVIEW(#ModuleNamespace); \
 		DeclareApi int32 GetStaticModuleId(); \
 	}
 
@@ -225,7 +226,7 @@ namespace UE::UnifiedError
 	}; \
 	static_assert(UE::UnifiedError::CErrorDeclaration<ModuleNamespace::FErrorDeclaration_##ErrorName>); \
 	/* Singleton instance of factory object */ \
-	constexpr FErrorDeclaration_##ErrorName ErrorName; \
+	inline constexpr FErrorDeclaration_##ErrorName ErrorName; \
 	inline void SerializeForError(FCbWriter& Writer, const ModuleNamespace::F##ErrorName& Context) \
 	{ \
 		using ErrorType = F##ErrorName; \

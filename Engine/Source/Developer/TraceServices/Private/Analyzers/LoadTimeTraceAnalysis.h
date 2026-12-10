@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -41,6 +42,7 @@ private:
 		FLoadRequest* LoadRequest = nullptr;
 		uint64 LatestEndCycle = 0;
 		uint64 ActiveRequestsCount = 0;
+		uint32 CallstackId = 0;
 	};
 
 	struct FRequestState
@@ -50,6 +52,7 @@ private:
 		uint32 ThreadId;
 		TSharedPtr<FRequestGroupState> Group;
 		TArray<FAsyncPackageState*> AsyncPackages;
+		uint32 CallstackId = 0;
 	};
 
 	struct FAsyncPackageState
@@ -101,6 +104,7 @@ private:
 		RouteId_SuspendAsyncLoading,
 		RouteId_ResumeAsyncLoading,
 		RouteId_NewAsyncPackage,
+		RouteId_FinishAsyncPackage,
 		RouteId_DestroyAsyncPackage,
 		RouteId_NewLinker,
 		RouteId_DestroyLinker,

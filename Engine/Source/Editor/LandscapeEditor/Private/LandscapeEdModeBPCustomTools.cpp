@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "CoreMinimal.h"
 #include "InputCoreTypes.h"
@@ -174,7 +175,7 @@ public:
 void FEdModeLandscape::InitializeTool_BlueprintBrush()
 {
 	auto Tool_BlueprintBrush = MakeUnique<FLandscapeToolBlueprintBrush>(this);
-	Tool_BlueprintBrush->ValidBrushes.Add("BrushSet_Dummy");
+	Tool_BlueprintBrush->ValidBrushes.Add(UE::Landscape::Editor::Private::Brush::Dummy);
 	LandscapeTools.Add(MoveTemp(Tool_BlueprintBrush));
 }
 

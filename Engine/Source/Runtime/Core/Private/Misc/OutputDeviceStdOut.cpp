@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Misc/OutputDeviceStdOut.h"
 
@@ -205,6 +206,39 @@ FOutputDeviceStdOutput::FOutputDeviceStdOutput()
 	}
 }
 
+FOutputDeviceStdOutput::FOutputDeviceStdOutput(const TCHAR* JsonFilePath)
+{
+	// UE 5.9: JSON records into a file (-JsonLog=<path>); every verbosity, like the file log
+	bIsJsonOutput = true;
+	AllowedLogVerbosity = ELogVerbosity::NoLogging;
+	if (JsonFilePath && *JsonFilePath)
+	{
+#if PLATFORM_WINDOWS
+		JsonFile = _wfsopen(JsonFilePath, L"wb", 0x20 /* _SH_DENYWR */);
+#elif PLATFORM_MICROSOFT
+		if (fopen_s(&JsonFile, TCHAR_TO_UTF8(JsonFilePath), "wb") != 0) // fopen is deprecated (C4996) in every Microsoft CRT
+		{
+			JsonFile = nullptr;
+		}
+#else
+		JsonFile = fopen(TCHAR_TO_UTF8(JsonFilePath), "wb");
+#endif
+		if (JsonFile)
+		{
+			AllowedLogVerbosity = ELogVerbosity::All;
+		}
+	}
+}
+
+FOutputDeviceStdOutput::~FOutputDeviceStdOutput()
+{
+	if (JsonFile)
+	{
+		fclose(JsonFile);
+		JsonFile = nullptr;
+	}
+}
+
 void FOutputDeviceStdOutput::Serialize(const TCHAR* V, ELogVerbosity::Type Verbosity, const FName& Category, double Time)
 {
 	if (Verbosity <= AllowedLogVerbosity)
@@ -337,6 +371,15 @@ FORCENOINLINE void FOutputDeviceStdOutput::WriteAsJson(const FCbWriter& Writer)
 		Line.AppendChar('\n');
 		return Line;
 	};
+
+	if (JsonFile) // UE 5.9: -JsonLog=<path>
+	{
+		TUtf8StringBuilder<512> Line;
+		FormatLine(Object, Line);
+		fwrite(Line.GetData(), 1, Line.Len(), JsonFile);
+		fflush(JsonFile);
+		return;
+	}
 
 #if PLATFORM_WINDOWS
 	if (bIsConsoleOutput)

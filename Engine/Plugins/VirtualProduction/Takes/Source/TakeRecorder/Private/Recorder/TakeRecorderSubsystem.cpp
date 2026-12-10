@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Recorder/TakeRecorderSubsystem.h"
 
@@ -141,6 +142,11 @@ AActor* UTakeRecorderSubsystem::GetSourceActor(UTakeRecorderSource* InSource) co
 	return Implementation->GetSourceActor(InSource);
 }
 
+UTakeRecorderSource* UTakeRecorderSubsystem::FindSourceForActor(AActor* InActor) const
+{
+	return Implementation->FindSourceForActor(InActor);
+}
+
 ETakeRecorderState UTakeRecorderSubsystem::GetState() const
 {
 	return Implementation->GetState();
@@ -199,6 +205,16 @@ void UTakeRecorderSubsystem::SetFrameRateFromTimecode()
 void UTakeRecorderSubsystem::ImportPreset(const FAssetData& InPreset)
 {
 	Implementation->ImportPreset(InPreset);
+}
+
+bool UTakeRecorderSubsystem::ImportPreset(UTakePreset* InPreset)
+{
+	return Implementation->ImportPreset(InPreset);
+}
+
+UTakePreset* UTakeRecorderSubsystem::CreatePreset(const FString& InPackagePath)
+{
+	return Implementation->CreatePreset(InPackagePath);
 }
 
 bool UTakeRecorderSubsystem::IsReviewing() const
@@ -279,6 +295,21 @@ ETakeRecorderMode UTakeRecorderSubsystem::GetTakeRecorderMode() const
 UTakeRecorderNamingTokensData* UTakeRecorderSubsystem::GetNamingTokensData() const
 {
 	return Implementation->GetNamingTokensData();
+}
+
+FString UTakeRecorderSubsystem::GetResolvedTakeAssetPath() const
+{
+	return Implementation->GetResolvedTakeAssetPath();
+}
+
+void UTakeRecorderSubsystem::SetUserDefinedNamingToken(const FString& InTokenKey, const FText& InValue)
+{
+	Implementation->SetUserDefinedNamingToken(InTokenKey, InValue);
+}
+
+TMap<FString, FText> UTakeRecorderSubsystem::GetUserDefinedNamingTokens() const
+{
+	return Implementation->GetUserDefinedNamingTokens();
 }
 
 bool UTakeRecorderSubsystem::HasPendingChanges() const

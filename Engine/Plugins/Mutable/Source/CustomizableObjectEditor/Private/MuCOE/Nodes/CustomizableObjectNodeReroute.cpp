@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "MuCOE/Nodes/CustomizableObjectNodeReroute.h"
 
@@ -6,6 +7,7 @@
 #include "SGraphNodeKnot.h"
 #include "MuCOE/EdGraphSchema_CustomizableObject.h"
 #include "MuCO/CustomizableObjectCustomVersion.h"
+#include "MuCOE/GraphTraversal.h"
 #include "MuCOE/RemapPins/CustomizableObjectNodeRemapPinsByPosition.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(CustomizableObjectNodeReroute)
@@ -15,8 +17,8 @@
 
 void UCustomizableObjectNodeReroute::AllocateDefaultPins(UCustomizableObjectNodeRemapPins* RemapPins)
 {
-	CreatePin(EGPD_Input, UEdGraphSchema_CustomizableObject::PC_Wildcard, TEXT("InputPin"));
-	CreatePin(EGPD_Output, UEdGraphSchema_CustomizableObject::PC_Wildcard, TEXT("OutputPin"));
+	CustomCreatePin(EGPD_Input, UEdGraphSchema_CustomizableObject::PC_Wildcard, TEXT("InputPin"), FText::GetEmpty());
+	CustomCreatePin(EGPD_Output, UEdGraphSchema_CustomizableObject::PC_Wildcard, TEXT("OutputPin"), FText::GetEmpty());
 }
 
 
@@ -113,10 +115,21 @@ void UCustomizableObjectNodeReroute::BackwardsCompatibleFixup(int32 Customizable
 		{
 			// Extracted from UCustomizableObjectNodeReroute::AllocateDefaultPins
 			
-			UEdGraphPin* MyInputPin = CreatePin(EGPD_Input, UEdGraphSchema_CustomizableObject::PC_Wildcard, TEXT("InputPin"));
+			UEdGraphPin* MyInputPin = CustomCreatePin(EGPD_Input, UEdGraphSchema_CustomizableObject::PC_Wildcard, TEXT("InputPin"), FText::GetEmpty());
 			MyInputPin->bDefaultValueIsIgnored = true;
 
-			CreatePin(EGPD_Output, UEdGraphSchema_CustomizableObject::PC_Wildcard, TEXT("OutputPin"));
+			CustomCreatePin(EGPD_Output, UEdGraphSchema_CustomizableObject::PC_Wildcard, TEXT("OutputPin"), FText::GetEmpty());
+		}
+	}
+
+	else if (CustomizableObjectCustomVersion == FCustomizableObjectCustomVersion::AnimClassPinCategory)
+	{
+		for (UEdGraphPin* Pin : Pins)
+		{
+			if (Pin->PinType.PinCategory == UEdGraphSchema_CustomizableObject::PC_AnimClass_Passthrough)
+			{
+				Pin->PinType.PinCategory = UEdGraphSchema_CustomizableObject::PC_AnimClass;
+			}
 		}
 	}
 }
@@ -136,7 +149,7 @@ UEdGraphPin* UCustomizableObjectNodeReroute::GetOutputPin() const
 
 void UCustomizableObjectNodeReroute::PropagatePinType()
 {
-	UEdGraphPin* MyInputPin  = GetInputPin();
+	UEdGraphPin* MyInputPin = GetInputPin();
 	UEdGraphPin* MyOutputPin = GetOutputPin();
 
 	for (const UEdGraphPin* Inputs : MyInputPin->LinkedTo)
@@ -202,7 +215,7 @@ void UCustomizableObjectNodeReroute::PropagatePinTypeFromDirection(bool bFromInp
 	{
 		if (InPin)
 		{
-			if (UCustomizableObjectNodeReroute * KnotNode = Cast<UCustomizableObjectNodeReroute>(InPin->GetOwningNode()))
+			if (UCustomizableObjectNodeReroute* KnotNode = Cast<UCustomizableObjectNodeReroute>(InPin->GetOwningNode()))
 			{
 				KnotNode->PropagatePinTypeFromDirection(bFromInput);
 			}
@@ -233,6 +246,57 @@ void UCustomizableObjectNodeReroute::PropagatePinTypeFromDirection(bool bFromInp
 			}
 		}
 	}
+}
+
+
+bool UCustomizableObjectNodeReroute::CanConnect(const UEdGraphPin* InInputPin, const UEdGraphPin* InOutputPin, bool& bOutIsOtherNodeBlocklisted,
+                                                bool& bOutArePinsCompatible) const
+{
+	// Get to the output side in search of the CanConnect of the connected node (if found)
+	const UEdGraphPin* OutputPin = GetOutputPin();
+	TArray<UEdGraphPin*> ConnectedInputPins = FollowOutputPinArray(*OutputPin);
+	if (ConnectedInputPins.Num() > 0)
+	{
+		// Default values used for the branch we are evaluating. The value we provide is not that important as the nodes store values here, not read
+		bool bIsOtherNodeBlocklisted = false;
+		bool bArePinsCompatible = false;
+		
+		// Is the connection allowed?
+		bool bCanConnect = true;
+		
+		// Do follow the default approach if no valid connected pin can be resolved.
+		bool bConnectedInputPinFound = false;
+		
+		// Multiple connected nodes, be as restrictive as possible
+		for (const UEdGraphPin* ConnectedInputPin : ConnectedInputPins)
+		{
+			if (ConnectedInputPin)
+			{
+				bConnectedInputPinFound = true;
+				
+				const UCustomizableObjectNode* TypedOwningNode = Cast<UCustomizableObjectNode>(ConnectedInputPin->GetOwningNode());
+				check(TypedOwningNode);
+				
+				if (TypedOwningNode->CanConnect(InInputPin, InOutputPin, bIsOtherNodeBlocklisted, bArePinsCompatible) == false)
+				{
+					// We will return as outputs the values returned by the CanConnect that determined that a connection can not be established
+					bOutIsOtherNodeBlocklisted = bIsOtherNodeBlocklisted;
+					bOutArePinsCompatible = bArePinsCompatible;
+					bCanConnect = false;
+					break;
+				}
+			}
+		}
+		
+		// We do expect this variable to be set to true but just in case handle the case where it is not as allowing a connection that then raises a compilation check is very bad
+		if (bConnectedInputPinFound)
+		{
+			return bCanConnect;
+		}
+	}
+	
+	// No connections found, follow default behavior
+	return Super::CanConnect(InInputPin, InOutputPin, bOutIsOtherNodeBlocklisted, bOutArePinsCompatible);
 }
 
 

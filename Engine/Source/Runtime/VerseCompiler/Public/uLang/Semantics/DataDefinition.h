@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 // uLang Compiler Public API
 
 #pragma once
@@ -212,6 +213,7 @@ public:
     UE_API bool CanHaveCustomAccessors() const;
 
     UE_API bool HasPredictsAttribute() const;
+    UE_API bool HasPredictsExternAttribute() const;
     UE_API bool CanBeAccessedFromPredicts() const;
 
     UE_API void InstantiateDefinition(CScope& InstPositiveScope, CScope& InstNegativeScope, const CNormalType& InstType, const TArray<STypeVariableSubstitution>& Substitutions) const override;

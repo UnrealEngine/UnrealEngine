@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -20,25 +21,37 @@ struct FRayTracingInstanceDebugData
 	UINT32_TYPE Flags;
 	UINT32_TYPE ProxyHash;
 	UINT64_TYPE GeometryAddress;
+	UINT32_TYPE RayTracingGroupId;
+	// Keeps the stride a multiple of 8 so the C++ and HLSL layouts match.
+	UINT32_TYPE Padding;
 
 #ifdef __cplusplus
 	FRayTracingInstanceDebugData()
 		: Flags(0)
 		, ProxyHash(0)
 		, GeometryAddress(0)
+		, RayTracingGroupId(UINT32_MAX)
+		, Padding(0)
 	{}
 #endif
 };
+
+// Values of FRayTracingInstanceExtraData::NaniteAssemblyTransformIndex that are not hierarchy assembly transform indices.
+#define RAY_TRACING_INSTANCE_NANITE_ASSEMBLY_NONE	0xFFFFFFFFu	// Not a Nanite assembly instance (or not known, e.g. not written by the Nanite instance builder).
+#define RAY_TRACING_INSTANCE_NANITE_ASSEMBLY_BASE	0xFFFFFFFEu	// Base (non-part) geometry of a Nanite assembly.
 
 struct FRayTracingInstanceExtraData
 {
 	UINT32_TYPE SceneInstanceIndex;
 	UINT32_TYPE GPUSceneInstanceId;
+	// Hierarchy assembly transform index of the Nanite assembly part this TLAS instance represents (CLAS mode only), or one of RAY_TRACING_INSTANCE_NANITE_ASSEMBLY_*.
+	UINT32_TYPE NaniteAssemblyTransformIndex;
 
 #ifdef __cplusplus
 	FRayTracingInstanceExtraData()
 		: SceneInstanceIndex(-1)
 		, GPUSceneInstanceId(-1)
+		, NaniteAssemblyTransformIndex(RAY_TRACING_INSTANCE_NANITE_ASSEMBLY_NONE)
 	{}
 #endif
 };

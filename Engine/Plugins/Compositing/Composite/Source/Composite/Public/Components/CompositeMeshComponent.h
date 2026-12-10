@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -41,6 +42,10 @@ public:
 	UE_API virtual void OnUnregister() override;
 	//~ End UActorComponent interface
 
+	//~ Begin UPrimitiveComponent interface
+	UE_API virtual void SetMaterial(int32 ElementIndex, UMaterialInterface* Material) override;
+	//~ End UPrimitiveComponent interface
+
 #if WITH_EDITOR
 	UE_API virtual void PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent) override;
 #endif //WITH_EDITOR
@@ -59,6 +64,9 @@ protected:
 	//~ End UActorComponent interface
 
 private:
+	/** Refresh the selection from the first material slot without replacing its material instance. */
+	void UpdateMaterialType();
+
 	/** Material type selection for easier access to default plugin materials. */
 	UPROPERTY(EditAnywhere, BlueprintGetter = GetMaterialType, BlueprintSetter = SetMaterialType, Category = "Materials", meta = (AllowPrivateAccess))
 	ECompositeMeshMaterialType MaterialType;

@@ -6,7 +6,7 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <PackageReference Include="System.Data.Odbc" Version="10.0.6" />
+    <PackageReference Include="System.Data.Odbc" />
   </ItemGroup>
 
   <ItemGroup>

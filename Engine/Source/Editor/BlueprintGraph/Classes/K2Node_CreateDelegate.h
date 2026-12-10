@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 #pragma once
 
 #include "Containers/Array.h"
@@ -22,6 +23,7 @@ class UClass;
 class UEdGraph;
 class UEdGraphPin;
 class UFunction;
+class UK2Node_CustomEvent;
 class UObject;
 
 UCLASS(MinimalAPI)
@@ -61,6 +63,35 @@ public:
 
 	/** Set new Function name (Without notifying about the change) */
 	BLUEPRINTGRAPH_API void SetFunction(FName Name);
+
+	/**
+	 * @return whether the connected delegate's signature can be implemented by a custom event. Signatures with
+	 * output parameters or a return value cannot be.
+	 */
+	BLUEPRINTGRAPH_API bool CanCreateMatchingEvent() const;
+
+	/**
+	 * Creates a function graph implementing the connected delegate's signature, and selects it as this node's
+	 * function. The caller is responsible for the transaction and for calling HandleAnyChange afterwards.
+	 *
+	 * @param DesiredName	The name for the new graph, used verbatim. Pass NAME_None to have a unique name
+	 *						generated.
+	 * @return The new function graph, or nullptr if it could not be created. A nullptr return does not mean
+	 * nothing was touched - creation can fail after this node, its graph and the Blueprint have been recorded
+	 * into the caller's transaction.
+	 */
+	BLUEPRINTGRAPH_API UEdGraph* CreateMatchingFunction(FName DesiredName = NAME_None);
+
+	/**
+	 * Creates a custom event implementing the connected delegate's signature, and selects it as this node's
+	 * function. The caller is responsible for the transaction and for calling HandleAnyChange afterwards.
+	 *
+	 * @param DesiredName	The name for the new event, used verbatim. Pass NAME_None to have a unique name
+	 *						generated.
+	 * @return The new event node, or nullptr if it could not be created. Call CanCreateMatchingEvent first to
+	 * tell an unimplementable signature from the other reasons.
+	 */
+	BLUEPRINTGRAPH_API UK2Node_CustomEvent* CreateMatchingEvent(FName DesiredName = NAME_None);
 
 	BLUEPRINTGRAPH_API UFunction* GetDelegateSignature() const;
 	BLUEPRINTGRAPH_API UClass* GetScopeClass(bool bDontUseSkeletalClassForSelf = false) const;

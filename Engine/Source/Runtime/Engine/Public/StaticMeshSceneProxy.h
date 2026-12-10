@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 	StaticMesh.h: Static mesh class definition.
@@ -22,10 +23,10 @@ using FStaticMeshVertexFactoriesArray = TArray<FStaticMeshVertexFactories>;
 struct FStaticMeshSceneProxyDesc;
 class FTextureResource;
 enum class EPSOPrecachePriority : uint8;
+struct FRayTracingWPOConfig;
 
 ENGINE_API EPSOPrecachePriority GetStaticMeshComponentBoostPSOPrecachePriority();
 
-void GetStaticMeshRayTracingWPOConfig(bool& bOutHasRayTracingRepresentation, bool& bOutDynamicRayTracingGeometry);
 bool ShouldStaticMeshEvaluateWPOInRayTracing(FVector ViewCenter, const FBoxSphereBounds& Bounds);
 
 /**
@@ -138,6 +139,18 @@ protected:
 
 	ENGINE_API bool IsCollisionView(const FEngineShowFlags& EngineShowFlags, bool& bDrawSimpleCollision, bool& bDrawComplexCollision) const;
 
+#if STATICMESH_ENABLE_DEBUG_RENDERING
+	/** Routes the proxy's collision debug draw through UE::MeshComponentDebugRender::DrawStaticMeshCollision. */
+	ENGINE_API void DrawDebugCollision(
+		const TArray<const FSceneView*>& Views,
+		const FSceneViewFamily& ViewFamily,
+		uint32 VisibilityMap,
+		FMeshElementCollector& Collector,
+		bool bInCollisionView,
+		bool bDrawSimpleCollision,
+		bool bDrawComplexCollision) const;
+#endif
+
 	/** Only call on render thread timeline */
 	ENGINE_API uint8 GetCurrentFirstLODIdx_Internal() const;
 
@@ -185,6 +198,7 @@ public:
 		const bool bIsStaticInstance = !bDynamicRayTracingInstances && !bDynamicRayTracingGeometry;
 		return bIsStaticInstance && !HasViewDependentDPG() && !(bAllowStaticLighting && HasStaticLighting() && !HasValidSettingsForStaticLighting());
 	}
+	ENGINE_API virtual ERayTracingPrimitiveFlags GetRayTracingPrimitiveFlags() override;
 	ENGINE_API virtual RayTracing::FGeometryGroupHandle GetRayTracingGeometryGroupHandle() const override;
 	ENGINE_API virtual FRaytracingVFAttributeData GetRaytracingVFAttributeData(const FSceneView* View) override;
 #endif // RHI_RAYTRACING
@@ -281,11 +295,21 @@ protected:
 	TArray<TObjectPtr<UMaterialInterface>> MaterialSlotsOverlayMaterial;
 
 #if RHI_RAYTRACING
-	ENGINE_API virtual void GetRayTracingWPOConfig(bool& bOutHasRayTracingRepresentation, bool& bOutDynamicRayTracingGeometry) const;
 	ENGINE_API virtual bool ShouldEvaluateWPOInRayTracing(FVector ViewCenter) const;
+
+	ENGINE_API void ApplyRayTracingWPOConfig(FRHICommandListBase& RHICmdList, const FRayTracingWPOConfig& WPOConfig);
 
 	ENGINE_API void CreateDynamicRayTracingGeometries(FRHICommandListBase& RHICmdList);
 	ENGINE_API void ReleaseDynamicRayTracingGeometries();
+
+	/** Whether static ray tracing instances can be cached (ray tracing proxy LOD selection doesn't depend on the view). */
+	bool CanCacheStaticRayTracingInstances() const;
+
+	/** Returns the first ray tracing proxy LOD with a valid, resident and built geometry, or INDEX_NONE. */
+	int32 GetFirstValidStaticRayTracingLODIndex() const;
+
+	/** Appends one mesh batch per (batch, section) of the ray tracing proxy LOD. */
+	void GetRayTracingMaterials(int32 LODIndex, ESceneDepthPriorityGroup DepthPriorityGroup, TArray<FMeshBatch>& OutMaterials) const;
 
 	bool bSupportRayTracing : 1;
 	bool bHasRayTracingRepresentation : 1;
@@ -296,8 +320,6 @@ protected:
 	TArray<FRayTracingGeometry> DynamicRayTracingGeometries;
 	TArray<FMeshBatch> CachedRayTracingMaterials;
 	int16 CachedRayTracingMaterialsLODIndex = INDEX_NONE;
-
-	RayTracing::FGeometryGroupHandle RayTracingGeometryGroupHandle;
 #endif
 	/**
 	 * The forcedLOD set in the static mesh editor, copied from the mesh component

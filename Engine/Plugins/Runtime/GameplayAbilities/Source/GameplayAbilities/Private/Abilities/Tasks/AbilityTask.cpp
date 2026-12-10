@@ -1,10 +1,15 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Abilities/Tasks/AbilityTask.h"
 #include "AbilitySystemLog.h"
 #include "AbilitySystemComponent.h"
 #include "AbilitySystemStats.h"
 #include "Templates/Greater.h"
+
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+#include "UObject/UObjectMigrationContext.h"
+#endif
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(AbilityTask)
 
@@ -162,6 +167,53 @@ void UAbilityTask::BeginDestroy()
 		}
 	}
 }
+
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+void UAbilityTask::PostMigrate(const FUObjectMigrationContext& MigrationContext)
+{
+	Super::PostMigrate(MigrationContext);
+
+	// Receive: nothing to do.
+	//   AssignedOwnership / Borrowed: a fresh UObject was constructed and the ctor already
+	//     incremented GlobalAbilityTaskCount.
+	//   ReturnedLoan: either UseExistingObjects reused our prior stub (no ctor; we never
+	//     decremented during the loan-out, so the count is already correct), or the stub had
+	//     been freed and a fresh ctor fired (which incremented).
+	if (MigrationContext.MigrationSide != EObjectMigrationSide::Send)
+	{
+		return;
+	}
+
+	// Loan: ownership stays here and the borrower is required to return the object by the next
+	// sync barrier (GlobalServerSyncAndReturnBorrowedObjects), so the count must remain.
+	if (MigrationContext.GetObjectMigrationSendType(this) == EObjectMigrationSendType::Loan)
+	{
+		return;
+	}
+
+	// ReassignOwnership / ReturnBorrowed / ReassignBorrowed: this server no longer holds a
+	// logical instance of this task. Mirror BeginDestroy's bookkeeping AND transition TaskState
+	// to Finished so bWasSuccessfullyDestroyed=true is paired with the state the OnDestroy
+	// "called twice" ensure requires. Semantically accurate: from this server's perspective the
+	// task instance is done participating (the task itself continues on the destination). If
+	// anything later calls OnDestroy or BeginDestroy on this stub, both paths see
+	// bWasSuccessfullyDestroyed=true and skip cleanly.
+	if (!bWasSuccessfullyDestroyed)
+	{
+		ensureMsgf(GlobalAbilityTaskCount > 0, TEXT("Mismatched AbilityTask counting"));
+		--GlobalAbilityTaskCount;
+		SET_DWORD_STAT(STAT_AbilitySystem_TaskCount, GlobalAbilityTaskCount);
+
+		if (AbilityTaskCVars::AbilityTaskRecordingType >= AbilityTaskConstants::DebugMinValueToEnableRecording)
+		{
+			DebugRecordAbilityTaskDestroyed(this);
+		}
+
+		TaskState = EGameplayTaskState::Finished;
+		bWasSuccessfullyDestroyed = true;
+	}
+}
+#endif
 
 void UAbilityTask::PreDestroyFromReplication()
 {

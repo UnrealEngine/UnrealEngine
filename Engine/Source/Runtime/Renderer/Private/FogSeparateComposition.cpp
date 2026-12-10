@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "FogSeparateComposition.h"
 #include "GlobalShader.h"
@@ -9,6 +10,7 @@
 #include "PixelShaderUtils.h"
 #include "ScenePrivate.h"
 #include "SceneCore.h"
+#include "RenderUtils.h"
 
 
 static TAutoConsoleVariable<int32> CVarFogSeparateComposition(
@@ -68,6 +70,11 @@ bool SceneRequestsFSSS(const FScene* Scene)
 
 bool ShouldRenderFogUsingSeparateComposition(const FScene* Scene)
 {
+	// The reduced web shader set has no fog separate composition (r.Shaders.WebReducedGlobalShaders)
+	if (Scene && IsWebReducedGlobalShaderPlatform(Scene->GetShaderPlatform()))
+	{
+		return false;
+	}
 	const bool SceneRequestFSSS = SceneRequestsFSSS(Scene);
 
 	const int32 CVarValue = CVarFogSeparateComposition.GetValueOnAnyThread();

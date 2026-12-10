@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 using UnrealBuildTool;
 
@@ -12,7 +13,10 @@ public class MetaHumanCalibrationGenerator : ModuleRules
 			"Core",
 			"CoreUObject",
 			"Engine",
-			"CaptureDataCore"
+			"CaptureDataCore",
+			"ToolsetCore",
+			"AsyncFunctionResult",
+			"CaptureUtilsEditor" // UCaptureCancellableAsyncResult, base of the async results in MetaHumanCalibrationGenerationTypes.h
 		});
 
 		PrivateDependencyModuleNames.AddRange(new string[] {
@@ -36,7 +40,8 @@ public class MetaHumanCalibrationGenerator : ModuleRules
 			"WorkspaceMenuStructure",
 			"SettingsEditor",
 			"OpenCVHelper",
-			"OpenCV"
+			"OpenCV",
+			"CameraCalibrationCore", // ULensFile, saved with the created calibration
 		});
 
 		if (Target.bBuildEditor)

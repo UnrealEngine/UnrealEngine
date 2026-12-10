@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 // Modified version of Recast/Detour's source file
 
 //
@@ -193,7 +194,7 @@ static void addSpan(rcHeightfield& hf, const int x, const int y,
 ///
 /// @see rcHeightfield, rcSpan.
 void rcAddSpan(rcContext* /*ctx*/, rcHeightfield& hf, const int x, const int y,
-			   const rcSpanUInt smin, const rcSpanUInt smax,
+			   const rcSpanUInt smin, const rcSpanUInt smax,// @UE
 			   const unsigned char area, const int flagMergeThr)
 {
 //	rcAssert(ctx);

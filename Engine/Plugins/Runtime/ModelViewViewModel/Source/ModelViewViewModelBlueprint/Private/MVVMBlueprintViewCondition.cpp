@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "MVVMBlueprintViewCondition.h"
 #include "MVVMBlueprintView.h"
@@ -6,6 +7,7 @@
 #include "Bindings/MVVMConversionFunctionHelper.h"
 #include "Bindings/MVVMBindingHelper.h"
 #include "Bindings/MVVMFieldPathHelper.h"
+#include "CoreGlobals.h"
 #include "Engine/Blueprint.h"
 #include "Kismet2/BlueprintEditorUtils.h"
 #include "MVVMConversionFunctionGraphSchema.h"
@@ -213,8 +215,11 @@ UEdGraphPin* UMVVMBlueprintViewCondition::GetOrCreateGraphPin(const FMVVMBluepri
 
 void UMVVMBlueprintViewCondition::SavePinValues()
 {
-	if (!bLoadingPins) // While loading pins value, the node can trigger a notify that would then trigger a save.
+	// Ignore saves triggered by graph notifications while loading pins or applying a transaction.
+	if (!bLoadingPins && !GIsTransacting)
 	{
+		// Record in the transaction without dirtying the package; this also runs on copy.
+		Modify(false);
 		SavedPins.Empty();
 		if (CachedWrapperDestinationNode)
 		{
@@ -506,6 +511,14 @@ void UMVVMBlueprintViewCondition::PostEditChangeChainProperty(FPropertyChangedCh
 		bNeedsToRegenerateChildren = false;
 	}
 	GetOuterUMVVMBlueprintView()->OnConditionsUpdated.Broadcast();
+}
+
+void UMVVMBlueprintViewCondition::PostEditUndo()
+{
+	Super::PostEditUndo();
+
+	Messages.Empty();
+	OnWrapperGraphModified.Broadcast();
 }
 
 #undef LOCTEXT_NAMESPACE

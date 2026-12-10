@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "K2Node_PropertyAccess.h"
 #include "AnimGraphNode_Base.h"
@@ -481,5 +482,42 @@ const FProperty* UK2Node_PropertyAccess::GetResolvedProperty() const
 	return ResolvedProperty.Get();
 }
 
-#undef LOCTEXT_NAMESPACE
+FString UK2Node_PropertyAccess::GetReferenceFamilyWord() const
+{
+	return TEXT("PropertyAccess");
+}
 
+bool UK2Node_PropertyAccess::HasReferenceValue() const
+{
+	return true;
+}
+
+FString UK2Node_PropertyAccess::GetReferenceValue() const
+{
+	const FString Joined = FString::Join(Path, TEXT("."));
+	return Path.IsEmpty() || ContextId.IsNone() ? Joined : Joined + TEXT("@") + ContextId.ToString();
+}
+
+FString UK2Node_PropertyAccess::ResolveReferenceValue(const FString& Value, IK2Node_ReferenceIdentityInterface* NodeToConfigure, FString& OutError) const
+{
+	FString PathText = Value;
+	FString ContextText;
+	Value.Split(TEXT("@"), &PathText, &ContextText, ESearchCase::CaseSensitive, ESearchDir::FromEnd);
+	TArray<FString> Segments;
+	PathText.ParseIntoArray(Segments, TEXT("."), /*bCullEmpty*/ false);
+	if (PathText.IsEmpty() || Segments.ContainsByPredicate([](const FString& Segment) { return Segment.IsEmpty(); }) || ContextText.Len() >= NAME_SIZE)
+	{
+		OutError = FString::Printf(TEXT("Invalid PropertyAccess format. Expected \"PropertyAccess|<Name>.<Name>[@<Context>]\", found \"PropertyAccess|%s\". No name can be empty, and the context must be under %d characters."), *Value, NAME_SIZE);
+		return FString();
+	}
+	const FName NewContextId(*ContextText);
+	if (UK2Node_PropertyAccess* Node = Cast<UK2Node_PropertyAccess>(NodeToConfigure))
+	{
+		// The pins are not allocated yet, so the path is kept as written and allocating the pins resolves it.
+		Node->Path = MoveTemp(Segments);
+		Node->SetContextId(NewContextId);
+	}
+	return NewContextId.IsNone() ? PathText : PathText + TEXT("@") + NewContextId.ToString();
+}
+
+#undef LOCTEXT_NAMESPACE

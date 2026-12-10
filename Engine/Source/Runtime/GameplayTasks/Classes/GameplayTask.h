@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 #pragma once
 
 #include "CoreMinimal.h"
@@ -402,7 +403,7 @@ T* UGameplayTask::NewTask(UObject& WorldContextObject, FName InstanceName)
 template <class T>
 T* UGameplayTask::NewTask(IGameplayTaskOwnerInterface& TaskOwner, FName InstanceName)
 {
-	T* MyObj = NewObject<T>();
+	T* MyObj = NewObject<T>(Cast<UObject>(&TaskOwner));
 	MyObj->InstanceName = InstanceName;
 	MyObj->InitTask(TaskOwner, TaskOwner.GetGameplayTaskDefaultPriority());
 	return MyObj;

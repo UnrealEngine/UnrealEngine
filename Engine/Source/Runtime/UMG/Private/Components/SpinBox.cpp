@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Components/SpinBox.h"
 #include "UObject/ConstructorHelpers.h"
@@ -114,7 +115,7 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	MySpinBox->SetTextJustification(Justification);
 	MySpinBox->SetTextBlockFont(Font);
 	MySpinBox->SetTextClearKeyboardFocusOnCommit(ClearKeyboardFocusOnCommit);
-	MySpinBox->SetTextSelectAllTextOnCommit(ClearKeyboardFocusOnCommit);
+	MySpinBox->SetTextSelectAllTextOnCommit(SelectAllTextOnCommit);
 
 	// Always set the value last so that the max/min values are taken into account.
 	TAttribute<float> ValueBinding = PROPERTY_BINDING(float, Value);

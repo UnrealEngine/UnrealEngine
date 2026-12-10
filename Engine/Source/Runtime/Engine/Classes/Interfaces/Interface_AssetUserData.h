@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -76,6 +77,12 @@ class IInterface_AssetUserData
 	}
 
 	ENGINE_API virtual void RemoveUserDataOfClass(TSubclassOf<UAssetUserData> InUserDataClass);
+
+#if WITH_EDITOR
+protected:
+	/** Iterates all UAssetUserData subclass CDOs and adds instances for any that report IsDefaultDataForAsset. */
+	ENGINE_API void AddDefaultAssetUserData();
+#endif
 
 };
 

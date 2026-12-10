@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -42,10 +43,17 @@ class UPCGTexture2DArrayData : public UPCGTexture2DBaseData
 public:
 	//~Begin UPCGData interface
 	PCG_ASSIGN_TYPE_INFO(FPCGDataTypeInfoTexture2DArray);
+#if !NO_LOGGING
+	PCG_API virtual bool GetDescriptionString(const FPCGDescriptionParams& Params, FString* OutDescription) const override;
+#endif // !NO_LOGGING
 	virtual bool IsCacheable() const { return Super::IsCacheable() && ResourceType != EPCGTextureResourceType::ExportedTexture; }
 	virtual void ReleaseTransientResources(const TCHAR* InReason = nullptr) override { TextureHandle = nullptr; }
 	virtual void AddToCrc(FArchiveCrc32& Ar, bool bFullDataCrc) const override;
 	//~End UPCGData interface
+
+	//~Begin UPCGTexture2DBaseData interface
+	PCG_API virtual bool RequestCPUReadback() override;
+	//~End UPCGTexture2DBaseData interface
 
 	//~Begin UPCGSpatialData interface
 	virtual bool SamplePoint(const FTransform& InTransform, const FBox& InBounds, FPCGPoint& OutPoint, UPCGMetadata* OutMetadata) const override { return false; }
@@ -68,6 +76,9 @@ public:
 	FIntPoint GetResolution() const override { return Resolution; }
 	virtual uint16 GetArraySize() const override { return ArraySize; }
 	EPCGTextureFilter GetFilter() const { return Filter; }
+
+	/** CPU-side pixel data, valid after RequestCPUReadback() reports completion. Slice-major: index = Slice * Width * Height + Y * Width + X. Empty if readback has not run or failed. */
+	const TArray<FLinearColor>& GetColorData() const { return ColorData; }
 
 protected:
 	PCG_API bool InitializeInternal(const FPCGTexture2DArrayDataInitParams& InParams);

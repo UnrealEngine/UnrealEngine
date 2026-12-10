@@ -1,7 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Utils/TmvMediaPathUtils.h"
 
+#include "Containers/Set.h"
 #include "MediaSource.h"
 #include "Misc/Optional.h"
 #include "Misc/Paths.h"
@@ -231,7 +233,7 @@ namespace UE::TmvMedia::PathUtils
 		
 		// Specify an upper bound (somewhere around typical max filename length for Os) for protection against DOS or OOM.
 		constexpr int32 ZeroPadFrameNumbersUpperBound = 255;
-		const int32 ZeroPadFrameNumber = FMath::Min(InZeroPadFrameNumbers, ZeroPadFrameNumbersUpperBound);
+		const int32 ZeroPadFrameNumber = FMath::Clamp(InZeroPadFrameNumbers, 0, ZeroPadFrameNumbersUpperBound);
 		FString FormattedName = InBaseName;
 		FString FrameNumber = FString::Printf(TEXT("%0*d"), ZeroPadFrameNumber, InFrameIndex);
 
@@ -286,5 +288,53 @@ namespace UE::TmvMedia::PathUtils
 			}
 		}
 		return FString();
+	}
+
+	bool IsImageSequenceFrameFile(const FString& InFilename)
+	{
+		// Must match the image media player's frame files (FImgMediaLoader::FindFiles), which can't be queried from here:
+		// ImgMedia depends on TmvMedia.
+		static const TSet<FString> FrameExtensions = { TEXT("exr"), TEXT("jpg"), TEXT("jpeg"), TEXT("png"), TEXT("bmp"), TEXT("dds") };
+		return FrameExtensions.Contains(FPaths::GetExtension(InFilename).ToLower());
+	}
+
+	bool SplitFramePattern(const FString& InFileName, FString& OutPrefix, FString& OutSuffix)
+	{
+		int32 TokenStart = INDEX_NONE;
+		if (!InFileName.FindChar(TEXT('%'), TokenStart))
+		{
+			return false;
+		}
+		int32 TokenEnd = TokenStart + 1;
+		while (TokenEnd < InFileName.Len() && FChar::IsDigit(InFileName[TokenEnd]))
+		{
+			++TokenEnd;
+		}
+		if (TokenEnd >= InFileName.Len() || InFileName[TokenEnd] != TEXT('d'))
+		{
+			return false;
+		}
+		OutPrefix = InFileName.Left(TokenStart);
+		OutSuffix = InFileName.Mid(TokenEnd + 1);
+		return !OutSuffix.Contains(TEXT("%"));
+	}
+
+	bool MatchesFramePattern(const FString& InFileName, const FString& InPrefix, const FString& InSuffix)
+	{
+		if (InFileName.Len() <= InPrefix.Len() + InSuffix.Len()
+			|| !InFileName.StartsWith(InPrefix, ESearchCase::IgnoreCase)
+			|| !InFileName.EndsWith(InSuffix, ESearchCase::IgnoreCase))
+		{
+			return false;
+		}
+		const FString Digits = InFileName.Mid(InPrefix.Len(), InFileName.Len() - InPrefix.Len() - InSuffix.Len());
+		for (const TCHAR Char : Digits)
+		{
+			if (!FChar::IsDigit(Char))
+			{
+				return false;
+			}
+		}
+		return true;
 	}
 }

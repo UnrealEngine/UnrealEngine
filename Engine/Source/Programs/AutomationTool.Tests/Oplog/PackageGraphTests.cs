@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 using System;
 using System.Collections.Generic;
@@ -1197,6 +1198,58 @@ namespace AutomationTool.Tests.Oplog
 				(5, 2),
 			});
 			AssertSetEquals(new[] { 0, 1, 4 },
+				g.GetExclusiveDependencyClosure(new[] { Node(g, 0), Node(g, 1) }));
+		}
+
+		[TestMethod]
+		public void ExclusiveClosure_TwoSeeds_BridgeNode_TaintCascadeAcrossSeeds_Circular()
+		{
+			// Seeds: {0, 1}.  A "bridge" pattern: seed 0's tainted subtree feeds into seed 1's deps.
+			//
+			//   0 (seed)
+			//    ↓
+			//    2 ← 5  (external)
+			//    ↓
+			//    3 ←┐
+			//    ↓  │
+			//    1 (seed)   ← (3 → 1, but 1 is a seed, so taint stops here)
+			//    ↓  │
+			//    4 ─┘       (4 → 3 back-edge into the tainted region
+			//
+			// 2 directly tainted, propagates 2→3.  3 → 1: 1 is a seed, never tainted.
+			// 4 depends upon 3 and should be not be tained.
+			var g = BuildGraph(6, hardEdges: new[]
+			{
+				(0, 2), (2, 3), (3, 1), (1, 4),
+				(5, 2), (4, 3)
+			});
+			AssertSetEquals(new[] { 0, 1, 4 },
+				g.GetExclusiveDependencyClosure(new[] { Node(g, 0), Node(g, 1) }));
+		}
+
+		[TestMethod]
+		public void ExclusiveClosure_TwoSeeds_BridgeNode_TaintCascadeAcrossSeeds_Diamond()
+		{
+			// Seeds: {0, 1}.  A "bridge" pattern: seed 0's tainted subtree feeds into seed 1's deps.
+			//
+			//   0 (seed)
+			//    ↓
+			//    2 ← 5  (external)
+			//    ↓
+			//    3 ─┐
+			//    ↓  │
+			//    1 (seed)   ← (3 → 1, but 1 is a seed, so taint stops here)
+			//    ↓  │
+			//    4 ←┘       (4 → 3 back-edge into the tainted region
+			//
+			// 2 directly tainted, propagates 2→3.  3 → 1: 1 is a seed, never tainted.
+			// 3 depends upon 4 and should be tained.
+			var g = BuildGraph(6, hardEdges: new[]
+			{
+				(0, 2), (2, 3), (3, 1), (1, 4),
+				(5, 2), (3, 4)
+			});
+			AssertSetEquals(new[] { 0, 1 },
 				g.GetExclusiveDependencyClosure(new[] { Node(g, 0), Node(g, 1) }));
 		}
 	}

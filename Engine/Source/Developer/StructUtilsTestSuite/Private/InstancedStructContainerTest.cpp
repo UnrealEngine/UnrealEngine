@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "AITestsCommon.h"
+#include "Misc/OutputDeviceNull.h"
 #include "StructUtils/InstancedStructContainer.h"
 #include "StructUtilsTestTypes.h"
 #include "Serialization/ObjectAndNameAsStringProxyArchive.h"
@@ -279,6 +281,61 @@ struct FTest_SerializeInstancedStructContainerWithDefaults : FAITestBase
 	}
 };
 IMPLEMENT_AI_INSTANT_TEST(FTest_SerializeInstancedStructContainerWithDefaults, "System.StructUtils.InstancedStructContainer.SerializeWithDefaults");
+
+struct FTest_ImportTextInstancedStructContainer : FAITestBase
+{
+	virtual bool InstantTest() override
+	{
+		FTestStructInstancedStructContainerAndSentinel Source;
+
+		TArray<FInstancedStruct> Items;
+		Items.AddDefaulted_GetRef().InitializeAs<FVector>(1.f, 2.f, 3.f);
+		Items.AddDefaulted_GetRef().InitializeAs<FTransform>();
+		Source.Container.Append(Items);
+		Source.Sentinel = 123;
+
+		FString Text;
+		FTestStructInstancedStructContainerAndSentinel::StaticStruct()->ExportText(
+			Text,
+			&Source,
+			nullptr,
+			nullptr,
+			PPF_None,
+			nullptr);
+
+		FTestStructInstancedStructContainerAndSentinel Imported;
+		const TCHAR* Buffer = *Text;
+
+		FOutputDeviceNull Errors;
+		const TCHAR* Result =
+			FTestStructInstancedStructContainerAndSentinel::StaticStruct()->ImportText(
+				Buffer,
+				&Imported,
+				nullptr,
+				PPF_None,
+				&Errors,
+				TEXT("FTestStructInstancedStructContainerAndSentinel"));
+
+		AITEST_TRUE(TEXT("Import should succeed"), Result != nullptr);
+
+		AITEST_EQUAL(TEXT("Should import two items"), Imported.Container.Num(), 2);
+		AITEST_TRUE(TEXT("First item should be FVector"),
+			Imported.Container[0].GetScriptStruct() == TBaseStructure<FVector>::Get());
+		AITEST_TRUE(TEXT("Second item should be FTransform"),
+			Imported.Container[1].GetScriptStruct() == TBaseStructure<FTransform>::Get());
+
+		AITEST_TRUE(TEXT("Vector value should roundtrip"),
+			Imported.Container[0].Get<FVector>().Equals(FVector(1.f, 2.f, 3.f)));
+
+		// Regression check: this field is only imported if ImportTextItem()
+		// correctly consumes the closing ')' of the container.
+		AITEST_EQUAL(TEXT("Sentinel should be imported"), Imported.Sentinel, 123);
+
+		return true;
+	}
+};
+
+IMPLEMENT_AI_INSTANT_TEST(FTest_ImportTextInstancedStructContainer, "System.StructUtils.InstancedStructContainer.ImportText");
 
 } // FInstancedStructContainerTest
 

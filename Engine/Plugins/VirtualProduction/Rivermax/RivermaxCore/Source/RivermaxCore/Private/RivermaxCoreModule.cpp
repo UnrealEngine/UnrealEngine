@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "RivermaxCoreModule.h"
 
@@ -43,7 +44,7 @@ TUniquePtr<UE::RivermaxCore::IRivermaxInputStream> FRivermaxCoreModule::CreateIn
 		return MakeUnique<FRivermaxInputAncStream>();
 	case UE::RivermaxCore::ERivermaxStreamType::ST2110_30:
 	default:
-		UE_LOG(LogRivermax, Warning, TEXT("CreateInputStream: Stream type %d is not supported."), (int32)StreamType);
+		UE_LOGF(LogRivermax, Warning, "CreateInputStream: Stream type %d is not supported.", (int32)StreamType);
 		return nullptr;
 	}
 }

@@ -1,4 +1,5 @@
 # Copyright Epic Games, Inc. All Rights Reserved.
+# Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 import errno
 import types
@@ -33,7 +34,9 @@ class _P4Result(object):
 
         ret = self._result.get(str.encode(key))
         if ret == None: raise AttributeError(key)
-        return ret.decode(errors="replace")
+        if isinstance(ret, bytes):
+            return ret.decode(errors="replace")
+        return ret
 
 #-------------------------------------------------------------------------------
 class _P4Command(object):

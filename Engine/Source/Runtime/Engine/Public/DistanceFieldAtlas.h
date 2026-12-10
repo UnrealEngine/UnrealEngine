@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 	DistanceFieldAtlas.h
@@ -68,7 +69,13 @@ public:
 
 	ENGINE_API void RemoveAllocation(UTexture2D* Texture);
 
-	ENGINE_API void UpdateAllocations(FRDGBuilder& GraphBuilder, ERHIFeatureLevel::Type InFeatureLevel);
+	ENGINE_API void UpdateAllocations(FRDGBuilder& GraphBuilder, EShaderPlatform InShaderPlatform);
+
+	UE_DEPRECATED(5.9, "Use the EShaderPlatform overload instead.")
+	void UpdateAllocations(FRDGBuilder& GraphBuilder, ERHIFeatureLevel::Type InFeatureLevel)
+	{
+		UpdateAllocations(GraphBuilder, GShaderPlatformForFeatureLevel[InFeatureLevel]);
+	}
 
 	UE_DEPRECATED(5.0, "This method has been refactored to use an FRDGBuilder instead.")
 	ENGINE_API void UpdateAllocations(FRHICommandListImmediate& RHICmdList, ERHIFeatureLevel::Type InFeatureLevel);

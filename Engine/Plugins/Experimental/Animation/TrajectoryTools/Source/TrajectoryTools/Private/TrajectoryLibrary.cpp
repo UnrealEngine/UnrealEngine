@@ -1,4 +1,5 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "TrajectoryLibrary.h"
 
@@ -246,11 +247,18 @@ void FTrajectoryToolsLibrary::TransformTrajectoryToMatchExportSettings(const FGa
 	if (InExportSettings.bShouldForceOrigin)
 	{
 		const int SampleIndexAtOriginTime = InExportSettings.FrameRate.AsFrameTime(InExportSettings.OriginTime).FrameNumber.Value;
-		const FVector OffsetToOrigin = -OutTransformedTrajectory.Samples[SampleIndexAtOriginTime].Position;
 		
-		for (FGameplayTrajectory::FSample& Sample : OutTransformedTrajectory.Samples)
+		if (OutTransformedTrajectory.Samples.IsValidIndex(SampleIndexAtOriginTime))
 		{
-			Sample.Position += OffsetToOrigin;
+			const FGameplayTrajectory::FSample& OriginSample = OutTransformedTrajectory.Samples[SampleIndexAtOriginTime];
+			const FTransform OriginTransform(OriginSample.Orientation, OriginSample.Position);
+
+			for (FGameplayTrajectory::FSample& Sample : OutTransformedTrajectory.Samples)
+			{
+				const FTransform LocalSample = FTransform(Sample.Orientation, Sample.Position).GetRelativeTransform(OriginTransform);
+				Sample.Position = LocalSample.GetLocation();
+				Sample.Orientation = LocalSample.GetRotation();
+			}
 		}
 	}
 	

@@ -1,4 +1,5 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "OptimusNode_LoopTerminal.h"
 
@@ -30,7 +31,7 @@ void UOptimusNode_LoopTerminal::PostEditChangeProperty(FPropertyChangedEvent& Pr
 	if (PropertyChangedEvent.ChangeType & EPropertyChangeType::ValueSet)
 	{
 		if (CastField<FArrayProperty>(PropertyChangedEvent.Property) &&
-			PropertyChangedEvent.GetArrayIndex(PropertyChangedEvent.GetPropertyName().ToString()) == INDEX_NONE)
+			PropertyChangedEvent.GetArrayIndex(PropertyChangedEvent.Property) == INDEX_NONE)
 		{
 			PropertyArrayPasted(PropertyChangedEvent);
 		}
@@ -668,7 +669,7 @@ void UOptimusNode_LoopTerminal::PropertyValueChanged(const FPropertyChangedEvent
 
 void UOptimusNode_LoopTerminal::PropertyArrayItemAdded(const FPropertyChangedEvent& InPropertyChangedEvent)
 {
-	const int32 ArrayIndex = InPropertyChangedEvent.GetArrayIndex(GET_MEMBER_NAME_STRING_CHECKED(FOptimusParameterBindingArray, InnerArray));
+	const int32 ArrayIndex = InPropertyChangedEvent.GetArrayIndex(FOptimusParameterBindingArray::StaticStruct()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(FOptimusParameterBindingArray, InnerArray)));
 
 	// We should only support appending to the end currently, given FOptimusParameterBindingArray detail customizaiton
 	if (ensure(ArrayIndex == LoopInfo.Bindings.Num() - 1))
@@ -685,7 +686,7 @@ void UOptimusNode_LoopTerminal::PropertyArrayItemAdded(const FPropertyChangedEve
 
 void UOptimusNode_LoopTerminal::PropertyArrayItemRemoved(const FPropertyChangedEvent& InPropertyChangedEvent)
 {
-	const int32 ArrayIndex = InPropertyChangedEvent.GetArrayIndex(GET_MEMBER_NAME_STRING_CHECKED(FOptimusParameterBindingArray, InnerArray));
+	const int32 ArrayIndex = InPropertyChangedEvent.GetArrayIndex(FOptimusParameterBindingArray::StaticStruct()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(FOptimusParameterBindingArray, InnerArray)));
 	
 	RemovePinPair(ArrayIndex);
 	GetOtherTerminal()->Modify();

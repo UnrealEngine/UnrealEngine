@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "UbaNetworkServer.h"
 #include "UbaBottleneck.h"
@@ -6,8 +7,13 @@
 #include "UbaCrypto.h"
 #include "UbaBinaryReaderWriter.h"
 #include "UbaEnvironment.h"
+#include "UbaIoStallDetector.h"
 #include "UbaPlatform.h"
 #include "UbaTrace.h"
+
+#if UBA_FIND_MEM_LEAK
+#include "UbaMemory.h"
+#endif
 
 namespace uba
 {
@@ -26,20 +32,60 @@ namespace uba
 		table.GetValueAsBool(useKeepAlive, TC("UseKeepAlive"));
 		table.GetValueAsBool(useMessagePriority, TC("UseMessagePriority"));
 		table.GetValueAsBool(useThreadedSend, TC("UseThreadedSend"));
+		table.GetValueAsBytes(threadedSendHandoffMaxBytes, TC("ThreadedSendHandoffMaxBytes"));
+		table.GetValueAsBytes(threadedSendHandoffMaxTotalBytes, TC("ThreadedSendHandoffMaxTotalBytes"));
 	}
 
 	struct NetworkServer::Client
 	{
 	public:
 		Client(const Guid& uid_, u32 id_) : uid(uid_), id(id_) {}
+		~Client() { delete[] disconnectReason.load(); delete[] name.load(); }
 		Guid uid;
 		u32 id;
 		u32 queuedConnectionCount = 0;
 		u32 storageVersion = 0;
 		Atomic<u32> refCount = 0;
 		Atomic<u32> connectionCount = 0;
+		Atomic<u32> peakConnectionCount = 0;
 		Atomic<u64> sendBytes = 0;
 		Atomic<u64> recvBytes = 0;
+		Atomic<u64> sendQueuePeakBytes = 0; // worst single-connection handoff queue peak, folded in as connections disconnect
+		Atomic<const tchar*> name = nullptr; // owned copy (freed in dtor); client-provided hint, set once at connect, stamped into warnings so they stay attributable after the client leaves history
+		Atomic<const tchar*> disconnectReason = nullptr; // owned copy (freed in dtor); first reason wins
+		
+		void SetName(const tchar* n)
+		{
+			u64 len = TStrlen(n);
+			tchar* copy = new tchar[len + 1];
+			memcpy(copy, n, (len + 1) * sizeof(tchar));
+			const tchar* expected = nullptr;
+			if (!name.compare_exchange_strong(expected, copy))
+				delete[] copy;
+			#if defined(__clang_analyzer__)
+			else
+				delete[] copy; // analyzer doesn't see the hand-over through the atomic
+			#endif
+		}
+		
+		bool SetDisconnectReason(const tchar* reason) // returns true when this call set the reason (first wins)
+		{
+			if (disconnectReason.load())
+				return false;
+			u64 len = TStrlen(reason);
+			tchar* copy = new tchar[len + 1];
+			memcpy(copy, reason, (len + 1) * sizeof(tchar));
+			const tchar* expected = nullptr;
+			if (disconnectReason.compare_exchange_strong(expected, copy))
+			{
+				#if defined(__clang_analyzer__)
+				delete[] copy; // analyzer doesn't see the hand-over through the atomic
+				#endif
+				return true;
+			}
+			delete[] copy;
+			return false;
+		}
 	};
 
 	struct NetworkServer::WorkerContext
@@ -86,6 +132,9 @@ namespace uba
 		void Start(NetworkServer& server)
 		{
 			m_context = new WorkerContext(server);
+			#if UBA_FIND_MEM_LEAK
+			m_memoryLeakThreadContext = m_context;
+			#endif
 			m_loop = true;
 			m_thread.Start([&]() { ThreadWorker(server); return 0; }, TC("UbaWrkNetwSrv"));
 		}
@@ -115,6 +164,18 @@ namespace uba
 
 		Atomic<bool> m_loop = false;
 		Atomic<bool> m_inUse = false;
+
+		#if UBA_FIND_MEM_LEAK
+		WorkerContext* m_memoryLeakThreadContext = nullptr; // stable heap context; m_context is temporarily replaced by DoAdditionalWork
+		Atomic<u64> m_memoryLeakBufferCapacity = 0; // recv thread grows WorkerContext::buffer before waking this worker
+		Atomic<u64> m_memoryLeakCollectRequestedGeneration = 0;
+		u64 m_memoryLeakCollectCompletedGeneration = 0; // worker-thread only
+		#endif
+
+		#if UBA_STALL_DIAGNOSTICS
+		Atomic<const tchar*> m_currentWork = nullptr; // static literal describing what the worker is doing right now; sampled by stall diagnostics
+		#endif
+
 		Thread m_thread;
 
 		Worker(const Worker&) = delete;
@@ -127,10 +188,21 @@ namespace uba
 		static bool DefaultRecvTimeout(void* context, u32 timeoutMs, const tchar* recvHint, const tchar* hint)
 		{
 			auto& conn = *(Connection*)context;
-			u32 clientId = ~0u;
-			if (auto c = conn.m_client)
-				clientId = c->id;
-			conn.m_server.m_logger.Warning(TC("Connection %u (Client %u) timed out after %u seconds (%s%s)"), conn.m_id, clientId, timeoutMs/1000, recvHint, hint);
+			StringBuffer<320> who;
+			conn.AppendClientDesc(who);
+			if (timeoutMs)
+				conn.m_server.m_logger.Logf(IoStallLogType(LogEntryType_Warning), TC("Connection %u (%s) timed out after %u seconds (%s%s)%s"), conn.m_id, who.data, timeoutMs/1000, recvHint, hint, IoStallLogSuffix());
+			else
+			{
+				// timeoutMs 0 = the tcp layer gave up retransmitting (kernel ETIMEDOUT); peer dead or path black-holed
+				StringBuffer<128> detail;
+				TcpSocketInfo ti;
+				if (conn.m_backend.GetTcpSocketInfo(conn.m_backendConnection, ti))
+					detail.Appendf(TC(" (rtt %ums, retrans %llu)"), ti.rttUs/1000, (unsigned long long)ti.totalRetrans);
+				conn.m_server.m_logger.Logf(IoStallLogType(LogEntryType_Warning), TC("Connection %u (%s) tcp timed out - peer stopped acking%s (%s%s)%s"), conn.m_id, who.data, detail.data, recvHint, hint, IoStallLogSuffix());
+			}
+			++conn.m_server.m_timeoutCount;
+			conn.SetDisconnectReason(TC("Recv timeout"));
 			return false;
 		}
 
@@ -178,6 +250,8 @@ namespace uba
 			if (m_cryptoKey)
 				Crypto::DestroyKey(m_cryptoKey);
 		}
+
+		void SetDisconnectReason(const tchar* reason) { if (auto c = m_client) c->SetDisconnectReason(reason); }
 
 		void Disconnect(const tchar* reason)
 		{
@@ -239,6 +313,11 @@ namespace uba
 			return true;
 		}
 
+		bool IsFullyStopped()
+		{
+			return m_refCount == 0 && m_disconnectCallbackCalled.IsSet(0);
+		}
+
 		bool SendInitialResponse(u8 value, const Guid& cryptoIV = {})
 		{
 			u8 data[33];
@@ -252,6 +331,27 @@ namespace uba
 			}
 			NetworkBackend::SendContext context(NetworkBackend::SendFlags_Async);
 			return m_backend.Send(m_server.m_logger, m_backendConnection, data, dataSize, context, TC("UidResponse"));
+		}
+
+		StringBufferBase& AppendRemoteAddr(StringBufferBase& out)
+		{
+			m_backend.AppendRemoteAddr(out, m_remoteSockAddr);
+			return out;
+		}
+
+		StringBufferBase& AppendClientDesc(StringBufferBase& out) // "Client 42 <name>, <ip:port>" - name included so warnings stay attributable after the client leaves the web history
+		{
+			out.Append(TCV("Client "));
+			if (auto c = m_client)
+			{
+				out.AppendValue(c->id);
+				if (const tchar* n = c->name.load())
+					out.Append(TCV(" ")).Append(n);
+			}
+			else
+				out.Append(TCV("?"));
+			out.Append(TCV(", "));
+			return AppendRemoteAddr(out);
 		}
 
 		static bool ReceiveHandshakeHeader(void* context, const Guid& connectionUid, u8* headerData, void*& outBodyContext, u8*& outBodyData, u32& outBodySize)
@@ -269,9 +369,13 @@ namespace uba
 			auto g = MakeGuard([handshakeData]() { delete[] handshakeData; });
 
 			auto& logger = conn.m_server.m_logger;
+			StringBuffer<64> addr;
+			conn.AppendRemoteAddr(addr);
+
+			auto cryptoMismatch = [&]() -> Logger& { ++conn.m_server.m_cryptoMismatchCount; return logger; };
 
 			if (bodySize != sizeof(EncryptionHandshakeString))
-				return logger.Warning(TC("Connection %u Crypto mismatch... (body size was %u, expected %u)"), conn.m_id, bodySize, sizeof(EncryptionHandshakeString));
+				return cryptoMismatch().Warning(TC("Connection %u from %s Crypto mismatch... (body size was %u, expected %u)"), conn.m_id, addr.data, bodySize, sizeof(EncryptionHandshakeString));
 
 			auto TestHandshake = [&](CryptoKey key)
 			{
@@ -286,7 +390,7 @@ namespace uba
 			if (conn.m_cryptoKey != InvalidCryptoKey)
 			{
 				if (!TestHandshake(conn.m_cryptoKey))
-					return logger.Warning(TC("Connection %u Crypto mismatch... (Handshake string is encrypted with different key)"), conn.m_id);
+					return cryptoMismatch().Warning(TC("Connection %u from %s Crypto mismatch... (Handshake string is encrypted with different key)"), conn.m_id, addr.data);
 			}
 			else
 			{
@@ -298,6 +402,7 @@ namespace uba
 					auto& entry = *it;
 					if (entry.expirationTime < time)
 					{
+						Crypto::DestroyKey(entry.key);
 						it = keys.erase(it);
 						continue;
 					}
@@ -313,7 +418,7 @@ namespace uba
 					break;
 				}
 				if (conn.m_cryptoKey == InvalidCryptoKey)
-					return logger.Warning(TC("Connection %u Crypto mismatch... (Handshake string is encrypted with different key than any registered keys)"), conn.m_id);
+					return cryptoMismatch().Warning(TC("Connection %u from %s Crypto mismatch... (Handshake string is encrypted with different key than any registered key)"), conn.m_id, addr.data);
 			}
 
 			conn.m_backend.SetRecvCallbacks(conn.m_backendConnection, &conn, 4, ReceiveVersion, nullptr, TC("ReceiveVersion"));
@@ -328,6 +433,9 @@ namespace uba
 
 			if (clientVersion < SystemNetworkVersionMin || clientVersion > SystemNetworkVersionRoute)
 			{
+				StringBuffer<64> addr;
+				conn.AppendRemoteAddr(addr);
+				conn.m_server.m_logger.Warning(TC("Connection %u from %s rejected (network version %u, supported %u-%u)"), conn.m_id, addr.data, clientVersion, SystemNetworkVersionMin, SystemNetworkVersionRoute);
 				conn.SendInitialResponse(1);
 				return false;
 			}
@@ -344,6 +452,8 @@ namespace uba
 
 		static bool KeepAliveRecvTimeout(void* context, u32 timeoutMs, const tchar* recvHint, const tchar* hint)
 		{
+			if (!timeoutMs) // tcp gave up retransmitting; not an idle probe situation
+				return DefaultRecvTimeout(context, 0, recvHint, hint);
 			auto& conn = *(Connection*)context;
 			++conn.m_recvTimeoutCount;
 			if (!conn.SendKeepAlive())
@@ -352,10 +462,11 @@ namespace uba
 			if (conn.m_recvTimeoutCount < KeepAliveProbeCount)
 				return true;
 			constexpr u32 totalTimeoutSeconds = KeepAliveIdleSeconds + KeepAliveIntervalSeconds*KeepAliveProbeCount;
-			u32 clientId = ~0u;
-			if (auto c = conn.m_client)
-				clientId = c->id;
-			conn.m_server.m_logger.Warning(TC("Connection %u (Client %u) timed out after %u seconds (%s%s)"), conn.m_id, clientId, totalTimeoutSeconds, recvHint, hint);
+			StringBuffer<320> who;
+			conn.AppendClientDesc(who);
+			conn.m_server.m_logger.Logf(IoStallLogType(LogEntryType_Warning), TC("Connection %u (%s) timed out after %u seconds (%s%s)%s"), conn.m_id, who.data, totalTimeoutSeconds, recvHint, hint, IoStallLogSuffix());
+			++conn.m_server.m_timeoutCount;
+			conn.SetDisconnectReason(TC("Keepalive timeout"));
 			return false;
 		}
 
@@ -381,6 +492,9 @@ namespace uba
 					found |= kv.second.uid == clientUid;
 				if (!found)
 				{
+					StringBuffer<64> addr;
+					conn.AppendRemoteAddr(addr);
+					server.m_logger.Info(TC("Connection %u from %s rejected (client %s unknown and new clients not allowed)"), conn.m_id, addr.data, GuidToString(clientUid).str);
 					conn.SendInitialResponse(3);
 					return false;
 				}
@@ -424,13 +538,14 @@ namespace uba
 			conn.m_client = &client;
 
 			u32 oldCount = client.connectionCount.fetch_add(1);
+			client.peakConnectionCount = Max(client.peakConnectionCount.load(), oldCount + 1);
 			if (oldCount == 0)
 			{
 				if (server.m_onConnectionFunction)
 					if (!server.m_onConnectionFunction(clientUid, clientId))
 					{
-						--client.refCount;
 						client.connectionCount.fetch_sub(1);
+						--client.refCount;
 						conn.m_client = nullptr;
 						return false;
 					}
@@ -486,6 +601,15 @@ namespace uba
 			if (serviceId == SystemServiceId && messageType == SystemMessageType_KeepAlive) // Keep alive
 				return true;
 
+			// A backlogged send queue means this client can't keep up with what it already asked for. Park the
+			// recv thread (before taking a worker) instead of dispatching work that would only stack up at the
+			// send budget wall - unread requests back up in the tcp buffer and the backpressure reaches the client.
+			// Threshold is HALF the budget: the upper half is headroom so every already-dispatched handler can
+			// enqueue its response without blocking - otherwise a burst dispatches workers all the way to the wall
+			// and they park in Send, eating the worker pool for everyone else
+			if (u64 handoffMaxBytes = conn.m_server.m_threadedSendHandoffMaxBytes)
+				conn.m_backend.WaitSendQueueBelow(conn.m_backendConnection, Max<u64>(1, handoffMaxBytes / 2));
+
 			LOG_STALL_SCOPE(conn.m_server.m_logger, 5, TC("PopWorker took more than %s"));
 
 			//m_logger.Debug(TC("Recv: %u, %u, %u, %u"), serviceId, messageType, id, size);
@@ -502,6 +626,9 @@ namespace uba
 			wc.connection = &conn;
 			if (wc.buffer.size() < messageSize)
 				wc.buffer.resize(size_t(Min(messageSize + 1024u, SendMaxSize)));
+			#if UBA_FIND_MEM_LEAK
+			worker->m_memoryLeakBufferCapacity = wc.buffer.capacity();
+			#endif
 			outBodyContext = worker;
 			outBodyData = wc.buffer.data();
 			outBodySize = messageSize;
@@ -573,6 +700,13 @@ namespace uba
 				return;
 			m_disconnected = true;
 			lock.Leave();
+			if (m_client)
+			{
+				u64 peak;
+				m_backend.GetSendQueueBytes(m_backendConnection, peak);
+				u64 prev = m_client->sendQueuePeakBytes;
+				while (peak > prev && !m_client->sendQueuePeakBytes.compare_exchange_weak(prev, peak)) {}
+			}
 			m_backend.Shutdown(m_backendConnection);
 			if (m_client && m_client->connectionCount.fetch_sub(1) == 1)
 			{
@@ -638,16 +772,8 @@ namespace uba
 
 	bool ConnectionInfo::GetName(StringBufferBase& out) const
 	{
-		#if PLATFORM_WINDOWS
-		auto& remoteSockAddr = ((NetworkServer::Connection*)internalData)->m_remoteSockAddr;
-		if (!InetNtopW(AF_INET, &remoteSockAddr, out.data, out.capacity))
-			return false;
-		out.count = u32(wcslen(out.data));
+		((NetworkServer::Connection*)internalData)->AppendRemoteAddr(out);
 		return true;
-		#else
-		UBA_ASSERT(false);
-		return false;
-		#endif
 	}
 
 	u64 ConnectionInfo::GetCryptoUserData() const
@@ -686,8 +812,18 @@ namespace uba
 		auto& connection = *context.connection;
 		context.connection = nullptr;
 
-		WorkerRec& rec = server.m_workerFunctions[context.serviceId];
-		TrackWorkScope tws(server, rec.toString(context.messageType), ColorWork);
+		u8 serviceId = context.serviceId;
+		u8 messageType = context.messageType;
+
+		WorkerRec& rec = server.m_workerFunctions[serviceId];
+		TrackWorkScope tws(server, rec.toString(messageType), ColorWork);
+
+		++server.m_messageCount;
+
+		#if UBA_STALL_DIAGNOSTICS
+		m_currentWork = rec.toString(messageType).data; // static literal; read by stall sampling
+		auto currentWorkGuard = MakeGuard([this]() { m_currentWork = nullptr; });
+		#endif
 
 		CryptoKey cryptoKey = connection.m_cryptoKey;
 		if (cryptoKey)
@@ -697,6 +833,8 @@ namespace uba
 			Guid iv = connection.m_cryptoIV;
 			if (!Crypto::Decrypt(server.m_logger, cryptoKey, context.buffer.data(), context.dataSize, iv))
 			{
+				++server.m_messageErrorCount;
+				connection.SetDisconnectReason(TC("Crypto decrypt failed"));
 				connection.SetShouldDisconnect();
 				connection.Release();
 				return;
@@ -713,7 +851,7 @@ namespace uba
 		u32 size;
 
 		MessageInfo mi;
-		mi.type = context.messageType;
+		mi.type = messageType;
 		mi.connectionId = connection.m_id;
 		mi.messageId = context.id;
 
@@ -721,7 +859,9 @@ namespace uba
 			//TrackHintScope ths(tws, TCV("HandleMessage"));
 			if (!rec.func)
 			{
-				server.m_logger.Error(TC("WORKER FUNCTION NOT FOUND. id: %u, serviceid: %u type: %s, client: %u"), context.id, context.serviceId, rec.toString(context.messageType).data, connection.m_client->id);
+				server.m_logger.Error(TC("WORKER FUNCTION NOT FOUND. id: %u, serviceid: %u type: %s, client: %u"), context.id, serviceId, rec.toString(messageType).data, connection.m_client->id);
+				++server.m_messageErrorCount;
+				connection.SetDisconnectReason(TC("Unknown message type"));
 				connection.SetShouldDisconnect();
 				size = MessageErrorSize;
 			}
@@ -730,9 +870,11 @@ namespace uba
 				if (connection.SetShouldDisconnect())
 				{
 					#if UBA_DEBUG
-					server.m_logger.Error(TC("WORKER FUNCTION FAILED. id: %u, serviceid: %u type: %s, client: %u"), context.id, context.serviceId, rec.toString(context.messageType).data, connection.m_client->id);
+					server.m_logger.Error(TC("WORKER FUNCTION FAILED. id: %u, serviceid: %u type: %s, client: %u"), context.id, serviceId, rec.toString(messageType).data, connection.m_client->id);
 					#endif
 				}
+				++server.m_messageErrorCount;
+				connection.SetDisconnectReason(TC("Message handling failed"));
 				size = MessageErrorSize;
 			}
 			else
@@ -754,6 +896,8 @@ namespace uba
 				Guid iv = connection.m_cryptoIV;
 				if (!Crypto::Encrypt(server.m_logger, cryptoKey, bodyData, bodySize, iv))
 				{
+					++server.m_messageErrorCount;
+					connection.SetDisconnectReason(TC("Crypto encrypt failed"));
 					connection.SetShouldDisconnect();
 					size = MessageErrorSize;
 					bodySize = u32(size - HeaderSize);
@@ -768,6 +912,7 @@ namespace uba
 			//	UBA_ASSERT(false);
 
 			//TrackHintScope ths(tws, TCV("Send"));
+			UBA_SET_CURRENT_THREAD_WORK("Response.Send"); // includes the threaded-send handoff budget wait when the client can't drain
 			connection.Send(writer.GetData(), size == MessageErrorSize ? HeaderSize : size, TC("MessageResponse"));
 		}
 			
@@ -777,8 +922,38 @@ namespace uba
 	void NetworkServer::Worker::ThreadWorker(NetworkServer& server)
 	{
 		t_worker = this;
-		while (m_context->workAvailable.IsSet(~0u) && m_loop)
+		while (m_loop)
 		{
+			#if UBA_FIND_MEM_LEAK
+			// Do not use workAvailable to wake an idle worker for diagnostics. A diagnostic Set can
+			// coalesce with the real Set performed after a message body arrives, making it impossible
+			// to tell whether Update is safe to run. Polling is temporary diagnostic overhead and keeps
+			// the network-work event's meaning unchanged.
+			bool hasWork = m_context->workAvailable.IsSet(1000);
+			if (!m_loop)
+				break;
+			u64 collectGeneration = m_memoryLeakCollectRequestedGeneration.load(std::memory_order_relaxed);
+			if (collectGeneration != m_memoryLeakCollectCompletedGeneration)
+			{
+				#if UBA_USE_MIMALLOC
+				mi_collect(true); // must run on the owning worker heap to process remote frees and purge its unused pages
+				mi_stats_merge(); // publish this worker's allocator counters for the process-wide diagnostic snapshot
+				#endif
+				m_memoryLeakCollectCompletedGeneration = collectGeneration;
+				SCOPED_FUTEX(server.m_availableWorkersLock, collectLock);
+				if (server.m_memoryLeakCollectGeneration.load(std::memory_order_relaxed) == collectGeneration)
+				{
+					u32 completed = server.m_memoryLeakCollectCompletedWorkers.fetch_add(1, std::memory_order_relaxed) + 1;
+					if (completed == server.m_memoryLeakCollectRequestedWorkers.load(std::memory_order_relaxed))
+						server.m_memoryLeakCollectDuration = GetTime() - server.m_memoryLeakCollectStartTime.load(std::memory_order_relaxed);
+				}
+			}
+			if (!hasWork)
+				continue;
+			#else
+			if (!m_context->workAvailable.IsSet(~0u) || !m_loop)
+				break;
+			#endif
 			Update(*m_context);
 			DoAdditionalWorkAndSignalAvailable(m_context->server);
 		}
@@ -808,7 +983,15 @@ namespace uba
 				TrackWorkScope tws;
 				#endif
 
+				#if UBA_STALL_DIAGNOSTICS
+				m_currentWork = TC("AdditionalWork"); // work->desc lifetime ends with the work, so a generic static label
+				#endif
+
 				work->func({tws});
+
+				#if UBA_STALL_DIAGNOSTICS
+				m_currentWork = nullptr;
+				#endif
 
 				additionalWorkQueue.Finish(work, ticket);
 			}
@@ -863,6 +1046,8 @@ namespace uba
 		m_useKeepAlive = info.useKeepAlive;
 		m_useMessagePriority = info.useMessagePriority;
 		m_useThreadedSend = info.useThreadedSend;
+		m_threadedSendHandoffMaxBytes = info.threadedSendHandoffMaxBytes;
+		m_threadedSendHandoffMaxTotalBytes = info.threadedSendHandoffMaxTotalBytes;
 
 		m_recvBufferSize = info.recvBufferSize;
 		m_sendBufferSize = info.sendBufferSize;
@@ -948,6 +1133,17 @@ namespace uba
 			}
 		}
 
+		// Need to flush work in case OnDisconnected queued additional work
+		{
+			SCOPED_FUTEX(m_availableWorkersLock, lock);
+			m_workersEnabled = true;
+			PopWorkersNoLock(m_additionalWorkQueue.SizeNoLock());
+			lock.Leave();
+			FlushWork();
+			lock.Enter();
+			m_workersEnabled = false;
+		}
+
 		FlushWorkers();
 
 		SCOPED_WRITE_LOCK(m_connectionsLock, lock);
@@ -970,6 +1166,18 @@ namespace uba
 		if (key == InvalidCryptoKey)
 			return false;
 		SCOPED_FUTEX(m_cryptoKeysLock, lock);
+		// Non-crypto servers can still receive keys through HTTP, so registration must drive expiry too.
+		u64 time = GetTime();
+		for (auto it = m_cryptoKeys.begin(); it != m_cryptoKeys.end();)
+		{
+			if (it->expirationTime >= time)
+			{
+				++it;
+				continue;
+			}
+			Crypto::DestroyKey(it->key);
+			it = m_cryptoKeys.erase(it);
+		}
 		m_cryptoKeys.push_back(CryptoEntry{key, expirationTime, cryptoUserData});
 		return true;
 	}
@@ -1060,6 +1268,10 @@ namespace uba
 			logger.Info(TC("  DecryptTotal       %8u %9s"), m_decryptTimer.count.load(), TimeToText(m_decryptTimer.time).str);
 		}
 		logger.Info(TC("  WorkerCount                 %9s"), workers.data);
+		logger.Info(TC("  WorkerStalls                %9llu"), m_workerStallCount.load());
+		logger.Info(TC("  WorkerStallDepthPeak        %9u"), m_workerStallDepthPeak.load());
+		logger.Info(TC("  WorkerStallTimeTotal        %9s"), TimeToText(m_workerStallTimeTotal.load()).str);
+		logger.Info(TC("  WorkerStallTimePeak         %9s"), TimeToText(m_workerStallTimePeak.load()).str);
 		logger.Info(TC("  SendSize Set/Max  %9s %9s"), BytesToText(m_sendSize).str, BytesToText(SendMaxSize).str);
 		logger.Info(TC(""));
 	}
@@ -1097,6 +1309,46 @@ namespace uba
 		m_onConnectionFunction = {};
 	}
 
+#if UBA_STALL_DIAGNOSTICS
+	const tchar* NetworkServer::SetCurrentThreadWork(const tchar* desc)
+	{
+		if (!t_worker)
+			return nullptr;
+		return t_worker->m_currentWork.exchange(desc);
+	}
+
+	void NetworkServer::EnableStallDiagnostics(u64 durationMs)
+	{
+		m_stallDiagnosticsDeadline = GetTime() + MsToTime(durationMs);
+	}
+
+	void NetworkServer::SampleStallWork()
+	{
+		u64 now = GetTime();
+		u64 last = m_lastStallSampleTime;
+		if (now - last < MsToTime(100) || !m_lastStallSampleTime.compare_exchange_strong(last, now))
+			return; // at most ~10 samples/s no matter how many messages are waiting; one waiter wins the sample
+		const tchar* works[1024];
+		u32 workCount = 0;
+		SCOPED_FUTEX(m_availableWorkersLock, lock);
+		for (Worker* w = m_firstActiveWorker; w && workCount < sizeof_array(works); w = w->m_nextWorker)
+			if (const tchar* cur = w->m_currentWork)
+				works[workCount++] = cur;
+		lock.Leave();
+		++m_stallSampleCount;
+		SCOPED_FUTEX(m_stallWorkLock, lock2);
+		for (u32 i = 0; i != workCount; ++i)
+			++m_stallWork[works[i]];
+	}
+
+	void NetworkServer::TraverseStallWork(const Function<void(const tchar*, u64)>& func)
+	{
+		SCOPED_FUTEX(m_stallWorkLock, lock);
+		for (auto& kv : m_stallWork)
+			func(kv.first, kv.second);
+	}
+#endif // UBA_STALL_DIAGNOSTICS
+
 	void NetworkServer::RegisterOnClientDisconnected(u8 id, const OnDisconnectFunction& func)
 	{
 		SCOPED_WRITE_LOCK(m_onDisconnectFunctionsLock, l);
@@ -1120,17 +1372,8 @@ namespace uba
 		m_additionalWorkQueue.Enqueue(std::move(work), count, desc, color, priority, bottleneck, m_workTracker != nullptr);
 
 		SCOPED_FUTEX(m_availableWorkersLock, lock2);
-		if (!m_workersEnabled)
-			return;
-		while (count--)
-		{
-			Worker* worker = PopWorkerNoLock();
-			if (!worker)
-				break;
-			UBA_ASSERT(worker->m_inUse);
-			worker->m_context->connection = nullptr;
-			worker->m_context->workAvailable.Set();
-		}
+		if (m_workersEnabled)
+			PopWorkersNoLock(count);
 	}
 
 	void NetworkServer::DoWork(u32 count)
@@ -1196,6 +1439,16 @@ namespace uba
 		return u32(m_clients.size());
 	}
 
+	u32 NetworkServer::GetActiveClientCount()
+	{
+		SCOPED_READ_LOCK(m_clientsLock, lock) // m_clients keeps disconnected clients for stats; count only ones with live connections
+		u32 count = 0;
+		for (auto& kv : m_clients)
+			if (kv.second.connectionCount)
+				++count;
+		return count;
+	}
+
 	u32 NetworkServer::GetConnectionCount()
 	{
 		SCOPED_READ_LOCK(m_connectionsLock, lock);
@@ -1206,7 +1459,7 @@ namespace uba
 		return count;
 	}
 
-	void NetworkServer::GetClientStats(ClientStats& out, u32 clientId)
+	void NetworkServer::GetClientStats(ClientStats& out, u32 clientId, bool includeTcpInfo)
 	{
 		SCOPED_READ_LOCK(m_clientsLock, lock);
 		auto findIt = m_clients.find(clientId);
@@ -1216,6 +1469,37 @@ namespace uba
 		out.send += c.sendBytes;
 		out.recv += c.recvBytes;
 		out.connectionCount += c.connectionCount;
+		out.peakConnectionCount += c.peakConnectionCount;
+		out.sendQueuePeakBytes = Max(out.sendQueuePeakBytes, c.sendQueuePeakBytes.load());
+		if (const tchar* reason = c.disconnectReason.load())
+			out.disconnectReason = reason; // copied under m_clientsLock; the client owns the allocation and can be destroyed after the lock is released
+		if (!includeTcpInfo)
+			return;
+		lock.Leave();
+
+		TcpSocketInfo& agg = out.tcpInfo;
+		SCOPED_READ_LOCK(m_connectionsLock, lock2);
+		for (auto& con : m_connections)
+		{
+			if (con.m_client != &c || con.m_disconnectCalled)
+				continue;
+			u64 peak;
+			out.sendQueueBytes += con.m_backend.GetSendQueueBytes(con.m_backendConnection, peak);
+			out.sendQueuePeakBytes = Max(out.sendQueuePeakBytes, peak);
+			TcpSocketInfo info;
+			if (!con.m_backend.GetTcpSocketInfo(con.m_backendConnection, info))
+				continue;
+			agg.rttUs = Max(agg.rttUs, info.rttUs);
+			agg.mss = agg.valid ? Min(agg.mss, info.mss) : info.mss;
+			agg.cwndBytes = Max(agg.cwndBytes, info.cwndBytes);
+			agg.sndWndBytes = Max(agg.sndWndBytes, info.sndWndBytes);
+			agg.busyTimeUs += info.busyTimeUs;
+			agg.rwndLimitedUs += info.rwndLimitedUs;
+			agg.sndbufLimitedUs += info.sndbufLimitedUs;
+			agg.totalRetrans += info.totalRetrans;
+			agg.timestampsEnabled = agg.valid ? (agg.timestampsEnabled && info.timestampsEnabled) : info.timestampsEnabled;
+			agg.valid = true;
+		}
 	}
 
 	bool NetworkServer::IsConnectedSlow(u32 clientId)
@@ -1240,12 +1524,130 @@ namespace uba
 		return false;
 	}
 
+	bool NetworkServer::DisconnectClient(u32 clientId, const tchar* reason)
+	{
+		SCOPED_READ_LOCK(m_clientsLock, lock);
+		auto findIt = m_clients.find(clientId);
+		if (findIt == m_clients.end())
+			return false;
+		Client& c = findIt->second;
+		lock.Leave();
+
+		bool first = c.SetDisconnectReason(reason);
+
+		SCOPED_READ_LOCK(m_connectionsLock, lock2);
+		for (auto& con : m_connections)
+			if (con.m_client == &c && !con.m_disconnected)
+				con.m_backend.Shutdown(con.m_backendConnection);
+		return first;
+	}
+
+	void NetworkServer::SetClientDisconnectReason(u32 clientId, const tchar* reason)
+	{
+		SCOPED_READ_LOCK(m_clientsLock, lock);
+		auto findIt = m_clients.find(clientId);
+		if (findIt != m_clients.end())
+			findIt->second.SetDisconnectReason(reason);
+	}
+
+	void NetworkServer::SetClientName(u32 clientId, const tchar* name)
+	{
+		SCOPED_READ_LOCK(m_clientsLock, lock);
+		auto findIt = m_clients.find(clientId);
+		if (findIt != m_clients.end())
+			findIt->second.SetName(name);
+	}
+
 	void NetworkServer::ResetTotalStats()
 	{
 		m_sendTimer = {};
 		m_sendBytes = 0;
 		m_recvBytes = 0;
 	}
+
+	#if UBA_FIND_MEM_LEAK
+	u64 NetworkServer::RequestMemoryLeakCollection()
+	{
+		SCOPED_FUTEX(m_availableWorkersLock, lock);
+		u64 generation = m_memoryLeakCollectGeneration.load(std::memory_order_relaxed) + 1;
+		u32 workerCount = 0;
+		for (Worker* worker = m_firstActiveWorker; worker; worker = worker->m_nextWorker)
+			++workerCount;
+		for (Worker* worker = m_firstAvailableWorker; worker; worker = worker->m_nextWorker)
+			++workerCount;
+
+		m_memoryLeakCollectRequestedWorkers = workerCount;
+		m_memoryLeakCollectCompletedWorkers = 0;
+		m_memoryLeakCollectStartTime = GetTime();
+		m_memoryLeakCollectDuration = 0;
+		m_memoryLeakCollectGeneration = generation;
+
+		for (Worker* worker = m_firstActiveWorker; worker; worker = worker->m_nextWorker)
+			worker->m_memoryLeakCollectRequestedGeneration = generation;
+		for (Worker* worker = m_firstAvailableWorker; worker; worker = worker->m_nextWorker)
+			worker->m_memoryLeakCollectRequestedGeneration = generation;
+		return generation;
+	}
+
+	void NetworkServer::GetMemoryLeakStats(MemoryLeakStats& out)
+	{
+		out = {};
+		SCOPED_FUTEX(m_availableWorkersLock, lock);
+		out.workerCount = m_createdWorkerCount;
+		auto addWorker = [&](Worker* worker)
+			{
+				out.workerWriteBufferBytes += worker->m_memoryLeakThreadContext->writeMemSize;
+				out.workerMessageBufferCapacityBytes += worker->m_memoryLeakBufferCapacity.load(std::memory_order_relaxed);
+			};
+		for (Worker* worker = m_firstActiveWorker; worker; worker = worker->m_nextWorker)
+		{
+			++out.activeWorkerCount;
+			addWorker(worker);
+		}
+		for (Worker* worker = m_firstAvailableWorker; worker; worker = worker->m_nextWorker)
+		{
+			++out.availableWorkerCount;
+			addWorker(worker);
+		}
+		out.collectGeneration = m_memoryLeakCollectGeneration.load(std::memory_order_relaxed);
+		out.collectRequestedWorkers = m_memoryLeakCollectRequestedWorkers.load(std::memory_order_relaxed);
+		out.collectCompletedWorkers = m_memoryLeakCollectCompletedWorkers.load(std::memory_order_relaxed);
+		out.collectStartTime = m_memoryLeakCollectStartTime.load(std::memory_order_relaxed);
+		out.collectDuration = m_memoryLeakCollectDuration.load(std::memory_order_relaxed);
+		lock.Leave();
+
+		NetworkBackend* backends[64];
+		u32 backendCount = 0;
+		SCOPED_READ_LOCK(m_connectionsLock, connectionsLock);
+		for (Connection& connection : m_connections)
+		{
+			NetworkBackend* backend = &connection.m_backend;
+			bool seen = false;
+			for (u32 i = 0; i != backendCount; ++i)
+				seen |= backends[i] == backend;
+			if (seen || backendCount == sizeof_array(backends))
+				continue;
+			backends[backendCount++] = backend;
+		}
+		for (u32 i = 0; i != backendCount; ++i)
+		{
+			NetworkBackend::MemoryLeakStats stats;
+			backends[i]->GetMemoryLeakStats(stats);
+			out.backend.handoffCurrentBytes += stats.handoffCurrentBytes;
+			out.backend.handoffPeakBytes += stats.handoffPeakBytes;
+			out.backend.handoffCurrentBlocks += stats.handoffCurrentBlocks;
+			out.backend.handoffPeakBlocks += stats.handoffPeakBlocks;
+			out.backend.handoffTotalAllocatedBytes += stats.handoffTotalAllocatedBytes;
+			out.backend.handoffTotalAllocatedBlocks += stats.handoffTotalAllocatedBlocks;
+			out.backend.handoffSendThreadFreedBytes += stats.handoffSendThreadFreedBytes;
+			out.backend.handoffSendThreadFreedBlocks += stats.handoffSendThreadFreedBlocks;
+			out.backend.handoffProducerFreedBytes += stats.handoffProducerFreedBytes;
+			out.backend.handoffProducerFreedBlocks += stats.handoffProducerFreedBlocks;
+			out.backend.handoffQueuedBytes += stats.handoffQueuedBytes;
+			out.backend.handoffPeakQueuedBytes += stats.handoffPeakQueuedBytes;
+		}
+	}
+	#endif
 
 	bool NetworkServer::DoAdditionalWork()
 	{
@@ -1313,7 +1715,6 @@ namespace uba
 	bool NetworkServer::SendResponse(const MessageInfo& info, const u8* body, u32 bodySize)
 	{
 		UBA_ASSERT(info.connectionId);
-		UBA_ASSERT(info.messageId);
 
 		LOG_STALL_SCOPE(m_logger, 5, TC("NetworkServer::SendResponse took more than %s"));
 
@@ -1329,7 +1730,17 @@ namespace uba
 		}
 		if (!found)
 			return false;
-		Connection& connection = *found;
+		return SendResponse(*found, info.messageId, body, bodySize);
+	}
+
+	bool NetworkServer::SendResponse(const ConnectionInfo& connectionInfo, u16 messageId, const u8* body, u32 bodySize)
+	{
+		return SendResponse(*(Connection*)connectionInfo.internalData, messageId, body, bodySize);
+	}
+
+	bool NetworkServer::SendResponse(Connection& connection, u16 messageId, const u8* body, u32 bodySize)
+	{
+		UBA_ASSERT(messageId);
 
 		u8 buffer[SendMaxSize];
 
@@ -1360,8 +1771,8 @@ namespace uba
 			connection.SetShouldDisconnect();
 		}
 
-		idAndSizePtr[0] = info.messageId >> 8;
-		*(u32*)(idAndSizePtr + 1) = bodySize | u32(info.messageId << 24);
+		idAndSizePtr[0] = messageId >> 8;
+		*(u32*)(idAndSizePtr + 1) = bodySize | u32(messageId << 24);
 
 		connection.Send(writer.GetData(), u32(writer.GetPosition()), TC("MessageResponse"));
 		return true;
@@ -1397,12 +1808,37 @@ namespace uba
 
 			lock.Leave();
 
-			// TODO: We should log something here
-			//if (!req.ev.IsSet(20*1000))
-			//{
-				//m_logger.Info(TC("Waited 20 seconds for available worker. This should not happen!"));
+			++m_workerStallCount; // all workers busy; message has to wait - server is cpu/network/io bound
+			u32 depth = ++m_workerStallDepth;
+			m_workerStallDepthPeak = Max(m_workerStallDepthPeak.load(), depth);
+			u64 stallStart = GetTime();
+
+			#if UBA_STALL_DIAGNOSTICS
+			if (m_stallDiagnosticsDeadline.load(std::memory_order_relaxed) > GetTime())
+				SampleStallWork();
+			#endif
+
+			if (!req.ev.IsSet(15*60*1000))
+			{
+				lock.Enter();
+				if (m_logPopWorkerTimeout)
+				{
+					m_logPopWorkerTimeout = false;
+					m_logger.Warning(TC("Waited 15 minutes for available worker. This should not happen!"));
+					#if !PLATFORM_LINUX // Linux platform is unsafe printing callstacks, will not recover if threads are in certain states
+					PrintAllCallstacks(m_logger);
+					#endif
+				}
+				lock.Leave();
+
 				req.ev.IsSet();
-			//}
+			}
+
+			u64 stallTime = GetTime() - stallStart;
+			m_workerStallTimeTotal += stallTime;
+			m_workerStallTimePeak = Max(m_workerStallTimePeak.load(), stallTime);
+
+			--m_workerStallDepth;
 
 			if (req.worker)
 				return req.worker;
@@ -1474,6 +1910,19 @@ namespace uba
 		m_firstAvailableWorker = worker;
 	}
 
+	void NetworkServer::PopWorkersNoLock(u32 count)
+	{
+		while (count--)
+		{
+			Worker* worker = PopWorkerNoLock();
+			if (!worker)
+				break;
+			UBA_ASSERT(worker->m_inUse);
+			worker->m_context->connection = nullptr;
+			worker->m_context->workAvailable.Set();
+		}
+	}
+
 	void NetworkServer::FlushWorkers()
 	{
 		SCOPED_FUTEX(m_availableWorkersLock, lock);
@@ -1500,27 +1949,47 @@ namespace uba
 
 	void NetworkServer::RemoveDisconnectedConnections()
 	{
-		bool updateClients = false;
+		List<Connection> removed;
+		{
+			SCOPED_WRITE_LOCK(m_connectionsLock, lock);
+			RemoveDisconnectedConnectionsNoLock(removed);
+		}
+		DestroyRemovedConnections(removed);
+	}
 
+	void NetworkServer::RemoveDisconnectedConnectionsNoLock(List<Connection>& outRemoved)
+	{
 		for (auto it=m_connections.begin(); it!=m_connections.end();)
 		{
 			Connection& con = *it;
-			if (!con.m_disconnected)
+			if (!con.IsFullyStopped())
 			{
 				++it;
 				continue;
 			}
 			m_sendTimer += con.m_sendTimer;
+			m_encryptTimer += con.m_encryptTimer;
+			m_decryptTimer += con.m_decryptTimer;
+			it = outRemoved.splice_back(m_connections, it);
+		}
+	}
+
+	void NetworkServer::DestroyRemovedConnections(List<Connection>& removed)
+	{
+		bool sweepClients = false;
+		while (!removed.empty())
+		{
+			Connection& con = removed.front();
 			auto& backend = con.m_backend;
 			void* backendConnection = con.m_backendConnection;
-			if (auto client = con.m_client)
-				--client->refCount;
-			it = m_connections.erase(it);
+			Client* client = con.m_client;
+			removed.pop_front();
 			backend.DeleteConnection(backendConnection);
-			updateClients = true;
+			if (client && --client->refCount == 0)
+				sweepClients = true;
 		}
 
-		if (!updateClients)
+		if (!sweepClients)
 			return;
 
 		SCOPED_WRITE_LOCK(m_clientsLock, lock);
@@ -1632,9 +2101,11 @@ namespace uba
 	bool NetworkServer::AddConnection(NetworkBackend& backend, void* backendConnection, const sockaddr& remoteSocketAddr, bool requiresCrypto, CryptoKey cryptoKey)
 	{
 		LOG_STALL_SCOPE(m_logger, 5, TC("NetworkServer::AddConnection took more than %s"));
+		List<Connection> removed;
+		auto removedGuard = MakeGuard([&]() { DestroyRemovedConnections(removed); });
 		SCOPED_WRITE_LOCK(m_connectionsLock, lock);
 
-		RemoveDisconnectedConnections();
+		RemoveDisconnectedConnectionsNoLock(removed);
 
 		if (!m_workersEnabled || m_allClientsDisconnected)
 		{
@@ -1653,7 +2124,14 @@ namespace uba
 		}
 
 		if (m_useThreadedSend)
+		{
 			backend.SetThreadedSend(backendConnection);
+			if (m_threadedSendHandoffMaxBytes)
+			{
+				backend.SetSendHandoff(backendConnection, m_threadedSendHandoffMaxBytes);
+				backend.SetSendHandoffTotalLimit(m_threadedSendHandoffMaxTotalBytes);
+			}
+		}
 
 		m_connections.emplace_back(*this, backend, backendConnection, remoteSocketAddr, requiresCrypto, cryptoKey, m_connectionIdCounter++);
 		m_maxActiveConnections = Max(m_maxActiveConnections, u32(m_connections.size()));

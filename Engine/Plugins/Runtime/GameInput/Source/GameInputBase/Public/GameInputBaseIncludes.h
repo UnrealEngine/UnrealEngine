@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -13,7 +14,13 @@ THIRD_PARTY_INCLUDES_START
 
 #include "Microsoft/COMPointer.h"
 
-#include "GameInput.h"
+#if PLATFORM_WINDOWS
+	// Pure-Windows targets link the NuGet Microsoft.GameInput library.
+	#include "MicrosoftGameInput/GameInput.h"
+#else
+	// Xbox (and other Microsoft-group platforms) consume the GDK SDK's GameInput.h directly.
+	#include "GameInput.h"
+#endif
 
 #ifndef GAMEINPUT_API_VERSION
 	#define GAMEINPUT_API_VERSION 0

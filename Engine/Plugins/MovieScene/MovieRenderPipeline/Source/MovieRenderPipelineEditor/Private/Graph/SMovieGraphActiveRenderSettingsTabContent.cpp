@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "SMovieGraphActiveRenderSettingsTabContent.h"
 
@@ -98,7 +99,7 @@ const TArray<TSharedPtr<FActiveRenderSettingsTreeElement>>& FActiveRenderSetting
 		FString ElementName = Node->GetNodeTitle().ToString();
 		if (const UMovieGraphSettingNode* SettingNode = Cast<UMovieGraphSettingNode>(Node))
 		{
-			const FString InstanceName = SettingNode->GetNodeInstanceName();
+			const FString InstanceName = SettingNode->GetNodeInstanceNameForDisplay();
 			if (!InstanceName.IsEmpty())
 			{
 				ElementName = FString::Format(TEXT("{0} - {1}"), {ElementName, InstanceName});

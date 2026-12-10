@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "LoadTimeTraceAnalysis.h"
 
@@ -128,6 +129,7 @@ void FAsyncLoadingTraceAnalyzer::OnAnalysisBegin(const FOnAnalysisContext& Conte
 	Builder.RouteEvent(RouteId_BeginPostLoadObject, "LoadTime", "BeginPostLoadObject");
 	Builder.RouteEvent(RouteId_EndPostLoadObject, "LoadTime", "EndPostLoadObject");
 	Builder.RouteEvent(RouteId_NewAsyncPackage, "LoadTime", "NewAsyncPackage");
+	Builder.RouteEvent(RouteId_FinishAsyncPackage, "LoadTime", "FinishAsyncPackage");
 	Builder.RouteEvent(RouteId_DestroyAsyncPackage, "LoadTime", "DestroyAsyncPackage");
 	Builder.RouteEvent(RouteId_NewLinker, "LoadTime", "NewLinker");
 	Builder.RouteEvent(RouteId_DestroyLinker, "LoadTime", "DestroyLinker");
@@ -635,6 +637,7 @@ bool FAsyncLoadingTraceAnalyzer::OnEvent(uint16 RouteId, EStyle Style, const FOn
 		RequestState->WallTimeStartCycle = Cycle;
 		RequestState->WallTimeEndCycle = 0;
 		RequestState->ThreadId = ThreadId;
+		RequestState->CallstackId = EventData.GetValue<uint32>("CallstackId", 0);
 
 		if (RequestId == 0)
 		{
@@ -653,8 +656,18 @@ bool FAsyncLoadingTraceAnalyzer::OnEvent(uint16 RouteId, EStyle Style, const FOn
 			RequestGroup = MakeShared<FRequestGroupState>();
 			RequestGroup->Name = TEXT("[ungrouped]");
 		}
+
 		RequestGroup->Requests.Add(RequestState);
 		++RequestGroup->ActiveRequestsCount;
+		if (!RequestGroup->CallstackId)
+		{
+			RequestGroup->CallstackId = RequestState->CallstackId;
+		}
+
+		if (RequestGroup->LoadRequest)
+		{
+			RequestGroup->LoadRequest->EndTime = std::numeric_limits<double>::max();
+		}
 		RequestState->Group = RequestGroup;
 		break;
 	}
@@ -688,6 +701,7 @@ bool FAsyncLoadingTraceAnalyzer::OnEvent(uint16 RouteId, EStyle Style, const FOn
 			RequestState->WallTimeEndCycle = Cycle;
 			RequestState->Group->LatestEndCycle = FMath::Max(RequestState->Group->LatestEndCycle, RequestState->WallTimeEndCycle);
 			--RequestState->Group->ActiveRequestsCount;
+
 			if (RequestState->Group->LoadRequest && RequestState->Group->ActiveRequestsCount == 0)
 			{
 				FAnalysisSessionEditScope _(Session);
@@ -695,6 +709,7 @@ bool FAsyncLoadingTraceAnalyzer::OnEvent(uint16 RouteId, EStyle Style, const FOn
 				RequestState->Group->LoadRequest->EndTime = EndTime;
 				Session.UpdateDurationSeconds(EndTime);
 			}
+
 
 			for (FAsyncPackageState* State : RequestState->AsyncPackages)
 			{
@@ -720,6 +735,7 @@ bool FAsyncLoadingTraceAnalyzer::OnEvent(uint16 RouteId, EStyle Style, const FOn
 		FThreadState& ThreadState = GetThreadState(ThreadId);
 
 		FString FormatString;
+		
 		const uint8* FormatArgs;
 		if (EventData.GetString("Format", FormatString))
 		{
@@ -735,6 +751,8 @@ bool FAsyncLoadingTraceAnalyzer::OnEvent(uint16 RouteId, EStyle Style, const FOn
 		UE_LOAD_TIME_TRACE_ANALYSIS_LOG1(TEXT("BeginRequestGroup ThreadId=%u Name=\"%s\""), ThreadId, FormatBuffer);
 
 		TSharedRef<FRequestGroupState> GroupState = MakeShared<FRequestGroupState>();
+
+		GroupState->CallstackId = EventData.GetValue<uint32>("CallstackId", 0);
 
 		FAnalysisSessionEditScope _(Session);
 		GroupState->Name = Session.StoreString(FormatBuffer);
@@ -776,11 +794,33 @@ bool FAsyncLoadingTraceAnalyzer::OnEvent(uint16 RouteId, EStyle Style, const FOn
 				AsyncPackageState->PackageInfo->Name = Session.StoreString(PackageName);
 			}
 #endif // UE_LOAD_TIME_TRACE_ANALYSIS_BACKWARD_COMPATIBILITY
+
+			// For older traces without this field, leave StartTime as 0
+			if (uint64 Cycle = EventData.GetValue<uint64>("Cycle"))
+			{
+				double Time = Context.EventTime.AsSeconds(Cycle);
+				AsyncPackageState->PackageInfo->StartTime = Time;
+			}
 		}
 		ActiveAsyncPackagesMap.Add(AsyncPackagePtr, AsyncPackageState);
 		break;
 	}
+	case RouteId_FinishAsyncPackage:
+	{
+		uint64 AsyncPackagePtr = EventData.GetValue<uint64>("AsyncPackage");
+		UE_LOAD_TIME_TRACE_ANALYSIS_LOG1(TEXT("FinishAsyncPackage AsyncPackage=%llu"), AsyncPackagePtr);
 
+		if (FAsyncPackageState* AsyncPackageState = ActiveAsyncPackagesMap.FindRef(AsyncPackagePtr))
+		{
+			uint64 Cycle = EventData.GetValue<uint64>("Cycle");
+			double Time = Context.EventTime.AsSeconds(Cycle);
+
+			FAnalysisSessionEditScope _(Session);
+			AsyncPackageState->PackageInfo->FinishTime = Time;
+			Session.UpdateDurationSeconds(Time);
+		}
+		break;
+	}
 	case RouteId_DestroyAsyncPackage:
 	{
 		uint64 AsyncPackagePtr = EventData.GetValue<uint64>("AsyncPackage");
@@ -1176,6 +1216,7 @@ void FAsyncLoadingTraceAnalyzer::PackageRequestAssociation(const FOnEventContext
 			LoadRequest->StartTime = Context.EventTime.AsSeconds(RequestState->WallTimeStartCycle);
 			LoadRequest->EndTime = std::numeric_limits<double>::infinity();
 			LoadRequest->Name = Session.StoreString(*RequestState->Group->Name);
+			LoadRequest->CallstackId = RequestState->Group->CallstackId;
 			LoadRequest->ThreadId = RequestState->ThreadId;
 			RequestState->Group->LoadRequest = LoadRequest;
 			UE_LOAD_TIME_TRACE_ANALYSIS_LOG2(TEXT("Provider.CreateRequest \"%s\""), LoadRequest->Name);

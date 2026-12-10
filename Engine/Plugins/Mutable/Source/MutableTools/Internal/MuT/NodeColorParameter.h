@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -6,7 +7,6 @@
 #include "MuR/RefCounted.h"
 #include "MuT/Node.h"
 #include "MuT/NodeColor.h"
-#include "MuT/NodeRange.h"
 #include "Math/Vector4.h"
 #include "Math/MathFwd.h"
 
@@ -24,8 +24,6 @@ namespace UE::Mutable::Private
 		FVector4f DefaultValue;
 		FString Name;
 		FString Uid;
-
-		TArray<Ptr<NodeRange>> Ranges;
 
 	public:
 

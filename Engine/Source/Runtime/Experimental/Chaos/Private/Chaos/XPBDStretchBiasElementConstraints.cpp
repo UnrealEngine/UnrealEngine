@@ -1,5 +1,12 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 #include "Chaos/XPBDStretchBiasElementConstraints.h"
+#include "Chaos/Deformable/DeformableDebugDraw.h"
+
+#if CHAOS_DEBUG_DRAW
+#include "Chaos/ChaosDebugDrawInterface.h"
+#endif
+
 #include "Chaos/SoftsSolverParticlesRange.h"
 #include "Chaos/GraphColoring.h"
 #include "Chaos/Framework/Parallel.h"
@@ -1236,5 +1243,22 @@ void FXPBDStretchBiasElementConstraints::AddInternalForceDifferential(const FSol
 	AddInternalForceDifferential(FSolverParticlesRange(InParticles), DeltaParticles, Ndf);
 }
 
+
+#if CHAOS_DEBUG_DRAW
+void FXPBDStretchBiasElementConstraints::DebugDraw(const FSolverParticlesRange& Particles, const Chaos::FDebugDrawHandle& Handle, const FDeformableDebugDrawParams& Params) const
+{
+	Chaos::IDebugDrawInterface& Draw = Handle.GetInterface();
+	Draw.SetColor(DeformableDebugDraw::DynamicColor);
+	for (int32 ConstraintIndex = 0; ConstraintIndex < Constraints.Num(); ++ConstraintIndex)
+	{
+		const TVec3<int32>& Constraint = Constraints[ConstraintIndex];
+		if (!DeformableDebugDrawFilter::ShouldDrawElement(Params.Filter, Constraint[0], Constraint[1], Constraint[2]))
+		{
+			continue;
+		}
+		DeformableDebugDraw::DrawWireTriangle(Handle, DeformableDebugDraw::GetWorldPosition(Params, FVector(Particles.X(Constraint[0]))), DeformableDebugDraw::GetWorldPosition(Params, FVector(Particles.X(Constraint[1]))), DeformableDebugDraw::GetWorldPosition(Params, FVector(Particles.X(Constraint[2]))));
+	}
+}
+#endif // CHAOS_DEBUG_DRAW
 
 }  // End namespace Chaos::Softs

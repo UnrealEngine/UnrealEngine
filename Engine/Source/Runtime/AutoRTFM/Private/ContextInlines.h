@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -13,7 +14,7 @@ namespace AutoRTFM
 
 UE_AUTORTFM_FORCEINLINE FContext* FContext::Get()
 {
-	return FContext::Instance;
+	return FContext::Instance.load(std::memory_order_acquire);
 }
 
 AUTORTFM_NO_ASAN UE_AUTORTFM_FORCEINLINE void FContext::RecordWrite(void* LogicalAddress, size_t Size)

@@ -1,17 +1,48 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Variables/AnimNextVariableReference.h"
 #include "AnimNextRigVMAsset.h"
+#include "Async/SharedLock.h"
+#include "Async/SharedMutex.h"
+#include "Async/UniqueLock.h"
+#include "Templates/TypeHash.h"
 #include "Variables/AnimNextSoftVariableReference.h"
+#include "Variables/UAFVariableOverridesDefs.h"
 
 #if WITH_EDITOR
 #include "Modules/ModuleManager.h"
 #include "IAnimNextUncookedOnlyModule.h"
+#include "UObject/UObjectThreadContext.h"
 #endif // WITH_EDITOR
 
 #include "RigVMRuntimeAsset.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(AnimNextVariableReference)
+
+namespace UE::UAF::Private
+{
+	// The mutex guards CachedProperty only. Parallel module ticks resolve the same reference at
+	// once, so the cached path needs a lock. Name, Object and CachedGuid change only while one
+	// thread owns the reference, so they need no lock.
+	//
+	// Shard the mutex by reference address so unrelated references do not interfere. Pad each
+	// shard to two cache lines, so adjacent-line prefetch does not create false sharing.
+	constexpr SIZE_T ShardAlignment = 2 * PLATFORM_CACHE_LINE_SIZE;
+	constexpr uint32 NumVariableCacheMutexes = 8;
+
+	struct alignas(ShardAlignment) FVariableCacheMutex
+	{
+		UE::FSharedMutex Mutex;
+	};
+
+	static FVariableCacheMutex GVariableCacheMutexes[NumVariableCacheMutexes];
+
+	static UE::FSharedMutex& GetVariableCacheMutex(const void* InReference)
+	{
+		return GVariableCacheMutexes[PointerHash(InReference) % NumVariableCacheMutexes].Mutex;
+	}
+}
 
 FAnimNextVariableReference FAnimNextVariableReference::FromProperty(const FProperty* InProperty, const UScriptStruct* InStruct)
 {
@@ -36,8 +67,6 @@ FAnimNextVariableReference FAnimNextVariableReference::FromName(FName InName, co
 	check(InObject && InName != NAME_None);
 	FGuid Guid;
 #if WITH_EDITOR
-	ensureAlwaysMsgf(!UE::UAF::IsInternalVariableName(InName), TEXT("Attempting to create variable reference using a variable name indicative of a programmatic variable %s"), *InName.ToString());
-
 	Guid = UE::UAF::UncookedOnly::IAnimNextUncookedOnlyModule::Get().GetVariableGuidByName(InName, InObject);
 	if (!Guid.IsValid())
 	{
@@ -46,6 +75,16 @@ FAnimNextVariableReference FAnimNextVariableReference::FromName(FName InName, co
 #endif // WITH_EDITOR
 
 	return FAnimNextVariableReference(InName, Guid, InObject);
+}
+
+FAnimNextVariableReference FAnimNextVariableReference::FromNameUnqualified(FName InName, const UObject* InObject)
+{
+	check(InObject && InName != NAME_None);
+#if WITH_EDITOR
+	ensureAlwaysMsgf(!UE::UAF::IsInternalVariableName(InName), TEXT("Attempting to create variable reference using a variable name indicative of a programmatic variable %s"), *InName.ToString());
+#endif // WITH_EDITOR
+
+	return FAnimNextVariableReference(InName, FGuid(), InObject);
 }
 
 FAnimNextVariableReference::FAnimNextVariableReference(FName InName, FGuid InGuid, const UObject* InObject)
@@ -59,10 +98,50 @@ FAnimNextVariableReference::FAnimNextVariableReference(FName InName, FGuid InGui
 	
 #if WITH_EDITORONLY_DATA 
 	check(Name != NAME_None	|| InGuid.IsValid());
-	ensureAlwaysMsgf(!UE::UAF::IsInternalVariableName(Name), TEXT("Attempting to create variable reference using a variable name indicative of a programmatic variable %s"), *Name.ToString());
 #else
 	check(Name != NAME_None);
 #endif // WITH_EDITORONLY_DATA
+}
+
+FAnimNextVariableReference::FAnimNextVariableReference(const FAnimNextVariableReference& InOther)
+	: Name(InOther.Name)
+	, Object(InOther.Object)
+	, CachedProperty(nullptr)	// Empty to avoid grabbing lock, will refresh when needed
+#if WITH_EDITORONLY_DATA
+	, CachedGuid(InOther.CachedGuid)
+#endif // WITH_EDITORONLY_DATA
+{
+}
+
+FAnimNextVariableReference& FAnimNextVariableReference::operator=(const FAnimNextVariableReference& InOther)
+{
+	if (this != &InOther)
+	{
+		Name = InOther.Name;
+		Object = InOther.Object;
+
+#if WITH_EDITORONLY_DATA
+		CachedGuid = InOther.CachedGuid;
+#endif // WITH_EDITORONLY_DATA
+
+		// Drop the cache for whatever this reference used to name.
+		UE::TUniqueLock UniqueLock(UE::UAF::Private::GetVariableCacheMutex(this));
+		CachedProperty.Reset();
+	}
+	return *this;
+}
+
+void FAnimNextVariableReference::Reset()
+{
+	Name = NAME_None;
+	Object = nullptr;
+
+#if WITH_EDITORONLY_DATA
+	CachedGuid.Invalidate();
+#endif // WITH_EDITORONLY_DATA
+
+	UE::TUniqueLock UniqueLock(UE::UAF::Private::GetVariableCacheMutex(this));
+	CachedProperty.Reset();
 }
 
 FAnimNextVariableReference::FAnimNextVariableReference(const FAnimNextSoftVariableReference& InSoftReference)
@@ -132,8 +211,22 @@ void FAnimNextVariableReference::PostSerialize(const FArchive& Ar)
 		}
 		else if (Name != NAME_None)
 		{
-			ValidateVariableNameAndGuid(Name, CachedGuid, Object, Ar.GetArchiveState().GetArchiveName());
+			// If the variable reference references a variable on the same asset - which is currently mid-load - we cannot validate safely.
+			// In that case skip validation as the reference and variable should not have been able to get out of sync in the first place.
+			const FUObjectSerializeContext* SerializeContext = FUObjectThreadContext::Get().GetSerializeContext();
+			const UObject* LoadingObject = SerializeContext ? SerializeContext->SerializedObject : nullptr;
+
+			const bool bIsLoadingSelfReference = Object && Object->IsA<UUAFRigVMAsset>() && LoadingObject && (LoadingObject == Object || LoadingObject->IsIn(Object));
+			if (!bIsLoadingSelfReference)
+			{
+				ValidateVariableNameAndGuid(Name, CachedGuid, Object, Ar.GetArchiveState().GetArchiveName());
+			}
 		}
+	}
+	else if (Ar.IsObjectReferenceCollector() && Ar.IsModifyingWeakAndStrongReferences() && Name != NAME_None)
+	{
+		// Object may have just been remapped by a ref-replacement archive; re-resolve CachedGuid for the current Object.
+		ValidateVariableNameAndGuid(Name, CachedGuid, Object, Ar.GetArchiveState().GetArchiveName());
 	}
 }
 
@@ -205,11 +298,30 @@ bool FAnimNextVariableReference::IsValid() const
 
 const FProperty* FAnimNextVariableReference::ResolveProperty() const
 {
+	UE::FSharedMutex& CacheMutex = UE::UAF::Private::GetVariableCacheMutex(this);
+
+	{
+		UE::TSharedLock SharedLock(CacheMutex);
+		if (CachedProperty.IsResolved())
+		{
+			return CachedProperty.Get();
+		}
+	}
+
+	// The cache is cold or stale
+	UE::TUniqueLock UniqueLock(CacheMutex);
+
+	// Re-check. Another thread may have rebuilt the path while this one waited.
+	if (CachedProperty.IsResolved())
+	{
+		return CachedProperty.Get();
+	}
+
 	if (CachedProperty.IsPathToFieldEmpty() || CachedProperty.IsStale())
 	{
 		if (const UUAFRigVMAsset* Asset = Cast<UUAFRigVMAsset>(Object))
 		{
-			if (const FPropertyBagPropertyDesc* NameDesc = Asset->GetVariableDefaults().FindPropertyDescByName(Name))
+			if (const FPropertyBagPropertyDesc* NameDesc = Asset->FindVariableDescByName(Name))
 			{
 				CachedProperty = NameDesc->CachedProperty;
 			}
@@ -229,5 +341,6 @@ const FProperty* FAnimNextVariableReference::ResolveProperty() const
 			}
 		}
 	}
+
 	return CachedProperty.Get();
 }

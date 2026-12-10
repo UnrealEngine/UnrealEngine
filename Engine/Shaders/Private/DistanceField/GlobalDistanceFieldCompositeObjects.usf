@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #define USE_DISTANCE_FIELD_SAMPLER 1
 
@@ -251,7 +252,14 @@ void CompositeObjectsIntoPagesCS(
 	// Mark page containing coverage values below 1
 	if (all(GroupThreadId == 0) && SharedCompositeMask != 0)
 	{
+	#if WEBGPU_PROFILE_SM5
+		// WebGPU has no texture atomics (Tint: "unhandled SPIR-V storage class: Image", so the whole pass was a stub and the
+		// global distance field stayed empty: Lumen traced nothing on SM5). Every group of the page ORs the same single bit, and
+		// nothing else in this dispatch writes the page table, so a plain read, OR and write gives the same result
+		RWPageTableCombinedTexture[PageTableTextureCoord] = RWPageTableCombinedTexture[PageTableTextureCoord] | SharedCompositeMask;
+	#else
 		InterlockedOr(RWPageTableCombinedTexture[PageTableTextureCoord], SharedCompositeMask);
+	#endif
 	}
 #endif
 }

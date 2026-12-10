@@ -1,52 +1,100 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "NiagaraSimCacheDebugData.h"
 #include "NiagaraSimCacheHelper.h"
 #include "NiagaraEmitterInstanceImpl.h"
 
+#include "Misc/Crc.h"
+
 #include UE_INLINE_GENERATED_CPP_BY_NAME(NiagaraSimCacheDebugData)
 
 namespace NSCDebugDataPrivate
 {
-	template<typename TStringType>
-	void AddParameterStore(UObject* Owner, FNiagaraSimCacheDebugDataFrame& FrameData, TStringType StoreName, const FNiagaraParameterStore& ParameterStore)
+	// Data interfaces / UObjects are deliberately excluded, we don't display them and the cache shouldn't keep them alive
+	bool ShouldCaptureParameter(const FNiagaraVariableWithOffset& Parameter)
 	{
-		if (ParameterStore.Num() > 0)
-		{
-			FNiagaraParameterStore& DestStore = FrameData.DebugParameterStores.FindOrAdd(StoreName);
-			DestStore.SetOwner(Owner);
-			DestStore = ParameterStore;
-		}
+		return Parameter.IsValid() && !Parameter.IsDataInterface() && !Parameter.IsUObject() && Parameter.Offset != INDEX_NONE;
 	}
 
-	template<typename TStringType>
-	void AddParameterStore(UObject* Owner, FNiagaraSimCacheDebugDataFrame& FrameData, TStringType StoreName, const FNiagaraScriptExecutionContextBase* ExecContext)
+	bool HasCapturableParameters(const FNiagaraParameterStore& SourceStore)
 	{
-		if (ExecContext && ExecContext->Parameters.ReadParameterVariables().Num() > 0)
+		for (const FNiagaraVariableWithOffset& Parameter : SourceStore.ReadParameterVariables())
 		{
-			FNiagaraParameterStore& DestStore = FrameData.DebugParameterStores.FindOrAdd(StoreName);
-			DestStore.SetOwner(Owner);
-			ExecContext->Parameters.CopyParametersTo(DestStore, false, FNiagaraParameterStore::EDataInterfaceCopyMethod::Value);
+			if (ShouldCaptureParameter(Parameter))
+			{
+				return true;
+			}
 		}
+		return false;
 	}
 
-	template<typename TStringType>
-	void AddParameterStore(UObject* Owner, FNiagaraSimCacheDebugDataFrame& FrameData, TStringType StoreName, const FNiagaraComputeExecutionContext* ExecContext)
+	uint32 GetParameterStoreHash(const FNiagaraParameterStore& SourceStore)
 	{
-		if (ExecContext)
+		uint32 Hash = 0;
+		for (const FNiagaraVariableWithOffset& Parameter : SourceStore.ReadParameterVariables())
 		{
-			AddParameterStore(Owner, FrameData, StoreName, ExecContext->CombinedParamStore);
+			if (ShouldCaptureParameter(Parameter))
+			{
+				Hash = HashCombine(Hash, GetTypeHash(static_cast<const FNiagaraVariableBase&>(Parameter)));
+				Hash = HashCombine(Hash, FCrc::MemCrc32(SourceStore.GetParameterData(Parameter), Parameter.GetSizeInBytes()));
+			}
+		}
+		return Hash;
+	}
+
+	bool IsPooledStoreEqualTo(const FNiagaraParameterStore& PooledStore, const FNiagaraParameterStore& SourceStore)
+	{
+		TArrayView<const FNiagaraVariableWithOffset> PooledParameters = PooledStore.ReadParameterVariables();
+
+		int32 PooledIndex = 0;
+		for (const FNiagaraVariableWithOffset& SourceParameter : SourceStore.ReadParameterVariables())
+		{
+			if (ShouldCaptureParameter(SourceParameter) == false)
+			{
+				continue;
+			}
+			if (PooledIndex >= PooledParameters.Num())
+			{
+				return false;
+			}
+
+			const FNiagaraVariableWithOffset& PooledParameter = PooledParameters[PooledIndex++];
+			if (PooledParameter != SourceParameter)
+			{
+				return false;
+			}
+			if (FMemory::Memcmp(PooledStore.GetParameterData(PooledParameter), SourceStore.GetParameterData(SourceParameter), SourceParameter.GetSizeInBytes()) != 0)
+			{
+				return false;
+			}
+		}
+		return PooledIndex == PooledParameters.Num();
+	}
+
+	void CopyParameters(FNiagaraParameterStore& DestStore, const FNiagaraParameterStore& SourceStore)
+	{
+		for (const FNiagaraVariableWithOffset& Parameter : SourceStore.ReadParameterVariables())
+		{
+			if (ShouldCaptureParameter(Parameter) == false)
+			{
+				continue;
+			}
+
+			int32 DestOffset = INDEX_NONE;
+			DestStore.AddParameter(Parameter, false, false, &DestOffset);
+			if (DestOffset != INDEX_NONE)
+			{
+				DestStore.SetParameterData(SourceStore.GetParameterData(Parameter), DestOffset, Parameter.GetSizeInBytes());
+			}
 		}
 	}
 
 #if WITH_EDITORONLY_DATA
-	template<typename TStringType>
-	void AddStaticVariables(UObject* Owner, FNiagaraSimCacheDebugDataFrame& FrameData, TStringType StoreName, const UNiagaraScript* Script)
+	void AddStaticVariables(FNiagaraParameterStore& DestStore, const UNiagaraScript* Script)
 	{
-		if (Script && Script->GetVMExecutableData().StaticVariablesWritten.Num() > 0)
+		if (Script)
 		{
-			FNiagaraParameterStore& DestStore = FrameData.DebugParameterStores.FindOrAdd(StoreName);
-
 			for (const FNiagaraVariable& StaticVar : Script->GetVMExecutableData().StaticVariablesWritten)
 			{
 				DestStore.AddParameter(StaticVar, true, false);
@@ -64,30 +112,32 @@ void UNiagaraSimCacheDebugData::CaptureFrame(FNiagaraSimCacheHelper& Helper, int
 {
 	using namespace NSCDebugDataPrivate;
 
-   	Frames.SetNum(FrameNumber + 1);
+	Frames.SetNum(FrameNumber + 1);
 
 	FNiagaraSimCacheDebugDataFrame& FrameData = Frames[FrameNumber];
 
 	// Add Override Parameters
 	if (const FNiagaraParameterStore* OverrideParameterStore = Helper.SystemInstance->GetOverrideParameters())
 	{
-		AddParameterStore(this, FrameData, TEXT("OverrideParameters"), *OverrideParameterStore);
+		AddParameterStore(FrameData, TEXTVIEW("OverrideParameters"), *OverrideParameterStore);
 	}
 
 	// Add Instance Parameters
-	AddParameterStore(this, FrameData, TEXT("InstanceParameters"), Helper.SystemInstance->GetInstanceParameters());
+	AddParameterStore(FrameData, TEXTVIEW("InstanceParameters"), Helper.SystemInstance->GetInstanceParameters());
 
 	// Add System Script Parameters
 	if (FNiagaraSystemSimulation* SystemSimulation = Helper.SystemInstance->GetSystemSimulation().Get())
 	{
-		AddParameterStore(this, FrameData, TEXT("System Spawn"), SystemSimulation->GetSpawnExecutionContext());
-		AddParameterStore(this, FrameData, TEXT("System Update"), SystemSimulation->GetUpdateExecutionContext());
+		AddParameterStore(FrameData, TEXTVIEW("System Spawn"), SystemSimulation->GetSpawnExecutionContext());
+		AddParameterStore(FrameData, TEXTVIEW("System Update"), SystemSimulation->GetUpdateExecutionContext());
 
 	#if WITH_EDITORONLY_DATA
 		if (UNiagaraSystem* NiagaraSystem = SystemSimulation->GetSystem())
 		{
-			AddStaticVariables(this, FrameData, TEXT("Static Variables"), NiagaraSystem->GetSystemSpawnScript());
-			AddStaticVariables(this, FrameData, TEXT("Static Variables"), NiagaraSystem->GetSystemUpdateScript());
+			FNiagaraParameterStore StaticVariables;
+			AddStaticVariables(StaticVariables, NiagaraSystem->GetSystemSpawnScript());
+			AddStaticVariables(StaticVariables, NiagaraSystem->GetSystemUpdateScript());
+			AddParameterStore(FrameData, TEXTVIEW("Static Variables"), StaticVariables);
 		}
 	#endif
 	}
@@ -98,13 +148,71 @@ void UNiagaraSimCacheDebugData::CaptureFrame(FNiagaraSimCacheHelper& Helper, int
 		const FNiagaraEmitterHandle& EmitterHandle = EmitterRef->GetEmitterHandle();
 		const FString EmitterName = EmitterHandle.GetName().ToString();
 
-		AddParameterStore(this, FrameData, FString::Printf(TEXT("%s RendererBindings"), *EmitterName), EmitterRef->GetRendererBoundVariables());
-		AddParameterStore(this, FrameData, FString::Printf(TEXT("%s GPUContext"), *EmitterName), EmitterRef->GetGPUContext());
+		AddParameterStore(FrameData, FString::Printf(TEXT("%s RendererBindings"), *EmitterName), EmitterRef->GetRendererBoundVariables());
+		AddParameterStore(FrameData, FString::Printf(TEXT("%s GPUContext"), *EmitterName), EmitterRef->GetGPUContext());
 
 		if (FNiagaraEmitterInstanceImpl* StatefulEmitter = EmitterRef->AsStateful())
 		{
-			AddParameterStore(this, FrameData, FString::Printf(TEXT("%s Spawn"), *EmitterName), &StatefulEmitter->GetSpawnExecutionContext());
-			AddParameterStore(this, FrameData, FString::Printf(TEXT("%s Update"), *EmitterName), &StatefulEmitter->GetUpdateExecutionContext());
+			AddParameterStore(FrameData, FString::Printf(TEXT("%s Spawn"), *EmitterName), &StatefulEmitter->GetSpawnExecutionContext());
+			AddParameterStore(FrameData, FString::Printf(TEXT("%s Update"), *EmitterName), &StatefulEmitter->GetUpdateExecutionContext());
 		}
 	}
+}
+
+const FNiagaraParameterStore* UNiagaraSimCacheDebugData::FindParameterStore(int32 FrameIndex, const FString& StoreName) const
+{
+	if (Frames.IsValidIndex(FrameIndex))
+	{
+		const int32* StoreIndex = Frames[FrameIndex].ParameterStoreIndices.Find(StoreName);
+		if (StoreIndex && ParameterStores.IsValidIndex(*StoreIndex))
+		{
+			return &ParameterStores[*StoreIndex];
+		}
+	}
+	return nullptr;
+}
+
+void UNiagaraSimCacheDebugData::AddParameterStore(FNiagaraSimCacheDebugDataFrame& FrameData, FStringView StoreName, const FNiagaraParameterStore& SourceStore)
+{
+	using namespace NSCDebugDataPrivate;
+
+	if (HasCapturableParameters(SourceStore))
+	{
+		FrameData.ParameterStoreIndices.Emplace(FString(StoreName), FindOrAddParameterStore(SourceStore));
+	}
+}
+
+void UNiagaraSimCacheDebugData::AddParameterStore(FNiagaraSimCacheDebugDataFrame& FrameData, FStringView StoreName, const FNiagaraScriptExecutionContextBase* ExecContext)
+{
+	if (ExecContext)
+	{
+		AddParameterStore(FrameData, StoreName, ExecContext->Parameters);
+	}
+}
+
+void UNiagaraSimCacheDebugData::AddParameterStore(FNiagaraSimCacheDebugDataFrame& FrameData, FStringView StoreName, const FNiagaraComputeExecutionContext* ExecContext)
+{
+	if (ExecContext)
+	{
+		AddParameterStore(FrameData, StoreName, ExecContext->CombinedParamStore);
+	}
+}
+
+int32 UNiagaraSimCacheDebugData::FindOrAddParameterStore(const FNiagaraParameterStore& SourceStore)
+{
+	using namespace NSCDebugDataPrivate;
+
+	const uint32 StoreHash = GetParameterStoreHash(SourceStore);
+	for (auto It=ParameterStoreHashLookup.CreateConstKeyIterator(StoreHash); It; ++It)
+	{
+		if (IsPooledStoreEqualTo(ParameterStores[It.Value()], SourceStore))
+		{
+			return It.Value();
+		}
+	}
+
+	const int32 StoreIndex = ParameterStores.AddDefaulted();
+	CopyParameters(ParameterStores[StoreIndex], SourceStore);
+	ParameterStoreHashLookup.Add(StoreHash, StoreIndex);
+	return StoreIndex;
 }

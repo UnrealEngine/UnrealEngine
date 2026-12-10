@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -61,6 +62,9 @@ UE_DEPRECATED(5.8, "Use the overload with Schema instead.")
 PROPERTYBINDINGUTILSEDITOR_API extern FText GetPropertyTypeText(const FProperty* Property);
 PROPERTYBINDINGUTILSEDITOR_API extern FText GetPropertyTypeText(TNotNull<const UEdGraphSchema_K2*> Schema, const FProperty* Property);
 
+/** Finds the binding collection owner on InObject or its outer chain. */
+PROPERTYBINDINGUTILSEDITOR_API IPropertyBindingBindingCollectionOwner* FindBindingsOwner(UObject* InObject);
+
 /**
  * Returns property path for a specific property.
  * Walks towards root up until a property with metadata "MetaDataName" is found.
@@ -81,6 +85,36 @@ PROPERTYBINDINGUTILSEDITOR_API extern TSharedPtr<const IPropertyHandle> MakeStru
  */
 PROPERTYBINDINGUTILSEDITOR_API bool IsPropertyBindable(const FProperty& Property);
 
+/**
+ * @return whether a property of this type can be promoted to a parameter: a property bag must be able to hold it, and an enum,
+ * struct, object or interface type must be one the parameter type picker offers. Property references and metadata are not considered.
+ */
+[[nodiscard]] PROPERTYBINDINGUTILSEDITOR_API bool IsPropertyTypePromotableToParameter(const FProperty& Property);
+
+/**
+ * Describes the parameter that promoting a binding target would create, without changing the owner.
+ * Validate the binding to it, then pass it to AddPromotedParameter and bind the target to the returned path.
+ * @param InTargetProperty The target's property. The parameter takes its type and the target's current value.
+ * @param InParameterType Replaces the parameter's type, e.g. with the type a property reference points at. The value is then not copied.
+ * @return false if the owner has no binding collection to receive the binding.
+ */
+[[nodiscard]] PROPERTYBINDINGUTILSEDITOR_API bool MakePromotedParameter(
+	IPropertyBindingBindingCollectionOwner& InBindingsOwner,
+	const FPropertyBindingPath& InTargetPath,
+	const FProperty& InTargetProperty,
+	FName InParameterName,
+	const FEdGraphPinType* InParameterType,
+	FPropertyCreationDescriptor& OutParameter);
+
+/**
+ * Adds a parameter made by MakePromotedParameter to a parameter struct. The caller owns the transaction.
+ * @return the path to the parameter, which the struct may have renamed to keep it unique.
+ */
+[[nodiscard]] PROPERTYBINDINGUTILSEDITOR_API FPropertyBindingPath AddPromotedParameter(IPropertyBindingBindingCollectionOwner& InBindingsOwner, FGuid InParameterStructID, FPropertyCreationDescriptor& InOutParameter);
+
+/** Converts a property-picker selection to an address, retaining array indices and instance types. */
+PROPERTYBINDINGUTILSEDITOR_API void MakeStructPropertyPathFromBindingChain(FGuid StructID, TConstArrayView<FBindingChainElement> InBindingChain, FPropertyBindingDataView DataView, FPropertyBindingPath& OutPath);
+
 struct FCachedBindingData
 {
 	PROPERTYBINDINGUTILSEDITOR_API FCachedBindingData(IPropertyBindingBindingCollectionOwner* InPropertyBindingsOwner
@@ -94,13 +128,16 @@ struct FCachedBindingData
 	[[nodiscard]] PROPERTYBINDINGUTILSEDITOR_API bool HasBinding(FPropertyBindingBindingCollection::ESearchMode SearchMode) const;
 	[[nodiscard]] PROPERTYBINDINGUTILSEDITOR_API const FPropertyBindingBinding* FindBinding(FPropertyBindingBindingCollection::ESearchMode SearchMode) const;
 	PROPERTYBINDINGUTILSEDITOR_API void AddBinding(TConstArrayView<FBindingChainElement> InBindingChain);
-	PROPERTYBINDINGUTILSEDITOR_API void RemoveBinding(FPropertyBindingBindingCollection::ESearchMode RemoveMode);
+	PROPERTYBINDINGUTILSEDITOR_API virtual void RemoveBinding(FPropertyBindingBindingCollection::ESearchMode RemoveMode);
+
+	/** Validates before writing. Caller owns the transaction; refusal leaves the owner unchanged. */
+	[[nodiscard]] PROPERTYBINDINGUTILSEDITOR_API bool SetBinding(TConstStructView<FPropertyBindingBindableStructDescriptor> InDescriptor, FPropertyBindingPath& InOutSourcePath, const FPropertyBindingPath& InTargetPath);
 
 	[[nodiscard]] PROPERTYBINDINGUTILSEDITOR_API UStruct* ResolveIndirection(TConstArrayView<FBindingChainElement> InBindingChain);
 
 	[[nodiscard]] PROPERTYBINDINGUTILSEDITOR_API bool CanAcceptPropertyOrChildren(const FProperty* SourceProperty, TConstArrayView<FBindingChainElement> InBindingChain);
 
-	[[nodiscard]] PROPERTYBINDINGUTILSEDITOR_API bool CanBindToProperty(const FProperty* SourceProperty, TConstArrayView<FBindingChainElement> InBindingChain);
+	[[nodiscard]] PROPERTYBINDINGUTILSEDITOR_API virtual bool CanBindToProperty(const FProperty* SourceProperty, TConstArrayView<FBindingChainElement> InBindingChain);
 	[[nodiscard]] PROPERTYBINDINGUTILSEDITOR_API bool CanBindToContextStruct(const UStruct* InStruct, int32 InStructIndex);
 
 	[[nodiscard]] PROPERTYBINDINGUTILSEDITOR_API bool CanCreateParameter(const FPropertyBindingBindableStructDescriptor& InStructDesc, TArray<TSharedPtr<const UE::PropertyBinding::FPropertyInfoOverride>>& OutPropertyInfoOverrides) const;
@@ -129,6 +166,7 @@ struct FCachedBindingData
 	PROPERTYBINDINGUTILSEDITOR_API virtual void UpdatePropertyReferenceTooltip(const FProperty& InProperty, FTextBuilder& InOutTextBuilder) const;
 	[[nodiscard]] PROPERTYBINDINGUTILSEDITOR_API virtual bool CanBindToContextStructInternal(const UStruct* InStruct, int32 InStructIndex);
 	[[nodiscard]] PROPERTYBINDINGUTILSEDITOR_API virtual bool CanAcceptPropertyOrChildrenInternal(const FProperty& InProperty, TConstArrayView<FBindingChainElement> InBindingChain);
+	UE_DEPRECATED(5.9, "Override ValidateBinding to refuse a write and SetBindingInternal to commit it.")
 	[[nodiscard]] PROPERTYBINDINGUTILSEDITOR_API virtual bool AddBindingInternal(TConstStructView<FPropertyBindingBindableStructDescriptor> InDescriptor, FPropertyBindingPath& InOutSourcePath, const FPropertyBindingPath& InTargetPath);
 	
 	PROPERTYBINDINGUTILSEDITOR_API virtual void AddPropertyInfoOverride(const FProperty& InProperty, TArray<TSharedPtr<const UE::PropertyBinding::FPropertyInfoOverride>>& OutPropertyInfoOverrides) const;
@@ -159,9 +197,28 @@ struct FCachedBindingData
 		const void* InSourcePropertyValue,
 		const void* InTargetPropertyValue,
 		bool& bOutAreCompatible) const;
+	/** Explains an incompatible existing binding for its tooltip; candidate filtering does not call this. */
+	[[nodiscard]] PROPERTYBINDINGUTILSEDITOR_API virtual FText ExplainIncompatibility(
+		const FProperty* InSourceProperty,
+		const FProperty* InTargetProperty,
+		const void* InSourcePropertyValue,
+		const void* InTargetPropertyValue) const;
 	[[nodiscard]] PROPERTYBINDINGUTILSEDITOR_API virtual bool DeterminePropertyAndContextStructCompatibleInternal(const UStruct* SourceStruct, const FProperty* TargetProperty) const;
 
 	PROPERTYBINDINGUTILSEDITOR_API void UpdateData();
+
+protected:
+	/** Must not mutate the owner. InNewParameter describes a prospective source that promotion has not created yet. */
+	[[nodiscard]] PROPERTYBINDINGUTILSEDITOR_API virtual bool ValidateBinding(
+		TConstStructView<FPropertyBindingBindableStructDescriptor> InDescriptor,
+		const FPropertyBindingPath& InSourcePath,
+		const FPropertyBindingPath& InTargetPath,
+		const FPropertyCreationDescriptor* InNewParameter) const;
+	/**
+	 * Commits a validated write without refusal, then refreshes and notifies. Used by both binding and promotion.
+	 * Requires a live owner, an available binding collection, and successful ValidateBinding for this write.
+	 */
+	PROPERTYBINDINGUTILSEDITOR_API virtual void SetBindingInternal(TConstStructView<FPropertyBindingBindableStructDescriptor> InDescriptor, FPropertyBindingPath& InOutSourcePath, const FPropertyBindingPath& InTargetPath);
 
 private:
 	PROPERTYBINDINGUTILSEDITOR_API void ConditionallyUpdateData();
@@ -180,8 +237,9 @@ private:
 	/* Binding's display name text. Expects it's source struct name to be injected before use. */
 	FText FormatableText;
 
-	/* Binding's tooltip text. Expects it's source struct name to be injected before use. */
+	/* Tooltip format pattern for the source struct name and optional incompatibility reason. */
 	FText FormatableTooltipText;
+	FText IncompatibilityReason;
 	
 	FLinearColor Color = FLinearColor::White;
 	const FSlateBrush* Image = nullptr;
@@ -256,7 +314,10 @@ public:
 	//~ End IDetailPropertyExtensionHandler
 
 protected:
+	PROPERTYBINDINGUTILSEDITOR_API TSharedPtr<UE::PropertyBinding::FCachedBindingData> CreateCachedBindingData(const TSharedPtr<IPropertyHandle>& InPropertyHandle) const;
 	PROPERTYBINDINGUTILSEDITOR_API virtual TSharedPtr<UE::PropertyBinding::FCachedBindingData> CreateCachedBindingData(IPropertyBindingBindingCollectionOwner* InBindingsOwner, const FPropertyBindingPath& InTargetPath, const TSharedPtr<IPropertyHandle>& InPropertyHandle, TConstArrayView<TInstancedStruct<FPropertyBindingBindableStructDescriptor>> InAccessibleStructs) const;
+	PROPERTYBINDINGUTILSEDITOR_API virtual bool CanBindToProperty(const IPropertyBindingBindingCollectionOwner& InBindingsOwner, const FPropertyBindingPath& InTargetPath, const IPropertyHandle& InPropertyHandle) const;
+	UE_DEPRECATED(5.9, "Override the CanBindToProperty overload that takes InBindingsOwner instead.")
 	PROPERTYBINDINGUTILSEDITOR_API virtual bool CanBindToProperty(const FPropertyBindingPath& InTargetPath, const IPropertyHandle& InPropertyHandle) const;
 	PROPERTYBINDINGUTILSEDITOR_API virtual uint64 GetDisallowedPropertyFlags() const;
 

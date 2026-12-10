@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -36,7 +37,7 @@ enum class ERivermaxFrameLockingMode : uint8
 	/** If no frame available, continue */
 	FreeRun,
 
-	/** Blocks RHI thread prior to capture the current frame if no space is available. */
+	/** Blocks the RHI thread after submitting the current frame's conversion if no space is available. */
 	BlockOnReservation,
 };
 

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "LandscapeEditorDetailCustomization_EditLayers.h"
 
@@ -585,7 +586,6 @@ void FLandscapeEditLayerContextMenuCustomization_Persistent::CustomizeContextMen
 		if (LandscapeEdMode->DoesCurrentToolAffectEditLayers())
 		{
 			const ELandscapeToolTargetType CurrentTargetType = LandscapeEdMode->CurrentToolTarget.TargetType;
-			// Use ELandscapeToolTargetType::Weightmap as default mode: used for Target Layers and ELandscapeToolTargetType::Invalid (Paint tool with no target layers)
 			FText ClearEditLayerDataText = LOCTEXT("ClearAllTargetLayers", "Clear All Target Layers");
 
 			if (CurrentTargetType == ELandscapeToolTargetType::Heightmap)
@@ -642,7 +642,6 @@ bool FLandscapeEditLayerContextMenuCustomization_Persistent::CanClearEditLayerDa
 		switch (InClearMode)
 		{
 		case ELandscapeToolTargetType::Invalid:
-			// In paint mode with no target layers 
 			OutToolTip = LOCTEXT("EditLayerContextMenu.Clear_WeightmapNoneToolTip", "No target layer data to clear for this edit layer.");
 			return false;
 		case ELandscapeToolTargetType::Heightmap:
@@ -652,6 +651,11 @@ bool FLandscapeEditLayerContextMenuCustomization_Persistent::CanClearEditLayerDa
 			OutToolTip = LOCTEXT("EditLayerContextMenu.Clear_VisibilityLayerTooltip", "Removes all holes painted in visibility for this edit layer.");
 			break;
 		case ELandscapeToolTargetType::Weightmap:
+			if (!LandscapeEdMode->CurrentToolTarget.HasTargetLayer())
+			{
+				OutToolTip = LOCTEXT("EditLayerContextMenu.Clear_WeightmapNoneToolTip", "No target layer data to clear for this edit layer.");
+				return false;
+			}
 			OutToolTip = LOCTEXT("EditLayerContextMenu.Clear_AllTargetLayerTooltip", "Clears all target layer weightmap data for this edit layer.");
 			break;
 		default:

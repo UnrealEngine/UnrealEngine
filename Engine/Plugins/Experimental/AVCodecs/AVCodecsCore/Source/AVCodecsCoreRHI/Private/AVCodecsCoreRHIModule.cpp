@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Modules/ModuleManager.h"
 
@@ -7,6 +8,7 @@
 #include "Video/Resources/VideoResourceRHI.h"
 #include "Video/Decoders/VideoDecoderRHI.h"
 #include "Video/Decoders/Configs/VideoDecoderConfigAV1.h"
+#include "Video/Decoders/Configs/VideoDecoderConfigVP8.h"
 #include "Video/Decoders/Configs/VideoDecoderConfigVP9.h"
 #include "Video/Decoders/Configs/VideoDecoderConfigH264.h"
 #include "Video/Decoders/Configs/VideoDecoderConfigH265.h"
@@ -54,6 +56,7 @@ public:
 
 		FVideoDecoder::Register<TVideoDecoderRHI<FVideoDecoderConfigH264>, FVideoResourceRHI, FVideoDecoderConfigH264>();
 		FVideoDecoder::Register<TVideoDecoderRHI<FVideoDecoderConfigH265>, FVideoResourceRHI, FVideoDecoderConfigH265>();
+		FVideoDecoder::Register<TVideoDecoderRHI<FVideoDecoderConfigVP8>, FVideoResourceRHI, FVideoDecoderConfigVP8>();
         FVideoDecoder::Register<TVideoDecoderRHI<FVideoDecoderConfigVP9>, FVideoResourceRHI, FVideoDecoderConfigVP9>();
 		FVideoDecoder::Register<TVideoDecoderRHI<FVideoDecoderConfigAV1>, FVideoResourceRHI, FVideoDecoderConfigAV1>();
 	}

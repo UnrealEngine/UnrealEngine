@@ -1,4 +1,5 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "MLDeformerComponentSource.h"
 
@@ -94,7 +95,13 @@ bool UMLDeformerComponentSource::GetComponentElementCountsForExecutionDomain(
 		return false;
 	}
 		
-	const FSkeletalMeshObject* SkeletalMeshObject = ModelInstance->GetSkeletalMeshComponent()->MeshObject;
+	const USkeletalMeshComponent* SkeletalMeshComponent = ModelInstance->GetSkeletalMeshComponent();
+	if (!SkeletalMeshComponent)
+	{
+		return false;
+	}
+
+	const FSkeletalMeshObject* SkeletalMeshObject = SkeletalMeshComponent->MeshObject;
 	if (!SkeletalMeshObject)
 	{
 		return false;

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 namespace UnrealBuildTool.Rules
 {
@@ -14,6 +15,7 @@ namespace UnrealBuildTool.Rules
 					"AnimGraphRuntime", 
 					"Core",
 					"CoreUObject",
+					"LevelSequence",
 					"SequencerCore",
 					"Sequencer",
 					"MovieSceneAnimMixer",
@@ -29,12 +31,12 @@ namespace UnrealBuildTool.Rules
 					"Engine",
 					"InputCore",
 					"LevelEditor",
-					"LevelSequence",
 					"Persona",
 					"MovieScene",
 					"MovieSceneAnimMixer",
 					"MovieSceneTracks",
 					"MovieSceneTools",
+					"LevelSequenceEditor",
 					"Sequencer",
 					"SequencerAnimTools",
 					"SequencerCore",
@@ -47,7 +49,10 @@ namespace UnrealBuildTool.Rules
 					"UAFUncookedOnly",
 					"UnrealEd",
 					"PropertyEditor",
-					"EditorInteractiveToolsFramework"
+					"EditorInteractiveToolsFramework",
+					"RigVM",
+					"RigVMDeveloper",
+					"UAFAnimNode"
 				}
 			);
 		}

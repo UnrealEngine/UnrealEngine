@@ -1,8 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "MuCOE/GenerateMutableSource/GenerateMutableSourceTable.h"
 
-#include "Animation/AnimInstance.h"
 #include "Animation/PoseAsset.h"
 #include "AssetRegistry/ARFilter.h"
 #include "DataTableUtils.h"
@@ -84,95 +84,10 @@ bool FillTableColumn(const UCustomizableObjectNodeTable* TableNode, UE::Mutable:
 				return true;
 			}
 
-			// Getting Animation information (Anim Blueprints, Animation Slot and Anim Tags)
-			FString AnimBP, AnimSlot, GameplayTag, AnimBPAssetTag;
-			TableNode->GetAnimationColumns(ColumnName, AnimBP, AnimSlot, GameplayTag);
-
-			FName AnimBPSlotName;
-			if (!AnimSlot.IsEmpty())
-			{
-				if (uint8* AnimRowData = DataTablePtr->FindRowUnchecked(FName(*RowName)))
-				{
-					// Getting animation slot row value from data table
-					if (FProperty* AnimSlotProperty = TableNode->FindColumnProperty(FName(*AnimSlot)))
-					{
-						if (uint8* AnimSlotData = AnimSlotProperty->ContainerPtrToValuePtr<uint8>(AnimRowData, 0))
-						{
-							if (const FIntProperty* IntProperty = CastField<FIntProperty>(AnimSlotProperty))
-							{
-								FString Message = FString::Printf(
-									TEXT("The column with name [%s] for the Anim Slot property should be an FName instead of an Integer, it will be internally converted to FName but should probaly be converted in the table itself."), 
-									*AnimBP);
-								GenerationContext.Log(FText::FromString(Message), TableNode, EMessageSeverity::Info);
-
-								AnimBPSlotName = FName(FString::FromInt(IntProperty->GetPropertyValue(AnimSlotData)));
-							}
-							else if (const FNameProperty* NameProperty = CastField<FNameProperty>(AnimSlotProperty))
-							{
-								AnimBPSlotName = NameProperty->GetPropertyValue(AnimSlotData);
-							}
-						}
-					}
-				}
-			}
-			
-			TSoftClassPtr<UAnimInstance> AnimInstance;
-			if (!AnimBP.IsEmpty())
-			{
-				if (uint8* AnimRowData = DataTablePtr->FindRowUnchecked(FName(*RowName)))
-				{
-					// Getting animation instance soft class from data table
-					if (FProperty* AnimBPProperty = TableNode->FindColumnProperty(FName(*AnimBP)))
-					{
-						if (uint8* AnimBPData = AnimBPProperty->ContainerPtrToValuePtr<uint8>(AnimRowData, 0))
-						{
-							if (const FSoftClassProperty* SoftClassProperty = CastField<FSoftClassProperty>(AnimBPProperty))
-							{
-								AnimInstance = SoftClassProperty->GetPropertyValue(AnimBPData).ToSoftObjectPath();
-							}
-						}
-					}
-				}
-			}
-			
-			FGameplayTagContainer GameplayTags;
-			if (!GameplayTag.IsEmpty())
-			{
-				if (DataTablePtr)
-				{
-					uint8* GameplayRowData = DataTablePtr->FindRowUnchecked(FName(*RowName));
-
-					if (GameplayRowData)
-					{
-						// Getting animation tag row value from data table
-						if (FProperty* GameplayTagProperty = TableNode->FindColumnProperty(FName(*GameplayTag)))
-						{
-							uint8* GameplayTagData = GameplayTagProperty->ContainerPtrToValuePtr<uint8>(GameplayRowData, 0);
-
-							if (const FStructProperty* StructProperty = CastField<FStructProperty>(GameplayTagProperty))
-							{
-								if (StructProperty->Struct == TBaseStructure<FGameplayTagContainer>::Get())
-								{
-									if (GameplayTagData)
-									{
-										GameplayTags = *reinterpret_cast<FGameplayTagContainer*>(GameplayTagData);
-									}
-								}
-							}
-						}
-					}
-				}
-			}
-			
-			// TODO: Add AnimBp physics to Tables.
-
 			FMutableSourceMeshData Source = BaseMeshData;
 			Source.Mesh = SoftObject.ToSoftObjectPath();
 			Source.TableReferenceSkeletalMesh = ReferenceSkeletalMesh;
 			Source.OptionalMessageInfo = FString::Printf(TEXT(" SkeletalMesh from column [%s] row [%s]"), *ColumnName, *RowName);
-			Source.GameplayTags = GameplayTags;
-			Source.AnimBPSlotName = AnimBPSlotName;
-			Source.AnimInstance = AnimInstance;
 
 			UE::Mutable::Private::TManagedPtr<UE::Mutable::Private::FMesh> MutableMesh = GenerateMutableSkeletalMesh(Source, Source.BaseLODIndex, Source.BaseSectionIndex, GenerationContext, TableNode, Source.bOnlyConnectedLOD);
 
@@ -724,9 +639,9 @@ bool GenerateTableColumn(const UCustomizableObjectNodeTable* TableNode, const UE
 	check(Schema);
 
 	// At some point we may want more default values types
-	TSet<FName> ValidNonePinTypes({ Schema->PC_Color, Schema->PC_Material });
-	
-	// Only set the "None" value of Material and Color columns
+	TSet<FName> ValidNonePinTypes({ Schema->PC_Color, Schema->PC_Material, Schema->PC_Float });
+
+	// Only set the "None" value of Material, Color and Float columns
 	if (ValidNonePinTypes.Contains(Pin->PinType.PinCategory))
 	{
 		bCellGenerated = GenerateNoneRow(*TableNode, Pin, DataTableColumnName, MutableTable, GenerationContext);
@@ -766,7 +681,7 @@ void GenerateTableParameterUIData(const UDataTable* DataTable, const UCustomizab
 	// Generating Parameter UI MetaData if not exists
 	if (!GenerationContext.ParameterUIDataMap.Contains(TableNode->ParameterName))
 	{
-		FMutableParameterData ParameterUIData(TableNode->ParamUIMetadata, EMutableParameterType::Int);
+		FMutableParameterData ParameterUIData(TableNode->ParamUIMetadata);
 		ParameterUIData.IntegerParameterGroupType = TableNode->bAddNoneOption ? ECustomizableObjectGroupType::COGT_ONE_OR_NONE : ECustomizableObjectGroupType::COGT_ONE;
 		
 		FMutableParameterData& ParameterUIDataRef = GenerationContext.ParameterUIDataMap.Add(TableNode->ParameterName, ParameterUIData);
@@ -1166,6 +1081,21 @@ bool GenerateNoneRow(const UCustomizableObjectNodeTable& TableNode, const UEdGra
 		// It's checked in the moment that the material of the COI is generated.
 		FLinearColor InvalidColor(std::numeric_limits<float>::quiet_NaN(), 0.0f, 0.0f);
 		MutableTable->SetCell(ColumnId, RowId, TableNode.bUseMaterialColor ? InvalidColor : FLinearColor::Black);
+	}
+	else if (Pin->PinType.PinCategory == Schema->PC_Float)
+	{
+		// Add a scalar column if it has not been added yet
+		if (ColumnId == INDEX_NONE)
+		{
+			ColumnId = MutableTable->AddColumn(ColumnName, UE::Mutable::Private::ETableColumnType::Scalar);
+		}
+
+		// HACK: Encoding an invalid value (Nan) for table option "None".
+		// Using Nan avoids that scalar operations modify this encoded number since any operation returns Nan.
+		// Also, QuietNaNs do not trigger errors nor checks.
+		// It's checked in the moment that the material of the COI is generated.
+		float InvalidScalar = std::numeric_limits<float>::quiet_NaN();
+		MutableTable->SetCell(ColumnId, RowId, TableNode.bUseMaterialFloat ? InvalidScalar : 0.0f);
 	}
 
 	return true;

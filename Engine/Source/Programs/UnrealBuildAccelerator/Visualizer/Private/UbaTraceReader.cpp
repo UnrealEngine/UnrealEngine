@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "UbaTraceReader.h"
 #include "UbaFile.h"
@@ -57,13 +58,19 @@ namespace uba
 	{
 		version = 0;
 		sessions.clear();
+		failedProcesses.clear();
 		workTracks.clear();
 		cacheSummaries.clear();
 		for (auto s : strings)
 			free((void*)s);
 		strings.clear();
 		statusMap.clear();
+		title.clear();
 		cacheWrites.clear();
+		cacheActivityObserved = false;
+		processCancellationObserved = false;
+		endMarkerSeen = false;
+		unfinishedProcessesAtEnd = false;
 		tables.clear();
 		activeProcessCounts.clear();
 		maxActiveProcessCount = 0;
@@ -73,7 +80,9 @@ namespace uba
 		activeSessionCount = 0;
 		progressProcessesTotal = 0;
 		progressProcessesDone = 0;
+		progressProcessesDoneBeforeFirstError = 0;
 		progressErrorCount = 0;
+		processCancellationCount = 0;
 		lastKillProcessTime = 0;
 		lastKillReason = nullptr;
 		lastSpawningDelayStartTime = 0;
@@ -102,6 +111,7 @@ namespace uba
 	bool TraceReader::ReadFile(TraceView& out, const tchar* fileName, bool replay)
 	{
 		Reset(out);
+		Unmap();
 
 		FileHandle readHandle;
 		if (!OpenFileSequentialRead(m_logger, fileName, readHandle))
@@ -123,6 +133,7 @@ namespace uba
 
 		m_memoryPos = m_memoryBegin;
 		m_memoryEnd = m_memoryBegin + fileSize;
+		m_memoryCapacity = fileSize;
 
 		BinaryReader reader(m_memoryBegin, 0, fileSize);
 
@@ -164,8 +175,10 @@ namespace uba
 
 		while (reader.GetPosition() < fileSize)
 			if (!ReadTrace(out, reader, ~u64(0)))
-				return false;
-		out.finished = true;
+				return out.endMarkerSeen; // The Summary event stops parsing successfully.
+		// No Summary event (trace saved from a live view or writer never stopped). Close what is still open at the last
+		// recorded event, otherwise open bars are drawn up to wall-clock now.
+		StopAllActive(out, m_lastEventTime);
 		return true;
 	}
 
@@ -178,13 +191,15 @@ namespace uba
 			u64 pos = traceReader.GetPosition();
 			if (!ReadTrace(out, traceReader, maxTime))
 			{
-				res = false;
+				res = out.endMarkerSeen;
 				break;
 			}
 			if (pos == traceReader.GetPosition())
 				break;
 		}
 		out.finished = !traceReader.GetLeft();
+		if (out.finished && !out.endMarkerSeen)
+			StopAllActive(out, m_lastEventTime);
 		outChanged = traceReader.GetPosition() != 0 || !m_activeProcesses.empty();
 		m_memoryPos += traceReader.GetPosition();
 		return res;
@@ -194,6 +209,7 @@ namespace uba
 	bool TraceReader::StartReadClient(TraceView& out, NetworkClient& client)
 	{
 		Reset(out);
+		Unmap();
 
 		u32 traceMemSize = 128 * 1024 * 1024;
 		m_memoryHandle = FileMapping_Create(m_logger, PAGE_READWRITE, traceMemSize, 0, TC("NetworkClient"));
@@ -202,6 +218,7 @@ namespace uba
 		m_memoryBegin = FileMapping_Map(m_logger, m_memoryHandle, FILE_MAP_ALL_ACCESS, 0, traceMemSize);
 		m_memoryPos = m_memoryBegin;
 		m_memoryEnd = m_memoryBegin;
+		m_memoryCapacity = traceMemSize;
 
 		out.finished = false;
 		out.sessions.emplace_back();
@@ -283,33 +300,51 @@ namespace uba
 
 		if (*namedTrace && m_namedTrace != namedTrace)
 		{
+			Unmap();
 #if PLATFORM_WINDOWS
 			u64 traceCapacity = 0;
 			m_memoryHandle.internal = u64(::OpenFileMappingW(PAGE_READWRITE, false, namedTrace));
+#elif PLATFORM_LINUX
+			u64 traceCapacity = 0;
+			u64 handleValue = 0;
+			bool valid = true;
+			for (const tchar* p = namedTrace; *p; ++p)
+			{
+				if (*p < '0' || *p > '9' || handleValue > (~u64(0) - u64(*p - '0')) / 10)
+				{
+					valid = false;
+					break;
+				}
+				handleValue = handleValue * 10 + u64(*p - '0');
+			}
+			if (valid)
+				m_memoryHandle = FileMapping_TryOpenTrace(FileMappingHandle::FromU64(handleValue), traceCapacity);
+			else
+				errno = EINVAL;
 #else
 			u64 traceCapacity = 128 * 1024 * 1024;
-			// Darwin's shm_open rejects O_NOFOLLOW with EINVAL — see matching comment in UbaFileMapping.inl FileMapping_Create.
-			#if PLATFORM_MAC
-			int oflags = O_RDONLY;
-			#else
-			int oflags = O_RDONLY | O_NOFOLLOW;
-			#endif
-			m_memoryHandle.shmFd = shm_open(namedTrace, oflags, S_IRUSR | S_IWUSR);
-			m_memoryHandle.internal = ~0ull;
-
-			// We don't want to unlink
-			//if (m_memoryHandle.shmFd != -1)
-			//	m_memoryHandle.uid = atoi(strchr(namedTrace, '_') + 1);
-			//printf("%s: %i\n", namedTrace, m_memoryHandle.shmFd);
+			// posix "name" is the trace mapping's handle value (see Trace::StartWrite) — the fd is
+			// fetched from the trace host's fd socket
+			u64 handleValue = 0;
+			for (const tchar* p = namedTrace; *p >= '0' && *p <= '9'; ++p)
+				handleValue = handleValue * 10 + u64(*p - '0');
+			m_memoryHandle = FileMapping_DuplicateFromHost(FileMappingHandle::FromU64(handleValue), "NamedTrace");
 #endif
 
 			if (!m_memoryHandle.IsValid())
 			{
 				if (!silentFail)
+				{
+					#if PLATFORM_LINUX
+					m_logger.Error(TC("Failed to open shared trace mapping %s (%s)"), namedTrace, LastErrorToText().data);
+					#else
 					m_logger.Error(TC("OpenFileMappingW - Failed to open file mapping %s (%s)"), namedTrace, LastErrorToText().data);
+					#endif
+				}
 				return false;
 			}
 			m_memoryBegin = FileMapping_Map(m_logger, m_memoryHandle, FILE_MAP_READ, 0, traceCapacity);
+			m_memoryCapacity = traceCapacity;
 			if (!m_memoryBegin)
 			{
 				if (!silentFail)
@@ -325,7 +360,58 @@ namespace uba
 		out.finished = false;
 		out.sessions.emplace_back();
 		bool changed;
-		return UpdateReadNamed(out, replay ? 0ull : ~u64(0), changed);
+		UpdateReadNamed(out, replay ? 0ull : ~u64(0), changed);
+		return m_memoryBegin != nullptr; // An already completed trace is still a valid attachment.
+	}
+
+	TraceReader::RetainedData::~RetainedData()
+	{
+		if (begin) FileMapping_Unmap(logger, begin, capacity, TC("PinnedTrace"));
+		if (handle.IsValid()) FileMapping_Close(logger, handle, TC("PinnedTrace"));
+	}
+
+	std::shared_ptr<TraceReader::RetainedData> TraceReader::RetainData(bool live)
+	{
+		if (!m_memoryBegin || !m_memoryHandle.IsValid()) return {};
+		if (!m_retainedData)
+		{
+			m_retainedData = std::make_shared<RetainedData>(m_logger);
+			m_retainedData->handle = m_memoryHandle;
+			m_retainedData->begin = m_memoryBegin;
+			m_retainedData->capacity = m_memoryCapacity;
+			m_retainedData->size = u64(m_memoryEnd - m_memoryBegin);
+			m_retainedData->live = live;
+		}
+		return m_retainedData;
+	}
+
+	bool TraceReader::StartReadRetained(TraceView& out, std::shared_ptr<RetainedData> data, bool replay)
+	{
+		if (!data || !data->begin) return false;
+		Reset(out); Unmap();
+		m_retainedData = std::move(data);
+		m_memoryHandle = m_retainedData->handle;
+		m_memoryBegin = m_memoryPos = m_retainedData->begin;
+		m_memoryCapacity = m_retainedData->capacity;
+		#if PLATFORM_LINUX
+		u64 publishedSize = m_retainedData->live ? __atomic_load_n(reinterpret_cast<u32*>(m_memoryBegin), __ATOMIC_ACQUIRE) : m_retainedData->size;
+		if (publishedSize > m_memoryCapacity)
+			return m_logger.Error(TC("Retained trace size exceeds its shared-memory allocation"));
+		m_memoryEnd = m_memoryBegin + publishedSize;
+		#else
+		m_memoryEnd = m_memoryBegin + (m_retainedData->live ? *(u32*)m_memoryBegin : m_retainedData->size);
+		#endif
+		out.finished = false;
+		out.sessions.emplace_back();
+		bool running = ReadMemory(out, m_retainedData->live, replay ? 0 : ~u64(0));
+		if (!replay && (!m_retainedData->live || !running))
+		{
+			// Same as ReadFile: without a Summary event, close what is still open at the last recorded event.
+			if (!out.endMarkerSeen)
+				StopAllActive(out, m_lastEventTime);
+			out.finished = true;
+		}
+		return out.version >= TraceReadCompatibilityVersion && out.version <= TraceVersion;
 	}
 
 	bool TraceReader::UpdateReadNamed(TraceView& out, u64 maxTime, bool& outChanged)
@@ -333,7 +419,20 @@ namespace uba
 		outChanged = false;
 		if (!m_memoryBegin)
 			return true;
+		#if PLATFORM_LINUX
+		u32 publishedSize = __atomic_load_n(reinterpret_cast<u32*>(m_memoryBegin), __ATOMIC_ACQUIRE);
+		if (publishedSize > m_memoryCapacity || publishedSize < u64(m_memoryPos - m_memoryBegin))
+		{
+			m_logger.Error(TC("Live trace published an invalid size (%u, capacity %llu)"), publishedSize, m_memoryCapacity);
+			StopAllActive(out, GetTime() - out.realStartTime);
+			out.finished = true;
+			outChanged = true;
+			return false;
+		}
+		m_memoryEnd = m_memoryBegin + publishedSize;
+		#else
 		m_memoryEnd = m_memoryBegin + *(u32*)m_memoryBegin;
+		#endif
 		outChanged = !m_activeProcesses.empty() || m_memoryPos != m_memoryEnd;
 		bool keepRunning = ReadMemory(out, true, maxTime);
 
@@ -347,7 +446,8 @@ namespace uba
 			keepRunning = false;
 		}
 
-		if (keepRunning || m_namedTrace.empty())
+		if (!keepRunning) out.finished = true;
+		if (keepRunning || m_namedTrace.empty() || m_retainedData)
 			return true;
 
 		// Move memory to local mapping in case we want to replay
@@ -357,6 +457,11 @@ namespace uba
 		if (memoryHandle.IsValid())
 			if ((memoryBegin = FileMapping_Map(m_logger, memoryHandle, FILE_MAP_ALL_ACCESS, 0, traceMemSize)) != nullptr)
 				memcpy(memoryBegin, m_memoryBegin, traceMemSize);
+		if (!memoryBegin)
+		{
+			if (memoryHandle.IsValid()) FileMapping_Close(m_logger, memoryHandle, TC("UpdateReadNamed"));
+			return false; // Keep the existing mapping available for inspection/replay.
+		}
 
 		u64 pos = m_memoryPos - m_memoryBegin;
 		u64 end = m_memoryEnd - m_memoryBegin;
@@ -365,6 +470,7 @@ namespace uba
 		m_memoryPos = memoryBegin + pos;
 		m_memoryEnd = memoryBegin + end;
 		m_memoryBegin = memoryBegin;
+		m_memoryCapacity = traceMemSize;
 		out.finished = true;
 
 		return keepRunning;
@@ -456,6 +562,7 @@ namespace uba
 				reader.SetPosition(readPos);
 				return true;
 			}
+			m_lastEventTime = Max(m_lastEventTime, time);
 		}
 
 		#if 0
@@ -500,6 +607,8 @@ namespace uba
 				oldSession.networkRecv.resize(updateCount);
 				oldSession.ping.resize(updateCount);
 				oldSession.memAvail.resize(updateCount);
+				oldSession.memPhysicalAvail.resize(updateCount);
+				oldSession.memPageFileInUse.resize(updateCount);
 				oldSession.cpuLoad.resize(updateCount);
 				oldSession.connectionCount.resize(updateCount);
 
@@ -526,6 +635,7 @@ namespace uba
 			m_sessionIndexToSession[sessionIndex] = virtualSessionIndex;
 
 			TraceView::Session& session = GetSession(out, sessionIndex);
+			session.connectedSpans.push_back({time, ~u64(0)});
 			session.name = sessionName.data;
 			session.machineId = machineId.data;
 			if (!info.text.empty())
@@ -587,6 +697,18 @@ namespace uba
 				memTotal = reader.Read7BitEncoded();
 			}
 
+			u64 memPhysicalAvail = 0;
+			u64 memPhysicalTotal = 0;
+			u64 memPageFileInUse = 0;
+			u64 memPageFileTotal = 0;
+			if (out.version >= 56)
+			{
+				memPhysicalAvail = reader.Read7BitEncoded();
+				memPhysicalTotal = reader.Read7BitEncoded();
+				memPageFileInUse = reader.Read7BitEncoded();
+				memPageFileTotal = reader.Read7BitEncoded();
+			}
+
 			float cpuLoad = 0;
 			if (out.version >= 13)
 			{
@@ -601,6 +723,8 @@ namespace uba
 				session.prevSend = 0;
 				session.prevRecv = 0;
 				session.memTotal = 0;
+				session.memPhysicalTotal = 0;
+				session.memPageFileTotal = 0;
 				if (!session.updates.empty())
 				{
 					session.updates.push_back(time);
@@ -608,6 +732,8 @@ namespace uba
 					session.networkRecv.push_back(0);
 					session.ping.push_back(lastPing);
 					session.memAvail.push_back(memAvail);
+					session.memPhysicalAvail.push_back(memPhysicalAvail);
+					session.memPageFileInUse.push_back(memPageFileInUse);
 					session.cpuLoad.push_back(cpuLoad);
 					session.connectionCount.push_back(connectionCount);
 				}
@@ -627,11 +753,16 @@ namespace uba
 			//session.lastPing = lastPing;
 			//session.memAvail = memAvail;
 			session.memTotal = memTotal;
+			// Latched, so one sample whose query failed does not retract the series
+			session.memPhysicalTotal = Max(session.memPhysicalTotal, memPhysicalTotal);
+			session.memPageFileTotal = Max(session.memPageFileTotal, memPageFileTotal);
 			session.updates.push_back(time);
 			session.networkSend.push_back(totalSend);
 			session.networkRecv.push_back(totalRecv);
 			session.ping.push_back(lastPing);
 			session.memAvail.push_back(memAvail);
+			session.memPhysicalAvail.push_back(memPhysicalAvail);
+			session.memPageFileInUse.push_back(memPageFileInUse);
 			session.cpuLoad.push_back(cpuLoad);
 			session.connectionCount.push_back(connectionCount);
 			
@@ -667,6 +798,8 @@ namespace uba
 
 			TraceView::Session& session = GetSession(out, sessionIndex);
 			session.disconnectTime = time;
+			if (!session.connectedSpans.empty() && session.connectedSpans.back().stop == ~u64(0))
+				session.connectedSpans.back().stop = time;
 			session.maxVisibleFiles = 0;
 			for (auto it = session.fetchedFiles.begin(), end = session.fetchedFiles.end(); it != end; ++it)
 				if (it->stop == ~u64(0))
@@ -681,19 +814,24 @@ namespace uba
 		case TraceType_SessionNotification:
 		{
 			u32 sessionIndex = reader.ReadU32();
-			TraceView::Session& session = GetSession(out, sessionIndex);
-			session.notification = reader.ReadString();
+			TString notification = reader.ReadString();
+			if (sessionIndex != ~0u)
+				GetSession(out, sessionIndex).notification = std::move(notification);
 			break;
 		}
 		case TraceType_SessionSummary:
 		{
 			u32 sessionIndex = reader.ReadU32();
 			u32 lineCount = reader.ReadU32();
-
-			TraceView::Session& session = GetSession(out, sessionIndex);
-			session.summary.reserve(lineCount);
+			auto* session = sessionIndex != ~0u ? &GetSession(out, sessionIndex) : nullptr;
+			if (session) session->summary.reserve(session->summary.size() + lineCount);
 			for (u32 i=0; i!=lineCount; ++i)
-				session.summary.push_back(reader.ReadString());
+			{
+				TString line = reader.ReadString();
+				if (!session) continue;
+				AppendLegacySummaryLine(session->summaryData, line);
+				session->summary.push_back(std::move(line)); // Original clipboard text stays lossless.
+			}
 			break;
 		}
 		case TraceType_ProcessAdded:
@@ -732,7 +870,11 @@ namespace uba
 				}
 			}
 
-			ProcessBegin(out, sessionIndex, id, time, std::move(desc), std::move(breadcrumbs), TraceView::ProcessType_Normal);
+			const tchar* applicationName = TC("");
+			if (out.version >= 55)
+				applicationName = out.strings[reader.Read7BitEncoded()];
+
+			ProcessBegin(out, sessionIndex, id, time, std::move(desc), std::move(breadcrumbs), TraceView::ProcessType_Normal, applicationName);
 			break;
 		}
 		case TraceType_ProcessExited:
@@ -749,10 +891,26 @@ namespace uba
 				}
 			}
 
+			auto failedLocation = m_activeProcesses.find(id);
+			if (failedLocation == m_activeProcesses.end()) return false;
+			auto location = failedLocation->second;
+			location.sessionIndex = m_sessionIndexToSession[location.sessionIndex];
 			u32 sessionIndex;
 			TraceView::Process& process = *ProcessEnd(out, sessionIndex, id, time);
 
 			process.exitCode = exitCode;
+			if (exitCode && exitCode != ProcessCancelExitCode && !process.killReason && !process.isIdle && process.type == TraceView::ProcessType_Normal)
+			{
+				out.failedProcesses.push_back(location);
+				++GetSession(out, sessionIndex).processErrorCount;
+			}
+			// Track real exit records only: connection-loss cleanup also assigns the
+			// cancellation code, but is not evidence that the build was cancelled.
+			if (exitCode == ProcessCancelExitCode && !process.isRacing && !process.killReason)
+			{
+				out.processCancellationObserved = true;
+				++out.processCancellationCount;
+			}
 
 			ProcessStats processStats;
 			SessionStats sessionStats;
@@ -825,6 +983,9 @@ namespace uba
 			reader.ReadString(reason);
 			if (out.version < 15)
 				time = reader.Read7BitEncoded();
+			u32 prevExitCode = 0;
+			if (out.version >= 54)
+				prevExitCode = reader.ReadU32();
 			TraceView::ProcessLocation& active = findIt->second;
 			auto& session = GetSession(out, active.sessionIndex);
 
@@ -867,14 +1028,32 @@ namespace uba
 					breadcrumbs = reader.ReadLongString();
 			}
 
+			if (out.version >= 54)
+			{
+				while (true)
+				{
+					auto type = (LogEntryType)reader.ReadByte();
+					if (type == 255)
+						break;
+					process.logLines.emplace_back(reader.ReadString(), type);
+				}
+			}
+
 			process.isReuse = true;
-			process.exitCode = 0u;
+			process.exitCode = prevExitCode;
 			process.stop = time;
 			process.bitmapDirty = true;
 			process.createFilesTime = processStats.createFile.time;
 			process.writeFilesTime = Max(processStats.writeFiles.time, processStats.sendFiles.time);
 
 			bool isRemote = process.isRemote;
+			if (prevExitCode && prevExitCode != ProcessCancelExitCode && !process.killReason && !process.isIdle && process.type == TraceView::ProcessType_Normal)
+			{
+				auto location = active;
+				location.sessionIndex = m_sessionIndexToSession[location.sessionIndex];
+				out.failedProcesses.push_back(location);
+				++session.processErrorCount;
+			}
 
 			processes.emplace_back();
 			auto& process2 = processes.back();
@@ -1159,6 +1338,7 @@ namespace uba
 		{
 			if (out.version < 15)
 				time = reader.Read7BitEncoded();
+			out.endMarkerSeen = true;
 			StopAllActive(out, time);
 			return false;
 		}
@@ -1242,7 +1422,7 @@ namespace uba
 			TString desc = reader.ReadString();
 			TString details = reader.ReadString();
 			u32 color =  reader.ReadU32();(void)color;
-			ProcessBegin(out, 0, id, time, std::move(desc), std::move(details), TraceView::ProcessType_Task);
+			ProcessBegin(out, 0, id, time, std::move(desc), std::move(details), TraceView::ProcessType_Task, TC(""));
 			break;
 		}
 		case TraceType_TaskHint:
@@ -1263,9 +1443,13 @@ namespace uba
 		}
 		case TraceType_ProgressUpdate:
 		{
-			out.progressProcessesTotal = u32(reader.Read7BitEncoded());
-			out.progressProcessesDone = u32(reader.Read7BitEncoded());
-			out.progressErrorCount = u32(reader.Read7BitEncoded());
+			u32 total = u32(reader.Read7BitEncoded());
+			u32 done = u32(reader.Read7BitEncoded());
+			u32 errors = u32(reader.Read7BitEncoded());
+			out.progressProcessesTotal = total;
+			out.progressProcessesDone = done;
+			out.progressErrorCount = errors;
+			if (!errors) out.progressProcessesDoneBeforeFirstError = done;
 			break;
 		}
 		case TraceType_DriveUpdate:
@@ -1325,6 +1509,7 @@ namespace uba
 				status.text = reader.ReadString();
 				status.type = (LogEntryType)reader.ReadByte();
 				status.link = reader.ReadString();
+				if (key == ((1ull << 32) | 6)) { StringBuffer<> text; out.cacheActivityObserved |= out.GetCacheStatus(text); }
 			}
 
 			break;
@@ -1338,6 +1523,12 @@ namespace uba
 			u64 stringIndex = reader.Read7BitEncoded();
 			status.text = out.strings[stringIndex];
 			status.type = LogEntryType_Info;
+			if (key == ((1ull << 32) | 6)) { StringBuffer<> text; out.cacheActivityObserved |= out.GetCacheStatus(text); }
+			break;
+		}
+		case TraceType_TitleUpdate:
+		{
+			out.title = reader.ReadString();
 			break;
 		}
 		case TraceType_TableUpdate:
@@ -1404,13 +1595,15 @@ namespace uba
 		}
 		case TraceType_CacheBeginFetch:
 		{
+			out.cacheActivityObserved = true;
 			u32 id = u32(reader.Read7BitEncoded());
 			TString desc = reader.ReadString();
-			ProcessBegin(out, 0, id, time, std::move(desc), {}, TraceView::ProcessType_CacheFetchTest);
+			ProcessBegin(out, 0, id, time, std::move(desc), {}, TraceView::ProcessType_CacheFetchTest, TC(""));
 			break;
 		}
 		case TraceType_CacheEndFetch:
 		{
+			out.cacheActivityObserved = true;
 			u32 id = u32(reader.Read7BitEncoded());
 			bool success = reader.ReadBool();
 
@@ -1441,12 +1634,14 @@ namespace uba
 		}
 		case TraceType_CacheBeginWrite:
 		{
+			out.cacheActivityObserved = true;
 			u32 processId = u32(reader.Read7BitEncoded());
 			out.cacheWrites[processId].start = time;
 			break;
 		}
 		case TraceType_CacheEndWrite:
 		{
+			out.cacheActivityObserved = true;
 			u32 processId = u32(reader.Read7BitEncoded());
 			TraceView::CacheWrite& write = out.cacheWrites[processId];
 			write.success = reader.ReadBool();
@@ -1502,7 +1697,8 @@ namespace uba
 			}
 
 			if (!handled)
-				record.entries.emplace_back(time, startTime, text); 
+				record.entries.emplace_back(time, startTime, text);
+			++record.entriesRevision;
 			break;
 		}
 		case TraceType_CacheSummary:
@@ -1512,7 +1708,10 @@ namespace uba
 			u32 lineCount = reader.ReadU32();
 			cacheSummary.lines.reserve(lineCount);
 			for (u32 i=0; i!=lineCount; ++i)
+			{
 				cacheSummary.lines.push_back(reader.ReadString());
+				AppendLegacySummaryLine(cacheSummary.data, cacheSummary.lines.back());
+			}
 			break;
 		}
 		case TraceType_SchedulerUpdate:
@@ -1562,6 +1761,7 @@ namespace uba
 			process.exitCode = ~0u;
 			process.stop = stopTime;
 			process.bitmapDirty = true;
+			out.unfinishedProcessesAtEnd |= !process.isIdle; // A worker waiting for work is not unfinished work
 		}
 
 		for (auto& pair : m_activeWorkRecords)
@@ -1580,6 +1780,7 @@ namespace uba
 		out.Clear();
 		m_activeProcesses.clear();
 		m_activeWorkRecords.clear();
+		m_lastEventTime = 0;
 		m_sessionIndexToSession.clear();
 	}
 
@@ -1590,16 +1791,19 @@ namespace uba
 		if (m_hostProcess)
 			CloseHandle(m_hostProcess);
 #else
-		u64 unmapSize = 128 * 1024 * 1024;
+		u64 unmapSize = m_memoryCapacity;
 #endif
 		m_hostProcess = 0;
 
-		if (m_memoryBegin)
+		if (m_memoryBegin && !m_retainedData)
 			FileMapping_Unmap(m_logger, m_memoryBegin, unmapSize, TC("TraceReader"));
 		m_memoryBegin = nullptr;
-		if (m_memoryHandle.IsValid())
+		if (m_memoryHandle.IsValid() && !m_retainedData)
 			FileMapping_Close(m_logger, m_memoryHandle, TC("TraceReader"));
 		m_memoryHandle = {};
+		m_memoryPos = m_memoryEnd = nullptr;
+		m_memoryCapacity = 0;
+		m_retainedData.reset();
 		m_namedTrace.clear();
 	}
 
@@ -1640,7 +1844,7 @@ namespace uba
 		return nullptr;
 	}
 
-	TraceView::Process* TraceReader::ProcessBegin(TraceView& out, u32 sessionIndex, u32 id, u64 time, TString&& description, TString&& breadcrumbs, TraceView::ProcessType type)
+	TraceView::Process* TraceReader::ProcessBegin(TraceView& out, u32 sessionIndex, u32 id, u64 time, TString&& description, TString&& breadcrumbs, TraceView::ProcessType type, const tchar* applicationName)
 	{
 		TraceView::Processor* processor = nullptr;
 		TraceView::Session& session = GetSession(out, sessionIndex);
@@ -1679,6 +1883,7 @@ namespace uba
 
 		process.id = id;
 		process.type = type;
+		process.application = applicationName;
 		process.description = std::move(description);
 		process.breadcrumbs = std::move(breadcrumbs);
 		process.start = time;

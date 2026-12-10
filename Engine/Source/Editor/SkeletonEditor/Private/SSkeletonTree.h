@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 
 #pragma once
@@ -73,6 +74,7 @@ public:
 	/** ISkeletonTree interface */
 	virtual void Refresh() override;
 	virtual void RefreshFilter() override;
+	virtual void ClearSearchText() override;
 	virtual TSharedRef<class IEditableSkeleton> GetEditableSkeleton() const override { return EditableSkeleton.Pin().ToSharedRef(); }
 	virtual TSharedPtr<class IPersonaPreviewScene> GetPreviewScene() const override { return PreviewScene.Pin(); }
 	virtual void SetSkeletalMesh(USkeletalMesh* NewSkeletalMesh) override;
@@ -199,8 +201,8 @@ private:
 	/** Called to create the filter menu */
 	void RegisterFilterMenu();
 
-	/** Function to copy selected bone name to the clipboard */
-	void OnCopyBoneNames();
+	/** Copies the selected bones to the clipboard as FBoneReference array text */
+	void OnCopyBoneReferences();
 
 	/** Function to reset the transforms of selected bones */
 	void OnResetBoneTransforms(const bool bSelectedOnly = true);

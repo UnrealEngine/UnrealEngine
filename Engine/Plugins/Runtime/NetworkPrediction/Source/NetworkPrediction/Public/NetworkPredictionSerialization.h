@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -147,7 +148,7 @@ public:
 				{
 					for (int32 DroppedFrame = ServerRecvData.LastRecvFrame+1; DroppedFrame < Frame; ++DroppedFrame)
 					{
-						UE_NP_TRACE_SYSTEM_FAULT("Gap in input stream detected on server. Client frames involved: LastConsumedFrame: %d LastRecvFrame: %d. DroppedFrame: %d", ServerRecvData.LastConsumedFrame, ServerRecvData.LastRecvFrame, DroppedFrame);
+						UE_NP_TRACE_SYSTEM_FAULTF("Gap in input stream detected on server. Client frames involved: LastConsumedFrame: %d LastRecvFrame: %d. DroppedFrame: %d", ServerRecvData.LastConsumedFrame, ServerRecvData.LastRecvFrame, DroppedFrame);
 						if (DroppedFrame > 0)
 						{
 							// FixedTick can't skip frames like independent, so copy previous input
@@ -160,12 +161,12 @@ public:
 
 					if (!NetworkPredictionCVars::EnableTimeDilation->GetBool())
 					{
-						UE_NP_TRACE_SYSTEM_FAULT("Recovering from input stream starvation on server. Advancing over dropped client frames [%d-%d]", ServerRecvData.LastConsumedFrame + 1, StartFrame - 1);
+						UE_NP_TRACE_SYSTEM_FAULTF("Recovering from input stream starvation on server. Advancing over dropped client frames [%d-%d]", ServerRecvData.LastConsumedFrame + 1, StartFrame - 1);
 						ServerRecvData.LastConsumedFrame = StartFrame - 1;
 					}
 					else
 					{
-						UE_NP_TRACE_SYSTEM_FAULT("Recovering from input stream starvation on server. Advancing over dropped client frame %d", ServerRecvData.LastConsumedFrame + 1);
+						UE_NP_TRACE_SYSTEM_FAULTF("Recovering from input stream starvation on server. Advancing over dropped client frame %d", ServerRecvData.LastConsumedFrame + 1);
 					}
 				}
 
@@ -285,7 +286,7 @@ public:
 				for (int32 DroppedFrame = ServerRecvData.LastRecvFrame+1; DroppedFrame < Frame; ++DroppedFrame)
 				{
 					// FIXME: trace ID has to be better
-					UE_NP_TRACE_SYSTEM_FAULT("Gap in input stream detected on server. LastRecvFrame: %d. New Frame: %d", ServerRecvData.LastRecvFrame, DroppedFrame);
+					UE_NP_TRACE_SYSTEM_FAULTF("Gap in input stream detected on server. LastRecvFrame: %d. New Frame: %d", ServerRecvData.LastRecvFrame, DroppedFrame);
 					ServerRecvData.InputBuffer[DroppedFrame].DeltaTimeMS = 0;
 				}
 

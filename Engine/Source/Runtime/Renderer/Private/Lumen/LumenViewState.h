@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 	LumenViewState.h:
@@ -183,6 +184,8 @@ public:
 	TRefCountPtr<IPooledRenderTarget> SpecularAndSecondMomentHistory;
 	TRefCountPtr<IPooledRenderTarget> NumFramesAccumulatedHistory;
 
+	TRefCountPtr<IPooledRenderTarget> DepthWithTranslucencyHistory;
+
 	uint32 HistoryFrameIndex = 0;
 	FIntRect HistoryViewRect = FIntRect(0, 0, 0, 0);
 	FVector4f HistoryScreenPositionScaleBias = FVector4f(1.0f, 1.0f, 0.0f, 0.0f);
@@ -194,6 +197,7 @@ public:
 	{
 		SpecularAndSecondMomentHistory.SafeRelease();
 		NumFramesAccumulatedHistory.SafeRelease();
+		DepthWithTranslucencyHistory.SafeRelease();
 	}
 
 #if WITH_MGPU
@@ -204,6 +208,7 @@ public:
 
 		TRANSFER_LUMEN_RESOURCE(SpecularAndSecondMomentHistory);
 		TRANSFER_LUMEN_RESOURCE(NumFramesAccumulatedHistory);
+		TRANSFER_LUMEN_RESOURCE(DepthWithTranslucencyHistory);
 
 		#undef TRANSFER_LUMEN_RESOURCE
 	}
@@ -268,6 +273,8 @@ public:
 	TRefCountPtr<FRDGPooledBuffer> ProbeInterpolationMisses;
 	TRefCountPtr<FRDGPooledBuffer> ProbeAdaptiveIndices;
 	TRefCountPtr<FRDGPooledBuffer> ProbeValid;
+	TRefCountPtr<FRDGPooledBuffer> AllocatedProbeData;
+	TRefCountPtr<FRDGPooledBuffer> DispatchAllocatedProbesIndirectArgs;
 
 	void ReleaseTextures()
 	{
@@ -288,6 +295,8 @@ public:
 		ProbeInterpolationMisses.SafeRelease();
 		ProbeAdaptiveIndices.SafeRelease();
 		ProbeValid.SafeRelease();
+		AllocatedProbeData.SafeRelease();
+		DispatchAllocatedProbesIndirectArgs.SafeRelease();
 	}
 
 #if WITH_MGPU
@@ -312,11 +321,30 @@ public:
 		TRANSFER_LUMEN_RESOURCE(ProbeInterpolationMisses);
 		TRANSFER_LUMEN_RESOURCE(ProbeAdaptiveIndices);
 		TRANSFER_LUMEN_RESOURCE(ProbeValid);
+		TRANSFER_LUMEN_RESOURCE(AllocatedProbeData);
+		TRANSFER_LUMEN_RESOURCE(DispatchAllocatedProbesIndirectArgs);
 
 		#undef TRANSFER_LUMEN_RESOURCE
 	}
 #endif  // WITH_MGPU
 
+	uint64 GetGPUSizeBytes(bool bLogSizes) const;
+};
+
+class FLumenWorldCacheState
+{
+public:
+	TRefCountPtr<FRDGPooledBuffer> HashTable;
+	TRefCountPtr<FRDGPooledBuffer> Header;
+	TRefCountPtr<FRDGPooledBuffer> Lighting;
+	TRefCountPtr<FRDGPooledBuffer> Accumulation;
+
+	uint32 MaxEntries = 0;
+	EPixelFormat LightingFormat = PF_Unknown;
+	float CellSize = 0.0f;
+	FVector LastUpdateCacheOrigin = FVector::ZeroVector;
+
+	void SafeRelease();
 	uint64 GetGPUSizeBytes(bool bLogSizes) const;
 };
 
@@ -339,6 +367,8 @@ public:
 	FRadianceCacheState RadianceCacheState;
 	FRadianceCacheState TranslucencyVolumeRadianceCacheState;
 
+	FLumenWorldCacheState WorldCache;
+
 	void SafeRelease()
 	{
 		ScreenProbeGatherState.SafeRelease();
@@ -353,6 +383,8 @@ public:
 		RadianceCacheState.ReleaseTextures();
 		TranslucencyVolumeRadianceCacheState.ReleaseTextures();
 		PrevTranslucencyGridSize = FIntVector::ZeroValue;
+
+		WorldCache.SafeRelease();
 	}
 
 #if WITH_MGPU

@@ -1,8 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
 #include "CoreMinimal.h"
+#include "AudioDeviceHandle.h"
 #include "AudioMixerBuffer.h"
 #include "AudioMixerSourceManager.h"
 #include "Sound/SoundWave.h"
@@ -60,7 +62,9 @@ namespace Audio
 		float StartTime = 0.0f;
 		bool bIsSeeking = false;
 		bool bForceSyncDecode = false;
+		bool bBlockForChunkLoads = false;
 		bool bIsPreviewSound = false;
+		EDeviceRenderMode RenderMode = EDeviceRenderMode::Realtime;
 	};
 
 	/** Class which handles decoding audio for a particular source buffer. */
@@ -128,7 +132,10 @@ namespace Audio
 		// Begin and end generation on the audio render thread (audio mixer only)
 		void OnBeginGenerate();
 		void OnEndGenerate();
-		void ClearWave() { SoundWave = nullptr; }
+		void ClearWave();
+
+		// Releases this source's exclusive claim on rendering its procedural sound wave, if it holds one.
+		void ReleaseProceduralRenderClaim();
 
 #if ENABLE_AUDIO_DEBUG
 		double GetCPUCoreUtilization() const;
@@ -152,6 +159,10 @@ namespace Audio
 		void DeleteDecoder();
 		void ConnectToBuses();
 
+		// Claims exclusive rendering of SoundWave for this source. Returns true if this source holds the claim.
+		// Must be called with SoundWaveCritSec held.
+		bool TryClaimProceduralRender();
+
 		int32 NumBuffersQueued;
 		FRawPCMDataBuffer RawPCMDataBuffer;
 
@@ -173,6 +184,10 @@ namespace Audio
 		FName WaveName;
 		uint64 AsyncTaskStartTimeInCycles=0;
 
+		// The wave this source holds the exclusive procedural render claim on, if any. Kept separately from
+		// SoundWave so the claim can still be released after the wave pointer is cleared.
+		const USoundWave* ProceduralRenderClaimWave = nullptr;
+
 #if ENABLE_AUDIO_DEBUG
 		int32 SampleRate = 0;
 		std::atomic<double> CPUCoreUtilization = 0.0;
@@ -193,8 +208,10 @@ namespace Audio
 		uint32 bProcedural : 1;
 		uint32 bIsBus : 1;
 		uint32 bForceSyncDecode : 1;
+		uint32 bBlockForChunkLoads : 1;
 		uint32 bHasError : 1;
-		
+		uint32 bHasWarnedProceduralRenderClaim : 1;
+
 		virtual bool OnBeginDestroy(class USoundWave* Wave) override;
 		virtual bool OnIsReadyForFinishDestroy(class USoundWave* Wave) const override;
 		virtual void OnFinishDestroy(class USoundWave* Wave) override;

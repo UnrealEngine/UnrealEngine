@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Widgets/Input/SEditableText.h"
 #include "Framework/Text/TextEditHelper.h"
@@ -41,6 +42,10 @@ void SEditableText::PrivateRegisterAttributes(FSlateAttributeInitializer& Attrib
 		.OnValueChanged(FSlateAttributeDescriptor::FAttributeValueChangedDelegate::CreateStatic(FInvalidation::SynchronizeTextStyle));
 	SLATE_ADD_MEMBER_ATTRIBUTE_DEFINITION(AttributeInitializer, BackgroundImageSelectedAttribute, EInvalidateWidgetReason::Layout)
 		.OnValueChanged(FSlateAttributeDescriptor::FAttributeValueChangedDelegate::CreateStatic(FInvalidation::SynchronizeTextStyle));
+	SLATE_ADD_MEMBER_ATTRIBUTE_DEFINITION(AttributeInitializer, SelectedBackgroundColorAttribute, EInvalidateWidgetReason::Paint)
+		.OnValueChanged(FSlateAttributeDescriptor::FAttributeValueChangedDelegate::CreateStatic(FInvalidation::SynchronizeTextStyle));
+	SLATE_ADD_MEMBER_ATTRIBUTE_DEFINITION(AttributeInitializer, HintColorAndOpacityAttribute, EInvalidateWidgetReason::Paint)
+		.OnValueChanged(FSlateAttributeDescriptor::FAttributeValueChangedDelegate::CreateStatic(FInvalidation::SynchronizeTextStyle));
 }
 
 SEditableText::SEditableText()
@@ -48,6 +53,8 @@ SEditableText::SEditableText()
 	, FontAttribute(*this)
 	, ColorAndOpacityAttribute(*this)
 	, BackgroundImageSelectedAttribute(*this)
+	, SelectedBackgroundColorAttribute(*this)
+	, HintColorAndOpacityAttribute(*this)
 	, bIsPasswordAttribute(*this, false)
 	, MinDesiredWidthAttribute(*this, 0.0f)
 {
@@ -88,6 +95,10 @@ void SEditableText::Construct( const FArguments& InArgs )
 	TextStyle.Font = InArgs._Style->Font;
 	TextStyle.ColorAndOpacity = InArgs._Style->ColorAndOpacity;
 	TextStyle.HighlightShape = InArgs._Style->BackgroundImageSelected;
+	if (InArgs._Style->SelectedBackgroundColor.IsColorSpecified())
+	{
+		TextStyle.SelectedBackgroundColor = InArgs._Style->SelectedBackgroundColor;
+	}
 
 	PlainTextMarshaller = FPlainTextLayoutMarshaller::Create();
 
@@ -97,6 +108,7 @@ void SEditableText::Construct( const FArguments& InArgs )
 	SlateEditableTextLayout.Construct(InArgs._Text, TextStyle, InArgs._TextShapingMethod, InArgs._TextFlowDirection, FCreateSlateTextLayout(), PlainTextMarshaller.ToSharedRef(), MoveTemp(HintTextMarshaller));
 	SlateEditableTextLayout.SetCursorBrush(InArgs._CaretImage.IsSet() ? InArgs._CaretImage : &InArgs._Style->CaretImage);
 	SlateEditableTextLayout.SetCompositionBrush(InArgs._BackgroundImageComposing.IsSet() ? InArgs._BackgroundImageComposing : &InArgs._Style->BackgroundImageComposing);
+	SlateEditableTextLayout.SetHintColorAndOpacity(InArgs._Style->HintColorAndOpacity);
 	SlateEditableTextLayout.SetDebugSourceInfo(TAttribute<FString>::Create(TAttribute<FString>::FGetter::CreateLambda([this]{ return FReflectionMetaData::GetWidgetDebugInfo(this); })));
 	SlateEditableTextLayout.SetOverflowPolicy(InArgs._OverflowPolicy);
 	SlateEditableTextLayout.SetFontFacesLoadingPaintPolicy(InArgs._FontFacesLoadingPaintPolicy);
@@ -112,6 +124,8 @@ void SEditableText::Construct( const FArguments& InArgs )
 	SetSearchText(InArgs._SearchText);
 	SetFont(InArgs._Font);
 	SetBackgroundImageSelected(InArgs._BackgroundImageSelected);
+	SetSelectedBackgroundColor(InArgs._SelectedBackgroundColor);
+	SetHintColorAndOpacity(InArgs._HintColorAndOpacity);
 	SetColorAndOpacity(InArgs._ColorAndOpacity);
 	SetJustification(InArgs._Justification);
 
@@ -156,6 +170,16 @@ void SEditableText::SetTextStyle( const FEditableTextStyle& InNewTextStyle )
 	ColorAndOpacityAttribute.Assign(*this, InNewTextStyle.ColorAndOpacity);
 	bIsBackgroundImageSelectedAttrSet = true;
 	BackgroundImageSelectedAttribute.Assign(*this, &InNewTextStyle.BackgroundImageSelected);
+	if (InNewTextStyle.SelectedBackgroundColor.IsColorSpecified())
+	{
+		bIsSelectedBackgroundColorAttrSet = true;
+		SelectedBackgroundColorAttribute.Assign(*this, InNewTextStyle.SelectedBackgroundColor);
+	}
+	if (InNewTextStyle.HintColorAndOpacity.IsColorSpecified())
+	{
+		bIsHintColorAndOpacityAttrSet = true;
+		HintColorAndOpacityAttribute.Assign(*this, InNewTextStyle.HintColorAndOpacity);
+	}
 }
 
 void SEditableText::SetTextBlockStyle(const FTextBlockStyle* InTextStyle)
@@ -393,6 +417,18 @@ void SEditableText::SetBackgroundImageSelected(TAttribute<const FSlateBrush*> In
 	BackgroundImageSelectedAttribute.Assign(*this, MoveTemp(InBackgroundImageSelected));
 }
 
+void SEditableText::SetSelectedBackgroundColor(TAttribute<FSlateColor> InSelectedBackgroundColor)
+{
+	bIsSelectedBackgroundColorAttrSet = InSelectedBackgroundColor.IsSet();
+	SelectedBackgroundColorAttribute.Assign(*this, MoveTemp(InSelectedBackgroundColor));
+}
+
+void SEditableText::SetHintColorAndOpacity(TAttribute<FSlateColor> InHintColorAndOpacity)
+{
+	bIsHintColorAndOpacityAttrSet = InHintColorAndOpacity.IsSet();
+	HintColorAndOpacityAttribute.Assign(*this, MoveTemp(InHintColorAndOpacity));
+}
+
 void SEditableText::SetMinDesiredWidth(TAttribute<float> InMinDesiredWidth)
 {
 	MinDesiredWidthAttribute.Assign(*this, MoveTemp(InMinDesiredWidth));
@@ -572,10 +608,28 @@ void SEditableText::SynchronizeTextStyle()
 		}
 	}
 
+	// Sync from the selected-background-color override
+	if (bIsSelectedBackgroundColorAttrSet)
+	{
+		const FSlateColor& NewSelectedBackgroundColor = SelectedBackgroundColorAttribute.Get();
+		if (NewTextStyle.SelectedBackgroundColor != NewSelectedBackgroundColor)
+		{
+			NewTextStyle.SelectedBackgroundColor = NewSelectedBackgroundColor;
+			bTextStyleChanged = true;
+		}
+	}
+
 	if (bTextStyleChanged)
 	{
 		SlateEditableTextLayout.SetTextStyle(NewTextStyle);
 		SlateEditableTextLayout.ForceRefreshTextLayout(SlateEditableTextLayout.GetEditableText());
+	}
+
+	// Hint text color & opacity is stored on the layout directly (not in FTextBlockStyle), so sync
+	// it independently of the bTextStyleChanged path above.
+	if (bIsHintColorAndOpacityAttrSet)
+	{
+		SlateEditableTextLayout.SetHintColorAndOpacity(HintColorAndOpacityAttribute.Get());
 	}
 }
 
@@ -768,6 +822,16 @@ FSlateColor SEditableText::GetColorAndOpacity() const
 const FSlateBrush* SEditableText::GetBackgroundImageSelected() const
 {
 	return BackgroundImageSelectedAttribute.Get();
+}
+
+FSlateColor SEditableText::GetSelectedBackgroundColor() const
+{
+	return SelectedBackgroundColorAttribute.Get();
+}
+
+FSlateColor SEditableText::GetHintColorAndOpacity() const
+{
+	return HintColorAndOpacityAttribute.Get();
 }
 
 float SEditableText::GetMinDesiredWidth() const

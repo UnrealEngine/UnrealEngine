@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 	UObjectGlobals.h: Unreal object system globals.
@@ -6,6 +7,7 @@
 
 #pragma once
 
+#include "AutoRTFM/Defines.h"
 #include "Concepts/SameAs.h"
 #include "Containers/Array.h"
 #include "Containers/ArrayView.h"
@@ -994,6 +996,7 @@ AUTORTFM_DISABLE COREUOBJECT_API void GatherUnreachableObjects(bool bForceSingle
 
 /**
  * Returns whether an incremental reachability analysis is still pending/ in progress.
+ * Always returns false when UE_WITH_GC_BARRIER=0
  *
  * @return	true if incremental reachability analysis needs to be kicked off or is currently in progress, false othwerise.
  */
@@ -1294,7 +1297,7 @@ bool StaticAllocateObjectErrorTests( const UClass* Class, UObject* InOuter, FNam
  * @param GCGuard		Special synchronization object that prevents GC from running when reconstructing an object on top of existing one
  * @return	a pointer to a fully initialized object of the specified class.
  */
-COREUOBJECT_API UObject* StaticAllocateObject(const UClass* Class, UObject* InOuter, FName Name, EObjectFlags SetFlags, EInternalObjectFlags InternalSetFlags = EInternalObjectFlags::None, bool bCanReuseSubobjects = false, bool* bOutReusedSubobject = nullptr, UPackage* ExternalPackage = nullptr, int32 SerialNumber = 0, FRemoteObjectId RemoteId = FRemoteObjectId(), class FGCReconstructionGuard* GCGuard = nullptr);
+COREUOBJECT_API UObject* StaticAllocateObject(const UClass* Class, UObject* InOuter, FName Name, EObjectFlags SetFlags, EInternalObjectFlags InternalSetFlags = EInternalObjectFlags::None, bool bCanReuseSubobjects = false, bool* bOutReusedSubobject = nullptr, UPackage* ExternalPackage = nullptr, int32 SerialNumber = 0, FRemoteObjectId RemoteId = FRemoteObjectId(), class FGCReconstructionGuard* GCGuard = nullptr, UObject* InTemplate = nullptr);
 
 /** FObjectInitializer options */
 enum class EObjectInitializerOptions
@@ -1306,6 +1309,9 @@ enum class EObjectInitializerOptions
 ENUM_CLASS_FLAGS(EObjectInitializerOptions)
 
 class FGCObject;
+
+template<class T>
+AUTORTFM_INFER void InternalConstructor( const FObjectInitializer& X );
 
 /**
  * Internal class to finalize UObject creation (initialize properties) after the real C++ constructor is called.
@@ -2528,7 +2534,7 @@ public:
 };
 
 /** Used by garbage collector to collect references via virtual AddReferencedObjects calls */
-class FReferenceCollector
+class AUTORTFM_OVERRIDE_MAY_DISABLE FReferenceCollector
 {
 public:
 	COREUOBJECT_API virtual ~FReferenceCollector();
@@ -3281,6 +3287,10 @@ enum class ECompiledInUObjectsRegisteredStatus
 	// All pending registrations and CDO creation has been done.  Calls to FindObject<> for all pending registrations will return the UObject 
 	// in question.  The CDO will also be available for any registered UClasses.
 	PostCDO,
+
+	// All pending registrations are been done, but preemptive CDO creation was skipped.  Calls to FindObject<> for all pending registrations 
+	// will return the UObject in question.  The CDO will be lazily created on-demand.
+	SkippedCDO,
 };
 
 /**
@@ -3385,6 +3395,18 @@ struct FCoreUObjectDelegates
 	DECLARE_MULTICAST_DELEGATE_OneParam(FOnEndLoadPackage, const FEndLoadPackageContext&);
 	static COREUOBJECT_API FOnEndLoadPackage OnEndLoadPackage;
 #endif // WITH_EDITOR || UE_ENABLE_ASSET_READ_LOGGER
+
+#if WITH_EDITOR
+	/**
+	 * Called on the game thread when a package loading from its uncooked file imports from a script package
+	 * (/Script/<Module>), before the import resolves, whether or not that package exists yet: a module's classes can be
+	 * registered, because another module links it, without the module having started. Lets a host that starts modules
+	 * after its boot start the module behind the package; if the package exists afterwards, the import uses it.
+	 * Not called for cooked packages.
+	 */
+	DECLARE_MULTICAST_DELEGATE_OneParam(FOnImportScriptPackage, FName /*ScriptPackageName*/);
+	static COREUOBJECT_API FOnImportScriptPackage OnImportScriptPackage;
+#endif // WITH_EDITOR
 
 	/** Callback when a package finishes loading via the async loader. Available in all builds (including shipping).
 	 *  This fires for each package that completes loading, providing the loaded UPackage.
@@ -3983,7 +4005,7 @@ namespace UECodeGen_Private
 
 	struct FVerseEnumParams : FEnumParams
 	{
-		const char*					QaulifiedName;
+		const char*					QualifiedName;
 		const FVniTypeDesc*			NativeTypeDesc;
 	};
 
@@ -3995,8 +4017,9 @@ namespace UECodeGen_Private
 		const char*                         NameUTF8;
 		const FPropertyParamsBase* const*   PropertyArray;
 		uint16                              NumProperties;
-		uint16                              SizeOf;
-		uint8                               AlignOf;
+		// uint16                           Padding;
+		uint32                              UnpaddedSizeOf : 24; // size excluding trailing padding where possible - see DataSizeOf<>() in AlignmentTemplates.h
+		uint32                              AlignOf : 8;
 		EObjectFlags                        ObjectFlags;
 		uint32                              StructFlags; // EStructFlags
 #if WITH_METADATA
@@ -4007,7 +4030,7 @@ namespace UECodeGen_Private
 
 	struct FVerseStructParams : FStructParams
 	{
-		const char*							QaulifiedName;
+		const char*							QualifiedName;
 		const FVniTypeDesc*					NativeTypeDesc;
 		uint32								VerseClassFlags;
 	};

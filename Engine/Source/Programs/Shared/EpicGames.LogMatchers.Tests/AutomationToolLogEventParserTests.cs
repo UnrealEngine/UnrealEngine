@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 using System;
 using System.Collections.Generic;
@@ -788,6 +789,55 @@ namespace EpicGames.LogMatchers.Tests
 			Assert.AreEqual(2, logEvents.Count);
 			Assert.AreEqual(KnownLogEvents.Engine_LogChannel, logEvents[0].Id);
 			Assert.AreEqual(KnownLogEvents.Engine_LogChannel, logEvents[1].Id);
+		}
+
+		[TestMethod]
+		public void VerseBuildEventMatcher()
+		{
+			// Verse script diagnostics emitted via SolBuildDiagnostic.cpp's UE_LOGFMT_NSLOC.
+			// Error and warning severities should both stamp Verse_Build with file annotation.
+			string[] lines =
+			[
+				@"LogVerseBuild: Error: D:/build/Lyra/UEFNProjects/Lyra/Content/BoostPad/boost_pad_fx_component.verse(103,21, 103,67): Script error 3512: This invocation calls a function that has the 'dictates' effect, which is not allowed by its context.",
+				@"LogVerseBuild: Warning: D:/build/Lyra/UEFNProjects/Lyra/Content/Util/scene_graph_extensions.verse(96,5, 96,30): Script warning 2009: deprecated",
+			];
+
+			List<LogEvent> logEvents = Parse(lines);
+			Assert.AreEqual(2, logEvents.Count);
+			CheckEventGroup(logEvents.Slice(0, 1), 0, 1, LogLevel.Error, KnownLogEvents.Verse_Build);
+			CheckEventGroup(logEvents.Slice(1, 1), 1, 1, LogLevel.Warning, KnownLogEvents.Verse_Build);
+		}
+
+		[TestMethod]
+		public void VerseBuildEventMatcher_PreemptsLogChannelMatcher()
+		{
+			// LogChannelEventMatcher would otherwise claim any "Log*: Error:" line as Engine_LogChannel.
+			// VerseBuildEventMatcher returns LogEventPriority.High vs LogChannel's Low, so the parser
+			// must pick the Verse_Build match.
+			string[] lines =
+			[
+				@"LogVerseBuild: Error: boost_pad_fx_component.verse(107,9, 107,15): Script error 3512: dictates",
+			];
+
+			List<LogEvent> logEvents = Parse(lines);
+			Assert.AreEqual(1, logEvents.Count);
+			Assert.AreEqual(KnownLogEvents.Verse_Build, logEvents[0].Id);
+			Assert.AreNotEqual(KnownLogEvents.Engine_LogChannel, logEvents[0].Id);
+		}
+
+		[TestMethod]
+		public void VerseBuildEventMatcher_OtherLogCategoriesUnaffected()
+		{
+			// Non-Verse log categories must not be claimed by VerseBuildEventMatcher; they fall through
+			// to whichever handler normally claims them (Engine_LogChannel here).
+			string[] lines =
+			[
+				@"LogShooterGame: Error: Some unrelated game-side error",
+			];
+
+			List<LogEvent> logEvents = Parse(lines);
+			Assert.AreEqual(1, logEvents.Count);
+			Assert.AreEqual(KnownLogEvents.Engine_LogChannel, logEvents[0].Id);
 		}
 
 		[TestMethod]

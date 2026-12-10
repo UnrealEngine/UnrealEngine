@@ -1,16 +1,17 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "TessellationTable.h"
 #include "NaniteDefinitions.h"
 #include "Misc/Paths.h"
 #include "HAL/FileManager.h"
+#include "Misc/OutputDeviceRedirector.h"
 
 #define NANITE_BUILD_TESSELLATION_TABLE 0
 
 #if NANITE_BUILD_TESSELLATION_TABLE
 #include "DynamicMesh/DynamicMesh3.h"
 #include "TriangleUtil.h"
-#include "Misc/OutputDeviceRedirector.h"
 
 #ifdef _MSC_VER
 #pragma warning(disable : 6385)
@@ -90,6 +91,16 @@ FTessellationTable::FTessellationTable()
 	TUniquePtr< FArchive > Ar( IFileManager::Get().CreateFileWriter( *FilePath ) );
 #else
 	TUniquePtr< FArchive > Ar( IFileManager::Get().CreateFileReader( *FilePath ) );
+	if( !Ar )
+	{
+		// A game whose content has no tessellated (displaced) Nanite material may leave TessellationTable.bin out of its staged
+		// files. The raster passes still bind the two buffers, so each gets one zero element, which nothing reads while no
+		// material tessellates.
+		GLog->Logf( ELogVerbosity::Warning, TEXT("TessellationTable: %s was not found; Nanite tessellation has no table (tessellated materials will not render correctly)"), *FilePath );
+		OffsetTable.SetNumZeroed( 1 );
+		VertsAndIndexes.SetNumZeroed( 1 );
+		return;
+	}
 #endif
 
 	*Ar << OffsetTable;

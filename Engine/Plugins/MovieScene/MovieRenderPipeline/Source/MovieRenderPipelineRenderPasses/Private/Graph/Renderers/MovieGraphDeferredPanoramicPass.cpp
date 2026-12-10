@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Graph/Renderers/MovieGraphDeferredPanoramicPass.h"
 
@@ -244,16 +245,21 @@ static void GetFieldOfView(float& OutHorizontal, float& OutVertical)
 	OutVertical = 90.f;
 }
 
-static FIntPoint GetPaneResolution(const FIntPoint& InSize)
+static float GetHorizontalCoverageDegrees(const EMoviePipelinePanoramicMode InMode)
+{
+	return InMode == EMoviePipelinePanoramicMode::Pano180 ? 180.f : 360.f;
+}
+
+static FIntPoint GetPaneResolution(const FIntPoint& InSize, const float InHorizontalCoverageDegrees)
 {
 	// We calculate a different resolution than the final output resolution.
 	float HorizontalFoV;
 	float VerticalFoV;
 	GetFieldOfView(HorizontalFoV, VerticalFoV);
 
-	// Horizontal FoV is a proportion of the global horizontal resolution
+	// Horizontal FoV is a proportion of the horizontal arc the output covers (360 for a full sphere, 180 for a front-facing pano).
 	// ToDo: We might have to check which is higher, if numVerticalPanes > numHorizontalPanes this math might be backwards.
-	float HorizontalRes = (HorizontalFoV / 360.0f) * InSize.X;
+	float HorizontalRes = (HorizontalFoV / InHorizontalCoverageDegrees) * InSize.X;
 	float Intermediate = FMath::Tan(FMath::DegreesToRadians(VerticalFoV) * 0.5f) / FMath::Tan(FMath::DegreesToRadians(HorizontalFoV) * 0.5f);
 	float VerticalRes = HorizontalRes * Intermediate;
 
@@ -450,9 +456,21 @@ void FMovieGraphDeferredPanoramicPass::Render(const FMovieGraphTraversalContext&
 		return;
 	}
 
-	// Get the original desired output reoslution, which will then be modified to fit the correct ratio required for panoramic images (2:1)
+	UMovieGraphDeferredPanoramicNode* ParentNodeThisFrame = CastChecked<UMovieGraphDeferredPanoramicNode>(GetParentNode(InTimeData.EvaluatedConfig));
+
+	// The panoramic mode controls how much of the scene we capture horizontally (360 = full sphere, 180 = front hemisphere).
+	const float HorizontalCoverageDegrees = GetHorizontalCoverageDegrees(ParentNodeThisFrame->PanoramicMode);
+
+	// A partial arc (180) is defined relative to the camera's forward direction, so its panes only blend into the
+	// equirectangular map correctly when they follow the camera orientation. If the user disabled that, force it back on
+	// (the result would otherwise be cropped and off-center) and warn once below.
+	const bool bForceFollowCamera = ParentNodeThisFrame->PanoramicMode == EMoviePipelinePanoramicMode::Pano180 && !ParentNodeThisFrame->bFollowCameraOrientation;
+	const bool bEffectiveFollowCamera = ParentNodeThisFrame->bFollowCameraOrientation || bForceFollowCamera;
+
+	// Get the original desired output resolution. The output width is mapped across the horizontal arc above, so a 360 pano
+	// expects a 2:1 resolution and a 180 pano a 1:1 resolution (see the warning logged below).
 	FIntPoint DesiredOutputResolution = UMovieGraphBlueprintLibrary::GetDesiredOutputResolution(InTimeData.EvaluatedConfig, 0.f);
-	const FIntPoint PaneResolution = GetPaneResolution(DesiredOutputResolution);
+	const FIntPoint PaneResolution = GetPaneResolution(DesiredOutputResolution, HorizontalCoverageDegrees);
 
 	// Each tile has its own Temporal/Spatial accumulation buffer, and then when all of the samples have finished rendering,
 	// instead of passing them to the Movie Graph Output Builder, we pass them to this one, which performs the blending,
@@ -463,8 +481,6 @@ void FMovieGraphDeferredPanoramicPass::Render(const FMovieGraphTraversalContext&
 		// available during the Setup function.
 		PanoramicOutputBlender = MakeShared<FMovieGraphPanoramicBlender>(GraphRenderer->GetOwningGraph()->GetOutputMerger(), DesiredOutputResolution);
 	}
-
-	UMovieGraphDeferredPanoramicNode* ParentNodeThisFrame = CastChecked<UMovieGraphDeferredPanoramicNode>(GetParentNode(InTimeData.EvaluatedConfig));
 
 	// The outer rendering system takes care of allocating one of these per camera rendered,
 	// but we need to know if we're rendering all cameras to pick up the correct post-process settings.
@@ -494,6 +510,19 @@ void FMovieGraphDeferredPanoramicPass::Render(const FMovieGraphTraversalContext&
 			PaneResolution.X, PaneResolution.Y, ParentNodeThisFrame->NumHorizontalSteps, ParentNodeThisFrame->NumVerticalSteps,
 			ParentNodeThisFrame->GetEnablePageToSystemMemory(), AutoExposureViewStates.Num() > 0);
 
+		// The output width is stretched across the horizontal arc and the height across the full 180 vertical, so a 180 pano
+		// only looks correct with a square output. Warn rather than silently distort if the user left a 2:1 (360) resolution.
+		if (ParentNodeThisFrame->PanoramicMode == EMoviePipelinePanoramicMode::Pano180 && DesiredOutputResolution.X != DesiredOutputResolution.Y)
+		{
+			UE_LOGF(LogMovieRenderPipeline, Warning, "180 degree Panoramic mode expects a square (1:1) output resolution but got [%d, %d]; the result will be horizontally stretched. Set the output resolution to a 1:1 aspect ratio.",
+				DesiredOutputResolution.X, DesiredOutputResolution.Y);
+		}
+
+		if (bForceFollowCamera)
+		{
+			UE_LOGF(LogMovieRenderPipeline, Warning, "180 degree Panoramic mode requires Follow Camera Orientation; it has been forced on for this render. The output is centered on the camera's forward direction.");
+		}
+
 		bHasPrintedRenderingInfo = true;
 	}
 
@@ -510,6 +539,13 @@ void FMovieGraphDeferredPanoramicPass::Render(const FMovieGraphTraversalContext&
 			for (int32 SpatialIndex = 0; SpatialIndex < NumSpatialSamples; SpatialIndex++)
 			{
 				UE::MovieGraph::DefaultRenderer::FCameraInfo CameraInfo = GetRenderCameraInfo();
+
+				// The data source may have requested a shutdown because it could not resolve the camera. Nothing rendered
+				// through the fallback camera may reach the output merger, so leave this frame incomplete.
+				if (GetRenderer()->GetOwningGraph()->IsShutdownRequested())
+				{
+					return;
+				}
 
 				UE::MoviePipeline::FPanoramicPane Data;
 				
@@ -530,9 +566,10 @@ void FMovieGraphDeferredPanoramicPass::Render(const FMovieGraphTraversalContext&
 					Data.NumVerticalSteps = PaneCount.Y;
 					Data.EyeSeparation = 0.f;
 					Data.EyeConvergenceDistance = 0.f;
-					Data.bUseLocalRotation = ParentNodeThisFrame->bFollowCameraOrientation;
+					Data.bUseLocalRotation = bEffectiveFollowCamera;
 					Data.Resolution = PaneResolution;
 					Data.FilterType = ParentNodeThisFrame->Filter;
+					Data.HorizontalCoverageDegrees = HorizontalCoverageDegrees;
 
 					// The calculations above are for the main camera, now transform this pane's information to be specific to the current pane.
 					bool bInPrevPos = false;
@@ -590,8 +627,8 @@ void FMovieGraphDeferredPanoramicPass::Render(const FMovieGraphTraversalContext&
 				CameraInfo.SamplingParams.SpatialSampleIndex = SpatialIndex;
 				CameraInfo.SamplingParams.SpatialSampleCount = NumSpatialSamples;
 				CameraInfo.SamplingParams.SeedOffset = 0;
-				CameraInfo.ProjectionMatrixJitterAmount = FVector2D((SpatialShiftAmount.X) * 2.0f / (float)PaneResolution.X, SpatialShiftAmount.Y * -2.0f / (float)PaneResolution.Y);
-				CameraInfo.bUseCameraManagerPostProcess = !bRenderAllCameras;
+				CameraInfo.ProjectionMatrixJitterAmount = UE::MoviePipeline::SubPixelJitterToProjectionMatrixJitter(SpatialShiftAmount, PaneResolution);
+				CameraInfo.bUseCameraManagerPostProcess &= !bRenderAllCameras;
 				CameraInfo.ViewInfo.ClearOverscan();
 				
 				// We override some of the information coming from the engine camera

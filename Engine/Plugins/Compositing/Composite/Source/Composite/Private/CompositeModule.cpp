@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "CompositeModule.h"
 
@@ -33,9 +34,10 @@ void FCompositeModule::OnAllModuleLoadingPhasesComplete()
 	if (SyncConfig)
 	{
 		TArray<FSoftClassPath> IncludedPaths;
-		IncludedPaths.Reserve(3);
+		IncludedPaths.Reserve(4);
 
 		IncludedPaths.Add(FSoftClassPath(TEXT("/Script/Composite.CompositeAssetUserData")));
+		IncludedPaths.Add(FSoftClassPath(TEXT("/Script/Composite.CompositeMaterialOverrideAssetUserData")));
 		IncludedPaths.Add(FSoftClassPath(TEXT("/Script/Composite.CompositePassBase")));
 		IncludedPaths.Add(FSoftClassPath(TEXT("/Script/Composite.CompositeLayerBase")));
 

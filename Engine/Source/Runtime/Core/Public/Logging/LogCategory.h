@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -112,6 +113,7 @@ struct FLogCategory : public FLogCategoryBase
 	#define DEFINE_LOG_CATEGORY_STATIC(...)
 	#define DECLARE_LOG_CATEGORY_CLASS(...)
 	#define DEFINE_LOG_CATEGORY_CLASS(...)
+	#define UE_LOG_CATEGORY_TO_FNAME(LogCategory) NAME_None
 
 #else
 
@@ -166,6 +168,12 @@ struct FLogCategory : public FLogCategoryBase
 	 * @param CategoryName category to define
 	 */
 	#define DEFINE_LOG_CATEGORY_CLASS(Class, CategoryName) Class::FLogCategory##CategoryName Class::CategoryName;
+
+	/**
+	 * A macro to return the FName used by a LogCategory, for functions such as FOutputDevice.CategorizedLogf that
+	 * take an FName. Returns NAME_None if NO_LOGGING.
+	 */
+	#define UE_LOG_CATEGORY_TO_FNAME(LogCategory) LogCategory.GetCategoryName()
 
 #endif // NO_LOGGING
 

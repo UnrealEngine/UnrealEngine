@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -176,6 +177,59 @@ public:
 };
 
 
+UENUM(BlueprintType)
+enum class EGeometryScriptImplicitSmoothingScheme : uint8
+{
+	/**
+	 * Curvature-aware (cotangent) weights with negative weights clamped out: smooths while keeping
+	 * vertices from sliding tangentially, preserving triangle shapes and UVs, and stays robust on
+	 * poor-quality (obtuse/sliver) triangles
+	 */
+	ClampedCotangent = 0,
+
+	/**
+	 * Unclamped curvature-aware (cotangent) weights: the most shape- and UV-preserving smoothing on
+	 * clean meshes, but obtuse/sliver triangles produce negative weights that can cause artifacts.
+	 */
+	Cotangent = 1,
+
+	/**
+	 * Mean-value weights: curvature-aware like Cotangent but always positive, trading some shape
+	 * preservation for guaranteed stability.
+	 */
+	MeanValue = 2,
+
+	/**
+	 * Every neighbor weighted equally, ignoring geometry: also relaxes vertices tangentially toward
+	 * an even tessellation, which improves triangle quality but distorts UVs and lets features drift.
+	 */
+	Uniform = 3
+};
+
+USTRUCT(BlueprintType)
+struct FGeometryScriptImplicitMeshSmoothingOptions
+{
+	GENERATED_BODY()
+public:
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Options)
+	EGeometryScriptImplicitSmoothingScheme WeightScheme = EGeometryScriptImplicitSmoothingScheme::ClampedCotangent;
+
+	/** Smoothing speed/intensity of each solve, in range [0, 1] */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Options, meta = (ClampMin = 0, ClampMax = 1))
+	double Smoothness = 0.2;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Options, meta = (ClampMin = 0, ClampMax = 100))
+	int NumIterations = 1;
+
+	/** Push vertices out along their pre-smoothing normals by this total distance, to counteract the volume shrinkage caused by smoothing */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Options, meta = (ClampMin = 0, ClampMax = 10))
+	double VolumeCorrection = 0.0;
+
+	/** EmptyBehavior Defines how an empty input selection should be interpreted */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Options)
+	EGeometryScriptEmptySelectionBehavior EmptyBehavior = EGeometryScriptEmptySelectionBehavior::FullMeshSelection;
+};
 
 
 USTRUCT(BlueprintType)
@@ -354,6 +408,19 @@ public:
 		UDynamicMesh* TargetMesh, 
 		FGeometryScriptMeshSelection Selection,
 		FGeometryScriptIterativeMeshSmoothingOptions Options,
+		UGeometryScriptDebug* Debug = nullptr);
+
+	/**
+	* Applies implicit (Laplacian/biharmonic) smoothing to a Dynamic Mesh, with optional volume loss correction
+	* @param Selection if non-empty, the smoothed solution is computed for the whole mesh but only applied to the
+	* selected vertices, otherwise the Options' EmptyBehavior will be followed.
+	*/
+	UFUNCTION(BlueprintCallable, Category = "GeometryScript|Deformations", meta=(ScriptMethod, HidePin = "Debug"))
+	static UE_API UPARAM(DisplayName = "Target Mesh") UDynamicMesh*
+	ApplyImplicitSmoothingToMesh(
+		UDynamicMesh* TargetMesh,
+		FGeometryScriptMeshSelection Selection,
+		FGeometryScriptImplicitMeshSmoothingOptions Options,
 		UGeometryScriptDebug* Debug = nullptr);
 
 	/**

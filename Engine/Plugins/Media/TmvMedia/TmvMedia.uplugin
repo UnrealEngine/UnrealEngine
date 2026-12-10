@@ -35,11 +35,17 @@
 			"Name" : "ApvMedia",
 			"Type" : "Runtime",
 			"LoadingPhase" : "PostEngineInit",
-			"PlatformAllowList" : [ "Win64" ],
+			"PlatformAllowList" : [ "Win64", "Mac", "Linux", "LinuxArm64" ],
 			"PlatformArchitectureDenyList": [ "Win64:arm64" ]
 		},
 		{
 			"Name" : "TmvMediaMp4Utils",
+			"Type" : "Runtime",
+			"LoadingPhase" : "PostEngineInit",
+			"PlatformAllowList" : [ "Win64", "Mac", "Linux", "LinuxArm64" ]
+		},
+		{
+			"Name" : "TmvMediaWmf",
 			"Type" : "Runtime",
 			"LoadingPhase" : "PostEngineInit",
 			"PlatformAllowList" : [ "Win64" ]

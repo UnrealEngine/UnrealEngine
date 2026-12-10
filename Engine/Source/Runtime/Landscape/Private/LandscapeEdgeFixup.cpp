@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "LandscapeEdgeFixup.h"
 #include "Containers/StridedView.h"
@@ -302,9 +303,10 @@ TSharedPtr<FHeightmapTextureEdgeSnapshot> FHeightmapTextureEdgeSnapshot::CreateE
 	using namespace UE::Landscape;
 
 	FTextureSource& Source = InHeightmap->Source;
-	check(Source.IsValid());
 	check(Source.GetSizeX() == Source.GetSizeY());
 
+	// Don't reset an unreadable source here: the caller holds the shared landscape group lock, which this heightmap's streaming takes to patch mip edges
+	// (see FLandscapeTextureMipEdgeOverrideProvider::PollMips), so rebuilding the resource would wait on it. The capture just fails.
 	TArray64<uint8> MipData;
 	if (!Source.GetMipData(MipData, 0))
 	{
@@ -907,7 +909,8 @@ void ULandscapeHeightmapTextureEdgeFixup::GetNeighborSnapshots(UE::Landscape::FN
 
 	for (ENeighborIndex NeighborIndex : TEnumRange<ENeighborIndex>())
 	{
-		if (ULandscapeHeightmapTextureEdgeFixup* Neighbor = ActiveGroup->GetNeighborEdgeFixup(GroupCoord, NeighborIndex))
+		ULandscapeHeightmapTextureEdgeFixup* Neighbor = ActiveGroup->GetNeighborEdgeFixup(GroupCoord, NeighborIndex);
+		if (Neighbor && (EdgeSnapshot->EdgeLength > 0) && (Neighbor->EdgeSnapshot->EdgeLength == EdgeSnapshot->EdgeLength))
 		{
 			ENeighborFlags NeighborFlags = ToFlag(NeighborIndex);
 			ExistingNeighbors |= NeighborFlags;
@@ -1282,12 +1285,16 @@ int32 ULandscapeHeightmapTextureEdgeFixup::PatchTextureEdgesForSingleMip(int32 M
 	}
 
 	int32 MipEdgeLength = NeighborSnapshots.LocalSnapshot->EdgeLength >> MipIndex;
+	if (!ensureMsgf(MipEdgeLength >= 2, TEXT("Invalid landscape edge fixup mip %d: MipEdgeLength %d, snapshot EdgeLength %d"), MipIndex, MipEdgeLength, NeighborSnapshots.LocalSnapshot->EdgeLength))
+	{
+		return 0;
+	}
 	check(DestMipInfo.SizeX >= (uint32) MipEdgeLength);
 	check(DestMipInfo.SizeY >= (uint32) MipEdgeLength);
 
 	int32 PatchedEdges = 0;
 
-	if (EnumHasAnyFlags(NeighborSnapshots.EdgesWithAnyModifiedNeighbor, EEdgeFlags::AllEdges))
+	if ((MipEdgeLength >= 4) && EnumHasAnyFlags(NeighborSnapshots.EdgesWithAnyModifiedNeighbor, EEdgeFlags::AllEdges))
 	{
 		for (EEdgeIndex EdgeIndex : AllEdgeNeighbors())
 		{

@@ -1,4 +1,5 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "MovieSceneAnimMixerMaskSection.h"
 
@@ -23,7 +24,7 @@ UMovieSceneAnimMixerMaskSection::UMovieSceneAnimMixerMaskSection()
 
 void UMovieSceneAnimMixerMaskSection::SetBlendMask(UObject* InMask)
 {
-	if (UUAFBlendMask* InBlendMask = Cast<UUAFBlendMask>(InMask))
+	if (UUAFSkeletonBlendMask* InBlendMask = Cast<UUAFSkeletonBlendMask>(InMask))
 	{
 		BlendMask = InBlendMask;
 	}

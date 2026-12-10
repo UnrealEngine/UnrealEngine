@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -24,7 +25,7 @@ namespace UE::Interchange
 
 	struct FAnimationPayloadData
 	{
-		FString SceneNodeUniqueID;
+		FString NodeUniqueID;
 
 #if WITH_ENGINE
 		//CURVE
@@ -36,6 +37,11 @@ namespace UE::Interchange
 #endif
 		//STEP CURVE
 		TArray<FInterchangeStepCurve> StepCurves;
+
+		// Convenience copy of the per-curve channel names, populated by the reader after deserialization (each
+		// FInterchangeCurve / FInterchangeStepCurve carries its own ChannelName field over the wire). When entries are
+		// non-empty, the factory expands the parent curve name into "ParentName_ChannelName".
+		TArray<FString> ChannelNames;
 
 		//BAKED TRANSFORMS
 		/**
@@ -52,8 +58,8 @@ namespace UE::Interchange
 		EInterchangeAnimationPayLoadType AdditionalSupportedType = EInterchangeAnimationPayLoadType::NONE;
 
 		//
-		FAnimationPayloadData(const FString& InSceneNodeUID, const FInterchangeAnimationPayLoadKey& InPayloadKey)
-			: SceneNodeUniqueID(InSceneNodeUID)
+		FAnimationPayloadData(const FString& InNodeUniqueID, const FInterchangeAnimationPayLoadKey& InPayloadKey)
+			: NodeUniqueID(InNodeUniqueID)
 			, PayloadKey(InPayloadKey)
 		{
 		}
@@ -235,6 +241,11 @@ struct FInterchangeCurve
 	UPROPERTY()
 	TArray<FInterchangeCurveKey> Keys;
 
+	// Optional source channel name (e.g. "X", "Y", "R"). Set by translators for multi-channel properties so the factory
+	// can build a curve identifier of the form "ParentName_ChannelName". Empty for single-channel properties.
+	UPROPERTY()
+	FString ChannelName;
+
 #if WITH_ENGINE
 	/** Conversion to FRichCurve */
 	INTERCHANGECOMMONPARSER_API void ToRichCurve(FRichCurve& OutKey) const;
@@ -264,6 +275,11 @@ struct FInterchangeStepCurve
 	TOptional<TArray<uint8>> ByteKeyValues;
 	TOptional<TArray<int32>> IntegerKeyValues;
 	TOptional<TArray<FString>> StringKeyValues;
+
+	// Optional source channel name (e.g. "X", "Y", "R"). Set by translators for multi-channel properties so the factory
+	// can build a curve identifier of the form "ParentName_ChannelName". Empty for single-channel properties.
+	UPROPERTY()
+	FString ChannelName;
 
 	INTERCHANGECOMMONPARSER_API void RemoveRedundantKeys(float Threshold);
 

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 #pragma once
 
 #include "Async/Future.h"
@@ -9,6 +10,7 @@
 #include "Templates/ValueOrError.h"
 #include "UObject/StrongObjectPtr.h"
 
+#include "ToolsetRegistry/ToolCallContext.h"
 #include "ToolsetRegistry/Toolset.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
@@ -36,11 +38,15 @@ public:
 		TPromise<TValueOrError<FString, FString>>&& Promise =
 			TPromise<TValueOrError<FString, FString>>());
 
+	// The context handed to the most recent ExecuteToolInternal call, so a test can assert what
+	// dispatch passed down.
+	FToolCallContext LastToolCallContext;
+
 protected:
 	UE_API virtual TFuture<TValueOrError<FString, FString>> ExecuteToolInternal(
-		const FString& ToolName, const FString& JsonInput) override;
+		const FString& ToolName, const FString& JsonInput, FToolCallContext Context) override;
 
-	UE_API virtual FString GetJsonSchemaInternal() const override;
+	UE_API virtual FToolsetJsonSchema GetJsonSchemaInternal() const override;
 
 private:
 	FString Name;

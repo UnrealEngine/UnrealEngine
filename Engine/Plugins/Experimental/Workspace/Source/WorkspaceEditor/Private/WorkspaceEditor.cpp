@@ -1,10 +1,18 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "WorkspaceEditor.h"
 #include "Workspace.h"
 #include "AssetDocumentSummoner.h"
 #include "ExternalPackageHelper.h"
+#include "IDetailsView.h"
+#include "IDetailTreeNode.h"
 #include "IStructureDetailsView.h"
+#include "PropertyBindingPath.h"
+#include "PropertyHandle.h"
+#include "PropertyPath.h"
+#include "TimerManager.h"
+#include "Editor.h"
 #include "Widgets/Docking/SDockTab.h"
 #include "WorkspaceAssetEditor.h"
 #include "WorkspaceState.h"
@@ -34,6 +42,8 @@
 #include "AssetToolsModule.h"
 #include "IAssetTools.h"
 #include "Styling/SlateIconFinder.h"
+
+DEFINE_LOG_CATEGORY_STATIC(LogWorkspaceEditor, Log, All);
 
 #define LOCTEXT_NAMESPACE "WorkspaceEditor"
 
@@ -79,6 +89,124 @@ namespace WorkspaceTabs
 	const FName TopRightDocumentArea("TopRightDocumentArea");
 	const FName BottomRightDocumentArea("BottomRightDocumentArea");
 	const FName RightSidebarDocumentArea("RightSidebarDocumentArea");
+}
+
+namespace WorkspaceLayouts
+{
+	const FName Standard("Standalone_WorkspaceEditor_Layout_v6");
+}
+
+TOptional<FName> MakeDocumentTypeLayoutName(const FWorkspaceDocument& InDocument)
+{
+	// Use the outer most object for layout identifier, as the focused object is often a sub-object several asset types share
+	const UObject* DocumentObject = InDocument.GetObject();
+	const UObject* AssetObject = DocumentObject ? DocumentObject->GetOutermostObject() : nullptr;
+	if (!AssetObject)
+	{
+		return {};
+	}
+
+	// Built from the base layout's name so the version lives in one place; bumping it invalidates every
+	// per-type layout along with the base
+	FString Name = WorkspaceLayouts::Standard.ToString();
+	Name.AppendChar(TEXT('_'));
+	Name.Append(AssetObject->GetClass()->GetName());
+
+	return FName(*Name);
+}
+
+TSharedRef<FTabManager::FLayout> MakeWorkspaceLayout(FName InLayoutName)
+{
+	return FTabManager::NewLayout(InLayoutName)
+	->AddArea
+	(
+		FTabManager::NewPrimaryArea()
+		->SetOrientation(Orient_Vertical)
+		->Split
+		(
+			FTabManager::NewSplitter()
+			->SetOrientation(Orient_Horizontal)
+			->Split
+			(
+				FTabManager::NewSplitter()
+				->SetSizeCoefficient(0.25f)
+				->SetOrientation(Orient_Vertical)
+				->Split
+				(
+					FTabManager::NewStack()
+					->SetSizeCoefficient(0.5f)
+					->SetHideTabWell(false)
+					->AddTab(WorkspaceTabs::TopLeftDocumentArea, ETabState::ClosedTab)
+					->AddTab(WorkspaceTabs::WorkspaceView, ETabState::OpenedTab)
+					->SetExtensionId(WorkspaceTabs::TopLeftDocumentArea)
+				)
+				->Split
+				(
+					FTabManager::NewStack()
+					->SetSizeCoefficient(0.5f)
+					->SetHideTabWell(false)
+					->AddTab(WorkspaceTabs::BottomLeftDocumentArea, ETabState::ClosedTab)
+					->SetExtensionId(WorkspaceTabs::BottomLeftDocumentArea)
+				)
+			)
+			->Split
+			(
+				FTabManager::NewSplitter()
+				->SetSizeCoefficient(0.5f)
+				->SetOrientation(Orient_Vertical)
+				->Split
+				(
+					FTabManager::NewSplitter()
+					->SetSizeCoefficient(0.75f)
+					->SetOrientation(Orient_Horizontal)
+					->Split
+					(
+						FTabManager::NewStack()
+						->SetHideTabWell(false)
+						->AddTab(WorkspaceTabs::TopMiddleDocumentArea, ETabState::ClosedTab)
+						->SetExtensionId(WorkspaceTabs::TopMiddleDocumentArea)
+					)
+				)
+				->Split
+				(
+					FTabManager::NewStack()
+					->SetSizeCoefficient(0.25f)
+					->SetHideTabWell(false)
+					->AddTab(WorkspaceTabs::BottomMiddleDocumentArea, ETabState::ClosedTab)
+					->SetExtensionId(WorkspaceTabs::BottomMiddleDocumentArea)
+				)
+			)
+			->Split
+			(
+				FTabManager::NewSplitter()
+				->SetSizeCoefficient(0.25f)
+				->SetOrientation(Orient_Vertical)
+				->Split
+				(
+					FTabManager::NewStack()
+					->SetSizeCoefficient(0.5f)
+					->SetHideTabWell(false)
+					->AddTab(FBaseAssetToolkit::ViewportTabID, ETabState::OpenedTab)
+					->AddTab(WorkspaceTabs::TopRightDocumentArea, ETabState::ClosedTab)
+					->SetExtensionId(WorkspaceTabs::TopRightDocumentArea)
+				)
+				->Split
+				(
+					FTabManager::NewStack()
+					->SetSizeCoefficient(0.5f)
+					->SetHideTabWell(false)
+					->AddTab(WorkspaceTabs::BottomRightDocumentArea, ETabState::ClosedTab)
+					->AddTab(FBaseAssetToolkit::DetailsTabID, ETabState::OpenedTab)
+					->SetExtensionId(WorkspaceTabs::BottomRightDocumentArea)
+				)
+			)
+			->Split
+			(
+				FTabManager::NewStack()
+				->AddTab(WorkspaceTabs::RightSidebarDocumentArea, ETabState::SidebarTab, ESidebarLocation::Right, /*SidebarSizeCoefficient*/ 0.2f)
+			)
+		)
+	);
 }
 
 const FName WorkspaceAppIdentifier("WorkspaceEditor");
@@ -131,91 +259,10 @@ void FWorkspaceEditor::CreateWidgets()
 	check(DetailsView.IsValid());
 	WorkspaceEditorModule.ApplyWorkspaceDetailsCustomization(StaticCastWeakPtr<IWorkspaceEditor>(this->AsWeak()), DetailsView);
 
-	StandaloneDefaultLayout = FTabManager::NewLayout("Standalone_WorkspaceEditor_Layout_v5")
-	->AddArea
-	(
-		FTabManager::NewPrimaryArea()
-		->SetOrientation(Orient_Vertical)
-		->Split
-		(
-			FTabManager::NewSplitter()
-			->SetOrientation(Orient_Horizontal)
-			->Split
-			(
-				FTabManager::NewSplitter()
-				->SetSizeCoefficient(0.25f)
-				->SetOrientation(Orient_Vertical)
-				->Split
-				(
-					FTabManager::NewStack()
-					->SetSizeCoefficient(0.5f)
-					->SetHideTabWell(false)
-					->AddTab(WorkspaceTabs::TopLeftDocumentArea, ETabState::ClosedTab)
-					->AddTab(WorkspaceTabs::WorkspaceView, ETabState::OpenedTab)
-					->SetExtensionId(WorkspaceTabs::TopLeftDocumentArea)
-				)
-				->Split
-				(
-					FTabManager::NewStack()
-					->SetSizeCoefficient(0.5f)
-					->SetHideTabWell(false)
-					->AddTab(WorkspaceTabs::BottomLeftDocumentArea, ETabState::ClosedTab)
-					->SetExtensionId(WorkspaceTabs::BottomLeftDocumentArea)
-				)
-			)
-			->Split
-			(
-				FTabManager::NewSplitter()
-				->SetSizeCoefficient(0.5f)
-				->SetOrientation(Orient_Vertical)
-				->Split
-				(
-					FTabManager::NewStack()
-					->SetSizeCoefficient(0.75f)
-					->SetHideTabWell(false)
-					->AddTab(WorkspaceTabs::TopMiddleDocumentArea, ETabState::ClosedTab)
-					->SetExtensionId(WorkspaceTabs::TopMiddleDocumentArea)
-				)
-				->Split
-				(
-					FTabManager::NewStack()
-					->SetSizeCoefficient(0.25f)
-					->SetHideTabWell(false)
-					->AddTab(WorkspaceTabs::BottomMiddleDocumentArea, ETabState::ClosedTab)
-					->SetExtensionId(WorkspaceTabs::BottomMiddleDocumentArea)
-				)
-			)
-			->Split
-			(
-				FTabManager::NewSplitter()
-				->SetSizeCoefficient(0.25f)
-				->SetOrientation(Orient_Vertical)
-				->Split
-				(
-					FTabManager::NewStack()
-					->SetSizeCoefficient(0.5f)
-					->SetHideTabWell(false)
-					->AddTab(FBaseAssetToolkit::ViewportTabID, ETabState::OpenedTab)
-					->AddTab(WorkspaceTabs::TopRightDocumentArea, ETabState::ClosedTab)
-					->SetExtensionId(WorkspaceTabs::TopRightDocumentArea)
-				)
-				->Split
-				(
-					FTabManager::NewStack()
-					->SetSizeCoefficient(0.5f)
-					->SetHideTabWell(false)
-					->AddTab(WorkspaceTabs::BottomRightDocumentArea, ETabState::ClosedTab)
-					->AddTab(FBaseAssetToolkit::DetailsTabID, ETabState::OpenedTab)
-					->SetExtensionId(WorkspaceTabs::BottomRightDocumentArea)
-				)
-			)
-			->Split
-			(
-				FTabManager::NewStack()
-				->AddTab(WorkspaceTabs::RightSidebarDocumentArea, ETabState::SidebarTab, ESidebarLocation::Right, /*SidebarSizeCoefficient*/ 0.2f)
-			)
-		)
-	);
+	ensureMsgf(!DetailsView->GetOnDisplayedPropertiesChanged().IsBound(), TEXT("OnDisplayedPropertiesChanged does not support multicast; a customization bound it first and navigation is about to displace it."));
+	DetailsView->SetOnDisplayedPropertiesChanged(FOnDisplayedPropertiesChanged::CreateSP(this, &FWorkspaceEditor::ResolvePendingDetailsNavigation));
+
+	StandaloneDefaultLayout = ResolveLayoutForRootAsset();
 
 	WorkspaceEditorModule.OnExtendTabs().Broadcast(*LayoutExtender.Get(), StaticCastSharedRef<UE::Workspace::IWorkspaceEditor>(AsShared()));
 	StandaloneDefaultLayout->ProcessExtensions(*LayoutExtender.Get());
@@ -311,22 +358,13 @@ void FWorkspaceEditor::AddReferencedObjects(FReferenceCollector& Collector)
 
 void FWorkspaceEditor::RestoreEditedObjectState()
 {
-	UWorkspaceState* State = Workspace->GetState();
-	for (const TInstancedStruct<FWorkspaceDocumentState>& DocumentState : State->DocumentStates)
+	// Opening applies each document's state as its widget is built; copied because recording a state edits the array
+	const TArray<TInstancedStruct<FWorkspaceDocumentState>> DocumentStates = Workspace->GetState()->DocumentStates;
+	for (const TInstancedStruct<FWorkspaceDocumentState>& DocumentState : DocumentStates)
 	{
 		if (UObject* Object = DocumentState.Get().Object.TryLoad())
 		{
-			const FWorkspaceOutlinerItemExport& Export = DocumentState.Get().Export;
-			if(const TSharedPtr<SDockTab> DockTab = OpenDocument(Object, Export, FDocumentTracker::RestorePreviousDocument))
-			{
-				const TSharedRef<SWorkspaceTabWrapper> TabWrapper = StaticCastSharedRef<SWorkspaceTabWrapper>(DockTab->GetContent());	
-				FWorkspaceEditorModule& WorkspaceEditorModule = FModuleManager::LoadModuleChecked<FWorkspaceEditorModule>("WorkspaceEditor");
-				const FObjectDocumentArgs* DocumentArgs = WorkspaceEditorModule.FindObjectDocumentType({Export, Object});
-				if(DocumentArgs != nullptr && DocumentArgs->OnSetDocumentState.IsBound())
-				{
-					DocumentArgs->OnSetDocumentState.Execute(FWorkspaceEditorContext(SharedThis(this), { Export, Object }), TabWrapper->GetContent(), DocumentState);
-				}
-			}
+			OpenDocument(Object, DocumentState.Get().Export, FDocumentTracker::RestorePreviousDocument);
 		}
 	}
 }
@@ -347,7 +385,9 @@ void FWorkspaceEditor::SaveEditedObjectState() const
 
 TSharedPtr<SDockTab> FWorkspaceEditor::OpenDocument(const UObject* InForObject, FDocumentTracker::EOpenDocumentCause InCause)
 {
-	FWorkspaceOutlinerItemExport Export(InForObject->GetFName(), InForObject);
+	const FSoftObjectPath ObjectPath(InForObject);
+	const FName Identifier = ObjectPath.IsSubobject() ? *ObjectPath.GetSubPathUtf8String() : InForObject->GetFName();
+	const FWorkspaceOutlinerItemExport Export(Identifier, ObjectPath.GetWithoutSubPath());
 	return OpenDocument(InForObject, Export, InCause);
 }
 
@@ -436,33 +476,69 @@ void FWorkspaceEditor::OpenObjects(TConstArrayView<UObject*> InObjects, TOptiona
 
 	for(UObject* Object : InObjects)
 	{
-		const FWorkspaceEditorModule& WorkspaceEditorModule = FModuleManager::LoadModuleChecked<FWorkspaceEditorModule>("WorkspaceEditor");
-		const FDocumentSubObjectArgs* DocumentSubObjectArgs = WorkspaceEditorModule.FindDocumentSubObjectType(Object);
-		UObject* OriginalObject = Object;
-		if(DocumentSubObjectArgs && DocumentSubObjectArgs->OnGetDocumentForSubObject.IsBound())
-		{
-			Object = DocumentSubObjectArgs->OnGetDocumentForSubObject.Execute(Object);
-		}
-
-		if(Object)
-		{
-			TSharedPtr<SDockTab> DocumentTab = OpenDocument(Object, OpenCause);
-			if(DocumentSubObjectArgs && DocumentTab.IsValid())
-			{
-				TSharedRef<SWorkspaceTabWrapper> WorkspaceTabWrapper = StaticCastSharedRef<SWorkspaceTabWrapper>(DocumentTab->GetContent());
-				TSharedRef<SWidget> TabContentWidget = WorkspaceTabWrapper->GetContent();
-
-				// If this is a built-in graph editor widget, supply the inner SGraphEditor
-				if(TabContentWidget->GetType() == TEXT("SGraphDocument"))
-				{
-					TabContentWidget = StaticCastSharedRef<SGraphDocument>(TabContentWidget)->GraphEditor.ToSharedRef();
-					check(TabContentWidget->GetType() == TEXT("SGraphEditor"));
-				}
-
-				DocumentSubObjectArgs->OnPostDocumentOpenedForSubObject.ExecuteIfBound(FWorkspaceEditorContext(SharedThis(this), { FWorkspaceOutlinerItemExport(), Object }), TabContentWidget, OriginalObject);
-			}
-		}
+		OpenObjectDocument(Object, OpenCause);
 	}
+}
+
+void FWorkspaceEditor::NavigateToObject(UObject* InObject, const TInstancedStruct<FWorkspaceNavigationRequest>& InRequest)
+{
+	if(InObject)
+	{
+		SetPendingNavigationRequest(InObject, InRequest);
+
+		const TSharedPtr<SDockTab> DocumentTab = OpenObjectDocument(InObject, FDocumentTracker::EOpenDocumentCause::NavigatingCurrentDocument);
+		if (!DocumentTab.IsValid())
+		{
+			// Skip navigation request if navigating to a document failed
+			ClearPendingNavigationRequest();
+			return;
+		}
+
+		// Broadcast after the open, so consumers that don't own a document see the focus change already applied.
+		OnNavigateToObjectDelegate.Broadcast(InObject, InRequest);
+
+		// Call ResolvePendingDetailsNavigation directly in case details-view is already displaying correct object (thus OnDisplayedPropertiesChanged won't fire)
+		ResolvePendingDetailsNavigation();
+	}
+}
+
+TSharedPtr<SDockTab> FWorkspaceEditor::OpenObjectDocument(UObject* InObject, FDocumentTracker::EOpenDocumentCause InCause)
+{
+	const FWorkspaceEditorModule& WorkspaceEditorModule = FModuleManager::LoadModuleChecked<FWorkspaceEditorModule>("WorkspaceEditor");
+	const FDocumentSubObjectArgs* DocumentSubObjectArgs = WorkspaceEditorModule.FindDocumentSubObjectType(InObject);
+	UObject* OriginalObject = InObject;
+	UObject* DocumentObject = InObject;
+	if(DocumentSubObjectArgs && DocumentSubObjectArgs->OnGetDocumentForSubObject.IsBound())
+	{
+		DocumentObject = DocumentSubObjectArgs->OnGetDocumentForSubObject.Execute(InObject);
+	}
+
+	if(DocumentObject == nullptr)
+	{
+		UE_LOGF(LogWorkspaceEditor, Warning, "No owning document resolved for '%ls'; open/navigation skipped.", *GetNameSafe(InObject));
+		return nullptr;
+	}
+
+	// Reuse the focused tab when it already represents this document: a fresh open would synthesize a different
+	// export, which the payload compares, so it would spawn a duplicate tab and reset the panels keyed on it.
+	const FWorkspaceDocument& FocusedDocument = GetFocusedWorkspaceDocument();
+	const bool bAlreadyFocused = FocusedDocument.Object == DocumentObject;
+	TSharedPtr<SDockTab> DocumentTab = bAlreadyFocused ? DocumentManager->GetActiveTab() : OpenDocument(DocumentObject, InCause);
+	if(DocumentSubObjectArgs && DocumentTab.IsValid())
+	{
+		TSharedRef<SWorkspaceTabWrapper> WorkspaceTabWrapper = StaticCastSharedRef<SWorkspaceTabWrapper>(DocumentTab->GetContent());
+		TSharedRef<SWidget> TabContentWidget = WorkspaceTabWrapper->GetContent();
+
+		if(TabContentWidget->GetType() == SGraphDocument::StaticWidgetClass().GetWidgetType())
+		{
+			TabContentWidget = StaticCastSharedRef<SGraphDocument>(TabContentWidget)->GraphEditor.ToSharedRef();
+			check(TabContentWidget->GetType() == TEXT("SGraphEditor"));
+		}
+
+		DocumentSubObjectArgs->OnPostDocumentOpenedForSubObject.ExecuteIfBound(FWorkspaceEditorContext(SharedThis(this), { FWorkspaceOutlinerItemExport(), DocumentObject }), TabContentWidget, OriginalObject);
+	}
+
+	return DocumentTab;
 }
 
 void FWorkspaceEditor::GetOpenedAssetsOfClass(TSubclassOf<UObject> InClass, TArray<UObject*>& OutAssets) const
@@ -567,7 +643,7 @@ void FWorkspaceEditor::SetFocusedDocument(const UE::Workspace::FWorkspaceDocumen
 	if (bSettingFocusedDocument)
 	{
 		return;
-	}	
+	}
 	TGuardValue<bool> SetValueGuard(bSettingFocusedDocument, true);
 	
 	FAssetEditorModeManager* ModeManager = static_cast<FAssetEditorModeManager*>(&GetEditorModeManager());	
@@ -594,6 +670,20 @@ void FWorkspaceEditor::SetFocusedDocument(const UE::Workspace::FWorkspaceDocumen
 			{
 				ModeManager->DeactivateAllModes();
 			}
+
+			if (LastDocument != Document && LastDocument.IsSet())
+			{
+				if (const FObjectDocumentArgs* LastArgs = WorkspaceEditorModule.FindObjectDocumentType(LastDocument.GetValue()))
+				{
+					LastArgs->OnDismissDocument.ExecuteIfBound(FWorkspaceEditorContext(SharedThis(this), { FWorkspaceOutlinerItemExport(), LastDocument.GetValue().GetObject() }));
+
+					// Don't deactivate if our new mode is the same as our previous, we will want to persist the mode instead
+					if (NewEditorMode != LastArgs->DocumentEditorMode && LastArgs->bShouldAutoDismissEditorMode)
+					{
+						ModeManager->DeactivateMode(LastArgs->DocumentEditorMode);
+					}
+				}
+			}
 		}
 
 		LastDocument = Document;
@@ -609,6 +699,27 @@ void FWorkspaceEditor::SetFocusedDocument(const UE::Workspace::FWorkspaceDocumen
 		ReinitViewportScene();
 	}
 	OnFocusedDocumentChangedDelegate.Broadcast(Document);
+}
+
+TSharedRef<FTabManager::FLayout> FWorkspaceEditor::ResolveLayoutForRootAsset() const
+{
+	if (UObject* RootAsset = Workspace->GetRootAsset())
+	{
+		const FWorkspaceDocument RootDocument(FWorkspaceOutlinerItemExport(), RootAsset);
+
+		const FWorkspaceEditorModule& WorkspaceEditorModule = FModuleManager::Get().LoadModuleChecked<FWorkspaceEditorModule>("WorkspaceEditor");
+		const FObjectDocumentArgs* Args = WorkspaceEditorModule.FindObjectDocumentType(RootDocument);
+		if (Args && Args->OnMakeLayout.IsBound())
+		{
+			return Args->OnMakeLayout.Execute(RootDocument);
+		}
+
+		// Create a unique layout name according to the document type if not providing a custom one
+		const TOptional<FName> DocumentTypeLayoutName = MakeDocumentTypeLayoutName(RootDocument);
+		return MakeWorkspaceLayout(DocumentTypeLayoutName.Get(WorkspaceLayouts::Standard));
+	}
+
+	return MakeWorkspaceLayout(WorkspaceLayouts::Standard);
 }
 
 const FWorkspaceDocument& FWorkspaceEditor::GetFocusedDocumentOfClass(const TObjectPtr<UClass> AssetClass) const
@@ -638,6 +749,162 @@ FOnFocusedDocumentChanged& FWorkspaceEditor::OnFocusedDocumentChanged()
 TSharedPtr<IDetailsView> FWorkspaceEditor::GetDetailsView()
 {
 	return DetailsView;
+}
+
+bool FWorkspaceEditor::FindMatchingPropertyPathAndNodeInTree(TConstArrayView<TSharedRef<IDetailTreeNode>> InTreeNodes, TConstArrayView<FPropertyBindingPathSegment> InSegments, TSharedPtr<FPropertyPath>& OutPropertyPath, TSharedPtr<IDetailTreeNode>& OutTreeNode)
+{
+    auto DoesPropertyPathMatch = [](const FPropertyPath& InRowPath, TConstArrayView<FPropertyBindingPathSegment> InSegments) -> bool
+    {
+	    if (InRowPath.GetNumProperties() < InSegments.Num())
+	    {
+		    return false;
+	    }
+    		
+    	// Suffix property path matching (starting from Offset)
+	    const int32 Offset = InRowPath.GetNumProperties() - InSegments.Num();
+	    for (int32 Index = 0; Index < InSegments.Num(); ++Index)
+	    {
+		    const FPropertyInfo& Info = InRowPath.GetPropertyInfo(Offset + Index);
+
+		    const FPropertyBindingPathSegment& Segment = InSegments[Index];
+		    if (!Info.Property.IsValid() || Info.Property->GetFName() != Segment.GetName())
+		    {
+			    return false;
+		    }
+
+		    // A specified array index restricts the match to that element; INDEX_NONE matches any.
+		    if (Segment.GetArrayIndex() != INDEX_NONE && Info.ArrayIndex != Segment.GetArrayIndex())
+		    {
+			    return false;
+		    }
+	    }
+    
+	    return true;
+    };
+
+	if (InSegments.IsEmpty())
+	{
+		return false;
+	}
+
+	// Recursively walk details view nodes attempting to find matching (property) row
+	for (const TSharedRef<IDetailTreeNode>& TreeNode : InTreeNodes)
+	{
+		const TSharedPtr<IPropertyHandle> PropertyHandle = TreeNode->CreatePropertyHandle();
+		if (PropertyHandle.IsValid())
+		{
+			const TSharedPtr<FPropertyPath> RowPath = PropertyHandle->CreateFPropertyPath();
+			if (RowPath.IsValid() && DoesPropertyPathMatch(*RowPath, InSegments))
+			{
+				OutTreeNode = TreeNode;
+				OutPropertyPath = RowPath;
+				return true;
+			}
+		}
+
+		TArray<TSharedRef<IDetailTreeNode>> ChildTreeNodes;
+		TreeNode->GetChildren(ChildTreeNodes, /*bInIgnoreVisibility*/ true);
+		if (FindMatchingPropertyPathAndNodeInTree(ChildTreeNodes, InSegments, OutPropertyPath, OutTreeNode))
+		{
+			return true;
+		}
+	}
+
+	return false;
+}
+
+void FWorkspaceEditor::ScrollDetailsToProperty(const FPropertyPath& InPropertyPath)
+{
+	if (!DetailsView.IsValid())
+	{
+		return;
+	}
+
+	// Highlight will also scroll to the property (if item its parent was previously not expanded)
+	DetailsView->HighlightProperty(InPropertyPath);
+
+	// Clear the highlight after a beat so it reads as a transient focus pulse (matching native StateTree binding-focus).
+	GEditor->GetTimerManager()->ClearTimer(DetailsHighlightClearTimerHandle);
+	constexpr float HighlightPulseSeconds = 1.0f;
+	GEditor->GetTimerManager()->SetTimer(DetailsHighlightClearTimerHandle, FTimerDelegate::CreateLambda([WeakDetailsView = DetailsView.ToWeakPtr()]()
+	{
+		if (const TSharedPtr<IDetailsView> PinnedDetailsView = WeakDetailsView.Pin())
+		{
+			PinnedDetailsView->HighlightProperty(FPropertyPath());
+		}
+	}), HighlightPulseSeconds, false);
+}
+
+void FWorkspaceEditor::ResolvePendingDetailsNavigation()
+{
+	if (!DetailsView.IsValid())
+	{
+		return;
+	}
+
+	// Only handle FWorkspaceNavigationRequest, which request scrolling to and highlighting of the provided property in the details view
+	const FWorkspaceNavigationRequest* Request = PendingNavigationRequest.GetPtr<FWorkspaceNavigationRequest>();
+	if (Request == nullptr || Request->DetailsPropertyPath.IsPathEmpty())
+	{
+		return;
+	}
+
+	// Ensure that the detailsview is displaying the requested object
+	const TArray<TWeakObjectPtr<UObject>>& DisplayedObjects = DetailsView->GetSelectedObjects();
+	const UObject* NavigationObject = PendingNavigationObject.Get();
+	const bool bShowingTarget = NavigationObject != nullptr && DisplayedObjects.Contains(PendingNavigationObject);
+	if (!bShowingTarget)
+	{
+		return;
+	}
+
+	TSharedPtr<IDetailTreeNode> MatchedTreeNode = nullptr;
+	TSharedPtr<FPropertyPath> MatchedPath = nullptr;
+	const bool bFoundPropertyInDetailsView = FindMatchingPropertyPathAndNodeInTree(DetailsView->GetRootTreeNodes(), Request->DetailsPropertyPath.GetSegments(), MatchedPath, MatchedTreeNode);
+	
+	auto RetryResolvingNextFrame = [this]()
+	{
+		// In case the request is for a property which will never exist, we clear out the request after X amount of attempts (waiting for details-view rows to generate)
+		static constexpr int32 MaxDetailsNavigationAttempts = 4;
+		if (++NumPendingDetailsNavigationAttempts > MaxDetailsNavigationAttempts)
+		{
+			ClearPendingNavigationRequest();
+			return;
+		}
+	
+		TWeakPtr<FWorkspaceEditor> WeakEditor = StaticCastSharedRef<FWorkspaceEditor>(AsShared());
+		GEditor->GetTimerManager()->SetTimerForNextTick(FTimerDelegate::CreateLambda([WeakEditor]()
+		{
+			if (TSharedPtr<FWorkspaceEditor> SharedEditor = WeakEditor.Pin())
+			{
+				SharedEditor->ResolvePendingDetailsNavigation();
+			}
+		}));
+	};
+	
+	if (!bFoundPropertyInDetailsView)
+	{
+		RetryResolvingNextFrame();
+		return;
+	}
+	
+	check(MatchedTreeNode.IsValid() && MatchedPath.IsValid());
+		
+	// Valid property path and tree-node, check expansion state
+	const FPropertyPath& HighlightPropertyPath = *MatchedPath.Get();
+	if (DetailsView->IsAncestorCollapsed(MatchedTreeNode.ToSharedRef()))
+	{
+		// Attempt to scroll to it, which forcefully expands parent tree nodes
+		DetailsView->ScrollPropertyIntoView(HighlightPropertyPath, true);
+		
+		RetryResolvingNextFrame();
+		return;
+	}
+
+	// Only when the property path + tree node are visible clear the request
+	ClearPendingNavigationRequest();
+
+	ScrollDetailsToProperty(*MatchedPath);
 }
 
 UObject* FWorkspaceEditor::GetWorkspaceAsset() const
@@ -687,7 +954,8 @@ void FWorkspaceEditor::ReinitViewportScene()
 				ViewportContext.PreviewScene = PreviewScene;
 				ViewportContext.OutlinerObject = AssetObject;
 				ViewportContext.SceneDescription = SceneDescription;
-				
+				ViewportContext.WorkspaceEditor = SharedThis(this);
+
 				ActiveViewportController->OnEnter(ViewportContext);
 			}
 		}
@@ -720,7 +988,7 @@ void FWorkspaceEditor::BindCommands()
 
 void FWorkspaceEditor::ExtendMenu() const
 {
-	
+
 }
 
 void FWorkspaceEditor::ExtendToolbar() const
@@ -1030,8 +1298,34 @@ FLinearColor FWorkspaceEditor::GetDefaultTabColor() const
 
 void FWorkspaceEditor::RecordDocumentState(const TInstancedStruct<FWorkspaceDocumentState>& InState) const
 {
+	// One entry per document, so the latest recording wins
+	const FWorkspaceDocumentState& NewState = InState.Get();
 	UWorkspaceState* State = Workspace->GetState();
-	State->DocumentStates.AddUnique(InState);
+	State->DocumentStates.RemoveAll([&NewState](const TInstancedStruct<FWorkspaceDocumentState>& InDocumentState)
+	{
+		return InDocumentState.Get() == NewState;
+	});
+	State->DocumentStates.Add(InState);
+}
+
+const TInstancedStruct<FWorkspaceDocumentState>* FWorkspaceEditor::FindDocumentState(const UObject* InObject, const FWorkspaceOutlinerItemExport& InExport) const
+{
+	const FWorkspaceDocumentState Key(InObject, InExport);
+	const TArray<TInstancedStruct<FWorkspaceDocumentState>>& DocumentStates = Workspace->GetState()->DocumentStates;
+
+	if (const TInstancedStruct<FWorkspaceDocumentState>* ExactState = DocumentStates.FindByPredicate([&Key](const TInstancedStruct<FWorkspaceDocumentState>& InDocumentState)
+		{
+			return InDocumentState.Get() == Key;
+		}))
+	{
+		return ExactState;
+	}
+
+	// The export records the route the document was opened by, so one reached another way still gets its view
+	return DocumentStates.FindByPredicate([&Key](const TInstancedStruct<FWorkspaceDocumentState>& InDocumentState)
+		{
+			return InDocumentState.Get().Object == Key.Object;
+		});
 }
 
 void FWorkspaceEditor::NavigateBack() const
@@ -1186,7 +1480,10 @@ bool FWorkspaceEditor::OnRequestClose(EAssetEditorCloseReason InCloseReason)
 
 void FWorkspaceEditor::OnClose()
 {
-	if (GetSchema()->CanSaveWorkspace())
+	// User state is a per-user file rather than part of the asset, so whether the workspace can be saved as an asset
+	// does not decide whether it is worth keeping. A workspace identified by a root asset persists it too, which is
+	// the only case where a workspace that is never saved still has a stable identity to store it under.
+	if (GetSchema()->CanSaveWorkspace() || GetSchema()->HasPersistentRootAsset())
 	{
 		SaveEditedObjectState();
 	}

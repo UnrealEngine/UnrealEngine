@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 #include "ChaosCloth/ChaosClothingSimulationCollider.h"
 #include "ChaosCloth/ChaosClothComplexColliders.h"
 #include "ChaosCloth/ChaosClothingSimulationSolver.h"
@@ -534,6 +535,35 @@ FClothCollisionData FClothingSimulationCollider::GetCollisionData(const FClothin
 		ClothCollisionData.Append(LODData[LODIndex]->ClothCollisionData);
 	}
 	return ClothCollisionData;
+}
+
+void FClothingSimulationCollider::AccumulateCollisionCounts(const FClothingSimulationSolver* Solver, FClothCollisionCounts& InOutCounts) const
+{
+	auto AddCounts = [&InOutCounts](const FClothCollisionData& Data)
+	{
+		InOutCounts.NumSpheres += Data.Spheres.Num();
+		InOutCounts.NumSphereConnections += Data.SphereConnections.Num();
+		InOutCounts.NumConvexes += Data.Convexes.Num();
+		InOutCounts.NumBoxes += Data.Boxes.Num();
+		InOutCounts.NumExtrudedTaperedCapsules += Data.ExtrudedTaperedCapsules.Num();
+	};
+
+	// These two slots belong to the collider rather than to any one cloth using it, so they are added
+	// once. Adding them per cloth would multiply them by the number of cloths in the simulation.
+	AddCounts(LODData[(int32)ECollisionDataType::LODless]->ClothCollisionData);
+	AddCounts(LODData[(int32)ECollisionDataType::External]->ClothCollisionData);
+
+	// Walks the collider's own mapping rather than taking a cloth from the caller: only pairs actually
+	// registered appear here, and every cloth sharing a collider resolves to the same collider geometry
+	// in practice, so the first LOD mapped for this solver stands for all of them.
+	for (const TPair<FSolverClothPair, int32>& LODIndex : LODIndices)
+	{
+		if (LODIndex.Key.Key == Solver && LODIndex.Value >= (int32)ECollisionDataType::LODs)
+		{
+			AddCounts(LODData[LODIndex.Value]->ClothCollisionData);
+			break;
+		}
+	}
 }
 
 void FClothingSimulationCollider::ExtractPhysicsAssetCollision(

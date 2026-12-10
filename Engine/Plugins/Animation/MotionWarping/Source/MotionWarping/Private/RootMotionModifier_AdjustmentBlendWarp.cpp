@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "RootMotionModifier_AdjustmentBlendWarp.h"
 #include "Animation/AnimMontage.h"
@@ -135,7 +136,7 @@ void URootMotionModifier_AdjustmentBlendWarp::PrecomputeWarpedTracks()
 			const int32 BoneIndex = BoneContainer.GetPoseBoneIndexForBoneName(BoneName);
 			if (BoneIndex != INDEX_NONE)
 			{
-				RequiredBoneIndexArray.Add(BoneIndex);
+				RequiredBoneIndexArray.AddUnique(BoneIndex);
 			}
 		}
 
@@ -457,7 +458,7 @@ void URootMotionModifier_AdjustmentBlendWarp::GetAdjustmentBlendIKBoneTransformA
 
 URootMotionModifier_AdjustmentBlendWarp* URootMotionModifier_AdjustmentBlendWarp::AddRootMotionModifierAdjustmentBlendWarp(UMotionWarpingComponent* InMotionWarpingComp, const UAnimSequenceBase* InAnimation, float InStartTime, float InEndTime,
 	FName InWarpTargetName, EWarpPointAnimProvider InWarpPointAnimProvider, FTransform InWarpPointAnimTransform, FName InWarpPointAnimBoneName,
-	bool bInWarpTranslation, bool bInIgnoreZAxis, bool bInWarpRotation, bool bInWarpIKBones, const TArray<FName>& InIKBones)
+	bool bInWarpTranslation, bool bInIgnoreZAxis, bool bInWarpRotation, bool bInWarpIKBones, const TArray<FName>& InIKBones, int32 InTrackIndex)
 {
 	if (ensureAlways(InMotionWarpingComp))
 	{
@@ -474,6 +475,7 @@ URootMotionModifier_AdjustmentBlendWarp* URootMotionModifier_AdjustmentBlendWarp
 		NewModifier->bWarpRotation = bInWarpRotation;
 		NewModifier->bWarpIKBones = bInWarpIKBones;
 		NewModifier->IKBones = InIKBones;
+		NewModifier->ModifierTrackIndex = InTrackIndex;
 
 		InMotionWarpingComp->AddModifier(NewModifier);
 

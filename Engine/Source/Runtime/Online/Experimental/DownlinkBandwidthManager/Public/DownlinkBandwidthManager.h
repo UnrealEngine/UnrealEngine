@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 #pragma once
 #include "Containers/Ticker.h"
 #include "CoreMinimal.h"
@@ -82,25 +83,20 @@ struct FManagedService
 		OnBandwidthUpdate(MoveTemp(CallBack)) {
 	};
 
-	FManagedService(const FManagedService& Copyable)
-		: DebugName(Copyable.DebugName),
-		bActiveConnection(Copyable.bActiveConnection),
-		ConfigData(Copyable.ConfigData),
-		AllotedBandwidthKbps(Copyable.AllotedBandwidthKbps),
-		OnBandwidthUpdate(MoveTemp(Copyable.OnBandwidthUpdate)) {};
+	FManagedService(FManagedService&&) = default;
+	FManagedService& operator=(FManagedService&&) = default;
 
 	FString DebugName;
 	bool bActiveConnection;
 	UE::BandwidthManager::FManagedServiceConfigurableData ConfigData;
 	int32 AllotedBandwidthKbps;
-	// callback for subscriber to handle the new allotment that reports report back in Kbps
-	FOnBandwidthUpdate&& OnBandwidthUpdate; 
+	/** Callback for subscriber to handle the new allotment, reported back in Kbps. Owned by value so the TUniqueFunction's captured state remains valid for the lifetime of this service entry. */
+	FOnBandwidthUpdate OnBandwidthUpdate;
 };
 
 // Telemetry snapshot for analytics reporting
 struct FBandwidthAllocatorTelemetry
 {
-	bool bEnabled = false;
 	bool bEnforcing = false;
 	int32 MeasuredBandwidthKbps = 0;
 	float MeasurementDurationSec = 0.f;
@@ -110,19 +106,27 @@ struct FBandwidthAllocatorTelemetry
 	int32 MeasurementAverageKbps = 0;
 	int32 EffectiveBandwidthKbps = 0;
 	float BandwidthPercentage = 0.f;
+	int32 RolloutPercentage = 0;
 	int32 MinGameplayReserveKbps = 0;
 	int32 NumRegisteredSystems = 0;
 	int32 DecisionCount = 0;
 	int32 ReallocationCount = 0;
 	int32 AllocatorErrors = 0;
 	bool bInGameplay = false;
-	bool bMeasurementSuccess = false;
-	FString MeasurementResult; // "Success", "Failed", "NotAttempted"
+
 	// Measurement quality
+	bool bMeasurementSuccess = false;
+	FString MeasurementResult = TEXT("NotAttempted"); // "Success", "Failed", "NotAttempted"
 	float MeasurementVariancePercent = 0.f;
 	int32 MeasurementMinKbps = 0;
 	int32 MeasurementMaxKbps = 0;
-	float MeasurementWarmupSec = 0.f;
+};
+
+struct FBandwidthServiceSnapshot
+{
+	int32 ServiceID = UE_INVALID_BANDWIDTH_SERVICE_HANDLE;
+	FString DebugName;
+	int32 AllotedBandwidthKbps = 0;
 };
 
 class FDownlinkBandwidthManager
@@ -171,14 +175,32 @@ public:
 	// Sets the Gameplay bandwidth for the Manager to reserve during the gameplay state
 	void SetGameplayBandwidthCap(int32 InKbps) { ReservedGameplayBandwidthKbps = InKbps; };
 
+	// Sets the minimum Gameplay bandwidth for the Manager to reserve during the gameplay state
+	void SetGameplayBandwidthCapMinimum(int32 InKbps) { MinReservedGameplayBandwidthKbps = InKbps; };
+
+	// Query to find the Service handle assigned, by service name
+	UE::BandwidthManager::FServiceHandleID GetServiceHandleByName(const FString& ServiceName);
+
 	// Returns the number of registered services (for telemetry A/B population flags)
 	UE_API int32 GetNumRegisteredServices() const;
 
 	// Returns a snapshot of telemetry state for analytics reporting
 	UE_API FBandwidthAllocatorTelemetry GetTelemetrySnapshot() const;
 
+	// Returns a snapshot of all tracked services for debug display
+	UE_API TArray<FBandwidthServiceSnapshot> GetServiceSnapshots() const;
+
 	// Resets accumulated telemetry counters (called after analytics flush)
 	UE_API void ResetTelemetryCounters();
+
+	// Returns the timestamp (FPlatformTime::Seconds) of the last completed measurement, or 0 if none
+	UE_API double GetLastMeasurementTimeSec() const;
+
+	// Returns true if a bandwidth measurement is currently in progress
+	UE_API bool IsMeasurementInProgress() const;
+
+	// Requests a new bandwidth measurement (no-ops if one is already in progress or the tool is disabled)
+	UE_API void RequestMeasurement();
 
 	// Allows for logging output of FDownlinkBandwidthManager, enabled via CVarDLBWEnableBandwidthLogging
 	void Log(bool bPrint);
@@ -188,6 +210,7 @@ public:
 
 	// Removes Delegate Callback for CVarSubscriptionDelegate
 	UE_API void UnbindToCVarSubscription(FDelegateHandle& Handle);
+
 private:
 	// Called once per frame/tick to apply an updated allotment based on active services
 	void Tick();
@@ -226,6 +249,9 @@ private:
 	// The amount of bandwidth to reserve during gameplay
 	int32 ReservedGameplayBandwidthKbps = 10000;
 
+	// The minimum amount of bandwidth to reserve during gameplay
+	int32 MinReservedGameplayBandwidthKbps = 500;
+
 	// Incrementing Handle value for external services to track their FManagedService data within the manager
 	int32 NextServiceId = UE_INVALID_BANDWIDTH_SERVICE_HANDLE;
 
@@ -245,8 +271,9 @@ private:
 	int32 TelemetryDecisionCount = 0;
 	int32 TelemetryReallocationCount = 0;
 	int32 TelemetryAllocatorErrors = 0;
-	bool bTelemetryMeasurementCompleted = false;
-	bool bTelemetryMeasurementSuccess = false;
+
+	// Timestamp of the last completed measurement (FPlatformTime::Seconds)
+	double LastMeasurementTimeSec = 0.0;
 
 	// Previous per-service bandwidth allocations (in Kbps), used to detect reallocations between ticks for telemetry
 	TMap<UE::BandwidthManager::FServiceHandleID, int32> PreviousAllocations;

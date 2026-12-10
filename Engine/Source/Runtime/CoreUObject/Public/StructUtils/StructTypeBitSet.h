@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -969,6 +970,43 @@ struct TTypeBitSetBase
 	SIZE_T GetAllocatedSize() const
 	{
 		return StructTypesBitArray.GetAllocatedSize();
+	}
+
+	/**
+	 * Computes a 64-bit OR-folded signature of this bitset. Each set bit at global index N maps
+	 * to bit (N mod 64) in the result, so OR-fold preserves every set bit and has no false
+	 * negatives under subset containment: (ASig & BSig) == BSig holds whenever A.HasAll(B).
+	 * Intended for use as a conservative fast-rejection prefilter before full bitset comparison.
+	 */
+	uint64 ComputeFoldedSignature() const
+	{
+		const int32 NumBits = StructTypesBitArray.Num();
+		if (NumBits == 0)
+		{
+			return 0;
+		}
+
+		const uint32* Data = StructTypesBitArray.GetData();
+		const int32 NumWords = (NumBits + NumBitsPerDWORD - 1) / NumBitsPerDWORD;
+		const int32 TailBits = NumBits % NumBitsPerDWORD;
+		// TBitArray's underlying storage is expected to zero its trailing bits, but mask defensively:
+		// a stray bit beyond NumBits folded into the signature would cause false negatives on the
+		// subset check. Masking the last word keeps the fold correct even if that invariant slips.
+		const uint32 TailMask = (TailBits == 0) ? ~uint32(0) : ((uint32(1) << TailBits) - 1);
+
+		uint64 Sig = 0;
+		for (int32 WordIndex = 0; WordIndex < NumWords; WordIndex += 2)
+		{
+			const uint32 WordLo = (WordIndex == NumWords - 1) ? (Data[WordIndex] & TailMask) : Data[WordIndex];
+			uint64 Pair = static_cast<uint64>(WordLo);
+			if (WordIndex + 1 < NumWords)
+			{
+				const uint32 WordHi = (WordIndex + 1 == NumWords - 1) ? (Data[WordIndex + 1] & TailMask) : Data[WordIndex + 1];
+				Pair |= static_cast<uint64>(WordHi) << 32;
+			}
+			Sig |= Pair;
+		}
+		return Sig;
 	}
 
 protected:

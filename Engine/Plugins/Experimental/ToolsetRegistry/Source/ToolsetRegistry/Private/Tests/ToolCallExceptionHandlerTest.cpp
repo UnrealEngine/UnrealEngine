@@ -1,25 +1,27 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "ToolCallExceptionHandlerTest.h"
 
 #include "Internationalization/Text.h"
-#include "Kismet/KismetSystemLibrary.h"
 #include "Misc/AssertionMacros.h"
 #include "Misc/AutomationTest.h"
+#include "Misc/CoreMisc.h"
+#include "UObject/Stack.h"
 
 #include "Tests/ToolCallTestHelpers.h"
 #include "Tests/ToolsetRegistryTestFlags.h"
 #include "ToolsetRegistry/JsonValueOrError.h"
 #include "ToolsetRegistry/ObjectFunctionToolCall.h"
+#include "ToolsetRegistry/RaiseScriptError.h"
 #include "ToolsetRegistry/ToolCallExceptionHandler.h"
-#include "ToolsetRegistry/ToolCallExceptionHandlerInternal.h"
 
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
 
-#if WITH_DEV_AUTOMATION_TESTS
+#if WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR
 
 BEGIN_DEFINE_SPEC(FToolCallExceptionHandlerSpec,
-	"AI.ToolsetRegistry.ToolCallExceptionHandler",
+	"AIAssistant.ToolsetRegistry.ToolCallExceptionHandler",
 	ToolsetRegistryTest::Flags)
 
 	// Throw a blueprint exception without an error message.
@@ -31,7 +33,36 @@ BEGIN_DEFINE_SPEC(FToolCallExceptionHandlerSpec,
 			TopFrame->Object, *TopFrame,
 			FBlueprintExceptionInfo(ExceptionType, FText()));
 	}
+
+	// Throw a blueprint exception carrying an error message.
+	static void ThrowScriptExceptionWithMessage(
+		EBlueprintExceptionType::Type ExceptionType, const FString& Message)
+	{
+		FFrame* TopFrame = FFrame::GetThreadLocalTopStackFrame();
+		check(TopFrame);
+		FBlueprintCoreDelegates::ThrowScriptException(
+			TopFrame->Object, *TopFrame,
+			FBlueprintExceptionInfo(ExceptionType, FText::FromString(Message)));
+	}
+
 END_DEFINE_SPEC(FToolCallExceptionHandlerSpec)
+
+namespace
+{
+	// Every EBlueprintExceptionType value, independent of LexBlueprintExceptionType's own
+	// classification, so these tests still catch a regression in that classification itself.
+	const TArray<EBlueprintExceptionType::Type> AllExceptionTypes = {
+		EBlueprintExceptionType::Breakpoint,
+		EBlueprintExceptionType::Tracepoint,
+		EBlueprintExceptionType::WireTracepoint,
+		EBlueprintExceptionType::AccessViolation,
+		EBlueprintExceptionType::InfiniteLoop,
+		EBlueprintExceptionType::NonFatalError,
+		EBlueprintExceptionType::FatalError,
+		EBlueprintExceptionType::AbortExecution,
+		EBlueprintExceptionType::UserRaisedError,
+	};
+}
 
 void FToolCallExceptionHandlerSpec::Define()
 {
@@ -46,7 +77,7 @@ void FToolCallExceptionHandlerSpec::Define()
 			Handler.CaptureErrorsIn(
 				[&Error]()
 				{
-					UKismetSystemLibrary::RaiseScriptError(Error);
+					UE::ToolsetRegistry::RaiseScriptError(Error);
 				});
 			TestEqual(TEXT("Error matches"), Handler.GetException(), Error);
 		});
@@ -59,39 +90,78 @@ void FToolCallExceptionHandlerSpec::Define()
 			Handler.CaptureErrorsIn(
 				[&Error1, &Error2]()
 				{
-					UKismetSystemLibrary::RaiseScriptError(Error1);
-					UKismetSystemLibrary::RaiseScriptError(Error2);
+					UE::ToolsetRegistry::RaiseScriptError(Error1);
+					UE::ToolsetRegistry::RaiseScriptError(Error2);
 				});
 			TestEqual(TEXT("Error matches"), Handler.GetException(), Error1 + TEXT("\n") + Error2);
 		});
 
+		It(TEXT("Names the executing frame on a VM-thrown exception carrying a message"), [this]()
+		{
+			// The handler captures every script exception raised under the call, including ones
+			// thrown by the VM in code the tool never authored. Those arrive with no indication of
+			// where they came from, so the frame is the only thing that locates them.
+			const FString Message = TEXT("Accessed None trying to read (real) property Foo");
+			FToolCallExceptionHandler Handler;
+			Handler.CaptureErrorsIn(
+				[&Message]()
+				{
+					ThrowScriptExceptionWithMessage(
+						EBlueprintExceptionType::AccessViolation, Message);
+				});
+			const FString ExceptionMessage = Handler.GetException();
+			TestTrue(TEXT("Keeps the thrown text"), ExceptionMessage.Contains(Message));
+			TestTrue(TEXT("Names the frame"), ExceptionMessage.Contains(TEXT(" (in ")));
+		});
+
+		It(TEXT("Leaves an error the tool raised itself verbatim"), [this]()
+		{
+			// The tool authored this text and the caller knows which tool it invoked, so naming the
+			// frame would only add noise to a message that is already specific.
+			const FString Message = TEXT("add_comment_box needs either nodes to wrap or a rect");
+			FToolCallExceptionHandler Handler;
+			Handler.CaptureErrorsIn(
+				[&Message]()
+				{
+					ThrowScriptExceptionWithMessage(
+						EBlueprintExceptionType::UserRaisedError, Message);
+				});
+			TestEqual(TEXT("Undecorated"), Handler.GetException(), Message);
+		});
+
 		It(TEXT("Reports errors when no error message is provided"), [this]()
 		{
-			for (const auto& ExceptionToErrorString :
-				UE::ToolsetRegistry::Internal::HandledBlueprintExceptionTypeToErrorStrings)
+			for (EBlueprintExceptionType::Type ExceptionType : AllExceptionTypes)
 			{
+				const TCHAR* TypeName = LexBlueprintExceptionType(ExceptionType);
+				if (!TypeName)
+				{
+					continue;
+				}
 				FToolCallExceptionHandler Handler;
 				Handler.CaptureErrorsIn(
-					[ExceptionType = ExceptionToErrorString.Key]()
+					[ExceptionType]()
 					{
 						ThrowScriptException(ExceptionType);
 					});
 				FString ExceptionMessage = Handler.GetException();
 				TestNotEqual(
-					*FString::Printf(TEXT("Error reported for '%s'"), *ExceptionToErrorString.Value),
+					*FString::Printf(TEXT("Error reported for '%s'"), TypeName),
 					*ExceptionMessage, TEXT(""));
 				TestTrue(
-					*FString::Printf(TEXT("Error contains '%s'"), *ExceptionToErrorString.Value),
-					ExceptionMessage.Contains(*ExceptionToErrorString.Value));
-				
+					*FString::Printf(TEXT("Error contains '%s'"), TypeName),
+					ExceptionMessage.Contains(TypeName));
 			}
 		});
 
 		It(TEXT("Doesn't report errors for ignored exceptions"), [this]()
 		{
-			for (const auto& ExceptionType :
-				UE::ToolsetRegistry::Internal::IgnoredBlueprintExceptionTypes)
+			for (EBlueprintExceptionType::Type ExceptionType : AllExceptionTypes)
 			{
+				if (LexBlueprintExceptionType(ExceptionType))
+				{
+					continue;
+				}
 				FToolCallExceptionHandler Handler;
 				Handler.CaptureErrorsIn(
 					[ExceptionType]()
@@ -110,10 +180,10 @@ void FToolCallExceptionHandlerSpec::Define()
 					TestEqual(TEXT("No error"), *Handler.GetException(), TEXT(""));
 				};
 			HandlerCatchesNoErrors();
-			UE::ToolsetRegistry::Internal::CallWithinBlueprintScript(
+			FScopedScriptExceptionCapture::CallWithinScriptContext(
 				[]()
 				{
-					UKismetSystemLibrary::RaiseScriptError();
+					UE::ToolsetRegistry::RaiseScriptError();
 				});
 			HandlerCatchesNoErrors();
 		});
@@ -205,6 +275,42 @@ void FToolCallExceptionHandlerSpec::Define()
 			TestFalse(TEXT("Should not have error"), Result.HasError());
 		});
 
+		It(TEXT("Reports a script handler Error as a tool error and stops once the call returns"), [this]()
+		{
+			// Once the call returns the default handler logs at Error again.
+			AddExpectedErrorPlain(TEXT("a late script handler error"));
+			TObjectPtr<UToolCallExceptionHandlerTestObject> TestObject = NewObject<UToolCallExceptionHandlerTestObject>();
+
+			UFunction* Function = TestObject->GetClass()->FindFunctionByName(TEXT("TestScriptHandlerError"));
+			if (!TestNotNull(TEXT("Function exists"), Function))
+			{
+				return;
+			}
+
+			FToolsetToolManifestEntry ToolEntry = TestHelpers::BakeToolEntry(TestObject->GetClass(), Function->GetFName());
+			auto ToolCall = MakeShared<FObjectFunctionToolCall>(TestObject, Function, MoveTemp(ToolEntry));
+			TSharedPtr<FToolCallExceptionHandler> ExceptionHandler = MakeShared<FToolCallExceptionHandler>();
+
+			ToolCall->Execute(
+				FObjectFunctionToolCall::FFunctionInputParamsJson(TInPlaceType<FString>(), FString()),
+				ExceptionHandler);
+			TestEqual(TEXT("Error matches"), ExceptionHandler->GetException(), FString(TEXT("a script handler error")));
+
+			FScriptExceptionHandler::Get().HandleException(ELogVerbosity::Error, TEXT("a late script handler error"), TEXT(""));
+			TestEqual(TEXT("Not captured after the call"), ExceptionHandler->GetException(), FString(TEXT("a script handler error")));
+		});
+
+		It(TEXT("Logs a Warning script message without failing the tool"), [this]()
+		{
+			AddExpectedMessagePlain(TEXT("a script message warning"), ELogVerbosity::Warning);
+			AddExpectedMessagePlain(TEXT("Script Msg called by"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, -1);
+			TObjectPtr<UToolCallExceptionHandlerTestObject> TestObject = NewObject<UToolCallExceptionHandlerTestObject>();
+
+			FJsonValueOrError Result = TestHelpers::ExecuteToolCallWithJson(TestObject, TEXT("TestScriptMessageWarning"), TEXT("{}"));
+
+			TestFalse(TEXT("Should not have error"), Result.HasError());
+		});
+
 		It(TEXT("Returns a fallback message when an empty error message is raised"), [this]()
 		{
 			TObjectPtr<UToolCallExceptionHandlerTestObject> TestObject =
@@ -213,7 +319,10 @@ void FToolCallExceptionHandlerSpec::Define()
 			UFunction* Function = TestObject->GetClass()->FindFunctionByName(TEXT("TestEmptyError"));
 			if (!TestNotNull(TEXT("Function exists"), Function)) return;
 
-			auto ToolCall = MakeShared<FObjectFunctionToolCall>(TestObject, Function);
+			FToolsetToolManifestEntry ToolEntry =
+				TestHelpers::BakeToolEntry(TestObject->GetClass(), Function->GetFName());
+			auto ToolCall = MakeShared<FObjectFunctionToolCall>(
+				TestObject, Function, MoveTemp(ToolEntry));
 			TSharedPtr<FToolCallExceptionHandler> ExceptionHandler =
 				MakeShared<FToolCallExceptionHandler>();
 

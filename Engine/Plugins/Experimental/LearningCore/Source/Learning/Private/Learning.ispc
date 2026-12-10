@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #ifndef UE_MAX_FLT
 #define UE_MAX_FLT			(3.402823466e+38F)
@@ -313,7 +314,7 @@ export void LearningRandomDistributionIndependantNormal(
 	{
 		foreach(DimIdx = 0 ... DimNum)
 		{
-			Output[DimIdx] = LearningRandomGaussian(State ^ 0x7db0e4e9 ^ LearningRandomInt(DimIdx ^ 0xf4976a00), Mean[DimIdx], Scale * exp(min(LogStd[DimIdx], 10.0f)));
+			Output[DimIdx] = LearningRandomGaussian(State ^ 0x7db0e4e9 ^ LearningRandomInt(DimIdx ^ 0xf4976a00), Mean[DimIdx], Scale * exp(clamp(LogStd[DimIdx], -10.0f, 10.0f)));
 		}
 	}
 }
@@ -339,7 +340,7 @@ export void LearningRandomDistributionIndependantNormalMasked(
 	{
 		foreach(DimIdx = 0 ... DimNum)
 		{
-			Output[DimIdx] = select(Masked[DimIdx], MaskedValues[DimIdx], LearningRandomGaussian(State ^ 0x0a006c6b ^ LearningRandomInt(DimIdx ^ 0x6fe1d121), Mean[DimIdx], Scale * exp(min(LogStd[DimIdx], 10.0f))));
+			Output[DimIdx] = select(Masked[DimIdx], MaskedValues[DimIdx], LearningRandomGaussian(State ^ 0x0a006c6b ^ LearningRandomInt(DimIdx ^ 0x6fe1d121), Mean[DimIdx], Scale * exp(clamp(LogStd[DimIdx], -10.0f, 10.0f))));
 		}
 	}
 }
@@ -842,7 +843,7 @@ export void LearningKMeansComputeClusteredIndex(
 	}
 }
 
-export void LearningComputeRangeOffsets(
+void LearningComputeRangeOffsetsInternal(
 	uniform int32 Offsets[],
 	uniform const int32 Lengths[],
 	uniform const int RangeNum,
@@ -854,6 +855,19 @@ export void LearningComputeRangeOffsets(
 		Offsets[RangeIdx] = Offset;
 		Offset += Lengths[RangeIdx];
 	}
+}
+
+export void LearningComputeRangeOffsets(
+	uniform int32 Offsets[],
+	uniform const int32 Lengths[],
+	uniform const int RangeNum,
+	uniform const int32 InitialOffset)
+{
+	LearningComputeRangeOffsetsInternal(
+		Offsets,
+		Lengths,
+		RangeNum,
+		InitialOffset);
 }
 
 export uniform bool LearningContainsSorted(
@@ -932,7 +946,7 @@ export uniform int32 LearningFindSorted(
 	return INDEX_NONE;
 }
 
-export void LearningFramesCopy(
+void LearningFramesCopyInternal(
 	uniform int32 DstFrames[],
 	uniform const int32 SrcFrames[],
 	uniform const int FrameNum)
@@ -943,7 +957,18 @@ export void LearningFramesCopy(
 	}
 }
 
-export void LearningRangesCopy(
+export void LearningFramesCopy(
+	uniform int32 DstFrames[],
+	uniform const int32 SrcFrames[],
+	uniform const int FrameNum)
+{
+	LearningFramesCopyInternal(
+		DstFrames,
+		SrcFrames,
+		FrameNum);
+}
+
+void LearningRangesCopyInternal(
 	uniform int32 DstStarts[],
 	uniform int32 DstLengths[],
 	uniform const int32 SrcStarts[],
@@ -957,7 +982,22 @@ export void LearningRangesCopy(
 	}
 }
 
-export void LearningRangesCopyFrames(
+export void LearningRangesCopy(
+	uniform int32 DstStarts[],
+	uniform int32 DstLengths[],
+	uniform const int32 SrcStarts[],
+	uniform const int32 SrcLengths[],
+	uniform const int RangeNum)
+{
+	LearningRangesCopyInternal(
+		DstStarts,
+		DstLengths,
+		SrcStarts,
+		SrcLengths,
+		RangeNum);
+}
+
+void LearningRangesCopyFramesInternal(
 	uniform int32 DstStarts[],
 	uniform int32 DstLengths[],
 	uniform const int32 SrcFrames[],
@@ -970,7 +1010,20 @@ export void LearningRangesCopyFrames(
 	}
 }
 
-export uniform bool LearningRangesEqual(
+export void LearningRangesCopyFrames(
+	uniform int32 DstStarts[],
+	uniform int32 DstLengths[],
+	uniform const int32 SrcFrames[],
+	uniform const int RangeNum)
+{
+	LearningRangesCopyFramesInternal(
+		DstStarts,
+		DstLengths,
+		SrcFrames,
+		RangeNum);
+}
+
+uniform bool LearningRangesEqualInternal(
 	uniform const int32 LhsStarts[],
 	uniform const int32 LhsLengths[],
 	uniform const int32 RhsStarts[],
@@ -989,6 +1042,23 @@ export uniform bool LearningRangesEqual(
 	}
 
 	return true;
+}
+
+export uniform bool LearningRangesEqual(
+	uniform const int32 LhsStarts[],
+	uniform const int32 LhsLengths[],
+	uniform const int32 RhsStarts[],
+	uniform const int32 RhsLengths[],
+	uniform int LhsRangeNum,
+	uniform int RhsRangeNum)
+{
+	return LearningRangesEqualInternal(
+		LhsStarts,
+		LhsLengths,
+		RhsStarts,
+		RhsLengths,
+		LhsRangeNum,
+		RhsRangeNum);
 }
 
 export uniform bool LearningRangesContains(
@@ -1126,7 +1196,7 @@ export uniform int32 LearningFramesRangesUnion(
 {
 	if (LhsNum == 0)
 	{
-		LearningRangesCopy(
+		LearningRangesCopyInternal(
 			OutStarts,
 			OutLengths,
 			RhsStarts,
@@ -1138,7 +1208,7 @@ export uniform int32 LearningFramesRangesUnion(
 
 	if (RhsNum == 0)
 	{
-		LearningRangesCopyFrames(
+		LearningRangesCopyFramesInternal(
 			OutStarts,
 			OutLengths,
 			LhsFrames,
@@ -1365,7 +1435,7 @@ export uniform int32 LearningFramesRangesDifference(
 
 	if (RhsNum == 0)
 	{
-		LearningFramesCopy(OutFrames, LhsFrames, LhsNum);
+		LearningFramesCopyInternal(OutFrames, LhsFrames, LhsNum);
 		return LhsNum;
 	}
 
@@ -1441,7 +1511,7 @@ export uniform int32 LearningRangesFramesDifference(
 
 	if (RhsNum == 0)
 	{
-		LearningRangesCopy(
+		LearningRangesCopyInternal(
 			OutStarts,
 			OutLengths,
 			LhsStarts,
@@ -1576,7 +1646,7 @@ export uniform int32 LearningRangesUnion(
 {
 	if (LhsNum == 0)
 	{
-		LearningRangesCopy(
+		LearningRangesCopyInternal(
 			OutStarts,
 			OutLengths,
 			RhsStarts,
@@ -1588,7 +1658,7 @@ export uniform int32 LearningRangesUnion(
 
 	if (RhsNum == 0)
 	{
-		LearningRangesCopy(
+		LearningRangesCopyInternal(
 			OutStarts,
 			OutLengths,
 			LhsStarts,
@@ -1598,9 +1668,9 @@ export uniform int32 LearningRangesUnion(
 		return LhsNum;
 	}
 
-	if (LearningRangesEqual(LhsStarts, LhsLengths, RhsStarts, RhsLengths, LhsNum, RhsNum))
+	if (LearningRangesEqualInternal(LhsStarts, LhsLengths, RhsStarts, RhsLengths, LhsNum, RhsNum))
 	{
-		LearningRangesCopy(
+		LearningRangesCopyInternal(
 			OutStarts,
 			OutLengths,
 			LhsStarts,
@@ -1760,9 +1830,9 @@ export uniform int32 LearningRangesIntersection(
 	if (LhsNum == 0) { return 0; }
 	if (RhsNum == 0) { return 0; }
 
-	if (LearningRangesEqual(LhsStarts, LhsLengths, RhsStarts, RhsLengths, LhsNum, RhsNum))
+	if (LearningRangesEqualInternal(LhsStarts, LhsLengths, RhsStarts, RhsLengths, LhsNum, RhsNum))
 	{
-		LearningRangesCopy(
+		LearningRangesCopyInternal(
 			OutStarts,
 			OutLengths,
 			LhsStarts,
@@ -1889,17 +1959,17 @@ export uniform int32 LearningRangesIntersectionWithOffsets(
 	if (LhsNum == 0) { return 0; }
 	if (RhsNum == 0) { return 0; }
 
-	if (LearningRangesEqual(LhsStarts, LhsLengths, RhsStarts, RhsLengths, LhsNum, RhsNum))
+	if (LearningRangesEqualInternal(LhsStarts, LhsLengths, RhsStarts, RhsLengths, LhsNum, RhsNum))
 	{
-		LearningRangesCopy(
+		LearningRangesCopyInternal(
 			OutStarts,
 			OutLengths,
 			LhsStarts,
 			LhsLengths,
 			LhsNum);
 
-		LearningComputeRangeOffsets(OutLhsOffsets, LhsLengths, LhsNum, LhsEntryOffset);
-		LearningComputeRangeOffsets(OutRhsOffsets, RhsLengths, RhsNum, RhsEntryOffset);
+		LearningComputeRangeOffsetsInternal(OutLhsOffsets, LhsLengths, LhsNum, LhsEntryOffset);
+		LearningComputeRangeOffsetsInternal(OutRhsOffsets, RhsLengths, RhsNum, RhsEntryOffset);
 		return LhsNum;
 	}
 
@@ -2031,7 +2101,7 @@ export uniform int32 LearningRangesDifference(
 
 	if (RhsNum == 0)
 	{
-		LearningRangesCopy(
+		LearningRangesCopyInternal(
 			OutStarts,
 			OutLengths,
 			LhsStarts,
@@ -2041,7 +2111,7 @@ export uniform int32 LearningRangesDifference(
 		return LhsNum;
 	}
 
-	if (LearningRangesEqual(LhsStarts, LhsLengths, RhsStarts, RhsLengths, LhsNum, RhsNum))
+	if (LearningRangesEqualInternal(LhsStarts, LhsLengths, RhsStarts, RhsLengths, LhsNum, RhsNum))
 	{
 		return 0;
 	}
@@ -2171,9 +2241,9 @@ export uniform int32 LearningRangesIntersects(
 	if (LhsNum == 0) { return 0; }
 	if (RhsNum == 0) { return 0; }
 
-	if (LearningRangesEqual(LhsStarts, LhsLengths, RhsStarts, RhsLengths, LhsNum, RhsNum))
+	if (LearningRangesEqualInternal(LhsStarts, LhsLengths, RhsStarts, RhsLengths, LhsNum, RhsNum))
 	{
-		LearningRangesCopy(
+		LearningRangesCopyInternal(
 			OutStarts,
 			OutLengths,
 			LhsStarts,

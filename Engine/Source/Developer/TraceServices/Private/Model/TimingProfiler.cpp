@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "TraceServices/Model/TimingProfiler.h"
 
@@ -22,6 +23,7 @@ namespace TraceServices
 
 FTimingProfilerProvider::FTimingProfilerProvider(IAnalysisSession& InSession)
 	: Session(InSession)
+	, VerseSamplePoints(InSession.GetLinearAllocator(), 4096)
 {
 	for (uint32 Index = 0; Index < uint32(ETimingProfilerTimerType::Count); ++Index)
 	{
@@ -86,7 +88,8 @@ bool FTimingProfilerProvider::HasVerseTiming() const
 	Session.ReadAccessCheck();
 
 	return bHasData[uint32(ETimingProfilerTimerType::VerseSampling)] ||
-		Timelines[VerseTimelineIndex]->GetEventCount() > 0;
+		Timelines[VerseTimelineIndex]->GetEventCount() > 0 ||
+		VerseSamplePoints.Num() > 0;
 }
 
 void FTimingProfilerProvider::ReadTimers(TFunctionRef<void(const ITimingProfilerTimerReader&)> Callback) const
@@ -865,6 +868,61 @@ IEditableTimeline<FTimingProfilerEvent>* FTimingProfilerProvider::GetVerseEditab
 	return &Timelines[VerseTimelineIndex].Get();
 }
 
+uint64 FTimingProfilerProvider::GetVerseSamplePointCount() const
+{
+	Session.ReadAccessCheck();
+
+	return VerseSamplePoints.Num();
+}
+
+void FTimingProfilerProvider::AddVerseSamplePoint(const FVerseSamplePoint& SamplePoint)
+{
+	Session.WriteAccessCheck();
+
+	FVerseSamplePoint SamplePointToAdd = SamplePoint;
+
+	// EnumerateVerseSamplePoints binary searches by time, so the array must stay sorted.
+	if (VerseSamplePoints.Num() > 0)
+	{
+		const double LastTime = VerseSamplePoints.Last().Time;
+		if (!ensure(SamplePointToAdd.Time >= LastTime))
+		{
+			SamplePointToAdd.Time = LastTime;
+		}
+	}
+
+	VerseSamplePoints.EmplaceBack(SamplePointToAdd);
+}
+
+void FTimingProfilerProvider::EnumerateVerseSamplePoints(double StartTime, double EndTime, EnumerateVerseSamplePointsCallback Callback) const
+{
+	Session.ReadAccessCheck();
+
+	if (StartTime > EndTime || VerseSamplePoints.Num() == 0)
+	{
+		return;
+	}
+
+	uint64 StartIndex = PagedArrayAlgo::LowerBoundBy(VerseSamplePoints, StartTime, &FVerseSamplePoint::Time);
+	if (StartIndex >= VerseSamplePoints.Num())
+	{
+		return;
+	}
+
+	for (auto It = VerseSamplePoints.GetIteratorFromItem(StartIndex); It; ++It)
+	{
+		const FVerseSamplePoint& SamplePoint = *It.GetCurrentItem();
+		if (SamplePoint.Time > EndTime)
+		{
+			break;
+		}
+		if (Callback(SamplePoint) == EEnumerateResult::Stop)
+		{
+			break;
+		}
+	}
+}
+
 bool FTimingProfilerProvider::ReadTimeline(uint32 Index, TFunctionRef<void(const Timeline &)> Callback) const
 {
 	Session.ReadAccessCheck();
@@ -890,11 +948,74 @@ void FTimingProfilerProvider::EnumerateTimelines(TFunctionRef<void(const Timelin
 	}
 }
 
+////////////////////////////////////////////////////////////////////////////////////////////////////
+// FTimingProfilerAggregation
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+class FTimingProfilerAggregation
+	: public ITimingProfilerAggregation
+{
+public:
+	FTimingProfilerAggregation(const FAggregationParams& InParams, ITable<FTimingProfilerAggregatedStats>* InTable)
+		: Params(InParams)
+		, Table(InTable)
+	{
+		check(Table.IsValid());
+	}
+
+	virtual ~FTimingProfilerAggregation() = default;
+
+	virtual const FAggregationParams& GetParams() const override { return Params; }
+
+	// Only valid until ReleaseTable() gives the table away.
+	virtual const ITable<FTimingProfilerAggregatedStats>& GetTable() const override
+	{
+		check(Table.IsValid());
+		return *Table;
+	}
+
+	virtual TOptional<uint32> GetFrameCount() const override { return FrameCount; }
+
+	void SetFrameCount(uint32 InFrameCount) { FrameCount = InFrameCount; }
+
+	// Gives up ownership of the table, for the CreateAggregation API that returns only the table.
+	ITable<FTimingProfilerAggregatedStats>* ReleaseTable() { return Table.Release(); }
+
+private:
+	FAggregationParams Params;
+	TUniquePtr<ITable<FTimingProfilerAggregatedStats>> Table;
+	TOptional<uint32> FrameCount;
+};
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
 ITable<FTimingProfilerAggregatedStats>* FTimingProfilerProvider::CreateAggregation(const FCreateAggregationParams& Params) const
 {
 	Session.ReadAccessCheck();
 
 	TArray<const ITimingProfilerTimeline*> IncludedTimelines;
+	GetIncludedTimelines(Params, IncludedTimelines);
+
+	return CreateAggregationInternal(IncludedTimelines, Params)->ReleaseTable();
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+TUniquePtr<ITimingProfilerAggregation> FTimingProfilerProvider::CreateTimerAggregation(const FCreateAggregationParams& Params) const
+{
+	Session.ReadAccessCheck();
+
+	TArray<const ITimingProfilerTimeline*> IncludedTimelines;
+	GetIncludedTimelines(Params, IncludedTimelines);
+
+	return CreateAggregationInternal(IncludedTimelines, Params);
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+void FTimingProfilerProvider::GetIncludedTimelines(const FCreateAggregationParams& Params, TArray<const ITimingProfilerTimeline*>& OutIncludedTimelines) const
+{
+	Session.ReadAccessCheck();
 
 	//////////////////////////////////////////////////
 	// GPU
@@ -905,17 +1026,17 @@ ITable<FTimingProfilerAggregatedStats>* FTimingProfilerProvider::CreateAggregati
 		{
 			if (Params.GpuQueueFilter(GpuQueue.Id))
 			{
-				IncludedTimelines.Add(&Timelines[GpuQueue.TimelineIndex].Get());
+				OutIncludedTimelines.Add(&Timelines[GpuQueue.TimelineIndex].Get());
 			}
 		}
 	}
 	if (Params.bIncludeOldGpu1)
 	{
-		IncludedTimelines.Add(&Timelines[GpuTimelineIndex].Get());
+		OutIncludedTimelines.Add(&Timelines[GpuTimelineIndex].Get());
 	}
 	if (Params.bIncludeOldGpu2)
 	{
-		IncludedTimelines.Add(&Timelines[Gpu2TimelineIndex].Get());
+		OutIncludedTimelines.Add(&Timelines[Gpu2TimelineIndex].Get());
 	}
 
 	//////////////////////////////////////////////////
@@ -923,7 +1044,7 @@ ITable<FTimingProfilerAggregatedStats>* FTimingProfilerProvider::CreateAggregati
 
 	if (Params.bIncludeVerseSampling)
 	{
-		IncludedTimelines.Add(&Timelines[VerseTimelineIndex].Get());
+		OutIncludedTimelines.Add(&Timelines[VerseTimelineIndex].Get());
 	}
 
 	//////////////////////////////////////////////////
@@ -935,7 +1056,7 @@ ITable<FTimingProfilerAggregatedStats>* FTimingProfilerProvider::CreateAggregati
 		{
 			if (Params.CpuThreadFilter(KV.Key))
 			{
-				IncludedTimelines.Add(&Timelines[KV.Value].Get());
+				OutIncludedTimelines.Add(&Timelines[KV.Value].Get());
 			}
 		}
 	}
@@ -945,17 +1066,20 @@ ITable<FTimingProfilerAggregatedStats>* FTimingProfilerProvider::CreateAggregati
 
 	for (const ITimingProfilerTimeline* Timeline : Params.CustomTimelines)
 	{
-		IncludedTimelines.Add(Timeline);
+		OutIncludedTimelines.Add(Timeline);
 	}
 
 	//////////////////////////////////////////////////
-
-	return CreateAggregationInternal(IncludedTimelines, Params);
 }
 
-ITable<FTimingProfilerAggregatedStats>* FTimingProfilerProvider::CreateAggregationInternal(TArray<const ITimingProfilerTimeline*>& IncludedTimelines, const FCreateAggregationParams& Params) const
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+TUniquePtr<FTimingProfilerAggregation> FTimingProfilerProvider::CreateAggregationInternal(TArray<const ITimingProfilerTimeline*>& IncludedTimelines, const FCreateAggregationParams& Params) const
 {
 	Session.ReadAccessCheck();
+
+	TTable<FTimingProfilerAggregatedStats>* Table = new TTable<FTimingProfilerAggregatedStats>(AggregatedStatsTableLayout);
+	TUniquePtr<FTimingProfilerAggregation> Result = MakeUnique<FTimingProfilerAggregation>(Params, Table);
 
 	auto BucketMappingFunc = [this](const TimelineInternal::EventType& Event) -> const FTimingProfilerTimer*
 	{
@@ -994,13 +1118,13 @@ ITable<FTimingProfilerAggregatedStats>* FTimingProfilerProvider::CreateAggregati
 			Frames[Frames.Num() - 1].EndTime = FMath::Min(Session.GetDurationSeconds(), Frames[Frames.Num() - 1].EndTime);
 			FTimelineStatistics::CreateFrameStatsAggregation(IncludedTimelines, BucketMappingFunc, Frames, Params.CancellationToken, Aggregation, RatioOfThreadsToUse);
 		}
-	}
 
-	TTable<FTimingProfilerAggregatedStats>* Table = new TTable<FTimingProfilerAggregatedStats>(AggregatedStatsTableLayout);
+		Result->SetFrameCount(static_cast<uint32>(Frames.Num()));
+	}
 
 	if (Params.CancellationToken.IsValid() && Params.CancellationToken->ShouldCancel())
 	{
-		return Table;
+		return Result;
 	}
 
 	if (Params.SortBy == FCreateAggregationParams::ESortBy::TotalInclusiveTime)
@@ -1046,7 +1170,7 @@ ITable<FTimingProfilerAggregatedStats>* FTimingProfilerProvider::CreateAggregati
 			}
 		}
 	}
-	return Table;
+	return Result;
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -1062,6 +1186,10 @@ public:
 	virtual const FTimingProfilerButterflyNode& GenerateCallersTree(uint32 TimerId) override;
 	virtual const FTimingProfilerButterflyNode& GenerateCalleesTree(uint32 TimerId) override;
 
+	virtual const FButterflyParams& GetParams() const override { return Params; }
+
+	virtual TOptional<uint32> GetFrameCount() const override { return FrameCount; }
+
 private:
 	void CreateCallersTreeRecursive(const FTimingProfilerButterflyNode* TimerNode, const FTimingProfilerButterflyNode* RootNode, FTimingProfilerButterflyNode* OutputParent);
 	void CreateCalleesTreeRecursive(const FTimingProfilerButterflyNode* TimerNode, FTimingProfilerButterflyNode* OutputParent);
@@ -1071,6 +1199,12 @@ private:
 	TArray<TArray<FTimingProfilerButterflyNode*>> TimerCallstacksMap;
 	TMap<uint32, FTimingProfilerButterflyNode*> CachedCallerTrees;
 	TMap<uint32, FTimingProfilerButterflyNode*> CachedCalleeTrees;
+
+	// The params the butterfly was aggregated with.
+	FButterflyParams Params;
+
+	// The number of frames the butterfly was aggregated over. Unset means instance mode (not per-frame).
+	TOptional<uint32> FrameCount;
 
 	friend class FTimingProfilerProvider;
 };
@@ -1273,6 +1407,7 @@ ITimingProfilerButterfly* FTimingProfilerProvider::CreateButterflyInternal(TArra
 	Session.ReadAccessCheck();
 
 	FTimingProfilerButterfly* Butterfly = new FTimingProfilerButterfly();
+	Butterfly->Params = Params;
 	Butterfly->TimerCallstacksMap.AddDefaulted(Timers.Num());
 
 	FTimingProfilerCallstackKey CurrentCallstackKey;
@@ -1292,92 +1427,198 @@ ITimingProfilerButterfly* FTimingProfilerProvider::CreateButterflyInternal(TArra
 
 	TMap<FTimingProfilerCallstackKey, TTuple<FTimingProfilerButterflyNode*, bool>> CallstackNodeMap;
 
-	double LastTime = 0.0;
-	for (const ITimingProfilerTimeline* Timeline : IncludedTimelines)
+	// Aggregates all included timelines in a single pass over [Frames[0].StartTime, Frames.Last().EndTime],
+	// splitting the open call stack at each frame boundary so scopes are not bridged across frames (matching
+	// FTimelineStatistics::CreateFrameStatsAggregation, but without re-enumerating per frame). Instance mode
+	// passes a single frame spanning the whole interval, making the boundary loop a no-op.
+	auto ProcessFrames = [this, &IncludedTimelines, &CurrentCallstackKey, &CurrentCallstack, &CallstackNodeMap, Butterfly]
+		(const TArray<FFrameData>& Frames)
 	{
-		Timeline->EnumerateEvents(Params.IntervalStart, Params.IntervalEnd,
-			[this, &Params, &CurrentCallstackKey, &CurrentCallstack, &CallstackNodeMap, &LastTime, Butterfly]
-			(bool IsEnter, double Time, const FTimingProfilerEvent& Event)
-			{
-				Time = FMath::Clamp(Time, Params.IntervalStart, Params.IntervalEnd);
-				FTimingProfilerButterflyNode* ParentNode = nullptr;
-				uint32 ParentCallstackHash = 17;
-				if (CurrentCallstack.Num())
+		if (Frames.Num() == 0)
+		{
+			return;
+		}
+
+		const double RangeStart = Frames[0].StartTime;
+		const double RangeEnd = Frames[Frames.Num() - 1].EndTime;
+
+		for (const ITimingProfilerTimeline* Timeline : IncludedTimelines)
+		{
+			CurrentCallstack.Reset();
+			CurrentCallstackKey.TimerStack.Reset();
+
+			int32 FrameIndex = 0;
+			double LastTime = RangeStart;
+
+			Timeline->EnumerateEvents(RangeStart, RangeEnd,
+				[this, RangeStart, RangeEnd, &Frames, &FrameIndex, &CurrentCallstackKey, &CurrentCallstack, &CallstackNodeMap, &LastTime, Butterfly]
+				(bool IsEnter, double Time, const FTimingProfilerEvent& Event)
 				{
-					FLocalStackEntry& StackEntry = CurrentCallstack.Top();
-					ParentNode = StackEntry.Node;
-					ParentCallstackHash = StackEntry.CurrentCallstackHash;
-					StackEntry.ExclusiveTime += Time - LastTime;
-				}
-				LastTime = Time;
-				if (IsEnter)
-				{
-					const FTimingProfilerTimer* Timer = GetTimer(Event.TimerIndex);
-					check(Timer != nullptr);
+					Time = FMath::Clamp(Time, RangeStart, RangeEnd);
 
-					FLocalStackEntry& StackEntry = CurrentCallstack.AddDefaulted_GetRef();
-					StackEntry.StartTime = Time;
-					StackEntry.CurrentCallstackHash = ParentCallstackHash * 17 + Timer->Id;
-
-					CurrentCallstackKey.TimerStack.Push(Timer->Id);
-					CurrentCallstackKey.Hash = StackEntry.CurrentCallstackHash;
-
-					TTuple<FTimingProfilerButterflyNode*, bool>* FindIt = CallstackNodeMap.Find(CurrentCallstackKey);
-					if (FindIt)
+					// Advance the frame cursor up to the current event, finalizing every open scope for
+					// the frame being left and reopening it at the start of the next frame.
+					while (FrameIndex < Frames.Num() - 1 && Time >= Frames[FrameIndex].EndTime)
 					{
-						StackEntry.Node = FindIt->Get<0>();
-						StackEntry.bIsRecursive = FindIt->Get<1>();
+						const double Boundary = Frames[FrameIndex].EndTime;
+						const double NextStart = Frames[FrameIndex + 1].StartTime;
+
+						if (CurrentCallstack.Num())
+						{
+							CurrentCallstack.Top().ExclusiveTime += Boundary - LastTime;
+						}
+						for (FLocalStackEntry& StackEntry : CurrentCallstack)
+						{
+							if (!StackEntry.bIsRecursive)
+							{
+								StackEntry.Node->InclusiveTime += Boundary - StackEntry.StartTime;
+							}
+							StackEntry.Node->ExclusiveTime += StackEntry.ExclusiveTime;
+							++StackEntry.Node->Count;
+
+							// Reopen the scope at the start of the next frame.
+							StackEntry.StartTime = NextStart;
+							StackEntry.ExclusiveTime = 0.0;
+						}
+						// Exclude any gap between frames from the exclusive time accounting.
+						LastTime = NextStart;
+						++FrameIndex;
+					}
+
+					// Frames are not guaranteed to be contiguous. An event whose (clamped) time precedes
+					// the current frame's start lies in an inter-frame gap: per-frame aggregation (the
+					// Timers table) never observes it, so it must not contribute counts/time. We still
+					// clamp the time to the frame start so any in-progress scope keeps non-negative
+					// inclusive/exclusive times (the gap itself is excluded).
+					const bool bIsInFrameGap = Time < Frames[FrameIndex].StartTime;
+
+					Time = FMath::Max(Time, Frames[FrameIndex].StartTime);
+
+					FTimingProfilerButterflyNode* ParentNode = nullptr;
+					uint32 ParentCallstackHash = 17;
+					if (CurrentCallstack.Num())
+					{
+						FLocalStackEntry& StackEntry = CurrentCallstack.Top();
+						ParentNode = StackEntry.Node;
+						ParentCallstackHash = StackEntry.CurrentCallstackHash;
+						StackEntry.ExclusiveTime += Time - LastTime;
+					}
+					LastTime = Time;
+					if (IsEnter)
+					{
+						const FTimingProfilerTimer* Timer = GetTimer(Event.TimerIndex);
+						check(Timer != nullptr);
+
+						FLocalStackEntry& StackEntry = CurrentCallstack.AddDefaulted_GetRef();
+						StackEntry.StartTime = Time;
+						StackEntry.CurrentCallstackHash = ParentCallstackHash * 17 + Timer->Id;
+
+						CurrentCallstackKey.TimerStack.Push(Timer->Id);
+						CurrentCallstackKey.Hash = StackEntry.CurrentCallstackHash;
+
+						TTuple<FTimingProfilerButterflyNode*, bool>* FindIt = CallstackNodeMap.Find(CurrentCallstackKey);
+						if (FindIt)
+						{
+							StackEntry.Node = FindIt->Get<0>();
+							StackEntry.bIsRecursive = FindIt->Get<1>();
+						}
+						else
+						{
+							for (int32 StackIndex = 0, StackEnd = CurrentCallstack.Num() - 1; StackIndex < StackEnd; ++StackIndex)
+							{
+								if (CurrentCallstack[StackIndex].Node->Timer == Timer)
+								{
+									StackEntry.Node = CurrentCallstack[StackIndex].Node;
+									StackEntry.bIsRecursive = true;
+									break;
+								}
+							}
+
+							if (!StackEntry.Node)
+							{
+								StackEntry.Node = &Butterfly->Nodes.PushBack();
+								StackEntry.Node->InclusiveTime = 0.0;
+								StackEntry.Node->ExclusiveTime = 0.0;
+								StackEntry.Node->Count = 0;
+								StackEntry.Node->Timer = Timer;
+								Butterfly->TimerCallstacksMap[Timer->Id].Add(StackEntry.Node);
+
+								StackEntry.Node->Parent = ParentNode;
+								if (ParentNode)
+								{
+									ParentNode->Children.Add(StackEntry.Node);
+								}
+							}
+							CallstackNodeMap.Add(CurrentCallstackKey, MakeTuple(StackEntry.Node, StackEntry.bIsRecursive));
+						}
 					}
 					else
 					{
-						for (int32 StackIndex = 0, StackEnd = CurrentCallstack.Num() - 1; StackIndex < StackEnd; ++StackIndex)
+						FLocalStackEntry& StackEntry = CurrentCallstack.Top();
+						// A leave that falls inside an inter-frame gap contributes nothing: the scope's
+						// time for its last real frame was already recorded at the frame boundary, and
+						// per-frame aggregation would not count this leave at all. Counting it here would
+						// inflate Count / AverageInstanceCount relative to the Timers table.
+						if (!bIsInFrameGap)
 						{
-							if (CurrentCallstack[StackIndex].Node->Timer == Timer)
+							double InclusiveTime = Time - StackEntry.StartTime;
+							check(InclusiveTime >= 0.0);
+							check(StackEntry.ExclusiveTime >= 0.0 && StackEntry.ExclusiveTime <= InclusiveTime);
+							if (!StackEntry.bIsRecursive)
 							{
-								StackEntry.Node = CurrentCallstack[StackIndex].Node;
-								StackEntry.bIsRecursive = true;
-								break;
+								StackEntry.Node->InclusiveTime += InclusiveTime;
 							}
+							StackEntry.Node->ExclusiveTime += StackEntry.ExclusiveTime;
+							++StackEntry.Node->Count;
 						}
 
-						if (!StackEntry.Node)
-						{
-							StackEntry.Node = &Butterfly->Nodes.PushBack();
-							StackEntry.Node->InclusiveTime = 0.0;
-							StackEntry.Node->ExclusiveTime = 0.0;
-							StackEntry.Node->Count = 0;
-							StackEntry.Node->Timer = Timer;
-							Butterfly->TimerCallstacksMap[Timer->Id].Add(StackEntry.Node);
-
-							StackEntry.Node->Parent = ParentNode;
-							if (ParentNode)
-							{
-								ParentNode->Children.Add(StackEntry.Node);
-							}
-						}
-						CallstackNodeMap.Add(CurrentCallstackKey, MakeTuple(StackEntry.Node, StackEntry.bIsRecursive));
+						CurrentCallstack.Pop(EAllowShrinking::No);
+						CurrentCallstackKey.TimerStack.Pop(EAllowShrinking::No);
 					}
-				}
-				else
-				{
-					FLocalStackEntry& StackEntry = CurrentCallstack.Top();
-					double InclusiveTime = Time - StackEntry.StartTime;
-					check(InclusiveTime >= 0.0);
-					check(StackEntry.ExclusiveTime >= 0.0 && StackEntry.ExclusiveTime <= InclusiveTime);
-					if (!StackEntry.bIsRecursive)
-					{
-						StackEntry.Node->InclusiveTime += InclusiveTime;
-					}
-					StackEntry.Node->ExclusiveTime += StackEntry.ExclusiveTime;
-					++StackEntry.Node->Count;
 
-					CurrentCallstack.Pop(EAllowShrinking::No);
-					CurrentCallstackKey.TimerStack.Pop(EAllowShrinking::No);
-				}
+					return EEventEnumerate::Continue;
+				});
+		}
+	};
 
-				return EEventEnumerate::Continue;
-			});
+	if (Params.FrameType == ETraceFrameType::TraceFrameType_Count)
+	{
+		// Instance mode: aggregate over the whole interval as a single frame (leaves FrameCount unset).
+		TArray<FFrameData> Frames;
+		FFrameData& IntervalFrame = Frames.AddDefaulted_GetRef();
+		IntervalFrame.StartTime = Params.IntervalStart;
+		IntervalFrame.EndTime = Params.IntervalEnd;
+
+		ProcessFrames(Frames);
 	}
+	else
+	{
+		// Frame mode: aggregate per frame, so the resulting totals/counts match the Timers table
+		// (FTimingProfilerProvider::CreateAggregationInternal) for the same aggregation mode.
+		TArray<FFrameData> Frames;
+		const IFrameProvider& FrameProvider = ReadFrameProvider(Session);
+		FrameProvider.EnumerateFrames(Params.FrameType, Params.IntervalStart, Params.IntervalEnd,
+			[&Frames]
+			(const FFrame& Frame)
+			{
+				FFrameData NewFrameData;
+				NewFrameData.StartTime = Frame.StartTime;
+				NewFrameData.EndTime = Frame.EndTime;
+
+				Frames.Add(NewFrameData);
+			});
+
+		if (Frames.Num() > 0)
+		{
+			// Do not allow inf for the last frame end time.
+			Frames[Frames.Num() - 1].EndTime = FMath::Min(Session.GetDurationSeconds(), Frames[Frames.Num() - 1].EndTime);
+
+			ProcessFrames(Frames);
+		}
+
+		Butterfly->FrameCount = static_cast<uint32>(Frames.Num());
+	}
+
 	return Butterfly;
 }
 

@@ -1,25 +1,19 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "DownlinkBandwidthManagerConfig.h"
+#include "DownlinkBandwidthManager.h"
 #include "HAL/IConsoleManager.h"
 
 
 void UDownlinkBandwidthManagerConfig::PostReloadConfig(class FProperty* PropertyThatWasLoaded)
 {
-	SetConsoleVariablesFromConfigurables();
+	SetConfigurableValues();
 }
 
-void UDownlinkBandwidthManagerConfig::SetConsoleVariablesFromConfigurables()
+void UDownlinkBandwidthManagerConfig::SetConfigurableValues()
 {
-	RolloutPercentage = FMath::Clamp(RolloutPercentage, 0, 100);
+	FDownlinkBandwidthManager& Manager = FDownlinkBandwidthManager::Get();
 
-	if (IConsoleVariable* ConsoleVariable = IConsoleManager::Get().FindConsoleVariable(TEXT("net.DLBW.RolloutChance")))
-	{
-		ConsoleVariable->Set(RolloutPercentage, ECVF_SetByCode);
-	}
-
-	if (IConsoleVariable* ConsoleVariable = IConsoleManager::Get().FindConsoleVariable(TEXT("net.DLBW.Enforcement")))
-	{
-		ConsoleVariable->Set(EnforceDistributionAllocation, ECVF_SetByCode);
-	}
+	Manager.SetGameplayBandwidthCapMinimum(MinimumGameplayReservedBandwidthInKbps);
 }

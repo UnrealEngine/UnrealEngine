@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Tracks/MovieSceneSubTrack.h"
 #include "Evaluation/MovieSceneEvaluationField.h"
@@ -66,7 +67,7 @@ UMovieSceneSubSection* UMovieSceneSubTrack::AddSequenceOnRow(UMovieSceneSequence
 		}
 	}
 
-	Sections.Add(NewSection);
+	UMovieSceneTrack::AddSection(*NewSection);
 
 #if WITH_EDITORONLY_DATA
 	if (Sequence)
@@ -191,8 +192,8 @@ UMovieSceneSection* UMovieSceneSubTrack::FindOrAddSection(FFrameNumber Time, boo
 	NewSection->SetFlags(RF_Transactional);
 	NewSection->SetRange(TRange<FFrameNumber>::Inclusive(Time, Time));
 
-	Sections.Add(NewSection);
-	
+	UMovieSceneTrack::AddSection(*NewSection);
+
 	bSectionAdded = true;
 
 	return NewSection;
@@ -243,6 +244,7 @@ bool UMovieSceneSubTrack::IsEmpty() const
 
 void UMovieSceneSubTrack::RemoveAllAnimationData()
 {
+	NotifyAllSectionsRemoved();
 	Sections.Empty();
 }
 

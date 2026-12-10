@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -226,10 +227,11 @@ public:
 	 * @param Object owning the property
 	 * @param PropertyPath leading to the property the caller is interested in
 	 * @param bOutInheritedOperation optional parameter to know if the operation returned was inherited from a parent property
+	 * @param OutEndNode optional parameter to receive the node of the last property in the path if not inherited. The node might be still a nullptr if the property has the 'AlwaysOverridden' flag.
 	 * @return the current type of override operation on the property */
-	EOverriddenPropertyOperation GetOverriddenPropertyOperation(TNotNull<UObject*> Object, const FPropertyVisitorPath& PropertyPath, bool* bOutInheritedOperation = nullptr)
+	EOverriddenPropertyOperation GetOverriddenPropertyOperation(TNotNull<const UObject*> Object, const FPropertyVisitorPath& PropertyPath, bool* bOutInheritedOperation = nullptr, const FOverriddenPropertyNode** OutEndNode = nullptr)
 	{
-		return GetOverriddenPropertyOperation(Object, PropertyPath.GetRootIterator(), bOutInheritedOperation);
+		return GetOverriddenPropertyOperation(Object, PropertyPath.GetRootIterator(), bOutInheritedOperation, OutEndNode);
 	}
 
 	/**
@@ -296,10 +298,11 @@ public:
 	 * @param PropertyEvent only needed to know about the container item index in any
 	 * @param PropertyChain leading to the property the caller is interested in
 	 * @param bOutInheritedOperation optional parameter to know if the operation returned was inherited from a parent property
+	 * @param OutEndNode optional parameter to receive the node of the last property in the path if not inherited. The node might be still a nullptr if the property has the 'AlwaysOverridden' flag.
 	 * @return the current type of override operation on the property */
-	UE_FORCEINLINE_HINT EOverriddenPropertyOperation GetOverriddenPropertyOperation(TNotNull<UObject*> Object, const FPropertyChangedEvent& PropertyEvent, const FEditPropertyChain& PropertyChain, bool* bOutInheritedOperation = nullptr)
+	UE_FORCEINLINE_HINT EOverriddenPropertyOperation GetOverriddenPropertyOperation(TNotNull<const UObject*> Object, const FPropertyChangedEvent& PropertyEvent, const FEditPropertyChain& PropertyChain, bool* bOutInheritedOperation = nullptr, const FOverriddenPropertyNode** OutEndNode = nullptr)
 	{
-		return GetOverriddenPropertyOperation(Object, FPropertyVisitorPath(PropertyEvent, PropertyChain), bOutInheritedOperation);
+		return GetOverriddenPropertyOperation(Object, FPropertyVisitorPath(PropertyEvent, PropertyChain), bOutInheritedOperation, OutEndNode);
 	}
 
 
@@ -321,7 +324,7 @@ protected:
 
 	friend FOverriddenPropertySet;
 	COREUOBJECT_API void NotifyPropertyChange(const EPropertyNotificationType Notification, TNotNull<UObject*> Object, FPropertyVisitorPath::Iterator PropertyIterator, const EPropertyChangeType::Type ChangeType);
-	COREUOBJECT_API EOverriddenPropertyOperation GetOverriddenPropertyOperation(TNotNull<UObject*> Object, FPropertyVisitorPath::Iterator PropertyIterator, bool* bOutInheritedOperation = nullptr);
+	COREUOBJECT_API EOverriddenPropertyOperation GetOverriddenPropertyOperation(TNotNull<const UObject*> Object, FPropertyVisitorPath::Iterator PropertyIterator, bool* bOutInheritedOperation = nullptr, const FOverriddenPropertyNode** OutEndNode = nullptr);
 	COREUOBJECT_API bool ClearOverriddenProperty(TNotNull<UObject*> Object, FPropertyVisitorPath::Iterator PropertyIterator);
 	COREUOBJECT_API FOverriddenPropertySet* GetOverriddenPropertiesInternal(TNotNull<UObject*> Object);
 	COREUOBJECT_API const FOverriddenPropertySet* GetOverriddenPropertiesInternal(TNotNull<const UObject*> Object);

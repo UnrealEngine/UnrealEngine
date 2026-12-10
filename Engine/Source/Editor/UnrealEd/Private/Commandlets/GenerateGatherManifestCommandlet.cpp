@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Commandlets/GenerateGatherManifestCommandlet.h"
 
@@ -186,7 +187,7 @@ int32 UGenerateGatherManifestCommandlet::Main( const FString& Params )
 			FString PreviewManifestDependency= GeneratePreviewManifestHelper::GetPreviewManifestFilename(ManifestDependency);
 			if (!FPaths::FileExists(PreviewManifestDependency))
 			{
-				UE_LOGFMT(LogGenerateManifestCommandlet, Warning, "Preview manifest dependency {dependencyManifest} does not exist. Make sure to generate all preview manifest dependencies of this localization target before trying again.",
+				UE_LOGFMT(LogGenerateManifestCommandlet, Display, "Preview manifest dependency {dependencyManifest} does not exist; falling back to the original manifest.",
 					("dependencyManifest", *PreviewManifestDependency),
 					("id", GenerateGatherManifestCommandlet::LocalizationLogIdentifier)
 				);

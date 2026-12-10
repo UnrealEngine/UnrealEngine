@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "MediaPlateEditorModule.h"
 
@@ -22,6 +23,7 @@
 #include "PropertyEditorModule.h"
 #include "Sequencer/MediaPlateTrackEditor.h"
 #include "SLevelViewport.h"
+#include "Styling/AppStyle.h"
 #include "Subsystems/EditorAssetSubsystem.h"
 #include "Widgets/SMediaPlateEditorMaterial.h"
 
@@ -160,8 +162,10 @@ FMediaPlateEditorModule::FOnGetMediaPlateMaterialAssetPaths& FMediaPlateEditorMo
 
 const FPlacementCategoryInfo* FMediaPlateEditorModule::GetMediaCategoryRegisteredInfo() const
 {
-	const IPlacementModeModule& PlacementModeModule = IPlacementModeModule::Get();
-	const FName PlacementModeCategoryHandle = TEXT("MediaPlate");
+	IPlacementModeModule& PlacementModeModule = IPlacementModeModule::Get();
+
+	// Also registered by the Media Framework Utilities editor for Media Bundles, whichever loads first: keep both definitions identical.
+	const FName PlacementModeCategoryHandle("Media");
 
 	if (const FPlacementCategoryInfo* RegisteredInfo = 
 		PlacementModeModule.GetRegisteredPlacementCategory(PlacementModeCategoryHandle))
@@ -169,26 +173,16 @@ const FPlacementCategoryInfo* FMediaPlateEditorModule::GetMediaCategoryRegistere
 		return RegisteredInfo;
 	}
 
-	const ISlateStyle* Style = &FMediaPlateEditorStyle::Get().Get();
-	if (Style != nullptr)
-	{
-		FPlacementCategoryInfo Info(
-			LOCTEXT("MediaPlateCategoryName", "Media Plate"),
-			FSlateIcon(Style->GetStyleSetName(), "ClassIcon.MediaPlate"),
-			PlacementModeCategoryHandle,
-			TEXT("MediaPlate"),
-			26 // Determines where the category shows up in the list with respect to the others.
-		);
+	const FPlacementCategoryInfo Info(
+		LOCTEXT("MediaCategoryName", "Media"),
+		FSlateIcon(FAppStyle::GetAppStyleSetName(), "ClassIcon.MediaPlayer"),
+		PlacementModeCategoryHandle,
+		TEXT("PMMedia"),
+		26 // Determines where the category shows up in the list with respect to the others.
+	);
+	PlacementModeModule.RegisterPlacementCategory(Info);
 
-		Info.ShortDisplayName = LOCTEXT("MediaPlateShortCategoryName", "Media");
-		IPlacementModeModule::Get().RegisterPlacementCategory(Info);
-
-		return PlacementModeModule.GetRegisteredPlacementCategory(PlacementModeCategoryHandle);
-	}
-	else
-	{
-		return nullptr;
-	}
+	return PlacementModeModule.GetRegisteredPlacementCategory(PlacementModeCategoryHandle);
 }
 
 void FMediaPlateEditorModule::RegisterPlacementModeItems()
@@ -215,7 +209,7 @@ void FMediaPlateEditorModule::RegisterPlacementModeItems()
 			NAME_None,
 			NAME_None,
 			TOptional<FLinearColor>(),
-			TOptional<int32>(),
+			0, // Ahead of the Media Bundles in the same category.
 			LOCTEXT("PlacementMode", "MediaPlate")
 		)));
 	};

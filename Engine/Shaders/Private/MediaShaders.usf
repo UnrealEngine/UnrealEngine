@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
  MediaShaders.usf: Shaders to convert various media decoder outputs to RGBA
@@ -74,6 +75,16 @@ void BMPConvertPS(
 #define ToneMapMethod_None           0u
 #define ToneMapMethod_Hable          1u
 #define ToneMapMethod_SimpleReinhard 2u
+
+// SMPTE video levels of 10-bit RGB 4:4:4: 64-940, except r210, which the DeckLink SDK defines as 64-960.
+#define R210_LEGAL_BLACK 64.0f
+#define R210_LEGAL_WHITE 960.0f
+#define RGB10_LEGAL_WHITE 940.0f
+
+uint SwapBytes32(uint Value)
+{
+	return ((Value & 0x000000ffu) << 24u) | ((Value & 0x0000ff00u) << 8u) | ((Value & 0x00ff0000u) >> 8u) | ((Value & 0xff000000u) >> 24u);
+}
 
 float3 ApplyColorProcessingRGB(float3 Color, float4x4 CSMtx, uint EOTF, uint ToneMapMethod = 0)
 {
@@ -200,6 +211,15 @@ void RGBConvertPS(
 
 	OutColor = float4(ApplyColorProcessingRGB(Color.xyz, RGBConvertUB.CSTransform, RGBConvertUB.EOTF, RGBConvertUB.ToneMapMethod),
 					  dot(RGBConvertUB.CSTransform[3], Color));
+}
+
+// Scalar data must not pass through color transforms, normalization, or tone mapping.
+void ScalarConvertPS(
+	float4 InPosition : SV_POSITION,
+	float2 InUV : TEXCOORD0,
+	out float OutDepth : SV_Target0)
+{
+	OutDepth = ScalarConvertUB.Texture.SampleLevel(ScalarConvertUB.Sampler, InUV * ScalarConvertUB.UVScale, 0).r;
 }
 
 static const float4 kYCoCgOffsets = float4(-0.50196078431373, -0.50196078431373, 0, 0);
@@ -402,7 +422,7 @@ void YUVv210ConvertPS(
 				NextChroma = YUV.yz;
 			}
 		}
-		
+
 		YUV.yz = lerp(YUV.yz, NextChroma, 0.5);
 	}
 
@@ -436,6 +456,45 @@ void ARGB16BigConvertPS(
 	float3 Color = In.yzw;
 
 	OutColor = float4(ApplyColorProcessingRGB(Color, ARGB16BigConvertUB.CSTransform, ARGB16BigConvertUB.EOTF, ARGB16BigConvertUB.ToneMapMethod), In.x);
+}
+
+
+uint LoadRGB10Word(float2 InUV)
+{
+	return RGB10ConvertUB.Texture.Load(uint3(RGB10ConvertUB.OutputWidth * InUV.x, RGB10ConvertUB.OutputHeight * InUV.y, 0));
+}
+
+float4 ConvertLegalRGB10(uint3 Codes, float LegalWhite)
+{
+	float3 Color = RGB10ConvertUB.FullRange != 0 ? float3(Codes) / 1023.0f : (float3(Codes) - R210_LEGAL_BLACK) / (LegalWhite - R210_LEGAL_BLACK);
+
+	// PQ requires non-negative encoded values.
+	if (RGB10ConvertUB.EOTF == UE_Color_EEncoding_ST2084)
+	{
+	    Color = max(Color, 0.0f);
+	}
+
+	return float4(ApplyColorProcessingRGB(Color, RGB10ConvertUB.CSTransform, RGB10ConvertUB.EOTF, RGB10ConvertUB.ToneMapMethod), 1.0f);
+}
+
+// shader to convert r210 (10-bit RGB 4:4:4, big-endian 2:10:10:10) to RGB
+void RGB10BigConvertPS(
+	float4 InPosition : SV_POSITION,
+	float2 InUV : TEXCOORD0,
+	out float4 OutColor : SV_Target0)
+{
+	uint Swapped = SwapBytes32(LoadRGB10Word(InUV));
+	OutColor = ConvertLegalRGB10(uint3((Swapped >> 20u) & 0x3ffu, (Swapped >> 10u) & 0x3ffu, Swapped & 0x3ffu), R210_LEGAL_WHITE);
+}
+
+// shader to convert 10-bit RGB 4:4:4, little-endian 2:10:10:10 with red in the low bits, SMPTE video levels, to RGB
+void RGB10LittleConvertPS(
+	float4 InPosition : SV_POSITION,
+	float2 InUV : TEXCOORD0,
+	out float4 OutColor : SV_Target0)
+{
+	uint Word = LoadRGB10Word(InUV);
+	OutColor = ConvertLegalRGB10(uint3(Word & 0x3ffu, (Word >> 10u) & 0x3ffu, (Word >> 20u) & 0x3ffu), RGB10_LEGAL_WHITE);
 }
 
 
@@ -474,6 +533,42 @@ void YUVScaledConvertPS(
 
 	OutColor.xyz = YuvToRgb(YUV, YUVScaledConvertUB.ColorTransform, YUVScaledConvertUB.SrgbToLinear);
 	OutColor.w = 1.0f;
+}
+
+
+// shader to convert Y, U, and V textures to RGBA
+void YUVPlanesConvertPS(
+	float4 InPosition : SV_POSITION,
+	float2 InUV : TEXCOORD0,
+	out float4 OutColor : SV_Target0)
+{
+	float2 ScaledUV = InUV * YUVPlanesConvertUB.UVScale;
+
+	float3 YUV;
+	YUV.x = YUVPlanesConvertUB.YTexture.Sample(YUVPlanesConvertUB.YSampler, ScaledUV).x;
+	YUV.y = YUVPlanesConvertUB.UTexture.Sample(YUVPlanesConvertUB.USampler, ScaledUV).x;
+	YUV.z = YUVPlanesConvertUB.VTexture.Sample(YUVPlanesConvertUB.VSampler, ScaledUV).x;
+
+	OutColor = float4(ApplyColorProcessing(YUV.xyz, YUVPlanesConvertUB.ColorTransform, YUVPlanesConvertUB.CSTransform, YUVPlanesConvertUB.EOTF, YUVPlanesConvertUB.ToneMapMethod), 1.0f);
+}
+
+
+// shader to convert Y, U, V and A textures to RGBA
+void YUVAPlanesConvertPS(
+	float4 InPosition : SV_POSITION,
+	float2 InUV : TEXCOORD0,
+	out float4 OutColor : SV_Target0)
+{
+	float2 ScaledUV = InUV * YUVAPlanesConvertUB.UVScale;
+
+	float3 YUV;
+	YUV.x = YUVAPlanesConvertUB.YTexture.Sample(YUVAPlanesConvertUB.YSampler, ScaledUV).x;
+	YUV.y = YUVAPlanesConvertUB.UTexture.Sample(YUVAPlanesConvertUB.USampler, ScaledUV).x;
+	YUV.z = YUVAPlanesConvertUB.VTexture.Sample(YUVAPlanesConvertUB.VSampler, ScaledUV).x;
+	float A;
+	A = YUVAPlanesConvertUB.ATexture.Sample(YUVAPlanesConvertUB.ASampler, ScaledUV).x * YUVAPlanesConvertUB.AScaleFactor;
+
+	OutColor = float4(ApplyColorProcessing(YUV.xyz, YUVAPlanesConvertUB.ColorTransform, YUVAPlanesConvertUB.CSTransform, YUVAPlanesConvertUB.EOTF, YUVAPlanesConvertUB.ToneMapMethod), A);
 }
 
 
@@ -627,6 +722,7 @@ Texture2D InputTexture;
 SamplerState InputSampler;
 float4x4 ColorTransform;
 uint DoLinearToSrgb;
+uint FullRange;
 float OnePixelDeltaX;
 float PaddingScale;
 float InputPixelOffsetX;
@@ -678,6 +774,38 @@ void RGB10toYUVv210ConvertPS(
 	OutColor.xyzw = uint4(W0, W1, W2, W3);
 }
 
+
+uint3 SampleLegalRGB10(float2 InUV, float LegalWhite)
+{
+	float3 RGB = InputTexture.Sample(InputSampler, InUV).rgb;
+
+	if (DoLinearToSrgb == 1)
+	{
+		RGB = LinearToSrgb(RGB);
+	}
+
+	// SDI reserves codes 0-3 and 1020-1023 for timing references, so full range is clipped to 4-1019.
+	return FullRange != 0 ? uint3(clamp(round(saturate(RGB) * 1023.0f), 4.0f, 1019.0f)) : uint3(round(saturate(RGB) * (LegalWhite - R210_LEGAL_BLACK) + R210_LEGAL_BLACK));
+}
+
+// shader to convert from RGB to r210 (10-bit RGB 4:4:4, big-endian 2:10:10:10)
+void RGB10toR210ConvertPS(
+	noperspective float4 UVAndScreenPos : TEXCOORD0,
+	out uint OutColor : SV_Target0)
+{
+	uint3 Legal = SampleLegalRGB10(UVAndScreenPos.xy, R210_LEGAL_WHITE);
+	OutColor = SwapBytes32((Legal.x << 20u) | (Legal.y << 10u) | Legal.z);
+}
+
+// shader to convert from RGB to 10-bit RGB 4:4:4, little-endian 2:10:10:10 with red in the low bits, SMPTE video levels
+void RGB10toRGB10LEConvertPS(
+	noperspective float4 UVAndScreenPos : TEXCOORD0,
+	out uint OutColor : SV_Target0)
+{
+	uint3 Legal = SampleLegalRGB10(UVAndScreenPos.xy, RGB10_LEGAL_WHITE);
+	OutColor = Legal.x | (Legal.y << 10u) | (Legal.z << 20u) | (3u << 30u);
+}
+
 // Shader to convert from Android's VYU to RGBA
 void VYUConvertPS(
 	float4 InPosition : SV_POSITION,
@@ -713,3 +841,75 @@ void SwizzleRgbPS(
 }
 
 
+// shader to set a solid color or create color bars
+void OutputProtectionSynthesisPS(
+	float4 InPosition : SV_POSITION,
+	float2 InUV : TEXCOORD0,
+	out float4 OutColor : SV_Target0)
+{
+	float4 RGB;
+	switch(OutputProtectionSynthesisUB.FillMode)
+	{
+		default:
+		{
+			RGB = OutputProtectionSynthesisUB.FillColor;
+			break;
+		}
+		case 1:
+		{
+			if (InUV.x < 1.0f/7.0f)
+			{
+				RGB.xyz = float3(180.0f/255.0f, 180.0f/255.0f, 180.0f/255.0f);
+			}
+			else if (InUV.x < 2.0f/7.0f)
+			{
+				RGB.xyz = float3(180.0f/255.0f, 180.0f/255.0f, 16.0f/255.0f);
+			}
+			else if (InUV.x < 3.0f/7.0f)
+			{
+				RGB.xyz = float3(16.0f/255.0f, 180.0f/255.0f, 180.0f/255.0f);
+			}
+			else if (InUV.x < 4.0f/7.0f)
+			{
+				RGB.xyz = float3(16.0f/255.0f, 180.0f/255.0f, 16.0f/255.0f);
+			}
+			else if (InUV.x < 5.0f/7.0f)
+			{
+				RGB.xyz = float3(180.0f/255.0f, 16.0f/255.0f, 180.0f/255.0f);
+			}
+			else if (InUV.x < 6.0f/7.0f)
+			{
+				RGB.xyz = float3(180.0f/255.0f, 16.0f/255.0f, 16.0f/255.0f);
+			}
+			else if (InUV.x < 7.0f/7.0f)
+			{
+				RGB.xyz = float3(16.0f/255.0f, 16.0f/255.0f, 180.0f/255.0f);
+			}
+			else
+			{
+				RGB.xyz = float3(0.0f, 0.0f, 0.0f);
+			}
+			break;
+		}
+	}
+	OutColor.xyz = (OutputProtectionSynthesisUB.SrgbToLinear == 1) ? sRGBToLinear(RGB.xyz) : RGB.xyz;
+	OutColor.w = OutputProtectionSynthesisUB.FillColor.w;
+}
+
+
+// shader to create a mosaic image
+void OutputProtectionMosaicPS(
+	float4 InPosition : SV_POSITION,
+	float2 InUV : TEXCOORD0,
+	out float4 OutColor : SV_Target0)
+{
+	float2 BlockSize = float2(OutputProtectionMosaicUB.BlockSize, OutputProtectionMosaicUB.BlockSize);
+	float2 BlockSizeHalf = float2(OutputProtectionMosaicUB.BlockSize / 2, OutputProtectionMosaicUB.BlockSize / 2);
+	float2 Resolution = float2(OutputProtectionMosaicUB.OutputWidth, OutputProtectionMosaicUB.OutputHeight);
+	float2 BlockUV = (floor(InUV * Resolution / BlockSize) * BlockSize + BlockSizeHalf) / Resolution;
+
+	float4 RGB = OutputProtectionMosaicUB.Texture.Sample(OutputProtectionMosaicUB.SamplerP, BlockUV);
+
+	OutColor.xyz = RGB.xyz;
+	OutColor.w = 1.0f;
+}

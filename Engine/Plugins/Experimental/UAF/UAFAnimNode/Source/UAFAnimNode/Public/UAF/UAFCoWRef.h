@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -11,8 +12,9 @@ namespace UE::UAF
 	 * TUAFCoWRef
 	 *
 	 * A reference to a value type that performs Copy-on-Write.
-	 * A reference is never invalid, it must always be constructed from valid data.
-	 * 
+	 * A reference is never invalid, it must always be constructed from valid data. The one exception is a
+	 * reference that has been moved from: it is left empty and accessing its value is a programming error.
+	 *
 	 * A CoW Reference tracks 3 things:
 	 *   - A pointer to an allocated value
 	 *   - Whether or not it owns the allocated memory (if we own it, the reference is unique)
@@ -23,15 +25,37 @@ namespace UE::UAF
 	 * 
 	 * Mutability is enforced at runtime not through the type system (e.g. with 'const').
 	 * The specified allocator will be used when a copy is made and memory is owned by the reference.
-	 * 
-	 * Copying or assigning a reference to another always performs a copy where the new reference
-	 * owns the resulting memory. This occurs regardless whether or not the source/target are mutable/immutable.
-	 * 
-	 * It is always safe to query for a const reference using TUAFCoWRef::Get() regardless of whether or
-	 * not the underlying reference is immutable. However, care must be taken when using TUAFCoWRef::GetMutable().
-	 * It is the responsibility of the caller to ensure that the reference is mutable before attempting to
-	 * use it as such. If the reference is not mutable, TUAFCoWRef::ForceMutable() can be used to convert it.
-	 * 
+	 *
+	 * Copying or assigning a reference is shallow: both references end up pointing at the same value.
+	 * A copy never owns the memory it points to and is always immutable, ensuring that any attempt to
+	 * write through it performs a Copy-on-Write. It is the responsibility of the caller to ensure that
+	 * the value outlives every shallow copy that references it. Use TUAFCoWRef::MakeCopy() to
+	 * explicitly perform a deep copy of the value instead.
+	 *
+	 * Every accessor is safe to call on any reference, whatever its mutability. Pick one based on
+	 * whether you intend to write, and on whether you can afford a Copy-on-Write:
+	 *   - TUAFCoWRef::Get() grants read access and never copies.
+	 *   - TUAFCoWRef::GetMutable() grants write access, first upgrading the reference if it is immutable,
+	 *     which copies when we do not already own the value.
+	 *   - TUAFCoWRef::TryGetMutable() grants write access only when it is already free to do so,
+	 *     returning nullptr rather than copying.
+	 *
+	 * Note that write access does not by itself mean the write is private to this reference. A reference
+	 * made mutable by MakeMutable() aliases a value somebody else owns, and writing through it is meant to
+	 * be observable by that owner. Only the immutable case has to fork, which is what makes writing through
+	 * a copy or an immutable reference safe.
+	 *
+	 * Mutability is acquired lazily, at the moment a write is actually asked for. There is deliberately
+	 * no way to upgrade a reference ahead of that: validate through Get() and call GetMutable() at the
+	 * point of first write, so that a code path which bails out early never pays for a copy.
+	 *
+	 * A Copy-on-Write repoints this reference at a freshly allocated value and leaves the original one
+	 * alive for whoever else still references it. Anything obtained from the reference beforehand, such
+	 * as a const reference from Get() or a pointer into the value, therefore keeps observing the
+	 * original and will not see subsequent writes. Acquire those after the last possible upgrade, or
+	 * re-acquire them from the reference once the upgrade has happened. The copy is made with the value's
+	 * own copy constructor, so anything a lookup found before the upgrade can still be found after it.
+	 *
 	 * Two allocators are supported: FDefaultAllocator and TMemStackAllocator.
 	 */
 	template<class ValueType, class AllocatorType = FDefaultAllocator>
@@ -50,12 +74,22 @@ namespace UE::UAF
 		// The reference will not be unique as its memory will not be owned by us.
 		[[nodiscard]] static TUAFCoWRef<ValueType, AllocatorType> MakeImmutable(const ValueType* ValuePtr);
 
-		// Constructs a new mutable reference by performing a copy of the input reference.
+		// Constructs a new immutable reference from the specified CoW reference.
+		// The reference will not be unique as its memory will not be owned by us.
+		template<class OtherAllocatorType>
+		[[nodiscard]] static TUAFCoWRef<ValueType, AllocatorType> MakeImmutable(const TUAFCoWRef<ValueType, OtherAllocatorType>& Other);
+
+		// Constructs a new mutable reference by performing a deep copy of the value referenced by the input.
 		// The reference will be unique as its memory will be owned by us.
+		template<class OtherAllocatorType>
+		[[nodiscard]] static TUAFCoWRef<ValueType, AllocatorType> MakeCopy(const TUAFCoWRef<ValueType, OtherAllocatorType>& Other);
+
+		// Constructs a new immutable reference that points to the same value as the input reference.
+		// The reference will not be unique as its memory will not be owned by us.
 		TUAFCoWRef(const TUAFCoWRef<ValueType, AllocatorType>& Other);
 
-		// Constructs a new mutable reference by performing a copy of the input reference.
-		// The reference will be unique as its memory will be owned by us.
+		// Constructs a new immutable reference that points to the same value as the input reference.
+		// The reference will not be unique as its memory will not be owned by us.
 		template<class OtherAllocatorType>
 		TUAFCoWRef(const TUAFCoWRef<ValueType, OtherAllocatorType>& Other);
 
@@ -66,12 +100,12 @@ namespace UE::UAF
 		// If it owned the memory within, it is freed
 		~TUAFCoWRef();
 		
-		// Assign a new mutable reference by performing a copy of the input reference.
-		// The reference will be unique as its memory will be owned by us.
+		// Assign an immutable reference that points to the same value as the input reference.
+		// The reference will not be unique as its memory will not be owned by us.
 		TUAFCoWRef<ValueType, AllocatorType>& operator=(const TUAFCoWRef<ValueType, AllocatorType>& Other);
 
-		// Assign a new mutable reference by performing a copy of the input reference.
-		// The reference will be unique as its memory will be owned by us.
+		// Assign an immutable reference that points to the same value as the input reference.
+		// The reference will not be unique as its memory will not be owned by us.
 		template<class OtherAllocatorType>
 		TUAFCoWRef<ValueType, AllocatorType>& operator=(const TUAFCoWRef<ValueType, OtherAllocatorType>& Other);
 
@@ -80,18 +114,26 @@ namespace UE::UAF
 
 		// Move assign a value into a reference by performing a move of the input.
 		// The reference will be unique as its memory will be owned by us.
+		// The input may be the value this reference already points to.
 		TUAFCoWRef<ValueType, AllocatorType>& operator=(ValueType&& Value);
 
 		// Returns an immutable reference to the value contained within
 		[[nodiscard]] const ValueType& Get() const;
 
 		// Returns a mutable reference to the value contained within
-		[[nodiscard]] ValueType& GetMutable();
+		// Ensures that this reference is mutable first, which performs a copy (Copy-on-Write) if it was
+		// immutable and we do not own the memory. Always succeeds, but may allocate and copy the value.
+		// Use TryGetMutable() when that copy cost is not acceptable
+		[[nodiscard]] ValueType& GetMutable() &;
 
-		// Ensures that this reference is mutable
-		// If the current reference was immutable and we do not own the memory, this performs a copy (Copy-on-Write)
-		// Note that any existing const references will remain valid since the original owner is keeping it alive
-		void ForceMutable();
+		// Returns a mutable pointer to the value contained within if this reference is already mutable,
+		// nullptr otherwise. Never copies and never upgrades the reference
+		[[nodiscard]] ValueType* TryGetMutable() &;
+
+		// Writing through a temporary is always a mistake: if the temporary owns its memory, the value it
+		// was written into is destroyed at the end of the full expression and the write is silently lost
+		ValueType& GetMutable() && = delete;
+		ValueType* TryGetMutable() && = delete;
 
 		// Returns whether or not this reference is mutable
 		[[nodiscard]] bool IsMutable() const;
@@ -112,14 +154,19 @@ namespace UE::UAF
 		ValueType* GetValuePtr();
 		const ValueType* GetValuePtr() const;
 
+		// Destroys the value and frees its memory if we own it
+		// Leaves ValuePtrAndFlags untouched, callers are expected to overwrite it
+		void ReleaseOwnedMemory();
+
 		// Stores a pointer to a value and 2 flags in the LSBs
 		uintptr_t ValuePtrAndFlags = 0;
 	};
 
-	// Returns a mutable reference from a list of potential candidates.
-	// If candidates are mutable, the first one will be returned.
-	// Otherwise, the first unique immutable reference is returned.
-	// If none of the candidates are mutable or unique, we perform a Copy-on-Write with the last immutable reference.
+	// Selects which of several candidates to write into, preferring the one whose eventual GetMutable() is
+	// cheapest: a mutable candidate costs nothing, one that already owns its value costs only a flag flip,
+	// and otherwise the write has to copy whichever candidate we pick, so Arg1 is returned.
+	// Writing through any candidate is already safe, so this only ever decides what the write will cost.
+	// Nothing is upgraded here, the chosen reference still acquires mutability lazily on first write.
 	template<class ValueType, class AllocatorType>
 	TUAFCoWRef<ValueType, AllocatorType>& FindMutableCoWRef(TUAFCoWRef<ValueType, AllocatorType>& Arg0, TUAFCoWRef<ValueType, AllocatorType>& Arg1);
 
@@ -170,28 +217,42 @@ namespace UE::UAF
 	}
 
 	template<class ValueType, class AllocatorType>
-	inline TUAFCoWRef<ValueType, AllocatorType>::TUAFCoWRef(const TUAFCoWRef<ValueType, AllocatorType>& Other)
+	template<class OtherAllocatorType>
+	inline TUAFCoWRef<ValueType, AllocatorType> TUAFCoWRef<ValueType, AllocatorType>::MakeImmutable(const TUAFCoWRef<ValueType, OtherAllocatorType>& Other)
 	{
-		uint8* CopyPtr = FAllocatorTypeTrait<AllocatorType>::Realloc(nullptr, 0, sizeof(ValueType));
-		new(CopyPtr) ValueType(*Other.GetValuePtr());
+		return MakeImmutable(&Other.Get());
+	}
 
-		ValuePtrAndFlags = reinterpret_cast<uintptr_t>(CopyPtr);
+	template<class ValueType, class AllocatorType>
+	template<class OtherAllocatorType>
+	inline TUAFCoWRef<ValueType, AllocatorType> TUAFCoWRef<ValueType, AllocatorType>::MakeCopy(const TUAFCoWRef<ValueType, OtherAllocatorType>& Other)
+	{
+		TUAFCoWRef<ValueType, AllocatorType> Result;
+
+		uint8* CopyPtr = FAllocatorTypeTrait<AllocatorType>::Realloc(nullptr, 0, sizeof(ValueType));
+		new(CopyPtr) ValueType(Other.Get());
+
+		Result.ValuePtrAndFlags = reinterpret_cast<uintptr_t>(CopyPtr);
+		checkf((Result.ValuePtrAndFlags & FLAGS_MASK) == 0, TEXT("Pointer must be aligned to 4 bytes to support CoW."));
+		Result.ValuePtrAndFlags |= IS_MUTABLE_FLAG_BIT;
+		Result.ValuePtrAndFlags |= OWNS_MEMORY_FLAG_BIT;
+
+		return Result;
+	}
+
+	template<class ValueType, class AllocatorType>
+	inline TUAFCoWRef<ValueType, AllocatorType>::TUAFCoWRef(const TUAFCoWRef<ValueType, AllocatorType>& Other)
+		: ValuePtrAndFlags(reinterpret_cast<uintptr_t>(&Other.Get()))
+	{
 		checkf((ValuePtrAndFlags & FLAGS_MASK) == 0, TEXT("Pointer must be aligned to 4 bytes to support CoW."));
-		ValuePtrAndFlags |= IS_MUTABLE_FLAG_BIT;
-		ValuePtrAndFlags |= OWNS_MEMORY_FLAG_BIT;
 	}
 
 	template<class ValueType, class AllocatorType>
 	template<class OtherAllocatorType>
 	inline TUAFCoWRef<ValueType, AllocatorType>::TUAFCoWRef(const TUAFCoWRef<ValueType, OtherAllocatorType>& Other)
+		: ValuePtrAndFlags(reinterpret_cast<uintptr_t>(&Other.Get()))
 	{
-		uint8* CopyPtr = FAllocatorTypeTrait<AllocatorType>::Realloc(nullptr, 0, sizeof(ValueType));
-		new(CopyPtr) ValueType(*Other.GetValuePtr());
-
-		ValuePtrAndFlags = reinterpret_cast<uintptr_t>(CopyPtr);
 		checkf((ValuePtrAndFlags & FLAGS_MASK) == 0, TEXT("Pointer must be aligned to 4 bytes to support CoW."));
-		ValuePtrAndFlags |= IS_MUTABLE_FLAG_BIT;
-		ValuePtrAndFlags |= OWNS_MEMORY_FLAG_BIT;
 	}
 
 	template<class ValueType, class AllocatorType>
@@ -204,35 +265,21 @@ namespace UE::UAF
 	template<class ValueType, class AllocatorType>
 	inline TUAFCoWRef<ValueType, AllocatorType>::~TUAFCoWRef()
 	{
-		if ((ValuePtrAndFlags & OWNS_MEMORY_FLAG_BIT) != 0)
-		{
-			ValueType* ValuePtr = GetValuePtr();
-
-			ValuePtr->~ValueType();
-			FAllocatorTypeTrait<AllocatorType>::Realloc(reinterpret_cast<uint8*>(ValuePtr), sizeof(ValueType), 0);
-		}
+		ReleaseOwnedMemory();
 	}
 
 	template<class ValueType, class AllocatorType>
 	inline TUAFCoWRef<ValueType, AllocatorType>& TUAFCoWRef<ValueType, AllocatorType>::operator=(const TUAFCoWRef<ValueType, AllocatorType>& Other)
 	{
-		if (this != &Other)
+		const uintptr_t OtherValuePtr = reinterpret_cast<uintptr_t>(&Other.Get());
+
+		// Guards against self assignment as well as assignment from a reference that aliases our own value
+		if ((ValuePtrAndFlags & VALUE_PTR_MASK) != OtherValuePtr)
 		{
-			if ((ValuePtrAndFlags & OWNS_MEMORY_FLAG_BIT) != 0)
-			{
-				ValueType* ValuePtr = GetValuePtr();
+			ReleaseOwnedMemory();
 
-				ValuePtr->~ValueType();
-				FAllocatorTypeTrait<AllocatorType>::Realloc(reinterpret_cast<uint8*>(ValuePtr), sizeof(ValueType), 0);
-			}
-
-			uint8* CopyPtr = FAllocatorTypeTrait<AllocatorType>::Realloc(nullptr, 0, sizeof(ValueType));
-			new(CopyPtr) ValueType(*Other.GetValuePtr());
-
-			ValuePtrAndFlags = reinterpret_cast<uintptr_t>(CopyPtr);
+			ValuePtrAndFlags = OtherValuePtr;
 			checkf((ValuePtrAndFlags & FLAGS_MASK) == 0, TEXT("Pointer must be aligned to 4 bytes to support CoW."));
-			ValuePtrAndFlags |= IS_MUTABLE_FLAG_BIT;
-			ValuePtrAndFlags |= OWNS_MEMORY_FLAG_BIT;
 		}
 
 		return *this;
@@ -242,21 +289,16 @@ namespace UE::UAF
 	template<class OtherAllocatorType>
 	inline TUAFCoWRef<ValueType, AllocatorType>& TUAFCoWRef<ValueType, AllocatorType>::operator=(const TUAFCoWRef<ValueType, OtherAllocatorType>& Other)
 	{
-		if ((ValuePtrAndFlags & OWNS_MEMORY_FLAG_BIT) != 0)
+		const uintptr_t OtherValuePtr = reinterpret_cast<uintptr_t>(&Other.Get());
+
+		// Guards against assignment from a reference that aliases our own value
+		if ((ValuePtrAndFlags & VALUE_PTR_MASK) != OtherValuePtr)
 		{
-			ValueType* ValuePtr = GetValuePtr();
+			ReleaseOwnedMemory();
 
-			ValuePtr->~ValueType();
-			FAllocatorTypeTrait<AllocatorType>::Realloc(reinterpret_cast<uint8*>(ValuePtr), sizeof(ValueType), 0);
+			ValuePtrAndFlags = OtherValuePtr;
+			checkf((ValuePtrAndFlags & FLAGS_MASK) == 0, TEXT("Pointer must be aligned to 4 bytes to support CoW."));
 		}
-
-		uint8* CopyPtr = FAllocatorTypeTrait<AllocatorType>::Realloc(nullptr, 0, sizeof(ValueType));
-		new(CopyPtr) ValueType(*Other.GetValuePtr());
-
-		ValuePtrAndFlags = reinterpret_cast<uintptr_t>(CopyPtr);
-		checkf((ValuePtrAndFlags & FLAGS_MASK) == 0, TEXT("Pointer must be aligned to 4 bytes to support CoW."));
-		ValuePtrAndFlags |= IS_MUTABLE_FLAG_BIT;
-		ValuePtrAndFlags |= OWNS_MEMORY_FLAG_BIT;
 
 		return *this;
 	}
@@ -266,13 +308,7 @@ namespace UE::UAF
 	{
 		if (this != &Other)
 		{
-			if ((ValuePtrAndFlags & OWNS_MEMORY_FLAG_BIT) != 0)
-			{
-				ValueType* ValuePtr = GetValuePtr();
-
-				ValuePtr->~ValueType();
-				FAllocatorTypeTrait<AllocatorType>::Realloc(reinterpret_cast<uint8*>(ValuePtr), sizeof(ValueType), 0);
-			}
+			ReleaseOwnedMemory();
 
 			ValuePtrAndFlags = Other.ValuePtrAndFlags;
 			Other.ValuePtrAndFlags = 0;
@@ -284,16 +320,11 @@ namespace UE::UAF
 	template<class ValueType, class AllocatorType>
 	inline TUAFCoWRef<ValueType, AllocatorType>& TUAFCoWRef<ValueType, AllocatorType>::operator=(ValueType&& Value)
 	{
-		if ((ValuePtrAndFlags & OWNS_MEMORY_FLAG_BIT) != 0)
-		{
-			ValueType* ValuePtr = GetValuePtr();
-
-			ValuePtr->~ValueType();
-			FAllocatorTypeTrait<AllocatorType>::Realloc(reinterpret_cast<uint8*>(ValuePtr), sizeof(ValueType), 0);
-		}
-
+		// Value may be the value we own, so it must be moved out before that value is released.
 		uint8* CopyPtr = FAllocatorTypeTrait<AllocatorType>::Realloc(nullptr, 0, sizeof(ValueType));
 		new(CopyPtr) ValueType(MoveTemp(Value));
+
+		ReleaseOwnedMemory();
 
 		ValuePtrAndFlags = reinterpret_cast<uintptr_t>(CopyPtr);
 		checkf((ValuePtrAndFlags & FLAGS_MASK) == 0, TEXT("Pointer must be aligned to 4 bytes to support CoW."));
@@ -310,39 +341,38 @@ namespace UE::UAF
 	}
 
 	template<class ValueType, class AllocatorType>
-	inline ValueType& TUAFCoWRef<ValueType, AllocatorType>::GetMutable()
+	inline ValueType& TUAFCoWRef<ValueType, AllocatorType>::GetMutable() &
 	{
-		checkf((ValuePtrAndFlags & IS_MUTABLE_FLAG_BIT) != 0, TEXT("Attempting to get a mutable reference from an immutable CoW Ref."));
-		return *GetValuePtr();
-	}
-
-	template<class ValueType, class AllocatorType>
-	inline void TUAFCoWRef<ValueType, AllocatorType>::ForceMutable()
-	{
-		if ((ValuePtrAndFlags & IS_MUTABLE_FLAG_BIT) != 0) [[likely]]
-		{
-			// We are mutable, all good
-			return;
-		}
-		else
+		if ((ValuePtrAndFlags & IS_MUTABLE_FLAG_BIT) == 0) [[unlikely]]
 		{
 			// We are immutable
 			if ((ValuePtrAndFlags & OWNS_MEMORY_FLAG_BIT) != 0)
 			{
-				// We own the memory, mark is as mutable
+				// We own the memory, mark it as mutable
 				ValuePtrAndFlags |= IS_MUTABLE_FLAG_BIT;
-				return;
 			}
+			else
+			{
+				// We do not own the memory, make a copy (Copy-on-Write)
+				// Note that any existing const references remain valid since the original owner is keeping
+				// the value we are copying from alive
+				uint8* CopyPtr = FAllocatorTypeTrait<AllocatorType>::Realloc(nullptr, 0, sizeof(ValueType));
+				new(CopyPtr) ValueType(*GetValuePtr());
 
-			// We do not own the memory, make a copy (Copy-on-Write)
-			uint8* CopyPtr = FAllocatorTypeTrait<AllocatorType>::Realloc(nullptr, 0, sizeof(ValueType));
-			new(CopyPtr) ValueType(*GetValuePtr());
-
-			ValuePtrAndFlags = reinterpret_cast<uintptr_t>(CopyPtr);
-			checkf((ValuePtrAndFlags & FLAGS_MASK) == 0, TEXT("Pointer must be aligned to 4 bytes to support CoW."));
-			ValuePtrAndFlags |= IS_MUTABLE_FLAG_BIT;
-			ValuePtrAndFlags |= OWNS_MEMORY_FLAG_BIT;
+				ValuePtrAndFlags = reinterpret_cast<uintptr_t>(CopyPtr);
+				checkf((ValuePtrAndFlags & FLAGS_MASK) == 0, TEXT("Pointer must be aligned to 4 bytes to support CoW."));
+				ValuePtrAndFlags |= IS_MUTABLE_FLAG_BIT;
+				ValuePtrAndFlags |= OWNS_MEMORY_FLAG_BIT;
+			}
 		}
+
+		return *GetValuePtr();
+	}
+
+	template<class ValueType, class AllocatorType>
+	inline ValueType* TUAFCoWRef<ValueType, AllocatorType>::TryGetMutable() &
+	{
+		return IsMutable() ? GetValuePtr() : nullptr;
 	}
 
 	template<class ValueType, class AllocatorType>
@@ -360,13 +390,27 @@ namespace UE::UAF
 	template<class ValueType, class AllocatorType>
 	inline ValueType* TUAFCoWRef<ValueType, AllocatorType>::GetValuePtr()
 	{
+		checkf(ValuePtrAndFlags != 0, TEXT("Attempting to access the value of an empty CoW Ref, it has most likely been moved from."));
 		return reinterpret_cast<ValueType*>(ValuePtrAndFlags & VALUE_PTR_MASK);
 	}
 
 	template<class ValueType, class AllocatorType>
 	inline const ValueType* TUAFCoWRef<ValueType, AllocatorType>::GetValuePtr() const
 	{
+		checkf(ValuePtrAndFlags != 0, TEXT("Attempting to access the value of an empty CoW Ref, it has most likely been moved from."));
 		return reinterpret_cast<const ValueType*>(ValuePtrAndFlags & VALUE_PTR_MASK);
+	}
+
+	template<class ValueType, class AllocatorType>
+	inline void TUAFCoWRef<ValueType, AllocatorType>::ReleaseOwnedMemory()
+	{
+		if ((ValuePtrAndFlags & OWNS_MEMORY_FLAG_BIT) != 0)
+		{
+			ValueType* ValuePtr = GetValuePtr();
+
+			ValuePtr->~ValueType();
+			FAllocatorTypeTrait<AllocatorType>::Realloc(reinterpret_cast<uint8*>(ValuePtr), sizeof(ValueType), 0);
+		}
 	}
 
 	template<class ValueType, class AllocatorType>
@@ -382,13 +426,9 @@ namespace UE::UAF
 			return Arg1;
 		}
 
-		if (Arg0.IsUnique())
-		{
-			Arg0.ForceMutable();
-			return Arg0;
-		}
-
-		Arg1.ForceMutable();
-		return Arg1;
+		// Neither is mutable, so writing will cost an upgrade whichever we pick. Prefer one that already owns
+		// its memory, where that upgrade is a flag flip rather than a copy. Otherwise there is nothing to
+		// choose between them and the write pays for a copy either way
+		return Arg0.IsUnique() ? Arg0 : Arg1;
 	}
 }

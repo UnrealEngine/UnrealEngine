@@ -1,12 +1,18 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "SMVVMFunctionParameter.h" 
+#include "Bindings/MVVMConversionFunctionHelper.h"
+#include "EdGraph/EdGraphNode.h"
+#include "EdGraph/EdGraphPin.h"
+#include "K2Node_CallFunction.h"
 #include "EdGraphSchema_K2.h"
 #include "Editor.h"
 #include "Framework/MVVMRowHelper.h"
 #include "MVVMBlueprintFunctionReference.h"
 #include "MVVMBlueprintView.h"
 #include "MVVMBlueprintViewConversionFunction.h"
+#include "MVVMDeveloperProjectSettings.h"
 #include "MVVMEditorSubsystem.h"
 #include "NodeFactory.h"
 #include "SGraphPin.h"
@@ -60,6 +66,18 @@ void SFunctionParameter::Construct(const FArguments& InArgs, UWidgetBlueprint* I
 		{
 			GraphPin = PinWidget;
 			ValueWidget = PinWidget->GetDefaultValueWidget();
+			if (ValueWidget != SNullWidget::NullWidget)
+			{
+				// Hide it once an undo or graph rebuild replaces the pin it reads, until the row is regenerated.
+				ValueWidget = SNew(SBox)
+					.Visibility_Lambda([PinReference = FEdGraphPinReference(Pin), Pin]()
+						{
+							return PinReference.Get() == Pin ? EVisibility::Visible : EVisibility::Collapsed;
+						})
+					[
+						ValueWidget
+					];
+			}
 		}
 	}
 
@@ -80,7 +98,10 @@ void SFunctionParameter::Construct(const FArguments& InArgs, UWidgetBlueprint* I
 			];
 	}
 
-	bDefaultValueVisible = !OnGetSelectedField().IsValid();
+	// A nested function that no longer resolves isn't in the graph; show it as bound, a typed literal would be lost on save.
+	const UMVVMBlueprintViewConversionFunction* ConversionFunction = Binding->Conversion.GetConversionFunction(bSourceToDestination);
+	const FMVVMBlueprintPin* SavedPin = ConversionFunction ? ConversionFunction->GetPins().FindByPredicate([this](const FMVVMBlueprintPin& Pin) { return Pin.GetId() == ParameterId; }) : nullptr;
+	bDefaultValueVisible = !OnGetSelectedField().IsValid() && !(SavedPin && SavedPin->UsedConversionFunctionAsValue());
 
 	bool bFromViewModel = UE::MVVM::IsForwardBinding(Binding->BindingType);
 	TSharedPtr<SHorizontalBox> HBox;
@@ -177,6 +198,12 @@ FMVVMLinkedPinValue SFunctionParameter::OnGetSelectedField() const
 		{
 			if (const FMVVMBlueprintViewBinding* Binding = View->GetBinding(BindingId))
 			{
+				const UEdGraphPin* ArgumentPin = Subsystem->GetConversionFunctionArgumentPin(WidgetBlueprintPtr, *Binding, ParameterId, bSourceToDestination);
+				const FMVVMBlueprintFunctionReference NestedConversion = UE::MVVM::ConversionFunctionHelper::GetConversionFunctionForPin(WidgetBlueprintPtr, ArgumentPin);
+				if (NestedConversion.GetType() != EMVVMBlueprintFunctionReferenceType::None)
+				{
+					return FMVVMLinkedPinValue(WidgetBlueprintPtr, NestedConversion);
+				}
 				return FMVVMLinkedPinValue(Subsystem->GetPathForConversionFunctionArgument(WidgetBlueprint.Get(), *Binding, ParameterId, bSourceToDestination));
 			}
 		}
@@ -193,7 +220,19 @@ void SFunctionParameter::SetSelectedField(const FMVVMLinkedPinValue& Value)
 		{
 			if (FMVVMBlueprintViewBinding* Binding = View->GetBinding(BindingId))
 			{
-				Subsystem->SetPathForConversionFunctionArgument(WidgetBlueprint.Get(), *Binding, ParameterId, Value.IsPropertyPath() ? Value.GetPropertyPath() : FMVVMBlueprintPropertyPath(), bSourceToDestination);
+				if (Value.IsConversionNode())
+				{
+					// Nested conversions are UFunction only.
+					return;
+				}
+				else if (Value.IsConversionFunction())
+				{
+					Subsystem->SetConversionFunctionForConversionFunctionArgument(WidgetBlueprint.Get(), Binding->BindingId, TArray<FName>(ParameterId.GetNames()), Value.GetConversionFunction(), bSourceToDestination);
+				}
+				else
+				{
+					Subsystem->SetPathForConversionFunctionArgument(WidgetBlueprint.Get(), *Binding, ParameterId, Value.IsPropertyPath() ? Value.GetPropertyPath() : FMVVMBlueprintPropertyPath(), bSourceToDestination);
+				}
 			}
 		}
 	}
@@ -230,13 +269,25 @@ FFieldSelectionContext SFunctionParameter::GetSelectedSelectionContext() const
 	}
 
 	FProperty* PinProperty = nullptr;
-	if (ParameterId.GetNames().Num() > 0)
+	const TArrayView<const FName> ParameterNames = ParameterId.GetNames();
+	if (ParameterNames.Num() > 0)
 	{
+		// A nested argument belongs to the function saved on its parent pin.
 		FMVVMBlueprintFunctionReference FunctionReference = ConversionFunction->GetConversionFunction();
+		if (ParameterNames.Num() > 1)
+		{
+			const TArrayView<const FName> ParentNames = ParameterNames.LeftChop(1);
+			const FMVVMBlueprintPin* ParentPin = ConversionFunction->GetPins().FindByPredicate([ParentNames](const FMVVMBlueprintPin& Pin)
+				{
+					return Pin.GetId() == ParentNames;
+				});
+			FunctionReference = ParentPin ? ParentPin->GetConversionFunction() : FMVVMBlueprintFunctionReference();
+		}
+
 		if (FunctionReference.GetType() == EMVVMBlueprintFunctionReferenceType::Function)
 		{
 			const UFunction* Function = FunctionReference.GetFunction(WidgetBlueprintPtr);
-			PinProperty = Function ? Function->FindPropertyByName(ParameterId.GetNames().Last()) : nullptr;
+			PinProperty = Function ? Function->FindPropertyByName(ParameterNames.Last()) : nullptr;
 		}
 	}
 
@@ -244,7 +295,9 @@ FFieldSelectionContext SFunctionParameter::GetSelectedSelectionContext() const
 	Result.AssignableTo = PinProperty;
 	Result.bAllowWidgets = true;
 	Result.bAllowViewModels = true;
-	Result.bAllowConversionFunctions = false;
+	Result.bAllowConversionFunctions = ConversionFunction->GetWrapperNode() && !ConversionFunction->IsUbergraphPage()
+		&& ParameterNames.Num() < GetDefault<UMVVMDeveloperProjectSettings>()->MaxConversionFunctionChainLength;
+	Result.bAllowConversionNodes = false;
 	Result.bReadable = true;
 	Result.bWritable = false;
 

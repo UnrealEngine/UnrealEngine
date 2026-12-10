@@ -78,6 +78,7 @@ public:
   // TEST_METHOD(CopyOptionsWhenMultipleThenOK)
 
   TEST_METHOD(ReadOptionsJoinedWithSpacesThenOK)
+  TEST_METHOD(ReadOptionsNoNonLegacyCBuffer)
 
   TEST_METHOD(TestPreprocessOption)
 
@@ -96,15 +97,23 @@ public:
     EXPECT_EQ(shouldMessage, !errorStream.str().empty());
     return opts;
   }
+
+  // Test variant that verifies expected pass condition
+  // and checks error output to match given message.
   void ReadOptsTest(const MainArgs &mainArgs, unsigned flagsToInclude,
-                    const char *expectErrorMsg) {
+                    bool shouldFail, const char *expectErrorMsg) {
     std::string errorString;
     llvm::raw_string_ostream errorStream(errorString);
     std::unique_ptr<DxcOpts> opts = llvm::make_unique<DxcOpts>();
     int result = ReadDxcOpts(getHlslOptTable(), flagsToInclude, mainArgs,
                              *(opts.get()), errorStream);
-    EXPECT_EQ(result, 1);
+    EXPECT_EQ(shouldFail, result != 0);
     VERIFY_ARE_EQUAL_STR(expectErrorMsg, errorStream.str().c_str());
+  }
+
+  void ReadOptsTest(const MainArgs &mainArgs, unsigned flagsToInclude,
+                    const char *expectErrorMsg) {
+    ReadOptsTest(mainArgs, flagsToInclude, true /*shouldFail*/, expectErrorMsg);
   }
 };
 
@@ -369,6 +378,26 @@ TEST_F(OptionsTest, ReadOptionsJoinedWithSpacesThenOK) {
   }
 }
 
+TEST_F(OptionsTest, ReadOptionsNoNonLegacyCBuffer) {
+  {
+    const wchar_t *Args[] = {L"exe.exe", L"/T  ", L"ps_6_0", L"hlsl.hlsl",
+                             L"-no-legacy-cbuf-layout"};
+    MainArgsArr ArgsArr(Args);
+    ReadOptsTest(ArgsArr, DxcFlags, false /*shouldFail*/,
+                 "warning: -no-legacy-cbuf-layout is no longer supported and "
+                 "will be ignored. Future releases will not recognize it.\n");
+  }
+
+  {
+    const wchar_t *Args[] = {L"exe.exe", L"/T  ", L"ps_6_0", L"hlsl.hlsl",
+                             L"-not_use_legacy_cbuf_load"};
+    MainArgsArr ArgsArr(Args);
+    ReadOptsTest(ArgsArr, DxcFlags, false /*shouldFail*/,
+                 "warning: -no-legacy-cbuf-layout is no longer supported and "
+                 "will be ignored. Future releases will not recognize it.\n");
+  }
+}
+
 static void VerifyPreprocessOption(llvm::StringRef command,
                                    const char *ExpectOutput,
                                    const char *ErrMsg) {
@@ -389,13 +418,35 @@ static void VerifyPreprocessOption(llvm::StringRef command,
 }
 
 TEST_F(OptionsTest, TestPreprocessOption) {
+  // /P (cl.exe-compatible): preprocesses to <input>.i by default.
   VerifyPreprocessOption("/T ps_6_0 -P input.hlsl", "input.i", "");
-  VerifyPreprocessOption("/T ps_6_0 -Fi out.pp -P input.hlsl", "out.pp", "");
+  // /P with /Fi: preprocesses to specified file.
   VerifyPreprocessOption("/T ps_6_0 -P -Fi out.pp input.hlsl", "out.pp", "");
-  const char *Warning =
-      "Warning: -P out.pp is deprecated, please use -P -Fi out.pp instead.\n";
-  VerifyPreprocessOption("/T ps_6_0 -P out.pp input.hlsl", "out.pp", Warning);
-  VerifyPreprocessOption("/T ps_6_0 input.hlsl -P out.pp ", "out.pp", Warning);
+  VerifyPreprocessOption("/T ps_6_0 -Fi out.pp -P input.hlsl", "out.pp", "");
+  // /P never emits the deprecation warning, even with positional args that
+  // would trigger it under /Po.
+  VerifyPreprocessOption("/T ps_6_0 -P out.pp input.hlsl", "input.i", "");
+  VerifyPreprocessOption("/T ps_6_0 input.hlsl -P out.pp", "out.i", "");
+
+  // /Po always emits a deprecation warning.
+  // Simple /Po (default output): suggests /P.
+  const char *SimpleWarning =
+      "warning: /Po is deprecated, please use /P instead.\n";
+  VerifyPreprocessOption("/T ps_6_0 -Po input.hlsl", "input.i", SimpleWarning);
+  // /Po with /Fi: suggests /P /Fi.
+  const char *FiWarning =
+      "warning: /Po is deprecated, please use /P /Fi out.pp instead.\n";
+  VerifyPreprocessOption("/T ps_6_0 -Fi out.pp -Po input.hlsl", "out.pp",
+                         FiWarning);
+  VerifyPreprocessOption("/T ps_6_0 -Po -Fi out.pp input.hlsl", "out.pp",
+                         FiWarning);
+  // /Po with positional filename: suggests /P /Fi.
+  const char *PositionalWarning =
+      "warning: /Po is deprecated, please use /P /Fi out.pp instead.\n";
+  VerifyPreprocessOption("/T ps_6_0 -Po out.pp input.hlsl", "out.pp",
+                         PositionalWarning);
+  VerifyPreprocessOption("/T ps_6_0 input.hlsl -Po out.pp ", "out.pp",
+                         PositionalWarning);
 }
 
 static void VerifySerializeDxilFlags(llvm::StringRef command,

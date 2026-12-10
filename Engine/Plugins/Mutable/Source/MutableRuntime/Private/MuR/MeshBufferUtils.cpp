@@ -1,7 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "MuR/MeshBufferUtils.h"
 
+#include "MeshUVChannelInfo.h"
 #include "Rendering/PositionVertexBuffer.h"
 #include "Rendering/StaticMeshVertexBuffer.h"
 
@@ -59,7 +61,7 @@ namespace MeshBufferUtils
 			: sizeof(TStaticMeshVertexUVsDatum<TStaticMeshVertexUVsTypeSelector<EStaticMeshVertexUVType::Default>::UVsTypeT>);
 
 		const int32 ElementSize = UVSize * InChannelCount;
-		constexpr int32 MaxChannelCount = MaxTexCordChannelCount;
+		constexpr int32 MaxChannelCount = MAX_TEXCOORDS;
 		const EMeshBufferSemantic Semantics[MaxChannelCount] = { EMeshBufferSemantic::TexCoords, EMeshBufferSemantic::TexCoords, EMeshBufferSemantic::TexCoords, EMeshBufferSemantic::TexCoords };
 		const int32 Components[MaxChannelCount] = { 2, 2, 2, 2 };
 		const int32 Offsets[MaxChannelCount] = { 0 * UVSize, 1 * UVSize, 2 * UVSize, 3 * UVSize, };

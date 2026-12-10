@@ -1,6 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "SSequencerSection.h"
+#include "ISequencerModule.h"
+#include "Modules/ModuleManager.h"
 #include "MVVM/ViewModels/SectionModel.h"
 #include "MVVM/ViewModels/TrackModel.h"
 #include "MVVM/ViewModels/CategoryModel.h"
@@ -1329,7 +1332,9 @@ bool SSequencerSection::CheckForEasingAreaInteraction( const FPointerEvent& Mous
 
 bool SSequencerSection::CheckForSectionInteraction( const FPointerEvent& MouseEvent, const FGeometry& AllottedGeometry )
 {
-	FGeometry SectionGeometry = MakeSectionGeometryWithoutHandles(AllottedGeometry);
+	const FGeometry SectionGeometry = SectionInterface->SectionIsResizable()
+		? MakeSectionGeometryWithoutHandles(AllottedGeometry)
+		: AllottedGeometry;
 	if (SectionGeometry.IsUnderLocation(MouseEvent.GetScreenSpacePosition()))
 	{
 		TSharedPtr<FTrackAreaViewModel> TrackAreaViewModel = GetTrackAreaViewModel();
@@ -1478,6 +1483,24 @@ int32 SSequencerSection::OnPaint( const FPaintArgs& Args, const FGeometry& Allot
 
 	// Ask the interface to draw the section
 	LayerId = SectionInterface->OnPaintSection(Painter);
+
+	// Externally registered underlays, above what OnPaintSection drew and below the channels/keys
+	{
+		static ISequencerModule& SequencerModule = FModuleManager::GetModuleChecked<ISequencerModule>(TEXT("Sequencer"));
+		const TArrayView<const FOnPaintSequencerSectionUnderlay> UnderlayPainters = SequencerModule.GetSectionUnderlayPainters();
+		if (!UnderlayPainters.IsEmpty())
+		{
+			const TSharedRef<ISequencer> SequencerRef = GetSequencer().AsShared();
+			for (const FOnPaintSequencerSectionUnderlay& UnderlayPainter : UnderlayPainters)
+			{
+				if (UnderlayPainter.IsBound())
+				{
+					Painter.LayerId = LayerId;
+					LayerId = FMath::Max(LayerId, UnderlayPainter.Execute(SequencerRef, Painter));
+				}
+			}
+		}
+	}
 
 	FLinearColor SelectionColor = FAppStyle::GetSlateColor(SequencerSectionConstants::SelectionColorName).GetColor(FWidgetStyle());
 

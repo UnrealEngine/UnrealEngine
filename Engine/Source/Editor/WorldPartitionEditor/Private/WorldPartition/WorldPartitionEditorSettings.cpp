@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "WorldPartition/WorldPartitionEditorSettings.h"
 #include "WorldPartition/WorldPartition.h"
@@ -6,6 +7,21 @@
 #include UE_INLINE_GENERATED_CPP_BY_NAME(WorldPartitionEditorSettings)
 
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
+
+namespace UE::WorldPartitionEditorSettings::Private
+{
+	// Applies the property's ClampMin, which the settings window enforces, so code and scripts get the same limit
+	int32 ClampToPropertyMin(FName PropertyName, int32 Value)
+	{
+		static const FName ClampMinName(TEXT("ClampMin"));
+		const FProperty* Property = UWorldPartitionEditorSettings::StaticClass()->FindPropertyByName(PropertyName);
+		if (Property && Property->HasMetaData(ClampMinName))
+		{
+			return FMath::Max(Value, Property->GetIntMetaData(ClampMinName));
+		}
+		return Value;
+	}
+}
 
 UWorldPartitionEditorSettings::UWorldPartitionEditorSettings()
 {
@@ -60,9 +76,10 @@ int32 UWorldPartitionEditorSettings::GetInstancedFoliageGridSize() const
 
 void UWorldPartitionEditorSettings::SetInstancedFoliageGridSize(int32 InInstancedFoliageGridSize)
 {
-	if (InstancedFoliageGridSize != InInstancedFoliageGridSize)
+	const int32 NewInstancedFoliageGridSize = UE::WorldPartitionEditorSettings::Private::ClampToPropertyMin(GET_MEMBER_NAME_CHECKED(UWorldPartitionEditorSettings, InstancedFoliageGridSize), InInstancedFoliageGridSize);
+	if (InstancedFoliageGridSize != NewInstancedFoliageGridSize)
 	{
-		InstancedFoliageGridSize = InInstancedFoliageGridSize;
+		InstancedFoliageGridSize = NewInstancedFoliageGridSize;
 		TriggerPropertyChangeEvent(GET_MEMBER_NAME_CHECKED(UWorldPartitionEditorSettings, InstancedFoliageGridSize));
 	}
 }
@@ -74,9 +91,10 @@ int32 UWorldPartitionEditorSettings::GetMinimapLowQualityWorldUnitsPerPixelThres
 
 void UWorldPartitionEditorSettings::SetMinimapLowQualityWorldUnitsPerPixelThreshold(int32 InMinimapLowQualityWorldUnitsPerPixelThreshold)
 {
-	if (MinimapLowQualityWorldUnitsPerPixelThreshold != InMinimapLowQualityWorldUnitsPerPixelThreshold)
+	const int32 NewThreshold = UE::WorldPartitionEditorSettings::Private::ClampToPropertyMin(GET_MEMBER_NAME_CHECKED(UWorldPartitionEditorSettings, MinimapLowQualityWorldUnitsPerPixelThreshold), InMinimapLowQualityWorldUnitsPerPixelThreshold);
+	if (MinimapLowQualityWorldUnitsPerPixelThreshold != NewThreshold)
 	{
-		MinimapLowQualityWorldUnitsPerPixelThreshold = InMinimapLowQualityWorldUnitsPerPixelThreshold;
+		MinimapLowQualityWorldUnitsPerPixelThreshold = NewThreshold;
 		TriggerPropertyChangeEvent(GET_MEMBER_NAME_CHECKED(UWorldPartitionEditorSettings, MinimapLowQualityWorldUnitsPerPixelThreshold));
 	}
 }
@@ -92,6 +110,15 @@ void UWorldPartitionEditorSettings::SetEnableLoadingInEditor(bool bInEnableLoadi
 	{
 		bEnableLoadingInEditor = bInEnableLoadingInEditor;
 		TriggerPropertyChangeEvent(GET_MEMBER_NAME_CHECKED(UWorldPartitionEditorSettings, bEnableLoadingInEditor));
+	}
+}
+
+void UWorldPartitionEditorSettings::SetEnableLoadingInEditorWithoutSaving(bool bInEnableLoadingInEditor)
+{
+	if (bEnableLoadingInEditor != bInEnableLoadingInEditor)
+	{
+		bEnableLoadingInEditor = bInEnableLoadingInEditor;
+		TriggerPropertyChangeEvent(GET_MEMBER_NAME_CHECKED(UWorldPartitionEditorSettings, bEnableLoadingInEditor), /*bSaveConfig*/ false);
 	}
 }
 
@@ -119,7 +146,6 @@ void UWorldPartitionEditorSettings::SetShowHLODsInEditor(bool bInShowHLODsInEdit
 	if (bShowHLODsInEditor != bInShowHLODsInEditor)
 	{
 		bShowHLODsInEditor = bInShowHLODsInEditor;
-		SaveConfig();
 		TriggerPropertyChangeEvent(GET_MEMBER_NAME_CHECKED(UWorldPartitionEditorSettings, bShowHLODsInEditor));
 	}
 }
@@ -134,7 +160,6 @@ void UWorldPartitionEditorSettings::SetShowHLODsOverLoadedRegions(bool bInShowHL
 	if (bShowHLODsOverLoadedRegions != bInShowHLODsOverLoadedRegions)
 	{
 		bShowHLODsOverLoadedRegions = bInShowHLODsOverLoadedRegions;
-		SaveConfig();
 		TriggerPropertyChangeEvent(GET_MEMBER_NAME_CHECKED(UWorldPartitionEditorSettings, bShowHLODsOverLoadedRegions));
 	}
 }
@@ -153,6 +178,15 @@ void UWorldPartitionEditorSettings::SetEnableAdvancedHLODSettings(bool bInEnable
 	}
 }
 
+void UWorldPartitionEditorSettings::SetEnableAdvancedHLODSettingsWithoutSaving(bool bInEnableAdvancedHLODSettings)
+{
+	if (bEnableAdvancedHLODSettings != bInEnableAdvancedHLODSettings)
+	{
+		bEnableAdvancedHLODSettings = bInEnableAdvancedHLODSettings;
+		TriggerPropertyChangeEvent(GET_MEMBER_NAME_CHECKED(UWorldPartitionEditorSettings, bEnableAdvancedHLODSettings), /*bSaveConfig*/ false);
+	}
+}
+
 double UWorldPartitionEditorSettings::GetHLODMinDrawDistance() const
 {
 	return HLODMinDrawDistance;
@@ -163,7 +197,6 @@ void UWorldPartitionEditorSettings::SetHLODMinDrawDistance(double InHLODMinDrawD
 	if (HLODMinDrawDistance != InHLODMinDrawDistance)
 	{
 		HLODMinDrawDistance = InHLODMinDrawDistance;
-		SaveConfig();
 		TriggerPropertyChangeEvent(GET_MEMBER_NAME_CHECKED(UWorldPartitionEditorSettings, HLODMinDrawDistance));
 	}
 }
@@ -178,7 +211,6 @@ void UWorldPartitionEditorSettings::SetHLODMaxDrawDistance(double InHLODMaxDrawD
 	if (HLODMaxDrawDistance != InHLODMaxDrawDistance)
 	{
 		HLODMaxDrawDistance = InHLODMaxDrawDistance;
-		SaveConfig();
 		TriggerPropertyChangeEvent(GET_MEMBER_NAME_CHECKED(UWorldPartitionEditorSettings, HLODMaxDrawDistance));
 	}
 }
@@ -213,9 +245,18 @@ void UWorldPartitionEditorSettings::SetAdvancedMode(bool bInAdvancedMode)
 	bAdvancedMode = bInAdvancedMode;
 }
 
-void UWorldPartitionEditorSettings::TriggerPropertyChangeEvent(FName PropertyName)
+void UWorldPartitionEditorSettings::TriggerPropertyChangeEvent(FName PropertyName, bool bSaveConfig)
 {
-	FPropertyChangedEvent PCE(GetClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UWorldPartitionEditorSettings, CommandletClass)), EPropertyChangeType::ValueSet);
+	// Saved like an edit in the settings window, so a change made from code or scripts persists. Only this property is
+	// saved: SaveConfig() would also write session overrides of other properties, such as UEFN's (see the WithoutSaving setters)
+	if (bSaveConfig)
+	{
+		FSaveConfigContext Context;
+		Context.PropertyNames = { PropertyName };
+		SaveConfig(Context);
+	}
+
+	FPropertyChangedEvent PCE(GetClass()->FindPropertyByName(PropertyName), EPropertyChangeType::ValueSet);
 	PostEditChangeProperty(PCE);
 }
 

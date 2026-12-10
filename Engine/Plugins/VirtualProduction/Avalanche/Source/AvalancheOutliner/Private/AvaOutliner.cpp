@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "AvaOutliner.h"
 #include "Algo/Reverse.h"
@@ -7,6 +8,7 @@
 #include "AvaOutlinerView.h"
 #include "AvaSceneTree.h"
 #include "BlueprintEditorSettings.h"
+#include "FXCommon.h"
 #include "Clipboard/AvaOutlinerExporter.h"
 #include "Clipboard/AvaOutlinerImporter.h"
 #include "Components/ActorComponent.h"
@@ -37,7 +39,6 @@
 #include "LevelInstance/LevelInstanceComponent.h"
 #include "LevelInstance/LevelInstanceInterface.h"
 #include "LevelInstance/LevelInstanceSubsystem.h"
-#include "Particles/ParticleEventManager.h"
 #include "ScopedTransaction.h"
 #include "Selection/AvaEditorSelection.h"
 #include "Selection/AvaOutlinerScopedSelection.h"
@@ -163,7 +164,7 @@ bool FAvaOutliner::IsDefaultWorldActorToHide(const UWorld* const InWorld, const 
 	return (InWorld->HasDefaultPhysicsVolume() && InActor == InWorld->GetDefaultPhysicsVolume())
 		|| InActor == InWorld->GetDefaultBrush()
 		|| InActor == InWorld->GetWorldSettings()
-		|| InActor == InWorld->MyParticleEventManager;
+		|| FCascadeTypeLookup::IsParticleEventManager(InActor);
 }
 
 bool FAvaOutliner::IsComponentAllowedInOutliner(const USceneComponent* InComponent) const

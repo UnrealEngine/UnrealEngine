@@ -1,13 +1,33 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
 #pragma message("UESHADERMETADATA_VERSION 0D21601A-4F76-42D0-BCAB-32B7ECC7AB54")
 
+#if AVBOIT_EXTINCTION_PASS
+
+// Marks the extinction splat as coming from the Nanite hardware bin replay (this factory), so the raster-mode
+// debug overlay tags those froxels hardware (bit 1) while the non-Nanite mesh pass, which shares the splat, does not.
+#define AVBOIT_EXTINCTION_NANITE_HW 1
+
+// The AVBOIT extinction splat prepass binds its own uniform buffer instead of the full translucent base pass (see FAVBOITExtinctionPassUniformParameters).
+#define InViews AVBOITExtinctionPass.NaniteTranslucency.InViews
+#define RasterGroupMeta AVBOITExtinctionPass.NaniteTranslucency.RasterGroupMeta
+#define RasterBinMeta AVBOITExtinctionPass.NaniteTranslucency.RasterBinMeta
+#define RasterBinData AVBOITExtinctionPass.NaniteTranslucency.RasterBinData
+#elif FRONT_LAYER_TRANSLUCENCY_PASS
+// The front layer GBuffer pass binds its own uniform buffer (see FFrontLayerTranslucencyGBufferPassUniformParameters).
+#define InViews FrontLayerTranslucencyGBufferPass.NaniteTranslucency.InViews
+#define RasterGroupMeta FrontLayerTranslucencyGBufferPass.NaniteTranslucency.RasterGroupMeta
+#define RasterBinMeta FrontLayerTranslucencyGBufferPass.NaniteTranslucency.RasterBinMeta
+#define RasterBinData FrontLayerTranslucencyGBufferPass.NaniteTranslucency.RasterBinData
+#else
 #define InViews TranslucentBasePass.NaniteTranslucency.InViews
 #define RasterGroupMeta TranslucentBasePass.NaniteTranslucency.RasterGroupMeta
 #define RasterBinMeta TranslucentBasePass.NaniteTranslucency.RasterBinMeta
 #define RasterBinData TranslucentBasePass.NaniteTranslucency.RasterBinData
+#endif
 
 // Do not use shared samplers as it requires the View uniform buffer, which is not bound for this shader.
 #define USE_HZB_SHARED_SAMPLERS 0
@@ -25,6 +45,11 @@
 #include "NaniteVertexDeformation.ush"
 
 #define NANITE_MATERIAL_INCLUDES 0
+
+#ifndef NANITE_PIXEL_PROGRAMMABLE
+#define NANITE_PIXEL_PROGRAMMABLE 0
+#endif
+
 #include "NaniteRasterizationCommon.ush"
 
 #include "../VirtualShadowMaps/VirtualShadowMapPageAccessCommon.ush"
@@ -130,6 +155,10 @@ bool ReverseWindingOrder(FNaniteView NaniteView, FPrimitiveSceneData PrimitiveDa
 struct FVertexFactoryInterpolantsVSToPS
 {
 	TANGENTTOWORLD_INTERPOLATOR_BLOCK
+
+#if INTERPOLATE_VERTEX_COLOR
+	half4 Color											: COLOR0;
+#endif
 
 #if NUM_TEX_COORD_INTERPOLATORS
 	float4 TexCoords[(NUM_TEX_COORD_INTERPOLATORS+1)/2]	: TEXCOORD0;
@@ -348,6 +377,11 @@ float4 VertexFactoryGetRasterizedWorldPosition(FVertexFactoryInput Input, FVerte
 	return InWorldPosition;
 }
 
+float3 VertexFactoryGetPositionForVertexLighting(FVertexFactoryInput Input, FVertexFactoryIntermediates Intermediates, float3 TranslatedWorldPosition)
+{
+	return TranslatedWorldPosition;
+}
+
 half3x3 VertexFactoryGetTangentToLocal(FVertexFactoryInput Input, FVertexFactoryIntermediates Intermediates)
 {
 	return Intermediates.TangentToLocal;
@@ -411,14 +445,17 @@ FMaterialPixelParameters GetMaterialPixelParameters(FVertexFactoryInterpolantsVS
 	}
 #endif
 
+	Result.PrimitiveId = Interpolants.PrimitiveId;
+
 	half3 TangentToWorld0 = Interpolants.TangentToWorld0.xyz;
 	half4 TangentToWorld2 = Interpolants.TangentToWorld2;
 	Result.UnMirrored = TangentToWorld2.w;
 
 	Result.TangentToWorld = AssembleTangentToWorld(TangentToWorld0, TangentToWorld2);
 
-	// GW-TODO:
-	//Result.VertexColor = GetColor(Interpolants);
+#if INTERPOLATE_VERTEX_COLOR
+	Result.VertexColor = Interpolants.Color;
+#endif
 
 	float4 ScreenPosition = SvPositionToScreenPosition(SvPosition);
 	float3 TranslatedWorldPosition = SvPositionToTranslatedWorld(SvPosition);
@@ -463,6 +500,9 @@ FVertexFactoryInterpolantsVSToPS VertexFactoryGetInterpolantsVSToPS(FVertexFacto
 #endif
 
 	Interpolants.PrimitiveId = VertexParameters.PrimitiveId;
+#if INTERPOLATE_VERTEX_COLOR
+	Interpolants.Color = VertexParameters.VertexColor;
+#endif
 
 	return Interpolants;
 }
@@ -475,6 +515,8 @@ float4 VertexFactoryGetInstanceHitProxyId(FVertexFactoryInput Input, FVertexFact
 	return float4(0.0f, 0.0f, 0.0f, 0.0f);
 #endif
 }
+
+#if MESHSHADER
 
 FVertexFactoryMeshShaderIntermediates VertexFactoryMeshShaderGetIntermediates(uint GroupThreadID, uint3 GroupID)
 {
@@ -566,3 +608,5 @@ FVertexFactoryInput VertexFactoryMeshShaderGetInput(FVertexFactoryMeshShaderInte
 	Input.MSIntermediates = Intermediates;
 	return Input;
 }
+
+#endif // MESHSHADER

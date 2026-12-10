@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -53,8 +54,7 @@ class IOnDemandInstallCache
 public:
 	virtual										~IOnDemandInstallCache() = default;
 	virtual TUniquePtr<FInstallCacheHandle>		BeginInstall() = 0;
-	virtual void								PinCachedChunks(FInstallCacheHandle& Handle, const FOnDemandInternalContentHandle& ContentHandle, const FOnDemandChunkInfoList& Chunks, TFunctionRef<void(int32, bool)> OnChunkFound) = 0;
-	virtual void								PinChunks(FInstallCacheHandle& Handle, const FOnDemandInternalContentHandle& ContentHandle, const FOnDemandChunkInfoList& Chunks, TFunctionRef<void(int32)> OnChunkFound) = 0;
+	virtual void								PinCachedChunks(FInstallCacheHandle& Handle, FOnDemandChunkInfoList& Chunks, TFunctionRef<void(int32, bool)> OnChunkFound) = 0;
 	virtual FResult								PutChunk(EIoChunkType ChunkType, FIoBuffer&& Chunk, const FCasAddr& CasAddr) = 0;
 	virtual void								PostPutChunk(FInstallCacheHandle& Handle, EIoChunkType ChunkType) = 0;
 	virtual FInstallCachePurgeHandle			BeginPurge(EIoChunkType ChunkType) = 0;
@@ -80,6 +80,10 @@ struct FOnDemandInstallCasConfig
 	uint64	MaxBlockSize = 32 << 20;
 	double	LastAccessGranularitySeconds = 60 * 60;
 	uint32	EagerDefragBlockCount = 0;
+	// Seconds per count for individual iochunk timestamps. Counters are stored as int16, so
+	// smaller values will lead to a smaller addressable timespan. Set to 0 to disable
+	// iochunk timestamp tracking.
+	uint32	ChunkCreationTimeUnitSeconds = 0;
 };
 
 struct FOnDemandInstallCacheConfig
@@ -95,6 +99,6 @@ TSharedPtr<IOnDemandInstallCache> MakeOnDemandInstallCache(
 	FOnDemandIoStore& IoStore,
 	const FOnDemandInstallCacheConfig& Config,
 	FString RootDirectory,
-	class FDiskCacheGovernor& Governor);
+	class IDiskCacheGovernor& Governor);
 
 } // namespace UE::IoStore

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -29,9 +30,8 @@ public:
  * This tag is required to be added for any changes you make to the TEDS column to be propagated back to the world, and is then removed at the end
  * of the frame.
  */
-UE_EXPERIMENTAL(5.8, "This tag might be changed into a column if extra context is needed.")
 USTRUCT(meta = (DisplayName = "Visibility Changed"))
-struct FVisibilityChangedTag final : public FEditorDataStorageTag
+struct UE_EXPERIMENTAL(5.8, "This tag might be changed into a column if extra context is needed.") FVisibilityChangedTag final : public FEditorDataStorageTag
 {
 	GENERATED_BODY()
 };
@@ -40,8 +40,7 @@ struct FVisibilityChangedTag final : public FEditorDataStorageTag
 namespace UE::Editor::DataStorage
 {
 	/** Change object for undo/redo of TEDS visibility column modifications. */
-	UE_EXPERIMENTAL(5.8, "Undo handling of rows may change.")
-	class FVisibilityColumnChange : public FCommandChange
+	class UE_EXPERIMENTAL(5.8, "Undo handling of rows may change.") FVisibilityColumnChange : public FCommandChange
 	{
 	public:
 		/**

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "MVVMWidgetBlueprintExtension_View.h"
 
@@ -223,31 +224,31 @@ void UMVVMWidgetBlueprintExtension_View::RenameWidgetExtensions(FName OldWidgetN
 
 void UMVVMWidgetBlueprintExtension_View::HandlePreloadObjectsForCompilation(UBlueprint* OwningBlueprint)
 {
-	if (IsInGameThread() && BlueprintView)
+	if (BlueprintView)
 	{
-		BlueprintView->ConditionalPostLoad();
+		BlueprintView->ConditionalPreload();
 
 		for (const FMVVMBlueprintViewModelContext& AvailableViewModel : BlueprintView->GetViewModels())
 		{
 			if (AvailableViewModel.InstancedViewModel)
 			{
-				UBlueprint::ForceLoad(AvailableViewModel.InstancedViewModel);
+				AvailableViewModel.InstancedViewModel->ConditionalPreload();
 				AvailableViewModel.InstancedViewModel->GenerateClass(true);
 			}
 			if (AvailableViewModel.GetViewModelClass())
 			{
-				UBlueprint::ForceLoad(AvailableViewModel.GetViewModelClass());
+				AvailableViewModel.GetViewModelClass()->ConditionalPreload();
 			}
 		}
 		for (FMVVMBlueprintViewBinding& Binding : BlueprintView->GetBindings())
 		{
 			if (Binding.Conversion.DestinationToSourceConversion)
 			{
-				UBlueprint::ForceLoad(Binding.Conversion.DestinationToSourceConversion);
+				Binding.Conversion.DestinationToSourceConversion->ConditionalPreload();
 			}
 			if (Binding.Conversion.SourceToDestinationConversion)
 			{
-				UBlueprint::ForceLoad(Binding.Conversion.SourceToDestinationConversion);
+				Binding.Conversion.SourceToDestinationConversion->ConditionalPreload();
 			}
 		}
 	}
@@ -265,10 +266,12 @@ void UMVVMWidgetBlueprintExtension_View::HandleBeginCompilation(FWidgetBlueprint
 		UClass* ViewModelClass = AvailableViewModel.GetViewModelClass();
 		if (WidgetBlueprint && ViewModelClass)
 		{
-			if (UBlueprint* ViewModelBP = Cast<UBlueprint>(ViewModelClass->ClassGeneratedBy))
+			UClass* TargetClass = ViewModelClass;
+			while (UBlueprint* ViewModelBP = Cast<UBlueprint>(TargetClass ? TargetClass->ClassGeneratedBy : nullptr))
 			{
 				ViewModelBP->CachedDependents.Add(WidgetBlueprint);
 				WidgetBlueprint->CachedDependencies.Add(ViewModelBP);
+				TargetClass = TargetClass->GetSuperClass();
 			}
 		}
 #endif // WITH_EDITORONLY_DATA
@@ -371,13 +374,7 @@ void UMVVMWidgetBlueprintExtension_View::HandleFinishCompilingClass(UWidgetBluep
 			// Does it have any bindings
 			if (ViewExtension->GetBindings().Num() > 0 || ViewExtension->GetEvents().Num() > 0 || ViewExtension->GetConditions().Num() > 0 || (GetBlueprintView()->GetViewModels().Num() > 0 && ViewExtension->IsCreatedWithoutBindings()))
 			{
-				// Test if parent also has a view
-				if (Class->GetExtension<UMVVMViewClass>(true))
-				{
-					CurrentCompilerContext->GetCompilerContext().MessageLog.Warning(*LOCTEXT("MoreThanOneViewWarning", "There is more than one view. This can happen when inheriting from a widget blueprint that also contains a view. Please be aware that the parent view model is not available to the child widget.").ToString());
-				}
-
-				// If we are not allowed to add the view class
+			// If we are not allowed to add the view class
 				if (UE::MVVM::Private::GAllowViewClass)
 				{
 					CurrentCompilerContext->AddExtension(Class, ViewExtension);

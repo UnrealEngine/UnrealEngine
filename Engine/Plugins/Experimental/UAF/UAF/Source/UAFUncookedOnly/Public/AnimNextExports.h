@@ -1,10 +1,12 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
 #include "StructUtils/InstancedStruct.h"
 #include "Param/ParamType.h"
 #include "RigVMModel/RigVMGraph.h"
+#include "UObject/SoftObjectPath.h"
 
 #include "AnimNextExports.generated.h"
 
@@ -22,6 +24,9 @@ enum class EAnimNextExportedVariableFlags : uint32
 	Write = 0x04,
 	Declared = 0x08,
 	Referenced = 0x10,
+	// Variable is Input-scope: reachable from outside UAF; read-only inside UAF
+	Input = 0x20,
+	Output = 0x40,
 	Max
 };
 
@@ -77,17 +82,12 @@ struct FAnimNextVariableReferenceData : public FAnimNextExportData
 	GENERATED_BODY()
 
 	FAnimNextVariableReferenceData() = default;
-	FAnimNextVariableReferenceData(const FName& InGraphName, FStringView InNodePath, FStringView InPinPath, EAnimNextExportedVariableFlags InFlags) : GraphName(InGraphName), NodePath(InNodePath), PinPath(InPinPath), Flags(static_cast<uint32>(InFlags)) {}
+	FAnimNextVariableReferenceData(FStringView InReferencePath, EAnimNextExportedVariableFlags InFlags) : ReferencePath(InReferencePath), Flags(static_cast<uint32>(InFlags)) {}
 
+	// Path to the reference location within the asset (RigVM pin path or bindable-value property path).
 	UPROPERTY()
-	FName GraphName;
-	
-	UPROPERTY()
-	FString NodePath;
-	
-	UPROPERTY()
-	FString PinPath;
-	
+	FString ReferencePath;
+
 	UPROPERTY()
 	uint32 Flags = static_cast<uint32>(EAnimNextExportedVariableFlags::NoFlags);
 };
@@ -98,7 +98,8 @@ struct FAnimNextVariableDeclarationData : public FAnimNextExportData
 	GENERATED_BODY()
 
 	FAnimNextVariableDeclarationData() = default;
-	FAnimNextVariableDeclarationData(const FAnimNextParamType& InType, const FGuid& InGuid, const EAnimNextExportedVariableFlags& InFlags) : Type(InType), Guid(InGuid), Flags(static_cast<uint32>(InFlags)) {}
+	FAnimNextVariableDeclarationData(const FAnimNextParamType& InType, const FGuid& InGuid, const EAnimNextExportedVariableFlags& InFlags, const FSoftObjectPath& InOwnerStruct = FSoftObjectPath())
+		: Type(InType), Guid(InGuid), Flags(static_cast<uint32>(InFlags)), OwnerStruct(InOwnerStruct) {}
 	
 	UPROPERTY()
 	FAnimNextParamType Type;
@@ -108,6 +109,10 @@ struct FAnimNextVariableDeclarationData : public FAnimNextExportData
 
 	UPROPERTY()
 	uint32 Flags = static_cast<uint32>(EAnimNextExportedVariableFlags::NoFlags);
+
+	/** Native shared variables struct that declares the variable, or empty when the exporting asset declares it. */
+	UPROPERTY()
+	FSoftObjectPath OwnerStruct;
 };
 
 USTRUCT()

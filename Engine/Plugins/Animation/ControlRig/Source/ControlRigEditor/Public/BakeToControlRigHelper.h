@@ -1,9 +1,11 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
 #include "CoreMinimal.h"
 #include "ControlRigAssetReference.h"
+#include "ControlRigReduceKeysType.h"
 #include "Filters/CurveEditorSmartReduceFilter.h"
 
 #define UE_API CONTROLRIGEDITOR_API
@@ -61,8 +63,9 @@ UE_API FBakeToControlRigResult InitControlRigFromAnimSequence(
 	UObject* BoundActor,
 	USkeletalMeshComponent* SkelMeshComp,
 	UAnimSequence* AnimSequence,
-	bool bReduceKeys,
-	const FSmartReduceParams& SmartReduceParams);
+	EControlRigReduceKeysType ReduceType,
+	const FSmartReduceParams& SmartReduceParams,
+	FFrameNumber BakeInterval);
 
 /**
  * Builds the "Filter Asset By Skeleton" toggle and "Bake To Control Rig" submenu
@@ -70,7 +73,6 @@ UE_API FBakeToControlRigResult InitControlRigFromAnimSequence(
  * runs automatically: options dialog, PopulateDelegate to fill the anim sequence,
  * TrackFactory to create/place the track, InitControlRigFromAnimSequence, then OnComplete.
  *
- * @param bFilterAssetBySkeleton  Mutable reference — caller owns the bool (persists across menu opens).
  * @param PopulateDelegate        Fills the temp anim sequence (caller-specific).
  * @param TrackFactory            Creates and returns the CR track (standalone AddTrack or mixer AddChildTrack).
  * @param OnComplete              Called after successful bake for caller-specific post-processing
@@ -79,7 +81,6 @@ UE_API FBakeToControlRigResult InitControlRigFromAnimSequence(
 UE_API void BuildBakeToControlRigMenu(
 	FMenuBuilder& MenuBuilder,
 	USkeleton* Skeleton,
-	bool& bFilterAssetBySkeleton,
 	const FPopulateAnimSequenceDelegate& PopulateDelegate,
 	const TSharedPtr<ISequencer>& Sequencer,
 	FGuid ObjectBinding,
@@ -88,6 +89,22 @@ UE_API void BuildBakeToControlRigMenu(
 	TFunction<UMovieSceneControlRigParameterTrack*(UMovieScene*)> TrackFactory,
 	TFunction<void(const FBakeToControlRigResult&)> OnComplete = nullptr,
 	const FText& SubmenuLabelOverride = FText::GetEmpty());
+
+/**
+ * The bake HandleBakeToControlRig runs once its options dialog is accepted, showing no UI: with ExportOptions and
+ * the current Bake to Control Rig settings, fills a temporary anim sequence through PopulateDelegate, creates the
+ * track through TrackFactory and initializes the rig on it with InitControlRigFromAnimSequence. A track whose rig
+ * fails to initialize is removed.
+ */
+UE_API FBakeToControlRigResult BakeToControlRig(
+	const FControlRigAssetStrongReference& AssetReference,
+	const TSharedPtr<ISequencer>& Sequencer,
+	UObject* BoundActor,
+	USkeletalMeshComponent* SkelMeshComp,
+	USkeleton* Skeleton,
+	const FPopulateAnimSequenceDelegate& PopulateDelegate,
+	TFunction<UMovieSceneControlRigParameterTrack*(UMovieScene*)> TrackFactory,
+	UAnimSeqExportOption* ExportOptions);
 
 /**
  * Full bake flow: shows options dialog, calls PopulateDelegate, creates track via

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "AssetRegistryArchive.h"
 
@@ -190,20 +191,21 @@ FAssetRegistryWriterOptions::FAssetRegistryWriterOptions(const FAssetRegistrySer
 {}
 
 FAssetRegistryWriter::FAssetRegistryWriter(const FAssetRegistryWriterOptions& Options, FArchive& Out)
-: FArchiveProxy(MemWriter)
+: FAssetRegistryWriterBase(Options.ChunkSizeBytes)
+, FArchiveProxy(StateBodyArchive)
 , Tags(Options.Tags)
 , TargetAr(Out)
 {
 	check(!IsLoading());
 
 	// Copy requested serialization flags to intermediate archive. Technically the flags could change after this as TargetAr is a passed-in reference
-	SetArchiveState(TargetAr.GetArchiveState()); 
+	SetArchiveState(TargetAr.GetArchiveState());
 
-	// The state copy explicitly clears this flag! 
-	SetFilterEditorOnly(TargetAr.IsFilterEditorOnly()); 
+	// The state copy explicitly clears this flag!
+	SetFilterEditorOnly(TargetAr.IsFilterEditorOnly());
 
 	// The above function in FArchiveProxy seems broken - it only modifies the inner archive state, but this archive's state is what will be returned to serialization functions
-	FArchive::SetFilterEditorOnly(TargetAr.IsFilterEditorOnly()); 
+	FArchive::SetFilterEditorOnly(TargetAr.IsFilterEditorOnly());
 }
 
 static TArray<FDisplayNameEntryId> FlattenIndex(const TMap<FDisplayNameEntryId, uint32>& Names)
@@ -220,9 +222,9 @@ static TArray<FDisplayNameEntryId> FlattenIndex(const TMap<FDisplayNameEntryId, 
 FAssetRegistryWriter::~FAssetRegistryWriter()
 {
 	// Save store data and collect FNames
-	int64 BodySize = MemWriter.TotalSize();
-	UE::AssetRegistry::AlignPosInArchive(MemWriter);	// make sure the data before store leaves it in the aligned position
-	int64 StoreStart = MemWriter.TotalSize();
+	int64 BodySize = StateBodyArchive.TotalSize();
+	UE::AssetRegistry::AlignPosInArchive(StateBodyArchive);	// make sure the data before store leaves it in the aligned position
+	int64 StoreStart = StateBodyArchive.TotalSize();
 	SaveStore(Tags.Finalize(), *this);
 
 	// Save in load-friendly order - names, store then body / tag maps
@@ -230,9 +232,17 @@ FAssetRegistryWriter::~FAssetRegistryWriter()
 
 	// make sure the Store is aligned
 	UE::AssetRegistry::AlignPosInArchive(TargetAr);
-	TargetAr.Serialize(MemWriter.GetData() + StoreStart, MemWriter.TotalSize() - StoreStart);
-	// Body does not need to be aligned because we copy all the data out of it rather than pointing to its memory-mapped position
-	TargetAr.Serialize(MemWriter.GetData(), BodySize);
+	// Drain via CopyToArchive so the chunked scratch never decompresses more than one chunk at a time.
+	StateBodyArchive.CopyToArchive(TargetAr, StoreStart, StateBodyArchive.TotalSize() - StoreStart);
+	// Body does not need to be aligned because we copy all the data out rather than pointing to a memory-mapped position
+	StateBodyArchive.CopyToArchive(TargetAr, 0, BodySize);
+
+	UE_LOG(LogAssetRegistry, Verbose,
+		TEXT("FAssetRegistryWriter scratch: %lld uncompressed bytes across %d chunks of %lld bytes each, %lld bytes resident (compressed inactive chunks + uncompressed active chunk)."),
+		StateBodyArchive.TotalSize(),
+		StateBodyArchive.GetNumChunks(),
+		StateBodyArchive.GetChunkSizeBytes(),
+		StateBodyArchive.GetResidentFootprintBytes());
 }
 
 FArchive& FAssetRegistryWriter::operator<<(FName& Value)

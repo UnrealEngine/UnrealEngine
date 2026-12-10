@@ -1,4 +1,5 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "PVGrowerSettings.h"
 
@@ -12,6 +13,7 @@
 #include "DataTypes/PVGrowerSettingsData.h"
 #include "DataTypes/PVGrowerParamsData.h"
 #include "GeometryCollection/ManagedArrayCollection.h"
+#include "Helpers/PVUtilities.h"
 #include "Implementations/PVSeedGenerator.h"
 #include "Implementations/PVLightDetection.h"
 #include "Helpers/PCGSettingsHelpers.h"
@@ -567,7 +569,11 @@ bool FPVGrowerElement::ExecuteInternal(FPCGContext* InContext) const
 					return true;
 				}
 
-				FPVGrower::Grow(SkeletonCollection, GrowerParams, OutCollection, Settings->bUseSplitPoints);
+				FManagedArrayCollection RepairedCollection;
+				const FManagedArrayCollection& GrowerInput = PV::Utilities::RepairBranchStructure(SkeletonCollection, /*bKeepSeeds=*/true,
+					RepairedCollection, InContext);
+
+				FPVGrower::Grow(GrowerInput, GrowerParams, OutCollection, Settings->bUseSplitPoints);
 				bHasCollection = true;
 			}
 			else

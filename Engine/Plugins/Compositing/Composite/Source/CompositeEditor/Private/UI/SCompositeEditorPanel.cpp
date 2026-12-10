@@ -1,4 +1,5 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "SCompositeEditorPanel.h"
 
@@ -13,13 +14,15 @@
 #include "IDetailCustomization.h"
 #include "LevelEditor.h"
 #include "SCompositePanelLayerTree.h"
-#include "SCompositePassTreePanel.h"
+#include "SCompositeTransform2DGizmo.h"
+#include "Passes/CompositePassTransform2D.h"
 #include "ScopedTransaction.h"
 #include "Widgets/Input/SCheckBox.h"
 #include "WorkspaceMenuStructure.h"
 #include "WorkspaceMenuStructureModule.h"
 #include "Customizations/CompositeLayerCustomization.h"
 #include "Customizations/CompositeLayerPlanarReflectionCustomization.h"
+#include "Customizations/CompositePassBaseCustomization.h"
 #include "Customizations/CompositeLayerPlateCustomization.h"
 #include "Customizations/CompositeLayerSceneCaptureCustomization.h"
 #include "Customizations/CompositeLayerShadowReflectionCustomization.h"
@@ -284,7 +287,7 @@ void SCompositeEditorPanel::Construct(const FArguments& InArgs)
 	DetailsViewArgs.NameAreaSettings = FDetailsViewArgs::HideNameArea;
 	DetailsViewArgs.bAllowMultipleTopLevelObjects = true;
 	DetailsViewArgs.bShowPropertyMatrixButton = false;
-	
+
 	DetailsView = FModuleManager::GetModuleChecked<FPropertyEditorModule>("PropertyEditor").CreateDetailView(DetailsViewArgs);
 	DetailsView->SetKeyframeHandler(MakeShared<FCompositeDetailKeyframeHandler>());
 	DetailsView->RegisterInstancedCustomPropertyLayout(ACompositeActor::StaticClass(), FOnGetDetailCustomizationInstance::CreateLambda([]
@@ -292,23 +295,27 @@ void SCompositeEditorPanel::Construct(const FArguments& InArgs)
 		return MakeShared<FCompositeActorPanelDetailCustomization>();
 	}));
 
-	// Create instanced versions of all layer customizations so that pointers to them can be stored
-	// in InstancedCustomizations and accessed later for selected-pass aggregation in the panel.
+	// Register layer property layouts for this panel. Pass selection is managed by the main tree.
 	DetailsView->RegisterInstancedCustomPropertyLayout(UCompositeLayerPlate::StaticClass(),
-		FOnGetDetailCustomizationInstance::CreateSP(this, &SCompositeEditorPanel::CreateCustomization<UCompositeLayerPlate, FCompositeLayerPlateCustomization>));
+		FOnGetDetailCustomizationInstance::CreateStatic(&FCompositeLayerPlateCustomization::MakeInstance));
 	DetailsView->RegisterInstancedCustomPropertyLayout(UCompositeLayerSceneCapture::StaticClass(),
-		FOnGetDetailCustomizationInstance::CreateSP(this, &SCompositeEditorPanel::CreateCustomization<UCompositeLayerSceneCapture, FCompositeLayerSceneCaptureCustomization>));
+		FOnGetDetailCustomizationInstance::CreateStatic(&FCompositeLayerSceneCaptureCustomization::MakeInstance));
 	DetailsView->RegisterInstancedCustomPropertyLayout(UCompositeLayerPlanarReflection::StaticClass(),
-		FOnGetDetailCustomizationInstance::CreateSP(this, &SCompositeEditorPanel::CreateCustomization<UCompositeLayerPlanarReflection, FCompositeLayerPlanarReflectionCustomization>));
+		FOnGetDetailCustomizationInstance::CreateStatic(&FCompositeLayerPlanarReflectionCustomization::MakeInstance));
 	DetailsView->RegisterInstancedCustomPropertyLayout(UCompositeLayerShadowReflection::StaticClass(),
-		FOnGetDetailCustomizationInstance::CreateSP(this, &SCompositeEditorPanel::CreateCustomization<UCompositeLayerShadowReflection, FCompositeLayerShadowReflectionCustomization>));
+		FOnGetDetailCustomizationInstance::CreateStatic(&FCompositeLayerShadowReflectionCustomization::MakeInstance));
 	DetailsView->RegisterInstancedCustomPropertyLayout(UCompositeLayerSingleLightShadow::StaticClass(),
-		FOnGetDetailCustomizationInstance::CreateSP(this, &SCompositeEditorPanel::CreateCustomization<UCompositeLayerSingleLightShadow, FCompositeLayerSingleLightShadowCustomization>));
+		FOnGetDetailCustomizationInstance::CreateStatic(&FCompositeLayerSingleLightShadowCustomization::MakeInstance));
 	DetailsView->RegisterInstancedCustomPropertyLayout(UCompositeLayerMainRender::StaticClass(),
-		FOnGetDetailCustomizationInstance::CreateSP(this, &SCompositeEditorPanel::CreateCustomization<UCompositeLayerMainRender, FCompositeLayerSimplePassesCustomization>));
+		FOnGetDetailCustomizationInstance::CreateStatic(&FCompositeLayerSimplePassesCustomization::MakeInstance));
 	DetailsView->RegisterInstancedCustomPropertyLayout(UCompositeLayerProcessing::StaticClass(),
-		FOnGetDetailCustomizationInstance::CreateSP(this, &SCompositeEditorPanel::CreateCustomization<UCompositeLayerProcessing, FCompositeLayerSimplePassesCustomization>));
-	
+		FOnGetDetailCustomizationInstance::CreateStatic(&FCompositeLayerSimplePassesCustomization::MakeInstance));
+
+	// Pass rows display their properties directly. The base pass customization skips layers,
+	// whose property layouts are supplied by the registrations above.
+	DetailsView->RegisterInstancedCustomPropertyLayout(UCompositePassBase::StaticClass(),
+		FOnGetDetailCustomizationInstance::CreateStatic(&FCompositePassBaseCustomization::MakeInstance));
+
 	ChildSlot
 	[
 		SNew(SSplitter)
@@ -341,131 +348,44 @@ void SCompositeEditorPanel::SelectCompositeActors(const TArray<TWeakObjectPtr<AC
 
 void SCompositeEditorPanel::SelectObjects(const TArray<UObject*>& InSelection)
 {
-	TArray<UObject*> CompositeActorsAndLayers;
-	TMap<UCompositeLayerBase*, TArray<UCompositePassBase*>> CompositePasses;
-
-	for (UObject* Object : InSelection)
-	{
-		if (!Object)
-		{
-			continue;
-		}
-		
-		if (Object->IsA<ACompositeActor>() || Object->IsA<UCompositeLayerBase>())
-		{
-			CompositeActorsAndLayers.Add(Object);
-		}
-
-		UCompositePassBase* Pass = Cast<UCompositePassBase>(Object);
-		if (Pass && !Pass->IsA<UCompositeLayerBase>())
-		{
-			if (UCompositeLayerBase* ParentLayer = Pass->GetTypedOuter<UCompositeLayerBase>())
-			{
-				CompositeActorsAndLayers.Add(ParentLayer);
-
-				if (!CompositePasses.Contains(ParentLayer))
-				{
-					CompositePasses.Add(ParentLayer);
-				}
-				
-				CompositePasses[ParentLayer].Add(Pass);
-			}
-		}
-	}
-	
-	if (LayerTree.IsValid())
-	{
-		LayerTree->SelectObjects(CompositeActorsAndLayers);
-	}
-
-	for (const TTuple<UClass*, TArray<TWeakPtr<IDetailCustomization>>>& CustomizationsForClass : InstancedCustomizations)
-	{
-		UClass* LayerClass = CustomizationsForClass.Key;
-		if (!LayerClass || !LayerClass->IsChildOf(UCompositeLayerBase::StaticClass()))
-		{
-			continue;
-		}
-
-		for (const TPair<UCompositeLayerBase*, TArray<UCompositePassBase*>>& PassesForLayer : CompositePasses)
-		{
-			UCompositeLayerBase* Layer = PassesForLayer.Key;
-			if (!Layer || !Layer->IsA(LayerClass))
-			{
-				continue;
-			}
-
-			TArray<UCompositePassBase*> Passes = PassesForLayer.Value;
-
-			for (const TWeakPtr<IDetailCustomization>& WeakCustomization : CustomizationsForClass.Value)
-			{
-				TSharedPtr<IDetailCustomization> Pinned = WeakCustomization.Pin();
-				if (!Pinned.IsValid())
-				{
-					continue;
-				}
-
-				// Customizations registered on UCompositeLayerBase-derived classes are guaranteed
-				// to derive from FCompositeLayerCustomization, so this static_cast is well-defined.
-				FCompositeLayerCustomization* Host = static_cast<FCompositeLayerCustomization*>(Pinned.Get());
-				if (!Host->IsCustomizingObject(Layer))
-				{
-					continue;
-				}
-
-				if (TSharedPtr<SCompositePassTreePanel> PassPanel = Host->GetPassPanelWidget())
-				{
-					PassPanel->SelectPasses(Passes);
-				}
-			}
-		}
-	}
+	// Selections made elsewhere (e.g. the Color Grading mixer) are revealed, so a search hiding them can't drop them
+	if (LayerTree.IsValid()) { LayerTree->RevealObjects(InSelection); }
 }
 
 TArray<UObject*> SCompositeEditorPanel::GetSelectedObjects() const
 {
-	TArray<UObject*> SelectedObjects;
-	if (LayerTree.IsValid())
+	return LayerTree.IsValid() ? LayerTree->GetSelectedObjects() : TArray<UObject*>();
+}
+
+SCompositeEditorPanel::~SCompositeEditorPanel()
+{
+	// If this panel's selection put the Transform 2D gizmo up, take it down with the panel
+	if (UCompositePassTransform2D* ActiveTransformPass = SCompositeTransform2DGizmo::GetActivePass())
 	{
-		SelectedObjects.Append(LayerTree->GetSelectedObjects());
-	}
-
-	for (const TTuple<UClass*, TArray<TWeakPtr<IDetailCustomization>>>& CustomizationsForClass : InstancedCustomizations)
-	{
-		UClass* LayerClass = CustomizationsForClass.Key;
-		if (!LayerClass || !LayerClass->IsChildOf(UCompositeLayerBase::StaticClass()))
+		if (GetSelectedObjects().Contains(ActiveTransformPass))
 		{
-			continue;
-		}
-
-		for (const TWeakPtr<IDetailCustomization>& WeakCustomization : CustomizationsForClass.Value)
-		{
-			TSharedPtr<IDetailCustomization> Pinned = WeakCustomization.Pin();
-			if (!Pinned.IsValid())
-			{
-				continue;
-			}
-
-			// Customizations registered on UCompositeLayerBase-derived classes are guaranteed
-			// to derive from FCompositeLayerCustomization, so this static_cast is well-defined.
-			FCompositeLayerCustomization* Host = static_cast<FCompositeLayerCustomization*>(Pinned.Get());
-			if (TSharedPtr<SCompositePassTreePanel> PassPanel = Host->GetPassPanelWidget())
-			{
-				SelectedObjects.Append(PassPanel->GetSelectedPasses());
-			}
+			SCompositeTransform2DGizmo::Hide();
 		}
 	}
-
-	return SelectedObjects;
 }
 
 void SCompositeEditorPanel::OnLayerSelectionChanged(const TArray<UObject*>& SelectedLayers)
 {
-	if (DetailsView.IsValid())
-	{
-		// Clear all stored customizations before changing the details view's objects, as it will recreate any customizations it needs
-		InstancedCustomizations.Empty();
+	// The same pass can show on two rows, so work with distinct objects
+	TArray<UObject*> DistinctObjects;
+	for (UObject* Object : SelectedLayers) { DistinctObjects.AddUnique(Object); }
 
-		DetailsView->SetObjects(SelectedLayers);
+	if (DetailsView.IsValid()) { DetailsView->SetObjects(DistinctObjects); }
+
+	// Show the Transform 2D viewport gizmo while a single Transform 2D pass is selected
+	UCompositePassTransform2D* Transform2DPass = DistinctObjects.Num() == 1 ? Cast<UCompositePassTransform2D>(DistinctObjects[0]) : nullptr;
+	if (Transform2DPass)
+	{
+		SCompositeTransform2DGizmo::ShowForPass(Transform2DPass);
+	}
+	else
+	{
+		SCompositeTransform2DGizmo::Hide();
 	}
 
 	GetOnSelectionChanged().Broadcast();
@@ -483,14 +403,14 @@ float SCompositeEditorPanel::GetLayerTreeMinHeight() const
 {
 	if (LayerTree.IsValid())
 	{
-		const float PanelHeight = GetCachedGeometry().GetAbsoluteSize().Y;
+		const float PanelHeight = GetCachedGeometry().GetLocalSize().Y;
 		const float LayerTreeHeight = LayerTree->GetMinimumHeight();
 
 		// Splitter panels get confused if a slot has a minimum size larger than the splitter, so only
 		// return a non-zero minimum when whole panel is larger than the minimum
 		if (PanelHeight > LayerTreeHeight)
 		{
-			return LayerTreeHeight;
+			return FMath::Min(LayerTreeHeight, PanelHeight * 0.6f);
 		}
 	}
 

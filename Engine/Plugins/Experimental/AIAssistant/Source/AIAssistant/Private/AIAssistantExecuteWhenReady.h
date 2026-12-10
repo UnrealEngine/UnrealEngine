@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 	
 
 #pragma once
@@ -30,32 +31,48 @@
 
 namespace UE::AIAssistant
 {
+	// Reason an FExecuteWhenReady deferred callable is being invoked.
+	enum class EExecuteWhenReadyResult : uint8
+	{
+		// The owner became ready; the callable should run normally.
+		Execute,
+		// The queue was drained without executing (e.g. owner reset or destructed);
+		// the callable should release any resources it captured (such as promises).
+		Cancel
+	};
+
+
 	class FExecuteWhenReady
 	{
 	public:
 
 		
 		FExecuteWhenReady() = default;
-		virtual ~FExecuteWhenReady() = default;
+		AIASSISTANT_API virtual ~FExecuteWhenReady();
 
 		// Disallow copies. (Unique functions in here are move-only.)
 		FExecuteWhenReady(const FExecuteWhenReady&) = delete;
 		FExecuteWhenReady& operator=(const FExecuteWhenReady&) = delete;
 
 		// Allow moves.
-		FExecuteWhenReady(FExecuteWhenReady&&) noexcept;
-		FExecuteWhenReady& operator=(FExecuteWhenReady&&) noexcept;
+		AIASSISTANT_API FExecuteWhenReady(FExecuteWhenReady&&) noexcept;
+		AIASSISTANT_API FExecuteWhenReady& operator=(FExecuteWhenReady&&) noexcept;
 
 
 		/**
-		 * Internal type of deferred execution function.
+		 * Internal type of deferred execution function. The parameter indicates whether the
+		 * callable is running because the owner became ready (Execute) or because the queue
+		 * was drained without executing (Cancel).
 		 */
-		using FDeferredExecutionFunction = TUniqueFunction<void()>;
-		
+		using FDeferredExecutionFunction = TUniqueFunction<void(EExecuteWhenReadyResult)>;
+
 
 		/**
 		 * To provide any callable that should be executed if/when this class is ready to do so.
-		 * @param Callable Any callable, i.e. a lambda: []()->void{..do something..}
+		 * The callable receives an EExecuteWhenReadyResult: Execute when invoked normally
+		 * because the owner became ready, Cancel when invoked as a cancellation (queue drained).
+		 * @param Callable Any callable, i.e. a lambda:
+		 *                 [](EExecuteWhenReadyResult Result)->void{..do something..}
 		 */
 		template<class CallableType>
 		void ExecuteWhenReady(CallableType&&/*forward ref!*/ Callable)
@@ -83,25 +100,25 @@ namespace UE::AIAssistant
 		 * Clears deferred execution functions if ready state is set to reject.
 		 * Otherwise ignores deferred execution functions for now.
 		 */
-		void UpdateExecuteWhenReady();
+		AIASSISTANT_API void UpdateExecuteWhenReady();
 
 		/**
 		 * Clear deferred execution functions.
 		 */
-		void ResetExecuteWhenReady();
+		AIASSISTANT_API void ResetExecuteWhenReady();
 
 
 		/**
 		 * How many deferred execution functions are stored? Will be 0 after execution or rejection.
 		 * @return Current number of deferred execution functions stored. 
 		 */
-		int32 GetNumDeferredExecutionFunctions() const;
+		AIASSISTANT_API int32 GetNumDeferredExecutionFunctions() const;
 
 		/**
 		 * Tells us if there are any deferred execution functions waiting to execute.
 		 * @return If there are any deferred execution functions waiting to execute.
 		 */
-		bool IsExecuteWhenReadyPending() const;
+		AIASSISTANT_API bool IsExecuteWhenReadyPending() const;
 		
 
 	private:
@@ -111,12 +128,17 @@ namespace UE::AIAssistant
 		mutable FRWLock DeferredExecutionFunctionRWLock;
 
 		// Either executes incoming deferred execution function if ready now, or saves it to execute when ready later.
-		void Enqueue(FDeferredExecutionFunction&& DeferredExecutionFunction);
+		AIASSISTANT_API void Enqueue(FDeferredExecutionFunction&& DeferredExecutionFunction);
+
+		// Move out the queued deferred functions under the lock, then invoke each with Result
+		// after the lock has been released. Invoking under the lock would deadlock if a callable
+		// re-enters this instance.
+		AIASSISTANT_API void DrainDeferredFunctions(EExecuteWhenReadyResult Result);
 
 		// Deferred functions to execute in order, when we become ready to execute them.
 		TArray<FDeferredExecutionFunction> DeferredExecutionFunctions;
 
 		// Used for custom moves.
-		void MoveFrom(FExecuteWhenReady& Other) noexcept;
+		AIASSISTANT_API void MoveFrom(FExecuteWhenReady& Other) noexcept;
 	};
 }

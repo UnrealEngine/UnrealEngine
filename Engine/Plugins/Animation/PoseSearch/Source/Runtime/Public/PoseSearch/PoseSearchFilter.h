@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -20,7 +21,7 @@ namespace UE::PoseSearch
 	struct FSearchContext;
 } // namespace UE::PoseSearch
 
-class POSESEARCH_API UE_DEPRECATED(5.8, "Use FPoseSearchFilter instead") IPoseSearchFilter
+class UE_DEPRECATED(5.8, "Use FPoseSearchFilter instead") IPoseSearchFilter
 {
 public:
 	virtual ~IPoseSearchFilter() {}

@@ -53,7 +53,7 @@
                     ]
                 }
             }, 
-            "LibraryPath": "../../../../../Source/ThirdParty/USD/Mac/lib/libusd_usdShadeValidators.dylib", 
+            "LibraryPath": "../../../../../Source/ThirdParty/USD/3.13/Mac/lib/libusd_usdShadeValidators.dylib", 
             "Name": "usdShadeValidators", 
             "ResourcePath": "resources", 
             "Root": "..", 

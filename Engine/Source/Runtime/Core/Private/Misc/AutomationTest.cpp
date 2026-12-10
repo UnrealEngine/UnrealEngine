@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Misc/AutomationTest.h"
 
@@ -159,6 +160,13 @@ namespace AutomationTest
 FAutomationTestBase::FAutomationTestBase( const FString& InName, const bool bInComplexTask )
 	: bComplexTask( bInComplexTask )
 {
+	// Some minimal ParseFlags() validation tests.
+	// Placed in the constructor, as the ParseFlags() is protected and we don't
+	// want this in the header, as each CU would test these. 
+	static_assert(ParseFlags(ANSITEXTVIEW("[ClientContext][ServerContext]")) == (EAutomationTestFlags::ClientContext | EAutomationTestFlags::ServerContext));
+	static_assert(ParseFlags(ANSITEXTVIEW("[ClientContext][ServerContext")) == (EAutomationTestFlags::ClientContext));
+	static_assert(ParseFlags(ANSITEXTVIEW("ClientContext][ServerContext]")) == (EAutomationTestFlags::ServerContext));
+
 	LLM_SCOPE_BYNAME(TEXT("AutomationTest/Framework"));
 	TestName = InName.Replace(TEXT(" "), TEXT("_"));
 	// Register the newly created automation test into the automation testing framework
@@ -185,35 +193,18 @@ CORE_API const TMap<FString, EAutomationTestFlags>& EAutomationTestFlags_GetTest
 {
 	LLM_SCOPE_BYNAME(TEXT("AutomationTest/Framework"));
 	/** String to EAutomationTestFlags map */
-	static const TMap<FString, EAutomationTestFlags> FlagsMap = {
-		{ TEXT("EditorContext"),          EAutomationTestFlags::EditorContext},
-		{ TEXT("ClientContext"),          EAutomationTestFlags::ClientContext},
-		{ TEXT("ServerContext"),          EAutomationTestFlags::ServerContext},
-		{ TEXT("CommandletContext"),      EAutomationTestFlags::CommandletContext},
-		{ TEXT("ProgramContext"),         EAutomationTestFlags::ProgramContext},
-		{ TEXT("SupportsAutoRTFM"),       EAutomationTestFlags::SupportsAutoRTFM},
-		{ TEXT("ApplicationContextMask"), EAutomationTestFlags_ApplicationContextMask},
-		{ TEXT("NonNullRHI"),             EAutomationTestFlags::NonNullRHI},
-		{ TEXT("RequiresUser"),           EAutomationTestFlags::RequiresUser},
-		{ TEXT("FeatureMask"),            EAutomationTestFlags_FeatureMask},
-		{ TEXT("Disabled"),               EAutomationTestFlags::Disabled},
-		{ TEXT("CriticalPriority"),       EAutomationTestFlags::CriticalPriority},
-		{ TEXT("HighPriority"),           EAutomationTestFlags::HighPriority},
-		{ TEXT("HighPriorityAndAbove"),   EAutomationTestFlags_HighPriorityAndAbove},
-		{ TEXT("MediumPriority"),         EAutomationTestFlags::MediumPriority},
-		{ TEXT("MediumPriorityAndAbove"), EAutomationTestFlags_MediumPriorityAndAbove},
-		{ TEXT("LowPriority"),            EAutomationTestFlags::LowPriority},
-		{ TEXT("PriorityMask"),           EAutomationTestFlags_PriorityMask},
-		{ TEXT("SmokeFilter"),            EAutomationTestFlags::SmokeFilter},
-		{ TEXT("EngineFilter"),           EAutomationTestFlags::EngineFilter},
-		{ TEXT("ProductFilter"),          EAutomationTestFlags::ProductFilter},
-		{ TEXT("PerfFilter"),             EAutomationTestFlags::PerfFilter},
-		{ TEXT("StressFilter"),           EAutomationTestFlags::StressFilter},
-		{ TEXT("NegativeFilter"),         EAutomationTestFlags::NegativeFilter},
-		{ TEXT("FilterMask"),             EAutomationTestFlags_FilterMask}
-	};
+	static const TMap<FString, EAutomationTestFlags> FlagsMap = []
+	{
+		TMap<FString, EAutomationTestFlags> Map;
+		Map.Reserve(UE_ARRAY_COUNT(AutomationTestFlagEntries));
+		for (const FAutomationTestFlagEntry& Entry : AutomationTestFlagEntries)
+		{
+			Map.Add(FString(Entry.Name.GetData()), Entry.Flag);
+		}
+		return Map;
+	}();
 	return FlagsMap;
-};
+}
 
 void FAutomationTestFramework::FAutomationTestOutputDevice::Serialize( const TCHAR* V, ELogVerbosity::Type Verbosity, const class FName& Category )
 {
@@ -412,7 +403,7 @@ bool FAutomationTestFramework::RegisterAutomationTestTags( const FString& InTest
 		TSet<FString> MergedTags =
 			TSet<FString>(TagsToRegister)
 			.Union(TSet<FString>(
-				GetTagsForAutomationTestAsArray(InTestTagsToRegister))
+				GetTagsForAutomationTestAsArray(InTestNameToRegister))
 				.Intersect(ImmutableTags.Contains(InTestNameToRegister) ? ImmutableTags[InTestNameToRegister] : TSet<FString>()));
 
 		TestFullNameToTagDataMap.Remove(InTestNameToRegister);
@@ -475,13 +466,30 @@ TArray<FString> FAutomationTestFramework::GetTagsForAutomationTestAsArray(const 
 
 void FAutomationTestFramework::EnqueueLatentCommand(TSharedPtr<IAutomationLatentCommand> NewCommand)
 {
+	// Latent commands and the queue cursor are game-thread-only. Calling this from a background
+	// thread (e.g. from within an async task launched by Update()) is a data race.
+	check(IsInGameThread());
+
 	//ensure latent commands are never used within smoke tests - will only catch when smokes are exclusively requested
 	check((RequestedTestFilter & EAutomationTestFlags_FilterMask) != EAutomationTestFlags::SmokeFilter);
 
 	//ensure we are currently "running a test"
 	check(GIsAutomationTesting);
 
-	LatentCommands.Enqueue(NewCommand);
+	if (PrependInsertionIndex >= 0)
+	{
+		// Called from within a running command — insert at the cursor and advance it so
+		// multiple commands enqueued at the same depth land in FIFO order, all ahead of
+		// whatever was already waiting in the queue.
+		// Clamp against DequeueAllCommands() having been called from within Update(), which
+		// would leave the cursor stale and cause an out-of-bounds insert.
+		LatentCommands.Insert(NewCommand, FMath::Min(PrependInsertionIndex, LatentCommands.Num()));
+		++PrependInsertionIndex;
+	}
+	else
+	{
+		LatentCommands.Add(NewCommand);
+	}
 }
 
 void FAutomationTestFramework::EnqueueNetworkCommand(TSharedPtr<IAutomationNetworkCommand> NewCommand)
@@ -617,11 +625,8 @@ void FAutomationTestFramework::StartTestByName( const FString& InTestToRun, cons
 {
 	if (GIsAutomationTesting)
 	{
-		while(!LatentCommands.IsEmpty())
-		{
-			TSharedPtr<IAutomationLatentCommand> TempCommand;
-			LatentCommands.Dequeue(TempCommand);
-		}
+		LatentCommands.Reset();
+		PrependInsertionIndex = -1;
 		while(!NetworkCommands.IsEmpty())
 		{
 			TSharedPtr<IAutomationNetworkCommand> TempCommand;
@@ -680,30 +685,78 @@ bool FAutomationTestFramework::ExecuteLatentCommands()
 {
 	check(GIsAutomationTesting);
 
+	// Execute commands in order. While executing each command, PrependInsertionIndex is
+	// set to that command's index so any ADD_LATENT_AUTOMATION_COMMAND calls insert
+	// immediately after it in FIFO order, ahead of commands already waiting further back.
+	// Nested commands save and restore the cursor so depth-N commands run before the
+	// remaining depth-(N-1) commands.
 	bool bHadAnyLatentCommands = !LatentCommands.IsEmpty();
-	while (!LatentCommands.IsEmpty())
+	int32 CommandIndex = 0;
+	while (CommandIndex < LatentCommands.Num())
 	{
-		//get the next command to execute
-		TSharedPtr<IAutomationLatentCommand> NextCommand;
-		LatentCommands.Peek(NextCommand);
-
+		TSharedPtr<IAutomationLatentCommand> NextCommand = LatentCommands[CommandIndex];
+		const int32 SavedInsertionIndex = PrependInsertionIndex;
+		PrependInsertionIndex = CommandIndex + 1; // new commands go immediately after the current command
 		bool bComplete = NextCommand->InternalUpdate();
+		// Notify the relevant yielding command of any commands enqueued during Update().
+		// If this is the yielding command itself (index 0), notify it directly. If this
+		// is a child command (index > 0), notify the yielding command at index 0 — those
+		// grandchild commands are also owned by the top-level yielding command and must
+		// complete before IsYielding() returns false.
+		const int32 NumNewlyEnqueued = PrependInsertionIndex - (CommandIndex + 1);
+		if (NumNewlyEnqueued > 0)
+		{
+			// Raw pointer is safe here — LatentCommands owns the TSharedPtrs and nothing
+			// removes from the array between InternalUpdate() and this point.
+			IAutomationLatentCommand* YieldingOwner = (CommandIndex == 0)
+				? NextCommand.Get()
+				: (LatentCommands.Num() > 0 ? LatentCommands[0].Get() : nullptr);
+			if (YieldingOwner)
+			{
+				for (int32 i = 0; i < NumNewlyEnqueued; ++i)
+				{
+					YieldingOwner->OnOwnedCommandEnqueued();
+				}
+			}
+		}
+		PrependInsertionIndex = SavedInsertionIndex;
 		if (bComplete)
 		{
-			TSharedPtr<IAutomationLatentCommand>* TailCommand = LatentCommands.Peek();
-			if (TailCommand != nullptr && NextCommand == *TailCommand)
+			// Guard against DequeueAllCommands() having been called from within Update()
+			// (e.g. via IAutomationLatentCommandWithRetriesAndDelays::CommandFailedDueToError),
+			// which clears LatentCommands before we get here. RemoveAt on an empty array
+			// fires a check() in Debug builds.
+			if (!LatentCommands.IsEmpty())
 			{
-				//all done. remove the tail
-				LatentCommands.Pop();
+				LatentCommands.RemoveAt(CommandIndex, EAllowShrinking::No);
+				if (CommandIndex > 0)
+				{
+					// Notify the yielding command at index 0 (if any) that one of its
+					// owned commands has completed. This decrements its pending count so
+					// IsYielding() correctly returns false once all owned commands finish.
+					LatentCommands[0]->OnOwnedCommandCompleted();
+				}
 			}
 			else
 			{
-				UE_LOGF(LogAutomationTest, Verbose, "Tail of latent command queue is not removed, because last completed automation latent command is not corresponding.");
+				break;
 			}
+			// Restart from the front of the queue so that any yielding command that was
+			// waiting for this completion (e.g. FUntilDoneLatentCommand whose DoneDelegate
+			// was just fired) gets a chance to complete before commands behind it run.
+			CommandIndex = 0;
+		}
+		else if (NextCommand->IsYielding())
+		{
+			// This command is actively waiting for owned commands behind it to run and
+			// fire its DoneDelegate. IsYielding() returns true only while
+			// PendingOwnedCommandCount > 0, so once all owned commands have completed
+			// this branch is no longer taken and the loop breaks normally.
+			++CommandIndex;
 		}
 		else
 		{
-			break;
+			break; // non-yielding or no pending owned commands — stop for this tick
 		}
 	}
 	//need more processing on the next frame
@@ -736,16 +789,63 @@ bool FAutomationTestFramework::ExecuteNetworkCommands()
 
 void FAutomationTestFramework::DequeueAllCommands()
 {
-	while (!LatentCommands.IsEmpty())
-	{
-		TSharedPtr<IAutomationLatentCommand> TempCommand;
-		LatentCommands.Dequeue(TempCommand);
-	}
+	LatentCommands.Reset();
 	while (!NetworkCommands.IsEmpty())
 	{
 		TSharedPtr<IAutomationNetworkCommand> TempCommand;
 		NetworkCommands.Dequeue(TempCommand);
 	}
+}
+
+void FAutomationTestFramework::RegisterExecutor(TSharedRef<IAutomationTestExecutor> Executor)
+{
+	TWeakPtr<IAutomationTestExecutor> WeakExecutor = Executor;
+
+	// Dedup and prune expired weak refs so re-registrations don't grow the array.
+	for (int32 Index = RegisteredExecutors.Num() - 1; Index >= 0; --Index)
+	{
+		TSharedPtr<IAutomationTestExecutor> Existing = RegisteredExecutors[Index].Pin();
+		if (!Existing.IsValid())
+		{
+			RegisteredExecutors.RemoveAtSwap(Index);
+		}
+		else if (Existing == Executor)
+		{
+			return;
+		}
+	}
+
+	RegisteredExecutors.Add(WeakExecutor);
+
+	for (TMap<FString, TWeakPtr<IAutomationTestExecutor>>::TIterator It = TestPathToExecutor.CreateIterator(); It; ++It)
+	{
+		if (!It.Value().IsValid())
+		{
+			It.RemoveCurrent();
+		}
+	}
+
+	TArray<FAutomationTestInfo> ExecutorTests;
+	Executor->GetTests(ExecutorTests);
+	for (const FAutomationTestInfo& TestInfo : ExecutorTests)
+	{
+		TestPathToExecutor.Add(TestInfo.GetFullTestPath(), WeakExecutor);
+	}
+}
+
+TSharedPtr<IAutomationTestExecutor> FAutomationTestFramework::FindExecutorFor(const FString& FullTestPath)
+{
+	TWeakPtr<IAutomationTestExecutor>* WeakPtr = TestPathToExecutor.Find(FullTestPath);
+	if (WeakPtr)
+	{
+		TSharedPtr<IAutomationTestExecutor> Executor = WeakPtr->Pin();
+		if (Executor.IsValid())
+		{
+			return Executor;
+		}
+		TestPathToExecutor.Remove(FullTestPath);
+	}
+	return nullptr;
 }
 
 void FAutomationTestFramework::LoadTestModules( )
@@ -888,6 +988,39 @@ void FAutomationTestFramework::GetValidTestNames( TArray<FAutomationTestInfo>& T
 			TestInfo.Append(TestsToAdd);
 		}
 	}
+
+	// Append tests from registered executors (skip expired weak refs; pruning happens on registration)
+	for (const TWeakPtr<IAutomationTestExecutor>& WeakExecutor : RegisteredExecutors)
+	{
+		TSharedPtr<IAutomationTestExecutor> Executor = WeakExecutor.Pin();
+		if (Executor.IsValid())
+		{
+			Executor->GetTests(TestInfo);
+		}
+	}
+
+	static bool bNameGroupOverlapChecked = [&TestInfo]() -> bool
+		{
+			TArray<FString> TestNames;
+			TestNames.Reserve(TestInfo.Num());
+			for (const FAutomationTestInfo& Test : TestInfo)
+			{
+				TestNames.Add(Test.GetFullTestPath());
+			}
+			TestNames.Sort([](const FString& A, const FString& B) { return A.Compare(B) < 0; });
+			for (int Idx = 0; Idx < TestNames.Num() - 1; Idx++)
+			{
+				if (TestNames[Idx + 1].StartsWith(TestNames[Idx]) && TestNames[Idx + 1].Len() > TestNames[Idx].Len() && TestNames[Idx + 1][TestNames[Idx].Len()] == '.')
+				{
+					UE_LOGF(LogAutomationTest, Warning,
+						"Test '%ls' full test path is a prefix of '%ls'. This can cause problems with test discovery and execution. Consider renaming one of these tests to avoid this overlap.",
+						*TestNames[Idx],
+						*TestNames[Idx + 1]);
+				}
+			}
+
+			return true;
+		}();
 }
 
 bool FAutomationTestFramework::TagsMatchPattern(const FString& Tags, const FString& TagPattern) const
@@ -1711,7 +1844,6 @@ void FAutomationTestBase::ClearExecutionInfo()
 	ExecutionInfo.Clear();
 }
 
-UE_AUTORTFM_ALWAYS_OPEN
 void FAutomationTestBase::AddError(const FString& InError, int32 StackOffset)
 {
 	if( !IsExpectedMessage(InError, ELogVerbosity::Warning))
@@ -1721,7 +1853,6 @@ void FAutomationTestBase::AddError(const FString& InError, int32 StackOffset)
 	}
 }
 
-UE_AUTORTFM_ALWAYS_OPEN
 bool FAutomationTestBase::AddErrorIfFalse(bool bCondition, const FString& InError, int32 StackOffset)
 {
 	if (!bCondition)
@@ -1731,7 +1862,6 @@ bool FAutomationTestBase::AddErrorIfFalse(bool bCondition, const FString& InErro
 	return bCondition;
 }
 
-UE_AUTORTFM_ALWAYS_OPEN
 void FAutomationTestBase::AddWarning( const FString& InWarning, int32 StackOffset )
 {
 	if ( !IsExpectedMessage(InWarning, ELogVerbosity::Warning))
@@ -1741,7 +1871,6 @@ void FAutomationTestBase::AddWarning( const FString& InWarning, int32 StackOffse
 	}
 }
 
-UE_AUTORTFM_ALWAYS_OPEN
 void FAutomationTestBase::AddInfo( const FString& InLogItem, int32 StackOffset, bool bCaptureStack )
 {
 	if ( !IsExpectedMessage(InLogItem, ELogVerbosity::Display))
@@ -1751,21 +1880,18 @@ void FAutomationTestBase::AddInfo( const FString& InLogItem, int32 StackOffset, 
 	}
 }
 
-UE_AUTORTFM_ALWAYS_OPEN
 void FAutomationTestBase::AddAnalyticsItem(const FString& InAnalyticsItem)
 {
 	UE::TWriteScopeLock Lock(ActionCS);
 	ExecutionInfo.AnalyticsItems.Add(InAnalyticsItem);
 }
 
-UE_AUTORTFM_ALWAYS_OPEN
 void FAutomationTestBase::AddTelemetryData(const FString& DataPoint, double Measurement, const FString& Context)
 {
 	UE::TWriteScopeLock Lock(ActionCS);
 	ExecutionInfo.TelemetryItems.Add(FAutomationTelemetryData(DataPoint, Measurement, Context));
 }
 
-UE_AUTORTFM_ALWAYS_OPEN
 void FAutomationTestBase::AddTelemetryData(const TMap <FString, double>& ValuePairs, const FString& Context)
 {
 	UE::TWriteScopeLock Lock(ActionCS);
@@ -1780,7 +1906,6 @@ void FAutomationTestBase::SetTelemetryStorage(const FString& StorageName)
 	ExecutionInfo.TelemetryStorage = StorageName;
 }
 
-UE_AUTORTFM_ALWAYS_OPEN
 void FAutomationTestBase::AddEvent(const FAutomationEvent& InEvent, int32 StackOffset, bool bCaptureStack)
 {
 	ELogVerbosity::Type LogType = ELogVerbosity::Display;

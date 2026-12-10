@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Serialization/AsyncPackageLoader.h"
 #include "HAL/IConsoleManager.h"
@@ -716,8 +717,11 @@ void NotifyRegistrationComplete()
 
 void NotifyUnreachableObjects(const TArrayView<FUObjectItem*>& UnreachableObjects)
 {
-	LLM_SCOPE(ELLMTag::AsyncLoading);
-	GetAsyncPackageLoader().NotifyUnreachableObjects(UnreachableObjects);
+	if (GPackageLoader)
+	{
+		LLM_SCOPE(ELLMTag::AsyncLoading);
+		GPackageLoader->NotifyUnreachableObjects(UnreachableObjects);
+	}
 }
 
 double GFlushAsyncLoadingTime = 0.0;

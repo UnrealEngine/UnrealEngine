@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "GameFeaturesSubsystem.h"
 #include "Algo/Accumulate.h"
@@ -78,6 +79,13 @@ namespace UE::GameFeatures
 		const TCHAR* UnreachableState = TEXT("State_Currently_Unreachable");
 
 		const TCHAR* CancelAddonCode = TEXT("_Cancel");
+	}
+
+	static FResult MakePluginNotAllowedResult(const FString& PluginDisallowedReason)
+	{
+		return FResult(
+			MakeError(SubsystemErrorNamespace + CommonErrorCodes::PluginNotAllowed),
+			FText::Format(NSLOCTEXT("GameFeatures", "PluginDisallowedText", "Plugin disallowed reason: {0}"), FText::FromString(PluginDisallowedReason)));
 	}
 
 #define GAME_FEATURE_PLUGIN_PROTOCOL_PREFIX(inEnum, inString) case EGameFeaturePluginProtocol::inEnum: return inString;
@@ -347,6 +355,8 @@ const FString LexToString(const EBuiltInAutoState BuiltInAutoState)
 			check(false);
 			return TEXT("Unknown");
 	}
+
+	static_assert((uint8)EBuiltInAutoState::Count == 5, "Update LexToString to include new EBuiltInAutoState");
 }
 
 const FString LexToString(const EGameFeatureTargetState GameFeatureTargetState)
@@ -604,7 +614,7 @@ void UGameFeaturesSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 		{
 			if (TOptional<FString> PluginURL = UE::GameFeatures::GetPluginUrlForConsoleCommand(Args, Ar))
 			{
-				UGameFeaturesSubsystem::Get().DeactivateGameFeaturePlugin(PluginURL.GetValue(), FGameFeaturePluginLoadComplete());
+                UGameFeaturesSubsystem::Get().DeactivateGameFeaturePlugin(PluginURL.GetValue(), FGameFeaturePluginDeactivateComplete());
 			}
 		}),
 		ECVF_Cheat);
@@ -781,8 +791,9 @@ void UGameFeaturesSubsystem::OnAssetManagerCreated()
 	FPrimaryAssetRules GameDataRules = UAssetManager::Get().GetPrimaryAssetRules(DummyGameFeatureDataAssetId);
 	if (GameDataRules.IsDefault())
 	{
-		const bool bHasProject = FApp::HasProjectName(); // Only error when we have a UE project loaded, as otherwise there won't be any GFPs to load
-		UE_CLOGF(bHasProject, LogGameFeatures, Error, "Asset manager settings do not include a rule for assets of type %ls, which is required for game feature plugins to function", *UGameFeatureData::StaticClass()->GetName());
+		// Only error when there is a game feature plugin that needs the rule. This plugin can be enabled just as a dependency of another plugin, in a project with no game feature plugins.
+		const bool bNeedsRule = FApp::HasProjectName() && GetDefault<UGameFeaturesSubsystemSettings>()->HasEnabledBuiltInGameFeaturePlugin();
+		UE_CLOGF(bNeedsRule, LogGameFeatures, Error, "Asset manager settings do not include a rule for assets of type %ls, which is required for game feature plugins to function", *UGameFeatureData::StaticClass()->GetName());
 	}
 
 	// Give system that want to add an observer before we start to mount plugins a chance to do so.
@@ -903,7 +914,7 @@ void UGameFeaturesSubsystem::AddGameFeatureToAssetManager(const UGameFeatureData
 
 		FPrimaryAssetTypeInfo ExistingAssetTypeInfo;
 		const bool bAlreadyExisted = LocalAssetManager.GetPrimaryAssetTypeInfo(FPrimaryAssetType(TypeInfo.PrimaryAssetType), /*out*/ ExistingAssetTypeInfo);
-		LocalAssetManager.ScanPathsForPrimaryAssets(TypeInfo.PrimaryAssetType, TypeInfo.AssetScanPaths, TypeInfo.AssetBaseClassLoaded, TypeInfo.bHasBlueprintClasses, TypeInfo.bIsEditorOnly, bForceSynchronousScan);
+		LocalAssetManager.ScanPathsForPrimaryAssets(TypeInfo.PrimaryAssetType, TypeInfo.AssetScanPaths, &TypeInfo, bForceSynchronousScan);
 
 		if (!bAlreadyExisted)
 		{
@@ -1499,16 +1510,18 @@ void UGameFeaturesSubsystem::OnGameFeatureDeactivating(const UGameFeatureData* G
 	if (GameFeatureData) // In the editor the GameFeatureData asset can be force deleted, otherwise it should exist
 #endif
 	{
-		TRACE_CPUPROFILER_EVENT_SCOPE(GFP_OnDeactivating_CallbackObservers);
-		CallbackObservers(EObserverCallback::Deactivating, PluginIdentifier, &PluginName, GameFeatureData, &Context);
-	}
-	{
-		TRACE_CPUPROFILER_EVENT_SCOPE(GFP_OnDeactivating_OnGameFeatureDeactivating);
-		for (UGameFeatureAction* Action : GameFeatureData->GetActions())
 		{
-			if (Action != nullptr)
+			TRACE_CPUPROFILER_EVENT_SCOPE(GFP_OnDeactivating_CallbackObservers);
+			CallbackObservers(EObserverCallback::Deactivating, PluginIdentifier, &PluginName, GameFeatureData, &Context);
+		}
+		{
+			TRACE_CPUPROFILER_EVENT_SCOPE(GFP_OnDeactivating_OnGameFeatureDeactivating);
+			for (UGameFeatureAction* Action : GameFeatureData->GetActions())
 			{
-				Action->OnGameFeatureDeactivating(Context);
+				if (Action != nullptr)
+				{
+					Action->OnGameFeatureDeactivating(Context);
+				}
 			}
 		}
 	}
@@ -1626,10 +1639,11 @@ void UGameFeaturesSubsystem::LoadGameFeaturePlugin(const FString& PluginURL, con
 
 void UGameFeaturesSubsystem::LoadGameFeaturePlugin(const FString& PluginURL, const FGameFeatureProtocolOptions& ProtocolOptions, const FGameFeaturePluginLoadComplete& CompleteDelegate)
 {
-	const bool bIsPluginAllowed = IsPluginAllowed(PluginURL);
+	FString PluginDisallowedReason;
+	const bool bIsPluginAllowed = IsPluginAllowed(PluginURL, &PluginDisallowedReason);
 	if (!bIsPluginAllowed)
 	{
-		CompleteDelegate.ExecuteIfBound(UE::GameFeatures::FResult(MakeError(UE::GameFeatures::SubsystemErrorNamespace + UE::GameFeatures::CommonErrorCodes::PluginNotAllowed)));
+		CompleteDelegate.ExecuteIfBound(UE::GameFeatures::MakePluginNotAllowedResult(PluginDisallowedReason));
 		return;
 	}
 
@@ -1724,8 +1738,7 @@ void UGameFeaturesSubsystem::RegisterGameFeaturePlugin(const FString& PluginURL,
 	const bool bIsPluginAllowed = IsPluginAllowed(PluginURL, &PluginDisallowedReason);
 	if (!bIsPluginAllowed)
 	{
-		CompleteDelegate.ExecuteIfBound(UE::GameFeatures::FResult(MakeError(UE::GameFeatures::SubsystemErrorNamespace + UE::GameFeatures::CommonErrorCodes::PluginNotAllowed),
-			FText::Format(NSLOCTEXT("GameFeatures", "PluginDisallowedText", "Plugin disallowed reason: {0}"), FText::FromString(PluginDisallowedReason))));
+		CompleteDelegate.ExecuteIfBound(UE::GameFeatures::MakePluginNotAllowedResult(PluginDisallowedReason));
 		return;
 	}
 
@@ -1858,8 +1871,7 @@ void UGameFeaturesSubsystem::ChangeGameFeatureTargetState(const FString& PluginU
 		{
 			UE_LOGF(LogGameFeatures, Log, "Cannot create GFP State Machine: Plugin not allowed %ls", *PluginURL);
 
-			CompleteDelegate.ExecuteIfBound(UE::GameFeatures::FResult(MakeError(UE::GameFeatures::SubsystemErrorNamespace + UE::GameFeatures::CommonErrorCodes::PluginNotAllowed),
-				FText::Format(NSLOCTEXT("GameFeatures", "PluginDisallowedText", "Plugin disallowed reason: {0}"), FText::FromString(PluginDisallowedReason))));
+			CompleteDelegate.ExecuteIfBound(UE::GameFeatures::MakePluginNotAllowedResult(PluginDisallowedReason));
 			return;
 		}
 	}
@@ -1876,8 +1888,7 @@ void UGameFeaturesSubsystem::ChangeGameFeatureTargetState(const FString& PluginU
 		{
 			UE_LOGF(LogGameFeatures, Log, "Cannot change game feature target state: Plugin not allowed %ls", *PluginURL);
 
-			CompleteDelegate.ExecuteIfBound(UE::GameFeatures::FResult(MakeError(UE::GameFeatures::SubsystemErrorNamespace + UE::GameFeatures::CommonErrorCodes::PluginNotAllowed),
-				FText::Format(NSLOCTEXT("GameFeatures", "PluginDisallowedText", "Plugin disallowed reason: {0}"), FText::FromString(PluginDisallowedReason))));
+			CompleteDelegate.ExecuteIfBound(UE::GameFeatures::MakePluginNotAllowedResult(PluginDisallowedReason));
 			return;
 		}
 	}
@@ -2233,7 +2244,7 @@ namespace GameFeaturesSubsystem
 	};
 	ENUM_CLASS_FLAGS(ETransitionOptions)
 
-	struct FTransitionContenxt
+	struct FTransitionContext
 	{
 		TMap<FString, UE::GameFeatures::FResult> Results;
 		FMultipleGameFeaturePluginsReleased CompleteDelegate;
@@ -2245,7 +2256,7 @@ namespace GameFeaturesSubsystem
 		TOptional<IAssetRegistry::FSuspendPathsDismounting> SuspendAssetRegistry;
 		TOptional<FNotifyObservers> NotifyObservers;
 
-		UE_NODISCARD_CTOR FTransitionContenxt(ETransitionOptions TransitionOptions = ETransitionOptions::All)
+		UE_NODISCARD_CTOR FTransitionContext(ETransitionOptions TransitionOptions = ETransitionOptions::All)
 		{
 			if (EnumHasAnyFlags(TransitionOptions, ETransitionOptions::SuspendRenderAssetStreamer))
 			{
@@ -2279,7 +2290,7 @@ namespace GameFeaturesSubsystem
 			}
 		}
 
-		~FTransitionContenxt()
+		~FTransitionContext()
 		{
 			CompleteDelegate.ExecuteIfBound(Results);
 			// Explicit order of destruction is required
@@ -2317,7 +2328,7 @@ void UGameFeaturesSubsystem::DeactivateGameFeaturePlugin(TConstArrayView<FString
 {
 	// None for now, as the current list are more of an issue going from Registered -> <lower>
 	GameFeaturesSubsystem::ETransitionOptions TransitionOptions = GameFeaturesSubsystem::ETransitionOptions::None;
-	TSharedRef<GameFeaturesSubsystem::FTransitionContenxt> TransitionContext = MakeShared<GameFeaturesSubsystem::FTransitionContenxt>(TransitionOptions);
+	TSharedRef<GameFeaturesSubsystem::FTransitionContext> TransitionContext = MakeShared<GameFeaturesSubsystem::FTransitionContext>(TransitionOptions);
 	TransitionContext->CompleteDelegate = CompleteDelegate;
 
 	TransitionContext->Results.Reserve(PluginURLs.Num());
@@ -2374,7 +2385,7 @@ void UGameFeaturesSubsystem::UnloadGameFeaturePlugin(TConstArrayView<FString> Pl
 		EnumRemoveFlags(TransitionOptions, GameFeaturesSubsystem::ETransitionOptions::SuspendRenderAssetStreamer);
 	}
 
-	TSharedRef<GameFeaturesSubsystem::FTransitionContenxt> TransitionContext = MakeShared<GameFeaturesSubsystem::FTransitionContenxt>(TransitionOptions);
+	TSharedRef<GameFeaturesSubsystem::FTransitionContext> TransitionContext = MakeShared<GameFeaturesSubsystem::FTransitionContext>(TransitionOptions);
 	TransitionContext->CompleteDelegate = CompleteDelegate;
 
 	TransitionContext->Results.Reserve(PluginURLs.Num());
@@ -2415,7 +2426,7 @@ void UGameFeaturesSubsystem::ReleaseGameFeaturePlugin(const FString& PluginURL, 
 
 void UGameFeaturesSubsystem::ReleaseGameFeaturePlugin(TConstArrayView<FString> PluginURLs, const FMultipleGameFeaturePluginsReleased& CompleteDelegate)
 {
-	TSharedRef<GameFeaturesSubsystem::FTransitionContenxt> TransitionContext = MakeShared<GameFeaturesSubsystem::FTransitionContenxt>();
+	TSharedRef<GameFeaturesSubsystem::FTransitionContext> TransitionContext = MakeShared<GameFeaturesSubsystem::FTransitionContext>();
 	TransitionContext->CompleteDelegate = CompleteDelegate;
 
 	TransitionContext->Results.Reserve(PluginURLs.Num());
@@ -2433,6 +2444,68 @@ void UGameFeaturesSubsystem::ReleaseGameFeaturePlugin(TConstArrayView<FString> P
 			TransitionContext->Results[PluginURL] = Result;
 			++TransitionContext->NumPluginsTransitioned;
 			UE_LOGF(LogGameFeatures, VeryVerbose, "Finished Releasing %i/%i GFPs", TransitionContext->NumPluginsTransitioned, TransitionContext->Results.Num());
+		}));
+	}
+}
+
+void UGameFeaturesSubsystem::InstallGameFeaturePlugin(const FString& PluginURL, const FGameFeatureProtocolOptions& ProtocolOptions, const FGameFeaturePluginInstallComplete& CompleteDelegate)
+{
+	FString PluginDisallowedReason;
+	const bool bIsPluginAllowed = IsPluginAllowed(PluginURL, &PluginDisallowedReason);
+	if (!bIsPluginAllowed)
+	{
+		CompleteDelegate.ExecuteIfBound(UE::GameFeatures::MakePluginNotAllowedResult(PluginDisallowedReason));
+		return;
+	}
+
+	UGameFeaturePluginStateMachine* StateMachine = FindOrCreateGameFeaturePluginStateMachine(PluginURL, ProtocolOptions);
+
+	if (ShouldUpdatePluginProtocolOptions(StateMachine, ProtocolOptions))
+	{
+		const UE::GameFeatures::FResult Result = UpdateGameFeatureProtocolOptions(StateMachine, ProtocolOptions);
+		if (Result.HasError())
+		{
+			CompleteDelegate.ExecuteIfBound(Result);
+			return;
+		}
+	}
+
+	ChangeGameFeatureDestination(StateMachine, ProtocolOptions, FGameFeaturePluginStateRange(EGameFeaturePluginState::Installed, EGameFeaturePluginState::Active), CompleteDelegate);
+}
+
+void UGameFeaturesSubsystem::InstallGameFeaturePlugin(TConstArrayView<FString> PluginURLs, const FGameFeatureProtocolOptions& ProtocolOptions, const FMultipleGameFeaturePluginsInstalled& CompleteDelegate)
+{
+	struct FInstallContext
+	{
+		TMap<FString, UE::GameFeatures::FResult> Results;
+		FMultipleGameFeaturePluginsInstalled CompleteDelegate;
+
+		int32 NumPluginsInstalled = 0;
+
+		~FInstallContext()
+		{
+			CompleteDelegate.ExecuteIfBound(Results);
+		}
+	};
+	TSharedRef<FInstallContext> InstallContext = MakeShared<FInstallContext>();
+	InstallContext->CompleteDelegate = CompleteDelegate;
+
+	InstallContext->Results.Reserve(PluginURLs.Num());
+	for (const FString& PluginURL : PluginURLs)
+	{
+		InstallContext->Results.Add(PluginURL, MakeError("Pending"));
+	}
+
+	const int32 NumPluginsToInstall = PluginURLs.Num();
+	UE_LOGF(LogGameFeatures, Log, "Installing %i GFPs", NumPluginsToInstall);
+
+	for (const FString& PluginURL : PluginURLs)
+	{
+		InstallGameFeaturePlugin(PluginURL, ProtocolOptions, FGameFeaturePluginInstallComplete::CreateLambda([InstallContext, PluginURL](const UE::GameFeatures::FResult& Result)
+		{
+			InstallContext->Results.Add(PluginURL, Result);
+			++InstallContext->NumPluginsInstalled;
+			UE_LOGF(LogGameFeatures, VeryVerbose, "Finished Installing %i GFPs", InstallContext->NumPluginsInstalled);
 		}));
 	}
 }
@@ -2535,7 +2608,7 @@ void UGameFeaturesSubsystem::TerminateGameFeaturePlugin(TConstArrayView<FString>
 		EnumRemoveFlags(TransitionOptions, GameFeaturesSubsystem::ETransitionOptions::SuspendRenderAssetStreamer);
 	}
 
-	TSharedRef<GameFeaturesSubsystem::FTransitionContenxt> TransitionContext = MakeShared<GameFeaturesSubsystem::FTransitionContenxt>(TransitionOptions);
+	TSharedRef<GameFeaturesSubsystem::FTransitionContext> TransitionContext = MakeShared<GameFeaturesSubsystem::FTransitionContext>(TransitionOptions);
 	TransitionContext->CompleteDelegate = CompleteDelegate;
 
 	TransitionContext->Results.Reserve(PluginURLs.Num());
@@ -2706,14 +2779,7 @@ void UGameFeaturesSubsystem::LoadBuiltInGameFeaturePlugin(const TSharedRef<IPlug
 	}
 	else if (FString PluginDisallowedReason; !IsPluginAllowed(PluginURL, &PluginDisallowedReason))
 	{
-		CompleteDelegate.ExecuteIfBound(
-			AddUnmountedPluginExplination(
-				UE::GameFeatures::FResult(
-					MakeError(UE::GameFeatures::SubsystemErrorNamespace + UE::GameFeatures::CommonErrorCodes::PluginNotAllowed),
-					FText::Format(NSLOCTEXT("GameFeatures", "PluginDisallowedText", "Plugin disallowed reason: {0}"), FText::FromString(PluginDisallowedReason))
-				)
-			)
-		);
+		CompleteDelegate.ExecuteIfBound(AddUnmountedPluginExplination(UE::GameFeatures::MakePluginNotAllowedResult(PluginDisallowedReason)));
 	}
 	else
 	{
@@ -4429,25 +4495,7 @@ bool UGameFeaturesSubsystem::FindOrCreatePluginDependencyStateMachines(const FSt
 			}
 
 			// Inherit dep protocol options if possible
-			FGameFeatureProtocolOptions DepProtocolOptions;
-			EGameFeaturePluginProtocol DepProtocol = UGameFeaturesSubsystem::GetPluginURLProtocol(DependencyURL);
-			if (DepProtocol == EGameFeaturePluginProtocol::InstallBundle)
-            {
-                if (InDepProtocolOptions.HasSubtype<FInstallBundlePluginProtocolOptions>())
-                {
-                    DepProtocolOptions = InDepProtocolOptions;
-                }
-                else if (InProtocol == EGameFeaturePluginProtocol::File)
-                {
-                    FInstallBundlePluginProtocolOptions InstallBundleOptions;
-                    InstallBundleOptions.bAllowIniLoading = true;
-                    DepProtocolOptions = FGameFeatureProtocolOptions(InstallBundleOptions);
-                }
-            }
-            // Always propogate non-protocol specific flags
-            DepProtocolOptions.bForceSyncLoading = InDepProtocolOptions.bForceSyncLoading;
-            DepProtocolOptions.bLogWarningOnForcedDependencyCreation = InDepProtocolOptions.bLogWarningOnForcedDependencyCreation;
-            DepProtocolOptions.bLogErrorOnForcedDependencyCreation = InDepProtocolOptions.bLogErrorOnForcedDependencyCreation;
+			const FGameFeatureProtocolOptions DepProtocolOptions = GameSpecificPolicies->PropagateProtocolOptionsForDependency(InDepProtocolOptions, FGameFeaturePluginIdentifier(PluginURL), FGameFeaturePluginIdentifier(DependencyURL));
 
 			bool bFoundExisting = false;
 			UGameFeaturePluginStateMachine* ResolvedDependency = FindOrCreateGameFeaturePluginStateMachine(DependencyURL, DepProtocolOptions, &bFoundExisting);

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -10,6 +11,7 @@
 class FVirtualShadowMapArray;
 class FViewFamilyInfo;
 class FSceneInstanceCullingQuery;
+class FAVBOITExtinctionPassUniformParameters;
 
 BEGIN_SHADER_PARAMETER_STRUCT(FRasterParameters,)
 	SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<uint>,			OutDepthBuffer)
@@ -50,6 +52,7 @@ struct FSharedContext
 {
 	FGlobalShaderMap* ShaderMap;
 	ERHIFeatureLevel::Type FeatureLevel;
+	EShaderPlatform ShaderPlatform;
 	ERasterPipeline Pipeline;
 };
 
@@ -66,6 +69,8 @@ struct FRasterContext
 	FRDGTextureRef		VisBuffer64;
 	FRDGTextureRef		DbgBuffer64;
 	FRDGTextureRef		DbgBuffer32;
+
+	TRDGUniformBufferRef<FAVBOITExtinctionPassUniformParameters> ExtinctionPassUniformBuffer = nullptr;
 
 	bool				VisualizeActive : 1;
 	bool				VisualizeModeOverdraw : 1;
@@ -162,6 +167,13 @@ struct FConfiguration
 	uint32 bIsReflectionCapture : 1;
 	uint32 bIsLumenCapture : 1;
 	uint32 bIsMaterialCache : 1;
+	uint32 bExtinctionSplat : 1;
+	uint32 bExtinctionForceSoftware : 1;
+	// Rasterize translucent bins as plain coverage, for culls that only need visbuffer IDs and depth
+	// (editor hit proxies, selection outline). Translucency is otherwise deferred to its own pass.
+	// HW only: outside the extinction splat the binning shader forces translucent clusters off the SW
+	// path, so sub-pixel geometry can produce no coverage.
+	uint32 bRasterTranslucency : 1;
 	uint32 bIsGameView : 1;
 	uint32 bEditorShowFlag : 1;
 	uint32 bGameShowFlag : 1;

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -170,6 +171,7 @@ struct FWindowsPlatformMisc
 	static CORE_API EAppReturnType::Type MessageBoxExt( EAppMsgType::Type MsgType, const TCHAR* Text, const TCHAR* Caption );
 	static CORE_API bool CommandLineCommands();
 	static CORE_API bool IsValidAbsolutePathFormat(const FString& Path);
+	static CORE_API bool AllowInputThread();
 	static CORE_API int32 NumberOfCores();
 	static CORE_API const FProcessorGroupDesc& GetProcessorGroupDesc();
 	static CORE_API int32 NumberOfCoresIncludingHyperthreads();
@@ -212,6 +214,17 @@ struct FWindowsPlatformMisc
 	 * @return Window handle, or 0 if not found.
 	 */
 	static CORE_API Windows::HWND GetTopLevelWindowHandle(uint32 ProcessId);
+
+	/**
+	 * Overlays a number on the taskbar button of the process's first visible top-level window
+	 * that has no owner, other than the console window. A badge moves to the window found when
+	 * the count changes, and is cleared from the window that showed it. Does nothing in a
+	 * process without a window. Call it on the game thread.
+	 *
+	 * @param Count The number to show. Zero or less removes the badge. Counts above 99 show as
+	 *     "99+".
+	 */
+	static CORE_API void SetBadgeCount(int32 Count);
 
 	/** 
 	 * Determines if we are running on the Windows version or newer

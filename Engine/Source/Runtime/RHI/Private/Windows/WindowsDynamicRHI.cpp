@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "RHI.h"
 #include "Modules/ModuleManager.h"
@@ -755,6 +756,16 @@ static TOptional<ERHIFeatureLevel::Type> GetPreferredFeatureLevel(EWindowsRHI Ch
 {
 	bOutForceD3D11 = false;
 
+	if (const FString* ConfigProfile = FPlatformMisc::GetConfigRulesVariable(TEXT("FeatureLevel")))
+	{
+		ERHIFeatureLevel::Type FeatureLevel;
+		if (GetFeatureLevelFromName(*ConfigProfile, FeatureLevel))
+		{
+			UE_LOGF(LogRHI, Log, "ConfigRules preferring Feature Level: %ls", GetLogName(FeatureLevel));
+			return FeatureLevel;
+		}
+	}
+
 	TOptional<ERHIFeatureLevel::Type> PreferredFeatureLevel;
 	if (!GIsEditor)
 	{
@@ -961,6 +972,19 @@ static EWindowsRHI ChooseDefaultRHI(const FParsedWindowsDynamicRHIConfig& Config
 
 static TOptional<EWindowsRHI> ChoosePreferredRHI(EWindowsRHI InDefaultRHI)
 {
+	if (const FString* ConfigRulesRHI = FPlatformMisc::GetConfigRulesVariable(TEXT("RHI")))
+	{
+		for (EWindowsRHI RHI : GRHISearchOrder)
+		{
+			FString RHIName = ModuleNameFromWindowsRHI(RHI);
+			if (RHIName.Compare(*ConfigRulesRHI, ESearchCase::IgnoreCase) == 0)
+			{
+				UE_LOGF(LogRHI, Log, "ConfigRules preferring RHI: %ls", GetLogName(RHI));
+				return RHI;
+			}
+		}
+	}
+
 	TOptional<EWindowsRHI> RHIPreference{};
 
 	// If we are in game, there is a separate setting that can make it prefer D3D12 over D3D11 (but not over other RHIs).
@@ -1443,10 +1467,15 @@ const TCHAR* GetSelectedDynamicRHIModuleName(bool bCleanup)
 {
 	check(FApp::CanEverRender());
 
+	// UE 5.9 (the large-game web port): an imported RHI (-PlatformRHI=<platform>, e.g. Wasm's WebGPU RHI on Dawn) has no ES31_*
+	// alias module, so its own module name stands at ES3_1 (DLSS's NGXVulkanRHIPreInit asks at start-up and hit check(false)).
+	// GetOverrideRHI() is null unless -PlatformRHI names an imported RHI, and always null without ALLOW_OTHER_PLATFORM_CONFIG
+	const bool bImportedRHI = GetOverrideRHI() != nullptr;
+
 	if (GDynamicRHI)
 	{
 		check(!!GLoadedRHIModuleName);
-		return GMaxRHIFeatureLevel == ERHIFeatureLevel::ES3_1 ? GetES31ModuleName(GDynamicRHI->GetInterfaceType()) : GLoadedRHIModuleName;
+		return (GMaxRHIFeatureLevel == ERHIFeatureLevel::ES3_1 && !bImportedRHI) ? GetES31ModuleName(GDynamicRHI->GetInterfaceType()) : GLoadedRHIModuleName;
 	}
 	else
 	{
@@ -1460,7 +1489,7 @@ const TCHAR* GetSelectedDynamicRHIModuleName(bool bCleanup)
 			FModuleManager::Get().UnloadModule(RHIModuleName);
 		}
 
-		return DesiredFeatureLevel == ERHIFeatureLevel::ES3_1 ? GetES31ModuleNameByString(RHIModuleName) : RHIModuleName;
+		return (DesiredFeatureLevel == ERHIFeatureLevel::ES3_1 && !bImportedRHI) ? GetES31ModuleNameByString(RHIModuleName) : RHIModuleName;
 	}
 }
 

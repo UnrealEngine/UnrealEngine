@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Graph/AnimNextAnimationGraph.h"
 #include "RigVMCore/RigVMExecuteContext.h"
@@ -16,7 +17,7 @@
 #include "UObject/LinkerLoad.h"
 #include "UObject/ObjectResource.h"
 #include "Module/AnimNextModuleInstance.h"
-#include "DataRegistryTypes.h"
+#include "UAFDataRegistryTypes.h"
 #include "Module/AnimNextSkeletalMeshComponentReferenceComponent.h"
 #include "RigVMBlueprintGeneratedClass.h"
 #include "UAFAnimGraphInitializerComponent.h"
@@ -56,7 +57,7 @@ TSharedPtr<FAnimNextGraphInstance> UUAFAnimGraph::PreAllocateInstance(const UE::
 	const FAnimNextTraitHandle ResolvedRootTraitHandle = ResolvedRootTraitHandles.FindRef(EntryPoint);
 	if (!ResolvedRootTraitHandle.IsValid())
 	{
-		UE_LOGF(LogAnimation, Error, "UUAFAnimGraph::AllocateInstance: Could not allocate graph instance - Root trait handle has not been resolved successfully.");
+		UE_LOGF(LogAnimation, Error, "UUAFAnimGraph::AllocateInstance: '%ls' has no resolved root trait handle for entry point '%ls'; an asset compiled without trait data reaches here.", *GetName(), *EntryPoint.ToString());
 		return nullptr;
 	}
 
@@ -221,6 +222,13 @@ bool UUAFAnimGraph::LoadFromArchiveBuffer(const TArray<uint8>& InSharedDataArchi
 
 		// Make sure our execute method is registered
 		FRigUnit_AnimNextGraphEvaluator::RegisterExecuteMethod(ExecuteDefinition);
+		if (RigVM != nullptr)
+		{
+			if (FRigVMRegistry_NoLock* LocalizedRegistry = RigVM->GetLocalizedRegistry())
+			{
+				FRigUnit_AnimNextGraphEvaluator::EnsureExecuteMethodInRegistry(ExecuteDefinition, *LocalizedRegistry);
+			}
+		}
 		return true;
 	}
 	else

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "K2Node_InputKey.h"
 #include "GraphEditorSettings.h"
@@ -7,7 +8,10 @@
 #include "K2Node_AssignmentStatement.h"
 #include "K2Node_TemporaryVariable.h"
 #include "Kismet2/BlueprintEditorUtils.h"
+#include "K2Node_InputAxisKeyEvent.h"
 #include "K2Node_InputKeyEvent.h"
+#include "K2Node_InputVectorAxisEvent.h"
+#include "K2NodeReferenceIdentity.h"
 #include "KismetCompiler.h"
 #include "BlueprintNodeSpawner.h"
 #include "EditorCategoryUtils.h"
@@ -15,11 +19,153 @@
 #include "Styling/AppStyle.h"
 #include "GameFramework/InputSettings.h"
 #include "Editor.h"								// for FEditorDelegates::OnEnableGestureRecognizerChanged
+#include "Algo/Find.h"
 #include "Blueprint/UserWidget.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(K2Node_InputKey)
 
 #define LOCTEXT_NAMESPACE "UK2Node_InputKey"
+
+namespace
+{
+	struct FKeyChord
+	{
+		FKey Key;
+		bool bControl = false;
+		bool bAlt = false;
+		bool bShift = false;
+		bool bCommand = false;
+	};
+
+	struct FChordModifier
+	{
+		const TCHAR* Word;
+		bool FKeyChord::* Flag;
+	};
+
+	// The order here is the order a chord spells its modifiers in.
+	const FChordModifier ChordModifiers[] = {
+		{ TEXT("Ctrl"), &FKeyChord::bControl },
+		{ TEXT("Alt"), &FKeyChord::bAlt },
+		{ TEXT("Shift"), &FKeyChord::bShift },
+		{ TEXT("Cmd"), &FKeyChord::bCommand },
+	};
+
+	FString ChordText(const FKeyChord& Chord)
+	{
+		FString Text;
+		for (const FChordModifier& Modifier : ChordModifiers)
+		{
+			if (Chord.*Modifier.Flag)
+			{
+				Text += Modifier.Word;
+				Text += TEXT('+');
+			}
+		}
+		return Text + Chord.Key.GetFName().ToString();
+	}
+
+	FString ChordGrammarText()
+	{
+		FString Words;
+		FString Spelling;
+		for (int32 Index = 0; Index < UE_ARRAY_COUNT(ChordModifiers); ++Index)
+		{
+			Words += Index == 0 ? TEXT("") : (Index == UE_ARRAY_COUNT(ChordModifiers) - 1 ? TEXT(" and ") : TEXT(", "));
+			Words += ChordModifiers[Index].Word;
+			Spelling += ChordModifiers[Index].Word;
+			Spelling += TEXT('+');
+		}
+		return FString::Printf(TEXT("the modifiers are %s, spelled before the key as %s<Key>"), *Words, *Spelling);
+	}
+
+	// Each modifier only when set, then the key: the last '+'-separated word is the key.
+	bool ParseKeyChord(const FString& Value, FKeyChord& OutChord, FString& OutError)
+	{
+		TArray<FString> Words;
+		Value.ParseIntoArray(Words, TEXT("+"), /*bCullEmpty*/ false);
+		const FString KeyName = Words.IsEmpty() ? FString() : Words.Pop();
+		OutChord = FKeyChord();
+		for (const FString& Word : Words)
+		{
+			const FChordModifier* Modifier = Algo::FindBy(ChordModifiers, Word, &FChordModifier::Word);
+			if (!Modifier)
+			{
+				OutError = FString::Printf(TEXT("\"%s\" is not a key modifier in \"%s\"; %s."), *Word, *Value, *ChordGrammarText());
+				return false;
+			}
+			OutChord.*Modifier->Flag = true;
+		}
+		if (!UE::BlueprintGraph::Private::CheckReferenceNameLength(KeyName, OutError))
+		{
+			return false;
+		}
+		OutChord.Key = FKey(FName(*KeyName));
+		if (!OutChord.Key.IsValid())
+		{
+			OutError = FString::Printf(TEXT("\"%s\" names no input key."), *KeyName);
+			return false;
+		}
+		return true;
+	}
+
+	// Analog keys are offered by the axis event nodes instead, and gesture keys only while the gesture recognizer is on.
+	bool IsOfferedKey(const FKey& Key, const bool bAllowGestures, FString& OutWhyNot)
+	{
+		if (!Key.IsBindableInBlueprints())
+		{
+			OutWhyNot = TEXT("is not bindable in Blueprints");
+			return false;
+		}
+		if (Key.IsAnalog())
+		{
+			OutWhyNot = TEXT("is an analog key");
+			return false;
+		}
+		if (!bAllowGestures && Key.IsGesture())
+		{
+			OutWhyNot = TEXT("is a gesture key, offered only while Enable Gesture Recognizer is on in Project Settings > Input");
+			return false;
+		}
+		return true;
+	}
+
+	bool CheckOfferedKey(const FKey& Key, const FString& Family, FString& OutError)
+	{
+		FString WhyNot;
+		if (IsOfferedKey(Key, GetDefault<UInputSettings>()->bEnableGestureRecognizer, WhyNot))
+		{
+			return true;
+		}
+		OutError = UE::BlueprintGraph::Private::UnofferedKeyError(Key, Family, WhyNot);
+		return false;
+	}
+}
+
+namespace UE::BlueprintGraph::Private
+{
+	FString UnofferedKeyError(const FKey& Key, const FString& Family, const FString& WhyNot)
+	{
+		// The key families split the bindable keys between them, so a key one refuses is usually another's.
+		const FString KeyName = Key.GetFName().ToString();
+		FString Unused;
+		FString Offering;
+		if (IsOfferedKey(Key, GetDefault<UInputSettings>()->bEnableGestureRecognizer, Unused))
+		{
+			Offering = GetDefault<UK2Node_InputKey>()->GetReferenceFamily();
+		}
+		else if (GetDefault<UK2Node_InputAxisKeyEvent>()->IsOfferedKey(Key, Unused))
+		{
+			Offering = GetDefault<UK2Node_InputAxisKeyEvent>()->GetReferenceFamily();
+		}
+		else if (GetDefault<UK2Node_InputVectorAxisEvent>()->IsOfferedKey(Key, Unused))
+		{
+			Offering = GetDefault<UK2Node_InputVectorAxisEvent>()->GetReferenceFamily();
+		}
+		const FString Alternative = Offering.IsEmpty() ? FString() : FString::Printf(TEXT(" Use %s%s instead."), *Offering, *KeyName);
+		return FString::Printf(TEXT("Key \"%s\" %s, so %s does not offer it.%s"), *KeyName, *WhyNot, *Family, *Alternative);
+	}
+}
 
 UK2Node_InputKey::UK2Node_InputKey(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
@@ -409,12 +555,10 @@ void UK2Node_InputKey::GetMenuActions(FBlueprintActionDatabaseRegistrar& ActionR
 			FEditorDelegates::OnEnableGestureRecognizerChanged.AddStatic(RefreshClassActions);
 		}
 		
+		FString WhyNot;
 		for (const FKey& Key : AllKeys)
 		{
-			// Do not show gesture keys if they are not enabled in the settings
-			const bool bInvalidGestureKey = !bAllowGestures && Key.IsGesture();
-			// these will be handled by UK2Node_GetInputAxisKeyValue and UK2Node_GetInputVectorAxisValue respectively
-			if (!Key.IsBindableInBlueprints() || Key.IsAnalog() || bInvalidGestureKey)
+			if (!IsOfferedKey(Key, bAllowGestures, WhyNot))
 			{
 				continue;
 			}
@@ -457,6 +601,55 @@ TSharedPtr<FEdGraphSchemaAction> UK2Node_InputKey::GetEventNodeAction(const FTex
 	TSharedPtr<FEdGraphSchemaAction_K2InputAction> EventNodeAction = MakeShareable(new FEdGraphSchemaAction_K2InputAction(ActionCategory, GetNodeTitle(ENodeTitleType::EditableTitle), GetTooltipText(), 0));
 	EventNodeAction->NodeTemplate = this;
 	return EventNodeAction;
+}
+
+FString UK2Node_InputKey::GetReferenceFamily() const
+{
+	return TEXT("Key|");
+}
+
+FString UK2Node_InputKey::GetReferenceIdentity() const
+{
+	if (InputKey.GetFName().IsNone())
+	{
+		return FString();
+	}
+	FKeyChord Chord;
+	Chord.Key = InputKey;
+	Chord.bControl = bControl;
+	Chord.bAlt = bAlt;
+	Chord.bShift = bShift;
+	Chord.bCommand = bCommand;
+	return GetReferenceFamily() + ChordText(Chord);
+}
+
+bool UK2Node_InputKey::InitializeFromReferenceIdentity(const FString& Identity, FString& OutError)
+{
+	FString Value;
+	FKeyChord Chord;
+	if (!UE::BlueprintGraph::Private::RemoveReferenceFamily(GetReferenceFamily(), Identity, Value, OutError) || !ParseKeyChord(Value, Chord, OutError)
+		|| !CheckOfferedKey(Chord.Key, GetReferenceFamily(), OutError))
+	{
+		return false;
+	}
+	InputKey = Chord.Key;
+	bControl = Chord.bControl;
+	bAlt = Chord.bAlt;
+	bShift = Chord.bShift;
+	bCommand = Chord.bCommand;
+	return true;
+}
+
+FString UK2Node_InputKey::CanonicalizeReferenceIdentity(const FString& Identity, FString& OutError) const
+{
+	FString Value;
+	FKeyChord Chord;
+	if (!UE::BlueprintGraph::Private::RemoveReferenceFamily(GetReferenceFamily(), Identity, Value, OutError) || !ParseKeyChord(Value, Chord, OutError)
+		|| !CheckOfferedKey(Chord.Key, GetReferenceFamily(), OutError))
+	{
+		return FString();
+	}
+	return GetReferenceFamily() + ChordText(Chord);
 }
 
 #undef LOCTEXT_NAMESPACE

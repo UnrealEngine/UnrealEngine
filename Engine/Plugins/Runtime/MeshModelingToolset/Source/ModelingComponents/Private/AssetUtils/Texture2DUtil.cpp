@@ -1,4 +1,5 @@
-// Copyright Epic Games, Inc. All Rights Reserved. 
+// Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "AssetUtils/Texture2DUtil.h"
 #include "EngineModule.h"
@@ -283,6 +284,12 @@ bool UE::AssetUtils::ReadTexture(
 	if (ensure(TextureMap) == false) return false;
 
 #if WITH_EDITOR
+	// Waiting on the texture compile and the platform-data rebuild (UpdateResource) are
+	// game-thread only, and compile state cannot be read safely from other threads
+	if (!IsInGameThread())
+	{
+		return false;
+	}
 	FTextureCompilingManager::Get().FinishCompilation({ TextureMap });
 
 	const bool bPlatformDataHasMips = TextureMap->GetPlatformData()->Mips.Num() != 0;

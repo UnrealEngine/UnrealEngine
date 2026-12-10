@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Customizations/PerPlatformSettingsCustomization.h"
 #include "DetailRowMenuContext.h"
@@ -36,6 +37,8 @@ struct FRegisteredSettings
 	FName CategoryName;
 	FName SectionName;
 };
+
+const FText ISettingsEditorModule::FSearchTerm::SearchKeyCVar = LOCTEXT("SearchKeyCVar", "CVar:");
 
 /** Manages the notification for when the application needs to be restarted due to a settings change */
 class FApplicationRestartRequiredNotification
@@ -520,7 +523,10 @@ private:
 			FText::FromString(CVarMetaData)
 		);
 		ExtensionButton.UIAction = FUIAction(
-			FExecuteAction::CreateLambda(&FSettingsEditorModule::CopyCVarToClipboard, CVarMetaData)
+			FExecuteAction::CreateLambda(&FSettingsEditorModule::CopyCVarToClipboard, CVarMetaData),
+			FCanExecuteAction(),
+			FIsActionChecked(),
+			FIsActionButtonVisible::CreateStatic(&FSettingsEditorModule::IsCopyCVarToClipboardVisible)
 		);
 	}
 	
@@ -548,6 +554,24 @@ private:
 		NotificationInfo.bFireAndForget = true;
 		NotificationInfo.Image = FAppStyle::GetBrush("Icons.SuccessWithColor");
 		FSlateNotificationManager::Get().AddNotification(NotificationInfo);
+	}
+	
+	static bool IsCopyCVarToClipboardVisible()
+	{
+		// Hide the Property Row Extension Button when context menu entry is also hidden
+		const FName MenuEntryName = TEXT("CopyCVarName");
+		if (const FCustomizedToolMenu* MenuCustomization = UToolMenus::Get()->FindRuntimeMenuCustomization(UE::PropertyEditor::RowContextMenuName))
+		{
+			if (MenuCustomization->IsEntryHidden(MenuEntryName)
+				|| (MenuCustomization->MenuPermissions.HasFiltering() 
+					&& !MenuCustomization->MenuPermissions.PassesFilter(MenuEntryName))
+				)
+			{
+				return false;
+			}
+		}
+		
+		return true;
 	}
 
 	FApplicationRestartRequiredNotification ApplicationRestartRequiredNotification;

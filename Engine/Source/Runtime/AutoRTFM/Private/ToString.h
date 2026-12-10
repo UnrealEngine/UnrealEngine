@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -61,16 +62,6 @@ inline const char* ToString(ETransactionResult Result)
 			return "AbortedByRequest";
 		case ETransactionResult::AbortedByLanguage:
 			return "AbortedByLanguage";
-		case ETransactionResult::RejectedTransactDuringUnwind:
-			return "RejectedTransactDuringUnwind";
-		case ETransactionResult::RejectedTransactDuringCommit:
-			return "RejectedTransactDuringCommit";
-		case ETransactionResult::RejectedTransactDuringAbort:
-			return "RejectedTransactDuringAbort";
-		case ETransactionResult::RejectedTransactDuringRetry:
-			return "RejectedTransactDuringRetry";
-		case ETransactionResult::RejectedTransactDuringCompletion:
-			return "RejectedTransactDuringCompletion";
 		case ETransactionResult::AbortedByCascadingAbort:
 			return "AbortedByCascadingAbort";
 	}

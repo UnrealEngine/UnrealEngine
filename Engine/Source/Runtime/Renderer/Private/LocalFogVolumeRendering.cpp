@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "LocalFogVolumeRendering.h"
 #include "ScenePrivate.h"
@@ -7,6 +8,7 @@
 #include "LocalFogVolumeSceneProxy.h"
 #include "MobileBasePassRendering.h"
 #include "PixelShaderUtils.h"
+#include "RenderUtils.h"
 
 
 // The runtime ON/OFF toggle
@@ -115,6 +117,10 @@ bool ProjectSupportsLocalFogVolumes()
 bool ShouldRenderLocalFogVolume(const FScene* Scene, const FSceneViewFamily& SceneViewFamily)
 {
 	const FEngineShowFlags& EngineShowFlags = SceneViewFamily.EngineShowFlags;
+	if (Scene && AreLocalFogVolumesLeftOutOfWebReducedSet(Scene->GetShaderPlatform()))
+	{
+		return false; // The reduced web shader set has no local fog volumes on this platform (r.Shaders.WebReducedGlobalShaders)
+	}
 	if (Scene && Scene->HasAnyLocalFogVolume() && EngineShowFlags.Fog && !SceneViewFamily.UseDebugViewPS())
 	{
 		return ProjectSupportsLocalFogVolumes() && (CVarLocalFogVolume.GetValueOnRenderThread() > 0);
@@ -1011,7 +1017,7 @@ FScreenPassTexture RenderLocalFogVolumeVisualizationPostProcess(
 
 	if (!OutputRT.IsValid())
 	{
-		OutputRT = FScreenPassRenderTarget::CreateFromInput(GraphBuilder, ScreenPassSceneColor, View.GetOverwriteLoadAction(), TEXT("VisualizeLightFunctionAtlas"));
+		OutputRT = FScreenPassRenderTarget::CreateFromInput(GraphBuilder, ScreenPassSceneColor, View.GetOverwriteLoadAction(), TEXT("VisualizeLocalFogVolumes"));
 	}
 
 	if (ScreenPassSceneColor.Texture != OutputRT.GetRenderTargetBinding().GetTexture())

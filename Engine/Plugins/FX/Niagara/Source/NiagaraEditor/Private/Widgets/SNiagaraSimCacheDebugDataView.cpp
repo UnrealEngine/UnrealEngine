@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "SNiagaraSimCacheDebugDataView.h"
 #include "ViewModels/NiagaraSimCacheViewModel.h"
@@ -150,9 +151,9 @@ void SNiagaraSimCacheDebugDataView::Construct(const FArguments& InArgs)
 
 	if (const FNiagaraSimCacheDebugDataFrame* FrameData = GetCurrentFrameData())
 	{
-		if (FrameData->DebugParameterStores.Num() > 0)
+		if (FrameData->ParameterStoreIndices.Num() > 0)
 		{
-			SelectedParameterStoreName = FrameData->DebugParameterStores.CreateConstIterator().Key();
+			SelectedParameterStoreName = FrameData->ParameterStoreIndices.CreateConstIterator().Key();
 		}
 	}
 
@@ -242,7 +243,7 @@ TSharedRef<SWidget> SNiagaraSimCacheDebugDataView::GetParameterStoreSelectionMen
 	FMenuBuilder MenuBuilder(true, nullptr);
 	if (const FNiagaraSimCacheDebugDataFrame* FrameData = GetCurrentFrameData())
 	{
-		for ( auto It=FrameData->DebugParameterStores.CreateConstIterator(); It; ++It)
+		for ( auto It=FrameData->ParameterStoreIndices.CreateConstIterator(); It; ++It)
 		{
 			MenuBuilder.AddMenuEntry(
 				FText::FromString(It->Key),
@@ -267,9 +268,9 @@ TSharedRef<SWidget> SNiagaraSimCacheDebugDataView::GetParameterStoreSelectionMen
 void SNiagaraSimCacheDebugDataView::RefreshContents()
 {
 	const FNiagaraParameterStore* ParameterStore = nullptr;
-	if (const FNiagaraSimCacheDebugDataFrame* FrameData = GetCurrentFrameData())
+	if (const UNiagaraSimCacheDebugData* DebugData = SimCacheViewModel ? SimCacheViewModel->GetCacheDebugData() : nullptr)
 	{
-		ParameterStore = FrameData->DebugParameterStores.Find(SelectedParameterStoreName);
+		ParameterStore = DebugData->FindParameterStore(SimCacheViewModel->GetFrameIndex(), SelectedParameterStoreName);
 	}
 
 	OverrideParametersWidget->SetParameterStore(ParameterStore ? *ParameterStore : FNiagaraParameterStore());

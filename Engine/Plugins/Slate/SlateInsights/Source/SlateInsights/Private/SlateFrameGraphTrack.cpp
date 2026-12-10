@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "SlateFrameGraphTrack.h"
 
@@ -182,7 +183,7 @@ void FSlateFrameGraphTrack::Draw(const ITimingTrackDrawContext& Context) const
 	Super::Draw(Context);
 
 	const FTimingTrackViewport& Viewport = Context.GetViewport();
-	FDrawContext& DrawContext = Context.GetDrawContext();
+	UE::Insights::FDrawContext& DrawContext = Context.GetDrawContext();
 	const ITimingViewDrawHelper& DrawHelper = Context.GetHelper();
 
 	/** Whether to draw labels */

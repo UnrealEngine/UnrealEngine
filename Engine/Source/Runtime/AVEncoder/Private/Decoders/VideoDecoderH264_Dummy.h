@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -34,6 +35,7 @@ public:
 
 private:
 	FVideoDecoderH264_Dummy();
+	UE_DEPRECATED_OVERRIDE(5.4, "AVEncoder has been deprecated. Please use the AVCodecs plugin family instead.")
 	virtual ~FVideoDecoderH264_Dummy();
 	uint8_t YOffset = 0;
 	bool bIsInitialized = false;

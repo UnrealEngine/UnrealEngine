@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "RigVMModel/RigVMNode.h"
 #include "RigVMStringUtils.h"
@@ -8,11 +9,13 @@
 #include "RigVMModel/RigVMFunctionLibrary.h"
 #include "RigVMModel/RigVMTraitDefaultValueStruct.h"
 #include "RigVMCore/RigVMExecuteContext.h"
+#include "RigVMCore/RigVMScriptErrors.h"
 #include "RigVMCore/RigVMStruct.h"
 #include "RigVMUserWorkflowRegistry.h"
 #include "Logging/LogScopedVerbosityOverride.h"
 #include "Algo/Count.h"
 #include "RigVMModel/Nodes/RigVMDispatchNode.h"
+#include "RigVMDeveloperModule.h"
 #include "Styling/AppStyle.h"
 #include "Textures/SlateIcon.h"
 
@@ -41,9 +44,56 @@ URigVMNode::~URigVMNode()
 {
 }
 
+bool URigVMNode::Rename(const TCHAR* InNewName, UObject* InNewOuter, ERenameFlags InFlags)
+{
+	const URigVMGraph* ListingGraph = GetTypedOuter<URigVMGraph>();
+	const bool bIsListedByGraph = ListingGraph && ListingGraph->GetNodes().Contains(this);
+
+	// A rename that keeps the current outer doesn't move this node, so it stays in the listing graph
+	const URigVMGraph* NewGraph = ListingGraph;
+	const bool bKeepsOuter = !InNewOuter || InNewOuter == GetOuter();
+	if (!bKeepsOuter)
+	{
+		// Accept only a graph, or an injection info on a pin, as the new outer, so a new outer of another type inside the listing graph is refused too.
+		// An injection info without a pin gives this node no graph through URigVMNode::GetGraph.
+		const URigVMGraph* NewOuterAsGraph = Cast<URigVMGraph>(InNewOuter);
+		const URigVMInjectionInfo* NewOuterAsInjectionInfo = Cast<URigVMInjectionInfo>(InNewOuter);
+		const bool bIsInjectionInfoOnPin = NewOuterAsInjectionInfo && NewOuterAsInjectionInfo->GetPin();
+		NewGraph = NewOuterAsGraph ? NewOuterAsGraph : (bIsInjectionInfoOnPin ? NewOuterAsInjectionInfo->GetTypedOuter<URigVMGraph>() : nullptr);
+	}
+
+	// Refuse a move out of the graph that lists this node, so a graph never lists a node outside of it
+	const bool bLeavesListingGraph = bIsListedByGraph && NewGraph != ListingGraph;
+	if (bLeavesListingGraph)
+	{
+		const bool bIsTestOnly = (InFlags & REN_Test) != 0;
+		if (!bIsTestOnly)
+		{
+			UE::RigVM::RaiseScriptErrorOrLog(FString::Printf(
+				TEXT("%hs: %s is listed in graph %s. Remove it through the controller before moving it."),
+				__FUNCTION__,
+				*GetPathName(),
+				*ListingGraph->GetPathName()), LogRigVMDeveloper);
+		}
+		return false;
+	}
+
+	return Super::Rename(InNewName, InNewOuter, InFlags);
+}
+
 void URigVMNode::Serialize(FArchive& Ar)
 {
 	Super::Serialize(Ar);
+	
+	// A corrupt or partially-imported asset (e.g. a legacy ControlRig whose nodes
+	// collide on class/path during load) can leave null entries in the pin arrays.
+	// Many post-load and edit-time loops iterate GetPins() and dereference each pin
+	// unconditionally, so restore the "pins are non-null after load" invariant in one
+	// place here rather than guarding every call site. 
+	const int32 NumNullPins = Pins.Remove(nullptr) + OrphanedPins.Remove(nullptr);
+	UE_CLOGF(NumNullPins > 0, LogRigVMDeveloper, Warning,
+		"RigVMNode '%ls' in asset '%ls': removed %d null pin(s) after load; the asset is likely corrupt.",
+		*GetNodePath(true), *GetPackage()->GetPathName(), NumNullPins);
 
 	for (const FString& TraitRootPinName : TraitRootPinNames)
 	{
@@ -709,7 +759,11 @@ FText URigVMNode::GetToolTipText() const
 
 FText URigVMNode::GetToolTipTextForPin(const URigVMPin* InPin) const
 {
-	const FText NodePinToolTipText = FText::FromName(InPin->GetFName());
+	FText NodePinToolTipText = GetToolTipTextForStructMember(InPin);
+	if(NodePinToolTipText.IsEmpty())
+	{
+		NodePinToolTipText = FText::FromName(InPin->GetFName());
+	}
 	return GetTypedToolTipText(InPin, NodePinToolTipText);
 }
 
@@ -1115,6 +1169,39 @@ FName URigVMNode::GetDisplayNameForStructMember(const URigVMPin* InPin)
 	}
 #endif
 	return NAME_None;
+}
+
+FText URigVMNode::GetToolTipTextForStructMember(const URigVMPin* InPin)
+{
+#if WITH_EDITORONLY_DATA
+	if(InPin)
+	{
+		if(const URigVMPin* ParentPin = InPin->GetParentPin())
+		{
+			if(const UStruct* Struct = ParentPin->GetScriptStruct())
+			{
+				const FProperty* Property = Struct->FindPropertyByName(InPin->GetFName());
+				if(Property == nullptr)
+				{
+					// Possible the pin was programmatically generated from the trait's shared struct
+					TSharedPtr<FStructOnScope> TraitScope = InPin->GetTraitInstance();
+					if(TraitScope.IsValid())
+					{
+						const FRigVMTrait* VMTrait = (FRigVMTrait*)TraitScope->GetStructMemory();
+						Struct = VMTrait->GetTraitSharedDataStruct();
+						Property = Struct != nullptr ? Struct->FindPropertyByName(InPin->GetFName()) : nullptr;
+					}
+				}
+
+				if(Property)
+				{
+					return Property->GetToolTipText();
+				}
+			}
+		}
+	}
+#endif
+	return FText::GetEmpty();
 }
 
 FName URigVMNode::GetDisplayNameForStructMember(const UStruct* InStruct, const FString& InPath)

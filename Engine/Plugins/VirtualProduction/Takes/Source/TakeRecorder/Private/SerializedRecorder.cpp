@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "SerializedRecorder.h"
 #include "TakeRecorderSources.h"
@@ -258,7 +259,7 @@ bool FSerializedRecorder::LoadSubSequenceFile(UMovieSceneSequence* InMovieSceneS
 							if (FPaths::GetBaseFilename(SubSequence->GetPathName()) == SequenceName)
 							{
 								SubsceneTrack = CastChecked<UMovieSceneSubTrack>(Track);
-								SubsceneTrack->RemoveSection(*Section);
+								SubsceneTrack->UMovieSceneTrack::RemoveSection(*Section);
 								RowIndex = Section->GetRowIndex();
 								break;
 							}

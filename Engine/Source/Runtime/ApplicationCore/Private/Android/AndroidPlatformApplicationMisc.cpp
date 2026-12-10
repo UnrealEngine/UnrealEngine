@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Android/AndroidPlatformApplicationMisc.h"
 
@@ -118,6 +119,11 @@ FString FAndroidApplicationMisc::GetGamepadControllerName(int32 ControllerId)
 extern void AndroidThunkCpp_ClipboardCopy(const FString& Str);
 void FAndroidApplicationMisc::ClipboardCopy(const TCHAR* Str)
 {
+	if (FGenericPlatformApplicationMisc::IsUsingInProcessClipboard())
+	{
+		FGenericPlatformApplicationMisc::InProcessClipboardCopy(Str);
+		return;
+	}
 #if USE_ANDROID_JNI
 	AndroidThunkCpp_ClipboardCopy(Str);
 #endif
@@ -126,6 +132,11 @@ void FAndroidApplicationMisc::ClipboardCopy(const TCHAR* Str)
 extern FString AndroidThunkCpp_ClipboardPaste();
 void FAndroidApplicationMisc::ClipboardPaste(class FString& Result)
 {
+	if (FGenericPlatformApplicationMisc::IsUsingInProcessClipboard())
+	{
+		FGenericPlatformApplicationMisc::InProcessClipboardPaste(Result);
+		return;
+	}
 #if USE_ANDROID_JNI
 	Result = AndroidThunkCpp_ClipboardPaste();
 #endif

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "EngineTestMetaSoundAutomatedNodeTest.h"
 
@@ -71,10 +72,15 @@ namespace Metasound::EngineTest
 
 	FString GetPrettyName(const Frontend::FNodeClassRegistryKey& InRegistryKey)
 	{
-		const FTopLevelAssetPath ObjectPath = Frontend::IMetaSoundAssetManager::GetChecked().FindAssetPath(InRegistryKey);
-		if (ObjectPath.IsValid())
+		// Only types accepted by FMetaSoundAssetKey can be resolved through the
+		// asset manager; others assert inside FMetaSoundAssetKey construction.
+		if (FMetaSoundAssetKey::IsValidType(InRegistryKey.Type))
 		{
-			return ObjectPath.ToString();
+			const FTopLevelAssetPath ObjectPath = Frontend::IMetaSoundAssetManager::GetChecked().FindAssetPath(InRegistryKey);
+			if (ObjectPath.IsValid())
+			{
+				return ObjectPath.ToString();
+			}
 		}
 
 		FMetasoundFrontendRegistryContainer* NodeRegistry = FMetasoundFrontendRegistryContainer::Get();
@@ -800,7 +806,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			}
 			else if (!bInIncludeDeprecatedNodes && EnumHasAnyFlags(NodeClass.AccessFlags, EMetasoundFrontendClassAccessFlags::Deprecated))
 			{
-				// Optionally skip deprecated classes. 
+				// Optionally skip deprecated classes.
 				continue;
 			}
 

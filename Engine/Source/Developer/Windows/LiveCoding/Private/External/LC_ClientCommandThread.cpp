@@ -98,10 +98,6 @@ Thread::ReturnValue ClientCommandThread::ThreadFunction(const std::wstring& proc
 
 		commandMap.HandleCommands(m_pipe, nullptr);
 	}
-
-	// BEGIN EPIC MOD
-	return Thread::ReturnValue(0u);
-	// END EPIC MOD
 }
 
 

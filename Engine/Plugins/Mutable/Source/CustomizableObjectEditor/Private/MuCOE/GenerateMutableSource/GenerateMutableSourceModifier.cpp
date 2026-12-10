@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "MuCOE/GenerateMutableSource/GenerateMutableSourceModifier.h"
 
@@ -10,7 +11,6 @@
 #include "MuCOE/GenerateMutableSource/GenerateMutableSourceFloat.h"
 #include "MuCOE/GenerateMutableSource/GenerateMutableSourceSurface.h"
 #include "MuCOE/GenerateMutableSource/GenerateMutableSourceLayout.h"
-#include "MuCOE/GenerateMutableSource/GenerateMutableSourceGroupProjector.h"
 #include "MuCOE/GenerateMutableSource/GenerateMutableSourceTransform.h"
 #include "MuCOE/GraphTraversal.h"
 #include "MuCOE/MutableUtils.h"
@@ -34,6 +34,7 @@
 #include "MuCOE/Nodes/CustomizableObjectNodeModifierTransformInMesh.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeTunnel.h"
 #include "MuR/Mesh.h"
+#include "MuR/Operations.h"
 #include "MuT/NodeModifierSkeletalMeshMerge.h"
 #include "MuT/NodeMeshTransform.h"
 #include "MuT/NodeSurfaceModifierMeshClipDeform.h"
@@ -284,7 +285,7 @@ namespace UE::Mutable::Private
 		SurfNode->RequiredTags = Node.GetNodeRequiredTags(&GenerationContext.MacroNodesStack);
 
 		// Is this enough? Should we try to narrow down with potential mesh sections modified by this?
-		int32 LODCount = GenerationContext.MaxNumLODs;
+		const int32 LODCount = MUTABLE_MAX_LOD_COUNT;
 		SurfNode->LODs.SetNum(LODCount);
 
 		for (int32 LODIndex= Node.FirstLOD; LODIndex<LODCount; ++LODIndex)
@@ -317,32 +318,19 @@ namespace UE::Mutable::Private
 				const int32 MaterialParameterLayerIndex = Node.GetParameterLayerIndex(EMaterialParameterType::Texture, ImageIndex);
 				check(MaterialParameterLayerIndex <= MAX_int8);
 
-				if (!ImageNode) // If
+				const FNodeMaterialParameterId ImageId = Node.GetParameterId(EMaterialParameterType::Texture, ImageIndex);
+
+				if (Node.UsesImage(ImageId))
 				{
-					bool bIsGroupProjectorImage = false;
-					UTexture2D* GroupProjectionReferenceTexture = nullptr;
+					// TODO
+					//check(ParentMaterialNode->IsImageMutableMode(ImageIndex)); // Ensured at graph time. If it fails, something is wrong.
 
-					ImageNode = GenerateMutableSourceGroupProjector(LOD, ImageIndex, AddMeshNode, GenerationContext,
-						nullptr, &Node, bIsGroupProjectorImage,
-						GroupProjectionReferenceTexture);
-				}
-
-				if (!ImageNode) // Else if
-				{
-					const FNodeMaterialParameterId ImageId = Node.GetParameterId(EMaterialParameterType::Texture, ImageIndex);
-
-					if (Node.UsesImage(ImageId))
+					if (const UEdGraphPin* ConnectedPin = FollowInputPin(*Node.GetUsedImagePin(ImageId)))
 					{
-						// TODO
-						//check(ParentMaterialNode->IsImageMutableMode(ImageIndex)); // Ensured at graph time. If it fails, something is wrong.
+						// ReferenceTextureSize is used to limit the size of textures contributing to the final image.
+						const int32 ReferenceTextureSize = 0; // TODO GetBaseTextureSize(GenerationContext, TypedNodeExt, ImageIndex);
 
-						if (const UEdGraphPin* ConnectedPin = FollowInputPin(*Node.GetUsedImagePin(ImageId)))
-						{
-							// ReferenceTextureSize is used to limit the size of textures contributing to the final image.
-							const int32 ReferenceTextureSize = 0; // TODO GetBaseTextureSize(GenerationContext, TypedNodeExt, ImageIndex);
-
-							ImageNode = GenerateMutableSourceImage(ConnectedPin, GenerationContext, ReferenceTextureSize);
-						}
+						ImageNode = GenerateMutableSourceImage(ConnectedPin, GenerationContext, ReferenceTextureSize);
 					}
 				}
 
@@ -390,7 +378,7 @@ namespace UE::Mutable::Private
 		if (const UEdGraphPin* ConnectedPin = FollowInputPin(*Node.RemoveMeshPin()))
 		{
 			// Is this enough? Should we try to narrow down with potential mesh sections modified by this?
-			int32 LODCount = GenerationContext.MaxNumLODs;
+			const int32 LODCount = MUTABLE_MAX_LOD_COUNT;
 			SurfNode->LODs.SetNum(LODCount);
 
 			SurfNode->FaceCullStrategy = Node.FaceCullStrategy;
@@ -453,7 +441,7 @@ namespace UE::Mutable::Private
 		SurfNode->RequiredTags = Node.GetNodeRequiredTags(&GenerationContext.MacroNodesStack);
 
 		// Is this enough? Should we try to narrow down with potential mesh sections modified by this?
-		int32 LODCount = GenerationContext.MaxNumLODs;
+		const int32 LODCount = MUTABLE_MAX_LOD_COUNT;
 		SurfNode->LODs.SetNum(LODCount);
 
 		for (int32 LODIndex = 0; LODIndex < LODCount; ++LODIndex)
@@ -708,9 +696,9 @@ namespace UE::Mutable::Private
 		{
 			bCacheNode = false;
 			
-			for (const FSkeletalMeshComponentInfo& Pair : GenerationContext.CompilationContext->ComponentInfos)
+			for (FComponentId ComponentId = 0; ComponentId < GenerationContext.ComponentIds.Num(); ++ComponentId)
 			{
-				GenerationContext.CurrentSkeletalMeshComponent = Pair.ComponentId;
+				GenerationContext.CurrentSkeletalMeshComponent = ComponentId;
 				
 				if (Ptr<NodeModifier> NodeModifier = GenerateMutableSourceModifierMeshClipMorphPlane(*TypedNodeClip, GenerationContext))
 				{
@@ -723,9 +711,9 @@ namespace UE::Mutable::Private
 
 		else if (const UCustomizableObjectNodeModifierClipDeform* TypedNodeClipDeform = Cast<UCustomizableObjectNodeModifierClipDeform>(Node))
 		{
-			for (const FSkeletalMeshComponentInfo& Pair : GenerationContext.CompilationContext->ComponentInfos)
+			for (FComponentId ComponentId = 0; ComponentId < GenerationContext.ComponentIds.Num(); ++ComponentId)
 			{
-				GenerationContext.CurrentSkeletalMeshComponent = Pair.ComponentId;
+				GenerationContext.CurrentSkeletalMeshComponent = ComponentId;
 				
 				if (Ptr<NodeModifier> NodeModifier = GenerateMutableSourceModifierClipDeform(*TypedNodeClipDeform, GenerationContext))
 				{
@@ -742,9 +730,9 @@ namespace UE::Mutable::Private
 			// needs to be different for each object. If it were added to the Generated cache, all the objects would get the same.
 			bCacheNode = false;
 
-			for (const FSkeletalMeshComponentInfo& Pair : GenerationContext.CompilationContext->ComponentInfos)
+			for (FComponentId ComponentId = 0; ComponentId < GenerationContext.ComponentIds.Num(); ++ComponentId)
 			{
-				GenerationContext.CurrentSkeletalMeshComponent = Pair.ComponentId;
+				GenerationContext.CurrentSkeletalMeshComponent = ComponentId;
 				
 				if (Ptr<NodeModifier> NodeModifier = GenerateMutableSourceModifierClipWithMesh(*TypedNodeClipMesh, GenerationContext))
 				{
@@ -761,9 +749,9 @@ namespace UE::Mutable::Private
 			// needs to be different for each object. If it were added to the Generated cache, all the objects would get the same.
 			bCacheNode = false;
 			
-			for (const FSkeletalMeshComponentInfo& Pair : GenerationContext.CompilationContext->ComponentInfos)
+			for (FComponentId ComponentId = 0; ComponentId < GenerationContext.ComponentIds.Num(); ++ComponentId)
 			{
-				GenerationContext.CurrentSkeletalMeshComponent = Pair.ComponentId;
+				GenerationContext.CurrentSkeletalMeshComponent = ComponentId;
 				
 				if (Ptr<NodeModifier> NodeModifier = GenerateMutableSourceModifierModifierClipWithUVMask(*TypedNodeClipUVMask, GenerationContext))
 				{
@@ -776,9 +764,9 @@ namespace UE::Mutable::Private
 
 		else if (UCONodeModifierExtendSkeletalMeshSection* TypedNodeExt = Cast<UCONodeModifierExtendSkeletalMeshSection>(Node))
 		{
-			for (const FSkeletalMeshComponentInfo& Pair : GenerationContext.CompilationContext->ComponentInfos)
+			for (FComponentId ComponentId = 0; ComponentId < GenerationContext.ComponentIds.Num(); ++ComponentId)
 			{
-				GenerationContext.CurrentSkeletalMeshComponent = Pair.ComponentId;
+				GenerationContext.CurrentSkeletalMeshComponent = ComponentId;
 				
 				if (Ptr<NodeModifier> NodeModifier = GenerateMutableSourceModifierExtendSkeletalMeshSection(*TypedNodeExt, GenerationContext))
 				{
@@ -791,9 +779,9 @@ namespace UE::Mutable::Private
 
 		else if (const UCustomizableObjectNodeModifierRemoveMesh* TypedNodeRem = Cast<UCustomizableObjectNodeModifierRemoveMesh>(Node))
 		{
-			for (const FSkeletalMeshComponentInfo& Pair : GenerationContext.CompilationContext->ComponentInfos)
+			for (FComponentId ComponentId = 0; ComponentId < GenerationContext.ComponentIds.Num(); ++ComponentId)
 			{
-				GenerationContext.CurrentSkeletalMeshComponent = Pair.ComponentId;
+				GenerationContext.CurrentSkeletalMeshComponent = ComponentId;
 				
 				if (Ptr<NodeModifier> NodeModifier = GenerateMutableSourceModifierRemoveMesh(*TypedNodeRem, GenerationContext))
 				{
@@ -806,9 +794,9 @@ namespace UE::Mutable::Private
 
 		else if (const UCustomizableObjectNodeModifierRemoveMeshBlocks* TypedNodeRemBlocks = Cast<UCustomizableObjectNodeModifierRemoveMeshBlocks>(Node))
 		{
-			for (const FSkeletalMeshComponentInfo& Pair : GenerationContext.CompilationContext->ComponentInfos)
+			for (FComponentId ComponentId = 0; ComponentId < GenerationContext.ComponentIds.Num(); ++ComponentId)
 			{
-				GenerationContext.CurrentSkeletalMeshComponent = Pair.ComponentId;
+				GenerationContext.CurrentSkeletalMeshComponent = ComponentId;
 				
 				if (Ptr<NodeModifier> NodeModifier = GenerateMutableSourceModifierRemoveMeshBlocks(*TypedNodeRemBlocks, GenerationContext))
 				{
@@ -821,9 +809,9 @@ namespace UE::Mutable::Private
 
 		else if (UCONodeModifierEditSkeletalMeshSection* TypedNodeEdit = Cast<UCONodeModifierEditSkeletalMeshSection>(Node))
 		{
-			for (const FSkeletalMeshComponentInfo& Pair : GenerationContext.CompilationContext->ComponentInfos)
+			for (FComponentId ComponentId = 0; ComponentId < GenerationContext.ComponentIds.Num(); ++ComponentId)
 			{
-				GenerationContext.CurrentSkeletalMeshComponent = Pair.ComponentId;
+				GenerationContext.CurrentSkeletalMeshComponent = ComponentId;
 				
 				if (Ptr<NodeModifier> NodeModifier = GenerateMutableSourceModifierEditSkeletalMeshSection(*TypedNodeEdit, GenerationContext))
 				{
@@ -836,9 +824,9 @@ namespace UE::Mutable::Private
 
 		else if (const UCustomizableObjectNodeModifierMorphMeshSection* TypedNodeMorph = Cast<UCustomizableObjectNodeModifierMorphMeshSection>(Node))
 		{
-			for (const FSkeletalMeshComponentInfo& Pair : GenerationContext.CompilationContext->ComponentInfos)
+			for (FComponentId ComponentId = 0; ComponentId < GenerationContext.ComponentIds.Num(); ++ComponentId)
 			{
-				GenerationContext.CurrentSkeletalMeshComponent = Pair.ComponentId;
+				GenerationContext.CurrentSkeletalMeshComponent = ComponentId;
 				
 				if (Ptr<NodeModifier> NodeModifier = GenerateMutableSourceModifierMorphMeshSection(*TypedNodeMorph, GenerationContext))
 				{
@@ -855,9 +843,9 @@ namespace UE::Mutable::Private
 			// needs to be different for each object. If it were added to the Generated cache, all the objects would get the same.
 			bCacheNode = false;
 
-			for (const FSkeletalMeshComponentInfo& Pair : GenerationContext.CompilationContext->ComponentInfos)
+			for (FComponentId ComponentId = 0; ComponentId < GenerationContext.ComponentIds.Num(); ++ComponentId)
 			{
-				GenerationContext.CurrentSkeletalMeshComponent = Pair.ComponentId;
+				GenerationContext.CurrentSkeletalMeshComponent = ComponentId;
 				
 				if (Ptr<NodeModifier> NodeModifier = GenerateMutableSourceModifierTransformInMesh(*TypedNodeTransformMesh, GenerationContext))
 				{
@@ -872,9 +860,9 @@ namespace UE::Mutable::Private
 		{
 			bCacheNode = false;
 
-			for (const FSkeletalMeshComponentInfo& Pair : GenerationContext.CompilationContext->ComponentInfos)
+			for (FComponentId ComponentId = 0; ComponentId < GenerationContext.ComponentIds.Num(); ++ComponentId)
 			{
-				GenerationContext.CurrentSkeletalMeshComponent = Pair.ComponentId;
+				GenerationContext.CurrentSkeletalMeshComponent = ComponentId;
 				
 				if (Ptr<NodeModifier> NodeModifier = GenerateMutableSourceModifierMeshTransformWithBone(*TypedNodeTransformWithBone, GenerationContext))
 				{
@@ -896,8 +884,17 @@ namespace UE::Mutable::Private
 		else if (const UCustomizableObjectNodeMacroInstance* TypedNodeMacro = Cast<UCustomizableObjectNodeMacroInstance>(Node))
 		{
 			bCacheNode = false;
+
+			if (Node->IsNodeOutDatedAndNeedsRefresh())
+			{
+				Node->SetRefreshNodeWarning();
+			}
 		
-			if (const UEdGraphPin* OutputPin = TypedNodeMacro->GetMacroTunnelPin(ECOMacroIOType::COMVT_Output, Pin->PinName))
+			if (TypedNodeMacro->IsParentMacroRemoved())
+			{
+				GenerationContext.Log(LOCTEXT("MacroInstanceError_MacroRemoved", "The macro of this Macro Instance node was removed from its Macro Library."), Node, EMessageSeverity::Error);
+			}
+			else if (const UEdGraphPin* OutputPin = TypedNodeMacro->GetMacroTunnelPin(ECOMacroIOType::COMVT_Output, Pin->PinName))
 			{
 				if (const UEdGraphPin* FollowPin = FollowInputPin(*OutputPin))
 				{
@@ -913,7 +910,7 @@ namespace UE::Mutable::Private
 			}
 			else
 			{
-				FText Msg = FText::Format(LOCTEXT("MacroInstanceError_PinNameNotFound", "Macro Output node does not contain a pin with name {0}."), FText::FromName(Pin->PinName));
+				FText Msg = FText::Format(LOCTEXT("MacroInstanceError_PinNameNotFound", "Macro Output node does not contain an output pin with name {0}."), FText::FromName(Pin->PinName));
 				GenerationContext.Log(Msg, Node);
 			}
 		}
@@ -927,7 +924,7 @@ namespace UE::Mutable::Private
 			const UCustomizableObjectNodeMacroInstance* MacroInstanceNode = GenerationContext.MacroNodesStack.Pop();
 			check(MacroInstanceNode);
 
-			if (const UEdGraphPin* InputPin = MacroInstanceNode->FindPin(Pin->PinName, EEdGraphPinDirection::EGPD_Input))
+			if (const UEdGraphPin* InputPin = MacroInstanceNode->GetVariablePin(*Pin))
 			{
 				if (const UEdGraphPin* FollowPin = FollowInputPin(*InputPin))
 				{
@@ -936,7 +933,7 @@ namespace UE::Mutable::Private
 			}
 			else
 			{
-				FText Msg = FText::Format(LOCTEXT("MacroTunnelError_PinNameNotFound", "Macro Instance Node does not contain a pin with name {0}."), FText::FromName(Pin->PinName));
+				FText Msg = FText::Format(LOCTEXT("MacroTunnelError_PinNameNotFound", "Macro Instance Node does not contain an input pin with name {0}."), FText::FromName(Pin->PinName));
 				GenerationContext.Log(Msg, Node);
 			}
 

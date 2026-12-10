@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "MLDeformerMorphModelInstance.h"
 #include "MLDeformerMorphModel.h" 
@@ -8,10 +9,30 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MLDeformerMorphModelInstance)
 
+namespace UE::MLDeformer::Private
+{
+	static void UnregisterExternalMorphSet(USkeletalMeshComponent* Component, int32 MorphSetID)
+	{
+		if (!Component || MorphSetID == INDEX_NONE)
+		{
+			return;
+		}
+
+		const int32 NumLODs = Component->GetExternalMorphSetsArray().Num();
+		for (int32 LODIndex = 0; LODIndex < NumLODs; ++LODIndex)
+		{
+			Component->RemoveExternalMorphSet(LODIndex, MorphSetID);
+		}
+		Component->RefreshExternalMorphTargetWeights(false);
+	}
+}
+
 TAtomic<int32> UMLDeformerMorphModelInstance::NextFreeMorphSetID(0);
 
 void UMLDeformerMorphModelInstance::Init(USkeletalMeshComponent* SkelMeshComponent)
 {
+	UE::MLDeformer::Private::UnregisterExternalMorphSet(SkeletalMeshComponent.Get(), ExternalMorphSetID);
+	SetHasPostInitialized(false);
 	Super::Init(SkelMeshComponent);
 
 	// Generate a unique ID for our morph target set.
@@ -35,23 +56,20 @@ int32 UMLDeformerMorphModelInstance::GetExternalMorphSetID() const
 	return ExternalMorphSetID;
 }
 
-void UMLDeformerMorphModelInstance::BeginDestroy()
+void UMLDeformerMorphModelInstance::Release()
 {
-	// Try to unregister the morph target and morph target set.
-	if (SkeletalMeshComponent)
+	if (ExternalMorphSetID == INDEX_NONE)
 	{
-		const UMLDeformerMorphModel* MorphModel = Cast<UMLDeformerMorphModel>(Model);
-		if (MorphModel)
-		{
-			const int32 NumLODs = SkeletalMeshComponent->GetNumLODs();
-			for (int32 LOD = 0; LOD < NumLODs; ++LOD)
-			{
-				SkeletalMeshComponent->RemoveExternalMorphSet(LOD, ExternalMorphSetID);
-			}
-			SkeletalMeshComponent->RefreshExternalMorphTargetWeights();
-		}
+		return;
 	}
 
+	UE::MLDeformer::Private::UnregisterExternalMorphSet(SkeletalMeshComponent.Get(), ExternalMorphSetID);
+	ExternalMorphSetID = INDEX_NONE;
+}
+
+void UMLDeformerMorphModelInstance::BeginDestroy()
+{
+	Release();
 	Super::BeginDestroy();
 }
 

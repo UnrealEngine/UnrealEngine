@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "LODUtilities.h"
 
@@ -455,7 +456,12 @@ void FLODUtilities::RemoveLOD(FSkeletalMeshUpdateContext& UpdateContext, int32 D
 void FLODUtilities::RemoveLODs(FSkeletalMeshUpdateContext& UpdateContext, const TArray<int32>& DesiredLODs)
 {
 	USkeletalMesh* SkeletalMesh = UpdateContext.SkeletalMesh;
-	FSkeletalMeshModel* SkelMeshModel = SkeletalMesh->GetImportedModel();
+	FSkeletalMeshModel* SkelMeshModel = SkeletalMesh ? SkeletalMesh->GetImportedModel() : nullptr;
+	if (!SkelMeshModel)
+	{
+		UE_LOGF(LogLODUtilities, Warning, "Cannot remove LODs: the skeletal mesh or its imported model is null.");
+		return;
+	}
 
 	auto NoLODToRemoveDialog = []()
 	{
@@ -2819,19 +2825,53 @@ void FLODUtilities::RegenerateDependentLODs(USkeletalMesh* SkeletalMesh, int32 L
 				TArray<FMorphTargetUpdateRequest> MorphTargetUpdateRequests;
 			};
 
+			//Dependent LODs that have no LODModel cannot be reduced in parallel, the reduction has to add the LODModel (TIndirectArray is not thread safe)
+			TArray<int32> ParallelDependentLODs, MissingLODModelDependentLODs;
+			const int32 LODModelNumber = SkeletalMesh->GetImportedModel()->LODModels.Num();
+			for (int32 DependentLODIndex : DependentLODs)
+			{
+				if (DependentLODIndex < LODModelNumber)
+				{
+					ParallelDependentLODs.Add(DependentLODIndex);
+				}
+				else
+				{
+					MissingLODModelDependentLODs.Add(DependentLODIndex);
+				}
+			}
+
 			// Reduce LODs in parallel (reduction is multithread safe)
 			const bool bHasAccessToLockedProperties = !FSkinnedAssetAsyncBuildScope::ShouldWaitOnLockedProperties(SkeletalMesh);
 			TArray<FSimplifyThreadContext> SimplifyThreadContexts;
-			ParallelForWithTaskContext(SimplifyThreadContexts, DependentLODs.Num(),
-				[&DependentLODs, &SkeletalMesh, &bNeedsPackageDirtied, bHasAccessToLockedProperties, &TargetPlatform](FSimplifyThreadContext& Context, int32 IterationIndex)
+			ParallelForWithTaskContext(SimplifyThreadContexts, ParallelDependentLODs.Num(),
+				[&ParallelDependentLODs, &SkeletalMesh, &bNeedsPackageDirtied, bHasAccessToLockedProperties, &TargetPlatform](FSimplifyThreadContext& Context, int32 IterationIndex)
 			{
 				TUniquePtr<FSkinnedAssetAsyncBuildScope> AsyncBuildScope(bHasAccessToLockedProperties ? MakeUnique<FSkinnedAssetAsyncBuildScope>(SkeletalMesh) : nullptr);
 
-				check(DependentLODs.IsValidIndex(IterationIndex));
-				int32 DependentLODIndex = DependentLODs[IterationIndex];
+				check(ParallelDependentLODs.IsValidIndex(IterationIndex));
+				int32 DependentLODIndex = ParallelDependentLODs[IterationIndex];
 				check(SkeletalMesh->GetLODInfo(DependentLODIndex)); //We cannot add a LOD when reducing with multi thread, so check we already have one
 				FLODUtilities::SimplifySkeletalMeshLOD(SkeletalMesh, DependentLODIndex, TargetPlatform, false, Context.MorphTargetUpdateRequests, &bNeedsPackageDirtied);
 			});
+
+			//Reduce the dependent LODs that have no LODModel in order on this thread, the reduction can only add a LODModel at the end of the LODModels
+			if (!MissingLODModelDependentLODs.IsEmpty())
+			{
+				FSimplifyThreadContext& Context = SimplifyThreadContexts.AddDefaulted_GetRef();
+				for (int32 DependentLODIndex : MissingLODModelDependentLODs)
+				{
+					const int32 CurrentLODModelNumber = SkeletalMesh->GetImportedModel()->LODModels.Num();
+					if (DependentLODIndex != CurrentLODModelNumber)
+					{
+						UE_ASSET_LOG(LogLODUtilities, Warning, SkeletalMesh,
+							TEXT("Cannot regenerate LOD %d because it has no LOD model and a lower LOD has no LOD model either (%d LOD models for %d LODs)."),
+							DependentLODIndex, CurrentLODModelNumber, LODNumber);
+						continue;
+					}
+					constexpr bool bRestoreClothing = false;
+					SimplifySkeletalMeshLOD(SkeletalMesh, DependentLODIndex, TargetPlatform, bRestoreClothing, Context.MorphTargetUpdateRequests, &bNeedsPackageDirtied);
+				}
+			}
 
 			// Perform the morph target updates that we cannot do in a separate thread.
 			for (FSimplifyThreadContext& Context: SimplifyThreadContexts)
@@ -3348,8 +3388,11 @@ static void BuildMorphTargetsInternal(
 						// Temporarily set the async flag on it so that it doesn't vanish once we leave the GC scope.
 						MorphTarget->SetInternalFlags(EInternalObjectFlags::Async);
 						
-						// Eviscerate this morph target for 
-						MorphTarget->GetMorphLODModels().Reset();
+						// Eviscerate this morph target for re-use. 
+						MorphTarget->EmptyMorphLODModels();
+						
+						// Ensure we clear the garbage flag, in case it was scheduled for cleanup on the next GC call.
+						MorphTarget->ClearGarbage();
 					}
 					else
 					{
@@ -4427,6 +4470,12 @@ namespace TriangleStripHelper
 
 bool FLODUtilities::StripLODGeometry(USkeletalMesh* SkeletalMesh, const int32 LODIndex, UTexture2D* TextureMask, const float Threshold)
 {
+	if (!SkeletalMesh)
+	{
+		UE_LOGF(LogLODUtilities, Warning, "Cannot strip triangle: the skeletal mesh is null.");
+		return false;
+	}
+
 	if (LODIndex < 0 || LODIndex >= SkeletalMesh->GetLODNum() || !SkeletalMesh->GetImportedModel() || !SkeletalMesh->GetImportedModel()->LODModels.IsValidIndex(LODIndex) || !TextureMask)
 	{
 		UE_LOGF(LogLODUtilities, Warning, "Cannot strip triangle for skeletalmesh %ls LOD %d.", *SkeletalMesh->GetPathName(), LODIndex);

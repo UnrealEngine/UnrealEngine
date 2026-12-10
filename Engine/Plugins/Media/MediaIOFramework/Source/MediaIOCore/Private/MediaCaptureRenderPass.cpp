@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "MediaCaptureRenderPass.h"
 
@@ -83,7 +84,7 @@ namespace UE::MediaCapture::Resample
 
 		FMediaCaptureResamplePS::FParameters* PassParameters = FMediaCaptureResamplePS::AllocateAndSetParameters(GraphBuilder, InputTexture.Texture, OutputTexture);
 		
-		const FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(GMaxRHIFeatureLevel);
+		const FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(GMaxRHIShaderPlatform);
 		const TShaderMapRef<FMediaCaptureResamplePS> PixelShader(GlobalShaderMap);
 		FPixelShaderUtils::AddFullscreenPass(
 			GraphBuilder,
@@ -488,7 +489,7 @@ namespace UE::MediaCapture
 			//At some point we should support color conversion (ocio) but for now we push incoming texture as is
 			const bool bDoLinearToSRGB = Args.MediaCapture->GetDesiredCaptureOptions().bApplyLinearToSRGBConversion;
 
-			FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(GMaxRHIFeatureLevel);
+			FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(GMaxRHIShaderPlatform);
 			TShaderMapRef<FScreenPassVS> VertexShader(GlobalShaderMap);
 
 			const FMatrix& ConversionMatrix = Args.MediaCapture->GetRGBToYUVConversionMatrix();
@@ -514,6 +515,28 @@ namespace UE::MediaCapture
 					TShaderMapRef<FRGB10toYUVv210ConvertPS> PixelShader(GlobalShaderMap);
 					FRGB10toYUVv210ConvertPS::FParameters* Parameters = PixelShader->AllocateAndSetParameters(Args.GraphBuilder, ConversionPassArgs.SourceRGBTexture, ConversionMatrix, MediaShaders::YUVOffset10bits, bDoLinearToSRGB, OutputTexture);
 					AddDrawScreenPass(Args.GraphBuilder, RDG_EVENT_NAME("RGBToYUVv210"), FScreenPassViewInfo(), OutputViewport, InputViewport, VertexShader, PixelShader, Parameters);
+				}
+				break;
+			case EMediaCaptureConversionOperation::RGB10_TO_R210_444:
+				{
+					//Configure source/output viewport to get the right UV scaling from source texture to output texture
+					FScreenPassTextureViewport InputViewport(ConversionPassArgs.SourceRGBTexture, ViewRect);
+					FScreenPassTextureViewport OutputViewport(OutputTexture);
+					TShaderMapRef<FRGB10toR210ConvertPS> PixelShader(GlobalShaderMap);
+					FRGB10toR210ConvertPS::FParameters* Parameters = PixelShader->AllocateAndSetParameters(Args.GraphBuilder, ConversionPassArgs.SourceRGBTexture, bDoLinearToSRGB, OutputTexture);
+					AddDrawScreenPass(Args.GraphBuilder, RDG_EVENT_NAME("RGBToR210"), FScreenPassViewInfo(), OutputViewport, InputViewport, VertexShader, PixelShader, Parameters);
+				}
+				break;
+			case EMediaCaptureConversionOperation::RGB10_TO_RGB10_LE_444:
+			case EMediaCaptureConversionOperation::RGB10_TO_RGB10_LE_FULL_444:
+				{
+					//Configure source/output viewport to get the right UV scaling from source texture to output texture
+					FScreenPassTextureViewport InputViewport(ConversionPassArgs.SourceRGBTexture, ViewRect);
+					FScreenPassTextureViewport OutputViewport(OutputTexture);
+					TShaderMapRef<FRGB10toRGB10LEConvertPS> PixelShader(GlobalShaderMap);
+					const bool bFullRange = Args.MediaCapture->GetConversionOperation() == EMediaCaptureConversionOperation::RGB10_TO_RGB10_LE_FULL_444;
+					FRGB10toRGB10LEConvertPS::FParameters* Parameters = PixelShader->AllocateAndSetParameters(Args.GraphBuilder, ConversionPassArgs.SourceRGBTexture, bDoLinearToSRGB, OutputTexture, bFullRange);
+					AddDrawScreenPass(Args.GraphBuilder, RDG_EVENT_NAME("RGBToRGB10LE"), FScreenPassViewInfo(), OutputViewport, InputViewport, VertexShader, PixelShader, Parameters);
 				}
 				break;
 			case EMediaCaptureConversionOperation::INVERT_ALPHA:
@@ -554,7 +577,7 @@ namespace UE::MediaCapture
 		FRDGTexture* OutputTexture =  static_cast<FRDGTexture*>(OutputResource);
 
 		// Very basic uncompression that draws the compressed texture into a PF_FloatRGBA texture
-		AddDrawTexturePass(Args.GraphBuilder, GetGlobalShaderMap(GMaxRHIFeatureLevel), UncompressionPassArgs.SourceRGBTexture, OutputTexture, FRDGDrawTextureInfo());
+		AddDrawTexturePass(Args.GraphBuilder, GetGlobalShaderMap(GMaxRHIShaderPlatform), UncompressionPassArgs.SourceRGBTexture, OutputTexture, FRDGDrawTextureInfo());
 	}
 
 	void FRenderPass::AddTextureResamplePass(const  UE::MediaCaptureData::FCaptureFrameArgs& Args, const FBaseRenderPassArgs& ConversionPassArgs, FRDGViewableResource* OutputTexture)

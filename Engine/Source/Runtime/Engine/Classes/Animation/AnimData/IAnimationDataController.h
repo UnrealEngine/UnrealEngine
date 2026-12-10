@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -117,8 +118,8 @@ public:
 	virtual void CloseBracket(bool bShouldTransact = true) = 0;
 
 	/**
-	* Sets the total play-able length in seconds. Broadcasts a EAnimDataModelNotifyType::SequenceLengthChanged notify if successful.
-	* The number of frames and keys for the provided length is recalculated according to the current value of UAnimDataModel::FrameRate.
+	* Sets the total play-able length in frames. Broadcasts a EAnimDataModelNotifyType::SequenceLengthChanged notify if successful.
+	* The number of keys is recalculated from the provided number of frames.
 	*
 	* @param	NewLengthInFrames	Total new play-able number of frames value (according to frame rate), has to be positive and non-zero
 	* @param	bShouldTransact		Whether or not any undo-redo changes should be generated
@@ -130,10 +131,12 @@ public:
 	UFUNCTION(BlueprintCallable, Category = AnimationData, meta=(DeprecatedFunction, DeprecationMessage="SetPlayLength is deprecated use SetNumberOfFrames instead."))
 	virtual void SetPlayLength(float Length, bool bShouldTransact = true) = 0;
 
-	/*** Sets the total play-able length in seconds. Broadcasts a EAnimDataModelNotifyType::SequenceLengthChanged notify if successful.
+	/**
+	* Sets the total play-able length in frames. Broadcasts a EAnimDataModelNotifyType::SequenceLengthChanged notify if successful.
 	* T0 and T1 are expected to represent the window of time that was either added or removed. E.g. for insertion T0 indicates the time
 	* at which additional time starts and T1 were it ends. For removal T0 indicates the time at which time should be started to remove, and T1 indicates the end. Giving a total of T1 - T0 added or removed length.
-	* The number of frames and keys for the provided length is recalculated according to the current value of UAnimDataModel::FrameRate.
+	* The number of keys is recalculated from the provided number of frames.
+	*
 	* @param	NewLengthInFrames	Total new play-able number of frames value (according to frame rate), has to be positive and non-zero
 	* @param	T0					Point between 0 and NewLengthInFrames at which the change in length starts
 	* @param	T1					Point between 0 and NewLengthInFrames at which the change in length ends
@@ -147,11 +150,11 @@ public:
 	virtual void ResizePlayLength(float NewLength, float T0, float T1, bool bShouldTransact = true) = 0;
 
 	/**
-	* Sets the total play-able length in seconds and resizes curves. Broadcasts EAnimDataModelNotifyType::SequenceLengthChanged
+	* Sets the total play-able length in frames and resizes curves. Broadcasts EAnimDataModelNotifyType::SequenceLengthChanged
 	* and EAnimDataModelNotifyType::CurveChanged notifies if successful.
 	* T0 and T1 are expected to represent the window of time that was either added or removed. E.g. for insertion T0 indicates the time
 	* at which additional time starts and T1 were it ends. For removal T0 indicates the time at which time should be started to remove, and T1 indicates the end. Giving a total of T1 - T0 added or removed length.
-	* The number of frames and keys for the provided length is recalculated according to the current value of UAnimDataModel::FrameRate.
+	* The number of keys is recalculated from the provided number of frames.
 	*
 	* @param	NewLengthInFrames	Total new play-able number of frames value (according to frame rate), has to be positive and non-zero
 	* @param	T0					Point between 0 and NewLengthInFrames at which the change in length starts
@@ -167,7 +170,7 @@ public:
 	
 	/**
 	* Sets the frame rate according to which the bone animation is expected to be sampled. Broadcasts a EAnimDataModelNotifyType::FrameRateChanged notify if successful.
-	* The number of frames and keys for the provided frame rate is recalculated according to the current value of UAnimDataModel::PlayLength.
+	* The number of frames and keys for the provided frame rate is recalculated according to the current play length.
 	*
 	* @param	FrameRate			The new sampling frame rate, has to be positive and non-zero
 	* @param	bShouldTransact		Whether or not any undo-redo changes should be generated
@@ -175,6 +178,7 @@ public:
 	UFUNCTION(BlueprintCallable, Category = AnimationData)
 	virtual void SetFrameRate(FFrameRate FrameRate, bool bShouldTransact = true) = 0;
 
+	UE_DEPRECATED(5.2, "AddBoneTrack returning index is deprecated use AddBoneCurve returning bool instead.")
 	/**
 	* Adds a new bone animation track for the provided name. Broadcasts a EAnimDataModelNotifyType::TrackAdded notify if successful.
 	*
@@ -183,13 +187,21 @@ public:
 	*
 	* @return	The index at which the bone track was added, INDEX_NONE if adding it failed
 	*/
-	UE_DEPRECATED(5.2, "AddBoneTrack returning index is deprecated use AddBoneCurve returning bool instead.")
 	UFUNCTION(BlueprintCallable, Category = AnimationData,  meta=(DeprecatedFunction, DeprecationMessage="AddBoneTrack returning index is deprecated use AddBoneCurve returning bool instead."))
 	virtual int32 AddBoneTrack(FName BoneName, bool bShouldTransact = true) { AddBoneCurve(BoneName, bShouldTransact); return INDEX_NONE; }
 
+	/**
+	* Adds a new bone animation track for the provided name. Broadcasts a EAnimDataModelNotifyType::TrackAdded notify if successful.
+	*
+	* @param	BoneName			Bone name for which a track should be added
+	* @param	bShouldTransact		Whether or not any undo-redo changes should be generated
+	*
+	* @return	Whether or not the track was added
+	*/
 	UFUNCTION(BlueprintCallable, Category = AnimationData)
 	virtual bool AddBoneCurve(FName BoneName, bool bShouldTransact = true) = 0;
 
+	UE_DEPRECATED(5.1, "InsertBoneTrack has been deprecated, use AddBoneTrack instead")
 	/**
 	* Inserts a new bone animation track for the provided name, at the provided index. Broadcasts a EAnimDataModelNotifyType::TrackAdded notify if successful.
 	* The bone name is verified with the AnimModel's outer target USkeleton to ensure the bone exists.
@@ -200,7 +212,6 @@ public:
 	*
 	* @return	The index at which the bone track was inserted, INDEX_NONE if the insertion failed
 	*/
-	UE_DEPRECATED(5.1, "InsertBoneTrack has been deprecated, use AddBoneTrack instead")
 	UFUNCTION(BlueprintCallable, Category = AnimationData, meta=(DeprecatedFunction, DeprecationMessage="InsertBoneTrack is deprecated use AddBoneTrack instead."))
 	virtual int32 InsertBoneTrack(FName BoneName, int32 DesiredIndex, bool bShouldTransact = true) = 0;
 
@@ -490,6 +501,7 @@ public:
 	*/
 	virtual bool SetCurveAttributes(const FAnimationCurveIdentifier& CurveId, const FCurveAttributes& Attributes, bool bShouldTransact = true) = 0;
 
+	UE_DEPRECATED(5.3, "This function is no longer used.")
 	/**
 	* Updates the display name values for any stored curve, with the names being retrieved from the provided skeleton. Broadcasts a EAnimDataModelNotifyType::CurveRenamed for each to-be-updated curve name, wrapped within BracketOpened/BracketClosed notifies.
 	*
@@ -497,10 +509,10 @@ public:
 	* @param	SupportedCurveType	Curve type for which the names should be updated
 	* @param	bShouldTransact		Whether or not any undo-redo changes should be generated
 	*/
-	UE_DEPRECATED(5.3, "This function is no longer used.")
 	UFUNCTION(BlueprintCallable, Category = CurveData, meta=(DeprecatedFunction, DeprecationMessage="This function is no longer used."))
 	virtual void UpdateCurveNamesFromSkeleton(const USkeleton* Skeleton, ERawCurveTrackTypes SupportedCurveType, bool bShouldTransact = true) {}
 
+	UE_DEPRECATED(5.3, "This function is no longer used.")
 	/**
 	* Updates the curve names with the provided skeleton, if a display name is not found it will be added thus modifying the skeleton. Broadcasts a EAnimDataModelNotifyType::CurveRenamed for each curve name for which the UID was different or if it was added as a new smart-name, wrapped within BracketOpened/BracketClosed notifies.
 	*
@@ -508,7 +520,6 @@ public:
 	* @param	SupportedCurveType	Curve type for which the names should be updated
 	* @param	bShouldTransact		Whether or not any undo-redo changes should be generated
 	*/
-	UE_DEPRECATED(5.3, "This function is no longer used.")
 	UFUNCTION(BlueprintCallable, Category = CurveData, meta=(DeprecatedFunction, DeprecationMessage="This function is no longer used."))
 	virtual void FindOrAddCurveNamesOnSkeleton(USkeleton* Skeleton, ERawCurveTrackTypes SupportedCurveType, bool bShouldTransact = true) {}
 

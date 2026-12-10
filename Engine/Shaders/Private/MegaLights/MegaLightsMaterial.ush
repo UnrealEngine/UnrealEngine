@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -91,28 +92,80 @@ struct FMegaLightsMaterial
 		return bIsComplexSpecial;
 	}
 
-	#if INPUT_TYPE == INPUT_TYPE_HAIRSTRANDS
+#if INPUT_TYPE == INPUT_TYPE_HAIRSTRANDS
 	FGBufferData GBuffer;
 	uint MacroGroupId;
-	#elif INPUT_TYPE == INPUT_TYPE_FRONTLAYERTRANSLUCENCY
+#elif INPUT_TYPE == INPUT_TYPE_FRONTLAYERTRANSLUCENCY
 	FGBufferData GBuffer;
 	float Opacity;
-	#elif SUBSTRATE_ENABLED && SUBSTRATE_GBUFFER_FORMAT==1
+#elif SUBSTRATE_ENABLED && SUBSTRATE_GBUFFER_FORMAT==1
 	uint ClosureIndex;
 	float PDF;
 	FSubstrateSubsurfaceHeader SSSHeader;
 	FSubstrateBSDF BSDF;
 	float3x3 BSDFTangentBasis;
 	float BSDFAO;
-	#elif SUBSTRATE_ENABLED && SUBSTRATE_GBUFFER_FORMAT==0
+#elif SUBSTRATE_ENABLED && SUBSTRATE_GBUFFER_FORMAT==0
 	FGBufferData GBuffer;
 	FSubstrateBSDF BSDF;
 	float3x3 BSDFTangentBasis;
 	float BSDFAO;
-	#else
+#else
 	FGBufferData GBuffer;
-	#endif
+#endif
 };
+
+FMegaLightsMaterial LoadMaterialFromGBufferData(FGBufferData GBuffer, float DeviceZ)
+{
+	GBuffer.Roughness = max(GBuffer.Roughness, View.MinRoughness);
+	const bool bIsLit = GBuffer.ShadingModelID != SHADINGMODELID_UNLIT;
+
+#if FORCE_SIMPLE_SHADING || SUBSTRATE_FASTPATH
+	checkSlow(GBuffer.ShadingModelID == SHADINGMODELID_DEFAULT_LIT || GBuffer.ShadingModelID == SHADINGMODELID_UNLIT);
+	GBuffer.ShadingModelID = SHADINGMODELID_DEFAULT_LIT;
+#endif
+
+	FMegaLightsMaterial Out = (FMegaLightsMaterial)0;
+	Out.bIsValid = bIsLit;
+	Out.bIsSimple = GBuffer.ShadingModelID == SHADINGMODELID_DEFAULT_LIT;
+	Out.bIsSingle = false;
+	Out.bIsComplexSpecial = false;
+	Out.bIsHair = GBuffer.ShadingModelID == SHADINGMODELID_HAIR;
+	Out.bIsTwoSided = GBuffer.ShadingModelID == SHADINGMODELID_TWOSIDED_FOLIAGE;
+	Out.bIsFirstPerson = IsFirstPerson(GBuffer);
+	Out.bHasTransmission = GBuffer.ShadingModelID == SHADINGMODELID_SUBSURFACE || GBuffer.ShadingModelID == SHADINGMODELID_SUBSURFACE_PROFILE;
+	Out.bNeedsSeparateSubsurfaceLightAccumulation = UseSubsurfaceProfile(GBuffer.ShadingModelID);
+	Out.bNeedsComplexTransmittance = GBuffer.ShadingModelID == SHADINGMODELID_HAIR && ShouldUseHairComplexTransmittance(GBuffer);
+	Out.WorldNormal = GBuffer.WorldNormal;
+	Out.WorldNormalForPositionBias = GBuffer.WorldNormal;
+	Out.DeviceZ = DeviceZ;
+	Out.Depth = GBuffer.Depth;
+	Out.Roughness = GBuffer.Roughness;
+	Out.DiffuseColor = GBuffer.DiffuseColor;
+	Out.SpecularColor = GBuffer.SpecularColor;
+	Out.bAllowSpatialFilter = true;
+	Out.Coverage = 1;
+
+#if !SUBSTRATE_ENABLED || SUBSTRATE_GBUFFER_FORMAT == 0
+	Out.GBuffer = GBuffer;
+#endif
+
+#if INPUT_TYPE == INPUT_TYPE_GBUFFER && SUBSTRATE_ENABLED && SUBSTRATE_GBUFFER_FORMAT == 0
+	const bool bIsComplex = SubstrateIsComplexMaterial(GBuffer.ShadingModelID, abs(GBuffer.Anisotropy) > 0);
+	Out.bIsSimple = Out.bIsSimple && abs(GBuffer.Anisotropy) == 0;
+	Out.bIsSingle = !Out.bIsSimple && !bIsComplex;
+
+	FScreenSpaceData ScreenSpaceData;
+	ScreenSpaceData.GBuffer = GBuffer;
+	ScreenSpaceData.AmbientOcclusion = 1.0;
+	FSubstrateGBufferBSDF GBufferBSDF = SubstrateReadGBufferBSDF(ScreenSpaceData);
+	Out.BSDF = GBufferBSDF.BSDF;
+	Out.BSDFTangentBasis = GBufferBSDF.BSDFTangentBasis;
+	Out.BSDFAO = GBufferBSDF.BSDFAO;
+#endif
+
+	return Out;
+}
 
 #ifdef INPUT_TYPE
 FMegaLightsMaterial LoadMaterial(float2 ScreenUV, uint2 ScreenCoord, uint SampleIt=0)
@@ -388,59 +441,16 @@ FMegaLightsMaterial LoadMaterial(float2 ScreenUV, uint2 ScreenCoord, uint Sample
 }
 #elif INPUT_TYPE == INPUT_TYPE_GBUFFER
 {
-	float DeviceZ = LookupDeviceZ(ScreenUV);
-	FGBufferData GBuffer = GetGBufferData(ScreenUV);
-	GBuffer.Roughness = max(GBuffer.Roughness, View.MinRoughness);
-	const bool bIsLit = GBuffer.ShadingModelID != SHADINGMODELID_UNLIT;
+	const float DeviceZ = LookupDeviceZ(ScreenUV);
+	const FGBufferData GBuffer = GetGBufferData(ScreenUV);
 
-	#if FORCE_SIMPLE_SHADING || SUBSTRATE_FASTPATH
-	{
-		checkSlow(GBuffer.ShadingModelID == SHADINGMODELID_DEFAULT_LIT || GBuffer.ShadingModelID == SHADINGMODELID_UNLIT);
-		GBuffer.ShadingModelID = SHADINGMODELID_DEFAULT_LIT;
-	}
-	#endif
-
-	FMegaLightsMaterial Out = (FMegaLightsMaterial)0;
-	Out.bIsValid = bIsLit;
-	Out.bIsSimple = GBuffer.ShadingModelID == SHADINGMODELID_DEFAULT_LIT;
-	Out.bIsSingle = false;
-	Out.bIsComplexSpecial = false;
-	Out.bIsHair = GBuffer.ShadingModelID == SHADINGMODELID_HAIR;
-	Out.bIsTwoSided = GBuffer.ShadingModelID == SHADINGMODELID_TWOSIDED_FOLIAGE;
-	Out.bIsFirstPerson = IsFirstPerson(GBuffer);
-	Out.bHasTransmission = GBuffer.ShadingModelID == SHADINGMODELID_SUBSURFACE || GBuffer.ShadingModelID == SHADINGMODELID_SUBSURFACE_PROFILE;
-	Out.bNeedsSeparateSubsurfaceLightAccumulation = UseSubsurfaceProfile(GBuffer.ShadingModelID);
-	Out.bNeedsComplexTransmittance = GBuffer.ShadingModelID == SHADINGMODELID_HAIR && ShouldUseHairComplexTransmittance(GBuffer);
-	Out.WorldNormal = GBuffer.WorldNormal;
-	Out.WorldNormalForPositionBias = GBuffer.WorldNormal;
-	Out.DeviceZ = DeviceZ;
-	Out.Depth = ConvertFromDeviceZ(DeviceZ);
-	Out.Roughness = GBuffer.Roughness;
-	Out.DiffuseColor = GBuffer.DiffuseColor;
-	Out.SpecularColor = GBuffer.SpecularColor;
-	Out.GBuffer = GBuffer;
-	Out.bAllowSpatialFilter = true;
+	FMegaLightsMaterial Out = LoadMaterialFromGBufferData(GBuffer, DeviceZ);
 	Out.LightingChannelMask = GetSceneLightingChannel(ScreenCoord);
-	Out.Coverage = 1;
 
-	if (GBuffer.ShadingModelID == SHADINGMODELID_HAIR)
+	if (Out.bIsHair)
 	{
 		Out.WorldNormalForPositionBias = ComputeHairNormalForPositionBias(ScreenUV, Out.Depth, Out.WorldNormal);
 	}
-
-	#if SUBSTRATE_ENABLED && SUBSTRATE_GBUFFER_FORMAT==0
-	const bool bIsComplex = SubstrateIsComplexMaterial(GBuffer.ShadingModelID, abs(GBuffer.Anisotropy) > 0);
-	Out.bIsSimple = Out.bIsSimple && abs(GBuffer.Anisotropy) == 0;
-	Out.bIsSingle = !Out.bIsSimple && !bIsComplex;
-
-	FScreenSpaceData ScreenSpaceData;
-	ScreenSpaceData.GBuffer = GBuffer;
-	ScreenSpaceData.AmbientOcclusion = 1.f;
-	FSubstrateGBufferBSDF GBufferBSDF = SubstrateReadGBufferBSDF(ScreenSpaceData);
-	Out.BSDF = GBufferBSDF.BSDF;
-	Out.BSDFTangentBasis = GBufferBSDF.BSDFTangentBasis;
-	Out.BSDFAO = GBufferBSDF.BSDFAO;
-	#endif
 
 	return Out;
 }

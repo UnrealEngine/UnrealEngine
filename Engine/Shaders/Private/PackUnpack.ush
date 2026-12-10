@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 	PackUnpack.ush: Common shader code for packing and unpacking data. 
@@ -167,15 +168,17 @@ float UnpackR5(uint In)
 //	float4 <-> u32 as u8.u8.u8.u8
 //
 
+// Rounds to nearest before packing
 uint PackRGBA8(float4 In)
 {
 #if COMPILER_SUPPORTS_PACK_INTRINSICS
 	return PackFloat4ToUInt(saturate(In) * 255.0f);
 #else
-	uint r = (uint(saturate(In.r) * 255.0f) << 0);
-	uint g = (uint(saturate(In.g) * 255.0f) << 8);
-	uint b = (uint(saturate(In.b) * 255.0f) << 16);
-	uint a = (uint(saturate(In.a) * 255.0f) << 24);
+	const float4 Scaled = saturate(In) * 255.0f + 0.5f;
+	uint r = (uint(Scaled.r) << 0);
+	uint g = (uint(Scaled.g) << 8);
+	uint b = (uint(Scaled.b) << 16);
+	uint a = (uint(Scaled.a) << 24);
 	return r | g | b | a;
 #endif
 }

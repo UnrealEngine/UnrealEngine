@@ -1,9 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
 #include "CoreTypes.h"
-#include <type_traits>
 
 /**
  * Defines a contiguous enum range containing Count values, starting from zero:
@@ -22,7 +22,9 @@
  * // Defines iteration over ECountedThing to be: First, Second, Third
  * ENUM_RANGE_BY_COUNT(ECountedThing, ECountedThing::Count)
  */
-#define ENUM_RANGE_BY_COUNT(EnumType, Count) ENUM_RANGE_BY_FIRST_AND_LAST(EnumType, 0, (std::underlying_type_t<EnumType>)(Count) - 1)
+// Use __underlying_type instead of std::underlying_type_t so deprecated-enum
+// diagnostics remain at the call site rather than inside <type_traits>.
+#define ENUM_RANGE_BY_COUNT(EnumType, Count) ENUM_RANGE_BY_FIRST_AND_LAST(EnumType, 0, (__underlying_type(EnumType))(Count) - 1)
 
 
 /**
@@ -49,8 +51,8 @@
 	struct NEnumRangePrivate::TEnumRangeTraits<EnumType> \
 	{ \
 		enum { RangeType = 0 }; \
-		static constexpr std::underlying_type_t<EnumType> Begin = (std::underlying_type_t<EnumType>)(First); \
-		static constexpr std::underlying_type_t<EnumType> End   = (std::underlying_type_t<EnumType>)(Last) + 1; \
+		static constexpr __underlying_type(EnumType) Begin = (__underlying_type(EnumType))(First); \
+		static constexpr __underlying_type(EnumType) End   = (__underlying_type(EnumType))(Last) + 1; \
 	};
 
 
@@ -102,7 +104,10 @@ namespace NEnumRangePrivate
 	template <typename EnumType>
 	struct TEnumContiguousIterator
 	{
-		using IntType = std::underlying_type_t<EnumType>;
+		// Prevent this internal alias from becoming the diagnostic location.
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		using IntType = __underlying_type(EnumType);
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 		UE_FORCEINLINE_HINT explicit TEnumContiguousIterator(IntType InValue)
 			: Value(InValue)
@@ -208,7 +213,10 @@ namespace UE::EnumFlags::Private
 	template <typename EnumType>
 	struct TIterator
 	{
-		using IntType = std::underlying_type_t<EnumType>;
+		// Prevent this internal alias from becoming the diagnostic location.
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		using IntType = __underlying_type(EnumType);
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 		UE_FORCEINLINE_HINT explicit TIterator(EnumType InFlags)
 			: Flags(IntType(InFlags))

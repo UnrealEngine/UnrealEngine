@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -9,6 +10,7 @@
 #include "Internationalization/Text.h"
 #include "Layout/Margin.h"
 #include "Misc/Attribute.h"
+#include "Templates/Function.h"
 #include "Templates/SharedPointer.h"
 #include "UObject/NameTypes.h"
 #include "Widgets/DeclarativeSyntaxSupport.h"
@@ -21,6 +23,8 @@ class SCommand;
 class SWidget;
 class SWrapBox;
 struct FGeometry;
+struct FPinnedCommandListCommand;
+struct FPinnedCommandListContext;
 struct FPointerEvent;
 
 /** Tracks a registered custom widget, so it can be persisted */
@@ -80,9 +84,10 @@ public:
 	virtual bool HasAnyCommands() const override;
 	virtual void RemoveAllCommands() override;
 	virtual void SetStyle(const ISlateStyle* InStyleSet, const FName& InStyleName) override;
+	virtual void SetLegacyContextName(FName InLegacyContextName) override;
 
-	/** Saves any settings to config that should be persistent between editor sessions */
-	void SaveSettings() const;
+	/** Adds a command to the settings that are persistent between editor sessions */
+	void PersistCommand(const FPinnedCommandListCommand& InCommand) const;
 
 	/** Loads any settings to config that should be persistent between editor sessions */
 	void LoadSettings();
@@ -91,6 +96,12 @@ public:
 	virtual FReply OnMouseButtonUp( const FGeometry& MyGeometry, const FPointerEvent& MouseEvent );
 
 private:
+
+	/** Finds the persisted context for this list, adding one if needed. Returns null if this list is not persisted */
+	FPinnedCommandListContext* FindOrAddSettingsContext() const;
+
+	/** Removes the persisted entries matching the predicate and saves */
+	void ForgetPersistedCommands(TFunctionRef<bool(const FPinnedCommandListCommand&)> InPredicate) const;
 
 	/** Adds a command and returns its widget. Creates a new widget if one does not already exist */
 	TSharedRef<SCommand> AddCommand_Internal(const TSharedRef<const FUICommandInfo>& InCommandInfo, const TSharedRef<const FUICommandList>& InUICommandList, const TSharedPtr<const FUICommandList_Pinnable>& InUICommandListPinnable = nullptr);
@@ -126,6 +137,9 @@ private:
 	/** Context name used to persist this widget's settings */
 	FName ContextName;
 
+	/** Context this widget's settings were previously persisted in, used to seed our context if it has none yet */
+	FName LegacyContextName;
+
 	/** The horizontal box which contains all the commands */
 	TSharedPtr<SWrapBox> CommandBox;
 
@@ -149,7 +163,10 @@ private:
 
 	/** The slate style to use when constructing command widgets */
 	const ISlateStyle* StyleSet;
-	
+
 	/** The menu style name to use when constructing command widgets */
 	FName StyleName;
+
+	/** Whether we are repopulating the list from config, during which the list is not worth persisting */
+	bool bIsLoadingSettings;
 };

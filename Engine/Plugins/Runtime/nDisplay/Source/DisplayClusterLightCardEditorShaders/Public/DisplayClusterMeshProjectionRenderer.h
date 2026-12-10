@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -105,6 +106,14 @@ struct FDisplayClusterMeshProjectionRenderSettings
 	 * This only applies when RenderType is ERenderType::Normals.
 	 */
 	FDisplayClusterMeshProjectionPrimitiveFilter PrimitiveFilter;
+
+	/**
+	 * Whether to finish compiling the shaders of the render's materials before drawing, blocking the game thread until they are ready.
+	 * In the editor, material shaders compile on demand, and a material whose shaders aren't all compiled draws as the default material,
+	 * so without this a material drawn for the first time renders black. Set it for one-shot renders that are read back; leave it off
+	 * for viewports that redraw every frame.
+	 */
+	bool bCompileMissingShaders = false;
 };
 
 /** A transform that can be passed around to project and unprojection positions for a specific projection type */
@@ -281,6 +290,11 @@ private:
 
 	/** Callback used to determine if a primitive component should be rendered with a selection outline */
 	bool IsPrimitiveComponentSelected(const UPrimitiveComponent* InPrimitiveComponent);
+
+#if WITH_EDITOR
+	/** Compiles the shaders of the materials of the primitives drawn with RenderSettings, and waits for them. Game thread only. */
+	void CompileMissingShaders(EShaderPlatform ShaderPlatform, const FDisplayClusterMeshProjectionRenderSettings& RenderSettings);
+#endif
 
 	/** Data struct that contains the scene proxy and the render configuration needed to render the scene's primitive components */
 	struct FSceneProxyElement

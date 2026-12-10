@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "RequiredProgramMainCPPInclude.h"
 
@@ -16,6 +17,13 @@ DEFINE_LOG_CATEGORY(LogASDTool);
 #define IMPLEMENT_SIGNING_KEY_REGISTRATION()
 IMPLEMENT_APPLICATION(ASDTool, "ASDTool");
 
+// Returns true for commands that should stay silent on the happy path. These are spawned-child
+// workers where 128+ concurrent log lines would drown the dispatcher's output.
+static bool IsSilentChildCommand(const TCHAR* Command)
+{
+	return !FCString::Stricmp(Command, TEXT("compilepsdbworker"));
+}
+
 int32 ASDMain()
 {
 	const TCHAR* CmdLine = FCommandLine::Get();
@@ -32,11 +40,15 @@ int32 ASDMain()
 		UE_LOGF(LogASDTool, Display, "Usage: ASDTool <command> [options]");
 		UE_LOGF(LogASDTool, Display, "");
 		UE_LOGF(LogASDTool, Display, "Commands:");
-		UE_LOGF(LogASDTool, Display, "  generatesodb    Generate State Object Database (.sodb) for compute and graphics shaders");
-		UE_LOGF(LogASDTool, Display, "  compilepsdbs    Compile SODBs into Precompiled Shader Databases (.psdb)");
-		UE_LOGF(LogASDTool, Display, "  registerpsdbs   Register PSDBs with the D3D12 shader cache runtime");
+		UE_LOGF(LogASDTool, Display, "  generatesodb      Generate State Object Database (.sodb) for compute and graphics shaders");
+		UE_LOGF(LogASDTool, Display, "  setupcompilejobs  Discover plugins + adapters, apply compile profile, write a compile job list");
+		UE_LOGF(LogASDTool, Display, "  compilepsdbs      Dispatch one job from a compile job list -- spawns workers, merges, compresses");
+		UE_LOGF(LogASDTool, Display, "  compilepso        Compile a single PSO from a job's SODB in-process (debug repro tool)");
+		UE_LOGF(LogASDTool, Display, "  registerpsdbs     Register PSDBs with the D3D12 shader cache runtime");
 		UE_LOGF(LogASDTool, Display, "");
 		UE_LOGF(LogASDTool, Display, "Use 'ASDTool <command> -help' for more information on a specific command.");
+		// compilepsdbworker is intentionally undocumented -- it's the spawned-child compile
+		// loop, only invoked by the compilepsdbs dispatcher.
 		return 1;
 	}
 
@@ -47,9 +59,21 @@ int32 ASDMain()
 	{
 		RetCode = ASDTool::GenerateSODBs();
 	}
+	else if (!FCString::Stricmp(Command, TEXT("setupcompilejobs")))
+	{
+		RetCode = ASDTool::SetupCompileJobs();
+	}
 	else if (!FCString::Stricmp(Command, TEXT("compilepsdbs")))
 	{
 		RetCode = ASDTool::CompilePSDBs();
+	}
+	else if (!FCString::Stricmp(Command, TEXT("compilepsdbworker")))
+	{
+		RetCode = ASDTool::CompilePSDBWorker();
+	}
+	else if (!FCString::Stricmp(Command, TEXT("compilepso")))
+	{
+		RetCode = ASDTool::CompilePSO();
 	}
 	else if (!FCString::Stricmp(Command, TEXT("registerpsdbs")))
 	{
@@ -81,7 +105,17 @@ INT32_MAIN_INT32_ARGC_TCHAR_ARGV()
 
 	int32 RetCode = ASDMain();
 
-	UE_LOGF(LogASDTool, Display, "Total time: %.1f seconds", FPlatformTime::Seconds() - StartTime);
+	// Spawned worker children stay silent on success so the dispatcher's log doesn't get
+	// drowned in 128+ near-identical "Total time" lines. Workers with errors write a
+	// <output>.err sentinel that the dispatcher reads after harvest.
+	TArray<FString> Tokens;
+	TArray<FString> Switches;
+	FCommandLine::Parse(FCommandLine::Get(), Tokens, Switches);
+	const bool bSilentChild = (Tokens.Num() >= 1) && IsSilentChildCommand(*Tokens[0]);
+	if (!bSilentChild)
+	{
+		UE_LOGF(LogASDTool, Display, "Total time: %.1f seconds", FPlatformTime::Seconds() - StartTime);
+	}
 
 	return RetCode;
 }

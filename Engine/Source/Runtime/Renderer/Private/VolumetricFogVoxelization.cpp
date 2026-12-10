@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 	VolumetricFogVoxelization.cpp
@@ -35,7 +36,13 @@ FAutoConsoleVariableRef CVarVolumetricFogVoxelizationShowOnlyPassIndex(
 
 static bool DoesPlatformSupportVolumetricFogVoxelization(const FStaticShaderPlatform Platform)
 {
-	return RHISupportsGeometryShaders(Platform) || RHISupportsVertexShaderLayer(Platform);
+	return RHISupportsGeometryShaders(Platform) || RHISupportsVertexShaderLayer(Platform) || VolumetricFogWritesOneSlicePerPass(Platform);
+}
+
+static void SetVoxelizationOneSlicePerPassDefine(const FStaticShaderPlatform Platform, FShaderCompilerEnvironment& OutEnvironment)
+{
+	// One pass per depth slice, each bound as the render target's slice: VoxelizationPassIndex is that slice
+	OutEnvironment.SetDefine(TEXT("VOXELIZE_ONE_SLICE_PER_PASS"), VolumetricFogWritesOneSlicePerPass(Platform) ? 1 : 0);
 }
 
 static FORCEINLINE int32 GetVoxelizationSlicesPerPass(EShaderPlatform Platform)
@@ -199,6 +206,7 @@ public:
 		{
 			OutEnvironment.CompilerFlags.Add( CFLAG_VertexToGeometryShader );
 		}
+		SetVoxelizationOneSlicePerPassDefine(Parameters.Platform, OutEnvironment);
 	}
 
 	void GetShaderBindings(
@@ -347,6 +355,12 @@ public:
 		return DoesPlatformSupportVolumetricFogVoxelization(Parameters.Platform)
 			&& Parameters.MaterialParameters.MaterialDomain == MD_Volume;
 	}
+
+	static void ModifyCompilationEnvironment(const FMaterialShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
+	{
+		FMeshMaterialShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
+		SetVoxelizationOneSlicePerPassDefine(Parameters.Platform, OutEnvironment);
+	}
 };
 
 template<EVoxelizeShapeMode Mode>
@@ -388,7 +402,7 @@ class FVoxelizeVolumeMeshProcessor : public FMeshPassProcessor
 public:
 	FVoxelizeVolumeMeshProcessor(const FScene* Scene, ERHIFeatureLevel::Type FeatureLevel, const FViewInfo* InViewIfDynamicMeshCommand, FMeshPassDrawListContext* InDrawListContext);
 
-	void AddMeshBatch(const FMeshBatch& RESTRICT MeshBatch, uint64 BatchElementMask, int32 NumVoxelizationPasses, const FPrimitiveSceneProxy* RESTRICT PrimitiveSceneProxy);
+	void AddMeshBatch(const FMeshBatch& RESTRICT MeshBatch, uint64 BatchElementMask, int32 FirstVoxelizationPassIndex, int32 NumVoxelizationPasses, const FPrimitiveSceneProxy* RESTRICT PrimitiveSceneProxy);
 
 	virtual void AddMeshBatch(const FMeshBatch& RESTRICT MeshBatch, uint64 BatchElementMask, const FPrimitiveSceneProxy* RESTRICT PrimitiveSceneProxy, int32 StaticMeshId = -1) override final
 	{
@@ -404,6 +418,7 @@ private:
 		const FPrimitiveSceneProxy* RESTRICT PrimitiveSceneProxy,
 		const FMaterialRenderProxy& MaterialRenderProxy,
 		const FMaterial& Material,
+		int32 FirstVoxelizationPassIndex,
 		int32 NumVoxelizationPasses);
 
 	bool Process(
@@ -412,6 +427,7 @@ private:
 		const FPrimitiveSceneProxy* RESTRICT PrimitiveSceneProxy,
 		const FMaterialRenderProxy& RESTRICT MaterialRenderProxy,
 		const FMaterial& RESTRICT MaterialResource,
+		int32 FirstVoxelizationPassIndex,
 		int32 NumVoxelizationPasses,
 		ERasterizerFillMode MeshFillMode,
 		ERasterizerCullMode MeshCullMode);
@@ -430,7 +446,7 @@ FVoxelizeVolumeMeshProcessor::FVoxelizeVolumeMeshProcessor(const FScene* Scene, 
 	PassDrawRenderState.SetDepthStencilState(TStaticDepthStencilState<false, CF_Always>::GetRHI());
 }
 
-void FVoxelizeVolumeMeshProcessor::AddMeshBatch(const FMeshBatch& RESTRICT MeshBatch, uint64 BatchElementMask, int32 NumVoxelizationPasses, const FPrimitiveSceneProxy* RESTRICT PrimitiveSceneProxy)
+void FVoxelizeVolumeMeshProcessor::AddMeshBatch(const FMeshBatch& RESTRICT MeshBatch, uint64 BatchElementMask, int32 FirstVoxelizationPassIndex, int32 NumVoxelizationPasses, const FPrimitiveSceneProxy* RESTRICT PrimitiveSceneProxy)
 {
 	const FMaterialRenderProxy* MaterialRenderProxy = MeshBatch.MaterialRenderProxy;
 	while (MaterialRenderProxy)
@@ -438,7 +454,7 @@ void FVoxelizeVolumeMeshProcessor::AddMeshBatch(const FMeshBatch& RESTRICT MeshB
 		const FMaterial* Material = MaterialRenderProxy->GetMaterialNoFallback(FeatureLevel);
 		if (Material)
 		{
-			if (TryAddMeshBatch(MeshBatch, BatchElementMask, PrimitiveSceneProxy, *MaterialRenderProxy, *Material, NumVoxelizationPasses))
+			if (TryAddMeshBatch(MeshBatch, BatchElementMask, PrimitiveSceneProxy, *MaterialRenderProxy, *Material, FirstVoxelizationPassIndex, NumVoxelizationPasses))
 			{
 				break;
 			}
@@ -499,6 +515,7 @@ bool FVoxelizeVolumeMeshProcessor::TryAddMeshBatch(
 	const FPrimitiveSceneProxy* RESTRICT PrimitiveSceneProxy,
 	const FMaterialRenderProxy& MaterialRenderProxy,
 	const FMaterial& Material,
+	int32 FirstVoxelizationPassIndex,
 	int32 NumVoxelizationPasses)
 {
 	// Determine the mesh's material and blend mode.
@@ -506,7 +523,7 @@ bool FVoxelizeVolumeMeshProcessor::TryAddMeshBatch(
 	const ERasterizerFillMode MeshFillMode = ComputeMeshFillMode(Material, OverrideSettings);
 	const ERasterizerCullMode MeshCullMode = CM_None;
 
-	return Process(MeshBatch, BatchElementMask, PrimitiveSceneProxy, MaterialRenderProxy, Material, NumVoxelizationPasses, MeshFillMode, MeshCullMode);
+	return Process(MeshBatch, BatchElementMask, PrimitiveSceneProxy, MaterialRenderProxy, Material, FirstVoxelizationPassIndex, NumVoxelizationPasses, MeshFillMode, MeshCullMode);
 }
 
 bool FVoxelizeVolumeMeshProcessor::Process(
@@ -515,6 +532,7 @@ bool FVoxelizeVolumeMeshProcessor::Process(
 	const FPrimitiveSceneProxy* RESTRICT PrimitiveSceneProxy,
 	const FMaterialRenderProxy& RESTRICT MaterialRenderProxy,
 	const FMaterial& RESTRICT MaterialResource,
+	int32 FirstVoxelizationPassIndex,
 	int32 NumVoxelizationPasses,
 	ERasterizerFillMode MeshFillMode,
 	ERasterizerCullMode MeshCullMode)
@@ -540,7 +558,7 @@ bool FVoxelizeVolumeMeshProcessor::Process(
 	
 	const FMeshDrawCommandSortKey SortKey = CalculateMeshStaticSortKey(PassShaders.VertexShader, PassShaders.PixelShader);
 
-	for (int32 VoxelizationPassIndex = 0; VoxelizationPassIndex < NumVoxelizationPasses; VoxelizationPassIndex++)
+	for (int32 VoxelizationPassIndex = FirstVoxelizationPassIndex; VoxelizationPassIndex < FirstVoxelizationPassIndex + NumVoxelizationPasses; VoxelizationPassIndex++)
 	{
 		if (GVolumetricFogVoxelizationShowOnlyPassIndex < 0 || GVolumetricFogVoxelizationShowOnlyPassIndex == VoxelizationPassIndex)
 		{
@@ -637,12 +655,49 @@ IPSOCollector* CreatePSOCollectorVoxelizeVolume(ERHIFeatureLevel::Type FeatureLe
 }
 FRegisterPSOCollectorCreateFunction RegisterPSOCollectorVoxelizeVolume(&CreatePSOCollectorVoxelizeVolume, EShadingPath::Deferred, VoxelizeVolumePassName);
 
+/** The depth slices of the fog volume that a volume primitive's bounds overlap, clamped to the grid */
+static FIntPoint GetVolumePrimitiveSliceRange(
+	const FViewInfo& View,
+	FIntVector VolumetricFogViewGridSize,
+	FVector GridZParams,
+	const FPrimitiveSceneProxy* PrimitiveSceneProxy)
+{
+	FBoxSphereBounds Bounds = PrimitiveSceneProxy->GetBounds();
+	//@todo - compute NumSlices based on the largest particle size.  Bounds is overly conservative in most cases.
+	float BoundsCenterDepth = View.ViewMatrices.GetWorldToView().TransformPosition(Bounds.Origin).Z;
+	int32 NearSlice = ComputeZSliceFromDepth(BoundsCenterDepth - Bounds.SphereRadius, GridZParams);
+	int32 FarSlice = ComputeZSliceFromDepth(BoundsCenterDepth + Bounds.SphereRadius, GridZParams);
+
+	NearSlice = FMath::Clamp(NearSlice, 0, VolumetricFogViewGridSize.Z - 1);
+	FarSlice = FMath::Clamp(FarSlice, 0, VolumetricFogViewGridSize.Z - 1);
+	return FIntPoint(NearSlice, FarSlice);
+}
+
+/** Whether a volumetric mesh batch of the view is voxelized into the fog volume */
+static bool ShouldVoxelizeVolumetricMeshBatch(const FViewInfo& View, float VolumetricFogDistance, const FMeshBatch* Mesh, const FPrimitiveSceneProxy* PrimitiveSceneProxy)
+{
+	// Skip volumes flagged as rendered with HeterogenousVolumes
+	if (ShouldRenderMeshBatchWithHeterogeneousVolumes(Mesh, PrimitiveSceneProxy, View.GetFeatureLevel()))
+	{
+		return false;
+	}
+
+	const FBoxSphereBounds Bounds = PrimitiveSceneProxy->GetBounds();
+	return (View.ViewMatrices.GetViewOrigin() - Bounds.Origin).SizeSquared() < (VolumetricFogDistance + Bounds.SphereRadius) * (VolumetricFogDistance + Bounds.SphereRadius);
+}
+
+/**
+ * OnlySliceIndex: INDEX_NONE voxelizes into every slice the primitive overlaps (geometry shader or vertex shader layer output).
+ * Otherwise the pass renders into that depth slice alone (VolumetricFogWritesOneSlicePerPass), and the primitive is drawn only
+ * if it can overlap it.
+ */
 void VoxelizeVolumePrimitive(FVoxelizeVolumeMeshProcessor& PassMeshProcessor,
 	const FViewInfo& View,
 	FIntVector VolumetricFogViewGridSize,
 	FVector GridZParams,
 	const FPrimitiveSceneProxy* PrimitiveSceneProxy,
-	const FMeshBatch& OriginalMesh)
+	const FMeshBatch& OriginalMesh,
+	int32 OnlySliceIndex)
 {
 	const FMaterialRenderProxy* MaterialProxy = OriginalMesh.MaterialRenderProxy;
 	const FMaterial& Material = OriginalMesh.MaterialRenderProxy->GetMaterialWithFallback(View.GetFeatureLevel(), MaterialProxy);
@@ -669,20 +724,31 @@ void VoxelizeVolumePrimitive(FVoxelizeVolumeMeshProcessor& PassMeshProcessor,
 
 		const FMeshBatch& Mesh = bOverrideWithQuadMesh ? LocalQuadMesh : OriginalMesh;
 
-		FBoxSphereBounds Bounds = PrimitiveSceneProxy->GetBounds();
-		//@todo - compute NumSlices based on the largest particle size.  Bounds is overly conservative in most cases.
-		float BoundsCenterDepth = View.ViewMatrices.GetWorldToView().TransformPosition(Bounds.Origin).Z;
-		int32 NearSlice = ComputeZSliceFromDepth(BoundsCenterDepth - Bounds.SphereRadius, GridZParams);
-		int32 FarSlice = ComputeZSliceFromDepth(BoundsCenterDepth + Bounds.SphereRadius, GridZParams);
+		const FIntPoint SliceRange = GetVolumePrimitiveSliceRange(View, VolumetricFogViewGridSize, GridZParams, PrimitiveSceneProxy);
+		const int32 NearSlice = SliceRange.X;
+		const int32 FarSlice = SliceRange.Y;
 
-		NearSlice = FMath::Clamp(NearSlice, 0, VolumetricFogViewGridSize.Z - 1);
-		FarSlice = FMath::Clamp(FarSlice, 0, VolumetricFogViewGridSize.Z - 1);
-
-		const int32 NumSlices = FarSlice - NearSlice + 1;
-		const int32 NumVoxelizationPasses = FMath::DivideAndRoundUp(NumSlices, GetVoxelizationSlicesPerPass(View.GetShaderPlatform()));
+		int32 FirstVoxelizationPassIndex = 0;
+		int32 NumVoxelizationPasses = 0;
+		if (OnlySliceIndex != INDEX_NONE)
+		{
+			// The pass index is the slice. One slice of margin on each side: the vertex shader takes the slice range from the
+			// primitive's volume bounds again and draws nothing in a slice outside it.
+			if (OnlySliceIndex < NearSlice - 1 || OnlySliceIndex > FarSlice + 1)
+			{
+				return;
+			}
+			FirstVoxelizationPassIndex = OnlySliceIndex;
+			NumVoxelizationPasses = 1;
+		}
+		else
+		{
+			const int32 NumSlices = FarSlice - NearSlice + 1;
+			NumVoxelizationPasses = FMath::DivideAndRoundUp(NumSlices, GetVoxelizationSlicesPerPass(View.GetShaderPlatform()));
+		}
 
 		const uint64 DefaultBatchElementMask = ~0ull;
-		PassMeshProcessor.AddMeshBatch(Mesh, DefaultBatchElementMask, NumVoxelizationPasses, PrimitiveSceneProxy);
+		PassMeshProcessor.AddMeshBatch(Mesh, DefaultBatchElementMask, FirstVoxelizationPassIndex, NumVoxelizationPasses, PrimitiveSceneProxy);
 	}
 }
 
@@ -752,35 +818,69 @@ void FSceneRenderer::VoxelizeFogVolumePrimitives(
 		// Set the sub region of the texture according to the current dynamic resolution scale.
 		const FIntRect ViewRect(0, 0, VolumetricFogViewGridSize.X, VolumetricFogViewGridSize.Y);
 
-		AddDrawDynamicMeshPass(GraphBuilder, RDG_EVENT_NAME("VoxelizeVolumePrimitives"), PassParameters, View, ViewRect,
-			[&View, VolumetricFogDistance, VolumetricFogViewGridSize, GridZParams](FDynamicPassMeshDrawListContext* DynamicMeshPassContext)
+		const auto VoxelizePrimitives = [&View, VolumetricFogDistance, VolumetricFogViewGridSize, GridZParams](FDynamicPassMeshDrawListContext* DynamicMeshPassContext, int32 OnlySliceIndex)
+		{
+			FVoxelizeVolumeMeshProcessor PassMeshProcessor(
+				View.Family->Scene->GetRenderScene(),
+				View.GetFeatureLevel(),
+				&View,
+				DynamicMeshPassContext);
+
+			for (int32 MeshBatchIndex = 0; MeshBatchIndex < View.VolumetricMeshBatches.Num(); ++MeshBatchIndex)
 			{
-				FVoxelizeVolumeMeshProcessor PassMeshProcessor(
-					View.Family->Scene->GetRenderScene(),
-					View.GetFeatureLevel(),
-					&View,
-					DynamicMeshPassContext);
-
-				const bool bShouldRenderHeterogeneousVolumes = ShouldRenderHeterogeneousVolumesForView(View);
-
-				for (int32 MeshBatchIndex = 0; MeshBatchIndex < View.VolumetricMeshBatches.Num(); ++MeshBatchIndex)
+				const FMeshBatch* Mesh = View.VolumetricMeshBatches[MeshBatchIndex].Mesh;
+				const FPrimitiveSceneProxy* PrimitiveSceneProxy = View.VolumetricMeshBatches[MeshBatchIndex].Proxy;
+				if (ShouldVoxelizeVolumetricMeshBatch(View, VolumetricFogDistance, Mesh, PrimitiveSceneProxy))
 				{
-					// Skip volumes flagged as rendered with HeterogenousVolumes
-					const FMeshBatch* Mesh = View.VolumetricMeshBatches[MeshBatchIndex].Mesh;
-					const FPrimitiveSceneProxy* PrimitiveSceneProxy = View.VolumetricMeshBatches[MeshBatchIndex].Proxy;
-					if (ShouldRenderMeshBatchWithHeterogeneousVolumes(Mesh, PrimitiveSceneProxy, View.GetFeatureLevel()))
-					{
-						continue;
-					}
-
-					const FPrimitiveSceneInfo* PrimitiveSceneInfo = PrimitiveSceneProxy->GetPrimitiveSceneInfo();
-					const FBoxSphereBounds Bounds = PrimitiveSceneProxy->GetBounds();
-
-					if ((View.ViewMatrices.GetViewOrigin() - Bounds.Origin).SizeSquared() < (VolumetricFogDistance + Bounds.SphereRadius) * (VolumetricFogDistance + Bounds.SphereRadius))
-					{
-						VoxelizeVolumePrimitive(PassMeshProcessor, View, VolumetricFogViewGridSize, GridZParams, PrimitiveSceneProxy, *Mesh);
-					}
+					VoxelizeVolumePrimitive(PassMeshProcessor, View, VolumetricFogViewGridSize, GridZParams, PrimitiveSceneProxy, *Mesh, OnlySliceIndex);
 				}
+			}
+		};
+
+		if (VolumetricFogWritesOneSlicePerPass(View.GetShaderPlatform()))
+		{
+			// No geometry shader or vertex shader layer output selects the slice: one pass per depth slice that the primitives
+			// overlap, each with that slice of the volumes as its render targets
+			int32 MinSlice = VolumetricFogViewGridSize.Z;
+			int32 MaxSlice = -1;
+			for (int32 MeshBatchIndex = 0; MeshBatchIndex < View.VolumetricMeshBatches.Num(); ++MeshBatchIndex)
+			{
+				const FMeshBatch* Mesh = View.VolumetricMeshBatches[MeshBatchIndex].Mesh;
+				const FPrimitiveSceneProxy* PrimitiveSceneProxy = View.VolumetricMeshBatches[MeshBatchIndex].Proxy;
+				if (ShouldVoxelizeVolumetricMeshBatch(View, VolumetricFogDistance, Mesh, PrimitiveSceneProxy))
+				{
+					const FIntPoint SliceRange = GetVolumePrimitiveSliceRange(View, VolumetricFogViewGridSize, GridZParams, PrimitiveSceneProxy);
+					MinSlice = FMath::Min(MinSlice, SliceRange.X - 1);
+					MaxSlice = FMath::Max(MaxSlice, SliceRange.Y + 1);
+				}
+			}
+			MinSlice = FMath::Max(MinSlice, 0);
+			MaxSlice = FMath::Min(MaxSlice, VolumetricFogViewGridSize.Z - 1);
+
+			for (int32 SliceIndex = MinSlice; SliceIndex <= MaxSlice; ++SliceIndex)
+			{
+				FVoxelizeVolumePassParameters* SlicePassParameters = GraphBuilder.AllocParameters<FVoxelizeVolumePassParameters>();
+				*SlicePassParameters = *PassParameters;
+				SlicePassParameters->RenderTargets[0] = FRenderTargetBinding(IntegrationData.VBufferA, ERenderTargetLoadAction::ELoad, 0, SliceIndex);
+				if (bVoxelizeEmissive)
+				{
+					SlicePassParameters->RenderTargets[1] = FRenderTargetBinding(IntegrationData.VBufferB, ERenderTargetLoadAction::ELoad, 0, SliceIndex);
+				}
+
+				AddDrawDynamicMeshPass(GraphBuilder, RDG_EVENT_NAME("VoxelizeVolumePrimitives(Slice %d)", SliceIndex), SlicePassParameters, View, ViewRect,
+					[VoxelizePrimitives, SliceIndex](FDynamicPassMeshDrawListContext* DynamicMeshPassContext)
+					{
+						VoxelizePrimitives(DynamicMeshPassContext, SliceIndex);
+					},
+					true /*bForceInstanceStereoOff*/);
+			}
+			return;
+		}
+
+		AddDrawDynamicMeshPass(GraphBuilder, RDG_EVENT_NAME("VoxelizeVolumePrimitives"), PassParameters, View, ViewRect,
+			[VoxelizePrimitives](FDynamicPassMeshDrawListContext* DynamicMeshPassContext)
+			{
+				VoxelizePrimitives(DynamicMeshPassContext, INDEX_NONE);
 			},
 
 			// Force off instanced stereo.

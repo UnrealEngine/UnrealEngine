@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "BlackmagicHelper.h"
 
@@ -34,8 +35,9 @@ namespace BlackmagicDesign
 		{
 			switch (InPixelFormat)
 			{
-			case EPixelFormat::pf_8Bits:	OutPixelFormat = ENUM(BMDPixelFormat)::bmdFormat8BitYUV;	return true;
-			case EPixelFormat::pf_10Bits:	OutPixelFormat = ENUM(BMDPixelFormat)::bmdFormat10BitYUV;	return true;
+			case EPixelFormat::pf_8Bits:		OutPixelFormat = ENUM(BMDPixelFormat)::bmdFormat8BitYUV;	return true;
+			case EPixelFormat::pf_10Bits:		OutPixelFormat = ENUM(BMDPixelFormat)::bmdFormat10BitYUV;	return true;
+			case EPixelFormat::pf_10BitsRGB:	OutPixelFormat = ENUM(BMDPixelFormat)::bmdFormat10BitRGB;	return true;
 			}
 			return false;
 		}
@@ -58,7 +60,7 @@ namespace BlackmagicDesign
 			{
 			case ENUM(BMDPixelFormat)::bmdFormat8BitBGRA:		OutPixelFormat = EPixelFormat::pf_8Bits;	OutFullPixelFormat = EFullPixelFormat::pf_8BitBGRA;		return true;
 			case ENUM(BMDPixelFormat)::bmdFormat8BitYUV:		OutPixelFormat = EPixelFormat::pf_8Bits;	OutFullPixelFormat = EFullPixelFormat::pf_8BitYUV;		return true;
-			case ENUM(BMDPixelFormat)::bmdFormat10BitRGB:		OutPixelFormat = EPixelFormat::pf_10Bits;	OutFullPixelFormat = EFullPixelFormat::pf_10BitRGB;		return true;
+			case ENUM(BMDPixelFormat)::bmdFormat10BitRGB:		OutPixelFormat = EPixelFormat::pf_10BitsRGB;	OutFullPixelFormat = EFullPixelFormat::pf_10BitRGB;		return true;
 			case ENUM(BMDPixelFormat)::bmdFormat10BitRGBXLE:	OutPixelFormat = EPixelFormat::pf_10Bits;	OutFullPixelFormat = EFullPixelFormat::pf_10BitRGBXLE;	return true;
 			case ENUM(BMDPixelFormat)::bmdFormat10BitYUV:		OutPixelFormat = EPixelFormat::pf_10Bits;	OutFullPixelFormat = EFullPixelFormat::pf_10BitYUV;		return true;
 			case ENUM(BMDPixelFormat)::bmdFormat10BitRGBX:	OutPixelFormat = EPixelFormat::pf_10Bits;		OutFullPixelFormat = EFullPixelFormat::pf_10BitRGBX;	return true;
@@ -103,7 +105,7 @@ namespace BlackmagicDesign
 
 		bool Helpers::Is10Bits(EPixelFormat InPixelFormat)
 		{
-			return InPixelFormat == EPixelFormat::pf_10Bits;
+			return InPixelFormat == EPixelFormat::pf_10Bits || InPixelFormat == EPixelFormat::pf_10BitsRGB;
 		}
 
 		bool Helpers::Is10Bits(BMDPixelFormat InPixelFormat)
@@ -117,6 +119,23 @@ namespace BlackmagicDesign
 		bool Helpers::IsYUV(BMDPixelFormat InPixelFormat)
 		{
 			return InPixelFormat == ENUM(BMDPixelFormat)::bmdFormat8BitYUV || InPixelFormat == ENUM(BMDPixelFormat)::bmdFormat10BitYUV;
+		}
+
+		bool Helpers::IsRGB(EPixelFormat InPixelFormat)
+		{
+			return InPixelFormat == EPixelFormat::pf_10BitsRGB;
+		}
+
+		uint32_t Helpers::GetStrideToWidthDivisor(EPixelFormat InPixelFormat)
+		{
+			// v210 packs 6 pixels into a 16 byte block; the other formats are 4 bytes per pixel.
+			switch (InPixelFormat)
+			{
+			case EPixelFormat::pf_10Bits:	return 16;
+			case EPixelFormat::pf_8Bits:
+			case EPixelFormat::pf_10BitsRGB:
+			default:						return 4;
+			}
 		}
 
 		//TODO ST : Add missing modes

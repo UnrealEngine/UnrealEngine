@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -59,6 +60,7 @@ namespace uba
 		UBA_TRACE_TYPE(StatusUpdate2) \
 		UBA_TRACE_TYPE(TableUpdate) \
 		UBA_TRACE_TYPE(ProcessRace) \
+		UBA_TRACE_TYPE(TitleUpdate) \
 
 	enum TraceType : u8
 	{
@@ -67,7 +69,7 @@ namespace uba
 		#undef UBA_TRACE_TYPE
 	};
 
-	static constexpr u32 TraceVersion = 53;
+	static constexpr u32 TraceVersion = 57;
 	static constexpr u32 TraceReadCompatibilityVersion = 6;
 
 	////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -101,12 +103,12 @@ namespace uba
 
 		void SessionAdded(u32 sessionId, u32 clientId, StringView name, StringView machineId);
 		void SessionInfo(u32 sessionId, StringView info);
-		void SessionUpdate(u32 sessionId, u32 connectionCount, u64 send, u64 recv, u64 lastPing, u64 memAvail, u64 memTotal, float cpuLoad);
+		void SessionUpdate(u32 sessionId, u32 connectionCount, u64 send, u64 recv, u64 lastPing, u64 memAvail, u64 memTotal, u64 memPhysicalAvail, u64 memPhysicalTotal, u64 memPageFileInUse, u64 memPageFileTotal, float cpuLoad); // memAvail/memTotal are commit, memPhysicalAvail/memPhysicalTotal are physical ram, memPageFile* is the page file alone
 		void SessionNotification(u32 sessionId, const tchar* text);
 		void SessionSummary(u32 sessionId, const u8* data, u64 dataSize);
 		void SessionDisconnect(u32 sessionId);
-		void ProcessAdded(u32 sessionId, u32 processId, StringView description, StringView breadcrumbs);
-		void ProcessEnvironmentUpdated(u32 processId, StringView reason, u32 prevExitCode, const u8* prevStats, u64 prevStatsSize, StringView breadcrumbs);
+		void ProcessAdded(u32 sessionId, u32 processId, StringView description, StringView breadcrumbs, StringView applicationName);
+		void ProcessEnvironmentUpdated(u32 processId, StringView reason, u32 prevExitCode, const u8* prevStats, u64 prevStatsSize, StringView breadcrumbs, const Vector<ProcessLogLine>* prevLogLines = nullptr);
 		void ProcessExited(u32 processId, u32 exitCode, const u8* data, u64 dataSize, const Vector<ProcessLogLine>& logLines);
 		void ProcessExited(u32 processId, u32 exitCode);
 		void ProcessReturned(u32 processId, StringView reason);
@@ -127,6 +129,7 @@ namespace uba
 		void StatusUpdate(u32 statusRow, u32 statusColumn, StringView statusText, LogEntryType statusType, StringView statusLink = {});
 		u32  StringAdd(StringView string);
 		void StatusUpdate2(u32 statusRow, u32 statusColumn, u32 stringId);
+		void TitleUpdate(StringView title); // Title of the whole trace. Can be called multiple times, last one wins
 		void DriveUpdate(const tchar drive, u8 busyPercent, u32 readCount, u64 readBytes, u32 writeCount, u64 writeBytes);
 		void RemoteExecutionDisabled();
 		void SchedulerUpdate(bool spawnPaused);
@@ -180,6 +183,7 @@ namespace uba
 		Atomic<u64> m_memoryCommitted = 0;
 		Atomic<u64> m_firstAbortPos = ~u64(0);
 		Atomic<u32> m_inflightWriters = 0;
+		Atomic<bool> m_capacityAbortLogged = false;
 		u64 m_memoryCapacity = 0;
 		u64 m_startTime = ~u64(0);
 

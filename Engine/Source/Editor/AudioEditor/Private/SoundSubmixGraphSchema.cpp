@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "SoundSubmixGraph/SoundSubmixGraphSchema.h"
 
@@ -106,6 +107,8 @@ void FSoundSubmixGraphConnectionDrawingPolicy::DetermineWiringStyle(UEdGraphPin*
 		OutParams.WireColor = Audio::GetColorForSubmixType(InputSubmix);
 		OutParams.WireThickness = InactiveWireThickness;
 	}
+
+	ApplyWireThicknessFromColorAlpha(/*inout*/ OutParams);
 }
 
 UEdGraphNode* FSoundSubmixGraphSchemaAction_NewNode::PerformAction(UEdGraph* ParentGraph, UEdGraphPin* FromPin, const FVector2f& Location, bool bSelectNewNode/* = true*/)

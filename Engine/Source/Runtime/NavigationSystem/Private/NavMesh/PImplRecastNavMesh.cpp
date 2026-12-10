@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "NavMesh/PImplRecastNavMesh.h"
 #include "NavigationSystem.h"
@@ -479,6 +480,14 @@ void FPImplRecastNavMesh::ReleaseDetourNavMesh()
 #if RECAST_INTERNAL_DEBUG_DATA
 	DebugDataMap.Empty();
 #endif
+
+	if (NavMeshOwner)
+	{
+		// Use the no-thread-check internal variant: ReleaseDetourNavMesh runs from the serialize-load path on an
+		// async-loading task worker, where the public ResetTileStateGrid's IsInGameThread() assertion would fire.
+		// The mutation is safe: the linker holds an exclusive lock on this object during PreloadExports.
+		NavMeshOwner->ResetTileStateGridInternal();
+	}
 }
 
 /**
@@ -2122,7 +2131,54 @@ NavNodeRef FPImplRecastNavMesh::FindNearestPoly(FVector const& Loc, FVector cons
 	return INVALID_NAVNODEREF;
 }
 
-bool FPImplRecastNavMesh::FindPolysAroundCircle(const FVector& CenterPos, const NavNodeRef CenterNodeRef, const FVector::FReal Radius, const FNavigationQueryFilter& Filter, const UObject* Owner, TArray<NavNodeRef>* OutPolys, TArray<NavNodeRef>* OutPolysParent, TArray<float>* OutPolysCost, int* OutPolysCount) const
+namespace UE::NavMesh::Private
+{
+	void ExtractParentAndCostFromNodePool(const dtNodePool* NodePool, const TArray<NavNodeRef>& Polys, TArray<NavNodeRef>* OutPolysParent, TArray<FVector::FReal>* OutPolysCost)
+	{
+		check(NodePool);
+		const int32 PolysNum = Polys.Num();
+
+		if (OutPolysParent)
+		{
+			OutPolysParent->Reset(PolysNum);
+			OutPolysParent->AddUninitialized(PolysNum);
+		}
+		if (OutPolysCost)
+		{
+			OutPolysCost->Reset(PolysNum);
+			OutPolysCost->AddUninitialized(PolysNum);
+		}
+
+		for (int32 Idx = 0; Idx < PolysNum; Idx++)
+		{
+			const NavNodeRef PolyRef = Polys[Idx];
+			const dtNode* Node = NodePool->findNode(PolyRef);
+			if (OutPolysParent)
+			{
+				const dtNode* ParentNode = Node ? NodePool->getNodeAtIdx(Node->pidx) : nullptr;
+				(*OutPolysParent)[Idx] = ParentNode ? ParentNode->id : INVALID_NAVNODEREF;
+			}
+			if (OutPolysCost)
+			{
+				(*OutPolysCost)[Idx] = Node ? Node->total : 0;
+			}
+		}
+	}
+}
+
+// deprecated 
+bool FPImplRecastNavMesh::FindPolysAroundCircle(const FVector& CenterPos, const NavNodeRef CenterNodeRef, const FVector::FReal Radius, const FNavigationQueryFilter& Filter, const UObject* QueryOwner, TArray<NavNodeRef>* OutPolys, TArray<NavNodeRef>* OutPolysParent, TArray<float>* OutPolysCost, int32* OutPolysCount) const
+{
+	TArray<FVector::FReal> Costs;
+	const bool bResult = FindPolysAroundCircleReal(CenterPos, CenterNodeRef, Radius, Filter, QueryOwner, OutPolys, OutPolysParent, OutPolysCost ? &Costs : nullptr, OutPolysCount);
+	if (OutPolysCost)
+	{
+		*OutPolysCost = UE::LWC::ConvertArrayTypeClampMax<float>(Costs);
+	}
+	return bResult;
+}
+
+bool FPImplRecastNavMesh::FindPolysAroundCircleReal(const FVector& CenterPos, const NavNodeRef CenterNodeRef, const FVector::FReal Radius, const FNavigationQueryFilter& Filter, const UObject* QueryOwner, TArray<NavNodeRef>* OutPolys /*= nullptr*/, TArray<NavNodeRef>* OutPolysParent/*= nullptr*/, TArray<FVector::FReal>* OutPolysCost /*= nullptr*/, int32* OutPolysCount /*= nullptr*/) const
 {
 	// sanity check
 	if (DetourNavMesh == NULL || NavMeshOwner == NULL || CenterNodeRef == INVALID_NAVNODEREF)
@@ -2130,45 +2186,52 @@ bool FPImplRecastNavMesh::FindPolysAroundCircle(const FVector& CenterPos, const 
 		return false;
 	}
 
-	TArray<FVector::FReal> PolysCost;
-
 	// limit max number of polys found by that function
 	// if you need more, please scan manually using ARecastNavMesh::GetPolyNeighbors for A*/Dijkstra loop
 	const int32 MaxSearchLimit = 4096;
 	const int32 MaxSearchNodes = Filter.GetMaxSearchNodes();
 	ensureMsgf(MaxSearchNodes > 0 && MaxSearchNodes <= MaxSearchLimit, TEXT("MaxSearchNodes:%d is not within range: 0..%d"), MaxSearchNodes, MaxSearchLimit);
 
-	FRecastSpeciaLinkFilter LinkFilter(FNavigationSystem::GetCurrent<UNavigationSystemV1>(NavMeshOwner->GetWorld()), Owner);
+	FRecastSpeciaLinkFilter LinkFilter(FNavigationSystem::GetCurrent<UNavigationSystemV1>(NavMeshOwner->GetWorld()), QueryOwner);
 	INITIALIZE_NAVQUERY(NavQuery, Filter.GetMaxSearchNodes(), LinkFilter);
 
 	const dtQueryFilter* QueryFilter = ((const FRecastQueryFilter*)(Filter.GetImplementation()))->GetAsDetourQueryFilter();
 	if (ensure(QueryFilter))
 	{
+		TArray<NavNodeRef> Polys;
+		TArray<NavNodeRef>* PolysPtr = nullptr;
 		if (OutPolys)
 		{
-			OutPolys->Reset();
-			OutPolys->AddUninitialized(MaxSearchNodes);
+			PolysPtr = OutPolys;
 		}
-
-		if (OutPolysParent)
+		else if (OutPolysParent || OutPolysCost)
 		{
-			OutPolysParent->Reset();
-			OutPolysParent->AddUninitialized(MaxSearchNodes);
+			// if the user wants the polys parent or cost, we need to get the poly refs in order to retrieve the info from the node pool
+			PolysPtr = &Polys;
 		}
 
-		if (OutPolysCost)
+		if (PolysPtr)
 		{
-			PolysCost.Reset();
-			PolysCost.AddUninitialized(MaxSearchNodes);
+			PolysPtr->Reset();
+			PolysPtr->AddUninitialized(MaxSearchNodes);
 		}
 
+		int32 NumPolys = 0;
 		FVector::FReal RecastLoc[3];
 		Unr2RecastVector(CenterPos, RecastLoc);
-		const dtStatus Status = NavQuery.findPolysAroundCircle(CenterNodeRef, RecastLoc, Radius, QueryFilter, OutPolys ? OutPolys->GetData() : nullptr, OutPolysParent ? OutPolysParent->GetData() : nullptr, OutPolysCost ? PolysCost.GetData() : nullptr, OutPolysCount, MaxSearchNodes);
+		const dtStatus Status = NavQuery.findPolysAroundCircle(CenterNodeRef, RecastLoc, Radius, QueryFilter, PolysPtr ? PolysPtr->GetData() : nullptr, nullptr, nullptr, &NumPolys, MaxSearchNodes);
 
-		if (OutPolysCost)
+		if (PolysPtr)
 		{
-			*OutPolysCost = UE::LWC::ConvertArrayTypeClampMax<float>(PolysCost);
+			PolysPtr->RemoveAt(NumPolys, PolysPtr->Num() - NumPolys);
+			if (OutPolysParent || OutPolysCost)
+			{
+				UE::NavMesh::Private::ExtractParentAndCostFromNodePool(NavQuery.getNodePool(), *PolysPtr, OutPolysParent, OutPolysCost);
+			}
+		}
+		if (OutPolysCount)
+		{
+			*OutPolysCount = NumPolys;
 		}
 
 		if (dtStatusSucceed(Status))
@@ -2182,7 +2245,7 @@ bool FPImplRecastNavMesh::FindPolysAroundCircle(const FVector& CenterPos, const 
 
 bool FPImplRecastNavMesh::GetPolysWithinPathingDistance(FVector const& StartLoc, const FVector::FReal PathingDistance,
 	const FNavigationQueryFilter& Filter, const UObject* Owner,
-	TArray<NavNodeRef>& FoundPolys, FRecastDebugPathfindingData* OutDebugData) const
+	TArray<NavNodeRef>& FoundPolys, FRecastDebugPathfindingData* OutDebugData, TArray<NavNodeRef>* OutPolysParent /*= nullptr*/, TArray<FVector::FReal>* OutPolysCost /*= nullptr*/) const
 {
 	ensure(PathingDistance > 0. && "PathingDistance <= 0 doesn't make sense");
 	
@@ -2224,6 +2287,11 @@ bool FPImplRecastNavMesh::GetPolysWithinPathingDistance(FVector const& StartLoc,
 
 	NavQuery.findPolysInPathDistance(StartPolyID, RecastStartPos, PathingDistance, QueryFilter, FoundPolys.GetData(), &NumPolys, MaxSearchNodes);
 	FoundPolys.RemoveAt(NumPolys, FoundPolys.Num() - NumPolys);
+
+	if (OutPolysParent || OutPolysCost)
+	{
+		UE::NavMesh::Private::ExtractParentAndCostFromNodePool(NavQuery.getNodePool(), FoundPolys, OutPolysParent, OutPolysCost);
+	}
 
 	if (OutDebugData)
 	{
@@ -3090,7 +3158,11 @@ bool FPImplRecastNavMesh::GetDebugGeometryForTile(FRecastDebugGeometry& OutGeome
 		: 0;
 
 	const FRecastNavMeshGenerator* Generator = static_cast<const FRecastNavMeshGenerator*>(NavMeshOwner->GetGenerator());
-	const bool bIsGenerationRestrictedToActiveTiles = Generator && Generator->IsBuildingRestrictedToActiveTiles() && !NavMeshOwner->GetActiveTileSet().IsEmpty();
+
+	// Restrict the draw to the active set only under invoker restriction. In preserve mode the coverage/preserved tiles
+	// live in ExistingTileSet, not ActiveTileSet, so don't restrict there - draw the whole built navmesh.
+	const bool bRestrictDrawToActiveTiles = Generator && Generator->IsBuildingRestrictedToActiveTiles()
+		&& !NavMeshOwner->GetActiveTileSet().IsEmpty() && !Generator->ShouldPreserveExistingTiles();
 
 	auto ComputeSizeToReserve = [](dtMeshTile const* const Tile, int32& OutNumVertsToReserve, int32& OutNumIndicesToReserve)
 	{
@@ -3123,7 +3195,8 @@ bool FPImplRecastNavMesh::GetDebugGeometryForTile(FRecastDebugGeometry& OutGeome
 		if (Tile != nullptr && Tile->header != nullptr)
 		{
 			const FIntPoint TileCoord = FIntPoint(Tile->header->x, Tile->header->y);
-			if (!bIsGenerationRestrictedToActiveTiles || Generator->IsInActiveSet(TileCoord))
+
+			if (!bRestrictDrawToActiveTiles || Generator->IsInActiveSet(TileCoord))
 			{
 				ComputeSizeToReserve(Tile, NumVertsToReserve, NumIndicesToReserve);
 
@@ -3134,7 +3207,7 @@ bool FPImplRecastNavMesh::GetDebugGeometryForTile(FRecastDebugGeometry& OutGeome
 			}
 		}
 	}
-	else if (bIsGenerationRestrictedToActiveTiles)
+	else if (bRestrictDrawToActiveTiles)
 	{
 		TArray<const dtMeshTile*> Tiles;
 		const TSet<FIntPoint>& ActiveTiles = NavMeshOwner->GetActiveTileSet();
@@ -3430,6 +3503,26 @@ int32 FPImplRecastNavMesh::GetTilesDebugGeometry(const FRecastNavMeshGenerator* 
 	}
 
 	return Header->vertCount + Header->detailVertCount;
+}
+
+FBox FPImplRecastNavMesh::GetNavMeshTileBoundsFromCoord(int32 TileX, int32 TileY) const
+{
+	if (!DetourNavMesh)
+	{
+		return FBox(ForceInit);
+	}
+
+	const dtNavMeshParams* Params = DetourNavMesh->getParams();
+	const FVector::FReal OrigX = static_cast<FVector::FReal>(Params->orig[0]);
+	const FVector::FReal OrigY = static_cast<FVector::FReal>(Params->orig[1]);
+	const FVector::FReal OrigZ = static_cast<FVector::FReal>(Params->orig[2]);
+	const FVector::FReal TileW = static_cast<FVector::FReal>(Params->tileWidth);
+	const FVector::FReal TileH = static_cast<FVector::FReal>(Params->tileHeight);
+	const FVector::FReal WalkH = static_cast<FVector::FReal>(Params->walkableHeight);
+
+	const FVector::FReal RcBMin[3] = { OrigX + TileX * TileW, OrigY, OrigZ + TileY * TileH };
+	const FVector::FReal RcBMax[3] = { RcBMin[0] + TileW, OrigY + WalkH, RcBMin[2] + TileH };
+	return Recast2UnrealBox(RcBMin, RcBMax);
 }
 
 FBox FPImplRecastNavMesh::GetNavMeshBounds() const

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Editor/RigVMGraphDetailCustomization.h"
 #include "Widgets/SWidget.h"
@@ -1051,15 +1052,9 @@ void FRigVMFunctionArgumentDefaultNode::HandleModifiedEvent(ERigVMGraphNotifType
 
 TSharedRef<IDetailCustomization> FRigVMGraphDetailCustomization::MakeInstance(TSharedPtr<IRigVMEditor> InEditor, const UClass* InExpectedBlueprintClass)
 {
-	const TArray<UObject*>* Objects = (InEditor.IsValid() ? InEditor->GetObjectsCurrentlyBeingEdited() : nullptr);
-	if (Objects && Objects->Num() == 1)
+	if (InEditor.IsValid())
 	{
-		UObject* EditorAssetObject = (*Objects)[0];
-		if (TScriptInterface<IRigVMRuntimeAssetInterface> RuntimeAsset = EditorAssetObject)
-		{
-			EditorAssetObject = RuntimeAsset->GetEditorOnlyData();
-		}
-		if (FRigVMEditorAssetInterfacePtr RigVMBlueprint = EditorAssetObject)
+		if (FRigVMEditorAssetInterfacePtr RigVMBlueprint = InEditor->GetRigVMAssetInterface())
 		{
 			if(RigVMBlueprint.GetObject()->GetClass() == InExpectedBlueprintClass)
 			{
@@ -1471,6 +1466,56 @@ void FRigVMGraphDetailCustomizationImpl::CustomizeDetails(IDetailLayoutBuilder& 
 		Model,
 		RigVMClientHost));
 	DefaultsCategory.AddCustomBuilder(DefaultsArgumentNode);
+
+	// Advanced/debug-only GUID rows. The CollapseNode (graph outer) owns the function and per-argument
+	// GUIDs; the IsGraphFunctionDefinition() gate excludes plain subgraph organisers (CollapseNodes, GUID-free).
+	URigVMCollapseNode* CollapseNode = Model ? Cast<URigVMCollapseNode>(Model->GetOuter()) : nullptr;
+	if (CollapseNode && CollapseNode->IsGraphFunctionDefinition())
+	{
+		IDetailCategoryBuilder& AdvancedCategory = DetailLayout.EditCategory("Advanced", LOCTEXT("FunctionDetailsAdvanced", "Advanced"), ECategoryPriority::Uncommon);
+		AdvancedCategory.InitiallyCollapsed(true);
+
+		// An invalid (all-zero) GUID is expected when unstamped; shown verbatim.
+		AdvancedCategory.AddCustomRow(LOCTEXT("FunctionGuidRow", "Function GUID"))
+			.NameContent()
+			[
+				SNew(STextBlock)
+				.Text(LOCTEXT("FunctionGuidLabel", "Function GUID"))
+				.Font(IDetailLayoutBuilder::GetDetailFont())
+			]
+			.ValueContent()
+			[
+				SNew(SEditableTextBox)
+				.IsReadOnly(true)
+				.Font(IDetailLayoutBuilder::GetDetailFont())
+				.Text(FText::FromString(CollapseNode->GetFunctionGuid().ToString(EGuidFormats::DigitsWithHyphensInBraces)))
+			];
+
+		// Skip execute-context pins; they are control flow, not data arguments.
+		for (URigVMPin* Pin : CollapseNode->GetPins())
+		{
+			if (Pin->IsExecuteContext())
+			{
+				continue;
+			}
+
+			const FGuid ArgumentGuid = CollapseNode->FindPinGuid(Pin);
+			AdvancedCategory.AddCustomRow(FText::FromName(Pin->GetFName()))
+				.NameContent()
+				[
+					SNew(STextBlock)
+					.Text(FText::FromName(Pin->GetFName()))
+					.Font(IDetailLayoutBuilder::GetDetailFont())
+				]
+				.ValueContent()
+				[
+					SNew(SEditableTextBox)
+					.IsReadOnly(true)
+					.Font(IDetailLayoutBuilder::GetDetailFont())
+					.Text(FText::FromString(ArgumentGuid.ToString(EGuidFormats::DigitsWithHyphensInBraces)))
+				];
+		}
+	}
 }
 
 bool FRigVMGraphDetailCustomizationImpl::IsAddNewInputOutputEnabled() const
@@ -1890,7 +1935,7 @@ void FRigVMGraphDetailCustomizationImpl::OnBrowseVariantRef(const FRigVMVariantR
 	const FRigVMGraphFunctionHeader Header = FRigVMGraphFunctionHeader::FindGraphFunctionHeader(InVariantRef.ObjectPath);
 	if(Header.IsValid())
 	{
-		if(const URigVMLibraryNode* LibraryNode = Cast<URigVMLibraryNode>(Header.LibraryPointer.GetNodeSoftPath().TryLoad()))
+		if(const URigVMLibraryNode* LibraryNode = Header.LibraryPointer.ResolveLibraryNode<URigVMLibraryNode>(true))
 		{
 			if (FRigVMEditorAssetInterfacePtr EditorAsset = IRigVMEditorAssetInterface::GetInterfaceOuter(LibraryNode))
 			{
@@ -2412,10 +2457,10 @@ void FRigVMWrappedNodeDetailCustomization::CustomizeDetails(IDetailLayoutBuilder
 					SNew(SButton)
 					.ButtonStyle(FAppStyle::Get(), TEXT("SimpleButton"))
 					.ContentPadding(0.f)
-					.Text(FText::FromString(Identifier.GetLibraryNodePath()))
+					.Text(FText::FromString(Identifier.GetLibraryNodePathString()))
 					.OnClicked_Lambda([Header]() -> FReply
 					{
-						if(const URigVMLibraryNode* LibraryNode = Cast<URigVMLibraryNode>(Header.LibraryPointer.GetNodeSoftPath().TryLoad()))
+						if(const URigVMLibraryNode* LibraryNode = Header.LibraryPointer.ResolveLibraryNode<URigVMLibraryNode>(true))
 						{
 							if (FRigVMEditorAssetInterfacePtr EditorAsset = IRigVMEditorAssetInterface::GetInterfaceOuter(LibraryNode))
 							{
@@ -2434,6 +2479,51 @@ void FRigVMWrappedNodeDetailCustomization::CustomizeDetails(IDetailLayoutBuilder
 						return FReply::Unhandled();
 					})
 				];
+
+				// Reference-side mirror of the definition Advanced section; GUIDs come from the reference
+				// node's published header (LibraryPointer and arguments) rather than a CollapseNode.
+				IDetailCategoryBuilder& AdvancedCategory = DetailLayout.EditCategory("Advanced", LOCTEXT("FunctionRefAdvanced", "Advanced"), ECategoryPriority::Uncommon);
+				AdvancedCategory.InitiallyCollapsed(true);
+
+				// GetGuid() returns the stored identity, else a deterministic GUID from the breadcrumbs, else invalid (shown verbatim).
+				AdvancedCategory.AddCustomRow(LOCTEXT("FunctionRefGuidRow", "Function GUID"))
+					.NameContent()
+					[
+						SNew(STextBlock)
+						.Text(LOCTEXT("FunctionRefGuidLabel", "Function GUID"))
+						.Font(IDetailLayoutBuilder::GetDetailFont())
+					]
+					.ValueContent()
+					[
+						SNew(SEditableTextBox)
+						.IsReadOnly(true)
+						.Font(IDetailLayoutBuilder::GetDetailFont())
+						.Text(FText::FromString(Identifier.GetGuid().ToString(EGuidFormats::DigitsWithHyphensInBraces)))
+					];
+
+				// Skip the execute-context pin to stay symmetric with the definition side.
+				for (const FRigVMGraphFunctionArgument& Argument : Header.Arguments)
+				{
+					if (Argument.IsExecuteContext())
+					{
+						continue;
+					}
+
+					AdvancedCategory.AddCustomRow(FText::FromName(Argument.Name))
+						.NameContent()
+						[
+							SNew(STextBlock)
+							.Text(FText::FromName(Argument.Name))
+							.Font(IDetailLayoutBuilder::GetDetailFont())
+						]
+						.ValueContent()
+						[
+							SNew(SEditableTextBox)
+							.IsReadOnly(true)
+							.Font(IDetailLayoutBuilder::GetDetailFont())
+							.Text(FText::FromString(Argument.Guid.ToString(EGuidFormats::DigitsWithHyphensInBraces)))
+						];
+				}
 			}
 		}
 	}
@@ -2987,7 +3077,7 @@ void FRigVMWrappedNodeDetailCustomization::CustomizeDetails(IDetailLayoutBuilder
 
 		TSharedPtr<SWidget> NameWidget;
 		TSharedPtr<SWidget> ValueWidget;
-		Row->GetDefaultWidgets(NameWidget, ValueWidget, /*bAddWidgetDecoration*/true);
+		Row->GetDefaultWidgets(NameWidget, ValueWidget, /*bAddWidgetDecoration*/false);
 
 		Row->CustomWidget(/*bShowChildren*/true)
 			.NameContent()

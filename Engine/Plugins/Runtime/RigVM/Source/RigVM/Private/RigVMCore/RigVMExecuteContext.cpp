@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "RigVMCore/RigVMExecuteContext.h"
 #include "RigVMCore/RigVM.h"
@@ -13,10 +14,10 @@ TAutoConsoleVariable<bool> CVarRigVMReportAllMessages(
 
 void FRigVMExecuteContext::SetOwningObject(const UObject* InOwningObject)
 {
+	// ToWorldSpaceTransform is now established by UControlRig::Execute / the UAF graph runners from URigVMWorldTransformDataSource.
 	OwningObject = InOwningObject;
 	OwningActor = nullptr;
 	World = nullptr;
-	ToWorldSpaceTransform = FTransform::Identity;
 
 	if(InOwningObject)
 	{
@@ -33,14 +34,13 @@ void FRigVMExecuteContext::SetOwningObject(const UObject* InOwningObject)
 
 void FRigVMExecuteContext::SetOwningComponent(const USceneComponent* InOwningComponent)
 {
+	// ToWorldSpaceTransform is now established by UControlRig::Execute / the UAF graph runners from URigVMWorldTransformDataSource.
 	OwningObject = InOwningComponent;
 	OwningActor = nullptr;
 	World = nullptr;
-	ToWorldSpaceTransform = FTransform::Identity;
-	
+
 	if(InOwningComponent)
 	{
-		ToWorldSpaceTransform = InOwningComponent->GetComponentToWorld();
 		SetOwningActor(InOwningComponent->GetOwner());
 	}
 }
@@ -286,6 +286,7 @@ const FRigVMFunction* FRigVMExtendedExecuteContext::FindDispatchFunction(const F
 		{
 			Function = FRigVMRegistry::Get().FindFunction(*InDispatchFunctionName.ToString());
 		}
+		ensure(Function && Function->FunctionPtr != nullptr);
 		DispatchFunctionMap.Add(InDispatchFunctionName, Function);
 		return Function;
 	}

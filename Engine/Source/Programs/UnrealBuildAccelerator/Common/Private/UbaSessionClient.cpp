@@ -1,9 +1,11 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "UbaSessionClient.h"
 #include "UbaApplicationRules.h"
 #include "UbaConfig.h"
 #include "UbaEnvironment.h"
+#include "UbaIoStallDetector.h"
 #include "UbaNetworkClient.h"
 #include "UbaNetworkMessage.h"
 #include "UbaProcess.h"
@@ -49,11 +51,16 @@ namespace uba
 			table->GetValueAsU32(maxIdleSeconds, TC("MaxIdleSeconds"));
 			table->GetValueAsBool(killRandom, TC("KillRandom"));
 			table->GetValueAsBool(useStorage, TC("UseStorage"));
-			u32 temp;
-			if (table->GetValueAsU32(temp, TC("MemWaitLoadPercent")))
-				memWaitLoadPercent = u8(temp);
-			if (table->GetValueAsU32(temp, TC("MemKillLoadPercent")))
-				memKillLoadPercent = u8(temp);
+			LoggerWithWriter logger(logWriter);
+
+			GetValueAsMemPercent(memWaitLoadPercent, *table, TC("MemWaitLoadPercent"), logger);
+			GetValueAsMemPercent(memKillLoadPercent, *table, TC("MemKillLoadPercent"), logger);
+			table->GetValueAsBytes(memWaitReserve, TC("MemWaitReserve"));
+			table->GetValueAsBytes(memKillReserve, TC("MemKillReserve"));
+
+			const tchar* thresholdModeStr = nullptr;
+			if (table->GetValueAsString(thresholdModeStr, TC("MemThresholdMode")) && !TryParseMemThresholdMode(memThresholdMode, thresholdModeStr))
+				logger.Warning(TC("Unknown MemThresholdMode '%s', using Legacy"), thresholdModeStr);
 		}
 	}
 
@@ -94,6 +101,9 @@ namespace uba
 		m_useBinariesAsVersion = info.useBinariesAsVersion;
 		m_memWaitLoadPercent = info.memWaitLoadPercent;
 		m_memKillLoadPercent = info.memKillLoadPercent;
+		m_memWaitReserve = info.memWaitReserve;
+		m_memKillReserve = info.memKillReserve;
+		m_memThresholdMode = info.memThresholdMode;
 		m_processFinished = info.processFinished;
 
 		#if PLATFORM_WINDOWS || PLATFORM_MAC // Linux will crash with print all callstacks
@@ -300,6 +310,7 @@ namespace uba
 			NetworkMessage msg(m_client, ServiceId, SessionMessageType_EnsureBinaryFile, writer);
 			writer.WriteBool(IsLinux);
 			writer.WriteBool(IsRunningArm());
+			writer.WriteByte((u8)HostOperatingSystem);
 			writer.WriteString(fileName);
 			writer.WriteStringKey(fileNameKey);
 			writer.WriteString(applicationDir);
@@ -573,6 +584,8 @@ namespace uba
 			StackBinaryWriter<1024> writer;
 			NetworkMessage msg(m_client, ServiceId, SessionMessageType_GetApplication, writer);
 			writer.WriteBool(IsLinux);
+			writer.WriteBool(IsRunningArm());
+			writer.WriteByte((u8)HostOperatingSystem);
 			writer.WriteString(application);
 			writer.WriteString(workingDir);
 			if (!msg.Send(reader, m_stats.getApplicationMsg))
@@ -845,9 +858,11 @@ namespace uba
 						retryEntryGuard.Execute();
 
 					MemoryMap map;
-					bool canBeFreed = false;
-					if (!GetOrCreateMemoryMapFromFile(map, fileNameKey, newName.data, IsCompressed(newCasKey), memoryMapAlignment, fileName.data, nullptr, canBeFreed))
+					bool canBeFreed = rules.CanFreeRemoteInputMapping(fileName);
+					if (!GetOrCreateMemoryMapFromFile(map, fileNameKey, newName.data, IsCompressed(newCasKey), memoryMapAlignment, fileName.data, &process, canBeFreed))
 					{
+						if (process.m_gotExitMessage || process.IsCancelled() || process.HasExited()) // Not a bad cas file, the mapping is refused for processes that are done
+							return false;
 						if (!shouldRetry)
 							return false;
 						shouldRetry = false;
@@ -871,6 +886,15 @@ namespace uba
 				}
 				else if (!rules.IsRarelyRead(fileName))
 				{
+					// Storage does not always know the size (cas creation can be deferred) and the directory table has the size from the
+					// machine that produced the file, which is the compressed size when intermediate files are stored compressed
+					if (fileSize == InvalidValue && !newName.IsEmpty())
+					{
+						FileInformation backingInfo;
+						if (GetFileInformation(backingInfo, m_logger, newName))
+							fileSize = backingInfo.size;
+					}
+
 					AddFileMapping(fileNameKey, fileName.data, newName.data, fileSize);
 				}
 			}
@@ -881,10 +905,20 @@ namespace uba
 		}
 	}
 
+	bool SessionClient::IsTempDirOrAncestor(StringView path)
+	{
+		if (path.count && path.data[path.count - 1] == PathSeparator)
+			--path.count;
+		return path.count < m_tempPath.count && m_tempPath.data[path.count] == PathSeparator && Equals(path.data, m_tempPath.data, path.count, CaseInsensitiveFs);
+	}
+
 	bool SessionClient::ShouldSend(ProcessImpl& process, StringView path)
 	{
 		auto& rules = *process.m_startInfo.rules;
 		if (path.StartsWith(m_tempPath) && !rules.KeepTempOutputFile(StringView(path)))
+			return false;
+		// The temp dir and its ancestors are agent-local (e.g. a process creating every prefix of TMPDIR). The host can't create or stat them
+		if (IsTempDirOrAncestor(path))
 			return false;
 		if (rules.IsThrowAway(path, true))
 			return false;
@@ -1108,8 +1142,6 @@ namespace uba
 			toFile = std::move(temp); // Copy all state first and then fixup
 			toFile.key = msg.toKey;
 			toFile.name = toName.ToString();
-			toFile.ownerId = process.m_id;
-
 			// In remote mode rename is overlay-only (no disk rename), so backedName must stay pointing at the staged-output file.
 			// Exception: when the virtual name leaves session-temp but backing still lives there, kernel-rename the backing to m_sessionOutputDir before tree exit wipes it.
 			if (!toFile.memoryHandle.IsValid() && !toFile.backedName.empty() && StringView(toFile.backedName).StartsWith(m_tempPath) && !toName.StartsWith(m_tempPath))
@@ -1144,6 +1176,8 @@ namespace uba
 		else if (!fromName.StartsWith(m_tempPath) || !toName.StartsWith(m_tempPath))
 		{
 			writtenFilesLock.Leave();
+			// The moved input replaces any output at the destination, including its read backing and pending upload.
+			RemoveWrittenFile(process, msg.toKey);
 
 			SCOPED_WRITE_LOCK(overlay.lock, oLock);
 
@@ -1173,7 +1207,8 @@ namespace uba
 		// Carry symlink target through rename: dest stays S_IFLNK with same content.
 		{
 			OverlayEditScope scope(overlay);
-			RegisterOverlayCreateOrWrite(scope, msg.toKey, toName, msg.fileSize, msg.lastWriteTime, msg.fileAttributes, msg.symlinkContent);
+			bool written = overlay.IsWrittenFile(fromName);
+			RegisterOverlayCreateOrWrite(scope, msg.toKey, toName, msg.fileSize, msg.lastWriteTime, msg.fileAttributes, msg.symlinkContent, nullptr, written);
 			RegisterOverlayDelete(scope, msg.fromKey, fromName);
 		}
 		out.directoryTableSize = GetDirectoryTableSize(&overlay);
@@ -1553,12 +1588,13 @@ namespace uba
 
 	void SessionClient::Connect()
 	{
-		StackBinaryWriter<1024> writer;
+		StackBinaryWriter<2048> writer;
 		NetworkMessage msg(m_client, ServiceId, SessionMessageType_Connect, writer);
 		writer.WriteString(m_name.data);
 		writer.WriteU32(SessionNetworkVersion);
 		writer.WriteBool(IsRunningArm());
 		writer.WriteBool(IsLinux);
+		writer.WriteByte((u8)HostOperatingSystem);
 
 		CasKey keys[2];
 		if (m_useBinariesAsVersion)
@@ -1591,14 +1627,24 @@ namespace uba
 		u64 memAvail;
 		u64 memTotal;
 		GetMemoryInfo(m_logger, memAvail, memTotal);
+		MemoryInfo memInfo;
+		GetMemoryInfo2(m_logger, memInfo);
 		float cpuLoad = m_trace.UpdateCpuLoad();
 
 		m_cpuUsage = cpuLoad;
 		m_memAvail = memAvail;
 		m_memTotal = memTotal;
+		m_memPhysicalAvail = memInfo.physicalAvailable;
+		m_memPhysicalTotal = memInfo.physicalTotal;
+		m_memPageFileInUse = memInfo.pageFileInUse;
+		m_memPageFileTotal = memInfo.pageFileTotal;
 
 		writer.WriteU64(memAvail);
 		writer.WriteU64(memTotal);
+		writer.WriteU64(memInfo.physicalAvailable);
+		writer.WriteU64(memInfo.physicalTotal);
+		writer.WriteU64(memInfo.pageFileInUse);
+		writer.WriteU64(memInfo.pageFileTotal);
 		writer.WriteU32(*(u32*)&cpuLoad);
 
 
@@ -1649,8 +1695,13 @@ namespace uba
 		if (m_downloadDetoursLib)
 		{
 			for (u32 i=0; i!=isArm+1; ++i)
+			{
+				// A host with no library for this kind sends CasKeyZero, which is expected for the x64 row of a non-windows arm64 helper
+				if (detoursBinaryKey[i] == CasKeyZero)
+					continue;
 				if (!downloadBinary(detoursFile[i], detoursBinaryKey[i], AsView(UBA_DETOURS_LIBRARY), i))
 					return;
+			}
 		}
 		else
 		{
@@ -1658,31 +1709,36 @@ namespace uba
 			detoursFile[isArm].EnsureEndsWithSlash().Append(UBA_DETOURS_LIBRARY);
 		}
 
+		constexpr u32 hostOsIndex = u32(HostOperatingSystem);
 		for (u32 i=0; i!=isArm+1; ++i)
 		{
 			#if PLATFORM_WINDOWS
 			char dll[1024];
 			detoursFile[i].Parse(dll, sizeof_array(dll));
-			m_detoursLibrary[IsLinux][i] = dll;
+			m_detoursLibrary[hostOsIndex][i] = dll;
 			#else
-			m_detoursLibrary[IsLinux][i] = detoursFile[i].data;
+			m_detoursLibrary[hostOsIndex][i] = detoursFile[i].data;
 			#endif
 		}
 
 
-		#if PLATFORM_LINUX
+		// The host writes these for its own platform, not ours, so a non-linux client still has to consume them or every field below decodes at the wrong offset
 		if (isServerLinux)
 		{
 			CasKey stubBinaryKey[2];
 			stubBinaryKey[0] = reader.ReadCasKey();
 			if (isArm)
 				stubBinaryKey[1] = reader.ReadCasKey();
-			// Allow these to fail for now. Stub also only exists for x64
+
+			#if PLATFORM_LINUX
+			// Allow these to fail for now. Stub also only exists for x64, and a host without one sends CasKeyZero
 			for (u32 i=0; i!=isArm+1; ++i)
-				if (downloadBinary(detoursFile[i].Clear(), stubBinaryKey[i], AsView("UbaStaticStub.bin"), i))
+				if (stubBinaryKey[i] != CasKeyZero && downloadBinary(detoursFile[i].Clear(), stubBinaryKey[i], AsView("UbaStaticStub.bin"), i))
 					m_stubBinary[i] = detoursFile[i].data;
+			#else
+			(void)stubBinaryKey;
+			#endif
 		}
-		#endif
 
 		bool resetCas = reader.ReadBool();
 		if (resetCas)
@@ -1691,7 +1747,7 @@ namespace uba
 		m_sessionId = reader.ReadU32();
 		m_uiLanguage = reader.ReadU32();
 		m_storeIntermediateFilesCompressed = reader.ReadBool();
-		m_detailedTrace = reader.ReadBool();
+		m_detailedTrace = reader.ReadBool() || m_detailedTrace;
 		m_shouldSendLogToServer = reader.ReadBool();
 		m_shouldSendTraceToServer = reader.ReadBool();
 		m_readIntermediateFilesCompressed = reader.ReadBool();
@@ -1700,17 +1756,20 @@ namespace uba
 		reader.ReadString(serverName);
 		m_logger.Info(TC("Connected to server %s"), serverName.data);
 
+		#if UBA_DEBUG_LOG_ENABLED
 		if (m_shouldSendLogToServer)
 			m_logToFile = true;
+		#endif
 
 		if (m_shouldSendTraceToServer)
 		{
 			//if (m_detailedTrace)
 				m_client.SetWorkTracker(&m_trace);
 
-			m_trace.StartWriteAndThread(nullptr, 256*1024*1024, true);
+			if (!m_trace.IsWriting())
+				m_trace.StartWriteAndThread(nullptr, 256*1024*1024, true);
 		}
-		else
+		else if (!m_trace.IsWriting())
 		{
 			m_trace.StartThread(); // We still use trace thread for ping messages
 		}
@@ -1751,8 +1810,9 @@ namespace uba
 	};
 
 
-	bool SessionClient::SendProcessAvailable(Vector<InternalProcessStartInfo>& outStartInfos, Vector<u32>& outCancelled, float availableWeight)
+	bool SessionClient::SendProcessAvailable(Vector<InternalProcessStartInfo>& outStartInfos, Vector<u32>& outCancelled, float availableWeight, bool& outKnownInputsOnly)
 	{
+		outKnownInputsOnly = false;
 		StackBinaryReader<SendMaxSize> reader;
 
 		{
@@ -1768,6 +1828,39 @@ namespace uba
 					m_logger.Error(TC("Failed to send ProcessAvailable message"));
 				return false;
 			}
+		}
+
+		auto readKnownInputs = [this, &reader](u64 knownInputsCount)
+			{
+				while (knownInputsCount--)
+				{
+					StringKey knownFile = reader.ReadStringKey();
+					CasKey knownInputKey = reader.ReadCasKey();
+					u32 mappingAlignment = reader.ReadU32();
+					bool allowProxy = reader.ReadBool();
+
+					if (!m_useStorage) // If storage is not used these will just be downloaded and forgotten since there is no tracking
+						continue;
+
+					bool storeUncompressed = !m_allowMemoryMaps || mappingAlignment == 0;
+					if (storeUncompressed)
+						knownInputKey = AsCompressed(knownInputKey, false);
+
+					m_client.AddWork([knownInputKey, knownFile, allowProxy, this](const WorkContext&)
+						{
+							TrackWorkScope tws(m_client, StringBuffer<>().Appendf(TC("KnownInput")), ColorWork);
+							Storage::RetrieveResult result;
+							bool res = m_storage.RetrieveCasFile(result, knownInputKey, knownFile, TC("KnownInput"), nullptr, false, 1, allowProxy);
+							(void)res;
+						}, 1, TC("KnownInput"));
+				}
+			};
+
+		readKnownInputs(reader.ReadU16());
+		if (!reader.GetLeft())
+		{
+			outKnownInputsOnly = true;
+			return true;
 		}
 
 		u64 processesLostRaceCount = reader.Read7BitEncoded();
@@ -1800,31 +1893,7 @@ namespace uba
 		u32 neededDirectoryTableSize = reader.ReadU32();
 		u32 neededHashTableSize = reader.ReadU32();
 
-		if (u32 knownInputsCount = reader.ReadU32())
-		{
-			while (knownInputsCount--)
-			{
-				StringKey knownFile = reader.ReadStringKey();
-				CasKey knownInputKey = reader.ReadCasKey();
-				u32 mappingAlignment = reader.ReadU32();
-				bool allowProxy = reader.ReadBool();
-
-				if (!m_useStorage) // If storage is not used these will just be downloaded and forgotten since there is no tracking
-					continue;
-
-				bool storeUncompressed = !m_allowMemoryMaps || mappingAlignment == 0;
-				if (storeUncompressed)
-					knownInputKey = AsCompressed(knownInputKey, false);
-
-				m_client.AddWork([knownInputKey, knownFile, allowProxy, this](const WorkContext&)
-					{
-						TrackWorkScope tws(m_client, StringBuffer<>().Appendf(TC("KnownInput")), ColorWork);
-						Storage::RetrieveResult result;
-						bool res = m_storage.RetrieveCasFile(result, knownInputKey, knownFile, TC("KnownInput"), nullptr, false, 1, allowProxy);
-						(void)res;
-					}, 1, TC("KnownInput"));
-			}
-		}
+		readKnownInputs(reader.ReadU32());
 
 		if (!outStartInfos.empty())
 			if (neededDirectoryTableSize > GetDirectoryTableSize(nullptr).main)
@@ -1944,7 +2013,7 @@ namespace uba
 		return UpdateNameToHashTableFromServer(reader);
 	}
 
-	void SessionClient::SendPing(u64 memAvail, u64 memTotal)
+	void SessionClient::SendPing(u64 memAvail, u64 memTotal, u64 memPhysicalAvail, u64 memPhysicalTotal, u64 memPageFileInUse, u64 memPageFileTotal)
 	{
 		u64 time = GetTime();
 		if (TimeToMs(time - m_lastPingSendTime) < 2000) // Ping every ~2 seconds... this is so server can disconnect a client quickly if no ping is coming
@@ -1959,6 +2028,10 @@ namespace uba
 		writer.WriteU64(m_lastPing);
 		writer.WriteU64(memAvail);
 		writer.WriteU64(memTotal);
+		writer.WriteU64(memPhysicalAvail);
+		writer.WriteU64(memPhysicalTotal);
+		writer.WriteU64(memPageFileInUse);
+		writer.WriteU64(memPageFileTotal);
 		writer.WriteU32(*(u32*)&cpuLoad);
 		StackBinaryReader<32> reader;
 
@@ -1990,7 +2063,7 @@ namespace uba
 		{
 			reportPing = true;
 			LoggerWithWriter logger(g_consoleLogWriter);
-			logger.Info(TC("Took more than %u seconds to send/receive ping%s"), timeoutSeconds, (m_pingTimeoutSecondsPrintCallstacks ? TC(". Printing callstacks") : TC("")));
+			logger.Info(TC("Took more than %u seconds to send/receive ping%s%s"), timeoutSeconds, IoStallLogSuffix(), (m_pingTimeoutSecondsPrintCallstacks ? TC(". Printing callstacks") : TC("")));
 			if (m_pingTimeoutSecondsPrintCallstacks)
 				PrintAllCallstacks(logger);
 			m_client.ValidateNetwork(logger, true);
@@ -2007,7 +2080,7 @@ namespace uba
 		if (reportPing)
 		{
 			LoggerWithWriter logger(g_consoleLogWriter);
-			logger.Info(TC("Ping finished after %s (%u)"), TimeToText(GetTime() - time).str, msg.GetError());
+			logger.Info(TC("Ping finished after %s (%u)%s"), TimeToText(GetTime() - time).str, msg.GetError(), IoStallLogSuffix());
 		}
 
 		if (!asyncRes || msg.GetError())
@@ -2036,7 +2109,7 @@ namespace uba
 				{
 					BinaryReader stackReader(cs.data.data(), 0, cs.data.size());
 					StackBinaryWriter<SendMaxSize> stackWriter;
-					GetSymbols(UBA_AGENT_EXECUTABLE, IsLinux, IsArmBinary, stackReader, stackWriter);
+					GetSymbols(UBA_AGENT_EXECUTABLE, IsLinux, IsHostArm, stackReader, stackWriter);
 					BinaryReader resultReader(stackWriter.GetData(), 0, stackWriter.GetPosition());
 					TString infoString = resultReader.ReadString();
 					m_logger.Info(TC("%s%s"), cs.desc.c_str(), infoString.c_str());
@@ -2197,9 +2270,20 @@ namespace uba
 
 		u64 memAvail = m_memAvail;
 		u64 memTotal = m_memTotal;
+		MemoryInfo memInfo;
+		bool memInfoValid = GetMemoryInfo2(m_logger, memInfo);
 
-		u64 memRequiredToSpawn = u64(double(memTotal) * double(100 - m_memWaitLoadPercent) / 100.0);
-		u64 memRequiredFree = u64(double(memTotal) * double(100 - m_memKillLoadPercent) / 100.0);
+		// The two-axis modes need headroom in both physical memory and the commit limit. A zeroed MemoryInfo satisfies both comparisons, so a failed query falls back rather than being trusted
+		auto hasMemoryHeadroom = [&](u8 loadPercent, u64 reserve)
+			{
+				u8 requiredFreePercent = u8(100 - Min(loadPercent, u8(100)));
+				if (m_memThresholdMode == MemThresholdMode::Legacy || !memInfoValid)
+					return memAvail >= MemPercentOf(memTotal, requiredFreePercent);
+				// The host answers an unset reserve with its measured estimator error, which a helper has no estimate to produce, and zero makes the comparison trivially true
+				if (m_memThresholdMode == MemThresholdMode::Headroom && reserve)
+					return memInfo.commitAvailable >= MemCapReserve(reserve, memInfo.commitLimit) && memInfo.physicalAvailable >= MemCapReserve(reserve, memInfo.physicalTotal);
+				return memInfo.commitAvailable >= MemPercentOf(memInfo.commitLimit, requiredFreePercent) && memInfo.physicalAvailable >= MemPercentOf(memInfo.physicalTotal, requiredFreePercent);
+			};
 
 		float activeWeight = 0;
 		ReaderWriterLock activeWeightLock;
@@ -2280,10 +2364,15 @@ namespace uba
 			UpdateDirTableSnapshot(false);
 
 			GetMemoryInfo(m_logger, memAvail, memTotal);
+			memInfoValid = GetMemoryInfo2(m_logger, memInfo);
 			m_memAvail = memAvail;
 			m_memTotal = memTotal;
+			m_memPhysicalAvail = memInfo.physicalAvailable;
+			m_memPhysicalTotal = memInfo.physicalTotal;
+			m_memPageFileInUse = memInfo.pageFileInUse;
+			m_memPageFileTotal = memInfo.pageFileTotal;
 
-			if (memAvail < memRequiredFree)
+			if (!hasMemoryHeadroom(m_memKillLoadPercent, m_memKillReserve))
 			{
 				for (auto it = activeProcesses.rbegin(); it != activeProcesses.rend(); ++it)
 				{
@@ -2321,10 +2410,15 @@ namespace uba
 				if (!firstCall)
 				{
 					GetMemoryInfo(m_logger, memAvail, memTotal);
+					memInfoValid = GetMemoryInfo2(m_logger, memInfo);
 					m_memAvail = memAvail;
 					m_memTotal = memTotal;
+					m_memPhysicalAvail = memInfo.physicalAvailable;
+					m_memPhysicalTotal = memInfo.physicalTotal;
+					m_memPageFileInUse = memInfo.pageFileInUse;
+					m_memPageFileTotal = memInfo.pageFileTotal;
 				}
-				if (memAvail < memRequiredToSpawn)
+				if (!hasMemoryHeadroom(m_memWaitLoadPercent, m_memWaitReserve))
 				{
 					if (waitForMemoryPressureStartTime == 0)
 					{
@@ -2348,7 +2442,8 @@ namespace uba
 				startInfos.clear();
 				cancelledProcesses.clear();
 
-				if (!SendProcessAvailable(startInfos, cancelledProcesses, availableWeight))
+				bool knownInputsOnly;
+				if (!SendProcessAvailable(startInfos, cancelledProcesses, availableWeight, knownInputsOnly))
 				{
 					m_loop = false;
 					break;
@@ -2381,7 +2476,7 @@ namespace uba
 				if (startInfos.empty())
 				{
 					canSpawn = false;
-					waitTimeoutMs = 200;
+					waitTimeoutMs = knownInputsOnly ? 0 : 200;
 				}
 
 				for (InternalProcessStartInfo& startInfo : startInfos)
@@ -2497,12 +2592,18 @@ namespace uba
 
 						if (exitCode == 0 || startInfo.writeOutputFilesOnFail)
 						{
-							if (!process.m_parentProcess && process.m_extractExportsVersion)
-								session.ExtractSymbolsForProcessTree(process);
+							bool success = true;
+							if (!process.m_parentProcess)
+							{
+								if (process.m_extractExportsVersion)
+									success = session.ExtractSymbolsForProcessTree(process);
+								if (success && process.m_radObj)
+									success = session.ConvertRadObjFilesForProcessTree(process);
+							}
 
 							// Should we decrease weight before or after sending files?
 							//decreaseWeight.Execute();
-							bool success = session.SendFileSystemOperations(process);
+							success = success && session.SendFileSystemOperations(process);
 							success = success && session.SendFiles(process);
 							if (!success)
 							{
@@ -2582,7 +2683,9 @@ namespace uba
 		}
 
 		CancelGetNextMessageQueue();
+		m_logger.Detail(TC("Session loop done, cancelling processes"));
 		CancelAllProcessesAndWait(); // If we got the exit from server there is no point sending anything more back.. cancel everything
+		m_logger.Detail(TC("All processes cancelled"));
 
 		u32 retry = 0;
 		while (true)
@@ -2599,8 +2702,11 @@ namespace uba
 		};
 
 
-		m_client.FlushWork();
+		// In-flight fetches can be waiting on a storage proxy whose upstream is as gone as our server; disconnect it first so FlushWork isn't hostage to the proxy's own timeouts (observed 60s+)
+		m_storage.StopProxy();
 
+		m_client.FlushWork();
+		m_logger.Detail(TC("Client work flushed"));
 
 		m_trace.StopThread();
 		m_trace.SetThreadUpdateCallback({});
@@ -2633,6 +2739,8 @@ namespace uba
 				SendFile(f, 0, false, true);
 			}
 		}
+
+		m_logger.Detail(TC("Session loop thread done"));
 	}
 
 	u32 SessionClient::WriteLogLines(BinaryWriter& writer, ProcessImpl& process)
@@ -2709,8 +2817,8 @@ namespace uba
 			}
 		}
 
-		UBA_ASSERTF(exists != DirectoryTable::Exists_Maybe, TC("This should not happen. Asking for directory %s"), dirName.data);
-
+		// Unresolved means the directory is not in the table and no listing can settle it, which is the answer for a
+		// directory the session was told to keep out of the table. Treated the same as a definite no.
 		if (exists != DirectoryTable::Exists_Yes)
 			return false;
 
@@ -2988,6 +3096,9 @@ namespace uba
 		if (!FlushWrittenFiles(pi))
 			return false;
 
+		if (pi.m_startInfo.trackInputs && !SendProcessInputs(pi))
+			return false;
+
 		if (m_shouldSendLogToServer)
 			SendLogFilesToServer(pi);
 
@@ -3004,21 +3115,28 @@ namespace uba
 		writer.WriteBool(true);
 		writer.WriteU32(pi.m_id);
 		writer.WriteU32(prevExitCode);
+		// Log lines of the finished process, so the session trace can attribute them to the block that produced them
+		u32* lineCount = (u32*)writer.AllocWrite(sizeof(u32));
+		*lineCount = prevExitCode != 0 ? WriteLogLines(writer, pi) : 0;
 		processStats.Write(writer);
 		writer.WriteBytes(statsReader.GetPositionData(), statsReader.GetLeft());
 
 		pi.m_exitCode = prevExitCode;
-		if (m_processFinished)
-			m_processFinished(&process);
+		// Reported once the finished action is followed by a next one; otherwise the process exits and its exit callback reports it
+		auto reportFinished = [&]() { if (m_processFinished) m_processFinished(&process); };
 
 		if (!msg.Send(reader, m_stats.customMsg))
 			return false;
 		if (HandleGetNextResponse(reader, pi.m_id, outNewProcess, outShouldExit, outNextProcess))
+		{
+			reportFinished();
 			return SendUpdateDirectoryTable(reader.Reset());
+		}
 
 
+		// No next process and no wait requested; the process exits normally
 		if (!timeoutMs)
-			return false;
+			return true;
 
 		SetProcessAsIdle(pi, statsReader, prevExitCode);
 
@@ -3049,7 +3167,10 @@ namespace uba
 		lock.Leave();
 
 		if (outNewProcess)
+		{
+			reportFinished();
 			return SendUpdateDirectoryTable(reader.Reset());
+		}
 
 		if (!m_remoteExecutionEnabled)
 			outShouldExit = true;
@@ -3168,6 +3289,42 @@ namespace uba
 		return true;
 	}
 
+	bool SessionClient::CheckRemapping(ProcessImpl& process, BinaryReader& reader, BinaryWriter& writer)
+	{
+		StringBuffer<> fileName;
+		reader.ReadString(fileName);
+		StringKey fileNameKey = reader.ReadStringKey();
+		UBA_ASSERT(fileNameKey != StringKeyZero);
+
+		auto wg = MakeGuard([&]() { writer.WriteU32(GetFileMappingSize()); });
+
+		if (process.IsCancelled())
+			return false;
+
+		SCOPED_FUTEX(m_fileMappingTableLookupLock, lookupLock);
+		auto findIt = m_fileMappingTableLookup.find(fileNameKey);
+		FileMappingEntry* entry = findIt != m_fileMappingTableLookup.end() ? &findIt->second : nullptr;
+		lookupLock.Leave();
+		if (entry)
+		{
+			SCOPED_FUTEX(entry->lock, entryLock);
+			if (entry->handled && entry->success && entry->memoryHandle.IsValid())
+			{
+				if (entry->canBeFreed)
+					RegisterUsedFileMapping(process, fileNameKey, *entry, fileName);
+				return true;
+			}
+		}
+
+		// A freed mapping has to be recreated from the cas file, the original file only exists on the host
+		TrackWorkScope tws(m_workManager, AsView(TC("CheckRemapping")), ColorWork);
+		tws.AddHint(fileName);
+		CreateFileResponse out;
+		if (!CreateFileForRead(out, tws, fileName, fileNameKey, process, *process.m_startInfo.rules))
+			return m_logger.Warning(TC("Failed to remap %s"), fileName.data);
+		return true;
+	}
+
 
 	bool SessionClient::FlushWrittenFiles(ProcessImpl& process)
 	{
@@ -3273,7 +3430,7 @@ namespace uba
 
 				++foundCount;
 				StringBuffer<> logStr;
-				logStr.Appendf(TC("File %s found in directory table at offset %u of %u while searching for matches for %s (File size %llu attr %u)"), path.data, dirOffset, dirTable.m_memorySize, searchString.data, info.size, info.attributes);
+				logStr.Appendf(TC("File %s found in directory table at offset %u of %u while searching for matches for %s (File size %llu attr %u)"), path.data, dirOffset, dirTable.m_memorySize.load(), searchString.data, info.size, info.attributes);
 				process.LogLine(false, logStr.data, logType);
 
 				StringKey fileNameKey = ToStringKey(path);
@@ -3358,7 +3515,7 @@ namespace uba
 	void SessionClient::TraceSessionUpdate()
 	{
 		if (m_loop && m_sendPing)
-			SendPing(m_memAvail, m_memTotal);
+			SendPing(m_memAvail, m_memTotal, m_memPhysicalAvail, m_memPhysicalTotal, m_memPageFileInUse, m_memPageFileTotal);
 
 		// TODO: There should be some sort of log entry if we have a process that has done no progress for 30 minutes
 
@@ -3378,7 +3535,7 @@ namespace uba
 		}
 
 		// send and recv are swapped on purpose because that is how visualizer is visualizing 
-		m_trace.SessionUpdate(0, 0, send, recv, m_lastPing, m_memAvail, m_memTotal, m_cpuUsage);
+		m_trace.SessionUpdate(0, 0, send, recv, m_lastPing, m_memAvail, m_memTotal, m_memPhysicalAvail, m_memPhysicalTotal, m_memPageFileInUse, m_memPageFileTotal, m_cpuUsage);
 
 		#if UBA_TRACK_SHARED_MEMORY_ALLOCATIONS
 		m_sharedMemory.TraceStats(m_trace, 30);

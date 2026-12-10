@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 	GPUBitonicSort.cpp: Implementation of bitonic sort on the GPU.
@@ -43,6 +44,11 @@ END_GLOBAL_SHADER_PARAMETER_STRUCT()
 IMPLEMENT_GLOBAL_SHADER_PARAMETER_STRUCT(FBitonicSortParameters, "BitonicSortUB");
 
 using FBitonicSortUniformBufferRef = TUniformBufferRef<FBitonicSortParameters>;
+
+bool CanUseBitonicSort()
+{
+	return GRHISupportsRWTextureBuffers && GMaxWorkGroupInvocations >= BITONIC_THREAD_COUNT;
+}
 
 class FBitonicUseWaveOps : SHADER_PERMUTATION_BOOL("BITONIC_USE_WAVE_OPS");
 
@@ -104,6 +110,15 @@ public:
 
 	static EShaderPermutationPrecacheRequest ShouldPrecachePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
+		if (!GRHISupportsRWTextureBuffers)
+		{
+			return EShaderPermutationPrecacheRequest::NotUsed;
+		}
+		if (!CanUseBitonicSort())
+		{
+			return EShaderPermutationPrecacheRequest::NotUsed;   // groups wider than the device allows (BITONIC_THREAD_COUNT)
+		}
+
 		FPermutationDomain PermutationVector(Parameters.PermutationId);
 		if (PermutationVector.Get<FBitonicUseWaveOps>() && !UseWaveOps(GMaxRHIShaderPlatform))
 		{
@@ -176,6 +191,20 @@ public:
 		SetBitonicSortShaderCompilerEnvironment(Parameters, OutEnvironment);
 	}
 
+	static EShaderPermutationPrecacheRequest ShouldPrecachePermutation(const FGlobalShaderPermutationParameters& Parameters)
+	{
+		if (!GRHISupportsRWTextureBuffers)
+		{
+			return EShaderPermutationPrecacheRequest::NotUsed;
+		}
+		if (!CanUseBitonicSort())
+		{
+			return EShaderPermutationPrecacheRequest::NotUsed;   // groups wider than the device allows (BITONIC_THREAD_COUNT)
+		}
+
+		return EShaderPermutationPrecacheRequest::Precached;
+	}
+
 	FBitonicSortGlobalMergeCS() = default;
 
 	explicit FBitonicSortGlobalMergeCS(const ShaderMetaType::CompiledShaderInitializerType& Initializer)
@@ -239,6 +268,15 @@ public:
 
 	static EShaderPermutationPrecacheRequest ShouldPrecachePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
+		if (!GRHISupportsRWTextureBuffers)
+		{
+			return EShaderPermutationPrecacheRequest::NotUsed;
+		}
+		if (!CanUseBitonicSort())
+		{
+			return EShaderPermutationPrecacheRequest::NotUsed;   // groups wider than the device allows (BITONIC_THREAD_COUNT)
+		}
+
 		FPermutationDomain PermutationVector(Parameters.PermutationId);
 		if (PermutationVector.Get<FBitonicUseWaveOps>() && !UseWaveOps(GMaxRHIShaderPlatform))
 		{

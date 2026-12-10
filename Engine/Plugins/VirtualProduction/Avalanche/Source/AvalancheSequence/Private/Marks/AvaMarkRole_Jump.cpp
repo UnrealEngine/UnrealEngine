@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "AvaMarkRole_Jump.h"
 #include "Math/NumericLimits.h"
@@ -51,10 +52,12 @@ EAvaMarkRoleReply FAvaMarkRole_Jump::Execute()
 
 	const TArray<int32>& Frames = Mark->Frames;
 
+	const int32 MarkedFrameStart = Context->GetMarkedFrame().GetStartFrame().Value;
+
 	// Figure out the nearest Mark from current position with the given Label
 	for (int32 Index = 0; Index < Frames.Num(); ++Index)
 	{
-		int32 DeltaFrame = Frames[Index] - Context->GetMarkedFrame().FrameNumber.Value;
+		int32 DeltaFrame = Frames[Index] - MarkedFrameStart;
 
 		if (CheckDirection == EAvaMarkDirection::Forwards && DeltaFrame < 0)
 		{

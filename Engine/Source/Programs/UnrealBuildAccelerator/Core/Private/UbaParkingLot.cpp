@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "UbaParkingLot.h"
 
@@ -18,12 +19,10 @@
 #include <sys/syscall.h>
 #include <time.h>
 #include <unistd.h>
-#endif
-
-#if !(PLATFORM_WINDOWS || PLATFORM_LINUX)
-#include <chrono>
-#include <condition_variable>
-#include <mutex>
+#elif PLATFORM_MAC
+#include <errno.h>
+#include <os/os_sync_wait_on_address.h>
+#include <time.h>
 #endif
 
 namespace uba::ParkingLot::Private
@@ -57,74 +56,42 @@ namespace uba::ParkingLot::Private
 
 		inline void Reset()
 		{
-			#if PLATFORM_WINDOWS || PLATFORM_LINUX
 			state.store(0, std::memory_order_relaxed);
-			#else
-			std::unique_lock selfLock(lock);
-			shouldWait = true;
-			#endif
 		}
 
 		inline bool Poll()
 		{
-			#if PLATFORM_WINDOWS || PLATFORM_LINUX
 			return !!state.load(std::memory_order_acquire);
-			#else
-			std::unique_lock selfLock(lock);
-			return !shouldWait;
-			#endif
 		}
 
 		inline void Wait()
 		{
-			#if PLATFORM_WINDOWS || PLATFORM_LINUX
 			if (!state.load(std::memory_order_acquire))
 				WaitSlow();
-			#else
-			std::unique_lock selfLock(lock);
-			condition.wait(selfLock, [this] { return !shouldWait; });
-			#endif
 		}
 
 		inline bool WaitFor(u32 waitTime)
 		{
-			#if PLATFORM_WINDOWS || PLATFORM_LINUX
 			return state.load(std::memory_order_acquire) || WaitForSlow(waitTime);
-			#else
-			if (waitTime == 0xffffffff)
-				return Wait(), true;
-
-			std::unique_lock selfLock(lock);
-			if (waitTime == 0)
-				return !shouldWait;
-			return condition.wait_for(selfLock, std::chrono::milliseconds(waitTime), [this] { return !shouldWait; });
-			#endif
 		}
 
 		void Notify()
 		{
-			#if PLATFORM_WINDOWS || PLATFORM_LINUX
 			if (state.exchange(1, std::memory_order_release) == 0)
 			{
 				#if PLATFORM_WINDOWS
 				WakeByAddressSingle((void*)&state);
 				#elif PLATFORM_LINUX
 				syscall(SYS_futex, &state, FUTEX_WAKE_PRIVATE, INT_MAX, nullptr, nullptr, 0);
+				#elif PLATFORM_MAC
+				os_sync_wake_by_address_all(&state, sizeof(u32), OS_SYNC_WAKE_BY_ADDRESS_NONE);
 				#else
 				#error
 				#endif
 			}
-			#else
-			// The lock must be held by Notify() until it is finished accessing its members, otherwise a waiting thread
-			// may destroy the event after its wait but before Notify() has finished.
-			std::unique_lock selfLock(lock);
-			shouldWait = false;
-			condition.notify_one();
-			#endif
 		}
 
 	private:
-		#if PLATFORM_WINDOWS || PLATFORM_LINUX
 		UBA_NOINLINE void WaitSlow()
 		{
 			for (;;)
@@ -137,6 +104,8 @@ namespace uba::ParkingLot::Private
 				WaitOnAddress(&state, &localState, sizeof(u32), INFINITE);
 				#elif PLATFORM_LINUX
 				syscall(SYS_futex, &state, FUTEX_WAIT_PRIVATE, 0, nullptr, nullptr, 0);
+				#elif PLATFORM_MAC
+				os_sync_wait_on_address(&state, 0, sizeof(u32), OS_SYNC_WAIT_ON_ADDRESS_NONE);
 				#else
 				#error
 				#endif
@@ -156,6 +125,10 @@ namespace uba::ParkingLot::Private
 			struct timespec waitTimeSpec;
 			const struct timespec* waitTimeSpecPtr = MsToTimeSpec(waitTimeMs, waitTimeSpec);
 			const bool timedOut = syscall(SYS_futex, &state, FUTEX_WAIT_PRIVATE, 0, waitTimeSpecPtr, nullptr, 0) == -1 && errno == ETIMEDOUT;
+			#elif PLATFORM_MAC
+			if (waitTimeMs == 0xffffffff)
+				return WaitSlow(), true;
+			const bool timedOut = os_sync_wait_on_address_with_timeout(&state, 0, sizeof(u32), OS_SYNC_WAIT_ON_ADDRESS_NONE, OS_CLOCK_MACH_ABSOLUTE_TIME, u64(waitTimeMs) * 1'000'000) == -1 && errno == ETIMEDOUT;
 			#else
 			#error
 			#endif
@@ -206,20 +179,29 @@ namespace uba::ParkingLot::Private
 				if (syscall(SYS_futex, &state, FUTEX_WAIT_BITSET_PRIVATE, 0, &waitTimeSpec, nullptr, FUTEX_BITSET_MATCH_ANY) == -1 && errno == ETIMEDOUT)
 					return false;
 			}
+			#elif PLATFORM_MAC
+			// CLOCK_UPTIME_RAW is the mach_absolute_time clock that the kernel uses for the timeout.
+			const u64 endTimeNs = clock_gettime_nsec_np(CLOCK_UPTIME_RAW) + u64(waitTimeMs) * 1'000'000;
+
+			for (;;)
+			{
+				if (state.load(std::memory_order_acquire))
+					return true;
+
+				const u64 curTimeNs = clock_gettime_nsec_np(CLOCK_UPTIME_RAW);
+				if (endTimeNs <= curTimeNs)
+					return false;
+
+				if (os_sync_wait_on_address_with_timeout(&state, 0, sizeof(u32), OS_SYNC_WAIT_ON_ADDRESS_NONE, OS_CLOCK_MACH_ABSOLUTE_TIME, endTimeNs - curTimeNs) == -1 && errno == ETIMEDOUT)
+					return !!state.load(std::memory_order_acquire);
+			}
 			#else
 			#error
 			#endif
 		}
-		#endif
 
-		#if PLATFORM_WINDOWS || PLATFORM_LINUX
 		// 0 = Reset, 1 = Notified
 		std::atomic<u32> state = 0;
-		#else
-		std::mutex lock;
-		std::condition_variable condition;
-		bool shouldWait = true;
-		#endif
 	};
 } // uba::ParkingLot::Private
 
@@ -235,16 +217,7 @@ namespace uba::ParkingLot
 		// Null until UnlockSlow() has traversed from the tail to fill in next pointers.
 		WordMutexQueueNode* next = nullptr;
 
-		#if PLATFORM_MAC
-		// Reference a thread-local event to avoid creating and destroying an event on every contended lock.
-		Private::PlatformManualResetEvent& event = []() -> Private::PlatformManualResetEvent&
-		{
-			thread_local Private::PlatformManualResetEvent tlsEvent;
-			return tlsEvent;
-		}();
-		#else
 		Private::PlatformManualResetEvent event;
-		#endif
 	};
 
 	bool WordMutex::TryEnter()
@@ -657,9 +630,10 @@ namespace uba::ParkingLot::Private
 	enum class ExecutingFunction : u8
 	{
 		None = 0,
-		BeforeWait = 1,
-		CanWait = 2,
-		OnWakeState = 3,
+		WaitOnEvent = 1,
+		BeforeWait = 2,
+		CanWait = 3,
+		OnWakeState = 4,
 	};
 
 	const tchar* LexToString(ExecutingFunction function)
@@ -668,6 +642,7 @@ namespace uba::ParkingLot::Private
 		{
 		default:
 		case ExecutingFunction::None: return TC("None");
+		case ExecutingFunction::WaitOnEvent: return TC("WaitOnEvent");
 		case ExecutingFunction::BeforeWait: return TC("BeforeWait");
 		case ExecutingFunction::CanWait: return TC("CanWait");
 		case ExecutingFunction::OnWakeState: return TC("OnWakeState");
@@ -865,7 +840,6 @@ namespace uba::ParkingLot::Private
 
 	public:
 		static Bucket& FindOrCreateBucket(const void* address, DynamicUniqueLock<WordMutex>& outLock);
-		static Bucket* FindBucket(const void* address, DynamicUniqueLock<WordMutex>& outLock);
 
 		static void Reserve(u32 threadCount);
 
@@ -916,33 +890,6 @@ namespace uba::ParkingLot::Private
 
 			// Restart because the table was resized since it was loaded above.
 			outLock.Leave();
-		}
-	}
-
-	Bucket* Table::FindBucket(const void* address, DynamicUniqueLock<WordMutex>& outLock)
-	{
-		const u32 hash = HashAddress(address);
-
-		for (;;)
-		{
-			if (Table* table = globalTable.load(std::memory_order_acquire))
-			{
-				const u32 index = hash % table->bucketCount;
-				if (Bucket* bucket = table->buckets[index].load(std::memory_order_acquire))
-				{
-					outLock = bucket->LockDynamic();
-
-					if (table == globalTable.load(std::memory_order_acquire))
-					{
-						return bucket;
-					}
-
-					// Restart because the table was resized since it was loaded above.
-					outLock = {};
-					continue;
-				}
-			}
-			return nullptr;
 		}
 	}
 
@@ -1154,7 +1101,7 @@ namespace uba::ParkingLot::Private
 
 		RefCountPtr<Thread> self = ThreadLocalData::Get();
 
-		UBA_ASSERTF(!self->waitAddress.load(std::memory_order_relaxed), TC("waitAddress must be null. This can happen if Wait is called by BeforeWait."));
+		UBA_ASSERT(!self->waitAddress.load(std::memory_order_relaxed));
 		UBA_ASSERTF(self->wakeToken == 0, TC("wakeToken must be 0. This is an error in ParkingLot."));
 
 		WaitState state;
@@ -1185,7 +1132,10 @@ namespace uba::ParkingLot::Private
 		}
 
 		// Wait until the thread has been dequeued.
-		self->event.Wait();
+		{
+			GuardValue guardActive(parkingLotExecutingFunction, ExecutingFunction::WaitOnEvent);
+			self->event.Wait();
+		}
 
 		// waitAddress is reset when the thread is dequeued.
 		UBA_ASSERT(!self->waitAddress.load(std::memory_order_relaxed));
@@ -1213,7 +1163,7 @@ namespace uba::ParkingLot::Private
 
 		RefCountPtr<Thread> self = ThreadLocalData::Get();
 
-		UBA_ASSERTF(!self->waitAddress.load(std::memory_order_relaxed), TC("waitAddress must be null. This can happen if Wait is called by BeforeWait."));
+		UBA_ASSERT(!self->waitAddress.load(std::memory_order_relaxed));
 		UBA_ASSERTF(self->wakeToken == 0, TC("wakeToken must be 0. This is an error in ParkingLot."));
 
 		WaitState state;
@@ -1244,11 +1194,15 @@ namespace uba::ParkingLot::Private
 		}
 
 		// Wait until the timeout or until the thread has been dequeued.
-		waitOnEvent(waitOnEventContext, self->event);
-
-		// waitAddress is reset when the thread is dequeued.
-		if (!self->waitAddress.load(std::memory_order_relaxed))
 		{
+			GuardValue guardActive(parkingLotExecutingFunction, ExecutingFunction::WaitOnEvent);
+			waitOnEvent(waitOnEventContext, self->event);
+		}
+
+		// There is nothing more to do if the event was notified.
+		if (self->event.Poll())
+		{
+			UBA_ASSERT(!self->waitAddress.load(std::memory_order_relaxed));
 			state.didWake = true;
 			state.wakeToken = self->wakeToken;
 			self->wakeToken = 0;
@@ -1258,9 +1212,10 @@ namespace uba::ParkingLot::Private
 		// The timeout was reached and the thread needs to dequeue itself.
 		// This can race with a call to wake a thread, which means Self is unsafe to access outside of the lock.
 		bool didDequeue = false;
-		if (DynamicUniqueLock<WordMutex> bucketLock; Bucket* bucket = Table::FindBucket(address, bucketLock))
 		{
-			bucket->DequeueIf([self = &*self, &didDequeue](Thread* thread)
+			DynamicUniqueLock<WordMutex> bucketLock;
+			Bucket& bucket = Table::FindOrCreateBucket(address, bucketLock);
+			bucket.DequeueIf([self = &*self, &didDequeue](Thread* thread)
 			{
 				if (thread == self)
 				{
@@ -1273,10 +1228,13 @@ namespace uba::ParkingLot::Private
 		}
 
 		// The thread did not dequeue itself, which means that we need to wait until the other thread
-		// has finished waking this thread by setting its wait address to null.
+		// has finished waking this thread by notifying its event.
 		if (!didDequeue)
 		{
-			self->event.Wait();
+			{
+				GuardValue guardActive(parkingLotExecutingFunction, ExecutingFunction::WaitOnEvent);
+				self->event.Wait();
+			}
 			state.didWake = true;
 			state.wakeToken = self->wakeToken;
 			self->wakeToken = 0;
@@ -1363,9 +1321,10 @@ namespace uba::ParkingLot
 		//Vector<RefCountPtr<FThread>, TInlineAllocator<128>> wakeThreads;
 		Vector<RefCountPtr<Thread>> wakeThreads;
 
-		if (DynamicUniqueLock<WordMutex> bucketLock; Bucket* bucket = Table::FindBucket(address, bucketLock))
 		{
-			bucket->DequeueIf([address, &wakeThreads, wakeCount](Thread* thread)
+			DynamicUniqueLock<WordMutex> bucketLock;
+			Bucket& bucket = Table::FindOrCreateBucket(address, bucketLock);
+			bucket.DequeueIf([address, &wakeThreads, wakeCount](Thread* thread)
 			{
 				if (thread->waitAddress.load(std::memory_order_relaxed) == address)
 				{

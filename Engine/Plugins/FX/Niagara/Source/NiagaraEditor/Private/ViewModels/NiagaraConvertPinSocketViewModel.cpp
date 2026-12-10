@@ -1,6 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "NiagaraConvertPinSocketViewModel.h"
+
+#include "NiagaraTrace.h"
+#include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "NiagaraConvertPinViewModel.h"
 #include "NiagaraConvertNodeViewModel.h"
 #include "NiagaraNodeConvert.h"
@@ -18,6 +22,8 @@ FNiagaraConvertPinSocketViewModel::FNiagaraConvertPinSocketViewModel(
 	EEdGraphPinDirection InDirection,
 	int32 InTypeTraversalDepth)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(FNiagaraConvertPinSocketViewModel::FNiagaraConvertPinSocketViewModel, NiagaraChannel);
+
 	OwnerPinViewModel = InOwnerPinViewModel;
 	OwnerPinSocketViewModel = InOwnerPinSocketViewModel;
 	Name = InName;
@@ -415,6 +421,8 @@ void FNiagaraConvertPinSocketViewModel::ConstructDisplayPathText()
 
 void FNiagaraConvertPinSocketViewModel::RefreshIsConnected() const
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(FNiagaraConvertPinSocketViewModel::RefreshIsConnected, NiagaraChannel);
+
 	TSharedPtr<FNiagaraConvertNodeViewModel> OwnerConvertNodeViewModel = GetOwnerConvertNodeViewModel();
 	bIsConnected = OwnerConvertNodeViewModel.IsValid() && OwnerConvertNodeViewModel->IsSocketConnected(this->AsShared());
 }

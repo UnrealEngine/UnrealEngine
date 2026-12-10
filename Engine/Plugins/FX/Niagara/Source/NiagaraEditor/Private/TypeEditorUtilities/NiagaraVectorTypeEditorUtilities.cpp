@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "NiagaraVectorTypeEditorUtilities.h"
 
@@ -7,7 +8,9 @@
 #include "NiagaraEditorStyle.h"
 #include "NiagaraTypes.h"
 
+#include "Misc/AxisDisplayInfo.h"
 #include "Misc/DefaultValueHelper.h"
+#include "Settings/EditorStyleSettings.h"
 #include "Widgets/Input/SVectorInputBox.h"
 
 class SNiagaraVectorParameterEditorBase : public SNiagaraParameterEditor
@@ -32,8 +35,23 @@ public:
 	virtual bool CanChangeContinuously() const override { return true; }
 	
 protected:
-	virtual float GetValue(int32 Index) const = 0;
+	template<typename TVectorType>
+	TVectorType ConvertValue(const TVectorType& InVector) const
+	{
+		static_assert(std::is_same_v<TVectorType, FVector3f> || std::is_same_v<TVectorType, FVector4f>, "ConvertValue only supports FVector3f and FVector4f");
 
+		const bool bUsingLuf = AxisDisplayInfo::GetAxisDisplayCoordinateSystem() == EAxisList::LeftUpForward;
+		if(!bUsingLuf)
+		{
+			return InVector;
+		}
+
+		TVectorType ConvertedVector = InVector;
+		ConvertedVector.Y = FMath::IsNearlyEqual(ConvertedVector.Y, 0.f) ? 0.f : -ConvertedVector.Y;
+		return ConvertedVector;
+	}
+
+	virtual float GetValue(int32 Index) const = 0;
 	virtual void SetValue(int32 Index, float Value) = 0;
 
 private:
@@ -96,12 +114,20 @@ private:
 		if (ChannelCount == 2)
 		{
 			SNumericVectorInputBox2::FArguments Vector2Args = CreateBaseArgs<SNumericVectorInputBox2::FArguments, FVector2f>(DisplayUnit, WidgetCustomization);
+			Vector2Args
+				.XColor(GetDefault<UEditorStyleSettings>()->XAxisColor)
+				.YColor(GetDefault<UEditorStyleSettings>()->YAxisColor);
 			return SArgumentNew(Vector2Args, SNumericVectorInputBox2);
 		}
 		if (ChannelCount == 3)
 		{
 			SNumericVectorInputBox3::FArguments Vector3Args = CreateBaseArgs<SNumericVectorInputBox3::FArguments, FVector3f>(DisplayUnit, WidgetCustomization);
 			SetZArgs(Vector3Args);
+			Vector3Args
+				.Swizzle(AxisDisplayInfo::GetTransformAxisSwizzle())
+				.XDisplayName(AxisDisplayInfo::GetAxisDisplayName(EAxisList::Forward))
+				.YDisplayName(AxisDisplayInfo::GetAxisDisplayName(EAxisList::Left))
+				.ZDisplayName(AxisDisplayInfo::GetAxisDisplayName(EAxisList::Up));
 			return SArgumentNew(Vector3Args, SNumericVectorInputBox3);
 		}
 		if (ChannelCount == 4)
@@ -109,6 +135,11 @@ private:
 			SNumericVectorInputBox4::FArguments Vector4Args = CreateBaseArgs<SNumericVectorInputBox4::FArguments, FVector4f>(DisplayUnit, WidgetCustomization);
 			SetZArgs(Vector4Args);
 			SetWArgs(Vector4Args);
+			Vector4Args
+				.Swizzle(AxisDisplayInfo::GetTransformAxisSwizzle())
+				.XDisplayName(AxisDisplayInfo::GetAxisDisplayName(EAxisList::Forward))
+				.YDisplayName(AxisDisplayInfo::GetAxisDisplayName(EAxisList::Left))
+				.ZDisplayName(AxisDisplayInfo::GetAxisDisplayName(EAxisList::Up));
 			return SArgumentNew(Vector4Args, SNumericVectorInputBox4);
 		}
 		return SNullWidget::NullWidget;
@@ -254,12 +285,13 @@ public:
 protected:
 	virtual float GetValue(int32 Index) const override
 	{
-		return VectorValue[Index];
+		return ConvertValue(VectorValue)[Index];
 	}
 
 	virtual void SetValue(int32 Index, float Value) override
 	{
 		VectorValue[Index] = Value;
+		VectorValue = ConvertValue(VectorValue);
 	}
 
 private:
@@ -336,12 +368,13 @@ public:
 protected:
 	virtual float GetValue(int32 Index) const override
 	{
-		return VectorValue[Index];
+		return ConvertValue(VectorValue)[Index];
 	}
 
 	virtual void SetValue(int32 Index, float Value) override
 	{
 		VectorValue[Index] = Value;
+		VectorValue = ConvertValue(VectorValue);
 	}
 
 private:

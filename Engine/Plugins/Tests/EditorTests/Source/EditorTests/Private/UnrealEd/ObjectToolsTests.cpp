@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "ObjectToolsTests.h"
 
@@ -12,6 +13,8 @@
 #include "Tests/AutomationTestSettings.h"
 #include "Tests/AutomationEditorCommon.h"
 #include "Tests/AutomationCommon.h"
+#include "UObject/GCObject.h"
+#include "UObject/WeakObjectPtrTemplates.h"
 
 
 class FObjectToolsTests_GatherObjectReferencersForDeletionTestBase : public FAutomationTestBase
@@ -316,6 +319,140 @@ bool FObjectToolsTests_ForceDeleteObjects::RunTest(const FString&)
 		ObjectTools::ForceDeleteObjects({ ObjectInPackageA, ObjectInPackageB }),
 		2
 	);
+
+	return true;
+}
+
+namespace UE::Editor::ObjectToolsTests::Private
+{
+	struct FTestObjectReferenceHolder : public FGCObject
+	{
+		TObjectPtr<UObject> Object;
+
+		virtual void AddReferencedObjects(FReferenceCollector& Collector) override
+		{
+			Collector.AddReferencedObject(Object);
+		}
+
+		virtual FString GetReferencerName() const override
+		{
+			return TEXT("FTestObjectReferenceHolder");
+		}
+	};
+
+	struct FAssetWithSubobject
+	{
+		UObjectToolsTestObject* Asset = nullptr;
+		UObjectToolsTestObject* Subobject = nullptr;
+	};
+
+	FAssetWithSubobject CreateAssetWithSubobject()
+	{
+		const FName PackageName = MakeUniqueObjectName(nullptr, UPackage::StaticClass(), TEXT("/Engine/Editor/ObjectToolsTests/ForceDeleteObjects"));
+		UPackage* const Package = NewObject<UPackage>(nullptr, PackageName, RF_Transient);
+
+		FAssetWithSubobject Result;
+		Result.Asset = NewObject<UObjectToolsTestObject>(Package, NAME_None, RF_Transactional | RF_Standalone);
+		Result.Subobject = NewObject<UObjectToolsTestObject>(Result.Asset);
+		Result.Asset->StrongReference = Result.Subobject;
+		return Result;
+	}
+
+	constexpr bool bShowDeleteConfirmation = false;
+	constexpr int32 ExpectedNumDeletedObjects = 1;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FObjectToolsTests_ForceDeleteExternalReferences_SubobjectReferencedByObject,
+	"Editor.ObjectTools.ForceDeleteExternalReferences.SubobjectReferencedByObject",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter);
+
+bool FObjectToolsTests_ForceDeleteExternalReferences_SubobjectReferencedByObject::RunTest(const FString&)
+{
+	using namespace UE::Editor::ObjectToolsTests::Private;
+
+	const FAssetWithSubobject AssetWithSubobject = CreateAssetWithSubobject();
+	const TWeakObjectPtr<UObjectToolsTestObject> WeakAsset = AssetWithSubobject.Asset;
+
+	UObjectToolsTestObject* const Referencer = NewObject<UObjectToolsTestObject>(GetTransientPackage());
+	Referencer->AddToRoot();
+	ON_SCOPE_EXIT
+	{
+		Referencer->RemoveFromRoot();
+	};
+	Referencer->StrongReference = AssetWithSubobject.Subobject;
+
+	TestEqual(
+		TEXT("ForceDeleteObjects should delete an asset whose subobject is referenced by an object in another package"),
+		ObjectTools::ForceDeleteObjects({ AssetWithSubobject.Asset }, bShowDeleteConfirmation),
+		ExpectedNumDeletedObjects);
+	TestFalse(TEXT("The deleted asset should be gone"), WeakAsset.IsValid());
+	TestTrue(TEXT("The referencer should survive the delete"), IsValid(Referencer));
+	TestNull(TEXT("The referencer's reference to the subobject should be nulled"), Referencer->StrongReference.Get());
+
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FObjectToolsTests_ForceDeleteExternalReferences_SubobjectReferencedByGCObject,
+	"Editor.ObjectTools.ForceDeleteExternalReferences.SubobjectReferencedByGCObject",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter);
+
+bool FObjectToolsTests_ForceDeleteExternalReferences_SubobjectReferencedByGCObject::RunTest(const FString&)
+{
+	using namespace UE::Editor::ObjectToolsTests::Private;
+
+	const FAssetWithSubobject AssetWithSubobject = CreateAssetWithSubobject();
+
+	FTestObjectReferenceHolder ReferenceHolder;
+	ReferenceHolder.Object = AssetWithSubobject.Subobject;
+
+	TestEqual(
+		TEXT("ForceDeleteObjects should delete an asset whose subobject is referenced by an FGCObject"),
+		ObjectTools::ForceDeleteObjects({ AssetWithSubobject.Asset }, bShowDeleteConfirmation),
+		ExpectedNumDeletedObjects);
+	TestNull(TEXT("The FGCObject reference to the subobject should be nulled"), ReferenceHolder.Object.Get());
+
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FObjectToolsTests_ForceDeleteExternalReferences_AssetReferencedByGCObject,
+	"Editor.ObjectTools.ForceDeleteExternalReferences.AssetReferencedByGCObject",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter);
+
+bool FObjectToolsTests_ForceDeleteExternalReferences_AssetReferencedByGCObject::RunTest(const FString&)
+{
+	using namespace UE::Editor::ObjectToolsTests::Private;
+
+	const FAssetWithSubobject AssetWithSubobject = CreateAssetWithSubobject();
+
+	FTestObjectReferenceHolder ReferenceHolder;
+	ReferenceHolder.Object = AssetWithSubobject.Asset;
+
+	TestEqual(
+		TEXT("ForceDeleteObjects should delete an asset referenced by an FGCObject"),
+		ObjectTools::ForceDeleteObjects({ AssetWithSubobject.Asset }, bShowDeleteConfirmation),
+		ExpectedNumDeletedObjects);
+
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FObjectToolsTests_ForceDeleteExternalReferences_NoExternalReference,
+	"Editor.ObjectTools.ForceDeleteExternalReferences.NoExternalReference",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter);
+
+bool FObjectToolsTests_ForceDeleteExternalReferences_NoExternalReference::RunTest(const FString&)
+{
+	using namespace UE::Editor::ObjectToolsTests::Private;
+
+	const FAssetWithSubobject AssetWithSubobject = CreateAssetWithSubobject();
+
+	TestEqual(
+		TEXT("ForceDeleteObjects should delete an unreferenced asset"),
+		ObjectTools::ForceDeleteObjects({ AssetWithSubobject.Asset }, bShowDeleteConfirmation),
+		ExpectedNumDeletedObjects);
 
 	return true;
 }

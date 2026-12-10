@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "UbaSynchronization.h"
 #if UBA_USE_PARKINGLOT
@@ -211,7 +212,6 @@ namespace uba
 				{
 					continue;
 				}
-				currentState |= mayHaveWaitingLockFlag;
 			}
 
 			// Wait if the state has not changed. Either way, loop back and try to acquire the lock after trying to wait.

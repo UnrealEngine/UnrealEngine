@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -8,6 +9,7 @@
 
 class UEdGraphPin;
 class UObject;
+struct FEdGraphPinType;
 
 
 /** 
@@ -26,4 +28,10 @@ public:
 	virtual bool Equal(const UCustomizableObjectNode& Node, const UEdGraphPin& OldPin, const UEdGraphPin& NewPin) const;
 	
 	virtual void RemapPins(const UCustomizableObjectNode& Node, const TArray<UEdGraphPin*>& OldPins, const TArray<UEdGraphPin*>& NewPins, TMap<UEdGraphPin*, UEdGraphPin*>& PinsToRemap, TArray<UEdGraphPin*>& PinsToOrphan) override;
+
+protected:
+
+	/** Pin type equality, except that a pin with the removed passthrough texture category matches a Texture Object pin.
+	 * Old pins keep that category until the PassthroughTexturePinsAsObjects fixup, and earlier fixups reconstruct nodes with Texture Object pins. */
+	static bool PinTypesMatch(const FEdGraphPinType& OldPinType, const FEdGraphPinType& NewPinType);
 };

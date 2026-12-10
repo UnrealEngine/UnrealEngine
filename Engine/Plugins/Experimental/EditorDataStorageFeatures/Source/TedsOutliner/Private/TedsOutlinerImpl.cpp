@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "TedsOutlinerImpl.h"
 
@@ -784,9 +785,11 @@ void FTedsOutlinerImpl::RegenerateColumns(const Outliner::FTedsOutlinerColumnDes
 								{
 									return MakeShared<FTedsSceneOutlinerItemLabelColumn>(Params);
 								}
-									
-								IUiProvider::FWidgetConstructorPtr HeaderConstructor = 
-									TableViewerUtils::CreateHeaderWidgetConstructor(*StorageUi, MetaDataView, ColumnTypes, HeaderPurposeRow);
+
+								// Hardcode the header constructor to always use only the Label column for header construction. If a different
+								// widget is desired, one with a new purpose can be registered and used
+								IUiProvider::FWidgetConstructorPtr HeaderConstructor = TableViewerUtils::CreateHeaderWidgetConstructor(
+									*StorageUi, MetaDataView, { FTypedElementLabelColumn::StaticStruct() }, HeaderPurposeRow);
 	
 								FTedsTableViewerColumn::FSortHandler SortDelegates
 								{
@@ -1308,18 +1311,31 @@ void FTedsOutlinerImpl::RecompileQueries()
 	
 		AdditionalAddObserverQueryDescription.Callback.Function = [this](const FQueryDescription&, const IQueryContext& Context)
 			{
-				FRowHandleArray Rows(FRowHandleArrayView(Context.GetRowHandles(), FRowHandleArrayView::EFlags::IsUnique));
-			
+				AdditionalObserverPendingAddRows.Append(FRowHandleArrayView(Context.GetRowHandles(), FRowHandleArrayView::EFlags::IsUnique));
+
+				if (bAdditionalObserverPendingAddRows)
+				{
+					return;
+				}
+				bAdditionalObserverPendingAddRows = true;
+
 				// Weak ptr in case the Teds Outliner is destroyed before the next tick
 				TWeakPtr<FTedsOutlinerImpl> WeakThis = AsWeak();
 			
 				// We need to defer the add by one frame so the query stack has a chance to update, otherwise the row won't be in the query stack results
 				// and will get treated as not passing the filters and not get added
-				FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([WeakThis, Rows](float)
+				FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([WeakThis](float)
 				{
 					if (TSharedPtr<FTedsOutlinerImpl> TedsOutlinerImpl = WeakThis.Pin())
 					{
-						TedsOutlinerImpl->OnMonitoredRowsAdded(Rows.GetRows());
+						FRowHandleArray DeferredAddRows = MoveTemp(TedsOutlinerImpl->AdditionalObserverPendingAddRows);
+						TedsOutlinerImpl->bAdditionalObserverPendingAddRows = false;
+						if (!DeferredAddRows.IsEmpty())
+						{
+							DeferredAddRows.Sort();
+							DeferredAddRows.MakeUnique();
+							TedsOutlinerImpl->OnMonitoredRowsAdded(DeferredAddRows.GetRows());
+						}
 					}
 					return false;
 				}));

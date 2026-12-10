@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Layers/CompositeLayerPlanarReflection.h"
 
@@ -138,8 +139,9 @@ namespace UE
 					Output = CreateOutputRenderTarget(GraphBuilder, InView, PassContext.OutputViewRect, Input.Texture->Desc, TEXT("CompositePlanarReflection"));
 				}
 
-				FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(InView.GetFeatureLevel());
-				const FScreenPassTextureViewport Viewport(Output);
+				FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(InView.GetShaderPlatform());
+				const FScreenPassTextureViewport InputViewport(Input);
+				const FScreenPassTextureViewport OutputViewport(Output);
 
 				FCompositePlanarReflectionShader::FParameters* Parameters = GraphBuilder.AllocParameters<FCompositePlanarReflectionShader::FParameters>();
 				Parameters->InputTexture = Input.Texture;
@@ -150,10 +152,10 @@ namespace UE
 				TShaderMapRef<FCompositePlanarReflectionShader> PixelShader(GlobalShaderMap);
 				AddDrawScreenPass(
 					GraphBuilder,
-					RDG_EVENT_NAME("Composite.PlanarReflection (%dx%d)", Viewport.Extent.X, Viewport.Extent.Y),
+					RDG_EVENT_NAME("Composite.PlanarReflection (%dx%d)", OutputViewport.Rect.Width(), OutputViewport.Rect.Height()),
 					InView,
-					Viewport,
-					Viewport,
+					OutputViewport,
+					InputViewport,
 					PixelShader,
 					Parameters
 				);
@@ -300,7 +302,7 @@ bool UCompositeLayerPlanarReflection::GetIsActive() const
 		&& !Actors.IsEmpty();
 }
 
-FCompositeCorePassProxy* UCompositeLayerPlanarReflection::GetProxy(const UE::CompositeCore::FPassInputDecl& /*InputDecl*/, FCompositeTraversalContext& InContext, FSceneRenderingBulkObjectAllocator& InFrameAllocator) const
+FCompositeCorePassProxy* UCompositeLayerPlanarReflection::GetProxy(const UE::CompositeCore::FPassInputDecl& InputDecl, FCompositeTraversalContext& InContext, FSceneRenderingBulkObjectAllocator& InFrameAllocator) const
 {
 	using namespace UE::CompositeCore;
 
@@ -315,19 +317,23 @@ FCompositeCorePassProxy* UCompositeLayerPlanarReflection::GetProxy(const UE::Com
 
 	const ResourceId TexId = InContext.FindOrCreateExternalTexture(CaptureComponent->TextureTarget, Metadata);
 
-	FPassInputDecl PassInput;
-	PassInput.Set<FPassExternalResourceDesc>({ TexId });
+	const FPassInputDecl PassInput = GetSharedLayerPassChain(InContext, [this, TexId, &InContext, &InFrameAllocator]()
+	{
+		FPassInputDecl ChainInput;
+		ChainInput.Set<FPassExternalResourceDesc>({ TexId });
 
-	FPlanarReflectionPassProxy* PlanarReflectionProxy = InFrameAllocator.Create<FPlanarReflectionPassProxy>(FPassInputDeclArray{ PassInput });
-	PlanarReflectionProxy->ReflectionStrength = ReflectionStrength;
-	PassInput.Set<const FCompositeCorePassProxy*>(PlanarReflectionProxy);
+		FPlanarReflectionPassProxy* PlanarReflectionProxy = InFrameAllocator.Create<FPlanarReflectionPassProxy>(FPassInputDeclArray{ ChainInput });
+		PlanarReflectionProxy->ReflectionStrength = ReflectionStrength;
+		ChainInput.Set<const FCompositeCorePassProxy*>(PlanarReflectionProxy);
 
-	AddChildPasses(PassInput, InContext, InFrameAllocator, LayerPasses);
+		AddChildPasses(ChainInput, InContext, InFrameAllocator, LayerPasses);
+		return ChainInput;
+	});
 
 	FPassInputDeclArray Inputs;
 	Inputs.SetNum(FixedNumLayerInputs);
 	Inputs[0] = PassInput;
-	Inputs[1] = GetDefaultSecondInput(InContext);
+	Inputs[1] = InputDecl;
 
 	return InFrameAllocator.Create<FMergePassProxy>(MoveTemp(Inputs), GetMergeOperation(InContext), TEXT("PlanarReflection"), ELensDistortionHandling::Disabled);
 }

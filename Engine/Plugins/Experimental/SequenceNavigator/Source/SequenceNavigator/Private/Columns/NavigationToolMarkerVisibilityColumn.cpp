@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Columns/NavigationToolMarkerVisibilityColumn.h"
 #include "Extensions/IMarkerVisibilityExtension.h"
@@ -19,7 +20,7 @@ UE_SEQUENCER_DEFINE_CASTABLE(FNavigationToolMarkerVisibilityColumn)
 
 FText FNavigationToolMarkerVisibilityColumn::GetColumnDisplayNameText() const
 {
-	return LOCTEXT("NavigationToolMarkerVisibilityColumn", "Marker Visibility");
+	return LOCTEXT("NavigationToolMarkerVisibilityColumn", "Mark and Mark Range Visibility");
 }
 
 const FSlateBrush* FNavigationToolMarkerVisibilityColumn::GetIconBrush() const

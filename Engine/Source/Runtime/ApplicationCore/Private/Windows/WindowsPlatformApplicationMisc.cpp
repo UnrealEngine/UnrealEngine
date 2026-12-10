@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Windows/WindowsPlatformApplicationMisc.h"
 #include "Windows/WindowsApplication.h"
@@ -423,6 +424,11 @@ UE_DISABLE_OPTIMIZATION_SHIP
 
 void FWindowsPlatformApplicationMisc::ClipboardCopy(const TCHAR* Str)
 {
+	if (FGenericPlatformApplicationMisc::IsUsingInProcessClipboard())
+	{
+		FGenericPlatformApplicationMisc::InProcessClipboardCopy(Str);
+		return;
+	}
 	if( OpenClipboard(GetActiveWindow()) )
 	{
 		verify(EmptyClipboard());
@@ -448,6 +454,11 @@ void FWindowsPlatformApplicationMisc::ClipboardCopy(const TCHAR* Str)
 
 void FWindowsPlatformApplicationMisc::ClipboardPaste(class FString& Result)
 {
+	if (FGenericPlatformApplicationMisc::IsUsingInProcessClipboard())
+	{
+		FGenericPlatformApplicationMisc::InProcessClipboardPaste(Result);
+		return;
+	}
 	if( OpenClipboard(GetActiveWindow()) )
 	{
 		HGLOBAL GlobalMem = NULL;

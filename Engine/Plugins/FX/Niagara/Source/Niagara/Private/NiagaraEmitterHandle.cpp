@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "NiagaraEmitterHandle.h"
 #include "NiagaraSystem.h"
@@ -7,8 +8,20 @@
 #include "NiagaraScriptSourceBase.h"
 #include "NiagaraCommon.h"
 #include "NiagaraCustomVersion.h"
+#include "NiagaraPlatformSet.h"
+#include "Interfaces/ITargetPlatform.h"
+#include "Interfaces/ITargetPlatformManagerModule.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(NiagaraEmitterHandle)
+
+int32 GNiagaraPruneSystemScriptsOnCook = 1;
+static FAutoConsoleVariableRef CVarNiagaraPruneSystemScriptsOnCook(
+	TEXT("fx.Niagara.CookOut.PruneSystemScripts"),
+	GNiagaraPruneSystemScriptsOnCook,
+	TEXT("When 1, system spawn/update scripts are compiled without data interfaces from\n")
+	TEXT("platform-excluded emitters at cook time (requires bPruneEmittersOnCook on the platform).\n")
+	TEXT("0=disabled (default), 1=enabled.")
+);
 
 const FNiagaraEmitterHandle FNiagaraEmitterHandle::InvalidHandle;
 
@@ -182,6 +195,39 @@ bool FNiagaraEmitterHandle::IsAllowedByScalability() const
 }
 
 #if WITH_EDITORONLY_DATA
+bool FNiagaraEmitterHandle::IsEnabledForTargetPlatform(const ITargetPlatform* TargetPlatform) const
+{
+	if (!GetIsEnabled())
+	{
+		return false;
+	}
+
+	if (TargetPlatform == nullptr || !FNiagaraPlatformSet::ShouldPruneEmittersOnCook(TargetPlatform->IniPlatformName()) || GNiagaraPruneSystemScriptsOnCook == 0)
+	{
+		return true;
+	}
+
+	//-TODO: Support multi-product cook, this requires us to be able to store the code per platform
+	if (IsRunningCookCommandlet() && GetTargetPlatformManagerRef().GetActiveTargetPlatforms().Num() > 1)
+	{
+		static bool GDoLog = true;
+		UE_CLOGF(GDoLog, LogNiagara, Log, "Can not prune emitters when using multi-product cook.");
+		GDoLog = false;
+		return true;
+	}
+
+	if (EmitterMode == ENiagaraEmitterMode::Stateless)
+	{
+		return StatelessEmitter && StatelessEmitter->NeedsLoadForTargetPlatform(TargetPlatform);
+	}
+
+	if (const UNiagaraEmitter* Emitter = VersionedInstance.Emitter)
+	{
+		return Emitter->NeedsLoadForTargetPlatform(TargetPlatform);
+	}
+	return false;
+}
+
 bool FNiagaraEmitterHandle::IsEnabledOnEffectQualityLevel(int32 QualityLevel) const
 {
 	if (EmitterMode == ENiagaraEmitterMode::Standard)

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "CoreMinimal.h"
 #include "Misc/AutomationTest.h"
@@ -352,6 +353,58 @@ public: // the tests
 		}
 
 		Test->TestEqual(TEXT("Stacking GEs"), DestComponent->GetSet<UAbilitySystemTestAttributeSet>()->StackingAttribute1, StartingAttributeValue + (StackLimit * ChangePerGE));
+	}
+
+	void Test_StackOverflowNotTriggeredOnFirstApplication()
+	{
+		const float Duration = 10.0f;
+		const float ChangePerGE = 5.f;
+		const uint32 StackLimit = 3;
+		const float StartingAttributeValue = DestComponent->GetSet<UAbilitySystemTestAttributeSet>()->StackingAttribute1;
+
+		CONSTRUCT_CLASS(UGameplayEffect, StackingEffect);
+		AddModifier(StackingEffect, GET_FIELD_CHECKED(UAbilitySystemTestAttributeSet, StackingAttribute1), EGameplayModOp::Additive, FScalableFloat(ChangePerGE));
+		StackingEffect->DurationPolicy = EGameplayEffectDurationType::HasDuration;
+		StackingEffect->DurationMagnitude = FGameplayEffectModifierMagnitude(FScalableFloat(Duration));
+		StackingEffect->StackLimitCount = StackLimit;
+		StackingEffect->SetStackingType(EGameplayEffectStackingType::AggregateByTarget);
+		StackingEffect->StackDurationRefreshPolicy = EGameplayEffectStackingDurationPolicy::NeverRefresh;
+		StackingEffect->StackExpirationPolicy = EGameplayEffectStackingExpirationPolicy::ClearEntireStack;
+		StackingEffect->OverflowEffects.Add(UGameplayEffect::StaticClass());
+		StackingEffect->bDenyOverflowApplication = true;
+		StackingEffect->bClearStackOnOverflow = true;
+
+		// Overflow effects are applied from their class default object, so count applications whose Def is the UGameplayEffect CDO
+		int32 OverflowEffectApplications = 0;
+		const FDelegateHandle DelegateHandle = DestComponent->OnGameplayEffectAppliedDelegateToSelf.AddLambda(
+			[&OverflowEffectApplications](UAbilitySystemComponent* Source, const FGameplayEffectSpec& AppliedSpec, FActiveGameplayEffectHandle ActiveHandle)
+			{
+				if (AppliedSpec.Def == UGameplayEffect::StaticClass()->GetDefaultObject<UGameplayEffect>())
+				{
+					++OverflowEffectApplications;
+				}
+			});
+
+		SourceComponent->ApplyGameplayEffectToTarget(StackingEffect, DestComponent, 1.f);
+
+		Test->TestEqual(TEXT("First application applied"), DestComponent->GetSet<UAbilitySystemTestAttributeSet>()->StackingAttribute1, StartingAttributeValue + ChangePerGE);
+		Test->TestEqual(TEXT("No overflow on first application"), OverflowEffectApplications, 0);
+
+		for (uint32 Idx = 1; Idx < StackLimit; ++Idx)
+		{
+			SourceComponent->ApplyGameplayEffectToTarget(StackingEffect, DestComponent, 1.f);
+		}
+
+		Test->TestEqual(TEXT("Stack filled to limit"), DestComponent->GetSet<UAbilitySystemTestAttributeSet>()->StackingAttribute1, StartingAttributeValue + (StackLimit * ChangePerGE));
+		Test->TestEqual(TEXT("No overflow while filling to limit"), OverflowEffectApplications, 0);
+
+		// Applying past the limit triggers the overflow effects; with deny and clear set, the whole stack is removed
+		SourceComponent->ApplyGameplayEffectToTarget(StackingEffect, DestComponent, 1.f);
+
+		Test->TestEqual(TEXT("Overflow applied past the limit"), OverflowEffectApplications, 1);
+		Test->TestEqual(TEXT("Stack cleared on overflow"), DestComponent->GetSet<UAbilitySystemTestAttributeSet>()->StackingAttribute1, StartingAttributeValue);
+
+		DestComponent->OnGameplayEffectAppliedDelegateToSelf.Remove(DelegateHandle);
 	}
 
 	void Test_SetByCallerStackingDuration()
@@ -802,6 +855,7 @@ public:
 		ADD_TEST(Test_AttributeAggregators);
 		ADD_TEST(Test_PeriodicDamage);
 		ADD_TEST(Test_StackLimit);
+		ADD_TEST(Test_StackOverflowNotTriggeredOnFirstApplication);
 		ADD_TEST(Test_SetByCallerStackingDuration);
 		ADD_TEST(Test_GameplayCues);
 	}

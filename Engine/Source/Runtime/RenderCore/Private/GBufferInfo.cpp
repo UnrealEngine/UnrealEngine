@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 	GBufferInfo.cpp: Dynamic GBuffer implementation.
@@ -558,6 +559,14 @@ FGBufferInfo RENDERCORE_API FetchMobileGBufferInfo(const FGBufferParams& Params)
 	// for now, take desktop and trim out what we do not require.
 	FGBufferInfo Info = FetchLegacyGBufferInfo(Params);
 	
+	// Custom data without the extended GBuffer packs the shading model ID into GBufferA.b at 10 bits
+	// (MobileEncodeIdAndColorChannel), which an 8:8:8:8 GBufferA (r.GBufferFormat=0) rounds away: the shading model passes then
+	// decode most IDs as another model's. 10:10:10:2 takes the same 32 bits a pixel, and GBufferA.a holds 2 bits on this layout
+	if (Info.Targets[1].TargetType == GBT_Unorm_8_8_8_8 && MobileUsesGBufferCustomData(Params.ShaderPlatform) && !MobileUsesExtendedGBuffer(Params.ShaderPlatform))
+	{
+		Info.Targets[1].TargetType = GBT_Unorm_10_10_10_2;
+	}
+
 	// If we are using GL and don't have FBF support, use PLS
 	bool bUsingPixelLocalStorage = IsAndroidOpenGLESPlatform(Params.ShaderPlatform) && GSupportsPixelLocalStorage && GSupportsShaderDepthStencilFetch;
 	if (bUsingPixelLocalStorage)

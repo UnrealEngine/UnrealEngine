@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 	Engine.h: Unreal engine public header file.
@@ -64,7 +65,6 @@ MONOLITHIC_HEADER_BOILERPLATE()
 #include "Audio.h"
 #include "AI/RVOAvoidanceInterface.h"
 #include "AI/NavDataGenerator.h"
-#include "ParticleVertexFactory.h"
 #include "TextureResource.h"
 #include "StaticParameterSet.h"
 #include "MaterialShared.h"
@@ -72,9 +72,7 @@ MONOLITHIC_HEADER_BOILERPLATE()
 #include "BatchedElements.h"
 #include "MeshBatch.h"
 #include "SceneUtils.h"
-#include "MeshParticleVertexFactory.h"
 #include "Distributions.h"
-#include "ParticleEmitterInstances.h"
 #include "Scalability.h"
 #include "MaterialExpressionIO.h"
 #include "EngineMinimal.h"
@@ -222,14 +220,12 @@ MONOLITHIC_HEADER_BOILERPLATE()
 #include "Distributions/DistributionFloat.h"
 #include "Distributions/DistributionFloatConstant.h"
 #include "Distributions/DistributionFloatParameterBase.h"
-#include "Distributions/DistributionFloatParticleParameter.h"
 #include "Distributions/DistributionFloatConstantCurve.h"
 #include "Distributions/DistributionFloatUniform.h"
 #include "Distributions/DistributionFloatUniformCurve.h"
 #include "Distributions/DistributionVector.h"
 #include "Distributions/DistributionVectorConstant.h"
 #include "Distributions/DistributionVectorParameterBase.h"
-#include "Distributions/DistributionVectorParticleParameter.h"
 #include "Distributions/DistributionVectorConstantCurve.h"
 #include "Distributions/DistributionVectorUniform.h"
 #include "Distributions/DistributionVectorUniformCurve.h"
@@ -329,10 +325,6 @@ MONOLITHIC_HEADER_BOILERPLATE()
 #include "TimerManager.h"
 #include "SlateCore.h"
 #include "SlateBasics.h"
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
-#include "ParticleHelper.h"
-#endif
 
 #if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_7
 #include "Engine/Selection.h"

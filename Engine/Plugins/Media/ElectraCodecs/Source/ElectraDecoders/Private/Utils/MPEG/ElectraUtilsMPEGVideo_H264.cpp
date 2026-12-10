@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Utils/MPEG/ElectraUtilsMPEGVideo_H264.h"
 #include "Utilities/ElectraBitstream.h"
@@ -11,7 +12,7 @@ namespace ElectraDecodersUtil
 	{
 		namespace H264
 		{
-			// Rec. ITU-T H.264 (08/2021) Table 7-3
+			// Rec. ITU-T H.264 (08/2021) Tables 7-3 and 7-4 (scaling-list scan order)
 			static const uint8 Default_4x4_Intra[16] = { 6, 13, 13, 20, 20, 20, 28, 28, 28, 28, 32, 32, 32, 37, 37, 42 };
 			static const uint8 Default_4x4_Inter[16] = { 10, 14, 14, 20, 20, 20, 24, 24, 24, 24, 27, 27, 27, 30, 30, 34 };
 			static const uint8 Default_8x8_Intra[64] = { 6, 10, 10, 13, 11, 13, 16, 16, 16, 16, 18, 18, 18, 18, 18, 23,
@@ -22,16 +23,6 @@ namespace ElectraDecodersUtil
 														21, 21, 21, 21, 21, 22, 22, 22, 22, 22, 22, 22, 24, 24, 24, 24,
 														24, 24, 24, 24, 25, 25, 25, 25, 25, 25, 25, 27, 27, 27, 27, 27,
 														27, 28, 28, 28, 28, 28, 30, 30, 30, 30, 32, 32, 32, 33, 33, 35 };
-			// Rec. ITU-T H.264 (08/2021) Table 8-13
-			// Cij calculates as j*4+i
-			static const uint8 ScanOrderZZ4[16] = { 0, 1, 4, 8, 5, 2, 3, 6, 9, 12, 13, 10, 7, 11, 14, 15 };
-			// Rec. ITU-T H.264 (08/2021) Table 8-14
-			// Cij calculates as j*8+i
-			static const uint8 ScanOrderZZ8[64] = { 0, 1, 8, 16, 9, 2, 3, 10, 17, 24, 32, 25, 18, 11, 4, 5,
-													12, 19, 26, 33, 40, 48, 41, 34, 27, 20, 13, 6, 7, 14, 21, 28,
-													35, 42, 49, 56, 57, 50, 43, 36, 29, 22, 15, 23, 30, 37, 44, 51,
-													58, 59, 52, 45, 38, 31, 39, 46, 53, 60, 61, 54, 47, 55, 62, 63 };
-
 
 			uint64 EBSPtoRBSP(TArray<uint64>& OutRemovedInBufPos, uint8* OutBuf, const uint8* InBuf, uint64 InNumBytes)
 			{
@@ -145,25 +136,23 @@ namespace ElectraDecodersUtil
 				{
 					static bool scaling_list(uint8* ScalingList, int32 sizeOfScalingList, const uint8* DefaultScalingMatrix, FBitstreamReaderH264& br)
 					{
-						const uint8* Scanninglist = sizeOfScalingList == 16 ? ScanOrderZZ4 : ScanOrderZZ8;
 						int32 lastScale = 8;
 						int32 nextScale = 8;
 						for(int32 j=0; j<sizeOfScalingList; ++j)
 						{
-							int32 scanJ = Scanninglist[j];
 							if (nextScale != 0)
 							{
 								int32 delta_scale = br.se_v();
-								if (!(delta_scale >= -128 && delta_scale < 127))
+								if (!(delta_scale >= -128 && delta_scale <= 127))
 								{
 									UE_LOGF(LogElectraDecoders, Error, "delta_scale in scaling list is out of range");
 									return false;
 								}
 								nextScale = (lastScale + delta_scale + 256) % 256;
-								bool useDefaultScalingMatrixFlag = (scanJ==0 && nextScale==0);
+								bool useDefaultScalingMatrixFlag = (j==0 && nextScale==0);
 								if (useDefaultScalingMatrixFlag)
 								{
-									// This can only happen on the first entry (scanJ == j == 0) and if
+									// This can only happen on the first entry (j == 0) and if
 									// it does the loop won't do anything useful any more as nextScale is
 									// and will remain 0.
 									// So it is ok to copy the provided default list now and leave.
@@ -171,14 +160,15 @@ namespace ElectraDecodersUtil
 									return true;
 								}
 							}
-							ScalingList[scanJ] = nextScale == 0 ? lastScale : nextScale;
-							lastScale = ScalingList[scanJ];
+							ScalingList[j] = nextScale == 0 ? lastScale : nextScale;
+							lastScale = ScalingList[j];
 						}
 						return true;
 					}
-					static bool parse_scaling_list(uint8* ScalingList, int32 sizeOfScalingList, const uint8* DefaultScalingMatrix, const uint8* FallbackScalingMatrix, FBitstreamReaderH264& br)
+					static bool parse_scaling_list(uint8* ScalingList, int32 sizeOfScalingList, const uint8* DefaultScalingMatrix, const uint8* FallbackScalingMatrix, uint8& scaling_list_present_flag, FBitstreamReaderH264& br)
 					{
-						if (br.GetBits(1))
+						scaling_list_present_flag = (uint8)br.GetBits(1);
+						if (scaling_list_present_flag)
 						{
 							return scaling_list(ScalingList, sizeOfScalingList, DefaultScalingMatrix, br);
 						}
@@ -194,42 +184,42 @@ namespace ElectraDecodersUtil
 				// The first 6 entries are parsed unconditionally for both SPS and PPS.
 				if (!InPPS)
 				{
-					if (!sl::parse_scaling_list(ScalingList4x4[0], sizeof(ScalingList4x4[0]), Default_4x4_Intra, Default_4x4_Intra, br)) return false;
-					if (!sl::parse_scaling_list(ScalingList4x4[1], sizeof(ScalingList4x4[1]), Default_4x4_Intra, ScalingList4x4[0], br)) return false;
-					if (!sl::parse_scaling_list(ScalingList4x4[2], sizeof(ScalingList4x4[2]), Default_4x4_Intra, ScalingList4x4[1], br)) return false;
-					if (!sl::parse_scaling_list(ScalingList4x4[3], sizeof(ScalingList4x4[3]), Default_4x4_Inter, Default_4x4_Inter, br)) return false;
-					if (!sl::parse_scaling_list(ScalingList4x4[4], sizeof(ScalingList4x4[4]), Default_4x4_Inter, ScalingList4x4[3], br)) return false;
-					if (!sl::parse_scaling_list(ScalingList4x4[5], sizeof(ScalingList4x4[5]), Default_4x4_Inter, ScalingList4x4[4], br)) return false;
+					if (!sl::parse_scaling_list(ScalingList4x4[0], sizeof(ScalingList4x4[0]), Default_4x4_Intra, Default_4x4_Intra, scaling_list_present_flag[0], br)) return false;
+					if (!sl::parse_scaling_list(ScalingList4x4[1], sizeof(ScalingList4x4[1]), Default_4x4_Intra, ScalingList4x4[0], scaling_list_present_flag[1], br)) return false;
+					if (!sl::parse_scaling_list(ScalingList4x4[2], sizeof(ScalingList4x4[2]), Default_4x4_Intra, ScalingList4x4[1], scaling_list_present_flag[2], br)) return false;
+					if (!sl::parse_scaling_list(ScalingList4x4[3], sizeof(ScalingList4x4[3]), Default_4x4_Inter, Default_4x4_Inter, scaling_list_present_flag[3], br)) return false;
+					if (!sl::parse_scaling_list(ScalingList4x4[4], sizeof(ScalingList4x4[4]), Default_4x4_Inter, ScalingList4x4[3], scaling_list_present_flag[4], br)) return false;
+					if (!sl::parse_scaling_list(ScalingList4x4[5], sizeof(ScalingList4x4[5]), Default_4x4_Inter, ScalingList4x4[4], scaling_list_present_flag[5], br)) return false;
 				}
 				else
 				{
-					if (!sl::parse_scaling_list(ScalingList4x4[0], sizeof(ScalingList4x4[0]), Default_4x4_Intra, bUseSPS ? InSPS->ScalingList4x4[0] : Default_4x4_Intra, br)) return false;
-					if (!sl::parse_scaling_list(ScalingList4x4[1], sizeof(ScalingList4x4[1]), Default_4x4_Intra, ScalingList4x4[0], br)) return false;
-					if (!sl::parse_scaling_list(ScalingList4x4[2], sizeof(ScalingList4x4[2]), Default_4x4_Intra, ScalingList4x4[1], br)) return false;
-					if (!sl::parse_scaling_list(ScalingList4x4[3], sizeof(ScalingList4x4[3]), Default_4x4_Inter, bUseSPS ? InSPS->ScalingList4x4[3] : Default_4x4_Inter, br)) return false;
-					if (!sl::parse_scaling_list(ScalingList4x4[4], sizeof(ScalingList4x4[4]), Default_4x4_Inter, ScalingList4x4[3], br)) return false;
-					if (!sl::parse_scaling_list(ScalingList4x4[5], sizeof(ScalingList4x4[5]), Default_4x4_Inter, ScalingList4x4[4], br)) return false;
+					if (!sl::parse_scaling_list(ScalingList4x4[0], sizeof(ScalingList4x4[0]), Default_4x4_Intra, bUseSPS ? InSPS->ScalingList4x4[0] : Default_4x4_Intra, scaling_list_present_flag[0], br)) return false;
+					if (!sl::parse_scaling_list(ScalingList4x4[1], sizeof(ScalingList4x4[1]), Default_4x4_Intra, ScalingList4x4[0], scaling_list_present_flag[1], br)) return false;
+					if (!sl::parse_scaling_list(ScalingList4x4[2], sizeof(ScalingList4x4[2]), Default_4x4_Intra, ScalingList4x4[1], scaling_list_present_flag[2], br)) return false;
+					if (!sl::parse_scaling_list(ScalingList4x4[3], sizeof(ScalingList4x4[3]), Default_4x4_Inter, bUseSPS ? InSPS->ScalingList4x4[3] : Default_4x4_Inter, scaling_list_present_flag[3], br)) return false;
+					if (!sl::parse_scaling_list(ScalingList4x4[4], sizeof(ScalingList4x4[4]), Default_4x4_Inter, ScalingList4x4[3], scaling_list_present_flag[4], br)) return false;
+					if (!sl::parse_scaling_list(ScalingList4x4[5], sizeof(ScalingList4x4[5]), Default_4x4_Inter, ScalingList4x4[4], scaling_list_present_flag[5], br)) return false;
 				}
 				// The remaining lists are conditional.
 				if (!InPPS || InPPS->transform_8x8_mode_flag)
 				{
 					if (!InPPS)
 					{
-						if (!sl::parse_scaling_list(ScalingList8x8[0], sizeof(ScalingList8x8[0]), Default_8x8_Intra, Default_8x8_Intra, br)) return false; // Y Intra
-						if (!sl::parse_scaling_list(ScalingList8x8[1], sizeof(ScalingList8x8[1]), Default_8x8_Inter, Default_8x8_Inter, br)) return false; // Y Inter
+						if (!sl::parse_scaling_list(ScalingList8x8[0], sizeof(ScalingList8x8[0]), Default_8x8_Intra, Default_8x8_Intra, scaling_list_present_flag[6], br)) return false; // Y Intra
+						if (!sl::parse_scaling_list(ScalingList8x8[1], sizeof(ScalingList8x8[1]), Default_8x8_Inter, Default_8x8_Inter, scaling_list_present_flag[7], br)) return false; // Y Inter
 					}
 					else
 					{
-						if (!sl::parse_scaling_list(ScalingList8x8[0], sizeof(ScalingList8x8[0]), Default_8x8_Intra, bUseSPS ? InSPS->ScalingList8x8[0] : Default_8x8_Intra, br)) return false; // Luma Intra
-						if (!sl::parse_scaling_list(ScalingList8x8[1], sizeof(ScalingList8x8[1]), Default_8x8_Inter, bUseSPS ? InSPS->ScalingList8x8[1] : Default_8x8_Inter, br)) return false; // Luma Inter
+						if (!sl::parse_scaling_list(ScalingList8x8[0], sizeof(ScalingList8x8[0]), Default_8x8_Intra, bUseSPS ? InSPS->ScalingList8x8[0] : Default_8x8_Intra, scaling_list_present_flag[6], br)) return false; // Luma Intra
+						if (!sl::parse_scaling_list(ScalingList8x8[1], sizeof(ScalingList8x8[1]), Default_8x8_Inter, bUseSPS ? InSPS->ScalingList8x8[1] : Default_8x8_Inter, scaling_list_present_flag[7], br)) return false; // Luma Inter
 					}
 					// Additional chroma
 					if (InSPS->chroma_format_idc == 3)
 					{
-						if (!sl::parse_scaling_list(ScalingList8x8[2], sizeof(ScalingList8x8[2]), Default_8x8_Intra, ScalingList8x8[0], br)) return false; // Cr Intra
-						if (!sl::parse_scaling_list(ScalingList8x8[3], sizeof(ScalingList8x8[3]), Default_8x8_Inter, ScalingList8x8[1], br)) return false; // Cr Inter
-						if (!sl::parse_scaling_list(ScalingList8x8[4], sizeof(ScalingList8x8[4]), Default_8x8_Intra, ScalingList8x8[2], br)) return false; // Cb Intra
-						if (!sl::parse_scaling_list(ScalingList8x8[5], sizeof(ScalingList8x8[5]), Default_8x8_Inter, ScalingList8x8[3], br)) return false; // CB Inter
+						if (!sl::parse_scaling_list(ScalingList8x8[2], sizeof(ScalingList8x8[2]), Default_8x8_Intra, ScalingList8x8[0], scaling_list_present_flag[8], br)) return false; // Cb Intra
+						if (!sl::parse_scaling_list(ScalingList8x8[3], sizeof(ScalingList8x8[3]), Default_8x8_Inter, ScalingList8x8[1], scaling_list_present_flag[9], br)) return false; // Cb Inter
+						if (!sl::parse_scaling_list(ScalingList8x8[4], sizeof(ScalingList8x8[4]), Default_8x8_Intra, ScalingList8x8[2], scaling_list_present_flag[10], br)) return false; // Cr Intra
+						if (!sl::parse_scaling_list(ScalingList8x8[5], sizeof(ScalingList8x8[5]), Default_8x8_Inter, ScalingList8x8[3], scaling_list_present_flag[11], br)) return false; // Cr Inter
 					}
 				}
 				return true;
@@ -780,7 +770,7 @@ namespace ElectraDecodersUtil
 						//RANGE_CHECK_FAILURE(sps.log2_max_mv_length_vertical <= 15, TEXT("log2_max_mv_length_vertical"));
 						sps.max_num_reorder_frames = br.ue_v();
 						sps.max_dec_frame_buffering = br.ue_v();
-						RANGE_CHECK_FAILURE(sps.max_dec_frame_buffering <= sps.max_num_ref_frames, TEXT("max_dec_frame_buffering"));
+						RANGE_CHECK_FAILURE(sps.max_dec_frame_buffering >= sps.max_num_ref_frames, TEXT("max_dec_frame_buffering"));
 						RANGE_CHECK_FAILURE(sps.max_num_reorder_frames <= sps.max_dec_frame_buffering, TEXT("max_num_reorder_frames"));
 					}
 				}
@@ -860,7 +850,7 @@ namespace ElectraDecodersUtil
 					}
 					else if (pps.slice_group_map_type == 2)
 					{
-						for(uint32 iGroup=0; iGroup<=pps.num_slice_groups_minus1; ++iGroup)
+						for(uint32 iGroup=0; iGroup<pps.num_slice_groups_minus1; ++iGroup)
 						{
 							pps.top_left[iGroup] = br.ue_v();
 							pps.bottom_right[iGroup] = br.ue_v();
@@ -916,6 +906,12 @@ namespace ElectraDecodersUtil
 					}
 					pps.second_chroma_qp_index_offset = br.se_v();
 					RANGE_CHECK_FAILURE(pps.second_chroma_qp_index_offset >= -12 && pps.second_chroma_qp_index_offset <= 12, TEXT("second_chroma_qp_index_offset"));
+				}
+				if (!pps.pic_scaling_matrix_present_flag)
+				{
+					// When no picture scaling matrix is signalled, infer all lists from the SPS.
+					FMemory::Memcpy(pps.ScalingList4x4, sps.ScalingList4x4, sizeof(pps.ScalingList4x4));
+					FMemory::Memcpy(pps.ScalingList8x8, sps.ScalingList8x8, sizeof(pps.ScalingList8x8));
 				}
 				return true;
 				#undef RANGE_CHECK_FAILURE

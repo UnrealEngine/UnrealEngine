@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "TedsQuerySearchNode.h"
 
@@ -137,7 +138,7 @@ namespace UE::Editor::DataStorage::QueryStack
 		Storage.RunQuery(QueryNode->GetQuery(),
 			ERunQueryFlags::ParallelizeChunks | ERunQueryFlags::AutoBalanceParallelChunkProcessing |
 			ERunQueryFlags::AllowBoundQueries | ERunQueryFlags::IgnoreActiveState,
-				[this, &Context, &Collector](TQueryContext<RowBatchInfo> QueryContext)
+				[this, &Context, &Collector](TQueryContext<CurrentBatchInfo> QueryContext)
 				{
 					TRACE_CPUPROFILER_EVENT_SCOPE_TEXT(TEXT("[TEDS] FQuerySearchNode query"));
 

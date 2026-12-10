@@ -1,8 +1,11 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "MetaHumanCalibrationBatchLibrary.h"
 #include "MetaHumanCalibrationGenerator.h"
 #include "MetaHumanCalibrationAutoFrameSelector.h"
+
+#include "CameraCalibration.h"
 
 #include "ImageSequenceUtils.h"
 #include "ImgMediaSource.h"
@@ -35,7 +38,6 @@ UMetaHumanCalibrationGeneratorOptions* UMetaHumanCalibrationBatchLibrary::Constr
 	Options->PackagePath.Path = FPackageName::GetLongPackagePath(InCaptureData->GetPackage()->GetName());
 
 	Options->bAutoSaveAssets = true;
-	Options->SharpnessThreshold = 5.0f;
 
 	// Set AreaOfInterest to full frame bounds for each camera.
 	for (const UImgMediaSource* ImageSource : InCaptureData->ImageSequences)

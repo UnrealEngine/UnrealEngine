@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -235,6 +236,23 @@ public:
 
 	// Called at the end of UEngine::Init, right before loading PostEngineInit modules for both normal execution and commandlets
 	static CORE_API FSimpleMulticastDelegate& GetOnPostEngineInit();
+
+	// UE59 (FN 59882350), for the Unreal Console host only (FEngineLoop keeps 5.8's plain Broadcast): broadcasts
+	// OnPostEngineInit, deprecated delegate included, and leaves both empty, so a host that starts modules later finds only
+	// the bindings added since. Bindings added by the calls are called in later rounds, up to 64; past that it ensures and
+	// leaves what is still bound in place. The bindings are moved out before they are called, so one removed by handle
+	// during the broadcast is still called. Game thread only.
+	static CORE_API void BroadcastPostEngineInit();
+
+	// UE59: whether BroadcastPostEngineInit has run (the Unreal Console host's broadcast; FEngineLoop's does not count).
+	// A module started after it has missed OnPostEngineInit.
+	static CORE_API bool HasBroadcastPostEngineInit();
+
+	// Called by the module manager on the game thread before it loads a module's library, and after it has processed the
+	// UObjects that library's static initialization registered. Code running in between, such as that static
+	// initialization, runs before the library's classes exist. The pairs nest when loading a library loads another.
+	static CORE_API TMulticastDelegate<void(FName ModuleName)>& GetOnModuleLibraryLoadStarting();
+	static CORE_API TMulticastDelegate<void(FName ModuleName)>& GetOnModuleLibraryObjectsProcessed();
 
 	// Called at the end of UEngine::Init, right before loading PostEngineInit modules for both normal execution and commandlets
 	UE_DEPRECATED(5.8, "OnPostEngineInit has been deprecated. Please use GetOnPostEngineInit() instead.")

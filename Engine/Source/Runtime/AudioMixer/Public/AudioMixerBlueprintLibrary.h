@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -113,9 +114,21 @@ inline const TCHAR* ToString(EAudioMixerChannelType InType)
 UENUM(BlueprintType)
 enum class ESwapAudioOutputDeviceResultState : uint8
 {
-	Failure, 
-	Success, 
+	Failure,
+	Success,
 	None,
+};
+
+// A copy of Audio::EDeviceRenderMode, which lives in the Engine module and isn't a UENUM. The values are asserted equal in the .cpp.
+UENUM(meta = (PythonType))
+enum class EAudioDeviceRenderMode : uint8
+{
+	// Renders to an output endpoint in real time.
+	Realtime,
+	// Renders offline, when the device is updated. Launch with -NonRealtimeAudio.
+	NonRealtime,
+	// Renders offline, a fixed amount of audio per engine tick, and aims to give the same samples for the same game input. Launch with -DeterministicAudio.
+	Deterministic
 };
 
 /**
@@ -128,7 +141,7 @@ struct FSwapAudioOutputResult
 
 	FSwapAudioOutputResult() = default;
 
-	/** ID of the currently set device.  This is the device at the time of the call, NOT the resulting deviceId */
+	/** ID of the device in use when the result was reported, or empty if there was no audio device. On Success, this is the requested device. */
 	UPROPERTY(BlueprintReadOnly, Category = "Audio")
 	FString CurrentDeviceId;
 
@@ -275,27 +288,59 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Audio|Effects", meta = (WorldContext = "WorldContextObject"))
 	static AUDIOMIXER_API void ClearSubmixEffectChainOverride(const UObject* WorldContextObject, USoundSubmix* SoundSubmix, float FadeTimeSec);
 
-	/** Start recording audio. By leaving the Submix To Record field blank, you can record the master output of the game. */
+	/**
+	 * Start recording audio. By leaving the Submix To Record field blank, you can record the master output of the game.
+	 * The recording is only reproducible, and follows engine ticks rather than wall-clock time, when the editor or game is launched
+	 * with -DeterministicAudio, which renders audio offline, a fixed amount per engine tick. GetAudioDeviceRenderMode reports the mode.
+	 * Raises a script error if the world context has no audio device.
+	 */
 	UFUNCTION(BlueprintCallable, Category = "Audio|Recording", meta = (WorldContext = "WorldContextObject", AdvancedDisplay = 1))
 	static AUDIOMIXER_API void StartRecordingOutput(const UObject* WorldContextObject, float ExpectedDuration, USoundSubmix* SubmixToRecord = nullptr);
 	
-	/** Stop recording audio. Path can be absolute, or relative (to the /Saved/BouncedWavFiles folder). By leaving the Submix To Record field blank, you can record the master output of the game.  */
+	/**
+	 * Stop recording audio. A wav file is written inside the /Saved/BouncedWavFiles folder: Path is relative to it and Name is a
+	 * plain file name, and the recording is dropped if they would point anywhere else. For a Sound Wave, Path is a long package path
+	 * (such as /Game/Recordings) or a path relative to the Content folder. By leaving the Submix To Record field blank, you can
+	 * record the master output of the game.
+	 * The recording is only reproducible when the editor or game is launched with -DeterministicAudio, which renders audio offline,
+	 * a fixed amount per engine tick. GetAudioDeviceRenderMode reports the mode.
+	 * Raises a script error if the recording is dropped, the world context has no audio device, nothing was recorded (audio is
+	 * recorded only as the device renders, so let the engine tick between start and stop), or the export can't start.
+	 * A wav file is written in the background, so the return value is None for a wav file either way.
+	 */
 	UFUNCTION(BlueprintCallable, Category = "Audio|Recording", meta = (WorldContext = "WorldContextObject", DisplayName = "Finish Recording Output", AdvancedDisplay = 4))
 	static AUDIOMIXER_API USoundWave* StopRecordingOutput(const UObject* WorldContextObject, EAudioRecordingExportType ExportType, const FString& Name, FString Path, USoundSubmix* SubmixToRecord = nullptr, USoundWave* ExistingSoundWaveToOverwrite= nullptr);
 
-	/** Pause recording audio, without finalizing the recording to disk. By leaving the Submix To Record field blank, you can record the master output of the game. */
+	/** As StopRecordingOutput, but a wav file may go to any Path, absolute or relative to /Saved/BouncedWavFiles. Only for C++ callers that choose the path themselves. */
+	static AUDIOMIXER_API USoundWave* StopRecordingOutputToAnyPath(const UObject* WorldContextObject, EAudioRecordingExportType ExportType, const FString& Name, const FString& Path, USoundSubmix* SubmixToRecord = nullptr, USoundWave* ExistingSoundWaveToOverwrite = nullptr);
+
+	/**
+	 * Pause recording audio, without finalizing the recording to disk. By leaving the Submix To Record field blank, you can record the master output of the game.
+	 * Under -DeterministicAudio (audio rendered offline, a fixed amount per engine tick) the paused span is measured in engine ticks, not wall-clock time.
+	 */
 	UFUNCTION(BlueprintCallable, Category = "Audio|Recording", meta = (WorldContext = "WorldContextObject", AdvancedDisplay = 1))
 	static AUDIOMIXER_API void PauseRecordingOutput(const UObject* WorldContextObject, USoundSubmix* SubmixToPause = nullptr);
 
-	/** Resume recording audio after pausing. By leaving the Submix To Pause field blank, you can record the master output of the game. */
+	/**
+	 * Resume recording audio after pausing. By leaving the Submix To Pause field blank, you can record the master output of the game.
+	 * Under -DeterministicAudio (audio rendered offline, a fixed amount per engine tick) the recording follows engine ticks, not wall-clock time.
+	 */
 	UFUNCTION(BlueprintCallable, Category = "Audio|Recording", meta = (WorldContext = "WorldContextObject", AdvancedDisplay = 1))
 	static AUDIOMIXER_API void ResumeRecordingOutput(const UObject* WorldContextObject, USoundSubmix* SubmixToPause = nullptr);
 
-	/** Start spectrum analysis of the audio output. By leaving the Submix To Analyze blank, you can analyze the master output of the game. */
+	/**
+	 * How the audio device for this world context renders. Deterministic when the editor or game was launched with
+	 * -DeterministicAudio, NonRealtime with -NonRealtimeAudio, otherwise Realtime. Recordings are only reproducible, and follow
+	 * engine ticks rather than wall-clock time, when this is Deterministic. Raises if the world context has no audio device.
+	 */
+	UFUNCTION(meta = (PythonCallable, WorldContext = "WorldContextObject"))
+	static AUDIOMIXER_API EAudioDeviceRenderMode GetAudioDeviceRenderMode(const UObject* WorldContextObject);
+
+	/** Start spectrum analysis of the audio output. By leaving the Submix To Analyze blank, you can analyze the master output of the game. Raises if Submix To Analyze isn't running on the audio device; with a separate audio thread it waits for any queued registration and logs instead. */
 	UFUNCTION(BlueprintCallable, Category = "Audio|Analysis", meta = (WorldContext = "WorldContextObject", AdvancedDisplay = 1))
 	static AUDIOMIXER_API void StartAnalyzingOutput(const UObject* WorldContextObject, USoundSubmix* SubmixToAnalyze = nullptr, EFFTSize FFTSize = EFFTSize::DefaultSize, EFFTPeakInterpolationMethod InterpolationMethod = EFFTPeakInterpolationMethod::Linear, EFFTWindowType WindowType = EFFTWindowType::Hann, float HopSize = 0, EAudioSpectrumType SpectrumType = EAudioSpectrumType::MagnitudeSpectrum);
 
-	/** Stop spectrum analysis. */
+	/** Stop spectrum analysis. Does nothing for a Submix that isn't running on the audio device. */
 	UFUNCTION(BlueprintCallable, Category = "Audio|Analysis", meta = (WorldContext = "WorldContextObject", AdvancedDisplay = 1))
 	static AUDIOMIXER_API void StopAnalyzingOutput(const UObject* WorldContextObject, USoundSubmix* SubmixToStopAnalyzing = nullptr);
 
@@ -331,11 +376,11 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Audio|Analysis", meta = (AdvancedDisplay = 2))
 	static AUDIOMIXER_API TArray<FSoundSubmixSpectralAnalysisBandSettings> MakePresetSpectralAnalysisBandSettings(EAudioSpectrumBandPresetType InBandPresetType, int32 InNumBands = 10, int32 InAttackTimeMsec = 10, int32 InReleaseTimeMsec = 10);
 
-	/** Retrieve the magnitudes for the given frequencies. */
+	/** Retrieve the magnitudes for the given frequencies. Raises if Submix To Analyze isn't running on the audio device. Until analysis has started, which can take a frame after StartAnalyzingOutput, it leaves the output alone and logs a warning. */
 	UFUNCTION(BlueprintCallable, Category = "Audio|Analysis", meta = (WorldContext = "WorldContextObject", AdvancedDisplay = 3))
 	static AUDIOMIXER_API void GetMagnitudeForFrequencies(const UObject* WorldContextObject, const TArray<float>& Frequencies, TArray<float>& Magnitudes, USoundSubmix* SubmixToAnalyze = nullptr);
 
-	/** Retrieve the phases for the given frequencies. */
+	/** Retrieve the phases for the given frequencies. Raises if Submix To Analyze isn't running on the audio device. Until analysis has started, which can take a frame after StartAnalyzingOutput, it leaves the output alone and logs a warning. */
 	UFUNCTION(BlueprintCallable, Category = "Audio|Analysis", meta = (WorldContext = "WorldContextObject", AdvancedDisplay = 3))
 	static AUDIOMIXER_API void GetPhaseForFrequencies(const UObject* WorldContextObject, const TArray<float>& Frequencies, TArray<float>& Phases, USoundSubmix* SubmixToAnalyze = nullptr);
 
@@ -389,22 +434,26 @@ public:
 
 	/**
 	* Gets information about all audio output devices available in the system
-	* @param OnObtainDevicesEvent - the event to fire when the audio endpoint devices have been retrieved
+	* @param OnObtainDevicesEvent - the event to fire when the audio endpoint devices have been retrieved, or with an empty
+	*	list if the world context has no audio mixer device
 	*/
 	UFUNCTION(BlueprintCallable, Category = "Audio", meta = (WorldContext = "WorldContextObject"))
 	static AUDIOMIXER_API void GetAvailableAudioOutputDevices(const UObject* WorldContextObject, const FOnAudioOutputDevicesObtained& OnObtainDevicesEvent);
 
 	/**
 	* Gets information about the currently used audio output device
-	* @param OnObtainCurrentDeviceEvent - the event to fire when the audio endpoint devices have been retrieved
+	* @param OnObtainCurrentDeviceEvent - the event to fire with the current device's name, or with an empty name if the
+	*	world context has no audio mixer device
 	*/
 	UFUNCTION(BlueprintCallable, Category = "Audio", meta = (WorldContext = "WorldContextObject"))
 	static AUDIOMIXER_API void GetCurrentAudioOutputDeviceName(const UObject* WorldContextObject, const FOnMainAudioOutputDeviceObtained& OnObtainCurrentDeviceEvent);
 
 	/**
 	* Hotswaps to the requested audio output device
-	* @param NewDeviceId - the device Id to swap to
-	* @param OnCompletedDeviceSwap - the event to fire when the audio endpoint devices have been retrieved
+	* @param NewDeviceId - the device Id to swap to, or empty for the system default device
+	* @param OnCompletedDeviceSwap - the event to fire once the swap has finished, or with Failure if the world context has
+	*	no audio mixer device, the device isn't an active output device, the audio backend refused the swap, or the device
+	*	hadn't changed after 10 seconds (the swap may still finish later)
 	*/
 	UFUNCTION(BlueprintCallable, Category = "Audio", meta = (WorldContext = "WorldContextObject"))
 	static AUDIOMIXER_API void SwapAudioOutputDevice(const UObject* WorldContextObject, const FString& NewDeviceId, const FOnCompletedDeviceSwap& OnCompletedDeviceSwap);

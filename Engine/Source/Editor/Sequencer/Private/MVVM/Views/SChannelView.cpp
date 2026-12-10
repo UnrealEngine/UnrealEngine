@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "MVVM/Views/SChannelView.h"
 
@@ -10,6 +11,7 @@
 #include "MVVM/ViewModels/TrackAreaViewModel.h"
 #include "MVVM/ViewModels/SequencerEditorViewModel.h"
 #include "MVVM/ViewModels/SequencerEditorViewModelImpl.h"
+#include "MVVM/Views/KeyingFilterRendererInterface.h"
 #include "MVVM/Views/STrackAreaView.h"
 #include "MVVM/Extensions/IMutableExtension.h"
 #include "MVVM/Selection/Selection.h"
@@ -55,13 +57,14 @@ TArray<FSequencerSelectedKey> KeyRendererResultToSelectedKeys(TArrayView<const F
 
 
 /** Key renderer interface for defining selection and hover states. Should be removed in favor of SequencerCore knowing about selection in the future */
-struct FSequencerKeyRendererInterface : IKeyRendererInterface
+struct FSequencerKeyRendererInterface : FKeyingFilterRendererInterface
 {
-	const TSet<FKeyHandle>* SelectedKeys;
-	const TMap<FKeyHandle, ESelectionPreviewState>* SelectionPreview;
-	const TSet<FKeyHandle>* HoveredKeys;
+	const TSet<FKeyHandle>* SelectedKeys = nullptr;
+	const TMap<FKeyHandle, ESelectionPreviewState>* SelectionPreview = nullptr;
+	const TSet<FKeyHandle>* HoveredKeys = nullptr;
 
 	FSequencerKeyRendererInterface(FSequencer* Sequencer, TSharedPtr<ITrackAreaHotspot> Hotspot)
+		: FKeyingFilterRendererInterface(Sequencer->GetFilterInterface()->GetFilterDataForKeying())
 	{
 		TSharedPtr<FKeyHotspot> KeyHotspot = HotspotCast<FKeyHotspot>(Hotspot);
 

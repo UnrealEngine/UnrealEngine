@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 #include "MetasoundEditorGraph.h"
 
 #include "Algo/Transform.h"
@@ -36,10 +37,6 @@
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MetasoundEditorGraph)
 
 #define LOCTEXT_NAMESPACE "MetaSoundEditor"
-
-// Parameter names do not support analyzer path separator, but do support
-// spaces (to be as consistent as possible with other systems such as Blueprint)
-#define INVALID_PARAMETER_NAME_CHARACTERS TEXT("\"',\n\r\t") METASOUND_ANALYZER_PATH_SEPARATOR
 
 
 namespace Metasound::Editor
@@ -519,7 +516,7 @@ bool UMetasoundEditorGraphVertex::CanRename(const FText& InNewText, FText& OutEr
 	}
 
 	const FString NewNameString = InNewText.ToString();
-	if (!FName::IsValidXName(NewNameString, INVALID_PARAMETER_NAME_CHARACTERS, &OutError))
+	if (!FName::IsValidXName(NewNameString, GetInvalidMemberNameCharacters(), &OutError))
 	{
 		return false;
 	}
@@ -786,6 +783,11 @@ const FText& UMetasoundEditorGraphInput::GetGraphMemberLabel() const
 const FMetasoundFrontendClassVertex* UMetasoundEditorGraphInput::GetFrontendClassVertex() const
 {
 	return GetFrontendBuilderChecked().FindGraphInput(GetMemberName());
+}
+
+EMetasoundFrontendClassType UMetasoundEditorGraphInput::GetClassType() const
+{
+	return EMetasoundFrontendClassType::Input;
 }
 
 FText UMetasoundEditorGraphInput::GetDescription() const
@@ -1166,6 +1168,11 @@ EMetasoundFrontendVertexAccessType UMetasoundEditorGraphInput::GetVertexAccessTy
 	}
 
 	return EMetasoundFrontendVertexAccessType::Reference;
+}
+
+EMetasoundFrontendClassType UMetasoundEditorGraphOutput::GetClassType() const
+{
+	return EMetasoundFrontendClassType::Output;
 }
 
 FText UMetasoundEditorGraphOutput::GetDescription() const
@@ -1613,6 +1620,11 @@ Metasound::Editor::ENodeSection UMetasoundEditorGraphVariable::GetSectionID() co
 	return Metasound::Editor::ENodeSection::Variables;
 }
 
+EMetasoundFrontendClassType UMetasoundEditorGraphVariable::GetClassType() const
+{
+	return EMetasoundFrontendClassType::Variable;
+}
+
 FText UMetasoundEditorGraphVariable::GetDescription() const
 {
 	if (!Breadcrumb.Description.IsEmpty())
@@ -1661,7 +1673,7 @@ bool UMetasoundEditorGraphVariable::CanRename(const FText& InNewText, FText& Out
 	}
 	
 	const FString NewNameString = InNewText.ToString();
-	if (!FName::IsValidXName(NewNameString, INVALID_PARAMETER_NAME_CHARACTERS, &OutError))
+	if (!FName::IsValidXName(NewNameString, GetInvalidMemberNameCharacters(), &OutError))
 	{
 		return false;
 	}

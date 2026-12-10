@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "NiagaraTypeCustomizations.h"
 
@@ -294,6 +295,10 @@ struct FNiagaraMaterialParameterValueHelper : public TSharedFromThis<FNiagaraMat
 		return SNew(SNiagaraColorEditor)
 			.ShowAlpha(true)
 			.ShowExpander(true)
+			.RedLabel(this, &FNiagaraMaterialParameterValueHelper::GetVectorChannelLabel, 0)
+			.GreenLabel(this, &FNiagaraMaterialParameterValueHelper::GetVectorChannelLabel, 1)
+			.BlueLabel(this, &FNiagaraMaterialParameterValueHelper::GetVectorChannelLabel, 2)
+			.AlphaLabel(this, &FNiagaraMaterialParameterValueHelper::GetVectorChannelLabel, 3)
 			.Color(this, &FNiagaraMaterialParameterValueHelper::GetColorValue)
 			.OnColorChanged(this, &FNiagaraMaterialParameterValueHelper::SetColorValue)
 			.OnBeginEditing(this, &FNiagaraMaterialParameterValueHelper::BeginContinuousTransaction)
@@ -307,6 +312,42 @@ struct FNiagaraMaterialParameterValueHelper : public TSharedFromThis<FNiagaraMat
 		FLinearColor Color = FLinearColor::White;
 		GetPropertyValue(Color);
 		return Color;
+	}
+
+	bool TryResolveVectorChannelNames(FParameterChannelNames& OutChannelNames) const
+	{
+		if (UNiagaraRendererProperties* RenderProperties = WeakRenderProperties.Get())
+		{
+			const FMaterialParameterInfo ParameterInfo(GetParameterName());
+
+			TArray<UMaterialInterface*> UsedMaterials;
+			RenderProperties->GetUsedMaterials(nullptr, UsedMaterials);
+			for (UMaterialInterface* Material : UsedMaterials)
+			{
+				if (Material && Material->GetVectorParameterChannelNames(ParameterInfo, OutChannelNames))
+				{
+					return true;
+				}
+			}
+		}
+		return false;
+	}
+
+	FText GetVectorChannelLabel(int32 ChannelIndex) const
+	{
+		FParameterChannelNames ChannelNames;
+		if (TryResolveVectorChannelNames(ChannelNames))
+		{
+			switch (ChannelIndex)
+			{
+				case 0: return ChannelNames.R;
+				case 1: return ChannelNames.G;
+				case 2: return ChannelNames.B;
+				case 3: return ChannelNames.A;
+				default: break;
+			}
+		}
+		return FText::GetEmpty();
 	}
 
 	void SetColorValue(FLinearColor InColorValue)
@@ -815,6 +856,38 @@ void FNiagaraVariableAttributeBindingCustomization::ChangeSource(FName InVarName
 	PropertyHandle->NotifyFinishedChangingProperties();
 }
 
+void FNiagaraVariableAttributeBindingCustomization::OnBindingValueChanged()
+{
+	if (bIsRevertingIncompatibleBinding || !IsValid() || DefaultVariableBinding == nullptr || !PropertyHandle.IsValid())
+	{
+		return;
+	}
+
+	if (TargetVariableBinding->GetType().IsSameBaseDefinition(DefaultVariableBinding->GetType()))
+	{
+		return;
+	}
+
+	TGuardValue<bool> ReentrancyGuard(bIsRevertingIncompatibleBinding, true);
+
+	FScopedTransaction Transaction(LOCTEXT("RevertIncompatibleBinding", "Revert incompatible binding"));
+	TArray<UObject*> Objects;
+	PropertyHandle->GetOuterObjects(Objects);
+	for (UObject* Obj : Objects)
+	{
+		Obj->Modify();
+	}
+
+	const FVersionedNiagaraEmitterBase VersionedEmitter(WeakVersionedEmitter);
+	const UNiagaraRendererProperties* RendererProperties = WeakRendererProperties.Get();
+	const ENiagaraRendererSourceDataMode BindingSourceMode = RendererProperties ? RendererProperties->GetCurrentSourceMode() : ENiagaraRendererSourceDataMode::Emitter;
+
+	PropertyHandle->NotifyPreChange();
+	TargetVariableBinding->ResetToDefault(*DefaultVariableBinding, VersionedEmitter, BindingSourceMode);
+	PropertyHandle->NotifyPostChange(EPropertyChangeType::ValueSet);
+	PropertyHandle->NotifyFinishedChangingProperties();
+}
+
 void FNiagaraVariableAttributeBindingCustomization::ResetToDefault()
 {
 	UE_LOGF(LogNiagaraEditor, Warning, "Reset to default!");
@@ -955,6 +1028,10 @@ void FNiagaraVariableAttributeBindingCustomization::CustomizeHeader(TSharedRef<I
 						]
 					]
 				];
+
+			// Guard against invalid types being set on the binding
+			PropertyHandle->SetOnPropertyValueChanged(FSimpleDelegate::CreateSP(this, &FNiagaraVariableAttributeBindingCustomization::OnBindingValueChanged));
+
 			bAddDefault = false;
 		}
 	}

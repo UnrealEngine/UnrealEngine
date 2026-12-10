@@ -1,8 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "RigVMCore/RigVMPropertyBag.h"
 #include "RigVMTypeUtils.h"
 #include "RigVMModule.h"
+#include "RigVMCore/RigVMScriptErrors.h"
 #include "Misc/Guid.h"
 #include "Hash/Blake3.h"
 #include "UObject/Object.h"
@@ -383,6 +385,8 @@ void FRigVMPropertyBag::AddProperties(const TArray<FRigVMPropertyDescription>& I
 {
 	TArray<FPropertyBagPropertyDesc> BagDescriptors;
 	BagDescriptors.Reserve(InPropertyDescriptions.Num());
+	TArray<FRigVMPropertyDescription> AddedPropertyDescriptions;
+	AddedPropertyDescriptions.Reserve(InPropertyDescriptions.Num());
 
 	// Generate PropertyBag descriptors
 	for (const FRigVMPropertyDescription& RigVMDescriptor : InPropertyDescriptions)
@@ -396,6 +400,7 @@ void FRigVMPropertyBag::AddProperties(const TArray<FRigVMPropertyDescription>& I
 		if (PropertyBagDescriptor.ValueType != EPropertyBagPropertyType::None)
 		{
 			BagDescriptors.Add(PropertyBagDescriptor);
+			AddedPropertyDescriptions.Add(RigVMDescriptor);
 		}
 	}
 
@@ -404,8 +409,8 @@ void FRigVMPropertyBag::AddProperties(const TArray<FRigVMPropertyDescription>& I
 
 	Refresh();
 
-	// And set the passed text DefaultValues
-	SetDefaultValuesOnTailProperties(InPropertyDescriptions);
+	// And set the passed text DefaultValues. Skip the descriptions of unsupported types, so each default value lands on its own property.
+	SetDefaultValuesOnTailProperties(AddedPropertyDescriptions);
 	
 	CachedMemoryHash = 0;
 }
@@ -477,7 +482,12 @@ FString FRigVMPropertyBag::GetDataAsStringSafe(int32 InPropertyIndex, int32 Port
 
 bool FRigVMPropertyBag::SetDataFromString(int32 InPropertyIndex, const FString& InValue)
 {
-	check(IsValidIndex(InPropertyIndex));
+	if (!IsValidIndex(InPropertyIndex))
+	{
+		UE_RIGVM_RAISE_SCRIPT_ERROR_OR_ENSURE(TEXT("Cannot set data from string. InPropertyIndex is invalid."));
+		return false;
+	}
+
 	uint8* Data = GetData<uint8>(InPropertyIndex);
 
 	const FProperty* Property = GetProperty(InPropertyIndex);
@@ -887,7 +897,7 @@ void FRigVMPropertyBag::SetDefaultValuesOnTailProperties(const TArray<FRigVMProp
 	}
 	else
 	{
-		ensureMsgf(false, TEXT("Unsupported type : %s"), *VMTypeString);
+		UE_RIGVM_RAISE_SCRIPT_ERROR_OR_ENSURE(FString::Printf(TEXT("Unsupported type : %s"), *VMTypeString));
 		OutBagPropertyType = EPropertyBagPropertyType::None;
 	}
 

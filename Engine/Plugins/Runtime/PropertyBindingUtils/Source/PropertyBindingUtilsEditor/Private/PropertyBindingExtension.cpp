@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "PropertyBindingExtension.h"
 
@@ -439,19 +440,48 @@ void FCachedBindingData::AddBinding(TConstArrayView<FBindingChainElement> InBind
 	FPropertyBindingPath SourcePath;
 	MakeStructPropertyPathFromBindingChain(StructID, SourceBindingChain, DataView, SourcePath);
 
-	UObject* BindingOwnerObject = WeakBindingsOwner.GetObject();
-	BindingOwnerObject->Modify();
+	[[maybe_unused]] const bool bBindingSet = SetBinding(BindableStruct, SourcePath, TargetPath);
+}
 
-	// Allow derived classes to handle the bindings
-	const bool bBindingHandled = AddBindingInternal(BindableStruct, SourcePath, TargetPath);
-	if (bBindingHandled == false)
+bool FCachedBindingData::SetBinding(TConstStructView<FPropertyBindingBindableStructDescriptor> InDescriptor, FPropertyBindingPath& InOutSourcePath, const FPropertyBindingPath& InTargetPath)
+{
+	IPropertyBindingBindingCollectionOwner* BindingOwner = WeakBindingsOwner.Get();
+	FPropertyBindingBindingCollection* Bindings = BindingOwner != nullptr ? BindingOwner->GetEditorPropertyBindings() : nullptr;
+	if (Bindings == nullptr)
 	{
-		BindingsCollection->AddBinding(SourcePath, TargetPath);
+		return false;
+	}
+
+	if (!ValidateBinding(InDescriptor, InOutSourcePath, InTargetPath, nullptr))
+	{
+		return false;
+	}
+
+	SetBindingInternal(InDescriptor, InOutSourcePath, InTargetPath);
+	return true;
+}
+
+bool FCachedBindingData::ValidateBinding(TConstStructView<FPropertyBindingBindableStructDescriptor> InDescriptor,
+	const FPropertyBindingPath& InSourcePath, const FPropertyBindingPath& InTargetPath, const FPropertyCreationDescriptor* InNewParameter) const
+{
+	return true;
+}
+
+void FCachedBindingData::SetBindingInternal(TConstStructView<FPropertyBindingBindableStructDescriptor> InDescriptor, FPropertyBindingPath& InOutSourcePath, const FPropertyBindingPath& InTargetPath)
+{
+	IPropertyBindingBindingCollectionOwner* BindingOwner = WeakBindingsOwner.Get();
+	FPropertyBindingBindingCollection* Bindings = BindingOwner->GetEditorPropertyBindings();
+	WeakBindingsOwner.GetObject()->Modify();
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	const bool bHandled = AddBindingInternal(InDescriptor, InOutSourcePath, InTargetPath);
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	if (!bHandled)
+	{
+		Bindings->AddBinding(InOutSourcePath, InTargetPath);
 	}
 
 	UpdateData();
-
-	BindingOwner->OnPropertyBindingChanged(SourcePath, TargetPath);
+	BindingOwner->OnPropertyBindingChanged(InOutSourcePath, InTargetPath);
 }
 
 bool FCachedBindingData::HasBinding(const FPropertyBindingBindingCollection::ESearchMode SearchMode) const
@@ -550,11 +580,21 @@ void FCachedBindingData::UpdatePropertyReferenceTooltip(const FProperty& InPrope
 {
 }
 
+FText FCachedBindingData::ExplainIncompatibility(
+	const FProperty* InSourceProperty,
+	const FProperty* InTargetProperty,
+	const void* InSourcePropertyValue,
+	const void* InTargetPropertyValue) const
+{
+	return FText::GetEmpty();
+}
+
 void FCachedBindingData::UpdateData()
 {
 	SourceStructName = FText::GetEmpty();
 	FormatableText = FText::GetEmpty();
 	FormatableTooltipText = FText::GetEmpty();
+	IncompatibilityReason = FText::GetEmpty();
 	Color = FLinearColor::White;
 	Image = nullptr;
 	bIsCachedDataValid = false;
@@ -629,7 +669,13 @@ void FCachedBindingData::UpdateData()
 						// Binding to a source property.
 						const FPropertyBindingPathIndirection SourceLeafIndirection = SourceIndirections.Last();
 						SourceLeafProperty = SourceLeafIndirection.GetProperty();
-						bIsValidBinding = ArePropertiesCompatible(SourceLeafProperty, TargetLeafIndirection.GetProperty(), SourceLeafIndirection.GetPropertyAddress(), TargetLeafIndirection.GetPropertyAddress());
+						const void* SourceValue = SourceLeafIndirection.GetContainerAddress() != nullptr ? SourceLeafIndirection.GetPropertyAddress() : nullptr;
+						const void* TargetValue = TargetLeafIndirection.GetContainerAddress() != nullptr ? TargetLeafIndirection.GetPropertyAddress() : nullptr;
+						bIsValidBinding = ArePropertiesCompatible(SourceLeafProperty, TargetLeafIndirection.GetProperty(), SourceValue, TargetValue);
+						if (!bIsValidBinding)
+						{
+							IncompatibilityReason = ExplainIncompatibility(SourceLeafProperty, TargetLeafIndirection.GetProperty(), SourceValue, TargetValue);
+						}
 					}
 					else
 					{
@@ -714,6 +760,11 @@ void FCachedBindingData::UpdateData()
 						});
 				}
 
+				if (!IncompatibilityReason.IsEmpty())
+				{
+					TooltipBuilder.AppendLine(INVTEXT("{IncompatibilityReason}"));
+				}
+
 				Image = FCoreStyle::Get().GetBrush("Icons.ErrorWithColor");
 				Color = FLinearColor::White;
 			}
@@ -795,7 +846,9 @@ bool FCachedBindingData::CanBindToProperty(const FProperty* SourceProperty, TCon
 	void* TargetValueAddress = nullptr;
 	if (PropertyHandle->GetValueData(TargetValueAddress) == FPropertyAccess::Success && SourcePath.ResolveIndirectionsWithValue(SourceDataView, SourceIndirections))
 	{
-		return ArePropertiesCompatible(SourceProperty, PropertyHandle->GetProperty(), SourceIndirections.Last().GetPropertyAddress(), TargetValueAddress);
+		const FPropertyBindingPathIndirection& SourceLeafIndirection = SourceIndirections.Last();
+		const void* SourceValue = SourceLeafIndirection.GetContainerAddress() != nullptr ? SourceLeafIndirection.GetPropertyAddress() : nullptr;
+		return ArePropertiesCompatible(SourceProperty, PropertyHandle->GetProperty(), SourceValue, TargetValueAddress);
 	}
 
 	return false;
@@ -854,69 +907,23 @@ void FCachedBindingData::PromoteToParameter(const FName InPropertyName, TConstSt
 		return;
 	}
 
-	const FProperty* TargetProperty = nullptr;
-	const void* TargetContainerAddress = nullptr;
-
-	FPropertyBindingDataView TargetDataView;
-	if (BindingsOwner->GetBindingDataViewByID(TargetPath.GetStructID(), TargetDataView) && TargetDataView.IsValid())
-	{
-		TArray<FPropertyBindingPathIndirection> TargetIndirections;
-		FString Error;
-		const bool bResolved = TargetPath.ResolveIndirectionsWithValue(TargetDataView, TargetIndirections, &Error);
-
-		if (ensureMsgf(bResolved, TEXT("Failed to resolve indirections: %s"), *Error))
-		{
-			const FPropertyBindingPathIndirection& LastIndirection = TargetIndirections.Last();
-			TargetProperty = LastIndirection.GetProperty();
-			TargetContainerAddress = LastIndirection.GetContainerAddress();
-		}
-	}
-
-	FPropertyBindingBindingCollection* EditorBindings = BindingsOwner->GetEditorPropertyBindings();
-	if (!EditorBindings)
+	FPropertyCreationDescriptor Parameter;
+	if (!MakePromotedParameter(*BindingsOwner, TargetPath, *Property, InPropertyName,
+		InPropertyInfoOverride ? &InPropertyInfoOverride->PinType : nullptr, Parameter))
 	{
 		return;
 	}
 
 	const FGuid StructID = InStructDesc.Get().ID;
-
-	const FScopedTransaction Transaction(LOCTEXT("PromoteToParameter", "Promote to Parameter"));
-
-	TArray<FPropertyCreationDescriptor, TFixedAllocator<1>> PropertyCreationDescs;
+	const FPropertyBindingPath ProposedSourcePath(StructID, Parameter.PropertyDesc.Name);
+	if (!ValidateBinding(InStructDesc, ProposedSourcePath, TargetPath, &Parameter))
 	{
-		FPropertyCreationDescriptor& PropertyCreationDesc = PropertyCreationDescs.AddDefaulted_GetRef();
-
-		if (InPropertyInfoOverride)
-		{
-			PropertyCreationDesc.PropertyDesc.Name = InPropertyName;
-			StructUtils::SetPropertyDescFromPin(PropertyCreationDesc.PropertyDesc, InPropertyInfoOverride->PinType);
-		}
-		else
-		{
-			PropertyCreationDesc.PropertyDesc = FPropertyBagPropertyDesc(InPropertyName, Property);
-		}
-
-		BindingsOwner->OnPromotingToParameter(PropertyCreationDesc.PropertyDesc);
-
-		// Set the Property & Container Address to copy
-		if (TargetProperty && TargetContainerAddress)
-		{
-			PropertyCreationDesc.SourceProperty = TargetProperty;
-			PropertyCreationDesc.SourceContainerAddress = TargetContainerAddress;
-		}
+		return;
 	}
 
-	Cast<UObject>(BindingsOwner)->Modify();
-
-	BindingsOwner->CreateParametersForStruct(StructID, /*InOut*/PropertyCreationDescs);
-
-	// Use the name in PropertyDescs, as it might contain a different name than the desired InPropertyName (for uniqueness)
-	const FPropertyBindingPath SourcePath(StructID, PropertyCreationDescs[0].PropertyDesc.Name);
-	EditorBindings->AddBinding(SourcePath, TargetPath);
-
-	UpdateData();
-
-	BindingsOwner->OnPropertyBindingChanged(SourcePath, TargetPath);
+	const FScopedTransaction Transaction(LOCTEXT("PromoteToParameter", "Promote to Parameter"));
+	FPropertyBindingPath SourcePath = AddPromotedParameter(*BindingsOwner, StructID, Parameter);
+	SetBindingInternal(InStructDesc, SourcePath, TargetPath);
 }
 
 void FCachedBindingData::AddPropertyInfoOverride(const FProperty& InProperty, TArray<TSharedPtr<const UE::PropertyBinding::FPropertyInfoOverride>>& OutPropertyInfoOverrides) const
@@ -969,16 +976,7 @@ bool FCachedBindingData::ArePropertyAndContextStructCompatible(const UStruct* So
 
 bool FCachedBindingData::DeterminePropertyAndContextStructCompatibleInternal(const UStruct* SourceStruct, const FProperty* TargetProperty) const
 {
-	if (const FStructProperty* TargetStructProperty = CastField<FStructProperty>(TargetProperty))
-	{
-		return TargetStructProperty->Struct == SourceStruct;
-	}
-	if (const FObjectProperty* TargetObjectProperty = CastField<FObjectProperty>(TargetProperty))
-	{
-		return SourceStruct != nullptr && SourceStruct->IsChildOf(TargetObjectProperty->PropertyClass);
-	}
-	
-	return false;
+	return IsStructCompatibleWithProperty(SourceStruct, TargetProperty);
 }
 
 bool FCachedBindingData::ArePropertiesCompatible(const FProperty* SourceProperty, const FProperty* TargetProperty, const void* SourcePropertyValue, const void* TargetPropertyValue) const
@@ -1103,7 +1101,9 @@ FText FCachedBindingData::GetTooltipText()
 		}
 	}
 
-	return FText::FormatNamed(FormatableTooltipText, TEXT("SourceStruct"), SourceStructName);
+	return FText::FormatNamed(FormatableTooltipText,
+		TEXT("SourceStruct"), SourceStructName,
+		TEXT("IncompatibilityReason"), IncompatibilityReason);
 }
 
 FLinearColor FCachedBindingData::GetColor()
@@ -1186,6 +1186,103 @@ void FCachedBindingData::ConditionallyUpdateData()
 	}
 }
 
+bool IsPropertyTypePromotableToParameter(const FProperty& Property)
+{
+	// Property Bag picker only detects Blueprint Types, so only allow properties that are blueprint types
+	// FPropertyBagInstanceDataDetails::OnPropertyNameContent uses SPinTypeSelector to generate the property type picker.
+	// UEdGraphSchema_K2::GetVariableTypeTree (GatherPinsImpl: FindEnums, FindStructs, FindObjectsAndInterfaces) is used there which only allows bp types.
+	// The below behavior mirrors the behavior in the pin gathering but for properties
+	if (const FEnumProperty* EnumProperty = CastField<FEnumProperty>(&Property))
+	{
+		if (!UEdGraphSchema_K2::IsAllowableBlueprintVariableType(EnumProperty->GetEnum()))
+		{
+			return false;
+		}
+	}
+	else if (const FStructProperty* StructProperty = CastField<FStructProperty>(&Property))
+	{
+		if (!UEdGraphSchema_K2::IsAllowableBlueprintVariableType(StructProperty->Struct, /*bForInternalUse*/true))
+		{
+			return false;
+		}
+	}
+	else if (const FObjectPropertyBase* ObjectProperty = CastField<FObjectPropertyBase>(&Property))
+	{
+		if (!UEdGraphSchema_K2::IsAllowableBlueprintVariableType(ObjectProperty->PropertyClass))
+		{
+			return false;
+		}
+	}
+	else if (const FInterfaceProperty* InterfaceProperty = CastField<FInterfaceProperty>(&Property))
+	{
+		if (!UEdGraphSchema_K2::IsAllowableBlueprintVariableType(InterfaceProperty->InterfaceClass))
+		{
+			return false;
+		}
+	}
+
+	// Is the type supported by the property bag
+	return FPropertyBagPropertyDesc(Property.GetFName(), &Property).ValueType != EPropertyBagPropertyType::None;
+}
+
+bool MakePromotedParameter(IPropertyBindingBindingCollectionOwner& InBindingsOwner, const FPropertyBindingPath& InTargetPath, const FProperty& InTargetProperty,
+	const FName InParameterName, const FEdGraphPinType* InParameterType, FPropertyCreationDescriptor& OutParameter)
+{
+	OutParameter = FPropertyCreationDescriptor();
+	if (!InBindingsOwner.GetEditorPropertyBindings())
+	{
+		return false;
+	}
+
+	if (InParameterType)
+	{
+		OutParameter.PropertyDesc.Name = InParameterName;
+		StructUtils::SetPropertyDescFromPin(OutParameter.PropertyDesc, *InParameterType);
+	}
+	else
+	{
+		OutParameter.PropertyDesc = FPropertyBagPropertyDesc(InParameterName, &InTargetProperty);
+	}
+
+	InBindingsOwner.OnPromotingToParameter(OutParameter.PropertyDesc);
+
+	// The bag's copy only compares property classes, so it would read a target of another type as the replaced one.
+	if (InParameterType)
+	{
+		return true;
+	}
+
+	FPropertyBindingDataView TargetDataView;
+	if (InBindingsOwner.GetBindingDataViewByID(InTargetPath.GetStructID(), TargetDataView) && TargetDataView.IsValid())
+	{
+		TArray<FPropertyBindingPathIndirection> TargetIndirections;
+		FString Error;
+		const bool bResolved = InTargetPath.ResolveIndirectionsWithValue(TargetDataView, TargetIndirections, &Error, /*bHandleRedirects*/ true);
+
+		if (ensureMsgf(bResolved, TEXT("Failed to resolve indirections: %s"), *Error) && TargetIndirections.Last().GetContainerAddress())
+		{
+			const FPropertyBindingPathIndirection& LastIndirection = TargetIndirections.Last();
+			OutParameter.SourceProperty = LastIndirection.GetProperty();
+			// The bag copies from the property's offset in the container, which is element 0 of a fixed array. Shift the
+			// container so that offset lands on the element the path indexes.
+			OutParameter.SourceContainerAddress = static_cast<const uint8*>(LastIndirection.GetPropertyAddress()) - LastIndirection.GetProperty()->GetOffset_ForInternal();
+		}
+	}
+
+	return true;
+}
+
+FPropertyBindingPath AddPromotedParameter(IPropertyBindingBindingCollectionOwner& InBindingsOwner, const FGuid InParameterStructID, FPropertyCreationDescriptor& InOutParameter)
+{
+	if (UObject* OwnerObject = Cast<UObject>(&InBindingsOwner))
+	{
+		OwnerObject->Modify();
+	}
+
+	InBindingsOwner.CreateParametersForStruct(InParameterStructID, MakeArrayView(&InOutParameter, 1));
+	return FPropertyBindingPath(InParameterStructID, InOutParameter.PropertyDesc.Name);
+}
+
 bool IsPropertyBindable(const FProperty& Property)
 {
 	const bool bIsUserEditable = Property.HasAnyPropertyFlags(CPF_Edit);
@@ -1244,7 +1341,7 @@ bool FPropertyBindingExtension::IsPropertyExtendable(const UClass* InObjectClass
 			}
 			else if (const IPropertyHandle* BindablePropertyHandle = SharedHandle.Get())
 			{
-				if (!CanBindToProperty(TargetPath, *BindablePropertyHandle))
+				if (!CanBindToProperty(*BindingsOwner, TargetPath, *BindablePropertyHandle))
 				{
 					return false;
 				}
@@ -1264,47 +1361,29 @@ void FPropertyBindingExtension::ExtendWidgetRow(FDetailWidgetRow& InWidgetRow, c
 	using namespace UE::PropertyBinding;
 
 	IPropertyAccessEditor& PropertyAccessEditor = IModularFeatures::Get().GetModularFeature<IPropertyAccessEditor>("PropertyAccessEditor");
-	IPropertyBindingBindingCollectionOwner* BindingsOwner = nullptr;
+	TSharedPtr<FCachedBindingData> CachedBindingData = CreateCachedBindingData(InPropertyHandle);
+
+	const FPropertyBindingPath& TargetPath = CachedBindingData->GetTargetPath();
+	TScriptInterface<IPropertyBindingBindingCollectionOwner> BindingsOwner = CachedBindingData->GetOwner();
 
 	// Array of structs we can bind to.
 	TArray<FBindingContextStruct> BindingContextStructs;
-	TArray<TInstancedStruct<FPropertyBindingBindableStructDescriptor>> AccessibleStructs;
 
-	// The struct and property where we're binding.
-	FPropertyBindingPath TargetPath;
-
-	TArray<UObject*> OuterObjects;
-	InPropertyHandle->GetOuterObjects(OuterObjects);
-	if (OuterObjects.Num() == 1)
 	{
-		// Only allow to bind when one object is selected.
-		BindingsOwner = FindBindingsOwner(OuterObjects[0]);
-		if (BindingsOwner)
+		TMap<FString, FText> SectionNames;
+		for (const TInstancedStruct<FPropertyBindingBindableStructDescriptor>& InstancedStruct : CachedBindingData->GetAccessibleStructs())
 		{
-			const FGuid FallbackStructID = BindingsOwner->GetFallbackStructID();
-			// Figure out the structs we're editing, and property path relative to current property.
-			MakeStructPropertyPathFromPropertyHandle(InPropertyHandle, TargetPath, FallbackStructID);
+			const FPropertyBindingBindableStructDescriptor& StructDesc = InstancedStruct.Get();
+			const UStruct* Struct = StructDesc.Struct;
 
-			BindingsOwner->GetBindableStructs(TargetPath.GetStructID(), AccessibleStructs);
-			BindingsOwner->AppendBindablePropertyFunctionStructs(AccessibleStructs);
+			FBindingContextStruct& ContextStruct = BindingContextStructs.AddDefaulted_GetRef();
+			ContextStruct.DisplayText = FText::FromString(StructDesc.Name.ToString());
+			ContextStruct.Struct = const_cast<UStruct*>(Struct);
+			ContextStruct.Category = StructDesc.Category;
 
-			TMap<FString, FText> SectionNames;
-			for (TInstancedStruct InstancedStruct  : AccessibleStructs)
-			{
-				const FPropertyBindingBindableStructDescriptor& StructDesc = InstancedStruct.Get();
-				const UStruct* Struct = StructDesc.Struct;
-
-				FBindingContextStruct& ContextStruct = BindingContextStructs.AddDefaulted_GetRef();
-				ContextStruct.DisplayText = FText::FromString(StructDesc.Name.ToString());
-				ContextStruct.Struct = const_cast<UStruct*>(Struct);
-				ContextStruct.Category = StructDesc.Category;
-
-				UpdateContextStruct(InstancedStruct, ContextStruct, SectionNames);
-			}
+			UpdateContextStruct(InstancedStruct, ContextStruct, SectionNames);
 		}
 	}
-
-	TSharedPtr<FCachedBindingData> CachedBindingData = CreateCachedBindingData(BindingsOwner, TargetPath, InPropertyHandle, AccessibleStructs);
 
 	FPropertyBindingWidgetArgs Args;
 	Args.Property = InPropertyHandle->GetProperty();
@@ -1392,7 +1471,7 @@ void FPropertyBindingExtension::ExtendWidgetRow(FDetailWidgetRow& InWidgetRow, c
 			TEXT("BindingActions"),
 			EExtensionHook::After,
 			/*CommandList*/ nullptr,
-			FMenuExtensionDelegate::CreateLambda([CachedBindingData, AccessibleStructs = MoveTemp(AccessibleStructs), InPropertyHandle, PromoteToParameterAndRefresh](FMenuBuilder& MenuBuilder)
+			FMenuExtensionDelegate::CreateLambda([CachedBindingData, InPropertyHandle, PromoteToParameterAndRefresh](FMenuBuilder& MenuBuilder)
 			{
 				const FProperty* Property = InPropertyHandle->GetProperty();
 				check(Property);
@@ -1441,49 +1520,79 @@ void FPropertyBindingExtension::ExtendWidgetRow(FDetailWidgetRow& InWidgetRow, c
 						}
 					};
 
-				if (AccessibleStructs.Num() > 1)
+				if (CachedBindingData->GetAccessibleStructs().Num() > 1)
 				{
 					MenuBuilder.AddSubMenu(
 						LOCTEXT("PromoteToParameter", "Promote to Parameter"),
 						LOCTEXT("PromoteToParameterTooltip", "Create a new parameter of the same type as the property, copy value over, and bind the property to the new parameter."),
-						FNewMenuDelegate::CreateLambda([CachedBindingDataRef, &AccessibleStructs, &InPropertyHandle, PropertyName, AddMenuEntry](FMenuBuilder& InMenuBuilder)
+						FNewMenuDelegate::CreateLambda([CachedBindingDataRef, &InPropertyHandle, PropertyName, AddMenuEntry](FMenuBuilder& InMenuBuilder)
 							{
 								FMenuSectionHelper SectionHelper(InMenuBuilder);
-								for (const TInstancedStruct<FPropertyBindingBindableStructDescriptor>& InstancedContextStruct : AccessibleStructs)
+								for (const TInstancedStruct<FPropertyBindingBindableStructDescriptor>& InstancedContextStruct : CachedBindingDataRef->GetAccessibleStructs())
 								{
 									AddMenuEntry(InMenuBuilder, InstancedContextStruct.Get(), CachedBindingDataRef, SectionHelper);
 								}
 							})
 					);
 				}
-				else if (AccessibleStructs.Num() == 1)
+				else if (CachedBindingData->GetAccessibleStructs().Num() == 1)
 				{
 					TArray<TSharedPtr<const FPropertyInfoOverride>> PropertyInfoOverrides;
-					if (CachedBindingDataRef->CanCreateParameter(AccessibleStructs[0].Get(), /*out*/PropertyInfoOverrides))
+					if (CachedBindingDataRef->CanCreateParameter(CachedBindingData->GetAccessibleStructs()[0].Get(), /*out*/PropertyInfoOverrides))
 					{
 						MenuBuilder.AddMenuEntry(
 							LOCTEXT("PromoteToParameter", "Promote to Parameter"),
 							LOCTEXT("PromoteToParameterTooltip", "Create a new parameter of the same type as the property, copy value over, and bind the property to the new parameter."),
 							FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.Plus"),
 							FUIAction(FExecuteAction::CreateLambda(
-									[PromoteToParameterAndRefresh, PropertyName, AccessibleStruct = AccessibleStructs[0]]()
-									{
-										PromoteToParameterAndRefresh(PropertyName, TConstStructView<FPropertyBindingBindableStructDescriptor>(AccessibleStruct), TSharedPtr<const FPropertyInfoOverride>());
-									})));
+								[PromoteToParameterAndRefresh, PropertyName, AccessibleStruct = CachedBindingData->GetAccessibleStructs()[0]]()
+								{
+									PromoteToParameterAndRefresh(PropertyName, TConstStructView<FPropertyBindingBindableStructDescriptor>(AccessibleStruct), TSharedPtr<const FPropertyInfoOverride>());
+								})));
 					}
 				}
 			})
 		);
 	}
 
-	CustomizeDetailWidgetRow(InWidgetRow, InDetailBuilder, BindingsOwner, InPropertyHandle, TargetPath, CachedBindingData);
+	CustomizeDetailWidgetRow(InWidgetRow, InDetailBuilder, BindingsOwner.GetInterface(), InPropertyHandle, TargetPath, CachedBindingData);
 
-	CustomizePropertyBindingWidgetArgs(Args, BindingsOwner, TargetPath, CachedBindingData);
+	CustomizePropertyBindingWidgetArgs(Args, BindingsOwner.GetInterface(), TargetPath, CachedBindingData);
 
 	InWidgetRow.ExtensionContent()
 	[
 		PropertyAccessEditor.MakePropertyBindingWidget(BindingContextStructs, Args)
 	];
+}
+
+TSharedPtr<UE::PropertyBinding::FCachedBindingData> FPropertyBindingExtension::CreateCachedBindingData(const TSharedPtr<IPropertyHandle>& InPropertyHandle) const
+{
+	IPropertyBindingBindingCollectionOwner* BindingsOwner = nullptr;
+
+	// Array of structs we can bind to.
+	TArray<TInstancedStruct<FPropertyBindingBindableStructDescriptor>> AccessibleStructs;
+
+	// The struct and property where we're binding.
+	FPropertyBindingPath TargetPath;
+
+	TArray<UObject*> OuterObjects;
+	InPropertyHandle->GetOuterObjects(OuterObjects);
+	if (OuterObjects.Num() == 1)
+	{
+		// Only allow to bind when one object is selected.
+		BindingsOwner = UE::PropertyBinding::FindBindingsOwner(OuterObjects[0]);
+		if (BindingsOwner)
+		{
+			const FGuid FallbackStructID = BindingsOwner->GetFallbackStructID();
+			// Figure out the structs we're editing, and property path relative to current property.
+			UE::PropertyBinding::MakeStructPropertyPathFromPropertyHandle(InPropertyHandle, TargetPath, FallbackStructID);
+
+			BindingsOwner->GetBindableStructs(TargetPath.GetStructID(), AccessibleStructs);
+			BindingsOwner->AppendBindablePropertyFunctionStructs(AccessibleStructs);
+		}
+	}
+
+	return CreateCachedBindingData(BindingsOwner, TargetPath, InPropertyHandle, AccessibleStructs);
 }
 
 TSharedPtr<UE::PropertyBinding::FCachedBindingData> FPropertyBindingExtension::CreateCachedBindingData(IPropertyBindingBindingCollectionOwner* InBindingsOwner, const FPropertyBindingPath& InTargetPath, const TSharedPtr<IPropertyHandle>& InPropertyHandle, const TConstArrayView<TInstancedStruct<FPropertyBindingBindableStructDescriptor>> InAccessibleStructs) const
@@ -1558,6 +1667,13 @@ void FPropertyBindingExtension::CustomizePropertyBindingWidgetArgs(FPropertyBind
 	
 }
 
+bool FPropertyBindingExtension::CanBindToProperty(const IPropertyBindingBindingCollectionOwner& InBindingsOwner, const FPropertyBindingPath& InTargetPath, const IPropertyHandle& InPropertyHandle) const
+{
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	return CanBindToProperty(InTargetPath, InPropertyHandle);
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+}
+
 bool FPropertyBindingExtension::CanBindToProperty(const FPropertyBindingPath& InTargetPath, const IPropertyHandle& InPropertyHandle) const
 {
 	return true;
@@ -1581,43 +1697,7 @@ bool FPropertyBindingExtension::CanPromoteToParameter(const TSharedPtr<IProperty
 		return bCanPromoteOverride;
 	}
 
-	// Property Bag picker only detects Blueprint Types, so only allow properties that are blueprint types
-	// FPropertyBagInstanceDataDetails::OnPropertyNameContent uses SPinTypeSelector to generate the property type picker.
-	// UEdGraphSchema_K2::GetVariableTypeTree (GatherPinsImpl: FindEnums, FindStructs, FindObjectsAndInterfaces) is used there which only allows bp types.
-	// The below behavior mirrors the behavior in the pin gathering but for properties
-
-	if (const FEnumProperty* EnumProperty = CastField<FEnumProperty>(Property))
-	{
-		if (!UEdGraphSchema_K2::IsAllowableBlueprintVariableType(EnumProperty->GetEnum()))
-		{
-			return false;
-		}
-	}
-	else if (const FStructProperty* StructProperty = CastField<FStructProperty>(Property))
-	{
-		if (!UEdGraphSchema_K2::IsAllowableBlueprintVariableType(StructProperty->Struct, /*bForInternalUse*/true))
-		{
-			return false;
-		}
-	}
-	else if (const FObjectPropertyBase* ObjectProperty = CastField<FObjectPropertyBase>(Property))
-	{
-		if (!UEdGraphSchema_K2::IsAllowableBlueprintVariableType(ObjectProperty->PropertyClass))
-		{
-			return false;
-		}
-	}
-	else if (const FInterfaceProperty* InterfaceProperty = CastField<FInterfaceProperty>(Property))
-	{
-		if (!UEdGraphSchema_K2::IsAllowableBlueprintVariableType(InterfaceProperty->InterfaceClass))
-		{
-			return false;
-		}
-	}
-
-	// Is the type supported by the property bag
-	const FPropertyBagPropertyDesc Desc = FPropertyBagPropertyDesc(Property->GetFName(), Property);
-	if (Desc.ValueType == EPropertyBagPropertyType::None)
+	if (!UE::PropertyBinding::IsPropertyTypePromotableToParameter(*Property))
 	{
 		return false;
 	}

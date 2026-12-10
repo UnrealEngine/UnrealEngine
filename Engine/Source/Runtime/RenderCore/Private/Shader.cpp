@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 	Shader.cpp: Shader implementation.
@@ -17,6 +18,7 @@
 #include "Serialization/ShaderKeyGenerator.h"
 #include "ShaderCodeLibrary.h"
 #include "ShaderCore.h"
+#include "LateShaderRegistration.h"
 #include "ShaderCompilerCore.h"
 #include "RenderUtils.h"
 #include "StereoRenderUtils.h"
@@ -27,6 +29,7 @@
 #include "ProfilingDebugging/LoadTimeTracker.h"
 #include "Misc/LargeWorldRenderPosition.h"
 #include "DataDrivenShaderPlatformInfo.h"
+#include "Containers/Set.h"
 #include "ShaderPlatformCachedIniValue.h"
 #include "ShaderPlatformConfig.h"
 #include "ColorManagement/ColorSpace.h"
@@ -244,7 +247,7 @@ FShaderType::FShaderType(
 	GetOverrideJobPriorityType InGetOverrideJobPriorityRef,
 #endif // WITH_EDITOR
 	uint32 InTypeSize,
-	const FShaderParametersMetadata* InRootParametersMetadata
+	FShaderTypeRootParametersMetadata InRootParametersMetadata
 #if WITH_EDITOR
 	, GetPermutationIdStringType InGetPermutationIdStringRef
 #endif
@@ -275,7 +278,12 @@ FShaderType::FShaderType(
 	, GetOverrideJobPriorityRef(InGetOverrideJobPriorityRef)
 	, GetPermutationIdStringRef(InGetPermutationIdStringRef)
 #endif // WITH_EDITOR
-	, RootParametersMetadata(InRootParametersMetadata)
+#if UE_SHADER_TYPE_DEFERRED_ROOT_PARAMETERS
+	, RootParametersMetadata(InRootParametersMetadata.Metadata)
+	, RootParametersMetadataAccessor(InRootParametersMetadata.Accessor)
+#else
+	, RootParametersMetadata(static_cast<const FShaderParametersMetadata*>(InRootParametersMetadata))
+#endif
 	, GlobalListLink(this)
 {
 	FTypeLayoutDesc::Register(InTypeLayout);
@@ -286,16 +294,56 @@ FShaderType::FShaderType(
 	// Make sure the format of the source file path is right.
 	check(CheckVirtualShaderFilePath(InSourceFilename));
 
+	checkf(!GAllowLateShaderRegistration || !GetNameToTypeMap().Contains(HashedName), TEXT("Two shader types with the same name %s found!"), InName);
+
 	// register this shader type
+#if WITH_EDITOR
+	if (UE::LateShaderRegistration::Private::ShouldStageLateTypes())
+	{
+		UE::LateShaderRegistration::Private::StageLateType(this, [this]() { AddToTypeLists(); });
+		return;
+	}
+#endif
+	AddToTypeLists();
+}
+
+#if UE_SHADER_TYPE_DEFERRED_ROOT_PARAMETERS
+const FShaderParametersMetadata* FShaderType::BuildRootParametersMetadata() const
+{
+	if (FShaderTypeRootParametersMetadata::FAccessor Accessor = RootParametersMetadataAccessor.load(std::memory_order_acquire))
+	{
+		// The accessor returns a function-local static, so threads that race here all get the same pointer.
+		const FShaderParametersMetadata* Metadata = Accessor();
+		RootParametersMetadata.store(Metadata, std::memory_order_relaxed);
+		RootParametersMetadataAccessor.store(nullptr, std::memory_order_release);
+		return Metadata;
+	}
+	return RootParametersMetadata.load(std::memory_order_relaxed);
+}
+#endif // UE_SHADER_TYPE_DEFERRED_ROOT_PARAMETERS
+
+FShaderType::~FShaderType()
+{
+#if WITH_EDITOR
+	if (UE::LateShaderRegistration::Private::UnstageLateType(this))
+	{
+		return;
+	}
+#endif
+	RemoveFromTypeLists();
+}
+
+void FShaderType::AddToTypeLists()
+{
 	GlobalListLink.LinkHead(GetTypeList());
 	GetNameToTypeMap().Add(HashedName, this);
 
-	TArray<FShaderType*>& SortedTypes = GetSortedShaderTypes(InShaderTypeForDynamicCast);
+	TArray<FShaderType*>& SortedTypes = GetSortedShaderTypes(ShaderTypeForDynamicCast);
 	const int32 SortedIndex = Algo::LowerBoundBy(SortedTypes, HashedName, [](const FShaderType* InType) { return InType->GetHashedName(); });
 	SortedTypes.Insert(this, SortedIndex);
 }
 
-FShaderType::~FShaderType()
+void FShaderType::RemoveFromTypeLists()
 {
 	GlobalListLink.Unlink();
 	GetNameToTypeMap().Remove(HashedName);
@@ -306,13 +354,33 @@ FShaderType::~FShaderType()
 	SortedTypes.RemoveAt(SortedIndex);
 }
 
+#if WITH_EDITOR
+void FLateShaderRegistrationAccess::Restage(FShaderType* Type)
+{
+	check(IsInGameThread());
+	Type->RemoveFromTypeLists();
+	UE::LateShaderRegistration::Private::StageLateType(Type, [Type]() { Type->AddToTypeLists(); });
+}
+
+void FLateShaderRegistrationAccess::Restage(FShaderPipelineType* Type)
+{
+	check(IsInGameThread());
+	Type->RemoveFromTypeLists();
+	UE::LateShaderRegistration::Private::StageLateType(Type, [Type]() { Type->AddToTypeLists(); });
+}
+#endif // WITH_EDITOR
+
 bool FShaderTypeRegistration::bShaderTypesInitialized = false;
 static TArray<const FShaderTypeRegistration*>* GShaderTypeRegistrationInstances = nullptr;
+
+#if WITH_EDITOR
+bool GAllowLateShaderRegistration = false;
+#endif
 
 FShaderTypeRegistration::FShaderTypeRegistration(TFunctionRef<FShaderType& ()> LazyShaderTypeAccessor)
 	: LazyShaderTypeAccessor(LazyShaderTypeAccessor)
 {
-	checkf(!AreShaderTypesInitialized(), TEXT("Shader type was loaded too late, use ELoadingPhase::PostConfigInit on your module to cause it to load earlier. This shader will not be compiled or function.  The module and shader will appear in the callstack of this assert."));
+	checkf(GAllowLateShaderRegistration || !AreShaderTypesInitialized(), TEXT("Shader type was loaded too late, use ELoadingPhase::PostConfigInit on your module to cause it to load earlier. This shader will not be compiled or function.  The module and shader will appear in the callstack of this assert."));
 	GetInstances().Add(this);
 }
 
@@ -460,8 +528,114 @@ static bool ShouldCompileShaderFrequency(EShaderFrequency Frequency, EShaderPlat
 	return true;
 }
 
+/**
+ * Whole global shader types that a web shader platform with r.Shaders.WebReducedGlobalShaders leaves out
+ * (IsWebReducedGlobalShaderPlatform). The renderer never requests them there. The contract groups are left out on every project,
+ * each naming the selector that is off on that tier; a keyed group only where its feature is off for the platform, through the
+ * predicate the renderer's pass reads too (RenderUtils.h). Permutation dimensions are left out in the types' own
+ * ShouldCompilePermutation.
+ */
+static bool IsGlobalShaderTypeLeftOutOfReducedWebSet(FName TypeName, EShaderPlatform Platform)
+{
+	static const TSet<FName> BothTiers =
+	{
+		// The GPU crash debug command (ScheduleGPUDebugCrash) and the sky atmosphere's editor notice (editor only)
+		TEXT("FGPUDebugCrashUtilsCS"), TEXT("RenderSkyAtmosphereEditorHudPS"),
+	};
+	static const TSet<FName> MobileTier =
+	{
+		// TAA runs as a compute pass (DoesTemporalAAUseComputeShader)
+		TEXT("FTemporalAAPS"),
+		// SMAA becomes TAA (GetDefaultAntiAliasingMethod)
+		TEXT("FSMAAEdgeDetectionPS"), TEXT("FSMAAEdgeDetectionVS"), TEXT("FSMAABlendingWeightCalculationPS"),
+		TEXT("FSMAABlendingWeightCalculationVS"), TEXT("FSMAANeighborhoodBlendingPS"), TEXT("FSMAANeighborhoodBlendingVS"),
+		TEXT("FSMAADebugVisualizationPS"), TEXT("FSMAADebugVisualizationVS"),
+		// Volumetric fog: FMobileSceneRenderer::InitViews (bShouldRenderVolumetricFog)
+		TEXT("FVolumetricFogLightScatteringCS"), TEXT("FVolumetricFogMaterialSetupCS"), TEXT("FVolumetricFogFinalIntegrationCS"),
+		// Light shafts and depth of field: AddMobilePostProcessingPasses (bUseSun, bUseDof)
+		TEXT("FMobileSunMaskPS"), TEXT("FMobileSunAlphaPS"), TEXT("FMobileSunAlphaVS"), TEXT("FMobileSunBlurPS"), TEXT("FMobileSunBlurVS"),
+		TEXT("FMobileDofDownPS"), TEXT("FMobileDofDownVS"), TEXT("FMobileDofNearPS"), TEXT("FMobileDofNearVS"), TEXT("FMobileDofBlurPS"),
+		TEXT("FMobileDofBlurVS"), TEXT("FMobileIntegrateDofPS"), TEXT("FMobileIntegrateDofVS"), TEXT("FMobileDOFSetupPS"),
+		TEXT("FMobileDOFRecombinePS"),
+		// Instance occlusion queries: FInstanceCullingOcclusionQueryRenderer::IsCompatibleWithView
+		TEXT("FInstanceCullingOcclusionQueryCS"), TEXT("FInstanceCullingOcclusionQueryVS"), TEXT("FInstanceCullingOcclusionQueryPS"),
+		TEXT("FInstanceCullingOcclusionQueryDebugPS"), TEXT("FInstanceCullingOcclusionQueryDebugVS"),
+	};
+	// Keyed on the project's per-platform settings
+	static const TSet<FName> AmbientOcclusion =
+	{
+		// Screen-space AO: RequiresMobileAmbientOcclusionPass and ShouldRenderScreenSpaceAmbientOcclusion
+		// (IsAmbientOcclusionLeftOutOfWebReducedSet)
+		TEXT("FAmbientOcclusionPS"), TEXT("FAmbientOcclusionCS"), TEXT("FAmbientOcclusionSetupPS"), TEXT("FAmbientOcclusionSmoothPS"),
+		TEXT("FAmbientOcclusionSmoothCS"), TEXT("FMobileAmbientOcclusionUpsamplePS"),
+	};
+	static const TSet<FName> MobileHZB =
+	{
+		// The HZB: FMobileSceneRenderer::ShouldRenderHZB (IsMobileHZBLeftOutOfWebReducedSet)
+		TEXT("FHZBBuildCS"), TEXT("FHZBBuildPS"),
+	};
+	static const TSet<FName> MobileCapsuleShadows =
+	{
+		// Capsule shadows: the mobile renderer draws only direct ones (IsCapsuleDirectShadowsEnabled; no indirect capsule
+		// shadows on mobile), so IsMobileCapsuleDirectShadowsEnabled
+		TEXT("FCapsuleShadowingCS"), TEXT("FCapsuleShadowingUpsamplePS"), TEXT("FCapsuleShadowingUpsampleVS"),
+	};
+	static const TSet<FName> MobileLocalFogVolumes =
+	{
+		// Local fog volumes: ShouldRenderLocalFogVolume (AreLocalFogVolumesLeftOutOfWebReducedSet)
+		TEXT("FLocalFogVolumeTiledCullingCS"), TEXT("FMobileLocalFogVolumeTiledRenderPS"), TEXT("FMobileLocalFogVolumeTiledRenderHalfResPS"),
+		TEXT("FMobileLocalFogVolumeTiledRenderVS"),
+	};
+	static const TSet<FName> DesktopTier =
+	{
+		// The subsurface scattering pass and its tiles: IsSubsurfaceRequiredForView and the subsurface visualization
+		TEXT("FSubsurfaceVisualizePS"), TEXT("FSubsurfaceViewportCopyPS"), TEXT("FSubsurfaceInitValueBufferCS"),
+		TEXT("FFillMipsConditionBufferCS"), TEXT("FSubsurfaceBuildIndirectDispatchArgsCS"), TEXT("FSubsurfaceIndirectDispatchSetupCS"),
+		TEXT("FSubsurfaceIndirectDispatchCS"), TEXT("FSubsurfaceSRVResolvePS"), TEXT("FSubsurfaceRecombinePS"),
+		TEXT("FSubsurfaceRecombineCopyPS"), TEXT("FSubsurfaceDiffuseInitPassPS"), TEXT("FSubsurfaceDebugCS"),
+		TEXT("FClearUAVBuildIndirectDispatchBufferCS"), TEXT("FClearUAVCS"), TEXT("FSubsurfaceTilePassVS"),
+		TEXT("FSubsurfaceTileFallbackScreenPassVS"), TEXT("FSSSTileCategorisationMarkCS"), TEXT("FSSSTileClassificationBuildListsCS"),
+		TEXT("FSubsurfaceTileBuildIndirectDispatchArgsCS"),
+		// Fog separate composition: ShouldRenderFogUsingSeparateComposition
+		TEXT("FRenderSeparateCompositionTexturesCS"), TEXT("FSSSDownsampleSceneColorCS"), TEXT("FSSSUpsampleSceneColorCS"),
+		TEXT("FUpsampleHalfResTexturePS"),
+		// GTAO: ShouldRenderScreenSpaceAmbientOcclusion
+		TEXT("FGTAOHorizonSearchAndIntegrateCS"), TEXT("FGTAOInnerIntegratePS"), TEXT("FGTAOHorizonSearchCS"), TEXT("FGTAOTemporalFilterCS"),
+		TEXT("FGTAOSpatialFilterCS"), TEXT("FGTAOUpsamplePS"),
+		// TSR thin geometry detection: ShouldEnableThinGeometryDetection
+		TEXT("FTSRDetectThinGeometryCS"), TEXT("FTSRMeasureThinGeometryCoverageCS"), TEXT("FTSRWeightRelaxationCS"),
+	};
+
+	const bool bDesktopTier = IsWebGPUSM5ShaderPlatform(Platform);
+	if (BothTiers.Contains(TypeName) || (bDesktopTier ? DesktopTier : MobileTier).Contains(TypeName))
+	{
+		return true;
+	}
+	if (AmbientOcclusion.Contains(TypeName))
+	{
+		return IsAmbientOcclusionLeftOutOfWebReducedSet(Platform);
+	}
+	if (bDesktopTier)
+	{
+		return false;
+	}
+	if (MobileHZB.Contains(TypeName))
+	{
+		return IsMobileHZBLeftOutOfWebReducedSet(Platform);
+	}
+	if (MobileCapsuleShadows.Contains(TypeName))
+	{
+		return !IsMobileCapsuleDirectShadowsEnabled(Platform);
+	}
+	return MobileLocalFogVolumes.Contains(TypeName) && AreLocalFogVolumesLeftOutOfWebReducedSet(Platform);
+}
+
 bool FShaderType::ShouldCompilePermutation(const FShaderPermutationParameters& Parameters) const
 {
+	if (GetGlobalShaderType() && IsWebReducedGlobalShaderPlatform(Parameters.Platform) && IsGlobalShaderTypeLeftOutOfReducedWebSet(GetFName(), Parameters.Platform))
+	{
+		return false;
+	}
 	return ShouldCompileShaderFrequency((EShaderFrequency)Frequency, Parameters.Platform) && (*ShouldCompilePermutationRef)(Parameters);
 }
 
@@ -536,7 +710,7 @@ void FShaderType::ModifyCompilationEnvironment(const FShaderPermutationParameter
 		}
 		default:
 		{
-			// not a raytracing shader, specifying a payload type would suggest some confusion has occured
+			// not a raytracing shader, specifying a payload type would suggest some confusion has occurred
 			checkf(RayTracingPayloadType == ERayTracingPayloadType::None, TEXT("Non-Raytracing shader %s declared a payload type!"), Name);
 			break;
 		}
@@ -546,7 +720,7 @@ void FShaderType::ModifyCompilationEnvironment(const FShaderPermutationParameter
 		checkf(IsRayTracingPayloadRegistered(RayTracingPayloadType), TEXT("Raytracing shader %s is using a payload type (%u) which was never registered"), Name, EnumToUnderlyingType(RayTracingPayloadType));
 
 		OutEnvironment.SetDefineAndCompileArgument(TEXT("RT_PAYLOAD_TYPE"), static_cast<uint32>(RayTracingPayloadType));
-		OutEnvironment.SetDefineAndCompileArgument(TEXT("RT_PAYLOAD_MAX_SIZE"), GetRayTracingPayloadTypeMaxSize(RayTracingPayloadType));
+		OutEnvironment.SetDefineAndCompileArgument(TEXT("RT_PAYLOAD_MAX_SIZE"), GetRayTracingPayloadTypeMaxSize(RayTracingPayloadType, Parameters.Platform));
 
 		if (   (uint32(RayTracingPayloadType) & uint32(ERayTracingPayloadType::RayTracingMaterial))
 			|| (uint32(RayTracingPayloadType) & uint32(ERayTracingPayloadType::GPULightmass))
@@ -556,6 +730,11 @@ void FShaderType::ModifyCompilationEnvironment(const FShaderPermutationParameter
 			// That is used to have material ray tracing shaders compressed to single slab.
 			// Smaller payload means faster performance and for some tracing this will be enough, e.g. reflected materials, lightmass diffuse interactions.
 			OutEnvironment.SetDefine(TEXT("SUBSTRATE_USE_FULLYSIMPLIFIED_MATERIAL"), 1);
+		}
+
+		if (uint32(RayTracingPayloadType) & uint32(ERayTracingPayloadType::RayTracingMaterial))
+		{
+			OutEnvironment.SetDefine(TEXT("RT_SIMPLIFIED_MATERIAL_PAYLOAD"), IsRayTracingSimplifiedMaterialPlatform(Parameters.Platform) ? 1 : 0);
 		}
 	}
 #endif
@@ -780,10 +959,6 @@ FShader::FShader(const CompiledShaderInitializerType& Initializer)
 {
 	checkSlow(Initializer.OutputHash != FShaderHash());
 
-	// Only store a truncated hash to minimize memory overhead
-	static_assert(sizeof(SortKey) <= sizeof(Initializer.OutputHash.Hash));
-	FMemory::Memcpy(&SortKey, &Initializer.OutputHash.Hash, sizeof(SortKey));
-
 #if WITH_EDITORONLY_DATA
 	OutputHash = Initializer.OutputHash;
 
@@ -819,10 +994,10 @@ FShader::~FShader()
 {
 }
 
-void FShader::Finalize(const FShaderMapResourceCode* Code)
+void FShader::Finalize(FShaderMapResourceCode* Code)
 {
 	const FShaderHash& Hash = GetOutputHash();
-	const int32 NewResourceIndex = Code->FindShaderIndex(Hash);
+	const int32 NewResourceIndex = Code->AssignShaderResourceIndex(Hash);
 	checkf(NewResourceIndex != INDEX_NONE, TEXT("Missing shader code %s"), *Hash.ToString());
 	ResourceIndex = NewResourceIndex;
 }
@@ -1097,19 +1272,49 @@ FShaderPipelineType::FShaderPipelineType(
 	++TypeHashCounter;
 	HashIndex = TypeHashCounter;
 
-	GlobalListLink.LinkHead(GetTypeList());
-	GetNameToTypeMap().Add(HashedName, this);
-
-	TArray<FShaderPipelineType*>& SortedTypes = GetSortedShaderPipelineTypes(InVertexOrMeshShader->GetTypeForDynamicCast());
-	const int32 SortedIndex = Algo::LowerBoundBy(SortedTypes, HashedName, [](const FShaderPipelineType* InType) { return InType->GetHashedName(); });
-	SortedTypes.Insert(this, SortedIndex);
-
 	// This will trigger if an IMPLEMENT_SHADER_TYPE was in a module not loaded before InitializeShaderTypes
 	// Shader types need to be implemented in modules that are loaded before that
-	checkf(!bInitialized, TEXT("Shader Pipeline was loaded after Engine init, use ELoadingPhase::PostConfigInit on your module to cause it to load earlier."));
+	checkf(GAllowLateShaderRegistration || !bInitialized, TEXT("Shader Pipeline was loaded after Engine init, use ELoadingPhase::PostConfigInit on your module to cause it to load earlier."));
+
+	// Initialize checks these for pipelines registered before it.
+	checkf(!bInitialized || !GetNameToTypeMap().Contains(HashedName), TEXT("Two Pipelines with the same name %s found!"), Name);
+	for (int32 Frequency = 0; bInitialized && Frequency < SF_NumFrequencies; ++Frequency)
+	{
+		checkf(!AllStages[Frequency] || AllStages[Frequency]->GetFrequency() == EShaderFrequency(Frequency), TEXT("Pipeline %s: stage %s has the wrong frequency."), Name, AllStages[Frequency]->GetName());
+	}
+
+#if WITH_EDITOR
+	if (UE::LateShaderRegistration::Private::ShouldStageLateTypes())
+	{
+		UE::LateShaderRegistration::Private::StageLateType(this, [this]() { AddToTypeLists(); });
+		return;
+	}
+#endif
+	AddToTypeLists();
 }
 
 FShaderPipelineType::~FShaderPipelineType()
+{
+#if WITH_EDITOR
+	if (UE::LateShaderRegistration::Private::UnstageLateType(this))
+	{
+		return;
+	}
+#endif
+	RemoveFromTypeLists();
+}
+
+void FShaderPipelineType::AddToTypeLists()
+{
+	GlobalListLink.LinkHead(GetTypeList());
+	GetNameToTypeMap().Add(HashedName, this);
+
+	TArray<FShaderPipelineType*>& SortedTypes = GetSortedShaderPipelineTypes(AllStages[HasMeshShader() ? SF_Mesh : SF_Vertex]->GetTypeForDynamicCast());
+	const int32 SortedIndex = Algo::LowerBoundBy(SortedTypes, HashedName, [](const FShaderPipelineType* InType) { return InType->GetHashedName(); });
+	SortedTypes.Insert(this, SortedIndex);
+}
+
+void FShaderPipelineType::RemoveFromTypeLists()
 {
 	GetNameToTypeMap().Remove(HashedName);
 	GlobalListLink.Unlink();
@@ -1424,7 +1629,7 @@ void FShaderPipeline::Validate(const FShaderPipelineType* InPipelineType) const
 	}
 }
 
-void FShaderPipeline::Finalize(const FShaderMapResourceCode* Code)
+void FShaderPipeline::Finalize(FShaderMapResourceCode* Code)
 {
 	for (uint32 i = 0u; i < SF_NumGraphicsFrequencies; ++i)
 	{
@@ -1759,6 +1964,11 @@ void ShaderMapAppendKey(EShaderPlatform Platform, FShaderKeyGenerator& KeyGen)
 	}
 
 	{
+		KeyGen.AppendSeparator();
+		KeyGen.Append(DoesProjectSupportAVBOIT(Platform) ? TEXT("AVBOIT") : TEXT("NoAVBOIT"));
+	}
+
+	{
 		static const auto CVar = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.IrisNormal"));
 		KeyGen.AppendSeparator();
 		KeyGen.Append((CVar && CVar->GetValueOnAnyThread() != 0) ? TEXT("Iris") : TEXT("NoIris"));
@@ -2040,16 +2250,6 @@ void ShaderMapAppendKey(EShaderPlatform Platform, FShaderKeyGenerator& KeyGen)
 			}
 		}
 		
-		{
-			// make it per shader platform ?
-			static IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(TEXT("r.Mobile.SupportGPUScene"));
-			if (CVar && CVar->GetInt() != 0)
-			{
-				KeyGen.AppendSeparator();
-				KeyGen.Append(TEXT("MobGPUSc"));
-			}
-		}
-
 		{
 			bool bIsMobileDeferredShading = IsMobileDeferredShadingEnabled(Platform);
 
@@ -2356,6 +2556,17 @@ void ShaderMapAppendKey(EShaderPlatform Platform, FShaderKeyGenerator& KeyGen)
 		}
 	}
 
+	bool bSupportAmbientLightingVolumes = false;
+	{
+		static IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(TEXT("r.SupportAmbientLightingVolumes"));
+		bSupportAmbientLightingVolumes = CVar && CVar->GetBool();
+		if (bSupportAmbientLightingVolumes)
+		{
+			KeyGen.AppendSeparator();
+			KeyGen.Append(TEXT("ALV"));
+		}
+	}
+
 	bool bSupportLocalFogVolumes = false;
 	{
 		static IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(TEXT("r.SupportLocalFogVolumes"));
@@ -2563,11 +2774,11 @@ void ShaderMapAppendKey(EShaderPlatform Platform, FShaderKeyGenerator& KeyGen)
 		}
 
 		{
-			static IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(TEXT("r.Substrate.Experimental.ToonReflectionQuantizationEnabled"));
+			static IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(TEXT("r.Substrate.Experimental.ToonGIReflection"));
 			if (CVar && CVar->GetInt() > 0)
 			{
 				KeyGen.AppendSeparator();
-				KeyGen.Append(TEXT("EXPTOONRQ"));
+				KeyGen.Append(TEXT("EXPTOONGIR"));
 			}
 		}
 
@@ -2615,6 +2826,13 @@ void ShaderMapAppendKey(EShaderPlatform Platform, FShaderKeyGenerator& KeyGen)
 			KeyGen.Append(TEXT("FWDLFA"));
 		}
 
+		// The mobile forward base pass permutation (MOBILE_FORWARD_LIGHT_FUNCTION_ATLAS), from the platform's own value
+		static FShaderPlatformCachedIniValue<bool> MobileLightFunctionAtlasIniValue(TEXT("r.Mobile.LightFunctionAtlas"));
+		if (IsMobilePlatform(Platform) && !IsMobileDeferredShadingEnabled(Platform) && MobileLightFunctionAtlasIniValue.Get(Platform))
+		{
+			KeyGen.AppendSeparator();
+			KeyGen.Append(TEXT("MOBLFA"));
+		}
 	}
 
 	{
@@ -2645,10 +2863,10 @@ void ShaderMapAppendKey(EShaderPlatform Platform, FShaderKeyGenerator& KeyGen)
 			}
 		}
 
-		if (GetMaterialSimulateMobileForLowQuality(Platform))
+		if (GetMaterialSimulateMobileForLowQuality())
 		{
 			KeyGen.AppendSeparator();
-			KeyGen.Append(TEXT("MATSIMMOB"));
+			KeyGen.Append(TEXT("MATMOBSIM"));
 		}
 	}
 
@@ -2666,18 +2884,6 @@ void ShaderMapAppendKey(EShaderPlatform Platform, FShaderKeyGenerator& KeyGen)
 		{
 			KeyGen.AppendSeparator();
 			KeyGen.Append(TEXT("2bi"));
-		}
-	}
-	{
-		if(UseGPUScene(Platform))
-		{
-			KeyGen.AppendSeparator();
-			KeyGen.Append(TEXT("gs1"));
-		}
-		else
-		{
-			KeyGen.AppendSeparator();
-			KeyGen.Append(TEXT("gs0"));
 		}
 	}
 
@@ -2836,7 +3042,7 @@ void ShaderMapAppendKey(EShaderPlatform Platform, FShaderKeyGenerator& KeyGen)
 		              TEXT("SSBL-RT") : TEXT("SSBL"));
 	}
 
-	if (ShouldCompileRayTracingShadersForProject(Platform))
+	if (ShouldCompileRayTracingShadersForProject(Platform, /*bSupportsSimplifiedMaterial*/ true))
 	{
 		static FShaderPlatformCachedIniValue<int32> CVarCompileRayTracingMaterialCHS(TEXT("r.RayTracing.CompileMaterialCHS"));
 		static FShaderPlatformCachedIniValue<int32> CVarCompileRayTracingMaterialAHS(TEXT("r.RayTracing.CompileMaterialAHS"));
@@ -2851,6 +3057,8 @@ void ShaderMapAppendKey(EShaderPlatform Platform, FShaderKeyGenerator& KeyGen)
 		KeyGen.AppendBoolInt(CVarCompileRayTracingMaterialAHS.Get(Platform) != 0);
 		KeyGen.AppendDebugText(TEXT("LOD"));
 		KeyGen.AppendBoolInt(CVarTextureLod && CVarTextureLod->GetBool());
+		KeyGen.AppendDebugText(TEXT("SMPMAT"));
+		KeyGen.AppendBoolInt(IsRayTracingSimplifiedMaterialPlatform(Platform));
 	}
 
 	if (DoesPlatformSupportHeterogeneousVolumes(Platform))
@@ -3003,7 +3211,7 @@ void RegisterRayTracingPayloadType(ERayTracingPayloadType PayloadType, uint32 Pa
 	RegisteredRayTracingPayloads |= PayloadTypeInt;
 }
 
-uint32 GetRayTracingPayloadTypeMaxSize(ERayTracingPayloadType PayloadType)
+uint32 GetRayTracingPayloadTypeMaxSize(ERayTracingPayloadType PayloadType, EShaderPlatform ShaderPlatform)
 {
 	// Compute the largest payload size among all set bits
 	uint32 Result = 0;
@@ -3013,7 +3221,7 @@ uint32 GetRayTracingPayloadTypeMaxSize(ERayTracingPayloadType PayloadType)
 		const int32 PayloadIndex = FPlatformMath::CountTrailingZeros(PayloadTypeInt);
 		if (RayTracingPayloadSizeFunctions[PayloadIndex] != nullptr)
 		{
-			Result = FMath::Max(Result, RayTracingPayloadSizeFunctions[PayloadIndex]());
+			Result = FMath::Max(Result, RayTracingPayloadSizeFunctions[PayloadIndex](ShaderPlatform));
 		}
 		else
 		{

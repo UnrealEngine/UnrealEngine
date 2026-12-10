@@ -1,8 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "TraceViewModel.h"
 
 #include "Containers/UnrealString.h"
+#include "Internationalization/Regex.h"
 
 namespace UE::Insights
 {
@@ -22,25 +24,15 @@ void FTraceViewModel::SetEngineVersion(const FString& InEngineVersion)
 		FString BranchString = BranchText.ToString();
 		if (!BranchString.IsEmpty())
 		{
-			FStringView UE4ReleasePrefix = TEXTVIEW("++UE4+Release-");
-			FStringView UE5ReleasePrefix = TEXTVIEW("++UE5+Release-");
-			if (BranchString.StartsWith(UE5ReleasePrefix))
+			// Parse branch names of the form "++UE<N>+Release-<X.Y>", "++UE<N>+..." or "UE<N>...",
+			// where <N> is any engine major version (4, 5, 6, ...).
+			// Group 1 captures the major version; group 2 captures the release version (when present).
+			static const FRegexPattern BranchPattern(TEXT(R"(^(?:\+\+)?UE(\d+)(?:\+Release-(\S+))?)"));
+			FRegexMatcher Matcher(BranchPattern, BranchString);
+			if (Matcher.FindNext())
 			{
-				Version = BranchString.RightChop(UE5ReleasePrefix.Len());
-			}
-			else if (BranchString.StartsWith(TEXTVIEW("++UE5+")) ||
-					 BranchString.StartsWith(TEXTVIEW("UE5")))
-			{
-				Version = "5";
-			}
-			else if (BranchString.StartsWith(UE4ReleasePrefix))
-			{
-				Version = BranchString.RightChop(UE4ReleasePrefix.Len());
-			}
-			else if (BranchString.StartsWith(TEXTVIEW("++UE4+")) ||
-					 BranchString.StartsWith(TEXTVIEW("UE4")))
-			{
-				Version = "4";
+				FString ReleaseVersion = Matcher.GetCaptureGroup(2);
+				Version = ReleaseVersion.IsEmpty() ? Matcher.GetCaptureGroup(1) : ReleaseVersion;
 			}
 		}
 	}

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -83,6 +84,7 @@ public:
 protected:
 	//~ Begin SWidget
 	virtual FReply OnKeyDown(const FGeometry& InGeometry, const FKeyEvent& InKeyEvent) override;
+	virtual void Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime) override;
 	//~ End SWidget
 
 private:
@@ -158,6 +160,9 @@ private:
 
 	// Used to prevent reentrant changes
 	bool bSelectionGuard = false;
+
+	// If true, perform a subobject tree update on next tick
+	bool bSubobjectTreeUpdatePending = false;
 
 	/** A @code TSharedPtr @endcode to the @code FDetailsDisplayManager @endcode to manage various aspects of the
 	 *details view */

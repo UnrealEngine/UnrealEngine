@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -60,7 +61,7 @@ DiffData<T> AssembleDiffData(const std::vector<DiffScalar<T>>& diffScalars)
 
 	for (size_t i = 0; i < diffScalars.size(); ++i) {
 		const DiffScalar<T>& diffScalar = diffScalars[i];
-		if (diffScalar.Jacobian().size() > 0) {
+		if (diffScalar.Jacobian().nonZeros() > 0) {   // nonZeros(), not size(): an all-zero (constant) row has size>0 but null innerIndexPtr
 			startCol = std::min<int>(startCol, diffScalar.Jacobian().innerIndexPtr()[0]);
 			endCol = std::max<int>(endCol, static_cast<int>(diffScalar.Jacobian().size()));
 		}

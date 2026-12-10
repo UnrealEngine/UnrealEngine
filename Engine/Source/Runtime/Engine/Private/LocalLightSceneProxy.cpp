@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 	LocalLightSceneProxy.cpp: Local light scene info implementation.
@@ -10,6 +11,16 @@
 #include "Math/InverseRotationMatrix.h"
 #include "SceneManagement.h"
 #include "SceneView.h"
+#include "RenderUtils.h"
+#include "DataDrivenShaderPlatformInfo.h"
+
+// UE59 web: per-face shadows for point and rect lights where one-pass cube shadows cannot be rendered (WebGPU SM5)
+static TAutoConsoleVariable<int32> CVarWebGPUCubeFaceShadows(
+	TEXT("r.Shadow.WebGPU.CubeFaceShadows"),
+	1,
+	TEXT("WebGPU SM5 only: point and rect lights cast their whole-scene shadows as one perspective shadow per cube face, because\n")
+	TEXT("the platform cannot render one-pass cube shadows. 0: those lights stay unshadowed, as without this fallback."),
+	ECVF_RenderThreadSafe);
 
 /** Initialization constructor. */
 FLocalLightSceneProxy::FLocalLightSceneProxy(const ULocalLightComponent* Component)
@@ -26,6 +37,7 @@ FLocalLightSceneProxy::FLocalLightSceneProxy(const FLocalLightSceneProxyDesc& Li
 	UpdateRadius(LightDesc.AttenuationRadius);
 }
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 void FLocalLightSceneProxy::UpdateRadius_GameThread(float InRadius)
 {
 	FLocalLightSceneProxy* InLightSceneInfo = this;
@@ -35,6 +47,7 @@ void FLocalLightSceneProxy::UpdateRadius_GameThread(float InRadius)
 			InLightSceneInfo->UpdateRadius(InRadius);
 		});
 }
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 float FLocalLightSceneProxy::GetMaxDrawDistance() const
 {
@@ -143,6 +156,46 @@ bool FLocalLightSceneProxy::GetPerObjectProjectedShadowInitializer(const FBoxSph
 	OutInitializer.WAxis = FVector4(0, 0, 1, 0);
 	OutInitializer.MinLightW = 0.1f;
 	OutInitializer.MaxDistanceToCastInLightW = Radius;
+	return true;
+}
+
+bool FLocalLightSceneProxy::GetCubeFaceShadowInitializers(const FSceneViewFamily& ViewFamily, bool bFrontHemisphereOnly, TArray<FWholeSceneProjectedShadowInitializer, TInlineAllocator<6> >& OutInitializers) const
+{
+	const EShaderPlatform ShaderPlatform = ViewFamily.GetShaderPlatform();
+	if (!IsWebGPUSM5ShaderPlatform(ShaderPlatform)
+		|| ViewFamily.GetFeatureLevel() < ERHIFeatureLevel::SM5
+		|| DoesRuntimeSupportOnePassPointLightShadows(ShaderPlatform)
+		|| CVarWebGPUCubeFaceShadows.GetValueOnAnyThread() == 0
+		// Distance-field shadows keep the one-pass initializer: they do not render a cube map
+		|| (UseRayTracedDistanceFieldShadows() && DoesPlatformSupportDistanceFieldShadowing(ShaderPlatform)))
+	{
+		return false;
+	}
+
+	const FMatrix LightToWorldMatrix = GetLightToWorld();
+	const FVector AxisX = LightToWorldMatrix.GetUnitAxis(EAxis::X);
+	const FVector AxisY = LightToWorldMatrix.GetUnitAxis(EAxis::Y);
+	const FVector AxisZ = LightToWorldMatrix.GetUnitAxis(EAxis::Z);
+	// The rect light emits along +X only, so its -X face (the last) is left out
+	const FVector FaceDirections[6] = { AxisX, AxisY, -AxisY, AxisZ, -AxisZ, -AxisX };
+	const int32 NumFaces = bFrontHemisphereOnly ? 5 : 6;
+
+	// Slightly wider than 90 degrees so that neighbouring faces overlap; projections combine with a min blend
+	const float FaceScale = 1.0f / FMath::Tan(FMath::DegreesToRadians(46.0f));
+
+	for (int32 FaceIndex = 0; FaceIndex < NumFaces; FaceIndex++)
+	{
+		FWholeSceneProjectedShadowInitializer& OutInitializer = OutInitializers.AddDefaulted_GetRef();
+		OutInitializer.PreShadowTranslation = -LightToWorldMatrix.GetOrigin();
+		OutInitializer.WorldToLight = FInverseRotationMatrix(FaceDirections[FaceIndex].Rotation());
+		OutInitializer.Scales = FVector2D(FaceScale, FaceScale);
+		OutInitializer.SubjectBounds = FBoxSphereBounds(FVector(0, 0, 0), FVector(Radius, Radius, Radius), Radius);
+		OutInitializer.WAxis = FVector4(0, 0, 1, 0);
+		OutInitializer.MinLightW = 0.1f;
+		OutInitializer.MaxDistanceToCastInLightW = Radius;
+		OutInitializer.bOnePassPointLightShadow = false;
+		OutInitializer.bRayTracedDistanceField = false;
+	}
 	return true;
 }
 

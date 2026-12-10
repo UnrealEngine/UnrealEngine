@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "UAF/AbstractSkeleton/Labels/SLabelSkeletonTree.h"
 
@@ -6,16 +7,12 @@
 #include "Framework/Commands/UIAction.h"
 #include "Framework/Commands/UICommandList.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
-#include "IPersonaToolkit.h"
 #include "IPersonaPreviewScene.h"
 #include "ReferenceSkeleton.h"
 #include "ScopedTransaction.h"
 #include "UAF/AbstractSkeleton/AbstractSkeletonLabelBinding.h"
 #include "UAF/AbstractSkeleton/AbstractSkeletonLabelCollection.h"
-#include "UAF/AbstractSkeleton/IAbstractSkeletonEditor.h"
-#include "UAF/AbstractSkeleton/Labels/ILabelBinding.h"
-#include "UAF/AbstractSkeleton/Labels/ILabelsTab.h"
-#include "UAF/AbstractSkeleton/Labels/BoneDragDrop.h"
+#include "UAF/AbstractSkeleton/Labels/AttributeDragDrop.h"
 #include "UAF/AbstractSkeleton/Labels/LabelDragDrop.h"
 #include "Widgets/Input/SSearchBox.h"
 #include "Widgets/Input/SHyperlink.h"
@@ -25,17 +22,16 @@
 
 namespace UE::UAF::Editor
 {
-
-	void SLabelSkeletonTree::Construct(const FArguments& InArgs, TWeakObjectPtr<UAbstractSkeletonLabelBinding> InLabelBinding, TSharedPtr<ILabelsTab> InLabelsTabInterface)
+	void SLabelSkeletonTree::Construct(const FArguments& InArgs, TWeakObjectPtr<UAbstractSkeletonLabelBinding> InLabelBinding)
 	{
 		LabelBinding = InLabelBinding;
-		OnTreeRefreshed = InArgs._OnTreeRefreshed;
-		LabelsTabInterface = InLabelsTabInterface;
+		OnBoneSelected = InArgs._OnBoneSelected;
+		OnLabelHyperlinkClickedDelegate = InArgs._OnHyperlinkLabel;
 
-		TWeakPtr<IAbstractSkeletonEditor> AbstractSkeletonEditor = LabelsTabInterface->GetAbstractSkeletonEditor();
-		TSharedPtr<IPersonaToolkit> PersonaToolkit = AbstractSkeletonEditor.Pin()->GetPersonaToolkit();
-		TSharedPtr<IPersonaPreviewScene> PreviewScene = PersonaToolkit->GetPreviewScene();
-		PreviewScene->RegisterOnSelectedBonesChanged(FOnSelectedBonesChanged::CreateSP(this, &SLabelSkeletonTree::HandleBoneSelectionChanged));
+		if (LabelBinding.IsValid())
+		{
+			OnBindingsChangedHandle = LabelBinding->RegisterOnBindingsChanged(FSimpleMulticastDelegate::FDelegate::CreateSP(this, &SLabelSkeletonTree::HandleBindingsChanged));
+		}
 
 		ChildSlot
 		[
@@ -68,17 +64,7 @@ namespace UE::UAF::Editor
 						.OnContextMenuOpening(this, &SLabelSkeletonTree::TreeView_OnContextMenuOpening)
 						.OnSelectionChanged_Lambda([this](FTreeItemPtr InItem, ESelectInfo::Type InSelectType)
 						{
-							TWeakPtr<IAbstractSkeletonEditor> AbstractSkeletonEditor = LabelsTabInterface->GetAbstractSkeletonEditor();
-							TSharedPtr<IPersonaToolkit> PersonaToolkit = AbstractSkeletonEditor.Pin()->GetPersonaToolkit();
-
-							if (InItem.IsValid())
-							{
-								PersonaToolkit->GetPreviewScene()->SetSelectedBone(InItem->BoneName, InSelectType);
-							}
-							else
-							{
-								PersonaToolkit->GetPreviewScene()->SetSelectedBone(NAME_None, InSelectType);
-							}
+							OnBoneSelected.ExecuteIfBound();
 						})
 				]
 		];
@@ -88,6 +74,46 @@ namespace UE::UAF::Editor
 		BindCommands();
 	}
 
+	void SLabelSkeletonTree::SetSelection(const TArray<FName>& BoneNames)
+	{
+		if (!bSelecting)
+		{
+			TGuardValue<bool> Guard(bSelecting, true);
+			
+			TreeView->ClearSelection();
+		
+			for (const FTreeItemPtr& TreeItem : GetAllTreeItems())
+			{
+				if (BoneNames.Contains(TreeItem->BoneName))
+				{
+					TreeView->SetItemSelection(TreeItem, true);
+					TreeView->RequestScrollIntoView(TreeItem);
+				}
+			}
+		}
+	}
+
+	TArray<FName> SLabelSkeletonTree::GetSelection() const
+	{
+		TArray<FName> Selection;
+
+		for (const FTreeItemPtr& TreeItem : TreeView->GetSelectedItems())
+		{
+			Selection.Add(TreeItem->BoneName);
+		}
+
+		return Selection;
+	}
+
+	void SLabelSkeletonTree::Tick(const FGeometry& AllocatedGeometry, const double InCurrentTime, const float InDeltaTime)
+	{
+		if (bTreeDirty)
+		{
+			RepopulateTreeData();
+			bTreeDirty = false;
+		}
+	}
+	
 	FReply SLabelSkeletonTree::OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent)
 	{
 		if (CommandList->ProcessCommandBindings(InKeyEvent))
@@ -106,21 +132,48 @@ namespace UE::UAF::Editor
 			.ShowWires(true)
 			.Style(FAppStyle::Get(), "TableView.AlternatingRow")
 			.OnDragDetected_Lambda([this, InItem](const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
+			{
+				if (MouseEvent.IsMouseButtonDown(EKeys::LeftMouseButton))
 				{
-					if (MouseEvent.IsMouseButtonDown(EKeys::LeftMouseButton))
-					{
-						const TSharedRef<FBoneDragDropOp> DragDropOp = FBoneDragDropOp::New(LabelBinding, InItem->BoneName);
-						return FReply::Handled().BeginDragDrop(DragDropOp);
-					}
+					const TSharedRef<FAttributeDragDropOp> DragDropOp = FAttributeDragDropOp::New(LabelBinding, InItem->BoneName, FBoneTransformAnimationAttribute::StaticStruct());
+					return FReply::Handled().BeginDragDrop(DragDropOp);
+				}
 
-					return FReply::Unhandled();
-				})
+				return FReply::Unhandled();
+			})
+			.OnDragEnter_Lambda([this, InItem](const FDragDropEvent& DragDropEvent)
+			{
+				const TSharedPtr<FLabelDragDropOp> DragDropOp = DragDropEvent.GetOperationAs<FLabelDragDropOp>();
+				if (DragDropOp.IsValid())
+				{
+					if (DragDropOp->Label.FindType() == FBoneTransformAnimationAttribute::StaticStruct())
+					{
+						DragDropOp->SetDropActionDescription({
+							.Icon = FAppStyle::GetBrush("Icons.Link"),
+							.Description = FText::Format(LOCTEXT("BindAttributeToLabel", "Bind {0} to {1}"), FText::FromName(InItem->BoneName), FText::FromName(DragDropOp->Label.FindName())) });
+					}
+					else
+					{
+						DragDropOp->SetDropActionDescription({
+							.Icon = FAppStyle::GetBrush("Icons.ErrorWithColor"),
+							.Description = FText::Format(LOCTEXT("LabelAttributeTypeMismatch", "Attribute type {0} cannot bind to {1} label type"), FText::FromString(FBoneTransformAnimationAttribute::StaticStruct()->GetName()), FText::FromString(DragDropOp->Label.FindType()->GetName())) });
+					}
+				}
+			})
+			.OnDragLeave_Lambda([this](const FDragDropEvent& DragDropEvent)
+			{
+				const TSharedPtr<FLabelDragDropOp> DragDropOp = DragDropEvent.GetOperationAs<FLabelDragDropOp>();
+				if (DragDropOp.IsValid())
+				{
+					DragDropOp->ClearDropActionDescription();
+				}
+			})
 			.OnCanAcceptDrop_Lambda([](const FDragDropEvent& DragDropEvent, EItemDropZone DropZone, TSharedPtr<FTreeItem> TargetTreeItem) -> TOptional<EItemDropZone>
 				{
 					TOptional<EItemDropZone> ReturnedDropZone;
 
 					const TSharedPtr<FLabelDragDropOp> DragDropOp = DragDropEvent.GetOperationAs<FLabelDragDropOp>();
-					if (DragDropOp.IsValid())
+					if (DragDropOp.IsValid() && DragDropOp->Label.FindType() == FBoneTransformAnimationAttribute::StaticStruct())
 					{
 						ReturnedDropZone = EItemDropZone::OntoItem;
 					}
@@ -134,13 +187,10 @@ namespace UE::UAF::Editor
 					if (DragDropOp.IsValid())
 					{
 						const FScopedTransaction Transaction(LOCTEXT("BindBoneToLabel", "Bind Bone to Label"));
-						LabelBinding->Modify();
 
-						const bool bSuccess = LabelBinding->BindBoneToLabel(DragDropOp->LabelCollection.Get(), TargetTreeItem->BoneName, DragDropOp->Label);
+						LabelBinding->UnbindAttribute(DragDropOp->Label);
+						const bool bSuccess = LabelBinding->BindAttribute(DragDropOp->Label, TargetTreeItem->BoneName);
 						check(bSuccess);
-
-						RepopulateTreeData();
-						LabelsTabInterface->GetLabelBindingWidget()->RepopulateTreeData();
 
 						return FReply::Handled();
 					}
@@ -166,7 +216,7 @@ namespace UE::UAF::Editor
 					]
 			];
 
-		for (const FTreeItem::FBindings Binding : InItem->AssignedLabels)
+		for (const FUAFLabelReference& Label : InItem->AssignedLabels)
 		{
 			HBox->AddSlot()
 				.AutoWidth()
@@ -190,11 +240,13 @@ namespace UE::UAF::Editor
 					.Padding(FMargin(2.0f, 0.0f))
 					[
 						SNew(SHyperlink)
-							.Text(FText::FromName(Binding.Label))
-							.OnNavigate_Lambda([this, Binding]()
+							.Text(FText::FromName(Label.FindName()))
+							.OnNavigate_Lambda([this, Label]()
 							{
-								TSharedPtr<ILabelBindingWidget> LabelBindingWidget = LabelsTabInterface->GetLabelBindingWidget();
-								LabelBindingWidget->ScrollToLabel(Binding.LabelCollection.Get(), Binding.Label);
+								if (OnLabelHyperlinkClickedDelegate.IsBound())
+								{
+									OnLabelHyperlinkClickedDelegate.ExecuteIfBound(Label);
+								}
 							})
 					]
 				];
@@ -227,16 +279,12 @@ namespace UE::UAF::Editor
 						FExecuteAction::CreateLambda([this, Selected]()
 							{
 								const FScopedTransaction Transaction(LOCTEXT("UnbindAll", "Unbind All"));
-								LabelBinding->Modify();
 
-								for (const FTreeItem::FBindings Binding : Selected->AssignedLabels)
+								for (const FUAFLabelReference& Label : Selected->AssignedLabels)
 								{
-									const bool bSuccess = LabelBinding->UnbindBoneFromLabel(Binding.LabelCollection.Get(), Selected->BoneName, Binding.Label);
+									const bool bSuccess = LabelBinding->UnbindAttribute(Label);
 									check(bSuccess);
 								}
-
-								RepopulateTreeData();
-								LabelsTabInterface->GetLabelBindingWidget()->RepopulateTreeData();
 							}
 						)
 					));
@@ -244,23 +292,20 @@ namespace UE::UAF::Editor
 				MenuBuilder.AddSeparator();
 			}
 
-			for (const FTreeItem::FBindings Binding : Selected->AssignedLabels)
+			for (const FUAFLabelReference& Label : Selected->AssignedLabels)
 			{
 				MenuBuilder.AddMenuEntry(
-					FText::Format(LOCTEXT("UnbindBone_Label", "Unbind {0}"), FText::FromName(Binding.Label)),
+					FText::Format(LOCTEXT("UnbindBone_Label", "Unbind {0}"), FText::FromName(Label.FindName())),
 					LOCTEXT("UnbindBone_Tooltip", "Unbind the selected bone and label"),
 					FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.Unlink"),
 					FUIAction(
-						FExecuteAction::CreateLambda([this, Binding, Selected]()
+						FExecuteAction::CreateLambda([this, Label]()
 							{
-								const FScopedTransaction Transaction(FText::Format(LOCTEXT("UnbindBone_Label", "Unbind {0}"), FText::FromName(Binding.Label)));
+								const FScopedTransaction Transaction(FText::Format(LOCTEXT("UnbindBone_Label", "Unbind {0}"), FText::FromName(Label.FindName())));
 								LabelBinding->Modify();
 
-								const bool bSuccess = LabelBinding->UnbindBoneFromLabel(Binding.LabelCollection.Get(), Selected->BoneName, Binding.Label);
+								const bool bSuccess = LabelBinding->UnbindAttribute(Label);
 								check(bSuccess);
-
-								RepopulateTreeData();
-								LabelsTabInterface->GetLabelBindingWidget()->RepopulateTreeData();
 							}
 						)
 					));
@@ -297,65 +342,56 @@ namespace UE::UAF::Editor
 
 	void SLabelSkeletonTree::RepopulateTreeData()
 	{
-		if (!bRepopulating)
+		// Rebuild tree data
+		RootItems.Reset();
+
+		if (LabelBinding.IsValid())
 		{
-			TGuardValue<bool> RecursionGuard(bRepopulating, true);
-			
-			// Rebuild tree data
-			RootItems.Reset();
+			TMap<int32, FTreeItemPtr> TreeItemsMap;
 
-			if (LabelBinding.IsValid())
+			if (const TObjectPtr<const USkeleton> Skeleton = LabelBinding->GetSkeleton())
 			{
-				TMap<int32, FTreeItemPtr> TreeItemsMap;
+				const FReferenceSkeleton& RefSkeleton = Skeleton->GetReferenceSkeleton();
+				const int32 BoneCount = RefSkeleton.GetNum();
 
-				if (const TObjectPtr<const USkeleton> Skeleton = LabelBinding->GetSkeleton())
+				for (int32 BoneIndex = 0; BoneIndex < BoneCount; ++BoneIndex)
 				{
-					const FReferenceSkeleton& RefSkeleton = Skeleton->GetReferenceSkeleton();
-					const int32 BoneCount = RefSkeleton.GetNum();
+					TSharedPtr<FTreeItem> TreeItem = MakeShared<FTreeItem>();
+					TreeItem->BoneName = RefSkeleton.GetBoneName(BoneIndex);
 
-					for (int32 BoneIndex = 0; BoneIndex < BoneCount; ++BoneIndex)
+					const int32 ParentIndex = RefSkeleton.GetParentIndex(BoneIndex);
+
+					if (ParentIndex == INDEX_NONE)
 					{
-						TSharedPtr<FTreeItem> TreeItem = MakeShared<FTreeItem>();
-						TreeItem->BoneName = RefSkeleton.GetBoneName(BoneIndex);
-
-						const int32 ParentIndex = RefSkeleton.GetParentIndex(BoneIndex);
-
-						if (ParentIndex == INDEX_NONE)
+						RootItems.Add(TreeItem);
+					}
+					else
+					{
+						if (ensure(TreeItemsMap.Contains(ParentIndex)))
 						{
-							RootItems.Add(TreeItem);
+							TreeItemsMap[ParentIndex]->Children.Add(TreeItem);
 						}
-						else
-						{
-							if (ensure(TreeItemsMap.Contains(ParentIndex)))
-							{
-								TreeItemsMap[ParentIndex]->Children.Add(TreeItem);
-							}
-						}
-
-						TreeItemsMap.Add(BoneIndex, TreeItem);
 					}
 
-					for (const FAbstractSkeleton_LabelBinding& Binding : LabelBinding->GetLabelBindings())
+					TreeItemsMap.Add(BoneIndex, TreeItem);
+				}
+
+				for (const FAbstractSkeleton_LabelBinding& Binding : LabelBinding->GetLabelBindings())
+				{
+					const int32 BoneIndex = RefSkeleton.FindBoneIndex(Binding.AttributeName);
+					if (ensure(BoneIndex != INDEX_NONE && TreeItemsMap.Contains(BoneIndex)))
 					{
-						const int32 BoneIndex = RefSkeleton.FindBoneIndex(Binding.BoneName);
-						if (ensure(BoneIndex != INDEX_NONE && TreeItemsMap.Contains(BoneIndex)))
-						{
-							FTreeItem::FBindings& Bindings = TreeItemsMap[BoneIndex]->AssignedLabels.AddDefaulted_GetRef();
-							Bindings.Label = Binding.Label;
-							Bindings.LabelCollection = Binding.SourceCollection;
-						}
+						TreeItemsMap[BoneIndex]->AssignedLabels.Add(Binding.Label);
 					}
 				}
 			}
+		}
 
-			TreeView->RequestTreeRefresh();
-			
-			for (FTreeItemPtr TreeItem : GetAllTreeItems())
-			{
-				TreeView->SetItemExpansion(TreeItem, true);
-			}
-
-			OnTreeRefreshed.ExecuteIfBound();
+		TreeView->RequestTreeRefresh();
+		
+		for (FTreeItemPtr TreeItem : GetAllTreeItems())
+		{
+			TreeView->SetItemExpansion(TreeItem, true);
 		}
 	}
 
@@ -372,7 +408,7 @@ namespace UE::UAF::Editor
 		CommandList = MakeShareable(new FUICommandList);
 	}
 
-	TArray<TSharedPtr<SLabelSkeletonTree::FTreeItem>> SLabelSkeletonTree::GetAllTreeItems()
+	TArray<TSharedPtr<SLabelSkeletonTree::FTreeItem>> SLabelSkeletonTree::GetAllTreeItems() const
 	{
 		TArray<FTreeItemPtr> AllItems;
 		AllItems.Append(RootItems);
@@ -385,23 +421,9 @@ namespace UE::UAF::Editor
 		return AllItems;
 	}
 
-	void SLabelSkeletonTree::HandleBoneSelectionChanged(const TArray<FName>& InBoneNames, ESelectInfo::Type InSelectInfo)
+	void SLabelSkeletonTree::HandleBindingsChanged()
 	{
-		const FName SelectedBoneName = InBoneNames.IsEmpty() ? NAME_None : InBoneNames[0]; // Single selection only
-
-		for (const FTreeItemPtr& TreeItem : GetAllTreeItems())
-		{
-			if (TreeItem->BoneName == SelectedBoneName)
-			{
-				if (!TreeView->IsItemSelected(TreeItem)) // Recursion guard
-				{
-					TreeView->RequestScrollIntoView(TreeItem);
-					TreeView->SetSelection(TreeItem);
-					return;
-				}
-
-			}
-		}
+		bTreeDirty = true;
 	}
 }
 

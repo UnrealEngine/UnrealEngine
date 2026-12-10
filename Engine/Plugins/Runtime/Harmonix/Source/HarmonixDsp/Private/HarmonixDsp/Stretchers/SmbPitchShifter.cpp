@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /****************************************************************************
 * NOTE: This is a HEAVILY modified version of the original smbPitchShift.cpp
@@ -189,9 +190,12 @@ void FSmbPitchShifter::SetSampleRateAndReset(float InSampleRate)
 
 void FSmbPitchShifter::SetupAndResetImpl(const FTimeStretchConfig* ShifterSettings)
 {
-	check(MySoundWaveData);
-	SampleRate = MySoundWaveData->GetSampleRate();
-	FreqPerFftBin = (double)MySoundWaveData->GetSampleRate() / (double)FftFrameSize;
+	if (MySoundWaveData)
+	{
+		SampleRate = MySoundWaveData->GetSampleRate();
+		FreqPerFftBin = (double)MySoundWaveData->GetSampleRate() / (double)FftFrameSize;
+	}
+
 	Reset();
 }
 

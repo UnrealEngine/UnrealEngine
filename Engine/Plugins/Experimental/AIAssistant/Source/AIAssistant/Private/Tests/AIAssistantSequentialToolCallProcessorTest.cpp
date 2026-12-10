@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Containers/Array.h"
 #include "Containers/UnrealString.h"
@@ -6,7 +7,7 @@
 #include "Templates/SharedPointer.h"
 
 #include "AIAssistantMessageUtils.h"
-#include "AIAssistantToolResponse.h"
+#include "AIAssistantMessages.h"
 #include "AIAssistantWebApi.h"
 #include "AIAssistantWebApplication.h"
 #include "Tests/AIAssistantTestFlags.h"
@@ -20,18 +21,24 @@ using namespace UE::AIAssistant;
 class FToolCallProcessorSpyWebApplication : public FWebApplication
 {
 public:
-	using FWebApplication::FWebApplication;
+	FToolCallProcessorSpyWebApplication() : FWebApplication() {}
 	using FWebApplication::ProcessMessage;
 	using FWebApplication::OnStopGenerating;
 
-	void AddUserMessageToConversation(
+	TFuture<TValueOrError<FConversationId, FString>> AddUserMessageToConversation(
 		FAddMessageToConversationOptions&& Options) override
 	{
+		FConversationId Id = Options.ConversationId.Get(FConversationId{});
 		AddMessageCalls.Add(MoveTemp(Options));
+		TPromise<TValueOrError<FConversationId, FString>> Promise;
+		Promise.SetValue(MakeValue(MoveTemp(Id)));
+		return Promise.GetFuture();
 	}
 
 	TFuture<TValueOrError<void, FString>> ProcessToolCallContent(
-		const FToolCallContent& ToolCall, const FString& ConversationId) override
+		const FToolCallContent& ToolCall,
+		const FString& ConversationId,
+		UE::ToolsetRegistry::FToolCancellationToken CancellationToken = {}) override
 	{
 		ProcessedToolCalls.Add(ToolCall);
 		TSharedPtr<TPromise<TValueOrError<void, FString>>> ResultPromise;
@@ -49,8 +56,7 @@ public:
 
 static TSharedPtr<FToolCallProcessorSpyWebApplication> CreateSpy()
 {
-	auto Factory = []() -> TSharedPtr<FWebApi> { return nullptr; };
-	return MakeShared<FToolCallProcessorSpyWebApplication>(MoveTemp(Factory));
+	return MakeShared<FToolCallProcessorSpyWebApplication>();
 }
 
 static void EnqueueSuccess(TSharedPtr<FToolCallProcessorSpyWebApplication>& Spy)
@@ -74,7 +80,7 @@ static TSharedPtr<TPromise<TValueOrError<void, FString>>> EnqueuePending(
 
 BEGIN_DEFINE_SPEC(
 	FAIAssistantSequentialToolCallProcessorTest,
-	"AI.Assistant.SequentialToolCallProcessor",
+	"AIAssistant.Assistant.SequentialToolCallProcessor",
 	AIAssistantTest::Flags)
 END_DEFINE_SPEC(FAIAssistantSequentialToolCallProcessorTest)
 
@@ -151,7 +157,7 @@ void FAIAssistantSequentialToolCallProcessorTest::Define()
 			}
 			FString CToolCallId = MakeToolCallId(1, 3);
 			auto ExpectedAbort = CreateToolResponseMessage(
-				C.Name, CToolCallId,
+				C.Name, CToolCallId, TEXT("conv"),
 				MakeError(FString(TEXT("Tool call aborted due to previous failure"))));
 			(void)TestEqual(TEXT("AbortResponseContent"),
 				Spy->AddMessageCalls[0].ToJson(true),
@@ -188,13 +194,13 @@ void FAIAssistantSequentialToolCallProcessorTest::Define()
 				return;
 			}
 			FAddMessageToConversationOptions ExpectedAbortB = CreateToolResponseMessage(
-				B.Name, MakeToolCallId(1, 2),
+				B.Name, MakeToolCallId(1, 2), TEXT("conv"),
 				MakeError(FString(TEXT("Tool call aborted due to previous failure"))));
 			(void)TestEqual(TEXT("BAbortContent"),
 				Spy->AddMessageCalls[0].ToJson(true),
 				ExpectedAbortB.ToJson(true));
 			FAddMessageToConversationOptions ExpectedAbortC = CreateToolResponseMessage(
-				C.Name, MakeToolCallId(1, 3),
+				C.Name, MakeToolCallId(1, 3), TEXT("conv"),
 				MakeError(FString(TEXT("Tool call aborted due to previous failure"))));
 			(void)TestEqual(TEXT("CAbortContent"),
 				Spy->AddMessageCalls[1].ToJson(true),
@@ -266,8 +272,8 @@ void FAIAssistantSequentialToolCallProcessorTest::Define()
 			}
 			FString AToolCallId = MakeToolCallId(1, 1);
 			auto ExpectedAbort = CreateToolResponseMessage(
-				A.Name, AToolCallId,
-				MakeError(FString(TEXT("Tool call aborted: user stopped generation"))));
+				A.Name, AToolCallId, TEXT("conv"),
+				MakeError(FString(TEXT("Tool call aborted: it was stopped before it finished"))));
 			(void)TestEqual(TEXT("AbortResponseContent"),
 				Spy->AddMessageCalls[0].ToJson(true),
 				ExpectedAbort.ToJson(true));
@@ -302,18 +308,27 @@ void FAIAssistantSequentialToolCallProcessorTest::Define()
 			(void)TestEqual(
 				TEXT("SecondProcessed"), Spy->ProcessedToolCalls[1].Name, TEXT("ToolB"));
 
-			// C should receive user cancellation abort response.
-			if (!TestEqual(TEXT("AbortMessageCount"), Spy->AddMessageCalls.Num(), 1))
+			// B was in flight and C had not started; a stop answers both, rather than
+			// leaving the running one to be answered whenever its tool notices.
+			if (!TestEqual(TEXT("AbortMessageCount"), Spy->AddMessageCalls.Num(), 2))
 			{
 				return;
 			}
-			FString CToolCallId = MakeToolCallId(1, 3);
-			auto ExpectedAbort = CreateToolResponseMessage(
-				C.Name, CToolCallId,
-				MakeError(FString(TEXT("Tool call aborted: user stopped generation"))));
-			(void)TestEqual(TEXT("AbortResponseContent"),
+			const FAddMessageToConversationOptions ExpectedRunningAbort =
+				CreateToolResponseMessage(
+					B.Name, MakeToolCallId(1, 2), TEXT("conv"),
+					MakeError(FString(TEXT("Tool call aborted: it was stopped before it finished"))));
+			(void)TestEqual(TEXT("RunningCallAbortContent"),
 				Spy->AddMessageCalls[0].ToJson(true),
-				ExpectedAbort.ToJson(true));
+				ExpectedRunningAbort.ToJson(true));
+
+			const FAddMessageToConversationOptions ExpectedPendingAbort =
+				CreateToolResponseMessage(
+					C.Name, MakeToolCallId(1, 3), TEXT("conv"),
+					MakeError(FString(TEXT("Tool call aborted: it was stopped before it finished"))));
+			(void)TestEqual(TEXT("PendingCallAbortContent"),
+				Spy->AddMessageCalls[1].ToJson(true),
+				ExpectedPendingAbort.ToJson(true));
 		});
 
 		It(TEXT("should not affect tool calls for a different conversation"), [this]

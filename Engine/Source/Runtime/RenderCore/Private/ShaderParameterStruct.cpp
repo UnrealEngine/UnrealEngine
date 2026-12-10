@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 	ShaderParameterStruct.cpp: Shader parameter struct implementations.
@@ -631,6 +632,7 @@ void ValidateShaderParameterResourcesRHI(const void* Contents, const FRHIUniform
 			Parameter.MemberType == UBMT_RDG_TEXTURE_NON_PIXEL_SRV ||
 			Parameter.MemberType == UBMT_RDG_BUFFER_SRV ||
 			Parameter.MemberType == UBMT_RDG_BUFFER_UAV ||
+			Parameter.MemberType == UBMT_RDG_UNIFORM_BLOCK ||
 			Parameter.MemberType == UBMT_RESOURCE_COLLECTION;
 
 		// Allow null SRV's in uniform buffers for feature levels that don't support SRV's in shaders

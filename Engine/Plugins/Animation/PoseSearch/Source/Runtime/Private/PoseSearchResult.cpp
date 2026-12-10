@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "PoseSearch/PoseSearchResult.h"
 #include "Animation/BlendSpace.h"
@@ -36,7 +37,10 @@ const UAnimationAsset* FDatabasePoseIdx::GetCurrentResultAnimationAsset() const
 {
 	if (const FSearchIndexAsset* SearchIndexAsset = GetSearchIndexAsset())
 	{
-		return Database->GetDatabaseAnimationAsset(SearchIndexAsset->GetSourceAssetIdx())->GetAnimationAssetForRole(Database->Schema->GetDefaultRole());
+		if (const FPoseSearchDatabaseAnimationAssetBase* DatabaseAnimationAssetBase = Database->GetDatabaseAnimationAsset(SearchIndexAsset->GetSourceAssetIdx()))
+		{
+			return DatabaseAnimationAssetBase->GetAnimationAssetForRole(Database->Schema->GetDefaultRole());
+		}
 	}
 	return nullptr;
 }
@@ -45,7 +49,10 @@ const UAnimationAsset* FDatabasePoseIdx::GetCurrentResultAnimationAsset(const FR
 {
 	if (const FSearchIndexAsset* SearchIndexAsset = GetSearchIndexAsset())
 	{
-		return Database->GetDatabaseAnimationAsset(SearchIndexAsset->GetSourceAssetIdx())->GetAnimationAssetForRole(Role);
+		if (const FPoseSearchDatabaseAnimationAssetBase* DatabaseAnimationAssetBase = Database->GetDatabaseAnimationAsset(SearchIndexAsset->GetSourceAssetIdx()))
+		{
+			return DatabaseAnimationAssetBase->GetAnimationAssetForRole(Role);
+		}
 	}
 	return nullptr;
 }
@@ -238,12 +245,51 @@ void FSearchResult::InitFrom(const FPoseSearchBlueprintResult& BlueprintResult)
 }
 
 /////////////////////////////////////////////////////
+// FSearchResults
+
+// resolves SearchResult.Database only once to calculate the missing AssetTime.
+// returns false if SearchResult cannot be finalized (unset PoseIdx or Database no longer valid), so the caller can discard it
+static bool FinalizeSearchResult(FSearchResult& SearchResult)
+{
+	if (SearchResult.PoseIdx == INDEX_NONE)
+	{
+		return false;
+	}
+
+	const UPoseSearchDatabase* Database = SearchResult.Database.Get();
+	if (!Database)
+	{
+		return false;
+	}
+
+	if (!SearchResult.IsAssetTimeValid())
+	{
+		SearchResult.SetAssetTime(Database->GetNormalizedAssetTime(SearchResult.PoseIdx));
+		ensure(SearchResult.DebugValidate());
+	}
+
+	return true;
+}
+
+// a non finite PoseCost cannot be ranked (every comparison against NaN is false, and -infinity beats any valid candidate), so it must never be stored:
+// UpdateWith is a public entry point, and cannot rely on the callers having already rejected those results
+static bool IsPoseCostRankable(const FSearchResult& SearchResult)
+{
+	return ensure(FMath::IsFinite(static_cast<float>(SearchResult.PoseCost)));
+}
+
+/////////////////////////////////////////////////////
 // FSearchResults_Single
 FSearchResults_Single::FSearchResults_Single()
 {
 	UpdateWith = [this](const FSearchResult& SearchResult)
 		{
 			ensure(SearchResult.IsValid());
+			if (!IsPoseCostRankable(SearchResult))
+			{
+				return;
+			}
+
 			if (SearchResult.PoseCost < SingleSearchResult.PoseCost)
 			{
 				SingleSearchResult = SearchResult;
@@ -252,10 +298,10 @@ FSearchResults_Single::FSearchResults_Single()
 
 	FinalizeResults = [this]()
 		{
-			if (SingleSearchResult.IsValid() && !SingleSearchResult.IsAssetTimeValid())
+			// an empty SingleSearchResult is the expected outcome of a search without candidates, so no ensure here
+			if (!FinalizeSearchResult(SingleSearchResult))
 			{
-				SingleSearchResult.SetAssetTime(SingleSearchResult.Database->GetNormalizedAssetTime(SingleSearchResult.PoseIdx));
-				ensure(SingleSearchResult.DebugValidate());
+				SingleSearchResult.Reset();
 			}
 		};
 
@@ -286,6 +332,11 @@ FSearchResults_Multi::FSearchResults_Multi(int32 InMaxNumberOfWantedResults)
 	UpdateWith = [this](const FSearchResult& SearchResult)
 		{
 			ensure(SearchResult.IsValid());
+			if (!IsPoseCostRankable(SearchResult))
+			{
+				return;
+			}
+
 			if (SearchResults.Num() < MaxNumberOfWantedResults)
 			{
 				SearchResults.Add(SearchResult);
@@ -314,13 +365,11 @@ FSearchResults_Multi::FSearchResults_Multi(int32 InMaxNumberOfWantedResults)
 
 	FinalizeResults = [this]()
 		{
-			for (FSearchResult& SearchResult : SearchResults)
+			for (int32 SearchResultIndex = SearchResults.Num() - 1; SearchResultIndex >= 0; --SearchResultIndex)
 			{
-				ensure(SearchResult.IsValid());
-				if (!SearchResult.IsAssetTimeValid())
+				if (!ensure(FinalizeSearchResult(SearchResults[SearchResultIndex])))
 				{
-					SearchResult.SetAssetTime(SearchResult.Database->GetNormalizedAssetTime(SearchResult.PoseIdx));
-					ensure(SearchResult.DebugValidate());
+					SearchResults.RemoveAt(SearchResultIndex, 1, EAllowShrinking::No);
 				}
 			}
 		};
@@ -364,13 +413,26 @@ FSearchResults_AssetBests::FSearchResults_AssetBests()
 	UpdateWith = [this](const FSearchResult& SearchResult)
 		{
 			ensure(SearchResult.IsValid());
+			if (!IsPoseCostRankable(SearchResult))
+			{
+				return;
+			}
+
 			if (const FSearchIndexAsset* SearchIndexAsset = SearchResult.GetSearchIndexAsset())
 			{
 				FSourceAssetIdxToBestSearchResult& SourceAssetIdxToBestSearchResult = PerDatabaseSourceAssetIdxToBestSearchResult.FindOrAdd(SearchResult.Database.Get());
-				FSearchResult& BestSearchResultForSourceAssetIdx = SourceAssetIdxToBestSearchResult.FindOrAdd(SearchIndexAsset->GetSourceAssetIdx());
-				if (SearchResult.PoseCost < BestSearchResultForSourceAssetIdx.PoseCost)
+				const int32 SourceAssetIdx = SearchIndexAsset->GetSourceAssetIdx();
+				if (FSearchResult* BestSearchResultForSourceAssetIdx = SourceAssetIdxToBestSearchResult.Find(SourceAssetIdx))
 				{
-					BestSearchResultForSourceAssetIdx = SearchResult;
+					if (SearchResult.PoseCost < BestSearchResultForSourceAssetIdx->PoseCost)
+					{
+						*BestSearchResultForSourceAssetIdx = SearchResult;
+					}
+				}
+				else
+				{
+					// not using FindOrAdd followed by a cost comparison: a cost failing the comparison would leave a default constructed, invalid FSearchResult in the map
+					SourceAssetIdxToBestSearchResult.Add(SourceAssetIdx, SearchResult);
 				}
 			}
 		};
@@ -379,14 +441,11 @@ FSearchResults_AssetBests::FSearchResults_AssetBests()
 		{
 			for (TPair<const UPoseSearchDatabase*, FSourceAssetIdxToBestSearchResult>& PerDatabaseSourceAssetIdxToBestSearchResultPair : PerDatabaseSourceAssetIdxToBestSearchResult)
 			{
-				for (TPair<int32, FSearchResult>& SourceAssetIdxToBestSearchResultPair : PerDatabaseSourceAssetIdxToBestSearchResultPair.Value)
+				for (FSourceAssetIdxToBestSearchResult::TIterator SourceAssetIdxToBestSearchResultIterator(PerDatabaseSourceAssetIdxToBestSearchResultPair.Value); SourceAssetIdxToBestSearchResultIterator; ++SourceAssetIdxToBestSearchResultIterator)
 				{
-					FSearchResult& BestSearchResultForSourceAssetIdx = SourceAssetIdxToBestSearchResultPair.Value;
-					ensure(BestSearchResultForSourceAssetIdx.IsValid());
-					if (!BestSearchResultForSourceAssetIdx.IsAssetTimeValid())
+					if (!ensure(FinalizeSearchResult(SourceAssetIdxToBestSearchResultIterator.Value())))
 					{
-						BestSearchResultForSourceAssetIdx.SetAssetTime(BestSearchResultForSourceAssetIdx.Database->GetNormalizedAssetTime(BestSearchResultForSourceAssetIdx.PoseIdx));
-						ensure(BestSearchResultForSourceAssetIdx.DebugValidate());
+						SourceAssetIdxToBestSearchResultIterator.RemoveCurrent();
 					}
 				}
 			}

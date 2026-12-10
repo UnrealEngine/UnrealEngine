@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "WaterZoneActor.h"
 #include "Engine/TextureRenderTarget2D.h"
@@ -52,7 +53,7 @@ TAutoConsoleVariable<int32> CVarWaterInfoRenderTargetResolutionMax(
 
 void OnWaterInfoRenderTargetResolutionMaxChanged_Callback(IConsoleVariable*)
 {
-	for (AWaterZone* WaterZoneActor : TObjectRange<AWaterZone>(RF_ClassDefaultObject | RF_ArchetypeObject, true, EInternalObjectFlags::Garbage))
+	for (AWaterZone* WaterZoneActor : TObjectRange<AWaterZone>(RF_ClassDefaultObject | RF_ArchetypeObject, EInternalObjectFlags::Garbage))
 	{
 		if (WaterZoneActor)
 		{

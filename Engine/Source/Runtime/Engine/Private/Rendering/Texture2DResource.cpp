@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 	Texture2DResource.cpp: Implementation of FTexture2DResource used  by streamable UTexture2D.
@@ -93,12 +94,18 @@ void FTexture2DResource::CacheSamplerStateInitializer(const UTexture2D* InOwner)
 	AddressU = InOwner->AddressX == TA_Wrap ? AM_Wrap : (InOwner->AddressX == TA_Clamp ? AM_Clamp : AM_Mirror);
 	AddressV = InOwner->AddressY == TA_Wrap ? AM_Wrap : (InOwner->AddressY == TA_Clamp ? AM_Clamp : AM_Mirror);
 	MipBias = UTexture2D::GetGlobalMipMapLODBias() + DefaultMipBias;
+
+	// WebGPU samplers have no LOD bias. The forced highest mip above biases past the whole mip chain, which selects the top
+	// mip, so on the web shader platforms the samplers clamp to it instead. (Material shaders add r.MipMapLODBias there
+	// themselves, see FHLSLMaterialTranslator::TextureSample.)
+	MaxMipLevel = (DefaultMipBias < 0.0f && IsWebGPUShaderPlatform(GMaxRHIShaderPlatform)) ? 0.0f : FLT_MAX;
 }
 
 void FTexture2DResource::InitRHI(FRHICommandListBase& RHICmdList)
 {
 	if (ProxiedResource)
 	{
+		ResolvePendingTextureReference();
 		TextureRHI = ProxiedResource->TextureRHI;
 		RHICmdList.UpdateTextureReference(TextureReferenceRHI, TextureRHI);
 		SamplerStateRHI = ProxiedResource->SamplerStateRHI;

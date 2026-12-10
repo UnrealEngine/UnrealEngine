@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -204,6 +205,9 @@ public:
 	UE_API FIKRetargetPinBoneOpSettings GetSettings();
 
 	/* Set the op settings. Input is a custom struct type for this op.
+	 * Applies every setting the op takes while it runs, and raises a script error naming any requested setting it could not apply (a chain entry
+	 * for a chain the op does not have, or a field that has its own function on this controller); the other settings are still applied.
+	 * On a controller from a retarget profile it applies the same settings and reports nothing.
 	 * @param InSettings a FIKRetargetPinBoneOpSettings struct containing all the settings to apply to this op */
 	UFUNCTION(BlueprintCallable, Category = Settings)
 	UE_API void SetSettings(FIKRetargetPinBoneOpSettings InSettings);
@@ -218,6 +222,12 @@ public:
 	 * NOTE: if the bone to copy to is already present in the op, it will be updated with the new bone to copy from. */
 	UFUNCTION(BlueprintCallable, Category = BonePairs)
 	UE_API void SetBonePair(const FName InBoneToCopyFrom, const FName InBoneToCopyTo);
+
+	/* Remove the bone pair that copies animation to a bone (the first one, if the list has more than one for that bone).
+	 * Raises a script error, and changes nothing, if no pair copies animation to that bone.
+	 * @param InBoneToCopyTo the bone the pair applies animation to (the key in GetAllBonePairs()) */
+	UFUNCTION(meta = (PythonCallable), Category = BonePairs)
+	UE_API void RemoveBonePair(const FName InBoneToCopyTo);
 
 	/* Get all the bone pairs currently stored in the op.
 	 * @return a map with target bones as keys and source bones as values. */

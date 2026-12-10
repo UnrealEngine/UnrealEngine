@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -14,26 +15,39 @@ void GetNaniteTriangleEdges(
 	uint PageIndex,
 	uint ClusterIndex,
 	uint TriIndex,
-	uint AssemblyTransformIndex,
+	uint HierarchyAssemblyTransformIndex,
 	uint NaniteAssemblyTransformOffset,
 	out float3 LocalEdge0,
 	out float3 LocalEdge1)
 {
 	const FCluster Cluster = GetCluster(PageIndex, ClusterIndex);
 
-	const uint3 TriIndices = DecodeTriangleIndices(Cluster, TriIndex);
-
 	// TODO: Nanite-Assemblies: These need to be transformed by assembly transform (encode the index in PackedTriangleData?)
-	float3 PointLocalNoWPO[3] =
-	{
-		DecodePosition(TriIndices.x, Cluster),
-		DecodePosition(TriIndices.y, Cluster),
-		DecodePosition(TriIndices.z, Cluster)
-	};
+	float3 PointLocalNoWPO[3];
 
-	if (IsValidAssemblyTransformIndex(AssemblyTransformIndex))
+	BRANCH
+	if (Cluster.bVoxel)
 	{
-		const float4x4 AssemblyTransform = LoadNaniteHierarchyAssemblyTransform(NaniteAssemblyTransformOffset, AssemblyTransformIndex);
+		// Voxel clusters are traced as billboards (see StreamOutClusterCS). Callers only need the edge directions, which the unshrunk billboard shares.
+		const FVoxelBillboard Billboard = GetUnshrunkVoxelBillboard(Cluster);
+		const uint3 TriIndices = DecodeVoxelBillboardTriangleIndices(TriIndex);
+
+		PointLocalNoWPO[0] = DecodeVoxelBillboardPosition(Cluster, Billboard, TriIndices.x);
+		PointLocalNoWPO[1] = DecodeVoxelBillboardPosition(Cluster, Billboard, TriIndices.y);
+		PointLocalNoWPO[2] = DecodeVoxelBillboardPosition(Cluster, Billboard, TriIndices.z);
+	}
+	else
+	{
+		const uint3 TriIndices = DecodeTriangleIndices(Cluster, TriIndex);
+
+		PointLocalNoWPO[0] = DecodePosition(TriIndices.x, Cluster);
+		PointLocalNoWPO[1] = DecodePosition(TriIndices.y, Cluster);
+		PointLocalNoWPO[2] = DecodePosition(TriIndices.z, Cluster);
+	}
+
+	if (IsValidHierarchyAssemblyTransformIndex(HierarchyAssemblyTransformIndex))
+	{
+		const float4x4 AssemblyTransform = LoadNaniteHierarchyAssemblyTransform(NaniteAssemblyTransformOffset, HierarchyAssemblyTransformIndex);
 
 		for (uint i = 0; i < 3; ++i)
 		{
@@ -50,17 +64,17 @@ void GetNaniteTriangleEdges(uint TriangleDataOffset, uint NaniteAssemblyTransfor
 #if NANITE_ASSEMBLY_DATA
 	const uint2 PackedNaniteData = RayTracingDataBuffer.Load2(TriangleDataOffset * 8u);
 	const uint PackedTriangleData = PackedNaniteData.x;
-	const uint AssemblyTransformIndex = PackedNaniteData.y;
+	const uint HierarchyAssemblyTransformIndex = PackedNaniteData.y;
 #else
 	const uint PackedTriangleData = RayTracingDataBuffer.Load(TriangleDataOffset * 4u);
-	const uint AssemblyTransformIndex = NANITE_MAX_ASSEMBLY_TRANSFORMS;
+	const uint HierarchyAssemblyTransformIndex = NANITE_HIERARCHY_MAX_ASSEMBLY_TRANSFORMS;
 #endif
 
 	const uint PageIndex = PackedTriangleData & NANITE_MAX_GPU_PAGES_MASK;
 	const uint ClusterIndex = (PackedTriangleData >> NANITE_MAX_GPU_PAGES_BITS) & NANITE_MAX_CLUSTERS_PER_PAGE_MASK;
 	const uint TriIndex = (PackedTriangleData >> (NANITE_MAX_GPU_PAGES_BITS + NANITE_MAX_CLUSTERS_PER_PAGE_BITS)) & NANITE_MAX_CLUSTER_TRIANGLES_MASK;
 	
-	GetNaniteTriangleEdges(PageIndex, ClusterIndex, TriIndex, AssemblyTransformIndex, NaniteAssemblyTransformOffset, LocalEdge0, LocalEdge1);
+	GetNaniteTriangleEdges(PageIndex, ClusterIndex, TriIndex, HierarchyAssemblyTransformIndex, NaniteAssemblyTransformOffset, LocalEdge0, LocalEdge1);
 }
 
 #ifndef NANITE_PROCEDURAL_RAY_TRACING

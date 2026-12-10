@@ -1,9 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
 #include "CustomizableObjectSystemPrivate.h"
-#include "MuCO/FMutableTaskGraph.h"
+#include "MuR/MutableTaskGraph.h"
 #include "Async/TaskGraphInterfaces.h"
 #include "Engine/TextureMipDataProviderFactory.h"
 #include "MuR/Image.h"
@@ -14,15 +15,12 @@
 #include "CustomizableObjectMipDataProvider.generated.h"
 
 enum EPixelFormat : uint8;
-namespace UE::Mutable::Private { class FParameters; }
 namespace UE::Mutable::Private { class System; }
 
 class FThreadSafeCounter;
 class UCustomizableObjectInstance;
 class UObject;
 class UTexture;
-class FMutableStreamRequest;
-struct FModelStreamableBulkData;
 
 /** This struct stores the data relevant for the construction of a specific texture. 
 * This includes all the data required to rebuild the image (or any of its mips).
@@ -49,9 +47,6 @@ public:
 	TSharedRef<UE::Mutable::Private::FLiveInstance> LiveInstance;
 	
 	TSharedPtr<UE::Mutable::Private::FSystem> System;
-
-	TSharedPtr<FModelStreamableBulkData> ModelStreamableBulkData;
-	
 };
 
 
@@ -68,18 +63,6 @@ struct FMutableMipUpdateLevel
 	EPixelFormat Format;
 };
 
-namespace UE::Mutable::Private::MemoryCounters
-{
-	struct FPrefetchMemoryCounter
-	{
-		static std::atomic<SSIZE_T>& Get()
-		{
-			static std::atomic<SSIZE_T> Counter{0};
-			return Counter;
-		}
-	};
-}
-
 /** Runtime data used during a mutable image mipmap update */
 struct FMutableImageOperationData
 {
@@ -91,12 +74,9 @@ struct FMutableImageOperationData
 
 	UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FImage> Result;
 
+	bool bGenerationFailed = false;
+
 	TArray<FMutableMipUpdateLevel> Levels;
-
-	uint32 MutableTaskId = FMutableTaskGraph::INVALID_ID;
-
-	using FPrefetchArray = TArray<uint8, UE::Mutable::Private::FDefaultMemoryTrackingAllocator<UE::Mutable::Private::MemoryCounters::FPrefetchMemoryCounter>>;
-	FPrefetchArray AllocatedMemory;
 
 	// Used to sync with the FMutableTextureMipDataProvider and FRenderAssetUpdate::Tick
 	FThreadSafeCounter* Counter;
@@ -136,11 +116,12 @@ public:
 	FMutableImageReference ImageRef;
 	TSharedPtr<FMutableUpdateImageContext> UpdateContext;
 
+	/** The texture being streamed. Used to stop requesting mips from the streamer when generating them fails. */
+	TWeakObjectPtr<UTexture> WeakTexture;
+
 	bool bRequestAborted = false;
 
 	TSharedPtr<FMutableImageOperationData> OperationData;
-
-	TUniquePtr<FMutableStreamRequest> PrefetchRequest;
 };
 
 
@@ -154,7 +135,8 @@ public:
 	{
 		check(ImageRef.ImageID);
 		FMutableTextureMipDataProvider* Result = new FMutableTextureMipDataProvider(Asset, CustomizableObjectInstance, ImageRef);
-		Result->UpdateContext = UpdateContext;		
+		Result->UpdateContext = UpdateContext;
+		Result->WeakTexture = Asset;
 		return Result;
 	}
 

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Input/CommonUIActionRouterBase.h"
 
@@ -16,6 +17,7 @@
 #include "Framework/Application/SlateUser.h"
 #include "Framework/Commands/InputBindingManager.h"
 #include "GameFramework/HUD.h"
+#include "GameFramework/PlayerController.h"
 #include "Input/CommonAnalogCursor.h"
 #include "Input/CommonUIInputSettings.h"
 #include "Input/UIActionBinding.h"
@@ -25,8 +27,14 @@
 #include "Slate/SObjectWidget.h"
 #include "TimerManager.h"
 #include "Widgets/SViewport.h"
+#include "CommonUIEditorSettings.h"
+#include "ICommonUIModule.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(CommonUIActionRouterBase)
+
+#if WITH_EDITOR
+UCommonUIActionRouterBase::FOnFocusRedirectedGlobal UCommonUIActionRouterBase::OnAnyFocusRedirected;
+#endif
 
 //////////////////////////////////////////////////////////////////////////
 
@@ -53,6 +61,12 @@ static const FAutoConsoleVariableRef CVarSupportMultiUserInput(
 	TEXT("CommonUI.SupportMultiUserInput"),
 	bSupportMultiUserInput,
 	TEXT("Whether or not action routers can forward inputs to other action routers to support widgets binding inputs for multiple local players"));
+
+bool bDeferInputConfigCacheUntilCommit = true;
+static const FAutoConsoleVariableRef CVarDeferInputConfigCacheUntilCommit(
+	TEXT("CommonUI.DeferInputConfigCacheUntilCommit"),
+	bDeferInputConfigCacheUntilCommit,
+	TEXT("If true (default), ActiveInputConfig is only assigned after ApplyUIInputConfig's PC/ViewportWidget/GameViewportClient null checks all pass, so a failed commit (e.g. during world travel teardown when the PC has already been destroyed) does not poison the cache and short-circuit the next genuine commit via the NewConfig == ActiveInputConfig early-out. Set to false to restore the legacy behavior of writing the cache before the null checks."));
 
 //////////////////////////////////////////////////////////////////////////
 
@@ -81,11 +95,13 @@ static FAutoConsoleVariableRef CVarWarnAllWidgetsDeactivated(
 	bWarnAllWidgetsDeactivated,
 	TEXT("Warn when all widgets are deactivated. A valid event, but may have leftover input configs."));
 
-static bool bCheckGameViewportClientValid = true;
+// Off by default: CommonUI is loaded through plugin dependencies (SlateDebugger, CommonUIToolset) in projects that never use it,
+// and the error is logged as soon as the action router is created, whether or not CommonUI widgets are used.
+static bool bCheckGameViewportClientValid = false;
 static FAutoConsoleVariableRef CVarCheckGameViewportClientValid(
 	TEXT("CommonUI.Debug.CheckGameViewportClientValid"),
 	bCheckGameViewportClientValid,
-	TEXT("Log error when CommonUI is used without the current game viewport deriving from CommonGameViewportClient."));
+	TEXT("Log error when CommonUI is used without the current game viewport deriving from CommonGameViewportClient. Off by default."));
 
 //////////////////////////////////////////////////////////////////////////
 
@@ -398,6 +414,15 @@ void UCommonUIActionRouterBase::Deinitialize()
 	HeldKeys.Empty();
 }
 
+void UCommonUIActionRouterBase::PlayerControllerChanged(APlayerController* NewPlayerController)
+{
+	Super::PlayerControllerChanged(NewPlayerController);
+
+	// Make sure that the current input mode tags are set up correctly with the current mode
+	const ECommonInputMode CurrentMode = GetActiveInputMode();
+	RefreshInputModes(CurrentMode, CurrentMode);
+}
+
 bool UCommonUIActionRouterBase::ShouldCreateSubsystem(UObject* Outer) const
 {
 	TArray<UClass*> ChildClasses;
@@ -531,18 +556,38 @@ TSharedRef<FCommonAnalogCursor> UCommonUIActionRouterBase::MakeAnalogCursor() co
 ERouteUIInputResult UCommonUIActionRouterBase::ProcessInput(FKey Key, EInputEvent InputEvent) const
 {
 #if WITH_EDITOR
-	// In PIE, check if the user is attempting to press the StopPlaySession command chord.
+	// In PIE, let configured editor commands pass through so the editor still receives them
+	// even when CommonUI is the active input system. bPassthroughStopPlaySession controls the
+	// legacy PlayWorld.StopPlaySession behavior; EditorPassthroughCommands allows projects to
+	// add additional bindings.
 	if (GIsPlayInEditorWorld && InputEvent == IE_Pressed)
 	{
-		// @TODO: This could be more generic to be a list of command in commands to allow to be ignored by the UI action router.
-		TSharedPtr<FUICommandInfo> StopCommand = FInputBindingManager::Get().FindCommandInContext("PlayWorld", "StopPlaySession");
-		if (ensure(StopCommand))
-		{
-			const FModifierKeysState ModifierKeys = FSlateApplication::Get().GetModifierKeys();
-			const FInputChord CheckChord( Key, EModifierKey::FromBools(ModifierKeys.IsControlDown(), ModifierKeys.IsAltDown(), ModifierKeys.IsShiftDown(), ModifierKeys.IsCommandDown()) );
+		const FModifierKeysState ModifierKeys = FSlateApplication::Get().GetModifierKeys();
+		const FInputChord CheckChord( Key, EModifierKey::FromBools(ModifierKeys.IsControlDown(), ModifierKeys.IsAltDown(), ModifierKeys.IsShiftDown(), ModifierKeys.IsCommandDown()) );
 
-			// If the stop command matches the incoming key chord, let it execute.
-			if (StopCommand->HasActiveChord(CheckChord))
+		const UCommonUIEditorSettings& Settings = ICommonUIModule::GetEditorSettings();
+		FInputBindingManager& BindingManager = FInputBindingManager::Get();
+		for (const FCommonUIEditorPassthroughCommand& Passthrough : Settings.GetEditorPassthroughCommands())
+		{
+			if (Passthrough.BindingContext.IsNone() || Passthrough.CommandName.IsNone())
+			{
+				continue;
+			}
+
+			TSharedPtr<FUICommandInfo> Command = BindingManager.FindCommandInContext(Passthrough.BindingContext, Passthrough.CommandName);
+			if (ensureMsgf(Command.IsValid(), TEXT("CommonUIEditorSettings: Could not find editor command '%s.%s' configured in EditorPassthroughCommands"), *Passthrough.BindingContext.ToString(), *Passthrough.CommandName.ToString()))
+			{
+				if (Command->HasActiveChord(CheckChord))
+				{
+					return ERouteUIInputResult::Unhandled;
+				}
+			}
+		}
+
+		if (Settings.GetPassthroughStopPlaySession())
+		{
+			TSharedPtr<FUICommandInfo> StopPlayCommand = BindingManager.FindCommandInContext(TEXT("PlayWorld"), TEXT("StopPlaySession"));
+			if (ensureMsgf(StopPlayCommand.IsValid(), TEXT("CommonUIEditorSettings: Could not find editor command 'PlayWorld.StopPlaySession'")) && StopPlayCommand->HasActiveChord(CheckChord))
 			{
 				return ERouteUIInputResult::Unhandled;
 			}
@@ -1212,7 +1257,7 @@ FGameplayTagContainer UCommonUIActionRouterBase::GetGameplayTagsForInputMode(con
 	return Tags;
 }
 
-void UCommonUIActionRouterBase::DebugDumpActionDomainRootNodes(int32 UserIndex, int32 ControllerId, bool bIncludeActions, bool bIncludeChildren, bool bIncludeInactive) const
+FString UCommonUIActionRouterBase::BuildActionDomainRootNodesDebugString(bool bIncludeActions, bool bIncludeChildren, bool bIncludeInactive) const
 {
 	FString ActionDomainsOutputStr;
 	ActionDomainsOutputStr.Append(TEXT("******** Start Debugging ActionDomainRootNodes ********\n"));
@@ -1231,7 +1276,40 @@ void UCommonUIActionRouterBase::DebugDumpActionDomainRootNodes(int32 UserIndex, 
 		}
 	}
 	ActionDomainsOutputStr.Append(TEXT("\n******** End Debugging ActionDomainRootNodes ********\n"));
-	UE_LOGF(LogUIActionRouter, Display, "Dumping ActionDomainRootNodes for LocalPlayer [User %d, ControllerId %d]:\n%ls\n", UserIndex, ControllerId, *ActionDomainsOutputStr);
+	return ActionDomainsOutputStr;
+}
+
+FString UCommonUIActionRouterBase::BuildActivatableTreeDebugString(bool bIncludeActions, bool bIncludeChildren, bool bIncludeInactive, bool bIncludeActionDomains) const
+{
+	FString TreeOutputStr;
+
+	if (ActiveRootNode)
+	{
+		TreeOutputStr.Append(TEXT("** Active Root **"));
+		ActiveRootNode->DebugDump(TreeOutputStr, bIncludeActions, bIncludeChildren, bIncludeInactive);
+		TreeOutputStr.Append(TEXT("\n*****************\n"));
+	}
+
+	for (const FActivatableTreeRootRef& RootNode : RootNodes)
+	{
+		if (RootNode != ActiveRootNode)
+		{
+			RootNode->DebugDump(TreeOutputStr, bIncludeActions, bIncludeChildren, bIncludeInactive);
+		}
+	}
+
+	if (bIncludeActions)
+	{
+		PersistentActions->DumpActionBindings(TreeOutputStr);
+	}
+
+	if (bIncludeActionDomains)
+	{
+		TreeOutputStr.Append(TEXT("\n"));
+		TreeOutputStr.Append(BuildActionDomainRootNodesDebugString(bIncludeActions, bIncludeChildren, bIncludeInactive));
+	}
+
+	return TreeOutputStr;
 }
 
 void UCommonUIActionRouterBase::ProcessRebuiltWidgets()
@@ -1480,6 +1558,231 @@ bool UCommonUIActionRouterBase::Tick(float DeltaTime)
 	return true; //continue ticking
 }
 
+#if !UE_BUILD_SHIPPING
+TArray<UCommonUIActionRouterBase::FDebugRootNodeInfo> UCommonUIActionRouterBase::GetRootNodesDebugInfo() const
+{
+	TArray<FDebugRootNodeInfo> Result;
+	Result.Reserve(RootNodes.Num());
+	for (const FActivatableTreeRootRef& RootNode : RootNodes)
+	{
+		FDebugRootNodeInfo Info;
+		if (const UCommonActivatableWidget* W = RootNode->GetWidget())
+		{
+			Info.WidgetName = W->GetName();
+			Info.ClassName = W->GetClass()->GetName();
+		}
+		else
+		{
+			Info.WidgetName = TEXT("(null)");
+		}
+		Info.PaintLayer = RootNode->GetLastPaintLayer();
+		Info.bIsActivated = RootNode->IsWidgetActivated();
+		Info.bIsActiveRoot = (ActiveRootNode == RootNode);
+		Result.Add(MoveTemp(Info));
+	}
+	return Result;
+}
+
+FString UCommonUIActionRouterBase::GetActionDomainTableNameDebug() const
+{
+	const UCommonInputActionDomainTable* Table = GetActionDomainTable();
+	return Table ? Table->GetName() : FString();
+}
+
+TArray<UCommonUIActionRouterBase::FDebugActionDomainRootInfo> UCommonUIActionRouterBase::GetActionDomainRootNodesDebugInfo() const
+{
+	TArray<FDebugActionDomainRootInfo> Result;
+
+	const FActivatableTreeRootPtr ActiveDomainRoot = FindActiveActionDomainRootNode();
+
+	for (const TPair<TObjectPtr<UCommonInputActionDomain>, FActionDomainSortedRootList>& Pair : ActionDomainRootNodes)
+	{
+		const FString DomainName = GetNameSafe(Pair.Key);
+
+		for (const FActivatableTreeRootRef& RootNode : Pair.Value.GetRootList())
+		{
+			FDebugActionDomainRootInfo Info;
+			Info.DomainName = DomainName;
+
+			if (const UCommonActivatableWidget* W = RootNode->GetWidget())
+			{
+				Info.RootWidgetName = W->GetName();
+				Info.RootClassName = W->GetClass()->GetName();
+			}
+			else
+			{
+				Info.RootWidgetName = TEXT("(null)");
+			}
+			Info.PaintLayer = RootNode->GetLastPaintLayer();
+			Info.bIsActivated = RootNode->IsWidgetActivated();
+			Info.bIsActiveActionDomainRoot = (ActiveDomainRoot == RootNode);
+			if (Info.bIsActiveActionDomainRoot)
+			{
+				if (const UCommonActivatableWidget* Leaf = RootNode->GetLeafmostActivatableWidget())
+				{
+					Info.LeafmostClassName = Leaf->GetClass()->GetName();
+				}
+			}
+
+			// Root node's own bindings
+			const TArray<FUIActionBindingHandle>& RootBindings = RootNode->GetActionBindings();
+			Info.NumActionBindings = RootBindings.Num();
+			for (const FUIActionBindingHandle& Handle : RootBindings)
+			{
+				if (TSharedPtr<const FUIActionBinding> Binding = FUIActionBinding::FindBinding(Handle))
+				{
+					Info.ActionBindingNames.Add(Binding->ToDebugString());
+				}
+			}
+
+			for (const FActivatableTreeNodeRef& ChildNode : RootNode->GetChildren())
+			{
+				FDebugChildNodeInfo ChildInfo;
+				if (const UCommonActivatableWidget* CW = ChildNode->GetWidget())
+				{
+					ChildInfo.WidgetName = CW->GetName();
+					ChildInfo.ClassName = CW->GetClass()->GetName();
+					ChildInfo.bIsActivated = CW->IsActivated();
+				}
+				else
+				{
+					ChildInfo.WidgetName = TEXT("(null)");
+				}
+				ChildInfo.bIsReceivingInput = ChildNode->IsReceivingInput();
+				const TArray<FUIActionBindingHandle>& ChildBindings = ChildNode->GetActionBindings();
+				ChildInfo.NumActionBindings = ChildBindings.Num();
+				for (const FUIActionBindingHandle& Handle : ChildBindings)
+				{
+					if (TSharedPtr<const FUIActionBinding> Binding = FUIActionBinding::FindBinding(Handle))
+					{
+						ChildInfo.ActionBindingNames.Add(Binding->ToDebugString());
+					}
+				}
+				Info.Children.Add(MoveTemp(ChildInfo));
+			}
+
+			Result.Add(MoveTemp(Info));
+		}
+	}
+
+	return Result;
+}
+
+namespace CommonUIActionRouterDebug
+{
+	static void FillBindings(const FActivatableTreeNode& Node, UCommonUIActionRouterBase::FDebugTreeNodeInfo& OutInfo)
+	{
+		const TArray<FUIActionBindingHandle>& Handles = Node.GetActionBindings();
+		OutInfo.NumActionBindings = Handles.Num();
+		OutInfo.ActionBindings.Reserve(Handles.Num());
+		for (const FUIActionBindingHandle& Handle : Handles)
+		{
+			if (TSharedPtr<const FUIActionBinding> Binding = FUIActionBinding::FindBinding(Handle))
+			{
+				UCommonUIActionRouterBase::FDebugTreeBindingInfo& Info = OutInfo.ActionBindings.AddDefaulted_GetRef();
+				Info.ActionName = Binding->ActionName;
+				Info.OwnerWidgetName = Binding->BoundWidget.IsValid() ? Binding->BoundWidget->GetName() : FString();
+				Info.InputMode = Binding->InputMode;
+				Info.bDisplayInActionBar = Binding->bDisplayInActionBar;
+				Info.UserIndex = Binding->UserIndex;
+			}
+		}
+	}
+
+	/** Appends Root and every descendant pre-order and returns Root's index. */
+	static int32 AppendSubtree(const FActivatableTreeNodeRef& Root, UCommonUIActionRouterBase::FDebugActivatableTreeInfo& OutInfo)
+	{
+		// Explicit stack: an activatable tree nests as deeply as the widget tree it mirrors.
+		struct FFrame
+		{
+			FActivatableTreeNodeRef Node;
+			int32 Parent;
+			int32 Depth;
+		};
+		TArray<FFrame> Pending;
+		Pending.Push({ Root, INDEX_NONE, 0 });
+
+		const int32 RootIndex = OutInfo.Nodes.Num();
+		while (Pending.Num() > 0)
+		{
+			const FFrame Frame = Pending.Pop();
+			const int32 Index = OutInfo.Nodes.Num();
+
+			UCommonUIActionRouterBase::FDebugTreeNodeInfo& Info = OutInfo.Nodes.AddDefaulted_GetRef();
+			Info.Parent = Frame.Parent;
+			Info.Depth = Frame.Depth;
+			Info.bIsReceivingInput = Frame.Node->IsReceivingInput();
+			if (const UCommonActivatableWidget* Widget = Frame.Node->GetWidget())
+			{
+				Info.WidgetName = Widget->GetName();
+				Info.ClassName = Widget->GetClass()->GetName();
+				Info.bIsActivated = Widget->IsActivated();
+				Info.bSupportsActivationFocus = Widget->SupportsActivationFocus();
+				if (const TSharedPtr<SWidget> CachedWidget = Widget->GetCachedWidget())
+				{
+					Info.PaintLayer = CachedWidget->GetPersistentState().LayerId;
+				}
+			}
+			else
+			{
+				Info.bIsInvalid = true;
+			}
+			FillBindings(*Frame.Node, Info);
+
+			// Pushed in reverse so the first child is appended first and siblings keep their order.
+			const TArray<FActivatableTreeNodeRef>& Children = Frame.Node->GetChildren();
+			for (int32 ChildIndex = Children.Num() - 1; ChildIndex >= 0; --ChildIndex)
+			{
+				Pending.Push({ Children[ChildIndex], Index, Frame.Depth + 1 });
+			}
+		}
+
+		return RootIndex;
+	}
+}
+
+UCommonUIActionRouterBase::FDebugActivatableTreeInfo UCommonUIActionRouterBase::GetActivatableTreeDebugInfo() const
+{
+	using namespace CommonUIActionRouterDebug;
+
+	FDebugActivatableTreeInfo Result;
+
+	// Active root first, then the remaining roots, then the action domains: the order
+	// BuildActivatableTreeDebugString prints, so a tool reading either sees the same tree.
+	if (ActiveRootNode)
+	{
+		const int32 NodeIndex = AppendSubtree(ActiveRootNode.ToSharedRef(), Result);
+		FDebugTreeRootInfo& Root = Result.Roots.AddDefaulted_GetRef();
+		Root.NodeIndex = NodeIndex;
+		Root.bIsActiveRoot = true;
+	}
+
+	for (const FActivatableTreeRootRef& RootNode : RootNodes)
+	{
+		if (RootNode != ActiveRootNode)
+		{
+			Result.Roots.AddDefaulted_GetRef().NodeIndex = AppendSubtree(RootNode, Result);
+		}
+	}
+
+	const FActivatableTreeRootPtr ActiveDomainRoot = FindActiveActionDomainRootNode();
+	for (const TPair<TObjectPtr<UCommonInputActionDomain>, FActionDomainSortedRootList>& Pair : ActionDomainRootNodes)
+	{
+		const FString DomainName = GetNameSafe(Pair.Key);
+		for (const FActivatableTreeRootRef& RootNode : Pair.Value.GetRootList())
+		{
+			const int32 NodeIndex = AppendSubtree(RootNode, Result);
+			FDebugTreeRootInfo& Root = Result.Roots.AddDefaulted_GetRef();
+			Root.NodeIndex = NodeIndex;
+			Root.DomainName = DomainName;
+			Root.bIsActiveRoot = (ActiveDomainRoot == RootNode);
+		}
+	}
+
+	return Result;
+}
+#endif // !UE_BUILD_SHIPPING
+
 void UCommonUIActionRouterBase::OnShowDebugInfo(AHUD* HUD, UCanvas* Canvas, const FDebugDisplayInfo& DisplayInfo, float& YL, float& YPos)
 {
 	static const FName NAME_ActionRouter("ActionRouter");
@@ -1541,10 +1844,24 @@ bool UCommonUIActionRouterBase::CanProcessNormalGameInput() const
 {
 	if (GetActiveInputMode() == ECommonInputMode::Menu)
 	{
-		// We still process normal game input in menu mode if the game viewport has mouse capture
-		// This allows manipulation of preview items and characters in the world while in menus. 
-		// If this is not desired, disable viewport mouse capture in your desired input config.
 		const ULocalPlayer& LocalPlayer = *GetLocalPlayerChecked();
+
+		// Opt-in: if the local PlayerController wants the game viewport to keep routing input under
+		// UI-only modes (Enhanced Input + Common UI unification), don't block normal game input here.
+		// The PC's APlayerController::ShouldSuppressLegacyInputDelegates gate already keeps legacy
+		// UPlayerInput action/axis delegates quiet under FInputModeUIOnly, so EI evaluation is the
+		// only consumer downstream.
+		if (const APlayerController* PC = LocalPlayer.GetPlayerController(GetWorld()))
+		{
+			if (PC->ShouldViewportContinueRoutingInputInUIOnlyMode())
+			{
+				return true;
+			}
+		}
+
+		// We still process normal game input in menu mode if the game viewport has mouse capture
+		// This allows manipulation of preview items and characters in the world while in menus.
+		// If this is not desired, disable viewport mouse capture in your desired input config.
 		if (TSharedPtr<FSlateUser> SlateUser = FSlateApplication::Get().GetUser(GetLocalPlayerIndex()))
 		{
 			return LocalPlayer.ViewportClient && SlateUser->DoesWidgetHaveCursorCapture(LocalPlayer.ViewportClient->GetGameViewportWidget());
@@ -1831,6 +2148,29 @@ void UCommonUIActionRouterBase::SetActiveUIInputConfig(const FUIInputConfig& New
 	ApplyUIInputConfig(NewConfig, !ActiveInputConfig.IsSet());
 }
 
+void UCommonUIActionRouterBase::RefreshInputModes(const ECommonInputMode PreviousInputMode, const ECommonInputMode NewInputMode)
+{
+	ULocalPlayer& LocalPlayer = *GetLocalPlayerChecked();
+	
+	if (UEnhancedInputLocalPlayerSubsystem* IE = LocalPlayer.GetSubsystem<UEnhancedInputLocalPlayerSubsystem>())
+	{
+		IE->RemoveTagsFromInputMode(GetGameplayTagsForInputMode(PreviousInputMode));
+		IE->AppendTagsToInputMode(GetGameplayTagsForInputMode(NewInputMode));
+	}
+
+	// Quiet legacy UPlayerInput delegates while Common UI is in Menu (UI-only) mode. Enhanced Input
+	// dispatch is unaffected — its per-IMC input-mode tag filter handles UI vs gameplay scoping.
+	if (APlayerController* PC = LocalPlayer.GetPlayerController(GetWorld()))
+	{
+		PC->SetForceSuppressionOfLegacyInputDelegates(NewInputMode == ECommonInputMode::Menu);
+	}
+
+	if (PreviousInputMode != NewInputMode)
+	{
+		OnActiveInputModeChanged().Broadcast(NewInputMode);
+	}
+}
+
 void UCommonUIActionRouterBase::RefreshActionDomainLeafNodeConfig()
 {
 	// We don't want to refresh if there is an activated root node as we don't want input mode changes
@@ -1874,7 +2214,13 @@ void UCommonUIActionRouterBase::ApplyUIInputConfig(const FUIInputConfig& NewConf
 		const ECommonInputMode PreviousInputMode = GetActiveInputMode();
 
 		TOptional<FUIInputConfig> OldConfig = ActiveInputConfig;
-		ActiveInputConfig = NewConfig;
+		// CommonUI.DeferInputConfigCacheUntilCommit: when true, hold off the ActiveInputConfig cache
+		// write until all three null checks below succeed so a failed commit doesn't poison the cache
+		// and silently no-op the next valid commit via the early-out at the top of this function.
+		if (!bDeferInputConfigCacheUntilCommit)
+		{
+			ActiveInputConfig = NewConfig;
+		}
 
 		ULocalPlayer& LocalPlayer = *GetLocalPlayerChecked();
 
@@ -1885,6 +2231,13 @@ void UCommonUIActionRouterBase::ApplyUIInputConfig(const FUIInputConfig& NewConf
 			{
 				if (APlayerController* PC = LocalPlayer.GetPlayerController(GetWorld()))
 				{
+					// All three null checks passed — commit will run to completion. Write the cache
+					// now if we deferred it (see CommonUI.DeferInputConfigCacheUntilCommit).
+					if (bDeferInputConfigCacheUntilCommit)
+					{
+						ActiveInputConfig = NewConfig;
+					}
+
 					// Ensure we don't ever call SetIgnoreMoveInput(false) unless we previously called SetIgnoreMoveInput(true)
 					const bool bOldIgnoreMoveValue = OldConfig.IsSet() && OldConfig.GetValue().bIgnoreMoveInput;
 					if (bOldIgnoreMoveValue != NewConfig.bIgnoreMoveInput)
@@ -2004,12 +2357,7 @@ void UCommonUIActionRouterBase::ApplyUIInputConfig(const FUIInputConfig& NewConf
 
 		if (PreviousInputMode != NewConfig.GetInputMode())
 		{
-			if (UEnhancedInputLocalPlayerSubsystem* IE = LocalPlayer.GetSubsystem<UEnhancedInputLocalPlayerSubsystem>())
-			{
-				IE->RemoveTagsFromInputMode(GetGameplayTagsForInputMode(PreviousInputMode));
-				IE->AppendTagsToInputMode(GetGameplayTagsForInputMode(NewConfig.GetInputMode()));
-			}
-			OnActiveInputModeChanged().Broadcast(NewConfig.GetInputMode());
+			RefreshInputModes(PreviousInputMode, NewConfig.GetInputMode());
 		}
 
 		OnActiveInputConfigChanged().Broadcast(NewConfig);
@@ -2089,31 +2437,13 @@ public:
 			ULocalPlayer* LocalPlayer = LocalPlayers[CurrIdx];
 			if (UCommonUIActionRouterBase* ActionRouter = LocalPlayer->GetSubsystem<UCommonUIActionRouterBase>())
 			{
-				FString TreeOutputStr;
-				
-				if (ActionRouter->ActiveRootNode)
-				{
-					TreeOutputStr.Append(TEXT("** Active Root **"));
-					ActionRouter->ActiveRootNode->DebugDump(TreeOutputStr, bIncludeActions, bIncludeChildren, bIncludeInactive);
-					TreeOutputStr.Append(TEXT("\n*****************\n"));
-				}
-				
-				for (const FActivatableTreeRootRef& RootNode : ActionRouter->RootNodes)
-				{
-					if (RootNode != ActionRouter->ActiveRootNode)
-					{
-						RootNode->DebugDump(TreeOutputStr, bIncludeActions, bIncludeChildren, bIncludeInactive);
-					}
-				}
-
-				if (bIncludeActions)
-				{
-					ActionRouter->PersistentActions->DumpActionBindings(TreeOutputStr);
-				}
+				// Action domains stay out of this string so they keep their own log line below.
+				const FString TreeOutputStr = ActionRouter->BuildActivatableTreeDebugString(bIncludeActions, bIncludeChildren, bIncludeInactive, /*bIncludeActionDomains=*/false);
 
 				UE_LOGF(LogUIActionRouter, Display, "Dumping ActivatableWidgetTree for LocalPlayer [User %d, ControllerId %d]:\n\n%ls\n\n", CurrIdx, LocalPlayer->GetControllerId(), *TreeOutputStr);
-				
-				ActionRouter->DebugDumpActionDomainRootNodes(CurrIdx, LocalPlayer->GetControllerId(), bIncludeActions, bIncludeChildren, bIncludeInactive);
+
+				const FString ActionDomainsOutputStr = ActionRouter->BuildActionDomainRootNodesDebugString(bIncludeActions, bIncludeChildren, bIncludeInactive);
+				UE_LOGF(LogUIActionRouter, Display, "Dumping ActionDomainRootNodes for LocalPlayer [User %d, ControllerId %d]:\n%ls\n", CurrIdx, LocalPlayer->GetControllerId(), *ActionDomainsOutputStr);
 			}
 		}
 	}

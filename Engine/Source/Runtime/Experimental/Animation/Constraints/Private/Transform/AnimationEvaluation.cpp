@@ -1,4 +1,5 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Transform/AnimationEvaluation.h"
 
@@ -9,6 +10,7 @@
 #include "Engine/SkeletalMesh.h"
 #include "GameFramework/Actor.h"
 #include "Logging/LogMacros.h"
+#include "Templates/UnrealTemplate.h"
 #include "UObject/FastReferenceCollector.h"
 
 namespace UE::Anim
@@ -21,7 +23,14 @@ static FAutoConsoleVariableRef CVarLogNewEvaluation(
 	TEXT("Log new constraints' evaluation scheme.")
 );
 
-	
+static bool bGuardReentrantEvaluation = true;
+static FAutoConsoleVariableRef CVarGuardReentrantEvaluation(
+	TEXT("Constraints.GuardReentrantEvaluation"),
+	bGuardReentrantEvaluation,
+	TEXT("Reject an on-demand animation evaluation re-entered from an evaluation of the same component. (default is true)")
+);
+
+
 FString GetComponentName(const USceneComponent* InSceneComponent)
 {
 #if WITH_EDITOR
@@ -129,8 +138,8 @@ FTransform FAnimationEvaluator::GetGlobalTransform(const FName InSocketName) con
 	{
 		if (USkeletalMeshComponent* ParentSkeletalMeshComponent = Cast<USkeletalMeshComponent>(Parent))
 		{
-			const FAnimationEvaluator& ParentEvaluator = FAnimationEvaluationCache::Get().GetEvaluator(ParentSkeletalMeshComponent);
-			Global = Global * ParentEvaluator.GetRelativeTransform(AttachSocket);
+			const TSharedRef<const FAnimationEvaluator> ParentEvaluator = FAnimationEvaluationCache::Get().GetEvaluator(ParentSkeletalMeshComponent);
+			Global = Global * ParentEvaluator->GetRelativeTransform(AttachSocket);
 		}
 		else
 		{
@@ -201,7 +210,13 @@ bool FAnimationEvaluator::AddPostEvaluationTask(const FAnimationEvaluationTask& 
 	
 	return false;
 }
-	
+
+TSharedRef<const FAnimationEvaluator> FAnimationEvaluator::GetInvalid()
+{
+	static const TSharedRef<const FAnimationEvaluator> Invalid = MakeShared<FAnimationEvaluator>(nullptr);
+	return Invalid;
+}
+
 void FAnimationEvaluator::BindDelegates()
 {
 	UnbindDelegates();
@@ -270,6 +285,17 @@ void FAnimationEvaluator::RefreshBoneTransforms()
 	{
 		return;
 	}
+
+	if (bIsEvaluating)
+	{
+		ensureMsgf(false, TEXT("Re-entrant animation evaluation of %s."), *GetComponentName(SkeletalMeshComponent.Get()));
+
+		if (bGuardReentrantEvaluation)
+		{
+			return;
+		}
+	}
+	TGuardValue<bool> EvaluationGuard(bIsEvaluating, true);
 
 	constexpr bool bBlockOnTask = true, bPerformPostAnimEvaluation = true;
 	if (SkeletalMeshComponent->HandleExistingParallelEvaluationTask(bBlockOnTask, bPerformPostAnimEvaluation))
@@ -396,6 +422,8 @@ void FAnimationEvaluator::EvaluateAnimation()
 
 void FAnimationEvaluator::BoneTransformsFinalized()
 {
+	const TSharedRef<FAnimationEvaluator> KeepAlive = AsShared();
+
 	if (!IsValid())
 	{
 		return;
@@ -434,7 +462,7 @@ void FAnimationEvaluator::BoneTransformsFinalized()
 		}
 	}
 }
-	
+
 FAnimationEvaluationCache& FAnimationEvaluationCache::Get()
 {
 	static FAnimationEvaluationCache AnimationEvaluationCache;
@@ -458,10 +486,10 @@ void FAnimationEvaluationCache::MarkForEvaluation(const USkeletalMeshComponent* 
 		return;
 	}
 
-	if (TUniquePtr<FAnimationEvaluator>* Found = PerSkeletalMeshEvaluator.Find(InSkeletalMeshComponent))
+	if (TSharedPtr<FAnimationEvaluator>* Found = PerSkeletalMeshEvaluator.Find(FObjectKey(InSkeletalMeshComponent)))
 	{
-		FAnimationEvaluator* AnimationEvaluator = Found->Get();
-		if (ensure(AnimationEvaluator))
+		const TSharedPtr<FAnimationEvaluator> AnimationEvaluator = *Found;
+		if (ensure(AnimationEvaluator.IsValid()))
 		{
 			if (AnimationEvaluator->IsValid())
 			{
@@ -475,108 +503,85 @@ void FAnimationEvaluationCache::MarkForEvaluation(const USkeletalMeshComponent* 
 		}
 	}
 }
-	
-const FAnimationEvaluator& FAnimationEvaluationCache::GetEvaluator(USkeletalMeshComponent* InSkeletalMeshComponent)
+
+TSharedPtr<FAnimationEvaluator> FAnimationEvaluationCache::FindOrCreateEvaluator(USkeletalMeshComponent* InSkeletalMeshComponent, bool& bOutCreated)
+{
+	TSharedPtr<FAnimationEvaluator>& Slot = PerSkeletalMeshEvaluator.FindOrAdd(FObjectKey(InSkeletalMeshComponent));
+
+	bOutCreated = !Slot.IsValid();
+	if (bOutCreated)
+	{
+		Slot = MakeShared<FAnimationEvaluator>(InSkeletalMeshComponent);
+	}
+
+	return Slot;
+}
+
+TSharedRef<const FAnimationEvaluator> FAnimationEvaluationCache::GetEvaluator(USkeletalMeshComponent* InSkeletalMeshComponent)
 {
 	if (!InSkeletalMeshComponent)
 	{
-		static const FAnimationEvaluator Invalid(nullptr);
-		return Invalid;
+		return FAnimationEvaluator::GetInvalid();
 	}
-	
-	constexpr bool bRefreshBones = true;
 
-	if (TUniquePtr<FAnimationEvaluator>* Found = PerSkeletalMeshEvaluator.Find(InSkeletalMeshComponent))
-	{
-		FAnimationEvaluator* AnimationEvaluator = Found->Get();
-		if (!ensure(AnimationEvaluator))
-		{
-			(*Found) = MakeUnique<FAnimationEvaluator>(InSkeletalMeshComponent);
-			AnimationEvaluator = Found->Get();
-		}
-		
-		if (!AnimationEvaluator->IsValid())
-		{
-			if (bLogNewEvaluation)
-			{
-				UE_LOGF(LogTemp, Warning, "Update %ls's evaluator for evaluation.", *GetComponentName(InSkeletalMeshComponent));
-			}
-			AnimationEvaluator->Update(bRefreshBones);
-		}
-		return *AnimationEvaluator;
-	}
-	
-	TUniquePtr<FAnimationEvaluator>& NewEvaluator = PerSkeletalMeshEvaluator.Emplace(InSkeletalMeshComponent, new FAnimationEvaluator(InSkeletalMeshComponent));
-	NewEvaluator.Get()->Update(bRefreshBones);
+	bool bCreated = false;
+	const TSharedRef<FAnimationEvaluator> AnimationEvaluator = FindOrCreateEvaluator(InSkeletalMeshComponent, bCreated).ToSharedRef();
 
-	if (bLogNewEvaluation)
+	if (!AnimationEvaluator->IsValid())
 	{
-		UE_LOGF(LogTemp, Warning, "Create new evaluator for %ls.", *GetComponentName(InSkeletalMeshComponent));
+		if (bLogNewEvaluation)
+		{
+			UE_LOGF(LogTemp, Warning, "%ls %ls's evaluator for evaluation.",
+				bCreated ? TEXT("Create new") : TEXT("Update"), *GetComponentName(InSkeletalMeshComponent));
+		}
+		constexpr bool bRefreshBones = true;
+		AnimationEvaluator->Update(bRefreshBones);
 	}
-	
-	return *NewEvaluator.Get();
+
+	return AnimationEvaluator;
 }
 
-const FAnimationEvaluator& FAnimationEvaluationCache::GetEvaluator(USkeletalMeshComponent* InSkeletalMeshComponent,
+TSharedRef<const FAnimationEvaluator> FAnimationEvaluationCache::GetEvaluator(USkeletalMeshComponent* InSkeletalMeshComponent,
 	const FAnimationEvaluationTask& InTask)
 {
 	if (!InSkeletalMeshComponent)
 	{
-		static const FAnimationEvaluator Invalid(nullptr);
-		return Invalid;
+		return FAnimationEvaluator::GetInvalid();
 	}
-	
-	constexpr bool bRefreshBones = true;
 
-	if (TUniquePtr<FAnimationEvaluator>* Found = PerSkeletalMeshEvaluator.Find(InSkeletalMeshComponent))
-	{
-		FAnimationEvaluator* AnimationEvaluator = Found->Get();
-		if (!ensure(AnimationEvaluator))
-		{
-			(*Found) = MakeUnique<FAnimationEvaluator>(InSkeletalMeshComponent);
-			AnimationEvaluator = Found->Get();
-		}
-		
-		const bool bAdded = AnimationEvaluator->AddPostEvaluationTask(InTask);
-		if (!AnimationEvaluator->IsValid())
-		{
-			if (bLogNewEvaluation)
-			{
-				UE_LOGF(LogTemp, Warning, "Update %ls's evaluator for evaluation.", *GetComponentName(InSkeletalMeshComponent));
-			}
-			AnimationEvaluator->Update(bRefreshBones);
-		}
-		else if (bAdded && InTask.IsValid(InSkeletalMeshComponent))
-		{
-			InTask.PostEvaluationFunction();
-		}
-		return *AnimationEvaluator;
-	}
-	
-	TUniquePtr<FAnimationEvaluator>& NewEvaluator = PerSkeletalMeshEvaluator.Emplace(InSkeletalMeshComponent, new FAnimationEvaluator(InSkeletalMeshComponent));
-	NewEvaluator.Get()->AddPostEvaluationTask(InTask);
-	NewEvaluator.Get()->Update(bRefreshBones);
+	bool bCreated = false;
+	const TSharedRef<FAnimationEvaluator> AnimationEvaluator = FindOrCreateEvaluator(InSkeletalMeshComponent, bCreated).ToSharedRef();
 
-	if (bLogNewEvaluation)
+	const bool bAdded = AnimationEvaluator->AddPostEvaluationTask(InTask);
+	if (!AnimationEvaluator->IsValid())
 	{
-		UE_LOGF(LogTemp, Warning, "Create new evaluator for %ls.", *GetComponentName(InSkeletalMeshComponent));
+		if (bLogNewEvaluation)
+		{
+			UE_LOGF(LogTemp, Warning, "%ls %ls's evaluator for evaluation.",
+				bCreated ? TEXT("Create new") : TEXT("Update"), *GetComponentName(InSkeletalMeshComponent));
+		}
+		constexpr bool bRefreshBones = true;
+		AnimationEvaluator->Update(bRefreshBones);
 	}
-	
-	return *NewEvaluator.Get();
+	else if (bAdded && InTask.IsValid(InSkeletalMeshComponent))
+	{
+		InTask.PostEvaluationFunction();
+	}
+
+	return AnimationEvaluator;
 }
 
-const FAnimationEvaluator& FAnimationEvaluationCache::FindEvaluator(const USkeletalMeshComponent* InSkeletalMeshComponent) const
+TSharedRef<const FAnimationEvaluator> FAnimationEvaluationCache::FindEvaluator(const USkeletalMeshComponent* InSkeletalMeshComponent) const
 {
-	if (const TUniquePtr<FAnimationEvaluator>* Found = InSkeletalMeshComponent ? PerSkeletalMeshEvaluator.Find(InSkeletalMeshComponent) : nullptr)
+	if (const TSharedPtr<FAnimationEvaluator>* Found = InSkeletalMeshComponent ? PerSkeletalMeshEvaluator.Find(FObjectKey(InSkeletalMeshComponent)) : nullptr)
 	{
-		if (const FAnimationEvaluator* AnimationEvaluator = Found->Get())
+		if (Found->IsValid())
 		{
-			return *AnimationEvaluator;	
+			return Found->ToSharedRef();
 		}
 	}
-	
-	static const FAnimationEvaluator Invalid(nullptr);
-	return Invalid;
+
+	return FAnimationEvaluator::GetInvalid();
 }
 	
 void FAnimationEvaluationCache::RegisterNotifications()
@@ -611,15 +616,14 @@ void MarkComponentForEvaluation(const USceneComponent* InSceneComponent)
 	}
 }
 
-const FAnimationEvaluator& EvaluateComponent(USceneComponent* InSceneComponent)
+TSharedRef<const FAnimationEvaluator> EvaluateComponent(USceneComponent* InSceneComponent)
 {
 	if (USkeletalMeshComponent* SkeletalMeshComponent = Cast<USkeletalMeshComponent>(InSceneComponent))
 	{
 		return FAnimationEvaluationCache::Get().GetEvaluator(SkeletalMeshComponent);
 	}
 
-	static const FAnimationEvaluator Invalid(nullptr);
-	return Invalid;
+	return FAnimationEvaluator::GetInvalid();
 }
 
 }

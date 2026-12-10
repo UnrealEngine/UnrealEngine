@@ -57,6 +57,6 @@ export class StompForwardingCommands extends FunctionalTest {
 		]
 	}
 
-	mainClient: P4Client
+	mainClient!: P4Client
 }
 

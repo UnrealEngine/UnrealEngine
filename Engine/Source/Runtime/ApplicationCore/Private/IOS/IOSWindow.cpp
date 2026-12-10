@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "IOSWindow.h"
 #include "IOS/IOSAppDelegate.h"
@@ -134,21 +135,6 @@ FPlatformRect FIOSWindow::GetScreenRect()
 		ScreenRect.Left = FMath::TruncToInt(Frame.origin.x * Scale);
 		ScreenRect.Bottom = FMath::TruncToInt((Frame.origin.y + Frame.size.height) * Scale);
 		ScreenRect.Right = FMath::TruncToInt((Frame.origin.x + Frame.size.width) * Scale);
-
-#if !PLATFORM_TVOS && !PLATFORM_VISIONOS
-		if (GIOSDelayRotationUntilPresent)
-		{	
-			int32 WindowWidth = ScreenRect.Right - ScreenRect.Left;
-			int32 WindowHeight = ScreenRect.Bottom - ScreenRect.Top;
-
-			if ((UIInterfaceOrientationIsPortrait(FIOSApplication::CachedOrientation) && WindowWidth > WindowHeight) ||
-				(UIInterfaceOrientationIsLandscape(FIOSApplication::CachedOrientation) && WindowHeight > WindowWidth))
-			{
-				Exchange(ScreenRect.Top, ScreenRect.Left);
-				Exchange(ScreenRect.Bottom, ScreenRect.Right);
-			}			
-		}
-#endif
 
 		// see QuantizeSceneBufferSize
 		const uint32 DividableBy = 4;

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 using System;
 using System.Threading;
@@ -17,7 +18,7 @@ namespace JobDriver.Tests
 		private readonly Func<ILogger, CancellationToken, Task> _func;
 
 		public AbortTestExecutor(Func<ILogger, CancellationToken, Task> func)
-			: base(new JobExecutorOptions(null!, null!, [], default, default, default, new RpcJobOptions { Executor = Name, Container = new RpcJobContainerOptions()}), SimpleTestExecutor.NoOpTracer, NullLogger.Instance)
+			: base(new JobExecutorOptions(null!, null!, [], default, default, default, default, default, new RpcJobOptions { Executor = Name, Container = new RpcJobContainerOptions()}), SimpleTestExecutor.NoOpTracer, NullLogger.Instance)
 		{
 			_func = func;
 		}

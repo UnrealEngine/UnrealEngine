@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -36,6 +37,9 @@ class UVerseEnum : public UEnum
 {
 	GENERATED_BODY()
 public:
+	// This is the asset path that all `UVerseEnum`s get when generated.
+	COREUOBJECT_API static const FTopLevelAssetPath VerseEnumTopLevelAssetPath;
+
 	COREUOBJECT_API UVerseEnum(const FObjectInitializer& ObjectInitialzer);
 
 #if UE_WITH_CONSTINIT_UOBJECT

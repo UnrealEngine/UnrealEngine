@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "AnimGraphNode_BlendSpaceGraphBase.h"
 #include "GraphEditorActions.h"
@@ -242,7 +243,6 @@ void UAnimGraphNode_BlendSpaceGraphBase::SetupFromAsset(const FAssetData& InAsse
 			for(int32 SampleIndex = 0; SampleIndex < BlendSpace->SampleData.Num(); ++SampleIndex)
 			{
 				FBlendSample& Sample = BlendSpace->SampleData[SampleIndex];
-
 				FName SampleName = Sample.Animation != nullptr ? Sample.Animation->GetFName() : FName("Sample", SampleIndex);
 
 				UAnimationBlendSpaceSampleGraph* SampleGraph = AddGraph(SampleName, Sample.Animation);
@@ -277,6 +277,124 @@ void UAnimGraphNode_BlendSpaceGraphBase::SetupFromClass(TSubclassOf<UBlendSpace>
 			ParentGraph->Modify();
 			ParentGraph->SubGraphs.Add(BlendSpaceGraph);
 		}
+
+		BindToBlendSpace();
+	}
+}
+
+void UAnimGraphNode_BlendSpaceGraphBase::PostLoad()
+{
+	Super::PostLoad();
+
+	BindToBlendSpace();
+}
+
+void UAnimGraphNode_BlendSpaceGraphBase::PostEditUndo()
+{
+	Super::PostEditUndo();
+
+	// Rebind when undo restores the node (DestroyNode unbound it); unbind when undo removes it from the graph
+	const UEdGraph* Graph = GetGraph();
+	if (Graph && Graph->Nodes.Contains(this))
+	{
+		BindToBlendSpace();
+	}
+	else if (BlendSpace)
+	{
+		BlendSpace->GetModifiedEvent().RemoveAll(this);
+	}
+}
+
+void UAnimGraphNode_BlendSpaceGraphBase::BindToBlendSpace()
+{
+	if (BlendSpace)
+	{
+		BlendSpace->GetModifiedEvent().RemoveAll(this);
+		BlendSpace->GetModifiedEvent().AddUObject(this, &UAnimGraphNode_BlendSpaceGraphBase::HandleBlendSpaceModified);
+	}
+}
+
+void UAnimGraphNode_BlendSpaceGraphBase::HandleBlendSpaceModified(UBlendSpace* InBlendSpace, const EBlendSpaceNotifyType NotifyType, const FBlendSpaceNotifyPayload& Payload)
+{
+	// Undo transaction should restore the graph with the sample, so add one only when the number of samples and graphs differ.
+	const int32 NumSamples = InBlendSpace->GetNumberOfBlendSamples();
+	switch (NotifyType)
+	{
+	case EBlendSpaceNotifyType::SampleAdded:
+	{
+		const FBlendSpaceSampleAddedPayload& TypedPayload = Payload.GetPayload<FBlendSpaceSampleAddedPayload>();
+
+		// Copies a sample's graph for a duplicated sample, but doesn't add it to Graphs array.
+		auto DuplicateGraph = [this](int32 InSourceSampleIndex)
+		{
+			Modify();
+
+			const UEdGraph* SourceGraph = Graphs[InSourceSampleIndex];
+			const FName NewGraphName = FBlueprintEditorUtils::GenerateUniqueGraphName(BlendSpaceGraph, SourceGraph->GetName());
+			UAnimationBlendSpaceSampleGraph* SampleGraph = CastChecked<UAnimationBlendSpaceSampleGraph>(DuplicateObject(SourceGraph, BlendSpaceGraph, NewGraphName));
+			SampleGraph->GraphGuid = FGuid::NewGuid();
+
+			// The same refresh a pasted node gives its sample graphs
+			for (UEdGraphNode* GraphNode : SampleGraph->Nodes)
+			{
+				GraphNode->CreateNewGuid();
+				GraphNode->PostPasteNode();
+				GraphNode->ReconstructNode();
+			}
+
+			BlendSpaceGraph->Modify();
+			BlendSpaceGraph->SubGraphs.Add(SampleGraph);
+
+			return SampleGraph;
+		};
+
+		while (Graphs.Num() < NumSamples)
+		{
+			if (Graphs.Num() == TypedPayload.SampleIndex && Graphs.IsValidIndex(TypedPayload.SourceSampleIndex))
+			{
+				Graphs.Add(DuplicateGraph(TypedPayload.SourceSampleIndex));
+			}
+			else
+			{
+				Graphs.Add(AddGraphInternal(TEXT("NewSample"), Graphs.Num() == TypedPayload.SampleIndex ? TypedPayload.Animation.Get() : nullptr));
+			}
+		}
+		break;
+	}
+
+	case EBlendSpaceNotifyType::SampleReplaced:
+	{
+		const FBlendSpaceSampleReplacedPayload& TypedPayload = Payload.GetPayload<FBlendSpaceSampleReplacedPayload>();
+		if (Graphs.IsValidIndex(TypedPayload.SampleIndex) && TypedPayload.Animation)
+		{
+			ReplaceGraph(TypedPayload.SampleIndex, TypedPayload.Animation);
+		}
+		break;
+	}
+
+	case EBlendSpaceNotifyType::SampleRemoved:
+	{
+		const int32 SampleIndex = Payload.GetPayload<FBlendSpaceSamplePayload>().SampleIndex;
+
+		// INDEX_NONE means all (or the last) sample(s) are removed
+		if (SampleIndex == INDEX_NONE)
+		{
+			while (Graphs.Num() > NumSamples)
+			{
+				RemoveGraph(Graphs.Num() - 1);
+			}
+		}
+		else if (Graphs.IsValidIndex(SampleIndex) && Graphs.Num() > NumSamples)
+		{
+			RemoveGraph(SampleIndex);
+		}
+		break;
+	}
+
+	default:
+	{
+		break;
+	}
 	}
 }
 
@@ -323,6 +441,11 @@ TArray<UEdGraph*> UAnimGraphNode_BlendSpaceGraphBase::GetSubGraphs() const
 
 void UAnimGraphNode_BlendSpaceGraphBase::DestroyNode()
 {
+	if (BlendSpace)
+	{
+		BlendSpace->GetModifiedEvent().RemoveAll(this);
+	}
+
 	UBlueprint* Blueprint = GetBlueprint();
 	for (UEdGraph* SampleGraph : Graphs)
 	{
@@ -422,6 +545,8 @@ void UAnimGraphNode_BlendSpaceGraphBase::PostPasteNode()
 
 		// Restore transactional flag that is lost during copy/paste process
 		BlendSpaceGraph->SetFlags(RF_Transactional);
+
+		BindToBlendSpace();
 	}
 }
 
@@ -443,13 +568,15 @@ void UAnimGraphNode_BlendSpaceGraphBase::PostPlacedNewNode()
 
 		// Add the new graph as a child of our parent graph
 		UEdGraph* ParentGraph = GetGraph();
-	
+
 		if(ParentGraph->SubGraphs.Find(BlendSpaceGraph) == INDEX_NONE)
 		{
 			ParentGraph->Modify();
 			ParentGraph->SubGraphs.Add(BlendSpaceGraph);
 		}
 	}
+
+	BindToBlendSpace();
 }
 
 void UAnimGraphNode_BlendSpaceGraphBase::CustomizePinData(UEdGraphPin* Pin, FName SourcePropertyName, int32 ArrayIndex) const
@@ -564,13 +691,15 @@ void UAnimGraphNode_BlendSpaceGraphBase::RemoveGraph(int32 InSampleIndex)
 	check(Graphs.IsValidIndex(InSampleIndex));
 	UEdGraph* GraphToRemove = Graphs[InSampleIndex];
 	TSharedPtr<FBlueprintEditor> BlueprintEditor = StaticCastSharedPtr<FBlueprintEditor>(FKismetEditorUtilities::GetIBlueprintEditorForObject(GraphToRemove, false));
-	check(BlueprintEditor.IsValid());
 
 	// 'Asset' blendspace sample deletion uses a RemoveAtSwap, so we must mirror it here to maintain the same indices
 	Graphs.RemoveAtSwap(InSampleIndex);
 
 	FBlueprintEditorUtils::RemoveGraph(GetAnimBlueprint(), GraphToRemove);
-	BlueprintEditor->CloseDocumentTab(GraphToRemove);
+	if (BlueprintEditor.IsValid())
+	{
+		BlueprintEditor->CloseDocumentTab(GraphToRemove);
+	}
 }
 
 void UAnimGraphNode_BlendSpaceGraphBase::ReplaceGraph(int32 InSampleIndex, UAnimSequence* InSequence)
@@ -581,10 +710,12 @@ void UAnimGraphNode_BlendSpaceGraphBase::ReplaceGraph(int32 InSampleIndex, UAnim
 	UEdGraph* GraphToRemove = Graphs[InSampleIndex];
 	FName GraphName = GraphToRemove->GetFName();
 	TSharedPtr<FBlueprintEditor> BlueprintEditor = StaticCastSharedPtr<FBlueprintEditor>(FKismetEditorUtilities::GetIBlueprintEditorForObject(GraphToRemove, false));
-	check(BlueprintEditor.IsValid());
 
 	FBlueprintEditorUtils::RemoveGraph(GetAnimBlueprint(), GraphToRemove);
-	BlueprintEditor->CloseDocumentTab(GraphToRemove);
+	if (BlueprintEditor.IsValid())
+	{
+		BlueprintEditor->CloseDocumentTab(GraphToRemove);
+	}
 
 	Graphs[InSampleIndex] = AddGraphInternal(GraphName, InSequence);
 }

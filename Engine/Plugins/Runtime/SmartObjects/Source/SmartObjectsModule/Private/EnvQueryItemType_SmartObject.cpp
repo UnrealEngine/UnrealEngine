@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "EnvQueryItemType_SmartObject.h"
 
@@ -23,4 +24,10 @@ void UEnvQueryItemType_SmartObject::SetValue(uint8* RawData, const FSmartObjectS
 FVector UEnvQueryItemType_SmartObject::GetItemLocation(const uint8* RawData) const
 {
 	return UEnvQueryItemType_SmartObject::GetValue(RawData).Location;
+}
+
+FString UEnvQueryItemType_SmartObject::GetDescription(const uint8* RawData) const
+{
+	const FSmartObjectSlotEQSItem& Item = GetValue(RawData);
+	return FString::Printf(TEXT("%s %s"), *Super::GetDescription(RawData), *LexToString(Item.SlotHandle));
 }

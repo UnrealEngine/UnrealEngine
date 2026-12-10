@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -148,6 +149,7 @@ public:
 
 	// Splits a PinPath into all segments, so for example "Node.Color.R" becomes ["Node", "Color", "R"]
 	static UE_API bool SplitPinPath(const FString& InPinPath, TArray<FString>& Parts);
+	static UE_API bool SplitPinPath(FStringView InPinPath, TArray<FStringView>& Parts);
 
 	// Joins a PinPath from to segments, so for example "Node.Color" and "R" becomes "Node.Color.R"
 	static UE_API FString JoinPinPath(const FString& Left, const FString& Right);
@@ -204,6 +206,10 @@ public:
 	UFUNCTION(BlueprintCallable, Category = RigVMPin)
 	UE_API FName GetDisplayName() const;
 
+	// Returns the display label the pin shows when it stores none: the node's name for the pin,
+	// else the struct member's display text, else the pin's name
+	UE_API FName GetDerivedDisplayName() const;
+
 	// Returns the direction of the pin
 	UFUNCTION(BlueprintCallable, Category = RigVMPin)
 	UE_API ERigVMPinDirection GetDirection() const;
@@ -221,7 +227,14 @@ public:
 	UE_API bool IsDefinedAsInputVariable() const;
 
 	// Returns the description of the input variable
-	UE_API FRigVMGraphVariableDescription GetInputVariableDescription() const; 
+	UE_API FRigVMGraphVariableDescription GetInputVariableDescription() const;
+
+	/**
+	 * Returns true if the node can write through this pin into whatever is linked into it.
+	 * That is a non-constant IO pin, or a non-constant input variable pin unless the node is a call to a pure function.
+	 * Pure functions use this to keep non-local data from reaching a writable reference.
+	 */
+	UE_API bool IsWritableReference() const;
 
 	// Returns true if the pin should be watched
 	UFUNCTION(BlueprintCallable, Category = RigVMPin)
@@ -335,8 +348,14 @@ public:
 	UFUNCTION(BlueprintCallable, Category = RigVMPin)
 	UE_API FString GetDefaultValue() const;
 
-	// Returns the default value with an additional override ma
+	// Returns the default value of the Pin as a stringview (use with short term storage only).
+	UE_API FStringView GetDefaultValueView() const;
+
+	// Returns the default value with an additional override map
 	UE_API FString GetDefaultValue(const FPinOverride& InOverride, bool bAdaptValueForPinType = true) const;
+
+	// Returns the default value with an additional override map (use with short term storage only).
+	UE_API FStringView GetDefaultValueView(bool bAdaptValueForPinType) const;
 
 	// Returns the default value object if this pin represents a UObject
 	UE_API UObject* GetDefaultValueObject() const;
@@ -491,7 +510,7 @@ public:
 
 	// Returns true is the two provided source and target Pins
 	// can be linked to one another.
-	static UE_API bool CanLink(const URigVMPin* InSourcePin, const URigVMPin* InTargetPin, FString* OutFailureReason, const FRigVMByteCode* InByteCode, ERigVMPinDirection InUserLinkDirection = ERigVMPinDirection::IO, bool bInAllowWildcard = false, bool bEnableTypeCasting = true);
+	static UE_API bool CanLink(const URigVMPin* InSourcePin, const URigVMPin* InTargetPin, FString* OutFailureReason, const FRigVMByteCode* InByteCode, ERigVMPinDirection InUserLinkDirection = ERigVMPinDirection::IO, bool bInAllowNonArgumentPins = false, bool bEnableTypeCasting = true);
 
 	// Returns true if this pin has injected nodes
 	bool HasInjectedNodes() const { return InjectionInfos.Num() > 0; }
@@ -569,7 +588,10 @@ private:
 	UE_API void IncrementVersion(bool bAffectParentPin = true, bool bAffectSubPins = true);
 
 	UE_API void GetExposedPinChainImpl(TArray<const URigVMPin*>& OutExposedPins, TArray<const URigVMPin*>& VisitedPins) const;
-	
+
+	// Returns the default value with an additional override map (use with short term storage only).
+	UE_API FStringView GetDefaultValueViewImpl(const FPinOverride& InOverride, bool bAdaptValueForPinType) const;
+
 	UE_API void ClearPinPathCache() const;
 
 	UPROPERTY()
@@ -655,6 +677,7 @@ private:
 	mutable TRigVMModelCachedValue<URigVMPin, FString> CachedDefaultValue;
 	mutable TRigVMModelCachedValue<URigVMPin, FString> CachedAdaptedDefaultValue;
 	mutable TRigVMModelCachedValue<URigVMPin, uint32> CachedCPPTypeObjectHash;
+	mutable TRigVMModelCachedValue<URigVMPin, FString> CachedCPPType;
 	mutable TRigVMModelCachedValue<URigVMPin, bool> CachedShowInDetailsPanelOnly;
 	mutable TRigVMModelCachedValue<URigVMPin, FString> CachedPinPath;
 	mutable TRigVMModelCachedValue<URigVMPin, FString> CachedPinPathWithNodePath;

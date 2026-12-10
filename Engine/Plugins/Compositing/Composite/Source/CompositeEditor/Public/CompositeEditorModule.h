@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -6,7 +7,9 @@
 #include "LevelEditor.h"
 #include "Logging/LogMacros.h"
 #include "Modules/ModuleManager.h"
+#include "UObject/SoftObjectPtr.h"
 
+class UCompositeLayerPlate;
 enum class ETransactionNotification;
 struct FScopedSequencerAutoKeySuppression;
 namespace UE::Sequencer { class FCompositeActorObjectSchema; }
@@ -32,8 +35,14 @@ private:
 	/** Called when an Actor has been added to a level. */
 	void OnLevelActorAdded(AActor* InActor);
 
+	/** Keep plate assignments in sync with editor actor deletion. */
+	void OnLevelActorDeleted(AActor* InActor);
+
 	/** Callback to trigger warnings when an holdout composite component is created with a composite actor. */
 	void TriggerHoldoutCompositeWarning(const class UHoldoutCompositeComponent* InComponent);
+
+	/** Apply the Composite panel's material defaults to meshes added through the plate setter (Python, Blueprint). */
+	void OnPlateCompositeMeshesAdded(UCompositeLayerPlate* Plate, TConstArrayView<TSoftObjectPtr<AActor>> AddedMeshes);
 
 	/** Register tab spawners. */
 	void RegisterTabSpawners();

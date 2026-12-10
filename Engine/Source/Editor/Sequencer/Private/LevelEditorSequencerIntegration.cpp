@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "LevelEditorSequencerIntegration.h"
 
@@ -36,6 +37,7 @@
 #include "SequencerInfoColumn.h"
 #include "SequencerSpawnableColumn.h"
 #include "LevelEditorViewport.h"
+#include "Subsystems/AssetEditorSubsystem.h"
 #include "Modules/ModuleManager.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "PropertyEditorModule.h"
@@ -730,15 +732,26 @@ void FLevelEditorSequencerIntegration::ActivateSequencerEditorMode()
 	FEditorModeID ModeID = TEXT("SequencerToolsEditMode");
 	GLevelEditorModeTools().ActivateMode(ModeID);
 
-	GLevelEditorModeTools().ActivateMode( FSequencerEdMode::EM_SequencerMode );
+	FEditorModeInfo SequencerModeInfo;
+	const UAssetEditorSubsystem* AssetEditorSubsystem = GEditor ? GEditor->GetEditorSubsystem<UAssetEditorSubsystem>() : nullptr;
+	const bool bHasSequencerEditorMode = AssetEditorSubsystem
+		&& AssetEditorSubsystem->FindEditorModeInfo(FSequencerEdMode::EM_SequencerMode, SequencerModeInfo);
+	if (bHasSequencerEditorMode)
+	{
+		GLevelEditorModeTools().ActivateMode(FSequencerEdMode::EM_SequencerMode);
+	}
 	FSequencerEdMode* SequencerEdMode = (FSequencerEdMode*)GLevelEditorModeTools().GetActiveMode(FSequencerEdMode::EM_SequencerMode);
 
-	for (const FSequencerAndOptions& SequencerAndOptions : BoundSequencers)
+	// SequencerEdMode is not registered in headless or NullRHI contexts.
+	if (SequencerEdMode)
 	{
-		TSharedPtr<FSequencer> Pinned = SequencerAndOptions.Sequencer.Pin();
-		if (Pinned.IsValid())
+		for (const FSequencerAndOptions& SequencerAndOptions : BoundSequencers)
 		{
-			SequencerEdMode->AddSequencer(Pinned);
+			TSharedPtr<FSequencer> Pinned = SequencerAndOptions.Sequencer.Pin();
+			if (Pinned.IsValid())
+			{
+				SequencerEdMode->AddSequencer(Pinned);
+			}
 		}
 	}
 }
@@ -1025,6 +1038,12 @@ void FLevelEditorSequencerIntegration::BindDetailHandler(const FLevelEditorSeque
 	{
 		auto RefreshDetailHandler = []()
 		{
+			// Can happen during shutdown, e.g. QUIT_EDITOR command, and cause a crash. We don't need to refresh on shutdown anyway.
+			if (IsEngineExitRequested()) 
+			{
+				return;
+			}
+			
 			if (FPropertyEditorModule* EditModulePtr = FModuleManager::Get().GetModulePtr<FPropertyEditorModule>("PropertyEditor"))
 			{
 				for (const FName& DetailsTabIdentifier : DetailsTabIdentifiers)

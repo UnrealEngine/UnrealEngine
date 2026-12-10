@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Mac/MacApplication.h"
 #include "Mac/MacWindow.h"
@@ -12,9 +13,12 @@
 #include "Mac/CocoaThread.h"
 #include "Modules/ModuleManager.h"
 #include "Mac/CocoaTextView.h"
+#include "Misc/ScopeExit.h"
 #include "Misc/ScopeLock.h"
 #include "Misc/App.h"
+#include "Misc/ConfigCacheIni.h"
 #include "Mac/MacPlatformApplicationMisc.h"
+#include "Mac/MacWindowMoveStorm.h"
 #include "HAL/ThreadHeartBeat.h"
 #include "IHapticDevice.h"
 #include "Apple/ApplePlatformCrashContext.h"
@@ -57,6 +61,24 @@ namespace MacApplicationCVars
 		bUseNewMouseControllerForMovement,
 		TEXT("false: AppKit handles mouse movement in all modes (legacy). true: FAppleMouseController handles movement during high-precision mode; AppKit handles normal mode."),
 		ECVF_ReadOnly);
+
+	static bool bLogWindowMoveDispatch = false;
+	static FAutoConsoleVariableRef CVarLogWindowMoveDispatch(
+		TEXT("Slate.MacLogWindowMoveDispatch"),
+		bLogWindowMoveDispatch,
+		TEXT("Logs every window move handler call with its nesting depth and stack address, for verifying that nested screen-change notifications stay flat."));
+
+	static bool bWindowMoveReentrancyGuard = true;
+	static FAutoConsoleVariableRef CVarWindowMoveReentrancyGuard(
+		TEXT("Slate.MacWindowMoveReentrancyGuard"),
+		bWindowMoveReentrancyGuard,
+		TEXT("Coalesces re-entrant window move notifications instead of letting them nest. Set to 0 to restore the pre-fix behaviour so the regression can be demonstrated; a large enough notification storm will then exhaust the stack and crash."));
+}
+
+namespace MacApplicationSettings
+{
+	/** bLiveResizeGameWindow in [/Script/MacTargetPlatform.MacTargetSettings], read once when the application is created so any thread can use it. */
+	static bool bLiveResizeGameWindow = false;
 }
 
 // Simple wrapper for Legacy HID Implementation and AppleControllerInterface GCController implementation selection
@@ -149,7 +171,6 @@ FMacApplication::FMacApplication()
 ,	LastPressedMouseButton(EMouseButtons::Invalid)
 ,	bIsProcessingDeferredEvents(false)
 , 	HIDInput(MakeShareable(new FMacControllerInterface(MessageHandler)))
-,   bHasLoadedInputPlugins(false)
 ,	DraggedWindow(nullptr)
 ,	WindowUnderCursor(nullptr)
 ,   SystemResolutionX(0)
@@ -170,6 +191,11 @@ FMacApplication::FMacApplication()
 ,	LastNativeEvent(nil)
 ,	bDisplayReconfiguring(false)
 {
+	if (GConfig)
+	{
+		GConfig->GetBool(TEXT("/Script/MacTargetPlatform.MacTargetSettings"), TEXT("bLiveResizeGameWindow"), MacApplicationSettings::bLiveResizeGameWindow, GEngineIni);
+	}
+
 	TextInputMethodSystem = MakeShareable(new FMacTextInputMethodSystem);
 	if (!TextInputMethodSystem->Initialize())
 	{
@@ -258,8 +284,6 @@ FMacApplication::FMacApplication()
 
 FMacApplication::~FMacApplication()
 {
-	IModularFeatures::Get().OnModularFeatureRegistered().RemoveAll(this);
-
 	if (MenuBarShutdownFunc)
 	{
 		MenuBarShutdownFunc();
@@ -385,25 +409,7 @@ void FMacApplication::SetAccessibleMessageHandler(const TSharedRef<FGenericAcces
 
 void FMacApplication::PollGameDeviceState(const float TimeDelta)
 {
-	if (!bHasLoadedInputPlugins)
-	{
-		// Create all externally-implemented input devices from loaded modules.
-		TArray<IInputDeviceModule*> PluginImplementations = IModularFeatures::Get().GetModularFeatureImplementations<IInputDeviceModule>( IInputDeviceModule::GetModularFeatureName() );
-		for( auto InputPluginIt = PluginImplementations.CreateIterator(); InputPluginIt; ++InputPluginIt )
-		{
-			TSharedPtr<IInputDevice> Device = (*InputPluginIt)->CreateInputDevice(MessageHandler);
-			if (Device.IsValid())
-			{
-				UE_LOGF(LogInit, Log, "Adding external input plugin.");
-				ExternalInputDevices.Add(MoveTemp(Device));
-			}
-		}
-
-		// Modules loaded after this point are handled by this callback
-		IModularFeatures::Get().OnModularFeatureRegistered().AddRaw(this, &FMacApplication::OnInputDeviceModuleRegistered);
-
-		bHasLoadedInputPlugins = true;
-	}
+	RegisterInputDeviceModules();
 
 	// Poll game device state and send new events
 	HIDInput->Tick( TimeDelta );
@@ -415,11 +421,16 @@ void FMacApplication::PollGameDeviceState(const float TimeDelta)
 	}
 
 	// Poll externally-implemented devices
-	for( auto DeviceIt = ExternalInputDevices.CreateIterator(); DeviceIt; ++DeviceIt )
+	ForEachInputDevice([TimeDelta](const TSharedPtr<IInputDevice>& Device)
 	{
-		(*DeviceIt)->Tick( TimeDelta );
-		(*DeviceIt)->SendControllerEvents();
-	}
+		Device->Tick( TimeDelta );
+		Device->SendControllerEvents();
+	});
+}
+
+TArray<TSharedPtr<IInputDevice>> FMacApplication::GetAllInputDevices() const
+{
+	return GetExternalInputDevices();
 }
 
 void FMacApplication::PumpMessages(const float TimeDelta)
@@ -445,6 +456,14 @@ void FMacApplication::ProcessDeferredEvents(const float TimeDelta)
 
 	const bool bAlreadyProcessingDeferredEvents = bIsProcessingDeferredEvents;
 	bIsProcessingDeferredEvents = true;
+
+	if (!bAlreadyProcessingDeferredEvents)
+	{
+		WindowMoveDispatcher.Drain([this](TSharedRef<FMacWindow> PendingWindow)
+		{
+			HandleWindowDidMove(PendingWindow);
+		});
+	}
 
 	for (int32 Index = 0; Index < EventsToProcess.Num(); ++Index)
 	{
@@ -717,10 +736,12 @@ void FMacApplication::DeferEvent(NSObject* Object)
 			{
 				if (DeferredEvent.Window)
 				{
+					// Decided when the notification is posted, so a step that reaches the game thread after the drag has ended is still skipped.
+					const bool bIsCoalescedLiveResizeStep = DeferredEvent.Window->bIsInLiveResize && ShouldCoalesceLiveResize();
 					const bool bWaitForThread = false;
 					GameThreadCall(^{
 						TSharedPtr<FMacWindow> Window = FindWindowByNSWindow(DeferredEvent.Window);
-						if (Window.IsValid())
+						if (Window.IsValid() && !bIsCoalescedLiveResizeStep)
 						{
 							OnWindowDidResize(Window.ToSharedRef());
 						}
@@ -948,6 +969,12 @@ void FMacApplication::ProcessEvent(const FDeferredMacEvent& Event)
 		}
 		else if (Event.NotificationName == NSWindowDidEndLiveResizeNotification)
 		{
+			if (ShouldCoalesceLiveResize())
+			{
+				// The steps of the drag were skipped, so apply the final size once.
+				OnWindowWillResize(EventWindow.ToSharedRef());
+				OnWindowDidResize(EventWindow.ToSharedRef());
+			}
 			MessageHandler->FinishedReshapingWindow(EventWindow.ToSharedRef());
 		}
 		else if (Event.NotificationName == NSWindowDidEnterFullScreenNotification)
@@ -1390,15 +1417,68 @@ void FMacApplication::ProcessKeyUpEvent(const FDeferredMacEvent& Event)
 	}
 }
 
+
 void FMacApplication::OnWindowDidMove(TSharedRef<FMacWindow> Window)
 {
+	if (!MacApplicationCVars::bWindowMoveReentrancyGuard)
+	{
+		HandleWindowDidMove(Window);
+		return;
+	}
+
+	// The synchronous main-thread call pumps this run loop and can deliver another move notification.
+	WindowMoveDispatcher.Dispatch(Window, [this](TSharedRef<FMacWindow> PendingWindow)
+	{
+		HandleWindowDidMove(PendingWindow);
+	});
+}
+
+void FMacApplication::HandleWindowDidMove(TSharedRef<FMacWindow> Window)
+{
 	SCOPED_AUTORELEASE_POOL;
+
+	// Budgeted replays may outlive the native window's registration with the application.
+	if (FindWindowByNSWindow(Window->GetWindowHandle()) != Window)
+	{
+		return;
+	}
+
+#if !UE_BUILD_SHIPPING
+	UE::Mac::WindowMoveDiagnostics::EnterHandler();
+	ON_SCOPE_EXIT
+	{
+		UE::Mac::WindowMoveDiagnostics::LeaveHandler();
+	};
+
+	if (MacApplicationCVars::bLogWindowMoveDispatch)
+	{
+		// depth is the whole readout: it stays at 1 with the guard on, and climbs once per queued
+		// notification with it off. The stack address shows what that nesting costs.
+		char StackProbe = 0;
+		UE_LOGF(LogMac, Log, "[WindowMoveDispatch] HandleWindowDidMove window=%p depth=%d guard=%d pending=%d stack=%p",
+			(void*)Window->GetWindowHandle(),
+			UE::Mac::WindowMoveDiagnostics::GetCurrentDepth(),
+			MacApplicationCVars::bWindowMoveReentrancyGuard ? 1 : 0,
+			WindowMoveDispatcher.NumPendingItems(),
+			(void*)&StackProbe);
+	}
+#endif // !UE_BUILD_SHIPPING
+
     if ([Window->GetWindowHandle() windowMode] == EWindowMode::Fullscreen)
     {
-        // Fullscreen mode always moves to 0,0
-        MessageHandler->OnMovedWindow(Window, 0, 0);
-        Window->PositionX = 0;
-        Window->PositionY = 0;
+		// Exclusive fullscreen covers the captured display, which is only at 0,0 when it is the main display.
+		// Its display mode has just changed, which can move it in the desktop layout, so refresh the screens first.
+		UpdateScreensArray();
+
+		int32 DisplayX = 0;
+		int32 DisplayY = 0;
+		int32 DisplayWidth = 0;
+		int32 DisplayHeight = 0;
+		Window->GetFullScreenInfo(DisplayX, DisplayY, DisplayWidth, DisplayHeight);
+
+		MessageHandler->OnMovedWindow(Window, DisplayX, DisplayY);
+		Window->PositionX = DisplayX;
+		Window->PositionY = DisplayY;
     }
     else
     {
@@ -1426,6 +1506,12 @@ void FMacApplication::OnWindowDidMove(TSharedRef<FMacWindow> Window)
         Window->PositionX = FMath::TruncToInt(SlatePosition.X);
         Window->PositionY = FMath::TruncToInt(SlatePosition.Y);
     }
+}
+
+bool FMacApplication::ShouldCoalesceLiveResize()
+{
+	// Editor and program UI reflows while the user drags; a game only needs the final size.
+	return !MacApplicationSettings::bLiveResizeGameWindow && !GIsEditor && !IS_PROGRAM;
 }
 
 void FMacApplication::OnWindowWillResize(TSharedRef<FMacWindow> Window)
@@ -1456,23 +1542,12 @@ void FMacApplication::OnWindowDidResize(TSharedRef<FMacWindow> Window, bool bRes
 			MacCursor->SetShouldIgnoreLocking(false);
 		}
 	}
-    
-	if (Window->GetWindowHandle().TargetWindowMode == EWindowMode::Fullscreen)
-	{
-        if (SystemResolutionX != 0 && SystemResolutionY != 0)
-        {
-            // If resolution setting has changed recently, use the target resolution, window size is no longer accurate
-            MessageHandler->OnSizeChanged(Window, SystemResolutionX, SystemResolutionY);
-        }
-        else
-        {
-            MessageHandler->OnSizeChanged(Window, WindowWidth, WindowHeight);
-        }
-	}
-	else
-    {
-        MessageHandler->OnSizeChanged(Window, WindowWidth, WindowHeight);
-	}
+
+	int32 ReportedWidth = (int32)WindowWidth;
+	int32 ReportedHeight = (int32)WindowHeight;
+	// The window size lags behind display mode changes, so exclusive fullscreen reports the display mode.
+	Window->GetExclusiveFullscreenSize(ReportedWidth, ReportedHeight);
+	MessageHandler->OnSizeChanged(Window, ReportedWidth, ReportedHeight);
 	MessageHandler->OnResizingWindow(Window);
 }
 
@@ -1962,13 +2037,10 @@ void FMacApplication::SetForceFeedbackChannelValue(int32 ControllerId, FForceFee
 		return; // do not proceed if the app uses VR focus but doesn't have it
 	}
 
-	for (const TSharedPtr<IInputDevice>& InputDevice : ExternalInputDevices)
+	ForEachInputDevice([ControllerId, ChannelType, Value](const TSharedPtr<IInputDevice>& InputDevice)
 	{
-		if (InputDevice.IsValid())
-		{
-			InputDevice->SetChannelValue(ControllerId, ChannelType, Value);
-		}
-	}
+		InputDevice->SetChannelValue(ControllerId, ChannelType, Value);
+	});
 
 	// Route to the GameController-backed implementation when it owns this controller id.
 	HIDInput->SetForceFeedbackChannelValue(ControllerId, ChannelType, Value);
@@ -1981,18 +2053,15 @@ void FMacApplication::SetForceFeedbackChannelValues(int32 ControllerId, const FF
 		return; // do not proceed if the app uses VR focus but doesn't have it
 	}
 
-	for (const TSharedPtr<IInputDevice>& InputDevice : ExternalInputDevices)
+	ForEachInputDevice([ControllerId, &Values](const TSharedPtr<IInputDevice>& InputDevice)
 	{
-		if (InputDevice.IsValid())
+		// Mirrored from the Window's impl: "Ideally, we would want to use
+		// GetHapticDevice instead but they're not implemented for SteamController"
+		if (InputDevice->IsGamepadAttached())
 		{
-			// Mirrored from the Window's impl: "Ideally, we would want to use
-			// GetHapticDevice instead but they're not implemented for SteamController"
-			if (InputDevice->IsGamepadAttached())
-			{
-				InputDevice->SetChannelValues(ControllerId, Values);
-			}
+			InputDevice->SetChannelValues(ControllerId, Values);
 		}
-	}
+	});
 
 	HIDInput->SetForceFeedbackChannelValues(ControllerId, Values);
 }
@@ -2019,17 +2088,14 @@ void FMacApplication::SetHapticFeedbackValues(int32 ControllerId, int32 Hand, co
 		return; // do not proceed if the app uses VR focus but doesn't have it
 	}
 
-	for (const TSharedPtr<IInputDevice>& InputDevice : ExternalInputDevices)
+	ForEachInputDevice([ControllerId, Hand, &Values](const TSharedPtr<IInputDevice>& InputDevice)
 	{
-		if (InputDevice.IsValid())
+		IHapticDevice* HapticDevice = InputDevice->GetHapticDevice();
+		if (HapticDevice)
 		{
-			IHapticDevice* HapticDevice = InputDevice->GetHapticDevice();
-			if (HapticDevice)
-			{
-				HapticDevice->SetHapticFeedbackValues(ControllerId, Hand, Values);
-			}
+			HapticDevice->SetHapticFeedbackValues(ControllerId, Hand, Values);
 		}
-	}
+	});
 }
 
 void FMacApplication::UpdateScreensArray()
@@ -2485,6 +2551,8 @@ void FDisplayMetrics::RebuildDisplayMetrics(FDisplayMetrics& OutDisplayMetrics)
 
 		FMonitorInfo Info;
 		Info.ID = FString::Printf(TEXT("%u"), DisplayID);
+		// Lets RHIGetAvailableResolutionsForDisplay list this display's modes rather than the main display's.
+		Info.NativeHandle = reinterpret_cast<void*>(static_cast<UPTRINT>(DisplayID));
 
 		CFArrayRef ArrDisplay = CGDisplayCopyAllDisplayModes(DisplayID, nullptr);
 		if (ArrDisplay)
@@ -2517,17 +2585,17 @@ void FDisplayMetrics::RebuildDisplayMetrics(FDisplayMetrics& OutDisplayMetrics)
 
 			Info.DisplayRect = FPlatformRect
 			(
-				FMath::TruncToInt(Screen->FramePixels.origin.x  + Screen->SafeAreaInsets.left),
-				FMath::TruncToInt(Screen->FramePixels.origin.y + Screen->SafeAreaInsets.top),
-				FMath::TruncToInt(Screen->FramePixels.size.width - Screen->SafeAreaInsets.right),
-				FMath::TruncToInt(Screen->FramePixels.size.height - Screen->SafeAreaInsets.bottom)
+				FMath::TruncToInt(NSMinX(Screen->FramePixels)),
+				FMath::TruncToInt(NSMinY(Screen->FramePixels)),
+				FMath::TruncToInt(NSMaxX(Screen->FramePixels)),
+				FMath::TruncToInt(NSMaxY(Screen->FramePixels))
 			);
 			Info.WorkArea = FPlatformRect
 			(
-				FMath::TruncToInt(Screen->VisibleFramePixels.origin.x),
-				FMath::TruncToInt(Screen->VisibleFramePixels.origin.y),
-				FMath::TruncToInt(Screen->VisibleFramePixels.size.width),
-				FMath::TruncToInt(Screen->VisibleFramePixels.size.height)
+				FMath::TruncToInt(NSMinX(Screen->VisibleFramePixels)),
+				FMath::TruncToInt(NSMinY(Screen->VisibleFramePixels)),
+				FMath::TruncToInt(NSMaxX(Screen->VisibleFramePixels)),
+				FMath::TruncToInt(NSMaxY(Screen->VisibleFramePixels))
 			);
 
 			Info.bIsPrimary = Screen->Screen == [NSScreen mainScreen];
@@ -2568,21 +2636,6 @@ void FDisplayMetrics::RebuildDisplayMetrics(FDisplayMetrics& OutDisplayMetrics)
 
 	// Apply the debug safe zones
 	OutDisplayMetrics.ApplyDefaultSafeZones();
-}
-
-void FMacApplication::OnInputDeviceModuleRegistered(const FName& Type, IModularFeature* ModularFeature)
-{
-	if (Type == IInputDeviceModule::GetModularFeatureName())
-	{
-		IInputDeviceModule* Module = static_cast<IInputDeviceModule*>(ModularFeature);
-
-		TSharedPtr<IInputDevice> Device = Module->CreateInputDevice(MessageHandler);
-		if (Device.IsValid())
-		{
-			UE_LOGF(LogInit, Log, "Adding external input plugin.");
-			ExternalInputDevices.Add(MoveTemp(Device));
-		}
-	}
 }
 
 #if WITH_ACCESSIBILITY

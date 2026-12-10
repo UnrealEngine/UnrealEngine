@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "TraceServices/Model/LoadTimeProfiler.h"
 #include "Model/LoadTimeProfilerPrivate.h"
@@ -196,6 +197,13 @@ FLoadTimeProfilerProvider::FLoadTimeProfilerProvider(IAnalysisSession& InSession
 		AddColumn(&FRequestsTableRow::Name, TEXT("Name")).
 		AddColumn(&FRequestsTableRow::StartTime, TEXT("StartTime"), TableColumnDisplayHint_Time).
 		AddColumn(&FRequestsTableRow::Duration, TEXT("Duration"), TableColumnDisplayHint_Time | TableColumnDisplayHint_Summable).
+		AddColumn(&FRequestsTableRow::CpuTime, TEXT("CPU Time"), TableColumnDisplayHint_Time | TableColumnDisplayHint_Summable).
+		AddColumn<double>(
+			[](const FRequestsTableRow& Row) -> double
+			{
+				return Row.Duration <= 0.0 ? 0.0 : Row.CpuTime/Row.Duration;
+			},
+			TEXT("CPU/Wall")).
 		AddColumn<int32>(
 			[](const FRequestsTableRow& Row)
 			{
@@ -364,13 +372,17 @@ ITable<FPackagesTableRow>* FLoadTimeProfilerProvider::CreatePackageDetailsTable(
 			{
 				FStackEntry& StackEntry = Stack.Top();
 				FTempRow& Row = Rows[StackEntry.RowIndex];
+				double Duration = ClampedTime - LastTime;
+
+				check(Duration >= 0);
+
 				if (TimelineIndex == 0)
 				{
-					Row.MainThreadTime += ClampedTime - LastTime;
+					Row.MainThreadTime += Duration;
 				}
 				else
 				{
-					Row.AsyncLoadingThreadTime += ClampedTime - LastTime;
+					Row.AsyncLoadingThreadTime += Duration;
 				}
 			}
 			LastTime = ClampedTime;
@@ -522,20 +534,86 @@ ITable<FExportsTableRow>* FLoadTimeProfilerProvider::CreateExportDetailsTable(do
 ITable<FRequestsTableRow>* FLoadTimeProfilerProvider::CreateRequestsTable(double IntervalStart, double IntervalEnd) const
 {
 	TTable<FRequestsTableRow>* Table = new TTable<FRequestsTableRow>(RequestsTableLayout);
+
+	// Expand the interval to contain all requests active inside the original interval 
+
+	double ExpandedStart = IntervalStart;
+	double ExpandedEnd = IntervalEnd;
+
 	for (const FLoadRequest& Request : Requests)
 	{
 		if (Request.EndTime < IntervalStart || Request.StartTime > IntervalEnd)
 		{
 			continue;
 		}
+
+		ExpandedStart = FMath::Min(Request.StartTime, ExpandedStart);
+		ExpandedEnd = FMath::Max(Request.EndTime, ExpandedEnd);
+	}
+
+	TMap<uint64, double> RequestCpuTimeMap;
+	TArray<const FLoadTimeProfilerCpuEvent*, TInlineAllocator<64>> Stack;
+	double LastTime = 0.0;
+
+	auto EventCallback = [&RequestCpuTimeMap, &Stack, &LastTime, ExpandedStart, ExpandedEnd]
+		(bool IsEnter, double Time, const TraceServices::FLoadTimeProfilerCpuEvent& Event) -> TraceServices::EEventEnumerate
+	{
+		if (!Event.Package)
+		{
+			return EEventEnumerate::Continue;
+		}
+
+		double ClampedTime = FMath::Clamp(Time, ExpandedStart, ExpandedEnd);
+		if (Stack.Num())
+		{
+			const FLoadTimeProfilerCpuEvent* StackEvent = Stack.Top();
+			if (StackEvent->Package)
+			{
+				if (double *RequestTime = RequestCpuTimeMap.Find(StackEvent->Package->RequestId))
+				{
+					*RequestTime += ClampedTime - LastTime;
+				}
+			}
+		}
+		LastTime = ClampedTime;
+		if (IsEnter)
+		{
+			Stack.Add(&Event);
+			RequestCpuTimeMap.FindOrAdd(Event.Package->RequestId, 0.0);
+		}
+		else
+		{
+			Stack.Pop(EAllowShrinking::No);
+		}
+		return EEventEnumerate::Continue;
+	};
+
+	for (const TSharedRef<CpuTimelineInternal>& Timeline : CpuTimelines)
+	{
+		Timeline->EnumerateEvents(ExpandedStart, ExpandedEnd, EventCallback);
+	}
+
+	for (const FLoadRequest& Request : Requests)
+	{
+		if (Request.EndTime < IntervalStart || Request.StartTime > IntervalEnd)
+		{
+			continue;
+		}
+
 		FRequestsTableRow& Row = Table->AddRow();
+		Row.RequestInfo = &Request;
 		Row.Id = Request.Id;
 		Row.Name = Request.Name;
 		Row.StartTime = Request.StartTime;
 		Row.Duration = Request.EndTime - Request.StartTime;
 		Row.Packages = Request.Packages;
-	}
 
+		if (const double *CpuTime = RequestCpuTimeMap.Find(Request.Id))
+		{ 
+			Row.CpuTime = *CpuTime;
+		}
+	}
+	
 	return Table;
 }
 

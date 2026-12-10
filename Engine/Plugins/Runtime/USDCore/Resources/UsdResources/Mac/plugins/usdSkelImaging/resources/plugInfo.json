@@ -47,7 +47,7 @@
                     }
                 }
             },
-            "LibraryPath": "../../../../../Source/ThirdParty/USD/Mac/lib/libusd_usdSkelImaging.dylib",
+            "LibraryPath": "../../../../../Source/ThirdParty/USD/3.13/Mac/lib/libusd_usdSkelImaging.dylib",
             "Name": "usdSkelImaging",
             "ResourcePath": "resources",
             "Root": "..",

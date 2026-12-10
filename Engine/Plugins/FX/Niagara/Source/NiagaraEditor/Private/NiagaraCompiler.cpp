@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "NiagaraCompiler.h"
 
@@ -1361,7 +1362,7 @@ TSharedPtr<FNiagaraCompileRequestDuplicateDataBase, ESPMode::ThreadSafe> FNiagar
 			EmitterPtr->SharedNameToDuplicatedDataInterfaceMap = BasePtr->SharedNameToDuplicatedDataInterfaceMap;
 			EmitterPtr->SharedDataInterfaceClassToDuplicatedCDOMap = BasePtr->SharedDataInterfaceClassToDuplicatedCDOMap;
 			//EmitterPtr->bSimulationStagesEnabled = Handle.GetInstance()->bSimulationStagesEnabled;
-			if (Handle.GetIsEnabled() && Handle.GetInstance().Emitter && (OwningEmitter == nullptr || OwningEmitter == Handle.GetInstance().Emitter)) // Don't need to copy the graph if we aren't going to use it.
+			if (Handle.GetIsEnabled() && Handle.GetInstance().Emitter && Handle.GetEmitterData() && (OwningEmitter == nullptr || OwningEmitter == Handle.GetInstance().Emitter)) // Don't need to copy the graph if we aren't going to use it.
 			{
 				EmitterPtr->DeepCopyGraphs(Handle.GetInstance());
 			}
@@ -2554,6 +2555,7 @@ bool FNiagaraShaderMapCompiler::ProcessCompileResults(bool bWait)
 
 		// now that we've added all the results into the shader map we can move it over to CompletedCompilations
 		CompletedCompilation.ShaderMap = CurrentCompilation.ShaderMap;
+		CompletedCompilation.ShaderPlatform = CurrentCompilation.ShaderPlatform;
 
 		// and remove it from the ActiveCompilations
 		CompileIt.RemoveCurrentSwap();
@@ -2562,11 +2564,13 @@ bool FNiagaraShaderMapCompiler::ProcessCompileResults(bool bWait)
 	return ActiveCompilations.IsEmpty();
 }
 
-bool FNiagaraShaderMapCompiler::GetShaderMap(const FNiagaraShaderMapId& ShaderMapId, FNiagaraShaderMapRef& OutShaderMap, TArray<FShaderCompilerError>& OutCompilationErrors) const
+bool FNiagaraShaderMapCompiler::GetShaderMap(const FNiagaraShaderMapId& ShaderMapId, EShaderPlatform ShaderPlatform, FNiagaraShaderMapRef& OutShaderMap, TArray<FShaderCompilerError>& OutCompilationErrors) const
 {
 	for (const FCompletedCompilation& CompletedCompilation : CompletedCompilations)
 	{
-		if (CompletedCompilation.ShaderMap->GetShaderMapId() == ShaderMapId)
+		// the id alone also matches the same script's map for another shader platform of the feature level, which completes in any
+		// order; that map would go into the other platform's shader library at cook and this platform's would lack the script
+		if (CompletedCompilation.ShaderPlatform == ShaderPlatform && CompletedCompilation.ShaderMap->GetShaderMapId() == ShaderMapId)
 		{
 			OutShaderMap = CompletedCompilation.ShaderMap;
 			OutCompilationErrors = CompletedCompilation.CompilationErrors;

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "SStaticMeshEditorViewport.h"
 
@@ -207,10 +208,9 @@ void SStaticMeshEditorViewport::RefreshViewport()
 		int32 CurrentLOD = GetCurrentLOD();
 
 #if WITH_EDITORONLY_DATA && WITH_EDITOR
-		FName PlatformName;
-		// Lookup the override preview platform info, if any
-		// @todo this doesn't set PlatformName, just a group, but GetValueForPlatform() will technically work being given a Group name instead of a platform name, so we just use it
-		if (UObject::OnGetPreviewPlatform.IsBound() && UObject::OnGetPreviewPlatform.Execute(PlatformName))
+		// Snapshot the legacy global preview override without accessing editor-engine state.
+		const FName PlatformName = UObject::ActivePreviewPlatformName.Load();
+		if (PlatformName != NAME_None)
 		{
 			LODVisualizer->SetCurrentPlatform(PlatformName.ToString());
 		}		

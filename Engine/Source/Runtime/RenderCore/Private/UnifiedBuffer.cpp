@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "UnifiedBuffer.h"
 #include "Containers/ResourceArray.h"
@@ -32,6 +33,10 @@ enum class EByteBufferStructuredSize
 	Uint2,
 	Uint4,
 	Uint8,
+	Uint12,
+	Uint16,
+	Uint20,
+	Uint24,
 	Count
 };
 
@@ -39,6 +44,26 @@ enum class EByteBufferStructuredSize
 struct FUint8
 {
 	uint32 Values[8];
+};
+
+struct FUint12
+{
+	uint32 Values[12];
+};
+
+struct FUint16
+{
+	uint32 Values[16];
+};
+
+struct FUint20
+{
+	uint32 Values[20];
+};
+
+struct FUint24
+{
+	uint32 Values[24];
 };
 
 class FByteBufferShader : public FGlobalShader
@@ -212,6 +237,10 @@ class FRDGByteBufferShader : public FGlobalShader
 		SHADER_PARAMETER(uint32, SrcOffset)
 		SHADER_PARAMETER(uint32, DstOffset)
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWBuffer<float4>, DstBuffer)
+		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<FUint20>, DstStructuredBuffer20x)
+		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<FUint24>, DstStructuredBuffer24x)
+		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<FUint16>, DstStructuredBuffer16x)
+		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<FUint12>, DstStructuredBuffer12x)
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<FUint8>, DstStructuredBuffer8x)
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<uint4>, DstStructuredBuffer4x)
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<uint2>, DstStructuredBuffer2x)
@@ -235,6 +264,10 @@ class FRDGMemcpyCS : public FRDGByteBufferShader
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER_STRUCT_INCLUDE(FRDGByteBufferShader::FParameters, Common)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer<float4>, SrcBuffer)
+		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<FUint20>, SrcStructuredBuffer20x)
+		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<FUint24>, SrcStructuredBuffer24x)
+		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<FUint16>, SrcStructuredBuffer16x)
+		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<FUint12>, SrcStructuredBuffer12x)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<FUint8>, SrcStructuredBuffer8x)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint4>, SrcStructuredBuffer4x)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint2>, SrcStructuredBuffer2x)
@@ -253,6 +286,10 @@ class FRDGScatterCopyCS : public FRDGByteBufferShader
 		SHADER_PARAMETER_STRUCT_INCLUDE(FRDGByteBufferShader::FParameters, Common)
 		SHADER_PARAMETER(uint32, NumScatters)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(ByteAddressBuffer, UploadByteAddressBuffer)
+		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<FUint20>, UploadStructuredBuffer20x)
+		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<FUint24>, UploadStructuredBuffer24x)
+		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<FUint16>, UploadStructuredBuffer16x)
+		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<FUint12>, UploadStructuredBuffer12x)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<FUint8>, UploadStructuredBuffer8x)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint4>, UploadStructuredBuffer4x)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint2>, UploadStructuredBuffer2x)
@@ -310,12 +347,21 @@ void MemcpyResource(FRDGBuilder& GraphBuilder, FRDGBuffer* DstResource, FRDGBuff
 
 static EByteBufferStructuredSize GetStructuredBufferElementSize(FRDGBufferUAV * RDGBufferUAV)
 {
-	int32 BytesPerElement = RDGBufferUAV->Desc.Buffer->Desc.BytesPerElement;
-	uint32 Log2NumElements = FMath::FloorLog2(BytesPerElement / 4);
-	checkf((BytesPerElement % 4) == 0 && FMath::IsPowerOfTwo(BytesPerElement / 4) && Log2NumElements < uint32(EByteBufferStructuredSize::Count), TEXT("Unsupported structured buffer BytesPerElement size (%d) for buffer '%s' (supported sizes are 4,8,16,32)."), BytesPerElement, RDGBufferUAV->Name);
-
-	return static_cast<EByteBufferStructuredSize>(Log2NumElements);
-
+	const int32 BytesPerElement = RDGBufferUAV->Desc.Buffer->Desc.BytesPerElement;
+	switch (BytesPerElement)
+	{
+	case 4:  return EByteBufferStructuredSize::Uint1;
+	case 8:  return EByteBufferStructuredSize::Uint2;
+	case 16: return EByteBufferStructuredSize::Uint4;
+	case 32: return EByteBufferStructuredSize::Uint8;
+	case 48: return EByteBufferStructuredSize::Uint12;
+	case 64: return EByteBufferStructuredSize::Uint16;
+	case 80: return EByteBufferStructuredSize::Uint20;
+	case 96: return EByteBufferStructuredSize::Uint24;
+	default:
+		checkf(false, TEXT("Unsupported structured buffer BytesPerElement size (%d) for buffer '%s' (supported sizes are 4, 8, 16, 32, 48, 64, 80, 96)."), BytesPerElement, RDGBufferUAV->Name);
+		return EByteBufferStructuredSize::Uint4;
+	}
 }
 
 void MemsetResource(FRDGBuilder& GraphBuilder, FRDGUnorderedAccessView* UAV, const FMemsetResourceParams& Params)
@@ -365,6 +411,18 @@ void MemsetResource(FRDGBuilder& GraphBuilder, FRDGUnorderedAccessView* UAV, con
 		case EByteBufferStructuredSize::Uint8:
 			PassParameters->DstStructuredBuffer8x = RDGBufferUAV;
 			break;
+		case EByteBufferStructuredSize::Uint12:
+			PassParameters->DstStructuredBuffer12x = RDGBufferUAV;
+			break;
+		case EByteBufferStructuredSize::Uint16:
+			PassParameters->DstStructuredBuffer16x = RDGBufferUAV;
+			break;
+		case EByteBufferStructuredSize::Uint20:
+			PassParameters->DstStructuredBuffer20x = RDGBufferUAV;
+			break;
+		case EByteBufferStructuredSize::Uint24:
+			PassParameters->DstStructuredBuffer24x = RDGBufferUAV;
+			break;
 		default:
 			break;
 		};
@@ -377,7 +435,7 @@ void MemsetResource(FRDGBuilder& GraphBuilder, FRDGUnorderedAccessView* UAV, con
 	FRDGMemsetBufferCS::FPermutationDomain PermutationVector;
 	PermutationVector.Set<FRDGMemsetBufferCS::ResourceTypeDim >((int)ResourceTypeEnum);
 	PermutationVector.Set<FRDGMemsetBufferCS::StructuredElementSizeDim >((int)ByteBufferStructuredSize);
-	TShaderMapRef<FRDGMemsetBufferCS> ComputeShader(GetGlobalShaderMap(GMaxRHIFeatureLevel), PermutationVector);
+	TShaderMapRef<FRDGMemsetBufferCS> ComputeShader(GetGlobalShaderMap(GMaxRHIShaderPlatform), PermutationVector);
 
 	FComputeShaderUtils::AddPass(
 		GraphBuilder,
@@ -446,6 +504,22 @@ void MemcpyResource(FRDGBuilder& GraphBuilder, FRDGUnorderedAccessView* UAV, FRD
 				PassParameters->SrcStructuredBuffer8x = GetAs<FRDGBufferSRV>(SRV);
 				PassParameters->Common.DstStructuredBuffer8x = RDGBufferUAV;
 				break;
+			case EByteBufferStructuredSize::Uint12:
+				PassParameters->SrcStructuredBuffer12x = GetAs<FRDGBufferSRV>(SRV);
+				PassParameters->Common.DstStructuredBuffer12x = RDGBufferUAV;
+				break;
+			case EByteBufferStructuredSize::Uint16:
+				PassParameters->SrcStructuredBuffer16x = GetAs<FRDGBufferSRV>(SRV);
+				PassParameters->Common.DstStructuredBuffer16x = RDGBufferUAV;
+				break;
+			case EByteBufferStructuredSize::Uint20:
+				PassParameters->SrcStructuredBuffer20x = GetAs<FRDGBufferSRV>(SRV);
+				PassParameters->Common.DstStructuredBuffer20x = RDGBufferUAV;
+				break;
+			case EByteBufferStructuredSize::Uint24:
+				PassParameters->SrcStructuredBuffer24x = GetAs<FRDGBufferSRV>(SRV);
+				PassParameters->Common.DstStructuredBuffer24x = RDGBufferUAV;
+				break;
 			default:
 				break;
 			};
@@ -463,7 +537,7 @@ void MemcpyResource(FRDGBuilder& GraphBuilder, FRDGUnorderedAccessView* UAV, FRD
 		FRDGMemcpyCS::FPermutationDomain PermutationVector;
 		PermutationVector.Set<FRDGMemcpyCS::ResourceTypeDim >((int)ResourceTypeEnum);
 		PermutationVector.Set<FRDGMemcpyCS::StructuredElementSizeDim >((int)ByteBufferStructuredSize);
-		TShaderMapRef<FRDGMemcpyCS> ComputeShader(GetGlobalShaderMap(GMaxRHIFeatureLevel), PermutationVector);
+		TShaderMapRef<FRDGMemcpyCS> ComputeShader(GetGlobalShaderMap(GMaxRHIShaderPlatform), PermutationVector);
 
 		FComputeShaderUtils::AddPass(
 			GraphBuilder,
@@ -748,6 +822,22 @@ static void GetScatterCopyParamsAndPermutation(
 			OutParameters.UploadStructuredBuffer8x = UploadBufferSRV;
 			OutParameters.Common.DstStructuredBuffer8x = RDGBufferUAV;
 			break;
+		case EByteBufferStructuredSize::Uint12:
+			OutParameters.UploadStructuredBuffer12x = UploadBufferSRV;
+			OutParameters.Common.DstStructuredBuffer12x = RDGBufferUAV;
+			break;
+		case EByteBufferStructuredSize::Uint16:
+			OutParameters.UploadStructuredBuffer16x = UploadBufferSRV;
+			OutParameters.Common.DstStructuredBuffer16x = RDGBufferUAV;
+			break;
+		case EByteBufferStructuredSize::Uint20:
+			OutParameters.UploadStructuredBuffer20x = UploadBufferSRV;
+			OutParameters.Common.DstStructuredBuffer20x = RDGBufferUAV;
+			break;
+		case EByteBufferStructuredSize::Uint24:
+			OutParameters.UploadStructuredBuffer24x = UploadBufferSRV;
+			OutParameters.Common.DstStructuredBuffer24x = RDGBufferUAV;
+			break;
 		default:
 			break;
 		};
@@ -775,7 +865,7 @@ void ScatterCopyResource(FRDGBuilder& GraphBuilder, FRDGViewableResource* DstRes
 	FRDGScatterCopyCS::FPermutationDomain PermutationVector;
 	GetScatterCopyParamsAndPermutation(GraphBuilder, DstResource, ScatterBufferSRV, UploadBufferSRV, Config, Params.NumScatters, Parameters, PermutationVector);
 
-	TShaderMapRef<FRDGScatterCopyCS> ComputeShader(GetGlobalShaderMap(GMaxRHIFeatureLevel), PermutationVector);
+	TShaderMapRef<FRDGScatterCopyCS> ComputeShader(GetGlobalShaderMap(GMaxRHIShaderPlatform), PermutationVector);
 
 	FComputeShaderUtils::AddPass(
 		GraphBuilder,
@@ -793,7 +883,7 @@ void ScatterCopyResource(FRDGBuilder& GraphBuilder, FRDGBuffer* DstResource, FRD
 	FRDGScatterCopyCS::FPermutationDomain PermutationVector;
 	GetScatterCopyParamsAndPermutation(GraphBuilder, DstResource, ScatterBufferSRV, UploadBufferSRV, Config, 0, Parameters, PermutationVector);
 
-	TShaderMapRef<FRDGScatterCopyCS> ComputeShader(GetGlobalShaderMap(GMaxRHIFeatureLevel), PermutationVector);
+	TShaderMapRef<FRDGScatterCopyCS> ComputeShader(GetGlobalShaderMap(GMaxRHIShaderPlatform), PermutationVector);
 
 	FRDGScatterCopyCS::FParameters* PassParameters = GraphBuilder.AllocParameters(&Parameters);
 
@@ -864,7 +954,9 @@ void FRDGScatterUploadBuffer::Init(FRDGBuilder& GraphBuilder, uint32 NumElements
 		AllocatePooledBuffer(Desc, ScatterBuffer, Name, ERDGPooledBufferAlignment::None);
 	}
 
-	if (!UploadBuffer || UploadBytes > UploadBuffer->GetSize() || UploadBufferSize < UploadBuffer->GetSize() / 2)
+	const bool bUploadDescriptorMismatch = UploadBuffer
+		&& (UploadBuffer->Desc.BytesPerElement != TypeSize || (UploadBuffer->Desc.Usage & BUF_ByteAddressBuffer) != (Usage & BUF_ByteAddressBuffer));
+	if (!UploadBuffer || bUploadDescriptorMismatch || UploadBytes > UploadBuffer->GetSize() || UploadBufferSize < UploadBuffer->GetSize() / 2)
 	{
 		FRDGBufferDesc Desc = FRDGBufferDesc::CreateStructuredUploadDesc(TypeSize, UploadBufferSize / UploadNumBytesPerElement);
 		Desc.Usage |= Usage;
@@ -940,7 +1032,9 @@ FRDGScatterUploader* FRDGAsyncScatterUploadBuffer::Begin(FRDGBuilder& GraphBuild
 
 	const EResourceType DstResourceType = GetResourceType(DstResource);
 	const EBufferUsageFlags Usage = DstResourceType == EResourceType::BYTEBUFFER ? BUF_ByteAddressBuffer : BUF_None;
-	const uint32 TypeSize = DstResourceType == EResourceType::BYTEBUFFER ? 4 : 16;
+	const uint32 DestinationStride = DstResourceType == EResourceType::STRUCTURED_BUFFER ? GetAsBuffer(DstResource)->Desc.BytesPerElement : 16u;
+	checkf(DstResourceType != EResourceType::STRUCTURED_BUFFER || NumBytesPerElement % DestinationStride == 0u, TEXT("Structured scatter upload size %u is not divisible by destination stride %u for '%s'."), NumBytesPerElement, DestinationStride, Name);
+	const uint32 TypeSize = DstResourceType == EResourceType::BYTEBUFFER ? 4u : DestinationStride;
 
 	const uint32 ScatterNumBytesPerElement = sizeof(uint32);
 	const uint32 ScatterBytes = NumElements * ScatterNumBytesPerElement;
@@ -967,7 +1061,9 @@ FRDGScatterUploader* FRDGAsyncScatterUploadBuffer::Begin(FRDGBuilder& GraphBuild
 		AllocatePooledBuffer(Desc, ScatterBuffer, Name, ERDGPooledBufferAlignment::None);
 	}
 
-	if (!UploadBuffer || UploadBytes > UploadBuffer->GetSize() || UploadBufferSize < UploadBuffer->GetSize() / 2)
+	const bool bUploadDescriptorMismatch = UploadBuffer
+		&& (UploadBuffer->Desc.BytesPerElement != TypeSize || (UploadBuffer->Desc.Usage & BUF_ByteAddressBuffer) != (Usage & BUF_ByteAddressBuffer));
+	if (!UploadBuffer || bUploadDescriptorMismatch || UploadBytes > UploadBuffer->GetSize() || UploadBufferSize < UploadBuffer->GetSize() / 2)
 	{
 		FRDGBufferDesc Desc = FRDGBufferDesc::CreateStructuredUploadDesc(TypeSize, UploadBufferSize / UploadNumBytesPerElement);
 		Desc.Usage |= Usage;
@@ -999,51 +1095,39 @@ void FRDGAsyncScatterUploadBuffer::End(FRDGBuilder& GraphBuilder, FRDGScatterUpl
 	check(Uploader);
 	checkf(!FRDGBuilder::IsImmediateMode() || Uploader->State == FRDGScatterUploader::EState::Unlocked, TEXT("In immediate mode, you must fill the uploader prior to calling End."));
 
-	const uint32 NumScatters = Uploader->bNumScattersPreSized ? Uploader->NumScatters : Uploader->MaxScatters;
-
-	const FScatterUploadConfig Config = GetScatterUploadConfig(Uploader->NumBytesPerElement);
-	const FScatterUploadDispatchConfig DispatchConfig = GetScatterUploadDispatchConfig(Config, NumScatters);
+	const EResourceType DstResourceType = GetResourceType(Uploader->DstResource);
+	const uint32 DestinationStride = DstResourceType == EResourceType::STRUCTURED_BUFFER ? GetAsBuffer(Uploader->DstResource)->Desc.BytesPerElement : 16u;
+	const FScatterUploadConfig Config = GetScatterUploadConfig(Uploader->NumBytesPerElement, DstResourceType == EResourceType::STRUCTURED_BUFFER ? Uploader->NumBytesPerElement / DestinationStride : INDEX_NONE);
 
 	FRDGViewableResource* DstResource = Uploader->DstResource;
 
 	FRDGBufferSRV* ScatterBufferSRV = GraphBuilder.CreateSRV(GraphBuilder.RegisterExternalBuffer(ScatterBuffer));
 	FRDGBufferSRV* UploadBufferSRV = GraphBuilder.CreateSRV(GraphBuilder.RegisterExternalBuffer(UploadBuffer));
 
+	// NumScatters is filled inside the dispatch group lambda.
 	FRDGScatterCopyCS::FParameters Parameters;
 	FRDGScatterCopyCS::FPermutationDomain PermutationVector;
-	GetScatterCopyParamsAndPermutation(GraphBuilder, DstResource, ScatterBufferSRV, UploadBufferSRV, Config, NumScatters, Parameters, PermutationVector);
+	GetScatterCopyParamsAndPermutation(GraphBuilder, DstResource, ScatterBufferSRV, UploadBufferSRV, Config, /*NumScatters=*/ 0u, Parameters, PermutationVector);
 
-	TShaderMapRef<FRDGScatterCopyCS> ComputeShader(GetGlobalShaderMap(GMaxRHIFeatureLevel), PermutationVector);
+	TShaderMapRef<FRDGScatterCopyCS> ComputeShader(GetGlobalShaderMap(GMaxRHIShaderPlatform), PermutationVector);
 
 	{
 		FRDGScatterCopyCS::FParameters* PassParameters = GraphBuilder.AllocParameters(&Parameters);
 
-		if (Uploader->bNumScattersPreSized)
+		FComputeShaderUtils::AddPass(
+			GraphBuilder,
+			RDG_EVENT_NAME("ScatterUpload (Resource: %s)", DstResource->Name),
+			ComputeShader,
+			PassParameters,
+			[PassParameters, Config, Uploader]
 		{
-			FComputeShaderUtils::AddPass(
-				GraphBuilder,
-				RDG_EVENT_NAME("ScatterUpload (Resource: %s)", DstResource->Name),
-				ComputeShader,
-				PassParameters,
-				DispatchConfig.GroupCountWrapped);
-		}
-		else
-		{
-			FComputeShaderUtils::AddPass(
-				GraphBuilder,
-				RDG_EVENT_NAME("ScatterUpload (Resource: %s)", DstResource->Name),
-				ComputeShader,
-				PassParameters,
-				[PassParameters, Config, Uploader]
-			{
-				const uint32 NumScatters = Uploader->GetFinalNumScatters();
-				const FScatterUploadDispatchConfig DispatchConfig = GetScatterUploadDispatchConfig(Config, NumScatters);
+			const uint32 NumScatters = Uploader->GetFinalNumScatters();
+			const FScatterUploadDispatchConfig DispatchConfig = GetScatterUploadDispatchConfig(Config, NumScatters);
 
-				PassParameters->NumScatters = NumScatters;
+			PassParameters->NumScatters = NumScatters;
 
-				return DispatchConfig.GroupCountWrapped;
-			});
-		}
+			return DispatchConfig.GroupCountWrapped;
+		});
 	}
 }
 
@@ -1140,9 +1224,9 @@ void MemsetResource(FRHICommandList& RHICmdList, const ResourceType& DstBuffer, 
 	PermutationVector.Set<FMemcpyCS::ResourceTypeDim >((int)ResourceTypeEnum);
 	PermutationVector.Set<FMemcpyCS::StructuredElementSizeDim>((int32)EByteBufferStructuredSize::Uint4);
 
-	auto ShaderMap = GetGlobalShaderMap(GMaxRHIFeatureLevel);
+	auto ShaderMap = GetGlobalShaderMap(GMaxRHIShaderPlatform);
 
-	auto ComputeShader = GetGlobalShaderMap(GMaxRHIFeatureLevel)->GetShader<FMemsetBufferCS>(PermutationVector);
+	auto ComputeShader = GetGlobalShaderMap(GMaxRHIShaderPlatform)->GetShader<FMemsetBufferCS>(PermutationVector);
 
 	// each thread will set 4 floats / uints
 	const uint32 Divisor = ResourceTypeTraits<ResourceType>::Type == EResourceType::BYTEBUFFER ? 4 : 1;
@@ -1197,7 +1281,7 @@ void MemcpyResource(FRHICommandList& RHICmdList, const ResourceType& DstBuffer, 
 		PermutationVector.Set<FMemcpyCS::ResourceTypeDim >((int)ResourceTypeEnum);
 		PermutationVector.Set<FMemcpyCS::StructuredElementSizeDim>((int32)EByteBufferStructuredSize::Uint4);
 
-		auto ComputeShader = GetGlobalShaderMap(GMaxRHIFeatureLevel)->GetShader<FMemcpyCS >(PermutationVector);
+		auto ComputeShader = GetGlobalShaderMap(GMaxRHIShaderPlatform)->GetShader<FMemcpyCS >(PermutationVector);
 
 		FComputeShaderUtils::Dispatch(
 			RHICmdList,
@@ -1692,7 +1776,7 @@ void FScatterUploadBuffer::ResourceUploadTo(FRHICommandList& RHICmdList, const R
 	PermutationVector.Set<FByteBufferShader::ResourceTypeDim>((int)ResourceTypeEnum);
 	PermutationVector.Set<FMemcpyCS::StructuredElementSizeDim>((int32)EByteBufferStructuredSize::Uint4);
 
-	auto ComputeShader = GetGlobalShaderMap(GMaxRHIFeatureLevel)->GetShader<FScatterCopyCS>(PermutationVector);
+	auto ComputeShader = GetGlobalShaderMap(GMaxRHIShaderPlatform)->GetShader<FScatterCopyCS>(PermutationVector);
 
 	RHICmdList.BeginUAVOverlap(DstBuffer.UAV);
 	

@@ -1,4 +1,5 @@
-// Copyright Epic Games, Inc. All Rights Reserved. 
+// Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 #include "InterchangeSkeletonHelper.h"
 
 #if WITH_EDITOR
@@ -7,7 +8,8 @@
 #include "InterchangeImportLog.h"
 #include "InterchangeMeshFactoryNode.h"
 #include "InterchangeResultsContainer.h"
-#include "InterchangeJointNode.h"
+#include "InterchangeBoneNode.h"
+#include "InterchangeSceneNode.h"
 #include "ReferenceSkeleton.h"
 #include "Rendering/SkeletalMeshLODImporterData.h"
 #include "Nodes/InterchangeBaseNode.h"
@@ -16,7 +18,7 @@
 
 namespace UE::Interchange::Private
 {
-	bool FSkeletonHelper::IsValidSocket(const UInterchangeBaseNodeContainer* NodeContainer, const UInterchangeSceneNode* JointNode)
+	bool FSkeletonHelper::IsValidSocket(const UInterchangeBaseNodeContainer* NodeContainer, const UInterchangeTransformNode* JointNode)
 	{
 		
 		if (JointNode && JointNode->GetDisplayLabel().StartsWith(UInterchangeMeshFactoryNode::GetMeshSocketPrefix(), ESearchCase::CaseSensitive))
@@ -35,7 +37,8 @@ namespace UE::Interchange::Private
 		, TArray<SkeletalMeshImportData::FBone>& RefBonesBinary
 		, const bool bUseTimeZeroAsBindPose
 		, bool& bOutDiffPose
-		, bool bImportSockets)
+		, bool bImportSockets
+		, const FTransform& SkeletonTransform)
 	{
 		RefBonesBinary.Empty();
 		// Setup skeletal hierarchy + names structure.
@@ -45,7 +48,7 @@ namespace UE::Interchange::Private
 		TArray <FJointInfo> JointInfos;
 		TArray<FString> BoneNotBindNames;
 		TSet<FName> UsedBoneNames;
-		RecursiveAddBones(NodeContainer, RootJointNodeId, JointInfos, INDEX_NONE, RefBonesBinary, UsedBoneNames, bUseTimeZeroAsBindPose, bOutDiffPose, BoneNotBindNames, bImportSockets);
+		RecursiveAddBones(NodeContainer, RootJointNodeId, JointInfos, INDEX_NONE, RefBonesBinary, UsedBoneNames, bUseTimeZeroAsBindPose, bOutDiffPose, BoneNotBindNames, bImportSockets, SkeletonTransform);
 		if (bOutDiffPose)
 		{
 			//bOutDiffPose can only be true if the user ask to bind with time zero transform.
@@ -181,7 +184,7 @@ namespace UE::Interchange::Private
 
 	void FSkeletonHelper::RecursiveAddSkeletonMetaDataValues(UInterchangeBaseNodeContainer* NodeContainer, UInterchangeBaseNode* DestinationNode, const FString& JointUid)
 	{
-		const UInterchangeJointNode* JointNode = Cast<UInterchangeJointNode>(NodeContainer->GetNode(JointUid));
+		const UInterchangeBoneNode* JointNode = Cast<UInterchangeBoneNode>(NodeContainer->GetNode(JointUid));
 		if (!JointNode)
 		{
 			return;
@@ -213,15 +216,15 @@ namespace UE::Interchange::Private
 		}
 
 		//In case of rigid meshes, a regular SceneNode can still be considered a Joint.
-		const UInterchangeSceneNode* SceneNode = Cast<UInterchangeSceneNode>(NodeContainer->GetNode(JointNodeId));
-		if (!SceneNode)
+		const UInterchangeTransformNode* TransformNode = Cast<UInterchangeTransformNode>(NodeContainer->GetNode(JointNodeId));
+		if (!TransformNode)
 		{
 			UE_LOGF(LogInterchangeImport, Warning, "Invalid Skeleton Joint");
 			return;
 		}
 		
-		// Only UInterchangeJointNode can have bind pose
-		if (const UInterchangeJointNode* JointNode = Cast<UInterchangeJointNode>(SceneNode))
+		// Only UInterchangeBoneNode can have bind pose
+		if (const UInterchangeBoneNode* JointNode = Cast<UInterchangeBoneNode>(TransformNode))
 		{
 			bool bHasInvalidBindPose;
 
@@ -251,7 +254,8 @@ namespace UE::Interchange::Private
 		, const bool bUseTimeZeroAsBindPose
 		, bool& bOutDiffPose
 		, TArray<FString>& OutBoneNotBindNames
-		, bool bImportSockets)
+		, bool bImportSockets
+		, const FTransform& SkeletonTransform)
 	{
 		// Produces a unique bone name for a particular node, and stores it on UsedBoneNames
 		auto GetBoneNameForNode = [&UsedBoneNames](const UInterchangeBaseNode* Node)
@@ -270,8 +274,8 @@ namespace UE::Interchange::Private
 		};
 
 		const UInterchangeBaseNode* BaseNode = NodeContainer->GetNode(JointNodeId);
-		const UInterchangeSceneNode* SceneNode = Cast<UInterchangeSceneNode>(BaseNode);
-		if (!SceneNode)
+		const UInterchangeTransformNode* TransformNode = Cast<UInterchangeTransformNode>(BaseNode);
+		if (!TransformNode)
 		{
 			if (JointInfos.Num() == 0 && BaseNode)
 			{
@@ -299,7 +303,7 @@ namespace UE::Interchange::Private
 
 		int32 JointInfoIndex = JointInfos.Num();
 		FJointInfo& Info = JointInfos.AddZeroed_GetRef();
-		Info.Name = GetBoneNameForNode(SceneNode);
+		Info.Name = GetBoneNameForNode(TransformNode);
 
 		FTransform LocalTransform;
 		FTransform TimeZeroLocalTransform;
@@ -307,9 +311,9 @@ namespace UE::Interchange::Private
 		FTransform BindPoseLocalTransform;
 		bool bHasBindPoseTransform = false;
 
-		SceneNode->GetCustomLocalTransform(LocalTransform);
+		TransformNode->GetCustomLocalTransform(LocalTransform);
 
-		const UInterchangeJointNode* JointNode = Cast<UInterchangeJointNode>(SceneNode);
+		const UInterchangeBoneNode* JointNode = Cast<UInterchangeBoneNode>(TransformNode);
 		if (JointNode)
 		{
 			bHasTimeZeroTransform = JointNode->GetTimeZeroLocalTransform(TimeZeroLocalTransform);
@@ -326,16 +330,22 @@ namespace UE::Interchange::Private
 				CommonPipelineDataFactoryNode->GetBakeMeshes(bBakeMeshes);
 			}
 
+			//Note: we use GetCustomGlobalTransform here for UInterchangeSourceNode::GetCustomUsesExplicitSkeletalMeshGrouping==false scenario to keep backward compatibility.
+			//		We also pass Identity for GlobalOffsetTransform so we can apply the SkeletonTransform before the OffsetTransform.
 			if (bBakeMeshes)
 			{
 				LocalTransform = FTransform::Identity;
-				ensure(SceneNode->GetCustomGlobalTransform(NodeContainer, GlobalOffsetTransform, LocalTransform));
+				ensure(TransformNode->GetCustomGlobalTransform(NodeContainer, FTransform::Identity, LocalTransform));
 
 				if (JointNode)
 				{
-					bHasTimeZeroTransform = JointNode->GetTimeZeroGlobalTransform(NodeContainer, GlobalOffsetTransform, TimeZeroLocalTransform);
-					bHasBindPoseTransform = JointNode->GetBindPoseGlobalTransform(NodeContainer, GlobalOffsetTransform, BindPoseLocalTransform);
+					bHasTimeZeroTransform = JointNode->GetTimeZeroGlobalTransform(NodeContainer, FTransform::Identity, TimeZeroLocalTransform);
+					bHasBindPoseTransform = JointNode->GetBindPoseGlobalTransform(NodeContainer, FTransform::Identity, BindPoseLocalTransform);
 				}
+
+				LocalTransform = LocalTransform * SkeletonTransform * GlobalOffsetTransform;
+				if (bHasTimeZeroTransform) { TimeZeroLocalTransform = TimeZeroLocalTransform * SkeletonTransform * GlobalOffsetTransform; }
+				if (bHasBindPoseTransform) { BindPoseLocalTransform = BindPoseLocalTransform * SkeletonTransform * GlobalOffsetTransform; }
 			}
 		}
 
@@ -375,7 +385,7 @@ namespace UE::Interchange::Private
 		for (int32 ChildIndex = 0; ChildIndex < ChildrenIds.Num(); ++ChildIndex)
 		{
 			const FString& ChildUid = ChildrenIds[ChildIndex];
-			if(const UInterchangeSceneNode* ChildJointNode = Cast<UInterchangeSceneNode>(NodeContainer->GetNode(ChildUid)))
+			if(const UInterchangeTransformNode* ChildJointNode = Cast<UInterchangeTransformNode>(NodeContainer->GetNode(ChildUid)))
 			{
 				if (bImportSockets && IsValidSocket(NodeContainer, ChildJointNode))
 				{
@@ -383,7 +393,7 @@ namespace UE::Interchange::Private
 					//We don't want a socket to be a skeleton joint
 					continue;
 				}
-				RecursiveAddBones(NodeContainer, ChildrenIds[ChildIndex], JointInfos, JointInfoIndex, RefBonesBinary, UsedBoneNames, bUseTimeZeroAsBindPose, bOutDiffPose, OutBoneNotBindNames, bImportSockets);
+				RecursiveAddBones(NodeContainer, ChildrenIds[ChildIndex], JointInfos, JointInfoIndex, RefBonesBinary, UsedBoneNames, bUseTimeZeroAsBindPose, bOutDiffPose, OutBoneNotBindNames, bImportSockets, SkeletonTransform);
 			}
 		}
 	}
@@ -466,25 +476,25 @@ namespace UE::Interchange::Private
 		, bool bConvertStaticToSkeletalActive
 		, bool bImportSockets)
 	{
-		const UInterchangeSceneNode* SceneNode = Cast<UInterchangeSceneNode>(BaseNodeContainer->GetNode(JoinToAddUid));
-		if (!SceneNode)
+		const UInterchangeTransformNode* TransformNode = Cast<UInterchangeTransformNode>(BaseNodeContainer->GetNode(JoinToAddUid));
+		if (!TransformNode)
 		{
 			return;
 		}
 
-		if (!bConvertStaticToSkeletalActive && !SceneNode->IsA(UInterchangeJointNode::StaticClass()))
+		if (!bConvertStaticToSkeletalActive && !TransformNode->IsA(UInterchangeBoneNode::StaticClass()))
 		{
 			return;
 		}
 
-		if (bImportSockets && IsValidSocket(BaseNodeContainer, SceneNode))
+		if (bImportSockets && IsValidSocket(BaseNodeContainer, TransformNode))
 		{
 			return;
 		}
 
 		int32 JoinIndex = SkeletalLodRawInfos.Num();
 		FMeshBoneInfo& Info = SkeletalLodRawInfos.AddZeroed_GetRef();
-		Info.Name = *SceneNode->GetDisplayLabel();
+		Info.Name = *TransformNode->GetDisplayLabel();
 		Info.ParentIndex = ParentIndex;
 #if WITH_EDITORONLY_DATA
 		Info.ExportName = Info.Name.ToString();

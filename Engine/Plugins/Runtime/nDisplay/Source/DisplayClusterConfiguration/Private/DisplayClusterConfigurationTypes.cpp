@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "DisplayClusterConfigurationTypes.h"
 
@@ -12,10 +13,30 @@
 #include "DisplayClusterProjectionStrings.h"
 
 #include "Engine/StaticMesh.h"
+#include "Misc/App.h"
+#include "Templates/UnrealTemplate.h"
 #include "UObject/Package.h"
+#include "UObject/UnrealType.h"
 
 #if WITH_EDITOR
 #include "Kismet2/CompilerResultsLog.h"
+
+namespace UE::DisplayClusterConfiguration::TemplatePropagation
+{
+	/** Whether a property named InPropertyName is in PropertyChain. */
+	static bool ChainContainsProperty(const FEditPropertyChain& PropertyChain, const FName& InPropertyName)
+	{
+		for (const FProperty* Property : PropertyChain)
+		{
+			if (Property && Property->GetFName() == InPropertyName)
+			{
+				return true;
+			}
+		}
+
+		return false;
+	}
+}
 #endif
 
 #define SAVE_MAP_TO_ARRAY(Map, DestArray) \
@@ -114,6 +135,9 @@ bool UDisplayClusterConfigurationData::AssignPostprocess(const FString& NodeId, 
 			PostprocessData.Parameters.Append(Parameters);
 			PostprocessData.Order = Order;
 
+#if WITH_EDITOR
+			ClusterNode->Modify();
+#endif
 			ClusterNode->Postprocess.Emplace(PostprocessId, PostprocessData);
 
 			return true;
@@ -130,6 +154,9 @@ bool UDisplayClusterConfigurationData::RemovePostprocess(const FString& NodeId, 
 		UDisplayClusterConfigurationClusterNode* ClusterNode = Cluster->Nodes[NodeId];
 		if (ClusterNode && ClusterNode->Postprocess.Contains(PostprocessId))
 		{
+#if WITH_EDITOR
+			ClusterNode->Modify();
+#endif
 			ClusterNode->Postprocess.Remove(PostprocessId);
 
 			return true;
@@ -273,6 +300,16 @@ void UDisplayClusterConfigurationViewport::PreEditChange(FEditPropertyChain& Pro
 
 void UDisplayClusterConfigurationViewport::PostEditChangeChainProperty(FPropertyChangedChainEvent& PropertyChangedEvent)
 {
+	// A new upscaling method gets that method's settings (as the details panel does before it sets the method).
+	// Script edits may write the whole RenderSettings (Python reports only the member property).
+	if (PropertyChangedEvent.ChangeType != EPropertyChangeType::Interactive
+		&& !GIsTransacting
+		&& (PropertyChangedEvent.GetPropertyName() == GET_MEMBER_NAME_CHECKED(UDisplayClusterConfigurationViewport, RenderSettings)
+			|| UE::DisplayClusterConfiguration::TemplatePropagation::ChainContainsProperty(PropertyChangedEvent.PropertyChain, GET_MEMBER_NAME_CHECKED(FDisplayClusterConfigurationViewport_RenderSettings, UpscalerSettings))))
+	{
+		RenderSettings.UpscalerSettings.RefreshEditingData();
+	}
+
 	if (PropertyChangedEvent.ChangeType != EPropertyChangeType::Interactive)
 	{
 		if (TDoubleLinkedList<FProperty*>::TDoubleLinkedListNode* ActiveMemberNode = PropertyChangedEvent.
@@ -431,7 +468,12 @@ void UDisplayClusterConfigurationCluster::GetObjectsToExport(TArray<UObject*>& O
 void UDisplayClusterConfigurationData_Base::Serialize(FArchive& Ar)
 {
 #if WITH_EDITOR
-	if (Ar.IsSaving() && !Ar.IsTransacting())
+	// [UE-395294] Only reparent and republish the subobjects for a real package save (persistent FLinkerSave). This path also
+	// fired for in-memory, non-persistent archives such as CopyPropertiesForUnrelatedObjects, which the level-instance refresh
+	// runs over the CDO config: reparenting the CDO's exported subobjects mid-copy desynced a cluster node's nested viewports
+	// from their transacted identity, so a viewport lost its Region (fell back to the class default 0x0) on undo/redo. The
+	// .ndisplay export is a JSON serializer and never used this path.
+	if (Ar.IsSaving() && !Ar.IsTransacting() && Ar.IsPersistent())
 	{
 		/*
 		 * We need to set everything to public so it can be saved & referenced properly with the object.
@@ -464,6 +506,282 @@ void UDisplayClusterConfigurationData_Base::Serialize(FArchive& Ar)
 	
 	Super::Serialize(Ar);
 }
+
+#if WITH_EDITOR
+/** The value of a template's member property before an edit, and the archetype instances that may follow the edit. */
+struct FDisplayClusterConfigurationTemplateEdit
+{
+	explicit FDisplayClusterConfigurationTemplateEdit(const FProperty* InProperty)
+		: Property(InProperty)
+		, OldValue(InProperty->AllocateAndInitializeValue())
+	{
+	}
+
+	~FDisplayClusterConfigurationTemplateEdit()
+	{
+		Property->DestroyAndFreeValue(OldValue);
+	}
+
+	FDisplayClusterConfigurationTemplateEdit(const FDisplayClusterConfigurationTemplateEdit&) = delete;
+	FDisplayClusterConfigurationTemplateEdit& operator=(const FDisplayClusterConfigurationTemplateEdit&) = delete;
+
+	const FProperty* Property = nullptr;
+	void* OldValue = nullptr;
+	TArray<TWeakObjectPtr<UObject>> Instances;
+};
+
+namespace UE::DisplayClusterConfiguration::TemplatePropagation
+{
+	/** Template edits are propagated in the editor only, and not while undo/redo restores the recorded values. */
+	static bool ShouldPropagate(const UObject* Object)
+	{
+		return GIsEditor && !GIsTransacting && Object && Object->IsTemplate();
+	}
+
+	/** Property if it is a member of Object's class, otherwise (a field of a struct) null. */
+	static FProperty* GetOwnMemberProperty(const UObject* Object, FProperty* Property)
+	{
+		const UClass* OwnerClass = Property ? Property->GetOwnerClass() : nullptr;
+		return (OwnerClass && Object->GetClass()->IsChildOf(OwnerClass)) ? Property : nullptr;
+	}
+
+	/** The member property of a chain: the active member node, else the head. */
+	static FProperty* GetMemberProperty(const FEditPropertyChain& PropertyChain)
+	{
+		if (const TDoubleLinkedList<FProperty*>::TDoubleLinkedListNode* MemberNode = PropertyChain.GetActiveMemberNode())
+		{
+			return MemberNode->GetValue();
+		}
+
+		return PropertyChain.GetHead() ? PropertyChain.GetHead()->GetValue() : nullptr;
+	}
+
+	/** Whether a struct value is merged field by field: it has reflected fields and no native comparison (property bags, instanced structs). */
+	static bool IsMergedByField(const FStructProperty* StructProperty)
+	{
+		const UScriptStruct* Struct = StructProperty ? StructProperty->Struct.Get() : nullptr;
+		if (Struct == nullptr || (Struct->StructFlags & STRUCT_IdenticalNative) != 0)
+		{
+			return false;
+		}
+
+		const TFieldIterator<FProperty> FirstField(Struct);
+		return static_cast<bool>(FirstField);
+	}
+
+	/**
+	 * Three-way merge of a template edit into an instance value: a field the edit changed is copied (Old -> New) when the
+	 * instance still has the old value; a field the instance overrides is kept. Struct values merge per field.
+	 * Values are single elements: nDisplay config objects don't use static arrays.
+	 * Returns whether the instance value changed (or would change, when bApply is false).
+	 */
+	static bool MergeValue(const FProperty* Property, const void* OldValue, const void* NewValue, void* InstanceValue, bool bApply)
+	{
+		if (Property->Identical(OldValue, NewValue, PPF_DeepComparison) || Property->Identical(InstanceValue, NewValue, PPF_DeepComparison))
+		{
+			return false;
+		}
+
+		if (Property->Identical(InstanceValue, OldValue, PPF_DeepComparison))
+		{
+			if (bApply)
+			{
+				Property->CopySingleValue(InstanceValue, NewValue);
+			}
+			return true;
+		}
+
+		const FStructProperty* StructProperty = CastField<FStructProperty>(Property);
+		if (!IsMergedByField(StructProperty))
+		{
+			// The instance overrides this value
+			return false;
+		}
+
+		bool bChanged = false;
+		for (TFieldIterator<FProperty> It(StructProperty->Struct); It; ++It)
+		{
+			bChanged |= MergeValue(*It, It->ContainerPtrToValuePtr<void>(OldValue), It->ContainerPtrToValuePtr<void>(NewValue),
+				It->ContainerPtrToValuePtr<void>(InstanceValue), bApply);
+		}
+
+		return bChanged;
+	}
+}
+
+bool UDisplayClusterConfigurationData_Base::IsPropagatedToArchetypeInstances(const FProperty* MemberProperty)
+{
+	if (MemberProperty == nullptr
+		|| MemberProperty->HasAnyPropertyFlags(CPF_Transient | CPF_Config | CPF_InstancedReference)
+		|| MemberProperty->GetFName() == GetExportedObjectsMemberName())
+	{
+		return false;
+	}
+
+	// Containers of subobjects (Nodes, Viewports, ...) are synced by the root actor; their elements propagate themselves.
+	// Structs holding instanced objects (media, time step) are copied as the root actor's construction script copies them.
+	return MemberProperty->IsA<FStructProperty>() || !MemberProperty->HasAnyPropertyFlags(CPF_ContainsInstancedReference);
+}
+
+void UDisplayClusterConfigurationData_Base::CaptureTemplateEdit(FProperty* MemberProperty)
+{
+	using namespace UE::DisplayClusterConfiguration::TemplatePropagation;
+
+	if (!ShouldPropagate(this) || !IsPropagatedToArchetypeInstances(MemberProperty))
+	{
+		return;
+	}
+
+	TSharedPtr<FDisplayClusterConfigurationTemplateEdit> Edit = MakeShared<FDisplayClusterConfigurationTemplateEdit>(MemberProperty);
+	MemberProperty->CopySingleValue(Edit->OldValue, MemberProperty->ContainerPtrToValuePtr<void>(this));
+
+	TArray<UObject*> ArchetypeInstances;
+	GetArchetypeInstances(ArchetypeInstances);
+
+	for (UObject* Instance : ArchetypeInstances)
+	{
+		// Only direct instances in editor worlds: nested templates (child Blueprints) propagate their own edits
+		if (IsValid(Instance)
+			&& !Instance->IsTemplate()
+			&& Instance->GetArchetype() == this
+			&& !Instance->GetPackage()->HasAnyPackageFlags(PKG_PlayInEditor))
+		{
+			Edit->Instances.Add(Instance);
+		}
+	}
+
+	TemplateEdits.Add(MemberProperty, Edit);
+}
+
+void UDisplayClusterConfigurationData_Base::PropagateTemplateEdit(FPropertyChangedEvent& PropertyChangedEvent, FEditPropertyChain* PropertyChain, bool bNotifyInstances)
+{
+	using namespace UE::DisplayClusterConfiguration::TemplatePropagation;
+
+	FProperty* MemberProperty = PropertyChain ? GetMemberProperty(*PropertyChain) : PropertyChangedEvent.MemberProperty;
+	MemberProperty = MemberProperty ? GetOwnMemberProperty(this, MemberProperty) : nullptr;
+	if (MemberProperty == nullptr || !ShouldPropagate(this))
+	{
+		return;
+	}
+
+	// Interactive changes (and a final one) follow a single PreEditChange, so keep the edit until the final change
+	TSharedPtr<FDisplayClusterConfigurationTemplateEdit> Edit;
+	if (PropertyChangedEvent.ChangeType == EPropertyChangeType::Interactive)
+	{
+		Edit = TemplateEdits.FindRef(MemberProperty);
+	}
+	else
+	{
+		TemplateEdits.RemoveAndCopyValue(MemberProperty, Edit);
+	}
+
+	if (!Edit.IsValid())
+	{
+		return;
+	}
+
+	const void* NewValue = MemberProperty->ContainerPtrToValuePtr<void>(this);
+	for (const TWeakObjectPtr<UObject>& WeakInstance : Edit->Instances)
+	{
+		UObject* Instance = WeakInstance.Get();
+		void* InstanceValue = IsValid(Instance) ? MemberProperty->ContainerPtrToValuePtr<void>(Instance) : nullptr;
+
+		// The details panel, and Python's set_editor_property, may already have copied the value
+		if (InstanceValue == nullptr || !MergeValue(MemberProperty, Edit->OldValue, NewValue, InstanceValue, false))
+		{
+			continue;
+		}
+
+		if (bNotifyInstances)
+		{
+			// Calls Modify(), so the instance is recorded in the open transaction
+			Instance->PreEditChange(MemberProperty);
+		}
+		else
+		{
+			Instance->Modify();
+		}
+
+		MergeValue(MemberProperty, Edit->OldValue, NewValue, InstanceValue, true);
+
+		if (bNotifyInstances)
+		{
+			if (PropertyChain)
+			{
+				FPropertyChangedChainEvent InstanceEvent(*PropertyChain, PropertyChangedEvent);
+				Instance->PostEditChangeChainProperty(InstanceEvent);
+			}
+			else
+			{
+				FEditPropertyChain InstanceChain;
+				InstanceChain.AddHead(MemberProperty);
+				if (PropertyChangedEvent.Property && PropertyChangedEvent.Property != MemberProperty)
+				{
+					InstanceChain.AddTail(PropertyChangedEvent.Property);
+				}
+				InstanceChain.SetActiveMemberPropertyNode(MemberProperty);
+				InstanceChain.SetActivePropertyNode(PropertyChangedEvent.Property ? PropertyChangedEvent.Property : MemberProperty);
+
+				FPropertyChangedChainEvent InstanceEvent(InstanceChain, PropertyChangedEvent);
+				Instance->PostEditChangeChainProperty(InstanceEvent);
+			}
+		}
+	}
+
+	// The next interactive change starts from this value: instances that followed it are still inheriting
+	if (PropertyChangedEvent.ChangeType == EPropertyChangeType::Interactive)
+	{
+		MemberProperty->CopySingleValue(Edit->OldValue, NewValue);
+	}
+}
+
+void UDisplayClusterConfigurationData_Base::PreEditChange(FProperty* PropertyAboutToChange)
+{
+	Super::PreEditChange(PropertyAboutToChange);
+
+	if (!bIsInPreEditChangeChain && PropertyAboutToChange)
+	{
+		CaptureTemplateEdit(UE::DisplayClusterConfiguration::TemplatePropagation::GetOwnMemberProperty(this, PropertyAboutToChange));
+	}
+}
+
+void UDisplayClusterConfigurationData_Base::PreEditChange(FEditPropertyChain& PropertyAboutToChange)
+{
+	using namespace UE::DisplayClusterConfiguration::TemplatePropagation;
+
+	if (FProperty* MemberProperty = GetMemberProperty(PropertyAboutToChange))
+	{
+		CaptureTemplateEdit(GetOwnMemberProperty(this, MemberProperty));
+	}
+
+	TGuardValue<bool> ChainGuard(bIsInPreEditChangeChain, true);
+	Super::PreEditChange(PropertyAboutToChange);
+}
+
+void UDisplayClusterConfigurationData_Base::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
+{
+	if (!bIsInPostEditChangeChain)
+	{
+		// UObject doesn't notify archetype instances of a non-chain change, so notify them here
+		PropagateTemplateEdit(PropertyChangedEvent, nullptr, true);
+	}
+
+	Super::PostEditChangeProperty(PropertyChangedEvent);
+}
+
+void UDisplayClusterConfigurationData_Base::PostEditChangeChainProperty(FPropertyChangedChainEvent& PropertyChangedEvent)
+{
+	// UObject::PostEditChangeChainProperty notifies the archetype instances of an archetype's member change (head of the
+	// chain), so copy the values before it does. Otherwise notify them here.
+	const bool bUObjectNotifiesInstances = !FApp::IsGame()
+		&& HasAnyFlags(RF_ClassDefaultObject | RF_ArchetypeObject)
+		&& PropertyChangedEvent.PropertyChain.GetActiveMemberNode() == PropertyChangedEvent.PropertyChain.GetHead();
+	PropagateTemplateEdit(PropertyChangedEvent, &PropertyChangedEvent.PropertyChain, !bUObjectNotifiesInstances);
+
+	TGuardValue<bool> ChainGuard(bIsInPostEditChangeChain, true);
+	Super::PostEditChangeChainProperty(PropertyChangedEvent);
+}
+#endif
 
 void UDisplayClusterConfigurationScene::GetObjectsToExport(TArray<UObject*>& OutObjects)
 {
@@ -630,7 +948,65 @@ void UDisplayClusterConfigurationData::PostEditChangeChainProperty(struct FPrope
 	};
 	
 	const FName PropertyName = PropertyChangedEvent.GetPropertyName();
-	if (PropertyName == GET_MEMBER_NAME_CHECKED(FDisplayClusterConfigurationUpscalerSettings, MethodName)
+
+	// Script edits may change a method or its parameters by writing the whole StageSettings (Python reports only the member property)
+	const bool bIsWholeStageSettingsEdit = PropertyName == GET_MEMBER_NAME_CHECKED(UDisplayClusterConfigurationData, StageSettings);
+	const bool bIsOuterUpscalerEdit = bIsWholeStageSettingsEdit || ChainContainsProperty(GET_MEMBER_NAME_CHECKED(FDisplayClusterConfigurationICVFX_StageSettings, OuterViewportUpscalerSettings));
+	const bool bIsInnerUpscalerEdit = bIsWholeStageSettingsEdit || ChainContainsProperty(GET_MEMBER_NAME_CHECKED(FDisplayClusterConfigurationICVFX_StageSettings, GlobalInnerFrustumUpscalerSettings));
+
+	// A new upscaling method gets that method's settings (as the details panel does before it sets the method)
+	if (PropertyChangedEvent.ChangeType != EPropertyChangeType::Interactive && !GIsTransacting)
+	{
+		if (bIsOuterUpscalerEdit)
+		{
+			StageSettings.OuterViewportUpscalerSettings.RefreshEditingData();
+		}
+
+		if (bIsInnerUpscalerEdit)
+		{
+			StageSettings.GlobalInnerFrustumUpscalerSettings.RefreshEditingData();
+		}
+	}
+
+	if (bIsWholeStageSettingsEdit && !GIsTransacting && Cluster)
+	{
+		// Neither the method nor the parameter values are known to have changed, so only update the viewports that differ
+		for (TTuple<FString, TObjectPtr<UDisplayClusterConfigurationClusterNode>>& Node : Cluster->Nodes)
+		{
+			if (!IsValid(Node.Value))
+			{
+				continue;
+			}
+
+			for (TTuple<FString, TObjectPtr<UDisplayClusterConfigurationViewport>>& Viewport : Node.Value->Viewports)
+			{
+				if (!IsValid(Viewport.Value))
+				{
+					continue;
+				}
+
+				FDisplayClusterConfigurationUpscalerSettings& ViewportUpscalerSettings = Viewport.Value->RenderSettings.UpscalerSettings;
+				if (ViewportUpscalerSettings.MethodName != StageSettings.OuterViewportUpscalerSettings.MethodName)
+				{
+					Viewport.Value->Modify();
+					ViewportUpscalerSettings.MethodName = StageSettings.OuterViewportUpscalerSettings.MethodName;
+					ViewportUpscalerSettings.EditingData = StageSettings.OuterViewportUpscalerSettings.EditingData;
+					ViewportUpscalerSettings.ParameterOverrideGuids.Empty();
+					continue;
+				}
+
+				// Parameters the viewport doesn't override follow the stage's values, as for an edit inside the property bag
+				FInstancedPropertyBag MigratedEditingData = ViewportUpscalerSettings.EditingData;
+				MigratedEditingData.MigrateToNewBagInstanceWithOverrides(StageSettings.OuterViewportUpscalerSettings.EditingData, ViewportUpscalerSettings.ParameterOverrideGuids);
+				if (!MigratedEditingData.Identical(&ViewportUpscalerSettings.EditingData, PPF_None))
+				{
+					Viewport.Value->Modify();
+					ViewportUpscalerSettings.EditingData = MoveTemp(MigratedEditingData);
+				}
+			}
+		}
+	}
+	else if (PropertyName == GET_MEMBER_NAME_CHECKED(FDisplayClusterConfigurationUpscalerSettings, MethodName)
 		&& ChainContainsProperty(GET_MEMBER_NAME_CHECKED(FDisplayClusterConfigurationICVFX_StageSettings, OuterViewportUpscalerSettings)))
 	{
 		Modify();
@@ -693,7 +1069,6 @@ void UDisplayClusterConfigurationData::PostEditChangeChainProperty(struct FPrope
 		}
 	}
 	
-	// ToDo: should be Super::PostEditChangeChainProperty()
-	Super::PostEditChangeProperty(PropertyChangedEvent);
+	Super::PostEditChangeChainProperty(PropertyChangedEvent);
 }
 #endif

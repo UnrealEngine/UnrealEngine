@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Widgets/Images/SLayeredImage.h"
 #include "Textures/SlateIcon.h"
@@ -166,5 +167,22 @@ void SLayeredImage::SetLayerColor(int32 Index, TAttribute<FSlateColor> Color)
 	}
 
 	Invalidate(EInvalidateWidgetReason::Paint);
+}
+
+const FSlateBrush* SLayeredImage::GetLayerBrush(int32 Index) const
+{
+	// Similar to SetLayerBrush: 0 is base image
+	if (Index == 0)
+	{
+		return GetImage();
+	}
+
+	const int32 LayerIdx = Index - 1;
+	if (Layers.IsValidIndex(LayerIdx))
+	{
+		return Layers[LayerIdx].Key.Get();
+	}
+
+	return nullptr;
 }
 

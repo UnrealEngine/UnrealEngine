@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 #include "LevelInstanceEditorModule.h"
 #include "LevelInstanceActorDetails.h"
 #include "LevelInstancePivotDetails.h"
@@ -373,8 +374,7 @@ struct FLevelInstanceMenuUtils
 				UPackage* TemplatePackage = !TemplateMapPackage.IsEmpty() ? LoadPackage(nullptr, *TemplateMapPackage, LOAD_None) : nullptr;
 				
 				CreationParams.TemplateWorld = TemplatePackage ? UWorld::FindWorldInPackage(TemplatePackage) : nullptr;
-				CreationParams.LevelInstanceClass = GetDefaultLevelInstanceClass(CreationType);
-				CreationParams.bEnableStreaming = LevelInstanceEditorSettings->bEnableStreaming;
+				FModuleManager::GetModuleChecked<ILevelInstanceEditorModule>("LevelInstanceEditor").ApplyEditorCreationSettings(CreationParams);
 
 				if (!LevelInstanceSubsystem->CreateLevelInstanceFrom(ActorsToMove, CreationParams))
 				{
@@ -1264,6 +1264,12 @@ bool FLevelInstanceEditorModule::IsSubSelectionEnabled() const
 void FLevelInstanceEditorModule::AddReferencedObjects(FReferenceCollector& Collector)
 {
 	DefaultBehaviorSource.AddReferencedObjects(Collector);
+}
+
+void FLevelInstanceEditorModule::ApplyEditorCreationSettings(FNewLevelInstanceParams& InOutCreationParams) const
+{
+	InOutCreationParams.LevelInstanceClass = FLevelInstanceMenuUtils::GetDefaultLevelInstanceClass(InOutCreationParams.Type);
+	InOutCreationParams.bEnableStreaming = GetDefault<ULevelInstanceEditorSettings>()->bEnableStreaming;
 }
 
 void FLevelInstanceEditorModule::UpdateAllPackedLevelActorsForWorldAsset(const TSoftObjectPtr<UWorld>& InWorldAsset, bool bInLoadedOnly)

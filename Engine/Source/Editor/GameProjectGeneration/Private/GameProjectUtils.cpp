@@ -1,7 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 
 #include "GameProjectUtils.h"
+#include "BuildSettings.h"
 #include "Misc/Guid.h"
 #include "UObject/Class.h"
 #include "FeaturePackContentSource.h"
@@ -1368,7 +1370,7 @@ UTemplateCategories* GameProjectUtils::LoadTemplateCategories(const FString& Roo
 {
 	UTemplateCategories* TemplateCategories = nullptr;
 
-	FString TemplateCategoriesIniFilename = RootDir / TEXT("TemplateCategories.ini");
+	FString TemplateCategoriesIniFilename = FConfigCacheIni::NormalizeConfigIniPath(RootDir / TEXT("TemplateCategories.ini"));
 	if (FPlatformFileManager::Get().GetPlatformFile().FileExists(*TemplateCategoriesIniFilename))
 	{
 		TemplateCategories = NewObject<UTemplateCategories>();
@@ -3026,7 +3028,8 @@ bool GameProjectUtils::UpdateAdditionalPluginDirectory(const FString& InDir, con
 
 const TCHAR* GameProjectUtils::GetDefaultBuildSettingsVersion()
 {
-	return TEXT("BuildSettingsVersion.V7");
+	static const FString Version = FString::Printf(TEXT("BuildSettingsVersion.V%d"), BuildSettings::GetLatestBuildSettingsVersion());
+	return *Version;
 }
 
 bool GameProjectUtils::ReadTemplateFile(const FString& TemplateFileName, FString& OutFileContents, FText& OutFailReason)

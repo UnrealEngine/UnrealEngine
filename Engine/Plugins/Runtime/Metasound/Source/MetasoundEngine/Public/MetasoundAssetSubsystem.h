@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 #pragma once
 
 #include "Engine/Engine.h"
@@ -98,12 +99,17 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 #if WITH_EDITOR
 		UE_API bool ReplaceReferencesInAsset(TScriptInterface<IMetaSoundDocumentInterface> InMetaSound, const Frontend::FNodeRegistryKey& OldClassKey, const Frontend::FNodeRegistryKey& NewClassKey) const;
 		UE_API bool ReplaceReferencesInDirectory(const TArray<FMetaSoundAssetDirectory>& InDirectories, const FNodeRegistryKey& OldClassKey, const FNodeRegistryKey& NewClassKey) const;
+
+		// Fix up class-GUID dependency keys on MetaSound duplicates produced by a batch duplicate (ex. via AdvancedCopyPackages - asset A references asset B, and both are copied so A' should reference B')
+		// as opposed to individual duplicate (ex. multiple assets selected and duplicated via content browser - asset A references asset B, A' references B, B' is an orphan).
+		// Builds a batch-wide Old -> New class-key map from the MetaSound pairs in InDuplicatedObjects and applies it to every
+		// MetaSound duplicate so references between siblings point at the new copies, rather than the original references.
+		using FDuplicatedObjects = TArray<TMap<TSoftObjectPtr<UObject>, TSoftObjectPtr<UObject>>>;
+		UE_API void ReplaceReferencesInBatchDuplicates(const FDuplicatedObjects& InDuplicatedObjects) const;
 #endif // WITH_EDITOR
 
 #if WITH_EDITORONLY_DATA
-		UE_DEPRECATED(5.8,
-			"This is a deprecated feature, and exists to port old soft object references to hard references. "
-			"This will become UE_INTERNAL API in a future release.")
+		UE_DEPRECATED_OVERRIDE(5.8, "This is a deprecated feature, and exists to port old soft object references to hard references. This will become UE_INTERNAL API in a future release.")
 		UE_API virtual void RequestAsyncLoadReferencedAssets(FMetasoundAssetBase& InAssetBase, const TSet<FSoftObjectPath>* Paths = nullptr) override;
 #endif // WITH_EDITORONLY_DATA
 

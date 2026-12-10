@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -19,10 +20,13 @@
 #include "Templates/Function.h"
 #include "Templates/IsEnum.h"
 #include "Templates/SharedPointer.h"
+#include "Templates/ValueOrError.h"
 #include "Templates/UniquePtr.h"
 #include "Templates/UnrealTemplate.h"
 #include "UObject/NameTypes.h"
 #include "Internationalization/Regex.h"
+
+#include <type_traits>
 
 class FQueuedThreadPool;
 
@@ -41,7 +45,7 @@ namespace InstallBundleUtil
 
 	INSTALLBUNDLEMANAGER_API const FString& GetInstallBundleSubsetSectionPrefix();
 
-	INSTALLBUNDLEMANAGER_API bool GetConfiguredBundleSources(TArray<FString>& OutSources, TMap<FString, FString>& OutFallbackSources);
+	INSTALLBUNDLEMANAGER_API TValueOrError<void, UE::UnifiedError::FError> GetConfiguredBundleSources(TArray<FString>& OutSources, TMap<FString, FString>& OutFallbackSources);
 
 	// returns true if the given BundleName exists in the InstallBundle.ini config
 	INSTALLBUNDLEMANAGER_API bool HasInstallBundleInConfig(const FString& BundleName);
@@ -58,6 +62,9 @@ namespace InstallBundleUtil
 
 	// Returns true if this bundle should be included in a platform package
 	INSTALLBUNDLEMANAGER_API bool IsPlatformInstallBundlePredicate(const FConfigFile& InstallBundleConfig, const FString& Section);
+
+	// Returns true if this bundle should be included in a platform DLC package
+	INSTALLBUNDLEMANAGER_API bool IsPlatformDLCInstallBundlePredicate(const FConfigFile& InstallBundleConfig, const FString& Section);
 
 	// Returns an ordered regex list used to map files to bundles
 	// SectionPredicate can be used to exclude non-relavent bundles from the list
@@ -83,28 +90,28 @@ namespace InstallBundleUtil
 
 	constexpr float MinimumBundleWeight = 0.05f;
 
-	// It would really be nice to have these in core
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	template<class EnumType>
 	constexpr auto& CastAsUnderlying(EnumType &Type)
 	{
-		static_assert(TIsEnum<EnumType>::Value, "");
-		using UnderType = std::underlying_type_t<EnumType>;
+		static_assert(std::is_enum_v<EnumType>, "");
+		using UnderType = __underlying_type(EnumType);
 		return *reinterpret_cast<UnderType*>(&Type);
 	}
 
 	template<class EnumType>
 	constexpr const auto& CastAsUnderlying(const EnumType &Type)
 	{
-		static_assert(TIsEnum<EnumType>::Value, "");
-		using UnderType = std::underlying_type_t<EnumType>;
+		static_assert(std::is_enum_v<EnumType>, "");
+		using UnderType = __underlying_type(EnumType);
 		return *reinterpret_cast<const UnderType*>(&Type);
 	}
 
 	template<class EnumType>
 	constexpr auto CastToUnderlying(EnumType Type)
 	{
-		static_assert(TIsEnum<EnumType>::Value, "");
-		using UnderType = std::underlying_type_t<EnumType>;
+		static_assert(std::is_enum_v<EnumType>, "");
+		using UnderType = __underlying_type(EnumType);
 		return static_cast<UnderType>(Type);
 	}
 
@@ -124,6 +131,7 @@ namespace InstallBundleUtil
 			return TEXT("");
 		}
 	}
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	// Keep the engine awake via RAII when running as an embedded app
 	class FInstallBundleManagerKeepAwake : public FEmbeddedKeepAwake

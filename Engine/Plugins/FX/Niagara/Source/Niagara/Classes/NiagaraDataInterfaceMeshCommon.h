@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 #pragma once
 
 #include "NiagaraDataInterface.h"
@@ -8,7 +9,7 @@
 
 //A coordinate on a mesh usable in Niagara.
 //Do not alter this struct without updating the data interfaces that use it!
-USTRUCT()
+USTRUCT(meta = (PythonType))
 struct FMeshTriCoordinate
 {
 	GENERATED_USTRUCT_BODY();

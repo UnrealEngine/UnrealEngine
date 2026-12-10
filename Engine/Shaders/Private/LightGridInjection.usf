@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 	LightGridInjection.usf
@@ -13,11 +14,11 @@
 #include "GPUMessaging.ush"
 
 // used by USE_HZB_CULL
-#include "Nanite/NaniteHZBCull.ush"
+#include "Froxel/FroxelGridCull.ush"
 
 
 #include "/Engine/Shared/LightGridDefinitions.h"
-#include "MegaLights/MegaLightsEstimateLight.ush"
+#include "LightCulling.ush"
 
 RWStructuredBuffer<uint> RWNumCulledLightsGrid;
 
@@ -30,14 +31,16 @@ RWStructuredBuffer<uint> RWNumCulledLightsGrid;
 #endif
 
 RWStructuredBuffer<uint> RWCulledLightDataAllocator;
+uint NumCulledLightDataEntries;
+
 RWStructuredBuffer<uint> RWCulledLightLinkAllocator;
 RWStructuredBuffer<uint> RWCulledLightLinks;
+uint NumAvailableLinks;
 
 uint NumReflectionCaptures;
 uint NumLocalLights;
 uint NumGridCells;
 uint MaxCulledLightsPerCell;
-uint NumAvailableLinks;
 uint3 CulledGridSize;
 float3 LightGridZParams;
 uint LightGridZSliceScale;
@@ -50,7 +53,7 @@ uint LightGridCullMarginZ;
 float3 LightGridCullMarginZParams;
 uint LightGridCullMaxZ;
 
-uint MegaLightsSupportedStartIndex;
+uint StochasticLightingSupportedStartIndex;
 float MinSampleWeightEstimate;
 
 StructuredBuffer<float4> LightViewSpacePositionAndRadius;
@@ -115,31 +118,9 @@ float ComputeCellNearViewDepthFromZSlice(uint ZSlice, uint ZSliceScale)
 // used by USE_HZB_CULL
 FScreenRect ComputeCellCullRect(uint3 GridCoordinate, float MinTileZ, float MaxTileZ, float MarginPixels)
 {
-	const float2 TileSize = (1u << LightGridPixelSizeShift);
-	const float2 TileMin = (GridCoordinate.xy + 0) * TileSize - MarginPixels;
-	const float2 TileMax = (GridCoordinate.xy + 1) * TileSize + MarginPixels;
-
-	// Compute extent of tiles in clip-space. Note that the last tile may extend a bit outside of view if view size is not evenly divisible tile size.
-	const float2 UnitPlaneScale = float2(2.0f, -2.0f) * View.ViewSizeAndInvSize.zw;
-	const float2 UnitPlaneBias = float2(-1.0f, 1.0f);
-
-	float2 UnitPlaneTileMin = TileMin * UnitPlaneScale + UnitPlaneBias;
-	float2 UnitPlaneTileMax = TileMax * UnitPlaneScale + UnitPlaneBias;
-
-	float MinTileDeviceZ = ConvertToDeviceZ(MinTileZ);
-	float MaxTileDeviceZ = ConvertToDeviceZ(MaxTileZ);
-
-	float3 CullRectMin;
-	CullRectMin.x = min(UnitPlaneTileMin.x, UnitPlaneTileMax.x);
-	CullRectMin.y = min(UnitPlaneTileMin.y, UnitPlaneTileMax.y);
-	CullRectMin.z = min(MinTileDeviceZ, MaxTileDeviceZ);
-
-	float3 CullRectMax;
-	CullRectMax.x = max(UnitPlaneTileMin.x, UnitPlaneTileMax.x);
-	CullRectMax.y = max(UnitPlaneTileMin.y, UnitPlaneTileMax.y);
-	CullRectMax.z = max(MinTileDeviceZ, MaxTileDeviceZ);
-
-	return GetScreenRect(int4(0, 0, HZBViewSize), CullRectMin, CullRectMax, 4);
+	const uint GridPixelSize = 1u << LightGridPixelSizeShift;
+	const float MarginCells = MarginPixels / (float)GridPixelSize;
+	return ComputeFroxelGridCullRect(GridPixelSize, GridCoordinate, MinTileZ, MaxTileZ, MarginCells);
 }
 
 struct FCellBounds
@@ -266,7 +247,7 @@ bool OverlapsLight(uint LocalLightIndex, FCellBounds CellBounds, out bool bIsRec
 
 		bool bPassEstimatedWeightTest = true;
 
-		if (LocalLightIndex >= MegaLightsSupportedStartIndex)
+		if (LocalLightIndex >= StochasticLightingSupportedStartIndex)
 		{
 			const float4 LightWeightEstimate = LightViewSpaceWeightEstimate[LocalLightIndex];
 			const float LightPower = LightWeightEstimate.x;
@@ -278,7 +259,7 @@ bool OverlapsLight(uint LocalLightIndex, FCellBounds CellBounds, out bool bIsRec
 				1.0f / LightRadius,	
 				LightFalloffExponent);
 
-			bPassEstimatedWeightTest = EstimatedWeight > MinSampleWeightEstimate;
+			bPassEstimatedWeightTest = EstimatedWeight >= MinSampleWeightEstimate;
 		}
 
 		bool bPassSpotLightTest = true;
@@ -346,7 +327,7 @@ bool OverlapsReflectionCapture(uint ReflectionCaptureIndex, FCellBounds CellBoun
 	return (BoxDistanceSq < CaptureRadius * CaptureRadius);
 }
 
-void OutputReversedLinkedList(uint LinkOffset, uint NumPrimitives, uint CulledLightDataStart, bool bApplyIndirection)
+void OutputReversedLinkedList(uint LinkOffset, uint NumPrimitives, uint NumWrittenPrimitives, uint CulledLightDataStart, bool bApplyIndirection)
 {
 	uint CurrentIndex = 0;
 
@@ -355,12 +336,20 @@ void OutputReversedLinkedList(uint LinkOffset, uint NumPrimitives, uint CulledLi
 		// Reverse the order as we write them out, which restores the original order before the reverse linked list was built
 		uint PrimitiveIndex = RWCulledLightLinks[LinkOffset * LIGHT_LINK_STRIDE + 0];
 
-		if (bApplyIndirection)
-		{
-			PrimitiveIndex = IndirectionIndices[PrimitiveIndex];
-		}
+        const uint OutIndex = NumPrimitives - CurrentIndex - 1;
 
-		RWCulledLightDataGrid[CulledLightDataStart + NumPrimitives - CurrentIndex - 1] = PrimitiveIndex;
+		// The list is walked newest-first so we truncate the high slots to maintain the order
+		// (MegaLights and reflection captures depend on this)
+        if (OutIndex < NumWrittenPrimitives)
+        {
+            if (bApplyIndirection)
+            {
+                PrimitiveIndex = IndirectionIndices[PrimitiveIndex];
+            }
+
+            RWCulledLightDataGrid[CulledLightDataStart + OutIndex] = PrimitiveIndex;
+        }
+
 		CurrentIndex++;
 		LinkOffset = RWCulledLightLinks[LinkOffset * LIGHT_LINK_STRIDE + 1];
 	}
@@ -392,11 +381,11 @@ FArrayView InitLocalLightArrayView(uint ParentGridIndex)
 	if (UE_EVAL(USE_PARENT_LIGHT_GRID))
 	{
 		uint Unused_NumVisibleMegaLights;
-		UnpackCulledLightsGridHeader0(ParentNumCulledLightsGrid[ParentGridIndex * 2 + 0], ArrayView.Num, Unused_NumVisibleMegaLights);
+		UnpackCulledLightsGridHeader0(ParentNumCulledLightsGrid[ParentGridIndex * NUM_CULLED_LIGHTS_GRID_STRIDE + 0], ArrayView.Num, Unused_NumVisibleMegaLights);
 
 		bool bHasRectLights_Unused;
 		bool bHasTexturedLights_Unused;
-		UnpackCulledLightsGridHeader1(ParentNumCulledLightsGrid[ParentGridIndex * 2 + 1], ArrayView.Offset, bHasRectLights_Unused, bHasTexturedLights_Unused);
+		UnpackCulledLightsGridHeader1(ParentNumCulledLightsGrid[ParentGridIndex * NUM_CULLED_LIGHTS_GRID_STRIDE + 1], ArrayView.Offset, bHasRectLights_Unused, bHasTexturedLights_Unused);
 	}
 	else
 	{
@@ -423,6 +412,12 @@ FArrayView InitReflectionCaptureArrayView(uint ParentGridIndex)
 	}
 
 	return ArrayView;
+}
+
+uint CalculateNumWritableEntries(uint CulledLightDataStart)
+{
+	// The allocator is not bounded by the buffer, so drop anything that would not fit.
+	return CulledLightDataStart < NumCulledLightDataEntries ? (NumCulledLightDataEntries - CulledLightDataStart) : 0;
 }
 
 void CullLights_SingleThread(uint GridIndex, FCellBounds CellBounds, uint ParentGridIndex)
@@ -463,7 +458,7 @@ void CullLights_SingleThread(uint GridIndex, FCellBounds CellBounds, uint Parent
 					LinkOffset = NextLink;
 
 					++NumVisibleLights;
-					if (LocalLightIndex >= MegaLightsSupportedStartIndex)
+					if (LocalLightIndex >= StochasticLightingSupportedStartIndex)
 					{
 						++NumVisibleMegaLights;
 					}
@@ -483,7 +478,7 @@ void CullLights_SingleThread(uint GridIndex, FCellBounds CellBounds, uint Parent
 					RWCulledLightDataGrid[GridIndex * MaxCulledLightsPerCell + NumVisibleLights] = PrimitiveIndex;
 
 					++NumVisibleLights;
-					if (LocalLightIndex >= MegaLightsSupportedStartIndex)
+					if (LocalLightIndex >= StochasticLightingSupportedStartIndex)
 					{
 						++NumVisibleMegaLights;
 					}
@@ -503,10 +498,17 @@ void CullLights_SingleThread(uint GridIndex, FCellBounds CellBounds, uint Parent
 			WaveInterlockedAdd_(RWCulledLightDataAllocator[0], NumVisibleLights, CulledLightDataStart);
 		#endif
 
+		// The list holds every stored light; the header may only advertise the ones that fit in the buffer.
+        const uint TotalVisibleLights = NumVisibleLights;
+        const uint NumVisibleNonMegaLights = NumVisibleLights - NumVisibleMegaLights;
+
+        NumVisibleLights = min(NumVisibleLights, CalculateNumWritableEntries(CulledLightDataStart));
+        NumVisibleMegaLights = NumVisibleLights - min(NumVisibleLights, NumVisibleNonMegaLights);
+
 		CulledLightDataStart += ViewCulledDataOffset;
 
 		// Mega Lights are order dependent
-		OutputReversedLinkedList(LinkOffset, NumVisibleLights, CulledLightDataStart, UE_EVAL(APPLY_INDIRECTION));
+		OutputReversedLinkedList(LinkOffset, TotalVisibleLights, NumVisibleLights, CulledLightDataStart, UE_EVAL(APPLY_INDIRECTION));
 	}
 	else
 	{
@@ -516,6 +518,7 @@ void CullLights_SingleThread(uint GridIndex, FCellBounds CellBounds, uint Parent
 	RWNumCulledLightsGrid[GridIndex * NUM_CULLED_LIGHTS_GRID_STRIDE + 0] = PackCulledLightsGridHeader0(NumVisibleLights, NumVisibleMegaLights);
 	RWNumCulledLightsGrid[GridIndex * NUM_CULLED_LIGHTS_GRID_STRIDE + 1] = PackCulledLightsGridHeader1(CulledLightDataStart, bHasRectLights, bHasTexturedLights);
 }
+
 void CullReflectionCaptures_SingleThread(uint GridIndex, FCellBounds CellBounds, uint ParentGridIndex)
 {
 	uint NumVisibleCaptures = 0;
@@ -565,10 +568,14 @@ void CullReflectionCaptures_SingleThread(uint GridIndex, FCellBounds CellBounds,
 	{
 		WaveInterlockedAdd_(RWCulledLightDataAllocator[0], NumVisibleCaptures, CulledReflectionCaptureDataStart);
 
+		const uint TotalVisibleCaptures = NumVisibleCaptures;
+
+        NumVisibleCaptures = min(NumVisibleCaptures, CalculateNumWritableEntries(CulledReflectionCaptureDataStart));
+
 		CulledReflectionCaptureDataStart += ViewCulledDataOffset;
 
 		// Reflection captures are order dependent
-		OutputReversedLinkedList(LinkOffset, NumVisibleCaptures, CulledReflectionCaptureDataStart, false);
+		OutputReversedLinkedList(LinkOffset, TotalVisibleCaptures, NumVisibleCaptures, CulledReflectionCaptureDataStart, false);
 	}
 	else
 	{
@@ -640,8 +647,10 @@ void OutputCell(FCellWriter CellWriter, uint NumPrimitives, uint CulledLightData
 {
 #if USE_LDS
 	// output entries in LDS to RWCulledLightDataGrid
+    const uint NumLDSPrimitives = min(NumPrimitives, (uint)MAX_LDS_ITEMS);
+
 	LOOP
-	for (uint OutIndex = ThreadIndex; OutIndex < NumPrimitives; OutIndex += THREADGROUP_SIZE)
+	for (uint OutIndex = ThreadIndex; OutIndex < NumLDSPrimitives; OutIndex += THREADGROUP_SIZE)
 	{
 		uint PrimitiveIndex = CellLDSItems[OutIndex];
 
@@ -650,6 +659,7 @@ void OutputCell(FCellWriter CellWriter, uint NumPrimitives, uint CulledLightData
 			PrimitiveIndex = IndirectionIndices[PrimitiveIndex];
 		}
 
+		check(CulledLightDataStart - ViewCulledDataOffset + OutIndex < NumCulledLightDataEntries);
 		RWCulledLightDataGrid[CulledLightDataStart + OutIndex] = PrimitiveIndex;
 	}
 #endif
@@ -666,12 +676,16 @@ void OutputCell(FCellWriter CellWriter, uint NumPrimitives, uint CulledLightData
 		const uint IndexInCellH8 = (PackedData1 >> 24) & 0xFF;
 		const uint IndexInCell = (IndexInCellH8 << 8) | IndexInCellL8;
 
-		if (UE_EVAL(APPLY_INDIRECTION))
+		if (IndexInCell < NumPrimitives)
 		{
-			PrimitiveIndex = IndirectionIndices[PrimitiveIndex];
-		}
+			if (bApplyIndirection)
+			{
+				PrimitiveIndex = IndirectionIndices[PrimitiveIndex];
+			}
 
-		RWCulledLightDataGrid[CulledLightDataStart + IndexInCell] = PrimitiveIndex;
+			check(CulledLightDataStart - ViewCulledDataOffset + IndexInCell < NumCulledLightDataEntries);
+			RWCulledLightDataGrid[CulledLightDataStart + IndexInCell] = PrimitiveIndex;
+		}
 		CellWriter.LinkOffset = LinkOffset;
 	}
 }
@@ -685,6 +699,12 @@ groupshared uint CellNumVisibleReflectionCaptures;
 
 groupshared uint CulledLightDataStart;
 
+// Lowest cell-relative index that could not be stored because the link pool was exhausted, or 0xFFFFFFFF if everything fit.
+// The cell is truncated here so the indices written to RWCulledLightDataGrid stay dense over [0, CellNumVisible*) and inside the allocated range.
+groupshared uint CellFirstUnstoredIndex;
+// Lowest cell-relative index holding a MegaLights-supported light, or 0xFFFFFFFF if there are none.
+groupshared uint CellFirstMegaLightIndex;
+
 UE_DECL(USE_THREAD_GROUP_PER_CELL);
 
 void CullLights_ThreadGroup(uint ThreadIndex, uint GridIndex, FCellBounds CellBounds, uint ParentGridIndex)
@@ -696,12 +716,12 @@ void CullLights_ThreadGroup(uint ThreadIndex, uint GridIndex, FCellBounds CellBo
 		bCellHasTexturedLights = 0;
 		CellNumVisibleLights = 0;
 		CellNumVisibleMegaLights = 0;
+        CellFirstUnstoredIndex = 0xFFFFFFFF;
+        CellFirstMegaLightIndex = 0xFFFFFFFF;
 	}
 	
 	GroupMemoryBarrierWithGroupSync();
 
-	uint NumVisibleLights = 0;
-	uint NumVisibleMegaLights = 0;
 	uint bHasRectLights = false;
 	uint bHasTexturedLights = false;
 
@@ -744,25 +764,37 @@ void CullLights_ThreadGroup(uint ThreadIndex, uint GridIndex, FCellBounds CellBo
 
 			if (AddToCell(CellWriter, LocalLightIndex, IndexInCell))
 			{
-				++NumVisibleLights;
-				if (LocalLightIndex >= MegaLightsSupportedStartIndex)
+				if (LocalLightIndex >= StochasticLightingSupportedStartIndex)
 				{
-					++NumVisibleMegaLights;
+                    InterlockedMin(CellFirstMegaLightIndex, IndexInCell);
 				}
+			}
+			else
+			{
+                InterlockedMin(CellFirstUnstoredIndex, IndexInCell);
 			}
 		}
 	}
 
 	InterlockedOr(bCellHasRectLights, bHasRectLights ? 1 : 0);
 	InterlockedOr(bCellHasTexturedLights, bHasTexturedLights ? 1 : 0);
-	InterlockedAdd(CellNumVisibleLights, NumVisibleLights);
-	InterlockedAdd(CellNumVisibleMegaLights, NumVisibleMegaLights);
 
 	GroupMemoryBarrierWithGroupSync();
 
 	if (ThreadIndex == 0)
 	{
+        // OutOffset counted every overlapping light.
+		// Only those below the first failed insertion were actually stored, and every index below that point is present, so the range has no holes.
+        CellNumVisibleLights = min(OutOffset, CellFirstUnstoredIndex);
+
 		InterlockedAdd(RWCulledLightDataAllocator[0], CellNumVisibleLights, CulledLightDataStart);
+
+		const uint NumWritableEntries = CalculateNumWritableEntries(CulledLightDataStart);
+
+		CellNumVisibleLights = min(CellNumVisibleLights, NumWritableEntries);
+		CellNumVisibleMegaLights = CellNumVisibleLights - min(CellNumVisibleLights, CellFirstMegaLightIndex);
+
+		CulledLightDataStart += ViewCulledDataOffset;
 	}
 
 	GroupMemoryBarrierWithGroupSync();
@@ -772,7 +804,7 @@ void CullLights_ThreadGroup(uint ThreadIndex, uint GridIndex, FCellBounds CellBo
 	if (ThreadIndex == 0)
 	{
 		RWNumCulledLightsGrid[GridIndex * NUM_CULLED_LIGHTS_GRID_STRIDE + 0] = PackCulledLightsGridHeader0(CellNumVisibleLights, CellNumVisibleMegaLights);
-		RWNumCulledLightsGrid[GridIndex * NUM_CULLED_LIGHTS_GRID_STRIDE + 1] = PackCulledLightsGridHeader1(CulledLightDataStart + ViewCulledDataOffset, bCellHasRectLights, bCellHasTexturedLights);
+		RWNumCulledLightsGrid[GridIndex * NUM_CULLED_LIGHTS_GRID_STRIDE + 1] = PackCulledLightsGridHeader1(CulledLightDataStart, bCellHasRectLights, bCellHasTexturedLights);
 	}
 }
 
@@ -782,11 +814,10 @@ void CullReflectionCaptures_ThreadGroup(uint ThreadIndex, uint GridIndex, FCellB
 	{
 		OutOffset = 0;
 		CellNumVisibleReflectionCaptures = 0;
+        CellFirstUnstoredIndex = 0xFFFFFFFF;
 	}
 	
 	GroupMemoryBarrierWithGroupSync();
-
-	uint NumVisibleCaptures = 0;
 
 	FCellWriter CellWriter = InitCellWriter();
 
@@ -820,20 +851,28 @@ void CullReflectionCaptures_ThreadGroup(uint ThreadIndex, uint GridIndex, FCellB
 
 		if (bOverlapsReflectionCapture)
 		{
-			if (AddToCell(CellWriter, ReflectionCaptureIndex, IndexInCell))
+			if (!AddToCell(CellWriter, ReflectionCaptureIndex, IndexInCell))
 			{
-				++NumVisibleCaptures;
+                InterlockedMin(CellFirstUnstoredIndex, IndexInCell);
 			}
 		}
 	}
-
-	InterlockedAdd(CellNumVisibleReflectionCaptures, NumVisibleCaptures);
 
 	GroupMemoryBarrierWithGroupSync();
 
 	if (ThreadIndex == 0)
 	{
+        // OutOffset counted every overlapping reflection capture.
+		// Only those below the first failed insertion were actually stored, and every index below that point is present, so the range has no holes.
+        CellNumVisibleReflectionCaptures = min(OutOffset, CellFirstUnstoredIndex);
+
 		InterlockedAdd(RWCulledLightDataAllocator[0], CellNumVisibleReflectionCaptures, CulledLightDataStart);
+
+		const uint NumWritableEntries = CalculateNumWritableEntries(CulledLightDataStart);
+
+		CellNumVisibleReflectionCaptures = min(CellNumVisibleReflectionCaptures, NumWritableEntries);
+
+		CulledLightDataStart += ViewCulledDataOffset;
 	}
 
 	GroupMemoryBarrierWithGroupSync();
@@ -843,7 +882,7 @@ void CullReflectionCaptures_ThreadGroup(uint ThreadIndex, uint GridIndex, FCellB
 	if (ThreadIndex == 0)
 	{
 		RWNumCulledLightsGrid[(NumGridCells + GridIndex) * NUM_CULLED_LIGHTS_GRID_STRIDE + 0] = CellNumVisibleReflectionCaptures;
-		RWNumCulledLightsGrid[(NumGridCells + GridIndex) * NUM_CULLED_LIGHTS_GRID_STRIDE + 1] = CulledLightDataStart + ViewCulledDataOffset;
+		RWNumCulledLightsGrid[(NumGridCells + GridIndex) * NUM_CULLED_LIGHTS_GRID_STRIDE + 1] = CulledLightDataStart;
 	}
 }
 
@@ -858,7 +897,7 @@ void LightGridInjectionCS(
 
 	if (all(GridCoordinate < (uint3)CulledGridSize))
 	{
-		const uint GridIndex = (GridCoordinate.z * CulledGridSize.y + GridCoordinate.y) * CulledGridSize.x + GridCoordinate.x + ViewGridCellOffset;
+		const uint GridIndex = ComputeFroxelGridCellIndex(CulledGridSize, GridCoordinate) + ViewGridCellOffset;
 
 // Disable to pass all lights through for debugging, will hit limits quickly though
 #define CULL_LIGHTS 1
@@ -911,7 +950,7 @@ void LightGridInjectionCS(
 		if (UE_EVAL(USE_PARENT_LIGHT_GRID))
 		{
 			const uint3 ParentGridCoordinate = GridCoordinate / ParentGridSizeFactor;
-			ParentGridIndex = (ParentGridCoordinate.z * ParentGridSize.y + ParentGridCoordinate.y) * ParentGridSize.x + ParentGridCoordinate.x;
+			ParentGridIndex = ComputeFroxelGridCellIndex(ParentGridSize, ParentGridCoordinate);
 		}
 		else
 		{
@@ -940,7 +979,7 @@ void LightGridInjectionCS(
 		}
 
 		const uint NumVisibleLights = min(NumLocalLights, MaxCulledLightsPerCell);
-		const uint NumVisibleMegaLights = max(NumVisibleLights - MegaLightsSupportedStartIndex, 0);
+		const uint NumVisibleMegaLights = max(NumVisibleLights - StochasticLightingSupportedStartIndex, 0);
 		RWNumCulledLightsGrid[GridIndex * NUM_CULLED_LIGHTS_GRID_STRIDE + 0] = PackCulledLightsGridHeader0(NumVisibleLights, NumVisibleMegaLights);
 		RWNumCulledLightsGrid[GridIndex * NUM_CULLED_LIGHTS_GRID_STRIDE + 1] = PackCulledLightsGridHeader1(GridIndex * MaxCulledLightsPerCell, true, true); // TODO
 		
@@ -963,17 +1002,24 @@ void LightGridInjectionCS(
 #endif // LightGridInjectionCS
 
 
-#ifdef SHADER_DEBUG_LIGHT_GRID_PS
+#if defined(SHADER_DEBUG_LIGHT_GRID_PS) || defined(SHADER_DEBUG_WORLD_LIGHT_GRID_CS)
 
 #define SUPPORT_CONTACT_SHADOWS 0
-#include "/Engine/Private/ShaderPrint.ush"
+#include "MiniFontCommon.ush"
 #include "ColorMap.ush"
 #include "ScreenPass.ush"
 
 Texture2D<float4> DepthTexture;
 FScreenTransform ScreenToPrimaryScreenPos;
-uint DebugMode;
 uint MaxThreshold;
+
+#endif // SHADER_DEBUG_LIGHT_GRID_PS || SHADER_DEBUG_WORLD_LIGHT_GRID_CS
+
+#ifdef SHADER_DEBUG_LIGHT_GRID_PS
+
+#include "/Engine/Private/ShaderPrint.ush"
+
+uint DebugMode;
 
 void DebugLightGridPS(
 	in float4 SVPos : SV_POSITION,
@@ -1062,11 +1108,88 @@ void DebugLightGridPS(
 
 #endif // SHADER_DEBUG_LIGHT_GRID_PS
 
+#ifdef SHADER_DEBUG_WORLD_LIGHT_GRID_CS
+
+RWTexture2D<float4> RWSceneColor;
+int4 OutputViewRect;
+
+FCulledWorldLightList GetCulledWorldLightListAtPixel(float2 PixelPosDynRes)
+{
+	const float DeviceZ = DepthTexture.Load(int3(PixelPosDynRes, 0)).r;
+	const float3 TranslatedWorldPosition = SvPositionToTranslatedWorld(float4(PixelPosDynRes + 0.5f, DeviceZ, 1.0f));
+	return GetCulledWorldLightList(TranslatedWorldPosition);
+}
+
+// Figure out whether pixel is on border between WorldLightGrid cells
+bool IsOnWorldLightGridCellBorder(uint2 PixelPos, uint CellId)
+{
+	const int2 ViewSizeDynRes = int2(View.ViewSizeAndInvSize.xy);
+	const int2 NeighborOffsets[4] = { int2(1, 0), int2(-1, 0), int2(0, 1), int2(0, -1) };
+
+	bool bBorder = false;
+	UNROLL
+	for (uint NeighborIndex = 0; NeighborIndex < 4; ++NeighborIndex)
+	{
+		const int2 NeighborPixelPos = int2(PixelPos) + NeighborOffsets[NeighborIndex];
+		const float2 NeighborPixelPosDynRes = ApplyScreenTransform(float2(NeighborPixelPos), ScreenToPrimaryScreenPos);
+		const int2 NeighborLocalPixelPosDynRes = int2(NeighborPixelPosDynRes.xy - View.ViewRectMin.xy);
+		if (all(NeighborLocalPixelPosDynRes >= 0) && all(NeighborLocalPixelPosDynRes < ViewSizeDynRes))
+		{
+			bBorder = bBorder || (GetCulledWorldLightListAtPixel(NeighborPixelPosDynRes).LightGridOffset != CellId);
+		}
+	}
+	return bBorder;
+}
+
+[numthreads(THREADGROUP_SIZE, THREADGROUP_SIZE, 1)]
+void DebugWorldLightGridCS(uint2 DispatchThreadId : SV_DispatchThreadID)
+{
+	const uint2 PixelPos = uint2(OutputViewRect.xy) + DispatchThreadId;
+	if (any(PixelPos >= uint2(OutputViewRect.zw)))
+	{
+		return;
+	}
+
+	float4 SceneColor = RWSceneColor[PixelPos];
+
+	const float2 PixelPosDynRes = ApplyScreenTransform(PixelPos, ScreenToPrimaryScreenPos);
+	const uint2 LocalPixelPosDynRes = (PixelPosDynRes.xy - View.ViewRectMin.xy);
+	if (all(LocalPixelPosDynRes < uint2(View.ViewSizeAndInvSize.xy)))
+	{
+		const FCulledWorldLightList CulledLightList = GetCulledWorldLightListAtPixel(PixelPosDynRes);
+		if (CulledLightList.LightGridOffset != ~0u)
+		{
+			const uint NumLightsInGridCell = CulledLightList.NumLights;
+
+			if (NumLightsInGridCell > 0)
+			{
+				SceneColor.xyz = GetHSVDebugColor(float(NumLightsInGridCell) / MaxThreshold);
+			}
+
+			// Print number of grid cell elements at the center of each 64x64 pixel tile
+			{
+				const uint DebugTileSize = 64;
+				const float2 TileCenterPixelPosDynRes = (LocalPixelPosDynRes / DebugTileSize + 0.5) * DebugTileSize + View.ViewRectMin.xy;
+				const int2 TextTopLeftPosition = int2((TileCenterPixelPosDynRes - ScreenToPrimaryScreenPos.zw) / ScreenToPrimaryScreenPos.xy); // invert ScreenToPrimaryScreenPos transform
+				const float3 FontColor = float3(1.0, 1.0, 1.0);
+				PrintSmallUint(PixelPos, SceneColor.xyz, FontColor, TextTopLeftPosition, CulledLightList.NumLights);
+			}
+
+			if (IsOnWorldLightGridCellBorder(PixelPos, CulledLightList.LightGridOffset))
+			{
+				SceneColor.xyz = float3(0.25, 0.25, 0.25);
+			}
+		}
+	}
+
+	RWSceneColor[PixelPos] = SceneColor;
+}
+
+#endif // SHADER_DEBUG_WORLD_LIGHT_GRID_CS
+
 #ifdef FeedbackStatusCS
 
 StructuredBuffer<uint> CulledLightDataAllocatorBuffer;
-uint NumCulledLightDataEntries;
-
 StructuredBuffer<uint> CulledLightLinkAllocatorBuffer;
 
 uint StatusMessageId;

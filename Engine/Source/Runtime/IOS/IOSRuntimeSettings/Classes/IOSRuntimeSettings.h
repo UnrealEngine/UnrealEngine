@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -30,9 +31,7 @@ enum class EPowerUsageFrameRateLock : uint8
 UENUM()
 	enum class EIOSVersion : uint8
 {
-    IOS_Minimum = 15 UMETA(DisplayName = "Minimum, Currently 15.0"),
-    IOS_15 = 15 UMETA(DisplayName = "15.0"),
-    IOS_16 = 16 UMETA(DisplayName = "16.0"),
+    IOS_Minimum = 17 UMETA(DisplayName = "Minimum, Currently 17.0"),
     IOS_17 = 17 UMETA(DisplayName = "17.0"),
     IOS_18 = 18 UMETA(DisplayName = "18.0"),
     IOS_26 = 26 UMETA(DisplayName = "26.0"),
@@ -303,20 +302,18 @@ public:
     UPROPERTY(GlobalConfig, EditAnywhere, Category = Build, meta = (DisplayName = "Supports iPhone"))
     bool bSupportsIPhone;
     
-    // Whether or not the iPad app supports Split View (also needed for StageManager support)
-    UPROPERTY(GlobalConfig, EditAnywhere, Category = Build, meta = (DisplayName = "Enable iPad Split View"))
+    // Whether the app can share the display with other apps: iPad Split View (also needed for StageManager support) and iPhone
+    // Duo side by side. When disabled the app asks to stay full screen: UIRequiresFullScreen~ipad covers iPadOS 15-26, and as
+    // iOS 27 ignores that key the runtime also asks for a minimum scene size of the screen's short side and holds a
+    // landscape-only or portrait-only app with the interface orientation lock on screens that rotate resizable scenes outside
+    // the supported set (iPhone Duo inner panel). Reaches the runtime as the UERequiresFullScreen plist key.
+    UPROPERTY(GlobalConfig, EditAnywhere, Category = Build, meta = (DisplayName = "Enable Split View (iPad, iPhone Duo)"))
     bool bEnableSplitView;
     
     // Whether or not to enable iOS 16 dynamic linker bug workaround (bug fixed in iOS 17+, not necesssary if targetting 17.0 or higher Minimum iOS Version)
     UPROPERTY(GlobalConfig, EditAnywhere, Category = Build, meta = (DisplayName = "Enable iOS 16 Dynamic Linker Bug Workaround (Experimental)"))
     bool bEnableIOS16DynLinkerBugWAR;
 
-    // Adopt the UIScene-based lifecycle as required by Apple.
-    // When true, the engine routes per-scene lifecycle through UIWindowSceneDelegate and Info.plist
-    // declares UIApplicationSceneManifest. Compile-time only - rebuild is required after changing.
-    UPROPERTY(GlobalConfig, EditAnywhere, Category = Build, meta = (DisplayName = "Use UIScene-based lifecycle (requires rebuild)"))
-    bool bUseSceneBasedLifecycle = false;
-    
     /** Set the maximum frame rate to save on power consumption */
     UPROPERTY(GlobalConfig, EditAnywhere, Category = PowerUsage, meta = (ConfigHierarchyEditable))
     EPowerUsageFrameRateLock FrameRateLock;
@@ -408,6 +405,11 @@ public:
 	// Screen edges where iOS should defer its system gestures so the app receives the first swipe.
 	UPROPERTY(GlobalConfig, EditAnywhere, Category = Input, meta = (DisplayName = "Screen Edges Deferred Gestures", Bitmask, BitmaskEnum = "/Script/IOSRuntimeSettings.EIOSScreenEdge"))
 	int32 ScreenEdgesDeferredGestures;
+
+	// If checked, iOS will auto-hide the home indicator (bottom bar on home-button-less devices) after a period of inactivity.
+	// Note: the indicator is still hidden even with this set to false. If enabled, Screen Edges Deferred Gestures will be ignored.
+	UPROPERTY(GlobalConfig, EditAnywhere, Category = Input, meta = (DisplayName = "Prefer Home Indicator Auto-Hidden"))
+	bool bPrefersHomeIndicatorAutoHidden;
 
 	// Supports default portrait orientation. Landscape will not be supported.
 	UPROPERTY(GlobalConfig, EditAnywhere, Category = DeviceOrientations)

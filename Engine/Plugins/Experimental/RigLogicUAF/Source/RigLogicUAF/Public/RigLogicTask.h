@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -21,7 +22,7 @@ struct FDNAIndexMapping;
 DECLARE_CYCLE_STAT_EXTERN(TEXT("UAF Task: RigLogic"), STAT_UAF_Task_RigLogic, STATGROUP_AnimNext, RIGLOGICUAF_API);
 
 USTRUCT()
-struct RIGLOGICUAF_API FUAFRigLogicTask : public FAnimNextEvaluationTask
+struct FUAFRigLogicTask : public FAnimNextEvaluationTask
 {
 	GENERATED_BODY()
 
@@ -40,11 +41,11 @@ struct RIGLOGICUAF_API FUAFRigLogicTask : public FAnimNextEvaluationTask
 		const FCachedIndexedCurve& ControlAttributeCurves,
 		const FCachedIndexedCurve& MLMaskCurves,
 		const TArrayView<const float> NeutralJointValues,
-		const TArrayView<const UE::UAF::FPoseBoneControlAttributeMapping> SparseDriverJointsToControlAttributesMap,
-		const TArrayView<const UE::UAF::FPoseBoneControlAttributeMapping> DenseDriverJointsToControlAttributesMap,
+		const TArrayView<const UE::UAF::FPoseBoneControlAttributeMapping_DEPRECATED> SparseDriverJointsToControlAttributesMap,
+		const TArrayView<const UE::UAF::FPoseBoneControlAttributeMapping_DEPRECATED> DenseDriverJointsToControlAttributesMap,
 		const UE::UAF::FLODPoseStack& InputPose) const;
 
-	static void UpdateJoints(const TArrayView<const UE::UAF::FRigLogicBoneMapping> RigLogicIndexToMeshIndexMapping,
+	static void UpdateJoints(const TArrayView<const UE::UAF::FRigLogicBoneMapping_DEPRECATED> RigLogicIndexToMeshIndexMapping,
 		const TArrayView<const uint16> VariableJointIndices,
 		const TArrayView<const float> NeutralJointValues,
 		const TArrayView<const float> DeltaJointValues,

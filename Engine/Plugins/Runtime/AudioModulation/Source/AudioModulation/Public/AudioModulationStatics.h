@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 #pragma once
 
 #include "Generators/SoundModulationADEnvelope.h"
@@ -89,6 +90,14 @@ public:
 		Keywords = "make modulation LPF modulator")
 	)
 	static UE_API UPARAM(DisplayName = "Bus") USoundControlBus* CreateBus(UObject* WorldContextObject, FName Name, USoundModulationParameter* Parameter, bool Activate = false);
+
+	/** Creates a modulation bus with the provided default value.
+	 * @param Outer - Object to parent new bus to
+	 * @param Name - Name of bus
+	 * @param Parameter - Default value for created bus
+	 * @return ControlBus created.  This should be stored (eg. by a Blueprint as a variable) to prevent it from being garbage collected. 
+	 */
+	static UE_API USoundControlBus* CreateNewBus(UObject* Outer, FName Name, USoundModulationParameter* Parameter);
 
 	/** Create a mix with stages created for each provided bus that are initialized to the supplied value and timing parameters.
 	 * @param Buses - Buses to assign stages within new mix to

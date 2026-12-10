@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "PhysicsEngine/PhysicsConstraintComponent.h"
 #include "Components/SkeletalMeshComponent.h"
@@ -19,6 +20,11 @@
 #include "Components/BillboardComponent.h"
 #include "UObject/ICookInfo.h"
 #include "UObject/SoftObjectPath.h"
+
+#if WITH_EDITOR
+#include "Framework/Notifications/NotificationManager.h"
+#include "Widgets/Notifications/SNotificationList.h"
+#endif
 
 #if UE_WITH_REMOTE_OBJECT_HANDLE
 #include "UObject/UObjectMigrationContext.h"
@@ -534,6 +540,28 @@ void UPhysicsConstraintComponent::PostLoad()
 }
 
 #if WITH_EDITOR
+// The bone is only part of the name on a skeletal mesh. Other components have one body and ignore the bone names.
+static FText GetSelfReferencingBodyName(const UPrimitiveComponent* Component, const FConstraintInstance& Constraint)
+{
+	if (Component == nullptr)
+	{
+		return FText::FromString(GetNameSafe(Component));
+	}
+
+	// Component names like "StaticMeshComponent0" are not unique, so prefix the Outliner label of the actor that owns the component.
+	const AActor* ComponentOwner = Component->GetOwner();
+	const FText ComponentName = ComponentOwner != nullptr
+		? FText::Format(LOCTEXT("SelfReferencingComponentPath", "{0}.{1}"), FText::FromString(ComponentOwner->GetActorNameOrLabel()), FText::FromString(Component->GetName()))
+		: FText::FromString(Component->GetName());
+
+	const FName BoneName = Constraint.ConstraintBone1 != NAME_None ? Constraint.ConstraintBone1 : Constraint.ConstraintBone2;
+	if (Component->IsA<USkeletalMeshComponent>() && BoneName != NAME_None)
+	{
+		return FText::Format(LOCTEXT("SelfReferencingBodyName", "{0}, bone {1}"), ComponentName, FText::FromName(BoneName));
+	}
+	return ComponentName;
+}
+
 void UPhysicsConstraintComponent::PostEditChangeChainProperty(FPropertyChangedChainEvent& PropertyChangedEvent)
 {
 	ConstraintInstance.ProfileInstance.SyncChangedConstraintProperties(PropertyChangedEvent);
@@ -546,6 +574,67 @@ void UPhysicsConstraintComponent::PostEditChangeProperty(FPropertyChangedEvent& 
 	UpdateSpriteTexture();
 
 	Super::PostEditChangeProperty(PropertyChangedEvent);
+
+	const FName PropertyName = PropertyChangedEvent.GetPropertyName();
+	const FName MemberPropertyName = PropertyChangedEvent.GetMemberPropertyName();
+	const bool bConstrainedBodyChanged =
+		MemberPropertyName == GET_MEMBER_NAME_CHECKED(UPhysicsConstraintComponent, ConstraintActor1) ||
+		MemberPropertyName == GET_MEMBER_NAME_CHECKED(UPhysicsConstraintComponent, ConstraintActor2) ||
+		MemberPropertyName == GET_MEMBER_NAME_CHECKED(UPhysicsConstraintComponent, ComponentName1) ||
+		MemberPropertyName == GET_MEMBER_NAME_CHECKED(UPhysicsConstraintComponent, ComponentName2) ||
+		PropertyName == GET_MEMBER_NAME_CHECKED(FConstraintInstance, ConstraintBone1) ||
+		PropertyName == GET_MEMBER_NAME_CHECKED(FConstraintInstance, ConstraintBone2);
+
+	// Only report on edits that select the constrained bodies, so tweaking other settings on an
+	// already broken constraint does not raise a toast on every change. Map Check still reports it.
+	if (bConstrainedBodyChanged && IsSelfReferencing())
+	{
+		// The toast has no object link, so use the Outliner label, which is easier to find than the internal name.
+		const FText OwnerName = FText::FromString(GetOwner() ? GetOwner()->GetActorNameOrLabel() : GetName());
+		const FText BodyName = GetSelfReferencingBodyName(GetComponentInternal(EConstraintFrame::Frame1), ConstraintInstance);
+
+		UE_LOGF(LogPhysicsConstraints, Warning, "%ls : Frame1 and Frame2 both resolve to the same body (%ls). This constraint connects a body to itself.",
+			*OwnerName.ToString(), *BodyName.ToString());
+
+		// Keep one toast at a time, so repeated edits replace the previous toast instead of stacking up.
+		static TWeakPtr<SNotificationItem> NotificationHandle;
+		if (TSharedPtr<SNotificationItem> PreviousNotification = NotificationHandle.Pin())
+		{
+			PreviousNotification->ExpireAndFadeout();
+		}
+
+		FNotificationInfo Info(LOCTEXT("SelfReferencingConstraint_Notify", "Physics constraint connects a body to itself."));
+		Info.SubText = FText::Format(
+			LOCTEXT("SelfReferencingConstraint_NotifySubtext", "{0} : Frame1 and Frame2 both resolve to the same body ({1}).\nSelect a different actor, component or bone for one of the two frames."),
+			OwnerName, BodyName);
+		Info.bFireAndForget = true;
+		Info.ExpireDuration = 8.0f;
+
+		NotificationHandle = FSlateNotificationManager::Get().AddNotification(Info);
+		if (TSharedPtr<SNotificationItem> Notification = NotificationHandle.Pin())
+		{
+			Notification->SetCompletionState(SNotificationItem::CS_Fail);
+		}
+	}
+}
+
+bool UPhysicsConstraintComponent::IsSelfReferencing() const
+{
+	const UPrimitiveComponent* PrimComp1 = GetComponentInternal(EConstraintFrame::Frame1);
+	if (PrimComp1 == nullptr || PrimComp1 != GetComponentInternal(EConstraintFrame::Frame2))
+	{
+		return false;
+	}
+
+	// Compare the bodies, not the bone names: components with one body ignore the bone, and on a skeletal mesh
+	// NAME_None is the root body. The bodies of a skeletal mesh can be missing in the editor, so fall back to the bones.
+	const FBodyInstance* Body1 = GetBodyInstance(EConstraintFrame::Frame1);
+	const FBodyInstance* Body2 = GetBodyInstance(EConstraintFrame::Frame2);
+	if (Body1 != nullptr && Body2 != nullptr)
+	{
+		return Body1 == Body2;
+	}
+	return ConstraintInstance.ConstraintBone1 == ConstraintInstance.ConstraintBone2;
 }
 
 void UPhysicsConstraintComponent::PostEditComponentMove(bool bFinished)
@@ -571,6 +660,18 @@ void UPhysicsConstraintComponent::CheckForErrors()
 		FMessageLog("MapCheck").Warning()
 			->AddToken(FUObjectToken::Create(this))
 			->AddToken(FTextToken::Create(FText::Format( LOCTEXT("NoComponentsFound","{OwnerName} : No components found to joint."), Arguments ) ));
+	}
+	// Frame1 and Frame2 resolved to the same body - e.g. ConstraintActor2 left unset with
+	// ComponentName2 matching Frame1's component name, falling back to GetOwner(). This joint
+	// would connect a body to itself and is never satisfiable unless the two local frames coincide.
+	else if ( IsSelfReferencing() )
+	{
+		FFormatNamedArguments Arguments;
+		Arguments.Add(TEXT("OwnerName"), FText::FromString(GetNameSafe(GetOwner())));
+		Arguments.Add(TEXT("BodyName"), GetSelfReferencingBodyName(PrimComp1, ConstraintInstance));
+		FMessageLog("MapCheck").Warning()
+			->AddToken(FUObjectToken::Create(this))
+			->AddToken(FTextToken::Create(FText::Format( LOCTEXT("SelfReferencingComponent","{OwnerName} : Frame1 and Frame2 both resolve to the same body ({BodyName}) - this joint connects a body to itself."), Arguments ) ));
 	}
 	// Make sure constraint components are not both static.
 	else if ( PrimComp1 != NULL && PrimComp2 != NULL )

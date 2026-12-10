@@ -1,4 +1,5 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "RealTimeStylusPluginBase.h"
 
@@ -6,6 +7,7 @@
 #include <StylusInputUtils.h>
 
 #include "RealTimeStylusAPI.h"
+#include "RealTimeStylusInstance.h"
 #include "RealTimeStylusUtils.h"
 
 #include <Windows/AllowWindowsPlatformAtomics.h>
@@ -257,6 +259,11 @@ namespace UE::StylusInput::RealTimeStylus
 	}
 	static_assert(std::is_same_v<FPacketPropertyHandler::FFuncSetProperty, decltype(SetPropertyDeviceContactID)>);
 
+	void SetPropertyIgnored(FStylusInputPacket&, const int32, const int8*)
+	{
+	}
+	static_assert(std::is_same_v<FPacketPropertyHandler::FFuncSetProperty, decltype(SetPropertyIgnored)>);
+
 	FPacketPropertyHandler::FFuncSetProperty* GetSetPropertyFunc(const EPacketPropertyType Type)
 	{
 		switch (Type)
@@ -397,6 +404,16 @@ namespace UE::StylusInput::RealTimeStylus
 				LogWarning(LOG_PREAMBLE, FString::Format(
 					           TEXT("Retrieved zero packets properties when trying to get packet description data for TabletContext with ID {0}."),
 					           {TabletContext.ID}));
+				RealTimeStylusAPI.CoTaskMemFree(Properties);
+				return false;
+			}
+
+			if (PropertiesCount > static_cast<ULONG>(EPacketPropertyType::Num_Enumerators))
+			{
+				LogError(LOG_PREAMBLE, FString::Format(
+					         TEXT("Retrieved {0} packet properties for TabletContext with ID {1}, more than the {2} that can be handled."),
+					         {static_cast<uint32>(PropertiesCount), TabletContext.ID, static_cast<uint32>(EPacketPropertyType::Num_Enumerators)}));
+				RealTimeStylusAPI.CoTaskMemFree(Properties);
 				return false;
 			}
 
@@ -445,6 +462,8 @@ namespace UE::StylusInput::RealTimeStylus
 
 				if (!bFoundProperty)
 				{
+					TabletContext.PacketPropertyHandlers[Index].SetProperty = &SetPropertyIgnored;
+
 					wchar_t GUIDStringBuffer[64];
 					const int32 GUIDStringLength = RealTimeStylusAPI.StringFromGUID2(Property.guid, GUIDStringBuffer, std::size(GUIDStringBuffer));
 					if (ensure(GUIDStringLength > 0))
@@ -459,6 +478,7 @@ namespace UE::StylusInput::RealTimeStylus
 			RealTimeStylusAPI.CoTaskMemFree(Properties);
 
 			InvalidatePacketDescriptions(PropertiesCount);
+			TabletContext.NumPacketProperties = PropertiesCount;
 		}
 		else
 		{
@@ -534,10 +554,20 @@ namespace UE::StylusInput::RealTimeStylus
 		check(this->UpdateTabletContextsCallback.IsBound())
 	}
 
+	static bool IsInstanceReleased(const IStylusInputInstance* Instance)
+	{
+		return static_cast<const FRealTimeStylusInstance*>(Instance)->IsReleased();
+	}
+
 	void FRealTimeStylusPluginBase::DebugEvent(const FString& Message) const
 	{
 		for (IStylusInputEventHandler* EventHandler : EventHandlers)
 		{
+			if (IsInstanceReleased(Instance))
+			{
+				return;
+			}
+
 			EventHandler->OnDebugEvent(Message, Instance);
 		}
 	}
@@ -637,34 +667,43 @@ namespace UE::StylusInput::RealTimeStylus
 		checkSlow(StylusInfo)
 		checkSlow(PacketBuffer)
 
-		const FPacketPropertyHandler* Handlers = GetPacketPropertyHandlers(StylusInfo->tcid);
-		if (!Handlers)
+		const FTabletContext* TabletContext = GetTabletContext(StylusInfo->tcid);
+		if (!TabletContext)
 		{
 			return E_FAIL;
 		}
 
-		const uint32 PropertyCount = PacketBufferLength / PacketCount;
-		checkSlow(PropertyCount < static_cast<uint32>(EPacketPropertyType::Num_Enumerators));
+		const uint32 PropertyCount = TabletContext->NumPacketProperties;
+		if (PropertyCount == 0 || static_cast<uint64>(PacketCount) * PropertyCount != PacketBufferLength)
+		{
+			return S_OK;
+		}
 
-		for (uint32 PacketIndex = 0; PacketIndex < PacketCount; PacketIndex += PropertyCount)
+		const FPacketPropertyHandler* Handlers = TabletContext->PacketPropertyHandlers;
+
+		for (uint32 PacketIndex = 0; PacketIndex < PacketCount; ++PacketIndex)
 		{
 			PacketStats.NewPacket();
 
 			FStylusInputPacket Packet{StylusInfo->tcid, StylusInfo->cid, Type};
 
+			const int32* PacketValues = PacketBuffer + PacketIndex * PropertyCount;
 			for (uint32 PropertyIndex = 0; PropertyIndex < PropertyCount; ++PropertyIndex)
 			{
 				const FPacketPropertyHandler& Handler = Handlers[PropertyIndex];
 				checkSlow(Handler.SetProperty)
-				Handler.SetProperty(Packet, PacketBuffer[PropertyIndex], Handler.SetPropertyData);
+				Handler.SetProperty(Packet, PacketValues[PropertyIndex], Handler.SetPropertyData);
 			}
 
 			for (IStylusInputEventHandler* EventHandler : EventHandlers)
 			{
+				if (IsInstanceReleased(Instance))
+				{
+					return S_OK;
+				}
+
 				EventHandler->OnPacket(Packet, Instance);
 			}
-
-			PacketBuffer += PropertyCount;
 		}
 
 		return S_OK;
@@ -709,10 +748,9 @@ namespace UE::StylusInput::RealTimeStylus
 		return E_NOTIMPL;
 	}
 
-	const FPacketPropertyHandler* FRealTimeStylusPluginBase::GetPacketPropertyHandlers(uint32 TabletContextID) const
+	const FTabletContext* FRealTimeStylusPluginBase::GetTabletContext(const uint32 TabletContextID) const
 	{
-		const TSharedPtr<FTabletContext> TabletContext = TabletContexts.Get(TabletContextID);
-		return TabletContext ? TabletContext->PacketPropertyHandlers : nullptr;
+		return TabletContexts.Get(TabletContextID).Get();
 	}
 
 	HRESULT FRealTimeStylusPluginBase::UpdateTabletContexts(IRealTimeStylus* RealTimeStylus, uint32 TabletContextIDsNum, const TABLET_CONTEXT_ID* TabletContextIDs)

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "SoundFileIOManagerImpl.h"
 
@@ -6,11 +7,14 @@
 
 #include "Audio.h"
 #include "AudioMixer.h"
+#include "HAL/FileManager.h"
 #include "HAL/PlatformProcess.h"
 #include "HAL/PlatformFileManager.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
 #include "Modules/ModuleManager.h"
+#include "Templates/Function.h"
+#include "Templates/UniquePtr.h"
 
 #ifndef WITH_SNDFILE_IO
 #define WITH_SNDFILE_IO (0)
@@ -314,6 +318,86 @@ namespace Audio
 		}
 	}
 
+	// Copies NumBytes at Offset in the sound file to OutBytes; false if they aren't all there.
+	using FReadSoundFileBytes = TFunctionRef<bool(int64 Offset, int32 NumBytes, uint8* OutBytes)>;
+
+	// libsndfile sizes an AIFF channel map by the channel count it has read so far and by the CHAN layout, redoing it for each
+	// CHAN, yet copies a full map out of it. Only ask when every CHAN follows a COMM and its layout covers every channel.
+	static bool CanQueryChannelMap(const FSoundFileDescription& Description, int64 FileSize, FReadSoundFileBytes ReadBytes)
+	{
+		if ((Description.FormatFlags & ESoundFileFormat::MAJOR_FORMAT_MASK) != ESoundFileFormat::AIFF)
+		{
+			return true;
+		}
+
+		constexpr int64 FirstChunkOffset = 12;
+		int32 NumChannelsReadSoFar = 0;
+		int64 Offset = FirstChunkOffset;
+		while (Offset + 8 <= FileSize)
+		{
+			uint8 Header[10];
+			if (!ReadBytes(Offset, 8, Header))
+			{
+				return false;
+			}
+
+			const uint32 ChunkSize = (static_cast<uint32>(Header[4]) << 24) | (static_cast<uint32>(Header[5]) << 16) | (static_cast<uint32>(Header[6]) << 8) | Header[7];
+			const bool bIsFormat = FMemory::Memcmp(Header, "COMM", 4) == 0;
+			const bool bIsLayout = FMemory::Memcmp(Header, "CHAN", 4) == 0;
+			if (bIsFormat || bIsLayout)
+			{
+				// The channel count leads COMM; the layout tag's low 16 bits, at its end, lead CHAN.
+				const int32 FieldOffset = bIsFormat ? 0 : 2;
+				if (ChunkSize < 4 || !ReadBytes(Offset + 8 + FieldOffset, 2, Header + 8))
+				{
+					return false;
+				}
+				const int32 NumChannels = (Header[8] << 8) | Header[9];
+				if (bIsFormat)
+				{
+					NumChannelsReadSoFar = NumChannels;
+				}
+				else if (FMath::Min(NumChannelsReadSoFar, NumChannels) < Description.NumChannels)
+				{
+					return false;
+				}
+			}
+
+			// Chunks are padded to an even size
+			Offset += 8 + static_cast<int64>(ChunkSize) + (ChunkSize & 1);
+		}
+
+		// Reached the end of the chunks with every CHAN large enough; a negative FileSize means it's unknown.
+		return FileSize >= FirstChunkOffset;
+	}
+
+	static void GetChannelMapInternal(
+		LibSoundFileHandle* FileHandle,
+		const FSoundFileDescription& Description,
+		int64 FileSize,
+		FReadSoundFileBytes ReadBytes,
+		TArray<ESoundFileChannelMap::Type>& OutChannelMap)
+	{
+		const int32 NumChannels = Description.NumChannels;
+		OutChannelMap.Init(ESoundFileChannelMap::Type::INVALID, NumChannels);
+
+		int32 Result = 0;
+		if (!SoundFileCommand)
+		{
+			UE_LOGF(LogAudioMixer, Error, "LibSoundFile failed to load symbols for SoundFileCommand.");
+		}
+		else if (CanQueryChannelMap(Description, FileSize, ReadBytes))
+		{
+			Result = SoundFileCommand(FileHandle, GET_CHANNEL_MAP_INFO, (int32*)OutChannelMap.GetData(), sizeof(int32) * NumChannels);
+		}
+
+		// Without a complete channel map from the file, use the default for its channel count
+		if (Result == 0 || OutChannelMap.Contains(ESoundFileChannelMap::Type::INVALID))
+		{
+			GetDefaultMappingsForChannelNumber(NumChannels, OutChannelMap);
+		}
+	}
+
 	static ESoundFileError::Type GetSoundDesriptionInternal(LibSoundFileHandle** OutFileHandle, const FString& FilePath, FSoundFileDescription& OutputDescription, TArray<ESoundFileChannelMap::Type>& OutChannelMap)
 	{
 		*OutFileHandle = nullptr;
@@ -348,43 +432,21 @@ namespace Audio
 			return ESoundFileError::Type::FAILED_TO_OPEN;
 		}
 
-		// Try to get a channel mapping
-		int32 NumChannels = OutputDescription.NumChannels;
-		OutChannelMap.Init(ESoundFileChannelMap::Type::INVALID, NumChannels);
-
-		int32 Result = 0;
-		if (SoundFileCommand)
+		TUniquePtr<FArchive> FileReader;
+		GetChannelMapInternal(*OutFileHandle, OutputDescription, IFileManager::Get().FileSize(*FilePath), [&FileReader, &FilePath](int64 Offset, int32 NumBytes, uint8* OutBytes)
 		{
-			Result = SoundFileCommand(*OutFileHandle, GET_CHANNEL_MAP_INFO, (int32*)OutChannelMap.GetData(), sizeof(int32)*NumChannels);
-		}
-		else
-		{
-			UE_LOGF(LogAudioMixer, Error, "LibSoundFile wasn't properly loaded with symbols for SoundFileCommand.");
-		}
-
-		// If we failed to get the file's channel map definition, then we set the default based on the number of channels
-		if (Result == 0)
-		{
-			GetDefaultMappingsForChannelNumber(NumChannels, OutChannelMap);
-		}
-		else
-		{
-			// Check to see if the channel map we did get back is filled with INVALID channels
-			bool bIsInvalid = false;
-			for (ESoundFileChannelMap::Type ChannelType : OutChannelMap)
+			if (!FileReader)
 			{
-				if (ChannelType == ESoundFileChannelMap::Type::INVALID)
-				{
-					bIsInvalid = true;
-					break;
-				}
+				FileReader.Reset(IFileManager::Get().CreateFileReader(*FilePath));
 			}
-			// If invalid, then we need to get the default channel mapping
-			if (bIsInvalid)
+			if (!FileReader || Offset < 0 || Offset + NumBytes > FileReader->TotalSize())
 			{
-				GetDefaultMappingsForChannelNumber(NumChannels, OutChannelMap);
+				return false;
 			}
-		}
+			FileReader->Seek(Offset);
+			FileReader->Serialize(OutBytes, NumBytes);
+			return !FileReader->IsError();
+		}, OutChannelMap);
 
 		return ESoundFileError::Type::NONE;
 	}
@@ -1059,7 +1121,7 @@ namespace Audio
 				return ESoundFileError::Type::INVALID_DATA;
 			}
 
-			OutLength = SoundData->GetAllocatedSize();
+			OutLength = SoundData->Num();
 
 			return ESoundFileError::Type::NONE;
 		}
@@ -1071,7 +1133,7 @@ namespace Audio
 				return ESoundFileError::Type::INVALID_DATA;
 			}
 
-			int32 DataSize = SoundData->GetAllocatedSize();
+			int32 DataSize = SoundData->Num();
 
 			SoundFileCount MaxBytes = DataSize;
 			if (MaxBytes == 0)
@@ -1124,7 +1186,7 @@ namespace Audio
 
 			SoundFileCount EndByte = CurrentIndexBytes + NumBytes;
 
-			int32 DataSize = SoundData->GetAllocatedSize();
+			int32 DataSize = SoundData->Num();
 			
 			SoundFileCount MaxBytes = DataSize;
 			if (EndByte >= MaxBytes)
@@ -1193,43 +1255,15 @@ namespace Audio
 				return SetError(ESoundFileError::Type::FAILED_TO_OPEN);
 			}
 
-			// Try to get a channel mapping
-			int32 NumChannels = Description.NumChannels;
-			ChannelMap.Init(ESoundFileChannelMap::Type::INVALID, NumChannels);
-			
-			int32 Result = 0;
-			if (SoundFileCommand)
+			GetChannelMapInternal(FileHandle, Description, SoundData->Num(), [this](int64 Offset, int32 NumBytes, uint8* OutBytes)
 			{
-				Result = SoundFileCommand(FileHandle, GET_CHANNEL_MAP_INFO, (int32*)ChannelMap.GetData(), sizeof(int32)*NumChannels);
-			}
-			else
-			{
-				UE_LOGF(LogAudioMixer, Error, "LibSoundFile failed to load symbols for SoundFileCommand.");
-			}
-
-			// If we failed to get the file's channel map definition, then we set the default based on the number of channels
-			if (Result == 0)
-			{
-				GetDefaultMappingsForChannelNumber(NumChannels, ChannelMap);
-			}
-			else
-			{
-				// Check to see if the channel map we did get back is filled with INVALID channels
-				bool bIsInvalid = false;
-				for (ESoundFileChannelMap::Type ChannelType : ChannelMap)
+				if (Offset < 0 || Offset + NumBytes > SoundData->Num())
 				{
-					if (ChannelType == ESoundFileChannelMap::Type::INVALID)
-					{
-						bIsInvalid = true;
-						break;
-					}
+					return false;
 				}
-				// If invalid, then we need to get the default channel mapping
-				if (bIsInvalid)
-				{
-					GetDefaultMappingsForChannelNumber(NumChannels, ChannelMap);
-				}
-			}
+				FMemory::Memcpy(OutBytes, SoundData->GetData() + Offset, NumBytes);
+				return true;
+			}, ChannelMap);
 
 			State.Set(ESoundFileState::INITIALIZED);
 

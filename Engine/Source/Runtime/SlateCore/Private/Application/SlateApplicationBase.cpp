@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Application/SlateApplicationBase.h"
 #include "Widgets/SWindow.h"
@@ -98,6 +99,13 @@ void FSlateApplicationBase::GetSafeZoneRatio(FMargin& SafeZoneRatio)
 		SafeZoneRatio.Right /= HalfWidth;
 		SafeZoneRatio.Bottom /= HalfHeight;
 	}
+}
+
+bool FSlateApplicationBase::IsWindowResizeByMouseBlocked() const
+{
+	// Prevent resizing when a menu is open.  This is consistent with OS behavior and prevents a number of crashes when menus
+	// stay open while resizing windows causing their parents to often be clipped (SClippingHorizontalBox)
+	return AnyMenusVisible();
 }
 
 const FHitTesting& FSlateApplicationBase::GetHitTesting() const

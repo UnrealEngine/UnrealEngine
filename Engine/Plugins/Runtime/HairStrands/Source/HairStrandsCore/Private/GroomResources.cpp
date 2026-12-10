@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "GroomResources.h"
 #include "Engine/Texture2D.h"
@@ -331,7 +332,7 @@ static void AddTranscodePass(
 	FRDGBufferRef Out,
 	const FHairTranscoding& InTranscoding)
 {
-	const FGlobalShaderMap* ShaderMap = GetGlobalShaderMap(GMaxRHIFeatureLevel);
+	const FGlobalShaderMap* ShaderMap = GetGlobalShaderMap(GMaxRHIShaderPlatform);
 
 	FHairTranscodeCS::FParameters* Parameters = GraphBuilder.AllocParameters<FHairTranscodeCS::FParameters>();
 	Parameters->TotalSizeInBytes = InTotalSizeInBytes;
@@ -1783,7 +1784,8 @@ void FHairStrandsRestRootResource::BeginInitResource()
 {
 	for (FHairStrandsLODRestRootResource* LOD : LODs)
 	{
-		::BeginInitResource(LOD);
+		// Same pipe as the release/delete in UGroomBindingAsset::ReleaseResource, which may follow before the render thread catches up
+		::BeginInitResource(LOD, &UE::RenderCommandPipe::Groom);
 	}
 }
 
@@ -1791,7 +1793,7 @@ void FHairStrandsRestRootResource::BeginUpdateResourceRHI()
 {
 	for (FHairStrandsLODRestRootResource* LOD : LODs)
 	{
-		::BeginUpdateResourceRHI(LOD);
+		::BeginUpdateResourceRHI(LOD, &UE::RenderCommandPipe::Groom);
 	}
 }
 

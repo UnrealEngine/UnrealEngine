@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 #include "GameplayTagColumn.h"
 #include "ChooserIndexArray.h"
 #include "ChooserPropertyAccess.h"
@@ -10,9 +11,9 @@
 #include UE_INLINE_GENERATED_CPP_BY_NAME(GameplayTagColumn)
 
 
-bool FGameplayTagContextProperty::GetValue(FChooserEvaluationContext& Context, const FGameplayTagContainer*& OutResult) const
+bool FGameplayTagContextProperty::GetValue(FChooserEvaluationContext& Context, FGameplayTagContainer& OutResult) const
 {
-	return Binding.GetValuePtr(Context, OutResult);
+	return Binding.GetStructValue(Context, OutResult);
 }
 
 bool FGameplayTagContextProperty::SetValue(FChooserEvaluationContext& Context, const FGameplayTagContainer& Value) const
@@ -80,21 +81,21 @@ bool FGameplayTagColumn::TestRow(int32 RowIndex, const FGameplayTagContainer& Va
 
 void FGameplayTagColumn::Filter(FChooserEvaluationContext& Context, const FChooserIndexArray& IndexListIn, FChooserIndexArray& IndexListOut) const
 {
-	const FGameplayTagContainer* Result = nullptr;
+	FGameplayTagContainer Result;
 	if (InputValue.IsValid() && InputValue.Get<FChooserParameterGameplayTagBase>().GetValue(Context,Result))
 	{
-		TRACE_CHOOSER_VALUE(Context, ToCStr(InputValue.Get<FChooserParameterBase>().GetDebugName()), Result->ToString());
+		TRACE_CHOOSER_VALUE(Context, ToCStr(InputValue.Get<FChooserParameterBase>().GetDebugName()), Result.ToString());
 
 #if WITH_EDITOR
 		if (Context.DebuggingInfo.bCurrentDebugTarget)
 		{
-			TestValue = *Result;
+			TestValue = Result;
 		}
 #endif
 
 		for (const FChooserIndexArray::FIndexData& IndexData : IndexListIn)
 		{
-			if (TestRow(IndexData.Index, *Result))
+			if (TestRow(IndexData.Index, Result))
 			{
 				IndexListOut.Push(IndexData);
 			}

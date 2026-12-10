@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 // uLang Compiler Public API
 
 #pragma once
@@ -11,7 +12,8 @@
 #include "uLang/Semantics/Definition.h"
 #include "uLang/Semantics/MemberOrigin.h"
 #include "uLang/Semantics/SemanticClass.h"
-#include "uLang/Semantics/SemanticInterface.h"
+#include "uLang/Semantics/Expression.h"
+#include "uLang/Semantics/SemanticFunction.h"
 #include "uLang/Semantics/SmallDefinitionArray.h"
 #include "uLang/Semantics/UnknownType.h"
 #include "uLang/Semantics/VisitSet.h"
@@ -247,6 +249,10 @@ public:
     // @available symbols
     CSymbol _MinUploadedAtFNVersion;
 
+    // @deprecated symbols
+    CSymbol _Message;
+    CSymbol _DiscontinuedAtFNVersion;
+
     CSymbol _VersePath;
 
 private:
@@ -335,11 +341,15 @@ public:
     UE_API const CClass* GetTaskClass() const;
     UE_API const CTypeBase* InstantiateTaskType(const CTypeBase* TypeArgument);
 
+    // Awaitable class
+    UE_API const CFunction* GetAwaitableFunction() const;
+    UE_API const CClass* GetAwaitableInterface() const;
+
     // Leaderboard class
-    UE_API const CClassDefinition* GetLeaderboardClassDefinition() const;
+    UE_API const CClass* GetLeaderboardClassDefinition() const;
 
     // Entitlement class
-    UE_API const CClassDefinition* GetEntitlementClassDefinition() const;
+    UE_API const CClass* GetEntitlementClassDefinition() const;
 
     // Attribute classes
     CClass* _attributeClass{nullptr};
@@ -376,7 +386,7 @@ public:
     CClass* _epicInternalClass{nullptr}; // <epic_internal> - member which can only be accessed in Epic code
     CClass* _localizes{nullptr};         // <localizes> - data definition or function that should resolve to a 'message' at runtime
     CClass* _ignore_unreachable{nullptr};// @ignore_unreachable - unreachable code that can be ignored
-    CClass* _deprecatedClass{nullptr};   // @deprecated - this definition is deprecated
+    CClass* _deprecatedClass{nullptr};   // @deprecated{Message,DiscontinuedAtFNVersion} - deprecation warning; optional DiscontinuedAtFNVersion turns the warning into a compile error for projects at or above that version (and requires Message to be set)
     CClass* _experimentalClass{nullptr}; // @experimental - this definition is experimental
     CClass* _persistentClass{nullptr};   // <persistent> - specify a `module_scoped_var_weak_map_key`'s related value is persistent
     CClass* _persistableClass{nullptr};  // <persistable> - `struct` may be stored in a module-scoped `var` with `persistent` key
@@ -385,7 +395,8 @@ public:
     CClass* _vmNoEffectToken{nullptr};   // @vm_no_effect_token - this native function can run without a concrete effect token
     CClass* _getterClass{nullptr};
     CClass* _setterClass{nullptr};
-    CClass* _predictsClass{nullptr};     // <predicts> - data definition that should be accessible from <predicts> contexts
+    CClass* _predictsClass{nullptr};      // <predicts> - data definition that should be accessible from <predicts> contexts
+    CClass* _predictsExternClass{nullptr};  // @predicts_extern - marks a <predicts> field whose value is replicated by another system
     CClass* _uhtComparableClass{nullptr}; // <uht_comparable> - native UHT structure that supports equality
 
     CClass* _attributeScopeAttribute{ nullptr };    // @attribscope_attribute - attribute which can be used with prefix @attr syntax
@@ -437,30 +448,34 @@ public:
         mutable TOptional<DefinitionType*> _CachedValue;
     };
 
-    TCachedIntrinsicDefinition<CClassDefinition> _editable{ *this, "/Verse.org/Simulation/editable" };
-    TCachedIntrinsicDefinition<CClassDefinition> _editable_non_concrete{ *this, "/Verse.org/Simulation/editable_non_concrete" };
+    TCachedIntrinsicDefinition<CClass> _editable{ *this, "/Verse.org/Simulation/editable" };
+    TCachedIntrinsicDefinition<CClass> _editable_non_concrete{ *this, "/Verse.org/Simulation/editable_non_concrete" };
 
-    TCachedIntrinsicDefinition<CClassDefinition> _import_as_attribute{ *this, "/Verse.org/Native/import_as_attribute" };
+    TCachedIntrinsicDefinition<CClass> _import_as_attribute{ *this, "/Verse.org/Native/import_as_attribute" };
     TCachedIntrinsicDefinition<CFunction> _import_as{ *this, "/Verse.org/Native/import_as" };
 
-    TCachedIntrinsicDefinition<CClassDefinition> _cpp_name_attribute{ *this, "/Verse.org/Native/cpp_name_attribute" };
+    TCachedIntrinsicDefinition<CClass> _cpp_name_attribute{ *this, "/Verse.org/Native/cpp_name_attribute" };
     TCachedIntrinsicDefinition<CFunction> _cpp_name{ *this, "/Verse.org/Native/cpp_name" };
 
-    TCachedIntrinsicDefinition<CClassDefinition> _doc_attribute{ *this, "/Verse.org/Native/doc_attribute" };
+    TCachedIntrinsicDefinition<CClass> _doc_attribute{ *this, "/Verse.org/Native/doc_attribute" };
 
-    TCachedIntrinsicDefinition<CClassDefinition> _message_class{ *this, "/Verse.org/Verse/message" };
+    TCachedIntrinsicDefinition<CClass> _message_class{ *this, "/Verse.org/Verse/message" };
 
     TCachedIntrinsicDefinition<CFunction> _taskFunction{ *this, "/Verse.org/Concurrency/task" };
 
-    TCachedIntrinsicDefinition<CClassDefinition> _leaderboardClassDefinition{ *this, "/Verse.org/Leaderboards/player_leaderboard" };
+    TCachedIntrinsicDefinition<CFunction> _awaitableFunction{ *this, "/Verse.org/Concurrency/awaitable" };
 
-    TCachedIntrinsicDefinition<CClassDefinition> _entitlementClassDefinition{ *this, "/Fortnite.com/Marketplace/entitlement" };
+    TCachedIntrinsicDefinition<CClass> _leaderboardClassDefinition{ *this, "/Verse.org/Leaderboards/player_leaderboard" };
 
-    TCachedIntrinsicDefinition<CClassDefinition> _agent_class{ *this, "/Verse.org/Simulation/agent" };
+    TCachedIntrinsicDefinition<CClass> _entitlementClassDefinition{ *this, "/Fortnite.com/Marketplace/entitlement" };
 
-    TCachedIntrinsicDefinition<CClassDefinition> _replicated{ *this, "/Verse.org/Temporary/EpicGamesRestricted/Network/replicated_attribute" };
+    TCachedIntrinsicDefinition<CClass> _agent_class{ *this, "/Verse.org/Simulation/agent" };
 
-    TCachedIntrinsicDefinition<CClassDefinition> _preload{ *this, "/Verse.org/Native/preload" };
+    TCachedIntrinsicDefinition<CClass> _replicated{ *this, "/Verse.org/Temporary/EpicGamesRestricted/Network/replicated_attribute" };
+
+    TCachedIntrinsicDefinition<CClass> _preload{ *this, "/Verse.org/Native/preload" };
+
+    TCachedIntrinsicDefinition<CClass> _parameterized_property_interface{*this, "/Verse.org/Assets/parameterized_property_interface"};
 
     TCachedIntrinsicDefinition<CFunction> _MakeMessageInternalFunction{ *this, "/Verse.org/Verse/MakeMessageInternal" };
     TCachedIntrinsicDefinition<CFunction> _MakeAssetFunction{ *this, "/Verse.org/Assets/MakeAsset" };
@@ -631,8 +646,6 @@ public:
 
     UE_API CInstantiatedClass& CreateInstantiatedClass(const CClass&, ETypePolarity, TArray<STypeVariableSubstitution>);
 
-    UE_API CInstantiatedInterface& CreateInstantiatedInterface(const CInterface&, ETypePolarity, TArray<STypeVariableSubstitution>);
-
     struct SExplicitTypeParam
     {
         CDataDefinition* DataDefinition;
@@ -741,11 +754,8 @@ private:
     // Floats constrained with the 'where' clause (the top float also happens to be retained here for easy hash-consing).
     TURefSet<CFloatType, CFloatType::Key> _ConstrainedFloatTypes;
 
-    // Instantiated classes
+    // Instantiated CClasses (which may be classes, structs, or interfaces).
     TURefArray<CInstantiatedClass> _InstantiatedClasses;
-
-    // Instantiated interfaces
-    TURefArray<CInstantiatedInterface> _InstantiatedInterfaces;
 
     // Default unknown type
     TUPtr<CUnknownType> _DefaultUnknownType;

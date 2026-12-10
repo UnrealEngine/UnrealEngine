@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "ActorFolders/TypedElements/ActorFolderTypedElementInterfaces.h"
 
@@ -27,6 +28,10 @@ static FAutoConsoleVariableRef CVarEnableInterface(
 
 namespace UE::Editor::ActorFolders::TypedElements::Private
 {
+	// Mirrors UE::Editor::DataStorage::ActorCompatibility::StandardActorTableName in TedsActorTableNames.h.
+	// Declared locally because UnrealEd (core engine) cannot depend on the TedsActorCompatibility plugin.
+	static const FName StandardActorTableName("Editor_StandardActorTable");
+
 	// Helper struct to contain both the FFolder and RowHandle for a folder during operations
 	struct FFolderData
 	{
@@ -230,7 +235,7 @@ bool UActorFolderElementWorldInterface::DeleteElements(TArrayView<const FTypedEl
 			for (RowHandle ChildRow : Children)
 			{
 				// Update child actors
-				if (Storage->HasColumns<FTypedElementActorTag>(ChildRow))
+				if (Storage->IsInTable(ChildRow, StandardActorTableName))
 				{
 					FTypedElementUObjectColumn* ObjectColumn = Storage->GetColumn<FTypedElementUObjectColumn>(ChildRow);
 					FTypedElementLevelColumn* LevelColumn = Storage->GetColumn<FTypedElementLevelColumn>(ChildRow);

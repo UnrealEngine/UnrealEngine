@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 #pragma once
 
 #include "Widgets/Docking/SDockTab.h"
@@ -60,8 +61,8 @@ public:
 	void ShowArchetypesView() const;
 	void ShowBreakpointsView() const;
 	void ShowProcessingGraphsView() const;
-	void ShowFragmentsView() const;
-	void ShowEntitesView() const;
+	void ShowElementsView() const;
+	void ShowEntitiesView() const;
 	void ResetLayout();
 	void ShowSelectedView() const;
 	void ShowQueryEditorView() const;
@@ -72,7 +73,7 @@ protected:
 	TSharedRef<SDockTab> SpawnToolbar(const FSpawnTabArgs& Args);
 	TSharedRef<SDockTab> SpawnProcessorsTab(const FSpawnTabArgs& Args);
 	TSharedRef<SDockTab> SpawnProcessingTab(const FSpawnTabArgs& Args);
-	TSharedRef<SDockTab> SpawnFragmentsTab(const FSpawnTabArgs& Args);
+	TSharedRef<SDockTab> SpawnElementsTab(const FSpawnTabArgs& Args);
 	TSharedRef<SDockTab> SpawnArchetypesTab(const FSpawnTabArgs& Args);
 	TSharedRef<SDockTab> SpawnBreakpointsTab(const FSpawnTabArgs& Args);
 	TSharedRef<SDockTab> SpawnEntitiesTab(const FSpawnTabArgs& Args);

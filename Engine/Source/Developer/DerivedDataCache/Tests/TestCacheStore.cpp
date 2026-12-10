@@ -67,8 +67,6 @@ private:
 		IRequestOwner& Owner,
 		FOnCacheGetChunkComplete&& OnComplete) final;
 
-	void LegacyStats(FDerivedDataCacheStatsNode& OutNode) final {}
-
 	void ExecuteOrQueue(IRequestOwner& Owner, TUniqueFunction<void (bool bCancel)>&& Function);
 
 	struct FRecord
@@ -95,6 +93,9 @@ private:
 	ECachePolicy CacheStorePolicy;
 	const ECacheStoreFlags CacheStoreFlags;
 	const ETestCacheStoreFlags TestFlags;
+
+	ICacheStoreOwner& StoreOwner;
+	FCacheStoreIndex StoreIndex;
 };
 
 class FTestCacheStore::FAsyncRequest final : public FRequestBase
@@ -138,15 +139,16 @@ private:
 
 FTestCacheStore::FTestCacheStore(const TCHAR* Name, ICacheStoreOwner& Owner, const ECacheStoreFlags Flags, const ETestCacheStoreFlags InTestFlags)
 	: CacheStorePolicy(ECachePolicy::None)
-	, CacheStoreFlags(Flags | ECacheStoreFlags::NativeAsync)
+	, CacheStoreFlags(Flags)
 	, TestFlags(InTestFlags)
+	, StoreOwner(Owner)
 {
 	CacheStorePolicy |= EnumHasAllFlags(Flags, ECacheStoreFlags::Query | ECacheStoreFlags::Local) ? ECachePolicy::QueryLocal : ECachePolicy::None;
 	CacheStorePolicy |= EnumHasAllFlags(Flags, ECacheStoreFlags::Store | ECacheStoreFlags::Local) ? ECachePolicy::StoreLocal : ECachePolicy::None;
 	CacheStorePolicy |= EnumHasAllFlags(Flags, ECacheStoreFlags::Query | ECacheStoreFlags::Remote) ? ECachePolicy::QueryRemote : ECachePolicy::None;
 	CacheStorePolicy |= EnumHasAllFlags(Flags, ECacheStoreFlags::Store | ECacheStoreFlags::Remote) ? ECachePolicy::StoreRemote : ECachePolicy::None;
 
-	Owner.Add({Name}, this, CacheStoreFlags);
+	StoreIndex = Owner.Add({Name}, this, CacheStoreFlags);
 }
 
 FTestCacheStore::~FTestCacheStore()

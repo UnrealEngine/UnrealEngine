@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*==============================================================================
 FNiagaraGpuComputeDispatch.h: Queueing and batching for Niagara simulation;
@@ -295,16 +296,12 @@ private:
 	};
 	FCachedViewInitOptions CachedViewInitOptions;
 
-	// Cached info for distance fields
+	// Cached info for distance fields, resources are recovered per pass as the pool can release them between renders
 	struct FCachedDistanceFieldData
 	{
 		bool								bCacheValid = false;
 		bool								bValidForPass = false;
-		FRHITexture*						PageAtlasTexture = nullptr;
-		FRHITexture*						CoverageAtlasTexture = nullptr;
-		FRDGPooledBuffer*					PageObjectGridBuffer = nullptr;
-		FRHITexture*						PageTableTexture = nullptr;
-		FRHITexture*						MipTexture = nullptr;
+		uint32								ViewKey = 0;
 		FGlobalDistanceFieldParameterData	GDFParameterData;
 	};
 	FCachedDistanceFieldData			CachedGDFData;

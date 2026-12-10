@@ -33,10 +33,23 @@ using IdDecorationsList =
 // See optimizer.hpp for documentation.
 class RemoveDuplicatesPass : public Pass {
  public:
+
+  // UE Change Begin: Strip duplicate decorations (RelaxedPrecision)
+  // produced when the loop unroller clones bodies
+  RemoveDuplicatesPass(bool decorations_only = false)
+      : Pass(), decorations_only_(decorations_only)	{}
+  const bool decorations_only_;
+  // UE Change End: Strip duplicate decorations (RelaxedPrecision)
+  // produced when the loop unroller clones bodies
+
   const char* name() const override { return "remove-duplicates"; }
   Status Process() override;
 
  private:
+  // Remove duplicate extensions from the module
+  //
+  // Returns true if the module was modified, false otherwise.
+  bool RemoveDuplicateExtensions() const;
   // Remove duplicate capabilities from the module
   //
   // Returns true if the module was modified, false otherwise.

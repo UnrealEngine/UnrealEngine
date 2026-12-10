@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "DeviceProfiles/DeviceProfileMatching.h"
 #include "DeviceProfiles/DeviceProfileManager.h"
@@ -499,7 +500,7 @@ static bool EvaluateMatch(IDeviceProfileSelectorModule* DPSelectorModule, const 
 
 // Convert a string of fragment names to a FSelectedFragmentProperties array.
 // FragmentName1,FragmentName2,[optionaltag]FragmentName3, etc.
-static TArray<FSelectedFragmentProperties> FragmentStringToFragmentProperties(const FString& FragmentString)
+TArray<FSelectedFragmentProperties> UDeviceProfileManager::FragmentStringToFragmentProperties(const FString& FragmentString)
 {
 	TArray<FSelectedFragmentProperties> FragmentPropertiesList;
 	TArray<FString> AppendedFragments;
@@ -680,7 +681,7 @@ TArray<FString> UDeviceProfileManager::FindAllReferencedFragmentsFromMatchedRule
 	UE_CLOGF(DPMatchingErrorOutput.NumErrors > 0, LogInit, Error, "DeviceProfileMatching: %d Error(s) encountered while processing FindAllReferencedFragments for %ls", DPMatchingErrorOutput.NumErrors, *ParentDP);
 
 	AllAppendableFragments = RemoveAllWhiteSpace(AllAppendableFragments);
-	TArray<FSelectedFragmentProperties> AllFragmentsSeen = FragmentStringToFragmentProperties(AllAppendableFragments);
+	TArray<FSelectedFragmentProperties> AllFragmentsSeen = UDeviceProfileManager::FragmentStringToFragmentProperties(AllAppendableFragments);
 	TArray<FString> UniqueMatchedFragments;
 
 	// Return a unique list of the referenced fragments (including tagged/disabled)
@@ -721,7 +722,7 @@ TArray<FSelectedFragmentProperties> UDeviceProfileManager::FindMatchingFragments
 	SelectedFragments = RemoveAllWhiteSpace(SelectedFragments);
 
 	UE_CLOGF(!SelectedFragments.IsEmpty(), LogInit, Log, "MatchesRules:Fragment string %ls", *SelectedFragments);
-	TArray<FSelectedFragmentProperties> MatchedFragments = FragmentStringToFragmentProperties(SelectedFragments);
+	TArray<FSelectedFragmentProperties> MatchedFragments = UDeviceProfileManager::FragmentStringToFragmentProperties(SelectedFragments);
 
 	UE_CLOGF(MatchedFragments.Num()>0, LogInit, Log, "MatchesRules: MatchedFragments:");
 	for (FSelectedFragmentProperties& MatchedFrag : MatchedFragments)

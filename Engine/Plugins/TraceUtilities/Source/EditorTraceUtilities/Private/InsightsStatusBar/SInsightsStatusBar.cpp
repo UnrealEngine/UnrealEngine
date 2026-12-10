@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "SInsightsStatusBar.h"
 
@@ -113,9 +114,13 @@ void RegisterInsightsStatusWidgetWithToolMenu()
 
 	FToolMenuSection& InsightsSection = Menu->AddSection(TEXT("Insights"), FText::GetEmpty(), FToolMenuInsert(NAME_None, EToolMenuInsertType::First));
 
-	InsightsSection.AddEntry(
-		FToolMenuEntry::InitWidget(TEXT("InsightsStatusBar"), CreateInsightsStatusBarWidget(), FText::GetEmpty(), true, false)
-	);
+	InsightsSection.AddDynamicEntry(TEXT("InsightsStatusBar"), FNewToolMenuSectionDelegate::CreateLambda(
+		[](FToolMenuSection& InSection)
+		{
+			InSection.AddEntry(
+				FToolMenuEntry::InitWidget(TEXT("InsightsStatusBar"), CreateInsightsStatusBarWidget(), FText::GetEmpty(), true, false)
+			);
+		}));
 }
 
 void SInsightsStatusBarWidget::Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime)

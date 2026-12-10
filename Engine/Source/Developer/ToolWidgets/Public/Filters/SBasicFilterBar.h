@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -66,6 +67,15 @@ enum class EFilterPillStyle : uint8
 /** Forward declaration for a helper struct used to activate external filters */
 template<typename FilterType>
 struct FFrontendFilterExternalActivationHelper;
+
+template<typename FilterType>
+class SBasicFilterBar;
+
+template <typename FilterType>
+struct TWidgetTypeTraits<SBasicFilterBar<FilterType>>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
 
 /**
 * A Basic Filter Bar widget, which can be used to filter items of type [FilterType] given a list of custom filters

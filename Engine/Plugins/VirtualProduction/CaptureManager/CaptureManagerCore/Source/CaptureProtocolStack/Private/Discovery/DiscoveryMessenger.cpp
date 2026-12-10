@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Discovery/DiscoveryMessenger.h"
 
@@ -18,10 +19,11 @@ FDiscoveryMessenger::~FDiscoveryMessenger()
 
 TProtocolResult<void> FDiscoveryMessenger::Start()
 {
-	CPS_CHECK_VOID_RESULT(Communication.Start());
-
+	// Bind before starting: the dispatch thread reads this handler as soon as packets arrive.
 	Communication.SetReceiveHandler(
 		FDiscoveryCommunication::FOnPacketReceived::CreateRaw(this, &FDiscoveryMessenger::OnPacketArrived));
+
+	CPS_CHECK_VOID_RESULT(Communication.Start());
 
 	return ResultOk;
 }

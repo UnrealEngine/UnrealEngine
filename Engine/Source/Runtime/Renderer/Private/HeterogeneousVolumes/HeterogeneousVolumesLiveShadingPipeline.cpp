@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "CoreMinimal.h"
 #include "BlueNoise.h"
@@ -2703,7 +2704,7 @@ bool RenderVolumetricShadowMapForLightWithLiveShading(
 					const FProjectedShadowInfo* ProjectedShadowInfo = HeterogeneousVolumes::GetProjectedShadowInfo(VisibleLightInfo, ShadowIndex);
 					FShadowCascadeSettings ShadowCascadeSettings;
 					bool IsPrecomputedLightingValid = false;
-					LightSceneInfo->Proxy->GetShadowSplitBounds(View, ProjectedShadowInfo->CascadeSettings.ShadowSplitIndex, IsPrecomputedLightingValid, &ShadowCascadeSettings);
+					GetShadowSplitBounds(*LightSceneInfo, View, ProjectedShadowInfo->CascadeSettings.ShadowSplitIndex, IsPrecomputedLightingValid, &ShadowCascadeSettings);
 
 					float DepthSpan = ShadowCascadeSettings.SplitFar - ShadowCascadeSettings.SplitNear;
 					float QuantizeDepthSpan = FMath::FloorToDouble(DepthSpan);

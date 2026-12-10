@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "USDLevelSequenceHelper.h"
 
@@ -72,7 +73,6 @@
 #include "MovieSceneTimeHelpers.h"
 #include "MovieSceneTrack.h"
 #include "Rigs/FKControlRig.h"
-#include "RigVMBlueprintGeneratedClass.h"
 #include "Sections/MovieSceneAudioSection.h"
 #include "Sections/MovieSceneFloatSection.h"
 #include "Sections/MovieSceneSubSection.h"
@@ -97,7 +97,7 @@
 #include "Widgets/Notifications/SNotificationList.h"
 
 #if WITH_EDITOR
-#include "ControlRigBlueprintLegacy.h"
+#include "ControlRigAssetReferenceLibrary.h"
 #include "Editor.h"
 #include "Editor/TransBuffer.h"
 #include "Exporters/AnimSeqExportOption.h"
@@ -283,7 +283,7 @@ namespace UE::USDLevelSequenceHelper::Private
 	bool BakeToControlRig(
 		UWorld* World,
 		ULevelSequence* LevelSequence,
-		UClass* InClass,
+		const FControlRigAssetStrongReference& InRigReference,
 		UAnimSequence* AnimSequence,
 		USkeletalMeshComponent* SkeletalMeshComp,
 		UAnimSeqExportOption* ExportOptions,
@@ -380,10 +380,11 @@ namespace UE::USDLevelSequenceHelper::Private
 
 		if (Track)
 		{
-			FString ObjectName = InClass->GetName();
+			FString ObjectName = InRigReference.GetName();
 			ObjectName.RemoveFromEnd(TEXT("_C"));
-			UControlRig* ControlRig = NewObject<UControlRig>(Track, InClass, FName(*ObjectName), RF_Transactional);
-			if (InClass != UFKControlRig::StaticClass() && !ControlRig->SupportsEvent(TEXT("Backwards Solve")))
+			UControlRig* ControlRig = InRigReference.CreateInstance(Track, FName(*ObjectName), RF_Transactional);
+			if (!ControlRig ||
+				(InRigReference.GetBlueprintClass() != UFKControlRig::StaticClass() && !ControlRig->SupportsEvent(TEXT("Backwards Solve"))))
 			{
 				MovieScene->RemoveTrack(*Track);
 				goto cleanup;
@@ -1892,7 +1893,7 @@ void FUsdLevelSequenceHelperImpl::RemoveSubSequenceSection(ULevelSequence& Seque
 		if (UMovieSceneSection* SubSection = FindSubSequenceSection(Sequence, SubSequence))
 		{
 			SubTrack->Modify();
-			SubTrack->RemoveSection(*SubSection);
+			SubTrack->UMovieSceneTrack::RemoveSection(*SubSection);
 
 			DirtySequenceHierarchyCache();
 		}
@@ -3844,37 +3845,42 @@ void FUsdLevelSequenceHelperImpl::UpdateControlRigTracks(UUsdPrimTwin& PrimTwin)
 			}
 		}
 
-		UClass* ControlRigClass = nullptr;
+		FControlRigAssetStrongReference ControlRigReference;
 		if (bIsFKControlRig)
 		{
-			ControlRigClass = UFKControlRig::StaticClass();
+			ControlRigReference = FControlRigAssetStrongReference(TSubclassOf<UControlRig>(UFKControlRig::StaticClass()));
 		}
 		else
 		{
-			FString ControlRigBPPath;
+			FString ControlRigPath;
 			if (UE::FUsdAttribute Attr = PrimWithSchema.GetAttribute(*UsdToUnreal::ConvertToken(UnrealIdentifiers::UnrealControlRigPath)))
 			{
 				UE::FVtValue Value;
 				if (Attr.Get(Value) && !Value.IsEmpty())
 				{
-					ControlRigBPPath = UsdUtils::Stringify(Value);
+					ControlRigPath = UsdUtils::Stringify(Value);
 				}
 			}
 
-			if (UControlRigBlueprint* BP = Cast<UControlRigBlueprint>(FSoftObjectPath(ControlRigBPPath).TryLoad()))
+			// A Control Rig Blueprint, its generated class, or a Blueprint Independent Control Rig asset
+			if (!ControlRigPath.IsEmpty())
 			{
-				ControlRigClass = BP->GetRigVMBlueprintGeneratedClass();
+				ControlRigReference = UControlRigAssetReferenceLibrary::GetStrongReferenceFromAsset(FSoftObjectPath(ControlRigPath).TryLoad());
+				if (!ControlRigReference.IsValid())
+				{
+					USD_LOG_WARNING(TEXT("Failed to load Control Rig '%s' for prim '%s'"), *ControlRigPath, *PrimPath.GetString());
+				}
 			}
 		}
 
-		if (ControlRigClass)
+		if (ControlRigReference.IsValid())
 		{
 			UAnimSeqExportOption* NewOptions = NewObject<UAnimSeqExportOption>();
 
 			UE::USDLevelSequenceHelper::Private::BakeToControlRig(
 				ComponentToBind->GetWorld(),
 				SkelAnimationSequence,
-				ControlRigClass,
+				ControlRigReference,
 				AnimSequence,
 				ComponentToBind,
 				NewOptions,

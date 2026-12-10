@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 	GPUProfiler.h: Hierarchical GPU Profiler.
@@ -537,6 +538,12 @@ namespace UE::RHI::GPUProfiler
 	#if STATS
 		TStatId GetStatId(FQueue Queue, EType Type);
 	#endif
+
+		// Per-frame busy time observer for one named GPU stat. Single slot. Fires from the
+		// end-of-pipe task (any taskgraph worker) at the end of each frame the stat ran,
+		// busy time summed across all queues/GPUs. NAME_None or unbound Fn clears.
+		using FGlobalObserverFn = TFunction<void(double BusyMs)>;
+		static RHI_API void SetGlobalObserver(FName WatchedName, FGlobalObserverFn Fn);
 	};
 
 	template <typename TNameProvider>
@@ -563,6 +570,20 @@ namespace UE::RHI::GPUProfiler
 	RHI_API bool IsProfiling();
 
 	RHI_API bool ShouldProfileNextFrame();
+
+#if WITH_PROFILEGPU
+	/** Callback invoked from the profiler's EOP task when a ProfileGPU frame completes.
+	 *  Receives the JSON array string of per-node timing data. Called on a worker thread. */
+	using FProfileCaptureCallback = TFunction<void(FString&&)>;
+
+	/** Sets a one-shot callback for the next completed profile frame.
+	 *  Automatically cleared after invocation. Thread-safe. */
+	RHI_API void SetProfileCaptureCallback(FProfileCaptureCallback Callback);
+
+	/** Triggers GPU profiling for the next frame via the standard frame-boundary mechanism.
+	 *  ShouldProfileNextFrame() will return true at the next RHIEndFrame. */
+	RHI_API void ProfileNextFrame();
+#endif // WITH_PROFILEGPU
 }
 
 //

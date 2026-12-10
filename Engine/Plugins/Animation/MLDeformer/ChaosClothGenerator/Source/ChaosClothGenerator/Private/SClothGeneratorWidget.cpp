@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "SClothGeneratorWidget.h"
 
@@ -168,7 +169,10 @@ namespace UE::Chaos::ClothGenerator
 						TWeakObjectPtr<UClothGeneratorProperties> Properties = Private::GetProperties(DetailBuilder);
 						const UObject* const NamingAsset = Properties.IsValid() ? Properties->SkeletalMeshAsset.Get() : nullptr;
 						UGeometryCache* const NewGeometryCache = Private::NewGeometryCacheDialog(NamingAsset);
-						Property->SetValue(NewGeometryCache);
+						if (NewGeometryCache)
+						{
+							Property->SetValue(NewGeometryCache);
+						}
 						return FReply::Handled();
 					})
 				]

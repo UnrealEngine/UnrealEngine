@@ -1,4 +1,5 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "FilterUtils.h"
 
@@ -10,6 +11,8 @@
 #include "CurveModel.h"
 #include "Modification/Utils/ScopedCurveChange.h"
 #include "Templates/SharedPointer.h"
+
+DEFINE_LOG_CATEGORY(LogCurveEditorFilter);
 
 namespace UE::CurveEditor::FilterUtils
 {

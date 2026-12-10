@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -191,7 +192,8 @@ public:
 	PixelType BilinearSample(const FVector2d& PixelCoords, const PixelType& InvalidValue) const
 	{
 		const FVector2i Max = FVector2i(Dimensions.GetWidth(), Dimensions.GetHeight());
-		if (PixelCoords.X < 0.0 || PixelCoords.X > Max.X || PixelCoords.Y < 0.0 || PixelCoords.Y > Max.Y)
+		// Negated so NaN coordinates are rejected too
+		if (!(PixelCoords.X >= 0.0 && PixelCoords.X <= Max.X && PixelCoords.Y >= 0.0 && PixelCoords.Y <= Max.Y))
 		{
 			return InvalidValue;
 		}
@@ -258,8 +260,9 @@ public:
 	PixelType NearestSampleUV(const FVector2d& UVCoords) const
 	{
 		const FVector2d UV = GetTiledUV<TilingMethod>(UVCoords);
-		const int X = (int)(UV.X * (double)Dimensions.GetWidth());
-		const int Y = (int)(UV.Y * (double)Dimensions.GetHeight());
+		// UV = 1 maps to the dimension itself, so clamp to the last pixel
+		const int X = (int)FMath::Clamp(UV.X * (double)Dimensions.GetWidth(), 0.0, (double)(Dimensions.GetWidth() - 1));
+		const int Y = (int)FMath::Clamp(UV.Y * (double)Dimensions.GetHeight(), 0.0, (double)(Dimensions.GetHeight() - 1));
 		return GetPixel(X, Y);
 	}
 
@@ -343,12 +346,15 @@ protected:
 		FVector2d UV(UVCoords);
 		if constexpr (TilingMethod == EImageTilingMethod::Wrap)
 		{
-			UV = UV - FVector2d(FMathd::Floor(UV.X), FMathd::Floor(UV.Y));
+			// Non-finite coordinates map to 0
+			UV.X = FMathd::IsFinite(UV.X) ? UV.X - FMathd::Floor(UV.X) : 0.0;
+			UV.Y = FMathd::IsFinite(UV.Y) ? UV.Y - FMathd::Floor(UV.Y) : 0.0;
 		}
 		else // TilingMethod == EImageTilingMethod::Clamp
 		{
-			UV.X = FMathd::Clamp(UV.X, 0.0, 1.0);
-			UV.Y = FMathd::Clamp(UV.Y, 0.0, 1.0);
+			// NaN maps to 0; infinities clamp to the edges
+			UV.X = FMathd::IsNaN(UV.X) ? 0.0 : FMathd::Clamp(UV.X, 0.0, 1.0);
+			UV.Y = FMathd::IsNaN(UV.Y) ? 0.0 : FMathd::Clamp(UV.Y, 0.0, 1.0);
 		}
 		return UV;
 	}

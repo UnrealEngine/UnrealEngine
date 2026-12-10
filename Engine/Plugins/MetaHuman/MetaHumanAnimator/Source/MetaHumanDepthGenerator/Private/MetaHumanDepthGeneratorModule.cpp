@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "MetaHumanDepthGeneratorModule.h"
 #include "CaptureData.h"
@@ -17,6 +18,8 @@
 void FMetaHumanDepthGeneratorModule::StartupModule()
 {
 	FCoreDelegates::GetOnPostEngineInit().Add(FSimpleDelegate::CreateRaw(this, &FMetaHumanDepthGeneratorModule::PostEngineInit));
+
+	ToolsetRegistration.Emplace(UMetaHumanDepthGenerator::StaticClass());
 
 	UToolMenu* Menu = UE::ContentBrowser::ExtendToolMenu_AssetContextMenu(UFootageCaptureData::StaticClass());
 	FToolMenuSection& Section = Menu->FindOrAddSection("GetAssetActions");
@@ -48,6 +51,7 @@ void FMetaHumanDepthGeneratorModule::StartupModule()
 
 void FMetaHumanDepthGeneratorModule::ShutdownModule()
 {
+	ToolsetRegistration.Reset();
 	FCoreDelegates::GetOnPostEngineInit().RemoveAll(this);
 }
 

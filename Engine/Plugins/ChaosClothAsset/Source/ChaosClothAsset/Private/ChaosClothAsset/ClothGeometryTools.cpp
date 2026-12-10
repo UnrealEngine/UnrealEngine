@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "ChaosClothAsset/ClothGeometryTools.h"
 #include "ChaosClothAsset/ClothCollectionGroup.h"
@@ -1488,48 +1489,41 @@ namespace UE::Chaos::ClothAsset
 		}
 	}
 
-	bool FClothGeometryTools::ConvertSelectionToNewGroupType(const TSharedRef<const FManagedArrayCollection>& ClothCollection, const FName& SelectionName, const FName& GroupName, bool bSecondarySelection, TSet<int32>& OutSelectionSet)
+	bool FClothGeometryTools::ConvertSelectionToNewGroupType(const TSharedRef<const FManagedArrayCollection>& ClothCollection, const TSet<int32>& InSelectionSet, const FName& SourceGroupName, const FName& TargetGroupName, TSet<int32>& OutSelectionSet)
 	{
-		FCollectionClothSelectionConstFacade SelectionFacade(ClothCollection);
 		FCollectionClothConstFacade ClothFacade(ClothCollection);
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		if (!SelectionFacade.IsValid() || !ClothFacade.IsValid() || (bSecondarySelection ? !SelectionFacade.HasSelectionSecondarySet(SelectionName) : !SelectionFacade.HasSelection(SelectionName)))
+		if (!ClothFacade.IsValid())
 		{
 			return false;
 		}
 
-		const TSet<int32>& OrigSelectionSet = bSecondarySelection ? SelectionFacade.GetSelectionSecondarySet(SelectionName) : SelectionFacade.GetSelectionSet(SelectionName);
-		const FName OrigSelectionGroup = bSecondarySelection ? SelectionFacade.GetSelectionSecondaryGroup(SelectionName) : SelectionFacade.GetSelectionGroup(SelectionName);
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
-		if (OrigSelectionGroup == GroupName)
+		if (SourceGroupName == TargetGroupName)
 		{
-			OutSelectionSet = OrigSelectionSet;
+			OutSelectionSet = InSelectionSet;
 			return true;
 		}
 
-		auto ConvertVerticesToFaces = [&OrigSelectionSet, &OutSelectionSet](const TConstArrayView<FIntVector3>& Indices)
+		auto ConvertVerticesToFaces = [&InSelectionSet, &OutSelectionSet](const TConstArrayView<FIntVector3>& Indices)
 		{
 			OutSelectionSet.Reset();
-			OutSelectionSet.Reserve(OrigSelectionSet.Num());
+			OutSelectionSet.Reserve(InSelectionSet.Num());
 			for (int32 FaceIndex = 0; FaceIndex < Indices.Num(); ++FaceIndex)
 			{
 				const FIntVector3& Element = Indices[FaceIndex];
-				if (OrigSelectionSet.Contains(Element[0]) &&
-					OrigSelectionSet.Contains(Element[1]) &&
-					OrigSelectionSet.Contains(Element[2]))
+				if (InSelectionSet.Contains(Element[0]) &&
+					InSelectionSet.Contains(Element[1]) &&
+					InSelectionSet.Contains(Element[2]))
 				{
 					OutSelectionSet.Add(FaceIndex);
 				}
 			}
 		};
 
-
-		auto ConvertFacesToVertices = [&OrigSelectionSet, &OutSelectionSet](const TConstArrayView<FIntVector3>& Indices)
+		auto ConvertFacesToVertices = [&InSelectionSet, &OutSelectionSet](const TConstArrayView<FIntVector3>& Indices)
 		{
 			OutSelectionSet.Reset();
-			OutSelectionSet.Reserve(OrigSelectionSet.Num());
-			for (const int32 FaceIndex : OrigSelectionSet)
+			OutSelectionSet.Reserve(InSelectionSet.Num());
+			for (const int32 FaceIndex : InSelectionSet)
 			{
 				if (Indices.IsValidIndex(FaceIndex))
 				{
@@ -1538,7 +1532,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 					OutSelectionSet.Add(Indices[FaceIndex][2]);
 				}
 			}
-		};	
+		};
 
 		auto AppendElementRange = [&OutSelectionSet](const int32 StartIndex, const int32 NumElements)
 		{
@@ -1549,19 +1543,19 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			}
 		};
 
-		if (OrigSelectionGroup == ClothCollectionGroup::SimVertices2D)
+		if (SourceGroupName == ClothCollectionGroup::SimVertices2D)
 		{
-			if (GroupName == ClothCollectionGroup::SimFaces)
+			if (TargetGroupName == ClothCollectionGroup::SimFaces)
 			{
 				ConvertVerticesToFaces(ClothFacade.GetSimIndices2D());
 				return true;
 			}
-			else if (GroupName == ClothCollectionGroup::SimVertices3D)
+			else if (TargetGroupName == ClothCollectionGroup::SimVertices3D)
 			{
 				const TConstArrayView<int32> SimVertex3DLookup = ClothFacade.GetSimVertex3DLookup();
 				OutSelectionSet.Reset();
-				OutSelectionSet.Reserve(OrigSelectionSet.Num());
-				for (const int32 OrigSelection : OrigSelectionSet)
+				OutSelectionSet.Reserve(InSelectionSet.Num());
+				for (const int32 OrigSelection : InSelectionSet)
 				{
 					if (SimVertex3DLookup.IsValidIndex(OrigSelection))
 					{
@@ -1571,19 +1565,19 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 				return true;
 			}
 		}
-		else if (OrigSelectionGroup == ClothCollectionGroup::SimVertices3D)
+		else if (SourceGroupName == ClothCollectionGroup::SimVertices3D)
 		{
-			if (GroupName == ClothCollectionGroup::SimFaces)
+			if (TargetGroupName == ClothCollectionGroup::SimFaces)
 			{
 				ConvertVerticesToFaces(ClothFacade.GetSimIndices3D());
 				return true;
 			}
-			else if (GroupName == ClothCollectionGroup::SimVertices2D)
+			else if (TargetGroupName == ClothCollectionGroup::SimVertices2D)
 			{
 				const TConstArrayView<TArray<int32>> SimVertex2DLookup = ClothFacade.GetSimVertex2DLookup();
 				OutSelectionSet.Reset();
-				OutSelectionSet.Reserve(OrigSelectionSet.Num());
-				for (const int32 OrigSelection : OrigSelectionSet)
+				OutSelectionSet.Reserve(InSelectionSet.Num());
+				for (const int32 OrigSelection : InSelectionSet)
 				{
 					if (SimVertex2DLookup.IsValidIndex(OrigSelection))
 					{
@@ -1596,26 +1590,26 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 				return true;
 			}
 		}
-		else if (OrigSelectionGroup == ClothCollectionGroup::SimFaces)
+		else if (SourceGroupName == ClothCollectionGroup::SimFaces)
 		{
-			if (GroupName == ClothCollectionGroup::SimVertices2D)
+			if (TargetGroupName == ClothCollectionGroup::SimVertices2D)
 			{
 				ConvertFacesToVertices(ClothFacade.GetSimIndices2D());
 				return true;
 			}
-			else if (GroupName == ClothCollectionGroup::SimVertices3D)
+			else if (TargetGroupName == ClothCollectionGroup::SimVertices3D)
 			{
 				ConvertFacesToVertices(ClothFacade.GetSimIndices3D());
 				return true;
 			}
 		}
-		else if (OrigSelectionGroup == ClothCollectionGroup::SimPatterns)
+		else if (SourceGroupName == ClothCollectionGroup::SimPatterns)
 		{
 			const int32 NumSimPatterns = ClothFacade.GetNumSimPatterns();
-			if (GroupName == ClothCollectionGroup::SimFaces)
+			if (TargetGroupName == ClothCollectionGroup::SimFaces)
 			{
 				OutSelectionSet.Reset();
-				for (const int32 PatternIndex : OrigSelectionSet)
+				for (const int32 PatternIndex : InSelectionSet)
 				{
 					if (PatternIndex >= 0 && PatternIndex < NumSimPatterns)
 					{
@@ -1625,10 +1619,10 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 				}
 				return true;
 			}
-			else if (GroupName == ClothCollectionGroup::SimVertices2D)
+			else if (TargetGroupName == ClothCollectionGroup::SimVertices2D)
 			{
 				OutSelectionSet.Reset();
-				for (const int32 PatternIndex : OrigSelectionSet)
+				for (const int32 PatternIndex : InSelectionSet)
 				{
 					if (PatternIndex >= 0 && PatternIndex < NumSimPatterns)
 					{
@@ -1638,10 +1632,10 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 				}
 				return true;
 			}
-			else if (GroupName == ClothCollectionGroup::SimVertices3D)
+			else if (TargetGroupName == ClothCollectionGroup::SimVertices3D)
 			{
 				OutSelectionSet.Reset();
-				for (const int32 PatternIndex : OrigSelectionSet)
+				for (const int32 PatternIndex : InSelectionSet)
 				{
 					if (PatternIndex >= 0 && PatternIndex < NumSimPatterns)
 					{
@@ -1660,29 +1654,29 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 				return true;
 			}
 		}
-		else if (OrigSelectionGroup == ClothCollectionGroup::RenderVertices)
+		else if (SourceGroupName == ClothCollectionGroup::RenderVertices)
 		{
-			if (GroupName == ClothCollectionGroup::RenderFaces)
+			if (TargetGroupName == ClothCollectionGroup::RenderFaces)
 			{
 				ConvertVerticesToFaces(ClothFacade.GetRenderIndices());
 				return true;
 			}
 		}
-		else if (OrigSelectionGroup == ClothCollectionGroup::RenderFaces)
+		else if (SourceGroupName == ClothCollectionGroup::RenderFaces)
 		{
-			if (GroupName == ClothCollectionGroup::RenderVertices)
+			if (TargetGroupName == ClothCollectionGroup::RenderVertices)
 			{
 				ConvertFacesToVertices(ClothFacade.GetRenderIndices());
 				return true;
 			}
 		}
-		else if (OrigSelectionGroup == ClothCollectionGroup::RenderPatterns)
+		else if (SourceGroupName == ClothCollectionGroup::RenderPatterns)
 		{
 			const int32 NumRenderPatterns = ClothFacade.GetNumRenderPatterns();
-			if (GroupName == ClothCollectionGroup::RenderFaces)
+			if (TargetGroupName == ClothCollectionGroup::RenderFaces)
 			{
 				OutSelectionSet.Reset();
-				for (const int32 PatternIndex : OrigSelectionSet)
+				for (const int32 PatternIndex : InSelectionSet)
 				{
 					if (PatternIndex >= 0 && PatternIndex < NumRenderPatterns)
 					{
@@ -1692,10 +1686,10 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 				}
 				return true;
 			}
-			else if (GroupName == ClothCollectionGroup::RenderVertices)
+			else if (TargetGroupName == ClothCollectionGroup::RenderVertices)
 			{
 				OutSelectionSet.Reset();
-				for (const int32 PatternIndex : OrigSelectionSet)
+				for (const int32 PatternIndex : InSelectionSet)
 				{
 					if (PatternIndex >= 0 && PatternIndex < NumRenderPatterns)
 					{
@@ -1708,6 +1702,22 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		}
 
 		return false;
+	}
+
+	bool FClothGeometryTools::ConvertSelectionToNewGroupType(const TSharedRef<const FManagedArrayCollection>& ClothCollection, const FName& SelectionName, const FName& GroupName, bool bSecondarySelection, TSet<int32>& OutSelectionSet)
+	{
+		FCollectionClothSelectionConstFacade SelectionFacade(ClothCollection);
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		if (!SelectionFacade.IsValid() || (bSecondarySelection ? !SelectionFacade.HasSelectionSecondarySet(SelectionName) : !SelectionFacade.HasSelection(SelectionName)))
+		{
+			return false;
+		}
+
+		const TSet<int32>& OrigSelectionSet = bSecondarySelection ? SelectionFacade.GetSelectionSecondarySet(SelectionName) : SelectionFacade.GetSelectionSet(SelectionName);
+		const FName OrigSelectionGroup = bSecondarySelection ? SelectionFacade.GetSelectionSecondaryGroup(SelectionName) : SelectionFacade.GetSelectionGroup(SelectionName);
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+		return ConvertSelectionToNewGroupType(ClothCollection, OrigSelectionSet, OrigSelectionGroup, GroupName, OutSelectionSet);
 	}
 
 	bool FClothGeometryTools::ConvertSelectionToNewGroupType(const TSharedRef<const FManagedArrayCollection>& ClothCollection, const FName& SelectionName, const FName& GroupName, TSet<int32>& OutSelectionSet)

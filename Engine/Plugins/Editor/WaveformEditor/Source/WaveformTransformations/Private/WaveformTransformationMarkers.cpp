@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "WaveformTransformationMarkers.h"
 
@@ -601,24 +602,7 @@ void UWaveformTransformationMarkers::SetLoopPreviewing()
 			// Update LoopRegion Preview window if a loop is selected and the user edits the loop bounds using the properties window
 			if (IsLoopRegionActive() && Markers->SelectedCue == CuePoint.CuePointID)
 			{
-				check(SampleRate > 0.f);
-				check(EndLoopTime > 0.0);
-
-				const int64 StartLoopFramePos = (StartLoopTime * SampleRate);
-				const int64 EndLoopFramePos = (EndLoopTime * SampleRate);
-
-				if (CuePoint.FramePosition != StartLoopFramePos)
-				{
-					StartLoopTime = static_cast<float>(FMath::Max(0, CuePoint.FramePosition - StartFrameOffset)) / SampleRate;
-					check(StartLoopTime >= 0);
-					bTransformationChanged = true;
-				}
-
-				if (CuePoint.FramePosition + CuePoint.FrameLength != EndLoopFramePos)
-				{
-					EndLoopTime = static_cast<float>(CuePoint.FramePosition + CuePoint.FrameLength) / SampleRate;
-					bTransformationChanged = true;
-				}
+				bTransformationChanged |= AdjustLoopPreviewIfNotAligned();
 			}
 		}
 	}
@@ -660,28 +644,32 @@ bool UWaveformTransformationMarkers::AdjustLoopPreviewIfNotAligned()
 
 	check(SampleRate > 0.f);
 
-	const int64 StartLoopFramePos = static_cast<int64>(StartLoopTime * SampleRate);
-	const int64 EndLoopFramePos = static_cast<int64>(EndLoopTime * SampleRate);
+	// The same bounds PreviewSelectedLoop sets, so an end before the trim start can't make EndLoopTime negative (unset).
+	const int64 StartLoopFrame = FMath::Max<int64>(CuePoint->FramePosition - StartFrameOffset, 0);
+	const int64 EndLoopFrame = FMath::Max<int64>(
+		CuePoint->FramePosition + CuePoint->FrameLength - StartFrameOffset,
+		StartLoopFrame + UWaveCueArray::MinLoopSize);
 
 	bool bPreviewChanged = false;
 
-	const int64 CuePointPosDif = FMath::Abs(CuePoint->FramePosition - StartLoopFramePos - StartFrameOffset);
-	const int64 CuePointEndPosDif = FMath::Abs((CuePoint->FramePosition + CuePoint->FrameLength) - EndLoopFramePos - StartFrameOffset);
-
-	// Converting from time to frame is not perfectly accurate, lets be +- 2 frames
-	if (CuePointPosDif > 2)
+	// Compared in whole frames the way ProcessAudio reads them (start floored, end rounded), so float error from earlier
+	// conversions isn't a move but any real move is followed.
+	if (FMath::FloorToInt64(StartLoopTime * SampleRate) != StartLoopFrame)
 	{
-		const double PrevStartLoopTime = StartLoopTime;
-		StartLoopTime = static_cast<float>(FMath::Max(0, CuePoint->FramePosition - StartFrameOffset)) / SampleRate;
-		bPreviewChanged = (StartLoopTime != PrevStartLoopTime);
+		StartLoopTime = static_cast<double>(StartLoopFrame) / SampleRate;
+
+		// Frame / SampleRate can land a hair below the frame, which flooring would read as the frame before.
+		if (FMath::FloorToInt64(StartLoopTime * SampleRate) < StartLoopFrame)
+		{
+			StartLoopTime = (static_cast<double>(StartLoopFrame) + 0.001) / SampleRate;
+		}
+		bPreviewChanged = true;
 	}
 
-	// Converting from time to frame is not perfectly accurate, lets be +- 2 frames
-	if (CuePointEndPosDif > 2)
+	if (FMath::RoundToInt64(EndLoopTime * SampleRate) != EndLoopFrame)
 	{
-		const double PrevEndLoopTime = EndLoopTime;
-		EndLoopTime = static_cast<float>((CuePoint->FramePosition + CuePoint->FrameLength) - StartFrameOffset) / SampleRate;
-		bPreviewChanged |= (EndLoopTime != PrevEndLoopTime);
+		EndLoopTime = static_cast<double>(EndLoopFrame) / SampleRate;
+		bPreviewChanged = true;
 	}
 
 	return bPreviewChanged;
@@ -886,7 +874,7 @@ void UWaveCueArray::PostEditChangeChainProperty(struct FPropertyChangedChainEven
 	{
 		if (CuesAndLoops.Num() > 0 && PropertyChangedEvent.PropertyChain.GetActiveMemberNode() != nullptr)
 		{
-			int32 MemberNodeIndex = PropertyChangedEvent.GetArrayIndex(PropertyChangedEvent.PropertyChain.GetActiveMemberNode()->GetValue()->GetName());
+			int32 MemberNodeIndex = PropertyChangedEvent.GetArrayIndex(PropertyChangedEvent.PropertyChain.GetActiveMemberNode()->GetValue());
 			if (MemberNodeIndex >= 0 && MemberNodeIndex < CuesAndLoops.Num())
 			{
 				SelectedCue = CuesAndLoops[MemberNodeIndex].CuePointID;
@@ -919,4 +907,4 @@ void UWaveCueArray::EnableLoopRegion(FSoundWaveCuePoint* OutSoundWaveCue, bool b
 	OutSoundWaveCue->SetLoopRegion(bSetLoopRegion);
 }
 
-#undef LOCTEXT_NAMESPACE
+#undef LOCTEXT_NAMESPACE

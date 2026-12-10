@@ -1,10 +1,24 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 #include "Chaos/Collision/CollisionConstraintAllocator.h"
+#include "Chaos/Framework/Parallel.h"
 #include "Chaos/PBDCollisionConstraints.h"
 #include "Tasks/Task.h"
 
 namespace Chaos
 {
+	namespace CVars
+	{
+		// Warm constraint pools: after each collision detection phase, every per-thread constraint pool
+		// with fewer free items than this gets new blocks (their pages touched, the contexts in parallel), so that a creation burst
+		// in the next step's narrow phase takes its constraints from memory that is already mapped instead of growing the pool
+		// inside the burst (TObjectPool<FPBDCollisionConstraint>::FBlock::GetNextFree page faults). 0 = off (the engine grows a pool
+		// when it runs out). Pools never shrink, so this is the high-water mark plus a margin.
+		int32 ChaosCollisionConstraintPoolWarmItems = 0;
+		FAutoConsoleVariableRef CVarChaosCollisionConstraintPoolWarmItems(TEXT("p.Chaos.Collision.ConstraintPoolWarmItems"), ChaosCollisionConstraintPoolWarmItems,
+			TEXT("Free collision constraints to keep ready (pages touched) in every per-thread pool after collision detection (0 = off, the engine's grow-on-demand). Trades memory that is never returned (pools keep their high-water mark plus this margin) for fewer page faults in bursts of new contacts."));
+	}
+
 
 	namespace Private
 	{
@@ -255,6 +269,31 @@ namespace Chaos
 			bInCollisionDetectionPhase = false;
 
 			ProcessNewItems();
+
+#if CHAOS_COLLISION_OBJECTPOOL_ENABLED
+			// Warm constraint pools: the warm reserve of the per-thread constraint pools (the pools are used by collision
+			// detection only, which is over; each task touches only its own context's pool)
+			const int32 WarmItems = CVars::ChaosCollisionConstraintPoolWarmItems;
+			if (WarmItems > 0)
+			{
+				TArray<FCollisionContextAllocator*, TInlineAllocator<64>> ShortContexts;
+				for (const TUniquePtr<FCollisionContextAllocator>& ContextAllocator : ContextAllocators)
+				{
+					if (ContextAllocator->ConstraintPool.GetNumFree() < WarmItems)
+					{
+						ShortContexts.Add(ContextAllocator.Get());
+					}
+				}
+				if (ShortContexts.Num() > 0)
+				{
+					QUICK_SCOPE_CYCLE_COUNTER(STAT_Collisions_WarmConstraintPools);
+					PhysicsParallelFor(ShortContexts.Num(), [&ShortContexts, WarmItems](const int32 Index)
+						{
+							ShortContexts[Index]->ConstraintPool.ReserveFreeItemsTouched(WarmItems);
+						}, ShortContexts.Num() == 1);
+				}
+			}
+#endif
 		}
 
 		void FCollisionConstraintAllocator::ResetActiveConstraints()

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "ToolsetRegistry/RunOnMainThread.h"
 
@@ -16,7 +17,7 @@
 
 #if WITH_DEV_AUTOMATION_TESTS
 
-BEGIN_DEFINE_SPEC(FRunOnMainThreadTest, "AI.ToolsetRegistry.RunOnMainThread",
+BEGIN_DEFINE_SPEC(FRunOnMainThreadTest, "AIAssistant.ToolsetRegistry.RunOnMainThread",
 	ToolsetRegistryTest::Flags)
 
 	// Ensure the specified thread ID is set and matches the game thread ID.

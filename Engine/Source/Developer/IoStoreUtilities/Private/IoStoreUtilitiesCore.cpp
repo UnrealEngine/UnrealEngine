@@ -1,11 +1,41 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "IoStoreUtilitiesCore.h"
-#include "Misc/Paths.h"
 
+#include "IO/IoStatus.h"
+#include "Misc/ByteSwap.h"
+#include "Misc/Paths.h"
 
 namespace UE::IoStore::Private
 {
+
+EContainerChunkType GetContainerChunkTypeFromChunkId(const FIoChunkId& ChunkId)
+{
+	// See SavePackage2.cpp for how some chunk types encode the optional-segment cook
+	// realm in bytes [8..9] of the chunk ID (network-order uint16 MultiOutputIndex,
+	// set to 1 when bIsOptionalRealm).
+	uint16 MultiOutputIndex = 0;
+	FMemory::Memcpy(&MultiOutputIndex, &ChunkId.GetData()[8], sizeof(uint16));
+	const bool bOptionalSegment = NETWORK_ORDER16(MultiOutputIndex) > 0;
+
+	switch (ChunkId.GetChunkType())
+	{
+		case EIoChunkType::ExportBundleData:
+			return bOptionalSegment
+				? EContainerChunkType::OptionalSegmentPackageData
+				: EContainerChunkType::PackageData;
+		case EIoChunkType::BulkData:
+			return bOptionalSegment
+				? EContainerChunkType::OptionalSegmentBulkData
+				: EContainerChunkType::BulkData;
+		case EIoChunkType::OptionalBulkData:		return EContainerChunkType::OptionalBulkData;
+		case EIoChunkType::MemoryMappedBulkData:	return EContainerChunkType::MemoryMappedBulkData;
+		case EIoChunkType::ShaderCodeLibrary:		return EContainerChunkType::ShaderCodeLibrary;
+		case EIoChunkType::ShaderCode:				return EContainerChunkType::ShaderCode;
+		default:									return EContainerChunkType::Invalid;
+	}
+}
 
 FCookedFileStatMap::FCookedFileStatMap()
 {
@@ -52,6 +82,14 @@ void FCookedFileStatMap::Add(const TCHAR* Path, int64 FileSize)
 const FCookedFileStatData* FCookedFileStatMap::Find(FStringView NormalizedPath) const
 {
 	return Map.FindByHash(GetTypeHash(NormalizedPath), NormalizedPath);
+}
+
+void FCookedFileStatMap::IterateFiles(FCookedFileStatMap::FVisitor&& Visit) const
+{
+	for (const TPair<FString, FCookedFileStatData>& Kv : Map)
+	{
+		Visit(Kv.Key, Kv.Value);
+	}
 }
 
 const FCookedFileStatData::EFileType* FCookedFileStatMap::FindFileTypeFromExtension(const FStringView& Extension)

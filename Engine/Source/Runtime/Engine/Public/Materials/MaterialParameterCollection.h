@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /**
  * MaterialParameterCollection.h - defines an asset that has a list of parameters, which can be referenced by any material and updated efficiently at runtime
@@ -149,7 +150,6 @@ public:
 #endif // WITH_EDITOR
 	virtual void PostInitProperties() override;
 	virtual void PostLoad() override;
-	virtual void BeginDestroy() override;
 	virtual bool CanBeInCluster() const override { return false; }
 	//~ End UObject Interface.
 
@@ -245,5 +245,5 @@ private:
 	/** Gets default values into data to be set on the uniform buffer. */
 	void GetDefaultParameterData(TArray<FVector4f>& ParameterData) const;
 
-	void UpdateDefaultResource(bool bRecreateUniformBuffer);
+	void UpdateDefaultResource(bool bCreating);
 };

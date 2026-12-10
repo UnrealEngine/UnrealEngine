@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 using System;
 using System.Collections.Concurrent;
@@ -123,6 +124,12 @@ namespace UnrealBuildTool
 	public enum BuildSettingsVersion
 #pragma warning restore CA1027 // Mark enums with FlagsAttribute
 	{
+
+		/// <summary>
+		/// Unused
+		/// </summary>
+		None,
+
 		/// <summary>
 		/// Legacy default build settings for 4.23 and earlier.
 		/// </summary>
@@ -166,15 +173,21 @@ namespace UnrealBuildTool
 		/// * ModuleRules.CppCompileWarningSettings.ReturnTypeWarningLevel = WarningLevel.Error
 		/// * ModuleRules.CppCompileWarningSettings.DanglingWarningLevel = WarningLevel.Error
 		/// * ModuleRules.CppCompileWarningSettings.UnreachableCodeWarningLevel = WarningLevel.Error
+		/// * ModuleRules.CppCompileWarningSettings.CastFunctionTypeMismatchWarningLevel = WarningLevel.Error
 		/// </summary>
 		V7,
 
-		// *** When adding new entries here, be sure to update GameProjectUtils::GetDefaultBuildSettingsVersion() to ensure that new projects are created correctly. ***
+		/// <summary>
+		/// New defaults for 5.9:
+		/// * TargetRules.IncludeTestsFolder = false
+		/// * ModuleRules.bForceIncludeTestsFolder = false
+		/// </summary>
+		V8,
 
 		/// <summary>
 		/// Always use the defaults for the current engine version. Note that this may cause compatibility issues when upgrading.
 		/// </summary>
-		Latest = V7,
+		Latest = V8,
 	}
 
 	/// <summary>
@@ -221,12 +234,13 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Include order used in Unreal 5.6
 		/// </summary>
-		[Obsolete("The Unreal 5.6 include order is deprecated and will be unsupported in 5.9.")]
+		[Obsolete("The Unreal 5.6 include order is unsupported.")]
 		Unreal5_6,
 
 		/// <summary>
 		/// Include order used in Unreal 5.7
 		/// </summary>
+		[Obsolete("The Unreal 5.7 include order is deprecated and will be unsupported in 5.10.")]
 		Unreal5_7,
 
 		/// <summary>
@@ -234,12 +248,17 @@ namespace UnrealBuildTool
 		/// </summary>
 		Unreal5_8,
 
+		/// <summary>
+		/// Include order used in Unreal 5.9
+		/// </summary>
+		Unreal5_9,
+
 		// *** When adding new entries here, be sure to update EngineIncludeOrderHelper.GetDeprecationDefine to ensure that the correct guard is used. ***
 
 		/// <summary>
 		/// Always use the latest version of include order. This value is updated every Unreal release, use with caution if you intend to integrate newer Unreal releases.
 		/// </summary>
-		Latest = Unreal5_8,
+		Latest = Unreal5_9,
 
 		/// <summary>
 		/// Contains the oldest version of include order that the engine supports.
@@ -472,9 +491,10 @@ namespace UnrealBuildTool
 	{
 		private static string GetDeprecationDefine(EngineIncludeOrderVersion inVersion) => inVersion switch
 		{
+			EngineIncludeOrderVersion.Unreal5_9 => "UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_9",
 			EngineIncludeOrderVersion.Unreal5_8 => "UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_8",
-			EngineIncludeOrderVersion.Unreal5_7 => "UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_7",
 #pragma warning disable CS0618 // Type or member is obsolete
+			EngineIncludeOrderVersion.Unreal5_7 => "UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_7",
 			EngineIncludeOrderVersion.Unreal5_6 => "UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6",
 #pragma warning restore CS0618 // Type or member is obsolete
 			_ => throw new BuildLogEventException("Unsupported EngineIncludeOrderVersion {Value}", inVersion)
@@ -662,6 +682,18 @@ namespace UnrealBuildTool
 		/// Override the value of WithLowLevelTests by setting this to true in inherited classes.
 		/// </summary>
 		protected bool bWithLowLevelTestsOverride { get; set; }
+
+		/// <summary>
+		/// Whether the Tests folder at first level of module directory is always included into compilation.
+		/// </summary>
+		[RequiresUniqueBuildEnvironment]
+		public bool IncludeTestsFolder => DefaultBuildSettings < BuildSettingsVersion.V8 || bForceIncludeTestsFolder || Type == TargetType.Editor;
+
+		/// <summary>
+		/// Override IncludeTestsFolder value.
+		/// </summary>
+		[CommandLine("-WithTestsFolder")]
+		protected bool bForceIncludeTestsFolder = false;
 
 		/// <summary>
 		/// File containing the general type for this target (not including platform/group)
@@ -871,6 +903,26 @@ namespace UnrealBuildTool
 		/// </summary>
 		[CommandLine("-DisablePlugin=", ListSeparator = '+')]
 		public List<string> DisablePlugins = [];
+
+		/// <summary>
+		/// UE 5.9: "Plugin:Referenced" pairs that ShouldIgnorePluginDependency dropped while UBT resolved the plugins. UBT fills
+		/// it; the Projects module compiles it in (UBT_TARGET_IGNORED_PLUGIN_DEPENDENCIES), so the run-time plugin set matches the
+		/// modules UBT built.
+		/// </summary>
+		internal HashSet<string> IgnoredPluginDependencyPairs { get; } = new(StringComparer.OrdinalIgnoreCase);
+
+		/// <summary>
+		/// Mapping of plugin name to set of modules to disable. Can be used to disable individual modules in a target that otherwise
+		/// needs the rest of the plugin.
+		/// </summary>
+		public Dictionary<string, HashSet<string>> DisablePluginModules { get; } = new(StringComparer.OrdinalIgnoreCase);
+
+		/// <summary>
+		/// UE 5.9: UE6's switch for monolithic targets that register a module's reflected types only when the module loads
+		/// (UnrealConsole.Target.cs sets it). Accepted so UE6 rules files compile unchanged; UBT does not implement it yet
+		/// and warns when a target sets it.
+		/// </summary>
+		public bool bSupportDelayedCompiledInTypes { get; set; }
 
 		/// <summary>
 		/// Additional plugins that should be included for this target if they are found.
@@ -1310,6 +1362,22 @@ namespace UnrealBuildTool
 		private bool bEnableConstInitUObjectPrivate;
 
 		/// <summary>
+		/// Whether to compile in the garbage collector's write barriers, which incremental reachability analysis needs in
+		/// order to catch references that change while it is running. Off for everything but the editor unless a target
+		/// opts in, because the barriers sit in low level UObject code (FObjectPtr) that every target pays for.
+		/// bWithGCBarrier does not enable incremental reachability: gc.AllowIncrementalReachability still has to turn it on at runtime.
+		/// </summary>
+		[RequiresUniqueBuildEnvironment]
+		[CommandLine("-GCBarrier")]
+		[CommandLine("-NoGCBarrier", Value = "false")]
+		public virtual bool bWithGCBarrier
+		{
+			get => bWithGCBarrierPrivate ?? Type == TargetType.Editor;
+			set => bWithGCBarrierPrivate = value;
+		}
+		private bool? bWithGCBarrierPrivate = null;
+
+		/// <summary>
 		/// Enabled for builds that need to initialize the ApplicationCore module. Command line utilities do not normally need this.
 		/// </summary>
 		[RequiresUniqueBuildEnvironment]
@@ -1603,6 +1671,37 @@ namespace UnrealBuildTool
 		/// </summary>
 		[RequiresUniqueBuildEnvironment]
 		public bool bWithFixedTimeStepSupport { get; set; } = true;
+		
+		/// <summary>
+		/// Whether to enable support for the extended tls system
+		/// </summary>
+		[RequiresUniqueBuildEnvironment]
+		[XmlConfigFile(Category = "BuildConfiguration")]
+		[CommandLine("-ExtendedTLS")]
+		[CommandLine("-NoExtendedTLS", Value = "false")]
+		public bool bWithExtendedTLS
+		{
+			get => bWithExtendedTLSPrivate ?? ((Platform == UnrealTargetPlatform.Win64 || Platform == UnrealTargetPlatform.Mac) && Type == TargetType.Editor);
+			set => bWithExtendedTLSPrivate = value;
+		}
+		bool? bWithExtendedTLSPrivate;
+
+		/// <summary>
+		/// Whether shared engine code is allowed to write directly to the standard I/O streams (stdout/stderr).
+		/// Default true.
+		///
+		/// Program targets that reserve stdout for their own structured output (for example,
+		/// command-line tools that emit JSON or text intended to be consumed by another process)
+		/// should set this to false. When false, the engine skips installing stdout-bridging
+		/// output devices and other features that would emit errors etc onto stdout.
+		///
+		/// Controls UE_ALLOW_ENGINE_STDIO_OUTPUT
+		///
+		/// Orthogonal to bInstallConsole / FOutputDeviceConsole (which handles allocated console
+		/// windows for WINDOWS-subsystem targets).
+		/// </summary>
+		[RequiresUniqueBuildEnvironment]
+		public bool bAllowEngineStdioOutput { get; set; } = true;
 
 		/// <summary>
 		/// Whether to turn on logging for test/shipping builds.
@@ -1803,8 +1902,9 @@ namespace UnrealBuildTool
 		public bool bPrecompile { get; set; }
 
 		/// <summary>
-		/// Whether we should compile with support for OS X 10.9 Mavericks. Used for some tools that we need to be compatible with this version of OS X.
+		/// Ignored; retained for compatibility with existing target rules.
 		/// </summary>
+		[Obsolete("Deprecated in UE6.0 - bEnableOSX109Support is ignored. Remove this setting.")]
 		public bool bEnableOSX109Support { get; set; }
 
 		/// <summary>
@@ -2068,6 +2168,18 @@ namespace UnrealBuildTool
 		public HashSet<string> DisableDebugInfoPlugins { get; } = [];
 
 		/// <summary>
+		/// Modules that should have debug info enabled
+		/// </summary>
+		[CommandLine("-EnableDebugInfoModules=", ListSeparator = '+')]
+		public HashSet<string> EnableDebugInfoModules { get; } = [];
+
+		/// <summary>
+		/// Plugins that should have debug info enabled
+		/// </summary>
+		[CommandLine("-EnableDebugInfoPlugins=", ListSeparator = '+')]
+		public HashSet<string> EnableDebugInfoPlugins { get; } = [];
+
+		/// <summary>
 		/// True if only debug line number tables should be emitted in debug information for compilers that support doing so. Overrides TargetRules.DebugInfo
 		/// See https://clang.llvm.org/docs/UsersManual.html#cmdoption-gline-tables-only for more information
 		/// </summary>
@@ -2218,6 +2330,8 @@ namespace UnrealBuildTool
 		[XmlConfigFile(Category = "UnrealBuildAccelerator", Name = "bStoreObjFilesCompressed")]
 		[ConfigFile(ConfigHierarchyType.Engine, "/Script/BuildSettings.BuildSettings", "bStoreObjFilesCompressed")]
 		[CommandLine("-UBAStoreObjFilesCompressed", Value = "true", MarkUsed = false)]
+		[CommandLine("-UBADisableStoreObjFilesCompressed", Value = "false", MarkUsed = false)]
+		[CommandLine("-nocompress", Value = "false", MarkUsed = false)]
 		[RequiresUniqueBuildEnvironment]
 		public bool bAllowUbaCompression { get; set; }
 
@@ -2234,6 +2348,19 @@ namespace UnrealBuildTool
 		[CommandLine("-StaticAnalyzerOutputType")]
 		[XmlConfigFile(Category = "BuildConfiguration")]
 		public StaticAnalyzerOutputType StaticAnalyzerOutputType { get; set; } = StaticAnalyzerOutputType.Text;
+
+		/// <summary>
+		/// Enable additional analyzer extension warnings using the EspXEngine plugin. This is only supported for MSVC.
+		/// See https://learn.microsoft.com/en-us/cpp/code-quality/using-the-cpp-core-guidelines-checkers
+		/// This will add a large number of warnings by default. It's recommended to use StaticAnalyzerRulesets if this is enabled.
+		/// </summary>
+		public bool bStaticAnalyzerExtensions { get; set; }
+
+		/// <summary>
+		/// The static analyzer rulesets that should be used to filter warnings. This is only supported for MSVC.
+		/// See https://learn.microsoft.com/en-us/cpp/code-quality/using-rule-sets-to-specify-the-cpp-rules-to-run
+		/// </summary>
+		public HashSet<FileReference> StaticAnalyzerRulesets { get; } = [];
 
 		/// <summary>
 		/// The mode to use for the static analyzer. This is only supported for Clang.
@@ -2479,6 +2606,7 @@ namespace UnrealBuildTool
 		/// Will replace pch with ifc and use header units instead. This is an experimental and msvc-only feature
 		/// </summary>
 		[CommandLine("-HeaderUnits")]
+		[XmlConfigFile(Category = "BuildConfiguration")]
 		public bool bUseHeaderUnitsForPch { get; set; }
 
 		/// <summary>
@@ -2888,11 +3016,33 @@ namespace UnrealBuildTool
 		public List<TargetInfo> PreBuildTargets { get; } = [];
 
 		/// <summary>
+		/// Specifies a list of steps which should be executed before this target is cleaned, in the context of the host platform's shell.
+		/// The following variables will be expanded before execution:
+		/// $(EngineDir), $(ProjectDir), $(TargetName), $(TargetPlatform), $(TargetConfiguration), $(TargetType), $(ProjectFile).
+		/// </summary>
+		public List<string> PreCleanSteps { get; } = [];
+
+		/// <summary>
+		/// Specifies a list of steps which should be executed after this target is cleaned, in the context of the host platform's shell.
+		/// The following variables will be expanded before execution:
+		/// $(EngineDir), $(ProjectDir), $(TargetName), $(TargetPlatform), $(TargetConfiguration), $(TargetType), $(ProjectFile).
+		/// </summary>
+		public List<string> PostCleanSteps { get; } = [];
+
+		/// <summary>
 		/// Specifies a list of steps which should be executed before this target is built, in the context of the host platform's shell.
 		/// The following variables will be expanded before execution:
 		/// $(EngineDir), $(ProjectDir), $(TargetName), $(TargetPlatform), $(TargetConfiguration), $(TargetType), $(ProjectFile).
 		/// </summary>
 		public List<string> PreBuildSteps { get; } = [];
+
+		/// <summary>
+		/// UE 5.9: files outside the rules files that this target's rules read (a plugin deny list, a class strip list, a
+		/// trim profile). A change to one invalidates the makefile, as a change to the Target.cs does, so the rules are read
+		/// again. Relative paths are relative to the directory of the Target.cs. The target-level counterpart of
+		/// ModuleRules.ExternalDependencies.
+		/// </summary>
+		public List<string> ExternalDependencies { get; } = [];
 
 		/// <summary>
 		/// Specifies a list of steps which should be executed after this target is built, in the context of the host platform's shell.
@@ -3049,11 +3199,8 @@ namespace UnrealBuildTool
 			return LinkType == TargetLinkType.Monolithic || BuildEnvironment == TargetBuildEnvironment.Unique || bAllowSDKOverrideModulesWithSharedEnvironment;
 		}
 
-		/// <summary>
-		/// Checks if a plugin should be programmatically allowed in the build
-		/// </summary>
-		/// <returns>true if the plugin is allowed</returns>
-		public virtual bool ShouldIgnorePluginDependency(PluginInfo parentInfo, PluginReferenceDescriptor descriptor) => false;
+		// UE 5.9: ShouldIgnorePluginDependency moved to TargetRules.Trim.cs (same signature; its default honours
+		// bDisabledPluginsOverrideDependencies, false by default, so stock targets keep 5.8's result)
 
 		/// <summary>
 		/// Validate that the merged modules setup is appropriate
@@ -3409,13 +3556,6 @@ namespace UnrealBuildTool
 				// bAlwaysUseUnityForGeneratedFiles = false; // This should be used but adds too many extra files atm.
 			}
 
-			// Header units only work for vs 2026 (tested with unreleased 14.50.35615)
-			// (For future I suspect we want bUseHeaderUnitsForPch to default to true with 2026)
-			if (WindowsPlatform.Compiler != WindowsCompiler.VisualStudio2026)
-			{
-				bUseHeaderUnitsForPch = false;
-			}
-
 			// Set the default build version
 			if (String.IsNullOrEmpty(BuildVersion))
 			{
@@ -3740,6 +3880,11 @@ namespace UnrealBuildTool
 					modifiedSettings.Add(Tuple.Create($"{nameof(CppCompileWarningSettings.ReturnTypeWarningLevel)} = WarningLevel.Error", "Validates that non-void functions return a value. (Previously: Off for VCClang, Error for MSVC and non-VC Clang)."));
 					modifiedSettings.Add(Tuple.Create($"{nameof(CppCompileWarningSettings.DanglingWarningLevel)} = WarningLevel.Error", "Enables clang warnings related possible dangling references or pointers. (Previously: Off for VCClang, Error for non-VC Clang)."));
 					modifiedSettings.Add(Tuple.Create($"{nameof(CppCompileWarningSettings.UnreachableCodeWarningLevel)} = WarningLevel.Error", "Enables compile-time validation of unreachable code. (Previously: Error for MSVC, Off for Clang)."));
+				}
+
+				if (BuildSettingsVersion.V8 <= latestVersion && DefaultBuildSettings < BuildSettingsVersion.V8)
+				{
+					modifiedSettings.Add(Tuple.Create($"{nameof(IncludeTestsFolder)} = false", "Folders named \"Tests\" at the root of a module or target are no longer included for compilation by default. (Previously: Tests folders included in compilation for all cases)"));
 				}
 
 				if (modifiedSettings.Count > 0)

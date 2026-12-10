@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -13,6 +14,8 @@
 #include "RHIGPUReadback.h"
 #include "ShaderParameterMacros.h"
 #include "UObject/ObjectPtr.h"
+
+#include <type_traits>
 
 namespace UE::MediaCaptureData
 {
@@ -155,7 +158,7 @@ namespace UE::MediaCaptureData
 		{
 			TSharedPtr<FrameType> NextAvailableFrame;
 			
-			static_assert(TIsDerivedFrom<FrameType, FFrame>::Value, "The frame type must derive from FFrame.");
+			static_assert(std::is_base_of_v<FFrame, FrameType>, "The frame type must derive from FFrame.");
 			TOptional<int32> NextAvailable = AvailableFrames.Dequeue();
 			if (NextAvailable.IsSet())
 			{
@@ -177,7 +180,7 @@ namespace UE::MediaCaptureData
 		template<typename FrameType>
 		TSharedPtr<FrameType> PeekNextPending()
 		{
-			static_assert(TIsDerivedFrom<FrameType, FFrame>::Value, "The frame type must derive from FFrame.");
+			static_assert(std::is_base_of_v<FFrame, FrameType>, "The frame type must derive from FFrame.");
 			if (const int32* NextPending = PendingFrames.Peek())
 			{
 				return StaticCastSharedPtr<FrameType>(Frames[*NextPending]);
@@ -253,7 +256,10 @@ namespace UE::MediaCaptureData
 		{
 			if (IsTextureResource())
 			{
-				return RenderPassResources.GetLastRenderTarget()->GetRHI();
+				if (const TRefCountPtr<IPooledRenderTarget> RenderTarget = RenderPassResources.GetLastRenderTarget())
+				{
+					return RenderTarget->GetRHI();
+				}
 			}
 
 			return nullptr;
@@ -267,7 +273,10 @@ namespace UE::MediaCaptureData
 		{
 			if (IsBufferResource())
 			{
-				return RenderPassResources.GetLastBuffer()->GetRHI();
+				if (const TRefCountPtr<FRDGPooledBuffer> Buffer = RenderPassResources.GetLastBuffer())
+				{
+					return Buffer->GetRHI();
+				}
 			}
 
 			return nullptr;

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -35,7 +36,7 @@ enum class EFoliageLandscapeSnappingMode : uint8
 {
 	/** Foliage will not ever be snapped to the landscape */
 	DontSnap,
-	/** Foliage will only be snapped on areas where the landscape sculpt brush tool was used. This doesn't include procedural changes (e.g. water brush) or global updates (e.g. deactivating a layer) */
+	/** Foliage will only be snapped on areas where the landscape sculpt brush tool was used. This doesn't include procedural changes (e.g. water brush) or global updates (e.g. deactivating a layer, resizing, etc.) */
 	SnapUnderBrushOnly,
 	/** Foliage will be snapped onto the entire landscape upon update. This includes procedural changes (e.g. water brush) or global updates (e.g. deactivating a layer) */
 	SnapEverywhere
@@ -79,7 +80,7 @@ public:
 	bool GetShouldUpdateEditLayersDuringInteractiveChanges() const { return bShouldUpdateEditLayersDuringInteractiveChanges; }
 
 	EFoliageLandscapeSnappingMode GetFoliageLandscapeSnappingMode() const { return FoliageLandscapeSnappingMode; }
-
+ 
 	bool ShouldDisplayTargetLayerThumbnails() const { return bDisplayTargetLayerThumbnails; }
 
 	bool ShouldDisableTemporalAntiAliasingInLandscapeMode() const { return bDisableTemporalAntiAliasingInLandscapeMode; }

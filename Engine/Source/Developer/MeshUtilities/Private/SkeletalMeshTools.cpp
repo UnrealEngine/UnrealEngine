@@ -1,14 +1,14 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "SkeletalMeshTools.h"
 #include "Engine/SkeletalMesh.h"
 #include "MeshBuild.h"
 #include "MeshUtilities.h"
 #include "OverlappingCorners.h"
-#include "RawIndexBuffer.h"
 #include "Rendering/SkeletalMeshModel.h"
 
-int32 GUseSkeletalMeshExperimentalChunking = 0;
+static int32 GUseSkeletalMeshExperimentalChunking = 0;
 static FAutoConsoleVariableRef CVarUseSkeletalMeshExperimentalChunking(
 	TEXT("SkeletalMesh.UseExperimentalChunking"),
 	GUseSkeletalMeshExperimentalChunking,
@@ -47,13 +47,13 @@ namespace SkeletalMeshTools
 			return false;
 		}
 
-		bool	InfluencesMatch = 1;
+		bool	InfluencesMatch = true;
 		for(uint32 InfluenceIndex = 0; InfluenceIndex < MAX_TOTAL_INFLUENCES; InfluenceIndex++)
 		{
 			if(V1.InfluenceBones[InfluenceIndex] != V2.InfluenceBones[InfluenceIndex] ||
 				V1.InfluenceWeights[InfluenceIndex] != V2.InfluenceWeights[InfluenceIndex])
 			{
-				InfluencesMatch = 0;
+				InfluencesMatch = false;
 				break;
 			}
 		}
@@ -71,16 +71,24 @@ namespace SkeletalMeshTools
 		return true;
 	}
 
-	void BuildSkeletalMeshChunks( const TArray<SkeletalMeshImportData::FMeshFace>& Faces, const TArray<FSoftSkinBuildVertex>& RawVertices, TArray<FSkeletalMeshVertIndexAndZ>& RawVertIndexAndZ, const FOverlappingThresholds &OverlappingThresholds, TArray<FSkinnedMeshChunk*>& OutChunks, bool& bOutTooManyVerts )
+	void BuildSkeletalMeshChunks(
+		const TArray<SkeletalMeshImportData::FMeshFace>& Faces,
+		const TArray<FSoftSkinBuildVertex>& RawVertices, 
+		TArray<FSkeletalMeshVertIndexAndZ>& RawVertIndexAndZ,
+		const FOverlappingThresholds& OverlappingThresholds,
+		const TBitArray<>& EdgeVisibilityMap,
+		TArray<FSkinnedMeshChunk*>& OutChunks, 
+		bool& bOutTooManyVerts)
 	{
+		
+		
 		FOverlappingCorners OverlappingCorners;
 		OverlappingCorners.Init(RawVertIndexAndZ.Num());
 		{
-
 			// Sorting function for vertex Z/index pairs
 			struct FCompareFSkeletalMeshVertIndexAndZ
 			{
-				FORCEINLINE bool operator()(const FSkeletalMeshVertIndexAndZ& A, const FSkeletalMeshVertIndexAndZ& B) const
+				bool operator()(const FSkeletalMeshVertIndexAndZ& A, const FSkeletalMeshVertIndexAndZ& B) const
 				{
 					return A.Z < B.Z;
 				}
@@ -90,19 +98,19 @@ namespace SkeletalMeshTools
 			RawVertIndexAndZ.Sort(FCompareFSkeletalMeshVertIndexAndZ());
 
 			// Search for duplicates, quickly!
-			for(int32 i = 0; i < RawVertIndexAndZ.Num(); i++)
+			for (int32 i = 0; i < RawVertIndexAndZ.Num(); i++)
 			{
 				// only need to search forward, since we add pairs both ways
-				for(int32 j = i + 1; j < RawVertIndexAndZ.Num(); j++)
+				for (int32 j = i + 1; j < RawVertIndexAndZ.Num(); j++)
 				{
-					if(FMath::Abs(RawVertIndexAndZ[j].Z - RawVertIndexAndZ[i].Z) > OverlappingThresholds.ThresholdPosition)
+					if (FMath::Abs(RawVertIndexAndZ[j].Z - RawVertIndexAndZ[i].Z) > OverlappingThresholds.ThresholdPosition)
 					{
 						// our list is sorted, so there can't be any more dupes
 						break;
 					}
 
 					// check to see if the points are really overlapping
-					if(PointsEqual(
+					if (PointsEqual(
 						RawVertices[RawVertIndexAndZ[i].Index].Position,
 						RawVertices[RawVertIndexAndZ[j].Index].Position, OverlappingThresholds))
 					{
@@ -113,25 +121,25 @@ namespace SkeletalMeshTools
 		}
 		OverlappingCorners.FinishAdding();
 
-		TMap<FSkinnedMeshChunk* , TMap<int32, int32> > ChunkToFinalVerts;
+		TMap<FSkinnedMeshChunk*, TMap<int32, int32>> ChunkToFinalVerts;
 
-	
+
 		uint32 TriangleIndices[3];
-		for(int32 FaceIndex = 0; FaceIndex < Faces.Num(); FaceIndex++)
+		for (int32 FaceIndex = 0; FaceIndex < Faces.Num(); FaceIndex++)
 		{
 			const SkeletalMeshImportData::FMeshFace& Face = Faces[FaceIndex];
 
 			// Find a chunk which matches this triangle.
-			FSkinnedMeshChunk* Chunk = NULL;
-			for(int32 i = 0; i < OutChunks.Num(); ++i)
+			FSkinnedMeshChunk* Chunk = nullptr;
+			for (int32 i = 0; i < OutChunks.Num(); ++i)
 			{
-				if(OutChunks[i]->MaterialIndex == Face.MeshMaterialIndex)
+				if (OutChunks[i]->MaterialIndex == Face.MeshMaterialIndex)
 				{
 					Chunk = OutChunks[i];
 					break;
 				}
 			}
-			if(Chunk == NULL)
+			if (Chunk == nullptr)
 			{
 				Chunk = new FSkinnedMeshChunk();
 				Chunk->MaterialIndex = Face.MeshMaterialIndex;
@@ -139,9 +147,9 @@ namespace SkeletalMeshTools
 				OutChunks.Add(Chunk);
 			}
 
-			TMap<int32, int32>& FinalVerts = ChunkToFinalVerts.FindOrAdd( Chunk );
+			TMap<int32, int32>& FinalVerts = ChunkToFinalVerts.FindOrAdd(Chunk);
 
-			for(int32 VertexIndex = 0; VertexIndex < 3; ++VertexIndex)
+			for (int32 VertexIndex = 0; VertexIndex < 3; ++VertexIndex)
 			{
 				int32 WedgeIndex = FaceIndex * 3 + VertexIndex;
 				const FSoftSkinBuildVertex& Vertex = RawVertices[WedgeIndex];
@@ -149,25 +157,25 @@ namespace SkeletalMeshTools
 				int32 FinalVertIndex = INDEX_NONE;
 				const TArray<int32>& DupVerts = OverlappingCorners.FindIfOverlapping(WedgeIndex);
 
-				for(int32 k = 0; k < DupVerts.Num(); k++)
+				for (int32 k = 0; k < DupVerts.Num(); k++)
 				{
-					if(DupVerts[k] >= WedgeIndex)
+					if (DupVerts[k] >= WedgeIndex)
 					{
 						// the verts beyond me haven't been placed yet, so these duplicates are not relevant
 						break;
 					}
 
-					int32 *Location = FinalVerts.Find(DupVerts[k]);
-					if(Location != NULL)
+					int32* Location = FinalVerts.Find(DupVerts[k]);
+					if (Location != nullptr)
 					{
-						if(SkeletalMeshTools::AreSkelMeshVerticesEqual(Vertex, Chunk->Vertices[*Location], OverlappingThresholds))
+						if (SkeletalMeshTools::AreSkelMeshVerticesEqual(Vertex, Chunk->Vertices[*Location], OverlappingThresholds))
 						{
 							FinalVertIndex = *Location;
 							break;
 						}
 					}
 				}
-				if(FinalVertIndex == INDEX_NONE)
+				if (FinalVertIndex == INDEX_NONE)
 				{
 					FinalVertIndex = Chunk->Vertices.Add(Vertex);
 					FinalVerts.Add(WedgeIndex, FinalVertIndex);
@@ -175,14 +183,19 @@ namespace SkeletalMeshTools
 
 				// set the index entry for the newly added vertex
 				// TArray internally has int32 for capacity, so no need to test for uint32 as it's larger than int32
-				TriangleIndices[VertexIndex] = (uint32)FinalVertIndex;
+				TriangleIndices[VertexIndex] = static_cast<uint32>(FinalVertIndex);
 			}
 
-			if(TriangleIndices[0] != TriangleIndices[1] && TriangleIndices[0] != TriangleIndices[2] && TriangleIndices[1] != TriangleIndices[2])
+			if (TriangleIndices[0] != TriangleIndices[1] && TriangleIndices[0] != TriangleIndices[2] && TriangleIndices[1] != TriangleIndices[2])
 			{
-				for(uint32 VertexIndex = 0; VertexIndex < 3; VertexIndex++)
+				for (uint32 VertexIndex = 0; VertexIndex < 3; VertexIndex++)
 				{
 					Chunk->Indices.Add(TriangleIndices[VertexIndex]);
+					
+					if (!EdgeVisibilityMap.IsEmpty())
+					{
+						Chunk->EdgeVisibilityMap.Add(EdgeVisibilityMap[FaceIndex * 3 + VertexIndex]);
+					}
 				}
 			}
 		}
@@ -435,7 +448,7 @@ namespace SkeletalMeshTools
 		// Sort the chunks by material index.
 		struct FCompareSkinnedMeshChunk
 		{
-			FORCEINLINE bool operator()(const FSkinnedMeshChunk& A,const FSkinnedMeshChunk& B) const
+			bool operator()(const FSkinnedMeshChunk& A,const FSkinnedMeshChunk& B) const
 			{
 				return A.MaterialIndex < B.MaterialIndex;
 			}
@@ -456,7 +469,7 @@ namespace SkeletalMeshTools
 			TArray<TArray<uint32>>& PatchIndexToIndices = PatchIndexToIndicesPerSrcChunk.Add(ChunkIndex);
 			TMap<int32, TArray<FBoneIndexType>>& BonesPerFace = PatchIndexToBonesPerFace.Add(ChunkIndex);
 			//We need edge connection (2 similar vertex )
-			const bool bConnectByEdge = true;
+			constexpr bool bConnectByEdge = true;
 			PolygonShellsHelper::FillPolygonPatch(Indices, Vertices, AlternateBoneIDs, PatchData, PatchIndexToIndices, BonesPerFace, MaxBonesPerChunk, bConnectByEdge);
 		}
 
@@ -519,7 +532,7 @@ namespace SkeletalMeshTools
 				
 				//Create a chunk
 				{
-					FSkinnedMeshChunk* DestChunk = NULL;
+					FSkinnedMeshChunk* DestChunk = nullptr;
 					CreateChunk(&DestChunk);
 				}
 
@@ -533,7 +546,7 @@ namespace SkeletalMeshTools
 					const TArray<FBoneIndexType>& UniqueBones = BonesPerFace.FindChecked(FaceIndex);
 
 					// Now find a chunk for them.
-					FSkinnedMeshChunk* DestChunk = NULL;
+					FSkinnedMeshChunk* DestChunk = nullptr;
 					int32 DestChunkIndex = bUseExperimentalChunking ? PatchInitialChunkIndex : LastCreatedChunkIndex;
 					int32 SmallestNumBoneToAdd = MAX_int32;
 					for (int32 ChunkIndex = DestChunkIndex; ChunkIndex < Chunks.Num(); ++ChunkIndex)
@@ -564,7 +577,7 @@ namespace SkeletalMeshTools
 					}
 
 					// If no chunk was found, create one!
-					if (DestChunk == NULL)
+					if (DestChunk == nullptr)
 					{
 						CreateChunk(&DestChunk);
 						//Set back the DestChunkIndex. CreateChunk set the LastCreatedChunkIndex, so we need to update DestChunkIndex to pick
@@ -600,6 +613,10 @@ namespace SkeletalMeshTools
 							IndexMap[VertexIndex] = DestIndex;
 						}
 						DestChunk->Indices.Add(DestIndex);
+						if (!SrcChunk->EdgeVisibilityMap.IsEmpty())
+						{
+							DestChunk->EdgeVisibilityMap.Add(SrcChunk->EdgeVisibilityMap[IndiceIndex + Corner]);
+						}
 					}
 				}
 			}
@@ -607,7 +624,7 @@ namespace SkeletalMeshTools
 
 			// Source chunks are no longer needed.
 			delete SrcChunks[SrcChunkIndex];
-			SrcChunks[SrcChunkIndex] = NULL;
+			SrcChunks[SrcChunkIndex] = nullptr;
 		}
 #endif // #if WITH_EDITORONLY_DATA
 	}

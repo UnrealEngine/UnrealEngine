@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 #pragma once
 
 #include "Containers/UnrealString.h"
@@ -358,6 +359,11 @@ extern CORE_API FIsDuplicatingClassForReinstancing GIsDuplicatingClassForReinsta
 */
 extern CORE_API bool GIsBuildMachine;
 
+/** 
+ * Boolean signifies that we're run from under SubmitTool as part of the commit validation. ST runs commandlets with `-buildmachine` to reproduce the behavior on build machines, but sometimes we have to differentiate. 
+ */
+extern CORE_API bool GIsRunFromSubmitTool;
+
 /**
 * This determines if we should output any log text.  If Yes then no log text should be emitted.
 */
@@ -491,9 +497,20 @@ namespace UE
 {
 	CORE_API bool GetIsEditorLoadingPackage();
 	CORE_API void SetIsEditorLoadingPackage(bool InValue);
+
+	/**
+	 * Returns whether the cooker is currently loading a package or not.
+	 */
+	CORE_API bool GetIsCookerLoadingPackage();
+
+	/**
+	 * Sets whether the cooker is currently loading a package or not.
+	 */
+	CORE_API void SetIsCookerLoadingPackage(bool InValue);
 }
 
 /** Whether the cooker is currently loading a package or not */
+UE_DEPRECATED(5.9, "Use UE::GetIsCookerLoadingPackage() instead.")
 extern CORE_API bool GIsCookerLoadingPackage;
 
 /**

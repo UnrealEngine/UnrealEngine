@@ -1,27 +1,41 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Character/ChaosCharacterSimUtils.h"
 
 #include "Chaos/Character/CharacterGroundConstraint.h"
+#include "ChaosMover/Backends/ChaosMoverBackend.h"
 #include "ChaosMover/Character/ChaosCharacterInputs.h"
 #include "ChaosMover/ChaosMoverConsoleVariables.h"
 #include "Chaos/Character/CharacterGroundConstraintContainer.h"
 #include "Chaos/Character/CharacterGroundConstraintSettings.h"
 #include "Chaos/PhysicsObjectInternalInterface.h"
+#include "ChaosMover/ChaosCompositeMovementMode.h"
 #include "ChaosMover/ChaosMoverSimulation.h"
 #include "ChaosMover/ChaosMoverSimulationTypes.h"
+#include "ChaosMover/Utilities/ChaosMoverQueryUtils.h"
+#include "Components/CapsuleComponent.h"
 #include "Components/PrimitiveComponent.h"
+#include "Components/SkeletalMeshComponent.h"
 #include "DefaultMovementSet/CharacterMoverSimulationTypes.h"
+#include "GameFramework/Actor.h"
+#include "GameFramework/Character.h"
 #include "MoveLibrary/FloorQueryUtils.h"
 #include "MoveLibrary/MoverBlackboard.h"
+#include "MoveLibrary/MovementUtils.h"
 #include "MoveLibrary/WaterMovementUtils.h"
 #include "MoverTypes.h"
+#include "PhysicsEngine/BodyInstance.h"
+#include "PhysicsEngine/BodySetup.h"
+#include "PhysicsEngine/PhysicsBodyInstanceOwnerInterface.h"
+#include "PhysicsEngine/SphylElem.h"
 
 // ---------------------------------------------------------------------------
-// ProcessCharacterInputs
+// ---------------------------------------------------------------------------
+// UpdateCurrentFloor
 // ---------------------------------------------------------------------------
 
-void UE::ChaosMover::ProcessCharacterInputs(FChaosMoverPreSimContext& Context)
+void UE::ChaosMover::UpdateCurrentFloor(FChaosMoverPreSimContext& Context, IChaosCharacterFloorInterface& FloorInterface)
 {
 	UChaosMoverSimulation* ChaosMoverSim = Cast<UChaosMoverSimulation>(Context.Simulation);
 	if (!ChaosMoverSim)
@@ -29,64 +43,77 @@ void UE::ChaosMover::ProcessCharacterInputs(FChaosMoverPreSimContext& Context)
 		return;
 	}
 
-	// Ensure character inputs exist and have a valid move type.
-	FCharacterDefaultInputs& CharacterDefaultInputs =
-		Context.InputData.InputCmd.InputCollection.FindOrAddMutableDataByType<FCharacterDefaultInputs>();
-	if (CharacterDefaultInputs.GetMoveInputType() == EMoveInputType::Invalid)
+	UMoverBlackboard* SimBlackboard = ChaosMoverSim->GetBlackboard_Mutable();
+	if (!SimBlackboard)
 	{
-		CharacterDefaultInputs.SetMoveInput(EMoveInputType::DirectionalIntent, FVector::ZeroVector);
+		return;
 	}
 
-	// Consume any requested mode transition from the input.
-	if (!CharacterDefaultInputs.SuggestedMovementMode.IsNone())
-	{
-		ChaosMoverSim->QueueNextMovementMode(CharacterDefaultInputs.SuggestedMovementMode);
-		CharacterDefaultInputs.SuggestedMovementMode = NAME_None;
-	}
-
-	// Apply per-mode speed/acceleration overrides from the input.
-	if (const FChaosMovementSettingsOverrides* MovementSettingsOverride =
-			Context.InputData.InputCmd.InputCollection.FindDataByType<FChaosMovementSettingsOverrides>())
-	{
-		TWeakObjectPtr<UBaseMovementMode> ModePtr = !MovementSettingsOverride->ModeName.IsNone()
-			? ChaosMoverSim->FindMovementModeByName_Mutable(MovementSettingsOverride->ModeName)
-			: ChaosMoverSim->GetCurrentMovementMode_Mutable();
-
-		if (IChaosCharacterMovementModeInterface* ModeInterface = Cast<IChaosCharacterMovementModeInterface>(ModePtr.Get()))
-		{
-			ModeInterface->OverrideMaxSpeed(MovementSettingsOverride->MaxSpeedOverride);
-			ModeInterface->OverrideAcceleration(MovementSettingsOverride->AccelerationOverride);
-		}
-	}
-
-	if (const FChaosMovementSettingsOverridesRemover* Remover =
-			Context.InputData.InputCmd.InputCollection.FindDataByType<FChaosMovementSettingsOverridesRemover>())
-	{
-		TWeakObjectPtr<UBaseMovementMode> ModePtr = !Remover->ModeName.IsNone()
-			? ChaosMoverSim->FindMovementModeByName_Mutable(Remover->ModeName)
-			: ChaosMoverSim->GetCurrentMovementMode_Mutable();
-
-		if (IChaosCharacterMovementModeInterface* ModeInterface = Cast<IChaosCharacterMovementModeInterface>(ModePtr.Get()))
-		{
-			ModeInterface->ClearMaxSpeedOverride();
-			ModeInterface->ClearAccelerationOverride();
-		}
-	}
-}
-
-// ---------------------------------------------------------------------------
-// UpdateCurrentFloor
-// ---------------------------------------------------------------------------
-
-void UE::ChaosMover::UpdateCurrentFloor(FChaosMoverPreSimContext& Context, IChaosCharacterMovementModeInterface& CharacterInterface)
-{
 	// bEnablePreSimGroundCheck OFF allows saving performance by reusing last frame's
-	// result, but the blackboard is invalidated on rollback so the first resim frame
-	// must always refresh.
-	if (UE::ChaosMover::CVars::bEnablePreSimGroundCheck ||
-		(Context.TimeStep.bIsResimulating && Context.TimeStep.bIsFirstResimFrame))
+	// result, but the blackboard is invalidated on rollback or when the NetSyncState 
+	// overwrites the local sim state, invalidating the ground.
+	if (!UE::ChaosMover::CVars::bEnablePreSimGroundCheck)
 	{
-		CharacterInterface.UpdateCurrentFloor(Context.TimeStep);
+		FFloorCheckResult FloorResult;
+		if (SimBlackboard->TryGet(CommonBlackboard::LastFloorResult, FloorResult))
+		{
+			return;
+		}
+	}
+
+	bool bFloorCheckSucceeded = false;
+
+	if (const FChaosMoverSimulationDefaultInputs* SimInputs =
+			ChaosMoverSim->GetLocalSimInput().FindDataByType<FChaosMoverSimulationDefaultInputs>())
+	{
+		if (const Chaos::FPBDRigidParticleHandle* UpdatedParticle = ChaosMoverSim->GetControlledParticle())
+		{
+			FFloorCheckResult FloorResult;
+			FWaterCheckResult WaterResult;
+
+			const float DeltaSeconds = Context.TimeStep.StepMs * 0.001f;
+			const FVector VelocityWithGravity = UpdatedParticle->GetV() +
+				UMovementUtils::ComputeVelocityFromGravity(SimInputs->Gravity, DeltaSeconds);
+
+			// Air executors set GetFloorQueryRadius() > 0 for their specific air detection radius.
+			// Walking executors leave it at 0, so we fall back to GetGroundQueryRadius() capped
+			// to stay inside the capsule's inner radius.
+			const float ExplicitFloorRadius = FloorInterface.GetFloorQueryRadius();
+			const float QueryRadius = ExplicitFloorRadius > 0.0f
+				? ExplicitFloorRadius
+				: FMath::Min(FloorInterface.GetGroundQueryRadius(),
+				             FMath::Max(SimInputs->PawnCollisionRadius - 5.0f, 0.0f));
+
+			UE::ChaosMover::Utils::FFloorSweepParams SweepParams{
+				.ResponseParams     = SimInputs->CollisionResponseParams,
+				.QueryParams        = SimInputs->CollisionQueryParams,
+				.Location           = UpdatedParticle->GetX(),
+				.DeltaPos           = VelocityWithGravity * DeltaSeconds,
+				.UpDir              = SimInputs->UpDir,
+				.World              = SimInputs->World,
+				.QueryDistance      = 1.5f * FloorInterface.GetExpectedFloorDistance(),
+				.QueryRadius        = QueryRadius,
+				.MaxWalkSlopeCosine = FloorInterface.GetMaxWalkSlopeCosine(),
+				.TargetHeight       = FloorInterface.GetExpectedFloorDistance(),
+				.CollisionChannel   = SimInputs->CollisionChannel
+			};
+
+			UE::ChaosMover::Utils::FloorSweep_Internal(SweepParams, FloorResult, WaterResult);
+
+			SimBlackboard->Set(CommonBlackboard::LastFloorResult, FloorResult);
+			SimBlackboard->Set(CommonBlackboard::LastWaterResult, WaterResult);
+			SimBlackboard->Set(UE::ChaosMover::Blackboard::GroundDynamicsInfo,
+			                   UE::ChaosMover::FGroundDynamicsInfo(FloorResult));
+
+			bFloorCheckSucceeded = true;
+		}
+	}
+
+	if (!bFloorCheckSucceeded)
+	{
+		SimBlackboard->Invalidate(CommonBlackboard::LastFloorResult);
+		SimBlackboard->Invalidate(CommonBlackboard::LastWaterResult);
+		SimBlackboard->Invalidate(UE::ChaosMover::Blackboard::GroundDynamicsInfo);
 	}
 }
 
@@ -94,9 +121,9 @@ void UE::ChaosMover::UpdateCurrentFloor(FChaosMoverPreSimContext& Context, IChao
 // ReconcileParticleVelocity
 // ---------------------------------------------------------------------------
 
-void UE::ChaosMover::ReconcileParticleVelocity(FChaosMoverPostSimContext& Context, IChaosCharacterMovementModeInterface* CharacterInterface)
+void UE::ChaosMover::ReconcileParticleVelocity(FChaosMoverPostSimContext& Context, IChaosCharacterOrientationInterface* OrientationInterface)
 {
-	FMoverDefaultSyncState* PostSimDefaultSyncState = Context.OutputData.SyncState.SyncStateCollection.FindMutableDataByType<FMoverDefaultSyncState>();
+	FMoverDefaultSyncState* PostSimDefaultSyncState = Context.SyncStateData.FindMutableDataByType<FMoverDefaultSyncState>();
 	check(PostSimDefaultSyncState);
 
 	UChaosMoverSimulation* ChaosMoverSim = Cast<UChaosMoverSimulation>(Context.Simulation);
@@ -127,7 +154,7 @@ void UE::ChaosMover::ReconcileParticleVelocity(FChaosMoverPostSimContext& Contex
 	else
 	{
 		ParticleHandle->SetV(PostSimDefaultSyncState->GetVelocity_WorldSpace());
-		if (CharacterInterface && CharacterInterface->ShouldCharacterRemainUpright())
+		if (OrientationInterface && OrientationInterface->ShouldCharacterRemainUpright())
 		{
 			ParticleHandle->SetW(FMath::DegreesToRadians(PostSimDefaultSyncState->GetAngularVelocityDegrees_WorldSpace()));
 		}
@@ -147,14 +174,14 @@ void UE::ChaosMover::ReconcileParticleVelocity(FChaosMoverPostSimContext& Contex
 // ApplyGroundAndWaterResults
 // ---------------------------------------------------------------------------
 
-void UE::ChaosMover::ApplyGroundAndWaterResults(FChaosMoverPostSimContext& Context, IChaosCharacterMovementModeInterface* CharacterInterface)
+void UE::ChaosMover::ApplyGroundAndWaterResults(FChaosMoverPostSimContext& Context, IChaosCharacterFloorInterface* FloorInterface)
 {
-	if (!CharacterInterface)
+	if (!FloorInterface)
 	{
 		return;
 	}
 
-	FMoverDefaultSyncState* PostSimDefaultSyncState = Context.OutputData.SyncState.SyncStateCollection.FindMutableDataByType<FMoverDefaultSyncState>();
+	FMoverDefaultSyncState* PostSimDefaultSyncState = Context.SyncStateData.FindMutableDataByType<FMoverDefaultSyncState>();
 	check(PostSimDefaultSyncState);
 
 	UChaosMoverSimulation* ChaosMoverSim = Cast<UChaosMoverSimulation>(Context.Simulation);
@@ -187,13 +214,13 @@ void UE::ChaosMover::ApplyGroundAndWaterResults(FChaosMoverPostSimContext& Conte
 			PostSimDefaultSyncState->GetCapturedMovementBaseQuat().UnrotateVector(PostSimDefaultSyncState->MoveDirectionIntent);
 	}
 
-	FFloorResultData& FloorData = Context.OutputData.AdditionalOutputData.FindOrAddMutableDataByType<FFloorResultData>();
+	FFloorResultData& FloorData = Context.AdditionalOutputData.FindOrAddMutableDataByType<FFloorResultData>();
 	FloorData.FloorResult = FloorResult;
 
 	FWaterCheckResult WaterResult;
 	Blackboard->TryGet(CommonBlackboard::LastWaterResult, WaterResult);
 
-	FChaosWaterResultData& WaterData = Context.OutputData.AdditionalOutputData.FindOrAddMutableDataByType<FChaosWaterResultData>();
+	FChaosWaterResultData& WaterData = Context.AdditionalOutputData.FindOrAddMutableDataByType<FChaosWaterResultData>();
 	WaterData.WaterResult = WaterResult;
 }
 
@@ -203,10 +230,9 @@ void UE::ChaosMover::ApplyGroundAndWaterResults(FChaosMoverPostSimContext& Conte
 
 void UE::ChaosMover::ConfigureCharacterGroundConstraint(
 	FChaosMoverPostSimContext& Context,
-	IChaosCharacterMovementModeInterface* CharacterInterface,
-	IChaosCharacterConstraintMovementModeInterface* ConstraintInterface)
+	IChaosCharacterConstraintInterface* ConstraintInterface)
 {
-	if (!CharacterInterface || !ConstraintInterface)
+	if (!ConstraintInterface)
 	{
 		return;
 	}
@@ -237,7 +263,7 @@ void UE::ChaosMover::ConfigureCharacterGroundConstraint(
 	{
 		ConstraintInterface->UpdateConstraintSettings(Settings);
 		Settings.VerticalAxis = SimInputs->UpDir;
-		Settings.TargetHeight = CharacterInterface->GetTargetHeight();
+		Settings.TargetHeight = ConstraintInterface->GetTargetHeight();
 
 		if (ChaosMoverSim->IsNonResimSimProxy())
 		{
@@ -253,7 +279,7 @@ void UE::ChaosMover::ConfigureCharacterGroundConstraint(
 	float TargetDeltaFacing = 0.0f;
 	if (Chaos::FPBDRigidParticleHandle* ParticleHandle = ChaosMoverSim->GetControlledParticle())
 	{
-		FMoverDefaultSyncState* PostSimDefaultSyncState = Context.OutputData.SyncState.SyncStateCollection.FindMutableDataByType<FMoverDefaultSyncState>();
+		FMoverDefaultSyncState* PostSimDefaultSyncState = Context.SyncStateData.FindMutableDataByType<FMoverDefaultSyncState>();
 		check(PostSimDefaultSyncState);
 
 		TargetDeltaPosition = PostSimDefaultSyncState->GetLocation_WorldSpace() - ParticleHandle->GetX();
@@ -279,16 +305,26 @@ void UE::ChaosMover::ConfigureCharacterGroundConstraint(
 	if (bFoundFloorResult && FloorResult.bBlockingHit)
 	{
 		Chaos::FGeometryParticleHandle* GroundParticle = nullptr;
-		if (Chaos::FPhysicsObjectHandle GroundPhysicsObject = FloorResult.HitResult.PhysicsObject)
+
+		// Since the query for the floor might have happened at a different frame, it's possible the ground particle
+		// no longer exists, making access to it crash. The ground dynamics info only hands out the ground physics object
+		// when it was built from this floor result and the proxy handle it stored for the ground is still valid.
+		// TODO: move that proxy handle directly into FFloorCheckResult
+		UE::ChaosMover::FGroundDynamicsInfo GroundDynamicsInfo;
+		Blackboard->TryGet(UE::ChaosMover::Blackboard::GroundDynamicsInfo, GroundDynamicsInfo);
+		if (TStrongObjectPtr<UObject> PinnedOwner = FloorResult.HitResult.PhysicsObjectOwner.Pin())
 		{
-			Chaos::FReadPhysicsObjectInterface_Internal ReadInterface = Chaos::FPhysicsObjectInternalInterface::GetRead();
-			if (!ReadInterface.AreAllDisabled({ GroundPhysicsObject }))
+			if (Chaos::FPhysicsObjectHandle GroundPhysicsObject = GroundDynamicsInfo.GetGroundPhysicsObject(FloorResult))
 			{
-				GroundParticle = ReadInterface.GetParticle(GroundPhysicsObject);
-				if (ReadInterface.AreAllSleeping({ GroundPhysicsObject }))
+				Chaos::FReadPhysicsObjectInterface_Internal ReadInterface = Chaos::FPhysicsObjectInternalInterface::GetRead();
+				if (!ReadInterface.AreAllDisabled({ GroundPhysicsObject }))
 				{
-					Chaos::FWritePhysicsObjectInterface_Internal WriteInterface = Chaos::FPhysicsObjectInternalInterface::GetWrite();
-					WriteInterface.WakeUp({ GroundPhysicsObject });
+					GroundParticle = ReadInterface.GetParticle(GroundPhysicsObject);
+					if (GroundParticle && ReadInterface.AreAllSleeping({ GroundPhysicsObject }))
+					{
+						Chaos::FWritePhysicsObjectInterface_Internal WriteInterface = Chaos::FPhysicsObjectInternalInterface::GetWrite();
+						WriteInterface.WakeUp({ GroundPhysicsObject });
+					}
 				}
 			}
 		}
@@ -323,5 +359,58 @@ void UE::ChaosMover::ConfigureCharacterGroundConstraint(
 			1.0e10,
 			0.5f
 		});
+	}
+}
+
+// ---------------------------------------------------------------------------
+// GetBodyCapsuleDimensions
+// ---------------------------------------------------------------------------
+
+namespace
+{
+	const FBodyInstance* GetCharacterCapsuleBodyInstance(const UChaosMoveExecutorBase& Executor)
+	{
+		// The simulation is created with its backend as outer on both the actor path and the entity path. The
+		// owning actor's component list would only find the actor path's UChaosMoverBackendComponent; entity-path
+		// backends are plain UObjects injected into the mover component.
+		const UChaosMoverSimulation* Simulation = Executor.GetSimulation();
+		const UChaosMoverBackend* Backend = Simulation ? Simulation->GetTypedOuter<UChaosMoverBackend>() : nullptr;
+		if (const IPhysicsBodyInstanceOwner* BodyOwner = Backend ? Backend->GetPhysicsBodyInstanceOwner() : nullptr)
+		{
+			if (const FBodyInstance* BodyInstance = BodyOwner->GetBodyInstance())
+			{
+				const UBodySetup* BodySetup = BodyInstance->GetBodySetup();
+				if (BodySetup && BodySetup->AggGeom.GetElementCount() == 1 && BodySetup->AggGeom.SphylElems.Num() == 1
+					&& BodySetup->AggGeom.SphylElems[0].Rotation.IsNearlyZero())
+				{
+					return BodyInstance;
+				}
+			}
+		}
+		return nullptr;
+	}
+}
+
+void UE::ChaosMover::GetBodyCapsuleDimensions(const TNonNullPtr<UChaosMoveExecutorBase> Executor, float& InOutGroundToOriginHeight, float& InOutRadius)
+{
+	if (const ACharacter* CharacterOwner = Executor->GetTypedOuter<ACharacter>())
+	{
+		if (const USkeletalMeshComponent* Mesh = CharacterOwner->GetMesh())
+		{
+			InOutGroundToOriginHeight = -Mesh->GetRelativeLocation().Z;
+		}
+
+		if (const UCapsuleComponent* Capsule = CharacterOwner->GetCapsuleComponent())
+		{
+			InOutRadius = Capsule->GetScaledCapsuleRadius();
+		}
+	}
+	else if (const FBodyInstance* BodyInstance = GetCharacterCapsuleBodyInstance(*Executor))
+	{
+		const FKSphylElem& CapsuleShape = BodyInstance->GetBodySetup()->AggGeom.SphylElems[0];
+		const FVector Scale = BodyInstance->Scale3D;
+		// Scene Graph capsules can be offset from the body origin used by ground queries.
+		InOutGroundToOriginHeight = CapsuleShape.GetScaledHalfLength(Scale) - CapsuleShape.Center.Z * Scale.Z;
+		InOutRadius = CapsuleShape.GetScaledRadius(Scale);
 	}
 }

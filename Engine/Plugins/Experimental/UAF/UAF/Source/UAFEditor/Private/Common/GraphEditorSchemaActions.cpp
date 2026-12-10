@@ -1,4 +1,5 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Common/GraphEditorSchemaActions.h"
 
@@ -20,7 +21,12 @@
 #include "ScopedTransaction.h"
 #include "ToolMenus.h"
 #include "Common/UAFVariableDragDropContext.h"
+#include "Framework/Notifications/NotificationManager.h"
 #include "Variables/AnimNextSharedVariables.h"
+#include "Variables/IAnimNextRigVMVariableInterface.h"
+#include "Variables/UAFNativeInputVariables.h"
+#include "Variables/UAFVariableScope.h"
+#include "Widgets/Notifications/SNotificationList.h"
 #include "UObject/Class.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(GraphEditorSchemaActions)
@@ -85,14 +91,14 @@ UEdGraphNode* FAnimNextSchemaAction_RigUnit::PerformAction(UEdGraph* ParentGraph
 	return NewNode;
 }
 
-// *** Dispatch Factory ***
+// *** Template ***
 
-const FSlateBrush* FAnimNextSchemaAction_DispatchFactory::GetIconBrush() const
+const FSlateBrush* FUAFSchemaAction_Template::GetIconBrush() const
 {
 	return FRigVMEditorStyle::Get().GetBrush("RigVM.Template");
 }
 
-UEdGraphNode* FAnimNextSchemaAction_DispatchFactory::PerformAction(UEdGraph* ParentGraph, TArray<UEdGraphPin*>& FromPins, const FVector2f& Location, bool bSelectNewNode)
+UEdGraphNode* FUAFSchemaAction_Template::PerformAction(UEdGraph* ParentGraph, TArray<UEdGraphPin*>& FromPins, const FVector2f& Location, bool bSelectNewNode)
 {
 	IRigVMClientHost* Host = ParentGraph->GetImplementingOuter<IRigVMClientHost>();
 	if(Host == nullptr)
@@ -162,9 +168,12 @@ FAnimNextSchemaAction_Variable::FAnimNextSchemaAction_Variable(FName InName, con
 	check(InSourceObject->IsA<UUAFSharedVariables>() || InSourceObject->IsA<UScriptStruct>() || InSourceObject->Implements<URigVMRuntimeAssetInterface>());
 	SourceObjectPath = InSourceObject->GetPathName();
 
-	if(InType.IsObjectType())
+	if(InType.IsObjectType() || InType.IsUserDefinedStruct() || InType.IsUserDefinedEnum())
 	{
-		TypeObjectPath = InType.GetValueTypeObject()->GetPathName();
+		if(const UObject* TypeObject = InType.GetValueTypeObject())
+		{
+			TypeObjectPath = TypeObject->GetPathName();
+		}
 	}
 
 	TypeName = InType.ToRigVMTemplateArgument().GetBaseCPPType();
@@ -264,34 +273,40 @@ UEdGraphNode* FAnimNextSchemaAction_Variable::PerformAction(UEdGraph* ParentGrap
 			return nullptr;
 		}
 
-		if (UUAFRigVMAsset* VariableOwningRigVMAsset = Cast<UUAFRigVMAsset>(SourceObject))
+		if (UUAFSharedVariables* VariableOwningRigVMAsset = Cast<UUAFSharedVariables>(SourceObject))
 		{
 			// Satisfy host dependency
-			if (UUAFRigVMAssetEditorData* OwnerEditorData = ParentGraph->GetTypedOuter<UUAFRigVMAssetEditorData>())
+			UUAFRigVMAsset* UsingRigVMAsset = ParentGraph->GetTypedOuter<UUAFRigVMAsset>();
+			if (UsingRigVMAsset && UsingRigVMAsset != VariableOwningRigVMAsset)
 			{
 				if (UUAFRigVMAssetEditorData* VariableOwnerEditorData = UE::UAF::UncookedOnly::FUtils::GetEditorData(VariableOwningRigVMAsset))
 				{
-					if (OwnerEditorData != VariableOwnerEditorData)
+					if (IUAFRigVMVariableInterface* VariableInterface = Cast<IUAFRigVMVariableInterface>(VariableOwnerEditorData->FindEntry(InName)))
 					{
-						if (IUAFRigVMExportInterface* VariableExport = Cast<IUAFRigVMExportInterface>(VariableOwnerEditorData->FindEntry(InName)))
+						if (VariableInterface->GetVariableScope() == EUAFVariableScope::Input && !bIsGetter)
 						{
-							if (VariableExport->GetExportAccessSpecifier() != EAnimNextExportAccessSpecifier::Public)
-							{
-								UE::UAF::UncookedOnly::FCompilationScope CompileScope(LOCTEXT("ForceVariablePublicJobName", "Force Variable Public Access"), VariableOwningRigVMAsset);							
-								VariableExport->SetExportAccessSpecifier(EAnimNextExportAccessSpecifier::Public);
-							}
-						}
-						
-						if (!OwnerEditorData->FindEntry(VariableOwningRigVMAsset->GetFName()))
-						{
-							UE::UAF::UncookedOnly::FCompilationScope CompileScope(LOCTEXT("AddSharedAssetJobName", "Add Shared Asset dependency"), ParentGraph->GetTypedOuter<UUAFRigVMAsset>());
-							
-							UUAFSharedVariables* VariableOwningSharedVariables = UE::UAF::UncookedOnly::FUtils::GetAsset<UUAFSharedVariables>(VariableOwnerEditorData);
-							OwnerEditorData->AddSharedVariables(VariableOwningSharedVariables, true, false);
+							Controller->CancelUndoBracket();
+
+							FNotificationInfo Info(LOCTEXT("InputVariableSetRejected", "'Set' is not allowed on Input variables - they are read-only inside UAF (set from outside UAF).\nUse a 'Get' node, or change the variable's scope to Internal or Local."));
+							Info.ExpireDuration = 5.0f;
+							FSlateNotificationManager::Get().AddNotification(Info);
+							return nullptr;
 						}
 					}
 				}
+
+				UE::UAF::UncookedOnly::FUtils::EnsureVariableIsPublic(UE::UAF::UncookedOnly::FUtils::GetEditorData(VariableOwningRigVMAsset), InName);
+				UE::UAF::UncookedOnly::FUtils::EnsureSharedVariableDependency(UE::UAF::UncookedOnly::FUtils::GetEditorData(UsingRigVMAsset), VariableOwningRigVMAsset);
 			}
+		}
+		else if (const UScriptStruct* SourceStruct = Cast<UScriptStruct>(SourceObject); SourceStruct && !bIsGetter && UE::UAF::IsNativeInputVariablesStruct(SourceStruct))
+		{
+			Controller->CancelUndoBracket();
+
+			FNotificationInfo Info(LOCTEXT("NativeInputVariableSetRejected", "'Set' is not allowed on Input variables - they are read-only inside UAF (set from outside UAF).\nUse a 'Get' node; members of a struct derived from FUAFNativeInputVariablesBase are Input."));
+			Info.ExpireDuration = 5.0f;
+			FSlateNotificationManager::Get().AddNotification(Info);
+			return nullptr;
 		}
 
 		URigVMNode* ModelNode = nullptr;
@@ -364,18 +379,40 @@ UEdGraphNode* FAnimNextSchemaAction_Variable::PerformAction(UEdGraph* ParentGrap
 						FCanExecuteAction()
 					));
 
-				Section.AddMenuEntry(
-					"SetVariable",
-					FText::Format(LOCTEXT("SetterFormat", "Set {0}"), FText::FromName(Context->Name)),
-					FText::Format(LOCTEXT("SetterTooltipFormat", "Adds a setter node for variable {0}"), FText::FromName(Context->Name)),
-					FSlateIcon(),
-					FUIAction(
-						FExecuteAction::CreateLambda([AddNodeLambda, Context]
+				// Input-scope variables are read-only inside UAF.
+				bool bAllowSet = true;
+				if (!Context->SourceObjectPath.IsEmpty())
+				{
+					const UObject* ContextSourceObject = RigVMTypeUtils::FindObjectFromCPPTypeObjectPath<UObject>(Context->SourceObjectPath);
+					if (const UScriptStruct* SourceStruct = Cast<UScriptStruct>(ContextSourceObject))
+					{
+						bAllowSet = !UE::UAF::IsNativeInputVariablesStruct(SourceStruct);
+					}
+					else if (const UUAFRigVMAsset* SourceAsset = Cast<UUAFRigVMAsset>(ContextSourceObject))
+					{
+						if (const UUAFRigVMAssetEditorData* SourceEditorData = UE::UAF::UncookedOnly::FUtils::GetEditorData(SourceAsset))
 						{
-							AddNodeLambda(Context->ParentGraph, Context->Name, Context->SourceObjectPath, Context->TypeName, Context->TypeObjectPath, Context->Location, false);
-						}),
-						FCanExecuteAction()
-					));
+							const IUAFRigVMVariableInterface* Variable = Cast<IUAFRigVMVariableInterface>(SourceEditorData->FindEntry(Context->Name));
+							bAllowSet = Variable == nullptr || Variable->GetVariableScope() != EUAFVariableScope::Input;
+						}
+					}
+				}
+
+				if (bAllowSet)
+				{
+					Section.AddMenuEntry(
+						"SetVariable",
+						FText::Format(LOCTEXT("SetterFormat", "Set {0}"), FText::FromName(Context->Name)),
+						FText::Format(LOCTEXT("SetterTooltipFormat", "Adds a setter node for variable {0}"), FText::FromName(Context->Name)),
+						FSlateIcon(),
+						FUIAction(
+							FExecuteAction::CreateLambda([AddNodeLambda, Context]
+							{
+								AddNodeLambda(Context->ParentGraph, Context->Name, Context->SourceObjectPath, Context->TypeName, Context->TypeObjectPath, Context->Location, false);
+							}),
+							FCanExecuteAction()
+						));
+				}
 			}));
 		}
 
@@ -493,7 +530,7 @@ UEdGraphNode* FAnimNextSchemaAction_Function::PerformAction(UEdGraph* ParentGrap
 		{
 			if (!FunctionHost->GetRigVMGraphFunctionStore()->IsFunctionPublic(ReferencedPublicFunctionHeader.LibraryPointer))
 			{
-				if (const UUAFRigVMAssetEditorData* FunctionEditorData = Cast<UUAFRigVMAssetEditorData>(ReferencedPublicFunctionHeader.LibraryPointer.HostObject.TryLoad()))
+				if (const UUAFRigVMAssetEditorData* FunctionEditorData = Cast<UUAFRigVMAssetEditorData>(ReferencedPublicFunctionHeader.LibraryPointer.ResolveHost(true)))
 				{
 					FunctionGraphController = FunctionEditorData->GetController(FunctionEditorData->GetLocalFunctionLibrary()->GetRootGraph());
 					FunctionGraphController->OpenUndoBracket(FString::Printf(TEXT("Mark '%s' as Public"), *Name.ToString()));

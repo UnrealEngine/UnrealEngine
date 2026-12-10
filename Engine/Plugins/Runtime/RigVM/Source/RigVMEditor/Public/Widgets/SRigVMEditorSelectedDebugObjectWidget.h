@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -93,9 +94,9 @@ private:
 	UE_API EVisibility IsDebugWorldComboVisible() const;
 
 	/* Returns the string to indicate no debug object is selected */
-	UE_API const FString& GetNoDebugString() const;
+	UE_API FString GetNoDebugString() const;
 
-	UE_API const FString& GetDebugAllWorldsString() const;
+	UE_API FString GetDebugAllWorldsString() const;
 
 	/** Helper method to construct a debug object label string */
 	UE_API FString MakeDebugObjectLabel(UObject* TestObject, bool bAddContextIfSelectedInEditor, bool bAddSpawnedContext) const;

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -134,7 +135,7 @@ public:
 	 * Returns the number of times this sequence has been looped
 	*/
 	UFUNCTION(BlueprintCallable, Category = "Sequencer|Player")
-	UE_API virtual int32 GetCurrentNumLoops() const {return CurrentNumLoops;} ;
+	virtual int32 GetCurrentNumLoops() const {return CurrentNumLoops;} ;
 	
 	/**
 	 * Get this sequence's duration in frames
@@ -164,7 +165,7 @@ public:
 	 * Get the offset within the level sequence to finish playing
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Sequencer|Player")
-	FQualifiedFrameTime GetEndTime() const { return FQualifiedFrameTime(StartTime + DurationFrames, PlayPosition.GetInputRate()); }
+	FQualifiedFrameTime GetEndTime() const { return FQualifiedFrameTime(FFrameTime(StartTime + DurationFrames, DurationSubFrames), PlayPosition.GetInputRate()); }
 
 	/**
 	 * Set a manual weight to be multiplied with all blendable elements within this sequence
@@ -404,7 +405,9 @@ protected:
 	virtual UObject* AsUObject() override { return this; }
 
 	virtual void SetPlaybackStatus(EMovieScenePlayerStatus::Type InPlaybackStatus) override {}
+	UE_DEPRECATED_OVERRIDE(5.5, "Viewport settings management has moved to FViewportSettingsPlaybackCapability")
 	virtual void SetViewportSettings(const TMap<FViewportClient*, EMovieSceneViewportParams>& ViewportParamsMap) override {}
+	UE_DEPRECATED_OVERRIDE(5.5, "Viewport settings management has moved to FViewportSettingsPlaybackCapability")
 	virtual void GetViewportSettings(TMap<FViewportClient*, EMovieSceneViewportParams>& ViewportParamsMap) const override {}
 
 	UE_API virtual void ResolveBoundObjects(UE::UniversalObjectLocator::FResolveParams& ResolveParams, const FGuid& InBindingId, FMovieSceneSequenceID SequenceID, UMovieSceneSequence& Sequence, TArray<UObject*, TInlineAllocator<1>>& OutObjects) const override;
@@ -518,10 +521,11 @@ protected:
 	UPROPERTY(replicated)
 	FFrameNumber StartTime;
 
-	/** Time (in playback frames) at which to stop playing the sequence (defaults to the upper bound of the sequence's play range) */
+	/** Whole number of playback frames to play for, starting at StartTime (defaults to the length of the sequence's play range) */
 	UPROPERTY(replicated)
 	int32 DurationFrames;
 
+	/** Fractional part of the duration, for play ranges that do not end on a whole playback frame. Always combined with DurationFrames. */
 	UPROPERTY(replicated)
 	float DurationSubFrames;
 

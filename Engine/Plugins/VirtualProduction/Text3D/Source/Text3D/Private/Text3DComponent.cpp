@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Text3DComponent.h"
 
@@ -1074,7 +1075,12 @@ void UText3DComponent::OnTextRendererClassChanged()
 	const FName RendererName = RendererCDO->GetFriendlyName();
 
 	// Trash any existing renderer, instead of re-using it. It is likely in an invalid state.
-	TrashObject(FindObject<UText3DRendererBase>(this, RendererName.ToString()));
+	if (UText3DRendererBase* ExistingRenderer = FindObject<UText3DRendererBase>(this, RendererName.ToString()))
+	{
+		ExistingRenderer->Clear();
+		ExistingRenderer->Destroy();
+		TrashObject(ExistingRenderer);
+	}
 	TextRenderer = NewObject<UText3DRendererBase>(this, TextRendererClass.Get(), RendererName, RF_Public);
 
 	const AActor* ContextActor = GetOwner();

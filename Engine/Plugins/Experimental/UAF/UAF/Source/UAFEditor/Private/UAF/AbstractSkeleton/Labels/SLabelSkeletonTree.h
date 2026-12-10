@@ -1,10 +1,11 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
 #include "CoreMinimal.h"
 #include "EditorUndoClient.h"
-#include "UAF/AbstractSkeleton/Labels/ILabelSkeletonTree.h"
+#include "UAF/AbstractSkeleton/AbstractSkeletonLabelBinding.h"
 #include "Widgets/SCompoundWidget.h"
 
 class FUICommandList;
@@ -17,43 +18,43 @@ class UAbstractSkeletonLabelCollection;
 
 namespace UE::UAF::Editor
 {
-	class ILabelsTab;
-
-	class SLabelSkeletonTree : public SCompoundWidget, public FSelfRegisteringEditorUndoClient, public ILabelSkeletonTreeWidget
+	class SLabelSkeletonTree : public SCompoundWidget, public FSelfRegisteringEditorUndoClient
 	{
-		SLATE_BEGIN_ARGS(SLabelSkeletonTree) {}
-			SLATE_EVENT(FSimpleDelegate, OnTreeRefreshed)
-		SLATE_END_ARGS()
-
 	public:
 		struct FTreeItem
 		{
-			struct FBindings
-			{
-				TWeakObjectPtr<const UAbstractSkeletonLabelCollection> LabelCollection;
-				FName Label;
-			};
-
 			FName BoneName;
 			TArray<TSharedPtr<FTreeItem>> Children;
-			TArray<FBindings> AssignedLabels;
+			TArray<FUAFLabelReference> AssignedLabels;
 		};
-
+		
 		using FTreeItemPtr = TSharedPtr<FTreeItem>;
+		using FLabelHyperlinkClickedDelegate = TDelegate<void(FUAFLabelReference)>;
+		
+		SLATE_BEGIN_ARGS(SLabelSkeletonTree) {}
+			SLATE_EVENT(FSimpleDelegate, OnBoneSelected)
+			SLATE_EVENT(FLabelHyperlinkClickedDelegate, OnHyperlinkLabel)
+		SLATE_END_ARGS()
 
-		void Construct(const FArguments& InArgs, TWeakObjectPtr<UAbstractSkeletonLabelBinding> InSetBinding, TSharedPtr<ILabelsTab> InLabelsTabInterface);
+		void Construct(const FArguments& InArgs, TWeakObjectPtr<UAbstractSkeletonLabelBinding> InLabelBinding);
 
+		void SetSelection(const TArray<FName>& BoneNames);
+		TArray<FName> GetSelection() const;
+
+		void ScrollToBone(const FName BoneName);
+		
+	private:
 		/** FSelfRegisteringEditorUndoClient interface */
 		virtual void PostUndo(bool bSuccess) override;
 		virtual void PostRedo(bool bSuccess) override;
 
-		/** ILabelSkeletonTreeWidget */
-		virtual void ScrollToBone(const FName InBoneName) override;
-		virtual void RepopulateTreeData() override;
-
-	private:
+		virtual void Tick(const FGeometry& AllocatedGeometry, const double InCurrentTime, const float InDeltaTime) override;
 		virtual FReply OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent) override;
 
+		void RepopulateTreeData();
+		
+		void BindCommands();
+		
 		TSharedRef<ITableRow> TreeView_OnGenerateRow(FTreeItemPtr InItem, const TSharedRef<STableViewBase>& OwnerTable);
 
 		void TreeView_OnGetChildren(FTreeItemPtr InItem, TArray<FTreeItemPtr>& OutChildren);
@@ -62,13 +63,11 @@ namespace UE::UAF::Editor
 
 		void ExpandAllTreeItems();
 
-		void BindCommands();
+		TArray<FTreeItemPtr> GetAllTreeItems() const;
 
-		TArray<FTreeItemPtr> GetAllTreeItems();
-
-		// Triggered when a bone is selected in the viewport
-		void HandleBoneSelectionChanged(const TArray<FName>& InBoneNames, ESelectInfo::Type InSelectInfo);
-
+		// Called when the bindings inside the label binding asset we're editing have been modified
+		void HandleBindingsChanged();
+		
 	public:
 		TWeakObjectPtr<UAbstractSkeletonLabelBinding> LabelBinding;
 
@@ -81,10 +80,14 @@ namespace UE::UAF::Editor
 
 		TSharedPtr<FUICommandList> CommandList;
 
-		FSimpleDelegate OnTreeRefreshed;
+		FSimpleDelegate OnBoneSelected;
 
-		bool bRepopulating = false;
+		FDelegateHandle OnBindingsChangedHandle;
 
-		TSharedPtr<ILabelsTab> LabelsTabInterface;
+		FLabelHyperlinkClickedDelegate OnLabelHyperlinkClickedDelegate;
+
+		bool bTreeDirty = false;
+
+		bool bSelecting = false;
 	};
 }

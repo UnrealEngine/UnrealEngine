@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Framework/Docking/LayoutExtender.h"
 
@@ -7,12 +8,17 @@ void FLayoutExtender::ExtendLayout(FTabId PredicateTabId, ELayoutExtensionPositi
 	TabExtensions.Add(PredicateTabId, FExtendedTab(Position, TabToAdd));
 }
 
+void FLayoutExtender::ExtendSplitter(FTabId PredicateTabId, ESplitterExtensionOrientation SplitterOrientation, const FSplitterExtension& SplitterExtension)
+{
+	SplitterCallbackExtensions.Add({ PredicateTabId, SplitterOrientation }, FExtendedSplitter(SplitterExtension));
+}
+
 void FLayoutExtender::ExtendArea(FName ExtensionId, const FAreaExtension& AreaExtension)
 {
 	AreaExtensions.Add(ExtensionId, FExtendedArea(AreaExtension));
 }
 
-SLATE_API void FLayoutExtender::ExtendStack(FName ExtensionId, ELayoutExtensionPosition Position, FTabManager::FTab TabToAdd, bool bShouldBeForegrounded)
+void FLayoutExtender::ExtendStack(FName ExtensionId, ELayoutExtensionPosition Position, FTabManager::FTab TabToAdd, bool bShouldBeForegrounded)
 {
 	StackExtensions.Add(ExtensionId, FExtendedTab(Position, TabToAdd, bShouldBeForegrounded));
 }
@@ -37,5 +43,22 @@ void FLayoutExtender::ExtendAreaRecursive(const TSharedRef<FTabManager::FArea>& 
 		{
 			ExtendAreaRecursive(ChildArea.ToSharedRef());
 		}
+	}
+}
+
+void FLayoutExtender::ExtendSplitter(FTabManager::FSplitter* Splitter, FTabManager::FLayoutNode* SplitterChild, FTabId TabId, ESplitterExtensionOrientation SplitterOrientation) const
+{
+	if (!Splitter)
+	{
+		return;
+	}
+
+	// No reverse iter, so might as well just use find
+	TArray<FExtendedSplitter, TInlineAllocator<1>> SplitterExtensions;
+	SplitterCallbackExtensions.MultiFind({ TabId, SplitterOrientation }, SplitterExtensions, true);
+
+	for (FExtendedSplitter& SplitterExtension : SplitterExtensions)
+	{
+		SplitterExtension.SplitterExtensionCallback(Splitter->AsSplitter().ToSharedRef(), SplitterChild->AsShared());
 	}
 }

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "VerseVM/VVMVerseHangDetection.h"
 #include "AutoRTFM.h"
@@ -176,7 +177,11 @@ float VerseHangThreshold()
 		// bump the hang threshold as we are running every transaction nest at least *twice*.
 		if (AutoRTFM::ForTheRuntime::GetRetryTransaction() != AutoRTFM::ForTheRuntime::EAutoRTFMRetryTransactionState::NoRetry)
 		{
+			// New VM has the opposite problem - running too long can cause it to OOM,
+			// because the GC cannot yet terminate during a transaction: SOL-9553
+#if WITH_VERSE_BPVM
 			HangThreshold = VeryLargeHangThreshold;
+#endif
 		}
 #endif
 	}

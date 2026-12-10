@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -318,7 +319,7 @@ template<Enumeration T>
 struct TEnumSerializer : TLeafSerializer<T>
 {
 	static constexpr FMemberType MemberType = ReflectEnum<T>.Pack();
-	static constexpr FMemberBindType MemberBindType = ReflectEnum<T>;
+	static constexpr FMemberBindType MemberBindType{ReflectEnum<T>};
 	
 	const FEnumId Id;
 
@@ -334,7 +335,7 @@ struct TEnumSerializer : TLeafSerializer<T>
 	
 	FTypedValue SaveMember(T Value, const FSaveContext& Ctx) const
 	{
-		return TLeafSerializer<T>::SaveLeaf(MemberType, Id, Value);
+		return TLeafSerializer<T>::SaveLeaf(MemberType, FInnerId(Id), Value);
 	}
 
 	template<class ContextType>

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "VideoProducerViewportBase.h"
 
@@ -133,13 +134,13 @@ namespace UE::PixelStreaming2
 				FModifyAlphaSwizzleRgbaPS::FPermutationDomain PermutationVector;
 				PermutationVector.Set<FModifyAlphaSwizzleRgbaPS::FConversionOp>(ConversionOperation);
 
-				TShaderMapRef<FModifyAlphaSwizzleRgbaPS> PixelShader(GetGlobalShaderMap(GMaxRHIFeatureLevel), PermutationVector);
+				TShaderMapRef<FModifyAlphaSwizzleRgbaPS> PixelShader(GetGlobalShaderMap(GMaxRHIShaderPlatform), PermutationVector);
 				FModifyAlphaSwizzleRgbaPS::FParameters *PixelShaderParameters = GraphBuilder.AllocParameters<FModifyAlphaSwizzleRgbaPS::FParameters>();
 				PixelShaderParameters->InputTexture = InputTexture;
 				PixelShaderParameters->InputSampler = TStaticSamplerState<SF_Point>::GetRHI();
 				PixelShaderParameters->RenderTargets[0] = FRenderTargetBinding{CroppedTexture, ERenderTargetLoadAction::ELoad};
 
-				TShaderMapRef<FScreenPassVS> VertexShader(GetGlobalShaderMap(GMaxRHIFeatureLevel));
+				TShaderMapRef<FScreenPassVS> VertexShader(GetGlobalShaderMap(GMaxRHIShaderPlatform));
 				// Add screen pass to convert whatever format the editor produces to BGRA8
 				AddDrawScreenPass(GraphBuilder, RDG_EVENT_NAME("VideoProducerViewportBaseCropped"), View, OutputViewport, InputViewport, VertexShader, PixelShader, PixelShaderParameters);
 			}

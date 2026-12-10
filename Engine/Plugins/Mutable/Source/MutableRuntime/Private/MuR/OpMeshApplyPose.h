@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -117,6 +118,17 @@ namespace UE::Mutable::Private
 			return;
 		}
 
+		Result->CopyFrom(*BaseMesh);
+
+		SetPoseAsReference(Result, PoseMesh, BoneToPoseIndex);
+
+		// Descriptor mesh. Return after updating the pose.
+		if (BaseMesh->VertexBuffers.IsDescriptor())
+		{
+			bOutSuccess = true;
+			return;
+		}
+
         // Get pointers to vertex position data
 		MeshBufferIteratorConst<EMeshBufferFormat::Float32, float, 3> SourcePositionIterBegin(BaseMesh->VertexBuffers, EMeshBufferSemantic::Position, 0);
         if (!SourcePositionIterBegin.ptr())
@@ -137,10 +149,6 @@ namespace UE::Mutable::Private
 			bOutSuccess = false;
             return;
         }
-
-		Result->CopyFrom(*BaseMesh);
-
-		SetPoseAsReference(Result, PoseMesh, BoneToPoseIndex);
 
 		MeshBufferIterator<EMeshBufferFormat::Float32, float, 3> TargetPositionIterBegin(Result->VertexBuffers, EMeshBufferSemantic::Position, 0);
 		

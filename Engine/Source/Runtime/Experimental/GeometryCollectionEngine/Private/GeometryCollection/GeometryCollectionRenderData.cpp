@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "GeometryCollection/GeometryCollectionRenderData.h"
 
@@ -819,6 +820,7 @@ void FGeometryCollectionRenderData::InitResources(UGeometryCollection const& Own
 						Initializer.bAllowUpdate = false;
 						Initializer.TotalPrimitiveCount = 0;
 						Initializer.IndexBuffer = MeshResource.IndexBuffer.IndexBufferRHI;
+						Initializer.IndexBufferStride = MeshResource.IndexBuffer.Is32Bit() ? 4 : 2;
 
 						{
 							const FGeometryCollectionMeshElement& Section = MeshDescription.SubSections[SectionIndex];

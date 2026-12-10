@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "NiagaraToolset_Component.h"
 
@@ -71,7 +72,7 @@ void UNiagaraToolset_Component::SetVariable(UNiagaraComponent* NiagaraComponent,
 
 	FNiagaraExternalEditContext Context;
 	FNiagaraVariant Variant;
-	Variable.Value.Get(Variant, Context);
+	Variable.Value.Get(Variable.Type, Variant, Context);
 	Error(Context.Errors);
 	if(Context.HasErrors())
 	{

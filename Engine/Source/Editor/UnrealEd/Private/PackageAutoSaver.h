@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -38,6 +39,8 @@ public:
 	virtual bool IsAutoSaveSuspended() const override { return AutoSaveSuspendedCounter > 0; }
 	virtual void ForceMinimumTimeTillAutoSave(const float TimeTillAutoSave = 10.0f) override;
 	virtual bool AttemptAutoSave(const bool bForceAutoSave = false) override;
+	virtual EAutosaveContentPackagesResult::Type AttemptAutoSaveEx(const bool bForceAutoSave = false) override;
+	virtual EAutosaveContentPackagesResult::Type ForceManualAutoSave(TArrayView<UPackage*> Packages) override;
 	virtual void LoadRestoreFile() override;
 	virtual void UpdateRestoreFile(const bool bRestoreEnabled) override;
 	virtual bool HasPackagesToRestore() const override;
@@ -96,8 +99,9 @@ private:
 	 * Update the dirty lists for the current package
 	 *
 	 * @param Pkg The package to update the lists for
+	 * @param bManualAutoSave If true, the package will be considered "dirty" and marked for auto-save.
 	 */
-	void UpdateDirtyListsForPackage(UPackage* Pkg);
+	void UpdateDirtyListsForPackage(UPackage* Pkg, bool bManualAutoSave = false);
 
 	/** @return Returns whether or not the user is able to auto-save. */
 	bool CanAutoSave(const bool bForceAutoSave = false) const;
@@ -186,4 +190,7 @@ private:
 
 	/** Set of packages to make dirty if they're being managed by the auto-save uncontrolled changelist */
 	TSet<FName> PackagesToMakeDirtyIfManagedByAutoSave;
+
+	/** Packages registered via ForceManualAutoSave that have not yet been auto-saved */
+	TSet<TWeakObjectPtr<UPackage>, TWeakObjectPtrSetKeyFuncs<TWeakObjectPtr<UPackage>>> ManualAutoSavePendingPackages;
 };

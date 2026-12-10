@@ -1,10 +1,12 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "NiagaraScript.h"
 
 #include "Algo/RemoveIf.h"
 #include "Algo/Sort.h"
 #include "Algo/Unique.h"
+#include "CoreGlobals.h"
 #include "DataDrivenShaderPlatformInfo.h"
 #include "DataInterface/NiagaraDataInterfaceStaticMesh.h"
 #include "HAL/PlatformFileManager.h"
@@ -13,6 +15,7 @@
 #include "Misc/Compression.h"
 #include "Misc/CoreMiscDefines.h"
 #include "Misc/FileHelper.h"
+#include "Misc/ScopeLock.h"
 #include "Misc/SecureHash.h"
 #include "Modules/ModuleManager.h"
 #include "NiagaraAnalytics.h"
@@ -154,61 +157,72 @@ namespace NiagaraScriptInternal
 #if WITH_EDITORONLY_DATA
 	TOptional<ERHIFeatureLevel::Type> PreviewFeatureLevel;
 
-	static FNiagaraCompileHash& CompileHashAllDataInterfaces()
+	static FNiagaraCompileHash BuildCompileHashAllDataInterfaces()
 	{
-		static TOptional<FNiagaraCompileHash> AllDataInterfacesHash;
-		if (AllDataInterfacesHash.IsSet() == false || GNiagaraCompileHashAllDataInterfaces > 1)
+		FSHA1 HashState;
+
+		// only try to access the shader source if we are allowed to compile shaders
+		if (AllowShaderCompiling())
 		{
-			UE_CALL_ONCE(
-				[]()
+			TArray<UClass*> DataInterfaceClasses;
+			for (TObjectIterator<UClass> ClassIterator; ClassIterator; ++ClassIterator)
+			{
+				UClass* Class = *ClassIterator;
+				if (Class == nullptr ||
+					Class->HasAnyClassFlags(CLASS_Abstract | CLASS_Deprecated | CLASS_NewerVersionExists) ||
+					!ClassIterator->IsChildOf(UNiagaraDataInterface::StaticClass()))
 				{
-					FSHA1 HashState;
+					continue;
+				}
+				DataInterfaceClasses.Add(Class);
+			}
 
-					// only try to access the shader source if we are allowed to compile shaders
-					if (AllowShaderCompiling())
-					{
-						TArray<UClass*> DataInterfaceClasses;
-						for (TObjectIterator<UClass> ClassIterator; ClassIterator; ++ClassIterator)
-						{
-							UClass* Class = *ClassIterator;
-							if (Class == nullptr ||
-								Class->HasAnyClassFlags(CLASS_Abstract | CLASS_Deprecated | CLASS_NewerVersionExists) ||
-								!ClassIterator->IsChildOf(UNiagaraDataInterface::StaticClass()))
-							{
-								continue;
-							}
-							DataInterfaceClasses.Add(Class);
-						}
-						Algo::Sort(
-							DataInterfaceClasses,
-							[](UClass* Lhs, UClass* Rhs)
-							{
-								return Lhs->GetName() < Rhs->GetName();
-							}
-						);
-
-						FNiagaraCompileHashVisitor Visitor(HashState);
-						for (UClass* DIClass : DataInterfaceClasses)
-						{
-							UNiagaraDataInterface* CDODataInterface = DIClass->GetDefaultObject<UNiagaraDataInterface>();
-							CDODataInterface->AppendCompileHash(&Visitor);
-						}
-					}
-					else
-					{
-						const FGuid DISourcePlaceholder = FGuid(0x17B53667, 0x0A08411A, 0xBDD134D5, 0x039F91C2);
-						HashState.Update((const uint8*) &DISourcePlaceholder, sizeof(DISourcePlaceholder));
-					}
-
-					HashState.Final();
-
-					TArray<uint8> DataHash;
-					DataHash.AddUninitialized(FSHA1::DigestSize);
-					HashState.GetHash(DataHash.GetData());
-
-					AllDataInterfacesHash.Emplace(DataHash);
+			Algo::Sort(
+				DataInterfaceClasses,
+				[](UClass* Lhs, UClass* Rhs)
+				{
+					return Lhs->GetPathName() < Rhs->GetPathName();
 				}
 			);
+
+			FNiagaraCompileHashVisitor Visitor(HashState);
+			for (UClass* DIClass : DataInterfaceClasses)
+			{
+				UNiagaraDataInterface* CDODataInterface = DIClass->GetDefaultObject<UNiagaraDataInterface>();
+				CDODataInterface->AppendCompileHash(&Visitor);
+			}
+		}
+		else
+		{
+			const FGuid DISourcePlaceholder = FGuid(0x17B53667, 0x0A08411A, 0xBDD134D5, 0x039F91C2);
+			HashState.Update((const uint8*) &DISourcePlaceholder, sizeof(DISourcePlaceholder));
+		}
+
+		HashState.Final();
+
+		TArray<uint8> DataHash;
+		DataHash.AddUninitialized(FSHA1::DigestSize);
+		HashState.GetHash(DataHash.GetData());
+
+		return FNiagaraCompileHash(DataHash);
+	}
+
+	static FNiagaraCompileHash CompileHashAllDataInterfaces()
+	{
+		static FCriticalSection AllDataInterfacesHashGuard;
+		static TOptional<FNiagaraCompileHash> AllDataInterfacesHash;
+
+		// Don't allow caching until the startup is complete to avoid a partial incorrect hash
+		const bool bCanCache = IsEngineStartupModuleLoadingComplete() && GNiagaraCompileHashAllDataInterfaces <= 1;
+		if (!bCanCache)
+		{
+			return BuildCompileHashAllDataInterfaces();
+		}
+
+		FScopeLock AllDataInterfacesHashLock(&AllDataInterfacesHashGuard);
+		if (AllDataInterfacesHash.IsSet() == false)
+		{
+			AllDataInterfacesHash.Emplace(BuildCompileHashAllDataInterfaces());
 		}
 		return AllDataInterfacesHash.GetValue();
 	}
@@ -1016,7 +1030,7 @@ FString UNiagaraScript::GetNiagaraDDCKeyString(const FGuid& ScriptVersion, const
 	return BuildNiagaraDDCKeyString(GetLastGeneratedVMId(ScriptVersion), ScriptPath);
 }
 
-void UNiagaraScript::ComputeVMCompilationId(FNiagaraVMExecutableDataId& Id, const FGuid& VersionGuid, FNiagaraScriptHashCollector* OutHashCollector) const
+void UNiagaraScript::ComputeVMCompilationId(FNiagaraVMExecutableDataId& Id, const FGuid& VersionGuid, const ITargetPlatform* TargetPlatform, FNiagaraScriptHashCollector* OutHashCollector) const
 {
 	Id = FNiagaraVMExecutableDataId();
 
@@ -1280,6 +1294,9 @@ void UNiagaraScript::ComputeVMCompilationId(FNiagaraVMExecutableDataId& Id, cons
 			Id.AdditionalDefines.Add(TEXT("CompressAttributes"));
 		}
 
+		const bool bCanPruneEmitters = TargetPlatform != nullptr && FNiagaraPlatformSet::ShouldPruneEmittersOnCook(TargetPlatform->IniPlatformName());
+		TArray<FString> PrunedHandleIds;
+
 		for (const FNiagaraEmitterHandle& EmitterHandle: System->GetEmitterHandles())
 		{
 			FVersionedNiagaraEmitterData* HandleData = EmitterHandle.GetEmitterData();
@@ -1297,9 +1314,20 @@ void UNiagaraScript::ComputeVMCompilationId(FNiagaraVMExecutableDataId& Id, cons
 				{
 					Id.AdditionalDefines.Add(EmitterHandle.GetUniqueInstanceName() + TEXT(".InterpolatedSpawn"));
 				}
+				if (bCanPruneEmitters && !EmitterHandle.IsEnabledForTargetPlatform(TargetPlatform))
+				{
+					PrunedHandleIds.Add(EmitterHandle.GetId().ToString(EGuidFormats::Digits));
+				}
 
 				ComputeVMCompilationId_EmitterShared(Id, EmitterHandle.GetInstance(), ENiagaraRendererSourceDataMode::Emitter);
 			}
+		}
+
+		// Set the pruned emitter list, this allows us to permute the combined system & emitter script removing emitters that can never run on the target platform
+		if (PrunedHandleIds.Num() > 0)
+		{
+			PrunedHandleIds.Sort();
+			Id.AdditionalDefines.Add(TEXT("PrunedEmitters=") + FString::Join(PrunedHandleIds, TEXT(",")));
 		}
 	}
 
@@ -2333,7 +2361,7 @@ bool UNiagaraScript::AreScriptAndSourceSynchronized(const FGuid& VersionGuid) co
 	{
 		FNiagaraVMExecutableDataId NewId;
 		FNiagaraScriptHashCollector HashCollector(GEnableVerboseNiagaraChangeIdLogging > 0);
-		ComputeVMCompilationId(NewId, VersionGuid, &HashCollector);
+		ComputeVMCompilationId(NewId, VersionGuid, nullptr, &HashCollector);
 
 		bool bSynchronized = (NewId.IsValid() && NewId == CachedScriptVMId);
 		if (!bSynchronized && NewId.IsValid() && CachedScriptVMId.IsValid() && CachedScriptVM.IsValid())
@@ -2786,7 +2814,7 @@ void UNiagaraScript::SetVMCompilationResults(const FNiagaraVMExecutableDataId& I
 		// if we are applying rapid iteration parameters then the data supplied by InScriptVM, which could have
 		// come from the DDC, could invalidate the CompileID that we had previous generated so generate it again
 		// now that we've updated everything
-		ComputeVMCompilationId(CachedScriptVMId, FGuid());
+		ComputeVMCompilationId(CachedScriptVMId, FGuid(), nullptr);
 	}
 
 	GenerateStatIDs();
@@ -3852,7 +3880,7 @@ bool UNiagaraScript::SynchronizeExecutablesWithCompilation(const UNiagaraScript*
 	}
 
 	FNiagaraVMExecutableDataId Id;
-	ComputeVMCompilationId(Id, FGuid());
+	ComputeVMCompilationId(Id, FGuid(), nullptr);
 
 	if (Id == Script->GetVMExecutableDataCompilationId())
 	{
@@ -3977,8 +4005,11 @@ void UNiagaraScript::BuildClassSchema(FAppendToClassSchemaContext& Context)
 	}
 
 	// settings/configurations
+	extern int32 GNiagaraPruneSystemScriptsOnCook;
+
 	Context.Update(&GNiagaraTranslatorFailIfNotSetSeverity, sizeof(GNiagaraTranslatorFailIfNotSetSeverity));
 	Context.Update(&GbNiagaraEnableTraversalCache, sizeof(GbNiagaraEnableTraversalCache));
+	Context.Update(&GNiagaraPruneSystemScriptsOnCook, sizeof(GNiagaraPruneSystemScriptsOnCook));
 
 	const UNiagaraSettings* NiagaraSettings = GetDefault<UNiagaraSettings>();
 	checkf(NiagaraSettings, TEXT("Failed to acquire default UNiagaraSettings during AppendToClassSchema"));

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "GenericImportWorkflow.h"
 
@@ -57,11 +58,13 @@ void FGenericImportWorkflow::OnContentDownloadComplete(const FFabDownloadRequest
 	IPlatformFile& FileManager = FPlatformFileManager::Get().GetPlatformFile();
 
 	const FString& DownloadedFile = DownloadStats.DownloadedFiles[0];
-	if (DownloadedFile.EndsWith(".zip") || DownloadedFile.EndsWith(".rar"))
+	const bool bIsArchive = DownloadedFile.EndsWith(".zip") || DownloadedFile.EndsWith(".rar");
+	const FString ExtractLocation = FPaths::GetBaseFilename(DownloadedFile, false) + "_extracted";
+	if (bIsArchive)
 	{
-		auto UnzipFileHelper = [this](const FString& ZipFilename, const FString ExtractLocation)
+		auto UnzipFileHelper = [this](const FString& ZipFilename, const FString& ExtractTo)
 		{
-			if (!FAssetUtils::Unzip(ZipFilename, ExtractLocation))
+			if (!FAssetUtils::Unzip(ZipFilename, ExtractTo))
 			{
 				FAB_LOG_ERROR("Failed to unzip FAB Asset %s", *AssetName);
 				ExpireDownloadNotification(false);
@@ -70,7 +73,6 @@ void FGenericImportWorkflow::OnContentDownloadComplete(const FFabDownloadRequest
 			return true;
 		};
 
-		const FString ExtractLocation = FPaths::GetBaseFilename(DownloadedFile, false) + "_extracted";
 		if (!UnzipFileHelper(DownloadedFile, ExtractLocation))
 		{
 			CancelWorkflow();
@@ -105,30 +107,44 @@ void FGenericImportWorkflow::OnContentDownloadComplete(const FFabDownloadRequest
 		}
 	}
 
+	const TSet<FString> MeshImportExtensions = {
+		"fbx",
+		"obj",
+		"usdz",
+	};
+	const TSet<FString> TextureImportExtensions = {
+		"jpg",
+		"jpeg",
+		"png",
+		"exr",
+		"bmp",
+		"tif",
+		"tiff",
+		"webp",
+	};
+
+	// Never the cache folder the download sits in: every download of this asset lands there, so a
+	// search of it would also import what earlier downloads - another variant or format - left behind.
 	TArray<FString> ImportFiles;
-	const FString SearchPath = FPaths::GetPath(DownloadedFile);
-	FileManager.FindFilesRecursively(ImportFiles, *SearchPath, TEXT("gltf"));
-	FileManager.FindFilesRecursively(ImportFiles, *SearchPath, TEXT("glb"));
-	if (ImportFiles.IsEmpty())
+	if (!bIsArchive)
 	{
-		const TSet<FString> MeshImportExtensions = {
-			"fbx",
-			"obj",
-			"usdz",
-		};
-		const TSet<FString> TextureImportExtensions = {
-			"jpg",
-			"jpeg",
-			"png",
-			"exr",
-			"bmp",
-			"tif",
-			"tiff",
-			"webp",
-		};
+		const FString Extension = FPaths::GetExtension(DownloadedFile);
+		if (Extension == TEXT("gltf") || Extension == TEXT("glb") || MeshImportExtensions.Contains(Extension) || TextureImportExtensions.Contains(Extension))
+		{
+			ImportFiles.Add(DownloadedFile);
+		}
+	}
+	else
+	{
+		FileManager.FindFilesRecursively(ImportFiles, *ExtractLocation, TEXT("gltf"));
+		FileManager.FindFilesRecursively(ImportFiles, *ExtractLocation, TEXT("glb"));
+	}
+
+	if (bIsArchive && ImportFiles.IsEmpty())
+	{
 		bool bEmbeddedTextures = false;
 		FileManager.IterateDirectoryRecursively(
-			*SearchPath,
+			*ExtractLocation,
 			[&](const TCHAR* FilenameOrDirectory, const bool bIsDirectory)
 			{
 				if (bIsDirectory)

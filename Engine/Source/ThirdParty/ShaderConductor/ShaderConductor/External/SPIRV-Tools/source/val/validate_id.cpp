@@ -124,15 +124,20 @@ bool InstructionCanHaveTypeOperand(const Instruction* inst) {
       spv::Op::OpCooperativeMatrixLengthKHR,
       spv::Op::OpUntypedArrayLengthKHR,
       spv::Op::OpFunction,
+      spv::Op::OpAsmINTEL,
+      spv::Op::OpConstantSizeOfEXT,
+      spv::Op::OpBufferPointerEXT,
+      spv::Op::OpUntypedImageTexelPointerEXT,
+      spv::Op::OpAbortKHR,
   };
-
   const auto opcode = inst->opcode();
   bool type_instruction = spvOpcodeGeneratesType(opcode);
   bool debug_instruction = spvOpcodeIsDebug(opcode) || inst->IsDebugInfo();
-  bool coop_matrix_spec_constant_op_length =
+  bool spec_constant_op_with_type_operand =
       (opcode == spv::Op::OpSpecConstantOp) &&
       (spv::Op(inst->word(3)) == spv::Op::OpCooperativeMatrixLengthNV ||
-       spv::Op(inst->word(3)) == spv::Op::OpCooperativeMatrixLengthKHR);
+       spv::Op(inst->word(3)) == spv::Op::OpCooperativeMatrixLengthKHR ||
+       spvOpcodeGeneratesUntypedPointer(spv::Op(inst->word(3))));
   return type_instruction || debug_instruction || inst->IsNonSemantic() ||
          // UE Change Begin: replace static unordered_set with array to fix shutdown alloc/free mismatch due to custom alloc hooks being unregistered
          spvOpcodeIsDecoration(opcode) ||
@@ -141,7 +146,7 @@ bool InstructionCanHaveTypeOperand(const Instruction* inst) {
                    opcode) != std::end(instruction_allow_set) ||
          // UE Change End: replace static unordered_set with array to fix shutdown alloc/free mismatch due to custom alloc hooks being unregistered
          spvOpcodeGeneratesUntypedPointer(opcode) ||
-         coop_matrix_spec_constant_op_length;
+         spec_constant_op_with_type_operand;
 }
 
 bool InstructionRequiresTypeOperand(const Instruction* inst) {
@@ -159,8 +164,11 @@ bool InstructionRequiresTypeOperand(const Instruction* inst) {
       spv::Op::OpCooperativeMatrixLengthKHR,
       spv::Op::OpPhi,
       spv::Op::OpUntypedArrayLengthKHR,
+      spv::Op::OpAsmINTEL,
+      spv::Op::OpAliasScopeDeclINTEL,
+      spv::Op::OpAliasScopeListDeclINTEL,
+      spv::Op::OpAbortKHR,
   };
-
   const auto opcode = inst->opcode();
   bool debug_instruction = spvOpcodeIsDebug(opcode) || inst->IsDebugInfo();
   bool coop_matrix_spec_constant_op_length =
@@ -229,7 +237,8 @@ spv_result_t IdPass(ValidationState_t& _, Instruction* inst) {
                    << " cannot be a type";
           } else if (def->type_id() == 0 &&
                      !spvOpcodeGeneratesType(def->opcode()) &&
-                     InstructionRequiresTypeOperand(inst)) {
+                     InstructionRequiresTypeOperand(inst) &&
+                     InstructionRequiresTypeOperand(def)) {
             return _.diag(SPV_ERROR_INVALID_ID, inst)
                    << "Operand " << _.getIdName(operand_word)
                    << " requires a type";

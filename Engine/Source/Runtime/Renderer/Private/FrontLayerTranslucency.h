@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -7,9 +8,12 @@
 #include "CoreMinimal.h"
 #include "RendererInterface.h"
 #include "RenderGraphResources.h"
+#include "MeshMaterialShader.h"
 
 class FScene;
 class FPrimitiveSceneProxy;
+class FMaterial;
+class FVertexFactoryType;
 
 // Per-view compact tile list produced from MegaLightsTileMask for indirect dispatch.
 struct FMegaLightsTileList
@@ -82,6 +86,45 @@ END_SHADER_PARAMETER_STRUCT()
 FFrontLayerTranslucencyParameters GetFrontLayerTranslucencyParameters(
 	FRDGBuilder& GraphBuilder,
 	const FFrontLayerTranslucency& FrontLayerTranslucency
+);
+
+// Front layer GBuffer material shaders. Declared here so the Nanite translucency bin replay can fetch them.
+class FFrontLayerTranslucencyGBufferVS : public FMeshMaterialShader
+{
+	DECLARE_SHADER_TYPE(FFrontLayerTranslucencyGBufferVS, MeshMaterial);
+
+public:
+	static bool ShouldCompilePermutation(const FMeshMaterialShaderPermutationParameters& Parameters);
+	static void ModifyCompilationEnvironment(const FMeshMaterialShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment);
+
+	FFrontLayerTranslucencyGBufferVS(const ShaderMetaType::CompiledShaderInitializerType& Initializer)
+		: FMeshMaterialShader(Initializer)
+	{}
+	FFrontLayerTranslucencyGBufferVS() = default;
+};
+
+class FFrontLayerTranslucencyGBufferPS : public FMeshMaterialShader
+{
+	DECLARE_SHADER_TYPE(FFrontLayerTranslucencyGBufferPS, MeshMaterial);
+
+public:
+	static bool ShouldCompilePermutation(const FMeshMaterialShaderPermutationParameters& Parameters);
+	static void ModifyCompilationEnvironment(const FMeshMaterialShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment);
+
+	FFrontLayerTranslucencyGBufferPS(const ShaderMetaType::CompiledShaderInitializerType& Initializer)
+		: FMeshMaterialShader(Initializer)
+	{}
+	FFrontLayerTranslucencyGBufferPS() = default;
+};
+
+// Front layer is only for a subset of translucency: the material has to opt in, and after-motion-blur is excluded.
+bool ShouldRenderInFrontLayerTranslucencyGBufferPass(bool bShouldRenderInMainPass, const FMaterial& Material);
+
+bool GetFrontLayerTranslucencyGBufferShaders(
+	const FMaterial& Material,
+	const FVertexFactoryType* VertexFactoryType,
+	TShaderRef<FFrontLayerTranslucencyGBufferVS>& VertexShader,
+	TShaderRef<FFrontLayerTranslucencyGBufferPS>& PixelShader
 );
 
 extern bool CanMaterialRenderInFrontLayerTranslucencyGBufferPass(

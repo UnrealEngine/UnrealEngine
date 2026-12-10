@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Stateless/NiagaraStatelessEmitterInstance.h"
 #include "Stateless/NiagaraStatelessComputeManager.h"
@@ -161,6 +162,7 @@ void FNiagaraStatelessEmitterInstance::Init(int32 InEmitterIndex)
 	{
 		RenderThreadDataPtr.Reset(new NiagaraStateless::FEmitterInstance_RT());
 		RenderThreadDataPtr->EmitterData = EmitterData;
+		RenderThreadDataPtr->WeakOwnerComponent = ParentSystemInstance->GetAttachComponent();
 		RenderThreadDataPtr->RandomSeed = RandomSeed;
 		RenderThreadDataPtr->Age = 0.0f;
 		RenderThreadDataPtr->DeltaTime = 0.0f;
@@ -612,11 +614,14 @@ void FNiagaraStatelessEmitterInstance::UpdateSimulationData(float DeltaSeconds, 
 
 			bool bHasSpawnInfoData = false;
 			TArray<FNiagaraStatelessRuntimeSpawnInfo>	SpawnInfos;
+
+			TWeakObjectPtr<USceneComponent> OwnerComponent;
 		};
 
 		FDataForRenderThread DataForRenderThread;
 		DataForRenderThread.Age				= Age;
 		DataForRenderThread.ExecutionState	= InternalExecutionState;
+		DataForRenderThread.OwnerComponent	= ParentSystemInstance ? ParentSystemInstance->GetAttachComponent() : nullptr;
 
 		if (bNeedsParametersUpdate)
 		{
@@ -645,6 +650,7 @@ void FNiagaraStatelessEmitterInstance::UpdateSimulationData(float DeltaSeconds, 
 				RenderThreadData->DeltaTime			= FMath::Max(EmitterData.Age - RenderThreadData->Age, 0.0f);
 				RenderThreadData->Age				= EmitterData.Age;
 				RenderThreadData->ExecutionState	= EmitterData.ExecutionState;
+				RenderThreadData->WeakOwnerComponent = EmitterData.OwnerComponent;
 
 				if (EmitterData.ShaderParameters)
 				{

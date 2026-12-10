@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "QueryEditor/TedsQueryEditor.h"
 
@@ -235,6 +236,14 @@ namespace UE::Editor::DataStorage::Debug::QueryEditor
 			return FSlateIcon("UMGStyle", "ClassIcon.TreeView");
 		default:
 			return FSlateIcon();
+		}
+	}
+
+	void SQueryEditorWidget::NavigateToRow(RowHandle Row) const
+	{
+		if (ResultsView)
+		{
+			ResultsView->NavigateToRow(Row);
 		}
 	}
 } // namespace UE::Editor::DataStorage::Debug::QueryEditor

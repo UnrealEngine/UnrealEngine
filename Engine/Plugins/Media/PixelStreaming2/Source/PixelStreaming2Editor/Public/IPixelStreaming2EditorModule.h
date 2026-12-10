@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -65,6 +66,12 @@ public:
 	 * @return TSharedPtr<UE::PixelStreaming2Servers::IServer> The signalling server
 	 */
 	virtual TSharedPtr<UE::PixelStreaming2Servers::IServer> GetSignallingServer() = 0;
+
+	/* Exempts an address from Origin/CORS filtering on the player endpoint. Persists across signalling server restarts. */
+	virtual void AddAllowedClientIP(const FString& InClientIP) = 0;
+
+	/* Drops an address added by AddAllowedClientIP. */
+	virtual void RemoveAllowedClientIP(const FString& InClientIP) = 0;
 
 	/**
 	 * Set the domain for the inbuilt c++ signalling server

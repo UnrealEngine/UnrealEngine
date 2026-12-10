@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 
 #include "MuR/Mesh.h"
@@ -44,18 +45,19 @@ TManagedPtr<FMesh> FMesh::StaticUnserialise(FInputArchive& Arch)
 }
 
 
-TManagedRef<FMesh> FMesh::CreateAsReference(const TPassthroughObjectPtr<USkeletalMesh>& PasstroughObjectPtr)
+TManagedRef<FMesh> FMesh::CreateAsReference(PASSTHROUGH_ID PassthroughId, const UE::Tasks::TTask<TStrongObjectPtr<USkeletalMesh>>& PassthroughObject)
 {
 	TManagedRef<FMesh> Result = MakeManaged<FMesh>();
-	Result->PassthroughObject = PasstroughObjectPtr;
-	
+	Result->PassthroughId = PassthroughId;
+	Result->PassthroughObject = PassthroughObject;
+
 	return Result;
 }
 
 
 bool FMesh::IsReference() const
 {
-	return PassthroughObject.IsValid();
+	return PassthroughId != PASSTHROUGH_ID_INVALID || PassthroughObject.IsValid();
 }
 	
 
@@ -97,6 +99,7 @@ void FMesh::CopyFrom(const FMesh& From, EMeshCopyFlags InFlags)
 
     InternalId = From.InternalId;
 	Flags = From.Flags;
+	PassthroughId = From.PassthroughId;
 	PassthroughObject = From.PassthroughObject;
 
 	MeshIDPrefix = From.MeshIDPrefix;
@@ -115,22 +118,14 @@ void FMesh::CopyFrom(const FMesh& From, EMeshCopyFlags InFlags)
 	if (EnumHasAnyFlags(InFlags, EMeshCopyFlags::WithPhysicsBody))
 	{
 		PhysicsBody = From.PhysicsBody;
+		PhysicsAssetIds = From.PhysicsAssetIds;
 		PhysicsAssets = From.PhysicsAssets;
-	}
-
-	if (EnumHasAnyFlags(InFlags, EMeshCopyFlags::WithGameplayTags))
-	{
-		GameplayTags = From.GameplayTags;
 	}
 
 	if (EnumHasAnyFlags(InFlags, EMeshCopyFlags::WithAssetUserData))
 	{
+		AssetUserDataIds = From.AssetUserDataIds;
 		AssetUserData = From.AssetUserData;
-	}
-	
-	if (EnumHasAnyFlags(InFlags, EMeshCopyFlags::WithAnimSlots))
-	{
-		AnimationSlots = From.AnimationSlots;
 	}
 
     // Copy the main buffers
@@ -177,12 +172,8 @@ void FMesh::CopyFrom(const FMesh& From, EMeshCopyFlags InFlags)
 	// Copy SkeletonIDs
 	if (EnumHasAnyFlags(InFlags, EMeshCopyFlags::WithSkeletonIDs))
 	{
+		SkeletonIds = From.SkeletonIds;
 		SkeletonObjects = From.SkeletonObjects;
-	}
-
-	if (EnumHasAnyFlags(InFlags, EMeshCopyFlags::WithAdditionalPhysics))
-	{
-		AdditionalPhysicsBodies = From.AdditionalPhysicsBodies;
 	}
 
 	if (EnumHasAnyFlags(InFlags, EMeshCopyFlags::WithMorphMetaData))
@@ -435,20 +426,6 @@ TManagedPtr<const FPhysicsBody> FMesh::GetPhysicsBody() const
 void FMesh::SetPhysicsBody(const TManagedPtr<const FPhysicsBody>& InPhysicsBody)
 {
     PhysicsBody = InPhysicsBody;
-}
-
-
-int32 FMesh::AddAdditionalPhysicsBody(const TManagedPtr<const FPhysicsBody>& Body)
-{
-	return AdditionalPhysicsBodies.Add(Body);
-}
-
-
-TManagedPtr<const FPhysicsBody> FMesh::GetAdditionalPhysicsBody(int32 Index) const
-{
-	check(AdditionalPhysicsBodies.IsValidIndex(Index));
-
-	return AdditionalPhysicsBodies[Index];
 }
 
 
@@ -883,6 +860,8 @@ MUTABLE_IMPLEMENT_POD_VECTOR_SERIALISABLE(FSurfaceSubMesh);
 MUTABLE_IMPLEMENT_POD_SERIALISABLE(EMorphUsageFlags);
 MUTABLE_IMPLEMENT_POD_VECTOR_SERIALISABLE(EMorphUsageFlags);
 
+MUTABLE_IMPLEMENT_POD_SERIALISABLE(ERecomputeTangentsVertexMaskChannel);
+
 void FMeshSurface::Serialise(FOutputArchive& Arch) const
 {
 	Arch << SubMeshes;
@@ -892,6 +871,7 @@ void FMeshSurface::Serialise(FOutputArchive& Arch) const
 	Arch << Id;
 	Arch << bCastShadow;
 	Arch << bRecomputeTangent;
+	Arch << RecomputeTangentsVertexMaskChannel;
 }
 
 
@@ -904,6 +884,7 @@ void FMeshSurface::Unserialise(FInputArchive& Arch)
 	Arch >> Id;
 	Arch >> bCastShadow;
 	Arch >> bRecomputeTangent;
+	Arch >> RecomputeTangentsVertexMaskChannel;
 }
 
 
@@ -1042,8 +1023,6 @@ void FMesh::Serialise(FOutputArchive& Arch) const
 	Arch << BonePoses;
 	Arch << BoneMap;
 
-	Arch << AdditionalPhysicsBodies;
-
 	Arch << MeshIDPrefix;
 	
 	Arch << ClothSections;
@@ -1073,8 +1052,6 @@ void FMesh::Unserialise(FInputArchive& Arch)
 	Arch >> BonePoses;
 	Arch >> BoneMap;
 
-	Arch >> AdditionalPhysicsBodies;
-
 	Arch >> MeshIDPrefix;
 	
 	Arch >> ClothSections;
@@ -1096,9 +1073,9 @@ bool FMesh::IsSimilar(const FMesh& Other) const
 	}
 
 	bool bEqual = IndexBuffers == Other.IndexBuffers;
-	bEqual = bEqual && (PassthroughObject == Other.PassthroughObject);
+	bEqual = bEqual && (PassthroughId == Other.PassthroughId);
 
-	bEqual = bEqual && (SkeletonObjects == Other.SkeletonObjects);
+	bEqual = bEqual && (SkeletonIds == Other.SkeletonIds);
 
 	if (bEqual && Skeleton != Other.Skeleton)
 	{

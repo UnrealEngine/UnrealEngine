@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Editor/ControlRigEditor.h"
 #include "Modules/ModuleManager.h"
@@ -20,6 +21,7 @@
 #include "IPersonaToolkit.h"
 #include "PersonaModule.h"
 #include "Editor/ControlRigEditorEditMode.h"
+#include "Editor/SControlRigPreviewMeshRefreshOverlay.h"
 #include "EditMode/ControlRigEditModeSettings.h"
 #include "EditorModeManager.h"
 #include "RigVMBlueprintGeneratedClass.h"
@@ -61,6 +63,7 @@
 #include "Units/Execution/RigUnit_Collection.h"
 #include "Units/Highlevel/Hierarchy/RigUnit_TransformConstraint.h"
 #include "Units/Hierarchy/RigUnit_GetControlTransform.h"
+#include "Units/Hierarchy/RigUnit_GetCurveValue.h"
 #include "Units/Hierarchy/RigUnit_SetCurveValue.h"
 #include "Units/Hierarchy/RigUnit_AddBoneTransform.h"
 #include "Units/Hierarchy/RigUnit_Component.h"
@@ -129,6 +132,9 @@
 #include "Overrides/OverrideStatusDetailsObjectFilter.h"
 #include "RigVMFunctions/RigVMDispatch_Constant.h"
 #include "Editor/Hierarchy/DragDrop/RigHierarchyElementDragDropOp.h"
+#include "Editor/Hierarchy/Models/ModularRigArrayConnectorBlankRowStore.h"
+#include "Editor/Promises/Derivation/RigPromiseDerivation.h"
+#include "RigVMCore/RigVM.h"
 
 #if WITH_RIGVMLEGACYEDITOR
 #include "SKismetInspector.h"
@@ -154,7 +160,8 @@ FControlRigBaseEditor::FControlRigBaseEditor()
 	, RigHierarchyTabCount(0)
 	, ModularRigHierarchyTabCount(0)
 	, bIsConstructionEventRunning(false)
-	, LastHierarchyHash(INDEX_NONE)
+	, LastHierarchyVersion(TNumericLimits<uint32>::Max())
+	, LastDisplayedTopologyHash(TNumericLimits<uint32>::Max())
 	, bRefreshDirectionManipulationTargetsRequired(false)
 {
 	SchematicModel = MakeShared<FControlRigSchematicModel>();
@@ -302,6 +309,15 @@ FControlRigAssetInterfacePtr FControlRigBaseEditor::GetControlRigAssetInterface(
 	return GetRigVMAssetInterface().GetObject();
 }
 
+UModularRigArrayConnectorBlankRowStore* FControlRigBaseEditor::GetArrayConnectorBlankRowStore()
+{
+	if (!ArrayConnectorBlankRowStore.IsValid())
+	{
+		ArrayConnectorBlankRowStore.Reset(NewObject<UModularRigArrayConnectorBlankRowStore>(GetTransientPackage(), NAME_None, RF_Transactional));
+	}
+	return ArrayConnectorBlankRowStore.Get();
+}
+
 UControlRig* FControlRigBaseEditor::GetControlRig() const
 {
 	return Cast<UControlRig>(GetRigVMHost());
@@ -339,10 +355,12 @@ void FControlRigBaseEditor::InitRigVMEditorImpl(const EToolkitMode::Type Mode, c
 	bPendingInitialViewportFocus = (ControlRigBlueprint->GetPreviewMesh() == nullptr);
 	PendingInitialViewportFocusTickCount = 0;
 
-	if (FControlRigEditMode* EditMode = GetEditMode())
+	if (FControlRigEditorEditMode* EditMode = GetEditMode())
 	{
 		EditMode->OnGetRigElementTransform() = FOnGetRigElementTransform::CreateSP(SharedRef(), &FControlRigBaseEditor::GetRigElementTransform);
 		EditMode->OnSetRigElementTransform() = FOnSetRigElementTransform::CreateSP(SharedRef(), &FControlRigBaseEditor::SetRigElementTransform);
+		EditMode->OnCycleDirectManipulationTargetNext() = FSimpleDelegate::CreateSP(SharedRef(), &FControlRigBaseEditor::CycleDirectManipulationTargetNext);
+		EditMode->OnCycleDirectManipulationTargetPrev() = FSimpleDelegate::CreateSP(SharedRef(), &FControlRigBaseEditor::CycleDirectManipulationTargetPrev);
 		EditMode->OnGetContextMenu() = FOnGetContextMenu::CreateSP(SharedRef(), &FControlRigBaseEditor::HandleOnGetViewportContextMenuDelegate);
 		EditMode->OnContextMenuCommands() = FNewMenuCommandsDelegate::CreateSP(SharedRef(), &FControlRigBaseEditor::HandleOnViewportContextMenuCommandsDelegate);
 		EditMode->OnAnimSystemInitialized().Add(FSimpleMulticastDelegate::FDelegate::CreateRaw(this, &FControlRigBaseEditor::OnAnimInitialized));
@@ -382,6 +400,27 @@ void FControlRigBaseEditor::InitRigVMEditorImpl(const EToolkitMode::Type Mode, c
 		{
 			ControlRigBlueprint->GetModularRigController()->OnModified().AddSP(SharedRef(), &FControlRigBaseEditor::HandleModularRigModified);
 			ControlRigBlueprint->OnModularRigCompiled().AddSP(SharedRef(), &FControlRigBaseEditor::HandlePostCompileModularRigs);
+
+			// Log if a modular rig contains modules that miss their rig module assets
+			TArray<FString> UnresolvedModuleNames;
+			ControlRigBlueprint->GetModularRigModel().ForEachModule([&UnresolvedModuleNames](const FRigModuleReference* InModuleReference) -> bool
+			{
+				if (!InModuleReference->GetModuleAsset().IsValid())
+				{
+					UnresolvedModuleNames.Add(InModuleReference->Name.ToString());
+				}
+				return true;
+			});
+
+			if (!UnresolvedModuleNames.IsEmpty())
+			{
+				UE_LOGF(
+					LogControlRig,
+					Warning,
+					"%ls: Control Rig Module(s) could not be found. They will still show in the Module Hierarchy but won't be functional in the rig.\nMissing Control Rig Module Assets: %ls",
+					*ControlRigBlueprint->GetObject()->GetPathName(),
+					*FString::Join(UnresolvedModuleNames, TEXT(", ")));
+			}
 		}
 	}
 
@@ -413,6 +452,9 @@ void FControlRigBaseEditor::CreatePersonaToolKitIfRequired()
 		Skeleton = PreviewMesh->GetSkeleton();
 	}
 	PersonaToolkit = PersonaModule.CreatePersonaToolkit(ControlRigBlueprint.GetObject(), PersonaToolkitArgs, Skeleton);
+
+	PreviewMeshRefreshOverlayModel = MakeShared<FControlRigPreviewMeshRefreshOverlayModel>();
+	PreviewMeshRefreshOverlayModel->OnRefreshRequested().AddSP(SharedRef(), &FControlRigBaseEditor::RefreshPreviewMesh);
 
 	// set delegate prior to setting mesh
 	// otherwise, you don't get delegate
@@ -1223,7 +1265,8 @@ void FControlRigBaseEditor::HandleSetObjectBeingDebuggedImpl(UObject* InObject)
 		DebuggedControlRig->OnEarlyExit_AnyThread().AddSP(SharedRef(), &FControlRigBaseEditor::OnEarlyExit_AnyThread);
 		DebuggedControlRig->ControlModified().AddSP(SharedRef(), &FControlRigBaseEditor::HandleOnControlModified);
 		
-		LastHierarchyHash = INDEX_NONE;
+		LastHierarchyVersion = TNumericLimits<uint32>::Max();
+		LastDisplayedTopologyHash = TNumericLimits<uint32>::Max();
 
 		if(EditorSkelComp)
 		{
@@ -1343,6 +1386,12 @@ void FControlRigBaseEditor::SetDetailObjectsImpl(const TArray<UObject*>& InObjec
 
 void FControlRigBaseEditor::RefreshDetailViewImpl()
 {
+	if(SharedRigVMEditorRef()->IsDetailsPanelEditingGlobalOptions() ||
+	   SharedRigVMEditorRef()->IsDetailsPanelEditingClassDefaults())
+	{
+		return;
+	}
+
 	if(DetailViewShowsAnyRigElement())
 	{
 		SetDetailViewForRigElements();
@@ -1520,16 +1569,20 @@ void FControlRigBaseEditor::SetDetailViewForRigModules(const TArray<FName> InMod
 						}
 						else
 						{
-							if(ModuleReference->ConfigOverrides.Contains(PropertyPath, ModuleReference->Name))
+							// The details panel addresses the variables directly; an override path carries
+							// the root prefix that reaches them from the asset.
+							const FString OverridePath = InModuleRig->GetOverrideRootPath() + PropertyPath;
+
+							if(ModuleReference->ConfigOverrides.Contains(OverridePath, ModuleReference->Name))
 							{
 								return EOverrideWidgetStatus::ChangedHere;
 							}
 
-							if(ModuleReference->ConfigOverrides.ContainsChildPathOf(PropertyPath, ModuleReference->Name))
+							if(ModuleReference->ConfigOverrides.ContainsChildPathOf(OverridePath, ModuleReference->Name))
 							{
 								return EOverrideWidgetStatus::ChangedInside;
 							}
-							if(ModuleReference->ConfigOverrides.ContainsParentPathOf(PropertyPath, ModuleReference->Name))
+							if(ModuleReference->ConfigOverrides.ContainsParentPathOf(OverridePath, ModuleReference->Name))
 							{
 								return EOverrideWidgetStatus::ChangedOutside;
 							}
@@ -1549,9 +1602,28 @@ void FControlRigBaseEditor::SetDetailViewForRigModules(const TArray<FName> InMod
 				InSubject.ForEach<UControlRig>(
 					[RigBlueprint, InSubject](const FOverrideStatusObjectHandle<UControlRig>& InModuleRig)
 					{
+						const FRigModuleReference* ModuleReference = RigBlueprint->GetModularRigModel().FindModule(InModuleRig->GetFName());
+						if(ModuleReference == nullptr)
+						{
+							return;
+						}
+
+						UControlRig* ModuleRig = const_cast<UControlRig*>(InModuleRig.GetObject());
+						const FControlRigAssetStrongReference AssetReference = ModuleReference->GetModuleAsset();
+
+						// Root the override on the asset, since that is what the model stores, but read the
+						// value off the live module rig - SetFromSubject re-resolves the path there.
+						auto MakeOverride = [&AssetReference, ModuleRig](const FString& InPropertyPath)
+						{
+							FControlRigOverrideValue Value(AssetReference.GetOverrideRootPath() + InPropertyPath,
+								AssetReference.GetOverrideOwnerStruct(), AssetReference.GetOverrideSubjectMemory());
+							(void)Value.SetFromSubject(ModuleRig->GetOverrideSubjectMemory(), ModuleRig->GetOverrideOwnerStruct());
+							return Value;
+						};
+
 						if(InSubject.HasPropertyPath())
 						{
-							const FControlRigOverrideValue Value(InSubject.GetPropertyPathString(), InModuleRig->GetVariablesStruct(), const_cast<UControlRig*>(InModuleRig.GetObject())->GetVariablesMemory());
+							const FControlRigOverrideValue Value = MakeOverride(InSubject.GetPropertyPathString());
 							if(Value.IsValid())
 							{
 								RigBlueprint->GetModularRigController()->SetConfigValueInModule(InModuleRig->GetFName(), Value);
@@ -1562,8 +1634,7 @@ void FControlRigBaseEditor::SetDetailViewForRigModules(const TArray<FName> InMod
 							const TArray<FRigVMExternalVariable> Variables = InModuleRig->GetPublicVariables();
 							for(const FRigVMExternalVariable& Variable : Variables)
 							{
-								const FString PropertyPath = Variable.GetName().ToString();
-								const FControlRigOverrideValue Value(PropertyPath, InModuleRig->GetVariablesStruct(), const_cast<UControlRig*>(InModuleRig.GetObject())->GetVariablesMemory());
+								const FControlRigOverrideValue Value = MakeOverride(Variable.GetName().ToString());
 								RigBlueprint->GetModularRigController()->SetConfigValueInModule(InModuleRig->GetFName(), Value);
 							}
 						}
@@ -1585,7 +1656,7 @@ void FControlRigBaseEditor::SetDetailViewForRigModules(const TArray<FName> InMod
 						if(InSubject.HasPropertyPath())
 						{
 							RigBlueprint->GetModularRigController()->ResetConfigValueInModule(
-								InModuleRig->GetFName(), InSubject.GetPropertyPathString(), true);
+								InModuleRig->GetFName(), InModuleRig->GetOverrideRootPath() + InSubject.GetPropertyPathString(), true);
 						}
 						else
 						{
@@ -1623,7 +1694,7 @@ void FControlRigBaseEditor::SetDetailViewForRigModules(const TArray<FName> InMod
 						if(InSubject.HasPropertyPath())
 						{
 							RigBlueprint->GetModularRigController()->ResetConfigValueInModule(
-								InModuleRig->GetFName(), InSubject.GetPropertyPathString(), false);
+								InModuleRig->GetFName(), InModuleRig->GetOverrideRootPath() + InSubject.GetPropertyPathString(), false);
 						}
 						else
 						{
@@ -1674,16 +1745,19 @@ void FControlRigBaseEditor::SetDetailViewForRigModules(const TArray<FName> InMod
 								}
 							}
 
-							FControlRigAssetStrongReference AssetReference = ModuleReference->ControlRigAssetReference.LoadStrongReference();
-							uint8* CDO = AssetReference.GetVariablesMemory();
+							// An override is rooted on the asset, so both the path and the memory it is
+							// compared against have to come from the asset too.
+							const FControlRigAssetStrongReference AssetReference = ModuleReference->GetModuleAsset();
+							uint8* AssetDefaults = AssetReference.GetOverrideSubjectMemory();
+							const FString& OverrideRootPath = AssetReference.GetOverrideRootPath();
 							
 							for(const TSharedPtr<const FPropertyPath>& PropertyPath : PropertyPathsToCheck)
 							{
-								const FString PropertyPathString = PropertyPath->ToString();
+								const FString PropertyPathString = OverrideRootPath + PropertyPath->ToString();
 								const FString PropertyPathPrefix = PropertyPathString + TEXT("->");
 								for(const FControlRigOverrideValue& Override : ModuleReference->ConfigOverrides)
 								{
-									if(!Override.IdenticalValueInSubject(CDO))
+									if(!Override.IdenticalValueInSubject(AssetDefaults))
 									{
 										const FString& ValuePathString = Override.GetPath();
 										if(ValuePathString == PropertyPathString || ValuePathString.StartsWith(PropertyPathPrefix))
@@ -1896,7 +1970,8 @@ void FControlRigBaseEditor::HandleModifiedEventImpl(ERigVMGraphNotifType InNotif
 			ClearDirectManipulationSubject();
 		}
 	}
-	else if(InNotifType == ERigVMGraphNotifType::PinDefaultValueChanged)
+	else if(InNotifType == ERigVMGraphNotifType::PinDefaultValueChanged ||
+		InNotifType == ERigVMGraphNotifType::PinArraySizeChanged)
 	{
 		if(const URigVMPin* Pin = Cast<URigVMPin>(InSubject))
 		{
@@ -1935,11 +2010,25 @@ void FControlRigBaseEditor::OnCreateGraphEditorCommandsImpl(TSharedPtr<FUIComman
 	GraphEditorCommandsList->MapAction(
 		FControlRigEditorCommands::Get().RequestDirectManipulationScale,
 		FExecuteAction::CreateSP(EditorRef, &FControlRigBaseEditor::HandleRequestDirectManipulationScale));
+	GraphEditorCommandsList->MapAction(
+		FControlRigEditorCommands::Get().CycleDirectManipulationTargetNext,
+		FExecuteAction::CreateSP(EditorRef, &FControlRigBaseEditor::CycleDirectManipulationTargetNext),
+		FCanExecuteAction::CreateSP(EditorRef, &FControlRigBaseEditor::IsDirectManipulationEnabled));
+	GraphEditorCommandsList->MapAction(
+		FControlRigEditorCommands::Get().CycleDirectManipulationTargetPrev,
+		FExecuteAction::CreateSP(EditorRef, &FControlRigBaseEditor::CycleDirectManipulationTargetPrev),
+		FCanExecuteAction::CreateSP(EditorRef, &FControlRigBaseEditor::IsDirectManipulationEnabled));
 }
 
 void FControlRigBaseEditor::HandleVMCompiledEventImpl(UObject* InCompiledObject, URigVM* InVM, FRigVMExtendedExecuteContext& InContext)
 {
 	HandleVMCompiledEventSuper(InCompiledObject, InVM, InContext);
+
+	if (UE::ControlRig::Promises::ArePromisesEnabled() && 
+		SharedRigVMEditorRef()->IsCompilingThroughUI())
+	{
+		bDerivePromisesAfterCompile = true;
+	}
 
 	if(bRefreshDirectionManipulationTargetsRequired)
 	{
@@ -1963,28 +2052,17 @@ void FControlRigBaseEditor::HandleVMCompiledEventImpl(UObject* InCompiledObject,
 void FControlRigBaseEditor::SaveAsset_ExecuteImpl()
 {
 	SaveAsset_ExecuteSuper();
-
-	// Save the new state of the hierarchy in the default object, so that it has the correct values on load
-	FControlRigAssetInterfacePtr RigBlueprint = GetControlRigAssetInterface();
-	if(const UControlRig* ControlRig = GetControlRig())
-	{
-		if (RigBlueprint->GetRigVMAssetInterface()->IsBlueprintAsset())
-		{
-			UControlRig* CDO = ControlRig->GetClass()->GetDefaultObject<UControlRig>();
-			CDO->DynamicHierarchy->CopyHierarchy(RigBlueprint->GetHierarchy());
-			RigBlueprint->UpdateElementKeyRedirector(CDO);
-		}
-	}
-
-	FBlueprintActionDatabase& ActionDatabase = FBlueprintActionDatabase::Get();
-	ActionDatabase.ClearAssetActions(UControlRigEditorAssetInterface::StaticClass());
-	ActionDatabase.RefreshClassActions(UControlRigEditorAssetInterface::StaticClass());
+	PostSaveAsset();
 }
 
 void FControlRigBaseEditor::SaveAssetAs_ExecuteImpl()
 {
 	SaveAssetAs_ExecuteSuper();
+	PostSaveAsset();
+}
 
+void FControlRigBaseEditor::PostSaveAsset()
+{
 	// Save the new state of the hierarchy in the default object, so that it has the correct values on load
 	FControlRigAssetInterfacePtr RigBlueprint = GetControlRigAssetInterface();
 	if(const UControlRig* ControlRig = GetControlRig())
@@ -2119,6 +2197,11 @@ void FControlRigBaseEditor::PostTransactionImpl(bool bSuccess, const FTransactio
 		return;
 	}
 
+	if (UE::ControlRig::Promises::ArePromisesEnabled())
+	{
+		bDerivePromisesAfterCompile = true;
+	}
+
 	EnsureValidRigElementsInDetailPanel();
 
 	// Do not compile here. ControlRigBlueprint::PostTransacted decides when it is necessary to compile depending
@@ -2129,11 +2212,11 @@ void FControlRigBaseEditor::PostTransactionImpl(bool bSuccess, const FTransactio
 
 	// SetPreviewMesh sometimes destroys the editor. Lets make sure we still have a valid editor.
 	TSharedPtr<FControlRigBaseEditor> SharedPointer = SharedRef().ToSharedPtr();
-	USkeletalMesh* PreviewMesh = GetPersonaToolkit()->GetPreviewScene()->GetPreviewMesh();
-	if (PreviewMesh != RigBlueprint->GetPreviewMesh())
+
+	USkeletalMesh* PreviewMesh = RigBlueprint->GetPreviewMesh();
+	if (PreviewMesh != GetPersonaToolkit()->GetPreviewScene()->GetPreviewMesh())
 	{
-		RigBlueprint->SetPreviewMesh(PreviewMesh);
-		GetPersonaToolkit()->SetPreviewMesh(PreviewMesh, true);
+		GetPersonaToolkit()->GetPreviewScene()->SetPreviewMesh(PreviewMesh);
 	}
 
 	if (SharedPointer.IsValid())
@@ -2389,9 +2472,16 @@ void FControlRigBaseEditor::TickImpl(float DeltaTime)
 				if (URigHierarchy* Hierarchy = GetHierarchyBeingDebugged())
 				{
 					TArray<FRigElementKey> VisibleControlKeys;
-					Hierarchy->ForEach<FRigControlElement>([&VisibleControlKeys](const FRigControlElement* ControlElement) -> bool
+					Hierarchy->ForEach<FRigControlElement>([Hierarchy, &VisibleControlKeys](const FRigControlElement* ControlElement) -> bool
 					{
-						if (!ControlElement || !ControlElement->Settings.IsVisible())
+						if (!ControlElement)
+						{
+							return true;
+						}
+
+						const FControlSettingsTopology& Topology = Hierarchy->GetControlSettingsTopology(ControlElement);
+						const FRigControlShapeData& ShapeData = Hierarchy->GetControlSettingsShapeData(ControlElement);
+						if (!ShapeData.IsVisible(Topology))
 						{
 							return true;
 						}
@@ -2399,8 +2489,8 @@ void FControlRigBaseEditor::TickImpl(float DeltaTime)
 						// Proxy controls with BasedOnSelection visibility are currently hidden until the user
 						// selects something they're proxying for; including them would pull the camera off the
 						// actually-visible part of the rig.
-						if (ControlElement->Settings.AnimationType == ERigControlAnimationType::ProxyControl &&
-							ControlElement->Settings.ShapeVisibility == ERigControlVisibility::BasedOnSelection)
+						if (Topology.AnimationType == ERigControlAnimationType::ProxyControl &&
+							ShapeData.ShapeVisibility == ERigControlVisibility::BasedOnSelection)
 						{
 							return true;
 						}
@@ -2438,6 +2528,19 @@ void FControlRigBaseEditor::HandleViewportCreated(const TSharedRef<class IPerson
 	DECLARE_SCOPE_HIERARCHICAL_COUNTER_FUNC()
 
 	PreviewViewport = InViewport;
+
+	if (PreviewMeshRefreshOverlayModel.IsValid())
+	{
+		const TSharedRef<SWidget> PreviewMeshRefreshOverlay = SNew(SControlRigPreviewMeshRefreshOverlay, PreviewMeshRefreshOverlayModel.ToSharedRef());
+		const TAttribute<EVisibility> VisibilityAttribute = TAttribute<EVisibility>::CreateRaw(this, &FControlRigBaseEditor::GetPreviewMeshRefreshNotificationVisibility);
+
+		constexpr bool bCanBeDismissed = false;
+		InViewport->AddNotification(
+			EMessageSeverity::Warning,
+			bCanBeDismissed,
+			PreviewMeshRefreshOverlay,
+			FPersonaViewportNotificationOptions(VisibilityAttribute));
+	}
 
 	// TODO: this is duplicated code from FAnimBlueprintEditor, would be nice to consolidate. 
 	auto GetCompilationStateText = [this]()
@@ -3572,15 +3675,50 @@ void FControlRigBaseEditor::FindReferencesOfItem(const FRigHierarchyKey& InKey)
 	}
 }
 
+void FControlRigBaseEditor::RefreshPreviewMesh()
+{
+	const TSharedRef<IPersonaToolkit> Toolkit = GetPersonaToolkit();
+	USkeletalMesh* PreviewMesh = Toolkit->GetPreviewScene()->GetPreviewMesh();
+	if (PreviewMesh == nullptr)
+	{
+		return;
+	}
+
+	// Clear the mesh then set it anew
+	constexpr bool bSetPreviewMeshInAsset = true;
+	Toolkit->SetPreviewMesh(nullptr, !bSetPreviewMeshInAsset);
+	Toolkit->SetPreviewMesh(PreviewMesh, bSetPreviewMeshInAsset);
+}
+
+EVisibility FControlRigBaseEditor::GetPreviewMeshRefreshNotificationVisibility() const
+{
+	const bool bShouldShow = PreviewMeshRefreshOverlayModel.IsValid() && PreviewMeshRefreshOverlayModel->IsStale();
+	return bShouldShow ? EVisibility::Visible : EVisibility::Collapsed;
+}
+
 void FControlRigBaseEditor::HandlePreviewMeshChanged(USkeletalMesh* InOldSkeletalMesh, USkeletalMesh* InNewSkeletalMesh)
 {
 	RebindToSkeletalMeshComponent();
+
+	if (PreviewMeshRefreshOverlayModel.IsValid())
+	{
+		PreviewMeshRefreshOverlayModel->SetMonitoredMesh(InNewSkeletalMesh);
+	}
+
+	// While undoing / redoing the transaction owns the asset: both the preview mesh and the hierarchy that
+	// was imported from it have already been restored. The preview scene, on the other hand, is transient
+	// and can still be holding the mesh from before the undo, so writing it back into the asset here would
+	// defeat the undo. PostTransactionImpl re-syncs the scene from the asset instead.
+	if (GIsTransacting)
+	{
+		return;
+	}
 
 	if (GetObjectsCurrentlyBeingEdited()->Num() > 0)
 	{
 		if (FControlRigAssetInterfacePtr ControlRigBP = GetControlRigAssetInterface())
 		{
-			const bool bTransact = !GIsTransacting && IsEditorInitialized();
+			const bool bTransact = IsEditorInitialized();
 			const FScopedTransaction Transaction(NSLOCTEXT("ControlRigEditor", "SetPreviewMesh", "Set Preview Mesh"), bTransact);
 			
 			ControlRigBP->SetPreviewMesh(InNewSkeletalMesh);
@@ -3615,7 +3753,18 @@ void FControlRigBaseEditor::HandlePreviewMeshChanged(USkeletalMesh* InOldSkeleta
 						}
 						
 						USkeleton* Skeleton = InNewSkeletalMesh ? InNewSkeletalMesh->GetSkeleton() : nullptr;
-						Controller->ImportBones(Skeleton, NAME_None, true, true, false, bTransact, true);
+						if (InNewSkeletalMesh)
+						{
+							// Import from the mesh's own reference skeleton, not the shared skeleton. Bones
+							// deleted from the mesh in the Skeletal Mesh editor are removed from the mesh ref
+							// skeleton but kept in the shared skeleton, so importing from the skeleton would
+							// never prune them.
+							Controller->ImportBones(InNewSkeletalMesh, NAME_None, true, true, false, bTransact);
+						}
+						else
+						{
+							Controller->ImportBones(Skeleton, NAME_None, true, true, false, bTransact, true);
+						}	
 						if(InNewSkeletalMesh)
 						{
 							Controller->ImportCurvesFromSkeletalMesh(InNewSkeletalMesh, NAME_None, false, bTransact, true);
@@ -4056,7 +4205,8 @@ void FControlRigBaseEditor::OnWrappedPropertyChangedChainEventImpl(URigVMDetails
 			static const FString PoseString = FString::Printf(PropertyChainElementFormat, GET_MEMBER_NAME_STRING_CHECKED(FRigTransformElement, PoseStorage));
 			static const FString OffsetString = FString::Printf(PropertyChainElementFormat, GET_MEMBER_NAME_STRING_CHECKED(FRigControlElement, OffsetStorage));
 			static const FString ShapeString = FString::Printf(PropertyChainElementFormat, GET_MEMBER_NAME_STRING_CHECKED(FRigControlElement, ShapeStorage));
-			static const FString SettingsString = FString::Printf(PropertyChainElementFormat, GET_MEMBER_NAME_STRING_CHECKED(FRigControlElement, Settings));
+			static const FString SettingsString = FString::Printf(PropertyChainElementFormat, GET_MEMBER_NAME_STRING_CHECKED(FRigConnectorElement, Settings));
+			static const FString ControlSettingsString = FString::Printf(PropertyChainElementFormat, GET_MEMBER_NAME_STRING_CHECKED(FRigControlElement, TopologyControlSettings));
 
 			struct Local
 			{
@@ -4092,6 +4242,8 @@ void FControlRigBaseEditor::OnWrappedPropertyChangedChainEventImpl(URigVMDetails
 					return TransformType;
 				}
 			};
+			
+			FRigHierarchyStorage& HierarchyStorage = Hierarchy->GetRigHierarchyStorage();
 
 			bool bIsInitial = false;
 			if(PropertyPath.RemoveFromStart(PoseString))
@@ -4110,14 +4262,15 @@ void FControlRigBaseEditor::OnWrappedPropertyChangedChainEventImpl(URigVMDetails
 					return;
 				}
 
-				const FTransform Transform = InWrapperObject->GetContent<FRigTransformElement>().GetTransform().Get(TransformType);
+				const FTransform Transform = InWrapperObject->GetContent<FRigTransformElement>().GetTransform().Get(HierarchyStorage, TransformType);
 
 				if(ERigTransformType::IsLocal(TransformType) && TransformElement->IsA<FRigControlElement>())
 				{
 					FRigControlElement* ControlElement = Cast<FRigControlElement>(TransformElement);
 							
 					FRigControlValue Value;
-					Value.SetFromTransform(Transform, ControlElement->Settings.ControlType, ControlElement->Settings.PrimaryAxis);
+					const FControlSettingsTopology& ControlElementSettings = Hierarchy->GetControlSettingsTopology(ControlElement);
+					Value.SetFromTransform(Transform, ControlElementSettings.ControlType, ControlElementSettings.PrimaryAxis);
 							
 					if(ERigTransformType::IsInitial(TransformType) || IsConstructionModeEnabled())
 					{
@@ -4141,7 +4294,7 @@ void FControlRigBaseEditor::OnWrappedPropertyChangedChainEventImpl(URigVMDetails
 				ERigTransformType::Type TransformType = Local::GetTransformTypeFromPath(PropertyPath);
 				bIsInitial = bIsInitial || ERigTransformType::IsInitial(TransformType);
 
-				const FTransform Transform = GetWrapperObjects()[0]->GetContent<FRigControlElement>().GetOffsetTransform().Get(TransformType);
+				const FTransform Transform = GetWrapperObjects()[0]->GetContent<FRigControlElement>().GetOffsetTransform().Get(HierarchyStorage, TransformType);
 				
 				ControlRigBP->GetHierarchy()->SetControlOffsetTransform(ControlElement, Transform, ERigTransformType::MakeInitial(TransformType), true, true, false, true);
 			}
@@ -4156,25 +4309,13 @@ void FControlRigBaseEditor::OnWrappedPropertyChangedChainEventImpl(URigVMDetails
 				ERigTransformType::Type TransformType = Local::GetTransformTypeFromPath(PropertyPath);
 				bIsInitial = bIsInitial || ERigTransformType::IsInitial(TransformType);
 
-				const FTransform Transform = GetWrapperObjects()[0]->GetContent<FRigControlElement>().GetShapeTransform().Get(TransformType);
+				const FTransform Transform = GetWrapperObjects()[0]->GetContent<FRigControlElement>().GetShapeTransform().Get(HierarchyStorage, TransformType);
 				
 				ControlRigBP->GetHierarchy()->SetControlShapeTransform(ControlElement, Transform, ERigTransformType::MakeInitial(TransformType), true, false, true);
 			}
 			else if(PropertyPath.RemoveFromStart(SettingsString))
 			{
-				if(Key.Type == ERigElementType::Control)
-				{
-					const FRigControlSettings Settings  = InWrapperObject->GetContent<FRigControlElement>().Settings;
-
-					FRigControlElement* ControlElement = ControlRigBP->GetHierarchy()->Find<FRigControlElement>(WrappedElement.GetKey());
-					if(ControlElement == nullptr)
-					{
-						return;
-					}
-
-					ControlRigBP->GetHierarchy()->SetControlSettings(ControlElement, Settings, true, false, true);
-				}
-				else if(Key.Type == ERigElementType::Connector)
+				if(Key.Type == ERigElementType::Connector)
 				{
 					const FRigConnectorSettings Settings  = InWrapperObject->GetContent<FRigConnectorElement>().Settings;
 
@@ -4184,7 +4325,26 @@ void FControlRigBaseEditor::OnWrappedPropertyChangedChainEventImpl(URigVMDetails
 						return;
 					}
 
-					ControlRigBP->GetHierarchy()->SetConnectorSettings(ConnectorElement, Settings, true, false, true);
+					ControlRigBP->GetHierarchy()->SetElementConnectorSettings(ConnectorElement, Settings, true, false, true);
+				}
+			}
+			else if (PropertyPath.RemoveFromStart(ControlSettingsString))
+			{
+				if(Key.Type == ERigElementType::Control)
+				{
+					const FRigControlElement WrappedControl = InWrapperObject->GetContent<FRigControlElement>();
+
+					FRigControlElement* ControlElement = ControlRigBP->GetHierarchy()->Find<FRigControlElement>(WrappedElement.GetKey());
+					if (ControlElement == nullptr)
+					{
+						return;
+					}
+
+					const FControlSettingsTopology& WrappedSettings = WrappedControl.GetControlSettingsTopology();
+					FRigControlSettings Settings = ControlRigBP->GetHierarchy()->MakeControlSettings(ControlElement);
+					WrappedSettings.CopyTo(Settings);
+
+					ControlRigBP->GetHierarchy()->SetElementControlSettings(ControlElement, Settings, true, false, true);
 				}
 			}
 
@@ -4420,6 +4580,51 @@ void FControlRigBaseEditor::RefreshDirectManipulationTextList()
 	}
 }
 
+void FControlRigBaseEditor::CycleDirectManipulationTargetNext()
+{
+	CycleDirectManipulationTargetImpl(+1);
+}
+
+void FControlRigBaseEditor::CycleDirectManipulationTargetPrev()
+{
+	CycleDirectManipulationTargetImpl(-1);
+}
+
+void FControlRigBaseEditor::CycleDirectManipulationTargetImpl(int32 Direction)
+{
+	const TArray<FRigDirectManipulationTarget> Targets = GetDirectManipulationTargets();
+	if (Targets.IsEmpty())
+	{
+		return;
+	}
+
+	// Determine the currently active target by reading the live transient control name.
+	// GetDirectionManipulationText() returns the default "Direct Manipulation" string when
+	// no transient control is active; that won't match any target name, so CurrentIndex
+	// stays INDEX_NONE and the cycle starts at 0 (next) or Num-1 (prev).
+	const FString CurrentTargetName = GetDirectionManipulationText().ToString();
+	int32 CurrentIndex = INDEX_NONE;
+	for (int32 i = 0; i < Targets.Num(); ++i)
+	{
+		if (Targets[i].Name.Equals(CurrentTargetName, ESearchCase::CaseSensitive))
+		{
+			CurrentIndex = i;
+			break;
+		}
+	}
+
+	int32 NextIndex;
+	if (CurrentIndex == INDEX_NONE)
+	{
+		NextIndex = (Direction > 0) ? 0 : Targets.Num() - 1;
+	}
+	else
+	{
+		NextIndex = (CurrentIndex + Direction + Targets.Num()) % Targets.Num();
+	}
+	OnDirectManipulationChanged(MakeShared<FString>(Targets[NextIndex].Name), ESelectInfo::OnNavigation);
+}
+
 EVisibility FControlRigBaseEditor::GetPreviewingNodeVisibility() const
 {
 	if (UControlRig* DebuggedControlRig = Cast<UControlRig>(GetRigVMAssetInterface()->GetObjectBeingDebugged()))
@@ -4617,6 +4822,15 @@ void FControlRigBaseEditor::BindCommandsImpl()
 		FExecuteAction::CreateSP(SharedEditor, &FControlRigBaseEditor::HandleToggleCompileResetsEventQueue),
 		FCanExecuteAction(),
 		FIsActionChecked::CreateSP(SharedEditor, &FControlRigBaseEditor::IsToggleCompileResetsEventQueueActive));
+
+	GetToolkitCommands()->MapAction(
+		FControlRigEditorCommands::Get().CycleDirectManipulationTargetNext,
+		FExecuteAction::CreateSP(SharedEditor, &FControlRigBaseEditor::CycleDirectManipulationTargetNext),
+		FCanExecuteAction::CreateSP(SharedEditor, &FControlRigBaseEditor::IsDirectManipulationEnabled));
+	GetToolkitCommands()->MapAction(
+		FControlRigEditorCommands::Get().CycleDirectManipulationTargetPrev,
+		FExecuteAction::CreateSP(SharedEditor, &FControlRigBaseEditor::CycleDirectManipulationTargetPrev),
+		FCanExecuteAction::CreateSP(SharedEditor, &FControlRigBaseEditor::IsDirectManipulationEnabled));
 }
 
 void FControlRigBaseEditor::UnbindCommandsImpl()
@@ -4638,6 +4852,8 @@ void FControlRigBaseEditor::UnbindCommandsImpl()
 	GetToolkitCommands()->UnmapAction(FControlRigEditorCommands::Get().SwapModuleWithinAsset);
 	GetToolkitCommands()->UnmapAction(FControlRigEditorCommands::Get().SwapModuleAcrossProject);
 	GetToolkitCommands()->UnmapAction(FControlRigEditorCommands::Get().ToggleCompileResetsEventQueue);
+	GetToolkitCommands()->UnmapAction(FControlRigEditorCommands::Get().CycleDirectManipulationTargetNext);
+	GetToolkitCommands()->UnmapAction(FControlRigEditorCommands::Get().CycleDirectManipulationTargetPrev);
 }
 
 FMenuBuilder FControlRigBaseEditor::GenerateBulkEditMenuImpl()
@@ -4717,18 +4933,15 @@ void FControlRigBaseEditor::OnHierarchyModified(ERigHierarchyNotification InNoti
 		return;
 	}
 
-	const FRigBaseElement* InElement = InSubject.Element;
-	const FRigBaseComponent* InComponent = InSubject.Component;
-
 	switch(InNotif)
 	{
 		case ERigHierarchyNotification::ElementAdded:
 		{
 			if (!RigBlueprint->IsModularRig())
 			{
-				if(InElement->GetType() == ERigElementType::Connector)
+				if(InSubject.ElementKey.Type == ERigElementType::Connector)
 				{
-					if(InHierarchy->GetConnectors().Num() == 1)
+					if(InHierarchy->GetConnectorElements().Num() == 1)
 					{
 						FNotificationInfo Info(LOCTEXT("FirstConnectorEncountered", "Looks like you have added the first connector. This rig will now be configured as a module, settings can be found in the class settings Hierarchy -> Module Settings."));
 						Info.bFireAndForget = true;
@@ -4747,6 +4960,12 @@ void FControlRigBaseEditor::OnHierarchyModified(ERigHierarchyNotification InNoti
 		case ERigHierarchyNotification::ParentChanged:
 		case ERigHierarchyNotification::HierarchyReset:
 		{
+			// Refresh SocketStates from the blueprint whenever the hierarchy resets or is
+			// restored by undo/redo -- the blueprint is always authoritative for socket existence.
+			if(RigBlueprint->IsControlRigModule())
+			{
+				SocketStates = RigBlueprint->GetHierarchy()->GetSocketStates();
+			}
 			OnHierarchyChanged();
 			break;
 		}
@@ -4760,8 +4979,8 @@ void FControlRigBaseEditor::OnHierarchyModified(ERigHierarchyNotification InNoti
 
 			CacheNameLists();
 
-			const FString RemovedElementName = InElement->GetName();
-			const ERigElementType RemovedElementType = InElement->GetType();
+			const FString RemovedElementName = InSubject.ElementKey.Name.ToString();
+			const ERigElementType RemovedElementType = InSubject.ElementKey.Type;
 
 			TArray<UEdGraph*> EdGraphs;
 			RigBlueprint->GetRigVMAssetInterface()->GetAllEdGraphs(EdGraphs);
@@ -4857,18 +5076,6 @@ void FControlRigBaseEditor::OnHierarchyModified_AnyThread(ERigHierarchyNotificat
 		SchematicModel->OnHierarchyModified(InNotif, InHierarchy, InSubject);
 	}
 	
-	FRigElementKey Key;
-	FName ComponentName = NAME_None;
-	if(InSubject.Element)
-	{
-		Key = InSubject.Element->GetKey();
-	}
-	else if(InSubject.Component)
-	{
-		Key = InSubject.Component->GetElementKey();
-		ComponentName = InSubject.Component->GetFName();
-	}
-
 	if(IsInGameThread())
 	{
 		FControlRigAssetInterfacePtr RigBlueprint = GetControlRigAssetInterface();
@@ -4880,19 +5087,21 @@ void FControlRigBaseEditor::OnHierarchyModified_AnyThread(ERigHierarchyNotificat
 		}
 	}
 
-	TWeakObjectPtr<URigHierarchy> WeakHierarchy = InHierarchy;
-	auto Task = [this, InNotif, WeakHierarchy, Key, ComponentName]()
+	TWeakObjectPtr<URigHierarchy> InHierarchyWeak = InHierarchy;
+	auto Task = [this, InNotif, InHierarchyWeak, Key = InSubject.ElementKey, ComponentName = InSubject.ComponentKey.Name]()
     {
-		if(!WeakHierarchy.IsValid())
+		if(!InHierarchyWeak.IsValid())
     	{
     		return;
     	}
 
+		URigHierarchy* InHierarchy = InHierarchyWeak.Get();
 		FRigBaseComponent* Component = nullptr;
-        FRigBaseElement* Element = WeakHierarchy.Get()->Find(Key);
+        FRigBaseElement* Element = InHierarchy->Find(Key);
 		if(Element)
 		{
-			Component = Element->FindComponent(ComponentName);
+			FRigHierarchyStorage& HierarchyStorage = InHierarchy->GetRigHierarchyStorage();
+			Component = InHierarchy->FindComponent(Element, ComponentName);
 		}
 
 		switch(InNotif)
@@ -4918,9 +5127,9 @@ void FControlRigBaseEditor::OnHierarchyModified_AnyThread(ERigHierarchyNotificat
 						TArray<FRigElementKey> CurrentSelection = GetHierarchyBeingDebugged()->GetSelectedKeys();
 						if (CurrentSelection.Num() > 0)
 						{
-							if(FRigBaseElement* LastSelectedElement = WeakHierarchy.Get()->Find(CurrentSelection.Last()))
+							if(FRigBaseElement* LastSelectedElement = InHierarchy->Find(CurrentSelection.Last()))
 							{
-								OnHierarchyModified(ERigHierarchyNotification::ElementSelected,  WeakHierarchy.Get(), LastSelectedElement);
+								OnHierarchyModified(ERigHierarchyNotification::ElementSelected, InHierarchy, LastSelectedElement);
 							}
 						}
 						else
@@ -4964,12 +5173,14 @@ void FControlRigBaseEditor::OnHierarchyModified_AnyThread(ERigHierarchyNotificat
 					FControlRigAssetInterfacePtr RigBlueprint = GetControlRigAssetInterface();
 					check(RigBlueprint);
 
+					URigHierarchy* RigHierarchy = RigBlueprint->GetHierarchy();
+
 					const FRigControlElement* SourceControlElement = Cast<FRigControlElement>(Element);
-					FRigControlElement* TargetControlElement = RigBlueprint->GetHierarchy()->Find<FRigControlElement>(Key);
+					FRigControlElement* TargetControlElement = RigHierarchy->Find<FRigControlElement>(Key);
 
 					if(SourceControlElement && TargetControlElement)
 					{
-						TargetControlElement->Settings = SourceControlElement->Settings;
+						RigHierarchy->SetElementControlSettings(TargetControlElement, RigHierarchy->MakeControlSettings(SourceControlElement), true, true, true);
 					}
 				}
 				break;
@@ -4984,13 +5195,13 @@ void FControlRigBaseEditor::OnHierarchyModified_AnyThread(ERigHierarchyNotificat
 					FRigControlElement* SourceControlElement = Cast<FRigControlElement>(Element);
 					if(SourceControlElement)
 					{
-						FTransform InitialShapeTransform = WeakHierarchy.Get()->GetControlShapeTransform(SourceControlElement, ERigTransformType::InitialLocal);
+						FTransform InitialShapeTransform = InHierarchy->GetControlShapeTransform(SourceControlElement, ERigTransformType::InitialLocal);
 
 						// set current shape transform = initial shape transform so that the viewport reflects this change
-						WeakHierarchy.Get()->SetControlShapeTransform(SourceControlElement, InitialShapeTransform, ERigTransformType::CurrentLocal, false); 
+						InHierarchy->SetControlShapeTransform(SourceControlElement, InitialShapeTransform, ERigTransformType::CurrentLocal, false); 
 
-						RigBlueprint->GetHierarchy()->SetControlShapeTransform(Key, WeakHierarchy.Get()->GetControlShapeTransform(SourceControlElement, ERigTransformType::InitialLocal), true);
-						RigBlueprint->GetHierarchy()->SetControlShapeTransform(Key, WeakHierarchy.Get()->GetControlShapeTransform(SourceControlElement, ERigTransformType::CurrentLocal), false);
+						RigBlueprint->GetHierarchy()->SetControlShapeTransform(Key, InHierarchy->GetControlShapeTransform(SourceControlElement, ERigTransformType::InitialLocal), true);
+						RigBlueprint->GetHierarchy()->SetControlShapeTransform(Key, InHierarchy->GetControlShapeTransform(SourceControlElement, ERigTransformType::CurrentLocal), false);
 
 						RigBlueprint->Modify();
 						RigBlueprint.GetObject()->MarkPackageDirty();
@@ -5542,6 +5753,13 @@ void FControlRigBaseEditor::CreateRigHierarchyToGraphDragAndDropMenu() const
 								SetterLabel = LOCTEXT("SetConnector","Set Connector");
 								SetterTooltip = LOCTEXT("SetConnector_ToolTip", "Setter For Connector");
 							}
+							else if ((DraggedTypes & (uint8)ERigElementType::Curve) != 0)
+							{
+								GetterLabel = LOCTEXT("GetCurve","Get Curve");
+								GetterTooltip = LOCTEXT("GetCurve_ToolTip", "Getter For Curve");
+								SetterLabel = LOCTEXT("SetCurve","Set Curve");
+								SetterTooltip = LOCTEXT("SetCurve_ToolTip", "Setter For Curve");
+							}
 						}
 
 						FToolMenuEntry GetElementsEntry = FToolMenuEntry::InitMenuEntry(
@@ -5797,8 +6015,31 @@ void FControlRigBaseEditor::OnGraphNodeDropToPerformImpl(TSharedPtr<FDragDropOpe
 
 		if (RigHierarchyOp->GetElements().Num() > 0 && GetFocusedGraphEd().IsValid())
 		{
+			// Ctrl skips the menu and drops getters, Alt drops setters. Holding neither shows the menu.
+			const FModifierKeysState ModifierKeys = FSlateApplication::Get().GetModifierKeys();
+			const bool bMakeGetter = ModifierKeys.IsControlDown();
+			const bool bMakeSetter = ModifierKeys.IsAltDown();
+
+			if (bMakeGetter || bMakeSetter)
+			{
+				TArray<FRigElementKey> DraggedElements;
+				for (const FRigHierarchyKey& DraggedHierarchyKey : RigHierarchyOp->GetElements())
+				{
+					if (DraggedHierarchyKey.IsElement())
+					{
+						DraggedElements.Add(DraggedHierarchyKey.GetElement());
+					}
+				}
+
+				if (DraggedElements.Num() > 0)
+				{
+					HandleMakeElementGetterSetter(ERigElementGetterSetterType_Transform, bMakeGetter, DraggedElements, InGraph, FDeprecateSlateVector2D(InNodePosition));
+					return;
+				}
+			}
+
 			const FName MenuName = RigHierarchyToGraphDragAndDropMenuName;
-			
+
 			UControlRigContextMenuContext* MenuContext = NewObject<UControlRigContextMenuContext>();
 			FControlRigMenuSpecificContext MenuSpecificContext;
 			MenuSpecificContext.RigHierarchyToGraphDragAndDropContext =
@@ -5881,7 +6122,16 @@ void FControlRigBaseEditor::HandleMakeElementGetterSetter(ERigElementGetterSette
 		FName ChannelValue = Key.Name;
 		TArray<FName> NamePins;
 		TArray<FName> ChannelPins;
-		TMap<FName, int32> PinsToResolve; 
+		TMap<FName, int32> PinsToResolve;
+
+		if (Key.Type == ERigElementType::Curve)
+		{
+			ItemPins.Reset();
+			NamePins.Add(TEXT("Curve"));
+			StructTemplate = bIsGetter ?
+				FRigUnit_GetCurveValue::StaticStruct() :
+				FRigUnit_SetCurveValue::StaticStruct();
+		}
 
 		if(FRigControlElement* ControlElement = Hierarchy->Find<FRigControlElement>(KeyIncludingNameSpace))
 		{
@@ -5903,7 +6153,7 @@ void FControlRigBaseEditor::HandleMakeElementGetterSetter(ERigElementGetterSette
 				ChannelPins.Add(TEXT("Channel"));
 				static const FName ValueName = GET_MEMBER_NAME_CHECKED(FRigUnit_GetBoolAnimationChannel, Value);
 
-				switch (ControlElement->Settings.ControlType)
+				switch (Hierarchy->GetControlType(ControlElement))
 				{
 					case ERigControlType::Bool:
 					{
@@ -6035,7 +6285,7 @@ void FControlRigBaseEditor::HandleMakeElementGetterSetter(ERigElementGetterSette
 							return;
 						}
 						
-						switch (ControlElement->Settings.ControlType)
+						switch (Hierarchy->GetControlType(ControlElement))
 						{
 							case ERigControlType::Bool:
 							{
@@ -6127,7 +6377,7 @@ void FControlRigBaseEditor::HandleMakeElementGetterSetter(ERigElementGetterSette
 							return;
 						}
 
-						switch (ControlElement->Settings.ControlType)
+						switch (Hierarchy->GetControlType(ControlElement))
 						{
 							case ERigControlType::Bool:
 							{
@@ -6544,7 +6794,8 @@ void FControlRigBaseEditor::HandleOnControlModified(UControlRig* Subject, FRigCo
 
 	URigHierarchy* Hierarchy = Subject->GetHierarchy();
 
-	if (ControlElement->Settings.bIsTransientControl && !GIsTransacting)
+	const FControlSettingsTopology& ControlElementSettings = Hierarchy->GetControlSettingsTopology(ControlElement);
+	if (ControlElementSettings.bIsTransientControl && !GIsTransacting)
 	{
 		const URigVMUnitNode* UnitNode = nullptr;
 		const FString NodeName = UControlRig::GetNodeNameFromTransientControl(ControlElement->GetKey());
@@ -6633,16 +6884,24 @@ void FControlRigBaseEditor::HandleOnControlModified(UControlRig* Subject, FRigCo
 			FRigControlValue ControlValue = Hierarchy->GetControlValue(ControlElement, ERigControlValueType::Current);
 			const FRigElementKey ElementKey = UControlRig::GetElementKeyFromTransientControl(ControlElement->GetKey());
 
+			// the transaction does not capture hierarchy transforms, only the transform undo stack does,
+			// and the asset hierarchy is the one that has to carry it - the debugged hierarchy is derived
+			// again from it. without this a gizmo drag records nothing and undo has no work to do.
+			static constexpr bool bInitial = false;
+			static constexpr bool bAffectChildren = true;
+			static constexpr bool bSetupUndo = true;
+
 			if (ElementKey.Type == ERigElementType::Bone)
 			{
 				const FTransform CurrentValue = ControlValue.Get<FRigControlValue::FTransform_Float>().ToTransform();
 				const FTransform Transform = CurrentValue * Hierarchy->GetControlOffsetTransform(ControlElement, ERigTransformType::CurrentLocal);
-				Blueprint->GetHierarchy()->SetLocalTransform(ElementKey, Transform);
+
+				Blueprint->GetHierarchy()->SetLocalTransform(ElementKey, Transform, bInitial, bAffectChildren, bSetupUndo);
 				Hierarchy->SetLocalTransform(ElementKey, Transform);
 
 				if (IsConstructionModeEnabled())
 				{
-					Blueprint->GetHierarchy()->SetInitialLocalTransform(ElementKey, Transform);
+					Blueprint->GetHierarchy()->SetInitialLocalTransform(ElementKey, Transform, bAffectChildren, bSetupUndo);
 					Hierarchy->SetInitialLocalTransform(ElementKey, Transform);
 				}
 				else
@@ -6653,11 +6912,12 @@ void FControlRigBaseEditor::HandleOnControlModified(UControlRig* Subject, FRigCo
 			else if (ElementKey.Type == ERigElementType::Null)
 			{
 				const FTransform GlobalTransform = GetControlRig()->GetControlGlobalTransform(ControlElement->GetFName());
-				Blueprint->GetHierarchy()->SetGlobalTransform(ElementKey, GlobalTransform);
+
+				Blueprint->GetHierarchy()->SetGlobalTransform(ElementKey, GlobalTransform, bInitial, bAffectChildren, bSetupUndo);
 				Hierarchy->SetGlobalTransform(ElementKey, GlobalTransform);
 				if (IsConstructionModeEnabled())
 				{
-					Blueprint->GetHierarchy()->SetInitialGlobalTransform(ElementKey, GlobalTransform);
+					Blueprint->GetHierarchy()->SetInitialGlobalTransform(ElementKey, GlobalTransform, bAffectChildren, bSetupUndo);
 					Hierarchy->SetInitialGlobalTransform(ElementKey, GlobalTransform);
 				}
 			}
@@ -6669,7 +6929,7 @@ void FControlRigBaseEditor::HandleOnControlModified(UControlRig* Subject, FRigCo
 		FRigControlElement* TargetControlElement = Blueprint->GetHierarchy()->Find<FRigControlElement>(ControlElement->GetKey());
 		if(SourceControlElement && TargetControlElement)
 		{
-			TargetControlElement->Settings = SourceControlElement->Settings;
+			Blueprint->GetHierarchy()->SetElementControlSettings(TargetControlElement, Hierarchy->MakeControlSettings(SourceControlElement), true, true, true);
 
 			// only fire the setting change if the interaction is not currently ongoing
 			if(!Subject->ElementsBeingInteracted.Contains(ControlElement->GetKey()))
@@ -6677,9 +6937,11 @@ void FControlRigBaseEditor::HandleOnControlModified(UControlRig* Subject, FRigCo
 				Blueprint->GetHierarchy()->OnModified().Broadcast(ERigHierarchyNotification::ControlSettingChanged, Blueprint->GetHierarchy(), TargetControlElement);
 			}
 
+			const FRigHierarchyStorage& SourceHierarchyStorage = Hierarchy->GetRigHierarchyStorage();
+			FRigHierarchyStorage& TargetHierarchyStorage = Blueprint->GetHierarchy()->GetRigHierarchyStorage();
 			// we copy the pose including the weights since we want the topology to align during construction mode.
 			// i.e. dynamic reparenting should be reset here.
-			TargetControlElement->CopyPose(SourceControlElement, true, true, true);
+			TargetControlElement->CopyPose(TargetHierarchyStorage, SourceHierarchyStorage, SourceControlElement, true, true, true);
 		}
 	}
 }
@@ -6776,7 +7038,11 @@ void FControlRigBaseEditor::OnPreConstructionForUI_AnyThread(UControlRig* InRig,
 		{
 			if(RigBlueprint->IsControlRigModule())
 			{
-				SocketStates = InRig->GetHierarchy()->GetSocketStates();
+				// Use the blueprint hierarchy as the authoritative source for socket states.
+				// The blueprint reflects the current undo/redo state (sockets added or removed),
+				// while the instance may lag by one construction cycle. GetSocketState() uses
+				// DesiredParentMeta first, so parent resolution is consistent between the two.
+				SocketStates = RigBlueprint->GetHierarchy()->GetSocketStates();
 				ConnectorStates = RigBlueprint->GetHierarchy()->GetConnectorStates();
 			}
 		}
@@ -6814,6 +7080,30 @@ void FControlRigBaseEditor::OnPostConstruction_AnyThread(UControlRig* InRig, con
 	bIsConstructionEventRunning = false;
 	const bool bShouldExecute = ShouldExecuteControlRig(InRig);
 
+	// Derive promises, only for the asset's rig. Auto-recompiles rerun construction on every
+	// graph change, so the derivation waits for a compile through the UI
+	if (!IsDebuggingExternalControlRig(InRig) &&
+		bDerivePromisesAfterCompile.Exchange(false))
+	{
+		if (IsInGameThread())
+		{
+			DerivePromisesFromConstructedRig(InRig);
+		}
+		else
+		{
+			const TWeakPtr<FControlRigBaseEditor> WeakEditor = SharedRef().ToWeakPtr();
+			const TWeakObjectPtr<UControlRig> WeakRig(InRig);
+			ExecuteOnGameThread(UE_SOURCE_LOCATION, [WeakEditor, WeakRig]()
+				{
+					const TSharedPtr<FControlRigBaseEditor> Editor = WeakEditor.Pin();
+					if (Editor.IsValid() && WeakRig.IsValid())
+					{
+						Editor->DerivePromisesFromConstructedRig(WeakRig.Get());
+					}
+				});
+		}
+	}
+
 	if(FControlRigAssetInterfacePtr RigBlueprint = GetControlRigAssetInterface())
 	{
 		if(bShouldExecute && RigBlueprint->IsControlRigModule())
@@ -6843,11 +7133,11 @@ void FControlRigBaseEditor::OnPostConstruction_AnyThread(UControlRig* InRig, con
 				
 				if(ControlRigAssetReference.IsValid())
 				{
-					if(ControlRigAssetReference.Get() == RootModule.ControlRigAssetReference.Get())
+					if(ControlRigAssetReference.Get() == RootModule.GetModuleAsset().Get())
 					{
 						if(const FRigConnectorElement* PrimaryConnector = RootModule.FindPrimaryConnector(RigBlueprint->GetHierarchy()))
 						{
-							if(const FRigBoneElement* RootBone = RigBlueprint->GetHierarchy()->GetBones()[0])
+							if(const FRigBaseElement* RootBone = RigBlueprint->GetHierarchy()->GetBoneElements()[0])
 							{
 								if(UModularRigController* ModularRigController = RigBlueprint->GetModularRigModel().GetController())
 								{
@@ -6861,11 +7151,25 @@ void FControlRigBaseEditor::OnPostConstruction_AnyThread(UControlRig* InRig, con
 		}
 	}
 	
-	const uint32 HierarchyHash = InRig->GetHierarchy()->GetTopologyHash(false);
-	if(LastHierarchyHash != HierarchyHash)
+	// a Bone or Null selection adds a transient control and a deselection removes it again, which bumps
+	// the topology version without changing anything this task cares about. the structural hash that
+	// leaves transient controls out keeps the rebind and the details panel refresh off the pick path.
+	const URigHierarchy* HierarchyForTopology = InRig->GetHierarchy();
+	bool bTopologyChanged = false;
+	const uint32 HierarchyVersion = HierarchyForTopology->GetTopologyVersion();
+	if(LastHierarchyVersion != HierarchyVersion)
 	{
-		LastHierarchyHash = HierarchyHash;
-		
+		LastHierarchyVersion = HierarchyVersion;
+
+		constexpr bool bIncludeTopologyVersion = false;
+		constexpr bool bIncludeTransientControls = false;
+		const uint32 TopologyHash = HierarchyForTopology->GetTopologyHash(bIncludeTopologyVersion, bIncludeTransientControls);
+		bTopologyChanged = LastDisplayedTopologyHash != TopologyHash;
+		LastDisplayedTopologyHash = TopologyHash;
+	}
+
+	if(bTopologyChanged)
+	{
 		auto Task = [this, InRig]()
 		{
 			CacheNameLists();
@@ -6881,7 +7185,7 @@ void FControlRigBaseEditor::OnPostConstruction_AnyThread(UControlRig* InRig, con
             {
 				if (InRig)
             	{
-            		EditMode->bDrawHierarchyBones = !InRig->GetHierarchy()->GetBones().IsEmpty();
+            		EditMode->bDrawHierarchyBones = !InRig->GetHierarchy()->GetBoneElements().IsEmpty();
             	}
             }
 		};
@@ -6929,6 +7233,67 @@ void FControlRigBaseEditor::OnEarlyExit_AnyThread(URigVMHost* InHost, URigVMHost
 	}
 
 	Hierarchy->SetPose(BonePoseFromLastEvaluation, ERigTransformType::CurrentGlobal);
+}
+
+void FControlRigBaseEditor::DerivePromisesFromConstructedRig(UControlRig* InConstructedRig)
+{
+	using namespace UE::ControlRigEditor::Promises;
+
+	if (!InConstructedRig ||
+		!UE::ControlRig::Promises::ArePromisesEnabled())
+	{
+		return;
+	}
+
+	FControlRigAssetInterfacePtr ControlRigAsset = GetControlRigAssetInterface();
+	URigHierarchy* const AssetHierarchy = ControlRigAsset ? ControlRigAsset->GetHierarchy() : nullptr;
+	if (!AssetHierarchy)
+	{
+		return;
+	}
+
+	const TScriptInterface<IControlRigRuntimeAssetInterface> RuntimeAsset = ControlRigAsset->GetRuntimeAssetInterface();
+	UObject* const EditorAssetObject = ControlRigAsset.GetObject();
+	UObject* const RuntimeAssetObject = RuntimeAsset.GetObject() != EditorAssetObject ? RuntimeAsset.GetObject() : nullptr;
+
+	constexpr bool bAlwaysMarkDirty = false;
+	for (UObject* const AssetObject : { EditorAssetObject, RuntimeAssetObject })
+	{
+		if (AssetObject)
+		{
+			AssetObject->Modify(bAlwaysMarkDirty);
+		}
+	}
+
+	FRigPromiseDerivation PromiseDerivation(
+		*InConstructedRig,
+		*AssetHierarchy,
+		ControlRigAsset->GetHierarchySettings().PromiseStore);
+	const FRigPromiseDerivationResult DerivationResult = PromiseDerivation.ComputeAfterConstruction();
+
+	if (DerivationResult.bPromisesChanged)
+	{
+		for (UObject* const AssetObject : { EditorAssetObject, RuntimeAssetObject })
+		{
+			if (AssetObject)
+			{
+				AssetObject->MarkPackageDirty();
+			}
+		}
+
+		const FRigVMEditorAssetInterfacePtr RigVMAsset = ControlRigAsset->GetRigVMAssetInterface();
+
+		// A blueprint seeds its class default object during compilation, so a write made after that has to
+		// reach the default object itself
+		if (RigVMAsset && RigVMAsset->IsBlueprintAsset())
+		{
+			UControlRig* const DefaultRig = InConstructedRig->GetClass()->GetDefaultObject<UControlRig>();
+			if (DefaultRig)
+			{
+				DefaultRig->HierarchySettings.PromiseStore = ControlRigAsset->GetHierarchySettings().PromiseStore;
+			}
+		}
+	}
 }
 
 void FControlRigBaseEditor::SetupTimelineDelegates(FAnimationScrubPanelDelegates& InOutDelegates)

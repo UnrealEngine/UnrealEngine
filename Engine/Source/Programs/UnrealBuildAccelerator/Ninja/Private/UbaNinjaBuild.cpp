@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "UbaNinjaBuild.h"
 #include "UbaCacheClient.h"
@@ -63,9 +64,11 @@ namespace uba
 		const Vector<u32>& topoOrder,
 		NinjaParseState& state,
 		bool noShowIncludes,
-		const NinjaLogIndex& logIndex)
+		const NinjaLogIndex& logIndex,
+		bool explain)
 	{
 		u64 t0 = GetTime();
+		const LogEntryType explainLevel = explain ? LogEntryType_Info : LogEntryType_Detail;
 
 		const auto& edges         = parser.GetEdges();
 		const u32   edgeCount     = u32(edges.size());
@@ -113,14 +116,15 @@ namespace uba
 		pathKeys.reserve(1 << 20);
 
 		Vector<char>       expandBuf;
-		StringBuffer<512>  tcharBuf;
-		StringBuffer<512>  absBuf;
+		StringBuffer<MaxPath>  tcharBuf;
+		StringBuffer<MaxPath>  absBuf;
 		expandBuf.reserve(1024);
+		Vector<u64> registeredDepPathBits((logIndex.depPaths.size() + 63) / 64, 0);
 
 		// Register directory (deduped). Stored path always ends with a separator.
 		auto registerDir = [&](StringView absFilePath)
 		{
-			StringBuffer<512> dirPath;
+			StringBuffer<MaxPath> dirPath;
 			const tchar*      lastSlash;
 			StringKey         dirKey;
 			if (!GetDirKey(dirKey, dirPath, lastSlash, absFilePath))
@@ -219,9 +223,13 @@ namespace uba
 					const auto& de = it->second;
 					for (u32 k = 0; k < de.depCount; ++k)
 					{
-						u32 off = logIndex.flatDepPathOffset[de.depOffset + k];
-						u32 len = logIndex.flatDepPathLen[de.depOffset + k];
-						registerDir(StringView(logIndex.flatDepPathBuf.data() + off, len));
+						u32 pathId = logIndex.flatDeps[de.depOffset + k];
+						u64 bit = u64(1) << (pathId & 63);
+						u64& registered = registeredDepPathBits[pathId >> 6];
+						if (registered & bit) continue;
+						registered |= bit;
+						const auto& path = logIndex.depPaths[pathId];
+						registerDir(StringView(logIndex.depPathBuf.data() + path.offset, path.len));
 					}
 				}
 			}
@@ -253,7 +261,7 @@ namespace uba
 							if (IsDirectory(entry.attributes))
 								return;
 
-							StringBuffer<512> full;
+							StringBuffer<MaxPath> full;
 							full.Append(dirPath);
 							full.Append(entry.name, entry.nameLen);
 
@@ -316,11 +324,11 @@ namespace uba
 				// not rewrite all outputs every run (e.g. lld-link's import
 				// .lib). For these, use the log's recorded mtime as reference
 				// rather than the (possibly-stale) on-disk output mtime.
-				bool restatRule = false;
+				bool restatRule = edge.restat;
 				{
 					auto rmIt = parser.GetRuleMap().find(edge.ruleName);
 					if (rmIt != parser.GetRuleMap().end())
-						restatRule = parser.GetRules()[rmIt->second].restat;
+						restatRule = restatRule || parser.GetRules()[rmIt->second].restat;
 				}
 				// AOSP phony_output=true: virtual outputs not on disk.
 				// Same treatment as restat — log mtime is reference, skip stat-existence.
@@ -347,10 +355,10 @@ namespace uba
 					if (anyMissing || minOutStat == ~u64(0))
 					{
 						++dbgReason[1];
-						if (dbgReason[1] <= 3)
+						if (explain || dbgReason[1] <= 3)
 						{
 							auto n = dbgFirstOutName(i);
-							logger.Detail(TC("UTD[missing-out]: %.*hs"), n.length, n.data);
+							logger.Logf(explainLevel, TC("UTD[missing-out]: %.*hs"), n.length, n.data);
 						}
 						return;
 					}
@@ -361,10 +369,10 @@ namespace uba
 				if (logIt == logIndex.logByOutputKey.end())
 				{
 					++dbgReason[2];
-					if (dbgReason[2] <= 3)
+					if (explain || dbgReason[2] <= 3)
 					{
 						auto n = dbgFirstOutName(i);
-						logger.Detail(TC("UTD[no-log-entry]: %.*hs"), n.length, n.data);
+						logger.Logf(explainLevel, TC("UTD[no-log-entry]: %.*hs"), n.length, n.data);
 					}
 					return;
 				}
@@ -389,10 +397,10 @@ namespace uba
 				if (curCmdHash.a != logIt->second.cmdHash)
 				{
 					++dbgReason[3];
-					if (dbgReason[3] <= 3)
+					if (explain || dbgReason[3] <= 3)
 					{
 						auto n = dbgFirstOutName(i);
-						logger.Detail(TC("UTD[cmd-hash]: %.*hs cur=%llx log=%llx"), n.length, n.data,
+						logger.Logf(explainLevel, TC("UTD[cmd-hash]: %.*hs cur=%llx log=%llx"), n.length, n.data,
 							(unsigned long long)curCmdHash.a, (unsigned long long)logIt->second.cmdHash);
 					}
 					return;
@@ -418,7 +426,7 @@ namespace uba
 				if (inputNewer)
 				{
 					++dbgReason[4];
-					if (dbgReason[4] <= 3)
+					if (explain || dbgReason[4] <= 3)
 					{
 						auto n = dbgFirstOutName(i);
 						// Find the input's stringId
@@ -428,7 +436,7 @@ namespace uba
 						else if (whichInputIdKind == 1 && whichInput < edge.implicitDeps.size())
 							inputStringId = edge.implicitDeps[whichInput];
 						auto in = stringPool.GetString(inputStringId);
-						logger.Detail(TC("UTD[input-newer]: %.*hs  in=\"%.*hs\"(%s) inT=%llu outT=%llu delta=%lld"),
+						logger.Logf(explainLevel, TC("UTD[input-newer]: %.*hs  in=\"%.*hs\"(%s) inT=%llu outT=%llu delta=%lld"),
 							n.length, n.data, in.length, in.data,
 							whichInputIdKind == 0 ? TC("declared") : TC("implicit"),
 							(unsigned long long)whichInputMtime, (unsigned long long)minOut,
@@ -447,21 +455,20 @@ namespace uba
 					u64 whichDepT = 0;
 					for (u32 k = 0; k < de.depCount; ++k)
 					{
-						u64 t = getMtime(logIndex.flatDepKeys[de.depOffset + k]);
+						u64 t = getMtime(logIndex.GetDep(de.depOffset + k).key);
 						if (!t) continue;
 						if (t > minOut) { inputNewer = true; whichDep = k; whichDepT = t; break; }
 					}
 					if (inputNewer)
 					{
 						++dbgReason[5];
-						if (dbgReason[5] <= 3 && whichDep != ~0u)
+						if ((explain || dbgReason[5] <= 3) && whichDep != ~0u)
 						{
 							auto n = dbgFirstOutName(i);
-							u32 off = logIndex.flatDepPathOffset[de.depOffset + whichDep];
-							u32 len = logIndex.flatDepPathLen[de.depOffset + whichDep];
-							logger.Detail(TC("UTD[dep-newer]: %.*hs  dep=\"%.*s\" depT=%llu outT=%llu delta=%lld"),
+							const auto& path = logIndex.GetDep(de.depOffset + whichDep);
+							logger.Logf(explainLevel, TC("UTD[dep-newer]: %.*hs  dep=\"%.*s\" depT=%llu outT=%llu delta=%lld"),
 								n.length, n.data,
-								len, logIndex.flatDepPathBuf.data() + off,
+								path.len, logIndex.depPathBuf.data() + path.offset,
 								(unsigned long long)whichDepT, (unsigned long long)minOut,
 								(long long)(whichDepT - minOut));
 						}
@@ -514,6 +521,10 @@ namespace uba
 			if (clean[i])
 				for (u32 id : edge.implicitDeps)
 					if (hasDirtyProducer(id)) { clean[i] = 0; break; }
+			if (clean[i])
+				if (auto discovered = state.discoveredDeps.find(i); discovered != state.discoveredDeps.end())
+					for (u32 id : discovered->second)
+						if (hasDirtyProducer(id)) { clean[i] = 0; break; }
 		}
 
 		// Phase 5: suppress build for confirmed-clean edges.
@@ -639,7 +650,7 @@ namespace uba
 					ruleName.Append(stringPool.GetCStr(matchedRule->name));
 					StringBuffer<256> command;
 					command.Append(stringPool.GetCStr(matchedRule->command));
-					StringBuffer<512> output;
+					StringBuffer<MaxPath> output;
 					if (!edge.outputs.empty())
 						output.Append(stringPool.GetCStr(edge.outputs[0]));
 					logger.Warning(TC("Skipping generator rule '%s' (output: '%s', command: '%s'). Ninja would re-run this to regenerate the build file."),
@@ -694,7 +705,7 @@ namespace uba
 				#endif
 			))
 			{
-				StringBuffer<512> abs;
+				StringBuffer<MaxPath> abs;
 				abs.Append(workingDir).EnsureEndsWithSlash().Append(out.data, out.count);
 				out.Clear().Append(abs.data, abs.count);
 			}
@@ -729,6 +740,83 @@ namespace uba
 		u64 tBfs = 0, tClean = 0, tTopo = 0, tUpToDate = 0;
 		u64 tPass1 = 0, tPass2Dispatch = 0, tYaml = 0;
 		u64 tPhase = GetTime();
+
+		// Resolve only paths present in the previous dependency log. Keep a sparse
+		// adjacency, not a second full graph, and use it consistently for target
+		// selection, topology, dirty propagation and dispatch. A generated input is
+		// never merely a timestamp check: its producer must finish before the read.
+		if (!context.cleanOnly && !context.logIndex.depsByOutputKey.empty())
+		{
+			u64 start = GetTime();
+			UnorderedMap<StringKey, u32> outputIds;
+			outputIds.reserve(context.logIndex.depPaths.size());
+			for (const auto& depPath : context.logIndex.depPaths)
+				outputIds.emplace(depPath.key, ~0u);
+			Vector<char> expanded;
+			StringBuffer<MaxPath> path, absolute;
+			for (auto& edge : edges)
+			{
+				auto registerOutput = [&](u32 id)
+				{
+					auto text = stringPool.GetString(id);
+					auto match = [&](const char* chars, u32 len)
+					{
+						path.Clear();
+						for (u32 i = 0; i != len; ++i) path.Append((tchar)(u8)(chars[i] == '\\' ? PathSeparator : chars[i]));
+						if (!path.count || !FixPath(absolute.Clear(), path, context.workingDir)) return false;
+						StringKey key = CaseInsensitiveFs ? ToStringKeyLower(absolute) : ToStringKey(absolute);
+						auto found = outputIds.find(key);
+						if (found == outputIds.end()) return false;
+						found->second = id;
+						return true;
+					};
+					if (!match(text.data, text.length) && memchr(text.data, '$', text.length))
+					{
+						expanded.clear();
+						parser.ExpandVariables(text.data, text.length, expanded, &edge.variables, edge.scopeId);
+						match(expanded.data(), u32(expanded.size()));
+					}
+				};
+				for (u32 id : edge.outputs) registerOutput(id);
+				for (u32 id : edge.implicitOutputs) registerOutput(id);
+			}
+			// Resolve shared inputs once instead of hashing them for every consumer.
+			Vector<u32> depOutputs;
+			depOutputs.reserve(context.logIndex.depPaths.size());
+			for (const auto& depPath : context.logIndex.depPaths)
+				depOutputs.push_back(outputIds.find(depPath.key)->second);
+			u64 count = 0;
+			for (auto& entry : context.logIndex.depsByOutputKey)
+			{
+				auto output = outputIds.find(entry.first);
+				if (output == outputIds.end()) continue;
+				u32 outputId = output->second;
+				if (outputId == ~0u) continue;
+				u32 consumer = outputToEdge[outputId];
+				Vector<u32> inputs;
+				for (u32 k = 0; k != entry.second.depCount; ++k)
+				{
+					u32 id = depOutputs[context.logIndex.flatDeps[entry.second.depOffset + k]];
+					if (id == ~0u || outputToEdge[id] == consumer) continue;
+					const auto& edge = edges[consumer];
+					if (std::find(edge.inputs.begin(), edge.inputs.end(), id) != edge.inputs.end() ||
+						std::find(edge.implicitDeps.begin(), edge.implicitDeps.end(), id) != edge.implicitDeps.end()) continue;
+					inputs.push_back(id);
+				}
+				if (inputs.empty()) continue;
+				auto& combined = state.discoveredDeps[consumer];
+				combined.insert(combined.end(), inputs.begin(), inputs.end());
+			}
+			for (auto& entry : state.discoveredDeps)
+			{
+				auto& inputs = entry.second;
+				std::sort(inputs.begin(), inputs.end());
+				inputs.erase(std::unique(inputs.begin(), inputs.end()), inputs.end());
+				count += inputs.size();
+			}
+			logger.Detail(TC("Discovered generated dependencies: %llu inputs on %u edges [%s]"),
+				(unsigned long long)count, u32(state.discoveredDeps.size()), TimeToText(GetTime() - start).str);
+		}
 
 		if (wantAll)
 		{
@@ -793,6 +881,8 @@ namespace uba
 				for (u32 id : edge.inputs)       markProducer(id);
 				for (u32 id : edge.implicitDeps)  markProducer(id);
 				for (u32 id : edge.orderOnlyDeps) markProducer(id);
+				if (auto discovered = state.discoveredDeps.find(edgeIdx); discovered != state.discoveredDeps.end())
+					for (u32 id : discovered->second) markProducer(id);
 			}
 
 			logger.Detail(TC("Marked %u needed edges"), u32(edgesToVisit.size()));
@@ -802,129 +892,6 @@ namespace uba
 		tPhase = GetTime();
 
 		WorkManager& workManager = context.scheduler.GetSession().GetWorkManager();
-
-		if (context.depsLog && !context.cleanOnly)
-		{
-			u64 regStart = GetTime();
-			u64 registered = 0;
-
-			Vector<char>    expandScratch;
-			StringBuffer<>  combined;
-			expandScratch.reserve(512);
-
-			auto registerOutputPath = [&](u32 outputId, u32 scopeId)
-			{
-				CharStringView rel = stringPool.GetString(outputId);
-				if (rel.length == 0)
-					return;
-
-				expandScratch.clear();
-				parser.ExpandVariables(rel.data, rel.length, expandScratch, nullptr, scopeId);
-				if (expandScratch.empty())
-					return;
-
-				combined.Clear();
-				combined.Append(context.workingDir).EnsureEndsWithSlash();
-				for (u32 j = 0, jn = u32(expandScratch.size()); j < jn; ++j)
-				{
-					char c = expandScratch[j];
-					combined.Append((tchar)(u8)(c == '/' ? PathSeparator : c));
-				}
-
-#if PLATFORM_WINDOWS
-				tchar fullPath[4096];
-				if (!GetFullPathNameW(combined.data, sizeof_array(fullPath), fullPath, nullptr))
-					return;
-				context.depsLog->RegisterStaticOutput(StringView(fullPath, u32(TStrlen(fullPath))));
-#else
-				StringBuffer<4096> fullPath;
-				if (!FixPath(fullPath, StringView(combined.data, combined.count), context.workingDir))
-					return;
-				context.depsLog->RegisterStaticOutput(StringView(fullPath.data, fullPath.count));
-#endif
-				++registered;
-			};
-
-			for (u32 i = 0, n = u32(edges.size()); i < n; ++i)
-			{
-				if (i >= edgesToBuildFlags.size() || !edgesToBuildFlags[i])
-					continue;
-				if (edges[i].ruleName == phonyId)
-					continue; // phony rules produce nothing on disk
-				const auto& e = edges[i];
-				for (u32 outputId : e.outputs)         registerOutputPath(outputId, e.scopeId);
-				for (u32 outputId : e.implicitOutputs) registerOutputPath(outputId, e.scopeId);
-			}
-
-			logger.Detail(TC("Registered %llu static outputs into cross-edge set in %s"),
-				(unsigned long long)registered, TimeToText(GetTime() - regStart).str);
-		}
-
-		if (context.rebuild || context.cleanOnly)
-		{
-			logger.Detail(TC("Deleting output files"));
-			u64 cleanStart = GetTime();
-
-			// edge.outputs may contain unexpanded $vars (e.g. "$builddir/foo.obj"),
-			// so ExpandVariables before joining with workingDir.
-			auto deleteOutput = [&](u32 outputId, u32 scopeId, Vector<char>& scratch)
-			{
-				CharStringView rel = stringPool.GetString(outputId);
-				if (rel.length == 0)
-					return;
-
-				scratch.clear();
-				parser.ExpandVariables(rel.data, rel.length, scratch, nullptr, scopeId);
-				if (scratch.empty())
-					return;
-
-				StringBuffer<> combined;
-				combined.Append(context.workingDir).EnsureEndsWithSlash();
-				for (u32 j = 0, jn = u32(scratch.size()); j < jn; ++j)
-				{
-					char c = scratch[j];
-					combined.Append((tchar)(u8)(c == '/' ? PathSeparator : c));
-				}
-
-				tchar fullPath[4096];
-				if (!GetFullPathNameW(combined.data, sizeof_array(fullPath), fullPath, nullptr))
-					return;
-
-				u32 attr = GetFileAttributesW(fullPath);
-				if (attr == INVALID_FILE_ATTRIBUTES || IsDirectory(attr))
-					return;
-
-				DeleteFileW(fullPath);
-			};
-
-			Atomic<u32> deletedEdges = 0;
-
-			for (u32 i = 0; i < u32(edges.size()); ++i)
-			{
-				if (!edgesToBuildFlags[i] || edges[i].ruleName == phonyId)
-					continue;
-				workManager.AddWork([&, i](const WorkContext&)
-					{
-						Vector<char> scratch;
-						scratch.reserve(512);
-						for (u32 id : edges[i].outputs)
-							deleteOutput(id, edges[i].scopeId, scratch);
-						for (u32 id : edges[i].implicitOutputs)
-							deleteOutput(id, edges[i].scopeId, scratch);
-						++deletedEdges;
-					}, 1, TC("NinjaFlush"));
-			}
-			workManager.DoWork(1000000);
-			workManager.FlushWork();
-
-			logger.Detail(TC("Cleaned outputs for %u edges in %s"), deletedEdges.load(), TimeToText(GetTime() - cleanStart).str);
-
-			tClean = GetTime() - tPhase;
-			tPhase = GetTime();
-
-			if (context.cleanOnly)
-				return true;
-		}
 
 		// Pass 1 priority = critical-path length from edge to sink.
 		// weight[e] = 1 + max(weight[consumer]). Phonies pass weight through
@@ -976,6 +943,8 @@ namespace uba
 				for (u32 id : consumer.inputs)        addDep(id);
 				for (u32 id : consumer.implicitDeps)  addDep(id);
 				for (u32 id : consumer.orderOnlyDeps) addDep(id);
+				if (auto discovered = state.discoveredDeps.find(i); discovered != state.discoveredDeps.end())
+					for (u32 id : discovered->second) addDep(id);
 			}
 
 			Vector<u32> queue;
@@ -1011,29 +980,96 @@ namespace uba
 				for (u32 id : consumer.inputs)        propagate(id);
 				for (u32 id : consumer.implicitDeps)  propagate(id);
 				for (u32 id : consumer.orderOnlyDeps) propagate(id);
+				if (auto discovered = state.discoveredDeps.find(cur); discovered != state.discoveredDeps.end())
+					for (u32 id : discovered->second) propagate(id);
 			}
 		}
+
+		u32 required = 0;
+		for (u8 selected : edgesToBuildFlags) required += selected != 0;
+		if (!context.cleanOnly && topoOrder.size() != required)
+			return logger.Error(TC("Dependency cycle in selected Ninja graph (including discovered inputs): %u unresolved edges"), required - u32(topoOrder.size()));
 
 		tTopo = GetTime() - tPhase;
 		tPhase = GetTime();
 
-		// .ninja_log + .ninja_deps come from the caller (loaded in parallel
-		// with parsing). Used for the up-to-date check AND Pass 2's depfile
-		// scheduling-dep injection (e.g. clang foo.pb.cc → atoms.pb.h). Stock
-		// ninja gets this via dyndep / deps-log; we map abs paths to producer edges.
-		if (context.logIndexLoaded)
+		if ((context.rebuild || context.cleanOnly) && !context.dryRun)
 		{
-			logger.Info(TC("NinjaLogIndex: %u log entries, %u deps entries, %u flat dep keys"), u32(context.logIndex.logByOutputKey.size()), u32(context.logIndex.depsByOutputKey.size()), u32(context.logIndex.flatDepKeys.size()));
-		}
-		else if (!context.rebuild && !context.dryRun && !context.cleanOnly)
-		{
-			logger.Warning(TC("NinjaLogIndex unavailable; depfile-discovered scheduling dependencies will be unavailable"));
+			logger.Detail(TC("Deleting output files"));
+			u64 cleanStart = GetTime();
+
+			// edge.outputs may contain unexpanded $vars (e.g. "$builddir/foo.obj"),
+			// so ExpandVariables before joining with workingDir.
+			auto deleteOutput = [&](u32 outputId, u32 scopeId, Vector<char>& scratch)
+			{
+				CharStringView rel = stringPool.GetString(outputId);
+				if (rel.length == 0)
+					return;
+
+				scratch.clear();
+				parser.ExpandVariables(rel.data, rel.length, scratch, nullptr, scopeId);
+				if (scratch.empty())
+					return;
+
+				StringBuffer<MaxPath> combined;
+				combined.Append(context.workingDir).EnsureEndsWithSlash();
+				for (u32 j = 0, jn = u32(scratch.size()); j < jn; ++j)
+				{
+					char c = scratch[j];
+					combined.Append((tchar)(u8)(c == '/' ? PathSeparator : c));
+				}
+
+				tchar fullPath[4096];
+				if (!GetFullPathNameW(combined.data, sizeof_array(fullPath), fullPath, nullptr))
+					return;
+
+				u32 attr = GetFileAttributesW(fullPath);
+				if (attr == INVALID_FILE_ATTRIBUTES || IsDirectory(attr))
+					return;
+
+				DeleteFileW(fullPath);
+			};
+
+			Atomic<u32> deletedEdges = 0;
+
+			for (u32 i = 0; i < u32(edges.size()); ++i)
+			{
+				if (!edgesToBuildFlags[i] || edges[i].ruleName == phonyId)
+					continue;
+				workManager.AddWork([&, i](const WorkContext&)
+					{
+						Vector<char> scratch;
+						scratch.reserve(512);
+						for (u32 id : edges[i].outputs)
+							deleteOutput(id, edges[i].scopeId, scratch);
+						for (u32 id : edges[i].implicitOutputs)
+							deleteOutput(id, edges[i].scopeId, scratch);
+						++deletedEdges;
+					}, 1, TC("NinjaFlush"));
+			}
+			workManager.DoWork(1000000);
+			workManager.FlushWork();
+
+			logger.Detail(TC("Cleaned outputs for %u edges in %s"), deletedEdges.load(), TimeToText(GetTime() - cleanStart).str);
+
+			tClean = GetTime() - tPhase;
+			tPhase = GetTime();
+
+			if (context.cleanOnly)
+				return true;
 		}
 
-		// Up-to-date check — see SuppressUpToDateEdges. Skipped for -rebuild/-clean/-dry-run.
-		if (!context.rebuild && !context.dryRun && !context.cleanOnly && context.checkUpToDate)
+		// Prior build logs are loaded in parallel with parsing.
+		if (context.logIndexLoaded)
 		{
-			SuppressUpToDateEdges(logger, parser, context.workingDir, workManager, topoOrder, state, context.noShowIncludes, context.logIndex);
+			logger.Info(TC("NinjaLogIndex: %u log entries, %u deps entries, %u dependency references"), u32(context.logIndex.logByOutputKey.size()), u32(context.logIndex.depsByOutputKey.size()), u32(context.logIndex.flatDeps.size()));
+		}
+
+
+		// Up-to-date check — see SuppressUpToDateEdges. Skipped for -rebuild/-clean.
+		if (!context.rebuild && !context.cleanOnly && context.checkUpToDate)
+		{
+			SuppressUpToDateEdges(logger, parser, context.workingDir, workManager, topoOrder, state, context.noShowIncludes, context.logIndex, context.explain);
 		}
 		else if (!context.checkUpToDate)
 		{
@@ -1043,141 +1079,6 @@ namespace uba
 		tUpToDate = GetTime() - tPhase;
 		tPhase = GetTime();
 
-		#if 0 // Old path; preserved until new SuppressUpToDateEdges has baked in.
-		u32 skippedAsUpToDate = 0;
-		if (!context.rebuild && !context.dryRun && !context.cleanOnly)
-		{
-			u64 dirtyStart = GetTime();
-
-			DirectoryTableHolder dirTable(logger.m_writer);
-
-			// Per-edge clean flag (1 = tentatively up-to-date, 0 = must rebuild)
-			Vector<u8> clean(edgeCount, 0);
-
-			// Shared path buffers for the sequential dirty-check loop.
-			StringBuffer<512> relBuf, absBuf;
-			StringBuffer<512> dirBuf;
-
-			// Returns the last-write time of the file identified by stringId,
-			// or 0 if the file does not exist or has no valid mtime.
-			// The containing directory is populated into dirTable on first access
-			// for each unique directory; subsequent lookups are O(1).
-			auto getMtime = [&](u32 stringId) -> u64
-			{
-				CharStringView rel = stringPool.GetString(stringId);
-				relBuf.Clear().Append(rel.data, rel.length);
-				FixPath(absBuf.Clear(), StringView(relBuf.data, relBuf.count), context.workingDir);
-
-				const tchar* lastSlash;
-				StringKey dirKey;
-				if (!GetDirKey(dirKey, dirBuf.Clear(), lastSlash, StringView(absBuf.data, absBuf.count)))
-					return 0;
-
-				dirTable.WriteDirectoryEntries(dirKey, StringView(dirBuf.data, dirBuf.count));
-
-				DirTableOffset offset;
-				if (dirTable.m_directoryTable.EntryExists(
-						StringView(absBuf.data, absBuf.count), false, &offset) != DirectoryTable::Exists_Yes)
-					return 0;
-
-				DirectoryTable::EntryInformation info;
-				dirTable.m_directoryTable.GetEntryInformation(info, offset);
-				return info.lastWrite;
-			};
-
-			// Pass A: independent per-edge mtime check.
-			for (u32 edgeIdx = 0; edgeIdx < edgeCount; ++edgeIdx)
-			{
-				if (!edgesToBuildFlags[edgeIdx]) continue;
-				const auto& edge = edges[edgeIdx];
-				if (edge.ruleName == phonyId) { clean[edgeIdx] = 1; continue; }
-
-				// If no outputs are declared (unusual for non-phony), always rebuild.
-				if (edge.outputs.empty() && edge.implicitOutputs.empty()) continue;
-
-				// Find the minimum mtime across all outputs. Set to 0 if any is absent.
-				// minOutMtime stays ~u64(0) only until the first output is examined.
-				u64 minOutMtime = ~u64(0);
-				for (u32 id : edge.outputs)
-				{
-					u64 t = getMtime(id);
-					if (!t) { minOutMtime = 0; break; }
-					if (t < minOutMtime) minOutMtime = t;
-				}
-				if (minOutMtime) // skip if an explicit output was already missing (minOutMtime==0)
-					for (u32 id : edge.implicitOutputs)
-					{
-						u64 t = getMtime(id);
-						if (!t) { minOutMtime = 0; break; }
-						if (t < minOutMtime) minOutMtime = t;
-					}
-
-				// minOutMtime == 0  → at least one output is missing → dirty.
-				// minOutMtime == ~u64(0) cannot happen here because we checked hasOutputs above
-				// and the loops above would have updated it to a real timestamp.
-				if (!minOutMtime) continue; // Missing output → dirty
-
-				// Dirty if any declared input is newer than the oldest output.
-				bool inputNewer = false;
-				for (u32 id : edge.inputs)
-				{
-					u64 t = getMtime(id);
-					if (t > minOutMtime) { inputNewer = true; break; }
-				}
-				if (!inputNewer)
-					for (u32 id : edge.implicitDeps)
-					{
-						u64 t = getMtime(id);
-						if (t > minOutMtime) { inputNewer = true; break; }
-					}
-
-				if (!inputNewer) clean[edgeIdx] = 1;
-			}
-
-			// Pass B: propagate dirty status from producers to consumers.
-			// topoOrder is consumer-first (Kahn's traversal). Iterating in reverse
-			// gives producer-first order, guaranteeing each edge's producers are
-			// evaluated before the edge itself.
-			for (auto it = topoOrder.rbegin(); it != topoOrder.rend(); ++it)
-			{
-				u32 edgeIdx = *it;
-				if (!edgesToBuildFlags[edgeIdx] || !clean[edgeIdx]) continue;
-
-				const auto& edge = edges[edgeIdx];
-				auto hasDirtyProducer = [&](u32 inputId) -> bool
-				{
-					if (inputId >= outputToEdge.size()) return false;
-					u32 p = outputToEdge[inputId];
-					if (p == ~0u || p >= edgeCount || !edgesToBuildFlags[p]) return false;
-					return !clean[p];
-				};
-
-				for (u32 id : edge.inputs)
-					if (hasDirtyProducer(id)) { clean[edgeIdx] = 0; break; }
-				if (clean[edgeIdx])
-					for (u32 id : edge.implicitDeps)
-						if (hasDirtyProducer(id)) { clean[edgeIdx] = 0; break; }
-			}
-
-			// Suppress build for edges confirmed up-to-date.
-			for (u32 i = 0; i < edgeCount; ++i)
-			{
-				if (edgesToBuildFlags[i] && clean[i])
-				{
-					edgesToBuildFlags[i] = 0;
-					++skippedAsUpToDate;
-				}
-			}
-
-			u32 dirtyCount = 0;
-			for (u32 i = 0; i < edgeCount; ++i)
-				if (edgesToBuildFlags[i] && edges[i].ruleName != phonyId)
-					++dirtyCount;
-
-			logger.Detail(TC("Up-to-date check: %u dirty, %u skipped (%s)"),
-				dirtyCount, skippedAsUpToDate, TimeToText(GetTime() - dirtyStart).str);
-		}
-		#endif
 
 		// YAML export
 		struct YamlEntry
@@ -1244,123 +1145,6 @@ namespace uba
 		u32 in_newlineIdLocal = const_cast<StringPool&>(stringPool).Intern("in_newline", 10);
 		u32 outIdLocal        = const_cast<StringPool&>(stringPool).Intern("out", 3);
 
-		// pathKeyToEdge: abs-path key → edgeIdx for outputs + implicit outputs.
-		// Pass 2 uses this to resolve depfile-discovered abs paths back to producer
-		// edges, so we can inject scheduling deps for headers learned from the prior
-		// build (without it, clang -c foo.pb.cc races with protoc's atoms.pb.h
-		// rewrite → SIGBUS BUS_ADRERR on mmap).
-		// Only built when we have a deps log.
-		// Empty in current build — Pass 2's depfile-discovered scheduling-dep
-		// injection is #if 0'd (see comment there). Declarations stay because
-		// Pass2Context captures them by reference; population is skipped to
-		// avoid the ~5M-edge parallel pass on AOSP for nothing.
-		UnorderedMap<StringKey, u32> pathKeyToEdge;
-		// Per-edge primary-output key for logIndex.depsByOutputKey lookup in Pass 2.
-		Vector<StringKey> primaryOutKeyByEdge;
-#if 0
-		if (logIndexLoaded && !logIndex.depsByOutputKey.empty())
-		{
-			u64 mapStart = GetTime();
-			// AOSP combined.ninja: several million output keys; sized to match
-			// StringPool's 8M reserve so the map never rehashes mid-build.
-			pathKeyToEdge.reserve(8 * 1024 * 1024);
-			primaryOutKeyByEdge.resize(u32(edges.size()));
-
-			// Per-worker batched flush (1024 pairs per Futex acquire).
-			Futex mapLock;
-			struct KvFlush
-			{
-				Futex& lock;
-				UnorderedMap<StringKey, u32>& dst;
-				Vector<std::pair<StringKey, u32>> kvs;
-
-				KvFlush(Futex& l, UnorderedMap<StringKey, u32>& d) : lock(l), dst(d) { kvs.reserve(2048); }
-				// Copy ctor: empty kvs per worker (AddWork copies before any work runs).
-				KvFlush(const KvFlush& o) : lock(o.lock), dst(o.dst), kvs() { kvs.reserve(2048); }
-				~KvFlush() { flushNow(); }
-
-				void push(StringKey k, u32 v)
-				{
-					kvs.emplace_back(k, v);
-					if (kvs.size() >= 2048) flushNow();
-				}
-				void flushNow()
-				{
-					if (kvs.empty()) return;
-					SCOPED_FUTEX(lock, l);
-					for (auto& kv : kvs) dst.emplace(kv.first, kv.second);
-					kvs.clear();
-				}
-			};
-
-			IndexContainer container(u32(edges.size()));
-			workManager.ParallelFor<128>(workManager.GetWorkerCount(), container,
-				// Captures per-worker; kvFlush dtor flushes residual on lambda destroy.
-				[&,
-					expandBuf = Vector<char>(),
-					kvFlush   = KvFlush{mapLock, pathKeyToEdge}
-				](const WorkContext&, auto& it) mutable
-				{
-					if (expandBuf.capacity() == 0) expandBuf.reserve(1024);
-
-					u32 i = it.index;
-					if (!edgesToBuildFlags[i]) return;
-					const auto& e = edges[i];
-
-					StringBuffer<512> tcharBuf;
-					StringBuffer<512> absBuf;
-
-					auto absKeyFromStringId = [&](u32 stringId, u32 scopeId, StringKey& outKey) -> bool
-					{
-						CharStringView rel = stringPool.GetString(stringId);
-						if (rel.length == 0) return false;
-						expandBuf.clear();
-						parser.ExpandVariables(rel.data, rel.length, expandBuf, nullptr, scopeId);
-						if (expandBuf.empty()) return false;
-						u32 n = u32(expandBuf.size());
-						if (n + 1 > tcharBuf.capacity) n = tcharBuf.capacity - 1;
-						tcharBuf.count = n;
-						for (u32 j = 0; j < n; ++j)
-						{
-							char c = expandBuf[j];
-							tcharBuf.data[j] = (tchar)(u8)((c == '\\' || c == '/') ? PathSeparator : c);
-						}
-						tcharBuf.data[tcharBuf.count] = 0;
-						FixPath(absBuf.Clear(), StringView(tcharBuf.data, tcharBuf.count), workingDir);
-						outKey = CaseInsensitiveFs
-							? ToStringKeyLower(StringView(absBuf.data, absBuf.count))
-							: ToStringKeyNoCheck(absBuf.data, absBuf.count);
-						return true;
-					};
-
-					// Phonies must appear here too — addDependencyByEdge in Pass 2
-					// recurses into phony.inputs only after the phony hits this map.
-					bool first = true;
-					for (u32 outId : e.outputs)
-					{
-						StringKey k{};
-						if (absKeyFromStringId(outId, e.scopeId, k))
-						{
-							kvFlush.push(k, i);
-							if (first) { primaryOutKeyByEdge[i] = k; first = false; }
-						}
-					}
-					for (u32 outId : e.implicitOutputs)
-					{
-						StringKey k{};
-						if (absKeyFromStringId(outId, e.scopeId, k))
-							kvFlush.push(k, i);
-					}
-				},
-				AsView(TC("PathKeyMap"))
-			);
-
-			logger.Info(TC("Depfile dep map: %u path keys, %u edges with primary key  [%s]"),
-				u32(pathKeyToEdge.size()),
-				u32(primaryOutKeyByEdge.size()),
-				TimeToText(GetTime() - mapStart).str);
-		}
-#endif
 
 		// Pass 2: dispatch one work item per needed non-phony edge. All per-edge work
 		// runs inside the work item on WorkManager threads. Intern is Futex-protected;
@@ -1386,10 +1170,6 @@ namespace uba
 			const Vector<u8>&             edgesToBuildFlags;
 			const Vector<u32>&            edgeToProcessIndex;
 
-			// All empty on first build (no .ninja_deps); dep walk falls through.
-			const UnorderedMap<StringKey, u32>& pathKeyToEdge;
-			const Vector<StringKey>&            primaryOutKeyByEdge;
-
 			const StringPool& stringPool;
 			DirectoryCache&   dirCache;
 			NinjaParseState&  state;
@@ -1408,7 +1188,6 @@ namespace uba
 			phonyId, inIdLocal, in_newlineIdLocal, outIdLocal,
 			baseProcessIdx,
 			edges, outputToEdge, edgesToBuildFlags, edgeToProcessIndex,
-			pathKeyToEdge, primaryOutKeyByEdge,
 			stringPool, dirCache, state,
 			processedCount, skippedCount,
 			verboseLock, verboseCounter,
@@ -1655,7 +1434,7 @@ namespace uba
 							CharStringView rspfileContentStr = stringPool.GetString(rule.rspfile_content);
 							parser.ExpandVariables(rspfileContentStr.data, rspfileContentStr.length, rspContent, &rspVars, edge.scopeId);
 
-							StringBuffer<> fullRspPath;
+							StringBuffer<MaxPath> fullRspPath;
 							fullRspPath.Append(workingDir);
 							fullRspPath.EnsureEndsWithSlash();
 							u32 charIdx = 0;
@@ -1687,7 +1466,7 @@ namespace uba
 							newRelRspT.append(cmdHashHex, 16);
 							newRelRspT.append(TC(".rsp"));
 
-							StringBuffer<512> newAbsRsp;
+							StringBuffer<MaxPath> newAbsRsp;
 							newAbsRsp.Append(workingDir);
 							newAbsRsp.EnsureEndsWithSlash();
 							newAbsRsp.Append(newRelRspT.c_str());
@@ -1812,7 +1591,7 @@ namespace uba
 
 				// Create output dirs (matches ninja's pre-edge mkdir).
 				{
-					StringBuffer<512> tmp1, tmp2;
+					StringBuffer<MaxPath> tmp1, tmp2;
 					auto createOutputDir = [&](u32 id)
 					{
 						CharStringView rel = stringPool.GetString(id);
@@ -1862,8 +1641,6 @@ namespace uba
 					u32 depEdgeIdx = resolveDepEdgeIdx(depTargetId);
 					if (depEdgeIdx == ~0u)
 						return;
-					if (!edgesToBuildFlags[depEdgeIdx])
-						return;
 					if (depEdgeIdx >= visitedEdgesFlags.size())
 						visitedEdgesFlags.resize(depEdgeIdx + 1, 0);
 					if (visitedEdgesFlags[depEdgeIdx] || depEdgeIdx == edgeIdx)
@@ -1879,6 +1656,8 @@ namespace uba
 					}
 					else
 					{
+						if (!edgesToBuildFlags[depEdgeIdx])
+							return;
 						u32 depProcessIdx = edgeToProcessIndex[depEdgeIdx];
 						if (depProcessIdx != ~0u)
 						{
@@ -1893,44 +1672,6 @@ namespace uba
 					}
 				};
 
-				// Add producer by edgeIdx (depfile lookup gives us the edge directly).
-				// phony.inputs are stringIds → delegate back to addDependency.
-				// Only consumer is the depfile-discovered injection block below,
-				// currently #if 0'd — see comment there for re-enable plan.
-#if 0
-				auto addDependencyByEdge = [&](u32 depEdgeIdx) -> void
-				{
-					if (!edgesToBuildFlags[depEdgeIdx])
-						return;
-					if (depEdgeIdx >= visitedEdgesFlags.size())
-						visitedEdgesFlags.resize(depEdgeIdx + 1, 0);
-					if (visitedEdgesFlags[depEdgeIdx] || depEdgeIdx == edgeIdx)
-						return;
-					visitedEdgesFlags[depEdgeIdx] = 1;
-
-					const auto& depEdge = edges[depEdgeIdx];
-					if (depEdge.ruleName == phonyId)
-					{
-						for (u32 id : depEdge.inputs) addDependency(id, addDependency);
-						for (u32 id : depEdge.implicitDeps) addDependency(id, addDependency);
-						for (u32 id : depEdge.orderOnlyDeps) addDependency(id, addDependency);
-					}
-					else
-					{
-						u32 depProcessIdx = edgeToProcessIndex[depEdgeIdx];
-						if (depProcessIdx != ~0u)
-						{
-							if (depProcessIdx >= addedProcessesFlags.size())
-								addedProcessesFlags.resize(depProcessIdx + 1, 0);
-							if (!addedProcessesFlags[depProcessIdx])
-							{
-								processDependencies.push_back(depProcessIdx);
-								addedProcessesFlags[depProcessIdx] = 1;
-							}
-						}
-					}
-				};
-#endif
 
 				for (u32 id : edge.inputs) addDependency(id, addDependency);
 				for (u32 id : edge.implicitDeps) addDependency(id, addDependency);
@@ -1939,54 +1680,9 @@ namespace uba
 				// side effects. Treating them as deps of THIS edge is conservative —
 				// possibly earlier than strict semantics, never out-of-order.
 				for (u32 id : edge.validations) addDependency(id, addDependency);
+				if (auto discovered = state.discoveredDeps.find(edgeIdx); discovered != state.discoveredDeps.end())
+					for (u32 id : discovered->second) addDependency(id, addDependency);
 
-				// Inject depfile-discovered scheduling deps so generated headers
-				// (e.g. atoms.pb.h) get an edge to their producer.
-				//
-				// DISABLED — over-serializes chromium-style builds. When a `restat`
-				// producer (e.g. `devtools_resources_grit`) is dirty, this pins every
-				// compile that previously read one of its headers behind it. Stock
-				// ninja serializes the same way but recovers via restat-skip: if the
-				// producer reruns and its output content is unchanged (the common
-				// case), all dirty dependents are skipped. UBA does not implement
-				// restat-skip yet, so the injection is a pure throughput loss with
-				// no offsetting win. Pre-shelf behavior (no injection) was racy on
-				// the first incremental build after a producer's content changed,
-				// but self-corrected on the next build via the depfile freshness
-				// check — net faster.
-				//
-				// To re-enable correctly:
-				//   1. Hash producer outputs before the edge runs (restat=1 or
-				//      phony_output=1 only).
-				//   2. After the edge succeeds, hash again. If unchanged, mark the
-				//      edge a "content no-op."
-				//   3. For each dependent of a content-no-op producer, re-run the
-				//      SuppressUpToDateEdges check using the producer's pre-run
-				//      mtime; if the dependent's output is newer, call
-				//      Scheduler::SkipProcess on it before it dispatches.
-				//   4. Only after (1)–(3) ship, flip this back on.
-#if 0
-				if (!pass2.logIndex.depsByOutputKey.empty() &&
-				    edgeIdx < pass2.primaryOutKeyByEdge.size())
-				{
-					StringKey primaryKey = pass2.primaryOutKeyByEdge[edgeIdx];
-					if (primaryKey.a != 0 || primaryKey.b != 0)
-					{
-						auto it = pass2.logIndex.depsByOutputKey.find(primaryKey);
-						if (it != pass2.logIndex.depsByOutputKey.end())
-						{
-							const auto& de = it->second;
-							for (u32 k = 0; k < de.depCount; ++k)
-							{
-								StringKey depKey = pass2.logIndex.flatDepKeys[de.depOffset + k];
-								auto eIt = pass2.pathKeyToEdge.find(depKey);
-								if (eIt != pass2.pathKeyToEdge.end())
-									addDependencyByEdge(eIt->second);
-							}
-						}
-					}
-				}
-#endif
 
 
 				struct CacheInfo
@@ -2071,8 +1767,8 @@ namespace uba
 				u32 knownInputsCount = 0;
 				{
 					knownInputsBuffer.reserve((edge.inputs.size() + edge.implicitDeps.size()) * (workingDir.count + 10));
-					StringBuffer<512> tmp1;
-					StringBuffer<512> tmp2;
+					StringBuffer<MaxPath> tmp1;
+					StringBuffer<MaxPath> tmp2;
 					auto addInput = [&](u32 id)
 						{
 							auto view = stringPool.GetString(id);
@@ -2099,8 +1795,8 @@ namespace uba
 				u32 knownOutputsCount = 0;
 				{
 					knownOutputsBuffer.reserve((edge.outputs.size() + edge.implicitOutputs.size()) * (workingDir.count + 10));
-					StringBuffer<512> tmp1;
-					StringBuffer<512> tmp2;
+					StringBuffer<MaxPath> tmp1;
+					StringBuffer<MaxPath> tmp2;
 					auto addOutput = [&](u32 id)
 					{
 						auto view = stringPool.GetString(id);
@@ -2129,6 +1825,9 @@ namespace uba
 				{
 					if (ShouldForceRunLocally(description))
 						epi.canExecuteRemotely = false;
+
+					if (ShouldRunWithoutDetour(description))
+						epi.canDetour = false;
 				}
 
 				// Used by exit payload and yamlEntries[slot].primaryOut.
@@ -2140,7 +1839,7 @@ namespace uba
 					parser.ExpandVariables(primaryRel.data, primaryRel.length, primaryOutExpandBuf, nullptr, edge.scopeId);
 					if (!primaryOutExpandBuf.empty())
 					{
-						StringBuffer<512> wide;
+						StringBuffer<MaxPath> wide;
 						wide.count = u32(primaryOutExpandBuf.size());
 						if (wide.count + 1 > wide.capacity) wide.count = wide.capacity - 1;
 						for (u32 k = 0; k < wide.count; ++k)
@@ -2149,7 +1848,7 @@ namespace uba
 							wide.data[k] = (tchar)(u8)((c == '\\' || c == '/') ? PathSeparator : c);
 						}
 						wide.data[wide.count] = 0;
-						StringBuffer<512> abs;
+						StringBuffer<MaxPath> abs;
 						FixPath(abs, StringView(wide.data, wide.count), workingDir);
 						primaryOutAbs.assign(abs.data, abs.count);
 					}
@@ -2158,11 +1857,11 @@ namespace uba
 				// Heap payload owned/freed by exitedFunc.
 				if (state.exitCallback && !primaryOutAbs.empty())
 				{
-					bool restatRule = false;
+					bool restatRule = edge.restat;
 					{
 						auto rmIt = parser.GetRuleMap().find(edge.ruleName);
 						if (rmIt != parser.GetRuleMap().end())
-							restatRule = parser.GetRules()[rmIt->second].restat;
+							restatRule = restatRule || parser.GetRules()[rmIt->second].restat;
 					}
 					const bool useWallClockMtime = restatRule || edge.phonyOutput;
 

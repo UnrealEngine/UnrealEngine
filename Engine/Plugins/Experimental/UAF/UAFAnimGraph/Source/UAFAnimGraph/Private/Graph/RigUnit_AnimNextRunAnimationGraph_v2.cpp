@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Graph/RigUnit_AnimNextRunAnimationGraph_v2.h"
 
@@ -12,13 +13,14 @@
 #include "Injection/GraphInstanceInjectionComponent.h"
 #include "TraitCore/TraitEventList.h"
 #include "Injection/AnimNextModuleInjectionComponent.h"
+#include "Injection/InjectionEvents.h"
 #include "Graph/UAFAnimGraphTrace.h"
 #include "Factory/AnimGraphFactory.h"
-#include "UAF/UAFSkeletonUserData.h"
 #include "UAFLogging.h"
 #include "Engine/SkeletalMesh.h"
 #include "Graph/RigUnit_UAFRunAsset.h"
 #include "Graph/UAFSystemOutputComponent.h"
+#include "Module/UAFNotifyDispatcherComponent.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(RigUnit_AnimNextRunAnimationGraph_v2)
 
@@ -125,6 +127,21 @@ FRigUnit_AnimNextRunAnimationGraph_v2_Execute()
 		InputEventList = ModuleInstance.InputEventList;
 	}
 
+	// FInjectionRequest::Inject() on the game thread can push inject events after RaiseTraitEvents already ran on the worker thread,
+	// leaving them without a serial number. Assign one now, before traversal reaches FInjectionSiteTrait::OnInjectEvent.
+	if (FAnimNextModuleInjectionComponent* InjectionComponent = ModuleInstance.TryGetComponent<FAnimNextModuleInjectionComponent>())
+	{
+		FUAFModuleInstanceComponent* InjectionComponentBase = InjectionComponent;
+		for (const FAnimNextTraitEventPtr& InputEvent : InputEventList)
+		{
+			if (FInjection_InjectEvent* InjectEvent = InputEvent->AsType<FInjection_InjectEvent>();
+				InjectEvent != nullptr && InjectEvent->IsValid() && !InjectEvent->IsHandled() && InjectEvent->SerialNumber == 0)
+			{
+				InjectionComponentBase->OnTraitEvent(*InputEvent);
+			}
+		}
+	}
+
 	// Track how many input events we started with, we'll append the new ones
 	const int32 NumOriginalInputEvents = InputEventList.Num();
 
@@ -140,22 +157,23 @@ FRigUnit_AnimNextRunAnimationGraph_v2_Execute()
 
 	FEvaluateGraphContext EvaluateGraphContext(HostInstance, RefPose, DesiredLOD);
 
-	if (UseAbstractSkeletonRuntime())
-	{
-		FUAFSystemOutputComponent& OutputPoseComponent = ModuleInstance.GetOrAddComponent<FUAFSystemOutputComponent>();
-		
-		USkeletalMesh* SkeletalMesh = OutputPoseComponent.GetSkeletalMesh();
-		
-		USkeleton* Skeleton = const_cast<USkeleton*>(RefPose.GetSkeletonAsset());
-		check(Skeleton);
-		
-		UUAFSkeletonUserData* UserData = UUAFSkeletonUserData::FromSkeleton(Skeleton);
-		UAbstractSkeletonSetBinding* Binding = UserData != nullptr ? UserData->GetSetBinding() : nullptr;
-
-		EvaluateGraphContext.SetSkeletonSet(Binding, SkeletalMesh, AttributeSet);
-	}
-
 	EvaluateGraph(EvaluateGraphContext, Result);
+
+	// Drain UAF notify handlers inline on this worker thread.
+	{
+		FUAFNotifyDispatcherComponent& Dispatcher = ModuleInstance.GetOrAddComponent<FUAFNotifyDispatcherComponent>();
+
+		// Deliver dispatch events now so pending buffers fill before the drain below.
+		for (const FAnimNextTraitEventPtr& Event : UpdateGraphContext.GetOutputEventList())
+		{
+			if (Event->IsValid() && Event->AsType<UE::UAF::FNotifyDispatchEvent>() != nullptr)
+			{
+				Dispatcher.OnTraitEvent(*Event);
+			}
+		}
+
+		Dispatcher.HandleNotifies(ExecuteContext.GetDeltaTime<float>());
+	}
 
 	TRACE_UAF_MODULE(ModuleInstance);
 	TRACE_UAF_GRAPHINSTANCES(HostInstance);

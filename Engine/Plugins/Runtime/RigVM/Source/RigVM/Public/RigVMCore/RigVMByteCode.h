@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -1817,6 +1818,7 @@ private:
 	UPROPERTY()
 	FTopLevelAssetPath PublicContextAssetPath;
 
+private:
 	UE_API const FRigVMBranchInfo* GetBranchInfo(const FRigVMBranchInfoKey& InBranchInfoKey) const;
 	mutable TMap<FRigVMBranchInfoKey, const FRigVMBranchInfo*> BranchInfoLookup;
 
@@ -1830,6 +1832,8 @@ private:
 	friend class URigVMCompiler;
 	friend struct FRigVMCompilerWorkData;
 	friend class FRigVMByteCodeTest;
+	friend class FRigVMByteCodeJumpAcrossCallablesTest;
+	friend class FRigVMEmptyCallablePastTopLevelIsRejectedTest;
 	friend class FRigVMInvokeEntryTest;
 	friend class URigVM;
 	friend struct FRigVMCodeGenerator;

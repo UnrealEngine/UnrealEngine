@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "MoviePipelineQueue.h"
+#include "Kismet/KismetSystemLibrary.h"
 #include "MoviePipelineOutputSetting.h"
 #include "MoviePipelineSetting.h"
 #include "LevelSequence.h"
@@ -12,6 +14,27 @@
 #include "UObject/UObjectGlobals.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MoviePipelineQueue)
+
+namespace UE::MoviePipeline::Private
+{
+	static UMovieJobVariableAssignmentContainer* FindVariableAssignmentsForGraph(const UMovieGraphConfig* InGraph, const TArray<TObjectPtr<UMovieJobVariableAssignmentContainer>>& InVariableAssignments)
+	{
+		if (!InGraph)
+		{
+			return nullptr;
+		}
+
+		for (const TObjectPtr<UMovieJobVariableAssignmentContainer>& VariableAssignment : InVariableAssignments)
+		{
+			if (VariableAssignment && (VariableAssignment->GetGraphConfig().Get() == InGraph))
+			{
+				return VariableAssignment;
+			}
+		}
+
+		return nullptr;
+	}
+}
 
 UMoviePipelineQueue::UMoviePipelineQueue()
 	: QueueSerialNumber(0)
@@ -135,18 +158,31 @@ UMoviePipelineQueue* UMoviePipelineQueue::CopyFrom(UMoviePipelineQueue* InQueue)
 
 void UMoviePipelineQueue::SetJobIndex(UMoviePipelineExecutorJob* InJob, int32 Index)
 {
+	if (!InJob)
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("%hs: The job is null."), __FUNCTION__));
+		return;
+	}
+
+	const int32 CurrentIndex = Jobs.Find(InJob);
+	if (CurrentIndex == INDEX_NONE)
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(
+			TEXT("%hs: Job '%s' is not in queue '%s'."), __FUNCTION__, *InJob->JobName, *GetName()));
+		return;
+	}
+
+	// Index is an insertion point in the current job list, so Jobs.Num() (the end of the queue) is valid
+	if (Index < 0 || Index > Jobs.Num())
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(
+			TEXT("%hs: Index %d is out of range; it must be between 0 and %d."), __FUNCTION__, Index, Jobs.Num()));
+		return;
+	}
+
 #if WITH_EDITOR
 	Modify();
 #endif
-
-	int32 CurrentIndex = INDEX_NONE;
-	Jobs.Find(InJob, CurrentIndex);
-
-	if (CurrentIndex == INDEX_NONE)
-	{
-		FFrame::KismetExecutionMessage(*FString::Printf(TEXT("Cannot find Job %s in queue"), *InJob->JobName), ELogVerbosity::Error);
-		return;
-	}
 
 	if (Index > CurrentIndex)
 	{
@@ -159,6 +195,24 @@ void UMoviePipelineQueue::SetJobIndex(UMoviePipelineExecutorJob* InJob, int32 In
 	// Ensure the serial number gets bumped at least once so the UI refreshes in case
 	// the queue we are copying from was empty.
 	QueueSerialNumber++;
+}
+
+int32 UMoviePipelineQueue::GetJobIndex(const UMoviePipelineExecutorJob* InJob) const
+{
+	if (!InJob)
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("%hs: The job is null."), __FUNCTION__));
+		return INDEX_NONE;
+	}
+
+	const int32 Index = Jobs.IndexOfByKey(InJob);
+	if (Index == INDEX_NONE)
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(
+			TEXT("%hs: Job '%s' is not in queue '%s'."), __FUNCTION__, *InJob->JobName, *GetName()));
+	}
+
+	return Index;
 }
 
 void UMoviePipelineQueue::PreSave(FObjectPreSaveContext ObjectSaveContext)
@@ -374,6 +428,11 @@ UMovieJobVariableAssignmentContainer* UMoviePipelineExecutorJob::GetOrCreateJobV
 	return nullptr;
 }
 
+UMovieJobVariableAssignmentContainer* UMoviePipelineExecutorJob::FindJobVariableAssignmentsForGraph(const UMovieGraphConfig* InGraph) const
+{
+	return UE::MoviePipeline::Private::FindVariableAssignmentsForGraph(InGraph, GraphVariableAssignments);
+}
+
 void UMoviePipelineExecutorJob::SetConfiguration(UMoviePipelinePrimaryConfig* InPreset)
 {
 	if (InPreset)
@@ -529,10 +588,19 @@ UMovieJobVariableAssignmentContainer* UMoviePipelineExecutorShot::GetOrCreateJob
 {
 	if (InGraph)
 	{
-		return MoviePipeline::GetOrCreateJobVariableAssignmentsForGraph(InGraph, bIsForPrimaryOverrides ? PrimaryGraphVariableAssignments : GraphVariableAssignments, this);
+		// Only exclude job-restricted variables when this container overrides the PRIMARY job's graph. The shot's own
+		// dedicated graph preset (bIsForPrimaryOverrides == false) has no job level to defer to, so restricted
+		// variables must still be settable there.
+		return MoviePipeline::GetOrCreateJobVariableAssignmentsForGraph(InGraph, bIsForPrimaryOverrides ? PrimaryGraphVariableAssignments : GraphVariableAssignments,
+			this, /*bExcludeJobOnlyVariables=*/ bIsForPrimaryOverrides);
 	}
 
 	return nullptr;
+}
+
+UMovieJobVariableAssignmentContainer* UMoviePipelineExecutorShot::FindJobVariableAssignmentsForGraph(const UMovieGraphConfig* InGraph, const bool bIsForPrimaryOverrides) const
+{
+	return UE::MoviePipeline::Private::FindVariableAssignmentsForGraph(InGraph, bIsForPrimaryOverrides ? PrimaryGraphVariableAssignments : GraphVariableAssignments);
 }
 
 #if WITH_EDITOR
@@ -686,13 +754,15 @@ TArray<TObjectPtr<UMovieJobVariableAssignmentContainer>>& UMoviePipelineExecutor
 
 void UMoviePipelineExecutorShot::RefreshAllVariableAssignments()
 {
-	MoviePipeline::RefreshVariableAssignments(GraphPreset.LoadSynchronous(), GraphVariableAssignments, this);
+	// The shot's own dedicated graph preset has no job level to defer to, so restricted variables are not excluded.
+	MoviePipeline::RefreshVariableAssignments(GraphPreset.LoadSynchronous(), GraphVariableAssignments, this, /*bExcludeJobOnlyVariables=*/ false);
 
-	// Refresh the associated primary graph variable override assignments as well
+	// Refresh the associated primary graph variable override assignments as well. This container overrides the
+	// PRIMARY job's graph, so variables restricted to the job level are excluded from it.
 	if (const UMoviePipelineExecutorJob* PrimaryJob = GetTypedOuter<UMoviePipelineExecutorJob>())
 	{
 		UMovieGraphConfig* PrimaryGraph = PrimaryJob->GetGraphPreset();
-		MoviePipeline::RefreshVariableAssignments(PrimaryGraph, PrimaryGraphVariableAssignments, this);
+		MoviePipeline::RefreshVariableAssignments(PrimaryGraph, PrimaryGraphVariableAssignments, this, /*bExcludeJobOnlyVariables=*/ true);
 	}
 }
 

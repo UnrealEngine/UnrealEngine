@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Tools/EdModeInteractiveToolsContext.h"
 
@@ -102,11 +103,24 @@ public:
 	void CacheCurrentViewState(FEditorViewportClient* ViewportClient)
 	{
 		CachedViewportClient = ViewportClient;
+
+		if (ViewportClient == nullptr)
+		{
+			return;
+		}
+
 		FViewportCameraTransform ViewTransform = ViewportClient->GetViewTransform();
 		CachedViewState.bIsOrthographic = ViewportClient->IsOrtho();
 		CachedViewState.Position = ViewTransform.GetLocation();
 		CachedViewState.HorizontalFOVDegrees = ViewportClient->ViewFOV;
 		CachedViewState.AspectRatio = ViewportClient->AspectRatio;
+		CachedViewState.DPIScale = ViewportClient->GetDPIScale();
+		CachedViewState.NearClipPlane = ViewportClient->GetNearClipPlane();
+
+		if (const FSceneViewStateInterface* const ViewState = ViewportClient->ViewState.GetReference())
+		{
+			CachedViewState.ViewKey = ViewState->GetViewKey();
+		}
 
 		// ViewTransform rotation is only initialized for perspective!
 		if (CachedViewState.bIsOrthographic == false)
@@ -145,7 +159,10 @@ public:
 				CachedViewState.Orientation = FQuat::Identity;
 			}
 
-			CachedViewState.OrthoWorldCoordinateWidth = ViewportClient->GetOrthoUnitsPerPixel(ViewportClient->Viewport) * static_cast<float>(ViewportClient->Viewport->GetSizeXY().X);
+			if (const FViewport* const Viewport = ViewportClient->Viewport)
+			{
+				CachedViewState.OrthoWorldCoordinateWidth = ViewportClient->GetOrthoUnitsPerPixel(Viewport) * static_cast<float>(Viewport->GetSizeXY().X);
+			}
 		}
 
 		CachedViewState.bIsVR = false;
@@ -606,6 +623,12 @@ public:
 		ViewCameraState.HorizontalFOVDegrees = ViewportClient->ViewFOV;
 		ViewCameraState.AspectRatio = ViewportClient->AspectRatio;
 		ViewCameraState.DPIScale = ViewportClient->GetDPIScale();
+		ViewCameraState.NearClipPlane = ViewportClient->GetNearClipPlane();
+
+		if (const FSceneViewStateInterface* const ViewState = ViewportClient->ViewState.GetReference())
+		{
+			ViewCameraState.ViewKey = ViewState->GetViewKey();
+		}
 
 		// ViewTransform rotation is only initialized for perspective!
 		if (ViewCameraState.bIsOrthographic == false)
@@ -644,7 +667,10 @@ public:
 				ViewCameraState.Orientation = FQuat::Identity;
 			}
 
-			ViewCameraState.OrthoWorldCoordinateWidth = ViewportClient->GetOrthoUnitsPerPixel(ViewportClient->Viewport) * static_cast<float>(ViewportClient->Viewport->GetSizeXY().X);
+			if (Viewport != nullptr)
+			{
+				ViewCameraState.OrthoWorldCoordinateWidth = ViewportClient->GetOrthoUnitsPerPixel(Viewport) * static_cast<float>(Viewport->GetSizeXY().X);
+			}
 		}
 
 		ViewCameraState.bIsVR = false;
@@ -1289,13 +1315,14 @@ bool UModeManagerInteractiveToolsContext::CapturedMouseMove(FEditorViewportClien
 	CurrentMouseState.Mouse.Position2D = FVector2D(InMouseX, InMouseY);
 	CurrentMouseState.Mouse.WorldRay = GetRayFromMousePos(InViewportClient, InViewport, InMouseX, InMouseY, bHasActiveMouseCapture && bClampMouseToBoundsWhenCaptured);
 
+	FVector2D OldUnboundedPosition = CurrentMouseState.Mouse.UnboundedPosition2D;
+
 	// Unbound cursor
 	{
 		FIntPoint UnboundedMousePos;
 		InViewport->GetUnboundedMousePos(UnboundedMousePos);
 		const FVector2D UnboundedPosition = UnboundedMousePos;
 
-		CurrentMouseState.Mouse.UnboundedMouseDelta2D = UnboundedPosition - CurrentMouseState.Mouse.UnboundedPosition2D;
 		CurrentMouseState.Mouse.UnboundedPosition2D = UnboundedPosition;
 		CurrentMouseState.Mouse.UnboundedWorldRay = GetRayFromMousePos(InViewportClient, InViewport, UnboundedPosition.X, UnboundedPosition.Y, false);
 	}
@@ -1314,7 +1341,10 @@ bool UModeManagerInteractiveToolsContext::CapturedMouseMove(FEditorViewportClien
 			ModifierKeys.IsShiftDown(), ModifierKeys.IsAltDown(),
 			ModifierKeys.IsControlDown(), ModifierKeys.IsCommandDown());
 
+		// Deltas are only set on the posted state so that non-move events (e.g. mouse wheel) copied
+		// from CurrentMouseState don't carry a stale delta and replay the last drag movement
 		InputState.Mouse.Delta2D = CurrentMouseState.Mouse.Position2D - OldPosition;
+		InputState.Mouse.UnboundedMouseDelta2D = CurrentMouseState.Mouse.UnboundedPosition2D - OldUnboundedPosition;
 		InputRouter->PostInputEvent(InputState);
 		return true;
 	}

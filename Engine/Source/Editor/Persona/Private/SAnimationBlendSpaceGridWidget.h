@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -21,7 +22,9 @@ class FPaintArgs;
 class FSlateWindowElementList;
 class SBox;
 class UAnimSequence;
+class FAssetDragDropOp;
 class UBlendSpace;
+struct FBlendSample;
 
 DECLARE_DELEGATE_ThreeParams(FOnSampleMoved, const int32 /*SampleIndex*/, const FVector& /*SampleValue*/, bool /*bIsInteractive*/);
 DECLARE_DELEGATE_TwoParams(FOnSampleAnimationChanged, UAnimSequence*, const FVector&);
@@ -49,7 +52,7 @@ public:
 		SLATE_EVENT(FOnExtendBlendSpaceSampleTooltip, OnExtendSampleTooltip)
 		SLATE_EVENT(FOnSampleMoved, OnSampleMoved)
 		SLATE_EVENT(FOnBlendSpaceSampleRemoved, OnSampleRemoved)
-		SLATE_EVENT(FOnBlendSpaceSampleAdded, OnSampleAdded)
+		SLATE_EVENT(FOnBlendSpaceBlendSampleAdded, OnSampleAdded)
 		SLATE_EVENT(FOnBlendSpaceSampleDuplicated, OnSampleDuplicated)
 		SLATE_EVENT(FOnBlendSpaceSampleReplaced, OnSampleReplaced)
 		SLATE_EVENT(FOnBlendSpaceNavigateUp, OnNavigateUp)
@@ -129,6 +132,7 @@ public:
 
 	void InvalidateCachedData();
 	void InvalidateState();
+	void ClearStaleSampleIndices();
 protected:
 	/** Drawing functionality for grid, legend, key and triangulation **/
 	void PaintBackgroundAndGrid(const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32& DrawLayerId) const;
@@ -142,7 +146,7 @@ protected:
 	const bool IsValidDragDropOperation(const FDragDropEvent& DragDropEvent, FText& InvalidOperationText);
 
 	/** Validation functionality for the given animation sequence, will populate InvalidOperationText and return false in case it is invalid */
-	bool ValidateAnimationSequence(const UAnimSequence* AnimationSequence, FText& InvalidOperationText) const;
+	bool ValidateAnimationSequence(const UAnimSequence* AnimationSequence, FText& InvalidOperationText, int32 ReplacedSampleIndex = INDEX_NONE) const;
 
 	/** Preview toggling*/
 	void StartPreviewing();
@@ -155,7 +159,7 @@ protected:
 	TSharedPtr<SWidget> CreateBlendSampleContextMenu();
 
 	/** Create a new blend sample via the context menu */
-	TSharedPtr<SWidget> CreateNewBlendSampleContextMenu(const FVector2D& InMousePosition);
+	TSharedPtr<SWidget> CreateNewBlendSampleContextMenu(const FVector2f& InMousePosition);
 
 	/** Construct the grid widget to change the grid position for the selected sample */
 	TSharedPtr<SWidget> CreateGridEntryBox(const int32 BoxIndex, const bool bShowLabel);
@@ -173,7 +177,7 @@ protected:
 	/** Returns whether or not the fitting button should be visible */
 	EVisibility GetFittingButtonVisibility() const;
 	/** Calculates a margin offset according to whether or not we should take into account the largest axis when creating the grid area*/
-	void UpdateGridRatioMargin(const FVector2D& GeometrySize);
+	void UpdateGridRatioMargin(const FVector2f& GeometrySize);
 	FText GetFittingTypeButtonToolTipText() const;
 	/** Toggles the animation labels being shown */
 	FReply ToggleShowAnimationNames();
@@ -181,23 +185,29 @@ protected:
 	/** Calculates the screen space grid points */
 	void CalculateGridPoints();
 	/** Snaps the given screen position to the closest grid point */
-	const FVector2D SnapScreenPositionToGrid(const FVector2D& InPosition, bool ForceSnap) const;
+	const FVector2f SnapScreenPositionToGrid(const FVector2f& InPosition, bool ForceSnap) const;
 	/** Snaps the given screen position to the sample value on the grid */
-	const FVector ScreenPositionToSampleValueWithSnapping(const FVector2D& InPosition, bool bForceSnap) const;
+	const FVector ScreenPositionToSampleValueWithSnapping(const FVector2f& InPosition, bool bForceSnap) const;
 	/** Returns the index of the closest grid point to the given mouse position */
-	int32 FindClosestGridPointIndexFromScreenPosition(const FVector2D& InPosition) const;
+	int32 FindClosestGridPointIndexFromScreenPosition(const FVector2f& InPosition) const;
 	/** Converts the given sample value to a screen space position */
-	const FVector2D SampleValueToScreenPosition(const FVector& SampleValue) const;
+	const FVector2f SampleValueToScreenPosition(const FVector& SampleValue) const;
+	/** Where a sample's key is drawn and picked */
+	const FVector2f SampleKeyToScreenPosition(const FVector& SampleValue) const;
+	/** Every sample whose key is drawn on the same spot as a key at SampleValue */
+	TArray<int32> GetSampleIndicesAtValue(const FVector& SampleValue) const;
 	/** Converts the given sample value to a normalized position (between 0 and 1) */
-	const FVector2D SampleValueToNormalizedPosition(const FVector& SampleValue) const;
+	const FVector2f SampleValueToNormalizedPosition(const FVector& SampleValue) const;
 	/** Converts a screen space (grid) position to a sample value, with optional clamping */
-	const FVector ScreenPositionToSampleValue(const FVector2D& GridPosition, bool bClamp) const;
+	const FVector ScreenPositionToSampleValue(const FVector2f& GridPosition, bool bClamp) const;
 	/** Returns the (calculated) grid rectangle given the supplied geometry, and calls UpdateGridRatioMargin */
 	const FSlateRect GetGridRectangleFromGeometry(const FGeometry& MyGeometry);
 	/** Checks whether or not the blendspace sample value is within the range of the mouse position */
 	bool IsSampleValueWithinMouseRange(const FVector& SampleValue, float& OutDistance) const;
 	/** Get the sample index that most closely corresponds to the mouse position */
 	int32 GetClosestSamplePointIndexToMouse() const;
+	/** The sample at a position, as UBlendSpace::IsSameSamplePoint matches points, or INDEX_NONE */
+	int32 FindSampleAtPosition(const FVector& SampleValue) const;
 
 	/** Sets the tooltip instance on the underlying widget instance */
 	void ShowToolTip();
@@ -219,6 +229,11 @@ protected:
 	void OnInputBoxValueChanged(const float NewValue, const int32 ParameterIndex, bool bIsInteractive);
 	void OnInputSliderBegin(const int32 ParameterIndex);
 	void OnInputSliderEnd(const float NewValue, const int32 ParameterIndex);
+
+	void BeginSampleDragTransaction();
+	void EndSampleDragTransaction();
+
+	bool HasSampleAnalysis() const;
 
 	/** Binds commands to functions in this class */
 	void BindCommands();
@@ -269,9 +284,9 @@ private:
 	EGridType GridType;
 
 	/** Cached mouse interaction data */
-	FVector2D LastMousePosition;
-	FVector2D LocalMousePosition;
-	FVector2D MouseDownPosition;
+	FVector2f LastMousePosition;
+	FVector2f LocalMousePosition;
+	FVector2f MouseDownPosition;
 	bool bMouseIsOverGeometry;
 
 	/** Selection and highlight sample index/state */
@@ -287,7 +302,7 @@ private:
 
 	/** Currently set preview blend sample value and state data */
 	bool bSamplePreviewing;
-	FVector2D LastPreviewingMousePosition;
+	FVector2f LastPreviewingMousePosition;
 	FVector PreviewPosition;
 	bool bAdvancedPreview;
 	TArray<FBlendSampleData> PreviewedSamples;
@@ -309,22 +324,25 @@ private:
 	FText DragDropAnimationName;
 	FText HoveredAnimationName;
 	UAnimSequence* DragDropAnimationSequence;
+	TWeakPtr<FAssetDragDropOp> CurrentDragDropOperation;
+	int32 DropTargetSampleIndex = INDEX_NONE;
 
 	/** Cached values for the grid input boxes */
 	float CachedInputBoxValues[2];
 	bool bSliderMovement[2] = {false, false};
+	bool bSampleDragTransactionOpen = false;
 
 	// Cached grid data (derived from the blend space)
 	FSlateRect CachedGridRectangle;
-	FVector2D SampleValueMin;
-	FVector2D SampleValueMax;
-	FVector2D SampleValueRange;
-	FVector2D SampleGridDelta;
+	FVector2f SampleValueMin;
+	FVector2f SampleValueMax;
+	FVector2f SampleValueRange;
+	FVector2f SampleGridDelta;
 	bool      bSampleSnapToGrid[2];
 	FIntPoint SampleGridDivisions;
 	FText ParameterXName;
 	FText ParameterYName;
-	TArray<FVector2D> CachedGridPoints;
+	TArray<FVector2f> CachedGridPoints;
 	TArray<FVector> CachedSamplePoints;
 
 	/** Commands that are bound to delegates */
@@ -334,14 +352,14 @@ private:
 	bool bRefreshCachedData;
 
 	/** Cached draw-able axis information */
-	FVector2D XAxisTextSize;
+	FVector2f XAxisTextSize;
 	float MaxVerticalAxisTextWidth;
 	float MaxHorizontalAxisTextHeight;
 	float HorizontalAxisMaxTextWidth;
-	FVector2D YAxisTextSize;
+	FVector2f YAxisTextSize;
 
 	/** Delegates populated from SAnimationBlendSpace and used as callbacks */
-	FOnBlendSpaceSampleAdded OnSampleAdded;
+	FOnBlendSpaceBlendSampleAdded OnSampleAdded;
 	FOnBlendSpaceSampleDuplicated OnSampleDuplicated;
 	FOnSampleMoved OnSampleMoved;
 	FOnBlendSpaceSampleRemoved OnSampleRemoved;
@@ -358,8 +376,8 @@ private:
 	float ClickAndHighlightThreshold;
 
 	/** Sample drawing data */
-	FVector2D KeySize;
-	FVector2D PreviewSize;
+	FVector2f KeySize;
+	FVector2f PreviewSize;
 	const FSlateBrush* KeyBrush;
 	const FSlateBrush* PreviewBrush;
 	const FSlateBrush* BackgroundImage;

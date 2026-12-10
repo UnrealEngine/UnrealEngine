@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "NiagaraSimulationTaskPriority.h"
 #include "NiagaraCommon.h"
@@ -190,7 +191,7 @@ namespace NiagaraSimulationTaskPriority
 		else
 	#endif
 		{
-			const int32 TickGroupIndex = FMath::Clamp(int32(Priority), 0, (int32)UE_ARRAY_COUNT(GTickGroupPriorities) - 1);
+			const int32 TickGroupIndex = FMath::Clamp(int32(TickGroup), 0, (int32)UE_ARRAY_COUNT(GTickGroupPriorities) - 1);
 			Priority = GTickGroupPriorities[TickGroupIndex];
 		}
 		Priority = bCanOverlapTickGroups || GNoneOverlappingPriority < 0 ? Priority : GNoneOverlappingPriority;

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -77,6 +78,20 @@ namespace UE::Mutable::Private
 	MUTABLE_DEFINE_POD_SERIALISABLE(EMorphUsageFlags);
 	MUTABLE_DEFINE_POD_VECTOR_SERIALISABLE(EMorphUsageFlags);
 
+	/**
+	 * Vertex color channel used as mask to blend the recomputed tangents with the skinned ones in the GPU skin cache.
+	 * Same values as ESkinVertexColorChannel.
+	 */
+	enum class ERecomputeTangentsVertexMaskChannel : uint8
+	{
+		Red = 0,
+		Green = 1,
+		Blue = 2,
+		None = 3,
+	};
+
+	MUTABLE_DEFINE_POD_SERIALISABLE(ERecomputeTangentsVertexMaskChannel);
+
 	struct FMeshSurface
 	{
 		TArray<FSurfaceSubMesh, TInlineAllocator<1>> SubMeshes; 
@@ -86,6 +101,7 @@ namespace UE::Mutable::Private
 		uint32 Id = 0;
 		bool bCastShadow = false;
 		bool bRecomputeTangent = false;
+		ERecomputeTangentsVertexMaskChannel RecomputeTangentsVertexMaskChannel = ERecomputeTangentsVertexMaskChannel::None;
 
 
 		friend bool operator==(const FMeshSurface& Lhs, const FMeshSurface& Rhs)
@@ -96,7 +112,8 @@ namespace UE::Mutable::Private
 				Lhs.BoneMapCount == Rhs.BoneMapCount &&
 				Lhs.SubMeshes == Rhs.SubMeshes &&
 				Lhs.bCastShadow == Rhs.bCastShadow &&
-				Lhs.bRecomputeTangent == Rhs.bRecomputeTangent;
+				Lhs.bRecomputeTangent == Rhs.bRecomputeTangent &&
+				Lhs.RecomputeTangentsVertexMaskChannel == Rhs.RecomputeTangentsVertexMaskChannel;
 		}
 
 		inline void Serialise(FOutputArchive& Arch) const;
@@ -279,7 +296,6 @@ namespace UE::Mutable::Private
 		WithSkeleton = 1 << 3,
 		WithPhysicsBody = 1 << 4,
 		WithFaceGroups = 1 << 5,
-		WithGameplayTags = 1 << 6,
 		WithVertexBuffers = 1 << 7,
 		WithIndexBuffers = 1 << 8,
 		WithSockets = 1 << 9,
@@ -288,12 +304,10 @@ namespace UE::Mutable::Private
 		WithPoses = 1 << 12,
 		WithBoneMap = 1 << 13,
 		WithSkeletonIDs = 1 << 14,
-		WithAdditionalPhysics = 1 << 15,
 		WithAssetUserData = 1 << 16,
 		WithMorphData = 1 << 17,
 		WithMorphMetaData = 1 << 18,
 		WithClothData = 1 << 19,
-		WithAnimSlots = 1 << 20,
 		WithSkinWeightProfileData = 1 << 21,
 		WithSkinWeightProfileMetaData = 1 << 22,
 
@@ -346,7 +360,7 @@ namespace UE::Mutable::Private
         //-----------------------------------------------------------------------------------------
 				
 		/** Create a new empty mesh that repreents an external resource mesh. */
-		static UE_API TManagedRef<FMesh> CreateAsReference(const TPassthroughObjectPtr<USkeletalMesh>& PasstroughObjectPtr);
+		static UE_API TManagedRef<FMesh> CreateAsReference(PASSTHROUGH_ID PassthroughId, const UE::Tasks::TTask<TStrongObjectPtr<USkeletalMesh>>& PassthroughObject = {});
 
         /** Deep clone this mesh. */
         UE_API TManagedPtr<FMesh> Clone() const;
@@ -456,10 +470,6 @@ namespace UE::Mutable::Private
         UE_API void SetPhysicsBody(const TManagedPtr<const FPhysicsBody>&);
 		UE_API TManagedPtr<const FPhysicsBody> GetPhysicsBody() const;
 
-		UE_API int32 AddAdditionalPhysicsBody(const TManagedPtr<const FPhysicsBody>&);
-		UE_API TManagedPtr<const FPhysicsBody> GetAdditionalPhysicsBody(int32 I) const;
-		//int32 GetAdditionalPhysicsBodyExternalId(int32 I) const;
-    	
 		//!
 		UE_API int32 FindBonePoseByBoneIndex(int32 Index) const;
 		
@@ -509,8 +519,11 @@ namespace UE::Mutable::Private
 		 */
 		mutable EMeshFlags Flags = EMeshFlags::None;
 
-		/** Passthrough Id or TStrongObjectPtr. */
-		TPassthroughObjectPtr<USkeletalMesh> PassthroughObject; // TODO GMT It should not be a TPassthroughObject but instead directly UObject.
+		/** Id of the referenced skeletal mesh. This is the identity of the mesh at compile time. */
+		PASSTHROUGH_ID PassthroughId = PASSTHROUGH_ID_INVALID;
+
+		/** Future to the referenced skeletal mesh, only requested at run-time. */
+		UE::Tasks::TTask<TStrongObjectPtr<USkeletalMesh>> PassthroughObject;
 
 		/** If the mesh is a reference the referenced morph name is stored here. Otherwise it is an empty string. */
 		FString ReferencedMorph;
@@ -540,8 +553,11 @@ namespace UE::Mutable::Private
 		/** SkinWeight Profiles */
 		TArray<FSkinWeightProfile> SkinWeightProfiles;
 
-		/** Externally provided skeletons required by this mesh. */
-		TArray<TPassthroughObjectPtr<USkeleton>> SkeletonObjects;
+		/** Ids of the externally provided skeletons required by this mesh. Used at compile time. */
+		TArray<PASSTHROUGH_ID> SkeletonIds;
+
+		/** Futures to the externally provided skeletons required by this mesh. Only requested at run-time. */
+		TArray<UE::Tasks::TTask<TStrongObjectPtr<USkeleton>>> SkeletonObjects;
 
 		/** 
 		 * This skeleton and physicsbody are not owned and may be used by other meshes, so it cannot be modified
@@ -549,27 +565,24 @@ namespace UE::Mutable::Private
 		 */
 		TManagedPtr<const FSkeleton> Skeleton;
 		TManagedPtr<const FPhysicsBody> PhysicsBody;
-    	
-		/** Additional physics bodies referenced by the mesh that don't merge. */
-		TArray<TManagedPtr<const FPhysicsBody>> AdditionalPhysicsBodies;
 
-		/** Physics assets referenced by the mesh to be merged. */
-		TArray<TPassthroughObjectPtr<UPhysicsAsset>> PhysicsAssets;
+		/** Ids of the physics assets referenced by the mesh to be merged. Used at compile time. */
+		TArray<PASSTHROUGH_ID> PhysicsAssetIds;
 
-		/** Additional physics assets referenced by the mesh that don't merge. */
-		TArray<TPassthroughObjectPtr<UPhysicsAsset>> AdditionalPhysicsAssets;
+		/** Futures to the physics assets referenced by the mesh to be merged. Only requested at run-time. */
+		TArray<UE::Tasks::TTask<TStrongObjectPtr<UPhysicsAsset>>> PhysicsAssets;
 
-		/** 
+		/**
 		 * Texture Layout blocks attached to this mesh. They are const because they could be shared with
 		 * other meshes, so they need to be cloned and replaced if a modification is needed.
 		 */
-		TArray<TManagedPtr<const FLayout>> Layouts;		
+		TArray<TManagedPtr<const FLayout>> Layouts;
 
-		TArray<FName> GameplayTags;
+		/** Ids of the asset user data attached to the mesh. Used at compile time. */
+		TArray<PASSTHROUGH_ID> AssetUserDataIds;
 
-		TArray<TPassthroughObjectPtr<UAssetUserData>> AssetUserData;
-		
-    	TArray<TPair<FName, TPassthroughObjectPtr<UClass>>> AnimationSlots;
+		/** Futures to the asset user data attached to the mesh. Only requested at run-time. */
+		TArray<UE::Tasks::TTask<TStrongObjectPtr<UAssetUserData>>> AssetUserData;
 
 		struct FBonePose
 		{
@@ -616,7 +629,7 @@ namespace UE::Mutable::Private
 		{
 			bool bEqual = true;
 
-			if (bEqual) bEqual = (PassthroughObject == Other.PassthroughObject);
+			if (bEqual) bEqual = (PassthroughId == Other.PassthroughId);
 			if (bEqual) bEqual = (MeshIDPrefix == Other.MeshIDPrefix);
 			if (bEqual) bEqual = (IndexBuffers == Other.IndexBuffers);
 			if (bEqual) bEqual = (VertexBuffers == Other.VertexBuffers);
@@ -646,9 +659,7 @@ namespace UE::Mutable::Private
 				}
 			}
 			if (bEqual) bEqual = (AssetUserData == Other.AssetUserData);
-			if (bEqual) bEqual = (AnimationSlots == Other.AnimationSlots);
 			if (bEqual) bEqual = (Surfaces == Other.Surfaces);
-			if (bEqual) bEqual = (GameplayTags == Other.GameplayTags);
 			if (bEqual) bEqual = (SkeletonObjects == Other.SkeletonObjects);
 
 			for (int32 i = 0; bEqual && i < Layouts.Num(); ++i)
@@ -671,12 +682,6 @@ namespace UE::Mutable::Private
 			bEqual &= Sockets == Other.Sockets;
 
 			if (bEqual) bEqual = BoneMap == Other.BoneMap;
-
-			bEqual &= AdditionalPhysicsBodies.Num() == Other.AdditionalPhysicsBodies.Num();
-			for (int32 i = 0; bEqual && i < AdditionalPhysicsBodies.Num(); ++i)
-			{
-				bEqual &= *AdditionalPhysicsBodies[i] == *Other.AdditionalPhysicsBodies[i];
-			}
 
 			bEqual = bEqual && ClothSections == Other.ClothSections;
 			bEqual = bEqual && Morph == Other.Morph;

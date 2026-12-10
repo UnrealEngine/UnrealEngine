@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "DisplayClusterLightCardTemplateHelpers.h"
 
@@ -19,8 +20,9 @@ TArray<UDisplayClusterLightCardTemplate*> UE::DisplayClusterLightCardTemplateHel
 
 	for (const FAssetData& AssetData : TemplateAssets)
 	{
-		UDisplayClusterLightCardTemplate* AssetObject = CastChecked<UDisplayClusterLightCardTemplate>(AssetData.GetAsset());
-		if (!bFavoritesOnly || AssetObject->bIsFavorite)
+		// Skip assets that fail to load
+		UDisplayClusterLightCardTemplate* AssetObject = Cast<UDisplayClusterLightCardTemplate>(AssetData.GetAsset());
+		if (AssetObject != nullptr && (!bFavoritesOnly || AssetObject->bIsFavorite))
 		{
 			OutLightCardTemplates.Add(AssetObject);
 		}

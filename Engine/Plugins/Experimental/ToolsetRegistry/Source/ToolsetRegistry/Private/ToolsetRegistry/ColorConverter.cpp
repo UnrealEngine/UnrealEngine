@@ -1,10 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "ColorConverter.h"
 
 #include "JsonObjectConverter.h"
 #include "JsonSchema/JsonSchemaGenerator.h"
-#include "Kismet/KismetSystemLibrary.h"
 
 #include "ToolsetRegistry/JsonConversion.h"
 
@@ -106,15 +106,32 @@ namespace UE::ToolsetRegistry
 		return MakeShared<FJsonValueObject>(OutJson);
 	}
 
-	bool FToolsetColorConverter::JsonDataToProperty(
+	FToolsetJsonImportResult FToolsetColorConverter::JsonDataToProperty(
 		const TSharedPtr<FJsonValue>& JsonValue, TNotNull<FProperty*> Property,
-		void* OutValue, UObject* Outer)
+		void* OutValue, const FToolsetJsonImportContext& Context)
 	{
-		TSharedPtr<FJsonObject> JsonObject = JsonValue->AsObject();
-		
-		FLinearColor LinearColor;
+		const TSharedPtr<FJsonObject>* ParsedObject = nullptr;
+		if (!JsonValue->TryGetObject(ParsedObject) || !ParsedObject || !ParsedObject->IsValid())
+		{
+			// Non-object JSON has no color to apply, so reject it; report the mismatch as well.
+			if (Context.OutDiagnostics)
+			{
+				Context.OutDiagnostics->Add(FJsonImportDiagnostic{
+					EJsonImportDiagnosticKind::TypeMismatch, FString(), nullptr, Property, FString(), JsonValue->Type });
+			}
+			return FToolsetJsonImportResult::Rejected(FString::Printf(
+				TEXT("%s is not a JSON object with r, g, b and a for Property %s"),
+				*Internal::JsonToString(JsonValue.ToSharedRef()), *Property->GetName()));
+		}
+
+		// Start from the current value, so that a component the JSON omits keeps it, as an omitted member of
+		// any other struct does.
+		FLinearColor LinearColor = IsLinear(Property)
+			? *static_cast<const FLinearColor*>(OutValue)
+			: static_cast<const FColor*>(OutValue)->ReinterpretAsLinear();
 		if (FJsonObjectConverter::JsonObjectToUStruct(
-			JsonObject.ToSharedRef(), TBaseStructure<FLinearColor>::Get(), &LinearColor))
+			ParsedObject->ToSharedRef(), TBaseStructure<FLinearColor>::Get(), &LinearColor,
+			0, 0, false, nullptr, nullptr, Context.OutDiagnostics))
 		{
 			if (IsLinear(Property))
 			{
@@ -129,10 +146,10 @@ namespace UE::ToolsetRegistry
 		}
 		else
 		{
-			UKismetSystemLibrary::RaiseScriptError(FString::Printf(
+			return FToolsetJsonImportResult::Rejected(FString::Printf(
 				TEXT("%s is not valid JSON for Property %s"),
 				*Internal::JsonToString(JsonValue.ToSharedRef()), *Property->GetName()));
 		}
-		return true;
+		return FToolsetJsonImportResult::Imported();
 	}
 }

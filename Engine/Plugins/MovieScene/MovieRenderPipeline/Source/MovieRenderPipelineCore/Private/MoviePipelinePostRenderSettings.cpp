@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "MoviePipelinePostRenderSettings.h"
 
@@ -20,7 +21,7 @@ FMovieGraphPostRenderImageSequencePlayOptions::FMovieGraphPostRenderImageSequenc
 }
 
 FMovieGraphPostRenderSettings::FMovieGraphPostRenderSettings()
-	: OutputTypePriorityOrder({TEXT("EXR"), TEXT("PNG"), TEXT("JPEG"), TEXT("MP4"), TEXT("BMP"), TEXT("MOV"), TEXT("MXF")})
+	: OutputTypePriorityOrder({TEXT("EXR"), TEXT("PNG"), TEXT("JPEG"), TEXT("MP4"), TEXT("BMP"), TEXT("MOV"), TEXT("MXF"), TEXT("PSD")})
 	, OutputTypePlayback(EMovieGraphOutputTypePlayback::UsePriorityOrder)
 	, DirectoryOpenBehavior(EMovieGraphDirectoryOpenBehavior::OpenDirectoryForAllJobs)
 {

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Perception/AIPerceptionStimuliSourceComponent.h"
 #include "Perception/AIPerceptionSystem.h"
@@ -170,7 +171,7 @@ void UAIPerceptionStimuliSourceComponent::PostEditChangeProperty(FPropertyChange
 		{
 			if (PropertyChangedEvent.ChangeType == EPropertyChangeType::Duplicate)
 			{
-				const int32 ChangeAtIndex = PropertyChangedEvent.GetArrayIndex(NAME_RegisterAsSourceForSenses.ToString());
+				const int32 ChangeAtIndex = PropertyChangedEvent.GetArrayIndex(PropertyChangedEvent.Property);
 				if (ensure(ChangeAtIndex != INDEX_NONE))
 				{
 					// clear duplicate

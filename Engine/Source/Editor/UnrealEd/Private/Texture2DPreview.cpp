@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*==============================================================================
 	Texture2DPreview.h: Implementation for previewing 2D Textures and normal maps.
@@ -85,18 +86,18 @@ IMPLEMENT_GLOBAL_SHADER(FSimpleElementTexture2DPreviewPS, "/Engine/Private/Simpl
 void FBatchedElementTexture2DPreviewParameters::BindShaders(
 	FRHICommandList& RHICmdList,
 	FGraphicsPipelineStateInitializer& GraphicsPSOInit,
-	ERHIFeatureLevel::Type InFeatureLevel,
+	EShaderPlatform InShaderPlatform,
 	const FMatrix& InTransform,
 	const float InGamma,
 	const FMatrix& ColorWeights,
 	const FTexture* Texture)
 {
-	TShaderMapRef<FSimpleElementVS> VertexShader(GetGlobalShaderMap(InFeatureLevel));
+	TShaderMapRef<FSimpleElementVS> VertexShader(GetGlobalShaderMap(InShaderPlatform));
 
 	FSimpleElementTexture2DPreviewPS::FPermutationDomain PermutationVector;
 	PermutationVector.Set<FSimpleElementTexture2DPreviewPS::FVirtualTextureDim>(bIsVirtualTexture);
 	PermutationVector.Set<FSimpleElementTexture2DPreviewPS::FTexture2DArrayDim>(bIsTextureArray);
-	TShaderMapRef<FSimpleElementTexture2DPreviewPS> PixelShader(GetGlobalShaderMap(InFeatureLevel), PermutationVector);
+	TShaderMapRef<FSimpleElementTexture2DPreviewPS> PixelShader(GetGlobalShaderMap(InShaderPlatform), PermutationVector);
 
 	FSimpleElementTexture2DPreviewPS::FParameters Parameters{};
 	{

@@ -1,9 +1,11 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
 #include "CoreTypes.h"
 #include "MLDeformerSampler.h"
+#include "MLDeformerGeomCacheReader.h"
 #include "MLDeformerModel.h"
 #include "MLDeformerGeomCacheHelpers.h"
 #include "UObject/ObjectPtr.h"
@@ -53,6 +55,8 @@ namespace UE::MLDeformer
 
 		/** The geometry cache mesh data reusable buffers. One for each MeshMapping.*/
 		TArray<FGeometryCacheMeshData> GeomCacheMeshDatas;
+
+		FMLDeformerGeomCacheReader GeometryCacheReader;
 
 		/** Geom cache track names for which no mesh can be found inside the skeletal mesh. */
 		TArray<FString> FailedImportedMeshNames; 

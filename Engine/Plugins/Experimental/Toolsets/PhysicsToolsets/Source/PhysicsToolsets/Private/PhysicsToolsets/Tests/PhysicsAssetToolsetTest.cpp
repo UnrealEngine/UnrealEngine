@@ -1,10 +1,17 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
+#include "Animation/Skeleton.h"
 #include "CoreMinimal.h"
+#include "Editor.h"
+#include "EditorAssetLibrary.h"
+#include "Engine/SkeletalMesh.h"
 #include "Misc/AutomationTest.h"
 #include "PhysicsEngine/PhysicsAsset.h"
 #include "PhysicsEngine/PhysicsConstraintTemplate.h"
 #include "PhysicsEngine/SkeletalBodySetup.h"
+#include "Subsystems/EditorAssetSubsystem.h"
+#include "ToolsetRegistry/Tests/TestAssetSandbox.h"
 #include "UObject/Package.h"
 #include "UObject/UObjectGlobals.h"
 
@@ -13,13 +20,46 @@
 
 #if WITH_DEV_AUTOMATION_TESTS
 
-BEGIN_DEFINE_SPEC(FPhysicsAssetToolsetSpec, "AI.Toolsets.PhysicsToolsets.PhysicsAssetToolsetSpec",
+BEGIN_DEFINE_SPEC(FPhysicsAssetToolsetSpec, "AIAssistant.Toolsets.PhysicsToolsets.PhysicsAssetToolsetSpec",
 	PhysicsToolsetsTest::Flags)
 
 	// In-memory physics asset shared across tests.
 	UPhysicsAsset* PhysicsAsset = nullptr;
 	FString BoneName;
 	FString BoneName2;
+
+	// Writable copy of the engine's default skeletal mesh, so CreateFromMesh isn't
+	// asked to write next to a mesh living in read-only /Engine content.
+	FString TestMeshPath;
+	TUniquePtr<FTestAssetSandbox> Sandbox;
+
+	/** Creates a sandbox and duplicates the engine's default skeletal mesh into it. */
+	void SetUpMeshFixture()
+	{
+		Sandbox = MakeUnique<FTestAssetSandbox>(TEXT("PhysicsAssetToolsetSpec"));
+		TestMeshPath = Sandbox->Folder() / TEXT("DefaultSkeletalMesh_Test");
+		UEditorAssetLibrary::DuplicateAsset(
+			TEXT("/Engine/EditorMeshes/SkeletalMesh/DefaultSkeletalMesh"), TestMeshPath);
+	}
+
+	void TearDownMeshFixture()
+	{
+		// The duplicate still shares the engine's Skeleton, so CreateFromSkeletalMesh
+		// dirties it. Clear that before deleting the duplicate.
+		if (USkeletalMesh* Mesh = Cast<USkeletalMesh>(UEditorAssetLibrary::LoadAsset(TestMeshPath)))
+		{
+			if (USkeleton* Skeleton = Mesh->GetSkeleton())
+			{
+				if (UEditorAssetSubsystem* EditorAssetSubsystem =
+						GEditor->GetEditorSubsystem<UEditorAssetSubsystem>())
+				{
+					EditorAssetSubsystem->SetDirtyFlag(Skeleton, false);
+				}
+			}
+		}
+		Sandbox.Reset();
+		TestMeshPath.Empty();
+	}
 
 	/** Creates a minimal in-memory physics asset with a single body named "TestBone". */
 	void SetUpInMemoryAsset()
@@ -59,6 +99,9 @@ void FPhysicsAssetToolsetSpec::Define()
 	// -------------------------------------------------------------------------
 	Describe(TEXT("CreateFromMesh"), [this]()
 	{
+		BeforeEach([this]() { SetUpMeshFixture(); });
+		AfterEach([this]() { TearDownMeshFixture(); });
+
 		It(TEXT("Returns null for an empty mesh path"), [this]()
 		{
 			UPhysicsAsset* Result = UPhysicsAssetToolset::CreateFromMesh(FString(), false);
@@ -74,8 +117,7 @@ void FPhysicsAssetToolsetSpec::Define()
 
 		It(TEXT("Creates a physics asset from a valid skeletal mesh"), [this]()
 		{
-			UPhysicsAsset* Result = UPhysicsAssetToolset::CreateFromMesh(
-				TEXT("/Engine/EditorMeshes/SkeletalMesh/DefaultSkeletalMesh"), false);
+			UPhysicsAsset* Result = UPhysicsAssetToolset::CreateFromMesh(TestMeshPath, false);
 			if (TestNotNull("Asset created", Result))
 			{
 				TestTrue("Has at least one body",

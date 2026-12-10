@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "MovieSceneTranslator.h"
 #include "MovieScene.h"
@@ -942,9 +943,9 @@ bool FMovieSceneImportData::MoveAudioSection(TSharedPtr<FMovieSceneImportAudioSe
 	}
 
 	FromTrack->Modify();
-	FromTrack->RemoveSection(*AudioSection);
+	FromTrack->UMovieSceneTrack::RemoveSection(*AudioSection);
 	ToTrack->Modify();
-	ToTrack->AddSection(*AudioSection);
+	ToTrack->UMovieSceneTrack::AddSection(*AudioSection);
 
 	InFromData->AudioSections.Remove(InAudioSectionData);
 	for (TSharedPtr<FMovieSceneImportAudioTrackData> AudioTrackData : InFromData->AudioTracks)

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -18,18 +19,12 @@ struct FMultilayerProjectorLayer
 {
 	GENERATED_BODY()
 	
-	/** Read the Layer from the Instance Parameters.
-	 *
-	 * @param Descriptor Instance Descriptor.
-	 * @param Index Index where to read the Layer in the Instance Parameters.
-	 */
+	/** Multilayer projectors are no longer supported. Does nothing. */
+	UE_DEPRECATED(5.9, "Multilayer projectors rely on ranges, which are no longer supported. This function has no effect.")
 	void Read(const FCustomizableObjectInstanceDescriptor& Descriptor, const FString& ParamName, int32 Index);
 
-	/** Write to Layer to the Instance Parameters.
-	 *
- 	 * @param Descriptor Instance Descriptor.
-	 * @param Index Index where to write the Layer in the Instance Parameters.
-	 */
+	/** Multilayer projectors are no longer supported. Does nothing. */
+	UE_DEPRECATED(5.9, "Multilayer projectors rely on ranges, which are no longer supported. This function has no effect.")
 	void Write(FCustomizableObjectInstanceDescriptor& Descriptor, const FString& ParamName, int32 Index) const;
 	
 	/** Layer position. */

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "BehaviorTree/BlackboardComponent.h"
 #include "BrainComponent.h"
@@ -58,13 +59,14 @@ void UBlackboardComponent::InitializeComponent()
 
 void UBlackboardComponent::UninitializeComponent()
 {
-	if (BlackboardAsset && BlackboardAsset->HasSynchronizedKeys())
+	if (BlackboardAsset && bSynchronizedKeyPopulated)
 	{
 		UAISystem* AISystem = UAISystem::GetCurrentSafe(GetWorld());
 		if (AISystem)
 		{
 			AISystem->UnregisterBlackboardComponent(*BlackboardAsset, *this);
 		}
+		bSynchronizedKeyPopulated = false;
 	}
 
 	DestroyValues();
@@ -123,9 +125,12 @@ bool UBlackboardComponent::InitializeBlackboard(UBlackboardData& NewAsset)
 		return false;
 	}
 
-	if (BlackboardAsset && BlackboardAsset->HasSynchronizedKeys())
+	if (BlackboardAsset && bSynchronizedKeyPopulated)
 	{
 		AISystem->UnregisterBlackboardComponent(*BlackboardAsset, *this);
+	}
+	if (BlackboardAsset && BlackboardAsset->HasSynchronizedKeys())
+	{
 		DestroyValues();
 	}
 

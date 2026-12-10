@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -33,6 +34,7 @@ public:
 	// If the torus lies at a glancing angle, the ray-torus intersection is performed against cylinders approximating
 	// the shape of the torus.
 	INTERACTIVETOOLSFRAMEWORK_API virtual FInputRayHit LineTrace(const UGizmoViewContext* ViewContext, const FLineTraceTraversalState& LineTraceState, const FVector& RayOrigin, const FVector& RayDirection, FLineTraceOutput& OutLineTraceOutput) override;
+	INTERACTIVETOOLSFRAMEWORK_API virtual TOptional<FClosestPointOutput> GetClosestPointToRay(const UGizmoViewContext* ViewContext, const FLineTraceTraversalState& LineTraceState, const FRay& Ray, uint32 InPartIdFilter) override;
 	//~ End UGizmoElementBase Interface.
 
 	// Inner circles radius.
@@ -85,6 +87,10 @@ protected:
 
 	// Returns the current inner radius based on the current interaction state.
 	INTERACTIVETOOLSFRAMEWORK_API double GetCurrentInnerRadius() const;
+
+	//~ Begin UGizmoElementBase Interface.
+	INTERACTIVETOOLSFRAMEWORK_API virtual double GetNearPlaneClearanceRadius() const override;
+	//~ End UGizmoElementBase Interface.
 
 	INTERACTIVETOOLSFRAMEWORK_API bool IsGlancingAngle(const UGizmoViewContext* View, const FVector& InWorldCenter, const FVector& InWorldNormal);
 

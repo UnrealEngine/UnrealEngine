@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "TedsTableViewerUtils.h"
 
@@ -13,6 +14,7 @@
 #include "Elements/Interfaces/TypedElementDataStorageUiInterface.h"
 #include "Styling/SlateIconFinder.h"
 #include "TedsTableViewerWidgetColumns.h"
+#include "Widgets/SRowToolTip.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(TedsTableViewerUtils)
 
@@ -266,8 +268,29 @@ namespace UE::Editor::DataStorage::TableViewerUtils
 		}
 	}
 	
-	void InitializeAllTableViewerUIRows(ICoreProvider* DataStorage, const TArray<TableViewerItemPtr>& Items, 
-		const FGetTableViewerRowMapping& GetTableViewerRowMapping, const FName& TableViewerIdentifier, 
+	void AssignRowToolTip(const TSharedRef<SWidget>& InSlateOwner, RowHandle InDataRow)
+	{
+		InSlateOwner->SetToolTip(SNew(SRowToolTip).DataRowHandle(InDataRow));
+	}
+
+	void MarkAsHasRowTooltip(ICoreProvider& InStorage, RowHandle InWidgetRow)
+	{
+		if (InStorage.IsRowAvailable(InWidgetRow))
+		{
+			InStorage.AddColumn<FTedsTableViewerHasTooltipTag>(InWidgetRow);
+		}
+	}
+
+	void ForwardRowTooltipTag(ICoreProvider& InStorage, RowHandle InParentWidgetRow, RowHandle InChildWidgetRow)
+	{
+		if (InStorage.IsRowAvailable(InChildWidgetRow) && InStorage.HasColumns<FTedsTableViewerHasTooltipTag>(InParentWidgetRow))
+		{
+			InStorage.AddColumn<FTedsTableViewerHasTooltipTag>(InChildWidgetRow);
+		}
+	}
+
+	void InitializeAllTableViewerUIRows(ICoreProvider* DataStorage, const TArray<TableViewerItemPtr>& Items,
+		const FGetTableViewerRowMapping& GetTableViewerRowMapping, const FName& TableViewerIdentifier,
 		const RowHandle TableViewerRowHandle, const bool bAddHierarchyTags)
 	{
 		// Have all rows initialize their UI Row counterparts

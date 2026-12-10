@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -44,15 +45,15 @@ public:
 
 	//~ IAutomationWorkerModule interface
 
-	virtual void Tick() override;
+	AUTORTFM_DISABLE virtual void Tick() override;
 
 protected:
 
 	/** Execute all latent commands and when complete send results message back to the automation controller. */
-	bool ExecuteLatentCommands();
+	AUTORTFM_DISABLE bool ExecuteLatentCommands();
 
 	/** Execute all network commands and when complete send results message back to the automation controller. */
-	bool ExecuteNetworkCommands();
+	AUTORTFM_DISABLE bool ExecuteNetworkCommands();
 
 	/** Initializes the automation worker. */
 	void Initialize();
@@ -61,7 +62,7 @@ protected:
 	void ReportNetworkCommandComplete();
 
 	/** Test is complete. Send results back to controller. */
-	void ReportTestComplete();
+	AUTORTFM_DISABLE void ReportTestComplete();
 
 	/** 
 	 * Send a list of all the tests supported by the worker
@@ -109,7 +110,7 @@ private:
 	void HandleRunTestsMessage(const FAutomationWorkerRunTests& Message, const TSharedRef<IMessageContext, ESPMode::ThreadSafe>& Context);
 
 	/** Handles FAutomationWorkerStopTests messages. */
-	void HandleStopTestsMessage(const struct FAutomationWorkerStopTests& Message, const TSharedRef<IMessageContext, ESPMode::ThreadSafe>& Context);
+	AUTORTFM_DISABLE void HandleStopTestsMessage(const struct FAutomationWorkerStopTests& Message, const TSharedRef<IMessageContext, ESPMode::ThreadSafe>& Context);
 
 	/** Handles FAutomationWorkerImageComparisonResults messages. */
 	void HandleScreenShotCompared(const FAutomationWorkerImageComparisonResults& Message, const TSharedRef<IMessageContext, ESPMode::ThreadSafe>& Context);
@@ -200,4 +201,12 @@ private:
 
 	/** Tracking of the active screenshot comparison ID **/
 	FGuid ActiveScreenshotComparisonId;
+
+	/** Current or most-recent executor. Cleanup() is called on non-executor dispatch, stop, or all-complete. */
+	TSharedPtr<IAutomationTestExecutor> CurrentExecutor;
+
+	void SendTestResultReply(bool bSuccess, const FAutomationTestExecutionInfo& ExecutionInfo);
+	void ResetTestState();
+	void OnExecutorTestComplete(const FString& InFullTestPath, const FAutomationTestExecutionInfo& Results);
+	void OnAllAutomationTestsComplete();
 };

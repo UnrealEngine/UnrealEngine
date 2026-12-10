@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "RivermaxMediaPlayer.h"
 
@@ -209,10 +210,26 @@ namespace UE::RivermaxMedia
 		{
 			if (const URivermaxMediaSource* RivermaxSource = Cast<URivermaxMediaSource>(Options->ToUObject()))
 			{
+				// An ANC flow on an endpoint already in use would compete for its packets, so it is skipped.
+				TArray<const FRivermaxStream*> OccupiedStreams;
+				OccupiedStreams.Add(&RivermaxSource->VideoStream);
+
 				for (const FRivermaxAncStream& AncStreamConfig : RivermaxSource->AncStreams)
 				{
 					if (AncStreamConfig.StreamType == ERivermaxAncStreamType::None)
 					{
+						continue;
+					}
+
+					const bool bIsEndpointOccupied = OccupiedStreams.ContainsByPredicate([&AncStreamConfig](const FRivermaxStream* Occupied)
+						{
+							return UE::RivermaxMediaUtils::Private::DoStreamsShareEndpoint(*Occupied, AncStreamConfig);
+						});
+
+					if (bIsEndpointOccupied)
+					{
+						UE_LOGF(LogRivermaxMedia, Warning, "Not receiving the ANC stream on %ls:%d: another stream of this source already uses that interface, address and port.",
+							*AncStreamConfig.StreamAddress, AncStreamConfig.Port);
 						continue;
 					}
 
@@ -232,12 +249,14 @@ namespace UE::RivermaxMedia
 						TUniquePtr<FAncStreamListener> NewListener = MakeUnique<FAncStreamListener>(*this);
 						if (NewAncInputStream->Initialize(AncOptions, *NewListener))
 						{
+							// Claimed only once accepted, so a failed hand-off doesn't block a later entry.
+							OccupiedStreams.Add(&AncStreamConfig);
 							AncInputStreams.Add(MoveTemp(NewAncInputStream));
 							AncStreamListeners.Add(MoveTemp(NewListener));
 						}
 						else
 						{
-							UE_LOG(LogRivermaxMedia, Warning, TEXT("Failed to initialize ANC input stream."));
+							UE_LOGF(LogRivermaxMedia, Warning, "Failed to initialize ANC input stream.");
 						}
 					}
 				}
@@ -280,7 +299,7 @@ namespace UE::RivermaxMedia
 
 	FGuid FRivermaxMediaPlayer::GetPlayerPluginGUID() const
 	{
-		static FGuid PlayerPluginGUID(0xF537595A, 0x8E8D452B, 0xB8C05707, 0x6B334234);
+		static constexpr FGuid PlayerPluginGUID(0xF537595A, 0x8E8D452B, 0xB8C05707, 0x6B334234);
 		return PlayerPluginGUID;
 	}
 
@@ -730,7 +749,7 @@ namespace UE::RivermaxMedia
 
 			const FIntPoint ProcessedOutputDimension = { (int32)SourceBufferDesc.NumberOfElements, 1 };
 			const FIntVector GroupCount = UE::RivermaxMediaUtils::Private::GetComputeShaderGroupCount(SourceBufferDesc.NumberOfElements);
-			FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(GMaxRHIFeatureLevel);
+			FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(GMaxRHIShaderPlatform);
 
 			//Configure shader and add conversion pass based on desired pixel format
 			switch (SamplePtr->GetInputFormat())
@@ -1110,15 +1129,15 @@ namespace UE::RivermaxMedia
 				}
 			}
 
-			UE_LOG(LogRivermaxMedia, VeryVerbose, TEXT("ANC Timecode ts=%u: %02d:%02d:%02d:%02d%s"), AncSample->RTPTimestamp,
+			UE_LOGF(LogRivermaxMedia, VeryVerbose, "ANC Timecode ts=%u: %02d:%02d:%02d:%02d%s", AncSample->RTPTimestamp,
 				DecodedTimecode.Hours, DecodedTimecode.Minutes, DecodedTimecode.Seconds, DecodedTimecode.Frames,
-				DecodedTimecode.bDropFrameFormat ? TEXT(";") : TEXT(":"));
+				DecodedTimecode.bDropFrameFormat ? ";" : ":");
 		}
 	}
 
 	void FRivermaxMediaPlayer::HandleAncFrameReceptionError()
 	{
-		UE_LOG(LogRivermaxMedia, Verbose, TEXT("ANC frame reception error."));
+		UE_LOGF(LogRivermaxMedia, Verbose, "ANC frame reception error.");
 	}
 
 	bool FRivermaxMediaPlayer::IsReadyToPlay() const

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Widgets/SShaderSessionView.h"
 
@@ -18,10 +19,29 @@
 // SShaderSessionView
 // ============================================================================
 
+// Aggregate ExtendShaderContextMenu across all registered IShaderAuditExtension instances
+// into a single delegate. Snapshot at construct time; late-registered extensions are picked up
+// on next session view construct (consistent with how toolbar contributions are handled today).
+static FOnBuildShaderContextMenu MakeAggregatedShaderContextMenuHook()
+{
+	return FOnBuildShaderContextMenu::CreateLambda(
+		[](FMenuBuilder& MenuBuilder, const FShaderAuditMenuShaderContext& ShaderContext)
+		{
+			TArray<IShaderAuditExtension*> Extensions =
+				IModularFeatures::Get().GetModularFeatureImplementations<IShaderAuditExtension>(IShaderAuditExtension::FeatureName);
+			for (IShaderAuditExtension* Extension : Extensions)
+			{
+				Extension->ExtendShaderContextMenu(MenuBuilder, ShaderContext);
+			}
+		});
+}
+
 void SShaderSessionView::Construct(const FArguments& InArgs)
 {
 	Session = InArgs._Session;
 	OnFetchMaterialHierarchyHook = InArgs._OnFetchMaterialHierarchy;
+
+	const FOnBuildShaderContextMenu ShaderContextMenuHook = MakeAggregatedShaderContextMenuHook();
 	ChildSlot
 	[
 		SNew(SVerticalBox)
@@ -124,6 +144,7 @@ void SShaderSessionView::Construct(const FArguments& InArgs)
 			+ SWidgetSwitcher::Slot()
 			[
 				SAssignNew(RawSHKWidget, SSHKEntryListWidget)
+				.OnBuildShaderContextMenu(ShaderContextMenuHook)
 			]
 
 			// Index 2: Cost Treemap view
@@ -132,6 +153,7 @@ void SShaderSessionView::Construct(const FArguments& InArgs)
 				SAssignNew(CostTreeMapWidget, SShaderCostTreeMap)
 				.OnExtendAssetContextMenu(InArgs._OnExtendAssetContextMenu)
 				.OnOpenAssetInContentBrowser(InArgs._OnOpenAssetInContentBrowser)
+				.OnBuildShaderContextMenu(ShaderContextMenuHook)
 			]
 		]
 	];

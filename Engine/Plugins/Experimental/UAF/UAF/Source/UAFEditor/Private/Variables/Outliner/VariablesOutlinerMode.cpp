@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "VariablesOutlinerMode.h"
 
@@ -22,11 +23,14 @@
 #include "IWorkspaceEditorModule.h"
 #include "StructViewerFilter.h"
 #include "StructViewerModule.h"
+#include "Variables/UAFNativeSharedVariablesStructs.h"
 #include "VariablesOutlinerCommands.h"
 #include "VariablesOutlinerStructSharedVariablesItem.h"
+#include "VariablesOutlinerRigVMAssetSharedVariablesItem.h"
 #include "VariablesOutlinerCategoryItem.h"
 #include "Common/Outliner/OutlinerDragDropOps.h"
 #include "Common/AnimNextAssetFindReplaceVariables.h"
+#include "IAnimNextEditorModule.h"
 #include "Common/GraphEditorSchemaActions.h"
 #include "Common/Outliner/OutlinerAssetItem.h"
 #include "Common/Outliner/OutlinerCommands.h"
@@ -44,6 +48,8 @@
 #include "Common/Outliner/OutlinerItemMenuContexts.h"
 #include "Common/Outliner/SCommonOutliner.h"
 #include "Variables/AnimNextSoftVariableReference.h"
+#include "Variables/IAnimNextRigVMVariableInterface.h"
+#include "Variables/UAFVariableScope.h"
 #include "Widgets/Notifications/SNotificationList.h"
 
 #define LOCTEXT_NAMESPACE "VariablesOutlinerMode"
@@ -152,6 +158,28 @@ void FVariablesOutlinerMode::InitToolMenuContext(FToolMenuContext& InOutContext)
 	}
 	
 	InOutContext.AddObject(MenuContext);
+}
+
+// The move is allowed; the warning names the cost before the drop.
+static FText MakeScopeDowngradeWarning(const UAnimNextVariableEntry* InEntry, const UUAFRigVMAsset* InTargetAsset, EUAFVariableScope InMovedScope)
+{
+	check(InTargetAsset);
+	const IUAFRigVMVariableInterface* Variable = CastChecked<IUAFRigVMVariableInterface>(InEntry);
+	const UEnum* ScopeEnum = StaticEnum<EUAFVariableScope>();
+	const FText VariableNameText = FText::FromName(Variable->GetVariableName());
+	const FText AssetNameText = FText::FromName(InTargetAsset->GetFName());
+	const FText ScopeText = ScopeEnum->GetDisplayNameTextByValue(static_cast<int64>(Variable->GetVariableScope()));
+	const FText MovedScopeText = ScopeEnum->GetDisplayNameTextByValue(static_cast<int64>(InMovedScope));
+
+	// A binding only lives on Input scope, so a downgrade away from Input also drops it
+	if (Variable->GetBinding().IsValid() && InMovedScope != EUAFVariableScope::Input)
+	{
+		return FText::Format(LOCTEXT("VariableScopeDowngradeWithBindingFormat", "Moving {0} to {1} will change its scope from {2} to {3} and clear its binding: this asset type cannot declare {2} variables"),
+			VariableNameText, AssetNameText, ScopeText, MovedScopeText);
+	}
+
+	return FText::Format(LOCTEXT("VariableScopeDowngradeFormat", "Moving {0} to {1} will change its scope from {2} to {3}: this asset type cannot declare {2} variables"),
+		VariableNameText, AssetNameText, ScopeText, MovedScopeText);
 }
 
 FVariablesOutlinerMode::FVariablesOutlinerMode(SCommonOutliner* InOutliner, const TSharedRef<Workspace::IWorkspaceEditor>& InWorkspaceEditor)
@@ -264,9 +292,19 @@ FVariablesOutlinerMode::FVariablesOutlinerMode(SCommonOutliner* InOutliner, cons
 				}
 				else
 				{
-					const FText ThisAssetText = FText::FromString(DragOverItem->GetDisplayString());
-					const FText FormattedMessage = FText::Format(LOCTEXT("MoveVariableToCategoryAndAssetFormat", "Moving {0} to Category {1} in {2}"), OtherVariableNameText, ThisVariableCategoryText, ThisAssetText);
-						OutValidationInfo = FSceneOutlinerDragValidationInfo(ESceneOutlinerDropCompatibility::CompatibleGeneric, FormattedMessage);		
+					const UUAFRigVMAsset* TargetAsset = DragOverItem->WeakOwner.Get();
+					const EUAFVariableScope Scope = CastChecked<IUAFRigVMVariableInterface>(VariableEntry)->GetVariableScope();
+					const EUAFVariableScope MovedScope = CategoryEditorData->GetClosestDeclarableVariableScope(Scope);
+					if (MovedScope != Scope)
+					{
+						OutValidationInfo = FSceneOutlinerDragValidationInfo(ESceneOutlinerDropCompatibility::CompatibleGeneric, MakeScopeDowngradeWarning(VariableEntry, TargetAsset, MovedScope));
+					}
+					else
+					{
+						const FText ThisAssetText = FText::FromString(DragOverItem->GetDisplayString());
+						const FText FormattedMessage = FText::Format(LOCTEXT("MoveVariableToCategoryAndAssetFormat", "Moving {0} to Category {1} in {2}"), OtherVariableNameText, ThisVariableCategoryText, ThisAssetText);
+						OutValidationInfo = FSceneOutlinerDragValidationInfo(ESceneOutlinerDropCompatibility::CompatibleGeneric, FormattedMessage);
+					}
 				}
 				
 				return FReply::Handled();
@@ -297,15 +335,12 @@ FVariablesOutlinerMode::FVariablesOutlinerMode(SCommonOutliner* InOutliner, cons
 					FScopedTransaction Transaction(FormattedMessage);
 
 					UAnimNextVariableEntry* NewVariableEntry = VariableEntry;
-						
+
 					if (VariableAsset != CategoryAsset)
 					{
-						const FName VariableEntryName = VariableEntry->GetVariableName();
-						UncookedOnly::FUtils::MoveVariableToAsset(VariableEntry, CategoryAsset, true, true);
-						NewVariableEntry = Cast<UAnimNextVariableEntry>(UncookedOnly::FUtils::GetEditorData(CategoryAsset)->FindEntry(VariableEntryName));
+						NewVariableEntry = UncookedOnly::FUtils::MoveVariableToAsset(VariableEntry, CategoryAsset, true, true);
+						check(NewVariableEntry);
 					}
-						
-					check(NewVariableEntry);
 						
 					// Only add if not already part of category
 					if (NewVariableEntry->GetVariableCategory() != DroppedOnCategory->CategoryPath)
@@ -375,18 +410,26 @@ FVariablesOutlinerMode::FVariablesOutlinerMode(SCommonOutliner* InOutliner, cons
 						}
 						else if (ThisAsset)
 						{
-							const FText VariableNameText = FText::FromName(OtherEntry->GetVariableName());
-							const FText AssetNameText = FText::FromName(ThisAsset->GetFName());
-							
-							// [TODO] should we only allow move variables "up" the asset chain? If so validate that according to the workspace export chain, that VariableOuter is a child of Asset
-							const FText FormattedMessage = FText::Format(LOCTEXT("MoveVariableToAssetFormat", "Move {0} to {1}"), VariableNameText, AssetNameText);
-							
-							OutValidationInfo = FSceneOutlinerDragValidationInfo(ESceneOutlinerDropCompatibility::CompatibleGeneric, FormattedMessage);
+							const EUAFVariableScope Scope = CastChecked<IUAFRigVMVariableInterface>(OtherEntry)->GetVariableScope();
+							const EUAFVariableScope MovedScope = UncookedOnly::FUtils::GetEditorData(ThisAsset)->GetClosestDeclarableVariableScope(Scope);
+							if (MovedScope != Scope)
+							{
+								OutValidationInfo = FSceneOutlinerDragValidationInfo(ESceneOutlinerDropCompatibility::CompatibleGeneric, MakeScopeDowngradeWarning(OtherEntry, ThisAsset, MovedScope));
+							}
+							else
+							{
+								const FText VariableNameText = FText::FromName(OtherEntry->GetVariableName());
+								const FText AssetNameText = FText::FromName(ThisAsset->GetFName());
+
+								// [TODO] should we only allow move variables "up" the asset chain? If so validate that according to the workspace export chain, that VariableOuter is a child of Asset
+								const FText FormattedMessage = FText::Format(LOCTEXT("MoveVariableToAssetFormat", "Move {0} to {1}"), VariableNameText, AssetNameText);
+
+								OutValidationInfo = FSceneOutlinerDragValidationInfo(ESceneOutlinerDropCompatibility::CompatibleGeneric, FormattedMessage);
+							}
 						}
 					}
 					else
 					{
-						// Reorder
 						const FText FormattedMessage = LOCTEXT("ReorderSelfVariableLabel", "Cannot Reorder Variable before itself");
 						OutValidationInfo = FSceneOutlinerDragValidationInfo(ESceneOutlinerDropCompatibility::IncompatibleGeneric, FormattedMessage);
 					}
@@ -477,7 +520,7 @@ FVariablesOutlinerMode::FVariablesOutlinerMode(SCommonOutliner* InOutliner, cons
 								const FText FormattedMessage = FText::Format(LOCTEXT("MoveVariableToAssetFormatTransaction", "Moving {0} to {1}"), VariableNameText, AssetNameText);
 								FScopedTransaction Transaction(FormattedMessage);
 								UncookedOnly::FUtils::MoveVariableToAsset(VariableEntry, ThisAsset, true, true);
-								
+
 								return true;
 							}
 						}
@@ -523,9 +566,18 @@ FVariablesOutlinerMode::FVariablesOutlinerMode(SCommonOutliner* InOutliner, cons
 					const UUAFRigVMAsset* VariableOuter = VariableEntry->GetTypedOuter<UUAFRigVMAsset>();
 					if (VariableOuter != Asset)
 					{
-						// [TODO] should we only allow move variables "up" the asset chain? If so validate that according to the workspace export chain, that VariableOuter is a child of Asset
-						const FText FormattedMessage = FText::Format(LOCTEXT("MoveVariableToAssetFormat", "Move {0} to {1}"), VariableNameText, AssetNameText);
-						OutValidationInfo = FSceneOutlinerDragValidationInfo(ESceneOutlinerDropCompatibility::CompatibleGeneric, FormattedMessage);	
+						const EUAFVariableScope Scope = CastChecked<IUAFRigVMVariableInterface>(VariableEntry)->GetVariableScope();
+						const EUAFVariableScope MovedScope = UncookedOnly::FUtils::GetEditorData(Asset)->GetClosestDeclarableVariableScope(Scope);
+						if (MovedScope != Scope)
+						{
+							OutValidationInfo = FSceneOutlinerDragValidationInfo(ESceneOutlinerDropCompatibility::CompatibleGeneric, MakeScopeDowngradeWarning(VariableEntry, Asset, MovedScope));
+						}
+						else
+						{
+							// [TODO] should we only allow move variables "up" the asset chain? If so validate that according to the workspace export chain, that VariableOuter is a child of Asset
+							const FText FormattedMessage = FText::Format(LOCTEXT("MoveVariableToAssetFormat", "Move {0} to {1}"), VariableNameText, AssetNameText);
+							OutValidationInfo = FSceneOutlinerDragValidationInfo(ESceneOutlinerDropCompatibility::CompatibleGeneric, FormattedMessage);
+						}
 					}
 					else
 					{
@@ -572,7 +624,7 @@ FVariablesOutlinerMode::FVariablesOutlinerMode(SCommonOutliner* InOutliner, cons
 							const FText FormattedMessage = FText::Format(LOCTEXT("MoveVariableToAssetFormatTransaction", "Moving {0} to {1}"), VariableNameText, AssetNameText);
 							FScopedTransaction Transaction(FormattedMessage);
 							UncookedOnly::FUtils::MoveVariableToAsset(VariableEntry, Asset, true, true);
-							
+
 							return true;
 						}
 						else
@@ -706,6 +758,30 @@ void FVariablesOutlinerMode::HandleItemSelection(const FSceneOutlinerItemSelecti
 				if(UAnimNextVariableEntry* VariableEntry = VariablesItem->WeakEntry.Get())
 				{
 					EntriesToShow.Add(VariableEntry);
+				}
+			}
+			else if (FVariablesOutlinerStructSharedVariablesItem* StructItem = Item->CastTo<FVariablesOutlinerStructSharedVariablesItem>())
+			{
+				if (const UUAFSharedVariablesEntry* Entry = StructItem->WeakSharedVariablesEntry.Get())
+				{
+					EntriesToShow.Add(const_cast<UUAFSharedVariablesEntry*>(Entry));
+				}
+			}
+			else if (FVariablesOutlinerRigVMAssetSharedVariablesItem* RigVMItem = Item->CastTo<FVariablesOutlinerRigVMAssetSharedVariablesItem>())
+			{
+				if (const UUAFSharedVariablesEntry* Entry = RigVMItem->WeakSharedVariablesEntry.Get())
+				{
+					EntriesToShow.Add(const_cast<UUAFSharedVariablesEntry*>(Entry));
+				}
+			}
+			else if (FOutlinerAssetItem* AssetItem = Item->CastTo<FOutlinerAssetItem>())
+			{
+				if (UUAFRigVMAsset* Asset = AssetItem->SoftAsset.Get())
+				{
+					if (UUAFRigVMAssetEditorData* EditorData = UncookedOnly::FUtils::GetEditorData<UUAFRigVMAssetEditorData>(Asset))
+					{
+						EntriesToShow.Add(EditorData);
+					}
 				}
 			}
 		}
@@ -947,7 +1023,7 @@ void FVariablesOutlinerMode::Copy() const
 		}
 		VariableData.Comment = Entry->Comment;
 		VariableData.Category = Entry->Category;
-		VariableData.Access = Entry->GetExportAccessSpecifier();
+		VariableData.Scope = Entry->GetVariableScope();
 
 		Entry->GetDefaultValueString(VariableData.DefaultValue);
 
@@ -965,7 +1041,8 @@ void FVariablesOutlinerMode::Copy() const
 			DefaultStruct.Initialize(Struct);
 			VariableData.ParameterName = Property->GetFName();
 			VariableData.Type = FAnimNextParamType::FromProperty(Property);			
-			VariableData.Access = EAnimNextExportAccessSpecifier::Public;
+			// Native-struct variable sources have no scope metadata; treated as Internal
+			VariableData.Scope = EUAFVariableScope::Internal;
 
 			Property->ExportTextItem_InContainer(VariableData.DefaultValue, DefaultStruct.GetStructMemory(), nullptr, nullptr, 0);
 			
@@ -1089,7 +1166,7 @@ void FVariablesOutlinerMode::Cut() const
 		}
 		VariableData.Comment = Entry->Comment;
 		VariableData.Category = Entry->Category;
-		VariableData.Access = Entry->GetExportAccessSpecifier();
+		VariableData.Scope = Entry->GetVariableScope();
 		Entry->GetDefaultValueString(VariableData.DefaultValue);
 
 		EditorData->RemoveEntry(Entry);
@@ -1134,9 +1211,12 @@ void FVariablesOutlinerMode::Cut() const
 			const FStringView Category = Entry->GetVariableCategory();
 			if (!Category.IsEmpty())
 			{
-				CategoriesToCheck.FindOrAdd(UncookedOnly::FUtils::GetEditorData(SelectedItem.WeakOwner.Get())).Add(FString(Category));
+				if (UUAFRigVMAssetEditorData* OwnerEditorData = UncookedOnly::FUtils::GetEditorData(SelectedItem.WeakOwner.Get()))
+				{
+					CategoriesToCheck.FindOrAdd(OwnerEditorData).Add(FString(Category));
+				}
 			}
-		
+
 			EntriesToCut.Add(Entry);
 			EditorDatas.AddUnique(Entry->GetTypedOuter<UUAFRigVMAssetEditorData>());
 		}
@@ -1157,21 +1237,13 @@ void FVariablesOutlinerMode::Cut() const
 		CutVariableEntry(VariableEntry);
 	}
 	
-	// Handle categories for cut variables (as the might end up empty)
-	for (TPair<UUAFRigVMAssetEditorData*, TArray<FString>> Pair : CategoriesToCheck)
-	{	
-		TArray<FString>& Categories = Pair.Value;
-		// Remove all non-empty categories
-		Pair.Key->ForEachEntryOfType<UAnimNextVariableEntry>([&Categories](UAnimNextVariableEntry* VariableEntry)
+	// Cutting variables may have emptied their categories - prune each (nested-aware; a category whose child still
+	// holds a variable is kept). Targeted so intentionally-empty categories elsewhere are preserved.
+	for (const TPair<UUAFRigVMAssetEditorData*, TArray<FString>>& Pair : CategoriesToCheck)
+	{
+		for (const FString& CategoryPath : Pair.Value)
 		{
-			Categories.RemoveAll([CategoryPath = VariableEntry->GetVariableCategory()](const FString& PathToCheck) { return PathToCheck == CategoryPath; });
-			return true;
-		});
-		
-		// Now remove all empty categories
-		for (const FString& CategoryPath : Categories)
-		{
-			Pair.Key->RemoveCategory(CategoryPath);
+			Pair.Key->PruneCategory(CategoryPath);
 		}
 	}
 	
@@ -1352,7 +1424,15 @@ void FVariablesOutlinerMode::Paste() const
 			{
 				const FSoftObjectPath& SourceObjectPath = VariableData.SoftSourceObjectPath;
 				UAnimNextVariableEntry* NewVariable = TargetEditorData->AddVariable(VariableData.ParameterName, VariableData.Type, VariableData.DefaultValue);
-				NewVariable->SetExportAccessSpecifier(VariableData.Access);
+				if (TargetEditorData->CanDeclareVariableScope(VariableData.Scope))
+				{
+					NewVariable->SetVariableScope(VariableData.Scope);
+				}
+				else
+				{
+					UE_LOGFMT(LogAnimation, Warning, "Pasted variable '{0}' has scope '{1}' which this asset type cannot declare; it keeps the default scope.",
+						VariableData.ParameterName, UEnum::GetValueAsString(VariableData.Scope));
+				}
 
 				// In case the user explicitly selected categories when copy/cutting
 				if (bShouldRetainCopiedCategories && !VariableData.Category.IsEmpty())
@@ -1483,12 +1563,15 @@ void FVariablesOutlinerMode::Duplicate() const
 							DuplicatedVariable->SetVariableCategory(VariableEntry->GetVariableCategory());
 						}
 
+						// Scope before binding: SetBinding only accepts a binding on an
+						// Input-scope variable
+						DuplicatedVariable->SetVariableScope(VariableEntry->GetVariableScope());
+
 						if(VariableEntry->GetBinding().IsValid())
 						{
 							TInstancedStruct<FAnimNextVariableBindingData> BindingCopy = VariableEntry->Binding.BindingData;
 							DuplicatedVariable->SetBinding(MoveTemp(BindingCopy));
-						}					
-						DuplicatedVariable->SetExportAccessSpecifier(VariableEntry->GetExportAccessSpecifier());
+						}
 					}
 				}
 			}
@@ -1513,7 +1596,7 @@ bool FVariablesOutlinerMode::CanDuplicate() const
 	return bCanDuplicate;
 }
 
-void FVariablesOutlinerMode::FindReferences(ESearchScope InSearchScope) const
+void FVariablesOutlinerMode::ReplaceReferences(ESearchScope InSearchScope) const
 {
 	const FSceneOutlinerItemSelection& Selection = SceneOutliner->GetSelection();
 	if (Selection.Num() == 1)
@@ -1560,7 +1643,7 @@ bool FVariablesOutlinerMode::IsFindReferencesVisible(ESearchScope InSearchScope)
 	return CanFindReferences();
 }
 
-void FVariablesOutlinerMode::PopulateNewVariableToolMenuEntries(UToolMenu* InMenu, bool bAddSeparator)
+void FVariablesOutlinerMode::PopulateNewVariableToolMenuEntries(UToolMenu* InMenu, bool bAddSeparator, bool bShowAddVariableEntries, bool bShowAddSharedVariableEntries)
 {
 	const UCommonOutlinerItemMenuContext* OutlinerContext = InMenu->FindContext<UCommonOutlinerItemMenuContext>();
 	const UVariablesOutlinerItemMenuContext* MenuContext = InMenu->FindContext<UVariablesOutlinerItemMenuContext>();
@@ -1628,41 +1711,44 @@ void FVariablesOutlinerMode::PopulateNewVariableToolMenuEntries(UToolMenu* InMen
 		FMenuBuilder MenuBuilder(bShouldCloseWindowAfterMenuSelection, TSharedPtr<FUICommandList>());
 
 		FToolMenuSection& Section = InMenu->AddSection("Variables", LOCTEXT("VariablesSectionLabel", "Variables"));
-		Section.AddMenuEntry("AddNewVariable", LOCTEXT("VariableLabel", "Add Variable"), LOCTEXT("VariableTooltip", "Adds a new Variable"),FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.PlusCircle"),
-			FUIAction(FExecuteAction::CreateLambda([WeakOutliner = OutlinerContext->WeakOutliner, AssetsAndCategoriesToAddTo]()
-			{
-				for (auto& Pair : AssetsAndCategoriesToAddTo)
-				{
-					if (UUAFRigVMAssetEditorData* EditorData = Pair.Key.Get())
-                    {
-                        UAnimNextVariableSettings* Settings = GetMutableDefault<UAnimNextVariableSettings>();
-                        FScopedTransaction Transaction(LOCTEXT("AddVariable", "Add Variable"));
+		if (bShowAddVariableEntries)
+		{
+		    Section.AddMenuEntry("AddNewVariable", LOCTEXT("VariableLabel", "Add Variable"), LOCTEXT("VariableTooltip", "Adds a new Variable"),FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.PlusCircle"),
+			    FUIAction(FExecuteAction::CreateLambda([WeakOutliner = OutlinerContext->WeakOutliner, AssetsAndCategoriesToAddTo]()
+			    {
+				    for (auto& Pair : AssetsAndCategoriesToAddTo)
+				    {
+					    if (UUAFRigVMAssetEditorData* EditorData = Pair.Key.Get())
+                        {
+                            UAnimNextVariableSettings* Settings = GetMutableDefault<UAnimNextVariableSettings>();
+                            FScopedTransaction Transaction(LOCTEXT("AddVariable", "Add Variable"));
+    
+                            UncookedOnly::FCompilationScope CompileScope(LOCTEXT("AddVariable", "Add Variable"), UncookedOnly::FUtils::GetAsset(EditorData));
+                            
+                            const FName VariableName = UncookedOnly::FUtils::GetValidVariableName(EditorData, Settings->GetLastVariableName());		
+    
+						    if (UAnimNextVariableEntry* VariableEntry = EditorData->AddVariable(VariableName, Settings->GetLastVariableType()))
+						    {
+							    VariableEntry->SetVariableCategory(Pair.Value);
+							    Settings->SetLastVariableName(VariableName);
+    
+							    // Prompt user to rename added variable in outliner
+							    TSharedPtr<SCommonOutliner> SharedOutliner = WeakOutliner.Pin();
+							    if (SharedOutliner.IsValid())
+							    {
+								    // FVariablesOutlinerEntryItem::SharedVariablesEntry is only populated for Struct based SharedVariables
+								    const UUAFSharedVariablesEntry* SharedVariablesEntry = nullptr;
+								    FSceneOutlinerTreeItemID EntryID = HashCombine(GetTypeHash(VariableEntry), GetTypeHash(SharedVariablesEntry));
+								    SharedOutliner->OnItemAdded(EntryID, SceneOutliner::ENewItemAction::Select | SceneOutliner::ENewItemAction::Rename);
+							    }
+						    }
+                        }
+				    }
+			    }))
+		    );
+		}
 
-                        UncookedOnly::FCompilationScope CompileScope(LOCTEXT("AddVariable", "Add Variable"), UncookedOnly::FUtils::GetAsset(EditorData));
-                        
-                        const FName VariableName = UncookedOnly::FUtils::GetValidVariableName(EditorData, Settings->GetLastVariableName());		
-
-						if (UAnimNextVariableEntry* VariableEntry = EditorData->AddVariable(VariableName, Settings->GetLastVariableType()))
-						{
-							VariableEntry->SetVariableCategory(Pair.Value);
-							Settings->SetLastVariableName(VariableName);
-
-							// Prompt user to rename added variable in outliner
-							TSharedPtr<SCommonOutliner> SharedOutliner = WeakOutliner.Pin();
-							if (SharedOutliner.IsValid())
-							{
-								// FVariablesOutlinerEntryItem::SharedVariablesEntry is only populated for Struct based SharedVariables
-								const UUAFSharedVariablesEntry* SharedVariablesEntry = nullptr;
-								FSceneOutlinerTreeItemID EntryID = HashCombine(GetTypeHash(VariableEntry), GetTypeHash(SharedVariablesEntry));
-								SharedOutliner->OnItemAdded(EntryID, SceneOutliner::ENewItemAction::Select | SceneOutliner::ENewItemAction::Rename);
-							}
-						}
-                    }
-				}
-			}))
-		);
-
-		if (AssetsAndCategoriesToAddTo.Num() == 1)
+		if (bShowAddSharedVariableEntries && AssetsAndCategoriesToAddTo.Num() == 1)
 		{
 			Section.AddSubMenu("AddSharedVariables", LOCTEXT("SharedVariableLabel", "Add Shared Variables"), LOCTEXT("SharedVariableTooltip", "Includes added SharedVariables"),
 			FNewMenuDelegate::CreateLambda([AssetsAndCategoriesToAddTo](FMenuBuilder& SubMenuBuilder)
@@ -1754,45 +1840,11 @@ void FVariablesOutlinerMode::PopulateNewVariableToolMenuEntries(UToolMenu* InMen
 						}
 					}
 			
-					class FStructFilter : public IStructViewerFilter
-					{
-					public:
-
-						FStructFilter(const TArray<FSoftObjectPath>& InFilteredStructPaths) : FilteredStructPaths(InFilteredStructPaths) {}
-						
-						virtual bool IsStructAllowed(const FStructViewerInitializationOptions& InInitOptions, const UScriptStruct* InStruct, TSharedRef<FStructViewerFilterFuncs> InFilterFuncs) override
-						{
-							if (InStruct->IsA<UUserDefinedStruct>())
-							{
-								return false;
-							}
-
-							if (!InStruct->HasMetaData(TEXT("BlueprintType")) || InStruct->HasMetaData(TEXT("Hidden")))
-							{
-								return false;
-							}
-
-							if (FilteredStructPaths.Contains(InStruct))
-							{
-								return false;
-							}
-
-							return true;
-						}
-
-						virtual bool IsUnloadedStructAllowed(const FStructViewerInitializationOptions& InInitOptions, const FSoftObjectPath& InStructPath, TSharedRef<class FStructViewerFilterFuncs> InFilterFuncs) override
-						{
-							return false;
-						};
-
-						TArray<FSoftObjectPath> FilteredStructPaths;
-					};
-
 					FStructViewerModule& StructViewerModule = FModuleManager::LoadModuleChecked<FStructViewerModule>("StructViewer");
 
 					FStructViewerInitializationOptions Options;
 					Options.Mode = EStructViewerMode::StructPicker;
-					Options.StructFilter = MakeShared<FStructFilter>(ExistingSharedVariableStructPaths);
+					Options.StructFilter = MakeNativeSharedVariablesStructFilter(ExistingSharedVariableStructPaths);
 
 					TSharedPtr<SWidget> Widget = SNew(SBox)
 						.WidthOverride(300.0f)
@@ -1976,8 +2028,8 @@ void FVariablesOutlinerMode::CreateSharedVariablesAssets() const
 		
 		for (UAnimNextVariableEntry* Entry : EntriesToMove)
 		{
-			// Force variable to be public as its being moved to SharedVariables asset
-			Entry->SetExportAccessSpecifier(EAnimNextExportAccessSpecifier::Public);
+			// Variables moved to a SharedVariables asset must be Internal scope
+			Entry->SetVariableScope(EUAFVariableScope::Internal);
 
 			UniqueOuterEditorDatas.AddUnique(Entry->GetTypedOuter<UUAFRigVMAssetEditorData>());
 			UncookedOnly::FUtils::MoveVariableToAsset(Entry, NewSharedVariables);

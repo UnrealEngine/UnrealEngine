@@ -1,10 +1,12 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Rendering/SkeletalMeshLODRenderData.h"
 #include "RenderUtils.h"
 #include "Rendering/SkeletalMeshRenderData.h"
 #include "Engine/SkinnedAsset.h"
 #include "Engine/SkinnedAssetCommon.h"
+#include "Engine/SkeletalMesh.h"
 #include "Animation/MeshDeformerProvider.h"
 #include "Animation/MorphTarget.h"
 #include "EngineLogs.h"
@@ -119,14 +121,43 @@ static bool IsMeshDeformerSupportedByCookTargetPlatform(const ITargetPlatform& I
 	return false;
 }
 
+static bool ShouldSerializeWireframeData(const FArchive& InAr, const FStripDataFlags& InStripFlags)
+{
+	// Wireframe data has a bit of a special treatment. It was added in such a way to ensure that DDC data wouldn't be affected if the skeletal 
+	// mesh's build version is set to a version prior to its introduction. It is also not available to client platforms, and all its dependent 
+	// variables are only available in editor builds.
+#if WITH_EDITOR
+	// If we're in a DDC scope, only the skeletal mesh's build version is relevant.
+	if (FSkeletalMeshBuildVersionDDCSerializationScope::IsActive()) 
+	{
+		return FSkeletalMeshBuildVersionDDCSerializationScope::GetBuildVersion() >= ESkeletalMeshBuildVersion::PolygonWireframe;
+	}
+	
+	// If the editor data is stripped (either when cooking or when reading cooked data), then skip the wireframe, regardless of versioning.
+	if (InStripFlags.IsEditorDataStripped())
+	{
+		return false;
+	}
+	
+	return InAr.CustomVer(FFortniteMainBranchObjectVersion::GUID) >= FFortniteMainBranchObjectVersion::SkeletalMeshPolygonWireframe;
+	
+#else
+	// Client builds will never see wireframe data.
+	return false;
+#endif
+}
+
+
 // Serialization.
 FArchive& operator<<(FArchive& Ar, FSkelMeshRenderSection& S)
 {
-	const uint8 DuplicatedVertices = 1;
-
+	// Class-specific strip flags for serialized data.
+	constexpr uint8 DuplicatedVertices = 1u << 0;
+	
 	Ar.UsingCustomVersion(FUE5MainStreamObjectVersion::GUID);
 	Ar.UsingCustomVersion(FRecomputeTangentCustomVersion::GUID);
 	Ar.UsingCustomVersion(FUE5ReleaseStreamObjectVersion::GUID);
+	Ar.UsingCustomVersion(FFortniteMainBranchObjectVersion::GUID);
 
 	// Strip DuplicatedVerticesBuffer from cook if it won't be needed.
 	uint8 ClassDataStripFlags = 0;
@@ -134,7 +165,7 @@ FArchive& operator<<(FArchive& Ar, FSkelMeshRenderSection& S)
 	{
 		ClassDataStripFlags |= DuplicatedVertices;
 	}
-
+	
 	// When data is cooked for server platform some of the
 	// variables are not serialized so that they're always
 	// set to their initial values (for safety)
@@ -143,6 +174,18 @@ FArchive& operator<<(FArchive& Ar, FSkelMeshRenderSection& S)
 	Ar << S.MaterialIndex;
 	Ar << S.BaseIndex;
 	Ar << S.NumTriangles;
+	
+	if (ShouldSerializeWireframeData(Ar, StripFlags))
+	{
+#if WITH_EDITOR
+		Ar << S.WireframeBaseIndex;
+		Ar << S.NumWireLines;
+#else
+		//  We should never see wireframe data in client/server builds.
+		checkNoEntry();
+#endif
+	}
+	
 	Ar << S.bRecomputeTangent;
 	if (Ar.CustomVer(FRecomputeTangentCustomVersion::GUID) >= FRecomputeTangentCustomVersion::RecomputeTangentVertexColorMask)
 	{
@@ -181,7 +224,7 @@ FArchive& operator<<(FArchive& Ar, FSkelMeshRenderSection& S)
 
 	if (Ar.CustomVer(FUE5MainStreamObjectVersion::GUID) >= FUE5MainStreamObjectVersion::SkeletalMeshUnifiedBoneMap)
 	{
-		const uint32 UnifiedBoneMapBit = 1u << 31;
+		constexpr uint32 UnifiedBoneMapBit = 1u << 31;
 		uint32 PackedBits = S.MaxBoneInfluences | (S.bUnifiedBoneMap ? UnifiedBoneMapBit : 0);
 		Ar << PackedBits;
 		S.bUnifiedBoneMap   = (PackedBits &  UnifiedBoneMapBit) != 0;
@@ -230,6 +273,11 @@ void FSkeletalMeshLODRenderData::InitResources(bool bNeedsVertexColors, int32 LO
 	MultiSizeIndexContainer.SetOwnerName(OwnerName);
 	MultiSizeIndexContainer.InitResources();
 
+#if WITH_EDITOR
+	MultiSizeWireframeIndexContainer.SetOwnerName(OwnerName);
+	MultiSizeWireframeIndexContainer.InitResources();
+#endif
+	
 	BeginInitResource(OwnerName, &StaticVertexBuffers.PositionVertexBuffer, &UE::RenderCommandPipe::SkeletalMesh);
 	BeginInitResource(OwnerName, &StaticVertexBuffers.StaticMeshVertexBuffer, &UE::RenderCommandPipe::SkeletalMesh);
 
@@ -323,6 +371,9 @@ void FSkeletalMeshLODRenderData::ReleaseResources()
 	DecrementMemoryStats();
 
 	MultiSizeIndexContainer.ReleaseResources();
+#if WITH_EDITOR
+	MultiSizeWireframeIndexContainer.ReleaseResources();
+#endif
 	
 	BeginReleaseResource(&StaticVertexBuffers.PositionVertexBuffer, &UE::RenderCommandPipe::SkeletalMesh);
 	BeginReleaseResource(&StaticVertexBuffers.StaticMeshVertexBuffer, &UE::RenderCommandPipe::SkeletalMesh);
@@ -354,6 +405,9 @@ void FSkeletalMeshLODRenderData::ReleaseResources()
 void FSkeletalMeshLODRenderData::IncrementMemoryStats(bool bNeedsVertexColors)
 {
 	INC_DWORD_STAT_BY(STAT_SkeletalMeshIndexMemory, MultiSizeIndexContainer.IsIndexBufferValid() ? (MultiSizeIndexContainer.GetIndexBuffer()->Num() * MultiSizeIndexContainer.GetDataTypeSize()) : 0);
+#if WITH_EDITOR
+	INC_DWORD_STAT_BY(STAT_SkeletalMeshIndexMemory, MultiSizeWireframeIndexContainer.IsIndexBufferValid() ? (MultiSizeWireframeIndexContainer.GetIndexBuffer()->Num() * MultiSizeWireframeIndexContainer.GetDataTypeSize()) : 0);
+#endif
 	INC_DWORD_STAT_BY(STAT_SkeletalMeshVertexMemory, StaticVertexBuffers.PositionVertexBuffer.GetStride() * StaticVertexBuffers.PositionVertexBuffer.GetNumVertices());
 	INC_DWORD_STAT_BY(STAT_SkeletalMeshVertexMemory, StaticVertexBuffers.StaticMeshVertexBuffer.GetResourceSize());
 	INC_DWORD_STAT_BY(STAT_SkeletalMeshVertexMemory, SkinWeightVertexBuffer.GetVertexDataSize());
@@ -372,6 +426,9 @@ void FSkeletalMeshLODRenderData::IncrementMemoryStats(bool bNeedsVertexColors)
 void FSkeletalMeshLODRenderData::DecrementMemoryStats()
 {
 	DEC_DWORD_STAT_BY(STAT_SkeletalMeshIndexMemory, MultiSizeIndexContainer.IsIndexBufferValid() ? (MultiSizeIndexContainer.GetIndexBuffer()->Num() * MultiSizeIndexContainer.GetDataTypeSize()) : 0);
+#if WITH_EDITOR
+	DEC_DWORD_STAT_BY(STAT_SkeletalMeshIndexMemory, MultiSizeWireframeIndexContainer.IsIndexBufferValid() ? (MultiSizeWireframeIndexContainer.GetIndexBuffer()->Num() * MultiSizeWireframeIndexContainer.GetDataTypeSize()) : 0);
+#endif
 	DEC_DWORD_STAT_BY(STAT_SkeletalMeshVertexMemory, StaticVertexBuffers.PositionVertexBuffer.GetStride() * StaticVertexBuffers.PositionVertexBuffer.GetNumVertices());
 	DEC_DWORD_STAT_BY(STAT_SkeletalMeshVertexMemory, StaticVertexBuffers.StaticMeshVertexBuffer.GetResourceSize());
 
@@ -407,6 +464,8 @@ void FSkeletalMeshLODRenderData::BuildFromLODModel(
 		NewRenderSection.MaterialIndex = ModelSection.MaterialIndex;
 		NewRenderSection.BaseIndex = ModelSection.BaseIndex;
 		NewRenderSection.NumTriangles = ModelSection.NumTriangles;
+		NewRenderSection.WireframeBaseIndex = ModelSection.WireframeBaseIndex;
+		NewRenderSection.NumWireLines = ModelSection.NumWireLines;
 		NewRenderSection.bRecomputeTangent = ModelSection.bRecomputeTangent;
 		NewRenderSection.RecomputeTangentsVertexMaskChannel = ModelSection.RecomputeTangentsVertexMaskChannel;
 		NewRenderSection.bCastShadow = ModelSection.bCastShadow;
@@ -420,7 +479,7 @@ void FSkeletalMeshLODRenderData::BuildFromLODModel(
 		NewRenderSection.ClothingData = ModelSection.ClothingData;
 		NewRenderSection.DuplicatedVerticesBuffer.Init(ModelSection.NumVertices, ModelSection.OverlappingVertices);
 		NewRenderSection.bDisabled = ModelSection.bDisabled;
-
+		
 		if (UnifiedBoneIndices.IsValid())
 		{
 			NewRenderSection.BoneMap = UnifiedBoneIndices.GetBoneMap();
@@ -521,6 +580,16 @@ void FSkeletalMeshLODRenderData::BuildFromLODModel(
 
 	MultiSizeIndexContainer.RebuildIndexBuffer(DataTypeSize, InLODModel->IndexBuffer);
 	
+	if (!InLODModel->WireframeIndexBuffer.IsEmpty())
+	{
+		MultiSizeWireframeIndexContainer.RebuildIndexBuffer(DataTypeSize, InLODModel->WireframeIndexBuffer);
+	}
+	else
+	{
+		// This deletes the index buffer without affecting the owner name.
+		MultiSizeWireframeIndexContainer = FMultiSizeIndexContainer(); 
+	}
+	
 	IMeshUtilities& MeshUtilities = FModuleManager::Get().LoadModuleChecked<IMeshUtilities>("MeshUtilities");
 
 	// MorphTargetVertexInfoBuffers are created in InitResources
@@ -559,38 +628,6 @@ void FSkeletalMeshLODRenderData::BuildFromLODModel(
 	
 	ActiveBoneIndices = InLODModel->ActiveBoneIndices;
 	RequiredBones = InLODModel->RequiredBones;
-
-	if (UnifiedBoneIndices.IsValid())
-	{
-		// With unified bone maps, all sections share the cross-LOD unified BoneMap. This can
-		// introduce bones into this LOD's Section.BoneMap that aren't in RequiredBones (they
-		// came from other LODs or from alternate skin weight profiles, or from Nanite-encoded
-		// vertex references that survive reduction). The invariant Section.BoneMap ⊆ RequiredBones
-		// must hold for ASTP to write transforms for every vertex-referenced bone, otherwise
-		// those slots stay uninitialized and vertices reading them render with garbage transforms.
-		//
-		// Union any unified BoneMap entries that aren't already in RequiredBones, then re-sort.
-		bool bRequiredBonesChanged = false;
-
-		for (const FSkelMeshRenderSection& Section : RenderSections)
-		{
-			for (FBoneIndexType BoneIndex : Section.BoneMap)
-			{
-				if (!RequiredBones.Contains(BoneIndex))
-				{
-					RequiredBones.Add(BoneIndex);
-					ActiveBoneIndices.AddUnique(BoneIndex);
-					bRequiredBonesChanged = true;
-				}
-			}
-		}
-
-		if (bRequiredBonesChanged)
-		{
-			RequiredBones.Sort();
-			ActiveBoneIndices.Sort();
-		}
-	}
 
 	// When a unified bone map is active, every section must share the exact same BoneMap.
 	// That's the defining invariant of unified bone maps — all sections index into one
@@ -636,6 +673,12 @@ void FSkeletalMeshLODRenderData::ReleaseCPUResources(bool bForStreaming)
 		{
 			MultiSizeIndexContainer.GetIndexBuffer()->Empty();
 		}
+#if WITH_EDITOR
+		if (MultiSizeWireframeIndexContainer.IsIndexBufferValid())
+		{
+			MultiSizeWireframeIndexContainer.GetIndexBuffer()->Empty();
+		}
+#endif
 
 		SkinWeightVertexBuffer.CleanUp();
 		StaticVertexBuffers.PositionVertexBuffer.CleanUp();
@@ -657,12 +700,20 @@ void FSkeletalMeshLODRenderData::GetResourceSizeEx(FResourceSizeEx& CumulativeRe
 {
 	if (MultiSizeIndexContainer.IsIndexBufferValid())
 	{
-		const FRawStaticIndexBuffer16or32Interface* IndexBuffer = MultiSizeIndexContainer.GetIndexBuffer();
-		if (IndexBuffer)
+		if (const FRawStaticIndexBuffer16or32Interface* IndexBuffer = MultiSizeIndexContainer.GetIndexBuffer())
 		{
 			CumulativeResourceSize.AddUnknownMemoryBytes(TEXT("IndexBuffer"), IndexBuffer->GetResourceDataSize());
 		}
 	}
+#if WITH_EDITOR
+	if (MultiSizeWireframeIndexContainer.IsIndexBufferValid())
+	{
+		if (const FRawStaticIndexBuffer16or32Interface* IndexBuffer = MultiSizeWireframeIndexContainer.GetIndexBuffer())
+		{
+			CumulativeResourceSize.AddUnknownMemoryBytes(TEXT("WireframeIndexBuffer"), IndexBuffer->GetResourceDataSize());
+		}
+	}
+#endif
 
 	CumulativeResourceSize.AddUnknownMemoryBytes(TEXT("PositionVertexBuffer"), StaticVertexBuffers.PositionVertexBuffer.GetNumVertices() * StaticVertexBuffers.PositionVertexBuffer.GetStride());
 	CumulativeResourceSize.AddUnknownMemoryBytes(TEXT("TexcoordBuffer and TangentBuffer"), StaticVertexBuffers.StaticMeshVertexBuffer.GetResourceSize());
@@ -684,7 +735,14 @@ SIZE_T FSkeletalMeshLODRenderData::GetCPUAccessMemoryOverhead() const
 		const FRawStaticIndexBuffer16or32Interface* IndexBuffer = MultiSizeIndexContainer.GetIndexBuffer();
 		Result += IndexBuffer && IndexBuffer->GetNeedsCPUAccess() ? IndexBuffer->GetResourceDataSize() : 0;
 	}
-
+#if WITH_EDITOR
+	if (MultiSizeWireframeIndexContainer.IsIndexBufferValid())
+	{
+		const FRawStaticIndexBuffer16or32Interface* IndexBuffer = MultiSizeWireframeIndexContainer.GetIndexBuffer();
+		Result += IndexBuffer && IndexBuffer->GetNeedsCPUAccess() ? IndexBuffer->GetResourceDataSize() : 0;
+	}
+#endif
+	
 	Result += StaticVertexBuffers.StaticMeshVertexBuffer.GetAllowCPUAccess() ? StaticVertexBuffers.StaticMeshVertexBuffer.GetResourceSize() : 0;
 	Result += StaticVertexBuffers.PositionVertexBuffer.GetAllowCPUAccess() ? StaticVertexBuffers.PositionVertexBuffer.GetNumVertices() * StaticVertexBuffers.PositionVertexBuffer.GetStride() : 0;
 	Result += StaticVertexBuffers.ColorVertexBuffer.GetAllowCPUAccess() ? StaticVertexBuffers.ColorVertexBuffer.GetAllocatedSize() : 0;
@@ -717,7 +775,7 @@ uint8 FSkeletalMeshLODRenderData::GenerateClassStripFlags(FArchive& Ar, const US
 #endif
 }
 
-bool FSkeletalMeshLODRenderData::IsLODCookedOut(const ITargetPlatform* TargetPlatform, const USkinnedAsset* SkinnedAsset, bool bIsBelowMinLOD)
+bool FSkeletalMeshLODRenderData::IsLODCookedOut(const ITargetPlatform* TargetPlatform, const USkinnedAsset* SkinnedAsset, int32 LODIdx, bool bIsBelowMinLOD)
 {
 	check(SkinnedAsset);
 #if WITH_EDITOR
@@ -731,6 +789,16 @@ bool FSkeletalMeshLODRenderData::IsLODCookedOut(const ITargetPlatform* TargetPla
 		TargetPlatform = GetTargetPlatformManagerRef().GetRunningTargetPlatform();
 	}
 	check(TargetPlatform);
+
+	if (LODIdx == 0)
+	{
+		const USkeletalMesh* SkeletalMesh = Cast<USkeletalMesh>(SkinnedAsset);
+		if (SkeletalMesh && SkeletalMesh->IsNaniteEnabled() && DoesTargetPlatformSupportNanite(TargetPlatform))
+		{
+			// This ensures the mesh sections of LOD 0 do not get stripped, as they are needed for Nanite
+			return false;
+		}
+	}
 
 	return !SkinnedAsset->GetEnableLODStreaming(TargetPlatform);
 #else
@@ -824,6 +892,7 @@ private:
 namespace SkeletalMeshResourceNames
 {
 	static const FName MultiSizeIndexContainerName("FSkeletalMeshLODRenderData.MultiSizeIndexContainer");
+	static const FName MultiSizeWireframeIndexContainerName("FSkeletalMeshLODRenderData.MultiSizeWireframeIndexContainer");
 	static const FName StaticPositionVertexBufferName("FSkeletalMeshLODRenderData.StaticVertexBuffers.PositionVertexBuffer");
 	static const FName StaticMeshVertexBufferName("FSkeletalMeshLODRenderData.StaticVertexBuffers.StaticMeshVertexBuffer");
 	static const FName StaticColorVertexBufferName("FSkeletalMeshLODRenderData.StaticVertexBuffers.ColorVertexBuffer");
@@ -845,12 +914,39 @@ void FSkeletalMeshLODRenderData::SerializeStreamedData(FArchive& Ar, USkinnedAss
 	
 	FStripDataFlags StripFlags(Ar, ClassDataStripFlags);
 
-	// TODO: A lot of data in a render section is needed during initialization but maybe some can still be streamed
-	//Ar << RenderSections;
-
 	MultiSizeIndexContainer.Serialize(Ar, bNeedsCPUAccess);
 	MultiSizeIndexContainer.GetIndexBuffer()->SetResourceName(SkeletalMeshResourceNames::MultiSizeIndexContainerName);
 
+	if (ShouldSerializeWireframeData(Ar, StripFlags))
+	{
+#if WITH_EDITOR
+		bool bIndexBufferIsValid = MultiSizeWireframeIndexContainer.IsIndexBufferValid();
+		
+		// If the wireframe data is not valid, because the mesh is fully triangulated, the wireframe index buffer is invalid, even though
+		// we want to serialize it. So we store a validity flag instead and only save/load if the buffer is valid.
+		Ar << bIndexBufferIsValid;
+		
+		if (bIndexBufferIsValid)
+		{
+			MultiSizeWireframeIndexContainer.Serialize(Ar, bNeedsCPUAccess);
+		}
+		else if (Ar.IsLoading())
+		{
+			// Clear out any previous index buffer to ensure the render proxy understands to use the triangles' index buffer to 
+			// display wireframe instead.
+			MultiSizeWireframeIndexContainer = FMultiSizeIndexContainer();
+		}
+		
+		if (MultiSizeWireframeIndexContainer.IsIndexBufferValid())
+		{
+			MultiSizeWireframeIndexContainer.GetIndexBuffer()->SetResourceName(SkeletalMeshResourceNames::MultiSizeWireframeIndexContainerName);
+		}
+#else
+		//  We should never see wireframe data in client/server builds.
+		checkNoEntry();
+#endif
+	}
+	
 	if (Ar.IsLoading())
 	{
 		SkinWeightVertexBuffer.SetNeedsCPUAccess(bNeedsCPUAccess);
@@ -1001,10 +1097,33 @@ void FSkeletalMeshLODRenderData::SerializeStreamedData(FArchive& Ar, USkinnedAss
 	
 }
 
-void FSkeletalMeshLODRenderData::SerializeAvailabilityInfo(FArchive& Ar, int32 LODIdx, bool bAdjacencyDataStripped, bool bNeedsCPUAccess)
+void FSkeletalMeshLODRenderData::SerializeAvailabilityInfo(FArchive& Ar, int32 LODIdx, const FStripDataFlags& StripFlags, bool bNeedsCPUAccess)
 {
+	const bool bAdjacencyDataStripped = StripFlags.IsClassDataStripped(CDSF_AdjacencyData_DEPRECATED);
+	
 	Ar.UsingCustomVersion(FUE5ReleaseStreamObjectVersion::GUID);
+	Ar.UsingCustomVersion(FFortniteMainBranchObjectVersion::GUID);
+	
 	MultiSizeIndexContainer.SerializeMetaData(Ar, bNeedsCPUAccess);
+	
+	if (ShouldSerializeWireframeData(Ar, StripFlags))
+	{
+#if WITH_EDITOR
+		bool bIndexBufferIsValid = MultiSizeWireframeIndexContainer.IsIndexBufferValid();
+		
+		// If the wireframe data is not valid, because the mesh is fully triangulated, the wireframe index buffer is invalid, even though
+		// we want to serialize it. So we store a validity flag instead and only save/load if the buffer is valid.
+		Ar << bIndexBufferIsValid;
+		
+		if (bIndexBufferIsValid)
+		{
+			MultiSizeWireframeIndexContainer.SerializeMetaData(Ar, bNeedsCPUAccess);
+		}
+#else	
+		checkNoEntry();
+#endif // WITH_EDITOR		
+	}
+	
 	if (Ar.IsLoading() && Ar.CustomVer(FUE5ReleaseStreamObjectVersion::GUID) < FUE5ReleaseStreamObjectVersion::RemovingTessellation && !bAdjacencyDataStripped)
 	{
 		FMultiSizeIndexContainer AdjacencyMultiSizeIndexContainer;
@@ -1080,7 +1199,7 @@ void FSkeletalMeshLODRenderData::Serialize(FArchive& Ar, UObject* Owner, int32 I
 	}
 	else
 	{
-		bIsLODCookedOut = IsLODCookedOut(Ar.CookingTarget(), OwnerMesh, bIsBelowMinLOD);
+		bIsLODCookedOut = IsLODCookedOut(Ar.CookingTarget(), OwnerMesh, Idx, bIsBelowMinLOD);
 		Ar << bIsLODCookedOut;
 
 		bInlined = bIsLODCookedOut || IsLODInlined(Ar.CookingTarget(), OwnerMesh, Idx, bIsBelowMinLOD);
@@ -1201,7 +1320,7 @@ void FSkeletalMeshLODRenderData::Serialize(FArchive& Ar, UObject* Owner, int32 I
 
 			if (!bDiscardBulkData)
 			{
-				SerializeAvailabilityInfo(Ar, Idx, StripFlags.IsClassDataStripped(CDSF_AdjacencyData_DEPRECATED), bNeedsCPUAccess);
+				SerializeAvailabilityInfo(Ar, Idx, StripFlags, bNeedsCPUAccess);
 			}
 
 			if (bInlined && Ar.IsLoading() && StreamingBulkData.GetBulkDataSize() > 0)

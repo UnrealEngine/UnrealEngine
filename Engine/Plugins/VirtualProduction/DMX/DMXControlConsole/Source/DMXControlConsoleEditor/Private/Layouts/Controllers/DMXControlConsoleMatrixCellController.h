@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -46,7 +47,7 @@ public:
 	void ClearCellAttributeControllers();
 
 	/** Sorts the array of Cell Attribute Controllers by the starting address of their Elements */
-	void SortCellAttributeControllersByStartingAddress() const;
+	void SortCellAttributeControllersByStartingAddress();
 
 	/** Gets the array of Cell Attribute Controllers for this Matrix Cell Controller */
 	TArray<UDMXControlConsoleCellAttributeController*> GetCellAttributeControllers() const { return CellAttributeControllers; }

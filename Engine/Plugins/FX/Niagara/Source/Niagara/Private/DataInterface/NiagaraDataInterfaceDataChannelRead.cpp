@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "DataInterface/NiagaraDataInterfaceDataChannelRead.h"
 
@@ -105,9 +106,9 @@ namespace NDIDataChannelReadLocal
 	//Function definitions
 	const FNiagaraFunctionSignature& GetFunctionSig_Num()
 	{
-		static FNiagaraFunctionSignature Sig;
-		if(!Sig.IsValid())
+		static const FNiagaraFunctionSignature CachedSig = []
 		{
+			FNiagaraFunctionSignature Sig;
 			Sig.Name = NAME_Num;
 #if WITH_EDITORONLY_DATA
 			Sig.Description = LOCTEXT("NumFunctionDescription", "Returns the current number of elements in the Data Channel being read.");
@@ -116,15 +117,16 @@ namespace NDIDataChannelReadLocal
 			Sig.bMemberFunction = true;
 			Sig.AddInput(FNiagaraVariable(FNiagaraTypeDefinition(UNiagaraDataInterfaceDataChannelRead::StaticClass()), TEXT("DataChannel interface")));
 			Sig.AddOutput(FNiagaraVariable(FNiagaraTypeDefinition::GetIntDef(), TEXT("Num")));
-		}		
-		return Sig;
+			return Sig;
+		}();
+		return CachedSig;
 	}
 
 	const FNiagaraFunctionSignature& GetFunctionSig_GetNDCSpawnData()
 	{
-		static FNiagaraFunctionSignature Sig;
-		if (!Sig.IsValid())
+		static const FNiagaraFunctionSignature CachedSig = []
 		{
+			FNiagaraFunctionSignature Sig;
 			Sig.Name = NDIDataChannelUtilities::GetNDCSpawnDataName;
 #if WITH_EDITORONLY_DATA
 			Sig.Description = LOCTEXT("GetNDCSpawnInfoFunctionDescription", "Returns data in relation the the NDC item that spawned this particle. Only valid for particles spawned from NDC and only on the frame in which they're spawned.");
@@ -138,15 +140,16 @@ namespace NDIDataChannelReadLocal
 			Sig.AddOutput(FNiagaraVariable(FNiagaraTypeDefinition::GetIntDef(), TEXT("NDC Index")), LOCTEXT("GetNDCSpawnData_OutNDCIndexDesc","Index of the NDC item that spawned this particle. Can be used to read the NDC data and initialize the spawning particle with data from the NDC."));
 			Sig.AddOutput(FNiagaraVariable(FNiagaraTypeDefinition::GetIntDef(), TEXT("NDC Spawn Index")), LOCTEXT("GetNDCSpawnData_OutNDCSpawnIndexDesc","The index of this particle in relation to all the particle spawned by the same NDC item. Similar to Exec Index but for particles spawned by the same NDC item."));
 			Sig.AddOutput(FNiagaraVariable(FNiagaraTypeDefinition::GetIntDef(), TEXT("NDC Spawn Count")), LOCTEXT("GetNDCSpawnData_OutNDCSpawnCountDesc","The number of particles spawned by the same NDC item."));
-		}
-		return Sig;
+			return Sig;
+		}();
+		return CachedSig;
 	}
 
 	const FNiagaraFunctionSignature& GetFunctionSig_Read()
 	{
-		static FNiagaraFunctionSignature Sig;
-		if(!Sig.IsValid())
+		static const FNiagaraFunctionSignature CachedSig = []
 		{
+			FNiagaraFunctionSignature Sig;
 			Sig.Name = NAME_Read;
 #if WITH_EDITORONLY_DATA
 			Sig.Description = LOCTEXT("ReadFunctionDescription", "Reads Data Channel data at a specific index. Any values we read that are not in the Data Channel data are set to their default values. Returns success if there was a valid Data Channel entry to read from at the given index.");
@@ -157,16 +160,17 @@ namespace NDIDataChannelReadLocal
 			Sig.AddInput(FNiagaraVariable(FNiagaraTypeDefinition(UNiagaraDataInterfaceDataChannelRead::StaticClass()), TEXT("DataChannel interface")));
 			Sig.AddInputWithDefault(FNiagaraVariable(FNiagaraTypeDefinition::GetIntDef(), TEXT("Index")), 0, LOCTEXT("ConsumeIndexInputDesc", "The index to read."));
 			Sig.AddOutput(FNiagaraVariable(FNiagaraTypeDefinition::GetBoolDef(), TEXT("Success")), LOCTEXT("ConsumeSuccessOutputDesc", "True if all reads succeeded."));
-			Sig.RequiredOutputs = IntCastChecked<int16>(Sig.Outputs.Num()); //The user defines what we read in the graph.			
-		}
-		return Sig;
+			Sig.RequiredOutputs = IntCastChecked<int16>(Sig.Outputs.Num()); //The user defines what we read in the graph.
+			return Sig;
+		}();
+		return CachedSig;
 	}
 
 	const FNiagaraFunctionSignature& GetFunctionSig_Consume()
 	{
-		static FNiagaraFunctionSignature Sig;
-		if(!Sig.IsValid())
+		static const FNiagaraFunctionSignature CachedSig = []
 		{
+			FNiagaraFunctionSignature Sig;
 			Sig.Name = NAME_Consume;
 #if WITH_EDITORONLY_DATA
 			Sig.Description = LOCTEXT("ConsumeFunctionDescription", "Consumes an item from the Data Channel and reads the specified values. Any values we read that are not in the Data Channel data are set to their default values. Returns success if an entry was available to be consumed in the Data Channel.");
@@ -178,9 +182,10 @@ namespace NDIDataChannelReadLocal
 			Sig.AddInputWithDefault(FNiagaraVariable(FNiagaraTypeDefinition::GetBoolDef(), TEXT("Consume")), FNiagaraBool(true), LOCTEXT("ConsumeInputDesc", "True if this instance (particle/emitter etc) should consume data from the Data Channel in this call."));
 			Sig.AddOutput(FNiagaraVariable(FNiagaraTypeDefinition::GetBoolDef(), TEXT("Success")), LOCTEXT("ConsumeSuccessOutputDesc", "True if all reads succeeded."));
 			Sig.AddOutput(FNiagaraVariable(FNiagaraTypeDefinition::GetIntDef(), TEXT("Index")), LOCTEXT("ConsumeIndexOutputDesc", "The index we actually read from. If reading failed this can be -1. This allows subsequent reads of the Data Channel at this index."));
-			Sig.RequiredOutputs = IntCastChecked<int16>(Sig.Outputs.Num()); //The user defines what we read in the graph.			
-		}
-		return Sig;
+			Sig.RequiredOutputs = IntCastChecked<int16>(Sig.Outputs.Num()); //The user defines what we read in the graph.
+			return Sig;
+		}();
+		return CachedSig;
 	}
 
 	enum class FunctionVersion_SpawnConditional : uint32
@@ -191,9 +196,9 @@ namespace NDIDataChannelReadLocal
 
 	const FNiagaraFunctionSignature& GetFunctionSig_SpawnConditional()
 	{
-		static FNiagaraFunctionSignature Sig;
-		if(!Sig.IsValid())
+		static const FNiagaraFunctionSignature CachedSig = []
 		{
+			FNiagaraFunctionSignature Sig;
 			Sig.Name = NAME_SpawnConditional;
 #if WITH_EDITORONLY_DATA
 			NIAGARA_ADD_FUNCTION_SOURCE_INFO(Sig)
@@ -216,15 +221,16 @@ namespace NDIDataChannelReadLocal
 			Sig.AddInputWithDefault(FNiagaraVariable(FNiagaraTypeDefinition::GetIntDef(), TEXT("Min Spawn Count")), 1, LOCTEXT("MinSpawnCountInputDesc", "Minimum number of particles to spawn for each element in the Data Channel."));
 			Sig.AddInputWithDefault(FNiagaraVariable(FNiagaraTypeDefinition::GetIntDef(), TEXT("Max Spawn Count")), 1, LOCTEXT("MaxSpawnCountInputDesc", "Maximum number of particles to spawn for each element in the Data Channel."));
 			Sig.RequiredInputs = IntCastChecked<int16>(Sig.Inputs.Num());
-		}
-		return Sig;
+			return Sig;
+		}();
+		return CachedSig;
 	}
 
 	const FNiagaraFunctionSignature& GetFunctionSig_SpawnDirect()
 	{
-		static FNiagaraFunctionSignature Sig;
-		if (!Sig.IsValid())
+		static const FNiagaraFunctionSignature CachedSig = []
 		{
+			FNiagaraFunctionSignature Sig;
 			Sig.Name = NAME_SpawnDirect;
 #if WITH_EDITORONLY_DATA
 			Sig.Description = LOCTEXT("SpawnDirectFunctionDescription", "Spawns particles into a given emitter for each entry in the Data Channel. Spawn count is determined directly from a value in the Data Channel. Additional per NDC item random scale and a clamp is available.");
@@ -243,15 +249,16 @@ namespace NDIDataChannelReadLocal
 			Sig.AddInputWithDefault(FNiagaraVariable(FNiagaraTypeDefinition::GetFloatDef(), TEXT("RandomScaleMax")), 1.0f, LOCTEXT("SpawnDirectRandomScaleMaxInputDesc", "Maximum value for an additional random scale applied to each NDC spawn count."));
 			Sig.AddInputWithDefault(FNiagaraVariable(FNiagaraTypeDefinition::GetIntDef(), TEXT("ClampMin")), 0, LOCTEXT("SpawnDirectClampMinInputDesc", "Minimum Spawn Count to use after random scale is applied."));
 			Sig.AddInputWithDefault(FNiagaraVariable(FNiagaraTypeDefinition::GetIntDef(), TEXT("ClampMax")), 1, LOCTEXT("SpawnDirectClampMaxInputDesc", "Maximum Spawn Count to use after random scale is applied. If < 0, No max clamp is applied."));
-		}
-		return Sig;
+			return Sig;
+		}();
+		return CachedSig;
 	}
 
 	const FNiagaraFunctionSignature& GetFunctionSig_ScaleSpawnCount()
 	{
-		static FNiagaraFunctionSignature Sig;
-		if (!Sig.IsValid())
+		static const FNiagaraFunctionSignature CachedSig = []
 		{
+			FNiagaraFunctionSignature Sig;
 			Sig.Name = NAME_ScaleSpawnCount;
 #if WITH_EDITORONLY_DATA
 			Sig.Description = LOCTEXT("ScaleSpawnCountFunctionDescription", "Applies a scaling value for each NDC Item spawn count based on a variable in the NDC data. Optional additional random scale and clamp operations to the value read from each NDC entry.");
@@ -270,8 +277,9 @@ namespace NDIDataChannelReadLocal
 			Sig.AddInputWithDefault(FNiagaraVariable(FNiagaraTypeDefinition::GetFloatDef(), TEXT("RandomScaleMax")), 1.0f, LOCTEXT("ScaleSpawnCountRandomScaleMaxInputDesc", "Maximum value for a random additional scale applied to each NDC spawn."));
 			Sig.AddInputWithDefault(FNiagaraVariable(FNiagaraTypeDefinition::GetFloatDef(), TEXT("ClampMin")), 0.0f, LOCTEXT("ScaleSpawnCountClampMinInputDesc", "A minimum value for the scale value. If < 0 then no minimum is applied to the final scale."));
 			Sig.AddInputWithDefault(FNiagaraVariable(FNiagaraTypeDefinition::GetFloatDef(), TEXT("ClampMax")), 1.0f, LOCTEXT("ScaleSpawnCountClampMaxInputDesc", "A maximum value for the scale value. If < 0 then no maximum is applied to the final scale."));
-		}
-		return Sig;
+			return Sig;
+		}();
+		return CachedSig;
 	}
 	// Function definitions END
 	//////////////////////////////////////////////////////////////////////////

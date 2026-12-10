@@ -1,8 +1,11 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
 #include "CoreTypes.h"
+#include "MLDeformerTrainingControl.h"
+#include "Templates/SharedPointer.h"
 #include "UObject/Object.h"
 #include "UObject/ObjectPtr.h"
 #include "MLDeformerTrainingModel.generated.h"
@@ -70,6 +73,22 @@ public:
 	 * @param InEditorModel The pointer to the editor model that this is a training model for.
 	 */
 	UE_API virtual void Init(UE::MLDeformer::FMLDeformerEditorModel* InEditorModel);
+
+	/** Allows a host to interrupt a live trainer without dispatching another editor command. */
+	UFUNCTION(BlueprintCallable, Category = "Training Model")
+	UE_API bool ShouldCancelTraining();
+
+	/** Completed optimizer iterations, separate from sampling and output finalization. */
+	UFUNCTION(BlueprintCallable, Category = "Training Model")
+	UE_API void UpdateTrainingProgress(int32 CompletedIterations, int32 TotalIterations);
+
+	void SetTrainingControl(TSharedPtr<FMLDeformerTrainingControl> InControl)
+	{
+		TrainingControl = MoveTemp(InControl);
+	}
+
+	/** Release context-owned sampling resources before the editor model can be destroyed. */
+	UE_API virtual void Release();
 
 	/** Get the runtime ML Deformer model object. */
 	UFUNCTION(BlueprintPure, Category = "Training Data")
@@ -213,6 +232,8 @@ protected:
 
 	/** The default mask name. */
 	static UE_API FName DefaultMaskName;
+
+	TSharedPtr<FMLDeformerTrainingControl> TrainingControl;
 };
 
 #undef UE_API

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -78,6 +79,7 @@ public:
 	UE_API void SetCustomOrder(int32 InCustomOrder) override;
 
 	/*~ Begin ISequenceDataEventHandler */
+	UE_API virtual void OnClockChanged(EUpdateClockSource NewClock, UMovieSceneClock* NewCustomClock) override;
 	UE_API virtual void OnDecorationAdded(UObject* AddedDecoration) override;
 	UE_API virtual void OnDecorationRemoved(UObject* RemovedDecoration) override;
 	/*~ End ISequenceDataEventHandler */

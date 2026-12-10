@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "NearestNeighborKMeansTool.h"
 
@@ -180,9 +181,16 @@ namespace UE::NearestNeighborModel
 							else
 							{
 								UNearestNeighborTrainingModel* TrainingModel = FHelpers::NewDerivedObject<UNearestNeighborTrainingModel>();
-								TrainingModel->Init(EditorModel.Get());
-								const int32 ResultInt = TrainingModel->KmeansClusterPoses(KMeansData);
-								Result = ToOpFlag(ResultInt);
+								if (TrainingModel)
+								{
+									TrainingModel->Init(EditorModel.Get());
+									Result = ToOpFlag(TrainingModel->KmeansClusterPoses(KMeansData));
+									TrainingModel->Release();
+								}
+								else
+								{
+									Result = EOpFlag::Error;
+								}
 							}
 
 							const FText WindowTitle = LOCTEXT("KmeansWindowTitle", "Extraction Results");

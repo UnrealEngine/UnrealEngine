@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "DSP/FloatArrayMath.h"
 #include "CoreMinimal.h"
@@ -248,13 +249,12 @@ namespace Audio
 			{
 				VectorRegister4Float VectorSum = VectorZero();
 
-				const float Exponent = 2.0f;
-				VectorRegister4Float ExponentVector = VectorLoadFloat1(&Exponent);
-
 				for (int32 i = 0; i < NumToSimd; i += AUDIO_NUM_FLOATS_PER_VECTOR_REGISTER)
 				{
-					VectorRegister4Float Input = VectorPow(VectorLoad(&Buffer[i]), ExponentVector);
-					VectorSum = VectorAdd(VectorSum, Input);
+					// Square with a multiply, not VectorPow(x, 2): the SSE VectorPow is exp(log(x) * y), which is NaN for x <= 0,
+					// so a buffer holding a zero or negative sample summed to NaN on every target without the ISPC path
+					const VectorRegister4Float Input = VectorLoad(&Buffer[i]);
+					VectorSum = VectorMultiplyAdd(Input, Input, VectorSum);
 				}
 
 				float PartionedSums[4];
@@ -2560,6 +2560,14 @@ namespace Audio
 				FloatVec.val[0] = VectorMultiply(vcvtq_f32_s32(VecA), Multiplier);
 				FloatVec.val[1] = VectorMultiply(vcvtq_f32_s32(VecB), Multiplier);
 				vst1q_f32_x2(&OutPtr[i], FloatVec);
+			}
+#elif defined(__wasm_simd128__)
+			// Scalar: WebKit's optimizing tier miscompiles this loop vectorized in Shipping (samples came out swapped between
+			// channels, heard as static on iOS), both the generic path below and explicit wasm SIMD; Chrome ran either correctly
+#pragma clang loop vectorize(disable) interleave(disable)
+			for (; i < Num; ++i)
+			{
+				OutPtr[i] = (float)InputPtr[i] * ConversionValue;
 			}
 #else
 			AlignedFloat4 FloatArray(GlobalVectorConstants::FloatZero);

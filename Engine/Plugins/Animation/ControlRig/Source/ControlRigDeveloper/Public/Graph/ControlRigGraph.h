@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -89,7 +90,7 @@ private:
 	{
         TArray<FRigVMStringWithTag> Names;
 		UE::TScopeLock Lock(InHierarchy->ElementsLock);
-		for (auto Element : *InHierarchy)
+		for (const FRigBaseElement* Element : InHierarchy->GetElements())
 		{
 			if(Element->IsA<T>())
 			{
@@ -102,9 +103,8 @@ private:
 					{
 						if(const FRigElementKey* SourceKey = InControlRig->GetElementKeyRedirector().FindReverse(Element->GetKey()))
 						{
-							Tag = FRigVMStringTag(Element->GetKey().Name, Color);
-							Names.Emplace(SourceKey->Name.ToString(), Tag);
-							continue;
+							Names.Emplace(SourceKey->Name.ToString(), FRigVMStringTag(Element->GetKey().Name, Color));
+							Tag = FRigVMStringTag(SourceKey->Name, Color);
 						}
 
 						// look up the resolved name

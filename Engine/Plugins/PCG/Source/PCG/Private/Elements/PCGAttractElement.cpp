@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Elements/PCGAttractElement.h"
 
@@ -24,6 +25,8 @@ namespace PCGAttractElement
 		const FName InputSourceLabel = TEXT("Source");
 		const FName InputTargetLabel = TEXT("Target");
 		const FName AttractIndexName = TEXT("AttractIndex");
+		const FName TargetPointIndexName = TEXT("TargetPointIndex");
+		constexpr int32 FindClosestPointAliasIndex = 0;
 	}
 
 	namespace Helpers
@@ -253,7 +256,24 @@ FText UPCGAttractSettings::GetNodeTooltipText() const
 {
 	return LOCTEXT("NodeTooltip", "Attracts source points to target points based on a max distance and a criteria.");
 }
+
+TArray<FPCGPreConfiguredSettingsInfo> UPCGAttractSettings::GetPreconfiguredInfo() const
+{
+	return { FPCGPreConfiguredSettingsInfo{ PCGAttractElement::Constants::FindClosestPointAliasIndex, LOCTEXT("FindClosestPointAlias", "Find Closest Point") } };
+}
 #endif // WITH_EDITOR
+
+void UPCGAttractSettings::ApplyPreconfiguredSettings(const FPCGPreConfiguredSettingsInfo& PreconfigureInfo)
+{
+	if (PreconfigureInfo.PreconfiguredIndex == PCGAttractElement::Constants::FindClosestPointAliasIndex)
+	{
+		Mode = EPCGAttractMode::Closest;
+		SourceAndTargetAttributeMapping.Empty();
+		bCopyAllAttributesFromTarget = true;
+		bOutputAttractIndex = true;
+		OutputAttractIndexAttribute.SetAttributeName(PCGAttractElement::Constants::TargetPointIndexName);
+	}
+}
 
 TArray<FPCGPinProperties> UPCGAttractSettings::InputPinProperties() const
 {
@@ -306,7 +326,7 @@ bool FPCGAttractElement::PrepareDataInternal(FPCGContext* InContext) const
 	}
 
 	// Additional validation: if the attract operation would do nothing, log a warning
-	if (!Settings->bRemoveUnattractedPoints && !Settings->bOutputAttractIndex && Settings->SourceAndTargetAttributeMapping.IsEmpty())
+	if (!Settings->bRemoveUnattractedPoints && !Settings->bOutputAttractIndex && !Settings->bCopyAllAttributesFromTarget && Settings->SourceAndTargetAttributeMapping.IsEmpty())
 	{
 		PCGLog::LogWarningOnGraph(LOCTEXT("NoOperation", "Attract node settings will do nothing. Sources will be forwarded."), Context);
 		Context->OutputData.TaggedData = SourceInputs;
@@ -467,9 +487,11 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			}
 		}
 
-		for (const auto& SourceAndTargetMapping : Settings->SourceAndTargetAttributeMapping)
+		// Builds an interpolation entry from a source/target selector pair and appends it to the state. Shared by the
+		// explicit attribute mapping below and the optional copy-all-attributes pass.
+		auto TryAddInterpolator = [&OutState, SourcePointData, TargetPointData, OutPointData, Context](const FPCGAttributePropertyInputSelector& InSourceSelector, const FPCGAttributePropertyInputSelector& InTargetSelector)
 		{
-			const FPCGAttributePropertyInputSelector SourceSelector = SourceAndTargetMapping.Key.CopyAndFixLast(SourcePointData);
+			const FPCGAttributePropertyInputSelector SourceSelector = InSourceSelector.CopyAndFixLast(SourcePointData);
 
 			TUniquePtr<const IPCGAttributeAccessor> SourceAccessor = PCGAttributeAccessorHelpers::CreateConstAccessor(SourcePointData, SourceSelector);
 			TUniquePtr<const IPCGAttributeAccessorKeys> SourceKeys = PCGAttributeAccessorHelpers::CreateConstKeys(SourcePointData, SourceSelector);
@@ -477,10 +499,10 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			if (!SourceAccessor || !SourceKeys)
 			{
 				PCGLog::Metadata::LogFailToCreateAccessorError(SourceSelector, Context);
-				continue;
+				return;
 			}
 
-			const FPCGAttributePropertyInputSelector TargetSelector = SourceAndTargetMapping.Value.CopyAndFixLast(TargetPointData);
+			const FPCGAttributePropertyInputSelector TargetSelector = InTargetSelector.CopyAndFixLast(TargetPointData);
 
 			TUniquePtr<const IPCGAttributeAccessor> TargetAccessor = PCGAttributeAccessorHelpers::CreateConstAccessor(TargetPointData, TargetSelector);
 			TUniquePtr<const IPCGAttributeAccessorKeys> TargetKeys = PCGAttributeAccessorHelpers::CreateConstKeys(TargetPointData, TargetSelector);
@@ -488,16 +510,16 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			if (!TargetAccessor || !TargetKeys)
 			{
 				PCGLog::Metadata::LogFailToCreateAccessorError(SourceSelector, Context);
-				continue;
+				return;
 			}
 
 			// Finally, validate that the target attribute type can be broadcasted to the source type.
 			if (!PCG::Private::IsBroadcastableOrConstructible(TargetAccessor->GetUnderlyingType(), SourceAccessor->GetUnderlyingType()))
 			{
 				PCGLog::Metadata::LogIncomparableAttributesError(TargetSelector, SourceSelector, Context);
-				continue;
+				return;
 			}
-			
+
 			FPCGAttributePropertyOutputSelector OutputSelector;
 			OutputSelector.ImportFromOtherSelector(SourceSelector);
 			OutputSelector = OutputSelector.CopyAndFixSource(&SourceSelector, OutPointData);
@@ -508,6 +530,50 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			Interpolator.TargetAccessor = std::move(TargetAccessor);
 			Interpolator.TargetKeys = std::move(TargetKeys);
 			Interpolator.OutputSelector = std::move(OutputSelector);
+		};
+
+		for (const TPair<FPCGAttributePropertyInputSelector, FPCGAttributePropertyInputSelector>& SourceAndTargetMapping : Settings->SourceAndTargetAttributeMapping)
+		{
+			TryAddInterpolator(SourceAndTargetMapping.Key, SourceAndTargetMapping.Value);
+		}
+
+		// Optionally bring over every other target attribute. The schema is added here so the copied values have
+		// somewhere to land at execution time. Attributes that are present on both source and target are routed through
+		// the same interpolation pass (but only when the node is configured to interpolate); target-only attributes have
+		// no source value to blend with and are copied verbatim during execution.
+		if (Settings->bCopyAllAttributesFromTarget)
+		{
+			OutPointData->MutableMetadata()->AddAttributes(TargetPointData->ConstMetadata());
+
+			const bool bNeedsInterpolation = Settings->bUseSourceWeight || Settings->bUseTargetWeight || !FMath::IsNearlyEqual(Settings->Weight, 1.0);
+			if (bNeedsInterpolation)
+			{
+				TSet<FName> AlreadyMappedAttributeNames;
+				for (const TPair<FPCGAttributePropertyInputSelector, FPCGAttributePropertyInputSelector>& SourceAndTargetMapping : Settings->SourceAndTargetAttributeMapping)
+				{
+					const FPCGAttributePropertyInputSelector SourceSelector = SourceAndTargetMapping.Key.CopyAndFixLast(SourcePointData);
+					if (SourceSelector.GetSelection() == EPCGAttributePropertySelection::Attribute)
+					{
+						AlreadyMappedAttributeNames.Add(SourceSelector.GetAttributeName());
+					}
+				}
+
+				TArray<FName> TargetAttributeNames;
+				TArray<EPCGMetadataTypes> TargetAttributeTypes;
+				TargetPointData->ConstMetadata()->GetAttributes(TargetAttributeNames, TargetAttributeTypes);
+
+				for (const FName AttributeName : TargetAttributeNames)
+				{
+					if (AlreadyMappedAttributeNames.Contains(AttributeName) || !SourcePointData->ConstMetadata()->HasAttribute(AttributeName))
+					{
+						continue;
+					}
+
+					FPCGAttributePropertyInputSelector AttributeSelector;
+					AttributeSelector.SetAttributeName(AttributeName);
+					TryAddInterpolator(AttributeSelector, AttributeSelector);
+				}
+			}
 		}
 
 		return EPCGTimeSliceInitResult::Success;
@@ -596,6 +662,59 @@ bool FPCGAttractElement::ExecuteInternal(FPCGContext* InContext) const
 			}
 
 			Mapping = AttractData.Mapping;
+		}
+
+		// Seed the output points with every target attribute (verbatim, in one bulk copy). When the node is configured
+		// to interpolate, the attributes shared with the source are re-blended by the interpolation pass below;
+		// target-only attributes and unmatched points are left as copied. Guarded so it only runs once across slices.
+		if (Settings->bCopyAllAttributesFromTarget && !AttractData.bCopyAllAttributesDone)
+		{
+			UPCGMetadata* OutMetadata = AttractData.OutputData->MutableMetadata();
+			const UPCGMetadata* TargetMetadata = AttractData.TargetData->ConstMetadata();
+
+			TPCGValueRange<PCGMetadataEntryKey> OutputEntries = AttractData.OutputData->GetMetadataEntryValueRange();
+
+			// Give each output point its own entry (parented to the inherited source entry) so target values can be
+			// written without mutating the shared parent entries.
+			TArray<PCGMetadataEntryKey> ParentEntries;
+			ParentEntries.Reserve(OutputEntries.Num());
+			for (int32 EntryIndex = 0; EntryIndex < OutputEntries.Num(); ++EntryIndex)
+			{
+				ParentEntries.Add(OutputEntries[EntryIndex]);
+			}
+
+			const TArray<PCGMetadataEntryKey> NewEntries = OutMetadata->AddEntries(ParentEntries);
+			for (int32 EntryIndex = 0; EntryIndex < NewEntries.Num(); ++EntryIndex)
+			{
+				OutputEntries[EntryIndex] = NewEntries[EntryIndex];
+			}
+
+			const TConstPCGValueRange<PCGMetadataEntryKey> TargetEntries = AttractData.TargetData->GetConstMetadataEntryValueRange();
+
+			TArray<PCGMetadataEntryKey> TargetEntriesToCopy;
+			TArray<PCGMetadataEntryKey> OutputEntriesToCopyTo;
+			TargetEntriesToCopy.Reserve(Mapping.Num());
+			OutputEntriesToCopyTo.Reserve(Mapping.Num());
+
+			for (int32 OutIndex = 0; OutIndex < Mapping.Num(); ++OutIndex)
+			{
+				const int32 TargetIndex = Mapping[OutIndex];
+				if (TargetIndex == INDEX_NONE)
+				{
+					// Unmatched point: keep its source values.
+					continue;
+				}
+
+				const PCGMetadataEntryKey TargetKey = TargetEntries[TargetIndex];
+				if (TargetKey != PCGInvalidEntryKey)
+				{
+					TargetEntriesToCopy.Add(TargetKey);
+					OutputEntriesToCopyTo.Add(OutputEntries[OutIndex]);
+				}
+			}
+
+			OutMetadata->SetAttributes(TargetEntriesToCopy, TargetMetadata, OutputEntriesToCopyTo);
+			AttractData.bCopyAllAttributesDone = true;
 		}
 
 		// After we've created the points, we can now create the keys

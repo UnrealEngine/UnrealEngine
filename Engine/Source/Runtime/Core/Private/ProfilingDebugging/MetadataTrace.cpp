@@ -1,4 +1,5 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "ProfilingDebugging/MetadataTrace.h"
 
@@ -12,7 +13,7 @@ UE_TRACE_EVENT_DEFINE(MetadataStack, SaveStack);
 UE_TRACE_EVENT_DEFINE(MetadataStack, RestoreStack);
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
-UE_AUTORTFM_ALWAYS_OPEN
+AUTORTFM_OPEN
 static uint32 AtomicMetadataCounter()
 {
 	static std::atomic_uint32_t Counter(1);

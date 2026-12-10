@@ -1,9 +1,13 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "AudioBusSubsystem.h"
 #include "AudioMixerDevice.h"
 #include "AudioMixerSourceManager.h"
+#include "AudioMixerSubmix.h"
 #include "DSP/MultithreadedPatching.h"
+#include "Sound/AudioBus.h"
+#include "Sound/SoundSubmix.h"
 #include "UObject/UObjectIterator.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(AudioBusSubsystem)
@@ -29,6 +33,9 @@ void UAudioBusSubsystem::Deinitialize()
 {
 	UE_LOGF(LogAudioMixer, Log, "Deinitializing Audio Bus Subsystem for audio device with ID %d", GetMixerDevice() ? GetMixerDevice()->DeviceID : -1);
 	ShutdownDefaultAudioBuses();
+#if WITH_EDITOR
+	SubmixAudioBuses.Reset();
+#endif // WITH_EDITOR
 }
 
 void UAudioBusSubsystem::StartAudioBus(Audio::FAudioBusKey InAudioBusKey, int32 InNumChannels, bool bInIsAutomatic)
@@ -328,3 +335,121 @@ void UAudioBusSubsystem::ShutdownDefaultAudioBuses()
 
 	DefaultAudioBuses.Reset();
 }
+
+void UAudioBusSubsystem::RegisterAudioBusToSubmix(const USoundSubmix& SoundSubmix, UAudioBus& AudioBus)
+{
+	check(IsInAudioThread());
+
+	// The mixer device can be null during shutdown.
+	Audio::FMixerDevice* MixerDevice = GetMutableMixerDevice();
+	if (!MixerDevice)
+	{
+		return;
+	}
+
+	Audio::FMixerSubmixPtr MixerSubmix = MixerDevice->GetSubmixInstance(&SoundSubmix).Pin();
+	if (!MixerSubmix.IsValid())
+	{
+		UE_LOGF(LogAudioMixer, Error, "Submix not found in audio mixer.");
+		return;
+	}
+
+	const Audio::FAudioBusKey AudioBusKey(AudioBus.GetUniqueID());
+	MixerSubmix->RegisterAudioBus(AudioBusKey, AddPatchInputForAudioBus(AudioBusKey, MixerDevice->GetNumOutputFrames(), AudioBus.GetNumChannels()));
+
+#if WITH_EDITOR
+	UpdateSubmixAudioBuses(SoundSubmix, MixerSubmix, AudioBus, true /* bRegistered */);
+#endif // WITH_EDITOR
+}
+
+void UAudioBusSubsystem::UnregisterAudioBusFromSubmix(const USoundSubmix& SoundSubmix, UAudioBus& AudioBus)
+{
+	check(IsInAudioThread());
+
+	// The mixer device can be null during shutdown.
+	Audio::FMixerDevice* MixerDevice = GetMutableMixerDevice();
+	if (!MixerDevice)
+	{
+		return;
+	}
+
+	Audio::FMixerSubmixPtr MixerSubmix = MixerDevice->GetSubmixInstance(&SoundSubmix).Pin();
+	if (!MixerSubmix.IsValid())
+	{
+		UE_LOGF(LogAudioMixer, Error, "Submix not found in audio mixer.");
+		return;
+	}
+
+	MixerSubmix->UnregisterAudioBus(Audio::FAudioBusKey(AudioBus.GetUniqueID()));
+
+#if WITH_EDITOR
+	UpdateSubmixAudioBuses(SoundSubmix, MixerSubmix, AudioBus, false /* bRegistered */);
+#endif // WITH_EDITOR
+}
+
+#if WITH_EDITOR
+void UAudioBusSubsystem::UpdateSubmixAudioBuses(
+	const USoundSubmix& SoundSubmix,
+	const TSharedPtr<Audio::FMixerSubmix, ESPMode::ThreadSafe>& MixerSubmix,
+	UAudioBus& AudioBus,
+	bool bRegistered)
+{
+	// The editor never starts an audio thread, so there the audio thread work above runs on the game thread. The only
+	// reader is an editor subsystem that refuses to run while an audio thread does, so nothing it can see is skipped here.
+	if (!IsInGameThread())
+	{
+		return;
+	}
+
+	if (bRegistered)
+	{
+		// Destroyed submixes leave entries behind, so drop those whose instance is gone before adding.
+		for (TMap<FObjectKey, FSubmixAudioBuses>::TIterator It = SubmixAudioBuses.CreateIterator(); It; ++It)
+		{
+			if (!It->Value.MixerSubmix.IsValid())
+			{
+				It.RemoveCurrent();
+			}
+		}
+
+		FSubmixAudioBuses& Registered = SubmixAudioBuses.FindOrAdd(FObjectKey(&SoundSubmix));
+		if (Registered.MixerSubmix.Pin() != MixerSubmix)
+		{
+			Registered.MixerSubmix = MixerSubmix;
+			Registered.AudioBuses.Reset();
+		}
+		Registered.AudioBuses.AddUnique(&AudioBus);
+	}
+	else if (FSubmixAudioBuses* Registered = SubmixAudioBuses.Find(FObjectKey(&SoundSubmix)))
+	{
+		Registered->AudioBuses.Remove(&AudioBus);
+	}
+}
+
+TArray<UAudioBus*> UAudioBusSubsystem::GetSubmixAudioBuses(const USoundSubmix& SoundSubmix) const
+{
+	TArray<UAudioBus*> AudioBuses;
+
+	const FSubmixAudioBuses* Registered = SubmixAudioBuses.Find(FObjectKey(&SoundSubmix));
+	const Audio::FMixerDevice* MixerDevice = GetMixerDevice();
+	if (!Registered || !MixerDevice)
+	{
+		return AudioBuses;
+	}
+
+	const Audio::FMixerSubmixPtr CurrentInstance = MixerDevice->GetSubmixInstance(&SoundSubmix).Pin();
+	if (!CurrentInstance.IsValid() || Registered->MixerSubmix.Pin() != CurrentInstance)
+	{
+		return AudioBuses;
+	}
+
+	for (const TWeakObjectPtr<UAudioBus>& AudioBus : Registered->AudioBuses)
+	{
+		if (UAudioBus* LiveAudioBus = AudioBus.Get())
+		{
+			AudioBuses.Add(LiveAudioBus);
+		}
+	}
+	return AudioBuses;
+}
+#endif // WITH_EDITOR

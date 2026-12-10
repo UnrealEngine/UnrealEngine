@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "LumenScreenProbeGather.h"
 #include "SceneUtils.h"
@@ -9,6 +10,7 @@
 #include "ShaderPrint.h"
 #include "HairStrands/HairStrandsData.h"
 #include "SceneRendering.h"
+#include "RenderUtils.h"
 
 static TAutoConsoleVariable<int32> CVarLumenShortRangeAODownsampleFactor(
 	TEXT("r.Lumen.ScreenProbeGather.ShortRangeAO.DownsampleFactor"),
@@ -94,18 +96,16 @@ FAutoConsoleVariableRef CVarLumenShortRangeAOScreenSpaceHorizonSearchVisibilityB
 	ECVF_Scalability | ECVF_RenderThreadSafe
 );
 
-int32 GLumenShortRangeAOScreenSpaceHorizonSearchHZB = 1;
-FAutoConsoleVariableRef CVarLumenShortRangeAOScreenSpaceHorizonSearchHZB(
+static TAutoConsoleVariable<bool> CVarLumenShortRangeAOScreenSpaceHorizonSearchHZB(
 	TEXT("r.Lumen.ScreenProbeGather.ShortRangeAO.HorizonSearch.HZB"),
-	GLumenShortRangeAOScreenSpaceHorizonSearchHZB,
+	true,
 	TEXT("Whether to use the Hierarchical ZBuffer instead of SceneDepth for occlusion. HZB is slightly faster to sample, especially with a larger AO radius, but loses detail on grass and thin occluders since it is half res depth."),
 	ECVF_Scalability | ECVF_RenderThreadSafe
 );
 
-int32 GLumenShortRangeAOSliceCount = 2;
-FAutoConsoleVariableRef CVarLumenShortRangeAOSliceCount(
+static TAutoConsoleVariable<int32> CVarLumenShortRangeAOSliceCount(
 	TEXT("r.Lumen.ScreenProbeGather.ShortRangeAO.HorizonSearch.SliceCount"),
-	GLumenShortRangeAOSliceCount,
+	2,
 	TEXT("Number of view space slices to search per pixel. This is a primary scalability control for Horizon ShortRangeAO."),
 	ECVF_Scalability | ECVF_RenderThreadSafe
 );
@@ -173,6 +173,14 @@ FAutoConsoleVariableRef CVarLumenShortRangeGIMaxRayIntensity(
 	ECVF_Scalability | ECVF_RenderThreadSafe
 );
 
+int32 GLumenShortRangeAOAllowAsyncCompute = 1;
+FAutoConsoleVariableRef CVarLumenShortRangeAOAllowAsyncCompute(
+	TEXT("r.Lumen.ScreenProbeGather.ShortRangeAO.AllowAsync"),
+	GLumenShortRangeAOAllowAsyncCompute,
+	TEXT("Whether to allow async compute for Short Range AO. This setting can only disable async compute."),
+	ECVF_Scalability | ECVF_RenderThreadSafe
+);
+
 namespace LumenShortRangeAO
 {
 	bool ShouldApplyDuringIntegration()
@@ -185,6 +193,11 @@ namespace LumenShortRangeAO
 		return CVarLumenShortRangeAOBentNormal.GetValueOnAnyThread() != 0;
 	}
 
+	bool UseHZB()
+	{
+		return CVarLumenShortRangeAOScreenSpaceHorizonSearchHZB.GetValueOnAnyThread() != 0;
+	}
+
 	EPixelFormat GetTextureFormat()
 	{
 		return LumenShortRangeAO::UseBentNormal() ? PF_R32_UINT : PF_R8;
@@ -192,6 +205,11 @@ namespace LumenShortRangeAO
 
 	uint32 GetRequestedDownsampleFactor()
 	{
+		// Full resolution in the reduced web shader set (FScreenSpaceShortRangeAOCS::ShouldCompilePermutation)
+		if (IsWebReducedGlobalShaderPlatform(GMaxRHIShaderPlatform))
+		{
+			return 1;
+		}
 		return FMath::Clamp(CVarLumenShortRangeAODownsampleFactor.GetValueOnAnyThread(), 1, 2);
 	}
 
@@ -210,6 +228,11 @@ namespace LumenShortRangeAO
 		}
 
 		return DownsampleFactor;
+	}
+
+	int32 GetSliceCount()
+	{
+		return CVarLumenShortRangeAOSliceCount.GetValueOnAnyThread();
 	}
 
 	bool UseTemporal()
@@ -246,11 +269,13 @@ class FScreenSpaceShortRangeAOCS : public FGlobalShader
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D<float>, DownsampledSceneDepth)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D<UNORM float3>, DownsampledWorldNormal)
 		SHADER_PARAMETER_STRUCT_REF(FBlueNoise, BlueNoise)
-		SHADER_PARAMETER(uint32, ScreenProbeGatherStateFrameIndex)
+		SHADER_PARAMETER(FVector4f, ScreenPosToDepthUVScaleBias)
+		SHADER_PARAMETER(FVector4f, DepthUVToViewSpaceScaleBias)
+		SHADER_PARAMETER(FVector4f, DepthUVToScreenUVScaleBias)
+		SHADER_PARAMETER(FVector2f, MaxScreenFractionForAO)
 		SHADER_PARAMETER(FIntPoint, ShortRangeAOViewMin)
 		SHADER_PARAMETER(FIntPoint, ShortRangeAOViewSize)
 		SHADER_PARAMETER(float, SlopeCompareToleranceScale)
-		SHADER_PARAMETER(FVector2f, MaxScreenFractionForAO)
 		SHADER_PARAMETER(float, MaxScreenFractionForGI)
 		SHADER_PARAMETER(float, MaxRayIntensity)
 		SHADER_PARAMETER(float, ScreenTraceNoFallbackThicknessScale)
@@ -260,6 +285,7 @@ class FScreenSpaceShortRangeAOCS : public FGlobalShader
 		SHADER_PARAMETER(float, StepsPerSliceForGI)
 		SHADER_PARAMETER(float, ForegroundSampleRejectDistanceFraction)
 		SHADER_PARAMETER(float, ForegroundSampleRejectPower)
+		SHADER_PARAMETER(uint32, ScreenProbeGatherStateFrameIndex)
 		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FHairStrandsViewUniformParameters, HairStrands)
 		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FVirtualVoxelParameters, HairStrandsVoxel)
 		RDG_BUFFER_ACCESS(TileIndirectBuffer, ERHIAccess::IndirectArgs)
@@ -268,6 +294,7 @@ class FScreenSpaceShortRangeAOCS : public FGlobalShader
 	class FHorizonSearch : SHADER_PERMUTATION_BOOL("HORIZON_SEARCH");
 	class FHorizonSearchVisibilityBitmask : SHADER_PERMUTATION_BOOL("HORIZON_SEARCH_VISIBILITY_BITMASK");
 	class FHorizonSearchHZB : SHADER_PERMUTATION_BOOL("HORIZON_SEARCH_USE_HZB");
+	class FHorizonSearchSingleSlice : SHADER_PERMUTATION_BOOL("HORIZON_SEARCH_SINGLE_SLICE");
 	class FShortRangeGI : SHADER_PERMUTATION_BOOL("SHORT_RANGE_GI");
 	class FNumPixelRays : SHADER_PERMUTATION_SPARSE_INT("NUM_PIXEL_RAYS", 4, 8, 16);
 	class FOverflow : SHADER_PERMUTATION_BOOL("PERMUTATION_OVERFLOW_TILE"); 
@@ -276,7 +303,7 @@ class FScreenSpaceShortRangeAOCS : public FGlobalShader
 	class FOutputBentNormal : SHADER_PERMUTATION_BOOL("OUTPUT_BENT_NORMAL");
 	class FDownsampleFactor : SHADER_PERMUTATION_RANGE_INT("DOWNSAMPLE_FACTOR", 1, 2);
 	class FUseDistanceFieldRepresentationBit : SHADER_PERMUTATION_BOOL("USE_DISTANCE_FIELD_REPRESENTATION_BIT");
-	using FPermutationDomain = TShaderPermutationDomain<FHorizonSearch, FHorizonSearchVisibilityBitmask, FHorizonSearchHZB, FShortRangeGI, FNumPixelRays, FOverflow, FHairStrandsScreen, FHairStrandsVoxel, FOutputBentNormal, FDownsampleFactor, FUseDistanceFieldRepresentationBit>;
+	using FPermutationDomain = TShaderPermutationDomain<FHorizonSearch, FHorizonSearchVisibilityBitmask, FHorizonSearchHZB, FHorizonSearchSingleSlice, FShortRangeGI, FNumPixelRays, FOverflow, FHairStrandsScreen, FHairStrandsVoxel, FOutputBentNormal, FDownsampleFactor, FUseDistanceFieldRepresentationBit>;
 
 	static FPermutationDomain RemapPermutation(FPermutationDomain PermutationVector, const EShaderPlatform Platform)
 	{
@@ -295,6 +322,7 @@ class FScreenSpaceShortRangeAOCS : public FGlobalShader
 		{
 			PermutationVector.Set<FHorizonSearchHZB>(false);
 			PermutationVector.Set<FHorizonSearchVisibilityBitmask>(false);
+			PermutationVector.Set<FHorizonSearchSingleSlice>(false);
 			PermutationVector.Set<FShortRangeGI>(false);
 		}
 
@@ -309,6 +337,12 @@ class FScreenSpaceShortRangeAOCS : public FGlobalShader
 			return false;
 		}
 
+		// The reduced web shader set runs short-range AO at full resolution (LumenShortRangeAO::GetRequestedDownsampleFactor)
+		if (PermutationVector.Get<FDownsampleFactor>() != 1 && IsWebReducedGlobalShaderPlatform(Parameters.Platform))
+		{
+			return false;
+		}
+
 		return DoesPlatformSupportLumenGI(Parameters.Platform);
 	}
 	
@@ -316,10 +350,11 @@ class FScreenSpaceShortRangeAOCS : public FGlobalShader
 	{
 		FPermutationDomain PermutationVector(Parameters.PermutationId);
 				
-		const bool bHorizonSearchHZB = GLumenShortRangeAOScreenSpaceHorizonSearchHZB != 0;
+		const bool bHorizonSearchHZB = LumenShortRangeAO::UseHZB();
 		const bool bVisibilityBitmask = GLumenShortRangeAOScreenSpaceHorizonSearchVisibilityBitmask != 0;
 		const bool bShortRangeGI = GLumenShortRangeGlobalIllumination != 0;
 		const bool bHorizonSearch = GLumenShortRangeAOScreenSpaceHorizonSearch == 1 || bShortRangeGI;
+		const bool bSingleSlice = bHorizonSearch && LumenShortRangeAO::GetSliceCount() == 1;
 		const bool bUseBentNormal = LumenShortRangeAO::UseBentNormal() ? 1 : 0;
 		const int32 DownsampleFactor = LumenShortRangeAO::GetDownsampleFactor();
 
@@ -342,6 +377,11 @@ class FScreenSpaceShortRangeAOCS : public FGlobalShader
 		}
 
 		if (PermutationVector.Get<FHorizonSearchVisibilityBitmask>() != bVisibilityBitmask)
+		{
+			return EShaderPermutationPrecacheRequest::NotPrecached;
+		}
+
+		if (PermutationVector.Get<FHorizonSearchSingleSlice>() != bSingleSlice)
 		{
 			return EShaderPermutationPrecacheRequest::NotPrecached;
 		}
@@ -369,17 +409,33 @@ class FScreenSpaceShortRangeAOCS : public FGlobalShader
 		return EShaderPermutationPrecacheRequest::Precached;
 	}
 
-	static int32 GetGroupSize() 
+	static FIntPoint GetGroupSize(const FPermutationDomain& PermutationVector, EShaderPlatform ShaderPlatform) 
 	{
 		// Sanity check
 		static_assert(8 == SUBSTRATE_TILE_SIZE);
-		return 8;
+
+		if (PermutationVector.Get<FOverflow>())
+		{
+			return SUBSTRATE_TILE_SIZE;
+		}
+
+		switch (FDataDrivenShaderPlatformInfo::GetThreadGroupSizeMode(ShaderPlatform))
+		{
+		case 1:
+			return FIntPoint(16, 8);
+		case 0:
+		default:
+			return FIntPoint(8, 8);
+		}
 	}
 
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
 	{
 		FGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
-		OutEnvironment.SetDefine(TEXT("THREADGROUP_SIZE"), GetGroupSize());
+		const FPermutationDomain PermutationVector(Parameters.PermutationId);
+		const FIntPoint GroupSize = GetGroupSize(PermutationVector, Parameters.Platform);
+		OutEnvironment.SetDefine(TEXT("THREADGROUP_SIZE_X"), GroupSize.X);
+		OutEnvironment.SetDefine(TEXT("THREADGROUP_SIZE_Y"), GroupSize.Y);
 		OutEnvironment.CompilerFlags.Add(CFLAG_Wave32);
 	}
 };
@@ -397,8 +453,9 @@ FLumenScreenSpaceBentNormalParameters ComputeScreenSpaceShortRangeAO(
 	FVector2f MaxScreenTraceFraction,
 	uint32 DownsampleFactor,
 	float ScreenTraceNoFallbackThicknessScale,
-	ERDGPassFlags ComputePassFlags)
+	ERDGPassFlags LumenComputePassFlags)
 {
+	const ERDGPassFlags ComputePassFlags = GLumenShortRangeAOAllowAsyncCompute != 0 ? LumenComputePassFlags : ERDGPassFlags::Compute;
 	const FSceneTextureParameters& SceneTextureParameters = GetSceneTextureParameters(GraphBuilder, SceneTextures);
 
 	// When Substrate is enabled, increase the resolution for multi-layer tile overflowing (tile containing multi-BSDF data)
@@ -450,7 +507,7 @@ FLumenScreenSpaceBentNormalParameters ComputeScreenSpaceShortRangeAO(
 	{
 		const bool bNeedTraceHairVoxel = HairStrands::HasViewHairStrandsVoxelData(View) && GLumenShortRangeAOHairStrandsVoxelTrace > 0;
 		const bool bNeedTraceHairScreen = HairStrands::HasViewHairStrandsData(View) && GLumenShortRangeAOHairStrandsScreenTrace > 0;
-		const bool bUseHardwareRayTracing = Lumen::UseHardwareRayTracedScreenProbeGather(*View.Family);
+		const bool bUseHardwareRayTracing = Lumen::UseHardwareRayTracing(*View.Family);
 		
 		auto ScreenSpaceShortRangeAO = [&](bool bOverflow)
 		{
@@ -494,18 +551,45 @@ FLumenScreenSpaceBentNormalParameters ComputeScreenSpaceShortRangeAO(
 				PassParameters->HairStrandsVoxel = HairStrands::BindHairStrandsVoxelUniformParameters(View);
 			}
 
-			PassParameters->SliceCount = GLumenShortRangeAOSliceCount;
+			PassParameters->SliceCount = LumenShortRangeAO::GetSliceCount();
 			PassParameters->StepsPerSliceForAO = GLumenShortRangeAOStepsPerSlice;
 			PassParameters->StepsPerSliceForGI = FMath::CeilToFloat(PassParameters->StepsPerSliceForAO * sqrt(PassParameters->MaxScreenFractionForGI / PassParameters->MaxScreenFractionForAO.X));
 			PassParameters->ForegroundSampleRejectDistanceFraction = GLumenShortRangeAOForegroundSampleRejectDistanceFraction;
 			PassParameters->ForegroundSampleRejectPower = FMath::Clamp<float>(GLumenShortRangeAOForegroundSampleRejectPower, .1f, 10.0f);
+
 			const bool bHorizonSearch = GLumenShortRangeAOScreenSpaceHorizonSearch == 1 || bShortRangeGI;
 			const bool bVisibilityBitmask = GLumenShortRangeAOScreenSpaceHorizonSearchVisibilityBitmask != 0;
+			const bool bHorizonSearchHZB = LumenShortRangeAO::UseHZB();
+			const bool bSingleSlice = PassParameters->SliceCount == 1;
+
+			FVector4f ScreenPosToDepthUVScaleBias = View.CachedViewUniformShaderParameters->ScreenPositionScaleBias;
+			FVector4f DepthUVToViewSpaceScaleBias = View.CachedViewUniformShaderParameters->ScreenToViewSpace;
+			FVector4f DepthUVToScreenUVScaleBias = FVector4f(1.0f, 1.0f, 0.0f, 0.0f);
+			if (bHorizonSearchHZB)
+			{
+				const FVector4f& HZBUVToScreenUVScaleBias = PassParameters->HZBScreenTraceParameters.HZBParameters.HZBUVToScreenUVScaleBias;
+				ScreenPosToDepthUVScaleBias.X /= HZBUVToScreenUVScaleBias.X;
+				ScreenPosToDepthUVScaleBias.Y /= HZBUVToScreenUVScaleBias.Y;
+				ScreenPosToDepthUVScaleBias.Z = (ScreenPosToDepthUVScaleBias.Z - HZBUVToScreenUVScaleBias.W) / HZBUVToScreenUVScaleBias.Y;
+				ScreenPosToDepthUVScaleBias.W = (ScreenPosToDepthUVScaleBias.W - HZBUVToScreenUVScaleBias.Z) / HZBUVToScreenUVScaleBias.X;
+				
+				const FVector4f ScreenToViewSpace = DepthUVToViewSpaceScaleBias;
+				DepthUVToViewSpaceScaleBias.X = HZBUVToScreenUVScaleBias.X * ScreenToViewSpace.X;
+				DepthUVToViewSpaceScaleBias.Y = HZBUVToScreenUVScaleBias.Y * ScreenToViewSpace.Y;
+				DepthUVToViewSpaceScaleBias.Z = HZBUVToScreenUVScaleBias.Z * ScreenToViewSpace.X + ScreenToViewSpace.Z;
+				DepthUVToViewSpaceScaleBias.W = HZBUVToScreenUVScaleBias.W * ScreenToViewSpace.Y + ScreenToViewSpace.W;
+
+				DepthUVToScreenUVScaleBias = HZBUVToScreenUVScaleBias;
+			}
+			PassParameters->ScreenPosToDepthUVScaleBias = ScreenPosToDepthUVScaleBias;
+			PassParameters->DepthUVToViewSpaceScaleBias = DepthUVToViewSpaceScaleBias;
+			PassParameters->DepthUVToScreenUVScaleBias = DepthUVToScreenUVScaleBias;
 
 			FScreenSpaceShortRangeAOCS::FPermutationDomain PermutationVector;
 			PermutationVector.Set<FScreenSpaceShortRangeAOCS::FHorizonSearch>(bHorizonSearch);
-			PermutationVector.Set<FScreenSpaceShortRangeAOCS::FHorizonSearchHZB>(GLumenShortRangeAOScreenSpaceHorizonSearchHZB != 0);
+			PermutationVector.Set<FScreenSpaceShortRangeAOCS::FHorizonSearchHZB>(bHorizonSearchHZB);
 			PermutationVector.Set<FScreenSpaceShortRangeAOCS::FHorizonSearchVisibilityBitmask>(bVisibilityBitmask);
+			PermutationVector.Set<FScreenSpaceShortRangeAOCS::FHorizonSearchSingleSlice>(bSingleSlice);
 			PermutationVector.Set<FScreenSpaceShortRangeAOCS::FShortRangeGI>(bShortRangeGI);
 			PermutationVector.Set<FScreenSpaceShortRangeAOCS::FNumPixelRays >(NumPixelRays);
 			PermutationVector.Set<FScreenSpaceShortRangeAOCS::FOverflow>(bOverflow);
@@ -531,13 +615,15 @@ FLumenScreenSpaceBentNormalParameters ComputeScreenSpaceShortRangeAO(
 			}
 			else
 			{
+				const FIntPoint GroupSize = FScreenSpaceShortRangeAOCS::GetGroupSize(PermutationVector, View.GetShaderPlatform());
+
 				FComputeShaderUtils::AddPass(
 					GraphBuilder,
 					RDG_EVENT_NAME("ShortRange%s_ScreenSpace%s(Rays=%u, Steps=%u, DownsampleFactor:%d, BentNormal:%d)", bShortRangeGI ? TEXT("GI") : TEXT("AO"), (bHorizonSearch ? (bVisibilityBitmask ? TEXT("_VisibilityBitmask") : TEXT("_HorizonSearch")) : TEXT("_StochasticHemisphere")), bHorizonSearch ? (uint32)PassParameters->SliceCount : NumPixelRays, bHorizonSearch ? (bShortRangeGI ? (uint32)PassParameters->StepsPerSliceForGI : (uint32)PassParameters->StepsPerSliceForAO) : 4, DownsampleFactor, LumenShortRangeAO::UseBentNormal()),
 					ComputePassFlags,
 					ComputeShader,
 					PassParameters,
-					FComputeShaderUtils::GetGroupCount(ShortRangeAOViewSize, FScreenSpaceShortRangeAOCS::GetGroupSize()));
+					FComputeShaderUtils::GetGroupCount(ShortRangeAOViewSize, GroupSize));
 			}
 		};
 

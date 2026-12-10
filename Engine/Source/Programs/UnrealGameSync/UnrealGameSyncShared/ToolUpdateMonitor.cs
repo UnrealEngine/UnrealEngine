@@ -1,4 +1,5 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 using System;
 using System.Collections.Concurrent;
@@ -210,6 +211,10 @@ namespace UnrealGameSync
 
 		async Task PollForUpdatesAsync(CancellationToken cancellationToken)
 		{
+			using EventWaitHandle? ipcEvent = OperatingSystem.IsWindows()
+				? new EventWaitHandle(false, EventResetMode.AutoReset, ToolUpdateRequestHelper.EventName)
+				: null;
+
 			while (!cancellationToken.IsCancellationRequested)
 			{
 				Task wakeTask = _wakeEvent.Task;
@@ -225,8 +230,78 @@ namespace UnrealGameSync
 				}
 
 				Task delayTask = Task.Delay(TimeSpan.FromMinutes(60.0), cancellationToken);
-				await Task.WhenAny(delayTask, wakeTask);
+				Task ipcTask = ipcEvent != null
+					? WaitForEventAsync(ipcEvent, cancellationToken)
+					: Task.Delay(Timeout.Infinite, cancellationToken);
+				Task completed = await Task.WhenAny(delayTask, wakeTask, ipcTask);
+
+				if (completed == ipcTask && !cancellationToken.IsCancellationRequested)
+				{
+					ProcessIpcRequests();
+				}
 			}
+		}
+
+		void ProcessIpcRequests()
+		{
+			try
+			{
+				List<ToolUpdateRequest> requests = ToolUpdateRequestHelper.DequeueAll();
+				bool changed = false;
+				foreach (ToolUpdateRequest request in requests)
+				{
+					if (Guid.TryParse(request.ToolGuid, out Guid guid))
+					{
+						if (request.Action == ToolUpdateAction.Installed)
+						{
+							changed |= Settings.EnabledTools.Add(guid);
+						}
+						else if (request.Action == ToolUpdateAction.Uninstalled)
+						{
+							changed |= Settings.EnabledTools.Remove(guid);
+						}
+					}
+				}
+				if (changed)
+				{
+					Settings.Save(_logger);
+					_wakeEvent.Set();
+				}
+			}
+			catch (Exception ex)
+			{
+				_logger.LogError(ex, "Error processing IPC tool update requests: {Message}", ex.Message);
+			}
+		}
+
+		static Task WaitForEventAsync(EventWaitHandle eventHandle, CancellationToken cancellationToken)
+		{
+			TaskCompletionSource tcs = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+			RegisteredWaitHandle? registeredHandle = null;
+			CancellationTokenRegistration registration = default;
+
+			registeredHandle = ThreadPool.RegisterWaitForSingleObject(
+				eventHandle,
+				(state, timedOut) =>
+				{
+					if (!timedOut)
+					{
+						tcs.TrySetResult();
+					}
+					registration.Dispose();
+					registeredHandle?.Unregister(null);
+				},
+				null,
+				Timeout.Infinite,
+				true);
+
+			registration = cancellationToken.Register(() =>
+			{
+				tcs.TrySetCanceled(cancellationToken);
+				registeredHandle?.Unregister(null);
+			});
+
+			return tcs.Task;
 		}
 
 		async Task PollForUpdatesOnce(CancellationToken cancellationToken, bool update = true)
@@ -330,7 +405,7 @@ namespace UnrealGameSync
 			}
 		}
 
-		static void FindEnabledTools(HashSet<Guid> inputToolIds, List<ToolInfo> tools, HashSet<Guid> enabledToolIds)
+		public static void FindEnabledTools(HashSet<Guid> inputToolIds, List<ToolInfo> tools, HashSet<Guid> enabledToolIds)
 		{
 			if (inputToolIds.Count > 0)
 			{

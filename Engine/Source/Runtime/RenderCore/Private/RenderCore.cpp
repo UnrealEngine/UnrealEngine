@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 	RenderCore.h: Render core module implementation.
@@ -148,7 +149,6 @@ DEFINE_STAT(STAT_CSMStaticMeshReceivers);
 DEFINE_STAT(STAT_CSMStaticPrimitiveReceivers);
 
 DEFINE_STAT(STAT_CreateRayTracingPipeline);
-DEFINE_STAT(STAT_CreateLumenRayTracingPipeline);
 
 // The ShadowRendering stats group shows what kind of shadows are taking a lot of rendering thread time to render
 // Shadow setup is tracked in the InitViews group
@@ -400,8 +400,8 @@ static TAutoConsoleVariable<int32> CVarHDRAcesVersion(
 	TEXT("r.HDR.Aces.Version"),
 	2,
 	TEXT("Version of the ACES transform:\n")
-	TEXT("1: ACES 1.3 (default)\n")
-	TEXT("2: ACES 2.0\n"),
+	TEXT("1: ACES 1.3\n")
+	TEXT("2: ACES 2.0 (default)\n"),
 	ECVF_RenderThreadSafe
 );
 

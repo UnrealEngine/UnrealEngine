@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 #ifndef ENABLE_LINUX_UE_KERNEL_TOOLS
 #define ENABLE_LINUX_UE_KERNEL_TOOLS 0
 #endif
@@ -121,7 +122,7 @@ public:
 						{
 							HandleEvent(EventBuffer[I]);
 						}
-						if (EventCount < LinuxUEKernelToolsIPC::MAX_EVENTS_PER_PACKET)
+						if (EventCount < 1)
 						{
 							break;
 						}
@@ -149,7 +150,7 @@ public:
 			{
 				HandleEvent(EventBuffer[I]);
 			}
-			if (EventCount < LinuxUEKernelToolsIPC::MAX_EVENTS_PER_PACKET)
+			if (EventCount < 1)
 			{
 				break;
 			}

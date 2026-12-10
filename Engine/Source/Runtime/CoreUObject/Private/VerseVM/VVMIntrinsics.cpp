@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 #include "VerseVM/VVMIntrinsics.h"
@@ -100,6 +101,10 @@ FNativeCallResult VIntrinsics::CeilImpl(FRunningContext Context, VValue Self, VN
 {
 	checkSlow(Arguments.Num() == 1); // The interpreter already checks this
 	V_REQUIRE_CONCRETE(Arguments[0]);
+	if (Arguments[0].IsInt())
+	{
+		V_RETURN(Arguments[0]);
+	}
 	VRational& Argument = Arguments[0].StaticCast<VRational>();
 	V_RETURN(Argument.Ceil(Context));
 }
@@ -108,6 +113,10 @@ FNativeCallResult VIntrinsics::FloorImpl(FRunningContext Context, VValue Self, V
 {
 	checkSlow(Arguments.Num() == 1); // The interpreter already checks this
 	V_REQUIRE_CONCRETE(Arguments[0]);
+	if (Arguments[0].IsInt())
+	{
+		V_RETURN(Arguments[0]);
+	}
 	VRational& Argument = Arguments[0].StaticCast<VRational>();
 	V_RETURN(Argument.Floor(Context));
 }

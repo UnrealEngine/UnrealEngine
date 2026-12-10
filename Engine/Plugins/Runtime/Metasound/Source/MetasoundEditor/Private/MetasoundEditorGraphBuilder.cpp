@@ -1,10 +1,13 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 #include "MetasoundEditorGraphBuilder.h"
 
 #include "Algo/AnyOf.h"
 #include "Algo/Sort.h"
 #include "Algo/Transform.h"
+#include "Analysis/MetasoundFrontendAnalyzerAddress.h"
 #include "AssetRegistry/AssetRegistryModule.h"
+#include "Containers/Set.h"
 #include "EdGraph/EdGraph.h"
 #include "EdGraph/EdGraphNode.h"
 #include "EdGraph/EdGraphPin.h"
@@ -15,6 +18,7 @@
 #include "Metasound.h"
 #include "MetasoundAssetBase.h"
 #include "MetasoundAudioBuffer.h"
+#include "MetasoundDataReference.h"
 #include "MetasoundDocumentBuilderRegistry.h"
 #include "MetasoundDocumentInterface.h"
 #include "MetasoundEditor.h"
@@ -394,7 +398,8 @@ namespace Metasound
 
 			UMetaSoundBuilderBase& Builder = FDocumentBuilderRegistry::GetChecked().FindOrBeginBuilding(InMetaSound);
 			EMetaSoundBuilderResult Result;
-			const FMetaSoundNodeHandle NewNodeHandle = Builder.AddNodeByClassName(InMetadata.GetClassName(), Result, InMetadata.GetVersion().Major);
+			// The menus offer only what the gate allows; converter insertion picks its own class and must still work.
+			const FMetaSoundNodeHandle NewNodeHandle = Builder.AddNodeByClassNameUngated(InMetadata.GetClassName(), Result, InMetadata.GetVersion().Major);
 			if (Result == EMetaSoundBuilderResult::Succeeded && NewNodeHandle.IsSet())
 			{
 				const FMetaSoundFrontendDocumentBuilder& DocBuilder = Builder.GetConstBuilder();
@@ -591,6 +596,33 @@ namespace Metasound
 			}
 
 			return Categories;
+		}
+
+		bool FGraphBuilder::IsHiddenGraphMemberDataType(FName InDataTypeName)
+		{
+			static const TSet<FName> HiddenTypeNames =
+			{
+				"Audio:Mono",
+				"Audio:Stereo",
+				GetMetasoundDataTypeName<Frontend::FAnalyzerAddress>(),
+				"MetasoundParameterPack"
+			};
+			return HiddenTypeNames.Contains(InDataTypeName);
+		}
+
+		bool FGraphBuilder::IsGraphMemberDataType(const Frontend::FDataTypeRegistryInfo& InRegistryInfo)
+		{
+			return !InRegistryInfo.bIsArrayType
+				&& !InRegistryInfo.bIsVariable
+				&& !IsHiddenGraphMemberDataType(InRegistryInfo.DataTypeName);
+		}
+
+		FName FGraphBuilder::GetGraphMemberArrayTypeName(FName InBaseTypeName)
+		{
+			const FName ArrayTypeName = CreateArrayTypeNameFromElementTypeName(InBaseTypeName);
+			const bool bIsMemberArray = Frontend::IDataTypeRegistry::Get().IsRegistered(ArrayTypeName)
+				&& !IsHiddenGraphMemberDataType(ArrayTypeName);
+			return bIsMemberArray ? ArrayTypeName : FName();
 		}
 
 		TSharedPtr<FEditor> FGraphBuilder::GetEditorForMetasound(const UObject& Metasound)
@@ -1005,6 +1037,23 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			return IOutputController::GetInvalidHandle();
 		}
 
+		const FMetasoundFrontendVertex* FGraphBuilder::FindReroutedOutputVertex(const FMetaSoundFrontendDocumentBuilder& InBuilder, const UEdGraphPin* InPin, const FMetasoundFrontendNode** OutNode)
+		{
+			if (const UEdGraphPin* ReroutedOutputPin = FindReroutedOutputPin(InPin))
+			{
+				if (const FMetasoundFrontendVertex* Vertex = GetPinVertex(InBuilder, ReroutedOutputPin, OutNode))
+				{
+					return Vertex;
+				}
+			}
+
+			if (OutNode)
+			{
+				*OutNode = nullptr;
+			}
+			return nullptr;
+		}
+
 		void FGraphBuilder::FindReroutedInputPins(UEdGraphPin* InPinToCheck, TArray<UEdGraphPin*>& InOutInputPins)
 		{
 			using namespace Frontend;
@@ -1217,7 +1266,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			UMetaSoundBuilderBase& Builder = FDocumentBuilderRegistry::GetChecked().FindOrBeginBuilding(InMetaSound);
 			const FMetaSoundFrontendDocumentBuilder& DocBuilder = Builder.GetConstBuilder();
 			const FMetasoundFrontendDocument& Document = DocBuilder.GetConstDocumentChecked();
-			ClassInput.Name = DocBuilder.GenerateUniqueInputName(InNameBase ? InNameBase->ToString() : TEXT("Input"));
+			ClassInput.Name = DocBuilder.GenerateUniqueMemberName(EMetasoundFrontendClassType::Input, InNameBase);
 			ClassInput.TypeName = InParams.DataType;
 			ClassInput.VertexID = FDocumentIDGenerator::Get().CreateVertexID(Document);
 			ClassInput.NodeID = FDocumentIDGenerator::Get().CreateNodeID(Document);
@@ -1258,7 +1307,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 			FMetasoundFrontendClassOutput ClassOutput;
 			UMetaSoundBuilderBase& Builder = FDocumentBuilderRegistry::GetChecked().FindOrBeginBuilding(InMetaSound);
-			ClassOutput.Name = Builder.GetConstBuilder().GenerateUniqueOutputName(InNameBase ? InNameBase->ToString() : TEXT("Output"));
+			ClassOutput.Name = Builder.GetConstBuilder().GenerateUniqueMemberName(EMetasoundFrontendClassType::Output, InNameBase);
 			ClassOutput.TypeName = InParams.DataType;
 			ClassOutput.VertexID = FGuid::NewGuid();
 			ClassOutput.NodeID = FGuid::NewGuid();
@@ -1926,7 +1975,9 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 							const FGuid& InitialID = Node->GetNodeID();
 							if (NodeHandle->GetID() != Output->NodeID)
 							{
+								PRAGMA_DISABLE_DEPRECATION_WARNINGS
 								Node->SetNodeID(Output->NodeID);
+								PRAGMA_ENABLE_DEPRECATION_WARNINGS
 								UE_LOGF(LogMetasoundEditor, Verbose, "Editor Output Node '%ls' interface versioned", *Node->GetDisplayName().ToString());
 
 								bEditorGraphModified = true;

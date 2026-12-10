@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include <MetaHumanCreatorAPI.h>
 #include <Common.h>
@@ -1326,6 +1327,19 @@ const VertexWeights<float>* MetaHumanCreatorAPI::GetMask(const std::string& name
 int MetaHumanCreatorAPI::GetNeckRegionIndex() const
 {
     return m->neckRegionIndex;
+}
+
+const std::vector<std::pair<int, float>>& MetaHumanCreatorAPI::GetNeckFalloffMask() const
+{
+    // TODO: This assumes the head mesh is the first one. RigGeometry should take care of this
+    const int headMeshIndex = 0;
+    if (headMeshIndex >= static_cast<int>(m->headVertexSkinningWeightsMasks.size()) || !m->headVertexSkinningWeightsMasks[headMeshIndex])
+    {
+        static const std::vector<std::pair<int, float>> emptyMask;
+        return emptyMask;
+    }
+    const std::shared_ptr<VertexWeights<float>>& Weights = m->headVertexSkinningWeightsMasks[headMeshIndex];
+    return Weights->NonzeroVerticesAndWeights();
 }
 
 int MetaHumanCreatorAPI::GetNumLOD0MeshVertices(HeadFitToTargetMeshes InMeshType) const

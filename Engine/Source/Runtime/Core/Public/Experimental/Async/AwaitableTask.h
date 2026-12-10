@@ -1,9 +1,11 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 #include "Async/Fundamental/Task.h"
 #include "Async/Fundamental/Scheduler.h"
 #include "Async/ManualResetEvent.h"
+#include "AutoRTFM/Defines.h"
 #include "Misc/Launder.h"
 
 template<typename>
@@ -50,7 +52,7 @@ namespace AwaitableTask_Detail
 			checkNoEntry(); //if we get to this place than the compiler is optimizing our vtable lookup and ignores our undefined/shallow copy of the memory
 		}
 
-		virtual ReturnType GetResult() 
+		AUTORTFM_OVERRIDE_MAY_DISABLE virtual ReturnType GetResult() 
 		{ 
 			checkNoEntry(); //if we get to this place than the compiler is optimizing our vtable lookup and ignores our undefined/shallow copy of the memory
 			return MakeDummyValue<ReturnType>(); 

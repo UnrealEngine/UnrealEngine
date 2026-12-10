@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 	ApplePlatformFile.mm: Apple platform implementations of File functions
@@ -142,7 +143,7 @@ public:
 
 		if (bReadOnly)
 		{
-			FileOffset = NewPosition >= FileSize ? FileSize - 1 : NewPosition;
+			FileOffset = NewPosition > FileSize ? FileSize : NewPosition;
 			return true;
 		}
 		else
@@ -158,7 +159,7 @@ public:
 		
 		if (bReadOnly)
 		{
-			FileOffset = (NewPositionRelativeToEnd >= FileSize) ? 0 : ( FileSize + NewPositionRelativeToEnd - 1 );
+			FileOffset = (NewPositionRelativeToEnd >= FileSize) ? 0 : ( FileSize + NewPositionRelativeToEnd );
 			return true;
 		}
 		else
@@ -732,7 +733,13 @@ IFileHandle* FApplePlatformFile::OpenWrite(const TCHAR* Filename, bool bAppend, 
 		// Truncate after locking as lock may fail - don't use O_TRUNC in open flags
 		if(!bAppend)
 		{
-			ftruncate(Handle, 0);
+			// An ftruncate() of an already empty file still dirties it, which makes FSEvents report a file we
+			// have just created as modified as well as created
+			struct stat FileInfo;
+			if (fstat(Handle, &FileInfo) != 0 || FileInfo.st_size > 0)
+			{
+				ftruncate(Handle, 0);
+			}
 		}
 
 		FFileHandleApple* FileHandleApple = new FFileHandleApple(Handle, *NormalizeDirectory(Filename), false);

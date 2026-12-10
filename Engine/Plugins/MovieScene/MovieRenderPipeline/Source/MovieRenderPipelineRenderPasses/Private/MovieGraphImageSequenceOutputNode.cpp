@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "MovieGraphImageSequenceOutputNode.h"
 
@@ -6,6 +7,7 @@
 #include "Graph/Nodes/MovieGraphGlobalOutputSettingNode.h"
 #include "Graph/Nodes/MovieGraphRenderLayerNode.h"
 #include "Graph/MovieGraphDataTypes.h"
+#include "Graph/MovieGraphImageOperators.h"
 #include "Graph/MovieGraphOCIOHelper.h"
 #include "Graph/MovieGraphPipeline.h"
 #include "Graph/MovieGraphConfig.h"
@@ -55,6 +57,7 @@
 		BurnInNode->bOverride_BurnInClass = true;																\
 		BurnInNode->bOverride_LayerNameFormat = true;															\
 		BurnInNode->OutputName = OUTPUT_NAME;																	\
+		BurnInNode->bRenderOnlyOnce = true;																		\
 		BurnInNode->FileNameFormat = BurnInFileNameFormat;														\
 		BurnInNode->OutputRestriction = FSoftClassPath(GetClass());												\
 		BurnInNode->bCompositeOntoFinalImage = false;															\
@@ -168,6 +171,18 @@ FString UMovieGraphImageSequenceOutputNode::CreateFileName(
 	case EImageFormat::EXR: Extension = TEXT("exr"); break;
 	}
 
+	return CreateFileName(InRawFrameData, InParentNode, InPipeline, InRenderData, Extension, OutMergedFormatArgs, OutFrameTemplatedFileName);
+}
+
+FString UMovieGraphImageSequenceOutputNode::CreateFileName(
+	UE::MovieGraph::FMovieGraphOutputMergerFrame* InRawFrameData,
+	const UMovieGraphImageSequenceOutputNode* InParentNode,
+	const UMovieGraphPipeline* InPipeline,
+	const TPair<FMovieGraphRenderDataIdentifier, TUniquePtr<FImagePixelData>>& InRenderData,
+	const FString& InExtension,
+	FMovieGraphResolveArgs& OutMergedFormatArgs,
+	FString& OutFrameTemplatedFileName) const
+{
 	UMovieGraphGlobalOutputSettingNode* OutputSettingNode = InRawFrameData->EvaluatedConfig->GetSettingForBranch<UMovieGraphGlobalOutputSettingNode>(GlobalsPinName);
 	if (!OutputSettingNode)
 	{
@@ -197,7 +212,7 @@ FString UMovieGraphImageSequenceOutputNode::CreateFileName(
 	
 	// Map the .ext to be specific to our output data.
 	TMap<FString, FString> AdditionalFormatArgs;
-	AdditionalFormatArgs.Add(TEXT("ext"), Extension);
+	AdditionalFormatArgs.Add(TEXT("ext"), InExtension);
 
 	FMovieGraphFilenameResolveParams Params = FMovieGraphFilenameResolveParams::MakeResolveParams(
 		InRenderData.Key,
@@ -386,6 +401,9 @@ void UMovieGraphImageSequenceOutputNode::OnReceiveImageDataImpl(UMovieGraphPipel
 
 		EImagePixelType PixelType = TileImageTask->PixelData->GetType();
 
+		const bool bStoresFloats = OutputFormat == EImageFormat::EXR;
+		UE::MovieGraph::AddImageOperations(*Payload, bStoresFloats, TileImageTask->PixelPreProcessors);
+
 		if (bQuantizeTo8Bit && TileImageTask->PixelData->GetBitDepth() > 8u)
 		{
 			TileImageTask->PixelPreProcessors.Emplace(UE::MoviePipeline::FAsyncImageQuantization(TileImageTask.Get(), bQuantizationEncodeSRGB));
@@ -513,6 +531,9 @@ void UMovieGraphImageSequenceOutputNode_EXR::UpdateTaskPerLayer(
 		bEnabledOCIO = true;
 	}
 #endif // WITH_OCIO
+
+	constexpr bool bEXRStoresFloats = true;
+	UE::MovieGraph::AddImageOperations(*Payload, bEXRStoresFloats, InOutImageTask.PixelPreprocessors.FindOrAdd(InLayerIndex));
 
 	if (InLayerIndex == 0)
 	{

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 	RHIValidation.cpp: Public RHI Validation layer definitions.
@@ -17,6 +18,7 @@
 #include "Algo/BinarySearch.h"
 #include "Async/ParallelFor.h"
 #include "RHIResources.h"
+#include "RHICommandList.h"
 
 #if ENABLE_RHI_VALIDATION
 
@@ -349,6 +351,7 @@ namespace RHIValidation
 			
 	FRayTracingPipelineState::FRayTracingPipelineState(const FRayTracingPipelineStateInitializer& Initializer)
 	{		
+		bAllowOpacityMicromaps = Initializer.bAllowOpacityMicromaps;
 		HitGroupShaders = Initializer.GetHitGroupTable();
 		MissShaders = Initializer.GetMissTable();
 		CallableShaders = Initializer.GetCallableTable();
@@ -563,6 +566,72 @@ namespace RHIValidation
 	}
 }
 
+// An acceleration structure view records the scene it was created for, which is the only RHI-agnostic way to recover which scene a dispatch will actually traverse: 
+// the scene is reached through shader parameters rather than being passed to the dispatch itself.
+static FRHIRayTracingScene* GetRayTracingSceneFromView(FRHIShaderResourceView* SRV)
+{
+	if (SRV == nullptr)
+	{
+		return nullptr;
+	}
+
+	const FRHIViewDesc& ViewDesc = SRV->GetDesc();
+	if (!ViewDesc.IsBuffer() || ViewDesc.Buffer.SRV.BufferType != FRHIViewDesc::EBufferType::AccelerationStructure)
+	{
+		return nullptr;
+	}
+
+	return ViewDesc.Buffer.SRV.RayTracingScene;
+}
+
+void FValidationRHI::ValidateRayTracingPipelineOpacityMicromaps(FRHIRayTracingPipelineState* Pipeline, FRHIRayTracingShader* RayGenShader, const FRayTracingShaderBindings& GlobalResourceBindings)
+{
+	if (Pipeline == nullptr || Pipeline->AllowsOpacityMicromaps())
+	{
+		return;
+	}
+
+	auto BoundSceneUsesOpacityMicromaps = [](FRHIShaderResourceView* SRV)
+		{
+			const FRHIRayTracingScene* Scene = GetRayTracingSceneFromView(SRV);
+			return Scene != nullptr && Scene->bContainsOpacityMicromaps;
+		};
+
+	bool bTraversesOpacityMicromaps = false;
+	for (FRHIShaderResourceView* SRV : GlobalResourceBindings.SRVs)
+	{
+		if (BoundSceneUsesOpacityMicromaps(SRV))
+		{
+			bTraversesOpacityMicromaps = true;
+			break;
+		}
+	}
+
+	if (!bTraversesOpacityMicromaps)
+	{
+		// Bindless configurations pass the scene through the bindless parameter array instead of a bound SRV slot.
+		for (const FRHIShaderParameterResource& Parameter : GlobalResourceBindings.BindlessParameters)
+		{
+			if (Parameter.Type == FRHIShaderParameterResource::EType::ResourceView
+				&& BoundSceneUsesOpacityMicromaps(static_cast<FRHIShaderResourceView*>(Parameter.Resource)))
+			{
+				bTraversesOpacityMicromaps = true;
+				break;
+			}
+		}
+	}
+
+	// TODO: Check parameters inside UBs as well
+
+	// Name the ray generation shader so that each distinct offending pipeline is reported, rather than only the first:
+	// failures are deduplicated by message text for the lifetime of the session.
+	RHI_VALIDATION_CHECK(!bTraversesOpacityMicromaps, *FString::Printf(
+		TEXT("Ray generation shader '%s' binds a ray tracing scene that instances geometry using opacity micromaps, ")
+		TEXT("but its pipeline was created without bAllowOpacityMicromaps. ")
+		TEXT("Traversing an opacity micromap from such a pipeline is undefined behavior. ")
+		TEXT("Set bAllowOpacityMicromaps on every FRayTracingPipelineStateInitializer that can traverse this scene."),
+		RayGenShader ? RayGenShader->GetShaderName() : TEXT("<unknown>")));
+}
 
 TSet<uint32> FValidationRHI::SeenFailureHashes;
 FCriticalSection FValidationRHI::SeenFailureHashesMutex;

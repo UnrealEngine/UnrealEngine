@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 	MaterialExternalCodeRegistry.h: External HLSL code declarations.
@@ -8,6 +9,7 @@
 
 #include "CoreMinimal.h"
 #include "Materials/HLSLMaterialDerivativeAutogen.h"
+#include "Materials/MaterialAggregate.h"
 #include "Materials/MaterialExpressionViewProperty.h"
 #include "RHIDefinitions.h"
 #include "RHIFeatureLevel.h"
@@ -60,6 +62,7 @@ enum class EMaterialValueTypeBridge : uint64
 	TextureExternal     = MCT_TextureExternal UMETA(Hidden),
 	TextureVirtual      = MCT_TextureVirtual UMETA(Hidden),
 	SparseVolumeTexture = MCT_SparseVolumeTexture UMETA(Hidden),
+	ToonProfileId       = MCT_ToonProfileId UMETA(Hidden),
 	VTPageTableResult   = MCT_VTPageTableResult UMETA(Hidden),
 	ShadingModel        = MCT_ShadingModel UMETA(Hidden),
 	Substrate           = MCT_Substrate UMETA(Hidden),
@@ -157,6 +160,13 @@ public:
 	/** Minimum required feature level for this external code. */
 	UPROPERTY(Config)
 	EMaterialFeatureLevel MinimumFeatureLevel = (EMaterialFeatureLevel)0;		// Default is lowest feature level (zero), whatever that is in the enum
+
+	/** Precision override for the value.  Used to specify implicit half precision on properties like vertex color and normals/tangents. */
+	UPROPERTY(Config)
+	EMaterialAttributePrecision Precision = EMaterialAttributePrecision::Default;
+
+	/** Number of arguments expected by this declaration, derived from the highest $N placeholder in Definition. */
+	int32 NumArguments = 0;
 
 public:
 	/**

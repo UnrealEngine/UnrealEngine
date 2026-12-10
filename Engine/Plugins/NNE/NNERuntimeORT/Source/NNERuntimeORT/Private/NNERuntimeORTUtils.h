@@ -1,10 +1,12 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
 #include "Containers/Array.h"
 #include "NNEOnnxruntime.h"
 #include "NNETypes.h"
+#include "Templates/Tuple.h"
 #include "Templates/UniquePtr.h"
 
 namespace UE::NNERuntimeORT::Private
@@ -42,7 +44,10 @@ namespace OrtHelper
 
 	uint64 CalcRDGBufferSizeForDirectML(uint64 DataSize);
 
-	TUniquePtr<Ort::Session> CreateOrtSessionFromArray(const FEnvironment& Environment, TConstArrayView64<uint8> ModelBuffer, const Ort::SessionOptions& SessionOptions);
-	TUniquePtr<Ort::Session> CreateOrtSession(const FEnvironment& Environment, const FString& ModelPath, const Ort::SessionOptions& SessionOptions);
+	TUniquePtr<Ort::Session> CreateOrtSessionFromArray(
+		const FEnvironment& Environment,
+		TConstArrayView64<uint8> ModelBuffer,
+		TConstArrayView<TPair<FString, TConstArrayView64<uint8>>> AdditionalDataDescriptors,
+		Ort::SessionOptions& SessionOptions);
 
 } // UE::NNERuntimeORT::Private

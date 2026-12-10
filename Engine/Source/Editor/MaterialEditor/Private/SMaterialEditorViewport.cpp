@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "SMaterialEditorViewport.h"
 #include "Widgets/SBoxPanel.h"
@@ -133,7 +134,7 @@ void FMaterialEditorViewportClient::Tick(float DeltaSeconds)
 }
 
 
-void FMaterialEditorViewportClient::Draw(FViewport* InViewport,FCanvas* Canvas)
+void FMaterialEditorViewportClient::Draw(FViewport* InViewport, FCanvas* Canvas)
 {
 	FEditorViewportClient::Draw(InViewport, Canvas);
 
@@ -175,6 +176,12 @@ bool FMaterialEditorViewportClient::InputAxis(const FInputKeyEventArgs& Args)
 		else
 		{
 			bResult = FEditorViewportClient::InputAxis(Args);
+
+			const bool bIsMouseAxis = (Args.Key == EKeys::MouseX || Args.Key == EKeys::MouseY);
+			if (bIsMouseAxis && IsTracking())
+			{
+				Invalidate();
+			}
 		}
 	}
 

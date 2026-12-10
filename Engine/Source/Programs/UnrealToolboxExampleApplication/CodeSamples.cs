@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 namespace UnrealToolboxExampleApplication;
 
@@ -14,10 +15,11 @@ static class CodeSamples
 		  </PropertyGroup>
 
 		  <ItemGroup>
-		    <PackageReference Include="Avalonia" Version="11.3.12" />
-		    <PackageReference Include="Avalonia.Desktop" Version="11.3.12" />
-		    <PackageReference Include="Avalonia.Themes.Fluent" Version="11.3.12" />
-		    <PackageReference Include="FluentAvaloniaUI" Version="2.5.0" />
+		    <PackageReference Include="Avalonia" Version="12.0.4" />
+		    <PackageReference Include="Avalonia.Desktop" Version="12.0.4" />
+		    <PackageReference Include="Avalonia.Themes.Fluent" Version="12.0.4" />
+		    <PackageReference Include="Avalonia.Fonts.Inter" Version="12.0.4" />
+		    <PackageReference Include="FluentAvaloniaUI" Version="3.0.0-preview4" />
 		  </ItemGroup>
 		</Project>
 		""";

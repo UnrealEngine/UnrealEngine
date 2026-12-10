@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "NNEHlslShadersReduceCS.h"
 #include "NNE.h"
@@ -48,7 +49,7 @@ namespace UE::NNEHlslShaders::Internal
 		TReduceCS::FPermutationDomain PermutationVector;
 		PermutationVector.Set<TReduceCS::FReduceType>(OperatorType);
 
-		TShaderMapRef<TReduceCS> ComputeShader(GetGlobalShaderMap(GMaxRHIFeatureLevel), PermutationVector);
+		TShaderMapRef<TReduceCS> ComputeShader(GetGlobalShaderMap(GMaxRHIShaderPlatform), PermutationVector);
 
 		FIntVector3 NumDispatches (
 			1,

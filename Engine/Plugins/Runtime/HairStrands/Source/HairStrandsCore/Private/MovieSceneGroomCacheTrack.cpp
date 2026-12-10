@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "MovieSceneGroomCacheTrack.h"
 #include "GroomComponent.h"
@@ -40,7 +41,7 @@ UMovieSceneSection* UMovieSceneGroomCacheTrack::AddNewAnimation(FFrameNumber Key
 		NewSection->Params.GroomCache = GroomComp->GetGroomCache();
 	}
 
-	AddSection(*NewSection);
+	UMovieSceneTrack::AddSection(*NewSection);
 
 	return NewSection;
 }
@@ -84,6 +85,7 @@ UMovieSceneSection* UMovieSceneGroomCacheTrack::CreateNewSection()
 
 void UMovieSceneGroomCacheTrack::RemoveAllAnimationData()
 {
+	NotifyAllSectionsRemoved();
 	AnimationSections.Empty();
 }
 

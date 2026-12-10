@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 
 #include "UserDefinedStructSupport.h"
@@ -9,10 +10,160 @@
 #include "Engine/PackageMapClient.h"
 #include "Net/RepLayout.h"
 #include "MoverLog.h"
+#include "Misc/ScopeLock.h"
+#include "Misc/TransactionallySafeCriticalSection.h"
+#include "UObject/GCObject.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(UserDefinedStructSupport)
 
 #define LOCTEXT_NAMESPACE "MoverUDSInstances"
+
+
+namespace UE::Mover::Private
+{
+
+/**
+ * Reports the User-Defined Struct type of every live FMoverUserDefinedDataStruct to GC.
+ * The live set is tracked rather than individual types so that any change to StructInstance's type (InitializeAs,
+ * assignment, net serialization) is picked up at the next GC without the wrapper having to observe it.
+ */
+class FUserDefinedDataStructTypeRetainer : public FGCObject
+{
+public:
+	// Leaked on purpose: wrappers can be destroyed during static teardown, after a function-local static would be gone.
+	static FUserDefinedDataStructTypeRetainer& Get()
+	{
+		static FUserDefinedDataStructTypeRetainer* Instance = new FUserDefinedDataStructTypeRetainer();
+		return *Instance;
+	}
+
+	void AddWrapper(const FMoverUserDefinedDataStruct* Wrapper)
+	{
+		UE::TScopeLock Lock(LiveWrappersLock);
+		LiveWrappers.Add(Wrapper);
+	}
+
+	void RemoveWrapper(const FMoverUserDefinedDataStruct* Wrapper)
+	{
+		UE::TScopeLock Lock(LiveWrappersLock);
+		LiveWrappers.Remove(Wrapper);
+	}
+
+	/**
+	 * Moves Source's instance into Dest, which must be empty. GC reads each wrapper's instance separately while it walks
+	 * the live set, so a move between two of those reads could hide the type from both wrappers. Holding the lock makes
+	 * the transfer happen entirely before or after a GC scan.
+	 */
+	void TransferInstance(FInstancedStruct& Dest, FInstancedStruct& Source)
+	{
+		// Dest is reset first so that no struct is destroyed while the lock is held.
+		check(!Dest.IsValid());
+
+		UE::TScopeLock Lock(LiveWrappersLock);
+		Dest = MoveTemp(Source);
+	}
+
+	int32 GetNumLiveWrappers()
+	{
+		UE::TScopeLock Lock(LiveWrappersLock);
+		return LiveWrappers.Num();
+	}
+
+	virtual void AddReferencedObjects(FReferenceCollector& Collector) override
+	{
+		UE::TScopeLock Lock(LiveWrappersLock);
+
+		for (const FMoverUserDefinedDataStruct* Wrapper : LiveWrappers)
+		{
+			// Deliberately not synchronized with assignment, initialization or reset of StructInstance; only moves take the lock.
+			// None of those can hide a type a wrapper still needs: a copy's source still reports the type, Reset clears the type
+			// only after destroying the instance, and AddDataByType callers keep the type referenced for the duration of the call.
+			TObjectPtr<const UScriptStruct> StructType = Wrapper->StructInstance.GetScriptStruct();
+
+			if (StructType)
+			{
+				Collector.AddReferencedObject(StructType);
+			}
+		}
+	}
+
+	virtual FString GetReferencerName() const override
+	{
+		return TEXT("FMoverUserDefinedDataStruct type retainer");
+	}
+
+private:
+	// GC registration is left to the module: registering creates a UObject and must not happen during a GC marking pass,
+	// and a wrapper can be constructed on any thread at any time.
+	FUserDefinedDataStructTypeRetainer()
+		: FGCObject(EFlags::RegisterLater)
+	{
+	}
+
+	FTransactionallySafeCriticalSection LiveWrappersLock;
+	TSet<const FMoverUserDefinedDataStruct*> LiveWrappers;
+};
+
+void RegisterUserDefinedDataStructTypeRetainer()
+{
+	FUserDefinedDataStructTypeRetainer::Get().RegisterGCObject();
+}
+
+void UnregisterUserDefinedDataStructTypeRetainer()
+{
+	FUserDefinedDataStructTypeRetainer::Get().UnregisterGCObject();
+}
+
+int32 GetNumLiveUserDefinedDataStructs()
+{
+	return FUserDefinedDataStructTypeRetainer::Get().GetNumLiveWrappers();
+}
+
+} // namespace UE::Mover::Private
+
+
+FMoverUserDefinedDataStruct::FMoverUserDefinedDataStruct()
+{
+	UE::Mover::Private::FUserDefinedDataStructTypeRetainer::Get().AddWrapper(this);
+}
+
+FMoverUserDefinedDataStruct::FMoverUserDefinedDataStruct(const FMoverUserDefinedDataStruct& Other)
+	: Super(Other)
+	, StructInstance(Other.StructInstance)
+{
+	UE::Mover::Private::FUserDefinedDataStructTypeRetainer::Get().AddWrapper(this);
+}
+
+FMoverUserDefinedDataStruct::FMoverUserDefinedDataStruct(FMoverUserDefinedDataStruct&& Other)
+	: Super(Other)
+{
+	UE::Mover::Private::FUserDefinedDataStructTypeRetainer& Retainer = UE::Mover::Private::FUserDefinedDataStructTypeRetainer::Get();
+	Retainer.AddWrapper(this);
+	Retainer.TransferInstance(StructInstance, Other.StructInstance);
+}
+
+FMoverUserDefinedDataStruct& FMoverUserDefinedDataStruct::operator=(FMoverUserDefinedDataStruct&& Other)
+{
+	if (this != &Other)
+	{
+		Super::operator=(Other);
+
+		// This wrapper's current type is no longer needed once its instance is destroyed.
+		StructInstance.Reset();
+		UE::Mover::Private::FUserDefinedDataStructTypeRetainer::Get().TransferInstance(StructInstance, Other.StructInstance);
+	}
+
+	return *this;
+}
+
+FMoverUserDefinedDataStruct::~FMoverUserDefinedDataStruct()
+{
+	// Destroy the instance while this wrapper is still reported, so its type cannot become unreachable before
+	// DestroyStruct runs on it.
+	StructInstance.Reset();
+
+	UE::Mover::Private::FUserDefinedDataStructTypeRetainer::Get().RemoveWrapper(this);
+}
 
 
 // TODO: Consider different rules for interpolation/merging/reconciliation checks. 

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -220,6 +221,8 @@ namespace GLTF
 		bool bUsed = false;
 
 		FString          UniqueId; //will be generated in FAsset::GenerateNames
+
+		TArray<int32> ProxyNodeIndices; //new node indices, BuildRootJoints can potentially fill it.
 
 		FSkinInfo(const FAccessor& InverseBindMatrices)
 		    : InverseBindMatrices(InverseBindMatrices)

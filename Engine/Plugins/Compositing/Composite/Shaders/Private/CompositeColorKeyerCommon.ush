@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -12,9 +13,6 @@
 // CIE 1931 D65 white point
 static const float3 XYZ_n = xyY_2_XYZ(float3(0.3127, 0.3290, 1.0));
 static const float ZeroEpsilon = 1.0e-6;
-static const float DeltaE_JND = 1.0;
-static const float Lstar_CIELUV = 100.0;
-static const float Lstar_CIELUV_Inv = 1.0 / Lstar_CIELUV;
 
 float LuminanceSRGB(float3 InColor)
 {
@@ -50,19 +48,6 @@ float3 ProjectClamped(float3 VecA, float3 VecB)
 	float BdotB = dot(VecB, VecB);
 
 	return select(BdotB < ZeroEpsilon, float3(0, 0, 0), VecB * (AdotB / BdotB));
-}
-
-float GetAngle(float2 A, float2 B)
-{
-	return acos(dot(normalize(A), normalize(B)));
-}
-
-float2 Rotate2D(float2 V, float Theta)
-{
-	float S, C;
-	sincos(Theta, S, C);
-	return float2(C*V.x - S*V.y,
-				  S*V.x + C*V.y);
 }
 
 // Convert color from XYZ to CIE 1976 L*, u*, v* color space.
@@ -134,28 +119,6 @@ float3 RGB_to_Luv(float3 InRGB)
 float3 Luv_to_RGB(float3 InLuv)
 {
 	return XYZ_2_LinearRGB(CIE_Luv_to_XYZ(InLuv));
-}
-
-float3 GreenDespillAvg(float3 Color)
-{
-	float Avg = 0.5f * (Color.r + Color.b);
-
-	return float3(
-		Color.r,
-		select(Color.g > Avg, Avg, Color.g),
-		Color.b
-	);
-}
-
-float3 BlueDespillAvg(float3 Color)
-{
-	float Avg = 0.5f * (Color.r + Color.g);
-
-	return float3(
-		Color.r,
-		Color.g,
-		select(Color.b > Avg, Avg, Color.b)
-	);
 }
 
 float Vignette(float2 ScreenPos, float AspectRatio, float Intensity)
@@ -264,38 +227,49 @@ float4 BlueScreenKeyer(float4 Foreground, float3 Background, float RedWeight, fl
 	return Output;
 }
 
-// Experimental
-float4 LuvDistanceKeyer(float3 Foreground_Luv, float3 Background_Luv, float MinDistance, float MaxDistance)
+// Chroma Projection color difference keying in linear RGB. RGB weights control the
+// contribution of channels opposing the reference chroma, without a backing selection.
+// For primary references this reduces to the legacy weighted raw matte.
+// Returns straight fill and the extracted matte; input coverage is applied later.
+float4 ChromaProjectionKeyer(float3 Foreground, float3 Background, float3 ChannelWeights)
 {
-	const float kDistanceScaleFactor_CIELUV = 2 * DeltaE_JND / Lstar_CIELUV;
-	float Delta = distance(Foreground_Luv.yz, Background_Luv.yz) * kDistanceScaleFactor_CIELUV;
+	float3 BackgroundChroma = Background - dot(Background, float3(1.0 / 3.0, 1.0 / 3.0, 1.0 / 3.0));
+	float ChromaLengthSquared = dot(BackgroundChroma, BackgroundChroma);
 
-	float Alpha = Linearstep(MinDistance, MaxDistance, Delta);
+	// Black, very dim and nearly neutral references have no reliable chroma direction.
+	// Scale the guard for HDR references as well; do not amplify their chroma noise.
+	if (ChromaLengthSquared <= ZeroEpsilon * max(1.0, dot(Background, Background)))
+	{
+		return float4(Foreground, 1.0);
+	}
 
-	// TODO: Modulate Foreground_Luv.x
-	return float4(Foreground_Luv, Alpha);
-}
+	float3 SpillDirection = max(BackgroundChroma, 0.0);
+	float3 KeyDirection = SpillDirection + 2.0 * max(ChannelWeights, 0.0) * min(BackgroundChroma, 0.0);
+	float BackgroundProjection = dot(Background, KeyDirection);
+	// Strong opposing weights can cancel the reference projection. Do not amplify
+	// noise or reverse the key when that reference no longer defines a valid screen.
+	if (BackgroundProjection <= ZeroEpsilon * max(1.0, dot(Background, Background)))
+	{
+		return float4(Foreground, 1.0);
+	}
 
-// Experimental
-float4 LuvAngleKeyer(float3 Foreground_Luv, float3 Background_Luv, float Acceptance, float Scale)
-{
-	// Similar to approach described in Video Demystified  - A Handbook for the Digital Engineer
-	float AcceptanceAngle = 2 * PI * Acceptance;
-	
-	// Angle between the background and the "u" axis.
-	float AxisAngle = atan2(Background_Luv.z, Background_Luv.y);
-	
-	// Axis-aligned foreground uv
-	float2 Foreground_uvaa = Rotate2D(Foreground_Luv.yz, AxisAngle);
+	// Use RGB, not mean-centered chroma: weights other than 0.5 deliberately move
+	// the neutral-foreground plane, just like the legacy channel weights.
+	float ScreenAmount = saturate(dot(Foreground, KeyDirection) / BackgroundProjection);
+	float Alpha = 1.0 - ScreenAmount;
+	float3 Fill = Foreground - ScreenAmount * Background;
 
-	float X = Foreground_uvaa.x;
-	float Z_sub = abs(Foreground_uvaa.y) / tan(0.5 * AcceptanceAngle);
-	float Key = select(X < Z_sub, 0.0f, X - Z_sub);
-	
-	float Alpha = saturate(1.0 - Lstar_CIELUV_Inv * Key * Scale);
+	// Capping screen coverage at one must not cap spill removal. Otherwise bright
+	// foreground pixels retain screen color when the raw screen ratio exceeds one.
+	float RemainingSpill = max(dot(Fill, KeyDirection), 0.0);
+	Fill -= SpillDirection * (RemainingSpill / dot(SpillDirection, SpillDirection));
+	Fill = max(Fill, 0.0);
 
-	// TODO: Modulate Foreground_Luv.x
-	return float4(Foreground_Luv, Alpha);
+	// Preserve bright fill, as in the legacy keyer, but without privileging a
+	// particular RGB channel. This is an opacity floor, not an RGB/HDR clamp.
+	Alpha = saturate(max(Alpha, max(Fill.r, max(Fill.g, Fill.b))));
+	Fill *= SafeRcp(Alpha);
+	return float4(Fill, Alpha);
 }
 
 // Branchless 2-value sort

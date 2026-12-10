@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 using System.Collections.Generic;
 using System.IO;
@@ -40,7 +41,8 @@ public class EpicWebHelperTarget : TargetRules
 		// Currently this app is not linking against the engine, so we'll compile out references from Core to the rest of the engine
 		bCompileAgainstEngine = false;
 		bCompileAgainstCoreUObject = false;
-		bBuildWithEditorOnlyData = true;
+		bCompileICU = false;
+		bBuildWithEditorOnlyData = false;
 
 		// Force all shader formats to be built and included.
 		//bForceBuildShaderFormats = true;
@@ -58,9 +60,5 @@ public class EpicWebHelperTarget : TargetRules
 
 		// Disable logging, as the sub processes are spawned often and logging will just slow them down
 		GlobalDefinitions.Add("ALLOW_LOG_FILE=0");
-
-		// Enable OSX 10.11 support (CEF3 requires 10.11+ on macOS)
-		bEnableOSX109Support = true;
-		//ForceOSXMinVersion = "10.11";
 	}
 }

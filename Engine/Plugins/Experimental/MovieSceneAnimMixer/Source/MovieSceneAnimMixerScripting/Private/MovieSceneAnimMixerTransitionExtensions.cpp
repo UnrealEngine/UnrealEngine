@@ -1,17 +1,69 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "MovieSceneAnimMixerTransitionExtensions.h"
+#include "MovieSceneAnimMixerScriptingPermissions.h"
 #include "MovieSceneAnimTransitionSectionBase.h"
 #include "MovieSceneAnimationMixerTrack.h"
 #include "Channels/MovieSceneFloatChannel.h"
+#include "Editor.h"
+#include "ScopedTransaction.h"
+#include "UObject/Class.h"
+#include "UObject/UObjectGlobals.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MovieSceneAnimMixerTransitionExtensions)
 
+namespace
+{
+	// bAllowDetached accepts a transition the track has already dropped, as happens when its sections stop
+	// overlapping; the track must still be its outer.
+	bool CheckTransitionAccess(UMovieSceneAnimTransitionSectionBase* Transition, bool bRequireWritable, bool bAllowDetached = false)
+	{
+		if (!Transition)
+		{
+			UE::MovieSceneAnimMixerScripting::Private::RaiseScriptError(TEXT("Cannot access a null animation mixer transition"));
+			return false;
+		}
+		if (!IsValid(Transition))
+		{
+			UE::MovieSceneAnimMixerScripting::Private::RaiseScriptError(TEXT("Invalid animation mixer transition"));
+			return false;
+		}
+
+		UMovieSceneAnimationMixerTrack* Track = Cast<UMovieSceneAnimationMixerTrack>(Transition->GetOuter());
+		if (!Track || !IsValid(Track) || (!bAllowDetached && !Track->GetAllSections().Contains(Transition)))
+		{
+			UE::MovieSceneAnimMixerScripting::Private::RaiseScriptError(TEXT("The transition does not belong to a live animation mixer track"));
+			return false;
+		}
+		if (!UE::MovieSceneAnimMixerScripting::Private::CheckTrackAccess(Track, bRequireWritable))
+		{
+			return false;
+		}
+		if (bRequireWritable && Transition->IsReadOnly())
+		{
+			UE::MovieSceneAnimMixerScripting::Private::RaiseScriptError(TEXT("The transition is read-only"));
+			return false;
+		}
+		return true;
+	}
+
+	bool CheckTransitionEndpoint(const UMovieSceneAnimTransitionSectionBase* Transition, UMovieSceneSection* Endpoint)
+	{
+		const UMovieSceneAnimationMixerTrack* Track = CastChecked<UMovieSceneAnimationMixerTrack>(Transition->GetOuter());
+		if (!Endpoint || !IsValid(Endpoint) || Endpoint->GetOuter() != Track || !Track->GetAllSections().Contains(Endpoint))
+		{
+			UE::MovieSceneAnimMixerScripting::Private::RaiseScriptError(TEXT("The transition endpoint does not belong to its animation mixer track"));
+			return false;
+		}
+		return true;
+	}
+}
+
 FText UMovieSceneAnimMixerTransitionExtensions::GetTransitionDisplayName(UMovieSceneAnimTransitionSectionBase* Transition)
 {
-	if (!Transition)
+	if (!CheckTransitionAccess(Transition, false) || !Transition)
 	{
-		FFrame::KismetExecutionMessage(TEXT("Cannot call GetTransitionDisplayName on a null transition"), ELogVerbosity::Error);
 		return FText::GetEmpty();
 	}
 
@@ -20,9 +72,8 @@ FText UMovieSceneAnimMixerTransitionExtensions::GetTransitionDisplayName(UMovieS
 
 bool UMovieSceneAnimMixerTransitionExtensions::IsTransitionValid(UMovieSceneAnimTransitionSectionBase* Transition)
 {
-	if (!Transition)
+	if (!CheckTransitionAccess(Transition, false) || !Transition)
 	{
-		FFrame::KismetExecutionMessage(TEXT("Cannot call IsTransitionValid on a null transition"), ELogVerbosity::Error);
 		return false;
 	}
 
@@ -31,9 +82,12 @@ bool UMovieSceneAnimMixerTransitionExtensions::IsTransitionValid(UMovieSceneAnim
 
 UMovieSceneSection* UMovieSceneAnimMixerTransitionExtensions::GetFromSection(UMovieSceneAnimTransitionSectionBase* Transition)
 {
-	if (!Transition)
+	if (!CheckTransitionAccess(Transition, false) || !Transition)
 	{
-		FFrame::KismetExecutionMessage(TEXT("Cannot call GetFromSection on a null transition"), ELogVerbosity::Error);
+		return nullptr;
+	}
+	if (!CheckTransitionEndpoint(Transition, Transition->FromSection))
+	{
 		return nullptr;
 	}
 
@@ -42,9 +96,12 @@ UMovieSceneSection* UMovieSceneAnimMixerTransitionExtensions::GetFromSection(UMo
 
 UMovieSceneSection* UMovieSceneAnimMixerTransitionExtensions::GetToSection(UMovieSceneAnimTransitionSectionBase* Transition)
 {
-	if (!Transition)
+	if (!CheckTransitionAccess(Transition, false) || !Transition)
 	{
-		FFrame::KismetExecutionMessage(TEXT("Cannot call GetToSection on a null transition"), ELogVerbosity::Error);
+		return nullptr;
+	}
+	if (!CheckTransitionEndpoint(Transition, Transition->ToSection))
+	{
 		return nullptr;
 	}
 
@@ -55,15 +112,24 @@ UMovieSceneAnimTransitionSectionBase* UMovieSceneAnimMixerTransitionExtensions::
 	UMovieSceneAnimTransitionSectionBase* Transition,
 	TSubclassOf<UMovieSceneAnimTransitionSectionBase> NewTransitionClass)
 {
-	if (!Transition)
+	if (!CheckTransitionAccess(Transition, true, true) || !Transition)
 	{
-		FFrame::KismetExecutionMessage(TEXT("Cannot call ChangeTransitionType on a null transition"), ELogVerbosity::Error);
 		return nullptr;
 	}
 
 	if (!NewTransitionClass)
 	{
-		FFrame::KismetExecutionMessage(TEXT("Cannot call ChangeTransitionType with a null class"), ELogVerbosity::Error);
+		UE::MovieSceneAnimMixerScripting::Private::RaiseScriptError(TEXT("ChangeTransitionType: NewTransitionClass is a null class"));
+		return nullptr;
+	}
+	if (!UE::MovieSceneAnimMixerScripting::Private::IsClassVisible(NewTransitionClass.Get()))
+	{
+		UE::MovieSceneAnimMixerScripting::Private::RaiseScriptError(TEXT("The transition class is not visible in this editor"));
+		return nullptr;
+	}
+	if (NewTransitionClass->HasAnyClassFlags(CLASS_Abstract))
+	{
+		UE::MovieSceneAnimMixerScripting::Private::RaiseScriptError(TEXT("The transition class must be nonabstract"));
 		return nullptr;
 	}
 
@@ -73,10 +139,22 @@ UMovieSceneAnimTransitionSectionBase* UMovieSceneAnimMixerTransitionExtensions::
 		return Transition;
 	}
 
-	UMovieSceneAnimationMixerTrack* MixerTrack = Cast<UMovieSceneAnimationMixerTrack>(Transition->GetTypedOuter<UMovieSceneAnimationMixerTrack>());
-	if (!MixerTrack)
+	UMovieSceneAnimationMixerTrack* MixerTrack = CastChecked<UMovieSceneAnimationMixerTrack>(Transition->GetOuter());
+	if (!Transition->FromSection || !Transition->ToSection
+		|| Transition->FromSection->GetOuter() != MixerTrack
+		|| Transition->ToSection->GetOuter() != MixerTrack
+		|| !MixerTrack->GetAllSections().Contains(Transition->FromSection)
+		|| !MixerTrack->GetAllSections().Contains(Transition->ToSection))
 	{
-		FFrame::KismetExecutionMessage(TEXT("ChangeTransitionType: transition does not belong to a mixer track"), ELogVerbosity::Error);
+		UE::MovieSceneAnimMixerScripting::Private::RaiseScriptError(TEXT("ChangeTransitionType requires a valid transition between sections on its mixer track"));
+		return nullptr;
+	}
+
+	// A detached transition is only acted on while the track holds no other transition for its sections.
+	const bool bDetached = !MixerTrack->GetAllSections().Contains(Transition);
+	if (bDetached && MixerTrack->FindTransitionForPair(Transition->FromSection, Transition->ToSection))
+	{
+		UE::MovieSceneAnimMixerScripting::Private::RaiseScriptError(TEXT("The transition does not belong to a live animation mixer track"));
 		return nullptr;
 	}
 
@@ -91,15 +169,29 @@ UMovieSceneAnimTransitionSectionBase* UMovieSceneAnimMixerTransitionExtensions::
 		CopiedBlendChannel = *OldBlendChannel;
 	}
 
+	// One undo step covers the removal and the replacement. A failed replacement puts the original back, and
+	// cancels the transaction only when this call opened it.
+	const bool bOwnsTransaction = !GEditor || !GEditor->IsTransactionActive();
+	FScopedTransaction Transaction(NSLOCTEXT("MovieSceneAnimMixerTransitionExtensions", "ChangeTransitionType", "Change Transition Type"));
+
 	// Remove the old transition from the track
 	MixerTrack->Modify();
-	MixerTrack->RemoveSection(*Transition);
+	if (!bDetached)
+	{
+		MixerTrack->UMovieSceneTrack::RemoveSection(*Transition);
+	}
 
 	// Create the replacement transition
 	UMovieSceneAnimTransitionSectionBase* NewTransition = MixerTrack->CreateTransitionSectionOfType(FromSection, ToSection, NewTransitionClass);
 	if (!NewTransition)
 	{
-		FFrame::KismetExecutionMessage(TEXT("ChangeTransitionType: failed to create new transition (sections may no longer overlap)"), ELogVerbosity::Error);
+		// The original transition goes back so a failed change leaves the sections' transition intact.
+		MixerTrack->UMovieSceneTrack::AddSection(*Transition);
+		if (bOwnsTransaction)
+		{
+			Transaction.Cancel();
+		}
+		UE::MovieSceneAnimMixerScripting::Private::RaiseScriptError(TEXT("ChangeTransitionType: failed to create new transition (sections may no longer overlap)"));
 		return nullptr;
 	}
 

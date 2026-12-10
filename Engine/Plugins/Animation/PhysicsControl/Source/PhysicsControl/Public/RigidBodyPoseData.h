@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 #pragma once
 
 #include "CoreMinimal.h"
@@ -14,21 +15,7 @@ namespace UE
 namespace PhysicsControl
 {
 
-//======================================================================================================================
-struct FOutputBoneData
-{
-	FOutputBoneData()
-		: CompactPoseBoneIndex(INDEX_NONE), CompactPoseParentBoneIndex(INDEX_NONE)
-		, BodyIndex(0), ParentBodyIndex(0)
-	{}
-
-	TArray<FCompactPoseBoneIndex> BoneIndicesToParentBody;
-	FCompactPoseBoneIndex CompactPoseBoneIndex;
-	FCompactPoseBoneIndex CompactPoseParentBoneIndex;
-	int32 BodyIndex; // Index into Bodies - will be the same index as into the joints
-	int32 ParentBodyIndex;
-};
-
+using FOutputBoneData = UE::Anim::RigidBody::FOutputBoneData;
 
 //======================================================================================================================
 // Caches the pose for RigidBodyWithControl

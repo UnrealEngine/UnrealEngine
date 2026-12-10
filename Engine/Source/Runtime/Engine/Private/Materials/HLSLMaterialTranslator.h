@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 /*=============================================================================
 	HLSLMaterialTranslator.h: Translates material expressions into HLSL code.
 =============================================================================*/
@@ -574,6 +575,8 @@ protected:
 	bool GetParameterOverrideValueForCurrentFunction(EMaterialParameterType ParameterType, FName ParameterName, FMaterialParameterMetadata& OutResult) const;
 
 	bool IsMaterialPropertyUsed(EMaterialProperty Property, int32 PropertyChunkIndex, const FLinearColor& ReferenceValue, int32 NumComponents) const;
+	bool TryGetConstantChunkValue(const FShaderCodeChunk& Chunk, FLinearColor& OutValue) const;
+	bool IsConstantChunkEqualTo(const FShaderCodeChunk& Chunk, const FLinearColor& ReferenceValue, int32 NumComponents) const;
 
 	// only used by GetMaterialShaderCode()
 	// @param Index ECompiledMaterialProperty or EMaterialProperty
@@ -1028,7 +1031,6 @@ protected:
 	virtual int32 VirtualTextureUniform(FName ParameterName, int32 TextureIndex, int32 VectorIndex, UE::Shader::EValueType Type) override;
 	virtual int32 VirtualTextureWorldToUV(int32 WorldPositionIndex, int32 P0, int32 P1, int32 P2, EPositionOrigin PositionOrigin) override;
 	virtual int32 VirtualTextureUnpack(int32 CodeIndex0, int32 CodeIndex1, int32 CodeIndex2, int32 P0, EVirtualTextureUnpackType UnpackType) override;
-	virtual int32 VirtualTextureCustomData() override;
 
 	virtual int32 ExternalTexture(const FGuid& ExternalTextureGuid) override;
 	virtual int32 ExternalTexture(UTexture* InTexture, int32& TextureReferenceIndex) override;
@@ -1210,7 +1212,6 @@ protected:
 	virtual int32 GetCloudSampleAltitudeInLayer() override;
 	virtual int32 GetCloudSampleNormAltitudeInLayer() override;
 	virtual int32 GetCloudSampleShadowSampleDistance() override;
-	virtual int32 GetVolumeSampleConservativeDensity() override;
 	virtual int32 GetCloudEmptySpaceSkippingSphereCenterWorldPosition() override;
 	virtual int32 GetCloudEmptySpaceSkippingSphereRadius() override;
 
@@ -1333,6 +1334,7 @@ protected:
 	virtual int32 SubstrateAddParameterBlendingBSDFCoverageToNormalMixCodeChunk(int32 ACodeChunk, int32 BCodeChunk) override;
 	virtual int32 SubstrateVerticalLayeringParameterBlendingBSDFCoverageToNormalMixCodeChunk(int32 TopCodeChunk) override;
 	virtual int32 SubstrateHorizontalMixingParameterBlendingBSDFCoverageToNormalMixCodeChunk(int32 BackgroundCodeChunk, int32 ForegroundCodeChunk, int32 HorizontalMixCodeChunk) override;
+	virtual int32 ToonProfileParameter(FName ParameterName, UToonProfile* DefaultToonProfile) override;
 
 	/**
 	 * Adds code to return a random value shared by all geometry for any given instanced static mesh

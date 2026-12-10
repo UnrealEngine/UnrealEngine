@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "SAnimOverrideDetailsView.h"
 
@@ -48,27 +49,27 @@ namespace UE::ControlRigEditor
 		ProxyPropertyToControl = {
 			{
 				TEXT("DisplayName"),
-				TEXT("Settings->DisplayName"),
+				TEXT("TopologyControlSettings->DisplayName"),
 			},
 			{
 				TEXT("Shape->bVisible"),
-				TEXT("Settings->bShapeVisible"),
+				TEXT("TopologyControlSettings->bShapeVisible"),
 			},
 			{
 				TEXT("Shape->Name"),
-				TEXT("Settings->ShapeName"),
+				TEXT("ShapeName"),
 			},
 			{
 				TEXT("Shape->Color"),
-				TEXT("Settings->ShapeColor"),
+				TEXT("ShapeColor"),
 			},
 			{
 				TEXT("Shape->Transform"),
-				TEXT("Settings->ShapeTransform"),
+				TEXT("ShapeTransform"),
 			},
 			{
 				TEXT("Rotation"),
-				TEXT("Settings->ShapeTransform->Rotation"),
+				TEXT("ShapeTransform->Rotation"),
 			}
 		};
 		
@@ -85,7 +86,7 @@ namespace UE::ControlRigEditor
 			DetailsViewArgs.bCustomNameAreaLocation = true;
 			DetailsViewArgs.NameAreaSettings = FDetailsViewArgs::HideNameArea;
 			DetailsViewArgs.bAllowMultipleTopLevelObjects = true;
-			DetailsViewArgs.bShowScrollBar = false;
+			DetailsViewArgs.bShowScrollBar = true;
 		}
 		
 		const TSharedPtr<IDetailsView> DetailsView = FModuleManager::GetModuleChecked<FPropertyEditorModule>("PropertyEditor").CreateDetailView(DetailsViewArgs);
@@ -175,18 +176,21 @@ namespace UE::ControlRigEditor
 		}
 		FString PropertyPathString = Property->GetName();
 		
-		TMap<FString, int32> PropertyNameStack;
+		TMap<FPropertyChangeEventContainerKey, int32> PropertyNameStack;
 		PropertyChangedEvent.GetArrayIndicesPerObject(0, PropertyNameStack);
 		if (PropertyNameStack.Num() > 0)
 		{
 			TArray<FString> PropertyNames;
-			PropertyNameStack.GetKeys(PropertyNames);
-			for(int32 Index = 0; Index < PropertyNames.Num(); Index++)
+			for (const TPair<FPropertyChangeEventContainerKey, int32>& Entry : PropertyNameStack)
 			{
-				const int32 ArrayIndex = PropertyNameStack.FindChecked(PropertyNames[Index]);
-				if(ArrayIndex != INDEX_NONE)
+				const FString ContainerName = FString(Entry.Key.GetContainerName());
+				if (Entry.Value != INDEX_NONE)
 				{
-					PropertyNames[Index] = FString::Printf(TEXT("%s[%d]"), *PropertyNames[Index], ArrayIndex);
+					PropertyNames.Add(FString::Printf(TEXT("%s[%d]"), *ContainerName, Entry.Value));
+				}
+				else
+				{
+					PropertyNames.Add(ContainerName);
 				}
 			}
 			Algo::Reverse(PropertyNames);
@@ -226,8 +230,8 @@ namespace UE::ControlRigEditor
 							{
 								if(const URigHierarchyController* Controller = Hierarchy->GetController())
 								{
+									FRigControlSettings Settings = Hierarchy->MakeControlSettings(ControlElement);
 									// copy the settings from proxy to element
-									FRigControlSettings Settings = ControlElement->Settings;
 									const FText DisplayNameText = Proxy->GetDisplayNameText();
 									Settings.DisplayName = DisplayNameText.IsEmpty() ? FName(NAME_None) : FName(*DisplayNameText.ToString());
 									Proxy->Shape.Configure(Settings);
@@ -237,15 +241,24 @@ namespace UE::ControlRigEditor
 								if(UControlRigOverrideAsset* DefaultOverrideAsset = GetOrCreateOverrideAsset(ControlRig))
 								{
 									DefaultOverrideAsset->Modify();
+									// Shape data fields (ShapeName, ShapeColor, ShapeTransform) live on FRigControlShapeData,
+									// not on FRigControlElement. Route them to the correct struct and subject pointer.
+									const bool bIsShapeDataPath = IsShapeDataPath(PropertyPathString);
+									const UStruct* SubjectStruct = bIsShapeDataPath
+										? FRigControlShapeData::StaticStruct()
+										: FRigControlElement::StaticStruct();
+									const void* SubjectPtr = bIsShapeDataPath
+										? static_cast<const void*>(&Hierarchy->GetControlSettingsShapeData(ControlElement))
+										: static_cast<const void*>(ControlElement);
 									if(FControlRigOverrideValue* Override = DefaultOverrideAsset->Overrides.Find(PropertyPathString, ControlElement->GetFName()))
 									{
-										(void)Override->SetFromSubject(ControlElement, FRigControlElement::StaticStruct());
+										(void)Override->SetFromSubject(SubjectPtr, SubjectStruct);
 									}
 									else
 									{
-										DefaultOverrideAsset->Overrides.FindOrAdd(FControlRigOverrideValue(PropertyPathString, FRigControlElement::StaticStruct(), ControlElement, ControlElement->GetFName()));
+										DefaultOverrideAsset->Overrides.FindOrAdd(FControlRigOverrideValue(PropertyPathString, SubjectStruct, SubjectPtr, ControlElement->GetFName()));
 									}
-									
+
 									DefaultOverrideAsset->BroadcastChanged();
 								}
 							}
@@ -339,8 +352,10 @@ namespace UE::ControlRigEditor
 		MapPropertyFromProxyToControl(PropertyPathString);
 		TArray<UControlRig*> AffectedControlRigs;
 		TArray<UControlRigOverrideAsset*> AffectedAssets;
+		
+		const bool bIsShapeDataPath = IsShapeDataPath(PropertyPathString);
 		InSubject.ForEach<UAnimDetailsProxyBase>(
-			[InSubject, PropertyPathString, &AffectedAssets, &AffectedControlRigs](const FOverrideStatusObjectHandle<UAnimDetailsProxyBase>& InControlsProxy)
+			[InSubject, PropertyPathString, bIsShapeDataPath, &AffectedAssets, &AffectedControlRigs](const FOverrideStatusObjectHandle<UAnimDetailsProxyBase>& InControlsProxy)
 			{
 				if(InSubject.HasPropertyPath())
 				{
@@ -353,13 +368,23 @@ namespace UE::ControlRigEditor
 					{
 						if(UControlRigOverrideAsset* DefaultOverrideAsset = GetOrCreateOverrideAsset(ControlRig))
 						{
-							const FControlRigOverrideValue Value(PropertyPathString, FRigControlElement::StaticStruct(), ControlElement, ControlElement->GetFName());
-							if(Value.IsValid())
+							// Shape data fields live on FRigControlShapeData, not FRigControlElement.
+							const UStruct* SubjectStruct = bIsShapeDataPath
+								? FRigControlShapeData::StaticStruct()
+								: FRigControlElement::StaticStruct();
+							if (URigHierarchy* Hierarchy = ControlRig->GetHierarchy())
 							{
-								DefaultOverrideAsset->Modify();
-								DefaultOverrideAsset->Overrides.Add(Value);
-								AffectedControlRigs.AddUnique(ControlRig);
-								AffectedAssets.AddUnique(DefaultOverrideAsset);
+								const void* SubjectPtr = bIsShapeDataPath
+									? static_cast<const void*>(&Hierarchy->GetControlSettingsShapeData(ControlElement))
+									: static_cast<const void*>(ControlElement);
+								const FControlRigOverrideValue Value(PropertyPathString, SubjectStruct, SubjectPtr, ControlElement->GetFName());
+								if(Value.IsValid())
+								{
+									DefaultOverrideAsset->Modify();
+									DefaultOverrideAsset->Overrides.Add(Value);
+									AffectedControlRigs.AddUnique(ControlRig);
+									AffectedAssets.AddUnique(DefaultOverrideAsset);
+								}
 							}
 						}
 					}
@@ -415,6 +440,13 @@ namespace UE::ControlRigEditor
 			AffectedAsset->BroadcastChanged();
 		}
 		return FReply::Handled();
+	}
+
+	bool SAnimOverrideDetailsView::IsShapeDataPath(const FString& InMappedPath) const
+	{
+		return InMappedPath == TEXT("ShapeName")
+			|| InMappedPath == TEXT("ShapeColor")
+			|| InMappedPath.StartsWith(TEXT("ShapeTransform"));
 	}
 
 	void SAnimOverrideDetailsView::MapPropertyFromProxyToControl(FString& InOutPropertyPath) const

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Widgets/SceneOutlinerWidget.h"
 
@@ -28,7 +29,6 @@
 #include "TedsOutlinerMode.h"
 #include "TedsOutlinerModeSettings.h"
 #include "TedsOutlinerImpl.h"
-#include "Columns/TedsActorComponentCompatibilityColumns.h"
 #include "Columns/TedsActorWorldPartitionColumns.h"
 #include "EditorActorFolders.h"
 #include "Editor.h"
@@ -42,6 +42,7 @@
 #include "Elements/Columns/TypedElementPackageColumns.h"
 #include "Elements/Columns/TypedElementSelectionColumns.h"
 #include "Elements/Framework/TypedElementSelectionSet.h"
+#include "TedsActorTableNames.h"
 #include "Factories/TedsEditorHierarchyFactory.h"
 #include "Framework/Application/SlateApplication.h"
 #include "LevelInstance/ILevelInstanceEditorModule.h"
@@ -198,10 +199,12 @@ TSharedPtr<SWidget> FTedsSceneOutlinerWidgetConstructor::CreateWidget(UE::Editor
 
 	GetOnItemDoubleClick(Params);
 	GetOnCanPopulate(Params);
+	GetOnGetSceneOutlinerMenuContext(Params);
 	GetInitializeOptionsMenuExtender(Params, DataStorage);
 	GetExpansionStateBridge(Params);
 	GetAdditionalObserverQueries(Params);
 	GetOnCustomAddToToolbar(Params, DataStorage);
+	GetOnCustomAddToBanner(Params, DataStorage, DataStorageUi);
 
 	GetOnRegisterInteractiveFilters(Params, DataStorage);
 
@@ -270,7 +273,7 @@ void FTedsSceneOutlinerWidgetConstructor::GetSceneOutlinerInitializationOptions(
 	InitOptions.FilterBarOptions.bHasFilterBar = true;
 	InitOptions.bShowTransient = true;
 
-	const FSceneOutlinerModule& SceneOutlinerModule = FModuleManager::LoadModuleChecked<FSceneOutlinerModule>("SceneOutliner");
+	const FSceneOutlinerModule& SceneOutlinerModule = FModuleManager::LoadModuleChecked<FSceneOutlinerModule>(SceneOutlinerModuleName);
 	SceneOutlinerModule.CreateActorBrowserColumns(InitOptions);
 
 	// Similar to what is done in SLevelEditor::CreateSceneOutliner, bind a callback that adjusts 
@@ -383,6 +386,7 @@ void FTedsSceneOutlinerWidgetConstructor::GetFilters(UE::Editor::DataStorage::IC
 void FTedsSceneOutlinerWidgetConstructor::GetShowOptionsFilters(UE::Editor::DataStorage::ICoreProvider* DataStorage, TMap<FName, TSharedPtr<UE::Editor::Outliner::FTedsOutlinerFilter>>& Filters) const
 {
 	using namespace UE::Editor::Outliner;
+	using namespace UE::Editor::DataStorage::ActorCompatibility;
 
 	auto IsLevelALevelInstance = [](const FTypedElementLevelColumn& LevelColumn, const FTypedElementWorldColumn& WorldColumn)
 	{
@@ -409,7 +413,7 @@ void FTedsSceneOutlinerWidgetConstructor::GetShowOptionsFilters(UE::Editor::Data
 			LOCTEXT("ToggleHideTemporaryObjectsToolTip", "When enabled, hides temporary/run-time objects."),
 		NAME_None,
 		nullptr,
-		[DataStorage, IsLevelALevelInstance](TConstQueryContext<SingleRowInfo, CurrentTableInfo> Context, const FTypedElementWorldColumn& WorldColumn)
+		[DataStorage, IsLevelALevelInstance](TConstQueryContext<CurrentRowInfo, CurrentTableInfo> Context, const FTypedElementWorldColumn& WorldColumn)
 	 	{
 			if (DataStorage)
 			{
@@ -445,7 +449,7 @@ void FTedsSceneOutlinerWidgetConstructor::GetShowOptionsFilters(UE::Editor::Data
 		LOCTEXT("ToggleHideLevelInstancesToolTip", "When enabled, hides all level instance content."),
 		NAME_None,
 		nullptr,
-		[DataStorage, IsLevelALevelInstance](TConstQueryContext<SingleRowInfo, CurrentTableInfo> Context, const FTypedElementWorldColumn& WorldColumn)
+		[DataStorage, IsLevelALevelInstance](TConstQueryContext<CurrentRowInfo, CurrentTableInfo> Context, const FTypedElementWorldColumn& WorldColumn)
 		 {
 			if (DataStorage)
 			{
@@ -486,7 +490,7 @@ void FTedsSceneOutlinerWidgetConstructor::GetShowOptionsFilters(UE::Editor::Data
 		LOCTEXT("ToggleShowOnlyCurrentLevelToolTip", "When enabled, only shows objects that are in the Current Level."),
 		NAME_None,
 		nullptr,
-		[DataStorage](TConstQueryContext<SingleRowInfo, CurrentTableInfo> Context)
+		[DataStorage](TConstQueryContext<CurrentRowInfo, CurrentTableInfo> Context)
 		 {
 			if (DataStorage)
 			{
@@ -534,8 +538,8 @@ void FTedsSceneOutlinerWidgetConstructor::GetShowOptionsFilters(UE::Editor::Data
 		DataStorage->RegisterQuery(
 			Select()
 			.Where()
-			.None<FActorComponentTypeTag>()
-			.Compile()), 
+			.None(DataStorage->GetTagForTable(ActorComponentTableName))
+			.Compile()),
 		true,
 		true
 		));
@@ -773,6 +777,61 @@ void FTedsSceneOutlinerWidgetConstructor::GetOnCanPopulate(UE::Editor::Outliner:
 	});
 }
 
+void FTedsSceneOutlinerWidgetConstructor::GetOnGetSceneOutlinerMenuContext(UE::Editor::Outliner::FTedsOutlinerParams& OutlinerParams)
+{
+	using namespace UE::Editor::DataStorage;
+	using namespace UE::Editor::Outliner;
+	
+	OutlinerParams.OnGetSceneOutlinerMenuContext = FOnGetSceneOutlinerMenuContext::CreateLambda(
+		[](SSceneOutliner* SceneOutliner, ICoreProvider* Storage, RowHandle OutlinerRow)
+		{
+			USceneOutlinerMenuContext* SceneOutlinerMenuContext = NewObject<USceneOutlinerMenuContext>();
+			SceneOutlinerMenuContext->SceneOutliner = StaticCastSharedRef<SSceneOutliner>(SceneOutliner->AsShared());
+			SceneOutlinerMenuContext->bShowParentTree = SceneOutliner->GetSharedData().bShowParentTree;
+
+			const TArray<FSceneOutlinerTreeItemPtr> SelectedItems = SceneOutliner->GetTree().GetSelectedItems();
+			SceneOutlinerMenuContext->NumSelectedItems = SelectedItems.Num();
+		
+			if (Storage)
+			{
+				for (const FSceneOutlinerTreeItemPtr& Item : SelectedItems)
+				{
+					const FTedsOutlinerTreeItem* TedsItem = Item.IsValid() ? Item->CastTo<FTedsOutlinerTreeItem>() : nullptr;
+					if (!TedsItem)
+					{
+						continue;
+					}
+
+					const RowHandle Row = TedsItem->GetRowHandle();
+					if (Row == InvalidRowHandle)
+					{
+						continue;
+					}
+
+					if (Storage->HasColumns<FFolderTag>(Row))
+					{
+						++SceneOutlinerMenuContext->NumSelectedFolders;
+					}
+					if (Storage->HasColumns<FWorldTag>(Row))
+					{
+						++SceneOutlinerMenuContext->NumWorldsSelected;
+					}
+				}
+
+				// Resolve the world this outliner represents from the outliner row, mirroring GetRootObject().
+				if (const FTypedElementWorldColumn* WorldColumn = Storage->GetColumn<FTypedElementWorldColumn>(OutlinerRow))
+				{
+					if (const UWorld* World = WorldColumn->World.Get())
+					{
+						SceneOutlinerMenuContext->bRepresentingGameWorld = World->IsGameWorld();
+						SceneOutlinerMenuContext->bRepresentingPartitionedWorld = World->IsPartitionedWorld();
+					}
+				}
+			}
+			return SceneOutlinerMenuContext;
+		});
+}
+
 void FTedsSceneOutlinerWidgetConstructor::GetInitializeOptionsMenuExtender(UE::Editor::Outliner::FTedsOutlinerParams& OutlinerParams, UE::Editor::DataStorage::ICoreProvider* DataStorage)
 {
 	using namespace UE::Editor::Outliner;
@@ -866,7 +925,7 @@ void FTedsSceneOutlinerWidgetConstructor::GetExpansionStateBridge(UE::Editor::Ou
 					return Storage->HasColumns<FExpandedInUITag>(Row);
 				}
 				// Actor have to check their default expansion state in the AActor class
-				else if (Storage->HasColumns<FTypedElementActorTag>(Row))
+				else if (Storage->IsInTable(Row, ActorCompatibility::StandardActorTableName))
 				{
 					if (FTypedElementUObjectColumn* ObjectColumn = Storage->GetColumn<FTypedElementUObjectColumn>(Row))
 					{
@@ -991,6 +1050,56 @@ void FTedsSceneOutlinerWidgetConstructor::GetOnCustomAddToToolbar(UE::Editor::Ou
 }
 
 
+void FTedsSceneOutlinerWidgetConstructor::GetOnCustomAddToBanner(UE::Editor::Outliner::FTedsOutlinerParams& OutlinerParams,
+	UE::Editor::DataStorage::ICoreProvider* DataStorage, UE::Editor::DataStorage::IUiProvider* DataStorageUi)
+{
+	using namespace UE::Editor::DataStorage;
+	using namespace UE::Editor::Outliner;
+	
+	OutlinerParams.OnCustomAddToBanner = FOnCustomAddToBanner::CreateLambda(
+		[](TSharedPtr<SVerticalBox> Banner, ICoreProvider* Storage, IUiProvider* StorageUi, RowHandle OutlinerRow)
+		{
+			if (!Storage || !StorageUi || !Banner.IsValid())
+			{
+				return;
+			}
+
+			const RowHandle BannerPurposeRow = StorageUi->FindPurpose(
+				IUiProvider::FPurposeInfo(SceneOutlinerModuleName, "Banner", NAME_None).GeneratePurposeID());
+			if (!Storage->IsRowAvailable(BannerPurposeRow))
+			{
+				return;
+			}
+
+			TArray<TWeakObjectPtr<const UScriptStruct>> NoColumns;
+			StorageUi->CreateWidgetConstructors(BannerPurposeRow, IUiProvider::EMatchApproach::ExactMatch, NoColumns, FMetaDataView(),
+				[Storage, StorageUi, Banner, OutlinerRow]
+				(IUiProvider::FWidgetConstructorPtr Constructor, TConstArrayView<TWeakObjectPtr<const UScriptStruct>>)
+				{
+					if (!Constructor || !Storage || !StorageUi)
+					{
+						return true;
+					}
+
+					const RowHandle BannerWidgetRow = Storage->AddRow(StorageUi->GetWidgetTable());
+					Storage->AddColumn(BannerWidgetRow, FTypedElementRowReferenceColumn{ .Row = OutlinerRow });
+					if (TSharedPtr<SWidget> BannerWidget = StorageUi->ConstructWidget(BannerWidgetRow, *Constructor, FMetaDataView()))
+					{
+						Banner->AddSlot()
+						.AutoHeight()
+						[
+							BannerWidget.ToSharedRef()
+						];
+					}
+					else
+					{
+						Storage->RemoveRow(BannerWidgetRow);
+					}
+					return true;
+				});
+		});
+}
+
 bool FTedsSceneOutlinerWidgetConstructor::ShowRowHandleColumn() const
 {
 	return bShowTedsOutlinerRowHandles;
@@ -1052,7 +1161,7 @@ TMap<FName, TVariant<UE::Editor::DataStorage::QueryHandle, UE::Editor::DataStora
 			{
 				FName("UncontrolledAssetsFilter"),
 				TVariant<QueryHandle, TConstQueryFunction<bool>>( TInPlaceType<TConstQueryFunction<bool>>(),
-					BuildConstQueryFunction<bool>([DataStorage](TConstQueryContext<RowBatchInfo> Context, TResult<bool>& Result,
+					BuildConstQueryFunction<bool>([DataStorage](TConstQueryContext<CurrentBatchInfo> Context, TResult<bool>& Result,
 						TConstBatch<FTypedElementPackageReference> PackageRefColumns)
 					{
 						Context.ForEachRow([&Result, DataStorage](RowHandle Row, const FTypedElementPackageReference& PackageRefColumn)
@@ -1120,7 +1229,7 @@ void FTedsSceneOutlinerWidgetConstructor::AddAlertFilters(UE::Editor::DataStorag
 		LOCTEXT("WarningFilterTooltip", "Only show items that have a warning."),
 		NAME_None,
 		AlertFilterCategory,
-		[](TConstQueryContext<RowBatchInfo> Context, TResult<bool>& Result, TConstBatch<FTedsAlertColumn> AlertColumns)
+		[](TConstQueryContext<CurrentBatchInfo> Context, TResult<bool>& Result, TConstBatch<FTedsAlertColumn> AlertColumns)
 		{
 			Context.ForEachRow([&Result](RowHandle Row, const FTedsAlertColumn& AlertColumn)
 			{
@@ -1135,7 +1244,7 @@ void FTedsSceneOutlinerWidgetConstructor::AddAlertFilters(UE::Editor::DataStorag
 		LOCTEXT("ErrorFilterTooltip", "Only show items that have an error."),
 		NAME_None,
 		AlertFilterCategory,
-		[](TConstQueryContext<RowBatchInfo> Context, TResult<bool>& Result, TConstBatch<FTedsAlertColumn> AlertColumns)
+		[](TConstQueryContext<CurrentBatchInfo> Context, TResult<bool>& Result, TConstBatch<FTedsAlertColumn> AlertColumns)
 		{
 			Context.ForEachRow([&Result](RowHandle Row, const FTedsAlertColumn& AlertColumn)
 			{
@@ -1187,7 +1296,7 @@ void FTedsSceneOutlinerWidgetConstructor::AddSCCFilters(UE::Editor::DataStorage:
 		LOCTEXT("CheckedOutFilterTooltip", "Only show items that you have checked out or pending for add."),
 		NAME_None,
 		SCCFilterCategory,
-		BuildConstQueryFunction<bool>([DataStorage](TConstQueryContext<RowBatchInfo> Context, TResult<bool>& Result,
+		BuildConstQueryFunction<bool>([DataStorage](TConstQueryContext<CurrentBatchInfo> Context, TResult<bool>& Result,
 			TConstBatch<FTypedElementPackageReference> PackageRefColumns)
 		{
 			Context.ForEachRow([&Result, DataStorage](RowHandle Row, const FTypedElementPackageReference& PackageRefColumn)
@@ -1211,7 +1320,7 @@ void FTedsSceneOutlinerWidgetConstructor::AddSCCFilters(UE::Editor::DataStorage:
 		LOCTEXT("NotCurrentFilterTooltip", "Only show items that have a new revision available."),
 		NAME_None,
 		SCCFilterCategory,
-		BuildConstQueryFunction<bool>([DataStorage](TConstQueryContext<RowBatchInfo> Context, TResult<bool>& Result,
+		BuildConstQueryFunction<bool>([DataStorage](TConstQueryContext<CurrentBatchInfo> Context, TResult<bool>& Result,
 			TConstBatch<FTypedElementPackageReference> PackageRefColumns)
 		{
 			Context.ForEachRow([&Result, DataStorage](RowHandle Row, const FTypedElementPackageReference& PackageRefColumn)
@@ -1235,7 +1344,7 @@ void FTedsSceneOutlinerWidgetConstructor::AddSCCFilters(UE::Editor::DataStorage:
 		LOCTEXT("CheckedOutByOthersFilterTooltip", "Only show items that are checked out by someone else."),
 		NAME_None,
 		SCCFilterCategory,
-		BuildConstQueryFunction<bool>([DataStorage](TConstQueryContext<RowBatchInfo> Context, TResult<bool>& Result,
+		BuildConstQueryFunction<bool>([DataStorage](TConstQueryContext<CurrentBatchInfo> Context, TResult<bool>& Result,
 			TConstBatch<FTypedElementPackageReference> PackageRefColumns)
 		{
 			Context.ForEachRow([&Result, DataStorage](RowHandle Row, const FTypedElementPackageReference& PackageRefColumn)
@@ -1249,6 +1358,54 @@ void FTedsSceneOutlinerWidgetConstructor::AddSCCFilters(UE::Editor::DataStorage:
 					}
 				}
 				Result.Add(Row, bIsExternallyEdited);
+			}, PackageRefColumns);
+		})));
+
+	// Add a filter for items that are in conflict
+	Filters.Add(MakeShared<UE::Editor::Outliner::FTedsOutlinerFilter>(
+		"InConflict",
+		LOCTEXT("InConflictFilterName", "In Conflict"),
+		LOCTEXT("InConflictFilterTooltip", "Only show items that are in conflict."),
+		NAME_None,
+		SCCFilterCategory,
+		BuildConstQueryFunction<bool>([DataStorage](TConstQueryContext<CurrentBatchInfo> Context, TResult<bool>& Result,
+			TConstBatch<FTypedElementPackageReference> PackageRefColumns)
+		{
+			Context.ForEachRow([&Result, DataStorage](RowHandle Row, const FTypedElementPackageReference& PackageRefColumn)
+			{
+				bool bIsInConflict = false;
+				if (DataStorage)
+				{
+					if (const FSccStateColumn* SccState = DataStorage->GetColumn<FSccStateColumn>(PackageRefColumn.Row))
+					{
+						bIsInConflict = SccState->Modification == ESCCModification::Conflicted;
+					}
+				}
+				Result.Add(Row, bIsInConflict);
+			}, PackageRefColumns);
+		})));
+
+	// Add a filter for items that have merged changes
+	Filters.Add(MakeShared<UE::Editor::Outliner::FTedsOutlinerFilter>(
+		"IsMerged",
+		LOCTEXT("IsMergedFilterName", "Is Merged"),
+		LOCTEXT("IsMergedFilterTooltip", "Only show items that have merged changes."),
+		NAME_None,
+		SCCFilterCategory,
+		BuildConstQueryFunction<bool>([DataStorage](TConstQueryContext<CurrentBatchInfo> Context, TResult<bool>& Result,
+			TConstBatch<FTypedElementPackageReference> PackageRefColumns)
+		{
+			Context.ForEachRow([&Result, DataStorage](RowHandle Row, const FTypedElementPackageReference& PackageRefColumn)
+			{
+				bool bIsMerged = false;
+				if (DataStorage)
+				{
+					if (const FSccStateColumn* SccState = DataStorage->GetColumn<FSccStateColumn>(PackageRefColumn.Row))
+					{
+						bIsMerged = SccState->bIsMerged;
+					}
+				}
+				Result.Add(Row, bIsMerged);
 			}, PackageRefColumns);
 		})));
 }
@@ -1314,7 +1471,7 @@ FTedsSceneOutlinerCurrentDataLayerFilter::FTedsSceneOutlinerCurrentDataLayerFilt
 	LOCTEXT("ToggleShowOnlyCurrentDataLayers", "Only in any Current Data Layers"),
 	LOCTEXT("ToggleShowOnlyCurrentDataLayersToolTip", "When enabled, only shows Actors that are in any Current Data Layers."),
 	UE::Editor::DataStorage::Queries::BuildConstQueryFunction<bool>(
-	[this](UE::Editor::DataStorage::Queries::TConstQueryContext<UE::Editor::DataStorage::Queries::SingleRowInfo,
+	[this](UE::Editor::DataStorage::Queries::TConstQueryContext<UE::Editor::DataStorage::Queries::CurrentRowInfo,
 		UE::Editor::DataStorage::Queries::CurrentTableInfo> Context, const FTypedElementWorldColumn& WorldColumn)
 		{
 			using namespace UE::Editor::DataStorage;
@@ -1383,7 +1540,7 @@ void FTedsSceneOutlinerWidgetConstructor::GetOnRegisterInteractiveFilters(UE::Ed
 				FSceneOutlinerFilter::EDefaultBehaviour::Pass,
 				FTedsOutlinerTreeItem::FInteractivePredicate::CreateLambda([DataStorage](const RowHandle InRow) -> bool
 				{
-					if (!DataStorage)
+					if (!DataStorage || DataStorage->HasColumns<FLevelInstanceTag>(InRow))
 					{
 						return true;
 					}
@@ -1434,7 +1591,7 @@ void FTedsSceneOutlinerWidgetConstructor::GetOnRegisterInteractiveFilters(UE::Ed
 					{
 						return false;
 					}
-					if (DataStorage->HasColumns<FTypedElementActorTag>(InRow))
+					if (DataStorage->IsInTable(InRow, ActorCompatibility::StandardActorTableName))
 					{
 						// The LI Actor should remain editable
 						if (DataStorage->HasColumns<FLevelInstanceTag>(InRow)
@@ -1460,7 +1617,7 @@ FTedsSceneOutlinerCurrentContentBundleFilter::FTedsSceneOutlinerCurrentContentBu
 	LOCTEXT("ToggleShowOnlyCurrentContentBundle", "Only in Current Content Bundle"),
 	LOCTEXT("ToggleShowOnlyCurrentContentBundleToolTip", "When enabled, only shows Actors that are in the Current Content Bundle."),
 	UE::Editor::DataStorage::Queries::BuildConstQueryFunction<bool>(
-	[this](UE::Editor::DataStorage::Queries::TConstQueryContext<UE::Editor::DataStorage::Queries::SingleRowInfo,
+	[this](UE::Editor::DataStorage::Queries::TConstQueryContext<UE::Editor::DataStorage::Queries::CurrentRowInfo,
 		UE::Editor::DataStorage::Queries::CurrentTableInfo> Context, const FTypedElementWorldColumn& WorldColumn)
 		{
 			using namespace UE::Editor::DataStorage;

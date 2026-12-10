@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "MassSubsystemBase.h"
 #include "HAL/IConsoleManager.h"
@@ -28,7 +29,7 @@ namespace UE::Mass
 
 	namespace Private
 	{
-		/** 
+		/**
 		 * A helper function calling PostInitialize and OnWorldBeginPlay for the given subsystem, provided the world has already begun play.
 		 * @see UMassSubsystemBase::HandleLateCreation for more detail
 		 */
@@ -72,7 +73,7 @@ bool UMassSubsystemBase::AreRuntimeMassSubsystemsAllowed(UObject* Outer)
 	return UE::Mass::Private::bRuntimeSubsystemsEnabled;
 }
 
-bool UMassSubsystemBase::ShouldCreateSubsystem(UObject* Outer) const 
+bool UMassSubsystemBase::ShouldCreateSubsystem(UObject* Outer) const
 {
 	return UMassSubsystemBase::AreRuntimeMassSubsystemsAllowed(Outer) && Super::ShouldCreateSubsystem(Outer);
 }

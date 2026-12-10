@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "InstancedStaticMesh/ISMInstanceDataSceneProxy.h"
 #include "InstancedStaticMesh/ISMInstanceUpdateChangeSet.h"
@@ -22,7 +23,6 @@ FISMCInstanceDataSceneProxy::FISMCInstanceDataSceneProxy(FStaticShaderPlatform I
 	: ShaderPlatform(InShaderPlatform)
 	, FeatureLevel(InFeatureLevel) 
 {
-	bUseLegacyRenderingPath = !UseGPUScene(ShaderPlatform);
 }
 
 struct FReorderTableIndexRemap
@@ -361,6 +361,7 @@ void FISMCInstanceDataSceneProxy::Update(FISMInstanceUpdateChangeSet&& ChangeSet
 				const int32 FromIndex =  InstanceIdIndexMap.IdToIndex(InstanceId);
 
 				ProxyData.InstanceToPrimitiveRelative[ToIndex] = ProxyData.InstanceToPrimitiveRelative[FromIndex];
+				CondMove(ProxyData.Flags.bHasPerInstanceDynamicData, ProxyData.PrevInstanceToPrimitiveRelative, FromIndex, ToIndex);
 				CondMove(ProxyData.Flags.bHasPerInstanceCustomData, ProxyData.InstanceCustomData, FromIndex, ToIndex, ProxyData.NumCustomDataFloats);
 				CondMove(ProxyData.Flags.bHasPerInstanceRandom, ProxyData.InstanceRandomIDs, FromIndex, ToIndex);
 				CondMove(ProxyData.Flags.bHasPerInstanceLMSMUVBias, ProxyData.InstanceLightShadowUVBias, FromIndex, ToIndex);
@@ -513,7 +514,6 @@ void FISMCInstanceDataSceneProxyLegacyReordered::BuildFromLegacyData(TUniquePtr<
 	check(bLegacyReordered || InLegacyInstanceReorderTable.IsEmpty());
 	LegacyInstanceReorderTable = MoveTemp(InLegacyInstanceReorderTable);
 
-	check(!bUseLegacyRenderingPath);
 	FInstanceSceneDataBuffers::FAccessTag AccessTag(PointerHash(this));
 	FInstanceSceneDataBuffers::FWriteView ProxyData = InstanceSceneDataBuffers.BeginWriteAccess(AccessTag);
 
@@ -618,296 +618,4 @@ void FISMCInstanceDataSceneProxyLegacyReordered::UpdatePrimitiveTransform(FISMIn
 	}
 
 	TestAndApplyInstanceBufferSizeFixup(ChangeSet.PostUpdateNumInstances);
-}
-
-FISMCInstanceDataSceneProxyNoGPUScene::FISMCInstanceDataSceneProxyNoGPUScene(FStaticShaderPlatform InShaderPlatform, ERHIFeatureLevel::Type InFeatureLevel, bool bInLegacyReordered) 
-	: FISMCInstanceDataSceneProxyLegacyReordered(InShaderPlatform, InFeatureLevel, bInLegacyReordered)
-{
-}
-
-FISMCInstanceDataSceneProxyNoGPUScene::~FISMCInstanceDataSceneProxyNoGPUScene()
-{
-	ReleaseStaticMeshInstanceBuffer();
-}
-
-template <typename IndexRemapType>
-void FISMCInstanceDataSceneProxyNoGPUScene::ApplyDataChanges(FISMInstanceUpdateChangeSet &ChangeSet, const IndexRemapType &IndexRemap, int32 PostUpdateNumInstances, FInstanceSceneDataBuffers::FWriteView &ProxyData, FStaticMeshInstanceData &LegacyInstanceData)
-{
-	ProxyData.NumCustomDataFloats = ChangeSet.Flags.bHasPerInstanceCustomData ? ChangeSet.NumCustomDataFloats : 0;
-	LegacyInstanceData.AllocateInstances(PostUpdateNumInstances, ProxyData.NumCustomDataFloats, GIsEditor ? EResizeBufferFlags::AllowSlackOnGrow|EResizeBufferFlags::AllowSlackOnReduce : EResizeBufferFlags::None, false); // In Editor always permit overallocation, to prevent too much realloc
-
-	ProxyData.PrimitiveToRelativeWorld = ChangeSet.PrimitiveToRelativeWorld;
-	ProxyData.PrimitiveWorldSpaceOffset = ChangeSet.PrimitiveWorldSpaceOffset;
-		
-	check(!ChangeSet.Flags.bHasPerInstanceLocalBounds);
-	// TODO: delta support & always assume all bounds changed, and that there is in fact only one
-	ProxyData.InstanceLocalBounds = MoveTemp(ChangeSet.InstanceLocalBounds);
-
-	// TODO: DISP - Fix me (this comment came along from FPrimitiveSceneProxy::SetInstanceLocalBounds and is probably still true...)
-	const FVector3f PadExtent = GetLocalBoundsPadExtent(ProxyData.PrimitiveToRelativeWorld, ChangeSet.AbsMaxDisplacement);
-	for (FRenderBounds& Bounds : ProxyData.InstanceLocalBounds)
-	{
-		Bounds.Min -= PadExtent;
-		Bounds.Max += PadExtent;
-	}
-
-	// TODO: Dont bother for delta updates perhaps since it didnt use to work anyway, though now we are potentially doing more of that...
-	TArray<float> InstanceRandomIDs;
-	// Delayed per instance random generation, moves it off the GT and RT, but still sucks
-	if (ChangeSet.Flags.bHasPerInstanceRandom)
-	{
-		// TODO: only need to process added instances? No help for ISM since the move path would be taken.
-		// TODO: OTOH for HISM there is no meaningful data, so just skipping and letting the SetNumZeroed fill in the blanks is fine.
-		InstanceRandomIDs.SetNumZeroed(PostUpdateNumInstances);
-		if (ChangeSet.GeneratePerInstanceRandomIds)
-		{
-			ChangeSet.GeneratePerInstanceRandomIds(InstanceRandomIDs);
-		}
-	}
-
-	// unpack transform deltas
-	// TODO: Only do if requested / needed
-	ProxyData.InstanceToPrimitiveRelative.SetNumUninitialized(PostUpdateNumInstances);
-	auto TransformDelta = ChangeSet.GetTransformDelta();
-	for (auto It = TransformDelta.GetIterator(); It; ++It)
-	{
-		int32 PackedIndex = It.GetItemIndex();
-		int32 InstanceIndex = It.GetIndex();
-
-		if (IndexRemap.RemapDestIndex(InstanceIndex))
-		{
-			LegacyInstanceData.SetInstance(InstanceIndex, ChangeSet.Transforms[PackedIndex].ToMatrix44f(), ChangeSet.Flags.bHasPerInstanceRandom ? InstanceRandomIDs[InstanceIndex] : 0.0f);
-
-			// TODO: Only do if requested / needed
-			FRenderTransform LocalToPrimitiveRelativeWorld = ChangeSet.Transforms[PackedIndex] * ChangeSet.PrimitiveToRelativeWorld;
-			// Remove shear
-			LocalToPrimitiveRelativeWorld.Orthogonalize();
-			ProxyData.InstanceToPrimitiveRelative[InstanceIndex] = LocalToPrimitiveRelativeWorld;
-		}
-	}
-
-	if (ChangeSet.Flags.bHasPerInstanceCustomData)
-	{
-		auto CustomDataDelta = ChangeSet.GetCustomDataDelta();
-		for (auto It = CustomDataDelta.GetIterator(); It; ++It)
-		{
-			int32 PackedIndex = It.GetItemIndex();
-			int32 InstanceIndex = It.GetIndex();
-			if (IndexRemap.RemapDestIndex(InstanceIndex))
-			{
-				for (int32 j = 0; j < ProxyData.NumCustomDataFloats; ++j)
-				{
-					LegacyInstanceData.SetInstanceCustomData(InstanceIndex, j, ChangeSet.PerInstanceCustomData[PackedIndex * ProxyData.NumCustomDataFloats + j]);
-				}
-			}
-		}
-	}
-	if (ChangeSet.Flags.bHasPerInstanceLMSMUVBias)
-	{
-		auto InstanceLightShadowUVBiasDelta = ChangeSet.GetInstanceLightShadowUVBiasDelta();
-		for (auto It = InstanceLightShadowUVBiasDelta.GetIterator(); It; ++It)
-		{
-			int32 PackedIndex = It.GetItemIndex();
-			int32 InstanceIndex = It.GetIndex();
-			if (IndexRemap.RemapDestIndex(InstanceIndex))
-			{
-				FVector4f Packed = ChangeSet.InstanceLightShadowUVBias[PackedIndex];
-				FVector2D LightmapUVBias = FVector2D(Packed.X, Packed.Y);
-				FVector2D ShadowmapUVBias = FVector2D(Packed.Z, Packed.W);
-
-				LegacyInstanceData.SetInstanceLightMapData(InstanceIndex, LightmapUVBias, ShadowmapUVBias);
-			}
-		}
-	}
-
-#if WITH_EDITOR
-	if (ChangeSet.Flags.bHasPerInstanceEditorData)
-	{
-		auto InstanceEditorDataDelta = ChangeSet.GetInstanceEditorDataDelta();
-		for (auto It = InstanceEditorDataDelta.GetIterator(); It; ++It)
-		{
-			int32 PackedIndex = It.GetItemIndex();
-			int32 InstanceIndex = It.GetIndex();
-			if (IndexRemap.RemapDestIndex(InstanceIndex))
-			{
-				FColor HitProxyColor;
-				bool bSelected;
-				FInstanceEditorData::Unpack(ChangeSet.InstanceEditorData[PackedIndex], HitProxyColor, bSelected);
-
-				LegacyInstanceData.SetInstanceEditorData(InstanceIndex, HitProxyColor, bSelected);
-			}
-		}
-	}
-
-	// replace the HP container.
-	if (ChangeSet.HitProxyContainer)
-	{
-		HitProxyContainer = MoveTemp(ChangeSet.HitProxyContainer);
-	}
-#endif
-}
-
-FStaticMeshInstanceBuffer* FISMCInstanceDataSceneProxyNoGPUScene::GetLegacyInstanceBuffer() 
-{ 
-	if (bUseLegacyRenderingPath)
-	{
-		// Must sync to be sure the build is complete
-		InstanceDataUpdateTaskInfo.WaitForUpdateCompletion();
-		return LegacyInstanceBuffer.Get(); 
-	}
-	return nullptr;
-}
-
-void FISMCInstanceDataSceneProxyNoGPUScene::Update(FISMInstanceUpdateChangeSet&& ChangeSet)
-{
-	check(!ChangeSet.IsFullUpdate());
-
-	check(bLegacyReordered || ChangeSet.LegacyInstanceReorderTable.IsEmpty());
-
-	DecStatCounters();
-
-	FInstanceSceneDataBuffers::FAccessTag AccessTag(PointerHash(this));
-	FInstanceSceneDataBuffers::FWriteView ProxyData = InstanceSceneDataBuffers.BeginWriteAccess(AccessTag);
-
-	ProxyData.Flags = ChangeSet.Flags;
-	// Handle deletions before updating the data.
-	{
-		FReorderTableIndexRemap IndexRemapOld(LegacyInstanceReorderTable, LegacyInstanceBuffer->GetNumInstances());
-
-		// HISMTODO: move to own implementation
-		ProxyData.VisibleInstances.SetNum(ChangeSet.PostUpdateNumInstances, true);
-		ProxyData.Flags.bHasPerInstanceVisible = true;
-		for (auto It = ChangeSet.InstanceAttributeTracker.GetRemovedIterator(); It; ++It)
-		{
-			// This is somewhat nonintuitive, but the current instance->index map is where we retain knowledge of where the instance used to be placed (in the component address space at last update)
-			int32 InstanceIndex = InstanceIdIndexMap.IdToIndex(FPrimitiveInstanceId{It.GetIndex()});
-			if (IndexRemapOld.RemapDestIndex(InstanceIndex))
-			{
-				LOG_INST_DATA(TEXT("Update/HideInstance, ID: %d, IDX: %d"), It.GetIndex(), InstanceIndex);
-				LegacyInstanceBuffer->InstanceData->NullifyInstance(InstanceIndex);
-			}
-		}
-	}
-
-	UpdateIdMapping(ChangeSet, FIdentityIndexRemap());
-	check(bLegacyReordered || ChangeSet.PostUpdateNumInstances == InstanceIdIndexMap.GetMaxInstanceIndex());
-
-	LegacyInstanceReorderTable = MoveTemp(ChangeSet.LegacyInstanceReorderTable);
-	FReorderTableIndexRemap IndexRemap(LegacyInstanceReorderTable, ChangeSet.PostUpdateNumInstances);
-
-	ApplyDataChanges(ChangeSet, IndexRemap, ChangeSet.PostUpdateNumInstances, ProxyData, *LegacyInstanceBuffer->InstanceData.Get());
-
-	InstanceSceneDataBuffers.EndWriteAccess(AccessTag);
-
-	LegacyInstanceBuffer->SetFlushToGPUPending();
-		
-	IncStatCounters();
-}
-
-void FISMCInstanceDataSceneProxyNoGPUScene::Build(FISMInstanceUpdateChangeSet&& ChangeSet)
-{
-	DecStatCounters();
-	check(ChangeSet.IsFullUpdate());
-	checkSlow(!ChangeSet.GetTransformDelta().IsDelta());
-	checkSlow(!ChangeSet.GetCustomDataDelta().IsDelta() || (!ChangeSet.Flags.bHasPerInstanceCustomData && ChangeSet.GetCustomDataDelta().IsEmpty()));
-	checkSlow(!ChangeSet.GetInstanceLightShadowUVBiasDelta().IsDelta() || ChangeSet.GetInstanceLightShadowUVBiasDelta().IsEmpty());
-#if WITH_EDITOR
-	checkSlow(!ChangeSet.GetInstanceEditorDataDelta().IsDelta() || ChangeSet.GetInstanceEditorDataDelta().IsEmpty());
-#endif
-
-	check(bLegacyReordered || ChangeSet.LegacyInstanceReorderTable.IsEmpty());
-
-	UpdateIdMapping(ChangeSet, FIdentityIndexRemap());
-	check(bLegacyReordered || ChangeSet.PostUpdateNumInstances == InstanceIdIndexMap.GetMaxInstanceIndex());
-
-	LegacyInstanceReorderTable = MoveTemp(ChangeSet.LegacyInstanceReorderTable);
-
-	FInstanceSceneDataBuffers::FAccessTag AccessTag(PointerHash(this));
-	FInstanceSceneDataBuffers::FWriteView ProxyData = InstanceSceneDataBuffers.BeginWriteAccess(AccessTag);
-	ProxyData.Flags = ChangeSet.Flags;
-
-	FStaticMeshInstanceData LegacyInstanceData(/*bInUseHalfFloat = */true);
-	FReorderTableIndexRemap IndexRemap(LegacyInstanceReorderTable, ChangeSet.PostUpdateNumInstances);
-	ApplyDataChanges(ChangeSet, IndexRemap, ChangeSet.PostUpdateNumInstances, ProxyData, LegacyInstanceData);
-	InstanceSceneDataBuffers.EndWriteAccess(AccessTag);
-
-	// Is there is a reorder table and it does not have the same number as the instances, some must be hidden
-	if (bLegacyReordered && !LegacyInstanceReorderTable.IsEmpty())
-	{
-		TBitArray<> HiddenInstances;
-		HiddenInstances.SetNum(ChangeSet.PostUpdateNumInstances, true);
-		for (int32 InstanceIndex : LegacyInstanceReorderTable)
-		{
-			if (InstanceIndex != INDEX_NONE)
-			{
-				HiddenInstances[InstanceIndex]  = false;
-			}
-		}
-		for (TConstSetBitIterator<> BitIt(HiddenInstances); BitIt; ++BitIt)
-		{
-			LegacyInstanceData.NullifyInstance(BitIt.GetIndex());
-		}
-	}
-
-	// no need to provide CPU access sice we don't use this on the renderer any more, also no need to defer since we only create this data when actually needed.
-	// TODO: strip out those flags & associated logic
-	if (!LegacyInstanceBuffer)
-	{
-		LegacyInstanceBuffer = MakeUnique<FStaticMeshInstanceBuffer>(FeatureLevel, false);
-	}
-	LegacyInstanceBuffer->InitFromPreallocatedData(LegacyInstanceData);
-	LegacyInstanceBuffer->SetFlushToGPUPending();
-
-	IncStatCounters();
-}
-
-void FISMCInstanceDataSceneProxyNoGPUScene::BuildFromLegacyData(TUniquePtr<FStaticMeshInstanceData>&& InExternalLegacyData, const FRenderBounds & InstanceLocalBounds, TArray<int32>&& InLegacyInstanceReorderTable)
-{
-	ExternalLegacyData = MoveTemp(InExternalLegacyData);
-	LegacyInstanceReorderTable = MoveTemp(InLegacyInstanceReorderTable);
-
-	// NEW_INSTANCE_DATA_PATH_TODO: May not want to do this for every ISM, just those that actually have DF or anything else that will be accessed on the CPU?
-	{
-		FInstanceSceneDataBuffers::FAccessTag AccessTag(PointerHash(this));
-		FInstanceSceneDataBuffers::FWriteView ProxyData = InstanceSceneDataBuffers.BeginWriteAccess(AccessTag);
-		ProxyData.InstanceLocalBounds = MakeArrayView(&InstanceLocalBounds, 1);
-		UpdateInstancesTransforms(ProxyData, *ExternalLegacyData);
-		InstanceSceneDataBuffers.EndWriteAccess(AccessTag);
-	}
-
-	if (!LegacyInstanceBuffer)
-	{
-		LegacyInstanceBuffer = MakeUnique<FStaticMeshInstanceBuffer>(FeatureLevel, false);
-	}	
-	// Note: this passes ownership of the contained data
-	LegacyInstanceBuffer->InitFromPreallocatedData(*ExternalLegacyData);
-	LegacyInstanceBuffer->SetFlushToGPUPending();
-}
-
-void FISMCInstanceDataSceneProxyNoGPUScene::UpdatePrimitiveTransform(FISMInstanceUpdateChangeSet&& ChangeSet)
-{
-	check(LegacyInstanceBuffer && LegacyInstanceBuffer->GetNumInstances() == LegacyInstanceBuffer->GetNumInstances() || InstanceSceneDataBuffers.GetNumInstances() == 0);
-
-	if (LegacyInstanceBuffer)
-	{
-		FInstanceSceneDataBuffers::FAccessTag AccessTag(PointerHash(this));
-		FInstanceSceneDataBuffers::FWriteView ProxyData = InstanceSceneDataBuffers.BeginWriteAccess(AccessTag);
-		ProxyData.PrimitiveToRelativeWorld = ChangeSet.PrimitiveToRelativeWorld;
-		ProxyData.PrimitiveWorldSpaceOffset = ChangeSet.PrimitiveWorldSpaceOffset;
-		UpdateInstancesTransforms(ProxyData, *LegacyInstanceBuffer->InstanceData.Get());
-		InstanceSceneDataBuffers.EndWriteAccess(AccessTag);
-	}
-}
-
-void FISMCInstanceDataSceneProxyNoGPUScene::ReleaseStaticMeshInstanceBuffer()
-{
-	if (LegacyInstanceBuffer)
-	{
-		ENQUEUE_RENDER_COMMAND(FReleasePerInstanceRenderData)(
-			[LegacyInstanceBufferRt = MoveTemp(LegacyInstanceBuffer)](FRHICommandList& RHICmdList) mutable
-			{
-				LegacyInstanceBufferRt->ReleaseResource();
-				LegacyInstanceBufferRt.Reset();
-			});
-	}
 }

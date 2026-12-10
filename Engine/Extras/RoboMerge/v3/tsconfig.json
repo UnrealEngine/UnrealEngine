@@ -1,13 +1,16 @@
 {
   "compilerOptions": {
-    "moduleResolution": "node",
+    "moduleResolution": "node16",
     "types": ["node"],
     "lib": ["esnext"],
     "target": "esnext",
-    "module": "commonjs",
+    "module": "node20",
 
+    "rootDir": "./src",
     "outDir": "./dist",
-    "baseUrl": "./src",
+    "paths": {
+      "common/*": ["./src/common/*"]
+    },
 
     "inlineSources": true,
     "inlineSourceMap": true,
@@ -16,14 +19,11 @@
     "experimentalDecorators": true,
     "preserveConstEnums": true,
     "removeComments": false,
-    
-    "noImplicitAny": true,
-    "strictNullChecks": true,    
-    "alwaysStrict": true,
+
+    "strict": true,
     "forceConsistentCasingInFileNames": true,
     "noFallthroughCasesInSwitch": true,
     "noImplicitReturns": true,
-    "noImplicitThis": true,
     "noUnusedLocals": true,
     "noUnusedParameters": true
   },

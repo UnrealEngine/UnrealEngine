@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "UObject/PackageFileSummary.h"
 
@@ -48,6 +49,45 @@ static void FixCorruptEngineVersion(const FPackageFileVersion& ObjectVersion, FE
 	{
 		Version.Set(4, 26, 0, Version.GetChangelist(), Version.GetBranch());
 	}
+}
+
+static void PackOffsetTableOffset(int32& LegacyFileVersion, uint32 OffsetTableOffset)
+{
+	if (OffsetTableOffset == 0)
+	{
+		return;
+	}
+
+	if (LegacyFileVersion >= 0 || LegacyFileVersion < -256)
+	{
+		return;
+	}
+
+	check(OffsetTableOffset < FPackageFileSummary::OffsetTableOffsetMax);
+	LegacyFileVersion = 0x8000'0000 | (OffsetTableOffset << 8) | (LegacyFileVersion & 0xff);
+}
+
+static uint32 UnpackOffsetTableOffset(int32& LegacyFileVersion)
+{
+	if (LegacyFileVersion == 0x0000'00f7)
+	{
+		// fix up a few packages that would have written a zero-offset
+		LegacyFileVersion |= 0xffff'ff00;
+	}
+
+	if (LegacyFileVersion >= 0)
+	{
+		return 0;
+	}
+
+	uint32 Offset = uint32(LegacyFileVersion) >> 8;
+	if (Offset == 0x00ff'ffff)
+	{
+		return 0;
+	}
+
+	LegacyFileVersion = 0xffff'ff00 | (LegacyFileVersion & 0xff);
+	return Offset & 0x007f'ffff;
 }
 
 void operator<<(FStructuredArchive::FSlot Slot, FPackageFileSummary& Sum)
@@ -114,7 +154,10 @@ void operator<<(FStructuredArchive::FSlot Slot, FPackageFileSummary& Sum)
 		*/
 		const int32 CurrentLegacyFileVersion = -9;
 		int32 LegacyFileVersion = CurrentLegacyFileVersion;
+
+		PackOffsetTableOffset(LegacyFileVersion, Sum.OffsetTableOffset);
 		Record << SA_VALUE(TEXT("LegacyFileVersion"), LegacyFileVersion);
+		Sum.OffsetTableOffset = UnpackOffsetTableOffset(LegacyFileVersion);
 
 		if (BaseArchive.IsLoading())
 		{

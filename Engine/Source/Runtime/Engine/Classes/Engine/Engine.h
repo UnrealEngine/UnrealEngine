@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -2459,11 +2460,6 @@ public:
 
 	ENGINE_API bool HandleShowLogCommand( const TCHAR* Cmd, FOutputDevice& Ar );
 
-	// Only compile in when STATS is set
-#if STATS
-	ENGINE_API bool HandleDumpParticleMemCommand( const TCHAR* Cmd, FOutputDevice& Ar );
-#endif
-
 #if WITH_DUMPGPU
 	ENGINE_API bool HandleDumpGPUCommand( const TCHAR* Cmd, FOutputDevice& Ar );
 #endif
@@ -2482,7 +2478,6 @@ public:
 	ENGINE_API bool HandleDumpConsoleCommandsCommand( const TCHAR* Cmd, FOutputDevice& Ar, UWorld* InWorld );
 	ENGINE_API bool HandleDumpAvailableResolutionsCommand( const TCHAR* Cmd, FOutputDevice& Ar );
 	ENGINE_API bool HandleAnimSeqStatsCommand( const TCHAR* Cmd, FOutputDevice& Ar );
-	ENGINE_API bool HandleCountDisabledParticleItemsCommand( const TCHAR* Cmd, FOutputDevice& Ar );
 	ENGINE_API bool HandleViewnamesCommand( const TCHAR* Cmd, FOutputDevice& Ar );
 	ENGINE_API bool HandleFreezeStreamingCommand( const TCHAR* Cmd, FOutputDevice& Ar, UWorld* InWorld );		// Smedis
 	ENGINE_API bool HandleFreezeAllCommand( const TCHAR* Cmd, FOutputDevice& Ar, UWorld* InWorld );			// Smedis
@@ -2506,25 +2501,20 @@ public:
 	ENGINE_API bool HandleListSkeletalMeshesCommand(const TCHAR* Cmd, FOutputDevice& Ar);
 	ENGINE_API bool HandleListAnimsCommand(const TCHAR* Cmd, FOutputDevice& Ar);
 	ENGINE_API bool HandleRemoteTextureStatsCommand( const TCHAR* Cmd, FOutputDevice& Ar );
-	ENGINE_API bool HandleListParticleSystemsCommand( const TCHAR* Cmd, FOutputDevice& Ar );
 	ENGINE_API bool HandleListSpawnedActorsCommand( const TCHAR* Cmd, FOutputDevice& Ar, UWorld* InWorld );
 	ENGINE_API bool HandleLogoutStatLevelsCommand( const TCHAR* Cmd, FOutputDevice& Ar, UWorld* InWorld );
 	ENGINE_API virtual void WriteMemReportMetadata( FOutputDevice& Ar, UWorld* InWorld );
 	ENGINE_API bool HandleMemReportCommand( const TCHAR* Cmd, FOutputDevice& Ar, UWorld* InWorld );
 	ENGINE_API bool HandleMemReportDeferredCommand( const TCHAR* Cmd, FOutputDevice& Ar, UWorld* InWorld );
 	ENGINE_API bool HandleSkeletalMeshReportCommand(const TCHAR* Cmd, FOutputDevice& Ar, UWorld* InWorld);
-	ENGINE_API bool HandleParticleMeshUsageCommand( const TCHAR* Cmd, FOutputDevice& Ar );
-	ENGINE_API bool HandleDumpParticleCountsCommand( const TCHAR* Cmd, FOutputDevice& Ar );
 	ENGINE_API bool HandleListLoadedPackagesCommand( const TCHAR* Cmd, FOutputDevice& Ar );
 	ENGINE_API bool HandleMemCommand( const TCHAR* Cmd, FOutputDevice& Ar );
 	ENGINE_API bool HandleDebugCommand( const TCHAR* Cmd, FOutputDevice& Ar );
 	ENGINE_API bool HandleMergeMeshCommand( const TCHAR* Cmd, FOutputDevice& Ar, UWorld* InWorld );
 	ENGINE_API bool HandleContentComparisonCommand( const TCHAR* Cmd, FOutputDevice& Ar );
-	ENGINE_API bool HandleTogglegtPsysLODCommand( const TCHAR* Cmd, FOutputDevice& Ar );
 	ENGINE_API bool HandleObjCommand( const TCHAR* Cmd, FOutputDevice& Ar );
 	ENGINE_API bool HandleTestslateGameUICommand( const TCHAR* Cmd, FOutputDevice& Ar );
 	ENGINE_API bool HandleDirCommand( const TCHAR* Cmd, FOutputDevice& Ar );
-	ENGINE_API bool HandleTrackParticleRenderingStatsCommand( const TCHAR* Cmd, FOutputDevice& Ar );
 	ENGINE_API bool HandleDumpAllocatorStats( const TCHAR* Cmd, FOutputDevice& Ar );
 	ENGINE_API bool HandleHeapCheckCommand( const TCHAR* Cmd, FOutputDevice& Ar );
 	ENGINE_API bool HandleToggleOnscreenDebugMessageDisplayCommand( const TCHAR* Cmd, FOutputDevice& Ar );
@@ -3837,7 +3827,8 @@ public:
 		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		checkSlow(IsThisNotNull(this, "UEngine::GetEditorSubsystemBase"));
 		PRAGMA_ENABLE_DEPRECATION_WARNINGS
-		return EngineSubsystemCollection.GetSubsystem<UEngineSubsystem>(SubsystemClass);
+		UEngineSubsystem* Subsystem = EngineSubsystemCollection.GetSubsystem<UEngineSubsystem>(SubsystemClass);
+		return Subsystem ? Subsystem : HandleMissingEngineSubsystem(SubsystemClass);
 	}
 
 	/**
@@ -3849,8 +3840,27 @@ public:
 		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		checkSlow(IsThisNotNull(this, "UEngine::GetEditorSubsystem"));
 		PRAGMA_ENABLE_DEPRECATION_WARNINGS
-		return EngineSubsystemCollection.GetSubsystem<TSubsystemClass>(TSubsystemClass::StaticClass());
+		TSubsystemClass* Subsystem = EngineSubsystemCollection.GetSubsystem<TSubsystemClass>(TSubsystemClass::StaticClass());
+		return Subsystem ? Subsystem : Cast<TSubsystemClass>(HandleMissingEngineSubsystem(TSubsystemClass::StaticClass()));
 	}
+
+protected:
+	/**
+	 * Called when a lookup finds no engine subsystem of the given class. Returns nullptr here; a subclass can override it to
+	 * supply one, e.g. by creating it on first request. Only reached on a miss, so lookups that succeed cost nothing extra.
+	 * Although the lookups are const, an override may create and initialize a subsystem here. Lookups happen on any thread,
+	 * inside ForEachSubsystem and inside other subsystems' Initialize, so an override that creates subsystems must return
+	 * nullptr off the game thread, while the collection is iterating or populating (IsIteratingSubsystems, IsPopulating),
+	 * and once the engine starts tearing its collections down (which those can't detect).
+	 * Creating one on the game thread changes the collection the same way a module starting does, so lookups from other
+	 * threads are no more synchronized against it than they already were against module loads.
+	 */
+	virtual UEngineSubsystem* HandleMissingEngineSubsystem(UClass* SubsystemClass) const
+	{
+		return nullptr;
+	}
+
+public:
 
 	/**
 	 * Get all Subsystems of specified type, this is only necessary for interfaces that can have multiple implementations instanced at a time.

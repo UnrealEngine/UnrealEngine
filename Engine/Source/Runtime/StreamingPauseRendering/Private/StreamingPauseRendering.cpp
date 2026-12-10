@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "StreamingPauseRendering.h"
 #include "Layout/Margin.h"
@@ -7,6 +8,8 @@
 #include "RenderingThread.h"
 #include "Modules/ModuleManager.h"
 #include "EngineGlobals.h"
+#include "Engine/Engine.h"
+#include "Engine/GameViewportClient.h"
 #include "CanvasTypes.h"
 #include "DummyViewport.h"
 #include "Rendering/RenderingCommon.h"
@@ -63,6 +66,14 @@ static TAutoConsoleVariable<int32> CVarRenderLastFrameInStreamingPause(
 	TEXT("If 1 the previous frame is displayed during streaming pause. If zero the screen is left black."),
 	ECVF_RenderThreadSafe);
 
+static TAutoConsoleVariable<int32> CVarStreamingPauseWhenWorldRenderingDisabled(
+	TEXT("r.StreamingPauseWhenWorldRenderingDisabled"),
+	1,
+	TEXT("If 1 a streaming pause also shows its loading screen (the redrawn last frame and a throbber) while the game viewport's world rendering is disabled.\n")
+	TEXT("If 0 such a pause keeps the frame on screen instead. A game's own loading screen disables world rendering, and the redrawn\n")
+	TEXT("last frame then holds neither the world nor that loading screen's widgets, so the pause would show black until it ends."),
+	ECVF_Default);
+
 
 FStreamingPauseRenderingModule::FStreamingPauseRenderingModule()
 	: SceneViewport(nullptr)
@@ -96,6 +107,14 @@ void FStreamingPauseRenderingModule::ShutdownModule()
 
 void FStreamingPauseRenderingModule::BeginStreamingPause( FViewport* GameViewport )
 {
+	// A game loading screen is up: the viewport client would only clear the redrawn frame, and the loading screen's widgets
+	// are not drawn into it, so the movie would replace that loading screen with black and a throbber for the whole pause
+	if (CVarStreamingPauseWhenWorldRenderingDisabled.GetValueOnGameThread() == 0 && GEngine && GEngine->GameViewport
+		&& GEngine->GameViewport->Viewport == GameViewport && GEngine->GameViewport->bDisableWorldRendering)
+	{
+		return;
+	}
+
 	// If a movie is already playing don't bother starting one
 	if (IsMoviePlayerEnabled() && (GetMoviePlayer()->IsInitialized() && !GetMoviePlayer()->IsMovieCurrentlyPlaying()))
 	{

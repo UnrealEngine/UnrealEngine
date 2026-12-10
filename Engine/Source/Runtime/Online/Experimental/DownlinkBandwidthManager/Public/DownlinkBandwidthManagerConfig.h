@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 #pragma once
 #include "CoreMinimal.h"
 
@@ -16,14 +17,11 @@ public:
 
 	UE_API virtual void PostReloadConfig(class FProperty* PropertyThatWasLoaded) override;
 
-	void SetConsoleVariablesFromConfigurables();
+	void SetConfigurableValues();
 
-	// The pass percentage for the user to run the Distribution Manager.
+	// The per platform configurable amount to act as the smallest amount of bandwidth 
+	// to use for preserving gameplay traffic bandwidth availability.
 	UPROPERTY(Config)
-	int32 RolloutPercentage = 0;
-
-	// Enables the application of the distributor's calculated allocations to subscribed systems if percentage check has passed
-	UPROPERTY(Config)
-	bool EnforceDistributionAllocation = false;
+	int32 MinimumGameplayReservedBandwidthInKbps = 500;
 };
 #undef UE_API

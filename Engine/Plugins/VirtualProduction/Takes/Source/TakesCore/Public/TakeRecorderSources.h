@@ -1,9 +1,12 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
 #include "UObject/Object.h"
+#include "UObject/ObjectKey.h"
 #include "Containers/ArrayView.h"
+#include "Containers/Set.h"
 #include "Templates/SubclassOf.h"
 #include "Tickable.h"
 #include "Misc/FrameRate.h"
@@ -33,6 +36,7 @@ struct FTakeRecorderSourcesSettings
 	FString SubSequenceDirectory;
 };
 
+class AActor;
 class UWorld;
 class ULevelSequence;
 class FViewport;
@@ -80,13 +84,18 @@ public:
 	UE_API UTakeRecorderSource* AddSource(TSubclassOf<UTakeRecorderSource> InSourceType);
 
 	/**
-	 * Remove the specified source from this list
+	 * Remove the specified source from this list. Raises a script error and does nothing if the source is null or not in the Sources or PreRecordedSources lists.
 	 *
 	 * @param InSource        The source to remove
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Take Recorder")
 	UE_API void RemoveSource(UTakeRecorderSource* InSource);
 
+	/**
+	 * Clear all sources currently in this object.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Take Recorder")
+	UE_API void ClearSources();
 
 	/**
 	 * Access all the sources stored in this list
@@ -143,6 +152,7 @@ public:
 	DECLARE_MULTICAST_DELEGATE_OneParam(FOnSourceAdded, UTakeRecorderSource* Source);
 	DECLARE_MULTICAST_DELEGATE_OneParam(FOnSourceRemoved, UTakeRecorderSource* Source);
 	DECLARE_MULTICAST_DELEGATE_OneParam(FOnSourceModified, UTakeRecorderSource* Source);
+	DECLARE_MULTICAST_DELEGATE_OneParam(FOnClearSources, UTakeRecorderSources* Sources);
 	
 	/** Multicast delegate for when any source is added. */
 	static UE_API FOnSourceAdded& OnSourceAdded();
@@ -152,6 +162,12 @@ public:
 	
 	/** Multicast delegate for when any source is modified. */
 	static UE_API FOnSourceModified& OnSourceModified();
+
+	/** Multicast delegate for when sources are about to be cleared. */
+	static UE_API FOnClearSources& OnPreClearSources();
+
+	/** Multicast delegate for when sources have been cleared. */
+	static UE_API FOnClearSources& OnPostClearSources();
 	
 private:
 	friend class UE::TakeRecorderSources::FTakeRecorderSourcesModule;
@@ -171,7 +187,17 @@ public:
 	
 	/** Checks if a given actor is possessable given source configuration. */
 	UE_API bool IsActorPossessable(const AActor* InActor) const;
-	
+
+	/**
+	 * Is the given actor recorded by one of the enabled sources in this list? Answered from a cached set, which is dropped
+	 * whenever this list changes, when a recording pass or tick begins, and once per engine frame, and is rebuilt by the next
+	 * query. Not const, and game thread only, because a query can rebuild it.
+	 *
+	 * @param InActor  The actor to look for. Null matches an enabled actor source whose actor has not resolved.
+	 * @return True if an enabled source in this list records InActor.
+	 */
+	UE_API bool IsActorBeingRecorded(const AActor* InActor);
+
 public:
 
 	/*
@@ -241,6 +267,8 @@ private:
 #if WITH_EDITOR
 	/** Called whenever a property is changed on this class */
 	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+
+	UE_API virtual void PostEditUndo() override;
 #endif // WITH_EDITOR
 
 	/** A list of handlers to invoke when the sources list changes */
@@ -268,6 +296,12 @@ private:
 	UE_API void StartRecordingTheseSources(const TArray<UTakeRecorderSource *>& InSources, const FQualifiedFrameTime& CurrentFrameTime);
 
 	UE_API void SetSectionStartTimecode(UMovieSceneSubSection* SubSection, const FTimecode& Timecode, const FQualifiedFrameTime& CurrentFrameTime);
+
+	/** Mark RecordedActors as out of date, so that the next query rebuilds it. */
+	void InvalidateRecordedActorsCache();
+
+	/** Refill RecordedActors from the current source list. */
+	void RebuildRecordedActorsCache();
 
 private:
 
@@ -315,6 +349,18 @@ private:
 
 	/** The last frame time during tick recording */
 	FQualifiedFrameTime CachedFrameTime;
+
+	/**
+	 * The actors recorded by the enabled sources in this list. Keys rather than pointers so that an entry left behind by a
+	 * destroyed actor cannot match an actor that reuses its memory, and so the cache keeps nothing alive.
+	 */
+	TSet<TObjectKey<AActor>> RecordedActors;
+
+	/**
+	 * The GFrameCounter value RecordedActors was built at, or MAX_uint64 when it has been invalidated. Rebuilding once a frame
+	 * covers changes this list is not told about, such as a source's bEnabled or recorded actor being changed directly.
+	 */
+	uint64 RecordedActorsCacheFrame = MAX_uint64;
 };
 
 #undef UE_API

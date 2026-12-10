@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -99,6 +100,9 @@ private:
 	 */
 	UE_API bool PopulateEventQueueView(const UModularRig* InModularRig);
 
+	/** Whole-rig execution time. Exceeds the sum of the rows, which cannot see the rig's own per-event work. */
+	UE_API FText GetTotalDurationText() const;
+
 	TSharedPtr<STreeView<TSharedPtr<FModularRigEventEntry>>> TreeView;
 
 	/** Command list we bind to */
@@ -111,6 +115,8 @@ private:
 	TArray<TSharedPtr<FModularRigEventEntry>> Events;
 	uint32 LastHash = 0;
 	bool bIsSelecting = false;
+	double TotalMicroSeconds = 0.0;
+	TArray<double> TotalMicroSecondsFrames;
 
 	FDelegateHandle OnPreviewHostUpdatedHandle;
 	FDelegateHandle OnControlRigExecutedHandle;

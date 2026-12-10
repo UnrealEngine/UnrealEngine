@@ -1,18 +1,18 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "SPCGEditorGraphEmbeddedSubgraphsView.h"
 
 #include "PCGEditor.h"
 #include "PCGEditorGraph.h"
 #include "PCGEditorStyle.h"
+#include "PCGEditorUtils.h"
 #include "PCGGraph.h"
 #include "Schema/PCGEditorGraphSchema.h"
 
 #include "GraphEditorDragDropAction.h"
 #include "ScopedTransaction.h"
 #include "Misc/MessageDialog.h"
-#include "Serialization/ArchiveReplaceObjectRef.h"
-#include "Serialization/FindObjectReferencers.h"
 #include "Widgets/SBoxPanel.h"
 #include "Widgets/Input/SSearchBox.h"
 #include "Widgets/Text/SInlineEditableTextBlock.h"
@@ -29,7 +29,6 @@ namespace PCGEditorGraphEmbeddedSubgraphsView
 	struct FEmbeddedSubgraphItem
 	{
 		TWeakObjectPtr<UPCGGraph> WeakEmbeddedSubgraph;
-		TWeakPtr<FPCGEditor> WeakEditor;
 		void Delete();
 		void RenameRequest() { OnRenameRequest.ExecuteIfBound(); }
 
@@ -87,46 +86,22 @@ void PCGEditorGraphEmbeddedSubgraphsView::FEmbeddedSubgraphItem::Delete()
 		return;
 	}
 
-	TArray<UObject*> Referencers;
-	// Find all refs
-	for (auto Referencer : TFindObjectReferencers<UPCGGraph>({ EmbeddedSubgraph }, /*PackageToCheck =*/EmbeddedSubgraph->GetPackage(), /*bIgnoreTemplates =*/false))
-	{
-		// Skip outer references
-		if (Referencer.Key->IsIn(Referencer.Value) || Referencer.Value->IsIn(Referencer.Key))
-		{
-			continue;
-		}
-		Referencers.Add(Referencer.Value);
-	}
-
-	TMap<UPCGGraph*, UPCGGraph*> Redirects;
-	Redirects.Add(EmbeddedSubgraph, nullptr);
-
-	FScopedTransaction Transaction(LOCTEXT("DeleteEmbeddedSubgraph", "Delete Embedded Subgraph"));
-	if (!Referencers.IsEmpty())
+	if (!PCGEditorUtils::GetEmbeddedSubgraphReferencers(EmbeddedSubgraph).IsEmpty())
 	{
 		EAppReturnType::Type Ret = FMessageDialog::Open(
 			EAppMsgType::YesNoCancel, LOCTEXT("DeleteWithReferencesMsg", "Embedded subgraph is referenced. Deleting the subgraph will invalidate those subgraph nodes. Are you sure?"),
 			LOCTEXT("DeleteWithReferencesTitle", "Delete embedded subgraph with references?"));
 		if (Ret != EAppReturnType::Yes)
 		{
-			Transaction.Cancel();
 			return;
 		}
-
-		for (UObject* Referencer : Referencers)
-		{
-			Referencer->Modify();
-			FArchiveReplaceObjectRef<UPCGGraph>(Referencer, Redirects);
-		}
 	}
 
-	if (TSharedPtr<FPCGEditor> PCGEditor = WeakEditor.Pin())
+	FText FailReason;
+	if (!PCGEditorUtils::DeleteEmbeddedSubgraph(EmbeddedSubgraph, FailReason, /*bAllowReferenced=*/true))
 	{
-		PCGEditor->CloseDocument(EmbeddedSubgraph);
+		FMessageDialog::Open(EAppMsgType::Ok, FailReason);
 	}
-
-	EmbeddedSubgraph->GetTypedOuter<UPCGGraph>()->DeleteEmbeddedSubgraph(EmbeddedSubgraph);
 }
 
 FReply PCGEditorGraphEmbeddedSubgraphsView::FEmbeddedSubgraphDragDropAction::DroppedOnPanel(const TSharedRef<SWidget>& Panel, const FVector2f& ScreenPosition, const FVector2f& GraphPosition, UEdGraph& Graph)
@@ -271,43 +246,17 @@ void PCGEditorGraphEmbeddedSubgraphsView::SEmbeddedSubgraphRow::OnTextCommitted(
 {
 	if (UPCGGraph* EmbeddedSubgraph = Item->WeakEmbeddedSubgraph.Get())
 	{
-		FScopedTransaction Transaction(PCGEditorGraphEmbeddedSubgraphsView::RenameEmbeddedSubgraphText);
-		EmbeddedSubgraph->Modify();
-		EmbeddedSubgraph->Title = InNewText;
+		FText FailReason;
+		if (!PCGEditorUtils::RenameEmbeddedSubgraph(EmbeddedSubgraph, InNewText, FailReason))
+		{
+			FMessageDialog::Open(EAppMsgType::Ok, FailReason);
+		}
 	}
 }
 
 bool PCGEditorGraphEmbeddedSubgraphsView::SEmbeddedSubgraphRow::OnVerifyTextChanged(const FText& InNewText, FText& OutErrorMessage)
 {
-	const UPCGGraph* EmbeddedSubgraph = Item->WeakEmbeddedSubgraph.Get();
-	if (!EmbeddedSubgraph)
-	{
-		return false;
-	}
-
-	if (InNewText.IsEmpty())
-	{
-		OutErrorMessage = LOCTEXT("EmbeddedSubgraphLabelInvalidError", "Invalid label");
-		return false;
-	}
-
-	if (UPCGGraph* OuterGraph = EmbeddedSubgraph->GetTypedOuter<UPCGGraph>())
-	{
-		for (UPCGGraph* CurrentEmbeddedSubgraph : OuterGraph->GetEmbeddedSubgraphs())
-		{
-			if (CurrentEmbeddedSubgraph != EmbeddedSubgraph && CurrentEmbeddedSubgraph->Title.EqualToCaseIgnored(InNewText))
-			{
-				OutErrorMessage = LOCTEXT("EmbeddedSubgraphLabelAlreadyExistsError", "Local graph with same label already exists");
-				return false;
-			}
-		}
-
-		return true;
-	}
-	else
-	{
-		return false;
-	}
+	return PCGEditorUtils::CanRenameEmbeddedSubgraph(Item->WeakEmbeddedSubgraph.Get(), InNewText, OutErrorMessage);
 }
 
 FReply PCGEditorGraphEmbeddedSubgraphsView::SEmbeddedSubgraphRow::OnDragDetected(const FGeometry&, const FPointerEvent&)
@@ -453,10 +402,9 @@ void SPCGEditorGraphEmbeddedSubgraphsView::RefreshEmbeddedSubgraphsList()
 		{
 			if (FilterText.IsEmpty() || EmbeddedSubgraph->Title.ToString().Contains(FilterTextStr))
 			{
-				Items.Add(MakeShared<PCGEditorGraphEmbeddedSubgraphsView::FEmbeddedSubgraphItem>(EmbeddedSubgraph, PCGEditorPtr));
+				Items.Add(MakeShared<PCGEditorGraphEmbeddedSubgraphsView::FEmbeddedSubgraphItem>(EmbeddedSubgraph));
 			}
 		}
-		
 	}
 	
 	if (ListView.IsValid())

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Components/AudioComponent.h"
 
@@ -11,7 +12,9 @@
 #include "Engine/Engine.h"
 #include "Engine/Texture2D.h"
 #include "Engine/World.h"
+#include "HAL/IConsoleManager.h"
 #include "Kismet/GameplayStatics.h"
+#include "Kismet/KismetSystemLibrary.h"
 #include "Misc/ScopeLock.h"
 #include "Quartz/AudioMixerClockHandle.h"
 #include "Quartz/QuartzSubsystem.h"
@@ -59,6 +62,14 @@ FAutoConsoleVariableRef bCVarAlwaysTakeVoiceSlot(
 	TEXT("default = 1: always forward the request to the audio engine immediately. - 0: attempt to cache play requests on the component until closer to the deadline."),
 	ECVF_Default);
 
+
+static bool bPendingBusSendsUseWeakReferencesCVar = true;
+FAutoConsoleVariableRef CVarPendingBusSendsUseWeakReferences(
+	TEXT("au.AudioComponent.PendingBusSendsUseWeakReferences"),
+	bPendingBusSendsUseWeakReferencesCVar,
+	TEXT("When enabled, bus sends set on an audio component that is not playing take their buses from weak references when the next Play applies them, and a send whose bus was destroyed in the meantime is dropped.\n")
+	TEXT("Disable to restore the previous behaviour, where pending bus sends are applied with the raw bus pointers they were set with."),
+	ECVF_Default);
 
 static int32 WorldlessGetAudioTimeBehaviorCVar = 0;
 FAutoConsoleVariableRef CVarWorldlessGetAudioTimeBehavior(
@@ -108,6 +119,19 @@ namespace AudioComponentPrivate
 			return true;
 		}
 	};
+
+	void ApplyOutputToBusOnly(FActiveSound& ActiveSound, bool bInOutputToBusOnly)
+	{
+		ActiveSound.bHasActiveMainSubmixOutputOverride = true;
+		ActiveSound.bHasActiveSubmixSendRoutingOverride = true;
+		if (bInOutputToBusOnly)
+		{
+			ActiveSound.bHasActiveBusSendRoutingOverride = true;
+			ActiveSound.bEnableBusSendRoutingOverride = true;
+		}
+		ActiveSound.bEnableMainSubmixOutputOverride = !bInOutputToBusOnly;
+		ActiveSound.bEnableSubmixSendRoutingOverride = !bInOutputToBusOnly;
+	}
 } // namespace AudioComponentPrivate
 
 UInitialActiveSoundParams::UInitialActiveSoundParams(const FObjectInitializer& ObjectInitializer)
@@ -518,6 +542,29 @@ void UAudioComponent::PlayQuantized(
 	, float InFadeVolumeLevel
 	, EAudioFaderCurve InFadeCurve)
 {
+	// Behind au.Quartz.RaiseClockHandleScriptErrors (AudioMixer), since these used to return silently.
+	const auto ReportError = [](const FString& Reason)
+	{
+		const FString Message = FString::Printf(TEXT("PlayQuantized: %s"), *Reason);
+		UE_LOGF(LogAudio, Warning, "%ls", *Message);
+		const IConsoleVariable* RaiseErrors = IConsoleManager::Get().FindConsoleVariable(TEXT("au.Quartz.RaiseClockHandleScriptErrors"));
+		if (!RaiseErrors || RaiseErrors->GetBool())
+		{
+			UKismetSystemLibrary::RaiseScriptError(Message);
+		}
+	};
+
+	if (!InClockHandle)
+	{
+		ReportError(TEXT("ClockHandle must not be None"));
+		return;
+	}
+	if (!InClockHandle->DoesClockExist(WorldContextObject))
+	{
+		ReportError(FString::Printf(TEXT("the clock '%s' no longer exists"), *InClockHandle->GetClockName().ToString()));
+		return;
+	}
+
 	//Initialize the tickable object portion of the Audio Component, if it hasn't been initialized already
 	if (!bAlwaysTakeVoiceSlotCVar && !FQuartzTickableObject::IsInitialized())
 	{
@@ -547,12 +594,6 @@ void UAudioComponent::PlayQuantized(
 		NewComponentCommandInfo.CommandID,
 		InClockHandle
 	};
-
-	// Guard against a null clock handle
-	if (InClockHandle == nullptr)
-	{
-		return;
-	}
 
 	// Decide if we need to queue up the command to play at a later date (and not take up a voice slot) or if we can execute the command immediately
 
@@ -871,9 +912,32 @@ void UAudioComponent::PlayInternal(const PlayInternalRequestData& InPlayRequestD
 
 	for (FPendingSourceBusSendInfo& PendingBusSend : PendingBusSends)
 	{
+		if (bPendingBusSendsUseWeakReferencesCVar)
+		{
+			// Nothing kept the buses alive while the send was pending, so take them from the weak copies and drop the send if they are gone
+			PendingBusSend.BusSendInfo.SoundSourceBus = PendingBusSend.WeakSoundSourceBus.Get();
+			PendingBusSend.BusSendInfo.AudioBus = PendingBusSend.WeakAudioBus.Get();
+			if (!PendingBusSend.BusSendInfo.SoundSourceBus && !PendingBusSend.BusSendInfo.AudioBus)
+			{
+				continue;
+			}
+		}
+
 		NewActiveSound.SetSourceBusSend(PendingBusSend.BusSendType, PendingBusSend.BusSendInfo);
 	}
 	PendingBusSends.Reset();
+
+	if (PendingOutputToBusOnly.IsSet())
+	{
+		// Replayed in order, so a true followed by a false leaves bus sends forced on, as it does while playing.
+		if (bPendingBusSendsForcedOn)
+		{
+			AudioComponentPrivate::ApplyOutputToBusOnly(NewActiveSound, true);
+		}
+		AudioComponentPrivate::ApplyOutputToBusOnly(NewActiveSound, PendingOutputToBusOnly.GetValue());
+		PendingOutputToBusOnly.Reset();
+		bPendingBusSendsForcedOn = false;
+	}
 
 	Audio::FVolumeFader& Fader = NewActiveSound.ComponentVolumeFader;
 	Fader.SetVolume(0.0f); // Init to 0.0f to fade as default is 1.0f
@@ -1638,6 +1702,8 @@ void UAudioComponent::SetBusSendEffectInternal(USoundSourceBus* InSourceBus, UAu
 		FPendingSourceBusSendInfo NewPendingSourceBusInfo;
 		NewPendingSourceBusInfo.BusSendInfo = BusSendInfo;
 		NewPendingSourceBusInfo.BusSendType = InBusSendType;
+		NewPendingSourceBusInfo.WeakSoundSourceBus = InSourceBus;
+		NewPendingSourceBusInfo.WeakAudioBus = InAudioBus;
 
 		PendingBusSends.Add(NewPendingSourceBusInfo);
 	}
@@ -1723,21 +1789,43 @@ void UAudioComponent::SetHighPassFilterFrequency(float InHighPassFilterFrequency
 
 void UAudioComponent::SetOutputToBusOnly(bool bInOutputToBusOnly)
 {
-	if (FAudioDevice* AudioDevice = GetAudioDevice())
+	if (IsPlaying())
 	{
-		DECLARE_CYCLE_STAT(TEXT("FAudioThreadTask.SetOutputToBusOnly"), STAT_AudioSetOutputToBusOnly, STATGROUP_AudioThreadCommands);
-		AudioDevice->SendCommandToActiveSounds(AudioComponentID, [bInOutputToBusOnly](FActiveSound& ActiveSound)
+		if (FAudioDevice* AudioDevice = GetAudioDevice())
 		{
-			ActiveSound.bHasActiveMainSubmixOutputOverride = true;
-			ActiveSound.bHasActiveSubmixSendRoutingOverride = true;
-			if (bInOutputToBusOnly)
+			DECLARE_CYCLE_STAT(TEXT("FAudioThreadTask.SetOutputToBusOnly"), STAT_AudioSetOutputToBusOnly, STATGROUP_AudioThreadCommands);
+			AudioDevice->SendCommandToActiveSounds(AudioComponentID, [bInOutputToBusOnly](FActiveSound& ActiveSound)
 			{
-				ActiveSound.bHasActiveBusSendRoutingOverride = true;
-				ActiveSound.bEnableBusSendRoutingOverride = true;
-			}
-			ActiveSound.bEnableMainSubmixOutputOverride = !bInOutputToBusOnly;
-			ActiveSound.bEnableSubmixSendRoutingOverride = !bInOutputToBusOnly;
-		});
+				AudioComponentPrivate::ApplyOutputToBusOnly(ActiveSound, bInOutputToBusOnly);
+			}, GET_STATID(STAT_AudioSetOutputToBusOnly));
+		}
+	}
+	else
+	{
+		PendingOutputToBusOnly = bInOutputToBusOnly;
+		// Latches true to match ApplyOutputToBusOnly on a playing sound, which never turns bus sends back off. Change the two together.
+		bPendingBusSendsForcedOn |= bInOutputToBusOnly;
+	}
+}
+
+void UAudioComponent::GetPendingBusSends(EBusSendType BusSendType, TArray<FSoundSourceBusSendInfo>& OutSends) const
+{
+	OutSends.Reset();
+	for (const FPendingSourceBusSendInfo& PendingBusSend : PendingBusSends)
+	{
+		if (PendingBusSend.BusSendType != BusSendType)
+		{
+			continue;
+		}
+
+		// Always through the weak copies: nothing keeps the buses alive while the send is pending, whatever the cvar says.
+		FSoundSourceBusSendInfo BusSendInfo = PendingBusSend.BusSendInfo;
+		BusSendInfo.SoundSourceBus = PendingBusSend.WeakSoundSourceBus.Get();
+		BusSendInfo.AudioBus = PendingBusSend.WeakAudioBus.Get();
+		if (BusSendInfo.SoundSourceBus || BusSendInfo.AudioBus)
+		{
+			OutSends.Add(BusSendInfo);
+		}
 	}
 }
 

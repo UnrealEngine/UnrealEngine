@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "LidarPointCloudFactory.h"
 
@@ -62,8 +63,16 @@ UObject* ULidarPointCloudFactory::FactoryCreateFile(UClass* InClass, UObject* In
 
 	if (!bImportingAll)
 	{
-		ImportSettings = FLidarPointCloudImportUI::ShowImportDialog(Filename, false);
-		bImportingAll = ImportSettings.IsValid() && ImportSettings->bImportAll;
+		if (IsAutomatedImport())
+		{
+			// No dialog for automated imports: use the settings detected from the file, which are what the dialog would show
+			ImportSettings = ULidarPointCloudFileIO::GetImportSettings(Filename);
+		}
+		else
+		{
+			ImportSettings = FLidarPointCloudImportUI::ShowImportDialog(Filename, false);
+			bImportingAll = ImportSettings.IsValid() && ImportSettings->bImportAll;
+		}
 	}
 
 	if (ImportSettings.IsValid())
@@ -115,15 +124,17 @@ EReimportResult::Type ULidarPointCloudFactory::Reimport(UObject* Obj)
 	{	
 		bool bSuccess = false;
 
-		// Show existing settings, if the cloud has any
+		// Show existing settings, if the cloud has any (automated reimports keep them as they are)
 		if (PC->ImportSettings.IsValid())
 		{
-			bSuccess = FLidarPointCloudImportUI::ShowImportDialog(PC->ImportSettings, true);
+			bSuccess = IsAutomatedReimport() || FLidarPointCloudImportUI::ShowImportDialog(PC->ImportSettings, true);
 		}
 		// ... otherwise attempt to generate new, based on the source path (if valid)
 		else if (FPaths::FileExists(PC->GetSourcePath()))
 		{
-			PC->ImportSettings = FLidarPointCloudImportUI::ShowImportDialog(PC->GetSourcePath(), true);
+			PC->ImportSettings = IsAutomatedReimport()
+				? ULidarPointCloudFileIO::GetImportSettings(PC->GetSourcePath())
+				: FLidarPointCloudImportUI::ShowImportDialog(PC->GetSourcePath(), true);
 			bSuccess = PC->ImportSettings.IsValid();
 		}
 		else

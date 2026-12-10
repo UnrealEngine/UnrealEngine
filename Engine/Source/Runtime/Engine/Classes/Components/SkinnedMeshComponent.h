@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 
 #pragma once
@@ -47,6 +48,8 @@ struct FExternalMorphSet;
 struct FExternalMorphWeightData;
 struct FSkinWeightProfileStack;
 struct FMeshDescription;
+struct FSkinnedMeshComponentDescriptor;
+struct FSoftSkinnedMeshComponentDescriptor;
 
 namespace Nanite
 {
@@ -57,7 +60,14 @@ namespace UE::Anim
 {
 	struct FSkinnedMeshComponentExtensions;
 	ENGINE_API extern bool bUseSafeMeshPoseIndices;
+	/** When true, keeps hidden bones in the animation required-bone set so the anim graph still evaluates them, and lets physics constraint drive treat them as visible. Does not unhide bones on the render thread. Toggleable at runtime via a.AlwaysAnimateHiddenBones. */
+	ENGINE_API extern bool GAlwaysAnimateHiddenBones;
 }
+
+#if !UE_BUILD_SHIPPING
+/** When true, overrides bones hidden via USkinnedMeshComponent::HideBone so they render and animate as visible. Toggleable at runtime via r.SkinnedMesh.ForceShowHiddenBones. */
+extern ENGINE_API bool GSkinnedMeshForceShowHiddenBones;
+#endif // !UE_BUILD_SHIPPING
 
 DECLARE_DELEGATE_OneParam(FOnAnimUpdateRateParamsCreated, FAnimUpdateRateParameters*)
 DECLARE_MULTICAST_DELEGATE_ThreeParams(FOnTickPose, USkinnedMeshComponent* /*SkinnedMeshComponent*/, float /*DeltaTime*/, bool /*bNeedsValidRootMotion*/)
@@ -297,6 +307,9 @@ private:
 protected:
 	ENGINE_API void NotifyIfSkinnedAssetChanged();
 
+	friend struct FSkinnedMeshComponentDescriptor;
+	friend struct FSoftSkinnedMeshComponentDescriptor;
+
 public:
 	ENGINE_API USkinnedMeshComponent(FVTableHelper& Helper);
 	ENGINE_API ~USkinnedMeshComponent();
@@ -434,6 +447,12 @@ public:
 	ENGINE_API void ForceMotionVector();
 
 private:
+	/** Latches a teleport until the pose-history provider can send current bones as previous bones. */
+	void MarkBoneTransformTeleported();
+	void ApplyPendingBoneTransformTeleport();
+	USkinnedMeshComponent* GetBoneTransformHistoryProvider();
+
+
 	ENGINE_API void UpdateSkinWeightProfileReadbackIfNeeded(int32 LODIndex);
 	ENGINE_API void UpdateBoneTransformRevisionNumber();
 	ENGINE_API EPreviousBoneTransformUpdateMode GetPreviousBoneTransformUpdateMode();
@@ -486,6 +505,9 @@ protected:
 
 	/** Stores GFrameCounter when CurrentBoneTransformRevisionNumber was updated, to make sure it's updated once per frame */
 	uint32 CurrentBoneTransformFrame;
+
+	/** Frame on which a teleport must override subsequent bone revision updates. */
+	uint32 BoneTransformTeleportFrame;
 
 	/** Incremented every time the leader bone map changes. Used to keep in sync with any duplicate data needed by other threads */
 	int32 LeaderBoneMapCacheCount;
@@ -855,6 +877,9 @@ public:
 	/** Draw the skeleton hierarchy for this skel mesh. */
 	UPROPERTY(EditAnywhere, AdvancedDisplay, Category = Rendering)
 	uint8 bDisplayBones:1;
+	
+	UPROPERTY()
+	uint8 bPreferTrianglesForWireframe:1;
 #endif
 
 	/** Disable Morphtarget for this component. */
@@ -944,6 +969,12 @@ public:
 	UPROPERTY(EditAnywhere, AdvancedDisplay, BlueprintReadOnly, Category=Optimization)
 	uint8 bRenderStatic:1;
 
+	/**
+	 *	If true, render in shadow depths as static in reference pose.
+	 */
+	UPROPERTY(EditAnywhere, AdvancedDisplay, BlueprintReadOnly, Category=Optimization)
+	uint8 bRenderShadowStatic:1;
+
 	/** Flag that when set will ensure UpdateLODStatus will not take the LeaderPoseComponent's current LOD in consideration when determining the correct LOD level (this requires LeaderPoseComponent's LOD to always be >= determined LOD otherwise bone transforms could be missing */
 	UPROPERTY(EditAnywhere, AdvancedDisplay, BlueprintReadOnly, Category = LOD)
 	uint8 bIgnoreLeaderPoseComponentLOD : 1;
@@ -977,6 +1008,9 @@ private:
 	/** If true, UpdateTransform will always result in a call to MeshObject->Update. */
 	UPROPERTY(transient)
 	uint8 bForceMeshObjectUpdate:1;
+
+	/** Whether a bone motion-vector reset is pending its final render upload. */
+	uint8 bBoneTransformTeleported : 1;
 
 protected:
 	/** Whether we are externally controlling tick rate */
@@ -1357,6 +1391,7 @@ public:
 #endif // WITH_EDITOR
 	ENGINE_API virtual FBoxSphereBounds CalcBounds(const FTransform& LocalToWorld) const override;
 	ENGINE_API virtual void UpdateBounds() override;
+	ENGINE_API virtual void OnUpdateTransform(EUpdateTransformFlags UpdateTransformFlags, ETeleportType Teleport = ETeleportType::None) override;
 	ENGINE_API virtual FTransform GetSocketTransform(FName InSocketName, ERelativeTransformSpace TransformSpace = RTS_World) const override;
 	ENGINE_API virtual bool DoesSocketExist(FName InSocketName) const override;
 	ENGINE_API virtual bool HasAnySockets() const override;
@@ -1402,11 +1437,13 @@ public:
 	 *	@param	InForceWireframe		New value of bForceWireframe.
 	 */
 	ENGINE_API void SetForceWireframe(bool InForceWireframe);
-
+	
 	/** Precache all PSOs which can be used by the component */
 	ENGINE_API virtual void CollectPSOPrecacheData(const FPSOPrecacheParams& BasePrecachePSOParams, FMaterialInterfacePSOPrecacheParamsList& OutParams) override;
 	
 #if WITH_EDITOR
+	ENGINE_API void SetPreferTrianglesForWireframe(const bool bInPreferTrianglesForWireframe);
+	
 	/** Return value of SectionIndexPreview  */
 	int32 GetSectionPreview() const { return SectionIndexPreview;  }
 	/** Sets the value of the SectionIndexPreview option. */
@@ -1433,7 +1470,7 @@ public:
 	static ENGINE_API bool ShouldRenderNaniteSkinnedMeshes();
 
 	/** Function returns whether Nanite should be used to render and skin this mesh. */
-	ENGINE_API virtual bool ShouldNaniteSkin();
+	ENGINE_API virtual bool ShouldNaniteSkin() const;
 
 	/**
 	 * Function returns whether or not CPU skinning should be applied
@@ -2195,6 +2232,14 @@ public:
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Components|SkinnedMesh")
 	ENGINE_API void SetRenderStatic(bool bNewValue);
+
+	/**
+	 * Set whether this skinned mesh should be rendered as static mesh in a reference pose in shadow depths
+	 *
+	 * @param	whether this skinned mesh should be rendered as static in shadow depths
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Components|SkinnedMesh")
+	ENGINE_API void SetRenderShadowStatic(bool bNewValue);
 
 	/** 
 	 * Return PhysicsAsset for this SkeletalMeshComponent

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "ShaderFormatD3D.h"
 #include "ShaderPreprocessor.h"
@@ -364,7 +365,7 @@ public:
 };
 
 
-static dxc::DxcDllSupport& GetDxcDllHelper()
+static dxc::DxCompilerDllLoader& GetDxcDllHelper()
 {
 	struct DxcDllHelper
 	{
@@ -372,7 +373,7 @@ static dxc::DxcDllSupport& GetDxcDllHelper()
 		{
 			VERIFYHRESULT(DxcDllSupport.Initialize());
 		}
-		dxc::DxcDllSupport DxcDllSupport;
+		dxc::DxCompilerDllLoader DxcDllSupport;
 	};
 
 	static DxcDllHelper DllHelper;
@@ -521,7 +522,7 @@ static void DisassembleAndSave(TRefCountPtr<IDxcCompiler3>& Compiler, IDxcBlob* 
 	}
 }
 
-static HRESULT RemoveReflectionData(dxc::DxcDllSupport& DxcDllHelper, TRefCountPtr<IDxcBlob>& Dxil)
+static HRESULT RemoveReflectionData(dxc::DxCompilerDllLoader& DxcDllHelper, TRefCountPtr<IDxcBlob>& Dxil)
 {
 	TRefCountPtr<IDxcOperationResult> Result;
 	TRefCountPtr<IDxcContainerBuilder> Builder;
@@ -554,7 +555,7 @@ static HRESULT RemoveReflectionData(dxc::DxcDllSupport& DxcDllHelper, TRefCountP
 static HRESULT D3DCompileToDxil(const char* SourceText, const FDxcArguments& Arguments,
 	TRefCountPtr<IDxcBlob>& OutDxilBlob, TRefCountPtr<IDxcBlob>& OutReflectionBlob, TRefCountPtr<IDxcBlobEncoding>& OutErrorBlob, TRefCountPtr<IDxcBlob>& OutPdbBlob, FString& OutPdbName, DxcShaderHash& OutHash)
 {
-	dxc::DxcDllSupport& DxcDllHelper = GetDxcDllHelper();
+	dxc::DxCompilerDllLoader& DxcDllHelper = GetDxcDllHelper();
 
 	TRefCountPtr<IDxcCompiler3> Compiler;
 	VERIFYHRESULT(DxcDllHelper.CreateInstance2(UE::ShaderCompilerCommon::GetDxcMalloc(), CLSID_DxcCompiler, Compiler.GetInitReference()));
@@ -770,22 +771,20 @@ bool CompileAndProcessD3DShaderDXC(
 	if ((bWriteSymbols || bWriteSymbolsInfo) && !PdbName.IsEmpty())
 	{
 		check(!bWriteSymbols || (PdbBlob.IsValid() && (PdbBlob->GetBufferSize() > 0)));
-		FD3DShaderDebugData DebugData;
-		FD3DShaderDebugData::FFile& PdbFile = DebugData.Files.AddDefaulted_GetRef();
-		PdbFile.Name = PdbName;
 
 		if (bWriteSymbols)
 		{
-			PdbFile.Contents = MakeArrayViewFromBlob(PdbBlob);
-
-			// also export the .dxil file alongside the .pdb if symbols are on
-			FD3DShaderDebugData::FFile& DxilFile = DebugData.Files.AddDefaulted_GetRef();
-			DxilFile.Name = FPaths::ChangeExtension(PdbName, TEXT(".dxil"));
-			DxilFile.Contents = MakeArrayViewFromBlob(ShaderBlob);
+			Output.ShaderCode.SetSymbolFiles({
+				{ PdbName, MakeArrayViewFromBlob(PdbBlob) },
+				// also export the .dxil file alongside the .pdb if symbols are on
+				{ FPaths::ChangeExtension(PdbName, TEXT(".dxil")), MakeArrayViewFromBlob(ShaderBlob) }
+			});
 		}
-		
-		FMemoryWriter Ar(Output.ShaderCode.GetSymbolWriteAccess());
-		Ar << DebugData;
+		else
+		{
+			// SymbolsInfo mode: symbol filename is tracked for info output but no contents are written.
+			Output.ShaderCode.SetSymbolFiles({ FShaderSymbolFile(PdbName) });
+		}
 	}
 
 	if (DxcErrorBlob && DxcErrorBlob->GetBufferSize())
@@ -827,7 +826,7 @@ bool CompileAndProcessD3DShaderDXC(
 
 		uint64 ShaderRequiresFlags{};
 
-		dxc::DxcDllSupport& DxcDllHelper = GetDxcDllHelper();
+		dxc::DxCompilerDllLoader& DxcDllHelper = GetDxcDllHelper();
 		TRefCountPtr<IDxcUtils> Utils;
 		VERIFYHRESULT(DxcDllHelper.CreateInstance2(UE::ShaderCompilerCommon::GetDxcMalloc(), CLSID_DxcUtils, Utils.GetInitReference()));
 		DxcBuffer ReflBuffer = { 0 };

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 #pragma once
 
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
@@ -43,6 +44,15 @@ struct AUTORTFM_DISABLE VNativeRef : VCell
 	FOpResult LoadField(FAllocationContext Context, VUniqueString& FieldName);
 
 	COREUOBJECT_API FOpResult Get(FAllocationContext Context);
+
+	/**
+	 * Returns FOpResult::Return with an int VValue holding the container length.
+	 * Reads Num() directly from the native FScriptArrayHelper/FScriptMapHelper — no copy.
+	 * Returns FOpResult::Error if the underlying container is null.
+	 * Asserts if the property is not an FArrayProperty or FMapProperty; callers must
+	 * guarantee the ref points to a container.
+	 */
+	COREUOBJECT_API FOpResult GetLength(FAllocationContext Context);
 
 	/**
 	 * Returns FOpResult::Return on success, with a freshly-allocated, VValue-based copy of the property data in the result's Value.

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -11,6 +12,7 @@
 #include "Math/UnrealMathSSE.h"
 #include "Math/Vector.h"
 #include "Misc/EnumClassFlags.h"
+#include "Misc/Optional.h"
 #include "Templates/UniquePtr.h"
 #include "UObject/Interface.h"
 #include "UObject/ObjectMacros.h"
@@ -97,6 +99,10 @@ struct FViewCameraState
 	bool bIsVR = false;
 	/** DPI scale */
 	double DPIScale = 1.0;
+	/** Near clip plane distance of the view, if the context provided it. Only relevant if bIsOrthographic is false. */
+	TOptional<float> NearClipPlane;
+	/** Stable ID for the scene view this state was captured from, if the context has one. */
+	TOptional<uint32> ViewKey;
 
 	/** @return "right"/horizontal direction in camera plane */
 	FVector Right() const { return Orientation.GetAxisY(); }

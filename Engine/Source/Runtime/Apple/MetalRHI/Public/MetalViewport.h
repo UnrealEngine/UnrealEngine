@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 	MetalViewport.h: Metal viewport RHI definitions.
@@ -182,6 +183,9 @@ private:
 #if PLATFORM_IOS && !PLATFORM_TVOS && !PLATFORM_VISIONOS	
 	UIInterfaceOrientationMask OrientationMask;
 	UIInterfaceOrientationMask OldOrientationMask;
+	// Size last reported to the view controller as presented
+	uint32 NotifiedSizeX = 0;
+	uint32 NotifiedSizeY = 0;
     FDelegateHandle OrientationChangedHandle;
 #endif
 

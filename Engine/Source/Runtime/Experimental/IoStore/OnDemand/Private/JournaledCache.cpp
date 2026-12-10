@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "IasCache.h"
 #include "DiskCacheGovernor.h"
@@ -1114,13 +1115,14 @@ static int32 LoadCache(FDiskCache& DiskCache)
 	}
 
 	UE_LOGF(LogIas, VeryVerbose, "JournaledCache: %u byte journal found", DataSize);
-	
+
 	uint64 BootTimestamp = FPlatformTime::Cycles64();
 	ON_SCOPE_EXIT
 	{
 		BootTimestamp = FPlatformTime::Cycles64() - BootTimestamp;
 		uint64 TimeMs = uint64(FPlatformTime::ToMilliseconds64(BootTimestamp));
-		FOnDemandIoBackendStats::Get()->OnCacheBootMs(TimeMs);
+
+		UE_LOGF(LogIas, Display, "JournaledCache: boot time %llu(ms)", TimeMs);
 	};
 
 	struct FParagraph
@@ -1403,6 +1405,7 @@ public:
 	bool			Load();
 	void			Drop();
 	uint32			GetDemand() const;
+	uint32			GetPendingBytes() const;
 	bool			Has(uint64 Key) const;
 	FGetToken		Get(uint64 Key, FIoBuffer& OutData) const;
 	bool			Put(uint64 Key, FIoBuffer& Data);
@@ -1477,6 +1480,12 @@ void FCache::Drop()
 uint32 FCache::GetDemand() const
 {
 	return Demand.load(std::memory_order_relaxed);
+}
+
+////////////////////////////////////////////////////////////////////////////////
+uint32 FCache::GetPendingBytes() const
+{
+	return MemCache.GetUsed();
 }
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -1738,7 +1747,7 @@ public:
 							~FServiceThread();
 	void					RegisterCache(TUniquePtr<FCache> Cache);
 	void					UnregisterCache(FCache* Cache);
-	void					SetGovernor(FDiskCacheGovernor* Governor);
+	void					SetGovernor(IDiskCacheGovernor* Governor);
 	uint32					ClaimReadId();
 	void					BeginRead(const FCache* Cache, const FReadRequest& Request);
 	void					CancelRead(const FIoBuffer* GivenDest);
@@ -1761,7 +1770,7 @@ private:
 		template <typename Type>
 		struct TField
 		{
-			void	operator = (auto In)	{ ::memcpy(Value, &In, sizeof(Value)); }
+			void	operator = (auto In)	{ const Type V = Type(In); ::memcpy(Value, &V, sizeof(Value)); }
 					operator Type () const	{ Type Ret; ::memcpy(&Ret, Value, sizeof(Ret)); return Ret; }
 			uint16	Value[sizeof(Type) / sizeof(uint16)];
 		};
@@ -1778,7 +1787,7 @@ private:
 		};
 		struct {				// governor
 			uint16				_What0;
-			TField<FDiskCacheGovernor*> Gov;
+			TField<IDiskCacheGovernor*> Gov;
 		};
 	};
 	static_assert(sizeof(FWork) == sizeof(uint16) * 9);
@@ -1792,7 +1801,7 @@ private:
 	void						ReceiveWork();
 	TUniquePtr<FRunnableThread> Thread;
 	FEventRef					WakeEvent;
-	FDiskCacheGovernor*			Governor = nullptr;
+	IDiskCacheGovernor*			Governor = nullptr;
 	TArray<TUniquePtr<FCache>>	Caches;
 	std::atomic_int				RunCount = 0;
 	FCriticalSection			Lock;
@@ -1869,7 +1878,7 @@ void FServiceThread::UnregisterCache(FCache* Cache)
 }
 
 ////////////////////////////////////////////////////////////////////////////////
-void FServiceThread::SetGovernor(FDiskCacheGovernor* Gov)
+void FServiceThread::SetGovernor(IDiskCacheGovernor* Gov)
 {
 	FWork Work;
 	Work.What = FWork::Work_Gov;
@@ -2187,7 +2196,8 @@ void FServiceThread::ReceiveWork()
 uint32 FServiceThread::UpdateCache(FCache* Cache)
 {
 	uint32 Demand = Cache->GetDemand();
-	int32 Allowance = Governor->TryBeginWriteToStreamingCache(Demand);
+	uint32 UsedBytes = Cache->GetPendingBytes();
+	int32 Allowance = Governor->TryBeginWriteToStreamingCache(Demand, 0, UsedBytes);
 	if (Allowance <= 0)
 	{
 		return -Allowance;
@@ -2201,10 +2211,11 @@ uint32 FServiceThread::UpdateCache(FCache* Cache)
 
 	uint32 AllowanceUsed = Cache->WriteMemToDisk(Allowance);
 	uint32 Unused = Allowance - AllowanceUsed;
+	Demand = Cache->GetDemand();
 	TRACE_COUNTER_SET(IasAllowance, Unused);
 	TRACE_COUNTER_ADD(IasOpCount, 1);
 
-	int32 WaitCycles = Governor->EndWriteToStreamingCache(Unused);
+	int32 WaitCycles = Governor->EndWriteToStreamingCache(Unused, Demand);
 	if (WaitCycles < 0)
 	{
 		WaitCycles = -WaitCycles;
@@ -2235,7 +2246,7 @@ class FJournaledCache final
 	, public JournaledCache::FServiceThread::FReadSink
 {
 public:
-								FJournaledCache(FDiskCacheGovernor& DiskCacheGovernor);
+								FJournaledCache(IDiskCacheGovernor& DiskCacheGovernor);
 								~FJournaledCache();
 	bool						Initialize(const TCHAR* RootDir, const FIasCacheConfig& Config);
 	virtual void				Abandon() override;
@@ -2256,7 +2267,7 @@ private:
 
 	virtual void				OnRead(const FReadResult* Results, int32 Num) override;
 	static uint64				ReduceKey(const FIoHash& Key);
-	FDiskCacheGovernor&			DiskCacheGovernor;
+	IDiskCacheGovernor&			DiskCacheGovernor;
 	JournaledCache::FCache*		Cache = nullptr;
 	UE::Tasks::FPipe			GetPipe = UE::Tasks::FPipe(TEXT("IasCacheGetPipe"));
 	FCriticalSection			Lock;
@@ -2264,7 +2275,7 @@ private:
 };
 
 ////////////////////////////////////////////////////////////////////////////////
-FJournaledCache::FJournaledCache(FDiskCacheGovernor& InDiskCacheGovernor)
+FJournaledCache::FJournaledCache(IDiskCacheGovernor& InDiskCacheGovernor)
 	: DiskCacheGovernor(InDiskCacheGovernor)
 {
 }
@@ -2311,7 +2322,7 @@ bool FJournaledCache::Initialize(const TCHAR* RootDir, const FIasCacheConfig& Co
 	const FIasCacheConfig::FDemand& Demand = Config.Demand;
 
 	// Configure the governor
-	FDiskCacheGovernor::FConfig Cfg;
+	IDiskCacheGovernor::FConfig Cfg;
 	Cfg.Allowance.Bytes		= WriteRate.Allowance;
 	Cfg.Allowance.Ops		= WriteRate.Ops;
 	Cfg.Allowance.Seconds	= WriteRate.Seconds;
@@ -2467,7 +2478,7 @@ uint64 FJournaledCache::ReduceKey(const FIoHash& Key)
 
 
 ////////////////////////////////////////////////////////////////////////////////
-TUniquePtr<IIasCache> MakeIasCache(const TCHAR* RootPath, const FIasCacheConfig& Config, FDiskCacheGovernor& Governor)
+TUniquePtr<IIasCache> MakeIasCache(const TCHAR* RootPath, const FIasCacheConfig& Config, IDiskCacheGovernor& Governor)
 {
 	LLM_SCOPE_BYTAG(Ias);
 

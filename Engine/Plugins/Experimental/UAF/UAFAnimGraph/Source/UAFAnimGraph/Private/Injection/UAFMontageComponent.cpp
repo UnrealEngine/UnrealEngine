@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Injection/UAFMontageComponent.h"
 
@@ -41,8 +42,13 @@ void FUAFUpdateMontageTickFunction::ExecuteTick(float DeltaTime, enum ELevelTick
 		if (WeakAnimInstance->NotifyQueue.AnimNotifies.Num() > 0)
 		{
 			TSharedPtr<UE::UAF::FNotifyDispatchEvent> NotifyDispatchEvent = MakeTraitEvent<UE::UAF::FNotifyDispatchEvent>();
-			NotifyDispatchEvent->Notifies = WeakAnimInstance->NotifyQueue.AnimNotifies;
-			NotifyDispatchEvent->Weight = 1.0f;
+
+			const TArray<FAnimNotifyEventReference>& SourceNotifies = WeakAnimInstance->NotifyQueue.AnimNotifies;
+			NotifyDispatchEvent->Notifies.Reserve(SourceNotifies.Num());
+			for (const FAnimNotifyEventReference& Ref : SourceNotifies)
+			{
+				NotifyDispatchEvent->Notifies.AddDefaulted_GetRef().Ref = Ref;
+			}
 			ModuleInstance->QueueOutputTraitEvent(NotifyDispatchEvent);
 		}
 	}
@@ -72,7 +78,9 @@ void FUAFUpdateMontageTickFunction::ExecuteTick(float DeltaTime, enum ELevelTick
 					MontageInstance->GetPlayRate(),
 					MontageInstance->GetBlendStartAlpha(),
 					MontageInstance->GetBlend(),
-					MontageInstance->GetActiveBlendProfile()
+					MontageInstance->GetActiveBlendProfile(),
+					MontageInstance->DeltaTimeRecord,
+					MontageInstance->GetInstanceID()
 				));
 		}
 	}
@@ -174,22 +182,31 @@ TObjectPtr<const UAnimMontage> FUAFMontageComponent::GetActiveMontageForSlot(FNa
 	return nullptr;
 }
 
+const TArray<FUAFMontageEvalData>& FUAFMontageComponent::GetMontageEvalData() const
+{
+	return MontageEvalData;
+}
+
 bool FUAFMontageComponent::HasActiveInertializationRequests() const
 {
 	return !ActiveInertializationRequests.IsEmpty();
 }
 
-const FInertializationRequest* FUAFMontageComponent::GetInertializationRequestForGroupName(FName SlotGroupName) const
+const FInertializationRequest* FUAFMontageComponent::FindInertializationRequestForGroup(FName SlotGroupName) const
 {
 	return ActiveInertializationRequests.Find(SlotGroupName);
 }
 
-bool FUAFMontageComponent::GetActiveNotifiesForSlot(FName SlotName, TArray<FAnimNotifyEventReference>& OutNotifies) const
+bool FUAFMontageComponent::AppendActiveNotifiesForSlot(FName SlotName, TAdderReserverRef<FAnimNotifyEventReference> OutNotifies) const
 {
 	const FAnimNotifyArray* FoundEntry = ActiveSlotNotifies.Find(SlotName);
 	if (FoundEntry && FoundEntry->Notifies.Num() > 0)
 	{
-		OutNotifies = FoundEntry->Notifies;
+		OutNotifies.Reserve(OutNotifies.Num() + FoundEntry->Notifies.Num());
+		for (const FAnimNotifyEventReference& Notify : FoundEntry->Notifies)
+		{
+			OutNotifies.Add(Notify);
+		}
 		return true;
 	}
 
@@ -248,8 +265,9 @@ void FUAFMontageComponent::OnBindToInstance()
 				UE_LOGF(LogAnimation, Warning, "FUAFMontageComponent: Could not setup montage tick function - Owner of UAF Component [%ls] is not valid.", *UAFComponent->GetName());
 				return;
 			}
-
-			USkeletalMeshComponent* SkelMeshComponent = UAFActor->FindComponentByClass<USkeletalMeshComponent>();
+				
+			// The system output component only caches its mesh component once the system executes, so ask the UAF component directly.
+			USkeletalMeshComponent* SkelMeshComponent = UAFComponent->GetOutputSkeletalMeshComponent();
 			if (!SkelMeshComponent || SkelMeshComponent->bEnableAnimation)
 			{
 				UE_LOGF(LogAnimation, Warning, "FUAFMontageComponent: Could not setup montage tick function - [%ls] does not have a valid SkeletalMeshComponent or Animations are not disabled.", *UAFActor->GetName());

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -24,6 +25,7 @@ class UNavArea;
 class UPrimitiveComponent;
 class UNavigationQueryFilter;
 struct FNavigationDirtyArea;
+struct FVisualLogEntry;
 
 USTRUCT()
 struct FSupportedAreaData
@@ -264,7 +266,8 @@ struct FNavigationPath : public TSharedFromThis<FNavigationPath, ESPMode::Thread
 	NAVIGATIONSYSTEM_API virtual void DebugDraw(const ANavigationData* NavData, const FColor PathColor, class UCanvas* Canvas, const bool bPersistent, const float LifeTime, const uint32 NextPathPointIndex = 0) const;
 	
 #if ENABLE_VISUAL_LOG
-	NAVIGATIONSYSTEM_API virtual void DescribeSelfToVisLog(struct FVisualLogEntry* Snapshot) const;
+	NAVIGATIONSYSTEM_API virtual void DescribeSelfToVisLog(FVisualLogEntry* Snapshot) const;
+	NAVIGATIONSYSTEM_API virtual void DescribeSelfToVisLogWithCategory(FVisualLogEntry* Snapshot, const FLogCategoryBase& LogCategory, TOptional<FColor> Color = {}) const;
 	NAVIGATIONSYSTEM_API virtual FString GetDescription() const;
 #endif // ENABLE_VISUAL_LOG
 
@@ -524,7 +527,17 @@ enum class ERuntimeGenerationType : uint8
 {
 	// No runtime generation, fully static navigation data
 	Static,				
-	// Supports only navigation modifiers updates
+	// Supports only navigation modifier updates (area cost/flag changes).
+	// Geometry is not re-gathered at runtime; tile cache layers from the initial build are reused.
+	//
+	// Limitation with automatic navlink generation (bGenerateNavLinks):
+	// During modifier updates, only ground-surface geometry is available for link trajectory
+	// collision checks. Solid obstacles above the floor — walls, ceilings, raised platforms —
+	// are not retained in the tile cache and cannot block link trajectories. This means links
+	// may be generated through walls or under ceilings that should prevent them.
+	// Navlink positions and landing zones remain geometrically correct (they are computed once
+	// during the full build and replayed on modifier updates).
+	// Use Dynamic generation if full navlink trajectory collision fidelity is required.
 	DynamicModifiersOnly,	
 	// Fully dynamic, supports geometry changes along with navigation modifiers
 	Dynamic,

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -16,7 +17,7 @@
 class FJavaAndroidWebBrowser : public UE::Jni::TClassObject<UE::Jni::FWebViewControl>
 {
 public:
-	FJavaAndroidWebBrowser(bool swizzlePixels, bool vulkanRenderer, int32 width, int32 height, jlong widgetPtr, bool bEnableRemoteDebugging, bool bUseTransparency, bool bEnableDomStorage, bool bShouldUseBitmapRender, const FString& UserAgentApplication, bool bEnableFloatingCloseButton, bool bEnablePaymentRequest);
+	FJavaAndroidWebBrowser(bool swizzlePixels, bool vulkanRenderer, int32 width, int32 height, jlong widgetPtr, bool bEnableRemoteDebugging, bool bUseTransparency, bool bEnableDomStorage, int32 CaptureMode, const FString& UserAgentApplication, bool bEnableFloatingCloseButton, bool bEnablePaymentRequest);
 	virtual ~FJavaAndroidWebBrowser();
 	void Release();
 	bool GetVideoLastFrameBitmap(void* outPixels, int64 outCount);
@@ -24,6 +25,7 @@ public:
 	bool GetVideoLastFrame(int32 destTexture);
 	bool DidResolutionChange();
 	bool UpdateVideoFrame(int32 ExternalTextureId, bool *bRegionChanged);
+	jobject GetVideoLastMediaFrameData();
 	void ExecuteJavascript(const FString& Script);
 	void LoadURL(const FString& NewURL);
 	void LoadString(const FString& Contents, const FString& BaseUrl);
@@ -50,6 +52,7 @@ private:
 	FJavaClassMethod GetVideoLastFrameMethod;
 	FJavaClassMethod DidResolutionChangeMethod;
 	FJavaClassMethod UpdateVideoFrameMethod;
+	FJavaClassMethod GetVideoLastMediaFrameDataMethod;
 	FJavaClassMethod UpdateMethod;
 	FJavaClassMethod ExecuteJavascriptMethod;
 	FJavaClassMethod LoadURLMethod;

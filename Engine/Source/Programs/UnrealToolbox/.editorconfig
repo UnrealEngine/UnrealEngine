@@ -122,7 +122,7 @@ dotnet_naming_style.pascal_case_style.capitalization = pascal_case
 
 # IDE0073: File header
 dotnet_diagnostic.IDE0073.severity = warning
-file_header_template = Copyright Epic Games, Inc. All Rights Reserved.
+file_header_template = Copyright Epic Games, Inc. All Rights Reserved.\nUse of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 # IDE0035: Remove unreachable code
 dotnet_diagnostic.IDE0035.severity = warning
@@ -190,7 +190,7 @@ dotnet_diagnostic.IDE2003.severity = warning
 # csharp_style_allow_blank_line_after_colon_in_constructor_initializer_experimental
 dotnet_diagnostic.IDE2004.severity = warning
 
-dotnet_style_require_accessibility_modifiers = false
+dotnet_style_require_accessibility_modifiers = never
 
 # CSharp code style settings:
 [*.cs]

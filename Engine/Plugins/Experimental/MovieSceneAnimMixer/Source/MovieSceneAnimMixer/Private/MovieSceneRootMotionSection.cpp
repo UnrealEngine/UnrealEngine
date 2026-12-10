@@ -1,8 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "MovieSceneRootMotionSection.h"
 
 #include "AnimMixerBakeEvaluation.h"
+#include "AnimMixerBakeSession.h"
 #include "AnimMixerComponentTypes.h"
 #include "Channels/MovieSceneChannelProxy.h"
 #include "EntitySystem/BuiltInComponentTypes.h"
@@ -202,18 +204,21 @@ bool UMovieSceneRootMotionSection::PopulateEvaluationFieldImpl(const TRange<FFra
 
 FTransform UMovieSceneRootMotionSection::GetAccumulatedOffsetAt(FFrameTime Time) const
 {
-	FTransform Result = FTransform::Identity;
+	const FRootMotionAccumulatedOffset* Entry = FindAccumulatedOffsetEntryAt(Time);
+	return Entry ? Entry->AccumulatedOffset : FTransform::Identity;
+}
+
+const FRootMotionAccumulatedOffset* UMovieSceneRootMotionSection::FindAccumulatedOffsetEntryAt(FFrameTime Time) const
+{
+	const FRootMotionAccumulatedOffset* Result = nullptr;
 
 	for (const FRootMotionAccumulatedOffset& Offset : AccumulatedOffsetCache)
 	{
-		if (Offset.StartFrame <= Time)
-		{
-			Result = Offset.AccumulatedOffset;
-		}
-		else
+		if (Offset.StartFrame > Time)
 		{
 			break;
 		}
+		Result = &Offset;
 	}
 
 	return Result;
@@ -282,9 +287,43 @@ FTransform UMovieSceneRootMotionSection::FindAccumulatedOffsetForSection(FFrameT
 	return Result;
 }
 
+TArray<FFrameNumber> UMovieSceneRootMotionSection::GetLoopTransitionTicks(const UMovieSceneSection* Section)
+{
+	TArray<FFrameNumber> Ticks;
+
+	const UMovieSceneSkeletalAnimationSection* SkelAnimSection = Cast<UMovieSceneSkeletalAnimationSection>(Section);
+	if (!SkelAnimSection || !Section->HasStartFrame() || !Section->HasEndFrame())
+	{
+		return Ticks;
+	}
+	const float SequenceLength = SkelAnimSection->Params.GetSequenceLength();
+	if (!(SequenceLength > KINDA_SMALL_NUMBER))
+	{
+		return Ticks;
+	}
+	const UMovieScene* MovieScene = Section->GetTypedOuter<UMovieScene>();
+	if (!MovieScene)
+	{
+		return Ticks;
+	}
+	const FFrameRate TickResolution = MovieScene->GetTickResolution();
+	FMovieSceneSequenceTransform Transform = SkelAnimSection->Params.MakeTransform(
+		TickResolution, Section->GetRange());
+
+	Transform.ExtractBoundariesWithinRange(
+		FFrameTime(Section->GetInclusiveStartFrame()),
+		FFrameTime(Section->GetExclusiveEndFrame()),
+		[&Ticks, &Transform, SequenceLength](FFrameTime Boundary) -> bool
+		{
+			Ticks.Add(ResolveLoopTransitionTick(Transform, Boundary, SequenceLength));
+			return true; // continue to get all boundaries
+		});
+
+	return Ticks;
+}
+
 void UMovieSceneRootMotionSection::RebuildAccumulatedOffsetCache(
-	UMovieSceneEntitySystemLinker* Linker,
-	UE::MovieScene::FInstanceHandle InstanceHandle,
+	UE::MovieScene::AnimMixerBakeEvaluation::FBakeSession& Session,
 	UMovieSceneAnimationMixerTrack* MixerTrack)
 {
 	using namespace UE::MovieScene;
@@ -292,7 +331,7 @@ void UMovieSceneRootMotionSection::RebuildAccumulatedOffsetCache(
 	AccumulatedOffsetCache.Reset();
 
 	UMovieSceneTrack* OwningTrack = GetTypedOuter<UMovieSceneTrack>();
-	if (!OwningTrack || !Linker || !MixerTrack)
+	if (!OwningTrack || !MixerTrack)
 	{
 		return;
 	}
@@ -330,40 +369,15 @@ void UMovieSceneRootMotionSection::RebuildAccumulatedOffsetCache(
 
 	auto AddLoopBoundaryEntries = [](UMovieSceneSection* Section, TArray<FPendingEntry>& OutEntries)
 	{
-		UMovieSceneSkeletalAnimationSection* SkelAnimSection = Cast<UMovieSceneSkeletalAnimationSection>(Section);
-		if (!SkelAnimSection || !Section->HasStartFrame() || !Section->HasEndFrame())
+		for (const FFrameNumber TransitionTick : GetLoopTransitionTicks(Section))
 		{
-			return;
+			FPendingEntry LoopEntry;
+			LoopEntry.EntryStartFrame = FFrameTime(TransitionTick);
+			LoopEntry.Section = Section;
+			LoopEntry.EvalTime = FFrameTime(TransitionTick) - 1;
+			LoopEntry.bIsLoopBoundary = true;
+			OutEntries.Add(LoopEntry);
 		}
-		const float SequenceLength = SkelAnimSection->Params.GetSequenceLength();
-		if (!(SequenceLength > KINDA_SMALL_NUMBER))
-		{
-			return;
-		}
-		const UMovieScene* MovieScene = Section->GetTypedOuter<UMovieScene>();
-		if (!MovieScene)
-		{
-			return;
-		}
-		const FFrameRate TickResolution = MovieScene->GetTickResolution();
-		FMovieSceneSequenceTransform Transform = SkelAnimSection->Params.MakeTransform(
-			TickResolution, Section->GetRange());
-
-		Transform.ExtractBoundariesWithinRange(
-			FFrameTime(Section->GetInclusiveStartFrame()),
-			FFrameTime(Section->GetExclusiveEndFrame()),
-			[&OutEntries, Section, &Transform, SequenceLength](FFrameTime Boundary) -> bool
-			{
-				const FFrameNumber TransitionTick = ResolveLoopTransitionTick(Transform, Boundary, SequenceLength);
-
-				FPendingEntry LoopEntry;
-				LoopEntry.EntryStartFrame = FFrameTime(TransitionTick);
-				LoopEntry.Section = Section;
-				LoopEntry.EvalTime = FFrameTime(TransitionTick) - 1;
-				LoopEntry.bIsLoopBoundary = true;
-				OutEntries.Add(LoopEntry);
-				return true; // continue to get all boundaries
-			});
 	};
 
 	for (UMovieSceneSection* Section : OwningTrack->GetAllSections())
@@ -568,8 +582,14 @@ void UMovieSceneRootMotionSection::RebuildAccumulatedOffsetCache(
 			Filter.IncludeOnlySections.Add(FObjectKey(Pending.Section));
 			Filter.bSkipRootMotionConversion = true;
 
-			AnimMixerBakeEvaluation::FBakeResult Result = AnimMixerBakeEvaluation::EvaluateAtTime(
-				Linker, InstanceHandle, MixerTrack, Pending.EvalTime, Filter);
+			AnimMixerBakeEvaluation::FBakeResult Result = Session.EvaluateAtTime(Pending.EvalTime, Filter);
+
+			// A time the root never reaches has no pose to sample, so leave the entry out entirely
+			// rather than record one built from an empty bake.
+			if (!Result.IsValid())
+			{
+				continue;
+			}
 
 			const UMovieScene* CacheMovieScene = MixerTrack->GetTypedOuter<UMovieScene>();
 			FTransform InitialRoot = CacheMovieScene
@@ -665,8 +685,12 @@ void UMovieSceneRootMotionSection::RebuildAccumulatedOffsetCache(
 			AnimMixerBakeEvaluation::FBakeFilter Filter;
 			Filter.IncludeOnlySections.Add(FObjectKey(Pending.Section));
 
-			AnimMixerBakeEvaluation::FBakeResult Result = AnimMixerBakeEvaluation::EvaluateAtTime(
-				Linker, InstanceHandle, MixerTrack, Pending.EvalTime, Filter);
+			AnimMixerBakeEvaluation::FBakeResult Result = Session.EvaluateAtTime(Pending.EvalTime, Filter);
+
+			if (!Result.IsValid())
+			{
+				continue;
+			}
 
 			FRootMotionAccumulatedOffset CacheEntry;
 			CacheEntry.StartFrame = Pending.EntryStartFrame;

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -348,6 +349,19 @@ public:
 		bool bIsBufferActive = false;			//!< true if the buffer is active, false if not (eg. track not selected)
 	};
 	virtual void QueryStreamBufferInfo(FStreamBufferInfo& OutStreamBufferInfo, EStreamType InStreamType) = 0;
+
+
+	//-------------------------------------------------------------------------
+	// Special functions
+	//
+	enum class EProtectionLevel
+	{
+		Off,
+		Blur,
+		Static,
+		Full
+	};
+	virtual void SetOutputProtection(EStreamType InStreamType, EProtectionLevel InProtectionLevel) = 0;
 
 
 	//-------------------------------------------------------------------------

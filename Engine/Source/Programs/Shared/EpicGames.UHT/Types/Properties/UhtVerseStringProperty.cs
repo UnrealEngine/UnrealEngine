@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
-using System;
 using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
 using System.Text;
@@ -93,9 +93,9 @@ namespace EpicGames.UHT.Types
 		}
 
 		/// <inheritdoc/>
-		protected override bool NeedsGCBarrierWhenPassedToFunctionImpl(UhtFunction function)
+		protected override bool NeedsGCBarrierWhenPassedToFunctionInternal()
 		{
-			return CharTypeProperty.NeedsGCBarrierWhenPassedToFunction(function);
+			return CharTypeProperty.NeedsGCBarrierWhenPassedToFunction();
 		}
 
 		/// <inheritdoc/>
@@ -137,6 +137,14 @@ namespace EpicGames.UHT.Types
 		public override IEnumerable<UhtChildProperty> EnumerateChildProperties(UhtCppIdentifier identifier, UhtChildPropertyOrder order)
 		{
 			yield return new(CharTypeProperty, identifier.AppendSuffix("_Inner"));
+		}
+
+		/// <inheritdoc/>
+		public override void CollectHeaders(UhtHeaders headers, UhtPropertyHeaderMode mode)
+		{
+			base.CollectHeaders(headers, mode);
+			CharTypeProperty.CollectHeaders(headers, mode);
+			headers.VerseStringProperty = true;
 		}
 
 		/// <inheritdoc/>

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -15,7 +16,7 @@ class FStarshipCoreStyle
 {
 public:
 
-	static SLATECORE_API TSharedRef<class ISlateStyle> Create();
+	static SLATECORE_API TSharedRef<class ISlateStyle> Create(bool bLoadAssets=true);
 
 	/** 
 	* @return the Application Style 
@@ -47,7 +48,7 @@ public:
 	/** Get a font style using the default for for Slate */
 	static SLATECORE_API FSlateFontInfo GetDefaultFontStyle(const FName InTypefaceFontName, const float InSize, const FFontOutlineSettings& InOutlineSettings = FFontOutlineSettings());
 
-	static SLATECORE_API void ResetToDefault( );
+	static SLATECORE_API void ResetToDefault(bool bLoadAssets=true);
 
 	/** Used to override the default selection colors */
 	static SLATECORE_API void SetSelectorColor( const FLinearColor& NewColor );

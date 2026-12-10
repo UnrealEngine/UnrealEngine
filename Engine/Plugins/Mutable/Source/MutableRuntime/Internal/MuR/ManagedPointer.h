@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -13,6 +14,7 @@
 namespace UE::Mutable::Private
 {
 
+UE_OPS_NAMESPACE_VISIBLE(int32) // Type is irrelevant here. It does a simple type validity check. Only adds the compare operators to this namespace.
 
 /**
  * Mutable managed pointer, implementation is closely based on the engine TSharedPtr.
@@ -1738,7 +1740,5 @@ template <typename ObjectType>
 {
 	return InWeakPtr.GetWeakPtrTypeHash();
 }
-
-UE_OPS_NAMESPACE_VISIBLE(int32) // Type is irrelevant here. It does a simple type validity check. Only adds the compare operators to this namespace.
 
 } // namespace UE::Mutable::Private

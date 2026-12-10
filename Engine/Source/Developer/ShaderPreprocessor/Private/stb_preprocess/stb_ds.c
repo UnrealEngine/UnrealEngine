@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "stb_ds.h"
 #include <assert.h>
@@ -69,7 +70,7 @@ void* stbds_arrinline_suballocf(void* a, size_t min_capacity)
 	h->capacity = h->length;
 
 	// Determine whether we have the minimum required capacity for the suballocation, if not return null.
-	if (capacity_end - used_end < sizeof(stbds_array_header) + min_capacity * h->elemsize)
+	if ((size_t)(capacity_end - used_end) < sizeof(stbds_array_header) + min_capacity * h->elemsize)
 	{
 		return 0;
 	}
@@ -286,7 +287,6 @@ static stbds_hash_index* stbds_make_hash_index(size_t slot_count, stbds_hash_ind
 	}
 	else
 	{
-		size_t a, b, temp;
 		memset(&t->string, 0, sizeof(t->string));
 		t->seed = STB_LCG_NEXT();
 	}

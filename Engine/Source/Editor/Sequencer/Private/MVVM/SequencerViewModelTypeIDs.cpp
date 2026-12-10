@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "MVVM/ViewModels/SequenceModel.h"
 #include "MVVM/ViewModels/SectionModel.h"
@@ -25,6 +26,7 @@
 #include "MVVM/Extensions/ITimeDomainExtension.h"
 #include "MVVM/Extensions/IClockExtension.h"
 #include "MVVM/Extensions/ISectionDragOwnerExtension.h"
+#include "MVVM/Extensions/SuppressBoundObjectSelectionExtension.h"
 
 #include "MVVM/ViewModels/SequencerOutlinerViewModel.h"
 #include "MVVM/ViewModels/SequencerEditorViewModel.h"
@@ -80,6 +82,7 @@ UE_SEQUENCER_DEFINE_CASTABLE(FSequencerOutlinerViewModel);
 UE_SEQUENCER_DEFINE_CASTABLE(FSequencerTrackAreaViewModel);
 
 // Extension types
+UE_SEQUENCER_DEFINE_VIEW_MODEL_TYPE_ID(FSuppressBoundObjectSelectionExtension);
 UE_SEQUENCER_DEFINE_VIEW_MODEL_TYPE_ID(FCurveEditorExtension);
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
 UE_SEQUENCER_DEFINE_VIEW_MODEL_TYPE_ID(FCurveEditorIntegrationExtension);

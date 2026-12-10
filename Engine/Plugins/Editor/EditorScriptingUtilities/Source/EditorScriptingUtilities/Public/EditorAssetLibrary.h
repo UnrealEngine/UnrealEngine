@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -6,6 +7,9 @@
 
 #include "UObject/Package.h"
 #include "EditorAssetLibrary.generated.h"
+
+class UEdGraph;
+class UEdGraphNode;
 
 #define UE_API EDITORSCRIPTINGUTILITIES_API
 
@@ -400,6 +404,33 @@ public:
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Content Browser")
 	static UE_API void SyncBrowserToObjects(const TArray<FString>& AssetPaths);
+
+public:
+	/**
+	 * Import T3D node text into a UEdGraph. The graph-class-agnostic equivalent of editor paste.
+	 * @param	DestinationGraph	Target graph to receive the imported nodes.
+	 * @param	TextToImport		T3D node text. Use CanImportNodesFromText to pre-validate.
+	 * @return	The nodes that were created. Empty if nothing was imported.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Graph")
+	static UE_API TArray<UEdGraphNode*> ImportNodesFromText(UEdGraph* DestinationGraph, const FString& TextToImport);
+
+	/**
+	 * Returns true if TextToImport is valid T3D that can be imported into DestinationGraph.
+	 * @param	DestinationGraph	Target graph the text would be imported into.
+	 * @param	TextToImport		T3D node text to validate.
+	 * @return	True if the text can be imported.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Graph")
+	static UE_API bool CanImportNodesFromText(const UEdGraph* DestinationGraph, const FString& TextToImport);
+
+	/**
+	 * Returns every UEdGraph nested under Asset. Includes collapsed, macro and function sub-graphs.
+	 * @param	Asset	UObject to walk.
+	 * @return	Every live UEdGraph found in Asset's subobject tree.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Graph")
+	static UE_API TArray<UEdGraph*> GetGraphsForObject(UObject* Asset);
 };
 
 #undef UE_API

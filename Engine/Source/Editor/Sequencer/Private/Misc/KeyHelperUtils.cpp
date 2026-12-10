@@ -1,6 +1,8 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "KeyHelperUtils.h"
+#include "Channels/MovieSceneChannelEditorData.h"
 #include "IKeyArea.h"
 #include "ISequencer.h"
 #include "ISequencerTrackEditor.h"
@@ -10,10 +12,12 @@
 #include "MovieSceneTrack.h"
 #include "MVVM/Extensions/IOutlinerExtension.h"
 #include "MVVM/Extensions/ITrackExtension.h"
-#include "MVVM/ViewModels/SequenceModel.h"
+#include "MVVM/ViewModels/SectionModel.h"
 #include "ScopedTransaction.h"
 #include "Sequencer.h"
 #include "SequencerCommonHelpers.h"
+#include "SequencerMarkedFrameHelper.h"
+#include "SequencerNodeTree.h"
 #include "SequencerSelectedKey.h"
 #include "Tracks/MovieScene3DTransformTrack.h"
 
@@ -174,6 +178,27 @@ bool DoesChannelNameMatchTransformMask(const FName InChannelName, const EMovieSc
 		|| HasAnyFlagsAndMatchesAnySuffix(EMovieSceneTransformChannel::Weight, { TEXT("Weight") });
 }
 
+static bool IsTransformChannelModel(const TSharedPtr<FChannelModel>& InChannelModel, const EMovieSceneTransformChannel InChannel)
+{
+	if (!InChannelModel.IsValid())
+	{
+		return false;
+	}
+
+	const TViewModelPtr<ITrackExtension> TrackModel = InChannelModel->FindAncestorOfType<ITrackExtension>(/*bIncludeThis=*/true);
+	if (!TrackModel.IsValid())
+	{
+		return false;
+	}
+
+	const TSharedPtr<ISequencerTrackEditor> TrackEditor = TrackModel->GetTrackEditor();
+
+	return TrackEditor.IsValid()
+		&& TrackEditor->HasTransformKeyBindings()
+		&& InChannelModel->GetKeyArea().IsValid()
+		&& DoesChannelNameMatchTransformMask(InChannelModel->GetChannelName(), InChannel);
+}
+
 TSet<TWeakViewModelPtr<FChannelModel>> GetTransformChannelModels(const TSet<TWeakViewModelPtr<FChannelModel>>& InChannelModels
 	, const EMovieSceneTransformChannel InChannel)
 {
@@ -181,29 +206,27 @@ TSet<TWeakViewModelPtr<FChannelModel>> GetTransformChannelModels(const TSet<TWea
 
 	for (const TWeakViewModelPtr<FChannelModel>& WeakChannelModel : InChannelModels)
 	{
-		const TSharedPtr<FChannelModel> ChannelModel = WeakChannelModel.Pin();
-		if (!ChannelModel.IsValid())
-		{
-			continue;
-		}
-
-		const TViewModelPtr<ITrackExtension> TrackModel = ChannelModel->FindAncestorOfType<ITrackExtension>(/*bIncludeThis=*/true);
-		if (!TrackModel.IsValid())
-		{
-			continue;
-		}
-
-		const TSharedPtr<ISequencerTrackEditor> TrackEditor = TrackModel->GetTrackEditor();
-		if (TrackEditor.IsValid()
-			&& TrackEditor->HasTransformKeyBindings()
-			&& ChannelModel->GetKeyArea().IsValid()
-			&& DoesChannelNameMatchTransformMask(ChannelModel->GetChannelName(), InChannel))
+		if (IsTransformChannelModel(WeakChannelModel.Pin(), InChannel))
 		{
 			OutChannelModels.Add(WeakChannelModel);
 		}
 	}
 
 	return OutChannelModels;
+}
+
+bool HasAnyTransformChannelModels(const TSet<TWeakViewModelPtr<FChannelModel>>& InChannelModels
+	, const EMovieSceneTransformChannel InChannel)
+{
+	for (const TWeakViewModelPtr<FChannelModel>& WeakChannelModel : InChannelModels)
+	{
+		if (IsTransformChannelModel(WeakChannelModel.Pin(), InChannel))
+		{
+			return true;
+		}
+	}
+
+	return false;
 }
 
 TSet<TWeakViewModelPtr<FChannelModel>> GetKeyableChannelModels(const TSet<TWeakViewModelPtr<IOutlinerExtension>>& InNodes)
@@ -277,6 +300,80 @@ void CollectKeysRelativeToTime(const TSet<TWeakViewModelPtr<FChannelModel>>& InW
 		for (const FKeyHandle KeyHandle : KeyHandles)
 		{
 			OutSelectedKeys.Add(FSequencerSelectedKey(*Section, ChannelModel, KeyHandle));
+		}
+	}
+}
+
+TViewModelPtr<FChannelModel> FindChannelModel(const FSequencerNodeTree& InNodeTree, const FChannelOwnerIdentity& InIdentity)
+{
+	const UMovieSceneSection* const Section = Cast<UMovieSceneSection>(InIdentity.WeakOwner.Get());
+	const TSharedPtr<FSectionModel> SectionModel = Section ? InNodeTree.GetSectionModel(Section) : nullptr;
+	// The undo buffer keeps a deleted section's model reachable through the storage map, so only a
+	// model still under the root resolves
+	if (!SectionModel.IsValid() || SectionModel->GetRoot() != InNodeTree.GetRootNode())
+	{
+		return nullptr;
+	}
+
+	for (const TViewModelPtr<FChannelModel>& Channel : SectionModel->GetDescendantsOfType<FChannelModel>())
+	{
+		if (Channel->GetChannelName() == InIdentity.ChannelName)
+		{
+			return Channel;
+		}
+	}
+
+	return nullptr;
+}
+
+void ResolveCapturedRangeContents(const FSequencerNodeTree& InNodeTree
+	, TConstArrayView<TPair<FChannelOwnerIdentity, FKeyHandle>> InKeys
+	, TConstArrayView<TWeakObjectPtr<UMovieSceneSection>> InWeakSections
+	, TSet<FSequencerSelectedKey>* const OutKeys
+	, TSet<UMovieSceneSection*>* const OutSections)
+{
+	if (OutKeys)
+	{
+		OutKeys->Reserve(OutKeys->Num() + InKeys.Num());
+
+		// Looked up fresh each update because the drag's own section moves can rebuild the row layout and replace the model
+		TMap<FChannelOwnerIdentity, TViewModelPtr<FChannelModel>> ResolvedChannels;
+		for (const TPair<FChannelOwnerIdentity, FKeyHandle>& Key : InKeys)
+		{
+			const TViewModelPtr<FChannelModel>* ResolvedChannel = ResolvedChannels.Find(Key.Key);
+			if (!ResolvedChannel)
+			{
+				ResolvedChannel = &ResolvedChannels.Add(Key.Key, FindChannelModel(InNodeTree, Key.Key));
+			}
+
+			const TViewModelPtr<FChannelModel>& Channel = *ResolvedChannel;
+			UMovieSceneSection* const Section = Channel.IsValid() ? Channel->GetSection() : nullptr;
+			if (Section)
+			{
+				OutKeys->Add(FSequencerSelectedKey(*Section, Channel, Key.Value));
+			}
+		}
+	}
+
+	if (OutSections)
+	{
+		OutSections->Reserve(OutSections->Num() + InWeakSections.Num());
+
+		const FViewModelPtr RootModel = InNodeTree.GetRootNode();
+		for (const TWeakObjectPtr<UMovieSceneSection>& WeakSection : InWeakSections)
+		{
+			UMovieSceneSection* const Section = WeakSection.Get();
+			if (!Section)
+			{
+				continue;
+			}
+
+			// The undo buffer keeps a deleted section alive, so only a section the tree still models moves
+			const TSharedPtr<FSectionModel> SectionModel = InNodeTree.GetSectionModel(Section);
+			if (SectionModel.IsValid() && SectionModel->GetRoot() == RootModel)
+			{
+				OutSections->Add(Section);
+			}
 		}
 	}
 }
@@ -377,7 +474,8 @@ bool TransformKeySelection(ISequencer& InSequencer
 		}
 
 		UMovieSceneSection* const Section = ChannelInfo.OwningSection;
-		if (Section->IsLocked() || Section->IsReadOnly())
+		// IsReadOnly also reports locked sections
+		if (Section->IsReadOnly())
 		{
 			continue;
 		}
@@ -489,9 +587,19 @@ bool TransformMarkedFrameSelection(FSequencer& InSequencer
 		return false;
 	}
 
-	UMovieSceneSequence* const FocusedMovieSequence = InSequencer.GetFocusedMovieSceneSequence();
-	UMovieScene* const FocusedMovieScene = FocusedMovieSequence ? FocusedMovieSequence->GetMovieScene() : nullptr;
-	if (!FocusedMovieScene || FocusedMovieScene->AreMarkedFramesLocked() || FocusedMovieScene->IsReadOnly())
+	const UMovieSceneSequence* const FocusedMovieSequence = InSequencer.GetFocusedMovieSceneSequence();
+	if (!FocusedMovieSequence)
+	{
+		return false;
+	}
+
+	UMovieScene* const FocusedMovieScene = FocusedMovieSequence->GetMovieScene();
+	if (!FocusedMovieScene)
+	{
+		return false;
+	}
+
+	if (!FSequencerMarkedFrameHelper::CanEditMarkedFrames(FocusedMovieScene, /*bInShowError=*/false))
 	{
 		return false;
 	}
@@ -499,6 +607,7 @@ bool TransformMarkedFrameSelection(FSequencer& InSequencer
 	const FFrameTime OriginTime = InSequencer.GetLocalTime().Time;
 	const bool bApplyScale = (InScale != 0.f);
 	const TArray<FMovieSceneMarkedFrame>& AllMarkedFrames = FocusedMovieScene->GetMarkedFrames();
+	const FFrameNumber MinRangeLength = FSequencerMarkedFrameHelper::GetMinMarkRangeLength(*FocusedMovieScene);
 
 	FocusedMovieScene->Modify();
 
@@ -511,19 +620,104 @@ bool TransformMarkedFrameSelection(FSequencer& InSequencer
 			continue;
 		}
 
-		const FFrameTime MarkTime = AllMarkedFrames[MarkIndex].FrameNumber;
-		const FFrameNumber NewMarkTime = bApplyScale
-			? (OriginTime + InDeltaTime + (MarkTime - OriginTime) * InScale).FloorToFrame()
-			: (MarkTime + InDeltaTime).FloorToFrame();
+		const FMovieSceneMarkedFrame& MarkedFrame = AllMarkedFrames[MarkIndex];
+		const FFrameTime MarkStartTime = MarkedFrame.GetStartFrame();
+		const FFrameTime MarkEndTime = MarkedFrame.GetEndFrame();
 
-		if (AllMarkedFrames[MarkIndex].FrameNumber != NewMarkTime)
+		FFrameNumber NewStartTime = bApplyScale
+			? (OriginTime + InDeltaTime + (MarkStartTime - OriginTime) * InScale).FloorToFrame()
+			: (MarkStartTime + InDeltaTime).FloorToFrame();
+		FFrameNumber NewEndTime = bApplyScale
+			? (OriginTime + InDeltaTime + (MarkEndTime - OriginTime) * InScale).FloorToFrame()
+			: (MarkEndTime + InDeltaTime).FloorToFrame();
+		if (NewEndTime < NewStartTime)
 		{
-			FocusedMovieScene->SetMarkedFrame(MarkIndex, NewMarkTime);
+			Swap(NewStartTime, NewEndTime);
+		}
+
+		// Scaling can collapse the range. Hold it at the shared minimum width the resize surfaces
+		// enforce, but never wider than it already was (a plain move must not widen a narrow range).
+		if (MarkedFrame.IsRange())
+		{
+			const FFrameNumber MarkWidth = MarkEndTime.FrameNumber - MarkStartTime.FrameNumber;
+			NewEndTime = FMath::Max(NewEndTime, NewStartTime + FMath::Min(MarkWidth, MinRangeLength));
+		}
+
+		if (MarkStartTime.FrameNumber != NewStartTime || MarkEndTime.FrameNumber != NewEndTime)
+		{
+			// The write fires the marked-frame-changed event for its subscribers
+			InSequencer.SetMarkedFrame(MarkIndex, NewStartTime, NewEndTime);
 			bAnythingChanged = true;
 		}
 	}
 
+	// The moves above deliberately do not sort so the indices in InMarkedFrames stay stable.
+	// Restore sort order and remap the selection now that they have all been consumed.
+	if (bAnythingChanged)
+	{
+		const bool bOrderChanged = InSequencer.SortMarkedFramesAndRemapSelection();
+		InSequencer.NotifyMarkedFramesSorted(bOrderChanged);
+	}
+
 	return bAnythingChanged;
+}
+
+bool ContainsImmovableSection(const FMovieSceneSectionGroup& InSectionGroup)
+{
+	for (const TWeakObjectPtr<UMovieSceneSection>& WeakSection : InSectionGroup)
+	{
+		const UMovieSceneSection* const Section = WeakSection.Get();
+		// IsReadOnly also reports locked sections
+		if (Section && Section->IsReadOnly())
+		{
+			return true;
+		}
+	}
+
+	return false;
+}
+
+TSet<UMovieSceneSection*> GetMovableSectionSet(const TSet<UMovieSceneSection*>& InSections)
+{
+	TSet<UMovieSceneSection*> MovableSections;
+	MovableSections.Reserve(InSections.Num());
+
+	for (UMovieSceneSection* const Section : InSections)
+	{
+		// A locked or read-only selected section cannot move, so skip it. Moving grouped partners
+		// while it stays put would break the alignment grouping exists to maintain.
+		if (!Section || Section->IsReadOnly())
+		{
+			continue;
+		}
+
+		if (const UMovieScene* const MovieScene = Section->GetTypedOuter<UMovieScene>())
+		{
+			if (const FMovieSceneSectionGroup* const SectionGroup = MovieScene->GetSectionGroup(*Section))
+			{
+				// A group moves as one. When any member cannot move, skip the whole group, including
+				// this selected section, so the group's alignment is preserved.
+				if (ContainsImmovableSection(*SectionGroup))
+				{
+					continue;
+				}
+
+				// ContainsImmovableSection already vetted the group members, so only the weak
+				// pointers still need resolving
+				for (const TWeakObjectPtr<UMovieSceneSection>& WeakGroupedSection : *SectionGroup)
+				{
+					if (UMovieSceneSection* const GroupedSection = WeakGroupedSection.Get())
+					{
+						MovableSections.Add(GroupedSection);
+					}
+				}
+			}
+		}
+
+		MovableSections.Add(Section);
+	}
+
+	return MovableSections;
 }
 
 bool TransformSectionSelection(ISequencer& InSequencer
@@ -537,32 +731,7 @@ bool TransformSectionSelection(ISequencer& InSequencer
 		return false;
 	}
 
-	TSet<UMovieSceneSection*> SectionsToTransform;
-	SectionsToTransform.Reserve(InSections.Num());
-
-	auto AddSection = [&SectionsToTransform](UMovieSceneSection* InSection)
-	{
-		if (InSection && !InSection->IsLocked() && !InSection->IsReadOnly())
-		{
-			SectionsToTransform.Add(InSection);
-		}
-	};
-
-	for (UMovieSceneSection* const Section : InSections)
-	{
-		AddSection(Section);
-
-		if (const UMovieScene* const MovieScene = Section ? Section->GetTypedOuter<UMovieScene>() : nullptr)
-		{
-			if (const FMovieSceneSectionGroup* const SectionGroup = MovieScene->GetSectionGroup(*Section))
-			{
-				for (const TWeakObjectPtr<UMovieSceneSection>& WeakGroupedSection : *SectionGroup)
-				{
-					AddSection(WeakGroupedSection.Get());
-				}
-			}
-		}
-	}
+	TSet<UMovieSceneSection*> SectionsToTransform = GetMovableSectionSet(InSections);
 
 	if (SectionsToTransform.IsEmpty())
 	{
@@ -707,6 +876,97 @@ bool TransformSectionSelection(ISequencer& InSequencer
 			? EMovieSceneDataChangeType::MovieSceneStructureItemsChanged
 			: EMovieSceneDataChangeType::TrackValueChanged;
 		InSequencer.NotifyMovieSceneDataChanged(DataChangeType);
+	}
+
+	return bAnythingChanged;
+}
+
+bool SetKeyTimes(const FSelectedKeysByChannel& InKeysByChannel, const FFrameNumber InNewTime)
+{
+	bool bAnythingChanged = false;
+	TSet<UMovieSceneSection*> ModifiedSections;
+	TArray<FFrameNumber> NewTimes;
+
+	for (const FSelectedChannelInfo& ChannelInfo : InKeysByChannel.SelectedChannels)
+	{
+		FMovieSceneChannel* const Channel = ChannelInfo.Channel.Get();
+		UMovieSceneSection* const Section = ChannelInfo.OwningSection;
+		if (!Channel || !Section || Section->IsReadOnly() || ChannelInfo.KeyHandles.IsEmpty())
+		{
+			continue;
+		}
+
+		if (!ModifiedSections.Contains(Section))
+		{
+			if (!Section->TryModify())
+			{
+				continue;
+			}
+			ModifiedSections.Add(Section);
+		}
+
+		// Key times are stored relative to the section's key offset, so apply it the way
+		// IKeyArea::SetKeyTimes does (the section range is still expanded to the un-offset time).
+		const FMovieSceneChannelMetaData* const MetaData = ChannelInfo.Channel.GetMetaData();
+		const FFrameNumber KeyOffset = MetaData ? MetaData->GetOffsetTime(Section) : FFrameNumber(0);
+
+		NewTimes.Reset(ChannelInfo.KeyHandles.Num());
+		NewTimes.Init(InNewTime - KeyOffset, ChannelInfo.KeyHandles.Num());
+		Channel->SetKeyTimes(ChannelInfo.KeyHandles, NewTimes);
+
+		Section->ExpandToFrame(InNewTime);
+
+		bAnythingChanged = true;
+	}
+
+	return bAnythingChanged;
+}
+
+bool SnapKeyTimes(const FSelectedKeysByChannel& InKeysByChannel, const FFrameRate& InTickResolution, const FFrameRate& InDisplayRate)
+{
+	bool bAnythingChanged = false;
+	TSet<UMovieSceneSection*> ModifiedSections;
+	TArray<FFrameNumber> KeyTimes;
+
+	for (const FSelectedChannelInfo& ChannelInfo : InKeysByChannel.SelectedChannels)
+	{
+		FMovieSceneChannel* const Channel = ChannelInfo.Channel.Get();
+		UMovieSceneSection* const Section = ChannelInfo.OwningSection;
+		if (!Channel || !Section || Section->IsReadOnly() || ChannelInfo.KeyHandles.IsEmpty())
+		{
+			continue;
+		}
+
+		if (!ModifiedSections.Contains(Section))
+		{
+			if (!Section->TryModify())
+			{
+				continue;
+			}
+			ModifiedSections.Add(Section);
+		}
+
+		// Key times are stored relative to the section's key offset; snap in the displayed (offset-applied)
+		// time and store back relative to the offset, matching IKeyArea::Get/SetKeyTimes.
+		const FMovieSceneChannelMetaData* const MetaData = ChannelInfo.Channel.GetMetaData();
+		const FFrameNumber KeyOffset = MetaData ? MetaData->GetOffsetTime(Section) : FFrameNumber(0);
+
+		KeyTimes.Reset(ChannelInfo.KeyHandles.Num());
+		KeyTimes.SetNum(ChannelInfo.KeyHandles.Num());
+		Channel->GetKeyTimes(ChannelInfo.KeyHandles, KeyTimes);
+
+		for (FFrameNumber& Time : KeyTimes)
+		{
+			// Round to the nearest display-rate frame, then back to tick resolution.
+			const FFrameNumber DisplayTime = Time + KeyOffset;
+			const FFrameNumber PlayFrame = FFrameRate::TransformTime(DisplayTime, InTickResolution, InDisplayRate).RoundToFrame();
+			const FFrameNumber SnappedTime = FFrameRate::TransformTime(PlayFrame, InDisplayRate, InTickResolution).RoundToFrame();
+			Time = SnappedTime - KeyOffset;
+		}
+
+		Channel->SetKeyTimes(ChannelInfo.KeyHandles, KeyTimes);
+
+		bAnythingChanged = true;
 	}
 
 	return bAnythingChanged;

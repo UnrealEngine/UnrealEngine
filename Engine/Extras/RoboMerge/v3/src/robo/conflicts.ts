@@ -1,9 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 import { ContextualLogger } from 'common/logger';
 import { AlreadyIntegrated, Blockage, Branch, BranchArg, branchesMatch, ExclusiveLockInfo } from './branch-interfaces';
 import { ChangeInfo, ForcedCl, resolveBranchArg } from './branch-interfaces';
-import { ConflictStatusFields } from './status-types';
+import { computeBlockageOps, ConflictStatusFields, ShelfSubmitStatus } from './status-types';
 import { PersistentConflict, PersistentConflictToString, Resolution } from './conflict-interfaces';
 import { EdgeBot } from './edgebot';
 import { BotEventHandler, BotEventTriggers } from './events';
@@ -28,6 +29,28 @@ function conflictMatchesByChangeCl(conflict: PersistentConflict, changeCl: numbe
 
 const MAX_SNAPSHOT_ENTRIES = 500
 
+// Strip robomerge bookkeeping that rotates each retry but doesn't reflect a real change in
+// the failure cause. The fingerprint is used for circumstance-change detection; the original
+// description is preserved verbatim on the Failure for display. Without this, e.g. a commit
+// validator failure whose hint reads `p4 submit -c <N>` produces a different fingerprint on
+// every retry because robomerge allocates a fresh dest CL each time, which fires a spurious
+// "circumstances have changed" notification on every poll cycle.
+const TRANSIENT_PATTERNS: [RegExp, string][] = [
+	[/-c\s+\d+/g, '-c <CL>'],                  // p4 submit hint with rotating CL
+	[/\bchange \d+\b/gi, 'change <CL>'],       // generic p4 "change N" references
+	[/-zversion=v[0-9a-f]+/g, '-zversion=<VER>'], // bot binary hash rotates on redeploy
+	[/^\s*(?:STDERR|STDOUT):\s*$/gm, ''],      // section labels emitted by exec wrappers
+	[/\s+/g, ' '],                             // collapse whitespace runs (apply last)
+]
+
+export function normalizeForFingerprint(s: string): string {
+	let out = s
+	for (const [re, replacement] of TRANSIENT_PATTERNS) {
+		out = out.replace(re, replacement)
+	}
+	return out.trim()
+}
+
 function buildDetailsSnapshot(blockage: Blockage): { snapshot: string[], truncated: boolean } {
 	let entries: string[]
 	if (blockage.failure.kind === 'Merge conflict' && blockage.failure.details) {
@@ -40,8 +63,10 @@ function buildDetailsSnapshot(blockage: Blockage): { snapshot: string[], truncat
 			.sort()
 	}
 	else {
-		// Syntax error and all other kinds: snapshot the description text for change detection
-		entries = blockage.failure.description ? [blockage.failure.description] : []
+		// Syntax error and all other kinds: snapshot the description text for change detection,
+		// normalized so transient bot bookkeeping (rotating CL numbers, etc.) doesn't trigger
+		// false positives.
+		entries = blockage.failure.description ? [normalizeForFingerprint(blockage.failure.description)] : []
 	}
 	const truncated = entries.length > MAX_SNAPSHOT_ENTRIES
 	return { snapshot: entries.slice(0, MAX_SNAPSHOT_ENTRIES), truncated }
@@ -68,6 +93,11 @@ function makePersistentConflict(blockage: Blockage): PersistentConflict {
 		if (blockage.action.branch.stream) {
 			result.targetStream = blockage.action.branch.stream
 		}
+	}
+
+	// Only offer Approve & Submit when the approval gate opted in with an approverFilter.
+	if (blockage.approval && blockage.approval.settings.approverFilter) {
+		result.approverConfigured = true
 	}
 
 	const { snapshot, truncated } = buildDetailsSnapshot(blockage)
@@ -170,16 +200,25 @@ export class Conflicts {
 		return null
 	}
 
+	// Record how a submit_shelf request for this conflict is going, for status and polling callers
+	setShelfSubmitStatus(changeCl: number, targetBranch: BranchArg, status: ShelfSubmitStatus) {
+		const conflict = this.getConflictByChangeCl(changeCl, targetBranch)
+		if (conflict) {
+			conflict.shelfSubmit = status
+			this.persist()
+		}
+	}
+
 	findUnresolvedConflictByBranch(targetBranch: BranchArg) {
 		const targetBranchName = resolveBranchArg(targetBranch, true)
 		return this.conflicts.find(conflict => conflict.targetBranchName === targetBranchName && !conflict.resolution)
 	}
 
-	acknowledgeConflict(acknowledger : string, changeCl : number) : boolean {
-		// Search list of conflicts for those matching the sourceCl, ack'ing every conflict that matches
+	// No target: the node's own blockage. A cl blocked on several edges has a conflict per edge.
+	acknowledgeConflict(acknowledger : string, changeCl : number, targetBranch?: Branch) : boolean {
 		let conflictsFound = false
 		for (const conflict of this.conflicts) {
-			if (conflict.cl === changeCl) {
+			if (conflictMatchesByChangeCl(conflict, changeCl, targetBranch)) {
 				conflict.acknowledger = acknowledger
 				conflict.acknowledgedAt = new Date
 
@@ -193,11 +232,10 @@ export class Conflicts {
 		return conflictsFound
 	}
 
-	unacknowledgeConflict(changeCl : number) : boolean {
-		// Search list of conflicts for those matching the sourceCl
+	unacknowledgeConflict(changeCl : number, targetBranch?: Branch) : boolean {
 		let conflictsFound = false
 		for (const conflict of this.conflicts) {
-			if (conflict.cl === changeCl) {
+			if (conflictMatchesByChangeCl(conflict, changeCl, targetBranch)) {
 				conflict.acknowledger = undefined
 				conflict.acknowledgedAt = undefined
 
@@ -236,6 +274,8 @@ export class Conflicts {
 				replacement.nagCount = conflict.nagCount
 				replacement.lastNagTime = conflict.lastNagTime
 				replacement.ugsIssue = conflict.ugsIssue
+				// a retry re-blocks on the same CL; keep how the last shelf submit went for pollers
+				replacement.shelfSubmit = conflict.shelfSubmit
 
 				this.conflicts[index] = replacement
 				this.persist()
@@ -257,6 +297,27 @@ export class Conflicts {
 		this.conflictLogger.debug(`Unblocking ${PersistentConflictToString(conflict)}`)
 		this.eventTriggers.reportBranchUnblocked(conflict)
 
+	}
+
+	// Direct resolution path for no-target syntax-error conflicts. The normal self-clear in
+	// checkForResolvedConflicts requires every edge to tick past the conflict CL, which can
+	// be held up indefinitely by an unrelated stuck edge.
+	resolveSyntaxErrorConflict(sourceCl: number, resolvingAuthor: string): boolean {
+		const idx = this.conflicts.findIndex(c =>
+			c.kind === 'Syntax error' && c.sourceCl === sourceCl && !c.resolution)
+		if (idx < 0) {
+			return false
+		}
+		const conflict = this.conflicts[idx]
+		conflict.resolution = Resolution.RESOLVED
+		conflict.resolvingAuthor = resolvingAuthor
+		setResolvedTimeAsNow(conflict)
+
+		this.conflicts.splice(idx, 1)
+		this.persist()
+
+		this.reportUnblocked(conflict)
+		return true
 	}
 
 	onBlockage(blockage: Blockage) {
@@ -300,8 +361,8 @@ export class Conflicts {
 			}
 			else {
 				// If our bot CL is below the conflict CL, we can assume we haven't resolved this conflict
-				const edgeBot = edges.get(conflict.targetBranchName)		
-				if (edgeBot && edgeBot.lastCl < conflict.cl) {
+				const edgeBot = edges.get(conflict.targetBranchName)
+				if ((edgeBot && edgeBot.lastCl < conflict.cl) || (!edgeBot && conflict.heldForMove)) {
 					remainingConflicts.push(conflict)
 					continue
 				}
@@ -417,11 +478,15 @@ export class Conflicts {
 		for (const conflict of this.conflicts) {
 			const onSameEdge = conflict.blockedBranchName === forced.sourceBranchUpperName &&
 				conflict.targetBranchName === forced.targetBranchUpperName
+			// A node forced to a cl skips only its own blockage there, an edge only its conflict
+			const isNodeForce = forced.targetBranchUpperName === forced.sourceBranchUpperName
+			const skipsThisConflict = conflict.cl === forced.forcedCl && (isNodeForce ? !conflict.targetBranchName : onSameEdge)
 			let resolution: Resolution = Resolution.DUNNO
 
-			if (conflict.cl === forced.forcedCl) {
+			if (skipsThisConflict) {
 				resolution = Resolution.SKIPPED
 				conflict.resolvingReason = forced.reason
+				conflict.resolvingReasonCode = forced.skipReasonCode
 				skippedToReport.push(conflict)
 			}
 			else if (onSameEdge) {
@@ -480,7 +545,10 @@ export class Conflicts {
 		return null
 	}
 
-	async applyStatus(conflictsForStatus: Partial<ConflictStatusFields>[], slackMessages?: SlackMessages) {
+	// shelfSubmitConfigured: whether the edge to a target takes a submitted shelf, read from the
+	// current config so a conflict raised before a config change still shows the right ops
+	async applyStatus(conflictsForStatus: Partial<ConflictStatusFields>[], slackMessages?: SlackMessages,
+		shelfSubmitConfigured?: (targetBranchName: string) => boolean) {
 		for (const conflict of this.conflicts) {
 			const conflictObj: Partial<ConflictStatusFields> = {}
 
@@ -499,6 +567,13 @@ export class Conflicts {
 			conflictObj.disableStompReason = conflict.disableStompReason
 			conflictObj.author = conflict.author
 			conflictObj.owner = conflict.owner
+			conflictObj.ops = computeBlockageOps({ kind: conflict.kind, hasAction: !!conflict.targetBranchName,
+				approverConfigured: conflict.approverConfigured,
+				shelfSubmitConfigured: !!target && !!shelfSubmitConfigured && shelfSubmitConfigured(target) })
+			conflictObj.nagCount = conflict.nagCount
+			if (conflict.shelfSubmit) {
+				conflictObj.shelfSubmit = conflict.shelfSubmit
+			}
 
 			if (slackMessages) {
 				const messages = await slackMessages.findAll(conflict.cl, conflict.targetBranchName || conflict.kind)

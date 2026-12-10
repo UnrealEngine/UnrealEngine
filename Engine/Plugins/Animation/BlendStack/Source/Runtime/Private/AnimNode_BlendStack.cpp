@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "BlendStack/AnimNode_BlendStack.h"
 #include "Algo/MaxElement.h"
@@ -186,6 +187,12 @@ void FBlendStackAnimPlayer::StorePoseContext(const FPoseContext& PoseContext)
 		StoredBones = PoseContext.Pose.GetBones();
 		StoredBoneContainer = PoseContext.Pose.GetBoneContainer();
 	}
+	else
+	{
+		// don't leave a stale bone container (e.g. from MovePoseContextTo) paired with empty or mismatched StoredBones
+		StoredBones.Reset();
+		StoredBoneContainer = FBoneContainer();
+	}
 
 	StoredCurve.CopyFrom(PoseContext.Curve);
 	StoredAttributes.CopyFrom(PoseContext.CustomAttributes, PoseContext.Pose.GetBoneContainer());
@@ -212,21 +219,14 @@ void FBlendStackAnimPlayer::RestorePoseContext(FPoseContext& PoseContext) const
 {
 	check(!SequencePlayerNode.GetSequence() && !BlendSpacePlayerNode.GetBlendSpace());
 
-	if (StoredBoneContainer.IsValid())
+	if (StoredBoneContainer.IsValid() && !StoredBones.IsEmpty())
 	{
 		// Serial number mismatch means a potential bone LOD mismatch, even if we have the same number of bones.
 		// Remap the pose manually in those cases.
 		if (PoseContext.Pose.GetBoneContainer().GetSerialNumber() == StoredBoneContainer.GetSerialNumber())
 		{
-			if (StoredBones.IsEmpty())
-			{
-				PoseContext.ResetToRefPose();
-			}
-			else
-			{
-				check(PoseContext.Pose.GetNumBones() == StoredBones.Num());
-				FMemory::Memcpy(PoseContext.Pose.GetMutableBones().GetData(), StoredBones.GetData(), sizeof(FTransform) * PoseContext.Pose.GetNumBones());
-			}
+			check(PoseContext.Pose.GetNumBones() == StoredBones.Num());
+			FMemory::Memcpy(PoseContext.Pose.GetMutableBones().GetData(), StoredBones.GetData(), sizeof(FTransform) * PoseContext.Pose.GetNumBones());
 		}
 		else
 		{
@@ -744,6 +744,7 @@ void FAnimNode_BlendStack_Standalone::Evaluate_AnyThread(FPoseContext& Output)
 		{
 			FAnimationPoseData OutputAnimationPoseData(Output);
 			FAnimationPoseData EvaluationAnimationPoseData(EvaluationPoseContext);
+			EvaluationPoseContext.CustomAttributes.Empty();
 
 			// Evaluate into EvaluationPoseContext and then blend it with the Output (initialized with the last AnimPlayer evaluation)
 			if (EvaluateSample(EvaluationPoseContext, PlayerIndex))
@@ -1190,7 +1191,7 @@ void FAnimNode_BlendStack_Standalone::InternalBlendTo(const FAnimationUpdateCont
 	else
 	{
 		// returns AnimationAsset EAdditiveAnimationType. AAT_MAX if AnimationAsset is a UBlendSpace with inconsistent EAdditiveAnimationType
-		auto GetAdditiveAnimType = [](UAnimationAsset* AnimationAsset) -> EAdditiveAnimationType
+		auto GetAdditiveAnimType = [](const UAnimationAsset* AnimationAsset) -> EAdditiveAnimationType
 			{
 				EAdditiveAnimationType AdditiveAnimationType = AAT_None;
 				if (const UAnimSequenceBase* AnimSequenceBase = Cast<UAnimSequenceBase>(AnimationAsset))
@@ -1202,6 +1203,11 @@ void FAnimNode_BlendStack_Standalone::InternalBlendTo(const FAnimationUpdateCont
 					AdditiveAnimationType = AAT_MAX;
 					for (const FBlendSample& BlendSample : BlendSpace->GetBlendSamples())
 					{
+						if (!BlendSample.Animation)
+						{
+							continue;
+						}
+
 						if (AdditiveAnimationType == AAT_MAX)
 						{
 							AdditiveAnimationType = BlendSample.Animation->GetAdditiveAnimType();
@@ -1217,11 +1223,15 @@ void FAnimNode_BlendStack_Standalone::InternalBlendTo(const FAnimationUpdateCont
 				return AdditiveAnimationType;
 			};
 
-		const EAdditiveAnimationType OldAdditiveAnimationType = GetAdditiveAnimType(AnimPlayers[0].GetAnimationAsset());
-		const EAdditiveAnimationType NewAdditiveAnimationType = GetAdditiveAnimType(AnimationAsset);
-		if (NewAdditiveAnimationType != OldAdditiveAnimationType)
+		const UAnimationAsset* PlayingAnimationAsset = AnimPlayers[0].GetAnimationAsset();
+		if (AnimationAsset && PlayingAnimationAsset)
 		{
-			UE_LOGF(LogBlendStack, Error, "FAnimNode_BlendStack_Standalone::InternalBlendTo AdditiveAnimType mismatch between input animation '%ls' and currently playing animation '%ls'", *GetNameSafe(AnimationAsset), *GetNameSafe(AnimPlayers[0].GetAnimationAsset()));
+			const EAdditiveAnimationType OldAdditiveAnimationType = GetAdditiveAnimType(PlayingAnimationAsset);
+			const EAdditiveAnimationType NewAdditiveAnimationType = GetAdditiveAnimType(AnimationAsset);
+			if (NewAdditiveAnimationType != OldAdditiveAnimationType)
+			{
+				UE_LOGF(LogBlendStack, Error, "FAnimNode_BlendStack_Standalone::InternalBlendTo AdditiveAnimType mismatch between input animation '%ls' and currently playing animation '%ls'", *AnimationAsset->GetName(), *PlayingAnimationAsset->GetName());
+			}
 		}
 	}
 #endif // WITH_EDITOR
@@ -1409,10 +1419,7 @@ void FAnimNode_BlendStack_Standalone::BlendWithPosePerBone(FAnimationPoseData& I
 
 	FBlendedCurveUtils::LerpToPerBoneEx(InOutCurve, OtherPoseData.GetCurve(), InOutPoseData.GetPose().GetBoneContainer(), OtherPoseWeights);
 
-	// @todo: optimize away the copy
-	FStackAttributeContainer CustomAttributes;
-	Attributes::BlendAttributesPerBone(InOutAttributes, OtherPoseData.GetAttributes(), OtherPoseWeights, CustomAttributes);
-	InOutAttributes = CustomAttributes;
+	Attributes::BlendAttributesPerBoneInPlace(InOutAttributes, OtherPoseData.GetAttributes(), OtherPoseWeights);
 }
 
 // this function is the optimized version of 
@@ -1444,11 +1451,8 @@ void FAnimNode_BlendStack_Standalone::BlendWithPose(FAnimationPoseData& InOutPos
 	InOutPose.NormalizeRotations();
 
 	FBlendedCurveUtils::LerpToEx(InOutCurve, OtherPoseData.GetCurve(), OtherPoseWeight);
-	
-	// @todo: optimize away the copy
-	FStackAttributeContainer CustomAttributes;
-	Attributes::BlendAttributes({ InOutAttributes, OtherPoseData.GetAttributes() }, { InOutPoseWeight, OtherPoseWeight }, { 0, 1 }, CustomAttributes);
-	InOutAttributes = CustomAttributes;
+
+	Attributes::BlendAttributesInPlace(InOutAttributes, OtherPoseData.GetAttributes(), InOutPoseWeight, OtherPoseWeight);
 }
 
 /////////////////////////////////////////////////////

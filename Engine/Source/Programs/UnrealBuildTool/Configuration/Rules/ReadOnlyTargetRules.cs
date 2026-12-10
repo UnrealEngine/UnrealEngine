@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 using System;
 using System.Collections.Generic;
@@ -106,6 +107,18 @@ namespace UnrealBuildTool
 
 		public IReadOnlyList<string> DisablePlugins => Inner.DisablePlugins;
 
+		/// <summary>
+		/// UE 5.9: the "Plugin:Referenced" pairs that ShouldIgnorePluginDependency dropped while UBT resolved this target's
+		/// plugins (filled during plugin setup, so read it from module rules, which UBT creates afterwards)
+		/// </summary>
+		public IReadOnlySet<string> IgnoredPluginDependencyPairs => Inner.IgnoredPluginDependencyPairs;
+
+		internal void AddIgnoredPluginDependencyPair(string pair) => Inner.IgnoredPluginDependencyPairs.Add(pair);
+
+		public bool bSupportDelayedCompiledInTypes => Inner.bSupportDelayedCompiledInTypes;
+
+		public IReadOnlyDictionary<string, IEnumerable<string>> DisablePluginModules =>Inner.DisablePluginModules.ToDictionary(k => k.Key, v => v.Value.AsEnumerable(), StringComparer.OrdinalIgnoreCase);
+
 		public IReadOnlyList<string> OptionalPlugins => Inner.OptionalPlugins;
 
 		public bool bAllowEnginePluginsEnabledByDefault => Inner.bAllowEnginePluginsEnabledByDefault;
@@ -196,6 +209,8 @@ namespace UnrealBuildTool
 
 		public bool bEnableConstInitUObject => Inner.bEnableConstInitUObject;
 
+		public bool bWithGCBarrier => Inner.bWithGCBarrier;
+
 		public bool bCompileAgainstApplicationCore => Inner.bCompileAgainstApplicationCore;
 
 		public bool bEnableTrace => Inner.bEnableTrace;
@@ -250,9 +265,13 @@ namespace UnrealBuildTool
 
 		public bool bWithLiveCoding => Inner.bWithLiveCoding;
 
+		public bool bWithExtendedTLS => Inner.bWithExtendedTLS;
+
 		public bool bUseDebugLiveCodingConsole => Inner.bUseDebugLiveCodingConsole;
 
 		public bool bWithFixedTimeStepSupport => Inner.bWithFixedTimeStepSupport;
+
+		public bool bAllowEngineStdioOutput => Inner.bAllowEngineStdioOutput;
 
 		public bool bUseLoggingInShipping => Inner.bUseLoggingInShipping;
 
@@ -316,6 +335,7 @@ namespace UnrealBuildTool
 
 		public bool bPrecompile => Inner.bPrecompile;
 
+		[Obsolete("Deprecated in UE6.0 - bEnableOSX109Support is ignored. Remove this setting.")]
 		public bool bEnableOSX109Support => Inner.bEnableOSX109Support;
 
 		public bool bIsBuildingConsoleApplication => Inner.bIsBuildingConsoleApplication;
@@ -371,8 +391,10 @@ namespace UnrealBuildTool
 		public DebugInfoMode DebugInfo => Inner.DebugInfo;
 
 		public IReadOnlySet<string> DisableDebugInfoModules => Inner.DisableDebugInfoModules;
+		public IReadOnlySet<string> EnableDebugInfoModules => Inner.EnableDebugInfoModules;
 
 		public IReadOnlySet<string> DisableDebugInfoPlugins => Inner.DisableDebugInfoPlugins;
+		public IReadOnlySet<string> EnableDebugInfoPlugins => Inner.EnableDebugInfoPlugins;
 
 		public DebugInfoMode DebugInfoLineTablesOnly => Inner.DebugInfoLineTablesOnly;
 
@@ -415,6 +437,10 @@ namespace UnrealBuildTool
 		public StaticAnalyzer StaticAnalyzer => Inner.StaticAnalyzer;
 
 		public StaticAnalyzerOutputType StaticAnalyzerOutputType => Inner.StaticAnalyzerOutputType;
+
+		public bool bStaticAnalyzerExtensions => Inner.bStaticAnalyzerExtensions;
+
+		public IReadOnlySet<FileReference> StaticAnalyzerRulesets => Inner.StaticAnalyzerRulesets;
 
 		public StaticAnalyzerMode StaticAnalyzerMode => Inner.StaticAnalyzerMode;
 
@@ -583,9 +609,14 @@ namespace UnrealBuildTool
 
 		public bool bOverrideBuildEnvironment => Inner.bOverrideBuildEnvironment;
 
-		public IReadOnlyList<TargetInfo> PreBuildTargets => Inner.PreBuildTargets;
+		public IReadOnlyList<string> PreCleanSteps => Inner.PreCleanSteps;
 
+		public IReadOnlyList<string> PostCleanSteps => Inner.PostCleanSteps;
+
+		public IReadOnlyList<TargetInfo> PreBuildTargets => Inner.PreBuildTargets;
 		public IReadOnlyList<string> PreBuildSteps => Inner.PreBuildSteps;
+
+		public IReadOnlyList<string> ExternalDependencies => Inner.ExternalDependencies; // UE 5.9
 
 		public IReadOnlyList<string> PostBuildSteps => Inner.PostBuildSteps;
 
@@ -674,6 +705,11 @@ namespace UnrealBuildTool
 		/// Controls the value of WITH_LOW_LEVEL_TESTS that dictates whether module-specific low level tests are compiled in or not.
 		/// </summary>
 		public bool WithLowLevelTests => Inner.WithLowLevelTests;
+
+		/// <summary>
+		/// Whether the Tests folder at first level of module directory is always included into compilation.
+		/// </summary>
+		public bool IncludeTestsFolder => Inner.IncludeTestsFolder;
 
 		/// <summary>
 		/// Get the platforms this target supports

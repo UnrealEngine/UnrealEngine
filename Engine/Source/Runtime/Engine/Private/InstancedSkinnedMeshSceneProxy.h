@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -6,6 +7,12 @@
 #include "InstanceDataSceneProxy.h"
 #include "NaniteSceneProxy.h"
 #include "SkeletalMeshSceneProxy.h"
+
+#if ENABLE_MESH_COMPONENT_DEBUG_RENDERING
+#include "PhysicsEngine/AggregateGeom.h"
+#include "Engine/EngineTypes.h"      // ECollisionTraceFlag
+#include "Engine/CollisionProfile.h" // FCollisionResponseContainer
+#endif
 
 struct FInstancedSkinnedMeshData
 {
@@ -25,6 +32,12 @@ struct FInstancedSkinnedMeshData
 	uint32 InstanceMinDrawDistance = 0;
 	uint32 InstanceStartCullDistance = 0;
 	uint32 InstanceEndCullDistance = 0;
+
+#if ENABLE_MESH_COMPONENT_DEBUG_RENDERING
+	TSharedPtr<const FKAggregateGeom, ESPMode::ThreadSafe> DebugDrawCollisionGeometry;
+	ECollisionTraceFlag CollisionTraceFlag = CTF_UseDefault;
+	FCollisionResponseContainer CollisionResponseToChannels;
+#endif
 };
 
 class FNaniteInstancedSkinnedMeshSceneProxy : public Nanite::FSkinnedSceneProxy
@@ -78,6 +91,11 @@ public:
 	{
 		return Data.AnimationMinScreenSize;
 	}
+
+#if ENABLE_MESH_COMPONENT_DEBUG_RENDERING
+	virtual void GetDynamicMeshElements(const TArray<const FSceneView*>& Views, const FSceneViewFamily& ViewFamily, uint32 VisibilityMap, FMeshElementCollector& Collector) const override;
+	virtual FPrimitiveViewRelevance GetViewRelevance(const FSceneView* View) const override;
+#endif
 
 private:
 	FInstancedSkinnedMeshData Data;
@@ -158,6 +176,11 @@ public:
 			return Super::GetDesiredLODLevel_RenderThread(View);
 		}
 	}
+
+#if ENABLE_MESH_COMPONENT_DEBUG_RENDERING
+	virtual void GetDynamicMeshElements(const TArray<const FSceneView*>& Views, const FSceneViewFamily& ViewFamily, uint32 VisibilityMap, FMeshElementCollector& Collector) const override;
+	virtual FPrimitiveViewRelevance GetViewRelevance(const FSceneView* View) const override;
+#endif
 
 private:
 	FInstancedSkinnedMeshData Data;

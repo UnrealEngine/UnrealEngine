@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Logging/LogSuppressionInterface.h"
 #include "Misc/AssertionMacros.h"
@@ -583,6 +584,27 @@ class FLogSuppressionImplementation: public FLogSuppressionInterface, private FS
 		}
 
 		bInitialized = true;
+	}
+
+	virtual const FLogCategoryBase* FindCategory(const FName& Name) const
+	{
+		if (const FLogCategoryBase* Category = ReverseAssociations.FindRef(Name))
+		{
+			return Category;
+		}
+
+		if (!bInitialized)
+		{
+			for (const FLogCategoryBase* Category : PendingAssociations)
+			{
+				if (Category->GetCategoryName() == Name)
+				{
+					return Category;
+				}
+			}
+		}
+
+		return nullptr;
 	}
 
 	/** Console commands, see embeded usage statement **/

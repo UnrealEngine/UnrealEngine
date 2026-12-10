@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -25,6 +26,7 @@
 DECLARE_LOG_CATEGORY_EXTERN(LogIrisFilterConfig, Log, All);
 
 class UProxyBackendNetDriver;
+struct FObjectReplicationBridgeFilterConfig;
 
 namespace UE::Net
 {
@@ -346,9 +348,10 @@ public:
 
 	// Debug functions that are triggered via console commands declared in ObjectReplicationBridgeDebugging.cpp
 	void PrintDynamicFilterClassConfig(uint32 ArgTraits);
-	void PrintReplicatedObjects(uint32 ArgTraits) const;
-	void PrintAlwaysRelevantObjects(uint32 ArgTraits) const;
-	void PrintRelevantObjects(uint32 ArgTraits) const;
+	// A non-empty ObjectsToPrint limits the output to root objects in it or owning a subobject in it.
+	void PrintReplicatedObjects(uint32 ArgTraits, TConstArrayView<FNetRefHandle> ObjectsToPrint = {}) const;
+	void PrintAlwaysRelevantObjects(uint32 ArgTraits, TConstArrayView<FNetRefHandle> ObjectsToPrint = {}) const;
+	void PrintRelevantObjects(uint32 ArgTraits, TConstArrayView<FNetRefHandle> ObjectsToPrint = {}) const;
 	void PrintRelevantObjectsForConnections(const TArray<FString>& Args) const;
 	void PrintNetCullDistances(const TArray<FString>& Args) const;
 	void PrintPushBasedStatuses() const;
@@ -633,7 +636,11 @@ private:
 		UE::Net::FNetObjectFilterHandle FilterHandle;
 		FName FilterProfile;
 		bool bForceEnable = false;
+		/** True if the entry comes from FilterConfigs or SetClassDynamicFilterConfig. False if GetDynamicFilter cached it from a super class entry or the default spatial filter. */
+		bool bIsConfigured = false;
 	};
+
+	FClassFilterInfo MakeClassFilterInfo(const FObjectReplicationBridgeFilterConfig& FilterConfig) const;
 
 	// Polling
 

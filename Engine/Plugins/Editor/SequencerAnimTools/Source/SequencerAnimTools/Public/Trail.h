@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -18,6 +19,7 @@ class FEditorViewportClient;
 class FPrimitiveDrawInterface;
 class UMotionTrailEditorMode;
 class UMotionTrailToolOptions;
+class UTimePosingData;
 
 namespace UE
 {
@@ -84,6 +86,9 @@ struct FColorState
 	EMotionTrailTrailStyle PinnedStyle;
 	FLinearColor CalculatedColor = FColor(0xffffff);
 	UMotionTrailToolOptions* Options = nullptr;
+
+	/** Active Time Posing data for the TimePosing style, resolved per trail; null when Time Posing is off. */
+	const UTimePosingData* TimePosingData = nullptr;
 
 	SEQUENCERANIMTOOLS_API void Setup(FTrailHierarchy* TrailHierarchy);
 	SEQUENCERANIMTOOLS_API void ReadyForTrail(bool bInIsPinned, EMotionTrailTrailStyle InPinnedStyle);
@@ -164,11 +169,11 @@ public:
 			DI->GetTrajectoryPointsForDisplay(FTransform::Identity, GetParentSpaceTransform(), InCurrentFramesInfo, bIsEvaluating, OutPoints, OutFrames);
 		}
 	}
-	virtual void GetTickPointsForDisplay(const FTrailScreenSpaceTransform& InScreenSpaceTransform, const FCurrentFramesInfo& InCurrentFramesInfo, bool bIsEvaluating, TArray<FVector2D>& OutTicks, TArray<FVector2D>& OutTickTangents)
+	virtual void GetTickPointsForDisplay(const FTrailScreenSpaceTransform& InScreenSpaceTransform, const FCurrentFramesInfo& InCurrentFramesInfo, bool bIsEvaluating, TArray<FVector2D>& OutTicks, TArray<FVector2D>& OutTickTangents, TArray<FFrameNumber>& OutFrames)
 	{
 		if (FTrajectoryDrawInfo* DI = GetDrawInfo())
 		{
-			DI->GetTickPointsForDisplay(FTransform::Identity, GetParentSpaceTransform(), InScreenSpaceTransform, InCurrentFramesInfo, bIsEvaluating, OutTicks, OutTickTangents);
+			DI->GetTickPointsForDisplay(FTransform::Identity, GetParentSpaceTransform(), InScreenSpaceTransform, InCurrentFramesInfo, bIsEvaluating, OutTicks, OutTickTangents, OutFrames);
 		}
 	}
 

@@ -1,7 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "SSequencerTimeSlider.h"
 
+#include "Framework/Application/SlateApplication.h"
 #include "Math/UnrealMathSSE.h"
 #include "Widgets/SCompoundWidget.h"
 
@@ -38,13 +40,39 @@ void SSequencerTimeSlider::OnMouseLeave(const FPointerEvent& MouseEvent)
 
 FReply SSequencerTimeSlider::OnMouseButtonDown( const FGeometry& MyGeometry, const FPointerEvent& MouseEvent )
 {
-	TimeSliderController->OnTimeSliderMouseButtonDown( *this, MyGeometry, MouseEvent );
-	return FReply::Handled().CaptureMouse(AsShared()).PreventThrottling();
+	const FReply ControllerReply = TimeSliderController->OnTimeSliderMouseButtonDown(*this, MyGeometry, MouseEvent);
+
+	FReply Reply = FReply::Handled().PreventThrottling();
+
+	// Re-capturing releases first, which Slate reports to this widget as a capture loss
+	if (!HasMouseCapture())
+	{
+		Reply.CaptureMouse(AsShared());
+
+		// High precision only comes with a capture request, so the drag replies that follow cannot add it
+		if (ControllerReply.ShouldUseHighPrecisionMouse())
+		{
+			Reply.UseHighPrecisionMouseMovement(AsShared());
+		}
+	}
+
+	return Reply;
 }
 
 FReply SSequencerTimeSlider::OnMouseButtonUp( const FGeometry& MyGeometry, const FPointerEvent& MouseEvent )
 {
-	return TimeSliderController->OnTimeSliderMouseButtonUp( *this,  MyGeometry, MouseEvent );
+	const FReply ControllerReply = TimeSliderController->OnTimeSliderMouseButtonUp(*this,  MyGeometry, MouseEvent);
+
+	// A drag abandoned mid-hold leaves the final release unowned, so return the capture this widget took on
+	// the press. Guarded on no remaining pressed buttons so a secondary-button release cannot drop a live drag.
+	if (!ControllerReply.IsEventHandled()
+		&& HasMouseCapture()
+		&& FSlateApplication::Get().GetPressedMouseButtons().IsEmpty())
+	{
+		return FReply::Handled().ReleaseMouseCapture();
+	}
+
+	return ControllerReply;
 }
 
 FReply SSequencerTimeSlider::OnMouseMove( const FGeometry& MyGeometry, const FPointerEvent& MouseEvent )
@@ -54,7 +82,7 @@ FReply SSequencerTimeSlider::OnMouseMove( const FGeometry& MyGeometry, const FPo
 
 FReply SSequencerTimeSlider::OnMouseButtonDoubleClick(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
 {
-	return TimeSliderController->OnMouseButtonDoubleClick( *this, MyGeometry, MouseEvent );
+	return TimeSliderController->OnTimeSliderMouseButtonDoubleClick( *this, MyGeometry, MouseEvent );
 }
 
 FVector2D SSequencerTimeSlider::ComputeDesiredSize( float ) const
@@ -70,6 +98,13 @@ FReply SSequencerTimeSlider::OnMouseWheel( const FGeometry& MyGeometry, const FP
 FCursorReply SSequencerTimeSlider::OnCursorQuery(const FGeometry& MyGeometry, const FPointerEvent& CursorEvent) const
 {
 	return TimeSliderController->OnCursorQuery( *this, MyGeometry, CursorEvent );
+}
+
+void SSequencerTimeSlider::OnMouseCaptureLost(const FCaptureLostEvent& CaptureLostEvent)
+{
+	SWidget::OnMouseCaptureLost(CaptureLostEvent);
+
+	TimeSliderController->OnMouseCaptureLost();
 }
 
 void SSequencerTimeSlider::OnFocusLost(const FFocusEvent& InFocusEvent)

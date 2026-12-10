@@ -1,6 +1,11 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "ASDToolCommands.h"
+#include "ASDToolUtil.h"
+
+#include "ASDCompression.h"
+#include "ASDUtils.h"
 
 #include "SODBFile.h"
 #include "ASDToolShaderUtils.h"
@@ -18,7 +23,6 @@
 #include "PipelineCacheUtilities.h"
 #include "PipelineFileCache.h"
 #include "ShaderCodeLibrary.h"
-#include "Misc/EngineVersion.h"
 
 #include "IncludeSQLite.h"
 
@@ -46,6 +50,8 @@ struct FGenerateSODBArgs
 	bool bSplitSODB      = false;
 	bool bDirectWrite    = true;   // Direct SQLite write (default). D3D12 API path (-D3D12Write) is known-broken for graphics PSOs.
 	bool bValidatePSOs   = false;  // -ValidatePSOs: compile all collected PSOs via D3D12 debug device to validate streams
+	bool  bNoCompress         = false;  // -NoCompress: skip Kraken compression (local debug)
+	int32 CompressChunkSizeMB = ASDCore::DefaultCompressChunkSizeMB; // -CompressChunkSize=<MB>
 };
 
 //--------------------------------------------------------------------------------------------------
@@ -94,7 +100,6 @@ static void PrintGenerateSODBUsage()
 	UE_LOG(LogASDTool, Display, TEXT("    -OutputDir=<dir>: directory where the .sodb files will be created"));
 	UE_LOG(LogASDTool, Display, TEXT("    -Name=<string>: application name (e.g. MyGame)"));
 	UE_LOG(LogASDTool, Display, TEXT("    -ExeFilename=<string>: application exe filename (e.g. MyGame-Win64-Test.exe)"));
-	UE_LOG(LogASDTool, Display, TEXT("    -Engine=<string>: engine name (e.g. UnrealEngine5.8)"));
 	UE_LOG(LogASDTool, Display, TEXT("At least one collection source (required):"));
 	UE_LOG(LogASDTool, Display, TEXT("    -AllCompute: collect all compute shaders from bytecode archives"));
 	UE_LOG(LogASDTool, Display, TEXT("    -BundleDir=<dir>: directory of .upipelinecache files (graphics + compute PSOs)"));
@@ -108,6 +113,10 @@ static void PrintGenerateSODBUsage()
 	UE_LOG(LogASDTool, Display, TEXT("    -D3D12Write: write SODB via D3D12 API instead of direct SQLite (known-broken for graphics PSOs, avoid)"));
 	UE_LOG(LogASDTool, Display, TEXT("    -SplitSODB: create separate SODB files per shader type (default: single file)"));
 	UE_LOG(LogASDTool, Display, TEXT("    -ValidatePSOs: compile all collected PSOs via D3D12 debug device (detailed error messages)"));
+	UE_LOG(LogASDTool, Display, TEXT("    -Engine=<string>: engine name override (default: derived from current engine version, e.g. UnrealEngine5.9)"));
+	UE_LOG(LogASDTool, Display, TEXT("    -NoCompress: do not Kraken-compress the output SODB(s); compression is on by default and writes the compressed payload back to the .sodb file in place"));
+	UE_LOGF(LogASDTool, Display, "    -CompressChunkSize=<MB>: MinChunkSize forwarded to FOodleDataCompression::CompressParallel (default %d, range [%d, %d]). Bigger = better ratio + less parallelism.",
+		ASDCore::DefaultCompressChunkSizeMB, ASDCore::MinCompressChunkSizeMB, ASDCore::MaxCompressChunkSizeMB);
 	UE_LOG(LogASDTool, Display, TEXT("    -Help: print this help message"));
 }
 
@@ -121,6 +130,20 @@ static bool ParseGenerateSODBArgs(FGenerateSODBArgs& OutArgs)
 	OutArgs.bSplitSODB      = FParse::Param(CmdLine, TEXT("SplitSODB"));
 	OutArgs.bDirectWrite    = !FParse::Param(CmdLine, TEXT("D3D12Write"));
 	OutArgs.bValidatePSOs   = FParse::Param(CmdLine, TEXT("ValidatePSOs"));
+	OutArgs.bNoCompress     = FParse::Param(CmdLine, TEXT("NoCompress"));
+
+	FString ChunkSizeStr;
+	if (FParse::Value(CmdLine, TEXT("-CompressChunkSize="), ChunkSizeStr))
+	{
+		const int32 ChunkSize = FCString::Atoi(*ChunkSizeStr);
+		if (ChunkSize < ASDCore::MinCompressChunkSizeMB || ChunkSize > ASDCore::MaxCompressChunkSizeMB)
+		{
+			UE_LOGF(LogASDTool, Error, "-CompressChunkSize=%d is out of range [%d, %d] MB",
+				ChunkSize, ASDCore::MinCompressChunkSizeMB, ASDCore::MaxCompressChunkSizeMB);
+			return false;
+		}
+		OutArgs.CompressChunkSizeMB = ChunkSize;
+	}
 
 	FParse::Value(CmdLine, TEXT("-ShaderCodeDir="), OutArgs.ShaderCodeDir);
 	FParse::Value(CmdLine, TEXT("-ShkDir="),        OutArgs.ShkDir);
@@ -130,13 +153,18 @@ static bool ParseGenerateSODBArgs(FGenerateSODBArgs& OutArgs)
 	FParse::Value(CmdLine, TEXT("-Name="),           OutArgs.AppName);
 	FParse::Value(CmdLine, TEXT("-ExeFilename="),    OutArgs.ExeFilename);
 	FParse::Value(CmdLine, TEXT("-Engine="),         OutArgs.EngineName);
+	if (OutArgs.EngineName.IsEmpty())
+	{
+		OutArgs.EngineName = ASDCore::GetDefaultEngineName();
+		UE_LOGF(LogASDTool, Display, "-Engine not specified, defaulting to '%ls' (derived from current engine version)", *OutArgs.EngineName);
+	}
 
 	// At least one collection source is required -- ShkDir alone only sets up group routing
 	// but does not collect anything without -AllCompute or -BundleDir.
 	bool bHasCollectionSource = OutArgs.bAllCompute || !OutArgs.BundleDir.IsEmpty();
 
 	if (OutArgs.OutputDir.IsEmpty() || OutArgs.ShaderCodeDir.IsEmpty() || !bHasCollectionSource ||
-		OutArgs.AppName.IsEmpty() || OutArgs.ExeFilename.IsEmpty() || OutArgs.EngineName.IsEmpty())
+		OutArgs.AppName.IsEmpty() || OutArgs.ExeFilename.IsEmpty())
 	{
 		PrintGenerateSODBUsage();
 		if (OutArgs.OutputDir.IsEmpty())        { UE_LOGF(LogASDTool, Error, "No output directory specified."); }
@@ -144,7 +172,6 @@ static bool ParseGenerateSODBArgs(FGenerateSODBArgs& OutArgs)
 		if (!bHasCollectionSource)              { UE_LOGF(LogASDTool, Error, "Specify at least one of: -AllCompute, -BundleDir (-ShkDir alone only sets up group routing)"); }
 		if (OutArgs.AppName.IsEmpty())          { UE_LOGF(LogASDTool, Error, "Missing -Name"); }
 		if (OutArgs.ExeFilename.IsEmpty())      { UE_LOGF(LogASDTool, Error, "Missing -ExeFilename"); }
-		if (OutArgs.EngineName.IsEmpty())       { UE_LOGF(LogASDTool, Error, "Missing -Engine"); }
 		return false;
 	}
 
@@ -159,39 +186,41 @@ static bool ParseGenerateSODBArgs(FGenerateSODBArgs& OutArgs)
 
 //--------------------------------------------------------------------------------------------------
 // PrepareOutputDirectory
-// Deletes stale .sodb and .sodb.keys files from the output directory if -Clean was requested,
-// then creates the directory.
+// Deletes stale .sodb, .sodb.keys, and .sodb.compress.tmp files from the output directory if
+// -Clean was requested, then creates the directory. (.sodb.compress.tmp can be left behind by a
+// hard-killed prior run during the in-place compression step.)
 //--------------------------------------------------------------------------------------------------
 
 static int32 PrepareOutputDirectory(const FGenerateSODBArgs& Args)
 {
 	if (Args.bCleanOutput)
 	{
-		TArray<FString> ExistingSODBs;
-		IFileManager::Get().FindFiles(ExistingSODBs, *Args.OutputDir, TEXT(".sodb"));
-		for (const FString& Existing : ExistingSODBs)
+		auto DeleteByExtension = [&](const TCHAR* Extension, const TCHAR* Label, int32& OutCount)
 		{
-			const FString SODBPath = Args.OutputDir / Existing;
-			if (!IFileManager::Get().Delete(*SODBPath))
+			TArray<FString> Existing;
+			IFileManager::Get().FindFiles(Existing, *Args.OutputDir, Extension);
+			OutCount = Existing.Num();
+			for (const FString& Name : Existing)
 			{
-				UE_LOGF(LogASDTool, Warning, "Failed to delete: %ls", *SODBPath);
+				const FString Path = Args.OutputDir / Name;
+				if (!IFileManager::Get().Delete(*Path))
+				{
+					UE_LOGF(LogASDTool, Warning, "Failed to delete %ls: %ls", Label, *Path);
+				}
 			}
-		}
+		};
 
-		TArray<FString> ExistingKeys;
-		IFileManager::Get().FindFiles(ExistingKeys, *Args.OutputDir, TEXT(".sodb.keys"));
-		for (const FString& Existing : ExistingKeys)
-		{
-			const FString KeysPath = Args.OutputDir / Existing;
-			if (!IFileManager::Get().Delete(*KeysPath))
-			{
-				UE_LOGF(LogASDTool, Warning, "Failed to delete: %ls", *KeysPath);
-			}
-		}
+		int32 NumSODBs = 0;
+		int32 NumKeys  = 0;
+		int32 NumTmps  = 0;
+		DeleteByExtension(TEXT(".sodb"),              TEXT(".sodb"),              NumSODBs);
+		DeleteByExtension(TEXT(".sodb.keys"),         TEXT(".sodb.keys"),         NumKeys);
+		DeleteByExtension(TEXT(".sodb.compress.tmp"), TEXT(".sodb.compress.tmp"), NumTmps);
 
-		if (ExistingSODBs.Num() > 0 || ExistingKeys.Num() > 0)
+		if (NumSODBs > 0 || NumKeys > 0 || NumTmps > 0)
 		{
-			UE_LOGF(LogASDTool, Display, "Cleaned %d existing .sodb file(s) (and %d .sodb.keys files).", ExistingSODBs.Num(), ExistingKeys.Num());
+			UE_LOGF(LogASDTool, Display, "Cleaned %d existing .sodb file(s), %d .sodb.keys file(s), %d stale tmp file(s).",
+				NumSODBs, NumKeys, NumTmps);
 		}
 	}
 
@@ -303,6 +332,18 @@ static int32 SetupGroups(
 
 		if (OutGroups.IsEmpty())
 		{
+			// SHK dir was specified but yielded no compute entries. With -AllCompute we can
+			// still proceed by falling back to a single "default" group that accepts all
+			// compute shaders (mirrors the -ShkDir-not-specified path below).
+			if (Args.bAllCompute)
+			{
+				UE_LOGF(LogASDTool, Warning, "No SM6 compute shader entries found in SHK files; -AllCompute is on, falling back to a single \"default\" group.");
+				TUniquePtr<FSODBGroup>& DefaultGroup = OutGroups.FindOrAdd(TEXT("default"));
+				DefaultGroup = MakeUnique<FSODBGroup>();
+				DefaultGroup->Name = TEXT("default");
+				return 0;
+			}
+
 			UE_LOGF(LogASDTool, Error, "No SM6 compute shader entries found in SHK files.");
 			return 5;
 		}
@@ -485,32 +526,37 @@ static int32 CollectComputePSOs(
 			}
 		}
 
-		// Route to the correct group
-		bool bFound = false;
+		FSODBEntry Entry(Hash);
+		Entry.StageDXBC[SF_Compute] = Cached.DXBCData;
+		BuildComputeEntryStream(Entry, RootSigBlob);
+
+		// Route to the correct group. Falls through to the "default" group when no match
+		// is found and -AllCompute is set (no SHK routing in effect).
+		bool bRouted = false;
 		for (FSODBGroup* Group : GroupPtrs)
 		{
 			if (Group->Contains(Hash))
 			{
-				if (Group->StoreComputeShader(Hash, Cached.DXBCData.GetData(), Cached.DXBCData.Num(), RootSigBlob.GetReference()))
+				if (Group->AddEntry(MoveTemp(Entry)))
 				{
 					++OutStats.ComputePSOsWritten;
 				}
-				bFound = true;
+				bRouted = true;
 				break;
 			}
 		}
 
-		// Route unmatched shaders to the "default" group if one exists.
-		// The "default" group is only present when -ShkDir is not active -- when SHK groups
-		// are set up, all groups are named and there is no "default", so Find returns null
-		// and routing is skipped. TMap iteration order is non-deterministic so we look up
-		// by name rather than by index.
-		if (!bFound && bAllCompute)
+		// Route unmatched shaders to the "default" group when one exists. SetupGroups creates
+		// a "default" group either when -ShkDir is not specified, or when -ShkDir yielded no
+		// entries and -AllCompute is on. With named SHK groups, no "default" exists and Find
+		// returns null -- routing is skipped. TMap iteration order is non-deterministic so we
+		// look up by name rather than by index.
+		if (!bRouted && bAllCompute)
 		{
 			TUniquePtr<FSODBGroup>* DefaultGroup = Groups.Find(TEXT("default"));
 			if (DefaultGroup && DefaultGroup->IsValid())
 			{
-				if ((*DefaultGroup)->StoreComputeShader(Hash, Cached.DXBCData.GetData(), Cached.DXBCData.Num(), RootSigBlob.GetReference()))
+				if ((*DefaultGroup)->AddEntry(MoveTemp(Entry)))
 				{
 					++OutStats.ComputePSOsWritten;
 				}
@@ -580,52 +626,44 @@ static int32 ProcessGraphicsPSO(
 	const uint32 PSOHash32 = GetTypeHash(PSO);
 	const FShaderHash PSOKeyHash = FXxHash64::HashBuffer(&PSOHash32, sizeof(PSOHash32));
 
-	// Resolve per-stage DXBC (native bytecode) and full UE blobs (for root sig extraction)
-	TArray<uint8> StageDXBC[SF_NumGraphicsFrequencies];
-	TArray<uint8> StageBlob[SF_NumGraphicsFrequencies];
+	FSODBEntry Entry(PSOKeyHash);
 
-	const bool bHasVS = LookupShaderDXBC(ShaderCache, GD.VertexShader,        StageDXBC[SF_Vertex],        StageBlob[SF_Vertex]);
-	const bool bHasPS = LookupShaderDXBC(ShaderCache, GD.FragmentShader,      StageDXBC[SF_Pixel],         StageBlob[SF_Pixel]);
-	const bool bHasGS = LookupShaderDXBC(ShaderCache, GD.GeometryShader,      StageDXBC[SF_Geometry],      StageBlob[SF_Geometry]);
-	const bool bHasMS = LookupShaderDXBC(ShaderCache, GD.MeshShader,          StageDXBC[SF_Mesh],          StageBlob[SF_Mesh]);
-	const bool bHasAS = LookupShaderDXBC(ShaderCache, GD.AmplificationShader, StageDXBC[SF_Amplification], StageBlob[SF_Amplification]);
+	// Resolve per-stage DXBC straight into the entry. StageBlob (full UE blob) stays local --
+	// it is only needed for root-sig extraction and is not stored on the entry.
+	TArray<uint8> StageBlob[SF_NumGraphicsFrequencies];
+	const bool bHasVS                    = LookupShaderDXBC(ShaderCache, GD.VertexShader,        Entry.StageDXBC[SF_Vertex],        StageBlob[SF_Vertex]);
+	[[maybe_unused]] const bool bHasPS   = LookupShaderDXBC(ShaderCache, GD.FragmentShader,      Entry.StageDXBC[SF_Pixel],         StageBlob[SF_Pixel]);
+	[[maybe_unused]] const bool bHasGS   = LookupShaderDXBC(ShaderCache, GD.GeometryShader,      Entry.StageDXBC[SF_Geometry],      StageBlob[SF_Geometry]);
+	const bool bHasMS                    = LookupShaderDXBC(ShaderCache, GD.MeshShader,          Entry.StageDXBC[SF_Mesh],          StageBlob[SF_Mesh]);
+	[[maybe_unused]] const bool bHasAS   = LookupShaderDXBC(ShaderCache, GD.AmplificationShader, Entry.StageDXBC[SF_Amplification], StageBlob[SF_Amplification]);
 
 	if (!bHasVS && !bHasMS)
 	{
 		return -1; // failed
 	}
 
-	// Translate RHI state to D3D12 structs
-	FD3D12GraphicsPSOState PSOState;
-	TArray<D3D12_INPUT_ELEMENT_DESC> InputElements;
-	if (!TranslateGraphicsDescToD3D12(GD, PSOState, InputElements))
+	// Translate RHI state directly into the entry.
+	if (!TranslateGraphicsDescToD3D12(GD, Entry.GraphicsState, Entry.InputElements))
 	{
 		UE_LOG(LogASDTool, Warning, TEXT("  Failed to translate graphics PSO state (key=%s)"), *PSOKeyHash.ToString());
 		return -1;
 	}
 
-	// Build root signature
+	// Build root signature (uses StageBlob, not StageDXBC).
 	TRefCountPtr<ID3DBlob> RootSigBlob;
-	if (!BuildGraphicsShaderRootSignature(StageBlob, D3D12_RESOURCE_BINDING_TIER_3, !InputElements.IsEmpty(), RootSigBlob))
+	if (!BuildGraphicsShaderRootSignature(StageBlob, D3D12_RESOURCE_BINDING_TIER_3, !Entry.InputElements.IsEmpty(), RootSigBlob))
 	{
 		UE_LOG(LogASDTool, Warning, TEXT("  Root sig build failed for graphics PSO (key=%s)"), *PSOKeyHash.ToString());
 		return -1;
 	}
 
-	// Build pipeline state stream
-	TArray<uint8> StreamBuffer;
-	if (!BuildGraphicsPipelineStateStream(PSOState, RootSigBlob->GetBufferPointer(), RootSigBlob->GetBufferSize(), StageDXBC, StreamBuffer))
+	if (!BuildGraphicsEntryStream(Entry, RootSigBlob.GetReference()))
 	{
 		UE_LOG(LogASDTool, Warning, TEXT("  Failed to build pipeline state stream for graphics PSO (key=%s)"), *PSOKeyHash.ToString());
 		return -1;
 	}
 
-	// Store in group
-	if (Group->StoreGraphicsPSO(PSOKeyHash, StageDXBC, RootSigBlob.GetReference(), MoveTemp(StreamBuffer), MoveTemp(InputElements)))
-	{
-		return 1; // stored
-	}
-	return 0; // duplicate
+	return Group->AddEntry(MoveTemp(Entry)) ? 1 : 0;
 }
 
 //--------------------------------------------------------------------------------------------------
@@ -733,15 +771,18 @@ static int32 CollectPipelineFileCachePSOs(
 					else
 					{
 						// Compute collection not active -- collect this PSO directly from the cache map.
-						TArray<uint8> DXBC, FullBlob;
-						if (LookupShaderDXBC(ShaderCache, ComputeHash, DXBC, FullBlob))
+						FSODBEntry Entry(ComputeHash);
+
+						TArray<uint8> FullBlob;
+						if (LookupShaderDXBC(ShaderCache, ComputeHash, Entry.StageDXBC[SF_Compute], FullBlob))
 						{
 							TRefCountPtr<ID3DBlob> RootSigBlob;
 							TConstArrayView<uint8> BlobView(FullBlob.GetData(), FullBlob.Num());
 							int32 NativeBytecodeOffset = 0;
 							if (BuildComputeShaderRootSignature(BlobView, D3D12_RESOURCE_BINDING_TIER_3, RootSigBlob, NativeBytecodeOffset))
 							{
-								if (Group->StoreComputeShader(ComputeHash, DXBC.GetData(), DXBC.Num(), RootSigBlob.GetReference()))
+								BuildComputeEntryStream(Entry, RootSigBlob.GetReference());
+								if (Group->AddEntry(MoveTemp(Entry)))
 								{
 									++ComputeDirectWritten;
 								}
@@ -834,7 +875,8 @@ static void ValidateCollectedPSOs(const TMap<FString, TUniquePtr<FSODBGroup>>& G
 
 //--------------------------------------------------------------------------------------------------
 // WriteSODBFiles
-// Opens one ISODBFile writer per group and writes all FSODBEntry instances.
+// Opens one ISODBFile writer per group and writes all FSODBEntry instances. Compresses each
+// group's .sodb in place via Kraken-Optimal2 unless -NoCompress was passed. 
 // Default: direct SQLite write (FSqlSODBFile) -- correct and faster.
 // -D3D12Write: D3D12 API path (FD3D12SODBFile) -- known-broken for graphics PSOs
 //   (StorePipelineStateDesc writes corrupt SQL state data; to be investigated with MS).
@@ -851,13 +893,8 @@ static int32 WriteSODBFiles(
 	AppDesc.pExeFilename = *Args.ExeFilename;
 	AppDesc.pEngineName  = *Args.EngineName;
 	AppDesc.pName        = *Args.AppName;
-	AppDesc.EngineVersion.VersionParts[0] = FEngineVersion::Current().GetMajor();
-	AppDesc.EngineVersion.VersionParts[1] = FEngineVersion::Current().GetMinor();
-	AppDesc.EngineVersion.VersionParts[2] = FEngineVersion::Current().GetPatch();
-	AppDesc.Version.VersionParts[0] = 1;
-	AppDesc.Version.VersionParts[1] = 0;
-	AppDesc.Version.VersionParts[2] = FEngineVersion::Current().GetChangelist() >> 16;
-	AppDesc.Version.VersionParts[3] = FEngineVersion::Current().GetChangelist() & 0xffff;
+	AppDesc.Version.Version       = ASDCore::GetDefaultAppVersion();
+	AppDesc.EngineVersion.Version = ASDCore::GetDefaultEngineVersion();
 
 	// Initialize factory if needed for D3D12 path
 	FSODBFactory SODBFactory;
@@ -868,6 +905,9 @@ static int32 WriteSODBFiles(
 			return 3;
 		}
 	}
+
+	TArray<FString> WrittenPaths;
+	WrittenPaths.Reserve(Groups.Num());
 
 	for (auto& Pair : Groups)
 	{
@@ -900,9 +940,33 @@ static int32 WriteSODBFiles(
 		}
 
 		Writer->Close();
+		WrittenPaths.Add(MoveTemp(SODBPath));
 	}
 
 	UE_LOGF(LogASDTool, Display, "  Write time: %.2f s", FPlatformTime::ToSeconds64(FPlatformTime::Cycles64() - StartCycles));
+
+	// Compress each SODB in place. Done after the write loop closes all SQLite handles so the
+	// in-place rename can replace the file. -NoCompress opts out for local debug.
+	if (!Args.bNoCompress)
+	{
+		uint64 CompressStartCycles = FPlatformTime::Cycles64();
+		const int64 MinChunkSize = (int64)Args.CompressChunkSizeMB << 20;
+		for (const FString& SODBPath : WrittenPaths)
+		{
+			if (!ASDCore::CompressFileInPlace(SODBPath, ASDCore::SODBCompressedMagic, MinChunkSize))
+			{
+				UE_LOGF(LogASDTool, Error, "Failed to compress SODB: %ls", *SODBPath);
+				return 4;
+			}
+		}
+		UE_LOGF(LogASDTool, Display, "  Compress time: %.2f s",
+			FPlatformTime::ToSeconds64(FPlatformTime::Cycles64() - CompressStartCycles));
+	}
+	else
+	{
+		UE_LOGF(LogASDTool, Display, "  Compress: skipped (-NoCompress)");
+	}
+
 	return 0;
 }
 

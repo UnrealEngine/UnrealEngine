@@ -1,7 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
+#include "Templates/Function.h"
 #include "Templates/SubclassOf.h"
 #include "Kismet/BlueprintFunctionLibrary.h"
 #include "Misc/FrameRate.h"
@@ -14,6 +16,7 @@
 
 class UAnimNotify;
 class UAnimNotifyState;
+class UAnimNotifyState_AnimDatabaseStringAnnotation;
 class UAnimSequence;
 class UAnimDatabase;
 class UAnimDatabaseFramesFunction;
@@ -25,6 +28,15 @@ namespace UE::Learning
 	struct FFrameSet;
 	struct FFrameRangeSet;
 }
+
+/** Predicate used to filter individual UAnimNotify instances when constructing a set of Frames or FrameRanges */
+DECLARE_DYNAMIC_DELEGATE_RetVal_OneParam(bool, FAnimDatabaseAnimNotifyPredicate, const UAnimNotify*, Notify);
+
+/** Predicate used to filter individual UAnimNotifyState instances when constructing a set of Frames or FrameRanges */
+DECLARE_DYNAMIC_DELEGATE_RetVal_OneParam(bool, FAnimDatabaseAnimNotifyStatePredicate, const UAnimNotifyState*, State);
+
+/** Predicate used to filter by a string when constructing a set of FrameRanges. */
+DECLARE_DYNAMIC_DELEGATE_RetVal_OneParam(bool, FAnimDatabaseStringPredicate, const FString&, String);
 
 /**
  * Represents a set of frames within a UAnimDatabase.
@@ -130,6 +142,21 @@ public:
 	UFUNCTION(BlueprintPure, Category = "AnimDatabase", meta = (NotBlueprintThreadSafe))
 	static UE_API FAnimDatabaseFrames MakeFramesFromAnimNotify(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const TSubclassOf<UAnimNotify> Notify);
 
+	/**
+	 * Make a set of Frames from the times given by all the instances of the given AnimNotify class in the database for which the given Predicate
+	 * returns true. The Predicate is called with the UAnimNotify object associated with each instance and only those frames for which it returns
+	 * true are included in the output.
+	 */
+	static UE_API FAnimDatabaseFrames MakeFramesFromAnimNotifyWithPredicate(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const TSubclassOf<UAnimNotify> Notify, const TFunctionRef<bool(const UAnimNotify* Notify)> Predicate);
+
+	/**
+	 * Make a set of Frames from the times given by all the instances of the given AnimNotify class in the database for which the given Predicate
+	 * delegate returns true. The Predicate is called with the UAnimNotify object associated with each instance and only those frames for which it
+	 * returns true are included in the output.
+	 */
+	UFUNCTION(BlueprintPure, Category = "AnimDatabase", meta = (NotBlueprintThreadSafe))
+	static UE_API FAnimDatabaseFrames MakeFramesFromAnimNotifyWithDelegate(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const TSubclassOf<UAnimNotify> Notify, const FAnimDatabaseAnimNotifyPredicate Predicate);
+
 	/** Make a set of Frames from the times given by all the instances of AnimNotifies in the database that are on a track with the given name */
 	UFUNCTION(BlueprintPure, Category = "AnimDatabase", meta = (NotBlueprintThreadSafe))
 	static UE_API FAnimDatabaseFrames MakeFramesFromAnimNotifiesOnTrack(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const FName TrackName);
@@ -151,9 +178,14 @@ public:
 	static UE_API FAnimDatabaseFrames MakeFramesFromAnimNotifyUnion(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const TArray<TSubclassOf<UAnimNotify>>& Notifies);
 	static UE_API FAnimDatabaseFrames MakeFramesFromAnimNotifyArrayViewUnion(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const TArrayView<const TSubclassOf<UAnimNotify>> Notifies);
 
+	/** Make a set of Frames consisting of a single frame from the given Sequence Index in the Database, at the given frame */
+	UFUNCTION(BlueprintPure, Category = "AnimDatabase", meta = (NotBlueprintThreadSafe))
+	static UE_API FAnimDatabaseFrames MakeFramesFromSequenceAndFrame(const UAnimDatabase* Database, const int32 SequenceIdx, const int32 Frame);
+
 	/** Make a set of Frames consisting of a single frame from the given Sequence Index in the Database, at the given time */
 	UFUNCTION(BlueprintPure, Category = "AnimDatabase", meta = (NotBlueprintThreadSafe))
 	static UE_API FAnimDatabaseFrames MakeFramesFromSequenceAndTime(const UAnimDatabase* Database, const int32 SequenceIdx, const float Time);
+
 
 public:
 
@@ -220,7 +252,7 @@ public:
 };
 
 /** A simple class that has a single implementable function which constructs a FAnimDatabaseFrames object from a UAnimDatabase. */
-UCLASS(Abstract, HideDropdown, EditInlineNew, DefaultToInstanced, CollapseCategories, BlueprintType, Blueprintable)
+UCLASS(MinimalAPI, Abstract, HideDropdown, EditInlineNew, DefaultToInstanced, CollapseCategories, BlueprintType, Blueprintable)
 class UAnimDatabaseFramesFunction : public UObject
 {
 	GENERATED_BODY()
@@ -310,6 +342,22 @@ public:
 /** Finds all the frames at the end of the given frame ranges */
 UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Frame Range End Frames"))
 class UAnimDatabaseFramesFunction_FrameRangeEnds : public UAnimDatabaseFramesFunction
+{
+	GENERATED_BODY()
+
+public:
+
+	UPROPERTY(EditAnywhere, Instanced, Category = "Settings")
+	TObjectPtr<UAnimDatabaseFrameRangesFunction> Function;
+
+public:
+
+	UE_API virtual FAnimDatabaseFrames MakeFrames_Implementation(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges) const override;
+};
+
+/** Finds all the frames at the center of the given frame ranges */
+UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Frame Range Center Frames"))
+class UAnimDatabaseFramesFunction_FrameRangeCenters : public UAnimDatabaseFramesFunction
 {
 	GENERATED_BODY()
 
@@ -444,6 +492,14 @@ public:
 	UFUNCTION(BlueprintPure, Category = "AnimDatabase")
 	static UE_API FAnimDatabaseFrameRanges MakeFrameRangesFromLooped(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges);
 
+	/** Make a set of FrameRanges for just the animations which are sampled at the given frame rate in a set of frame ranges */
+	UFUNCTION(BlueprintPure, Category = "AnimDatabase")
+	static UE_API FAnimDatabaseFrameRanges MakeFrameRangesFromFrameRate(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const FFrameRate& FrameRate);
+
+	/** Make a set of FrameRanges for just the animations which are not sampled at the given frame rate in a set of frame ranges */
+	UFUNCTION(BlueprintPure, Category = "AnimDatabase")
+	static UE_API FAnimDatabaseFrameRanges MakeFrameRangesFromNotFrameRate(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const FFrameRate& FrameRate);
+
 	/** Make a set of FrameRanges for a single sequence in a database */
 	UFUNCTION(BlueprintPure, Category = "AnimDatabase")
 	static UE_API FAnimDatabaseFrameRanges MakeFrameRangesFromSequenceIndex(const UAnimDatabase* Database, const int32 SequenceIdx);
@@ -460,6 +516,29 @@ public:
 	UFUNCTION(BlueprintPure, Category = "AnimDatabase")
 	static UE_API FAnimDatabaseFrameRanges MakeFrameRangesFromAnimSequences(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const TArray<UAnimSequence*>& AnimSequences);
 	static UE_API FAnimDatabaseFrameRanges MakeFrameRangesFromAnimSequencesArrayView(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const TArrayView<UAnimSequence* const> AnimSequences);
+
+	/**
+	 * Make a set of FrameRanges for a sub-sequence within a given anim sequence in a database, specified by start and end time in seconds.
+	 * The times are clamped to the valid range of the sequence and EndTime is treated as exclusive. If StartTime and EndTime resolve to the
+	 * same frame the result will be empty.
+	 */
+	UFUNCTION(BlueprintPure, Category = "AnimDatabase")
+	static UE_API FAnimDatabaseFrameRanges MakeFrameRangesFromAnimSequenceSubsequence(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, UAnimSequence* AnimSequence, const float StartTime, const float EndTime);
+
+	/**
+	 * Make a set of FrameRanges for all sequences whose asset name satisfies the given Predicate. The Predicate is
+	 * called with the asset name of each sequence in the given frame ranges and the whole of the ranges of those
+	 * for which it returns true are included in the output.
+	 */
+	static UE_API FAnimDatabaseFrameRanges MakeFrameRangesFromAssetNameFromPredicate(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const TFunctionRef<bool(const FString& AssetName)> Predicate);
+
+	/**
+	 * Make a set of FrameRanges for all sequences whose asset name satisfies the given Predicate delegate. The
+	 * Predicate is called with the asset name of each sequence in the given frame ranges and the whole of the
+	 * ranges of those for which it returns true are included in the output.
+	 */
+	UFUNCTION(BlueprintPure, Category = "AnimDatabase", meta = (NotBlueprintThreadSafe))
+	static UE_API FAnimDatabaseFrameRanges MakeFrameRangesFromAssetNameFromDelegate(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const FAnimDatabaseStringPredicate Predicate);
 
 	/** Make a set of FrameRanges for all sequences with a matching asset name in a set of frame ranges */
 	UFUNCTION(BlueprintPure, Category = "AnimDatabase")
@@ -496,6 +575,39 @@ public:
 	static UE_API FAnimDatabaseFrameRanges MakeFrameRangesFromAssetNameContainsOneOf(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const TArray<FString>& Substrings);
 	static UE_API FAnimDatabaseFrameRanges MakeFrameRangesFromAssetNameContainsOneOfArrayView(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const TArrayView<const FString> Substrings);
 
+	/**
+	 * Make a set of FrameRanges for all sequences whose asset name matches the given search text.
+	 *
+	 * The search text is evaluated with FTextFilterExpressionEvaluator, which is what sits behind the search box
+	 * in the content browser, so the syntax is the one already familiar from searching for assets: a term matches
+	 * any name containing it, "a quoted term" has to match as a whole, and terms can be combined with AND, OR,
+	 * NOT and parentheses. The Key=Value comparisons the content browser also supports are not available, since
+	 * an asset name is just a piece of text with no keys to compare. An empty search matches everything, and
+	 * search text which fails to parse matches nothing and logs why.
+	 *
+	 * @param Database				Database to search
+	 * @param FrameRanges			Frame ranges in the database to search
+	 * @param SearchText			Search expression to match the asset names against
+	 */
+	UFUNCTION(BlueprintPure, Category = "AnimDatabase")
+	static UE_API FAnimDatabaseFrameRanges MakeFrameRangesFromAssetNameSearch(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const FString& SearchText);
+	static UE_API FAnimDatabaseFrameRanges MakeFrameRangesFromAssetNameSearchStringView(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const FStringView SearchText);
+
+	/**
+	 * Make a set of FrameRanges for all sequences whose path name satisfies the given Predicate. The Predicate is
+	 * called with the path name of each sequence in the given frame ranges and the whole of the ranges of those
+	 * for which it returns true are included in the output.
+	 */
+	static UE_API FAnimDatabaseFrameRanges MakeFrameRangesFromAssetPackageFromPredicate(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const TFunctionRef<bool(const FString& AssetPackage)> Predicate);
+
+	/**
+	 * Make a set of FrameRanges for all sequences whose path name satisfies the given Predicate delegate. The
+	 * Predicate is called with the path name of each sequence in the given frame ranges and the whole of the
+	 * ranges of those for which it returns true are included in the output.
+	 */
+	UFUNCTION(BlueprintPure, Category = "AnimDatabase", meta = (NotBlueprintThreadSafe))
+	static UE_API FAnimDatabaseFrameRanges MakeFrameRangesFromAssetPackageFromDelegate(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const FAnimDatabaseStringPredicate Predicate);
+
 	/** Make a set of FrameRanges for all sequences where the package name contains the given substring */
 	UFUNCTION(BlueprintPure, Category = "AnimDatabase")
 	static UE_API FAnimDatabaseFrameRanges MakeFrameRangesFromAssetPackageContains(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const FString& Substring);
@@ -505,6 +617,44 @@ public:
 	UFUNCTION(BlueprintPure, Category = "AnimDatabase")
 	static UE_API FAnimDatabaseFrameRanges MakeFrameRangesFromAssetPackageContainsOneOf(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const TArray<FString>& Substring);
 	static UE_API FAnimDatabaseFrameRanges MakeFrameRangesFromAssetPackageContainsOneOfArrayView(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const TArrayView<const FString> Substrings);
+
+	/** Make a set of FrameRanges for all sequences with the given string as a prefix in their package name */
+	UFUNCTION(BlueprintPure, Category = "AnimDatabase")
+	static UE_API FAnimDatabaseFrameRanges MakeFrameRangesFromAssetPackageStartsWith(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const FString& Prefix);
+	static UE_API FAnimDatabaseFrameRanges MakeFrameRangesFromAssetPackageStartsWithStringView(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const FStringView Prefix);
+
+	/** Make a set of FrameRanges for all sequences where the package name starts with any of the given prefixes */
+	UFUNCTION(BlueprintPure, Category = "AnimDatabase")
+	static UE_API FAnimDatabaseFrameRanges MakeFrameRangesFromAssetPackageStartsWithOneOf(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const TArray<FString>& Prefixes);
+	static UE_API FAnimDatabaseFrameRanges MakeFrameRangesFromAssetPackageStartsWithOneOfArrayView(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const TArrayView<const FString> Prefixes);
+
+	/** Make a set of FrameRanges for all sequences with the given string as a suffix in their package name */
+	UFUNCTION(BlueprintPure, Category = "AnimDatabase")
+	static UE_API FAnimDatabaseFrameRanges MakeFrameRangesFromAssetPackageEndsWith(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const FString& Suffix);
+	static UE_API FAnimDatabaseFrameRanges MakeFrameRangesFromAssetPackageEndsWithStringView(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const FStringView Suffix);
+
+	/** Make a set of FrameRanges for all sequences where the package name ends with any of the given suffixes */
+	UFUNCTION(BlueprintPure, Category = "AnimDatabase")
+	static UE_API FAnimDatabaseFrameRanges MakeFrameRangesFromAssetPackageEndsWithOneOf(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const TArray<FString>& Suffixes);
+	static UE_API FAnimDatabaseFrameRanges MakeFrameRangesFromAssetPackageEndsWithOneOfArrayView(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const TArrayView<const FString> Suffixes);
+
+	/**
+	 * Make a set of FrameRanges for all sequences whose package name matches the given search text.
+	 *
+	 * The search text is evaluated with FTextFilterExpressionEvaluator, which is what sits behind the search box
+	 * in the content browser, so the syntax is the one already familiar from searching for assets: a term matches
+	 * any path containing it, "a quoted term" has to match as a whole, and terms can be combined with AND, OR,
+	 * NOT and parentheses. The Key=Value comparisons the content browser also supports are not available, since
+	 * a path is just a piece of text with no keys to compare. An empty search matches everything, and search text
+	 * which fails to parse matches nothing and logs why.
+	 *
+	 * @param Database				Database to search
+	 * @param FrameRanges			Frame ranges in the database to search
+	 * @param SearchText			Search expression to match the package names against
+	 */
+	UFUNCTION(BlueprintPure, Category = "AnimDatabase")
+	static UE_API FAnimDatabaseFrameRanges MakeFrameRangesFromAssetPackageSearch(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const FString& SearchText);
+	static UE_API FAnimDatabaseFrameRanges MakeFrameRangesFromAssetPackageSearchStringView(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const FStringView SearchText);
 
 	/** Make a set of FrameRanges for out of all the given anim sequences */
 	UFUNCTION(BlueprintPure, Category = "AnimDatabase")
@@ -523,9 +673,110 @@ public:
 	UFUNCTION(BlueprintPure, Category = "AnimDatabase")
 	static UE_API FAnimDatabaseFrameRanges MakeFrameRangesFromAnimNotifyState(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const TSubclassOf<UAnimNotifyState> State);
 
+	/**
+	 * Make a set of FrameRanges with ranges specified by the given anim notify state, filtered by the given Predicate. The Predicate is called with
+	 * the UAnimNotifyState object associated with each instance and only those ranges for which it returns true are included in the output.
+	 */
+	static UE_API FAnimDatabaseFrameRanges MakeFrameRangesFromAnimNotifyStateWithPredicate(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const TSubclassOf<UAnimNotifyState> State, const TFunctionRef<bool(const UAnimNotifyState* State)> Predicate);
+
+	/**
+	 * Make a set of FrameRanges with ranges specified by the given anim notify state, filtered by the given Predicate delegate. The Predicate is
+	 * called with the UAnimNotifyState object associated with each instance and only those ranges for which it returns true are included in the
+	 * output.
+	 */
+	UFUNCTION(BlueprintPure, Category = "AnimDatabase", meta = (NotBlueprintThreadSafe))
+	static UE_API FAnimDatabaseFrameRanges MakeFrameRangesFromAnimNotifyStateWithDelegate(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const TSubclassOf<UAnimNotifyState> State, const FAnimDatabaseAnimNotifyStatePredicate Predicate);
+
 	/** Make a set of FrameRanges with ranges specified by when the given anim notify state is not active */
 	UFUNCTION(BlueprintPure, Category = "AnimDatabase")
 	static UE_API FAnimDatabaseFrameRanges MakeFrameRangesFromAnimNotifyStateNotActive(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const TSubclassOf<UAnimNotifyState> State);
+
+	/**
+	 * Make a set of FrameRanges with ranges specified by the string annotation notify states of the given class
+	 * which have an annotation satisfying the given Predicate.
+	 *
+	 * A notify state can be given several annotations, and matches when the Predicate returns true for any one
+	 * of them. Only the ranges of those which match are returned.
+	 */
+	static UE_API FAnimDatabaseFrameRanges MakeFrameRangesFromStringAnnotationFromPredicate(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const TSubclassOf<UAnimNotifyState_AnimDatabaseStringAnnotation> AnnotationClass, const TFunctionRef<bool(const FString& Annotation)> Predicate);
+
+	/**
+	 * Make a set of FrameRanges with ranges specified by the string annotation notify states of the given class
+	 * which have an annotation satisfying the given Predicate delegate. The Predicate is called with each of the
+	 * annotations of each instance and a notify state matches when it returns true for any one of them.
+	 */
+	UFUNCTION(BlueprintPure, Category = "AnimDatabase", meta = (NotBlueprintThreadSafe))
+	static UE_API FAnimDatabaseFrameRanges MakeFrameRangesFromStringAnnotationFromDelegate(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const TSubclassOf<UAnimNotifyState_AnimDatabaseStringAnnotation> AnnotationClass, const FAnimDatabaseStringPredicate Predicate);
+
+	/**
+	 * Make a set of FrameRanges with ranges specified by the string annotation notify states of the given class
+	 * which have the given annotation.
+	 *
+	 * A notify state can be given several annotations, and matches when any one of them is the annotation being
+	 * searched for, ignoring case. Only the ranges of those which match are returned.
+	 *
+	 * @param Database				Database to search
+	 * @param FrameRanges			Frame ranges in the database to search
+	 * @param Annotation			Annotation to look for
+	 * @param AnnotationClass		Class of string annotation notify state to look for
+	 */
+	UFUNCTION(BlueprintPure, Category = "AnimDatabase")
+	static UE_API FAnimDatabaseFrameRanges MakeFrameRangesFromStringAnnotation(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const FString& Annotation, const TSubclassOf<UAnimNotifyState_AnimDatabaseStringAnnotation> AnnotationClass);
+	static UE_API FAnimDatabaseFrameRanges MakeFrameRangesFromStringAnnotationStringView(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const FStringView Annotation, const TSubclassOf<UAnimNotifyState_AnimDatabaseStringAnnotation> AnnotationClass);
+
+	/** Make a set of FrameRanges from the string annotations which have the given string as a prefix */
+	UFUNCTION(BlueprintPure, Category = "AnimDatabase")
+	static UE_API FAnimDatabaseFrameRanges MakeFrameRangesFromStringAnnotationStartsWith(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const FString& Prefix, const TSubclassOf<UAnimNotifyState_AnimDatabaseStringAnnotation> AnnotationClass);
+	static UE_API FAnimDatabaseFrameRanges MakeFrameRangesFromStringAnnotationStartsWithStringView(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const FStringView Prefix, const TSubclassOf<UAnimNotifyState_AnimDatabaseStringAnnotation> AnnotationClass);
+
+	/** Make a set of FrameRanges from the string annotations which have the given string as a suffix */
+	UFUNCTION(BlueprintPure, Category = "AnimDatabase")
+	static UE_API FAnimDatabaseFrameRanges MakeFrameRangesFromStringAnnotationEndsWith(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const FString& Suffix, const TSubclassOf<UAnimNotifyState_AnimDatabaseStringAnnotation> AnnotationClass);
+	static UE_API FAnimDatabaseFrameRanges MakeFrameRangesFromStringAnnotationEndsWithStringView(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const FStringView Suffix, const TSubclassOf<UAnimNotifyState_AnimDatabaseStringAnnotation> AnnotationClass);
+
+	/** Make a set of FrameRanges from the string annotations which contain the given string */
+	UFUNCTION(BlueprintPure, Category = "AnimDatabase")
+	static UE_API FAnimDatabaseFrameRanges MakeFrameRangesFromStringAnnotationContains(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const FString& Substring, const TSubclassOf<UAnimNotifyState_AnimDatabaseStringAnnotation> AnnotationClass);
+	static UE_API FAnimDatabaseFrameRanges MakeFrameRangesFromStringAnnotationContainsStringView(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const FStringView Substring, const TSubclassOf<UAnimNotifyState_AnimDatabaseStringAnnotation> AnnotationClass);
+
+	/** Make a set of FrameRanges from the string annotations which are any of the given annotations */
+	UFUNCTION(BlueprintPure, Category = "AnimDatabase")
+	static UE_API FAnimDatabaseFrameRanges MakeFrameRangesFromStringAnnotationOneOf(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const TArray<FString>& Annotations, const TSubclassOf<UAnimNotifyState_AnimDatabaseStringAnnotation> AnnotationClass);
+	static UE_API FAnimDatabaseFrameRanges MakeFrameRangesFromStringAnnotationOneOfArrayView(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const TArrayView<const FString> Annotations, const TSubclassOf<UAnimNotifyState_AnimDatabaseStringAnnotation> AnnotationClass);
+
+	/** Make a set of FrameRanges from the string annotations which have any of the given strings as a prefix */
+	UFUNCTION(BlueprintPure, Category = "AnimDatabase")
+	static UE_API FAnimDatabaseFrameRanges MakeFrameRangesFromStringAnnotationStartsWithOneOf(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const TArray<FString>& Prefixes, const TSubclassOf<UAnimNotifyState_AnimDatabaseStringAnnotation> AnnotationClass);
+	static UE_API FAnimDatabaseFrameRanges MakeFrameRangesFromStringAnnotationStartsWithOneOfArrayView(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const TArrayView<const FString> Prefixes, const TSubclassOf<UAnimNotifyState_AnimDatabaseStringAnnotation> AnnotationClass);
+
+	/** Make a set of FrameRanges from the string annotations which have any of the given strings as a suffix */
+	UFUNCTION(BlueprintPure, Category = "AnimDatabase")
+	static UE_API FAnimDatabaseFrameRanges MakeFrameRangesFromStringAnnotationEndsWithOneOf(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const TArray<FString>& Suffixes, const TSubclassOf<UAnimNotifyState_AnimDatabaseStringAnnotation> AnnotationClass);
+	static UE_API FAnimDatabaseFrameRanges MakeFrameRangesFromStringAnnotationEndsWithOneOfArrayView(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const TArrayView<const FString> Suffixes, const TSubclassOf<UAnimNotifyState_AnimDatabaseStringAnnotation> AnnotationClass);
+
+	/** Make a set of FrameRanges from the string annotations which contain any of the given strings */
+	UFUNCTION(BlueprintPure, Category = "AnimDatabase")
+	static UE_API FAnimDatabaseFrameRanges MakeFrameRangesFromStringAnnotationContainsOneOf(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const TArray<FString>& Substrings, const TSubclassOf<UAnimNotifyState_AnimDatabaseStringAnnotation> AnnotationClass);
+	static UE_API FAnimDatabaseFrameRanges MakeFrameRangesFromStringAnnotationContainsOneOfArrayView(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const TArrayView<const FString> Substrings, const TSubclassOf<UAnimNotifyState_AnimDatabaseStringAnnotation> AnnotationClass);
+
+	/**
+	 * Make a set of FrameRanges from the string annotations matching the given search text.
+	 *
+	 * The search text is evaluated with FTextFilterExpressionEvaluator, which is what sits behind the search box
+	 * in the content browser, so the syntax is the one already familiar from searching for assets: a term matches
+	 * any annotation containing it, "a quoted term" has to match as a whole, and terms can be combined with AND,
+	 * OR, NOT and parentheses. The Key=Value comparisons the content browser also supports are not available,
+	 * since an annotation is just a piece of text with no keys to compare. An empty search matches everything,
+	 * and search text which fails to parse matches nothing and logs why.
+	 *
+	 * @param Database				Database to search
+	 * @param FrameRanges			Frame ranges in the database to search
+	 * @param SearchText			Search expression to match the annotations against
+	 * @param AnnotationClass		Class of string annotation notify state to look for
+	 */
+	UFUNCTION(BlueprintPure, Category = "AnimDatabase")
+	static UE_API FAnimDatabaseFrameRanges MakeFrameRangesFromStringAnnotationSearch(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const FString& SearchText, const TSubclassOf<UAnimNotifyState_AnimDatabaseStringAnnotation> AnnotationClass);
+	static UE_API FAnimDatabaseFrameRanges MakeFrameRangesFromStringAnnotationSearchStringView(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const FStringView SearchText, const TSubclassOf<UAnimNotifyState_AnimDatabaseStringAnnotation> AnnotationClass);
 
 	/** Make several FrameRanges with ranges specified by the given anim notify states */
 	UFUNCTION(BlueprintPure, Category = "AnimDatabase")
@@ -562,9 +813,25 @@ public:
 	UFUNCTION(BlueprintPure, Category = "AnimDatabase")
 	static UE_API FAnimDatabaseFrames MakeFramesAtFrameRangesEnds(const FAnimDatabaseFrameRanges& FrameRanges);
 
+	/** Make a set of Frames from the central frame of each range of a given FrameRanges set */
+	UFUNCTION(BlueprintPure, Category = "AnimDatabase")
+	static UE_API FAnimDatabaseFrames MakeFramesAtFrameRangesCenters(const FAnimDatabaseFrameRanges& FrameRanges);
+
 	/** Make a set of Frames from the given FrameRanges set sampling frames at a regular interval */
 	UFUNCTION(BlueprintPure, Category = "AnimDatabase")
 	static UE_API FAnimDatabaseFrames MakeFramesFromFrameRangesInterval(const FAnimDatabaseFrameRanges& FrameRanges, const int32 IntervalFrames = 10);
+
+	/**
+	 * Make a set of Frames by sampling the given number of frames uniformly at random from all of the frames in the given FrameRanges set. Frames are
+	 * sampled without replacement so no frame will appear in the output more than once, and because of this the number of frames sampled is clamped
+	 * to the total number of frames in the given FrameRanges set.
+	 *
+	 * @param FrameRanges			Frame ranges to sample frames from
+	 * @param State					Random state, which is updated by the sampling
+	 * @param FrameNum				Number of frames to sample
+	 */
+	UFUNCTION(BlueprintPure, Category = "AnimDatabase", meta = (NotBlueprintThreadSafe))
+	static UE_API FAnimDatabaseFrames SampleRandomFramesFromRanges(const FAnimDatabaseFrameRanges& FrameRanges, UPARAM(ref) int32& State, const int32 FrameNum = 100);
 
 	/** Make a set of single frame FrameRanges from the given anim notify */
 	UFUNCTION(BlueprintPure, Category = "AnimDatabase")
@@ -573,6 +840,41 @@ public:
 	/** Make a set of single frame FrameRanges from the given sync marker */
 	UFUNCTION(BlueprintPure, Category = "AnimDatabase")
 	static UE_API FAnimDatabaseFrameRanges MakeFrameRangesFromSyncMarker(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const FName SyncMarkerName);
+
+	/**
+	 * Make a set of FrameRanges containing all the frames whose pose is similar to the one described by the given bone locations and linear
+	 * velocities, to within the given threshold. The BoneLocations and BoneLinearVelocities should be provided in the root-local (component) space
+	 * and given in the same order as BoneNames, so all three arrays must be the same size.
+	 *
+	 * For each bone the root-local location and linear velocity are extracted from the database and compared to the provided target pose using an
+	 * inertialization-based matching distance. A frame is considered a match when the average of the per-bone distances is less than Threshold.
+	 */
+	UFUNCTION(BlueprintPure, Category = "AnimDatabase", meta = (NotBlueprintThreadSafe, AdvancedDisplay = 7, AutoCreateRefTerm = "BoneNames, BoneLocations, BoneLinearVelocities"))
+	static UE_API FAnimDatabaseFrameRanges MakeFrameRangesMatchingPose(
+		const UAnimDatabase* Database,
+		const FAnimDatabaseFrameRanges& FrameRanges,
+		const TArray<FName>& BoneNames,
+		const TArray<FVector>& BoneLocations,
+		const TArray<FVector>& BoneLinearVelocities,
+		const float Threshold,
+		const float BlendTime = 0.2f,
+		const float LocationScale = 100.0f,
+		const float VelocityScale = 200.0f,
+		const float LocationWeight = 1.0f,
+		const float VelocityWeight = 1.0f);
+
+	static UE_API FAnimDatabaseFrameRanges MakeFrameRangesMatchingPoseFromArrayViews(
+		const UAnimDatabase* Database,
+		const FAnimDatabaseFrameRanges& FrameRanges,
+		const TArrayView<const FName> BoneNames,
+		const TArrayView<const FVector> BoneLocations,
+		const TArrayView<const FVector> BoneLinearVelocities,
+		const float Threshold,
+		const float BlendTime = 0.2f,
+		const float LocationScale = 100.0f,
+		const float VelocityScale = 200.0f,
+		const float LocationWeight = 1.0f,
+		const float VelocityWeight = 1.0f);
 
 
 public:
@@ -667,6 +969,14 @@ public:
 	/** Return a set of frame ranges with the given amount of frames trimmed from the end. Ranges shorter than the TrimFrames will be removed. */
 	UFUNCTION(BlueprintPure, Category = "AnimDatabase", meta = (CompactNodeTitle = "TRIM END"))
 	static UE_API FAnimDatabaseFrameRanges FrameRangesTrimEnd(const FAnimDatabaseFrameRanges& A, const int32 TrimFrames);
+
+	/** Returns only the frame ranges which are shorter than the given number of frames. */
+	UFUNCTION(BlueprintPure, Category = "AnimDatabase", meta = (CompactNodeTitle = "SHORTER THAN"))
+	static UE_API FAnimDatabaseFrameRanges FrameRangesShorterThan(const FAnimDatabaseFrameRanges& A, const int32 FrameNum);
+
+	/** Returns only the frame ranges which are longer than the given number of frames. */
+	UFUNCTION(BlueprintPure, Category = "AnimDatabase", meta = (CompactNodeTitle = "LONGER THAN"))
+	static UE_API FAnimDatabaseFrameRanges FrameRangesLongerThan(const FAnimDatabaseFrameRanges& A, const int32 FrameNum);
 
 	/** Return a set of frame ranges with the given amount of frames added to either end. Will merge ranges if this causes overlaps. */
 	UFUNCTION(BlueprintPure, Category = "AnimDatabase", meta = (CompactNodeTitle = "PAD"))
@@ -776,7 +1086,7 @@ public:
 };
 
 /** A simple class that has a single implementable function which constructs a FAnimDatabaseFrameRanges object from a UAnimDatabase. */
-UCLASS(Abstract, HideDropdown, EditInlineNew, DefaultToInstanced, CollapseCategories, BlueprintType, Blueprintable)
+UCLASS(MinimalAPI, Abstract, HideDropdown, EditInlineNew, DefaultToInstanced, CollapseCategories, BlueprintType, Blueprintable)
 class UAnimDatabaseFrameRangesFunction : public UObject
 {
 	GENERATED_BODY()
@@ -923,6 +1233,40 @@ public:
 	UE_API virtual FAnimDatabaseFrameRanges MakeFrameRanges_Implementation(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges) const override;
 };
 
+/** Finds all the frame ranges which are sampled at the given frame rate */
+UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Frame Rate Frame Ranges"))
+class UAnimDatabaseFrameRangesFunction_FrameRate : public UAnimDatabaseFrameRangesFunction
+{
+	GENERATED_BODY()
+
+public:
+
+	/** Frame rate the animations must be sampled at */
+	UPROPERTY(EditAnywhere, Category = "Settings")
+	FFrameRate FrameRate = FFrameRate(60, 1);
+
+public:
+
+	UE_API virtual FAnimDatabaseFrameRanges MakeFrameRanges_Implementation(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges) const override;
+};
+
+/** Finds all the frame ranges which are not sampled at the given frame rate */
+UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Not Frame Rate Frame Ranges"))
+class UAnimDatabaseFrameRangesFunction_NotFrameRate : public UAnimDatabaseFrameRangesFunction
+{
+	GENERATED_BODY()
+
+public:
+
+	/** Frame rate the animations must not be sampled at */
+	UPROPERTY(EditAnywhere, Category = "Settings")
+	FFrameRate FrameRate = FFrameRate(60, 1);
+
+public:
+
+	UE_API virtual FAnimDatabaseFrameRanges MakeFrameRanges_Implementation(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges) const override;
+};
+
 /** Finds all the frame ranges corresponding to the given Anim Sequence */
 UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Anim Sequence Frame Ranges"))
 class UAnimDatabaseFrameRangesFunction_AnimSequence : public UAnimDatabaseFrameRangesFunction
@@ -949,6 +1293,30 @@ public:
 
 	UPROPERTY(EditAnywhere, Category = "Settings")
 	TArray<TObjectPtr<UAnimSequence>> AnimSequences;
+
+public:
+
+	UE_API virtual FAnimDatabaseFrameRanges MakeFrameRanges_Implementation(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges) const override;
+};
+
+/** Finds the frame ranges corresponding to a sub-sequence (specified by start and end time in seconds) of the given Anim Sequence */
+UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Anim Sequence Subsequence Frame Ranges"))
+class UAnimDatabaseFrameRangesFunction_AnimSequenceSubsequence : public UAnimDatabaseFrameRangesFunction
+{
+	GENERATED_BODY()
+
+public:
+
+	UPROPERTY(EditAnywhere, Category = "Settings")
+	TObjectPtr<UAnimSequence> AnimSequence;
+
+	/** Start time of the sub-sequence in seconds */
+	UPROPERTY(EditAnywhere, Category = "Settings", meta = (ClampMin = "0.0", UIMin = "0.0", Units = "Seconds"))
+	float StartTime = 0.0f;
+
+	/** End time of the sub-sequence in seconds (exclusive) */
+	UPROPERTY(EditAnywhere, Category = "Settings", meta = (ClampMin = "0.0", UIMin = "0.0", Units = "Seconds"))
+	float EndTime = 0.0f;
 
 public:
 
@@ -1070,6 +1438,199 @@ public:
 	UE_API virtual FAnimDatabaseFrameRanges MakeFrameRanges_Implementation(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges) const override;
 };
 
+/** Finds all the frame ranges annotated with the given annotation */
+UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "String Annotation Frame Ranges"))
+class UAnimDatabaseFrameRangesFunction_StringAnnotation : public UAnimDatabaseFrameRangesFunction
+{
+	GENERATED_BODY()
+
+public:
+
+	UE_API UAnimDatabaseFrameRangesFunction_StringAnnotation();
+
+	UPROPERTY(EditAnywhere, Category = "Settings")
+	TSubclassOf<UAnimNotifyState_AnimDatabaseStringAnnotation> AnnotationClass;
+
+	UPROPERTY(EditAnywhere, Category = "Settings")
+	FString Annotation;
+
+public:
+
+	UE_API virtual FAnimDatabaseFrameRanges MakeFrameRanges_Implementation(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges) const override;
+};
+
+/** Finds all the frame ranges annotated with any of the given annotations */
+UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "String Annotation One Of Frame Ranges"))
+class UAnimDatabaseFrameRangesFunction_StringAnnotationOneOf : public UAnimDatabaseFrameRangesFunction
+{
+	GENERATED_BODY()
+
+public:
+
+	UE_API UAnimDatabaseFrameRangesFunction_StringAnnotationOneOf();
+
+	UPROPERTY(EditAnywhere, Category = "Settings")
+	TSubclassOf<UAnimNotifyState_AnimDatabaseStringAnnotation> AnnotationClass;
+
+	UPROPERTY(EditAnywhere, Category = "Settings")
+	TArray<FString> Annotations;
+
+public:
+
+	UE_API virtual FAnimDatabaseFrameRanges MakeFrameRanges_Implementation(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges) const override;
+};
+
+/** Finds all the frame ranges whose annotation starts with the given string */
+UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "String Annotation Starts With Frame Ranges"))
+class UAnimDatabaseFrameRangesFunction_StringAnnotationStartsWith : public UAnimDatabaseFrameRangesFunction
+{
+	GENERATED_BODY()
+
+public:
+
+	UE_API UAnimDatabaseFrameRangesFunction_StringAnnotationStartsWith();
+
+	UPROPERTY(EditAnywhere, Category = "Settings")
+	TSubclassOf<UAnimNotifyState_AnimDatabaseStringAnnotation> AnnotationClass;
+
+	UPROPERTY(EditAnywhere, Category = "Settings")
+	FString AnnotationPrefix;
+
+public:
+
+	UE_API virtual FAnimDatabaseFrameRanges MakeFrameRanges_Implementation(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges) const override;
+};
+
+/** Finds all the frame ranges whose annotation starts with any of the given strings */
+UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "String Annotation Starts With One Of Frame Ranges"))
+class UAnimDatabaseFrameRangesFunction_StringAnnotationStartsWithOneOf : public UAnimDatabaseFrameRangesFunction
+{
+	GENERATED_BODY()
+
+public:
+
+	UE_API UAnimDatabaseFrameRangesFunction_StringAnnotationStartsWithOneOf();
+
+	UPROPERTY(EditAnywhere, Category = "Settings")
+	TSubclassOf<UAnimNotifyState_AnimDatabaseStringAnnotation> AnnotationClass;
+
+	UPROPERTY(EditAnywhere, Category = "Settings")
+	TArray<FString> AnnotationPrefixes;
+
+public:
+
+	UE_API virtual FAnimDatabaseFrameRanges MakeFrameRanges_Implementation(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges) const override;
+};
+
+/** Finds all the frame ranges whose annotation ends with the given string */
+UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "String Annotation Ends With Frame Ranges"))
+class UAnimDatabaseFrameRangesFunction_StringAnnotationEndsWith : public UAnimDatabaseFrameRangesFunction
+{
+	GENERATED_BODY()
+
+public:
+
+	UE_API UAnimDatabaseFrameRangesFunction_StringAnnotationEndsWith();
+
+	UPROPERTY(EditAnywhere, Category = "Settings")
+	TSubclassOf<UAnimNotifyState_AnimDatabaseStringAnnotation> AnnotationClass;
+
+	UPROPERTY(EditAnywhere, Category = "Settings")
+	FString AnnotationSuffix;
+
+public:
+
+	UE_API virtual FAnimDatabaseFrameRanges MakeFrameRanges_Implementation(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges) const override;
+};
+
+/** Finds all the frame ranges whose annotation ends with any of the given strings */
+UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "String Annotation Ends With One Of Frame Ranges"))
+class UAnimDatabaseFrameRangesFunction_StringAnnotationEndsWithOneOf : public UAnimDatabaseFrameRangesFunction
+{
+	GENERATED_BODY()
+
+public:
+
+	UE_API UAnimDatabaseFrameRangesFunction_StringAnnotationEndsWithOneOf();
+
+	UPROPERTY(EditAnywhere, Category = "Settings")
+	TSubclassOf<UAnimNotifyState_AnimDatabaseStringAnnotation> AnnotationClass;
+
+	UPROPERTY(EditAnywhere, Category = "Settings")
+	TArray<FString> AnnotationSuffixes;
+
+public:
+
+	UE_API virtual FAnimDatabaseFrameRanges MakeFrameRanges_Implementation(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges) const override;
+};
+
+/** Finds all the frame ranges whose annotation contains the given string */
+UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "String Annotation Contains Frame Ranges"))
+class UAnimDatabaseFrameRangesFunction_StringAnnotationContains : public UAnimDatabaseFrameRangesFunction
+{
+	GENERATED_BODY()
+
+public:
+
+	UE_API UAnimDatabaseFrameRangesFunction_StringAnnotationContains();
+
+	UPROPERTY(EditAnywhere, Category = "Settings")
+	TSubclassOf<UAnimNotifyState_AnimDatabaseStringAnnotation> AnnotationClass;
+
+	UPROPERTY(EditAnywhere, Category = "Settings")
+	FString AnnotationSubstring;
+
+public:
+
+	UE_API virtual FAnimDatabaseFrameRanges MakeFrameRanges_Implementation(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges) const override;
+};
+
+/** Finds all the frame ranges whose annotation contains any of the given strings */
+UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "String Annotation Contains One Of Frame Ranges"))
+class UAnimDatabaseFrameRangesFunction_StringAnnotationContainsOneOf : public UAnimDatabaseFrameRangesFunction
+{
+	GENERATED_BODY()
+
+public:
+
+	UE_API UAnimDatabaseFrameRangesFunction_StringAnnotationContainsOneOf();
+
+	UPROPERTY(EditAnywhere, Category = "Settings")
+	TSubclassOf<UAnimNotifyState_AnimDatabaseStringAnnotation> AnnotationClass;
+
+	UPROPERTY(EditAnywhere, Category = "Settings")
+	TArray<FString> AnnotationSubstrings;
+
+public:
+
+	UE_API virtual FAnimDatabaseFrameRanges MakeFrameRanges_Implementation(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges) const override;
+};
+
+/**
+ * Finds all the frame ranges whose annotation matches the given search text, using the same search syntax as the
+ * content browser: terms match any annotation containing them, "quoted terms" have to match as a whole, and terms
+ * can be combined with AND, OR, NOT and parentheses.
+ */
+UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "String Annotation Search Frame Ranges"))
+class UAnimDatabaseFrameRangesFunction_StringAnnotationSearch : public UAnimDatabaseFrameRangesFunction
+{
+	GENERATED_BODY()
+
+public:
+
+	UE_API UAnimDatabaseFrameRangesFunction_StringAnnotationSearch();
+
+	UPROPERTY(EditAnywhere, Category = "Settings")
+	TSubclassOf<UAnimNotifyState_AnimDatabaseStringAnnotation> AnnotationClass;
+
+	UPROPERTY(EditAnywhere, Category = "Settings")
+	FString SearchText;
+
+public:
+
+	UE_API virtual FAnimDatabaseFrameRanges MakeFrameRanges_Implementation(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges) const override;
+};
+
 /** Finds all the frame ranges with the given sub-string in the name */
 UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Asset Name Contains Frame Ranges"))
 class UAnimDatabaseFrameRangesFunction_AssetNameContains : public UAnimDatabaseFrameRangesFunction
@@ -1102,6 +1663,26 @@ public:
 	UE_API virtual FAnimDatabaseFrameRanges MakeFrameRanges_Implementation(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges) const override;
 };
 
+/**
+ * Finds all the frame ranges whose asset name matches the given search text, using the same search syntax as the
+ * content browser: terms match any name containing them, "quoted terms" have to match as a whole, and terms can be
+ * combined with AND, OR, NOT and parentheses.
+ */
+UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Asset Name Search Frame Ranges"))
+class UAnimDatabaseFrameRangesFunction_AssetNameSearch : public UAnimDatabaseFrameRangesFunction
+{
+	GENERATED_BODY()
+
+public:
+
+	UPROPERTY(EditAnywhere, Category = "Settings")
+	FString SearchText;
+
+public:
+
+	UE_API virtual FAnimDatabaseFrameRanges MakeFrameRanges_Implementation(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges) const override;
+};
+
 /** Finds all the frame ranges with the given sub-string in the package */
 UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Asset Package Contains Frame Ranges"))
 class UAnimDatabaseFrameRangesFunction_AssetPackageContains : public UAnimDatabaseFrameRangesFunction
@@ -1128,6 +1709,90 @@ public:
 
 	UPROPERTY(EditAnywhere, Category = "Settings")
 	TArray<FString> AssetPackageSubstrings;
+
+public:
+
+	UE_API virtual FAnimDatabaseFrameRanges MakeFrameRanges_Implementation(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges) const override;
+};
+
+/** Finds all the frame ranges with the given prefix in the package */
+UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Asset Package Starts With Frame Ranges"))
+class UAnimDatabaseFrameRangesFunction_AssetPackageStartsWith : public UAnimDatabaseFrameRangesFunction
+{
+	GENERATED_BODY()
+
+public:
+
+	UPROPERTY(EditAnywhere, Category = "Settings")
+	FString AssetPackagePrefix;
+
+public:
+
+	UE_API virtual FAnimDatabaseFrameRanges MakeFrameRanges_Implementation(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges) const override;
+};
+
+/** Finds all the frame ranges with any of the given prefixes in the package */
+UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Asset Package Starts With One Of Frame Ranges"))
+class UAnimDatabaseFrameRangesFunction_AssetPackageStartsWithOneOf : public UAnimDatabaseFrameRangesFunction
+{
+	GENERATED_BODY()
+
+public:
+
+	UPROPERTY(EditAnywhere, Category = "Settings")
+	TArray<FString> AssetPackagePrefixes;
+
+public:
+
+	UE_API virtual FAnimDatabaseFrameRanges MakeFrameRanges_Implementation(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges) const override;
+};
+
+/** Finds all the frame ranges with the given suffix in the package */
+UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Asset Package Ends With Frame Ranges"))
+class UAnimDatabaseFrameRangesFunction_AssetPackageEndsWith : public UAnimDatabaseFrameRangesFunction
+{
+	GENERATED_BODY()
+
+public:
+
+	UPROPERTY(EditAnywhere, Category = "Settings")
+	FString AssetPackageSuffix;
+
+public:
+
+	UE_API virtual FAnimDatabaseFrameRanges MakeFrameRanges_Implementation(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges) const override;
+};
+
+/** Finds all the frame ranges with any of the given suffixes in the package */
+UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Asset Package Ends With One Of Frame Ranges"))
+class UAnimDatabaseFrameRangesFunction_AssetPackageEndsWithOneOf : public UAnimDatabaseFrameRangesFunction
+{
+	GENERATED_BODY()
+
+public:
+
+	UPROPERTY(EditAnywhere, Category = "Settings")
+	TArray<FString> AssetPackageSuffixes;
+
+public:
+
+	UE_API virtual FAnimDatabaseFrameRanges MakeFrameRanges_Implementation(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges) const override;
+};
+
+/**
+ * Finds all the frame ranges whose package name matches the given search text, using the same search syntax as the
+ * content browser: terms match any path containing them, "quoted terms" have to match as a whole, and terms can be
+ * combined with AND, OR, NOT and parentheses.
+ */
+UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Asset Package Search Frame Ranges"))
+class UAnimDatabaseFrameRangesFunction_AssetPackageSearch : public UAnimDatabaseFrameRangesFunction
+{
+	GENERATED_BODY()
+
+public:
+
+	UPROPERTY(EditAnywhere, Category = "Settings")
+	FString SearchText;
 
 public:
 
@@ -1382,6 +2047,46 @@ public:
 	UE_API virtual FAnimDatabaseFrameRanges MakeFrameRanges_Implementation(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges) const override;
 };
 
+/** Returns only those of the given frame ranges which are shorter than the given number of frames */
+UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Shorter Than Frame Ranges"))
+class UAnimDatabaseFrameRangesFunction_ShorterThan : public UAnimDatabaseFrameRangesFunction
+{
+	GENERATED_BODY()
+
+public:
+
+	UPROPERTY(EditAnywhere, Instanced, Category = "Settings")
+	TObjectPtr<UAnimDatabaseFrameRangesFunction> Function;
+
+	/** Only frame ranges shorter than this number of frames will be kept */
+	UPROPERTY(EditAnywhere, Category = "Settings", meta = (ClampMin = "0", UIMin = "0"))
+	int32 FrameNum = 0;
+
+public:
+
+	UE_API virtual FAnimDatabaseFrameRanges MakeFrameRanges_Implementation(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges) const override;
+};
+
+/** Returns only those of the given frame ranges which are longer than the given number of frames */
+UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Longer Than Frame Ranges"))
+class UAnimDatabaseFrameRangesFunction_LongerThan : public UAnimDatabaseFrameRangesFunction
+{
+	GENERATED_BODY()
+
+public:
+
+	UPROPERTY(EditAnywhere, Instanced, Category = "Settings")
+	TObjectPtr<UAnimDatabaseFrameRangesFunction> Function;
+
+	/** Only frame ranges longer than this number of frames will be kept */
+	UPROPERTY(EditAnywhere, Category = "Settings", meta = (ClampMin = "0", UIMin = "0"))
+	int32 FrameNum = 0;
+
+public:
+
+	UE_API virtual FAnimDatabaseFrameRanges MakeFrameRanges_Implementation(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges) const override;
+};
+
 /** Pads the given frame ranges */
 UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Pad Frame Ranges"))
 class UAnimDatabaseFrameRangesFunction_Pad : public UAnimDatabaseFrameRangesFunction
@@ -1400,6 +2105,59 @@ public:
 	/** Number of frames to pad the end of the frame ranges with */
 	UPROPERTY(EditAnywhere, Category = "Settings", meta = (ClampMin = "0", UIMin = "0"))
 	int32 PadEnd = 0;
+
+public:
+
+	UE_API virtual FAnimDatabaseFrameRanges MakeFrameRanges_Implementation(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges) const override;
+};
+
+/**
+ * Finds all the frame ranges whose pose is similar, to within a threshold, to the pose of a given Anim Sequence at a given time. The target pose is
+ * sampled from Sequence at SequenceTime (which must be present in the database) for the given BoneNames, and matched against the input frame ranges
+ * using the same inertialization-based matching distance as MakeFrameRangesMatchingPose.
+ */
+UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Matching Pose Frame Ranges"))
+class UAnimDatabaseFrameRangesFunction_MatchingPose : public UAnimDatabaseFrameRangesFunction
+{
+	GENERATED_BODY()
+
+public:
+
+	/** The Anim Sequence containing the pose to match. Must be present in the database. */
+	UPROPERTY(EditAnywhere, Category = "Settings")
+	TObjectPtr<UAnimSequence> Sequence;
+
+	/** The time in seconds within Sequence at which to sample the pose to match. */
+	UPROPERTY(EditAnywhere, Category = "Settings", meta = (ClampMin = "0.0", UIMin = "0.0", ForceUnits = "s"))
+	float SequenceTime = 0.0f;
+
+	/** The names of the bones whose pose should be matched. */
+	UPROPERTY(EditAnywhere, Category = "Settings")
+	TArray<FName> BoneNames;
+
+	/** The maximum per-bone matching distance, averaged over the bones, for a frame to be considered a match. */
+	UPROPERTY(EditAnywhere, Category = "Settings", meta = (ClampMin = "0.0", UIMin = "0.0"))
+	float Threshold = 1.0f;
+
+	/** The inertialization blend time, in seconds, used by the matching distance. */
+	UPROPERTY(EditAnywhere, AdvancedDisplay, Category = "Settings", meta = (ClampMin = "0.0", UIMin = "0.0", ForceUnits = "s"))
+	float BlendTime = 0.2f;
+
+	/** Scale applied to location offsets in the matching distance. */
+	UPROPERTY(EditAnywhere, AdvancedDisplay, Category = "Settings", meta = (ClampMin = "0.0", UIMin = "0.0"))
+	float LocationScale = 100.0f;
+
+	/** Scale applied to velocity offsets in the matching distance. */
+	UPROPERTY(EditAnywhere, AdvancedDisplay, Category = "Settings", meta = (ClampMin = "0.0", UIMin = "0.0"))
+	float VelocityScale = 200.0f;
+
+	/** Weight applied to the location component of the matching distance. */
+	UPROPERTY(EditAnywhere, AdvancedDisplay, Category = "Settings", meta = (ClampMin = "0.0", UIMin = "0.0"))
+	float LocationWeight = 1.0f;
+
+	/** Weight applied to the velocity component of the matching distance. */
+	UPROPERTY(EditAnywhere, AdvancedDisplay, Category = "Settings", meta = (ClampMin = "0.0", UIMin = "0.0"))
+	float VelocityWeight = 1.0f;
 
 public:
 

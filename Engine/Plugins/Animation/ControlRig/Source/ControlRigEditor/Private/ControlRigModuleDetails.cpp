@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "ControlRigModuleDetails.h"
 #include "Widgets/SWidget.h"
@@ -453,143 +454,146 @@ void FRigModuleInstanceDetails::CustomizeDetails(IDetailLayoutBuilder& DetailBui
 						HorizontalBox
 					];
 
-					if(!bIsArrayConnector)
-					{
-						// Reset button
-						HorizontalBox->AddSlot()
-						.AutoWidth()
-						.Padding(4.f, 0.f, 0.f, 0.f)
-						.VAlign(VAlign_Center)
+					// Reset button
+					HorizontalBox->AddSlot()
+					.AutoWidth()
+					.Padding(4.f, 0.f, 0.f, 0.f)
+					.VAlign(ContentVerticalAlignment)
+					[
+						SAssignNew(ResetConnectorButton.FindOrAdd(Connector.Name), SButton)
+						.ButtonStyle( FAppStyle::Get(), "NoBorder" )
+						.ButtonColorAndOpacity_Lambda([this, Connector]()
+						{
+							const TSharedPtr<SButton>& Button = ResetConnectorButton.FindRef(Connector.Name);
+							return Button.IsValid() && Button->IsHovered()
+								? FSlateColor(FLinearColor(1.f, 1.f, 1.f, 0.8f))
+								: FSlateColor(FLinearColor(1.f, 1.f, 1.f, 0.4f));
+						})
+						.OnClicked_Lambda([this, Connector]()
+						{
+							for (FPerModuleInfo& Info : PerModuleInfos)
+							{
+								const FRigHierarchyModulePath ConnectorModulePath(Info.ModuleName.ToString(), Connector.Name);
+								FRigElementKey ConnectorKey(ConnectorModulePath.GetPathFName(), ERigElementType::Connector);
+								Info.GetAsset()->GetModularRigController()->DisconnectConnector(ConnectorKey);
+							}
+							return FReply::Handled();
+						})
+						.ContentPadding(1.f)
+						.ToolTipText(NSLOCTEXT("ControlRigModuleDetails", "Reset_Connector", "Reset Connector"))
 						[
-							SAssignNew(ResetConnectorButton.FindOrAdd(Connector.Name), SButton)
-							.ButtonStyle( FAppStyle::Get(), "NoBorder" )
-							.ButtonColorAndOpacity_Lambda([this, Connector]()
+							SNew(SImage)
+							//.DesiredSizeOverride(FVector2D(16,16))
+							.ColorAndOpacity_Lambda( [this, Connector]()
 							{
 								const TSharedPtr<SButton>& Button = ResetConnectorButton.FindRef(Connector.Name);
 								return Button.IsValid() && Button->IsHovered()
-									? FSlateColor(FLinearColor(1.f, 1.f, 1.f, 0.8f))
-									: FSlateColor(FLinearColor(1.f, 1.f, 1.f, 0.4f));
+								? FSlateColor(FLinearColor(1.f, 1.f, 1.f, 0.8f))
+								: FSlateColor(FLinearColor(1.f, 1.f, 1.f, 0.4f));
 							})
-							.OnClicked_Lambda([this, Connector]()
-							{
-								for (FPerModuleInfo& Info : PerModuleInfos)
-								{
-									const FRigHierarchyModulePath ConnectorModulePath(Info.ModuleName.ToString(), Connector.Name);
-									FRigElementKey ConnectorKey(ConnectorModulePath.GetPathFName(), ERigElementType::Connector);
-									Info.GetAsset()->GetModularRigController()->DisconnectConnector(ConnectorKey);
-								}
-								return FReply::Handled();
-							})
-							.ContentPadding(1.f)
-							.ToolTipText(NSLOCTEXT("ControlRigModuleDetails", "Reset_Connector", "Reset Connector"))
-							[
-								SNew(SImage)
-								//.DesiredSizeOverride(FVector2D(16,16))
-								.ColorAndOpacity_Lambda( [this, Connector]()
-								{
-									const TSharedPtr<SButton>& Button = ResetConnectorButton.FindRef(Connector.Name);
-									return Button.IsValid() && Button->IsHovered()
-									? FSlateColor(FLinearColor(1.f, 1.f, 1.f, 0.8f))
-									: FSlateColor(FLinearColor(1.f, 1.f, 1.f, 0.4f));
-								})
-								.Image(FSlateIcon(FAppStyle::Get().GetStyleSetName(), "PropertyWindow.DiffersFromDefault").GetIcon())
-							]
-						];
+							.Image(FSlateIcon(FAppStyle::Get().GetStyleSetName(), "PropertyWindow.DiffersFromDefault").GetIcon())
+						]
+					];
 
-						// Use button
-						HorizontalBox->AddSlot()
-						.AutoWidth()
-						.Padding(0.f, 0.f, 0.f, 0.f)
-						.VAlign(VAlign_Center)
-						[
-							SAssignNew(UseSelectedButton.FindOrAdd(Connector.Name), SButton)
-							.ButtonStyle( FAppStyle::Get(), "NoBorder" )
-							.ButtonColorAndOpacity_Lambda([this, Connector]()
+					// Use button
+					HorizontalBox->AddSlot()
+					.AutoWidth()
+					.Padding(0.f, 0.f, 0.f, 0.f)
+					.VAlign(ContentVerticalAlignment)
+					[
+						SAssignNew(UseSelectedButton.FindOrAdd(Connector.Name), SButton)
+						.ButtonStyle( FAppStyle::Get(), "NoBorder" )
+						.ButtonColorAndOpacity_Lambda([this, Connector]()
+						{
+							const TSharedPtr<SButton>& Button = UseSelectedButton.FindRef(Connector.Name);
+							return Button.IsValid() && Button->IsHovered()
+								? FSlateColor(FLinearColor(1.f, 1.f, 1.f, 0.8f))
+								: FSlateColor(FLinearColor(1.f, 1.f, 1.f, 0.4f));
+						})
+						.OnClicked_Lambda([this, Connector]()
+						{
+							if (UModularRig* ModularRig = PerModuleInfos[0].GetModularRig())
 							{
-								const TSharedPtr<SButton>& Button = UseSelectedButton.FindRef(Connector.Name);
-								return Button.IsValid() && Button->IsHovered()
-									? FSlateColor(FLinearColor(1.f, 1.f, 1.f, 0.8f))
-									: FSlateColor(FLinearColor(1.f, 1.f, 1.f, 0.4f));
-							})
-							.OnClicked_Lambda([this, Connector]()
-							{
-								if (UModularRig* ModularRig = PerModuleInfos[0].GetModularRig())
+								const TArray<FRigElementKey>& Selected = ModularRig->GetHierarchy()->GetSelectedKeys();
+								if (Selected.Num() > 0)
 								{
-									const TArray<FRigElementKey>& Selected = ModularRig->GetHierarchy()->GetSelectedKeys();
-									if (Selected.Num() > 0)
+									for (FPerModuleInfo& Info : PerModuleInfos)
 									{
-										for (FPerModuleInfo& Info : PerModuleInfos)
+										const FRigHierarchyModulePath ConnectorModulePath(Info.ModuleName.ToString(), Connector.Name);
+										FRigElementKey ConnectorKey(ConnectorModulePath.GetPathFName(), ERigElementType::Connector);
+										UModularRigController* Controller = Info.GetAsset()->GetModularRigController();
+
+										const TArray<FRigElementKey> Targets = Controller->FilterTargetsForConnector(ConnectorKey, Selected);
+										if (!Targets.IsEmpty())
 										{
-											const FRigHierarchyModulePath ConnectorModulePath(Info.ModuleName.ToString(), Connector.Name);
-											FRigElementKey ConnectorKey(ConnectorModulePath.GetPathFName(), ERigElementType::Connector);
-											Info.GetAsset()->GetModularRigController()->ConnectConnectorToElements(ConnectorKey, Selected, true, ModularRig->GetModularRigSettings().bAutoResolve);
+											Controller->ConnectConnectorToElements(ConnectorKey, Targets, true, ModularRig->GetModularRigSettings().bAutoResolve);
 										}
 									}
 								}
-								return FReply::Handled();
-							})
-							.ContentPadding(1.f)
-							.ToolTipText(NSLOCTEXT("ControlRigModuleDetails", "Use_Selected", "Use Selected"))
-							[
-								SNew(SImage)
-								//.DesiredSizeOverride(FVector2D(16,16))
-								.ColorAndOpacity_Lambda( [this, Connector]()
-								{
-									const TSharedPtr<SButton>& Button = UseSelectedButton.FindRef(Connector.Name);
-									return Button.IsValid() && Button->IsHovered()
-									? FSlateColor(FLinearColor(1.f, 1.f, 1.f, 0.8f))
-									: FSlateColor(FLinearColor(1.f, 1.f, 1.f, 0.4f));
-								})
-								.Image(FAppStyle::GetBrush("Icons.CircleArrowLeft"))
-							]
-						];
-
-						// Select in hierarchy button
-						HorizontalBox->AddSlot()
-						.AutoWidth()
-						.Padding(0.f, 0.f, 0.f, 0.f)
-						.VAlign(VAlign_Center)
+							}
+							return FReply::Handled();
+						})
+						.ContentPadding(1.f)
+						.ToolTipText(NSLOCTEXT("ControlRigModuleDetails", "Use_Selected", "Use Selected"))
 						[
-							SAssignNew(SelectElementButton.FindOrAdd(Connector.Name), SButton)
-							.ButtonStyle( FAppStyle::Get(), "NoBorder" )
-							.ButtonColorAndOpacity_Lambda([this, Connector]()
+							SNew(SImage)
+							//.DesiredSizeOverride(FVector2D(16,16))
+							.ColorAndOpacity_Lambda( [this, Connector]()
+							{
+								const TSharedPtr<SButton>& Button = UseSelectedButton.FindRef(Connector.Name);
+								return Button.IsValid() && Button->IsHovered()
+								? FSlateColor(FLinearColor(1.f, 1.f, 1.f, 0.8f))
+								: FSlateColor(FLinearColor(1.f, 1.f, 1.f, 0.4f));
+							})
+							.Image(FAppStyle::GetBrush("Icons.CircleArrowLeft"))
+						]
+					];
+
+					// Select in hierarchy button
+					HorizontalBox->AddSlot()
+					.AutoWidth()
+					.Padding(0.f, 0.f, 0.f, 0.f)
+					.VAlign(ContentVerticalAlignment)
+					[
+						SAssignNew(SelectElementButton.FindOrAdd(Connector.Name), SButton)
+						.ButtonStyle( FAppStyle::Get(), "NoBorder" )
+						.ButtonColorAndOpacity_Lambda([this, Connector]()
+						{
+							const TSharedPtr<SButton>& Button = SelectElementButton.FindRef(Connector.Name);
+							return Button.IsValid() && Button->IsHovered()
+								? FSlateColor(FLinearColor(1.f, 1.f, 1.f, 0.8f))
+								: FSlateColor(FLinearColor(1.f, 1.f, 1.f, 0.4f));
+						})
+						.OnClicked_Lambda([this, Connector]()
+						{
+							if (UModularRig* ModularRig = PerModuleInfos[0].GetModularRig())
+							{
+								const FRigHierarchyModulePath ConnectorModulePath(PerModuleInfos[0].ModuleName.ToString(), Connector.Name);
+								FRigElementKey ConnectorKey(ConnectorModulePath.GetPathFName(), ERigElementType::Connector);
+								if (const FRigElementKeyRedirector::FKeyArray* TargetKeys = ModularRig->GetElementKeyRedirector().FindExternalKey(ConnectorKey))
+								{
+									TArray<FRigElementKey> KeysToSelect;
+									KeysToSelect.Append(*TargetKeys);
+									ModularRig->GetHierarchy()->GetController()->SetSelection(KeysToSelect, true);
+								}
+							}
+							return FReply::Handled();
+						})
+						.ContentPadding(1.f)
+						.ToolTipText(NSLOCTEXT("ControlRigModuleDetails", "Select_Element", "Select Element"))
+						[
+							SNew(SImage)
+							//.DesiredSizeOverride(FVector2D(16,16))
+							.ColorAndOpacity_Lambda( [this, Connector]()
 							{
 								const TSharedPtr<SButton>& Button = SelectElementButton.FindRef(Connector.Name);
 								return Button.IsValid() && Button->IsHovered()
-									? FSlateColor(FLinearColor(1.f, 1.f, 1.f, 0.8f))
-									: FSlateColor(FLinearColor(1.f, 1.f, 1.f, 0.4f));
+								? FSlateColor(FLinearColor(1.f, 1.f, 1.f, 0.8f))
+								: FSlateColor(FLinearColor(1.f, 1.f, 1.f, 0.4f));
 							})
-							.OnClicked_Lambda([this, Connector]()
-							{
-								if (UModularRig* ModularRig = PerModuleInfos[0].GetModularRig())
-								{
-									const FRigHierarchyModulePath ConnectorModulePath(PerModuleInfos[0].ModuleName.ToString(), Connector.Name);
-									FRigElementKey ConnectorKey(ConnectorModulePath.GetPathFName(), ERigElementType::Connector);
-									if (const FRigElementKeyRedirector::FKeyArray* TargetKeys = ModularRig->GetElementKeyRedirector().FindExternalKey(ConnectorKey))
-									{
-										TArray<FRigElementKey> KeysToSelect;
-										KeysToSelect.Append(*TargetKeys);
-										ModularRig->GetHierarchy()->GetController()->SetSelection(KeysToSelect, true);
-									}
-								}
-								return FReply::Handled();
-							})
-							.ContentPadding(1.f)
-							.ToolTipText(NSLOCTEXT("ControlRigModuleDetails", "Select_Element", "Select Element"))
-							[
-								SNew(SImage)
-								//.DesiredSizeOverride(FVector2D(16,16))
-								.ColorAndOpacity_Lambda( [this, Connector]()
-								{
-									const TSharedPtr<SButton>& Button = SelectElementButton.FindRef(Connector.Name);
-									return Button.IsValid() && Button->IsHovered()
-									? FSlateColor(FLinearColor(1.f, 1.f, 1.f, 0.8f))
-									: FSlateColor(FLinearColor(1.f, 1.f, 1.f, 0.4f));
-								})
-								.Image(FAppStyle::GetBrush("Icons.Search"))
-							]
-						];
-					}
+							.Image(FAppStyle::GetBrush("Icons.Search"))
+						]
+					];
 				}
 				else
 				{
@@ -626,7 +630,7 @@ void FRigModuleInstanceDetails::CustomizeDetails(IDetailLayoutBuilder& DetailBui
 
 			if (const FRigModuleReference* ModuleReference = PerModuleInfos[0].GetReference())
 			{
-				FControlRigAssetStrongReference AssetReference = ModuleReference->ControlRigAssetReference.LoadStrongReference();
+				const FControlRigAssetStrongReference AssetReference = ModuleReference->GetModuleAsset();
 				if (AssetReference.GetControlRigAsset())
 				{
 					if (URigVMRuntimeAsset* RuntimeAsset = Cast<URigVMRuntimeAsset>(AssetReference.Get()))
@@ -648,7 +652,7 @@ void FRigModuleInstanceDetails::CustomizeDetails(IDetailLayoutBuilder& DetailBui
 							uint8* ModuleVariablesMemory = ModuleRig ? ModuleRig->GetVariablesMemory() : nullptr;
 							if (!ModuleVariablesStruct || !ModuleVariablesMemory)
 							{
-								UE_LOG(LogControlRig, Verbose, TEXT("FRigModuleInstanceDetails: skipping module '%s' — no variables struct/memory (likely a BP-based rig falling through the BPI branch)."),
+								UE_LOGF(LogControlRig, Verbose, UTF8TEXT("FRigModuleInstanceDetails: skipping module '%ls' — no variables struct/memory (likely a BP-based rig falling through the BPI branch)."),
 									*Info.ModuleName.ToString());
 								continue;
 							}
@@ -698,7 +702,7 @@ void FRigModuleInstanceDetails::CustomizeDetails(IDetailLayoutBuilder& DetailBui
 									// Asset variable list and the modules' actual VariablesStruct have diverged
 									// (e.g., hot-reload, asset re-cook, stale instance). Edit-row missing rather
 									// than a crash — log so it's traceable from the panel.
-									UE_LOG(LogControlRig, Verbose, TEXT("FRigModuleInstanceDetails: variable '%s' from asset external-variable list not present on every module's wrapper class — row omitted."),
+									UE_LOGF(LogControlRig, Verbose, UTF8TEXT("FRigModuleInstanceDetails: variable '%ls' from asset external-variable list not present on every module's wrapper class — row omitted."),
 										*Name.ToString());
 								}
 							}
@@ -782,8 +786,19 @@ void FRigModuleInstanceDetails::CustomizeDetails(IDetailLayoutBuilder& DetailBui
 
 				TSharedPtr<SWidget> ValueWidget = DefaultProperty->CreatePropertyValueWidgetWithCustomization(DetailBuilder.GetDetailsViewSharedPtr().Get());
 
+				// Group each variable under the category the user gave it, which lives on the
+				// property as "Category" metadata. The categories in OriginalCategoryNames come
+				// from the compiled class and stay stale until the next recompile, so using them
+				// would leave a re-categorized variable stuck under its old header.
+				// A variable with no category has empty metadata and falls back to the original
+				// class-derived category ("Default").
+				const FString PropertyCategory = Property->GetMetaData(TEXT("Category"));
+				IDetailCategoryBuilder& TargetCategory = PropertyCategory.IsEmpty()
+					? Category
+					: DetailBuilder.EditCategory(FName(*PropertyCategory), FText::FromString(PropertyCategory));
+
 				const bool bShowChildren = true;
-				Category.AddProperty(DefaultProperty).CustomWidget(bShowChildren)
+				TargetCategory.AddProperty(DefaultProperty).CustomWidget(bShowChildren)
 				.NameContent()
 				[
 					DefaultProperty->CreatePropertyNameWidget()
@@ -979,12 +994,14 @@ void FRigModuleInstanceDetails::OnConfigValueChanged(const FPropertyChangedEvent
 			return;
 		}
 
-		TMap<FString, int32> PropertyNameStack;
+		// TODO: note from refactor: this code was updated to use the new FPropertyChangeEventContainerKey but I left an existing bug to preserve behavior and reduce refactor complexity. This code assumes the TMap is ordered but maps don't make any order garantees so this code relies on undefined behavior.
+		// Additionally, this code assumes every property will be in the ArrayIndicesPerObject but only container properties are garanteed to be in the map. To get a full list of properties in path order, use FPropertyChangedChainEvent and access the property chain from there.
+		TMap<FPropertyChangeEventContainerKey, int32> PropertyNameStack;
 		InPropertyChangedEvent.GetArrayIndicesPerObject(0, PropertyNameStack);
 
 		if (PropertyNameStack.Num() > 0)
 		{
-			TArray<FString> PropertyNames;
+			TArray<FPropertyChangeEventContainerKey> PropertyNames;
 			PropertyNameStack.GetKeys(PropertyNames);
 
 			// the property names in the array are provided in reverse order
@@ -1028,7 +1045,7 @@ void FRigModuleInstanceDetails::OnConfigValueChanged(const FPropertyChangedEvent
 							LookupStruct = InPropertyChangedEvent.Property->GetOwnerStruct();
 						}
 					}
-					Property = FControlRigOverrideValue::FindProperty(LookupStruct, PropertyNames[Index]);
+					Property = FControlRigOverrideValue::FindProperty(LookupStruct, FString(PropertyNames[Index].GetContainerName()));
 					if(!ensure(Property != nullptr))
 					{
 						return;
@@ -1047,7 +1064,7 @@ void FRigModuleInstanceDetails::OnConfigValueChanged(const FPropertyChangedEvent
 						return;
 					}
 
-					Property = FControlRigOverrideValue::FindProperty(StructProperty->Struct, PropertyNames[Index]);
+					Property = FControlRigOverrideValue::FindProperty(StructProperty->Struct, FString(PropertyNames[Index].GetContainerName()));
 					if(!ensure(Property))
 					{
 						return;
@@ -1059,11 +1076,21 @@ void FRigModuleInstanceDetails::OnConfigValueChanged(const FPropertyChangedEvent
 		}
 		else
 		{
-			AppendProperty(InPropertyChangedEvent.MemberProperty, InPropertyChangedEvent.GetArrayIndex(InPropertyChangedEvent.GetMemberPropertyName().ToString()));
+			AppendProperty(InPropertyChangedEvent.MemberProperty, InPropertyChangedEvent.GetArrayIndex(InPropertyChangedEvent.MemberProperty));
 		}
 	}
 
 	FString PropertyPathString(PathBuilder);
+
+	// The path above was built against the struct that declares the variables; an override reaches them
+	// from the asset, so every comparison below has to be made with the root prefix on top.
+	if (const FRigModuleInstance* PathModuleInstance = PerModuleInfos.IsValidIndex(0) ? PerModuleInfos[0].GetModule() : nullptr)
+	{
+		if (const UControlRig* PathModuleRig = PathModuleInstance->GetRig())
+		{
+			PropertyPathString = PathModuleRig->GetOverrideRootPath() + PropertyPathString;
+		}
+	}
 	
 	// we need to shorten the path if we already have data on something above this.
 	bool bFoundValueWithShorterPath = true;
@@ -1099,13 +1126,21 @@ void FRigModuleInstanceDetails::OnConfigValueChanged(const FPropertyChangedEvent
 	
 	for(const FPerModuleInfo& Info : PerModuleInfos)
 	{
-		if (const FRigModuleInstance* ModuleInstance = Info.GetModule())
+		const FRigModuleReference* ModuleReference = Blueprint->GetModularRigModel().FindModule(Info.ModuleName);
+		const FRigModuleInstance* ModuleInstance = Info.GetModule();
+		UControlRig* ModuleRig = ModuleInstance ? ModuleInstance->GetRig() : nullptr;
+		if (ModuleReference == nullptr || ModuleRig == nullptr)
 		{
-			if (UControlRig* ModuleRig = ModuleInstance->GetRig())
-			{
-				FControlRigOverrideValue ConfigValue = FControlRigOverrideValue(PropertyPathString, ModuleRig->GetVariablesStruct(), ModuleRig->GetVariablesMemory());
-				ModuleValues.Add(ModuleInstance->Name, ConfigValue);
-			}
+			continue;
+		}
+
+		// Root the override on the asset, since that is what the model stores, but read the value off the
+		// live module rig where the user changed it - SetFromSubject re-resolves the path there.
+		const FControlRigAssetStrongReference AssetReference = ModuleReference->GetModuleAsset();
+		FControlRigOverrideValue ConfigValue(PropertyPathString, AssetReference.GetOverrideOwnerStruct(), AssetReference.GetOverrideSubjectMemory());
+		if (ConfigValue.SetFromSubject(ModuleRig->GetOverrideSubjectMemory(), ModuleRig->GetOverrideOwnerStruct()))
+		{
+			ModuleValues.Add(ModuleInstance->Name, ConfigValue);
 		}
 	}
 
@@ -1469,12 +1504,12 @@ void FRigModuleInstanceDetails::FillBindingMenu(FMenuBuilder& MenuBuilder, const
 bool FRigModuleInstanceDetails::CanRemoveBinding(FName InPropertyName) const
 {
 	// offer the "removing binding" button if any of the selected module instances
-	// has a binding for the given variable
+	// has a binding for the given variable.
 	for(const FPerModuleInfo& Info : PerModuleInfos)
 	{
-		if (const FRigModuleInstance* ModuleInstance = Info.GetModule())
+		if (const FRigModuleReference* ModuleReference = Info.GetReference())
 		{
-			if(ModuleInstance->VariableBindings.Contains(InPropertyName))
+			if(ModuleReference->Bindings.Contains(InPropertyName))
 			{
 				return true;
 			}

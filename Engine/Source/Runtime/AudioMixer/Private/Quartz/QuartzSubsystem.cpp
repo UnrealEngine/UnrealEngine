@@ -1,8 +1,11 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Quartz/QuartzSubsystem.h"
 
 #include "Engine/World.h"
+#include "Kismet/KismetSystemLibrary.h"
+#include "Misc/SourceLocation.h"
 #include "Quartz/AudioMixerClockHandle.h"
 #include "Quartz/QuartzMetronome.h"
 #include "Quartz/AudioMixerClockManager.h"
@@ -46,6 +49,50 @@ static Audio::FMixerDevice* GetAudioMixerDevice(const UWorld* InWorld)
 	}
 
 	return nullptr;
+}
+
+// The compiler gives a full signature; scripts only need the qualified name.
+static FString GetCallerName(const UE::FSourceLocation& Location)
+{
+	FString Name(Location.GetFunctionName());
+	int32 Index = INDEX_NONE;
+	if (Name.FindChar(TEXT('('), Index))
+	{
+		Name.LeftInline(Index);
+	}
+	if (Name.FindLastChar(TEXT(' '), Index))
+	{
+		Name.RightChopInline(Index + 1);
+	}
+	Name.TrimCharInline(TEXT('*'), nullptr);
+	Name.TrimCharInline(TEXT('&'), nullptr);
+	return Name;
+}
+
+// Scripts pass the world context explicitly, so it can be None.
+static bool CheckWorldContext(const UObject* WorldContextObject, UE::FSourceLocation Location = UE::FSourceLocation::Current())
+{
+	if (!WorldContextObject)
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("%s: WorldContextObject must not be None"), *GetCallerName(Location)));
+		return false;
+	}
+	return true;
+}
+
+// Clock handles are created in the context's world.
+static bool CheckWorldContextHasWorld(const UObject* WorldContextObject, UE::FSourceLocation Location = UE::FSourceLocation::Current())
+{
+	if (!CheckWorldContext(WorldContextObject, Location))
+	{
+		return false;
+	}
+	if (!WorldContextObject->GetWorld())
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("%s: '%s' isn't in a world"), *GetCallerName(Location), *WorldContextObject->GetName()));
+		return false;
+	}
+	return true;
 }
 
 static TUniquePtr<FScopeLock> GetPersistentStateScopeLock(const UWorld* InWorld)
@@ -394,7 +441,7 @@ Audio::FQuartzClockManager* UQuartzSubsystem::GetClockManager(const UObject* Wor
 {
 	// decide if the clock should be managed by the AudioDevice (audio engine) or the Subsystem (this object)
 	Audio::FQuartzClockManager* ClockManager;
-	Audio::FMixerDevice* MixerDevice = GetAudioMixerDevice(WorldContextObject->GetWorld());
+	Audio::FMixerDevice* MixerDevice = GetAudioMixerDevice(WorldContextObject ? WorldContextObject->GetWorld() : nullptr);
 	if(!bUseAudioEngineClockManager || !MixerDevice)
 	{
 		check(ClockManagerDataPtr);
@@ -412,7 +459,7 @@ Audio::FQuartzClockManager* UQuartzSubsystem::GetClockManager(const UObject* Wor
 
 UQuartzClockHandle* UQuartzSubsystem::CreateNewClock(const UObject* WorldContextObject, FName ClockName, FQuartzClockSettings InSettings, bool bOverrideSettingsIfClockExists, bool bUseAudioEngineClockManager)
 {
-	if (ClockName.IsNone() || !WorldContextObject)
+	if (!CheckWorldContextHasWorld(WorldContextObject) || ClockName.IsNone())
 	{
 		return nullptr;
 	}
@@ -443,6 +490,11 @@ UQuartzClockHandle* UQuartzSubsystem::CreateNewClock(const UObject* WorldContext
 
 void UQuartzSubsystem::DeleteClockByName(const UObject* WorldContextObject, FName ClockName)
 {
+	if (!CheckWorldContext(WorldContextObject))
+	{
+		return;
+	}
+
 	// first look for the clock on the audio device's clock manager
 	bool bShouldDeleteSynchronous = false;
 	Audio::FQuartzClockManager* ClockManager = GetClockManager(WorldContextObject, /*bUseAudioEngineClockManager*/ true);
@@ -466,6 +518,11 @@ void UQuartzSubsystem::DeleteClockByName(const UObject* WorldContextObject, FNam
 
 void UQuartzSubsystem::DeleteClockByHandle(const UObject* WorldContextObject, UQuartzClockHandle*& InClockHandle)
 {
+	if (!CheckWorldContext(WorldContextObject))
+	{
+		return;
+	}
+
 	if (InClockHandle)
 	{
 		DeleteClockByName(WorldContextObject, InClockHandle->GetClockName());
@@ -474,6 +531,11 @@ void UQuartzSubsystem::DeleteClockByHandle(const UObject* WorldContextObject, UQ
 
 UQuartzClockHandle* UQuartzSubsystem::GetHandleForClock(const UObject* WorldContextObject, FName ClockName)
 {
+	if (!CheckWorldContextHasWorld(WorldContextObject))
+	{
+		return nullptr;
+	}
+
 	Audio::FQuartzClockManager* ClockManager = GetClockManager(WorldContextObject);
 	if (!ClockManager || !ClockManager->DoesClockExist(ClockName))
 	{
@@ -566,7 +628,7 @@ float UQuartzSubsystem::GetEstimatedClockRunTime(const UObject* WorldContextObje
 // todo: move FQuartLatencyTracker off the AudioMixerClockManager? (GameThread->AudioRenderThread tracking)
 float UQuartzSubsystem::GetGameThreadToAudioRenderThreadAverageLatency(const UObject* WorldContextObject)
 {
-	Audio::FQuartzClockManager* ClockManager = GetClockManager(WorldContextObject);
+	Audio::FQuartzClockManager* ClockManager = CheckWorldContext(WorldContextObject) ? GetClockManager(WorldContextObject) : nullptr;
 	if (!ClockManager)
 	{
 		return { };
@@ -577,7 +639,7 @@ float UQuartzSubsystem::GetGameThreadToAudioRenderThreadAverageLatency(const UOb
 
 float UQuartzSubsystem::GetGameThreadToAudioRenderThreadMinLatency(const UObject* WorldContextObject)
 {
-	Audio::FQuartzClockManager* ClockManager = GetClockManager(WorldContextObject);
+	Audio::FQuartzClockManager* ClockManager = CheckWorldContext(WorldContextObject) ? GetClockManager(WorldContextObject) : nullptr;
 	if (!ClockManager)
 	{
 		return { };
@@ -588,12 +650,12 @@ float UQuartzSubsystem::GetGameThreadToAudioRenderThreadMinLatency(const UObject
 
 float UQuartzSubsystem::GetGameThreadToAudioRenderThreadMaxLatency(const UObject* WorldContextObject)
 {
-	Audio::FQuartzClockManager* ClockManager = GetClockManager(WorldContextObject);
+	Audio::FQuartzClockManager* ClockManager = CheckWorldContext(WorldContextObject) ? GetClockManager(WorldContextObject) : nullptr;
 	if (!ClockManager)
 	{
 		return { };
 	}
-	return ClockManager->GetMinLatency();
+	return ClockManager->GetMaxLatency();
 }
 
 
@@ -620,6 +682,11 @@ float UQuartzSubsystem::GetAudioRenderThreadToGameThreadMaxLatency()
 
 float UQuartzSubsystem::GetRoundTripAverageLatency(const UObject* WorldContextObject)
 {
+	if (!CheckWorldContext(WorldContextObject))
+	{
+		return {};
+	}
+
 	// very much an estimate
 	return GetAudioRenderThreadToGameThreadAverageLatency() + GetGameThreadToAudioRenderThreadAverageLatency(WorldContextObject);
 }
@@ -627,13 +694,23 @@ float UQuartzSubsystem::GetRoundTripAverageLatency(const UObject* WorldContextOb
 
 float UQuartzSubsystem::GetRoundTripMinLatency(const UObject* WorldContextObject)
 {
-	return GetAudioRenderThreadToGameThreadMaxLatency() + GetGameThreadToAudioRenderThreadMaxLatency(WorldContextObject);
+	if (!CheckWorldContext(WorldContextObject))
+	{
+		return {};
+	}
+
+	return GetAudioRenderThreadToGameThreadMinLatency() + GetGameThreadToAudioRenderThreadMinLatency(WorldContextObject);
 }
 
 
 float UQuartzSubsystem::GetRoundTripMaxLatency(const UObject* WorldContextObject)
 {
-	return GetAudioRenderThreadToGameThreadMinLatency() + GetGameThreadToAudioRenderThreadMinLatency(WorldContextObject);
+	if (!CheckWorldContext(WorldContextObject))
+	{
+		return {};
+	}
+
+	return GetAudioRenderThreadToGameThreadMaxLatency() + GetGameThreadToAudioRenderThreadMaxLatency(WorldContextObject);
 }
 
 void UQuartzSubsystem::SetQuartzSubsystemTickableWhenPaused(const bool bInTickableWhenPaused)

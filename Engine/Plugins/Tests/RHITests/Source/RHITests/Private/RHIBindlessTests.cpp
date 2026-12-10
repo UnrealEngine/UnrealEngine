@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "RHIBindlessTests.h"
 
@@ -239,7 +240,7 @@ static bool DispatchAndVerifyDescriptorRange(
 	);
 
 	{
-		TShaderMapRef<FDescriptorRangeFillFromTexturesCS> ComputeShader(GetGlobalShaderMap(GMaxRHIFeatureLevel));
+		TShaderMapRef<FDescriptorRangeFillFromTexturesCS> ComputeShader(GetGlobalShaderMap(GMaxRHIShaderPlatform));
 		const uint32 NumThreadGroups = FMath::DivideAndRoundUp<uint32>(NumResources, FDescriptorRangeFillFromTexturesCS::ThreadGroupSizeX);
 
 		FDescriptorRangeFillFromTexturesCS::FParameters Parameters;
@@ -441,7 +442,7 @@ bool RHIBindlessTests::Test_DescriptorRange_UAV(FRHICommandListImmediate& RHICmd
 
 	// Dispatch the WriteToUAVs shader.
 	{
-		TShaderMapRef<FDescriptorRangeWriteToUAVsCS> ComputeShader(GetGlobalShaderMap(GMaxRHIFeatureLevel));
+		TShaderMapRef<FDescriptorRangeWriteToUAVsCS> ComputeShader(GetGlobalShaderMap(GMaxRHIShaderPlatform));
 
 		FDescriptorRangeWriteToUAVsCS::FParameters Parameters;
 		Parameters.InputSRV = InputSRV;
@@ -564,7 +565,7 @@ bool RHIBindlessTests::Test_DescriptorRange_SRV_And_UAV(FRHICommandListImmediate
 
 	// Dispatch the ReadSRVsWriteUAV shader.
 	{
-		TShaderMapRef<FDescriptorRangeReadSRVsWriteUAVCS> ComputeShader(GetGlobalShaderMap(GMaxRHIFeatureLevel));
+		TShaderMapRef<FDescriptorRangeReadSRVsWriteUAVCS> ComputeShader(GetGlobalShaderMap(GMaxRHIShaderPlatform));
 
 		FDescriptorRangeReadSRVsWriteUAVCS::FParameters Parameters;
 		Parameters.DescriptorRange = DescriptorRange;
@@ -676,7 +677,7 @@ bool RHIBindlessTests::Test_DescriptorRange_MixedResourceTypes(FRHICommandListIm
 	);
 
 	{
-		TShaderMapRef<FDescriptorRangeFillFromMixedResourcesCS> ComputeShader(GetGlobalShaderMap(GMaxRHIFeatureLevel));
+		TShaderMapRef<FDescriptorRangeFillFromMixedResourcesCS> ComputeShader(GetGlobalShaderMap(GMaxRHIShaderPlatform));
 
 		FDescriptorRangeFillFromMixedResourcesCS::FParameters Parameters;
 		Parameters.OutputUAV = OutputUAV;
@@ -778,7 +779,7 @@ bool RHIBindlessTests::Test_BindlessAccessibleUniformBuffer(FRHICommandListImmed
 	);
 
 	{
-		TShaderMapRef<FBindlessUniformBufferTestCS> ComputeShader(GetGlobalShaderMap(GMaxRHIFeatureLevel));
+		TShaderMapRef<FBindlessUniformBufferTestCS> ComputeShader(GetGlobalShaderMap(GMaxRHIShaderPlatform));
 
 		FBindlessUniformBufferTestCS::FParameters Parameters;
 		Parameters.BindlessUB = UniformBuffer;

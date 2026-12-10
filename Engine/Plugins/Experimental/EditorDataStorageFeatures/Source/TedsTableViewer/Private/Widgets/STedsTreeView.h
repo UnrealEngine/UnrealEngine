@@ -1,9 +1,21 @@
-// Copyright Epic Games, Inc. All Rights Reserved
+// Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
  
 #pragma once
 
 #include "Widgets/Views/STreeView.h"
 #include "TedsTableViewerModel.h"
+
+namespace UE::Editor::DataStorage
+{
+	class STedsTreeView;
+}
+
+template <>
+struct TWidgetTypeTraits<UE::Editor::DataStorage::STedsTreeView>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
 
 namespace UE::Editor::DataStorage
 {
@@ -67,7 +79,7 @@ namespace UE::Editor::DataStorage
 		
 		RowHandle WidgetRow = InvalidRowHandle;
 
-		// All rows that can be shown in this tree, including the full hieararchy regardless of whether it is currently expanded
+		// All rows that can be shown in this tree, including the full hierarchy regardless of whether it is currently expanded
 		const TArray<TableViewerItemPtr>* RowsSource = nullptr;
 
 		// The internal tree map used to contain the hierarchy

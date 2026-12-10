@@ -1,4 +1,5 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "ActorTakeRecorderDropHandler.h"
 
@@ -6,11 +7,17 @@
 #include "DragAndDrop/ActorDragDropOp.h"
 #include "DragAndDrop/CompositeDragDropOp.h"
 #include "DragAndDrop/FolderDragDropOp.h"
+#include "Editor.h"
 #include "EditorActorFolders.h"
 #endif // WITH_EDITOR
 
+#include "Containers/Set.h"
+#include "GameFramework/Actor.h"
+#include "TakeRecorderActorSource.h"
 #include "TakeRecorderSourceHelpers.h"
+#include "TakeRecorderSources.h"
 #include "TakeRecorderSourcesUtils.h"
+#include "UObject/Package.h"
 
 namespace UE::TakeRecorderSources
 {
@@ -116,16 +123,30 @@ TArray<AActor*> FActorTakeRecorderDropHandler::GetValidDropActors(TSharedPtr<FDr
 
 	TArray<AActor*> DraggedActors;
 
+	// Tracks actors already in DraggedActors so duplicates are rejected in O(1) while preserving drop order
+	TSet<AActor*> UniqueDraggedActors;
+
+	auto AddDraggedActor = [&DraggedActors, &UniqueDraggedActors](AActor* InActor)
+	{
+		bool bIsAlreadyInSet = false;
+		UniqueDraggedActors.Add(InActor, &bIsAlreadyInSet);
+		if (!bIsAlreadyInSet)
+		{
+			DraggedActors.Add(InActor);
+		}
+	};
+
 	if (ActorDrag)
 	{
 		DraggedActors.Reserve(ActorDrag->Actors.Num());
+		UniqueDraggedActors.Reserve(ActorDrag->Actors.Num());
 		for (TWeakObjectPtr<AActor> WeakActor : ActorDrag->Actors)
 		{
 			if (AActor* Actor = WeakActor.Get())
 			{
 				if (TakeRecorderSourcesUtils::IsActorRecordable(Actor))
 				{
-					DraggedActors.Add(Actor);
+					AddDraggedActor(Actor);
 				}
 			}
 		}
@@ -140,50 +161,48 @@ TArray<AActor*> FActorTakeRecorderDropHandler::GetValidDropActors(TSharedPtr<FDr
 		{
 			if (TakeRecorderSourcesUtils::IsActorRecordable(ActorInFolder))
 			{
-				DraggedActors.Add(ActorInFolder);
+				AddDraggedActor(ActorInFolder);
 			}
 		}
 	}
 
-	TArray<AActor*> ExistingActors;
+	if (Sources == nullptr || DraggedActors.IsEmpty())
+	{
+		return DraggedActors;
+	}
+
+	// Gather the actors already recorded by a source once, so each dragged actor below is an O(1) lookup.
+	// The matching rules mirror TakeRecorderSourceHelpers::FindMatchingSourceForActor and must be kept in sync with it.
+	TSet<const AActor*> ExistingActors;
 	for (UTakeRecorderSource* Source : Sources->GetSources())
 	{
-		UTakeRecorderActorSource* ActorSource = Cast<UTakeRecorderActorSource>(Source);
-		AActor* ExistingActor = ActorSource ? ActorSource->Target.Get() : nullptr;
-		if (ExistingActor)
+		const UTakeRecorderActorSource* ActorSource = Cast<UTakeRecorderActorSource>(Source);
+		if (const AActor* ExistingActor = ActorSource ? ActorSource->Target.Get() : nullptr)
 		{
 			ExistingActors.Add(ExistingActor);
 		}
 	}
 
-	if (ExistingActors.Num() && DraggedActors.Num())
+	if (ExistingActors.IsEmpty())
 	{
-		// Remove any actors that are already added as a source. We do this by sorting both arrays,
-		// then iterating them together, removing any that are the same
-		Algo::Sort(ExistingActors);
-		Algo::Sort(DraggedActors);
-
-		for (int32 DragIndex = 0, PredIndex = 0;
-			DragIndex < DraggedActors.Num() && PredIndex < ExistingActors.Num();
-			/** noop*/)
-		{
-			AActor* Dragged   = DraggedActors[DragIndex];
-			AActor* Predicate = ExistingActors[PredIndex];
-
-			if (Dragged < Predicate)
-			{
-				++DragIndex;
-			}
-			else if (Dragged == Predicate)
-			{
-				DraggedActors.RemoveAt(DragIndex, EAllowShrinking::No);
-			}
-			else // (Dragged > Predicate)
-			{
-				++PredIndex;
-			}
-		}
+		return DraggedActors;
 	}
+
+	// Remove any actors that are already added as a source, matching either the actor itself or its editor/PIE counterpart
+	DraggedActors.RemoveAll([&ExistingActors](AActor* InActor)
+	{
+		if (ExistingActors.Contains(InActor))
+		{
+			return true;
+		}
+
+		const bool bIsPIEActor = InActor->GetOutermost()->HasAnyPackageFlags(PKG_PlayInEditor);
+		const AActor* CounterpartActor = bIsPIEActor
+			? EditorUtilities::GetEditorWorldCounterpartActor(InActor)
+			: EditorUtilities::GetSimWorldCounterpartActor(InActor);
+
+		return CounterpartActor != nullptr && ExistingActors.Contains(CounterpartActor);
+	});
 
 	return DraggedActors;
 #else // WITH_EDITOR

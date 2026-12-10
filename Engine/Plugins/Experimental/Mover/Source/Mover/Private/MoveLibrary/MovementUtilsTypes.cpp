@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "MoveLibrary/MovementUtilsTypes.h"
 #include "Components/PrimitiveComponent.h"
@@ -19,6 +20,11 @@ void FMovingComponentSet::SetFrom(USceneComponent* InUpdatedComponent)
 
 		checkf(!MoverComponent.IsValid() || UpdatedComponent == MoverComponent->GetUpdatedComponent(), TEXT("Expected MoverComponent to have the same UpdatedComponent"));
 	}
+	else
+	{
+		UpdatedPrimitive = nullptr;
+		MoverComponent = nullptr;
+	}
 }
 
 void FMovingComponentSet::SetFrom(UMoverComponent* InMoverComponent)
@@ -29,6 +35,11 @@ void FMovingComponentSet::SetFrom(UMoverComponent* InMoverComponent)
 	{
 		UpdatedComponent = MoverComponent->GetUpdatedComponent();
 		UpdatedPrimitive = Cast<UPrimitiveComponent>(UpdatedComponent);
+	}
+	else
+	{
+		UpdatedComponent = nullptr;
+		UpdatedPrimitive = nullptr;
 	}
 }
 

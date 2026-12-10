@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "MuT/AST.h"
 
@@ -11,7 +12,6 @@
 #include "MuR/Platform.h"
 #include "MuT/ASTOpConstantResource.h"
 #include "MuT/ASTOpMeshRemoveMask.h"
-#include "MuT/ASTOpImageMultiLayer.h"
 #include "MuT/ASTOpParameter.h"
 #include "Trace/Detail/Channel.h"
 
@@ -309,33 +309,6 @@ void ASTOp::LogHistogram( ASTOpList& roots )
  //       UE_LOGF(LogMutableCore, Log, "  %5.2f%% : %ls", p, s_opNames[OpType] );
  //   }
 
-	//// Debug log part of the tree
-	//Traverse_TopDown_Unique( roots,
-	//	[&](const Ptr<ASTOp>& n)
-	//	{
-	//		if (n->GetOpType() == EOpType::IM_MULTILAYER)
-	//		{
-	//			Ptr<const ASTOpImageMultiLayer> Typed = static_cast<const ASTOpImageMultiLayer*>(n.get());
-	//			Ptr<const ASTOp> Base = Typed->base.child();
-	//			Ptr<const ASTOpConstantResource> Constant = static_cast<const ASTOpConstantResource*>(Base.get());
-
-	//			// Log the op
-	//			UE_LOGF(LogMutableCore, Log, "Multilayer at %x:", n.get());
-	//			UE_LOGF(LogMutableCore, Log, "    base is type %ls:", s_opNames[(int)Base->GetOpType()]);
-	//			if (Constant)
-	//			{
-	//				int Format = int( ((UE::Mutable::Private::FImage*)Constant->GetValue().get())->GetFormat() );
-	//				UE_LOGF(LogMutableCore, Log, "    constant image format is %d:", Format);
-	//			}
-	//			else
-	//			{
-	//				FGetImageDescContext Context;
-	//				FImageDesc Desc = Base->GetImageDesc(true, &Context);
-	//				UE_LOGF(LogMutableCore, Log, "    estimated image format is %d:", int(Desc.m_format) );
-	//			}
-	//		}
-	//		return true;
-	//	});
 
 }
 
@@ -936,38 +909,5 @@ ASTOp::EClosedMeshTest ASTOp::IsClosedMesh(TMap<const ASTOp*, EClosedMeshTest>* 
 }
 
 
-void ASTOp::LinkRange(FProgram& Program, const FRangeData& Range, FOperation::ADDRESS& RangeSize, uint16& RangeId)
-{
-	if (Range.rangeSize)
-	{
-		if (Range.rangeSize->linkedRange < 0)
-		{
-			check(Program.Ranges.Num() < 255);
-			Range.rangeSize->linkedRange = int8(Program.Ranges.Num());
-			FRangeDesc RangeData;
-			RangeData.Name = Range.rangeName;
-			RangeData.UID = Range.rangeUID;
-
-			// Try to see if a parameter directly controls de size of the range. This is used
-			// to store hint data for instance generation in tools or randomizers that want to
-			// support multilayer, but it is not critical otherwise.
-			int32 EstimatedSizeParameter = -1;
-			if (Range.rangeSize->GetOpType() == EOpType::SC_PARAMETER ||
-				Range.rangeSize->GetOpType() == EOpType::NU_PARAMETER )
-			{
-				const ASTOpParameter* ParamOp = static_cast<const ASTOpParameter*>(Range.rangeSize.child().get());
-
-				EstimatedSizeParameter = ParamOp->LinkedParameterIndex;
-			}
-
-			RangeData.DimensionParameter = EstimatedSizeParameter;
-
-			Program.Ranges.Add(RangeData);
-		}
-
-		RangeSize = Range.rangeSize->LinkedAddress;
-		RangeId = uint16(Range.rangeSize->linkedRange);
-	}
-}
 
 } // namespace UE::Mutable::Private

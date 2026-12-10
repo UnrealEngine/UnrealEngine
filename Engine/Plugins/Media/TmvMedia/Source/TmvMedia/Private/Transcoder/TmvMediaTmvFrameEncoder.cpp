@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Transcoder/TmvMediaTmvFrameEncoder.h"
 
@@ -17,6 +18,7 @@
 #include "Transcoder/TmvMediaTranscodeJob.h"
 #include "Transcoder/TmvMediaContainerTranscodeMuxer.h"
 #include "Transcoder/TmvMediaFrameProducer.h"
+#include "Transcoder/TmvMediaTranscodeMemoryBudget.h"
 #include "Transcoder/TmvMediaTranscodeMuxer.h"
 #include "Utils/TmvMediaMessageContext.h"
 #include "Utils/TTmvMediaSharedObjectPool.h"
@@ -178,7 +180,9 @@ bool UTmvMediaTmvFrameEncoder::Start(UTmvMediaTranscodeJob* InParentJob)
 
 			// Check if this is a container muxer for deferred track config.
 			ContainerMuxer = Cast<UTmvMediaContainerTranscodeMuxer>(Muxer);
+			ContainerTrackConfig.Reset();
 			bContainerTrackConfigSet = false;
+			bContainerTrackConfigFailed = false;
 		}
 
 		if (StreamId == INDEX_NONE)
@@ -225,7 +229,7 @@ const FTmvMediaEncoderOptions* UTmvMediaTmvFrameEncoder::GetEncoderOptions() con
 	return EncoderOptions.GetPtr();
 }
 
-bool UTmvMediaTmvFrameEncoder::RequestMipInfos(UTmvMediaTranscodeJob* InParentJob, const FTmvMediaFrameTimeInfo& InSourceTimeInfo, const FTmvMediaFrameMipInfo& InSourceMipInfo, TArray<FTmvMediaFrameMipInfo>& OutFrameMipInfo)
+bool UTmvMediaTmvFrameEncoder::RequestMipInfos(UTmvMediaTranscodeJob* InParentJob, const FTmvMediaFrameTimeInfo& InSourceTimeInfo, const FTmvMediaFrameSourceInfo& InSourceInfo, const FTmvMediaFrameMipInfo& InSourceMipInfo, TArray<FTmvMediaFrameMipInfo>& OutFrameMipInfo)
 {
 	if (!InParentJob)
 	{
@@ -256,6 +260,7 @@ bool UTmvMediaTmvFrameEncoder::RequestMipInfos(UTmvMediaTranscodeJob* InParentJo
 
 	EncoderMipInfo.Width = InSourceMipInfo.Width;
 	EncoderMipInfo.Height = InSourceMipInfo.Height;
+	EncoderMipInfo.SourceInfo = InSourceInfo;
 
 	TSharedPtr<FTmvMediaTmvEncoderPool> EncoderPoolRef = EncoderPool;
 
@@ -282,19 +287,21 @@ bool UTmvMediaTmvFrameEncoder::RequestMipInfos(UTmvMediaTranscodeJob* InParentJo
 		return false;
 	}
 
-	// Set the container muxer track config on first call now that we know dimensions.
-	if (ContainerMuxer && !bContainerTrackConfigSet && StreamId != INDEX_NONE)
+	// Build the container muxer track config on first call now that we know dimensions. ReceiveMips sends it with the
+	// first access unit to finish encoding, which may not be frame 0; the codec configuration is built from that one.
+	FScopeLock TrackConfigLock(&ContainerTrackConfigLock);
+	if (ContainerMuxer && !ContainerTrackConfig.IsSet() && StreamId != INDEX_NONE)
 	{
-		FTmvMediaMuxerTrackConfig TrackConfig;
+		FTmvMediaMuxerTrackConfig& TrackConfig = ContainerTrackConfig.Emplace();
 		TrackConfig.TrackType = ETmvMediaTrackType::Video;
 		TrackConfig.SampleEntryFormat = EncoderOptions.Get().GetCodecFourCC();
 		TrackConfig.DisplayWidth = static_cast<uint32>(InSourceMipInfo.Width);
 		TrackConfig.DisplayHeight = static_cast<uint32>(InSourceMipInfo.Height);
 		TrackConfig.bIsAllKeyframes = true;
 
-		// Set timescale and constant duration from frame rate.
-		FFrameRate FrameRate = InParentJob->Settings.GetInputFramerate();
-		// Fetch the frame rate from the frame producer, which is going to be what the media file was.
+		// Set timescale and constant duration from the frame rate the producer outputs the frames at. The producer sets it
+		// before it produces the first frame.
+		FFrameRate FrameRate(0, 0);
 		if (UTmvMediaFrameProducer* FrameProducer = InParentJob->GetStage<UTmvMediaFrameProducer>())
 		{
 			const FTmvMediaFrameProducerTrackInfo VideoTrackInfo = FrameProducer->GetVideoTrackInfo();
@@ -302,9 +309,6 @@ bool UTmvMediaTmvFrameEncoder::RequestMipInfos(UTmvMediaTranscodeJob* InParentJo
 		}
 		TrackConfig.Timescale = static_cast<uint32>(FrameRate.Numerator);
 		TrackConfig.ConstantSampleDuration = static_cast<uint32>(FrameRate.Denominator);
-
-		ContainerMuxer->SetStreamTrackConfig(StreamId, TrackConfig);
-		bContainerTrackConfigSet = true;
 	}
 
 	return true;
@@ -321,6 +325,12 @@ void UTmvMediaTmvFrameEncoder::ReceiveMips(UTmvMediaTranscodeJob* InParentJob, T
 	if (!InMips)
 	{
 		UE_LOGF(LogTmvMedia, Error, "Frame Encoder Stage: ReceiveMips called with invalid Mips.");
+		return;
+	}
+
+	// A stopped or stopping job, cancelled or failed, no longer takes frames: its muxer may have closed its output.
+	if (!InParentJob->IsRunning())
+	{
 		return;
 	}
 
@@ -385,8 +395,9 @@ void UTmvMediaTmvFrameEncoder::ReceiveMips(UTmvMediaTranscodeJob* InParentJob, T
 		}
 
 		TRACE_CPUPROFILER_EVENT_SCOPE(UTmvMediaTmvFrameEncoder::Encode);
+		EncoderHandle->SetThreadBudget(UE::TmvMedia::GetEncoderThreadsPerFrame(InParentJob->FramesInFlight));
 		FTmvMediaMessageContext MessageContext;
-		const ETmvMediaEncoderResult Result = EncoderHandle->Encode(InMips->TimeInfo, AccessUnit, MipRequests, &MessageContext);
+		const ETmvMediaEncoderResult Result = EncoderHandle->Encode(InMips->TimeInfo, InMips->SourceInfo, AccessUnit, MipRequests, &MessageContext);
 		if (Result != ETmvMediaEncoderResult::Success)
 		{
 			const FText Message = FText::Format(
@@ -397,7 +408,37 @@ void UTmvMediaTmvFrameEncoder::ReceiveMips(UTmvMediaTranscodeJob* InParentJob, T
 			return;
 		}
 	}
-	
+
+	// A job that stopped during the encode doesn't take the frame either.
+	if (!InParentJob->IsRunning())
+	{
+		return;
+	}
+
+	if (ContainerMuxer && StreamId != INDEX_NONE)
+	{
+		// Every access unit takes the lock, so the track config reaches the muxer before any access unit does.
+		FScopeLock TrackConfigLock(&ContainerTrackConfigLock);
+		if (bContainerTrackConfigFailed)
+		{
+			return;
+		}
+		if (!bContainerTrackConfigSet)
+		{
+			if (!ContainerTrackConfig.IsSet()
+				|| !EncoderHandle->GetCodecConfiguration(TConstArrayView64<uint8>(*AccessUnitBuffer), ContainerTrackConfig->CodecConfiguration))
+			{
+				const FText Message = LOCTEXT("FailedCodecConfiguration", "Failed to build the codec configuration of the container track from the first access unit");
+				UE_LOGF(LogTmvMedia, Error, "Frame Encoder Stage: %ls.", *Message.ToString());
+				UTmvMediaTranscodeJob::SafeReportError(InParentJob, Message);
+				bContainerTrackConfigFailed = true;
+				return;
+			}
+			ContainerMuxer->SetStreamTrackConfig(StreamId, ContainerTrackConfig.GetValue());
+			bContainerTrackConfigSet = true;
+		}
+	}
+
 	if (UTmvMediaTranscodeMuxer* Muxer = InParentJob->GetStage<UTmvMediaTranscodeMuxer>())
 	{
 		if (StreamId != INDEX_NONE)

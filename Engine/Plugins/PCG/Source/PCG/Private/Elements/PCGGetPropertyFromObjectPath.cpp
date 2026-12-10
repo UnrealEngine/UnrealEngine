@@ -1,8 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Elements/PCGGetPropertyFromObjectPath.h"
 
-#include "PCGComponent.h"
+#include "PCGContext.h"
+#include "PCGNode.h"
 #include "PCGParamData.h"
 #include "Helpers/PCGDynamicTrackingHelpers.h"
 #include "Helpers/PCGHelpers.h"
@@ -208,8 +210,7 @@ bool FPCGGetPropertyFromObjectPathElement::ExecuteInternal(FPCGContext* Context)
 
 #if WITH_EDITOR
 	FPCGDynamicTrackingHelper DynamicTrackingHelper;
-	UPCGComponent* SourceComponent = Cast<UPCGComponent>(Context->ExecutionSource.Get());
-	const bool IsDynamicallyTracking = (SourceComponent && Context->Node) ? Context->Node->IsInputPinConnected(PCGPinConstants::DefaultInputLabel) : false;
+	const bool IsDynamicallyTracking = (Context->ExecutionSource.IsValid() && Context->Node) ? Context->Node->IsInputPinConnected(PCGPinConstants::DefaultInputLabel) : false;
 	if (IsDynamicallyTracking)
 	{
 		DynamicTrackingHelper.EnableAndInitialize(ThisContext, ThisContext->PathsToObjectsAndDataIndex.Num());

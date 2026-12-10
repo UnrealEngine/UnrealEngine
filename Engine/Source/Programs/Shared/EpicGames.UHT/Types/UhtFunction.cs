@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 using System;
 using System.Collections.Generic;
@@ -152,6 +153,16 @@ namespace EpicGames.UHT.Types
 		/// True if the function is an extension method
 		/// </summary>
 		VerseExtensionMethod = 1 << 24,
+
+		/// <summary>
+		/// True if the function doesn't write
+		/// </summary>
+		VerseReadOnly = 1 << 25,
+
+		/// <summary>
+		/// True if the function has no effect
+		/// </summary>
+		VerseNoEffect = 1 << 26,
 	}
 
 	/// <summary>
@@ -458,6 +469,64 @@ namespace EpicGames.UHT.Types
 		}
 
 		/// <summary>
+		/// Return true if the function is an RPC function
+		/// </summary>
+		public bool IsRpcFunction =>
+			FunctionFlags.HasAnyFlags(EFunctionFlags.Native) &&
+			!FunctionExportFlags.HasAnyFlags(UhtFunctionExportFlags.CustomThunk);
+
+		/// <summary>
+		/// Return true if the function is a callback function
+		/// </summary>
+		public bool IsCallbackFunction =>
+			FunctionFlags.HasAnyFlags(EFunctionFlags.Event) && SuperFunction == null;
+
+		/// <summary>
+		/// Determines whether the glue version of the specified native function should be exported.
+		/// </summary>
+		public bool ShouldExportFunction
+		{
+			get
+			{
+				// Always create a stub for verse native callables
+				if (FunctionExportFlags.HasAnyFlags(UhtFunctionExportFlags.VerseNativeCallable))
+				{
+					return true;
+				}
+
+				// export any script stubs for native functions declared in interface classes
+				bool isBlueprintNativeEvent = FunctionFlags.HasAllFlags(EFunctionFlags.BlueprintEvent | EFunctionFlags.Native);
+				if (!isBlueprintNativeEvent)
+				{
+					if (Outer != null && Outer is UhtClass classObj)
+					{
+						if (classObj.ClassFlags.HasAnyFlags(EClassFlags.Interface))
+						{
+							return true;
+						}
+					}
+				}
+
+				// always export if the function is static
+				if (FunctionFlags.HasAnyFlags(EFunctionFlags.Static))
+				{
+					return true;
+				}
+
+				// don't export the function if this is not the original declaration and there is
+				// at least one parent version of the function that is declared native
+				for (UhtFunction? parentFunction = SuperFunction; parentFunction != null; parentFunction = parentFunction.SuperFunction)
+				{
+					if (parentFunction.FunctionFlags.HasAnyFlags(EFunctionFlags.Native))
+					{
+						return false;
+					}
+				}
+				return true;
+			}
+		}
+
+		/// <summary>
 		/// Construct a new instance of a function
 		/// </summary>
 		/// <param name="headerFile">Header being parsed</param>
@@ -552,6 +621,15 @@ namespace EpicGames.UHT.Types
 		/// <inheritdoc/>
 		protected override void AppendVerseName(StringBuilder builder, UhtVerseNameMode mode)
 		{
+			builder.Append(VerseName);
+
+			// If the verse name already contains the argument list, then we can early out.  
+			if (VerseName is not null && VerseName.Contains('(', StringComparison.Ordinal))
+			{
+				return;
+			}
+
+			// Otherwise we have to try and generate the argument list which isn't as easy as it might seem.
 			UhtProperty? returnProperty = ReturnProperty;
 			ReadOnlyMemory<UhtType> parameterProperties = ParameterProperties;
 			if (Session.IsIncompleteReturn(returnProperty))
@@ -559,51 +637,45 @@ namespace EpicGames.UHT.Types
 				parameterProperties = parameterProperties[..^1];
 			}
 
-			builder.Append(VerseName);
 			if (!parameterProperties.IsEmpty)
 			{
-				bool needsWhereClause = false;
-				bool isFirst = true;
+				UhtVerseWhereCollection wheres = new();
+				string prefix = String.Empty;
 				builder.Append('(');
 				foreach (UhtType type in parameterProperties.Span)
 				{
 					if (type is UhtProperty property)
 					{
-						if (!isFirst)
-						{
-							builder.Append(',');
-						}
-						builder.Append(':').AppendPropertyVerseMangledType(property);
+						builder.Append(prefix).Append(':').AppendPropertyVerseMangledType(property);
 						if (property.DefaultValueTokens != null || property.PropertyExportFlags.HasAnyFlags(UhtPropertyExportFlags.VerseDefaultValue))
 						{
 							builder.Append(" = ...");
 						}
-						isFirst = false;
-						if (!needsWhereClause)
-						{
-							needsWhereClause = type is UhtObjectPropertyBase objectProperty && objectProperty.CppForm.NeedsWhereClause();
-						}
+						prefix = ",";
+						CollectVerseWhereIdentifiers(property, ref wheres, false);
 					}
 				}
 
-				if (needsWhereClause)
+				if (wheres.Identifiers is not null)
 				{
-					isFirst = true;
-					builder.Append(" where");
-					foreach (UhtType type in parameterProperties.Span)
+					prefix = " where ";
+					foreach (string identifier in wheres.Identifiers)
 					{
-						if (type is UhtObjectPropertyBase objectProperty && objectProperty.CppForm.NeedsWhereClause())
-						{
-							if (!isFirst)
-							{
-								builder.Append(',');
-							}
-							builder.Append(' ').Append(objectProperty.SourceName);
-							isFirst = false;
-						}
+						builder.Append(prefix);
+						prefix = ",";
+						builder.Append(identifier);
 					}
 				}
 				builder.Append(')');
+			}
+		}
+
+		private static void CollectVerseWhereIdentifiers(UhtProperty property, ref UhtVerseWhereCollection collection, bool isTemplateArgument)
+		{
+			property.CollectVerseWhereIdentifiers(ref collection, isTemplateArgument);
+			foreach (UhtChildProperty childProperty in property.EnumerateChildProperties(new(property.SourceName), UhtProperty.UhtChildPropertyOrder.Forward))
+			{
+				CollectVerseWhereIdentifiers(childProperty.Property, ref collection, true);
 			}
 		}
 
@@ -615,7 +687,8 @@ namespace EpicGames.UHT.Types
 
 			// If true, we need to echo the default values into the meta data
 			bool storeCppDefaultValueInMetaData = 
-				FunctionFlags.HasAnyFlags(EFunctionFlags.BlueprintCallable | EFunctionFlags.Exec) || MetaData.ContainsKey("AICallable");
+				// UE 5.9 (UE6 59011801): PythonCallable-only functions keep their C++ default parameter values, as BlueprintCallable ones do
+				FunctionFlags.HasAnyFlags(EFunctionFlags.BlueprintCallable | EFunctionFlags.Exec) || MetaData.ContainsKey("AICallable") || MetaData.ContainsKey("PythonCallable");
 
 			switch (phase)
 			{
@@ -631,7 +704,7 @@ namespace EpicGames.UHT.Types
 					break;
 
 				case UhtResolvePhase.Properties:
-					UhtPropertyParser.ResolveChildren(this, GetPropertyParseOptions(false));
+					UhtPropertyParser.ResolveChildren(this, GetPropertyParseOptions());
 					if (storeCppDefaultValueInMetaData)
 					{
 						foreach (UhtProperty property in Properties)
@@ -894,7 +967,7 @@ namespace EpicGames.UHT.Types
 					// Check implemented RPC functions
 					if (CppImplName != EngineName &&
 						!FunctionExportFlags.HasAnyFlags(UhtFunctionExportFlags.CustomThunk) &&
-						outerClass!.GeneratedCodeVersion > EGeneratedCodeVersion.V1)
+						outerClass != null && outerClass!.GeneratedCodeVersion > EGeneratedCodeVersion.V1)
 					{
 						bool isNative = FunctionFlags.HasAnyFlags(EFunctionFlags.Native);
 						bool isNet = FunctionFlags.HasAnyFlags(EFunctionFlags.Net);
@@ -977,12 +1050,12 @@ namespace EpicGames.UHT.Types
 							}
 						}
 
-						if (Outer is UhtClass parent && !parent.IsVerseField)
+						if (outerClass != null && !outerClass.IsVerseField)
 						{
 							this.LogError($"Function '{SourceName}' is marked as a Verse function but appears in a class that isn't a Verse class");
 						}
 
-						if (!FunctionExportFlags.HasAnyFlags(UhtFunctionExportFlags.VerseNativeCallable | UhtFunctionExportFlags.VerseCallable))
+						if (outerClass != null && !FunctionExportFlags.HasAnyFlags(UhtFunctionExportFlags.VerseNativeCallable | UhtFunctionExportFlags.VerseCallable))
 						{
 							this.LogError($"Verse function '{SourceName}' must either be marked as NativeCallable or VerseCallable");
 						}
@@ -1385,23 +1458,40 @@ namespace EpicGames.UHT.Types
 			}
 		}
 
+		/// <inheritdoc/>
+		public override void CollectHeaders(UhtHeaders headers, UhtPropertyHeaderMode mode)
+		{
+			if (!FunctionExportFlags.HasAnyFlags(UhtFunctionExportFlags.CppStatic) && FunctionFlags.HasAnyFlags(EFunctionFlags.NetValidate))
+			{
+				headers.CoreNet = true;
+			}
+			if (Outer is UhtStruct)
+			{
+				if (IsRpcFunction && ShouldExportFunction)
+				{
+					mode |= UhtPropertyHeaderMode.ClassPropertyClassReferences;
+				}
+				mode |= UhtPropertyHeaderMode.ObjectPropertyClassGCArgReferences;
+			}
+			base.CollectHeaders(headers, mode);
+		}
+
 		/// <summary>
-		/// Return the property parse options for the given function
+		/// Return any property parse options based on the function's flags and type.
 		/// </summary>
-		/// <param name="returnValue">If true, return property parse options for the return value</param>
 		/// <returns>Property parse options</returns>
 		/// <exception cref="UhtIceException"></exception>
-		protected internal UhtPropertyParseOptions GetPropertyParseOptions(bool returnValue)
+		protected internal UhtPropertyParseOptions GetPropertyParseOptions()
 		{
+			// We never add the return value 
 			switch (FunctionType)
 			{
 				case UhtFunctionType.Delegate:
 				case UhtFunctionType.SparseDelegate:
-					return (returnValue ? UhtPropertyParseOptions.None : UhtPropertyParseOptions.CommaSeparatedName) | UhtPropertyParseOptions.DontAddReturn;
+					return UhtPropertyParseOptions.None;
 
 				case UhtFunctionType.Function:
-					UhtPropertyParseOptions options = UhtPropertyParseOptions.DontAddReturn; // Fetch the function name
-					options |= returnValue ? UhtPropertyParseOptions.FunctionNameIncluded : UhtPropertyParseOptions.NameIncluded;
+					UhtPropertyParseOptions options = UhtPropertyParseOptions.None;
 					if (FunctionFlags.HasAllFlags(EFunctionFlags.BlueprintEvent | EFunctionFlags.Native))
 					{
 						options |= UhtPropertyParseOptions.NoAutoConst;

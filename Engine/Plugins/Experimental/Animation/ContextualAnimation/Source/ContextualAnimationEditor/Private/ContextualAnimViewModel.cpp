@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "ContextualAnimViewModel.h"
 #include "DetailsViewArgs.h"
@@ -534,7 +535,7 @@ void FContextualAnimViewModel::SetDefaultMode()
 
 				NewSection->Initialize(SectionIdx, AnimSetIdx, AnimTrackIdx, SegmentIdx);
 
-				MovieSceneTrack->AddSection(*NewSection);
+				MovieSceneTrack->UMovieSceneTrack::AddSection(*NewSection);
 				MovieSceneTrack->SetTrackRowDisplayName(FText::FromString(FString::Printf(TEXT("%d"), AnimSetIdx)), AnimSetIdx);
 			}
 		}
@@ -638,7 +639,7 @@ void FContextualAnimViewModel::SetNotifiesMode(const FContextualAnimTrack& AnimT
 		FFrameNumber EndFrame = (EditingAnimation->GetPlayLength() * TickResolution).RoundToFrame();
 		NewSection->SetRange(TRange<FFrameNumber>::Exclusive(StartFrame, EndFrame));
 
-		MovieSceneAnimTrack->AddSection(*NewSection);
+		MovieSceneAnimTrack->UMovieSceneTrack::AddSection(*NewSection);
 	}
 
 	// Add Notify Tracks

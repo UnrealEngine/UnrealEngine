@@ -1,9 +1,16 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
 #include "RigVMFunctions/Simulation/RigVMFunction_SimBase.h"
 #include "RigVMFunction_Kalman.generated.h"
+
+namespace UE::RigVM
+{
+	/** Largest BufferSize the Kalman filter units support. */
+	inline constexpr int32 MaximumKalmanBufferSize = 512;
+}
 
 /**
  * Averages a value over time.
@@ -38,7 +45,7 @@ struct FRigVMFunction_KalmanFloat : public FRigVMFunction_SimBase
 	UPROPERTY(meta=(Output))
 	float Result;
 
-	UPROPERTY(meta=(ArraySize = "FMath::Clamp<int32>(BufferSize, 1, 512)"))
+	UPROPERTY(meta=(ArraySize = "FMath::Clamp<int32>(BufferSize, 1, UE::RigVM::MaximumKalmanBufferSize)"))
 	TArray<float> Buffer;
 
 	UPROPERTY()
@@ -78,7 +85,7 @@ struct FRigVMFunction_KalmanVector : public FRigVMFunction_SimBase
 	UPROPERTY(meta=(Output))
 	FVector Result;
 
-	UPROPERTY(meta=(ArraySize = "FMath::Clamp<int32>(BufferSize, 1, 512)"))
+	UPROPERTY(meta=(ArraySize = "FMath::Clamp<int32>(BufferSize, 1, UE::RigVM::MaximumKalmanBufferSize)"))
 	TArray<FVector> Buffer;
 
 	UPROPERTY()
@@ -118,7 +125,7 @@ struct FRigVMFunction_KalmanTransform : public FRigVMFunction_SimBase
 	UPROPERTY(meta=(Output))
 	FTransform Result;
 
-	UPROPERTY(meta = (ArraySize = "FMath::Clamp<int32>(BufferSize, 1, 512)"))
+	UPROPERTY(meta = (ArraySize = "FMath::Clamp<int32>(BufferSize, 1, UE::RigVM::MaximumKalmanBufferSize)"))
 	TArray<FTransform> Buffer;
 
 	UPROPERTY()

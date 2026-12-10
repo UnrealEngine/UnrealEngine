@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 	MetalVertexDeclaration.cpp: Metal vertex declaration RHI implementation.
@@ -43,6 +44,7 @@ static IRFormat TranslateElementTypeToIRType(EVertexElementType Type)
         case VET_UShort4N:  	return IRFormatR16G16B16A16Unorm;
         case VET_URGB10A2N:  	return IRFormatR10G10B10A2Unorm;
         case VET_UInt:  		return IRFormatR32Uint;
+        case VET_UInt2:  		return IRFormatR32G32Uint;
         default: METAL_FATAL_ERROR(TEXT("Unknown vertex element type %d!"), (uint32)Type); return IRFormatR32Float;
     };
 }
@@ -72,6 +74,7 @@ static MTL::VertexFormat TranslateElementTypeToMTLType(EVertexElementType Type)
 		case VET_UShort4N:		return MTL::VertexFormatUShort4Normalized;
 		case VET_URGB10A2N:		return MTL::VertexFormatUInt1010102Normalized;
 		case VET_UInt:			return MTL::VertexFormatUInt;
+		case VET_UInt2:			return MTL::VertexFormatUInt2;
         default:				METAL_FATAL_ERROR(TEXT("Unknown vertex element type %d!"), (uint32)Type); return MTL::VertexFormatFloat;
     };
 }
@@ -100,6 +103,7 @@ static uint32 TranslateElementTypeToSize(EVertexElementType Type)
 		case VET_UShort4N:		return 8;
 		case VET_URGB10A2N:		return 4;
 		case VET_UInt:			return 4;
+		case VET_UInt2:			return 8;
 		default:				METAL_FATAL_ERROR(TEXT("Unknown vertex element type %d!"), (uint32)Type); return 0;
 	};
 }

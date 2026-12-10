@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -395,6 +396,10 @@ enum ELandscapeLayerUpdateMode : uint32
 	Update_Weightmap_Editing = 1 << 4,
 	Update_Weightmap_Editing_NoCollision = 1 << 5,
 	Update_All_Components = 1 << 6,
+	// In cases where we couldn't update the clients right away this flag will be set in RegenerateLayersContent
+	Update_Client_Deferred = 1 << 7,
+	// Update landscape component clients while editing
+	Update_Client_Editing = 1 << 8,
 	// Combinations
 	Update_Heightmap_All = Update_Heightmap_All_Modes | Update_All_Components,
 	Update_Weightmap_All = Update_Weightmap_All_Modes | Update_All_Components,
@@ -403,10 +408,6 @@ enum ELandscapeLayerUpdateMode : uint32
 	Update_All_Editing_NoCollision = Update_Weightmap_Editing_NoCollision | Update_Heightmap_Editing_NoCollision,
 	Update_Heightmap_Types = Update_Heightmap_All_Modes | Update_Heightmap_Editing | Update_Heightmap_Editing_NoCollision,
 	Update_Weightmap_Types = Update_Weightmap_All_Modes | Update_Weightmap_Editing | Update_Weightmap_Editing_NoCollision,
-	// In cases where we couldn't update the clients right away this flag will be set in RegenerateLayersContent
-	Update_Client_Deferred = 1 << 7,
-	// Update landscape component clients while editing
-	Update_Client_Editing = 1 << 8
 };
 
 static const uint32 DefaultSplineHash = 0xFFFFFFFF;

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 using System;
 using System.Collections.Generic;
@@ -465,6 +466,16 @@ namespace EpicGames.Horde.Streams
 		/// Default change to use for this job
 		/// </summary>
 		IReadOnlyList<IChangeQuery>? DefaultChange { get; }
+
+		/// <summary>
+		/// Whether to show the "Latest Change" option in the change dropdown
+		/// </summary>
+		bool ShowLatestChange => true;
+
+		/// <summary>
+		/// Whether to allow freeform changelist number entry in the change dropdown
+		/// </summary>
+		bool AllowFreeformChange => true;
 	}
 
 	/// <summary>

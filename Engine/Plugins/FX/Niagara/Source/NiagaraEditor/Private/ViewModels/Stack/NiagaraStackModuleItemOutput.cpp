@@ -1,6 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "ViewModels/Stack/NiagaraStackModuleItemOutput.h"
+
+#include "NiagaraTrace.h"
+#include "ProfilingDebugging/CpuProfilerTrace.h"
 
 #include "NiagaraConstants.h"
 #include "NiagaraGraph.h"
@@ -23,6 +27,8 @@ UNiagaraStackModuleItemOutput::UNiagaraStackModuleItemOutput()
 void UNiagaraStackModuleItemOutput::Initialize(FRequiredEntryData InRequiredEntryData, UNiagaraNodeFunctionCall& InFunctionCallNode, FName InOutputParameterHandle,
 	FNiagaraTypeDefinition InOutputType)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(UNiagaraStackModuleItemOutput::Initialize, NiagaraChannel);
+
 	checkf(FunctionCallNode.Get() == nullptr, TEXT("Can only set the Output once."));
 	FString OutputStackEditorDataKey = FString::Printf(TEXT("%s-Output-%s"), *InFunctionCallNode.NodeGuid.ToString(EGuidFormats::DigitsWithHyphens), *InOutputParameterHandle.ToString());
 	Super::Initialize(InRequiredEntryData, OutputStackEditorDataKey);

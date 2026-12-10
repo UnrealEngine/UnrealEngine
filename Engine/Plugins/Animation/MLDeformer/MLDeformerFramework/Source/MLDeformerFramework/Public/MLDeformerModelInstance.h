@@ -1,10 +1,12 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
 #include "CoreTypes.h"
 #include "MLDeformerModule.h"
 #include "UObject/ObjectPtr.h"
+#include "UObject/WeakObjectPtrTemplates.h"
 #include "RenderCommandFence.h"
 #include "ProfilingDebugging/CsvProfiler.h"
 #include "MLDeformerModelInstance.generated.h"
@@ -13,6 +15,7 @@
 
 class UMLDeformerModel;
 class USkeletalMeshComponent;
+class USkinnedAsset;
 class UMLDeformerComponent;
 
 DECLARE_STATS_GROUP(TEXT("MLDeformer"), STATGROUP_MLDeformer, STATCAT_Advanced);
@@ -61,6 +64,13 @@ public:
 	virtual void PostMLDeformerComponentInit() {}
 
 	/**
+	 * Release anything this instance registered outside of itself, such as external morph target sets.
+	 * This is called right before the instance is released by the ML deformer component, so this cleanup does not have to wait for garbage collection.
+	 * Implementations must be safe to call multiple times, as it is also called from BeginDestroy.
+	 */
+	virtual void Release() {}
+
+	/**
 	 * Update the deformer instance.
 	 * If you use a neural network, this should provide inputs to the neural network.
 	 * @param DeltaTime The delta time since the last frame, in seconds.
@@ -86,12 +96,7 @@ public:
 	 */
 	UE_API virtual FString CheckCompatibility(USkeletalMeshComponent* InSkelMeshComponent, bool bLogIssues=false);
 
-	/**
-	 * Check if we are in a valid state for the deformer graph's data provider.
-	 * In the base class this will check whether the neural network is valid, if the vertex map buffer is valid
-	 * and whether the neural network instance handle is valid.
-	 * @return Returns true if the data provider in would be in a valid state, otherwise false is returned.
-	 */
+	/** Checks readiness for the deformer graph data provider. The base implementation returns true. */
 	UE_API virtual bool IsValidForDataProvider() const;
 
 #if WITH_EDITOR
@@ -143,8 +148,8 @@ public:
 	 */
 	UE_API USkeletalMeshComponent* GetSkeletalMeshComponent() const;
 
-	/** Update the compatibility status, as returned by IsCompatible() and GetCompatibilityErrorText(). */
-	UE_API void UpdateCompatibilityStatus();
+	/** Refreshes IsCompatible() and GetCompatibilityErrorText(). Set bLogIssues to false for silent diagnostic queries. */
+	UE_API void UpdateCompatibilityStatus(bool bLogIssues = true);
 
 	/** Get the model that this is an instance of. */
 	UE_API UMLDeformerModel* GetModel() const;
@@ -152,10 +157,10 @@ public:
 	/** Set the deformer model that this is an instance of. */
 	UE_API void SetModel(UMLDeformerModel* InModel);
 
-	/** Set whether we had a successful call to UMLDeformerModel::PostMLDeformerComponentInit. */
+	/** Sets whether this instance completed PostMLDeformerComponentInit successfully. */
 	UE_API void SetHasPostInitialized(bool bHasInitialized);
 
-	/** Check whether we already called UMLDeformerModel::PostMLDeformerComponentInit. */
+	/** Returns whether this instance completed PostMLDeformerComponentInit successfully. */
 	UE_API bool HasPostInitialized() const;
 
 	/**
@@ -171,6 +176,9 @@ public:
 	 * @return The skeletal mesh component to grab input data from.
 	 */
 	UE_API USkeletalMeshComponent* GetFinalSkeletalMeshComponent() const;
+
+	/** Checks current source or leader transform buffers and the trained mesh binding without advancing animation. */
+	UE_API bool HasValidTransforms() const;
 
 protected:
 	/**
@@ -235,15 +243,35 @@ protected:
 
 	/**
 	 * Updates the bone transforms array.
+	 * This first rebuilds the bone mapping table when the base (leader) component's skinned asset changed since the table was built.
 	 */
 	UE_API void UpdateBoneTransforms();
 
-	/** 
-	 * Check whether we have valid transforms in the skeletal mesh component.
-	 * When this returns false, we can't really execute the deformer.
-	 * @return Returns true if the skeletal mesh component, or its leader component has non-empty transform buffers.
+	/**
+	 * Build the table that maps each bone of the ML Deformer asset to a bone index inside the base component of GetBoneMappingSourceComponent().
+	 * That is the component bone transforms are read from, which is a debug actor's component while editor debugging.
+	 * The base component is the leader pose component when one is set, otherwise it is that skeletal mesh component itself.
+	 * This also resizes the training bone transforms array and remembers which skinned asset the table was built for.
+	 * Each training bone transform starts at the reference pose of the deformed mesh, so bones that are missing on the base component
+	 * feed a neutral pose instead of uninitialized or stale data. A warning is logged for every missing bone.
 	 */
-	UE_API bool HasValidTransforms() const;
+	UE_API void UpdateBoneMapping();
+
+	/**
+	 * Rebuild the bone mapping table when the skinned asset of the base component of GetBoneMappingSourceComponent() differs from the one used to build it.
+	 * This handles a leader pose component that gets assigned or changed after Init, such as by a Blueprint construction script
+	 * in editor worlds, which runs after the ML Deformer component got activated.
+	 */
+	UE_API void UpdateBoneMappingIfNeeded();
+
+	/**
+	 * Get the skeletal mesh component that bone transforms are read from, and that the bone mapping table is built against.
+	 * This is GetFinalSkeletalMeshComponent() when this instance belongs to an ML Deformer component, so a debug actor's component is used
+	 * while editor debugging. Instances without an ML Deformer component outer, such as those created by training models, use their own component.
+	 * @return The source skeletal mesh component, or a nullptr when none is set.
+	 */
+	UE_API USkeletalMeshComponent* GetBoneMappingSourceComponent() const;
+
 
 protected:
 	/** The fence that let's us wait for all render commands to finish, before we continue. */
@@ -266,13 +294,16 @@ protected:
 	/** Maps the ML deformer asset bone index to a skeletal mesh component bone index. */
 	TArray<int32> AssetBonesToSkelMeshMappings;
 
+	/** The skinned asset of the base component that AssetBonesToSkelMeshMappings was built for. */
+	TWeakObjectPtr<const USkinnedAsset> MappedBaseSkinnedAsset;
+
 	/** The compatibility error text, in case bIsCompatible is false. */
 	FString ErrorText;
 
 	/** Are the deformer asset and the used skeletal mesh component compatible? */
 	bool bIsCompatible = false;
 
-	/** Has this instance had a successful UMLDeformerModel::PostMLDeformerComponentInit call? */
+	/** Whether this instance completed PostMLDeformerComponentInit successfully. */
 	bool bHasPostInitialized = false;
 
 #if WITH_EDITOR

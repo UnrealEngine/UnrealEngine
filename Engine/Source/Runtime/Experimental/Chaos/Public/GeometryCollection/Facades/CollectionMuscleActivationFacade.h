@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -27,8 +28,15 @@ namespace GeometryCollection::Facades
 		float FiberLengthRatioAtMaxActivation = 0.5f; // How much muscle fibers shorten at max activation 1. A smaller value means more contraction in the fiber direction.
 		float MuscleLengthRatioThresholdForMaxActivation = 0.75f; // Muscle length ratio (defined by origin-insertion distance) below this threshold is considered to reach max activation 1.
 		float InflationVolumeScale = 1.f; // Increases muscle rest volume if > 1 and decreases muscle rest volume if < 1.
-		TArray<TArray<FVector3f>> FiberStreamline; //Fiber streamline(s) for inverse dynamics
-		TArray<float> FiberStreamlineRestLength; //Fiber streamline rest length(s)
+		float PeakIsometricTension = 1.f; // Peak isometric tension of the whole muscle, distributed across its fiber streamlines for inverse activation.
+	};
+
+	// One fiber streamline (a line of action) for inverse muscle activation, stored flat across all muscles.
+	struct FMuscleStreamlineData
+	{
+		int32 MuscleIndex = INDEX_NONE; // Owning muscle (index into the MuscleActivation group).
+		float RestLength = 0.f; // Streamline length in the A-pose, used to normalize current length.
+		TArray<FVector3f> Points; // Rest-space polyline points from origin to insertion.
 	};
 	
 	class FMuscleActivationFacade
@@ -45,10 +53,21 @@ namespace GeometryCollection::Facades
 		static CHAOS_API const FName FiberLengthRatioAtMaxActivation;
 		static CHAOS_API const FName MuscleLengthRatioThresholdForMaxActivation;
 		static CHAOS_API const FName InflationVolumeScale;
-		static CHAOS_API const FName FiberStreamline;
-		static CHAOS_API const FName FiberStreamlineRestLength;
+		static CHAOS_API const FName PeakIsometricTension;
 		static CHAOS_API const FName MuscleActivationCurveName;
 		static CHAOS_API const FName LengthActivationCurve;
+
+		// Flat per-fiber-streamline group (for inverse muscle activation): one element per streamline across all muscles.
+		static CHAOS_API const FName StreamlineGroupName;
+		static CHAOS_API const FName StreamlineMuscleIndex;
+		static CHAOS_API const FName StreamlineRestLength;
+		static CHAOS_API const FName StreamlinePointStart;
+		static CHAOS_API const FName StreamlinePointCount;
+		// Flat per-streamline-point group: rest-space points referenced by the streamline group via start/count.
+		static CHAOS_API const FName StreamlinePointGroupName;
+		static CHAOS_API const FName StreamlinePointPosition;
+		// MeshId under which the streamline-point tetrahedral bindings are stored (written by ComputeFiberStreamline, read by the inverse-activation solve).
+		static CHAOS_API const FName StreamlineBindingsMeshId;
 
 		CHAOS_API FMuscleActivationFacade(FManagedArrayCollection& InCollection);
 		CHAOS_API FMuscleActivationFacade(const FManagedArrayCollection& InCollection);
@@ -75,6 +94,8 @@ namespace GeometryCollection::Facades
 		CHAOS_API int32 MuscleVertexOffset(const int32 MuscleIndex) const;
 		CHAOS_API int32 NumMuscleVertices(const int32 MuscleIndex) const;
 		CHAOS_API FString FindMuscleName(const int32 MuscleIndex) const;
+		// Returns the animation curve name driving this muscle, or an empty string when no curve is assigned.
+		CHAOS_API FString FindMuscleCurveName(const int32 MuscleIndex) const;
 		CHAOS_API int32 FindMuscleIndexByName(const FString MuscleName) const;
 		CHAOS_API int32 FindMuscleGeometryIndex(const int32 MuscleIndex) const;
 		CHAOS_API int32 RemoveInvalidMuscles();
@@ -93,8 +114,17 @@ namespace GeometryCollection::Facades
 		CHAOS_API void UpdateGlobalLengthActivationCurve(const Chaos::FLinearCurve& InGlobalLengthActivationCurve);
 		CHAOS_API void UpdateLengthActivationCurve(int32 MuscleIndex, const Chaos::FLinearCurve& InLengthActivationCurve);
 		CHAOS_API Chaos::FLinearCurve GetLengthActivationCurve(int32 MuscleIndex) const;
-		CHAOS_API TArray<TArray<TArray<FVector3f>>> BuildStreamlines(const TArray<int32>& Origin, const TArray<int32>& Insertion,
+		CHAOS_API void UpdateGlobalPeakIsometricTension(float InGlobalPeakIsometricTension);
+		CHAOS_API bool UpdatePeakIsometricTension(int32 MuscleIndex, float InPeakIsometricTension);
+		CHAOS_API float GetPeakIsometricTension(int32 MuscleIndex) const;
+		// Builds fiber streamlines and stores them flat in the Streamline/StreamlinePoint groups, returning the flat per-streamline data (e.g. for tet-binding generation).
+		CHAOS_API TArray<FMuscleStreamlineData> BuildStreamlines(const TArray<int32>& Origin, const TArray<int32>& Insertion,
 			 int32 NumLinesMultiplier, int32 MaxStreamlineIterations, int32 MaxPointsPerLine);
+		int32 NumStreamlines() const { return StreamlineMuscleIndexAttribute.Num(); }
+		bool IsValidStreamlineIndex(const int32 Index) const { return 0 <= Index && Index < NumStreamlines(); }
+		CHAOS_API FMuscleStreamlineData GetStreamlineData(int32 StreamlineIndex) const;
+		// Flat positions of every streamline point across all muscles, in StreamlinePoint group order (matches the StreamlinePointStart/Count indexing).
+		CHAOS_API TArray<FVector3f> GetAllStreamlinePoints() const;
 		CHAOS_API int32 AssignCurveName(const FString& CurveName, const FString& MuscleName);
 		CHAOS_API TArray<int32> FindMuscleIndexByCurveName(const FString& CurveName) const;
 	private:
@@ -109,9 +139,15 @@ namespace GeometryCollection::Facades
 		TManagedArrayAccessor<float> FiberLengthRatioAtMaxActivationAttribute;
 		TManagedArrayAccessor<float> MuscleLengthRatioThresholdForMaxActivationAttribute;
 		TManagedArrayAccessor<float> InflationVolumeScaleAttribute;
-		TManagedArrayAccessor<TArray<TArray<FVector3f>>> FiberStreamlineAttribute;
-		TManagedArrayAccessor<TArray<float>> FiberStreamlineRestLengthAttribute;
+		TManagedArrayAccessor<float> PeakIsometricTensionAttribute;
 		TManagedArrayAccessor<FString> MuscleActivationCurveNameAttribute;
 		TManagedArrayAccessor<Chaos::FLinearCurve> LengthActivationCurveAttribute;
+		// Flat per-streamline attributes (Streamline group).
+		TManagedArrayAccessor<int32> StreamlineMuscleIndexAttribute;
+		TManagedArrayAccessor<float> StreamlineRestLengthAttribute;
+		TManagedArrayAccessor<int32> StreamlinePointStartAttribute;
+		TManagedArrayAccessor<int32> StreamlinePointCountAttribute;
+		// Flat per-streamline-point attribute (StreamlinePoint group).
+		TManagedArrayAccessor<FVector3f> StreamlinePointPositionAttribute;
 	};
 }

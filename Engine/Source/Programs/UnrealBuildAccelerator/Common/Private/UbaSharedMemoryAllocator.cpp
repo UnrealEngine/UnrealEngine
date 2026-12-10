@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "UbaSharedMemoryAllocator.h"
 #include "UbaBinaryReaderWriter.h"
@@ -22,6 +23,112 @@ namespace uba
 	////////////////////////////////////////////////////////////////////////////////////////////////////
 
 	u8 g_emptyMemory;
+
+	SharedMemoryBuffer::~SharedMemoryBuffer()
+	{
+		Reset();
+	}
+
+	SharedMemoryBuffer::SharedMemoryBuffer(SharedMemoryBuffer&& other) noexcept
+	: slices(std::move(other.slices))
+	, size(other.size)
+	, m_allocator(other.m_allocator)
+	, m_handle(other.m_handle)
+	, m_mappedMemory(other.m_mappedMemory)
+	, m_mappedSize(other.m_mappedSize)
+	{
+		other.size = 0;
+		other.m_allocator = nullptr;
+		other.m_handle = {};
+		other.m_mappedMemory = nullptr;
+		other.m_mappedSize = 0;
+	}
+
+	SharedMemoryBuffer& SharedMemoryBuffer::operator=(SharedMemoryBuffer&& other) noexcept
+	{
+		if (this == &other)
+			return *this;
+		Reset();
+		slices = std::move(other.slices);
+		size = other.size;
+		m_allocator = other.m_allocator;
+		m_handle = other.m_handle;
+		m_mappedMemory = other.m_mappedMemory;
+		m_mappedSize = other.m_mappedSize;
+		other.size = 0;
+		other.m_allocator = nullptr;
+		other.m_handle = {};
+		other.m_mappedMemory = nullptr;
+		other.m_mappedSize = 0;
+		return *this;
+	}
+
+	void SharedMemoryBuffer::Reset()
+	{
+		slices.clear();
+		size = 0;
+		if (!m_allocator)
+			return;
+		SharedMemoryAllocator* allocator = m_allocator;
+		SharedMemoryHandle handle = m_handle;
+		u8* mappedMemory = m_mappedMemory;
+		u64 mappedSize = m_mappedSize;
+		m_allocator = nullptr;
+		m_handle = {};
+		m_mappedMemory = nullptr;
+		m_mappedSize = 0;
+		if (mappedMemory)
+			allocator->UnmapExternalMapping(handle, mappedMemory, mappedSize);
+		if (allocator->IsExternalMapping(handle)) // Also when there is no mapped memory (zero sized buffer)
+			allocator->CloseHandle(allocator->m_logger, handle, TC("SharedMemoryBuffer"));
+		else
+			allocator->ReleaseHandle(handle);
+	}
+
+	const u8* SharedMemoryBuffer::GetMemory(u64 offset, u64 memorySize) const
+	{
+		if (offset + memorySize < offset || offset + memorySize > size)
+			return nullptr;
+
+		for (const Slice& slice : slices)
+		{
+			if (offset >= slice.size)
+			{
+				offset -= slice.size;
+				continue;
+			}
+			if (memorySize <= slice.size - offset)
+				return slice.data + offset;
+			return nullptr;
+		}
+		return memorySize ? nullptr : &g_emptyMemory;
+	}
+
+	bool SharedMemoryBuffer::ReadMemory(void* destination, u64 offset, u64 memorySize) const
+	{
+		if (offset + memorySize < offset || offset + memorySize > size)
+			return false;
+
+		u8* writePosition = (u8*)destination;
+		u64 left = memorySize;
+		for (const Slice& slice : slices)
+		{
+			if (offset >= slice.size)
+			{
+				offset -= slice.size;
+				continue;
+			}
+
+			u64 toCopy = Min(left, slice.size - offset);
+			memcpy(writePosition, slice.data + offset, toCopy);
+			writePosition += toCopy;
+			left -= toCopy;
+			offset = 0;
+			if (!left)
+				return true;
+		}
+		return !left;
+	}
 
 	struct SharedMemoryAllocator::Slice
 	{
@@ -110,7 +217,7 @@ namespace uba
 
 	void SharedMemoryAllocator::Reserve(u64 size)
 	{
-		FreeNoLock(AllocateNoLock(size));
+		FreeNoLock(AllocateNoLock(size, InvalidValue, true, TC("<Reserve>")));
 	}
 
 	SharedMemoryAllocator::operator SharedMemoryAllocatorHandle() const
@@ -165,7 +272,14 @@ namespace uba
 		if (!handle.internalHandle)
 			return {};
 		if (IsExternalMapping(handle))
+		{
+			SCOPED_FUTEX(m_externalMappingsLock, lock);
+			auto findIt = m_externalMappings.find(handle.internalHandle);
+			if (findIt == m_externalMappings.end())
+				return {};
+			++findIt->second.refCount;
 			return handle;
+		}
 		auto& h = GetHandle(handle);
 		UBA_REF_COUNT(DuplicateHandle);
 		++h.refCount;
@@ -186,7 +300,20 @@ namespace uba
 		if (!handle.internalHandle)
 			return;
 		if (IsExternalMapping(handle))
+		{
+			// Virtual file mappings are registered without ownership and keep being owned by the caller
+			SCOPED_FUTEX(m_externalMappingsLock, lock);
+			auto findIt = m_externalMappings.find(handle.internalHandle);
+			if (findIt == m_externalMappings.end() || --findIt->second.refCount)
+				return;
+			bool owned = findIt->second.owned;
+			FileMappingHandle file = findIt->second.file;
+			m_externalMappings.erase(findIt);
+			lock.Leave();
+			if (owned)
+				FileMapping_Close(m_logger, file, hint); // External mappings are always created with the native file mapping functions, not the backend
 			return;
+		}
 		ReleaseHandle(handle);
 	}
 
@@ -197,12 +324,20 @@ namespace uba
 		UBA_REF_COUNT(ExtendMemory);
 
 		auto& slices = h.slices;
-		
+
 		u32 sliceCount = u32(slices.size());
+		u64 lastSliceSize = sliceCount ? slices.back().size : 0;
 		ExtendHandle(h, size, hint, zeroMemory);
 		u32 newCount = u32(slices.size());
+		bool extendedLastSlice = sliceCount && slices[sliceCount - 1].size != lastSliceSize;
 
-		out.WriteU32(newCount - sliceCount);
+		out.WriteU32(newCount - sliceCount + u32(extendedLastSlice));
+		if (extendedLastSlice)
+		{
+			const Slice& slice = slices[sliceCount - 1];
+			out.Write7BitEncoded(slice.offset + lastSliceSize);
+			out.Write7BitEncoded(slice.size - lastSliceSize);
+		}
 		for (u32 i = sliceCount, e = newCount; i != e; ++i)
 		{
 			out.Write7BitEncoded(slices[i].offset);
@@ -227,8 +362,14 @@ namespace uba
 
 		auto& slices = h.slices;
 		u32 sliceCount = u32(slices.size());
+		u64 lastSliceSize = sliceCount ? slices.back().size : 0;
 		ExtendHandle(h, size, hint, zeroMemory);
 
+		if (sliceCount && slices[sliceCount - 1].size != lastSliceSize)
+		{
+			const Slice& slice = slices[sliceCount - 1];
+			view.ExtendMemory(*this, slice.offset + lastSliceSize, slice.size - lastSliceSize, SharedMemoryMapType_ReadWrite, hint);
+		}
 		for (u32 i=sliceCount, e= u32(slices.size()); i!=e; ++i)
 			view.ExtendMemory(*this, slices[i].offset, slices[i].size, SharedMemoryMapType_ReadWrite, hint);
 	}
@@ -236,6 +377,8 @@ namespace uba
 	void SharedMemoryAllocator::TrimMemory(SharedMemoryHandle handle, u64 usedSize)
 	{
 		UBA_ASSERT(handle.internalHandle);
+		if (IsExternalMapping(handle)) // Is already exactly the size of its content
+			return;
 		auto& h = GetHandle(handle);
 		UBA_REF_COUNT(TrimMemory);
 		UBA_ASSERT(h.refCount == 1);
@@ -299,7 +442,7 @@ namespace uba
 		UBA_ASSERT(h.slices.size() == 1);
 		auto& slice = h.slices.back();
 		if (m_tempFile == InvalidFileHandle)
-			m_fileMappingBackend.Commit(m_logger, m_memory + slice.offset + offset, size, false);
+			m_fileMappingBackend.Commit2(m_logger, m_fileMapping, slice.offset + offset, m_memory + slice.offset + offset, size, false);
 
 		SCOPED_FUTEX(m_lock, lock);
 		m_committed += size;
@@ -355,6 +498,12 @@ namespace uba
 
 	u64 SharedMemoryAllocator::GetRefCount(SharedMemoryHandle handle)
 	{
+		if (IsExternalMapping(handle))
+		{
+			SCOPED_FUTEX(m_externalMappingsLock, lock);
+			auto findIt = m_externalMappings.find(handle.internalHandle);
+			return findIt != m_externalMappings.end() ? findIt->second.refCount : 0;
+		}
 		auto& h = GetHandle(handle);
 		UBA_REF_COUNT(GetRefCount);
 		return h.refCount;
@@ -404,6 +553,125 @@ namespace uba
 		totCount = count;
 	}
 
+	bool SharedMemoryAllocator::GetMemoryBuffer(SharedMemoryBuffer& out, SharedMemoryHandle handle, u64 offset, u64 size)
+	{
+		out.Reset();
+		if (!handle.internalHandle)
+			return false;
+
+		if (IsExternalMapping(handle))
+		{
+			if (size == ~0ull)
+				return false;
+
+			FileMappingHandle file;
+			{
+				SCOPED_FUTEX(m_externalMappingsLock, lock);
+				auto findIt = m_externalMappings.find(handle.internalHandle);
+				if (findIt == m_externalMappings.end() || !findIt->second.owned) // Virtual file mappings keep using MapView
+					return false;
+				file = findIt->second.file;
+				++findIt->second.refCount;
+			}
+
+			out.m_allocator = this;
+			out.m_handle = handle;
+			if (!size)
+			{
+				out.size = 0;
+				return true;
+			}
+			u8* memory = FileMapping_Map(m_logger, file, FILE_MAP_READ, offset, size, false);
+			if (!memory)
+			{
+				out.Reset();
+				return false;
+			}
+			out.m_mappedMemory = memory;
+			out.m_mappedSize = size;
+			out.slices.push_back({ memory, size });
+			out.size = size;
+			return true;
+		}
+
+		if (!DuplicateHandle(handle, TC("SharedMemoryBuffer")).IsValid())
+			return false;
+
+		auto& h = GetHandle(handle);
+		out.m_allocator = this;
+		out.m_handle = handle;
+		auto fail = [&out]() { out.Reset(); return false; };
+
+		u64 totalSize = 0;
+		for (const Slice& slice : h.slices)
+			totalSize += slice.size;
+		if (offset > totalSize)
+			return fail();
+		if (size == ~0ull)
+			size = totalSize - offset;
+		if (size > totalSize - offset)
+			return fail();
+
+		u64 left = size;
+		for (const Slice& slice : h.slices)
+		{
+			if (offset >= slice.size)
+			{
+				offset -= slice.size;
+				continue;
+			}
+
+			const u8* data = m_memory + slice.offset + offset;
+			u64 sliceSize = Min(left, slice.size - offset);
+			if (!out.slices.empty() && out.slices.back().data + out.slices.back().size == data)
+				out.slices.back().size += sliceSize;
+			else if (sliceSize)
+				out.slices.push_back({ data, sliceSize });
+			out.size += sliceSize;
+			left -= sliceSize;
+			offset = 0;
+			if (!left)
+				break;
+		}
+		if (left)
+			return fail();
+		return true;
+	}
+
+	bool SharedMemoryAllocator::WriteMemory(SharedMemoryHandle handle, const void* source, u64 size, u64 offset)
+	{
+		if (!handle.internalHandle || IsExternalMapping(handle))
+			return false;
+
+		auto& h = GetHandle(handle);
+		UBA_REF_COUNT(WriteMemory);
+		u64 totalSize = 0;
+		for (const Slice& slice : h.slices)
+			totalSize += slice.size;
+		if (offset > totalSize || size > totalSize - offset)
+			return false;
+
+		const u8* readPosition = (const u8*)source;
+		u64 left = size;
+		for (const Slice& slice : h.slices)
+		{
+			if (offset >= slice.size)
+			{
+				offset -= slice.size;
+				continue;
+			}
+
+			u64 toCopy = Min(left, slice.size - offset);
+			memcpy(m_memory + slice.offset + offset, readPosition, toCopy);
+			readPosition += toCopy;
+			left -= toCopy;
+			offset = 0;
+			if (!left)
+				return true;
+		}
+		return !left;
+	}
+
 	bool SharedMemoryAllocator::MapView(SharedMemoryView& view, SharedMemoryHandle handle, const tchar* hint, SharedMemoryMapType mapType, u64 offset, u64 size)
 	{
 		if (!handle.internalHandle)
@@ -413,8 +681,9 @@ namespace uba
 		{
 			// TODO: Right now we leak this mapping. Not good..
 			// .. but only used in very special situations
-			FileMappingHandle file = FileMappingHandle::FromU64(handle.internalHandle & ~0x8000'0000'0000'0000);
-			u8* mem = m_fileMappingBackend.Map(m_logger, file, FILE_MAP_READ, offset, size, false);
+			FileMappingHandle file;
+			GetExternalMapping(file, handle);
+			u8* mem = FileMapping_Map(m_logger, file, FILE_MAP_READ, offset, size, false);
 			UBA_ASSERT(mem);
 			view.ReferenceExternalMemory(mem, size);
 			return true;
@@ -493,12 +762,6 @@ namespace uba
 		for (auto& slice : h.slices)
 			committed += slice.size;
 
-		u32 protect = PAGE_READWRITE;
-		if (mapType == SharedMemoryMapType_ReadOnly)
-			protect = PAGE_READONLY;
-		else if (mapType == SharedMemoryMapType_CopyOnWrite)
-			protect = PAGE_WRITECOPY;
-
 		auto& kernelStats = KernelStats::GetCurrent();
 
 		TimerScope ts(kernelStats.virtualAlloc2);
@@ -560,10 +823,17 @@ namespace uba
 		Deinit(false);
 	}
 
-	SharedMemoryHandle SharedMemoryAllocator::RegisterExternalMapping(FileMappingHandle file)
+	SharedMemoryHandle SharedMemoryAllocator::RegisterExternalMapping(FileMappingHandle file, bool takeOwnership)
 	{
 		SharedMemoryHandle h;
 		h.internalHandle = 0x8000'0000'0000'0000 + file.ToU64();
+		SCOPED_FUTEX(m_externalMappingsLock, lock);
+		auto insres = m_externalMappings.try_emplace(h.internalHandle, ExternalMapping{ file, 1, takeOwnership });
+		if (!insres.second) // Same file mapping registered again (virtual files sharing a source file)
+		{
+			UBA_ASSERT(!takeOwnership && !insres.first->second.owned);
+			++insres.first->second.refCount;
+		}
 		return h;
 	}
 
@@ -572,10 +842,25 @@ namespace uba
 		return (handle.internalHandle & 0x8000'0000'0000'0000) != 0;
 	}
 
+	bool SharedMemoryAllocator::GetExternalMapping(FileMappingHandle& out, SharedMemoryHandle handle)
+	{
+		if (!IsExternalMapping(handle))
+			return false;
+		SCOPED_FUTEX(m_externalMappingsLock, lock);
+		auto findIt = m_externalMappings.find(handle.internalHandle);
+		if (findIt == m_externalMappings.end())
+		{
+			out = FileMappingHandle::FromU64(handle.internalHandle & ~0x8000'0000'0000'0000);
+			return true;
+		}
+		out = findIt->second.file;
+		return true;
+	}
+
 	void SharedMemoryAllocator::UnmapExternalMapping(SharedMemoryHandle handle, u8* memory, u64 size)
 	{
 		UBA_ASSERT((handle.internalHandle & 0x8000'0000'0000'0000) != 0);
-		bool res = m_fileMappingBackend.Unmap(m_logger, memory, size, TC("ExternalMapping"), false);
+		bool res = FileMapping_Unmap(m_logger, memory, size, TC("ExternalMapping"), false);
 		UBA_ASSERT(res); (void)res;
 	}
 
@@ -620,6 +905,11 @@ namespace uba
 	{
 		size = AlignUp(size, PageSize);
 		u64 left = size;
+		// Large writes such as PCH files are consumed in similarly large blocks later. Do not
+		// assemble those extensions from unrelated small holes; that turns every compression
+		// block into a gather. Small allocations still use the aggressive best-fit fallback.
+		constexpr u64 ContiguousAllocationThreshold = 8ull * 1024 * 1024;
+		bool allowSmaller = size < ContiguousAllocationThreshold;
 
 		#if UBA_TRACK_SHARED_MEMORY_ALLOCATIONS
 		handle.committed += size;
@@ -628,19 +918,36 @@ namespace uba
 		auto& slices = handle.slices;
 
 		u32 sliceCount = u32(slices.size());
+		u64 lastSliceSize = sliceCount ? slices.back().size : 0;
 
 		SCOPED_FUTEX(m_lock, lock);
 		while (left)
 		{
-			Slice slice = AllocateNoLock(left);
-			slices.push_back(slice);
+			// Prefer extending the previous backing range. This normally consumes the remainder
+			// of the commit from which the previous slice was allocated and keeps a growing file
+			// contiguous without reserving any memory exclusively for it.
+			u64 preferredOffset = slices.empty() ? InvalidValue : slices.back().offset + slices.back().size;
+			Slice slice = AllocateNoLock(left, preferredOffset, allowSmaller, hint);
+			// All slices reference the allocator's permanent mapping, so adjacent backing
+			// ranges can remain one logical slice regardless of how they were allocated.
+			if (slice.offset == preferredOffset)
+				slices.back().size += slice.size;
+			else
+				slices.push_back(slice);
 			left -= slice.size;
 		}
 		lock.Leave();
 
 		if (zeroMemory)
+		{
+			if (sliceCount && slices[sliceCount - 1].size != lastSliceSize)
+			{
+				const Slice& slice = slices[sliceCount - 1];
+				ZeroMemory(m_memory + slice.offset + lastSliceSize, slice.size - lastSliceSize);
+			}
 			for (u32 i = sliceCount, e = u32(slices.size()); i != e; ++i)
 				ZeroMemory(m_memory + slices[i].offset, slices[i].size);
+		}
 	}
 
 	void SharedMemoryAllocator::ClearHandle(InternalHandle& handle)
@@ -659,8 +966,30 @@ namespace uba
 		handle.slices.clear();
 	}
 
-	SharedMemoryAllocator::Slice SharedMemoryAllocator::AllocateNoLock(u64 desiredSize)
+	SharedMemoryAllocator::Slice SharedMemoryAllocator::AllocateNoLock(u64 desiredSize, u64 preferredOffset, bool allowSmaller, const tchar* hint)
 	{
+		if (preferredOffset != InvalidValue)
+		{
+			auto preferredIt = m_freeMemory.find(preferredOffset);
+			if (preferredIt != m_freeMemory.end())
+			{
+				u64 available = preferredIt->second;
+				u64 size = Min(desiredSize, available);
+				m_freeMemoryBySize.erase({ available, preferredOffset });
+				m_freeMemory.erase(preferredIt);
+
+				if (u64 remaining = available - size)
+				{
+					u64 remainingOffset = preferredOffset + size;
+					m_freeMemory.emplace(remainingOffset, remaining);
+					m_freeMemoryBySize.insert({ remaining, remainingOffset });
+				}
+
+				m_used += size;
+				return { preferredOffset, size };
+			}
+		}
+
 		// Find best fit.
 		// Will return first iterator not less than desiredSize
 		auto it = m_freeMemoryBySize.lower_bound({ desiredSize, 0 });
@@ -672,7 +1001,7 @@ namespace uba
 			{
 				--it;
 				u64 size = it->size;
-				if (size >= desiredSize / 4) // Quarter the size is ok
+				if (allowSmaller && size >= desiredSize / 4) // Quarter the size is ok for small allocations
 				{
 					u64 offset = it->offset;
 					m_freeMemoryBySize.erase(it);
@@ -685,11 +1014,11 @@ namespace uba
 			UBA_ASSERT(m_memory);
 			// No block is big enough, create new one
 			u64 toCommit = Min(AlignUp(desiredSize, m_commitStepSize), m_capacity);
-			UBA_SHIPPING_ASSERTF(m_reserved + toCommit <= m_capacity, TC("Not enough space in capacity for commit (Capacity: %llu, Reserved: %llu Requested: %llu"), m_capacity, m_reserved, toCommit);
+			UBA_SHIPPING_ASSERTF(m_reserved + toCommit <= m_capacity, TC("Not enough space in capacity for commit (Capacity: %llu, Reserved: %llu Requested: %llu, %s)"), m_capacity, m_reserved, toCommit, hint);
 			if (m_tempFile == InvalidFileHandle)
 			{
-				bool res = m_fileMappingBackend.Commit(m_logger, m_memory + m_reserved, toCommit, false);
-				UBA_SHIPPING_ASSERTF(res, TC("VirtualAlloc failed commit %llu bytes at address 0x%llx + %llu (%s)"), toCommit, u64(m_memory), m_reserved, LastErrorToText().data);
+				bool res = m_fileMappingBackend.Commit2(m_logger, m_fileMapping, m_reserved, m_memory + m_reserved, toCommit, false);
+				UBA_SHIPPING_ASSERTF(res, TC("VirtualAlloc failed commit %llu bytes at address 0x%llx + %llu %s (%s)"), toCommit, u64(m_memory), m_reserved, hint, LastErrorToText().data);
 			}
 			u64 offset = m_reserved;
 			m_reserved += toCommit;

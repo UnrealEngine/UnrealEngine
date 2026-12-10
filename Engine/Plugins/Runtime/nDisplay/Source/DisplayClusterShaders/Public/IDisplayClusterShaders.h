@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -16,8 +17,14 @@ class IDisplayClusterShadersTextureUtils;
 
 class FSceneInterface;
 class FRDGBuilder;
+class FRDGTexture;
 class FRenderTarget;
+class FSceneView;
 
+struct FPostProcessMaterialInputs;
+struct FScreenPassTexture;
+
+struct FDisplayClusterShaderParameters_Bloom;
 struct FDisplayClusterShaderParameters_GenerateMips;
 struct FDisplayClusterShaderParameters_MediaPQ;
 struct FDisplayClusterShaderParameters_Overlay;
@@ -172,8 +179,78 @@ public:
 	virtual void AddTransformTexturePass(FRDGBuilder& GraphBuilder, const FDisplayClusterShaderParameters_TransformTexture& Parameters) const = 0;
 
 	/**
+	* Composites the frame stats (timecode and frame number) on top of the scene color, right after the tonemapper.
+	* Used by FDisplayClusterViewportFrameStatsViewExtension from its post-processing pass callback.
+	*
+	* @param GraphBuilder    - RDG builder
+	* @param View            - View being post-processed
+	* @param Inputs          - Post-process material inputs, provide the scene color and the optional override output
+	* @param EncodedTimecode - Timecode packed as 0xHHMMSSFF, one byte per component (hours, minutes, seconds, frames)
+	*
+	* @return - the output texture with the frame stats composited on top
+	*/
+	virtual FScreenPassTexture PostProcessPassAfterTonemap_RenderThread(FRDGBuilder& GraphBuilder, const FSceneView& View, const FPostProcessMaterialInputs& Inputs, uint32 EncodedTimecode) const = 0;
+
+	/**
+	* nDisplay bloom, added to the HDR scene color in place of the engine's Gaussian bloom, which the view must have off.
+	* The view's bloom settings give the bloom stages' sizes, tints and threshold.
+	*
+	* @param GraphBuilder - RDG builder
+	* @param View         - View being post-processed
+	* @param Inputs       - Post-process material inputs, provide the scene color and the optional override output
+	* @param InParameters - The map, and the state shared by the views of its ViewPoint
+	*
+	* @return - the scene color with the bloom added
+	*/
+	virtual FScreenPassTexture AddBloomPass_RenderThread(FRDGBuilder& GraphBuilder, const FSceneView& View, const FPostProcessMaterialInputs& Inputs, const FDisplayClusterShaderParameters_Bloom& InParameters) const = 0;
+
+	/**
+	* Averages a bloom map cube capture, turned back to world axes, down to the map size into one frame slot of a
+	* history (a 2D array of six slices per slot, the map size per face).
+	*
+	* @param GraphBuilder      - RDG builder
+	* @param InCaptureCube     - Cube capture of scene color without pre-exposure, at least the map size per face
+	* @param InWorldToCapture  - Rotation from world directions into the capture's axes (the inverse of its jitter)
+	* @param InOutHistory      - History the slot is written to
+	* @param InSlot            - Frame slot to write
+	*/
+	virtual void AddBloomMapHistoryPass(FRDGBuilder& GraphBuilder, FRDGTexture* InCaptureCube, const FMatrix44f& InWorldToCapture, FRDGTexture* InOutHistory, int32 InSlot) const = 0;
+
+	/**
+	* Averages the first frame slots of a bloom map history and packs the six faces side by side into a 3 x 2 image for
+	* media, multiplied by the transport scale. Texels of the image past the faces are left as they are.
+	*
+	* @param GraphBuilder      - RDG builder
+	* @param InHistory         - History written by AddBloomMapHistoryPass
+	* @param InNumSlots        - Frame slots to average, from the first
+	* @param InTransportScale  - Scale applied to the values before they are written
+	* @param OutPackedImage    - Float image at least 3 x 2 faces in size
+	*/
+	virtual void AddBloomMapPackPass(FRDGBuilder& GraphBuilder, FRDGTexture* InHistory, int32 InNumSlots, float InTransportScale, FRDGTexture* OutPackedImage) const = 0;
+
+	/**
+	* Averages the first frame slots of a bloom map history into a map cube, for a node's own views.
+	*
+	* @param GraphBuilder      - RDG builder
+	* @param InHistory         - History written by AddBloomMapHistoryPass
+	* @param InNumSlots        - Frame slots to average, from the first
+	* @param OutMapCube        - Cube whose first mip receives the map; its size is the history's
+	*/
+	virtual void AddBloomMapAveragePass(FRDGBuilder& GraphBuilder, FRDGTexture* InHistory, int32 InNumSlots, FRDGTexture* OutMapCube) const = 0;
+
+	/**
+	* Rebuilds a bloom map cube from a received 3 x 2 image, dividing out the transport scale.
+	*
+	* @param GraphBuilder      - RDG builder
+	* @param InPackedImage     - Linear image with the six faces in its top-left 3 x 2 faces
+	* @param InTransportScale  - Scale the values were sent with
+	* @param OutMapCube        - Cube whose first mip receives the map; its size is the face size
+	*/
+	virtual void AddBloomMapUnpackPass(FRDGBuilder& GraphBuilder, FRDGTexture* InPackedImage, float InTransportScale, FRDGTexture* OutMapCube) const = 0;
+
+	/**
 	* Return new instance of the resource utils.
-	* 
+	*
 	* @param RHICmdList   - RHI API
 	*/
 	virtual TSharedRef<IDisplayClusterShadersTextureUtils> CreateTextureUtils_RenderThread(FRHICommandListImmediate& RHICmdList) const = 0;

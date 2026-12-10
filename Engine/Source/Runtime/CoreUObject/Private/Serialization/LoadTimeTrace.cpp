@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Serialization/LoadTimeTrace.h"
+#include "ProfilingDebugging/CallstackTrace.h"
 
 #if LOADTIMEPROFILERTRACE_ENABLED
 
@@ -83,6 +85,7 @@ UE_TRACE_EVENT_END()
 UE_TRACE_EVENT_BEGIN(LoadTime, BeginRequest)
 	UE_TRACE_EVENT_FIELD(uint64, Cycle)
 	UE_TRACE_EVENT_FIELD(uint64, RequestId)
+	UE_TRACE_EVENT_FIELD(uint32, CallstackId) // Added in UE 5.9
 UE_TRACE_EVENT_END()
 
 UE_TRACE_EVENT_BEGIN(LoadTime, EndRequest)
@@ -92,6 +95,12 @@ UE_TRACE_EVENT_END()
 
 UE_TRACE_EVENT_BEGIN(LoadTime, NewAsyncPackage)
 	UE_TRACE_EVENT_FIELD(const void*, AsyncPackage)
+	UE_TRACE_EVENT_FIELD(uint64, Cycle) // Added in UE 5.9
+UE_TRACE_EVENT_END()
+
+UE_TRACE_EVENT_BEGIN(LoadTime, FinishAsyncPackage) // Added in UE 5.9
+	UE_TRACE_EVENT_FIELD(const void*, AsyncPackage)
+	UE_TRACE_EVENT_FIELD(uint64, Cycle)
 UE_TRACE_EVENT_END()
 
 UE_TRACE_EVENT_BEGIN(LoadTime, DestroyAsyncPackage)
@@ -148,9 +157,14 @@ PRAGMA_ENABLE_SHADOW_VARIABLE_WARNINGS
 
 void FLoadTimeProfilerTracePrivate::OutputBeginRequest(uint64 RequestId)
 {
-	UE_TRACE_LOG(LoadTime, BeginRequest, LoadTimeChannel)
-		<< BeginRequest.Cycle(FPlatformTime::Cycles64())
-		<< BeginRequest.RequestId(RequestId);
+	if (UE_TRACE_CHANNELEXPR_IS_ENABLED(LoadTimeChannel))
+	{
+		uint32 CallstackId = CallstackTrace_GetCurrentId();
+		UE_TRACE_LOG(LoadTime, BeginRequest, LoadTimeChannel)
+			<< BeginRequest.Cycle(FPlatformTime::Cycles64())
+			<< BeginRequest.RequestId(RequestId)
+			<< BeginRequest.CallstackId(CallstackId);
+	}
 }
 
 void FLoadTimeProfilerTracePrivate::OutputEndRequest(uint64 RequestId)
@@ -163,7 +177,15 @@ void FLoadTimeProfilerTracePrivate::OutputEndRequest(uint64 RequestId)
 void FLoadTimeProfilerTracePrivate::OutputNewAsyncPackage(const void* AsyncPackage)
 {
 	UE_TRACE_LOG(LoadTime, NewAsyncPackage, LoadTimeChannel)
-		<< NewAsyncPackage.AsyncPackage(AsyncPackage);
+		<< NewAsyncPackage.AsyncPackage(AsyncPackage)
+		<< NewAsyncPackage.Cycle(FPlatformTime::Cycles64());
+}
+
+void FLoadTimeProfilerTracePrivate::OutputFinishAsyncPackage(const void* AsyncPackage)
+{
+	UE_TRACE_LOG(LoadTime, FinishAsyncPackage, LoadTimeChannel)
+		<< FinishAsyncPackage.AsyncPackage(AsyncPackage)
+		<< FinishAsyncPackage.Cycle(FPlatformTime::Cycles64());
 }
 
 void FLoadTimeProfilerTracePrivate::OutputDestroyAsyncPackage(const void* AsyncPackage)

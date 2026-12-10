@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "NodeTestGraphBuilder.h"
 #include "HarmonixMetasound/Common.h"
@@ -18,6 +19,10 @@ namespace HarmonixMetasoundTests::MetasoundGeneratorOutput
 	FMetasoundGeneratorOutputMidiClockTest,
 	"Harmonix.Metasound.Generator.Outputs.MidiClock",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+	REGISTER_SIMPLE_AUTOMATION_TEST_TAGS(
+		FMetasoundGeneratorOutputMidiClockTest,
+		"Harmonix.Metasound.Generator.Outputs.MidiClock",
+		"[MustPass]")
 	bool FMetasoundGeneratorOutputMidiClockTest::RunTest(const FString&)
 	{
 		// Build a graph with a metronome node

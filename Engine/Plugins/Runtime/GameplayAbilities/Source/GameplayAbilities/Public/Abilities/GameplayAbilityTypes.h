@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -13,6 +14,7 @@
 #include "GameplayAbilitySpec.h"
 #include "Abilities/GameplayAbilityTriggerType.h"
 #include "Abilities/GameplayAbilityTargetTypes.h"
+#include "StructUtils/InstancedStruct.h"
 
 #include "GameplayAbilityTypes.generated.h"
 
@@ -265,6 +267,10 @@ struct FGameplayEventData
 	/** The polymorphic target information for the event */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = GameplayAbilityTriggerPayload)
 	FGameplayAbilityTargetDataHandle TargetData;
+	
+	/** Customizable, networked instance data that can be used to pass necessary info through event data for abilities */
+	UPROPERTY(BlueprintReadOnly, Category = GameplayAbilityTriggerPayload)
+	FInstancedStruct InstancedEventData;
 };
 
 /** Delegate for handling gameplay event data */

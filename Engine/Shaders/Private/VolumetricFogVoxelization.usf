@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 	VolumetricFogVoxelization.usf
@@ -72,23 +73,22 @@ struct FVoxelizeVolumePrimitiveVSToGS
 	float2 VertexQuadCoordinate : ATTRIBUTE0;
 };
 
+#ifndef VOXELIZE_ONE_SLICE_PER_PASS
+#define VOXELIZE_ONE_SLICE_PER_PASS 0
+#endif
+
+// VOXELIZE_ONE_SLICE_PER_PASS: no geometry shader or vertex shader layer output. Each pass renders into one depth slice, bound as
+// its render target's slice, and VoxelizationPassIndex is that slice; the vertex shader draws the primitive's slice there or nothing.
+#define VOXELIZE_IN_VERTEX_SHADER (USING_VERTEX_SHADER_LAYER || VOXELIZE_ONE_SLICE_PER_PASS)
+
 struct FVoxelizeVolumePrimitiveGSToPS
 {
 	FVertexFactoryInterpolantsVSToPS FactoryInterpolants;
 	float4 OutPosition : SV_POSITION;
+#if !VOXELIZE_ONE_SLICE_PER_PASS
 	uint SliceIndex : SV_RenderTargetArrayIndex;
+#endif
 };
-
-int ComputeZSliceFromDepth(float SceneDepth)
-{
-	return (int)(log2(SceneDepth * VolumetricFog.GridZParams.x + VolumetricFog.GridZParams.y) * VolumetricFog.GridZParams.z);
-}
-
-float ComputeDepthFromZSlice(float ZSlice)
-{
-	float SliceDepth = (exp2(ZSlice / VolumetricFog.GridZParams.z) - VolumetricFog.GridZParams.y) / VolumetricFog.GridZParams.x;
-	return SliceDepth;
-}
 
 #define PRIMITIVE_SPHERE_MODE 0
 #define OBJECT_BOX_MODE 1
@@ -97,7 +97,7 @@ float ComputeDepthFromZSlice(float ZSlice)
 #define MAX_SLICES_PER_VOXELIZATION_PASS 1 
 #endif
 
-#if USING_VERTEX_SHADER_LAYER
+#if VOXELIZE_IN_VERTEX_SHADER
 #define NUM_INPUT_VERTICES 1
 void Voxelize(FVoxelizeVolumePrimitiveVSToGS Inputs[1], out FVoxelizeVolumePrimitiveGSToPS Output)
 #else
@@ -106,11 +106,15 @@ void Voxelize(FVoxelizeVolumePrimitiveVSToGS Inputs[1], out FVoxelizeVolumePrimi
 void VoxelizeGS(triangle FVoxelizeVolumePrimitiveVSToGS Inputs[3], inout TriangleStream<FVoxelizeVolumePrimitiveGSToPS> OutStream)
 #endif
 {
-#if !USING_VERTEX_SHADER_LAYER
+#if VOXELIZE_ONE_SLICE_PER_PASS
+	// Outside the clip volume unless the pass's slice is drawn below
+	Output = (FVoxelizeVolumePrimitiveGSToPS)0;
+#endif
+#if !VOXELIZE_IN_VERTEX_SHADER
 	ResolvedView = ResolveView();
 #endif
 
-	int GridSizeZ = VolumetricFog.ViewGridSize.z;
+	int GridSizeZ = VolumetricFog.ViewGridSizeInt.z;
 	float4 PrimitiveVolumeBounds = VertexFactoryGetTranslatedPrimitiveVolumeBounds(Inputs[0].FactoryInterpolants);
 	float3 ViewSpacePrimitiveVolumeOrigin = mul(float4(PrimitiveVolumeBounds.xyz, 1), ResolvedView.TranslatedWorldToView).xyz;
 
@@ -121,15 +125,24 @@ void VoxelizeGS(triangle FVoxelizeVolumePrimitiveVSToGS Inputs[3], inout Triangl
 
 	float QuadDepth = ViewSpacePrimitiveVolumeOrigin.z;
 
-	int FurthestSliceIndexUnclamped = ComputeZSliceFromDepth(QuadDepth + PrimitiveVolumeBounds.w);
-	int ClosestSliceIndexUnclamped = ComputeZSliceFromDepth(QuadDepth - PrimitiveVolumeBounds.w);
+	int FurthestSliceIndexUnclamped = (int)ComputeZSliceFromDepth(VolumetricFog.GridZParams, QuadDepth + PrimitiveVolumeBounds.w);
+	int ClosestSliceIndexUnclamped = (int)ComputeZSliceFromDepth(VolumetricFog.GridZParams, QuadDepth - PrimitiveVolumeBounds.w);
 
+#if VOXELIZE_ONE_SLICE_PER_PASS
+	// The pass's slice, drawn if the primitive overlaps it
+	int ClosestSliceIndex = (int)VoxelizationPassIndex;
+	int FurthestSliceIndex = ClosestSliceIndex;
+	const bool bPassSliceInRange = ClosestSliceIndex >= ClosestSliceIndexUnclamped && ClosestSliceIndex < GridSizeZ;
+#else
 	// Clamp to valid range, start at first slice for the current pass
 	int ClosestSliceIndex = max(ClosestSliceIndexUnclamped, 0) + MAX_SLICES_PER_VOXELIZATION_PASS * VoxelizationPassIndex;
 	// Clamp to valid range, end at the last slice for the current pass
 	int FurthestSliceIndex = min(min(FurthestSliceIndexUnclamped, GridSizeZ - 1), ClosestSliceIndex + MAX_SLICES_PER_VOXELIZATION_PASS - 1);
+	const bool bPassSliceInRange = true;
+#endif
 	
-	if (ClosestSliceIndexUnclamped < GridSizeZ
+	if (bPassSliceInRange
+		&& ClosestSliceIndexUnclamped < GridSizeZ
 		&& ClosestSliceIndex <= FurthestSliceIndexUnclamped
 		&& FurthestSliceIndexUnclamped >= 0)
 	{
@@ -164,7 +177,7 @@ void VoxelizeGS(triangle FVoxelizeVolumePrimitiveVSToGS Inputs[3], inout Triangl
 		// Clone the triangle to each slice
 		for (int SliceIndex = ClosestSliceIndex; SliceIndex <= FurthestSliceIndex; SliceIndex++)
 		{
-			float SliceDepth = ComputeDepthFromZSlice(SliceIndex + VoxelizeVolumePass.FrameJitterOffset0.z);
+			float SliceDepth = ComputeDepthFromZSlice(VolumetricFog.GridZParams, SliceIndex + VoxelizeVolumePass.FrameJitterOffset0.z);
 			float SliceDepthOffset = abs(SliceDepth - ViewSpacePrimitiveVolumeOrigin.z);
 
 			BRANCH
@@ -194,22 +207,24 @@ void VoxelizeGS(triangle FVoxelizeVolumePrimitiveVSToGS Inputs[3], inout Triangl
 					UNROLL
 					for (uint VertexIndex = 0; VertexIndex < NUM_INPUT_VERTICES; VertexIndex++)
 					{
-#if !USING_VERTEX_SHADER_LAYER
+#if !VOXELIZE_IN_VERTEX_SHADER
 						FVoxelizeVolumePrimitiveGSToPS Output;
 #endif
+#if !VOXELIZE_ONE_SLICE_PER_PASS
 						Output.SliceIndex = SliceIndex;
+#endif
 
 						float3 ViewSpaceVertexPosition = float3(ViewSpaceVertices[VertexIndex], SliceDepth);
 						Output.OutPosition = mul(float4(ViewSpaceVertexPosition, 1), VoxelizeVolumePass.ViewToVolumeClip);
 						Output.FactoryInterpolants = Inputs[VertexIndex].FactoryInterpolants;
 
-#if !USING_VERTEX_SHADER_LAYER
+#if !VOXELIZE_IN_VERTEX_SHADER
 						OutStream.Append(Output);
 #endif
 					}
 				}
 
-#if !USING_VERTEX_SHADER_LAYER
+#if !VOXELIZE_IN_VERTEX_SHADER
 				OutStream.RestartStrip();
 #endif
 			}
@@ -219,7 +234,7 @@ void VoxelizeGS(triangle FVoxelizeVolumePrimitiveVSToGS Inputs[3], inout Triangl
 
 void VoxelizeVS(
 	FVertexFactoryInput Input,
-#if USING_VERTEX_SHADER_LAYER
+#if VOXELIZE_IN_VERTEX_SHADER
 	out FVoxelizeVolumePrimitiveGSToPS Output
 #else
 	out FVoxelizeVolumePrimitiveVSToGS Output
@@ -238,7 +253,7 @@ void VoxelizeVS(
 
 	float3 ViewSpacePosition = mul(TranslatedWorldPosition, ResolvedView.TranslatedWorldToView).xyz;
 
-#if USING_VERTEX_SHADER_LAYER
+#if VOXELIZE_IN_VERTEX_SHADER
 	FVoxelizeVolumePrimitiveVSToGS Inputs[1];
 	Inputs[0].FactoryInterpolants = Output.FactoryInterpolants;
 

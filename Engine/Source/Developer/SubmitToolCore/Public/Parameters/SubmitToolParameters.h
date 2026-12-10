@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 #pragma once
 
 #include "Models/Tag.h"
@@ -71,6 +72,9 @@ struct FGeneralParameters
 	TArray<FString> SyncOnStartupPaths;
 
 	UPROPERTY()
+	TMap<FString, FString> PrintOnStartupPaths;
+
+	UPROPERTY()
 	FString DescriptionGenProcess;
 
 	UPROPERTY()
@@ -84,6 +88,9 @@ struct FGeneralParameters
 
 	UPROPERTY()
 	FString DescriptionGenDocumentationUrl;
+
+	UPROPERTY()
+	FString RobomergeTrackUrl;
 };
 
 USTRUCT()
@@ -144,6 +151,21 @@ struct FPreflightAdditionalTask
 };
 
 USTRUCT()
+struct FPreflightQueryParam
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	FString RegexPath;
+
+	UPROPERTY()
+	FString Key;
+
+	UPROPERTY()
+	FString Value;
+};
+
+USTRUCT()
 struct FPreflightTemplateDefinition
 {
 	GENERATED_BODY()
@@ -154,8 +176,12 @@ struct FPreflightTemplateDefinition
 	UPROPERTY()
 	FString Template;
 
+	// DEPRECATED: prefer QueryParams. Retained for backward compatibility — remove in a future release.
 	UPROPERTY()
 	TArray<FPreflightAdditionalTask> AdditionalTasks;
+
+	UPROPERTY()
+	TArray<FPreflightQueryParam> QueryParams;
 };
 
 USTRUCT()

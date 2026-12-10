@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 	ShaderCompilerCore.h: Shader Compiler core module definitions.
@@ -100,6 +101,8 @@ extern RENDERCORE_API bool ShouldEnableExtraShaderData(FName ShaderFormat);
 
 extern RENDERCORE_API bool ShouldOptimizeShaders(FName ShaderFormat);
 
+extern RENDERCORE_API bool ShouldForceOptimizeRayTracingShaders(FName ShaderFormat);
+
 /** Returns true is shader compiling is allowed */
 extern RENDERCORE_API bool AllowShaderCompiling();
 
@@ -142,6 +145,9 @@ struct FShaderCompilerResourceTable
 
 	/** Mapping of bound respource collections to their location in resource tables. */
 	TArray<uint32> ResourceCollectionMap;
+
+	/** Mapping of bound uniform blocks to their location in resource tables. */
+	TArray<uint32> UniformBlockMap;
 
 	/** Hash of the layouts of resource tables at compile time, used for runtime validation. */
 	TArray<uint32> ResourceTableLayoutHashes;

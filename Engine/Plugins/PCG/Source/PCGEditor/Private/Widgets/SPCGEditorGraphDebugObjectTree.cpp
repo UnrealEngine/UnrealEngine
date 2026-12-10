@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "SPCGEditorGraphDebugObjectTree.h"
 
@@ -6,6 +7,7 @@
 #include "PCGDefaultExecutionSource.h"
 #include "PCGGraph.h"
 #include "PCGGraphExecutionRegistry.h"
+#include "PCGGraphExecutionStateInterface.h"
 #include "PCGModule.h"
 #include "PCGSubsystem.h"
 #include "Editor/IPCGEditorModule.h"
@@ -22,6 +24,7 @@
 #include "Selection.h"
 #include "UnrealEdGlobals.h"
 #include "Algo/AnyOf.h"
+#include "Components/ActorComponent.h"
 #include "Editor/UnrealEdEngine.h"
 #include "Styling/SlateIconFinder.h"
 #include "Widgets/Images/SLayeredImage.h"
@@ -713,15 +716,20 @@ void SPCGEditorGraphDebugObjectTree::SetNodeBeingInspected(const UPCGNode* InPCG
 
 FReply SPCGEditorGraphDebugObjectTree::FocusOnDebugObject_OnClicked() const
 {
-	if (UPCGComponent* PCGComponent = Cast<UPCGComponent>(PCGEditor.Pin()->GetPCGSourceBeingInspected()))
+	if (IPCGGraphExecutionSource* ExecutionSource = PCGEditor.Pin()->GetPCGSourceBeingInspected())
 	{
-		AActor* Actor = PCGComponent->GetOwner();
+		AActor* Actor = ExecutionSource->GetExecutionState().GetTypedTarget<AActor>();
 		if (Actor && GEditor && GUnrealEd && GEditor->CanSelectActor(Actor, /*bInSelected=*/true))
 		{
 			GEditor->SelectNone(/*bNoteSelectionChange=*/false, /*bDeselectBSPSurfs=*/true, /*WarnAboutManyActors=*/false);
 			GEditor->SelectActor(Actor, /*bInSelected=*/true, /*bNotify=*/true, /*bSelectEvenIfHidden=*/true);
 			GUnrealEd->Exec(Actor->GetWorld(), TEXT("CAMERA ALIGN ACTIVEVIEWPORTONLY"));
-			GEditor->SelectComponent(PCGComponent, /*bInSelected=*/true, /*bNotify=*/true, /*bSelectEvenIfHidden=*/true);
+
+			// If we have an actor component select it directly.
+			if (UActorComponent* ActorComponent = Cast<UActorComponent>(ExecutionSource))
+			{
+				GEditor->SelectComponent(ActorComponent, /*bInSelected=*/true, /*bNotify=*/true, /*bSelectEvenIfHidden=*/true);
+			}
 		}
 	}
 
@@ -730,7 +738,8 @@ FReply SPCGEditorGraphDebugObjectTree::FocusOnDebugObject_OnClicked() const
 
 bool SPCGEditorGraphDebugObjectTree::IsFocusOnDebugObjectButtonEnabled() const
 {
-	return PCGEditor.IsValid() && (Cast<UPCGComponent>(PCGEditor.Pin()->GetPCGSourceBeingInspected()) != nullptr);
+	const IPCGGraphExecutionSource* ExecutionSource = PCGEditor.IsValid() ? PCGEditor.Pin()->GetPCGSourceBeingInspected() : nullptr;
+	return ExecutionSource && ExecutionSource->GetExecutionState().GetTypedTarget<AActor>();
 }
 
 void SPCGEditorGraphDebugObjectTree::SetDebugObjectFromSelection_OnClicked()

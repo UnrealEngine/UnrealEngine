@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -14,7 +15,6 @@
 #include "Misc/NotifyHook.h"
 #include "EditorUndoClient.h"
 
-class FScopedTransaction;
 class SBlendSpaceGridWidget;
 
 class SBlendSpaceEditor : public SAnimEditorBase, public FNotifyHook, public FSelfRegisteringEditorUndoClient
@@ -31,7 +31,7 @@ public:
 	SLATE_EVENT(FOnBlendSpaceNavigateDown, OnBlendSpaceNavigateDown)
 	SLATE_EVENT(FOnBlendSpaceCanvasDoubleClicked, OnBlendSpaceCanvasDoubleClicked)
 	SLATE_EVENT(FOnBlendSpaceSampleDoubleClicked, OnBlendSpaceSampleDoubleClicked)
-	SLATE_EVENT(FOnBlendSpaceSampleAdded, OnBlendSpaceSampleAdded)
+	SLATE_EVENT(FOnBlendSpaceBlendSampleAdded, OnBlendSpaceBlendSampleAdded)
 	SLATE_EVENT(FOnBlendSpaceSampleDuplicated, OnBlendSpaceSampleDuplicated)
 	SLATE_EVENT(FOnBlendSpaceSampleRemoved, OnBlendSpaceSampleRemoved)
 	SLATE_EVENT(FOnBlendSpaceSampleReplaced, OnBlendSpaceSampleReplaced)
@@ -61,9 +61,10 @@ public:
 protected:
 	void OnSampleMoved(const int32 SampleIndex, const FVector& NewValue, bool bIsInteractive);
 	void OnSampleRemoved(const int32 SampleIndex);
-	int32 OnSampleAdded(UAnimSequence* Animation, const FVector& Value, bool bRunAnalysis);
+	int32 OnSampleAdded(const FBlendSample& Sample, bool bRunAnalysis);
 	void OnSampleDuplicated(const int32 SampleIndex, const FVector& NewValue, bool bRunAnalysis);
 	void OnSampleReplaced(const int32 SampleIndex, UAnimSequence* Animation);
+	UBlendSpaceController* GetController() const;
 
 	// Begin SAnimEditorBase overrides
 	virtual UAnimationAsset* GetEditorObject() const override { return BlendSpace; }
@@ -88,6 +89,11 @@ protected:
 	/** Global callback to anticipate on changes to the blend space */
 	void OnPropertyChanged(UObject* ObjectBeingModified, FPropertyChangedEvent& PropertyChangedEvent);
 
+	void OnBlendSpaceModified(UBlendSpace* InBlendSpace, EBlendSpaceNotifyType NotifyType, const FBlendSpaceNotifyPayload& Payload);
+
+	/** Refreshes the grid widget's cached data and sample indices against Blendspace data */
+	void RefreshGrid();
+
 	void ResampleData();
 
 protected:
@@ -106,8 +112,10 @@ protected:
 	/** Handle to the registered OnPropertyChangedHandle delegate */
 	FDelegateHandle OnPropertyChangedHandleDelegateHandle;
 
+	FDelegateHandle OnBlendSpaceModifiedHandle;
+
 	/** Delegate called when a sample is added */
-	FOnBlendSpaceSampleAdded OnBlendSpaceSampleAdded;
+	FOnBlendSpaceBlendSampleAdded OnBlendSpaceBlendSampleAdded;
 
 	/** Delegate called when a sample is duplicated */
 	FOnBlendSpaceSampleDuplicated OnBlendSpaceSampleDuplicated;
@@ -123,7 +131,4 @@ protected:
 
 	/** Flag to check whether or not the preview value should be (re-)set on the next tick */
 	bool bShouldSetPreviewPosition = true;
-
-	/** Cross-framed boundary scoped transaction, used for sticking to single transaction for interactive operations (dragging sample or spinbox) */
-	TUniquePtr<FScopedTransaction> SampleMoveTransaction;
 };

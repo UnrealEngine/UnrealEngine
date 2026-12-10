@@ -1,11 +1,14 @@
-// Copyright Epic Games, Inc. All Rights Reserved.
+﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Widgets/SCollectionItemTileView.h"
 
 #include "MetaHumanInstance.h"
+#include "ScopedTransaction.h"
 #include "MetaHumanCharacterPaletteEditorLog.h"
 #include "MetaHumanCharacterPipelineSpecification.h"
 #include "MetaHumanCollection.h"
+#include "MetaHumanCollectionSessionHandle.h"
 #include "MetaHumanCollectionEditorPipeline.h"
 #include "MetaHumanCollectionPipeline.h"
 #include "MetaHumanPipelineSlotSelection.h"
@@ -194,7 +197,10 @@ void SCollectionItemTileView::Construct(const FArguments& Args)
 	bIsCollectionEditable = Args._IsCollectionEditable;
 	OnSelectionChangedDelegate = Args._OnSelectionChanged;
 	OnMouseButtonDoubleClickDelegate = Args._OnMouseButtonDoubleClick;
+	CollectionSessionHandle = Args._CollectionSessionHandle;
+	check(!bIsCollectionEditable || CollectionSessionHandle.IsValid());
 	OnCollectionModifiedDelegate = Args._OnCollectionModified;
+	OnInstanceModifiedDelegate = Args._OnInstanceModified;
 
 	if (!MetaHumanCollection)
 	{
@@ -307,11 +313,20 @@ void SCollectionItemTileView::BuildSlotFilterButtons()
 	const UMetaHumanCollectionPipeline* Pipeline = MetaHumanCollection->GetPipeline();
 	if (!Pipeline)
 	{
+		ActiveSlotFilters.Reset();
 		return;
 	}
 
 	// Cache slot colors from the pipeline specification
 	TNotNull<const UMetaHumanCharacterPipelineSpecification*> Spec = Pipeline->GetSpecification();
+	for (auto Filter = ActiveSlotFilters.CreateIterator(); Filter; ++Filter)
+	{
+		const FMetaHumanCharacterPipelineSlot* Slot = Spec->Slots.Find(*Filter);
+		if (!Slot || !Slot->bVisibleToUser)
+		{
+			Filter.RemoveCurrent();
+		}
+	}
 	for (const TPair<FName, FMetaHumanCharacterPipelineSlot>& SlotPair : Spec->Slots)
 	{
 		SlotColors.Add(SlotPair.Key, SlotPair.Value.SlotColor);
@@ -361,15 +376,107 @@ void SCollectionItemTileView::BuildSlotFilterButtons()
 	}
 }
 
-void SCollectionItemTileView::Refresh()
+void SCollectionItemTileView::Refresh(bool bPreserveSelectedItem)
 {
-	ActiveSlotFilters.Reset();
+	CancelMissingPendingAutoSelections();
+	TOptional<FMetaHumanPaletteItemKey> SelectedKey;
+	if (bPreserveSelectedItem && TileView.IsValid())
+	{
+		const TArray<TSharedPtr<FCollectionItemTileData>> SelectedTiles = TileView->GetSelectedItems();
+		if (SelectedTiles.Num() == 1 && SelectedTiles[0].IsValid() && SelectedTiles[0]->Item.IsValid())
+		{
+			SelectedKey = SelectedTiles[0]->Item->GetItemKey();
+		}
+	}
+	if (bPreserveSelectedItem && PendingSelectedItemKey.IsSet())
+	{
+		SelectedKey = PendingSelectedItemKey;
+	}
+	PendingSelectedItemKey.Reset();
+	if (TileView.IsValid())
+	{
+		TileView->ClearSelection();
+	}
 	BuildSlotFilterButtons();
 	PopulateAllItems();
 	RebuildFilteredItems();
 	RebuildEmptyStateAcceptedTypeNames();
+	if (SelectedKey.IsSet() && TileView.IsValid())
+	{
+		for (const TSharedPtr<FCollectionItemTileData>& Tile : *FilteredItems)
+		{
+			if (Tile.IsValid() && Tile->Item.IsValid() && Tile->Item->GetItemKey() == SelectedKey.GetValue())
+			{
+				TileView->SetSelection(Tile, ESelectInfo::Direct);
+				break;
+			}
+		}
+	}
 	InvalidateSelectableState();
 }
+
+void SCollectionItemTileView::RemapSelectedItemKey(const FMetaHumanPaletteItemKey& OldKey, const FMetaHumanPaletteItemKey& NewKey)
+{
+	if (PendingSelectedItemKey.IsSet())
+	{
+		if (PendingSelectedItemKey.GetValue() == OldKey)
+		{
+			PendingSelectedItemKey = NewKey;
+		}
+		return;
+	}
+	if (TileView.IsValid())
+	{
+		const TArray<TSharedPtr<FCollectionItemTileData>> SelectedTiles = TileView->GetSelectedItems();
+		if (SelectedTiles.Num() == 1 && SelectedTiles[0].IsValid() && SelectedTiles[0]->Item.IsValid()
+			&& SelectedTiles[0]->Item->GetItemKey() == OldKey)
+		{
+			PendingSelectedItemKey = NewKey;
+		}
+	}
+}
+
+#if WITH_DEV_AUTOMATION_TESTS
+bool SCollectionItemTileView::SelectItemForTesting(const FMetaHumanPaletteItemKey& ItemKey)
+{
+	if (TileView.IsValid())
+	{
+		for (const TSharedPtr<FCollectionItemTileData>& Tile : *FilteredItems)
+		{
+			if (Tile.IsValid() && Tile->Item.IsValid() && Tile->Item->GetItemKey() == ItemKey)
+			{
+				TileView->SetSelection(Tile, ESelectInfo::Direct);
+				return true;
+			}
+		}
+	}
+	return false;
+}
+
+bool SCollectionItemTileView::DropAssetForTesting(UObject* Asset, FName SlotName)
+{
+	ShowDropZoneOverlay({ SlotName });
+	const FDragDropEvent Event(FPointerEvent(), FAssetDragDropOp::New(FAssetData(Asset)));
+	return OnDrop(FGeometry::MakeRoot(FVector2D(100.0, 100.0), FSlateLayoutTransform()), Event).IsEventHandled();
+}
+
+void SCollectionItemTileView::DeleteSelectedItemForTesting()
+{
+	OnDeleteAction();
+}
+
+void SCollectionItemTileView::SetSlotFilterForTesting(FName SlotName)
+{
+	ActiveSlotFilters.Reset();
+	ActiveSlotFilters.Add(SlotName);
+	RebuildFilteredItems();
+}
+
+bool SCollectionItemTileView::HasSlotFilterForTesting(FName SlotName) const
+{
+	return ActiveSlotFilters.Contains(SlotName);
+}
+#endif
 
 void SCollectionItemTileView::InvalidateSelectableState()
 {
@@ -479,8 +586,18 @@ void SCollectionItemTileView::InvalidateSelectableState()
 	}
 }
 
+void SCollectionItemTileView::CancelMissingPendingAutoSelections()
+{
+	PendingAutoSelections.RemoveAll([this](const FDeferredSlotSelection& Pending)
+	{
+		FMetaHumanCharacterPaletteItem Item;
+		return !MetaHumanCollection->TryFindItem(Pending.ItemKey, Item) || Item.SlotName != Pending.SlotName;
+	});
+}
+
 void SCollectionItemTileView::OnPreviewBuildComplete(bool bSucceeded)
 {
+	CancelMissingPendingAutoSelections();
 	// If the build succeeded, apply any selections that were queued up
 
 	if (PendingAutoSelections.IsEmpty())
@@ -546,6 +663,9 @@ void SCollectionItemTileView::OnPreviewBuildComplete(bool bSucceeded)
 		FText DisallowedReason;
 		if (Pipeline->AreSlotSelectionsAllowed(InstanceCollection, ProposedSelections, DisallowedReason))
 		{
+			const FScopedTransaction Transaction(LOCTEXT("AutoSelectCollectionItemTransaction", "Select added Collection item"));
+			MetaHumanInstance->ClearAssemblyOutput();
+			MetaHumanInstance->Modify();
 			MetaHumanInstance->SetSingleSlotSelection(Pending.SlotName, Pending.ItemKey);
 			bAnyApplied = true;
 		}
@@ -556,6 +676,7 @@ void SCollectionItemTileView::OnPreviewBuildComplete(bool bSucceeded)
 	if (bAnyApplied)
 	{
 		InvalidateSelectableState();
+		OnInstanceModifiedDelegate.ExecuteIfBound();
 	}
 }
 
@@ -840,6 +961,7 @@ void SCollectionItemTileView::OnTileViewSelectionChanged(
 	TSharedPtr<FCollectionItemTileData> SelectedTile,
 	ESelectInfo::Type SelectInfo)
 {
+	PendingSelectedItemKey.Reset();
 	TSharedPtr<FMetaHumanCharacterPaletteItem> SelectedItem;
 
 	if (SelectedTile.IsValid())
@@ -908,6 +1030,7 @@ TSharedPtr<SWidget> SCollectionItemTileView::OnTileViewContextMenuOpening()
 void SCollectionItemTileView::OnDeleteAction()
 {
 	if (!bIsCollectionEditable
+		|| !CollectionSessionHandle.IsValid()
 		|| !MetaHumanCollection->GetEditorPipeline())
 	{
 		return;
@@ -916,32 +1039,35 @@ void SCollectionItemTileView::OnDeleteAction()
 	const TArray<TSharedPtr<FCollectionItemTileData>> SelectedTiles = TileView->GetSelectedItems();
 
 	bool bWasCollectionModified = false;
-	for (const TSharedPtr<FCollectionItemTileData>& SelectedTile : SelectedTiles)
 	{
-		if (!SelectedTile.IsValid() || !SelectedTile->Item.IsValid())
+		const FScopedTransaction Transaction(LOCTEXT("DeleteCollectionItemsTransaction", "Delete Collection items"));
+		for (const TSharedPtr<FCollectionItemTileData>& SelectedTile : SelectedTiles)
 		{
-			continue;
+			if (!SelectedTile.IsValid() || !SelectedTile->Item.IsValid())
+			{
+				continue;
+			}
+
+			const FMetaHumanPaletteItemKey ItemKey = SelectedTile->Item->GetItemKey();
+
+			if (CollectionSessionHandle->RemoveItem(ItemKey))
+			{
+				bWasCollectionModified = true;
+				AllItems.Remove(SelectedTile);
+			}
+			else
+			{
+				UE_LOGFMT(LogMetaHumanCharacterPaletteEditor, Warning,
+					"Failed to remove item {ItemKey} from Collection {Collection}. View must be out of date.",
+					ItemKey.ToDebugString(), MetaHumanCollection->GetPathName());
+			}
 		}
 
-		const FMetaHumanPaletteItemKey ItemKey = SelectedTile->Item->GetItemKey();
-
-		if (MetaHumanCollection->TryRemoveItem(ItemKey))
-		{
-			bWasCollectionModified = true;
-			AllItems.Remove(SelectedTile);
-		}
-		else
-		{
-			UE_LOGFMT(LogMetaHumanCharacterPaletteEditor, Warning,
-				"Failed to remove item {ItemKey} from Collection {Collection}. View must be out of date.",
-				ItemKey.ToDebugString(), MetaHumanCollection->GetPathName());
-		}
 	}
-
 	if (bWasCollectionModified)
 	{
+		// The session emits its own mutation notifications.
 		RebuildFilteredItems();
-		OnCollectionModifiedDelegate.ExecuteIfBound();
 	}
 }
 
@@ -988,35 +1114,6 @@ FLinearColor SCollectionItemTileView::GetSlotColorForItem(TSharedPtr<const FColl
 FLinearColor SCollectionItemTileView::GetTintColorForTile(TSharedPtr<const FCollectionItemTileData> TileData) const
 {
 	return IsItemSelectable(TileData) ? FLinearColor::White : FLinearColor(0.2f, 0.2f, 0.2f, 1.0f);
-}
-
-void SCollectionItemTileView::WriteItemToCollection(
-	const FMetaHumanPaletteItemKey& OriginalItemKey,
-	const TSharedRef<FMetaHumanCharacterPaletteItem>& ModifiedItem,
-	bool bAffectsBuild)
-{
-	if (!bIsCollectionEditable)
-	{
-		return;
-	}
-
-	const bool bUpdated = bAffectsBuild
-		? MetaHumanCollection->TryReplaceItem(OriginalItemKey, ModifiedItem.Get())
-		: MetaHumanCollection->TryUpdateItemNonBuildProperties(OriginalItemKey, ModifiedItem.Get());
-
-	if (!bUpdated)
-	{
-		UE_LOGFMT(LogMetaHumanCharacterPaletteEditor, Error,
-			"Failed to update item {Key} in Collection {Collection}",
-			OriginalItemKey.ToDebugString(), MetaHumanCollection->GetPathName());
-		return;
-	}
-
-	// Only notify the listener about changes that affect the Collection build
-	if (bAffectsBuild)
-	{
-		OnCollectionModifiedDelegate.ExecuteIfBound();
-	}
 }
 
 void SCollectionItemTileView::OnDragEnter(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent)
@@ -1087,101 +1184,107 @@ FReply SCollectionItemTileView::OnDrop(const FGeometry& MyGeometry, const FDragD
 	int32 NumItemsImported = 0;
 	FAssetData SampleAsset;
 	UMetaHumanWardrobeItem* SampleWardrobeItem = nullptr;
-	for (const FAssetData& Asset : AssetDragDrop->GetAssets())
 	{
-		FMetaHumanPaletteItemKey NewItemKey;
-		UMetaHumanWardrobeItem* LoadedExternalWardrobeItem = nullptr;
-		if (Asset.IsInstanceOf<UMetaHumanWardrobeItem>())
+		const FScopedTransaction Transaction(LOCTEXT("AddCollectionItemsTransaction", "Add Collection items"));
+		for (const FAssetData& Asset : AssetDragDrop->GetAssets())
 		{
-			UMetaHumanWardrobeItem* LoadedWardrobeItem = Cast<UMetaHumanWardrobeItem>(Asset.GetAsset());
-			if (!LoadedWardrobeItem)
+			FMetaHumanPaletteItemKey NewItemKey;
+			UMetaHumanWardrobeItem* LoadedExternalWardrobeItem = nullptr;
+			if (Asset.IsInstanceOf<UMetaHumanWardrobeItem>())
 			{
-				continue;
-			}
-
-			// Check compatibility up front so we can tell whether this drop will go through the
-			// "import" path.
-			const UMetaHumanCollectionEditorPipeline* EditorPipeline = MetaHumanCollection->GetEditorPipeline();
-			const EMetaHumanWardrobeItemCompatibility Compatibility = EditorPipeline
-				? EditorPipeline->TestWardrobeItemCompatibilityWithSlot(TargetSlotName, LoadedWardrobeItem)
-				: EMetaHumanWardrobeItemCompatibility::None;
-
-			if (!MetaHumanCollection->TryAddItemFromWardrobeItem(TargetSlotName, LoadedWardrobeItem, NewItemKey))
-			{
-				continue;
-			}
-
-			if (Compatibility == EMetaHumanWardrobeItemCompatibility::Import)
-			{
-				++NumItemsImported;
-			}
-
-			LoadedExternalWardrobeItem = LoadedWardrobeItem;
-		}
-		else if (!MetaHumanCollection->TryAddItemFromPrincipalAsset(TargetSlotName, Asset.ToSoftObjectPath(), NewItemKey))
-		{
-			continue;
-		}
-
-		check(!NewItemKey.IsNull());
-
-		if (NumItemsAdded == 0)
-		{
-			SampleAsset = Asset;
-			SampleWardrobeItem = LoadedExternalWardrobeItem;
-
-			// For external Wardrobe Items, the asset of interest is the principal asset that the
-			// item wraps, not the Wardrobe Item itself. Resolve via the asset registry to avoid
-			// loading the principal asset just to record analytics.
-			if (LoadedExternalWardrobeItem)
-			{
-				const FSoftObjectPath PrincipalAssetPath = LoadedExternalWardrobeItem->PrincipalAsset.ToSoftObjectPath();
-				if (!PrincipalAssetPath.IsNull())
+				UMetaHumanWardrobeItem* LoadedWardrobeItem = Cast<UMetaHumanWardrobeItem>(Asset.GetAsset());
+				if (!LoadedWardrobeItem)
 				{
-					IAssetRegistry* AssetRegistry = IAssetRegistry::Get();
-					if (AssetRegistry)
+					continue;
+				}
+
+				// Check compatibility up front so we can tell whether this drop will go through the
+				// "import" path.
+				const UMetaHumanCollectionEditorPipeline* EditorPipeline = MetaHumanCollection->GetEditorPipeline();
+				const EMetaHumanWardrobeItemCompatibility Compatibility = EditorPipeline
+					? EditorPipeline->TestWardrobeItemCompatibilityWithSlot(TargetSlotName, LoadedWardrobeItem)
+					: EMetaHumanWardrobeItemCompatibility::None;
+
+				NewItemKey = CollectionSessionHandle->AddWardrobeItem(TargetSlotName, LoadedWardrobeItem);
+				if (NewItemKey.IsNull())
+				{
+					continue;
+				}
+
+				if (Compatibility == EMetaHumanWardrobeItemCompatibility::Import)
+				{
+					++NumItemsImported;
+				}
+
+				LoadedExternalWardrobeItem = LoadedWardrobeItem;
+			}
+			else
+			{
+				NewItemKey = CollectionSessionHandle->AddPrincipalAsset(TargetSlotName, Asset.ToSoftObjectPath());
+				if (NewItemKey.IsNull())
+				{
+					continue;
+				}
+			}
+
+			if (NumItemsAdded == 0)
+			{
+				SampleAsset = Asset;
+				SampleWardrobeItem = LoadedExternalWardrobeItem;
+
+				// For external Wardrobe Items, the asset of interest is the principal asset that the
+				// item wraps, not the Wardrobe Item itself. Resolve via the asset registry to avoid
+				// loading the principal asset just to record analytics.
+				if (LoadedExternalWardrobeItem)
+				{
+					const FSoftObjectPath PrincipalAssetPath = LoadedExternalWardrobeItem->PrincipalAsset.ToSoftObjectPath();
+					if (!PrincipalAssetPath.IsNull())
 					{
-						FAssetData PrincipalAssetData;
-						if (AssetRegistry->TryGetAssetByObjectPath(PrincipalAssetPath, PrincipalAssetData) == UE::AssetRegistry::EExists::Exists)
+						IAssetRegistry* AssetRegistry = IAssetRegistry::Get();
+						if (AssetRegistry)
 						{
-							SampleAsset = PrincipalAssetData;
+							FAssetData PrincipalAssetData;
+							if (AssetRegistry->TryGetAssetByObjectPath(PrincipalAssetPath, PrincipalAssetData) == UE::AssetRegistry::EExists::Exists)
+							{
+								SampleAsset = PrincipalAssetData;
+							}
 						}
 					}
 				}
 			}
-		}
-		++NumItemsAdded;
+			++NumItemsAdded;
 
-		// Queue the newly added item to be selected after the preview auto-build completes.
-		//
-		// The selection is queued because we can only determine whether it's allowed to be 
-		// selected after the build is done.
-		if (MetaHumanCollection->bAutoBuildForPreview
-			&& !MetaHumanCollection->GetPipeline()->GetSpecification()->Slots[TargetSlotName].bAllowsMultipleSelection)
+			// Queue the newly added item to be selected after the preview auto-build completes.
+			//
+			// The selection is queued because we can only determine whether it's allowed to be 
+			// selected after the build is done.
+			if (MetaHumanCollection->bAutoBuildForPreview
+				&& !MetaHumanCollection->GetPipeline()->GetSpecification()->Slots[TargetSlotName].bAllowsMultipleSelection)
+			{
+				PendingAutoSelections.Add({ TargetSlotName, NewItemKey });
+			}
+
+			FMetaHumanCharacterPaletteItem NewItem;
+			verify(MetaHumanCollection->TryFindItem(NewItemKey, NewItem));
+
+			AllItems.Add(MakeShared<FCollectionItemTileData>(
+				MakeShared<FMetaHumanCharacterPaletteItem>(NewItem),
+				TargetSlotName));
+			bWereAnyAssetsModified = true;
+		}
+		if (bWereAnyAssetsModified)
 		{
-			PendingAutoSelections.Add({ TargetSlotName, NewItemKey });
+			RebuildFilteredItems();
+			// Preview builds complete synchronously; their auto-selection belongs to this drop transaction.
+			OnCollectionModifiedDelegate.ExecuteIfBound();
+
+			UE::MetaHuman::Analytics::RecordDropItemsOnCollectionEvent(
+				MetaHumanCollection.Get(),
+				TargetSlotName,
+				NumItemsAdded,
+				SampleAsset,
+				SampleWardrobeItem);
 		}
-
-		FMetaHumanCharacterPaletteItem NewItem;
-		verify(MetaHumanCollection->TryFindItem(NewItemKey, NewItem));
-
-		AllItems.Add(MakeShared<FCollectionItemTileData>(
-			MakeShared<FMetaHumanCharacterPaletteItem>(NewItem),
-			TargetSlotName));
-		bWereAnyAssetsModified = true;
-	}
-
-	if (bWereAnyAssetsModified)
-	{
-		RebuildFilteredItems();
-		OnCollectionModifiedDelegate.ExecuteIfBound();
-
-		UE::MetaHuman::Analytics::RecordDropItemsOnCollectionEvent(
-			MetaHumanCollection.Get(),
-			TargetSlotName,
-			NumItemsAdded,
-			SampleAsset,
-			SampleWardrobeItem);
 	}
 
 	if (NumItemsImported > 0)

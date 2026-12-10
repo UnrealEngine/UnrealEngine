@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "SDisplayClusterOperatorPanel.h"
 
@@ -17,6 +18,7 @@
 #include "SKismetInspector.h"
 #include "TimerManager.h"
 #include "ToolMenus.h"
+#include "Containers/Ticker.h"
 #include "Framework/Docking/LayoutExtender.h"
 #include "Framework/Docking/TabManager.h"
 #include "Interfaces/IMainFrameModule.h"
@@ -241,10 +243,69 @@ void SDisplayClusterOperatorPanel::ToggleDrawer(const FName DrawerId)
 
 void SDisplayClusterOperatorPanel::ForceDismissDrawers()
 {
+	++DrawerRequestSerial;
+
 	if (StatusBar.IsValid())
 	{
 		StatusBar->DismissDrawer(nullptr);
 	}
+}
+
+void SDisplayClusterOperatorPanel::OpenDrawer(const FName DrawerId)
+{
+	if (!StatusBar.IsValid() || StatusBar->IsDrawerOpened(DrawerId))
+	{
+		return;
+	}
+
+	// A drawer that is still playing its dismiss animation can't be reopened, so finish dismissing it first
+	StatusBar->CloseDrawerImmediately(DrawerId);
+
+	// Open on a later tick, as ToggleDrawer does. SWidgetDrawer::OpenDrawer does nothing while the status bar isn't in a
+	// window yet, and a panel opened in the same frame closes its drawers when its tab activates a few frames later. So the
+	// drawer is reopened until it has stayed open for a few frames, another request is made or drawers are dismissed.
+	constexpr int32 MaxOpenAttempts = 60;
+	constexpr int32 FramesToStayOpen = 5;
+
+	struct FOpenProgress
+	{
+		int32 AttemptsLeft = 0;
+		int32 FramesOpen = 0;
+	};
+	const TSharedRef<FOpenProgress> Progress = MakeShared<FOpenProgress>();
+	Progress->AttemptsLeft = MaxOpenAttempts;
+
+	const uint32 RequestSerial = ++DrawerRequestSerial;
+	const TWeakPtr<SDisplayClusterOperatorPanel> WeakPanel = SharedThis(this);
+	FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([WeakPanel, DrawerId, RequestSerial, Progress](float)
+	{
+		const TSharedPtr<SDisplayClusterOperatorPanel> Panel = WeakPanel.Pin();
+		if (!Panel.IsValid() || !Panel->StatusBar.IsValid() || Panel->DrawerRequestSerial != RequestSerial)
+		{
+			return false;
+		}
+
+		if (Panel->StatusBar->IsDrawerOpened(DrawerId))
+		{
+			++Progress->FramesOpen;
+			return Progress->FramesOpen < FramesToStayOpen;
+		}
+
+		Progress->FramesOpen = 0;
+		Panel->StatusBar->OpenDrawer(DrawerId);
+		--Progress->AttemptsLeft;
+		return Progress->AttemptsLeft > 0;
+	}));
+}
+
+bool SDisplayClusterOperatorPanel::IsDrawerOpen(const FName DrawerId) const
+{
+	return StatusBar.IsValid() && StatusBar->IsDrawerOpened(DrawerId);
+}
+
+TArray<FName> SDisplayClusterOperatorPanel::GetRegisteredDrawerIds() const
+{
+	return StatusBar.IsValid() ? StatusBar->GetRegisteredDrawerIds() : TArray<FName>();
 }
 
 void SDisplayClusterOperatorPanel::BindCommands()

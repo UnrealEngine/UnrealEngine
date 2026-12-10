@@ -1,6 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "ViewModels/Stack/NiagaraStackViewModel.h"
+
+#include "NiagaraTrace.h"
+#include "ProfilingDebugging/CpuProfilerTrace.h"
 
 #include "NiagaraEmitterEditorData.h"
 #include "ViewModels/NiagaraScriptGraphViewModel.h"
@@ -20,6 +24,13 @@
 #include UE_INLINE_GENERATED_CPP_BY_NAME(NiagaraStackViewModel)
 
 #define LOCTEXT_NAMESPACE "NiagaraStackViewModel"
+
+#if CPUPROFILERTRACE_ENABLED
+UE_TRACE_EVENT_BEGIN(Cpu, NiagaraStackViewModel_InitializeWithViewModels, NoSync)
+	UE_TRACE_EVENT_FIELD(bool, EmitterStack)
+UE_TRACE_EVENT_END()
+#endif
+
 const double UNiagaraStackViewModel::MaxSearchTime = .02f; // search at 50 fps
 
 UNiagaraStackViewModel::FTopLevelViewModel::FTopLevelViewModel(TSharedPtr<FNiagaraSystemViewModel> InSystemViewModel)
@@ -116,6 +127,11 @@ void UNiagaraStackViewModel::UpdateStackWithValidationResults()
 
 void UNiagaraStackViewModel::InitializeWithViewModels(TSharedPtr<FNiagaraSystemViewModel> InSystemViewModel, TSharedPtr<FNiagaraEmitterHandleViewModel> InEmitterHandleViewModel, FNiagaraStackViewModelOptions InOptions)
 {
+#if CPUPROFILERTRACE_ENABLED
+	UE_TRACE_LOG_SCOPED_T(Cpu, NiagaraStackViewModel_InitializeWithViewModels, CpuChannel | NiagaraChannel)
+		<< NiagaraStackViewModel_InitializeWithViewModels.EmitterStack(InEmitterHandleViewModel.IsValid());
+#endif
+
 	Reset();
 	Options = InOptions;
 	if (InSystemViewModel.IsValid())
@@ -168,6 +184,8 @@ void UNiagaraStackViewModel::InitializeWithViewModels(TSharedPtr<FNiagaraSystemV
 
 void UNiagaraStackViewModel::InitializeWithRootEntry(UNiagaraStackEntry* InRootEntry)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(UNiagaraStackViewModel::InitializeWithRootEntry, NiagaraChannel);
+
 	Reset();
 	bUsesTopLevelViewModels = true;
 
@@ -193,6 +211,8 @@ void UNiagaraStackViewModel::InitializeWithRootEntry(UNiagaraStackEntry* InRootE
 
 void UNiagaraStackViewModel::Reset()
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(UNiagaraStackViewModel::Reset, NiagaraChannel);
+
 	if (RootEntry != nullptr)
 	{
 		RootEntry->OnExpansionChanged().RemoveAll(this);
@@ -260,17 +280,23 @@ void UNiagaraStackViewModel::InvalidateCachedParameterUsage()
 
 void UNiagaraStackViewModel::Finalize()
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(UNiagaraStackViewModel::Finalize, NiagaraChannel);
+
 	Reset();
 }
 
 void UNiagaraStackViewModel::BeginDestroy()
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(UNiagaraStackViewModel::BeginDestroy, NiagaraChannel);
+
 	checkf(HasAnyFlags(RF_ClassDefaultObject) || (SystemViewModel.IsValid() == false && EmitterHandleViewModel.IsValid() == false), TEXT("Stack view model not finalized."));
 	Super::BeginDestroy();
 }
 
 void UNiagaraStackViewModel::Tick()
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(UNiagaraStackViewModel::Tick, NiagaraChannel);
+
 	if (RootEntry)
 	{
 		if (bRefreshPending)
@@ -527,6 +553,8 @@ void UNiagaraStackViewModel::EmitterParentRemoved()
 
 void UNiagaraStackViewModel::SearchTick()
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(UNiagaraStackViewModel::SearchTick, NiagaraChannel);
+
 	// perform partial searches here, by processing a fixed number of entries (maybe more than one?)
 	if (bRestartSearch)
 	{
@@ -922,6 +950,8 @@ void UNiagaraStackViewModel::RequestRefreshDeferred()
 
 void UNiagaraStackViewModel::RefreshTopLevelViewModels()
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(UNiagaraStackViewModel::RefreshTopLevelViewModels, NiagaraChannel);
+
 	TArray<TSharedRef<FTopLevelViewModel>> CurrentTopLevelViewModels = TopLevelViewModels;
 	TopLevelViewModels.Empty();
 
@@ -984,6 +1014,8 @@ void UNiagaraStackViewModel::RefreshTopLevelViewModels()
 
 void UNiagaraStackViewModel::RefreshHasIssues()
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(UNiagaraStackViewModel::RefreshHasIssues, NiagaraChannel);
+
 	bHasIssues = false;
 	if (bUsesTopLevelViewModels)
 	{

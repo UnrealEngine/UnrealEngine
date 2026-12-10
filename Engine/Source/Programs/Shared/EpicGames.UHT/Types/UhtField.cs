@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 using System;
 using System.Text;
@@ -325,6 +326,17 @@ namespace EpicGames.UHT.Types
 		public virtual StringBuilder AppendForwardDeclaration(StringBuilder builder)
 		{
 			throw new NotImplementedException();
+		}
+
+		/// <inheritdoc/>
+		public override void CollectHeaders(UhtHeaders headers, UhtPropertyHeaderMode mode)
+		{
+			base.CollectHeaders(headers, mode);
+
+			if (IsVerseField)
+			{
+				headers.VerseCodeGen = true;
+			}
 		}
 	}
 

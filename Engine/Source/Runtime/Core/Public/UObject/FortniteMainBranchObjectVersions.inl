@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #if defined(DEFINE_FORTNITE_MAIN_VERSIONS)
 #define FORTNITE_MAIN_VERSION(Version, ID) Version,
@@ -816,6 +817,21 @@ FORTNITE_MAIN_VERSION(MergePCGMetadataAttributeBaseAndGeneric, 267)
 
 // AnimSequenceTransformProviderData supports multiple layers
 FORTNITE_MAIN_VERSION(AnimSequenceTransformProviderLayers, 268)
+
+// UAF function-reference refactor: trait, state-tree, and bindable identify functions via FAnimNextFunctionReference
+FORTNITE_MAIN_VERSION(UAFFunctionRefactor, 269)
+
+// Added a material usage flag for Nanite Assemblies
+FORTNITE_MAIN_VERSION(NaniteAssemblyMaterialUsage, 270)
+
+// Serialize root component absolute transform flags in world partition actor descs
+FORTNITE_MAIN_VERSION(WorldPartitionActorDescSerializeAbsoluteTransformFlags, 271)
+
+// Moved the deformable Skeletal Mesh clothing asset and model selection into an array
+FORTNITE_MAIN_VERSION(DeformableSKMClothingAssetModelArray, 272)
+
+// Skeleton render data can now include an optional wireframe index buffer in the editor
+FORTNITE_MAIN_VERSION(SkeletalMeshPolygonWireframe, 273)
 
 // -----<new versions can be added above this line>-------------------------------------------------
 #undef FORTNITE_MAIN_VERSION

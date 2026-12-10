@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -44,12 +45,12 @@ public:
 private:
 	TArray<NNE::FTensorShape>	InputTensorShapes;
 	TArray<NNE::FTensorShape>	OutputTensorShapes;
-	TArray<NNE::FTensorDesc>	InputSymbolicTensors;
-	TArray<NNE::FTensorDesc>	OutputSymbolicTensors;
+	TArray<NNE::FTensorDesc>	InputTensorDescs;
+	TArray<NNE::FTensorDesc>	OutputTensorDescs;
+	bool bOutputTensorDescsValid = false;
 #if defined(__APPLE__)
-	TArray<FString>				InputFeatureNames;
-	TArray<FString>				OutputFeatureNames;
-	MLModel *					CoreMLModelInstance;
+	MLModel*					CoreMLModelInstance = nullptr;
+	FString						CompiledModelPath;
 #endif
 };
 

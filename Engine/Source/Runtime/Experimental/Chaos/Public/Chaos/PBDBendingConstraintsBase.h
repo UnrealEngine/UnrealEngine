@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 #pragma once
 
 #include "Chaos/PBDSoftsEvolutionFwd.h"
@@ -7,6 +8,12 @@
 #include "Chaos/PBDStiffness.h"
 #include "Chaos/ParticleRule.h"
 #include "Containers/StaticArray.h"
+
+namespace Chaos
+{
+	class FDebugDrawHandle;
+}
+struct FDeformableDebugDrawParams;
 
 namespace Chaos::Softs
 {
@@ -294,6 +301,10 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	const TArray<FSolverReal>& GetRestAngles() const { return RestAngles; }
 	const TArray<TVec4<int32>>& GetConstraints() const { return Constraints; }
 	const TArray<bool>& GetIsBuckled() const { return IsBuckled; }
+
+#if CHAOS_DEBUG_DRAW
+	CHAOS_API void DebugDraw(const FSolverParticlesRange& Particles, const Chaos::FDebugDrawHandle& Handle, const FDeformableDebugDrawParams& Params) const;
+#endif
 
 protected:
 	template<class TNum>

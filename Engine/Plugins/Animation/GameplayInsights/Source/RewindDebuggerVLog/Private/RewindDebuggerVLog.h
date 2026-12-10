@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 #pragma once
 
 #include "IRewindDebuggerExtension.h"
@@ -19,7 +20,6 @@ struct FRecordingControls;
 
 namespace UE::RewindDebugger
 {
-struct FLogCategoryVerbosity;
 struct FDebuggerRecordingControls;
 class SLogCategoryFilter;
 }
@@ -46,7 +46,7 @@ protected:
 
 private:
 	void AddLogEntries(const TArray<TSharedPtr<FDebugObjectInfo>>& Components, float StartTime, float EndTime, const class IVisualLoggerProvider* Provider, UCanvas* Canvas);
-	void ImmediateRender(const UObject* Object, const FVisualLogEntry& Entry);
+	void CollectDebuggedObjectIds(const TArray<TSharedPtr<FDebugObjectInfo>>& Objects);
 	void RenderLogEntry(const FVisualLogEntry& Entry, UCanvas* Canvas);
 
 	AVLogRenderingActor* GetRenderingActor();

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Helpers/PCGGraphParametersHelpers.h"
 
@@ -49,7 +50,8 @@ namespace PCGGraphParametersHelpersPrivate
 
 		ThrowBlueprintException(ErrorMessage);
 
-		if (FPlatformMisc::IsDebuggerPresent())
+		// Automation tests exercise these errors on purpose.
+		if (FPlatformMisc::IsDebuggerPresent() && !GIsAutomationTesting)
 		{
 			ensureMsgf(false, TEXT("%s"), *ErrorMessage.ToString());
 		}
@@ -62,6 +64,7 @@ namespace PCGGraphParametersHelpersPrivate
 	{
 		if (!GraphInterface)
 		{
+			ThrowBlueprintException(InvalidGraphInterfaceError);
 			return T{};
 		}
 

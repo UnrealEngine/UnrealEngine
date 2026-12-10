@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 #include "Render/Viewport/IDisplayClusterViewport.h"
@@ -7,6 +8,7 @@
 
 #include "SceneView.h"
 
+class IDisplayClusterBloom;
 class IDisplayClusterWarpPolicy;
 class UWorld;
 class FViewport;
@@ -65,6 +67,13 @@ public:
 	/** Get viewport manager preview API */
 	virtual IDisplayClusterViewportManagerPreview& GetViewportManagerPreview() = 0;
 	virtual const IDisplayClusterViewportManagerPreview& GetViewportManagerPreview() const = 0;
+
+	/**
+	 * Renders seamless bloom with a bloom shared with other viewport managers from now on, in place of this manager's own,
+	 * which it releases. The caller keeps the bloom and releases it (IDisplayClusterBloom::Release).
+	 * [Game thread func]
+	 */
+	virtual void SetBloom(const TSharedRef<IDisplayClusterBloom, ESPMode::ThreadSafe>& InBloom) = 0;
 
 	/**
 	* Initialize new frame for all viewports on game thread, and update context, render resources with viewport new settings

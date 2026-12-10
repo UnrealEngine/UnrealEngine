@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -8,6 +9,7 @@
 #include "Misc/Guid.h"
 #include "Templates/Casts.h"
 #include "Materials/MaterialFunctionInterface.h"
+#include "Materials/MaterialTranslatorProfile.h"
 #include "StaticParameterSet.h"
 #include "MaterialDomain.h"
 #include "MaterialExpression.h"
@@ -75,8 +77,19 @@ class UMaterialFunction : public UMaterialFunctionInterface
 	uint8 bEnableExecWire_DEPRECATED : 1;
 #endif // WITH_EDITORONLY_DATA
 
-	UPROPERTY(EditAnywhere, Category = MaterialFunction, meta=(DisplayName="Enable new material translator"))
+	UPROPERTY(EditAnywhere, Category = MaterialFunction, meta=(DisplayName="Enable new material translator", EditCondition = "bEnableNewHLSLGeneratorOverridden"))
 	uint8 bEnableNewHLSLGenerator : 1;
+
+	UPROPERTY(EditAnywhere, Category = MaterialFunction, meta = (InlineEditConditionToggle))
+	uint8 bEnableNewHLSLGeneratorOverridden : 1;
+
+	/** When true, MaterialTranslatorProfile overrides the project-wide default translator profile. */
+	UPROPERTY(EditAnywhere, Category = MaterialFunction, meta = (InlineEditConditionToggle))
+	uint8 bMaterialTranslatorProfileOverridden : 1;
+
+	/** Behavioral profile the new material translator follows. When not overridden, the project default (r.Material.Translator.DefaultProfile) applies. Only meaningful when the new material translator is enabled. */
+	UPROPERTY(EditAnywhere, Category = MaterialFunction, meta = (DisplayName = "Material translator profile", EditCondition = "bMaterialTranslatorProfileOverridden"))
+	EMaterialTranslatorProfile MaterialTranslatorProfile = EMaterialTranslatorProfile::Compatibility;
 
 #if WITH_EDITORONLY_DATA
 	/** 
@@ -220,6 +233,7 @@ public:
 	ENGINE_API bool SetTextureParameterValueEditorOnly(FName ParameterName, class UTexture* InValue);
 	ENGINE_API bool SetRuntimeVirtualTextureParameterValueEditorOnly(FName ParameterName, class URuntimeVirtualTexture* InValue);
 	ENGINE_API bool SetSparseVolumeTextureParameterValueEditorOnly(FName ParameterName, class USparseVolumeTexture* InValue);
+	ENGINE_API bool SetToonProfileParameterValueEditorOnly(FName ParameterName, class UToonProfile* InValue);
 	ENGINE_API bool SetFontParameterValueEditorOnly(FName ParameterName, class UFont* InFontValue, int32 InFontPage);
 	ENGINE_API bool SetStaticComponentMaskParameterValueEditorOnly(FName ParameterName, bool R, bool G, bool B, bool A, FGuid OutExpressionGuid);
 	ENGINE_API bool SetStaticSwitchParameterValueEditorOnly(FName ParameterName, bool OutValue, FGuid OutExpressionGuid);

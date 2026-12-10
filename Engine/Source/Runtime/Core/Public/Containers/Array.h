@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -396,35 +397,6 @@ UE_NODEBUG [[nodiscard]] UE_FORCEINLINE_HINT TIndexedContainerIterator<Container
 		SizeType        InitialNum = 0;
 	};
 #endif
-
-
-template <typename ElementType, typename IteratorType>
-struct TDereferencingIterator
-{
-	UE_NODEBUG [[nodiscard]] explicit TDereferencingIterator(IteratorType InIter)
-		: Iter(InIter)
-	{
-	}
-
-	UE_NODEBUG [[nodiscard]] UE_FORCEINLINE_HINT ElementType& operator*() const
-	{
-		return *(ElementType*)*Iter;
-	}
-
-	UE_NODEBUG UE_FORCEINLINE_HINT TDereferencingIterator& operator++()
-	{
-		++Iter;
-		return *this;
-	}
-
-	UE_NODEBUG [[nodiscard]] UE_FORCEINLINE_HINT bool operator!=(const TDereferencingIterator& Rhs) const
-	{
-		return Iter != Rhs.Iter;
-	}
-
-private:
-	IteratorType Iter;
-};
 
 namespace UE::Core::Private
 {

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "NiagaraSimulationStageBase.h"
 #include "NiagaraCompileHashVisitor.h"
@@ -42,6 +43,7 @@ void UNiagaraSimulationStageBase::SetEnabled(bool bInEnabled)
 {
 	if (bEnabled != bInEnabled)
 	{
+		Modify();
 		bEnabled = bInEnabled;
 		RequestRecompile();
 		OnChanged().Broadcast();
@@ -50,7 +52,7 @@ void UNiagaraSimulationStageBase::SetEnabled(bool bInEnabled)
 
 void UNiagaraSimulationStageBase::RequestRecompile()
 {
-	if (!bEnabled)
+	if (!bEnabled && Script != nullptr)
 	{
 		Script->InvalidateCompileResults(TEXT("SimulationStage changed."));
 	}

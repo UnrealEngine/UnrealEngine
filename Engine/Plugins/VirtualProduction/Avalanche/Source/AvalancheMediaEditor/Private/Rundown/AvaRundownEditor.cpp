@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Rundown/AvaRundownEditor.h"
 
@@ -228,7 +229,9 @@ FAvaRundownEditor::~FAvaRundownEditor()
 		FSlateApplication::Get().UnregisterInputPreProcessor(InputProcessor);
 	}
 
-	if (IAvaMediaModule::IsModuleLoaded())
+	// The managed instance cache is released when the media module stops its services (editor shutdown),
+	// which can happen before the rundown editor windows are destroyed.
+	if (IAvaMediaModule::IsModuleLoaded() && IAvaMediaModule::Get().IsManagedInstanceCacheAvailable())
 	{
 		// This is a safety flush to provide the possibility to reset all loaded assets.
 		// This is to force a reload of the assets if they are modified in another editor.

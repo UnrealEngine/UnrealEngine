@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -23,6 +24,7 @@ class FComputeKernelShaderMapId;
 class UComputeKernelSource;
 class FShaderParametersMetadata;
 struct FShaderParametersMetadataAllocations;
+struct FShaderSerializeContext;
 
 /** Stores outputs from the  kernel compile that need to be saved. */
 class FComputeKernelCompilationOutput
@@ -95,7 +97,7 @@ public:
 
 #if WITH_EDITOR
 	/** Appends string representations of this Id to a key string. */
-	void AppendKeyString(FString& OutKeyString) const;
+	void AppendKeyString(EShaderPlatform InShaderPlatform, FString& OutKeyString) const;
 #endif // WITH_EDITOR
 
 	/** Returns true if the requested shader type is a dependency of this shader map Id. */
@@ -110,8 +112,13 @@ class FComputeKernelShaderMapContent : public FShaderMapContent
 private:
 	explicit FComputeKernelShaderMapContent(EShaderPlatform InPlatform) : Super(InPlatform) {}
 
-	/** The kernel's user friendly name */
-	LAYOUT_FIELD(FMemoryImageString, FriendlyName);
+	// NOTE: The kernel's user-friendly name is intentionally NOT stored here. It is derived from the
+	// owning kernel/graph (UComputeGraph::GetOuter()/GetFName()), so for a content-identical kernel that
+	// is shared across multiple owners (e.g. distinct PCG generators producing the same spawner kernel)
+	// it differs by owner while the shader content - and therefore the cache key - is the same. Baking it
+	// into this serialized (content-addressed) value made the DDC value non-deterministic for such shared
+	// kernels. It now lives as a non-serialized, debug-only member on FComputeKernelShaderMap, set live
+	// from the kernel at compile/load time. See FComputeKernelShaderMap::FriendlyName.
 
 	/** The static parameter set that this shader map was compiled with */
 	LAYOUT_FIELD(FComputeKernelShaderMapId, ShaderMapId);
@@ -208,7 +215,10 @@ public:
 #endif
 
 	/** Serializes the shader map. */
+	UE_DEPRECATED(5.9, "Use overload taking a FShaderSerializeContext")
 	bool Serialize(FArchive& Ar);
+
+	bool Serialize(FShaderSerializeContext& Ctx);
 
 #if WITH_EDITOR
 	/** Saves this shader map to the derived data cache. */
@@ -218,7 +228,7 @@ public:
 	// Accessors.
 	const FComputeKernelShaderMapId& GetShaderMapId() const	{ return GetContent()->ShaderMapId; }
 	EShaderPlatform GetShaderPlatform() const				{ return GetContent()->GetShaderPlatform(); }
-	const FMemoryImageString& GetFriendlyName() const		{ return GetContent()->FriendlyName; }
+	const FString& GetFriendlyName() const					{ return FriendlyName; }
 	uint32 GetCompilingId() const							{ return CompilingId; }
 	bool IsCompilationFinalized() const						{ return bCompilationFinalized; }
 	bool CompiledSuccessfully() const						{ return bCompiledSuccessfully; }
@@ -261,6 +271,14 @@ private:
 	// Game-thread only, asserted by check(IsInGameThread()) at every access point.
 	static TMap<TRefCountPtr<FComputeKernelShaderMap>, TArray<FComputeKernelResource*> > ComputeKernelShaderMapsBeingCompiled;
 #endif
+
+	/**
+	 * The kernel's user-friendly name, kept for debugging/logging only. Deliberately a plain (non-serialized)
+	 * member rather than part of the content-addressed shader map content: the name is owner-derived and so
+	 * differs between distinct owners that produce a content-identical kernel, which would make the DDC value
+	 * non-deterministic. It is set live from the owning kernel at compile time and after a DDC load.
+	 */
+	FString FriendlyName;
 
 	/** Uniquely identifies this shader map during compilation, needed for deferred compilation where shaders from multiple shader maps are compiled together. */
 	uint32 CompilingId;

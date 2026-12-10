@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 	RHI.h: Render Hardware Interface definitions.
@@ -75,6 +76,9 @@ RHI_API int32 RHIGetPreferredClearUAVRectPSResourceType(const FStaticShaderPlatf
 // helper to force dump all RHI resource to CSV file
 RHI_API void RHIDumpResourceMemoryToCSV();
 
+// helper to dump a summary of RHI resource usage to the log
+RHI_API void RHIDumpResourceMemoryToLog(int32 NumberOfResourcesToShow);
+
 // helper to check whether rendering to volume textures is supported. This takes both GSupportsVolumeTextureRendering and DDPI entries into account as this is dependent on the preview platform.
 RHI_API bool RHISupportsVolumeTextureRendering(const FStaticShaderPlatform Platform);
 
@@ -94,6 +98,8 @@ struct FRHIResourceStats
 	bool	bUnorderedAccessView = false;
 	bool	bRayTracingAccelerationStructure = false;
 	bool	bHasFlags = false;
+
+	FRHIResourceStats() = default;
 
 	FRHIResourceStats(const FName& InName, const FName& InOwnerName, const FString& InType, const FString& InFlags, const uint64& InSizeInBytes,
 						bool bInResident, bool bInMarkedForDelete, bool bInTransient, bool bInStreaming, bool bInRT, bool bInDS, bool bInUAV, bool bInRTAS, bool bInHasFlags)
@@ -595,6 +601,14 @@ extern RHI_API void RHIDetectAndWarnOfBadDrivers(bool bHasEditorToken);
 // Panic delegate is called when when a fatal condition is encountered within RHI function.
 DECLARE_DELEGATE_OneParam(FRHIPanicEvent, const FName&);
 extern RHI_API FRHIPanicEvent& RHIGetPanicDelegate();
+
+/**
+ * Set by an RHI that may skip draws whose pipeline is still compiling (the WebGPU RHI compiles render pipelines asynchronously);
+ * null otherwise. Called in command order (on the RHI thread, or the render thread in bypass) with true when work whose
+ * result is kept begins (a scene capture rendered once) and false when it ends; the RHI draws everything inside such a scope.
+ * Callers enqueue the call with FRHICommandListBase::EnqueueLambda.
+ */
+extern RHI_API void (*GRHIKeptWorkScopeHook)(bool bBegin);
 
 // Return what the expected number of samplers will be supported by a feature level
 // Note that since the Feature Level is pretty orthogonal to the RHI/HW, this is not going to be perfect

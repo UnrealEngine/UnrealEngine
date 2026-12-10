@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -217,13 +218,14 @@ public:
 	 * Callers must ensure the section's BuildInfo is up-to-date before calling.
 	 * @param InSection The section to finalize.
 	 * @param InMesh The built mesh data (shared ownership for transformer pipeline).
-	 * @param InChannels Pre-built channel data (texture, texcoord metrics, table).
+	 * @param InChannels Pre-built channel data (texture, texcoord metrics, table), or invalid when the
+	 *                   build variant has bBuildChannelResources disabled and no channel texture exists.
 	 * @param InModifierGroup The modifier group for this section.
 	 */
-	UE_API void ApplyBuiltMeshToSection(MeshPartition::ACompiledSection*				InSection,
-										TSharedPtr<const MeshPartition::FMeshData>		InMesh,
-										const MeshPartition::FSectionChannels&			InChannels,
-										const MeshPartition::FModifierGroup&			InModifierGroup);
+	UE_API void ApplyBuiltMeshToSection(MeshPartition::ACompiledSection*					InSection,
+										TSharedPtr<const MeshPartition::FMeshData>			InMesh,
+										TSharedPtr<const MeshPartition::FSectionChannels>	InChannels,
+										const MeshPartition::FModifierGroup&				InModifierGroup);
 
 	/**
 	* Called when a modifier contributing to the MegaMesh changed. Will invalidate and trigger a rebuilt of changed areas.
@@ -385,7 +387,7 @@ public:
 	/** Search all active preview section builds and check if a given modifier is participating in one or more builds. */
 	UE_API bool IsModifierParticipatingInActivePreviewSectionBuild(const MeshPartition::UModifierComponent* InModifier) const;
 
-	/** Check if any of the preview section builds are running. */
+	/** True if any preview section build is running, queued, or pending modifier-list reconciliation. */
 	UE_API bool IsAnyPreviewSectionBuildActive() const;
 
 	/** Re-initializes the group registry with the provided modifier groups. */

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -50,8 +51,8 @@ public:
 	GENERATED_BODY()
 
 	UFUNCTION(BlueprintPure, Category = "Sequencer Editor", meta=(ScriptMethod))
-	static FString GetLabel(const FSequencerViewModelScriptingStruct& ViewModel);
+	static SEQUENCERCORE_API FString GetLabel(const FSequencerViewModelScriptingStruct& ViewModel);
 
 	UFUNCTION(BlueprintPure, Category = "Sequencer Editor", meta = (ScriptMethod))
-	static FString GetPath(const FSequencerViewModelScriptingStruct& ViewModel);
+	static SEQUENCERCORE_API FString GetPath(const FSequencerViewModelScriptingStruct& ViewModel);
 };

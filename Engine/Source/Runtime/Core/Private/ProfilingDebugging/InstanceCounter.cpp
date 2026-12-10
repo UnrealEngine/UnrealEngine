@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "ProfilingDebugging/InstanceCounter.h"
 #include "Misc/ScopeLock.h"
@@ -61,7 +62,7 @@ void FInstanceCountingObject::IncrementStats()
 
 	if (DoLog)
 	{
-		UE_LOG(LogInstanceCount, Log, TEXT("Constructed %s at 0x%08" UPTRINT_X_FMT ", count=%d"), *Name.ToString(), this, Count);
+		UE_LOG(LogInstanceCount, Log, TEXT("Constructed %s at 0x%08" UPTRINT_X_FMT ", count=%d"), *Name.ToString(), (UPTRINT)this, Count) /* An integer for %l */;
 	}
 }
 
@@ -81,7 +82,7 @@ void FInstanceCountingObject::DecrementStats()
 
 	if (DoLog)
 	{
-		UE_LOG(LogInstanceCount, Log, TEXT("Destructed %s at 0x%08" UPTRINT_X_FMT ", count=%d"), *Name.ToString(), this, Count);
+		UE_LOG(LogInstanceCount, Log, TEXT("Destructed %s at 0x%08" UPTRINT_X_FMT ", count=%d"), *Name.ToString(), (UPTRINT)this, Count) /* An integer for %l */;
 	}
 }
 

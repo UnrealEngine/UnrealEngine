@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 
 #pragma once
@@ -79,6 +80,16 @@ public:
 	 * If there is no valid asset material slot overlay material, a null entry will be set for the material slot overlay material.
 	 */
 	ENGINE_API void GetMaterialSlotsOverlayMaterial(TArray<TObjectPtr<class UMaterialInterface>>& OutMaterialSlotOverlayMaterials) const;
+
+	/**
+	 * Apply the given overlay materials to the first Min(Num, GetNumMaterials()) material slots, precaching PSOs and updating the render state once.
+	 * Never shrinks the array - use EmptyMaterialSlotsOverlayMaterial() to clear.
+	 */
+	ENGINE_API void ApplyMaterialSlotsOverlayMaterial(const TArray<TObjectPtr<class UMaterialInterface>>& NewMaterialSlotsOverlayMaterial);
+
+	/** Empty the material slots overlay materials used by this instance. */
+	UFUNCTION(BlueprintCallable, Category="Rendering|Material")
+	ENGINE_API void EmptyMaterialSlotsOverlayMaterial();
 
 #if WITH_EDITOR
 	/*

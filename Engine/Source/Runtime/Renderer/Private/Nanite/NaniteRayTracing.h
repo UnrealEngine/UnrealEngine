@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -11,9 +12,11 @@
 #include "RenderGraphResources.h"
 #include "RenderGraphUtils.h"
 #include "RHIGPUReadback.h"
+#include "Nanite/NaniteQualityScaling.h"
 #include "Rendering/NaniteResources.h"
 
 #include "MeshPassProcessor.h"
+#include "RayTracingInstanceBufferUtil.h"
 #include "InstanceCulling/InstanceCullingLoadBalancer.h"
 
 #include "Experimental/Containers/SherwoodHashTable.h"
@@ -41,32 +44,28 @@ namespace Nanite
 
 		void Add(FPrimitiveSceneInfo* SceneInfo);
 		void Remove(FPrimitiveSceneInfo* SceneInfo);
-		void AddVisiblePrimitive(const FPrimitiveSceneInfo* SceneInfo);
+		
+		void AddVisiblePrimitives(const FViewInfo& View, TConstArrayView<const FPrimitiveSceneInfo*> SceneInfos);
 
-		void RequestUpdates(const TMap<uint32, uint32>& InUpdateRequests, const TSet<FPageInfo>& InInstalledPages, const TSet<FPageInfo>& InUninstalledPages);
+		void PostSceneUpdate(FRDGBuilder& GraphBuilder);
+		void PostStreamingUpdate(FRDGBuilder& GraphBuilder);
 
-		void Update(FRHICommandListBase& RHICmdList);
+		void PreRender(FRDGBuilder& GraphBuilder, FSceneUniformBuffer& SceneUniformBuffer, FIntPoint RasterTextureSize);
+		void PostRender(FRDGBuilder& GraphBuilder);
 
-		void UpdateStreaming(FRDGBuilder& GraphBuilder, TConstArrayView<FViewInfo> Views, FSceneUniformBuffer& SceneUniformBuffer, FIntPoint RasterTextureSize);
-
-		// Dispatch compute shader to stream out mesh data for resources with update requests.
-		void ProcessUpdateRequests(FRDGBuilder& GraphBuilder, FSceneUniformBuffer& SceneUniformBuffer);
-
-		// Commit pending BLAS builds. This allocates a transient scratch buffer internally.
-		bool ProcessBuildRequests(FRDGBuilder& GraphBuilder);
-
-		void PostRender();
+		void RenderDebugInfo(FRDGBuilder& GraphBuilder);
 
 		void EndFrame();
+
+		void AddInstancesToScene(FRDGBuilder& GraphBuilder, const FRayTracingInstanceStreamData& StreamData, const FRayTracingInstanceBufferBuildParams& Params, FSceneUniformBuffer& SceneUniformBuffer);
+
+		uint32 GetNumAppendInstances() const;
+
+		bool ProcessBuildRequests(FRDGBuilder& GraphBuilder);
 
 		FRDGBufferSRV* GetAuxiliaryDataSRV(FRDGBuilder& GraphBuilder) const
 		{
 			return GraphBuilder.CreateSRV(GraphBuilder.RegisterExternalBuffer(AuxiliaryDataBuffer));
-		}
-
-		FRDGBufferSRV* GetBLASDataSRV(FRDGBuilder& GraphBuilder) const
-		{
-			return GetRayTracingMode() == ERayTracingMode::CLAS && BLASDataBuffer.IsValid() ? GraphBuilder.CreateSRV(GraphBuilder.RegisterExternalBuffer(BLASDataBuffer)) : nullptr;
 		}
 
 		// Returns acceleration structure buffers that the TLAS build implicitly reads via GPU virtual addresses.
@@ -78,17 +77,15 @@ namespace Nanite
 
 		bool CheckModeChanged();
 
-		TRDGUniformBufferRef<FNaniteRayTracingUniformParameters> GetUniformBuffer() const
-		{
-			return UniformBuffer;
-		}
+		void OnModeChanged();
 
-		FRHIUniformBuffer* GetUniformBufferRHI(FRDGBuilder& GraphBuilder)
-		{
-			return GraphBuilder.ConvertToExternalUniformBuffer(GetUniformBuffer());
-		}
+		// Fills the scene independent part of the uniform parameters.
+		void SetUniformParameters(FRDGBuilder& GraphBuilder, bool bShouldRenderNanite, FNaniteRayTracingUniformParameters& OutParameters) const;
 
-		void UpdateUniformBuffer(FRDGBuilder& GraphBuilder, bool bShouldRenderNanite);
+		UE_DEPRECATED(6.0, "Only kept for the deprecated GetPublicGlobalRayTracingUniformBuffer().")
+		void SetLastUniformBuffer(TRDGUniformBufferRef<FNaniteRayTracingUniformParameters> InUniformBuffer) { LastUniformBuffer = InUniformBuffer; }
+		UE_DEPRECATED(6.0, "Only kept for the deprecated GetPublicGlobalRayTracingUniformBuffer().")
+		TRDGUniformBufferRef<FNaniteRayTracingUniformParameters> GetLastUniformBuffer() const { return LastUniformBuffer; }
 
 	private:
 		class FClusterStreamOutBuffers
@@ -96,7 +93,7 @@ namespace Nanite
 		public:
 			FClusterStreamOutBuffers(uint32 MaxClusters);
 
-			void Initialize(FRDGBuilder& GraphBuilder);
+			void Initialize(FRDGBuilder& GraphBuilder, uint32 InMaxGeometryIndex, uint32 InMaxUniqueGeometryCount);
 			void RequestScratch(FRDGBuilder& GraphBuilder, uint32 Size);
 			void RequestStaging(FRDGBuilder& GraphBuilder, uint32 Size);
 			void Cleanup();
@@ -118,17 +115,39 @@ namespace Nanite
 			FRDGBufferRef StagingBuffer;
 
 		private:
+
+			uint32 MaxGeometryIndex = 0;
+			uint32 MaxUniqueGeometryCount = 1;
+
 			// Keep consistent sizes for these buffers frame to frame to avoid thrashing the buffer pool
 			uint32 ScratchSize = 0;
 			uint32 StagingSize = 0;
+
+			bool bUpdateClusterBuildOpSize = true;
 		};
+
+		// Identifies which per-part capacity a readback entry belongs to.
+		// The cut request layout is rebuilt every frame, so results are matched by geometry identity instead of request index.
+		struct FBLASClusterCountRequestSnapshot
+		{
+			uint32 RuntimeResourceID = 0;
+			uint32 GeometryGeneration = 0;
+			uint32 BLASIndex = 0;
+			uint32 MaxClusters = 0;
+		};
+
+		void RequestUpdates(const TMap<uint32, uint32>& InUpdateRequests, const TSet<FPageInfo>& InInstalledPages, const TSet<FPageInfo>& InUninstalledPages);
+		FRDGBufferRef PreparePackedNaniteViewsBuffer(FRDGBuilder& GraphBuilder, FIntPoint RasterTextureSize);
 
 		void ProcessPendingSegmentMappingUploads(FRDGBuilder& GraphBuilder);
 		void ProcessUpdateRequestsModeStreamOut(FRDGBuilder& GraphBuilder, FSceneUniformBuffer& SceneUniformBuffer);
 		void ProcessUpdateRequestsModeCLAS(FRDGBuilder& GraphBuilder, FSceneUniformBuffer& SceneUniformBuffer);
+		void UpdateStreaming(FRDGBuilder& GraphBuilder, FSceneUniformBuffer& SceneUniformBuffer, FIntPoint RasterTextureSize);
 
 		void ResizeCLASBufferIfNeeded(FRDGBuilder& GraphBuilder);
 		void ResizeBLASCacheIfNeeded(FRDGBuilder& GraphBuilder);
+
+		void UpdateCLASMaxSize();
 
 		void StreamOutClusters(
 			FRDGBuilder& GraphBuilder,
@@ -138,48 +157,87 @@ namespace Nanite
 			FRDGBufferRef ResourceAddressesBuffer,
 			FRDGBufferRef SegmentMappingBuffer);
 
+		// Resizes ReferenceErrorsBuffer to cover every root page and resets all entries to the clear value.
+		FRDGBufferRef ResetReferenceErrors(FRDGBuilder& GraphBuilder);
+
 		void CalculateReferenceErrors(
 			FRDGBuilder& GraphBuilder,
 			FSceneUniformBuffer& SceneUniformBuffer,
 			FRDGBufferSRVRef PackedNaniteViews,
 			const FRayTracingLoadBalancer::FGPUData& LoadBalancerGPUData);
 
-		void BuildCLASForPages(FRDGBuilder& GraphBuilder,
-							   const TArray<FPageInfo>& Pages,
-							   FRDGBufferRef ResourceAddressesBufferRDG);
+		void BuildCLASForPages(
+			FRDGBuilder& GraphBuilder,
+			const TArray<FPageInfo>& Pages,
+			FRDGBufferRef ResourceAddressesBufferRDG,
+			FRDGBufferRef PageAllocationResultsBuffer,
+			uint32 MaxPageAllocationResults,
+			uint32 BaseResultIndex);
 
-		void ProcessPendingInstalledPages(FRDGBuilder& GraphBuilder);
-		void ProcessPendingUninstalledPages(FRDGBuilder& GraphBuilder);
-		void ProcessPendingCLASBuildPages(FRDGBuilder& GraphBuilder);
+		void ProcessPagesPendingAdd(FRDGBuilder& GraphBuilder);
+		void ProcessPagesPendingRemove(FRDGBuilder& GraphBuilder);
+		void ProcessPagesPendingCLASBuild(FRDGBuilder& GraphBuilder);
+		void ProcessReadbackResults(FRDGBuilder& GraphBuilder);
+		void ProcessBLASClusterCountReadbacks();
+		void EnqueueBLASClusterCountReadback(FRDGBuilder& GraphBuilder, FRDGBufferRef BLASClusterCountBuffer, TArray<FBLASClusterCountRequestSnapshot> Requests);
 		void ProcessPendingPages(FRDGBuilder& GraphBuilder);
+		void UpdateRayTracingQualityScale();
+		void ReclaimCLASIfNeeded(FRDGBuilder& GraphBuilder);
+		void EnqueueCLASAllocatorReadback(FRDGBuilder& GraphBuilder);
 		void UpdateBLAS(FRDGBuilder& GraphBuilder);
 		void DebugModeCLAS(FRDGBuilder& GraphBuilder);
-		void ResetPageInstallationState();
+		void ResetPageState(FRDGBuilder& GraphBuilder);
+		void VerifyState();
 
-		uint32 GetRequestedCLASAllocationSize() const;
+		uint32 GetRequestedCLASBlockSize() const;
 		uint32 GetMaxPageInstallBatchSize() const;
+
+		uint32 GetEstimatedNumBlocksForClusters(uint32 NumClusters) const;
+		uint32 GetAverageBlocksPerPage() const;
 
 		struct FInternalData
 		{
 			TSet<FPrimitiveSceneInfo*> Primitives;
 			uint32 RuntimeResourceID;
+			uint32 GeometryGeneration = 0;
 			uint32 HierarchyOffset;
+			uint32 AssemblyTransformOffset;
 			uint32 NumClusters;
 			uint32 NumNodes;
 			uint32 NumVertices;
 			uint32 NumTriangles;
 			uint32 NumMaterials;
 			uint32 NumSegments;
-
-			bool bAssembly;
+			uint32 NumAssemblyTransforms;
 
 			uint32 NumResidentClusters;
 			uint32 NumResidentClustersUpdate;
+
+			// Upper bound of the clusters any cut request of this geometry can emit (see FResources::MaxRayTracingCutClusters).
+			uint32 MaxCutClusters = 0;
+
+			TArray<uint32> BLASClusterCapacities;
 
 			uint32 PrimitiveId;
 
 			TArray<uint32> SegmentMapping;
 			uint32 SegmentMappingOffset = INDEX_NONE;
+
+			uint32 BLASDataOffset = INDEX_NONE;
+
+			// Number of BLAS build slots this geometry needs.
+			// Slot 0 is the base geometry (clusters with no assembly transform).
+			// Slots 1..NumAssemblyTransforms are the instanced parts.
+			uint32 GetNumBLAS() const { return 1u + NumAssemblyTransforms; }
+
+			// Offset to store in the primitive shader data.
+			uint32 GetPrimitiveShaderDataOffset() const
+			{
+				// The GPUScene field is shared between the mutually exclusive ray tracing modes:
+				// - StreamOut: auxiliary (per-triangle) data offset;
+				// - CLAS: BLAS data index;
+				return GetRayTracingMode() == ERayTracingMode::CLAS ? BLASDataOffset : AuxiliaryDataOffset;
+			}
 
 			FDebugName DebugName;
 
@@ -202,15 +260,26 @@ namespace Nanite
 		TMap<uint32, uint32> ResourceToRayTracingIdMap;
 		TSparseArray<FInternalData*> Geometries;
 
-		TSet<uint32> UpdateRequests;
+		struct FVisiblePrimitive
+		{
+			const FPrimitiveSceneInfo* SceneInfo;
+			uint32 ViewIndex;
+		};
+
 		TSet<uint32> VisibleGeometries;
-		TSet<const FPrimitiveSceneInfo*> VisiblePrimitives;
 
-		TSet<uint32> PendingRemoves;
+		// Views with at least one visible primitive this frame, indexed by FVisiblePrimitive::ViewIndex.
+		TArray<const FViewInfo*> VisibleViews;
 
-		TSet<FPageInfo> PendingInstalledPages;
-		TSet<FPageInfo> PendingUninstalledPages;
-		TSet<FPageInfo> PendingCLASBuildPages;
+		// One entry per (view, primitive) pair since each view's TLAS only contains its own instances.
+		TArray<FVisiblePrimitive> VisiblePrimitives;
+
+		TSet<uint32> GeometriesPendingUpdate;
+		TSet<uint32> GeometriesPendingRemove;
+
+		TSet<FPageInfo> PagesPendingAdd;
+		TSet<FPageInfo> PagesPendingRemove;
+		TSet<FPageInfo> PagesPendingCLASBuild;
 
 		TRefCountPtr<FRDGPooledBuffer> AuxiliaryDataBuffer;
 		FSpanAllocator AuxiliaryDataAllocator;
@@ -225,6 +294,9 @@ namespace Nanite
 		FRDGScatterUploadBuffer SegmentMappingUploadBuffer;
 		TSet<uint32> PendingSegmentMappingUpload;
 		uint32 PendingSegmentMappingUploadCount = 0;
+
+		uint32 MaxGeometryIndex = 0;
+		uint32 MaxUniqueGeometryCount = 1;
 
 		TRefCountPtr<FRDGPooledBuffer> ReferenceErrorsBuffer;
 
@@ -245,50 +317,108 @@ namespace Nanite
 
 		TSharedPtr<FNaniteRayTracingBLASCache> BLASCache;
 
-		uint32 CLASMaxSize = 0;		// Max driver-reported CLAS size
-		uint32 CLASPoolAllocationSize = 0;
-		uint32 CLASPoolSize = 0;
-		uint32 CLASBufferAllocatedSize = 0;
-		bool bCLASBufferFull = false;
+		uint32 CLASMaxSize = 0; // Max driver-reported CLAS size
+		uint32 CLASMaxSizeMaxGeometryIndex = 0;
+		uint32 CLASMaxSizeMaxUniqueGeometryCount = 1;
+
+		uint32 CLASPoolBlockSize = 0;
+		uint32 CLASPoolNumBlocks = 0;
+		uint32 CLASNumRequiredBlocks = 0;
+		uint32 CLASNumBlocksAllocated = 0;
+		uint32 CLASNumPagesAllocated = 0;
+		uint32 CLASNumClustersInRequiredBlocks = 0;
+
+		uint32 CLASNumRootClusters = 0;
+
+		// Sum of blocks reserved by builds that have been dispatched but whose allocation result has not landed.
+		uint32 CLASNumReservedBlocksInFlight = 0;
+
+		// set of GPUPageIndices that failed allocation
+		TSet<uint32> PagesFailedAllocation;
+
+		uint32 NumPagesDeferredForCLASBudget = 0;
+		uint32 MaxDeferredPageBlocks = 0;
+		uint32 CLASNumDeferredClusters = 0;
+		uint32 EstimatedPageBlocksHighWaterMark = 0;
+
+		FQualityScalingManager QualityScalingManager;
+		float QualityScaleFactor = 1.0f;
 
 		TRefCountPtr<FRDGPooledBuffer> BLASStagingBuffer;
 
 		TRefCountPtr<FRDGPooledBuffer> BLASDataBuffer;
+		FSpanAllocator BLASDataAllocator;
+
+		TRefCountPtr<FRDGPooledBuffer> ResourceDataBuffer;
+
+		// True while at least one registered geometry has assembly transforms.
+		bool bHasAssemblyGeometries = false;
 
 		uint32 MaxGPUPageIndex = 0;
-		uint32 MaxRuntimeResourceId = 0;
+		uint32 MaxRootPageIndex = 0;
 
-		struct FInstalledPage
+		struct FPageData
 		{
-			uint32 BaseIndex;
-			uint32 NumClusters;
-			uint32 RuntimeResourceID;
+			uint32 BaseCLASDataIndex = MAX_uint32;
+			uint32 NumClusters = 0;
+			uint32 RuntimeResourceID = MAX_uint32;
+
+			uint32 NumAllocatedBlocks = 0;	// blocks currently held; 0 while the CLAS allocation has failed or not completed
+			uint32 NumRequiredBlocks = 0;	// blocks the page needs; valid even when the allocation failed
+			uint32 NumReservedBlocks = 0;	// blocks reserved at dispatch, released when the allocation result lands
+
+			bool bIsRootPage = false;
 		};
 
-		TMap<uint32, FInstalledPage> InstalledPages;
+		TMap<uint32, FPageData> PageDataMap;
+
+		// Version of each GPUPageIndex. Bumped on every install and uninstall. Used to skip stale readback data.
+		TMap<uint32, uint32> GPUPageIndexToVersion;
 
 		struct FCLASReadbackData
 		{
 			FRHIGPUBufferReadback* ReadbackBuffer = nullptr;
-			uint32 AllocationSize = 0;
-			uint32 PoolSize = 0;
+			uint32 BlockSize = 0;
+			uint32 PoolNumBlocks = 0;
+			uint32 NumBlocksAllocated = 0;
 		};
 
 		TArray<FCLASReadbackData> CLASReadbackDatas;
 		uint32 CLASReadbackBuffersWriteIndex = 0;
 		uint32 CLASReadbackBuffersNumPending = 0;
+		bool bPendingCLASAllocatorReadback = false;
 
-		struct FReadbackData
+		struct FBLASClusterCountReadbackData
+		{
+			FRHIGPUBufferReadback* ReadbackBuffer = nullptr;
+			TArray<FBLASClusterCountRequestSnapshot> Requests;
+		};
+
+		TArray<FBLASClusterCountReadbackData> BLASClusterCountReadbackDatas;
+		uint32 BLASClusterCountReadbackBuffersWriteIndex = 0;
+		uint32 BLASClusterCountReadbackBuffersNumPending = 0;
+
+		struct FPageAllocationReadbackData
+		{
+			FRHIGPUBufferReadback* ReadbackBuffer = nullptr;
+			uint32 NumDispatchedPages = 0;
+		};
+
+		TArray<FPageAllocationReadbackData> PageAllocationReadbackDatas;
+		uint32 PageAllocationReadbackBuffersWriteIndex = 0;
+		uint32 PageAllocationReadbackBuffersNumPending = 0;
+
+		struct FStreamOutReadbackData
 		{
 			FRHIGPUBufferReadback* MeshDataReadbackBuffer = nullptr;
 			uint32 NumMeshDataEntries = 0;
 
-			TArray<uint32> EntryGeometryId;
+			TArray<uint32> RequestGeometryIds;
 		};
 
-		TArray<FReadbackData> ReadbackBuffers;
-		uint32 ReadbackBuffersWriteIndex;
-		uint32 ReadbackBuffersNumPending;
+		TArray<FStreamOutReadbackData> StreamOutReadbackBuffers;
+		uint32 StreamOutReadbackBuffersWriteIndex = 0;
+		uint32 StreamOutReadbackBuffersNumPending = 0;
 
 		// Geometries to be built this frame
 		TArray<uint32> ScheduledBuilds;
@@ -297,10 +427,14 @@ namespace Nanite
 		// Geometries pending BLAS build due to r.RayTracing.Nanite.MaxBlasBuildsPerFrame throttling
 		TArray<FPendingBuild> PendingBuilds;
 
+		uint32 MaxAppendInstances = 0;
+		uint32 NextGeometryGeneration = 1;
+
 		FRDGBufferRef StatsBufferRDG = nullptr;
 		FRDGBufferUAVRef StatsBufferUAV = nullptr;
 
-		TRDGUniformBufferRef<FNaniteRayTracingUniformParameters> UniformBuffer;
+		// Only kept for the deprecated GetPublicGlobalRayTracingUniformBuffer().
+		TRDGUniformBufferRef<FNaniteRayTracingUniformParameters> LastUniformBuffer;
 
 		const uint32 MaxReadbackBuffers = 4;
 
@@ -324,6 +458,10 @@ namespace Nanite
 	};
 
 	extern RENDERER_API TGlobalResource<FRayTracingManager> GRayTracingManager;
+
+	// Uniform buffer of the scene renderer active in GraphBuilder. Returns a default one when no scene renderer with Nanite ray tracing state is active.
+	TRDGUniformBufferRef<FNaniteRayTracingUniformParameters> GetRayTracingUniformBuffer(FRDGBuilder& GraphBuilder);
+	FRHIUniformBuffer* GetRayTracingUniformBufferRHI(FRDGBuilder& GraphBuilder);
 
 } // namespace Nanite
 

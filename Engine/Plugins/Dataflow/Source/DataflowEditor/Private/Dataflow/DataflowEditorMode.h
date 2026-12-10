@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -130,6 +131,7 @@ private:
 	UE_API virtual void Exit() override;
 	UE_API virtual void ModeTick(float DeltaTime) override;
 	UE_API virtual bool ShouldToolStartBeAllowed(const FString& ToolIdentifier) const override;
+	UE_API virtual EEditAction::Type GetActionDragDuplicate() override;
 	UE_API virtual void OnToolStarted(UInteractiveToolManager* Manager, UInteractiveTool* Tool) override;
 	UE_API virtual void OnToolEnded(UInteractiveToolManager* Manager, UInteractiveTool* Tool) override;
 	UE_API virtual void CreateToolkit() override;

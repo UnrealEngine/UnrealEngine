@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Components/InputComponent.h"
 #include "GameFramework/PlayerController.h"
@@ -26,8 +27,6 @@ UInputComponent::UInputComponent( const FObjectInitializer& ObjectInitializer )
 
 void UInputComponent::ConditionalBuildKeyMap(UPlayerInput* PlayerInput)
 {
-	TRACE_CPUPROFILER_EVENT_SCOPE(UInputComponent::ConditionalBuildKeyMap);
-	
 	if (!ensure(PlayerInput))
 	{
 		return;
@@ -56,6 +55,10 @@ void UInputComponent::ConditionalBuildKeyMap(UPlayerInput* PlayerInput)
 
 		CachedInfoToPopulate = nullptr;
 	}
+
+	// Only trace the rebuild path. The early-out above runs once per InputComponent
+	// per frame and is a uint32 compare; tracing it adds noise without signal.
+	TRACE_CPUPROFILER_EVENT_SCOPE(UInputComponent::ConditionalBuildKeyMap);
 
 	if (CachedInfoToPopulate == nullptr)
 	{

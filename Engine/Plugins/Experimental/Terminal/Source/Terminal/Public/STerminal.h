@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -11,6 +12,9 @@
 class ITerminalSession;
 class SScrollBar;
 struct FTerminalColorScheme;
+class FTerminalTextInputMethodContext;
+class ITextInputMethodChangeNotifier;
+class ITextInputMethodSystem;
 
 /** Fired on the game thread after the terminal consumes a non-empty chunk of session output. */
 DECLARE_MULTICAST_DELEGATE_OneParam(FOnTerminalOutputReceived, int32 /* NumBytes */);
@@ -24,12 +28,15 @@ DECLARE_MULTICAST_DELEGATE_OneParam(FOnTerminalOutputReceived, int32 /* NumBytes
 class STerminal : public SLeafWidget
 {
 	friend class FSTerminalSpec;
+	friend class FTerminalTextInputMethodContext;
 
 public:
 
 	SLATE_BEGIN_ARGS(STerminal)
+		: _EnableKittyKeyboardDisambiguation(false)
 	{}
 		SLATE_ARGUMENT(TSharedPtr<SScrollBar>, ExternalScrollbar)
+		SLATE_ARGUMENT(bool, EnableKittyKeyboardDisambiguation)
 	SLATE_END_ARGS()
 
 	TERMINAL_API void Construct(const FArguments& InArgs);
@@ -61,6 +68,7 @@ public:
 	TERMINAL_API virtual FReply OnMouseMove(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
 	TERMINAL_API virtual FReply OnMouseWheel(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
 	TERMINAL_API virtual FReply OnMouseButtonDoubleClick(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
+	TERMINAL_API virtual void OnMouseCaptureLost(const FCaptureLostEvent& CaptureLostEvent) override;
 	virtual bool SupportsKeyboardFocus() const override { return true; }
 	TERMINAL_API virtual FReply OnFocusReceived(const FGeometry& MyGeometry, const FFocusEvent& InFocusEvent) override;
 	TERMINAL_API virtual void OnFocusLost(const FFocusEvent& InFocusEvent) override;
@@ -105,8 +113,27 @@ private:
 	/** Paint text with monospace-safe batching, underline, and strikethrough. */
 	void PaintText(const FGeometry& AllottedGeometry, FSlateWindowElementList& OutDrawElements, int32 LayerId) const;
 
-	/** Paint foreground overlays (selection highlight, cursor). */
+	/** Paint the overlays drawn above the cell text (selection, IME pre-edit, cursor). */
 	void PaintForeground(const FGeometry& AllottedGeometry, FSlateWindowElementList& OutDrawElements, int32 LayerId) const;
+
+	/** Paint the in-progress IME composition (pre-edit) string inline at the cursor, underlined, appending to OutDrawElements.
+	 *  Returns the column just past the drawn pre-edit, or INDEX_NONE when nothing is drawn. */
+	int32 PaintComposition(const FGeometry& AllottedGeometry, FSlateWindowElementList& OutDrawElements, int32 LayerId) const;
+
+	/** Paint Text's glyphs on the cell grid of the cursor row from StartColumn, appending to OutDrawElements. */
+	void PaintCompositionGlyphs(
+		const FGeometry& AllottedGeometry,
+		FSlateWindowElementList& OutDrawElements,
+		int32 LayerId,
+		FStringView Text,
+		int32 StartColumn,
+		FLinearColor Color) const;
+
+	/** Number of cells the IME composition string occupies (wide characters count as two), 0 when not composing. */
+	TERMINAL_API int32 GetCompositionCellCount() const;
+
+	/** Column where the inline pre-edit starts: the cursor column, pulled left when the pre-edit would overflow the row. */
+	int32 GetCompositionStartColumn() const;
 
 	/** Compute the effective foreground color for a cell, applying inverse, bold, and dim. */
 	static FColor ComputeForegroundColor(const FTerminalCell& Cell);
@@ -135,6 +162,13 @@ private:
 	 *  paste sequences when the parser is in bracketed-paste mode. Returns a handled reply when the
 	 *  event matched the paste shortcut; empty otherwise. */
 	TERMINAL_API TOptional<FReply> HandlePasteShortcut(const FKeyEvent& InKeyEvent, bool bCopyPasteModifier);
+
+	/** Encode a string as UTF-8 and write it to the session's input (no trailing carriage return). */
+	void SendTextToSession(const FString& Text);
+
+	/** Register/activate/deactivate/unregister the IME text-input context with the platform's text input system. */
+	void RegisterTextInputMethodContext();
+	void UnregisterTextInputMethodContext();
 
 	/** Core terminal components. */
 	FTerminalBuffer Buffer;
@@ -187,4 +221,28 @@ private:
 	bool bHasFocus = false;
 	bool bSelecting = false;
 	bool bHasSelection = false;
+	bool bRectangularSelection = false;
+	bool bLocalSelectionOwnsMouse = false;
+	bool bEnableKittyKeyboardDisambiguation = false;
+
+	/** IME text-input context registered with the platform text input system while the terminal has focus. */
+	TSharedPtr<FTerminalTextInputMethodContext> TextInputContext;
+	TSharedPtr<ITextInputMethodChangeNotifier> TextInputNotifier;
+	ITextInputMethodSystem* TextInputMethodSystem = nullptr;
+	bool bTextInputContextRegistered = false;
+
+	/** IME composition state. CompositionText is empty when not composing. */
+	FString CompositionText;
+	/** Cached CountCells of CompositionText, refreshed wherever CompositionText changes; read through GetCompositionCellCount. */
+	int32 CompositionCellCount = 0;
+	uint32 CompositionSelectionBegin = 0;
+	uint32 CompositionSelectionLength = 0;
+	bool bIsComposingText = false;
+	/** Set when an in-flight composition is cancelled (e.g. on focus loss) so EndComposition
+	 *  discards the pre-edit instead of committing a half-composed string to the shell. */
+	bool bCompositionCancelled = false;
+	/** True while the next OnKeyDown may be the key that ended a composition. */
+	bool bPendingCompositionEndKey = false;
+	/** GFrameCounter when the last composition ended; MAX_uint64 until the first composition ends. */
+	uint64 LastCompositionEndFrame = MAX_uint64;
 };

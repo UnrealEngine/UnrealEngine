@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "TrackEditors/CameraShakeSourceShakeTrackEditor.h"
 
@@ -278,7 +279,7 @@ UMovieSceneTrack* FCameraShakeSourceShakeTrackEditor::AddTrack(UMovieScene* Focu
 		// If it's a trigger track, auto-add an infinite section in which we can place our trigger keyframes.
 		UMovieSceneSection* NewSection = ShakeTrack->CreateNewSection();
 		NewSection->SetRange(TRange<FFrameNumber>::All());
-		ShakeTrack->AddSection(*NewSection);
+		ShakeTrack->UMovieSceneTrack::AddSection(*NewSection);
 	}
 
 	return NewTrack;

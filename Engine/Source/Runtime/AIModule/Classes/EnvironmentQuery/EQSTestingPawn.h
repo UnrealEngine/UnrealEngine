@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -63,6 +64,9 @@ class AEQSTestingPawn : public ACharacter, public IEQSQueryResultSourceInterface
 
 	UPROPERTY(Category = EQS, EditAnywhere)
 	uint32 bRunQueryOnSelectionChanged : 1;
+
+	UPROPERTY(Category = EQS, EditAnywhere)
+	uint32 bDrawItemOrientation : 1;
 
 	UPROPERTY(Category=EQS, EditAnywhere)
 	TEnumAsByte<EEnvQueryRunMode::Type> QueryingMode;

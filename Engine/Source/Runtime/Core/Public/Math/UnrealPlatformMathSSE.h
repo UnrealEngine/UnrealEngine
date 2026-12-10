@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -23,49 +24,24 @@ namespace SSE
 {
 	FORCEINLINE float InvSqrt(float InValue)
 	{
+		//check( InValue > 0.f );
+
 		const __m128 One = _mm_set_ss(1.0f);
 		const __m128 Y0 = _mm_set_ss(InValue);
 		const __m128 X0 = _mm_sqrt_ss(Y0);
 		const __m128 R0 = _mm_div_ss(One, X0);
-		float temp;
-		_mm_store_ss(&temp, R0);
-		return temp;
+		return _mm_cvtss_f32(R0);
 	}
 
 	FORCEINLINE double InvSqrt(double InValue)
 	{
+		//check( InValue > 0.0 );
+
 		const __m128d One = _mm_set_sd(1.0);
 		const __m128d Y0 = _mm_set_sd(InValue);
 		const __m128d X0 = _mm_sqrt_sd(One, Y0);
 		const __m128d R0 = _mm_div_sd(One, X0);
-		double temp;
-		_mm_store_sd(&temp, R0);
-		return temp;
-	}
-
-	FORCEINLINE float InvSqrtEst(float F)
-	{
-		// Performs one pass of Newton-Raphson iteration on the hardware estimate
-		const __m128 fOneHalf = _mm_set_ss(0.5f);
-		__m128 Y0, X0, X1, FOver2;
-		float temp;
-
-		Y0 = _mm_set_ss(F);
-		X0 = _mm_rsqrt_ss(Y0);	// 1/sqrt estimate (12 bits)
-		FOver2 = _mm_mul_ss(Y0, fOneHalf);
-
-		// 1st Newton-Raphson iteration
-		X1 = _mm_mul_ss(X0, X0);
-		X1 = _mm_sub_ss(fOneHalf, _mm_mul_ss(FOver2, X1));
-		X1 = _mm_add_ss(X0, _mm_mul_ss(X0, X1));
-
-		_mm_store_ss(&temp, X1);
-		return temp;
-	}
-
-	FORCEINLINE double InvSqrtEst(double InValue)
-	{		
-		return InvSqrt(InValue);
+		return _mm_cvtsd_f64(R0);
 	}
 
 	FORCEINLINE int32 TruncToInt32(float F)
@@ -290,13 +266,7 @@ struct TUnrealPlatformMathSSEBase : public Base
 	{
 		return UE4::SSE::InvSqrt(F);
 	}
-
-	template<typename T>
-	static FORCEINLINE T InvSqrtEst(T F)
-	{
-		return UE4::SSE::InvSqrtEst(F);
-	}
-	
+		
 	static FORCEINLINE void VectorStoreHalf(uint16* RESTRICT Dst, const float* RESTRICT Src)
 	{
 		_mm_storeu_si64((__m128i*)Dst, UE4::SSE::FloatToHalf(_mm_loadu_ps(Src)));

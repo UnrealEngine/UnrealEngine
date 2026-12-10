@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "NNERuntimeRDGSoftmax.h"
 
@@ -135,7 +136,7 @@ namespace UE::NNERuntimeRDG::Private::Hlsl
 			TSoftmaxCS::FPermutationDomain PermutationVector;
 			PermutationVector.Set<TSoftmaxCS::FSoftmaxType>(SoftmaxOperatorType);
 			PermutationVector.Set<TSoftmaxCS::FSingleDimension>(Version >= 13);
-			TShaderMapRef<TSoftmaxCS> ComputeShader(GetGlobalShaderMap(GMaxRHIFeatureLevel), PermutationVector);
+			TShaderMapRef<TSoftmaxCS> ComputeShader(GetGlobalShaderMap(GMaxRHIShaderPlatform), PermutationVector);
 
 			FComputeShaderUtils::AddPass(
 				GraphBuilder,

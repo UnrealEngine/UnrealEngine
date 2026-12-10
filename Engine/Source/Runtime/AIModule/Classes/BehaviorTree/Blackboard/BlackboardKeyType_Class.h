@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 #pragma once
 
 #include "CoreMinimal.h"
@@ -16,10 +17,10 @@ class UBlackboardKeyType_Class : public UBlackboardKeyType
 	typedef UClass* FDataType;
 	static AIMODULE_API const FDataType InvalidValue;
 
-	UPROPERTY(Category=Blackboard, EditDefaultsOnly, NoClear, meta=(AllowAbstract="1"))
+	UPROPERTY(Category=Blackboard, EditDefaultsOnly, NoClear, meta=(AllowAbstract="1", ScriptNoExport))
 	TObjectPtr<UClass> BaseClass;
-	
-	UPROPERTY(Category=Blackboard, EditDefaultsOnly)
+
+	UPROPERTY(Category=Blackboard, EditDefaultsOnly, meta=(ScriptNoExport))
 	TObjectPtr<UClass> DefaultValue;
 
 	static AIMODULE_API UClass* GetValue(const UBlackboardKeyType_Class* KeyOb, const uint8* RawData);

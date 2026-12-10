@@ -1,8 +1,12 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "WaveformEditorModule.h"
 
+#include "Audio/AudioSpeakers.h"
+#include "DSP/AudioChannelUtils.h"
 #include "DSP/FloatArrayMath.h"
+#include "DSP/WavFormatUtils.h"
 #include "Editor.h"
 #include "Modules/ModuleManager.h"
 #include "PropertyEditorModule.h"
@@ -33,11 +37,11 @@ namespace WaveformAnalysis
 
 			TArray<uint8> ImportedRawPCMData;
 			uint32 BufferSampleRate = 0;
-			uint16 ImportedNumChannels = 0;
+			TArray<EAudioSpeakers> ImportedChannelOrder;
 
 			Audio::FAlignedFloatBuffer AudioBuffer;
 
-			if (!SoundWave->GetImportedSoundWaveData(ImportedRawPCMData, BufferSampleRate, ImportedNumChannels) || BufferSampleRate == 0)
+			if (!SoundWave->GetImportedSoundWaveData(ImportedRawPCMData, BufferSampleRate, ImportedChannelOrder) || BufferSampleRate == 0)
 			{
 				UE_LOGF(LogWaveformEditor, Warning, "Soundwave loudness analyzation failed, could not import raw PCM data.");
 
@@ -49,7 +53,7 @@ namespace WaveformAnalysis
 			Audio::ArrayPcm16ToFloat(MakeArrayView((int16*)ImportedRawPCMData.GetData(), NumWaveformSamples), AudioBuffer);
 
 			const float SamplePeakDB = WaveformAudioAnalysis::GetPeakSampleValue(AudioBuffer);
-			const float LUFS = WaveformAudioAnalysis::GetLUFS(AudioBuffer, BufferSampleRate, ImportedNumChannels);
+			const float LUFS = WaveformAudioAnalysis::GetLUFS(AudioBuffer, BufferSampleRate, ImportedChannelOrder.Num(), GetLoudnessChannelWeights(*SoundWave, ImportedChannelOrder));
 
 			SoundWave->SetLoudnessValues(LUFS, SamplePeakDB);
 
@@ -69,6 +73,15 @@ namespace WaveformAnalysis
 		}
 
 		return true;
+	}
+
+	TArray<float> GetLoudnessChannelWeights(const USoundWave& SoundWave, TConstArrayView<EAudioSpeakers> ImportedChannelOrder)
+	{
+		if (SoundWave.bIsAmbisonics && ImportedChannelOrder.Num() == Audio::ChannelUtils::NumFirstOrderAmbisonicChannels)
+		{
+			return Audio::ChannelUtils::GetFirstOrderAmbisonicChannelWeights();
+		}
+		return Audio::ChannelUtils::GetChannelWeights(WavFormatUtils::SpeakersToMixerChannels(TArray<EAudioSpeakers>(ImportedChannelOrder)));
 	}
 }
 
@@ -146,7 +159,9 @@ void FWaveformEditorModule::ShutdownModule()
 {
 	FWaveformEditorCommands::Unregister();
 
-	if (FModuleManager::Get().IsModuleLoaded("PropertyEditor"))
+	// Skip the unregister during engine exit: the UObject system tears down before editor modules
+	// are unloaded, so StaticClass() would dereference a freed UClass.
+	if (!IsEngineExitRequested() && FModuleManager::Get().IsModuleLoaded("PropertyEditor"))
 	{
 		FPropertyEditorModule& PropertyEditorModule = FModuleManager::GetModuleChecked<FPropertyEditorModule>("PropertyEditor");
 		PropertyEditorModule.UnregisterCustomClassLayout(UWaveformEditorTransformationsSettings::StaticClass()->GetFName());

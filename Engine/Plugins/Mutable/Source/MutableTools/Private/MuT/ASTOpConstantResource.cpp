@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "MuT/ASTOpConstantResource.h"
 
@@ -10,6 +11,7 @@
 #include "MuR/PhysicsBody.h"
 #include "MuR/Serialisation.h"
 #include "MuR/Skeleton.h"
+#include "MuR/SystemTypes.h"
 
 #include "Containers/Array.h"
 #include "Hash/CityHash.h"
@@ -139,7 +141,8 @@ namespace UE::Mutable::Private
 				
 				if (MeshGeometryData->ClothSections.Num())
 				{
-					MeshGeometryData->ClothSections[0].ClothingAsset.Reset();
+					MeshGeometryData->ClothSections[0].ClothingAssetId = PASSTHROUGH_ID_INVALID;
+					MeshGeometryData->ClothSections[0].ClothingAsset = {};
 				}
 				
 				AddMeshToProgram(MeshGeometryData);	
@@ -189,9 +192,7 @@ namespace UE::Mutable::Private
 
 			// PhysicsMeshData
 			{
-				const EMeshCopyFlags PhysicsDataCopyFlags = 
-						EMeshCopyFlags::WithAdditionalPhysics |
-						EMeshCopyFlags::WithPhysicsBody;
+				const EMeshCopyFlags PhysicsDataCopyFlags = EMeshCopyFlags::WithPhysicsBody;
 
 				TManagedPtr<FMesh> MeshPhysicsData = MeshData->Clone(PhysicsDataCopyFlags);
 
@@ -473,10 +474,10 @@ namespace UE::Mutable::Private
 					//MeshValue->Skeleton = nullptr;
 				}
 
-				check(!MeshValue->PassthroughObject);
+				check(!MeshValue->IsReference());
 				
 				Args.Value = AddConstantMesh(Program, MeshValue, *Options);
-				Args.ClothID = MeshValue->ClothSections.Num() ? MeshValue->ClothSections[0].ClothingAsset.GetId() : PASSTHROUGH_ID_INVALID;
+				Args.ClothID = MeshValue->ClothSections.Num() ? MeshValue->ClothSections[0].ClothingAssetId : PASSTHROUGH_ID_INVALID;
 
 				int32 DataDescIndex = Options->AdditionalData.SourceMeshPerConstant.Add(SourceDataDescriptor);
 				check(DataDescIndex == Args.Value);
@@ -507,7 +508,7 @@ namespace UE::Mutable::Private
 				}
 				else
 				{
-					check(!pTyped->PassthroughObject);
+					check(!pTyped->IsReference());
 
 					Args.value = AddConstantImage(Program, pTyped, SourceDataDescriptor, *Options);
 					
@@ -553,8 +554,11 @@ namespace UE::Mutable::Private
 				// Store linked child images into the material constant
 				for (const TPair<FParameterKey, ASTChild>& ImageOperation : ImageOperations)
 				{
-					TVariant<FOperation::ADDRESS, TManagedPtr<const FImage>> NewImage;
-					NewImage.Set<FOperation::ADDRESS>(ImageOperation.Value->LinkedAddress);
+					FCacheAddress ImageAddress;
+					ImageAddress.At = ImageOperation.Value->LinkedAddress;
+
+					TVariant<FCacheAddress, TManagedPtr<const FImage>> NewImage;
+					NewImage.Set<FCacheAddress>(ImageAddress);
 
 					FMaterial::FImageParameterData ImageParameterData;
 					ImageParameterData.ImageParameter = NewImage;
@@ -562,7 +566,10 @@ namespace UE::Mutable::Private
 					MaterialValue->ImageParameters.Add(ImageOperation.Key, ImageParameterData);
 				}
 
-				Args.ID = MaterialValue->PassthroughObject.Reset(); // Not serialized but compared. Set to invalid to avoid duplicating it.
+				// Not serialized but compared. Set to invalid to avoid duplicating it.
+				Args.ID = MaterialValue->PassthroughId;
+				MaterialValue->PassthroughId = PASSTHROUGH_ID_INVALID;
+				MaterialValue->PassthroughObject = {};
 				Args.Value = Program.AddConstant(MaterialValue);
 				
 				++Program.NumOps;

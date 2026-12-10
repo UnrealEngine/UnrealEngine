@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "ChaosFleshGeneratorSimulation.h"
 
@@ -30,15 +31,13 @@ namespace UE::Chaos::FleshGenerator
 		const int32 NumFrames = TaskResource->FramesToSimulate.Num();
 		PrepareAnimationSequence();
 	
-		const int32 NumThreads = 1;
-	
 		for (int32 Frame = 0; Frame < NumFrames; Frame++)
 		{
 			if (!TaskResource->bCancelled.load())
 			{
 				const int32 AnimFrame = TaskResource->FramesToSimulate[Frame];
 	
-				const int32 ThreadIdx = 0;// Frame% NumThreads;
+				const int32 ThreadIdx = 0;
 				FSimResource& SimResource = *SimResources[ThreadIdx].Get();
 				Simulate(SimResource, AnimFrame, Frame);
 			}
@@ -58,7 +57,6 @@ namespace UE::Chaos::FleshGenerator
 		UDeformableSolverComponent& SolverComponent = *SimResource.SolverComponent;
 	
 		const float DeltaTime = SolverComponent.SolverTiming.TimeStepSize;
-		const ESaveType SaveType = ESaveType::LastStep;
 	
 		const TArray<FTransform> Transforms = GetBoneTransforms( SkeletalComponent, AnimFrame);
 		FleshComponent.Pose(SkeletalComponent, Transforms);
@@ -155,9 +153,13 @@ namespace UE::Chaos::FleshGenerator
 		if (RestCollection && DynamicCollection && SkeletalMesh)
 		{
 			TSharedPtr<const FFleshCollection> FleshCollection = RestCollection->GetFleshCollection();
+			if (!FleshCollection)
+			{
+				return Positions;
+			}
 			const TManagedArray<FVector3f>* RestVertices = RestCollection->FindPositions();
 			const TManagedArray<FVector3f>* SimulatedVertices = DynamicCollection->FindPositions();
-			if (FleshCollection && RestVertices && SimulatedVertices)
+			if (RestVertices && SimulatedVertices)
 			{
 				ChaosFlesh::BoundSurfacePositions(SkeletalMesh, FleshCollection.Get(), RestVertices, SimulatedVertices, Positions);
 			}

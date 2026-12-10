@@ -26,6 +26,16 @@
 			[
 				"UnrealInsights"
 			]
+		},
+		{
+			"Name": "AudioModulationInsightsEditor",
+			"Type": "EditorNoCommandlet",
+			"LoadingPhase": "Default"
+		},
+		{
+			"Name": "AudioModulationInsightsTests",
+			"Type": "EditorNoCommandlet",
+			"LoadingPhase": "Default"
 		}
 	],
 	"Plugins":

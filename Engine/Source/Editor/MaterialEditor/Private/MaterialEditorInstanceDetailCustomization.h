@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -64,9 +65,6 @@ private:
 
 	/** Returns true if the Specular Profile options should be displayed */
 	EVisibility ShouldShowSpecularProfile() const;
-
-	/** Returns true if the Toon Profile options should be displayed */
-	EVisibility ShouldShowToonProfile() const;
 
 	//Functions supporting copy/paste of entire parameter groups.
 

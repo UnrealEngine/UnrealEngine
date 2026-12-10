@@ -1,6 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "NiagaraPlaceholderDataInterfaceManager.h"
+
+#include "NiagaraTrace.h"
+#include "ProfilingDebugging/CpuProfilerTrace.h"
 
 #include "NiagaraDataInterface.h"
 #include "NiagaraEmitter.h"
@@ -9,6 +13,8 @@
 
 FNiagaraPlaceholderDataInterfaceManager::FNiagaraPlaceholderDataInterfaceManager(TSharedRef<FNiagaraSystemViewModel> InOwningSystemViewModel)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(FNiagaraPlaceholderDataInterfaceManager::FNiagaraPlaceholderDataInterfaceManager, NiagaraChannel);
+
 	OwningSystemViewModelWeak = InOwningSystemViewModel;
 }
 
@@ -178,6 +184,8 @@ void FNiagaraPlaceholderDataInterfaceManager::PlaceholderHandleDeleted(TWeakObje
 
 FNiagaraPlaceholderDataInterfaceHandle::~FNiagaraPlaceholderDataInterfaceHandle()
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(FNiagaraPlaceholderDataInterfaceHandle::~FNiagaraPlaceholderDataInterfaceHandle, NiagaraChannel);
+
 	OnDeleted.ExecuteIfBound();
 }
 
@@ -188,6 +196,8 @@ UNiagaraDataInterface* FNiagaraPlaceholderDataInterfaceHandle::GetDataInterface(
 
 FNiagaraPlaceholderDataInterfaceHandle::FNiagaraPlaceholderDataInterfaceHandle(FNiagaraPlaceholderDataInterfaceManager& InOwningManager, UNiagaraDataInterface& InDataInterface, FSimpleDelegate InOnDeleted)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(FNiagaraPlaceholderDataInterfaceHandle::FNiagaraPlaceholderDataInterfaceHandle, NiagaraChannel);
+
 	OwningManager = &InOwningManager;
 	DataInterface = &InDataInterface;
 	OnDeleted = InOnDeleted;

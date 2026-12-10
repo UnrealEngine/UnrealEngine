@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "ElectraProtronFactoryPrivate.h"
 #include "ElectraProtronFactorySettings.h"
@@ -122,6 +123,16 @@ public:
 	const TArray<FString>& GetSupportedPlatforms() const override
 	{
 		return SupportedPlatforms;
+	}
+
+	TArray<FString> GetSupportedFileExtensions() const override
+	{
+		return SupportedFileExtensions;
+	}
+
+	TArray<FString> GetSupportedUriSchemes() const override
+	{
+		return SupportedUriSchemes;
 	}
 
 	bool SupportsFeature(EMediaFeature Feature) const override

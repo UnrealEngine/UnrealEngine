@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -179,7 +180,7 @@ protected:
 	UE_API virtual void OnTextChanged() override;
 	UE_API virtual void OnFontChanged() override;
 
-	/** Mobile font size multiplier. Activated by default on mobile. See CVar Mobile_PreviewFontSize */
+	/** Mobile font size multiplier. Activated by default on mobile. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Getter, Setter, Category = "Mobile", meta = (ClampMin = "0.01", ClampMax = "5.0"))
 	float MobileFontSizeMultiplier = 1.0f;
 	

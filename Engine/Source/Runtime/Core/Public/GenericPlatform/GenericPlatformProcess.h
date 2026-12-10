@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -12,6 +13,7 @@
 #include "Templates/Function.h"
 #include "Templates/Tuple.h"
 #include "Templates/SharedPointer.h"
+#include "UObject/NameTypes.h"   // FName (used by FGenericMemoryHooks::Tag)
 
 class FEvent;
 
@@ -45,7 +47,40 @@ class FEvent;
 
 class Error;
 struct FProcHandle;
+struct FPlatformMemoryHooks;
 template <typename FuncType> class TFunctionRef;
+
+/**
+ * Generic base: LLM tag plus typed function pointers for the small set of
+ * C-standard allocator functions that exist on every platform. Each platform
+ * extends this via FPlatformMemoryHooks with its own platform-specific
+ * symbols (Win32 Heap* and the MSVC _aligned_* /_msize/_recalloc/_expand
+ * extensions on Windows; POSIX equivalents on Unix-like platforms; etc.).
+ *
+ * Lifecycle: the function-pointer fields hold *thunk* addresses before
+ * FPlatformProcess::HookDllAllocators runs (set by the caller via
+ * TAllocatorHooks<&State>::Value) and *original* addresses after (swapped
+ * in by HookDllAllocators from the DLL's IAT). The thunks read these
+ * fields to call through to the real functions, and read Tag to attribute
+ * via LLM. UnhookDllAllocators restores the IAT from the post-Hook values
+ * and then clears the struct.
+ */
+struct FGenericMemoryHooks
+{
+	FName  Tag;                                  // written by HookDllAllocators from its FName parameter
+	void*  (*malloc_fn) (size_t)         = nullptr;
+	void*  (*calloc_fn) (size_t, size_t) = nullptr;
+	void*  (*realloc_fn)(void*, size_t)  = nullptr;
+	void   (*free_fn)   (void*)          = nullptr;
+};
+
+/**
+ * Per-caller thunk table. Forward-declared here; each platform supplies its
+ * own definition alongside its FPlatformMemoryHooks definition. Windows's
+ * version lives in Windows/WindowsDllAllocatorHook.h and contains the real
+ * thunk-template pointers; other platforms provide an empty fallback.
+ */
+template<FPlatformMemoryHooks* StatePtr> struct TAllocatorHooks;
 
 namespace EProcessResource
 {
@@ -309,6 +344,31 @@ struct FGenericPlatformProcess
 
 	/** Lookup the address of a DLL function. **/
 	static CORE_API void* GetDllExport( void* DllHandle, const TCHAR* ProcName );
+
+	/**
+	 * Observational hook. The caller must populate State with per-caller 
+	 * thunk pointers first (typically State = TAllocatorHooks<&State>::Value).
+	 * 
+	 * @param DllHandle The handle of the DLL to hook (typically from GetDllHandle).
+	 * @param Tag An LLM tag to attribute hooked calls to. NOTE: This tag is used to tag "who" (ie the DLL name) is allocating memory as opposed to "why" (the function) it is allocating memory.
+	 * @param State A struct containing thunk pointers and space for storing original function pointers. Must be populated with thunk pointers before calling and will be populated with original function pointers by this method.
+	 * 
+	 * @return The number of hooks successfully applied. 
+	 */
+	static CORE_API int32 HookDllAllocators(void* DllHandle, FName Tag, FPlatformMemoryHooks& State);
+
+	/**
+	 * Reverse a prior Hook. State must still contain the post-Hook values
+	 * (captured originals + Tag). For each IAT slot matching a known symbol,
+	 * the original is written back. State is zeroed afterwards so the caller
+	 * can re-Hook with the same struct.
+	 * 
+	 * @param DllHandle The handle of the DLL to unhook (typically from GetDllHandle).
+	 * @param State The same struct passed to HookDllAllocators, still containing the post-Hook values. Will be zeroed by this method.
+	 * 
+	 * @return The number of hooks successfully removed.
+	 */
+	static CORE_API int32 UnhookDllAllocators(void* DllHandle, FPlatformMemoryHooks& State);
 
 	/** Adds a directory to search in when resolving implicitly loaded or filename-only DLLs. **/
 	UE_FORCEINLINE_HINT static void AddDllDirectory(const TCHAR* Directory)
@@ -650,6 +710,16 @@ struct FGenericPlatformProcess
 	 * @param ProcessHandle handle returned from FPlatformProcess::CreateProc
 	 */
 	static CORE_API void WaitForProc( FProcHandle & ProcessHandle );
+
+	/**
+	 * Waits for a process to stop via polling and sleeps; gives up after a timeout.
+	 *
+	 * @param ProcessHandle handle returned from FPlatformProcess::CreateProc
+	 * @param TimeoutSeconds maximum time to wait for the process to stop, in seconds
+	 * @param SleepIntervalSeconds how often IsProcRunning() is polled
+	 * @return true if the process stopped within the timeout
+	 */
+	static CORE_API bool WaitForProcWithTimeout( FProcHandle & ProcessHandle, double TimeoutSeconds, double SleepIntervalSeconds );
 
 	/**
 	 * Cleans up FProcHandle after we're done with it.
@@ -1033,6 +1103,7 @@ struct FGenericPlatformProcess
 #	else
 			__builtin_arm_yield();
 #	endif
+#elif defined(__wasm__) // Spin without a pause instruction
 #else
 #			error "Not implemented on this platform"
 #endif

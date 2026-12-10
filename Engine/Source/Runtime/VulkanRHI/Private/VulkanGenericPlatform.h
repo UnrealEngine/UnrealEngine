@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -106,6 +107,9 @@ public:
 	static bool SupportsDynamicResolution() { return true; }
 
 	static bool SupportsVolumeTextureRendering() { return true; }
+
+	// Lets platforms skip the VULKAN_CUSTOM_MEMORY_MANAGER_ENABLED callbacks on drivers that misuse them.
+	static bool SupportsCustomCPUAllocator() { return true; }
 
 	static bool RequiresSwapchainGeneralInitialLayout() { return false; }
 

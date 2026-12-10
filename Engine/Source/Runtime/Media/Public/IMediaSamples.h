@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -166,6 +167,15 @@ public:
 	virtual uint32 GetNumDroppedSubtitleSamples(bool bInClearToZero) { return 0U; }
 	virtual uint32 GetNumDroppedCaptionSamples(bool bInClearToZero) { return 0U; }
 	virtual uint32 GetNumDroppedMetadataSamples(bool bInClearToZero) { return 0U; }
+
+	/**
+	 * Get how many new video frames the player has shown, for a player whose video samples are placeholders it fills in
+	 * at render time, ex: just-in-time rendering of captured frames. A sample from such a player is not a new frame, so
+	 * the media player facade counts delivered frames from this count instead.
+	 *
+	 * @return The number of new frames shown, cumulative and never cleared; unset when each video sample is a new frame.
+	 */
+	virtual TOptional<uint32> GetNumShownVideoFrames() const { return TOptional<uint32>(); }
 
 public:
 

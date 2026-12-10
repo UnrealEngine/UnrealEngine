@@ -1,17 +1,15 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "DisplayClusterMultiUserManager.h"
 #include "DisplayClusterMultiUserLog.h"
-
-#include "DisplayClusterConfigurationTypes_Base.h"
+#include "DisplayClusterMultiUserSettings.h"
 
 #include "IConcertClientTransactionBridge.h"
 #include "IDisplayClusterConfiguration.h"
 
 #include "IConcertSyncClient.h"
 #include "IConcertSyncClientModule.h"
-
-#include "WorldPartition/DataLayer/DataLayerInstance.h"
 
 #define NDISPLAY_MULTIUSER_TRANSACTION_FILTER TEXT("DisplayClusterMultiUser")
 
@@ -57,17 +55,20 @@ void FDisplayClusterMultiUserManager::OnApplyRemoteTransaction(ETransactionNotif
 
 ETransactionFilterResult FDisplayClusterMultiUserManager::ShouldObjectBeTransacted(const FConcertTransactionFilterArgs& FilterArgs)
 {
-	if (const UObject* ObjectToFilter = FilterArgs.ObjectToFilter)
+	// The rules, including the project's additional and excluded classes, are in UDisplayClusterMultiUserSettings.
+	// Asset (template) edits reach stages through UDisplayClusterConfigurationData_Base propagation; templates stay excluded.
+	const UObject* ObjectToFilter = FilterArgs.ObjectToFilter;
+	switch (GetDefault<UDisplayClusterMultiUserSettings>()->GetFilterResult(ObjectToFilter, FilterArgs.Package))
 	{
-		const bool bIsValidObjectType = ObjectToFilter->IsA<UDisplayClusterConfigurationData_Base>() || ObjectToFilter->IsA<UDataLayerInstance>();
-		const bool bIsPersistent = !ObjectToFilter->IsTemplate() && !ObjectToFilter->HasAnyFlags(RF_Transient) && FilterArgs.Package != GetTransientPackage();
-		if ((bIsValidObjectType && bIsPersistent)
-			|| ObjectToFilter->GetClass()->HasMetaData(TEXT("DisplayClusterMultiUserInclude")))
-		{
-			UE_LOGF(LogDisplayClusterMultiUser, Log, "FDisplayClusterMultiUser transaction for object: %ls", *ObjectToFilter->GetName());
-			return ETransactionFilterResult::IncludeObject;
-		}
-	}
+	case EDisplayClusterMultiUserFilterResult::Include:
+		UE_LOGF(LogDisplayClusterMultiUser, Log, "FDisplayClusterMultiUser transaction for object: %ls", *GetNameSafe(ObjectToFilter));
+		return ETransactionFilterResult::IncludeObject;
 
-	return ETransactionFilterResult::UseDefault;
+	case EDisplayClusterMultiUserFilterResult::Exclude:
+		UE_LOGF(LogDisplayClusterMultiUser, Verbose, "FDisplayClusterMultiUser excluded object: %ls", *GetNameSafe(ObjectToFilter));
+		return ETransactionFilterResult::ExcludeObject;
+
+	default:
+		return ETransactionFilterResult::UseDefault;
+	}
 }

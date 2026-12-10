@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "MVVM/Views/SOutlinerTrackPreserveRatio.h"
 #include "MVVM/Extensions/ITrackExtension.h"
@@ -43,11 +44,14 @@ void SOutlinerTrackPreserveRatio::Construct(const FArguments& InArgs, TWeakViewM
 		}
 	);
 
+	// Collapse the whole widget (rather than hiding the inner box) when there is nothing to preserve the ratio of,
+	// so that the outliner row panel treats this cell as empty and lets the label column overflow into it.
+	SetVisibility(CanPreserveRatio() ? EVisibility::Visible : EVisibility::Collapsed);
+
 	ChildSlot
 	[
 		SNew(SBox)
 		.HAlign(HAlign_Left)
-		.Visibility(CanPreserveRatio() ? EVisibility::Visible : EVisibility::Hidden)
 		[
 			SNew(SOutlinerColumnButton)
 			.IsFocusable(false)

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "EditorMode/Tools/PCGInteractiveToolSettings.h"
 #include "PCGComponent.h"
@@ -14,6 +15,8 @@
 #include "InteractiveToolManager.h"
 #include "LevelEditorSubsystem.h"
 #include "BaseBehaviors/KeyInputBehavior.h"
+#include "Engine/Level.h"
+#include "LevelUtils.h"
 #include "Logging/StructuredLog.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(PCGInteractiveToolSettings)
@@ -132,6 +135,18 @@ TValueOrError<bool, FText> UPCGInteractiveToolSettings::InitActorAndComponent()
 		if (UWorld* World = Tool->GetToolManager()->GetContextQueriesAPI()->GetCurrentEditingWorld())
 		{
 			using namespace UE::PCG::EditorMode;
+
+			// Like regular editor actor placement, refuse to spawn into a locked level.
+			ULevel* SpawnLevel = Actor::GetSpawnLevel(World);
+			if (SpawnLevel && FLevelUtils::IsLevelLocked(SpawnLevel))
+			{
+				const FText LockedLevelMessage = NSLOCTEXT("UnrealEd", "Error_OperationDisallowedOnLockedLevel", "The requested operation could not be completed because the level is locked.");
+				FNotificationInfo Info(LockedLevelMessage);
+				Info.ExpireDuration = 3.f;
+				FSlateNotificationManager::Get().AddNotification(Info)->SetCompletionState(SNotificationItem::CS_Fail);
+				return MakeError(LockedLevelMessage);
+			}
+
 			AActor* SpawnedActor = Actor::SpawnWorking(World, FTransform::Identity, GetWorkingActorClass());
 			// Our spawned actor is also the actor we are editing
 			EditActor = SpawnedActor;
@@ -225,6 +240,14 @@ void UPCGInteractiveToolSettings::Apply(UInteractiveTool* OwningTool)
 
 				Obj->ClearFlags(RF_Transient);
 			}, EGetObjectsFlags::IncludeNestedObjects);
+
+		// The actor was spawned transient, so SpawnActor didn't create its external package.
+		AActor* SpawnedActor = GeneratedResources.SpawnedActor.Get();
+		const ULevel* Level = SpawnedActor->GetLevel();
+		if (Level && Level->ShouldCreateNewExternalActors() && SpawnedActor->SupportsExternalPackaging())
+		{
+			SpawnedActor->SetPackageExternal(true);
+		}
 	}
 	
 	if (GeneratedResources.GeneratedPCGComponent.IsValid())

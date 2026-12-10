@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -97,10 +98,11 @@ enum class ECompressionOptions : uint8
  * memory is actually allocated and for how long. With the old bulkdata class a single access would leave that memory
  * allocated in a non-obvious way and would lead to memory bloats within the editor.
  *
- * The method ::GetGuid can be used to access a unique identifier for the payload, currently it is based on the 
- * payload itself, so that two objects with the same payload would both have the same Guid. The intent is that we 
- * would be able to share local copies of the payload between branches to reduce the cost of having multiple branches 
- * with similar data on the same machine.
+ * The method ::GetPayloadId can be used to access a unique identifier for the payload, it is based on the
+ * payload itself, so that two objects with the same payload would both have the same identifier. The intent is
+ * that we would be able to share local copies of the payload between branches to reduce the cost of having
+ * multiple branches with similar data on the same machine. The identity of the bulkdata object itself is separate
+ * from the payload identity and is accessed via ::GetIdentifier; see that method for its contract.
  * 
  * Updating the bulkdata:
  * Unlike the older bulkdata system, EditorBulkData does not support any lock/unlock mechanism, instead the internal 
@@ -182,7 +184,21 @@ public:
 	 */
 	COREUOBJECT_API void DetachFromDisk(FArchive* Ar, bool bEnsurePayloadIsLoaded);
 
-	/** Returns a unique identifier for the object itself. */
+	/**
+	 * Returns a unique identifier for the object itself.
+	 *
+	 * When the payload is backed by a package on disk, the returned value is the persisted
+	 * BulkDataId deterministically salted with the owning package's name, so that duplicates of a
+	 * package (e.g. branch copies made in revision control, which duplicate the persisted id)
+	 * still get unique identifiers. Instances without a package backing (memory-only payloads,
+	 * or payloads that have been virtualized) return the persisted BulkDataId unchanged.
+	 *
+	 * The value is a pure function of the persisted id and the package association, so it is
+	 * stable across sessions, but it changes whenever that association changes: the first save
+	 * of a new asset, a save into a differently named package, or virtualization of the payload
+	 * (which drops the package backing). Do not persist it as a long-lived reference; the
+	 * BulkDataRegistry re-keys its entry at each of these transitions.
+	 */
 	COREUOBJECT_API FGuid GetIdentifier() const;
 
 	/** Returns an unique identifier for the content of the payload. */

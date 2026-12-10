@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -143,6 +144,14 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Editor Loading and Saving")
 	static UNREALED_API void GetDirtyContentPackages(TArray<UPackage*>& OutDirtyPackages);
 
+	/**
+	 * Returns whether the given package has unsaved changes.
+	 *
+	 * @param Package    The package to check.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Editor Loading and Saving")
+	static UNREALED_API bool IsPackageDirty(UPackage* Package);
+
 	/**	
 	 * Imports a file such as (FBX or obj) and spawns actors f into the current level
 	 */
@@ -260,6 +269,14 @@ public:
 	 * When returning false, OutErrorMessage is supplied with a display string describing the reason why the world could not be unloaded.
 	 */
 	static UNREALED_API bool AttemptUnloadInactiveWorldPackage(UPackage* PackageToUnload, FText& OutErrorMessage);
+
+	/**
+	 * Returns false if LoadMap can't open the specified map because of the state its world is loaded in: a world already
+	 * initialized outside the level editor that was never saved or has unsaved changes stays loaded through the map
+	 * transition, and only a world that was never initialized can be opened from memory.
+	 * When returning false, OutErrorMessage is supplied with a display string describing the reason why the map can't be opened.
+	 */
+	static UNREALED_API bool CanOpenLoadedMap(const FString& LongMapPackageName, FText& OutErrorMessage);
 
 	/**
 	 * Prompts the user to save the current map if necessary, the presents a load dialog and

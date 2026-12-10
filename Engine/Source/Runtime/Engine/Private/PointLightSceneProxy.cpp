@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "PointLightSceneProxy.h"
 #include "PointLightSceneProxyDesc.h"
@@ -82,6 +83,12 @@ bool FPointLightSceneProxy::GetWholeSceneProjectedShadowInitializer(const FScene
 	if ((ViewFamily.GetFeatureLevel() >= ERHIFeatureLevel::SM5 || DoesRuntimeSupportOnePassPointLightShadows(ViewFamily.GetShaderPlatform()))
 		&& GAllowPointLightCubemapShadows != 0)
 	{
+		// UE59 web: one perspective shadow per cube face where one-pass cube shadows cannot be rendered (WebGPU SM5)
+		if (GetCubeFaceShadowInitializers(ViewFamily, false, OutInitializers))
+		{
+			return true;
+		}
+
 		FWholeSceneProjectedShadowInitializer& OutInitializer = *new(OutInitializers) FWholeSceneProjectedShadowInitializer;
 		OutInitializer.PreShadowTranslation = -GetLightToWorld().GetOrigin();
 		OutInitializer.WorldToLight = GetWorldToLight().RemoveTranslation();

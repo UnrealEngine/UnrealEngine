@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "FastGeoWorldPartitionRuntimeCellTransformer.h"
 #include "UObject/FortniteMainBranchObjectVersion.h"
@@ -50,6 +51,7 @@
 #include "FastGeoSurrogateComponentDescriptor.h"
 #include "FastGeoSurrogateBodyInstanceIndex.h"
 #include "FastGeoLog.h"
+#include "AssetCompilingManager.h"
 #endif
 
 #if WITH_EDITORONLY_DATA
@@ -1327,6 +1329,15 @@ FFastGeoTransformResult UFastGeoWorldPartitionRuntimeCellTransformer::CanTransfo
 		if (!StaticMeshComponent->GetStaticMesh())
 		{
 			return { EFastGeoTransform::Discard, [PrimitiveComponent] { return FString::Printf(TEXT("Component %s has an invalid static mesh"), *FastGeo::GetComponentShortName(PrimitiveComponent)); } };
+		}
+
+		// Make sure the StaticMesh is not being compiled as this can have an impact of the decision to transform the Actor. 
+		if (IsRunningCookCommandlet() && StaticMeshComponent->IsCompiling())
+		{
+			TArray<UObject*> ObjectsToFlush;
+			ObjectsToFlush.Add(StaticMeshComponent);
+			UE_LOGF(LogFastGeoStreaming, Log, "Flushing Async Compilation for %ls", *StaticMeshComponent->GetStaticMesh()->GetFullName());
+			FAssetCompilingManager::Get().FinishCompilationForObjects(ObjectsToFlush);
 		}
 
 		// Make sure BodyInstance CollisionEnabled is updated first before testing below

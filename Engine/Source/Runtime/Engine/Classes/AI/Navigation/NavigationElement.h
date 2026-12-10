@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -247,7 +248,13 @@ private:
 
 	ENGINE_API explicit FNavigationElement(const UObject& Object, uint64 SubElementId, bool bTryInitializeFromInterface);
 	void InitializeFromInterface(const INavRelevantInterface* NavRelevantInterface);
-	
+
+	/** @return Owner name to display when OwnerUObject can no longer be resolved (destroyed UObject, or a source that was never a UObject). */
+	FString GetUnresolvedOwnerName() const;
+
+	/** Appends the sub-element id suffix to the given owner name (if this element has one). */
+	FString AppendSubElementId(FString OwnerName) const;
+
 	/**
 	 * The associated UObject provided to create the element.
 	 * It is still currently used after creation for: ShouldSkipObjectPredicate (dirty areas), MetaModifier, logging and validation.
@@ -255,6 +262,9 @@ private:
 	 * based on the UObject lifetime (e.g., a Component will unregister its associated element when it gets unregistered from the world).
 	 */
 	TWeakObjectPtr<const UObject> OwnerUObject;
+
+	/** Owner short name captured at creation, so logging can still identify the source once the owner UObject is destroyed (or was never a UObject). */
+	FName CachedOwnerName;
 
 	/**
 	 * Optional ID that can be used when a UObject owns and manages multiple sub-elements which should be represented individually

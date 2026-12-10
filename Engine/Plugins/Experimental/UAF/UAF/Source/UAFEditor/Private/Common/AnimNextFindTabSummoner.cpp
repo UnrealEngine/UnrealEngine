@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Common/AnimNextFindTabSummoner.h"
 
@@ -25,7 +26,9 @@ FAnimNextFindTabSummoner::FAnimNextFindTabSummoner(TSharedPtr<UE::Workspace::IWo
 	ViewMenuTooltip = LOCTEXT("UAFFindTabToolTip", "Search contents of currently selected UAF Asset.");
 	bIsSingleton = true;
 
-	AnimNextFindResultsWidget = SNew(SFindInAnimNextRigVMAsset, InHostingApp);
+	// UAF opens results on double-click; a single click only selects the row.
+	AnimNextFindResultsWidget = SNew(SFindInAnimNextRigVMAsset, InHostingApp)
+		.bJumpToResultOnSingleClick(false);
 }
 
 TSharedRef<SWidget> FAnimNextFindTabSummoner::CreateTabBody(const FWorkflowTabSpawnInfo& Info) const

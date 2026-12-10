@@ -1,10 +1,12 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
-#include "ReplicationTestInterface.h"
+#include "ConcertLogGlobal.h"
 #include "Misc/AutomationTest.h"
-#include "Replication/SyncControlState.h"
 #include "Replication/Messages/ReplicationActivity.h"
 #include "Replication/Messages/SyncControl.h"
+#include "Replication/SyncControlState.h"
+#include "ReplicationTestInterface.h"
 #include "Util/ConcertClientReplicationBridgeMock.h"
 #include "Util/ScopedSessionDatabase.h"
 #include "Util/Spec/ObjectTestReplicator.h"
@@ -27,7 +29,11 @@ namespace UE::ConcertSyncTests::Replication::UI
 		FReplicationClient& ConnectClient(const FString& DisplayName, const FString& DeviceName)
 		{
 			FReplicationClient& CreatedClient = Server->ConnectClient({ .DeviceName = DeviceName, .DisplayName = DisplayName });
-			SessionDatabase->SetEndpoint(CreatedClient.GetEndpointId(), { CreatedClient.GetClientInfo() });
+			const bool bSuccess = SessionDatabase->SetEndpoint(CreatedClient.GetEndpointId(), { CreatedClient.GetClientInfo() });
+			if (!TestTrue(TEXT("SetEndpoint"), bSuccess))
+			{
+				AddError(*SessionDatabase->GetLastError());
+			}
 			return CreatedClient;
 		}
 

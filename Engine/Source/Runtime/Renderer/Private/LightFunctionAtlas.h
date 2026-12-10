@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -35,12 +36,22 @@ BEGIN_GLOBAL_SHADER_PARAMETER_STRUCT(FLightFunctionAtlasGlobalParameters, )
 	SHADER_PARAMETER(float, Slot_UVSize)
 END_GLOBAL_SHADER_PARAMETER_STRUCT()
 
+// The atlas for the mobile forward base pass (r.Mobile.LightFunctionAtlas). Mesh pass shaders reach a per-view buffer only through
+// a static slot, and a buffer of its own leaves FMobileBasePassUniformParameters' layout unchanged.
+BEGIN_GLOBAL_SHADER_PARAMETER_STRUCT(FMobileLightFunctionAtlasUniformParameters, )
+	SHADER_PARAMETER_STRUCT(FLightFunctionAtlasGlobalParameters, LightFunctionAtlas)
+	// Per lighting channel (x, y, z): the atlas index of that channel's mobile directional light, the light MobileDirectionalLight
+	// holds for a primitive whose first lighting channel it is. The forward light data holds only one directional light.
+	SHADER_PARAMETER(FUintVector4, DirectionalLightLightFunctionAtlasLightIndices)
+END_GLOBAL_SHADER_PARAMETER_STRUCT()
+
 enum class ELightFunctionAtlasSystem
 {
 	VolumetricFog,
 	DeferredLighting,
 	MegaLights,
 	Lumen,
+	MobileForward,	// the mobile forward base pass (r.Mobile.LightFunctionAtlas)
 };
 
 struct FLightFunctionAtlas;
@@ -223,6 +234,19 @@ bool IsEnabled(const FViewInfo& InView, ELightFunctionAtlasSystem In);
 bool IsEnabled(const FScene& InScene, ELightFunctionAtlasSystem In);
 void OnRenderBegin(FLightFunctionAtlas& In, FScene& InScene, TArray<FViewInfo>& Views, const FViewFamilyInfo& ViewFamily);
 
+
+/** Whether the mobile forward base pass samples the atlas on this platform
+ *  (r.Mobile.LightFunctionAtlas, read only: it selects a base pass shader permutation). */
+bool MobileForwardUsesLightFunctionAtlas(EShaderPlatform Platform);
+
+/**
+ * The MobileLightFunctionAtlas uniform buffer for a pass that draws mobile base pass shaders, or null when the view's platform does
+ * not sample it (r.Mobile.LightFunctionAtlas off, or mobile deferred), so a pass at the default binds nothing new.
+ * bUseViewAtlas: the view's atlas when the mobile forward system uses it this frame (the renderer generated it before the pass);
+ * otherwise, and for passes outside the main mobile renderer, a neutral atlas: every light atlas index the forward light data can
+ * hold reads a light function of 1, so such a pass applies no light function.
+ */
+TRDGUniformBufferRef<FMobileLightFunctionAtlasUniformParameters> CreateMobileForwardUniformBuffer(FRDGBuilder& GraphBuilder, const FViewInfo& View, bool bUseViewAtlas);
 
 TRDGUniformBufferRef<FLightFunctionAtlasGlobalParameters> BindGlobalParameters(FRDGBuilder& GraphBuilder, const FViewInfo& View);
 FLightFunctionAtlasGlobalParameters* GetGlobalParametersStruct(FRDGBuilder& GraphBuilder, const FViewInfo& View);

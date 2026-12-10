@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "ToolableTimeline/ToolableTimelineClipboard.h"
 #include "IKeyArea.h"
@@ -7,6 +8,7 @@
 #include "MVVM/ViewModels/ChannelModel.h"
 #include "Sequencer.h"
 #include "SequencerClipboardReconciler.h"
+#include "SequencerCommonHelpers.h"
 #include "SequencerSelectedKey.h"
 #include "ToolableTimeline/ToolableTimeline.h"
 #include "ToolableTimeline/ToolableTimeSliderController.h"
@@ -36,7 +38,7 @@ struct FClipboardChannelContext
 	TSharedPtr<IKeyArea> KeyArea;
 };
 
-bool TryMakeClipboardChannelContext(const TSharedPtr<FChannelModel>& InChannelModel
+static bool TryMakeClipboardChannelContext(const TSharedPtr<FChannelModel>& InChannelModel
 	, const bool bInRequireWritableSection, FClipboardChannelContext& OutContext)
 {
 	if (!InChannelModel.IsValid())
@@ -64,10 +66,10 @@ bool TryMakeClipboardChannelContext(const TSharedPtr<FChannelModel>& InChannelMo
 }
 
 template<typename TCallback>
-void EnumerateClipboardChannels(const ToolableTimeline::FToolableTimeline& InTimeline
+static void EnumerateClipboardChannels(const TSet<TWeakViewModelPtr<FChannelModel>>& InChannelModels
 	, const bool bInRequireWritableSection, TCallback&& InCallback)
 {
-	for (const TWeakViewModelPtr<FChannelModel>& WeakChannelModel : InTimeline.GetChannelModels())
+	for (const TWeakViewModelPtr<FChannelModel>& WeakChannelModel : InChannelModels)
 	{
 		FClipboardChannelContext Context;
 		if (TryMakeClipboardChannelContext(WeakChannelModel.Pin(), bInRequireWritableSection, Context))
@@ -77,8 +79,23 @@ void EnumerateClipboardChannels(const ToolableTimeline::FToolableTimeline& InTim
 	}
 }
 
+/** Returns whether a key source excludes keys that sit on a read-only section */
+static bool RequiresWritableSection(const EKeySource InKeySource)
+{
+	return InKeySource == EKeySource::Removable;
+}
+
+/** Returns the channel models a key source draws from when no keys are explicitly selected */
+static const TSet<TWeakViewModelPtr<FChannelModel>>& GetSourceChannelModels(const ToolableTimeline::FToolableTimeline& InTimeline
+	, const EKeySource InKeySource)
+{
+	return InKeySource == EKeySource::Removable
+		? InTimeline.GetFilteredChannelModelsToKey()
+		: InTimeline.GetChannelModels();
+}
+
 template<typename TCallback>
-void EnumerateKeysByChannel(const TMap<TSharedPtr<FChannelModel>, TArray<FKeyHandle>>& InKeysByChannel, TCallback&& InCallback)
+static void EnumerateKeysByChannel(const TMap<TSharedPtr<FChannelModel>, TArray<FKeyHandle>>& InKeysByChannel, TCallback&& InCallback)
 {
 	for (const TPair<TSharedPtr<FChannelModel>, TArray<FKeyHandle>>& Pair : InKeysByChannel)
 	{
@@ -98,25 +115,27 @@ void EnumerateKeysByChannel(const TMap<TSharedPtr<FChannelModel>, TArray<FKeyHan
 	}
 }
 
-TMap<TSharedPtr<FChannelModel>, TArray<FKeyHandle>> GetSelectedKeysByChannel(const ToolableTimeline::FToolableTimeline& InTimeline)
+/** Groups the timeline's selected keys by their owning channel model */
+static TMap<TSharedPtr<FChannelModel>, TArray<FKeyHandle>> GetSelectedKeysByChannel(const ToolableTimeline::FToolableTimeline& InTimeline
+	, const EKeySource InKeySource)
 {
 	TMap<TSharedPtr<FChannelModel>, TArray<FKeyHandle>> OutKeysByChannel;
 
 	for (const FSequencerSelectedKey& SelectedKey : InTimeline.GetKeySelection().GetSelectedKeys())
 	{
-		const TSharedPtr<FChannelModel> ChannelModel = SelectedKey.WeakChannel.Pin();
-		if (!ChannelModel.IsValid())
+		FClipboardChannelContext Context;
+		if (!TryMakeClipboardChannelContext(SelectedKey.WeakChannel.Pin(), RequiresWritableSection(InKeySource), Context))
 		{
 			continue;
 		}
 
-		OutKeysByChannel.FindOrAdd(ChannelModel).Add(SelectedKey.KeyHandle);
+		OutKeysByChannel.FindOrAdd(Context.ChannelModel).Add(SelectedKey.KeyHandle);
 	}
 
 	return OutKeysByChannel;
 }
 
-UMovieSceneTrack* GetChannelTrack(const FChannelModel& InChannelModel)
+static UMovieSceneTrack* GetChannelTrack(const FChannelModel& InChannelModel)
 {
 	if (const TViewModelPtr<ITrackExtension> TrackModel = InChannelModel.FindAncestorOfType<ITrackExtension>(true))
 	{
@@ -131,7 +150,7 @@ UMovieSceneTrack* GetChannelTrack(const FChannelModel& InChannelModel)
 	return nullptr;
 }
 
-FToolableTimelineChannelClipboardIdentifier BuildChannelClipboardIdentifier(const FChannelModel& InChannelModel)
+static FToolableTimelineChannelClipboardIdentifier BuildChannelClipboardIdentifier(const FChannelModel& InChannelModel)
 {
 	FToolableTimelineChannelClipboardIdentifier Identifier;
 	Identifier.Section = InChannelModel.GetSection();
@@ -148,18 +167,20 @@ FToolableTimelineChannelClipboardIdentifier BuildChannelClipboardIdentifier(cons
 	return Identifier;
 }
 
-bool DoesClipboardIdentifierMatchChannel(const FToolableTimelineChannelClipboardIdentifier& InIdentifier, const FChannelModel& InChannelModel)
+static bool DoesClipboardIdentifierMatchChannel(const FToolableTimelineChannelClipboardIdentifier& InIdentifier, const FChannelModel& InChannelModel)
 {
 	return InIdentifier == BuildChannelClipboardIdentifier(InChannelModel);
 }
 
-TMap<TSharedPtr<FChannelModel>, TArray<FKeyHandle>> GetScrubFrameKeysByChannel(const ToolableTimeline::FToolableTimeline& InTimeline)
+/** Groups the keys sitting on the scrub head frame, across the key source's channel models, by channel model */
+static TMap<TSharedPtr<FChannelModel>, TArray<FKeyHandle>> GetScrubFrameKeysByChannel(const ToolableTimeline::FToolableTimeline& InTimeline
+	, const EKeySource InKeySource)
 {
 	const TRange<FFrameNumber> ScrubRange = InTimeline.GetTimeSliderController()->GetScrubWholeFrameRange();
 
 	TMap<TSharedPtr<FChannelModel>, TArray<FKeyHandle>> OutKeysByChannel;
 
-	EnumerateClipboardChannels(InTimeline, false
+	EnumerateClipboardChannels(GetSourceChannelModels(InTimeline, InKeySource), RequiresWritableSection(InKeySource)
 		, [&OutKeysByChannel, &ScrubRange](const FClipboardChannelContext& InContext)
 		{
 			TArray<FKeyHandle> KeyHandles;
@@ -174,15 +195,17 @@ TMap<TSharedPtr<FChannelModel>, TArray<FKeyHandle>> GetScrubFrameKeysByChannel(c
 	return OutKeysByChannel;
 }
 
-TMap<TSharedPtr<FChannelModel>, TArray<FKeyHandle>> GetKeysByChannelForClipboardOperation(const ToolableTimeline::FToolableTimeline& InTimeline)
+/** Groups the keys a clipboard operation should act on, which is the selection when there is one */
+static TMap<TSharedPtr<FChannelModel>, TArray<FKeyHandle>> GetKeysByChannelForClipboardOperation(const ToolableTimeline::FToolableTimeline& InTimeline
+	, const EKeySource InKeySource)
 {
 	const TSet<FSequencerSelectedKey>& SelectedKeys = InTimeline.GetKeySelection().GetSelectedKeys();
 	return SelectedKeys.IsEmpty()
-		? GetScrubFrameKeysByChannel(InTimeline)
-		: GetSelectedKeysByChannel(InTimeline);
+		? GetScrubFrameKeysByChannel(InTimeline, InKeySource)
+		: GetSelectedKeysByChannel(InTimeline, InKeySource);
 }
 
-TOptional<FFrameNumber> FindCopyRelativeTime(const TMap<TSharedPtr<FChannelModel>, TArray<FKeyHandle>>& InKeysByChannel)
+static TOptional<FFrameNumber> FindCopyRelativeTime(const TMap<TSharedPtr<FChannelModel>, TArray<FKeyHandle>>& InKeysByChannel)
 {
 	TOptional<FFrameNumber> CopyRelativeTo;
 
@@ -210,7 +233,7 @@ TOptional<FFrameNumber> FindCopyRelativeTime(const TMap<TSharedPtr<FChannelModel
 	return CopyRelativeTo;
 }
 
-const FMovieSceneClipboardKeyTrack* FindSingleKeyTrack(const FMovieSceneClipboard& InClipboard)
+static const FMovieSceneClipboardKeyTrack* FindSingleKeyTrack(const FMovieSceneClipboard& InClipboard)
 {
 	const FMovieSceneClipboardKeyTrack* KeyTrack = nullptr;
 
@@ -257,18 +280,30 @@ TSet<FGuid> GetObjectBindingGuidsFromChannelModels(const TSet<TWeakViewModelPtr<
 	return OutObjectBindingGuids;
 }
 
-bool HasAnyKeysForClipboardOperation(const ToolableTimeline::FToolableTimeline& InTimeline)
+bool HasAnyKeysForClipboardOperation(const ToolableTimeline::FToolableTimeline& InTimeline, const EKeySource InKeySource)
 {
-	if (InTimeline.GetKeySelection().HasAnySelectedKeys())
+	const TSet<FSequencerSelectedKey>& SelectedKeys = InTimeline.GetKeySelection().GetSelectedKeys();
+	if (!SelectedKeys.IsEmpty())
 	{
-		return true;
+		const bool bRequireWritableSection = RequiresWritableSection(InKeySource);
+
+		for (const FSequencerSelectedKey& SelectedKey : SelectedKeys)
+		{
+			FClipboardChannelContext Context;
+			if (TryMakeClipboardChannelContext(SelectedKey.WeakChannel.Pin(), bRequireWritableSection, Context))
+			{
+				return true;
+			}
+		}
+
+		return false;
 	}
 
 	const TRange<FFrameNumber> KeyRange = InTimeline.GetTimeSliderController()->GetScrubWholeFrameRange();
 
 	bool bHasAnyKeys = false;
 
-	EnumerateClipboardChannels(InTimeline, false
+	EnumerateClipboardChannels(GetSourceChannelModels(InTimeline, InKeySource), RequiresWritableSection(InKeySource)
 		, [&bHasAnyKeys, &KeyRange](const FClipboardChannelContext& InContext)
 		{
 			if (bHasAnyKeys)
@@ -286,9 +321,11 @@ bool HasAnyKeysForClipboardOperation(const ToolableTimeline::FToolableTimeline& 
 }
 
 TSharedPtr<FToolableTimelineClipboard> BuildClipboardFromTimelineKeys(const ToolableTimeline::FToolableTimeline& InTimeline
-	, const FSequencer& InSequencer)
+	, const FSequencer& InSequencer
+	, const EKeySource InKeySource)
 {
-	const TMap<TSharedPtr<FChannelModel>, TArray<FKeyHandle>> KeysByChannel = GetKeysByChannelForClipboardOperation(InTimeline);
+	const TMap<TSharedPtr<FChannelModel>, TArray<FKeyHandle>> KeysByChannel =
+		GetKeysByChannelForClipboardOperation(InTimeline, InKeySource);
 	if (KeysByChannel.IsEmpty())
 	{
 		return nullptr;
@@ -331,11 +368,14 @@ TSharedPtr<FToolableTimelineClipboard> BuildClipboardFromTimelineKeys(const Tool
 	return Clipboard->IsEmpty() ? nullptr : Clipboard;
 }
 
-TMultiMap<FName, TSharedPtr<FChannelModel>> BuildCandidateChannelsByName(const ToolableTimeline::FToolableTimeline& InTimeline)
+static TMultiMap<FName, TSharedPtr<FChannelModel>> BuildCandidateChannelsByName(const ToolableTimeline::FToolableTimeline& InTimeline)
 {
 	TMultiMap<FName, TSharedPtr<FChannelModel>> ChannelsByName;
 
-	EnumerateClipboardChannels(InTimeline, true
+	// A clipboard entry matches on its own section, so the destination is already pinned to the channel the
+	// keys came from and the registered channel filters cannot route it anywhere else. Narrowing the
+	// candidates would only drop entries, which loses the keys a cut already deleted.
+	EnumerateClipboardChannels(InTimeline.GetChannelModels(), true
 		, [&ChannelsByName](const FClipboardChannelContext& InContext)
 		{
 			ChannelsByName.Add(InContext.KeyArea->GetName(), InContext.ChannelModel);
@@ -344,7 +384,7 @@ TMultiMap<FName, TSharedPtr<FChannelModel>> BuildCandidateChannelsByName(const T
 	return ChannelsByName;
 }
 
-TSharedPtr<FChannelModel> FindMatchingDestinationChannel(const TMultiMap<FName, TSharedPtr<FChannelModel>>& InChannelsByName
+static TSharedPtr<FChannelModel> FindMatchingDestinationChannel(const TMultiMap<FName, TSharedPtr<FChannelModel>>& InChannelsByName
 	, const FToolableTimelineClipboardEntry& InEntry)
 {
 	TArray<TSharedPtr<FChannelModel>> CandidateChannels;
@@ -431,6 +471,30 @@ bool PasteClipboardIntoCachedChannels(ToolableTimeline::FToolableTimeline& InTim
 
 	if (bAnythingPasted)
 	{
+		// Pasting adds keys without overwriting, so a paste on top of an existing key leaves a duplicate at
+		// that time. Route the pasted keys through the shared duplicate-key removal so paste merges onto
+		// existing keys (the pasted key is kept, overlapping originals are removed). Full view gets this
+		// cleanup for free when the pasted keys are later deselected, but simple view keeps the Sequencer
+		// key selection empty, so that path never runs - do it explicitly here.
+		TArray<FKeyHandle> PastedKeyHandles;
+		PastedKeyHandles.Reserve(PastedKeys.Num());
+		TMap<FKeyHandle, TSharedPtr<FChannelModel>> PastedKeyToChannel;
+
+		for (const FSequencerSelectedKey& PastedKey : PastedKeys)
+		{
+			if (const TSharedPtr<FChannelModel> Channel = PastedKey.WeakChannel.Pin())
+			{
+				PastedKeyHandles.AddUnique(PastedKey.KeyHandle);
+				PastedKeyToChannel.Add(PastedKey.KeyHandle, Channel);
+			}
+		}
+
+		SequencerHelpers::RemoveDuplicateKeys(MakeArrayView(PastedKeyHandles)
+			, [&PastedKeyToChannel](FKeyHandle InKeyHandle) -> TViewModelPtr<FChannelModel>
+			{
+				return PastedKeyToChannel.FindRef(InKeyHandle);
+			});
+
 		InTimeline.GetKeySelection().SetSelectedKeys(PastedKeys, true);
 	}
 

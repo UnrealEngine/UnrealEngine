@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "EpicWebHelperRemoteScripting.h"
 #include "EpicWebHelper.h"
@@ -341,6 +342,11 @@ bool FEpicWebHelperRemoteScripting::OnProcessMessageReceived(CefRefPtr<CefBrowse
 
 void FEpicWebHelperRemoteScripting::OnContextCreated(CefRefPtr<CefBrowser> Browser, CefRefPtr<CefFrame> Frame, CefRefPtr<CefV8Context> Context)
 {
+	if (!Frame->IsMain() && MainFrameOnlyBrowserCounts.Contains(Browser->GetIdentifier()))
+	{
+		return;
+	}
+
 	ScopedV8Context ContextScope(Context);
 	CefRefPtr<CefV8Value> Global = Context->GetGlobal();
 	if ( !Global->HasValue("ue") )
@@ -384,6 +390,23 @@ void FEpicWebHelperRemoteScripting::InitPermanentBindings(int32 BrowserID, CefRe
 {
 	// The CefDictionary in PermanentBindings needs to be writable, so we'll copy the Values argument before saving it.
 	PermanentBindings.Add(BrowserID, Values->Copy(true));
+}
+
+void FEpicWebHelperRemoteScripting::OnBrowserCreated(int32 BrowserID, bool bMainFrameOnly)
+{
+	if (bMainFrameOnly)
+	{
+		++MainFrameOnlyBrowserCounts.FindOrAdd(BrowserID);
+	}
+}
+
+void FEpicWebHelperRemoteScripting::OnBrowserDestroyed(int32 BrowserID)
+{
+	int32* Count = MainFrameOnlyBrowserCounts.Find(BrowserID);
+	if (Count != nullptr && --(*Count) <= 0)
+	{
+		MainFrameOnlyBrowserCounts.Remove(BrowserID);
+	}
 }
 
 

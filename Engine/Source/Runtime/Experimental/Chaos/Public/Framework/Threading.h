@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -9,6 +10,8 @@
 #include "PhysicsCoreTypes.h"
 #include "ChaosLog.h"
 #include "ProfilingDebugging/CsvProfiler.h"
+#include "Async/RWSharedMutexAdapters.h"
+#include "Async/TransactionallySafeRecursiveMutex.h"
 #include "Async/ParallelFor.h"
 #include <atomic>
 #include "HAL/CriticalSection.h"
@@ -967,178 +970,32 @@ FORCEINLINE void EnsureIsInGameThreadContext()
 #endif
 
 #if UE_AUTORTFM
-	// A transactionally safe lock that works in the following novel ways:
-	// - In the open (non-transactional):
-	//   - Take the lock like before. Simple!
-	//   - Free the lock like before too.
-	// - In the closed (transactional):
-	//   - During locking we query `TransactionalLockCount`:
-	//	   - 0 means we haven't taken the lock within our transaction nest and need to acquire the lock.
-	//     - Otherwise we already have the lock (and are preventing non-transactional code seeing any
-	//       modifications we've made while holding the lock), so just bump `TransactionalLockCount`.
-	//     - We also register an on-abort handler to release the lock should we abort (but we need to
-	//       query `TransactionalLockCount` even there because we could be aborting an inner transaction
-	//       and the parent transaction still wants to have the lock held!).
-	//   - During unlocking we defer doing the unlock until the transaction commits.
-	//
-	// Thus with this approach we will hold this lock for the *entirety* of the transactional nest should
-	// we take the lock during the transaction, thus preventing non-transactional code from seeing any
-	// modifications we should make.
-	//
-	// If we are within a transaction, we pessimise our read-lock to a write-lock. Note: that it should
-	// potentially be possible to have read-locks work correctly, but serious care will have to be taken to
-	// ensure that we don't have:
-	//   Open Thread     Closed Thread
-	//   -----------     ReadLock
-	//   -----------     ReadUnlock
-	//   WriteLock       -------------
-	//   WriteUnlock     -------------
-	//   -----------     ReadLock      <- Invalid because the transaction can potentially observe side
-	//                                    effects of the open-threads writes!
-	struct FPhysSceneLockTransactionallySafe final
+	// A wrapper struct that constructs in the open. The physics locks above will construct
+	// platform native things which aren't safe to do in the closed, and our common
+	// `UE::TTransactionallySafeMutex` assumes that we can construct the underlying lock
+	// objects in the closed. So to get around this we have a wrapper that registers an
+	// on-abort to destruct the item. Since our transactionally safe locks are always in a
+	// heap allocation this is generally safe to do.
+	struct FPhysOpenConstructedLock : public FPhysSceneLockNonTransactional
 	{
-		// Always open because the constructor arguments will create the underlying lock.
-		UE_AUTORTFM_ALWAYS_OPEN
-		FPhysSceneLockTransactionallySafe() : State(MakeShared<FState>())
+		AUTORTFM_OPEN FPhysOpenConstructedLock()
 		{
-			if (AutoRTFM::IsTransactional())
+			AutoRTFM::OnAbort<AutoRTFM::EOpenBehavior::SameAsClosed>([Lock = this]
 			{
-				const AutoRTFM::ETransactionStatus Status = AutoRTFM::Close([this]
-					{
-						AutoRTFM::PushOnAbortHandler(this, [this]
-							{
-								this->~FPhysSceneLockTransactionallySafe();
-							});
-					});
-
-				ensure(AutoRTFM::ETransactionStatus::Executing == Status);
-			}
+				Lock->~FPhysOpenConstructedLock();
+			});
 		}
 
-		~FPhysSceneLockTransactionallySafe()
-		{
-			if (AutoRTFM::IsTransactional())
-			{
-				const AutoRTFM::ETransactionStatus Status = AutoRTFM::Close([this]
-					{
-						AutoRTFM::PopOnAbortHandler(this);
+		AUTORTFM_DISABLE ~FPhysOpenConstructedLock() = default;
 
-						// We explicitly copy the state here for the case that `this` was stack
-						// allocated and has already died before the on-commit is hit.
-						AutoRTFM::OnCommit([State = AutoRTFM::TOpenWrapper{this->State}]
-							{
-								ensure(0 == State.Object->TransactionalLockCount);
-							});
-					});
-
-				ensure(AutoRTFM::ETransactionStatus::Executing == Status);
-			}
-
-			// As the State was constructed in the open, it must be released in the open.
-			AutoRTFM::Open([&] AUTORTFM_DISABLE { State = nullptr; });
-		}
-
-		void ReadLock()
-		{
-			if (!AutoRTFM::IsIdle())
-			{
-				// Transactionally pessimise ReadLock -> WriteLock.
-				WriteLock();
-			}
-			else
-			{
-				State->Lock.ReadLock();
-				ensure(0 == State->TransactionalLockCount);
-			}
-		}
-
-		void ReadUnlock()
-		{
-			if (!AutoRTFM::IsIdle())
-			{
-				// Transactionally pessimise ReadUnlock -> WriteUnlock.
-				WriteUnlock();
-			}
-			else
-			{
-				ensure(0 == State->TransactionalLockCount);
-				State->Lock.ReadUnlock();
-			}
-		}
-
-		void WriteLock()
-		{
-			if (!AutoRTFM::IsIdle())
-			{
-				UE_AUTORTFM_OPEN
-					{
-						// The transactional system which can increment TransactionalLockCount
-						// is always single-threaded, thus this is safe to check without atomicity.
-						if (0 == State->TransactionalLockCount)
-						{
-							State->Lock.WriteLock();
-						}
-
-						State->TransactionalLockCount += 1;
-					};
-
-				// We explicitly copy the state here for the case that `this` was stack
-				// allocated and has already died before the on-abort is hit.
-				AutoRTFM::OnAbort([State = AutoRTFM::TOpenWrapper{this->State}]
-					{
-						ensure(0 != State.Object->TransactionalLockCount);
-
-						State.Object->TransactionalLockCount -= 1;
-
-						if (0 == State.Object->TransactionalLockCount)
-						{
-							State.Object->Lock.WriteUnlock();
-						}
-					});
-			}
-			else
-			{
-				State->Lock.WriteLock();
-				ensure(0 == State->TransactionalLockCount);
-			}
-		}
-
-		void WriteUnlock()
-		{
-			if (!AutoRTFM::IsIdle())
-			{
-				// We explicitly copy the state here for the case that `this` was stack
-				// allocated and has already died before the on-commit is hit.
-				AutoRTFM::OnCommit([State = AutoRTFM::TOpenWrapper{this->State}]
-					{
-						ensure(0 != State.Object->TransactionalLockCount);
-
-						State.Object->TransactionalLockCount -= 1;
-
-						if (0 == State.Object->TransactionalLockCount)
-						{
-							State.Object->Lock.WriteUnlock();
-						}
-					});
-			}
-			else
-			{
-				ensure(0 == State->TransactionalLockCount);
-				State->Lock.WriteUnlock();
-			}
-		}
-
-	private:
-		UE_NONCOPYABLE(FPhysSceneLockTransactionallySafe)
-
-		struct FState final
-		{
-			FPhysSceneLockNonTransactional Lock;
-			uint32 TransactionalLockCount = 0;
-		};
-
-		TSharedPtr<FState> State;
+		UE_NONCOPYABLE(FPhysOpenConstructedLock)
 	};
+
+	// Our transactionally safe locks support shared-locking rather than a RW interface - but
+	// given that both these paradigms are effectively the same we use adapters to convert the
+	// physics RW locks into shared locks, and then another adapter to convert the entire
+	// transactionally safe physics mutex type back to the RW interface.
+	using FPhysSceneLockTransactionallySafe = UE::TRWToSharedMutexAdapter<UE::TTransactionallySafeMutex<UE::TSharedToRWMutexAdapter<FPhysOpenConstructedLock>>>;
 
 #if UE_WITH_REMOTE_OBJECT_HANDLE
 	// With remote object support, we wrap the underlying FPhysSceneLockTransactionallySafe

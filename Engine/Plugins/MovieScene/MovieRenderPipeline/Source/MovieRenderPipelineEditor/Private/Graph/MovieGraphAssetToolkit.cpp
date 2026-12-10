@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "MovieGraphAssetToolkit.h"
 
@@ -6,26 +7,32 @@
 #include "Customizations/Graph/MovieGraphCollectionsCustomization.h"
 #include "Customizations/Graph/MovieGraphExecuteScriptNodeCustomization.h"
 #include "Customizations/Graph/MovieGraphLightModifierCustomization.h"
+#include "Customizations/Graph/MovieGraphNamedResolutionCustomization.h"
 #include "Customizations/Graph/MovieGraphMultiLayerEXRNodeCustomization.h"
 #include "Customizations/Graph/MovieGraphMaterialParameterCollectionModifierNodeCustomization.h"
 #include "Customizations/Graph/MovieGraphMemberCustomization.h"
 #include "Customizations/Graph/MovieGraphMetadataAttributeCustomization.h"
 #include "Customizations/Graph/MovieGraphModifiersCustomization.h"
 #include "Customizations/Graph/MovieGraphNodeCustomization.h"
+#include "Customizations/Graph/MovieGraphOperatorNodeCustomization.h"
 #include "Customizations/Graph/MovieGraphPathTracedRendererNodeCustomization.h"
 #include "Customizations/Graph/MovieGraphPostProcessPassCustomization.h"
 #include "Customizations/Graph/MovieGraphSelectNodeCustomization.h"
+#include "Customizations/Graph/MovieGraphSequencePlaybackRangeBoundCustomization.h"
 #include "Customizations/Graph/MovieGraphSetCVarValueNodeCustomization.h"
 #include "Customizations/Graph/MovieGraphShowFlagsCustomization.h"
 #include "Customizations/Graph/MovieGraphVersioningSettingsCustomization.h"
+#include "Customizations/JobCustomization.h"
 
 #include "Graph/MovieGraphConfig.h"
+#include "Graph/MovieGraphNamedResolution.h"
 #include "Graph/Nodes/MovieGraphApplyCVarPresetNode.h"
 #include "Graph/Nodes/MovieGraphCollectionNode.h"
 #include "Graph/Nodes/MovieGraphExecuteScriptNode.h"
 #include "Graph/Nodes/MovieGraphLightModifierNode.h"
 #include "Graph/Nodes/MovieGraphMaterialParameterCollectionModifierNode.h"
 #include "Graph/Nodes/MovieGraphModifierNode.h"
+#include "Graph/Nodes/MovieGraphOperatorNode.h"
 #include "Graph/Nodes/MovieGraphPathTracerPassNode.h"
 #include "Graph/Nodes/MovieGraphSelectNode.h"
 #include "Graph/Nodes/MovieGraphSetMetadataAttributesNode.h"
@@ -35,9 +42,12 @@
 #include "MovieGraphImageSequenceOutputNode.h"
 #include "MovieGraphSchema.h"
 #include "MoviePipelineCommands.h"
+#include "MoviePipelineQueue.h"
 #include "MovieRenderPipelineSettings.h"
+#include "MovieRenderPipelineStyle.h"
 #include "SMovieGraphActiveRenderSettingsTabContent.h"
 #include "SMovieGraphMembersTabContent.h"
+#include "Widgets/SMoviePipelineQueuePanel.h"
 
 #include "Framework/Commands/GenericCommands.h"
 #include "GraphEditor.h"
@@ -56,6 +66,7 @@ const FName FMovieGraphAssetToolkit::GraphTabId(TEXT("MovieGraphAssetToolkit"));
 const FName FMovieGraphAssetToolkit::DetailsTabId(TEXT("MovieGraphAssetToolkitDetails"));
 const FName FMovieGraphAssetToolkit::MembersTabId(TEXT("MovieGraphAssetToolkitMembers"));
 const FName FMovieGraphAssetToolkit::ActiveRenderSettingsTabId(TEXT("MovieGraphAssetToolkitActiveRenderSettings"));
+const FName FMovieGraphAssetToolkit::QueueTabId(TEXT("MovieGraphAssetToolkitQueue"));
 
 void SMovieGraphSyncCollectionToOutlinerButton::Construct(const FArguments& InArgs)
 {
@@ -84,9 +95,25 @@ void SMovieGraphSyncCollectionToOutlinerButton::Construct(const FArguments& InAr
 			return FReply::Handled();
 		})
 		[
-			SNew(SImage)
-			.ColorAndOpacity(FSlateColor::UseForeground())
-			.Image(FAppStyle::Get().GetBrush("FoliageEditMode.SelectAll"))
+			SNew(SHorizontalBox)
+
+			+ SHorizontalBox::Slot()
+			.AutoWidth()
+			.VAlign(VAlign_Center)
+			[
+				SNew(SImage)
+				.ColorAndOpacity(FSlateColor::UseForeground())
+				.Image(FAppStyle::Get().GetBrush("FoliageEditMode.SelectAll"))
+			]
+
+			+ SHorizontalBox::Slot()
+			.AutoWidth()
+			.VAlign(VAlign_Center)
+			.Padding(4.f, 0.f, 2.f, 0.f)
+			[
+				SNew(STextBlock)
+				.Text(LOCTEXT("SelectActorsInOutlinerButton_Label", "Select Actors in Outliner"))
+			]
 		]
 	];
 }
@@ -208,6 +235,11 @@ void FMovieGraphAssetToolkit::RegisterTabSpawners(const TSharedRef<FTabManager>&
 		.SetDisplayName(LOCTEXT("ActiveRenderSettingsTab", "Active Render Settings"))
 		.SetGroup(WorkspaceMenuCategory.ToSharedRef())
 		.SetIcon(FSlateIcon(FAppStyle::GetAppStyleSetName(), "LevelEditor.Tabs.Debug"));
+
+	InTabManager->RegisterTabSpawner(QueueTabId, FOnSpawnTab::CreateSP(this, &FMovieGraphAssetToolkit::SpawnTab_RenderGraphQueue))
+		.SetDisplayName(LOCTEXT("QueueTab", "Render Queue"))
+		.SetGroup(WorkspaceMenuCategory.ToSharedRef())
+		.SetIcon(FSlateIcon(FMovieRenderPipelineStyle::StyleName, "MovieRenderPipeline.TabIcon"));
 }
 
 void FMovieGraphAssetToolkit::UnregisterTabSpawners(const TSharedRef<FTabManager>& InTabManager)
@@ -218,6 +250,7 @@ void FMovieGraphAssetToolkit::UnregisterTabSpawners(const TSharedRef<FTabManager
 	InTabManager->UnregisterTabSpawner(DetailsTabId);
 	InTabManager->UnregisterTabSpawner(MembersTabId);
 	InTabManager->UnregisterTabSpawner(ActiveRenderSettingsTabId);
+	InTabManager->UnregisterTabSpawner(QueueTabId);
 }
 
 void FMovieGraphAssetToolkit::InitMovieGraphAssetToolkit(const EToolkitMode::Type Mode, const TSharedPtr<class IToolkitHost>& InitToolkitHost, UMovieGraphConfig* InitGraph)
@@ -227,7 +260,7 @@ void FMovieGraphAssetToolkit::InitMovieGraphAssetToolkit(const EToolkitMode::Typ
 	// Note: Changes to the layout should include a increment to the layout's ID, i.e.
 	// MoviePipelineRenderGraphEditor[X] -> MoviePipelineRenderGraphEditor[X+1]. Otherwise, layouts may be messed up
 	// without a full reset to layout defaults inside the editor.
-	const FName LayoutString = FName("MoviePipelineRenderGraphEditor2");
+	const FName LayoutString = FName("MoviePipelineRenderGraphEditor3");
 
 	// Override the Default Layout provided by FBaseAssetToolkit to hide the viewport and details panel tabs.
 	const TSharedRef<FTabManager::FLayout> Layout = FTabManager::NewLayout(FName(LayoutString))
@@ -247,10 +280,22 @@ void FMovieGraphAssetToolkit::InitMovieGraphAssetToolkit(const EToolkitMode::Typ
 				)
 				->Split
 				(
-					FTabManager::NewStack()
+					FTabManager::NewSplitter()
+					->SetOrientation(Orient_Vertical)
 					->SetSizeCoefficient(0.6f)
-					->SetHideTabWell(true)
-					->AddTab(GraphTabId, ETabState::OpenedTab)
+					->Split
+					(
+						FTabManager::NewStack()
+						->SetSizeCoefficient(0.7f)
+						->SetHideTabWell(true)
+						->AddTab(GraphTabId, ETabState::OpenedTab)
+					)
+					->Split
+					(
+						FTabManager::NewStack()
+						->SetSizeCoefficient(0.3f)
+						->AddTab(QueueTabId, ETabState::OpenedTab)
+					)
 				)
 				->Split
 				(
@@ -312,6 +357,13 @@ TSharedRef<SDockTab> FMovieGraphAssetToolkit::SpawnTab_RenderGraphEditor(const F
 						MembersTabContent->ClearSelection();
 					}
 
+					// Reset selection in the queue panel.
+					if (QueueTabContent.IsValid())
+					{
+						TGuardValue<bool> GuardSelectionChange(bIsInternalSelectionChange, true);
+						QueueTabContent->ClearSelection();
+					}
+
 					if (SelectedGraphObjectsDetailsWidget.IsValid())
 					{
 						SelectedGraphObjectsDetailsWidget->SetObjects(NewSelection);
@@ -345,6 +397,13 @@ TSharedRef<SDockTab> FMovieGraphAssetToolkit::SpawnTab_RenderGraphMembers(const 
 					TGuardValue<bool> GuardSelectionChange(bIsInternalSelectionChange, true);
 					MovieGraphWidget->ClearGraphSelection();
 				}
+
+				// Reset selection in the queue panel.
+				if (QueueTabContent.IsValid())
+				{
+					TGuardValue<bool> GuardSelectionChange(bIsInternalSelectionChange, true);
+					QueueTabContent->ClearSelection();
+				}
 				
 				TArray<UObject*> SelectedObjects;
 				for (const TSharedPtr<FEdGraphSchemaAction>& SelectedAction : Selection)
@@ -364,6 +423,46 @@ TSharedRef<SDockTab> FMovieGraphAssetToolkit::SpawnTab_RenderGraphMembers(const 
 		];
 
 	return NewDockTab;
+}
+
+TSharedRef<SDockTab> FMovieGraphAssetToolkit::SpawnTab_RenderGraphQueue(const FSpawnTabArgs& Args)
+{
+	return SNew(SDockTab)
+		.TabColorScale(GetTabColorScale())
+		.Label(LOCTEXT("QueueTab_Title", "Render Queue"))
+		[
+			SAssignNew(QueueTabContent, SMoviePipelineQueuePanel)
+			.bUseSharedDetailsPanel(true)
+			.OnQueueSelectionChanged_Lambda([this](const TArray<UObject*>& NewSelection)
+			{
+				if (bIsInternalSelectionChange)
+				{
+					return;
+				}
+
+				{
+					TGuardValue<bool> GuardSelectionChange(bIsInternalSelectionChange, true);
+
+					if (MovieGraphWidget.IsValid())
+					{
+						MovieGraphWidget->ClearGraphSelection();
+					}
+
+					if (MembersTabContent.IsValid())
+					{
+						MembersTabContent->ClearSelection();
+					}
+				}
+
+				// Only update details when something is selected. An empty selection (e.g. user
+				// clicked blank space in the queue) has no shared-panel placeholder, so leave
+				// the previous content visible rather than blanking the widget.
+				if (!NewSelection.IsEmpty() && SelectedGraphObjectsDetailsWidget.IsValid())
+				{
+					SelectedGraphObjectsDetailsWidget->SetObjects(NewSelection);
+				}
+			})
+		];
 }
 
 TSharedRef<SDockTab> FMovieGraphAssetToolkit::SpawnTab_RenderGraphDetails(const FSpawnTabArgs& Args)
@@ -396,6 +495,10 @@ TSharedRef<SDockTab> FMovieGraphAssetToolkit::SpawnTab_RenderGraphDetails(const 
 	SelectedGraphObjectsDetailsWidget->RegisterInstancedCustomPropertyLayout(
 		UMovieGraphSelectNode::StaticClass(),
 		FOnGetDetailCustomizationInstance::CreateStatic(&FMovieGraphSelectNodeCustomization::MakeInstance));
+
+	SelectedGraphObjectsDetailsWidget->RegisterInstancedCustomPropertyLayout(
+		UMovieGraphOperatorNode::StaticClass(),
+		FOnGetDetailCustomizationInstance::CreateStatic(&FMovieGraphOperatorNodeCustomization::MakeInstance));
 	
 	SelectedGraphObjectsDetailsWidget->RegisterInstancedCustomPropertyLayout(
 		UMovieGraphSetCVarValueNode::StaticClass(),
@@ -448,6 +551,22 @@ TSharedRef<SDockTab> FMovieGraphAssetToolkit::SpawnTab_RenderGraphDetails(const 
 	SelectedGraphObjectsDetailsWidget->RegisterInstancedCustomPropertyLayout(
 		UMovieGraphExecuteScriptNode::StaticClass(),
 		FOnGetDetailCustomizationInstance::CreateStatic(&FMovieGraphExecuteScriptNodeCustomization::MakeInstance));
+
+	SelectedGraphObjectsDetailsWidget->RegisterInstancedCustomPropertyLayout(
+		UMoviePipelineExecutorJob::StaticClass(),
+		FOnGetDetailCustomizationInstance::CreateStatic(&FJobDetailsCustomization::MakeInstance));
+
+	SelectedGraphObjectsDetailsWidget->RegisterInstancedCustomPropertyLayout(
+		UMoviePipelineExecutorShot::StaticClass(),
+		FOnGetDetailCustomizationInstance::CreateStatic(&FJobDetailsCustomization::MakeInstance));
+
+	SelectedGraphObjectsDetailsWidget->RegisterInstancedCustomPropertyTypeLayout(
+		FMovieGraphNamedResolution::StaticStruct()->GetFName(),
+		FOnGetPropertyTypeCustomizationInstance::CreateStatic(&FMovieGraphNamedResolutionCustomization::MakeInstance));
+
+	SelectedGraphObjectsDetailsWidget->RegisterInstancedCustomPropertyTypeLayout(
+		FMovieGraphSequencePlaybackRangeBound::StaticStruct()->GetFName(),
+		FOnGetPropertyTypeCustomizationInstance::CreateStatic(&FMovieGraphSequencePlaybackRangeBoundCustomization::MakeInstance));
 	
 	TSharedRef<SWidget> CustomContent = SAssignNew(NameAreaCustomContent, SHorizontalBox)
 	+ SHorizontalBox::Slot()

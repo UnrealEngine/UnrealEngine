@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 	VulkanMemory.h: Vulkan Memory RHI definitions.
@@ -572,7 +573,7 @@ namespace VulkanRHI
 		int32 DefragTick(FVulkanDevice& Device, const FVulkanContextArray& Contexts, FVulkanResourceHeap* Heap, uint32 Count);
 		bool CanDefrag();
 		uint64 EvictToHost(FVulkanDevice& Device, const FVulkanContextArray& Contexts);
-		void SetFreePending(FVulkanAllocation& Allocation);
+		void SetFreePending(const FVulkanAllocation& Allocation);
 		void FreeInternalData(int32 Index);
 		int32 AllocateInternalData();
 

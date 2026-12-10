@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 	StaticMesh.h: Static mesh class definition.
@@ -44,6 +45,7 @@
 #endif
 
 class FDistanceFieldVolumeData;
+class FStaticMeshRenderData;
 class UBodySetup;
 class USimpleConstructionScript;
 
@@ -516,7 +518,7 @@ public:
 	}
 
 	/** Initializes all rendering resources. */
-	void InitResources(UStaticMesh* Parent, int32 LODIndex);
+	void InitResources(UStaticMesh* Parent, int32 LODIndex, FStaticMeshRenderData* RenderData);
 
 	/** Releases all rendering resources. */
 	void ReleaseResources();
@@ -707,9 +709,11 @@ struct FStaticMeshRayTracingProxyLOD : public FRayTracingStreamableAsset
 	bool bRayTracingGeometryStreamedIn : 1 = false;
 	bool bBuffersStreamedIn : 1 = false;
 
+	bool bOfflineBVHMetadataApplied : 1 = false;
+
 	ENGINE_API virtual ~FStaticMeshRayTracingProxyLOD();
 
-	void InitResources(UStaticMesh* Owner, int32 LODIndex);
+	void InitResources(UStaticMesh* Owner, int32 LODIndex, FStaticMeshRenderData* RenderData);
 	void ReleaseResources();
 
 	void Serialize(FArchive& Ar, UObject* Owner, int32 Index);
@@ -736,12 +740,6 @@ struct FStaticMeshRayTracingProxyLOD : public FRayTracingStreamableAsset
 	ENGINE_API virtual void ReleaseForStreaming(FRHIResourceReplaceBatcher& Batcher) override;
 	ENGINE_API virtual void ReleaseBVHForStreaming(FRHIResourceReplaceBatcher& Batcher) override;
 	ENGINE_API virtual void ReleaseBuffersForStreaming(FRHIResourceReplaceBatcher& Batcher) override;
-
-	UE_DEPRECATED(5.8, "Please specify EAsyncIOPriorityAndFlags")
-	void IssueRequest(FBulkDataBatchRequest& Request, FIoBuffer& RequestBuffer, bool bBuffersOnly = false) override
-	{
-		IssueRequest(Request, RequestBuffer, AIOP_Low, bBuffersOnly);
-	}
 };
 
 using FStaticMeshRayTracingProxyLODArray = TIndirectArray<FStaticMeshRayTracingProxyLOD>;
@@ -759,7 +757,7 @@ struct FStaticMeshRayTracingProxy
 
 	~FStaticMeshRayTracingProxy();
 
-	void InitResources(UStaticMesh* Owner);
+	void InitResources(UStaticMesh* Owner, FStaticMeshRenderData* RenderData);
 	void ReleaseResources();
 
 	void Serialize(FArchive& Ar, UObject* Owner, FStaticMeshRenderData* RenderData, bool bCooked);
@@ -860,6 +858,13 @@ public:
 
 	/** Derived from NaniteSettings to be used in HasNaniteFallbackMesh(...) in builds with editor-only data. */
 	bool bForceGenerateNaniteFallbackMesh = false;
+
+	/**
+	 * Outputs produced by the mesh builder that must be committed back to the owning UStaticMesh
+	 * (UStaticMesh::ApplyBuildOutputs) once the build completes. Only set after a build actually
+	 * ran; null when the render data was fetched from the derived data cache. Not serialized.
+	 */
+	TUniquePtr<struct FStaticMeshBuildOutputs> BuildOutputs;
 
 	void SyncUVChannelData(const TArray<FStaticMaterial>& ObjectData);
 

@@ -1,4 +1,5 @@
-// Copyright Epic Games, Inc. All Rights Reserved. 
+// Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "CableComponent.h"
 #include "PrimitiveViewRelevance.h"
@@ -554,14 +555,10 @@ public:
 		else
 		{
 			RayTracingInstance.MaterialsView = MakeArrayView(CachedRayTracingMaterials);
-
-			// Skip computing the mask and flags in the renderer since we are using cached values.
-			RayTracingInstance.bInstanceMaskAndFlagsDirty = false;
 		}
 
 		RayTracingInstance.Geometry = &Geometry;
-		const FMatrix& ThisLocalToWorld = GetLocalToWorld();
-		RayTracingInstance.InstanceTransformsView = MakeArrayView(&ThisLocalToWorld, 1);
+		RayTracingInstance.NumTransforms = 1;
 
 		// TODO: Checking if VertexFactory.GetType()->SupportsRayTracingDynamicGeometry() should be done when initializing bDynamicRayTracingGeometry otherwise we end up with unbuilt BLAS
 		if (bEvaluateWPO && VertexFactory.GetType()->SupportsRayTracingDynamicGeometry())
@@ -611,6 +608,7 @@ public:
 		static int32 DebugNumber = 0;
 		Initializer.DebugName = FDebugName(DebugName, DebugNumber++);
 		Initializer.IndexBuffer = IndexBuffer.IndexBufferRHI;
+		Initializer.IndexBufferStride = IndexBuffer.IndexBufferRHI->GetStride();
 		Initializer.TotalPrimitiveCount = IndexBuffer.NumIndices / 3;
 		Initializer.GeometryType = RTGT_Triangles;
 		Initializer.bFastBuild = true;

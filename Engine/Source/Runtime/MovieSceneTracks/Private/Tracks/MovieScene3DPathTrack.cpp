@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Tracks/MovieScene3DPathTrack.h"
 #include "Sections/MovieScene3DPathSection.h"
@@ -41,7 +42,7 @@ UMovieSceneSection* UMovieScene3DPathTrack::AddConstraint(FFrameNumber KeyTime, 
 		NewSection->InitialPlacement( ConstraintSections, KeyTime, Duration, SupportsMultipleRows() );
 	}
 
-	ConstraintSections.Add(NewSection);
+	UMovieSceneTrack::AddSection(*NewSection);
 
 	return NewSection;
 }

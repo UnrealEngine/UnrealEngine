@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -21,6 +22,17 @@ extern PyTypeObject PyWrapperStructType;
 /** Initialize the PyWrapperStruct types and add them to the given Python module */
 void InitializePyWrapperStruct(PyGenUtil::FNativePythonModule& ModuleInfo);
 
+/** Where a copy of a struct came from, when setting a property on it while it's a temporary is an error (as the change would be lost) */
+enum class EPyWrapperStructCopySource : uint8
+{
+	/** Not a copy that is an error to change while it's a temporary */
+	None,
+	/** A copy of an element of a container (eg, from indexing an Array) */
+	ContainerElement,
+	/** A copy of the value of an optional property (which is always read as a copy) */
+	OptionalValue,
+};
+
 /** Type for all Unreal exposed struct instances */
 struct FPyWrapperStruct : public FPyWrapperBase
 {
@@ -32,6 +44,15 @@ struct FPyWrapperStruct : public FPyWrapperBase
 
 	/** Wrapped struct instance */
 	void* StructInstance;
+
+	/** True if this wrapper owns the memory of StructInstance (a copy, which may still have an owner to use for edit permissions), or false if it references memory belonging to the owner */
+	bool bOwnsStructInstance;
+
+	/** Where this copy came from, if setting a property on it while it's a temporary is an error (as the change would be lost) */
+	EPyWrapperStructCopySource CopySource;
+
+	/** Number of property editors that currently exist for this instance, which prevent it being re-initialized as they rely on its current instance */
+	int32 ElementEditorCount;
 
 	/** New this wrapper instance (called via tp_new for Python, or directly in C++) */
 	static FPyWrapperStruct* New(PyTypeObject* InType);
@@ -48,8 +69,14 @@ struct FPyWrapperStruct : public FPyWrapperBase
 	/** Deinitialize this wrapper instance (called via Init and Free to restore the instance to its New state) */
 	static void Deinit(FPyWrapperStruct* InSelf);
 
+	/** Destroy any owned struct instance and invalidate this wrapper (so ValidateInternalState fails), without releasing any Python references (so is safe to call while the reference collector is iterating the wrapped instances) */
+	static void InvalidateOwnedInstance(FPyWrapperStruct* InSelf);
+
 	/** Called to validate the internal state of this wrapper instance prior to operating on it (should be called by all functions that expect to operate on an initialized type; will set an error state on failure) */
 	static bool ValidateInternalState(FPyWrapperStruct* InSelf);
+
+	/** Mark where the given Python object was copied from, if it's a wrapped struct (see CopySource) */
+	static void MarkCopySource(PyObject* InPyObject, const EPyWrapperStructCopySource InCopySource);
 
 	/** Cast the given Python object to this wrapped type (returns a new reference) */
 	static FPyWrapperStruct* CastPyObject(PyObject* InPyObject, FPyConversionResult* OutCastResult = nullptr);
@@ -76,7 +103,7 @@ struct FPyWrapperStruct : public FPyWrapperBase
 	static PyObject* CallBreakFunction_Impl(FPyWrapperStruct* InSelf, const PyGenUtil::FGeneratedWrappedFunction& InFuncDef);
 
 	/** Call a dynamic function on this instance (CallFunction internal use only) */
-	static PyObject* CallDynamicFunction_Impl(FPyWrapperStruct* InSelf, PyObject* InArgs, PyObject* InKwds, const PyGenUtil::FGeneratedWrappedFunction& InFuncDef, const PyGenUtil::FGeneratedWrappedMethodParameter& InSelfParam, const PyGenUtil::FGeneratedWrappedMethodParameter& InSelfReturn, const char* InPythonFuncName);
+	static PyObject* CallDynamicFunction_Impl(FPyWrapperStruct* InSelf, PyObject* InArgs, PyObject* InKwds, const PyGenUtil::FGeneratedWrappedFunction& InFuncDef, const PyGenUtil::FGeneratedWrappedMethodParameter& InSelfParam, const PyGenUtil::FGeneratedWrappedMethodParameter& InSelfReturn, const bool bInNotifyOwner, const char* InPythonFuncName);
 
 	/** Implementation of the "call" logic for a dynamic Python method with no arguments (internal Python bindings use only) */
 	static PyObject* CallDynamicMethodNoArgs_Impl(FPyWrapperStruct* InSelf, void* InClosure);

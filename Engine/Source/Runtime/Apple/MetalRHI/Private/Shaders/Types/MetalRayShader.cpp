@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 	MetalRayShader.cpp: Metal RHI Ray Shader Class Implementation.
@@ -7,8 +8,17 @@
 #include "MetalRayShader.h"
 #include "Templates/MetalBaseShader.h"
 #include "MetalShaderResources.h"
+#include "HAL/IConsoleManager.h"
 
 #if METAL_RHI_RAYTRACING
+
+static int32 GMetalRayTracingCompileRayGenAsBinary = 1;
+static FAutoConsoleVariableRef CVarMetalRayTracingCompileRayGenAsBinary(
+	TEXT("r.Metal.RayTracing.CompileRayGenAsBinary"),
+	GMetalRayTracingCompileRayGenAsBinary,
+	TEXT("Precompile ray generation shaders to GPU binaries (MTLFunctionOptionCompileToBinary) and link them into ray tracing pipelines as binary functions. (default = 1)\n"),
+	ECVF_ReadOnly
+);
 
 FMetalRayShader::FMetalRayShader(FMetalDevice& Device, const FRHICreateShaderDesc& CreateShaderDesc, EShaderFrequency InFrequency, MTLLibraryPtr InLibrary)
 	: FRHIRayTracingShader(InFrequency)
@@ -47,6 +57,7 @@ FMetalRayShader::FMetalRayShader(FMetalDevice& Device, const FRHICreateShaderDes
 	}
 
 	constexpr bool bCompileRayTracingShadersAsBinary = false;
+	const bool bCompileRayGenAsBinary = GMetalRayTracingCompileRayGenAsBinary != 0;
 
 	switch (InFrequency)
 	{
@@ -54,7 +65,7 @@ FMetalRayShader::FMetalRayShader(FMetalDevice& Device, const FRHICreateShaderDes
 		{
 			check(DefaultBytecodeType == IRShaderStageRayGeneration);
 			// This shouldn't need anything special?
-			RayGen = new FMetalRayGenShader(Device, CreateShaderDesc, InLibrary, DefaultBytecodeType, EntryPoint, bCompileRayTracingShadersAsBinary);
+			RayGen = new FMetalRayGenShader(Device, CreateShaderDesc, InLibrary, DefaultBytecodeType, EntryPoint, bCompileRayGenAsBinary);
 			break;
 		}
 		case SF_RayMiss:

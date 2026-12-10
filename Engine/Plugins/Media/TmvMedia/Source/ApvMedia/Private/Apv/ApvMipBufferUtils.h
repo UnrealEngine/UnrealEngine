@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -55,20 +56,33 @@ namespace UE::ApvMedia
 		return OAPV_CS_SET(GetApvColorFormat(InMipInfo), GetBitDepth(InMipInfo), 0);
 	}
 
-	/** Wrap a FrameMipBuffer in an Apv Image buffer structure. */
+	/**
+	 * Wrap a FrameMipBuffer in an Apv Image buffer structure.
+	 *
+	 * @remark Scanline buffers only. oapv_imgb_t describes a picture, so a tile-major
+	 * buffer cannot be expressed through it; the decoder reaches those through
+	 * oapvd_decode_tiles(), which takes an address per tile. There is no encoder-side
+	 * counterpart to that call, so encoding a tiled buffer fails here rather than writing
+	 * the frame out of a buffer whose layout it has misread.
+	 */
 	inline oapv_imgb_t* ApvSetupImageBuffer(const FTmvMediaFrameMipInfo& InMipInfo, FTmvMediaFrameMipBuffer& InResourceBuffer)
 	{
+		if (InMipInfo.Layout == ETmvMediaFrameBufferLayout::Tiled)
+		{
+			UE_LOGF(LogApvMedia, Error,
+				"ApvSetupImageBuffer: mip=%d has a tile-major layout, which oapv_imgb_t cannot describe. "
+				"Set r.TmvMedia.UseTiledLayoutForApv=0 to encode through the scanline layout.",
+				InMipInfo.MipLevel);
+			return nullptr;
+		}
+
 		TUniquePtr<FApvImageBitmap> OutFrame = MakeUnique<FApvImageBitmap>();
 		if (OutFrame->Init(InMipInfo.Width, InMipInfo.Height, GetApvColorSpace(InMipInfo), /*bAllocate*/ false))
 		{
 			for (int i = 0; i < OutFrame->np; ++i)
 			{
-				// GetPlaneBufferForComponent returns:
-				//   - scanline: pointer to the start of plane i in the mip buffer
-				//   - tiled:    pointer to the intra-tile offset of plane i in tile 0
-				//               (Planes[] describes per-tile layout in tiled mode, so
-				//               GetPlaneBufferOffset() yields the intra-tile offset)
-				// Either pointer is the correct base for the decoder's per-row addressing.
+				// The start of plane i in the mip buffer, which is the base the codec
+				// addresses its rows from.
 				OutFrame->a[i] = InResourceBuffer.GetPlaneBufferForComponent(i);
 				if (!OutFrame->a[i])
 				{
@@ -79,30 +93,6 @@ namespace UE::ApvMedia
 				}
 			}
 
-			if (InMipInfo.Layout == ETmvMediaFrameBufferLayout::Tiled)
-			{
-				// Tile-major layout: tell the decoder to write tiles contiguously.
-				// `tile_size` is the per-tile byte stride (== all-plane size of a single
-				// tile, since planes are interleaved inside each tile); `tile_stride[c]`
-				// is the per-row byte advance within plane c of a tile.
-				OutFrame->tiled_layout  = 1;
-				OutFrame->num_tile_cols = InMipInfo.NumTiles.X;
-				OutFrame->num_tile_rows = InMipInfo.NumTiles.Y;
-				OutFrame->tile_size     = static_cast<int>(InMipInfo.GetAllPlaneMemorySizeInBytes());
-				for (int c = 0; c < OutFrame->np && c < OAPV_MAX_CC && c < InMipInfo.Planes.Num(); ++c)
-				{
-					const FTmvMediaFramePlaneInfo& PlaneInfo = InMipInfo.Planes[c];
-					// PlaneInfo.NumLines holds the tile height in samples (set in
-					// ApvMediaTmvDecoder::CreateMipInfos), PlaneInfo.Stride is the
-					// per-row byte advance within a tile.
-					OutFrame->tile_h[c]      = PlaneInfo.NumLines;
-					OutFrame->tile_stride[c] = static_cast<int>(PlaneInfo.Stride);
-					// Derive tile width in component samples from the row stride.
-					const int32 BytesPerComp = (PlaneInfo.BitDepth + 7) / 8;
-					OutFrame->tile_w[c]      = (BytesPerComp > 0)
-						? (static_cast<int>(PlaneInfo.Stride) / BytesPerComp) : 0;
-				}
-			}
 			return OutFrame.Release();
 		}
 		return nullptr;

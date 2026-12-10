@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "VPGameMode.h"
 
@@ -18,7 +19,7 @@ AActor* AVPGameMode::ChoosePlayerStart_Implementation(AController* Player)
 		UVPWorldAssetUserData* UserData = CastChecked<UVPWorldAssetUserData>(WorldSetting->GetAssetUserDataOfClass(UVPWorldAssetUserData::StaticClass()), ECastCheckedType::NullAllowed);
 		if (UserData)
 		{
-			RootActor = UserData->LastSelectedRootActor.Get();
+			RootActor = UserData->LastSelectedRootActorRef.Get();
 		}
 	}
 

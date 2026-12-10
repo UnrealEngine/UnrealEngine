@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -21,6 +22,8 @@ class FMeshVertexChangeBuilder;
 PREDECLARE_GEOMETRY(class FGroupTopology);
 PREDECLARE_GEOMETRY(class FColliderMesh);
 PREDECLARE_GEOMETRY(class FSegmentTree3);
+PREDECLARE_GEOMETRY(class FDynamicMeshSelectables);
+PREDECLARE_GEOMETRY(class FDynamicMeshSelectionVisibilityBufferCache);
 
 /**
  * FBaseDynamicMeshSelector is an implementation of IGeometrySelector for a UDynamicMesh.
@@ -31,6 +34,7 @@ PREDECLARE_GEOMETRY(class FSegmentTree3);
 class FBaseDynamicMeshSelector : public IGeometrySelector
 {
 public:
+	UE_API FBaseDynamicMeshSelector();
 	UE_API virtual ~FBaseDynamicMeshSelector();
 
 	/**
@@ -88,19 +92,20 @@ public:
 
 
 	UE_API virtual bool RayHitTest(
-		const FWorldRayQueryInfo& RayInfo,
+		const FInputDeviceRayQueryInfo& RayInfo,
 		UE::Geometry::FGeometrySelectionHitQueryConfig QueryConfig,
 		FInputRayHit& HitResultOut) override;
 
 
 	UE_API virtual void UpdateSelectionViaRaycast(
-		const FWorldRayQueryInfo& RayInfo,
+		const FInputDeviceRayQueryInfo& RayInfo,
 		FGeometrySelectionEditor& SelectionEditor,
 		const FGeometrySelectionUpdateConfig& UpdateConfig,
 		FGeometrySelectionUpdateResult& ResultOut) override;
 
+	UE_DEPRECATED_OVERRIDE(5.9, "Use UpdateVisualizerHover to drive hover highlighting instead.")
 	UE_API virtual void GetSelectionPreviewForRaycast(
-		const FWorldRayQueryInfo& RayInfo,
+		const FInputDeviceRayQueryInfo& RayInfo,
 		FGeometrySelectionEditor& PreviewEditor) override;
 
 
@@ -111,6 +116,27 @@ public:
 		const FGeometrySelectionUpdateConfig& UpdateConfig,
 		FGeometrySelectionUpdateResult& ResultOut 
 	) override;
+
+	UE_API virtual void UpdateSelectionViaRectangleMarquee(
+		const FRectangleMarqueeQueryInfo& RectangleMarqueeInfo,
+		FGeometrySelectionEditor& SelectionEditor,
+		const FGeometrySelectionUpdateConfig& UpdateConfig,
+		FGeometrySelectionUpdateResult& ResultOut) override;
+
+	UE_API virtual void UpdateSelectionViaPolyLassoMarquee(
+		const FPolyLassoMarqueeQueryInfo& PolyLassoMarqueeInfo,
+		FGeometrySelectionEditor& SelectionEditor,
+		const FGeometrySelectionUpdateConfig& UpdateConfig,
+		FGeometrySelectionUpdateResult& ResultOut) override;
+
+	PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
+	UE_EXPERIMENTAL(5.9, "Loop selection is experimental while the API is under active development.")
+	UE_API virtual void UpdateSelectionViaLoop(
+		uint64 FromElement,
+		uint64 ToElement,
+		FGeometrySelectionEditor& SelectionEditor,
+		FGeometrySelectionUpdateResult& ResultOut) override;
+	PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 
 	PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
 	UE_EXPERIMENTAL(5.8, "Soft Selection is experimental while the API is under active development.")
@@ -128,13 +154,12 @@ public:
 	UE_API virtual void GetTargetFrame(const FGeometrySelection& Selection, UE::Geometry::FFrame3d& SelectionFrame) override;
 	UE_API virtual void AccumulateSelectionBounds(const FGeometrySelection& Selection, FGeometrySelectionBounds& BoundsInOut, bool bTransformToWorld) override;
 
-	UE_DEPRECATED(5.5, "AccumulateSelectionElements which takes a bIsForPreview boolean is deprecated."
-				"Please use the function of the same name which takes EEnumerateSelectionMapping flags instead")
-	UE_API virtual void AccumulateSelectionElements(const FGeometrySelection& Selection, FGeometrySelectionElements& Elements, bool bTransformToWorld, bool bIsForPreview) override;
-
-	/** Prefer AccumulateSelectionElements with Flags parameter. */
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	UE_DEPRECATED(5.9, "No longer part of the IGeometrySelector API; the UGeometrySelectionManager does not call this. Selection display is Selector-owned (see CreateVisualizer and the UpdateVisualizer* methods).")
 	UE_API virtual void AccumulateSelectionElements(const FGeometrySelection& Selection, FGeometrySelectionElements& Elements, bool bTransformToWorld, UE::Geometry::EEnumerateSelectionMapping Flags = UE::Geometry::EEnumerateSelectionMapping::Default) override;
-	
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+	UE_DEPRECATED_OVERRIDE(5.9, "No longer used; selection display is Selector-defined (see IGeometrySelector::CreateVisualizer and the UpdateVisualizer* methods).")
 	UE_API virtual void AccumulateElementsFromPredicate(
 		FGeometrySelectionElements& Elements,
 		bool bTransformToWorld,
@@ -142,6 +167,35 @@ public:
 		bool bUseGroupTopology,
 		TFunctionRef<bool(UE::Geometry::EGeometryElementType, UE::Geometry::FGeoSelectionID)> Predicate
 	) override;
+
+
+	//
+	// Selection Display
+	//
+
+	UE_API virtual TScriptInterface<IGeometrySelectionVisualizer> CreateVisualizer(UObject* Outer, UWorld* World) override;
+	UE_API virtual void DestroyVisualizer(IGeometrySelectionVisualizer* InVisualizer) override;
+
+	UE_API virtual void UpdateVisualizerSelection(
+		IGeometrySelectionVisualizer* InVisualizer,
+		const FGeometrySelection& Selection) override;
+
+	UE_API virtual void UpdateVisualizerHover(
+		IGeometrySelectionVisualizer* InVisualizer,
+		const TOptional<FInputDeviceRayQueryInfo>& HoverRayInfo,
+		const FGeometrySelection& CurrentSelection) override;
+
+	UE_API virtual void UpdateVisualizerRectangleMarquee(
+		IGeometrySelectionVisualizer* InVisualizer,
+		const TOptional<FRectangleMarqueeQueryInfo>& RectangleMarqueeInfo,
+		const FGeometrySelectionEditor& SelectionEditor,
+		const FGeometrySelectionUpdateConfig& UpdateConfig) override;
+
+	UE_API virtual void UpdateVisualizerPolyLassoMarquee(
+		IGeometrySelectionVisualizer* InVisualizer,
+		const TOptional<FPolyLassoMarqueeQueryInfo>& PolyLassoMarqueeInfo,
+		const FGeometrySelectionEditor& SelectionEditor,
+		const FGeometrySelectionUpdateConfig& UpdateConfig) override;
 
 	/**
 	 * UpdateAfterGeometryEdit should be called after editing the UDynamicMesh owned by the Selector (TargetMesh). 
@@ -183,8 +237,11 @@ protected:
 	//
 	// FColliderMesh is used to store a hit-testable AABBTree independent of the UDynamicMesh 
 	//
+	UE_DEPRECATED(5.9, "No longer used by the Selector, picking is GPU-driven. Build your own spatial structure if one is needed.")
 	TPimplPtr<UE::Geometry::FColliderMesh> ColliderMesh;
+	UE_DEPRECATED(5.9, "No longer used by the Selector, picking is GPU-driven. Build your own spatial structure if one is needed.")
 	UE_API void UpdateColliderMesh();
+	UE_DEPRECATED(5.9, "No longer used by the Selector, picking is GPU-driven. Build your own spatial structure if one is needed.")
 	UE_API const UE::Geometry::FColliderMesh* GetColliderMesh();
 
 	//
@@ -197,8 +254,11 @@ protected:
 	//
 	// GroupEdgeSegmentTree stores a hit-testable AABBTree for the polygroup edges (depends on GroupTopology)
 	//
+	UE_DEPRECATED(5.9, "No longer used by the Selector, picking is GPU-driven. Build your own spatial structure if one is needed.")
 	TPimplPtr<UE::Geometry::FSegmentTree3> GroupEdgeSegmentTree;
+	UE_DEPRECATED(5.9, "No longer used by the Selector, picking is GPU-driven. Build your own spatial structure if one is needed.")
 	UE_API void UpdateGroupEdgeSegmentTree();
+	UE_DEPRECATED(5.9, "No longer used by the Selector, picking is GPU-driven. Build your own spatial structure if one is needed.")
 	UE_API const UE::Geometry::FSegmentTree3* GetGroupEdgeSpatial();
 
 	//
@@ -224,18 +284,40 @@ protected:
 	TWeakObjectPtr<UDynamicMesh> SleepingTargetMesh = nullptr;
 
 
+	UE_DEPRECATED(5.9, "CPU raycast selection was removed, picking is GPU-driven. This does nothing.")
 	UE_API virtual void UpdateSelectionViaRaycast_GroupEdges(
-		const FWorldRayQueryInfo& RayInfo,
+		const FInputDeviceRayQueryInfo& RayInfo,
 		FGeometrySelectionEditor& SelectionEditor,
 		const FGeometrySelectionUpdateConfig& UpdateConfig,
 		FGeometrySelectionUpdateResult& ResultOut);
 
+	UE_DEPRECATED(5.9, "CPU raycast selection was removed, picking is GPU-driven. This does nothing.")
 	UE_API virtual void UpdateSelectionViaRaycast_MeshTopology(
-		const FWorldRayQueryInfo& RayInfo,
+		const FInputDeviceRayQueryInfo& RayInfo,
 		FGeometrySelectionEditor& SelectionEditor,
 		const FGeometrySelectionUpdateConfig& UpdateConfig,
 		FGeometrySelectionUpdateResult& ResultOut);
 
+private:
+	TPimplPtr<UE::Geometry::FDynamicMeshSelectables> Selectables;
+	FDelegateHandle SelectablesChangedHandle;
+	UE::Geometry::FDynamicMeshSelectables& GetSelectables();
+
+	void ResetDeprecatedSpatialCaches();
+
+	TOptional<FInputRayHit> TryRayHitTestViaGPUSurfaceHit(
+		const FInputDeviceRayQueryInfo& RayInfo,
+		UE::Geometry::FGeometrySelectionHitQueryConfig QueryConfig);
+
+	void UpdateSelectionViaGPUPick(
+		const FInputDeviceRayQueryInfo& RayInfo,
+		FGeometrySelectionEditor& SelectionEditor,
+		const FGeometrySelectionUpdateConfig& UpdateConfig,
+		FGeometrySelectionUpdateResult& ResultOut);
+
+	TSharedPtr<UE::Geometry::FDynamicMeshSelectionVisibilityBufferCache, ESPMode::ThreadSafe> VisibilityBufferCache;
+	TSharedRef<UE::Geometry::FDynamicMeshSelectionVisibilityBufferCache, ESPMode::ThreadSafe> GetVisibilityBufferCache();
+	void ResetVisibilityBufferCache();
 };
 
 

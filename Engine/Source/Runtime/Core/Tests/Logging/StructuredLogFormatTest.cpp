@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Logging/StructuredLogFormat.h"
 
@@ -172,93 +173,83 @@ TEST_CASE_NAMED(FStructuredLogFormatTest, "Core::Logging::StructuredLogFormat", 
 
 	const FCbFieldIterator Fields = MakeFields();
 
-	const auto Test = [&Fields](const TCHAR* Format, FUtf8StringView Expected, const FLogTemplateOptions& Options = {})
+	const auto Test = [&Fields](const UTF8CHAR* Format, FUtf8StringView Expected, const FLogTemplateOptions& Options = {})
 	{
-		{
-			FInlineLogTemplate Template(Format, Options);
-			TUtf8StringBuilder<1024> Message;
-			Template.FormatTo(Message, Fields);
-			// TODO: Requires a fix for CaptureExpressionsAndValues in LowLevelTestAdapter.h
-			//CAPTURE(Format, Expected, Message);
-			CHECK(Message.ToView().Equals(Expected));
-		}
-		{
-			TUtf8StringBuilder<64> Utf8Format(InPlace, Format);
-			FInlineLogTemplate Template(*Utf8Format, Options);
-			TUtf8StringBuilder<1024> Message;
-			Template.FormatTo(Message, Fields);
-			// TODO: Requires a fix for CaptureExpressionsAndValues in LowLevelTestAdapter.h
-			//CAPTURE(Format, Expected, Message);
-			CHECK(Message.ToView().Equals(Expected));
-		}
+		FInlineLogTemplate Template(Format, Options);
+		TUtf8StringBuilder<1024> Message;
+		Template.FormatTo(Message, Fields);
+		// TODO: Requires a fix for CaptureExpressionsAndValues in LowLevelTestAdapter.h
+		//CAPTURE(Format, Expected, Message);
+		CHECK(Message.ToView().Equals(Expected));
 	};
 
 	// Invalid
-	//Test(TEXT("Text } Text"), ANSITEXTVIEW(""));
-	//Test(TEXT("Text { Text"), ANSITEXTVIEW(""));
-	//Test(TEXT("{Missing}"), ANSITEXTVIEW(""));
+	//Test(UTF8TEXT("Text } Text"), ANSITEXTVIEW(""));
+	//Test(UTF8TEXT("Text { Text"), ANSITEXTVIEW(""));
+	//Test(UTF8TEXT("{Missing}"), ANSITEXTVIEW(""));
 
 	// Test each of the types that can be represented by compact binary.
-	Test(TEXT("{Object}"), ANSITEXTVIEW(R"({"X": 1, "Y": 2, "Z": 3})"));
-	Test(TEXT("{Array}"), ANSITEXTVIEW(R"([1, 2, 3])"));
-	Test(TEXT("{Null}"), ANSITEXTVIEW(R"(null)"));
-	Test(TEXT("{Binary}"), ANSITEXTVIEW(R"("AQIDBAUGBwgJCgsMDQ4PEA==")"));
-	Test(TEXT("{String}"), ANSITEXTVIEW(R"("Quote" with 4 words.)"));
-	Test(TEXT("{IntegerNegative}"), ANSITEXTVIEW(R"(-64)"));
-	Test(TEXT("{IntegerPositive}"), ANSITEXTVIEW(R"(63)"));
-	Test(TEXT("{Float}"), ANSITEXTVIEW(R"(128.25)"));
-	Test(TEXT("{Double}"), ANSITEXTVIEW(R"(123.456)"));
-	Test(TEXT("{False}"), ANSITEXTVIEW(R"(false)"));
-	Test(TEXT("{True}"), ANSITEXTVIEW(R"(true)"));
-	Test(TEXT("{ObjectAttachment}"), ANSITEXTVIEW(R"(cb42395cfe025324d80c31c88746d3392f330e58)"));
-	Test(TEXT("{BinaryAttachment}"), ANSITEXTVIEW(R"(0ba7b01905a760046bacb86f092f291924c1f24a)"));
-	Test(TEXT("{Hash}"), ANSITEXTVIEW(R"(700b0783bebf169c6d473141e82dd88c67f31ce2)"));
-	Test(TEXT("{Uuid}"), ANSITEXTVIEW(R"(b1718295-2b3d-3379-9948-ef46ee9de6c3)"));
-	Test(TEXT("{DateTime}"), ANSITEXTVIEW(R"(2025-04-10T11:15:30.123Z)"));
-	Test(TEXT("{TimeSpan}"), ANSITEXTVIEW(R"(+10.11:15:30.123456700)"));
-	Test(TEXT("{ObjectId}"), ANSITEXTVIEW(R"(354fa969c46eb24d1ea03026)"));
-	Test(TEXT("{CustomById}"), ANSITEXTVIEW(R"({"Id":128,"Data":"ERITFBUWFxg="})"));
-	Test(TEXT("{CustomByName}"), ANSITEXTVIEW(R"({"Name":"Custom","Data":"GRobHA=="})"));
+	Test(UTF8TEXT("{Object}"), ANSITEXTVIEW(R"({"X": 1, "Y": 2, "Z": 3})"));
+	Test(UTF8TEXT("{Array}"), ANSITEXTVIEW(R"([1, 2, 3])"));
+	Test(UTF8TEXT("{Null}"), ANSITEXTVIEW(R"(null)"));
+	Test(UTF8TEXT("{Binary}"), ANSITEXTVIEW(R"("AQIDBAUGBwgJCgsMDQ4PEA==")"));
+	Test(UTF8TEXT("{String}"), ANSITEXTVIEW(R"("Quote" with 4 words.)"));
+	Test(UTF8TEXT("{IntegerNegative}"), ANSITEXTVIEW(R"(-64)"));
+	Test(UTF8TEXT("{IntegerPositive}"), ANSITEXTVIEW(R"(63)"));
+	Test(UTF8TEXT("{Float}"), ANSITEXTVIEW(R"(128.25)"));
+	Test(UTF8TEXT("{Double}"), ANSITEXTVIEW(R"(123.456)"));
+	Test(UTF8TEXT("{False}"), ANSITEXTVIEW(R"(false)"));
+	Test(UTF8TEXT("{True}"), ANSITEXTVIEW(R"(true)"));
+	Test(UTF8TEXT("{ObjectAttachment}"), ANSITEXTVIEW(R"(cb42395cfe025324d80c31c88746d3392f330e58)"));
+	Test(UTF8TEXT("{BinaryAttachment}"), ANSITEXTVIEW(R"(0ba7b01905a760046bacb86f092f291924c1f24a)"));
+	Test(UTF8TEXT("{Hash}"), ANSITEXTVIEW(R"(700b0783bebf169c6d473141e82dd88c67f31ce2)"));
+	Test(UTF8TEXT("{Uuid}"), ANSITEXTVIEW(R"(b1718295-2b3d-3379-9948-ef46ee9de6c3)"));
+	Test(UTF8TEXT("{DateTime}"), ANSITEXTVIEW(R"(2025-04-10T11:15:30.123Z)"));
+	Test(UTF8TEXT("{TimeSpan}"), ANSITEXTVIEW(R"(+10.11:15:30.123456700)"));
+	Test(UTF8TEXT("{ObjectId}"), ANSITEXTVIEW(R"(354fa969c46eb24d1ea03026)"));
+	Test(UTF8TEXT("{CustomById}"), ANSITEXTVIEW(R"({"Id":128,"Data":"ERITFBUWFxg="})"));
+	Test(UTF8TEXT("{CustomByName}"), ANSITEXTVIEW(R"({"Name":"Custom","Data":"GRobHA=="})"));
 
 	// Test an object with a $text field.
-	Test(TEXT("{ObjectText}"), ANSITEXTVIEW(R"(X=1;Y=2;Z=3)"));
+	Test(UTF8TEXT("{ObjectText}"), ANSITEXTVIEW(R"(X=1;Y=2;Z=3)"));
 
 	// Test an object and an array with nested $text fields.
-	Test(TEXT("{ObjectWithNestedText}"), ANSITEXTVIEW(R"({"X": 0001, "Y": 0002, "Z": 0003})"));
-	Test(TEXT("{ArrayWithNestedText}"), ANSITEXTVIEW(R"([0001, 0002, 0003])"));
+	Test(UTF8TEXT("{ObjectWithNestedText}"), ANSITEXTVIEW(R"({"X": 0001, "Y": 0002, "Z": 0003})"));
+	Test(UTF8TEXT("{ArrayWithNestedText}"), ANSITEXTVIEW(R"([0001, 0002, 0003])"));
 
 	// Test $format fields.
-	Test(TEXT("{ObjectFormat}"), ANSITEXTVIEW(R"(X=1;Y=2;Z=3)"));
-	Test(TEXT("{ObjectWithNestedFormat}"), ANSITEXTVIEW(R"(Target=(X=1;Y=2;Z=3); X=1)"));
-	Test(TEXT("{ArrayWithNestedFormat}"), ANSITEXTVIEW(R"([X=1, Y=2, Z=3])"));
+	Test(UTF8TEXT("{ObjectFormat}"), ANSITEXTVIEW(R"(X=1;Y=2;Z=3)"));
+	Test(UTF8TEXT("{ObjectWithNestedFormat}"), ANSITEXTVIEW(R"(Target=(X=1;Y=2;Z=3); X=1)"));
+	Test(UTF8TEXT("{ArrayWithNestedFormat}"), ANSITEXTVIEW(R"([X=1, Y=2, Z=3])"));
 
 	// Test $locformat fields.
-	Test(TEXT("{ObjectLocFormat}"), ANSITEXTVIEW(R"(X=1;Y=2;Z=3)"));
-	Test(TEXT("{ObjectWithNestedLocFormat}"), ANSITEXTVIEW(R"(Target=(X=1;Y=2;Z=3); X=1)"));
-	Test(TEXT("{ArrayWithNestedLocFormat}"), ANSITEXTVIEW(R"([X=1, Y=2, Z=3])"));
+	Test(UTF8TEXT("{ObjectLocFormat}"), ANSITEXTVIEW(R"(X=1;Y=2;Z=3)"));
+	Test(UTF8TEXT("{ObjectWithNestedLocFormat}"), ANSITEXTVIEW(R"(Target=(X=1;Y=2;Z=3); X=1)"));
+	Test(UTF8TEXT("{ArrayWithNestedLocFormat}"), ANSITEXTVIEW(R"([X=1, Y=2, Z=3])"));
 
 	// Test accessing sub-object fields.
-	Test(TEXT("{{{Object/X}, {Object/Y}, {Object/Z}}}"), ANSITEXTVIEW("{1, 2, 3}"), {.bAllowSubObjectReferences = true});
-	Test(TEXT("{ObjectText/X}"), ANSITEXTVIEW("1"), {.bAllowSubObjectReferences = true});
-	Test(TEXT("{ObjectWithNestedText/X}"), ANSITEXTVIEW("0001"), {.bAllowSubObjectReferences = true});
+	Test(UTF8TEXT("{{{Object/X}, {Object/Y}, {Object/Z}}}"), ANSITEXTVIEW("{1, 2, 3}"), {.bAllowSubObjectReferences = true});
+	Test(UTF8TEXT("{ObjectText/X}"), ANSITEXTVIEW("1"), {.bAllowSubObjectReferences = true});
+	Test(UTF8TEXT("{ObjectWithNestedText/X}"), ANSITEXTVIEW("0001"), {.bAllowSubObjectReferences = true});
 
 	// Test array indexing
-	Test(TEXT("{Array[0]}"), ANSITEXTVIEW(R"(1)"), {.bAllowSubObjectReferences = true});
-	Test(TEXT("{Array[1]}"), ANSITEXTVIEW(R"(2)"), {.bAllowSubObjectReferences = true});
-	Test(TEXT("{Array[2]}"), ANSITEXTVIEW(R"(3)"), {.bAllowSubObjectReferences = true});
-	Test(TEXT("{ArrayWithNestedFormat[0]}"), ANSITEXTVIEW(R"(X=1)"), {.bAllowSubObjectReferences = true});
-	Test(TEXT("{ArrayWithNestedFormat[1]}"), ANSITEXTVIEW(R"(Y=2)"), {.bAllowSubObjectReferences = true});
-	Test(TEXT("{ArrayWithNestedFormat[2]}"), ANSITEXTVIEW(R"(Z=3)"), {.bAllowSubObjectReferences = true});
-	Test(TEXT("{ArrayWithNestedFormat[0]/X}"), ANSITEXTVIEW(R"(1)"), {.bAllowSubObjectReferences = true});
-	Test(TEXT("{ArrayWithNestedFormat[1]/Y}"), ANSITEXTVIEW(R"(2)"), {.bAllowSubObjectReferences = true});
-	Test(TEXT("{ArrayWithNestedFormat[2]/Z}"), ANSITEXTVIEW(R"(3)"), {.bAllowSubObjectReferences = true});
+	Test(UTF8TEXT("{Array[0]}"), ANSITEXTVIEW(R"(1)"), {.bAllowSubObjectReferences = true});
+	Test(UTF8TEXT("{Array[1]}"), ANSITEXTVIEW(R"(2)"), {.bAllowSubObjectReferences = true});
+	Test(UTF8TEXT("{Array[2]}"), ANSITEXTVIEW(R"(3)"), {.bAllowSubObjectReferences = true});
+	Test(UTF8TEXT("{ArrayWithNestedFormat[0]}"), ANSITEXTVIEW(R"(X=1)"), {.bAllowSubObjectReferences = true});
+	Test(UTF8TEXT("{ArrayWithNestedFormat[1]}"), ANSITEXTVIEW(R"(Y=2)"), {.bAllowSubObjectReferences = true});
+	Test(UTF8TEXT("{ArrayWithNestedFormat[2]}"), ANSITEXTVIEW(R"(Z=3)"), {.bAllowSubObjectReferences = true});
+	Test(UTF8TEXT("{ArrayWithNestedFormat[0]/X}"), ANSITEXTVIEW(R"(1)"), {.bAllowSubObjectReferences = true});
+	Test(UTF8TEXT("{ArrayWithNestedFormat[1]/Y}"), ANSITEXTVIEW(R"(2)"), {.bAllowSubObjectReferences = true});
+	Test(UTF8TEXT("{ArrayWithNestedFormat[2]/Z}"), ANSITEXTVIEW(R"(3)"), {.bAllowSubObjectReferences = true});
 
 	const auto TestLoc = [&Fields](const FText& FormatText, FUtf8StringView Expected, const FLogTemplateOptions& Options = {})
 	{
 		const TOptional<FString> Namespace = FTextInspector::GetNamespace(FormatText);
 		const TOptional<FString> Key = FTextInspector::GetKey(FormatText);
 		const FString* Format = FTextInspector::GetSourceString(FormatText);
-		FInlineLogTemplate Template(**Namespace, **Key, **Format, Options);
+		TUtf8StringBuilder<64> Utf8Format(InPlace, **Format);
+		FInlineLogTemplate Template(**Namespace, **Key, *Utf8Format, Options);
 		TUtf8StringBuilder<1024> Message;
 		Template.FormatTo(Message, Fields);
 		// TODO: Requires a fix for CaptureExpressionsAndValues in LowLevelTestAdapter.h
@@ -332,7 +323,9 @@ TEST_CASE_NAMED(FStructuredLogFormatTest, "Core::Logging::StructuredLogFormat", 
 
 	// Test constructing a template from FText.
 	{
-		FUniqueLogTemplate Template(LOCTEXT("TextFormat", "FText bWorks={True}"));
+		FText FormatText = LOCTEXT("TextFormat", "FText bWorks={True}");
+		TUtf8StringBuilder<64> Format(InPlace, FormatText.ToString());
+		FUniqueLogTemplate Template(FormatText, *Format);
 		TUtf8StringBuilder<24> Message;
 		Template.FormatTo(Message, Fields);
 		CHECK(Message.ToView().Equals(ANSITEXTVIEW(R"(FText bWorks=true)")));

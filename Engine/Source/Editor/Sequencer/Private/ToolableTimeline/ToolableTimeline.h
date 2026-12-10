@@ -1,13 +1,14 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
+#include "EditorUndoClient.h"
 #include "ISequencerWidgetsModule.h"
+#include "Misc/Guid.h"
+#include "Misc/Optional.h"
 #include "MVVM/ViewModelPtr.h"
 #include "MVVM/ViewModels/TrackAreaViewModel.h"
-#include "MVVM/Views/KeyRenderer.h"
-#include "SimpleView/SequencerSimpleViewExtender.h"
-#include "SimpleView/SimpleViewTabAutosizeHelper.h"
 #include "TimeSliderArgs.h"
 #include "ToolableTimeline/Caches/ToolableTimelineChannelCache.h"
 #include "ToolableTimeline/ToolableTimelineChannelFilter.h"
@@ -51,7 +52,7 @@ class SToolableTimeline;
 /**
  * Main class for a toolable timeline used to create the Sequencer simple view
  */
-class FToolableTimeline : public TSharedFromThis<FToolableTimeline>
+class FToolableTimeline : public FEditorUndoClient, public TSharedFromThis<FToolableTimeline>
 {
 protected:
 	struct FPrivateToken
@@ -87,7 +88,7 @@ public:
 	}
 
 	explicit FToolableTimeline(const FPrivateToken& InToken);
-	virtual ~FToolableTimeline();
+	virtual ~FToolableTimeline() override;
 
 	virtual void Initialize();
 	virtual void Shutdown();
@@ -96,6 +97,11 @@ public:
 	virtual void UnbindCommands();
 
 	virtual TSharedRef<SWidget> GenerateWidget();
+
+	//~ Begin FEditorUndoClient
+	virtual void PostUndo(const bool bInSuccess) override;
+	virtual void PostRedo(const bool bInSuccess) override;
+	//~ End FEditorUndoClient
 
 	/**
 	 * Searches for a suitable tool factory that matches the specified identifier.
@@ -182,10 +188,7 @@ public:
 	virtual void NotifyToolActivated() {}
 	virtual void NotifyToolDeactivated() {}
 
-	virtual TArray<FRegisteredChannelFilter>& GetChannelFilters();
-	virtual const TArray<FRegisteredChannelFilter>& GetChannelFilters() const;
-	FDelegateHandle AddChannelFilter(FChannelFilterFunction& InFilterFunction);
-	void RemoveChannelFilter(const FDelegateHandle& InDelegateHandle);
+	virtual const TArray<FRegisteredChannelFilter>& GetChannelFilters() const = 0;
 	bool PassesChannelFilters(const FChannelModel& InChannelModel) const;
 
 	TSharedPtr<FSequencer> GetSequencer() const;
@@ -213,15 +216,49 @@ public:
 
 	void RequestRecacheChannels();
 
-	TSharedPtr<FToolableTimelineBaseTool> GetActiveTool() const;
+	/**
+	 * Requests a revalidation when the focused movie scene signature moved. Covers filter inputs that move
+	 * through Modify alone, which broadcasts no data change for HandleMovieSceneDataChanged to catch.
+	 */
+	void RequestRevalidateChannelFiltersIfMovieSceneChanged();
 
-	template<typename TToolType> 
+	/**
+	 * Rebuilds the channel models when the registered channel filter results changed or when a channel
+	 * model in the stored gather was destroyed
+	 */
+	void RequestRevalidateChannelFilters();
+
+	/**
+	 * Returns true when the extended filter results changed, or when a channel model in the stored
+	 * gather was destroyed, which means the gather can no longer be refiltered in place.
+	 * An unset OutRefilteredChannelModels means the caller has to fall back to a full recache.
+	 */
+	bool ShouldRecacheForChannelFilters(TOptional<TSet<TWeakViewModelPtr<FChannelModel>>>& OutRefilteredChannelModels) const;
+
+	TSharedPtr<FToolableTimelineBaseTool> GetActiveTool() const;
+	TSharedPtr<FToolableTimelineBaseTool> GetToolWithMouseDownOperation() const;
+
+	template<typename TToolType>
 	TSharedPtr<TToolType> ActiveToolAs() const
 	{
 		return StaticCastSharedPtr<TToolType>(GetActiveTool());
 	}
 
 	const TSet<TWeakViewModelPtr<FChannelModel>>& GetChannelModels() const;
+
+	/**
+	 * The gather for the current key display before the registered channel filters ran. The filters never
+	 * run for "All" and never run when none are registered, so both cases return the cached channel models
+	 * that no filter narrowed.
+	 */
+	const TSet<TWeakViewModelPtr<FChannelModel>>& GetPreFilterChannelModels() const;
+
+	/**
+	 * The gather for the current key display with the registered channel filters applied, computed on first
+	 * use and discarded whenever the gather or the filter inputs move. Filtering the gather rather than the
+	 * cached channel models lets a filter input change re-admit a channel an earlier filter pass removed.
+	 */
+	const TSet<TWeakViewModelPtr<FChannelModel>>& GetFilteredChannelModelsToKey() const;
 
 	uint32 GetChannelModelsSerialNumber() const { return ChannelModelsSerialNumber; }
 
@@ -261,6 +298,9 @@ protected:
 
 	void RecacheChannelModels();
 
+	/** Rebuilds from an already refiltered result, skipping the view model tree walk and the filter pass */
+	void RecacheChannelModelsFromFilterResult(TSet<TWeakViewModelPtr<FChannelModel>>&& InRefilteredChannelModels);
+
 	/**
 	 * Retrieves all unique key times for every cached channel associated with the timeline.
 	 *
@@ -295,6 +335,15 @@ protected:
 	void DeleteSelectedKeys();
 	bool CanDeleteSelectedKeys() const;
 
+	void SetKeyTime();
+	bool CanSetKeyTime() const;
+
+	void Rekey();
+	bool CanRekey() const;
+
+	void SnapToFrame();
+	bool CanSnapToFrame() const;
+
 	void SetKey();
 	bool CanSetKey() const;
 
@@ -319,6 +368,8 @@ protected:
 	bool Internal_DeleteSelectedKeys();
 
 	bool ShouldRecacheChannelsForDataChange(const EMovieSceneDataChangeType InChangeType) const;
+
+	void RecacheChannelModelsInternal(TSet<TWeakViewModelPtr<FChannelModel>>* const InRefilteredChannelModels);
 
 	/** Parent sequencer that this timeline is created from */
 	TWeakPtr<FSequencer> WeakSequencer;
@@ -354,10 +405,13 @@ protected:
 	/** Cached channel models holding keys that are being processed */
 	TSharedPtr<FToolableTimelineChannelCache> ChannelCache;
 
-	uint32 ChannelModelsSerialNumber = 0;
+	/** Filter result for the cached channel models, filled on demand because only the keying paths read it */
+	mutable TOptional<TSet<TWeakViewModelPtr<FChannelModel>>> FilteredChannelModelsToKey;
 
-	/** List of channel filter functions to extend filtering of the channel cache list */
-	TArray<FRegisteredChannelFilter> ChannelFilters;
+	/** Detects filter input changes that arrive with no data change broadcast */
+	FGuid LastMovieSceneSignature;
+
+	uint32 ChannelModelsSerialNumber = 0;
 
 	/** View model for track area, used most to pass to both pinned and non pinned SSequencerTrackAreaView widgets */
 	TSharedRef<FTrackAreaViewModel> TrackAreaViewModel;

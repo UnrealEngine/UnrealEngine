@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -9,9 +10,25 @@ class UMoviePipelineExecutorShot;
 class UMoviePipelineQueue;
 class UMovieGraphConfig;
 struct FAssetData;
+struct FSoftObjectPath;
 
 namespace UE::MovieRenderPipelineEditor::Private
 {
+	/** Returns whether the map is registered and the editor is neither rendering nor playing. */
+	bool CanOpenMap(const FSoftObjectPath& MapPath);
+
+	/**
+	 * Prompts to save dirty packages before switching maps; succeeds without reloading if the map is already open.
+	 * Returns false on cancellation or failure.
+	 */
+	bool OpenMap(FSoftObjectPath MapPath);
+
+	/** Returns whether the path identifies a registered level sequence, without loading it. */
+	bool CanOpenSequence(const FSoftObjectPath& SequencePath);
+
+	/** Opens a level sequence, reporting a load failure instead of silently doing nothing. */
+	void OpenSequence(FSoftObjectPath SequencePath);
+
 	/**
 	 * Generates and returns a new shot subgraph based on the given job and shot. Returns nullptr if there was an issue creating the graph. If the
 	 * graph was successfully created, it will be assigned to the shot.

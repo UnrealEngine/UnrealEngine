@@ -1,5 +1,6 @@
 #!/usr/bin/python
 # Copyright Epic Games, Inc. All Rights Reserved.
+# Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 #
 # This script will symbolicate a macOS crash report. It currently only works with x86_64 binaries because the regexes are dumb.
 # It depends on atos so you must have xcode installed. It will use the currently set xcode to find atos.

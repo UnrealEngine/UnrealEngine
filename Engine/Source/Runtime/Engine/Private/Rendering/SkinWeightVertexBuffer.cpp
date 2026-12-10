@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Rendering/SkinWeightVertexBuffer.h"
 #include "EngineLogs.h"
@@ -61,6 +62,16 @@ void FSkinWeightLookupVertexBuffer::Init(uint32 InNumVertices)
 {
 	AllocateData();
 	ResizeBuffer(InNumVertices);
+}
+
+void FSkinWeightLookupVertexBuffer::CopyDataFromBuffer(const uint8* InLookupData, uint32 InNumVertices)
+{
+	Init(InNumVertices);
+
+	if (Data)
+	{
+		FMemory::Memcpy(Data, InLookupData, GetVertexDataSize());
+	}
 }
 
 void FSkinWeightLookupVertexBuffer::ResizeBuffer(uint32 InNumVertices)
@@ -612,7 +623,8 @@ void FSkinWeightDataVertexBuffer::ResetVertexBoneWeights(uint32 VertexWeightOffs
 
 void FSkinWeightDataVertexBuffer::CopyDataFromBuffer(const uint8* InSkinWeightData, uint32 InNumVertices)
 {
-	Init(InNumVertices * GetMaxBoneInfluences(), InNumVertices);
+	const uint32 NumWeights = bVariableBonesPerVertex ? NumBoneWeights : InNumVertices * GetMaxBoneInfluences();
+	Init(NumWeights, InNumVertices);
 	FMemory::Memcpy(Data, InSkinWeightData, GetVertexDataSize());
 }
 
@@ -944,4 +956,15 @@ FSkinWeightInfo FSkinWeightVertexBuffer::GetVertexSkinWeights(uint32 VertexIndex
 void FSkinWeightVertexBuffer::CopySkinWeightRawDataFromBuffer(const uint8* InSkinWeightData, uint32 InNumVertices)
 {
 	DataVertexBuffer.CopyDataFromBuffer(InSkinWeightData, InNumVertices);
+}
+
+void FSkinWeightVertexBuffer::CopySkinWeightRawDataFromBuffer(const uint8* InSkinWeightData, const uint8* InLookupData, uint32 InNumVertices)
+{
+	DataVertexBuffer.CopyDataFromBuffer(InSkinWeightData, InNumVertices);
+
+	if (GetVariableBonesPerVertex())
+	{
+		check(InLookupData);
+		LookupVertexBuffer.CopyDataFromBuffer(InLookupData, InNumVertices);
+	}
 }

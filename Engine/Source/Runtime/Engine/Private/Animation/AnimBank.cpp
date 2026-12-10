@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Animation/AnimBank.h"
 #include "Animation/AnimBoneCompressionCodec.h"
@@ -1440,7 +1441,7 @@ const FGuid& UAnimBankData::GetTransformProviderID() const
 	}
 }
 
-uint32 UAnimBankData::GetUniqueAnimationCount() const
+uint32 UAnimBankData::GetUniqueAnimationCount(const USkinnedAsset* /*SkinnedAsset*/) const
 {
 	return AnimBankItems.Num();
 }
@@ -1909,6 +1910,7 @@ void FSkinnedMeshComponentDescriptor::InitComponent(UInstancedSkinnedMeshCompone
 {
 	Super::InitComponent(Component);
 	Component->SetSkinnedAsset(SkinnedAsset);
+	Component->NotifyIfSkinnedAssetChanged();
 	Component->SetTransformProvider(TransformProvider);
 }
 
@@ -1983,6 +1985,7 @@ void FSoftSkinnedMeshComponentDescriptor::InitComponent(UInstancedSkinnedMeshCom
 	Super::InitComponent(Component);
 
 	Component->SetSkinnedAsset(SkinnedAsset.LoadSynchronous());
+	Component->NotifyIfSkinnedAssetChanged();
 	Component->SetTransformProvider(TransformProvider.LoadSynchronous());
 }
 

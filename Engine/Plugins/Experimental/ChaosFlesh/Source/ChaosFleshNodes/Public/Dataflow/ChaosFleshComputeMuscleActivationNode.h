@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once 
 
@@ -114,6 +115,9 @@ struct FPerMuscleParameter
 	float MuscleLengthRatioThresholdForMaxActivation = 0.75f;
 	UPROPERTY(EditAnywhere, Category = "Muscle Activation Parameters", meta = (ClampMin = "0"))
 	float InflationVolumeScale = 1.f;
+	// Peak isometric tension of this muscle, distributed across its fiber streamlines for inverse muscle activation.
+	UPROPERTY(EditAnywhere, Category = "Muscle Activation Parameters", meta = (ClampMin = "0"))
+	float PeakIsometricTension = 1.f;
 	UPROPERTY(EditAnywhere, meta = (InlineEditConditionToggle), Category = "Muscle Activation Parameters")
 	bool bUseLengthActivationCurve = false;
 	UPROPERTY(EditAnywhere, Category = "Muscle Activation Parameters", meta = (EditCondition = "bUseLengthActivationCurve"))
@@ -167,7 +171,11 @@ public:
 	/** Inflates muscle rest volume if > 1 and deflates muscle rest volume if < 1. Default: 1 */
 	UPROPERTY(EditAnywhere, Category = "Global Parameters", meta = (ClampMin = "0"))
 	float GlobalInflationVolumeScale = 1.f;
-	
+
+	/** Peak isometric tension used for inverse muscle activation, distributed across each muscle's fiber streamlines. Default: 1 */
+	UPROPERTY(EditAnywhere, Category = "Global Parameters", meta = (ClampMin = "0"))
+	float GlobalPeakIsometricTension = 1.f;
+
 	UPROPERTY(EditAnywhere, meta = (InlineEditConditionToggle), Category = "Global Parameters")
 	bool bUseLengthActivationCurve = false;
 

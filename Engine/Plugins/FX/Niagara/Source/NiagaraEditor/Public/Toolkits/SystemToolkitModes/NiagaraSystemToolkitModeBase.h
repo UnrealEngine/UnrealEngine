@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -46,6 +47,7 @@ private:
 	TSharedRef<SDockTab> SpawnTab_UserParametersHierarchyEditor(const FSpawnTabArgs& Args);
 	TSharedRef<SDockTab> SpawnTab_SummaryViewEditor(const FSpawnTabArgs& Args);
 	TSharedRef<SDockTab> SpawnTab_ScratchPadHierarchyEditor(const FSpawnTabArgs& Args);
+	TSharedRef<SDockTab> SpawnTab_BlueprintPreview(const FSpawnTabArgs& Args);
 
 
 protected:
@@ -110,5 +112,6 @@ public:
 	static const FName UserParametersHierarchyTabID;
 	static const FName EmitterSummaryViewEditorTabID;
 	static const FName ScratchPadHierarchyEditorTabID;
+	NIAGARAEDITOR_API static const FName BlueprintPreviewTabID;
 };
 

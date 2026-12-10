@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Views/Details/Media/SMediaTilesConfigurationDialog.h"
+#include "Views/Details/Media/DisplayClusterConfiguratorMediaTileUtils.h"
 #include "Views/Details/Media/DisplayClusterConfiguratorMediaUtils.h"
 
 #include "DisplayClusterConfiguratorLog.h"
@@ -8,10 +10,8 @@
 
 #include "IDisplayClusterModularFeatureMediaInitializer.h"
 
-#include "ClassViewerFilter.h"
 #include "ClassViewerModule.h"
 #include "PropertyCustomizationHelpers.h"
-#include "SClassViewer.h"
 
 #include "MediaOutput.h"
 #include "MediaSource.h"
@@ -161,10 +161,6 @@ void SMediaTilesConfigurationDialog::InitializeInternals()
 		{
 			// All nodes
 			ClusterNodeIds.Add(Node.Key);
-			// Node to host
-			NodeToHostMap.Emplace(Node.Key, Node.Value->Host);
-			// Nodes per host
-			HostToNodesMap.FindOrAdd(Node.Value->Host).Add(Node.Key);
 			// Nodes allowed to be used for tile rendering
 			NodesAllowedForOutput.Add(Node.Key);
 			// Nodes allowed to be used for tile receiving and compositing
@@ -256,299 +252,50 @@ bool SMediaTilesConfigurationDialog::ApplyConfiguration(TArray<FString>& OutErro
 
 bool SMediaTilesConfigurationDialog::ApplyConfiguration_Multicast(TArray<FString>& OutErrors, TArray<FString>& OutWarnings)
 {
-	// In multicast, the data is propagated in OneSender-to-MultipleReceivers way. Thus we
-	// can have a single input group with all the receivers because they get same data from
-	// the same senders. Each receiver gets the full set of tiles, so it's connected to all
-	// the receivers. This allows for all of them to share a single MediaSource for each tile.
-	// There is no limitation on the receivers amount.
-	// 
-	// As for the senders, we don't actually need more than total amount of tiles. Each tile
-	// is produced by a dedicated sender and propagated to all the receivers. Based on
-	// this we're going to have a dedicated output group for every tile/sender.
-	//
-	// INPUT:
-	// [InputGroup]
-	//   Nodes: Receiver0, Receiver1, ..., ReceiverM
-	//   Tiles: 0x0, 0x1, ..., AxB
-	//
-	// OUTPUT:
-	// [OutputGroup0]
-	//   Nodes: Sender0
-	//   Tiles: 0x0
-	// [OutputGroup1]
-	//   Nodes: Sender1
-	//   Tiles: 0x1
-	// ...
-	// [OutputGroupN]
-	//   Nodes: SenderN
-	//   Tiles: AxB
-	//
-	// Where
-	//  - A - tiles amount horizontally
-	//  - B - tiles amount vertically
-	//  - N = A * B == amount of senders
-	//  - M - any amount of receivers
-	//
-	// ==================================================================================================
-	// HOWEVER!
-	// Currently, nDisplay doesn't allow any loopback-like setups. So it's not allowed the same node
-	// to output a tile, and consume the same tile. Also it's not allowed to have both output and
-	// input assigned to the same tile (passthrough-like). This requires us to remove any input mapping
-	// from the tiles that have already output assigned on the same node. To simplify final configuration,
-	// we'll have a separate input group for each node. Each group will have the full set of tiles that
-	// follow the limitations mentioned above.
-	// Hope it's temporary and we can get back to a single input group soon.
-	// ==================================================================================================
+	// In multicast, each tile is produced by a dedicated sender and propagated to all the receivers:
+	// a dedicated output group for every tile/sender, and an input group for every receiver.
+	using namespace UE::DisplayClusterConfigurator;
 
 	// Apply tile layout
 	*Parameters.SplitLayout = Accepted + FIntPoint{ 1, 1 };
 
-	// Object flags for new media source/output objects
-	const EObjectFlags MediaObjectFlags = Parameters.Owner->IsInBlueprint() ?
-		RF_Public | RF_Transactional | RF_ArchetypeObject :
-		RF_Public | RF_Transactional;
-
-	const int32 TilesAmount = Parameters.SplitLayout->X * Parameters.SplitLayout->Y;
-
-	//
-	// INPUT setup
-	//
-
-	if (InputSelection.IsEmpty())
+	// Tile senders as mapped on the finalization page
+	MediaTiles::FTileSenders TileSenders;
+	for (const TPair<FIntPoint, FOutputMappingData>& TileData : OutputMapping)
 	{
-		OutErrors.Add(TEXT("No receivers found"));
+		TileSenders.Add(TileData.Key, TileData.Value.ClusterNodes);
 	}
 
-	// For each receiver, create a separate input group
-	Parameters.InputGroups->Reset(InputSelection.Num());
-	for (const FString& ReceiverId : InputSelection)
-	{
-		FDisplayClusterConfigurationMediaTiledInputGroup& NewInputGroup = Parameters.InputGroups->AddDefaulted_GetRef();
+	MediaTiles::BuildICVFXTileGroups(*Parameters.ConfigData, *Parameters.SplitLayout, MediaTiles::EDistribution::Multicast,
+		InputSelection, TileSenders, true,
+		*Parameters.InputGroups, *Parameters.OutputGroups, OutErrors, OutWarnings);
 
-		// One receiver per group
-		NewInputGroup.ClusterNodes.ItemNames.Add(ReceiverId);
-
-		// Setup input tiles
-		for (int32 TileX = 0; TileX < Parameters.SplitLayout->X; ++TileX)
-		{
-			for (int32 TileY = 0; TileY < Parameters.SplitLayout->Y; ++TileY)
-			{
-				const FIntPoint Tile{ TileX, TileY };
-
-				// Don't allow 'loopback'
-				const bool bReceiverHasOutputAssignedForThisTile = OutputMapping[Tile].ClusterNodes.Contains(ReceiverId);
-				if (!bReceiverHasOutputAssignedForThisTile)
-				{
-					FDisplayClusterConfigurationMediaUniformTileInput& NewTile = NewInputGroup.Tiles.AddDefaulted_GetRef();
-
-					NewTile.Position = Tile;
-					NewTile.MediaSource = NewObject<UMediaSource>(Parameters.Owner, MediaSource->GetClass(), NAME_None, MediaObjectFlags);
-				}
-			}
-		}
-	}
-
-	//
-	// OUTPUT setup
-	//
-
-	// First, remove any existing output mapping
-	Parameters.OutputGroups->Reset(TilesAmount);
-
-	// For each tile, we create an output group with a corresponding sender node
-	for (int32 TileX = 0; TileX < Parameters.SplitLayout->X; ++TileX)
-	{
-		for (int32 TileY = 0; TileY < Parameters.SplitLayout->Y; ++TileY)
-		{
-			// Create new output group
-			FDisplayClusterConfigurationMediaTiledOutputGroup& NewOutputGroup = Parameters.OutputGroups->AddDefaulted_GetRef();
-
-			// Add cluster nodes bound to this tile
-			const FIntPoint Tile{ TileX, TileY };
-			const int32 SenderNodesAmount = OutputMapping[Tile].ClusterNodes.Num();
-
-			if (SenderNodesAmount >= 1)
-			{
-				const FString& SenderNodeId = *OutputMapping[Tile].ClusterNodes.CreateConstIterator();
-				NewOutputGroup.ClusterNodes.ItemNames.Add(SenderNodeId);
-
-				// Normally we should have a single sender
-				if (SenderNodesAmount > 1)
-				{
-					OutWarnings.Add(FString::Printf(TEXT("Too many (%d) senders found for tile '%dx%d'. A single one is set up: %s"),
-						SenderNodesAmount, TileX, TileY, *SenderNodeId));
-				}
-			}
-			else
-			{
-				OutErrors.Add(FString::Printf(TEXT("No senders found for tile '%dx%d'"), TileX, TileY));
-			}
-
-			// Create new tile in this group
-			FDisplayClusterConfigurationMediaUniformTileOutput& NewTileInGroup = NewOutputGroup.Tiles.AddDefaulted_GetRef();
-			NewTileInGroup.Position = Tile;
-			NewTileInGroup.MediaOutput = NewObject<UMediaOutput>(Parameters.Owner, MediaOutput->GetClass(), NAME_None, MediaObjectFlags);
-		}
-	}
+	MediaTiles::CreateTileMediaObjects(Parameters.Owner, MediaSource->GetClass(), MediaOutput->GetClass(), *Parameters.InputGroups, *Parameters.OutputGroups);
 
 	return true;
 }
 
 bool SMediaTilesConfigurationDialog::ApplyConfiguration_LocalMulticast(TArray<FString>& OutErrors, TArray<FString>& OutWarnings)
 {
-	// Local multicast implies every host produces and consumes its own set of tiles. This means we can
-	// group inputs and outputs per every host like this:
-	//
-	// [Host A]
-	//   - SenderA1,   SenderA2,   ..., SenderAN    <== separate output groups for Host A
-	//   - ReceiverA1, ReceiverA2, ..., ReceiverAN  <== single input group for Host A
-	// [Host B]
-	//   - SenderB1,   SenderB2,   ..., SenderBN    <== separate output groups for Host A
-	//   - ReceiverB1, ReceiverB2, ..., ReceiverBN  <== single input group for Host A
-	//
-	// In other words. Assuming there are N tiles, each host that has at least one tile
-	// receiver must also have N tile senders (or less, but some senders would have to render
-	// multiple tiles in this case).
-	//
-	// ==================================================================================================
-	// HOWEVER!
-	// Currently, nDisplay doesn't allow any loopback-like setups. So it's not allowed the same node
-	// to output a tile, and consume the same tile. Also it's not allowed to have both output and
-	// input assigned to the same tile (passthrough-like). This requires us to remove any input mapping
-	// from the tiles that have already output assigned on the same node. To simplify final configuration,
-	// we'll have a separate input group for each node. Each group will have the full set of tiles that
-	// follow the limitations mentioned above.
-	// Hope it's temporary and we can get back to a single input group soon.
-	// ==================================================================================================
+	// Local multicast implies every host produces and consumes its own set of tiles: output groups
+	// per tile for every host, and an input group for every receiver on that host.
+	using namespace UE::DisplayClusterConfigurator;
 
 	// Apply tile layout
 	*Parameters.SplitLayout = Accepted + FIntPoint{ 1, 1 };
 
-	// All receivers involved
-	const TSet<FString>& AllReceivers = InputSelection;
-
-	// All senders involved
-	TSet<FString> AllSenders;
+	// Tile senders as mapped on the finalization page
+	MediaTiles::FTileSenders TileSenders;
 	for (const TPair<FIntPoint, FOutputMappingData>& TileData : OutputMapping)
 	{
-		AllSenders.Append(TileData.Value.ClusterNodes);
+		TileSenders.Add(TileData.Key, TileData.Value.ClusterNodes);
 	}
 
-	// All nodes (senders and receivers) being used in tiled media
-	TSet<FString> HostsWithMedia;
-	{
-		const TSet<FString> AllNodes = AllSenders.Union(AllReceivers);
-		for (const FString& NodeId : AllNodes)
-		{
-			if (const FString* Host = NodeToHostMap.Find(NodeId))
-			{
-				HostsWithMedia.Add(*Host);
-			}
-		}
-	}
+	MediaTiles::BuildICVFXTileGroups(*Parameters.ConfigData, *Parameters.SplitLayout, MediaTiles::EDistribution::LocalMulticast,
+		InputSelection, TileSenders, true,
+		*Parameters.InputGroups, *Parameters.OutputGroups, OutErrors, OutWarnings);
 
-	// Object flags for new media source/output objects
-	const EObjectFlags MediaObjectFlags = Parameters.Owner->IsInBlueprint() ?
-		RF_Public | RF_Transactional | RF_ArchetypeObject :
-		RF_Public | RF_Transactional;
-
-	const int32 TilesAmount = Parameters.SplitLayout->X * Parameters.SplitLayout->Y;
-
-	// Reset any existing data
-	Parameters.InputGroups->Reset(AllReceivers.Num());
-	Parameters.OutputGroups->Reset(HostsWithMedia.Num() * TilesAmount);
-
-	// Now, we can generate per-receiver input groups and per-tile output groups for every host.
-	for (const FString& Host : HostsWithMedia)
-	{
-		//
-		// INPUT setup
-		//
-
-		// Find all receivers on this particular host
-		const TSet<FString> ReceiversOnThisHost = HostToNodesMap[Host].Intersect(AllReceivers);
-
-		// We expect at least one to be set
-		if (ReceiversOnThisHost.IsEmpty())
-		{
-			OutErrors.Add(FString::Printf(TEXT("No receivers found on host '%s'"), *Host));
-		}
-
-		// For each receiver on this host, add a new input group
-		for (const FString& ReceiverId : ReceiversOnThisHost)
-		{
-			// Add input group
-			FDisplayClusterConfigurationMediaTiledInputGroup& NewInputGroup = Parameters.InputGroups->AddDefaulted_GetRef();
-
-			// Assing all the receivers on this host to the group
-			NewInputGroup.ClusterNodes.ItemNames.Add(ReceiverId);
-
-			// Setup input tiles (setup all the tiles in the group)
-			for (int32 TileX = 0; TileX < Parameters.SplitLayout->X; ++TileX)
-			{
-				for (int32 TileY = 0; TileY < Parameters.SplitLayout->Y; ++TileY)
-				{
-					const FIntPoint Tile{ TileX, TileY };
-
-					// Don't allow 'loopback'
-					const bool bReceiverHasOutputAssignedForThisTile = OutputMapping[Tile].ClusterNodes.Contains(ReceiverId);
-					if (!bReceiverHasOutputAssignedForThisTile)
-					{
-						FDisplayClusterConfigurationMediaUniformTileInput& NewTile = NewInputGroup.Tiles.AddDefaulted_GetRef();
-
-						NewTile.Position = Tile;
-						NewTile.MediaSource = NewObject<UMediaSource>(Parameters.Owner, MediaSource->GetClass(), NAME_None, MediaObjectFlags);
-					}
-				}
-			}
-		}
-
-		//
-		// OUTPUT setup
-		//
-
-		// For each tile, we create an output group with all the nodes bound to this tile
-		for (int32 TileX = 0; TileX < Parameters.SplitLayout->X; ++TileX)
-		{
-			for (int32 TileY = 0; TileY < Parameters.SplitLayout->Y; ++TileY)
-			{
-				const FIntPoint Tile{ TileX, TileY };
-
-				// Create new output group
-				FDisplayClusterConfigurationMediaTiledOutputGroup& NewOutputGroup = Parameters.OutputGroups->AddDefaulted_GetRef();
-
-				// Get all senders of this tile on this particualar host
-				const TSet<FString>& AllSendersMappedToThisTile = OutputMapping[Tile].ClusterNodes;
-				const TSet<FString>  AllSendersOnThisHost = AllSenders.Intersect(HostToNodesMap[Host]);
-				const TSet<FString>  SendersOfThisTile = AllSendersOnThisHost.Intersect(AllSendersMappedToThisTile);
-				
-				// Find a sender for this tile
-				const int32 AmountOfSendersAssignedForThisTile = SendersOfThisTile.Num();
-				if (AmountOfSendersAssignedForThisTile >= 1)
-				{
-					const FString& SenderNodeId = *SendersOfThisTile.CreateConstIterator();
-					NewOutputGroup.ClusterNodes.ItemNames.Add(SenderNodeId);
-
-					// Normally we should have a single sender
-					if (AmountOfSendersAssignedForThisTile > 1)
-					{
-						OutWarnings.Add(FString::Printf(TEXT("Too many (%d) senders found for tile '%dx%d' on host '%s'"),
-							AmountOfSendersAssignedForThisTile, TileX, TileY, *Host));
-					}
-				}
-				else
-				{
-					OutErrors.Add(FString::Printf(TEXT("No senders found for tile '%dx%d' on host '%s'"),
-						TileX, TileY, *Host));
-				}
-
-				// Create new tile in this group
-				FDisplayClusterConfigurationMediaUniformTileOutput& NewTileInGroup = NewOutputGroup.Tiles.AddDefaulted_GetRef();
-				NewTileInGroup.Position = Tile;
-				NewTileInGroup.MediaOutput = NewObject<UMediaOutput>(Parameters.Owner, MediaOutput->GetClass(), NAME_None, MediaObjectFlags);
-			}
-		}
-	}
+	MediaTiles::CreateTileMediaObjects(Parameters.Owner, MediaSource->GetClass(), MediaOutput->GetClass(), *Parameters.InputGroups, *Parameters.OutputGroups);
 
 	return true;
 }
@@ -583,44 +330,6 @@ void SMediaTilesConfigurationDialog::GenerateIssuesFoundMessage(const TArray<FSt
 	Temp += UE::DisplayClusterConfigurator::MediaTilesConfigurationDialog::Private::TextMsgConfigurationFeedbackEnd.ToString();
 
 	OutMessage = FText::FromString(Temp);
-}
-
-bool SMediaTilesConfigurationDialog::IsMediaObjectSupported(const UObject* MediaObject) const
-{
-	const TArray<IDisplayClusterModularFeatureMediaInitializer*> MediaInitializers = FDisplayClusterConfiguratorMediaUtils::Get().GetMediaInitializers();
-	const bool bSupported = MediaInitializers.ContainsByPredicate([MediaObject](IDisplayClusterModularFeatureMediaInitializer* Initializer)
-		{
-			return Initializer ? Initializer->IsMediaObjectSupported(MediaObject) : false;
-		});
-
-	return bSupported;
-}
-
-bool SMediaTilesConfigurationDialog::AreMediaObjectsCompatible(const UObject* InMediaSource, const UObject* InMediaOutput) const
-{
-	const TArray<IDisplayClusterModularFeatureMediaInitializer*> MediaInitializers = FDisplayClusterConfiguratorMediaUtils::Get().GetMediaInitializers();
-	const bool bCompatible = MediaInitializers.ContainsByPredicate([InMediaSource, InMediaOutput](IDisplayClusterModularFeatureMediaInitializer* Initializer)
-		{
-			return Initializer ? Initializer->AreMediaObjectsCompatible(InMediaSource, InMediaOutput) : false;
-		});
-
-	return bCompatible;
-}
-
-bool SMediaTilesConfigurationDialog::GetMediaPropagationTypes(const UObject* InMediaSource, const UObject* InMediaOutput, EMediaStreamPropagationType& OutPropagationFlags) const
-{
-	// Find appropriate media initializer and get media type
-	const TArray<IDisplayClusterModularFeatureMediaInitializer*>& MediaInitializers = FDisplayClusterConfiguratorMediaUtils::Get().GetMediaInitializers();
-	for (IDisplayClusterModularFeatureMediaInitializer* MediaInitializer : MediaInitializers)
-	{
-		// Find corresponding media initializer, and get its media propagation compatibilities
-		if (MediaInitializer && MediaInitializer->GetSupportedMediaPropagationTypes(InMediaSource, InMediaOutput, OutPropagationFlags))
-		{
-			return true;
-		}
-	}
-
-	return false;
 }
 
 
@@ -861,54 +570,10 @@ TSharedRef<SWidget> SMediaTilesConfigurationDialog::PageMedia_Build()
 
 TSharedRef<SWidget> SMediaTilesConfigurationDialog::PageMedia_BuildClassPicker(UClass* FilterClass)
 {
-	// Auxiliary class filter implementation
-	class FDisplayClusterConfiguratorMediaTypeFilter final : public IClassViewerFilter
-	{
-	public:
-		explicit FDisplayClusterConfiguratorMediaTypeFilter(UClass* InRequiredBaseClass = nullptr)
-			: RequiredBaseClass(InRequiredBaseClass)
-		{ }
-
-		virtual bool IsClassAllowed(const FClassViewerInitializationOptions& InInitOptions, const UClass* InClass, TSharedRef<FClassViewerFilterFuncs> InFilterFuncs) override
-		{
-			static const EClassFlags FilterFlags = EClassFlags::CLASS_Abstract | EClassFlags::CLASS_Deprecated | EClassFlags::CLASS_Hidden | EClassFlags::CLASS_HideDropDown;
-			return InClass && !InClass->HasAnyClassFlags(FilterFlags) && (RequiredBaseClass ? InClass->IsChildOf(RequiredBaseClass) : true);
-		}
-
-		virtual bool IsUnloadedClassAllowed(const FClassViewerInitializationOptions& InInitOptions, const TSharedRef<const IUnloadedBlueprintData> InUnloadedClassData, TSharedRef<FClassViewerFilterFuncs> InFilterFuncs) override
-		{
-			return false;
-		}
-
-	private:
-		/** Classes must have this base class to pass the filter. */
-		UClass* RequiredBaseClass = nullptr;
-	};
-
-	FClassViewerModule& ClassViewerModule = FModuleManager::LoadModuleChecked<FClassViewerModule>("ClassViewer");
-
-	FClassViewerInitializationOptions Options;
-	Options.Mode = EClassViewerMode::ClassPicker;
-	Options.NameTypeToDisplay = EClassViewerNameTypeToDisplay::DisplayName;
-	Options.bShowNoneOption = true;
-	Options.bIsActorsOnly = false;
-	Options.bShowUnloadedBlueprints = false;
-	Options.ClassFilters.Add(MakeShared<FDisplayClusterConfiguratorMediaTypeFilter>(FilterClass));
-
-	const bool bIsMediaSource = (FilterClass == UMediaSource::StaticClass());
-
-	// Instantiate class viewer widget
-	const TSharedRef<SWidget> ClassViewer = ClassViewerModule.CreateClassViewer(
-		Options,
+	return FDisplayClusterConfiguratorMediaUtils::MakeMediaClassPicker(FilterClass,
 		FOnClassPicked::CreateSP(this, FilterClass == UMediaSource::StaticClass() ?
 			&SMediaTilesConfigurationDialog::PageMedia_OnMediaSourceChanged :
-			&SMediaTilesConfigurationDialog::PageMedia_OnMediaOutputChanged)
-		);
-
-	return SNew(SBox)
-		[
-			ClassViewer
-		];
+			&SMediaTilesConfigurationDialog::PageMedia_OnMediaOutputChanged));
 }
 
 bool SMediaTilesConfigurationDialog::PageMedia_OnCanShow() const
@@ -924,7 +589,7 @@ void SMediaTilesConfigurationDialog::PageMedia_OnEnter()
 bool SMediaTilesConfigurationDialog::PageMedia_IsConfigurationValid() const
 {
 	// Media source and output must be valid and compatible
-	const bool bMediaObjectsCompatible = AreMediaObjectsCompatible(MediaSource.Get(), MediaOutput.Get());
+	const bool bMediaObjectsCompatible = FDisplayClusterConfiguratorMediaUtils::Get().AreMediaObjectsCompatible(MediaSource.Get(), MediaOutput.Get());
 	return bMediaObjectsCompatible;
 }
 
@@ -996,7 +661,7 @@ void SMediaTilesConfigurationDialog::PageMedia_UpdateMessage()
 		const TSharedPtr<SImage>&     StatusImage = (MediaSource.IsValid() ? MediaSourceStatusImage : MediaOutputStatusImage);
 		const TSharedPtr<STextBlock>& StatusText  = (MediaSource.IsValid() ? MediaSourceStatusText : MediaOutputStatusText);
 
-		const bool bIsObjectSupported = IsMediaObjectSupported(CurrentObject);
+		const bool bIsObjectSupported = FDisplayClusterConfiguratorMediaUtils::Get().IsMediaObjectSupported(CurrentObject);
 
 		StatusImage->SetImage(bIsObjectSupported ? StatusImageOk : StatusImageWarn);
 
@@ -1010,7 +675,7 @@ void SMediaTilesConfigurationDialog::PageMedia_UpdateMessage()
 	// Both objects are chosen
 	else if(MediaSource && MediaOutput)
 	{
-		const bool bAreObjectsCompatible = AreMediaObjectsCompatible(MediaSource.Get(), MediaOutput.Get());
+		const bool bAreObjectsCompatible = FDisplayClusterConfiguratorMediaUtils::Get().AreMediaObjectsCompatible(MediaSource.Get(), MediaOutput.Get());
 
 		TSharedPtr<SImage>*     StatusImage[] = { &MediaSourceStatusImage, &MediaOutputStatusImage };
 		TSharedPtr<STextBlock>* StatusText[]  = { &MediaSourceStatusText , &MediaOutputStatusText };
@@ -1029,7 +694,7 @@ void SMediaTilesConfigurationDialog::PageMedia_UpdateMessage()
 		// Update media propagation types
 		if (bAreObjectsCompatible)
 		{
-			GetMediaPropagationTypes(MediaSource.Get(), MediaOutput.Get(), MediaPropagationTypes);
+			FDisplayClusterConfiguratorMediaUtils::Get().GetMediaPropagationTypes(MediaSource.Get(), MediaOutput.Get(), MediaPropagationTypes);
 		}
 	}
 }
@@ -1110,53 +775,11 @@ TSharedRef<SWidget> SMediaTilesConfigurationDialog::PageNodes_BuildSelSection(co
 
 			+SScrollBox::Slot()
 			[
-				PageNodes_BuildNodePicker(AllowedItems, CurrentSelection)
+				FDisplayClusterConfiguratorMediaUtils::MakeClusterNodePicker(AllowedItems, CurrentSelection)
 			]
 	];
 
 	return Section;
-}
-
-TSharedRef<SWidget> SMediaTilesConfigurationDialog::PageNodes_BuildNodePicker(const TSet<FString>& AllowedItems, TSet<FString>& CurrentSelection)
-{
-	TSharedRef<SVerticalBox> NodePicker = SNew(SVerticalBox);
-
-	// Generate output nodes list
-	for (const FString& NodeId : AllowedItems)
-	{
-		NodePicker->AddSlot()
-			.AutoHeight()
-			.Padding(3)
-			[
-				SNew(SCheckBox)
-				.Padding(5)
-				.Style(FAppStyle::Get(), "ToggleButtonCheckbox")
-				.CheckBoxContentUsesAutoWidth(true)
-				.IsChecked_Lambda([NodeId, &CurrentSelection]()
-					{
-						return CurrentSelection.Contains(NodeId) ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
-					})
-				.OnCheckStateChanged_Lambda([NodeId, &CurrentSelection](ECheckBoxState NewState)
-					{
-						if (NewState == ECheckBoxState::Checked)
-						{
-							CurrentSelection.Add(NodeId);
-						}
-						else
-						{
-							CurrentSelection.Remove(NodeId);
-						}
-					})
-				.Content()
-				[
-					SNew(STextBlock)
-					.Text(FText::FromString(NodeId))
-					.AutoWrapText(true)
-				]
-			];
-	}
-
-	return NodePicker;
 }
 
 FReply SMediaTilesConfigurationDialog::PageNodes_OnMouseButtonDown(const FGeometry& Geometry, const FPointerEvent& PointerEvent, bool bOutputSelection)
@@ -1569,53 +1192,14 @@ void SMediaTilesConfigurationDialog::PageFinalization_PresetupOutputs_LocalMulti
 	// With LocalMulticast, we basically have per-host tile propagation. So every host
 	// that has at least one tile receiver, must also have the senders that produce
 	// full set of tiles.
+	using namespace UE::DisplayClusterConfigurator;
 
-	// Max amount of senders according to layout (e.g. would be 6 nodes for 3x2 layout)
-	const int32 MaxSendersPerHost = (Accepted.X + 1) * (Accepted.Y + 1);
+	const MediaTiles::FTileSenders TileSenders = MediaTiles::MakeDefaultTileSenders(*Parameters.ConfigData, Accepted + FIntPoint{ 1, 1 },
+		OutputSelection.Array(), MediaTiles::EDistribution::LocalMulticast, false);
 
-	// Pre-build senders per-host mapping
-	TMultiMap<FString, FString> HostToSendersMap;
-	for (const FString& NodeId : OutputSelection)
+	for (const TPair<FIntPoint, TSet<FString>>& TileData : TileSenders)
 	{
-		if (const FString* Host = NodeToHostMap.Find(NodeId))
-		{
-			HostToSendersMap.Add(*Host, NodeId);
-		}
-	}
-
-	// Get list of hosts where we have at least one sender
-	TSet<FString> SenderHosts;
-	HostToSendersMap.GetKeys(SenderHosts);
-
-	// Map tile senders for every host
-	for (const FString& SenderHost : SenderHosts)
-	{
-		TArray<FString> SenderNodes;
-		HostToSendersMap.MultiFind(SenderHost, SenderNodes);
-
-		// Sort alphabetically. This may be handy if user has some naming convention which is kind of typical.
-		SenderNodes.Sort();
-
-		// Counter of senders already mapped
-		int32 AssignedAmount = 0;
-
-		// For each sender at host...
-		for (const FString& SenderNodeId : SenderNodes)
-		{
-			// A tile we're going to assign for this sender
-			const int32 TileX = AssignedAmount % (Accepted.X + 1);
-			const int32 TileY = AssignedAmount / (Accepted.X + 1);
-			const FIntPoint Tile { TileX, TileY };
-
-			// Map this sender to the tile
-			OutputMapping[Tile].ClusterNodes.Add(SenderNodeId);
-
-			// Ignore other senders
-			if (++AssignedAmount >= MaxSendersPerHost)
-			{
-				break;
-			}
-		}
+		OutputMapping[TileData.Key].ClusterNodes.Append(TileData.Value);
 	}
 }
 
@@ -1624,30 +1208,14 @@ void SMediaTilesConfigurationDialog::PageFinalization_PresetupOutputs_Multicast(
 	// Multicast implies every tile is produced once by a dedicated node then propagated
 	// to all the receivers. This means we can simply pre-configure output mapping
 	// by binding N tiles to N senders using 1-1 relation, and any amount of receivers.
-	// We don't care about host-node mapping in this case as it's true multicast.
+	using namespace UE::DisplayClusterConfigurator;
 
-	// Max amount of senders according to layout (e.g. would be 6 nodes for 3x2 layout)
-	const int32 MaxSendersPerHost = (Accepted.X + 1) * (Accepted.Y + 1);
+	const MediaTiles::FTileSenders TileSenders = MediaTiles::MakeDefaultTileSenders(*Parameters.ConfigData, Accepted + FIntPoint{ 1, 1 },
+		OutputSelection.Array(), MediaTiles::EDistribution::Multicast, false);
 
-	// Counter of senders already mapped
-	int32 AssignedAmount = 0;
-
-	// Iterate through the current output selection
-	for (const FString& SenderNodeId : OutputSelection)
+	for (const TPair<FIntPoint, TSet<FString>>& TileData : TileSenders)
 	{
-		// A tile we're going to assign for this sender
-		const int32 TileX = AssignedAmount % (Accepted.X + 1);
-		const int32 TileY = AssignedAmount / (Accepted.X + 1);
-		const FIntPoint Tile{ TileX, TileY };
-
-		// Map this sender to the tile
-		OutputMapping[Tile].ClusterNodes.Add(SenderNodeId);
-
-		// Ignore other senders
-		if (++AssignedAmount >= MaxSendersPerHost)
-		{
-			break;
-		}
+		OutputMapping[TileData.Key].ClusterNodes.Append(TileData.Value);
 	}
 }
 

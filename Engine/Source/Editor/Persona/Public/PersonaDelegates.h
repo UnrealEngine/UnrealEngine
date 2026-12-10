@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -10,6 +11,7 @@ class SAnimationEditorViewportTabBody;
 struct FTabId;
 class UAnimSequenceBase;
 class ITimeSliderController;
+struct FBlendSample;
 
 // Called when a blend profile is selected in the blend profile tab
 DECLARE_MULTICAST_DELEGATE_OneParam(FOnSelectBlendProfile, class UBlendProfile*);
@@ -50,8 +52,11 @@ DECLARE_DELEGATE_OneParam(FOnBlendSpaceSampleDoubleClicked, int32 /*SampleIndex*
 // Called when a blendspace sample point is removed
 DECLARE_DELEGATE_OneParam(FOnBlendSpaceSampleRemoved, const int32 /*SampleIndex*/);
 
-// Called when a blendspace sample point is added. Returns the new SampleIndex
+// Called when a blendspace sample point is added. Returns the new SampleIndex. Deprecated, use FOnBlendSpaceBlendSampleAdded
 DECLARE_DELEGATE_RetVal_ThreeParams(int32, FOnBlendSpaceSampleAdded, UAnimSequence* /*InSequence*/, const FVector& /*InSamplePoint*/, bool /*bRunAnalysis*/);
+
+// Called when a blendspace sample point is added, with all of its settings. Returns the new SampleIndex
+DECLARE_DELEGATE_RetVal_TwoParams(int32, FOnBlendSpaceBlendSampleAdded, const FBlendSample& /*InSample*/, bool /*bRunAnalysis*/);
 
 // Called when a blendspace sample point is added
 DECLARE_DELEGATE_ThreeParams(FOnBlendSpaceSampleDuplicated, int32 /*SampleIndex*/, const FVector& /*InSamplePoint*/, bool /*bRunAnalysis*/);

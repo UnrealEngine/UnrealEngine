@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "FoliageEdMode.h"
 
@@ -855,7 +856,15 @@ void FEdModeFoliage::Tick(FEditorViewportClient* ViewportClient, float DeltaTime
 	}
 }
 
-static TSet<AInstancedFoliageActor*> CurrentFoliageTraceBrushAffectedIFAs;
+// Weak because the set can outlive the IFAs it tracks (e.g. a world torn down between strokes)
+static TSet<TWeakObjectPtr<AInstancedFoliageActor>> CurrentFoliageTraceBrushAffectedIFAs;
+
+#if WITH_DEV_AUTOMATION_TESTS
+int32 FEdModeFoliage::GetNumBrushAffectedIFAsForTesting()
+{
+	return CurrentFoliageTraceBrushAffectedIFAs.Num();
+}
+#endif
 
 void FEdModeFoliage::StartFoliageBrushTrace(FEditorViewportClient* ViewportClient, class UViewportInteractor* Interactor)
 {
@@ -1383,6 +1392,9 @@ void FEdModeFoliage::CalculatePotentialInstances(UWorld* InWorld, const UFoliage
 
 void FEdModeFoliage::AddInstances(UWorld* InWorld, const TArray<FDesiredFoliageInstance>& DesiredInstances, const FFoliagePaintingGeometryFilter& OverrideGeometryFilter, bool InRebuildFoliageTree)
 {
+	// Not part of a brush stroke: keep the IFAs touched here out of the brush tracking set, and preserve any stroke in progress
+	TGuardValue<TSet<TWeakObjectPtr<AInstancedFoliageActor>>> BrushAffectedIFAsGuard(CurrentFoliageTraceBrushAffectedIFAs, TSet<TWeakObjectPtr<AInstancedFoliageActor>>());
+
 	TMap<const UFoliageType*, TArray<FDesiredFoliageInstance>> SettingsInstancesMap;
 	for (const FDesiredFoliageInstance& DesiredInst : DesiredInstances)
 	{
@@ -1435,9 +1447,9 @@ static void SpawnFoliageInstance(UWorld* InWorld, const UFoliageType* Settings, 
 
 void FEdModeFoliage::RebuildFoliageTree(const UFoliageType* Settings)
 {
-	for (AInstancedFoliageActor* IFA : CurrentFoliageTraceBrushAffectedIFAs)
+	for (const TWeakObjectPtr<AInstancedFoliageActor>& WeakIFA : CurrentFoliageTraceBrushAffectedIFAs)
 	{
-		if (IFA != nullptr)
+		if (AInstancedFoliageActor* IFA = WeakIFA.Get())
 		{
 			FFoliageInfo* FoliageInfo = IFA->FindInfo(Settings);
 

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 	ShadowRendering.h: Shadow rendering definitions.
@@ -81,6 +82,7 @@ class FVirtualShadowMapArrayCacheManager;
 class FVirtualShadowMapPerLightCacheEntry;
 class FLightTileIntersectionParameters;
 class FDistanceFieldCulledObjectBufferParameters;
+class FCSMDepthReuse;
 class FSimpleMeshDrawCommandPass;
 class FInstanceCullingDrawParams;
 struct FCullingVolume;
@@ -491,6 +493,18 @@ public:
 	/** Whether this shadow should support casting shadows from volumetric surfaces. */
 	uint32 bVolumetricShadow : 1;
 
+	/** Whether this shadow represents the dynamic-only region of a split cascade. */
+	uint32 bIsDynamicOnly : 1;
+
+	/** For split cascades, stores the densely-packed index into CSMDepthReuseData for interval calculations. */
+	int32 CSMShadowDepthReuseIndex;
+
+	/**
+	 * UE59 web: index of the cube face for a whole-scene point or rect light shadow rendered as one perspective shadow per face
+	 * (the WebGPU SM5 fallback for one-pass cube shadows); INDEX_NONE for every other shadow.
+	 */
+	int32 CubeFaceShadowIndex;
+
 	EShadowMeshSelection MeshSelectionMask = EShadowMeshSelection::All;
 
 	TSharedPtr<FVirtualShadowMapPerLightCacheEntry> VirtualShadowMapPerLightCacheEntry;
@@ -653,7 +667,8 @@ public:
 		const FSceneRenderer* SceneRender,
 		bool bProjectingForForwardShading,
 		bool bMobileModulatedProjections,
-		const FInstanceCullingDrawParams& InstanceCullingDrawParams, 
+		uint32 ShadowQuality,
+		const FInstanceCullingDrawParams& InstanceCullingDrawParams,
 		FRHIUniformBuffer* HairStrandsUniformBuffer) const;
 
 	/**
@@ -899,6 +914,28 @@ public:
 	 * Finds a relevant view for a shadow
 	 */
 	const FViewInfo* FindViewForShadow(TConstArrayView<FViewInfo> SceneRendererViews) const;
+
+	/** Get the densely-packed CSMShadowDepthReuse array index for this shadow. */
+	FORCEINLINE int32 GetCSMShadowDepthReuseIndex() const
+	{
+		if (CSMShadowDepthReuseIndex >= 0)
+		{
+			return CSMShadowDepthReuseIndex;
+		}
+		return CascadeSettings.ShadowSplitIndex;
+	}
+
+	/**
+	 * Index of this shadow's entry in the light's cached shadow maps (FCSMSceneExtension): the cascade for a directional light,
+	 * the face for a per-face cube shadow (UE59 web), 0 otherwise.
+	 */
+	FORCEINLINE int32 GetCachedShadowMapIndex() const
+	{
+		return CubeFaceShadowIndex >= 0 ? CubeFaceShadowIndex : FMath::Max(CascadeSettings.ShadowSplitIndex, 0);
+	}
+
+	/** Determine if a CSM cascade should call RenderDepth this frame based on heuristic. */
+	bool ShouldCSMRenderDepthThisFrame(const FScene* Scene, const FCSMDepthReuse* CSMDepthReuse) const;
 
 private:
 	// 0 if Setup...() wasn't called yet
@@ -1797,7 +1834,13 @@ struct FCompareFProjectedShadowInfoBySplitIndex
 
 				// Both A and B are CSMs
 				// Compare Split Indexes, to order them far to near.
-				return (B.CascadeSettings.ShadowSplitIndex < A.CascadeSettings.ShadowSplitIndex);
+				if (B.CascadeSettings.ShadowSplitIndex != A.CascadeSettings.ShadowSplitIndex)
+				{
+					return (B.CascadeSettings.ShadowSplitIndex < A.CascadeSettings.ShadowSplitIndex);
+				}
+
+				// Same cascade index: render static then dynamic
+				return (A.bIsDynamicOnly < B.bIsDynamicOnly);
 			}
 
 			// A is a CSM, B is per-object shadow etc.
@@ -1820,3 +1863,16 @@ struct FCompareFProjectedShadowInfoBySplitIndex
 };
 
 bool IsSceneCaptureCubeShareCascadesEnabled(EShaderPlatform Platform);
+
+
+uint32 GetNumViewDependentWholeSceneShadows(const FLightSceneInfo& LightSceneInfo, const FSceneView& View, bool bPrecomputedLightingIsValid);
+
+bool GetViewDependentWholeSceneProjectedShadowInitializer(const FLightSceneInfo& LightSceneInfo, const FSceneView& View, int32 InCascadeIndex, bool bPrecomputedLightingIsValid, FWholeSceneProjectedShadowInitializer& OutInitializer);
+
+FSphere GetShadowSplitBounds(const FLightSceneInfo& LightSceneInfo, const FSceneView& View, int32 InCascadeIndex, bool bPrecomputedLightingIsValid, FShadowCascadeSettings* OutCascadeSettings);
+
+FSphere GetShadowSplitBoundsDepthRange(const FLightSceneInfo& LightSceneInfo, const FSceneView& View, FVector ViewOrigin, float SplitNear, float SplitFar, FShadowCascadeSettings* OutCascadeSettings);
+
+FVector2D GetDirectionalLightDistanceFadeParameters(const FLightSceneInfo& LightSceneInfo, ERHIFeatureLevel::Type InFeatureLevel, bool bPrecomputedLightingIsValid, int32 MaxNearCascades);
+
+float GetMaxShadowReceiverDistance(const FLightSceneInfo& LightSceneInfo, const FSceneView& View, bool bPrecomputedLightingIsValid);

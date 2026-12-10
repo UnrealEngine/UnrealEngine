@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -53,4 +54,10 @@ namespace TakeRecorderSourceHelpers
 	 */
 	UE_DEPRECATED(5.7, "Use UE::TakeCores::ProcessRecordedTimes instead.")
 	TAKERECORDERSOURCES_API void ProcessRecordedTimes(ULevelSequence* InSequence, UMovieSceneTakeTrack* TakeTrack, const TOptional<TRange<FFrameNumber>>& FrameRange, const FArrayOfRecordedTimePairs& RecordedTimes);
+
+	/** 
+	 * Search the provided Take Recorder Sources for a source that is already recording the given actor.
+	 * At editor time, this takes into account PIE actors as well.
+	 */
+	TAKERECORDERSOURCES_API UTakeRecorderSource* FindMatchingSourceForActor(const UTakeRecorderSources* InSources, AActor* ForActor);
 };

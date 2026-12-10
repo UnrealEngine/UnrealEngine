@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -15,6 +16,7 @@
 #include "IPixelStreaming2Streamer.h"
 #include "Logging.h"
 #include "PlayerContext.h"
+#include "Serialization/MemoryReader.h"
 #include "SharedTickableTasks.h"
 #include "StreamerReconnectTimer.h"
 #include "ThreadSafeMap.h"
@@ -101,6 +103,7 @@ namespace UE::PixelStreaming2
 	private:
 		// own methods
 		void OnProtocolUpdated();
+		void OnFreezeFrameReady(const TArray64<uint8>& JpegData);
 		void ConsumeStats(FString PlayerId, FName StatName, float StatValue);
 		void DeletePlayerSession(FString PlayerId);
 		void DeleteAllPlayerSessions();
@@ -108,6 +111,7 @@ namespace UE::PixelStreaming2
 		void SendProtocol(FString PlayerId) const;
 		void SendPeerControllerMessages(FString PlayerId) const;
 		void SendLatencyReport(FString PlayerId) const;
+		void SendFreezeFrame(FString PlayerId, const TArray64<uint8>& JpegData) const;
 		void HandleRelayStatusMessage(const uint8_t* Data, uint32_t Size, EpicRtcDataTrackInterface* DataTrack);
 		void TriggerMouseLeave(FString InStreamerId);
 		FUtf8String GetAudioStreamID();
@@ -126,9 +130,9 @@ namespace UE::PixelStreaming2
 
 		void		   OnStatsReady(const FString& PlayerId, const EpicRtcConnectionStats& ConnectionStats);
 		void		   OnFrameCapturerCreated();
-		void		   OnUIInteraction(FMemoryReader Ar);
 		void		   OnSendMessage(FString MessageName, FMemoryReader Ar);
 		EpicRtcBitrate GetBitrates(bool bIncludeStartBitrate) const;
+		void		   SendFileDataInternal(const TArray64<uint8>& ByteData, const FString& MimeType, const FString& FileExtension);
 
 		template <typename T>
 		bool FindPlayerFromTrack(T Track, FString& OutPlayerId)
@@ -152,19 +156,11 @@ namespace UE::PixelStreaming2
 			}
 			else if constexpr (std::is_same_v<T, EpicRtcDataTrackInterface*>)
 			{
-				FString DataTrackId = ToString(Track->GetId());
-				Participants->ApplyUntil([DataTrackId, &OutPlayerId](FString PlayerId, TSharedPtr<FPlayerContext> Participant) {
-					if (Participant->DataTrack)
-					{
-						FString TrackId = ToString(Participant->DataTrack->GetTrackId());
-						if (TrackId == DataTrackId)
-						{
-							OutPlayerId = PlayerId;
-							return true;
-						}
-					}
-					return false;
-				});
+				FString* FoundPlayerId = DataTrackPlayerIdMap.Find(reinterpret_cast<uintptr_t>(Track));
+				if (FoundPlayerId)
+				{
+					OutPlayerId = *FoundPlayerId;
+				}
 			}
 			else
 			{
@@ -209,6 +205,9 @@ namespace UE::PixelStreaming2
 		TMap<FName, FString>														  ConfigOptions;
 		TMap<uintptr_t /* EpicRtcAudioTrackInterface* */, FString /*participant id*/> AudioTrackPlayerIdMap;
 		TMap<uintptr_t /* EpicRtcVideoTrackInterface* */, FString /*participant id*/> VideoTrackPlayerIdMap;
+		// Both the receive Track and the SendTrack on a single FEpicRtcDataTrack wrapper are inserted here
+		// so the signalling-thread callback path can resolve a player without taking the Participants lock.
+		TMap<uintptr_t /* EpicRtcDataTrackInterface* */, FString /*participant id*/>  DataTrackPlayerIdMap;
 
 		TSharedPtr<FStreamerReconnectTimer> ReconnectTimer;
 		TSharedPtr<FSharedTickableTasks>	TickableTasks;

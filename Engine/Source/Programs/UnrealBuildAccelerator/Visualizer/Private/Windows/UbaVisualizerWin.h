@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -31,7 +32,9 @@ namespace uba
 		virtual void PaintEmptyScreen(PaintContext& context) override;
 		virtual void FinishIncompatible() override;
 
-		void CopyTextToClipboard(const TString& str);
+		void CopyTextToClipboard(const TString& str) override;
+		void MarkSettingsDirty() override { m_settingsDirty = true; if (m_config.AutoSaveSettings) SaveSettings(); }
+		void ExecutePlatformMenuCommand(u32 command) override;
 		virtual bool UpdateSelection() override;
 		virtual void UpdateScrollbars(bool redraw) override;
 		void ThreadLoop();
@@ -39,11 +42,25 @@ namespace uba
 		void StartDragToScroll(const POINT& anchor);
 		void StopDragToScroll();
 		void SaveSettings();
+		void CaptureWindowedPlacement();
+		void ShowLayersMenu();
+		bool OpenSourceFile(const SourceLocation& source) override;
+		bool OpenHyperLink(const TString& url) override;
 
 		void ChangeFontSize(int offset);
+		virtual void GetFontMetrics(int& outFh, int& outOffset, int height) override;
 		virtual void Redraw(bool now) override;
 		virtual void StopUpdate() override;
+		bool HasFocus() const override;
+		virtual void SchedulePanelAnimation(bool animate) override;
 		void UpdateTheme();
+
+		// Layout, hit testing and m_clientWidth/Height are in DIPs (96 dpi units); backends scale to the window's pixel size
+		bool UpdateDpi(u32 dpi);
+		void UpdateClientSize();
+		POINT ToDip(POINT pixels) const;
+		POINT ToPixels(POINT dips) const;
+		LPCWSTR GetClientCursor(POINT point) const;
 
 		// IUnknown interface
 		virtual HRESULT STDMETHODCALLTYPE QueryInterface(REFIID riid, void** ppvObject) override;
@@ -63,6 +80,11 @@ namespace uba
 		HWND m_hwnd = 0;
 		HWND m_parentHwnd = 0;
 
+		u32 m_dpi = 96;
+		float m_dpiScale = 1.0f;
+		int m_clientPixelWidth = 0;
+		int m_clientPixelHeight = 0;
+
 		int m_contentWidthWhenThumbTrack = 0;
 
 		bool m_isInPaint = false;
@@ -70,12 +92,21 @@ namespace uba
 		bool m_showPopup = false;
 		bool m_locked = false;
 		bool m_handlingTimer = false;
+		bool m_presentFailed = false; // Set by the backend when a painted frame was not presented.
+		u32 m_panelTimerInterval = 0;
 		bool m_settingsDirty = false;
+		// Placement while restored, so maximizing does not overwrite what gets saved. Size is converted with the scale in
+		// effect when it was captured, since the window's dpi can change while maximized and the capture is skipped there
+		int m_windowedX = 0;
+		int m_windowedY = 0;
+		u32 m_windowedWidth = 0; // DIPs, zero until captured
+		u32 m_windowedHeight = 0;
 
 		POINT m_mouseAnchor = {};
 		float m_scrollAtAnchorX = 0;
 		float m_scrollAtAnchorY = 0;
 		int m_dragToScrollCounter = 0;
+		bool m_dragToScrollMoved = false;
 
 		bool m_horizontalScrollBarEnabled = true;
 		bool m_verticalScrollBarEnabled = true;

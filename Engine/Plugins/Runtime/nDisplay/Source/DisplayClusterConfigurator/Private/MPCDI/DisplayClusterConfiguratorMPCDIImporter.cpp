@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "DisplayClusterConfiguratorMPCDIImporter.h"
 #include "DisplayClusterConfiguratorLog.h"
@@ -19,7 +20,7 @@
 #include "Misc/DisplayClusterProjectionHelpers.h"
 #include "UObject/Package.h"
 
-bool FDisplayClusterConfiguratorMPCDIImporter::ImportMPCDIIntoBlueprint(const FString& InFilePath, UDisplayClusterBlueprint* InBlueprint, const FDisplayClusterConfiguratorMPCDIImporterParams& InParams)
+bool FDisplayClusterConfiguratorMPCDIImporter::ImportMPCDIIntoBlueprint(const FString& InFilePath, UDisplayClusterBlueprint* InBlueprint, const FDisplayClusterConfiguratorMPCDIImporterParams& InParams, TArray<FString>* OutClusterNodeIds)
 {
 	const FString MPCDIFileFullPath = DisplayClusterHelpers::filesystem::GetFullPathForConfigResource(InFilePath);
 	if (MPCDIFileFullPath.IsEmpty())
@@ -141,6 +142,15 @@ bool FDisplayClusterConfiguratorMPCDIImporter::ImportMPCDIIntoBlueprint(const FS
 				// IsValid() and reports C6011 on the dereferences below without it.
 				if (Cluster != nullptr && IsValid(Cluster))
 				{
+					UDisplayClusterConfigurationClusterNode* const ViewportNode = Cast<UDisplayClusterConfigurationClusterNode>(Viewport->GetOuter());
+					if (OutClusterNodeIds != nullptr && ViewportNode != nullptr)
+					{
+						if (const FString* ClusterNodeId = Cluster->Nodes.FindKey(ViewportNode))
+						{
+							OutClusterNodeIds->AddUnique(*ClusterNodeId);
+						}
+					}
+
 					// [UE-386933] Contains() would only prove the key is present, not that it resolves to a
 					// node, so look the value up. A primary id naming a key whose node object is gone counts
 					// as no primary, and is repaired below by pointing at the node just imported.
@@ -310,6 +320,17 @@ void FDisplayClusterConfiguratorMPCDIImporter::ConfigureViewportFromRegion(UDisp
 	{
 		ViewportViewModel.SetCamera(InParams.ViewPointComponentName.ToString());
 	}
+}
+
+bool FDisplayClusterConfiguratorMPCDIImporter::HasBlueprintSceneComponent(UDisplayClusterBlueprint* InBlueprint, const FName& ComponentName)
+{
+	if (InBlueprint == nullptr || InBlueprint->GetGeneratedClass() == nullptr || InBlueprint->SimpleConstructionScript == nullptr)
+	{
+		return false;
+	}
+
+	USCS_Node* ComponentNode = nullptr;
+	return FindBlueprintSceneComponent(InBlueprint, ComponentName, &ComponentNode) != nullptr;
 }
 
 USceneComponent* FDisplayClusterConfiguratorMPCDIImporter::FindBlueprintSceneComponent(UDisplayClusterBlueprint* InBlueprint, const FName& ComponentName, USCS_Node** OutComponentNode)

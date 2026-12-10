@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -29,41 +30,38 @@ public:
 			//The value in shader maps to this: CAMERA_MOTION_BLUR_MODE = 2
 			InOutView.bCameraMotionBlur = true;
 			{
-				FViewMatrices::FMinimalInitializer Initializer;
-				Initializer.ViewRotationMatrix = FInverseRotationMatrix(BlurSetup.CameraRotation) * FMatrix(
-					FPlane(0, 0, 1, 0),
-					FPlane(1, 0, 0, 0),
-					FPlane(0, 1, 0, 0),
-					FPlane(0, 0, 0, 1));
-				Initializer.ViewOrigin = BlurSetup.CameraLocation;
-				Initializer.ProjectionMatrix = ViewportContext.ProjectionMatrix;
-				FViewMatrices ViewMatrices(Initializer);
+				const FTransform ReferenceToWorld(BlurSetup.CameraRotation, BlurSetup.CameraLocation);
 
-				// Initialize blur for all contexts
-				if (ViewportContext.ContextNum >= (uint32)CameraMatrices.Num())
+				if (!PrevReferenceToWorld.IsValidIndex(ViewportContext.ContextNum))
 				{
-					CameraMatrices.AddZeroed(ViewportContext.ContextNum + 1);
-					for (FViewMatrices& It : CameraMatrices)
-					{
-						It = ViewMatrices;
-					}
+					PrevReferenceToWorld.SetNum(ViewportContext.ContextNum + 1);
 				}
 
-				FViewMatrices& PrevViewMatrices = CameraMatrices[ViewportContext.ContextNum];
+				TOptional<FTransform>& PrevContextReferenceToWorld = PrevReferenceToWorld[ViewportContext.ContextNum];
+				if (!PrevContextReferenceToWorld.IsSet())
+				{
+					PrevContextReferenceToWorld = ReferenceToWorld;
+				}
 
-				FVector DeltaTranslation = (PrevViewMatrices.GetPreViewTranslation() - ViewMatrices.GetPreViewTranslation());
+				// The rendered view can face any direction relative to the reference (an ICVFX camera turned toward a
+				// side wall), so both frames are built from the rendered view. The previous frame keeps the view's
+				// current pose relative to the reference, which leaves only the reference's own motion in the blur.
+				const FVector& ViewLocation = ViewportContext.ViewData.RenderLocation;
+				const FRotator& ViewRotation = ViewportContext.ViewData.RenderRotation;
+				const FTransform PrevViewToWorld = FTransform(ViewRotation, ViewLocation).GetRelativeTransform(ReferenceToWorld) * PrevContextReferenceToWorld.GetValue();
 
-				DeltaTranslation.X *= BlurSetup.TranslationScale;
-				DeltaTranslation.Y *= BlurSetup.TranslationScale;
-				DeltaTranslation.Z *= BlurSetup.TranslationScale;
+				const FMatrix& ProjectionMatrix = ViewportContext.GetRenderProjectionMatrix();
+				const FViewMatrices ViewMatrices = MakeViewMatrices(ViewLocation, ViewRotation, ProjectionMatrix);
+				const FViewMatrices PrevViewMatrices = MakeViewMatrices(PrevViewToWorld.GetLocation(), PrevViewToWorld.Rotator(), ProjectionMatrix);
 
-				FMatrix InvViewProj = ViewMatrices.ComputeInvProjectionNoAAMatrix() * ViewMatrices.GetTranslatedViewMatrix().GetTransposed();
-				FMatrix PrevViewProj = FTranslationMatrix(DeltaTranslation) * PrevViewMatrices.GetTranslatedViewMatrix() * PrevViewMatrices.ComputeProjectionNoAAMatrix();
+				const FVector DeltaTranslation = (PrevViewMatrices.GetPreViewTranslation() - ViewMatrices.GetPreViewTranslation()) * BlurSetup.TranslationScale;
+
+				const FMatrix InvViewProj = ViewMatrices.ComputeInvProjectionNoAAMatrix() * ViewMatrices.GetTranslatedViewMatrix().GetTransposed();
+				const FMatrix PrevViewProj = FTranslationMatrix(DeltaTranslation) * PrevViewMatrices.GetTranslatedViewMatrix() * PrevViewMatrices.ComputeProjectionNoAAMatrix();
 
 				InOutView.ClipToPrevClipOverride = InvViewProj * PrevViewProj;
 
-				// Save new camera matrices
-				PrevViewMatrices = ViewMatrices;
+				PrevContextReferenceToWorld = ReferenceToWorld;
 			}
 			break;
 
@@ -82,6 +80,22 @@ public:
 	FDisplayClusterViewport_CameraMotionBlur BlurSetup;
 
 private:
-	mutable TArray<FViewMatrices> CameraMatrices;
+	static FViewMatrices MakeViewMatrices(const FVector& InViewOrigin, const FRotator& InViewRotation, const FMatrix& InProjectionMatrix)
+	{
+		FViewMatrices::FMinimalInitializer Initializer;
+		Initializer.ViewRotationMatrix = FInverseRotationMatrix(InViewRotation) * FMatrix(
+			FPlane(0, 0, 1, 0),
+			FPlane(1, 0, 0, 0),
+			FPlane(0, 1, 0, 0),
+			FPlane(0, 0, 0, 1));
+		Initializer.ViewOrigin = InViewOrigin;
+		Initializer.ProjectionMatrix = InProjectionMatrix;
+
+		return FViewMatrices(Initializer);
+	}
+
+private:
+	/** Reference transform (BlurSetup.CameraLocation/Rotation) from the previous frame, per context. */
+	mutable TArray<TOptional<FTransform>> PrevReferenceToWorld;
 };
 

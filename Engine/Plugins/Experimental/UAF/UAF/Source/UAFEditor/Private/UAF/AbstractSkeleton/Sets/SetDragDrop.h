@@ -1,42 +1,25 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
 #include "CoreMinimal.h"
-#include "DragAndDrop/DecoratedDragDropOp.h"
-#include "UAF/AbstractSkeleton/Sets/SSetBinding.h"
+#include "UAF/AbstractSkeleton/ActionableDragDropOp.h"
+#include "UAF/AbstractSkeleton/SetReference.h"
 
 namespace UE::UAF::Editor
 {
-	class FSetDragDropOp : public FDecoratedDragDropOp
+	class FSetDragDropOp : public FActionableDragDropOp
 	{
 	public:
-		enum class EOperation : uint8
-		{
-			None,
-			Reparent,
-			Bind
-		};
-		
-		DRAG_DROP_OPERATOR_TYPE(FSetDragDropOp, FDecoratedDragDropOp)
+		DRAG_DROP_OPERATOR_TYPE(FSetDragDropOp, FActionableDragDropOp)
 
-		static TSharedRef<FSetDragDropOp> New(TArray<FAbstractSkeletonSet>&& InSets);
+		static TSharedRef<FSetDragDropOp> New(TArray<FUAFSetReference>&& InSets);
 
-		virtual void Construct() override;
+		virtual TSharedRef<SWidget> GetNonActionDecorator() const override;
 
-		TSharedPtr<SWidget> GetDefaultDecorator() const override;
-
-		void SetOperation(const EOperation InOperation, const FName InOperationSetName);
-		void ClearOperation();
-
-		const TArray<FAbstractSkeletonSet>& GetDraggedSets() const;
-		
-	private:
-		TArray<FAbstractSkeletonSet> Sets;
-
-		EOperation Operation = EOperation::None;
-		FName OperationSetName;
-
-		FText CachedSetsText;
+		TArray<FUAFSetReference> Sets;
+		FText SetsText;
+		bool bIsOverInvalidTarget = false;
 	};
 }

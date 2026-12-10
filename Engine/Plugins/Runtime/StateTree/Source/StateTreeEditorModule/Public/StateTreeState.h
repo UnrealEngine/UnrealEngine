@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -13,6 +14,16 @@
 
 class UStateTreeState;
 class UStateTree;
+
+namespace UE::StateTree::Editor
+{
+	/** Generates Event GUID based on existing guid, used for states / transitions. */
+	inline FGuid MakeEventID(const FGuid& InSourceID)
+	{
+		return FGuid::Combine(InSourceID, FGuid::NewDeterministicGuid(TEXT("Event")));
+	}
+
+} // namespace UE::StateTree::Editor
 
 /**
  * Editor representation of an event description.
@@ -97,7 +108,6 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	{
 		FStateTreeEditorNode& CondNode = Conditions.AddDefaulted_GetRef();
 		CondNode.InitializeAs<T>(InState, Forward<TArgs>(InArgs)...);
-		OnNodeAdded(InState, CondNode);
 		return static_cast<TStateTreeEditorNode<T>&>(CondNode);
 	}
 
@@ -122,7 +132,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	FGuid GetEventID() const
 	{
-		return FGuid::Combine(ID, FGuid::NewDeterministicGuid(TEXT("Event")));
+		return UE::StateTree::Editor::MakeEventID(ID);
 	}
 
 	bool operator==(const FStateTreeTransition& Other) const
@@ -131,9 +141,6 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 
 	UE_API void PostSerialize(const FArchive& Ar);
-
-private:
-	UE_API void OnNodeAdded(TNotNull<UStateTreeState*> InState, FStateTreeEditorNode& EditorNode);
 
 public:
 	/** When to try trigger the transition. */
@@ -148,7 +155,7 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Transition", meta=(DisplayName="Transition To"))
 	FStateTreeStateLink State;
 
-	UPROPERTY(EditDefaultsOnly, Category = "Transition")
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Transition")
 	FGuid ID;
 
 	/** Listener to the selected delegate dispatcher. */
@@ -189,6 +196,10 @@ public:
 	/** True if the Transition is Enabled (i.e. not explicitly disabled in the asset). */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Debug")
 	bool bTransitionEnabled = true;
+
+	/** Data carried by the transition and delivered to the selected states' tasks in EnterState (FStateTreeTransitionResult::Payloads). */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Transition", meta = (BaseStruct = "/Script/StateTreeModule.StateTreeTransitionPayloadBase", ExcludeBaseStruct))
+	TArray<FInstancedStruct> Payloads;
 
 #if WITH_EDITORONLY_DATA
 	UE_DEPRECATED(all, "Use RequiredEvent.Tag instead.")
@@ -255,11 +266,14 @@ public:
 	UE_API void UpdateParametersFromLinkedSubtree();
 	UE_API void OnTreeCompiled(const UStateTree& StateTree);
 
+	/** @return The top state of this state's subtree: this state, if it has no parent. */
+	UFUNCTION(Category = "StateTree", meta = (PythonCallable))
 	UE_API const UStateTreeState* GetRootState() const;
 	UE_API UStateTreeState* GetNextSiblingState() const;
 	UE_API UStateTreeState* GetNextSelectableSiblingState() const;
 
-	/** @return the path of the state as string. */
+	/** @return The names of the states from the root state down to this one, separated by '/', e.g. "Root/Combat/Attack". For display: names are not escaped and need not be unique. */
+	UFUNCTION(Category = "StateTree", meta = (PythonCallable))
 	UE_API FString GetPath() const;
 	
 	/** @return true if the property of specified ID is overridden. */
@@ -277,9 +291,31 @@ public:
 	//~ StateTree Builder API
 	/** @return state link to this state. */
 	UE_API FStateTreeStateLink GetLinkToState() const;
-	
+
 	/** Adds child state with specified name. */
 	UE_API UStateTreeState& AddChildState(const FName ChildName, const EStateTreeStateType StateType = EStateTreeStateType::State);
+
+	/**
+	 * Adds child state with specified name.
+	 * @note You must call UStateTreeEditingSubsystem::MarkAsModified to notify the system that the tree has been modified.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "StateTree", meta = (DisplayName = "Add Child State", ScriptName = "AddChildState"))
+	UE_API UStateTreeState* K2_AddChildState(FName ChildName, EStateTreeStateType StateType);
+
+	/**
+	 * Moves an existing child state to a specific location in the children list.
+	 * @return true if moved; false when the child is already at that index.
+	 * @note You must call UStateTreeEditingSubsystem::MarkAsModified to notify the system that the tree has been modified.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "StateTree", meta = (DisplayName = "Move Child State", ScriptName = "MoveChildState"))
+	UE_API bool K2_MoveChildState(UStateTreeState* ChildState, int32 Index);
+
+	/**
+	 * Removes a child state. The removed state no longer has a parent.
+	 * @note You must call UStateTreeEditingSubsystem::MarkAsModified to notify the system that the tree has been modified.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "StateTree", meta = (DisplayName = "Remove Child State", ScriptName = "RemoveChildState"))
+	UE_API bool K2_RemoveChildState(UStateTreeState* ChildState);
 
 	/**
 	 * Adds enter condition of specified type.
@@ -290,9 +326,39 @@ public:
 	{
 		FStateTreeEditorNode& CondNode = EnterConditions.AddDefaulted_GetRef();
 		CondNode.InitializeAs<T>(this, Forward<TArgs>(InArgs)...);
-		OnNodeAdded(CondNode);
 		return static_cast<TStateTreeEditorNode<T>&>(CondNode);
 	}
+
+	/**
+	 * Adds an enter condition of specified type.
+	 * @param EnterCondition The condition's struct. From Python, pass the struct object, found by its path when its type is not
+	 * exported: unreal.find_object(None, "/Script/StateTreeModule.StateTreeCompareBoolCondition").
+	 * @note You must call UStateTreeEditingSubsystem::MarkAsModified to notify the system that the tree has been modified.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "StateTree", meta = (DisplayName = "Add Enter Condition", ScriptName = "AddEnterCondition", MetaStruct = "/Script/StateTreeModule.StateTreeConditionBase"))
+	UE_API FGuid K2_AddEnterCondition(UScriptStruct* EnterCondition);
+
+	/**
+	 * Adds a Blueprint enter condition of specified type.
+	 * @note You must call UStateTreeEditingSubsystem::MarkAsModified to notify the system that the tree has been modified.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "StateTree", meta = (DisplayName = "Add Blueprint Enter Condition", ScriptName = "AddBlueprintEnterCondition"))
+	UE_API FGuid K2_AddBlueprintEnterCondition(TSubclassOf<UStateTreeConditionBlueprintBase> EnterCondition);
+
+	/**
+	 * Moves an existing enter condition to a specific location in the enter condition list.
+	 * @return true if moved; false when the enter condition is already at that index.
+	 * @note You must call UStateTreeEditingSubsystem::MarkAsModified to notify the system that the tree has been modified.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "StateTree", meta = (DisplayName = "Move Enter Condition", ScriptName = "MoveEnterCondition"))
+	UE_API bool K2_MoveEnterCondition(FGuid EnterCondition, int32 Index);
+
+	/**
+	 * Removes an existing enter condition.
+	 * @note You must call UStateTreeEditingSubsystem::MarkAsModified to notify the system that the tree has been modified.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "StateTree", meta = (DisplayName = "Remove Enter Condition", ScriptName = "RemoveEnterCondition"))
+	UE_API bool K2_RemoveEnterCondition(FGuid EnterCondition);
 
 	/**
 	 * Adds enter utility consideration of specified type.
@@ -303,10 +369,40 @@ public:
 	{
 		FStateTreeEditorNode& ConsiderationNode = Considerations.AddDefaulted_GetRef();
 		ConsiderationNode.InitializeAs<T>(this, Forward<TArgs>(InArgs)...);
-		OnNodeAdded(ConsiderationNode);
 		return static_cast<TStateTreeEditorNode<T>&>(ConsiderationNode);
 	}
-	
+
+	/**
+	 * Adds a consideration of specified type.
+	 * @param Consideration The consideration's struct. From Python, pass the struct object, found by its path when its type is not
+	 * exported: unreal.find_object(None, "/Script/StateTreeModule.StateTreeConstantConsideration").
+	 * @note You must call UStateTreeEditingSubsystem::MarkAsModified to notify the system that the tree has been modified.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "StateTree", meta = (DisplayName = "Add Consideration", ScriptName = "AddConsideration", MetaStruct = "/Script/StateTreeModule.StateTreeConsiderationBase"))
+	UE_API FGuid K2_AddConsideration(UScriptStruct* Consideration);
+
+	/**
+	 * Adds a Blueprint consideration of specified type.
+	 * @note You must call UStateTreeEditingSubsystem::MarkAsModified to notify the system that the tree has been modified.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "StateTree", meta = (DisplayName = "Add Blueprint Consideration", ScriptName = "AddBlueprintConsideration"))
+	UE_API FGuid K2_AddBlueprintConsideration(TSubclassOf<UStateTreeConsiderationBlueprintBase> Consideration);
+
+	/**
+	 * Moves an existing consideration to a specific location in the consideration list.
+	 * @return true if moved; false when the consideration is already at that index.
+	 * @note You must call UStateTreeEditingSubsystem::MarkAsModified to notify the system that the tree has been modified.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "StateTree", meta = (DisplayName = "Move Consideration", ScriptName = "MoveConsideration"))
+	UE_API bool K2_MoveConsideration(FGuid Consideration, int32 Index);
+
+	/**
+	 * Removes an existing consideration.
+	 * @note You must call UStateTreeEditingSubsystem::MarkAsModified to notify the system that the tree has been modified.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "StateTree", meta = (DisplayName = "Remove Consideration", ScriptName = "RemoveConsideration"))
+	UE_API bool K2_RemoveConsideration(FGuid Consideration);
+
 	/**
 	 * Adds Task of specified type.
 	 * @return reference to the new Task.
@@ -316,12 +412,39 @@ public:
 	{
 		FStateTreeEditorNode& TaskItem = Tasks.AddDefaulted_GetRef();
 		TaskItem.InitializeAs<T>(this, Forward<TArgs>(InArgs)...);
-		OnNodeAdded(TaskItem);
 		return static_cast<TStateTreeEditorNode<T>&>(TaskItem);
 	}
 
-private:
-	UE_API void OnNodeAdded(FStateTreeEditorNode& EditorNode);
+	/**
+	 * Adds a task of specified type.
+	 * @param Task The task's struct. From Python, pass the struct object, found by its path when its type is not exported:
+	 * unreal.find_object(None, "/Script/StateTreeModule.StateTreeDelayTask").
+	 * @note You must call UStateTreeEditingSubsystem::MarkAsModified to notify the system that the tree has been modified.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "StateTree", meta = (DisplayName = "Add Task", ScriptName = "AddTask", MetaStruct = "/Script/StateTreeModule.StateTreeTaskBase"))
+	UE_API FGuid K2_AddTask(UScriptStruct* Task);
+
+	/**
+	 * Adds a Blueprint task of specified type.
+	 * @note You must call UStateTreeEditingSubsystem::MarkAsModified to notify the system that the tree has been modified.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "StateTree", meta = (DisplayName = "Add Blueprint Task", ScriptName = "AddBlueprintTask"))
+	UE_API FGuid K2_AddBlueprintTask(TSubclassOf<UStateTreeTaskBlueprintBase> Task);
+
+	/**
+	 * Moves an existing task to a specific location in the task list.
+	 * @return true if moved; false when the task is already at that index.
+	 * @note You must call UStateTreeEditingSubsystem::MarkAsModified to notify the system that the tree has been modified.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "StateTree", meta = (DisplayName = "Move Task", ScriptName = "MoveTask"))
+	UE_API bool K2_MoveTask(FGuid Task, int32 Index);
+
+	/**
+	 * Removes an existing task.
+	 * @note You must call UStateTreeEditingSubsystem::MarkAsModified to notify the system that the tree has been modified.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "StateTree", meta = (DisplayName = "Remove Task", ScriptName = "RemoveTask"))
+	UE_API bool K2_RemoveTask(FGuid Task);
 
 public:
 	/** Sets linked state and updates parameters to match the linked state. */
@@ -340,6 +463,109 @@ public:
 	 * @return reference to the new Transition.
 	 */
 	UE_API FStateTreeTransition& AddTransition(const EStateTreeTransitionTrigger InTrigger, const FGameplayTag InEventTag, const EStateTreeTransitionType InType, const UStateTreeState* InState = nullptr);
+
+	/**
+	 * Adds a transition to this state.
+	 * @param TargetState The state a Go To State transition goes to, in the same State Tree. Pass None for the other types.
+	 * @param EventTag The event an On Event transition waits for. Pass an empty tag for the other triggers.
+	 * @return The ID of the new transition.
+	 * @note This and the transition functions below edit as the editor does: in their own transaction, marking the tree modified.
+	 */
+	UFUNCTION(Category = "StateTree", meta = (PythonCallable, ScriptName = "AddTransition"))
+	UE_API FGuid K2_AddTransition(EStateTreeTransitionTrigger Trigger, EStateTreeTransitionType TransitionType, UStateTreeState* TargetState, FGameplayTag EventTag);
+
+	/**
+	 * Moves an existing transition to a specific location in the transition list. Of the transitions that trigger together, the first of the highest priority is taken.
+	 * @return true if moved; false when the transition is already at that index.
+	 */
+	UFUNCTION(Category = "StateTree", meta = (PythonCallable, ScriptName = "MoveTransition"))
+	UE_API bool K2_MoveTransition(FGuid Transition, int32 Index);
+
+	/** Removes an existing transition with its conditions. */
+	UFUNCTION(Category = "StateTree", meta = (PythonCallable, ScriptName = "RemoveTransition"))
+	UE_API bool K2_RemoveTransition(FGuid Transition);
+
+	/**
+	 * @return a copy of the transition of this state with the given ID. The instance objects of its Blueprint conditions are not
+	 * copied: they are the state's own, so change them through the state, not through the copy.
+	 */
+	UFUNCTION(Category = "StateTree", meta = (PythonCallable, ScriptName = "GetTransition"))
+	UE_API FStateTreeTransition K2_GetTransition(FGuid Transition) const;
+
+	/**
+	 * Sets what triggers a transition of this state.
+	 * @param EventTag The tag of the event an On Event transition waits for. Pass an empty tag for the other triggers.
+	 * @param PayloadStruct The payload struct of the event an On Event transition waits for, instead of or with the tag. Pass None for the other triggers.
+	 * @note The other triggers keep the event of an On Event transition, hidden, as when the trigger is changed in the details panel.
+	 */
+	UFUNCTION(Category = "StateTree", meta = (PythonCallable, ScriptName = "SetTransitionTrigger"))
+	UE_API void K2_SetTransitionTrigger(FGuid Transition, EStateTreeTransitionTrigger Trigger, FGameplayTag EventTag, const UScriptStruct* PayloadStruct);
+
+	/**
+	 * Sets where a transition of this state goes.
+	 * @param TargetState The state a Go To State transition goes to, in the same State Tree. Pass None for the other types.
+	 */
+	UFUNCTION(Category = "StateTree", meta = (PythonCallable, ScriptName = "SetTransitionTarget"))
+	UE_API void K2_SetTransitionTarget(FGuid Transition, EStateTreeTransitionType TransitionType, UStateTreeState* TargetState);
+
+	/** Sets which of the transitions that trigger together is taken: the first of the highest priority. */
+	UFUNCTION(Category = "StateTree", meta = (PythonCallable, ScriptName = "SetTransitionPriority"))
+	UE_API void K2_SetTransitionPriority(FGuid Transition, EStateTreeTransitionPriority Priority);
+
+	/**
+	 * Sets whether a transition of this state waits before it is taken.
+	 * @param Duration Seconds to wait.
+	 * @param RandomVariance Seconds added to or subtracted from Duration at random.
+	 */
+	UFUNCTION(Category = "StateTree", meta = (PythonCallable, ScriptName = "SetTransitionDelay"))
+	UE_API void K2_SetTransitionDelay(FGuid Transition, bool bDelayTransition, float Duration, float RandomVariance);
+
+	/**
+	 * Sets the event an On Event transition of this state waits for: its tag, its payload struct, or both.
+	 * @param bConsumeEventOnSelect Whether a selection the event leads to consumes it, so that later selections cannot react to it.
+	 */
+	UFUNCTION(Category = "StateTree", meta = (PythonCallable, ScriptName = "SetTransitionRequiredEvent"))
+	UE_API void K2_SetTransitionRequiredEvent(FGuid Transition, FGameplayTag EventTag, const UScriptStruct* PayloadStruct, bool bConsumeEventOnSelect);
+
+	/**
+	 * Sets whether a transition of this state to an already active state enters it and the states after it again, with new instance data:
+	 * ForceChanged always does, ForceSustained never does, and Default leaves it to the schema's state selection rules.
+	 * As in the details panel, it is set only on a transition to a state this state is nested in: itself, one of its parents, or a state
+	 * that links to the subtree it is in, and that state's parents.
+	 */
+	UFUNCTION(Category = "StateTree", meta = (PythonCallable, ScriptName = "SetTransitionReactivateTargetState"))
+	UE_API void K2_SetTransitionReactivateTargetState(FGuid Transition, EStateTreeTransitionChangeTypeRules ReactivateTargetState);
+
+	/** Enables or disables a transition of this state, as the transition's debug option does. A disabled transition is never taken. */
+	UFUNCTION(Category = "StateTree", meta = (PythonCallable, ScriptName = "SetTransitionEnabled"))
+	UE_API void K2_SetTransitionEnabled(FGuid Transition, bool bTransitionEnabled);
+
+	/**
+	 * Adds a condition of specified type to a transition of this state.
+	 * @param Condition The condition's struct. From Python, pass the struct object, found by its path when its type is not exported:
+	 * unreal.find_object(None, "/Script/StateTreeModule.StateTreeCompareBoolCondition").
+	 * @return The ID of the new condition.
+	 */
+	UFUNCTION(Category = "StateTree", meta = (PythonCallable, ScriptName = "AddTransitionCondition"))
+	UE_API FGuid K2_AddTransitionCondition(FGuid Transition, UScriptStruct* Condition);
+
+	/**
+	 * Adds a Blueprint condition of specified type to a transition of this state.
+	 * @return The ID of the new condition.
+	 */
+	UFUNCTION(Category = "StateTree", meta = (PythonCallable, ScriptName = "AddBlueprintTransitionCondition"))
+	UE_API FGuid K2_AddBlueprintTransitionCondition(FGuid Transition, TSubclassOf<UStateTreeConditionBlueprintBase> Condition);
+
+	/**
+	 * Moves an existing condition to a specific location in a transition's condition list.
+	 * @return true if moved; false when the condition is already at that index.
+	 */
+	UFUNCTION(Category = "StateTree", meta = (PythonCallable, ScriptName = "MoveTransitionCondition"))
+	UE_API bool K2_MoveTransitionCondition(FGuid Transition, FGuid Condition, int32 Index);
+
+	/** Removes an existing condition from a transition of this state. */
+	UFUNCTION(Category = "StateTree", meta = (PythonCallable, ScriptName = "RemoveTransitionCondition"))
+	UE_API bool K2_RemoveTransitionCondition(FGuid Transition, FGuid Condition);
 
 private:
 	void AddTransitionImpl(FStateTreeTransition& Transition);
@@ -388,7 +614,7 @@ public:
 
 	FGuid GetEventID() const
 	{
-		return FGuid::Combine(ID, FGuid::NewDeterministicGuid(TEXT("Event")));
+		return UE::StateTree::Editor::MakeEventID(ID);
 	}
 
 	//~ IStateTreeSchemaProvider API
@@ -483,11 +709,11 @@ public:
 	TArray<FStateTreeEditorNode> Tasks;
 
 	/** Expression used to calculate a selection utility score for state weighing. */
-	UPROPERTY(EditDefaultsOnly, Category = "Utility", meta = (BaseStruct = "/Script/StateTreeModule.StateTreeConsiderationBase", BaseClass = "/Script/StateTreeModule.StateTreeConsiderationBlueprintBase"))
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Utility", meta = (BaseStruct = "/Script/StateTreeModule.StateTreeConsiderationBase", BaseClass = "/Script/StateTreeModule.StateTreeConsiderationBlueprintBase"))
 	TArray<FStateTreeEditorNode> Considerations;
 
 	// Single item used when schema calls for single task per state.
-	UPROPERTY(EditDefaultsOnly, Category = "Task", meta = (BaseStruct = "/Script/StateTreeModule.StateTreeTaskBase", BaseClass = "/Script/StateTreeModule.StateTreeTaskBlueprintBase"))
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Task", meta = (BaseStruct = "/Script/StateTreeModule.StateTreeTaskBase", BaseClass = "/Script/StateTreeModule.StateTreeTaskBlueprintBase"))
 	FStateTreeEditorNode SingleTask;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Transitions")
@@ -496,7 +722,7 @@ public:
 	UPROPERTY(Instanced, BlueprintReadOnly, Category = "State")
 	TArray<TObjectPtr<UStateTreeState>> Children;
 
-	UPROPERTY(EditDefaultsOnly, Category = "State", meta = (IgnoreForMemberInitializationTest))
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "State", meta = (IgnoreForMemberInitializationTest))
 	FGuid ID;
 
 	UPROPERTY(meta = (ExcludeFromHash))
@@ -505,7 +731,8 @@ public:
 	UPROPERTY(EditDefaultsOnly, Category = "State")
 	bool bEnabled = true;
 
-	UPROPERTY(meta = (ExcludeFromHash))
+	/** The state this state is a child of. None for a subtree's root state. */
+	UPROPERTY(meta = (ExcludeFromHash, PythonReadOnly))
 	TObjectPtr<UStateTreeState> Parent = nullptr;
 
 private:

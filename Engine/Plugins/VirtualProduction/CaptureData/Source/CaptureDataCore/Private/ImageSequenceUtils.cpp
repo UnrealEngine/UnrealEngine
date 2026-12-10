@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "ImageSequenceUtils.h"
 
@@ -80,7 +81,33 @@ bool FImageSequenceUtils::GetImageSequenceInfoFromAsset(const class UImgMediaSou
 	return GetImageSequenceInfoFromPath(InImgSequence->GetFullPath(), OutDimensions, OutNumImages);
 }
 
+bool FImageSequenceUtils::GetImageSequenceInfoFromAsset(const class UImgMediaSource* InImgSequence, FImageSequenceInfo& OutInfo)
+{
+	if (InImgSequence == nullptr)
+	{
+		UE_LOGF(LogCaptureDataCore, Warning, "GetImageSequenceInfoFromAsset: InImgSequence is null.");
+		return false;
+	}
+
+	return GetImageSequenceInfoFromPath(InImgSequence->GetFullPath(), OutInfo);
+}
+
 bool FImageSequenceUtils::GetImageSequenceInfoFromPath(const FString& InFullSequencePath, FIntVector2& OutDimensions, int32& OutNumImages)
+{
+	// Delegates to the FImageSequenceInfo overload below, which is a strict superset of this one's
+	// output, rather than duplicating the file-list/load/decode logic here.
+	FImageSequenceInfo Info;
+	if (!GetImageSequenceInfoFromPath(InFullSequencePath, Info))
+	{
+		return false;
+	}
+
+	OutDimensions = Info.Dimensions;
+	OutNumImages = Info.NumImages;
+	return true;
+}
+
+bool FImageSequenceUtils::GetImageSequenceInfoFromPath(const FString& InFullSequencePath, FImageSequenceInfo& OutInfo)
 {
 	TArray<FString> ImageFiles;
 	bool bFoundImages = GetImageSequenceFilesFromPath(InFullSequencePath, ImageFiles, false);
@@ -91,7 +118,7 @@ bool FImageSequenceUtils::GetImageSequenceInfoFromPath(const FString& InFullSequ
 		return false;
 	}
 
-	OutNumImages = ImageFiles.Num();
+	OutInfo.NumImages = ImageFiles.Num();
 
 	if (ImageFiles.IsEmpty())
 	{
@@ -100,6 +127,8 @@ bool FImageSequenceUtils::GetImageSequenceInfoFromPath(const FString& InFullSequ
 	}
 
 	const FString SampleImagePath = InFullSequencePath / ImageFiles[0];
+
+	OutInfo.Format = FPaths::GetExtension(SampleImagePath);
 
 	TArray<uint8> RawFileData;
 	if (!FFileHelper::LoadFileToArray(RawFileData, *SampleImagePath))
@@ -118,8 +147,9 @@ bool FImageSequenceUtils::GetImageSequenceInfoFromPath(const FString& InFullSequ
 		return false;
 	}
 
-	OutDimensions.X = ImageWrapper->GetWidth();
-	OutDimensions.Y = ImageWrapper->GetHeight();
+	OutInfo.Dimensions.X = ImageWrapper->GetWidth();
+	OutInfo.Dimensions.Y = ImageWrapper->GetHeight();
+	OutInfo.ImageFiles = MoveTemp(ImageFiles);
 	return true;
 }
 

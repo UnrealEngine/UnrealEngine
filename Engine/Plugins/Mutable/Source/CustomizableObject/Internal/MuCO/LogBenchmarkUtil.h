@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -65,7 +66,7 @@ DECLARE_BENCHMARK_INSIGHTS(NumInstancesLOD1, TEXT("Num Instances at LOD 1"));
 DECLARE_BENCHMARK_INSIGHTS(NumInstancesLOD2, TEXT("Num Instances at LOD 2 or more"));
 DECLARE_BENCHMARK_INSIGHTS(NumPendingInstanceUpdates, TEXT("Num Pending Instance Updates"));
 DECLARE_BENCHMARK_INSIGHTS(NumBuiltInstances, TEXT("Num Built Instances"))
-DECLARE_BENCHMARK_INSIGHTS(InstanceBuildTimeAvrg, TEXT("Avrg Instance Build Time"));
+DECLARE_BENCHMARK_INSIGHTS(InstanceBuildTimeAvg, TEXT("Avg Instance Build Time (ms)"));
 
 
 extern TAutoConsoleVariable<bool> CVarEnableBenchmark;
@@ -174,7 +175,7 @@ public:
 
 	DECLARE_BENCHMARK_STAT(NumPendingInstanceUpdates, int32)
 	DECLARE_BENCHMARK_STAT(NumBuiltInstances, int32)
-	DECLARE_BENCHMARK_STAT(InstanceBuildTimeAvrg, double);
+	DECLARE_BENCHMARK_STAT(InstanceBuildTimeAvg, double);
 
 	TArray<TWeakObjectPtr<UTexture2D>> TextureTrackerArray;
 

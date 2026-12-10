@@ -1,9 +1,11 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "CoreTypes.h"
 #include "Containers/UnrealString.h"
 
-#if !UE_ENABLE_ICU
+// Wasm builds without ICU too, but runs patterns with the browser's engine (Engine/Platforms/Wasm, WasmRegex.cpp)
+#if !UE_ENABLE_ICU && !PLATFORM_WASM
 #include "Internationalization/Regex.h"
 
 class FRegexPatternImplementation
@@ -14,6 +16,12 @@ class FRegexPatternImplementation
 FRegexPattern::FRegexPattern(const FString& SourceString, ERegexPatternFlags Flags /*= ERegexPatternFlags::None*/)
 	: Implementation(MakeShared<FRegexPatternImplementation>())
 {
+}
+
+bool FRegexPattern::IsValid() const
+{
+	// No regular expression engine is available, no pattern can ever match.
+	return false;
 }
 
 class FRegexMatcherImplementation
@@ -31,6 +39,11 @@ FRegexMatcher::FRegexMatcher(FRegexPattern&& SourcePattern, const FString& Input
 	: Pattern(MoveTemp(SourcePattern))
 	, Implementation(MakeShared<FRegexMatcherImplementation>())
 {
+}
+
+bool FRegexMatcher::IsValid() const
+{
+	return false;
 }
 
 bool FRegexMatcher::FindNext()

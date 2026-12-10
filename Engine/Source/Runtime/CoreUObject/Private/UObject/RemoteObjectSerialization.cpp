@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "UObject/RemoteObjectSerialization.h"
 #include "UObject/RemoteObject.h"
@@ -23,6 +24,7 @@
 #include "Misc/Paths.h"
 #include "HAL/FileManager.h"
 #include "Serialization/ArchiveSerializedPropertyChain.h"
+#include "AutoRTFM.h"
 #include <atomic>
 
 int32 GRemoteObjectsMigrateFullHierarchy = 1;
@@ -42,6 +44,12 @@ static FAutoConsoleVariableRef CVarUseImmutableArchetypes(
 	TEXT("ro.UseImmutableArchetypes"),
 	GUseImmutableArchetypes,
 	TEXT("Whether to use immutable archetypes when serializing remote object data"));
+
+int32 GRemoteObjectsExcludeGarbageFromMigration = 1;
+static FAutoConsoleVariableRef CVarRemoteObjectsExcludeGarbageFromMigration(
+	TEXT("ro.ExcludeGarbageFromMigration"),
+	GRemoteObjectsExcludeGarbageFromMigration,
+	TEXT("When enabled, garbage subobjects are dropped from an object's migration payload; they stay on the owning server and migrate standalone on demand"));
 
 #ifndef UE_WITH_REMOTEOBJECT_SERIALIZATION_VERIFICATION
 #define UE_WITH_REMOTEOBJECT_SERIALIZATION_VERIFICATION DO_CHECK && !(UE_BUILD_TEST || UE_BUILD_SHIPPING)
@@ -73,6 +81,7 @@ FArchive& operator<<(FArchive& Ar, FPackedRemoteObjectHeader& Header)
 {
 	Ar << Header.NameIndex;
 	Ar << Header.IdIndex;
+	Ar << Header.OuterIdIndex;
 	Ar << Header.ClassIndex;
 
 	return Ar;
@@ -143,15 +152,7 @@ void SerializeNameTables(FArchive& Ar, const FRemoteObjectData& InObjectData)
 {
 	FRemoteObjectId MigrationId = InObjectData.MigrationId;
 	Ar << MigrationId;
-
-	FNameIndexType NumNames = IntCastChecked<FNameIndexType>(InObjectData.Tables.Names.Num());
-	Ar << NumNames;
-	for (const FName& Name : InObjectData.Tables.Names)
-	{
-		FString NameString = Name.ToString();
-		Ar << NameString;
-	}
-	Ar << const_cast<TArray<FRemoteObjectId>&>(InObjectData.Tables.RemoteIds);
+	Ar << const_cast<FRemoteObjectTables&>(InObjectData.Tables);
 	Ar << const_cast<TArray<FPackedRemoteObjectPathName>&>(InObjectData.PathNames);
 	Ar << const_cast<TArray<FPackedRemoteObjectHeader>&>(InObjectData.SerializedObjectHeaders);
 }
@@ -159,16 +160,7 @@ void SerializeNameTables(FArchive& Ar, const FRemoteObjectData& InObjectData)
 void DeserializeNameTables(FArchive& Ar, FRemoteObjectData& OutObjectData)
 {
 	Ar << OutObjectData.MigrationId;
-	OutObjectData.Tables.Names.Reset();
-	FNameIndexType NumNames = 0;
-	Ar << NumNames;
-	for (FNameIndexType NameIndex = 0; NameIndex < NumNames; ++NameIndex)
-	{
-		FString NameString;
-		Ar << NameString;
-		OutObjectData.Tables.Names.Add(FName(NameString, FNAME_Add));
-	}
-	Ar << OutObjectData.Tables.RemoteIds;
+	Ar << OutObjectData.Tables;
 	Ar << OutObjectData.PathNames;
 	Ar << OutObjectData.SerializedObjectHeaders;
 }
@@ -285,11 +277,11 @@ UObject* FindArchetype(const UObject* InObj)
 	return InObj->GetArchetype();
 }
 
-const FRemoteObjectConstructionParams* FRemoteObjectConstructionOverrides::Find(FName InName, UObject* InOuter) const
+FRemoteObjectConstructionParams* FRemoteObjectConstructionOverrides::Find(FName InName, UObject* InOuter)
 {
 	const FRemoteObjectId OuterId(InOuter);
 	// At the moment the number of serialized objects is usually pretty low (< 10) so no need for hash table lookups
-	for (const FRemoteObjectConstructionParams& RemoteObjectParams : Overrides)
+	for (FRemoteObjectConstructionParams& RemoteObjectParams : Overrides)
 	{
 		if (RemoteObjectParams.Name == InName && RemoteObjectParams.OuterId == OuterId)
 		{
@@ -301,8 +293,7 @@ const FRemoteObjectConstructionParams* FRemoteObjectConstructionOverrides::Find(
 
 FRemoteObjectConstructionOverridesStack& FRemoteObjectConstructionOverridesStack::Get()
 {
-	checkf(IsInGameThread(), TEXT("Currently FRemoteObjectConstructionOverridesStack singleton can only be accessed from the game thread"));
-	static FRemoteObjectConstructionOverridesStack Singleton;
+	thread_local static FRemoteObjectConstructionOverridesStack Singleton;
 	return Singleton;
 }
 
@@ -311,42 +302,15 @@ FRemoteObjectConstructionOverridesStack::~FRemoteObjectConstructionOverridesStac
 	checkf(Stack.Num() == 0, TEXT("RemoteObjectConstructionOverridesStack still contains overrides"));
 }
 
-const FRemoteObjectConstructionParams* FRemoteObjectConstructionOverridesStack::Find(FName InName, UObject* InOuter) const
+FRemoteObjectConstructionParams* FRemoteObjectConstructionOverridesStack::Find(FName InName, UObject* InOuter)
 {
-	const FRemoteObjectConstructionParams* Result = nullptr;
+	FRemoteObjectConstructionParams* Result = nullptr;
 	for (int32 StackIndex = Stack.Num() - 1; !Result && StackIndex >= 0; --StackIndex)
 	{
 		Result = Stack[StackIndex]->Find(InName, InOuter);
 	}
 	return Result;
 }
-
-enum class ERemoteReferenceType : uint8
-{
-	None = 0,
-	IdOnly = 1,
-	PathName = 2
-};
-
-FArchive& operator<<(FArchive& Ar, ERemoteReferenceType& RefType)
-{
-	uint8 SerialziedType = (uint8)RefType;
-	Ar << SerialziedType;
-	RefType = (ERemoteReferenceType)SerialziedType;
-	return Ar;
-}
-
-/**
-* Structure that holds information about a reference to an object
-* Helpful in avoiding calculating the same reference properties multiple times
-*/
-struct FRemoteObjectReferenceInfo
-{
-	UObject* Object = nullptr;
-	FRemoteObjectId Id;
-	ERemoteReferenceType Type = ERemoteReferenceType::None;
-	bool bIsSubobject = false;
-};
 
 /**
 * Base archive for serializing object data for migration
@@ -390,8 +354,8 @@ protected:
 
 		const int64 TotalSize = NameTableSize + ObjectData.GetNumBytes();
 
-		UE_LOGF(LogRemoteSerialization, Log, "%ls Object Data stats for %ls %ls (Object Data toal: %d, total: %lld):", *GetArchiveName(), *FRemoteObjectId(RootObject).ToString(), *GetFullNameSafe(RootObject), ObjectData.GetNumBytes(), TotalSize);
-		UE_LOGF(LogRemoteSerialization, Log, "  Name Table total size: %lld (Names: %d, RemoteIds: %d, Paths: %d)", NameTableSize, ObjectData.Tables.Names.Num(), ObjectData.Tables.RemoteIds.Num(), ObjectData.PathNames.Num());
+		UE_LOGF(LogRemoteSerialization, Log, "%ls Object Data stats for %ls %ls (Object Data total: %d, total: %lld):", *GetArchiveName(), *FRemoteObjectId(RootObject).ToString(), *GetFullNameSafe(RootObject), ObjectData.GetNumBytes(), TotalSize);
+		UE_LOGF(LogRemoteSerialization, Log, "  Name Table total size: %lld (Names: %d, RemoteIds: %d, Paths: %d)", NameTableSize, (int32)ObjectData.Tables.GetNumNames(), (int32)ObjectData.Tables.GetNumIds(), ObjectData.PathNames.Num());
 
 		TArray<FString> SortedPathNames;
 		for (const FPackedRemoteObjectPathName& PathName : ObjectData.PathNames)
@@ -438,7 +402,7 @@ public:
 	{
 		T::SetIsPersistent(false);
 		T::SetUseUnversionedPropertySerialization(true);
-		T::SetPortFlags(PPF_AvoidRemoteObjectMigration);
+		T::SetPortFlags(PPF_AvoidRemoteObjectMigration|PPF_ForceTaggedSerialization);
 
 		if (T::IsLoading())
 		{
@@ -458,20 +422,29 @@ public:
 			ObjectData.Bytes.Empty();
 
 			constexpr int32 MaxChunkSize = int32(TNumericLimits<uint16>::Max()) - 1;
-			const uint8* RawBytes = SerializedBytes.GetData();
-			int32 NumBytes = SerializedBytes.Num();
-			int32 NumChunks = (NumBytes + MaxChunkSize - 1) / MaxChunkSize;
-			ObjectData.Bytes.AddDefaulted(NumChunks);
-
-			for (FRemoteObjectBytes& Chunk : ObjectData.Bytes)
+			if (SerializedBytes.Num() <= MaxChunkSize)
 			{
-				int32 ChunkSize = FMath::Min(NumBytes, MaxChunkSize);
-				if (ChunkSize > 0)
+				// Common case: the whole buffer fits in a single chunk, transfer ownership instead of copying
+				FRemoteObjectBytes& Chunk = ObjectData.Bytes.AddDefaulted_GetRef();
+				Chunk.Bytes = MoveTemp(SerializedBytes);
+			}
+			else
+			{
+				const uint8* RawBytes = SerializedBytes.GetData();
+				int32 NumBytes = SerializedBytes.Num();
+				int32 NumChunks = (NumBytes + MaxChunkSize - 1) / MaxChunkSize;
+				ObjectData.Bytes.AddDefaulted(NumChunks);
+
+				for (FRemoteObjectBytes& Chunk : ObjectData.Bytes)
 				{
-					Chunk.Bytes.AddZeroed(ChunkSize);
-					FMemory::Memcpy(Chunk.Bytes.GetData(), RawBytes, ChunkSize);
-					RawBytes += ChunkSize;
-					NumBytes -= ChunkSize;
+					int32 ChunkSize = FMath::Min(NumBytes, MaxChunkSize);
+					if (ChunkSize > 0)
+					{
+						Chunk.Bytes.AddUninitialized(ChunkSize);
+						FMemory::Memcpy(Chunk.Bytes.GetData(), RawBytes, ChunkSize);
+						RawBytes += ChunkSize;
+						NumBytes -= ChunkSize;
+					}
 				}
 			}
 		}
@@ -540,66 +513,96 @@ public:
 #endif // UE_WITH_REMOTEOBJECTARCHIVE_DEBUGGING
 };
 
+/**
+ * Helper class used to generate remote object data look up tables containing unique FNames and FRemoteObjectIds
+ * used when serializing objects that are being migrated to another server.
+ * Look up tables are used to minimize the size of data being serialized by storing a list of unique FNames/FRemoteObjectIds
+ * and replacing them with a look up table index (uint16) when serializing the object properties.
+ */
+class FRemoteObjectTableGenerator
+{
+protected:
+
+	/** Temporary map for quick access to the index of an already stored FName */
+	TMap<FName, FNameIndexType> NameMap;
+	/** Temporary map for quick access to the index of an already stored FRemoteObjectId */
+	TMap<FRemoteObjectId, FNameIndexType> RemoteIdMap;
+	/** Reference to FRemoteObjectData's tables where the unique FNames and FRemoteObjectIds are stored */
+	FRemoteObjectTables& Tables;
+
+public:
+
+	explicit FRemoteObjectTableGenerator(FRemoteObjectTables& InTables)
+		: Tables(InTables)
+	{
+	}
+
+	void Reserve(int32 NumNames, int32 NumRemoteIds)
+	{
+		NameMap.Reserve(NumNames);
+		Tables.Reserve(NumNames, NumRemoteIds);
+		RemoteIdMap.Reserve(NumRemoteIds);
+	}
+
+	FNameIndexType AddNameToNameMap(const FName& Name)
+	{
+		if (!Name.IsNone())
+		{
+			FNameIndexType& NameIndex = NameMap.FindOrAdd(Name, FRemoteObjectTables::InvalidIndex);
+			if (NameIndex == FRemoteObjectTables::InvalidIndex)
+			{
+				NameIndex = IntCastChecked<FNameIndexType>(Tables.AddName(Name));
+				checkf(NameIndex != FRemoteObjectTables::InvalidIndex, TEXT("Invalid Name (%s) index or out of allowed range"), *Name.ToString());
+			}
+			return NameIndex;
+		}
+		return FRemoteObjectTables::InvalidIndex;
+	}
+
+	FNameIndexType AddRemoteIdToIdMap(FRemoteObjectId RemoteId)
+	{
+		if (RemoteId.IsValid())
+		{
+			FNameIndexType& IdIndex = RemoteIdMap.FindOrAdd(RemoteId, FRemoteObjectTables::InvalidIndex);
+			if (IdIndex == FRemoteObjectTables::InvalidIndex)
+			{
+				IdIndex = IntCastChecked<FNameIndexType>(Tables.AddRemoteObjectId(RemoteId));
+				checkf(IdIndex != FRemoteObjectTables::InvalidIndex, TEXT("Invalid Remote Id (%s) index or out of allowed range"), *RemoteId.ToString(ERemoteIdToStringVerbosity::Id));
+			}
+			return IdIndex;
+		}
+		return FRemoteObjectTables::InvalidIndex;
+	}
+};
+
 class FArchiveRemoteObjectWriter : public TArchiveRemoteObjectBase<FMemoryWriter>
 {
 protected:
 
 	TArray<UObject*> ObjectsToSerialize;
 	TSet<UObject*> SerializedObjects;
-	TMap<FName, FNameIndexType> NameMap;
+	FRemoteObjectTableGenerator TableGenerator;
 	TMap<UObject*, FNameIndexType> PathNameMap;
-	TMap<FRemoteObjectId, FNameIndexType> RemoteIdMap;
 	TSet<UObject*>* ReferencedObjectsSet = nullptr;
 	ERemoteObjectSerializationFlags RemoteSerializationFlags = ERemoteObjectSerializationFlags::None;
 public:
 
-	static FRemoteObjectReferenceInfo GetReferenceInfo(const FObjectPtr& ObjPtr, UObject* InRootObject)
-	{
-		using namespace UE::RemoteObject;
-		using namespace UE::RemoteObject::Handle;
-
-		FRemoteObjectReferenceInfo Info;
-		Info.Id = ObjPtr.GetRemoteId();
-		if (ObjPtr)
-		{
-			if (ObjPtr.GetResidence() == EResidence::Local)
-			{
-				Info.Object = ObjPtr.Get();
-				Info.bIsSubobject = Info.Object->IsIn(InRootObject);
-
-				if (Info.Object == InRootObject || Info.bIsSubobject || (Info.Id.GetServerId().IsValid() && Info.Id.GetServerId() != FRemoteServerId::GetLocalServerId() && !Info.Id.IsAsset()))
-				{
-					Info.Type = ERemoteReferenceType::IdOnly;
-				}
-				else
-				{
-
-					Info.Type = ERemoteReferenceType::PathName;
-				}
-			}
-			else
-			{
-				Info.Type = ERemoteReferenceType::IdOnly;
-			}
-		}
-		return Info;
-	}
-
-	virtual bool PopulateObjectHeader(UObject* Object, FRemoteObjectHeader& OutHeader)
+	void PopulateObjectHeader(UObject* Object, FRemoteObjectHeader& OutHeader)
 	{
 		using namespace UE::RemoteObject;
 		using namespace UE::RemoteObject::Private;
 		using namespace UE::CoreUObject::Private;
 
-		OutHeader.Name = AddNameToNameMap(Object->GetFName());
-		OutHeader.RemoteId = AddRemoteIdToIdMap(FRemoteObjectId(Object));
+		FRemoteObjectId RemoteId = FRemoteObjectId(Object);
+		checkf(!RemoteId.IsAsset(), TEXT("Attempted to serialize %s. Assets can't be migrated"), *RemoteId.ToString(ERemoteIdToStringVerbosity::PathName));
+
+		OutHeader.Name = TableGenerator.AddNameToNameMap(Object->GetFName());
+		OutHeader.RemoteId = TableGenerator.AddRemoteIdToIdMap(RemoteId);
 		OutHeader.Class = Object->GetClass();
 		UObject* Outer = FObjectHandleUtils::GetNonAccessTrackedOuterNoResolve(Object);
 		OutHeader.Outer = Outer;
 		OutHeader.Archetype = Object->GetArchetype();
 		OutHeader.InternalFlags = (int32)(Object->GetInternalFlags() & EInternalObjectFlags::Garbage);
-
-		return true;
 	}
 
 	void CreatePackedObjectHeaders(const TArray<FRemoteObjectHeader>& InHeaders)
@@ -611,34 +614,26 @@ public:
 			FPackedRemoteObjectHeader& PackedHeader = ObjectData.SerializedObjectHeaders.Emplace_GetRef();
 			PackedHeader.NameIndex = Header.Name;
 			PackedHeader.IdIndex = Header.RemoteId;
+			PackedHeader.OuterIdIndex = TableGenerator.AddRemoteIdToIdMap(Header.Outer.GetRemoteId());
 			PackedHeader.ClassIndex = AddPathNameToNameMap(Header.Class);
 		}
 	}
 protected:
 
-	virtual FRemoteObjectReferenceInfo GetReferenceInfo(const FObjectPtr& ObjPtr) const
-	{
-		return GetReferenceInfo(ObjPtr, RootObject);
-	}
-
-	virtual void WriteObjectReference(const FRemoteObjectReferenceInfo& RefInfo)
+	void WriteObjectReference(const FObjectPtr& ObjPtr)
 	{
 		using namespace UE::CoreUObject::Private;
 
-		*this << RefInfo.Type;
-		// Always serialize unique id as objects may not exist on the other server and then we may need to pull them from this server
-		FNameIndexType IdIndex = 0;
-		if (RefInfo.Type != ERemoteReferenceType::None)
+		const FRemoteObjectId RemoteId = ObjPtr.GetRemoteId();
+		FNameIndexType IdIndex = TableGenerator.AddRemoteIdToIdMap(RemoteId);
+		*this << IdIndex;
+		if (RemoteId.IsAsset())
 		{
-			IdIndex = AddRemoteIdToIdMap(RefInfo.Id);
-			*this << IdIndex;
+			checkf(ObjPtr.GetResidence() == EResidence::Local, TEXT("%s asset %s"), EnumToString(ObjPtr.GetResidence()), *RemoteId.ToString(ERemoteIdToStringVerbosity::PathName));
 
-			if (RefInfo.Type == ERemoteReferenceType::PathName)
-			{
-				FNameIndexType PathNameIndex = AddPathNameToNameMap(RefInfo.Object);
-				*this << PathNameIndex;
-			}
-		}		
+			FNameIndexType PathNameIndex = AddPathNameToNameMap(ObjPtr.Get());
+			*this << PathNameIndex;
+		}	
 	}
 
 	void WriteObjectPtr(const FObjectPtr& ObjPtr)
@@ -647,8 +642,7 @@ protected:
 		using namespace UE::RemoteObject::Private;
 		using namespace UE::RemoteObject::Handle;
 
-		FRemoteObjectReferenceInfo Info = GetReferenceInfo(ObjPtr);
-		WriteObjectReference(Info);
+		WriteObjectReference(ObjPtr);
 
 		if (ObjPtr && ObjPtr.GetResidence() == EResidence::Local)
 		{
@@ -667,10 +661,19 @@ protected:
 				}
 			}
 
-			if (Info.Type == ERemoteReferenceType::IdOnly && Info.bIsSubobject && !EnumHasAnyFlags(RemoteSerializationFlags, ERemoteObjectSerializationFlags::Resetting))
+#if DO_CHECK
+			// Make sure that if we're sending a reference contained within the RootObject, we've serialized it.
+			FRemoteObjectId RemoteId = ObjPtr.GetRemoteId();
+			if (!RemoteId.IsAsset() && Object->IsIn(RootObject))
 			{
-				checkf(ObjectsToSerialize.Contains(Object), TEXT("Serializing an object reference (%s) that is not in the ObjectsToSerialize list for root %s"), *GetPathNameSafe(Object), *GetPathNameSafe(RootObject));
+				// A reference to a deliberately excluded garbage subobject is allowed to dangle; it resolves on
+				// the destination as a remote reference and migrates only on explicit demand (dereference).
+				const bool bExcludeGarbageFromMigration = GRemoteObjectsExcludeGarbageFromMigration &&
+					UE::RemoteObject::Handle::IsOwned(RemoteId) && !IsValid(Object);
+
+				checkf(bExcludeGarbageFromMigration || ObjectsToSerialize.Contains(Object), TEXT("Serializing an object reference (%s) that is not in the ObjectsToSerialize list for root %s"), *GetPathNameSafe(Object), *GetPathNameSafe(RootObject));
 			}
+#endif
 		}
 	}
 
@@ -682,7 +685,8 @@ public:
 		const FUObjectMigrationContext* InMigrationContext, 
 		const TCHAR* ArchiveName = nullptr, TSet<UObject*>* OutReferencedObjectsSet = nullptr,
 		ERemoteObjectSerializationFlags Flags = ERemoteObjectSerializationFlags::None)
-		: TArchiveRemoteObjectBase<FMemoryWriter>(OutObjectData, InMigrationContext, ArchiveName ? ArchiveName : TEXT("RemoteObjectWriter"))
+		: TArchiveRemoteObjectBase<FMemoryWriter>(OutObjectData, InMigrationContext, ArchiveName ? ArchiveName : TEXT("RemoteObjectWriter"))		
+		, TableGenerator(OutObjectData.Tables)
 		, RemoteSerializationFlags(Flags)
 	{
 		static_assert(sizeof(FNameIndexType) == sizeof(FRemoteObjectTables::FNameIndexType), "Name Index type must match the type used for storing remote object path name indices");
@@ -698,59 +702,21 @@ public:
 		return FindArchetype(Obj);
 	}
 
-	FNameIndexType AddNameToNameMap(const FName& Name)
-	{
-		FNameIndexType NameIndex = TNumericLimits<FNameIndexType>::Max();
-		if (FNameIndexType* ExistingNameIndex = NameMap.Find(Name))
-		{
-			NameIndex = *ExistingNameIndex;
-		}
-		else
-		{
-			int32 NewIndex = ObjectData.Tables.Names.Add(Name);
-			NameIndex = IntCastChecked<FNameIndexType>(NewIndex);
-			NameMap.Add(Name, NameIndex);
-		}
-		return NameIndex;
-	}
-
-	FNameIndexType AddRemoteIdToIdMap(FRemoteObjectId RemoteId)
-	{
-		FNameIndexType IdIndex = TNumericLimits<FNameIndexType>::Max();
-		if (FNameIndexType* ExistingIdIndex = RemoteIdMap.Find(RemoteId))
-		{
-			IdIndex = *ExistingIdIndex;
-		}
-		else
-		{
-			int32 NewIndex = ObjectData.Tables.RemoteIds.Add(RemoteId);
-			IdIndex = IntCastChecked<FNameIndexType>(NewIndex);
-			RemoteIdMap.Add(RemoteId, IdIndex);
-		}
-		return IdIndex;
-	}
-
 	FNameIndexType AddPathNameToNameMap(UObject* Object)
 	{
-		FNameIndexType PathNameIndex = TNumericLimits<FNameIndexType>::Max();
-		if (FNameIndexType* ExistingPathNameIndex = PathNameMap.Find(Object))
+		FNameIndexType& PathNameIndex = PathNameMap.FindOrAdd(Object, TNumericLimits<FNameIndexType>::Max());
+		if (PathNameIndex == TNumericLimits<FNameIndexType>::Max())
 		{
-			PathNameIndex = *ExistingPathNameIndex;
-		}
-		else
-		{
-			int32 NewPathNameIndex = ObjectData.PathNames.AddDefaulted();
-			PathNameIndex = IntCastChecked<FNameIndexType>(NewPathNameIndex);
+			PathNameIndex = IntCastChecked<FNameIndexType>(ObjectData.PathNames.AddDefaulted());
 
 			FPackedRemoteObjectPathName& NewPathName = ObjectData.PathNames[PathNameIndex];
 
 			// Store individual indices of FNames of every object in this object's outer chain
 			for (UObject* OuterChain = Object; OuterChain; OuterChain = UE::CoreUObject::Private::FObjectHandleUtils::GetNonAccessTrackedOuterNoResolve(OuterChain))
 			{
-				NewPathName.RemoteIds.Add(AddRemoteIdToIdMap(FRemoteObjectId(OuterChain)));
-				NewPathName.Names.Add(AddNameToNameMap(OuterChain->GetFName()));
+				NewPathName.RemoteIds.Add(TableGenerator.AddRemoteIdToIdMap(FRemoteObjectId(OuterChain)));
+				NewPathName.Names.Add(TableGenerator.AddNameToNameMap(OuterChain->GetFName()));
 			}
-			PathNameMap.Add(Object, PathNameIndex);
 		}
 		return PathNameIndex;
 	}
@@ -763,7 +729,7 @@ public:
 
 	virtual FArchive& operator<<(FName& Name) override
 	{
-		FNameIndexType NameIndex = AddNameToNameMap(Name);
+		FNameIndexType NameIndex = TableGenerator.AddNameToNameMap(Name);
 		*this << NameIndex;
 		return *this;
 	}
@@ -801,14 +767,24 @@ public:
 		return ObjectsToSerialize;
 	}
 
+	// Pre-size the lookup tables and serialization buffer once the object count is known
+	void Reserve(int32 NumObjects)
+	{
+		TableGenerator.Reserve(NumObjects * 8, NumObjects * 2);
+		PathNameMap.Reserve(NumObjects);
+		ObjectData.PathNames.Reserve(NumObjects);
+		ObjectData.SerializedObjectHeaders.Reserve(NumObjects);
+		SerializedBytes.Reserve(NumObjects * 256);
+	}
+
 	virtual void SerializeRemoteObject(UObject* Object, const FRemoteObjectHeader& Header)
 	{		
 		Object->Serialize(*this);
 	}
 
-	FRemoteObjectId GetRemoteObjectId(FNameIndexType IdIndex) const
+	UE_REWRITE FRemoteObjectId GetRemoteObjectId(FNameIndexType IdIndex) const
 	{
-		return ObjectData.Tables.RemoteIds[IdIndex];
+		return ObjectData.GetRemoteObjectId(IdIndex);
 	}
 };
 
@@ -844,88 +820,11 @@ struct TRemoteObjectArchiveScope
 using FRemoteObjectWriterScope = TRemoteObjectArchiveScope<FMemoryWriter>;
 using FRemoteObjectReaderScope = TRemoteObjectArchiveScope<FMemoryReader>;
 
-/**
-* Helper archive that serializes the difference between archetypes and their instances
-* This is achieved using delta serialization but the data we serialize against is coming from instances of the archetypes
-* Effectively this is the opposite how delta serialization normally works which serializes instances of archetypes against the archetypes
-* In other words this archive is used to serialize archetypes, not their instances (more specifically the delta between the archetype and its instance)
-*/
-class FArchetypeDeltaWriter : public FArchiveRemoteObjectWriter
-{
-	UObject* InstanceScope = nullptr;
-	const UObject* ArchetypeScope = nullptr;
-
-public:
-
-	FArchetypeDeltaWriter(UObject* InRootObject, FRemoteObjectData& OutObjectData)
-		: FArchiveRemoteObjectWriter(InRootObject, OutObjectData, /*MigrationContext*/ nullptr, TEXT("RemoteArchetypeDeltaWriter"), nullptr, ERemoteObjectSerializationFlags::Resetting)
-	{
-	}
-
-	virtual UObject* GetArchetypeFromLoader(const UObject* InArchetype) override
-	{
-		checkf(!InArchetype || InArchetype->IsTemplate(), TEXT("FArchetypeDeltaWriter should only be serializing archetypes but is trying to find an instance for %s"), *GetPathNameSafe(InArchetype));
-		
-		// Since this archive serializes the archetype we want the archetype of that archetype to be its instance (effectively reversing the object -> archetype relationship)
-		// this way we will delta serialize the difference between the archetype and its instance
-		if (InstanceScope)
-		{
-			checkf(InArchetype == ArchetypeScope, TEXT("Serializing an instance %s without a matching archetype (expected: %s)"), *GetPathNameSafe(InstanceScope), *GetPathNameSafe(ArchetypeScope));
-			return InstanceScope;
-		}
-
-		UE_LOGF(LogRemoteSerialization, Warning, "FArchetypeDeltaWriter does not contain an archetype mapping for %ls", *GetPathNameSafe(InArchetype));
-		return FArchiveRemoteObjectWriter::GetArchetypeFromLoader(InArchetype);
-	}
-
-	virtual void SerializeRemoteObject(UObject* Object, const FRemoteObjectHeader& Header) override
-	{		
-		UObject* ObjectToSerialize = nullptr;
-		ArchetypeScope = nullptr;
-
-		if (const UObject* Archetype = FindArchetype(Object))
-		{
-			ObjectToSerialize = const_cast<UObject*>(Archetype);
-			ArchetypeScope = Archetype;
-		}
-		checkf(ObjectToSerialize, TEXT("Serializing an instance %s without matching archetype"), *GetPathNameSafe(Object));
-
-		InstanceScope = Object;
-		ObjectToSerialize->Serialize(*this);
-		InstanceScope = nullptr;
-		ArchetypeScope = nullptr;
-	}
-
-protected:
-
-	virtual void WriteObjectReference(const FRemoteObjectReferenceInfo& RefInfo) override
-	{
-		using namespace UE::CoreUObject::Private;
-
-		FRemoteObjectReferenceInfo ReplacementInfo(RefInfo);
-
-		if (InstanceScope && ArchetypeScope)
-		{
-			// If we're serializing a reference to an archetype try to replace it with a reference to its instance
-			// This way the produced delta between the archetype and its instance will be correctly pointing to the instances of default subobjects
-			// we can then deserialize over the archetype instance.
-			if (RefInfo.Object == ArchetypeScope)
-			{
-				ReplacementInfo.Object = InstanceScope;
-				ReplacementInfo.Id = FRemoteObjectId(InstanceScope);
-			}
-		}
-
-		FArchiveRemoteObjectWriter::WriteObjectReference(ReplacementInfo);
-	}
-};
-
-
 FArchive& operator<<(FArchive& Ar, FRemoteObjectHeader& Header)
 {
 	Ar << Header.Name;
 	Ar << Header.RemoteId;
-	Ar << Header.Class;
+	// Header.Class is intentionally NOT serialized. It duplicates FPackedRemoteObjectHeader::ClassIndex
 	Ar << Header.Outer;
 	Ar << Header.Archetype;
 	Ar << Header.InternalFlags;
@@ -936,8 +835,6 @@ FArchive& operator<<(FArchive& Ar, FRemoteObjectHeader& Header)
 
 class FArchiveRemoteObjectReader : public TArchiveRemoteObjectBase<FMemoryReader>
 {
-	const TArray<FName>& Names;
-	const TArray<FRemoteObjectId>& RemoteIds;
 	TArray<UObject*> ResolvedPathNameObjects;
 	const ERemoteObjectSerializationFlags DeserializeFlags = ERemoteObjectSerializationFlags::None;
 
@@ -951,66 +848,44 @@ class FArchiveRemoteObjectReader : public TArchiveRemoteObjectBase<FMemoryReader
 		}
 	}
 
-	ERemoteReferenceType ReadObjectReference(FObjectPtr& Value)
+	void ReadObjectReference(FObjectPtr& Value)
 	{
 		using namespace UE::RemoteObject::Private;
 		using namespace UE::RemoteObject::Handle;
 
+		// See WriteObjectReference to see what gets serialized when serializing references to objects
 		FObjectPtr NewValue;
-		ERemoteReferenceType Type;		
-		*this << Type;
+		FNameIndexType IdIndex;
+		*this << IdIndex;
 
-		if (Type != ERemoteReferenceType::None)
+		FRemoteObjectId ObjId = ObjectData.GetRemoteObjectId(IdIndex);
+		if (ObjId.IsAsset())
 		{
-			FRemoteObjectId ObjId;
-			{
-				FNameIndexType IdIndex;
-				*this << IdIndex;
-				ObjId = RemoteIds[IdIndex];
-			}
+			FNameIndexType PathNameIndex = TNumericLimits<FNameIndexType>::Max(); // deliberatly setting to the max value to assert if something goes wrong
+			*this << PathNameIndex;
 
-			bool bNeedsResolvingWithId = true;
-			if (Type == ERemoteReferenceType::PathName)
+			// Try to resolve path name immediately as we expect the object to exist in memory.
+			UObject* Obj = ResolvedPathNameObjects[PathNameIndex];
+			if (Obj)
 			{
-				FNameIndexType PathNameIndex = TNumericLimits<FNameIndexType>::Max();
-				*this << PathNameIndex;
-
-				// In some situations (like resetting an object to its archetype state) we might want to preserve
-				// references to remote objects because we might end up migrating them mid-deserialization 
-				// Overwriting them could also potentially discard any changes made to them on another server
-				if (EnumHasAnyFlags(DeserializeFlags, ERemoteObjectSerializationFlags::PreserveRemoteReferences) && Value.GetResidence() != EResidence::Local)
-				{
-					bNeedsResolvingWithId = false;
-				}
-				else
-				{
-					// Try to resolve path name immediately as we expect the object to exist in memory.
-					UObject* Obj = ResolvedPathNameObjects[PathNameIndex];
-					if (Obj)
-					{
-						MarkAsRemoteReference(Obj);
-						NewValue = FObjectPtr(Obj);
-						bNeedsResolvingWithId = false;
-					}
-				}
+				MarkAsRemoteReference(Obj);
+				NewValue = FObjectPtr(Obj);
 			}
-			if (bNeedsResolvingWithId)
+			else
 			{
-				// If the serialized reference was not found in memory or if the reference was serialized as id-only 
-				// keep it as an unresolved ObjectPtr and store a pointer to it so that we can try to resolve it after all objects have been deserialize
+				// ResolvePathNames() should have loaded the referenced asset even if it was not present on this server so something went wrong
+				UE_LOGF(LogRemoteSerialization, Warning, "Received an asset reference %ls (%ls) but it's not currently loaded.", *ObjectData.GetPathName(PathNameIndex), *ObjId.ToString(ERemoteIdToStringVerbosity::Id));
+			}
+		}
+		else if (ObjId.IsValid())
+		{
 #if UE_WITH_REMOTE_OBJECT_HANDLE
-				if (!EnumHasAnyFlags(DeserializeFlags, ERemoteObjectSerializationFlags::PreserveRemoteReferences) || Value.GetResidence() == EResidence::Local)
-				{
-					FObjectHandle Handle = FObjectHandle::FromIdNoResolve(ObjId);
-					NewValue = FObjectPtr(Handle);
-				}
+			FObjectHandle Handle = FObjectHandle::FromIdNoResolve(ObjId);
+			NewValue = FObjectPtr(Handle);
 #endif // UE_WITH_REMOTE_OBJECT_HANDLE
-			}
 		}
 
 		SetObjectReference(Value, NewValue);
-
-		return Type;
 	}
 
 protected:
@@ -1030,11 +905,14 @@ public:
 	 */
 	FArchiveRemoteObjectReader(FRemoteObjectData& InObjectData, const FUObjectMigrationContext* InMigrationContext, ERemoteObjectSerializationFlags InDeserializeFlags, const TCHAR* ArchiveName = nullptr)
 		: TArchiveRemoteObjectBase<FMemoryReader>(InObjectData, InMigrationContext, ArchiveName ? ArchiveName : TEXT("RemoteObjectReader"))
-		, Names(InObjectData.Tables.Names)
-		, RemoteIds(InObjectData.Tables.RemoteIds)
 		, DeserializeFlags(InDeserializeFlags)
 	{
 		ResolvePathNames(InObjectData, ResolvedPathNameObjects);
+	}
+
+	UObject* GetResolvedPathNameObject(FNameIndexType PathNameIndex) const
+	{
+		return ResolvedPathNameObjects[PathNameIndex];
 	}
 
 	virtual FArchive& operator<<(UObject*& Obj) override
@@ -1050,7 +928,7 @@ public:
 	{
 		FNameIndexType NameIndex = 0;
 		*this << NameIndex;
-		Name = Names[NameIndex];
+		Name = ObjectData.GetName(NameIndex);
 		return *this;
 	}
 
@@ -1108,7 +986,7 @@ FRemoteObjectConstructionOverrides::FRemoteObjectConstructionOverrides(const FRe
 	}
 }
 
-UObject* ConstructRemoteObject(const FRemoteObjectData& ObjectData, const FRemoteObjectHeader& Header, ERemoteObjectSerializationFlags DeserializeFlags, const FUObjectMigrationContext* MigrationContext)
+UObject* ConstructRemoteObject(const FRemoteObjectData& ObjectData, const FRemoteObjectHeader& Header, ERemoteObjectSerializationFlags DeserializeFlags, const FUObjectMigrationContext* MigrationContext, FRemoteObjectConstructionOverrides& Overrides)
 {
 	using namespace UE::RemoteObject::Handle;
 	using namespace UE::RemoteObject::Private;
@@ -1116,7 +994,11 @@ UObject* ConstructRemoteObject(const FRemoteObjectData& ObjectData, const FRemot
 	UClass* Class = CastChecked<UClass>(Header.Class.Get());
 	UObject* Outer = nullptr;
 #if UE_WITH_REMOTE_OBJECT_HANDLE
-	if (Header.Outer.GetResidence() == EResidence::Local)
+	// On the transactional deserialize path the Outer may not be resident yet. Resolving through the handle
+	// pulls a remote Outer (the .Get() aborts so the executor requests it before retrying) and deserializes a
+	// parked Outer in place. The eager path runs outside a transaction and cannot pull, so it only dereferences
+	// an already-Local Outer and otherwise requires the Outer to exist in memory.
+	if (AutoRTFM::IsClosed() || Header.Outer.GetResidence() == EResidence::Local)
 	{
 		Outer = Header.Outer.Get();
 	}
@@ -1129,13 +1011,22 @@ UObject* ConstructRemoteObject(const FRemoteObjectData& ObjectData, const FRemot
 	FName Name = ObjectData.GetName(Header.Name);
 	FRemoteObjectId SerializedObjectId = ObjectData.GetRemoteObjectId(Header.RemoteId);
 
+	UObject* Object = nullptr;
+	bool bAlreadyConstructed = false;
+	if (FRemoteObjectConstructionParams* ParamOverrides = Overrides.Find(Name, Outer))
+	{
+		Object = ParamOverrides->ConstructedObject;
+		bAlreadyConstructed = !!Object;
+	}
 	// The object may already exist in memory (it could be a default subobject of an object we've just created)
-	UObject* Object = StaticFindObjectFast(Class, Outer, Name);
+	if (!Object)
+	{
+		Object = StaticFindObjectFast(Class, Outer, Name);
+	}
 	if (Object)
 	{
 		if (FRemoteObjectId(Object) != SerializedObjectId)
 		{
-			UE_LOGF(LogRemoteSerialization, Warning, "Received remote object %ls with identical pathname (%ls) as a local object %ls. Remote object will be renamed.", *SerializedObjectId.ToString(), *Object->GetPathName(), *FRemoteObjectId(Object).ToString());
 			Name = FName();
 			Object = nullptr;
 		}
@@ -1156,7 +1047,7 @@ UObject* ConstructRemoteObject(const FRemoteObjectData& ObjectData, const FRemot
 	// If not or the object is marked as remote (which means we brought it back before it was GC'd) (re)construct it.	
 	// Unless we explcitly want to re-use existing (valid / not marked as garbage) objects and skip re-construction to avoid side-effects
 	// Note that even then an object may not exist on this server (it could've been constructed on a different server when its owner was migrated or was simply GC'd)
-	const bool bSkipConstruction = IsValid(Object) && (!bIsRemote || EnumHasAnyFlags(DeserializeFlags, ERemoteObjectSerializationFlags::UseExistingObjects));
+	const bool bSkipConstruction = bAlreadyConstructed || (IsValid(Object) && (!bIsRemote || EnumHasAnyFlags(DeserializeFlags, ERemoteObjectSerializationFlags::UseExistingObjects)));
 	if (!bSkipConstruction)
 	{
 		FStaticConstructObjectParameters Params(Class);
@@ -1176,7 +1067,7 @@ UObject* ConstructRemoteObject(const FRemoteObjectData& ObjectData, const FRemot
 			Object = StaticConstructObject_Internal(Params);
 		}
 	}
-	else if (MigrationContext)
+	else if (MigrationContext && !bAlreadyConstructed)
 	{
 		UE_CLOGF(MigrationContext->GetObjectMigrationRecvType(SerializedObjectId) == EObjectMigrationRecvType::Borrowed,
 			LogRemoteSerialization, Warning, "Received a borrowed object that was not reconstructed %ls (IsValid: %ls, Residence: %ls, UseExistingObjects: %ls)", *SerializedObjectId.ToString(),
@@ -1275,15 +1166,19 @@ FORCENOINLINE void SortRemoteObjectHeadersByOuter(FArchiveRemoteObjectWriter& Ar
 		*FRemoteObjectId(Ar.GetRootObject()).ToString(), *Ar.GetRemoteObjectId(ObjectHeaders[0].RemoteId).ToString());
 
 #if UE_WITH_REMOTEOBJECT_SERIALIZATION_VERIFICATION && UE_WITH_REMOTE_OBJECT_HANDLE
-	// Make sure the header array is sorted
+	// Make sure the header array is sorted. Build a RemoteId->index map once so this verification is O(N) instead of O(N^2).
+	TMap<FRemoteObjectId, int32> HeaderIndexByRemoteId;
+	HeaderIndexByRemoteId.Reserve(ObjectHeaders.Num());
+	for (int32 HeaderIndex = 0; HeaderIndex < ObjectHeaders.Num(); ++HeaderIndex)
+	{
+		HeaderIndexByRemoteId.Add(Ar.GetRemoteObjectId(ObjectHeaders[HeaderIndex].RemoteId), HeaderIndex);
+	}
 	for (int32 HeaderIndex = 0; HeaderIndex < ObjectHeaders.Num(); ++HeaderIndex)
 	{
 		FRemoteObjectHeader& Header = ObjectHeaders[HeaderIndex];
 		FRemoteObjectId OuterId = Header.Outer.GetRemoteId();
-		int32 OuterHeaderIndex = ObjectHeaders.IndexOfByPredicate([OuterId, &Ar](const FRemoteObjectHeader& MaybeOuterHeader)
-			{
-				return Ar.GetRemoteObjectId(MaybeOuterHeader.RemoteId) == OuterId;
-			});
+		const int32* OuterHeaderIndexPtr = HeaderIndexByRemoteId.Find(OuterId);
+		const int32 OuterHeaderIndex = OuterHeaderIndexPtr ? *OuterHeaderIndexPtr : INDEX_NONE;
 		checkf(OuterHeaderIndex < HeaderIndex, TEXT("Serialized object's[%d] %s Outer[%d] %s is serialized after the object"),
 			HeaderIndex, *Ar.GetRemoteObjectId(Header.RemoteId).ToString(ERemoteIdToStringVerbosity::PathName), OuterHeaderIndex, *OuterId.ToString(ERemoteIdToStringVerbosity::PathName));
 	}
@@ -1297,70 +1192,47 @@ void SerializeObjectDataInternal(FArchiveRemoteObjectWriter& Ar, UObject* Reques
 	using namespace UE::RemoteObject::Handle;
 
 	TArray<FRemoteObjectHeader> ObjectHeaders;
-	int32 Version = 0;
-	int64 HeaderOffset = 0;
+	int32 HeaderOffset = 0;
 
-	int64 OffsetOfHeaderOffset = 0;
+	int32 OffsetOfHeaderOffset = 0;
 	{
 		FRemoteObjectWriterScope Scope(Ar, TEXT("Header"));
-		Ar << Version;
 		Ar << RequestedObjectId;
-		OffsetOfHeaderOffset = Ar.Tell();
+		OffsetOfHeaderOffset = IntCastChecked<int32>(Ar.Tell());
 		Ar << HeaderOffset;
 	}
 
-	int32 SerializedObjectIndex = 0;
-	bool bSerializedRequestedObject = false;
-
-	TSet<UObject*> ProcessedObjects;
-	do
+	// do/while loop was removed here. Previously we serialized the root object and discovered new objects to serialize
+	// while serializing the root object and then its subobjects. Now  we find the entire hierarchy of objects
+	// to serialize in SerializeObjectData() with GetObjectWithOuter() so no new objects to serialize will ever be discovered 
+	// while serializing the prefetched hierarchy. Also previously we could skip a subobject (which could've been the requested object)
+	// if it was not directly referenced by the root object. We no longer have this problem with GetObjectWithOuter().
+	for (int32 SerializedObjectIndex = 0; SerializedObjectIndex < Ar.GetObjectsToSerialize().Num(); ++SerializedObjectIndex)
 	{
-		for (; SerializedObjectIndex < Ar.GetObjectsToSerialize().Num(); ++SerializedObjectIndex)
-		{
-			UObject* ObjectToSerialize = Ar.GetObjectsToSerialize()[SerializedObjectIndex];
-			if (!ProcessedObjects.Contains(ObjectToSerialize))
-			{
-				ProcessedObjects.Add(ObjectToSerialize);
+		UObject* ObjectToSerialize = Ar.GetObjectsToSerialize()[SerializedObjectIndex];
 
-				FRemoteObjectWriterScope Scope(Ar, ObjectToSerialize);				
-				FRemoteObjectHeader Header;
-				if (Ar.PopulateObjectHeader(ObjectToSerialize, Header))
-				{					
-					FRemoteObjectHeader& SerializedHeader = ObjectHeaders.Emplace_GetRef(Header);
-					OutObjects.Add(ObjectToSerialize);
+		FRemoteObjectWriterScope Scope(Ar, ObjectToSerialize);
+		FRemoteObjectHeader Header;
+		Ar.PopulateObjectHeader(ObjectToSerialize, Header);
 
-					SerializedHeader.StartOffset = Ar.Tell();
+		FRemoteObjectHeader& SerializedHeader = ObjectHeaders.Emplace_GetRef(Header);
+		OutObjects.Add(ObjectToSerialize);
 
-					Ar.SerializeRemoteObject(ObjectToSerialize, SerializedHeader);
-				}
-				else
-				{
-					UE_LOGF(LogRemoteSerialization, Warning, "Unable to serialize object (asset: %ls) %ls", 
-						FRemoteObjectId(ObjectToSerialize).IsAsset() ? TEXT("yes") : TEXT("no"),
-						*ObjectToSerialize->GetPathName());
-				}
-			}
-		}
+		SerializedHeader.StartOffset = IntCastChecked<int32>(Ar.Tell());
 
-		bSerializedRequestedObject = OutObjects.Contains(RequestedObject);
-		if (!bSerializedRequestedObject)
-		{
-			checkf(!ProcessedObjects.Contains(RequestedObject), TEXT("%s couldn't be serialized"), *RequestedObject->GetPathName());
+		Ar.SerializeRemoteObject(ObjectToSerialize, SerializedHeader);
+	}
 
-			// InObject was a default subobject (see GRemoteObjectsMigrateFullHierarchy) but when we serialized its parent 
-			// it turned out that the parent had no direct reference to InObject in which case we need to manually add InObject to ObjectsToSerialize list
-			Ar.GetObjectsToSerialize().Add(RequestedObject);
-		}
-	} while (!bSerializedRequestedObject);
+	checkf(OutObjects.Contains(RequestedObject), TEXT("Requested object %s was NOT serialized"), *RequestedObject->GetPathName());
 
-	HeaderOffset = Ar.Tell();
+	HeaderOffset = IntCastChecked<int32>(Ar.Tell());
 	Ar.Seek(OffsetOfHeaderOffset);
 	Ar << HeaderOffset;
 	Ar.Seek(HeaderOffset);
 
 	// Sort objects from the outermost to the innermost. 
 	// Skip sorting if there's just one object or we're resetting a borrowed object because CDO delta serialization substitutes serialized objects (archetypes) with their instances and the outers don't match
-	if (OutObjects.Num() > 1 && !EnumHasAnyFlags(SerializationFlags, ERemoteObjectSerializationFlags::Resetting))
+	if (OutObjects.Num() > 1)
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(SerializeRemoteObjectDataSortHeaders);
 		SortRemoteObjectHeadersByOuter(Ar, ObjectHeaders);
@@ -1381,7 +1253,7 @@ FRemoteObjectData SerializeObjectData(UObject* InObject, TSet<UObject*>& OutObje
 	UObject* Object = InObject;
 	if (GRemoteObjectsMigrateFullHierarchy && !EnumHasAnyFlags(InFlags, ERemoteObjectSerializationFlags::SkipCanonicalRootSearch))
 	{
-		Object = FindCanonicalRootObjectForSerialization(Object);
+		Object = FindMigrationRootForSerialization(Object);
 	}
 
 	FRemoteObjectData ObjectData;
@@ -1393,13 +1265,57 @@ FRemoteObjectData SerializeObjectData(UObject* InObject, TSet<UObject*>& OutObje
 		Ar.SetMigratingRemoteObjects(true);
 
 		EGetObjectsFlags GetObjectsFlags = EGetObjectsFlags::IncludeNestedObjects;
-#if UE_WITH_REMOTE_OBJECT_HANDLE
-		if (MigrationContext && MigrationContext->RemoteServerId.IsDatabase())
+		EObjectFlags ExclusionFlags = EObjectFlags::RF_NoFlags;
+
+		const bool bSavingToDatabase = MigrationContext && MigrationContext->RemoteServerId.IsDatabase();
+
+		// Prune garbage only under a live root. A garbage root migrates whole so its state rides intact; pruning it
+		// would ship a partial subtree the receiver could mistake for deliberate subobject removal.
+		const bool bExcludeGarbage = MigrationContext && !bSavingToDatabase && GRemoteObjectsExcludeGarbageFromMigration
+			&& !Ar.GetRootObject()->HasAnyFlags(EObjectFlags::RF_MirroredGarbage);
+
+		if (bSavingToDatabase)
 		{
 			GetObjectsFlags |= EGetObjectsFlags::EvenIfUnreachable;
 		}
-#endif
-		GetObjectsWithOuter(Ar.GetRootObject(), Ar.GetObjectsToSerialize(), GetObjectsFlags);
+		else if (bExcludeGarbage)
+		{
+			// Finished garbage (e.g. completed AbilityTasks) otherwise re-serializes on every hop of its owner. Prune
+			// the whole garbage subtree from the gather; the carve-outs that must still travel are added back below.
+			ExclusionFlags |= EObjectFlags::RF_MirroredGarbage;
+		}
+
+		GetObjectsWithOuter(Ar.GetRootObject(), Ar.GetObjectsToSerialize(), GetObjectsFlags, ExclusionFlags);
+
+		// Re-add the garbage that must still travel. Only a Loan's garbage may stay behind (this server keeps and serves
+		// it upon demand only); garbage whose ownership leaves with the migration would be stranded under a Remote root
+		// (Outermost), so it rides along with the requested object itself. Include those Outer chains up to the root.
+		if (bExcludeGarbage)
+		{
+			TArray<UObject*>& ObjectsToSerialize = Ar.GetObjectsToSerialize();
+			auto AddWithOuterChain = [&ObjectsToSerialize, RootObject = Ar.GetRootObject()](UObject* Obj)
+			{
+				for (UObject* Cursor = Obj; Cursor && Cursor != RootObject; Cursor = UE::CoreUObject::Private::FObjectHandleUtils::GetNonAccessTrackedOuterNoResolve(Cursor))
+				{
+					ObjectsToSerialize.AddUnique(Cursor);
+				}
+			};
+
+			AddWithOuterChain(InObject);
+
+			TArray<UObject*> AllSubobjects;
+			GetObjectsWithOuter(Ar.GetRootObject(), AllSubobjects, GetObjectsFlags);
+			for (UObject* Sub : AllSubobjects)
+			{
+				if (Sub->HasAnyFlags(ExclusionFlags)
+					&& MigrationContext->GetObjectMigrationSendType(Sub) != EObjectMigrationSendType::Loan)
+				{
+					AddWithOuterChain(Sub);
+				}
+			}
+		}
+
+		Ar.Reserve(Ar.GetObjectsToSerialize().Num());
 
 		SerializeObjectDataInternal(Ar, InObject, RequestedObjectId, OutObjects, InFlags);
 	}
@@ -1418,44 +1334,24 @@ FRemoteObjectData SerializeObjectData(UObject* InObject, TSet<UObject*>& OutObje
 	return MoveTemp(ObjectData);
 }
 
-int32 DeserializeObjectDataInternal(FArchiveRemoteObjectReader& Ar,
-	FRemoteObjectData& ObjectData,
-	const FUObjectMigrationContext* MigrationContext,
-	TArray<FRemoteObjectId>& OutObjectRemoteIds,
-	TArray<UObject*>& OutObjects,
-	ERemoteObjectSerializationFlags DeserializeFlags);
-
-void ResetRemoteObjects(const TArray<UObject*>& ObjectHierarchy)
+FORCENOINLINE void ResetRemoteObjects(const TArray<UObject*>& ObjectHierarchy)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(ResetRemoteObjects)
 
 	for (UObject* ObjectToReset : ObjectHierarchy)
 	{
-		// This code is effectively copying the delta between the archetype and its instance (ObjectToReset) to the instance so that the instance (ObjectToReset) is identical to the archetype.
+		// This code is copying properties from the archetype to its instance (ObjectToReset) so that the instance (ObjectToReset) is identical to the archetype.
 		// At the end of this operation ObjectToReset will be referencing the archetype's subobjects but that's ok because references to the instances of subobjects
 		// will be restored when deserializing the migrated data from another server.
-		FRemoteObjectData ArchetypeDelta;
+		UObject* Archetype = FindArchetype(ObjectToReset);
+		UClass* ObjectToResetClass = ObjectToReset->GetClass();
+		for (TFieldIterator<FProperty> It(ObjectToReset->GetClass()); It; ++It)
 		{
-			FRemoteObjectId RequestedObjectId(ObjectToReset);
-			FArchetypeDeltaWriter Ar(ObjectToReset, ArchetypeDelta);
-
-			// Even though we pass the Object to reset to SerializeObjectDataInternal, the FArchetypeDeltaWriter will actually serialize the differences between the archetypes' data and their respective instances
-			// This will produce a delta between the archetypes and their instances which will then be used to restore the instances' state to the archetypes' default state
-			TSet<UObject*> SerializedObjects;
-			SerializeObjectDataInternal(Ar, ObjectToReset, RequestedObjectId, SerializedObjects, ERemoteObjectSerializationFlags::Resetting | ERemoteObjectSerializationFlags::SkipCanonicalRootSearch);
-		}
-
-		{
-			// Deserialize archetype data on top of the object to reset to restore its state to the archetype values
-			TArray<UObject*> DeserializedObjects;
-			TArray<FRemoteObjectId> DeserializedIds;
-			// When deserializing archetype delta we want to:
-			// Preserve any references to remote objects that have not been migrated yet (this is because we can't generate archetype delta for them because they don't exist on this server and we don't have their data)
-			// Additionally we don't want to recursively re-enter this function so let the deserialization process know we're already resetting migrated object(s)
-			ERemoteObjectSerializationFlags DeserializationFlags = ERemoteObjectSerializationFlags::PreserveRemoteReferences | ERemoteObjectSerializationFlags::UseExistingObjects | ERemoteObjectSerializationFlags::Resetting;
-			FArchiveRemoteObjectReader Ar(ArchetypeDelta, /*MigrationContext*/ nullptr, DeserializationFlags, TEXT("RemoteArchetypeDeltaReader"));
-			DeserializeObjectDataInternal(Ar, ArchetypeDelta, /*MigrationContext*/ nullptr, DeserializedIds, DeserializedObjects, DeserializationFlags);
-			check(DeserializedObjects.Num() == 1 && DeserializedObjects[0] ==ObjectToReset);
+			FProperty* Property = *It;
+			if (!Property->HasAnyPropertyFlags(CPF_Deprecated))
+			{
+				Property->CopyCompleteValue_InContainer(ObjectToReset, Archetype);
+			}
 		}
 	}
 }
@@ -1471,34 +1367,36 @@ int32 DeserializeObjectDataInternal(FArchiveRemoteObjectReader& Ar,
 	using namespace UE::RemoteObject::Private;
 	TRACE_CPUPROFILER_EVENT_SCOPE(DeserializeObjectData);
 
-	int32 Version = 0;
 	FRemoteObjectId RequestedObjectId;
-	int64 HeaderOffset = 0;
+	int32 HeaderOffset = 0;
 	TArray<FRemoteObjectHeader> ObjectHeaders;
 	TArray<UObject*> ResolvedPathNameObjects;
 	int32 RequestedObjectIndex = -1;
-	const bool bResetting = EnumHasAnyFlags(DeserializeFlags, ERemoteObjectSerializationFlags::Resetting);
-
-	// If we are being assigned ownership, we *must* take ownership of the objects.  Note: We also may already have ownership of those objects. 
-
-	// If we're calling this function to reset an object to its archetype state then we don't want FArchiveRemoteObjectReader to be marked as migrating remote objects (Which it is by default)
-	Ar.SetMigratingRemoteObjects(!bResetting);
 
 	{
 		FRemoteObjectReaderScope Scope(Ar, TEXT("Header"));
-		Ar << Version;
 		Ar << RequestedObjectId;
 		Ar << HeaderOffset;
 	}
 
-	const int64 ObjectDataOffset = Ar.Tell();
+	const int32 ObjectDataOffset = IntCastChecked<int32>(Ar.Tell());
 
 	Ar.Seek(HeaderOffset);
 	{
 		FRemoteObjectReaderScope Scope(Ar, TEXT("ObjectHeaders"));
 		Ar << ObjectHeaders;
 	}
-	Ar.Seek(ObjectDataOffset);	
+	// Class is omitted from the wire because the same info lives in ObjectData.SerializedObjectHeaders[i].ClassIndex.
+	// Populate it now from the resolved path-name table so the rest of the pipeline can use Header.Class directly.
+	checkf(ObjectHeaders.Num() == ObjectData.SerializedObjectHeaders.Num(),
+		TEXT("Header count mismatch between deserialized headers (%d) and packed headers (%d)"),
+		ObjectHeaders.Num(), ObjectData.SerializedObjectHeaders.Num());
+	for (int32 HeaderIndex = 0; HeaderIndex < ObjectHeaders.Num(); ++HeaderIndex)
+	{
+		const FNameIndexType ClassPathNameIndex = ObjectData.SerializedObjectHeaders[HeaderIndex].ClassIndex;
+		ObjectHeaders[HeaderIndex].Class = CastChecked<UClass>(Ar.GetResolvedPathNameObject(ClassPathNameIndex));
+	}
+	Ar.Seek(ObjectDataOffset);
 
 	if (ObjectHeaders.Num())
 	{
@@ -1540,7 +1438,7 @@ int32 DeserializeObjectDataInternal(FArchiveRemoteObjectReader& Ar,
 			{
 				FRemoteObjectId SerializedObjectId = ObjectData.GetRemoteObjectId(ObjectHeader.RemoteId);
 				OutObjectRemoteIds.Add(SerializedObjectId);
-				OutObjects.Add(ConstructRemoteObject(ObjectData, ObjectHeader, DeserializeFlags, MigrationContext));
+				OutObjects.Add(ConstructRemoteObject(ObjectData, ObjectHeader, DeserializeFlags, MigrationContext, ConstructionOverrides));
 			}
 
 			checkf(OutObjectRemoteIds.Num() == ObjectData.SerializedObjectHeaders.Num(), TEXT("The number of constructed object ids (%d) does not match the number of serialized object headers (%d)"), OutObjectRemoteIds.Num(), ObjectData.SerializedObjectHeaders.Num());
@@ -1566,9 +1464,7 @@ int32 DeserializeObjectDataInternal(FArchiveRemoteObjectReader& Ar,
 			return RequestedObjectIndex;
 		}
 
-		// If we're already resetting a borrowed object we don't want to change the ownership (see below for an exception) until the object is deserialized using remote server data
-		// and we also don't want to recursively reset the object
-		if (!bResetting && RootObject)
+		// If we are being assigned ownership, we *must* take ownership of the objects.  Note: We also may already have ownership of those objects. 
 		{
 			TArray<UObject*> CreatedObjects;
 			CreatedObjects.Reserve(OutObjects.Num());
@@ -1579,6 +1475,16 @@ int32 DeserializeObjectDataInternal(FArchiveRemoteObjectReader& Ar,
 			for (UObject* Object : CreatedObjects)
 			{
 				FRemoteObjectId ObjectId(Object);
+
+				// Garbage subobjects can be excluded from a migration payload yet remain hashed under the root
+				// from a prior residence, so the outer walk above re-gathers them even though they did not arrive
+				// in this bundle. They are not part of this migration and we have no authoritative knowledge of
+				// where they now reside, so leave their residence/ownership untouched rather than claiming them local.
+				if (!OutObjectRemoteIds.Contains(ObjectId) && Object->HasAnyInternalFlags(EInternalObjectFlags::Garbage))
+				{
+					continue;
+				}
+
 				// Call FindOrAddRemoteObjectStub instead of RegisterRemoteObjectId to always update the resident server id
 				if (FRemoteObjectStub* Stub = FindOrAddRemoteObjectStub(ObjectId, LocalServerId))
 				{
@@ -1609,7 +1515,7 @@ int32 DeserializeObjectDataInternal(FArchiveRemoteObjectReader& Ar,
 		{
 			TRACE_CPUPROFILER_EVENT_SCOPE(DeserializeIntoCreatedObjects);
 
-			Ar.SetRootObject(OutObjects.Num() ? OutObjects[0] : nullptr);
+			Ar.SetRootObject(RootObject);
 			for (int32 ObjectIndex = 0; ObjectIndex < OutObjects.Num(); ++ObjectIndex)
 			{
 				if (UObject* Object = OutObjects[ObjectIndex])
@@ -1638,15 +1544,16 @@ int32 DeserializeObjectData(FRemoteObjectData& ObjectData,
 	TRACE_CPUPROFILER_EVENT_SCOPE(DeserializeRemoteObjectData);
 
 	FArchiveRemoteObjectReader Ar(ObjectData, MigrationContext, DeserializeFlags);
+	Ar.SetMigratingRemoteObjects(true);
 	return DeserializeObjectDataInternal(Ar, ObjectData, MigrationContext, OutObjectRemoteIds, OutObjects, DeserializeFlags);
 }
 
-UObject* FindCanonicalRootObjectForSerialization(UObject* Object)
+UObject* FindMigrationRootForSerialization(UObject* Object)
 {
 	// find the outermost migration root
 	UObject* Cursor = Object;
 
-	// if we walk the outer chain and don't happen to find 
+	// if we walk the outer chain and don't happen to find
 	// any migration roots, default to using the object itself
 	UObject* Result = Object;
 
@@ -1657,6 +1564,14 @@ UObject* FindCanonicalRootObjectForSerialization(UObject* Object)
 	// nested in another, we pick the outermost one)
 	while (Cursor)
 	{
+		// We cannot serialize from a root this server does not hold, so halt before ascending into an Outer
+		// that resides on another server (LocalNotReady ancestors are still walked). Residence is read before
+		// the IsMigrationRoot() virtual call so a remote Outer's memory is never touched.
+		if (UE::RemoteObject::Handle::GetResidence(Cursor) == EResidence::Remote)
+		{
+			break;
+		}
+
 		if (Cursor->IsMigrationRoot())
 		{
 			Result = Cursor;

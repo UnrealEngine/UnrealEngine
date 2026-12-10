@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Serialization/CompactBinary.h"
 
@@ -97,6 +98,11 @@ FCbObjectId FCbObjectId::NewObjectId()
 		uint32 ZeroSerial = 0;
 		GObjectIdSerial.compare_exchange_strong(ZeroSerial, uint32(Hash), std::memory_order_relaxed);
 		GObjectIdRunId.compare_exchange_strong(RunId, uint32(Hash >> 32), std::memory_order_relaxed);
+		// Re-read the global: the CAS only installs our value if we won the race; in either case
+		// the global now holds the non-zero seed, and we must use that rather than our stale
+		// pre-CAS load of 0, otherwise the very first ObjectId minted in this process gets a
+		// zero RunId component.
+		RunId = GObjectIdRunId.load(std::memory_order_relaxed);
 	}
 
 	Components[0] = static_cast<uint32>(Time);

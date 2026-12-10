@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 using System;
 using System.Collections.Generic;
@@ -11,6 +12,7 @@ using System.Xml;
 using System.Xml.Linq;
 using EpicGames.Core;
 using Microsoft.Extensions.Logging;
+using OpenTelemetry.Trace;
 using UnrealBuildBase;
 using UnrealBuildTool.ProjectFiles.VisualStudio;
 
@@ -477,7 +479,7 @@ namespace UnrealBuildTool
 
 				AddAutomationProjects(AllGameProjects, Logger);
 
-				using (Timeline.ScopeEvent("Writing automation project files", Logger))
+				using (UbtTracer.StartActiveSpan("Writing automation project files"))
 				{
 					// All projects must be C# here - if they're not, this is a bug and should be fixed.
 					IEnumerable<VCSharpProjectFile> CSharpProjects = AllProjectFiles.Cast<VCSharpProjectFile>();
@@ -714,7 +716,6 @@ namespace UnrealBuildTool
 				Output.AppendLine("<?xml version=\"1.0\" encoding=\"utf-8\"?>");
 
 				XmlWriterSettings XmlSettings = new XmlWriterSettings();
-				XmlSettings.Encoding = new UTF8Encoding(false);
 				XmlSettings.Indent = true;
 				XmlSettings.OmitXmlDeclaration = true;
 
@@ -734,7 +735,7 @@ namespace UnrealBuildTool
 
 		protected override bool WritePrimaryProjectFile(ProjectFile? UBTProject, PlatformProjectGeneratorCollection PlatformProjectGenerators, ILogger Logger)
 		{
-			using ITimelineEvent _ = Timeline.ScopeEvent("Writing solution file", Logger);
+			using TelemetrySpan _ = UbtTracer.StartActiveSpan("Writing solution file");
 
 			bool bSuccess = true;
 

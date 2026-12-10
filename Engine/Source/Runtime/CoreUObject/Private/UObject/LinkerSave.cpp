@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "UObject/LinkerSave.h"
 #include "HAL/FileManager.h"
@@ -13,13 +14,14 @@
 #include "UObject/Class.h"
 #include "Templates/Casts.h"
 #include "UObject/LazyObjectPtr.h"
-#include "UObject/SoftObjectPtr.h"
-#include "Internationalization/TextPackageNamespaceUtil.h"
-#include "UObject/SavePackage/SaveContext.h"
-#include "UObject/ObjectSaveContext.h"
-#include "UObject/UObjectThreadContext.h"
-#include "UObject/UnrealType.h"
 #include "HAL/PlatformStackWalk.h"
+#include "Internationalization/TextPackageNamespaceUtil.h"
+#include "UObject/ObjectSaveContext.h"
+#include "UObject/SavePackage.h"
+#include "UObject/SavePackage/SaveContext.h"
+#include "UObject/SoftObjectPtr.h"
+#include "UObject/UnrealType.h"
+#include "UObject/UObjectThreadContext.h"
 #if WITH_EDITORONLY_DATA
 #include "IO/IoDispatcher.h"
 #include "Serialization/DerivedData.h"
@@ -330,7 +332,7 @@ FArchive& FLinkerSave::operator<<( FName& InName )
 		ensureMsgf(false, TEXT("%s"), *ErrorMessage);
 		if (LogOutput)
 		{
-			LogOutput->Logf(ELogVerbosity::Error, TEXT("%s"), *ErrorMessage);
+			LogOutput->CategorizedLogf(UE_LOG_CATEGORY_TO_FNAME(LogSavePackage), ELogVerbosity::Error, TEXT("%s"), *ErrorMessage);
 		}
 	}
 
@@ -347,7 +349,7 @@ FArchive& FLinkerSave::operator<<( FName& InName )
 			ensureMsgf(false, TEXT("%s"), *ErrorMessage);
 			if (LogOutput)
 			{
-				LogOutput->Logf(ELogVerbosity::Error, TEXT("%s"), *ErrorMessage);
+				LogOutput->CategorizedLogf(UE_LOG_CATEGORY_TO_FNAME(LogSavePackage), ELogVerbosity::Error, TEXT("%s"), *ErrorMessage);
 			}
 		}
 	}
@@ -415,7 +417,7 @@ FArchive& FLinkerSave::operator<<(FSoftObjectPath& SoftObjectPath)
 			ensureMsgf(false, TEXT("%s"), *ErrorMessage);
 			if (LogOutput)
 			{
-				LogOutput->Logf(ELogVerbosity::Error, TEXT("%s"), *ErrorMessage);
+				LogOutput->CategorizedLogf(UE_LOG_CATEGORY_TO_FNAME(LogSavePackage), ELogVerbosity::Error, TEXT("%s"), *ErrorMessage);
 			}
 		}
 		return *this << Save;
@@ -749,7 +751,7 @@ bool FLinkerSave::SerializeBulkData(FBulkData& BulkData, const FBulkDataSerializ
 		}
 	}
 
-	FObjectDataResource& DataResource = DataResourceMap.AddDefaulted_GetRef();
+	FObjectDataResource& DataResource	= DataResourceMap.AddDefaulted_GetRef();
 	DataResource.CookedIndex			= Params.CookedIndex;
 	DataResource.RawSize				= PayloadSize;
 	DataResource.SerialSize				= SerializedMeta.SizeOnDisk;
@@ -757,6 +759,28 @@ bool FLinkerSave::SerializeBulkData(FBulkData& BulkData, const FBulkDataSerializ
 	DataResource.DuplicateSerialOffset	= SerializedMeta.DuplicateOffset;
 	DataResource.LegacyBulkDataFlags	= SerializedMeta.Flags;
 	DataResource.OuterIndex				= ObjectIndicesMap.FindRef(Params.Owner);
+
+	if (SaveContext && UE::BulkDataExperimental::ShouldWriteAdditionalMetaData())
+	{
+		IPackageWriter* PackageWriter = SaveContext->GetPackageWriter();
+		if (PackageWriter)
+		{
+			IPackageWriter::FBulkDataPayloadInfo PayloadInfo;
+
+			if (Params.Owner != nullptr)
+			{
+				PayloadInfo.OwnerClass =	UE::BulkDataExperimental::ShouldUseClassPath() ?
+												FName(Params.Owner->GetClass()->GetClassPathName().ToString()) :
+												Params.Owner->GetClass()->GetFName();
+			}
+
+#if UE_ENABLE_BULKDATA_PAYLOAD_TAGGING
+			FBulkDataMetaDataScope::GatherMetaData(PayloadInfo.Tags);
+#endif 
+
+			PackageWriter->WriteBulkDataPayloadInfo(SaveContext->GetPackage()->GetFName(), MoveTemp(PayloadInfo));
+		}
+	}
 
 #if WITH_EDITOR
 	if (bUpdatingLoadedPath)

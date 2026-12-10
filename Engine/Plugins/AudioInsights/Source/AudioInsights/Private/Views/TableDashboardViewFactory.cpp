@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 #include "Views/TableDashboardViewFactory.h"
 
 #include "Algo/Transform.h"
@@ -230,10 +231,9 @@ namespace UE::Audio::Insights
 
 		for (const auto& [ColumnName, ColumnData] : GetColumns())
 		{
-			const SHeaderRow::FColumn::FArguments ColumnArgs = SHeaderRow::Column(ColumnName)
+			SHeaderRow::FColumn::FArguments ColumnArgs = SHeaderRow::Column(ColumnName)
 				.DefaultLabel(ColumnData.DisplayName)
 				.HAlignCell(ColumnData.Alignment)
-				.FillWidth(ColumnData.FillWidth)
 				.SortMode(this, &FTraceTableDashboardViewFactory::GetColumnSortMode, ColumnName)
 				.OnSort(this, &FTraceTableDashboardViewFactory::OnColumnSortModeChanged)
 				.HeaderContent()
@@ -259,6 +259,15 @@ namespace UE::Audio::Insights
 							: SNullWidget::NullWidget
 					]
 				];
+
+			if (ColumnData.FixedWidth.IsSet())
+			{
+				ColumnArgs.FixedWidth(ColumnData.FixedWidth.GetValue());
+			}
+			else
+			{
+				ColumnArgs.FillWidth(ColumnData.FillWidth);
+			}
 
 			// .HiddenColumnsList workaround:
 			// simulate what SHeaderRow::AddColumn( const FColumn::FArguments& NewColumnArgs ) does but allowing us to modify the bIsVisible property

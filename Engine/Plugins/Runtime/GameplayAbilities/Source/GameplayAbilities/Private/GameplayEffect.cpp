@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "GameplayEffect.h"
 
@@ -125,12 +126,6 @@ namespace UE::GameplayEffect
 		TEXT("AbilitySystem.Fix.AllPendingGameplayEffectsHeadNextsAtTeardown"),
 		true,
 		TEXT("Default: True.  When enabled we will prevent all the Pending Gameplay Effects Head from pointing to itself through Next pointers during teardown to prevent any double call to delete."),
-		ECVF_Default);
-
-	TAutoConsoleVariable<bool> CVarFixVerboseLogDeletionOfPendingGameplayEffectsHead(
-		TEXT("AbilitySystem.Fix.VerboseLogDeletionOfPendingGameplayEffectsHead"),
-		true,
-		TEXT("Default: True.  When enabled we will verbose log each gameplay effect deletion."),
 		ECVF_Default);
 
 #if WITH_EDITOR
@@ -2803,6 +2798,9 @@ void FActiveGameplayEffect::PreReplicatedRemove(const struct FActiveGameplayEffe
 
 void FActiveGameplayEffect::PostReplicatedAdd(const struct FActiveGameplayEffectsContainer &InArray)
 {
+	// FActiveGameplayEffectHandle's Owner is not replicated, so set it now.
+	Handle.SetOwner(InArray.Owner);
+
 	ensureMsgf(InArray.ScopedLockCount > 0, TEXT("%hs needs to be ScopeLocked.  Previously from UAbilitySystemComponent::PreNetReceive."), __func__);
 
 	const int32 PreAddIdx = this - InArray.GameplayEffects_Internal.GetData();
@@ -2972,60 +2970,6 @@ FActiveGameplayEffectsContainer::FActiveGameplayEffectsContainer()
 	SetDeltaSerializationEnabled(true);
 }
 
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-FActiveGameplayEffectsContainer::~FActiveGameplayEffectsContainer()
-{
-	using namespace UE::GameplayEffect;
-
-	if (CVarFixAllPendingGameplayEffectsHeadNextsAtTeardown.GetValueOnAnyThread())
-	{
-		if (HasActiveGameplayEffectFix(EActiveGameplayEffectFix::CleanupAllPendingActiveGEs))
-		{
-			while (PendingGameplayEffectHead)
-			{
-				DeletePendingActiveGameplayEffect();
-			}
-		}
-		else
-		{
-			DeletePendingActiveGameplayEffect();
-		}
-	}
-	else
-	{
-		if (!ensureAlwaysMsgf(!PendingGameplayEffectHead || PendingGameplayEffectHead != PendingGameplayEffectHead->PendingNext, TEXT("Pending Gameplay Effect Head is pointing to the same location as Pending Next this shouldn't happen'")))
-		{
-			ensure(HasActiveGameplayEffectFix(EActiveGameplayEffectFix::OmitPendingNextOnCopy));
-
-			if (CVarFixPendingGameplayEffectHeadNextAtTeardown.GetValueOnAnyThread())
-			{
-				// setting next to null so that we don't call delete on the same memory twice in the code below
-				PendingGameplayEffectHead->PendingNext = nullptr;
-			}
-		}
-
-		if (HasActiveGameplayEffectFix(EActiveGameplayEffectFix::CleanupAllPendingActiveGEs))
-		{
-			while (PendingGameplayEffectHead)
-			{
-				FActiveGameplayEffect* Next = PendingGameplayEffectHead->PendingNext;
-				delete PendingGameplayEffectHead;
-				PendingGameplayEffectHead = Next;
-			}
-		}
-		else
-		{
-			if (PendingGameplayEffectHead)
-			{
-				FActiveGameplayEffect* Next = PendingGameplayEffectHead->PendingNext;
-				delete PendingGameplayEffectHead;
-				PendingGameplayEffectHead = Next;
-			}
-		}
-	}
-}
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
 void FActiveGameplayEffectsContainer::DeletePendingActiveGameplayEffect()
 {
 	using namespace UE::GameplayEffect;
@@ -3045,11 +2989,6 @@ void FActiveGameplayEffectsContainer::DeletePendingActiveGameplayEffect()
 			// setting next to null so that we don't call delete on the same memory twice in the code below
 			PendingGameplayEffectHead->PendingNext = nullptr;
 		}
-	}
-
-	if (CVarFixVerboseLogDeletionOfPendingGameplayEffectsHead.GetValueOnAnyThread())
-	{
-		UE_LOG(LogGameplayEffects, Log, TEXT("Deleting pending gameplay effect: %s. Pending next effect: %s. Owner: %s."), *PendingGameplayEffectHead->GetDebugString(), PendingGameplayEffectHead->PendingNext ? *PendingGameplayEffectHead->PendingNext->GetDebugString() : TEXT("Next is null"), Owner ? *Owner->GetFullName() : TEXT("Owner is null"));
 	}
 
 	FActiveGameplayEffect* Next = PendingGameplayEffectHead->PendingNext;
@@ -4353,20 +4292,26 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			AppliedActiveGE = new(GameplayEffects_Internal) FActiveGameplayEffect(NewHandle, Spec, GetWorldTime(), GetServerWorldTime(), InPredictionKey);
 		}
 
-		// Make a copy of the spec with a count of 0 so that the handle overflow logic is accurate.
-		FGameplayEffectSpec SpecCopy = Spec;
-		SpecCopy.SetStackCount(0);
-		// Account for applying multiple stacks in our initial application.
-		if (!HandleActiveGameplayEffectStackOverflow(*AppliedActiveGE, SpecCopy, Spec, InPredictionKey))
+		// Account for applying multiple stacks in our initial application. Only treat this as an overflow
+		// if the initial application actually exceeds the stack limit, mirroring the existing-stack path above.
+		const int32 StackLimit = Spec.Def->StackLimitCount;
+		const bool bWillOverflowStacks = StackLimit > 0 && Spec.GetStackCount() > StackLimit && HasActiveGameplayEffectOverflowBehavior(EActiveGameplayEffectOverflowBehavior::HandleOverflowingStacksAlways);
+		if (bWillOverflowStacks)
 		{
-			UE_VLOG_UELOG(Owner, LogGameplayEffects, Log, TEXT("Application of %s denied (StackLimit)"), *Spec.ToSimpleString());
-			
-			return nullptr;
+			// Make a copy of the spec with a count of 0 so that the handle overflow logic is accurate.
+			FGameplayEffectSpec SpecCopy = Spec;
+			SpecCopy.SetStackCount(0);
+			if (!HandleActiveGameplayEffectStackOverflow(*AppliedActiveGE, SpecCopy, Spec, InPredictionKey))
+			{
+				UE_VLOG_UELOG(Owner, LogGameplayEffects, Log, TEXT("Application of %s denied (StackLimit)"), *Spec.ToSimpleString());
+
+				return nullptr;
+			}
 		}
 		
-		if (Spec.Def->StackLimitCount > 0)
+		if (StackLimit > 0)
 		{
-			NewStackCount = FMath::Min(NewStackCount, Spec.Def->StackLimitCount);
+			NewStackCount = FMath::Min(NewStackCount, StackLimit);
 		}
 		
 		AppliedActiveGE->Spec.SetStackCount(NewStackCount);
@@ -4855,7 +4800,7 @@ bool FActiveGameplayEffectsContainer::InternalRemoveActiveGameplayEffect(int32 I
 		if (!bIsNetAuthority && Effect.PredictionKey.IsLocalClientKey() && Effect.PredictionKey.WasReceived() == false)
 		{
 			// This was an effect that we predicted. Don't invoke GameplayCue event if we have another GameplayEffect that shares the same predictionkey and was received from the server
-			if (HasReceivedEffectWithPredictedKey(Effect.PredictionKey))
+			if (HasReceivedEffectOfClassWithPredictedKey(Effect.PredictionKey, Effect.Spec.Def.GetClass()))
 			{
 				bShouldInvokeGameplayCueEvent = false;
 			}
@@ -5310,6 +5255,8 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 void FActiveGameplayEffectsContainer::Uninitialize()
 {
+	using namespace UE::GameplayEffect;
+
 	UWorld* World = IsValid(Owner) ? Owner->GetWorld() : nullptr;
 	for (FActiveGameplayEffect& CurEffect : this)
 	{
@@ -5329,6 +5276,59 @@ void FActiveGameplayEffectsContainer::Uninitialize()
 		}
 	}
 	ensure(CustomMagnitudeClassDependencies.Num() == 0);
+
+	// Free any pending gameplay effects still in the queue. This is a safety net: DecrementLock drains the pending
+	// list at the end of every scope lock, so it is normally empty here. Done in Uninitialize rather than the
+	// destructor because UActorComponent::BeginDestroy guarantees this runs while the Owner is still resident, whereas
+	// the destructor runs during the GC purge phase where the Owner's memory may already be freed.
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	if (CVarFixAllPendingGameplayEffectsHeadNextsAtTeardown.GetValueOnAnyThread())
+	{
+		if (HasActiveGameplayEffectFix(EActiveGameplayEffectFix::CleanupAllPendingActiveGEs))
+		{
+			while (PendingGameplayEffectHead)
+			{
+				DeletePendingActiveGameplayEffect();
+			}
+		}
+		else
+		{
+			DeletePendingActiveGameplayEffect();
+		}
+	}
+	else
+	{
+		if (!ensureAlwaysMsgf(!PendingGameplayEffectHead || PendingGameplayEffectHead != PendingGameplayEffectHead->PendingNext, TEXT("Pending Gameplay Effect Head is pointing to the same location as Pending Next this shouldn't happen'")))
+		{
+			ensure(HasActiveGameplayEffectFix(EActiveGameplayEffectFix::OmitPendingNextOnCopy));
+
+			if (CVarFixPendingGameplayEffectHeadNextAtTeardown.GetValueOnAnyThread())
+			{
+				// setting next to null so that we don't call delete on the same memory twice in the code below
+				PendingGameplayEffectHead->PendingNext = nullptr;
+			}
+		}
+
+		if (HasActiveGameplayEffectFix(EActiveGameplayEffectFix::CleanupAllPendingActiveGEs))
+		{
+			while (PendingGameplayEffectHead)
+			{
+				FActiveGameplayEffect* Next = PendingGameplayEffectHead->PendingNext;
+				delete PendingGameplayEffectHead;
+				PendingGameplayEffectHead = Next;
+			}
+		}
+		else
+		{
+			if (PendingGameplayEffectHead)
+			{
+				FActiveGameplayEffect* Next = PendingGameplayEffectHead->PendingNext;
+				delete PendingGameplayEffectHead;
+				PendingGameplayEffectHead = Next;
+			}
+		}
+	}
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 
 bool FActiveGameplayEffectsContainer::IsServerWorldTimeAvailable() const
@@ -5746,6 +5746,19 @@ bool FActiveGameplayEffectsContainer::HasReceivedEffectWithPredictedKey(FPredict
 	for (const FActiveGameplayEffect& Effect : this)
 	{
 		if (Effect.PredictionKey == PredictionKey && Effect.PredictionKey.WasReceived() == true)
+		{
+			return true;
+		}
+	}
+
+	return false;
+}
+
+bool FActiveGameplayEffectsContainer::HasReceivedEffectOfClassWithPredictedKey(FPredictionKey PredictionKey, TSubclassOf<UGameplayEffect> EffectToCheck) const
+{
+	for (const FActiveGameplayEffect& Effect : this)
+	{
+		if (Effect.PredictionKey == PredictionKey && Effect.Spec.Def == EffectToCheck.GetDefaultObject() && Effect.PredictionKey.WasReceived() == true)
 		{
 			return true;
 		}
@@ -6524,5 +6537,3 @@ FScopedActiveGameplayEffectLock::~FScopedActiveGameplayEffectLock()
 }
 
 #undef LOCTEXT_NAMESPACE
-
-

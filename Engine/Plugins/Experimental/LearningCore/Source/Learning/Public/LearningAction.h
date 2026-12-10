@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -464,12 +465,6 @@ namespace UE::Learning::Action
 		FObjectElement Element;
 	};
 
-	struct FObjectFlowMatchingParameters
-	{
-		// Flow matching float action values
-		TArrayView<const float> Values;
-	};
-
 	/**
 	 * Action Object
 	 *
@@ -490,7 +485,6 @@ namespace UE::Learning::Action
 		UE_API FObjectElement CreateOrInclusive(const FObjectOrInclusiveParameters Parameters, const FName Tag = NAME_None);
 		UE_API FObjectElement CreateArray(const FObjectArrayParameters Parameters, const FName Tag = NAME_None);
 		UE_API FObjectElement CreateEncoding(const FObjectEncodingParameters Parameters, const FName Tag = NAME_None);
-		UE_API FObjectElement CreateFlowMatching(const FObjectFlowMatchingParameters Parameters, const FName Tag = NAME_None);
 
 		UE_API FObjectContinuousParameters GetContinuous(const FObjectElement Element) const;
 		UE_API FObjectDiscreteExclusiveParameters GetDiscreteExclusive(const FObjectElement Element) const;
@@ -502,7 +496,6 @@ namespace UE::Learning::Action
 		UE_API FObjectOrInclusiveParameters GetOrInclusive(const FObjectElement Element) const;
 		UE_API FObjectArrayParameters GetArray(const FObjectElement Element) const;
 		UE_API FObjectEncodingParameters GetEncoding(const FObjectElement Element) const;
-		UE_API FObjectFlowMatchingParameters GetFlowMatching(const FObjectElement Element) const;
 
 		// Checks if the given element is valid
 		UE_API bool IsValid(const FObjectElement Element) const;
@@ -721,7 +714,49 @@ namespace UE::Learning::Action
 	};
 
 	/**
-	 * Gets a hash value representing object compatibility between schemas i.e. if objects from one schema can be used by objects expecting another 
+	 * Copies an action schema element, along with all of its sub-elements, from one schema into another and returns the new element created in the
+	 * output schema. The input and output schemas must be different objects.
+	 *
+	 * @param OutSchema					Schema to create the copied element in
+	 * @param InSchema					Schema containing the element to copy
+	 * @param InSchemaElement			Element to copy
+	 * @returns							The new element created in OutSchema
+	 */
+	UE_API FSchemaElement CopySchemaElement(
+		FSchema& OutSchema,
+		const FSchema& InSchema,
+		const FSchemaElement InSchemaElement);
+
+	/**
+	 * Copies an action object element, along with all of its sub-elements, from one object into another and returns the new element created in the
+	 * output object. The input and output objects must be different objects.
+	 *
+	 * @param OutObject					Object to create the copied element in
+	 * @param InObject					Object containing the element to copy
+	 * @param InObjectElement			Element to copy
+	 * @returns							The new element created in OutObject
+	 */
+	UE_API FObjectElement CopyObjectElement(
+		FObject& OutObject,
+		const FObject& InObject,
+		const FObjectElement InObjectElement);
+
+	/**
+	 * Copies an action modifier element, along with all of its sub-elements, from one modifier into another and returns the new element created in
+	 * the output modifier. The input and output modifiers must be different objects.
+	 *
+	 * @param OutModifier				Modifier to create the copied element in
+	 * @param InModifier				Modifier containing the element to copy
+	 * @param InModifierElement			Element to copy
+	 * @returns							The new element created in OutModifier
+	 */
+	UE_API FModifierElement CopyModifierElement(
+		FModifier& OutModifier,
+		const FModifier& InModifier,
+		const FModifierElement InModifierElement);
+
+	/**
+	 * Gets a hash value representing object compatibility between schemas i.e. if objects from one schema can be used by objects expecting another
 	 * schema. This is not a cryptographic hash, and so `AreSchemaObjectsCompatible` should still be used as the ultimate source of truth.
 	 * This function returns an int32 so that it can be used in blueprints.
 	 * 

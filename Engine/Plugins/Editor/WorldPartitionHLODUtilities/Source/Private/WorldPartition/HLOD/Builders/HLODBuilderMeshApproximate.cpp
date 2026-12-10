@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "WorldPartition/HLOD/Builders/HLODBuilderMeshApproximate.h"
 #include "WorldPartition/HLOD/HLODHashBuilder.h"
@@ -91,6 +92,18 @@ TArray<UActorComponent*> UHLODBuilderMeshApproximate::Build(const FHLODBuildCont
 	{
 		Options.BakeMaterial = GEngine->DefaultFlattenMaterial;
 	}
+
+	// Mesh approximate bakes emissive as an HDR texture; skip if the material has no matching HDR slot.
+	if (Options.bBakeEmissive)
+	{
+		UTexture* UnusedTexture = nullptr;
+		if (!Options.BakeMaterial->GetTextureParameterValue(FMaterialParameterInfo(TEXT("EmissiveHDRTexture")), UnusedTexture))
+		{
+			UE_LOGF(LogHLODBuilder, Warning, "HLOD Approximate: BakeMaterial %ls does not expose an 'EmissiveHDRTexture' parameter; skipping emissive bake.", *GetNameSafe(Options.BakeMaterial));
+			Options.bBakeEmissive = false;
+		}
+	}
+
 	Options.BaseColorTexParamName = FName(FMaterialUtilities::GetFlattenMaterialTextureName(EFlattenMaterialProperties::Diffuse, Options.BakeMaterial));
 	Options.NormalTexParamName = FName(FMaterialUtilities::GetFlattenMaterialTextureName(EFlattenMaterialProperties::Normal, Options.BakeMaterial));
 	Options.MetallicTexParamName = FName(FMaterialUtilities::GetFlattenMaterialTextureName(EFlattenMaterialProperties::Metallic, Options.BakeMaterial));

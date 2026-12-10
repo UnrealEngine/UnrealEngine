@@ -1,8 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
 #include "CoreMinimal.h"
+#include "ShadowDepthCaptureView.h"
 #include "SceneExtensions.h"
 #include "SceneManagement.h"
 #include "SceneRendering.h"
@@ -13,6 +15,13 @@ class FScenePreUpdateChangeSet;
 class FScenePostUpdateChangeSet;
 class FSceneUniformBuffer;
 
+// CSM shadow depth reuse CVars (defined in ShadowSetup.cpp)
+extern TAutoConsoleVariable<bool> CVarCSMShadowDepthReuse;
+extern TAutoConsoleVariable<int32> CVarCSMShadowDepthReuseSeparateDynamic;
+extern TAutoConsoleVariable<int32> CVarCSMShadowDepthReuseDynamicCascadeMask;
+extern TAutoConsoleVariable<int32> CVarCSMShadowDepthReuseInterval;
+extern TAutoConsoleVariable<int32> CVarCSMShadowDepthReuseDynamicInterval;
+extern TAutoConsoleVariable<int32> CVarCSMShadowDepthReuseFarInterval;
 
 /**
  * Cached shadow map data for whole-scene shadows (CSM, point, spot).
@@ -51,6 +60,60 @@ public:
 };
 
 /**
+ * Captured-view freeze state for the CSM shadow-depth capture flow. One entry per directional
+ * light that has an active capture (or has had one and is now in the frozen reuse phase).
+ *
+ * Lifecycle:
+ *   SetCapturedView    : CapturedView.IsSet() == true,  bShadowDepthFrozen = false  (capture queued)
+ *   NotifyCSMDepthRendered (called by ShadowDepthRendering after a successful CSM atlas write):
+ *                        CapturedView.Reset(),          bShadowDepthFrozen = true   (now frozen)
+ *   ClearCapturedView  : entry removed
+ */
+class FShadowDepthCaptureState
+{
+public:
+	TOptional<FShadowDepthCaptureView> CapturedView;
+	bool bShadowDepthFrozen = false;
+};
+
+/**
+ * Per-cascade depth reuse data for CSM shadow depth amortization.
+ */
+class FCSMDepthReuse
+{
+public:
+	bool bHasEverRendered;
+	uint32 PreviousRenderDepthFrameNumber;
+	FShadowMapRenderTargetsRefCounted PreviousAtlas;
+	FMatrix44f TranslatedWorldToClipInnerMatrix;
+	FMatrix44f TranslatedWorldToClipOuterMatrix;
+	float MaxSubjectZ;
+	float MinSubjectZ;
+	FVector PreShadowTranslation;
+	uint32 X;
+	uint32 Y;
+	float FrozenSplitFar;
+	float FrozenSplitNear;
+	float FrozenFadePlaneOffset;
+	float FrozenFadePlaneLength;
+	FVector FrozenViewOrigin;
+	FVector FrozenViewForward;
+
+	FCSMDepthReuse()
+		: bHasEverRendered(false)
+		, PreviousRenderDepthFrameNumber(0)
+		, X(0)
+		, Y(0)
+		, FrozenSplitFar(0.0f)
+		, FrozenSplitNear(0.0f)
+		, FrozenFadePlaneOffset(0.0f)
+		, FrozenFadePlaneLength(0.0f)
+		, FrozenViewOrigin(FVector::ZeroVector)
+		, FrozenViewForward(FVector::ZeroVector)
+	{}
+};
+
+/**
  * Scene extension for Cascaded Shadow Map (CSM) state management.
  * This extension owns all persistent CSM-related state.
  */
@@ -76,27 +139,32 @@ public:
 	int64 GetCachedWholeSceneShadowMapsSize() const;
 
 	/**
-	 * Get cached shadow map data array for a light, or nullptr if not found.
+	 * Cached shadow map accessors. All const-qualified since the underlying data is mutable cache state.
 	 */
-	TArray<FCachedShadowMapData>* GetCachedShadowMapDatas(FLightSceneId LightID);
-	const TArray<FCachedShadowMapData>* GetCachedShadowMapDatas(FLightSceneId LightID) const;
+	TArray<FCachedShadowMapData>* GetCachedShadowMapDatas(FLightSceneId LightId) const;
+	FCachedShadowMapData& GetCachedShadowMapDataRef(FLightSceneId LightId, int32 ShadowMapIndex = 0) const;
+	const FCachedShadowMapData* GetCachedShadowMapData(FLightSceneId LightId, int32 ShadowMapIndex = 0) const;
+	TMap<FLightSceneId, TArray<FCachedShadowMapData>>& GetAllCachedShadowMaps() const { return CachedShadowMaps; }
 
 	/**
-	 * Get cached shadow map data for a light at a specific index (checked slow).
+	 * CSM depth reuse accessors. All const-qualified since the underlying data is mutable cache state.
 	 */
-	FCachedShadowMapData& GetCachedShadowMapDataRef(FLightSceneId LightID, int32 ShadowMapIndex = 0);
-	const FCachedShadowMapData& GetCachedShadowMapDataRef(FLightSceneId LightID, int32 ShadowMapIndex = 0) const;
+	TArray<FCSMDepthReuse>* GetCSMDepthReuseData(FLightSceneId LightId) const;
+	FCSMDepthReuse& GetCSMDepthReuseRef(FLightSceneId LightId, int32 ShadowMapIndex = 0) const;
+	const FCSMDepthReuse* GetCSMDepthReuse(FLightSceneId LightId, int32 ShadowMapIndex = 0) const;
+	TMap<FLightSceneId, TArray<FCSMDepthReuse>>& GetAllCSMDepthReuseData() const { return CSMDepthReuseData; }
 
 	/**
-	 * Get cached shadow map data for a light at a specific index, or nullptr if invalid.
+	 * Per-light tracking of previous dynamic cascade mask for invalidation on change.
 	 */
-	const FCachedShadowMapData* GetCachedShadowMapData(FLightSceneId LightID, int32 ShadowMapIndex = 0) const;
+	int32* GetPreviousDynamicCascadeMask(FLightSceneId LightId) const;
+	void SetPreviousDynamicCascadeMask(FLightSceneId LightId, int32 Mask) const;
 
-	/**
-	 * Get the map of all cached shadow maps (mutable).
-	 */
-	TMap<FLightSceneId, TArray<FCachedShadowMapData>>& GetAllCachedShadowMaps() { return CachedShadowMaps; }
-	const TMap<FLightSceneId, TArray<FCachedShadowMapData>>& GetAllCachedShadowMaps() const { return CachedShadowMaps; }
+	const FShadowDepthCaptureView* GetCapturedView(FLightSceneId LightId) const;
+	bool IsShadowDepthFrozen(FLightSceneId LightId) const;
+	void SetCapturedView(FLightSceneId LightId, const FShadowDepthCaptureView& View) const;
+	void ClearCapturedView(FLightSceneId LightId) const;
+	void NotifyCSMDepthRendered(FLightSceneId LightId) const;
 
 private:
 	class FUpdater : public ISceneExtensionUpdater
@@ -115,6 +183,15 @@ private:
 
 	friend class FUpdater;
 
-	/** Map from light id to the cached shadowmap data for that light. */
-	TMap<FLightSceneId, TArray<FCachedShadowMapData>> CachedShadowMaps;
+	/** Map from light id to the cached shadowmap data for that light. Mutable as this is cache state modified during rendering. */
+	mutable TMap<FLightSceneId, TArray<FCachedShadowMapData>> CachedShadowMaps;
+
+	/** Map from light id to per-cascade depth reuse data. Mutable as this is cache state modified during rendering. */
+	mutable TMap<FLightSceneId, TArray<FCSMDepthReuse>> CSMDepthReuseData;
+
+	/** Map from light id to the previously applied dynamic cascade mask, for invalidation on change. */
+	mutable TMap<FLightSceneId, int32> PreviousDynamicCascadeMaskPerLight;
+
+	/** Mutable: render-thread accessors mutate cache state through const member functions. */
+	mutable TMap<FLightSceneId, FShadowDepthCaptureState> CapturedViewStatePerLight;
 };

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "GeometryScript/ListUtilityFunctions.h"
 #include "VectorTypes.h"
@@ -60,7 +61,10 @@ void UGeometryScriptLibrary_ListUtilityFunctions::ConvertArrayToIndexList(const 
 void UGeometryScriptLibrary_ListUtilityFunctions::DuplicateIndexList(FGeometryScriptIndexList IndexList, FGeometryScriptIndexList& DuplicateList)
 {
 	DuplicateList.Reset(IndexList.IndexType);
-	*DuplicateList.List = *IndexList.List;
+	if (IndexList.List.IsValid())
+	{
+		*DuplicateList.List = *IndexList.List;
+	}
 }
 
 void UGeometryScriptLibrary_ListUtilityFunctions::ClearIndexList(FGeometryScriptIndexList& IndexList, int ClearValue)
@@ -162,7 +166,10 @@ void UGeometryScriptLibrary_ListUtilityFunctions::ConvertArrayToScalarList(const
 void UGeometryScriptLibrary_ListUtilityFunctions::DuplicateScalarList(FGeometryScriptScalarList ScalarList, FGeometryScriptScalarList& DuplicateList)
 {
 	DuplicateList.Reset();
-	*DuplicateList.List = *ScalarList.List;
+	if (ScalarList.List.IsValid())
+	{
+		*DuplicateList.List = *ScalarList.List;
+	}
 }
 
 void UGeometryScriptLibrary_ListUtilityFunctions::ClearScalarList(FGeometryScriptScalarList& ScalarList, double ClearValue)
@@ -226,7 +233,10 @@ void UGeometryScriptLibrary_ListUtilityFunctions::ConvertArrayToVectorList(const
 void UGeometryScriptLibrary_ListUtilityFunctions::DuplicateVectorList(FGeometryScriptVectorList VectorList, FGeometryScriptVectorList& DuplicateList)
 {
 	DuplicateList.Reset();
-	*DuplicateList.List = *VectorList.List;
+	if (VectorList.List.IsValid())
+	{
+		*DuplicateList.List = *VectorList.List;
+	}
 }
 
 void UGeometryScriptLibrary_ListUtilityFunctions::ClearVectorList(FGeometryScriptVectorList& VectorList, FVector ClearValue)
@@ -287,7 +297,10 @@ void UGeometryScriptLibrary_ListUtilityFunctions::ConvertArrayToUVList(const TAr
 void UGeometryScriptLibrary_ListUtilityFunctions::DuplicateUVList(FGeometryScriptUVList UVList, FGeometryScriptUVList& DuplicateList)
 {
 	DuplicateList.Reset();
-	*DuplicateList.List = *UVList.List;
+	if (UVList.List.IsValid())
+	{
+		*DuplicateList.List = *UVList.List;
+	}
 }
 
 void UGeometryScriptLibrary_ListUtilityFunctions::ClearUVList(FGeometryScriptUVList& UVList, FVector2D ClearUV)
@@ -351,7 +364,10 @@ void UGeometryScriptLibrary_ListUtilityFunctions::ConvertArrayToColorList(const 
 void UGeometryScriptLibrary_ListUtilityFunctions::DuplicateColorList(FGeometryScriptColorList ColorList, FGeometryScriptColorList& DuplicateList)
 {
 	DuplicateList.Reset();
-	*DuplicateList.List = *ColorList.List;
+	if (ColorList.List.IsValid())
+	{
+		*DuplicateList.List = *ColorList.List;
+	}
 }
 
 void UGeometryScriptLibrary_ListUtilityFunctions::ClearColorList(FGeometryScriptColorList& ColorList, FLinearColor ClearColor)

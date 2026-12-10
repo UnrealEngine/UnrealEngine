@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "GameFeatureVersePathMapperCommandlet.h"
 #include "AssetRegistry/IAssetRegistry.h"
@@ -207,21 +208,38 @@ namespace GameFeatureVersePathMapper
 
 		FString Resolve(const FStringView& PluginName, const FString& ChunkPattern)
 		{
+			return Resolve(PluginName, MakeArrayView(&ChunkPattern, 1));
+		}
+
+		// Tries each candidate chunk pattern in order and returns the first install bundle it matches.
+		// Named chunks supply more than one candidate so a name written with or without the wrapping
+		// delimiter both resolve.
+		FString Resolve(const FStringView& PluginName, TConstArrayView<FString> ChunkPatterns)
+		{
 			FString InstallBundleName = UGameFeaturesSubsystem::Get().GetInstallBundleName(PluginName);
-			if (InstallBundleName.IsEmpty() && !ChunkPattern.IsEmpty())
+			if (!InstallBundleName.IsEmpty())
 			{
+				return InstallBundleName;
+			}
+
+			for (const FString& ChunkPattern : ChunkPatterns)
+			{
+				if (ChunkPattern.IsEmpty())
+				{
+					continue;
+				}
 				{
 					UE::TReadScopeLock ReadLock(CachedRegexMatchLock);
 					if (FString* CachedInstallBundleName = RegexMatchCache.Find(ChunkPattern))
 					{
-						InstallBundleName = *CachedInstallBundleName;
-						return InstallBundleName;
+						return *CachedInstallBundleName;
 					}
 				}
 				if (InstallBundleUtil::MatchBundleRegex(BundleRegexList, ChunkPattern, InstallBundleName))
 				{
 					UE::TWriteScopeLock WriteLock(CachedRegexMatchLock);
 					RegexMatchCache.Add(ChunkPattern, InstallBundleName);
+					return InstallBundleName;
 				}
 			}
 
@@ -277,6 +295,11 @@ namespace GameFeatureVersePathMapper
 		}
 
 		return ChunkPatternFormat;
+	}
+
+	static FString GetNamedChunkPatternFormat()
+	{
+		return FString::Printf(TEXT("chunk%c{Chunk}%c.pak"), NAMED_PAK_CHUNK_DELIMITER_CHAR, NAMED_PAK_CHUNK_DELIMITER_CHAR);
 	}
 
 	static FString GetChunkPattern(const FString& ChunkPatternFormat, const FString& ChunkName)
@@ -694,22 +717,18 @@ namespace GameFeatureVersePathMapper
 		// cooked editor assumed all plugins will be file type.
 		if (TargetPlatform == nullptr && bHasCookedData)
 		{
-			static FGameFeatureVersePathLookup BinaryLookup = []()
+			FGameFeatureVersePathLookup BinaryLookup;
+			const FString BinaryPath = GetVerseLookupBinaryPath();
+			TArray<uint8> FileData;
+			if (FFileHelper::LoadFileToArray(FileData, *BinaryPath, FILEREAD_Silent))
+			{
+				FMemoryReader MemoryReader(FileData, true);
+				if (SerializeLookupBinary(MemoryReader, BinaryLookup))
 				{
-					FGameFeatureVersePathLookup ReturnBinaryLookup;
-					const FString BinaryPath = GetVerseLookupBinaryPath();
-					TArray<uint8> FileData;
-					if (FFileHelper::LoadFileToArray(FileData, *BinaryPath, FILEREAD_Silent))
-					{
-						FMemoryReader MemoryReader(FileData, true);
-						if (SerializeLookupBinary(MemoryReader, ReturnBinaryLookup))
-						{
-							UE_LOGFMT(LogGameFeatureVersePathMapper, Log, "BuildLookup: loaded from binary '{Path}'", BinaryPath);
-						}
-						UE_LOGFMT(LogGameFeatureVersePathMapper, Log, "BuildLookup: failed to deserialize binary '{Path}', falling back to AR scan", BinaryPath);
-					}
-					return ReturnBinaryLookup;
-				}();
+					UE_LOGFMT(LogGameFeatureVersePathMapper, Log, "BuildLookup: loaded from binary '{Path}'", BinaryPath);
+				}
+				UE_LOGFMT(LogGameFeatureVersePathMapper, Log, "BuildLookup: failed to deserialize binary '{Path}', falling back to AR scan", BinaryPath);
+			}
 			if (BinaryLookup.GfpInfoMap.Num() > 0)
 			{
 				return BinaryLookup;
@@ -732,7 +751,7 @@ namespace GameFeatureVersePathMapper
 
 		TMap<int32, FString> ChunkIdStringOverride;
 		UAssetManager::Get().GetPakChunkIdToStringMapping(IniPlatformName, ChunkIdStringOverride);
-		const FString NamedChunkPatternFormat = FString::Printf(TEXT("chunk%c{Chunk}%c.pak"), NAMED_PAK_CHUNK_DELIMITER_CHAR, NAMED_PAK_CHUNK_DELIMITER_CHAR);
+		const FString NamedChunkPatternFormat = GetNamedChunkPatternFormat();
 
 		FString TargetPlatformName = TargetPlatform ? TargetPlatform->IniPlatformName() : FPlatformMisc::GetUBTPlatform();
 		if (TargetPlatformName.Equals(TEXT("Windows"), ESearchCase::IgnoreCase))
@@ -841,15 +860,15 @@ namespace GameFeatureVersePathMapper
 				else
 				{
 					const bool bIsChunkAlwaysResident = bPlatformChunksAreAlwaysResident;
-					FString ChunkPattern;
+					TArray<FString, TInlineAllocator<2>> ChunkPatterns;
 					if (bIsChunkAlwaysResident)
 					{
-						// pass. ChunkPattern is empty.
+						// pass. ChunkPatterns is empty.
 					}
 					else if (ChunkIdStringOverride.Contains(ChunkOrBundle.ChunkOrBundle.Get<int32>()))
 					{
 						FString NamedChunkStr = Plugin->GetName();
-						
+
 						TSharedPtr<FJsonObject> ObjectPtr;
 						FString FileContents;
 						const FString& PluginDescriptorFilename = Plugin->GetDescriptorFileName();
@@ -865,14 +884,18 @@ namespace GameFeatureVersePathMapper
 								}
 							}
 						}
-						
-						ChunkPattern = GetChunkPattern(NamedChunkPatternFormat, NamedChunkStr);
+
+						// A named chunk's filename no longer has to wrap the name in the delimiter, so try
+						// the undelimited form (chunk<Name>.pak) alongside the legacy wrapped form
+						// (chunk-<Name>-.pak); whichever the install-bundle config uses will match.
+						ChunkPatterns.Add(GetChunkPattern(ChunkPatternFormat, NamedChunkStr));
+						ChunkPatterns.Add(GetChunkPattern(NamedChunkPatternFormat, NamedChunkStr));
 					}
 					else
 					{
-						ChunkPattern = GetChunkPattern(ChunkPatternFormat, ChunkOrBundle.ChunkOrBundle.Get<int32>());
+						ChunkPatterns.Add(GetChunkPattern(ChunkPatternFormat, ChunkOrBundle.ChunkOrBundle.Get<int32>()));
 					}
-					InstallBundleName = bIsChunkAlwaysResident ? FString() : InstallBundleResolver.Resolve(PluginNameView, ChunkPattern);
+					InstallBundleName = bIsChunkAlwaysResident ? FString() : InstallBundleResolver.Resolve(PluginNameView, ChunkPatterns);
 				}
 
 				const FString DescriptorFileName = FPaths::CreateStandardFilename(Plugin->GetDescriptorFileName());

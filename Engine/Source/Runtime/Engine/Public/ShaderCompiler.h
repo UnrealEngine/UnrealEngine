@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 	ShaderCompiler.h: Platform independent shader compilation definitions.
@@ -1609,6 +1610,22 @@ extern ENGINE_API void RecompileShadersForRemote(FShaderRecompileData& Args, con
 /** Frees resources and finalizes artifacts created during the cook of the given platforms. */
 extern ENGINE_API void ShutdownShaderCompilers(TConstArrayView<const ITargetPlatform*> TargetPlatforms);
 
+/**
+ * Opts in to late shader registration (see GAllowLateShaderRegistration in ShaderCore.h), for hosts that load modules when a
+ * workload needs them. Call before RHI initialization. Shader data a module registers late is committed as the module
+ * loads. In a process that can render, its global shaders are fetched or compiled before StartupModule, or for a source
+ * directory the module maps in StartupModule, once that is mapped; binaries loaded without a module load event are only
+ * processed at the end of the frame, and modules started while another is being processed are waited for afterwards.
+ * Materials recompile when first drawn with a late type, so fetch late material shaders through FMaterial::TryGetShaders:
+ * until the recompile, a shader map without the type counts as complete and the fatal-if-missing GetShader path asserts.
+ * Only rendering resources gain late types: shader maps cached for cooking or other platforms, and materials without a
+ * UMaterialInterface, keep the shaders they were compiled with until they are next rebuilt.
+ * Ignored, with a warning, in processes that do not allow shader compiling.
+ * Late types are added to the engine's type lists, name maps and sorted arrays, which have no lock, when committed, and
+ * only once their shader source can be read. Load late modules on the game thread while no other thread reads them: no
+ * rendering or asynchronous shader map loading in flight. The end-of-frame commit flushes both first.
+ */
+extern ENGINE_API void EnableLateShaderRegistration();
 #endif // WITH_EDITOR
 
 extern ENGINE_API void CompileGlobalShaderMap(bool bRefreshShaderMap=false);

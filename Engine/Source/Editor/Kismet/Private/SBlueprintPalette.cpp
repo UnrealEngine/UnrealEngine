@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "SBlueprintPalette.h"
 
@@ -1444,9 +1445,9 @@ void SBlueprintPaletteItem::Construct(const FArguments& InArgs, FCreateWidgetFor
 								SNew(SImage)
 									.Image(FAppStyle::Get().GetBrush("MainFrame.AddCodeToProject"))
 									.IsEnabled(!bIsOptional) // make grey to differentiate between optional and required
-									.ToolTipText(bIsOptional
-										? LOCTEXT("CppBindWidgetOptionalTooltip", "Widget marked with BindWidgetOptional in native.")
-										: LOCTEXT("CppBindWidgetTooltip", "Widget marked with BindWidget in native."))
+								.ToolTipText(bIsOptional
+									? LOCTEXT("CppBindWidgetOptionalTooltip", "Widget marked with BindWidgetOptional.")
+									: LOCTEXT("CppBindWidgetTooltip", "Widget marked with BindWidget."))
 							];
 					}
 				}

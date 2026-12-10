@@ -1,10 +1,13 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "RigVMModel/RigVMControllerActions.h"
 #include "Serialization/MemoryReader.h"
 #include "Serialization/MemoryWriter.h"
 #include "Algo/Transform.h"
 #include "UObject/Package.h"
+#include "RigVMCore/RigVMScriptErrors.h"
+#include "RigVMDeveloperModule.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(RigVMControllerActions)
 
@@ -91,16 +94,20 @@ bool URigVMActionStack::CloseUndoBracket(URigVMController* InController)
 	{
 		return true;
 	}
-	if (ensure(BracketActions.Num() > 0))
+
+	if (BracketActions.IsEmpty())
 	{
-		if(BracketActions.Last()->IsEmpty())
-		{
-			return CancelUndoBracket(InController);
-		}
-		FRigVMBaseAction* Action = BracketActions.Pop();
-		EndAction(*Action);
-		delete(Action);
+		UE_RIGVM_RAISE_SCRIPT_ERROR_OR_ENSURE(TEXT("Cannot close the undo bracket. No undo bracket is open."));
+		return false;
 	}
+
+	if(BracketActions.Last()->IsEmpty())
+	{
+		return CancelUndoBracket(InController);
+	}
+	FRigVMBaseAction* Action = BracketActions.Pop();
+	EndAction(*Action);
+	delete(Action);
 	return true;
 }
 
@@ -110,7 +117,13 @@ bool URigVMActionStack::CancelUndoBracket(URigVMController* InController)
 	{
 		return true;
 	}
-	ensure(BracketActions.Num() > 0);
+
+	if (BracketActions.IsEmpty())
+	{
+		UE_RIGVM_RAISE_SCRIPT_ERROR_OR_ENSURE(TEXT("Cannot cancel the undo bracket. No undo bracket is open."));
+		return false;
+	}
+
 	FRigVMBaseAction* Action = BracketActions.Pop();
 	CancelAction(*Action);
 	delete(Action);
@@ -119,9 +132,14 @@ bool URigVMActionStack::CancelUndoBracket(URigVMController* InController)
 
 bool URigVMActionStack::Undo(URigVMController* InController)
 {
-	if (UndoActions.Num() == 0 && InController)
+	if (UndoActions.IsEmpty())
 	{
-		InController->ReportWarning(TEXT("Nothing to undo."));
+		if (InController)
+		{
+			InController->ReportWarning(TEXT("Nothing to undo."));
+		}
+
+		UE::RigVM::RaiseScriptErrorOrLog(TEXT("Cannot undo. The undo stack is empty."), LogRigVMDeveloper);
 		return false;
 	}
 
@@ -150,9 +168,14 @@ bool URigVMActionStack::Undo(URigVMController* InController)
 
 bool URigVMActionStack::Redo(URigVMController* InController)
 {
-	if (RedoActions.Num() == 0 && InController)
+	if (RedoActions.IsEmpty())
 	{
-		InController->ReportWarning(TEXT("Nothing to redo."));
+		if (InController)
+		{
+			InController->ReportWarning(TEXT("Nothing to redo."));
+		}
+
+		UE::RigVM::RaiseScriptErrorOrLog(TEXT("Cannot redo. The redo stack is empty."), LogRigVMDeveloper);
 		return false;
 	}
 
@@ -174,7 +197,7 @@ bool URigVMActionStack::Redo(URigVMController* InController)
 
 	if(InController)
 	{
-		InController->ReportAndNotifyErrorf(TEXT("Error while undoing action %s."), *Wrapper.GetAction()->Title);
+		InController->ReportAndNotifyErrorf(TEXT("Error while redoing action %s."), *Wrapper.GetAction()->Title);
 	}
 	return false;
 }
@@ -1388,6 +1411,20 @@ bool FRigVMSetPinWatchAction::Redo()
 	return FRigVMBaseAction::Redo();
 }
 
+namespace RigVMControllerActionsUtils
+{
+	// returns true if an empty string is a value the pin can actually hold.
+	// strings and wildcards allow to set an empty default, and for object pins
+	// the empty string is the serialized form of a null object reference - so
+	// undo / redo has to apply it rather than skip it.
+	static bool AllowsEmptyDefaultValue(const URigVMPin* InPin)
+	{
+		return InPin->GetCPPType() == RigVMTypeUtils::FStringType ||
+			InPin->IsWildCard() ||
+			InPin->IsUObject();
+	}
+}
+
 FRigVMSetPinDefaultValueAction::FRigVMSetPinDefaultValueAction()
 : FRigVMBaseAction(nullptr)
 , OldDefaultValueType(ERigVMPinDefaultValueType::AutoDetect)
@@ -1442,11 +1479,9 @@ bool FRigVMSetPinDefaultValueAction::Undo()
 	}
 	if (OldDefaultValue.IsEmpty())
 	{
-		// strings and wildcards allow to set an empty default
 		if(const URigVMPin* Pin = GetController()->GetGraph()->FindPin(PinPath))
 		{
-			if((Pin->GetCPPType() != RigVMTypeUtils::FStringType) &&
-				!Pin->IsWildCard())
+			if(!RigVMControllerActionsUtils::AllowsEmptyDefaultValue(Pin))
 			{
 				return true;
 			}
@@ -1466,17 +1501,9 @@ bool FRigVMSetPinDefaultValueAction::Redo()
 	bool bIsValidDefaultValue = !NewDefaultValue.IsEmpty();
 	if(!bIsValidDefaultValue)
 	{
-		// strings and wildcards allow to set an empty default
 		if(const URigVMPin* Pin = GetController()->GetGraph()->FindPin(PinPath))
 		{
-			if(Pin->GetCPPType() == RigVMTypeUtils::FStringType)
-			{
-				bIsValidDefaultValue = true;
-			}
-			else if(Pin->IsWildCard())
-			{
-				bIsValidDefaultValue = true;
-			}
+			bIsValidDefaultValue = RigVMControllerActionsUtils::AllowsEmptyDefaultValue(Pin);
 		}
 	}
 	if (bIsValidDefaultValue)
@@ -1916,6 +1943,7 @@ bool FRigVMRenameNodeAction::Redo()
 FRigVMAddExposedPinAction::FRigVMAddExposedPinAction()
 : FRigVMBaseAction(nullptr)
 , Direction(ERigVMPinDirection::Input)
+, bIsInputVariable(false)
 {
 }
 
@@ -1926,6 +1954,7 @@ FRigVMAddExposedPinAction::FRigVMAddExposedPinAction(URigVMController* InControl
 , CPPType(InPin->GetCPPType())
 , CPPTypeObjectPath()
 , DefaultValue(InPin->GetDefaultValue())
+, bIsInputVariable(InPin->IsDefinedAsInputVariable())
 {
 	if (UObject* CPPTypeObject = InPin->GetCPPTypeObject())
 	{
@@ -1939,6 +1968,8 @@ bool FRigVMAddExposedPinAction::Undo()
 	{
 		return false;
 	}
+	// A pin added for a variable the graph started reading - the reader is undone by its own action.
+	TGuardValue<bool> KeepVariableNodes(GetController()->bKeepVariableNodesOnExposedPinRemoval, bIsInputVariable);
 	return GetController()->RemoveExposedPin(*PinName, false);
 }
 
@@ -1948,7 +1979,7 @@ bool FRigVMAddExposedPinAction::Redo()
 	{
 		return false;
 	}
-	if (!GetController()->AddExposedPin(*PinName, Direction, CPPType, *CPPTypeObjectPath, DefaultValue, false).IsNone())
+	if (!GetController()->AddExposedPin(*PinName, Direction, CPPType, *CPPTypeObjectPath, DefaultValue, false, false, bIsInputVariable).IsNone())
 	{
 		return FRigVMBaseAction::Redo();
 	}
@@ -1959,6 +1990,7 @@ FRigVMRemoveExposedPinAction::FRigVMRemoveExposedPinAction()
 : FRigVMBaseAction(nullptr)
 , Direction(ERigVMPinDirection::Input)
 , PinIndex(INDEX_NONE)
+, bIsInputVariable(false)
 {
 }
 
@@ -1970,6 +2002,7 @@ FRigVMRemoveExposedPinAction::FRigVMRemoveExposedPinAction(URigVMController* InC
 , CPPTypeObjectPath()
 , DefaultValue(InPin->GetDefaultValue())
 , PinIndex(InPin->GetPinIndex())
+, bIsInputVariable(InPin->IsDefinedAsInputVariable())
 {
 	if (UObject* CPPTypeObject = InPin->GetCPPTypeObject())
 	{
@@ -1983,7 +2016,7 @@ bool FRigVMRemoveExposedPinAction::Undo()
 	{
 		return false;
 	}
-	if(!GetController()->AddExposedPin(*PinName, Direction, CPPType, *CPPTypeObjectPath, DefaultValue, false).IsNone())
+	if(!GetController()->AddExposedPin(*PinName, Direction, CPPType, *CPPTypeObjectPath, DefaultValue, false, false, bIsInputVariable).IsNone())
 	{
 		if (GetController()->SetExposedPinIndex(*PinName, PinIndex, false))
 		{
@@ -2443,7 +2476,7 @@ bool FRigVMCreateFunctionVariantAction::Undo()
 	{
 		return false;
 	}
-	return GetController()->RemoveFunctionFromLibrary(NewFunctionName);
+	return GetController()->RemoveFunctionFromLibrary(NewFunctionName, false);
 }
 
 bool FRigVMCreateFunctionVariantAction::Redo()

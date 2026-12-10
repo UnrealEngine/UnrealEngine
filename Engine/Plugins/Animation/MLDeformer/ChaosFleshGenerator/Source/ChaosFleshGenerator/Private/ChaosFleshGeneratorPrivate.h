@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -32,8 +33,6 @@ namespace UE::Chaos::FleshGenerator
 		TArray<int32> ParseFrames(const FString& FramesString);
 
 		TArray<int32> Range(int32 End);
-
-		TArray<uint32> Range(uint32 Start, uint32 End);
 
 		TOptional<TArray<int32>> GetMeshImportVertexMap(const USkinnedAsset& SkinnedMeshAsset, const UFleshAsset& FleshAsset);
 	};

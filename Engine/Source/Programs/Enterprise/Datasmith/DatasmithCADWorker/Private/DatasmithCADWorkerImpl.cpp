@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "DatasmithCADWorkerImpl.h"
 
@@ -241,7 +242,7 @@ void FDatasmithCADWorkerImpl::CheckDuration(const CADLibrary::FFileDescriptor& F
 		FPlatformProcess::Sleep(0.1f);
 		if (FPlatformTime::Cycles64() > MaxCycles)
 		{
-			UE_LOGF(LogDatasmithCADWorker, Verbose, "Time exceeded to process %ls %ls. The maximum allowed duration is %ld s", *FileToProcess.GetFileName(), *FileToProcess.GetConfiguration(), MaxDuration);
+			UE_LOGF(LogDatasmithCADWorker, Verbose, "Time exceeded to process %ls %ls. The maximum allowed duration is %lld s", *FileToProcess.GetFileName(), *FileToProcess.GetConfiguration(), MaxDuration);
 			FPlatformMisc::RequestExit(true);
 		}
 	}

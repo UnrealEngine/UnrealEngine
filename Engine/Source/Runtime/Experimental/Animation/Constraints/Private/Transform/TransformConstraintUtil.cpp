@@ -1,4 +1,5 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Transform/TransformConstraintUtil.h"
 
@@ -575,13 +576,16 @@ bool AddConstraint(UWorld* InWorld, UTransformableHandle* InParentHandle, UTrans
 		return false;
 	}
 
-	bool bSetup = !bUseDefault; 
+	bool bSetup = !bUseDefault;
 	if (bUseDefault)
 	{
-		if (UTickableTransformConstraint* CDO = InNewConstraint->GetClass()->GetDefaultObject<UTickableTransformConstraint>())
+		if (const UTickableTransformConstraint* Config = GetConfig(InNewConstraint->GetClass()))
 		{
-			bSetup = CDO->bUseCurrentOffset;
+			InNewConstraint->bUseCurrentOffset = Config->bUseCurrentOffset;
 		}
+
+		// computing the offset would discard the one provided at creation.
+		bSetup = InNewConstraint->bUseCurrentOffset;
 	}
 	else
 	{

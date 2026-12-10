@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 	LazyObjectPtr.cpp: Guid-based lazy pointer to UObject
@@ -8,6 +9,7 @@
 #include "Async/TransactionallySafeMutex.h"
 #include "Misc/CommandLine.h"
 #include "Misc/App.h"
+#include "UObject/LazyObjectPathResolver.h"
 #include "UObject/Package.h"
 #include "UObject/PropertyPortFlags.h"
 #include "UObject/UObjectAnnotation.h"
@@ -97,7 +99,7 @@ FUniqueObjectGuid FUniqueObjectGuid::GetOrCreateIDForObject(FObjectPtr ObjectPtr
 	if (!ObjectGuid.IsValid())
 	{
 #if WITH_EDITOR
-		if (GIsCookerLoadingPackage)
+		if (UE::GetIsCookerLoadingPackage())
 		{
 			UE_ASSET_LOG(LogUObjectGlobals, Warning, Object, TEXT("Creating a new object GUID for object '%s' during cooking - this asset should be resaved"), *Object->GetFullName());
 		}
@@ -209,4 +211,26 @@ void FLazyObjectPtr::ResetPIEFixups()
 	{
 		PIEGuidMap[PlayInEditorID].Reset();
 	}
+}
+
+FSoftObjectPath FLazyObjectPtr::ToSoftObjectPath() const
+{
+	const FUniqueObjectGuid& UID = GetUniqueID();
+	if (!UID.IsValid())
+	{
+		return FSoftObjectPath();
+	}
+
+	if (UObject* Live = Get())
+	{
+		return FSoftObjectPath(Live);
+	}
+
+	// TryResolve consults the GUID->path map and logs a warning if it can't resolve this valid GUID.
+	FSoftObjectPath FromMap;
+	if (FLazyObjectPathResolver::TryResolve(UID.GetGuid(), FromMap))
+	{
+		return FromMap;
+	}
+	return FSoftObjectPath();
 }

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -114,6 +115,8 @@ public:
 
 	void ClearSelection();
 
+	void SelectElementAfterRefresh(const FRigVMExplorerElementKey& InKey);
+
 	/** Returns a registry for Ed Graph Nodes that hold RigVMFunctionReferenceNodes */
 	const TSharedPtr<FRigVMEdGraphNodeRegistry>& GetEdGraphNodeFunctionRegistry() const { return EdGraphNodeFunctionRegistry; }
 
@@ -124,6 +127,12 @@ public:
 
 private:
 	bool bNeedsRefresh = true;
+
+	/** Scrolls a freshly promoted variable into view and enters rename mode, when it belongs to this editor's asset. */
+	void HandlePinPromotedToVariable(UObject* InAsset, const FName& InVariableName, bool bInIsLocal);
+
+	/** The variable row awaiting scroll-into-view and rename, serviced across two Ticks after the tree rebuilds. */
+	TOptional<FRigVMExplorerElementKey> PendingRenameKey;
 
 	FEdGraphPinType LastPinType;
 
@@ -184,6 +193,8 @@ private:
 	bool CanPasteVariable() const;
 	void OnPasteLocalVariable();
 	bool CanPasteLocalVariable() const;
+	FString GetElementCopyText(const FRigVMExplorerElementKey& InKey) const;
+	void PasteLocalVariableFromText(const FString& InText);
 
 
 

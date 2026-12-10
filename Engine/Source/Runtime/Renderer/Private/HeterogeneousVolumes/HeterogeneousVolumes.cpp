@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "HeterogeneousVolumes.h"
 #include "HeterogeneousVolumeInterface.h"
@@ -1237,9 +1238,12 @@ void FDeferredShadingSceneRenderer::RenderHeterogeneousVolumes(
 						HeterogeneousVolumes::FLODValue LODValue = HeterogeneousVolumes::CalcLOD(View, HeterogeneousVolume);
 						FIntVector LightingCacheResolution = HeterogeneousVolumes::GetLightingCacheResolution(HeterogeneousVolume, LODValue);
 						uint32 NumMips = FMath::Log2(float(FMath::Min(FMath::Min(LightingCacheResolution.X, LightingCacheResolution.Y), LightingCacheResolution.Z))) + 1;
+						// Some lighting cache passes read-modify-write this UAV, which needs typed UAV loads on its format
+						const bool bCompactLightingCache = !IsMetalPlatform(GShaderPlatformForFeatureLevel[View.FeatureLevel])
+							&& UE::PixelFormat::HasCapabilities(PF_FloatR11G11B10, EPixelFormatCapabilities::TypedUAVLoad);
 						FRDGTextureDesc LightingCacheDesc = FRDGTextureDesc::Create3D(
 							LightingCacheResolution,
-							!IsMetalPlatform(GShaderPlatformForFeatureLevel[View.FeatureLevel]) ? PF_FloatR11G11B10 : PF_FloatRGBA,
+							bCompactLightingCache ? PF_FloatR11G11B10 : PF_FloatRGBA,
 							FClearValueBinding::Black,
 							TexCreate_ShaderResource | TexCreate_UAV | TexCreate_3DTiling,
 							NumMips
@@ -1298,24 +1302,12 @@ void FDeferredShadingSceneRenderer::RenderHeterogeneousVolumes(
 						// Validate that a view state exists to store the AVSM
 						if (View.ViewState)
 						{
-							// Stash the temporary beer-law shadow map as a camera shadow if we aren't already creating one
+							// Build a camera-space Beer Shadow Map uniform buffer for compositing.
 							if (ShouldCompositeHeterogeneousVolumesWithTranslucency() &&
 								HeterogeneousVolumes::GetTranslucencyCompositingMode() == HeterogeneousVolumes::EShadowType::BeerShadowMap)
 							{
 								// Resolution
 								FIntPoint ShadowMapResolution = HeterogeneousVolumes::GetDownsampledResolution(View.ViewRect.Size(), HeterogeneousVolumes::GetDownsampleFactor());
-								FRDGBufferRef VolumetricShadowIndirectionBuffer = GSystemTextures.GetDefaultStructuredBuffer(GraphBuilder, sizeof(FAVSMIndirectionPackedData));
-								FRDGBufferRef VolumetricShadowSampleBuffer = GSystemTextures.GetDefaultStructuredBuffer(GraphBuilder, sizeof(FAVSMSamplePackedData));
-
-								ConvertBeerLawShadowMapToVolumetricShadowMap(
-									GraphBuilder,
-									View,
-									//GroupCount,
-									ShadowMapResolution,
-									HeterogeneousVolumeBeerShadowMap,
-									VolumetricShadowIndirectionBuffer,
-									VolumetricShadowSampleBuffer
-								);
 
 								// Transform
 								const FMatrix ProjectionMatrix = View.ViewMatrices.GetViewToClip();
@@ -1327,7 +1319,6 @@ void FDeferredShadingSceneRenderer::RenderHeterogeneousVolumes(
 									1.0,
 									HeterogeneousVolumes::GetMaxTraceDistance()
 								);
-								FMatrix ClipToView = ViewToClip.Inverse();
 								FMatrix ScreenMatrix = FScaleMatrix(FVector(0.5, -0.5, -0.5)) * FTranslationMatrix(FVector(0.5, 0.5, 0.5));
 
 								int32 NumShadowMatrices = 1;
@@ -1347,14 +1338,11 @@ void FDeferredShadingSceneRenderer::RenderHeterogeneousVolumes(
 									FVector4f::Zero()
 								};
 
-								// Generic data
 								int32 MaxSampleCount = 2;
 								float DownsampleFactor = HeterogeneousVolumes::GetDownsampleFactor();
 								bool bIsDirectionalLight = false;
-								FRDGBufferRef VolumetricShadowLinkedListBuffer = GSystemTextures.GetDefaultStructuredBuffer(GraphBuilder, sizeof(FAVSMLinkedListPackedData));
 
-								// Uniform buffer
-								CreateAdaptiveVolumetricShadowMapUniformBufferParameters(
+								CreateBeerShadowMapUniformBufferParameters(
 									GraphBuilder,
 									TranslatedWorldOrigin,
 									TranslatedWorldPlane,
@@ -1365,14 +1353,12 @@ void FDeferredShadingSceneRenderer::RenderHeterogeneousVolumes(
 									NumShadowMatrices,
 									MaxSampleCount,
 									bIsDirectionalLight,
-									VolumetricShadowLinkedListBuffer,
-									VolumetricShadowIndirectionBuffer,
-									VolumetricShadowSampleBuffer,
-									View.ViewState->AdaptiveVolumetricCameraMapUniformBufferParameters
+									HeterogeneousVolumeBeerShadowMap,
+									View.ViewState->BeerShadowCameraMapUniformBufferParameters
 								);
 							}
 
-							// Append beauty image and build uniform buffer
+							// Append beauty image and build uniform buffer (AVSM path)
 							if (ShouldCompositeHeterogeneousVolumesWithTranslucency() && View.ViewState->AdaptiveVolumetricCameraMapUniformBufferParameters)
 							{
 								// Append beauty image
@@ -1381,6 +1367,16 @@ void FDeferredShadingSceneRenderer::RenderHeterogeneousVolumes(
 
 								View.ViewState->AdaptiveVolumetricCameraMapUniformBuffer =
 									GraphBuilder.CreateUniformBuffer(View.ViewState->AdaptiveVolumetricCameraMapUniformBufferParameters);
+							}
+
+							// Append beauty image and build uniform buffer (BSM path)
+							if (ShouldCompositeHeterogeneousVolumesWithTranslucency() && View.ViewState->BeerShadowCameraMapUniformBufferParameters)
+							{
+								View.ViewState->BeerShadowCameraMapUniformBufferParameters->RadianceTexture = GraphBuilder.CreateSRV(HeterogeneousVolumeRadiance);
+								View.ViewState->BeerShadowCameraMapUniformBufferParameters->TextureSampler = TStaticSamplerState<SF_Bilinear, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI();
+
+								View.ViewState->BeerShadowCameraMapUniformBuffer =
+									GraphBuilder.CreateUniformBuffer(View.ViewState->BeerShadowCameraMapUniformBufferParameters);
 							}
 						}
 					}
@@ -1525,6 +1521,9 @@ class FHeterogeneousVolumesCompositeCS : public FGlobalShader
 	DECLARE_GLOBAL_SHADER(FHeterogeneousVolumesCompositeCS);
 	SHADER_USE_PARAMETER_STRUCT(FHeterogeneousVolumesCompositeCS, FGlobalShader);
 
+	class FShadowMethodDim : SHADER_PERMUTATION_INT("SHADOW_METHOD", 3);
+	using FPermutationDomain = TShaderPermutationDomain<FShadowMethodDim>;
+
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		// Scene data
 		SHADER_PARAMETER_STRUCT_REF(FViewUniformShaderParameters, View)
@@ -1536,7 +1535,7 @@ class FHeterogeneousVolumesCompositeCS : public FGlobalShader
 
 		// Transmittance structure
 		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FAdaptiveVolumetricShadowMapUniformBufferParameters, AVSM)
-		SHADER_PARAMETER(int32, bUseAVSM)
+		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FBeerShadowMapUniformBufferParameters, BeerShadowMap)
 
 		// Dispatch data
 		SHADER_PARAMETER(FIntVector, GroupCount)
@@ -1684,6 +1683,12 @@ void FDeferredShadingSceneRenderer::CompositeHeterogeneousVolumes(
 
 			// Composite
 			{
+				const bool bComposite = ShouldCompositeHeterogeneousVolumesWithTranslucency();
+				const HeterogeneousVolumes::EShadowType CompositingMode = HeterogeneousVolumes::GetTranslucencyCompositingMode();
+				const int32 ShadowMethod = bComposite
+					? (CompositingMode == HeterogeneousVolumes::EShadowType::BeerShadowMap ? 2 : 1)
+					: 0;
+
 				FIntVector GroupCount = FComputeShaderUtils::GetGroupCount(View.ViewRect.Size(), FHeterogeneousVolumesUpsampleCS::GetThreadGroupSize2D());
 				FHeterogeneousVolumesCompositeCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FHeterogeneousVolumesCompositeCS::FParameters>();
 				{
@@ -1693,9 +1698,13 @@ void FDeferredShadingSceneRenderer::CompositeHeterogeneousVolumes(
 					// Volume data
 					PassParameters->HeterogeneousVolumeRadiance = View.HeterogeneousVolumeRadiance;
 					PassParameters->HeterogeneousVolumeHoldout = View.HeterogeneousVolumeHoldout;
-					// Transmittance structure
-					PassParameters->bUseAVSM = ShouldCompositeHeterogeneousVolumesWithTranslucency();
-					PassParameters->AVSM = HeterogeneousVolumes::GetAdaptiveVolumetricCameraMapUniformBuffer(GraphBuilder, View.ViewState);
+					// Transmittance structure: bind the relevant uniform buffer for the selected method, empty otherwise.
+					PassParameters->AVSM = (ShadowMethod == 1)
+						? HeterogeneousVolumes::GetAdaptiveVolumetricCameraMapUniformBuffer(GraphBuilder, View.ViewState)
+						: HeterogeneousVolumes::CreateEmptyAdaptiveVolumetricShadowMapUniformBuffer(GraphBuilder);
+					PassParameters->BeerShadowMap = (ShadowMethod == 2)
+						? HeterogeneousVolumes::GetBeerShadowCameraMapUniformBuffer(GraphBuilder, View.ViewState)
+						: HeterogeneousVolumes::CreateEmptyBeerShadowMapUniformBuffer(GraphBuilder);
 					// Dispatch data
 					PassParameters->GroupCount = GroupCount;
 					//PassParameters->DownsampleFactor = HeterogeneousVolumes::GetDownsampleFactor();
@@ -1705,7 +1714,9 @@ void FDeferredShadingSceneRenderer::CompositeHeterogeneousVolumes(
 					PassParameters->RWColorTexture = GraphBuilder.CreateUAV(SceneTextures.Color.Target);
 				}
 
-				TShaderRef<FHeterogeneousVolumesCompositeCS> ComputeShader = View.ShaderMap->GetShader<FHeterogeneousVolumesCompositeCS>();
+				FHeterogeneousVolumesCompositeCS::FPermutationDomain PermutationVector;
+				PermutationVector.Set<FHeterogeneousVolumesCompositeCS::FShadowMethodDim>(ShadowMethod);
+				TShaderRef<FHeterogeneousVolumesCompositeCS> ComputeShader = View.ShaderMap->GetShader<FHeterogeneousVolumesCompositeCS>(PermutationVector);
 				FComputeShaderUtils::AddPass(
 					GraphBuilder,
 					RDG_EVENT_NAME("FHeterogeneousVolumesCompositeCS"),
@@ -1761,6 +1772,9 @@ namespace HeterogeneousVolumes
 			{
 				ViewState->AdaptiveVolumetricCameraMapUniformBufferParameters = nullptr;
 				DestroyAdaptiveVolumetricShadowMapUniformBuffer(ViewState->AdaptiveVolumetricCameraMapUniformBuffer);
+
+				ViewState->BeerShadowCameraMapUniformBufferParameters = nullptr;
+				DestroyBeerShadowMapUniformBuffer(ViewState->BeerShadowCameraMapUniformBuffer);
 
 				for (TPair<FLightSceneId, TRDGUniformBufferRef<FAdaptiveVolumetricShadowMapUniformBufferParameters>>& Pair : ViewState->AdaptiveVolumetricShadowMapUniformBufferMap)
 				{

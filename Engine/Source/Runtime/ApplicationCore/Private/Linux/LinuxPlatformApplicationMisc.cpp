@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Linux/LinuxPlatformApplicationMisc.h"
 #include "Null/NullPlatformApplicationMisc.h"
@@ -319,6 +320,20 @@ static int UEX11IOErrorHandler(void *userdata)
 	return 0;
 }
 
+void FLinuxPlatformApplicationMisc::ApplySDLAudioDriverHint()
+{
+	// SDL lets these environment variables override a normal-priority hint.
+	if (getenv("SDL_AUDIO_DRIVER") || getenv("SDL_AUDIODRIVER"))
+	{
+		return;
+	}
+
+	if (FParse::Param(FCommandLine::Get(), TEXT("RenderOffScreen")) || !FApp::CanEverRender() || !FApp::CanEverRenderAudio())
+	{
+		SDL_SetHint(SDL_HINT_AUDIO_DRIVER, "dummy");
+	}
+}
+
 bool FLinuxPlatformApplicationMisc::InitSDL()
 {
 	if (!GInitializedSDL)
@@ -463,7 +478,7 @@ bool FLinuxPlatformApplicationMisc::IsUsingWayland()
 	// If we haven't initialized SDL yet, then we can't say if we are using Wayland
 	if (!GInitializedSDL)
 	{
-		UE_LOGF(LogInit, Warning, "Querying IsUsingWayland before SDL is initialized");
+		UE_CLOGF(FApp::CanEverRender(), LogInit, Warning, "Querying IsUsingWayland before SDL is initialized");
 		return false;
 	}
 
@@ -516,6 +531,13 @@ bool FLinuxPlatformApplicationMisc::RequiresParentedNotifications()
 	return IsUsingWayland();
 }
 
+bool FLinuxPlatformApplicationMisc::RequiresCursorBasedTabDrag()
+{
+	// A cursor-following decorator top-level cannot be positioned on Wayland, and on X11 it takes the drag
+	// source's focus and grab, which drops the drag. Represent the drag with the cursor on both backends.
+	return true;
+}
+
 // Tracks RHI surface ownership of an SDL window so SDL_DestroyWindow can fire on an explicit
 // RHI-release signal rather than a fixed frame delay. Keyed on SDL_GetWindowID (stable for the
 // window's life, 0 after destroy) -- NOT the raw SDL_Window*, because SDL can reissue a freed
@@ -555,7 +577,7 @@ void FLinuxPlatformApplicationMisc::TearDown()
 		{
 			FScopeLock Lock(&GRHIWindowRegistryCS);
 			for (auto& Pair : GRHIWindowRegistry)
-		{
+			{
 				UE_LOGF(LogInit, Log, "TearDown: Destroying tracked window %p (refs=%d)", Pair.Value.Window, Pair.Value.RefCount);
 				SDL_DestroyWindow(Pair.Value.Window);
 			}
@@ -645,7 +667,7 @@ uint32 FLinuxPlatformApplicationMisc::AcquireWindowForRHI(void* SdlWindow)
 	// reused) pointer.
 	const Uint32 Id = SDL_GetWindowID(Window);
 	if (Id == 0)
-{
+	{
 		UE_LOGF(LogLinuxWindow, Verbose, "AcquireWindowForRHI failed with stale Window pointer");
 		return 0;
 	}
@@ -673,19 +695,19 @@ void FLinuxPlatformApplicationMisc::ReleaseWindowForRHI(uint32 WindowId)
 	FScopeLock Lock(&GRHIWindowRegistryCS);
 	FRHIWindowRegistryEntry* Entry = GRHIWindowRegistry.Find(WindowId);
 	if (Entry && Entry->RefCount > 0)
-		{
+	{
 		--Entry->RefCount;
-		}
+	}
 	UE_LOGF(LogLinuxWindow, Verbose, "ReleaseWindowForRHI id=%u refs=%d", WindowId, Entry ? Entry->RefCount : -1);
 	// Do NOT destroy here -- SDL_DestroyWindow must run on the game thread in PumpMessages.
-	}
+}
 
-void FLinuxPlatformApplicationMisc::DeferDestroyWindow(SDL_Window* Window)
-	{
+void FLinuxPlatformApplicationMisc::RequestDestroyWindow(SDL_Window* Window)
+{
 	if (!Window)
-		{
-			return;
-		}
+	{
+		return;
+	}
 
 	// Destroy() runs on the game thread while the window is still alive, so the id is valid.
 	const Uint32 Id = SDL_GetWindowID(Window);
@@ -759,7 +781,7 @@ void FLinuxPlatformApplicationMisc::PumpMessages( bool bFromMainLoop )
 		// why the old fixed-frame countdown was unsound.
 		{
 			TArray<SDL_Window*> DestroyedWindows;
-		{
+			{
 				FScopeLock Lock(&GRHIWindowRegistryCS);
 				const double Now = FPlatformTime::Seconds();
 				for (auto It = GRHIWindowRegistry.CreateIterator(); It; ++It)
@@ -789,7 +811,7 @@ void FLinuxPlatformApplicationMisc::PumpMessages( bool bFromMainLoop )
 				SDL_DestroyWindow(SDLWindow);
 			}
 		}
-		if( LinuxApplication )
+		if (LinuxApplication)
 		{
 			LinuxApplication->SaveWindowPropertiesForEventLoop();
 
@@ -864,6 +886,11 @@ float FLinuxPlatformApplicationMisc::GetDPIScaleFactorAtPoint(float X, float Y)
 
 void FLinuxPlatformApplicationMisc::ClipboardCopy(const TCHAR* Str)
 {
+	if (FGenericPlatformApplicationMisc::IsUsingInProcessClipboard())
+	{
+		FGenericPlatformApplicationMisc::InProcessClipboardCopy(Str);
+		return;
+	}
 	if (SDL_WasInit(SDL_INIT_VIDEO) && !SDL_SetClipboardText(TCHAR_TO_UTF8(Str)))
 	{
 		UE_LOGF(LogInit, Warning, "Error copying clipboard contents: %ls\n", UTF8_TO_TCHAR(SDL_GetError()));
@@ -872,6 +899,11 @@ void FLinuxPlatformApplicationMisc::ClipboardCopy(const TCHAR* Str)
 
 void FLinuxPlatformApplicationMisc::ClipboardPaste(class FString& Result)
 {
+	if (FGenericPlatformApplicationMisc::IsUsingInProcessClipboard())
+	{
+		FGenericPlatformApplicationMisc::InProcessClipboardPaste(Result);
+		return;
+	}
 	char* ClipContent;
 	ClipContent = SDL_GetClipboardText();
 

@@ -242,17 +242,8 @@
 			]
 		},
 		{
-			"Name": "SharedMemoryMedia",
+			"Name": "DisplayClusterTimeManagement",
 			"Type": "Runtime",
-			"LoadingPhase": "Default",
-			"PlatformAllowList": [
-				"Win64",
-				"Linux"
-			]
-		},
-		{
-			"Name": "SharedMemoryMediaEditor",
-			"Type": "Editor",
 			"LoadingPhase": "Default",
 			"PlatformAllowList": [
 				"Win64",
@@ -280,6 +271,10 @@
 		},
 		{
 			"Name": "ConcertSyncClient",
+			"Enabled": true
+		},
+		{
+			"Name": "DataValidation",
 			"Enabled": true
 		},
 		{
@@ -315,11 +310,19 @@
 			"Enabled": true
 		},
 		{
+			"Name": "SharedMemoryMedia",
+			"Enabled": true
+		},
+		{
 			"Name": "MediaPlayerEditor",
 			"Enabled": true
 		},
 		{
 			"Name": "MovieRenderPipeline",
+			"Enabled": true
+		},
+		{
+			"Name": "NamingTokens",
 			"Enabled": true
 		},
 		{

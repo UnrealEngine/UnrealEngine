@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "ClearQuad.h"
 #include "RenderUtils.h"
@@ -69,7 +70,7 @@ static void ClearQuadSetup(FRHICommandList& RHICmdList, int32 NumClearColors, co
 	GraphicsPSOInit.BlendState = BlendStateRHI;
 	GraphicsPSOInit.DepthStencilState = DepthStencilStateRHI;
 
-	auto* ShaderMap = GetGlobalShaderMap(GMaxRHIFeatureLevel);
+	auto* ShaderMap = GetGlobalShaderMap(GMaxRHIShaderPlatform);
 
 	// Set the new shaders
 	TShaderMapRef<TOneColorVS<true> > VertexShader(ShaderMap);

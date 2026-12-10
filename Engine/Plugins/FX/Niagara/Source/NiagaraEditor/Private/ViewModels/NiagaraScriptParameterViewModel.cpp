@@ -1,6 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "NiagaraScriptParameterViewModel.h"
+
+#include "NiagaraTrace.h"
+#include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "NiagaraEditorUtilities.h"
 #include "NiagaraTypes.h"
 #include "NiagaraNodeInput.h"
@@ -16,6 +20,8 @@ FNiagaraScriptParameterViewModel::FNiagaraScriptParameterViewModel(FNiagaraVaria
 	, CompiledVariable(InCompiledVariable)
 	, CompiledVariableOwner(InCompiledVariableOwner)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(FNiagaraScriptParameterViewModel::FNiagaraScriptParameterViewModel, NiagaraChannel);
+
 	GraphVariableOwner = &InGraphVariableOwner;
 	bool bUsingCompiledVariable = InCompiledVariable != nullptr;
 	checkf(bUsingCompiledVariable == false || InCompiledVariableOwner != nullptr, TEXT("When using a compiled variable, it's owner must not be null"));
@@ -29,6 +35,8 @@ FNiagaraScriptParameterViewModel::FNiagaraScriptParameterViewModel(FNiagaraVaria
 	: FNiagaraParameterViewModel(ParameterEditMode)
 	, GraphVariable(&InGraphVariable)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(FNiagaraScriptParameterViewModel::FNiagaraScriptParameterViewModel, NiagaraChannel);
+
 	GraphVariableOwner = &InGraphVariableOwner;
 	DebugName = GraphVariable->GetName().ToString();
 	if (InGraphVariable.IsDataInterface())
@@ -58,6 +66,8 @@ FNiagaraVariable FNiagaraScriptParameterViewModel::GetVariable() const
 
 void FNiagaraScriptParameterViewModel::Reset()
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(FNiagaraScriptParameterViewModel::Reset, NiagaraChannel);
+
 	GraphVariableOwner = nullptr;
 	GraphVariable = nullptr;
 	CompiledVariable = nullptr;
@@ -220,6 +230,8 @@ FNiagaraScriptParameterViewModel::FOnNameChanged& FNiagaraScriptParameterViewMod
 
 void FNiagaraScriptParameterViewModel::RefreshParameterValue()
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(FNiagaraScriptParameterViewModel::RefreshParameterValue, NiagaraChannel);
+
 	check(GraphVariable);
 	if (CompiledVariable != nullptr && CompiledVariable->GetType().GetStruct() == GraphVariable->GetType().GetStruct())
 	{

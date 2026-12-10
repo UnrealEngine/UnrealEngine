@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Filters/Filters/NavigationToolBuiltInFilterParams.h"
 #include "Filters/NavigationToolFilterCommands.h"
@@ -7,6 +8,7 @@
 #include "Items/NavigationToolBinding.h"
 #include "Items/NavigationToolComponent.h"
 #include "Items/NavigationToolMarker.h"
+#include "Items/NavigationToolMarkRange.h"
 #include "Items/NavigationToolSequence.h"
 #include "Items/NavigationToolTrack.h"
 #include "LevelSequence.h"
@@ -215,12 +217,13 @@ FNavigationToolBuiltInFilterParams FNavigationToolBuiltInFilterParams::CreateBin
 FNavigationToolBuiltInFilterParams FNavigationToolBuiltInFilterParams::CreateMarkerFilter()
 {
 	return FNavigationToolBuiltInFilterParams(TEXT("Marker")
-		, { UE::SequenceNavigator::FNavigationToolMarker::ID }
+		, { UE::SequenceNavigator::FNavigationToolMarker::ID
+			, UE::SequenceNavigator::FNavigationToolMarkRange::ID }
 		, { }
 		, ENavigationToolFilterMode::MatchesType
 		, nullptr
-		, LOCTEXT("MarkerFilterDisplayName", "Marker")
-		, LOCTEXT("MarkerFilterTooltip", "Marker")
+		, LOCTEXT("MarkerFilterDisplayName", "Marks and Mark Ranges")
+		, LOCTEXT("MarkerFilterTooltip", "Show marks and mark ranges")
 		, FNavigationToolFilterCommands::Get().ToggleFilter_Marker);
 }
 

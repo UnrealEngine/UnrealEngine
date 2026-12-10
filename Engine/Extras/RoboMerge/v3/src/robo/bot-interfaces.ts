@@ -1,8 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
-import { Branch, BranchArg, BranchGraphInterface, OperationResult, StompVerification, UnlockVerification } from "./branch-interfaces";
+import { Branch, BranchArg, BranchGraphInterface, OperationResult, ShelfSubmitResult, StompVerification, UnlockVerification } from "./branch-interfaces";
 import { BlockagePauseInfoMinimal, BranchStatus } from "./status-types"
 import { TickJournal } from "./tick-journal";
+import { Membership } from "./targets";
 
 
 export interface Bot {
@@ -25,13 +27,20 @@ export interface Bot {
 export interface NodeBotIPC extends BotIPC {
 	reconsider(instigator: string, changeCl: number, additionalArgs?: Partial<ReconsiderArgs>): void
 
-	createShelf(owner: string, workspace: string, changeCl: number, targetBranchName: string): OperationResult
+	checkSkip(changeCl: number, targetBranchName: string): OperationResult
+	createShelf(owner: string, workspace: string, changeCl: number, targetBranchName: string, skipAfterShelf?: boolean, ownerEmail?: string): Promise<OperationResult>
 
 	verifyStomp(changeCl: number, targetBranchName: string): Promise<StompVerification>
-	stompChanges(owner: string, changeCl: number, targetBranchName: string): Promise<OperationResult>
+	stompChanges(owner: string, changeCl: number, targetBranchName: string, ownerEmail?: string): Promise<OperationResult>
 
 	verifyUnlock(changeCl: number, targetBranchName: string): Promise<UnlockVerification>
 	unlockChanges(owner: string, changeCl: number, targetBranchName: string): Promise<OperationResult>
+
+	approveAndSubmit(owner: string, changeCl: number, targetBranchName: string, ownerEmail?: string, userTags?: string[]): Promise<OperationResult>
+	getApprovalInfo(who: string, targetBranchName: string, ownerEmail?: string, userTags?: string[]): Promise<{ membership: Membership, description: string } | null>
+
+	submitShelf(who: string, changeCl: number, targetBranchName: string, shelfCl: number, whoEmail?: string, userTags?: string[], resolvedBy?: string): Promise<ShelfSubmitResult>
+	canSubmitShelf(targetBranchName: string, userTags?: string[]): boolean
 }
 
 
@@ -51,8 +60,11 @@ export interface IPCControls {
 	acknowledge(acknowledger: string, changeCl: number) : OperationResult
 	unacknowledge(changeCl: number) : OperationResult
 	
-	forceSetLastClWithContext(value: number, culprit: string, reason: string, unblock?: boolean, isSkip?: boolean): number
+	forceSetLastClWithContext(value: number, culprit: string, reason: string, unblock?: boolean, isSkip?: boolean, skipReasonCode?: string): number
 	setGateCl(value: number, culprit: string, reason: string): Promise<number | null>
+
+	setTemporaryGate(value: number, culprit: string, reason: string): Promise<number | null>
+	clearTemporaryGate(culprit: string, reason: string): void
 }
 
 export interface EdgeBotInterface {
@@ -72,6 +84,7 @@ export interface NodeBotInterface extends NodeBotIPC {
 	getImmediateEdge(branchName: BranchArg): EdgeBotInterface | null
 
 	getNumConflicts(): number
+	reparseOutstandingSyntaxErrorsForRetry(): Promise<number>
 	applyStatus(status: BranchStatus): Promise<void>
 
 }
@@ -93,6 +106,9 @@ export type ReconsiderArgs = {
 	targetBranchName: string
 	description: string
 	commandOverride: string
+	shelfCl: number // submit_shelf: the resolver's shelf
+	resolvedBy: string // submit_shelf: an automated resolver's name for the description
+	resolverDescription: string // submit_shelf: the shelf's description when queued, the merge's text in place of the source change's
 }
 
 export type QueuedChange = Partial<ReconsiderArgs> & {

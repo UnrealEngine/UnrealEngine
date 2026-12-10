@@ -1,18 +1,26 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "UbaPlatform.h"
 #include "UbaDefinitions.h"
 #include "UbaProcessStats.h"
 #include <oodle2.h>
 
+#if UBA_USE_CUSTOM_STRING_COMPRESSION
+#include "UbaStringCompression.h"
+#endif
+
 #if PLATFORM_WINDOWS
 #include <conio.h>
 #include <psapi.h>
+#include <ntsecapi.h> // RtlGenRandom
+#pragma comment(lib, "advapi32.lib")
 #else
 #include <execinfo.h>
 #include <limits.h>
 #include <dlfcn.h>
 #include <signal.h>
+#include <sys/mman.h>
 #include <sys/syscall.h>
 #include <unistd.h>
 #if PLATFORM_LINUX
@@ -63,7 +71,12 @@ namespace uba
 	bool CreateGuid(Guid& out)
 	{
 		#if PLATFORM_WINDOWS
-		return ::CoCreateGuid((GUID*)&out) == S_OK;
+		GUID& guid = (GUID&)out;
+		if (!RtlGenRandom(&guid, sizeof(guid)))
+			return false;
+		guid.Data3 = (guid.Data3 & 0x0fff) | 0x4000;
+		guid.Data4[0] = (guid.Data4[0] & 0x3f) | 0x80;
+		return true;
 		#elif PLATFORM_MAC
 		arc4random_buf(&out, 16);
 		return true;
@@ -128,7 +141,9 @@ namespace uba
 		}();
 		return isArm;
 		#else
-		return IsArmBinary;
+		// No wow64 equivalent here, so this falls back to the arch the binary was built for. An x64 build under
+		// Rosetta reports x64 on an arm mac.
+		return PLATFORM_CPU_ARM_FAMILY != 0;
 		#endif
 	}
 
@@ -257,12 +272,16 @@ namespace uba
 		return true;
 	}
 
+	#if !PLATFORM_WINDOWS
+	thread_local int t_assertSignal; // set by segfault_sigaction; the context pointer is a ucontext_t*, NOT an int* - its first field is uc_flags (constantly 7 on linux x64), so reading it as the signal number printed "SIGNAL: 7" for every signal and made SIGSEGV masquerade as SIGBUS
+	#endif
+
 	void WriteAssertInfo(StringBufferBase& out, const tchar* text, const char* file, u32 line, const char* expr, void* context)
 	{
 		int signal = 0;
 		#if !PLATFORM_WINDOWS
 		if (context)
-			signal = *(int*)context;
+			signal = t_assertSignal;
 		#endif
 
 		if (!context)
@@ -394,11 +413,11 @@ namespace uba
 				fp = frame[0];
 			}
 		}
-		// Skip frames are accounted for by the caller (segfault_sigaction passes contextPtr
-		// and bumps skipCallstack to elide its own frame). Our walker already injected the
-		// trapping PC from contextPtr at index 0, so the +2 bump that backtrace() needed is
-		// no longer correct.
-		(void)contextPtr;
+		// With a signal context the walk is seeded from the trapping PC - caller-side skips are
+		// meant for the assert path where the walk starts at our own frames. Honoring them here
+		// throws away the faulting PC and its caller (crash stacks started at the grandparent)
+		if (contextPtr)
+			skipCallstack = 0;
 #else
 		count = backtrace(callers, maxCallers);
 		if (contextPtr) // Use this to know if we come from a signal
@@ -633,11 +652,16 @@ namespace uba
 
 	void PrefetchVirtualMemory(const void* mem, u64 size)
 	{
+		TimerScope ts(KernelStats::GetCurrent().prefetchVirtualMem);
 		#if PLATFORM_WINDOWS
 		WIN32_MEMORY_RANGE_ENTRY entry;
 		entry.VirtualAddress = const_cast<void*>(mem);
 		entry.NumberOfBytes = size;
 		PrefetchVirtualMemory(GetCurrentProcess(), 1, &entry, 0);
+		#else
+		u64 pageSize = 4096;
+		u64 alignedMem = u64(mem) & ~(pageSize - 1);
+		madvise((void*)alignedMem, size + (u64(mem) - alignedMem), MADV_WILLNEED);
 		#endif
 	}
 
@@ -721,6 +745,11 @@ namespace uba
 		SIGSEGV,
 		//SIGTERM 
 	};
+	#if PLATFORM_LINUX
+	static bool g_crashDiagnostics; // UBA_CRASH_DIAG
+	static bool g_coreOnCrash; // UBA_CORE_ON_CRASH
+	#endif
+
 	static void segfault_sigaction(int signal, siginfo_t* info, void* ucontext_v)
 	{
 		// Recursion guard: the first-level path eventually calls UbaAssert, which acquires
@@ -749,58 +778,68 @@ namespace uba
 		}
 		s_inHandler = 1;
 
-		const char* desc = signal == SIGSEGV ? "ERROR: Segmentation fault" : "ERROR: Unhandled signal";
+		const char* desc = signal == SIGSEGV ? "ERROR: Segmentation fault" : signal == SIGBUS ? "ERROR: Bus error" : signal == SIGILL ? "ERROR: Illegal instruction" : "ERROR: Unhandled signal";
+		t_assertSignal = signal; // WriteAssertInfo prints this; it can't read the signal out of the ucontext
 
-		#if 0//PLATFORM_LINUX
-		ucontext_t* uc = (ucontext_t*)ucontext_v;
-		void* rip = uc ? (void*)uc->uc_mcontext.gregs[REG_RIP] : nullptr;
-		void* fault_addr = info ? info->si_addr : nullptr;
-		int pid = (int)getpid();
-		int sicode = info ? info->si_code : 0;
-
-		// JVM NPE-style faults look the same as real NULL-derefs from si_info; only post-mortem can distinguish.
-		bool skipLog = false;
-
-		// Per-pid file: detoured children may have stderr redirected away by the parent shell.
-		char path[64];
-		int n = snprintf(path, sizeof(path), "/tmp/uba_crash.%d.log", pid);
-		(void)n;
-		int fd = skipLog ? -1 : open(path, O_WRONLY | O_CREAT | O_APPEND, 0644);
-		if (fd >= 0)
+		#if PLATFORM_LINUX
+		if (g_crashDiagnostics) // UBA_CRASH_DIAG - log fault address, rip, si_code and maps; the callstack alone can't tell which mapping a wild access landed in
 		{
+			ucontext_t* uc = (ucontext_t*)ucontext_v;
+			#if PLATFORM_CPU_ARM_FAMILY
+			void* rip = uc ? (void*)uc->uc_mcontext.pc : nullptr;
+			#else
+			void* rip = uc ? (void*)uc->uc_mcontext.gregs[REG_RIP] : nullptr;
+			#endif
+			void* fault_addr = info ? info->si_addr : nullptr;
+			int pid = (int)getpid();
+			int sicode = info ? info->si_code : 0;
+
 			char buf[512];
-			int blen = snprintf(buf, sizeof(buf),
-				"[SIGNAL %d] pid=%d tid=%d rip=%p fault_addr=%p si_code=%d\n",
-				signal, pid, tid, rip, fault_addr, sicode);
-			(void)!write(fd, buf, blen);
-			void* frames[40];
-			int n2 = backtrace(frames, 40);
-			for (int i = 0; i < n2; ++i)
+			int blen = snprintf(buf, sizeof(buf), "\n[SIGNAL %d] pid=%d tid=%d rip=%p fault_addr=%p si_code=%d\n", signal, pid, tid, rip, fault_addr, sicode);
+			(void)!write(2, buf, blen);
+
+			// Per-pid file with maps so the fault address and frame addresses can be resolved post-mortem
+			// (ASLR makes raw addresses meaningless without them)
+			char path[64];
+			snprintf(path, sizeof(path), "/tmp/uba_crash.%d.log", pid);
+			int fd = open(path, O_WRONLY | O_CREAT | O_APPEND, 0644);
+			if (fd >= 0)
 			{
-				blen = snprintf(buf, sizeof(buf), "  #%d %p\n", i, frames[i]);
-				(void)!write(fd, buf, blen);
-			}
-			// Dump /proc/self/maps so frame addresses can be resolved post-mortem (ASLR makes
-			// raw addresses meaningless). 8 KB cap covers typical layouts.
-			(void)!write(fd, "[maps]\n", 7);
-			int mapsFd = open("/proc/self/maps", O_RDONLY);
-			if (mapsFd >= 0)
-			{
-				char mbuf[1024];
-				ssize_t r;
-				int written = 0;
-				while ((r = read(mapsFd, mbuf, sizeof(mbuf))) > 0 && written < 8192)
+				(void)!write(fd, buf + 1, blen - 1);
+				void* frames[40];
+				int n2 = backtrace(frames, 40);
+				for (int i = 0; i < n2; ++i)
 				{
-					(void)!write(fd, mbuf, (size_t)r);
-					written += (int)r;
+					blen = snprintf(buf, sizeof(buf), "  #%d %p\n", i, frames[i]);
+					(void)!write(fd, buf, blen);
 				}
-				close(mapsFd);
+				(void)!write(fd, "[maps]\n", 7);
+				int mapsFd = open("/proc/self/maps", O_RDONLY);
+				if (mapsFd >= 0)
+				{
+					char mbuf[1024];
+					ssize_t r;
+					int written = 0;
+					while ((r = read(mapsFd, mbuf, sizeof(mbuf))) > 0 && written < 256*1024)
+					{
+						(void)!write(fd, mbuf, (size_t)r);
+						written += (int)r;
+					}
+					close(mapsFd);
+				}
+				close(fd);
 			}
-			close(fd);
 		}
-		
-		fprintf(stderr, "\n[SIGNAL %d] tid=%d rip=%p fault_addr=%p si_code=%d\n", signal, tid, rip, fault_addr, sicode);
-		fflush(stderr);
+
+		if (g_coreOnCrash) // UBA_CORE_ON_CRASH - restore default action and return; the faulting instruction re-executes and the kernel writes a core with the exact fault context (needs ulimit -c / core_pattern set up)
+		{
+			struct sigaction dfl;
+			memset(&dfl, 0, sizeof(dfl));
+			dfl.sa_handler = SIG_DFL;
+			sigemptyset(&dfl.sa_mask);
+			sigaction(signal, &dfl, nullptr);
+			return;
+		}
 		#endif
 
 		// Pass the kernel-provided ucontext_t to UbaAssert. GetCallstack's RBP walker reads
@@ -816,6 +855,10 @@ namespace uba
 #if PLATFORM_WINDOWS
 		::AddVectoredExceptionHandler(TRUE, UbaExceptionHandler);
 #else
+		#if PLATFORM_LINUX
+		g_crashDiagnostics = getenv("UBA_CRASH_DIAG") != nullptr; // read here; getenv is not async-signal-safe inside the handler
+		g_coreOnCrash = getenv("UBA_CORE_ON_CRASH") != nullptr;
+		#endif
 		struct sigaction sa;
 		memset(&sa, 0, sizeof(struct sigaction));
 		sigemptyset(&sa.sa_mask);
@@ -928,15 +971,6 @@ namespace uba
 		strcpy_s(dest + len, destCapacity - len, source);
 	}
 
-	void GetMappingHandleName(StringBufferBase& out, u64 uid)
-	{
-		#if PLATFORM_MAC
-		if (!IsRunningDarling())
-			out.Append(TCV("/tmp"));
-		#endif
-		out.Append(TCV("/uba_")).AppendHex(uid);
-	}
-
 	bool GetPhysicallyInstalledSystemMemory(u64& outKb)
 	{
 	#if PLATFORM_MAC
@@ -1018,6 +1052,27 @@ namespace uba
 		u8 s = ReadByte();
 		if (!s)
 			return ReadString();
+
+		#if UBA_USE_CUSTOM_STRING_COMPRESSION
+		// Freestanding clients send this format over local process IPC.
+		if (s & SimpleStringCompressionFlag)
+		{
+			s &= ~SimpleStringCompressionFlag;
+			if (s != sizeof(tchar) || GetLeft() < 8)
+				return {};
+			u32 stringLength = ReadU32();
+			u32 compressedSize = ReadU32();
+			if (!stringLength || stringLength > MaxSimpleStringBytes / s || compressedSize > GetLeft())
+				return {};
+			const u8* data = GetPositionData();
+			Skip(compressedSize);
+			TString str;
+			str.resize(stringLength);
+			if (!DecompressString(data, compressedSize, (u8*)str.data(), stringLength * s))
+				return {};
+			return str;
+		}
+		#endif
 
 		u64 stringLength = Read7BitEncoded();
 		u64 uncompressedSize = stringLength * s;

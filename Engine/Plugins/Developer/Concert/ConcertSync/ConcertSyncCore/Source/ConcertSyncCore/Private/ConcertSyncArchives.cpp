@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "ConcertSyncArchives.h"
 #include "ConcertSyncSettings.h"
@@ -581,14 +582,21 @@ FArchive& FConcertSyncObjectReader::operator<<(UObject*& Obj)
 		const FString ResolvedObjPath = WorldRemapper.RemapObjectPathName(ObjPath.ToString());
 		OnObjectSerialized(FSoftObjectPath(ObjPath));
 
-		// Always attempt to find an in-memory object first as we may be calling this function while a load is taking place
-		Obj = StaticFindObject(UObject::StaticClass(), nullptr, *ResolvedObjPath);
+		if (!ResolvedObjPath.IsEmpty())
+		{
+			// Always attempt to find an in-memory object first as we may be calling this function while a load is taking place
+			Obj = StaticFindObject(UObject::StaticClass(), nullptr, *ResolvedObjPath);
+		}
+		else
+		{
+			Obj = nullptr;
+		}
 
-		if (!Obj)
+		if (!ResolvedObjPath.IsEmpty() && !Obj)
 		{
 			// We do not attempt to load objects within the current world as they may not have been created yet, 
 			// and we don't want to trigger a reload of the world package (when iterative cooking is enabled)
-			const bool bAllowLoad = !WorldRemapper.ObjectBelongsToWorld(ResolvedObjPath);
+			const bool bAllowLoad = bAllowLoadingObjects && !WorldRemapper.ObjectBelongsToWorld(ResolvedObjPath);
 			if (bAllowLoad)
 			{
 				// If the outer name is a package path that isn't currently loaded, then we need to try loading it to avoid 

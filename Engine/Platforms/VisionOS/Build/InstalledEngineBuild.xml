@@ -48,8 +48,8 @@
 	-->
 
 	<!-- Adds to 'Installed Build Group Mac' -->
-	<Extend Name="Platform_AddFilterRequirements">
-		<Do If="$(WithVisionOS)">
+	<Extend Name="Platform_AddRequirements">
+		<Do If="$(WithVisionOS) And '$(HostPlatform)' == 'Mac'">
 			<Property Name="FilterRequirements" Value="$(FilterRequirements);#UnrealGame VisionOS"/>
 		</Do>
 	</Extend>

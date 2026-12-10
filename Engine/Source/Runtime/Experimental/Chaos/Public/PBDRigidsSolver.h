@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 #pragma once
 
 #include "Chaos/Defines.h"
@@ -478,6 +479,13 @@ namespace Chaos
 		TArray<FPendingDestroyInfo> PendingDestroyPhysicsProxy;
 		TArray<FPendingProxyDestroyInfo<FGeometryCollectionPhysicsProxy>> PendingDestroyGeometryCollectionPhysicsProxy;
 		TArray<FPendingProxyDestroyInfo<FClusterUnionPhysicsProxy>> PendingDestroyClusterUnionProxy;
+
+		/**
+		 * Suspension constraints retired this frame. The constraint is tombstoned at unregister time
+		 * but not freed, because the physics thread can be mid-step holding a handle to it, and the
+		 * tombstone it tests lives inside the object. Freed here once out of rewind history.
+		 */
+		TArray<FPendingProxyDestroyInfo<FSuspensionConstraintPhysicsProxy>> PendingDestroySuspensionConstraintProxy;
 
 		CHAOS_API void ProcessSinglePushedData_Internal(FPushPhysicsData& PushData);
 		CHAOS_API virtual void ProcessPushedData_Internal(FPushPhysicsData& PushData) override;

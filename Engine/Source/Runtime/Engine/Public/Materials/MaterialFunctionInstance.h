@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -72,6 +73,10 @@ class UMaterialFunctionInstance : public UMaterialFunctionInterface
 	/** Sparse volume texture parameters. */
 	UPROPERTY(EditAnywhere, Category = MaterialFunctionInstance)
 	TArray<struct FSparseVolumeTextureParameterValue> SparseVolumeTextureParameterValues;
+
+	/** Toon profile parameters. */
+	UPROPERTY(EditAnywhere, Category = MaterialFunctionInstance)
+	TArray<struct FToonProfileParameterValue> ToonProfileParameterValues;
 
 #if WITH_EDITOR
 	ENGINE_API void UpdateParameterSet();

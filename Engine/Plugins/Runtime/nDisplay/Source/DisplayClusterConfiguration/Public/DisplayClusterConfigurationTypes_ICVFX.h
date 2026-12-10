@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -13,6 +14,7 @@
 #include "CineCameraActor.h"
 
 #include "DisplayClusterConfigurationTypes_AutoExposure.h"
+#include "DisplayClusterConfigurationTypes_Bloom.h"
 #include "DisplayClusterConfigurationTypes_Upscaler.h"
 #include "DisplayClusterConfigurationTypes_Media.h"
 #include "DisplayClusterConfigurationTypes_PostRender.h"
@@ -229,9 +231,8 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = NDisplay)
 	EDisplayClusterConfigurationViewport_StereoMode StereoMode = EDisplayClusterConfigurationViewport_StereoMode::Default;
 
-	// Experimental: Support special frame builder mode - merge viewports to single viewfamily by group num
-	// [not implemented yet]
-	UPROPERTY()
+	/** Experimental: not used by the renderer yet. Frame builder group that merges viewports into a single view family. */
+	UPROPERTY(meta = (PythonReadWrite))
 	int RenderFamilyGroup = -1;
 };
 
@@ -435,7 +436,8 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = NDisplay)
 	FDisplayClusterConfigurationPostRender_Override Replace;
 
-	UPROPERTY()
+	/** Postprocess blur. Not shown in the details panel. */
+	UPROPERTY(meta = (PythonReadWrite))
 	FDisplayClusterConfigurationPostRender_BlurPostprocess PostprocessBlur;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = NDisplay)
@@ -489,8 +491,8 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "OCIO", meta = (DisplayName = "Lightcard OCIO"))
 	FDisplayClusterConfigurationICVFX_LightcardOCIO LightcardOCIO;
 
-	// Enable using outer viewport Color Grading from DCRA for lightcard rendering
-	UPROPERTY()
+	/** Enable using outer viewport Color Grading from DCRA for lightcard rendering. */
+	UPROPERTY(meta = (PythonReadWrite))
 	bool bEnableOuterViewportColorGrading = false;
 };
 
@@ -524,9 +526,8 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = NDisplay)
 	EDisplayClusterConfigurationViewport_StereoMode StereoMode = EDisplayClusterConfigurationViewport_StereoMode::Default;
 
-	// Experimental: Support special frame builder mode - merge viewports to single viewfamily by group num
-	// [not implemented yet]
-	UPROPERTY()
+	/** Experimental: not used by the renderer yet. Frame builder group that merges viewports into a single view family. */
+	UPROPERTY(meta = (PythonReadWrite))
 	int RenderFamilyGroup = -1;
 };
 
@@ -547,7 +548,8 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = NDisplay)
 	int RenderOrder = -1;
 
-	UPROPERTY()
+	/** Custom postprocess settings applied at the start, as an override, and at the end of the camera's postprocess. */
+	UPROPERTY(meta = (PythonReadWrite))
 	FDisplayClusterConfigurationViewport_CustomPostprocess CustomPostprocess;
 
 	// Use postprocess settings from camera component
@@ -562,7 +564,12 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadWrite, Category = NDisplay, meta = (DisplayName = "Media", ShowOnlyInnerProperties))
 	FDisplayClusterConfigurationMediaICVFX Media;
 
-	UPROPERTY()
+	/** The media this camera's seamless bloom map travels by, with Stage Settings > Bloom Settings > Inner Frustum on. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadWrite, Category = NDisplay, meta = (DisplayName = "Bloom Map"))
+	FDisplayClusterConfiguration_BloomCameraMap BloomMap;
+
+	/** Postprocess blur. Not shown in the details panel. */
+	UPROPERTY(meta = (PythonReadWrite))
 	FDisplayClusterConfigurationPostRender_BlurPostprocess PostprocessBlur;
 
 	/** Mipmapping can help avoid visual artifacts when the inner frustum is rendered at a lower resolution than specified in the configuration and is smaller on screen than the available pixels on the display device. */
@@ -981,4 +988,8 @@ public:
 	/** Global chromakey settings that all ICVFX camera components can opt to use */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Chromakey")
 	FDisplayClusterConfigurationICVFX_GlobalChromakeySettings GlobalChromakey;
+
+	/** Bloom on the outer viewports, and optionally the inner frustum, that crosses viewport and cluster node edges without a seam. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Bloom", meta = (DisplayName = "Bloom Settings"))
+	FDisplayClusterConfiguration_BloomSettings BloomSettings;
 };

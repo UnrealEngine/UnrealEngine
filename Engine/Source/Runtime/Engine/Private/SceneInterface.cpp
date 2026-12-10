@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "SceneInterface.h"
 #include "RenderGraphBuilder.h"
@@ -36,4 +37,11 @@ void FSceneInterface::UpdateAllPrimitiveSceneInfos(FRHICommandListImmediate& RHI
 EShadingPath FSceneInterface::GetShadingPath(ERHIFeatureLevel::Type InFeatureLevel)
 {
 	return GetFeatureLevelShadingPath(InFeatureLevel);
+}
+
+void FSceneInterface::InitializeScenePrimitiveDataEngineImpl(const FScenePrimitiveDataEngine* InScenePrimitiveDataEngineImpl)
+{
+	check(ScenePrimitiveDataEngineImpl == nullptr);
+	check(InScenePrimitiveDataEngineImpl != nullptr);
+	ScenePrimitiveDataEngineImpl = InScenePrimitiveDataEngineImpl;
 }

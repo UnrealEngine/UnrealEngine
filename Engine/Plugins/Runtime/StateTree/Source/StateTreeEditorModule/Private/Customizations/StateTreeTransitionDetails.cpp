@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "StateTreeTransitionDetails.h"
 #include "Debugger/StateTreeDebuggerUIExtensions.h"
@@ -13,11 +14,12 @@
 #include "StateTreeEditingSubsystem.h"
 #include "StateTreeEditor.h"
 #include "StateTreeEditorData.h"
-#include "StateTreeEditorNodeUtils.h"
+#include "Customizations/StateTreeEditorNodeUtils.h"
 #include "StateTreeEditorSchema.h"
 #include "StateTreeEditorStyle.h"
 #include "StateTreePropertyHelpers.h"
 #include "StateTreeEditorDataClipboardHelpers.h"
+#include "StateTreeNodeRulesPrivate.h"
 #include "StateTreeTypes.h"
 #include "TextStyleDecorator.h"
 #include "Widgets/Images/SImage.h"
@@ -61,6 +63,7 @@ void FStateTreeTransitionDetails::CustomizeHeader(TSharedRef<IPropertyHandle> St
 	DelayDurationProperty = StructProperty->GetChildHandle(GET_MEMBER_NAME_CHECKED(FStateTreeTransition, DelayDuration));
 	DelayRandomVarianceProperty = StructProperty->GetChildHandle(GET_MEMBER_NAME_CHECKED(FStateTreeTransition, DelayRandomVariance));
 	ConditionsProperty = StructProperty->GetChildHandle(GET_MEMBER_NAME_CHECKED(FStateTreeTransition, Conditions));
+	PayloadsProperty = StructProperty->GetChildHandle(GET_MEMBER_NAME_CHECKED(FStateTreeTransition, Payloads));
 	IDProperty = StructProperty->GetChildHandle(GET_MEMBER_NAME_CHECKED(FStateTreeTransition, ID));
 
 	HeaderRow
@@ -146,7 +149,7 @@ void FStateTreeTransitionDetails::CustomizeHeader(TSharedRef<IPropertyHandle> St
 		.PasteAction(FUIAction(FExecuteAction::CreateSP(this, &FStateTreeTransitionDetails::OnPasteTransitions)));
 }
 
-EStateTreeVisitor VisitNestedHierachyIncludingLinks_Internal(const TMap<UStateTreeState*, TArray<UStateTreeState*>>& LinkedByStateMap
+EStateTreeVisitor VisitNestedHierarchyIncludingLinks_Internal(const TMap<UStateTreeState*, TArray<UStateTreeState*>>& LinkedByStateMap
 	, TSet<UStateTreeState*>& VisitedStates
 	, UStateTreeState& NestedStateLeaf
 	, TFunctionRef<EStateTreeVisitor(UStateTreeState& State)> InFunc)
@@ -164,7 +167,7 @@ EStateTreeVisitor VisitNestedHierachyIncludingLinks_Internal(const TMap<UStateTr
 			{
 				if (!VisitedStates.Contains(LinkedByState) && ensure(LinkedByState))
 				{
-					bContinue = VisitNestedHierachyIncludingLinks_Internal(LinkedByStateMap, VisitedStates, *LinkedByState, InFunc) == EStateTreeVisitor::Continue;
+					bContinue = VisitNestedHierarchyIncludingLinks_Internal(LinkedByStateMap, VisitedStates, *LinkedByState, InFunc) == EStateTreeVisitor::Continue;
 					if (!bContinue)
 					{
 						return EStateTreeVisitor::Break;
@@ -175,7 +178,7 @@ EStateTreeVisitor VisitNestedHierachyIncludingLinks_Internal(const TMap<UStateTr
 		}
 		if (!VisitedStates.Contains(ParentState) && ParentState)
 		{
-			bContinue = VisitNestedHierachyIncludingLinks_Internal(LinkedByStateMap, VisitedStates, *ParentState, InFunc) == EStateTreeVisitor::Continue;
+			bContinue = VisitNestedHierarchyIncludingLinks_Internal(LinkedByStateMap, VisitedStates, *ParentState, InFunc) == EStateTreeVisitor::Continue;
 			if (!bContinue)
 			{
 				return EStateTreeVisitor::Break;
@@ -188,7 +191,8 @@ EStateTreeVisitor VisitNestedHierachyIncludingLinks_Internal(const TMap<UStateTr
 	return EStateTreeVisitor::Break;
 }
 
-void VisitNestedHierachyIncludingLinks(UStateTreeEditorData* EditorData, UStateTreeState& NestedStateLeaf, TFunctionRef<EStateTreeVisitor(UStateTreeState& State)> InFunc)
+// Declared in StateTreeNodeRulesPrivate.h: the script rules use it too, to match the reactivation edit condition below.
+void VisitNestedHierarchyIncludingLinks(UStateTreeEditorData* EditorData, UStateTreeState& NestedStateLeaf, TFunctionRef<EStateTreeVisitor(UStateTreeState& State)> InFunc)
 {
 	// We need to visit our nested state, considering links. Suppose we have:
 	// 
@@ -236,7 +240,7 @@ void VisitNestedHierachyIncludingLinks(UStateTreeEditorData* EditorData, UStateT
 	});
 
 	TSet<UStateTreeState*> VisitedStates;
-	VisitNestedHierachyIncludingLinks_Internal(LinkedByStateMap, VisitedStates, NestedStateLeaf, InFunc);
+	VisitNestedHierarchyIncludingLinks_Internal(LinkedByStateMap, VisitedStates, NestedStateLeaf, InFunc);
 }
 
 void FStateTreeTransitionDetails::CustomizeChildren(TSharedRef<class IPropertyHandle> StructPropertyHandle, class IDetailChildrenBuilder& StructBuilder, IPropertyTypeCustomizationUtils& StructCustomizationUtils)
@@ -250,6 +254,7 @@ void FStateTreeTransitionDetails::CustomizeChildren(TSharedRef<class IPropertyHa
 	check(DelayRandomVarianceProperty);
 	check(StateProperty);
 	check(ConditionsProperty);
+	check(PayloadsProperty);
 	check(IDProperty);
 
 	UStateTreeState* OwningState = GetOwningStateTreeState();
@@ -305,7 +310,7 @@ void FStateTreeTransitionDetails::CustomizeChildren(TSharedRef<class IPropertyHa
 				return EStateTreeVisitor::Break;
 			}
 		};
-		VisitNestedHierachyIncludingLinks(EditorData.Get(), *CurrentState, IsTargetState);
+		VisitNestedHierarchyIncludingLinks(EditorData.Get(), *CurrentState, IsTargetState);
 
 		Self->bCachedIsTargetStateInNestedState = bIsTargetStateInNestedState;
 		return bIsTargetStateInNestedState;
@@ -413,6 +418,10 @@ void FStateTreeTransitionDetails::CustomizeChildren(TSharedRef<class IPropertyHa
 				]
 			]
 		];
+
+	// Payloads, last: the data the edge carries once everything above it has decided the edge is taken
+	StructBuilder.AddProperty(PayloadsProperty.ToSharedRef())
+		.ShouldAutoExpand(true);
 }
 
 FSlateColor FStateTreeTransitionDetails::GetContentRowColor() const

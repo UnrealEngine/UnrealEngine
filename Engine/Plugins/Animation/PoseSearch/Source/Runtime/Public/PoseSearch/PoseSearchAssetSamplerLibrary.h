@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -54,8 +55,18 @@ struct FPoseSearchAssetSamplerPose
 	, Curve(Other.Curve)
 	, ComponentSpacePose(Other.ComponentSpacePose)
 	{
-		Pose.SetBoneContainer(&BoneContainer);
-		const_cast<FCompactHeapPose&>(ComponentSpacePose.GetPose()).SetBoneContainer(&BoneContainer);
+		if (BoneContainer.IsValid())
+		{
+			Pose.SetBoneContainer(&BoneContainer);
+			const_cast<FCompactHeapPose&>(ComponentSpacePose.GetPose()).SetBoneContainer(&BoneContainer);
+		}
+		else
+		{
+			// The member-wise copied poses still point at Other.BoneContainer, which can be destroyed before this copy.
+			// SetBoneContainer check()s for a valid container, so empty them rather than keep a dangling pointer.
+			Pose.Empty();
+			ComponentSpacePose.Empty();
+		}
 	}
 
 	FPoseSearchAssetSamplerPose& operator=(const FPoseSearchAssetSamplerPose& Other)

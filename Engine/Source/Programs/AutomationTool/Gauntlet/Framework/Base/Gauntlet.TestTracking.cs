@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #nullable enable
 using System;
@@ -41,6 +42,7 @@ namespace Gauntlet
 			public double ElapseTimeInSeconds;
 			public DateTime? StartedAt;
 			public TestPhaseOutcome Outcome;
+			public int ResetCount { get; private set; }
 			private ConcurrentQueue<LogEvent> Events;
 
 			/// <summary>
@@ -59,6 +61,7 @@ namespace Gauntlet
 				Outcome = TestPhaseOutcome.Unknown;
 				Events = new ConcurrentQueue<LogEvent>();
 				Data = InData;
+				ResetCount = 0;
 			}
 
 			/// <summary>
@@ -136,6 +139,32 @@ namespace Gauntlet
 			}
 
 			/// <summary>
+			/// List events associated with this phase
+			/// </summary>
+			/// <returns></returns>
+			public IEnumerable<LogEvent> GetEvents()
+			{
+				return Events;
+			}
+
+			/// <summary>
+			/// Reset this phase outcome and optionally its events 
+			/// </summary>
+			/// <param name="bKeepEvents"></param>
+			public void Reset(bool bKeepEvents = true)
+			{
+				ElapseTimeInSeconds = 0;
+				StartedAt = null;
+				Outcome = TestPhaseOutcome.Unknown;
+				Data = null;
+				if (!bKeepEvents)
+				{
+					Events.Clear();
+				}
+				ResetCount++;
+			}
+
+			/// <summary>
 			/// Add the information tracked by the phase to the test report
 			/// </summary>
 			/// <param name="Report"></param>
@@ -169,6 +198,7 @@ namespace Gauntlet
 				if (Data is IPhaseDataHandler DataHandler)
 				{
 					DataHandler.OnAddToReport(ReportedPhase);
+					Outcome = ReportedPhase.outcome;
 				}
 
 				return ReportedPhase;

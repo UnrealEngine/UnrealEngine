@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "FbxAPI.h"
 
@@ -7,6 +8,7 @@
 #include "FbxConvert.h"
 #include "FbxHelper.h"
 #include "FbxInclude.h"
+#include "Ufbx/UfbxConvert.h"
 #include "FbxLight.h"
 #include "FbxMaterial.h"
 #include "FbxMesh.h"
@@ -75,11 +77,109 @@ namespace UE
 				return FbxHelper;
 			}
 
+			bool FFbxParser::HasNoOutOfBoundsEmbeddedFile(const FString& Filename) const
+			{
+				ufbx_load_opts LoadOpts = { 0 };
+				LoadOpts.load_external_files = false;
+				//Retains ufbx's generic raw node tree (ufbx_scene.dom_root), independent of whether a node
+				//is recognized as a typed element. Needed to see "Embedding"/"File" entries: they are not
+				//attached to any Video/Audio/Texture object or Properties70 block, so neither ufbx's normal
+				//scene model (texture_files/videos/audio_clips) nor the Autodesk SDK's own object-graph-based
+				//tools (FbxEmbeddedFileCallback, FbxEmbeddedFilesAccumulator) ever see them.
+				LoadOpts.retain_dom = true;
+
+				ufbx_error Error;
+				ufbx_scene* PreScanScene = ufbx_load_file(TCHAR_TO_UTF8(*Filename), &LoadOpts, &Error);
+				if (!PreScanScene)
+				{
+					//ufbx does not support every legacy FBX variant the Autodesk SDK does, so a parse failure
+					//here is inconclusive rather than a positive detection: let the Autodesk importer decide.
+					return true;
+				}
+
+				ON_SCOPE_EXIT
+				{
+					ufbx_free_scene(PreScanScene);
+				};
+
+				const FString SourceDirectory = FPaths::GetPath(Filename);
+				auto IsContained = [&SourceDirectory](const FString& RelativeFileName) -> bool
+				{
+					if (RelativeFileName.IsEmpty())
+					{
+						return true;
+					}
+					const FString ResolvedPath = FPaths::ConvertRelativePathToFull(SourceDirectory, RelativeFileName);
+					return FPaths::IsUnderDirectory(ResolvedPath, SourceDirectory);
+				};
+
+				//Deliberately not checking texture_files/videos/audio_clips here: for embedded content
+				//attached to a recognized object's property, the Autodesk SDK extracts using only the base
+				//filename, ignoring any directory portion of Filename/RelativeFilename. A legitimate FBX can
+				//and does record a RelativeFilename like "..\sourceimages\texture.jpg" (e.g. exported from a
+				//sibling folder) without that ever being used as an actual write path, so validating it here
+				//would reject real content without closing any real write-location risk. Only the standalone
+				//"Embedding" manifest below is ever joined and written using the full recorded path.
+				const ufbx_dom_node* DomRoot = PreScanScene->dom_root;
+				const ufbx_dom_node* EmbeddingNode = DomRoot ? ufbx_dom_find(DomRoot, "Embedding") : nullptr;
+				if (!EmbeddingNode && DomRoot)
+				{
+					if (const ufbx_dom_node* ObjectsNode = ufbx_dom_find(DomRoot, "Objects"))
+					{
+						EmbeddingNode = ufbx_dom_find(ObjectsNode, "Embedding");
+					}
+				}
+
+				if (EmbeddingNode)
+				{
+					for (const ufbx_dom_node* FileNode : EmbeddingNode->children)
+					{
+						if (Convert::ToUnrealString(FileNode->name) != TEXT("File"))
+						{
+							continue;
+						}
+
+						for (const ufbx_dom_node* FileChildNode : FileNode->children)
+						{
+							const FString FileChildName = Convert::ToUnrealString(FileChildNode->name);
+							if (FileChildName != TEXT("Filename") && FileChildName != TEXT("RelativeFilename"))
+							{
+								continue;
+							}
+
+							if (FileChildNode->values.count == 0 || FileChildNode->values.data[0].type != UFBX_DOM_VALUE_STRING)
+							{
+								continue;
+							}
+
+							const FString EmbeddedFileName = Convert::ToUnrealString(FileChildNode->values.data[0].value_str);
+							if (!IsContained(EmbeddedFileName))
+							{
+								return false;
+							}
+						}
+					}
+				}
+
+				return true;
+			}
+
 			bool FFbxParser::LoadFbxFile(const FString& Filename, UInterchangeBaseNodeContainer& NodeContainer)
 			{
 				SourceFilename = Filename;
 				int32 SDKMajor, SDKMinor, SDKRevision;
-				
+
+				//The Autodesk FBX SDK's own embedded-file extraction cannot be reliably observed or
+				//intercepted from outside (FbxEmbeddedFileCallback is not routed to every embedding entry,
+				//and FbxEmbeddedFilesAccumulator only sees entries attached to a scene object's property), so
+				//independently pre-check every embedded filename with ufbx before handing the file to the SDK.
+				if (!HasNoOutOfBoundsEmbeddedFile(Filename))
+				{
+					UInterchangeResultError_Generic* Message = AddMessage<UInterchangeResultError_Generic>();
+					Message->Text = FText::Format(LOCTEXT("EmbeddedFilePathTraversalRejected", "Potential malicious embedded files detected in '{0}'. Translation aborted."), FText::FromString(Filename));
+					return false;
+				}
+
 				//The first thing to do is to create the FBX Manager which is the object allocator for almost all the classes in the SDK
 				SDKManager = FbxManager::Create();
 				if (!SDKManager)
@@ -155,6 +255,10 @@ namespace UE
 				UInterchangeSourceNode* SourceNode = UInterchangeSourceNode::FindOrCreateUniqueInstance(&NodeContainer);
 				SourceNode->SetCustomAxisConversionInverseTransform(AxisConversionInverseTransform);
 
+				PRAGMA_DISABLE_DEPRECATION_WARNINGS
+				SourceNode->SetCustomRespectsSKMInstantiations(true);
+				PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
 				//Store the fbx frame rate
 				{
 					FrameRate = FbxTime::GetFrameRate(SDKScene->GetGlobalSettings().GetTimeMode());
@@ -163,11 +267,6 @@ namespace UE
 					constexpr double Denominator = 1.0;
 					SourceNode->SetCustomSourceFrameRateDenominator(Denominator);
 				}
-
-				// Fbx legacy has a special way to bake the skeletal mesh that do not fit the interchange standard
-				// The interchange skeletal mesh factory will read this to use the proper bake transform so it match legacy behavior.
-				// This fix the issue with blender armature bone skip
-				SourceNode->SetCustomAlignSkeletalMeshInScene(true);
 
 				//Fbx legacy does not allow Scene Root Nodes to be part of the skeletons (to be joints).
 				SourceNode->SetCustomAllowSceneRootAsJoint(false);
@@ -458,6 +557,54 @@ namespace UE
 						SourceNode->SetExtraInformation(FSourceNodeExtraInfoStaticData::GetApplicationVersionExtraInfoKey(), FileDetails.ApplicationVersion);
 					}
 				}
+			}
+
+			FbxNode* FFbxParser::GetSkeletonNode(FbxNode* Link)
+			{
+				FbxNode* RootBone = Link;
+
+				// get Unreal skeleton root
+				// mesh and dummy are used as bone if they are in the skeleton hierarchy
+				while (RootBone && RootBone->GetParent())
+				{
+					bool bIsBlenderArmatureBone = false;
+					if (bCreatorIsBlender)
+					{
+						//Hack to support armature dummy node from blender
+						//Users do not want the null attribute node named armature which is the parent of the real root bone in blender fbx file
+						//This is a hack since if a rigid mesh group root node is named "armature" it will be skip
+						const FString RootBoneParentName(RootBone->GetParent()->GetName());
+						FbxNode* GrandFather = RootBone->GetParent()->GetParent();
+						bIsBlenderArmatureBone = (GrandFather == nullptr || GrandFather == SDKScene->GetRootNode()) && (RootBoneParentName.Compare(TEXT("armature"), ESearchCase::IgnoreCase) == 0);
+					}
+
+					FbxNodeAttribute* Attr = RootBone->GetParent()->GetNodeAttribute();
+					if (Attr &&
+						(Attr->GetAttributeType() == FbxNodeAttribute::eMesh ||
+							(Attr->GetAttributeType() == FbxNodeAttribute::eNull && !bIsBlenderArmatureBone) ||
+							Attr->GetAttributeType() == FbxNodeAttribute::eSkeleton) &&
+						RootBone->GetParent() != SDKScene->GetRootNode())
+					{
+						// in some case, skeletal mesh can be ancestor of bones
+						// this avoids this situation
+						if (Attr->GetAttributeType() == FbxNodeAttribute::eMesh)
+						{
+							FbxMesh* Mesh = (FbxMesh*)Attr;
+							if (Mesh->GetDeformerCount(FbxDeformer::eSkin) > 0)
+							{
+								break;
+							}
+						}
+
+						RootBone = RootBone->GetParent();
+					}
+					else
+					{
+						break;
+					}
+				}
+
+				return RootBone;
 			}
 		} //ns Private
 	} //ns Interchange

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Tools/ControlRigPoseMirrorTable.h"
 #include "Tools/ControlRigPoseMirrorSettings.h"
@@ -35,7 +36,7 @@ FControlRigToMirrorItems::FControlRigToMirrorItems(const UControlRig* InControlR
 			if (const UControlRigPoseMirrorSettings* Settings = GetDefault<UControlRigPoseMirrorSettings>())
 			{
 				FTransform GlobalTransform;
-				TArray<FRigControlElement*> CurrentControls = ControlRig->AvailableControls();
+				TConstArrayView<FRigControlElement*> CurrentControls = ControlRig->GetAvailableControls();
 				for (FRigControlElement* ControlElement : CurrentControls)
 				{
 					if (Hierarchy->IsAnimatable(ControlElement))
@@ -123,7 +124,7 @@ void FControlRigPoseMirrorTable::SetUpMirrorTable(const UControlRig* ControlRig)
 	{
 		FMatchedControls CurrentMatchedControls;
 		//first try by name matching
-		TArray<FRigControlElement*> CurrentControls = ControlRig->AvailableControls();
+		TConstArrayView<FRigControlElement*> CurrentControls = ControlRig->GetAvailableControls();
 		if (UAnimationSettings* AnimSettings = UAnimationSettings::Get())
 		{
 			for (FRigControlElement* ControlElement : CurrentControls)
@@ -167,19 +168,19 @@ FRigControlCopy* FControlRigPoseMirrorTable::GetControl(const UControlRig* Contr
 
 			if (const FName* MatchedName = CRMatchedControls->Match.Find(Name))
 			{
-				int32* Index = Pose.CopyOfControlsNameToIndex.Find(*MatchedName);
-				if (Index != nullptr && (*Index) >= 0 && (*Index) < Pose.CopyOfControls.Num())
+				const int32 Index = Pose.FindControlIndex(*MatchedName);
+				if (Index != INDEX_NONE)
 				{
-					return &(Pose.CopyOfControls[*Index]);
+					return &(Pose.CopyOfControls[Index]);
 				}
 			}
 		}
 	}
 	//okay not mirror or matched so just find it.
-	int32* Index = Pose.CopyOfControlsNameToIndex.Find(Name);
-	if (Index != nullptr && (*Index) >= 0 && (*Index) < Pose.CopyOfControls.Num())
+	const int32 Index = Pose.FindControlIndex(Name);
+	if (Index != INDEX_NONE)
 	{
-		return &(Pose.CopyOfControls[*Index]);
+		return &(Pose.CopyOfControls[Index]);
 	}
 	return nullptr;
 }

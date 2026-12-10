@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -385,11 +386,6 @@ public:
 	 * Select all material actors that have the same material assigned to them as the selected ones.
 	 */
 	UNREALED_API virtual void edactSelectMatchingMaterial();
-
-	/**
-	 * Select all emitter actors that have the same particle system template assigned to them as the selected ones.
-	 */
-	UNREALED_API virtual void edactSelectMatchingEmitter();
 
 	/**
 	 * Select the relevant lights for all selected actors

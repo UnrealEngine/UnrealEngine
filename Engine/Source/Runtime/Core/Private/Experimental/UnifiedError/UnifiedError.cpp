@@ -1,10 +1,12 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Experimental/UnifiedError/UnifiedError.h"
 #include "Algo/Reverse.h"
 #include "Containers/AnsiString.h"
 #include "Internationalization/Text.h"
 #include "Internationalization/Internationalization.h"
+#include "Misc/StringBuilder.h"
 #include "Serialization/CompactBinarySerialization.h"
 #include "Logging/StructuredLog.h"
 #include "Logging/StructuredLogFormat.h"
@@ -100,7 +102,7 @@ FText FError::CreateErrorMessage(bool bIncludeContext) const
 		LogDetailFilter |= EDetailFilter::IncludeInContextLogMessage;
 	}
 
-	FCbWriter Writer;
+	TCbWriter<1024> Writer;
 	SerializeToCompactBinary(Writer, LogDetailFilter);
 
 	TArray<char, TInlineAllocator<1024>> ScratchBuffer;
@@ -109,16 +111,13 @@ FText FError::CreateErrorMessage(bool bIncludeContext) const
 
 	FText FormatText = bIncludeContext ? UE::UnifiedError::DefaultLogFormat_WithContexts : UE::UnifiedError::DefaultLogFormat_NoContexts;
 
-#if USE_LOCALIZED_STRUCTURED_LOG_FOR_FERRORMESSAGE
-	UE::FLogTemplateOptions TemplateOptions;
-	TemplateOptions.bAllowSubObjectReferences = true;
+	TUtf8StringBuilder<256> Utf8FormatString(InPlace, FormatText.ToString());
+	const UE::FLogTemplateOptions TemplateOptions{.bAllowSubObjectReferences = true};
 
-	FInlineLogTemplate Template(FormatText, TemplateOptions);
+#if USE_LOCALIZED_STRUCTURED_LOG_FOR_FERRORMESSAGE
+	FInlineLogTemplate Template(FormatText, *Utf8FormatString, TemplateOptions);
 #else
-	FString FormatString = FormatText.ToString();
-	UE::FLogTemplateOptions TemplateOptions;
-	TemplateOptions.bAllowSubObjectReferences = true;
-	FInlineLogTemplate Template(*FormatString, TemplateOptions);
+	FInlineLogTemplate Template(*Utf8FormatString, TemplateOptions);
 #endif
 	// Note that structured log formatting wants a field iterator with the fields used in the format string and not an object
 	// And that SerializeToCompactBinary serializes a sequence of fields without wrapping them in an object.
@@ -161,7 +160,7 @@ const FMandatoryErrorDetails* FError::SerializeDetails(FCbWriter& Writer, const 
 
 FString FError::SerializeToJsonString(const EDetailFilter DetailFilter) const
 {
-	FCbWriter Writer;
+	TCbWriter<1024> Writer;
 	Writer.BeginObject();
 	SerializeToCompactBinary(Writer, DetailFilter);
 	Writer.EndObject();

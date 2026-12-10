@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "SequenceInfoTrack.h"
 
@@ -63,7 +64,7 @@ static FLinearColor GenerateColorFromName(FName Name)
 }
 
 // Helper for lambdas
-const FAnimNextSequenceTraceInfo* ExtractSequenceTraceInfo(TSharedRef<IPropertyHandle> StructPropertyHandle)
+static const FAnimNextSequenceTraceInfo* ExtractSequenceTraceInfo(TSharedRef<IPropertyHandle> StructPropertyHandle)
 {
 	void* StructData = nullptr;
 	FPropertyAccess::Result Result = StructPropertyHandle->GetValueData(StructData);

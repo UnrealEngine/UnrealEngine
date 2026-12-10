@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "GameplayTagsK2Node_MultiCompareGameplayTagContainerSingleTags.h"
 #include "GameplayTagContainer.h"
@@ -67,6 +68,11 @@ void UGameplayTagsK2Node_MultiCompareGameplayTagContainerSingleTags::ExpandNode(
 
 	// Break any links to the expanded node
 	BreakAllNodeLinks();
+}
+
+FString UGameplayTagsK2Node_MultiCompareGameplayTagContainerSingleTags::GetReferenceFamilyWord() const
+{
+	return TEXT("CompareTagContainerToTags");
 }
 
 FText UGameplayTagsK2Node_MultiCompareGameplayTagContainerSingleTags::GetNodeTitle(ENodeTitleType::Type TitleType) const

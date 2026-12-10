@@ -1,10 +1,14 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
 #include "MuR/SystemTypes.h"
 #include "MuR/ManagedPointer.h"
 #include "MuR/Parameters.h"
+#include "HAL/CriticalSection.h"
+#include "Tasks/Task.h"
+#include "UObject/SoftObjectPtr.h"
 
 #define UE_API MUTABLERUNTIME_API
 
@@ -18,58 +22,15 @@ namespace UE::Mutable::Private
 	class FLOD;
 	class FMesh;
 	class FSkeletalMesh;
+	class FAnimClass;
 	class FMaterial;
 	class FLayout;
 	class FExtensionData;
 	class FInstance;
 	class String;
 
-
-	/** A cache address is the operation plus the context of execution(iteration indices, etc...). */
-	struct FCacheAddress
-	{
-		/** The meaning of all these fields is the same than the FScheduledOp struct. */
-		FOperation::ADDRESS At = 0;
-		uint16 ExecutionIndex = 0;
-		uint16 ExecutionOptions : 14 = 0;
-		uint16 Type : 2 = static_cast<uint16>(FScheduledOp::EType::Full);
-
-		FCacheAddress() 
-		{
-		}
-
-		FCacheAddress(FOperation::ADDRESS InAt, uint16 InExecutionIndex, uint16 InExecutionOptions, FScheduledOp::EType InType = FScheduledOp::EType::Full)
-			: At(InAt), ExecutionIndex(InExecutionIndex), ExecutionOptions(InExecutionOptions), Type(static_cast<uint16>(InType))
-		{
-		}
-
-		FCacheAddress(FOperation::ADDRESS InAt, const FScheduledOp& Item)
-			: At(InAt), ExecutionIndex(Item.ExecutionIndex), ExecutionOptions(Item.ExecutionOptions), Type(static_cast<uint16>(Item.Type))
-		{
-		}
-		
-		FCacheAddress(const FScheduledOp& Item)
-			: At(Item.At), ExecutionIndex(Item.ExecutionIndex), ExecutionOptions(Item.ExecutionOptions), Type(static_cast<uint16>(Item.Type))
-		{
-		}
-	};
-
-	inline uint32 GetTypeHash(const FCacheAddress& Address)
-	{
-		uint32 Hash = Address.At;
-
-		Hash = HashCombineFast(Hash, static_cast<uint32>(Address.ExecutionIndex));
-		Hash = HashCombineFast(Hash, static_cast<uint32>(Address.ExecutionOptions));
-		Hash = HashCombineFast(Hash, static_cast<uint32>(Address.Type));
-
-		return Hash;
-	}
-
-	FORCEINLINE bool operator==(FCacheAddress A, FCacheAddress B)
-	{
-		return (A.At == B.At) & (A.ExecutionIndex == B.ExecutionIndex) & (A.ExecutionOptions == B.ExecutionOptions) & (A.Type == B.Type);
-	}
-
+	struct FPrimitiveExpr;
+	
 	namespace ProgramCacheInternals
 	{
 		struct FProgramCacheInternals;
@@ -78,7 +39,7 @@ namespace UE::Mutable::Private
 	class FProgramCache
 	{
 		static constexpr uint32 InternalsAlign = 8;
-		static constexpr uint32 InternalsSize  = 1088;
+		static constexpr uint32 InternalsSize  = 1312;
 
 		struct alignas(InternalsAlign) FInternalsStorage
 		{
@@ -86,6 +47,11 @@ namespace UE::Mutable::Private
 		} InternalsStorage;
 
 		ProgramCacheInternals::FProgramCacheInternals* GetInternals() const;
+
+		/** Passthrough object loads requested by any run using this cache. Cached results hold the futures of those
+		 * loads, so they must be tracked here and not per run. Guarded by PendingLoadsLock. */
+		TArray<UE::Tasks::FTask> PendingLoads;
+		FCriticalSection PendingLoadsLock;
 
 	public:
 
@@ -133,7 +99,10 @@ namespace UE::Mutable::Private
 		bool IsAborted(FCacheAddress Address);
 
 		[[nodiscard]] UE_API bool GetBoolIfSet(FCacheAddress Address, bool& bOutValue);
-		[[nodiscard]] UE_API bool GetMaterialIfSet(FCacheAddress Address, TManagedPtr<const FMaterial>& bOutValue);
+		[[nodiscard]] UE_API bool GetMaterialIfSet(FCacheAddress Address, TManagedPtr<const FMaterial>& OutValue);
+
+		/** Read the object future without consuming the result, so that a later stage of the same op can still load it. */
+		[[nodiscard]] UE_API bool GetObjectFutureIfSet(FCacheAddress Address, UE::Tasks::TTask<TStrongObjectPtr<UObject>>& OutValue);
 
 		[[nodiscard]] UE_API bool LoadBool(FCacheAddress Address);
 		[[nodiscard]] UE_API float LoadScalar(FCacheAddress Address);
@@ -146,11 +115,16 @@ namespace UE::Mutable::Private
 		[[nodiscard]] UE_API TManagedPtr<const FMesh> LoadMesh(FCacheAddress Address);
 		[[nodiscard]] UE_API TManagedPtr<const FLOD> LoadLOD(FCacheAddress Address);
 		[[nodiscard]] UE_API TManagedPtr<const FSkeletalMesh> LoadSkeletalMesh(FCacheAddress Address);
+		[[nodiscard]] UE_API TManagedPtr<const FAnimClass> LoadAnimClass(FCacheAddress Address);
 		[[nodiscard]] UE_API TManagedPtr<const FMaterial> LoadMaterial(FCacheAddress Address);
 		[[nodiscard]] UE_API TManagedPtr<const FLayout> LoadLayout(FCacheAddress Address);
 		[[nodiscard]] UE_API TManagedPtr<const String> LoadString(FCacheAddress Address);
 		[[nodiscard]] UE_API TManagedPtr<const FExtensionData> LoadExtensionData(FCacheAddress Address);	
 		[[nodiscard]] UE_API TManagedPtr<const FInstancedStruct> LoadInstancedStruct(FCacheAddress Address);
+		[[nodiscard]] UE_API TManagedPtr<const FPrimitiveExpr> LoadPrimitiveExpr(FCacheAddress Address);
+		/** Future of the loaded object. Always valid: a null object is GetNullObjectFuture(). */
+		[[nodiscard]] UE_API UE::Tasks::TTask<TStrongObjectPtr<UObject>> LoadObjectFuture(FCacheAddress Address);
+		[[nodiscard]] UE_API TSoftObjectPtr<UObject> LoadSoftObject(FCacheAddress Address);
 		[[nodiscard]] UE_API FExtendedImageDesc LoadImageDesc(FCacheAddress Address);
 		UE_API void LoadVoid(FCacheAddress Address);
 	
@@ -166,10 +140,18 @@ namespace UE::Mutable::Private
 		UE_API void StoreMesh(FCacheAddress Address, const TManagedPtr<const FMesh>& Value);
 		UE_API void StoreLOD(FCacheAddress Address, const TManagedPtr<const FLOD>& Value);
 		UE_API void StoreSkeletalMesh(FCacheAddress Address, const TManagedPtr<const FSkeletalMesh>& Value);
+		UE_API void StoreAnimClass(FCacheAddress Address, const TManagedPtr<const FAnimClass>& Value);
 		UE_API void StoreLayout(FCacheAddress Address, const TManagedPtr<const FLayout>& Value);
 		UE_API void StoreString(FCacheAddress Address, const TManagedPtr<const String>& Value);
 		UE_API void StoreInstance(FCacheAddress Address, const TManagedPtr<const FInstance>& Value);
 		UE_API void StoreExtensionData(FCacheAddress Address, const TManagedPtr<const FExtensionData>& Value);
+		UE_API void StorePrimitiveExpr(FCacheAddress Address, const TManagedPtr<const FPrimitiveExpr>& Value);
+		/** Value must be valid. Store GetNullObjectFuture() for a null object. */
+		UE_API void StoreObjectFuture(FCacheAddress Address, const UE::Tasks::TTask<TStrongObjectPtr<UObject>>& Value);
+
+		/** Completed future without an object, shared by every null object: an unset or invalid soft object, or a missing branch. A failed load is a different, also completed, future. */
+		[[nodiscard]] UE_API static const UE::Tasks::TTask<TStrongObjectPtr<UObject>>& GetNullObjectFuture();
+		UE_API void StoreSoftObject(FCacheAddress Address, const TSoftObjectPtr<UObject>& Value);
 		UE_API void StoreImageDesc(FCacheAddress Address, const FExtendedImageDesc& Value);
 		UE_API void StoreVoid(FCacheAddress Address);
 
@@ -198,27 +180,26 @@ namespace UE::Mutable::Private
 		 */
 		[[nodiscard]] SSIZE_T CountBytes() const;
 
-		/** 
-		 * Adds a copy the element at TemplateExecutionIndex modifing the RangeIndex to RangeValue. 
-		 *
-		 * Returns the Id of the new ExecutionIndex.
-		 */
-		int32 GetOrAddModifiedExecutionIndex(int32 TemplateExecutionIndex, uint16 RangeIndex, int32 RangeValue);
-
-		/** 
-		 * Get the value of the index from the range index in the model. 
-		 */
-		int32 GetExecutionIndexValue(int32 ExecutionIndex, uint16 RangeIndex) const;
-
 		/**
-		 * Register WaitEvent 
+		 * Register a WaitEvent that will be triggered by the next TriggerWaitEvents(). An event registered after a trigger
+		 * is not signaled by it, so callers must register before checking the condition they wait for.
 		 */
-		Tasks::FTaskEvent& RegisterWaitEvent(const TCHAR* DebugName);
+		Tasks::FTaskEvent RegisterWaitEvent(const TCHAR* DebugName);
 
 		/**
 		 * Trigger registered WaitEvents.
 		 */
 		void TriggerWaitEvents();
+
+		/**
+		 * Record a passthrough object load so that consumers of cached results can wait for it. Thread safe.
+		 */
+		UE_API void AddPendingLoad(const UE::Tasks::FTask& Load);
+
+		/**
+		 * Return the recorded passthrough object loads that are not completed yet. Thread safe.
+		 */
+		[[nodiscard]] UE_API TArray<UE::Tasks::FTask> GetPendingLoads();
 
 	};
 	

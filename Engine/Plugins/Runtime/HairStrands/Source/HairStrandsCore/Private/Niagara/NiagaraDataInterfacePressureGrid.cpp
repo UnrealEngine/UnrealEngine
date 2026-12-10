@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Niagara/NiagaraDataInterfacePressureGrid.h"
 #include "NiagaraCompileHashVisitor.h"
@@ -341,13 +342,11 @@ void UNiagaraDataInterfacePressureGrid::GetCommonHLSL(FString& OutHLSL)
 
 bool UNiagaraDataInterfacePressureGrid::AppendCompileHash(FNiagaraCompileHashVisitor* InVisitor) const
 {
-	if (!Super::AppendCompileHash(InVisitor))
-		return false;
+	bool bSuccess = Super::AppendCompileHash(InVisitor);
+	bSuccess &= InVisitor->UpdateShaderFile(NDIPressureGridLocal::CommonShaderFile);
+	bSuccess &= InVisitor->UpdateShaderFile(NDIPressureGridLocal::TemplateShaderFile);
 
-	InVisitor->UpdateString(TEXT("NiagaraDataInterfacePressureGridHLSLSource"), GetShaderFileHash(NDIPressureGridLocal::CommonShaderFile, EShaderPlatform::SP_PCD3D_SM5).ToString());
-	InVisitor->UpdateString(TEXT("NiagaraDataInterfacePressureGridTemplateHLSLSource"), GetShaderFileHash(NDIPressureGridLocal::TemplateShaderFile, EShaderPlatform::SP_PCD3D_SM5).ToString());
-
-	return true;
+	return bSuccess;
 }
 
 void UNiagaraDataInterfacePressureGrid::GetParameterDefinitionHLSL(const FNiagaraDataInterfaceGPUParamInfo& ParamInfo, FString& OutHLSL)
@@ -407,7 +406,7 @@ inline void ClearBuffer(FRDGBuilder& GraphBuilder, ERHIFeatureLevel::Type Featur
 		FMath::DivideAndRoundUp((uint32)ExtendedSize.Z, ThreadGroupSize)
 	);
 
-	TShaderMapRef<FClearPressureGridCS> ComputeShader(GetGlobalShaderMap(GMaxRHIFeatureLevel));
+	TShaderMapRef<FClearPressureGridCS> ComputeShader(GetGlobalShaderMap(GMaxRHIShaderPlatform));
 
 	FClearPressureGridCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FClearPressureGridCS::FParameters>();
 	PassParameters->GridSize = ExtendedSize;

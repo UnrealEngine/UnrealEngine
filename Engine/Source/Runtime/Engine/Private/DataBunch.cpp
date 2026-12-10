@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 	DataBunch.cpp: Unreal bunch (sub-packet) functions.
@@ -118,7 +119,7 @@ FOutBunch::FOutBunch()
 {}
 
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
-FOutBunch::FOutBunch( UChannel* InChannel, bool bInClose )
+FOutBunch::FOutBunch( UChannel* InChannel, bool bInClose, EOutBunchReliableBufferOverflowCheck ReliableBufferOverlowCheck)
 :	FNetBitWriter	( InChannel->Connection->PackageMap, InChannel->Connection->GetMaxSingleBunchSizeBits())
 ,	Next		( nullptr )
 ,	Channel		( InChannel )
@@ -148,7 +149,7 @@ FOutBunch::FOutBunch( UChannel* InChannel, bool bInClose )
 	SetByteSwapping(Channel->Connection->bNeedsByteSwapping);
 
 	// Reserve channel and set bunch info.
-	if( Channel->NumOutRec >= RELIABLE_BUFFER-1+bClose )
+	if( ReliableBufferOverlowCheck == EOutBunchReliableBufferOverflowCheck::Yes && Channel->NumOutRec >= RELIABLE_BUFFER-1+bClose )
 	{
 		SetOverflowed(-1);
 		return;

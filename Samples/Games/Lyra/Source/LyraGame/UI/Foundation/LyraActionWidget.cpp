@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "LyraActionWidget.h"
 
@@ -19,16 +20,24 @@ FSlateBrush ULyraActionWidget::GetIcon() const
 		if (const UEnhancedInputLocalPlayerSubsystem* EnhancedInputSubsystem = GetEnhancedInputSubsystem())
 		{
 			TArray<FKey> BoundKeys = EnhancedInputSubsystem->QueryKeysMappedToAction(AssociatedInputAction);
-			FSlateBrush SlateBrush;
 
 			const UCommonInputSubsystem* CommonInputSubsystem = GetInputSubsystem();
-			if (!BoundKeys.IsEmpty() && CommonInputSubsystem && UCommonInputPlatformSettings::Get()->TryGetInputBrush(SlateBrush, BoundKeys[0], CommonInputSubsystem->GetCurrentInputType(), CommonInputSubsystem->GetCurrentGamepadName()))
+			if (!BoundKeys.IsEmpty() && CommonInputSubsystem)
 			{
-				return SlateBrush;
+				FSlateBrush SlateBrush;
+				// iterates every key bind for InputAction, it succeeds only if input type is correct so it chooses the right key
+				// you still required to fill CommonInput_KeyboardMouse for missing keys, or you will not see Keyboard bindings
+				for (const FKey& BoundKey : BoundKeys)
+				{
+					if (UCommonInputPlatformSettings::Get()->TryGetInputBrush(SlateBrush, BoundKey, CommonInputSubsystem->GetCurrentInputType(), CommonInputSubsystem->GetCurrentGamepadName()))
+					{
+						return SlateBrush;
+					}
+				}
 			}
 		}
 	}
-	
+
 	return Super::GetIcon();
 }
 

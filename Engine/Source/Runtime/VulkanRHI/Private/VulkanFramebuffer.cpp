@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "VulkanFramebuffer.h"
 #include "VulkanDevice.h"
@@ -251,10 +252,10 @@ FVulkanTextureViewDesc FVulkanFramebuffer::GetDefaultRenderTargetViewDesc(const 
 
 void FVulkanFramebuffer::Destroy(FVulkanDevice& Device)
 {
-	VulkanRHI::FDeferredDeletionQueue2& Queue = Device.GetDeferredDeletionQueue();
+	FVulkanDeferredDeletionQueue& Queue = Device.GetDeferredDeletionQueue();
 
 	// will be deleted in reverse order
-	Queue.EnqueueResource(VulkanRHI::FDeferredDeletionQueue2::EType::Framebuffer, Framebuffer);
+	Queue.EnqueueResource(FVulkanDeferredDeletionQueue::EType::Framebuffer, Framebuffer);
 	Framebuffer = VK_NULL_HANDLE;
 
 	DEC_DWORD_STAT(STAT_VulkanNumFrameBuffers);

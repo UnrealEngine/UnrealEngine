@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Apple/NetworkServiceDiscoveryApple.h"
 #include "NetworkServiceDiscoveryModule.h"
@@ -222,6 +223,21 @@ static bool CanRouteToAddress(const struct sockaddr* Addr, socklen_t AddrLen)
 			inet_ntop(AF_INET, &Addr4->sin_addr, AddrBuf, sizeof(AddrBuf));
 			NSString* Str = [NSString stringWithUTF8String:AddrBuf];
 
+			// Deprioritize APIPA/link-local addresses (169.254.x.x) — save as fallback
+			// but prefer other candidates. These are auto-assigned when DHCP fails and
+			// are often unreliable, but may be the only option (e.g. crossover cable).
+			uint32_t addr = ntohl(Addr4->sin_addr.s_addr);
+			if ((addr & 0xFFFF0000) == 0xA9FE0000) // 169.254.0.0/16
+			{
+				UE_LOG(LogNetworkServiceDiscovery, Log, TEXT("Apple: Candidate IPv4 %s — deferred (link-local/APIPA)"),
+					*FString(Str));
+				if (FallbackAddrStr == nil)
+				{
+					FallbackAddrStr = Str;
+				}
+				continue;
+			}
+
 			bool bRoutable = CanRouteToAddress(SockAddr, AddrLen);
 			UE_LOG(LogNetworkServiceDiscovery, Log, TEXT("Apple: Candidate IPv4 %s — %s"),
 				*FString(Str), bRoutable ? TEXT("routable") : TEXT("not routable"));
@@ -295,7 +311,14 @@ static bool CanRouteToAddress(const struct sockaddr* Addr, socklen_t AddrLen)
 		}
 	}
 
-	UE_LOG(LogNetworkServiceDiscovery, Log, TEXT("Apple: Resolved service '%s' -> %s:%d"), *Info.ServiceName, *Info.Address, Info.Port);
+	if (Info.Address.Contains(TEXT(":")))
+	{
+		UE_LOGF(LogNetworkServiceDiscovery, Log, "Apple: Resolved service '%ls' -> [%ls]:%d", *Info.ServiceName, *Info.Address, Info.Port);
+	}
+	else
+	{
+		UE_LOGF(LogNetworkServiceDiscovery, Log, "Apple: Resolved service '%ls' -> %ls:%d", *Info.ServiceName, *Info.Address, Info.Port);
+	}
 
 	// Remove from resolving list
 	[ResolvingServices removeObject:Service];
@@ -596,19 +619,22 @@ void FNetworkServiceDiscoveryApple::HandleServiceLost(const FNetworkServiceInfo&
 
 void FNetworkServiceDiscoveryApple::HandleServiceResolved(const FNetworkServiceInfo& Service)
 {
+	FNetworkServiceInfo Resolved = Service;
+	NetworkServiceDiscovery::ApplyResolvedAddressHint(Resolved);
+
 	{
 		FScopeLock Lock(&ServicesLock);
 		// Update the existing entry with resolved info
 		for (FNetworkServiceInfo& Existing : DiscoveredServices)
 		{
-			if (Existing.ServiceName == Service.ServiceName && Existing.ServiceType == Service.ServiceType)
+			if (Existing.ServiceName == Resolved.ServiceName && Existing.ServiceType == Resolved.ServiceType)
 			{
-				Existing = Service;
+				Existing = Resolved;
 				break;
 			}
 		}
 	}
-	OnServiceResolvedDelegate.Broadcast(Service);
+	OnServiceResolvedDelegate.Broadcast(Resolved);
 }
 
 void FNetworkServiceDiscoveryApple::HandleServiceRegistered(const FNetworkServiceInfo& Service)

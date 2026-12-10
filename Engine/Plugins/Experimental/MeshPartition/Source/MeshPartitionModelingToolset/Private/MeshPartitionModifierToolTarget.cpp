@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 
 #include "MeshPartitionModifierToolTarget.h"
@@ -169,7 +170,12 @@ void UModifierToolTarget::SetOwnerVisibility(bool bInVisible) const
 						MeshPartition::AToolPreviewMesh* PreviewMesh = EditorComponent->SpawnTransientActor<MeshPartition::AToolPreviewMesh>(EditorComponent->GetOwner()->GetTransform());
 						PreviewMesh->SetMesh(BuiltMesh.ToSharedRef());
 						PreviewMesh->SetMaterial(Definition->GetMaterial());
-						PreviewMesh->SetChannelData(*TaskHandle.GetTask()->GetSectionChannels());
+						TSharedPtr<const MeshPartition::FSectionChannels> SectionChannels = TaskHandle.GetTask()->GetSectionChannels();
+						
+						if (ensure(SectionChannels.IsValid()))
+						{
+							PreviewMesh->SetChannelData(*SectionChannels);
+						}
 
 						PreviewActors.Add(PreviewSection, PreviewMesh);
 					}

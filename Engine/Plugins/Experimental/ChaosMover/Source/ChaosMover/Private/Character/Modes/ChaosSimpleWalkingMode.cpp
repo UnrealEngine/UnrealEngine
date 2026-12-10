@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "ChaosMover/Character/Modes/ChaosSimpleWalkingMode.h"
 
@@ -7,6 +8,8 @@
 #include "ChaosMover/ChaosMoverSimulationTypes.h"
 #include "ChaosMover/Character/ChaosCharacterInputs.h"
 #include "ChaosMover/Character/Settings/SharedChaosCharacterMovementSettings.h"
+#include "ChaosMover/Character/Sources/ChaosCharacterWalkingSource.h"
+#include "ChaosMover/Utilities/ChaosMoverQueryUtils.h"
 #include "MoveLibrary/FloorQueryUtils.h"
 #include "MoveLibrary/MovementUtils.h"
 #include "MoveLibrary/WaterMovementUtils.h"
@@ -19,7 +22,7 @@ void UChaosSimpleWalkingMode::GenerateMove_Implementation(const FMoverSimContext
 
 	if (!Simulation)
 	{
-		UE_LOG(LogChaosMover, Warning, TEXT("No Simulation set on ChaosSimpleWalkingMode. Check you have a Chaos Backend"));
+		UE_LOGF(LogChaosMover, Warning, "No Simulation set on ChaosSimpleWalkingMode. Check you have a Chaos Backend");
 		return;
 	}
 
@@ -27,14 +30,16 @@ void UChaosSimpleWalkingMode::GenerateMove_Implementation(const FMoverSimContext
 	const FCharacterDefaultInputs* CharacterInputs = StartState.InputCmd.InputCollection.FindDataByType<FCharacterDefaultInputs>();
 	if (!DefaultSimInputs || !CharacterInputs)
 	{
-		UE_LOG(LogChaosMover, Warning, TEXT("ChaosSimpleWalkingMode requires FChaosMoverSimulationDefaultInputs and FCharacterDefaultInputs"));
+		CHAOSMOVER_STEP_LOGF(Warning, Simulation, TimeStep, "ChaosSimpleWalkingMode requires FChaosMoverSimulationDefaultInputs (%ls) and FCharacterDefaultInputs (%ls)",
+			DefaultSimInputs ? TEXT("present") : TEXT("missing"),
+			CharacterInputs ? TEXT("present") : TEXT("missing"));
 		return;
 	}
 
 	TStrongObjectPtr<const USharedChaosCharacterMovementSettings> SharedSettingsStrongPtr = SharedSettingsWeakPtr.Pin();
 	if (!SharedSettingsStrongPtr)
 	{
-		UE_LOG(LogChaosMover, Warning, TEXT("ChaosSimpleWalkingMode unable to read from shared settings (USharedChaosCharacterMovementSettings)"));
+		UE_LOGF(LogChaosMover, Warning, "ChaosSimpleWalkingMode unable to read from shared settings (USharedChaosCharacterMovementSettings)");
 		return;
 	}
 	const USharedChaosCharacterMovementSettings* SharedSettings = SharedSettingsStrongPtr.Get();
@@ -50,6 +55,12 @@ void UChaosSimpleWalkingMode::GenerateMove_Implementation(const FMoverSimContext
 	}
 
 	const FVector UpDirection = DefaultSimInputs->UpDir;
+
+	// Read bMaintainHorizontalGroundVelocity from the walking source (owned by the parent composite mode).
+	// UChaosSimpleWalkingMode overrides GenerateMove_Implementation entirely so it reads the value
+	// directly rather than going through the source's GenerateMove_Async path.
+	const UChaosCharacterWalkingSource* WalkingSource = Cast<UChaosCharacterWalkingSource>(MoveSource);
+	const bool bMaintainHorizontalGroundVelocity = WalkingSource && WalkingSource->bMaintainHorizontalGroundVelocity;
 
 	// Try to use the floor as the basis for the intended move direction (i.e. try to walk along slopes, rather than into them)
 	UMoverBlackboard* SimBlackboard = Simulation->GetBlackboard_Mutable();
@@ -71,6 +82,10 @@ void UChaosSimpleWalkingMode::GenerateMove_Implementation(const FMoverSimContext
 		}
 	}
 
+	const IChaosCharacterFloorInterface*       FloorInterface       = UE::ChaosMover::GetModeInterface<IChaosCharacterFloorInterface>(this);
+	const IChaosCharacterOrientationInterface* OrientationInterface = UE::ChaosMover::GetModeInterface<IChaosCharacterOrientationInterface>(this);
+	const IChaosMotionParametersInterface*     MotionInterface      = UE::ChaosMover::GetModeInterface<IChaosMotionParametersInterface>(this);
+
 	FRotator IntendedOrientation_WorldSpace;
 	if (CharacterInputs->OrientationIntent.IsNearlyZero())
 	{
@@ -82,7 +97,7 @@ void UChaosSimpleWalkingMode::GenerateMove_Implementation(const FMoverSimContext
 	}
 
 	const FQuat WorldToGravityTransform = FQuat::FindBetweenNormals(FVector::UpVector, UpDirection);
-	IntendedOrientation_WorldSpace = UMovementUtils::ApplyGravityToOrientationIntent(IntendedOrientation_WorldSpace, WorldToGravityTransform, bShouldCharacterRemainUpright);
+	IntendedOrientation_WorldSpace = UMovementUtils::ApplyGravityToOrientationIntent(IntendedOrientation_WorldSpace, WorldToGravityTransform, /* bShouldRemainUpright = */ OrientationInterface ? OrientationInterface->ShouldCharacterRemainUpright() : true);
 
 	// Current relative (to ground) velocity
 	const FVector CurrentVelocity = StartingSyncState->GetVelocity_WorldSpace() - GroundDynamicsInfo.LinearVelocity;
@@ -111,7 +126,7 @@ void UChaosSimpleWalkingMode::GenerateMove_Implementation(const FMoverSimContext
 	}
 
 	// Convert to a target velocity in the movement plane.
-	const float MaxMoveSpeed = GetMaxSpeed();
+	const float MaxMoveSpeed = MotionInterface ? MotionInterface->GetMaxSpeed() : 0.0f;
 	switch (MoveInputType)
 	{
 	case EMoveInputType::DirectionalIntent:
@@ -170,7 +185,13 @@ void UChaosSimpleWalkingMode::GenerateMove_Implementation(const FMoverSimContext
 		FVector OutDeltaPos = FVector::ZeroVector;
 		FFloorCheckResult FloorResult;
 		FWaterCheckResult WaterResult;
-		GetFloorAndCheckMovement(*StartingSyncState, OutProposedMove, *DefaultSimInputs, DeltaSeconds, FloorResult, WaterResult, OutDeltaPos);
+		UE::ChaosMover::Utils::FWalkingFloorCheckParams CheckParams{
+			.TargetHeight       = FloorInterface ? FloorInterface->GetExpectedFloorDistance() : 95.0f,
+			.QueryRadius        = FloorInterface ? FloorInterface->GetGroundQueryRadius() : 30.0f,
+			.MaxStepHeight      = SharedSettings->MaxStepHeight,
+			.MaxWalkSlopeCosine = FloorInterface ? FloorInterface->GetMaxWalkSlopeCosine() : 0.707f
+		};
+		UE::ChaosMover::Utils::GetFloorAndCheckMovement(*StartingSyncState, OutProposedMove, *DefaultSimInputs, DeltaSeconds, CheckParams, FloorResult, WaterResult, OutDeltaPos);
 
 		OutProposedMove.LinearVelocity = (DeltaSeconds > 0.0f) ? (OutDeltaPos / DeltaSeconds) : FVector::ZeroVector;
 
@@ -186,7 +207,7 @@ void UChaosSimpleWalkingMode::GenerateWalkMove_Implementation(FMoverTickStartDat
 {
 	InOutVelocity = DesiredVelocity;
 
-	const FQuat ToFacing = CurrentFacing.Inverse() * DesiredFacing;
+	const FQuat ToFacing = (CurrentFacing.Inverse() * DesiredFacing).GetShortestArcWith(FQuat::Identity);
 	InOutAngularVelocityDegrees = DeltaSeconds > 0.0f ? FMath::RadiansToDegrees(ToFacing.ToRotationVector() / DeltaSeconds) : FVector::ZeroVector;
 }
 

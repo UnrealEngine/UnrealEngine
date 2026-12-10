@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -23,6 +24,9 @@ struct FSequenceTickManagerWidgetData
 
 	/** The widget's animation was ticked this frame. */
 	bool bActionsAndAnimationTicked = false;
+
+	/** Set when the widget has stopped ticking; its animation data is released during the next idle pass. */
+	bool bPendingDisableAnimations = false;
 };
 
 

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -50,8 +51,12 @@ enum EShaderPlatform : uint16
 
 	SP_NumPlatforms,
 	SP_NumBits = 16,
+
+	/** Sentinel value used by callers that have no meaningful target shader platform; never use as an index. */
+	SP_InvalidPlatform = (1 << SP_NumBits) - 1,
 };
 static_assert(SP_NumPlatforms <= (1 << SP_NumBits), "SP_NumPlatforms will not fit on SP_NumBits");
+static_assert(SP_NumPlatforms < SP_InvalidPlatform, "SP_InvalidPlatform must be greater than every real shader platform value");
 
 #if USE_STATIC_SHADER_PLATFORM_ENUMS
 #include COMPILED_PLATFORM_HEADER_GENERATED(RHIShaderPlatform.h)

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -48,7 +49,7 @@ namespace UE::Mutable::Private
 		UE_API FImage(uint32 SizeX, uint32 SizeY, uint32 Lods, EImageFormat Format, EInitializationType InitType);
 
 		/** Create a new empty image that repreents an external resource image. */
-		static UE_API TManagedRef<FImage> CreateAsReference(const TPassthroughObjectPtr<UTexture>& ExternalObject, const FImageDesc& Desc, bool bForceLoad);
+		static UE_API TManagedRef<FImage> CreateAsReference(PASSTHROUGH_ID PassthroughId, const UE::Tasks::TTask<TStrongObjectPtr<UTexture>>& PassthroughObject, const FImageDesc& Desc, bool bForceLoad);
 
 		//! Serialisation
 		static UE_API void Serialise( const FImage*, FOutputArchive& );
@@ -125,8 +126,11 @@ namespace UE::Mutable::Private
 		uint16 RelevancyMinY = 0;
 		uint16 RelevancyMaxY = 0;
 
-		/** Passthrough Id or TStrongObjectPtr. */
-    	TPassthroughObjectPtr<UTexture> PassthroughObject;
+		/** Id of the passthrough texture. This is the identity of the texture at compile time. */
+    	PASSTHROUGH_ID PassthroughId = PASSTHROUGH_ID_INVALID;
+
+		/** Future to the passthrough texture, only requested at run-time. */
+    	UE::Tasks::TTask<TStrongObjectPtr<UTexture>> PassthroughObject;
 
     	
 		/** Pixel data for all lods. */
@@ -147,6 +151,7 @@ namespace UE::Mutable::Private
 			Result->RelevancyMinY = RelevancyMinY;
 			Result->RelevancyMaxY = RelevancyMaxY;
 			Result->DataStorage = DataStorage;
+			Result->PassthroughId = PassthroughId;
 			Result->PassthroughObject = PassthroughObject;
 
 			return Result;
@@ -167,6 +172,7 @@ namespace UE::Mutable::Private
 			RelevancyMinY = Other->RelevancyMinY;
 			RelevancyMaxY = Other->RelevancyMaxY;
 			DataStorage = Other->DataStorage;
+			PassthroughId = Other->PassthroughId;
 			PassthroughObject = Other->PassthroughObject;
 		}
 
@@ -183,6 +189,7 @@ namespace UE::Mutable::Private
 			Flags = Other->Flags;
 			RelevancyMinY = Other->RelevancyMinY;
 			RelevancyMaxY = Other->RelevancyMaxY;
+			PassthroughId = Other->PassthroughId;
 			PassthroughObject = Other->PassthroughObject;
 
 			DataStorage = MoveTemp(Other->DataStorage);
@@ -200,7 +207,7 @@ namespace UE::Mutable::Private
 		{
 			return 
 				DataStorage == Other.DataStorage &&
-				PassthroughObject == Other.PassthroughObject;
+				PassthroughId == Other.PassthroughId;
 		}
 
 		//-----------------------------------------------------------------------------------------
@@ -212,6 +219,9 @@ namespace UE::Mutable::Private
 		//! m_data, only using the image descriptions. For non-block-compressed images, it returns
 		//! 0.
 		static UE_API int32 CalculateDataSize(int32 SizeX, int32 SizeY, int32 LodCount, EImageFormat Format);
+
+		//! Size in bytes of one LOD, 0 for formats that are not block based (e.g. RLE). 64 bit, to check sizes before allocating.
+		static UE_API int64 CalculateLODDataSize(int64 SizeX, int64 SizeY, EImageFormat Format);
 
 		//! Calculate the size in pixels of a particular mipmap of this image. The size doesn't
 		//! include pixels necessary for completing blocks in block-compressed formats.

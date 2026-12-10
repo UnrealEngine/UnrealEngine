@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -56,8 +57,9 @@ public:
 	UE_API float GetSegmentLength(const int32 Index, const float Param, const FVector& Scale3D = FVector(1.0f)) const;
 	UE_API float GetSplineLength() const;
 
-	UE_API virtual void SetClosedLoop(bool bInClosedLoop) override;
+	UE_API void SetClosedLoop(bool bInClosedLoop);
 	UE_API void SetClosedLoop(bool bInClosedLoop, bool bUpdateSpline);
+	UE_API bool IsClosedLoop() const;
 
 	UE_API void Reset();
 	UE_API void ResetRotation();
@@ -169,6 +171,9 @@ public:
 	uint32 GetVersion() const { return Version; }
 	void SetVersion(uint32 InVersion) { Version = InVersion; }
 
+	static inline const FName RotationAttrName = FName("Rotation");
+	static inline const FName ScaleAttrName = FName("Scale");
+
 private:
 
 	/** Inspired by FDynamicMesh3::FChangeStamp. */
@@ -212,9 +217,6 @@ private:
 	mutable uint32 ReparamTableVersion = 0;
 	mutable FTransactionallySafeRWLock ReparamTableRWLock;
 
-	static inline const FName RotationAttrName = FName("Rotation");
-	static inline const FName ScaleAttrName = FName("Scale");
-
 	/** Legacy Curves: */
 	mutable FInterpCurveVector PositionCurve;
 	mutable FInterpCurveQuat RotationCurve;
@@ -229,6 +231,16 @@ private:
 	uint32 Version = 0xffffffff;
 
 private:
+
+	/**
+	 * Derives each closed attribute channel's closing-segment length from the current parent mapping
+	 * so that a unit step in parent space produces a constant step in child space across both the
+	 * mapped and unmapped portions. Per-channel no-op if the channel is open or degenerate.
+	 */
+	void DeriveAllChannelClosingKnots();
+
+	/** Closes (auto-derived delta) or opens every attribute channel. Primary spline is not affected. */
+	void PropagateClosedToChildren(bool bClosed);
 
 	void UpdateTangents();
 
@@ -262,11 +274,56 @@ private:
 	 */
 	int32 ConvertInternalParameterToNearestPointIndex(float Parameter) const;
 
-	void ValidateRotScale() const;
+public:
+	bool ValidateRotScale(bool bValidateParameterMapping = true) const;
 
+	/**
+	 * Editor-only: stamps the pathname of the owning USplineComponent so validator logs in this
+	 * struct can identify the source asset. No-op outside editor. Investigation-only; remove
+	 * along with DebugOwnerName once the point-count-mismatch class of warnings is resolved.
+	 */
+	void SetDebugOwnerName(const FString& InName)
+	{
+#if WITH_EDITORONLY_DATA
+		DebugOwnerName = InName;
+#endif
+	}
+
+	/** Returns the stamped pathname; safe to call outside editor. */
+	const FString& GetDebugOwnerName() const
+	{
+#if WITH_EDITORONLY_DATA
+		return DebugOwnerName;
+#else
+		static const FString Empty;
+		return Empty;
+#endif
+	}
+
+	/** Returns owner name formatted for log lines; safe to call outside editor. */
+	const TCHAR* GetDebugOwnerNameForLog() const
+	{
+#if WITH_EDITORONLY_DATA
+		return DebugOwnerName.IsEmpty() ? TEXT("(unknown)") : *DebugOwnerName;
+#else
+		return TEXT("(non-editor)");
+#endif
+	}
+
+private:
 	// Helper functions for keeping attribute channels stable when reparameterizing.
 	template <typename AttrType> TArray<AttrType> CacheChannelKnots(const FName& InName) const;
 	template <typename AttrType> void RestoreChannelKnots(const FName& InName, const TArray<AttrType>& InKnots);
+
+#if WITH_EDITORONLY_DATA
+	/**
+	 * Pathname of the owning USplineComponent, stamped at mutation / load time so validator
+	 * logs can identify the source asset. Not serialized (FTangentSpline::Serialize does not
+	 * touch this). Investigation-only; remove once the point-count-mismatch class of warnings
+	 * is identified and resolved.
+	 */
+	FString DebugOwnerName;
+#endif
 };
 
 template <typename AttrType>
@@ -419,7 +476,7 @@ int32 FTangentSpline::NumAttributeValues(FName Name) const
 }
 
 template <typename AttrType>
-int32 FTangentSpline::SetAttributeParameter(const FName& Name, int32 Index, float Parameter)
+int32 FTangentSpline::SetAttributeParameter(const FName& Name, int32 Index, float ParentSpaceParameter)
 {
 	using AttrSplineType = UE::Geometry::Spline::TTangentBezierSpline<AttrType>;
 	using UE::Geometry::FInterval1f;
@@ -430,43 +487,89 @@ int32 FTangentSpline::SetAttributeParameter(const FName& Name, int32 Index, floa
 		{
 			Channel->UpdateTangents();
 		};
-		float ParentSpaceParameter = Parameter;
 
-		// Prevent collapse of the channel space and keep it starting at 0.
-		auto SanitizeChannelSpace = [Channel]()
+		int32 InitialIndex = Index;
+
+		// Capture two invariants to enforce at exit:
+		//   1) InitialFirstKnot: Knots[0] -- so channels parameterized starting at 0 keep starting at 0.
+		//   2) InitialOpenRange: the open portion's length (Knots[N-1] - Knots[0]), excluding the closing knot.
+		// The closing segment's child-space length is NOT captured -- it's derived at sanitize time from
+		// the current parent mapping so that child parameter density stays uniform across open + wrap.
+		// GetKnotVector returns N knots for open, N+1 for closed (the extra is the closing knot). GetNumPoints
+		// ignores the closing flag.
+		float InitialFirstKnot = 0.0f;
+		float InitialOpenRange = 0.0f;
 		{
-			const FInterval1f ChannelSpace = Channel->GetParameterSpace();
-
-			if (!ensureAlwaysMsgf(ChannelSpace.Min < ChannelSpace.Max, TEXT("Degenerate attribute channel parameter space detected, cannot sanitize.")))
+			const TArray<UE::Geometry::Spline::FKnot> InitialKnots = Channel->GetKnotVector();
+			const int32 NumPoints = Channel->GetNumPoints();
+			if (NumPoints >= 2)
 			{
-				return;
+				InitialFirstKnot = InitialKnots[0].Value;
+				InitialOpenRange = InitialKnots[NumPoints - 1].Value - InitialKnots[0].Value;
 			}
+		}
 
-			const float KnotOffset = -1.f * ChannelSpace.Min;
-			const float KnotScaleFactor = 1.f / (ChannelSpace.Max - ChannelSpace.Min);
-			TArray<UE::Geometry::Spline::FKnot> Knots = Channel->GetKnotVector();
-			for (UE::Geometry::Spline::FKnot& Knot : Knots)
-			{
-				Knot.Value += KnotOffset;
-				Knot.Value *= KnotScaleFactor;
-			}
-			Channel->SetKnotVector(Knots);
-		};
-
-		// Helper to prevent code duplication.
-		// Uses current value of Index and ParentSpaceParameter at the time of calling to update the attribute parameter.
+		// Central reorder helper -- all drag-driven Channel->SetParameter calls flow through here.
+		// Only clamps on *exact* collisions: binary-searches the knot vector for a knot whose Value
+		// equals the target child param. On hit, steps one ULP in the drag direction and re-checks only
+		// that neighbor (knots are monotonic, so no other knot could possibly match the stepped value).
+		// On a second collision the knot vector is pathologically dense (1-ULP packing at the target) --
+		// ensure and bail rather than walk an unpredictable distance to find a slot.
 		auto SetParentSpaceParameter = [this, &ParentSpaceParameter, Name, Channel, &Index]() -> int32
+		{
+			const float CurrentParentSpaceParameter = GetAttributeParameter<AttrType>(Name, Index);
+			float NewChildSpaceParameter = MapParameterToChildSpace(Name, ParentSpaceParameter);
+
+			const TArray<UE::Geometry::Spline::FKnot> Knots = Channel->GetKnotVector();
+			const int32 NumPoints = Channel->GetNumPoints();
+
+			// Binary search the open-portion knots (skip the closing knot if present) for exact match.
+			// A hit on our own slot is not a real collision.
+			int32 CollisionIndex = INDEX_NONE;
 			{
-				const float CurrentChildSpaceParameter = MapParameterToChildSpace(Name, GetAttributeParameter<AttrType>(Name, Index));
-				const float DesiredChildSpaceParameter = MapParameterToChildSpace(Name, ParentSpaceParameter);
+				int32 Lo = 0;
+				int32 Hi = NumPoints - 1;
+				while (Lo <= Hi)
+				{
+					const int32 Mid = (Lo + Hi) / 2;
+					if (Knots[Mid].Value == NewChildSpaceParameter)
+					{
+						if (Mid != Index)
+						{
+							CollisionIndex = Mid;
+						}
+						break;
+					}
+					if (Knots[Mid].Value < NewChildSpaceParameter)
+					{
+						Lo = Mid + 1;
+					}
+					else
+					{
+						Hi = Mid - 1;
+					}
+				}
+			}
 
-				constexpr float MinStep = 2.f * UE_KINDA_SMALL_NUMBER;
-				float NewChildSpaceParameter = DesiredChildSpaceParameter > CurrentChildSpaceParameter
-					? FMath::Max(DesiredChildSpaceParameter, CurrentChildSpaceParameter + MinStep)
-					: FMath::Min(DesiredChildSpaceParameter, CurrentChildSpaceParameter - MinStep);
+			if (CollisionIndex != INDEX_NONE)
+			{
+				const bool bStepRight = ParentSpaceParameter >= CurrentParentSpaceParameter;
+				NewChildSpaceParameter = bStepRight
+					? UE::Geometry::Spline::Param::NextDistinct(NewChildSpaceParameter)
+					: UE::Geometry::Spline::Param::PrevDistinct(NewChildSpaceParameter);
 
-				return Channel->SetParameter(Index, NewChildSpaceParameter);
-			};
+				const int32 AdjacentIndex = bStepRight ? CollisionIndex + 1 : CollisionIndex - 1;
+				if (AdjacentIndex >= 0 && AdjacentIndex < NumPoints
+					&& AdjacentIndex != Index
+					&& Knots[AdjacentIndex].Value == NewChildSpaceParameter)
+				{
+					ensureMsgf(false, TEXT("Attribute knot vector is pathologically dense at placement; drag ignored."));
+					return Index;
+				}
+			}
+
+			return Channel->SetParameter(Index, NewChildSpaceParameter);
+		};
 
 		/**
 		 * Cases we handle below:
@@ -477,10 +580,9 @@ int32 FTangentSpline::SetAttributeParameter(const FName& Name, int32 Index, floa
 		 * 5) Moving an internal point.
 		 */
 
-		if (Channel->GetNumPoints() == 1)						// Case 1: Moving the only attribute
+		if (Channel->GetNumPoints() == 1)					// Case 1: Moving the only attribute
 		{
 			SetAttributeChannelRange(Name, FInterval1f(ParentSpaceParameter, ParentSpaceParameter), EMappingRangeSpace::Parent);
-			return Index;
 		}
 		else if (Channel->GetNumPoints() == 2)					// Case 2: Moving an end point while no internal points exist.
 		{
@@ -499,127 +601,199 @@ int32 FTangentSpline::SetAttributeParameter(const FName& Name, int32 Index, floa
 			{
 				SetAttributeChannelRange(Name, MappedRange, EMappingRangeSpace::Parent);
 			}
-
-			return Index;
 		}
 		else if (Index == 0)									// Case 3: Moving the first point (which has exactly 1 neighbor)
 		{
 			// Save internal attribute point parameters for later re-parameterization after changing the child space mapping.
 			TArray<float> InternalParameters = CacheChannelKnots<float>(Name);
 
-			float ParentSpaceUpperBound = GetMappedChildSpace(Name).Max;
+			FInterval1f MappedRange = GetMappedChildSpace(Name);
+			float ParentSpaceUpperBound = MappedRange.Max;
+			float ParentSpaceLowerBound = MappedRange.Min;
 			const float NeighborParentSpaceParameter = GetAttributeParameter<AttrType>(Name, Index + 1);
-			const bool bAttributesWillReorder = ParentSpaceParameter > NeighborParentSpaceParameter;
+			const float LastPointParentSpaceParameter = GetAttributeParameter<AttrType>(Name, Channel->GetNumPoints() - 1);
 
-			// If the end point is passing its neighbor, we need to actually reshuffle the points.
+			// Drag target past the current last point -- moved key becomes the new upper endpoint.
+			// Identical logic for open and closed splines (closed just wraps around the loop topologically).
+			const bool bReorderToEnd = ParentSpaceParameter > LastPointParentSpaceParameter;
+			const bool bAttributesWillReorder = bReorderToEnd || (ParentSpaceParameter > NeighborParentSpaceParameter);
+
 			if (bAttributesWillReorder)
 			{
-				Index = SetParentSpaceParameter();
-
-				// Shift values left up to the last invalidated index.
-				const int32 InvalidatedInternalParameterIdx = FMath::Clamp(Index - 1, 0, InternalParameters.Num() - 1);
-				for (int InternalParameterIdx = 1; InternalParameterIdx <= InvalidatedInternalParameterIdx; ++InternalParameterIdx)
+				if (bReorderToEnd)
 				{
-					InternalParameters[InternalParameterIdx - 1] = InternalParameters[InternalParameterIdx];
-				}
+					// Extrap mapping gives a child value far past Knots[N-1], SetParameter reorders to
+					// new index N-1 naturally, preserving drag distance in child space.
+					Index = SetParentSpaceParameter();
 
-				// Do one of 2 things to the actual invalidated index:
-				if (Index == Channel->GetNumPoints() - 1)
-				{
-					// Old upper end point is now an internal point and needs to be re-parameterized.
-					InternalParameters[InvalidatedInternalParameterIdx] = ParentSpaceUpperBound;
+					// Fixup: shift left to drop point 1, add old last point's parent position.
+					for (int i = 0; i < InternalParameters.Num() - 1; ++i)
+					{
+						InternalParameters[i] = InternalParameters[i + 1];
+					}
+					InternalParameters[InternalParameters.Num() - 1] = ParentSpaceUpperBound; // Old last point's parent position
+
+					ParentSpaceUpperBound = ParentSpaceParameter;
 				}
 				else
 				{
+					// Local reorder: point 0 passes at least one neighbor but not the last.
+					Index = SetParentSpaceParameter();
+
+					// Shift values left up to the last invalidated index.
+					const int32 InvalidatedInternalParameterIdx = FMath::Clamp(Index - 1, 0, InternalParameters.Num() - 1);
+					for (int InternalParameterIdx = 1; InternalParameterIdx <= InvalidatedInternalParameterIdx; ++InternalParameterIdx)
+					{
+						InternalParameters[InternalParameterIdx - 1] = InternalParameters[InternalParameterIdx];
+					}
+
 					// Old lower end point is now an internal point and needs to be re-parameterized.
 					InternalParameters[InvalidatedInternalParameterIdx] = ParentSpaceParameter;
 				}
+
+				// Regardless of how we reorder, our new lower bound is our immediate neighbor
+				ParentSpaceLowerBound = NeighborParentSpaceParameter;
+			}
+			else
+			{
+				ParentSpaceLowerBound = ParentSpaceParameter;
 			}
 
-			// Updates the lower bound of the mapping range.
-			ParentSpaceUpperBound = Index == Channel->GetNumPoints() - 1 ? ParentSpaceParameter : ParentSpaceUpperBound;
-			const float ParentSpaceLowerBound = bAttributesWillReorder ? NeighborParentSpaceParameter : ParentSpaceParameter;
 			SetAttributeChannelRange(Name, FInterval1f(ParentSpaceLowerBound, ParentSpaceUpperBound), EMappingRangeSpace::Parent);
 
 			// Re-parameterize the internal points so that they do not move in parent space after the mapping range changed
 			RestoreChannelKnots(Name, InternalParameters);
-
-			if (bAttributesWillReorder)
-			{
-				SanitizeChannelSpace();
-			}
-
-			return Index;
 		}
 		else if (Index == Channel->GetNumPoints() - 1)			// Case 4: Moving the last point (which has exactly 1 neighbor)
 		{
 			// Save internal attribute point parameters for later re-parameterization after changing the child space mapping.
 			TArray<float> InternalParameters = CacheChannelKnots<float>(Name);
 
-			float ParentSpaceLowerBound = GetMappedChildSpace(Name).Min;
+			FInterval1f MappedRange = GetMappedChildSpace(Name);
+			float ParentSpaceUpperBound = MappedRange.Max;
+			float ParentSpaceLowerBound = MappedRange.Min;
 			const float NeighborParentSpaceParameter = GetAttributeParameter<AttrType>(Name, Index - 1);
-			const bool bAttributesWillReorder = ParentSpaceParameter < NeighborParentSpaceParameter;
+			const float FirstPointParentSpaceParameter = GetAttributeParameter<AttrType>(Name, 0);
 
-			// If the end point is passing its neighbor, we need to actually reshuffle the points.
+			// Drag target past the current first point -- moved key becomes the new lower endpoint.
+			// Identical logic for open and closed splines.
+			const bool bReorderToStart = ParentSpaceParameter < FirstPointParentSpaceParameter;
+			const bool bAttributesWillReorder = bReorderToStart || (ParentSpaceParameter < NeighborParentSpaceParameter);
+
 			if (bAttributesWillReorder)
 			{
-				Index = SetParentSpaceParameter();
-
-				// Shift values right up to the last invalidated index.
-				const int32 InvalidatedInternalParameterIdx = FMath::Clamp(Index - 1, 0, InternalParameters.Num() - 1);
-				for (int InternalParameterIdx = InternalParameters.Num() - 2; InternalParameterIdx >= InvalidatedInternalParameterIdx; --InternalParameterIdx)
+				if (bReorderToStart)
 				{
-					InternalParameters[InternalParameterIdx + 1] = InternalParameters[InternalParameterIdx];
-				}
+					// Extrap mapping gives a child value far below Knots[0], SetParameter reorders to
+					// new index 0 naturally, preserving drag distance.
+					Index = SetParentSpaceParameter();
 
-				// Do one of 2 things to the actual invalidated index:
-				if (Index == 0)
-				{
-					// Old upper end point is now an internal point and needs to be re-parameterized.
-					InternalParameters[InvalidatedInternalParameterIdx] = ParentSpaceLowerBound;
+					// Fixup internal parameters: shift right to make room, add old first point's parent position.
+					for (int i = InternalParameters.Num() - 1; i > 0; --i)
+					{
+						InternalParameters[i] = InternalParameters[i - 1];
+					}
+					InternalParameters[0] = ParentSpaceLowerBound; // Old first point's parent position
+
+					ParentSpaceLowerBound = ParentSpaceParameter;
 				}
 				else
 				{
+					// Local reorder: point N-1 passes at least one neighbor but not the first.
+					Index = SetParentSpaceParameter();
+
+					// Shift values right up to the last invalidated index.
+					const int32 InvalidatedInternalParameterIdx = FMath::Clamp(Index - 1, 0, InternalParameters.Num() - 1);
+					for (int InternalParameterIdx = InternalParameters.Num() - 2; InternalParameterIdx >= InvalidatedInternalParameterIdx; --InternalParameterIdx)
+					{
+						InternalParameters[InternalParameterIdx + 1] = InternalParameters[InternalParameterIdx];
+					}
+
 					// Old lower end point is now an internal point and needs to be re-parameterized.
 					InternalParameters[InvalidatedInternalParameterIdx] = ParentSpaceParameter;
 				}
+
+				// Regardless of how we reorder, our new upper bound is our immediate neighbor
+				ParentSpaceUpperBound = NeighborParentSpaceParameter;
+			}
+			else
+			{
+				ParentSpaceUpperBound = ParentSpaceParameter;
 			}
 
-			// Update the child space mapping
-			ParentSpaceLowerBound = Index == 0 ? ParentSpaceParameter : ParentSpaceLowerBound;
-			float ParentSpaceUpperBound = bAttributesWillReorder ? NeighborParentSpaceParameter : ParentSpaceParameter; // Prevent over-shrinking if we reshuffle.
 			SetAttributeChannelRange(Name, FInterval1f(ParentSpaceLowerBound, ParentSpaceUpperBound), EMappingRangeSpace::Parent);
 
 			// Re-parameterize the internal points so that they do not move in parent space after the mapping range changed
 			RestoreChannelKnots(Name, InternalParameters);
-
-			if (bAttributesWillReorder)
-			{
-				SanitizeChannelSpace();
-			}
-
-			return Index;
 		}
 		else													// Case 5: Moving an internal point (which has exactly 2 neighbors)
 		{
-			FInterval1f MappedRange = GetMappedChildSpace(Name);
+			TArray<float> InternalParameters = CacheChannelKnots<float>(Name);
+
 			Index = SetParentSpaceParameter();
 
+			// Update mapping range if point became endpoint. The moving point's pre-move slot
+			// (InternalParameters[InitialIndex - 1]) is now stale -- it's the new endpoint, not internal.
+			// Drop that slot, then inject the old endpoint's parent position into the vacated internal slot.
 			if (Index == 0)
 			{
-				// The internal point is now the lower end point
+				FInterval1f MappedRange = GetMappedChildSpace(Name);
+				InternalParameters.RemoveAt(InitialIndex - 1);
+				InternalParameters.Insert(MappedRange.Min, 0);
 				MappedRange.Min = ParentSpaceParameter;
+				SetAttributeChannelRange(Name, MappedRange, EMappingRangeSpace::Parent);
+				RestoreChannelKnots(Name, InternalParameters);
 			}
 			else if (Index == Channel->GetNumPoints() - 1)
 			{
-				// The internal point is now the upper end point
+				FInterval1f MappedRange = GetMappedChildSpace(Name);
+				InternalParameters.RemoveAt(InitialIndex - 1);
+				InternalParameters.Add(MappedRange.Max);
 				MappedRange.Max = ParentSpaceParameter;
+				SetAttributeChannelRange(Name, MappedRange, EMappingRangeSpace::Parent);
+				RestoreChannelKnots(Name, InternalParameters);
 			}
-
-			SetAttributeChannelRange(Name, MappedRange, EMappingRangeSpace::Parent);
-
-			return Index;
 		}
+		
+		// Sanitize: rebuild the knot vector so the captured invariants hold.
+		// Scale+translate the open portion (indices [0, NumPoints-1]) so Knots[0] lands on
+		// InitialFirstKnot and Knots[NumPoints-1] lands on InitialFirstKnot + InitialOpenRange.
+		// If a closing knot is present, set its value so the child's wrap segment occupies the same
+		// fraction of total child space as the unmapped parent region occupies of total parent space
+		// (uniform child-param density across open and wrap portions in parent terms).
+		if (Channel->GetNumPoints() >= 2 && InitialOpenRange > 0.0f)
+		{
+			TArray<UE::Geometry::Spline::FKnot> Knots = Channel->GetKnotVector();
+			const int32 NumPoints = Channel->GetNumPoints();
+			const float CurrentOpenRange = Knots[NumPoints - 1].Value - Knots[0].Value;
+			if (CurrentOpenRange > 0.0f)
+			{
+				const float Scale = InitialOpenRange / CurrentOpenRange;
+				const float CurrentAnchor = Knots[0].Value;
+				for (int i = 0; i < NumPoints; ++i)
+				{
+					Knots[i].Value = InitialFirstKnot + (Knots[i].Value - CurrentAnchor) * Scale;
+				}
+
+				if (Knots.Num() > NumPoints)
+				{
+					const FInterval1f MappedRange = GetMappedChildSpace(Name);
+					const float ParentTotal    = GetSpline().GetParameterSpace().Length();
+					const float ParentUnmapped = ParentTotal - MappedRange.Length();
+					if (ParentTotal > 0.0f && ParentUnmapped > 0.0f && ParentUnmapped < ParentTotal)
+					{
+						const float R = ParentUnmapped / ParentTotal;
+						const float ClosingLen = R * InitialOpenRange / (1.0f - R);
+						Knots[NumPoints].Value = Knots[NumPoints - 1].Value + ClosingLen;
+					}
+					// else: degenerate (no unmapped parent region, or fully unmapped) -- leave closing knot untouched.
+				}
+
+				Channel->SetKnotVector(Knots);
+			}
+		}
+
+		return Index;
 	}
 
 	return INDEX_NONE;
@@ -655,6 +829,17 @@ TArray<AttrType> FTangentSpline::CacheChannelKnots(const FName& InName) const
 	return InternalParameters;
 }
 
+/**
+ * Re-parameterizes the named channel's internal points so each lands at the parent-space
+ * parameter given by InKnots (N-2 entries for an N-point channel). Endpoints are untouched.
+ *
+ * Pass 1 temporarily compresses all internal points into a strict 1-ULP descending stack just
+ * below the last endpoint, so Pass 2 can freely SetParameter without reordering: for every
+ * write `SetParameter(i, target)`, the left neighbor is either the fixed first endpoint or
+ * the previous iteration's already-placed (ascending) target, and the right neighbor is a
+ * compressed value strictly above any valid target. Well-formed InKnots (ascending, inside
+ * the mapped range) therefore guarantees `prev < target < next` on every write.
+ */
 template <typename AttrType>
 void FTangentSpline::RestoreChannelKnots(const FName& InName, const TArray<AttrType>& InKnots)
 {
@@ -667,6 +852,16 @@ void FTangentSpline::RestoreChannelKnots(const FName& InName, const TArray<AttrT
 		// Provided knots are for internal points, bail out if we don't have the correct number of knots.
 		if (ensureAlwaysMsgf(InKnots.Num() == Channel->GetNumPoints() - 2, TEXT("Invalid number of knots!")))
 		{
+			// Pass 1: compress internal points into a descending 1-ULP stack just below the last endpoint.
+			float LastKnot = Channel->GetParameter(Channel->GetNumPoints() - 1);
+			for (int InternalIdx = Channel->GetNumPoints() - 2; InternalIdx > 0; --InternalIdx)
+			{
+				float PrevDistinct = UE::Geometry::Spline::Param::PrevDistinct(LastKnot);
+				Channel->SetParameter(InternalIdx, PrevDistinct);
+				LastKnot = PrevDistinct;
+			}
+
+			// Pass 2: place each internal point at its target. Guaranteed no reorderings.
 			for (int InternalIdx = 1; InternalIdx < Channel->GetNumPoints() - 1; ++InternalIdx)
 			{
 				Channel->SetParameter(InternalIdx, MapParameterToChildSpace(InName, InKnots[InternalIdx - 1]));

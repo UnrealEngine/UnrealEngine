@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -91,13 +92,37 @@ protected:
 public:
 #if WITH_EDITOR
 	//~Begin IPCGCodeEditorTextProvider interface
-	FString GetSourceText() const override;
-	FString GetDeclarationsText() const override;
-	FString GetFunctionsText() const override;
-	void SetFunctionsText(const FString& InText) override;
-	void SetSourceText(const FString& InText) override;
-	bool IsReadOnly() const override;
+	virtual FString GetSourceText() const override;
+	virtual FString GetDeclarationsText() const override;
+	virtual FString GetFunctionsText() const override;
+	virtual void SetFunctionsText(const FString& InText) override;
+	virtual void SetSourceText(const FString& InText) override;
+	virtual bool IsReadOnly() const override;
 	//~End IPCGCodeEditorTextProvider interface
+
+	/** Gets the kernel body authored in the Source pane of the HLSL Source Editor. */
+	UFUNCTION(BlueprintPure, Category = "PCG|Custom HLSL", meta = (DisplayName = "Get Source Text", ScriptName = "GetSourceText"))
+	FString BP_GetSourceText() const { return GetSourceText(); }
+
+	/** Gets the generated pin accessor declarations shown in the Declarations pane. These are derived from the pin settings and cannot be authored. */
+	UFUNCTION(BlueprintPure, Category = "PCG|Custom HLSL", meta = (DisplayName = "Get Declarations Text", ScriptName = "GetDeclarationsText"))
+	FString BP_GetDeclarationsText() const { return GetDeclarationsText(); }
+
+	/** Gets the helper functions authored in the Functions pane of the HLSL Source Editor. */
+	UFUNCTION(BlueprintPure, Category = "PCG|Custom HLSL", meta = (DisplayName = "Get Functions Text", ScriptName = "GetFunctionsText"))
+	FString BP_GetFunctionsText() const { return GetFunctionsText(); }
+
+	/** Sets the helper functions authored in the Functions pane. Does nothing when the source is read only. */
+	UFUNCTION(BlueprintCallable, Category = "PCG|Custom HLSL", meta = (DisplayName = "Set Functions Text", ScriptName = "SetFunctionsText"))
+	void BP_SetFunctionsText(const FString& InText) { SetFunctionsText(InText); }
+
+	/** Sets the kernel body authored in the Source pane. Does nothing when the source is read only. */
+	UFUNCTION(BlueprintCallable, Category = "PCG|Custom HLSL", meta = (DisplayName = "Set Source Text", ScriptName = "SetSourceText"))
+	void BP_SetSourceText(const FString& InText) { SetSourceText(InText); }
+
+	/** Whether the authored source is ignored in favor of a kernel source override asset, in which case it cannot be set. */
+	UFUNCTION(BlueprintPure, Category = "PCG|Custom HLSL", meta = (DisplayName = "Is Read Only", ScriptName = "IsReadOnly"))
+	bool BP_IsReadOnly() const { return IsReadOnly(); }
 
 	/** Sets the kernel type and updates pin settings and declarations. */
 	void SetKernelType(EPCGKernelType InKernelType);

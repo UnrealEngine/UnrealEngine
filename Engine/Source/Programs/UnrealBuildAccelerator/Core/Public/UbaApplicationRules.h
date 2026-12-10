@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -10,6 +11,10 @@ namespace uba
 	{
 	public:
 		bool FileCanBeCompressed(const StringView& fileName);
+
+		// Compilers write to a temp file and rename it when done (clang: "<name>-<unique>.o.tmp" -> "<name>.o"), so the temp
+		// file needs the same treatment as the final file
+		bool FileCanBeCompressedIgnoringTmp(const StringView& fileName);
 		u8 GetUsedCountBeforeFree(const StringView& fileName);
 	};
 
@@ -39,6 +44,15 @@ namespace uba
 		// Control if certain files should not be detoured
 		virtual bool CanDetour(StringView file, bool isRunningRemote) const
 		{
+#if PLATFORM_WINDOWS
+			// D3D manages this per-user driver cache outside the build and may retain WAL handles until process teardown.
+			// Match the directory itself and anything under it. The view can come from an unterminated UNICODE_STRING,
+			// so each path component's tail is compared with a count-bounded Equals rather than a terminator-based search.
+			const StringView cacheDir = TCV("\\AppData\\Local\\D3DSCache");
+			for (StringView path = file; path.count >= cacheDir.count; path = path.GetPath())
+				if (StringView(path.data + (path.count - cacheDir.count), cacheDir.count).Equals(cacheDir))
+					return false;
+#endif
 			return true;
 		}
 
@@ -197,6 +211,14 @@ namespace uba
 		virtual bool CloseFileMappingAfterUse(StringView fileName) const
 		{
 			return false;
+		}
+
+		// Return true if the memory mapping of an input file on a remote machine can be released when no process uses it.
+		// It is then recreated from the cas file on next use. Mappings that can't be released stay for the whole session
+		// in a buffer with fixed capacity
+		virtual bool CanFreeRemoteInputMapping(StringView fileName) const
+		{
+			return fileName.EndsWith(TCV(".obj")) || fileName.EndsWith(TCV(".o"));
 		}
 
 		// Files that can be written as placeholders if WritePlaceholders is enabled

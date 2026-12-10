@@ -1,4 +1,5 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "RigVMPythonLogDetails.h"
 
@@ -6,6 +7,7 @@
 #include "DetailWidgetRow.h"
 #include "IDetailChildrenBuilder.h"
 #include "IPythonScriptPlugin.h"
+#include "RigVMEditorBlueprintLibrary.h"
 #include "RigVMPythonUtils.h"
 #include "Components/VerticalBox.h"
 #include "HAL/PlatformApplicationMisc.h"
@@ -58,9 +60,8 @@ FReply SRigVMPythonLogDetails::OnCopyPythonScriptClicked() const
 		{
 			NewName = NewName.Left(DotIndex);
 		}
-		
-		TArray<FString> Commands = BlueprintBeingCustomized->GeneratePythonContextCommands(NewName, true);
-		Commands.Append(BlueprintBeingCustomized->GeneratePythonCommands());
+
+		const TArray<FString> Commands = URigVMEditorBlueprintLibrary::GeneratePythonCommandsFromAsset(BlueprintBeingCustomized.GetObject(), NewName);
 		FString FullScript = FString::Join(Commands, TEXT("\n"));
 		FPlatformApplicationMisc::ClipboardCopy(*FullScript);
 	}
@@ -104,12 +105,13 @@ void FRigVMPythonLogDetails::CustomizeHeader(TSharedRef<IPropertyHandle> InStruc
 
 	TArray<UObject*> Objects;
 	InStructPropertyHandle->GetOuterObjects(Objects);
-	ensure(Objects.Num() == 1); // This is in here to ensure we are only showing the modifier details in the blueprint editor
-
-	for (UObject* Object : Objects)
+	if (Objects.Num() != 1)
 	{
-		BlueprintBeingCustomized = Object;
+		// Python log is per-asset; no merged view on multi-select.
+		return;
 	}
+
+	BlueprintBeingCustomized = Objects[0];
 }
 
 void FRigVMPythonLogDetails::CustomizeChildren(TSharedRef<IPropertyHandle> InStructPropertyHandle, IDetailChildrenBuilder& StructBuilder, IPropertyTypeCustomizationUtils& StructCustomizationUtils)

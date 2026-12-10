@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Elements/PCGNaniteAssemblyStaticMeshBuilder.h"
 
@@ -197,6 +198,12 @@ bool FPCGNaniteAssemblyStaticMeshBuilderElement::PrepareDataInternal(FPCGContext
 }
 
 bool FPCGNaniteAssemblyStaticMeshBuilderElement::ExecuteInternal(FPCGContext* InContext) const
+{
+	check(InContext);
+	return static_cast<FPCGAssetExportContext*>(InContext)->ExecuteExport(&ExecuteExportInternal);
+}
+
+bool FPCGNaniteAssemblyStaticMeshBuilderElement::ExecuteExportInternal(FPCGContext* InContext)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FPCGNaniteAssemblyStaticMeshBuilderElement::Execute);
 

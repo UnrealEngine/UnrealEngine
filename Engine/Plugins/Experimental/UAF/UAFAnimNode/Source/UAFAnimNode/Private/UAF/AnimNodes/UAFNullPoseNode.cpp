@@ -1,8 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "UAF/AnimNodes/UAFNullPoseNode.h"
 #include "UAF/AnimNodeCore/UAFAnimNodeUpdate.h"
-#include "UAF/AnimNodeCore/UAFAnimNodeData.h"
+#include "UAF/AnimNodeCore/UAFAnimNodeDesc.h"
 
 namespace UE::UAF
 {
@@ -21,7 +22,7 @@ namespace UE::UAF
 
 	UStruct* FUAFNullPoseNode::GetDebugStruct() const
 	{
-		return FUAFAnimNodeData::StaticStruct();
+		return FUAFAnimNodeDesc::StaticStruct();
 	}
 #endif
 }

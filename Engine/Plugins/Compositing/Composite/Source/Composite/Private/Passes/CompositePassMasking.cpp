@@ -1,9 +1,11 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Passes/CompositePassMasking.h"
 #include "Passes/CompositeCorePassProxy.h"
 
 #include "CompositeActor.h"
+#include "CompositeMediaProfileSource.h"
 #include "CompositeRenderTargetPool.h"
 #include "Components/CompositeSceneCapture2DComponent.h"
 #include "Components/PrimitiveComponent.h"
@@ -14,6 +16,12 @@
 #include "RenderGraphUtils.h"
 #include "SceneView.h"
 #include "ScreenPass.h"
+#include "RHIStaticStates.h"
+#include "UnrealClient.h"
+
+#if WITH_EDITOR
+#include "Misc/TransactionObjectEvent.h"
+#endif
 
 DECLARE_GPU_STAT_NAMED(FCompositeMasking, TEXT("Composite.Masking"));
 
@@ -27,11 +35,15 @@ class FCompositePassMaskingShader : public FGlobalShader
 		SHADER_PARAMETER_SAMPLER(SamplerState, Sampler)
 		SHADER_PARAMETER(uint32, bInvertedAlpha)
 		SHADER_PARAMETER(uint32, SourceEncoding)
+		SHADER_PARAMETER(uint32, ReconstructionMask)
 	END_SHADER_PARAMETER_STRUCT()
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER_STRUCT(FInputPassTextureParameters, Input)
 		SHADER_PARAMETER_STRUCT(FInputPassTextureParameters, Mask)
+		SHADER_PARAMETER_STRUCT(FScreenPassTextureViewportParameters, InputViewport)
+		SHADER_PARAMETER_STRUCT(FScreenPassTextureViewportParameters, MaskViewport)
+		SHADER_PARAMETER(FVector2f, DisplayGamma)
 		SHADER_PARAMETER(uint32, MaskSourceChannel)
 		SHADER_PARAMETER(uint32, bInputIsPremultiplied)
 		SHADER_PARAMETER(uint32, bPremultipliedInDisplaySpace)
@@ -48,13 +60,21 @@ namespace UE::Composite::Private
 {
 	using namespace CompositeCore;
 
-	static FCompositePassMaskingShader::FInputPassTextureParameters GetPassTextureParameters(const UE::CompositeCore::FPassInput& Input)
+	static FCompositePassMaskingShader::FInputPassTextureParameters GetPassTextureParameters(
+		const UE::CompositeCore::FPassInput& Input,
+		FIntPoint OutputSize)
 	{
 		FCompositePassMaskingShader::FInputPassTextureParameters Parameters;
 		Parameters.Texture = Input.Texture.Texture;
-		Parameters.Sampler = Input.Metadata.GetSamplerState();
+		Parameters.ReconstructionMask = Input.Metadata.Filter == SF_Point
+			? 0u
+			: GetInputReconstructionMask(Input.Texture.ViewRect.Size(), OutputSize, Input.Metadata.Encoding);
+		Parameters.Sampler = Parameters.ReconstructionMask != 0
+			? TStaticSamplerState<SF_Point, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI()
+			: Input.Metadata.GetSamplerState();
 		Parameters.bInvertedAlpha = static_cast<uint32>(Input.Metadata.bInvertedAlpha);
 		Parameters.SourceEncoding = static_cast<uint32>(Input.Metadata.Encoding);
+
 		return Parameters;
 	}
 
@@ -74,10 +94,16 @@ namespace UE::Composite::Private
 			Output = CreateOutputRenderTarget(GraphBuilder, InView, PassContext.OutputViewRect, InputTexture.Texture->Desc, TEXT("MaskingCompositePass"));
 		}
 
-		FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(InView.GetFeatureLevel());
+		FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(InView.GetShaderPlatform());
 		FCompositePassMaskingShader::FParameters* Parameters = GraphBuilder.AllocParameters<FCompositePassMaskingShader::FParameters>();
-		Parameters->Input = GetPassTextureParameters(Inputs[0]);
-		Parameters->Mask = GetPassTextureParameters(Inputs[1]);
+		Parameters->Input = GetPassTextureParameters(Inputs[0], Output.ViewRect.Size());
+		Parameters->Mask = GetPassTextureParameters(Inputs[1], Output.ViewRect.Size());
+		Parameters->InputViewport = GetScreenPassTextureViewportParameters(FScreenPassTextureViewport(Inputs[0].Texture));
+		Parameters->MaskViewport = GetScreenPassTextureViewportParameters(FScreenPassTextureViewport(Inputs[1].Texture));
+
+		const float Gamma = InView.Family->RenderTarget->GetDisplayGamma();
+		Parameters->DisplayGamma = FVector2f(Gamma, 1.0f / Gamma);
+
 		Parameters->MaskSourceChannel = MaskSourceChannel;
 		Parameters->bInputIsPremultiplied = static_cast<uint32>(bInputIsPremultiplied);
 		Parameters->bPremultipliedInDisplaySpace = static_cast<uint32>(bPremultipliedInDisplaySpace);
@@ -227,8 +253,25 @@ void UCompositePassMasking::RestorePrimitiveVisibilityState() const
 	UpdatePrimitiveVisibilityState(CDO->bVisibleInSceneCaptureOnly);
 }
 
+void UCompositePassMasking::PostLoad()
+{
+	Super::PostLoad();
+
+	UE::Composite::MediaProfileSource::RefreshOpenSources(this);
+}
+
+void UCompositePassMasking::GetActiveMediaProfileTextures(TArray<UTexture*>& OutTextures) const
+{
+	if (MaskingMode == ECompositeMaskingMode::Texture && MaskTexture != nullptr)
+	{
+		OutTextures.Add(MaskTexture);
+	}
+}
+
 void UCompositePassMasking::BeginDestroy()
 {
+	UE::Composite::MediaProfileSource::TryClose(this);
+
 	if (MaskingMode == ECompositeMaskingMode::Geometry)
 	{
 		if (ACompositeActor* CompositeActor = GetTypedOuter<ACompositeActor>())
@@ -240,6 +283,18 @@ void UCompositePassMasking::BeginDestroy()
 	}
 
 	Super::BeginDestroy();
+}
+
+void UCompositePassMasking::SetMaskTexture(UTexture* InTexture)
+{
+	MaskTexture = InTexture;
+	UE::Composite::MediaProfileSource::RefreshOpenSources(this);
+}
+
+void UCompositePassUltimatteMasking::SetMaskTexture(UTexture* InTexture)
+{
+	MaskTexture = InTexture;
+	UE::Composite::MediaProfileSource::RefreshOpenSources(this);
 }
 
 void UCompositePassMasking::SetMaskingMode(ECompositeMaskingMode InMaskingMode)
@@ -267,6 +322,8 @@ void UCompositePassMasking::SetMaskingMode(ECompositeMaskingMode InMaskingMode)
 	{
 		UpdatePrimitiveVisibilityState(bVisibleInSceneCaptureOnly);
 	}
+
+	UE::Composite::MediaProfileSource::RefreshOpenSources(this);
 }
 
 const TArray<TSoftObjectPtr<AActor>> UCompositePassMasking::GetMaskActors() const
@@ -357,6 +414,51 @@ FCompositeCorePassProxy* UCompositePassUltimatteMasking::GetProxy(const UE::Comp
 	return Proxy;
 }
 
+void UCompositePassUltimatteMasking::PostLoad()
+{
+	Super::PostLoad();
+
+	UE::Composite::MediaProfileSource::RefreshOpenSources(this);
+}
+
+void UCompositePassUltimatteMasking::GetActiveMediaProfileTextures(TArray<UTexture*>& OutTextures) const
+{
+	if (MaskTexture != nullptr)
+	{
+		OutTextures.Add(MaskTexture);
+	}
+}
+
+void UCompositePassUltimatteMasking::BeginDestroy()
+{
+	UE::Composite::MediaProfileSource::TryClose(this);
+
+	Super::BeginDestroy();
+}
+
+#if WITH_EDITOR
+void UCompositePassUltimatteMasking::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
+{
+	Super::PostEditChangeProperty(PropertyChangedEvent);
+
+	if (PropertyChangedEvent.GetMemberPropertyName() == GET_MEMBER_NAME_CHECKED(ThisClass, MaskTexture))
+	{
+		UE::Composite::MediaProfileSource::RefreshOpenSources(this);
+	}
+}
+
+void UCompositePassUltimatteMasking::PostTransacted(const FTransactionObjectEvent& TransactionEvent)
+{
+	Super::PostTransacted(TransactionEvent);
+
+	if (TransactionEvent.GetEventType() == ETransactionObjectEventType::UndoRedo
+		&& TransactionEvent.GetChangedProperties().Contains(GET_MEMBER_NAME_CHECKED(ThisClass, MaskTexture)))
+	{
+		UE::Composite::MediaProfileSource::RefreshOpenSources(this);
+	}
+}
+#endif
+
 #if WITH_EDITOR
 void UCompositePassMasking::PreEditChange(FProperty* PropertyAboutToChange)
 {
@@ -413,6 +515,12 @@ void UCompositePassMasking::PostEditChangeProperty(FPropertyChangedEvent& Proper
 	{
 		SetRenderTargetResolution(RenderTargetResolution);
 	}
+
+	// The mask texture source only plays in Texture mode; refresh on either the texture or the mode changing.
+	if (PropertyName == GET_MEMBER_NAME_CHECKED(ThisClass, MaskTexture))
+	{
+		UE::Composite::MediaProfileSource::RefreshOpenSources(this);
+	}
 }
 
 void UCompositePassMasking::PostEditUndo()
@@ -425,6 +533,19 @@ void UCompositePassMasking::PostEditUndo()
 	// reapply visibility/holdout state unconditionally in Tick; this pass does not, so we explicitly
 	// re-run the internal setter to bring primitive visibility back in sync with the restored array.
 	SetMaskActorsInternal(MoveTemp(MaskActors));
+}
+
+void UCompositePassMasking::PostTransacted(const FTransactionObjectEvent& TransactionEvent)
+{
+	Super::PostTransacted(TransactionEvent);
+
+	const TArray<FName>& ChangedProperties = TransactionEvent.GetChangedProperties();
+	if (TransactionEvent.GetEventType() == ETransactionObjectEventType::UndoRedo
+		&& (ChangedProperties.Contains(GET_MEMBER_NAME_CHECKED(ThisClass, MaskTexture))
+			|| ChangedProperties.Contains(GET_MEMBER_NAME_CHECKED(ThisClass, MaskingMode))))
+	{
+		UE::Composite::MediaProfileSource::RefreshOpenSources(this);
+	}
 }
 #endif
 

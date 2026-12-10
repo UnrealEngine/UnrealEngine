@@ -1,8 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "DerivedDataBackendInterface.h"
-#include "DerivedDataLegacyCacheStore.h"
-
 #include "Algo/AllOf.h"
 #include "Algo/AnyOf.h"
 #include "Algo/Compare.h"
@@ -17,9 +14,11 @@
 #include "Containers/Ticker.h"
 #include "DerivedDataCacheKey.h"
 #include "DerivedDataCacheRecord.h"
+#include "DerivedDataCacheStore.h"
 #include "DerivedDataCacheUsageStats.h"
 #include "DerivedDataChunk.h"
 #include "DerivedDataHttpRequestQueue.h"
+#include "DerivedDataPrivate.h"
 #include "DerivedDataRequest.h"
 #include "DerivedDataRequestOwner.h"
 #include "DerivedDataSerialization.h"
@@ -239,7 +238,7 @@ struct FHttpCacheStoreParams
 /**
  * Backend for a HTTP based caching service (Jupiter).
  */
-class FHttpCacheStore final : public ILegacyCacheStore
+class FHttpCacheStore final : public ICacheStore
 {
 public:
 	
@@ -277,8 +276,6 @@ public:
 		IRequestOwner& Owner,
 		FOnCacheGetChunkComplete&& OnComplete) final;
 
-	void LegacyStats(FDerivedDataCacheStatsNode& OutNode) final;
-
 	static FHttpCacheStore* GetAny()
 	{
 		return AnyInstance;
@@ -315,6 +312,7 @@ private:
 
 	ICacheStoreOwner& StoreOwner;
 	ICacheStoreStats* StoreStats = nullptr;
+	FCacheStoreIndex StoreIndex;
 
 	FDerivedDataCacheUsageStats UsageStats;
 	THttpUniquePtr<IHttpConnectionPool> ConnectionPool;
@@ -489,7 +487,7 @@ public:
 	FHttpOperation* GetOperation() const { return Operation; }
 
 private:
-	IHttpReceiver* OnCreate(IHttpResponse& LocalResponse) final
+	TNotNull<IHttpReceiver*> OnCreate(IHttpResponse& LocalResponse) final
 	{
 		++Operation->AttemptCount;
 		return &BodyReceiver;
@@ -611,7 +609,7 @@ private:
 
 	// IHttpReceiver Interface
 
-	IHttpReceiver* OnCreate(IHttpResponse& LocalResponse) final
+	TNotNull<IHttpReceiver*> OnCreate(IHttpResponse& LocalResponse) final
 	{
 		{
 			TUniqueLock Lock(MonitorMutex);
@@ -2387,7 +2385,7 @@ FHttpCacheStore::FHttpCacheStore(const FHttpCacheStoreParams& Params, ICacheStor
 		Flags |= Params.bWriteOnly ? ECacheStoreFlags::None : ECacheStoreFlags::Query;
 		Flags |= Params.bReadOnly ? ECacheStoreFlags::None : ECacheStoreFlags::Store;
 		TStringBuilder<256> Path(InPlace, ResolvedHost, TEXTVIEW(" ("), Namespace, TEXTVIEW(")"));
-		StoreOwner.Add(NodeName, this, Flags);
+		StoreIndex = StoreOwner.Add(NodeName, this, Flags);
 		StoreStats = StoreOwner.CreateStats(this, Flags, TEXTVIEW("Unreal Cloud DDC"), Params.Name, Path);
 
 		StoreStats->SetAttribute(TEXTVIEW("Domain"), Domain);
@@ -3142,11 +3140,6 @@ void FHttpCacheStore::GetChunkGroupAsync(
 	}
 }
 
-void FHttpCacheStore::LegacyStats(FDerivedDataCacheStatsNode& OutNode)
-{
-	checkNoEntry();
-}
-
 void FHttpCacheStore::Put(
 	const TConstArrayView<FCachePutRequest> Requests,
 	IRequestOwner& Owner,
@@ -3557,7 +3550,7 @@ void FHttpCacheStoreParams::Parse(const TCHAR* NodeName, const TCHAR* Config)
 	FParse::Bool(Config, TEXT("BypassProxy="), bBypassProxy);
 }
 
-ILegacyCacheStore* CreateHttpCacheStore(const TCHAR* NodeName, const TCHAR* Config, ICacheStoreOwner& Owner)
+bool CreateHttpCacheStore(const TCHAR* NodeName, const TCHAR* Config, ICacheStoreOwner& Owner)
 {
 	FHttpCacheStoreParams Params;
 	Params.Parse(NodeName, Config);
@@ -3633,15 +3626,19 @@ ILegacyCacheStore* CreateHttpCacheStore(const TCHAR* NodeName, const TCHAR* Conf
 	{
 		if (TUniquePtr<FHttpCacheStore> Store = MakeUnique<FHttpCacheStore>(Params, Owner); Store->IsUsable())
 		{
-			return Store.Release();
+			(void)Store.Release();
+			return true;
 		}
 		UE_LOGF(LogDerivedDataCache, Warning, "%ls: Failed to contact the service (%ls), will not use it.", NodeName, *Params.Host);
 	}
 
-	return nullptr;
+	return false;
 }
 
-ILegacyCacheStore* GetAnyHttpCacheStore(
+static const TCacheStoreFactory<TEXT("Cloud")> CloudFactory(CreateHttpCacheStore);
+static const TCacheStoreFactory<TEXT("Http")> HttpFactory(CreateHttpCacheStore);
+
+ICacheStore* GetAnyHttpCacheStore(
 	FString& OutDomain,
 	FString& OutAccessToken,
 	FString& OutNamespace)

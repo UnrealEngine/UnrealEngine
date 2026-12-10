@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "SAnimDetailsOptions.h"
 
@@ -8,9 +9,10 @@
 #include "ToolMenuEntry.h"
 #include "ToolMenus.h"
 #include "Widgets/Images/SImage.h"
-#include "Widgets/Input/SCheckBox.h"
 #include "Widgets/Input/SComboButton.h"
-#include "Widgets/Input/SEditableTextBox.h"
+#include "Widgets/Input/SSpinBox.h"
+#include "Widgets/Layout/SBorder.h"
+#include "Widgets/Layout/SBox.h"
 
 #define LOCTEXT_NAMESPACE "SAnimDetailsOptions"
 
@@ -39,6 +41,12 @@ namespace UE::ControlRigEditor
 				.ColorAndOpacity(FSlateColor::UseForeground())
 			]
 		];
+	}
+
+	FOnAnimDetailsOptionChanged& SAnimDetailsOptions::OnChanged()
+	{
+		static FOnAnimDetailsOptionChanged OnChangedDelegate;
+		return OnChangedDelegate;
 	}
 
 	TSharedRef<SWidget> SAnimDetailsOptions::MakeOptionsMenu()
@@ -79,137 +87,159 @@ namespace UE::ControlRigEditor
 			return;
 		}
 
-		FToolMenuSection& OptionsSection = InMenu->AddSection("Options");
+		FToolMenuSection& OptionsSection = InMenu->AddSection(TEXT("Options"), LOCTEXT("OptionsHeading", "Options"));
+
+		OptionsSection.AddMenuEntry(
+			TEXT("ExpandTransformProperties"),
+			LOCTEXT("ExpandTransformPropertiesLabel", "Expand Transform Properties"),
+			LOCTEXT("ExpandTransformPropertiesTooltip", "When checked, expands Location, Rotation, and Scale properties in anim details"),
+			FSlateIcon(),
+			FUIAction(
+				FExecuteAction::CreateSP(This, &SAnimDetailsOptions::ToggleExpandTransformProperties),
+				FCanExecuteAction(),
+				FIsActionChecked::CreateSP(This, &SAnimDetailsOptions::IsExpandTransformPropertiesChecked)
+			),
+			EUserInterfaceActionType::ToggleButton);
+
 		{
-			constexpr bool bIndent = false;
+			constexpr bool bNoIndent = false;
 			constexpr bool bSearchable = false;
-			constexpr bool bNoPadding = true;
+			constexpr bool bNoPadding = false;
+			constexpr uint8 MinNumFractionalDigits = 0;
+			constexpr uint8 MaxNumFractionalDigits = 8;
 
-			// Expand transform properties option
-			{
-				const TSharedRef<SWidget> ExpandTransformPropertiesOptionWidget =
+			const TSharedRef<SWidget> NumFractionalDigitsOptionWidget = SNew(SBox)
+				.HAlign(HAlign_Right)
+				[
 					SNew(SBox)
-					.MinDesiredWidth(40.f)
-					.HAlign(HAlign_Right)
-					.VAlign(VAlign_Center)
+					.WidthOverride(100.f)
 					[
-						SNew(SCheckBox)
-						.HAlign(HAlign_Right)
-						.IsChecked(This, &SAnimDetailsOptions::GetExpandTransformPropertiesCheckState)
-						.OnCheckStateChanged(This, &SAnimDetailsOptions::OnExpandTransformPropertiesCheckStateChanged)
-					];
+						SNew(SBorder)
+						.BorderImage(FAppStyle::Get().GetBrush(TEXT("Menu.WidgetBorder")))
+						.Padding(FMargin(1.f))
+						[
+							SNew(SSpinBox<uint8>)
+							.Style(&FAppStyle::Get(), TEXT("Menu.SpinBox"))
+							.Font(FAppStyle::GetFontStyle(TEXT("MenuItem.Font")))
+							.MinValue(MinNumFractionalDigits)
+							.MaxValue(MaxNumFractionalDigits)
+							.Value(This, &SAnimDetailsOptions::GetNumFractionalDigits)
+							.OnValueChanged(This, &SAnimDetailsOptions::OnNumFractionalDigitsChanged)
+							.OnValueCommitted(This, &SAnimDetailsOptions::OnNumFractionalDigitsCommitted)
+						]
+					]
+				];
 
-				OptionsSection.AddEntry(
-					FToolMenuEntry::InitWidget(
-						"ExpandTransformPropertiesOptionWidget",
-						ExpandTransformPropertiesOptionWidget,
-						LOCTEXT("ExpandTransformPropertiesLabel", "Expand Transform Properties"),
-						bIndent,
-						bSearchable,
-						bNoPadding,
-						LOCTEXT("ExpandTransformPropertiesTooltip", "When checked, expands Location, Rotation, and Scale properties in anim details"))
-					);
-			}
-
-			// Num fractional digits option
-			{
-				const TSharedRef<SWidget> NumFractionalDigitsOptionWidget =
-					SNew(SEditableTextBox)
-					.Font(FAppStyle::GetFontStyle("PropertyWindow.NormalFont"))
-					.Justification(ETextJustify::Right)
-					.MinDesiredWidth(40.f)
-					.SelectAllTextWhenFocused(true)
-					.Text(This, &SAnimDetailsOptions::GetNumFractionalDigitsText)
-					.OnTextCommitted(This, &SAnimDetailsOptions::OnNumFractionalDigitsCommitted);
-
-				OptionsSection.AddEntry(
-					FToolMenuEntry::InitWidget(
-						"NumFractionalDigitsOptionWidget", 
-						NumFractionalDigitsOptionWidget,
-						LOCTEXT("NumFractionalDigitsLabel", "Num Fractional Digits"),
-						bIndent,
-						bSearchable,
-						bNoPadding,
-						LOCTEXT("NumFractionalDigitsTooltip", "Sets the displayed num fractional digits"))
-				);
-			}
-
-			// LMB selects range option
-			{
-				const TSharedRef<SWidget> LMBSelectsRangeOptionWidget =
-					SNew(SBox)
-					.MinDesiredWidth(40.f)
-					.HAlign(HAlign_Right)
-					.VAlign(VAlign_Center)
-					[
-						SNew(SCheckBox)
-						.HAlign(HAlign_Right)
-						.IsChecked(This, &SAnimDetailsOptions::GetLMBSelectsRangeCheckState)
-						.OnCheckStateChanged(This, &SAnimDetailsOptions::OnLMBSelectsRangeCheckStateChanged)
-					];
-
-				OptionsSection.AddEntry(
-					FToolMenuEntry::InitWidget(
-						"LMBSelectsRangeOptionWidget",
-						LMBSelectsRangeOptionWidget,
-						LOCTEXT("LMBSelectsRangeLabel", "LMB selects range"),
-						bIndent,
-						bSearchable,
-						bNoPadding,
-						LOCTEXT("LMBSelectsRangeTooltip", "When checked, selects a range when the left mouse button is down"))
-					);
-			}
+			OptionsSection.AddEntry(
+				FToolMenuEntry::InitWidget(
+					TEXT("NumFractionalDigitsOptionWidget"),
+					NumFractionalDigitsOptionWidget,
+					LOCTEXT("NumFractionalDigitsLabel", "Num Fractional Digits"),
+					bNoIndent,
+					bSearchable,
+					bNoPadding,
+					LOCTEXT("NumFractionalDigitsTooltip", "Sets the displayed num fractional digits"))
+			);
 		}
+
+		OptionsSection.AddMenuEntry(
+			TEXT("LMBSelectsRange"),
+			LOCTEXT("LMBSelectsRangeLabel", "LMB Selects Range"),
+			LOCTEXT("LMBSelectsRangeTooltip", "When checked, selects a range when the left mouse button is down"),
+			FSlateIcon(),
+			FUIAction(
+				FExecuteAction::CreateSP(This, &SAnimDetailsOptions::ToggleLMBSelectsRange),
+				FCanExecuteAction(),
+				FIsActionChecked::CreateSP(This, &SAnimDetailsOptions::IsLMBSelectsRangeChecked)
+			),
+			EUserInterfaceActionType::ToggleButton);
+
+		OptionsSection.AddMenuEntry(
+			TEXT("SyncTimelineDisplay"),
+			LOCTEXT("SyncTimelineDisplayLabel", "Sync Timeline Display"),
+			LOCTEXT("SyncTimelineDisplayTooltip", "When checked, the simple view timeline only shows keys of the properties selected in anim details"),
+			FSlateIcon(),
+			FUIAction(
+				FExecuteAction::CreateSP(This, &SAnimDetailsOptions::ToggleSyncTimelineDisplay),
+				FCanExecuteAction(),
+				FIsActionChecked::CreateSP(This, &SAnimDetailsOptions::IsSyncTimelineDisplayChecked)
+			),
+			EUserInterfaceActionType::ToggleButton);
 	}
 
-	ECheckBoxState SAnimDetailsOptions::GetExpandTransformPropertiesCheckState() const
+	bool SAnimDetailsOptions::IsExpandTransformPropertiesChecked() const
 	{
-		return GetDefault<UAnimDetailsSettings>()->bExpandTransformProperties ?
-			ECheckBoxState::Checked : ECheckBoxState::Unchecked;
+		return GetDefault<UAnimDetailsSettings>()->bExpandTransformProperties;
 	}
 
-	void SAnimDetailsOptions::OnExpandTransformPropertiesCheckStateChanged(const ECheckBoxState InCheckBoxState)
+	void SAnimDetailsOptions::ToggleExpandTransformProperties()
 	{
 		UAnimDetailsSettings* const Settings = GetMutableDefault<UAnimDetailsSettings>();
-		Settings->bExpandTransformProperties = InCheckBoxState == ECheckBoxState::Checked;
+		Settings->bExpandTransformProperties = !Settings->bExpandTransformProperties;
 		Settings->SaveConfig();
+
+		OnChanged().Broadcast(GET_MEMBER_NAME_CHECKED(UAnimDetailsSettings, bExpandTransformProperties));
 
 		OnOptionsChangedDelegate.ExecuteIfBound();
 	}
 
-	FText SAnimDetailsOptions::GetNumFractionalDigitsText() const
+	uint8 SAnimDetailsOptions::GetNumFractionalDigits() const
 	{
-		const int32 NumFractionalDigits = GetDefault<UAnimDetailsSettings>()->NumFractionalDigits;
-		return FText::FromString(FString::FromInt(NumFractionalDigits));
+		return GetDefault<UAnimDetailsSettings>()->NumFractionalDigits;
 	}
 
-	void SAnimDetailsOptions::OnNumFractionalDigitsCommitted(const FText& NewText, ETextCommit::Type InTextCommit)
+	void SAnimDetailsOptions::OnNumFractionalDigitsChanged(const uint8 InNumFractionalDigits)
 	{
-		uint8 Value = 0.f;
-		if (LexTryParseString(Value, *NewText.ToString()))
-		{
-			UAnimDetailsSettings* Settings = GetMutableDefault<UAnimDetailsSettings>();
-			Settings->NumFractionalDigits = Value;
+		// The config is only saved once the value is committed
+		GetMutableDefault<UAnimDetailsSettings>()->NumFractionalDigits = InNumFractionalDigits;
 
-			Settings->SaveConfig();
+		OnChanged().Broadcast(GET_MEMBER_NAME_CHECKED(UAnimDetailsSettings, NumFractionalDigits));
 
-			OnOptionsChangedDelegate.ExecuteIfBound();
-		}
+		OnOptionsChangedDelegate.ExecuteIfBound();
 	}
 
-	ECheckBoxState SAnimDetailsOptions::GetLMBSelectsRangeCheckState() const
-	{
-		return GetDefault<UAnimDetailsSettings>()->bLMBSelectsRange ?
-			ECheckBoxState::Checked :
-			ECheckBoxState::Unchecked;
-	}
-
-	void SAnimDetailsOptions::OnLMBSelectsRangeCheckStateChanged(ECheckBoxState CheckBoxState)
+	void SAnimDetailsOptions::OnNumFractionalDigitsCommitted(const uint8 InNumFractionalDigits, const ETextCommit::Type InTextCommit)
 	{
 		UAnimDetailsSettings* Settings = GetMutableDefault<UAnimDetailsSettings>();
-		Settings->bLMBSelectsRange = CheckBoxState == ECheckBoxState::Checked ? true : false;
+		Settings->NumFractionalDigits = InNumFractionalDigits;
 
 		Settings->SaveConfig();
+
+		OnChanged().Broadcast(GET_MEMBER_NAME_CHECKED(UAnimDetailsSettings, NumFractionalDigits));
+
+		OnOptionsChangedDelegate.ExecuteIfBound();
+	}
+
+	bool SAnimDetailsOptions::IsLMBSelectsRangeChecked() const
+	{
+		return GetDefault<UAnimDetailsSettings>()->bLMBSelectsRange;
+	}
+
+	void SAnimDetailsOptions::ToggleLMBSelectsRange()
+	{
+		UAnimDetailsSettings* Settings = GetMutableDefault<UAnimDetailsSettings>();
+		Settings->bLMBSelectsRange = !Settings->bLMBSelectsRange;
+
+		Settings->SaveConfig();
+
+		OnChanged().Broadcast(GET_MEMBER_NAME_CHECKED(UAnimDetailsSettings, bLMBSelectsRange));
+
+		OnOptionsChangedDelegate.ExecuteIfBound();
+	}
+
+	bool SAnimDetailsOptions::IsSyncTimelineDisplayChecked() const
+	{
+		return GetDefault<UAnimDetailsSettings>()->bSyncTimelineDisplay;
+	}
+
+	void SAnimDetailsOptions::ToggleSyncTimelineDisplay()
+	{
+		UAnimDetailsSettings* Settings = GetMutableDefault<UAnimDetailsSettings>();
+		Settings->bSyncTimelineDisplay = !Settings->bSyncTimelineDisplay;
+
+		Settings->SaveConfig();
+
+		OnChanged().Broadcast(GET_MEMBER_NAME_CHECKED(UAnimDetailsSettings, bSyncTimelineDisplay));
 
 		OnOptionsChangedDelegate.ExecuteIfBound();
 	}

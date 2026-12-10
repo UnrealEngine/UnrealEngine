@@ -1,21 +1,25 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "UAF/AnimNodes/UAFOffsetRootBoneNode.h"
+
+#include "Module/UAFMeshTransformComponent.h"
+#include "UAF/AnimNodeCore/UAFAnimNodeUpdate.h"
 
 namespace UE::UAF
 {
 
-FUAFAnimNodePtr FUAFOffsetRootBoneNodeData::CreateInstance(FUAFAnimGraphUpdateContext& Context) const
+FUAFAnimNodePtr FUAFOffsetRootBoneNodeDesc::CreateInstance(FUAFAnimGraphUpdateContext& Context) const
 {
 	return MakeAnimNode<FUAFOffsetRootBoneNode>(Context, *this);
 }
 
-FUAFOffsetRootBoneNode::FUAFOffsetRootBoneNode(FUAFAnimGraphUpdateContext& Context, const FUAFOffsetRootBoneNodeData& InData)
+FUAFOffsetRootBoneNode::FUAFOffsetRootBoneNode(FUAFAnimGraphUpdateContext& Context, const FUAFOffsetRootBoneNodeDesc& InData, const FUAFAnimNodePtr& Child)
 	: FUAFModifierAnimNode(Context)
-	, Data(&InData)
+	, Data(InData)
 {
 	InitializeAs<FUAFOffsetRootBoneNode>(Context);
-	InitializeModifier(Context, InData);
+	InitializeModifier(Context, InData, Child);
 
 	// Copy non-latent (constant) properties from data to AnimOp
 	OffsetRootBoneAnimOp.bClampToTranslationVelocity = InData.bClampToTranslationVelocity;
@@ -25,7 +29,6 @@ FUAFOffsetRootBoneNode::FUAFOffsetRootBoneNode(FUAFAnimGraphUpdateContext& Conte
 	OffsetRootBoneAnimOp.TeleportDistanceThreshold = InData.TeleportDistanceThreshold;
 	OffsetRootBoneAnimOp.bResetOnTeleport = InData.bResetOnTeleport;
 
-	OffsetRootBoneAnimOp.HostObject = Context.GetHostObject();
 	SetPostAnimOp(&OffsetRootBoneAnimOp);
 }
 
@@ -38,28 +41,39 @@ FString FUAFOffsetRootBoneNode::GetDebugName() const
 
 UStruct* FUAFOffsetRootBoneNode::GetDebugStruct() const
 {
-	return FUAFOffsetRootBoneNodeData::StaticStruct();
+	return FUAFOffsetRootBoneNodeDesc::StaticStruct();
 }
 #endif // UAF_TRACE_ENABLED
 
-void FUAFOffsetRootBoneNode::PreUpdate(FUAFAnimGraphUpdateContext& GraphContext)
+void FUAFOffsetRootBoneNode::PreUpdate(FUAFAnimGraphUpdateContext& Context)
 {
-	OffsetRootBoneAnimOp.DeltaTime = GraphContext.GetDeltaTime();
+	OffsetRootBoneAnimOp.DeltaTime = Context.GetDeltaTime();
 
 	// Resolve bindable values
-	FUAFAssetInstance* VarOwner = GraphContext.GetVariablesOwner();
-	OffsetRootBoneAnimOp.Alpha = Data->Alpha.GetValue(VarOwner);
-	OffsetRootBoneAnimOp.MeshComponentTransformWorld = Data->MeshComponentTransformWorld.GetValue(VarOwner);
-	OffsetRootBoneAnimOp.TranslationMode = Data->TranslationMode.GetValue<EUAFOffsetRootBoneNodeMode>(VarOwner);
-	OffsetRootBoneAnimOp.RotationMode = Data->RotationMode.GetValue<EUAFOffsetRootBoneNodeMode>(VarOwner);
-	OffsetRootBoneAnimOp.TranslationSmoothingTime = Data->TranslationSmoothingTime.GetValue(VarOwner);
-	OffsetRootBoneAnimOp.RotationSmoothingTime = Data->RotationSmoothingTime.GetValue(VarOwner);
-	OffsetRootBoneAnimOp.MaxTranslationError = Data->MaxTranslationError.GetValue(VarOwner);
-	OffsetRootBoneAnimOp.MaxRotationErrorDegrees = Data->MaxRotationErrorDegrees.GetValue(VarOwner);
-	OffsetRootBoneAnimOp.bOnGround = Data->bOnGround.GetValue(VarOwner);
-	OffsetRootBoneAnimOp.AnimatedGroundNormal = Data->AnimatedGroundNormal.GetValue(VarOwner);
+	FUAFAssetInstance* VarOwner = Context.GetVariablesOwner();
+	OffsetRootBoneAnimOp.Alpha = Data.Alpha.GetValue(VarOwner);
+	OffsetRootBoneAnimOp.MeshComponentTransformWorld = GetMeshTransformWorld(GetCachedComponent<FUAFMeshTransformComponent>());
+	OffsetRootBoneAnimOp.TranslationMode = Data.TranslationMode.GetValue<EUAFOffsetRootBoneNodeMode>(VarOwner);
+	OffsetRootBoneAnimOp.RotationMode = Data.RotationMode.GetValue<EUAFOffsetRootBoneNodeMode>(VarOwner);
+	OffsetRootBoneAnimOp.TranslationSmoothingTime = Data.TranslationSmoothingTime.GetValue(VarOwner);
+	OffsetRootBoneAnimOp.RotationSmoothingTime = Data.RotationSmoothingTime.GetValue(VarOwner);
+	OffsetRootBoneAnimOp.MaxTranslationError = Data.MaxTranslationError.GetValue(VarOwner);
+	OffsetRootBoneAnimOp.MaxRotationErrorDegrees = Data.MaxRotationErrorDegrees.GetValue(VarOwner);
+	OffsetRootBoneAnimOp.bOnGround = Data.bOnGround.GetValue(VarOwner);
+	OffsetRootBoneAnimOp.AnimatedGroundNormal = Data.AnimatedGroundNormal.GetValue(VarOwner);
 	
-	FUAFAnimNode::PreUpdate(GraphContext);
+	// The simulation consumes this frame's evaluated root motion, so the subtree sees last frame's root.
+	RootOffsetScope.RootTransformWorld = OffsetRootBoneAnimOp.GetSimulatedRootTransformWorld();
+	Context.PushScoped(&RootOffsetScope);
+
+	FUAFAnimNode::PreUpdate(Context);
+}
+
+void FUAFOffsetRootBoneNode::PostUpdate(FUAFAnimGraphUpdateContext& Context)
+{
+	Context.PopScoped(&RootOffsetScope);
+
+	FUAFAnimNode::PostUpdate(Context);
 }
 
 } // namespace UE::UAF

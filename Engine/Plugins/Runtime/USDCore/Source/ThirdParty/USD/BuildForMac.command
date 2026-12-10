@@ -66,11 +66,28 @@ MATERIALX_LOCATION="$UE_SOURCE_THIRD_PARTY_LOCATION/MaterialX/Deploy/MaterialX-1
 MATERIALX_LIB_LOCATION="$MATERIALX_LOCATION/Mac/lib"
 MATERIALX_CMAKE_LOCATION="$MATERIALX_LIB_LOCATION/cmake/MaterialX"
 
-PYTHON_BINARIES_LOCATION="$UE_ENGINE_LOCATION/Binaries/ThirdParty/Python3/$PLATFORM_NAME"
-PYTHON_EXECUTABLE_LOCATION="$PYTHON_BINARIES_LOCATION/bin/python3"
-PYTHON_SOURCE_LOCATION="$UE_SOURCE_THIRD_PARTY_LOCATION/Python3/$PLATFORM_NAME"
-PYTHON_INCLUDE_LOCATION="$PYTHON_SOURCE_LOCATION/include"
-PYTHON_LIBRARY_LOCATION="$PYTHON_BINARIES_LOCATION/libpython3.11.dylib"
+# Python locations come from Python3/python_versions.sh. Set UE_PYTHON_VERSION=<major.minor> to build
+# against a checked-in version other than the default.
+. "$UE_SOURCE_THIRD_PARTY_LOCATION/Python3/python_versions.sh"
+python_versions "$UE_PYTHON_VERSION" $PLATFORM_NAME || exit 1
+PYTHON_BINARIES_LOCATION="$PYTHON_BIN_DIR"
+PYTHON_EXECUTABLE_LOCATION="$PYTHON_EXE"
+PYTHON_SOURCE_LOCATION="$PYTHON_SDK_DIR"
+PYTHON_INCLUDE_LOCATION="$PYTHON_INCLUDE"
+PYTHON_LIBRARY_LOCATION="$PYTHON_BIN_DIR/libpython$PYTHON_VERSION.dylib"
+
+# OpenUSD builds are side by side per Python version, like Python3 itself. A build for the Python whose
+# DIR_ in PythonVersions.txt is "." deploys to the unversioned folders. Any other version deploys its
+# libraries under <DIR_>/ (e.g. 3.13/Mac/lib, where UnrealUSDWrapper.Build.cs looks for them) and its
+# pxr modules under Content/Python/Lib/<major.minor>/ (where PythonScriptPlugin looks first).
+# The headers and UsdResources are shared by every build; UsdResources' plugInfo LibraryPaths name the
+# default Python's library folder (see below).
+USD_SDK_SUBDIR=""
+USD_CONTENT_SUBDIR=""
+if [ "$PYTHON_DIR" != "." ]; then
+    USD_SDK_SUBDIR="/$PYTHON_DIR"
+    USD_CONTENT_SUBDIR="/$PYTHON_VERSION"
+fi
 
 UE_MODULE_USD_LOCATION=$BUILD_SCRIPT_DIR
 
@@ -123,7 +140,7 @@ popd > /dev/null
 BUILD_BIN_LOCATION="$INSTALL_LOCATION/bin"
 BUILD_LIB_LOCATION="$INSTALL_LOCATION/lib"
 
-INSTALL_LIB_LOCATION="$INSTALL_LOCATION/Mac/lib"
+INSTALL_LIB_LOCATION="$INSTALL_LOCATION$USD_SDK_SUBDIR/Mac/lib"
 
 echo Removing command-line tools...
 rm -rf "$BUILD_BIN_LOCATION"
@@ -169,7 +186,7 @@ echo Removing pxr.Tf.testenv Python module...
 rm -rf "$BUILD_LIB_LOCATION/python/pxr/Tf/testenv"
 
 echo Moving Python modules to Content...
-INSTALL_CONTENT_LOCATION="$INSTALL_LOCATION/Content/Python/Lib/$PLATFORM_NAME/site-packages"
+INSTALL_CONTENT_LOCATION="$INSTALL_LOCATION/Content/Python/Lib$USD_CONTENT_SUBDIR/$PLATFORM_NAME/site-packages"
 mkdir -p "$INSTALL_CONTENT_LOCATION"
 mv "$BUILD_LIB_LOCATION/python/pxr" "$INSTALL_CONTENT_LOCATION"
 rmdir "$BUILD_LIB_LOCATION/python"
@@ -181,8 +198,17 @@ rmdir "$BUILD_LIB_LOCATION"
 # plugInfo.json files.
 # The OpenUSD plugins all exist at the same directory level, so any of them can
 # be used to generate a relative path.
+# UsdResources is shared by every build, so its LibraryPaths always name the library folder of the default Python
+# (DEFAULT_<platform> in PythonVersions.txt), whichever version this build is for: the checked-in files then point
+# at a folder that exists and come out identical from every build. UnrealUSDWrapper still rewrites them at startup
+# to the folder it loads the libraries from, so a non-default selection works too.
+USD_DEFAULT_PYTHON_DIR=`python_versions $PLATFORM_NAME >/dev/null && printf '%s' "$PYTHON_DIR"` || exit 1
+USD_DEFAULT_SDK_SUBDIR=""
+if [ "$USD_DEFAULT_PYTHON_DIR" != "." ]; then
+    USD_DEFAULT_SDK_SUBDIR="/$USD_DEFAULT_PYTHON_DIR"
+fi
 USD_PLUGIN_LOCATION="$UE_ENGINE_LOCATION/Plugins/Runtime/USDCore/Resources/UsdResources/$PLATFORM_NAME/plugins/usd"
-USD_LIBS_LOCATION="$UE_ENGINE_LOCATION/Plugins/Runtime/USDCore/Source/ThirdParty/USD/Mac/lib"
+USD_LIBS_LOCATION="$UE_ENGINE_LOCATION/Plugins/Runtime/USDCore/Source/ThirdParty/USD$USD_DEFAULT_SDK_SUBDIR/Mac/lib"
 
 echo Adjusting plugInfo.json LibraryPath fields...
 USD_PLUGIN_TO_USD_LIBS_REL_PATH=`$PYTHON_EXECUTABLE_LOCATION -c "import os.path; print(os.path.relpath('$USD_LIBS_LOCATION', '$USD_PLUGIN_LOCATION'))"`
@@ -199,6 +225,7 @@ do
         $TBB_LIB_LOCATION
         $PYTHON_BINARIES_LOCATION
         $INSTALL_LIB_LOCATION
+        $INSTALL_LOCATION/Mac/lib
         $INSTALL_PLUGIN_USD_LOCATION
     )
 

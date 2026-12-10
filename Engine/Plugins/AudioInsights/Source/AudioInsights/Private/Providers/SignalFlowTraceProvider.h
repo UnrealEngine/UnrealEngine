@@ -1,9 +1,11 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
 #include "AudioInsightsTraceProviderBase.h"
 #include "Messages/SignalFlowTraceMessages.h"
+#include "Queries/AudioInsightsQueryTypes.h"
 
 namespace UE::Audio::Insights
 {
@@ -21,6 +23,9 @@ namespace UE::Audio::Insights
 		void BindDelegates();
 
 		void SetConnectionWiresAreAnimated(const bool bInAnimated) { bAnimateWires = bInAnimated; }
+
+		// Nodes InFilter matches on the device it selects, the nodes directly connected to them, and the connections that touch a matched node.
+		FAudioInsightsSignalFlowGraph FindSignalFlow(const FAudioInsightsSignalFlowFilter& InFilter) const;
 
 		DECLARE_MULTICAST_DELEGATE(FOnRequestGraphRefresh);
 		FOnRequestGraphRefresh OnRequestGraphRefresh;
@@ -50,8 +55,11 @@ namespace UE::Audio::Insights
 		void ProcessStopMessage(const ::Audio::FDeviceId DeviceID, const double MsgTimestamp, TSharedPtr<FSignalFlowDashboardEntry>* OutEntry, TSet<FSignalFlowEntryKey>& OutRemovedKeys);
 
 		void ProcessOutputSendMessage(TSharedPtr<FSignalFlowDashboardEntry>* OutEntry, const FSignalFlowEntryKey& OutputEntryKey, const float SendLevel);
+
+		void ProcessLinkedSendMessage(const FSignalFlowSendMessageBase& Msg, TSharedPtr<FSignalFlowDashboardEntry>* OutEntry, const ESignalFlowEntryType ReceiverEntryType, TSet<FSignalFlowEntryKey> FSignalFlowDashboardEntry::* OutputSet, TSet<FSignalFlowEntryKey> FSignalFlowDashboardEntry::* InputSet);
 		void ProcessBusPatchWriterMessage(const FBusPatchWriterConnectedMessage& Msg, TSharedPtr<FSignalFlowDashboardEntry>* OutEntry);
 		void ProcessBusPatchReaderMessage(const FBusPatchReaderConnectedMessage& Msg, TSharedPtr<FSignalFlowDashboardEntry>* OutEntry);
+		void ProcessSubmixToBusMessage(const FSubmixToBusSendMessage& Msg, TSharedPtr<FSignalFlowDashboardEntry>* OutEntry);
 		void ProcessMultiChannelEnvelopeMessage(TSharedPtr<FSignalFlowDashboardEntry>* OutEntry, const TArray<float>& EnvelopeValues);
 
 		void LinkInput(const FSignalFlowDashboardEntry& Entry, const FSignalFlowEntryKey& OutputKey, const ::Audio::FDeviceId DeviceID);

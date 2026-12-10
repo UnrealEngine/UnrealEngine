@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "MP4Track.h"
 #include "MP4BoxesModule.h"
@@ -125,11 +126,11 @@ namespace MP4Boxes
 					{
 						if (tf->TfhdBox->HasDefaultSampleDuration())
 						{
-							tf->Duration += tr->GetNumberOfSamples() * tf->TfhdBox->GetDefaultSampleDuration();
+							tf->Duration += tr->GetNumberOfSamples() * (int64)tf->TfhdBox->GetDefaultSampleDuration();
 						}
 						else
 						{
-							tf->Duration += tr->GetNumberOfSamples() * TrexBox->GetDefaultSampleDuration();
+							tf->Duration += tr->GetNumberOfSamples() * (int64)TrexBox->GetDefaultSampleDuration();
 						}
 					}
 				}
@@ -284,6 +285,12 @@ namespace MP4Boxes
 		if (CttsBox.IsValid() && CttsBox->GetEntries().Num())
 		{
 			Convs.CompositionTimeAtZeroPoint = CttsBox->GetEntries()[0].sample_offset;
+			if (CttsBox->GetNumTotalSamples() != SttsBox->GetNumTotalSamples())
+			{
+				//UE_LOGF(LogMP4Boxes, Verbose, "CTTS box of track #%u has fewer number of samples (%u) than the STTS box (%u).", Convs.TrackID, CttsBox->GetNumTotalSamples(), SttsBox->GetNumTotalSamples());
+				LastErrorMessage = FString::Printf(TEXT("Mismatching number of samples in `stts` and `ctts` boxes."));
+				return false;
+			}
 		}
 		else if (FragmentInfo && FragmentInfo->TrackFragments.Num() && FragmentInfo->TrackFragments[0]->TrunBoxes.Num())
 		{
@@ -426,6 +433,13 @@ namespace MP4Boxes
 		const int64 pts0 = Convs.CompositionTimeAtZeroPoint;
 		uint32 SyncSampleNum = 0;
 		bool bFound = false;
+		// Fallback candidate: the first sample whose composition interval starts at or after pts0.
+		// Used when pts0 does not fall inside any interval (composition-time gaps from reordering.
+		bool bHaveCandidate = false;
+		uint32 CandSampleNum = 0;
+		uint32 CandSync = 0;
+		int64 CandPTS = 0;
+		int64 CandDTS = 0;
 		while(1)
 		{
 			if (StartIt->IsSyncOrRAPSample())
@@ -444,12 +458,38 @@ namespace MP4Boxes
 				bFound = true;
 				break;
 			}
+			if (!bHaveCandidate && s >= pts0)
+			{
+				bHaveCandidate = true;
+				CandSampleNum = StartIt->GetSampleNumber();
+				CandPTS = s;
+				CandSync = SyncSampleNum;
+				CandDTS = StartIt->GetDTS().GetNumerator();
+			}
 			if (!StartIt->Next())
 			{
 				break;
 			}
 		}
-		check(bFound);
+		if (!bFound)
+		{
+			// pts0 did not land inside any sample's composition interval. Clamp to the nearest sensible sample.
+			// If we never saw a sample at or after pts0 then pts0 is past the end, so fall back to the last sample:
+			//  the loop exited via `!Next()`, which leaves StartIt on the last sample!
+			if (!bHaveCandidate)
+			{
+				CandSampleNum = StartIt->GetSampleNumber();
+				CandPTS = StartIt->GetPTS().GetNumerator();
+				CandSync = SyncSampleNum;
+				CandDTS = StartIt->GetDTS().GetNumerator();
+			}
+			UE_LOGF(LogMP4Boxes, Verbose, "Timeline start (composition time %lld) does not fall on a sample in track #%u; clamping to sample %u (composition time %lld).", (long long int)pts0, Convs.TrackID, CandSampleNum, (long long int)CandPTS);
+			Convs.FirstSample.SampleNumber = CandSampleNum;
+			Convs.FirstSample.SamplePTS = CandPTS;
+			Convs.FirstSample.StartPTS = CandPTS;	// clamp start to the chosen sample's PTS
+			Convs.FirstSample.SyncSampleNumber = CandSync;
+			Convs.DTSShiftAtZeroPoint = CandDTS;
+		}
 
 		TSharedPtr<FIterator, ESPMode::ThreadSafe> EndIt = CreateIteratorAtLastFrame();
 		check(EndIt.IsValid());
@@ -1075,7 +1115,7 @@ namespace MP4Boxes
 					}
 					else
 					{
-						TrunStartDTS += Trun->GetNumberOfSamples() * (Traf->TfhdBox->HasDefaultSampleDuration() ? Traf->TfhdBox->GetDefaultSampleDuration() : TrexDefaultSampleDuration);
+						TrunStartDTS += (int64)Trun->GetNumberOfSamples() * (Traf->TfhdBox->HasDefaultSampleDuration() ? Traf->TfhdBox->GetDefaultSampleDuration() : TrexDefaultSampleDuration);
 					}
 					FirstAbsoluteSampleNumber += Trun->GetNumberOfSamples();
 					FrameNumInTraf -= Trun->GetNumberOfSamples();
@@ -1139,7 +1179,7 @@ namespace MP4Boxes
 		{
 			TrunFirstSampleAbsoluteByteOffset = BaseOffset + (InTraf->TrunBoxes[0]->HasSampleOffset() ? InTraf->TrunBoxes[0]->GetSampleOffset() : 0);
 			TrunLastSampleAbsoluteByteOffset = BaseOffset + (InTraf->TrunBoxes.Last()->HasSampleOffset() ? InTraf->TrunBoxes.Last()->GetSampleOffset() : 0);
-			int64 LastSize = InTraf->TrunBoxes.Last()->HasSampleSizes() ? InTraf->TrunBoxes.Last()->GetTotalSampleSize() : InTraf->TrunBoxes.Last()->GetNumberOfSamples() * DefaultSampleSize;
+			int64 LastSize = InTraf->TrunBoxes.Last()->HasSampleSizes() ? InTraf->TrunBoxes.Last()->GetTotalSampleSize() : InTraf->TrunBoxes.Last()->GetNumberOfSamples() * (int64)DefaultSampleSize;
 			TrunLastSampleAbsoluteByteOffset += LastSize;
 		}
 	}
@@ -1243,7 +1283,7 @@ namespace MP4Boxes
 			const uint32 NumSamplesInTrun = Trun->GetNumberOfSamples();
 			check(NumSamplesInTrun);
 			FirstAbsoluteSampleNumber -= NumSamplesInTrun;
-			int64 TrunDuration = Trun->HasSampleDurations() ? Trun->GetTotalDuration() : NumSamplesInTrun * DefaultSampleDuration;
+			int64 TrunDuration = Trun->HasSampleDurations() ? Trun->GetTotalDuration() : NumSamplesInTrun * (int64)DefaultSampleDuration;
 			TrunStartDTS -= TrunDuration;
 			SampleNumber = NumSamplesInTrun - 1;
 			Update(Trun);
@@ -1270,7 +1310,7 @@ namespace MP4Boxes
 				}
 				else
 				{
-					TrunStartDTS += Trun->GetNumberOfSamples() * (Traf->TfhdBox->HasDefaultSampleDuration() ? Traf->TfhdBox->GetDefaultSampleDuration() : TrexDefaultSampleDuration);
+					TrunStartDTS += (int64)Trun->GetNumberOfSamples() * (Traf->TfhdBox->HasDefaultSampleDuration() ? Traf->TfhdBox->GetDefaultSampleDuration() : TrexDefaultSampleDuration);
 				}
 			}
 			Trun = Traf->TrunBoxes[TrunNumber];

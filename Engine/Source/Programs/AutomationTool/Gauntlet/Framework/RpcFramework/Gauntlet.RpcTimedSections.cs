@@ -1,7 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #nullable enable
-using Gauntlet.Report;
 using Gauntlet.TestTracking;
 using System;
 using System.Collections.Concurrent;
@@ -10,7 +10,6 @@ using System.Diagnostics;
 using System.Linq;
 using System.Text;
 using static Gauntlet.HordeReport.AutomatedTestSessionData;
-using Logging = Microsoft.Extensions.Logging;
 
 namespace Gauntlet
 {
@@ -91,15 +90,7 @@ namespace Gauntlet
 			/// Called when test phase is added to report
 			/// </summary>
 			/// <param name="ReportedPhase"></param>
-			public void OnAddToReport(TestPhase ReportedPhase)
-			{
-				if (ReportedPhase.outcome == TestPhaseOutcome.Interrupted
-					&& !ReportedPhase.GetStream().GetEvents()
-						.Where(E => E.Level == Logging.LogLevel.Error || E.Level == Logging.LogLevel.Critical).Any())
-				{
-					ReportedPhase.GetStream().AddError("Failed to complete phase. See failing nested phases and Closure for details.");
-				}
-			}
+			public void OnAddToReport(TestPhase ReportedPhase) { }
 		}
 
 		/// <summary>

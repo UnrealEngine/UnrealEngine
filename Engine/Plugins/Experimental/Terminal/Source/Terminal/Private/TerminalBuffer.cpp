@@ -1,6 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "TerminalBuffer.h"
+
+#include "TerminalUtilities.h"
+#include "Internationalization/TextChar.h"
 
 FTerminalBuffer::FTerminalBuffer()
 {
@@ -90,6 +94,14 @@ void FTerminalBuffer::Resize(int32 InColumns, int32 InViewportRows)
 		}
 	}
 
+	// Narrowing the width can truncate a wide pair across the new right edge (dropping the
+	// trailing half and orphaning its lead, whose 2-cell glyph would paint past the edge).
+	// RingStart was reset to 0 above, so absolute row == ring index for the copied rows.
+	for (int32 Index = 0; Index < RowsToCopy; ++Index)
+	{
+		SanitizeWideCharPairs(Index);
+	}
+
 	// Clamp cursor.
 	Cursor.Row = FMath::Clamp(Cursor.Row, 0, ViewportRows - 1);
 	Cursor.Column = FMath::Clamp(Cursor.Column, 0, Columns - 1);
@@ -121,7 +133,29 @@ void FTerminalBuffer::SetCell(int32 AbsoluteRow, int32 Column, const FTerminalCe
 
 	const int32 RingIndex = GetRingIndex(AbsoluteRow);
 	EnsureRow(RingIndex);
-	Rows[RingIndex][Column] = Cell;
+	TArray<FTerminalCell>& Row = Rows[RingIndex];
+
+	// Maintain the wide-character pairing invariant: a WideTrailing cell must be immediately
+	// preceded by its wide lead. Cursor-addressed writes (CUP/CHA/CUF/CR/backspace) and TUI
+	// redraws clamp to any column without wide-char snapping, so a write can land mid-pair and
+	// orphan the other half. Overwriting a lead would leave a stale trailing (the paint loop
+	// skips it and eats the next character); overwriting a trailing would leave a lead whose
+	// 2-cell glyph paints over live content. Reset the orphaned half to a narrow blank here so
+	// the invariant holds regardless of how the caller addressed the cell.
+	if ((Row[Column].Attributes & ETerminalAttribute::WideTrailing) && Column > 0)
+	{
+		// Overwriting a trailing half: blank its (now-orphaned) lead.
+		Row[Column - 1].Character = TEXT(' ');
+		Row[Column - 1].Attributes &= ~static_cast<uint8>(ETerminalAttribute::WideTrailing);
+	}
+	if (Column + 1 < Columns && (Row[Column + 1].Attributes & ETerminalAttribute::WideTrailing))
+	{
+		// Overwriting a lead: blank its (now-orphaned) trailing half.
+		Row[Column + 1].Character = TEXT(' ');
+		Row[Column + 1].Attributes &= ~static_cast<uint8>(ETerminalAttribute::WideTrailing);
+	}
+
+	Row[Column] = Cell;
 }
 
 void FTerminalBuffer::PushNewLine()
@@ -263,9 +297,56 @@ void FTerminalBuffer::FillRegion(int32 AbsoluteRowStart, int32 ColumnStart, int3
 	}
 }
 
+void FTerminalBuffer::SanitizeWideCharPairs(int32 AbsoluteRow)
+{
+	if (AbsoluteRow < 0 || AbsoluteRow >= GetTotalRows())
+	{
+		return;
+	}
+	const int32 RingIndex = GetRingIndex(AbsoluteRow);
+	if (!Rows.IsValidIndex(RingIndex) || Rows[RingIndex].Num() < Columns)
+	{
+		return;
+	}
+
+	TArray<FTerminalCell>& Row = Rows[RingIndex];
+	for (int32 Col = 0; Col < Columns; ++Col)
+	{
+		if (Row[Col].Attributes & ETerminalAttribute::WideTrailing)
+		{
+			// A trailing half is valid only when the previous cell is a (non-trailing) wide lead.
+			const bool bHasLead = Col > 0
+				&& (Row[Col - 1].Attributes & ETerminalAttribute::WideTrailing) == 0
+				&& TerminalUtilities::IsWideCodepoint(Row[Col - 1].Character);
+			if (!bHasLead)
+			{
+				Row[Col].Character = TEXT(' ');
+				Row[Col].Attributes &= ~static_cast<uint8>(ETerminalAttribute::WideTrailing);
+			}
+		}
+		else if (TerminalUtilities::IsWideCodepoint(Row[Col].Character))
+		{
+			// A wide lead is valid only when the next cell is its trailing half.
+			const bool bHasTrailing = (Col + 1 < Columns)
+				&& (Row[Col + 1].Attributes & ETerminalAttribute::WideTrailing) != 0;
+			if (!bHasTrailing)
+			{
+				Row[Col].Character = TEXT(' ');
+			}
+		}
+	}
+}
+
 FString FTerminalBuffer::GetTextInRange(int32 StartRow, int32 StartColumn, int32 EndRow, int32 EndColumn) const
 {
 	FString Result;
+
+	// If the range starts on the trailing half of a wide pair, snap back to the lead so the wide
+	// character is not dropped (its lead sits just before StartColumn and the trailing is skipped below).
+	if (StartColumn > 0 && (GetCell(StartRow, StartColumn).Attributes & ETerminalAttribute::WideTrailing))
+	{
+		--StartColumn;
+	}
 
 	for (int32 Row = StartRow; Row <= EndRow; ++Row)
 	{
@@ -275,7 +356,13 @@ FString FTerminalBuffer::GetTextInRange(int32 StartRow, int32 StartColumn, int32
 		for (int32 Col = ColBegin; Col <= ColFinish; ++Col)
 		{
 			const FTerminalCell& Cell = GetCell(Row, Col);
-			Result.AppendChar(Cell.Character);
+			// Skip the placeholder trailing half-cell of wide characters; the character itself
+			// was already emitted from the preceding cell.
+			if (Cell.Attributes & ETerminalAttribute::WideTrailing)
+			{
+				continue;
+			}
+			(void)FTextChar::AppendCodepointToString(static_cast<UTF32CHAR>(Cell.Character), Result);
 		}
 
 		if (Row < EndRow)

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "DownlinkBandwidthManager.h"
 #include "BandwidthMeasurementTool.h"
@@ -29,13 +30,6 @@ namespace DLBW
 		TEXT("net.DLBW.DefaultBandwidth"),
 		GDefaultBandwidthToAllocate,
 		TEXT("Default value to use for bandwidth cap distribution in Kbps. Example: Average American home internet is 200-300Mbps, so we would use 200,000 - 300,000 for this value."),
-		ECVF_Default);
-
-	int32 GMinRequiredBandwidthDuringGameplay = 50000; // 50 Mbps
-	static FAutoConsoleVariableRef CVarDLBWMinRequiredBandwidthDuringGameplay(
-		TEXT("net.DLBW.MinGameplayBandwidth"),
-		GMinRequiredBandwidthDuringGameplay,
-		TEXT("This is a failsafe value, meant to act as the reserved size minimum we want to set aside should the value collection from the UNetDriver be too small."),
 		ECVF_Default);
 
 	static TAutoConsoleVariable<int32> CVarDLBWPriorityWeightExponent(
@@ -71,25 +65,25 @@ namespace DLBW
 		TEXT("A true/false value used to denote whether we are in the rollout phase for applying the distributor's calculated allocations to subscribed systems."),
 		ECVF_Default);
 
-	static int32 GAutomationOverrideRolloutPercentage = -1;
-	static FAutoConsoleVariableRef CVarDLBWOverrideRolloutPercentage(
-		TEXT("net.DLBW.Auto.RolloutChance"),
-		GAutomationOverrideRolloutPercentage,
-		TEXT("A value from 0-100 that will override net.DLBW.RolloutChance and the Config.ini RolloutPercentage, set to -1 to disable."),
-		ECVF_Default);
-
-	static bool GAutomationOverrideEnforceDistributionAllocation = false;
-	static FAutoConsoleVariableRef CVarDLBWOverrideEnforcement(
-		TEXT("net.DLBW.Auto.Enforcement"),
-		GAutomationOverrideEnforceDistributionAllocation,
-		TEXT("A true/false value the will override net.DLBW.Enforcement and the Config.ini EnforceDistributionAllocation."),
-		ECVF_Default);
-
 	static bool GEnableLogPrinting = false;
 	static FAutoConsoleVariableRef CVarDLBWEnableLogPrinting(
 		TEXT("net.DLBW.PrintLog"),
 		GEnableLogPrinting,
 		TEXT("Enables Debug Information to print to the log."),
+		ECVF_Default);
+
+	static int32 GBandwidthOverrideAmountKbps = 0;
+	static FAutoConsoleVariableRef CVarDLBWBandwidthOverride(
+		TEXT("net.DLBW.CapOverrideKbps"),
+		GBandwidthOverrideAmountKbps,
+		TEXT("For testing purposes, when set this will apply the bandwidth amount for services to recieve allocation from."),
+		ECVF_Default);
+
+	static bool GEnableBandwidthChangeLogPrinting = false;
+	static FAutoConsoleVariableRef CVarDLBWEnableBandwidthChange(
+		TEXT("net.DLBW.LogCapChanges"),
+		GEnableBandwidthChangeLogPrinting,
+		TEXT("Enables a log print when the bandwidth cap changes."),
 		ECVF_Default);
 
 	// Command to print logging information
@@ -138,16 +132,14 @@ FDownlinkBandwidthManager& FDownlinkBandwidthManager::Get()
 
 bool FDownlinkBandwidthManager::HasLocalUserPassedRolloutCheck()
 {
-	int32 PassPercentage = (DLBW::GAutomationOverrideRolloutPercentage != -1) ? DLBW::GAutomationOverrideRolloutPercentage : DLBW::GRolloutPercentage;
-
 	FDownlinkBandwidthManager& DLBWManager = FDownlinkBandwidthManager::Get();
-	return static_cast<float>(PassPercentage) >= DLBWManager.RolloutPercentage;
+	return static_cast<float>(DLBW::GRolloutPercentage) >= DLBWManager.RolloutPercentage;
 }
 
 bool FDownlinkBandwidthManager::HasValueEnforcementPassed()
 {
 	FDownlinkBandwidthManager& DLBWManager = FDownlinkBandwidthManager::Get();
-	return (DLBW::GAutomationOverrideEnforceDistributionAllocation || DLBW::GEnforceDistributionAllocation) && HasLocalUserPassedRolloutCheck();
+	return DLBW::GEnforceDistributionAllocation && HasLocalUserPassedRolloutCheck();
 }
 
 void BroadcastCVarSubscription()
@@ -179,7 +171,7 @@ void FDownlinkBandwidthManager::Initialize()
 	{
 		if (UDownlinkBandwidthManagerConfig* Config = ConfigClass->GetDefaultObject<UDownlinkBandwidthManagerConfig>())
 		{
-			Config->SetConsoleVariablesFromConfigurables();
+			Config->SetConfigurableValues();
 		}
 	}
 
@@ -189,6 +181,7 @@ void FDownlinkBandwidthManager::Initialize()
 
 	// A value in the range [0..100), EG. inclusive of 0, exclusive of 100.
 	RolloutPercentage = Distribution(Generator);
+	DLBW::GRolloutPercentage = FMath::Clamp(DLBW::GRolloutPercentage, 0, 100);
 
 	// Set an initial value
 	SetIncomingBandwidthCap(DLBW::GDefaultBandwidthToAllocate);
@@ -201,14 +194,19 @@ void FDownlinkBandwidthManager::Initialize()
 
 			const uint64 MeasurementInKbps = RestrictedCap / UE::BandwidthManager::KilobitsToBytesConversionValue;
 			SetIncomingBandwidthCap(static_cast<int32>(MeasurementInKbps));
-
-			// Track measurement outcome for telemetry so we can report whether bandwidth
-			// estimation ran and produced a valid result, independent of the cap applied above.
-			bTelemetryMeasurementCompleted = true;
-			bTelemetryMeasurementSuccess = (MeasurementInBps > 0);
+			LastMeasurementTimeSec = FPlatformTime::Seconds();
 		});
 
-	DLBW::CVarDLBWOverrideRolloutPercentage->SetOnChangedCallback(FConsoleVariableDelegate::CreateLambda(
+	DLBW::CVarDLBWBandwidthOverride->SetOnChangedCallback(FConsoleVariableDelegate::CreateLambda(
+		[this](IConsoleVariable* ConsoleVariable)
+		{
+			int32 Override;
+			ConsoleVariable->GetValue(Override);
+			Override = FMath::Max(Override, 0);
+			SetIncomingBandwidthCap(Override);
+		}));
+
+	DLBW::CVarDLBWRolloutPercentage->SetOnChangedCallback(FConsoleVariableDelegate::CreateLambda(
 		[](IConsoleVariable* ConsoleVariable)
 		{
 			BroadcastCVarSubscription();
@@ -241,13 +239,37 @@ void FDownlinkBandwidthManager::SetIncomingBandwidthCap(int32 InKbps)
 {
 	UE::TScopeLock Lock(Mutex);
 
+	// If the override is set and the incoming value doesn't match, then we want to not replace the override
+	if (DLBW::GBandwidthOverrideAmountKbps != 0 && InKbps != DLBW::GBandwidthOverrideAmountKbps)
+	{
+		return;
+	}
+
 	if (CapKbps != InKbps)
 	{
+		if (DLBW::GEnableBandwidthChangeLogPrinting)
+		{
+			UE_LOGF(LogDownlinkBandwidthManager, Log, "Bandwidth Cap has changed from %i Kbps to %i Kbps", CapKbps, InKbps);
+		}
+
 		CapKbps = InKbps;
 
 		// a change to the cap value means we need to perform a full re-distribution
 		GeneratePriorityBucketMap();
 	}
+}
+
+UE::BandwidthManager::FServiceHandleID FDownlinkBandwidthManager::GetServiceHandleByName(const FString& ServiceName)
+{
+	for (TPair<UE::BandwidthManager::FServiceHandleID, FManagedService>& ServicePair : TrackedServices)
+	{
+		if (ServicePair.Value.DebugName.Compare(ServiceName) == 0)
+		{
+			return ServicePair.Key;
+		}
+	}
+
+	return UE_INVALID_BANDWIDTH_SERVICE_HANDLE;
 }
 
 UE::BandwidthManager::FServiceHandleID FDownlinkBandwidthManager::RegisterMonitoredService(
@@ -258,13 +280,19 @@ UE::BandwidthManager::FServiceHandleID FDownlinkBandwidthManager::RegisterMonito
 {
 	UE::TScopeLock Lock(Mutex);
 
+	UE::BandwidthManager::FServiceHandleID CheckForExistingService = GetServiceHandleByName(ServiceName);
+	if (CheckForExistingService != UE_INVALID_BANDWIDTH_SERVICE_HANDLE)
+	{
+		return CheckForExistingService;
+	}
+
 	FManagedService NewService(MoveTemp(Callback));
 	NewService.DebugName = ServiceName;
 	NewService.ConfigData = ServiceConfigData;
 	NewService.bActiveConnection = StartActive;
 
 	NextServiceId++;
-	TrackedServices.Emplace(NextServiceId, NewService);
+	TrackedServices.Emplace(NextServiceId, MoveTemp(NewService));
 
 	TrackedServices.ValueSort([&](const FManagedService& ServiceA, const FManagedService& ServiceB) 
 		{
@@ -305,6 +333,7 @@ void FDownlinkBandwidthManager::UnbindToCVarSubscription(FDelegateHandle& Handle
 	if (Handle.IsValid())
 	{
 		CVarSubscriptionDelegate.Remove(Handle);
+		Handle.Reset();
 	}
 }
 
@@ -366,17 +395,17 @@ void FDownlinkBandwidthManager::ChangeServicePriority(const UE::BandwidthManager
 
 int32 FDownlinkBandwidthManager::GetCurrentMaxAvailableBandwidthInBytes()
 {
-	int32 AvailableBandwithKbps = FMath::Abs(CapKbps);
+	int32 AvailableBandwidthKbps = FMath::Abs(CapKbps);
 
 	if (CurrentGameplayPriorityState == UE::BandwidthManager::EBandwidthDistributionPriorityState::InGameplay)
 	{
 		int32 ReducedBandwidth = CapKbps - ReservedGameplayBandwidthKbps;
-		AvailableBandwithKbps = (ReducedBandwidth <= 0) ? DLBW::GMinRequiredBandwidthDuringGameplay : ReducedBandwidth;
+		AvailableBandwidthKbps = (ReducedBandwidth <= 0) ? MinReservedGameplayBandwidthKbps : ReducedBandwidth;
 	}
 
 	//overflow protection for byte conversion
 	constexpr int32 IntMax = TNumericLimits<int32>::Max(); 
-	return (AvailableBandwithKbps > IntMax / UE::BandwidthManager::KilobitsToBytesConversionValue) ? IntMax : AvailableBandwithKbps * UE::BandwidthManager::KilobitsToBytesConversionValue;
+	return (AvailableBandwidthKbps > IntMax / UE::BandwidthManager::KilobitsToBytesConversionValue) ? IntMax : AvailableBandwidthKbps * UE::BandwidthManager::KilobitsToBytesConversionValue;
 }
 
 void FDownlinkBandwidthManager::SetDistributionGameplayState(UE::BandwidthManager::EBandwidthDistributionPriorityState State)
@@ -392,6 +421,8 @@ void FDownlinkBandwidthManager::SetDistributionGameplayState(UE::BandwidthManage
 
 void FDownlinkBandwidthManager::Tick()
 {
+	QUICK_SCOPE_CYCLE_COUNTER(STAT_DownlinkBandwidthManager_Tick);
+
 	// Called as a background poll to see if redistribution is needed
 	DistributeBandwidth();
 
@@ -422,10 +453,11 @@ void FDownlinkBandwidthManager::UpdateCsvStats()
 	// Allocator state
 	CSV_CUSTOM_STAT(BandwidthAllocator, EffectiveBandwidthKbps, Snapshot.EffectiveBandwidthKbps, ECsvCustomStatOp::Set);
 	CSV_CUSTOM_STAT(BandwidthAllocator, NumRegisteredSystems, Snapshot.NumRegisteredSystems, ECsvCustomStatOp::Set);
-	CSV_CUSTOM_STAT(BandwidthAllocator, Enabled, Snapshot.bEnabled ? 1 : 0, ECsvCustomStatOp::Set);
+	CSV_CUSTOM_STAT(BandwidthAllocator, Enabled, Snapshot.NumRegisteredSystems > 0 ? 1 : 0, ECsvCustomStatOp::Set);
 	CSV_CUSTOM_STAT(BandwidthAllocator, Enforcing, Snapshot.bEnforcing ? 1 : 0, ECsvCustomStatOp::Set);
 	CSV_CUSTOM_STAT(BandwidthAllocator, InGameplay, Snapshot.bInGameplay ? 1 : 0, ECsvCustomStatOp::Set);
 	CSV_CUSTOM_STAT(BandwidthAllocator, BandwidthPercentage, Snapshot.BandwidthPercentage, ECsvCustomStatOp::Set);
+	CSV_CUSTOM_STAT(BandwidthAllocator, RolloutPercentage, Snapshot.RolloutPercentage, ECsvCustomStatOp::Set);
 	CSV_CUSTOM_STAT(BandwidthAllocator, MinGameplayReserveKbps, Snapshot.MinGameplayReserveKbps, ECsvCustomStatOp::Set);
 
 	// Per-tick deltas
@@ -581,7 +613,7 @@ void FDownlinkBandwidthManager::DistributeBandwidth()
 			// reduce total amount by amount distributed
 			BandwidthBudgetBytes -= ServiceRef.AllotedBandwidthKbps * UE::BandwidthManager::KilobitsToBytesConversionValue;
 
-			if (DLBW::GEnforceDistributionAllocation && ServiceRef.OnBandwidthUpdate.IsSet() && ServiceRef.AllotedBandwidthKbps > 0)
+			if (HasValueEnforcementPassed() && ServiceRef.OnBandwidthUpdate.IsSet() && ServiceRef.AllotedBandwidthKbps > 0)
 			{
 				ServiceRef.OnBandwidthUpdate(MoveTemp(ServiceRef.AllotedBandwidthKbps));
 			}
@@ -639,7 +671,7 @@ void FDownlinkBandwidthManager::Log(bool bPrint)
 	PrintMsg = FString::Printf(TEXT("Default Bandwidth Cap in Kbps: %i"), static_cast<int>(DLBW::GDefaultBandwidthToAllocate));
 	WriteLogEntry(PrintMsg, EntryScale, EntryColor);
 
-	PrintMsg = FString::Printf(TEXT("Minimum Bandwidth Cap during gameplay in Kbps: %i"), static_cast<int>(DLBW::GMinRequiredBandwidthDuringGameplay));
+	PrintMsg = FString::Printf(TEXT("Minimum Bandwidth Cap during gameplay in Kbps: %i"), static_cast<int>(MinReservedGameplayBandwidthKbps));
 	WriteLogEntry(PrintMsg, EntryScale, EntryColor);
 
 	PrintMsg = FString::Printf(TEXT("Current Bandwidth Cap in Kbps: %i"), static_cast<int>(CapKbps));
@@ -666,7 +698,7 @@ void FDownlinkBandwidthManager::Log(bool bPrint)
 		PrintMsg = FString::Printf(TEXT("Bucket Service Count: %u"), static_cast<unsigned int>(BucketData.Value.NumberOfServicesAtPriority));
 		WriteLogEntry(PrintMsg, EntryScale, EntryColor);
 
-		PrintMsg = FString::Printf(TEXT("Bandwidth for this Bucket: %i"), static_cast<int>(BucketData.Value.BandwidthAllocationForPriority));
+		PrintMsg = FString::Printf(TEXT("Bandwidth Bytes for this Bucket: %i"), static_cast<int>(BucketData.Value.BandwidthAllocationForPriority));
 		WriteLogEntry(PrintMsg, EntryScale, EntryColor);
 	}
 
@@ -724,37 +756,30 @@ FBandwidthAllocatorTelemetry FDownlinkBandwidthManager::GetTelemetrySnapshot() c
 {
 	FBandwidthAllocatorTelemetry Telemetry;
 
-	bool bMeasurementCompleted = false;
-
 	// Copy DLBW-local data under the lock
 	{
 		UE::TScopeLock Lock(Mutex);
 
-		Telemetry.bEnabled = TrackedServices.Num() > 0;
 		Telemetry.EffectiveBandwidthKbps = CapKbps;
 		Telemetry.NumRegisteredSystems = TrackedServices.Num();
 		Telemetry.DecisionCount = TelemetryDecisionCount;
 		Telemetry.ReallocationCount = TelemetryReallocationCount;
 		Telemetry.AllocatorErrors = TelemetryAllocatorErrors;
-		Telemetry.bMeasurementSuccess = bTelemetryMeasurementSuccess;
 		Telemetry.bInGameplay = (CurrentGameplayPriorityState == UE::BandwidthManager::EBandwidthDistributionPriorityState::InGameplay);
-		bMeasurementCompleted = bTelemetryMeasurementCompleted;
 	}
-	// Release DLBW mutex before accessing BWTool to prevent lock ordering inversion
-	// (BWTool callback -> SetIncomingBandwidthCap -> DLBW mutex is the reverse path)
 
 	static IConsoleVariable* UseDLBWManagerCVar = IConsoleManager::Get().FindConsoleVariable(TEXT("iax.UseDLBWManager"));
 	Telemetry.bEnforcing = UseDLBWManagerCVar ? UseDLBWManagerCVar->GetBool() : false;
-
+	Telemetry.RolloutPercentage = DLBW::GRolloutPercentage;
 	Telemetry.BandwidthPercentage = DLBW::GBandwidthPercentageToUse;
-	Telemetry.MinGameplayReserveKbps = DLBW::GMinRequiredBandwidthDuringGameplay;
-
-	// Measurement data from the BandwidthMeasurementTool (accessed without DLBW lock)
-	const FBandwidthMeasurementTool& BWTool = FBandwidthMeasurementTool::Get();
-	const FBandwidthMeasurementTool::FBandwidthSnapshotData& MeasurementData = BWTool.GetTelemetryData();
-
-	if (bMeasurementCompleted)
+	Telemetry.MinGameplayReserveKbps = MinReservedGameplayBandwidthKbps;
+	
+	if (LastMeasurementTimeSec > 0.0)
 	{
+		const FBandwidthMeasurementTool& BWTool = FBandwidthMeasurementTool::Get();
+		const FBandwidthMeasurementTool::FBandwidthSnapshotData& MeasurementData = BWTool.GetTelemetryData();
+
+		Telemetry.bMeasurementSuccess = (MeasurementData.RecentMeasurementInBps > 0);
 		Telemetry.MeasurementResult = Telemetry.bMeasurementSuccess ? TEXT("Success") : TEXT("Failed");
 		Telemetry.MeasuredBandwidthKbps = static_cast<int32>(MeasurementData.RecentMeasurementInBps / UE::BandwidthManager::KilobitsToBytesConversionValue);
 		Telemetry.MeasurementDurationSec = static_cast<float>(MeasurementData.RecentMeasurementTime);
@@ -763,7 +788,6 @@ FBandwidthAllocatorTelemetry FDownlinkBandwidthManager::GetTelemetrySnapshot() c
 		Telemetry.MeasurementHistoryCount = static_cast<int32>(MeasurementData.RecentMeasurementCount);
 		Telemetry.MeasurementAverageKbps = static_cast<int32>(MeasurementData.RecentAverageInBps / UE::BandwidthManager::KilobitsToBytesConversionValue);
 
-		// Measurement quality stats
 		if (const TOptional<FBandwidthMeasurementTool::FMeasurementQualityStats> QualityStats = BWTool.ComputeMeasurementQuality())
 		{
 			Telemetry.MeasurementVariancePercent = QualityStats->VariancePercent;
@@ -771,15 +795,41 @@ FBandwidthAllocatorTelemetry FDownlinkBandwidthManager::GetTelemetrySnapshot() c
 			Telemetry.MeasurementMaxKbps = static_cast<int32>(QualityStats->MaxBps / UE::BandwidthManager::KilobitsToBytesConversionValue);
 		}
 	}
-	else
-	{
-		Telemetry.MeasurementResult = TEXT("NotAttempted");
-	}
-
-	// Warmup duration from CVar
-	Telemetry.MeasurementWarmupSec = BWTool.GetTimeNeededForMeasurement();
 
 	return Telemetry;
+}
+
+double FDownlinkBandwidthManager::GetLastMeasurementTimeSec() const
+{
+	return LastMeasurementTimeSec;
+}
+
+bool FDownlinkBandwidthManager::IsMeasurementInProgress() const
+{
+	return FBandwidthMeasurementTool::Get().IsBandwidthBeingMeasured();
+}
+
+void FDownlinkBandwidthManager::RequestMeasurement()
+{
+	FBandwidthMeasurementTool::Get().BeginMeasurement();
+}
+
+TArray<FBandwidthServiceSnapshot> FDownlinkBandwidthManager::GetServiceSnapshots() const
+{
+	UE::TScopeLock Lock(Mutex);
+
+	TArray<FBandwidthServiceSnapshot> Snapshots;
+	Snapshots.Reserve(TrackedServices.Num());
+
+	for (const TPair<UE::BandwidthManager::FServiceHandleID, FManagedService>& ServicePair : TrackedServices)
+	{
+		FBandwidthServiceSnapshot& Snapshot = Snapshots.AddDefaulted_GetRef();
+		Snapshot.ServiceID = ServicePair.Key;
+		Snapshot.DebugName = ServicePair.Value.DebugName;
+		Snapshot.AllotedBandwidthKbps = ServicePair.Value.AllotedBandwidthKbps;
+	}
+
+	return Snapshots;
 }
 
 void FDownlinkBandwidthManager::ResetTelemetryCounters()
@@ -789,7 +839,6 @@ void FDownlinkBandwidthManager::ResetTelemetryCounters()
 	TelemetryDecisionCount = 0;
 	TelemetryReallocationCount = 0;
 	TelemetryAllocatorErrors = 0;
-	// Note: bTelemetryMeasurementCompleted/Success are not reset - they reflect lifetime state
 }
 
 

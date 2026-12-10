@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "ApertureSamplingRenderer.h"
 
@@ -28,6 +29,22 @@ using namespace AccumulationDOF;
 
 UApertureSamplingRenderer::UApertureSamplingRenderer()
 {
+}
+
+void UApertureSamplingRenderer::AddReferencedObjects(UObject* InThis, FReferenceCollector& Collector)
+{
+	Super::AddReferencedObjects(InThis, Collector);
+
+	// The view state owns a pool of MIDs created by the post-process blendable system
+	// (UMaterialInterface::OverrideBlendableSettings -> FSceneViewState::GetReusableMID). Nothing
+	// else references them, so without this they are collected and the pool is left holding
+	// dangling pointers that the next sample reuses.
+	UApertureSamplingRenderer& This = *CastChecked<UApertureSamplingRenderer>(InThis);
+
+	if (FSceneViewStateInterface* Ref = This.SceneViewState.GetReference())
+	{
+		Ref->AddReferencedObjects(Collector);
+	}
 }
 
 void UApertureSamplingRenderer::Initialize(UWorld* InWorld, FSceneViewStateInterface* InExposureViewState)

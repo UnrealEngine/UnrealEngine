@@ -1,4 +1,5 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "WintabInstance.h"
 
@@ -857,9 +858,13 @@ namespace UE::StylusInput::Wintab
 
 				FWintabInfoOutputBuffer OutputBuffer;
 				TCHAR* OutputBufferPtr = OutputBuffer.Allocate(WTI_CURSORS + CursorIndex, CSR_NAME);
-				if (WintabAPI.WtInfo(WTI_CURSORS + CursorIndex, CSR_NAME, OutputBufferPtr) <= OutputBuffer.SizeInBytes())
+				const UINT NameNumBytes = WintabAPI.WtInfo(WTI_CURSORS + CursorIndex, CSR_NAME, OutputBufferPtr);
+				if (NameNumBytes <= OutputBuffer.SizeInBytes())
 				{
-					StylusInfo->Name = FString::Format(TEXT("{0} ({1})"), {OutputBufferPtr, MaskedCursorTypeToString(MaskedCursorType)});
+					// Bounded by the bytes returned; the terminating NUL may be missing.
+					const int32 NameLen = FCString::Strnlen(OutputBufferPtr, NameNumBytes / sizeof(TCHAR));
+					const FString CursorName = FString::ConstructFromPtrSize(OutputBufferPtr, NameLen);
+					StylusInfo->Name = FString::Format(TEXT("{0} ({1})"), {CursorName, MaskedCursorTypeToString(MaskedCursorType)});
 				}
 				else
 				{
@@ -872,15 +877,34 @@ namespace UE::StylusInput::Wintab
 					StylusInfo->Buttons.SetNum(NumButtons);
 
 					OutputBufferPtr = OutputBuffer.Allocate(WTI_CURSORS + CursorIndex, CSR_BTNNAMES);
-					if (WintabAPI.WtInfo(WTI_CURSORS + CursorIndex, CSR_BTNNAMES, OutputBufferPtr) <= OutputBuffer.SizeInBytes())
+					const UINT ButtonNamesNumBytes = WintabAPI.WtInfo(WTI_CURSORS + CursorIndex, CSR_BTNNAMES, OutputBufferPtr);
+					if (ButtonNamesNumBytes <= OutputBuffer.SizeInBytes())
 					{
+						// Multi-string list from the driver; neither the name count nor the final terminator can be trusted.
 						const TCHAR* Name = OutputBufferPtr;
-						int32 ButtonIndex = 0;
-						while (*Name)
+						const TCHAR* const NamesEnd = OutputBufferPtr + ButtonNamesNumBytes / sizeof(TCHAR);
+						int32 NumNames = 0;
+						while (Name < NamesEnd && *Name)
 						{
-							StylusInfo->Buttons[ButtonIndex].Name = Name;
-							Name += StylusInfo->Buttons[ButtonIndex].Name.Len() + 1;
-							++ButtonIndex;
+							const int32 NameLen = FCString::Strnlen(Name, static_cast<SIZE_T>(NamesEnd - Name));
+							if (NumNames < NumButtons)
+							{
+								StylusInfo->Buttons[NumNames].Name = FString::ConstructFromPtrSize(Name, NameLen);
+							}
+							++NumNames;
+
+							Name += NameLen;
+							if (Name < NamesEnd)
+							{
+								++Name; // Skip the terminating NUL if present.
+							}
+						}
+
+						if (NumNames != NumButtons)
+						{
+							LogVerbose(LOG_PREAMBLE,
+								FString::Format(TEXT("Wintab cursor with index {0} reports {1} buttons but {2} button names in {3} bytes."),
+									{CursorIndex, NumButtons, NumNames, ButtonNamesNumBytes}));
 						}
 					}
 					else
@@ -1011,10 +1035,15 @@ namespace UE::StylusInput::Wintab
 
 	void FWintabInstance::UpdateWindowRect()
 	{
-		if (!ensure(WintabAPI.GetWindowRect(OSWindowHandle, &WindowRect)))
+		RECT ClientRect = {};
+		POINT ClientOrigin = {};
+		if (!ensure(WintabAPI.GetClientRect(OSWindowHandle, &ClientRect) && WintabAPI.ClientToScreen(OSWindowHandle, &ClientOrigin)))
 		{
-			LogError(LOG_PREAMBLE, "Could not retrieve window rectangle; coordinates mapping will be incorrect!");
+			LogError(LOG_PREAMBLE, "Could not retrieve client rectangle; coordinate mapping will be incorrect.");
+			return;
 		}
+
+		WindowRect = {ClientOrigin.x, ClientOrigin.y, ClientOrigin.x + ClientRect.right, ClientOrigin.y + ClientRect.bottom};
 	}
 
 	void FWintabInstance::ProcessCursorChange(uint32 TabletContextID, const PACKET& WintabPacket)

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 using System;
 using System.Collections.Generic;
@@ -10,8 +11,6 @@ using EpicGames.UHT.Utils;
 
 namespace EpicGames.UHT.Exporters.CodeGen
 {
-	using static UhtExpressionFactory;
-
 	/// <summary>
 	/// Collection of all registrations for a specific package
 	/// </summary>
@@ -36,8 +35,6 @@ namespace EpicGames.UHT.Exporters.CodeGen
 		{
 		}
 
-#pragma warning disable CA1505 // warning CA1505: 'Generate' has a maintainability index of '8'. Rewrite or refactor the code to increase its maintainability index (MI) above '9'. 
-
 		/// <summary>
 		/// For a given UE header file, generated the generated H file
 		/// </summary>
@@ -51,164 +48,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 
 				builder.Append(HeaderCopyright);
 				builder.Append(RequiredCPPIncludes);
-				builder.Append("#include \"").Append(headerInfo.IncludePath).Append("\"\r\n");
-
-				bool addedStructuredArchiveFromArchiveHeader = false;
-				bool addedArchiveUObjectFromStructuredArchiveHeader = false;
-				bool addedCoreNetHeader = false;
-				bool addedRigVMHeaders = false;
-				HashSet<UhtHeaderFile> addedIncludes = [];
-				List<string> includesToAdd = [];
-				addedIncludes.Add(HeaderFile);
-
-				if (headerInfo.NeedsFastArrayHeaders)
-				{
-					includesToAdd.Add("Net/Serialization/FastArraySerializerImplementation.h");
-				}
-				if (headerInfo.NeedsVerseCodeGen)
-				{
-					includesToAdd.Add("VerseVM/VVMVerseNativeTypeDesc.h");
-					includesToAdd.Add("VerseVM/VVMUECodeGen.h");
-					includesToAdd.Add("VerseInteropUtils.h");
-				}
-
-				if (HeaderFile.Children.Any(x => x is UhtScriptStruct structObj && structObj.IsVerseField))
-				{
-					includesToAdd.Add("VerseVM/VVMVerseStruct.h");
-				}
-				if (HeaderFile.Children.Any(x => x is UhtClass classObj && classObj.IsVerseField))
-				{
-					includesToAdd.Add("VerseVM/VVMVerseClass.h");
-					includesToAdd.Add("VerseVM/VVMVerseFunction.h");
-				}
-				if (HeaderFile.Children.Any(x => x is UhtEnum enumObj && enumObj.IsVerseField))
-				{
-					includesToAdd.Add("VerseVM/VVMVerseEnum.h");
-				}
-				if (HeaderFile.Children.Any(x => x is UhtStruct structObj && x.Children.Any(y => y is UhtVerseValueProperty)))
-				{
-					includesToAdd.Add("VerseVM/VBPVMDynamicProperty.h");  // Only needed when WITH_VERSE_BPVM
-					includesToAdd.Add("UObject/VerseValueProperty.h");
-				}
-				if (HeaderFile.Children.Any(x => x is UhtStruct structObj && x.Children.Any(y => y is UhtVerseClassProperty)))
-				{
-					includesToAdd.Add("UObject/VerseClassProperty.h");
-				}
-
-				// Collect unique partial class names from all partials in this file
-				Dictionary<string, UhtClass> partialClassNames = [];
-
-				foreach (UhtType type in HeaderFile.Children)
-				{
-					if (type is UhtPartial partial)
-					{
-						if (partialClassNames.Count == 0)
-						{
-							includesToAdd.Add("UObject/UObjectPartials.h");
-						}
-						partialClassNames.TryAdd(partial.OwnerClassName, partial.OwnerClass!);
-					}
-
-					if (type is UhtStruct structObj)
-					{
-						// Functions
-						foreach (UhtFunction function in structObj.Functions)
-						{
-							if (!function.FunctionExportFlags.HasAnyFlags(UhtFunctionExportFlags.CppStatic) && function.FunctionFlags.HasAnyFlags(EFunctionFlags.NetValidate))
-							{
-								if (!addedCoreNetHeader)
-								{
-									includesToAdd.Add("UObject/CoreNet.h");
-									addedCoreNetHeader = true;
-								}
-							}
-
-							bool requireIncludeForClasses = IsRpcFunction(function) && ShouldExportFunction(function);
-
-							foreach (UhtProperty property in function.Properties)
-							{
-								AddIncludeForProperty(property, requireIncludeForClasses, addedIncludes, includesToAdd);
-							}
-
-							foreach (UhtType parameter in function.ParameterProperties.Span)
-							{
-								if (parameter is UhtProperty property
-										&& property.NeedsGCBarrierWhenPassedToFunction(function)
-										&& property is UhtObjectProperty objectProperty)
-								{
-									UhtClass uhtClass = objectProperty.Class;
-									if (!uhtClass.HeaderFile.IsNoExportTypes && addedIncludes.Add(uhtClass.HeaderFile))
-									{
-										includesToAdd.Add(HeaderInfos[uhtClass.HeaderFile.HeaderFileTypeIndex].IncludePath);
-									}
-								}
-							}
-						}
-
-						// Properties
-						foreach (UhtProperty property in structObj.Properties)
-						{
-							AddIncludeForProperty(property, false, addedIncludes, includesToAdd);
-						}
-					}
-
-					if (type is UhtScriptStruct scriptStruct)
-					{
-						if (!addedRigVMHeaders && scriptStruct.RigVMStructInfo is not null)
-						{
-							includesToAdd.Add("RigVMCore/RigVMFunction.h");
-							includesToAdd.Add("RigVMCore/RigVMRegistry.h");
-							addedRigVMHeaders = true;
-						}
-					}
-
-					if (type is UhtClass classObj)
-					{
-						if (classObj.ClassWithin != Session.UObject && !classObj.ClassWithin.HeaderFile.IsNoExportTypes)
-						{
-							if (addedIncludes.Add(classObj.ClassWithin.HeaderFile))
-							{
-								includesToAdd.Add(HeaderInfos[classObj.ClassWithin.HeaderFile.HeaderFileTypeIndex].IncludePath);
-							}
-						}
-
-						switch (classObj.SerializerArchiveType)
-						{
-							case UhtSerializerArchiveType.None:
-								break;
-
-							case UhtSerializerArchiveType.Archive:
-								if (!addedArchiveUObjectFromStructuredArchiveHeader)
-								{
-									includesToAdd.Add("Serialization/ArchiveUObjectFromStructuredArchive.h");
-									addedArchiveUObjectFromStructuredArchiveHeader = true;
-								}
-								break;
-
-							case UhtSerializerArchiveType.StructuredArchiveRecord:
-								if (!addedStructuredArchiveFromArchiveHeader)
-								{
-									includesToAdd.Add("Serialization/StructuredArchive.h");
-									addedStructuredArchiveFromArchiveHeader = true;
-								}
-								break;
-						}
-					}
-					else
-					{
-						if (!type.HeaderFile.IsNoExportTypes && addedIncludes.Add(type.HeaderFile))
-						{
-							includesToAdd.Add(HeaderInfos[type.HeaderFile.HeaderFileTypeIndex].IncludePath);
-						}
-					}
-				}
-
-				includesToAdd.Sort(StringComparerUE.OrdinalIgnoreCase);
-				foreach (string include in includesToAdd)
-				{
-					builder.Append("#include \"").Append(include).Append("\"\r\n");
-				}
-
+				AppendIncludes(builder);
 				builder.Append("\r\n");
 				builder.Append(DisableDeprecationWarnings).Append("\r\n");
 
@@ -311,15 +151,15 @@ namespace EpicGames.UHT.Exporters.CodeGen
 					}
 				}
 
-				if (headerInfo.NeedsVerseCodeGen)
+				if (headerInfo.Headers.VerseCodeGen)
 				{
 					// Verse registration
 					if (Module.Module.HasVerse)
 					{
 						builder.AppendLine($$"""
-							namespace {{VniModuleStatics(Module)}}
+							namespace {{Module.VniModuleStatics}}
 							{
-								extern const FVniPackageDesc {{VniPackageDesc(Module)}};
+								extern const FVniPackageDesc {{Module.VniPackageDesc}};
 							}
 							""");
 					}
@@ -332,192 +172,16 @@ namespace EpicGames.UHT.Exporters.CodeGen
 					#define UHT_STRUCT_BASE(INIT) UE::CodeGen::ConstInit::TCompiledInObjectPtr<const FStructBaseChain>(UE::Private::AsStructBaseChain(INIT))
 					""");
 
+				// Generate the code for all the exported types
 				Dictionary<UhtPackage, UhtRegistrations> packageRegistrations = [];
 				foreach (UhtField field in HeaderFile.References.ExportTypes)
 				{
-					if (field is UhtEnum enumObj)
-					{
-						using UhtCodeBlockComment blockComment = new(builder, field);
-						using UhtMacroBlockEmitter macroBlockEmitter = new(builder, enumObj.DefineScope);
-						AppendEnum(builder, enumObj);
-						GetRegistrations(packageRegistrations, field).Enumerations.Add(enumObj);
-					}
-					else if (field is UhtScriptStruct scriptStruct)
-					{
-						using UhtCodeBlockComment blockComment = new(builder, field);
-						using UhtMacroBlockEmitter macroBlockEmitter = new(builder, scriptStruct.DefineScope);
-						AppendScriptStruct(builder, scriptStruct);
-						if (scriptStruct.ScriptStructFlags.HasAnyFlags(EStructFlags.Native))
-						{
-							GetRegistrations(packageRegistrations, field).ScriptStructs.Add(scriptStruct);
-							if (scriptStruct.RigVMStructInfo != null && scriptStruct.RigVMStructInfo.Methods.Count > 0)
-							{
-								GetRegistrations(packageRegistrations, field).RigVMStructs.Add(scriptStruct);
-							}
-						}
-					}
-					else if (field is UhtPartial partial)
-					{
-						using UhtCodeBlockComment blockComment = new(builder, field);
-						using UhtMacroBlockEmitter macroBlockEmitter = new(builder, partial.DefineScope);
-						AppendPartial(builder, partial);
-						GetRegistrations(packageRegistrations, field).Partials.Add(partial);
-					}
-					else if (field is UhtFunction function)
-					{
-						using UhtCodeBlockComment blockComment = new(builder, field);
-						using UhtMacroBlockEmitter macroBlockEmitter = new(builder, function.DefineScope);
-						AppendFunction(builder, function, false, false);
-					}
-					else if (field is UhtClass classObj)
-					{
-						if (!classObj.ClassFlags.HasAnyFlags(EClassFlags.Intrinsic))
-						{
-							// Collect the functions to be exported
-							UhtUsedDefineScopes<UhtFunction> functions = new(classObj.Functions);
-							functions.Instances.Sort((x, y) => StringComparerUE.OrdinalIgnoreCase.Compare(x.EngineName, y.EngineName));
-
-							// Output any functions
-							foreach (UhtFunction classFunction in functions.Instances)
-							{
-								AppendClassFunction(builder, classObj, classFunction);
-							}
-
-							using UhtCodeBlockComment blockComment = new(builder, field);
-							using UhtMacroBlockEmitter macroBlockEmitter = new(builder, classObj.DefineScope);
-							AppendClass(builder, classObj, functions);
-							GetRegistrations(packageRegistrations, field).Classes.Add(classObj);
-
-							if (classObj.ClassType == UhtClassType.Interface && classObj.IsVerseField)
-							{
-								foreach (UhtClass baseClass in classObj.FlattenedVerseInterfaces)
-								{
-									AppendNativeInterfaceVerseProxyFunctions(builder, classObj, baseClass.AlternateObject as UhtClass);
-								}
-							}
-						}
-					}
+					AppendExportedField(builder, field, packageRegistrations);
 				}
 
 				foreach (UhtPackage package in Module.Packages)
 				{
-					if (!packageRegistrations.TryGetValue(package, out UhtRegistrations? registrations))
-					{
-						continue;
-					}
-
-					string name = $"Z_CompiledInDeferFile_{headerInfo.FileId}_{PackageInfos[package.PackageTypeIndex].StrippedName}";
-
-					IoHash combinedHash = new(UInt64.MaxValue, UInt64.MaxValue, UInt32.MaxValue);
-
-					using UhtCodeBlockComment blockComment = new(builder, "Registration");
-					using UhtStaticsEmitter statics = new(builder, $"{name}_Statics");
-					builder.Append($"struct UHT_STATICS\r\n");
-					builder.Append("{\r\n");
-
-					if (Session.IsUsingCompiledInObjectFormat(UhtCompiledInObjectFormat.ConstInit))
-					{
-						using UhtConditionalMacroBlock block = new(builder, "UE_WITH_CONSTINIT_UOBJECT", Session.IsUsingMultipleCompiledInObjectFormats);
-
-						// Registration for RigVM functions
-						builder.AppendInstances(registrations.RigVMStructs, 
-							builder => builder.Append("\tstatic inline constinit FRigVMCompiledInStruct RigVMStructs[] = {\r\n"),
-							(builder, scriptStruct) => builder.Append($"\t\t{{ .Struct = {ConstInitSingletonRef(this, scriptStruct)}, ")
-								 .Append(".Functions = MakeArrayView(").AppendSingletonName(this, scriptStruct, UhtSingletonType.Statics).Append("::RigVMFunctions), ")
-								.Append(" },\r\n"),
-							builder => builder.Append("\t};\r\n"));
-					}
-
-					if (Session.IsUsingCompiledInObjectFormat(UhtCompiledInObjectFormat.Params))
-					{
-						using UhtConditionalMacroBlock block = new(builder, "!UE_WITH_CONSTINIT_UOBJECT", Session.IsUsingMultipleCompiledInObjectFormats);
-						// Non-constinit version
-						builder.AppendInstances(registrations.Enumerations, 
-							builder => builder.Append("\tstatic constexpr FEnumRegisterCompiledInInfo EnumInfo[] = {\r\n"),
-							(builder, enumObj) =>
-							{
-								IoHash hash = ObjectInfos[enumObj.ObjectTypeIndex].Hash;
-								builder
-									.Append($"\t\t{{ {GetSingletonName(enumObj, UhtSingletonType.Registered)}, ")
-									.Append($"TEXT(\"{enumObj.EngineName}\"), ")
-									.Append($"&ZRIE_{enumObj.SourceName}, ")
-									.Append($"CONSTRUCT_RELOAD_VERSION_INFO(FEnumReloadVersionInfo, {(uint)hash}U) }},\r\n");
-								combinedHash = IoHash.Combine(combinedHash, hash);
-							},
-							builder => builder.Append("\t};\r\n"));
-
-						builder.AppendInstances(registrations.ScriptStructs, 
-							builder => builder.Append("\tstatic constexpr FStructRegisterCompiledInInfo ScriptStructInfo[] = {\r\n"),
-							(builder, scriptStruct) =>
-							{
-								IoHash hash = ObjectInfos[scriptStruct.ObjectTypeIndex].Hash;
-								builder
-									.Append($"\t\t{{ {GetSingletonName(scriptStruct, UhtSingletonType.Registered)}, ")
-									.Append($"{GetSingletonName(scriptStruct, UhtSingletonType.Statics)}::NewStructOps, ")
-									.Append($"TEXT(\"{scriptStruct.EngineName}\"),")
-									.Append($"&Z_Registration_Info_UScriptStruct_{scriptStruct.SourceName}, ")
-									.Append($"CONSTRUCT_RELOAD_VERSION_INFO(FStructReloadVersionInfo, sizeof({scriptStruct.FullyQualifiedSourceName}), {(uint)hash}U) }},\r\n");
-								combinedHash = IoHash.Combine(combinedHash, hash);
-							},
-							builder => builder.Append("\t};\r\n"));
-
-						builder.AppendInstances(registrations.Classes, 
-							builder => builder.Append("\tstatic constexpr FClassRegisterCompiledInInfo ClassInfo[] = {\r\n"),
-							(builder, classObj) =>
-							{
-								IoHash hash = ObjectInfos[classObj.ObjectTypeIndex].Hash;
-								builder
-									.Append($"\t\t{{ {GetSingletonName(classObj, UhtSingletonType.Registered)}, ")
-									.Append($"TEXT(\"{(classObj.IsVerseField ? classObj.EngineName : classObj.SourceName)}\"), ")
-									.Append($"&Z_Registration_Info_UClass_{classObj.SourceName}, ")
-									.Append($"CONSTRUCT_RELOAD_VERSION_INFO(FClassReloadVersionInfo, sizeof({classObj.FullyQualifiedSourceName}), {(uint)hash}U) }},\r\n");
-								combinedHash = IoHash.Combine(combinedHash, hash);
-							},
-							builder => builder.Append("\t};\r\n"));
-
-						builder.AppendInstances(registrations.Partials,
-							builder => builder.Append("\tstatic constexpr FPartialRegisterCompiledInInfo PartialInfo[] = {\r\n"),
-							(builder, partial) =>
-							{
-								IoHash hash = ObjectInfos[partial.ObjectTypeIndex].Hash;
-								builder.Append("\t\t{ ")
-									.Append($"[](ETypeConstructPhase) -> UE::CoreUObject::Private::FPartialClass* {{ return &{GetSingletonName(partial, UhtSingletonType.Registered)}_PartialParams; }},")
-									.Append($"TEXT(\"{partial.EngineName}\"), ")
-									.Append($"&Z_Registration_Info_Partial_{partial.SourceName}, ")
-									.Append($"CONSTRUCT_RELOAD_VERSION_INFO(FPartialReloadVersionInfo, sizeof({partial.FullyQualifiedSourceName}), {(uint)hash}U)")
-									.Append(" },\r\n");
-								combinedHash = IoHash.Combine(combinedHash, hash);
-							},
-							builder => builder.Append("\t};\r\n"));
-					}
-
-					builder.Append($"}}; // UHT_STATICS \r\n");
-
-					if (Session.IsUsingCompiledInObjectFormat(UhtCompiledInObjectFormat.ConstInit))
-					{
-						using UhtConditionalMacroBlock block = new(builder, "UE_WITH_CONSTINIT_UOBJECT", Session.IsUsingMultipleCompiledInObjectFormats);
-						if (!registrations.RigVMStructs.IsEmpty)
-						{
-							builder.Append($"static FRegisterRigVMStructs RigVM_{name}{{\r\n")
-								.AppendArrayView(registrations.RigVMStructs, UhtNames.StaticsRigVMStructsId, 1, "\r\n")
-								.Append("};\r\n");
-						}
-					}
-					if (Session.IsUsingCompiledInObjectFormat(UhtCompiledInObjectFormat.Params))
-					{
-						using UhtConditionalMacroBlock block = new(builder, "!UE_WITH_CONSTINIT_UOBJECT", Session.IsUsingMultipleCompiledInObjectFormats);
-						builder.Append("static FRegisterCompiledInInfo ")
-							.Append(name)
-							.Append($"_{combinedHash}{{\r\n")
-							.Append("\tTEXT(\"")
-							.Append(package.EngineName)
-							.Append("\"),\r\n")
-							.AppendArrayPtrAndCountLine(registrations.Classes, UhtNames.StaticsClassInfoId, 1, ",\r\n")
-							.AppendArrayPtrAndCountLine(registrations.ScriptStructs, UhtNames.StaticsScriptStructInfoId, 1, ",\r\n")
-							.AppendArrayPtrAndCountLine(registrations.Enumerations, UhtNames.StaticsEnumInfoId, 1, ",\r\n")
-							.AppendArrayPtrAndCountLine(registrations.Partials, UhtNames.StaticsPartialInfoId, 1, ",\r\n")
-							.Append("};\r\n");
-					}
+					AppendPackageRegistration(builder, package, packageRegistrations, headerInfo.FileId);
 				}
 
 				builder.AppendLinkingMacrosUndef(Session, HeaderFile.References.Modules);
@@ -555,41 +219,288 @@ namespace EpicGames.UHT.Exporters.CodeGen
 				}
 			}
 		}
-#pragma warning restore CA1505 // warning CA1505: 'Generate' has a maintainability index of '8'. Rewrite or refactor the code to increase its maintainability index (MI) above '9'. 
 
-		private void AddIncludeForType(UhtProperty uhtProperty, bool requireIncludeForClasses, HashSet<UhtHeaderFile> addedIncludes, IList<string> includesToAdd)
+		private void AppendExportedField(StringBuilder builder, UhtField field, Dictionary<UhtPackage, UhtRegistrations> packageRegistrations)
 		{
-			if (uhtProperty is UhtStructProperty structProperty)
+			if (field is UhtEnum enumObj)
 			{
-				UhtScriptStruct scriptStruct = structProperty.ScriptStruct;
-				if (!scriptStruct.HeaderFile.IsNoExportTypes && addedIncludes.Add(scriptStruct.HeaderFile))
+				using UhtCodeBlockComment blockComment = new(builder, field);
+				using UhtMacroBlockEmitter macroBlockEmitter = new(builder, enumObj.DefineScope);
+				AppendEnum(builder, enumObj);
+				if (!IsDeniedType(enumObj))
 				{
-					includesToAdd.Add(HeaderInfos[scriptStruct.HeaderFile.HeaderFileTypeIndex].IncludePath);
+					GetRegistrations(packageRegistrations, field).Enumerations.Add(enumObj);
 				}
 			}
-			else if (requireIncludeForClasses && uhtProperty is UhtClassProperty classProperty)
+			else if (field is UhtScriptStruct scriptStruct)
 			{
-				UhtClass uhtClass = classProperty.Class;
-				if (!uhtClass.HeaderFile.IsNoExportTypes && addedIncludes.Add(uhtClass.HeaderFile))
+				using UhtCodeBlockComment blockComment = new(builder, field);
+				using UhtMacroBlockEmitter macroBlockEmitter = new(builder, scriptStruct.DefineScope);
+				AppendScriptStruct(builder, scriptStruct);
+				if (scriptStruct.ScriptStructFlags.HasAnyFlags(EStructFlags.Native) && !IsDeniedType(scriptStruct))
 				{
-					includesToAdd.Add(HeaderInfos[uhtClass.HeaderFile.HeaderFileTypeIndex].IncludePath);
+					GetRegistrations(packageRegistrations, field).ScriptStructs.Add(scriptStruct);
+					if (scriptStruct.RigVMStructInfo != null && scriptStruct.RigVMStructInfo.Methods.Count > 0)
+					{
+						GetRegistrations(packageRegistrations, field).RigVMStructs.Add(scriptStruct);
+					}
+				}
+			}
+			else if (field is UhtPartial partial)
+			{
+				using UhtCodeBlockComment blockComment = new(builder, field);
+				using UhtMacroBlockEmitter macroBlockEmitter = new(builder, partial.DefineScope);
+				AppendPartial(builder, partial);
+				GetRegistrations(packageRegistrations, field).Partials.Add(partial);
+			}
+			else if (field is UhtFunction function)
+			{
+				// The functions contained in the export types includes the delegates defined at the
+				// package level AND any delegates defined inside a struct.
+				using UhtCodeBlockComment blockComment = new(builder, field);
+				using UhtMacroBlockEmitter macroBlockEmitter = new(builder, function.DefineScope);
+				AppendFunction(builder, function, false, false);
+			}
+			else if (field is UhtClass classObj)
+			{
+				if (!classObj.ClassFlags.HasAnyFlags(EClassFlags.Intrinsic))
+				{
+					// Collect the functions to be exported (with the target's keep list, only those that keep their reflection data)
+					UhtUsedDefineScopes<UhtFunction> functions = CodeGenerator.FunctionKeepList == null
+						? new UhtUsedDefineScopes<UhtFunction>(classObj.Functions)
+						: new UhtUsedDefineScopes<UhtFunction>(classObj.Functions.Where(CodeGenerator.KeepsReflectionData));
+					functions.Instances.Sort((x, y) => StringComparerUE.OrdinalIgnoreCase.Compare(x.EngineName, y.EngineName));
+
+					// Output any functions
+					foreach (UhtFunction classFunction in functions.Instances)
+					{
+						AppendClassFunction(builder, classObj, classFunction);
+					}
+
+					using UhtCodeBlockComment blockComment = new(builder, field);
+					using UhtMacroBlockEmitter macroBlockEmitter = new(builder, classObj.DefineScope);
+					AppendClass(builder, classObj, functions);
+					if (!IsDeniedType(classObj))
+					{
+						GetRegistrations(packageRegistrations, field).Classes.Add(classObj);
+					}
+
+					if (classObj.ClassType == UhtClassType.Interface && classObj.IsVerseField)
+					{
+						foreach (UhtClass baseClass in classObj.FlattenedVerseInterfaces)
+						{
+							AppendNativeInterfaceVerseProxyFunctions(builder, classObj, baseClass.InterfaceClass);
+						}
+					}
 				}
 			}
 		}
 
-		private void AddIncludeForProperty(UhtProperty property, bool requireIncludeForClasses, HashSet<UhtHeaderFile> addedIncludes, IList<string> includesToAdd)
+		/// <summary>
+		/// Whether the resolved deny list (UhtCodeGenerator.TypeDenyList) names a type: its code is generated but it is not
+		/// registered, so unless other code names it the linker drops it, and its generated StaticClass() reports a native use
+		/// </summary>
+		private bool IsDeniedType(UhtType type)
 		{
-			AddIncludeForType(property, requireIncludeForClasses, addedIncludes, includesToAdd);
+			return CodeGenerator.TypeDenyList != null && CodeGenerator.TypeDenyList.Contains(type.SourceName);
+		}
 
-			if (property is UhtContainerBaseProperty containerProperty)
+		private void AppendPackageRegistration(StringBuilder builder, UhtPackage package, Dictionary<UhtPackage, UhtRegistrations> packageRegistrations, string fileId)
+		{
+			if (!packageRegistrations.TryGetValue(package, out UhtRegistrations? registrations))
 			{
-				AddIncludeForType(containerProperty.ValueProperty, false, addedIncludes, includesToAdd);
+				return;
 			}
 
-			if (property is UhtMapProperty mapProperty)
+			string name = $"Z_CompiledInDeferFile_{fileId}_{PackageInfos[package.PackageTypeIndex].StrippedName}";
+
+			IoHash combinedHash = new(UInt64.MaxValue, UInt64.MaxValue, UInt32.MaxValue);
+
+			using UhtCodeBlockComment blockComment = new(builder, "Registration");
+			using UhtStaticsEmitter statics = new(builder, $"{name}_Statics");
+			builder.Append($"struct UHT_STATICS\r\n");
+			builder.Append("{\r\n");
+
+			if (Session.IsUsingCompiledInObjectFormat(UhtCompiledInObjectFormat.ConstInit))
 			{
-				AddIncludeForType(mapProperty.KeyProperty, false, addedIncludes, includesToAdd);
+				using UhtConditionalMacroBlock block = new(builder, "UE_WITH_CONSTINIT_UOBJECT", Session.IsUsingMultipleCompiledInObjectFormats);
+
+				// Registration for RigVM functions
+				builder.AppendInstances(registrations.RigVMStructs,
+					builder => builder.Append("\tstatic inline constinit FRigVMCompiledInStruct RigVMStructs[] = {\r\n"),
+					(builder, scriptStruct) => builder.Append($"\t\t{{ .Struct = {this.ConstInitSingletonRef(scriptStruct)}, ")
+						 .Append(".Functions = MakeArrayView(").AppendSingletonName(this, scriptStruct, UhtSingletonType.Statics).Append("::RigVMFunctions), ")
+						.Append(" },\r\n"),
+					builder => builder.Append("\t};\r\n"));
 			}
+
+			if (Session.IsUsingCompiledInObjectFormat(UhtCompiledInObjectFormat.Params))
+			{
+				using UhtConditionalMacroBlock block = new(builder, "!UE_WITH_CONSTINIT_UOBJECT", Session.IsUsingMultipleCompiledInObjectFormats);
+				// Non-constinit version
+				builder.AppendInstances(registrations.Enumerations,
+					builder => builder.Append("\tstatic constexpr FEnumRegisterCompiledInInfo EnumInfo[] = {\r\n"),
+					(builder, enumObj) =>
+					{
+						IoHash hash = ObjectInfos[enumObj.ObjectTypeIndex].Hash;
+						builder
+							.Append($"\t\t{{ {GetSingletonName(enumObj, UhtSingletonType.Registered)}, ")
+							.Append($"TEXT(\"{enumObj.EngineName}\"), ")
+							.Append($"&ZRIE_{enumObj.SourceName}, ")
+							.Append($"CONSTRUCT_RELOAD_VERSION_INFO(FEnumReloadVersionInfo, {(uint)hash}U) }},\r\n");
+						combinedHash = IoHash.Combine(combinedHash, hash);
+					},
+					builder => builder.Append("\t};\r\n"));
+
+				builder.AppendInstances(registrations.ScriptStructs,
+					builder => builder.Append("\tstatic constexpr FStructRegisterCompiledInInfo ScriptStructInfo[] = {\r\n"),
+					(builder, scriptStruct) =>
+					{
+						IoHash hash = ObjectInfos[scriptStruct.ObjectTypeIndex].Hash;
+						builder
+							.Append($"\t\t{{ {GetSingletonName(scriptStruct, UhtSingletonType.Registered)}, ")
+							.Append($"{GetSingletonName(scriptStruct, UhtSingletonType.Statics)}::NewStructOps, ")
+							.Append($"TEXT(\"{scriptStruct.EngineName}\"),")
+							.Append($"&Z_Registration_Info_UScriptStruct_{scriptStruct.SourceName}, ")
+							.Append($"CONSTRUCT_RELOAD_VERSION_INFO(FStructReloadVersionInfo, sizeof({scriptStruct.FullyQualifiedSourceName}), {(uint)hash}U) }},\r\n");
+						combinedHash = IoHash.Combine(combinedHash, hash);
+					},
+					builder => builder.Append("\t};\r\n"));
+
+				builder.AppendInstances(registrations.Classes,
+					builder => builder.Append("\tstatic constexpr FClassRegisterCompiledInInfo ClassInfo[] = {\r\n"),
+					(builder, classObj) =>
+					{
+						IoHash hash = ObjectInfos[classObj.ObjectTypeIndex].Hash;
+						builder
+							.Append($"\t\t{{ {GetSingletonName(classObj, UhtSingletonType.Registered)}, ")
+							.Append($"TEXT(\"{(classObj.IsVerseField ? classObj.EngineName : classObj.SourceName)}\"), ")
+							.Append($"&Z_Registration_Info_UClass_{classObj.SourceName}, ")
+							.Append($"CONSTRUCT_RELOAD_VERSION_INFO(FClassReloadVersionInfo, sizeof({classObj.FullyQualifiedSourceName}), {(uint)hash}U) }},\r\n");
+						combinedHash = IoHash.Combine(combinedHash, hash);
+					},
+					builder => builder.Append("\t};\r\n"));
+
+				builder.AppendInstances(registrations.Partials,
+					builder => builder.Append("\tstatic constexpr FPartialRegisterCompiledInInfo PartialInfo[] = {\r\n"),
+					(builder, partial) =>
+					{
+						IoHash hash = ObjectInfos[partial.ObjectTypeIndex].Hash;
+						builder.Append("\t\t{ ")
+							.Append($"[](ETypeConstructPhase) -> UE::CoreUObject::Private::FPartialClass* {{ return &{GetSingletonName(partial, UhtSingletonType.Registered)}_PartialParams; }},")
+							.Append($"TEXT(\"{partial.EngineName}\"), ")
+							.Append($"&Z_Registration_Info_Partial_{partial.SourceName}, ")
+							.Append($"CONSTRUCT_RELOAD_VERSION_INFO(FPartialReloadVersionInfo, sizeof({partial.FullyQualifiedSourceName}), {(uint)hash}U)")
+							.Append(" },\r\n");
+						combinedHash = IoHash.Combine(combinedHash, hash);
+					},
+					builder => builder.Append("\t};\r\n"));
+			}
+
+			builder.Append($"}}; // UHT_STATICS \r\n");
+
+			if (Session.IsUsingCompiledInObjectFormat(UhtCompiledInObjectFormat.ConstInit))
+			{
+				using UhtConditionalMacroBlock block = new(builder, "UE_WITH_CONSTINIT_UOBJECT", Session.IsUsingMultipleCompiledInObjectFormats);
+				if (!registrations.RigVMStructs.IsEmpty)
+				{
+					builder.Append($"static FRegisterRigVMStructs RigVM_{name}{{\r\n")
+						.AppendArrayView(registrations.RigVMStructs, UhtNames.StaticsRigVMStructsId, 1, "\r\n")
+						.Append("};\r\n");
+				}
+			}
+			if (Session.IsUsingCompiledInObjectFormat(UhtCompiledInObjectFormat.Params))
+			{
+				using UhtConditionalMacroBlock block = new(builder, "!UE_WITH_CONSTINIT_UOBJECT", Session.IsUsingMultipleCompiledInObjectFormats);
+				builder.Append("static FRegisterCompiledInInfo ")
+					.Append(name)
+					.Append($"_{combinedHash}{{\r\n")
+					.Append("\tTEXT(\"")
+					.Append(package.EngineName)
+					.Append("\"),\r\n")
+					.AppendArrayPtrAndCountLine(registrations.Classes, UhtNames.StaticsClassInfoId, 1, ",\r\n")
+					.AppendArrayPtrAndCountLine(registrations.ScriptStructs, UhtNames.StaticsScriptStructInfoId, 1, ",\r\n")
+					.AppendArrayPtrAndCountLine(registrations.Enumerations, UhtNames.StaticsEnumInfoId, 1, ",\r\n")
+					.AppendArrayPtrAndCountLine(registrations.Partials, UhtNames.StaticsPartialInfoId, 1, ",\r\n")
+					.Append("};\r\n");
+			}
+		}
+
+		private void AppendIncludes(StringBuilder builder)
+		{
+			ref UhtCodeGenerator.HeaderInfo headerInfo = ref HeaderInfos[HeaderFile.HeaderFileTypeIndex];
+
+			builder.AppendInclude(headerInfo.IncludePath);
+
+			List<string> includesToAdd = [];
+			if (headerInfo.Headers.FastArray)
+			{
+				includesToAdd.Add("Net/Serialization/FastArraySerializerImplementation.h");
+			}
+			if (headerInfo.Headers.CoreNet)
+			{
+				includesToAdd.Add("UObject/CoreNet.h");
+			}
+			if (headerInfo.Headers.VerseCodeGen)
+			{
+				includesToAdd.Add("VerseVM/VVMVerseNativeTypeDesc.h");
+				includesToAdd.Add("VerseVM/VVMUECodeGen.h");
+				includesToAdd.Add("VerseInteropUtils.h");
+			}
+
+			if (headerInfo.Headers.HasVerseScriptStruct)
+			{
+				includesToAdd.Add("VerseVM/VVMVerseStruct.h");
+			}
+			if (headerInfo.Headers.HasVerseClass)
+			{
+				includesToAdd.Add("VerseVM/VVMVerseClass.h");
+				includesToAdd.Add("VerseVM/VVMVerseFunction.h");
+			}
+			if (headerInfo.Headers.HasVerseEnum)
+			{
+				includesToAdd.Add("VerseVM/VVMVerseEnum.h");
+			}
+			if (headerInfo.Headers.VerseClassProperty)
+			{
+				includesToAdd.Add("UObject/VerseClassProperty.h");
+			}
+			if (headerInfo.Headers.VerseStringProperty)
+			{
+				includesToAdd.Add("UObject/VerseStringProperty.h");
+			}
+			if (headerInfo.Headers.VerseValueProperty)
+			{
+				includesToAdd.Add("VerseVM/VBPVMDynamicProperty.h");  // Only needed when WITH_VERSE_BPVM
+				includesToAdd.Add("UObject/VerseValueProperty.h");
+				includesToAdd.Add("VerseValue.h");
+			}
+			if (headerInfo.Headers.PartialCount > 0)
+			{
+				includesToAdd.Add("UObject/UObjectPartials.h");
+			}
+			if (headerInfo.Headers.RigVM)
+			{
+				includesToAdd.Add("RigVMCore/RigVMFunction.h");
+				includesToAdd.Add("RigVMCore/RigVMRegistry.h");
+			}
+			if (headerInfo.Headers.ArchiveSerializer)
+			{
+				includesToAdd.Add("Serialization/ArchiveUObjectFromStructuredArchive.h");
+			}
+			if (headerInfo.Headers.StructuredArchiveSerializer)
+			{
+				includesToAdd.Add("Serialization/StructuredArchive.h");
+			}
+			foreach (UhtHeaderFile referencedHeader in headerInfo.Headers.ReferencedHeaders)
+			{
+				if (referencedHeader != HeaderFile && !referencedHeader.IsNoExportTypes)
+				{
+					includesToAdd.Add(HeaderInfos[referencedHeader.HeaderFileTypeIndex].IncludePath);
+				}
+			}
+			includesToAdd.Sort(StringComparerUE.OrdinalIgnoreCase);
+			builder.AppendIncludes(includesToAdd, null);
 		}
 
 		private static string GetUEnumEnumUnderlyingType(UhtEnumUnderlyingType underlyingType)
@@ -933,10 +844,10 @@ namespace EpicGames.UHT.Exporters.CodeGen
 						}
 						foreach (UhtScriptStruct super in supers.AsEnumerable().Reverse())
 						{
-							builder.AppendLine($"\t\tUHT_STRUCT_BASE({SingletonRef(this, super, UhtSingletonType.ConstInit)}), ");
+							builder.AppendLine($"\t\tUHT_STRUCT_BASE({this.ConstInitSingletonRef(super)}), ");
 						}
 					}
-					builder.AppendLine($"\t\tUHT_STRUCT_BASE({SingletonRef(this, scriptStruct, UhtSingletonType.ConstInit)}), ");
+					builder.AppendLine($"\t\tUHT_STRUCT_BASE({this.ConstInitSingletonRef(scriptStruct)}), ");
 					builder.Append("\t};\r\n");
 				}
 
@@ -957,11 +868,11 @@ namespace EpicGames.UHT.Exporters.CodeGen
 							{
 								builder.Append($"\t\t{{ .Name = TEXT(\"{parameter.NameOriginal()}\"), ")
 									.Append($".Type = TEXT(\"{parameter.TypeOriginal()}\"), ")
-									.Append($".Direction = ERigVMFunctionArgumentDirection::Input }},\r\n");
+									.Append($".Direction = ERigVMFunctionArgumentDirection::Input, .bIsSliced = false, .bIsWritten = false }},\r\n");
 							}
 							builder.Append($"\t\t{{ .Name = TEXT(\"Return\"),")
 								.Append($".Type = TEXT(\"{methodInfo.ReturnType}\"),")
-								.Append($".Direction = ERigVMFunctionArgumentDirection::Output, }}\r\n");
+								.Append($".Direction = ERigVMFunctionArgumentDirection::Output, .bIsSliced = false, .bIsWritten = true }}\r\n");
 							builder.Append("\t};\r\n");
 						}
 						else
@@ -974,9 +885,15 @@ namespace EpicGames.UHT.Exporters.CodeGen
 							builder.Append($"\tstatic inline constexpr FRigVMCompiledInFunctionArgument RigVMFunctionParameters_{methodInfo.Name}[] = {{\r\n");
 							foreach (UhtRigVMParameter parameter in scriptStruct.RigVMStructInfo.Members)
 							{
+								// Same condition under which the generated Execute wrapper reads through GetPrivateData(slice);
+								// a Lazy member reads through GetDataLazily instead and stays scalar.
+								bool isSliced = !parameter.IsLazy && !parameter.Input && !parameter.Output && !parameter.Singleton;
+								// Written exactly when the wrapper hands the member to the unit as a mutable reference: Output, hidden
+								// state and ExternalVariable inputs. IsConst() is the predicate the wrapper's declaration uses.
+								bool isWritten = !parameter.IsConst();
 								builder.Append($"\t\t{{ .Name = TEXT(\"{parameter.NameOriginal()}\"), ")
 									.Append($".Type = TEXT(\"{parameter.TypeOriginal()}\"), ")
-									.Append($".Direction = ERigVMFunctionArgumentDirection::Input }},\r\n");
+									.Append($".Direction = ERigVMFunctionArgumentDirection::Input, .bIsSliced = {(isSliced ? "true" : "false")}, .bIsWritten = {(isWritten ? "true" : "false")} }},\r\n");
 							}
 							builder.Append("\t};\r\n");
 						}
@@ -1095,7 +1012,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 					builder.AppendConstInitObjectParams(scriptStruct, this, 1);
 					builder.Append("\tUE::CodeGen::ConstInit::FUFieldParams{},\r\n");
 					builder.Append("\tUE::CodeGen::ConstInit::FStructParams{\r\n")
-						.AppendLine($"\t\t.Super = {ConstInitSingletonRef(this, scriptStruct.SuperScriptStruct)}, ")
+						.AppendLine($"\t\t.Super = {this.ConstInitSingletonRef(scriptStruct.SuperScriptStruct)}, ")
 						.Append("\t\t.BaseChain = MakeArrayView(UHT_STATICS::StructBases),\r\n")
 						.Append("\t\t.ChildProperties =  UHT_STATICS::GetFirstProperty(),\r\n")
 						.Append("\t\t.PropertiesSize = UHT_STATICS::GetStructSize(),\r\n")
@@ -1385,7 +1302,6 @@ namespace EpicGames.UHT.Exporters.CodeGen
 			AppendPropertiesDefs(builder, context, properties, 0);
 			builder.Append("\r\n");
 
-
 			// Wrappers
 			builder.Append($"static void Construct_{partial.SourceName}(void* Memory) {{ new(Memory) {partial.Namespace.FullSourceName}{partial.SourceName}(); }}\r\n");
 			builder.Append($"static void Destruct_{partial.SourceName}(void* Memory) {{ (({partial.Namespace.FullSourceName}{partial.SourceName}*)Memory)->~{partial.SourceName}(); }}\r\n");
@@ -1487,22 +1403,15 @@ namespace EpicGames.UHT.Exporters.CodeGen
 		{
 			string singletonName = GetSingletonName(function, UhtSingletonType.Registered);
 			string constinitName = GetSingletonName(function, UhtSingletonType.ConstInit);
-			bool paramsInStatic = isNoExport || !IsCallbackFunction(function);
+			bool paramsInStatic = isNoExport || !function.IsCallbackFunction;
 			bool isNet = function.FunctionFlags.HasAnyFlags(EFunctionFlags.NetRequest | EFunctionFlags.NetResponse);
 
-			string fullSourceName = "";
-			string callName = "";
-
-			// Get the outer class - either directly or from the partial's partial class
-			if (function.Outer is UhtClass outerClass)
+			string fullyQualifiedOuterName = function.Outer switch
 			{
-				fullSourceName = outerClass.Namespace.FullSourceName;
-				callName = outerClass.NativeFunctionCallName;
-			}
-			else if (function.Outer is UhtPartial partial)
-			{
-				fullSourceName = partial.SourceName;
-			}
+				UhtClass classObj => classObj.SelfOrNativeInterface.FullyQualifiedSourceName,
+				UhtPartial partialObj => partialObj.FullyQualifiedSourceName,
+				_ => "",
+			};
 
 			using UhtStaticsEmitter statics = new(builder, this, function);
 
@@ -1544,7 +1453,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 						// Add an accessor for the probably-private static memeber function ptr in the static struct which can be declared as a friend
 						builder.Append($"\tUE_CONSTEVAL static FNativeFuncPtr GetCustomThunk_{function.SourceName}()\r\n")
 							.Append("\t{\r\n")
-							.Append($"\t\treturn &{(function.Outer as UhtClass)!.NativeFunctionCallName}::exec{function.SourceName};\r\n")
+							.Append($"\t\treturn &{(function.Outer as UhtClass)!.SelfOrNativeInterface.FullyQualifiedSourceName}::exec{function.SourceName};\r\n")
 							.Append("\t}\r\n");
 					}
 				}
@@ -1590,7 +1499,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 						.AppendScopeLink(function.NextFunction, context, 2, ".Next = ", ",\r\n")
 						.Append("\t},\r\n");
 					builder.Append("\tUE::CodeGen::ConstInit::FStructParams{\r\n")
-						.AppendLine($"\t\t.Super = {ConstInitSingletonRef(this, function.SuperFunction)}, ")
+						.AppendLine($"\t\t.Super = {this.ConstInitSingletonRef(function.SuperFunction)}, ")
 						.Append("\t\t.ChildProperties = UHT_STATICS::GetFirstProperty(),\r\n")
 						.Append(dataSizeOfStatic is null ? null : $"\t\t.PropertiesSize = {dataSizeOfStatic},\r\n")
 						.Append(alignOfStatic is null ? null : $"\t\t.MinAlignment = {alignOfStatic},\r\n")
@@ -1604,7 +1513,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 								=> $"\t\t.NativeFunction = UHT_STATICS::GetCustomThunk_{function.SourceName}(),\r\n",
 							// Native without custom thunk
 							(EFunctionFlags.Native, EFunctionFlags.None, _)
-								=> $"\t\t.NativeFunction = &{fullSourceName}{callName}::exec{function.SourceName},\r\n",
+								=> $"\t\t.NativeFunction = &{fullyQualifiedOuterName}::exec{function.SourceName},\r\n",
 							// Non-native function 
 							// Can't use cross-dll assignment in modular builds here 
 							(EFunctionFlags.None, _, _) => ".NativeFunction = UE_IF(IS_MONOLITHIC, &UObject::ProcessInternal, nullptr),\r\n",
@@ -1921,8 +1830,8 @@ namespace EpicGames.UHT.Exporters.CodeGen
 		private StringBuilder AppendClassFunction(StringBuilder builder, UhtClass classObj, UhtFunction function)
 		{
 			bool isNotDelegate = !function.FunctionFlags.HasAnyFlags(EFunctionFlags.Delegate);
-			bool isRpc = IsRpcFunction(function) && ShouldExportFunction(function);
-			bool isCallback = IsCallbackFunction(function);
+			bool isRpc = function.IsRpcFunction && function.ShouldExportFunction;
+			bool isCallback = function.IsCallbackFunction;
 			bool isVerseNativeCallable = function.FunctionExportFlags.HasAnyFlags(UhtFunctionExportFlags.VerseNativeCallable);
 			bool isVerseCallable = function.FunctionExportFlags.HasAnyFlags(UhtFunctionExportFlags.VerseCallable);
 
@@ -1939,7 +1848,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 						AppendInterfaceCallFunction(builder, classObj, function);
 					}
 				}
-				if (!function.FunctionFlags.HasAnyFlags(EFunctionFlags.Delegate))
+				if (isNotDelegate)
 				{
 					AppendFunction(builder, function, classObj.ClassExportFlags.HasAnyFlags(UhtClassExportFlags.NoExport), false);
 					if (isVerseNativeCallable)
@@ -1968,7 +1877,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 					}
 					else
 					{
-						builder.Append($"DEFINE_FUNCTION({classObj.Namespace.FullSourceName}{classObj.NativeFunctionCallName}::{function.UnMarshalAndCallName})\r\n");
+						builder.Append($"DEFINE_FUNCTION({classObj.SelfOrNativeInterface.FullyQualifiedSourceName}::{function.UnMarshalAndCallName})\r\n");
 						builder.Append("{\r\n");
 						AppendFunctionThunk(builder, classObj, function);
 						builder.Append("}\r\n");
@@ -2013,7 +1922,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 				builder.Append(isSuspends ? "TVerseTask<void> " : "void ");
 			}
 
-			builder.Append(classObj.Namespace.FullSourceName).AppendClassSourceNameOrInterfaceName(classObj).Append("::").Append(function.SourceName).Append('(');
+			builder.Append(classObj.SelfOrNativeInterface.FullyQualifiedSourceName).Append("::").Append(function.SourceName).Append('(');
 			bool needsComma = false;
 			foreach (UhtType type in function.ParameterProperties.Span)
 			{
@@ -2151,22 +2060,22 @@ namespace EpicGames.UHT.Exporters.CodeGen
 			// Write _exec_ wrapper that checks for native method implementation
 			if (isNoRollback)
 			{
-				builder.Append($"V_DEFINE_EXEC_NOROLLBACK({classObj.Namespace.FullSourceName}{classObj.SourceName}, {function.VerseName})\r\n");
+				builder.Append($"V_DEFINE_EXEC_NOROLLBACK({classObj.SelfOrNativeInterface.FullyQualifiedSourceName}, {function.SourceName})\r\n");
 			}
 			else if (isCoroutine)
 			{
-				builder.Append($"V_DEFINE_EXEC_SUSPENDS({classObj.Namespace.FullSourceName}{classObj.SourceName}, {function.VerseName})\r\n");
+				builder.Append($"V_DEFINE_EXEC_SUSPENDS({classObj.SelfOrNativeInterface.FullyQualifiedSourceName}, {function.SourceName})\r\n");
 			}
 			else
 			{
-				builder.Append($"V_DEFINE_EXEC({classObj.Namespace.FullSourceName}{classObj.SourceName}, {function.VerseName})\r\n");
+				builder.Append($"V_DEFINE_EXEC({classObj.SelfOrNativeInterface.FullyQualifiedSourceName}, {function.SourceName})\r\n");
 			}
 
 			builder.Append("{\r\n");
-			builder.Append($"\tV_CALL_IMPL_NO_PRED({function.VerseName});\r\n");
+			builder.Append($"\tV_CALL_IMPL_NO_PRED({function.SourceName});\r\n");
 			builder.Append("}\r\n");
 
-			builder.Append($"V_DEFINE_IMPL_NO_PRED({classObj.Namespace.FullSourceName}{classObj.SourceName}, {function.VerseName})\r\n");
+			builder.Append($"V_DEFINE_IMPL_NO_PRED({classObj.SelfOrNativeInterface.FullyQualifiedSourceName}, {function.SourceName})\r\n");
 			builder.Append("{\r\n");
 			// The bodies must differ based on the VM
 			builder.Append("#if WITH_VERSE_VM\r\n");
@@ -2186,10 +2095,20 @@ namespace EpicGames.UHT.Exporters.CodeGen
 			bool isExtensionMethod = function.FunctionExportFlags.HasAnyFlags(UhtFunctionExportFlags.VerseExtensionMethod);
 			bool isIncompleteReturn = function.Session.IsIncompleteReturn(returnProperty);
 			bool isAlwaysOpen = function.FunctionExportFlags.HasAnyFlags(UhtFunctionExportFlags.VerseRTFMAlwaysOpen);
+			bool isReadOnly = function.FunctionExportFlags.HasAnyFlags(UhtFunctionExportFlags.VerseReadOnly);
+			bool isNoEffect = function.FunctionExportFlags.HasAnyFlags(UhtFunctionExportFlags.VerseNoEffect);
 
 			// V_MARSHALLING_...
 			{
 				builder.Append("\tV_MARSHALLING_PARAM_BEGIN\r\n");
+				if (!isNoEffect)
+				{
+					builder.Append("\tV_REQUIRE_CONCRETE_EFFECT_TOKEN\r\n");
+				}
+				if (!isReadOnly)
+				{
+					builder.Append("\tV_BUMP_NATIVE_WRITE_EPOCH\r\n");
+				}
 				if (isVerseVM || !isCoroutine)
 				{
 					ReadOnlySpan<UhtType> arguments = function.ParameterProperties.Span;
@@ -2213,7 +2132,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 			// V_NATIVE_BEGIN
 			{
 				builder.Append("\tV_NATIVE_BEGIN(");
-				builder.Append(classObj.SourceName);
+				builder.Append(classObj.SelfOrNativeInterface.SourceName);
 				builder.Append(", ");
 				builder.Append(isAlwaysOpen ? "true" : "false");
 				builder.Append(", V_COMMA_SEPARATED(");
@@ -2253,14 +2172,17 @@ namespace EpicGames.UHT.Exporters.CodeGen
 					arguments = arguments[1..];
 					builder.Append("\t\t").AppendTokens(thisProperty.TypeTokens.FullDeclarationTokens).Append($" {thisProperty.SourceName};\r\n");
 				}
-				builder.Append("\t\tstruct\r\n");
-				builder.Append("\t\t{\r\n");
-				foreach (UhtType argument in arguments)
+				if (!arguments.IsEmpty)
 				{
-					UhtProperty property = (UhtProperty)argument;
-					builder.Append("\t\t\t").AppendTokens(property.TypeTokens.FullDeclarationTokens).Append($" {property.SourceName};\r\n");
+					builder.Append("\t\tstruct\r\n");
+					builder.Append("\t\t{\r\n");
+					foreach (UhtType argument in arguments)
+					{
+						UhtProperty property = (UhtProperty)argument;
+						builder.Append("\t\t\t").AppendTokens(property.TypeTokens.FullDeclarationTokens).Append($" {property.SourceName};\r\n");
+					}
+					builder.Append("\t\t};\r\n");
 				}
-				builder.Append("\t\t};\r\n");
 				if (returnProperty != null)
 				{
 					builder.Append("\t\t").AppendTokens(returnProperty.TypeTokens.FullDeclarationTokens).Append(" _RetVal;\r\n");
@@ -2297,7 +2219,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 				}
 				if (isModule)
 				{
-					builder.Append($"{classObj.Namespace.FullSourceName}");
+					builder.Append($"{classObj.SourceName}::");
 				}
 				else
 				{
@@ -2582,8 +2504,8 @@ namespace EpicGames.UHT.Exporters.CodeGen
 			{
 				builder
 					.Append("\telse if (auto I = (")
-					.Append(function.FunctionFlags.HasAnyFlags(EFunctionFlags.Const) ? "const I" : "I")
-					.Append(classObj.SourceName[1..])
+					.Append(function.FunctionFlags.HasAnyFlags(EFunctionFlags.Const) ? "const " : "")
+					.Append(classObj.NativeInterfaceClass.SourceName)
 					.Append("*)(O->GetNativeInterfaceAddress(")
 					.Append(classObj.SourceName)
 					.Append("::StaticClass())))\r\n");
@@ -2902,7 +2824,6 @@ namespace EpicGames.UHT.Exporters.CodeGen
 
 			bool hasInterfaces = classObj.Bases.Any(x => x is UhtClass baseClass && baseClass.ClassFlags.HasAnyFlags(EClassFlags.Interface)) || classObj.FlattenedVerseInterfaces.Count > 0;
 
-
 			// Everything from this point on will be part of the definition hash
 			int hashCodeBlockStart = builder.Length;
 
@@ -2939,7 +2860,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 								.Append("\t\t{ .NameUTF8 = UTF8TEXT(")
 								.AppendUTF8LiteralString(function.EngineName)
 								.Append("), .Pointer = &")
-								.AppendClassSourceNameOrInterfaceName(classObj)
+								.Append(classObj.SelfOrNativeInterface.FullyQualifiedSourceName)
 								.Append($"::exec{function.EngineName} }},\r\n");
 						}
 
@@ -2955,7 +2876,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 										.Append("\t\t{ UTF8TEXT(")
 										.AppendUTF8LiteralString(function.GetEncodedVerseScopeAndName(UhtVerseNameMode.Default))
 										.Append("), &")
-										.AppendClassSourceNameOrInterfaceName(classObj)
+										.Append(classObj.SelfOrNativeInterface.FullyQualifiedSourceName)
 										.Append($"::_exec_{function.SourceName}___ }},\r\n");
 								}
 							}
@@ -2983,7 +2904,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 									.Append("\t\t{ ")
 									.AppendUTF8LiteralString(function.GetVerseScopeAndName(UhtVerseNameMode.Default))
 									.Append(", &")
-									.AppendClassSourceNameOrInterfaceName(classObj)
+									.Append(classObj.SelfOrNativeInterface.FullyQualifiedSourceName)
 									.Append($"::_exec_{function.SourceName}___ }},\r\n");
 							}
 						}
@@ -3052,7 +2973,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 				}
 
 				builder.Append("\tstatic constexpr FCppClassTypeInfoStatic StaticCppClassTypeInfo = {\r\n");
-				builder.Append($"\t\tTCppClassTypeTraits<{classObj.Namespace.FullSourceName}{classObj.NativeFunctionCallName}>::IsAbstract,\r\n");
+				builder.Append($"\t\tTCppClassTypeTraits<{classObj.SelfOrNativeInterface.FullyQualifiedSourceName}>::IsAbstract,\r\n");
 				builder.Append("\t};\r\n");
 
 				if (Session.IsUsingCompiledInObjectFormat(UhtCompiledInObjectFormat.ConstInit))
@@ -3068,10 +2989,10 @@ namespace EpicGames.UHT.Exporters.CodeGen
 						}
 						foreach (UhtClass super in supers.AsEnumerable().Reverse())
 						{
-							builder.AppendLine($"\t\tUHT_STRUCT_BASE({ConstInitSingletonRef(this, super)}), ");
+							builder.AppendLine($"\t\tUHT_STRUCT_BASE({this.ConstInitSingletonRef(super)}), ");
 						}
 					}
-					builder.AppendLine($"\t\tUHT_STRUCT_BASE({ConstInitSingletonRef(this, classObj)}),");
+					builder.AppendLine($"\t\tUHT_STRUCT_BASE({this.ConstInitSingletonRef(classObj)}),");
 					builder.Append("\t};\r\n");
 				}
 
@@ -3120,13 +3041,13 @@ namespace EpicGames.UHT.Exporters.CodeGen
 							{
 								string isVerseDirectInterface = interfaceObj.IsVerseField && classObj.VerseInterfaces.Contains(interfaceObj) ? "true" : "false";
 								builder.Append("\t{ ")
-									.Append($".Class = {ConstInitSingletonRef(this, interfaceObj.AlternateObject)}, ")
+									.Append($".Class = {this.ConstInitSingletonRef(interfaceObj.InterfaceClass)}, ")
 									.Append(interfaceObj.IsVerseField
 										? ".PointerOffset= 0, .bImplementedByK2 = true, "
 										: $".PointerOffset = (int32)VTABLE_OFFSET({classObj.FullyQualifiedSourceName}, {interfaceObj.FullyQualifiedSourceName}), .bImplementedByK2 = false, ")
 									.Append($".bVerseDirectInterface = {isVerseDirectInterface}, ")
 									.Append("},")
-									.AppendObjectHash(classObj, context, interfaceObj.AlternateObject)
+									.AppendObjectHash(classObj, context, interfaceObj.InterfaceClass)
 									.Append("\r\n");
 							}
 						}
@@ -3176,7 +3097,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 						.AppendConstInitObjectParams(classObj, this, 1, "|RF_Standalone")
 						.Append("\tUE::CodeGen::ConstInit::FUFieldParams{},\r\n")
 						.Append("\tUE::CodeGen::ConstInit::FStructParams{\r\n")
-						.AppendLine($"\t\t.Super = {ConstInitSingletonRef(this, classObj.Super)}, ")
+						.AppendLine($"\t\t.Super = {this.ConstInitSingletonRef(classObj.Super)}, ")
 						.Append("\t\t.FirstChild = UHT_STATICS::GetFirstFunction(),\r\n")
 						.Append("\t\t.BaseChain = MakeArrayView(UHT_STATICS::StructBases),\r\n")
 						.Append("\t\t.ChildProperties = UHT_STATICS::GetFirstProperty(),\r\n")
@@ -3198,7 +3119,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 					}
 					if (classObj.ClassWithin is not null && classObj != Session.UObject)
 					{
-						builder.AppendLine($"\t\t.ClassWithin = {ConstInitSingletonRef(this, classObj.ClassWithin)}, ");
+						builder.AppendLine($"\t\t.ClassWithin = {this.ConstInitSingletonRef(classObj.ClassWithin)}, ");
 					}
 					if (hasInterfaces)
 					{
@@ -3206,7 +3127,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 					}
 					if (classObj.SparseClassDataStruct is not null)
 					{
-						builder.Append($"\t\t.SparseClassDataStruct = {ConstInitSingletonRef(this, classObj.SparseClassDataStruct)}\r\n");
+						builder.Append($"\t\t.SparseClassDataStruct = {this.ConstInitSingletonRef(classObj.SparseClassDataStruct)}\r\n");
 					}
 					builder.Append("\t},\r\n");
 					if (classObj.IsVerseField)
@@ -3297,7 +3218,6 @@ namespace EpicGames.UHT.Exporters.CodeGen
 					builder.Append("}\r\n"); // Close StaticRegisterNatives function
 				}
 
-
 				builder.Append("FClassRegistrationInfo ").Append(registrationName).Append(";\r\n");
 				builder.Append("UClass* ").Append(singletonName).Append("(ETypeConstructPhase Phase)\r\n");
 				builder.Append("{\r\n");
@@ -3322,6 +3242,11 @@ namespace EpicGames.UHT.Exporters.CodeGen
 				builder.Append("\t\t\t\t&TClass::Super::StaticClass,\r\n");
 				builder.Append("\t\t\t\t&TClass::WithinClass::StaticClass\r\n");
 				builder.Append("\t\t\t);\r\n");
+				if (IsDeniedType(classObj))
+				{
+					// The target's deny list leaves this class unregistered, so nothing but native code reaches this: report it
+					builder.Append("\t\t\tReportDeniedTypeUsed(").Append(registrationName).Append(".InnerSingleton, TEXT(\"").Append(classObj.SourceName).Append("\"));\r\n");
+				}
 				builder.Append("\t\t}\r\n");
 				builder.Append("\t\treturn ").Append(registrationName).Append(".InnerSingleton;\r\n");
 				builder.Append("\t}\r\n");
@@ -3453,7 +3378,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 			{
 				builder
 					.Append("\t{ ")
-					.AppendSingletonRef(context, interfaceObj.AlternateObject, singletonType);
+					.AppendSingletonRef(context, interfaceObj.InterfaceClass, singletonType);
 				if (interfaceObj.IsVerseField)
 				{
 					builder
@@ -3474,7 +3399,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 				}
 				builder
 					.Append(" }, ")
-					.AppendObjectHash(classObj, context, interfaceObj.AlternateObject)
+					.AppendObjectHash(classObj, context, interfaceObj.InterfaceClass)
 					.Append("\r\n");
 			}
 			return builder;
@@ -3523,14 +3448,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 			// Export the call to the C++ version
 			if (function.FunctionExportFlags.HasAnyFlags(UhtFunctionExportFlags.CppStatic))
 			{
-				if (classObj.ClassType == UhtClassType.VModule)
-				{
-					builder.Append($"{classObj.Namespace.FullSourceName}{function.CppImplName}(").AppendFunctionThunkParameterNames(function).Append(");\r\n");
-				}
-				else
-				{
-					builder.Append($"{classObj.SourceName}::{function.CppImplName}(").AppendFunctionThunkParameterNames(function).Append(");\r\n");
-				}
+				builder.Append($"{classObj.SourceName}::{function.CppImplName}(").AppendFunctionThunkParameterNames(function).Append(");\r\n");
 			}
 			else if (function.Outer is UhtPartial partial)
 			{
@@ -3553,7 +3471,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 					{
 						.UEPackageName = TEXT("{{fieldObj.Package.EngineName}}"),
 						.UEName = TEXT("{{fieldObj.EngineName}}"),
-						.VersePackageDesc = &{{VniModuleStatics(Module)}}::{{VniPackageDesc(Module)}},
+						.VersePackageDesc = &{{Module.VniModuleStatics}}::{{Module.VniPackageDesc}},
 						.VersePackageName = TEXT("{{module.VersePackageName}}"),
 						.VerseModulePath = TEXT("{{module.VersePath}}"),
 						.VerseScopeName = TEXT("{{fieldObj.VerseName}}"),
@@ -3694,7 +3612,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 			// Can't take a pointer to Class to initialize itself because of TNoDestroy, null class signals to take the address of Class in the constructor 
 			if (uhtObject != uhtObject.EngineClass)
 			{
-				builder.AppendLine($"{Tabs(tabs + 1)}.Class = {SingletonRef(linker, uhtObject.EngineClass, UhtSingletonType.ConstInit)}, ");
+				builder.AppendLine($"{(tabs + 1).Tabs}.Class = {linker.ConstInitSingletonRef(uhtObject.EngineClass)}, ");
 			}
 			UhtObject? outer = uhtObject.Outer as UhtObject;
 			if (outer is UhtPartial partial)
@@ -3702,7 +3620,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 				outer = partial.OwnerClass;
 			}
 			builder.AppendTabs(tabs + 1).Append($".NameUTF8 = UTF8TEXT(").AppendUTF8LiteralString(uhtObject.EngineName).Append("),\r\n");
-			builder.AppendTabs(tabs + 1).AppendLine($".Outer = {ConstInitSingletonRef(linker, outer)},");
+			builder.AppendTabs(tabs + 1).AppendLine($".Outer = {linker.ConstInitSingletonRef(outer)},");
 			builder.AppendTabs(tabs).Append("},\r\n");
 			return builder;
 		}
@@ -3729,7 +3647,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 						builder.Append(',');
 					}
 
-					bool needsGCBarrier = property.NeedsGCBarrierWhenPassedToFunction(function);
+					bool needsGCBarrier = property.NeedsGCBarrierWhenPassedToFunction();
 					if (needsGCBarrier)
 					{
 						builder.Append("P_ARG_GC_BARRIER(");

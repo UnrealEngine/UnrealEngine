@@ -1,10 +1,53 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Async/WordMutex.h"
 
 #include "Async/Fundamental/Oversubscription.h"
 #include "HAL/PlatformProcess.h"
 #include "HAL/PlatformManualResetEvent.h"
+
+#include <type_traits>
+
+namespace UE::WordMutex::Private
+{
+
+template <typename T>
+concept CAvoidsTemporaryInstances = requires { T::bAvoidTemporaryInstances; };
+
+class FThreadLocalEvent final
+{
+public:
+	FThreadLocalEvent(const FThreadLocalEvent&) = delete;
+	FThreadLocalEvent& operator=(const FThreadLocalEvent&) = delete;
+
+	inline FThreadLocalEvent()
+	{
+		AliveMarker = AliveValue;
+	}
+
+	inline ~FThreadLocalEvent()
+	{
+		AliveMarker = DeadValue;
+	}
+
+	[[nodiscard]] inline FPlatformManualResetEvent& Get()
+	{
+		checkf(AliveMarker == AliveValue,
+			TEXT("FWordMutex accessed its thread_local FPlatformManualResetEvent after it was destroyed. ")
+			TEXT("A thread_local with a later destruction order is using FWordMutex after the event was destroyed."));
+		return Event;
+	}
+
+private:
+	static constexpr uint32 AliveValue = 0x4C495645; // 'LIVE'
+	static constexpr uint32 DeadValue  = 0x44454144; // 'DEAD'
+
+	uint32 AliveMarker = 0;
+	FPlatformManualResetEvent Event;
+};
+
+} // UE::WordMutex::Private
 
 namespace UE
 {
@@ -17,7 +60,28 @@ struct FWordMutexQueueNode
 	// Null until UnlockSlow() has traversed from the tail to fill in next pointers.
 	FWordMutexQueueNode* Next = nullptr;
 
-	FPlatformManualResetEvent Event;
+	// Reference to a thread-local event when avoiding temporary instances, otherwise an instance of the event.
+	std::conditional_t<WordMutex::Private::CAvoidsTemporaryInstances<FPlatformManualResetEvent>,
+		FPlatformManualResetEvent&, FPlatformManualResetEvent> Event;
+
+	template <bool bAvoidsTemporaryInstances = WordMutex::Private::CAvoidsTemporaryInstances<FPlatformManualResetEvent>>
+		requires (!bAvoidsTemporaryInstances)
+	inline FWordMutexQueueNode()
+	{
+	}
+
+	template <bool bAvoidsTemporaryInstances = WordMutex::Private::CAvoidsTemporaryInstances<FPlatformManualResetEvent>>
+		requires bAvoidsTemporaryInstances
+	inline FWordMutexQueueNode()
+		: Event([]() -> FPlatformManualResetEvent& //-V546
+		{
+			thread_local WordMutex::Private::FThreadLocalEvent ThreadEvent;
+			FPlatformManualResetEvent& LocalEvent = ThreadEvent.Get();
+			LocalEvent.Reset();
+			return LocalEvent;
+		}())
+	{
+	}
 };
 
 void FWordMutex::LockSlow()
@@ -52,8 +116,6 @@ void FWordMutex::LockSlow()
 
 		// Create the node that will be used to add this thread to the queue.
 		FWordMutexQueueNode Self;
-
-		Self.Event.Reset();
 
 		// The state points to the tail of the queue, and each node points to the previous node.
 		if (FWordMutexQueueNode* Tail = (FWordMutexQueueNode*)(CurrentState & QueueMask))

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "UObject/PropertyTypeName.h"
 
@@ -150,14 +151,14 @@ class FPropertyTypeNameTable
 public:
 	FPropertyTypeNameTable();
 
-	int32 FindOrAddByName(const FPropertyTypeNameNode* First);
+	AUTORTFM_OPEN int32 FindOrAddByName(const FPropertyTypeNameNode* First);
 
-	const FPropertyTypeNameNode* ResolveByIndex(int32 Index) const;
+	AUTORTFM_OPEN const FPropertyTypeNameNode* ResolveByIndex(int32 Index) const;
 
 private:
-	int32 StoreByIndex(const FPropertyTypeNameNode* Nodes, int32 Count);
+	AUTORTFM_OPEN int32 StoreByIndex(const FPropertyTypeNameNode* Nodes, int32 Count);
 
-	FPropertyTypeNameNode* AllocateBlock(int32 BlockIndex);
+	AUTORTFM_OPEN FPropertyTypeNameNode* AllocateBlock(int32 BlockIndex);
 
 	// TODO: Shard the hash table and stop using TMap.
 	mutable FRWLock NameMapMutex;
@@ -176,7 +177,6 @@ FPropertyTypeNameTable::FPropertyTypeNameTable()
 }
 
 // Open because property type name table is a global cached object.
-UE_AUTORTFM_ALWAYS_OPEN
 int32 FPropertyTypeNameTable::FindOrAddByName(const FPropertyTypeNameNode* First)
 {
 	const FPropertyTypeNameNodeProxy Proxy{First};
@@ -198,7 +198,6 @@ int32 FPropertyTypeNameTable::FindOrAddByName(const FPropertyTypeNameNode* First
 }
 
 // Open because property type name table is a global cached object.
-UE_AUTORTFM_ALWAYS_OPEN
 const FPropertyTypeNameNode* FPropertyTypeNameTable::ResolveByIndex(int32 Index) const
 {
 	const int32 BlockIndex = Index >> GPropertyTypeNameBlockOffsetBits;
@@ -207,7 +206,6 @@ const FPropertyTypeNameNode* FPropertyTypeNameTable::ResolveByIndex(int32 Index)
 }
 
 // Open because property type name table is a global cached object.
-UE_AUTORTFM_ALWAYS_OPEN
 int32 FPropertyTypeNameTable::StoreByIndex(const FPropertyTypeNameNode* Nodes, int32 Count)
 {
 	if (Count == 1 && Nodes->Name.IsNone())
@@ -248,7 +246,6 @@ int32 FPropertyTypeNameTable::StoreByIndex(const FPropertyTypeNameNode* Nodes, i
 }
 
 // Open because property type name table is a global cached object.
-UE_AUTORTFM_ALWAYS_OPEN
 FPropertyTypeNameNode* FPropertyTypeNameTable::AllocateBlock(int32 BlockIndex)
 {
 	TUniqueLock Lock(BlockAllocationMutex);

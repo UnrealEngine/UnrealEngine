@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -214,6 +215,16 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	/** Returns true if the panel is available. */
 	PCGEDITOR_API virtual bool IsPanelAvailable(const FName PanelID) const;
 
+	/** Returns false when the asset was opened read-only (e.g. a cooked graph opened in View mode), in which case all graph mutations are disabled. */
+	PCGEDITOR_API bool IsGraphEditable() const;
+
+	/**
+	 * Gives the spawner-less graph document tabs a spawner entry carrying Custom read-only behavior so a
+	 * read-only tab manager keeps them interactive. Must re-run on every mode activation: SetCurrentMode
+	 * unregisters all tab spawners before activating a mode.
+	 */
+	void RegisterGraphDocumentReadOnlyBehavior(const TSharedRef<FTabManager>& InTabManager);
+
 	/** Helper to get to the subsystem. */
 	PCGEDITOR_API virtual IPCGBaseSubsystem* GetSubsystem() const;
 	PCGEDITOR_API static UPCGSubsystem* GetWorldSubsystem();
@@ -244,6 +255,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	PCGEDITOR_API virtual FString GetWorldCentricTabPrefix() const override;
 	PCGEDITOR_API virtual void OnClose() override;
 	PCGEDITOR_API virtual void InitToolMenuContext(FToolMenuContext& MenuContext) override;
+	PCGEDITOR_API virtual void SetupReadOnlyMenuProfiles(FReadOnlyAssetEditorCustomization& OutReadOnlyCustomization) override;
 	// ~End FAssetEditorToolkit interface
 
 	PCGEDITOR_API void SaveEditedObjectState();

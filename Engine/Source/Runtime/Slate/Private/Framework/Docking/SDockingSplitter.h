@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -17,6 +18,12 @@ public:
 	SLATE_END_ARGS()
 
 	SLATE_API void Construct( const FArguments& InArgs, const TSharedRef<FTabManager::FSplitter>& PersistentNode );
+
+	/**
+	 * Thickness of the resize handle between docked nodes. Shared so layout code (e.g. window chrome
+	 * space reservation) can account for the handles separating sibling stacks.
+	 */
+	static constexpr float PhysicalSplitterHandleSize = 5.0f;
 
 	virtual Type GetNodeType() const override
 	{
@@ -100,6 +107,20 @@ public:
 	SLATE_API TSharedRef<SDockingTabStack> FindTabStackToHouseWindowIcon() const;
 
 protected:
+
+	/**
+	 * Called after a node is added to or removed from this splitter's subtree, on the splitter itself and on every
+	 * ancestor up to the dock area. Nested splitters just forward it, so an area hears about changes at any depth:
+	 * a per-child hook would not, because it only fires on the node's immediate parent (see SDockingSplitter::PlaceNode,
+	 * which re-parents a stack into a freshly created child splitter).
+	 */
+	virtual void OnSubtreeStructureChanged()
+	{
+		if (TSharedPtr<SDockingSplitter> ParentSplitter = ParentNodePtr.Pin())
+		{
+			ParentSplitter->OnSubtreeStructureChanged();
+		}
+	}
 
 	/** Is the docking direction (left, right, above, below) match the orientation (horizontal vs. vertical) */
 	static SLATE_API bool DoesDirectionMatchOrientation( SDockingNode::RelativeDirection InDirection, EOrientation InOrientation );

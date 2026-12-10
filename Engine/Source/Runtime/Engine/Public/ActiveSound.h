@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -32,10 +33,16 @@ struct FAttenuationListenerData;
  */
 struct FAttenuationFocusData
 {
-	/** Azimuth of the active sound relative to the listener. Used by sound  focus. */
+	/**
+	 * Angle in degrees, from 0 to 180, between the listener's forward axis and the direction to the active sound. Elevation counts.
+	 * Despite the name this is not an azimuth. It is what sound focus is evaluated against.
+	 */
 	float Azimuth = 0.0f;
 
-	/** Absolute azimuth of the active sound relative to the listener. Used for 3d audio calculations. */
+	/**
+	 * Azimuth in degrees of the active sound relative to the listener, in [0, 360).
+	 * (0 front, 90 right, 180 behind, 270 left). Elevation is ignored.
+	 */
 	float AbsoluteAzimuth = 0.0f;
 
 	/** Value used to allow smooth interpolation in/out of focus */
@@ -562,6 +569,7 @@ public:
 	uint8 bIsFirstAttenuationUpdate : 1;
 	uint8 bStartedWithinNonBinauralRadius : 1;
 
+	UE_DEPRECATED(5.9, "Use the per FWaveInstance bool bHasModulationRoutingUpdate instead.")
 	uint8 bModulationRoutingUpdated : 1;
 
 	/** If this is true the active sound uses the overridden struct of the sound not the attenuation settings asset. */
@@ -687,6 +695,12 @@ public:
 
 	// Updates the wave instances to be played.
 	ENGINE_API void UpdateWaveInstances(TArray<FWaveInstance*> &OutWaveInstances, const float DeltaTime);
+
+	/**
+	 * Updates the wave instances to be played. The delta time used for velocity-based updates (e.g. Doppler) can be different
+	 * from that used for other sound updates on a deterministic device.
+	 */
+	ENGINE_API void UpdateWaveInstances(TArray<FWaveInstance*> &OutWaveInstances, const float DeltaTime, const float VelocityDeltaTime);
 
 	/**
 	 * Find an existing waveinstance attached to this audio component (if any)

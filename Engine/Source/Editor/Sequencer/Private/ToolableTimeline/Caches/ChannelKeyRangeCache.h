@@ -1,22 +1,16 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
-#include "Channels/MovieSceneChannel.h"
 #include "IKeyArea.h"
 #include "Math/Range.h"
+#include "MVVM/Selection/ChannelOwnerIdentity.h"
 #include "MVVM/ViewModelPtr.h"
 #include "MVVM/ViewModels/ChannelModel.h"
-#include "Sequencer.h"
-#include "ToolableTimeline/DragOperations/ToolableTimelineDragOperation.h"
-
-struct FFrameNumber;
-struct FKeyHandle;
-
-namespace UE::Sequencer
-{
-	class FChannelModel;
-}
+#include "Sections/MovieSceneKeyExemptionsSection.h"
+#include "Templates/Function.h"
+#include "ToolableTimeline/ToolableTimelineUtils.h"
 
 namespace UE::Sequencer::ToolableTimeline
 {
@@ -31,9 +25,14 @@ struct FChannelKeyCache
 	FFrameTime LastDraggedFrameTime;
 
 	FFrameTime LastAppliedFrameTime;
+
+	/** Preserve this key's sub-frame offset instead of snapping it away, so a switch boundary's companion is not rounded
+	 * onto its on-frame partner and collapsed. SnapTranslatedKeyTime and SnapRetimedKeyTime each do it a different way.
+	 * Resolved once per drag by CacheSnapExemptions. */
+	bool bExemptFromSnap = false;
 };
 
-/**  */
+/** Frame time span the changed keys cover, used to grow the section range */
 struct FChannelCacheSectionMinMax
 {
 	FFrameTime Min;
@@ -45,6 +44,8 @@ struct FChannelCacheSectionMinMax
 template <typename TKeyCacheType>
 struct FChannelKeyRangeCache
 {
+	static_assert(TIsDerivedFrom<TKeyCacheType, FChannelKeyCache>::IsDerived, "TKeyCacheType must derive from FChannelKeyCache");
+
 	explicit FChannelKeyRangeCache() = delete;
 
 	explicit FChannelKeyRangeCache(const TViewModelPtr<FChannelModel>& InChannelModel
@@ -62,8 +63,17 @@ struct FChannelKeyRangeCache
 			return;
 		}
 
+		ChannelIdentity = FChannelOwnerIdentity::FromChannel(*InChannelModel);
+
+		// Querying the raw range would also cache the key sitting exactly on an exclusive upper bound
+		const TRange<FFrameNumber> KeyQueryRange = Utils::MakeChannelKeyQueryRange(InFrameRange);
+		if (KeyQueryRange.IsEmpty())
+		{
+			return;
+		}
+
 		TArray<FKeyHandle> KeyHandles;
-		KeyArea->GetKeyHandles(KeyHandles, InFrameRange);
+		KeyArea->GetKeyHandles(KeyHandles, KeyQueryRange);
 		if (KeyHandles.IsEmpty())
 		{
 			return;
@@ -99,6 +109,8 @@ struct FChannelKeyRangeCache
 		{
 			return;
 		}
+
+		ChannelIdentity = FChannelOwnerIdentity::FromChannel(*InChannelModel);
 
 		TSet<FKeyHandle> UniqueKeyHandles;
 		UniqueKeyHandles.Reserve(InKeyHandles.Num());
@@ -155,8 +167,35 @@ struct FChannelKeyRangeCache
 		}
 	}
 
+	/** Flags this channel's sub-frame boundary companion keys so the drag recompute leaves their exact offset
+	 * intact. Reads live section data, so the caller must run it on the game thread. */
+	void CacheSnapExemptions()
+	{
+		const TViewModelPtr<FChannelModel> ChannelModel = WeakChannelModel.Pin();
+		if (!ChannelModel.IsValid())
+		{
+			return;
+		}
+
+		const IMovieSceneKeyExemptionsSection* ExemptSection = nullptr;
+		const FMovieSceneChannel* Channel = nullptr;
+		if (!Utils::GetKeyExemptionContext(ChannelModel->GetSection(), ChannelModel->GetKeyArea(), ExemptSection, Channel))
+		{
+			return;
+		}
+
+		for (TKeyCacheType& CachedKey : KeyCache)
+		{
+			CachedKey.bExemptFromSnap = ExemptSection->ShouldPrevent(
+				EMovieSceneKeyExemptionOperation::KeySnap, Channel, CachedKey.InitialFrameTime.RoundToFrame());
+		}
+	}
+
 	/** Channel model of the key handles */
 	TWeakViewModelPtr<FChannelModel> WeakChannelModel;
+
+	/** Section and channel name the model was built from, so a replaced model can be found again */
+	FChannelOwnerIdentity ChannelIdentity;
 
 	TArray<TKeyCacheType> KeyCache;
 };

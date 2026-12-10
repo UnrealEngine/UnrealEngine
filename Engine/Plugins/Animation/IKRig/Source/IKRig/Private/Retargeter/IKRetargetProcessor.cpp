@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Retargeter/IKRetargetProcessor.h"
 
@@ -11,6 +12,7 @@
 #include "Retargeter/RetargetOps/PelvisMotionOp.h"
 
 #include "Engine/SkeletalMesh.h"
+#include "ProfilingDebugging/CsvProfiler.h"
 #include "Retargeter/RetargetOps/CopyBasePoseOp.h"
 #include "Retargeter/RetargetOps/ScaleSourceOp.h"
 #include "Retargeter/RetargetOps/RetargetCurvesOp.h"
@@ -19,6 +21,8 @@
 #include UE_INLINE_GENERATED_CPP_BY_NAME(IKRetargetProcessor)
 
 DEFINE_STAT(STAT_Anim_RetargetProcessorRun);
+
+CSV_DECLARE_CATEGORY_MODULE_EXTERN(ENGINE_API, Animation);
 
 #define LOCTEXT_NAMESPACE "IKRetargetProcessor"
 
@@ -1280,12 +1284,15 @@ void FIKRetargetProcessor::Initialize(const FRetargetInitParameters& Params)
 	AssetVersionInitializedWith = RetargeterAsset->GetVersion();
 #if WITH_EDITOR
 	RetargeterInitialized.Broadcast();
+	// Force one eval after init (fixed-tick mode)
+	bFixedTickEvalAfterInit = true;
 #endif
 }
 
 TArray<FTransform>& FIKRetargetProcessor::RunRetargeter(const FRetargetRunParameters& Params)
 {
 	SCOPE_CYCLE_COUNTER(STAT_Anim_RetargetProcessorRun);
+	CSV_SCOPED_TIMING_STAT(Animation, IKRetargetProcessorRun);
 
 	if (!ensure(Params.SourceGlobalPose))
 	{
@@ -1327,15 +1334,27 @@ TArray<FTransform>& FIKRetargetProcessor::RunRetargeter(const FRetargetRunParame
 		if (!IsInitialized())
 		{
 			// something went wrong during reinit, bail out and return the input pose
-			return TargetSkeleton.OutputGlobalPose;	
+			return TargetSkeleton.OutputGlobalPose;
 		}
 	}
+	
+#if WITH_EDITOR
+	const bool bFixedTicking = RetargeterAsset && RetargeterAsset->bFixedTickingEnabled;
+	const bool bFrozenCheck = bFixedTicking && !bFixedTickEvalAfterInit;
+	if (bFrozenCheck && Params.DeltaTime <= 0.0f)
+	{
+		return TargetSkeleton.OutputGlobalPose;
+	}
+	// Always reset to false after an eval
+	bFixedTickEvalAfterInit = false;
+#endif //WITH_EDITOR
 	
 	// generate the pose to start retargeting from
 	GenerateBasePoses(*Params.SourceGlobalPose);
 	
 	// run the stack of retargeting operations
-	RunRetargetOps(*Params.SourceGlobalPose, TargetSkeleton.OutputGlobalPose, Params.DeltaTime, Params.LOD);
+	// no quality tier supplied (INDEX_NONE) is the highest quality
+	RunRetargetOps(*Params.SourceGlobalPose, TargetSkeleton.OutputGlobalPose, Params.DeltaTime, Params.LOD, FMath::Max(Params.QualityTier, 0));
 	
 	return TargetSkeleton.OutputGlobalPose;
 }
@@ -1385,7 +1404,8 @@ void FIKRetargetProcessor::RunRetargetOps(
 	const TArray<FTransform>& InSourceGlobalPose,
 	TArray<FTransform>& OutTargetGlobalPose,
 	const double InDeltaTime,
-	const int32 InLOD)
+	const int32 InLOD,
+	const int32 InQualityTier)
 {
 #if WITH_EDITOR
 	// reset op timers for this frame (editor only)
@@ -1398,7 +1418,7 @@ void FIKRetargetProcessor::RunRetargetOps(
 
 	// build a stack of op calls in the correct order
 	TArray<FRetargetOpCall> ExecutionStack;
-	BuildExecutionStack(InLOD, ExecutionStack);
+	BuildExecutionStack(InLOD, InQualityTier, ExecutionStack);
 
 	// run the ops
 	for (FRetargetOpCall& Call : ExecutionStack)
@@ -1434,8 +1454,17 @@ void FIKRetargetProcessor::RunRetargetOps(
 	}
 }
 
-bool FIKRetargetProcessor::ShouldExecuteOp(const FIKRetargetOpBase& InOp, int32 InLOD)
+bool FIKRetargetProcessor::ShouldExecuteOp(
+	const FIKRetargetOpBase& InOp,
+	int32 InLOD,
+	int32 InQualityTier,
+	FIKRetargetOpGateStatus* OutGateStatus)
 {
+	if (OutGateStatus)
+	{
+		*OutGateStatus = FIKRetargetOpGateStatus();
+	}
+
 	if (!InOp.IsEnabled())
 	{
 		return false;
@@ -1445,10 +1474,32 @@ bool FIKRetargetProcessor::ShouldExecuteOp(const FIKRetargetOpBase& InOp, int32 
 		return false;
 	}
 
-	const int32 LODThreshold = InOp.GetSettingsConst()->LODThreshold;
-	if (LODThreshold != INDEX_NONE && InLOD > LODThreshold)
+	// Max LOD and the quality tier range are independent gates: failing ANY one of them skips the op
+	const FIKRetargetOpSettingsBase* Settings = InOp.GetSettingsConst();
+	auto Skip = [OutGateStatus](const EIKRetargetOpGateReason InReason, const int32 InCurrent, const int32 InLimit)
 	{
+		if (OutGateStatus)
+		{
+			OutGateStatus->Reason = InReason;
+			OutGateStatus->Current = InCurrent;
+			OutGateStatus->Limit = InLimit;
+		}
 		return false;
+	};
+
+	// no LOD supplied (INDEX_NONE) behaves like LOD 0, the highest quality
+	const int32 LOD = FMath::Max(InLOD, 0);
+	if (Settings->MaxLOD != INDEX_NONE && LOD > Settings->MaxLOD)
+	{
+		return Skip(EIKRetargetOpGateReason::LODAboveMax, LOD, Settings->MaxLOD);
+	}
+
+	if (!Settings->IsAllowedAtTier(InQualityTier))
+	{
+		const bool bBelowMin = Settings->MinTier != INDEX_NONE && InQualityTier < Settings->MinTier;
+		return bBelowMin
+			? Skip(EIKRetargetOpGateReason::TierBelowMin, InQualityTier, Settings->MinTier)
+			: Skip(EIKRetargetOpGateReason::TierAboveMax, InQualityTier, Settings->MaxTier);
 	}
 
 	return true;
@@ -1479,14 +1530,38 @@ FIKRetargetOpBase* FIKRetargetProcessor::FRetargetOpCall::GetParentOp()
 	return OpEntry->Parent->Op;
 }
 
-void FIKRetargetProcessor::BuildExecutionStack(int32 InLOD, TArray<FRetargetOpCall>& OutStack)
+void FIKRetargetProcessor::BuildExecutionStack(int32 InLOD, int32 InQualityTier, TArray<FRetargetOpCall>& OutStack)
 {
 	OutStack.Reset();
 
 	// 1st pass update bExecute
 	for (FOpEntry& Entry : OpEntries)
 	{
-		Entry.bExecute = ShouldExecuteOp(*Entry.Op, InLOD);
+		FIKRetargetOpGateStatus GateStatus;
+		Entry.bExecute = ShouldExecuteOp(*Entry.Op, InLOD, InQualityTier, &GateStatus);
+#if WITH_EDITOR
+		// remember why the op was skipped so the op stack can show it
+		Entry.Op->GateStatus = GateStatus;
+#endif
+	}
+
+	// An op that is skipped (outside its LOD or tier range, disabled, or under a skipped parent) does not run, so its per-frame state
+	// (filters, previous positions, springs, ...) goes stale. Skipping does not reinitialize the op, so when an op is about to run again
+	// after being skipped, give it the chance to reset that state exactly as it would for a playback reset.
+	for (FOpEntry& Entry : OpEntries)
+	{
+		// a child does not run if any of its parents is skipped
+		bool bWillRun = Entry.bExecute;
+		for (const FOpEntry* Parent = Entry.Parent; bWillRun && Parent; Parent = Parent->Parent)
+		{
+			bWillRun = Parent->bExecute;
+		}
+
+		if (bWillRun && !Entry.bWasExecuting)
+		{
+			Entry.Op->OnPlaybackReset();
+		}
+		Entry.bWasExecuting = bWillRun;
 	}
 
 	// 2nd pass, generate execution order and store in stack

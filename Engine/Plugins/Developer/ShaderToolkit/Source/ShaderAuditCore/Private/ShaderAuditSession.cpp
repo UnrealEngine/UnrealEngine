@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "ShaderAuditSession.h"
 
@@ -104,6 +105,12 @@ void FShaderAuditSession::BuildIndex()
 	TMap<FCompactFullName, int32> MatPathToIdx;
 	TMap<FShaderHash, TSet<int32>> TempShaderMats;
 
+	// Global shaders carry no material path (empty ClassNameAndObjectPath), so they
+	// would all collapse into a single node. Bucket them per shader type instead, under
+	// a synthetic "Global/<ShaderType>" path so each type becomes its own node.
+	static const FName NAME_GlobalShaderClass(TEXT("Global"));
+	TMap<FName, int32> GlobalTypeToIdx;
+
 	const int32 ChunkSize = FMath::Max(1, Num / 20); // 5% increments
 	int32 NextChunk = ChunkSize;
 
@@ -120,9 +127,20 @@ void FShaderAuditSession::BuildIndex()
 		const FStableShaderKeyAndValue& Key = StableShaderKeyAndValueArray[Idx];
 
 		// Assign or find material index
-		int32* ExistingMatIdx = MatPathToIdx.Find(Key.ClassNameAndObjectPath);
 		int32 MatIdx;
-		if (ExistingMatIdx)
+		if (Key.ShaderClass == NAME_GlobalShaderClass)
+		{
+			int32& Slot = GlobalTypeToIdx.FindOrAdd(Key.ShaderType, INDEX_NONE);
+			if (Slot == INDEX_NONE)
+			{
+				Slot = UniqueMaterials.Num();
+				FUniqueMaterial& Mat = UniqueMaterials.AddDefaulted_GetRef();
+				Mat.Path = FString::Printf(TEXT("/Global/%s"), *Key.ShaderType.ToString());
+				Mat.ClassName = TEXT("GlobalShader");
+			}
+			MatIdx = Slot;
+		}
+		else if (int32* ExistingMatIdx = MatPathToIdx.Find(Key.ClassNameAndObjectPath))
 		{
 			MatIdx = *ExistingMatIdx;
 		}
@@ -208,12 +226,12 @@ bool FShaderAuditSession::GetShaderBytecodeInfo(const FShaderHash& Hash, uint8& 
 	return true;
 }
 
-int32 FShaderAuditSession::ReadAllCompressedShaderBlobs(TMap<FShaderHash, TArray<uint8>>& OutBlobs, std::atomic<int32>* OutArchivesDone) const
+int32 FShaderAuditSession::ReadCompressedShaderBlobs(TConstArrayView<FShaderHash> WantedHashes, TMap<FShaderHash, TArray<uint8>>& OutBlobs, std::atomic<int32>* OutArchivesDone) const
 {
 	if (!BytecodeDatabase.IsValid())
 	{
 		return 0;
 	}
 
-	return BytecodeDatabase->ReadAllCompressedBlobs(OutBlobs, OutArchivesDone);
+	return BytecodeDatabase->ReadCompressedBlobs(WantedHashes, OutBlobs, OutArchivesDone);
 }

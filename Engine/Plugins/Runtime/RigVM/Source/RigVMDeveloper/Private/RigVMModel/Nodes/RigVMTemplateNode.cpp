@@ -1,10 +1,12 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "RigVMModel/Nodes/RigVMTemplateNode.h"
 #include "RigVMStringUtils.h"
 #include "RigVMCore/RigVMTemplate.h"
 #include "RigVMModel/RigVMController.h"
 #include "UObject/ObjectSaveContext.h"
+#include "RigVMCore/RigVMScriptErrors.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(RigVMTemplateNode)
 
@@ -519,21 +521,23 @@ bool URigVMTemplateNode::IsResolved() const
 
 bool URigVMTemplateNode::IsFullyUnresolved() const
 {
-	check(GetTemplate());
-
-	if (const FRigVMTemplate* Template = GetTemplate())
+	const FRigVMTemplate* Template = GetTemplate();
+	if (!Template)
 	{
-		for (int32 i=0; i<Template->NumArguments(); ++i)
+		UE_RIGVM_RAISE_SCRIPT_ERROR_OR_ENSURE(FString::Printf(TEXT("Cannot test '%s'. The node does not have a template."), *GetPathName()));
+		return false;
+	}
+
+	for (int32 i=0; i<Template->NumArguments(); ++i)
+	{
+		const FRigVMTemplateArgument* Argument = Template->GetArgument(i);
+		if (!Argument->IsSingleton())
 		{
-			const FRigVMTemplateArgument* Argument = Template->GetArgument(i);
-			if (!Argument->IsSingleton())
+			if (const URigVMPin* Pin = FindPin(Argument->GetName().ToString()))
 			{
-				if (const URigVMPin* Pin = FindPin(Argument->GetName().ToString()))
+				if (!Pin->IsWildCard())
 				{
-					if (!Pin->IsWildCard())
-					{
-						return false;
-					}
+					return false;
 				}
 			}
 		}
@@ -586,7 +590,7 @@ FString URigVMTemplateNode::GetInitialDefaultValueForPin(const FName& InRootPinN
 			
 			if(Factory)
 			{
-				NewDefaultValue = Factory->GetArgumentDefaultValue(Argument->GetName(), TypeIndex);
+				NewDefaultValue = Factory->GetArgumentDefaultValue_NoLock(Argument->GetName(), TypeIndex, RegistryReadLock);
 			}
 			else if(const FRigVMFunction* Permutation = Template->GetPermutation_NoLock(PermutationIndex, RegistryReadLock))
 			{

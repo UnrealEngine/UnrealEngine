@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -48,12 +49,13 @@ class UMaterialExpressionLandscapePhysicalMaterialOutput : public UMaterialExpre
 
 	//~ Begin UMaterialExpression Interface
 	LANDSCAPE_API virtual void GetCaption(TArray<FString>& OutCaptions) const override;
+	UE_DEPRECATED_OVERRIDE(5.5, "Use FExpressionInputIterator instead or GetInput() directly.")
 	LANDSCAPE_API virtual TArrayView<FExpressionInput*> GetInputsView() override;
 	LANDSCAPE_API virtual FExpressionInput* GetInput(int32 InputIndex) override;
 	LANDSCAPE_API virtual FName GetInputName(int32 InputIndex) const override;
 	virtual EMaterialValueType GetInputValueType(int32 InputIndex) override { return MCT_Float; }
 	LANDSCAPE_API virtual int32 Compile(class FMaterialCompiler* Compiler, int32 OutputIndex) override;
-
+	LANDSCAPE_API virtual void Build(MIR::FEmitter& Em) override;
 	//~ End UMaterialExpression Interface
 #endif
 

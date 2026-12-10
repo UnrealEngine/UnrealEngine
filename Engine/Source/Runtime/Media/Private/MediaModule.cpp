@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "IMediaModule.h"
 
@@ -55,7 +56,7 @@ public:
 
 	virtual IMediaClock& GetClock() override
 	{
-		return Clock;
+		return Clock.Get();
 	}
 
 	virtual const TArray<IMediaPlayerFactory*>& GetPlayerFactories() const override
@@ -144,21 +145,25 @@ public:
 
 	virtual void TickPostEngine() override
 	{
+#if PLATFORM_WASM
+		// UE 5.9: the tickables the ticker thread runs elsewhere tick once a frame here (see StartupModule)
+		Ticker.TickOnGameThread();
+#endif
 		{
 			QUICK_SCOPE_CYCLE_COUNTER(STAT_Media_TickFetch);
-			Clock.TickFetch();
+			Clock->TickFetch();
 		}
 
 		{
 			QUICK_SCOPE_CYCLE_COUNTER(STAT_Media_TickRender);
-			Clock.TickRender();
+			Clock->TickRender();
 		}
 	}
 
 	virtual void TickPostRender() override
 	{
 		QUICK_SCOPE_CYCLE_COUNTER(STAT_Media_TickOutput);
-		Clock.TickOutput();
+		Clock->TickOutput();
 	}
 
 	virtual void TickPreEngine() override
@@ -167,11 +172,11 @@ public:
 
 		if (TimeSource.IsValid())
 		{
-			Clock.UpdateTimecode(TimeSource->GetTimecode(), TimecodeLocked);
+			Clock->UpdateTimecode(TimeSource->GetTimecode(), TimecodeLocked);
 		}
 
 		QUICK_SCOPE_CYCLE_COUNTER(STAT_Media_TickInput);
-		Clock.TickInput();
+		Clock->TickInput();
 
 		OnTickPreEngineCompleted.Broadcast();
 	}
@@ -202,10 +207,16 @@ public:
 
 	virtual void StartupModule() override
 	{
+#if PLATFORM_WASM
+		// UE 5.9 (after the large-game web port): no FMediaTicker thread on the web, where every thread is a Worker from a small
+		// pool (the web's thread budget); TickPostEngine ticks the tickables on the game thread, so media keeps working at frame rate
+		TickerThread = nullptr;
+#else
 		if (!IsRunningDedicatedServer())
 		{
 			TickerThread = FRunnableThread::Create(&Ticker, TEXT("FMediaTicker"));
 		}
+#endif
 	}
 
 	virtual void ShutdownModule() override
@@ -231,8 +242,8 @@ private:
 	/** The registered capture device support objects. */
 	TArray<IMediaCaptureSupport*> CaptureSupports;
 
-	/** The media clock. */
-	FMediaClock Clock;
+	/** The module's global media clock, driven from the engine loop. */
+	TSharedRef<FMediaClock, ESPMode::ThreadSafe> Clock = MakeShared<FMediaClock, ESPMode::ThreadSafe>();
 
 	/** Realtime at which frame started. */
 	double FrameStartTime;

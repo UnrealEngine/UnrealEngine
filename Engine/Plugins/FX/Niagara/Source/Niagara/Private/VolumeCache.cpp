@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 	VolumeCache.cpp: UvolumeTexture implementation.
@@ -230,7 +231,7 @@ bool FOpenVDBCacheData::LoadFile(FString Path, int frame)
 
 				OpenVDBGrids.Add(frame, ColorGrid);
 
-				// add total memory usage reported in bytes
+				// add total memory usage in MB
 				TotalMemoryUsage += ColorGrid->memUsage() / 1000000;
 
 				// enqueue 
@@ -271,7 +272,7 @@ bool FOpenVDBCacheData::UnloadFile(int frame)
 {
 	if (OpenVDBGrids.Contains(frame) && OpenVDBGrids[frame] != nullptr)
 	{
-		TotalMemoryUsage -= OpenVDBGrids[frame]->memUsage() / 100000;
+		TotalMemoryUsage -= OpenVDBGrids[frame]->memUsage() / 1000000;
 		OpenVDBGrids[frame] = nullptr;
 		OpenVDBGrids.Remove(frame);
 

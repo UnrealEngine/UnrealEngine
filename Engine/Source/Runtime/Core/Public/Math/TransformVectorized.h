@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -968,6 +969,10 @@ public:
 	}
 	
 	// For low-level VectorRegister programming
+	[[nodiscard]] TPersistentVectorRegisterType<T> GetScale3DRegister() const
+	{
+		return Scale3D;
+	}
 	[[nodiscard]] TPersistentVectorRegisterType<T> GetTranslationRegister() const
 	{
 		return Translation;
@@ -975,6 +980,10 @@ public:
 	[[nodiscard]] TPersistentVectorRegisterType<T> GetRotationRegister() const
 	{
 		return Rotation;
+	}
+	void SetScale3DRegister(TransformVectorRegister InScale3D)
+	{
+		Scale3D = InScale3D;
 	}
 	void SetTranslationRegister(TransformVectorRegister InTranslation)
 	{

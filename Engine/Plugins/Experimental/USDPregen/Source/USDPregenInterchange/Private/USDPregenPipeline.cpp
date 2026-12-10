@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "USDPregenPipeline.h"
 
@@ -158,6 +159,14 @@ namespace UE::USDPregenPipeline::Private
 		// doesn't produce assets we don't care about (worker imports).
 		if (!PregenCtx.AllowedTargetUid.IsEmpty() && TargetUid.GetString() != PregenCtx.AllowedTargetUid)
 		{
+			UE_LOGF(
+				LogUSDPregenPipeline,
+				Verbose,
+				"Skipping factory node '%ls' as its owning target '%ls' is not the allowed target '%ls'",
+				*FactoryNodeUid,
+				*TargetUid.GetString(),
+				*PregenCtx.AllowedTargetUid
+			);
 			bOutShouldDisableNode = true;
 			return;
 		}

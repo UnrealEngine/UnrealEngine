@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "SceneUtils.h"
 #include "HAL/IConsoleManager.h"
@@ -79,6 +80,12 @@ ENGINE_API EAntiAliasingMethod GetDefaultAntiAliasingMethod(const FStaticFeature
 	{
 		static auto* MobileAntiAliasingCvar = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.Mobile.AntiAliasing"));
 		AntiAliasingMethod = EAntiAliasingMethod(FMath::Clamp<int32>(MobileAntiAliasingCvar->GetValueOnAnyThread(), 0, AAM_MAX));
+
+		// The reduced web shader set has no SMAA on the mobile tier (r.Shaders.WebReducedGlobalShaders)
+		if (AntiAliasingMethod == EAntiAliasingMethod::AAM_SMAA && IsWebMobileReducedGlobalShaderPlatform(GetFeatureLevelShaderPlatform(InFeatureLevel)))
+		{
+			AntiAliasingMethod = EAntiAliasingMethod::AAM_TemporalAA;
+		}
 
 		// Disable antialiasing in GammaLDR mode to avoid jittering.
 		if (!IsMobileHDR() && AntiAliasingMethod != EAntiAliasingMethod::AAM_MSAA)

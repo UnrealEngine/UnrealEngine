@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "AudioFormatADPCM.h"
 #include "Misc/AssertionMacros.h"
@@ -373,7 +374,7 @@ namespace ADPCM
 			for (int32 BlockIndex = 0; BlockIndex < NumBlocksPerChannel; ++BlockIndex)
 			{
 				const int16* InputPCMSampleOffset = ChannelPCMSamples + SourceSampleOffset;
-				const int32 NumBlockSamples = (SourceNumSamplesPerChannel * QualityInfo.NumChannels) - SourceSampleOffset;
+				const int32 NumBlockSamples = SourceNumSamplesPerChannel - SourceSampleOffset;
 				uint8* NewlyEncodedADPCMData = EncodedADPCMChannelData + DestDataOffset;
 
 				EncodeBlock(InputPCMSampleOffset, SourceSampleStride, NumBlockSamples, BlockSize, NewlyEncodedADPCMData);

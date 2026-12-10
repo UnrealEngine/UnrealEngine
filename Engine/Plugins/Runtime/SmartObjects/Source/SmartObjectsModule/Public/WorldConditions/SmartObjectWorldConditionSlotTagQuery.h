@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -22,7 +23,7 @@ struct FSmartObjectWorldConditionSlotTagQueryState
 	FDelegateHandle DelegateHandle;
 };
 
-USTRUCT(meta=(DisplayName="Match Runtime Slot Tags"))
+USTRUCT(meta=(DisplayName="Match Runtime Slot Tags", PythonType))
 struct FSmartObjectWorldConditionSlotTagQuery : public FSmartObjectWorldConditionBase
 {
 	GENERATED_BODY()

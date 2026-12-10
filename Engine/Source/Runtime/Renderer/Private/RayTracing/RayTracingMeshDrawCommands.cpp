@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 	MeshPassProcessor.cpp: 
@@ -12,26 +13,31 @@
 
 #if RHI_RAYTRACING
 
-void FDynamicRayTracingMeshCommandContext::FinalizeCommand(FRayTracingMeshCommand& RayTracingMeshCommand)
+void EmitDynamicRayTracingShaderBindings(
+	const FDynamicRayTracingMeshCommandStorage& CommandStorage,
+	int32 BaseCommandIndex,
+	int32 NumCommands,
+	const FRHIRayTracingGeometry* RayTracingGeometry,
+	bool bDynamicRayTracingGeometry,
+	const FRayTracingSBTAllocation& SBTAllocation,
+	FRayTracingShaderBindingDataOneFrameArray& OutShaderBindings)
 {
-	check(GeometrySegmentIndex == RayTracingMeshCommand.GeometrySegmentIndex);
-
-	if (SBTAllocation)
+	for (int32 CommandIndex = 0; CommandIndex < NumCommands; ++CommandIndex)
 	{
-		if (SBTAllocation->HasLayer(ERayTracingShaderBindingLayer::Base))
+		const FRayTracingMeshCommand& RayTracingMeshCommand = CommandStorage[BaseCommandIndex + CommandIndex];
+
+		if (SBTAllocation.HasLayer(ERayTracingShaderBindingLayer::Base))
 		{
 			const bool bHidden = RayTracingMeshCommand.bDecal;
-			const uint32 RecordIndex = SBTAllocation->GetRecordIndex(ERayTracingShaderBindingLayer::Base, RayTracingMeshCommand.GeometrySegmentIndex);
-			FRayTracingShaderBindingData ShaderBinding(&RayTracingMeshCommand, RayTracingGeometry, bDynamicRayTracingGeometry, RecordIndex, ERayTracingLocalShaderBindingType::Transient, bHidden);
-			ShaderBindings.Add(ShaderBinding);
+			const uint32 RecordIndex = SBTAllocation.GetRecordIndex(ERayTracingShaderBindingLayer::Base, RayTracingMeshCommand.GeometrySegmentIndex);
+			OutShaderBindings.Add(FRayTracingShaderBindingData(&RayTracingMeshCommand, RayTracingGeometry, bDynamicRayTracingGeometry, RecordIndex, ERayTracingLocalShaderBindingType::Transient, bHidden));
 		}
 
-		if (SBTAllocation->HasLayer(ERayTracingShaderBindingLayer::Decals))
+		if (SBTAllocation.HasLayer(ERayTracingShaderBindingLayer::Decals))
 		{
 			const bool bHidden = !RayTracingMeshCommand.bDecal;
-			const uint32 RecordIndex = SBTAllocation->GetRecordIndex(ERayTracingShaderBindingLayer::Decals, RayTracingMeshCommand.GeometrySegmentIndex);
-			FRayTracingShaderBindingData ShaderBinding(&RayTracingMeshCommand, RayTracingGeometry, bDynamicRayTracingGeometry, RecordIndex, ERayTracingLocalShaderBindingType::Transient, bHidden);
-			ShaderBindings.Add(ShaderBinding);
+			const uint32 RecordIndex = SBTAllocation.GetRecordIndex(ERayTracingShaderBindingLayer::Decals, RayTracingMeshCommand.GeometrySegmentIndex);
+			OutShaderBindings.Add(FRayTracingShaderBindingData(&RayTracingMeshCommand, RayTracingGeometry, bDynamicRayTracingGeometry, RecordIndex, ERayTracingLocalShaderBindingType::Transient, bHidden));
 		}
 	}
 }
@@ -93,16 +99,27 @@ bool FRayTracingMeshCommand::IsUsingNaniteRayTracing() const
 
 void FRayTracingMeshCommand::UpdateFlags(FRayTracingCachedMeshCommandFlags& Flags) const
 {
-	Flags.InstanceMask |= InstanceMask;
+	const bool bAlphaMaskedNotDithered = bAlphaMasked && !bDitherMasked;
+
 	Flags.bAllSegmentsOpaque &= bOpaque;
+	Flags.bAnySegmentsOpaque |= bOpaque;
+	Flags.bAnySegmentsAlphaMasked |= bAlphaMaskedNotDithered;
+	Flags.bAnySegmentsDitherMasked |= bDitherMasked;
+	Flags.bAllSegmentsTranslucent &= bIsTranslucent;
+	Flags.bAnySegmentsTranslucent |= bIsTranslucent;
 	Flags.bAllSegmentsCastShadow &= bCastRayTracedShadows;
 	Flags.bAnySegmentsCastShadow |= bCastRayTracedShadows;
+	if (bCastRayTracedShadows)
+	{
+		Flags.bAnySegmentsOpaqueCastShadow |= bOpaque;
+		Flags.bAnySegmentsAlphaMaskedCastShadow |= bAlphaMaskedNotDithered;
+		Flags.bAnySegmentsDitherMaskedCastShadow |= bDitherMasked;
+		Flags.bAnySegmentsTranslucentCastShadow |= bIsTranslucent;
+	}
 	Flags.bAnySegmentsDecal |= bDecal;
 	Flags.bAllSegmentsDecal &= bDecal;
 	Flags.bTwoSided |= bTwoSided;
 	Flags.bIsSky |= bIsSky;
-	Flags.bAllSegmentsTranslucent &= bIsTranslucent;
-	Flags.bAllSegmentsReverseCulling &= bReverseCulling;
 }
 
 void FRayTracingShaderCommand::SetRayTracingShaderBindings(

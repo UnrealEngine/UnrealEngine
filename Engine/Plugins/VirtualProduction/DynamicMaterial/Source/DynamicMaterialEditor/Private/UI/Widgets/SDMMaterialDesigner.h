@@ -1,10 +1,11 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
 #include "Widgets/SCompoundWidget.h"
 
-#include "UI/Utils/DMWidgetSlot.h"
+#include "DynamicMaterialEditor/Private/UI/Utils/DMWidgetSlot.h"
 
 class AActor;
 class SBox;
@@ -33,7 +34,7 @@ public:
 	void Construct(const FArguments& InArgs);
 
 	/** Open specific types of objects. */
-	bool OpenMaterialModelBase(UDynamicMaterialModelBase* InMaterialModelBase);
+	DLLEXPORT bool OpenMaterialModelBase(UDynamicMaterialModelBase* InMaterialModelBase);
 
 	bool OpenMaterialInstance(UDynamicMaterialInstance* InMaterialInstance);
 
@@ -57,7 +58,7 @@ public:
 	void OnActorSelected(AActor* InActor);
 
 	/** Getters */
-	UDynamicMaterialModelBase* GetOriginalMaterialModelBase() const;
+	DLLEXPORT UDynamicMaterialModelBase* GetOriginalMaterialModelBase() const;
 
 	//~ Begin SWidget
 	virtual void Tick(const FGeometry& InAllottedGeometry, const double InCurrentTime, const float InDeltaTime) override;

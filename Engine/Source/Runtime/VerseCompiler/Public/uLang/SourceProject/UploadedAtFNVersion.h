@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 #pragma once
 
 #include <cstdint>
@@ -74,5 +75,6 @@ namespace VerseFN
         inline bool EnableCastableConcreteSubtype(const uint32_t CurrentVersion) { return CurrentVersion >= 4000; }
         inline bool EnforceEffects(const uint32_t CurrentVersion) { return CurrentVersion >= 4000; }
         inline bool EnableFirstMacro(const uint32_t CurrentVersion) { return CurrentVersion >= 4100; }
+        inline bool DisallowMutableFieldsInParameterInterfaces(const uint32_t CurrentVersion) { return CurrentVersion >= 4100; }
     }
 }

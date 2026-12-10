@@ -1,10 +1,12 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
 #include "Editor/IPCGEditorModule.h"
 
 #include "PCGGraphExecutionStateInterface.h"
+#include "ChangeTracking/PCGEditorToolTracker.h"
 #include "DeltaViewportExtensions/PCGDeltaViewportExtension.h"
 #include "DeltaVisualizations/PCGDeltaVisualizationRegistry.h"
 
@@ -14,6 +16,7 @@
 #include "Containers/Ticker.h"
 #include "Modules/ModuleInterface.h"
 #include "Toolkits/AssetEditorToolkit.h"
+#include "ToolsetCore/ToolsetRegistration.h"
 
 class FPCGLoadDataAssetChangeTracker;
 class FPCGManualEditPanelManager;
@@ -55,6 +58,9 @@ public:
 	static FPCGDeltaVisualizationRegistry& GetMutableDeltaVisualizationRegistry();
 	static const FPCGDeltaViewportExtensionRegistry& GetConstDeltaViewportExtensionRegistry();
 	static FPCGDeltaViewportExtensionRegistry& GetMutableDeltaViewportExtensionRegistry();
+
+	PCGEDITOR_API static const FPCGEditorToolTracker& GetConstEditorToolTracker();
+	PCGEDITOR_API static FPCGEditorToolTracker& GetMutableEditorToolTracker();
 
 	DECLARE_DERIVED_EVENT(FPCGEditorModule, IPCGEditorModule::FPermissionModeChanged, FPermissionModeChanged);
 	virtual FPermissionModeChanged& OnPermissionModeChanged() override { return PermissionModeChangedEvent; }
@@ -139,10 +145,15 @@ protected:
 
 	TUniquePtr<FPCGLoadDataAssetChangeTracker> LoadDataAssetChangeTracker;
 
+	FPCGEditorToolTracker EditorToolTracker;
+
 	TArray<FName> VisualizersToUnregisterOnShutdown;
 
 	TUniquePtr<FPCGManualEditPanelManager> ManualEditPanelManager;
 
 	FPCGDeltaVisualizationRegistry DeltaVisualizationRegistry;
 	FPCGDeltaViewportExtensionRegistry DeltaViewportExtensionRegistry;
+
+private:
+	TOptional<UE::Toolset::FToolsetRegistration> ScriptingToolsetRegistration;
 };

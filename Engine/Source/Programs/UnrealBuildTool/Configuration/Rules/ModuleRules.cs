@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 using System;
 using System.Collections.Concurrent;
@@ -64,6 +65,23 @@ namespace UnrealBuildTool
 		/// Created by an Epic internal user
 		/// </summary>
 		InternalUser
+	}
+
+	/// <summary>
+	/// Indicates if VNI will generate code for the module.
+	/// </summary>
+	public enum VerseVNI
+	{
+
+		/// <summary>
+		/// VNI will generate code for verse types
+		/// </summary>
+		Enabled,
+
+		/// <summary>
+		/// UHT will be used exclusively to generate verse types
+		/// </summary>
+		Disabled,
 	}
 
 	/// <summary>
@@ -853,6 +871,12 @@ namespace UnrealBuildTool
 		public bool bTreatAsEngineModule { get; set; }
 
 		/// <summary>
+		/// When set and the target is using a monolithic shared build environment, this module is compiled as a project module placing its intermediates under the project directory.
+		/// On an installed engine, a target with a project compiles it from source.
+		/// </summary>
+		public bool bCompileAsProjectModuleForSharedMonolithic { get; set; }
+
+		/// <summary>
 		/// List of files that will be generated for this module. Entries in list are (FileName, FileContent)
 		/// </summary>
 		public Dictionary<string, IEnumerable<string>> FilesToGenerate { get; } = [];
@@ -998,13 +1022,18 @@ namespace UnrealBuildTool
 		/// See https://learn.microsoft.com/en-us/cpp/code-quality/using-the-cpp-core-guidelines-checkers
 		/// This will add a large number of warnings by default. It's recommended to use StaticAnalyzerRulesets if this is enabled.
 		/// </summary>
-		public bool bStaticAnalyzerExtensions { get; set; }
+		public bool bStaticAnalyzerExtensions
+		{
+			get => !bDisableStaticAnalysis && (bStaticAnalyzerExtensionsPrivate ?? Target.bStaticAnalyzerExtensions);
+			set => bStaticAnalyzerExtensionsPrivate = value;
+		}
+		bool? bStaticAnalyzerExtensionsPrivate = null;
 
 		/// <summary>
 		/// The static analyzer rulesets that should be used to filter warnings. This is only supported for MSVC.
 		/// See https://learn.microsoft.com/en-us/cpp/code-quality/using-rule-sets-to-specify-the-cpp-rules-to-run
 		/// </summary>
-		public HashSet<FileReference> StaticAnalyzerRulesets = [];
+		public HashSet<FileReference> StaticAnalyzerRulesets { get; } = [];
 
 		/// <summary>
 		/// The static analyzer checkers that should be enabled rather than the defaults. This is only supported for Clang.
@@ -1249,6 +1278,11 @@ namespace UnrealBuildTool
 		public bool bMinimizeGeneratedIncludes = false;
 
 		/// <summary>
+		/// Force-keep Comment/ToolTip metadata in shipping-editor builds
+		/// </summary>
+		public bool bForcePreserveMetaDataInShippingEditor = false;
+
+		/// <summary>
 		/// List of modules names (no path needed) with header files that our module's public headers needs access to, but we don't need to "import" or link against.
 		/// </summary>
 		public List<string> PublicIncludePathModuleNames = [];
@@ -1450,6 +1484,25 @@ namespace UnrealBuildTool
 		public bool? bRequiresImplementModule { get; set; }
 
 		/// <summary>
+		/// The module's headers stay visible to its dependents and to UHT (its generated headers are written, so code that includes
+		/// them compiles), but none of its source or generated code is compiled or linked into this target, and the binary does not
+		/// require its IMPLEMENT_MODULE. Lets a target leave out the code of a module that other modules only include headers of.
+		/// Every remaining reference to the module's code is an unresolved symbol at link time.
+		/// The module has no IMPLEMENT_MODULE, so nothing may load it by name. UBT refuses the option in a modular target, for a module a
+		/// plugin or the project descriptor lists with a LoadingPhase other than None, and for one another module lists in
+		/// DynamicallyLoadedModuleNames. Loads it cannot see (FModuleManager::LoadModule calls, /Script/ paths in content or config) fail
+		/// at run time, not at link time.
+		/// </summary>
+		public bool bSkipCompilation = false;
+
+		/// <summary>
+		/// Directories, relative to the module directory, whose sources and headers this target neither compiles nor gives to UHT
+		/// (for example a plugin's integration with a module the target does not link). Their files are still listed for the
+		/// makefile's up-to-date checks, so the makefile stays valid.
+		/// </summary>
+		public List<string> SkipSourceDirectories = [];
+
+		/// <summary>
 		/// Module can provide ExtraRootPath. This will be part of the rootpaths table and is needed if module is using paths outside normal environment
 		/// Id should be the same for all extra roots with the same path otherwise we can end up with cache misses that could be cache hits
 		/// Make sure path is as long as possible. I.e, don't use "Program Files" as root path but rather "Program Files/MyProgram"
@@ -1465,6 +1518,18 @@ namespace UnrealBuildTool
 		/// Visibility of Verse code in this module's Source/Verse folder
 		/// </summary>
 		public VerseScope VerseScope { get; private set; } = VerseScope.PublicUser;
+		
+		/// <summary>
+		/// An alternative unique-to-build name to be used for any user-visible purpose for the Verse package(s)
+		/// associated with this Unreal module.  This name does not affect any actual Verse semantics and is purely an
+		/// implementation detail. This will be required to be set in a future release.
+		/// </summary>
+		public string? VerseModulePublicName { get; private set; }
+
+		/// <summary>
+		/// If true, non-imported native types will require VNI generated code.  Otherwise UHT generated code will be needed.
+		/// </summary>
+		public bool VerseEnableVNI { get; private set; } = true;
 
 		/// <summary>
 		/// Whether this module qualifies included headers from other modules relative to the root of their 'Public' folder. This reduces the number
@@ -1643,10 +1708,23 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Setup this module for Verse
 		/// </summary>
-		public void SetupVerse(string versePath, VerseScope verseScope)
+		public void SetupVerse(string versePath, VerseScope verseScope, string? publicName = null, VerseVNI verseVNI = VerseVNI.Enabled)
 		{
 			VersePath = versePath;
 			VerseScope = verseScope;
+			VerseModulePublicName = publicName;
+			VerseEnableVNI = verseVNI == VerseVNI.Enabled;
+			SetupVerse();
+		}
+
+		/// <summary>
+		/// Setup this module for Verse
+		/// </summary>
+		public void SetupVerse(string versePath, VerseScope verseScope, VerseVNI verseVNI)
+		{
+			VersePath = versePath;
+			VerseScope = verseScope;
+			VerseEnableVNI = verseVNI == VerseVNI.Enabled;
 
 			SetupVerse();
 		}
@@ -2001,12 +2079,31 @@ namespace UnrealBuildTool
 			}
 		}
 
+		/// <summary>
+		/// Additional setup for implicit test modules.
+		/// </summary>
+		public virtual void PrepareModuleForImplicitTests(TestModuleRules TestModule)
+		{
+			// Implement in sublcasses as needed
+		}
+
 		internal bool IsTestModule => bIsTestModuleOverride ?? false;
 
 		/// <summary>
 		/// Whether this is a low level tests module.
 		/// </summary>
 		protected bool? bIsTestModuleOverride { get; set; }
+
+		/// <summary>
+		/// Gets or sets a value indicating whether the tests folder should always be included.
+		/// </summary>
+		public bool bForceIncludeTestsFolder
+		{
+			get => bForceIncludeTestsFolderPrivate ?? Target.IncludeTestsFolder;
+			set => bForceIncludeTestsFolderPrivate = value;
+		}
+
+		private bool? bForceIncludeTestsFolderPrivate;
 
 		/// <summary>
 		/// Returns the module directory for a given subclass of the module (platform extensions add subclasses of ModuleRules to add in platform-specific settings)

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 	ScriptMacros.h: Kismet VM execution engine.
@@ -50,6 +51,10 @@ enum {MAX_VARIABLE_SIZE = 0x0FFF };
 
 #define PARAM_PASSED_BY_REF_ZEROED(ParamName, PropertyType, ParamType)																					\
 	UE_REMOVE_OPTIONAL_PARENS(ParamType) ParamName##Temp = (UE_REMOVE_OPTIONAL_PARENS(ParamType))0;														\
+	UE_REMOVE_OPTIONAL_PARENS(ParamType)& ParamName = Stack.StepCompiledInRef<PropertyType, UE_REMOVE_OPTIONAL_PARENS(ParamType)>(&ParamName##Temp);
+
+#define PARAM_PASSED_BY_REF_INITED(ParamName, PropertyType, ParamType, ...)																				\
+	UE_REMOVE_OPTIONAL_PARENS(ParamType) ParamName##Temp{__VA_ARGS__};																					\
 	UE_REMOVE_OPTIONAL_PARENS(ParamType)& ParamName = Stack.StepCompiledInRef<PropertyType, UE_REMOVE_OPTIONAL_PARENS(ParamType)>(&ParamName##Temp);
 
 #define P_GET_PROPERTY(PropertyType, ParamName)																											\
@@ -120,32 +125,34 @@ enum {MAX_VARIABLE_SIZE = 0x0FFF };
 #define P_GET_OBJECTPTR_REF(ElementType,ParamName)	PARAM_PASSED_BY_REF(ParamName, FObjectPropertyBase, TObjectPtr<ElementType>)
 
 #define P_GET_VERSETYPE(ParamName)					PARAM_PASSED_BY_VAL_INITED(ParamName, FObjectPropertyBase, verse::type, Verse::EDefaultConstructNativeType::UnsafeDoNotUse)
-#define P_GET_VERSETYPE_REF(ParamName)				PARAM_PASSED_BY_REF(ParamName, FObjectPropertyBase, verse::type)
+#define P_GET_VERSETYPE_REF(ParamName)				PARAM_PASSED_BY_REF_INITED(ParamName, FObjectPropertyBase, verse::type, Verse::EDefaultConstructNativeType::UnsafeDoNotUse)
 
 #define P_GET_VERSESUBTYPE(ElementType, ParamName)		PARAM_PASSED_BY_VAL_INITED(ParamName, FObjectPropertyBase, verse::subtype<ElementType>, Verse::EDefaultConstructNativeType::UnsafeDoNotUse)
-#define P_GET_VERSESUBTYPE_REF(ElementType, ParamName)	PARAM_PASSED_BY_REF(ParamName, FObjectPropertyBase, verse::subtype<ElementType>)
+#define P_GET_VERSESUBTYPE_REF(ElementType, ParamName)	PARAM_PASSED_BY_REF_INITED(ParamName, FObjectPropertyBase, verse::subtype<ElementType>, Verse::EDefaultConstructNativeType::UnsafeDoNotUse)
 
 #define P_GET_VERSECASTABLETYPE(ParamName)			PARAM_PASSED_BY_VAL_INITED(ParamName, FObjectPropertyBase, verse::castable_type, Verse::EDefaultConstructNativeType::UnsafeDoNotUse)
-#define P_GET_VERSECASTABLETYPE_REF(ParamName)		PARAM_PASSED_BY_REF(ParamName, FObjectPropertyBase, verse::castable_type)
+#define P_GET_VERSECASTABLETYPE_REF(ParamName)		PARAM_PASSED_BY_REF_INITED(ParamName, FObjectPropertyBase, verse::castable_type, Verse::EDefaultConstructNativeType::UnsafeDoNotUse)
 
 #define P_GET_VERSECASTABLESUBTYPE(ElementType, ParamName)		PARAM_PASSED_BY_VAL_INITED(ParamName, FObjectPropertyBase, verse::castable_subtype<ElementType>, Verse::EDefaultConstructNativeType::UnsafeDoNotUse)
-#define P_GET_VERSECASTABLESUBTYPE_REF(ElementType, ParamName)	PARAM_PASSED_BY_REF(ParamName, FObjectPropertyBase, verse::castable_subtype<ElementType>)
+#define P_GET_VERSECASTABLESUBTYPE_REF(ElementType, ParamName)	PARAM_PASSED_BY_REF_INITED(ParamName, FObjectPropertyBase, verse::castable_subtype<ElementType>, Verse::EDefaultConstructNativeType::UnsafeDoNotUse)
 
 #define P_GET_VERSECONCRETETYPE(ParamName)			PARAM_PASSED_BY_VAL_INITED(ParamName, FObjectPropertyBase, verse::concrete_type, Verse::EDefaultConstructNativeType::UnsafeDoNotUse)
-#define P_GET_VERSECONCRETETYPE_REF(ParamName)		PARAM_PASSED_BY_REF(ParamName, FObjectPropertyBase, verse::concrete_type)
+#define P_GET_VERSECONCRETETYPE_REF(ParamName)		PARAM_PASSED_BY_REF_INITED(ParamName, FObjectPropertyBase, verse::concrete_type, Verse::EDefaultConstructNativeType::UnsafeDoNotUse)
 
 #define P_GET_VERSECONCRETESUBTYPE(ElementType, ParamName)		PARAM_PASSED_BY_VAL_INITED(ParamName, FObjectPropertyBase, verse::concrete_subtype<ElementType>, Verse::EDefaultConstructNativeType::UnsafeDoNotUse)
-#define P_GET_VERSECONCRETESUBTYPE_REF(ElementType, ParamName)	PARAM_PASSED_BY_REF(ParamName, FObjectPropertyBase, verse::concrete_subtype<ElementType>)
+#define P_GET_VERSECONCRETESUBTYPE_REF(ElementType, ParamName)	PARAM_PASSED_BY_REF_INITED(ParamName, FObjectPropertyBase, verse::concrete_subtype<ElementType>, Verse::EDefaultConstructNativeType::UnsafeDoNotUse)
 
 #define P_GET_VERSECASTABLECONCRETETYPE(ParamName)			PARAM_PASSED_BY_VAL_INITED(ParamName, FObjectPropertyBase, verse::castable_concrete_type, Verse::EDefaultConstructNativeType::UnsafeDoNotUse)
-#define P_GET_VERSECASTABLECONCRETETYPE_REF(ParamName)		PARAM_PASSED_BY_REF(ParamName, FObjectPropertyBase, verse::castable_concrete_type)
+#define P_GET_VERSECASTABLECONCRETETYPE_REF(ParamName)		PARAM_PASSED_BY_REF_INITED(ParamName, FObjectPropertyBase, verse::castable_concrete_type, Verse::EDefaultConstructNativeType::UnsafeDoNotUse)
 
 #define P_GET_VERSECASTABLECONCRETESUBTYPE(ElementType, ParamName)		PARAM_PASSED_BY_VAL_INITED(ParamName, FObjectPropertyBase, verse::castable_concrete_subtype<ElementType>, Verse::EDefaultConstructNativeType::UnsafeDoNotUse)
-#define P_GET_VERSECASTABLECONCRETESUBTYPE_REF(ElementType, ParamName)	PARAM_PASSED_BY_REF(ParamName, FObjectPropertyBase, verse::castable_concrete_subtype<ElementType>)
+#define P_GET_VERSECASTABLECONCRETESUBTYPE_REF(ElementType, ParamName)	PARAM_PASSED_BY_REF_INITED(ParamName, FObjectPropertyBase, verse::castable_concrete_subtype<ElementType>, Verse::EDefaultConstructNativeType::UnsafeDoNotUse)
 
+#define P_GET_VERSEVALUE(ParamName)					PARAM_PASSED_BY_VAL_INITED(ParamName, FVerseValueProperty, FVerseValue, FVerseValue::EConstruct::UninitializedValue);
+#define P_GET_VERSEVALUE_REF(ParamName)				PARAM_PASSED_BY_REF_INITED(ParamName, FVerseValueProperty, FVerseValue, FVerseValue::EConstruct::UninitializedValue);
 
 #define P_GET_INTERFACEINSTANCE(ElementType, ParamName)		PARAM_PASSED_BY_VAL_INITED(ParamName, FObjectPropertyBase, TInterfaceInstance<ElementType>, EDefaultConstructNonNullPtr::Uninitialized)
-#define P_GET_INTERFACEINSTANCE_REF(ElementType, ParamName)	PARAM_PASSED_BY_REF(ParamName, FObjectPropertyBase, TInterfaceInstance<ElementType>)
+#define P_GET_INTERFACEINSTANCE_REF(ElementType, ParamName)	PARAM_PASSED_BY_REF_INITED(ParamName, FObjectPropertyBase, TInterfaceInstance<ElementType>, EDefaultConstructNonNullPtr::Uninitialized)
 
 #define P_GET_TOPTIONAL(ElementType,ParamName)		PARAM_PASSED_BY_VAL(ParamName, FOptionalProperty, TOptional<ElementType>)
 #define P_GET_TOPTIONAL_REF(ElementType,ParamName)	PARAM_PASSED_BY_REF(ParamName, FOptionalProperty, TOptional<ElementType>)

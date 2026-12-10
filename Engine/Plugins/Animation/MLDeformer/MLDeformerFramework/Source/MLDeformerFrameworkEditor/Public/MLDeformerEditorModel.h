@@ -1,6 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
+
+#include "MLDeformerTrainingControl.h"
 
 #include "CoreTypes.h"
 #include "UObject/GCObject.h"
@@ -167,6 +170,24 @@ namespace UE::MLDeformer
 		 * @return The training result.
 		 */
 		UE_API virtual ETrainingResult Train();
+		/** Replace authoring masks with defaults for a hierarchy depth. Generated model payload is unaffected. */
+		virtual bool RegenerateDefaultMasks(int32 HierarchyDepth)
+		{
+			return false;
+		}
+
+	private:
+		TSharedPtr<FMLDeformerTrainingControl> TrainingControl;
+	public:
+		void SetTrainingControl(TSharedPtr<FMLDeformerTrainingControl> InControl)
+		{
+			TrainingControl = MoveTemp(InControl);
+		}
+		TSharedPtr<FMLDeformerTrainingControl> GetTrainingControl() const
+		{
+			return TrainingControl;
+		}
+
 
 		// Optional overrides.
 		/**
@@ -757,7 +778,7 @@ namespace UE::MLDeformer
 		 * {
 		 *     TrainingModel->Init(this);
 		 *     TrainingModel->UpdateAvailableDevices();
-		 *     TrainingModel->ConditionalBeginDestroy();
+		 *     TrainingModel->MarkAsGarbage();
 		 * }
 		 * </code>
 		 * 
@@ -1261,8 +1282,14 @@ namespace UE::MLDeformer
 		// This will trigger the Python class train function to be called.
 		EditorModel->TriggerInputAssetChanged(false);
 		TrainingModelClass* TrainingModel = Cast<TrainingModelClass>(TrainingModels.Last()->GetDefaultObject());
+		if (!TrainingModel)
+		{
+			return ETrainingResult::FailPythonError;
+		}
 		TrainingModel->Init(EditorModel);
+		TrainingModel->SetTrainingControl(EditorModel->GetTrainingControl());
 		const int32 ReturnCode = TrainingModel->Train();
+		TrainingModel->Release();
 		return static_cast<ETrainingResult>(ReturnCode);
 	}
 }	// namespace UE::MLDeformer

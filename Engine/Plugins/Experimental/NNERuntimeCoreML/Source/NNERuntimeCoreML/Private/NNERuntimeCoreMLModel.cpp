@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #ifdef WITH_NNE_RUNTIME_COREML
 
@@ -7,6 +8,7 @@
 #include "CoreMinimal.h"
 #include "HAL/PlatformFileManager.h"
 #include "HAL/PlatformMisc.h"
+#include "HAL/FileManager.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
 #include "NNEModelData.h"
@@ -31,6 +33,10 @@
 @end
 
 @implementation CoreMLInputWrapper
+- (void)dealloc {
+	[_featureByNames release];
+	[super dealloc];
+}
 - (NSSet<NSString*>*) featureNames {
 	NSSet* set = [NSSet setWithArray:_featureByNames.allKeys];
 	return set;
@@ -131,7 +137,9 @@ namespace Detail
 			case ENNETensorDataType::Float:		return MLMultiArrayDataTypeFloat32;
 			case ENNETensorDataType::Double:	return MLMultiArrayDataTypeFloat64;
 			default:
-				unimplemented();
+				// This function should only ever be called with the result of GetTypeFromMultiArrayDataType(),
+				// therefore all cases should be covered.
+				checkNoEntry();
 				return MLMultiArrayDataTypeFloat32;
 		}
 	}
@@ -146,15 +154,15 @@ namespace Detail
 		return Data;
 	}
 
-	bool GetTensorDescAndFeatureNamesFromMLDescription(TArray<NNE::FTensorDesc>& TensorDescs,
-										TArray<FString>& FeatureNames,
-										const NSDictionary<NSString* ,MLFeatureDescription *>* FeatureDictionary, 
-										const bool AreUndefinedShapesAnError, 
-										const FString& Context)
+	bool GetTensorDescFromMLDescription(
+		TArray<NNE::FTensorDesc>& OutTensorDescs,
+		bool& bOutAllTensorDescsValid,
+		const NSDictionary<NSString* ,MLFeatureDescription *>* FeatureDictionary, 
+		const bool AreUndefinedShapesAnError, 
+		const FString& Context)
 	{
-		TensorDescs.Reset();
-		FeatureNames.Reset();
-		bool AllTensorDescsValid = true;
+		OutTensorDescs.Reset();
+		bOutAllTensorDescsValid = true;
 		
 		if (FeatureDictionary == nullptr)
 		{
@@ -170,50 +178,103 @@ namespace Detail
 			if (FeatureDescription.optional)
 			{
 				UE_LOGF(LogNNERuntimeCoreML, Error, "Optional feature are not supported but %ls feature %ls is optional.", *Context, *FeatureName);
-				TensorDescs.Reset();
-				FeatureNames.Reset();
+				OutTensorDescs.Reset();
 				return false;
 			}
 			if (FeatureDescription.type != MLFeatureTypeMultiArray)
 			{
 				UE_LOGF(LogNNERuntimeCoreML, Error, "Plugin is experimental: Only MultiArray are supported at the moment but %ls feature %ls is not", *Context, *FeatureName);
-				TensorDescs.Reset();
-				FeatureNames.Reset();
+				OutTensorDescs.Reset();
 				return false;
 			}
-			
-			if (FeatureDescription.multiArrayConstraint.shape.count != 0)
+
+			TArray<int32, TInlineAllocator<NNE::FTensorShape::MaxRank>> SymbolicShapeData;
+			MLMultiArrayShapeConstraint* ShapeConstraint = FeatureDescription.multiArrayConstraint.shapeConstraint;
+			bool bShapeFound = false;
+			switch(ShapeConstraint.type)
 			{
-				const TArray<int32, TInlineAllocator<NNE::FTensorShape::MaxRank>> SymbolicShapeData = GetShapeDataFromNSArray<int32>(FeatureDescription.multiArrayConstraint.shape);
-				const ENNETensorDataType DataType = GetTypeFromMultiArrayDataType(FeatureDescription.multiArrayConstraint.dataType);
-				const NNE::FSymbolicTensorShape SymbolicShape = NNE::FSymbolicTensorShape::Make(SymbolicShapeData);
-				const NNE::FTensorDesc SymbolicTensor = NNE::FTensorDesc::Make(FeatureName, SymbolicShape, DataType);
-				
-				TensorDescs.Emplace(SymbolicTensor);
+				case MLMultiArrayShapeConstraintTypeEnumerated:
+				{
+					NSArray<NSArray<NSNumber*>*>* EnumeratedShapes = ShapeConstraint.enumeratedShapes;
+					if (EnumeratedShapes.count == 0)
+					{
+						break;
+					}
+					SymbolicShapeData = GetShapeDataFromNSArray<int32>(EnumeratedShapes[0]);
+					for(NSArray<NSNumber*>* Shape in EnumeratedShapes)
+					{
+						const int32 Rank = static_cast<int32>(Shape.count);
+						if (Rank != SymbolicShapeData.Num())
+						{
+							UE_LOGF(LogNNERuntimeCoreML, Error, "The enumeratedShapes of %ls feature %ls have different number of dimensions, which is not supported", *Context, *FeatureName);
+							OutTensorDescs.Reset();
+							return false;
+						}
+						for(int32 RankIndex = 0; RankIndex < Rank; ++RankIndex)
+						{
+							if(SymbolicShapeData[RankIndex] != static_cast<int32>(Shape[RankIndex].intValue))
+							{
+								SymbolicShapeData[RankIndex] = -1;
+							}
+						}
+					}
+					bShapeFound = true;
+				}
+					break;
+				case MLMultiArrayShapeConstraintTypeRange:
+				{
+					NSArray<NSValue*>* Ranges = ShapeConstraint.sizeRangeForDimension;
+					if (Ranges.count == 0)
+					{
+						break;
+					}
+					for(NSValue *RangeValue in Ranges)
+					{
+						const NSRange Range = RangeValue.rangeValue;
+						const int32 Length = static_cast<int32>(Range.length);
+						if(Length == 1)
+						{
+							const int32 Dim = static_cast<int32>(Range.location);
+							SymbolicShapeData.Add(Dim);
+						}
+						else
+						{
+							SymbolicShapeData.Add(-1);
+						}
+					}
+					bShapeFound = true;
+				}
+					break;
+				case MLMultiArrayShapeConstraintTypeUnspecified:
+				default:
+					break;
 			}
-			else // undefined MultiArray shape
+
+			if (!bShapeFound)
 			{
 				if (AreUndefinedShapesAnError)
 				{
 					UE_LOGF(LogNNERuntimeCoreML, Error, "MultiArray features need to define a shape but %ls feature %ls does not", *Context, *FeatureName);
-					TensorDescs.Reset();
-					FeatureNames.Reset();
+					OutTensorDescs.Reset();
 					return false;
 				}
 				else
 				{
-					AllTensorDescsValid = false;
+					bOutAllTensorDescsValid = false;
 				}
 			}
+
+			const ENNETensorDataType DataType = GetTypeFromMultiArrayDataType(FeatureDescription.multiArrayConstraint.dataType);
+			if (DataType == ENNETensorDataType::None)
+			{
+				UE_LOGF(LogNNERuntimeCoreML, Error, "DataType of %ls feature %ls is not supported", *Context, *FeatureName);
+				OutTensorDescs.Reset();
+				return false;
+			}
+			const NNE::FSymbolicTensorShape SymbolicShape = NNE::FSymbolicTensorShape::Make(SymbolicShapeData);
+			const NNE::FTensorDesc SymbolicTensor = NNE::FTensorDesc::Make(FeatureName, SymbolicShape, DataType);
 			
-			FeatureNames.Emplace(FeatureName);
-		}
-		
-		if (!AllTensorDescsValid)
-		{
-			//if some CoreML features could not be expressed as TensorDescs we dont expose any of the metadata (or indices won't match).
-			//however we still have registered there names so we will be able to run inference.
-			TensorDescs.Reset();
+			OutTensorDescs.Emplace(SymbolicTensor);
 		}
 		
 		return true;
@@ -226,19 +287,31 @@ FModelInstanceCoreMLBase<InstanceType>::~FModelInstanceCoreMLBase()
 {
 #if defined(__APPLE__)
 	[CoreMLModelInstance release];
+	if (!CompiledModelPath.IsEmpty())
+	{
+		// Cleanup the compiled model, it is written to a new temp directory on each compilation
+		if (!IFileManager::Get().DeleteDirectory(*CompiledModelPath, false, true))
+		{
+			UE_LOGF(LogNNERuntimeCoreML, Error, "Could not cleanup compiled model directory %ls.", *CompiledModelPath);
+		}
+	}
 #endif // defined(__APPLE__)
 }
 
 template <class InstanceType>
 TConstArrayView<NNE::FTensorDesc> FModelInstanceCoreMLBase<InstanceType>::GetInputTensorDescs() const
 {
-	return InputSymbolicTensors;
+	return InputTensorDescs;
 }
 
 template <class InstanceType>
 TConstArrayView<NNE::FTensorDesc> FModelInstanceCoreMLBase<InstanceType>::GetOutputTensorDescs() const
 {
-	return OutputSymbolicTensors;
+	if(bOutputTensorDescsValid)
+	{
+		return OutputTensorDescs;	
+	}
+	return {};
 }
 
 template <class InstanceType>
@@ -259,7 +332,7 @@ FModelInstanceCoreMLCpu::ESetInputTensorShapesStatus FModelInstanceCoreMLBase<In
 	InputTensorShapes.Reset(InInputShapes.Num());
 	OutputTensorShapes.Reset();
 
-	if (InInputShapes.Num() != InputSymbolicTensors.Num())
+	if (InInputShapes.Num() != InputTensorDescs.Num())
 	{
 		UE_LOGF(LogNNERuntimeCoreML, Error, "Number of input shapes does not match number of input tensors");
 		return FModelInstanceCoreMLCpu::ESetInputTensorShapesStatus::Fail;
@@ -267,7 +340,7 @@ FModelInstanceCoreMLCpu::ESetInputTensorShapesStatus FModelInstanceCoreMLBase<In
 
 	for (int32 i = 0; i < InInputShapes.Num(); ++i)
 	{
-		const NNE::FTensorDesc SymbolicDesc = InputSymbolicTensors[i];
+		const NNE::FTensorDesc SymbolicDesc = InputTensorDescs[i];
 		if (!InInputShapes[i].IsCompatibleWith(SymbolicDesc.GetShape()))
 		{
 			UE_LOGF(LogNNERuntimeCoreML, Error, "Input shape does not match input tensor %ls of index %d", *SymbolicDesc.GetName(), i);
@@ -278,7 +351,7 @@ FModelInstanceCoreMLCpu::ESetInputTensorShapesStatus FModelInstanceCoreMLBase<In
 	InputTensorShapes = InInputShapes;
 
 	// Setup output shapes only if all model symbolic output shapes are concretes, otherwise it will be set during inference.
-	for (NNE::FTensorDesc SymbolicTensorDesc : OutputSymbolicTensors)
+	for (NNE::FTensorDesc SymbolicTensorDesc : OutputTensorDescs)
 	{
 		if (SymbolicTensorDesc.GetShape().IsConcrete())
 		{
@@ -286,7 +359,7 @@ FModelInstanceCoreMLCpu::ESetInputTensorShapesStatus FModelInstanceCoreMLBase<In
 			OutputTensorShapes.Emplace(TensorShape);
 		}
 	}
-	if (OutputTensorShapes.Num() != OutputSymbolicTensors.Num())
+	if (OutputTensorShapes.Num() != OutputTensorDescs.Num())
 	{
 		OutputTensorShapes.Reset();
 	}
@@ -306,29 +379,29 @@ FModelInstanceCoreMLCpu::ERunSyncStatus FModelInstanceCoreMLBase<InstanceType>::
 		return FModelInstanceCoreMLCpu::ERunSyncStatus::Fail;
 	}
 
-	check(InputSymbolicTensors.Num() == InputTensorShapes.Num());
+	check(InputTensorDescs.Num() == InputTensorShapes.Num());
 
-	if (InInputBindings.Num() != InputTensorShapes.Num())
+	if (InInputBindings.Num() != InputTensorDescs.Num())
 	{
-		UE_LOGF(LogNNERuntimeCoreML, Error, "Input bindings need to match input tensor descriptor count (got %d, expected %d).", InInputBindings.Num(), InputTensorShapes.Num());
+		UE_LOGF(LogNNERuntimeCoreML, Error, "Input bindings need to match input tensor descriptor count (got %d, expected %d).", InInputBindings.Num(), InputTensorDescs.Num());
 		return FModelInstanceCoreMLCpu::ERunSyncStatus::Fail;
 	}
 
-	if (!InOutputBindings.IsEmpty() && InOutputBindings.Num() != OutputFeatureNames.Num())
+	if (!InOutputBindings.IsEmpty() && InOutputBindings.Num() != OutputTensorDescs.Num())
 	{
-		UE_LOGF(LogNNERuntimeCoreML, Error, "Output binding can be empty or needs to match output feature count (got %d, expected %d).", InOutputBindings.Num(), OutputFeatureNames.Num());
+		UE_LOGF(LogNNERuntimeCoreML, Error, "Output binding can be empty or needs to match output feature count (got %d, expected %d).", InOutputBindings.Num(), OutputTensorDescs.Num());
 		return FModelInstanceCoreMLCpu::ERunSyncStatus::Fail;
 	}
 	
 	NSMutableDictionary<NSString*, MLFeatureValue*>* InputFeatureValueByNames = [NSMutableDictionary dictionaryWithCapacity:InInputBindings.Num()];
 	
-	for(int i = 0; i < InputFeatureNames.Num(); ++i)
+	for(int i = 0; i < InputTensorDescs.Num(); ++i)
 	{
 		NSError* ErrorCreatingInput = nullptr;
 		NNE::FTensorShape& InputTensorShape = InputTensorShapes[i];
 		NSMutableArray* Shape = [NSMutableArray arrayWithCapacity:InputTensorShape.Rank()];
 		NSMutableArray* Strides = [NSMutableArray arrayWithCapacity:InputTensorShape.Rank()];
-		MLMultiArrayDataType CoreMLMultiArrayDataType = Detail::GetMultiArrayDataTypeFromType(InputSymbolicTensors[i].GetDataType());
+		MLMultiArrayDataType CoreMLMultiArrayDataType = Detail::GetMultiArrayDataTypeFromType(InputTensorDescs[i].GetDataType());
 		
 		Detail::FillNSArrayShapeAndStrideFromNNEShape(InputTensorShape, Shape, Strides);
 
@@ -347,7 +420,7 @@ FModelInstanceCoreMLCpu::ERunSyncStatus FModelInstanceCoreMLBase<InstanceType>::
 			return FModelInstanceCoreMLCpu::ERunSyncStatus::Fail;
 		}
 		
-		[InputFeatureValueByNames setObject:[MLFeatureValue featureValueWithMultiArray:InputMultiArray] forKey:[NSString stringWithFString:InputFeatureNames[i]]];
+		[InputFeatureValueByNames setObject:[MLFeatureValue featureValueWithMultiArray:InputMultiArray] forKey:[NSString stringWithFString:InputTensorDescs[i].GetName()]];
 	}
 	
 	CoreMLInputWrapper* InputFeatureProvider = [[[CoreMLInputWrapper alloc] init] autorelease];
@@ -372,21 +445,37 @@ FModelInstanceCoreMLCpu::ERunSyncStatus FModelInstanceCoreMLBase<InstanceType>::
 	}
 	
 	OutputTensorShapes.Reset();
-	for(int i = 0; i < OutputFeatureNames.Num(); ++i)
+	for(int i = 0; i < OutputTensorDescs.Num(); ++i)
 	{
-		NSString* FeatureName = [NSString stringWithFString:OutputFeatureNames[i]];
+		NSString* FeatureName = [NSString stringWithFString:OutputTensorDescs[i].GetName()];
 		MLMultiArray* OutputMultiArray = [OutFeatureProvider featureValueForName:FeatureName].multiArrayValue;
 		
-		// Capture the shapes of the output feature
+		// Capture the shapes and data type of the output feature
 		const TArray<uint32, TInlineAllocator<NNE::FTensorShape::MaxRank>> ShapeData = Detail::GetShapeDataFromNSArray<uint32>(OutputMultiArray.shape);
 		const NNE::FTensorShape Shape = NNE::FTensorShape::Make(ShapeData);
+		ENNETensorDataType DataType = Detail::GetTypeFromMultiArrayDataType(OutputMultiArray.dataType);
+		if (DataType == ENNETensorDataType::None)
+		{
+			UE_LOGF(LogNNERuntimeCoreML, Error, "Output feature %ls has unsupported data type", *OutputTensorDescs[i].GetName());
+			return FModelInstanceCoreMLCpu::ERunSyncStatus::Fail;
+		}
 		
 		OutputTensorShapes.Emplace(Shape);
+		if (!bOutputTensorDescsValid)
+		{
+			// We will never know what dimensions are static and what are dynamic, 
+			// but at least we now know the rank and can provide the user with the OutputTensorDescs
+			// where all dimensions are set to dynamic
+			TArray<int32, TInlineAllocator<NNE::FTensorShape::MaxRank>> SymbolicShapeData;
+			SymbolicShapeData.Init(-1, Shape.Rank());
+			NNE::FSymbolicTensorShape SymbolicShape = NNE::FSymbolicTensorShape::Make(SymbolicShapeData);
+			OutputTensorDescs[i] = NNE::FTensorDesc::Make(OutputTensorDescs[i].GetName(), SymbolicShape, DataType);
+		}
 		
 		// Copy the memory buffers of the output features to user provided bindings
 		if (!InOutputBindings.IsEmpty() && InOutputBindings[i].Data)
 		{
-			const int32 ElementSize = NNE::GetTensorDataTypeSizeInBytes(Detail::GetTypeFromMultiArrayDataType(OutputMultiArray.dataType));
+			const int32 ElementSize = NNE::GetTensorDataTypeSizeInBytes(DataType);
 			
 			// OutputMultiArray.count is the product of shape dimensions (logical element count, excludes stride padding)
 			const uint64 LogicalSizeInBytes = static_cast<uint64>(OutputMultiArray.count) * ElementSize;
@@ -399,6 +488,7 @@ FModelInstanceCoreMLCpu::ERunSyncStatus FModelInstanceCoreMLBase<InstanceType>::
 			}
 		}
 	}
+	bOutputTensorDescsValid = true;
 	
 	return FModelInstanceCoreMLCpu::ERunSyncStatus::Ok;
 #else // !defined(__APPLE__)
@@ -487,7 +577,8 @@ bool FModelInstanceCoreMLBase<InstanceType>::Init(TConstArrayView64<uint8> Model
 	ModelConfiguration.computeUnits = Detail::InstanceTypeTrait<InstanceType>::GetComputeUnits();
 	
 	MLModel* ModelInstance = [MLModel modelWithContentsOfURL:CompiledModelURL configuration:ModelConfiguration error:&ErrorCreationObj];
-	
+	CompiledModelPath = [CompiledModelURL path];
+
 	if (ErrorCreationObj != nullptr)
 	{
 		FString Error = [ErrorCreationObj localizedDescription];
@@ -496,15 +587,16 @@ bool FModelInstanceCoreMLBase<InstanceType>::Init(TConstArrayView64<uint8> Model
 	}
 	
 	// Extract model metadata
-	if (!Detail::GetTensorDescAndFeatureNamesFromMLDescription(
-		InputSymbolicTensors, InputFeatureNames, 
+	bool bTmpInputTensorDescsValid = false;
+	if (!Detail::GetTensorDescFromMLDescription(
+		InputTensorDescs, bTmpInputTensorDescsValid, 
 		ModelInstance.modelDescription.inputDescriptionsByName, 
 		true, TEXT("inputs")))
 	{
 		return false;
 	}
-	if (!Detail::GetTensorDescAndFeatureNamesFromMLDescription(
-		OutputSymbolicTensors, OutputFeatureNames, 
+	if (!Detail::GetTensorDescFromMLDescription(
+		OutputTensorDescs, bOutputTensorDescsValid, 
 		ModelInstance.modelDescription.outputDescriptionsByName, 
 		false, TEXT("outputs")))
 	{

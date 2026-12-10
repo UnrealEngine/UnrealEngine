@@ -1,4 +1,5 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Graph/WeakAnimGraphReference.h"
 
@@ -75,6 +76,18 @@ void FWeakAnimGraphReference::SetDebugName(FName InName) const
 	{
 		PinnedPtr->SetDebugName(InName);
 	}
+}
+
+FUAFWeakSystemReference FWeakAnimGraphReference::GetHostSystemReference() const
+{
+	if (TSharedPtr<FAnimNextGraphInstance> PinnedPtr = Ptr.Pin())
+	{
+		if (PinnedPtr->GetModuleInstance())
+		{
+			return FUAFWeakSystemReference(PinnedPtr->GetModuleInstance()->GetReference());
+		}
+	}
+	return FUAFWeakSystemReference();
 }
 
 void FWeakAnimGraphReference::AddReferencedObjects(FReferenceCollector& InCollector) const

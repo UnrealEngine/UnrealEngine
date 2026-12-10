@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -146,7 +147,7 @@ struct FMassStaticMeshInstanceVisualizationMeshDesc
 		return Hash;
 	}
 
-	// convenience function for setting MinLODSinificance and MaxLODSinificance based on EMassLOD values
+	// convenience function for setting MinLODSignificance and MaxLODSignificance based on EMassLOD values
 	void SetSignificanceRange(const EMassLOD::Type MinLOD, const EMassLOD::Type MaxLOD)
 	{
 		checkSlow(MinLOD <= MaxLOD);
@@ -741,7 +742,7 @@ protected:
 
 	/** The components handling these instances */
 	UPROPERTY(VisibleAnywhere, Category = "Mass/Debug")
-	TArray<TObjectPtr<UInstancedStaticMeshComponent>> InstancedStaticMeshComponents;
+	TArray<TWeakObjectPtr<UInstancedStaticMeshComponent>> InstancedStaticMeshComponents;
 
 	UPROPERTY(VisibleAnywhere, Category = "Mass/Debug")
 	TArray<FMassLODSignificanceRange> LODSignificanceRanges;

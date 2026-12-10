@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "NiagaraGPUSystemTick.h"
 #include "NiagaraEmitterInstance.h"
@@ -163,17 +164,18 @@ void FNiagaraGPUSystemTick::Init(FNiagaraSystemInstance* InSystemInstance)
 				continue;
 			}
 
+			// If we require interpolated parameters but the tick was not flagged to include them we can't run this emitter as it will read garbage memory in GetXXXParameters
+			if (GPUContext->HasInterpolationParameters && !bIncludeInterpolationParameters)
+			{
+				UE_LOGF(LogNiagara, Warning, "GPU Context needed interpolated parameters, but the system instance tick didn't think we needed to for simulation (%ls).  Emiiter will be skipped.", GPUContext->GetDebugSimName());
+				continue;
+			}
+
 			FNiagaraComputeInstanceData* InstanceData = new (&Instances[InstanceIndex]) FNiagaraComputeInstanceData;
 			InstanceIndex++;
 
 			InstanceData->Context = GPUContext;
 			check(GPUContext->MainDataSet);
-
-			// Validate that we generated interpolation parameters if we need them for the context
-			if (GPUContext->HasInterpolationParameters && !bIncludeInterpolationParameters)
-			{
-				UE_LOGF(LogNiagara, Warning, "Mismatch between required interpolation parameters in GPUContext(%d) vs calculated(%d) Sim(%ls)", GPUContext->HasInterpolationParameters, bIncludeInterpolationParameters, GPUContext->GetDebugSimName());
-			}
 
 			InstanceData->SpawnInfo = GPUContext->GpuSpawnInfo_GT;
 
@@ -324,7 +326,7 @@ void FNiagaraGPUSystemTick::Init(FNiagaraSystemInstance* InSystemInstance)
 		}
 	}
 
-	check(InSystemInstance->ActiveGPUEmitterCount == InstanceIndex);
+	ensureMsgf(InSystemInstance->ActiveGPUEmitterCount == InstanceIndex, TEXT("Mismatch in simulation calculated active emitters and tick 'actual' active emitters."));
 	InstanceCount = InstanceIndex;
 #if !UE_BUILD_SHIPPING && !UE_BUILD_TEST
 	InstanceDataDebuggingOnly = GetInstances();

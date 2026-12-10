@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "NiagaraParameterCollection.h"
 
@@ -801,7 +802,7 @@ FNiagaraVariable UNiagaraParameterCollection::CollectionParameterFromFriendlyPar
 
 FNiagaraVariable UNiagaraParameterCollection::FriendlyParameterFromCollectionParameter(const FNiagaraVariable& CollectionParameter)const
 {
-	return FNiagaraVariable(CollectionParameter.GetType(), ConditionalAddFullNamespace(CollectionParameter.GetName()));
+	return FNiagaraVariable(CollectionParameter.GetType(), FriendlyNameFromParameterName(CollectionParameter.GetName()));
 }
 
 FString UNiagaraParameterCollection::GetFullNamespace() const

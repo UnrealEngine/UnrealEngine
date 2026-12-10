@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -28,15 +29,27 @@ struct FHLODProxyMesh
 	const UStaticMesh* GetStaticMesh() const;
 
 	/** Get the actor for this proxy mesh */
-	const TLazyObjectPtr<ALODActor>& GetLODActor() const;
+	const TSoftObjectPtr<ALODActor>& GetLODActor() const;
 
 	/** Get the key for this proxy mesh */
 	const FName& GetKey() const;
 
+	/**
+	 * Migrate the deprecated TLazyObjectPtr LODActor reference to the TSoftObjectPtr LODActorRef.
+	 * Called from UHLODProxy::PostLoad. Returns true on a successful migration or if no migration is needed.
+	 */
+	bool TryMigrateLazyLODActorToSoftPath();
+
 private:
 	/** The ALODActor that we were generated from */
 	UPROPERTY()
-	TLazyObjectPtr<ALODActor> LODActor;
+	TSoftObjectPtr<ALODActor> LODActorRef;
+
+	/** The ALODActor that we were generated from - deprecated, use LODActorRef */
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	UPROPERTY()
+	TLazyObjectPtr<ALODActor> LODActor_DEPRECATED;
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	/** The mesh used to display this proxy */
 	UPROPERTY(VisibleAnywhere, Category = "Proxy Mesh")

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "ActorFolders/TedsActorFolderUtils.h"
 
@@ -21,6 +22,10 @@ namespace UE::Editor::DataStorage::ActorFolders
 	namespace Private
 	{
 		static const FName TableName("Editor_ActorFolderTable");
+
+		// Mirrors UE::Editor::DataStorage::ActorCompatibility::StandardActorTableName in TedsActorTableNames.h.
+		// Declared locally because UnrealEd (core engine) cannot depend on the TedsActorCompatibility plugin.
+		static const FName StandardActorTableName("Editor_StandardActorTable");
 
 		// Kept private on purpose because actor folders and non-actor folders are mapped under different domains and keys and we want the user to go through
 		// LookupMappedRow instead of needing to know which one a folder is
@@ -92,7 +97,7 @@ namespace UE::Editor::DataStorage::ActorFolders
 			// Grab all actors in this folder
 			Storage->IterateChildren(FolderHierarchy, FolderRow, [&ChildActors](const ICoreProvider& Context, RowHandle ChildRow)
 				{
-					if (Context.HasColumns<FTypedElementActorTag>(ChildRow))
+					if (Context.IsInTable(ChildRow, StandardActorTableName))
 					{
 						ChildActors.Add(ChildRow);
 					}
@@ -206,6 +211,7 @@ namespace UE::Editor::DataStorage::ActorFolders
 		{
 			Storage->AddColumn(Row, FTypedElementUObjectColumn{.Object = ActorFolder});
 			Storage->AddColumn(Row, FTypedElementClassTypeInfoColumn{ .TypeInfo = UActorFolder::StaticClass() });
+			Storage->AddColumn(Row, FUObjectIdNameColumn{ .IdName = ActorFolder->GetFName() });
 		}
 
 		// Add the sync tag so other columns are synced through processors correctly

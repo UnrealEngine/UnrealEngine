@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 // Copyright 2018 Nicholas Frechette. All Rights Reserved.
 
 #include "ACLStatsDumpCommandlet.h"
@@ -113,20 +114,41 @@ static const TCHAR* ReadACLClip(FFileManagerGeneric& FileManager, const FString&
 	{
 		acl::clip_reader ClipReader(Allocator, RawData, Size);
 
-		if (ClipReader.get_file_type() != acl::sjson_file_type::raw_clip)
+		const acl::sjson_file_type FileType = ClipReader.get_file_type();
+		if (FileType == acl::sjson_file_type::raw_clip)
+		{
+			acl::sjson_raw_clip RawClip;
+			if (!ClipReader.read_raw_clip(RawClip))
+			{
+				FMemory::Free(RawData);
+				return TEXT("Failed to read ACL raw clip from file");
+			}
+
+			OutTracks = MoveTemp(RawClip.track_list);
+		}
+		else if (FileType == acl::sjson_file_type::raw_track_list)
+		{
+			// This is the format written by the -extract path (acl::write_track_list)
+			acl::sjson_raw_track_list RawTrackList;
+			if (!ClipReader.read_raw_track_list(RawTrackList))
+			{
+				FMemory::Free(RawData);
+				return TEXT("Failed to read ACL raw track list from file");
+			}
+
+			if (RawTrackList.track_list.get_track_category() != acl::track_category8::transformf)
+			{
+				FMemory::Free(RawData);
+				return TEXT("SJSON track list does not contain transform tracks");
+			}
+
+			OutTracks = MoveTemp(acl::track_array_cast<acl::track_array_qvvf>(RawTrackList.track_list));
+		}
+		else
 		{
 			FMemory::Free(RawData);
-			return TEXT("SJSON file isn't a raw clip");
+			return TEXT("SJSON file isn't a raw clip or a raw track list");
 		}
-
-		acl::sjson_raw_clip RawClip;
-		if (!ClipReader.read_raw_clip(RawClip))
-		{
-			FMemory::Free(RawData);
-			return TEXT("Failed to read ACL raw clip from file");
-		}
-
-		OutTracks = MoveTemp(RawClip.track_list);
 	}
 
 	FMemory::Free(RawData);
@@ -1225,7 +1247,17 @@ struct CompressAnimationsFunctor
 			Context.UEClip = UEClip;
 			Context.UESkeleton = UESkeleton;
 
-			FCompressibleAnimData CompressibleData(UEClip, false, GetTargetPlatformManagerRef().GetRunningTargetPlatform());
+			const ITargetPlatform* RunningTargetPlatform = GetTargetPlatformManagerRef().GetRunningTargetPlatform();
+
+			FCompressibleAnimData CompressibleData(UEClip, false, RunningTargetPlatform);
+
+			// The compressible data is populated lazily, fetch it now otherwise the raw tracks are empty
+			if (!CompressibleData.FetchData(RunningTargetPlatform))
+			{
+				UE_LOGF(LogAnimationCompression, Warning, "Failed to fetch animation data for: %ls", *UEClip->GetPathName());
+				ClearClip(UEClip);
+				continue;
+			}
 
 			acl::track_array_qvvf ACLTracks = BuildACLTransformTrackArray(ACLAllocatorImpl, CompressibleData,
 				StatsCommandlet->ACLCodec->DefaultVirtualVertexDistance, StatsCommandlet->ACLCodec->SafeVirtualVertexDistance,

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 	LocalVertexFactory.cpp: Local vertex factory implementation
@@ -296,7 +297,7 @@ FAutoConsoleVariableRef CVarUseInstancedStaticMeshVertexFactory(
 
 bool DoesPlatformUseInstancedStaticMeshVertexFactory(const FStaticShaderPlatform ShaderPlatform)
 {
-	const bool bPlatformSupportsFullGPUScene = UseGPUScene(ShaderPlatform) && !PlatformGPUSceneUsesUniformBufferView(ShaderPlatform);
+	const bool bPlatformSupportsFullGPUScene = !PlatformGPUSceneUsesUniformBufferView(ShaderPlatform);
 	// If the platform doesn't support full GPU-Scene it must use the separate ISM VF
 	return GUseInstancedStaticMeshVertexFactory
 		|| !bPlatformSupportsFullGPUScene;
@@ -342,8 +343,8 @@ void FLocalVertexFactory::ModifyCompilationEnvironment(const FVertexFactoryShade
 		OutEnvironment.SetDefineIfUnset(TEXT("MANUAL_VERTEX_FETCH"), TEXT("1"));
 	}
 
-	const bool bVFSupportsPrimtiveSceneData = Parameters.VertexFactoryType->SupportsPrimitiveIdStream() && UseGPUScene(Parameters.Platform);
-	OutEnvironment.SetDefine(TEXT("VF_SUPPORTS_PRIMITIVE_SCENE_DATA"), bVFSupportsPrimtiveSceneData);
+	const bool bSupportsPrimitiveSceneData = Parameters.VertexFactoryType->SupportsGPUScene(GetMaxSupportedFeatureLevel(Parameters.Platform));
+	OutEnvironment.SetDefine(TEXT("VF_SUPPORTS_PRIMITIVE_SCENE_DATA"), bSupportsPrimitiveSceneData);
 
 	if (!DoesPlatformUseInstancedStaticMeshVertexFactory(Parameters.Platform))
 	{
@@ -367,9 +368,8 @@ void FLocalVertexFactory::ModifyCompilationEnvironment(const FVertexFactoryShade
 
 void FLocalVertexFactory::ValidateCompiledResult(const FVertexFactoryType* Type, EShaderPlatform Platform, const FShaderParameterMap& ParameterMap, TArray<FString>& OutErrors)
 {
-	if (Type->SupportsPrimitiveIdStream() 
-		&& UseGPUScene(Platform) 
-		&& !IsMobilePlatform(Platform) // On mobile VS may use PrimtiveUB while GPUScene is enabled
+	if (Type->SupportsGPUScene(GetMaxSupportedFeatureLevel(Platform))
+		&& !IsMobilePlatform(Platform) // On mobile VS may use PrimitiveUB. TODO: is this still true?
 		&& ParameterMap.ContainsParameterAllocation(FPrimitiveUniformShaderParameters::FTypeInfo::GetStructMetadata()->GetShaderVariableName()))
 	{
 		OutErrors.AddUnique(*FString::Printf(TEXT("Shader attempted to bind the Primitive uniform buffer even though Vertex Factory %s computes a PrimitiveId per-instance.  This will break auto-instancing.  Shaders should use GetPrimitiveData(Parameters).Member instead of Primitive.Member."), Type->GetName()));
@@ -433,8 +433,7 @@ void FLocalVertexFactory::GetPSOPrecacheVertexFetchElements(EVertexInputStreamTy
 	}
 	
 	// Primitive ID stream
-	if (UseGPUScene(GMaxRHIShaderPlatform)
-		&& !PlatformGPUSceneUsesUniformBufferView(GMaxRHIShaderPlatform))
+	if (!PlatformGPUSceneUsesUniformBufferView(GMaxRHIShaderPlatform))
 	{
 		if (VertexInputStreamType == EVertexInputStreamType::Default)
 		{
@@ -453,8 +452,7 @@ void FLocalVertexFactory::GetVertexElements(ERHIFeatureLevel::Type FeatureLevel,
 	int32 ColorStreamIndex;
 	GetVertexElements(FeatureLevel, InputStreamType, bSupportsManualVertexFetch, Data, Elements, VertexStreams, ColorStreamIndex);
 
-	if (UseGPUScene(GMaxRHIShaderPlatform) 
-		&& !PlatformGPUSceneUsesUniformBufferView(GMaxRHIShaderPlatform))
+	if (!PlatformGPUSceneUsesUniformBufferView(GMaxRHIShaderPlatform))
 	{
 		if (InputStreamType == EVertexInputStreamType::Default)
 		{
@@ -507,7 +505,6 @@ void FLocalVertexFactory::InitRHI(FRHICommandListBase& RHICmdList)
 
 	// VertexFactory needs to be able to support max possible shader platform and feature level
 	// in case if we switch feature level at runtime.
-	const bool bCanUseGPUScene = UseGPUScene(GShaderPlatformForFeatureLevel[GetFeatureLevel()]);
 	const bool bUseManualVertexFetch = SupportsManualVertexFetch(GetFeatureLevel());
 
 	// If the vertex buffer containing position is not the same vertex buffer containing the rest of the data,
@@ -525,7 +522,7 @@ void FLocalVertexFactory::InitRHI(FRHICommandListBase& RHICmdList)
 				StreamElements.Add(AccessStreamComponent(Data.TangentBasisComponents[1], 2, InputStreamType));
 			}
 
-			AddPrimitiveIdStreamElement(InputStreamType, StreamElements, 1, 1);
+			AddPrimitiveIdStreamElement(InputStreamType, StreamElements, 1);
 
 			InitDeclaration(StreamElements, InputStreamType);
 		};
@@ -536,7 +533,7 @@ void FLocalVertexFactory::InitRHI(FRHICommandListBase& RHICmdList)
 
 	FVertexDeclarationElementList Elements;
 	GetVertexElements(GetFeatureLevel(), EVertexInputStreamType::Default, bUseManualVertexFetch, Data, Elements, Streams, ColorStreamIndex);
-	AddPrimitiveIdStreamElement(EVertexInputStreamType::Default, Elements, 13, 13);
+	AddPrimitiveIdStreamElement(EVertexInputStreamType::Default, Elements, 13);
 	check(Streams.Num() > 0);
 
 	InitDeclaration(Elements);
@@ -671,7 +668,7 @@ IMPLEMENT_VERTEX_FACTORY_TYPE(FLocalVertexFactory,"/Engine/Private/LocalVertexFa
 	| EVertexFactoryFlags::SupportsPrecisePrevWorldPos
 	| EVertexFactoryFlags::SupportsPositionOnly
 	| EVertexFactoryFlags::SupportsCachingMeshDrawCommands
-	| EVertexFactoryFlags::SupportsPrimitiveIdStream
+	| EVertexFactoryFlags::SupportsGPUScene
 	| EVertexFactoryFlags::SupportsRayTracing
 	| EVertexFactoryFlags::SupportsRayTracingDynamicGeometry
 	| EVertexFactoryFlags::SupportsLightmapBaking

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "PerforceSourceControlOperations.h"
 
@@ -102,6 +103,7 @@ void UpdateEditorDataStorage(const FPerforceSourceControlState& State)
 			StateColumn.bIsLocked           = State.IsCheckedOut();
 			StateColumn.bIsExternallyEdited = bIsCheckedOutByOther;
 			StateColumn.bIsNotCurrent       = (State.LocalRevNumber < State.DepotRevNumber);
+			StateColumn.bIsMerged           = (State.State == EPerforceState::Branched);
 		}
 		else
 		{
@@ -157,6 +159,9 @@ void IPerforceSourceControlWorker::RegisterWorkers()
 	WorkersMap.Add("GetFileList", FGetPerforceSourceControlWorker::CreateStatic(&InstantiateWorker<FPerforceGetFileListWorker>));
 	WorkersMap.Add("GetFile", FGetPerforceSourceControlWorker::CreateStatic(&InstantiateWorker<FPerforceGetFileWorker>));
 	WorkersMap.Add("GetSourceControlRevisionInfo", FGetPerforceSourceControlWorker::CreateStatic(&InstantiateWorker<FPerforceRevisionInfoWorker>));
+	WorkersMap.Add("GetWorkspaceRevision", FGetPerforceSourceControlWorker::CreateStatic(&InstantiateWorker<FPerforceGetWorkspaceRevisionWorker>));
+	WorkersMap.Add("GetChangedFiles", FGetPerforceSourceControlWorker::CreateStatic(&InstantiateWorker<FPerforceGetChangedFilesWorker>));
+	WorkersMap.Add("CompareRevisions", FGetPerforceSourceControlWorker::CreateStatic(&InstantiateWorker<FPerforceCompareRevisionsWorker>));
 	WorkersMap.Add("Where", FGetPerforceSourceControlWorker::CreateStatic(&InstantiateWorker<FPerforceWhereWorker>));
 }
 
@@ -3557,6 +3562,241 @@ bool FPerforceRevisionInfoWorker::UpdateStates() const
 {
 	// This operation will never affect the cached
 	// file states.
+	return false;
+}
+
+FName FPerforceGetWorkspaceRevisionWorker::GetName() const
+{
+	return "GetWorkspaceRevision";
+}
+
+bool FPerforceGetWorkspaceRevisionWorker::Execute(FPerforceSourceControlCommand& InCommand)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(FPerforceGetWorkspaceRevisionWorker::Execute);
+
+	FScopedPerforceConnection ScopedConnection(InCommand);
+
+	if (!InCommand.IsCanceled() && ScopedConnection.IsValid())
+	{
+		FPerforceConnection& Connection = ScopedConnection.GetConnection();
+		TSharedRef<FGetWorkspaceRevision, ESPMode::ThreadSafe> Operation = StaticCastSharedRef<FGetWorkspaceRevision>(InCommand.Operation);
+
+		// The workspace revision is the most recent submitted changelist among the file revisions that the workspace has synced
+		// Note: This can be slow for a large workspace, as the server has to look at every synced file
+		TArray<FString> Parameters;
+		Parameters.Add(TEXT("-m"));
+		Parameters.Add(TEXT("1"));
+		Parameters.Add(TEXT("-s"));
+		Parameters.Add(TEXT("submitted"));
+		Parameters.Add(FString::Printf(TEXT("//%s/...#have"), *InCommand.ConnectionInfo.Workspace));
+
+		FP4RecordSet Records;
+		InCommand.bCommandSuccessful = Connection.RunCommand(TEXT("changes"), Parameters, Records, InCommand.ResultInfo, FOnIsCancelled::CreateRaw(&InCommand, &FPerforceSourceControlCommand::IsCanceled), InCommand.bConnectionDropped);
+
+		// RunCommand succeeds as soon as any record is returned, so check that no error was reported as well
+		InCommand.bCommandSuccessful &= !InCommand.ResultInfo.HasErrors();
+
+		// Note: Leaves the revision empty if nothing is synced
+		if (InCommand.bCommandSuccessful && Records.Num() > 0)
+		{
+			Operation->InternalSetRevision(Records[0].FindRef(TEXT("change")));
+		}
+	}
+
+	return InCommand.bCommandSuccessful;
+}
+
+bool FPerforceGetWorkspaceRevisionWorker::UpdateStates() const
+{
+	// This operation will never affect the cached file states
+	return false;
+}
+
+// Revisions are submitted changelist numbers; parse one strictly so that it can't inject anything into a revision specifier
+// Note: Limited to 18 digits, which always fit an int64
+static bool TryParseChangelistRevision(const FString& InRevision, int64& OutChangelist)
+{
+	if (InRevision.IsEmpty() || InRevision.Len() > 18)
+	{
+		return false;
+	}
+
+	for (const TCHAR Char : InRevision)
+	{
+		if (!FChar::IsDigit(Char))
+		{
+			return false;
+		}
+	}
+
+	OutChangelist = FCString::Atoi64(*InRevision);
+	return OutChangelist > 0;
+}
+
+FName FPerforceGetChangedFilesWorker::GetName() const
+{
+	return "GetChangedFiles";
+}
+
+bool FPerforceGetChangedFilesWorker::Execute(FPerforceSourceControlCommand& InCommand)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(FPerforceGetChangedFilesWorker::Execute);
+
+	TSharedRef<FGetChangedFiles, ESPMode::ThreadSafe> Operation = StaticCastSharedRef<FGetChangedFiles>(InCommand.Operation);
+
+	int64 BaseChangelist = 0;
+	int64 TargetChangelist = 0;
+	if (!TryParseChangelistRevision(Operation->GetBaseRevision(), BaseChangelist)
+		|| !TryParseChangelistRevision(Operation->GetTargetRevision(), TargetChangelist))
+	{
+		InCommand.ResultInfo.ErrorMessages.Add(FText::Format(
+			LOCTEXT("GetChangedFiles_InvalidRevisions", "Invalid revisions '{0}' and '{1}': expected submitted changelist numbers."),
+			FText::FromString(Operation->GetBaseRevision()), FText::FromString(Operation->GetTargetRevision())));
+		InCommand.bCommandSuccessful = false;
+		return InCommand.bCommandSuccessful;
+	}
+
+	if (BaseChangelist > TargetChangelist)
+	{
+		// The base revision is expected to be older than the target revision: don't guess what the caller meant
+		InCommand.ResultInfo.ErrorMessages.Add(FText::Format(
+			LOCTEXT("GetChangedFiles_BaseNotOlderThanTarget",
+				"Base revision '{0}' is not older than target revision '{1}'."),
+			FText::FromString(Operation->GetBaseRevision()), FText::FromString(Operation->GetTargetRevision())));
+		InCommand.bCommandSuccessful = false;
+		return InCommand.bCommandSuccessful;
+	}
+
+	if (BaseChangelist == TargetChangelist)
+	{
+		// Nothing can have changed
+		Operation->InternalSetChangedFiles(TArray<FGetChangedFiles::FChangedFile>());
+		InCommand.bCommandSuccessful = true;
+		return InCommand.bCommandSuccessful;
+	}
+
+	FScopedPerforceConnection ScopedConnection(InCommand);
+
+	if (!InCommand.IsCanceled() && ScopedConnection.IsValid())
+	{
+		FPerforceConnection& Connection = ScopedConnection.GetConnection();
+
+		// fstat over a revision range reports the most recent revision of each file within that range, along with its local path
+		const FString RevisionRange = FString::Printf(TEXT("@>%lld,@%lld"), BaseChangelist, TargetChangelist);
+
+		TArray<FString> Parameters;
+		Parameters.Add(TEXT("-T"));
+		Parameters.Add(TEXT("clientFile,headAction"));
+		if (InCommand.Files.IsEmpty())
+		{
+			// No files means the whole workspace
+			Parameters.Add(FString::Printf(TEXT("//%s/..."), *InCommand.ConnectionInfo.Workspace) + RevisionRange);
+		}
+		else
+		{
+			// Append '...' to directories (paths ending with a '/'), so that they match every file below them
+			auto MakeRecursiveFileSpec = [](const FString& InFile) -> FString
+			{
+				return InFile.EndsWith(TEXT("/")) ? InFile + TEXT("...") : InFile;
+			};
+
+			for (const FString& File : InCommand.Files)
+			{
+				Parameters.Add(MakeRecursiveFileSpec(File) + RevisionRange);
+			}
+		}
+
+		FP4RecordSet Records;
+		InCommand.bCommandSuccessful = Connection.RunCommand(TEXT("fstat"), Parameters, Records, InCommand.ResultInfo, FOnIsCancelled::CreateRaw(&InCommand, &FPerforceSourceControlCommand::IsCanceled), InCommand.bConnectionDropped);
+
+		// Paths that have no revisions within the range are reported as errors
+		RemoveRedundantErrors(InCommand, TEXT(" - no such file(s)."), false);
+
+		// RunCommand succeeds as soon as any record is returned, so any remaining error means that the list may be incomplete
+		InCommand.bCommandSuccessful &= !InCommand.ResultInfo.HasErrors();
+
+		if (InCommand.bCommandSuccessful)
+		{
+			TArray<FGetChangedFiles::FChangedFile> ChangedFiles;
+			ChangedFiles.Reserve(Records.Num());
+			for (const FP4Record& Record : Records)
+			{
+				FGetChangedFiles::FChangedFile& ChangedFile = ChangedFiles.AddDefaulted_GetRef();
+
+				ChangedFile.Filename = Record.FindRef(TEXT("clientFile"));
+				FPaths::NormalizeFilename(ChangedFile.Filename);
+
+				const FString HeadAction = Record.FindRef(TEXT("headAction"));
+				if (HeadAction == TEXT("add") || HeadAction == TEXT("branch") || HeadAction == TEXT("move/add") || HeadAction == TEXT("import"))
+				{
+					ChangedFile.Action = FGetChangedFiles::EAction::Added;
+				}
+				else if (HeadAction == TEXT("delete") || HeadAction == TEXT("move/delete")
+					|| HeadAction == TEXT("purge") || HeadAction == TEXT("archive"))
+				{
+					ChangedFile.Action = FGetChangedFiles::EAction::Deleted;
+				}
+				else
+				{
+					// edit, integrate, and anything unexpected
+					ChangedFile.Action = FGetChangedFiles::EAction::Modified;
+				}
+			}
+			Operation->InternalSetChangedFiles(MoveTemp(ChangedFiles));
+		}
+	}
+
+	return InCommand.bCommandSuccessful;
+}
+
+bool FPerforceGetChangedFilesWorker::UpdateStates() const
+{
+	// This operation will never affect the cached file states
+	return false;
+}
+
+FName FPerforceCompareRevisionsWorker::GetName() const
+{
+	return "CompareRevisions";
+}
+
+bool FPerforceCompareRevisionsWorker::Execute(FPerforceSourceControlCommand& InCommand)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(FPerforceCompareRevisionsWorker::Execute);
+
+	// Comparing changelist numbers doesn't need the server, but the provider updates its connection state after every command
+	// (a command that didn't connect marks the server as unavailable), so connect anyway
+	FScopedPerforceConnection ScopedConnection(InCommand);
+
+	if (!InCommand.IsCanceled() && ScopedConnection.IsValid())
+	{
+		TSharedRef<FCompareRevisions, ESPMode::ThreadSafe> Operation = StaticCastSharedRef<FCompareRevisions>(InCommand.Operation);
+
+		int64 Changelist = 0;
+		int64 OtherChangelist = 0;
+		if (!TryParseChangelistRevision(Operation->GetRevision(), Changelist)
+			|| !TryParseChangelistRevision(Operation->GetOtherRevision(), OtherChangelist))
+		{
+			InCommand.ResultInfo.ErrorMessages.Add(FText::Format(
+				LOCTEXT("CompareRevisions_InvalidRevisions", "Invalid revisions '{0}' and '{1}': expected submitted changelist numbers."),
+				FText::FromString(Operation->GetRevision()), FText::FromString(Operation->GetOtherRevision())));
+			InCommand.bCommandSuccessful = false;
+			return InCommand.bCommandSuccessful;
+		}
+
+		// Submitted changelists are numbered in submission order (a changelist is renumbered when it's submitted), so no server query is needed
+		Operation->InternalSetOrder(Changelist < OtherChangelist ? FCompareRevisions::EOrder::Older
+			: Changelist > OtherChangelist ? FCompareRevisions::EOrder::Newer
+			: FCompareRevisions::EOrder::Same);
+		InCommand.bCommandSuccessful = true;
+	}
+
+	return InCommand.bCommandSuccessful;
+}
+
+bool FPerforceCompareRevisionsWorker::UpdateStates() const
+{
+	// This operation will never affect the cached file states
 	return false;
 }
 

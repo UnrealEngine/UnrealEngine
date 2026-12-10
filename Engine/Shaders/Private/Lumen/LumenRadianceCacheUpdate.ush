@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #define PROBE_FRAME_INDEX_NEVER_TRACED 0
 
@@ -36,4 +37,70 @@ uint GetProbeTraceCost(float3 ProbeTranslatedWorldPosition)
 	}
 
 	return PROBE_TRACE_COST_NORMAL;
+}
+
+uint EncodeProbeTraceCost(uint In)
+{
+	return In == PROBE_TRACE_COST_DOWNSAMPLED ? 0 : (In == PROBE_TRACE_COST_NORMAL ? 1 : 2);
+}
+
+uint DecodeProbeTraceCost(uint In)
+{
+	return In == 0 ? PROBE_TRACE_COST_DOWNSAMPLED : (In == 1 ? PROBE_TRACE_COST_NORMAL : PROBE_TRACE_COST_SUPERSAMPLED);
+}
+
+struct FAllocatedProbeData
+{
+	uint3 ProbeCoord;
+	uint ClipmapIndex;
+	uint NumAdaptiveProbes;
+	uint PriorityBucketIndex;
+	uint ProbeTraceCost;
+	bool bValid;
+};
+
+uint2 GetDefaultAllocatedProbeData()
+{
+	return 0;
+}
+
+uint2 EncodeAllocatedProbeData(FAllocatedProbeData In)
+{
+	uint2 Out = 0;
+	BitFieldSetU32(Out[0], In.ProbeCoord.x, 8, 0);
+	BitFieldSetU32(Out[0], In.ProbeCoord.y, 8, 8);
+	BitFieldSetU32(Out[0], In.ProbeCoord.z, 8, 16);
+	BitFieldSetU32(Out[0], In.ClipmapIndex, 3, 24);
+	BitFieldSetU32(Out[0], In.NumAdaptiveProbes, 3, 27);
+	BitFieldSetU32(Out[0], In.bValid ? 1 : 0, 1, 31);
+	BitFieldSetU32(Out[1], In.PriorityBucketIndex, 4, 0);
+	BitFieldSetU32(Out[1], EncodeProbeTraceCost(In.ProbeTraceCost), 2, 4);
+	return Out;
+}
+
+FAllocatedProbeData DecodeAllocatedProbeData(uint2 In)
+{
+	FAllocatedProbeData Out;
+	Out.ProbeCoord = uint3(BitFieldExtractU32(In[0], 8, 0), BitFieldExtractU32(In[0], 8, 8), BitFieldExtractU32(In[0], 8, 16));
+	Out.ClipmapIndex = BitFieldExtractU32(In[0], 3, 24);
+	Out.NumAdaptiveProbes = BitFieldExtractU32(In[0], 3, 27);
+	Out.bValid = (In[0] & (1u << 31)) != 0;
+	Out.PriorityBucketIndex = BitFieldExtractU32(In[1], 4, 0);
+	Out.ProbeTraceCost = DecodeProbeTraceCost(BitFieldExtractU32(In[1], 2, 4));
+	return Out;
+}
+
+void StoreAllocatedProbeData(RWBuffer<uint2> RWAllocatedProbeData, uint ProbeIndex, uint2 In)
+{
+	RWAllocatedProbeData[ProbeIndex] = In;
+}
+
+uint2 LoadAllocatedProbeData(RWBuffer<uint2> RWAllocatedProbeData, uint ProbeIndex)
+{
+	return RWAllocatedProbeData[ProbeIndex];
+}
+
+uint2 LoadAllocatedProbeData(Buffer<uint2> AllocatedProbeDataBuffer, uint ProbeIndex)
+{
+	return AllocatedProbeDataBuffer[ProbeIndex];
 }

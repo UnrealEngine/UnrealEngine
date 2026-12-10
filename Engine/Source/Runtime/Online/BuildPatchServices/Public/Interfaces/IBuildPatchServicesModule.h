@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 #pragma once
 
 #include "CoreMinimal.h"
@@ -234,9 +235,11 @@ public:
 	 *                                  The format should be \r\n separated lines of filename \t A|B. Example:
 	 *                                  File/in/build1	A
 	 *                                  File/in/build2	B
+	 * @param bInheritUnsetMetadataFromA   Optional. Fills empty FManifestMeta fields from A. Used for hotfixing.
 	 * @return true if successful.
 	 */
-	virtual bool MergeManifests(const FString& ManifestFilePathA, const FString& ManifestFilePathB, const FString& ManifestFilePathC, const FString& NewVersionString, const FString& SelectionDetailFilePath) = 0;
+	using FOnMergedManifestFileWritten = TFunction<void(const FString& /*FullFilePath*/, const FMD5Hash& /*MD5Hash*/, const FSHAHash& /*SHA1Hash*/)>;
+	virtual bool MergeManifests(const FString& ManifestFilePathA, const FString& ManifestFilePathB, const FString& ManifestFilePathC, const FString& NewVersionString, const FString& SelectionDetailFilePath, const FOnMergedManifestFileWritten& OnFileWritten = nullptr, bool bInheritUnsetMetadataFromA = false) = 0;
 
 	/**
 	 * Takes two manifests as input, in order to merge together producing a new manifest containing all files.
@@ -246,9 +249,10 @@ public:
 	 * @param NewVersionString          The new version string for the build, all other meta will be copied from B.
 	 * @param FilesFromA                A set containing the files that should be kept from ManifestA.
 	 * @param FilesFromB                A set containing the files that should be kept from ManifestB.
+	 * @param bInheritUnsetMetadataFromA   Optional. Fills empty FManifestMeta fields from A. Used for hotfixing.
 	 * @return resulting manifest if successful.
 	 */
-	virtual IBuildManifestPtr MergeManifests(const IBuildManifestRef& ManifestA, const IBuildManifestRef& ManifestB, const FString& NewVersionString, const TSet<FString>& FilesFromA, const TSet<FString>& FilesFromB) = 0;
+	virtual IBuildManifestPtr MergeManifests(const IBuildManifestRef& ManifestA, const IBuildManifestRef& ManifestB, const FString& NewVersionString, const TSet<FString>& FilesFromA, const TSet<FString>& FilesFromB, bool bInheritUnsetMetadataFromA = false) = 0;
 
 	/**
 	 * Takes two manifests as input and outputs the details of the patch.

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "MovieSceneTrackEditor.h"
 #include "CoreMinimal.h"
@@ -157,6 +158,11 @@ void FMovieSceneTrackEditor::AnimatablePropertyChanged( FOnKeyProperty OnKeyProp
 			{
 				WeakSequencerPtr.Pin()->SuppressAutoEvaluation(FocusedSequence, FocusedSequence->GetSignature());
 			}
+
+			if (KeyPropertyResult.bChannelDefaultModified)
+			{
+				WeakSequencerPtr.Pin()->NotifyMovieSceneDataChanged( EMovieSceneDataChangeType::TrackValueChanged );
+			}
 		}
 
 		// If a handle was created, something new has been added to Sequencer, so its selection state must be synchronized
@@ -265,7 +271,8 @@ TSharedPtr<SWidget> FMovieSceneTrackEditor::BuildOutlinerColumnWidget(const FBui
 		TSharedPtr<FChannelGroupModel> TopLevelChannel  = TopLevelChannels ? TopLevelChannels->FindFirstChildOfType<FChannelGroupModel>() : nullptr;
 		if (TopLevelChannel)
 		{
-			return SNew(SKeyAreaEditorSwitcher, TopLevelChannel, Editor);
+			TSharedPtr<FViewModel> OwnerModel = Params.ViewModel;
+			return SNew(SKeyAreaEditorSwitcher, TopLevelChannel, Editor, OwnerModel);
 		}
 
 		TAttribute<bool> IsHovered = MakeAttributeSP(Params.TreeViewRow, &ISequencerTreeViewRow::IsHovered);

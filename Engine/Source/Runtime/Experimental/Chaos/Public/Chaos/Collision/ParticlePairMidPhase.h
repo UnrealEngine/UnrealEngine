@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 #pragma once
 
 #include "Chaos/Core.h"
@@ -202,6 +203,12 @@ namespace Chaos
 		EParticlePairMidPhaseType GetMidPhaseType() const
 		{
 			return MidPhaseType;
+		}
+
+		/** midphase balance: the constraints this midphase kept active in its last update (a cost estimate for the broad phase). */
+		int32 GetNumActiveConstraints() const
+		{
+			return NumActiveConstraints;
 		}
 
 		/**
@@ -587,6 +594,25 @@ namespace Chaos
 
 		TMap<uint64, FPBDCollisionConstraintPtr> Constraints;
 		TArray<FPBDCollisionConstraint*> NewConstraints;
+
+		// bounds-test memo (p.Chaos.Collision.GenericMidPhase.Memo): the last full traversal's constraints (in traversal
+		// order) and the conditions under which every bounds test it ran still gives the same verdict (the particles' P/Q, the cull
+		// distance, the smallest test margin). Cleared with the constraints.
+		struct FBoundsTestMemo
+		{
+			TArray<FPBDCollisionConstraint*> Constraints;
+			FRigidTransform3 Transform0;
+			FRigidTransform3 Transform1;
+			FReal MinMargin = -1;
+			FReal CullDistance = 0;
+			FReal Radius0 = 0;
+			FReal Radius1 = 0;
+			FReal OriginDistance = 0;
+			bool bValid = false;
+			bool bConvexOptimizationUsed = false;
+			uint32 FilterSignature = 0;	// Both particles' shape filtering when recorded
+		};
+		FBoundsTestMemo BoundsMemo;
 	};
 
 	/**

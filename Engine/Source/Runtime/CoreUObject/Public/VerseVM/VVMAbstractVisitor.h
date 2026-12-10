@@ -1,9 +1,11 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 
+#include "AutoRTFM/Defines.h"
 #include "CoreTypes.h"
 #include "Misc/AssertionMacros.h"
 #include "UObject/ReferenceToken.h"
@@ -18,7 +20,7 @@ namespace Verse
 
 struct VNativeStruct;
 
-struct FAbstractVisitor
+struct AUTORTFM_OVERRIDE_MAY_DISABLE FAbstractVisitor
 {
 	UE_NONCOPYABLE(FAbstractVisitor);
 

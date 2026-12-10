@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "PostProcess/PostProcessCombineLUTs.h"
 #include "DataDrivenShaderPlatformInfo.h"
@@ -12,6 +13,7 @@
 #include "SceneViewState.h"
 #include "RenderTargetPool.h"
 #include "LogRenderer.h"
+#include "RenderUtils.h"
 
 namespace
 {
@@ -74,7 +76,8 @@ TAutoConsoleVariable<int32> CVarLUTTonemappingMethod(
 	TEXT("Set the tonemapping method to transform colors for the output device.\n")
 	TEXT("-1: Use PostProcessSettings (default)\n")
 	TEXT("0: Filmic\n")
-	TEXT("1: Standard ACES"),
+	TEXT("1: Standard ACES\n")
+	TEXT("Other values fall back to Filmic."),
 	ECVF_RenderThreadSafe);
 
 TAutoConsoleVariable<int32> CVarLUTTonemappingSDRInvEOTF(
@@ -318,10 +321,24 @@ uint32 DoesGamutWhitePointMatch(uint32 OutputGamut, const UE::Color::FColorSpace
 
 ETonemappingMethod GetTonemappingMethod(const FPostProcessSettings& Settings)
 {
+	// Project Default falls through to the project setting.
+	static const auto CVarDefaultTonemappingMethod = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.DefaultFeature.TonemappingMethod"));
+	int32 TonemappingMethodInt = CVarDefaultTonemappingMethod->GetValueOnRenderThread();
+
+	if (Settings.TonemappingMethod == ETonemappingMethod::Filmic || Settings.TonemappingMethod == ETonemappingMethod::StandardACES)
+	{
+		TonemappingMethodInt = static_cast<int32>(Settings.TonemappingMethod);
+	}
+
 	const int32 TonemappingMethodOverride = CVarLUTTonemappingMethod.GetValueOnRenderThread();
-	return (TonemappingMethodOverride >= 0) ?
-		static_cast<ETonemappingMethod>(TonemappingMethodOverride) :
-		Settings.TonemappingMethod;
+	if (TonemappingMethodOverride >= 0)
+	{
+		TonemappingMethodInt = TonemappingMethodOverride;
+	}
+
+	// Anything else, including Project Default arriving from a CVar, falls back to Filmic.
+	return TonemappingMethodInt == static_cast<int32>(ETonemappingMethod::StandardACES) ?
+		ETonemappingMethod::StandardACES : ETonemappingMethod::Filmic;
 }
 
 float GetTonemappingMax(const FTonemapperOutputDeviceParameters& Parameters, ETonemappingMethod TonemappingMethod)
@@ -352,7 +369,9 @@ struct FCachedLUTSettings
 	bool UpdateCachedValues(FRDGBuilder& GraphBuilder, const FViewInfo& View, const FPostProcessSettings& Settings, const FTexture* const* Textures, const float* Weights, uint32 BlendCount)
 	{
 		bool bHasChanged = false;
-		UPDATE_CACHE_SETTINGS(TonemappingMethod, GetTonemappingMethod(Settings), bHasChanged);
+		// The tone curve is an output transform rather than a grading setting, so it always comes from the view even
+		// when color grading is disabled and Settings is FPostProcessSettings::GetDefault().
+		UPDATE_CACHE_SETTINGS(TonemappingMethod, GetTonemappingMethod(View.FinalPostProcessSettings), bHasChanged);
 		GetCombineLUTParameters(GraphBuilder, View, Settings, Textures, Weights, BlendCount, bHasChanged);
 		UPDATE_CACHE_SETTINGS(UniqueID, View.State ? View.State->GetViewKey() : 0, bHasChanged);
 		UPDATE_CACHE_SETTINGS(ShaderPlatform, View.GetShaderPlatform(), bHasChanged);
@@ -458,7 +477,7 @@ struct FCachedLUTSettings
 		const int32 TonemappingSDRInvEOTFOverride = CVarLUTTonemappingSDRInvEOTF.GetValueOnRenderThread();
 		const uint32 TonemappingSDRInvEOTF = (TonemappingSDRInvEOTFOverride >= 0) ?
 			static_cast<uint32>(TonemappingSDRInvEOTFOverride) :
-			static_cast<uint32>(Settings.TonemappingMethod == ETonemappingMethod::StandardACES);
+			static_cast<uint32>(TonemappingMethod == ETonemappingMethod::StandardACES);
 		UPDATE_CACHE_SETTINGS(Parameters.TonemappingSDRInvEOTF, TonemappingSDRInvEOTF, bHasChanged);
 
 		UPDATE_CACHE_SETTINGS(Parameters.FilmSlope, Settings.FilmSlope, bHasChanged);
@@ -489,6 +508,18 @@ public:
 		SHADER_PARAMETER_RDG_TEXTURE(Texture3D, InnerLUT)
 		SHADER_PARAMETER_SAMPLER(SamplerState, InnerLUTSampler)
 	END_SHADER_PARAMETER_STRUCT()
+
+	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
+	{
+		// GetTonemappingMethod never returns Project Default, and the shader has no code path for it.
+		const FPermutationDomain PermutationVector(Parameters.PermutationId);
+		// The reduced web shader set blends no LUT texture on the mobile tier (AddCombineLUTPass)
+		if (PermutationVector.Get<FBlendCount>() > 1 && IsWebMobileReducedGlobalShaderPlatform(Parameters.Platform))
+		{
+			return false;
+		}
+		return PermutationVector.Get<FTonemappingMethod>() != ETonemappingMethod::Default;
+	}
 
 	static EShaderPermutationPrecacheRequest ShouldPrecachePermutation(const FShaderPermutationParameters& Parameters)
 	{
@@ -574,10 +605,6 @@ struct FCachedInnerLUTSettings
 		bool& bHasChanged)
 	{
 		const FSceneViewFamily& ViewFamily = *(View.Family);
-		const FPostProcessSettings& Settings = (
-			ViewFamily.EngineShowFlags.ColorGrading && CVarColorGrading.GetValueOnRenderThread() != 0)
-			? View.FinalPostProcessSettings
-			: FPostProcessSettings::GetDefault();
 
 		Parameters.WorkingColorSpace = GDefaultWorkingColorSpaceUniformBuffer.GetUniformBufferRef();
 
@@ -627,7 +654,8 @@ struct FCachedInnerLUTSettings
 		const float HDRPaperWhiteRatio = ViewFamily.RenderTarget->GetHDRPaperWhiteInNits() / 203.f;
 		UPDATE_CACHE_SETTINGS(Parameters.TotalSceneColorMultiplier, HDRPaperWhiteRatio * TonemapperParams.ACESSceneColorMultiplier, bHasChanged);
 
-		UPDATE_CACHE_SETTINGS(Parameters.TonemappingMethod, static_cast<uint32>(GetTonemappingMethod(Settings)), bHasChanged);
+		// See FCachedLUTSettings::UpdateCachedValues: the tone curve always comes from the view.
+		UPDATE_CACHE_SETTINGS(Parameters.TonemappingMethod, static_cast<uint32>(GetTonemappingMethod(View.FinalPostProcessSettings)), bHasChanged);
 	}
 };
 
@@ -744,7 +772,8 @@ FRDGTextureRef AddCombineLUTPass(FRDGBuilder& GraphBuilder, const FViewInfo& Vie
 	LocalTextures[0] = nullptr;
 	LocalWeights[0] = 1.0f;
 
-	if (ViewFamily.EngineShowFlags.ColorGrading)
+	// No colour grading LUT texture on the mobile tier of the reduced web shader set (FLUTBlenderCS::ShouldCompilePermutation)
+	if (ViewFamily.EngineShowFlags.ColorGrading && !IsWebMobileReducedGlobalShaderPlatform(View.GetShaderPlatform()))
 	{
 		LocalCount = GenerateFinalTable(View.FinalPostProcessSettings, LocalTextures, LocalWeights, GMaxLUTBlendCount);
 	}
@@ -761,8 +790,6 @@ FRDGTextureRef AddCombineLUTPass(FRDGBuilder& GraphBuilder, const FViewInfo& Vie
 	FRDGTextureRef OutputTexture = TryRegisterExternalTexture(GraphBuilder,
 		View.GetTonemappingLUT(GraphBuilder.RHICmdList, LUTSize, bUseFloatOutput));
 
-	View.SetValidTonemappingLUT();
-
 	const FPostProcessSettings& Settings = (
 		ViewFamily.EngineShowFlags.ColorGrading && CVarColorGrading.GetValueOnRenderThread() != 0)
 		? View.FinalPostProcessSettings
@@ -771,7 +798,8 @@ FRDGTextureRef AddCombineLUTPass(FRDGBuilder& GraphBuilder, const FViewInfo& Vie
 	const int32 InnerLUTSize = CVarLUTInnerSize->GetInt();
 	const bool bHasInnerChanged = CachedInnerLUTSettings.UpdateCachedValues(GraphBuilder, View, InnerLUTSize, LocalTextures, LocalWeights, LocalCount);
 	const bool bHasChanged = CachedLUTSettings.UpdateCachedValues(GraphBuilder, View, Settings, LocalTextures, LocalWeights, LocalCount);
-	if (!bHasInnerChanged && !bHasChanged && OutputTexture && CVarLUTUpdateEveryFrame.GetValueOnRenderThread() == 0)
+	// Only take the cache short-circuit if the ViewState has actually computed the LUT at least once. View.GetTonemappingLUT() returns nullptr until SetValidTonemappingLUT() has fired.
+	if (!bHasInnerChanged && !bHasChanged && OutputTexture && View.GetTonemappingLUT() != nullptr && CVarLUTUpdateEveryFrame.GetValueOnRenderThread() == 0)
 	{
 		return OutputTexture;
 	}
@@ -860,5 +888,6 @@ FRDGTextureRef AddCombineLUTPass(FRDGBuilder& GraphBuilder, const FViewInfo& Vie
 		PassParameters,
 		FIntVector(GroupSize, GroupSize, GroupSize));
 
+	View.SetValidTonemappingLUT();
 	return OutputTexture;
 }

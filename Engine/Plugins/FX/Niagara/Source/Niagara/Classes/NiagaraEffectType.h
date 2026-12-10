@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -13,8 +14,6 @@
 #include "NiagaraScalabilitySettings.h"
 
 #include "NiagaraEffectType.generated.h"
-
-#define DEBUG_SCALABILITY_STATE (!UE_BUILD_SHIPPING)
 
 #define WITH_PER_FXTYPE_PARTICLE_PERF_STATS (WITH_PER_SYSTEM_PARTICLE_PERF_STATS && WITH_PARTICLE_PERF_CSV_STATS && !UE_BUILD_SHIPPING)
 

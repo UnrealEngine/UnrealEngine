@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Modules/ModuleInterface.h"
 
@@ -87,8 +88,13 @@ public:
 	
 	virtual void ShutdownModule() override
 	{
-		FPropertyEditorModule& PropertyModule = FModuleManager::LoadModuleChecked<FPropertyEditorModule>("PropertyEditor");
-		PropertyModule.UnregisterCustomPropertyTypeLayout(FPSDFileLayer::StaticStruct()->GetFName());
+		if (FModuleManager::Get().IsModuleLoaded("PropertyEditor") && UObjectInitialized() && !IsEngineExitRequested())
+		{
+			FPropertyEditorModule& PropertyModule = FModuleManager::GetModuleChecked<FPropertyEditorModule>("PropertyEditor");
+			PropertyModule.UnregisterCustomPropertyTypeLayout(FPSDFileLayer::StaticStruct()->GetFName());
+			PropertyModule.UnregisterCustomClassLayout(APSDQuadActor::StaticClass()->GetFName());
+			PropertyModule.UnregisterCustomClassLayout(APSDQuadMeshActor::StaticClass()->GetFName());
+		}
 
 		FPSDImporterContentBrowserIntegration::Get().Disintegrate();
 

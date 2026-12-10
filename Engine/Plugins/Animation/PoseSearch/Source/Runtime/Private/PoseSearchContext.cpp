@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "PoseSearch/PoseSearchContext.h"
 #include "Animation/AnimInstanceProxy.h"
@@ -6,6 +7,8 @@
 #include "BoneContainer.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Engine/SkeletalMesh.h"
+#include "Features/IModularFeatures.h"
+#include "PoseSearch/PoseSearchAnimContextProvider.h"
 #include "PoseSearch/PoseSearchDatabase.h"
 #include "PoseSearch/PoseSearchFeatureChannel_Heading.h"
 #include "PoseSearch/PoseSearchFeatureChannel_PermutationTime.h"
@@ -41,8 +44,28 @@ const FTransform& GetContextTransform(const UObject* AnimContext, bool bCheckIsI
 		{
 			return SkeletalMeshComponent->GetComponentTransform();
 		}
+		return Actor->GetTransform();
+	}
 
-		return ActorComponent->GetOwner()->GetTransform();
+	if (const AActor* Actor = Cast<AActor>(AnimContext))
+	{
+		if (const USkeletalMeshComponent* SkeletalMeshComponent = Actor->GetComponentByClass<USkeletalMeshComponent>())
+		{
+			return SkeletalMeshComponent->GetComponentTransform();
+		}
+		return Actor->GetTransform();
+	}
+
+	// Non-actor hosts (e.g. scene graph entity anim modifiers) supply their transform via a registered provider
+	IModularFeatures& ModularFeatures = IModularFeatures::Get();
+	const int32 NumTransformProviders = ModularFeatures.GetModularFeatureImplementationCount(IPoseSearchAnimContextTransformProvider::FeatureName);
+	for (int32 ProviderIndex = 0; ProviderIndex < NumTransformProviders; ++ProviderIndex)
+	{
+		const IPoseSearchAnimContextTransformProvider* TransformProvider = static_cast<const IPoseSearchAnimContextTransformProvider*>(ModularFeatures.GetModularFeatureImplementation(IPoseSearchAnimContextTransformProvider::FeatureName, ProviderIndex));
+		if (const FTransform* AnimContextTransform = TransformProvider->GetAnimContextTransform(AnimContext))
+		{
+			return *AnimContextTransform;
+		}
 	}
 
 	unimplemented();
@@ -71,12 +94,22 @@ const USkeleton* GetContextSkeleton(const UObject* AnimContext, bool bCheckIsInG
 			}
 		}
 	}
+	else if (const AActor* Actor = Cast<AActor>(AnimContext))
+	{
+		if (const USkeletalMeshComponent* SkeletalMeshComponent = Actor->GetComponentByClass<USkeletalMeshComponent>())
+		{
+			if (const USkeletalMesh* SkeletalMesh = SkeletalMeshComponent->GetSkeletalMeshAsset())
+			{
+				Skeleton = SkeletalMesh->GetSkeleton();
+			}
+		}
+	}
 
 	check(Skeleton)
 	return Skeleton;
 }
 	
-const USkeletalMeshComponent* GetContextSkeletalMeshComponent(const UObject* AnimContext, bool bCheckIsInGameThread)
+const USkeletalMeshComponent* GetContextSkeletalMeshComponent(const UObject* AnimContext, bool bCheckIsInGameThread, bool bMandatory)
 {
 	check(!bCheckIsInGameThread || IsInGameThread());
 
@@ -92,8 +125,12 @@ const USkeletalMeshComponent* GetContextSkeletalMeshComponent(const UObject* Ani
 		// @todo: this code depends on how AnimNext gather its context object, and will likely change in the future
 		SkeletalMeshComponent = Actor->GetComponentByClass<USkeletalMeshComponent>();
 	}
+	else if (const AActor* Actor = Cast<AActor>(AnimContext))
+	{
+		SkeletalMeshComponent = Actor->GetComponentByClass<USkeletalMeshComponent>();
+	}
 
-	check(SkeletalMeshComponent);
+	check(!bMandatory || SkeletalMeshComponent);
 	return SkeletalMeshComponent;
 }
 
@@ -111,6 +148,18 @@ const FBoneContainer GetBoneContainer(const UObject* AnimContext, bool bCheckIsI
 		const AActor* Actor = ActorComponent->GetOwner();
 		check(Actor);
 		// @todo: this code depends on how AnimNext gather its context object, and will likely change in the future
+		if (const USkeletalMeshComponent* SkeletalMeshComponent = Actor->GetComponentByClass<USkeletalMeshComponent>())
+		{
+			if (USkeletalMesh* SkeletalMesh = SkeletalMeshComponent->GetSkeletalMeshAsset())
+			{
+				return FBoneContainer(SkeletalMeshComponent->RequiredBones, UE::Anim::FCurveFilterSettings(UE::Anim::ECurveFilterMode::DisallowAll), *SkeletalMesh->GetSkeleton());
+			}
+		}
+		return FBoneContainer();
+	}
+
+	if (const AActor* Actor = Cast<AActor>(AnimContext))
+	{
 		if (const USkeletalMeshComponent* SkeletalMeshComponent = Actor->GetComponentByClass<USkeletalMeshComponent>())
 		{
 			if (USkeletalMesh* SkeletalMesh = SkeletalMeshComponent->GetSkeletalMeshAsset())
@@ -139,6 +188,11 @@ const AActor* GetContextOwningActor(const UObject* AnimContext, bool bCheckIsInG
 		return AnimNextComponent->GetOwner();
 	}
 	
+	if (const AActor* Actor = Cast<AActor>(AnimContext))
+	{
+		return Actor;
+	}
+
 	return nullptr;
 }
 
@@ -254,7 +308,9 @@ void FDebugDrawParams::Init(TConstArrayView<FChooserEvaluationContext*> InAnimCo
 	if (const UPoseSearchSchema* Schema = GetSchema())
 	{
 		DynamicWeightsSqrtBuffer.SetNum(Schema->SchemaCardinality);
+		PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
 		DynamicWeightsSqrt = Database->CalculateDynamicWeightsSqrt(DynamicWeightsSqrtBuffer);
+		PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 	}
 }
 
@@ -1125,6 +1181,21 @@ FTransform FSearchContext::GetWorldBoneTransformAtTime(float SampleTime, const F
 		return *CachedTransform;
 	}
 
+#if !NO_LOGGING
+	if (SampleTime > 0.f)
+	{
+		// Only the trajectory can place a sample in the future: without one the query is built against an identity
+		// trajectory and the search quietly degrades. Reported once per role per search rather than per sample.
+		const int32 RoleIndex = RoleToIndex[SampleRole];
+		const uint32 RoleBit = RoleIndex < 32 ? 1u << RoleIndex : 0u;
+		if ((MissingTrajectoryWarnedRoles & RoleBit) == 0 && GetPoseHistory(SampleRole)->GetTrajectory().Samples.IsEmpty())
+		{
+			MissingTrajectoryWarnedRoles |= RoleBit;
+			UE_LOGF(LogPoseSearch, Warning, "FSearchContext::GetWorldBoneTransformAtTime - Schema '%ls' samples %.2fs in the future for Role '%ls', but the input IPoseHistory has no trajectory. Provide a trajectory to the Pose History node (or let it generate one), otherwise the search runs against an empty trajectory!", *Schema->GetName(), SampleTime, *SampleRole.ToString());
+		}
+	}
+#endif // !NO_LOGGING
+
 	FTransform WorldBoneTransform;
 	if (BoneIndexType == RootBoneIndexType)
 	{
@@ -1275,6 +1346,23 @@ TConstArrayView<float> FSearchContext::GetCachedQuery(const UPoseSearchSchema* S
 	return TConstArrayView<float>();
 }
 
+bool FSearchContext::AreSchemaRolesRegistered(const UPoseSearchSchema* Schema, FRole* OutUnregisteredRole) const
+{
+	check(Schema);
+	for (const FPoseSearchRoledSkeleton& RoledSkeleton : Schema->GetRoledSkeletons())
+	{
+		if (!RoleToIndex.Contains(RoledSkeleton.Role))
+		{
+			if (OutUnregisteredRole)
+			{
+				*OutUnregisteredRole = RoledSkeleton.Role;
+			}
+			return false;
+		}
+	}
+	return true;
+}
+
 TConstArrayView<float> FSearchContext::GetOrBuildQuery(const UPoseSearchSchema* Schema)
 {
 	QUICK_SCOPE_CYCLE_COUNTER(STAT_PoseSearch_GetOrBuildQuery);
@@ -1288,8 +1376,46 @@ TConstArrayView<float> FSearchContext::GetOrBuildQuery(const UPoseSearchSchema* 
 	{
 		return FoundCachedQuery->GetValues();
 	}
-	
-	return Schema->BuildQuery(*this);
+
+	Schema->BuildQuery(*this);
+
+	// BuildQuery added the new query as CachedQueries.Last
+	FCachedQuery& BuiltQuery = CachedQueries.Last();
+	check(BuiltQuery.GetSchema() == Schema);
+
+	// a query with non finite values (typically from NaN or infinite pose history / trajectory inputs) cannot be ranked against the search index
+	// and would compromise every search result, so it gets flagged here, once, with the offending channel
+	for (const TObjectPtr<UPoseSearchFeatureChannel>& ChannelPtr : Schema->GetChannels())
+	{
+		const UPoseSearchFeatureChannel* Channel = ChannelPtr.Get();
+		if (Channel && Channel->GetChannelCardinality() > 0)
+		{
+			const TConstArrayView<float> ChannelValues = BuiltQuery.GetValues().Slice(Channel->GetChannelDataOffset(), Channel->GetChannelCardinality());
+			if (ChannelValues.ContainsByPredicate([](float Value) { return !FMath::IsFinite(Value); }))
+			{
+				ensureMsgf(false, TEXT("FSearchContext::GetOrBuildQuery: query for schema '%s' contains non finite values from channel '%s' (check the pose history / trajectory inputs)"), *Schema->GetName(), *Channel->GetName());
+				BuiltQuery.Invalidate();
+				break;
+			}
+		}
+	}
+
+	return BuiltQuery.GetValues();
+}
+
+bool FSearchContext::IsQueryValid(const UPoseSearchSchema* Schema) const
+{
+	const FCachedQuery* FoundCachedQuery = CachedQueries.FindByPredicate(
+		[Schema](const FCachedQuery& CachedQuery)
+		{
+			return CachedQuery.GetSchema() == Schema;
+		});
+
+	if (ensureMsgf(FoundCachedQuery, TEXT("FSearchContext::IsQueryValid called before GetOrBuildQuery for schema '%s'"), *GetNameSafe(Schema)))
+	{
+		return FoundCachedQuery->IsValid();
+	}
+	return false;
 }
 
 TConstArrayView<float> FSearchContext::GetOrBuildPCAQuery(const UPoseSearchDatabase* Database)

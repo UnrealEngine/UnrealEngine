@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Components/CompositeViewProjectionComponent.h"
 #include "CompositeActor.h"
@@ -148,6 +149,36 @@ UCompositeViewProjectionComponent::UCompositeViewProjectionComponent(const FObje
 	PrimaryComponentTick.bTickEvenWhenPaused = true;
 	bTickInEditor = true;
 	bAutoActivate = true;
+}
+
+void UCompositeViewProjectionComponent::SetIsEnabled(bool InValue)
+{
+	bIsEnabled = InValue;
+	ForceUpdate();
+}
+
+void UCompositeViewProjectionComponent::SetMaterialParameterCollection(UMaterialParameterCollection* InValue)
+{
+	MaterialParameterCollection = InValue;
+	ForceUpdate();
+}
+
+void UCompositeViewProjectionComponent::SetViewProjectionMatrixParameter(FName InValue)
+{
+	ViewProjectionMatrixParameter = InValue;
+	ForceUpdate();
+}
+
+void UCompositeViewProjectionComponent::SetClipToWorldMatrixParameter(FName InValue)
+{
+	ClipToWorldMatrixParameter = InValue;
+	ForceUpdate();
+}
+
+void UCompositeViewProjectionComponent::SetScreenToClipMatrixParameter(FName InValue)
+{
+	ScreenToClipMatrixParameter = InValue;
+	ForceUpdate();
 }
 
 void UCompositeViewProjectionComponent::ForceUpdate()

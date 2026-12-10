@@ -1,10 +1,12 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 #pragma once
 
 #include "CoreMinimal.h"
-#include "Templates/SharedPointer.h"
 #include "LateUpdateManager.h"
+#include "Templates/SharedPointer.h"
 #include "UObject/WeakObjectPtr.h"
+#include <type_traits>
 
 #include "SceneViewExtension.h"
 
@@ -68,9 +70,13 @@ private:
 /**
  * Modeled after TCircularBuffer/Queue, but resizable with it's own stack-style
  * way of indexing (0 = most recent value added)
+ *
+ * This uses memcpy, so ElementType must be trivially copyable.
  */
 template<typename ElementType> class TCircularHistoryBuffer
 {
+	static_assert(std::is_trivially_copyable<ElementType>::value, "ElementType must be a trivially copyable type.");
+
 public:
 	TCircularHistoryBuffer(uint32 InitialCapacity = 0);
 

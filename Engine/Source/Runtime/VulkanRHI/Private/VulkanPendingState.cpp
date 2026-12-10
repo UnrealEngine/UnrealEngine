@@ -1,4 +1,5 @@
-// Copyright Epic Games, Inc. All Rights Reserved..
+// Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 	VulkanPendingState.cpp: Private VulkanPendingState function definitions.
@@ -11,7 +12,13 @@
 #include "VulkanPipeline.h"
 #include "VulkanContext.h"
 
-extern int32 GVulkanNumFramesToWaitForResourceDelete;
+static int32 GVulkanNumFramesToWaitForDescriptorDelete = 2;
+static FAutoConsoleVariableRef CVarVulkanNumFramesToWaitForDescriptorDelete(
+	TEXT("r.Vulkan.NumFramesToWaitForDescriptorDelete"),
+	GVulkanNumFramesToWaitForDescriptorDelete,
+	TEXT("The number of frames to wait before deleting unused descriptors. (default:2)\n"),
+	ECVF_ReadOnly
+);
 
 FVulkanDescriptorPool::FVulkanDescriptorPool(FVulkanDevice* InDevice, const FVulkanDescriptorSetsLayout& InLayout, uint32 MaxSetsAllocations)
 	: Device(InDevice)
@@ -294,7 +301,7 @@ void FVulkanDescriptorPoolsManager::GC()
 	for (int32 Index = PoolSets.Num() - 1; Index >= 0; Index--)
 	{
 		auto* PoolSet = PoolSets[Index];
-		if (PoolSet->IsUnused() && ((int32)(GFrameNumberRenderThread - PoolSet->GetLastFrameUsed()) > GVulkanNumFramesToWaitForResourceDelete))
+		if (PoolSet->IsUnused() && ((int32)(GFrameNumberRenderThread - PoolSet->GetLastFrameUsed()) > GVulkanNumFramesToWaitForDescriptorDelete))
 		{
 			PoolSets.RemoveAtSwap(Index, EAllowShrinking::Yes);
 
@@ -337,6 +344,13 @@ void FVulkanPendingComputeState::PrepareForDispatch(FVulkanCommandListContext& C
 
 	check(CurrentState);
 
+	const uint8 UniformBlockConsumer = (uint8)FVulkanCommandListContext::EUniformBlockConsumer::Dispatch;
+	if (Context.bUniformBlockOffsetsDirty[UniformBlockConsumer])
+	{
+		CurrentState->ApplyUniformBlockOffsets(Context);
+		Context.bUniformBlockOffsetsDirty[UniformBlockConsumer] = false;
+	}
+
 	if (CurrentPipeline->UsesBindless())
 	{
 		CurrentState->UpdateBindlessDescriptors(Context);
@@ -377,6 +391,13 @@ void FVulkanPendingGfxState::PrepareForDraw(FVulkanCommandListContext& Context)
 #endif
 
 	check(Context.GetCommandBuffer().bHasPipeline);
+
+	const uint8 UniformBlockConsumer = (uint8)FVulkanCommandListContext::EUniformBlockConsumer::Draw;
+	if (Context.bUniformBlockOffsetsDirty[UniformBlockConsumer])
+	{
+		CurrentState->ApplyUniformBlockOffsets(Context);
+		Context.bUniformBlockOffsetsDirty[UniformBlockConsumer] = false;
+	}
 
 	if (CurrentPipeline->UsesBindless())
 	{
@@ -556,17 +577,21 @@ void FVulkanPendingGfxState::UpdateDynamicStates(FVulkanCommandBuffer& CommandBu
 	}
 
 	// Bunch of macros to make dynamic state comparions below easier to read
-#define VULKAN_DYNAMIC_STATE_COMPARE(Name) (LastDynamicStateUpdate->Name != NewDynamicState.Name)
-#define VULKAN_DYNAMIC_STATE_COMPARE1(Name, ...) VULKAN_DYNAMIC_STATE_COMPARE(Name)
+#define VULKAN_DYNAMIC_STATE_COMPARE(Name)       (LastDynamicStateUpdate->Name != NewDynamicState.Name)
+#define VULKAN_DYNAMIC_STATE_COMPARE1(Name)      VULKAN_DYNAMIC_STATE_COMPARE(Name)
 #define VULKAN_DYNAMIC_STATE_COMPARE2(Name, ...) VULKAN_DYNAMIC_STATE_COMPARE(Name) __VA_OPT__( || VULKAN_DYNAMIC_STATE_COMPARE1(__VA_ARGS__))
 #define VULKAN_DYNAMIC_STATE_COMPARE3(Name, ...) VULKAN_DYNAMIC_STATE_COMPARE(Name) __VA_OPT__( || VULKAN_DYNAMIC_STATE_COMPARE2(__VA_ARGS__))
+#define VULKAN_DYNAMIC_STATE_COMPARE4(Name, ...) VULKAN_DYNAMIC_STATE_COMPARE(Name) __VA_OPT__( || VULKAN_DYNAMIC_STATE_COMPARE3(__VA_ARGS__))
+#define VULKAN_DYNAMIC_STATE_COMPARE5(Name, ...) VULKAN_DYNAMIC_STATE_COMPARE(Name) __VA_OPT__( || VULKAN_DYNAMIC_STATE_COMPARE4(__VA_ARGS__))
 
-#define VULKAN_DYNAMIC_STATE_UPDATE(Name) LastDynamicStateUpdate->Name = NewDynamicState.Name; 
-#define VULKAN_DYNAMIC_STATE_UPDATE1(Name, ...) VULKAN_DYNAMIC_STATE_UPDATE(Name)
+#define VULKAN_DYNAMIC_STATE_UPDATE(Name)       LastDynamicStateUpdate->Name = NewDynamicState.Name; 
+#define VULKAN_DYNAMIC_STATE_UPDATE1(Name)      VULKAN_DYNAMIC_STATE_UPDATE(Name)
 #define VULKAN_DYNAMIC_STATE_UPDATE2(Name, ...) VULKAN_DYNAMIC_STATE_UPDATE(Name) __VA_OPT__( VULKAN_DYNAMIC_STATE_UPDATE1(__VA_ARGS__))
 #define VULKAN_DYNAMIC_STATE_UPDATE3(Name, ...) VULKAN_DYNAMIC_STATE_UPDATE(Name) __VA_OPT__( VULKAN_DYNAMIC_STATE_UPDATE2(__VA_ARGS__))
+#define VULKAN_DYNAMIC_STATE_UPDATE4(Name, ...) VULKAN_DYNAMIC_STATE_UPDATE(Name) __VA_OPT__( VULKAN_DYNAMIC_STATE_UPDATE3(__VA_ARGS__))
+#define VULKAN_DYNAMIC_STATE_UPDATE5(Name, ...) VULKAN_DYNAMIC_STATE_UPDATE(Name) __VA_OPT__( VULKAN_DYNAMIC_STATE_UPDATE4(__VA_ARGS__))
 
-#define VULKAN_DYNAMIC_STATE_BLOCK_START(...) if (bForceUpdate || VULKAN_DYNAMIC_STATE_COMPARE3(__VA_ARGS__)) { VULKAN_DYNAMIC_STATE_UPDATE3(__VA_ARGS__)
+#define VULKAN_DYNAMIC_STATE_BLOCK_START(...) if (bForceUpdate || VULKAN_DYNAMIC_STATE_COMPARE5(__VA_ARGS__)) { VULKAN_DYNAMIC_STATE_UPDATE5(__VA_ARGS__)
 #define VULKAN_DYNAMIC_STATE_BLOCK_END()      }
 
 	// NOTE: All of the different VK_DYNAMIC_STATE_* values being set can be found in VulkanPipeline.cpp
@@ -1187,7 +1212,7 @@ void FVulkanDescriptorSetCache::FCachedPool::Reset()
 
 bool FVulkanDescriptorSetCache::FCachedPool::CanGC() const
 {
-	return ((int32)(GFrameNumberRenderThread - RecentFrame) > GVulkanNumFramesToWaitForResourceDelete);
+	return ((int32)(GFrameNumberRenderThread - RecentFrame) > GVulkanNumFramesToWaitForDescriptorDelete);
 }
 
 float FVulkanDescriptorSetCache::FCachedPool::CalcAllocRatio() const

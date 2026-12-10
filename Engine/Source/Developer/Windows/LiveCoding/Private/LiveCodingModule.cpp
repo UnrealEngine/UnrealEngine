@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #if LC_VERSION == 1
 
@@ -24,6 +25,7 @@
 #include "Algo/BinarySearch.h"
 #include "HAL/LowLevelMemTracker.h"
 #include "Async/TaskGraphInterfaces.h"
+#include "Tasks/Task.h"
 #if WITH_EDITOR
 	#include "Editor.h"
 	#include "Kismet2/ReloadUtilities.h"
@@ -557,7 +559,10 @@ void FLiveCodingModule::EnableForSession(bool bEnable)
 			{
 				return;
 			}
-			StartLiveCoding(ELiveCodingStartupMode::Manual); // State set in this method
+			if (!StartLiveCoding(ELiveCodingStartupMode::Manual)) // State set in this method
+			{
+				return;
+			}
 			ShowConsole();
 			break;
 
@@ -571,6 +576,8 @@ void FLiveCodingModule::EnableForSession(bool bEnable)
 			ShowConsole();
 			break;
 		}
+
+		OnActivatedDelegate.Broadcast();
 	}
 	else 
 	{
@@ -1004,6 +1011,7 @@ void FLiveCodingModule::AttemptSyncLivePatching()
 				check(false);
 			}
 #endif
+			OnCompileFinishedDelegate.Broadcast(LastResults);
 		}
 		else
 		{
@@ -1035,6 +1043,22 @@ ILiveCodingModule::FOnPatchCompleteDelegate& FLiveCodingModule::GetOnPatchComple
 	return OnPatchCompleteDelegate;
 }
 
+ILiveCodingModule::FOnActivatedDelegate& FLiveCodingModule::GetOnActivatedDelegate()
+{
+	return OnActivatedDelegate;
+}
+
+ILiveCodingModule::FOnCompileFinishedDelegate& FLiveCodingModule::GetOnCompileFinishedDelegate()
+{
+	return OnCompileFinishedDelegate;
+}
+
+bool FLiveCodingModule::IsReadyForReload() const
+{
+	// HasStarted() flips true before the deferred initial UpdateModules() pass has actually run.
+	return HasStarted() && !bUpdateModulesInTick;
+}
+
 void FLiveCodingModule::StartLiveCodingAsync(ELiveCodingStartupMode StartupMode)
 {
 	// Make sure we can setup the console path correctly
@@ -1050,12 +1074,10 @@ void FLiveCodingModule::StartLiveCodingAsync(ELiveCodingStartupMode StartupMode)
 	}
 	else
 	{
-		auto Task = [this, StartupMode]()
+		UE::Tasks::Launch(UE_SOURCE_LOCATION, [this, StartupMode]()
 		{
 			StartLiveCoding(StartupMode);
-		};
-
-		FFunctionGraphTask::CreateAndDispatchWhenReady(MoveTemp(Task), TStatId());
+		});
 	}
 }
 
@@ -1187,7 +1209,7 @@ bool FLiveCodingModule::StartLiveCoding(ELiveCodingStartupMode StartupMode)
 				if (!FirstSemi)
 					break;
 				const TCHAR* SecondSemi = FCString::Strchr(FirstSemi + 1, ';');
-				if (!FirstSemi)
+				if (!SecondSemi)
 					break;
 				VfsEntry.Append(LastSemi, SecondSemi - LastSemi);
 				LppApplySettingString("Vfs", *VfsEntry);

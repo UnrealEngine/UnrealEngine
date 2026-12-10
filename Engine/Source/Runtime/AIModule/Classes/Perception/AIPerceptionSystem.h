@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -157,6 +158,11 @@ public:
 
 	static AIMODULE_API void MakeNoiseImpl(AActor* NoiseMaker, float Loudness, APawn* NoiseInstigator, const FVector& NoiseLocation, float MaxRange, FName Tag);
 
+	/**
+	 * Registers Target as a stimuli source for Sense.
+	 * To undo, call UAIPerceptionStimuliSourceComponent::UnregisterFromSense on Target, adding the component at runtime if Target has none.
+	 * @return false if Sense or Target is null, or the world has no perception system; nothing is registered then.
+	 */
 	UFUNCTION(BlueprintCallable, Category = "AI|Perception", meta = (WorldContext="WorldContextObject"))
 	static AIMODULE_API bool RegisterPerceptionStimuliSource(UObject* WorldContextObject, TSubclassOf<UAISense> Sense, AActor* Target);
 

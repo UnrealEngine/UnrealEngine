@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 using System;
 using System.Collections;
@@ -214,6 +215,8 @@ namespace EpicGames.ProjectStore
 			string allowMultipartOption = downloadOptions?.AllowMultipart != null ? $"--allow-multipart={downloadOptions.AllowMultipart}" : "";
 			string append = downloadOptions?.Append ?? false ? "--append=true" : String.Empty;
 			string clean = downloadOptions?.Clean ?? false ? "--clean" : "";
+			string buildParts = String.Join(",", downloadOptions?.IncludedBuildParts ?? []);
+			string buildPartsOption = downloadOptions?.IncludedBuildParts != null ? "--build-part-name=" + buildParts : "";
 			// trace file option needs to be passed before other arguments including the verbs
 			string traceOption = downloadOptions?.TraceFile != null ? $"--tracefile={downloadOptions.TraceFile.FullName} " : "";
 			string zenFolderPath = downloadOptions?.ZenStateFolder != null ? $"--zen-folder-path={downloadOptions.ZenStateFolder.FullName} " : "";
@@ -221,7 +224,7 @@ namespace EpicGames.ProjectStore
 			string wildcardOption = includeFiles == null ? "" : $"--wildcard \"{String.Join(';', includeFiles)}\"";
 			string excludeOption = excludeFiles == null ? "" : $"--exclude-wildcard \"{String.Join(';', excludeFiles)}\"";
 			// pass the access token via environment variable to avoid showing it on the cli
-			string cmdline = $"{traceOption}builds download {_options.Value.GetHostCliArgs(optionsOverride)} --namespace {ns} --bucket {bucketId} {wildcardOption} {excludeOption} {allowMultipartOption} {append} {clean} {http2Options} {boostWorkersOption} {boostWorkerMemoryOption} {zenFolderPath} \"{outputDir}\" {buildId}";
+			string cmdline = $"{traceOption}builds download {_options.Value.GetHostCliArgs(optionsOverride)} --namespace {ns} --bucket {bucketId} {buildPartsOption} {wildcardOption} {excludeOption} {allowMultipartOption} {append} {clean} {http2Options} {boostWorkersOption} {boostWorkerMemoryOption} {zenFolderPath} \"{outputDir}\" {buildId}";
 
 			int exitCode = await RunZenCliAsync(cmdline, progress: progress, optionsOverride: optionsOverride, cancellationToken: cancellationToken);
 			EnsureZenExitCodeSuccess(exitCode);
@@ -416,7 +419,7 @@ namespace EpicGames.ProjectStore
 		}
 
 		/// <inheritdoc />
-		public async Task<BuildContents> ListBuildContentsAsync(StringId bucketId, CbObjectId buildId, CloudBuildOptionsOverride? optionsOverride = null, CancellationToken cancellationToken = default)
+		public async Task<BuildContents> ListBuildContentsAsync(StringId bucketId, CbObjectId buildId, List<string>? validBuildParts = null, CloudBuildOptionsOverride? optionsOverride = null, CancellationToken cancellationToken = default)
 		{
 			string? ns = GetCurrentNamespace(optionsOverride);
 			if (ns == null)
@@ -438,7 +441,10 @@ namespace EpicGames.ProjectStore
 			CbObject o;
 			try
 			{
-				string cmdline = $"builds ls --cloud-url={uri} --result-path \"{tempOutputFile}\"";
+				string buildParts = String.Join(",", validBuildParts ?? []);
+				string buildPartsOption = validBuildParts != null ? "--build-part-name=" + buildParts : "";
+
+				string cmdline = $"builds ls --cloud-url={uri} {buildPartsOption} --result-path \"{tempOutputFile}\"";
 				int exitCode = await RunZenCliAsync(cmdline, optionsOverride: optionsOverride, cancellationToken: cancellationToken);
 
 				EnsureZenExitCodeSuccess(exitCode);
@@ -580,6 +586,34 @@ namespace EpicGames.ProjectStore
 
 			await Task.CompletedTask;
 			throw new NotImplementedException();
+		}
+
+		/// <inheritdoc />
+		public async Task CloneBuildAsync(StringId bucketId, CbObjectId buildId, CloudBuildCloneBuildOptions cloneOptions, CloudBuildOptionsOverride optionsOverride, CancellationToken cancellationToken = default)
+		{
+			string? ns = GetCurrentNamespace(optionsOverride);
+			string? namespaceId = cloneOptions?.NamespaceId ?? ns;
+			if (namespaceId == null)
+			{
+				throw new ArgumentException("No namespace specified when copying a build, make sure to set default namespace or override it for this download");
+			}
+			string http2Options = cloneOptions?.AssumeHttp2 ?? false ? "--assume-http2" : "";
+			string newNamespaceOption = cloneOptions?.NewBuildNamespace != null ? "--new-namespace=" + cloneOptions.NewBuildNamespace : "";
+			string newBucketOption = cloneOptions?.NewBuildBucket != null ? "--new-bucket=" + cloneOptions.NewBuildBucket : "";
+			string newBranchOption = cloneOptions?.NewBranch != null ? "--new-branch=" + cloneOptions.NewBranch : "";
+			string newPlatformOption = cloneOptions?.NewPlatform != null ? "--new-platform=" + cloneOptions.NewPlatform : "";
+			string newProjectOption = cloneOptions?.NewProject != null ? "--new-project=" + cloneOptions.NewProject : "";
+			string newTypeOption = cloneOptions?.NewType != null ? "--new-type=" + cloneOptions.NewType : "";
+
+			string newBuildArgs = $"{newNamespaceOption} {newBucketOption} {newBranchOption} {newPlatformOption} {newProjectOption} {newTypeOption}";
+
+			string buildParts = String.Join(",", cloneOptions?.IncludedBuildParts ?? []);
+			string buildPartsOption = cloneOptions?.IncludedBuildParts != null ? "--build-part-name=" + buildParts : "";
+
+			string cmdline = $"builds clone {_options.Value.GetHostCliArgs(optionsOverride)} --namespace {namespaceId} --bucket {bucketId} --build-id {buildId} {newBuildArgs} {http2Options} {buildPartsOption}";
+
+			int exitCode = await RunZenCliAsync(cmdline, optionsOverride: optionsOverride, cancellationToken: cancellationToken);
+			EnsureZenExitCodeSuccess(exitCode);
 		}
 
 		private async Task<int> RunZenCliAsync(string cmdline, IProgress<(float, string)>? progress = null, CloudBuildOptionsOverride? optionsOverride = null, CancellationToken cancellationToken = default)

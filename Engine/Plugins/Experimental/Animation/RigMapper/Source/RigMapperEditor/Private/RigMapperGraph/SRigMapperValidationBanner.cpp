@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "SRigMapperValidationBanner.h"
 #include "Widgets/Images/SImage.h"
@@ -99,6 +100,7 @@ void SRigMapperValidationBanner::Construct(const FArguments& InArgs)
 									SNew(SButton)
 										.ButtonStyle(FAppStyle::Get(), "SimpleButton")
 										.OnClicked(this, &SRigMapperValidationBanner::OnDismissClicked)
+										.Visibility(this, &SRigMapperValidationBanner::GetDismissVisibility)
 										.ToolTipText(LOCTEXT("DismissTooltip", "Dismiss"))
 										[
 											SNew(STextBlock)
@@ -162,21 +164,36 @@ void SRigMapperValidationBanner::Clear()
 	State = ERigMapperValidationBannerState::Hidden;
 	CachedContext = FRigMapperValidationContext();
 	bDetailExpanded = false;
+	bUnapplied = false;
+}
+
+void SRigMapperValidationBanner::SetUnapplied()
+{
+	// Does not touch the validation state: a pending validation result is still meaningful once the
+	// graph is saved and applied.
+	bUnapplied = true;
+}
+
+void SRigMapperValidationBanner::ClearUnapplied()
+{
+	bUnapplied = false;
 }
 
 EVisibility SRigMapperValidationBanner::GetBannerVisibility() const
 {
-	return State == ERigMapperValidationBannerState::Hidden ? EVisibility::Collapsed : EVisibility::Visible;
+	return GetEffectiveState() == ERigMapperValidationBannerState::Hidden ? EVisibility::Collapsed : EVisibility::Visible;
 }
 
 FSlateColor SRigMapperValidationBanner::GetBannerColor() const
 {
-	switch (State)
+	switch (GetEffectiveState())
 	{
 	case ERigMapperValidationBannerState::Success:
 		return FSlateColor(FLinearColor(0.05f, 0.35f, 0.1f, 1.0f));
 	case ERigMapperValidationBannerState::Warning:
 		return FSlateColor(FLinearColor(0.55f, 0.42f, 0.0f, 1.0f));
+	case ERigMapperValidationBannerState::Unapplied:
+		return FSlateColor(FLinearColor(0.15f, 0.25f, 0.45f, 1.0f));
 	case ERigMapperValidationBannerState::Error:
 		return FSlateColor(FLinearColor(0.55f, 0.1f, 0.1f, 1.0f));
 	default:
@@ -186,12 +203,14 @@ FSlateColor SRigMapperValidationBanner::GetBannerColor() const
 
 const FSlateBrush* SRigMapperValidationBanner::GetStatusIcon() const
 {
-	switch (State)
+	switch (GetEffectiveState())
 	{
 	case ERigMapperValidationBannerState::Success:
 		return FAppStyle::GetBrush("Icons.SuccessWithColor");
 	case ERigMapperValidationBannerState::Warning:
 		return FAppStyle::GetBrush("Icons.WarningWithColor");
+	case ERigMapperValidationBannerState::Unapplied:
+		return FAppStyle::GetBrush("Icons.SaveChanged");
 	case ERigMapperValidationBannerState::Error:
 		return FAppStyle::GetBrush("Icons.ErrorWithColor");
 	default:
@@ -204,7 +223,7 @@ FText SRigMapperValidationBanner::GetSummaryText() const
 	const int32 ErrorCount = CachedContext.GetErrorCount();
 	const int32 WarningCount = CachedContext.GetWarningCount();
 
-	switch (State)
+	switch (GetEffectiveState())
 	{
 	case ERigMapperValidationBannerState::Success:
 		return LOCTEXT("ValidationSuccess", "Definition is valid");
@@ -213,6 +232,9 @@ FText SRigMapperValidationBanner::GetSummaryText() const
 		return FText::Format(
 			LOCTEXT("ValidationWarning", "Definition is valid with {0} warning(s)"),
 			FText::AsNumber(WarningCount));
+
+	case ERigMapperValidationBannerState::Unapplied:
+		return LOCTEXT("UnappliedChanges", "Unsaved changes - the definition graph needs to be saved in order to apply changes to runtime");
 
 	case ERigMapperValidationBannerState::Error:
 		if (WarningCount > 0)
@@ -265,8 +287,18 @@ EVisibility SRigMapperValidationBanner::GetShowLogVisibility() const
 
 FReply SRigMapperValidationBanner::OnDismissClicked()
 {
-	Clear();
+	// Unapplied is not dismissible: the graph is still ahead of the definition, and hiding the banner
+	// would let the user believe the runtime sees their edits. Saving is the only way out.
+	if (!bUnapplied)
+	{
+		Clear();
+	}
 	return FReply::Handled();
+}
+
+EVisibility SRigMapperValidationBanner::GetDismissVisibility() const
+{
+	return GetEffectiveState() == ERigMapperValidationBannerState::Unapplied ? EVisibility::Collapsed : EVisibility::Visible;
 }
 
 FReply SRigMapperValidationBanner::OnShowLogClicked()

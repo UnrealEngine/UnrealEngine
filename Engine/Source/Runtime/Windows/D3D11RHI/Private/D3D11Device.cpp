@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 	D3D11Device.cpp: D3D device RHI implementation.
@@ -365,7 +366,13 @@ void FD3D11DynamicRHI::RHIGetSupportedResolution( uint32 &Width, uint32 &Height 
 				return;
 			}
 			DXGI_MODE_DESC* ModeList = new DXGI_MODE_DESC[ NumModes ];
-			VERIFYD3D11RESULT(Output->GetDisplayModeList(Format,0,&NumModes,ModeList));
+			HResult = Output->GetDisplayModeList(Format,0,&NumModes,ModeList);
+			if(FAILED(HResult))
+			{
+				delete[] ModeList;
+				UE_LOGF(LogD3D11RHI, Warning, "RHIGetSupportedResolution failed to read display modes (0x%08X).", HResult);
+				return;
+			}
 
 			for(uint32 m = 0;m < NumModes;m++)
 			{

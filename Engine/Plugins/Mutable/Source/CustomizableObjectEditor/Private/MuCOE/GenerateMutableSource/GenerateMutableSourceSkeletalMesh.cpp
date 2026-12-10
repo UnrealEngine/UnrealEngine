@@ -1,14 +1,23 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "GenerateMutableSourceSkeletalMesh.h"
 
 #include "GenerateMutableSource.h"
+#include "GenerateMutableSourceAnimClass.h"
 #include "GenerateMutableSourceFloat.h"
+#include "GenerateMutableSourcePrimitive.h"
+#include "GenerateMutableSourceBool.h"
+#include "GenerateMutableSourceMacro.h"
 #include "GenerateMutableSourceMaterial.h"
 #include "GenerateMutableSourceSurface.h"
 #include "GenerateMutableSourceTransform.h"
 #include "MuCOE/EdGraphSchema_CustomizableObject.h"
 #include "MuCOE/GraphTraversal.h"
+#include "MuCOE/Nodes/CONodeSkeletalMeshClampLODs.h"
+#include "MuCOE/Nodes/CONodeSkeletalMeshCollapseMeshSections.h"
+#include "MuCOE/Nodes/CONodeSkeletalMeshRemapUVs.h"
+#include "MuCOE/Nodes/CONodeSkeletalMeshBakeSkinWeightProfile.h"
 #include "MuCOE/Nodes/CONodeSkeletalMeshMerge.h"
 #include "MuCOE/Nodes/CONodeSkeletalMeshModify.h"
 #include "MuCOE/Nodes/CONodeSkeletalMeshMorph.h"
@@ -16,17 +25,27 @@
 #include "MuCOE/Nodes/CONodeSkeletalMeshTransformWithBone.h"
 #include "MuCOE/Nodes/CONodeSwitch.h"
 #include "MuT/NodeSkeletalMeshSwitch.h"
+#include "MuT/NodeSkeletalMeshConditional.h"
 #include "MuT/NodeSkeletalMeshTransform.h"
 #include "MuT/NodeSkeletalMeshVariation.h"
 #include "MuCOE/Nodes/CONodeSkeletalMeshVariation.h"
+#include "MuCOE/Nodes/CustomizableObjectNodeSkeletalMesh.h"
 
 #include "GenerateMutableSourceSkeletalMeshObject.h"
+#include "MuCOE/Nodes/CONodeClipSkeletalMeshWithPrimitive.h"
 #include "MuCOE/Nodes/CONodeClipSkeletalMeshWithSkeletalMesh.h"
+#include "MuCOE/Nodes/CONodeConditional.h"
 #include "MuCOE/Nodes/CONodeSkeletalMeshMake_V2.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeSkeletalMeshParameter.h"
 #include "MuR/MutableTrace.h"
+#include "MuR/Operations.h"
 #include "MuT/NodeSkeletalMeshConvert.h"
+#include "MuT/NodeSkeletalMeshClampLODs.h"
+#include "MuT/NodeSkeletalMeshClipWithPrimitive.h"
 #include "MuT/NodeSkeletalMeshClipWithSkeletalMesh.h"
+#include "MuT/NodeSkeletalMeshCollapseMeshSections.h"
+#include "MuT/NodeSkeletalMeshRemapUVs.h"
+#include "MuT/NodeSkeletalMeshBakeSkinWeightProfile.h"
 #include "MuT/NodeSkeletalMeshMerge.h"
 #include "MuT/NodeSkeletalMeshModify.h"
 #include "MuT/NodeSkeletalMeshMorph.h"
@@ -41,8 +60,39 @@ namespace UE::Mutable::Private
 {
 	Ptr<NodeSkeletalMeshNew> GenerateMutableSourceSkeletalMeshNew(const UCONodeSkeletalMeshMake_V2& Node, FMutableGraphGenerationContext& GenerationContext, const FSourceSkeletalMeshOptions& Options)
 	{
+		// Restore the caller's LOD context on exit: this node can be generated inside another mesh's LOD loop (e.g. through a Skeletal Mesh Break).
+		TGuardValue<uint8> CurrentLODGuard(GenerationContext.CurrentLOD, GenerationContext.CurrentLOD);
+		TGuardValue<uint8> FromLODGuard(GenerationContext.FromLOD, GenerationContext.FromLOD);
+
 		Ptr<NodeSkeletalMeshNew> SkeletalMeshNode = new NodeSkeletalMeshNew();
 
+		// Overlay Material
+		const UEdGraphPin* OverlayMaterialPin = Node.OverlayMaterialPin.Get();
+		check(OverlayMaterialPin);
+		if (const UEdGraphPin* MaterialNodePin = FollowInputPin(*OverlayMaterialPin))
+		{
+			FGenerationMaterialOptions MaterialGenerationOptions;
+			SkeletalMeshNode->OverlayMaterial = GenerateMutableSourceMaterial(MaterialNodePin, GenerationContext, MaterialGenerationOptions);
+		}
+		
+		// Overlay Material Max Draw distance
+		const UEdGraphPin* OverlayMaterialMaxDrawDistancePin = Node.OverlayMaterialMaxDrawDistancePin.Get();
+		check(OverlayMaterialMaxDrawDistancePin);
+		if (const UEdGraphPin* FloatNodePin = FollowInputPin(*OverlayMaterialMaxDrawDistancePin))
+		{
+			SkeletalMeshNode->OverlayMaterialMaxDrawDistance = GenerateMutableSourceFloat(FloatNodePin, GenerationContext);
+		}
+		
+		// Post Process Anim Blueprint
+		const UEdGraphPin* PostProcessAnimBPPin = Node.PostProcessAnimBPPin.Get();
+		check(PostProcessAnimBPPin);
+		if (const UEdGraphPin* ConnectedPostProcessAnimBPPin = FollowInputPin(*PostProcessAnimBPPin))
+		{
+			SkeletalMeshNode->PostProcessAnimClass = GenerateMutableSourceAnimClass(ConnectedPostProcessAnimBPPin, GenerationContext);
+		}
+
+		// LOD Pins
+		
 		const TArray<FEdGraphPinReference>& LODPins = Node.LODPins;
 		
 		const uint8 NumLODs = FMath::Min(Options.NumLODs, LODPins.Num());
@@ -79,10 +129,6 @@ namespace UE::Mutable::Private
 			}
 		}
 
-		// Clear the context state for LODs
-		GenerationContext.CurrentLOD = 0;
-		GenerationContext.FromLOD = 0;
-		
 		return SkeletalMeshNode;
 	}
 
@@ -114,7 +160,9 @@ namespace UE::Mutable::Private
 			const FText Message = LOCTEXT("CONodeSkeletalMeshMerge_ToAddMeshConnectionNotFoundWarning","No connections could be found to the To Add Skeletal Mesh input pin.");
 			GenerationContext.Log(Message, &Node, EMessageSeverity::Warning);
 		}
-		
+
+		Result->bBakeAddedOverlayMaterial = Node.bPreserveOverlays;
+
 		return Result;
 	}
 
@@ -123,7 +171,7 @@ namespace UE::Mutable::Private
 	{
 		Ptr<NodeSkeletalMeshModify> Result = new NodeSkeletalMeshModify();
 				
-		const UEdGraphPin* BaseSkeletalMeshPin = Node.MutableSkeletalMeshPin.Get();
+		const UEdGraphPin* BaseSkeletalMeshPin = Node.MutableSkeletalMeshInputPin.Get();
 		check(BaseSkeletalMeshPin);
 		if (const UEdGraphPin* ConnectedBaseSkeletalMeshPin = FollowInputPin(*BaseSkeletalMeshPin))
 		{
@@ -135,38 +183,79 @@ namespace UE::Mutable::Private
 			GenerationContext.Log(Message, &Node, EMessageSeverity::Warning);
 			return Result;
 		}
-		
-		for (const UEdGraphPin* NodePin : Node.GetAllNonOrphanPins())
+
+		// Overlay material of the mesh. An unconnected pin leaves it unchanged.
 		{
-			check(NodePin);
-			
-			if (!Node.IsSlotPin(*NodePin))
+			const UEdGraphPin* OverlayMaterialPin = Node.OverlayMaterialPin.Get();
+			check(OverlayMaterialPin);
+
+			if (const UEdGraphPin* ConnectedOverlayMaterialPin = FollowInputPin(*OverlayMaterialPin))
 			{
-				continue;
+				Result->OverlayMaterial = GenerateMutableSourceMaterial(ConnectedOverlayMaterialPin, GenerationContext, FGenerationMaterialOptions());
 			}
-			
-			const FName TargetSlotName = Node.GetTargetSlotName(*NodePin);
-		
-			if (Result->SlotMaterials.Contains(TargetSlotName))
-			{
-				const FText Message = FText::Format(LOCTEXT("MutableSkeletalMeshModify_SlotNameAlreadyDefined","Target Slot Name '{0}' was defined multiple times. Only one of the entries will be used."), FText::FromName(TargetSlotName));
-				GenerationContext.Log(Message, &Node, EMessageSeverity::Warning);
-			}
-			
-			Ptr<NodeMaterial> MaterialNode;
-			
-			if (const UEdGraphPin* MaterialPin = FollowInputPin(*NodePin))
-			{
-				MaterialNode = GenerateMutableSourceMaterial(MaterialPin, GenerationContext, FGenerationMaterialOptions());
-			}
-			else
-			{
-				MaterialNode = new NodeMaterialConstant();
-			}
-			
-			Result->SlotMaterials.Add(TargetSlotName, MaterialNode);
 		}
 		
+		for (const FCONodeSkeletalMeshModifySlotPinPair& MaterialSlotEntry : Node.MaterialSlotPinPairs)
+		{
+			// An unconnected material pin leaves that material of the slot unchanged. A group with no connection does nothing.
+			const UEdGraphPin* MaterialSlotPin = MaterialSlotEntry.SlotMaterialPin.Get();
+			const UEdGraphPin* OverlayMaterialSlotPin = MaterialSlotEntry.SlotOverlayMaterialPin.Get();
+			check(MaterialSlotPin && OverlayMaterialSlotPin);
+
+			const UEdGraphPin* MaterialPin = FollowInputPin(*MaterialSlotPin);
+			const UEdGraphPin* OverlayMaterialPin = FollowInputPin(*OverlayMaterialSlotPin);
+			if (!MaterialPin && !OverlayMaterialPin)
+			{
+				const FText Message = LOCTEXT("MutableSkeletalMeshModify_SlotWithoutMaterials", "Material Slot with neither a Material nor an Overlay Material connected. It does nothing.");
+				GenerationContext.Log(Message, &Node, EMessageSeverity::Info);
+				continue;
+			}
+
+			NodeSkeletalMeshModify::FSlotMaterial Slot;
+			Slot.SlotName = Node.GetTargetSlotName(MaterialSlotEntry, GenerationContext);
+			Slot.SlotIndex = Node.GetTargetSlotIndex(MaterialSlotEntry, GenerationContext);
+			
+			const bool bDuplicate = Result->SlotMaterials.ContainsByPredicate(
+				[&Slot](const NodeSkeletalMeshModify::FSlotMaterial& Existing)
+				{
+					return Existing.SlotName == Slot.SlotName && Existing.SlotIndex == Slot.SlotIndex;
+				});
+		
+			if (bDuplicate)
+			{
+				if (Node.IsTargetByIndex(MaterialSlotEntry))
+				{
+					const FText Message = FText::Format(LOCTEXT("MutableSkeletalMeshModify_SlotIndexAlreadyDefined", "Target Slot Index '{0}' was defined multiple times. Only one of the entries will be used."), FText::AsNumber(Slot.SlotIndex));
+					GenerationContext.Log(Message, &Node, EMessageSeverity::Warning);
+				}
+				else
+				{
+					const FText Message = FText::Format(LOCTEXT("MutableSkeletalMeshModify_SlotNameAlreadyDefined", "Target Slot Name '{0}' was defined multiple times. Only one of the entries will be used."), FText::FromName(Slot.SlotName));
+					GenerationContext.Log(Message, &Node, EMessageSeverity::Warning);
+				}
+			}
+		
+			if (MaterialPin)
+			{
+				Slot.Material = GenerateMutableSourceMaterial(MaterialPin, GenerationContext, FGenerationMaterialOptions());
+			}
+
+			if (OverlayMaterialPin)
+			{
+				Slot.OverlayMaterial = GenerateMutableSourceMaterial(OverlayMaterialPin, GenerationContext, FGenerationMaterialOptions());
+			}
+		
+			Result->SlotMaterials.Add(MoveTemp(Slot));
+		}
+		
+		// Post Process Anim Blueprint
+		const UEdGraphPin* PostProcessAnimBPPin = Node.PostProcessAnimBPPin.Get();
+		check(PostProcessAnimBPPin);
+		if (const UEdGraphPin* ConnectedPostProcessAnimBPPin = FollowInputPin(*PostProcessAnimBPPin))
+		{
+			Result->PostProcessAnimClass = GenerateMutableSourceAnimClass(ConnectedPostProcessAnimBPPin, GenerationContext);
+		}
+
 		return Result;
 	}
 
@@ -444,6 +533,63 @@ namespace UE::Mutable::Private
 		return SkeletalMeshConvertNode;
 	}
 	
+	Ptr<NodeSkeletalMeshConvert> GenerateMutableSourceSkeletalMeshReference(const UCustomizableObjectNodeSkeletalMesh& Node, FMutableGraphGenerationContext& GenerationContext, const FSourceSkeletalMeshOptions& Options)
+	{
+		Ptr<NodeSkeletalMeshConvert> SkeletalMeshConvertNode = new NodeSkeletalMeshConvert();
+
+		EMutableMeshConversionFlags ConversionFlags = GenerationContext.MeshGenerationFlags.Last();
+		
+		SkeletalMeshConvertNode->SkeletalMesh = GenerateMutableSourceSkeletalMeshObjectReference(Node, GenerationContext);
+		
+		if (GenerationContext.CompilationContext->Options.bRealTimeMorphTargetsEnabled)
+		{
+			EnumAddFlags(ConversionFlags, EMutableMeshConversionFlags::AddMorphsAsRealTime); 
+		}
+
+		SkeletalMeshConvertNode->ConversionFlags = (uint8)ConversionFlags;
+
+		return SkeletalMeshConvertNode;
+	}
+
+	Ptr<NodeSkeletalMesh> GenerateMutableSourceSkeletalMeshBakeSkinWeightProfile(const UCONodeSkeletalMeshBakeSkinWeightProfile& Node, FMutableGraphGenerationContext& GenerationContext, const FSourceSkeletalMeshOptions& Options)
+	{
+		// Source Skeletal Mesh
+		Ptr<NodeSkeletalMesh> Result;
+
+		const UEdGraphPin* SkeletalMeshPin = Node.SkeletalMeshPinReference.Get();
+		check(SkeletalMeshPin);
+		if (const UEdGraphPin* ConnectedPin = FollowInputPin(*SkeletalMeshPin))
+		{
+			Result = GenerateMutableSourceSkeletalMesh(ConnectedPin, GenerationContext, Options);
+		}
+		else
+		{
+			const FText Message = LOCTEXT("SkeletalMeshBakeSkinWeightProfile_MissingSkeletalMeshConnection", "Missing Skeletal Mesh Connection. Bake Skin Weight Profile nodes require a Skeletal Mesh.");
+			GenerationContext.Log(Message, &Node, EMessageSeverity::Warning);
+			return Result;
+		}
+
+		// Profile names. Each profile is baked by its own operation, chained in the order of the pins.
+		const TArray<FName> ProfileNames = Node.GetProfileNames(GenerationContext);
+		if (ProfileNames.IsEmpty())
+		{
+			const FText Message = LOCTEXT("SkeletalMeshBakeSkinWeightProfile_MissingProfileName", "Missing Skin Weight Profile name. No profile will be baked.");
+			GenerationContext.Log(Message, &Node, EMessageSeverity::Warning);
+		}
+
+		for (const FName ProfileName : ProfileNames)
+		{
+			Ptr<NodeSkeletalMeshBakeSkinWeightProfile> BakeNode = new NodeSkeletalMeshBakeSkinWeightProfile();
+			BakeNode->SetMessageContext(&Node);
+			BakeNode->ProfileName = ProfileName;
+			BakeNode->Source = Result;
+
+			Result = BakeNode;
+		}
+
+		return Result;
+	}
+
 
 	Ptr<NodeSkeletalMeshTransformWithBone> GenerateMutableSkeletalMeshTransformWithBone(const UCONodeSkeletalMeshTransformWithBone& Node, FMutableGraphGenerationContext& GenerationContext, const FSourceSkeletalMeshOptions& Options)
 	{
@@ -451,7 +597,8 @@ namespace UE::Mutable::Private
 		
 		TransformNode->BoneName = FName(Node.BoneName);
 		TransformNode->ThresholdFactor = Node.ThresholdFactor;
-		
+		TransformNode->bTransformBonePose = Node.bTransformBonePose;
+
 		if (const UEdGraphPin* ConnectedPin = FollowInputPin(*Node.SkeletalMeshPin.Get()))
 		{
 			TransformNode->Source = GenerateMutableSourceSkeletalMesh(ConnectedPin, GenerationContext, Options);
@@ -519,10 +666,175 @@ namespace UE::Mutable::Private
 		}
 
 		Result->FaceCullStrategy = Node.FaceCullStrategy;
-		
+
 		return Result;
 	}
-	
+
+	Ptr<NodeSkeletalMesh> GenerateMutableSourceSkeletalMeshClipWithPrimitive(const UCONodeClipSkeletalMeshWithPrimitive& Node, FMutableGraphGenerationContext& GenerationContext, const FSourceSkeletalMeshOptions& Options)
+	{
+		Ptr<NodeSkeletalMeshClipWithPrimitive> Result = new NodeSkeletalMeshClipWithPrimitive();
+
+		// Base Mesh
+		const UEdGraphPin* BaseSkeletalMeshPin = Node.BaseSkeletalMeshPin.Get();
+		check(BaseSkeletalMeshPin);
+		if (const UEdGraphPin* ConnectedSkeletalMeshPin = FollowInputPin(*BaseSkeletalMeshPin))
+		{
+			Result->Source = GenerateMutableSourceSkeletalMesh(ConnectedSkeletalMeshPin, GenerationContext, Options);
+		}
+		else
+		{
+			const FText ErrorMsg = LOCTEXT("ClipSkeletalMeshWithPrimitive_Base_Mesh_missing", "This node requires an input base skeletal mesh.");
+			GenerationContext.Log(ErrorMsg, &Node, EMessageSeverity::Warning);
+		}
+
+		// Clipping primitive
+		const UEdGraphPin* ClipPrimitivePin = Node.ClipPrimitivePin.Get();
+		check(ClipPrimitivePin);
+		if (const UEdGraphPin* ConnectedPrimitivePin = FollowInputPin(*ClipPrimitivePin))
+		{
+			Result->ClipPrimitive = GenerateMutableSourcePrimitive(ConnectedPrimitivePin, GenerationContext);
+		}
+		else
+		{
+			const FText ErrorMsg = LOCTEXT("ClipSkeletalMeshWithPrimitive_Clipping_Primitive_missing", "This node requires an input clipping primitive.");
+			GenerationContext.Log(ErrorMsg, &Node, EMessageSeverity::Warning);
+		}
+
+		Result->FaceCullStrategy = Node.FaceCullStrategy;
+
+		return Result;
+	}
+
+	Ptr<NodeSkeletalMesh> GenerateMutableSourceSkeletalMeshClampLODs(const UCONodeSkeletalMeshClampLODs& Node, FMutableGraphGenerationContext& GenerationContext, const FSourceSkeletalMeshOptions& Options)
+	{
+		Ptr<NodeSkeletalMeshClampLODs> Result = new NodeSkeletalMeshClampLODs();
+
+		const UEdGraphPin* SkeletalMeshPin = Node.SkeletalMeshPin.Get();
+		check(SkeletalMeshPin);
+		if (const UEdGraphPin* ConnectedPin = FollowInputPin(*SkeletalMeshPin))
+		{
+			Result->Source = GenerateMutableSourceSkeletalMesh(ConnectedPin, GenerationContext, Options);
+		}
+		else
+		{
+			const FText Message = LOCTEXT("SkeletalMeshClampLODs_MissingSkeletalMeshConnection", "Missing Skeletal Mesh Connection. Clamp LODs nodes require a Skeletal Mesh.");
+			GenerationContext.Log(Message, &Node, EMessageSeverity::Warning);
+			return Result;
+		}
+
+		Result->MinLODIndex = static_cast<uint8>(FMath::Clamp(Node.MinLOD, 0, MUTABLE_MAX_LOD_INDEX));
+		Result->MaxLODIndex = static_cast<uint8>(FMath::Clamp(Node.MaxLOD, 0, MUTABLE_MAX_LOD_INDEX));
+
+		if (Result->MinLODIndex > Result->MaxLODIndex)
+		{
+			const FText Message = LOCTEXT("SkeletalMeshClampLODs_EmptyRange", "Min LOD is greater than Max LOD. The Clamp LODs node would discard all the LODs of the input Skeletal Mesh.");
+			GenerationContext.Log(Message, &Node, EMessageSeverity::Error);
+		}
+
+		return Result;
+	}
+
+
+	Ptr<NodeSkeletalMesh> GenerateMutableSourceSkeletalMeshCollapseMeshSections(const UCONodeSkeletalMeshCollapseMeshSections& Node, FMutableGraphGenerationContext& GenerationContext, const FSourceSkeletalMeshOptions& Options)
+	{
+		Ptr<NodeSkeletalMeshCollapseMeshSections> Result = new NodeSkeletalMeshCollapseMeshSections();
+
+		const UEdGraphPin* SkeletalMeshPin = Node.SkeletalMeshPin.Get();
+		check(SkeletalMeshPin);
+		if (const UEdGraphPin* ConnectedPin = FollowInputPin(*SkeletalMeshPin))
+		{
+			Result->Source = GenerateMutableSourceSkeletalMesh(ConnectedPin, GenerationContext, Options);
+		}
+		else
+		{
+			const FText Message = LOCTEXT("SkeletalMeshCollapseMeshSections_MissingSkeletalMeshConnection", "Missing Skeletal Mesh Connection. Collapse Mesh Sections nodes require a Skeletal Mesh.");
+			GenerationContext.Log(Message, &Node, EMessageSeverity::Warning);
+		}
+
+		return Result;
+	}
+
+
+	Ptr<NodeSkeletalMesh> GenerateMutableSourceSkeletalMeshRemapUVs(const UCONodeSkeletalMeshRemapUVs& Node, FMutableGraphGenerationContext& GenerationContext, const FSourceSkeletalMeshOptions& Options)
+	{
+		Ptr<NodeSkeletalMeshRemapUVs> Result = new NodeSkeletalMeshRemapUVs();
+
+		const UEdGraphPin* SkeletalMeshPin = Node.SkeletalMeshPin.Get();
+		check(SkeletalMeshPin);
+		if (const UEdGraphPin* ConnectedPin = FollowInputPin(*SkeletalMeshPin))
+		{
+			Result->Source = GenerateMutableSourceSkeletalMesh(ConnectedPin, GenerationContext, Options);
+		}
+		else
+		{
+			const FText Message = LOCTEXT("SkeletalMeshRemapUVs_MissingSkeletalMeshConnection", "Missing Skeletal Mesh Connection. Remap UVs nodes require a Skeletal Mesh.");
+			GenerationContext.Log(Message, &Node, EMessageSeverity::Warning);
+			return Result;
+		}
+
+		const int32 UVSources[MUTABLE_MAX_UV_CHANNELS] = { Node.UV0Source, Node.UV1Source, Node.UV2Source, Node.UV3Source };
+		for (int32 TargetIndex = 0; TargetIndex < MUTABLE_MAX_UV_CHANNELS; ++TargetIndex)
+		{
+			const int32 UVSource = UVSources[TargetIndex];
+			if (UVSource < MUTABLE_REMAP_UVS_NONE || UVSource >= MUTABLE_MAX_UV_CHANNELS)
+			{
+				const FText Message = FText::Format(LOCTEXT("SkeletalMeshRemapUVs_InvalidSource", "UV{0} has an invalid source UV channel '{1}'. Valid values are -1 (set to zero) and 0 to {2}. UV{0} will be set to zero."),
+					FText::AsNumber(TargetIndex), FText::AsNumber(UVSource), FText::AsNumber(MUTABLE_MAX_UV_CHANNELS - 1));
+				GenerationContext.Log(Message, &Node, EMessageSeverity::Error);
+
+				Result->UVSources[TargetIndex] = int8(MUTABLE_REMAP_UVS_NONE);
+				continue;
+			}
+
+			Result->UVSources[TargetIndex] = int8(UVSource);
+		}
+
+		return Result;
+	}
+
+
+	Ptr<NodeSkeletalMesh> GenerateMutableSkeletalMeshConditional(const UCONodeConditional& Node, FMutableGraphGenerationContext& GenerationContext, FSourceSkeletalMeshOptions Options)
+	{
+		// Create a new compiled node that has:
+		Ptr<NodeSkeletalMeshConditional> Result = new UE::Mutable::Private::NodeSkeletalMeshConditional();
+
+		// Condition branch
+		{
+			UEdGraphPin* ConditionalInputPin = Node.ConditionPinReference.Get();
+			check(ConditionalInputPin);
+			if (const UEdGraphPin* OtherPin = FollowInputPin(*ConditionalInputPin))
+			{
+				Result->Condition = GenerateMutableSourceBool(OtherPin, GenerationContext);
+			}
+			else
+			{
+				const FText Message = LOCTEXT("SkeletalMeshConditional_MissingCondition", "Unable to generate Skeletal Mesh conditional node. Required Conditional connection not found.");
+				GenerationContext.Log(Message, &Node, EMessageSeverity::Error);
+			}
+		}
+		
+		// True option
+		{
+			UEdGraphPin* TrueOptionPin = Node.TrueOptionPinReference.Get();
+			check(TrueOptionPin);
+			if (const UEdGraphPin* TruePin = FollowInputPin(*TrueOptionPin))
+			{
+				Result->True = GenerateMutableSourceSkeletalMesh(TruePin, GenerationContext, Options);
+			}
+		}
+		
+		// false option
+		{
+			UEdGraphPin* FalseOptionPin = Node.FalseOptionPinReference.Get();
+			check(FalseOptionPin);
+			if (const UEdGraphPin* FalsePin = FollowInputPin(*FalseOptionPin))
+			{
+				Result->False = GenerateMutableSourceSkeletalMesh(FalsePin, GenerationContext, Options);
+			}
+		}
+		
+		return Result;
+	};
 
 	Ptr<NodeSkeletalMesh> GenerateMutableSourceSkeletalMesh(const UEdGraphPin* Pin, FMutableGraphGenerationContext& GenerationContext, const FSourceSkeletalMeshOptions& Options)
 	{
@@ -540,13 +852,14 @@ namespace UE::Mutable::Private
 		Key.Options = Options;
 		Key.MacroContext = GenerationContext.MacroNodesStack;
 
+		bool bCacheNode = true;
 		Ptr<NodeSkeletalMesh> Result;
 		
 		if (const FGeneratedSourceSkeletalMeshData* Generated = GenerationContext.GeneratedSourceSkeletalMesh.Find(Key))
 		{
 			return Generated->Node;
 		}
-		
+	
 		if (const UCONodeSkeletalMeshMake_V2* MutableSkeletalMeshNew = Cast<UCONodeSkeletalMeshMake_V2>(Node))
 		{
 			Result = GenerateMutableSourceSkeletalMeshNew(*MutableSkeletalMeshNew, GenerationContext, Options);
@@ -579,14 +892,55 @@ namespace UE::Mutable::Private
 		{
 			Result = GenerateMutableSourceSkeletalMeshParameter(*SkeletalMeshParameterNode, GenerationContext, Options);
 		}
+		else if (UCustomizableObjectNodeSkeletalMesh* SkeletalMeshNode = Cast<UCustomizableObjectNodeSkeletalMesh>(Node))
+		{
+			Result = GenerateMutableSourceSkeletalMeshReference(*SkeletalMeshNode, GenerationContext, Options);
+		}
 		else if (UCONodeClipSkeletalMeshWithSkeletalMesh* SkeletalMeshClipNode = Cast<UCONodeClipSkeletalMeshWithSkeletalMesh>(Node))
 		{
 			Result = GenerateMutableSourceSkeletalMeshClip(*SkeletalMeshClipNode, GenerationContext, Options);
+		}
+		else if (UCONodeClipSkeletalMeshWithPrimitive* SkeletalMeshClipWithPrimitiveNode = Cast<UCONodeClipSkeletalMeshWithPrimitive>(Node))
+		{
+			Result = GenerateMutableSourceSkeletalMeshClipWithPrimitive(*SkeletalMeshClipWithPrimitiveNode, GenerationContext, Options);
+		}
+		else if (UCONodeSkeletalMeshClampLODs* SkeletalMeshClampLODsNode = Cast<UCONodeSkeletalMeshClampLODs>(Node))
+		{
+			Result = GenerateMutableSourceSkeletalMeshClampLODs(*SkeletalMeshClampLODsNode, GenerationContext, Options);
+		}
+		else if (UCONodeSkeletalMeshCollapseMeshSections* SkeletalMeshCollapseMeshSectionsNode = Cast<UCONodeSkeletalMeshCollapseMeshSections>(Node))
+		{
+			Result = GenerateMutableSourceSkeletalMeshCollapseMeshSections(*SkeletalMeshCollapseMeshSectionsNode, GenerationContext, Options);
+		}
+		else if (UCONodeSkeletalMeshRemapUVs* SkeletalMeshRemapUVsNode = Cast<UCONodeSkeletalMeshRemapUVs>(Node))
+		{
+			Result = GenerateMutableSourceSkeletalMeshRemapUVs(*SkeletalMeshRemapUVsNode, GenerationContext, Options);
+		}
+		else if (const UCONodeSkeletalMeshBakeSkinWeightProfile* SkeletalMeshBakeSkinWeightProfileNode = Cast<UCONodeSkeletalMeshBakeSkinWeightProfile>(Node))
+		{
+			Result = GenerateMutableSourceSkeletalMeshBakeSkinWeightProfile(*SkeletalMeshBakeSkinWeightProfileNode, GenerationContext, Options);
 		}
 		else if (UCONodeSkeletalMeshTransformWithBone* SkeletalMeshTransformWithBone = Cast<UCONodeSkeletalMeshTransformWithBone>(Node))
 		{
 			Result = GenerateMutableSkeletalMeshTransformWithBone(*SkeletalMeshTransformWithBone, GenerationContext, Options);
 		}
+		else if (UCONodeConditional* SkeletalMeshConditionalNode = CastConditional(Node, UEdGraphSchema_CustomizableObject::PC_SkeletalMesh))
+		{
+			Result = GenerateMutableSkeletalMeshConditional(*SkeletalMeshConditionalNode, GenerationContext, Options);
+		}
+		else if (Cast<UCustomizableObjectNodeMacroInstance>(Node))
+		{
+			bCacheNode = false;
+			
+			Result = GenerateMutableSourceMacro<UE::Mutable::Private::NodeSkeletalMesh>(*Pin, GenerationContext, GenerateMutableSourceSkeletalMesh, Options);
+		}
+		else if (Cast<UCustomizableObjectNodeTunnel>(Node))
+		{
+			bCacheNode = false;
+			
+			Result = GenerateMutableSourceMacro<UE::Mutable::Private::NodeSkeletalMesh>(*Pin, GenerationContext, GenerateMutableSourceSkeletalMesh, Options);
+		}
+
 		else
 		{
 			GenerationContext.Log(LOCTEXT("UnimplementedNode", "Node type not implemented yet."), Node);
@@ -597,11 +951,14 @@ namespace UE::Mutable::Private
 			Result->SetMessageContext(Node);
 		}
 
+		if (bCacheNode)
+		{
 		FGeneratedSourceSkeletalMeshData Data;
 		Data.Node = Result;
 		
 		GenerationContext.GeneratedSourceSkeletalMesh.Add(Key, Data);
 		GenerationContext.GeneratedNodes.Add(Node);
+		}
 
 		return Result;
 	}

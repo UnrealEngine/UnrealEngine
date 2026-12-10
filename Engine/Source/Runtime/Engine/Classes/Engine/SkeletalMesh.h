@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -134,10 +135,64 @@ enum class ESkeletalMeshAsyncProperties : uint64
 	OverlayMaterial = 1llu << 57,
 	OverlayMaterialMaxDrawDistance = 1llu << 58,
 	TargetMeshDeformers = 1llu << 59,
+	AlwaysAnimateHiddenBones = 1llu << 60,
 	All = MAX_uint64
 };
 
 ENUM_CLASS_FLAGS(ESkeletalMeshAsyncProperties);
+
+/** Skeletal mesh build version. This is an internal version for skeletal meshes to avoid having to invalidate the skeletal mesh DDC base key
+ *  any time a fix to the render mesh build process is added. The version is automatically set to latest whenever USkeletalMesh::CommitMeshDescription
+ *  is called. 
+ */
+UENUM()
+enum class ESkeletalMeshBuildVersion
+{
+	// Tombstone value to convey invalidity of the build version in a thread-local scope.
+	Invalid								= -1,
+	
+	// Initial version
+	Initial								= 0,
+	
+	// Added support for wireframe display of polygons
+	PolygonWireframe					= 1,
+	
+	// -----< New versions should be added before this line >------
+	BuildVersionPlusOne,
+	Latest = BuildVersionPlusOne - 1
+};
+
+// Simple thread-local class to pass the skeletal mesh build version down the call stack during DDC serialization.
+// Only one scope can be active per thread at a time.
+struct FSkeletalMeshBuildVersionDDCSerializationScope
+{
+	/** Initializes the scope with the build version from the skeletal mesh. */ 
+	FSkeletalMeshBuildVersionDDCSerializationScope(ESkeletalMeshBuildVersion InBuildVersion);
+	~FSkeletalMeshBuildVersionDDCSerializationScope()
+	{
+		// Only one scope can be active at a time -- no reentrancy allowed.
+		check(BuildVersion != ESkeletalMeshBuildVersion::Invalid);
+		BuildVersion = ESkeletalMeshBuildVersion::Invalid;
+	}
+	
+	/** Returns true if the DDC scope object exists -- i.e. we're in skeletal mesh render data DDC load/save scope */ 
+	static bool IsActive()
+	{
+		return BuildVersion != ESkeletalMeshBuildVersion::Invalid;
+	}
+
+	
+	static ESkeletalMeshBuildVersion GetBuildVersion()
+	{
+		checkf(BuildVersion != ESkeletalMeshBuildVersion::Invalid, TEXT("FSkeletalMeshBuildVersionSerializationScope::GetBuildVersion called outside of an active scope"));
+		return BuildVersion;
+	}
+	
+private:
+	static thread_local ESkeletalMeshBuildVersion BuildVersion;
+	
+	UE_NONCOPYABLE(FSkeletalMeshBuildVersionDDCSerializationScope)
+};
 
 
 using FSkeletalMeshCompilationContext UE_DEPRECATED(5.1, "Use FSkinnedAssetCompilationContext instead.") = FSkinnedAssetCompilationContext;
@@ -609,6 +664,12 @@ public:
 		 *  the mesh has changed or not.
 		 */
 		bool bForceUpdate = false;
+		
+		/** Update the render mesh build version on commit. This ensures that the newly committed mesh data is using
+		 *  the latest fixes for generating the render data. This flag is ignored if bForceUpdate is true, and the
+		 *  build version will be updated to latest regardless.
+		 */
+		bool bUpdateBuildVersion = true;
 	};
 
 	/** Commits the stored mesh description object to bulk storage. This also forces the imported bounds to update
@@ -665,33 +726,6 @@ public:
 
 	UE_DEPRECATED(5.4, "Use CommitMeshDescription instead.")
 	ENGINE_API void SaveLODImportedData(const int32 LODIndex, const FSkeletalMeshImportData& InMesh);
-	
-	UE_DEPRECATED(5.4, "Use HasMeshDescription instead.")
-	ENGINE_API bool IsLODImportedDataBuildAvailable(const int32 LODIndex) const;
-	
-	UE_DEPRECATED(5.4, "Use HasMeshDescription instead.")
-	ENGINE_API bool IsLODImportedDataEmpty(const int32 LODIndex) const;
-
-	UE_DEPRECATED(5.4, "No equivalent provided since versioning is not surfaced for mesh description bulk data.")
-	ENGINE_API void GetLODImportedDataVersions(const int32 LODIndex, ESkeletalMeshGeoImportVersions& OutGeoImportVersion, ESkeletalMeshSkinningImportVersions& OutSkinningImportVersion) const;
-
-	UE_DEPRECATED(5.4, "No equivalent provided since versioning is not surfaced for mesh description bulk data.")
-	ENGINE_API void SetLODImportedDataVersions(const int32 LODIndex, const ESkeletalMeshGeoImportVersions& InGeoImportVersion, const ESkeletalMeshSkinningImportVersions& InSkinningImportVersion);
-
-	UE_DEPRECATED(5.4, "Use GetMeshDescription and CreateMeshDescription instead.")
-	static ENGINE_API void CopyImportedData(int32 SrcLODIndex, USkeletalMesh* SrcSkeletalMesh, int32 DestLODIndex, USkeletalMesh* DestSkeletalMesh);
-
-	UE_DEPRECATED(5.4, "No equivalent provided. All LODs should be added up-front for multi-threaded use.")
-	ENGINE_API void ReserveLODImportData(int32 MaxLODIndex);
-	
-	UE_DEPRECATED(5.4, "No equivalent provided.")
-	ENGINE_API void ForceBulkDataResident(const int32 LODIndex);
-
-	UE_DEPRECATED(5.4, "Use ClearMeshDescriptionAndBulkData instead.")
-	ENGINE_API void EmptyLODImportData(const int32 LODIndex);
-
-	UE_DEPRECATED(5.4, "Use ClearMeshDescriptionAndBulkData instead.")
-	ENGINE_API void EmptyAllImportData();
 
 	// End USkeletalMeshEditorData public skeletalmesh API
 	//////////////////////////////////////////////////////////////////////////
@@ -1436,6 +1470,27 @@ public:
 	UE_DEPRECATED(4.27, "Please do not access this member directly; use USkeletalMesh::GetEnablePerPolyCollision() or USkeletalMesh::SetEnablePerPolyCollision().")
 	UPROPERTY(EditAnywhere, Category = Physics)
 	uint8 bEnablePerPolyCollision : 1;
+
+private:
+	
+	/** When true, hidden bones are always animated (see USkinnedMeshComponent::HideBone). Does not unhide bones
+	*  on the render time. Does not support live-edit during PIE. */
+	UPROPERTY(EditAnywhere, Category = Animation)
+	uint8 bAlwaysAnimateHiddenBones : 1;
+
+public:
+
+	bool GetAlwaysAnimateHiddenBones() const
+	{
+		WaitUntilAsyncPropertyReleased(ESkeletalMeshAsyncProperties::AlwaysAnimateHiddenBones, ESkinnedAssetAsyncPropertyLockType::ReadOnly);
+		return bAlwaysAnimateHiddenBones != 0;
+	}
+
+	void SetAlwaysAnimateHiddenBones(bool bInAlwaysAnimateHiddenBones)
+	{
+		WaitUntilAsyncPropertyReleased(ESkeletalMeshAsyncProperties::AlwaysAnimateHiddenBones);
+		bAlwaysAnimateHiddenBones = bInAlwaysAnimateHiddenBones;
+	}
 
 	static FName GetEnablePerPolyCollisionMemberName()
 	{
@@ -2602,7 +2657,7 @@ public:
 
 	ENGINE_API virtual bool IsPostLoadThreadSafe() const override;
 	ENGINE_API virtual void GetAssetRegistryTags(FAssetRegistryTagsContext Context) const override;
-	UE_DEPRECATED(5.4, "Implement the version that takes FAssetRegistryTagsContext instead.")
+	UE_DEPRECATED_OVERRIDE(5.4, "Implement the version that takes FAssetRegistryTagsContext instead.")
 	ENGINE_API virtual void GetAssetRegistryTags(TArray<FAssetRegistryTag>& OutTags) const override;
 	ENGINE_API virtual FString GetDesc() override;
 	ENGINE_API virtual void GetResourceSizeEx(FResourceSizeEx& CumulativeResourceSize) override;
@@ -2961,6 +3016,7 @@ private:
 #endif // WITH_EDITOR
 	// INodeMappingProviderInterface
 	ENGINE_API virtual void GetMappableNodeData(TArray<FName>& OutNames, TArray<FNodeItem>& OutTransforms) const override;
+	ENGINE_API virtual TArray<FName> GetMappableNodeNames() const override;
 
 	/**
 	 * Wait for the asset to finish compilation to protect internal skinned asset data from race conditions during async build.
@@ -3005,13 +3061,13 @@ public:
 	/*
 	 * Returns whole array of LODInfo non-const. USkinnedAsset interface.
 	 */
-	UE_DEPRECATED(5.5, "Use GetLODInfo and GetLODNum instead.")
+	UE_DEPRECATED_OVERRIDE(5.5, "Use GetLODInfo and GetLODNum instead.")
 	ENGINE_API virtual TArray<FSkeletalMeshLODInfo>& GetLODInfoArray() override;
 
 	/*
 	 * Returns whole array of LODInfo const. USkinnedAsset interface.
 	 */
-	UE_DEPRECATED(5.5, "Use GetLODInfo and GetLODNum instead.")
+	UE_DEPRECATED_OVERRIDE(5.5, "Use GetLODInfo and GetLODNum instead.")
 	ENGINE_API virtual const TArray<FSkeletalMeshLODInfo>& GetLODInfoArray() const override;
 
 	/* 
@@ -3096,6 +3152,22 @@ public:
 	{
 		return RemoveSkinWeightProfiles({InProfileName}, bInRebuildRenderMesh);
 	}
+
+	/** Rename a skin weight profile across this asset's stores: the top-level
+	 *  SkinWeightProfiles array, each LOD's built-model map, and each LOD's
+	 *  MeshDescription vertex attribute. Component instances currently using the
+	 *  old name are not updated by this call. Callers that care must handle them.
+	 *
+	 *  @param InOldName             An existing user-defined profile name.
+	 *  @param InNewName             New name. Must not already be in use.
+	 *  @param bInRebuildRenderMesh  Trigger PostEditChange and finish compilation on
+	 *                               success. Needed for the change to be visible in
+	 *                               the running editor.
+	 *  @return false on invalid names, missing InOldName, or already in use InNewName.
+	 *
+	 *  Not thread-safe. Game-thread only.
+	 */
+	ENGINE_API bool RenameSkinWeightProfile(FName InOldName, FName InNewName, bool bInRebuildRenderMesh = false);
 #endif
 
 	int32 GetNumSkinWeightProfiles() const 
@@ -3246,7 +3318,22 @@ public:
 		ForwardAxis = InForwardAxis;
 	}
 
+	/** Returns the current build version for this skeletal mesh. Used by the render mesh build process to know which features to apply
+	 *  during the build, so that even as new build features are added, all existing meshes don't get regenerated each time, but only those
+	 *  whose build version has been updated, via CommitMeshDescription.
+	 */
+	ESkeletalMeshBuildVersion GetBuildVersion() const
+	{
+		return BuildVersion;
+	}
+	
 private:
+	/** Internal build version of this skeletal mesh. Used to determine which parts of the build pipeline to apply
+	 *  to the skeletal mesh. Helps in keeping DDC churn down as mesh build features are added. 
+	 */
+	UPROPERTY()
+	ESkeletalMeshBuildVersion BuildVersion = ESkeletalMeshBuildVersion::Initial; 
+	
 	/**
 	 * Initial step for the Post Load process - Can't be done in parallel. USkinnedAsset Interface.
 	 */

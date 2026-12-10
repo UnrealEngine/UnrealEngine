@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 import { BranchArg, resolveBranchArg } from './branch-interfaces';
 import { ContextualLogger } from '../common/logger';
@@ -209,6 +210,102 @@ export async function doDBPersistedMessagesHousekeeping() {
 			{ timestamp_forSunset: NaN }
 		]
 	})
+}
+
+/**
+ * Migrate persisted Slack-message records from former node names to their current
+ * names when a node is renamed. Slack messages are keyed by the conflict's target
+ * branch (branchName), stored upper case (via resolveBranchArg). Mongo: updateMany
+ * on the slackmessages collection. File: rewrite the in-memory notifications map
+ * keys in place (persisted by the caller's whole-file write). Returns whether
+ * anything changed (the file-mode signal the caller uses to decide to persist).
+ */
+export async function renameBranchInPersistedMessages(
+	settings: Settings, remap: Map<string, string>, log?: (msg: string) => void): Promise<boolean> {
+
+	if (remap.size === 0) {
+		return false
+	}
+
+	if (RoboArgs.useMongo) {
+		let changed = false
+		for (const [oldName, newName] of remap) {
+			const res = await SlackMessagesModel.collection.updateMany(
+				{ botname: settings.botname, branchName: oldName },
+				{ $set: { branchName: newName } })
+			if (res.modifiedCount > 0) {
+				changed = true
+				log?.(`Remapped ${res.modifiedCount} Slack message(s) '${oldName}' -> '${newName}'`)
+			}
+		}
+		return changed
+	}
+
+	// File mode: messages live under notifications/slackMessages, keyed `cl:branchName:channel`.
+	const messages: PersistedMessagePersistence | undefined =
+		settings.getContext(NOTIFICATIONS_PERSISTENCE_KEY).get(SLACK_MESSAGES_PERSISTENCE_KEY)
+	if (!messages) {
+		return false
+	}
+	let changed = false
+	for (const key of Object.keys(messages)) {
+		const parts = key.split(':')
+		if (parts.length !== 3) {
+			continue
+		}
+		const [cl, branchName, channel] = parts
+		const newName = remap.get(branchName.toUpperCase())
+		if (!newName || newName === branchName) {
+			continue
+		}
+		const newKey = `${cl}:${newName}:${channel}`
+		if (messages[newKey] === undefined) {
+			messages[newKey] = messages[key]
+			log?.(`Remapped Slack message key '${key}' -> '${newKey}'`)
+		}
+		else {
+			log?.(`Dropped orphaned Slack message key '${key}'; '${newKey}' already present`)
+		}
+		delete messages[key]
+		changed = true
+	}
+	return changed
+}
+
+export async function moveBranchMessagesToBot(sourceBotname: string, destBotname: string,
+	oldBranchName: string, newBranchName: string, cls: number[], channels: string[],
+	log?: (msg: string) => void): Promise<number> {
+
+	if (!RoboArgs.useMongo || cls.length === 0) {
+		return 0
+	}
+
+	// Only records in channels the new bot posts to: it looks threads up by channel, and
+	// its updates must not land in a channel meant for the old bot's audience. Direct
+	// messages (channel IDs starting with D) go too: their audience is the conflict's owner.
+	const sourceFilter = { botname: sourceBotname, branchName: oldBranchName.toUpperCase(), cl: { $in: cls },
+		$or: [{ channel: { $in: channels } }, { channel: { $regex: '^D' } }] }
+
+	// Where the new bot already has its own thread for a conflict (it posted one after a
+	// move that failed part way), keep that one: two records for one key make lookups throw.
+	const destKey = (cl: number, channel: string) => `${cl}|${channel}`
+	const destHas = new Set<string>((await SlackMessagesModel.collection.find(
+		{ botname: destBotname, branchName: newBranchName.toUpperCase(), cl: { $in: cls } }).toArray())
+		.map((record: any) => destKey(record.cl, record.channel)))
+	const superseded = (await SlackMessagesModel.collection.find(sourceFilter).toArray())
+		.filter((record: any) => destHas.has(destKey(record.cl, record.channel)))
+	if (superseded.length > 0) {
+		await SlackMessagesModel.collection.deleteMany({ _id: { $in: superseded.map((record: any) => record._id) } })
+	}
+
+	const res = await SlackMessagesModel.collection.updateMany(sourceFilter,
+		{ $set: { botname: destBotname, branchName: newBranchName.toUpperCase() } })
+
+	if (res.modifiedCount > 0 || superseded.length > 0) {
+		log?.(`Moved ${res.modifiedCount} Slack message(s) for ${oldBranchName} from ${sourceBotname} to ${destBotname}` +
+			(superseded.length > 0 ? `, dropped ${superseded.length} the new bot already has its own thread for` : ''))
+	}
+	return res.modifiedCount
 }
 
 export async function migrateMessagesToDB(botSettings: Settings) {

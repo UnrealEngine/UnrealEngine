@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "NiagaraPlatformSet.h"
 #include "DeviceProfiles/DeviceProfile.h"
@@ -953,23 +954,31 @@ void FNiagaraPlatformSet::OnCVarChanged(IConsoleVariable* CVar)
 
 void FNiagaraPlatformSet::OnCVarUnregistered(IConsoleVariable* CVar)
 {
-	InvalidateCachedData();
-
 	//We also unregister the changed delegate when it's unregistered.
-	FScopeLock Lock(&CachedCVarInfoCritSec);
-
-	//Iterate on our cached cvars as there'll be a v small subset of CVars Niagara cares about.
-	for (auto It = CachedCVarInfo.CreateIterator(); It; ++It)
+	bool bNeedsInvalidate = false;
 	{
-		FName CVarName = It->Key;
-		FCachedCVarInfo& Info = It->Value;
-		if (Info.CVar == CVar)
+		FScopeLock Lock(&CachedCVarInfoCritSec);
+
+		//Iterate on our cached cvars as there'll be a v small subset of CVars Niagara cares about.
+		for (auto It = CachedCVarInfo.CreateIterator(); It; ++It)
 		{
-			check(CVar == Info.CVar);
-			CVar->OnChangedDelegate().Remove(Info.ChangedHandle);
-			ChangedCVars.AddUnique(CVarName);
-			It.RemoveCurrent();
+			FName CVarName = It->Key;
+			FCachedCVarInfo& Info = It->Value;
+			if (Info.CVar == CVar)
+			{
+				check(CVar == Info.CVar);
+				CVar->OnChangedDelegate().Remove(Info.ChangedHandle);
+				ChangedCVars.AddUnique(CVarName);
+				It.RemoveCurrent();
+
+				bNeedsInvalidate = true;
+			}
 		}
+	}
+
+	if (bNeedsInvalidate)
+	{
+		InvalidateCachedData();
 	}
 }
 

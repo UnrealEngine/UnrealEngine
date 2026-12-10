@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -382,6 +383,9 @@ protected:
 	FDelegateHandle MetadataHandle;
 	TArray<TUniquePtr<FControlRigInteractionScope>> InteractionScopes;
 
+	/** Interactions on the hierarchies which aren't owned by the rig covered by InteractionScopes. */
+	TArray<TUniquePtr<FRigHierarchyInteractionScope>> HierarchyInteractionScopes;
+
 	struct FSharedComponent
 	{
 		FRigComponentHandle Handle;
@@ -561,6 +565,24 @@ public:
 		return A == B;
 	}
 
+	// returns true if the slider for a single value control should be bounded by the given limit
+	static bool IsLimitEnabled(const URigHierarchy* InHierarchy, const FRigElementKey& InKey, ERigControlValueType InValueType, ERigControlValueType InLimitType)
+	{
+		if(InValueType != ERigControlValueType::Current && InValueType != ERigControlValueType::Initial)
+		{
+			return false;
+		}
+		if(const FRigControlElement* ControlElement = InHierarchy->Find<FRigControlElement>(InKey))
+		{
+			const FControlSettingsTopology& ControlElementSettings = InHierarchy->GetControlSettingsTopology(ControlElement);
+			if(ControlElementSettings.LimitEnabled.Num() == 1)
+			{
+				return ControlElementSettings.LimitEnabled[0].GetForValueType(InLimitType);
+			}
+		}
+		return false;
+	}
+
 private:
 
 	template<typename T>
@@ -598,6 +620,7 @@ private:
 		}
 
 		TSharedPtr<SNumericEntryBox<T>> NumericEntryBox;
+		TWeakPtr<FRigControlElementDetails> WeakThisPtr = StaticCastWeakPtr<FRigControlElementDetails>(AsWeak());
 		
 		FDetailWidgetRow& WidgetRow = CategoryBuilder.AddCustomRow(Label);
 		TAttribute<ECheckBoxState> ToggleChecked;
@@ -614,9 +637,10 @@ private:
 					{
 						if(const FRigControlElement* ControlElement = Hierarchy->Find<FRigControlElement>(Key))
 						{
-							if(ControlElement->Settings.LimitEnabled.Num() == 1)
+							const FControlSettingsTopology& ControlElementSettings = Hierarchy->GetControlSettingsTopology(ControlElement);
+							if(ControlElementSettings.LimitEnabled.Num() == 1)
 							{
-								const bool Value = ControlElement->Settings.LimitEnabled[0].GetForValueType(ValueType);
+								const bool Value = ControlElementSettings.LimitEnabled[0].GetForValueType(ValueType);
 								if(FirstValue.IsSet())
 								{
 									if(FirstValue.GetValue() != Value)
@@ -640,8 +664,12 @@ private:
 					return FirstValue.GetValue() ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
 				});
 
+			// the spin box only evaluates whether it has a slider range on construction,
+			// so the row has to be rebuilt when a limit is toggled
+			const TWeakPtr<IPropertyUtilities> WeakPropertyUtilities = CategoryBuilder.GetParentLayout().GetPropertyUtilities().ToWeakPtr();
+
 			OnToggleChanged = FOnCheckStateChanged::CreateLambda(
-				[ValueType, Keys, HierarchyToChange](ECheckBoxState InValue)
+				[ValueType, Keys, HierarchyToChange, WeakPropertyUtilities](ECheckBoxState InValue)
 				{
 					if(InValue == ECheckBoxState::Undetermined)
 					{
@@ -653,13 +681,19 @@ private:
 					{
 						if(FRigControlElement* ControlElement = HierarchyToChange->Find<FRigControlElement>(Key))
 						{
-							if(ControlElement->Settings.LimitEnabled.Num() == 1)
+							FRigControlSettings ControlElementSettings = HierarchyToChange->MakeControlSettings(ControlElement);
+							if(ControlElementSettings.LimitEnabled.Num() == 1)
 							{
 								HierarchyToChange->Modify();
-								ControlElement->Settings.LimitEnabled[0].SetForValueType(ValueType, InValue == ECheckBoxState::Checked);
-								HierarchyToChange->SetControlSettings(ControlElement, ControlElement->Settings, true, true, true);
+								ControlElementSettings.LimitEnabled[0].SetForValueType(ValueType, InValue == ECheckBoxState::Checked);
+								HierarchyToChange->SetElementControlSettings(ControlElement, ControlElementSettings, true, true, true);
 							}
 						}
+					}
+
+					if(const TSharedPtr<IPropertyUtilities> PropertyUtilities = WeakPropertyUtilities.Pin())
+					{
+						PropertyUtilities->ForceRefresh();
 					}
 				});
 		}
@@ -721,7 +755,9 @@ private:
 	        .Font(FAppStyle::GetFontStyle(TEXT("MenuItem.Font")))
 	        .AllowSpin(ValueType == ERigControlValueType::Current || ValueType == ERigControlValueType::Initial)
 	        .LinearDeltaSensitivity(1)
-			.Delta(0.01f)
+			.Delta(std::is_integral_v<T> ? T(1) : T(0.01))
+			.MinValue(TOptional<T>())
+			.MaxValue(TOptional<T>())
 	        .Value_Lambda([ValueType, Keys, Hierarchy]() -> TOptional<T>
 	        {
 		        const T FirstValue = Hierarchy->GetControlValue<T>(Keys[0], ValueType);
@@ -743,9 +779,38 @@ private:
 	        {
         		OnValueChanged(InValue, InCommitType, true);
 	        })
-	        .MinSliderValue_Lambda([ValueType, Keys, Hierarchy]() -> TOptional<T>
+	        .OnBeginSliderMovement_Lambda([WeakThisPtr, Keys, ValueType]()
+			{
+				if(ValueType != ERigControlValueType::Current)
+				{
+					return;
+				}
+
+				const TSharedPtr<FRigControlElementDetails> StrongThisPtr = WeakThisPtr.Pin();
+				if(!StrongThisPtr.IsValid())
+				{
+					return;
+				}
+
+				if(FControlRigAssetInterfacePtr Asset = StrongThisPtr->PerElementInfos[0].GetAsset())
+				{
+					if(UControlRig* DebuggedRig = Cast<UControlRig>(Asset->GetObjectBeingDebugged()))
+					{
+						StrongThisPtr->InteractionScopes.Emplace(
+							MakeUnique<FControlRigInteractionScope>(DebuggedRig, Keys, EControlRigInteractionType::Value));
+					}
+				}
+			})
+			.OnEndSliderMovement_Lambda([WeakThisPtr](T InValue)
+			{
+				if(const TSharedPtr<FRigControlElementDetails> StrongThisPtr = WeakThisPtr.Pin())
+				{
+					StrongThisPtr->InteractionScopes.Reset();
+				}
+			})
+			.MinSliderValue_Lambda([ValueType, Keys, Hierarchy]() -> TOptional<T>
 			 {
-				 if(ValueType == ERigControlValueType::Current || ValueType == ERigControlValueType::Initial)
+				 if(IsLimitEnabled(Hierarchy, Keys[0], ValueType, ERigControlValueType::Minimum))
 				 {
 			 		return Hierarchy->GetControlValue<T>(Keys[0], ERigControlValueType::Minimum);
 				 }
@@ -753,7 +818,7 @@ private:
 			 })
 			 .MaxSliderValue_Lambda([ValueType, Keys, Hierarchy]() -> TOptional<T>
 			 {
-		 		if(ValueType == ERigControlValueType::Current || ValueType == ERigControlValueType::Initial)
+		 		if(IsLimitEnabled(Hierarchy, Keys[0], ValueType, ERigControlValueType::Maximum))
 		 		{
 					 return Hierarchy->GetControlValue<T>(Keys[0], ERigControlValueType::Maximum);
 				 }

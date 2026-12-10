@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -106,6 +107,19 @@ public:
     {
         for (const UTF8Char* ThisChar = _Begin; ThisChar < _End; ++ThisChar)
         {
+            if (*ThisChar == Char)
+            {
+                return int32_t(ThisChar - _Begin);
+            }
+        }
+        return IndexNone;
+    }
+
+    int32_t RFind(UTF8Char Char, int32_t Pos = IndexNone) const
+    {
+        for (const UTF8Char* ThisChar = Pos == IndexNone ? _End : (_Begin + Pos); ThisChar > _Begin;)
+        {
+            --ThisChar;
             if (*ThisChar == Char)
             {
                 return int32_t(ThisChar - _Begin);

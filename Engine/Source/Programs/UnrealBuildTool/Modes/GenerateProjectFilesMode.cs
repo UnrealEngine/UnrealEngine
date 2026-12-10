@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 using System;
 using System.Collections.Generic;
@@ -8,7 +9,7 @@ using System.Text;
 using System.Threading.Tasks;
 using EpicGames.Core;
 using Microsoft.Extensions.Logging;
-using UnrealBuildBase;
+using OpenTelemetry.Trace;
 
 namespace UnrealBuildTool
 {
@@ -19,6 +20,7 @@ namespace UnrealBuildTool
 	{
 		public static string Name => "GenerateProjectFiles";
 		public static ToolModeOptions Options => ToolModeOptions.XmlConfig | ToolModeOptions.BuildPlatforms | ToolModeOptions.SingleInstance | ToolModeOptions.UseStartupTraceListener | ToolModeOptions.StartPrefetchingEngine | ToolModeOptions.ShowExecutionTime;
+		public static string? BaseLogName => "Log_GPF";
 
 #pragma warning disable IDE0044 // Make field readonly - these private static fields are set by command-line parsing.
 		/// <summary>
@@ -76,17 +78,6 @@ namespace UnrealBuildTool
 			foreach (UnrealArchitectureConfig Config in UnrealArchitectureConfig.AllConfigs())
 			{
 				Arguments.ApplyTo(Config);
-			}
-
-			// set up logging (taken from BuildMode)
-			if (!Log.HasFileWriter())
-			{
-				FileReference LogFile = FileReference.Combine(Unreal.EngineProgramSavedDirectory, "UnrealBuildTool", "Log_GPF.txt");
-				Log.AddFileWriter("DefaultLogTraceListener", LogFile);
-			}
-			else
-			{
-				Log.RemoveStartupTraceListener();
 			}
 
 			// Parse rocket-specific arguments.
@@ -270,7 +261,7 @@ namespace UnrealBuildTool
 			bool bGenerateSuccess = true;
 			foreach (KeyValuePair<ProjectFileFormat, ProjectFileGenerator> Pair in Generators)
 			{
-				using ITimelineEvent ExecuteScope = Timeline.ScopeEvent($"Generating {Pair.Key} project files");
+				using TelemetrySpan ExecuteScope = UbtTracer.StartActiveSpan($"Generating {Pair.Key} project files");
 				Logger.LogInformation("");
 				Logger.LogInformation("Generating {ProjectFormat} project files:", Pair.Key);
 

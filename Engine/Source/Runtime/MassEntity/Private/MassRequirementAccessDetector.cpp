@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "MassRequirementAccessDetector.h"
 #if WITH_MASSENTITY_DEBUG
@@ -9,7 +10,7 @@
 namespace UE::Mass::Private
 {
 	bool bTrackRequirementsAccess = false;
-	
+
 	FAutoConsoleVariableRef CVarTrackRequirementsAccess(TEXT("mass.debug.TrackRequirementsAccess"), bTrackRequirementsAccess
 		, TEXT("Enables Mass processing debugging mode where we monitor thread-safety of query requirements access."));
 } // namespace UE::Mass::Private
@@ -38,7 +39,7 @@ void FMassRequirementAccessDetector::RequireAccess(const FMassEntityQuery& Query
 	{
 		Operation(Query.RequiredConstSubsystems, &FRWAccessDetector::AcquireReadAccess);
 		Operation(Query.RequiredMutableSubsystems, &FRWAccessDetector::AcquireWriteAccess);
-		
+
 		Acquire(Query.FragmentRequirements);
 		Acquire(Query.ChunkFragmentRequirements);
 		Acquire(Query.ConstSharedFragmentRequirements);

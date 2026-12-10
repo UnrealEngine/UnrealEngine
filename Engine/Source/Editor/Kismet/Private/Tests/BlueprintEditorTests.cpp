@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "CoreMinimal.h"
 #include "HAL/FileManager.h"
@@ -17,7 +18,7 @@
 #include "Components/StaticMeshComponent.h"
 #include "EdGraph/EdGraph.h"
 #include "Factories/BlueprintFactory.h"
-#include "Particles/ParticleSystem.h"
+#include "FXCommon.h"
 #include "Engine/StaticMesh.h"
 #include "Kismet/KismetSystemLibrary.h"
 #include "Engine/BlueprintGeneratedClass.h"
@@ -653,8 +654,8 @@ namespace BlueprintEditorPromotionTestHelper
 		/** Pointer to the active editor world */
 		UWorld* CurrentWorld;
 
-		/** Particle System loaded from Automation Settings for Blueprint Pass */
-		UParticleSystem* LoadedParticleSystem;
+		/** Particle System loaded from Automation Settings for Blueprint Pass. Stored as UObject* so this file doesn't pull in the Cascade plugin headers; runtime-validated as a Cascade ParticleSystem via FCascadeTypeLookup. */
+		UObject* LoadedParticleSystem;
 
 		/** Meshes to use for the blueprint */
 		UStaticMesh* FirstBlueprintMesh;
@@ -828,7 +829,8 @@ namespace BlueprintEditorPromotionTestHelper
 			if (ParticleSystemPath.Len() > 0)
 			{
 				AssetData = FAutomationEditorCommonUtils::GetAssetDataFromPackagePath(ParticleSystemPath);
-				LoadedParticleSystem = Cast<UParticleSystem>(AssetData.GetAsset());
+				UObject* AssetObject = AssetData.GetAsset();
+				LoadedParticleSystem = FCascadeTypeLookup::IsParticleSystem(AssetObject) ? AssetObject : nullptr;
 			}
 
 			if (!(FirstBlueprintMesh && SecondBlueprintMesh && LoadedParticleSystem))

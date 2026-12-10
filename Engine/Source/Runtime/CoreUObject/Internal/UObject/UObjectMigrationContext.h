@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -107,6 +108,19 @@ struct FUObjectMigrationContext final
 			return Status->OwningServerId;
 		}
 		return FRemoteServerId();
+	}
+
+	/**
+	* The new owner a received object should reconcile to. A bundle carries a single OwnerServerId (the root's new
+	* owner), but its contents may have mixed current ownership (e.g. a borrowed object returning home rides a loan
+	* bundle whose owner is the sender). An object the receiver already owns stays the receiver's; everything else
+	* takes the bundle owner. NOTE: only correct when a not-owned object's destination is its owner - relaying a
+	* not-owned object through a non-owner (ReassignBorrowed) mis-reconciles it and is unsupported (no per-object
+	* owner travels on the wire).
+	*/
+	inline FRemoteServerId GetReconciledOwner(FRemoteObjectId InObjectId) const
+	{
+		return IsOwned(InObjectId) ? FRemoteServerId::GetLocalServerId() : OwnerServerId;
 	}
 
 	/**

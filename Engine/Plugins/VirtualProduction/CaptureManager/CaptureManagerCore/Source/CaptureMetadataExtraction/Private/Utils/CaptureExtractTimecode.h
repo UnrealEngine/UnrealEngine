@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -44,6 +45,7 @@ enum ECaptureExtractInfoError : int32
 	UnableToOpenMedia = 6,
 	FfprobeNotFound = 7,
 	FailedToParseJson = 8,
+	Canceled = 9,
 };
 }
 
@@ -81,7 +83,15 @@ public:
 
 	using FResult = TValueOrError<FCaptureExtractVideoInfo, UE::CaptureManager::ECaptureExtractInfoError>;
 
-	UE_API static FResult Create(const FString& InFilePath, TOptional<UE::CaptureManager::Private::FFProbeCommand> InProbeCommand /*= {}*/);
+	/**
+	 * Extracts media information from InFilePath.
+	 *
+	 * If cancellation is requested before extraction completes, returns
+	 * ECaptureExtractInfoError::Canceled. Pass nullptr to disable cancellation.
+	 */
+	UE_API static FResult Create(const FString& InFilePath,
+		TOptional<UE::CaptureManager::Private::FFProbeCommand> InProbeCommand /*= {}*/,
+		const UE::CaptureManager::FStopToken* InStopToken = nullptr);
 
 	UE_API FFrameRate GetFrameRate() const;
 	UE_API FTimecode GetTimecode() const;
@@ -95,9 +105,13 @@ private:
 	FCaptureExtractVideoInfo();
 
 	using FExtractResult = TValueOrError<void, UE::CaptureManager::ECaptureExtractInfoError>;
-	FExtractResult ExtractInfo(const FString& InFilePath, TOptional<UE::CaptureManager::Private::FFProbeCommand> InProbeCommand);
-	FExtractResult ExtractInfoUsingElectraPlayer(const FString& InFilePath);
-	FExtractResult ExtractInfoUsingFFProbe(const FString& InFilePath, const UE::CaptureManager::Private::FFProbeCommand& InProbeCommand);
+	FExtractResult ExtractInfo(const FString& InFilePath,
+		TOptional<UE::CaptureManager::Private::FFProbeCommand> InProbeCommand,
+		const UE::CaptureManager::FStopToken* InStopToken);
+	FExtractResult ExtractInfoUsingElectraPlayer(const FString& InFilePath, const UE::CaptureManager::FStopToken* InStopToken);
+	FExtractResult ExtractInfoUsingFFProbe(const FString& InFilePath,
+		const UE::CaptureManager::Private::FFProbeCommand& InProbeCommand,
+		const UE::CaptureManager::FStopToken* InStopToken);
 
 	TValueOrError<FFrameRate, UE::CaptureManager::ECaptureExtractInfoError> ParseTimecodeRate(FString TimecodeRateString);
 
@@ -125,8 +139,6 @@ public:
 private:
 
 	FString FilePath;
-
-	const int32 TimeoutPeriod = 3;
 
 	FTimecodeInfoResult ExtractTimecodeFromBroadcastWaveFormat(FFrameRate InTimecodeRate);
 };

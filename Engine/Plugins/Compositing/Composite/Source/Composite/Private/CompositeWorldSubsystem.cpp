@@ -1,8 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "CompositeWorldSubsystem.h"
 #include "CompositeActor.h"
 #include "CompositeModule.h"
+#include "Components/CompositeDepthMeshComponent.h"
 #include "VPRolesSubsystem.h"
 
 #include "EngineUtils.h"
@@ -87,6 +89,12 @@ void UCompositeWorldSubsystem::PostInitialize()
 					return;
 				}
 
+#if WITH_EDITOR
+				// The editor role picker notifies listeners while its transaction is still recording.
+				// Its composite effects are client-local, unlike edits to an actor's VPRole.
+				TGuardValue<ITransaction*> SuppressTransaction(GUndo, nullptr);
+#endif
+
 				for (const TWeakObjectPtr<ACompositeActor>& Actor : This->CompositeActors)
 				{
 					ACompositeActor* CompositeActor = Actor.Get();
@@ -135,6 +143,19 @@ void UCompositeWorldSubsystem::UnregisterActor(TWeakObjectPtr<ACompositeActor> I
 const TSet<TWeakObjectPtr<ACompositeActor>>& UCompositeWorldSubsystem::GetActors() const
 {
 	return CompositeActors;
+}
+
+void UCompositeWorldSubsystem::RegisterDepthMesh(UCompositeDepthMeshComponent* InComponent)
+{
+	if (IsValid(InComponent) && InComponent->GetWorld() == GetWorld())
+	{
+		DepthMeshes.Add(InComponent);
+	}
+}
+
+void UCompositeWorldSubsystem::UnregisterDepthMesh(UCompositeDepthMeshComponent* InComponent)
+{
+	DepthMeshes.Remove(InComponent);
 }
 
 bool UCompositeWorldSubsystem::IsCompositeActorSettingsValid()
@@ -285,4 +306,3 @@ void UCompositeWorldSubsystem::CompositeActorSettingsNotification()
 #endif
 
 #undef LOCTEXT_NAMESPACE
-

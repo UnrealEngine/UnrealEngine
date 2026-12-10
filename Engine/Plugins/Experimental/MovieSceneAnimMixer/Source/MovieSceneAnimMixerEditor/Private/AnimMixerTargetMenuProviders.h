@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -58,8 +59,7 @@ private:
 
 /**
  * Target menu provider for the UAF Module Injection target type.
- * Queries the bound object's AnimNextComponent for injection sites and
- * creates a submenu with discovered injection sites, plus the default one.
+ * Lists the routes the bound object's UAF system supports, read from the system asset, plus an automatic choice.
  */
 class FAnimNextInjectionTargetMenuProvider : public IMovieSceneAnimMixerTargetMenuProvider
 {

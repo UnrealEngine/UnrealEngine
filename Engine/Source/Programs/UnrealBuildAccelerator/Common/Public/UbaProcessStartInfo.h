@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -26,9 +27,10 @@ namespace uba
 		const tchar* description = TC("");		// Description. Used for on-screen logging and log file names if session.logToFile is set but logFile is ""
 		const tchar* logFile = TC("");			// Log file. If set, will always log. If not full path the session log dir will be prepended.
 		u32 priorityClass = ProcessPriority_Normal; // Priority of process.
-		bool trackInputs = false;				// Track all files read. Can read result in ProcessHandle.GetTrackedInputs()
+		bool trackInputs = false;				// Track input reads, excluding files already written by this process tree. See ProcessHandle.GetTrackedInputs().
 		bool useCustomAllocator = true;			// Disable detouring of allocator inside processes. If Session.disableCustomAllocator is false this will be overridden
 		bool writeOutputFilesOnFail = false;	// If set to true, output files will be written to disk regardless if process succeeds or not
+		u64 processReuseKey = 0;			// Non-zero for processes that can consume queued work with the same key.
 		const tchar* breadcrumbs = TC("");		// If not empty, write additional information to the UBA trace file
 		bool startSuspended = false;			// Start process suspended.. a bit internal atm and only supported on windows
 		bool reportAllExceptions = false;		// Report all SEH exceptions happening in the process regardless if they are handled or not
@@ -45,6 +47,7 @@ namespace uba
 		void* userData = nullptr;				// User data provided to exit and predicted memory callbacks
 
 		const tchar* overlayFiles = TC("");   // Semi colon separated string containing paths to overlay files (files that are only visible to this process)
+		const tchar* overlayDirs = TC("");    // Semi colon separated string containing paths to directories that are only visible to this process. Neither their parents nor their contents are added
 
 		const ApplicationRules* rules = nullptr;// Internal use (for now)
 		int uiLanguage = 1033;					// Internal use

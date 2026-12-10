@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -53,7 +54,6 @@ struct FAnimNextBlendTwoKeyframesTask : public FAnimNextEvaluationTask
 
 	// Compute the current alpha value for curves or return the interpolation alpha otherwise
 	UE_API float GetInterpolationAlpha(const UE::UAF::FKeyframeState* KeyframeA, const UE::UAF::FKeyframeState* KeyframeB) const;
-	UE_API float GetInterpolationAlpha(const UE::UAF::FValueBundle& CollectionA, const UE::UAF::FValueBundle& CollectionB) const;
 
 	// The interpolation alpha between the two input keyframes
 	UPROPERTY(VisibleAnywhere, Category = Properties)

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -36,9 +37,6 @@ struct FAnimMixerBakeMenuParams
 
 	/** The bound actor/object */
 	UObject* BoundObject = nullptr;
-
-	/** Mutable filter-by-skeleton toggle state (caller-owned, persists across menu opens) */
-	bool* bFilterAssetBySkeleton = nullptr;
 
 	/**
 	 * Verb used in the "{Verb} to Control Rig" submenu label.
@@ -89,6 +87,8 @@ public:
 	/**
 	 * Build the "Bake To Control Rig" submenu section into the provided MenuBuilder.
 	 * This includes the "Filter Asset By Skeleton" toggle and the rig picker submenu.
+	 * The toggle state is owned by the provider, not by the caller, so that it can be shared
+	 * with the provider's other asset pickers and persisted across editor sessions.
 	 *
 	 * The provider is responsible for the entire bake flow:
 	 *   1. Building the menu UI (rig picker, filter toggle)
@@ -101,4 +101,21 @@ public:
 	virtual void BuildBakeToControlRigMenuSection(
 		FMenuBuilder& MenuBuilder,
 		const FAnimMixerBakeMenuParams& Params) = 0;
+
+	/**
+	 * Run the bake a rig picked in that menu runs, for ControlRigAsset and without any UI: the provider's default
+	 * bake options are used, and Params.EntryLabelVerb is ignored. Returns the track ChildTrackFactory created, or
+	 * null when the bake fails or the provider cannot bake without UI; OutError then says why.
+	 */
+	virtual UMovieSceneTrack* BakeToControlRig(
+		const FAnimMixerBakeMenuParams& Params,
+		UObject* ControlRigAsset,
+		FText* OutError)
+	{
+		if (OutError)
+		{
+			*OutError = NSLOCTEXT("MovieSceneAnimMixerBakeProvider", "BakeWithoutUIUnsupported", "This bake provider cannot bake without UI.");
+		}
+		return nullptr;
+	}
 };

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "uLang/SourceProject/SourceFileProject.h"
 #include "uLang/SourceProject/SourceProjectWriter.h"
@@ -178,7 +179,8 @@ bool FromJSON(const JSONValue& JSON, CSourcePackage::SSettings* Value)
         && FromJSON(JSON, "verseVersion", &Value->_VerseVersion, false)
         && FromJSON(JSON, "treatModulesAsImplicit", &Value->_bTreatModulesAsImplicit, false)
         && FromJSON(JSON, "vniDestDir", &Value->_VniDestDir, false)
-        && FromJSON(JSON, "allowExperimental", &Value->_bAllowExperimental, false);
+        && FromJSON(JSON, "allowExperimental", &Value->_bAllowExperimental, false)
+        && FromJSON(JSON, "enableVNI", &Value->_bEnableVNI, false);
 }
 
 CSourceFilePackage::CSourceFilePackage(const CUTF8String& PackageFilePath, const TSRef<IFileSystem>& FileSystem, const TSRef<CDiagnostics>& Diagnostics)
@@ -196,7 +198,9 @@ CSourceFilePackage::CSourceFilePackage(const CUTF8String& PackageFilePath, const
 }
 
 CSourceFilePackage::CSourceFilePackage(const SPackageDesc& PackageDesc, const TSRef<IFileSystem>& FileSystem, const TSRef<CDiagnostics>& Diagnostics)
-    : CSourcePackage(PackageDesc._Name, 
+    : CSourcePackage(
+        PackageDesc._Name,
+        PackageDesc._PublicName,
         TSRef<CSourceFileModule>::New("", FilePathUtils::AppendSlash(PackageDesc._DirPath)))
     , _DirPath(PackageDesc._DirPath)
     , _FilePaths(PackageDesc._FilePaths)
@@ -553,6 +557,7 @@ void CSourceFilePackage::GatherPackageSourceFiles(const CUTF8String& PackageFile
 bool FromJSON(const JSONValue& JSON, SPackageDesc* Value)
 {
     return FromJSON(JSON, "name", &Value->_Name, true)
+        && FromJSON(JSON, "publicName", &Value->_PublicName, false)
         && FromJSON(JSON, "dirPath", &Value->_DirPath, true)
         && FromJSON(JSON, "filePaths", &Value->_FilePaths, false)
         && FromJSON(JSON, "settings", &Value->_Settings, true);
@@ -677,12 +682,6 @@ bool CSourceFileProject::WriteProjectFile(const CUTF8String& ProjectFilePath, co
 {
     CSourceProjectWriter Writer(_FileSystem, Diagnostics);
     return Writer.WriteProjectFile(CSourceProjectWriter::GetProjectDesc(*this), ProjectFilePath);
-}
-
-bool CSourceFileProject::WriteVSCodeWorkspaceFile(const CUTF8String& WorkspaceFilePath, const CUTF8String& ProjectFilePath, const TSRef<CDiagnostics>& Diagnostics)
-{
-    CSourceProjectWriter Writer(_FileSystem, Diagnostics);
-    return Writer.WriteVSCodeWorkspaceFile(CSourceProjectWriter::GetWorkspaceDesc(*this, ProjectFilePath), WorkspaceFilePath);
 }
 
 TOptional<TSRef<CSourceFileSnippet>> CSourceFileProject::FindSnippetByFilePath(const CUTF8StringView& FilePath) const

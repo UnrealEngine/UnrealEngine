@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "JsonTraceAnalyzer.h"
 
@@ -10,480 +11,11 @@
 #include <stdio.h>
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
-// Decode utilities  --  duplicated from TraceServices/Private/Common/Utils.h
-// These are private to TraceServices, so we inline them here (same approach as
-// ConvertToText.cpp in TraceAnalyzer).
-// Only needed for Stats batch decode (CpuProfiler and Counters now use TraceServices analyzers).
-////////////////////////////////////////////////////////////////////////////////////////////////////
-
-namespace TraceQueryLocal
-{
-
-////////////////////////////////////////////////////////////////////////////////////////////////////
-// Minimal CBOR primitive decoders  --  used to extract integer fields from CPU profiler metadata
-// payloads (e.g. "Csv Frame Number" from the RHI Frame breadcrumb).
-// Only handles major type 0 (unsigned integer)  --  sufficient for frame counter fields.
-////////////////////////////////////////////////////////////////////////////////////////////////////
-
-// Advance Offset past one CBOR value header + payload.  Works for any major type whose
-// "additional info" encodes a scalar length (covers all integer, float, and simple types).
-// Does NOT recurse into containers.  Returns false if the buffer is truncated.
-static bool SkipCborPrimitive(const uint8* Data, int32 Len, int32& Offset)
-{
-	if (Offset >= Len)
-	{
-		return false;
-	}
-	uint8 Info = Data[Offset++] & 0x1F;
-	if (Info < 24)
-	{
-		return true;
-	}
-	if (Info == 24 && Offset + 1 <= Len)
-	{
-		Offset += 1;
-		return true;
-	}
-	if (Info == 25 && Offset + 2 <= Len)
-	{
-		Offset += 2;
-		return true;
-	}
-	if (Info == 26 && Offset + 4 <= Len)
-	{
-		Offset += 4;
-		return true;
-	}
-	if (Info == 27 && Offset + 8 <= Len)
-	{
-		Offset += 8;
-		return true;
-	}
-	return false;
-}
-
-// Read a CBOR unsigned integer (major type 0) at Offset and advance past it.
-// Returns false if the next value is not a uint or the buffer is truncated.
-static bool DecodeCborUint(const uint8* Data, int32 Len, int32& Offset, uint64& OutValue)
-{
-	if (Offset >= Len)
-	{
-		return false;
-	}
-	uint8 InitByte = Data[Offset++];
-	if ((InitByte >> 5) != 0)
-	{
-		return false;  // Not major type 0 (uint)
-	}
-	uint8 Info = InitByte & 0x1F;
-	if (Info < 24)
-	{
-		OutValue = Info;
-		return true;
-	}
-	if (Info == 24 && Offset + 1 <= Len)
-	{
-		OutValue = Data[Offset++];
-		return true;
-	}
-	if (Info == 25 && Offset + 2 <= Len)
-	{
-		OutValue = (uint64(Data[Offset]) << 8) | Data[Offset + 1];
-		Offset += 2;
-		return true;
-	}
-	if (Info == 26 && Offset + 4 <= Len)
-	{
-		OutValue = (uint64(Data[Offset]) << 24) | (uint64(Data[Offset + 1]) << 16) |
-		           (uint64(Data[Offset + 2]) << 8) | Data[Offset + 3];
-		Offset += 4;
-		return true;
-	}
-	if (Info == 27 && Offset + 8 <= Len)
-	{
-		OutValue = 0;
-		for (int32 i = 0; i < 8; ++i)
-		{
-			OutValue = (OutValue << 8) | Data[Offset + i];
-		}
-		Offset += 8;
-		return true;
-	}
-	return false;
-}
-
-////////////////////////////////////////////////////////////////////////////////////////////////////
-
-inline uint64 Decode7bit(const uint8*& BufferPtr)
-{
-	uint64 Value = 0;
-	uint64 ByteIndex = 0;
-	bool bHasMoreBytes;
-	do
-	{
-		uint8 ByteValue = *BufferPtr++;
-		bHasMoreBytes = ByteValue & 0x80;
-		Value |= uint64(ByteValue & 0x7f) << (ByteIndex * 7);
-		++ByteIndex;
-	} while (bHasMoreBytes);
-	return Value;
-}
-
-inline int64 DecodeZigZag(const uint8*& BufferPtr)
-{
-	uint64 Z = Decode7bit(BufferPtr);
-	return (Z & 1) ? (Z >> 1) ^ -1 : (Z >> 1);
-}
-
-inline uint32 GetThreadIdField(
-	const UE::Trace::IAnalyzer::FOnEventContext& Context,
-	const ANSICHAR* FieldName = "ThreadId")
-{
-	static const uint32 Bias = 0x70000000;
-	uint32 ThreadId = Context.EventData.GetValue<uint32>(FieldName, 0);
-	ThreadId |= ThreadId ? Bias : Context.ThreadInfo.GetId();
-	return ThreadId;
-}
-
-} // namespace TraceQueryLocal
-
-////////////////////////////////////////////////////////////////////////////////////////////////////
-// FTraceQueryCpuProfilerProvider
-////////////////////////////////////////////////////////////////////////////////////////////////////
-
-const FString* FTraceQueryCpuProfilerProvider::LookupTimerName(uint32 TimerId) const
-{
-	// Handle metadata bit-inversion: negative int32 means metadata entry
-	if (int32(TimerId) < 0)
-	{
-		uint32 MetaIdx = ~TimerId;
-		if (MetaIdx < uint32(Metadatas.Num()))
-		{
-			TimerId = Metadatas[MetaIdx].TimerId;
-		}
-		else
-		{
-			return nullptr;
-		}
-	}
-
-	if (TimerId < uint32(TimerNames.Num()) && TimerNames[TimerId].IsSet())
-	{
-		return &TimerNames[TimerId].GetValue();
-	}
-	return nullptr;
-}
-
-const FString* FTraceQueryCpuProfilerProvider::LookupThreadName(uint32 ThreadId) const
-{
-	return ThreadNames.Find(ThreadId);
-}
-
-void FTraceQueryCpuProfilerProvider::SetThreadName(uint32 ThreadId, const FString& Name)
-{
-	ThreadNames.Add(ThreadId, Name);
-}
-
-void FTraceQueryCpuProfilerProvider::AddThread(uint32 Id, const TCHAR* Name, EThreadPriority Priority)
-{
-	// Note: Name is always nullptr here  --  the CpuProfiler analyzer calls AddThread for fault
-	// tolerance but doesn't have thread names. Real names arrive via FJsonTraceAnalyzer::OnThreadInfo.
-	if (!Threads.Contains(Id))
-	{
-		Threads.Add(Id, MakeUnique<FThread>(Id, this));
-	}
-}
-
-uint32 FTraceQueryCpuProfilerProvider::AddTimer(TraceServices::ETimingProfilerTimerType Type)
-{
-	if (Type == TraceServices::ETimingProfilerTimerType::CPU)
-	{
-		return AddTimerInternal(FStringView());
-	}
-	return 0;
-}
-
-uint32 FTraceQueryCpuProfilerProvider::AddCpuTimer(FStringView Name, const TCHAR* File, uint32 Line)
-{
-	return AddTimerInternal(Name);
-}
-
-uint32 FTraceQueryCpuProfilerProvider::AddTimerInternal(FStringView Name)
-{
-	TOptional<FString> TimerName;
-	if (!Name.IsEmpty())
-	{
-		TimerName.Emplace(FString(Name));
-	}
-
-	uint32 TimerId = TimerNames.Add(TimerName);
-
-	if (NumCpuSpecs)
-	{
-		++(*NumCpuSpecs);
-	}
-
-	return TimerId;
-}
-
-void FTraceQueryCpuProfilerProvider::SetTimerName(uint32 TimerId, FStringView Name)
-{
-	check(TimerId < uint32(TimerNames.Num()));
-	TimerNames[TimerId].Emplace(FString(Name));
-}
-
-uint32 FTraceQueryCpuProfilerProvider::AddMetadata(uint32 MainTimerId, TArray<uint8>&& Metadata)
-{
-	uint32 MetadataId = Metadatas.Num();
-	Metadatas.Add({ MoveTemp(Metadata), MainTimerId });
-	return ~MetadataId;
-}
-
-TArrayView<uint8> FTraceQueryCpuProfilerProvider::GetEditableMetadata(uint32 TimerId)
-{
-	if (int32(TimerId) >= 0)
-	{
-		return TArrayView<uint8>();
-	}
-
-	uint32 MetaIdx = ~TimerId;
-	if (MetaIdx >= uint32(Metadatas.Num()))
-	{
-		return TArrayView<uint8>();
-	}
-
-	return Metadatas[MetaIdx].Payload;
-}
-
-TraceServices::IEditableTimeline<TraceServices::FTimingProfilerEvent>& FTraceQueryCpuProfilerProvider::GetCpuThreadEditableTimeline(uint32 ThreadId)
-{
-	TUniquePtr<FThread>* Found = Threads.Find(ThreadId);
-	if (Found)
-	{
-		return *(Found->Get());
-	}
-	return *Threads.Add(ThreadId, MakeUnique<FThread>(ThreadId, this));
-}
-
-void FTraceQueryCpuProfilerProvider::FThread::AppendBeginEvent(double StartTime, const TraceServices::FTimingProfilerEvent& Event)
-{
-	FScopeEnter Entry;
-	Entry.TimerId = Event.TimerIndex;
-	Entry.StartTime = StartTime;
-	ScopeStack.Push(Entry);
-}
-
-void FTraceQueryCpuProfilerProvider::FThread::AppendEndEvent(double EndTime)
-{
-	if (ScopeStack.IsEmpty())
-	{
-		return;
-	}
-
-	FScopeEnter Entry = ScopeStack.Pop();
-
-	if (Provider->NumCpuEvents)
-	{
-		++(*Provider->NumCpuEvents);
-	}
-
-	if (Provider->Options && Provider->Options->bSummaryOnly)
-	{
-		return;
-	}
-
-	double Duration = EndTime - Entry.StartTime;
-
-	if (Provider->Options)
-	{
-		if (Provider->Options->TimeA >= 0.0 && Entry.StartTime < Provider->Options->TimeA)
-		{
-			return;
-		}
-		if (Provider->Options->TimeB >= 0.0 && Entry.StartTime > Provider->Options->TimeB)
-		{
-			return;
-		}
-	}
-
-	// Resolve timer name  --  use the main timer ID for metadata entries
-	uint32 ResolvedTimerId = Entry.TimerId;
-	if (int32(Entry.TimerId) < 0)
-	{
-		uint32 MetaIdx = ~Entry.TimerId;
-		if (MetaIdx < uint32(Provider->Metadatas.Num()))
-		{
-			ResolvedTimerId = Provider->Metadatas[MetaIdx].TimerId;
-		}
-	}
-
-	// Apply timer name filter
-	if (Provider->Options && !Provider->Options->TimerFilter.IsEmpty())
-	{
-		const FString* TimerName = Provider->LookupTimerName(Entry.TimerId);
-		if (!TimerName || !TimerName->Contains(Provider->Options->TimerFilter))
-		{
-			return;
-		}
-	}
-
-	// CSV frame number extraction (CsvFrames logger mode).
-	// When bWantCsvFrameNumbers is set, only "Frame" scopes with breadcrumb metadata are
-	// captured.  All other scopes are dropped  --  we don't need full scope group output here.
-	if (Provider->Options && Provider->Options->bWantCsvFrameNumbers)
-	{
-		if (int32(Entry.TimerId) < 0)
-		{
-			const FString* TimerName = Provider->LookupTimerName(Entry.TimerId);
-			if (TimerName && *TimerName == TEXT("Frame") && Provider->CsvFrameNumbers)
-			{
-				uint32 MetaIdx = ~Entry.TimerId;
-				if (MetaIdx < uint32(Provider->Metadatas.Num()))
-				{
-					const TArray<uint8>& Payload = Provider->Metadatas[MetaIdx].Payload;
-					// The RHI Frame breadcrumb payload is two sequential CBOR uints:
-					//   Field 0: "Frame Number"      (CurrentFrameCounter)
-					//   Field 1: "Csv Frame Number"  (FCsvProfiler::GetCaptureFrameNumberRT())
-					// Skip the first value, then read the second.
-					int32 ReadOffset = 0;
-					uint64 CsvFrameNum = 0;
-					if (TraceQueryLocal::SkipCborPrimitive(Payload.GetData(), Payload.Num(), ReadOffset) &&
-					    TraceQueryLocal::DecodeCborUint(Payload.GetData(), Payload.Num(), ReadOffset, CsvFrameNum))
-					{
-						Provider->CsvFrameNumbers->Add({ Entry.StartTime, (int64)CsvFrameNum });
-					}
-				}
-			}
-		}
-		return;  // In CsvFrames mode, never add to ScopeGroups
-	}
-
-	if (Provider->ScopeGroups)
-	{
-		FScopeGroupKey Key;
-		Key.ThreadId = ThreadId;
-		Key.SpecId = ResolvedTimerId;
-
-		// Resolve parent from the scope stack (after pop, top is the parent)
-		uint32 ParentSpecId = 0;
-		if (!ScopeStack.IsEmpty())
-		{
-			uint32 ParentTimerId = ScopeStack.Last().TimerId;
-			if (int32(ParentTimerId) < 0)
-			{
-				uint32 MetaIdx = ~ParentTimerId;
-				if (MetaIdx < uint32(Provider->Metadatas.Num()))
-				{
-					ParentSpecId = Provider->Metadatas[MetaIdx].TimerId;
-				}
-			}
-			else
-			{
-				ParentSpecId = ParentTimerId;
-			}
-		}
-
-		FScopeDataPoint Point;
-		Point.Time = Entry.StartTime;
-		Point.Duration = Duration;
-		Point.Depth = ScopeStack.Num();
-		Point.ParentSpecId = ParentSpecId;
-		Provider->ScopeGroups->FindOrAdd(Key).Add(Point);
-	}
-}
-
-////////////////////////////////////////////////////////////////////////////////////////////////////
-// FTraceQueryCounter + FTraceQueryCounterProvider
-////////////////////////////////////////////////////////////////////////////////////////////////////
-
-void FTraceQueryCounter::SetValue(double Time, int64 Value)
-{
-	if (NumCounterValues)
-	{
-		++(*NumCounterValues);
-	}
-
-	if (!Options || Options->bSummaryOnly)
-	{
-		return;
-	}
-
-	if (TimeFilterCallback && !TimeFilterCallback(Time))
-	{
-		return;
-	}
-
-	if (Options && !Options->CounterFilter.IsEmpty() && !Name.Contains(Options->CounterFilter))
-	{
-		return;
-	}
-
-	if (EmitCallback && JsonEscapeCallback)
-	{
-		FString Line = FString::Printf(
-			TEXT("{\"type\":\"counter\",\"time\":%.6f,\"counterId\":%u,\"name\":\"%s\",\"value\":%lld}"),
-			Time, (uint32)CounterId, *JsonEscapeCallback(Name), Value);
-		EmitCallback(TCHAR_TO_UTF8(*Line));
-	}
-}
-
-void FTraceQueryCounter::SetValue(double Time, double Value)
-{
-	if (NumCounterValues)
-	{
-		++(*NumCounterValues);
-	}
-
-	if (!Options || Options->bSummaryOnly)
-	{
-		return;
-	}
-
-	if (TimeFilterCallback && !TimeFilterCallback(Time))
-	{
-		return;
-	}
-
-	if (Options && !Options->CounterFilter.IsEmpty() && !Name.Contains(Options->CounterFilter))
-	{
-		return;
-	}
-
-	if (EmitCallback && JsonEscapeCallback)
-	{
-		FString Line = FString::Printf(
-			TEXT("{\"type\":\"counter\",\"time\":%.6f,\"counterId\":%u,\"name\":\"%s\",\"value\":%.9g}"),
-			Time, (uint32)CounterId, *JsonEscapeCallback(Name), Value);
-		EmitCallback(TCHAR_TO_UTF8(*Line));
-	}
-}
-
-TraceServices::IEditableCounter* FTraceQueryCounterProvider::CreateEditableCounter()
-{
-	auto Counter = MakeUnique<FTraceQueryCounter>();
-	Counter->Options = Options;
-	Counter->EmitCallback = EmitCallback;
-	Counter->TimeFilterCallback = TimeFilterCallback;
-	Counter->JsonEscapeCallback = JsonEscapeCallback;
-	Counter->NumCounterValues = NumCounterValues;
-	Counter->CounterId = NextCounterId++;
-
-	if (NumCounterSpecs)
-	{
-		++(*NumCounterSpecs);
-	}
-
-	FTraceQueryCounter* Ptr = Counter.Get();
-	Counters.Add(MoveTemp(Counter));
-	return Ptr;
-}
-
-////////////////////////////////////////////////////////////////////////////////////////////////////
 // FJsonTraceAnalyzer
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
 FJsonTraceAnalyzer::FJsonTraceAnalyzer(const FTraceQueryOptions& InOptions)
-	: Options(InOptions)
+	: FBaseTraceAnalyzer(InOptions)
 {
 }
 
@@ -492,6 +24,9 @@ FJsonTraceAnalyzer::FJsonTraceAnalyzer(const FTraceQueryOptions& InOptions)
 void FJsonTraceAnalyzer::OnAnalysisBegin(const FOnAnalysisContext& Context)
 {
 	FInterfaceBuilder& Builder = Context.InterfaceBuilder;
+
+	// Capture the Unix epoch timestamp at which recording started
+	Builder.RouteEvent(RouteId_NewTrace, "$Trace", "NewTrace");
 
 	// Always subscribe to diagnostics and frame events for metadata/structure
 	Builder.RouteEvent(RouteId_DiagSession, "Diagnostics", "Session");
@@ -523,13 +58,39 @@ void FJsonTraceAnalyzer::OnThreadInfo(const FThreadInfo& ThreadInfo)
 		FString Name = ThreadInfo.GetName();
 		if (!Name.IsEmpty())
 		{
-			CpuProfilerProvider->SetThreadName(ThreadId, Name);
+			CpuProfilerProvider->SetThreadName(ThreadId, *Name);
 		}
 	}
 }
 
 void FJsonTraceAnalyzer::OnAnalysisEnd()
 {
+	// Emit the session record now that both $Trace.NewTrace (startTime) and
+	// Diagnostics.Session2 (metadata) are guaranteed to have been processed.
+	if (PendingSession.IsSet())
+	{
+		const FPendingSessionInfo& S = PendingSession.GetValue();
+		FString Line = FString::Printf(
+			TEXT("{")
+			TEXT("\"type\":\"session\",")
+			TEXT("\"startTime\":%.3f,")
+			TEXT("\"platform\":\"%s\",")
+			TEXT("\"appName\":\"%s\",")
+			TEXT("\"projectName\":\"%s\",")
+			TEXT("\"branch\":\"%s\",")
+			TEXT("\"buildVersion\":\"%s\",")
+			TEXT("\"engineVersion\":\"%s\",")
+			TEXT("\"changelist\":%u,")
+			TEXT("\"configuration\":\"%s\",")
+			TEXT("\"targetType\":\"%s\"")
+			TEXT("}"),
+			StartTimeSinceEpoch,
+			*JsonEscape(S.Platform), *JsonEscape(S.AppName), *JsonEscape(S.ProjectName),
+			*JsonEscape(S.Branch), *JsonEscape(S.BuildVersion), *JsonEscape(S.EngineVersion), S.Changelist,
+			*JsonEscape(S.Configuration), *JsonEscape(S.TargetType));
+		EmitJsonLine(TCHAR_TO_UTF8(*Line));
+	}
+
 	// Flush buffered frame groups as grouped JSONL
 	static const char* FrameTypeNames[] = { "game", "render" };
 	for (TPair<uint8, TArray<double>>& Pair : FrameGroups)
@@ -656,259 +217,79 @@ void FJsonTraceAnalyzer::OnAnalysisEnd()
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
+// NewTrace / Diagnostics
+////////////////////////////////////////////////////////////////////////////////////////////////////
 
-bool FJsonTraceAnalyzer::OnEvent(uint16 RouteId, EStyle Style, const FOnEventContext& Context)
+void FJsonTraceAnalyzer::OnNewTrace(const FOnEventContext& Context)
 {
-	++NumTotalEvents;
+	StartTimeSinceEpoch = Context.EventData.GetValue<double>("StartDateTime");
+}
 
-	switch (RouteId)
-	{
-	case RouteId_StatsSpec:
-		OnStatsSpec(Context);
-		break;
-	case RouteId_StatsEventBatch:
-		OnStatsEventBatch(Context, /*bV2=*/false);
-		break;
-	case RouteId_StatsEventBatch2:
-		OnStatsEventBatch(Context, /*bV2=*/true);
-		break;
-	case RouteId_DiagSession:
-		// Session v1 uses attachment-based parsing; Session2 is cleaner.
-		// For v1, extract what we can.
-		break;
-	case RouteId_DiagSession2:
-		OnDiagnosticsSession2(Context);
-		break;
-	case RouteId_BeginFrame:
-		OnBeginFrame(Context);
-		break;
-	default:
-		break;
-	}
+void FJsonTraceAnalyzer::OnDiagnosticsSession2(const FOnEventContext& Context)
+{
+	const FEventData& EventData = Context.EventData;
 
-	return true;
+	static const char* ConfigNames[] = { "Unknown", "Debug", "DebugGame", "Development", "Shipping", "Test" };
+	static const char* TargetNames[] = { "Unknown", "Game", "Server", "Client", "Editor", "Program" };
+	uint8 ConfigurationType = EventData.GetValue<uint8>("ConfigurationType");
+	uint8 TargetType        = EventData.GetValue<uint8>("TargetType");
+
+	FPendingSessionInfo& S = PendingSession.Emplace();
+	EventData.GetString("Platform",     S.Platform);
+	EventData.GetString("AppName",      S.AppName);
+	EventData.GetString("ProjectName",  S.ProjectName);
+	EventData.GetString("Branch",         S.Branch);
+	EventData.GetString("BuildVersion",   S.BuildVersion);
+	EventData.GetString("EngineVersion",  S.EngineVersion);
+	S.Changelist     = EventData.GetValue<uint32>("Changelist", 0);
+	S.Configuration  = ANSI_TO_TCHAR((ConfigurationType < UE_ARRAY_COUNT(ConfigNames)) ? ConfigNames[ConfigurationType] : "Unknown");
+	S.TargetType     = ANSI_TO_TCHAR((TargetType       < UE_ARRAY_COUNT(TargetNames)) ? TargetNames[TargetType]        : "Unknown");
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 // Stats
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-void FJsonTraceAnalyzer::OnStatsSpec(const FOnEventContext& Context)
+void FJsonTraceAnalyzer::OnProcessedStatsEventBatch(const FStatEventValue& Event)
 {
-	const FEventData& EventData = Context.EventData;
-	uint32 StatId = EventData.GetValue<uint32>("Id");
+	static const char* OpNames[] = { "inc", "dec", "add", "set", "add", "set" };
+	const uint8 OpIndex = static_cast<uint8>(Event.OpType);
+	const char* OpName = (OpIndex < UE_ARRAY_COUNT(OpNames)) ? OpNames[OpIndex] : "unknown";
 
-	FStatSpec& Spec = StatSpecs.FindOrAdd(StatId);
-
-	if (!EventData.GetString("Name", Spec.Name))
+	if (Event.ValueType == ETraceCounterValueType::Type_Double)
 	{
-		// Legacy: name in attachment
-		const uint8* Attachment = EventData.GetAttachment();
-		if (Attachment)
-		{
-			Spec.Name = FString(reinterpret_cast<const ANSICHAR*>(Attachment));
-		}
+		FString Line = FString::Printf(
+			TEXT("{\"type\":\"stat\",\"time\":%.6f,\"thread\":%u,\"statId\":%u,\"name\":\"%s\",\"group\":\"%s\",\"op\":\"%s\",\"value\":%.9g}"),
+			Event.Time, Event.ThreadId, Event.StatId, *JsonEscape(Event.Name), *JsonEscape(Event.Group), ANSI_TO_TCHAR(OpName), Event.DoubleValue);
+		EmitJsonLine(TCHAR_TO_UTF8(*Line));
 	}
-	EventData.GetString("Group", Spec.Group);
-	EventData.GetString("Description", Spec.Description);
-	Spec.bIsFloatingPoint = EventData.GetValue<bool>("IsFloatingPoint");
-	Spec.bIsResetEveryFrame = EventData.GetValue<bool>("ShouldClearEveryFrame");
-
-	++NumStatsSpecs;
-}
-
-void FJsonTraceAnalyzer::OnStatsEventBatch(const FOnEventContext& Context, bool bV2)
-{
-	enum class EOpType : uint8
+	else
 	{
-		Increment = 0,
-		Decrement = 1,
-		AddInteger = 2,
-		SetInteger = 3,
-		AddFloat = 4,
-		SetFloat = 5,
-	};
-
-	++NumStatsBatches;
-
-	if (Options.bSummaryOnly)
-	{
-		// Still need to count operations for summary
-		TArrayView<const uint8> DataView = TraceServices::FTraceAnalyzerUtils::LegacyAttachmentArray("Data", Context);
-		const uint8* BufferPtr = DataView.GetData();
-		const uint8* BufferEnd = BufferPtr + DataView.Num();
-		while (BufferPtr < BufferEnd)
-		{
-			uint64 DecodedIdAndOp = TraceQueryLocal::Decode7bit(BufferPtr);
-			uint8 Op = DecodedIdAndOp & 0x7;
-			TraceQueryLocal::Decode7bit(BufferPtr); // CycleDiff
-			// Skip value
-			EOpType SummaryOp = static_cast<EOpType>(Op);
-			if (SummaryOp == EOpType::AddInteger || SummaryOp == EOpType::SetInteger)
-			{
-				TraceQueryLocal::DecodeZigZag(BufferPtr);
-			}
-			else if (SummaryOp == EOpType::AddFloat || SummaryOp == EOpType::SetFloat)
-			{
-				BufferPtr += sizeof(double);
-			}
-			// Op 0 (Inc) and 1 (Dec) have no value payload
-			++NumStatsOps;
-		}
-		if (BufferPtr != BufferEnd)
-		{
-			UE_LOGF(LogTraceQuery, Warning, "Stats batch buffer mismatch (summary): %lld bytes remaining", (int64)(BufferEnd - BufferPtr));
-		}
-		return;
-	}
-
-	// Decode logic ported from StatsTraceAnalysis.cpp:189-274
-	uint32 ThreadId = TraceQueryLocal::GetThreadIdField(Context);
-	FThreadState& ThreadState = GetThreadState(ThreadId);
-
-	const uint64 BaseTimestamp = Context.EventTime.AsCycle64() - Context.EventTime.GetTimestamp();
-
-	TArrayView<const uint8> DataView = TraceServices::FTraceAnalyzerUtils::LegacyAttachmentArray("Data", Context);
-	const uint8* BufferPtr = DataView.GetData();
-	const uint8* BufferEnd = BufferPtr + DataView.Num();
-
-	while (BufferPtr < BufferEnd)
-	{
-		uint64 DecodedIdAndOp = TraceQueryLocal::Decode7bit(BufferPtr);
-		uint32 StatId = static_cast<uint32>(DecodedIdAndOp >> 3);
-		uint8 Op = DecodedIdAndOp & 0x7;
-		uint64 CycleDiff = TraceQueryLocal::Decode7bit(BufferPtr);
-
-		if (bV2)
-		{
-			if (CycleDiff >= BaseTimestamp)
-			{
-				ThreadState.LastCycle = 0;
-			}
-		}
-
-		uint64 Cycle = ThreadState.LastCycle + CycleDiff;
-		double Time = Context.EventTime.AsSeconds(Cycle);
-		ThreadState.LastCycle = Cycle;
-
-		// Decode value
-		double FloatValue = 0.0;
-		int64 IntValue = 0;
-		bool bIsFloat = false;
-
-		EOpType OpType = static_cast<EOpType>(Op);
-		switch (OpType)
-		{
-		case EOpType::Increment:
-			IntValue = 1;
-			break;
-		case EOpType::Decrement:
-			IntValue = -1;
-			break;
-		case EOpType::AddInteger:
-			IntValue = TraceQueryLocal::DecodeZigZag(BufferPtr);
-			break;
-		case EOpType::SetInteger:
-			IntValue = TraceQueryLocal::DecodeZigZag(BufferPtr);
-			break;
-		case EOpType::AddFloat:
-			bIsFloat = true;
-			memcpy(&FloatValue, BufferPtr, sizeof(double));
-			BufferPtr += sizeof(double);
-			break;
-		case EOpType::SetFloat:
-			bIsFloat = true;
-			memcpy(&FloatValue, BufferPtr, sizeof(double));
-			BufferPtr += sizeof(double);
-			break;
-		}
-
-		++NumStatsOps;
-
-		if (!PassesTimeFilter(Time))
-		{
-			continue;
-		}
-
-		// Resolve stat name
-		const FStatSpec* Spec = StatSpecs.Find(StatId);
-		FString StatName;
-		FString GroupName;
-		if (Spec)
-		{
-			StatName = Spec->Name;
-			GroupName = Spec->Group;
-		}
-		else
-		{
-			StatName = FString::Printf(TEXT("Unknown_%u"), StatId);
-		}
-
-		// Apply counter name filter (unified: matches both Stats-sourced and Counters-channel events)
-		if (!Options.CounterFilter.IsEmpty())
-		{
-			if (!StatName.Contains(Options.CounterFilter))
-			{
-				continue;
-			}
-		}
-
-		static const char* OpNames[] = { "inc", "dec", "add", "set", "add", "set" };
-		const char* OpName = (Op < UE_ARRAY_COUNT(OpNames)) ? OpNames[Op] : "unknown";
-
-		// Emit JSONL
-		if (bIsFloat)
-		{
-			FString Line = FString::Printf(
-				TEXT("{\"type\":\"stat\",\"time\":%.6f,\"thread\":%u,\"statId\":%u,\"name\":\"%s\",\"group\":\"%s\",\"op\":\"%s\",\"value\":%.9g}"),
-				Time, ThreadId, StatId, *JsonEscape(StatName), *JsonEscape(GroupName), ANSI_TO_TCHAR(OpName), FloatValue);
-			EmitJsonLine(TCHAR_TO_UTF8(*Line));
-		}
-		else
-		{
-			FString Line = FString::Printf(
-				TEXT("{\"type\":\"stat\",\"time\":%.6f,\"thread\":%u,\"statId\":%u,\"name\":\"%s\",\"group\":\"%s\",\"op\":\"%s\",\"value\":%lld}"),
-				Time, ThreadId, StatId, *JsonEscape(StatName), *JsonEscape(GroupName), ANSI_TO_TCHAR(OpName), IntValue);
-			EmitJsonLine(TCHAR_TO_UTF8(*Line));
-		}
-	}
-
-	if (BufferPtr != BufferEnd)
-	{
-		UE_LOGF(LogTraceQuery, Warning, "Stats batch buffer mismatch: %lld bytes remaining", (int64)(BufferEnd - BufferPtr));
+		FString Line = FString::Printf(
+			TEXT("{\"type\":\"stat\",\"time\":%.6f,\"thread\":%u,\"statId\":%u,\"name\":\"%s\",\"group\":\"%s\",\"op\":\"%s\",\"value\":%lld}"),
+			Event.Time, Event.ThreadId, Event.StatId, *JsonEscape(Event.Name), *JsonEscape(Event.Group), ANSI_TO_TCHAR(OpName), Event.Int64Value);
+		EmitJsonLine(TCHAR_TO_UTF8(*Line));
 	}
 }
 
-////////////////////////////////////////////////////////////////////////////////////////////////////
-// Diagnostics
-////////////////////////////////////////////////////////////////////////////////////////////////////
-
-void FJsonTraceAnalyzer::OnDiagnosticsSession2(const FOnEventContext& Context)
+void FJsonTraceAnalyzer::OnTraceCounterValue(const FTraceCounterValue& CounterValue)
 {
-	const FEventData& EventData = Context.EventData;
+	FString Line;
 
-	FString Platform, AppName, ProjectName, Branch, BuildVersion, CommandLine;
-	EventData.GetString("Platform", Platform);
-	EventData.GetString("AppName", AppName);
-	EventData.GetString("ProjectName", ProjectName);
-	EventData.GetString("Branch", Branch);
-	EventData.GetString("BuildVersion", BuildVersion);
-	EventData.GetString("CommandLine", CommandLine);
-	uint32 Changelist = EventData.GetValue<uint32>("Changelist", 0);
-	uint8 ConfigurationType = EventData.GetValue<uint8>("ConfigurationType");
-	uint8 TargetType = EventData.GetValue<uint8>("TargetType");
-
-	static const char* ConfigNames[] = { "Unknown", "Debug", "DebugGame", "Development", "Shipping", "Test" };
-	static const char* TargetNames[] = { "Unknown", "Game", "Server", "Client", "Editor", "Program" };
-
-	const char* ConfigName = (ConfigurationType < UE_ARRAY_COUNT(ConfigNames)) ? ConfigNames[ConfigurationType] : "Unknown";
-	const char* TargetName = (TargetType < UE_ARRAY_COUNT(TargetNames)) ? TargetNames[TargetType] : "Unknown";
-
-	FString Line = FString::Printf(
-		TEXT("{\"type\":\"session\",\"platform\":\"%s\",\"appName\":\"%s\",\"projectName\":\"%s\",\"branch\":\"%s\",\"buildVersion\":\"%s\",\"changelist\":%u,\"configuration\":\"%s\",\"targetType\":\"%s\"}"),
-		*JsonEscape(Platform), *JsonEscape(AppName), *JsonEscape(ProjectName),
-		*JsonEscape(Branch), *JsonEscape(BuildVersion), Changelist,
-		ANSI_TO_TCHAR(ConfigName), ANSI_TO_TCHAR(TargetName));
+	switch (CounterValue.ValueType)
+	{
+	case ETraceCounterValueType::Type_Double:
+		Line = FString::Printf(
+			TEXT("{\"type\":\"counter\",\"time\":%.6f,\"counterId\":%u,\"name\":\"%s\",\"value\":%.9g}"),
+			CounterValue.Time, (uint32)CounterValue.CounterId, *JsonEscape(CounterValue.Name), CounterValue.DoubleValue);
+		break;
+	case ETraceCounterValueType::Type_Int64:
+		Line = FString::Printf(
+			TEXT("{\"type\":\"counter\",\"time\":%.6f,\"counterId\":%u,\"name\":\"%s\",\"value\":%lld}"),
+			CounterValue.Time, (uint32)CounterValue.CounterId, *JsonEscape(CounterValue.Name), CounterValue.Int64Value);
+		break;
+	}
+	
 	EmitJsonLine(TCHAR_TO_UTF8(*Line));
 }
 
@@ -936,19 +317,6 @@ void FJsonTraceAnalyzer::OnBeginFrame(const FOnEventContext& Context)
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 // Helpers
 ////////////////////////////////////////////////////////////////////////////////////////////////////
-
-bool FJsonTraceAnalyzer::PassesTimeFilter(double Time) const
-{
-	if (Options.TimeA >= 0.0 && Time < Options.TimeA)
-	{
-		return false;
-	}
-	if (Options.TimeB >= 0.0 && Time > Options.TimeB)
-	{
-		return false;
-	}
-	return true;
-}
 
 void FJsonTraceAnalyzer::EmitJsonLine(const char* JsonLine)
 {
@@ -987,16 +355,6 @@ FString FJsonTraceAnalyzer::JsonEscape(const FString& Input)
 	}
 
 	return Result;
-}
-
-FJsonTraceAnalyzer::FThreadState& FJsonTraceAnalyzer::GetThreadState(uint32 ThreadId)
-{
-	TSharedPtr<FThreadState>& Slot = ThreadStates.FindOrAdd(ThreadId);
-	if (!Slot.IsValid())
-	{
-		Slot = MakeShared<FThreadState>();
-	}
-	return *Slot;
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////

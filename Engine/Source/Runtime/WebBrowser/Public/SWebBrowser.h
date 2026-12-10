@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -39,6 +40,7 @@ public:
 		, _BrowserFrameRate(24)
 		, _PopupMenuMethod(TOptional<EPopupMethod>())
 		, _UseSmoothResizing(true)
+		, _JSBindingsInMainFrameOnly(false)
 		, _ViewportSize(FVector2D::ZeroVector)
 	{ }
 
@@ -84,6 +86,9 @@ public:
 		/** Whether we should use a workaround for CEF bugs. */
 		SLATE_ARGUMENT(bool, UseSmoothResizing);
 		
+		/** Give bound UObjects to the main frame only. See FCreateBrowserWindowSettings::bJSBindingsInMainFrameOnly. */
+		SLATE_ARGUMENT(bool, JSBindingsInMainFrameOnly)
+
 		/** Desired size of the web browser viewport. */
 		SLATE_ATTRIBUTE(FVector2D, ViewportSize);
 

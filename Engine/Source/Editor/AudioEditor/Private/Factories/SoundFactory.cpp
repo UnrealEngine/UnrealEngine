@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Factories/SoundFactory.h"
 #include "AssetRegistry/AssetRegistryModule.h"
@@ -19,7 +20,10 @@
 #include "AudioDevice.h"
 #include "AudioEditorModule.h"
 #include "Editor.h"
+#include "CoreGlobals.h"
+#include "Misc/App.h"
 #include "Misc/MessageDialog.h"
+#include "Misc/ScopeExit.h"
 #include "Misc/FeedbackContext.h"
 #include "EditorFramework/AssetImportData.h"
 #include "AudioCompressionSettingsUtils.h"
@@ -28,6 +32,7 @@
 #include "AssetToolsModule.h"
 #include "IAssetTools.h"
 #include "Math/NumericLimits.h"
+#include "SoundWaveCompiler.h"
 #include "Widgets/Layout/SUniformGridPanel.h"
 
 // Disable user import
@@ -72,6 +77,19 @@ namespace
 		}
 
 		return true;
+	}
+
+	// Nobody is there to dismiss a dialog during a script, automated import, commandlet or unattended run, so those log the failure.
+	void ReportImportFailure(const UFactory& Factory, FFeedbackContext* Warn, const FText& Message)
+	{
+		if (Factory.IsAutomatedImport() || GAllowActorScriptExecutionInEditor || IsRunningCommandlet() || FApp::IsUnattended() || GIsRunningUnattendedScript)
+		{
+			Warn->Logf(ELogVerbosity::Error, TEXT("%s"), *Message.ToString());
+		}
+		else
+		{
+			FMessageDialog::Open(EAppMsgType::Ok, Message);
+		}
 	}
 
 	void InsertSoundNode(USoundCue* SoundCue, UClass* NodeClass, int32 NodeIndex)
@@ -266,7 +284,7 @@ UObject* USoundFactory::CreateObject
 		{
 			if (!bCuePathIsValid)
 			{
-				FMessageDialog::Open(EAppMsgType::Ok, FText::Format(NSLOCTEXT("SoundFactory", "Import Failed", "Import failed for {0}: {1}"), FText::FromString(CuePackageName), Reason));
+				ReportImportFailure(*this, Warn, FText::Format(NSLOCTEXT("SoundFactory", "Import Failed", "Import failed for {0}: {1}"), FText::FromString(CuePackageName), Reason));
 				GEditor->GetEditorSubsystem<UImportSubsystem>()->BroadcastAssetPostImport(this, nullptr);
 				return nullptr;
 			}
@@ -274,7 +292,7 @@ UObject* USoundFactory::CreateObject
 
 		if (!CanImportSoundWaves())
 		{
-			FMessageDialog::Open(EAppMsgType::Ok, FText::Format(NSLOCTEXT("SoundFactory", "Soundwave Import Not Allowed", "Soundwave import is not allowed ({0}: {1})"), FText::FromString(CuePackageName), Reason));
+			ReportImportFailure(*this, Warn, FText::Format(NSLOCTEXT("SoundFactory", "Soundwave Import Not Allowed", "Soundwave import is not allowed ({0}: {1})"), FText::FromString(CuePackageName), Reason));
 			GEditor->GetEditorSubsystem<UImportSubsystem>()->BroadcastAssetPostImport(this, nullptr);
 			return nullptr;
 		}
@@ -321,6 +339,19 @@ UObject* USoundFactory::CreateObject
 				}
 			}
 		}
+
+		// Every failure returns before the existing sound is replaced, so its components restart on the old audio; on success
+		// they play the new audio.
+		ON_SCOPE_EXIT
+		{
+			for (UAudioComponent* AudioComponent : ComponentsToRestart)
+			{
+				if (IsValid(AudioComponent))
+				{
+					AudioComponent->Play();
+				}
+			}
+		};
 
 		if (!ExistingSound)
 		{
@@ -409,6 +440,15 @@ UObject* USoundFactory::CreateObject
 				const uint32 ConvertedNumSamples = WaveInfo.GetNumSamples();
 				ensure(ConvertedNumSamples == OrigNumSamples);
 			}
+			else
+			{
+				// Conversion failed (e.g. unsupported/compressed format like GSM 6.10). Do not fall through
+				// with the original WaveInfo, whose fmt fields (BitsPerSample, BlockAlign, ...) may be zero
+				// or otherwise invalid
+				Warn->Logf(ELogVerbosity::Error, TEXT("Failed to convert WAV source '%s' to a supported 16-bit format."), *Name.ToString());
+				GEditor->GetEditorSubsystem<UImportSubsystem>()->BroadcastAssetPostImport(this, nullptr);
+				return nullptr;
+			}
 
 			// Copy over the data
 			Buffer = ConvertedRawWaveData.GetData();
@@ -422,8 +462,13 @@ UObject* USoundFactory::CreateObject
 #endif
 		}
 
-		// Make sure we have 16 bit audio at this point
-		check(*WaveInfo.pBitsPerSample == 16);
+		// Make sure we have 16 bit audio at this point. (avoid div by zero)
+		if (*WaveInfo.pBitsPerSample != 16)
+		{
+			Warn->Logf(ELogVerbosity::Error, TEXT("WAV import '%s' has unsupported BitsPerSample=%u (expected 16)."), *Name.ToString(), (uint32)*WaveInfo.pBitsPerSample);
+			GEditor->GetEditorSubsystem<UImportSubsystem>()->BroadcastAssetPostImport(this, nullptr);
+			return nullptr;
+		}
 
 		// Validate if somebody has used the ambiX or FuMa tag that the ChannelCount is 4 channels
 		if ((bIsAmbiX || bIsFuMa) && (int32)*WaveInfo.pChannels != 4)
@@ -435,7 +480,47 @@ UObject* USoundFactory::CreateObject
 
 		// If we're a multi-channel file, we're going to spoof the behavior of the SoundSurroundFactory
 		int32 ChannelCount = (int32)*WaveInfo.pChannels;
-		check(ChannelCount > 0);
+		if (ChannelCount <= 0)
+		{
+			Warn->Logf(ELogVerbosity::Error, TEXT("WAV import '%s' has no channels."), *Name.ToString());
+			GEditor->GetEditorSubsystem<UImportSubsystem>()->BroadcastAssetPostImport(this, nullptr);
+			return nullptr;
+		}
+
+		// Playback asserts on a zero sample rate, so refuse it here rather than import a wave that can't play.
+		if (*WaveInfo.pSamplesPerSec == 0)
+		{
+			Warn->Logf(ELogVerbosity::Error, TEXT("WAV import '%s' has a sample rate of zero."), *Name.ToString());
+			GEditor->GetEditorSubsystem<UImportSubsystem>()->BroadcastAssetPostImport(this, nullptr);
+			return nullptr;
+		}
+
+		if (ChannelCount > 2 && ChannelCount != 4 && ChannelCount != 6 && ChannelCount != 8)
+		{
+			Warn->Logf(ELogVerbosity::Error, TEXT("Wave file '%s' has unsupported number of channels %d"), *Name.ToString(), ChannelCount);
+			GEditor->GetEditorSubsystem<UImportSubsystem>()->BroadcastAssetPostImport(this, nullptr);
+			return nullptr;
+		}
+
+		// Checked before the existing sound is replaced below, so a refused file leaves it as it was.
+		bool bFoundInvalidSampleLoops = false;
+		for (const FWaveSampleLoop& SampleLoop : WaveInfo.WaveSampleLoops)
+		{
+			if (SampleLoop.EndFrame <= SampleLoop.StartFrame)
+			{
+				Warn->Logf(ELogVerbosity::Error,
+					TEXT("EndFrame must be greater than StartFrame when creating Cue Point from Sample Loop Region! LoopID = %d, StartFrame = %d, EndFrame = %d"),
+					SampleLoop.LoopID, SampleLoop.StartFrame, SampleLoop.EndFrame);
+				bFoundInvalidSampleLoops = true;
+			}
+		}
+		if (bFoundInvalidSampleLoops)
+		{
+			FText InvalidSamplesText = NSLOCTEXT("SoundFactory", "Invalid Sample Loops", "Found sample loops with invalid start and end frames. See logs for more info.");
+			ReportImportFailure(*this, Warn, FText::Format(NSLOCTEXT("SoundFactory", "Import Failed", "Import failed for {0}: {1}"), FText::FromString(Name.ToString()), InvalidSamplesText));
+			GEditor->GetEditorSubsystem<UImportSubsystem>()->BroadcastAssetPostImport(this, nullptr);
+			return nullptr;
+		}
 
 		int32 SizeOfSample = (*WaveInfo.pBitsPerSample) / 8;
 
@@ -446,12 +531,19 @@ UObject* USoundFactory::CreateObject
 		const float SoundDuration = (float)NumFrames / *WaveInfo.pSamplesPerSec;
 		if (bLimitingSoundWaveLength && SoundDuration >= SoundWaveImportLengthLimitInSecondsCVar)
 		{
-			FMessageDialog::Open(EAppMsgType::Ok, FText::Format(NSLOCTEXT("SoundFactory", "Soundwave is too long to import"
+			ReportImportFailure(*this, Warn, FText::Format(NSLOCTEXT("SoundFactory", "Soundwave is too long to import"
 				, "{0} is {1} seconds in duration (this is over the limit of {2} seconds) {3}")
 				, FText::FromString(CuePackageName), SoundDuration, SoundWaveImportLengthLimitInSecondsCVar, Reason));
 
 			GEditor->GetEditorSubsystem<UImportSubsystem>()->BroadcastAssetPostImport(this, nullptr);
 			return nullptr;
+		}
+
+		if (ExistingSound)
+		{
+			// An in-flight platform data cache reads RawData using the current ChannelOffsets and ChannelSizes,
+			// both of which are replaced below.
+			FSoundWaveCompilingManager::Get().FinishCompilation({ ExistingSound });
 		}
 
 		// Use pre-existing sound if it exists and we want to keep settings,
@@ -564,12 +656,6 @@ UObject* USoundFactory::CreateObject
 					SPEAKER_RightBack
 				};
 			}
-			else
-			{
-				Warn->Logf(ELogVerbosity::Error, TEXT("Wave file '%s' has unsupported number of channels %d"), *Name.ToString(), ChannelCount);
-				GEditor->GetEditorSubsystem<UImportSubsystem>()->BroadcastAssetPostImport(this, nullptr);
-				return nullptr;
-			}
 
 			// Make some new sound waves
 			check(ChannelCount == ChannelIndices.Num());
@@ -674,6 +760,12 @@ UObject* USoundFactory::CreateObject
 		Sound->NumChannels = ChannelCount;
 		Sound->TotalSamples = *WaveInfo.pSamplesPerSec * Sound->Duration;
 
+		// Ambisonics needs exactly four channels, so a template wave can't make another layout ambisonic.
+		if (ChannelCount != 4)
+		{
+			Sound->bIsAmbisonics = false;
+		}
+
 		// Store the current file path and timestamp for re-import purposes
 		Sound->AssetImportData->Update(CurrentFilename);
 
@@ -696,7 +788,6 @@ UObject* USoundFactory::CreateObject
 
 		// add Sample Loops to end or replace existing WaveCue 
 		// with matching SampleLoop to avoid duplicated/reduntant loops
-		bool FoundInvalidSampleLoops = false;
 		for (FWaveSampleLoop& SampleLoop : WaveInfo.WaveSampleLoops)
 		{
 			FSoundWaveCuePoint NewCuePoint;
@@ -704,15 +795,6 @@ UObject* USoundFactory::CreateObject
 			NewCuePoint.CuePointID = static_cast<int32>(SampleLoop.LoopID);
 			NewCuePoint.FramePosition = static_cast<int64>(SampleLoop.StartFrame);
 			NewCuePoint.FrameLength = static_cast<int64>(SampleLoop.EndFrame) - static_cast<int64>(SampleLoop.StartFrame);
-			if (SampleLoop.EndFrame <= SampleLoop.StartFrame)
-			{
-				Warn->Logf(ELogVerbosity::Error, 
-					TEXT("EndFrame must be greater than StartFrame when creating Cue Point from Sample Loop Region! LoopID = %d, StartFrame = %d, EndFrame = %d"), 
-					SampleLoop.LoopID, SampleLoop.StartFrame, SampleLoop.EndFrame);
-
-				FoundInvalidSampleLoops = true;
-				NewCuePoint.FrameLength = 0;
-			}
 
 			if (WaveCuePointIDs.Contains(NewCuePoint.CuePointID))
 			{
@@ -738,16 +820,6 @@ UObject* USoundFactory::CreateObject
 		// Setup the cue points
 		Sound->CuePointOrigin = Sound->CuePoints.IsEmpty() ? ESoundWaveCuePointOrigin::MarkerTransformation : ESoundWaveCuePointOrigin::WaveFile;
 #endif //WITH_EDITORONLY_DATA
-
-		// fail import if we found invalid sample loops
-		// each invalid sample loop is logged
-		if (FoundInvalidSampleLoops)
-		{
-			FText InvalidSamplesText = NSLOCTEXT("SoundFactory", "Invalid Sample Loops", "Found sample loops with invalid start and end frames. See logs for more info.");
-			FMessageDialog::Open(EAppMsgType::Ok, FText::Format(NSLOCTEXT("SoundFactory", "Import Failed", "Import failed for {0}: {1}"), FText::FromString(Name.ToString()), InvalidSamplesText));
-			GEditor->GetEditorSubsystem<UImportSubsystem>()->BroadcastAssetPostImport(this, nullptr);
-			return nullptr;
-		}
 
 		// If we've read some time-code.
 		if (WaveInfo.TimecodeInfo)
@@ -782,11 +854,6 @@ UObject* USoundFactory::CreateObject
 		if (bAutoCreateCue)
 		{
 			CreateSoundCue(Sound, bMoveCue ? CuePackage : InParent, Flags, bIncludeAttenuationNode, bIncludeModulatorNode, bIncludeLoopingNode, CueVolume);
-		}
-
-		for (UAudioComponent* AudioComponent : ComponentsToRestart)
-		{
-			AudioComponent->Play();
 		}
 
 		Sound->SetRedrawThumbnail(true);
@@ -891,6 +958,11 @@ bool ShowUseTemplateDialog(const FString& SoundWaveName, bool& bOutRememberChoic
 void USoundFactory::SuppressImportDialogs()
 {
 	SuppressImportDialogOptions = ESuppressImportDialog::Overwrite | ESuppressImportDialog::UseTemplate;
+}
+
+void USoundFactory::SetTemplateSoundWave(USoundWave* InTemplateSoundWave)
+{
+	TemplateSoundWave = InTemplateSoundWave;
 }
 
 void USoundFactory::UpdateTemplate()

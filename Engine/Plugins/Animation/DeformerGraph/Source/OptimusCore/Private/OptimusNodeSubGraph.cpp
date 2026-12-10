@@ -1,4 +1,5 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "OptimusNodeSubGraph.h"
 
@@ -78,7 +79,7 @@ void UOptimusNodeSubGraph::PostEditChangeProperty(FPropertyChangedEvent& Propert
 	if (PropertyChangedEvent.ChangeType & EPropertyChangeType::ValueSet)
 	{
 		if (CastField<FArrayProperty>(PropertyChangedEvent.Property) &&
-			PropertyChangedEvent.GetArrayIndex(PropertyChangedEvent.GetPropertyName().ToString()) == INDEX_NONE)
+			PropertyChangedEvent.GetArrayIndex(PropertyChangedEvent.Property) == INDEX_NONE)
 		{
 			PropertyArrayPasted(PropertyChangedEvent);
 		}

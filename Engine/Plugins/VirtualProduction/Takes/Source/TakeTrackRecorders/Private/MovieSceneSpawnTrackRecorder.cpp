@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "TrackRecorders/MovieSceneSpawnTrackRecorder.h"
 #include "GameFramework/Actor.h"
@@ -59,7 +60,7 @@ void UMovieSceneSpawnTrackRecorder::CreateTrackImpl()
 	if (SpawnTrack)
 	{
 		MovieSceneSection = Cast<UMovieSceneBoolSection>(SpawnTrack->CreateNewSection());
-		SpawnTrack->AddSection(*MovieSceneSection);
+		SpawnTrack->UMovieSceneTrack::AddSection(*MovieSceneSection);
 		SpawnTrack->SetObjectId(ObjectGuid);
 
 		FMovieSceneBoolChannel* BoolChannel = MovieSceneSection->GetChannelProxy().GetChannel<FMovieSceneBoolChannel>(0);
@@ -168,7 +169,7 @@ bool UMovieSceneSpawnTrackRecorder::LoadRecordedFile(const FString& FileName, UM
 					{
 						MovieSceneSection = Cast<UMovieSceneBoolSection>(SpawnTrack->CreateNewSection());
 
-						SpawnTrack->AddSection(*MovieSceneSection);
+						SpawnTrack->UMovieSceneTrack::AddSection(*MovieSceneSection);
 						SpawnTrack->SetObjectId(Header.Guid);
 
 						FMovieSceneBoolChannel* BoolChannel = MovieSceneSection->GetChannelProxy().GetChannel<FMovieSceneBoolChannel>(0);

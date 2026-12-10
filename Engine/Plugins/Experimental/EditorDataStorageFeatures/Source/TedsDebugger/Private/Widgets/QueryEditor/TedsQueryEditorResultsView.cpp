@@ -1,4 +1,5 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "TedsQueryEditorResultsView.h"
 
@@ -55,9 +56,12 @@ namespace UE::Editor::DataStorage::Debug::QueryEditor
 		UiProvider = GetMutableDataStorageFeature<IUiProvider>(UiFeatureName);
 		checkf(UiProvider, TEXT("Cannot create SResultsView without TEDS UI"));
 
+		TSharedPtr<FMetaData> NavigatorMetaData = MakeShared<FMetaData>();
+		NavigatorMetaData->AddOrSetMutableData("TedsDebugEnableHyperlinkNavToRowDetails", true);
+
 		// Create a custom column for the table viewer to display row handles
 		CreateRowHandleColumn();
-	
+
 		QueryNode = MakeShared<FQueryNode>(Model->GetTedsInterface());
 		
 		ChildSlot
@@ -91,6 +95,7 @@ namespace UE::Editor::DataStorage::Debug::QueryEditor
 				.Value(0.5f)
 				[
 					SAssignNew(RowDetailsNavigator, SRowDetailsNavigator)
+						.DataMetaData(NavigatorMetaData)
 				]
 			]
 			+SVerticalBox::Slot()
@@ -251,7 +256,8 @@ namespace UE::Editor::DataStorage::Debug::QueryEditor
 
 			if (Model->HasRelationType())
 			{
-				HierarchyData = MakeShared<FRelationTypeHierarchyViewerData>(Model->GetRelationType());
+				HierarchyData = MakeShared<FRelationTypeHierarchyViewerData>(
+					Model->GetRelationType(), Model->GetReverseRelationDirection());
 			}
 			else
 			{
@@ -311,6 +317,14 @@ namespace UE::Editor::DataStorage::Debug::QueryEditor
 			.InSearchableQueryNode(QueryNode)
 			.InSearchableQueryFlags(QueryFlags)
 			.OutSearchNode(&RowQueryStack);
+	}
+
+	void SResultsView::NavigateToRow(RowHandle Row) const
+	{
+		if (RowDetailsNavigator)
+		{
+			RowDetailsNavigator->NavigateTo(Row);
+		}
 	}
 } // namespace UE::Editor::DataStorage::Debug::QueryEditor
 

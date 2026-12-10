@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "CoreMinimal.h"
 #include "HAL/PlatformFileManager.h"
@@ -997,9 +998,6 @@ namespace BuildPromotionTestHelper
 		/** Pointer to the material we are editing for the source control test stage */
 		UMaterial* SCTestMat;
 		FString ChosenMaterialColor;
-
-		/** Particle System loaded from Automation Settings for Blueprint Pass */
-		UParticleSystem* LoadedParticleSystem;
 
 		/** Helper for opening, modifying, and placing assets */
 		FOpenAssetHelper* OpenAssetHelper;

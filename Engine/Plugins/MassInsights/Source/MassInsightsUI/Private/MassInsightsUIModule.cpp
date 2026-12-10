@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 #include "MassInsightsUIModule.h"
 
 #include "Modules/ModuleManager.h"
@@ -22,6 +23,9 @@ namespace MassInsightsUI
 	
 	void FMassInsightsUIModule::StartupModule()
 	{
+		// MassDeveloper module is required to process Mass traces
+		FModuleManager::LoadModuleChecked<IModuleInterface>("MassDeveloper");
+
 		IModularFeatures::Get().RegisterModularFeature(UE::Insights::Timing::TimingViewExtenderFeatureName, &TimingViewExtender);
 
 		IUnrealInsightsModule& UnrealInsightsModule = FModuleManager::LoadModuleChecked<IUnrealInsightsModule>("TraceInsights");

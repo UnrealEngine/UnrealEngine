@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "WorldPartition/HLOD/HLODEditorSubsystem.h"
 
@@ -813,34 +814,13 @@ bool UWorldPartitionHLODEditorSubsystem::WriteHLODStats(UWorld* InWorld, const F
 		{ "Name",				[](FWorldPartitionActorDescInstance* InActorDescInstance, const FHLODActorDesc& InActorDesc) { return InActorDescInstance->GetActorLabelString(); } },
 		{ "HLODLayer",			[](FWorldPartitionActorDescInstance* InActorDescInstance, const FHLODActorDesc& InActorDesc) { return InActorDesc.GetSourceHLODLayer().GetAssetName().ToString(); }},
 		{ "SpatiallyLoaded",	[](FWorldPartitionActorDescInstance* InActorDescInstance, const FHLODActorDesc& InActorDesc) { return InActorDescInstance->GetIsSpatiallyLoaded() ? TEXT("true") : TEXT("false"); } },
-		{ "DataLayers",			[&GetDataLayerShortName](FWorldPartitionActorDescInstance* InActorDescInstance, const FHLODActorDesc& InActorDesc) { return FString::JoinBy(InActorDescInstance->GetDataLayerInstanceNames().ToArray(), TEXT(" | "), GetDataLayerShortName); }},
-
-		GetHLODStat(FWorldPartitionHLODStats::InputActorCount),
-		GetHLODStat(FWorldPartitionHLODStats::InputTriangleCount),
-		GetHLODStat(FWorldPartitionHLODStats::InputVertexCount),
-
-		GetHLODStat(FWorldPartitionHLODStats::MeshInstanceCount),
-		GetHLODStat(FWorldPartitionHLODStats::MeshNaniteTriangleCount),
-		GetHLODStat(FWorldPartitionHLODStats::MeshNaniteVertexCount),
-		GetHLODStat(FWorldPartitionHLODStats::MeshTriangleCount),
-		GetHLODStat(FWorldPartitionHLODStats::MeshVertexCount),
-		GetHLODStat(FWorldPartitionHLODStats::MeshUVChannelCount),
-
-		GetHLODStat(FWorldPartitionHLODStats::MaterialBaseColorTextureSize),
-		GetHLODStat(FWorldPartitionHLODStats::MaterialNormalTextureSize),
-		GetHLODStat(FWorldPartitionHLODStats::MaterialEmissiveTextureSize),
-		GetHLODStat(FWorldPartitionHLODStats::MaterialMetallicTextureSize),
-		GetHLODStat(FWorldPartitionHLODStats::MaterialRoughnessTextureSize),
-		GetHLODStat(FWorldPartitionHLODStats::MaterialSpecularTextureSize),
-
-		GetHLODStat(FWorldPartitionHLODStats::MemoryMeshResourceSizeBytes),
-		GetHLODStat(FWorldPartitionHLODStats::MemoryTexturesResourceSizeBytes),
-		GetHLODStat(FWorldPartitionHLODStats::MemoryDiskSizeBytes),
-
-		GetHLODStat(FWorldPartitionHLODStats::BuildTimeLoadMilliseconds),
-		GetHLODStat(FWorldPartitionHLODStats::BuildTimeBuildMilliseconds),
-		GetHLODStat(FWorldPartitionHLODStats::BuildTimeTotalMilliseconds)
+		{ "DataLayers",			[&GetDataLayerShortName](FWorldPartitionActorDescInstance* InActorDescInstance, const FHLODActorDesc& InActorDesc) { return FString::JoinBy(InActorDescInstance->GetDataLayerInstanceNames().ToArray(), TEXT(" | "), GetDataLayerShortName); }}
 	};
+
+	for (FName StatName : FWorldPartitionHLODStats::GetStatNames())
+	{
+		StatsToWrite.Add(GetHLODStat(StatName));
+	}
 
 	FStringOutputDevice Output;
 

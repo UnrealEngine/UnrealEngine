@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "HairStrandsClusterCulling.h"
 #include "RendererInterface.h"
@@ -199,7 +200,7 @@ void AddInstanceToClusterData(FHairGroupInstance* In, FHairStrandClusterData& Ou
 	HairGroupCluster.InstanceRegisteredIndex = In->RegisteredIndex;
 	HairGroupCluster.HairGroupPublicPtr = In->HairGroupPublicData;
 	HairGroupCluster.LODBias  = In->HairGroupPublicData->GetLODBias();
-	HairGroupCluster.LODIndex = In->HairGroupPublicData->GetLODIndex();
+	HairGroupCluster.LODIndex = In->Strands.ClusterResource->BulkData.GetClampedLODIndex(In->HairGroupPublicData->GetLODIndex());
 	HairGroupCluster.bVisible = In->HairGroupPublicData->GetLODVisibility();
 
 	// These buffer are create during the culling pass

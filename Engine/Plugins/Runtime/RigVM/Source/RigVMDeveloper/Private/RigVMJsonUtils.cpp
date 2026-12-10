@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "RigVMJsonUtils.h"
 #include "HAL/IConsoleManager.h"
@@ -656,7 +657,7 @@ TSharedPtr<FJsonObject> RigVMJsonUtils::ToJson(FIntrospectionSettings& InSetting
 			}
 			if (Argument)
 			{
-				InSettings.AddDiscoveredType(InSettings.Registry->GetTypeIndexFromCPPType_NoLock(Argument->Type));
+				InSettings.AddDiscoveredType(InSettings.Registry->GetTypeIndexFromCPPType_NoLock(FString(Argument->Type)));
 			}
 		}
 
@@ -1210,7 +1211,7 @@ TSharedPtr<FJsonObject> RigVMJsonUtils::ToJson(FIntrospectionSettings& InSetting
 	}
 	else if (const URigVMFunctionReferenceNode* FunctionReferenceNode = Cast<URigVMFunctionReferenceNode>(InNode))
 	{
-		FString LibraryNodePath = FunctionReferenceNode->GetFunctionIdentifier().GetLibraryNodePath();
+		FString LibraryNodePath = FunctionReferenceNode->GetFunctionIdentifier().GetLibraryNodePathString();
 		if (const IRigVMEditorAssetInterface* Asset = FunctionReferenceNode->GetImplementingOuter<IRigVMEditorAssetInterface>())
 		{
 			if (const FRigVMClient* Client = Asset->GetRigVMClient())

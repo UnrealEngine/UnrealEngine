@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -18,6 +19,10 @@ class UMovieGraphVariable;
  * Holds a group of properties which override variable values on the job's associated graph (if any). Overrides are not
  * added manually. Instead, UpdateGraphVariableOverrides() should be called which will update, add, or remove overrides
  * as appropriate. After the update, overrides can have their values retrieved and set.
+ *
+ * Each override has an enable state that is separate from its value. Setting a value (SetValueBool(), SetValueInt32(),
+ * SetValueSerializedString(), etc.) does not enable the override; it is ignored during evaluation until
+ * SetVariableAssignmentEnableState(Variable, true) is called.
  */
 UCLASS(MinimalAPI, BlueprintType)
 class UMovieJobVariableAssignmentContainer : public UObject
@@ -214,8 +219,9 @@ public:
 	UE_API bool GetValueContainer(const UMovieGraphVariable* InGraphVariable, TObjectPtr<UMovieGraphValueContainer>& OutValueContainer);
 
 	/**
-	 * Updates an existing variable assignment for the provided graph variable to a new enable state, or adds a new
-	 * assignment and updates its enable state. Returns true on success, else false.
+	 * Updates an existing variable assignment for the provided graph variable to a new enable state. An override only
+	 * affects evaluation while it is enabled. Does not add an assignment; returns false if no assignment exists for the
+	 * variable (see UpdateGraphVariableOverrides()), else returns true on success.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Graph")
 	UE_API bool SetVariableAssignmentEnableState(const UMovieGraphVariable* InGraphVariable, bool bIsEnabled);
@@ -233,9 +239,15 @@ public:
 	 * the graph variable name, value type, object type, and container type. Additionally, stale overrides that have no
 	 * corresponding graph variable will be removed, and overrides will be created for graph variables which do not have
 	 * existing overrides.
+	 *
+	 * @param bExcludeJobOnlyVariables	If true, variables restricted to the job level are excluded; any existing override
+	 *									for such a variable is removed. Set only when this container holds a shot's
+	 *									override of a higher-level (job) graph -- not for a container that represents a
+	 *									graph's own base level (eg, the job's own graph, or a shot's own dedicated graph
+	 *									preset), since restricted variables are still meant to be settable there.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Graph")
-	UE_API void UpdateGraphVariableOverrides();
+	UE_API void UpdateGraphVariableOverrides(bool bExcludeJobOnlyVariables = false);
 #endif
 
 protected:

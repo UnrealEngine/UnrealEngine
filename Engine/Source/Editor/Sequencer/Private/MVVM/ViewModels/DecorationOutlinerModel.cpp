@@ -1,4 +1,5 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "MVVM/ViewModels/DecorationOutlinerModel.h"
 
@@ -39,6 +40,12 @@ FDecorationOutlinerModel::FDecorationOutlinerModel(UMovieSceneTrack* InParentTra
 {
 	RegisterChildList(&DecoratorList);
 	RegisterChildList(&SectionModelList);
+
+	// Gives the row a path of its own, so outliner scripting can address it and its expansion is saved per decoration.
+	if (InDecoration)
+	{
+		SetIdentifier(InDecoration->GetFName());
+	}
 }
 
 FDecorationOutlinerModel::~FDecorationOutlinerModel()
@@ -132,6 +139,9 @@ void FDecorationOutlinerModel::OnConstruct()
 
 	// Clear old channel proxy before rebuilding
 	ChannelDecorationProxy.Reset();
+
+	// Weak refs only; the categories themselves are unparented above via TrackedSectionChildModels.
+	TopLevelAggregateCategories.Reset();
 
 	// Clear section model list
 	FViewModelChildren SectionChildren = GetChildrenForList(&SectionModelList);
@@ -263,6 +273,12 @@ void FDecorationOutlinerModel::OnConstruct()
 		TMap<FName, TSharedPtr<FCategoryModel>> CategoryModels;
 		TMap<FName, TSharedPtr<FViewModel>> CategoryGroupTails;
 
+		// When the decoration shares its section with another outliner item, a track-area
+		// FCategoryModel is needed to aggregate top-level channel keys on the decoration row.
+		// When the decoration owns its section, SSequencerSection already aggregates on collapse.
+		const bool bNeedsTopLevelAggregate = (ParentSection != nullptr) && (Cast<UMovieSceneSection>(WeakDecorationContainer.Get()) == ParentSection);
+		TSharedPtr<FCategoryModel> TopLevelAggregateCategory;
+
 		TSharedPtr<FViewModel> ChannelTail;
 		for (const FChannelSortData& ChannelData : SortedChannels)
 		{
@@ -349,11 +365,22 @@ void FDecorationOutlinerModel::OnConstruct()
 			ChannelModel->SetLinkedOutlinerItem(ChannelGroupModel.ToSharedRef());
 			ChannelModel->Initialize(SectionInterface, ChannelHandle);
 
-			// Parent under the track-area category model if this channel belongs to
-			// a sub-group, otherwise add directly to the section model.
 			if (bIsSubGroup)
 			{
 				CategoryModels[GroupName]->GetChildList(EViewModelListType::Generic).AddChild(ChannelModel);
+			}
+			else if (bNeedsTopLevelAggregate)
+			{
+				if (!TopLevelAggregateCategory)
+				{
+					// NAME_None: this category exists only as a track-area lane and has no outliner presence.
+					TopLevelAggregateCategory = MakeShared<FCategoryModel>(NAME_None);
+					TopLevelAggregateCategory->SetLinkedOutlinerItem(CastViewModel<IOutlinerExtension>(AsShared()));
+					SectionModel->GetChildList(FTrackModel::GetTopLevelChannelType()).AddChild(TopLevelAggregateCategory);
+					TrackedSectionChildModels.Add(TopLevelAggregateCategory);
+					TopLevelAggregateCategories.Add(TopLevelAggregateCategory);
+				}
+				TopLevelAggregateCategory->GetChildList(EViewModelListType::Generic).AddChild(ChannelModel);
 			}
 			else
 			{
@@ -434,7 +461,7 @@ TSharedRef<SWidget> FDecorationOutlinerModel::BuildAddDecorationSubMenu(TSharedP
 	if (Decoration)
 	{
 		UMovieSceneDecorationContainerObject* DecorationContainer = Decoration->GetTypedOuter<UMovieSceneDecorationContainerObject>();
-		SequencerHelpers::BuildDecorationMenu(MenuBuilder, DecorationContainer, ObjectBindingID, SequencerEditor->GetSequencer());
+		SequencerHelpers::BuildDecorationMenu(MenuBuilder, DecorationContainer, ObjectBindingID, SequencerEditor->GetSequencer(), FText::GetEmpty(), Decoration->GetClass());
 	}
 
 	return  MenuBuilder.MakeWidget();
@@ -444,6 +471,14 @@ TSharedPtr<SWidget> FDecorationOutlinerModel::CreateOutlinerViewForColumn(const 
 {
 	if (InColumnName == FCommonOutlinerNames::Add)
 	{
+		// The add button on a modifier row only adds additional sections of that same modifier, so only show it
+		// for modifiers that support multiple sections.
+		IMovieSceneSectionProviderDecoration* SectionProvider = Cast<IMovieSceneSectionProviderDecoration>(WeakDecoration.Get());
+		if (!SectionProvider || !SectionProvider->SupportsMultipleSections())
+		{
+			return nullptr;
+		}
+
 		return MakeAddButton(
 			LOCTEXT("AddModifier", "Modifier"),
 			FOnGetContent::CreateSP(
@@ -540,7 +575,9 @@ FViewModelVariantIterator FDecorationOutlinerModel::GetTrackAreaModelList() cons
 
 FViewModelVariantIterator FDecorationOutlinerModel::GetTopLevelChildTrackAreaModels() const
 {
-	return &DecoratorList;
+	// These implement ITrackLaneExtension so STrackLane can construct an SChannelView
+	// for them on the decoration row.
+	return &TopLevelAggregateCategories;
 }
 
 /*------------------------------------------------------------------------------------

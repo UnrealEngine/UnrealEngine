@@ -1,6 +1,13 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Chaos/Deformable/GaussSeidelWeakConstraints.h"
+
+#if CHAOS_DEBUG_DRAW
+#include "Chaos/ChaosDebugDrawInterface.h"
+#include "Chaos/Deformable/DeformableDebugDraw.h"
+#endif
+
 #include "Chaos/HierarchicalSpatialHash.h"
 
 namespace Chaos::Softs
@@ -115,6 +122,7 @@ namespace Chaos::Softs
 	// FGaussSeidelSpringConstraints
 	// -------------------------------------------------------------------
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	FGaussSeidelSpringConstraints::FGaussSeidelSpringConstraints(
 		const TArray<TArray<int32>>& InIndices,
 		const TArray<TArray<FSolverReal>>& InWeights,
@@ -124,7 +132,7 @@ namespace Chaos::Softs
 		const TArray<bool>& InIsAnisotropic,
 		const TArray<bool>& InZeroRestLength,
 		const FDeformableXPBDWeightedSpringConstraintParams& InParams
-	) : DebugDrawParams(InParams)
+	)
 	{
 		ensureMsgf(InIndices.Num() == InSecondIndices.Num(), TEXT("Input Double Bindings have wrong size"));
 
@@ -153,7 +161,7 @@ namespace Chaos::Softs
 		const FDeformableXPBDWeightedSpringConstraintParams& InParams,
 		bool bIsAnisotropic,
 		bool bIsZeroRestLength
-	) : DebugDrawParams(InParams)
+	)
 	{
 		ensureMsgf(InIndices.Num() == InSecondIndices.Num(), TEXT("Input Double Bindings have wrong size"));
 
@@ -173,7 +181,6 @@ namespace Chaos::Softs
 		}
 	}
 
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	FGaussSeidelSpringConstraints::FGaussSeidelSpringConstraints(
 		const TArray<TArray<int32>>& InIndices,
 		const TArray<TArray<FSolverReal>>& InWeights,
@@ -181,7 +188,7 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		const TArray<TArray<int32>>& InSecondIndices,
 		const TArray<TArray<FSolverReal>>& InSecondWeights,
 		const FDeformableXPBDWeightedSpringConstraintParams& InParams
-	) : DebugDrawParams(InParams)
+	)
 	{
 		ensureMsgf(InIndices.Num() == InSecondIndices.Num(), TEXT("Input Double Bindings have wrong size"));
 
@@ -271,10 +278,6 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	void FGaussSeidelSpringConstraints::Init(const FSolverParticlesRange& InParticles, const FSolverReal Dt)
 	{
 		UpdateTriangleNormalAndNodalWeight(InParticles, /*bUseParticleX =*/ false);
-		if (DebugDrawParams.bVisualizeBindings)
-		{
-			VisualizeAllBindings(InParticles, Dt);
-		}
 	}
 
 	void FGaussSeidelSpringConstraints::Init(const FSolverParticles& InParticles, const FSolverReal Dt)
@@ -825,52 +828,6 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		}
 	}
 
-	void FGaussSeidelSpringConstraints::VisualizeAllBindings(const FSolverParticlesRange& InParticles, const FSolverReal Dt) const
-	{
-#if CHAOS_DEBUG_DRAW 
-		auto DoubleVert = [](const Chaos::TVec3<FSolverReal>& V) { return FVector3d(V.X, V.Y, V.Z); };
-		for (int32 ConstraintIdx = 0; ConstraintIdx < ConstraintsData.Size(); ConstraintIdx++)
-		{
-			const FGaussSeidelSpringConstraintSingleData& SingleConstraintData = ConstraintsData.GetSingleConstraintData(ConstraintIdx);
-			Chaos::TVec3<FSolverReal> SourcePos((FSolverReal)0.), TargetPos((FSolverReal)0.);
-			for (int32 Idx = 0; Idx < SingleConstraintData.SingleIndices.Num(); Idx++)
-			{
-				SourcePos += SingleConstraintData.SingleWeights[Idx] * InParticles.P(SingleConstraintData.SingleIndices[Idx]);
-			}
-			for (int32 Idx = 0; Idx < SingleConstraintData.SingleSecondIndices.Num(); Idx++)
-			{
-				TargetPos += SingleConstraintData.SingleSecondWeights[Idx] * InParticles.P(SingleConstraintData.SingleSecondIndices[Idx]);
-			}
-
-			const float ParticleThickness = DebugDrawParams.DebugParticleWidth;
-			const float LineThickness = DebugDrawParams.DebugLineWidth;
-
-			if (SingleConstraintData.SingleIndices.Num() == 1)
-			{
-				Chaos::FDebugDrawQueue::GetInstance().DrawDebugPoint(DoubleVert(SourcePos), FColor::Red, false, Dt, 0, ParticleThickness);
-				for (int32 Idx = 0; Idx < SingleConstraintData.SingleSecondIndices.Num(); Idx++)
-				{
-					Chaos::FDebugDrawQueue::GetInstance().DrawDebugPoint(DoubleVert(InParticles.P(SingleConstraintData.SingleSecondIndices[Idx])), FColor::Green, false, Dt, 0, ParticleThickness);
-					Chaos::FDebugDrawQueue::GetInstance().DrawDebugLine(DoubleVert(InParticles.P(SingleConstraintData.SingleSecondIndices[Idx])), DoubleVert(InParticles.P(SingleConstraintData.SingleSecondIndices[(Idx + 1) % SingleConstraintData.SingleSecondIndices.Num()])), FColor::Green, false, Dt, 0, LineThickness);
-				}
-
-			}
-
-			if (SingleConstraintData.SingleSecondIndices.Num() == 1)
-			{
-				Chaos::FDebugDrawQueue::GetInstance().DrawDebugPoint(DoubleVert(TargetPos), FColor::Red, false, Dt, 0, ParticleThickness);
-				for (int32 Idx = 0; Idx < SingleConstraintData.SingleIndices.Num(); Idx++)
-				{
-					Chaos::FDebugDrawQueue::GetInstance().DrawDebugPoint(DoubleVert(InParticles.P(SingleConstraintData.SingleIndices[Idx])), FColor::Green, false, Dt, 0, ParticleThickness);
-					Chaos::FDebugDrawQueue::GetInstance().DrawDebugLine(DoubleVert(InParticles.P(SingleConstraintData.SingleIndices[Idx])), DoubleVert(InParticles.P(SingleConstraintData.SingleIndices[(Idx + 1) % SingleConstraintData.SingleIndices.Num()])), FColor::Green, false, Dt, 0, LineThickness);
-				}
-			}
-
-			Chaos::FDebugDrawQueue::GetInstance().DrawDebugLine(DoubleVert(SourcePos), DoubleVert(TargetPos), FColor::Yellow, false, Dt, 0, LineThickness);
-		}
-#endif
-	}
-
 	// -------------------------------------------------------------------
 	// CollisionDetectionSpatialHash / CollisionDetectionSpatialHashInComponent
 	// -------------------------------------------------------------------
@@ -991,5 +948,98 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	// Explicit template instantiation for the only used type
 	template void FGaussSeidelSpringConstraints::CollisionDetectionSpatialHash<FTriangleMesh::TSpatialHashType<FSolverReal>>(const FSolverParticles&, const TArray<int32>&, const FTriangleMesh&, const TArray<int32>&, const FTriangleMesh::TSpatialHashType<FSolverReal>&, float, float, bool);
 	template void FGaussSeidelSpringConstraints::CollisionDetectionSpatialHashInComponent<FTriangleMesh::TSpatialHashType<FSolverReal>>(const FSolverParticles&, const TArray<int32>&, const FTriangleMesh&, const TMap<int32, TSet<int32>>&, const FTriangleMesh::TSpatialHashType<FSolverReal>&, float, float, bool);
+
+#if CHAOS_DEBUG_DRAW
+	void FGaussSeidelSpringConstraints::DebugDrawRange(
+		const FSolverParticlesRange& SourceParticles, const FSolverParticlesRange& TargetParticles,
+		int32 StartIdx, int32 EndIdx,
+		const FLinearColor& SingleVertexColor, const FLinearColor& MultiVertexColor, const FLinearColor& SpringColor,
+		const Chaos::FDebugDrawHandle& Handle, const FDeformableDebugDrawParams& Params, const FDeformableDebugDrawFilter& TargetFilter) const
+	{
+		Chaos::IDebugDrawInterface& Draw = Handle.GetInterface();
+		for (int32 ConstraintIndex = StartIdx; ConstraintIndex < EndIdx; ++ConstraintIndex)
+		{
+			const FGaussSeidelSpringConstraintSingleData& SingleData = ConstraintsData.GetSingleConstraintData(ConstraintIndex);
+			if (!DeformableDebugDrawFilter::ShouldDrawCrossAssetBinding(Params.Filter, TargetFilter, SingleData.SingleIndices, SingleData.SingleSecondIndices))
+			{
+				continue;
+			}
+			FSolverVec3 SourcePos(0.), TargetPos(0.);
+			const TArray<int32>& SourceIndices = SingleData.SingleIndices;
+			const TArray<int32>& TargetIndices = SingleData.SingleSecondIndices;
+			for (int32 SourceIdx = 0; SourceIdx < SourceIndices.Num(); ++SourceIdx)
+			{
+				SourcePos += SingleData.SingleWeights[SourceIdx] * SourceParticles.P(SourceIndices[SourceIdx]);
+			}
+			for (int32 TargetIdx = 0; TargetIdx < TargetIndices.Num(); ++TargetIdx)
+			{
+				TargetPos += SingleData.SingleSecondWeights[TargetIdx] * TargetParticles.P(TargetIndices[TargetIdx]);
+			}
+
+			if (SourceIndices.Num() == 1)
+			{
+				Draw.SetColor(SingleVertexColor);
+				Draw.DrawPoint(DeformableDebugDraw::GetWorldPosition(Params, FVector(SourcePos)));
+			}
+			else if (SourceIndices.Num() > 1)
+			{
+				Draw.SetColor(MultiVertexColor);
+				for (int32 IndicesLocalIndex = 0; IndicesLocalIndex < SourceIndices.Num(); ++IndicesLocalIndex)
+				{
+					Draw.DrawPoint(DeformableDebugDraw::GetWorldPosition(Params, FVector(SourceParticles.P(SourceIndices[IndicesLocalIndex]))));
+					Draw.DrawLine(
+						DeformableDebugDraw::GetWorldPosition(Params, FVector(SourceParticles.P(SourceIndices[IndicesLocalIndex]))),
+						DeformableDebugDraw::GetWorldPosition(Params, FVector(SourceParticles.P(SourceIndices[(IndicesLocalIndex + 1) % SourceIndices.Num()]))));
+				}
+			}
+
+			if (TargetIndices.Num() == 1)
+			{
+				Draw.SetColor(SingleVertexColor);
+				Draw.DrawPoint(DeformableDebugDraw::GetWorldPosition(Params, FVector(TargetPos)));
+			}
+			else if (TargetIndices.Num() > 1)
+			{
+				Draw.SetColor(MultiVertexColor);
+				for (int32 SecondIndicesLocalIndex = 0; SecondIndicesLocalIndex < TargetIndices.Num(); ++SecondIndicesLocalIndex)
+				{
+					Draw.DrawPoint(DeformableDebugDraw::GetWorldPosition(Params, FVector(TargetParticles.P(TargetIndices[SecondIndicesLocalIndex]))));
+					Draw.DrawLine(
+						DeformableDebugDraw::GetWorldPosition(Params, FVector(TargetParticles.P(TargetIndices[SecondIndicesLocalIndex]))),
+						DeformableDebugDraw::GetWorldPosition(Params, FVector(TargetParticles.P(TargetIndices[(SecondIndicesLocalIndex + 1) % TargetIndices.Num()]))));
+				}
+			}
+			Draw.SetColor(SpringColor);
+			Draw.DrawLine(
+				DeformableDebugDraw::GetWorldPosition(Params, FVector(SourcePos)),
+				DeformableDebugDraw::GetWorldPosition(Params, FVector(TargetPos)));
+		}
+	}
+
+	void FGaussSeidelSpringConstraints::DebugDrawStatic(const FSolverParticlesRange& SourceParticles, const FSolverParticlesRange& TargetParticles, const Chaos::FDebugDrawHandle& Handle, const FDeformableDebugDrawParams& Params, const FDeformableDebugDrawFilter& TargetFilter) const
+	{
+		DebugDrawRange(SourceParticles, TargetParticles, 0, InitialWCSize,
+			FLinearColor(FColor::Red), FLinearColor(FColor::Green), FLinearColor(FColor::Green),
+			Handle, Params, TargetFilter);
+	}
+
+	void FGaussSeidelSpringConstraints::DebugDrawStatic(const FSolverParticlesRange& Particles, const Chaos::FDebugDrawHandle& Handle, const FDeformableDebugDrawParams& Params) const
+	{
+		DebugDrawStatic(Particles, Particles, Handle, Params, Params.Filter);
+	}
+
+	void FGaussSeidelSpringConstraints::DebugDrawCollision(const FSolverParticlesRange& SourceParticles, const FSolverParticlesRange& TargetParticles, const Chaos::FDebugDrawHandle& Handle, const FDeformableDebugDrawParams& Params, const FDeformableDebugDrawFilter& TargetFilter) const
+	{
+		DebugDrawRange(SourceParticles, TargetParticles, InitialWCSize, ConstraintsData.Size(),
+			FLinearColor(FColor::Orange), FLinearColor(FColor::Yellow), FLinearColor(FColor::Yellow),
+			Handle, Params, TargetFilter);
+	}
+
+	void FGaussSeidelSpringConstraints::DebugDrawCollision(const FSolverParticlesRange& Particles, const Chaos::FDebugDrawHandle& Handle, const FDeformableDebugDrawParams& Params) const
+	{
+		DebugDrawCollision(Particles, Particles, Handle, Params, Params.Filter);
+	}
+
+#endif // CHAOS_DEBUG_DRAW
 
 } // namespace Chaos::Softs

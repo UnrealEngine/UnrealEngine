@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 	RenderTargetPool.h: Scene render target pool manager.
@@ -199,6 +200,7 @@ private:
 
 	// to avoid log spam
 	bool bCurrentlyOverBudget = false;
+	bool bLogResourceUsageOnFirstOverflow = true;
 
 	// could be done on the fly but that makes the RenderTargetPoolEvents harder to read
 	void CompactPool();

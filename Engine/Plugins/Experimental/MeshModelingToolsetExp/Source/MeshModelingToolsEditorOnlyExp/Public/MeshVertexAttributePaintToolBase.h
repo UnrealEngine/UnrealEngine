@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -23,7 +24,7 @@
 #include "GroupTopology.h"
 #include "MeshVertexPaintTool.h"
 #include "Curves/LinearColorRamp.h"
-#include "ToolMeshSelector.h"
+#include "Selection/DynamicMeshElementSelectionMechanic.h"
 
 #include "Framework/Commands/InputChord.h"
 
@@ -37,9 +38,6 @@ class UMeshElementsVisualizer;
 class UMeshVertexAttributePaintToolSmoothBrushOpProps;
 class UMeshVertexAttributePaintToolPaintBrushOpProps;
 class UMeshVertexAttributePaintToolBase;
-
-
-
 
 namespace UE::MeshVertexAttributePaintToolBase::Private
 {
@@ -137,6 +135,8 @@ struct FMeshVertexAttributePaintToolBrushProperties
 	UPROPERTY()
 	float AttributeValue = 1.0;
 
+	UE_API float GetBrushModeValueMax() const;
+
 	/** Area Mode specifies the shape of the brush and which triangles will be included relative to the cursor */
 	UPROPERTY(EditAnywhere, Category = Filters, meta = (DisplayName = "Brush Area Mode"))
 	EMeshVertexPaintBrushAreaType BrushAreaMode = EMeshVertexPaintBrushAreaType::Connected;
@@ -215,18 +215,6 @@ struct FMeshVertexAttributePaintToolGradientProperties
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
 USTRUCT()
-struct FMeshVertexAttributePaintToolSelectionProperties
-{
-	GENERATED_BODY()
-
-	// Mesh selection mode (vertex, edge face)
-	UPROPERTY()
-	EComponentSelectionMode ComponentSelectionMode = EComponentSelectionMode::Vertices;
-};
-
-///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
-
-USTRUCT()
 struct FMeshVertexAttributePaintToolDisplayProperties
 {
 	GENERATED_BODY()
@@ -257,6 +245,9 @@ struct FMeshVertexAttributePaintToolDisplayProperties
 
 	UPROPERTY()
 	float MaxValue = 100;
+
+	UPROPERTY()
+	int32 ValueFontSize = 10;
 
 	/** Should mesh boundary edges be shown */
 	UPROPERTY()
@@ -369,9 +360,6 @@ public:
 
 	UPROPERTY()
 	FMeshVertexAttributePaintToolGradientProperties GradientProperties;
-
-	UPROPERTY()
-	FMeshVertexAttributePaintToolSelectionProperties SelectionProperties;
 
 	UPROPERTY(config)
 	FMeshVertexAttributePaintToolDisplayProperties DisplayProperties;
@@ -567,12 +555,6 @@ public:
 	UE_API void SetColorMode(EMeshVertexAttributePaintToolColorMode NewColorMode);
 
 	UE_API bool HasSelection() const;
-	UE_API void GrowSelection() const;
-	UE_API void ShrinkSelection() const;
-	UE_API void InvertSelection() const;
-	UE_API void FloodSelection() const;
-	UE_API void SelectBorder() const;
-	UE_API void SetComponentSelectionMode(EComponentSelectionMode NewMode);
 
 	UE_API void CopyAverageFromSelectionToClipboard();
 	UE_API void PasteValueToSelectionFromClipboard();
@@ -653,9 +635,6 @@ protected:
 	UE::Geometry::FFrame3d ComputeMirroredFrame(const UE::Geometry::FFrame3d& InLocalSpaceFrame) const;
 	void OnMirrorCommand();
 
-	UE_API void SetMeshSelectionTool(EMeshSelectorTool SelectorTool);
-	UE_API EMeshSelectorTool GetMeshSelectionTool() const;
-
 protected:
 
 	// 
@@ -666,7 +645,8 @@ protected:
 	UE::Geometry::FGroupTopologySelection LowValueGradientVertexSelection;
 	UE::Geometry::FGroupTopologySelection HighValueGradientVertexSelection;
 
-	UE_API void OnSelectionModified();
+	/** Tell the selection mechanic that the preview mesh vertex positions changed without an OnMeshChanged broadcast. */
+	UE_API void NotifySelectionMechanicMeshDeformed();
 
 	//
 	// Internals
@@ -682,7 +662,7 @@ protected:
 	UE::Geometry::FAxisAlignedBox3d MeshLocalBounds;
 
 	UPROPERTY()
-	TObjectPtr<UToolMeshSelector> MeshSelector = nullptr;
+	TObjectPtr<UDynamicMeshElementSelectionMechanic> SelectionMechanic = nullptr;
 
 	UPROPERTY()
 	TObjectPtr<UBrushStampIndicator> MirrorBrushIndicator = nullptr;
@@ -791,4 +771,3 @@ private:
 
 
 #undef UE_API
-

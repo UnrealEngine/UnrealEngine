@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 // This must be defined before including Common.ush (see GetShadowReplaceState)
 #define SHADOW_DEPTH_SHADER DEPTH_ONLY
@@ -77,7 +78,13 @@ ALLOW_NO_PS_EXPORT
 
 #define NANITE_HW_RASTER_INTERPOLATE_DEPTH (DEPTH_ONLY)
 
-#if NANITE_VERT_REUSE_BATCH || NANITE_VOXELS
+#ifndef NANITE_PLATFORM_RASTER_VOXEL_NUM_WAVES
+#define NANITE_PLATFORM_RASTER_VOXEL_NUM_WAVES 1
+#endif
+
+#if NANITE_VOXELS
+	#define THREADGROUP_SIZE (NANITE_PLATFORM_RASTER_VOXEL_NUM_WAVES * 32)
+#elif NANITE_VERT_REUSE_BATCH
 	#define THREADGROUP_SIZE 32
 #else
 	#define THREADGROUP_SIZE 64
@@ -324,7 +331,7 @@ float3 GetGroupVert(uint Index)
 #endif
 
 #if NANITE_PLATFORM_RASTER_STAGE_UNIFORMS_TO_LDS
-groupshared float4x4 GroupLocalToTranslatedWorld;
+groupshared float4x3 GroupLocalToTranslatedWorld;
 groupshared float4x4 GroupTranslatedWorldToClip;
 groupshared float3x3 GroupFirstPersonTransform;
 groupshared float2   GroupViewportScale;
@@ -426,7 +433,72 @@ FCachedVertex LoadVertexFromLDS( uint VertexIndex )
 	return Result;
 }
 
-void ClusterRasterize( uint GroupIndex, uint GroupThreadIndex ) 
+// bEvaluateWPO is a template param so the WPO branch is hoisted out of the per-vertex loop.
+template<bool bEvaluateWPO>
+void TransformClusterVertsToGroupShared(uint GroupThreadIndex, inout FMaterialShader MaterialShader, FRaster Raster)
+{
+	const FPrimitiveSceneData	PrimitiveData		= MaterialShader.PrimitiveData;
+	const FInstanceSceneData	InstanceData		= MaterialShader.InstanceData;
+	const FInstanceDynamicData	InstanceDynamicData	= MaterialShader.InstanceDynamicData;
+	const FNaniteView			NaniteView			= MaterialShader.NaniteView;
+	const FCluster				Cluster				= MaterialShader.Cluster;
+	const FVisibleCluster		VisibleCluster		= MaterialShader.VisibleCluster;
+
+#if NANITE_PLATFORM_RASTER_STAGE_UNIFORMS_TO_LDS
+	#define LOCAL_TO_TRANSLATED_WORLD GroupLocalToTranslatedWorld
+	#define LOCAL_TO_TRANSLATED_WORLD_4X4 Make4x4Matrix(GroupLocalToTranslatedWorld)
+	#define TRANSLATED_WORLD_TO_CLIP  GroupTranslatedWorldToClip
+	#define FIRST_PERSON_TRANSFORM    GroupFirstPersonTransform
+	#define VIEWPORT_SCALE            GroupViewportScale
+	#define VIEWPORT_BIAS             GroupViewportBias
+#else
+	#define LOCAL_TO_TRANSLATED_WORLD InstanceDynamicData.LocalToTranslatedWorld
+	#define LOCAL_TO_TRANSLATED_WORLD_4X4 InstanceDynamicData.LocalToTranslatedWorld
+	#define TRANSLATED_WORLD_TO_CLIP  NaniteView.TranslatedWorldToClip
+	#define FIRST_PERSON_TRANSFORM    NaniteView.FirstPersonTransform
+	#define VIEWPORT_SCALE            Raster.ViewportScale
+	#define VIEWPORT_BIAS             Raster.ViewportBias
+#endif
+
+	NANITE_PLATFORM_RASTER_VERT_LOOP_HINT
+	for( uint i = 0; i < VERTEX_CACHE_SIZE; i += THREADGROUP_SIZE )
+	{
+		const uint VertIndex = GroupThreadIndex + i;
+
+		BRANCH
+		if (VertIndex >= Cluster.NumVerts)
+			break;
+
+		// Transform vertex and store in group shared memory.
+		FNanitePostDeformVertex InputVert = FetchAndDeformLocalNaniteVertex(PrimitiveData, InstanceData, GetInstanceViewData(InstanceData.InstanceId, NaniteView.SceneRendererPrimaryViewId), Cluster, VisibleCluster, VertIndex, NANITE_NUM_TEXCOORDS_TO_DECODE);
+	#if MATERIAL_SHADER_HAS_DISPLACEMENT
+		MaterialShader.ApplyFallbackDisplacement(InputVert);
+	#endif
+
+		float3 PointTranslatedWorld = mul( float4( InputVert.Position, 1 ), LOCAL_TO_TRANSLATED_WORLD ).xyz;
+	#if NANITE_VERTEX_PROGRAMMABLE
+		MaterialShader.InitVertexParameters(InputVert, LOCAL_TO_TRANSLATED_WORLD_4X4);
+		if (bEvaluateWPO)
+		{
+			PointTranslatedWorld += MaterialShader.EvaluateWorldPositionOffset();
+		}
+	#endif
+		MaterialShader.ApplyFirstPersonTransform(PointTranslatedWorld, FIRST_PERSON_TRANSFORM);
+
+		const float4 PointClip = mul( float4( PointTranslatedWorld, 1 ), TRANSLATED_WORLD_TO_CLIP );
+
+		SetGroupVert( VertIndex, CalculateSubpixelCoordinates( VIEWPORT_SCALE, VIEWPORT_BIAS, PointClip ).xyz );
+	}
+
+	#undef LOCAL_TO_TRANSLATED_WORLD
+	#undef LOCAL_TO_TRANSLATED_WORLD_4X4
+	#undef TRANSLATED_WORLD_TO_CLIP
+	#undef FIRST_PERSON_TRANSFORM
+	#undef VIEWPORT_SCALE
+	#undef VIEWPORT_BIAS
+}
+
+void ClusterRasterize( uint GroupIndex, uint GroupThreadIndex )
 {
 	const FClusterRef ClusterRef = FetchClusterRef<false>(GroupIndex);
 	FTriRange TriRange = ClusterRef.TriRange;
@@ -727,7 +799,7 @@ void ClusterRasterize( uint GroupIndex, uint GroupThreadIndex )
 			if (!Raster.bSinglePage)
 			{
 				// @lh-todo: Explicitly initialize structs with empty struct fields until DXC/SPIR-V can handle it properly
-				TNaniteWritePixel< FMaterialShader, FCachedPageTable > NaniteWritePixel;
+				FNaniteRasterWritePixelCached NaniteWritePixel;
 				NaniteWritePixel.Raster = Raster;
 				NaniteWritePixel.Shader = MaterialShader;
 				NaniteWritePixel.PixelValue = PixelValue;
@@ -738,7 +810,7 @@ void ClusterRasterize( uint GroupIndex, uint GroupThreadIndex )
 		#endif
 			{
 				// @lh-todo: Explicitly initialize structs with empty struct fields until DXC/SPIR-V can handle it properly
-				TNaniteWritePixel< FMaterialShader > NaniteWritePixel;
+				FNaniteRasterWritePixel NaniteWritePixel;
 				NaniteWritePixel.Raster = Raster;
 				NaniteWritePixel.Shader = MaterialShader;
 				NaniteWritePixel.PixelValue = PixelValue;
@@ -755,7 +827,7 @@ void ClusterRasterize( uint GroupIndex, uint GroupThreadIndex )
 	// reloads them from LDS each iteration rather than holding them in long-lived per-thread GPRs.
 	if (GroupThreadIndex == 0)
 	{
-		GroupLocalToTranslatedWorld = InstanceDynamicData.LocalToTranslatedWorld;
+		GroupLocalToTranslatedWorld = (float4x3)InstanceDynamicData.LocalToTranslatedWorld;
 		GroupTranslatedWorldToClip  = NaniteView.TranslatedWorldToClip;
 		GroupFirstPersonTransform   = NaniteView.FirstPersonTransform;
 		GroupViewportScale          = Raster.ViewportScale;
@@ -764,58 +836,19 @@ void ClusterRasterize( uint GroupIndex, uint GroupThreadIndex )
 	}
 	GroupMemoryBarrierWithGroupSync();
 
-	#define LOCAL_TO_TRANSLATED_WORLD GroupLocalToTranslatedWorld
-	#define TRANSLATED_WORLD_TO_CLIP  GroupTranslatedWorldToClip
-	#define FIRST_PERSON_TRANSFORM    GroupFirstPersonTransform
-	#define VIEWPORT_SCALE            GroupViewportScale
-	#define VIEWPORT_BIAS             GroupViewportBias
 	#define SCISSOR_RECT              GroupScissorRect
 #else
-	#define LOCAL_TO_TRANSLATED_WORLD InstanceDynamicData.LocalToTranslatedWorld
-	#define TRANSLATED_WORLD_TO_CLIP  NaniteView.TranslatedWorldToClip
-	#define FIRST_PERSON_TRANSFORM    NaniteView.FirstPersonTransform
-	#define VIEWPORT_SCALE            Raster.ViewportScale
-	#define VIEWPORT_BIAS             Raster.ViewportBias
 	#define SCISSOR_RECT              Raster.ScissorRect
 #endif
 
-	NANITE_PLATFORM_RASTER_VERT_LOOP_HINT
-	for( uint i = 0; i < VERTEX_CACHE_SIZE; i += THREADGROUP_SIZE )
+	BRANCH
+	if (bEvaluateWPO)
 	{
-		const uint VertIndex = GroupThreadIndex + i;
-
-		BRANCH
-		if (VertIndex >= Cluster.NumVerts)
-			break;
-
-		// Transform vertex and store in group shared memory.
-		FNanitePostDeformVertex InputVert = FetchAndDeformLocalNaniteVertex(PrimitiveData, InstanceData, GetInstanceViewData(InstanceData.InstanceId, NaniteView.SceneRendererPrimaryViewId), Cluster, VisibleCluster, VertIndex, NANITE_NUM_TEXCOORDS_TO_DECODE);
-	#if MATERIAL_SHADER_HAS_DISPLACEMENT
-		MaterialShader.ApplyFallbackDisplacement(InputVert);
-	#endif
-
-		float3 PointTranslatedWorld = mul( float4( InputVert.Position, 1 ), LOCAL_TO_TRANSLATED_WORLD ).xyz;
-	#if NANITE_VERTEX_PROGRAMMABLE
-		// Intentionally written out like this so InitVertexParameter is optimized together with WPO / FPS logic
-		BRANCH
-		if (bEvaluateWPO)
-		{
-			MaterialShader.InitVertexParameters(InputVert, LOCAL_TO_TRANSLATED_WORLD);
-			PointTranslatedWorld += MaterialShader.EvaluateWorldPositionOffset();
-			MaterialShader.ApplyFirstPersonTransform(PointTranslatedWorld, FIRST_PERSON_TRANSFORM);
-		}
-		else
-		{
-			MaterialShader.InitVertexParameters(InputVert, LOCAL_TO_TRANSLATED_WORLD);
-			MaterialShader.ApplyFirstPersonTransform(PointTranslatedWorld, FIRST_PERSON_TRANSFORM);
-		}
-	#else
-		MaterialShader.ApplyFirstPersonTransform(PointTranslatedWorld, FIRST_PERSON_TRANSFORM);
-	#endif
-
-		const float4 PointClip = mul( float4( PointTranslatedWorld, 1 ), TRANSLATED_WORLD_TO_CLIP );
-
-		SetGroupVert( VertIndex, CalculateSubpixelCoordinates( VIEWPORT_SCALE, VIEWPORT_BIAS, PointClip ).xyz );
+		TransformClusterVertsToGroupShared<true>(GroupThreadIndex, MaterialShader, Raster);
+	}
+	else
+	{
+		TransformClusterVertsToGroupShared<false>(GroupThreadIndex, MaterialShader, Raster);
 	}
 
 	GroupMemoryBarrierWithGroupSync();
@@ -824,6 +857,11 @@ void ClusterRasterize( uint GroupIndex, uint GroupThreadIndex )
 	for( uint j = 0; j < NANITE_MAX_CLUSTER_TRIANGLES; j += THREADGROUP_SIZE )
 	{
 		const uint ThreadIndex = GroupThreadIndex + j;
+
+		BRANCH
+		if (ThreadIndex >= TriRange.Num)
+			break;
+
 		const uint TriIndex = ThreadIndex + TriRange.Start;
 
 		uint3 VertIndexes = DecodeTriangleIndices(Cluster, TriIndex);
@@ -834,10 +872,6 @@ void ClusterRasterize( uint GroupIndex, uint GroupThreadIndex )
 		Verts[0] = float4( GetGroupVert( VertIndexes.x ), 1 );
 		Verts[1] = float4( GetGroupVert( VertIndexes.y ), 1 );
 		Verts[2] = float4( GetGroupVert( VertIndexes.z ), 1 );
-
-		BRANCH
-		if (ThreadIndex >= TriRange.Num)
-			break;
 
 		FRasterTri Tri = SetupTriangle< NANITE_SUBPIXEL_SAMPLES, !NANITE_TWO_SIDED >( SCISSOR_RECT, Verts );
 		
@@ -851,7 +885,7 @@ void ClusterRasterize( uint GroupIndex, uint GroupThreadIndex )
 			if (!Raster.bSinglePage)
 			{
 				// @lh-todo: Explicitly initialize structs with empty struct fields until DXC/SPIR-V can handle it properly
-				TNaniteWritePixel< FMaterialShader, FCachedPageTable > NaniteWritePixel;
+				FNaniteRasterWritePixelCached NaniteWritePixel;
 				NaniteWritePixel.Raster = Raster;
 				NaniteWritePixel.Shader = MaterialShader;
 				NaniteWritePixel.PixelValue = PixelValue;
@@ -862,7 +896,7 @@ void ClusterRasterize( uint GroupIndex, uint GroupThreadIndex )
 		#endif
 			{
 				// @lh-todo: Explicitly initialize structs with empty struct fields until DXC/SPIR-V can handle it properly
-				TNaniteWritePixel< FMaterialShader > NaniteWritePixel;
+				FNaniteRasterWritePixel NaniteWritePixel;
 				NaniteWritePixel.Raster = Raster;
 				NaniteWritePixel.Shader = MaterialShader;
 				NaniteWritePixel.PixelValue = PixelValue;
@@ -872,11 +906,6 @@ void ClusterRasterize( uint GroupIndex, uint GroupThreadIndex )
 		}
 	}
 
-	#undef LOCAL_TO_TRANSLATED_WORLD
-	#undef TRANSLATED_WORLD_TO_CLIP
-	#undef FIRST_PERSON_TRANSFORM
-	#undef VIEWPORT_SCALE
-	#undef VIEWPORT_BIAS
 	#undef SCISSOR_RECT
 
 #endif
@@ -1274,9 +1303,9 @@ void ProcessBrickPixel(
 	}
 }
 
-groupshared uint	GroupWorkEnd[32];
-groupshared uint3	GroupBrickData[32];
-groupshared uint	GroupSourceLaneAndPixelPos[64];
+groupshared uint	GroupWorkEnd[NANITE_PLATFORM_RASTER_VOXEL_NUM_WAVES * 32];
+groupshared uint3	GroupBrickData[NANITE_PLATFORM_RASTER_VOXEL_NUM_WAVES * 32];
+groupshared uint	GroupSourceLaneAndPixelPos[NANITE_PLATFORM_RASTER_VOXEL_NUM_WAVES * 64];
 
 template<bool bOrtho>
 void ProcessBrickPixelBatchFromQueue(
@@ -1304,7 +1333,16 @@ void ProcessBrickPixelBatchFromQueue(
 	uint GroupThreadIndex
 	)
 {
-	const uint ReadIndex						= ( QueueReadOffset + GroupThreadIndex ) & 63;
+
+#if NANITE_PLATFORM_RASTER_VOXEL_NUM_WAVES > 1
+	const uint LaneIndex						= GroupThreadIndex & 31u;
+	const uint WaveLaneBase						= GroupThreadIndex & ~31u;
+#else
+	const uint LaneIndex						= GroupThreadIndex;
+	const uint WaveLaneBase						= 0u;
+#endif
+
+	const uint ReadIndex						= WaveLaneBase * 2u + ( ( QueueReadOffset + LaneIndex ) & 63 );
 
 	const uint PackedSourceLaneAndPixelPos		= GroupSourceLaneAndPixelPos[ ReadIndex ];
 	const uint SourceLane						= PackedSourceLaneAndPixelPos & 31u;
@@ -1345,7 +1383,7 @@ void ProcessBrickPixelBatchFromQueue(
 		Ray.Direction = SourceRayDirection + SourceRayDirection_dx * PixelPos.x + SourceRayDirection_dy * PixelPos.y;
 	}
 
-	if( GroupThreadIndex < QueueNumElements )
+	if( LaneIndex < QueueNumElements )
 	{
 		ProcessBrickPixel<bOrtho>(NaniteView, Raster, InstanceData,
 			Ray,
@@ -1476,6 +1514,13 @@ FBounds ApproximateScreenBounds(float3 LocalCenter, float3 LocalExtent, float4x4
 	return ScreenBounds;
 }
 
+// Multi-wave needs a wave-scoped barrier (group-sync would deadlock across the divergent per-wave loops). Single wave: group == wave.
+#if NANITE_PLATFORM_RASTER_VOXEL_NUM_WAVES > 1
+	#define NaniteVoxelRedistBarrier() WaveMemoryBarrierWithWaveSync()
+#else
+	#define NaniteVoxelRedistBarrier() GroupMemoryBarrierWithGroupSync()
+#endif
+
 template<bool bOrtho>
 void ClusterTraceBricks( uint VisibleIndex, uint GroupThreadIndex, FNaniteView NaniteView, FVisibleCluster VisibleCluster, FInstanceSceneData InstanceData, FCluster Cluster, FRaster Raster, FInstanceDynamicData InstanceDynamicData ) 
 {
@@ -1544,7 +1589,11 @@ void ClusterTraceBricks( uint VisibleIndex, uint GroupThreadIndex, FNaniteView N
 		if( BrickIndexBase >= Cluster.BrickDataNum )
 			break;
 
+	#if NANITE_PLATFORM_RASTER_VOXEL_NUM_WAVES > 1
+		const uint BrickIndex		= BrickIndexBase + ( GroupThreadIndex & 31u ) * NANITE_PLATFORM_RASTER_VOXEL_NUM_WAVES + ( GroupThreadIndex >> 5u );
+	#else
 		const uint BrickIndex		= BrickIndexBase + GroupThreadIndex;
+	#endif
 		const uint FetchBrickIndex	= min( BrickIndex, Cluster.BrickDataNum - 1 );
 		const bool bActiveBrick		= ( BrickIndex < Cluster.BrickDataNum );
 
@@ -1611,12 +1660,20 @@ void ClusterTraceBricks( uint VisibleIndex, uint GroupThreadIndex, FNaniteView N
 		uint QueueReadOffset = 0;
 		int QueueNumElements = 0;
 
+	#if NANITE_PLATFORM_RASTER_VOXEL_NUM_WAVES > 1
+		const uint LaneIndex			= GroupThreadIndex & 31u;
+		const uint WaveLaneBase			= GroupThreadIndex & ~31u;
+	#else
+		const uint LaneIndex			= GroupThreadIndex;
+		const uint WaveLaneBase			= 0u;
+	#endif
+
 		const uint BrickMax_BrickIndex	= ( Brick.BrickMax.x ) | (Brick.BrickMax.y << 8 ) | (Brick.BrickMax.z << 16 ) | ( BrickIndex << 24 );
 
 		const uint PixelStartOffset		= WavePrefixSum( NumPixels );
 		const uint TotalPixels			= WaveReadLaneLast( PixelStartOffset + NumPixels );
 
-		const uint LaneMask				= 0xFFFFFFFFu << GroupThreadIndex;
+		const uint LaneMask				= 0xFFFFFFFFu << LaneIndex;
 		const uint PixelEndOffset		= PixelStartOffset + NumPixels - 1u;
 
 		const uint PackedMinPixels		= MinPixels.x | ( MinPixels.y << 16 );
@@ -1628,26 +1685,26 @@ void ClusterTraceBricks( uint VisibleIndex, uint GroupThreadIndex, FNaniteView N
 		const uint RectMulValues		= -RectSize.x;
 	#endif
 
-		GroupMemoryBarrierWithGroupSync();
+		NaniteVoxelRedistBarrier();
 
 		GroupBrickData[ GroupThreadIndex ] = uint3( RectMulValues, asuint( ScreenBounds.Max.z ), PackedMinPixels );
-		
+
 		const uint AcceptThreshold = NumPixels ? 31 + (int)NumPixels : 0;
-		const uint QueueWriteValue = GroupThreadIndex | ( PixelStartOffset << 8 );
+		const uint QueueWriteValue = LaneIndex | ( PixelStartOffset << 8 );
 
 		for( uint PixelIndexBase = 0; PixelIndexBase < TotalPixels; PixelIndexBase += 32 )
 		{
-			const uint PixelIndex = PixelIndexBase + GroupThreadIndex;
+			const uint PixelIndex = PixelIndexBase + LaneIndex;
 
-			GroupMemoryBarrierWithGroupSync();
+			NaniteVoxelRedistBarrier();
 
 			GroupWorkEnd[ GroupThreadIndex ] = 0xFFFFFFFFu;
-			
-			GroupMemoryBarrierWithGroupSync();
+
+			NaniteVoxelRedistBarrier();
 
 			const int RelativeIndex = int( PixelEndOffset - PixelIndexBase );
 			if( (uint)RelativeIndex < AcceptThreshold )
-				GroupWorkEnd[ min( RelativeIndex, 31 ) ] = QueueWriteValue;
+				GroupWorkEnd[ WaveLaneBase + min( RelativeIndex, 31 ) ] = QueueWriteValue;
 
 			const uint MarkBufferValue	= GroupWorkEnd[ GroupThreadIndex ];
 			const uint BrickStartMask	= WaveBallot( MarkBufferValue != 0xFFFFFFFFu ).x;
@@ -1657,7 +1714,7 @@ void ClusterTraceBricks( uint VisibleIndex, uint GroupThreadIndex, FNaniteView N
 			const uint BrickLane		= min( BrickLaneData & 0xFFu, 31u ); // Workaround. Not just &0x1F, because that ends up triggering a codegen bug on a specific platform.
 			const uint BrickThread		= PixelIndex - ( BrickLaneData >> 8 );
 
-			const uint3 BrickData		= GroupBrickData[ BrickLane ];
+			const uint3 BrickData		= GroupBrickData[ WaveLaneBase + BrickLane ];
 
 		#if BRICK_TRACE_APPROXIMATE_DIVIDE
 			const int BrickY			= MulU24( BrickThread, BrickData.x & 0xFFFFu ) >> 15;
@@ -1685,15 +1742,15 @@ void ClusterTraceBricks( uint VisibleIndex, uint GroupThreadIndex, FNaniteView N
 				{
 					const uint TaskIndex = QueueReadOffset + QueueNumElements + WavePrefixCountBits( true );
 					const uint WriteIndex = TaskIndex & 63;
-					GroupSourceLaneAndPixelPos[ WriteIndex ] = BrickLane | ( BrickPixelPos.x << 5 ) | ( BrickPixelPos.y << 19 );
+					GroupSourceLaneAndPixelPos[ WaveLaneBase * 2u + WriteIndex ] = BrickLane | ( BrickPixelPos.x << 5 ) | ( BrickPixelPos.y << 19 );
 				}
 
 				QueueNumElements += WaveActiveCountBits( bActive );
-			
+
 				BRANCH
 				if( QueueNumElements >= 32 )
 				{
-					GroupMemoryBarrierWithGroupSync();
+					NaniteVoxelRedistBarrier();
 					ProcessBrickPixelBatchFromQueue<bOrtho>(	QueueNumElements, QueueReadOffset,
 																NaniteView, Raster, InstanceData, Cluster,
 																VisibleIndex, Cluster.LODError, RcpVoxelSize, Bias,
@@ -1707,8 +1764,8 @@ void ClusterTraceBricks( uint VisibleIndex, uint GroupThreadIndex, FNaniteView N
 		BRANCH
 		if( QueueNumElements > 0 )
 		{
-			GroupMemoryBarrierWithGroupSync();
-			ProcessBrickPixelBatchFromQueue<bOrtho>(	QueueNumElements, QueueReadOffset, 
+			NaniteVoxelRedistBarrier();
+			ProcessBrickPixelBatchFromQueue<bOrtho>(	QueueNumElements, QueueReadOffset,
 														NaniteView, Raster, InstanceData, Cluster,
 														VisibleIndex, Cluster.LODError, RcpVoxelSize, Bias,
 														Brick_RayBase.Direction, Brick_RayDirection_dx, Brick_RayDirection_dy,
@@ -1779,6 +1836,8 @@ void ClusterTraceBricks( uint VisibleIndex, uint GroupThreadIndex, FNaniteView N
 	#endif
 	}
 }
+
+#undef NaniteVoxelRedistBarrier
 
 void ClusterTraceBricks( uint GroupID, uint GroupThreadIndex )
 {
@@ -2202,7 +2261,6 @@ void RasterizeClusterCurves(uint GroupID, uint GroupThreadIndex, uint ThreadGrou
 	const uint4 ViewRect = uint4(0, 0, NaniteView.ViewSizeAndInvSize.xy);
 	#endif
 
-	const uint NumPointPerCurve = Cluster.NumVerts / Cluster.NumCurves;
 	FPrimitiveSceneData PrimitiveData = GetPrimitiveData(InstanceData.PrimitiveId);
 	const FInstanceViewData InstanceViewData = GetInstanceViewData(InstanceData.InstanceId, NaniteView.SceneRendererPrimaryViewId);
 
@@ -2266,12 +2324,12 @@ void RasterizeClusterCurves(uint GroupID, uint GroupThreadIndex, uint ThreadGrou
 	const uint AdaptiveCurveCount = uint(TransitionFactor * (Cluster.NumCurves - Cluster.CurveFadingIndex));
 	const uint VisibleCurveCount  = Cluster.CurveFadingIndex + AdaptiveCurveCount;
 
-	const uint NumPoints = Cluster.NumCurves * NumPointPerCurve;
+	const uint NumPoints = Cluster.NumCurves * Cluster.NumPointsPerCurve;
 	const uint LoopCount = DivideAndRoundUp(NumPoints, ThreadGroupSize);
 	for (uint LoopIt = 0; LoopIt < LoopCount; ++LoopIt)
 	{
 		const uint PointIt = GroupThreadIndex + LoopIt * ThreadGroupSize;// AoS
-		const uint CurveIt = PointIt / NumPointPerCurve;
+		const uint CurveIt = GetCurveIndex(PointIt, Cluster);
 
 		// Cull the curve if it is faded
 		const bool bCull = CurveIt >= VisibleCurveCount;
@@ -2327,7 +2385,6 @@ void RasterizeClusterCurves(uint GroupID, uint GroupThreadIndex, uint ThreadGrou
 
 		// Rasterize segments
 		{
-
 			// When using triangle based geometry, use adjacent lane data for fetching clip position.
 			FTransformedCurvePoint TransformedCurvePoint1 = WaveReadAdjacentLane(TransformedCurvePoint0);
 
@@ -2335,8 +2392,9 @@ void RasterizeClusterCurves(uint GroupID, uint GroupThreadIndex, uint ThreadGrou
 			// * 1 thread == 1 segments
 			// * Wave work is unbalanced and write are scattered
 			// * Large segment won't be displayed correctly due to max number DDA steps
-			if (CurveIt < Cluster.NumCurves && (PointIt % NumPointPerCurve) < NumPointPerCurve-1)
-			{				
+			const uint LocalPointIt = GetCurvePointIndex(PointIt, Cluster);
+			if (CurveIt < Cluster.NumCurves && LocalPointIt < Cluster.NumPointsPerCurve-1)
+			{
 				{
 					// Rasterize subdivided segments
 					{
@@ -2344,7 +2402,7 @@ void RasterizeClusterCurves(uint GroupID, uint GroupThreadIndex, uint ThreadGrou
 						#if VIRTUAL_TEXTURE_TARGET
 						vTranslation = Raster.vTranslation.xy;
 						#endif
-						const uint SourceVertIndex = min(CurveIt*NumPointPerCurve + PointIt, NANITE_MAX_CLUSTER_TRIANGLES /*127u*/);
+						const uint SourceVertIndex = min(CurveIt*Cluster.NumPointsPerCurve + LocalPointIt, NANITE_MAX_CLUSTER_TRIANGLES /*127u*/);
 						const uint SourcePixelValue = PackVisPixelX(ClusterRef.VisibleIndex, SourceVertIndex);
 						#if NANITE_MATERIAL_INCLUDES
 							#if !USE_SEGMENT_TRIANGLE
@@ -3365,7 +3423,7 @@ void HWRasterizePS(VSOut In
 
 	// Note: NANITE_PIXEL_PROGRAMMABLE is currently too conservative and PDO / Masking needs to be checked explicitly to remove unused code
 	// See ShouldCompileProgrammablePermutation in NaniteCullRaster.cpp
-	#if NANITE_PIXEL_PROGRAMMABLE && (WANT_PIXEL_DEPTH_OFFSET || MATERIALBLENDING_MASKED)
+	#if NANITE_PIXEL_PROGRAMMABLE && (WANT_PIXEL_DEPTH_OFFSET || MATERIALBLENDING_MASKED || NANITE_TRANSLUCENT_SHADOW_CLIP)
 		const FNaniteView NaniteView = GetNaniteView(ViewId);
 
 		ResolvedView = ResolveView(NaniteView);
@@ -3457,8 +3515,10 @@ void HWRasterizePS(VSOut In
 
 		#if MATERIALBLENDING_MASKED
 		MaterialMask = GetDitheredMaterialMask(PixelMaterialInputs, SvPosition.xy, ResolvedView.StateFrameIndex);
+		#elif NANITE_TRANSLUCENT_SHADOW_CLIP
+		MaterialMask = NaniteTranslucentShadowMask(PixelMaterialInputs);
 		#endif
-	#endif // NANITE_PIXEL_PROGRAMMABLE && (WANT_PIXEL_DEPTH_OFFSET || MATERIALBLENDING_MASKED)
+	#endif // NANITE_PIXEL_PROGRAMMABLE && (WANT_PIXEL_DEPTH_OFFSET || MATERIALBLENDING_MASKED || NANITE_TRANSLUCENT_SHADOW_CLIP)
 
 		BRANCH
 		if (MaterialMask >= 0)

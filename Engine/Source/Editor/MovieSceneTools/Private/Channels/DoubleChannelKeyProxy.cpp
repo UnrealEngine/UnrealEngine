@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Channels/DoubleChannelKeyProxy.h"
 #include "Channels/MovieSceneChannelHandle.h"
@@ -39,4 +40,12 @@ void UDoubleChannelKeyProxy::UpdateValuesFromRawData()
 	{
 		Value.Value = -Value.Value;
 	}
+}
+
+FKeyValueScalarAccessor UDoubleChannelKeyProxy::GetKeyValueAccessor()
+{
+	FKeyValueScalarAccessor Accessor;
+	Accessor.Get = [this]() { return Value.Value; };
+	Accessor.Set = [this](double InValue) { Value.Value = InValue; };
+	return Accessor;
 }

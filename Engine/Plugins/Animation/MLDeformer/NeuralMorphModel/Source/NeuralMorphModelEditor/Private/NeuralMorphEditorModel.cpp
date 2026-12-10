@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "NeuralMorphEditorModel.h"
 #include "IDetailsView.h"
@@ -108,7 +109,7 @@ namespace UE::NeuralMorphModel
 		{
 			TrainingModel->Init(this);
 			TrainingModel->UpdateAvailableDevices();
-			TrainingModel->ConditionalBeginDestroy();
+			TrainingModel->MarkAsGarbage();
 		}
 	}
 
@@ -154,7 +155,7 @@ namespace UE::NeuralMorphModel
 		if (!NeuralNet->Load(NetworkFilename))
 		{
 			UE_LOGF(LogNeuralMorphModel, Error, "Failed to load neural morph network from file '%ls'!", *NetworkFilename);
-			NeuralNet->ConditionalBeginDestroy();
+			NeuralNet->MarkAsGarbage();
 
 			// Restore the deltas to the ones before training started.
 			GetMorphModel()->SetMorphTargetDeltas(MorphTargetDeltasBackup);
@@ -163,7 +164,7 @@ namespace UE::NeuralMorphModel
 
 		if (NeuralNet->IsEmpty())
 		{
-			NeuralNet->ConditionalBeginDestroy();
+			NeuralNet->MarkAsGarbage();
 			NeuralNet = nullptr;
 		}
 
@@ -315,6 +316,114 @@ namespace UE::NeuralMorphModel
 
 		const int32 ItemIndex = MorphTargetIndex / NeuralMorphModel->GetLocalNumMorphsPerBone();
 		return MorphInputInfo->GetMaskForItem(ItemIndex);
+	}
+
+	bool FNeuralMorphEditorModel::GetCurrentInputMaskWeights(FName InputType, FName InputName, TArray<float>& OutWeights, FString& OutError)
+	{
+		OutWeights.Reset();
+		OutError.Reset();
+		UNeuralMorphModel* NeuralModel = GetNeuralMorphModel();
+		if (!NeuralModel)
+		{
+			OutError = TEXT("A neural morph model is required.");
+			return false;
+		}
+		USkeletalMesh* Mesh = NeuralModel->GetSkeletalMesh();
+		if (!Mesh || NeuralModel->GetNumBaseMeshVerts() <= 0)
+		{
+			OutError = TEXT("A skeletal mesh with imported vertices is required.");
+			return false;
+		}
+		UpdateEditorInputInfo();
+		const UNeuralMorphInputInfo* InputInfo = Cast<UNeuralMorphInputInfo>(GetEditorInputInfo());
+		if (!InputInfo)
+		{
+			OutError = TEXT("The editor input information is unavailable.");
+			return false;
+		}
+		int32 InputIndex = INDEX_NONE;
+		TMap<FName, FMLDeformerMaskInfo>* MaskMap = nullptr;
+		if (InputType == FName("bone"))
+		{
+			InputIndex = InputInfo->GetBoneNames().Find(InputName);
+			MaskMap = &NeuralModel->BoneMaskInfoMap;
+		}
+		else if (InputType == FName("curve"))
+		{
+			InputIndex = InputInfo->GetCurveNames().Find(InputName);
+		}
+		else if (InputType == FName("bone_group"))
+		{
+			InputIndex = InputInfo->GetBoneGroups().IndexOfByPredicate([InputName](const FNeuralMorphBoneGroup& Group)
+			{
+				return Group.GroupName == InputName;
+			});
+			MaskMap = &NeuralModel->BoneGroupMaskInfoMap;
+		}
+		else if (InputType == FName("curve_group"))
+		{
+			InputIndex = InputInfo->GetCurveGroups().IndexOfByPredicate([InputName](const FNeuralMorphCurveGroup& Group)
+			{
+				return Group.GroupName == InputName;
+			});
+		}
+		else
+		{
+			OutError = TEXT("InputType must be bone, curve, bone_group or curve_group.");
+			return false;
+		}
+		if (InputIndex == INDEX_NONE)
+		{
+			OutError = TEXT("The named input is not in the current editor input list.");
+			return false;
+		}
+		const int32 NumVertices = NeuralModel->GetNumBaseMeshVerts();
+		if (!MaskMap || !NeuralModel->IsBoneMaskingEnabled() || NeuralModel->GetModelMode() != ENeuralMorphMode::Local)
+		{
+			OutWeights.Init(1.0f, NumVertices);
+			return true;
+		}
+		FMLDeformerMaskInfo MaskInfo;
+		if (const FMLDeformerMaskInfo* ExistingMask = MaskMap->Find(InputName))
+		{
+			MaskInfo = *ExistingMask;
+		}
+		else
+		{
+			if (InputType == FName("bone"))
+			{
+				GenerateBoneMaskInfo(InputIndex, 1);
+			}
+			else
+			{
+				GenerateBoneGroupMaskInfo(InputIndex, 1);
+			}
+			const FMLDeformerMaskInfo* GeneratedMask = MaskMap->Find(InputName);
+			if (!GeneratedMask)
+			{
+				OutError = TEXT("The default input mask could not be generated.");
+				return false;
+			}
+			MaskInfo = *GeneratedMask;
+			MaskMap->Remove(InputName);
+		}
+		if (MaskInfo.MaskMode == EMLDeformerMaskingMode::VertexAttribute)
+		{
+			const TVertexAttributesConstRef<float> Attributes = FindVertexAttributes(MaskInfo.VertexAttributeName);
+			if (Attributes.IsValid() && Attributes.GetNumElements() != NumVertices)
+			{
+				OutError = TEXT("The input mask attribute does not match the imported vertex count.");
+				return false;
+			}
+		}
+		else if (MaskInfo.MaskMode != EMLDeformerMaskingMode::Generated)
+		{
+			OutError = TEXT("The input mask mode is invalid.");
+			return false;
+		}
+		OutWeights.SetNumZeroed(NumVertices);
+		ApplyMaskInfoToBuffer(Mesh, MaskInfo, OutWeights);
+		return true;
 	}
 
 	void FNeuralMorphEditorModel::BuildMaskBuffer(TArray<float>& OutMaskBuffer)
@@ -775,3 +884,21 @@ namespace UE::NeuralMorphModel
 }	// namespace UE::NeuralMorphModel
 
 #undef LOCTEXT_NAMESPACE
+
+bool UE::NeuralMorphModel::FNeuralMorphEditorModel::RegenerateDefaultMasks(int32 HierarchyDepth)
+{
+	UNeuralMorphModel* NeuralModel = GetNeuralMorphModel();
+	if (!NeuralModel || HierarchyDepth < 1 || !NeuralModel->GetSkeletalMesh())
+	{
+		return false;
+	}
+	NeuralModel->Modify();
+	ResetBoneMaskInfos();
+	ResetBoneGroupMaskInfos();
+	UpdateEditorInputInfo();
+	GenerateBoneMaskInfos(HierarchyDepth);
+	GenerateBoneGroupMaskInfos(HierarchyDepth);
+	RebuildEditorMaskInfo();
+	NeuralModel->MarkPackageDirty();
+	return true;
+}

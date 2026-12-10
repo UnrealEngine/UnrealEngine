@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -523,6 +524,9 @@ public:
 
 	void RemoveAt( int32 Index )
 	{
+#if UE_WITH_SLATE_CHILDREN_DEBUGGING
+		checkfSlow(!Debug_bIsIteratingChildren, TEXT("Removing a child while iterating on the Children array will likely result in a crash"));
+#endif
 		// NOTE:
 		// We don't do any invalidating here, that's handled by the FSlotBase, which eventually calls ConditionallyDetatchParentWidget
 
@@ -536,6 +540,9 @@ public:
 	/** Removes the corresponding widget from the set of children if it exists.  Returns the index it found the child at, INDEX_NONE otherwise. */
 	int32 Remove(const TSharedRef<SWidget>& SlotWidget)
 	{
+#if UE_WITH_SLATE_CHILDREN_DEBUGGING
+		checkfSlow(!Debug_bIsIteratingChildren, TEXT("Removing a child while iterating on the Children array will likely result in a crash"));
+#endif
 		for (int32 SlotIdx = 0; SlotIdx < Num(); ++SlotIdx)
 		{
 			if (SlotWidget == Children[SlotIdx]->GetWidget())
@@ -550,6 +557,9 @@ public:
 
 	void Empty(int32 Slack = 0)
 	{
+#if UE_WITH_SLATE_CHILDREN_DEBUGGING
+		checkfSlow(!Debug_bIsIteratingChildren, TEXT("Removing a child while iterating on the Children array will likely result in a crash"));
+#endif
 		// NOTE:
 		// We don't do any invalidating here, that's handled by the FSlotBase, which eventually calls ConditionallyDetatchParentWidget
 
@@ -917,6 +927,9 @@ public:
 
 	void Reset(int32 NewSize = 0)
 	{
+#if UE_WITH_SLATE_CHILDREN_DEBUGGING
+		checkfSlow(!Debug_bIsIteratingChildren, TEXT("Reseting the Children array while iterating on it will likely result in a crash"));
+#endif
 		if constexpr (bManagedByWidget)
 		{
 			for (int32 ChildIndex = 0; ChildIndex < Children.Num(); ChildIndex++)
@@ -944,6 +957,9 @@ public:
 
 	void Empty(int32 Slack = 0)
 	{
+#if UE_WITH_SLATE_CHILDREN_DEBUGGING
+		checkfSlow(!Debug_bIsIteratingChildren, TEXT("Emptying the Children array while iterating on it will likely result in a crash"));
+#endif
 		if constexpr (bManagedByWidget)
 		{
 			for (int32 ChildIndex = 0; ChildIndex < Children.Num(); ChildIndex++)
@@ -992,6 +1008,9 @@ public:
 
 	int32 Remove( const TSharedRef<ChildType>& Child )
 	{
+#if UE_WITH_SLATE_CHILDREN_DEBUGGING
+		checkfSlow(!Debug_bIsIteratingChildren, TEXT("Removing a child while iterating on the Children array will likely result in a crash"));
+#endif
 		if constexpr (bManagedByWidget)
 		{
 			if (Child != SNullWidget::NullWidget)
@@ -1005,6 +1024,9 @@ public:
 
 	void RemoveAt( int32 Index )
 	{
+#if UE_WITH_SLATE_CHILDREN_DEBUGGING
+		checkfSlow(!Debug_bIsIteratingChildren, TEXT("Removing a child while iterating on the Children array will likely result in a crash"));
+#endif
 		if constexpr (bManagedByWidget)
 		{
 			TSharedRef<SWidget> Child = GetChildAt(Index);

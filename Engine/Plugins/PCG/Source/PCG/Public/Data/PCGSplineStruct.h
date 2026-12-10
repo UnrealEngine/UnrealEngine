@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -130,11 +131,30 @@ struct FPCGSplineStruct
 	UE_API float FindInputKeyClosestToWorldLocation(const FVector& WorldLocation) const;
 	UE_API float FindInputKeyOnSegmentClosestToWorldLocation(const FVector& WorldLocation, int32 Index) const;
 
-	/** Return the index of the segment for a given InputKey, and the input key at the segment start.
-	 * It's for future-proof-ness as even if there is no guarantee a segment start is at an integer input key, right now it is not well supported.
-	 * If the input key is invalid, returns {INDEX_NONE, 0}.
-	 */
+
+	UE_DEPRECATED(5.9, "Use GetSegmentInfoAtInputKey")
 	UE_API TTuple<int, float> GetSegmentStartIndexAndKeyAtInputKey(float InKey) const;
+	
+	/**
+	 * It's for future-proof-ness as even if there is no guarantee a segment start is at an integer input key, right now it is not well supported.
+	 * If the input key is invalid, returns {INDEX_NONE, INDEX_NONE, 0, 0}.
+	 */
+	struct FSegmentInfo
+	{
+		// Index of the segment for a given InputKey
+		int32 StartIndex = INDEX_NONE;
+		
+		// Next segment index
+		int32 NextIndex = INDEX_NONE;
+		
+		// Input key at segment start
+		float InputKeyAtSegmentStart = 0.f;
+		
+		// Linear ratio along this segment (0 for segment start and 1 for segment end).
+		float Ratio = 0.f;
+	};
+	
+	UE_API FSegmentInfo GetSegmentInfoAtInputKey(float InKey) const;
 
 	/** Return the input key at segment start for the given segment. Takes into account if the spline is closed. */
 	UE_API float GetInputKeyAtSegmentStart(int InSegmentIndex) const;

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Framework/Application/MenuStack.h"
 #include "Layout/LayoutUtils.h"
@@ -931,6 +932,23 @@ bool FMenuStack::GetToolTipForceFieldRect(const TSharedRef<IMenu>& InMenu, const
 	return bWasSolutionFound;
 }
 
+TSharedPtr<SWindow> FMenuStack::FindTopmostMenuWindowAboveIntersecting(const TSharedRef<IMenu>& InMenu, const FSlateRect& InRect) const
+{
+	const int32 StackLevel = Stack.IndexOfByKey(InMenu);
+	if (StackLevel != INDEX_NONE)
+	{
+		for (int32 StackLevelIndex = Stack.Num() - 1; StackLevelIndex > StackLevel; --StackLevelIndex)
+		{
+			TSharedPtr<SWindow> OwnedWindow = Stack[StackLevelIndex]->GetOwnedWindow();
+			if (OwnedWindow.IsValid() && FSlateRect::DoRectanglesIntersect(OwnedWindow->GetRectInScreen(), InRect))
+			{
+				return OwnedWindow;
+			}
+		}
+	}
+	return nullptr;
+}
+
 bool FMenuStack::HasMenus() const
 {
 	return Stack.Num() > 0;
@@ -940,6 +958,25 @@ bool FMenuStack::HasOpenSubMenus(TSharedPtr<IMenu> InMenu) const
 {
 	int32 StackIndex = Stack.IndexOfByKey(InMenu);
 	return StackIndex != INDEX_NONE && StackIndex < Stack.Num() - 1;
+}
+
+TSharedPtr<SWindow> FMenuStack::FindMenuWindowUnderCursor(FVector2f ScreenspaceMouseCoordinate) const
+{
+	for (int32 StackIndex = Stack.Num() - 1; StackIndex >= 0; --StackIndex)
+	{
+		const TSharedPtr<FMenuBase>& Menu = Stack[StackIndex];
+		if (!Menu.IsValid())
+		{
+			continue;
+		}
+		const TSharedPtr<SWindow> OwnedWindow = Menu->GetOwnedWindow();
+		if (OwnedWindow.IsValid() && OwnedWindow->IsVisible() && !OwnedWindow->IsWindowMinimized()
+			&& OwnedWindow->IsScreenspaceMouseWithin(ScreenspaceMouseCoordinate))
+		{
+			return OwnedWindow;
+		}
+	}
+	return nullptr;
 }
 
 TSharedPtr<SWindow> FMenuStack::GetHostWindow() const

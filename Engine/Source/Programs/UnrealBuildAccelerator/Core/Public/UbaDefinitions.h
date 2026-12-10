@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -23,6 +24,10 @@
 #define UBA_SUPPORT_SYMLINKS !PLATFORM_WINDOWS
 
 #define UBA_CATCH_NTREAD_EXCEPTIONS 0
+
+#ifndef UBA_USE_CUSTOM_STRING_COMPRESSION
+#define UBA_USE_CUSTOM_STRING_COMPRESSION PLATFORM_LINUX
+#endif
 
 namespace uba
 {

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -44,6 +45,7 @@ namespace uba
 		SOCKET_FUNCTION(Poll2) \
 		SOCKET_FUNCTION(CreateWakeupSocket) \
 		SOCKET_FUNCTION(Wakeup) \
+		SOCKET_FUNCTION(GetTcpInfo) \
 
 	#define SOCKET_FUNCTION(func) decltype(impl::Socket##func)* g_socket##func##Func = impl::Socket##func;
 	SOCKET_FUNCTIONS
@@ -81,6 +83,7 @@ namespace uba
 	int SocketGetRecvBuf(Socket s, int& outSize) { return g_socketSetRecvBufFunc(s, outSize); }
 	int SocketGetSendBuf(Socket s, int& outSize) { return g_socketSetSendBufFunc(s, outSize); }
 	int SocketSetPriority(Socket s) { return g_socketSetPriorityFunc(s); };
+	int SocketGetTcpInfo(Socket s, TcpSocketInfo& out) { return g_socketGetTcpInfoFunc(s, out); }
 
 	////////////////////////////////////////////////////////////////////////////////////////////////////
 

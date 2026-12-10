@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "PyTest.h"
 #include "PyUtil.h"
@@ -72,6 +73,16 @@ void UPyTestStructLibrary::ClearBoolMutableViaRef(FPyTestStruct& InStruct)
 	InStruct.BoolMutable = false;
 }
 
+void UPyTestStructLibrary::SetBoolMutableNotifyOwner(FPyTestStruct& InStruct)
+{
+	InStruct.BoolMutable = true;
+}
+
+void UPyTestStructLibrary::ClearBoolMutableNotifyOwner(FPyTestStruct& InStruct)
+{
+	InStruct.BoolMutable = false;
+}
+
 UPyTestInterface::UPyTestInterface(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 {
@@ -88,10 +99,51 @@ UPyTestOtherInterface::UPyTestOtherInterface(const FObjectInitializer& ObjectIni
 }
 
 UPyTestObject::UPyTestObject()
+	: ChangeNotifyCount(0)
+	, LastChangeNotifyIndex(INDEX_NONE)
+	, bModifyContainerOnPreEditChange(false)
 {
 	StructArray.AddDefaulted();
 	StructArray.AddDefaulted();
+	ReadOnlyStructArray.AddDefaulted();
+	DefaultsOnlyStructArray.AddDefaulted();
 }
+
+#if WITH_EDITOR
+void UPyTestObject::PreEditChange(FProperty* PropertyAboutToChange)
+{
+	Super::PreEditChange(PropertyAboutToChange);
+
+	if (bModifyContainerOnPreEditChange && PropertyAboutToChange)
+	{
+		const FName PropertyName = PropertyAboutToChange->GetFName();
+		if (PropertyName == GET_MEMBER_NAME_CHECKED(UPyTestObject, StructArray))
+		{
+			bModifyContainerOnPreEditChange = false;
+			StructArray.Insert(FPyTestStruct(), 0);
+		}
+		else if (PropertyName == GET_MEMBER_NAME_CHECKED(UPyTestObject, StructMap))
+		{
+			bModifyContainerOnPreEditChange = false;
+			StructMap.Reset();
+		}
+		else if (PropertyName == GET_MEMBER_NAME_CHECKED(UPyTestObject, StructSet))
+		{
+			bModifyContainerOnPreEditChange = false;
+			StructSet.Reset();
+		}
+	}
+}
+
+void UPyTestObject::PostEditChangeChainProperty(FPropertyChangedChainEvent& PropertyChangedEvent)
+{
+	Super::PostEditChangeChainProperty(PropertyChangedEvent);
+
+	++ChangeNotifyCount;
+	LastChangeNotifyPropertyName = PropertyChangedEvent.GetMemberPropertyName();
+	LastChangeNotifyIndex = PropertyChangedEvent.MemberProperty ? PropertyChangedEvent.GetArrayIndex(PropertyChangedEvent.MemberProperty) : INDEX_NONE;
+}
+#endif
 
 int32 UPyTestObject::FuncBlueprintNative_Implementation(const int32 InValue) const
 {
@@ -133,6 +185,51 @@ void UPyTestObject::FuncTakingPyTestChildStruct(const FPyTestChildStruct& InStru
 void UPyTestObject::LegacyFuncTakingPyTestStruct(const FPyTestStruct& InStruct) const
 {
 	FuncTakingPyTestStruct(InStruct);
+}
+
+int32 UPyTestObject::FuncPythonCallableOnly(const int32 InValue) const
+{
+	return InValue;
+}
+
+void UPyTestObject::FuncTakingMetaDataNamedParams(const FString& Comment, const FString& ToolTip, const FString& ShortToolTip, const FString& DisplayName, const FString& Category, const FString& Keywords, const FString& CompactNodeTitle, const int32 InValue) const
+{
+}
+
+FInstancedStruct UPyTestObject::FuncTakingInstancedStruct(const FInstancedStruct& InStruct) const
+{
+	return InStruct;
+}
+
+FVariant UPyTestObject::FuncTakingVariant(const FVariant& InVariant) const
+{
+	return InVariant;
+}
+
+/** A variant type registered outside Core, so with no Python form */
+struct FPyTestCustomVariantValue
+{
+	int32 Value = 0;
+
+	friend FArchive& operator<<(FArchive& Ar, FPyTestCustomVariantValue& InValue)
+	{
+		return Ar << InValue.Value;
+	}
+};
+
+template<> struct TVariantTraits<FPyTestCustomVariantValue>
+{
+	static constexpr EVariantTypes GetType() { return static_cast<EVariantTypes>(static_cast<int32>(EVariantTypes::Custom) + 1); }
+};
+
+TArray<FVariant> UPyTestObject::GetVariantsWithNoPythonForm()
+{
+	return
+	{
+		FVariant(TEnumAsByte<ESearchCase::Type>(ESearchCase::IgnoreCase)),
+		FVariant(FNetworkGUID::CreateFromIndex(1, false)),
+		FVariant(FPyTestCustomVariantValue{ 3 }),
+	};
 }
 
 void UPyTestObject::FuncTakingPyTestStructDefault(const FPyTestStruct& InStruct)
@@ -201,6 +298,12 @@ void UPyTestObject::EmitScriptError()
 void UPyTestObject::EmitScriptWarning()
 {
 	FFrame::KismetExecutionMessage(TEXT("EmitScriptWarning was called"), ELogVerbosity::Warning);
+}
+
+void UPyTestObject::EmitScriptWarningThenError()
+{
+	FFrame::KismetExecutionMessage(TEXT("EmitScriptWarningThenError warning"), ELogVerbosity::Warning);
+	FFrame::KismetExecutionMessage(TEXT("EmitScriptWarningThenError error"), ELogVerbosity::Error);
 }
 
 int32 UPyTestObject::GetConstantValue()

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "ControlRigAssetActions.h"
 #include "ControlRigAssetFactory.h"
@@ -40,6 +41,7 @@
 #include "Rigs/RigHierarchyController.h"
 #include "ModularRig.h"
 #include "UObject/GarbageCollectionSchema.h"
+#include "RigVMCore/RigVMScriptErrors.h"
 
 #define LOCTEXT_NAMESPACE "ControlRigAssetActions"
 
@@ -97,50 +99,7 @@ TSharedPtr<SWidget> FControlRigAssetActions::GetThumbnailOverlay(const FAssetDat
 
 void FControlRigAssetActions::PerformAssetDiff(UObject* OldAsset, UObject* NewAsset, const FRevisionInfo& OldRevision, const FRevisionInfo& NewRevision) const
 {
-	UBlueprint* OldBlueprint = Cast<UBlueprint>(OldAsset);
-	UBlueprint* NewBlueprint = Cast<UBlueprint>(NewAsset);
-
-	static const FText DiffWindowMessage = LOCTEXT("ControlRigDiffWindow", "Opening a diff window will close the control rig editor. {0}.\nAre you sure?");
-	
-	UAssetEditorSubsystem* AssetEditorSubsystem = GEditor->GetEditorSubsystem<UAssetEditorSubsystem>();
-	if (OldAsset)
-	{
-		for (IAssetEditorInstance* Editor : AssetEditorSubsystem->FindEditorsForAsset(OldAsset))
-		{
-			const EAppReturnType::Type Answer = FMessageDialog::Open( EAppMsgType::YesNo,
-					FText::Format(DiffWindowMessage, FText::FromString(OldBlueprint->GetName())));
-			if(Answer == EAppReturnType::No)
-			{
-			   return;
-			}
-		}
-	}
-	if (NewAsset)
-	{
-		for (IAssetEditorInstance* Editor : AssetEditorSubsystem->FindEditorsForAsset(NewAsset))
-		{
-			const EAppReturnType::Type Answer = FMessageDialog::Open( EAppMsgType::YesNo,
-					FText::Format(DiffWindowMessage, FText::FromString(NewBlueprint->GetName())));
-			if(Answer == EAppReturnType::No)
-			{
-				return;
-			}
-		}
-	}
-
-	if (OldAsset)
-	{
-		AssetEditorSubsystem->CloseAllEditorsForAsset(OldAsset);
-	}
-	
-	if (NewAsset)
-	{
-		AssetEditorSubsystem->CloseAllEditorsForAsset(NewAsset);
-	}
-
-#if WITH_RIGVMLEGACYEDITOR
-	SBlueprintDiff::CreateDiffWindow(OldBlueprint, NewBlueprint, OldRevision, NewRevision, GetSupportedClass());
-#endif
+	ensureAlwaysMsgf(false, TEXT("Asset diff not yet implemented for ControlRigRuntimeAssets"));
 }
 
 TWeakPtr<IClassTypeActions> FControlRigAssetActions::GetClassTypeActions(const FAssetData& AssetData) const
@@ -257,6 +216,12 @@ UControlRigRuntimeAsset* FControlRigAssetActions::CreateNewControlRigAsset(const
 
 UControlRigRuntimeAsset* FControlRigAssetActions::CreateNewControlRigAsset(UControlRigBlueprint* InBlueprint)
 {
+	if (!IsValid(InBlueprint))
+	{
+		UE_RIGVM_RAISE_SCRIPT_ERROR_OR_ENSURE(TEXT("Cannot create a Control Rig asset. InBlueprint is invalid."));
+		return nullptr;
+	}
+
 	FString AssetPath;
 	FString BlueprintName;
 	FString Extension;
@@ -264,6 +229,12 @@ UControlRigRuntimeAsset* FControlRigAssetActions::CreateNewControlRigAsset(UCont
 	FString DesiredAssetPath = FString::Printf(TEXT("%s/%s_Asset"), *AssetPath, *BlueprintName);
 
 	UControlRigRuntimeAsset* NewAsset =  CreateNewControlRigAsset(DesiredAssetPath, InBlueprint->IsModularRig());
+	if (!NewAsset)
+	{
+		UE_RIGVM_RAISE_SCRIPT_ERROR_OR_ENSURE(FString::Printf(TEXT("Cannot create a Control Rig asset at '%s'."), *DesiredAssetPath));
+		return nullptr;
+	}
+
 	UE_LOGF(LogRigVM, Display, "Created asset %ls", *NewAsset->GetPackage()->GetPathName());
 
 	UControlRigBlueprint::CopyBlueprintToAsset(InBlueprint, NewAsset);
@@ -352,8 +323,6 @@ UControlRigRuntimeAsset* FControlRigAssetActions::CreateControlRigFromSkeletalMe
 
 USkeletalMesh* FControlRigAssetActions::GetSkeletalMeshFromControlRigAsset(const FAssetData& InAsset)
 {
-	// The asset could be a UControlRigBlueprint, or a UControlRigBlueprintGeneratedClass (in the case of a UEFN rig)
-	
 	if (InAsset.GetClass() != UControlRigRuntimeAsset::StaticClass())
 	{
 		return nullptr;
@@ -388,19 +357,38 @@ void FControlRigAssetActions::PostSpawningSkeletalMeshActor(AActor* InSpawnedAct
 		return;
 	}
 	
-	OnSpawnedSkeletalMeshActorChangedHandle = FCoreUObjectDelegates::OnObjectPropertyChanged.AddStatic(&FControlRigAssetActions::OnSpawnedSkeletalMeshActorChanged, InAsset);
+	// Drop the registration of an earlier spawn that never saw its change, so only the latest spawn creates a sequence
+	if (OnSpawnedSkeletalMeshActorChangedHandle.IsValid())
+	{
+		FCoreUObjectDelegates::OnObjectPropertyChanged.Remove(OnSpawnedSkeletalMeshActorChangedHandle);
+		OnSpawnedSkeletalMeshActorChangedHandle.Reset();
+	}
+
+	OnSpawnedSkeletalMeshActorChangedHandle = FCoreUObjectDelegates::OnObjectPropertyChanged.AddStatic(
+		&FControlRigAssetActions::OnSpawnedSkeletalMeshActorChanged,
+		InAsset,
+		TWeakObjectPtr<AActor>(InSpawnedActor));
 }
 
-void FControlRigAssetActions::OnSpawnedSkeletalMeshActorChanged(UObject* InObject, FPropertyChangedEvent& InEvent, UObject* InAsset)
+void FControlRigAssetActions::OnSpawnedSkeletalMeshActorChanged(UObject* InObject, FPropertyChangedEvent& InEvent, UObject* InAsset, TWeakObjectPtr<AActor> InSpawnedActor)
 {
 	if (!OnSpawnedSkeletalMeshActorChangedHandle.IsValid())
 	{
 		return;
 	}
 
+	// Stop waiting when the spawned actor no longer exists, for example after an undo of the spawn
+	if (!InSpawnedActor.IsValid())
+	{
+		FCoreUObjectDelegates::OnObjectPropertyChanged.Remove(OnSpawnedSkeletalMeshActorChangedHandle);
+		OnSpawnedSkeletalMeshActorChangedHandle.Reset();
+		return;
+	}
+
 	// we are waiting for the top level property change event
-	// after the spawn.
-	if (InEvent.Property != nullptr)
+	// of the spawned actor after the spawn, so a change on any other object doesn't bind that object.
+	const bool bIsSpawnedActorChange = InObject == InSpawnedActor.Get() && InEvent.Property == nullptr;
+	if (!bIsSpawnedActorChange)
 	{
 		return;
 	}
@@ -409,10 +397,14 @@ void FControlRigAssetActions::OnSpawnedSkeletalMeshActorChanged(UObject* InObjec
 	OnSpawnedSkeletalMeshActorChangedHandle.Reset();
 
 	// Create a level sequence but delay until next tick so that the creation of the asset is not in the existing transaction
-	GEditor->GetTimerManager()->SetTimerForNextTick([InObject, InAsset]()
+	GEditor->GetTimerManager()->SetTimerForNextTick([InSpawnedActor, InAsset]()
 	{
-		ASkeletalMeshActor* MeshActor = Cast<ASkeletalMeshActor>(InObject);
-		check(MeshActor);
+		// Skip an actor that was destroyed before this tick, so no sequence binds a removed actor
+		ASkeletalMeshActor* MeshActor = Cast<ASkeletalMeshActor>(InSpawnedActor.Get());
+		if (!MeshActor)
+		{
+			return;
+		}
 		FControlRigAssetStrongReference ControlRigClass(Cast<UControlRigRuntimeAsset>(InAsset));
 
 		if (!ControlRigClass.IsValid())

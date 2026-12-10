@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Stateless/NiagaraStatelessDistribution.h"
 #include "Stateless/NiagaraStatelessExpression.h"
@@ -438,6 +439,18 @@ void FNiagaraDistributionRangeVector3::InitConstant(const FVector3f& Value)
 	Max = Value;
 #if WITH_EDITORONLY_DATA
 	ChannelConstantsAndRanges = TArray<float>({ Value.X, Value.Y, Value.Z });
+#endif
+}
+
+void FNiagaraDistributionRangeVector3::InitRange(const FVector3f& MinValue, const FVector3f& MaxValue)
+{
+	Mode = ENiagaraDistributionMode::NonUniformRange;
+	Min = MinValue;
+	Max = MaxValue;
+#if WITH_EDITORONLY_DATA
+	// NonUniformRange expects 2 * ChannelCount entries: all channel mins, then all channel maxes.
+	ChannelConstantsAndRanges = TArray<float>({ MinValue.X, MinValue.Y, MinValue.Z,
+	                                            MaxValue.X, MaxValue.Y, MaxValue.Z });
 #endif
 }
 

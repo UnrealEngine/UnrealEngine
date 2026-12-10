@@ -1,7 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 #include "K2Node_CreateDelegate.h"
 
 #include "BlueprintActionDatabaseRegistrar.h"
+#include "BlueprintEventNodeSpawner.h"
+#include "BlueprintNodeBinder.h"
 #include "BlueprintNodeSpawner.h"
 #include "Containers/UnrealString.h"
 #include "DelegateNodeHandlers.h"
@@ -16,6 +19,7 @@
 #include "HAL/PlatformCrt.h"
 #include "Internationalization/Internationalization.h"
 #include "K2Node_BaseMCDelegate.h"
+#include "K2Node_CustomEvent.h"
 #include "K2Node_Event.h"
 #include "Kismet2/BlueprintEditorUtils.h"
 #include "Kismet2/CompilerResultsLog.h"
@@ -37,6 +41,12 @@ namespace UE::BlueprintGraph::Private
 {
 	static const FName DelegateOutputName = TEXT("OutputDelegate");
 	static const FName InputObjectName = TEXT("InputObject");
+
+	static bool MatchEventGraphPredicate(const TObjectPtr<UEdGraph>& Entry)
+	{
+		check(Entry);
+		return Entry->GetFName() == UEdGraphSchema_K2::GN_EventGraph;
+	}
 }
 
 UK2Node_CreateDelegate::UK2Node_CreateDelegate(const FObjectInitializer& ObjectInitializer)
@@ -338,7 +348,13 @@ void UK2Node_CreateDelegate::PostReconstructNode()
 UFunction* UK2Node_CreateDelegate::GetDelegateSignature() const
 {
 	UEdGraphPin* Pin = GetDelegateOutPin();
-	check(Pin);
+	if (Pin == nullptr)
+	{
+		// Nodes from the BlueprintNodeTemplateCache have no allocated pins, and this is reachable from
+		// script with an arbitrary node. GetScopeClass below settles on the same null check.
+		return nullptr;
+	}
+
 	UFunction* Result = nullptr;
 
 	if (Pin->LinkedTo.Num())
@@ -513,6 +529,119 @@ void UK2Node_CreateDelegate::SetFunction(FName Name)
 {
 	SelectedFunctionName = Name;
 	SelectedFunctionGuid.Invalidate();
+}
+
+bool UK2Node_CreateDelegate::CanCreateMatchingEvent() const
+{
+	const UFunction* Signature = GetDelegateSignature();
+	if (!Signature || UEdGraphSchema_K2::HasFunctionAnyOutputParameter(Signature))
+	{
+		return false;
+	}
+
+	const UBlueprint* Blueprint = HasValidBlueprint() ? GetBlueprint() : nullptr;
+	return Blueprint && Blueprint->UbergraphPages.ContainsByPredicate(UE::BlueprintGraph::Private::MatchEventGraphPredicate);
+}
+
+UEdGraph* UK2Node_CreateDelegate::CreateMatchingFunction(FName DesiredName)
+{
+	UFunction* Signature = GetDelegateSignature();
+	UBlueprint* Blueprint = HasValidBlueprint() ? GetBlueprint() : nullptr;
+	if (!Signature || !Blueprint)
+	{
+		return nullptr;
+	}
+
+	// After the checks above, because GetGraph() ensures when a node's outer is not a graph
+	UEdGraph* SourceGraph = GetGraph();
+	if (!SourceGraph)
+	{
+		return nullptr;
+	}
+
+	// CreateNewGraph would otherwise rename the colliding graph out of the way, silently breaking it
+	if (!DesiredName.IsNone() && !FBlueprintEditorUtils::IsGraphNameUnique(Blueprint, DesiredName))
+	{
+		return nullptr;
+	}
+
+	SourceGraph->Modify();
+	Blueprint->Modify();
+	Modify();
+
+	const FName NewFunctionName = DesiredName.IsNone()
+		? FBlueprintEditorUtils::GenerateUniqueGraphName(Blueprint, Blueprint->GetName() + TEXT("_AutoGenFunc"))
+		: DesiredName;
+
+	const UEdGraphSchema* SourceSchema = SourceGraph->GetSchema();
+	UEdGraph* NewGraph = FBlueprintEditorUtils::CreateNewGraph(Blueprint, NewFunctionName, SourceGraph->GetClass(),
+		SourceSchema ? SourceSchema->GetClass() : GetDefault<UEdGraphSchema_K2>()->GetClass());
+	if (!NewGraph)
+	{
+		return nullptr;
+	}
+
+	FBlueprintEditorUtils::AddFunctionGraph<UFunction>(Blueprint, NewGraph, /*bIsUserCreated=*/true, Signature);
+	SetFunction(NewFunctionName);
+
+	return NewGraph;
+}
+
+UK2Node_CustomEvent* UK2Node_CreateDelegate::CreateMatchingEvent(FName DesiredName)
+{
+	if (!CanCreateMatchingEvent())
+	{
+		return nullptr;
+	}
+
+	UBlueprint* Blueprint = GetBlueprint();
+	UEdGraph* SourceGraph = GetGraph();
+	if (!SourceGraph)
+	{
+		return nullptr;
+	}
+
+	// A duplicate event name only surfaces later as a compile error, so refuse it here. The event node
+	// check is the one the spawner itself makes - without it the spawner returns the existing node and
+	// the SetDelegateSignature below would rewrite someone else's event.
+	if (!DesiredName.IsNone()
+		&& (!FBlueprintEditorUtils::IsGraphNameUnique(Blueprint, DesiredName)
+			|| FBlueprintEditorUtils::FindCustomEventNode(Blueprint, DesiredName) != nullptr))
+	{
+		return nullptr;
+	}
+
+	TObjectPtr<UEdGraph>* EventGraphPtr = Blueprint->UbergraphPages.FindByPredicate(UE::BlueprintGraph::Private::MatchEventGraphPredicate);
+	check(EventGraphPtr);
+	UEdGraph* EventGraph = *EventGraphPtr;
+	check(EventGraph);
+
+	SourceGraph->Modify();
+	Blueprint->Modify();
+	Modify();
+
+	const FName NewEventName = DesiredName.IsNone() ? FBlueprintEditorUtils::FindUniqueCustomEventName(Blueprint) : DesiredName;
+
+	UBlueprintEventNodeSpawner* Spawner = UBlueprintEventNodeSpawner::Create(UK2Node_CustomEvent::StaticClass(), NewEventName);
+	UEdGraphNode* NewNode = Spawner->Invoke(EventGraph, IBlueprintNodeBinder::FBindingSet(), EventGraph->GetGoodPlaceForNewNode());
+
+	// The spawner hands back a pre-existing event or a function entry rather than a new node when the
+	// name is taken, so never assume the cast holds - rewriting one of those would corrupt it
+	UK2Node_CustomEvent* NewEventNode = Cast<UK2Node_CustomEvent>(NewNode);
+	if (!NewEventNode)
+	{
+		return nullptr;
+	}
+
+	NewEventNode->SetDelegateSignature(GetDelegateSignature());
+	// Reconstruct to get the new parameters to show in the editor
+	NewEventNode->ReconstructNode();
+	NewEventNode->bIsEditable = true;
+
+	SetFunction(NewEventName);
+	FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(Blueprint);
+
+	return NewEventNode;
 }
 
 FText UK2Node_CreateDelegate::GetMenuCategory() const

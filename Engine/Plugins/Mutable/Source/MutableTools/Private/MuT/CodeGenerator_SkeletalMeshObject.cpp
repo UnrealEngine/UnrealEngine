@@ -1,15 +1,22 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "ASTOpConditional.h"
 #include "ASTOpSkeletalMeshMerge.h"
 #include "ASTOpSkeletalMeshObjectConvert.h"
+#include "ASTOpSkeletalMeshToMutable.h"
+#include "ASTOpObjectLoad.h"
+#include "ASTOpSoftObjectConstant.h"
 #include "CodeGenerator.h"
 
 #include "ASTOpSkeletalMeshNew.h"
 #include "MuT/NodeSkeletalMeshConvert.h"
 #include "MuT/NodeSkeletalMeshObjectConvert.h"
+#include "MuT/NodeSkeletalMeshObjectCast.h"
 #include "MuT/NodeSkeletalMeshObjectParameter.h"
+#include "MuT/NodeSkeletalMeshObjectReference.h"
 #include "MuT/NodeSkeletalMeshObjectSwitch.h"
+#include "MuT/NodeSkeletalMeshObjectConditional.h"
 
 
 namespace UE::Mutable::Private
@@ -26,14 +33,10 @@ namespace UE::Mutable::Private
     	FGeneratedCacheKey Key;
     	Key.Node = Node;
     	Key.Options = Options.GenericOptions;
+	    if (TOptional<FSkeletalMeshObjectGenerationResult> Found = GeneratedSkeletalMeshObjects.Find(Key))
 	    {
-    		UE::TUniqueLock Lock(GeneratedSkeletalMeshObjects.Mutex);
-    		FGeneratedSkeletalMeshObjectsMap::ValueType* Found = GeneratedSkeletalMeshObjects.Map.Find(Key);
-    		if (Found)
-    		{
-    			Result = *Found;
-    			return;
-    		}
+	    	Result = *Found;
+	    	return;
 	    }
 
     	// Generate for each different type of node
@@ -43,23 +46,32 @@ namespace UE::Mutable::Private
     		GenerateSkeletalMeshObject_Convert(Result, Options, static_cast<const NodeSkeletalMeshObjectConvert*>(Node.get()));
     		break;
 
+	    case Node::EType::SkeletalMeshObjectCast:
+    		GenerateSkeletalMeshObject_Cast(Result, Options, static_cast<const NodeSkeletalMeshObjectCast*>(Node.get()));
+    		break;
+
 	    case Node::EType::SkeletalMeshObjectParameter:
     		GenerateSkeletalMeshObject_Parameter(Result, Options, static_cast<const NodeSkeletalMeshObjectParameter*>(Node.get()));
+    		break;
+
+	    case Node::EType::SkeletalMeshObjectReference:
+    		GenerateSkeletalMeshObject_Reference(Result, Options, static_cast<const NodeSkeletalMeshObjectReference*>(Node.get()));
     		break;
 
 		case Node::EType::SkeletalMeshObjectSwitch:
 			GenerateSkeletalMeshObject_Switch(Result, Options, static_cast<const NodeSkeletalMeshObjectSwitch*>(Node.get()));
 			break;
 			
+		case Node::EType::SkeletalMeshObjectConditional:
+			GenerateSkeletalMeshObject_Conditional(Result, Options, static_cast<const NodeSkeletalMeshObjectConditional*>(Node.get()));
+			break;
+
 	    default:
     		unimplemented();
     	}
     	
     	// Cache the result
-	    {
-    		UE::TUniqueLock Lock(GeneratedSkeletalMeshObjects.Mutex);
-    		GeneratedSkeletalMeshObjects.Map.Add(Key, Result);
-	    }
+	    Result = GeneratedSkeletalMeshObjects.FindOrAdd(Key, Result);
     }
 
 
@@ -119,7 +131,13 @@ namespace UE::Mutable::Private
     	}
     	
     	Op->SkeletalMesh = LastSkeletalMeshOp;
-    	
+
+    	Op->PhysicsAssetId = Node->PhysicsAssetId;
+    	Op->ShadowPhysicsAssetId = Node->ShadowPhysicsAssetId;
+    	Op->bEnablePerPolyCollision = Node->bEnablePerPolyCollision;
+    	Op->bSupportUniformlyDistributedSampling = Node->bSupportUniformlyDistributedSampling;
+    	Op->bAllowCPUAccess = Node->bAllowCPUAccess;
+
     	Op->Name = Node->Name;
     	Op->NumLODs = Node->NumLODs;
     	Op->FirstLODAvailable = Node->FirstLODAvailable;
@@ -127,12 +145,32 @@ namespace UE::Mutable::Private
     	
     	Op->MinLODs = Node->MinLODs;
     	Op->MinQualityLevelLODs = Node->MinQualityLevelLODs;
-    	
-    	Op->LODInfos = Node->LODInfos;
-    	
+
+    	Op->LODSettingsId = Node->LODSettingsId;
+    	Op->SkeletonId = Node->SkeletonId;
+
     	Result.SkeletalMeshOp = Op;
     }
 
+
+	void CodeGenerator::GenerateSkeletalMeshObject_Cast(FSkeletalMeshObjectGenerationResult& Result, const FSkeletalMeshGenerationOptions& Options, const NodeSkeletalMeshObjectCast* Node)
+	{
+		// TODO: Remove, hack. NodeSkeletalMeshObjectCast is only a shim to generate a conversion form Object to 
+		// Typed PassthroughObject (e.g. FSkeletalMesh with a passthrough Object). This should be removed in favour
+		// of using references or objects types. 
+
+		Ptr<ASTOpSkeletalMeshToMutable> ToMutableOp = new ASTOpSkeletalMeshToMutable();
+		ToMutableOp->bAsPassthrough = true;
+
+		FSkeletalMeshObjectGenerationResult ObjectResult;
+		
+		FSkeletalMeshGenerationOptions SkeletalMeshOptions(Options);
+		GenerateSkeletalMeshObject(ObjectResult, SkeletalMeshOptions, Node->Object);
+
+		ToMutableOp->SkeletalMeshObject = ObjectResult.SkeletalMeshOp; 
+
+		Result.SkeletalMeshOp = ToMutableOp;
+	}
 
     void CodeGenerator::GenerateSkeletalMeshObject_Parameter(FSkeletalMeshObjectGenerationResult& Result, const FSkeletalMeshGenerationOptions& Options, const NodeSkeletalMeshObjectParameter* Node)
 	{
@@ -145,13 +183,13 @@ namespace UE::Mutable::Private
 			if (!Found)
 			{
 				op = new ASTOpParameter();
-				op->Type = EOpType::SK_PARAMETER;
+				op->Type = EOpType::SO_PARAMETER;
 
 				op->Parameter.Name = Node->Name;
 				bool bParseOk = FGuid::Parse(Node->UID, op->Parameter.UID);
 				check(bParseOk);
 				op->Parameter.Type = EParameterType::SkeletalMesh;
-				op->Parameter.DefaultValue.Set<FParamSkeletalMeshType>(nullptr);
+				op->Parameter.DefaultValue.Set<FParamSoftObjectType>(FParamSoftObjectType());
 
 				FirstPass.ParameterNodes.GenericParametersCache.Add(Node, op);
 			}
@@ -161,18 +199,21 @@ namespace UE::Mutable::Private
 			}
 		}
 
-		if (!Found)
-		{
-			// Generate the code for the ranges
-			for (int32 a = 0; a < Node->Ranges.Num(); ++a)
-			{
-				FRangeGenerationResult rangeResult;
-				GenerateRange(rangeResult, Options.GenericOptions, Node->Ranges[a]);
-				op->Ranges.Emplace(op.get(), rangeResult.sizeOp, rangeResult.rangeName, rangeResult.rangeUID);
-			}
-		}
+		Ptr<ASTOpObjectLoad> LoadOp = new ASTOpObjectLoad();
+		LoadOp->SoftObject = op;
 
-		Result.SkeletalMeshOp = op;
+		Result.SkeletalMeshOp = LoadOp;
+	}
+
+    void CodeGenerator::GenerateSkeletalMeshObject_Reference(FSkeletalMeshObjectGenerationResult& Result, const FSkeletalMeshGenerationOptions& Options, const NodeSkeletalMeshObjectReference* Node)
+	{
+		Ptr<ASTOpSoftObjectConstant> SoftObjectOp = new ASTOpSoftObjectConstant();
+		SoftObjectOp->ObjectId = Node->ObjectId;
+
+		Ptr<ASTOpObjectLoad> LoadOp = new ASTOpObjectLoad();
+		LoadOp->SoftObject = SoftObjectOp;
+
+		Result.SkeletalMeshOp = LoadOp;
 	}
 
 	void CodeGenerator::GenerateSkeletalMeshObject_Switch(FSkeletalMeshObjectGenerationResult& Result, const FSkeletalMeshGenerationOptions& Options, const NodeSkeletalMeshObjectSwitch* Node)
@@ -186,6 +227,9 @@ namespace UE::Mutable::Private
 		}
 
 		Ptr<ASTOpSwitch> SwitchOp = new ASTOpSwitch();
+
+		// TODO GMT Temporal hack. Once the SKM is created in Core this should be converted to HO_SWITCH
+		// TODO PERE Temporal hack. Once the SKM is created in Core this should be converted to HO_SWITCH
 		SwitchOp->Type = EOpType::SK_SWITCH;
 
 		// Variable value
@@ -217,5 +261,47 @@ namespace UE::Mutable::Private
 		}
 
 		Result.SkeletalMeshOp = SwitchOp;
+	}
+
+
+	void CodeGenerator::GenerateSkeletalMeshObject_Conditional(FSkeletalMeshObjectGenerationResult& Result, const FSkeletalMeshGenerationOptions& Options, const NodeSkeletalMeshObjectConditional* Node)
+	{
+		Ptr<ASTOpConditional> ConditionalOp = new ASTOpConditional();
+
+		// TODO GMT Temporal hack. Once the SKM is created in Core this should be converted to HO_CONDITIONAL
+		// TODO PERE Temporal hack. Once the SKM is created in Core this should be converted to HO_CONDITIONAL
+		ConditionalOp->type = EOpType::SK_CONDITIONAL;
+
+		// Condition
+		if (Node->Condition)
+		{
+			FBoolGenerationResult ConditionResult;
+			GenerateBool(ConditionResult, Options.GenericOptions, Node->Condition);
+			ConditionalOp->condition = ConditionResult.op;
+		}
+		else
+		{
+			// This argument is required
+			ConditionalOp->condition = GenerateMissingBoolCode(TEXT("Conditional Condition"), true, Node->GetMessageContext());
+		}
+
+		check(ConditionalOp->condition);
+
+		// Options
+		if (Node->True)
+		{
+			FSkeletalMeshObjectGenerationResult OptionResult;
+			GenerateSkeletalMeshObject(OptionResult, Options, Node->True);
+			ConditionalOp->yes = OptionResult.SkeletalMeshOp;
+		}
+
+		if (Node->False)
+		{
+			FSkeletalMeshObjectGenerationResult OptionResult;
+			GenerateSkeletalMeshObject(OptionResult, Options, Node->False);
+			ConditionalOp->no = OptionResult.SkeletalMeshOp;
+		}
+
+		Result.SkeletalMeshOp = ConditionalOp;
 	}
 }

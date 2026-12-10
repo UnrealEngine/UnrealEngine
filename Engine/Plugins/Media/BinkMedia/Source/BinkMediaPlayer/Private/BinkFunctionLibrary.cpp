@@ -1,4 +1,4 @@
-// Copyright Epic Games Tools LLC
+// (C)2026 Epic Games, Inc. All rights reserved
 //   Licenced under the Unreal Engine EULA 
 
 #include "BinkFunctionLibrary.h"
@@ -24,6 +24,7 @@ struct FBinkOverlayRenderJob
 	float ulx, uly, lrx, lry;
 	int   tonemap;
 	int   out_nits;
+	bool  bHDRColorsAreRec709;    // the player's "Bink HDR is Rec.709" setting
 };
 
 static void Bink_DrawOverlays_Internal(
@@ -45,12 +46,13 @@ static void Bink_DrawOverlays_Internal(
 
 		// Determine HDR tonemapping on the render thread where CVar reads are correct
 		int32 tonemap, out_nits;
-		BinkGetHDRSettings(tonemap, out_nits);
+		EBinkHDRColorConvert color_convert;
+		BinkGetHDRSettings(job.bHDRColorsAreRec709, tonemap, out_nits, color_convert);
 
 		// Overlay draws load (blend over) existing backbuffer content
 		job.BinkTextures->SetRenderTarget(BackBuffer.GetReference(), ERenderTargetLoadAction::ELoad);
 
-		job.BinkTextures->SetHDRSettings(tonemap, 1.0f, out_nits);
+		job.BinkTextures->SetHDRSettings(tonemap, 1.0f, out_nits, color_convert);
 		job.BinkTextures->SetAlphaSettings(1.0f, 0);
 		job.BinkTextures->SetDrawPosition(job.ulx, job.uly, job.lrx, job.lry);
 
@@ -82,7 +84,7 @@ void UBinkFunctionLibrary::Bink_DrawOverlays()
 		FBinkTextures* tex = job.Player ? job.Player->bink_textures : nullptr;
 		if (tex)
 		{
-			RenderJobs.Add({ tex, job.ulx, job.uly, job.lrx, job.lry, 0, 80 });
+			RenderJobs.Add({ tex, job.ulx, job.uly, job.lrx, job.lry, 0, 80, job.Player->bHDRColorsAreRec709 != 0 });
 		}
 	}
 

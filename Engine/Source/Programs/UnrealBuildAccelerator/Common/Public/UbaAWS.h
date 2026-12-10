@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -64,6 +65,10 @@ namespace uba
 
 		bool QueryToken(Logger& logger, const tchar* rootDir)
 		{
+			if (m_queryTokenCalled)
+				return m_provider != nullptr;
+			m_queryTokenCalled = true;
+
 			for (auto& provider : g_providers)
 			{
 				if (IsNotCloud(logger, rootDir, provider.name))
@@ -258,6 +263,7 @@ namespace uba
 		TString m_availabilityZone;
 		std::string m_tokenString;
 		const Provider* m_provider = nullptr;
+		bool m_queryTokenCalled = false;
 		bool m_isSpot = false;
 		bool m_isAutoscaling = false;
 	};

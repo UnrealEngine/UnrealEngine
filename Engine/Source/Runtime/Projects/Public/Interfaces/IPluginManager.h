@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -556,6 +557,22 @@ public:
 	virtual bool MountExplicitlyLoadedPlugin(const FString& PluginName, ELoadingPhase::Type MaxLoadingPhase = ELoadingPhase::Max) = 0;
 	virtual bool MountExplicitlyLoadedPlugin_FromFileName(const FString& PluginFileName) = 0;
 	virtual bool MountExplicitlyLoadedPlugin_FromDescriptor(const FPluginReferenceDescriptor& PluginDescriptor) = 0;
+
+	/**
+	 * Marks an already-discovered code-only plugin as enabled for this process, bypassing the normal
+	 * ConfigureEnabledPlugins pass and its TargetAllowList filtering. Intended for curated boots that skip
+	 * plugin configuration (e.g. UnrealConsole's) but still need a specific plugin's runtime services.
+	 *
+	 * Does not mount the plugin or load its modules — callers still LoadModule() what they need, and the
+	 * plugin's Binaries directory is registered so those loads can resolve in modular builds. Rejects plugins
+	 * that declare no modules, that can contain content or Verse (enabling one without registering its mount
+	 * point would expose unresolvable asset paths — use MountExplicitlyLoadedPlugin for those), those the
+	 * platform disables at runtime, and in modular builds those declaring an incompatible EngineVersion. Logs
+	 * an error on every rejection.
+	 *
+	 * @return true if the plugin was found, passed the above checks, and was marked enabled.
+	 */
+	virtual bool EnableSingleDiscoveredCodePlugin(const FString& PluginName) = 0;
 
 	/**
 	 * Start loading localization data for an explicitly loaded plugin that has previously been mounted via one of the MountExplicitlyLoadedPlugin functions.

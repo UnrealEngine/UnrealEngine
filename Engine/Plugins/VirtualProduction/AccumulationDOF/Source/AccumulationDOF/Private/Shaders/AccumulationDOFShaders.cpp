@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "AccumulationDOFShaders.h"
 
@@ -67,7 +68,7 @@ void AccumulateSample(
 	FRDGTextureRef OutputRDG = GraphBuilder.RegisterExternalTexture(CreateRenderTarget(OutputTexture, TEXT("AccumOutput")));
 
 	// Get shaders
-	FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(GMaxRHIFeatureLevel);
+	FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(GMaxRHIShaderPlatform);
 	TShaderMapRef<FAccumulationDOFAccumulateVS> VertexShader(GlobalShaderMap);
 	TShaderMapRef<FAccumulationDOFAccumulatePS> PixelShader(GlobalShaderMap);
 
@@ -182,7 +183,7 @@ void NormalizeAccumulation(
 	FRDGTextureRef OutputRDG = GraphBuilder.RegisterExternalTexture(CreateRenderTarget(OutputTexture, TEXT("NormalizeOutput")));
 
 	// Get shaders
-	FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(GMaxRHIFeatureLevel);
+	FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(GMaxRHIShaderPlatform);
 	TShaderMapRef<FAccumulationDOFNormalizeVS> VertexShader(GlobalShaderMap);
 	TShaderMapRef<FAccumulationDOFNormalizePS> PixelShader(GlobalShaderMap);
 
@@ -270,7 +271,7 @@ void CopyTexture(
 	FRDGTextureRef SourceRDG = GraphBuilder.RegisterExternalTexture(CreateRenderTarget(SourceTexture, TEXT("CopySource")));
 	FRDGTextureRef OutputRDG = GraphBuilder.RegisterExternalTexture(CreateRenderTarget(OutputTexture, TEXT("CopyOutput")));
 
-	FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(GMaxRHIFeatureLevel);
+	FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(GMaxRHIShaderPlatform);
 	TShaderMapRef<FAccumulationDOFCopyPS> PixelShader(GlobalShaderMap);
 
 	FAccumulationDOFCopyPS::FParameters* PassParameters = GraphBuilder.AllocParameters<FAccumulationDOFCopyPS::FParameters>();
@@ -337,7 +338,7 @@ void CopyCropped(
 	FRDGTextureRef SourceRDG = GraphBuilder.RegisterExternalTexture(CreateRenderTarget(SourceTexture, TEXT("CropSource")));
 	FRDGTextureRef OutputRDG = GraphBuilder.RegisterExternalTexture(CreateRenderTarget(OutputTexture, TEXT("CropOutput")));
 
-	FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(GMaxRHIFeatureLevel);
+	FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(GMaxRHIShaderPlatform);
 	TShaderMapRef<FAccumulationDOFCopyPS> PixelShader(GlobalShaderMap);
 
 	FAccumulationDOFCopyPS::FParameters* PassParameters = GraphBuilder.AllocParameters<FAccumulationDOFCopyPS::FParameters>();
@@ -414,7 +415,7 @@ void ApplyMedianFilter(
 	FRDGTextureRef OutputRDG = GraphBuilder.RegisterExternalTexture(CreateRenderTarget(OutputTexture, TEXT("MedianOutput")));
 
 	// Get shaders
-	FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(GMaxRHIFeatureLevel);
+	FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(GMaxRHIShaderPlatform);
 	TShaderMapRef<FAccumulationDOFMedianVS> VertexShader(GlobalShaderMap);
 	TShaderMapRef<FAccumulationDOFMedianPS> PixelShader(GlobalShaderMap);
 
@@ -478,7 +479,7 @@ void InjectToSceneColor(
 	check(OutputRDG);
 
 	// Get shaders
-	FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(GMaxRHIFeatureLevel);
+	FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(GMaxRHIShaderPlatform);
 	TShaderMapRef<FAccumulationDOFInjectVS> VertexShader(GlobalShaderMap);
 	TShaderMapRef<FAccumulationDOFInjectPS> PixelShader(GlobalShaderMap);
 
@@ -662,7 +663,7 @@ void ApplyLateralCA(
 	FRDGTextureRef OutputRDG = GraphBuilder.RegisterExternalTexture(CreateRenderTarget(OutputTexture, TEXT("LateralCAOutput")));
 
 	// Get shaders
-	FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(GMaxRHIFeatureLevel);
+	FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(GMaxRHIShaderPlatform);
 	TShaderMapRef<FAccumulationDOFLateralCAVS> VertexShader(GlobalShaderMap);
 	TShaderMapRef<FAccumulationDOFLateralCAPS> PixelShader(GlobalShaderMap);
 

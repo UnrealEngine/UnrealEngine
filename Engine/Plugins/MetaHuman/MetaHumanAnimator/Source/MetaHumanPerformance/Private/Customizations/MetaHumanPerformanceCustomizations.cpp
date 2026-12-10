@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "MetaHumanPerformanceCustomizations.h"
 #include "MetaHumanPerformance.h"
@@ -6,15 +7,25 @@
 #include "SMetaHumanCameraCombo.h"
 #include "FrameRangeArrayBuilder.h"
 #include "AudioDrivenAnimationMood.h"
+#include "CaptureData.h"
 
 #include "DetailLayoutBuilder.h"
+#include "DetailCategoryBuilder.h"
+#include "DetailWidgetRow.h"
 #include "Animation/Skeleton.h"
 #include "Engine/SkeletalMesh.h"
 #include "HAL/IConsoleManager.h"
 #include "Widgets/Input/SCheckBox.h"
 #include "Widgets/Input/SButton.h"
+#include "Widgets/Images/SImage.h"
+#include "Widgets/Layout/SBorder.h"
+#include "SWarningOrErrorBox.h"
 #include "Misc/MessageDialog.h"
 #include "PropertyRestriction.h"
+#include "Editor.h"
+#include "Subsystems/AssetEditorSubsystem.h"
+#include "Styling/AppStyle.h"
+#include "Styling/StyleColors.h"
 
 #include "IDetailGroup.h"
 
@@ -200,7 +211,62 @@ void AddInvertedBooleanProperty(UMetaHumanPerformance* InPerformance, TSharedRef
 		];
 }
 
+// A warning banner shown in the Performance details when the linked footage has a suspicious
+// frame rate. It explains the problem and offers a one-click jump to the Capture Data to fix it.
+// It lives in the always-present "Data" category so its live visibility can hide the row cleanly
+// when nothing is wrong, without leaving an empty category header. It appears whether or not the
+// Process button is enabled, which matters most when the button is disabled: there, a bad rate
+// would otherwise surface only as an unexplained invalid processing range.
+void AddSuspiciousFrameRateBanner(IDetailLayoutBuilder& InDetailBuilder, UMetaHumanPerformance* InPerformance)
+{
+	const TWeakObjectPtr<UMetaHumanPerformance> WeakPerformance = InPerformance;
+
+	auto HasSuspiciousRate = [WeakPerformance]()
+	{
+		const TStrongObjectPtr<UMetaHumanPerformance> Performance = WeakPerformance.Pin();
+		return Performance.IsValid() && Performance->FootageCaptureData && Performance->FootageCaptureData->HasSuspiciousFrameRate();
+	};
+
+	IDetailCategoryBuilder& DataCategory = InDetailBuilder.EditCategory(TEXT("Data"));
+
+	DataCategory.AddCustomRow(LOCTEXT("SuspiciousFrameRateBannerFilter", "Frame Rate Warning"))
+		.Visibility(
+			TAttribute<EVisibility>::CreateLambda(
+				[HasSuspiciousRate]()
+				{
+					return HasSuspiciousRate() ? EVisibility::Visible : EVisibility::Collapsed;
+				}
+			)
+		)
+		.WholeRowContent()
+		[
+			SNew(SWarningOrErrorBox)
+				.MessageStyle(EMessageStyle::Warning)
+				.Message(LOCTEXT("SuspiciousFrameRateBannerText", "This Capture Data's frame rate looks implausible. The timeline and tracks below may look wrong or be missing until it's corrected."))
+				[
+					SNew(SButton)
+						.Text(LOCTEXT("OpenCaptureDataButton", "Open Capture Data"))
+						.ToolTipText(LOCTEXT("OpenCaptureDataButtonTooltip", "Open the Capture Data asset to set the correct frame rate."))
+						.OnClicked_Lambda(
+							[WeakPerformance]()
+							{
+								const TStrongObjectPtr<UMetaHumanPerformance> Performance = WeakPerformance.Pin();
+
+								if (Performance.IsValid())
+								{
+									if (Performance->FootageCaptureData)
+									{
+										GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->OpenEditorForAsset(Performance->FootageCaptureData);
+									}
+								}
+								return FReply::Handled();
+							}
+						)
+				]
+		];
 }
+
+} // namespace UE::MetaHuman::Private
 
 TSharedRef<IDetailCustomization> FMetaHumanPerformanceCustomization::MakeInstance()
 {
@@ -222,6 +288,8 @@ void FMetaHumanPerformanceCustomization::CustomizeDetails(IDetailLayoutBuilder& 
 	{
 		return;
 	}
+
+	AddSuspiciousFrameRateBanner(InDetailBuilder, Performance);
 
 	TSharedPtr<SWidget> NameWidget;
 	TSharedPtr<SWidget> ValueWidget;
@@ -386,7 +454,12 @@ void FMetaHumanPerformanceCustomization::CustomizeDetails(IDetailLayoutBuilder& 
 
 	TSharedRef<IPropertyHandle> FaceTrackingProperty = InDetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UMetaHumanPerformance, bFaceTracking));
 	TSharedRef<IPropertyHandle> BodyTrackingProperty = InDetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UMetaHumanPerformance, bBodyTracking));
+	TSharedRef<IPropertyHandle> AutoBodyHeightProperty = InDetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UMetaHumanPerformance, bAutoBodyHeight));
 	TSharedRef<IPropertyHandle> BodyHeightProperty = InDetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UMetaHumanPerformance, BodyHeight));
+	TSharedRef<IPropertyHandle> BodyDetectionConfidenceProperty = InDetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UMetaHumanPerformance, BodyDetectionConfidence));
+	TSharedRef<IPropertyHandle> BodyTrackingConfidenceProperty = InDetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UMetaHumanPerformance, BodyTrackingConfidence));
+	TSharedRef<IPropertyHandle> EnableFootLockingProperty = InDetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UMetaHumanPerformance, bEnableFootLocking));
+	TSharedRef<IPropertyHandle> EnableTiltCorrectionProperty = InDetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UMetaHumanPerformance, bEnableTiltCorrection));
 
 	InDetailBuilder.HideProperty(FaceTrackingProperty);
 	InDetailBuilder.HideProperty(BodyTrackingProperty);
@@ -516,8 +589,6 @@ void FMetaHumanPerformanceCustomization::CustomizeDetails(IDetailLayoutBuilder& 
 						.Text(LOCTEXT("BodyTracking", "Body Tracking"))
 					]
 				];
-			TSharedRef<IPropertyHandle> AutoBodyHeightProperty = InDetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UMetaHumanPerformance, bAutoBodyHeight));
-			
 
 			IDetailPropertyRow& AutoBodyHeightRow = BodyTrackingGroup.AddPropertyRow(AutoBodyHeightProperty);
 			IDetailPropertyRow& BodyHeightRow = BodyTrackingGroup.AddPropertyRow(BodyHeightProperty);
@@ -527,14 +598,15 @@ void FMetaHumanPerformanceCustomization::CustomizeDetails(IDetailLayoutBuilder& 
 			BodyTrackingGroup.AddPropertyRow(
 				InDetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UMetaHumanPerformance, bEnableFootLocking)));
 
+			BodyTrackingGroup.AddPropertyRow(
+				InDetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UMetaHumanPerformance, bEnableTiltCorrection)));
+
 			IDetailGroup& BodyAdvancedGroup = BodyTrackingGroup.AddGroup(
 				TEXT("Advanced"), LOCTEXT("Advanced", "Advanced"), false);
 
-			BodyAdvancedGroup.AddPropertyRow(
-				InDetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UMetaHumanPerformance, BodyDetectionConfidence)));
+			BodyAdvancedGroup.AddPropertyRow(BodyDetectionConfidenceProperty);
 
-			BodyAdvancedGroup.AddPropertyRow(
-				InDetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UMetaHumanPerformance, BodyTrackingConfidence)));
+			BodyAdvancedGroup.AddPropertyRow(BodyTrackingConfidenceProperty);
 
 
 		}
@@ -565,39 +637,58 @@ void FMetaHumanPerformanceCustomization::CustomizeDetails(IDetailLayoutBuilder& 
 																 *NeutralPoseCalibrationFrameRow,
 																 *NeutralPoseCalibrationAlphaRow,
 																 *NeutralPoseCalibrationCurvesRow);
-
-		IDetailPropertyRow* BodyHeightRow = InDetailBuilder.EditDefaultProperty(BodyHeightProperty);
-		check(BodyHeightRow);
-		BodyHeightRow->EditCondition(false, {});
-		BodyHeightRow->EditConditionHides(true);
 	}
 
-	TSharedRef<IPropertyHandle> ShowSkeletonProperty = InDetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UMetaHumanPerformance, bShowSkeleton));
-	IDetailPropertyRow* ShowSkeletonRow = InDetailBuilder.EditDefaultProperty(ShowSkeletonProperty);
-	check(ShowSkeletonRow);
+	TSharedRef<IPropertyHandle> ShowBodyProperty = InDetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UMetaHumanPerformance, bShowBody));
+	IDetailPropertyRow* ShowBodyRow = InDetailBuilder.EditDefaultProperty(ShowBodyProperty);
+	check(ShowBodyRow);
 
-	TSharedRef<IPropertyHandle> SkeletonOffsetProperty = InDetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UMetaHumanPerformance, SkeletonOffset));
-	IDetailPropertyRow* SkeletonOffsetRow = InDetailBuilder.EditDefaultProperty(SkeletonOffsetProperty);
-	check(SkeletonOffsetRow);
+	TSharedRef<IPropertyHandle> BodyOffsetProperty = InDetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UMetaHumanPerformance, BodyOffset));
+	IDetailPropertyRow* BodyOffsetRow = InDetailBuilder.EditDefaultProperty(BodyOffsetProperty);
+	check(BodyOffsetRow);
 
-	TSharedRef<IPropertyHandle> SkeletonColorProperty = InDetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UMetaHumanPerformance, SkeletonColor));
-	IDetailPropertyRow* SkeletonColorRow = InDetailBuilder.EditDefaultProperty(SkeletonColorProperty);
-	check(SkeletonColorRow);
+	TSharedRef<IPropertyHandle> BodyColorProperty = InDetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UMetaHumanPerformance, BodyColor));
+	IDetailPropertyRow* BodyColorRow = InDetailBuilder.EditDefaultProperty(BodyColorProperty);
+	check(BodyColorRow);
 
-	ShowSkeletonRow->Visibility(TAttribute<EVisibility>::CreateLambda([Performance]
+	ShowBodyRow->Visibility(TAttribute<EVisibility>::CreateLambda([Performance]
 		{
 			return Performance->InputType == EDataInputType::MonoFootage && Performance->bBodyTracking && IModularFeatures::Get().IsModularFeatureAvailable(IMetaHumanBodyTrackerInterface::GetModularFeatureName()) ? EVisibility::Visible : EVisibility::Collapsed;
 		}));
 
-	SkeletonOffsetRow->Visibility(TAttribute<EVisibility>::CreateLambda([Performance]
+	BodyOffsetRow->Visibility(TAttribute<EVisibility>::CreateLambda([Performance]
 		{
 			return Performance->InputType == EDataInputType::MonoFootage && Performance->bBodyTracking && IModularFeatures::Get().IsModularFeatureAvailable(IMetaHumanBodyTrackerInterface::GetModularFeatureName()) ? EVisibility::Visible : EVisibility::Collapsed;
 		}));
 
-	SkeletonColorRow->Visibility(TAttribute<EVisibility>::CreateLambda([Performance]
+	BodyColorRow->Visibility(TAttribute<EVisibility>::CreateLambda([Performance]
 		{
 			return Performance->InputType == EDataInputType::MonoFootage && Performance->bBodyTracking && IModularFeatures::Get().IsModularFeatureAvailable(IMetaHumanBodyTrackerInterface::GetModularFeatureName()) ? EVisibility::Visible : EVisibility::Collapsed;
 		}));
+
+	if (Performance->InputType != EDataInputType::MonoFootage || !IModularFeatures::Get().IsModularFeatureAvailable(IMetaHumanBodyTrackerInterface::GetModularFeatureName()))
+	{
+		IDetailPropertyRow* AutoBodyHeightRow = InDetailBuilder.EditDefaultProperty(AutoBodyHeightProperty);
+		IDetailPropertyRow* BodyHeightRow = InDetailBuilder.EditDefaultProperty(BodyHeightProperty);
+		IDetailPropertyRow* BodyDetectionConfidenceRow = InDetailBuilder.EditDefaultProperty(BodyDetectionConfidenceProperty);
+		IDetailPropertyRow* BodyTrackingConfidenceRow = InDetailBuilder.EditDefaultProperty(BodyTrackingConfidenceProperty);
+		IDetailPropertyRow* EnableFootLockingRow = InDetailBuilder.EditDefaultProperty(EnableFootLockingProperty);
+		IDetailPropertyRow* EnableTiltCorrectionRow = InDetailBuilder.EditDefaultProperty(EnableTiltCorrectionProperty);
+
+		check(AutoBodyHeightRow);
+		check(BodyHeightRow);
+		check(BodyDetectionConfidenceRow);
+		check(BodyTrackingConfidenceRow);
+		check(EnableFootLockingRow);
+		check(EnableTiltCorrectionRow);
+
+		AutoBodyHeightRow->Visibility(EVisibility::Collapsed);
+		BodyHeightRow->Visibility(EVisibility::Collapsed);
+		BodyDetectionConfidenceRow->Visibility(EVisibility::Collapsed);
+		BodyTrackingConfidenceRow->Visibility(EVisibility::Collapsed);
+		EnableFootLockingRow->Visibility(EVisibility::Collapsed);
+		EnableTiltCorrectionRow->Visibility(EVisibility::Collapsed);
+	}
 
 	if (IModularFeatures::Get().IsModularFeatureAvailable(IMetaHumanBodyTrackerInterface::GetModularFeatureName()))
 	{

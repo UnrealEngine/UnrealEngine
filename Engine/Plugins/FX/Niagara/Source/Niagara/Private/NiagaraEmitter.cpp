@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 
 #include "NiagaraEmitter.h"
@@ -521,7 +522,16 @@ void UNiagaraEmitter::Serialize(FArchive& Ar)
 	
 #endif
 	Super::Serialize(Ar);
-	
+
+#if STATS
+	if (Ar.IsLoading() && Ar.IsTransacting())
+	{
+		for (FVersionedNiagaraEmitterData& Data : VersionData)
+		{
+			Data.StatDatabase.Init();
+		}
+	}
+#endif
 
 	Ar.UsingCustomVersion(FNiagaraCustomVersion::GUID);
 	Ar.UsingCustomVersion(FUE5MainStreamObjectVersion::GUID);
@@ -1209,6 +1219,63 @@ void UNiagaraEmitter::PostEditChangeProperty(FPropertyChangedEvent& PropertyChan
 	OnPropertiesChangedDelegate.Broadcast();
 }
 
+void UNiagaraEmitter::PreEditUndo()
+{
+	Super::PreEditUndo();
+
+	// Undo and redo can replace anything RebindNotifications binds, so PostEditUndo unbinds what was bound here and binds what remains.
+	NotificationSourcesBeforeUndo.Reset();
+	for (const FVersionedNiagaraEmitterData& EmitterData : VersionData)
+	{
+		NotificationSourcesBeforeUndo.Append({ EmitterData.GraphSource.Get(), EmitterData.EmitterSpawnScriptProps.Script.Get(), EmitterData.EmitterUpdateScriptProps.Script.Get(), EmitterData.SpawnScriptProps.Script.Get(), EmitterData.UpdateScriptProps.Script.Get(), EmitterData.EditorData.Get() });
+		for (const FNiagaraEventScriptProperties& EventScriptProperties : EmitterData.EventHandlerScriptProps)
+		{
+			NotificationSourcesBeforeUndo.Add(EventScriptProperties.Script.Get());
+		}
+		for (UNiagaraSimulationStageBase* SimulationStage : EmitterData.SimulationStages)
+		{
+			if (SimulationStage)
+			{
+				NotificationSourcesBeforeUndo.Append({ SimulationStage, SimulationStage->Script.Get() });
+			}
+		}
+		for (UNiagaraRendererProperties* Renderer : EmitterData.RendererProperties)
+		{
+			NotificationSourcesBeforeUndo.Add(Renderer);		}
+	}
+}
+
+void UNiagaraEmitter::PostEditUndo()
+{
+	for (const TWeakObjectPtr<UObject>& NotificationSourcePtr : NotificationSourcesBeforeUndo)
+	{
+		UObject* NotificationSource = NotificationSourcePtr.Get();
+		if (UNiagaraScriptSourceBase* GraphSource = Cast<UNiagaraScriptSourceBase>(NotificationSource))
+		{
+			GraphSource->OnChanged().RemoveAll(this);
+		}
+		else if (UNiagaraScript* Script = Cast<UNiagaraScript>(NotificationSource))
+		{
+			Script->RapidIterationParameters.RemoveAllOnChangedHandlers(this);
+		}
+		else if (UNiagaraSimulationStageBase* SimulationStage = Cast<UNiagaraSimulationStageBase>(NotificationSource))
+		{
+			SimulationStage->OnChanged().RemoveAll(this);
+		}
+		else if (UNiagaraRendererProperties* Renderer = Cast<UNiagaraRendererProperties>(NotificationSource))
+		{
+			Renderer->OnChanged().RemoveAll(this);
+		}
+		else if (UNiagaraEditorDataBase* EditorDataBase = Cast<UNiagaraEditorDataBase>(NotificationSource))
+		{
+			EditorDataBase->OnPersistentDataChanged().RemoveAll(this);
+		}
+	}
+	NotificationSourcesBeforeUndo.Reset();
+	RebindNotifications();
+	Super::PostEditUndo();
+}
+
 void UNiagaraEmitter::PostEditChangeVersionedProperty(FPropertyChangedEvent& PropertyChangedEvent, const FGuid& Version)
 {
 	Super::PostEditChangeProperty(PropertyChangedEvent);
@@ -1231,10 +1298,11 @@ void UNiagaraEmitter::PostEditChangeVersionedProperty(FPropertyChangedEvent& Pro
 	{
 		ENiagaraInterpolatedSpawnMode ScriptInterpolationMode = EmitterData->SpawnScriptProps.Script->GetComputedVMCompilationId().InterpolatedSpawnMode;
 		ENiagaraInterpolatedSpawnMode EmitterInterpolationMode = EmitterData->InterpolatedSpawnMode;
-		if (EmitterInterpolationMode != ScriptInterpolationMode)
+		const ENiagaraScriptUsage ExpectedSpawnUsage = EmitterData->UsesInterpolatedSpawning() ? ENiagaraScriptUsage::ParticleSpawnScriptInterpolated : ENiagaraScriptUsage::ParticleSpawnScript;
+		if (EmitterInterpolationMode != ScriptInterpolationMode || EmitterData->SpawnScriptProps.Script->GetUsage() != ExpectedSpawnUsage)
 		{
 			//Recompile spawn script if we've altered the interpolated spawn property.
-			EmitterData->SpawnScriptProps.Script->SetUsage(EmitterData->UsesInterpolatedSpawning() ? ENiagaraScriptUsage::ParticleSpawnScriptInterpolated : ENiagaraScriptUsage::ParticleSpawnScript);
+			EmitterData->SpawnScriptProps.Script->SetUsage(ExpectedSpawnUsage);
 			UE_LOGF(LogNiagara, Log, "Updating script usage: Script->IsInterpolatdSpawn %d Emitter->bInterpolatedSpawning %d", (int32)EmitterData->SpawnScriptProps.Script->IsInterpolatedParticleSpawnScript(), EmitterData->UsesInterpolatedSpawning());
 			if (EmitterData->GraphSource != nullptr)
 			{
@@ -2352,7 +2420,7 @@ void FVersionedNiagaraEmitterData::OnPostCompile(const UNiagaraEmitter& InEmitte
 	}
 
 	RuntimeEstimation.RuntimeAllocations.Empty();
-	RuntimeEstimation.AllocationEstimate = 0;
+	RuntimeEstimation.AllocationEstimate.store(0, std::memory_order_relaxed);
 	RuntimeEstimation.SetIsEstimationDirty(false);
 #if STATS
 	StatDatabase.Init();
@@ -3158,7 +3226,8 @@ void UNiagaraEmitter::RemoveRenderer(UNiagaraRendererProperties* Renderer, FGuid
 {
 	FNiagaraSystemUpdateContext UpdateContext;
 	UpdateContext.SetDestroyOnAdd(true);
-	if (UNiagaraSystem* Owner = GetTypedOuter<UNiagaraSystem>())
+	UNiagaraSystem* Owner = GetTypedOuter<UNiagaraSystem>();
+	if (Owner)
 	{
 		UpdateContext.Add(Owner, true);
 	}
@@ -3172,6 +3241,11 @@ void UNiagaraEmitter::RemoveRenderer(UNiagaraRendererProperties* Renderer, FGuid
 	OnRenderersChangedDelegate.Broadcast();
 #endif
 	EmitterData->RebuildRendererBindings(*this);
+
+	if (Owner)
+	{
+		Owner->ComputeRenderersDrawOrder();
+	}
 }
 
 void UNiagaraEmitter::MoveRenderer(UNiagaraRendererProperties* Renderer, int32 NewIndex, FGuid EmitterVersion)
@@ -3185,7 +3259,8 @@ void UNiagaraEmitter::MoveRenderer(UNiagaraRendererProperties* Renderer, int32 N
 	
 	FNiagaraSystemUpdateContext UpdateContext;
 	UpdateContext.SetDestroyOnAdd(true);
-	if (UNiagaraSystem* Owner = GetTypedOuter<UNiagaraSystem>())
+	UNiagaraSystem* Owner = GetTypedOuter<UNiagaraSystem>();
+	if (Owner)
 	{
 		UpdateContext.Add(Owner, true);
 	}
@@ -3198,6 +3273,11 @@ void UNiagaraEmitter::MoveRenderer(UNiagaraRendererProperties* Renderer, int32 N
 	OnRenderersChangedDelegate.Broadcast();
 #endif
 	EmitterData->RebuildRendererBindings(*this);
+
+	if (Owner)
+	{
+		Owner->ComputeRenderersDrawOrder();
+	}
 }
 
 FNiagaraEventScriptProperties* FVersionedNiagaraEmitterData::GetEventHandlerByIdUnsafe(FGuid ScriptUsageId)
@@ -3421,7 +3501,7 @@ void FVersionedNiagaraEmitterData::ClearRuntimeAllocationEstimate(uint64 ReportH
 	FScopeLock Lock(RuntimeEstimation.GetCriticalSection());
 	if (ReportHandle == INDEX_NONE)
 	{
-		RuntimeEstimation.AllocationEstimate = 0;
+		RuntimeEstimation.AllocationEstimate.store(0, std::memory_order_relaxed);
 		RuntimeEstimation.RuntimeAllocations.Empty();
 		RuntimeEstimation.SetIsEstimationDirty(true);
 	}
@@ -3464,7 +3544,7 @@ int32 FVersionedNiagaraEmitterData::GetMaxParticleCountEstimate()
 	{
 		FScopeLock lock(RuntimeEstimation.GetCriticalSection());
 		int32 EstimationCount = RuntimeEstimation.RuntimeAllocations.Num();
-		RuntimeEstimation.AllocationEstimate = 0;
+		RuntimeEstimation.AllocationEstimate.store(0, std::memory_order_relaxed);
 		if (EstimationCount > 0)
 		{
 			RuntimeEstimation.RuntimeAllocations.ValueSort(TGreater<int32>());
@@ -3474,7 +3554,7 @@ int32 FVersionedNiagaraEmitterData::GetMaxParticleCountEstimate()
 				if (i >= (EstimationCount - 1) / 2)
 				{
 					// to prevent overallocation from outliers we take the median instead of the global max
-					RuntimeEstimation.AllocationEstimate = pair.Value;
+					RuntimeEstimation.AllocationEstimate.store(pair.Value, std::memory_order_relaxed);
 					break;
 				}
 				i++;
@@ -3482,7 +3562,7 @@ int32 FVersionedNiagaraEmitterData::GetMaxParticleCountEstimate()
 			RuntimeEstimation.SetIsEstimationDirty(false);
 		}
 	}
-	return RuntimeEstimation.AllocationEstimate;
+	return RuntimeEstimation.AllocationEstimate.load(std::memory_order_relaxed);
 }
 
 FMemoryRuntimeEstimation::FMemoryRuntimeEstimation()
@@ -3767,7 +3847,7 @@ void UNiagaraEmitter::ResolveScalabilitySettings()
 		}
 
 		// Clear out any allocation estimates as changing scalability could change the max spawn count
-		if (EmitterData.RuntimeEstimation.AllocationEstimate > 0)
+		if (EmitterData.RuntimeEstimation.AllocationEstimate.load(std::memory_order_relaxed) > 0)
 		{
 			EmitterData.ClearRuntimeAllocationEstimate(INDEX_NONE);
 		}

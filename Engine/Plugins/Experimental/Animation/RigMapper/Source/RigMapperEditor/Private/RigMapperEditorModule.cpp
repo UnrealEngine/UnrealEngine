@@ -1,8 +1,13 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "RigMapperEditorModule.h"
 
+#include "RigMapperAssetService.h"
+#include "RigMapperAuthoringSubsystem.h"
 #include "RigMapperDefinition.h"
+#include "RigMapperDefinitionService.h"
+#include "RigMapperGraphService.h"
 #include "RigMapperDefinitionAssetTypeActions.h"
 #include "RigMapperGraph/RigMapperDefinitionEditorGraphSchema.h"
 #include "RigMapperLinkedDefinitionsAssetTypeActions.h"
@@ -25,34 +30,100 @@
 #include "RigMapperGraph/RigMapperDefinitionEditorGraph.h"
 #include "RigMapperGraph/RigMapperDefinitionEditorGraphNode.h"
 #include "RigMapperGraph/RigMapperGraphCommands.h"
-#include "RigMapperGraph/SRigMapperDefinitionGraphEditor.h"
-#include "RigMapperGraph/SRigMapperValidationBanner.h"
 #include "RigMapperDefinitionEditorToolkit.h"
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/Paths.h"
 #include "ScopedTransaction.h"
-#include "IContentBrowserSingleton.h"
-#include "ContentBrowserModule.h"
+#include "RigMapperEditorLog.h"
+#include "RigMapperEditorGraphUtils.h"
+#include "UObject/ObjectSaveContext.h"
+#include "UObject/UObjectGlobals.h"
 #include "Engine/SkeletalMesh.h"
-#include "Animation/AnimCurveMetadata.h"
-#include "ControlRig.h"
-#include "ControlRigBlueprintLegacy.h"
 #include "Framework/Notifications/NotificationManager.h"
 #include "Widgets/Notifications/SNotificationList.h"
-#include "Widgets/Input/SCheckBox.h"
+#include "Widgets/Images/SImage.h"
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Layout/SBorder.h"
 #include "Widgets/Text/STextBlock.h"
 #include "Widgets/SBoxPanel.h"
+#include "Widgets/Docking/SDockTab.h"
+#include "Styling/AppStyle.h"
+#include "WorkspaceMenuStructureModule.h"
+#include "WorkspaceMenuStructure.h"
+
+#include "CrossRig/RigMapperAuthoringSetupResolver.h"
+#include "CrossRig/SRigMapperCrossRigLauncher.h"
+#include "CrossRig/SRigMapperCurveImportPicker.h"
+
+namespace UE::RigMapper::EditorModule::Private
+{
+	// Registered in StartupModule; removed in ShutdownModule.
+	static FDelegateHandle GDefinitionPreSaveHandle;
+
+	/**
+	 * Apply an out-of-sync editor graph before ANY save path persists the definition - Save All,
+	 * content-browser save, autosave or an AI host save, not only the toolkit's own Save button.
+	 * The definition is what gets serialized; an unapplied graph would otherwise be persisted while
+	 * the definition stays stale. Cooking and procedural saves are left alone: WITH_EDITORONLY_DATA
+	 * graphs are absent there, and procedural passes must not mutate content.
+	 */
+	static void ApplyGraphBeforeDefinitionSave(UObject* InObject, FObjectPreSaveContext InSaveContext)
+	{
+		if (!InObject || InObject->HasAnyFlags(RF_ClassDefaultObject | RF_ArchetypeObject))
+		{
+			return;
+		}
+		if (InSaveContext.IsCooking() || InSaveContext.IsProceduralSave())
+		{
+			return;
+		}
+		URigMapperDefinition* Definition = Cast<URigMapperDefinition>(InObject);
+		if (!Definition)
+		{
+			return;
+		}
+		URigMapperDefinitionEditorGraph* Graph = UE::RigMapper::EditorGraph::FindInitializedGraph(Definition);
+		if (!Graph || !Graph->IsDefinitionOutOfSync())
+		{
+			return;
+		}
+		// Kept in the saved flag, so a reload does not rebuild the graph from the restored definition.
+		Graph->RecordRestoredDefinitionConflict();
+		if (Graph->HasSyncConflictWithDefinition())
+		{
+			UE_LOGF(LogRigMapperEditor, Warning,
+				"Skipped applying the unapplied RigMapper graph of %ls during save: the definition also changed outside the graph. Resolve the conflict before saving.",
+				*Definition->GetPathName());
+			return;
+		}
+		Graph->ApplyToDefinition();
+		Definition->InvalidateCache();
+	}
+}
+
+namespace UE::RigMapper::Editor::Private
+{
+	static FRigMapperDefinitionEditorToolkit* FindDefinitionToolkit(UAssetEditorSubsystem* /*InAssetEditorSubsystem*/, URigMapperDefinition* InDefinition)
+	{
+		return UE::RigMapper::EditorGraph::FindDefinitionToolkit(InDefinition);
+	}
+}
 
 const FName FRigMapperEditorModule::AppIdentifier("RigMapperEditorApp");
 
 const FName FRigMapperEditorModule::MessageLogIdentifier("RigMapperEditor");
 
+const FName FRigMapperEditorModule::CrossRigLauncherTabId("RigMapperCrossRigLauncher");
+
 #define LOCTEXT_NAMESPACE "RigMapperEditorModule"
 
 void FRigMapperEditorModule::StartupModule()
 {
+	AssetServiceToolsetRegistration.Emplace(URigMapperAssetService::StaticClass());
+	DefinitionServiceToolsetRegistration.Emplace(URigMapperDefinitionService::StaticClass());
+	GraphServiceToolsetRegistration.Emplace(URigMapperGraphService::StaticClass());
+	AuthoringSubsystemToolsetRegistration.Emplace(URigMapperAuthoringSubsystem::StaticClass());
+
 	RegisterSlateStyle();
 	
 	if (FModuleManager::Get().IsModuleLoaded("AssetTools"))
@@ -79,17 +150,43 @@ void FRigMapperEditorModule::StartupModule()
 
 	RigMapperDefinitionGraphEditorNodeFactory = MakeShareable(new URigMapperDefinitionEditorGraphNode::NodeFactory());
 	FEdGraphUtilities::RegisterVisualNodeFactory(RigMapperDefinitionGraphEditorNodeFactory);
+
+	RegisterCrossRigLauncherTab();
+
+	UE::RigMapper::EditorModule::Private::GDefinitionPreSaveHandle = FCoreUObjectDelegates::OnObjectPreSave.AddStatic(
+		&UE::RigMapper::EditorModule::Private::ApplyGraphBeforeDefinitionSave);
 }
 
 void FRigMapperEditorModule::ShutdownModule()
 {
+	AuthoringSubsystemToolsetRegistration.Reset();
+	GraphServiceToolsetRegistration.Reset();
+	DefinitionServiceToolsetRegistration.Reset();
+	AssetServiceToolsetRegistration.Reset();
+
+	FCoreUObjectDelegates::OnObjectPreSave.Remove(UE::RigMapper::EditorModule::Private::GDefinitionPreSaveHandle);
+	UE::RigMapper::EditorModule::Private::GDefinitionPreSaveHandle.Reset();
+
+	// The resolver's lambdas live in this module; unbind them before its code can unload.
+	UE::RigMapper::PoseAuthoring::ShutdownMeshDefaultsInvalidation();
+
 	FSlateStyleRegistry::UnRegisterSlateStyle(*Style.Get());
 	Style.Reset();
 	
 	if (FModuleManager::Get().IsModuleLoaded("AssetTools"))
 	{
-		FAssetToolsModule::GetModule().Get().UnregisterAssetTypeActions(RigMapperDefinitionAssetTypeActions.ToSharedRef());
+		IAssetTools& AssetTools = FAssetToolsModule::GetModule().Get();
+		if (RigMapperDefinitionAssetTypeActions.IsValid())
+		{
+			AssetTools.UnregisterAssetTypeActions(RigMapperDefinitionAssetTypeActions.ToSharedRef());
+		}
+		if (RigMapperLinkedDefinitionsAssetTypeActions.IsValid())
+		{
+			AssetTools.UnregisterAssetTypeActions(RigMapperLinkedDefinitionsAssetTypeActions.ToSharedRef());
+		}
 	}
+	RigMapperDefinitionAssetTypeActions.Reset();
+	RigMapperLinkedDefinitionsAssetTypeActions.Reset();
 
 	FMessageLogModule& MessageLogModule = FModuleManager::LoadModuleChecked<FMessageLogModule>("MessageLog");
 	MessageLogModule.UnregisterLogListing(MessageLogIdentifier);
@@ -100,6 +197,39 @@ void FRigMapperEditorModule::ShutdownModule()
 	}
 
 	FRigMapperGraphCommands::Unregister();
+
+	UnregisterCrossRigLauncherTab();
+}
+
+void FRigMapperEditorModule::RegisterCrossRigLauncherTab()
+{
+	FGlobalTabmanager::Get()->RegisterNomadTabSpawner(
+		CrossRigLauncherTabId,
+		FOnSpawnTab::CreateStatic(&FRigMapperEditorModule::SpawnCrossRigLauncherTab))
+		.SetDisplayName(LOCTEXT("RigMapperCrossRigLauncherTabTitle", "RigMapper Cross-Rig Launcher"))
+		.SetTooltipText(LOCTEXT("RigMapperCrossRigLauncherTabTooltip", "Find or create a RigMapperDefinition between two rigs"))
+		.SetGroup(WorkspaceMenu::GetMenuStructure().GetToolsCategory())
+		.SetIcon(FSlateIcon(FAppStyle::GetAppStyleSetName(), TEXT("ClassIcon.DataAsset")));
+}
+
+void FRigMapperEditorModule::UnregisterCrossRigLauncherTab()
+{
+	// Slate, and with it the global tab manager, can already be torn down by the time module shutdown
+	// runs on engine exit - the same guard every other UnregisterNomadTabSpawner call site in the engine
+	// uses (see ClassViewerModule, CSVtoSVGModule, DerivedDataEditor).
+	if (FSlateApplication::IsInitialized())
+	{
+		FGlobalTabmanager::Get()->UnregisterNomadTabSpawner(CrossRigLauncherTabId);
+	}
+}
+
+TSharedRef<SDockTab> FRigMapperEditorModule::SpawnCrossRigLauncherTab(const FSpawnTabArgs& InSpawnTabArgs)
+{
+	return SNew(SDockTab)
+		.TabRole(ETabRole::NomadTab)
+		[
+			SNew(SRigMapperCrossRigLauncher)
+		];
 }
 
 void FRigMapperEditorModule::RegisterSlateStyle()
@@ -158,6 +288,17 @@ void FRigMapperEditorModule::RegisterRigMapperDefinitionContextMenuEntries()
 void FRigMapperEditorModule::RegisterRigMapperDefinitionToolbarEntries()
 {
 	UToolMenu* Menu = UToolMenus::Get()->ExtendMenu("AssetEditor.RigMapperDefinitionEditor.ToolBar");
+
+	// Blueprint-compile-style status chip. The section is dynamic because the chip state lives on the
+	// per-instance toolkit; TAttribute bindings keep the label/icon live without menu rebuilds.
+	// Guarded: this register is also called from FRigMapperDefinitionEditorToolkit::Initialize, and a
+	// second AddDynamicSection of the same name would duplicate the chip.
+	if (Menu->FindSection("DefinitionApplyStatus") == nullptr)
+	{
+		Menu->AddDynamicSection("DefinitionApplyStatus", FNewToolMenuDelegate::CreateStatic(&FRigMapperEditorModule::ConstructApplyStatusSection),
+			FToolMenuInsert(NAME_None, EToolMenuInsertType::First));
+	}
+
 	FToolMenuSection& Section = Menu->FindOrAddSection("AssetEditorActions");
 
 	Section.AddMenuEntry(
@@ -180,6 +321,21 @@ void FRigMapperEditorModule::RegisterRigMapperDefinitionToolbarEntries()
 		LOCTEXT("RigMapperDefinitionToolbar_Validate_Tooltip", "Check if the definition has any noticable issue"),
 		FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.Validate"),
 		FToolMenuExecuteAction::CreateStatic(&FRigMapperEditorModule::ValidateDefinition, true)
+	);
+	Section.AddMenuEntry(
+		"RigMapperDefinition_OpenPreview",
+		LOCTEXT("RigMapperDefinitionToolbar_Preview_Label", "Preview"),
+		LOCTEXT("RigMapperDefinitionToolbar_Preview_Tooltip", "Open the live cross-rig Preview viewport for this definition"),
+		FSlateIcon(FAppStyle::GetAppStyleSetName(), "LevelEditor.Tabs.Viewports"),
+		FToolMenuExecuteAction::CreateStatic(&FRigMapperEditorModule::OpenPreviewTab, true)
+	);
+	Section.AddMenuEntry(
+		"RigMapperDefinition_OpenPosePairs",
+		LOCTEXT("RigMapperDefinitionToolbar_PosePairs_Label", "Pose Pairs"),
+		LOCTEXT("RigMapperDefinitionToolbar_PosePairs_Tooltip",
+			"Open the Pose Pairs wizard: choose rigs, pose channels independently, and create a mapping"),
+		FSlateIcon(FAppStyle::GetAppStyleSetName(), "Kismet.Tabs.Palette"),
+		FToolMenuExecuteAction::CreateStatic(&FRigMapperEditorModule::OpenPosePairsTab, true)
 	);
 	Section.AddMenuEntry(
 		"RigMapperDefinition_PopulateInputsFromMesh",
@@ -243,6 +399,83 @@ void FRigMapperEditorModule::RegisterRigMapperLinkedDefinitionsToolbarEntries()
 		LOCTEXT("RigMapperLinkedDefinitionsToolbar_Validate_Tooltip", "Check if the definitions are valid and link together correctly"),
 		FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.Validate")
 	));
+}
+
+void FRigMapperEditorModule::ConstructApplyStatusSection(UToolMenu* InToolMenu)
+{
+	const UAssetEditorToolkitMenuContext* ToolkitMenuContext = InToolMenu->Context.FindContext<UAssetEditorToolkitMenuContext>();
+	if (!ToolkitMenuContext || !ToolkitMenuContext->Toolkit.IsValid())
+	{
+		return;
+	}
+
+	// This menu only exists for the definition editor, so the cast is safe by construction.
+	TWeakPtr<FRigMapperDefinitionEditorToolkit> WeakToolkit =
+		StaticCastSharedPtr<FRigMapperDefinitionEditorToolkit>(ToolkitMenuContext->Toolkit.Pin());
+
+	FToolMenuSection& Section = InToolMenu->FindOrAddSection("DefinitionApplyStatus");
+
+	const auto IsUnapplied = [WeakToolkit]() -> bool
+	{
+		const TSharedPtr<FRigMapperDefinitionEditorToolkit> Toolkit = WeakToolkit.Pin();
+		return Toolkit.IsValid() && Toolkit->HasUnappliedChanges();
+	};
+
+	// Display-only: the editor already has a Save. This chip must not look or act like another one.
+	TSharedRef<SWidget> StatusChip =
+		SNew(SBorder)
+		.BorderImage(FAppStyle::GetBrush("WhiteBrush"))
+		.BorderBackgroundColor_Lambda([IsUnapplied]()
+		{
+			return IsUnapplied()
+				? FLinearColor(0.15f, 0.25f, 0.45f, 1.0f)
+				: FLinearColor(0.05f, 0.35f, 0.10f, 1.0f);
+		})
+		.Padding(FMargin(8.f, 2.f))
+		.ToolTipText_Lambda([IsUnapplied]()
+		{
+			return IsUnapplied()
+				? LOCTEXT("ApplyStatus_UnappliedTooltip", "The definition graph needs to be saved in order to apply changes to runtime")
+				: LOCTEXT("ApplyStatus_AppliedTooltip", "The runtime is using the latest saved definition graph");
+		})
+		[
+			SNew(SHorizontalBox)
+			+ SHorizontalBox::Slot()
+			.AutoWidth()
+			.VAlign(VAlign_Center)
+			.Padding(0.f, 0.f, 4.f, 0.f)
+			[
+				SNew(SImage)
+				.Image_Lambda([IsUnapplied]()
+				{
+					return FAppStyle::GetBrush(IsUnapplied()
+						? TEXT("Icons.WarningWithColor")
+						: TEXT("Icons.SuccessWithColor"));
+				})
+				.DesiredSizeOverride(FVector2D(12.f, 12.f))
+			]
+			+ SHorizontalBox::Slot()
+			.AutoWidth()
+			.VAlign(VAlign_Center)
+			[
+				SNew(STextBlock)
+				.Text_Lambda([IsUnapplied]()
+				{
+					return IsUnapplied()
+						? LOCTEXT("ApplyStatus_Unapplied", "Unapplied")
+						: LOCTEXT("ApplyStatus_Applied", "Applied");
+				})
+				.ColorAndOpacity(FLinearColor::White)
+			]
+		];
+
+	Section.AddEntry(FToolMenuEntry::InitWidget(
+		"RigMapperDefinition_ApplyStatus",
+		StatusChip,
+		FText::GetEmpty(),
+		true /*bNoIndent*/,
+		false /*bSearchable*/,
+		false /*bNoPadding*/));
 }
 
 bool FRigMapperEditorModule::GetUserPickedPath(FString& OutPath, bool bImport)
@@ -416,17 +649,10 @@ void FRigMapperEditorModule::ValidateDefinition(const FToolMenuContext& ToolMenu
 
 		// Update the validation banner
 		UAssetEditorSubsystem* AssetEditorSubsystem = GEditor->GetEditorSubsystem<UAssetEditorSubsystem>();
-		IAssetEditorInstance* EditorInstance = AssetEditorSubsystem->FindEditorForAsset(Definition, false);
-		FRigMapperDefinitionEditorToolkit* Toolkit = static_cast<FRigMapperDefinitionEditorToolkit*>(EditorInstance);
+		FRigMapperDefinitionEditorToolkit* Toolkit = UE::RigMapper::Editor::Private::FindDefinitionToolkit(AssetEditorSubsystem, Definition);
 		if (Toolkit)
 		{
-			if (TSharedPtr<SRigMapperDefinitionGraphEditor> GraphEditor = Toolkit->GetGraphEditorWidget())
-			{
-				if (TSharedPtr<SRigMapperValidationBanner> Banner = GraphEditor->GetValidationBanner())
-				{
-					Banner->SetValidationResult(Context);
-				}
-			}
+			Toolkit->ShowValidationResult(Context);
 		}
 
 		// Open MessageLog for errors, if any
@@ -590,171 +816,45 @@ void FRigMapperEditorModule::ValidateLinkedDefinitions(const FToolMenuContext& T
 	}
 }
 
+/**
+ * Pick a Skeletal Mesh, then pick which of its curves to import, and return the chosen names.
+ */
 static void OpenImportCurvesDialogue(TArray<FName>& OutCurveNames)
 {
 	TSharedPtr<SWindow> PickerWindow;
-	USkeletalMesh* SelectedMesh = nullptr;
-	bool bImportControls = false;
-	bool bUserConfirmed = false;
+	TSharedPtr<SRigMapperCurveImportPicker> Picker;
 
-	FContentBrowserModule& ContentBrowserModule =
-		FModuleManager::LoadModuleChecked<FContentBrowserModule>("ContentBrowser");
-
-	FAssetPickerConfig AssetPickerConfig;
-	AssetPickerConfig.SelectionMode = ESelectionMode::Single;
-	AssetPickerConfig.Filter.ClassPaths.Add(USkeletalMesh::StaticClass()->GetClassPathName());
-	AssetPickerConfig.Filter.bRecursiveClasses = false;
-	AssetPickerConfig.InitialAssetViewType = EAssetViewType::List;
-
-	// Just store the selection — don't close the window
-	AssetPickerConfig.OnAssetSelected = FOnAssetSelected::CreateLambda(
-		[&SelectedMesh](const FAssetData& AssetData)
+	const FSimpleDelegate CloseWindow = FSimpleDelegate::CreateLambda(
+		[&PickerWindow]()
 		{
-			SelectedMesh = Cast<USkeletalMesh>(AssetData.GetAsset());
-		});
-
-	// Double-click confirms the selection (common UX pattern)
-	AssetPickerConfig.OnAssetDoubleClicked = FOnAssetDoubleClicked::CreateLambda(
-		[&SelectedMesh, &bUserConfirmed, &PickerWindow](const FAssetData& AssetData)
-		{
-			SelectedMesh = Cast<USkeletalMesh>(AssetData.GetAsset());
-			if (SelectedMesh)
+			if (PickerWindow.IsValid())
 			{
-				bUserConfirmed = true;
 				PickerWindow->RequestDestroyWindow();
 			}
 		});
 
-	TSharedRef<SCheckBox> ImportControlsCheckBox = SNew(SCheckBox)
-		.IsChecked(ECheckBoxState::Unchecked)
-		.OnCheckStateChanged_Lambda(
-			[&bImportControls](ECheckBoxState NewState)
-			{
-				bImportControls = (NewState == ECheckBoxState::Checked);
-			})
-		[
-			SNew(STextBlock)
-				.Text(LOCTEXT("RigMapperEditor_IncludeControlRigCurves", "Include curves from attached Control Rig"))
-				.ToolTipText(LOCTEXT("RigMapperEditor_IncludeControlRigCurvesTooltip",
-					"If enabled, also imports float controls and curves from the mesh's default animating rig."))
-		];
-
 	PickerWindow = SNew(SWindow)
-		.Title(LOCTEXT("RigMapperEditorActions_PickSourceMesh", "Select Skeletal Mesh"))
-		.ClientSize(FVector2D(500, 650))
+		.Title(LOCTEXT("RigMapperEditorActions_PickCurves", "Import Curves from Skeletal Mesh"))
+		.ClientSize(FVector2D(560, 700))
 		.SupportsMinimize(false).SupportsMaximize(false)
 		[
 			SNew(SBorder)
-				.BorderImage(FAppStyle::GetBrush("Menu.Background"))
-				.Padding(8)
-				[
-					SNew(SVerticalBox)
-
-						// Asset picker
-						+ SVerticalBox::Slot()
-						.FillHeight(1.0f)
-						[
-							ContentBrowserModule.Get().CreateAssetPicker(AssetPickerConfig)
-						]
-
-						// Checkbox
-						+ SVerticalBox::Slot()
-						.AutoHeight()
-						.Padding(0, 8)
-						[
-							ImportControlsCheckBox
-						]
-
-						// OK / Cancel buttons
-						+ SVerticalBox::Slot()
-						.AutoHeight()
-						.HAlign(HAlign_Right)
-						[
-							SNew(SHorizontalBox)
-								+ SHorizontalBox::Slot()
-								.AutoWidth()
-								.Padding(0, 0, 4, 0)
-								[
-									SNew(SButton)
-										.Text(LOCTEXT("RigMapperEditor_OK", "OK"))
-										.IsEnabled_Lambda([&SelectedMesh]() { return SelectedMesh != nullptr; })
-										.OnClicked_Lambda(
-											[&bUserConfirmed, &PickerWindow]()
-											{
-												bUserConfirmed = true;
-												PickerWindow->RequestDestroyWindow();
-												return FReply::Handled();
-											})
-								]
-							+ SHorizontalBox::Slot()
-								.AutoWidth()
-								[
-									SNew(SButton)
-										.Text(LOCTEXT("RigMapperEditor_Cancel", "Cancel"))
-										.OnClicked_Lambda(
-											[&PickerWindow]()
-											{
-												PickerWindow->RequestDestroyWindow();
-												return FReply::Handled();
-											})
-								]
-						]
-				]
+			.BorderImage(FAppStyle::GetBrush("Menu.Background"))
+			.Padding(8)
+			[
+				SAssignNew(Picker, SRigMapperCurveImportPicker)
+				.OnConfirmed(CloseWindow)
+				.OnCancelled(CloseWindow)
+			]
 		];
 
 	GEditor->EditorAddModalWindow(PickerWindow.ToSharedRef());
 
-	if (!bUserConfirmed || !SelectedMesh)
+	// Reading the selection only on confirm is what makes closing the window by any other route (the X,
+	// Escape) behave as a cancel rather than importing whatever happened to be highlighted.
+	if (Picker.IsValid() && Picker->WasConfirmed())
 	{
-		return;
-	}
-
-	// Skeleton-level curves
-	if (USkeleton* Skeleton = SelectedMesh->GetSkeleton())
-	{
-		if (UAnimCurveMetaData* SkeletonCurveData = Skeleton->GetAssetUserData<UAnimCurveMetaData>())
-		{
-			SkeletonCurveData->ForEachCurveMetaData(
-				[&OutCurveNames](const FName& CurveName, const FCurveMetaData& MetaData)
-				{
-					OutCurveNames.Add(CurveName);
-				});
-		}
-	}
-
-	// Mesh-level curves
-	if (UAnimCurveMetaData* MeshCurveData = SelectedMesh->GetAssetUserData<UAnimCurveMetaData>())
-	{
-		MeshCurveData->ForEachCurveMetaData(
-			[&OutCurveNames](const FName& CurveName, const FCurveMetaData& MetaData)
-			{
-				OutCurveNames.Add(CurveName);
-			});
-	}
-
-	// Control Rig curves (only if user opted in)
-	if (bImportControls)
-	{
-		if (UObject* DefaultAnimatingRig = SelectedMesh->GetDefaultAnimatingRig().LoadSynchronous())
-		{
-			if (UControlRigBlueprint* ControlRigBlueprint = Cast<UControlRigBlueprint>(DefaultAnimatingRig))
-			{
-				URigHierarchy* Hierarchy = ControlRigBlueprint->GetHierarchy();
-
-				for (FRigControlElement* Control : Hierarchy->GetControls())
-				{
-					if (Control->Settings.ControlType == ERigControlType::Float)
-					{
-						OutCurveNames.Add(Control->GetFName());
-					}
-				}
-
-				for (FRigCurveElement* Curve : Hierarchy->GetCurves())
-				{
-					OutCurveNames.Add(Curve->GetFName());
-				}
-			}
-		}
+		OutCurveNames = Picker->GetSelectedCurveNames();
 	}
 }
 
@@ -801,6 +901,53 @@ void FRigMapperEditorModule::PopulateOutputNodesFromMesh(const FToolMenuContext&
 					LastInputPos = Graph->GetNextNodeSlotPositionFromNode(NewNode);
 				}
 			}
+		}
+	}
+}
+
+void FRigMapperEditorModule::OpenPreviewTab(const FToolMenuContext& ToolMenuContext, bool bFromAssetEditor)
+{
+	/**
+	 * The Preview tab is ETabState::ClosedTab by default - opening a definition should not stand up a live
+	 * preview world unasked - so without a visible affordance the feature is effectively undiscoverable
+	 * outside the Window menu.
+	 *
+	 * Routes through FindEditorForAsset rather than the menu context's own Toolkit pointer purely for
+	 * consistency with ValidateDefinition above, which already resolves the toolkit this way.
+	 */
+	const TArray<URigMapperDefinition*> Definitions = GetDefinitionsFromContext(ToolMenuContext, bFromAssetEditor);
+
+	UAssetEditorSubsystem* AssetEditorSubsystem = GEditor ? GEditor->GetEditorSubsystem<UAssetEditorSubsystem>() : nullptr;
+	if (!AssetEditorSubsystem)
+	{
+		return;
+	}
+
+	for (URigMapperDefinition* Definition : Definitions)
+	{
+		// bFocusIfOpen=false: the point of this action is to focus the PREVIEW tab, and raising the whole
+		// editor window first would fight that.
+		if (FRigMapperDefinitionEditorToolkit* Toolkit = UE::RigMapper::Editor::Private::FindDefinitionToolkit(AssetEditorSubsystem, Definition))
+		{
+			Toolkit->InvokePreviewTab();
+		}
+	}
+}
+
+void FRigMapperEditorModule::OpenPosePairsTab(const FToolMenuContext& ToolMenuContext, bool bFromAssetEditor)
+{
+	const TArray<URigMapperDefinition*> Definitions = GetDefinitionsFromContext(ToolMenuContext, bFromAssetEditor);
+	UAssetEditorSubsystem* AssetEditorSubsystem = GEditor ? GEditor->GetEditorSubsystem<UAssetEditorSubsystem>() : nullptr;
+	if (!AssetEditorSubsystem)
+	{
+		return;
+	}
+
+	for (URigMapperDefinition* Definition : Definitions)
+	{
+		if (FRigMapperDefinitionEditorToolkit* Toolkit = UE::RigMapper::Editor::Private::FindDefinitionToolkit(AssetEditorSubsystem, Definition))
+		{
+			Toolkit->InvokePosePairsTab();
 		}
 	}
 }

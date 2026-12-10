@@ -1,9 +1,12 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "ModularRigModel.h"
 #include "ModularRigController.h"
 #include "ModularRig.h"
 #include "AssetRegistry/AssetData.h"
+#include "StructUtils/PropertyBag.h"
+#include "UObject/UObjectGlobals.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(ModularRigModel)
 
@@ -64,8 +67,8 @@ const FRigConnectorElement* FRigModuleReference::FindPrimaryConnector(const URig
 {
 	if(InHierarchy)
 	{
-		const TArray<FRigConnectorElement*> AllConnectors = InHierarchy->GetConnectors();
-		for(const FRigConnectorElement* Connector : AllConnectors)
+		const TArray<FRigConnectorElement*>& ConnectorElements = InHierarchy->GetConnectorElements();
+		for (const FRigConnectorElement* Connector : ConnectorElements)
 		{
 			if(Connector->IsPrimary())
 			{
@@ -86,8 +89,8 @@ TArray<const FRigConnectorElement*> FRigModuleReference::FindConnectors(const UR
 	if(InHierarchy)
 	{
 		const FName MyModuleName = GetFName();
-		const TArray<FRigConnectorElement*> AllConnectors = InHierarchy->GetConnectors();
-		for(const FRigConnectorElement* Connector : AllConnectors)
+		const TArray<FRigConnectorElement*>& ConnectorElements = InHierarchy->GetConnectorElements();
+		for (const FRigConnectorElement* Connector : ConnectorElements)
 		{
 			const FName ModuleName = InHierarchy->GetModuleFName(Connector->GetKey());
 			if(!ModuleName.IsNone())
@@ -104,7 +107,10 @@ TArray<const FRigConnectorElement*> FRigModuleReference::FindConnectors(const UR
 
 void FRigModuleReference::PatchModelsOnLoad()
 {
-	if (const UClass* ClassPtr = ControlRigAssetReference.LoadStrongReference().GetBlueprintClass())
+	constexpr bool bForceLoad = false;
+	ResolveModuleAsset(bForceLoad);
+
+	if (const UClass* ClassPtr = ModuleAsset.GetBlueprintClass())
 	{
 		if(!ConfigValues_DEPRECATED.IsEmpty())
 		{
@@ -113,10 +119,142 @@ void FRigModuleReference::PatchModelsOnLoad()
 			ConfigOverrides.Reserve(ConfigValues_DEPRECATED.Num());
 			for(const TPair<FName, FString>& Pair : ConfigValues_DEPRECATED)
 			{
-				ConfigOverrides.Add(FControlRigOverrideValue(Pair.Key.ToString(), ClassPtr, Pair.Value, Name));
+				// Blueprint rigs only, so the variables are UPROPERTYs on the class and need no owner memory.
+				ConfigOverrides.Add(FControlRigOverrideValue(Pair.Key.ToString(), ClassPtr, nullptr, Pair.Value, Name));
 			}
 			ConfigValues_DEPRECATED.Reset();
 		}
+	}
+
+	ConvertOverridesRootedOnPropertyBag();
+}
+
+void FRigModuleReference::SetModuleAsset(const FControlRigAssetStrongReference& InModuleAsset)
+{
+	ModuleAsset = InModuleAsset;
+	ModuleAssetPath = InModuleAsset.ToSoftObjectPath();
+}
+
+void FRigModuleReference::ResolveModuleAsset(const bool bForceLoad)
+{
+	if (!ModuleAsset.IsValid())
+	{
+		ModuleAsset = GetModuleAsset(bForceLoad);
+	}
+
+	if (ModuleAsset.IsValid())
+	{
+		ModuleAssetPath = ModuleAsset.ToSoftObjectPath();
+	}
+	else if (bForceLoad && ModuleAssetPath.IsNull())
+	{
+		// Unavailable, say deleted or its plugin not loaded: keep the path so the next save still names the asset
+		ModuleAssetPath = GetModuleAssetPath();
+	}
+
+	// Once ModuleAsset or ModuleAssetPath names the asset the deprecated field is redundant; unforced and
+	// unresolved it stays for the forced pass
+	if (ModuleAsset.IsValid() || (bForceLoad && !ModuleAssetPath.IsNull()))
+	{
+		UE_CLOGF(!ModuleAsset.IsValid(), LogControlRig, Warning, "Module '%ls': its asset '%ls' could not be loaded.", *Name.ToString(), *ModuleAssetPath.ToString());
+		ControlRigAssetReference_DEPRECATED = FControlRigAssetSoftReference();
+	}
+}
+
+FControlRigAssetStrongReference FRigModuleReference::GetModuleAsset(const bool bForceLoad) const
+{
+	if (ModuleAsset.IsValid())
+	{
+		return ModuleAsset;
+	}
+	if (ControlRigAssetReference_DEPRECATED.IsValid())
+	{
+		return ControlRigAssetReference_DEPRECATED.LoadStrongReference(bForceLoad);
+	}
+	if (!ModuleAssetPath.IsNull())
+	{
+		// Only a save with the asset unavailable leaves the path on its own, so unforced is not worth a load per call
+		return FControlRigAssetStrongReference(bForceLoad ? ModuleAssetPath.TryLoad() : ModuleAssetPath.ResolveObject());
+	}
+	return ModuleAsset;
+}
+
+FSoftObjectPath FRigModuleReference::GetModuleAssetPath() const
+{
+	if (ModuleAsset.IsValid())
+	{
+		return ModuleAsset.ToSoftObjectPath();
+	}
+	if (!ModuleAssetPath.IsNull())
+	{
+		return ModuleAssetPath;
+	}
+	if (ControlRigAssetReference_DEPRECATED.IsValid())
+	{
+		return ControlRigAssetReference_DEPRECATED.ToSoftObjectPath();
+	}
+	return Class_DEPRECATED.ToSoftObjectPath();
+}
+
+void FRigModuleReference::ConvertOverridesRootedOnPropertyBag()
+{
+	// An override written before the asset became the override root is rooted on the module's property
+	// bag instead. Re-root it so it stops depending on a struct that is transient and renamed whenever
+	// the variables change. Detected by shape rather than by an asset version: a converted record no
+	// longer matches, so this is self-terminating and costs an already-converted module one type check
+	// per override.
+	if (ConfigOverrides.IsEmpty())
+	{
+		return;
+	}
+
+	// Conversion is opportunistic and idempotent: a module whose asset has not been migrated yet is skipped
+	// here and converts on a later pass instead.
+	const FControlRigAssetStrongReference& AssetReference = ModuleAsset;
+	const FString& OverrideRootPath = AssetReference.GetOverrideRootPath();
+	if (OverrideRootPath.IsEmpty())
+	{
+		// Either unresolved, or a blueprint module addressing its variables straight off the generated
+		// class - nothing to re-root either way.
+		return;
+	}
+
+	FControlRigOverrideContainer ConvertedOverrides;
+	ConvertedOverrides.SetUsesKeyForSubject(ConfigOverrides.UsesKeyForSubject());
+	ConvertedOverrides.Reserve(ConfigOverrides.Num());
+
+	bool bConvertedAny = false;
+	for (const FControlRigOverrideValue& Override : ConfigOverrides)
+	{
+		const FProperty* RootProperty = Override.GetRootProperty();
+		const UStruct* RootOwnerStruct = RootProperty ? RootProperty->GetOwnerStruct() : nullptr;
+		if (RootOwnerStruct == nullptr || !RootOwnerStruct->IsA<UPropertyBag>())
+		{
+			ConvertedOverrides.Add(Override);
+			continue;
+		}
+
+		const FControlRigOverrideValue ConvertedOverride(OverrideRootPath + Override.GetPath(),
+			AssetReference.GetOverrideOwnerStruct(), AssetReference.GetOverrideSubjectMemory(),
+			Override.ToString(), Override.GetSubjectKey());
+
+		if (ConvertedOverride.IsValid())
+		{
+			ConvertedOverrides.Add(ConvertedOverride);
+			bConvertedAny = true;
+		}
+		else
+		{
+			// Leave it rooted on the bag: it still resolves for this session, it just does not migrate.
+			UE_LOGF(LogControlRig, Warning, "Could not re-root override '%ls' onto '%ls'.",
+				*Override.GetPath(), *ModuleAsset.GetPathName());
+			ConvertedOverrides.Add(Override);
+		}
+	}
+
+	if (bConvertedAny)
+	{
+		ConfigOverrides = ConvertedOverrides;
 	}
 }
 
@@ -177,7 +315,7 @@ void FModularRigModel::PatchModelsOnLoad()
 		
 		if (Modules[ModuleIndex].Class_DEPRECATED.IsValid() || Modules[ModuleIndex].Class_DEPRECATED.IsPending())
 		{
-			Modules[ModuleIndex].ControlRigAssetReference.Set(Modules[ModuleIndex].Class_DEPRECATED);
+			Modules[ModuleIndex].ControlRigAssetReference_DEPRECATED.Set(Modules[ModuleIndex].Class_DEPRECATED);
 			Modules[ModuleIndex].Class_DEPRECATED = nullptr;
 		}
 	}
@@ -472,7 +610,7 @@ TArray<const FRigModuleReference*> FModularRigModel::FindModuleInstancesOfClass(
 	ModuleClassPath.RemoveFromEnd(TEXT("_C"));
 	ForEachModule([&Result, &ModuleClassPath](const FRigModuleReference* Module) -> bool
 	{
-		FString PackageName = Module->ControlRigAssetReference.ToSoftObjectPath().GetAssetPathString();
+		FString PackageName = Module->GetModuleAssetPath().GetAssetPathString();
 		PackageName.RemoveFromEnd(TEXT("_C"));
 		if (PackageName == ModuleClassPath)
 		{
@@ -490,7 +628,12 @@ TArray<const FRigModuleReference*> FModularRigModel::FindModuleInstancesOfClass(
 
 TArray<const FRigModuleReference*> FModularRigModel::FindModuleInstancesOfClass(TSoftClassPtr<UControlRig> InClass) const
 {
-	return FindModuleInstancesOfClass(*InClass.ToString());
+	return FindModuleInstancesOfSource(FControlRigAssetSoftReference(InClass));
+}
+
+TArray<const FRigModuleReference*> FModularRigModel::FindModuleInstancesOfSource(const FControlRigAssetSoftReference& InModuleSource) const
+{
+	return FindModuleInstancesOfClass(InModuleSource.ToSoftObjectPath().GetAssetPathString());
 }
 
 TArray<FName> FModularRigModel::GetSupportedEvents() const
@@ -498,7 +641,7 @@ TArray<FName> FModularRigModel::GetSupportedEvents() const
 	TArray<FName> Result;
 	ForEachModule([&Result](const FRigModuleReference* Module) -> bool
 	{
-		FControlRigAssetStrongReference AssetReference = Module->ControlRigAssetReference.LoadStrongReference();
+		const FControlRigAssetStrongReference AssetReference = Module->GetModuleAsset();
 		if (AssetReference.IsValid())
 		{
 			TArray<FName> Events = AssetReference.GetSupportedEvents();

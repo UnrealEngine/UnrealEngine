@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "MVVM/ViewModels/OutlinerItemModel.h"
 #include "MVVM/ViewModels/ViewModelIterators.h"
@@ -11,6 +12,7 @@
 #include "MVVM/ViewModels/OutlinerViewModel.h"
 #include "MVVM/ViewModels/SequencerEditorViewModel.h"
 #include "MVVM/SharedViewModelData.h"
+#include "MVVM/ViewModels/EditorSharedViewModelData.h"
 #include "MVVM/Selection/Selection.h"
 #include "CurveEditor.h"
 #include "Framework/Commands/GenericCommands.h"
@@ -186,8 +188,19 @@ FOutlinerItemModelMixin::FOutlinerItemModelMixin()
 
 TSharedPtr<FSequencerEditorViewModel> FOutlinerItemModelMixin::GetEditor() const
 {
-	TSharedPtr<FSequenceModel> SequenceModel = AsViewModel()->FindAncestorOfType<FSequenceModel>();
-	return SequenceModel ? SequenceModel->GetEditor() : nullptr;
+	// Resolve the editor through shared data so it remains reachable even while this
+	// model is temporarily detached from the hierarchy.
+	if (TSharedPtr<FSharedViewModelData> SharedData = AsViewModel()->GetSharedData())
+	{
+		if (TSharedPtr<FEditorSharedViewModelData> EditorSharedData = SharedData->CastThisShared<FEditorSharedViewModelData>())
+		{
+			if (TSharedPtr<FEditorViewModel> Editor = EditorSharedData->GetEditor())
+			{
+				return Editor->CastThisShared<FSequencerEditorViewModel>();
+			}
+		}
+	}
+	return nullptr;
 }
 
 FName FOutlinerItemModelMixin::GetIdentifier() const
@@ -315,7 +328,7 @@ bool FOutlinerItemModelMixin::IsPinned() const
 	if (bIsRootModel)
 	{
 		TSharedPtr<FSequenceModel> SequenceModel = AsViewModel()->FindAncestorOfType<FSequenceModel>();
-		TSharedPtr<FSequencer> Sequencer = SequenceModel->GetSequencerImpl();
+		TSharedPtr<FSequencer> Sequencer = SequenceModel ? SequenceModel->GetSequencerImpl() : nullptr;
 		if (Sequencer)
 		{
 			const bool bWasPinned = Sequencer->GetNodeTree()->GetSavedPinnedState(*AsViewModel());		
@@ -433,7 +446,18 @@ void FOutlinerItemModelMixin::ToggleSelectedModelsSolo()
 	const FScopedTransaction Transaction(NSLOCTEXT("Sequencer", "ToggleSolo", "Toggle Solo"));
 
 	TSharedPtr<FSequencerEditorViewModel> EditorViewModel = GetEditor();
-	for (TViewModelPtr<ISoloableExtension> Soloable : EditorViewModel->GetSelection()->Outliner.Filter<ISoloableExtension>())
+	if (!EditorViewModel)
+	{
+		return;
+	}
+
+	const TSharedPtr<FSequencerSelection> Selection = EditorViewModel->GetSelection();
+	if (!Selection.IsValid())
+	{
+		return;
+	}
+
+	for (TViewModelPtr<ISoloableExtension> Soloable : Selection->Outliner.Filter<ISoloableExtension>())
 	{
 		Soloable->SetIsSoloed(bNewSoloState);
 	}
@@ -488,7 +512,18 @@ void FOutlinerItemModelMixin::ToggleSelectedModelsMuted()
 	const FScopedTransaction Transaction(NSLOCTEXT("Sequencer", "ToggleMute", "Toggle Mute"));
 
 	TSharedPtr<FSequencerEditorViewModel> EditorViewModel = GetEditor();
-	for (TViewModelPtr<IMutableExtension> Muteable : EditorViewModel->GetSelection()->Outliner.Filter<IMutableExtension>())
+	if (!EditorViewModel)
+	{
+		return;
+	}
+
+	const TSharedPtr<FSequencerSelection> Selection = EditorViewModel->GetSelection();
+	if (!Selection.IsValid())
+	{
+		return;
+	}
+
+	for (TViewModelPtr<IMutableExtension> Muteable : Selection->Outliner.Filter<IMutableExtension>())
 	{
 		Muteable->SetIsMuted(bNewMuteState);
 	}

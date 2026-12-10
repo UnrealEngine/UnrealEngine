@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 	DeferredLightingCommon.usf: Common definitions for deferred lighting.
@@ -58,15 +59,14 @@ float ShadowRayCast(
 	bOutHitCastContactShadow = false;
 	if (HitDistance > 0.0)
 	{
-#if SHADING_PATH_MOBILE
 		const uint2 HitPixelCoord = uint2(HitUV * View.BufferSizeAndInvSize.xy);
+#if SHADING_PATH_MOBILE
 		FGBufferData SampleGBuffer = MobileFetchAndDecodeGBuffer(HitUV, HitPixelCoord);
 		bOutHitCastContactShadow = CastContactShadow(SampleGBuffer);
 #else
 #if SUBSTRATE_GBUFFER_FORMAT==1
 #if SUBSTRATE_RAYCAST_ENABLED && SUBSTRATE_MATERIALCONTAINER_IS_VIEWRESOURCE
-		uint2 PixelPos = View.ViewRectMin.xy + View.ViewSizeAndInvSize.xy * HitUV;
-		FSubstrateAddressing SubstrateAddressing = GetSubstratePixelDataByteOffset(PixelPos, uint2(View.BufferSizeAndInvSize.xy), SubstrateRayCast.MaxBytesPerPixel);
+		FSubstrateAddressing SubstrateAddressing = GetSubstratePixelDataByteOffset(HitPixelCoord, uint2(View.BufferSizeAndInvSize.xy), SubstrateRayCast.MaxBytesPerPixel);
 		FSubstratePixelHeader SubstratePixelHeader = UnpackSubstrateHeaderIn(SubstrateRayCast.MaterialTextureArray, SubstrateAddressing, SubstrateRayCast.TopLayerTexture);
 		// We check if the hit pixel has CastContactShadow, and we always exclude EYE BSDFs from there as done by CastContactShadow(SampleGBuffer) in the legacy path below.
 		// SUBSTRATE_TODO: try to move that test to GBuffer export pass (set DoesCastContactShadow = false for EYE BSDFs).
@@ -314,13 +314,13 @@ FCapsuleLight GetCapsule( float3 ToLight, FDeferredLightData LightData )
 
 // UE_DEPRECATED 5.7 - Deprecated by Substrate - Uses SubstrateDeferredLighting() instead
 FLightAccumulator AccumulateDynamicLighting(
-	float3 TranslatedWorldPosition, half3 CameraVector, FGBufferData GBuffer, half AmbientOcclusion,
+	float3 TranslatedWorldPosition, float3 CameraVector, FGBufferData GBuffer, half AmbientOcclusion,
 	FDeferredLightData LightData, half4 LightAttenuation, float Dither, uint2 SVPos, 
 	inout float SurfaceShadow)
 {
 	FLightAccumulator LightAccumulator = (FLightAccumulator)0;
 
-	half3 V = -CameraVector;
+	float3 V = -CameraVector;
 	half3 N = GBuffer.WorldNormal;
 	BRANCH if( GBuffer.ShadingModelID == SHADINGMODELID_CLEAR_COAT && CLEAR_COAT_BOTTOM_NORMAL)
 	{
@@ -414,20 +414,7 @@ FLightAccumulator AccumulateDynamicLighting(
 		#endif
 
 			LightAccumulator_AddSplit( LightAccumulator, Lighting.Diffuse, Lighting.Specular, Lighting.Diffuse, MaskedLightColor * Shadow.SurfaceShadow, bNeedsSeparateSubsurfaceLightAccumulation );
-			
-			// SubsurfaceProfileBxDF can return non-zero transmission lighting even if this is a specular only pixel so we need to skip tranmission explicitly
-			bool bOutputSpecularOnly = false;
-		#if USE_TRANSMISSION && ALLOW_SSS_MATERIAL_OVERRIDE && ALLOW_SSS_MATERIAL_CHECKERBOARD_OVERRIDE
-			if (View.bSubsurfacePostprocessEnabled > 0 && View.bCheckerboardSubsurfaceProfileRendering > 0 && bNeedsSeparateSubsurfaceLightAccumulation)
-			{
-				bOutputSpecularOnly = !CheckerFromPixelPos(SVPos);
-			}
-		#endif
-
-			if (!bOutputSpecularOnly)
-			{
-				LightAccumulator_AddSplit( LightAccumulator, Lighting.Transmission, 0.0f, Lighting.Transmission, MaskedLightColor * Shadow.TransmissionShadow, bNeedsSeparateSubsurfaceLightAccumulation );
-			}
+			LightAccumulator_AddSplit( LightAccumulator, Lighting.Transmission, 0.0f, Lighting.Transmission, MaskedLightColor * Shadow.TransmissionShadow, bNeedsSeparateSubsurfaceLightAccumulation );
 
 			LightAccumulator.EstimatedCost += 0.4f;		// add the cost of the lighting computations (should sum up to 1 form one light)
 		#endif
@@ -511,7 +498,7 @@ float3 GetSimpleDynamicLighting(float3 TranslatedWorldPosition, float3 CameraVec
 	return OutLighting;
 }
 
-float3 GetIrradianceForLight(FDeferredLightData LightData, float3 WorldNormal,	float3 TranslatedWorldPosition, bool bSupportRectLight)
+float3 GetIrradianceForLight(FDeferredLightData LightData, float3 WorldNormal, float3 TranslatedWorldPosition, bool bSupportRectLight)
 {
 	float3 LightColor = LightData.Color;
 	float3 L = LightData.Direction;
@@ -532,12 +519,12 @@ float3 GetIrradianceForLight(FDeferredLightData LightData, float3 WorldNormal,	f
 		if (bSupportRectLight && LightData.bRectLight)
 		{
 			FRect Rect = GetRect(ToLight, LightData);
-			Attenuation = IntegrateLight(Rect);
 
 			if (IsRectVisible(Rect))
 			{
 				const FRectTexture SourceTexture = ConvertToRectTexture(LightData);
 				AreaLight = CreateAreaLight(Roughness, WorldNormal, V, Rect, SourceTexture);
+				Attenuation = AreaLight.Falloff;
 			}
 		}
 		else

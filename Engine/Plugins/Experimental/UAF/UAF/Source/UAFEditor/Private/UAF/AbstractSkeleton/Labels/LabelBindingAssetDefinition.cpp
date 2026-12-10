@@ -1,8 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "UAF/AbstractSkeleton/Labels/LabelBindingAssetDefinition.h"
 
-#include "UAF/AbstractSkeleton/AbstractSkeletonEditor.h"
+#include "UAF/AbstractSkeleton/LabelBindingEditor.h"
 #include "UAF/AbstractSkeleton/AbstractSkeletonLabelBinding.h"
 
 #define LOCTEXT_NAMESPACE "UE::UAF::UAssetDefinition_AbstractSkeletonLabelBinding"
@@ -26,9 +27,11 @@ EAssetCommandResult UAssetDefinition_AbstractSkeletonLabelBinding::OpenAssets(co
 {
 	if (OpenArgs.OpenMethod == EAssetOpenMethod::Edit)
 	{
-		TArray<UObject*> Assets = OpenArgs.LoadObjects<UObject>();
-
-		MakeShared<UE::UAF::Editor::FAbstractSkeletonEditor>()->InitEditor(Assets, OpenArgs.ToolkitHost);
+		// The toolkit can edit only one asset.
+		for (UAbstractSkeletonLabelBinding* LabelBinding : OpenArgs.LoadObjects<UAbstractSkeletonLabelBinding>())
+		{
+			MakeShared<UE::UAF::Editor::FLabelBindingEditor>()->InitEditor(LabelBinding, OpenArgs.ToolkitHost);
+		}
 	}
 
 	return EAssetCommandResult::Handled;

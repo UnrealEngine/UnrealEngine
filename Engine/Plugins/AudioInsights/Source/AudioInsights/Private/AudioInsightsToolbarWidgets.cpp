@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 #include "AudioInsightsToolbarWidgets.h"
 
 #include "AudioInsightsModule.h"
@@ -695,9 +696,11 @@ namespace UE::Audio::Insights
 
 		FMenuBuilder MenuBuilder(false /*bShouldCloseWindowAfterMenuSelection*/, TSharedPtr<FUICommandList>());
 
-		if (IAudioInsightsModule::IsLiveSession())
+		const bool bIsLive = IAudioInsightsModule::IsLiveSession();
+
+		MenuBuilder.BeginSection("AudioInsightsToolbarCacheSettingsActions", CacheSettingsHeaderText);
 		{
-			MenuBuilder.BeginSection("AudioInsightsToolbarCacheSettingsActions", CacheSettingsHeaderText);
+			if (bIsLive)
 			{
 				MenuBuilder.AddMenuEntry(
 					CacheSettingsShowStatsText,
@@ -765,39 +768,42 @@ namespace UE::Audio::Insights
 					],
 					CacheSettingsCacheSizeText
 				);
+			}
 
-				MenuBuilder.AddWidget(
-					SNew(SBox)
-					.WidthOverride(75.0f)
-					[
-						SNew(SSpinBox<float>)
-						.MinValue(FCacheSettings::MinNudgeStepSeconds)
-						.MaxValue(FCacheSettings::MaxNudgeStepSeconds)
-						.Delta(0.1f)
-						.MinFractionalDigits(1)
-						.MaxFractionalDigits(2)
-						.Value_Lambda([]() -> float
+			MenuBuilder.AddWidget(
+				SNew(SBox)
+				.WidthOverride(75.0f)
+				[
+					SNew(SSpinBox<float>)
+					.MinValue(FCacheSettings::MinNudgeStepSeconds)
+					.MaxValue(FCacheSettings::MaxNudgeStepSeconds)
+					.Delta(0.1f)
+					.MinFractionalDigits(1)
+					.MaxFractionalDigits(2)
+					.Value_Lambda([]() -> float
+					{
+						if (const TObjectPtr<const UAudioInsightsSettings> Settings = GetDefault<UAudioInsightsSettings>())
 						{
-							if (const TObjectPtr<const UAudioInsightsSettings> Settings = GetDefault<UAudioInsightsSettings>())
-							{
-								return FMath::Clamp(Settings->CacheSettings.NudgeStepSeconds, FCacheSettings::MinNudgeStepSeconds, FCacheSettings::MaxNudgeStepSeconds);
-							}
+							return FMath::Clamp(Settings->CacheSettings.NudgeStepSeconds, FCacheSettings::MinNudgeStepSeconds, FCacheSettings::MaxNudgeStepSeconds);
+						}
 
-							return FCacheSettings::DefaultNudgeStepSeconds;
-						})
-						.OnValueCommitted_Lambda([](float NewValue, ETextCommit::Type)
+						return FCacheSettings::DefaultNudgeStepSeconds;
+					})
+					.OnValueCommitted_Lambda([](float NewValue, ETextCommit::Type)
+					{
+						if (TObjectPtr<UAudioInsightsSettings> Settings = GetMutableDefault<UAudioInsightsSettings>())
 						{
-							if (TObjectPtr<UAudioInsightsSettings> Settings = GetMutableDefault<UAudioInsightsSettings>())
-							{
-								Settings->CacheSettings.NudgeStepSeconds = FMath::Clamp(NewValue, FCacheSettings::MinNudgeStepSeconds, FCacheSettings::MaxNudgeStepSeconds);
-								Settings->SaveCacheSettings();
-							}
-						})
-						.ToolTipText(CacheSettingsNudgeStepTooltipText)
-					],
-					CacheSettingsNudgeStepText
-				);
+							Settings->CacheSettings.NudgeStepSeconds = FMath::Clamp(NewValue, FCacheSettings::MinNudgeStepSeconds, FCacheSettings::MaxNudgeStepSeconds);
+							Settings->SaveCacheSettings();
+						}
+					})
+					.ToolTipText(CacheSettingsNudgeStepTooltipText)
+				],
+				CacheSettingsNudgeStepText
+			);
 
+			if (bIsLive)
+			{
 				MenuBuilder.AddSubMenu(
 					CacheSettingsStopCacheWhenPausedText,
 					CacheSettingsStopCacheWhenPausedTooltipText,
@@ -840,10 +846,10 @@ namespace UE::Audio::Insights
 					})
 				);
 			}
-
-			MenuBuilder.EndSection();
 		}
 
+		MenuBuilder.EndSection();
+ 
 		return MenuBuilder.MakeWidget();
 	}
 

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 #include "MetasoundAudioBuffer.h"
 #include "MetasoundEnumRegistrationMacro.h"
 #include "MetasoundExecutableOperator.h"
@@ -149,6 +150,7 @@ namespace Metasound
 			TThisType::ResetOutputWriteRef(OutputNormalized);
 		}
 		
+		UE_DEPRECATED_OVERRIDE(5.3, "Bind(FVertexInterfaceData&) has been replaced by BindInputs(FInputVertexInterfaceDAta&) and BindOutputs(FOutputVertexInterfaceData&)")
 		void Bind(FVertexInterfaceData& InVertexData) const override
 		{
 

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -121,16 +122,7 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "MLDeformerMorphModel")
 	UE_API void SetMorphTargetsErrorOrder(const TArray<int32>& MorphTargetOrder, const TArray<float>& ErrorValues);
 
-	/**
-	 * Set the maximum weights for each morph target when we pass the training inputs into the trained neural network.
-	 * After training we run the inputs through the trained network, and get the weights for each morph target.
-	 * The array passed to this function must be the maximum of the absolute weight value over all training samples for each specific morph.
-	 * We use this to scale the morph target deltas to get an estimate of the maximum length they will ever have, which we can in turn use
-	 * to estimate how important a given morph target is.
-	 * Keep in mind that these are the maximum of the absolute weights. As weights can be negative, we first take the absolute value of them.
-	 * Training python scripts mostly will call this function to set the values.
-	 * @param MaxWeights The maximum of the absolute weight values.
-	 */
+	/** Compatibility method that ignores MaxWeights. */
 	UE_DEPRECATED(5.4, "This method will be removed.")
 	UFUNCTION(BlueprintCallable, Category = "MLDeformerMorphModel")
 	void SetMorphTargetsMaxWeights(const TArray<float>& MaxWeights) {}
@@ -154,12 +146,6 @@ public:
 	 * @param MinMaxValues The array of float intervals that contain the min and max values, one for each morph target.
 	 */
 	UE_API void SetMorphTargetsMinMaxWeights(const TArray<FFloatInterval>& MinMaxValues);
-
-	/**
-	 * Get the estimated maximum weight values that the morph targets will ever have. It is not guaranteed that the weights will never be larger than these values though.
-	 * These values are used to estimate the importance levels of the morph targets.
-	 * @see SetMorphTargetsMaxWeights.
-	 */
 
 	/**
 	 * Get the min and max morph target weight values that we seen on the output of the training data set.
@@ -198,7 +184,7 @@ public:
 	 */
 	TSharedPtr<FExternalMorphSet> GetMorphTargetSet(int32 LOD) const	{ return MorphTargetSets.IsValidIndex(LOD) ? MorphTargetSets[LOD] : TSharedPtr<FExternalMorphSet>(); }
 
-	/** Get the number of LOD levels that we have deltas for. */
+	/** Returns the number of generated morph target LODs. */
 	int32 GetNumLODs() const											{ return MorphTargetSets.Num(); }
 	UE_API void ClearMorphTargetSets();
 	UE_API void AddMorphSets(int32 NumToAdd);
@@ -211,13 +197,8 @@ public:
 	 */
 	UE_API int32 GetMorphTargetDeltaStartIndex(int32 MorphTargetIndex) const;
 
-	/**
-	 * Get the morph target error values.
-	 * This is an error value for each morph target, which indicates how much error you would introduce when disabling that specific morph target.
-	 * It can be used as some sort of LOD system, where we disable morph targets that are marked with an error below a specific threshold.
-	 * Keep in mind that the first morph target always contains the means, and is always active. So actually you have to +1 the index.
-	 * @return The array view of the error values.
-	 */
+	/** Returns estimated errors for corrective morph targets.
+	 * Error index N maps to target N + 1, excluding the mean target. */
 	UE_API TArrayView<const float> GetMorphTargetErrorValues() const;
 
 	/**

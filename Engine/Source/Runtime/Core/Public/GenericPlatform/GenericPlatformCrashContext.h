@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -157,6 +158,7 @@ CORE_API const TCHAR* AttendedStatusToString(const EUnattendedStatus Status);
 #define CR_MAX_DYNAMIC_BUFFER_CHARS 1024*32
 #define CR_MAX_GPU_BREADCRUMBS_QUEUES 2
 #define CR_MAX_GPU_BREADCRUMBS_STRING_CHARS 1024*8
+#define CR_MAX_USERHINT_FIELD_CHARS 512
 
 /**
  * Fixed size structure that holds session specific state.
@@ -205,7 +207,7 @@ struct FSessionContext
 	TCHAR 					UserName[CR_MAX_GENERIC_FIELD_CHARS];
 	TCHAR 					DefaultLocale[CR_MAX_GENERIC_FIELD_CHARS];
 	TCHAR 					CrashGUIDRoot[CR_MAX_GENERIC_FIELD_CHARS];
-	TCHAR 					UserActivityHint[CR_MAX_GENERIC_FIELD_CHARS];
+	TCHAR 					UserActivityHint[CR_MAX_USERHINT_FIELD_CHARS];
 	TCHAR 					GameSessionID[CR_MAX_GENERIC_FIELD_CHARS];
 	TCHAR 					CommandLine[CR_MAX_COMMANDLINE_CHARS];
 	TCHAR 					CrashReportClientRichText[CR_MAX_RICHTEXT_FIELD_CHARS];

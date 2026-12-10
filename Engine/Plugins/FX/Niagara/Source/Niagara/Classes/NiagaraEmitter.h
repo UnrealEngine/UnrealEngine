@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -229,7 +230,7 @@ struct FMemoryRuntimeEstimation
 	TMap<uint64, int32> RuntimeAllocations;
 	UE_DEPRECATED(5.8, "Direct use of IsEstimationDirty is deprecated please use the get / set methods")
 	std::atomic<bool> IsEstimationDirty = false;
-	int32 AllocationEstimate = 0;
+	std::atomic<int32> AllocationEstimate = 0;
 
 	FMemoryRuntimeEstimation();
 	FMemoryRuntimeEstimation(const FMemoryRuntimeEstimation& Other) { *this = Other; }
@@ -239,7 +240,7 @@ struct FMemoryRuntimeEstimation
 		EstimationCriticalSection = Other.EstimationCriticalSection;
 		RuntimeAllocations = Other.RuntimeAllocations;
 		SetIsEstimationDirty(Other.GetIsEstimationDirty());
-		AllocationEstimate = Other.AllocationEstimate;
+		AllocationEstimate.store(Other.AllocationEstimate.load(std::memory_order_relaxed), std::memory_order_relaxed);
 		return *this;
 	}
 
@@ -663,6 +664,8 @@ public:
 	virtual void PostRename(UObject* OldOuter, const FName OldName) override;
 	virtual void PostDuplicate(EDuplicateMode::Type DuplicateMode) override;
 	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+	virtual void PreEditUndo() override;
+	virtual void PostEditUndo() override;
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS // Suppress compiler warning on override of deprecated function
 	UE_DEPRECATED(5.0, "Use version that takes FObjectPreSaveContext instead.")
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
@@ -684,7 +687,7 @@ public:
 #endif
 	virtual bool IsEditorOnly() const override;
 	virtual void GetAssetRegistryTags(FAssetRegistryTagsContext Context) const override;
-	UE_DEPRECATED(5.4, "Implement the version that takes FAssetRegistryTagsContext instead.")
+	UE_DEPRECATED_OVERRIDE(5.4, "Implement the version that takes FAssetRegistryTagsContext instead.")
 	virtual void GetAssetRegistryTags(TArray<FAssetRegistryTag>& OutTags) const override;
 	//End UObject Interface
 
@@ -1032,6 +1035,9 @@ private:
 
 	/** A multicast delegate which is called whenever all the scripts for this emitter have been compiled (successfully or not). */
 	FOnEmitterCompiled OnGPUScriptCompiledDelegate;
+
+	/** What the emitter was bound to when an undo began; PostEditUndo unbinds these, so notifications sent during the undo still arrive. */
+	TArray<TWeakObjectPtr<UObject>> NotificationSourcesBeforeUndo;
 
 	void RaiseOnEmitterGPUCompiled(UNiagaraScript* InScript, const FGuid& ScriptVersion);
 

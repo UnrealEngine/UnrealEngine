@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Widgets/SRigVMEditorGraphExplorerTreeView.h"
 
@@ -19,6 +20,34 @@ static const FText GraphsSectionName = LOCTEXT("Graphs", "Graphs");
 static const FText FunctionsSectionName = LOCTEXT("Functions", "Functions");
 static const FText VariablesSectionName = LOCTEXT("Variables", "Variables");
 static const FText LocalVariablesSectionName = LOCTEXT("LocalVariables", "Local Variables");
+
+/** Uniform desired height for every explorer row, so items of differing content share one vertical rhythm. */
+static constexpr float ExplorerItemRowHeight = 24.0f;
+
+namespace UE::RigVMEditorGraphExplorerItemDetails
+{
+	/** Tooltip for a section's "add" button, describing what that section creates. */
+	static FText GetAddSectionButtonTooltip(const FRigVMExplorerElementKey& InSectionKey)
+	{
+		if (InSectionKey.Name == GraphsSectionName.ToString())
+		{
+			return LOCTEXT("AddNewGraphTooltip", "Create a new graph");
+		}
+		if (InSectionKey.Name == FunctionsSectionName.ToString())
+		{
+			return LOCTEXT("AddNewFunctionTooltip", "Create a new function");
+		}
+		if (InSectionKey.Name == VariablesSectionName.ToString())
+		{
+			return LOCTEXT("AddNewVariableTooltip", "Create a new variable");
+		}
+		if (InSectionKey.Name == LocalVariablesSectionName.ToString())
+		{
+			return LOCTEXT("AddNewLocalVariableTooltip", "Create a new local variable");
+		}
+		return FText::GetEmpty();
+	}
+}
 
 void SRigVMEditorGraphExplorerItem::Construct(const FArguments& InArgs,
                                               const TSharedRef<STableViewBase>& InOwnerTable,
@@ -44,47 +73,50 @@ void SRigVMEditorGraphExplorerItem::Construct(const FArguments& InArgs,
 		STableRow<TSharedPtr<FRigVMEditorGraphExplorerTreeElement>>::Construct(
 		STableRow<TSharedPtr<FRigVMEditorGraphExplorerTreeElement>>::FArguments()
 		.ShowWires(false)
-		.Padding(FMargin(0.0f, 2.0f, .0f, 0.0f))
 		.Content()
 		[
-			SNew(SBorder)
-			.BorderImage(FAppStyle::Get().GetBrush("Brushes.Header")) // SCategoryHeaderTableRow::GetBackgroundImage
-			.Padding(FMargin(3.0f, 5.0f))
+			SNew(SBox)
+			.MinDesiredHeight(ExplorerItemRowHeight)
 			[
-				SNew(SHorizontalBox)
-				+ SHorizontalBox::Slot()
-				.VAlign(VAlign_Center)
+				SNew(SBorder)
+				.BorderImage(FAppStyle::Get().GetBrush("Brushes.Header")) // SCategoryHeaderTableRow::GetBackgroundImage
+				.Padding(FMargin(3.0f, 2.5f))
 				[
-					SNew(SRichTextBlock)
-					.Text(FText::FromString(InElement->Key.Name))
-					.TransformPolicy(ETextTransformPolicy::ToUpper)
-					.DecoratorStyleSet(&FAppStyle::Get())
-					.TextStyle(FAppStyle::Get(), "DetailsView.CategoryTextStyle")
-				]
-
-				+ SHorizontalBox::Slot()
-				.AutoWidth()
-				.VAlign(VAlign_Center)
-				.HAlign(HAlign_Right)
-				.Padding(FMargin(0,0,2,0))
-				[
-					SNew(SButton)
-					.ButtonStyle(FAppStyle::Get(), "SimpleButton")
-					.ContentPadding(FMargin(1, 0))
-					.ForegroundColor(FAppStyle::GetSlateColor("DefaultForeground"))
-					.OnClicked(this, &SRigVMEditorGraphExplorerItem::OnAddButtonClickedOnSection, InElement)
-					// .IsEnabled(this, &SRigVMEditorGraphExplorer::CanAddNewElementToSection, InSectionID)
-					.HAlign(HAlign_Center)
+					SNew(SHorizontalBox)
+					+ SHorizontalBox::Slot()
 					.VAlign(VAlign_Center)
 					[
-						SNew(SImage)
-						.Image(FAppStyle::GetBrush(TEXT("Icons.PlusCircle")))
-						.ColorAndOpacity(FSlateColor::UseForeground())
-						.ToolTipText(LOCTEXT("AddNewGraphTooltip", "Create a new graph"))
+						SNew(SRichTextBlock)
+						.Text(FText::FromString(InElement->Key.Name))
+						.TransformPolicy(ETextTransformPolicy::ToUpper)
+						.DecoratorStyleSet(&FAppStyle::Get())
+						.TextStyle(FAppStyle::Get(), "DetailsView.CategoryTextStyle")
+					]
+
+					+ SHorizontalBox::Slot()
+					.AutoWidth()
+					.VAlign(VAlign_Center)
+					.HAlign(HAlign_Right)
+					.Padding(FMargin(0,0,2,0))
+					[
+						SNew(SButton)
+						.ButtonStyle(FAppStyle::Get(), "SimpleButton")
+						.ContentPadding(FMargin(1, 0))
+						.ForegroundColor(FAppStyle::GetSlateColor("DefaultForeground"))
+						.OnClicked(this, &SRigVMEditorGraphExplorerItem::OnAddButtonClickedOnSection, InElement)
+						// .IsEnabled(this, &SRigVMEditorGraphExplorer::CanAddNewElementToSection, InSectionID)
+						.ToolTipText(UE::RigVMEditorGraphExplorerItemDetails::GetAddSectionButtonTooltip(InElement->Key))
+						.HAlign(HAlign_Center)
+						.VAlign(VAlign_Center)
+						[
+							SNew(SImage)
+							.Image(FAppStyle::GetBrush(TEXT("Icons.PlusCircle")))
+							.ColorAndOpacity(FSlateColor::UseForeground())
+						]
 					]
 				]
-			]
 			
+			]
 		], InOwnerTable);
 	}
 	else if(InElement->Key.Type == ERigVMExplorerElementType::FunctionCategory
@@ -103,17 +135,22 @@ void SRigVMEditorGraphExplorerItem::Construct(const FArguments& InArgs,
 		.OnAcceptDrop(this, &SRigVMEditorGraphExplorerItem::OnAcceptDrop)
 		.Content()
 		[
-			SNew(SHorizontalBox)
-			+SHorizontalBox::Slot()
-			.VAlign(VAlign_Center)
+			SNew(SBox)
+			.MinDesiredHeight(ExplorerItemRowHeight)
 			[
-				SAssignNew(InlineRenameWidget, SInlineEditableTextBlock)
-				.Font( FCoreStyle::GetDefaultFontStyle("Bold", 9) )
-				.Text( FText::FromString(CategoryName ))
-				.ToolTipText( FText::FromString(CategoryName ))
-				.HighlightText( InTreeView->FilterText )
-				.OnVerifyTextChanged(this, &SRigVMEditorGraphExplorerItem::OnVerifyNameChanged)
-				.OnTextCommitted(this, &SRigVMEditorGraphExplorerItem::OnNameCommitted)
+				SNew(SHorizontalBox)
+				+SHorizontalBox::Slot()
+				.VAlign(VAlign_Center)
+				.Padding(3.f)
+				[
+					SAssignNew(InlineRenameWidget, SInlineEditableTextBlock)
+					.Font( FCoreStyle::GetDefaultFontStyle("Bold", 9) )
+					.Text( FText::FromString(CategoryName ))
+					.ToolTipText( FText::FromString(CategoryName ))
+					.HighlightText( InTreeView->FilterText )
+					.OnVerifyTextChanged(this, &SRigVMEditorGraphExplorerItem::OnVerifyNameChanged)
+					.OnTextCommitted(this, &SRigVMEditorGraphExplorerItem::OnNameCommitted)
+				]
 			]
 		], InOwnerTable);
 	}
@@ -129,8 +166,11 @@ void SRigVMEditorGraphExplorerItem::Construct(const FArguments& InArgs,
 			.OnAcceptDrop(this, &SRigVMEditorGraphExplorerItem::OnAcceptDrop)
 			.Content()
 			[
-				SNew(SHorizontalBox)
-				+SHorizontalBox::Slot()
+				SNew(SBox)
+				.MinDesiredHeight(ExplorerItemRowHeight)
+				[
+					SNew(SHorizontalBox)
+					+SHorizontalBox::Slot()
 					.FillWidth(0.6f)
 					.VAlign(VAlign_Center)
 					.Padding(3.0f, 0.0f)
@@ -138,7 +178,7 @@ void SRigVMEditorGraphExplorerItem::Construct(const FArguments& InArgs,
 						CreateTextSlotWidget(InElement->Key, InTreeView->FilterText)
 					]
 
-				+SHorizontalBox::Slot()
+					+SHorizontalBox::Slot()
 					.FillWidth(0.4f)
 					.HAlign(HAlign_Left)
 					.VAlign(VAlign_Center)
@@ -152,7 +192,7 @@ void SRigVMEditorGraphExplorerItem::Construct(const FArguments& InArgs,
 						.CustomFilters(CustomPinTypeFilters)
 					]
 
-				+SHorizontalBox::Slot()
+					+SHorizontalBox::Slot()
 					.AutoWidth()
 					.Padding(FMargin(6.0f, 0.0f, 3.0f, 0.0f))
 					.HAlign(HAlign_Right)
@@ -191,10 +231,11 @@ void SRigVMEditorGraphExplorerItem::Construct(const FArguments& InArgs,
 									return FAppStyle::GetBrush( "Kismet.VariableList.HideForInstance" );
 								})
 								.ColorAndOpacity(FSlateColor::UseForeground())
-						   ]
-					   ]
-				   ]
+							]
+						]
+					]
 
+				]
 		   ], InOwnerTable);
 	}
 	else
@@ -205,19 +246,23 @@ void SRigVMEditorGraphExplorerItem::Construct(const FArguments& InArgs,
 		   .OnDragDetected(Delegates.OnDragDetected)
 		   .Content()
 		   [
-			   SNew(SHorizontalBox)
-			   + SHorizontalBox::Slot()
-			   .AutoWidth()
-			   .VAlign(VAlign_Center)
+			   SNew(SBox)
+			   .MinDesiredHeight(ExplorerItemRowHeight)
 			   [
-				   CreateIconWidget(InElement->Key)
-			   ]
-			   + SHorizontalBox::Slot()
-			   .FillWidth(1.f)
-			   .VAlign(VAlign_Center)
-			   .Padding(/* horizontal */ 3.0f, /* vertical */ 3.0f)
-			   [
-				   CreateTextSlotWidget(InElement->Key, InTreeView->FilterText)
+				   SNew(SHorizontalBox)
+				   + SHorizontalBox::Slot()
+				   .AutoWidth()
+				   .VAlign(VAlign_Center)
+				   [
+					   CreateIconWidget(InElement->Key)
+				   ]
+				   + SHorizontalBox::Slot()
+				   .FillWidth(1.f)
+				   .VAlign(VAlign_Center)
+				   .Padding(/* horizontal */ 3.0f, /* vertical */ 4.0f)
+				   [
+					   CreateTextSlotWidget(InElement->Key, InTreeView->FilterText)
+				   ]
 			   ]
 		   ], InOwnerTable);
 	}
@@ -468,6 +513,18 @@ void SRigVMEditorGraphExplorerItem::OnNameCommitted(const FText& InText, ETextCo
 			case ERigVMExplorerElementType::LocalVariable:
 				{
 					Delegates.RenameVariable(OldKey, *NewName);
+
+					// A variable's key is its name, so the rename rebuilds the row under a new key
+					// Queue reselection of that new key so the renamed row stays selected after the refresh
+					const bool bNameChanged = !NewName.Equals(OldKey.Name, ESearchCase::CaseSensitive);
+					if (bNameChanged)
+					{
+						if (const TSharedPtr<SRigVMEditorGraphExplorerTreeView> TreeView = WeakTreeView.Pin())
+						{
+							TreeView->PendingSelectionKey = FRigVMExplorerElementKey(OldKey.Type, NewName);
+						}
+					}
+
 					break;
 				}
 		}
@@ -850,7 +907,7 @@ void SRigVMEditorGraphExplorerItem::UpdateIsUsedInGraph()
 
 		const FRigVMExplorerElementKey& Key = WeakExplorerElement.Pin()->Key;
 
-		OptionalIsUsedInGraph = EdGraphNodeRegistry->GetConnectedEdGrapNodes().ContainsByPredicate(
+		bool bIsUsedInGraph = EdGraphNodeRegistry->GetConnectedEdGrapNodes().ContainsByPredicate(
 				[&Key](const TWeakObjectPtr<URigVMEdGraphNode>& WeakEdGraphNode)
 				{
 					const URigVMVariableNode* VariableNode = WeakEdGraphNode.IsValid() ? 
@@ -872,6 +929,19 @@ void SRigVMEditorGraphExplorerItem::UpdateIsUsedInGraph()
 
 					return false;
 				});
+
+		if (!bIsUsedInGraph)
+		{
+			// A variable bound to a pin is injected into it, so it has no ed graph node
+			bIsUsedInGraph = EdGraphNodeRegistry->GetInjectedModelNodes().ContainsByPredicate(
+				[&Key](const TWeakObjectPtr<URigVMNode>& WeakModelNode)
+				{
+					const URigVMVariableNode* VariableNode = Cast<URigVMVariableNode>(WeakModelNode.Get());
+					return VariableNode && VariableNode->GetVariableName() == Key.Name;
+				});
+		}
+
+		OptionalIsUsedInGraph = bIsUsedInGraph;
 	}
 }
 
@@ -1254,6 +1324,14 @@ void SRigVMEditorGraphExplorerTreeView::RefreshTreeView(bool bRebuildContent)
 		TGuardValue<bool> Guard(Delegates.bSuspendSelectionDelegate, true);
 		ClearSelection();
 
+		// A rename replaced the selected row under a new key, so reselect that key rather than the stale pre-rename one
+		if (PendingSelectionKey.IsSet())
+		{
+			Selection.Reset();
+			Selection.Add(PendingSelectionKey.GetValue());
+			PendingSelectionKey.Reset();
+		}
+
 		if(!Selection.IsEmpty())
 		{
 			TArray<FRigVMExplorerElementKey> SelectedElements;
@@ -1271,6 +1349,10 @@ void SRigVMEditorGraphExplorerTreeView::RefreshTreeView(bool bRebuildContent)
 	}
 	else
 	{
+		// Select and scroll the new row into view so its widget is realized before requesting a rename
+		SetItemSelection(NewElement, true, ESelectInfo::Direct);
+		RequestScrollIntoView(NewElement);
+
 		NewElement->RequestRename();
 	}
 }

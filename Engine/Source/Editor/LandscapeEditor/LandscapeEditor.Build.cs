@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 using UnrealBuildTool;
 
@@ -7,6 +8,12 @@ public class LandscapeEditor : ModuleRules
 {
 	public LandscapeEditor(ReadOnlyTargetRules Target) : base(Target)
 	{
+		PublicDependencyModuleNames.AddRange(
+			new string[] {
+				"EditorSubsystem",
+			}
+			);
+
 		PrivateDependencyModuleNames.AddRange(
 			new string[] {
 				"Core",
@@ -39,6 +46,7 @@ public class LandscapeEditor : ModuleRules
 				"NavigationSystem",
 				"VirtualTexturingEditor",
 				"EditorInteractiveToolsFramework",
+				"AssetTools",
 			}
 			);
 
@@ -47,7 +55,6 @@ public class LandscapeEditor : ModuleRules
 			new string[] {
 				"MainFrame",
 				"DesktopPlatform",
-                "AssetTools",
 				"LevelEditor"
 			}
 			);

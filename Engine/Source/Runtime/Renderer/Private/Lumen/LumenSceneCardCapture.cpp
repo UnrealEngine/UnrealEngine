@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "LumenSceneCardCapture.h"
 #include "ScenePrivate.h"
@@ -253,7 +254,8 @@ void CollectLumenCardPSOInitializers(
 void RecordLumenCardParameters(
 	FRHIBatchedShaderParameters& ShaderParameters,
 	FNaniteShadingCommand& ShadingCommand,
-	TUniformBufferRef<FLumenCardOutputs> Outputs
+	TUniformBufferRef<FLumenCardOutputs> Outputs,
+	uint32 TotalTileCount
 )
 {
 	check(!ShadingCommand.IsBindless());
@@ -263,7 +265,7 @@ void RecordLumenCardParameters(
 	ShadingCommand.PassData.X = ShadingCommand.ArgsIndex; // Active Shading Bin
 	ShadingCommand.PassData.Y = bNoDerivativeOps ? 0 /* Pixel Binning */ : 1 /* Quad Binning */;
 	ShadingCommand.PassData.Z = uint32(ENaniteMeshPass::LumenCardCapture);
-	ShadingCommand.PassData.W = 0; // Unused
+	ShadingCommand.PassData.W = TotalTileCount;
 
 	ShadingCommand.Pipeline->ShaderBindings->SetParameters(ShaderParameters);
 
@@ -888,22 +890,12 @@ void LumenScene::AddCardCaptureDraws(
 						if (StaticMeshCommandInfoIndex >= 0)
 						{
 							const FCachedMeshDrawCommandInfo& CachedMeshDrawCommand = PrimitiveSceneInfo->StaticMeshCommandInfos[StaticMeshCommandInfoIndex];
-							const FCachedPassMeshDrawList& SceneDrawList = Scene->CachedDrawLists[MeshPass];
-
-							const FMeshDrawCommand* MeshDrawCommand = nullptr;
-							if (CachedMeshDrawCommand.StateBucketId >= 0)
-							{
-								MeshDrawCommand = &Scene->CachedMeshDrawCommandStateBuckets[MeshPass].GetByElementId(CachedMeshDrawCommand.StateBucketId).Key;
-							}
-							else
-							{
-								MeshDrawCommand = &SceneDrawList.MeshDrawCommands[CachedMeshDrawCommand.CommandIndex];
-							}
+							const FMeshDrawCommand& MeshDrawCommand = Scene->CachedMeshDrawCommandStateBuckets[MeshPass].GetByElementId(CachedMeshDrawCommand.StateBucketId).Key;
 
 							const uint32* InstanceRunArray = nullptr;
 							uint32 NumInstanceRuns = 0;
 
-							if (MeshDrawCommand->NumInstances > 1 && PrimitiveGroup.PrimitiveInstanceIndex >= 0)
+							if (MeshDrawCommand.NumInstances > 1 && PrimitiveGroup.PrimitiveInstanceIndex >= 0)
 							{
 								// Render only a single specified instance, by specifying an inclusive [x;x] range
 
@@ -918,7 +910,7 @@ void LumenScene::AddCardCaptureDraws(
 							FVisibleMeshDrawCommand NewVisibleMeshDrawCommand;
 
 							NewVisibleMeshDrawCommand.Setup(
-								MeshDrawCommand,
+								&MeshDrawCommand,
 								IdInfo,								
 								CachedMeshDrawCommand.StateBucketId,
 								CachedMeshDrawCommand.MeshFillMode,

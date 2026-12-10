@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 	PostProcessceSetupce.cpp: Screenspace subsurface scattering implementation.
@@ -22,6 +23,9 @@
 #include "SubsurfaceTiles.h"
 #include "UnrealEngine.h"
 #include "SceneViewState.h"
+#include "RenderUtils.h"
+#include "LogRenderer.h"
+#include <atomic>
 
 namespace
 {
@@ -340,6 +344,17 @@ bool IsSubsurfaceRequiredForView(const FViewInfo& View)
 	const bool bSimpleDynamicLighting = IsForwardShadingEnabled(View.GetShaderPlatform());
 	const bool bSubsurfaceEnabled = IsSubsurfaceEnabled(View.Family->EngineShowFlags);
 	const bool bViewHasSubsurfaceMaterials = ((View.ShadingModelMaskInView & GetUseSubsurfaceProfileShadingModelMask()) != 0);
+	// The reduced web shader set has no subsurface pass shaders (r.Shaders.WebReducedGlobalShaders): such materials render without
+	// their scattering blur
+	if (bViewHasSubsurfaceMaterials && IsWebReducedGlobalShaderPlatform(View.GetShaderPlatform()))
+	{
+		static std::atomic<bool> bWarnedWebReducedSubsurface(false);
+		if (!bWarnedWebReducedSubsurface.exchange(true))
+		{
+			UE_LOG(LogRenderer, Warning, TEXT("A subsurface profile material is in view, but r.Shaders.WebReducedGlobalShaders leaves out the subsurface scattering pass on this platform: it renders without subsurface scattering."));
+		}
+		return false;
+	}
 	return (bSubsurfaceEnabled && bViewHasSubsurfaceMaterials && !bSimpleDynamicLighting);
 }
 
@@ -422,7 +437,8 @@ bool IsSubsurfaceCheckerboardFormat(EPixelFormat SceneColorFormat, const FViewIn
 bool IsSeparatedDiffuseLuminanceEnabled(const FEngineShowFlags& EngineShowFlags, EPixelFormat SceneColorFormat, EShaderPlatform ShaderPlatform)
 {
 	const int bSeparatedDiffuseEnable = UseSeparatedSubsurfaceDiffuse(ShaderPlatform);
-	const bool bEnabled = IsSubsurfaceEnabled(EngineShowFlags);
+	// No subsurface pass in the reduced web shader set (IsSubsurfaceRequiredForView)
+	const bool bEnabled = IsSubsurfaceEnabled(EngineShowFlags) && !IsWebReducedGlobalShaderPlatform(ShaderPlatform);
 
 	const bool bIsCheckerboardEnabled = IsSubsurfaceCheckerboardFormat(SceneColorFormat, ShaderPlatform);
 	const bool bColorFormatDoesNotHaveAlpha = SceneColorFormat != PF_A32B32G32R32F && SceneColorFormat!= PF_FloatRGBA;

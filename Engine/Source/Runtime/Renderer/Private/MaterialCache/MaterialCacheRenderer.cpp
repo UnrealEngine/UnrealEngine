@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "MaterialCache/MaterialCacheRenderer.h"
 #include "DeferredShadingRenderer.h"
@@ -1085,8 +1086,6 @@ static void MaterialCacheRenderHardwarePages(FSceneRendererBase* Renderer, FRDGB
 	FInstanceCullingResult   InstanceCullingResult;
 	FInstanceCullingContext* InstanceCullingContext = nullptr;
 	FRHIBuffer* PrimitiveIdVertexBuffer = nullptr;
-
-	if (Renderer->Scene->GPUScene.IsEnabled())
 	{
 		InstanceCullingContext = GraphBuilder.AllocObject<FInstanceCullingContext>(
 			TEXT("FInstanceCullingContext"),
@@ -1117,20 +1116,6 @@ static void MaterialCacheRenderHardwarePages(FSceneRendererBase* Renderer, FRDGB
 			InstanceCullingResult
 		);
 	}
-	else
-	{
-		const uint32 PrimitiveIdBufferDataSize = LayerRenderData.Hardware.PrimitiveIds.Num() * sizeof(int32);
-
-		FPrimitiveIdVertexBufferPoolEntry Entry = GPrimitiveIdVertexBufferPool.Allocate(GraphBuilder.RHICmdList, PrimitiveIdBufferDataSize);
-		PrimitiveIdVertexBuffer = Entry.BufferRHI;
-
-		// Copy over primitive ids
-		void* RESTRICT PrimitiveData = GraphBuilder.RHICmdList.LockBuffer(PrimitiveIdVertexBuffer, 0, PrimitiveIdBufferDataSize, RLM_WriteOnly);
-		FMemory::Memcpy(PrimitiveData, LayerRenderData.Hardware.PrimitiveIds.GetData(), PrimitiveIdBufferDataSize);
-		GraphBuilder.RHICmdList.UnlockBuffer(PrimitiveIdVertexBuffer);
-
-		GPrimitiveIdVertexBufferPool.ReturnToFreeList(Entry);
-	}
 
 	FMaterialCacheRastShadeParameters* MeshPassParameters = GraphBuilder.AllocParameters<FMaterialCacheRastShadeParameters>();
 	MeshPassParameters->View = GraphBuilder.CreateUniformBuffer(GraphBuilder.AllocParameters(Renderer->Views[0].CachedViewUniformShaderParameters.Get()));
@@ -1157,16 +1142,12 @@ static void MaterialCacheRenderHardwarePages(FSceneRendererBase* Renderer, FRDGB
 			FMeshDrawCommandStateCache StateCache;
 
 			FMeshDrawCommandOverrideArgs OverrideArgs = GetMeshDrawCommandOverrideArgs(MeshPassParameters->InstanceCullingDrawParams);
-
 			FMeshDrawCommandSceneArgs SceneArgs;
-			
-			if (IsUniformBufferStaticSlotValid(InstanceCullingContext->InstanceCullingStaticSlot))
-			{
-				if (InstanceCullingContext->bUsesUniformBufferView)
-				{
-					SceneArgs.BatchedPrimitiveSlot = InstanceCullingContext->InstanceCullingStaticSlot;
-				}
 
+			if (InstanceCullingContext->bUsesUniformBufferView)
+			{
+				SceneArgs.BatchedPrimitiveDataSRV = OverrideArgs.BatchedPrimitiveDataSRV;
+				SceneArgs.BatchedInstanceDataSRV = OverrideArgs.BatchedInstanceDataSRV;
 				RHICmdList.SetStaticUniformBuffer(InstanceCullingContext->InstanceCullingStaticSlot, OverrideArgs.InstanceCullingStaticUB);
 			}
 			
@@ -1201,8 +1182,8 @@ static void MaterialCacheRenderHardwarePages(FSceneRendererBase* Renderer, FRDGB
 				);
 
 				SceneArgs.PrimitiveIdOffset = CommandIndex * FInstanceCullingContext::GetInstanceIdBufferStride(Renderer->Scene->GetShaderPlatform());
-
-				if (Renderer->Scene->GPUScene.IsEnabled())
+				SceneArgs.BatchedPrimitiveDataOffset = SceneArgs.PrimitiveIdOffset;
+				SceneArgs.BatchedInstanceDataOffset = SceneArgs.PrimitiveIdOffset;
 				{
 					const FInstanceCullingContext::FMeshDrawCommandInfo& DrawCommandInfo = InstanceCullingContext->MeshDrawCommandInfos[CommandIndex];
 
@@ -1216,20 +1197,9 @@ static void MaterialCacheRenderHardwarePages(FSceneRendererBase* Renderer, FRDGB
 					}
 
 					SceneArgs.PrimitiveIdOffset = OverrideArgs.InstanceDataByteOffset + DrawCommandInfo.InstanceDataByteOffset;
+					SceneArgs.BatchedPrimitiveDataOffset = SceneArgs.PrimitiveIdOffset;
+					SceneArgs.BatchedInstanceDataOffset = SceneArgs.PrimitiveIdOffset;
 					SceneArgs.PrimitiveIdsBuffer = OverrideArgs.InstanceBuffer;
-
-					FMeshDrawCommand::SubmitDraw(
-						*LayerRenderData.Hardware.VisibleMeshCommands[CommandIndex].MeshDrawCommand,
-						GraphicsMinimalPipelineStateSet,
-						SceneArgs,
-						1,
-						RHICmdList,
-						StateCache
-					);
-				}
-				else
-				{
-					SceneArgs.PrimitiveIdsBuffer = PrimitiveIdVertexBuffer;
 
 					FMeshDrawCommand::SubmitDraw(
 						*LayerRenderData.Hardware.VisibleMeshCommands[CommandIndex].MeshDrawCommand,
@@ -1589,7 +1559,8 @@ static void MaterialCacheSetupNaniteContext(FSceneRendererBase* Renderer, FRDGBu
 
 	Nanite::FSharedContext SharedContext{};
 	SharedContext.FeatureLevel = Renderer->Scene->GetFeatureLevel();
-	SharedContext.ShaderMap = GetGlobalShaderMap(SharedContext.FeatureLevel);
+	SharedContext.ShaderPlatform = Renderer->Scene->GetShaderPlatform();
+	SharedContext.ShaderMap = GetGlobalShaderMap(SharedContext.ShaderPlatform);
 	SharedContext.Pipeline = Nanite::ERasterPipeline::MaterialCache;
 
 	// Create context, tile all pages horizontally

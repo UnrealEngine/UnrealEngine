@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 using System;
 using System.Collections.Generic;
@@ -8,10 +9,12 @@ using System.Text.RegularExpressions;
 using System.Xml;
 using System.Xml.Linq;
 using System.Xml.XPath;
+using AutomationTool;
 using EpicGames.Core;
 using Gauntlet;
 using UnrealBuildTool;
 using UnrealBuildTool.GDK;
+using static AutomationTool.CommandUtils;
 
 namespace Gauntlet
 {
@@ -84,6 +87,97 @@ namespace Gauntlet
 			return Role.IsClient();
 		}
 
+#region MSIXVC1
+		/// <summary>
+		/// Discover builds from the appxmanifest.xml file that MSIXVC1 packaging emits alongside a package
+		/// </summary>
+		internal static IEnumerable<T> MSIXVC1_CreateFromAppXManifest<T>(UnrealTargetPlatform InPlatform, string InProjectName, string InPackageName, string InAppxManifestFilename) where T : GDKPackagedBuild
+		{
+			// Get the package build configuration
+			XDocument AppxManifestXML = null;
+			try
+			{
+				AppxManifestXML = XDocument.Load(InAppxManifestFilename);
+			}
+			catch (Exception Ex)
+			{
+				Log.Warning(KnownLogEvents.Gauntlet_BuildDropEvent, "Error loading appxmanifest xml in {File} : {Exception}, ignoring", InAppxManifestFilename, Ex.Message);
+				return [];
+			}
+
+			XNamespace np = AppxManifestXML.Root.GetDefaultNamespace();
+			string[] PackageBinaries = (from Application in AppxManifestXML.Descendants(np+"Application")
+										where ((string)Application.Attribute("Executable")).Contains(".exe") && ((string)Application.Attribute("Executable")).Contains(InProjectName)
+										select Application.Attribute("Executable").Value).ToArray();
+
+			if (PackageBinaries.Length == 0)
+			{
+				Log.Warning(KnownLogEvents.Gauntlet_BuildDropEvent, "Unable to parse application binary from appxmanifest {File}, ignoring", InAppxManifestFilename);
+				return [];
+			}
+
+			GDKGameConfigInfo PackageMetaData = new(Path.GetFileNameWithoutExtension(InPackageName));
+			return PackageBinaries.Select(Binary => CreateBuild<T>(InPlatform, InProjectName, InPackageName, Binary, PackageMetaData)).ToList();
+		}
+#endregion
+
+#region MSIXVC2
+		/// <summary>
+		/// Discover builds from an MSIXVC2 package by extracting MicrosoftGame.config directly out of it with packageutil's extract command
+		/// </summary>
+		internal static IEnumerable<T> MSIXVC2_CreateFromPackage<T>(UnrealTargetPlatform InPlatform, string InProjectName, string InPackageName) where T : GDKPackagedBuild
+		{
+			string PackageUtilPath = Path.Combine(GDKExports.GetGSDKRoot(), "bin", GDKExports.IsMSIXVC2Preview() ? "PackageUtil2.exe" : "PackageUtil.exe");
+			string TempExtractDir = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"));
+
+			try
+			{
+				Directory.CreateDirectory(TempExtractDir);
+
+				string CommandLine = $"extract /pd \"{InPackageName}\" /file MicrosoftGame.config /out \"{TempExtractDir}\"";
+				IProcessResult Result = CommandUtils.Run(PackageUtilPath, CommandLine, Options: ERunOptions.AppMustExist | ERunOptions.NoLoggingOfRunCommand);
+				if (Result.ExitCode != 0)
+				{
+					Log.Warning(KnownLogEvents.Gauntlet_BuildDropEvent, "Failed to extract MicrosoftGame.config from MSIXVC2 package {Package} - \"{Tool}\" returned {Code}. Ignoring.", InPackageName, PackageUtilPath, Result.ExitCode);
+					return [];
+				}
+
+				string ExtractedMicrosoftGameConfig = Path.Combine(TempExtractDir, "MicrosoftGame.config");
+				if (!File.Exists(ExtractedMicrosoftGameConfig))
+				{
+					Log.Warning(KnownLogEvents.Gauntlet_BuildDropEvent, "No MicrosoftGame.config found after extracting from MSIXVC2 package {Package}. Ignoring.", InPackageName);
+					return [];
+				}
+
+				GDKGameConfigInfo PackageMetaData = new(FileReference.FromString(ExtractedMicrosoftGameConfig));
+				if (PackageMetaData.IdToExecuatable == null || PackageMetaData.IdToExecuatable.Count == 0)
+				{
+					Log.Warning(KnownLogEvents.Gauntlet_BuildDropEvent, "Unable to parse application binary from MicrosoftGame.config extracted from {Package}, ignoring", InPackageName);
+					return [];
+				}
+
+				return PackageMetaData.IdToExecuatable.Values.Select(Binary => CreateBuild<T>(InPlatform, InProjectName, InPackageName, Binary, PackageMetaData)).ToList();
+			}
+			catch (Exception Ex)
+			{
+				// e.g. PackageUtil[2].exe not found on this machine - don't let this take down discovery of every other package in the folder
+				Log.Warning(KnownLogEvents.Gauntlet_BuildDropEvent, "Failed to discover MSIXVC2 build from package {Package}: {Exception}. Ignoring.", InPackageName, Ex.Message);
+				return [];
+			}
+			finally
+			{
+				try
+				{
+					Directory.Delete(TempExtractDir, true);
+				}
+				catch (Exception Ex)
+				{
+					Log.Warning(KnownLogEvents.Gauntlet_BuildDropEvent, "Failed to clean up temporary extraction folder {Folder}: {Exception}", TempExtractDir, Ex.Message);
+				}
+			}
+		}
+#endregion
+
 		/// <summary>
 		/// Attempts to find any packaged builds at the provided path.
 		/// </summary>
@@ -105,61 +199,53 @@ namespace Gauntlet
 
 			foreach (string PackageName in Packages)
 			{
-				// First get common meta data
 				string PackageFilename = Path.GetFileNameWithoutExtension(PackageName);
-				GDKGameConfigInfo PackageMetaData = new GDKGameConfigInfo(PackageFilename);
-
-				// now we look at the appxmanifest file to see what binaries were in it
 				string AppxManifestFilename = Path.Combine(Path.GetDirectoryName(PackageName), $"{PackageFilename}_appxmanifest.xml");
 
-				if (!File.Exists(AppxManifestFilename))
+				IEnumerable<T> PackageBuilds;
+				if (File.Exists(AppxManifestFilename))
+				{
+					PackageBuilds = MSIXVC1_CreateFromAppXManifest<T>(InPlatform, InProjectName, PackageName, AppxManifestFilename);
+				}
+				else if (GDKExports.IsMSIXVC2Supported(InPlatform))
+				{
+					// note: we don't need to worry if they're opted in to MSIXVC2 or not because we're just using the tools to get the package information
+					// the MSIXVC2 packageinfo works on all gdk platforms so once it's out of preview we can remove the MSIXVC1 functions
+					PackageBuilds = MSIXVC2_CreateFromPackage<T>(InPlatform, InProjectName, PackageName);
+				}
+				else
 				{
 					Log.Warning(KnownLogEvents.Gauntlet_BuildDropEvent, "No appxmanifest {File} file for GDK package {Package}. Ignoring.", Path.GetFileName(AppxManifestFilename), PackageName);
 					continue;
 				}
 
-				// Get the package build configuration
-				XDocument AppxManifestXML = null;
-				try
-				{
-					AppxManifestXML = XDocument.Load(AppxManifestFilename);
-				}
-				catch (Exception Ex)
-				{
-					Log.Warning(KnownLogEvents.Gauntlet_BuildDropEvent, "Error loading appxmanifest xml in {File} : {Exception}, ignoring", AppxManifestFilename, Ex.Message);
-					continue;
-				}
-
-				XNamespace np = AppxManifestXML.Root.GetDefaultNamespace();
-				string[] PackageBinaries = (from Application in AppxManifestXML.Descendants(np+"Application")
-											where ((string)Application.Attribute("Executable")).Contains(".exe") && ((string)Application.Attribute("Executable")).Contains(InProjectName)
-											select Application.Attribute("Executable").Value).ToArray();
-				if (PackageBinaries.Length == 0)
-				{
-					Log.Warning(KnownLogEvents.Gauntlet_BuildDropEvent, "Unable to parse application binary from appxmanifest {File}, ignoring", AppxManifestFilename);
-					return DiscoveredBuilds;
-				}
-				foreach (string PackageBinary in PackageBinaries)
-				{
-					string PackageBinaryFileName = Path.GetFileName(PackageBinary);
-
-					UnrealTargetConfiguration UnrealConfig = UnrealHelpers.GetConfigurationFromExecutableName(InProjectName, PackageBinaryFileName);
-
-					// all builds are packaged and can be launched with any command line
-					BuildFlags Flags = BuildFlags.Packaged | BuildFlags.CanReplaceCommandLine;
-
-					// flag as content only if we're using UnrealGame.exe
-					if (PackageBinaryFileName.Equals("UnrealGame.exe", StringComparison.OrdinalIgnoreCase))
-					{
-						Flags |= BuildFlags.ContentOnlyProject;
-					}
-
-					T DiscoveredBuild = Activator.CreateInstance(typeof(T), InPlatform, UnrealConfig, Flags, PackageName, PackageMetaData) as T;
-					DiscoveredBuilds.Add(DiscoveredBuild);
-				}
+				DiscoveredBuilds.AddRange(PackageBuilds);
 			}
 
 			return DiscoveredBuilds;
+		}
+
+		/// <summary>
+		/// Builds a single T from one discovered package binary, sharing the config-detection/flags/instantiation
+		/// logic regardless of which manifest format (AppxManifest.xml or MicrosoftGame.config) it came from.
+		/// </summary>
+		internal static T CreateBuild<T>(UnrealTargetPlatform InPlatform, string InProjectName, string InPackageName, string InBinaryFileName, GDKGameConfigInfo InPackageMetaData) where T : GDKPackagedBuild
+		{
+			string PackageBinaryFileName = Path.GetFileName(InBinaryFileName);
+
+			UnrealTargetConfiguration UnrealConfig = UnrealHelpers.GetConfigurationFromExecutableName(InProjectName, PackageBinaryFileName);
+
+			// all builds are packaged and can be launched with any command line
+			BuildFlags Flags = BuildFlags.Packaged | BuildFlags.CanReplaceCommandLine;
+
+			// flag as content only if we're using UnrealGame.exe
+			if (PackageBinaryFileName.Equals("UnrealGame.exe", StringComparison.OrdinalIgnoreCase))
+			{
+				Flags |= BuildFlags.ContentOnlyProject;
+			}
+
+			T DiscoveredBuild = Activator.CreateInstance(typeof(T), InPlatform, UnrealConfig, Flags, InPackageName, InPackageMetaData) as T;
+			return DiscoveredBuild;
 		}
 	}
 
@@ -237,12 +323,12 @@ namespace Gauntlet
 			// Find all matching files
 			IEnumerable<FileInfo> PackageFiles = RootFolders.SelectMany(D => DirectoryUtils.FindMatchingFiles(D.FullName, PackageFileRexEx, MaxRecursion));
 
-			// Now try to create something out of their locations
-			foreach (FileInfo Package in PackageFiles)
+			// Now try to create something out of their locations.
+			foreach (string PackageDirectory in PackageFiles.Select(Package => Package.DirectoryName).Distinct(StringComparer.OrdinalIgnoreCase))
 			{
-				var FoundBuilds = GDKPackagedBuild.CreateFromPath<T>(Platform, InProjectName, Package.DirectoryName, PackageFileRexEx);
+				var FoundBuilds = GDKPackagedBuild.CreateFromPath<T>(Platform, InProjectName, PackageDirectory, PackageFileRexEx);
 				Builds.AddRange(FoundBuilds);
-			}			
+			}
 
 			return Builds;
 		}

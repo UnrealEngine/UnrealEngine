@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -16,6 +17,7 @@ class FArchive;
 class UCustomizableObjectNodeRemapPins;
 class UEdGraphPin;
 class UObject;
+class USkeletalMesh;
 struct FPropertyChangedEvent;
 
 UCLASS(MinimalAPI)
@@ -29,8 +31,12 @@ public:
 
 	uint32 ReferenceSkeletonIndex_DEPRECATED = 0;
 
+	UPROPERTY()
+	FName ReferenceSkeletonComponent_DEPRECATED;
+
+	/** Skeleton the clipping plane is placed against. */
 	UPROPERTY(EditAnywhere, Category = MeshToClipAndMorph)
-	FName ReferenceSkeletonComponent;
+	TObjectPtr<USkeletalMesh> ReferenceSkeletalMesh;
 
 	UPROPERTY(EditAnywhere, Category = MeshToClipAndMorph)
 	FName BoneName;
@@ -58,8 +64,7 @@ public:
 
 	UPROPERTY(EditAnywhere, Category = MeshClipParameters, meta = (DisplayName = "Morph Curve Control", ToolTip = "Controls the morph curve shape. A value of 1 is linear, less than 1 is concave and greater than 1 convex."))
 	float Exponent;
-
-
+	
 	UPROPERTY()
 	FVector Origin;
 
@@ -73,12 +78,10 @@ public:
 	EFaceCullStrategy FaceCullStrategy = EFaceCullStrategy::AllVerticesCulled;
 
 private:
-
 	UPROPERTY()
 	bool bOldOffset_DEPRECATED;
 
 public:
-	
 	UE_API UCustomizableObjectNodeModifierClipMorph();
 
 	// UObject interface.
@@ -114,13 +117,6 @@ public:
 	 * Update the origin and normal based on the BoneName property
 	 */
 	UE_API void UpdateOriginAndNormal();
-
-	/**
-	 * Get the reference skeletal mesh based on the ReferenceSkeletonComponent property
-	 * @return The skeletal mesh component used as reference for the ReferenceSkeletonComponent property.
-	 * Null if the ReferenceSkeletonComponent is not valid
-	 */
-	UE_API TStrongObjectPtr<USkeletalMesh> GetReferenceSkeletalMesh() const;
 };
 
 #undef UE_API

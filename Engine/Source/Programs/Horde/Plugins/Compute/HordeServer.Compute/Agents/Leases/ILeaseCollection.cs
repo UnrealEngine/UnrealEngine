@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 using EpicGames.Horde.Agents;
 using EpicGames.Horde.Agents.Leases;
@@ -46,6 +47,24 @@ namespace HordeServer.Agents.Leases
 		/// <param name="cancellationToken">Cancellation token for the operation</param>
 		/// <returns>The lease that was found, or null if it does not exist</returns>
 		Task<ILease?> GetAsync(LeaseId leaseId, CancellationToken cancellationToken = default);
+
+		/// <summary>
+		/// Gets many leases by id in a single round-trip.
+		/// </summary>
+		/// <param name="leaseIds">Lease ids to fetch</param>
+		/// <param name="cancellationToken">Cancellation token for the operation</param>
+		/// <returns>Dictionary of found leases keyed by id. Missing ids are not present in the result.</returns>
+		Task<IReadOnlyDictionary<LeaseId, ILease>> GetManyAsync(IEnumerable<LeaseId> leaseIds, CancellationToken cancellationToken = default);
+
+		/// <summary>
+		/// Gets many leases by id in a single round-trip, projecting out large fields not needed by summary callers.
+		/// <see cref="ILease.Payload"/>, <see cref="ILease.Output"/>, and <see cref="ILease.Metrics"/> are returned
+		/// as empty/null. Intended for slim list-view callers that only need lease identity + timing.
+		/// </summary>
+		/// <param name="leaseIds">Lease ids to fetch</param>
+		/// <param name="cancellationToken">Cancellation token for the operation</param>
+		/// <returns>Dictionary of found leases keyed by id. Missing ids are not present in the result.</returns>
+		Task<IReadOnlyDictionary<LeaseId, ILease>> GetManySummariesAsync(IEnumerable<LeaseId> leaseIds, CancellationToken cancellationToken = default);
 
 		/// <summary>
 		/// Finds all leases matching a set of criteria

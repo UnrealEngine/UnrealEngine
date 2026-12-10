@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 #include "MetasoundEditorSettings.h"
 
 #include "Internationalization/Text.h"
@@ -191,18 +192,19 @@ Metasound::Engine::FTargetPageOverride UMetasoundEditorSettings::ResolveAudition
 
 }
 
-FGuid UMetasoundEditorSettings::ResolveAuditionPage(const FMetasoundFrontendClassInput& InClassInput, const FGuid& InAuditionPageID) const
+FGuid UMetasoundEditorSettings::ResolveAuditionPage(const FMetasoundFrontendClassInput& InClassInput, const FGuid& InAuditionPageID, FName InPlatform) const
 {
 	TArray<FGuid> PageIDs;
 	InClassInput.IterateDefaults([&PageIDs](const FGuid& PageID, const FMetasoundFrontendLiteral&)
 	{
 		PageIDs.Add(PageID);
 	});
-	return ResolveAuditionPage(PageIDs, InAuditionPageID);
+	return ResolveAuditionPage(PageIDs, InAuditionPageID, InPlatform);
 }
 
-FGuid UMetasoundEditorSettings::ResolveAuditionPage(const TArray<FGuid>& InPageIDs, const FGuid& InAuditionPageID) const
+FGuid UMetasoundEditorSettings::ResolveAuditionPage(const TArray<FGuid>& InPageIDs, const FGuid& InAuditionPageID, FName InPlatform) const
 {
+	const FName Platform = InPlatform.IsNone() ? AuditionPlatform : InPlatform;
 	FGuid ResolvedPageID = Metasound::Frontend::DefaultPageID;
 	if (const UMetaSoundSettings* Settings = GetDefault<UMetaSoundSettings>())
 	{
@@ -218,7 +220,7 @@ FGuid UMetasoundEditorSettings::ResolveAuditionPage(const TArray<FGuid>& InPageI
 					{
 						if (InPageIDs.Contains(PageSettings.UniqueId))
 						{
-							if (AuditionPlatform == EditorAuditionPlatform || !PageSettings.GetExcludeFromCook(AuditionPlatform))
+							if (Platform == EditorAuditionPlatform || !PageSettings.GetExcludeFromCook(Platform))
 							{
 								bPageSelected = true;
 								ResolvedPageID = PageSettings.UniqueId;

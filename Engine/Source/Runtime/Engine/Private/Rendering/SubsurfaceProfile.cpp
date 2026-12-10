@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Engine/SubsurfaceProfile.h"
 #include "Engine/SubsurfaceScatteringMath.h"
@@ -320,6 +321,21 @@ IPooledRenderTarget* FSubsurfaceProfileTexture::GetSSProfilesPreIntegratedTextur
 			SubsurfaceProfileEntriesNum);
 		FRDGTextureRef ProfileTexture = GraphBuilder.CreateTexture(ProfileTextureDesc, TEXT("SSProfilePreIntegratedTexture"));
 
+		// The texture is built once and kept until a profile changes: an RHI that skips draws whose pipeline is still compiling
+		// (GRHIKeptWorkScopeHook) draws everything between these two passes, in command order. No passes on other RHIs
+		const bool bKeptWorkScope = GRHIKeptWorkScopeHook != nullptr;
+		auto AddKeptWorkPass = [&GraphBuilder](bool bBegin)
+		{
+			GraphBuilder.AddPass(RDG_EVENT_NAME("SSProfilePreIntegratedKeptWork"), ERDGPassFlags::NeverCull, [bBegin](FRHICommandList& RHICmdList)
+			{
+				RHICmdList.EnqueueLambda(TEXT("SSProfilePreIntegratedKeptWork"), [bBegin](FRHICommandListBase&) { if (void (*Hook)(bool) = GRHIKeptWorkScopeHook) { Hook(bBegin); } });
+			});
+		};
+		if (bKeptWorkScope)
+		{
+			AddKeptWorkPass(true);
+		}
+
 		for (int32 i = 0; i < SubsurfaceProfileEntriesNum; ++i)
 		{
 			FSSProfilePreIntegratedPS::FParameters* PassParameters = GraphBuilder.AllocParameters<FSSProfilePreIntegratedPS::FParameters>();
@@ -336,10 +352,15 @@ IPooledRenderTarget* FSubsurfaceProfileTexture::GetSSProfilesPreIntegratedTextur
 
 			FIntRect ViewRect = FIntRect(FIntPoint(0, 0), SSProfilesPreIntegratedTextureResolution);
 
-			const auto GlobalShaderMap = GetGlobalShaderMap(ERHIFeatureLevel::ES3_1);
+			const auto GlobalShaderMap = GetGlobalShaderMap(ShaderPlatform);
 			TShaderMapRef<FSSProfilePreIntegratedPS> PixelShader(GlobalShaderMap);
 
 			FPixelShaderUtils::AddFullscreenPass(GraphBuilder, GlobalShaderMap, RDG_EVENT_NAME("SSS::SSProfilePreIntegrated"), PixelShader, PassParameters, ViewRect);
+		}
+
+		if (bKeptWorkScope)
+		{
+			AddKeptWorkPass(false);
 		}
 
 		GSSProfilesPreIntegratedTexture = ConvertToExternalAccessTexture(GraphBuilder, ProfileTexture);
@@ -382,7 +403,7 @@ static float GetNextSmallerPositiveFloat(float x)
 #define SSSS_KERNEL_TOTAL_SIZE					(SSSS_KERNEL0_SIZE + SSSS_KERNEL1_SIZE + SSSS_KERNEL2_SIZE)
 #define BSSS_TRANSMISSION_PROFILE_OFFSET		(SSSS_KERNEL0_OFFSET + SSSS_KERNEL_TOTAL_SIZE)
 #define BSSS_TRANSMISSION_PROFILE_SIZE			32
-#define	SSSS_MAX_TRANSMISSION_PROFILE_DISTANCE	5.0f // See MaxTransmissionProfileDistance in ComputeTransmissionProfile(), SeparableSSS.cpp
+#define	SSSS_MAX_TRANSMISSION_PROFILE_OPTICALDEPTH	5.0f // See MaxTransmissionProfileDistance in ComputeTransmissionProfile(), SeparableSSS.cpp
 #define	SSSS_MAX_DUAL_SPECULAR_ROUGHNESS		2.0f
 
 //------------------------------------------------------------------------------------------

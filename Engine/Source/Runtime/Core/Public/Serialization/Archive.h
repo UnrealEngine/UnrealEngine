@@ -1,9 +1,12 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
+#include "AutoRTFM/Defines.h"
 #include "CoreFwd.h"
 #include "CoreTypes.h"
+#include "Containers/EnumAsByteFwd.h"
 #include "HAL/PlatformProperties.h"
 #include "Internationalization/TextNamespaceFwd.h"
 #include "Math/MathFwd.h"
@@ -38,7 +41,6 @@ namespace UE::Serialization{ class FEditorBulkData; }
 struct FArchiveSerializedPropertyChain;
 struct FBulkDataSerializationParams;
 struct FCompressedChunk;
-template <typename TEnum> class TEnumAsByte;
 template <typename FuncType> class TFunction;
 template <typename T> struct TObjectPtr;
 
@@ -386,11 +388,6 @@ public:
 	UE_FORCEINLINE_HINT bool IsMigratingRemoteObjects() const
 	{
 		return ArIsMigratingRemoteObjects;
-	}
-#else
-	UE_FORCEINLINE_HINT constexpr bool IsMigratingRemoteObjects() const
-	{
-		return false;
 	}
 #endif // UE_WITH_REMOTE_OBJECT_HANDLE
 
@@ -1213,7 +1210,7 @@ private:
  * Base class for archives that can be used for loading, saving, and garbage
  * collecting in a byte order neutral way.
  */
-class FArchive : private FArchiveState
+class AUTORTFM_OVERRIDE_MAY_DISABLE FArchive : private FArchiveState
 {
 public:
 	FArchive() = default;
@@ -2184,8 +2181,15 @@ private:
 #if PLATFORM_COMPILER_DISTINGUISHES_INT_AND_LONG
 	FArchive& SerializeByteOrderSwapped(unsigned long& Value)
 	{
-		static_assert(sizeof(unsigned long) == sizeof(uint64), "Wrong unsigned long size assuption.");
-		return SerializeByteOrderSwapped(reinterpret_cast<uint64&>(Value));
+		if constexpr (sizeof(unsigned long) == sizeof(uint32)) // Wasm32
+		{
+			return SerializeByteOrderSwapped(reinterpret_cast<uint32&>(Value));
+		}
+		else
+		{
+			static_assert(sizeof(unsigned long) == sizeof(uint64) || sizeof(unsigned long) == sizeof(uint32), "Wrong unsigned long size assuption.");
+			return SerializeByteOrderSwapped(reinterpret_cast<uint64&>(Value));
+		}
 	}
 #endif
 
@@ -2250,7 +2254,9 @@ public:
 	using FArchiveState::SetShouldSkipUpdateCustomVersion;
 	using FArchiveState::ShouldSkipUpdateCustomVersion;
 	using FArchiveState::SetMigratingRemoteObjects;
+#if UE_WITH_REMOTE_OBJECT_HANDLE
 	using FArchiveState::IsMigratingRemoteObjects;
+#endif
 	using FArchiveState::GetMigrationContext;
 
 	

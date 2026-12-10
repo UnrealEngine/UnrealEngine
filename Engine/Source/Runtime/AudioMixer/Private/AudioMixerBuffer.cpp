@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "AudioMixerBuffer.h"
 #include "AudioMixerDevice.h"
@@ -369,6 +370,7 @@ namespace Audio
 			FHeaderParseAudioTaskData NewTaskData;
 			NewTaskData.MixerBuffer = Buffer;
 			NewTaskData.SoundWave = InWave;
+			NewTaskData.bForceSyncDecode = ShouldForceSyncDecode(*AudioDevice);
 
 			check(Buffer->RealtimeAsyncHeaderParseTask == nullptr);
 			Buffer->RealtimeAsyncHeaderParseTask = CreateAudioTask(AudioDevice->DeviceID, NewTaskData);

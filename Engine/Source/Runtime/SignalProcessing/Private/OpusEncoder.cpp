@@ -1,8 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "DSP/Encoders/OpusEncoder.h"
 
-#if PLATFORM_SUPPORTS_OPUS_CODEC 
+#if PLATFORM_SUPPORTS_OPUS_ENCODE
 
 THIRD_PARTY_INCLUDES_START
 #include "opus.h"

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 #pragma once
 
 #include "HierarchyViewerIntefaces.h"
@@ -26,6 +27,7 @@ namespace UE::Editor
 	{
 		class ITedsWidget;
 		class STedsTreeView;
+		class SHierarchyViewer;
 
 		namespace Widgets
 		{
@@ -33,6 +35,12 @@ namespace UE::Editor
 		}
 	}
 }
+
+template <>
+struct TWidgetTypeTraits<UE::Editor::DataStorage::SHierarchyViewer>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
 
 namespace UE::Editor::DataStorage
 {
@@ -71,8 +79,9 @@ namespace UE::Editor::DataStorage
 			, _AllowInvisibleItemSelection(false)
 			, _ShowWires(false)
 			, _ShowHiddenRows(false)
+			, _GenerateRowToolTip(false)
 		{
-			
+
 		}
 		// Unique Name of this TableViewer (Hierarchy)
 		SLATE_ARGUMENT(FName, TableViewerIdentifier)
@@ -100,6 +109,9 @@ namespace UE::Editor::DataStorage
 
 		// Delegate called when the selection changes
 		SLATE_EVENT(FOnSelectionChanged, OnSelectionChanged)
+
+		// Fired when the underlying model changes (rows added/removed, hierarchy or visibility updates).
+		SLATE_EVENT(FSimpleDelegate, OnModelChanged)
 
 		// The selection mode for the table viewer (single/multi etc)
 		SLATE_ARGUMENT(ESelectionMode::Type, ListSelectionMode)
@@ -129,6 +141,11 @@ namespace UE::Editor::DataStorage
 
 		// If true, rows tagged with FHideRowFromUITag will still be displayed
 		SLATE_ARGUMENT(bool, ShowHiddenRows)
+
+		/** When true, each row builds an SRowToolTip bound to its data Item and tags every cell widget row with FTedsTableViewerHasTooltipTag.
+			Slate resolves tooltips per hover: a cell's own SetToolTip wins when hovering that cell, the row tooltip shows when hovering uncovered row space.
+			Cell widget factories can opt out of installing their own tooltip by checking FTedsTableViewerHasTooltipTag on their widget row. */
+		SLATE_ARGUMENT(bool, GenerateRowToolTip)
 
 		SLATE_END_ARGS()
 
@@ -283,5 +300,8 @@ namespace UE::Editor::DataStorage
 		
 		// Whether to show hierarchy lines visually
 		bool bShowWires = false;
+
+		// When true, MakeTableRowWidget forwards GenerateToolTip to each SHierarchyViewerRow.
+		bool bGenerateRowToolTip = false;
 	};
 }

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Tracks/MovieSceneParticleParameterTrack.h"
 #include "MovieScene.h"
@@ -34,6 +35,7 @@ UMovieSceneSection* UMovieSceneParticleParameterTrack::CreateNewSection()
 
 void UMovieSceneParticleParameterTrack::RemoveAllAnimationData()
 {
+	NotifyAllSectionsRemoved();
 	Sections.Empty();
 }
 
@@ -88,7 +90,7 @@ void UMovieSceneParticleParameterTrack::AddScalarParameterKey( FName ParameterNa
 
 		NearestSection->SetRange(MovieScene->GetPlaybackRange());
 
-		Sections.Add( NearestSection );
+		UMovieSceneTrack::AddSection( *NearestSection );
 	}
 	NearestSection->AddScalarParameterKey(ParameterName, Time, Value, DefaultInterpolation);
 }
@@ -105,7 +107,7 @@ void UMovieSceneParticleParameterTrack::AddVectorParameterKey( FName ParameterNa
 
 		NearestSection->SetRange(MovieScene->GetPlaybackRange());
 
-		Sections.Add( NearestSection );
+		UMovieSceneTrack::AddSection( *NearestSection );
 	}
 	NearestSection->AddVectorParameterKey( ParameterName, Time, Value, DefaultInterpolation);
 }
@@ -122,7 +124,7 @@ void UMovieSceneParticleParameterTrack::AddColorParameterKey( FName ParameterNam
 
 		NearestSection->SetRange(MovieScene->GetPlaybackRange());
 
-		Sections.Add( NearestSection );
+		UMovieSceneTrack::AddSection( *NearestSection );
 	}
 	NearestSection->AddColorParameterKey( ParameterName, Time, Value, DefaultInterpolation);
 }

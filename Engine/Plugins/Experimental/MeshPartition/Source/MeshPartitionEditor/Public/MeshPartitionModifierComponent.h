@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -341,7 +342,7 @@ public:
 	 * Sets the BaseGrowth structure, representing how a given modifier should grow the base bounds.
 	 * @param InBaseGrowth FBaseGrowth structure to set.
 	 */
-	void SetBaseGrowth(const FBaseGrowth& InBaseGrowth);
+	UE_API void SetBaseGrowth(const FBaseGrowth& InBaseGrowth);
 
 	/**
 	* @return The type of this modifier. Used by the processing stack. 

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "SkeletalMeshOperations.h"
 
@@ -1080,12 +1081,60 @@ bool FSkeletalMeshOperations::GetUnposedMeshInPlace(FMeshDescription& InOutTarge
 	return true;
 }
 
+namespace SkeletalMeshOperationsLocals
+{
+	/**
+	 * Restores hard edges from smoothing masks indexed by FTriangleID. Unlike static meshes, which keep the translator's edge hardness as-is,
+	 * the skeletal import deliberately round-trips hard edges through smoothing masks (ConvertHardEdgesToSmoothMasks, then
+	 * FixVertexInstanceStructure, which rebuilds the mesh without edge hardness) to match the legacy FSkeletalMeshImportData::GetMeshDescription
+	 * behavior. Both of those produce per-triangle masks, whereas FStaticMeshOperations::ConvertSmoothGroupToHardEdges reads them per FPolygonID,
+	 * which is only correct when every polygon is a single triangle with a matching ID (not the case once the mesh is polygonized).
+	 */
+	void ConvertTriangleSmoothMasksToHardEdges(const TArray<uint32>& InTriangleSmoothMasks, FMeshDescription& InOutMeshDescription)
+	{
+		TEdgeAttributesRef<bool> EdgeHardnesses = InOutMeshDescription.EdgeAttributes().GetAttributesRef<bool>(MeshAttribute::Edge::IsHard);
+		for (const FEdgeID EdgeID : InOutMeshDescription.Edges().GetElementIDs())
+		{
+			if (EdgeHardnesses[EdgeID])
+			{
+				continue;
+			}
+
+			const TArrayView<const FTriangleID> EdgeTriangleIDs = InOutMeshDescription.GetEdgeConnectedTriangleIDs(EdgeID);
+			for (int32 IndexA = 0; IndexA < EdgeTriangleIDs.Num() && !EdgeHardnesses[EdgeID]; ++IndexA)
+			{
+				const int32 TriangleIndexA = EdgeTriangleIDs[IndexA].GetValue();
+				if (!ensure(InTriangleSmoothMasks.IsValidIndex(TriangleIndexA)))
+				{
+					continue;
+				}
+
+				for (int32 IndexB = IndexA + 1; IndexB < EdgeTriangleIDs.Num(); ++IndexB)
+				{
+					const int32 TriangleIndexB = EdgeTriangleIDs[IndexB].GetValue();
+					if (!ensure(InTriangleSmoothMasks.IsValidIndex(TriangleIndexB)))
+					{
+						continue;
+					}
+
+					if ((InTriangleSmoothMasks[TriangleIndexA] & InTriangleSmoothMasks[TriangleIndexB]) == 0)
+					{
+						EdgeHardnesses[EdgeID] = true;
+						break;
+					}
+				}
+			}
+		}
+	}
+}
+
 void FSkeletalMeshOperations::ConvertHardEdgesToSmoothMasks(
 	const FMeshDescription& InMeshDescription,
 	TArray<uint32>& OutSmoothMasks
 )
 {
-	OutSmoothMasks.SetNumZeroed(InMeshDescription.Triangles().Num());
+	// Indexed by triangle ID, which can be sparse if elements were deleted without compacting.
+	OutSmoothMasks.SetNumZeroed(InMeshDescription.Triangles().GetArraySize());
 
 	TSet<FTriangleID> ProcessedTriangles;
 	TArray<FTriangleID> TriangleQueue;
@@ -1130,8 +1179,20 @@ void FSkeletalMeshOperations::ConvertHardEdgesToSmoothMasks(
 		{
 			// If we exhausted all available bits, then thunk to the more complete algorithm. For reasons unknown at this time, it doesn't generate
 			// nice smooth groups for some simpler test objects. For more complex input products it does a decent job though.
-			OutSmoothMasks.SetNumZeroed(InMeshDescription.Triangles().Num());
-			FStaticMeshOperations::ConvertHardEdgesToSmoothGroup(InMeshDescription, OutSmoothMasks);
+			// The fallback outputs one mask per triangle densely, in polygon order. Scatter them back to (possibly sparse) triangle ID slots.
+			TArray<uint32> DenseSmoothMasks;
+			DenseSmoothMasks.SetNumZeroed(InMeshDescription.Triangles().Num());
+			FStaticMeshOperations::ConvertHardEdgesToSmoothGroup(InMeshDescription, DenseSmoothMasks);
+
+			OutSmoothMasks.Init(0, InMeshDescription.Triangles().GetArraySize());
+			int32 DenseIndex = 0;
+			for (const FPolygonID PolygonID : InMeshDescription.Polygons().GetElementIDs())
+			{
+				for (const FTriangleID PolygonTriangleID : InMeshDescription.GetPolygonTriangles(PolygonID))
+				{
+					OutSmoothMasks[PolygonTriangleID.GetValue()] = DenseSmoothMasks[DenseIndex++];
+				}
+			}
 			break;
 		}
 	}
@@ -1295,11 +1356,16 @@ void FSkeletalMeshOperations::FixVertexInstanceStructure(FMeshDescription& Sourc
 	TArray<TPair<int32, int32>> SourceToTargetVertexInstanceIDs;
 	SourceToTargetVertexInstanceIDs.Reserve(SourceMeshDescription.Triangles().Num() * 3);
 
+	TArray<FVertexInstanceID> SourceVertexInstanceIDs;
+	TArray<FIntVector3> Triangulation;
+	
 	for (FPolygonID PolygonID : SourceMeshDescription.Polygons().GetElementIDs())
 	{
 		FPolygonGroupID PolygonGroupID = SourceMeshDescription.GetPolygonPolygonGroup(PolygonID);
 
-		TArray<FVertexInstanceID> SourceVertexInstanceIDs = SourceMeshDescription.GetPolygonVertexInstances(PolygonID);
+		SourceVertexInstanceIDs.Reset();
+		Triangulation.Reset();
+		SourceMeshDescription.GetPolygonTriangulationAndVertexInstances(PolygonID, SourceVertexInstanceIDs, Triangulation);
 			
 		TArray<FVertexInstanceID> TargetVertexInstanceIDs;
 		TargetVertexInstanceIDs.SetNum(SourceVertexInstanceIDs.Num());
@@ -1320,7 +1386,7 @@ void FSkeletalMeshOperations::FixVertexInstanceStructure(FMeshDescription& Sourc
 			SourceToTargetVertexInstanceIDs.Add(TPair<int32, int32>(SourceVertexInstanceID, TargetVertexInstanceID)); //to be used for MorphTargetNormals copying
 		}
 
-		FPolygonID TargetPolygonId = TargetMeshDescription.CreatePolygon(PolygonGroupID, TargetVertexInstanceIDs);
+		FPolygonID TargetPolygonId = TargetMeshDescription.CreatePolygonFromTriangles(PolygonGroupID, TargetVertexInstanceIDs, Triangulation);
 
 		if (Target.PolygonObjectNames.IsValid())
 		{
@@ -1391,7 +1457,7 @@ void FSkeletalMeshOperations::ValidateFixComputeMeshDescriptionData(FMeshDescrip
 	{
 		//TArray<uint32> FaceSmoothingMasks;
 		//ConvertHardEdgesToSmoothMasks(MeshDescription, FaceSmoothingMasks);
-		FSkeletalMeshOperations::ConvertSmoothGroupToHardEdges(FaceSmoothingMasks, MeshDescription);
+		SkeletalMeshOperationsLocals::ConvertTriangleSmoothMasksToHardEdges(FaceSmoothingMasks, MeshDescription);
 
 		// Check if we have any broken data, including UVs and normals/tangents.
 		FSkeletalMeshOperations::ValidateAndFixData(MeshDescription, SkeletalMeshPath);

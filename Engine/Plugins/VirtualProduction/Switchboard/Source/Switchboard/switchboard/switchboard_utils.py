@@ -1,13 +1,15 @@
 # Copyright Epic Games, Inc. All Rights Reserved.
+# Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 import csv
 import datetime
 from enum import Enum
 import io
+from ipaddress import IPv4Address, IPv6Address, ip_address
 import os
 import subprocess
 import threading
-from typing import Optional
+from typing import Optional, Union
 
 # NOTE: This file should not depend on Qt, directly or indirectly.
 
@@ -196,3 +198,53 @@ def expand_endpoint(
         port_str = str(default_port)
 
     return f'{addr_str}:{port_str}'
+
+
+def parse_ip_address(address) -> Optional[Union[IPv4Address, IPv6Address]]:
+    '''
+    Returns the IP address for `address`, or None when it isn't a valid IP
+    address (for example a user-entered value that is mistyped or still being
+    typed).
+    '''
+    try:
+        return ip_address(address)
+    except (ValueError, TypeError):
+        return None
+
+
+def host_key(address) -> Optional[Union[IPv4Address, IPv6Address, str]]:
+    '''
+    Returns a value that is equal for two device addresses on the same host:
+    the IP address when `address` is one, otherwise the trimmed, lower-case
+    host name. Returns None for an empty address. A host name and an IP
+    address of the same machine don't match.
+    '''
+    ip = parse_ip_address(address)
+    if ip is not None:
+        return ip
+
+    name = str(address).strip().lower() if address is not None else ''
+    return name or None
+
+
+def python_versions_subdir(versions_text: Optional[str], platform_dir: str) -> list[str]:
+    '''
+    Returns the folders under an engine's Binaries/ThirdParty/Python3 that hold
+    its Python for `platform_dir`, given the text of the engine's
+    Source/ThirdParty/Python3/PythonVersions.txt: the version DEFAULT_<platform>
+    selects, else DEFAULT, in its DIR_<version> folder ("." is the unversioned
+    folder). Returns [platform_dir], the unversioned folder, when there is no
+    text (engines from before PythonVersions.txt) or it selects no folder.
+    '''
+    values = {}
+    for line in (versions_text or '').splitlines():
+        line = line.strip()
+        if line and not line.startswith('#') and '=' in line:
+            key, value = line.split('=', 1)
+            values[key.strip()] = value.strip()
+
+    version = values.get(f'DEFAULT_{platform_dir}') or values.get('DEFAULT')
+    subdir = values.get(f'DIR_{version}') if version else None
+    if not subdir or subdir == '.':
+        return [platform_dir]
+    return [subdir, platform_dir]

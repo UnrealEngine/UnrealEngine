@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "MultiServerProxy.h"
 #include "UnrealEngine.h"
@@ -832,7 +833,8 @@ void UProxyBackendNetDriver::OnIrisRootObjectDetached(UE::Net::FNetRefHandle Roo
 
 	UE_LOGF(LogNetProxy, Verbose, "[%ls] Detaching root object %ls (%ls) from %ls", *GetNameSafe(this), *GetNameSafe(RootObject), *RootHandle.ToString(), *GetNameSafe(ProxyNetDriver));
 	const EEndReplicationFlags Flags = (Reason == UE::Net::EDetachReason::TornOff) ? EEndReplicationFlags::TearOff : EEndReplicationFlags::Destroy;
-	FrontendBridge->StopReplicatingNetObject(RootObject, Flags);
+	// Call StopReplicatingNetRefHandle instead of StopReplicatingNetObject, since the object instance may be null.
+	FrontendBridge->StopReplicatingNetRefHandle(RootHandle, Flags);
 }
 
 void UProxyBackendNetDriver::OnIrisSubObjectPostInit(UE::Net::FNetRefHandle SubObjectHandle, UObject* SubObject, UE::Net::FNetRefHandle RootObjectHandle, UObject* RootObject, UE::Net::FNetObjectFactoryId FactoryId)
@@ -905,7 +907,8 @@ void UProxyBackendNetDriver::OnIrisSubObjectDetached(UE::Net::FNetRefHandle SubO
 		   *GetNameSafe(ProxyNetDriver));
 
 	const EEndReplicationFlags Flags = (Reason == UE::Net::EDetachReason::TornOff) ? EEndReplicationFlags::TearOff : EEndReplicationFlags::Destroy;
-	FrontendBridge->StopReplicatingNetObject(SubObject, Flags);
+	// Call StopReplicatingNetRefHandle instead of StopReplicatingNetObject, since the SubObject instance may be null.
+	FrontendBridge->StopReplicatingNetRefHandle(SubObjectHandle, Flags);
 }
 
 void UProxyNetDriver::RegisterGameServer(const FURL& GameServerURL)
@@ -1699,6 +1702,10 @@ void UProxyNetDriver::FinalizeGameServerConnection(FMultiServerProxyInternalConn
 	PlayerController->SetRole(ROLE_Authority);
 	PlayerController->SetReplicates(true);
 	PlayerController->SetRole(PreviousRole);
+
+	// The player camera manager is required for the Iris replication relevancy to derrive a view target and is normally spawned in APlayerController::PostInitializeComponents()
+	// which is disabled on the proxy.
+	PlayerController->SpawnPlayerCameraManager();
 
 	GameServerConnection->SetConnectionState(EConnectionState::USOCK_Open);
 	GameServerConnection->SetClientHandshakeId(Route->ClientHandshakeId);

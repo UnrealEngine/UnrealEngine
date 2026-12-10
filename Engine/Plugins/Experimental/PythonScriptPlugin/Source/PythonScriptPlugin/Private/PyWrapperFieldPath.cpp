@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "PyWrapperFieldPath.h"
 #include "PyWrapperTypeRegistry.h"
@@ -27,7 +28,7 @@ void FPyWrapperFieldPath::InitValue(FPyWrapperFieldPath* InSelf, const FFieldPat
 
 void FPyWrapperFieldPath::DeinitValue(FPyWrapperFieldPath* InSelf)
 {
-	FPyWrapperFieldPathFactory::Get().UnmapInstance(InSelf->Value, Py_TYPE(InSelf));
+	FPyWrapperFieldPathFactory::Get().UnmapInstance(InSelf->Value, InSelf);
 	Super::DeinitValue(InSelf);
 }
 
@@ -35,7 +36,7 @@ FPyWrapperFieldPath* FPyWrapperFieldPath::CastPyObject(PyObject* InPyObject, FPy
 {
 	SetOptionalPyConversionResult(FPyConversionResult::Failure(), OutCastResult);
 
-	if (PyObject_IsInstance(InPyObject, (PyObject*)&PyWrapperFieldPathType) == 1)
+	if (PyObject_TypeCheck(InPyObject, &PyWrapperFieldPathType))
 	{
 		SetOptionalPyConversionResult(FPyConversionResult::Success(), OutCastResult);
 
@@ -50,7 +51,7 @@ FPyWrapperFieldPath* FPyWrapperFieldPath::CastPyObject(PyObject* InPyObject, PyT
 {
 	SetOptionalPyConversionResult(FPyConversionResult::Failure(), OutCastResult);
 
-	if (PyObject_IsInstance(InPyObject, (PyObject*)InType) == 1 && (InType == &PyWrapperFieldPathType || PyObject_IsInstance(InPyObject, (PyObject*)&PyWrapperFieldPathType) == 1))
+	if (PyObject_TypeCheck(InPyObject, InType) && (InType == &PyWrapperFieldPathType || PyObject_TypeCheck(InPyObject, &PyWrapperFieldPathType)))
 	{
 		SetOptionalPyConversionResult(Py_TYPE(InPyObject) == InType ? FPyConversionResult::Success() : FPyConversionResult::SuccessWithCoercion(), OutCastResult);
 
@@ -65,7 +66,7 @@ FPyWrapperFieldPath* FPyWrapperFieldPath::CastPyObject(PyObject* InPyObject, PyT
 			FPyWrapperFieldPathPtr NewFiedPath = FPyWrapperFieldPathPtr::StealReference(FPyWrapperFieldPath::New(InType));
 			if (NewFiedPath)
 			{
-				if (FPyWrapperFieldPath::Init(NewFiedPath, InitValue) != 0)
+				if (FPyWrapperFieldPath::Init(NewFiedPath, InitValue) != 0) //-V547
 				{
 					return nullptr;
 				}
@@ -84,7 +85,7 @@ FPyWrapperFieldPath* FPyWrapperFieldPath::CastPyObject(PyObject* InPyObject, PyT
 			{
 				FFieldPath InitValue;
 				InitValue.Generate(*InitPath);
-				if (FPyWrapperFieldPath::Init(NewFiedPath, InitValue) != 0)
+				if (FPyWrapperFieldPath::Init(NewFiedPath, InitValue) != 0) //-V547
 				{
 					return nullptr;
 				}
@@ -127,7 +128,7 @@ PyTypeObject InitializePyWrapperFieldPathType()
 
 		static PyObject* Str(FPyWrapperFieldPath* InSelf)
 		{
-			return PyUnicode_FromFormat(TCHAR_TO_UTF8(*InSelf->Value.ToString()));
+			return PyUnicode_FromString(TCHAR_TO_UTF8(*InSelf->Value.ToString()));
 		}
 
 		static PyObject* Repr(FPyWrapperFieldPath* InSelf)

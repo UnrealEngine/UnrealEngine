@@ -1,4 +1,5 @@
 # Copyright Epic Games, Inc. All Rights Reserved.
+# Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 import flow.describe
 import sys
@@ -176,6 +177,10 @@ zen_status.invoke("zen", "status")
 zen_version = flow.describe.Command()
 zen_version.source("cmds/zen.py", "Version")
 zen_version.invoke("zen", "version")
+
+zen_use = flow.describe.Command()
+zen_use.source("cmds/zen.py", "Use")
+zen_use.invoke("zen", "use")
 
 zen_importsnapshot = flow.describe.Command()
 zen_importsnapshot.source("cmds/zen.py", "ImportSnapshot")

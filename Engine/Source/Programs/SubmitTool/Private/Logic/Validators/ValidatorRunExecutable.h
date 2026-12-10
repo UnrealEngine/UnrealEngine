@@ -1,8 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
-#include "ValidatorBase.h"
+#include "Logic/Validators/ValidatorBase.h"
 #include "Containers/StringFwd.h"
 
 class FBuildVersion;
@@ -38,6 +39,8 @@ public:
 	virtual bool Activate() override;
 
 	virtual void StopInternalValidations() override;
+
+	virtual bool GetShowPopupWhenFailed() const override;
 	 
 protected:
 	virtual bool QueueProcess(const FString& ProcessId, const FString& LocalPath, const FString& Args);

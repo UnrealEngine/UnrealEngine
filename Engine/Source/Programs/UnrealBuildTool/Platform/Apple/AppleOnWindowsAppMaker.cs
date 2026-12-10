@@ -1,4 +1,5 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 using System;
 using System.Collections.Generic;
@@ -131,9 +132,7 @@ namespace UnrealBuildTool
 			// Add background fetch as background mode
 			Ini.GetBool("/Script/IOSRuntimeSettings.IOSRuntimeSettings", "bEnableBackgroundFetch", out bool bBackgroundFetch);
 
-			// UIScene lifecycle adoption. Must match the UE_IOS_SCENE_LIFECYCLE compile define and the
-			// equivalent block in UEDeployIOS.WritePlistFile.
-			Ini.GetBool("/Script/IOSRuntimeSettings.IOSRuntimeSettings", "bUseSceneBasedLifecycle", out bool bUseSceneBasedLifecycle);
+			Ini.GetBool("/Script/IOSRuntimeSettings.IOSRuntimeSettings", "bEnableSplitView", out bool bEnableSplitView);
 
 			// Get any Location Services permission descriptions added
 			Ini.GetString("/Script/LocationServicesIOSEditor.LocationServicesIOSSettings", "LocationAlwaysUsageDescription",
@@ -205,8 +204,22 @@ namespace UnrealBuildTool
 				Text.AppendLine("\t<true/>");
 			}
 
-			Text.AppendLine("\t<key>UIRequiresFullScreen</key>");
-			Text.AppendLine("\t<true/>");
+			// iPad only, see UEDeployIOS.WritePlistFile
+			if (bSupportsIPad)
+			{
+				Text.AppendLine("\t<key>UIRequiresFullScreen~ipad</key>");
+				Text.AppendLine(String.Format("\t<{0}/>", bEnableSplitView ? "false" : "true"));
+			}
+			if (bSupportsIPhone)
+			{
+				Text.AppendLine("\t<key>UIRequiresFullScreen</key>");
+				Text.AppendLine(String.Format("\t<{0}/>", bEnableSplitView ? "false" : "true"));
+			}
+			Text.AppendLine("\t<key>UIRequiresFullScreenIgnoredStartingWithVersion</key>");
+			Text.AppendLine("\t<string>27.0</string>");
+			Text.AppendLine("\t<key>UERequiresFullScreen</key>");
+			Text.AppendLine(String.Format("\t<{0}/>", bEnableSplitView ? "false" : "true"));
+			
 			Text.AppendLine("\t<key>UIViewControllerBasedStatusBarAppearance</key>");
 			Text.AppendLine("\t<false/>");
 			if (!String.IsNullOrEmpty(InterfaceOrientation))
@@ -350,28 +363,25 @@ namespace UnrealBuildTool
 				}
 			}
 
-			// UIScene lifecycle manifest. UIKit only routes scene callbacks when this key is present.
+			// UIScene lifecycle manifest (TN3187). Keep in sync with the equivalent block in UEDeployIOS.WritePlistFile.
 			// Single-window only - UIApplicationSupportsMultipleScenes stays false.
-			if (bUseSceneBasedLifecycle)
-			{
-				Text.AppendLine("\t<key>UIApplicationSceneManifest</key>");
-				Text.AppendLine("\t<dict>");
-				Text.AppendLine("\t\t<key>UIApplicationSupportsMultipleScenes</key>");
-				Text.AppendLine("\t\t<false/>");
-				Text.AppendLine("\t\t<key>UISceneConfigurations</key>");
-				Text.AppendLine("\t\t<dict>");
-				Text.AppendLine("\t\t\t<key>UIWindowSceneSessionRoleApplication</key>");
-				Text.AppendLine("\t\t\t<array>");
-				Text.AppendLine("\t\t\t\t<dict>");
-				Text.AppendLine("\t\t\t\t\t<key>UISceneConfigurationName</key>");
-				Text.AppendLine("\t\t\t\t\t<string>Default Configuration</string>");
-				Text.AppendLine("\t\t\t\t\t<key>UISceneDelegateClassName</key>");
-				Text.AppendLine("\t\t\t\t\t<string>IOSSceneDelegate</string>");
-				Text.AppendLine("\t\t\t\t</dict>");
-				Text.AppendLine("\t\t\t</array>");
-				Text.AppendLine("\t\t</dict>");
-				Text.AppendLine("\t</dict>");
-			}
+			Text.AppendLine("\t<key>UIApplicationSceneManifest</key>");
+			Text.AppendLine("\t<dict>");
+			Text.AppendLine("\t\t<key>UIApplicationSupportsMultipleScenes</key>");
+			Text.AppendLine("\t\t<false/>");
+			Text.AppendLine("\t\t<key>UISceneConfigurations</key>");
+			Text.AppendLine("\t\t<dict>");
+			Text.AppendLine("\t\t\t<key>UIWindowSceneSessionRoleApplication</key>");
+			Text.AppendLine("\t\t\t<array>");
+			Text.AppendLine("\t\t\t\t<dict>");
+			Text.AppendLine("\t\t\t\t\t<key>UISceneConfigurationName</key>");
+			Text.AppendLine("\t\t\t\t\t<string>Default Configuration</string>");
+			Text.AppendLine("\t\t\t\t\t<key>UISceneDelegateClassName</key>");
+			Text.AppendLine("\t\t\t\t\t<string>IOSSceneDelegate</string>");
+			Text.AppendLine("\t\t\t\t</dict>");
+			Text.AppendLine("\t\t\t</array>");
+			Text.AppendLine("\t\t</dict>");
+			Text.AppendLine("\t</dict>");
 
 			// Add remote-notifications as background mode
 			if (bRemoteNotificationsSupported || bBackgroundFetch || bBackgroundAudioSupported)

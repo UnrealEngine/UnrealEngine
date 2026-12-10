@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #if WITH_DEV_AUTOMATION_TESTS
 #if WITH_EDITOR
@@ -14,6 +15,7 @@
 #include "RigVMFunctions/Simulation/RigVMFunction_Accumulate.h"
 #include "AnimNextRigVMAssetEditorData.h"
 #include "Math/Vector2D.h"
+#include "UncookedOnlyUtils.h"
 
 TEST_CLASS(FAnimNextAnimationGraphTests, "Animation.UAF.Functional")
 {
@@ -29,10 +31,20 @@ TEST_CLASS(FAnimNextAnimationGraphTests, "Animation.UAF.Functional")
 	const FString GetVariableNodeName = "VariableNode";
 	const FString SetVariableNodeName = "VariableNode_1";
 
+	// These tests create trait-based content.
+	// a.UAF.AnimGraph.HideTraitNodes blocks trait-based content by default.
+	TOptional<UE::UAF::UncookedOnly::FScopedHideTraitNodesOverride> AllowTraitNodes;
+
 	BEFORE_EACH()
 	{
+		AllowTraitNodes.Emplace(false);
 		AssetEditorSubsystem = GEditor->GetEditorSubsystem<UAssetEditorSubsystem>();
 		ASSERT_THAT(IsNotNull(AssetEditorSubsystem));
+	}
+
+	AFTER_EACH()
+	{
+		AllowTraitNodes.Reset();
 	}
 
 	// QMetry Test Case:  UE-TC-10707

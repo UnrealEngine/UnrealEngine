@@ -1,10 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
 #include "CoreTypes.h"
-
-#include "Hash/Fnv.h"
 
 // TraceServices
 #include "TraceServices/Model/AllocationsProvider.h"
@@ -32,7 +31,7 @@ public:
 
 	// Getters
 	const FString& GetRuleName() const { return RuleName; }
-	uint32 GetRuleNumTimeMarkers() const { return GetNumTimeMarkers(RuleEnum); }
+	uint32 GetRuleNumTimeMarkers() const { return TraceServices::GetQueryRuleNumTimeMarkers(RuleEnum); }
 	const EQueryRule GetRuleEnum() const { return RuleEnum; }
 	const FString& GetOutputPathName() const { return OutputPath; }
 	const FString& GetBookmarkA() const { return BookmarkA; }
@@ -55,29 +54,6 @@ private:
 		const TCHAR* TimeName,
 		const FMemoryExporter& Exporter);
 
-	static uint32 GetNumTimeMarkers(EQueryRule Rule);
-
-	template <typename ValueType>
-	struct FCaseSensitiveStringMapFuncs : BaseKeyFuncs<ValueType, FString, /*bInAllowDuplicateKeys*/ false>
-	{
-		static FORCEINLINE const FString& GetSetKey(const TPair<FString, ValueType>& Element)
-		{
-			return Element.Key;
-		}
-		static FORCEINLINE bool Matches(const FString& A, const FString& B)
-		{
-			return A.Equals(B, ESearchCase::CaseSensitive);
-		}
-		static FORCEINLINE uint32 GetKeyHash(const FString& Key)
-		{
-			return UE::HashStringFNV1a32(MakeStringView(Key));
-		}
-	};
-
-	using FStringToQueryRuleMap = TMap<FString, EQueryRule, FDefaultSetAllocator, FCaseSensitiveStringMapFuncs<EQueryRule>>;
-
-	static const FStringToQueryRuleMap& QueryRuleMap();
-	static TOptional<EQueryRule> GetRule(const FString& InRuleName);
 	static FString GetAllRulesString();
 
 private:

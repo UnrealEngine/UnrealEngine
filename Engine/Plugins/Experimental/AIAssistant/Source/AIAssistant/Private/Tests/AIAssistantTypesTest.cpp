@@ -1,19 +1,25 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Containers/UnrealString.h"
 #include "Misc/AutomationTest.h"
 #include "Serialization/JsonReader.h"
 #include "Serialization/JsonSerializer.h"
+#include "UObject/Class.h"
+#include "UObject/ReflectedTypeAccessors.h"
 
-#include "AIAssistantMessageUtils.h"
 #include "AIAssistantTestFlags.h"
-#include "AIAssistantTypes.h"
+#include "AIAssistantAgentEnvironmentTypes.h"
+#include "AIAssistantConversationTypes.h"
+#include "AIAssistantStagingBackend.h"
+#include "AIAssistantToolAccessPreference.h"
+#include "Tests/AIAssistantMessageUtils.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 
 using namespace UE::AIAssistant;
 
-BEGIN_DEFINE_SPEC(AIAssistantTypesToolCallContent, "AI.Assistant.Types.ToolCallContent",
+BEGIN_DEFINE_SPEC(AIAssistantTypesToolCallContent, "AIAssistant.Assistant.Types.ToolCallContent",
 	AIAssistantTest::Flags)
 	FToolCallContent ToolCall;
 	FToolCallContent WithIdAndResponse;
@@ -84,7 +90,7 @@ void AIAssistantTypesToolCallContent::Define()
 }
 
 
-BEGIN_DEFINE_SPEC(AIAssistantTypesToolResponseContent, "AI.Assistant.Types.ToolResponseContent",
+BEGIN_DEFINE_SPEC(AIAssistantTypesToolResponseContent, "AIAssistant.Assistant.Types.ToolResponseContent",
 	AIAssistantTest::Flags)
 	FToolResponseContent Response;
 END_DEFINE_SPEC(AIAssistantTypesToolResponseContent)
@@ -154,7 +160,7 @@ void AIAssistantTypesToolResponseContent::Define()
 	});
 }
 
-BEGIN_DEFINE_SPEC(AIAssistantTypesMessageId, "AI.Assistant.Types.MessageId",
+BEGIN_DEFINE_SPEC(AIAssistantTypesMessageId, "AIAssistant.Assistant.Types.MessageId",
 	AIAssistantTest::Flags)
 	FMessageId MessageId;
 END_DEFINE_SPEC(AIAssistantTypesMessageId)
@@ -213,7 +219,7 @@ void AIAssistantTypesMessageId::Define()
 		});
 }
 
-BEGIN_DEFINE_SPEC(AIAssistantTypesConversationId, "AI.Assistant.Types.ConversationId",
+BEGIN_DEFINE_SPEC(AIAssistantTypesConversationId, "AIAssistant.Assistant.Types.ConversationId",
 	AIAssistantTest::Flags)
 	FConversationId ConversationId;
 END_DEFINE_SPEC(AIAssistantTypesConversationId)
@@ -267,7 +273,7 @@ void AIAssistantTypesConversationId::Define()
 		});
 }
 
-BEGIN_DEFINE_SPEC(AIAssistantTypesMessage, "AI.Assistant.Types.Message",
+BEGIN_DEFINE_SPEC(AIAssistantTypesMessage, "AIAssistant.Assistant.Types.Message",
 	AIAssistantTest::Flags)
 END_DEFINE_SPEC(AIAssistantTypesMessage)
 
@@ -317,7 +323,7 @@ void AIAssistantTypesMessage::Define()
 		{
 			FMessage Message;
 			const TCHAR* Json = TEXT(
-				R"json({"messageRole":"user","messageContent":[{"contentType":"image","content":{}}]})json");
+				R"json({"messageRole":"user","messageContent":[{"contentType":"video","content":{}}]})json");
 			const bool bOk = Message.FromJson(Json);
 			(void)TestTrue(TEXT("FromJson succeeds"), bOk);
 			if (!TestEqual(TEXT("ContentCount"), Message.MessageContent.Num(), 1))
@@ -329,10 +335,49 @@ void AIAssistantTypesMessage::Define()
 			(void)TestTrue(TEXT("HoldsUnknownContent"),
 				Message.MessageContent[0].Content.IsType<FUnknownMessageContent>());
 		});
+
+		It(TEXT("parses an image contentType into FImageMessageContent"), [this]
+		{
+			FMessage Message;
+			const TCHAR* Json = TEXT(
+				R"json({"messageRole":"user","messageContent":[{"contentType":"image","content":{"mimeType":"image/png","data":"QUJD"}}]})json");
+			const bool bOk = Message.FromJson(Json);
+			(void)TestTrue(TEXT("FromJson succeeds"), bOk);
+			if (!TestEqual(TEXT("ContentCount"), Message.MessageContent.Num(), 1))
+			{
+				return;
+			}
+			(void)TestEqual(TEXT("ContentType"),
+				Message.MessageContent[0].ContentType, EMessageContentType::Image);
+			if (!TestTrue(TEXT("HoldsImageContent"),
+				Message.MessageContent[0].Content.IsType<FImageMessageContent>()))
+			{
+				return;
+			}
+			const FImageMessageContent& Image =
+				Message.MessageContent[0].Content.Get<FImageMessageContent>();
+			(void)TestEqual(TEXT("MimeType"), Image.MimeType, FString(TEXT("image/png")));
+			(void)TestEqual(TEXT("Data"), Image.Data, FString(TEXT("QUJD")));
+
+			// Round-trip: re-serializing must preserve the image content block.
+			const FString Reserialized = Message.ToJson();
+			FMessage Reparsed;
+			if (!TestTrue(TEXT("Reparse"), Reparsed.FromJson(Reserialized)) ||
+				!TestEqual(TEXT("ReContentCount"), Reparsed.MessageContent.Num(), 1) ||
+				!TestTrue(TEXT("ReHoldsImage"),
+					Reparsed.MessageContent[0].Content.IsType<FImageMessageContent>()))
+			{
+				return;
+			}
+			const FImageMessageContent& ReImg =
+				Reparsed.MessageContent[0].Content.Get<FImageMessageContent>();
+			(void)TestEqual(TEXT("ReMime"), ReImg.MimeType, FString(TEXT("image/png")));
+			(void)TestEqual(TEXT("ReData"), ReImg.Data, FString(TEXT("QUJD")));
+		});
 	});
 }
 
-BEGIN_DEFINE_SPEC(AIAssistantTypesPendingFileMetadata, "AI.Assistant.Types.PendingFileMetadata",
+BEGIN_DEFINE_SPEC(AIAssistantTypesPendingFileMetadata, "AIAssistant.Assistant.Types.PendingFileMetadata",
 	AIAssistantTest::Flags)
 END_DEFINE_SPEC(AIAssistantTypesPendingFileMetadata)
 
@@ -424,7 +469,7 @@ void AIAssistantTypesPendingFileMetadata::Define()
 }
 
 BEGIN_DEFINE_SPEC(AIAssistantTypesUpdatePendingFileListOptions,
-	"AI.Assistant.Types.UpdatePendingFileListOptions", AIAssistantTest::Flags)
+	"AIAssistant.Assistant.Types.UpdatePendingFileListOptions", AIAssistantTest::Flags)
 END_DEFINE_SPEC(AIAssistantTypesUpdatePendingFileListOptions)
 
 void AIAssistantTypesUpdatePendingFileListOptions::Define()
@@ -495,6 +540,146 @@ void AIAssistantTypesUpdatePendingFileListOptions::Define()
 				return;
 			}
 			TestEqual(TEXT("files count"), FilesArray->Num(), 1);
+		});
+	});
+}
+
+BEGIN_DEFINE_SPEC(AIAssistantTypesToolAccessPreference,
+	"AIAssistant.Assistant.Types.ToolAccessPreference", AIAssistantTest::Flags)
+END_DEFINE_SPEC(AIAssistantTypesToolAccessPreference)
+
+void AIAssistantTypesToolAccessPreference::Define()
+{
+	using EPreference = EAIAssistantToolAccessPreference;
+
+	It(TEXT("should convert each preference to its tool access mode wire string"), [this]
+		{
+			// TestEqual compares strings with Stricmp, so these pin the spelling but not the
+			// case. Case is pinned by the round-trip test below, because the lookup behind
+			// LexFromString compares case-sensitively.
+			(void)TestEqual(
+				TEXT("Execute"), LexToString(EPreference::Execute), TEXT("execute"));
+			(void)TestEqual(TEXT("Write"), LexToString(EPreference::Write), TEXT("write"));
+			(void)TestEqual(TEXT("Read"), LexToString(EPreference::Read), TEXT("read"));
+			(void)TestEqual(TEXT("None"), LexToString(EPreference::None), TEXT("none"));
+			(void)TestEqual(TEXT("Auto"), LexToString(EPreference::Auto), TEXT("auto"));
+		});
+
+	It(TEXT("should parse each tool access mode wire string back to its preference"), [this]
+		{
+			EPreference Parsed = EPreference::None;
+			LexFromString(Parsed, TEXT("execute"));
+			(void)TestEqual(
+				TEXT("execute"), LexToString(Parsed), LexToString(EPreference::Execute));
+			LexFromString(Parsed, TEXT("write"));
+			(void)TestEqual(
+				TEXT("write"), LexToString(Parsed), LexToString(EPreference::Write));
+			LexFromString(Parsed, TEXT("read"));
+			(void)TestEqual(
+				TEXT("read"), LexToString(Parsed), LexToString(EPreference::Read));
+			LexFromString(Parsed, TEXT("none"));
+			(void)TestEqual(
+				TEXT("none"), LexToString(Parsed), LexToString(EPreference::None));
+			LexFromString(Parsed, TEXT("auto"));
+			(void)TestEqual(
+				TEXT("auto"), LexToString(Parsed), LexToString(EPreference::Auto));
+		});
+
+	It(TEXT("should leave the preference untouched when the wire string is unknown"), [this]
+		{
+			EPreference Parsed = EPreference::Read;
+			LexFromString(Parsed, TEXT("not-a-real-mode"));
+			(void)TestEqual(
+				TEXT("Unchanged"), LexToString(Parsed), LexToString(EPreference::Read));
+		});
+
+	It(TEXT("should give every preference a wire string"), [this]
+		{
+			// A Blueprint-exposed enum cannot generate its wire strings, so verify that every reflected member has one.
+			const UEnum* EnumType = StaticEnum<EPreference>();
+			if (!TestNotNull(TEXT("StaticEnum"), EnumType) || !EnumType) return;
+
+			const int32 MemberCount = EnumType->NumEnums() - 1;
+			for (int32 Index = 0; Index < MemberCount; ++Index)
+			{
+				const FString Name = EnumType->GetNameStringByIndex(Index);
+				const auto Value =
+					static_cast<EPreference>(EnumType->GetValueByIndex(Index));
+				(void)TestFalse(
+					FString::Printf(TEXT("%ls has a wire string"), *Name),
+					LexToString(Value).IsEmpty());
+			}
+		});
+}
+
+BEGIN_DEFINE_SPEC(AIAssistantTypesAgentEnvironmentDescriptor,
+	"AIAssistant.Assistant.Types.AgentEnvironmentDescriptor", AIAssistantTest::Flags)
+END_DEFINE_SPEC(AIAssistantTypesAgentEnvironmentDescriptor)
+
+void AIAssistantTypesAgentEnvironmentDescriptor::Define()
+{
+	Describe(TEXT("JSON Serialization"), [this]
+	{
+		It(TEXT("emits the project id under projectId"), [this]
+		{
+			FAgentEnvironmentDescriptor Descriptor;
+			Descriptor.EnvironmentName = TEXT("UEFN");
+			Descriptor.ProjectId = TEXT("2b0a5f1c-3d4e-4a6b-8c9d-0e1f2a3b4c5d");
+
+			const FString Json = Descriptor.ToJson(false);
+			TSharedPtr<FJsonObject> Object;
+			const TSharedRef<TJsonReader<>> Reader = TJsonReaderFactory<>::Create(Json);
+			if (!TestTrue(TEXT("Should parse as valid JSON"),
+				FJsonSerializer::Deserialize(Reader, Object) && Object.IsValid()))
+			{
+				return;
+			}
+
+			FString ProjectId;
+			if (!TestTrue(TEXT("projectId exists"),
+				Object->TryGetStringField(TEXT("projectId"), ProjectId)))
+			{
+				return;
+			}
+			TestEqual(
+				TEXT("projectId"), ProjectId, TEXT("2b0a5f1c-3d4e-4a6b-8c9d-0e1f2a3b4c5d"));
+		});
+
+		It(TEXT("parses the project id back off the wire"), [this]
+		{
+			const FString Input = TEXT(
+				R"json({"environmentName":"UEFN","projectId":"2b0a5f1c-3d4e-4a6b-8c9d-0e1f2a3b4c5d"})json");
+			FAgentEnvironmentDescriptor Descriptor;
+			if (!TestTrue(TEXT("FromJson should succeed"), Descriptor.FromJson(Input)))
+			{
+				return;
+			}
+			TestEqual(
+				TEXT("ProjectId"), Descriptor.ProjectId,
+				TEXT("2b0a5f1c-3d4e-4a6b-8c9d-0e1f2a3b4c5d"));
+		});
+
+		It(TEXT("emits an empty project id for a host that has no project"), [this]
+		{
+			FAgentEnvironmentDescriptor Descriptor;
+			Descriptor.EnvironmentName = TEXT("UE");
+
+			const FString Json = Descriptor.ToJson(false);
+			TSharedPtr<FJsonObject> Object;
+			const TSharedRef<TJsonReader<>> Reader = TJsonReaderFactory<>::Create(Json);
+			if (!TestTrue(TEXT("Should parse as valid JSON"),
+				FJsonSerializer::Deserialize(Reader, Object) && Object.IsValid()))
+			{
+				return;
+			}
+
+			FString ProjectId;
+			if (!TestTrue(TEXT("projectId exists"),
+				Object->TryGetStringField(TEXT("projectId"), ProjectId)))
+			{
+				return;
+			}
+			TestTrue(TEXT("projectId is empty"), ProjectId.IsEmpty());
 		});
 	});
 }

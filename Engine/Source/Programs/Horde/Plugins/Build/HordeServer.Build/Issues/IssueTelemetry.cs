@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 using System.ComponentModel.DataAnnotations.Schema;
 using EpicGames.Analytics;
@@ -286,7 +287,13 @@ namespace HordeServer.Issues
 		/// The step ID.
 		/// </summary>
 		[Column("step_id")]
-		public ObjectId StepId { get; init; }
+		public JobStepId StepId { get; init; }
+
+		/// <summary>
+		/// The span ID.
+		/// </summary>
+		[Column("span_id")]
+		public ObjectId SpanId { get; init; }
 
 		/// <summary>
 		/// Default constructor for ORM mapping.
@@ -296,7 +303,8 @@ namespace HordeServer.Issues
 			JobId = JobId.Empty;
 			JobName = String.Empty;
 			Change = new CommitIdWithOrder(String.Empty, 0);
-			StepId = ObjectId.Empty;
+			StepId = new JobStepId(0);
+			SpanId = ObjectId.Empty;
 		}
 
 		/// <summary>
@@ -306,12 +314,14 @@ namespace HordeServer.Issues
 		/// <param name="jobName">The job name.</param>
 		/// <param name="change">The change/commit information.</param>
 		/// <param name="stepId">The step ID.</param>
-		public FailureInfoTelemetry(JobId jobId, string jobName, CommitIdWithOrder change, ObjectId stepId)
+		/// <param name="spanId">The span ID.</param>
+		public FailureInfoTelemetry(JobId jobId, string jobName, CommitIdWithOrder change, JobStepId stepId, ObjectId spanId)
 		{
 			JobId = jobId;
 			JobName = jobName;
 			Change = change;
 			StepId = stepId;
+			SpanId = spanId;
 		}
 	}
 
@@ -332,7 +342,7 @@ namespace HordeServer.Issues
 		/// <summary>
 		/// Current schema version.
 		/// </summary>
-		public static readonly int CurrentSchemaVersion = 1;
+		public static readonly int CurrentSchemaVersion = 2;
 
 		/// <summary>
 		/// The issue span ID.
@@ -391,7 +401,7 @@ namespace HordeServer.Issues
 			Id = MongoDB.Bson.ObjectId.Empty;
 			IssueId = 0;
 			Fingerprint = new FingerprintTelemetry(String.Empty, new HashSet<IssueKey>());
-			FirstFailure = new FailureInfoTelemetry(JobId.Empty, String.Empty, new CommitIdWithOrder(String.Empty, 0), ObjectId.Empty);
+			FirstFailure = new FailureInfoTelemetry(JobId.Empty, String.Empty, new CommitIdWithOrder(String.Empty, 0), new JobStepId(0), ObjectId.Empty);
 			StreamId = new StreamId(String.Empty);
 			StreamName = String.Empty;
 			TemplateRefId = new TemplateId(String.Empty);
@@ -406,9 +416,9 @@ namespace HordeServer.Issues
 			Id = issueSpan.Id;
 			IssueId = issueSpan.IssueId;
 			Fingerprint = new FingerprintTelemetry(issueSpan.Fingerprint);
-			FirstFailure = new FailureInfoTelemetry(issueSpan.FirstFailure.JobId, issueSpan.FirstFailure.JobName, issueSpan.FirstFailure.CommitId, issueSpan.FirstFailure.SpanId);
+			FirstFailure = new FailureInfoTelemetry(issueSpan.FirstFailure.JobId, issueSpan.FirstFailure.JobName, issueSpan.FirstFailure.CommitId, issueSpan.FirstFailure.StepId, issueSpan.FirstFailure.SpanId);
 			LastFailure = issueSpan.LastFailure != null
-				? new FailureInfoTelemetry(issueSpan.LastFailure.JobId, issueSpan.LastFailure.JobName, issueSpan.LastFailure.CommitId, issueSpan.LastFailure.SpanId)
+				? new FailureInfoTelemetry(issueSpan.LastFailure.JobId, issueSpan.LastFailure.JobName, issueSpan.LastFailure.CommitId, issueSpan.LastFailure.StepId, issueSpan.LastFailure.SpanId)
 				: null;
 			StreamId = issueSpan.StreamId;
 			StreamName = issueSpan.StreamName;

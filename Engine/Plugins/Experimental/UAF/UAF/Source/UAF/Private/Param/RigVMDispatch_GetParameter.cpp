@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Param/RigVMDispatch_GetParameter.h"
 #include "RigVMCore/RigVMStruct.h"
@@ -24,11 +25,13 @@ FName FRigVMDispatch_GetParameter::GetArgumentNameForOperandIndex(int32 InOperan
 		ParameterIdName,
 		TypeHandleName
 	};
-	check(InTotalOperands == UE_ARRAY_COUNT(ArgumentNames));
+	if(InTotalOperands != UE_ARRAY_COUNT(ArgumentNames) || InOperandIndex < 0 || InOperandIndex >= InTotalOperands)
+	{
+		return NAME_None;
+	}
 	return ArgumentNames[InOperandIndex];
 }
 
-#if WITH_EDITOR
 FString FRigVMDispatch_GetParameter::GetArgumentMetaData(const FName& InArgumentName, const FName& InMetaDataKey) const
 {
 	if ((InArgumentName == TypeHandleName || InArgumentName == ParameterIdName) &&
@@ -43,7 +46,6 @@ FString FRigVMDispatch_GetParameter::GetArgumentMetaData(const FName& InArgument
 
 	return Super::GetArgumentMetaData(InArgumentName, InMetaDataKey);
 }
-#endif
 
 const TArray<FRigVMTemplateArgumentInfo>& FRigVMDispatch_GetParameter::GetArgumentInfos(FRigVMRegistryHandle& InRegistry) const
 {
@@ -67,10 +69,10 @@ const TArray<FRigVMTemplateArgumentInfo>& FRigVMDispatch_GetParameter::GetArgume
 FRigVMTemplateTypeMap FRigVMDispatch_GetParameter::OnNewArgumentType(const FName& InArgumentName, TRigVMTypeIndex InTypeIndex, FRigVMRegistryHandle& InRegistry) const
 {
 	FRigVMTemplateTypeMap Types;
-	Types.Add(ParameterName, InTypeIndex);
+	Types.Add(ParameterName, RigVMTypeUtils::TypeIndex::FName);
 	Types.Add(ValueName, InTypeIndex);
-	Types.Add(ValueName, RigVMTypeUtils::TypeIndex::UInt32);
-	Types.Add(ValueName, RigVMTypeUtils::TypeIndex::UInt32);
+	Types.Add(ParameterIdName, RigVMTypeUtils::TypeIndex::UInt32);
+	Types.Add(TypeHandleName, RigVMTypeUtils::TypeIndex::UInt32);
 	return Types;
 }
 

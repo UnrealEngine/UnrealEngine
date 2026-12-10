@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "CoreMinimal.h"
 #include "Containers/AnsiString.h"
@@ -857,9 +858,12 @@ void BuildShaderOutputInternal(
 
 	// Build the SRT for this shader.
 	{
+		bool bSupportsUniformBufferObjects = false;
+		ShaderInput.Environment.GetCompileArgument(TEXT("PLATFORM_SUPPORTS_UNIFORM_BUFFER_OBJECTS"), bSupportsUniformBufferObjects);
+		
 		// Build the generic SRT for this shader.
 		FShaderCompilerResourceTable GenericSRT;
-		BuildResourceTableMapping(ShaderInput.Environment.ResourceTableMap, ShaderInput.Environment.UniformBufferMap, UsedUniformBufferSlots, ShaderOutput.ParameterMap, GenericSRT);
+		BuildResourceTableMapping(ShaderInput.Environment.ResourceTableMap, ShaderInput.Environment.UniformBufferMap, UsedUniformBufferSlots, ShaderOutput.ParameterMap, GenericSRT, bSupportsUniformBufferObjects);
 		CullGlobalUniformBuffers(ShaderInput.Environment.UniformBufferMap, ShaderOutput.ParameterMap);
 
 		UE::ShaderCompilerCommon::BuildShaderResourceTable(GenericSRT, SRT);
@@ -2849,6 +2853,17 @@ static bool CompileToGlslWithShaderConductor(
 		if (!CompilerContext.OptimizeSpirv(SpirvData, OptArgs, UE_ARRAY_COUNT(OptArgs)))
 		{
 			UE_LOGF(LogOpenGLShaderCompiler, Error, "Failed to apply interface-variable-scalar-replacement for Android");
+			return false;
+		}
+	}
+
+	// Make sure all declared PS outputs are written, otherwise Adreno hangs the GPU on that shader
+	if (!bCompilationFailed && (Version == GLSL_ES3_1_ANDROID || Version == GLSL_150_ES3_1))
+	{
+		const char* OptArgs[] = {"--patch-missing-fragment-outputs"};
+		if (!CompilerContext.OptimizeSpirv(SpirvData, OptArgs, UE_ARRAY_COUNT(OptArgs)))
+		{
+			UE_LOGF(LogOpenGLShaderCompiler, Error, "Failed to patch missing fragment outputs");
 			return false;
 		}
 	}

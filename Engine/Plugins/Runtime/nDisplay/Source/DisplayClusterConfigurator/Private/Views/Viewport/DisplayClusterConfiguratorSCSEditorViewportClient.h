@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -68,6 +69,12 @@ public:
 	 * Syncs local properties to editor settings.
 	 */
 	void SyncEditorSettings();
+
+	/**
+	 * Applies every nDisplay editor setting the viewport shows (floor, grid, world origin, preview, AA, xform gizmos).
+	 * Runs whenever the settings change, including from script.
+	 */
+	void ApplyEditorSettings();
 
 	/**
 	 * Sets the local scene camera to the exact component location & rotation.
@@ -220,6 +227,9 @@ protected:
 	 */
 	void DisplayViewportInformation(FSceneView& SceneView, FCanvas& Canvas);
 
+	/** Called when UDisplayClusterConfiguratorEditorSettings changes. */
+	void OnEditorSettingsChanged(FName PropertyName);
+
 protected:
 	UE::Widget::EWidgetMode WidgetMode;
 	ECoordSystem WidgetCoordSystem;
@@ -251,4 +261,7 @@ protected:
 	UAssetViewerSettings* DefaultSettings;
 
 	int32 CurrentProfileIndex;
+
+	/** Subscription to UDisplayClusterConfiguratorEditorSettings::OnSettingsChanged */
+	FDelegateHandle EditorSettingsChangedHandle;
 };

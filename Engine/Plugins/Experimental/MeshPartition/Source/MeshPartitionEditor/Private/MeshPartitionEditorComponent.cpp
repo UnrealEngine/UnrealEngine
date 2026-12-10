@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "MeshPartitionEditorComponent.h"
 
@@ -437,10 +438,13 @@ void UMeshPartitionEditorComponent::BuildMegaMeshPreviewSections(TConstArrayView
 	// Editor preview path: quality is set via MeshPartition.Preview.UVQuality. Compiled-section paths always use UVQuality at Full
 	Settings.TexcoordGenerationOptions->UVQuality = CVarMeshPartition_PreviewSectionUVQuality.GetValueOnGameThread() == 1 ? EChannelUVUnwrapQuality::Preview : EChannelUVUnwrapQuality::Full;
 
-	MeshPartition::FBuilderSettings::FChannelRenderSettings ChannelRenderSettings;
-	ChannelRenderSettings.ChannelMap = Definition->GetChannelMap();
-	ChannelRenderSettings.TexelSize = Definition->GetChannelTexelSize();
-	Settings.ChannelRenderSettings.Emplace(MoveTemp(ChannelRenderSettings));
+	if (GetPreviewBuildVariant().bBuildChannelResources)
+	{
+		MeshPartition::FBuilderSettings::FChannelRenderSettings ChannelRenderSettings;
+		ChannelRenderSettings.ChannelMap = Definition->GetChannelMap();
+		ChannelRenderSettings.TexelSize = Definition->GetChannelTexelSize();
+		Settings.ChannelRenderSettings.Emplace(MoveTemp(ChannelRenderSettings));
+	}
 
 	if (BuildModifierFilterFunc.IsSet())
 	{
@@ -740,7 +744,7 @@ AActor* UMeshPartitionEditorComponent::SpawnBaseModifier(FDynamicMesh3&& InMesh,
 
 	if (bRegisterModifier)
 	{
-		CurrentModifiers.Emplace(MeshProvider);
+		OnModifierAssigned();
 	}
 
 	return NewActor;
@@ -827,7 +831,7 @@ void UMeshPartitionEditorComponent::PostProcessSection(AActor* InSection, TConst
 
 void UMeshPartitionEditorComponent::ApplyBuiltMeshToSection(MeshPartition::ACompiledSection*					InSection,
 															TSharedPtr<const MeshPartition::FMeshData>			InMesh,
-															const MeshPartition::FSectionChannels&				InChannels,
+															TSharedPtr<const MeshPartition::FSectionChannels>	InChannels,
 															const MeshPartition::FModifierGroup&				InModifierGroup)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(UMeshPartitionEditorComponent::ApplyBuiltMeshToSection);
@@ -856,7 +860,10 @@ void UMeshPartitionEditorComponent::ApplyBuiltMeshToSection(MeshPartition::AComp
 
 	ensureMsgf(PreparedSections[0] == InSection, TEXT("PrepareCompiledSections did not reuse the provided section actor."));
 
-	MeshPartition::ApplyChannels(InSection, InChannels, Definition->GetMaterialCacheTexelSize());
+	if (BuildVariant.bBuildChannelResources && InChannels.IsValid())
+	{
+		MeshPartition::ApplyChannels(InSection, *InChannels, Definition->GetMaterialCacheTexelSize());
+	}
 
 	TArray<TWeakObjectPtr<MeshPartition::UModifierComponent>> ModifierPtrs = InModifierGroup.AllResolvedModifierPtrs();
 	PostBuildSectionMesh(InSection, *InMesh, ModifierPtrs);
@@ -1369,7 +1376,13 @@ void UMeshPartitionEditorComponent::DestroyPreviewSections(TArray<TObjectPtr<Mes
 	}
 
 	// Safety measure in case some handle still exist on actors we are about to destroy.
-	GEditor->GetSelectedActors()->DeselectAll(MeshPartition::APreviewSection::StaticClass());
+	if (GEditor)
+	{
+		if (USelection* SelectedActors = GEditor->GetSelectedActors())
+		{
+			SelectedActors->DeselectAll(MeshPartition::APreviewSection::StaticClass());
+		}
+	}
 	
 	TArray<UObject*> ObjectsToCancel;
 	for (MeshPartition::APreviewSection* PreviewSection : InSectionsToDestroy)
@@ -1968,7 +1981,10 @@ bool UMeshPartitionEditorComponent::IsModifierParticipatingInActivePreviewSectio
 
 bool UMeshPartitionEditorComponent::IsAnyPreviewSectionBuildActive() const
 {
-	return PreviewSectionBuildContexts.Num() != 0;
+	return PreviewSectionBuildContexts.Num() != 0
+		|| !PendingChangedModifiers.IsEmpty()
+		|| !PendingChangedBounds.IsEmpty()
+		|| bPendingModifierListChange;
 }
 
 void UMeshPartitionEditorComponent::ResetGroupRegistry(TConstArrayView<const MeshPartition::FModifierGroup> InModifierGroups)

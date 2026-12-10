@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -29,6 +30,15 @@ USTRUCT(meta = (Abstract, NodeColor="0.262745, 0.8, 0, 0.229412", Category = "Dy
 struct FRigUnit_DynamicHierarchyBaseMutable : public FRigUnitMutable
 {
 	GENERATED_BODY()
+
+	virtual bool CanSpawnElements() const
+	{
+		return false;
+	}
+	
+#if WITH_EDITOR
+	UE_API static TArray<const UStruct*> GetUnitStructsForSpawning();
+#endif
 };
 
 /**
@@ -71,7 +81,9 @@ struct FRigUnit_AddParent : public FRigUnit_DynamicHierarchyBaseMutable
 };
 
 /**
- * Changes the default parent for an item - this removes all other current parents.
+ * Changes the default parent for an item. If the item doesn't have the parent yet, this removes
+ * all other current parents. If it already has the parent, the parent becomes the default and
+ * the other parents are kept as inactive parents, so they remain available as spaces.
  */
 USTRUCT(meta=(DisplayName="Set Default Parent", Keywords="Children,Parent,Constraint,Space,SetParent,AddParent", Varying))
 struct FRigUnit_SetDefaultParent : public FRigUnit_DynamicHierarchyBaseMutable
@@ -327,7 +339,7 @@ struct FRigUnit_HierarchyReset : public FRigUnit_DynamicHierarchyBaseMutable
 	}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 };
 
 /**
@@ -347,7 +359,12 @@ struct FRigUnit_HierarchyImportFromSkeleton : public FRigUnit_DynamicHierarchyBa
 	}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
+
+	virtual bool CanSpawnElements() const override
+	{
+		return true;
+	}
 
 	// The namespace to use when importing bones and curves
 	UPROPERTY(meta = (Input))
@@ -415,7 +432,21 @@ struct FRigUnit_HierarchyAddElement : public FRigUnit_DynamicHierarchyBaseMutabl
 		Name = NAME_None;
 	}
 
+	virtual bool CanSpawnElements() const override
+	{
+		return true;
+	}
+
 	virtual ERigElementType GetElementTypeToSpawn() const { return ERigElementType::None; }
+
+	/**
+	 * The control type the unit spawns, where GetElementTypeToSpawn is Control. Unset otherwise.
+	 *
+	 * Declared here rather than on FRigUnit_HierarchyAddControlElement because an animation channel is a
+	 * control spawned by a unit outside that subtree, and a caller asking what a unit promises should not
+	 * have to know which of the two shapes produced it.
+	 */
+	virtual ERigControlType GetControlTypeToSpawn() const { return ERigControlType::Invalid; }
 
 	/*
 	 * The parent of the new element to add
@@ -511,17 +542,33 @@ struct FRigUnit_HierarchyAddControl_Settings
 
 	FRigUnit_HierarchyAddControl_Settings()
 		: DisplayName(NAME_None), bSelectable(true)
+		, LayeredCombineMode(ERigControlLayeredCombineMode::Default)
 	{}
 	virtual ~FRigUnit_HierarchyAddControl_Settings()= default;
 
-	UE_API virtual void ConfigureFrom(const FRigControlElement* InControlElement, const FRigControlSettings& InSettings);
+	UE_API virtual void ConfigureFrom(const URigHierarchy* InHierarchy, const FRigControlElement* InControlElement, const FRigControlSettings& InSettings);
 	UE_API virtual void Configure(FRigControlSettings& OutSettings) const;
+
+	UE_DEPRECATED(5.9, "Use ConfigureFrom(const URigHierarchy*, const FRigControlElement*, const FRigControlSettings&)")
+	virtual void ConfigureFrom(const FRigControlElement* InControlElement, const FRigControlSettings& InSettings)
+	{
+		ensureMsgf(false, TEXT("ConfigureFrom(FRigControlElement*, FRigControlSettings&) is deprecated. "
+			"Override ConfigureFrom(const URigHierarchy*, const FRigControlElement*, const FRigControlSettings&) instead."));
+	}
+
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Settings")
 	FName DisplayName;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Settings")
 	bool bSelectable;
+
+	/**
+	 * How a layered rig combines the sequencer value for this control with the value produced by the
+	 * backwards solve. This has no effect unless the rig is layered.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Settings")
+	ERigControlLayeredCombineMode LayeredCombineMode;
 };
 
 USTRUCT(BlueprintType)
@@ -536,8 +583,9 @@ struct FRigUnit_HierarchyAddControl_ShapeSettings
 		, Transform(FTransform::Identity)
 	{}
 
-	UE_API void ConfigureFrom(const FRigControlElement* InControlElement, const FRigControlSettings& InSettings);
+	UE_API void ConfigureFrom(const URigHierarchy* InHierarchy, const FRigControlElement* InControlElement, const FRigControlSettings& InSettings);
 	UE_API void Configure(FRigControlSettings& OutSettings) const;
+
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Settings")
 	bool bVisible;
@@ -562,8 +610,9 @@ struct FRigUnit_HierarchyAddControl_ProxySettings
 		, ShapeVisibility(ERigControlVisibility::BasedOnSelection)
 	{}
 
-	UE_API void ConfigureFrom(const FRigControlElement* InControlElement, const FRigControlSettings& InSettings);
+	UE_API void ConfigureFrom(const URigHierarchy* InHierarchy, const FRigControlElement* InControlElement, const FRigControlSettings& InSettings);
 	UE_API void Configure(FRigControlSettings& OutSettings) const;
+
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Settings")
 	bool bIsProxy;
@@ -587,8 +636,9 @@ struct FRigUnit_HierarchyAddControlFloat_LimitSettings
 		, bDrawLimits(true)
 	{}
 
-	UE_API void ConfigureFrom(const FRigControlElement* InControlElement, const FRigControlSettings& InSettings);
+	UE_API void ConfigureFrom(const URigHierarchy* InHierarchy, const FRigControlElement* InControlElement, const FRigControlSettings& InSettings);
 	UE_API void Configure(FRigControlSettings& OutSettings) const;
+
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Settings")
 	FRigControlLimitEnabled Limit;
@@ -615,8 +665,9 @@ struct FRigUnit_HierarchyAddControlFloat_Settings : public FRigUnit_HierarchyAdd
 	{}
 	virtual ~FRigUnit_HierarchyAddControlFloat_Settings() override = default;
 
-	UE_API virtual void ConfigureFrom(const FRigControlElement* InControlElement, const FRigControlSettings& InSettings) override;
-	UE_API virtual void Configure(FRigControlSettings& OutSettings) const override;
+	UE_API virtual void ConfigureFrom(const URigHierarchy* InHierarchy, const FRigControlElement* InControlElement, const FRigControlSettings& InSettings) override;
+	UE_API virtual void Configure(FRigControlSettings& OutSettings) const;
+
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Settings")
 	ERigControlAxis PrimaryAxis;
@@ -651,7 +702,7 @@ public:
 	}
 
 	virtual ERigElementType GetElementTypeToSpawn() const override { return ERigElementType::Control; }
-	virtual ERigControlType GetControlTypeToSpawn() const { return ERigControlType::Bool; }
+	virtual ERigControlType GetControlTypeToSpawn() const override { return ERigControlType::Bool; }
 
 	/*
 	 * The offset transform of the new control
@@ -714,8 +765,9 @@ struct FRigUnit_HierarchyAddControlInteger_LimitSettings
 		, bDrawLimits(true)
 	{}
 
-	UE_API void ConfigureFrom(const FRigControlElement* InControlElement, const FRigControlSettings& InSettings);
+	UE_API void ConfigureFrom(const URigHierarchy* InHierarchy, const FRigControlElement* InControlElement, const FRigControlSettings& InSettings);
 	UE_API void Configure(FRigControlSettings& OutSettings) const;
+
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Settings")
 	FRigControlLimitEnabled Limit;
@@ -741,8 +793,9 @@ struct FRigUnit_HierarchyAddControlInteger_Settings : public FRigUnit_HierarchyA
 	{}
 	virtual ~FRigUnit_HierarchyAddControlInteger_Settings() override = default;
 
-	UE_API virtual void ConfigureFrom(const FRigControlElement* InControlElement, const FRigControlSettings& InSettings) override;
-	UE_API virtual void Configure(FRigControlSettings& OutSettings) const override;
+	UE_API virtual void ConfigureFrom(const URigHierarchy* InHierarchy, const FRigControlElement* InControlElement, const FRigControlSettings& InSettings) override;
+	UE_API virtual void Configure(FRigControlSettings& OutSettings) const;
+
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Settings")
 	ERigControlAxis PrimaryAxis;
@@ -805,8 +858,9 @@ struct FRigUnit_HierarchyAddControlVector2D_LimitSettings
 		, bDrawLimits(true)
 	{}
 
-	UE_API void ConfigureFrom(const FRigControlElement* InControlElement, const FRigControlSettings& InSettings);
+	UE_API void ConfigureFrom(const URigHierarchy* InHierarchy, const FRigControlElement* InControlElement, const FRigControlSettings& InSettings);
 	UE_API void Configure(FRigControlSettings& OutSettings) const;
+
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Settings")
 	FRigControlLimitEnabled LimitX;
@@ -837,8 +891,9 @@ struct FRigUnit_HierarchyAddControlVector2D_Settings : public FRigUnit_Hierarchy
 	}
 	virtual ~FRigUnit_HierarchyAddControlVector2D_Settings() override = default;
 
-	UE_API virtual void ConfigureFrom(const FRigControlElement* InControlElement, const FRigControlSettings& InSettings) override;
-	UE_API virtual void Configure(FRigControlSettings& OutSettings) const override;
+	UE_API virtual void ConfigureFrom(const URigHierarchy* InHierarchy, const FRigControlElement* InControlElement, const FRigControlSettings& InSettings) override;
+	UE_API virtual void Configure(FRigControlSettings& OutSettings) const;
+
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Settings")
 	ERigControlAxis PrimaryAxis;
@@ -902,8 +957,9 @@ struct FRigUnit_HierarchyAddControlVector_LimitSettings
 		, bDrawLimits(true)
 	{}
 
-	UE_API void ConfigureFrom(const FRigControlElement* InControlElement, const FRigControlSettings& InSettings);
+	UE_API void ConfigureFrom(const URigHierarchy* InHierarchy, const FRigControlElement* InControlElement, const FRigControlSettings& InSettings);
 	UE_API void Configure(FRigControlSettings& OutSettings) const;
+
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Settings")
 	FRigControlLimitEnabled LimitX;
@@ -938,8 +994,9 @@ struct FRigUnit_HierarchyAddControlVector_Settings : public FRigUnit_HierarchyAd
 	}
 	virtual ~FRigUnit_HierarchyAddControlVector_Settings() override = default;
 
-	UE_API virtual void ConfigureFrom(const FRigControlElement* InControlElement, const FRigControlSettings& InSettings) override;
-	UE_API virtual void Configure(FRigControlSettings& OutSettings) const override;
+	UE_API virtual void ConfigureFrom(const URigHierarchy* InHierarchy, const FRigControlElement* InControlElement, const FRigControlSettings& InSettings) override;
+	UE_API virtual void Configure(FRigControlSettings& OutSettings) const;
+
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Settings")
 	ERigVMTransformSpace InitialSpace;
@@ -1009,8 +1066,9 @@ struct FRigUnit_HierarchyAddControlRotator_LimitSettings
 		, bDrawLimits(true)
 	{}
 
-	UE_API void ConfigureFrom(const FRigControlElement* InControlElement, const FRigControlSettings& InSettings);
-	UE_API void Configure(FRigControlSettings& OutSettings) const;
+	UE_API virtual void ConfigureFrom(const URigHierarchy* InHierarchy, const FRigControlElement* InControlElement, const FRigControlSettings& InSettings);
+	UE_API virtual void Configure(FRigControlSettings& OutSettings) const;
+
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Settings")
 	FRigControlLimitEnabled LimitPitch;
@@ -1046,8 +1104,9 @@ struct FRigUnit_HierarchyAddControlRotator_Settings : public FRigUnit_HierarchyA
 	}
 	virtual ~FRigUnit_HierarchyAddControlRotator_Settings() override = default;
 
-	UE_API virtual void ConfigureFrom(const FRigControlElement* InControlElement, const FRigControlSettings& InSettings) override;
-	UE_API virtual void Configure(FRigControlSettings& OutSettings) const override;
+	UE_API virtual void ConfigureFrom(const URigHierarchy* InHierarchy, const FRigControlElement* InControlElement, const FRigControlSettings& InSettings) override;
+	UE_API virtual void Configure(FRigControlSettings& OutSettings) const;
+
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Settings")
 	ERigVMTransformSpace InitialSpace;
@@ -1123,8 +1182,9 @@ struct FRigUnit_HierarchyAddControlTransform_LimitSettings
 		, bDrawLimits(true)
 	{}
 
-	UE_API void ConfigureFrom(const FRigControlElement* InControlElement, const FRigControlSettings& InSettings);
+	UE_API void ConfigureFrom(const URigHierarchy* InHierarchy, const FRigControlElement* InControlElement, const FRigControlSettings& InSettings);
 	UE_API void Configure(FRigControlSettings& OutSettings) const;
+
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Settings")
 	FRigControlLimitEnabled LimitTranslationX;
@@ -1179,8 +1239,9 @@ struct FRigUnit_HierarchyAddControlTransform_Settings : public FRigUnit_Hierarch
 	}
 	virtual ~FRigUnit_HierarchyAddControlTransform_Settings() override = default;
 
-	UE_API virtual void ConfigureFrom(const FRigControlElement* InControlElement, const FRigControlSettings& InSettings) override;
-	UE_API virtual void Configure(FRigControlSettings& OutSettings) const override;
+	UE_API virtual void ConfigureFrom(const URigHierarchy* InHierarchy, const FRigControlElement* InControlElement, const FRigControlSettings& InSettings) override;
+	UE_API virtual void Configure(FRigControlSettings& OutSettings) const;
+
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Settings")
 	ERigVMTransformSpace InitialSpace;
@@ -1263,6 +1324,9 @@ struct FRigUnit_HierarchyAddAnimationChannelBool : public FRigUnit_HierarchyAddE
 		MaximumValue = true;
 	}
 
+	virtual ERigElementType GetElementTypeToSpawn() const override { return ERigElementType::Control; }
+	virtual ERigControlType GetControlTypeToSpawn() const override { return ERigControlType::Bool; }
+
 	/*
 	 * The initial value of the new animation channel
 	 */
@@ -1286,6 +1350,13 @@ struct FRigUnit_HierarchyAddAnimationChannelBool : public FRigUnit_HierarchyAddE
 	 */
 	UPROPERTY(meta = (Input))
 	FRigUnit_HierarchyAddAnimationChannelEmptyLimitSettings LimitsEnabled;
+
+	/*
+	 * How a layered rig combines the sequencer value for this channel with the value produced by
+	 * the backwards solve. This has no effect unless the rig is layered.
+	 */
+	UPROPERTY(meta = (Input))
+	ERigControlLayeredCombineMode LayeredCombineMode = ERigControlLayeredCombineMode::Default;
 
 	RIGVM_METHOD()
 	UE_API virtual void Execute() override;
@@ -1321,6 +1392,9 @@ struct FRigUnit_HierarchyAddAnimationChannelFloat : public FRigUnit_HierarchyAdd
 		MaximumValue = 1.f;
 	}
 
+	virtual ERigElementType GetElementTypeToSpawn() const override { return ERigElementType::Control; }
+	virtual ERigControlType GetControlTypeToSpawn() const override { return ERigControlType::Float; }
+
 	/*
 	 * The initial value of the new animation channel
 	 */
@@ -1344,6 +1418,13 @@ struct FRigUnit_HierarchyAddAnimationChannelFloat : public FRigUnit_HierarchyAdd
 	 */
 	UPROPERTY(meta = (Input))
 	FRigUnit_HierarchyAddAnimationChannelSingleLimitSettings LimitsEnabled;
+
+	/*
+	 * How a layered rig combines the sequencer value for this channel with the value produced by
+	 * the backwards solve. This has no effect unless the rig is layered.
+	 */
+	UPROPERTY(meta = (Input))
+	ERigControlLayeredCombineMode LayeredCombineMode = ERigControlLayeredCombineMode::Default;
 
 	RIGVM_METHOD()
 	UE_API virtual void Execute() override;
@@ -1366,6 +1447,9 @@ struct FRigUnit_HierarchyAddAnimationChannelScaleFloat : public FRigUnit_Hierarc
 		MaximumValue = 10.f;
 	}
 
+	virtual ERigElementType GetElementTypeToSpawn() const override { return ERigElementType::Control; }
+	virtual ERigControlType GetControlTypeToSpawn() const override { return ERigControlType::ScaleFloat; }
+
 	/*
 	 * The initial value of the new animation channel
 	 */
@@ -1390,6 +1474,13 @@ struct FRigUnit_HierarchyAddAnimationChannelScaleFloat : public FRigUnit_Hierarc
 	UPROPERTY(meta = (Input))
 	FRigUnit_HierarchyAddAnimationChannelSingleLimitSettings LimitsEnabled;
 
+	/*
+	 * How a layered rig combines the sequencer value for this channel with the value produced by
+	 * the backwards solve. This has no effect unless the rig is layered.
+	 */
+	UPROPERTY(meta = (Input))
+	ERigControlLayeredCombineMode LayeredCombineMode = ERigControlLayeredCombineMode::Default;
+
 	RIGVM_METHOD()
 	UE_API virtual void Execute() override;
 };
@@ -1410,6 +1501,9 @@ struct FRigUnit_HierarchyAddAnimationChannelInteger : public FRigUnit_HierarchyA
 		MinimumValue = 0;
 		MaximumValue = 100;
 	}
+
+	virtual ERigElementType GetElementTypeToSpawn() const override { return ERigElementType::Control; }
+	virtual ERigControlType GetControlTypeToSpawn() const override { return ERigControlType::Integer; }
 
 	/*
 	 * The initial value of the new animation channel
@@ -1440,6 +1534,13 @@ struct FRigUnit_HierarchyAddAnimationChannelInteger : public FRigUnit_HierarchyA
 	 */
 	UPROPERTY(meta = (Input))
 	TObjectPtr<UEnum> ControlEnum;
+
+	/*
+	 * How a layered rig combines the sequencer value for this channel with the value produced by
+	 * the backwards solve. This has no effect unless the rig is layered.
+	 */
+	UPROPERTY(meta = (Input))
+	ERigControlLayeredCombineMode LayeredCombineMode = ERigControlLayeredCombineMode::Default;
 
 	RIGVM_METHOD()
 	UE_API virtual void Execute() override;
@@ -1479,6 +1580,9 @@ struct FRigUnit_HierarchyAddAnimationChannelVector2D : public FRigUnit_Hierarchy
 		MaximumValue = FVector2D(1.f, 1.f);
 	}
 
+	virtual ERigElementType GetElementTypeToSpawn() const override { return ERigElementType::Control; }
+	virtual ERigControlType GetControlTypeToSpawn() const override { return ERigControlType::Vector2D; }
+
 	/*
 	 * The initial value of the new animation channel
 	 */
@@ -1502,6 +1606,13 @@ struct FRigUnit_HierarchyAddAnimationChannelVector2D : public FRigUnit_Hierarchy
 	 */
 	UPROPERTY(meta = (Input))
 	FRigUnit_HierarchyAddAnimationChannel2DLimitSettings LimitsEnabled;
+
+	/*
+	 * How a layered rig combines the sequencer value for this channel with the value produced by
+	 * the backwards solve. This has no effect unless the rig is layered.
+	 */
+	UPROPERTY(meta = (Input))
+	ERigControlLayeredCombineMode LayeredCombineMode = ERigControlLayeredCombineMode::Default;
 
 	RIGVM_METHOD()
 	UE_API virtual void Execute() override;
@@ -1545,6 +1656,11 @@ struct FRigUnit_HierarchyAddAnimationChannelVector : public FRigUnit_HierarchyAd
 		MaximumValue = FVector(1.f, 1.f, 1.f);
 	}
 
+	virtual ERigElementType GetElementTypeToSpawn() const override { return ERigElementType::Control; }
+
+	// Position rather than Vector, matching what Execute passes to AddAnimationChannel.
+	virtual ERigControlType GetControlTypeToSpawn() const override { return ERigControlType::Position; }
+
 	/*
 	 * The initial value of the new animation channel
 	 */
@@ -1568,6 +1684,13 @@ struct FRigUnit_HierarchyAddAnimationChannelVector : public FRigUnit_HierarchyAd
 	 */
 	UPROPERTY(meta = (Input))
 	FRigUnit_HierarchyAddAnimationChannelVectorLimitSettings LimitsEnabled;
+
+	/*
+	 * How a layered rig combines the sequencer value for this channel with the value produced by
+	 * the backwards solve. This has no effect unless the rig is layered.
+	 */
+	UPROPERTY(meta = (Input))
+	ERigControlLayeredCombineMode LayeredCombineMode = ERigControlLayeredCombineMode::Default;
 
 	RIGVM_METHOD()
 	UE_API virtual void Execute() override;
@@ -1590,6 +1713,9 @@ struct FRigUnit_HierarchyAddAnimationChannelScaleVector : public FRigUnit_Hierar
 		MaximumValue = FVector(10.f, 10.f, 10.f);
 	}
 
+	virtual ERigElementType GetElementTypeToSpawn() const override { return ERigElementType::Control; }
+	virtual ERigControlType GetControlTypeToSpawn() const override { return ERigControlType::Scale; }
+
 	/*
 	 * The initial value of the new animation channel
 	 */
@@ -1613,6 +1739,13 @@ struct FRigUnit_HierarchyAddAnimationChannelScaleVector : public FRigUnit_Hierar
 	 */
 	UPROPERTY(meta = (Input))
 	FRigUnit_HierarchyAddAnimationChannelVectorLimitSettings LimitsEnabled;
+
+	/*
+	 * How a layered rig combines the sequencer value for this channel with the value produced by
+	 * the backwards solve. This has no effect unless the rig is layered.
+	 */
+	UPROPERTY(meta = (Input))
+	ERigControlLayeredCombineMode LayeredCombineMode = ERigControlLayeredCombineMode::Default;
 
 	RIGVM_METHOD()
 	UE_API virtual void Execute() override;
@@ -1657,6 +1790,9 @@ struct FRigUnit_HierarchyAddAnimationChannelRotator : public FRigUnit_HierarchyA
 		MaximumValue = FRotator(180.f, 180.f, 180.f);
 	}
 
+	virtual ERigElementType GetElementTypeToSpawn() const override { return ERigElementType::Control; }
+	virtual ERigControlType GetControlTypeToSpawn() const override { return ERigControlType::Rotator; }
+
 	/*
 	 * The initial value of the new animation channel
 	 */
@@ -1680,6 +1816,13 @@ struct FRigUnit_HierarchyAddAnimationChannelRotator : public FRigUnit_HierarchyA
 	 */
 	UPROPERTY(meta = (Input))
 	FRigUnit_HierarchyAddAnimationChannelRotatorLimitSettings LimitsEnabled;
+
+	/*
+	 * How a layered rig combines the sequencer value for this channel with the value produced by
+	 * the backwards solve. This has no effect unless the rig is layered.
+	 */
+	UPROPERTY(meta = (Input))
+	ERigControlLayeredCombineMode LayeredCombineMode = ERigControlLayeredCombineMode::Default;
 
 	RIGVM_METHOD()
 	UE_API virtual void Execute() override;

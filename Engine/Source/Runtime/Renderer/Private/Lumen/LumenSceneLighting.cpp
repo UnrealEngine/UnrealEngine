@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "LumenSceneLighting.h"
 #include "ScenePrivate.h"
@@ -9,6 +10,7 @@
 #include "LumenRadianceCache.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "LumenTracingUtils.h"
+#include "LumenWorldCache.h"
 #include "ShaderPrintParameters.h"
 #include "LumenRadiosity.h"
 #include "TextureFallbacksRDG.h"
@@ -81,11 +83,6 @@ namespace LumenSceneLighting
 	}
 }
 
-bool Lumen::UseHardwareRayTracedSceneLighting(const FSceneViewFamily& ViewFamily)
-{
-	return Lumen::UseHardwareRayTracedDirectLighting(ViewFamily) || Lumen::UseHardwareRayTracedRadiosity(ViewFamily);
-}
-
 namespace LumenCardUpdateContext
 {
 	// Must match LumenSceneLighting.usf
@@ -135,77 +132,6 @@ bool FRasterizeToCardsVS::ShouldCompilePermutation(const FGlobalShaderPermutatio
 
 IMPLEMENT_GLOBAL_SHADER(FRasterizeToCardsVS,"/Engine/Private/Lumen/LumenSceneLighting.usf","RasterizeToCardsVS",SF_Vertex);
 
-class FLumenCardCombineLightingCS : public FGlobalShader
-{
-	DECLARE_GLOBAL_SHADER(FLumenCardCombineLightingCS);
-	SHADER_USE_PARAMETER_STRUCT(FLumenCardCombineLightingCS, FGlobalShader);
-
-	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
-		RDG_BUFFER_ACCESS(IndirectArgsBuffer, ERHIAccess::IndirectArgs)
-		SHADER_PARAMETER_STRUCT_REF(FViewUniformShaderParameters, View)
-		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FLumenCardScene, LumenCardScene)
-		SHADER_PARAMETER(float, DiffuseColorBoost)
-		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, AlbedoAtlas)
-		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, EmissiveAtlas)
-		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, DirectLightingAtlas)
-		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, IndirectLightingAtlas)
-		SHADER_PARAMETER_SAMPLER(SamplerState, BilinearClampedSampler)
-		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint>, CardTiles)
-		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<float3>, RWFinalLightingAtlas)
-		SHADER_PARAMETER(FVector2f, IndirectLightingAtlasHalfTexelSize)
-		SHADER_PARAMETER(FVector3f, TargetFormatQuantizationError)
-	END_SHADER_PARAMETER_STRUCT()
-
-	using FPermutationDomain = TShaderPermutationDomain<>;
-
-	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
-	{
-		return DoesPlatformSupportLumenGI(Parameters.Platform);
-	}
-};
-
-IMPLEMENT_GLOBAL_SHADER(FLumenCardCombineLightingCS, "/Engine/Private/Lumen/LumenSceneLighting.usf", "CombineLumenSceneLightingCS", SF_Compute);
-
-void Lumen::CombineLumenSceneLighting(
-	FScene* Scene,
-	const FViewInfo& View,
-	FRDGBuilder& GraphBuilder,
-	const FLumenSceneFrameTemporaries& FrameTemporaries,
-	const FLumenCardUpdateContext& CardUpdateContext,
-	const FLumenCardTileUpdateContext& CardTileUpdateContext,
-	ERDGPassFlags ComputePassFlags)
-{
-	LLM_SCOPE_BYTAG(Lumen);
-	FLumenSceneData& LumenSceneData = *Scene->GetLumenSceneData(View);
-
-	FLumenCardCombineLightingCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FLumenCardCombineLightingCS::FParameters>();
-	PassParameters->IndirectArgsBuffer = CardTileUpdateContext.DispatchCardTilesIndirectArgs;
-	PassParameters->View = View.ViewUniformBuffer;
-	PassParameters->LumenCardScene = FrameTemporaries.LumenCardSceneUniformBuffer;
-	PassParameters->DiffuseColorBoost = 1.0f / FMath::Max(View.FinalPostProcessSettings.LumenDiffuseColorBoost, 1.0f);
-	PassParameters->AlbedoAtlas = FrameTemporaries.AlbedoAtlas;
-	PassParameters->EmissiveAtlas = FrameTemporaries.EmissiveAtlas;
-	PassParameters->DirectLightingAtlas = FrameTemporaries.DirectLightingAtlas;
-	PassParameters->IndirectLightingAtlas = OrBlack2DIfNull(GraphBuilder, FrameTemporaries.IndirectLightingAtlas);
-	PassParameters->BilinearClampedSampler = TStaticSamplerState<SF_Bilinear, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI();
-	PassParameters->CardTiles = GraphBuilder.CreateSRV(CardTileUpdateContext.CardTiles);
-	PassParameters->RWFinalLightingAtlas = GraphBuilder.CreateUAV(FrameTemporaries.FinalLightingAtlas);
-	const FIntPoint IndirectLightingAtlasSize = LumenSceneData.GetRadiosityAtlasSize();
-	PassParameters->IndirectLightingAtlasHalfTexelSize = FVector2f(0.5f / IndirectLightingAtlasSize.X, 0.5f / IndirectLightingAtlasSize.Y);
-	PassParameters->TargetFormatQuantizationError = Lumen::GetLightingQuantizationError();
-
-	auto ComputeShader = View.ShaderMap->GetShader<FLumenCardCombineLightingCS>();
-
-	FComputeShaderUtils::AddPass(
-		GraphBuilder,
-		RDG_EVENT_NAME("CombineLighting CS"),
-		ComputePassFlags,
-		ComputeShader,
-		PassParameters,
-		CardTileUpdateContext.DispatchCardTilesIndirectArgs,
-		(uint32)ELumenDispatchCardTilesIndirectArgsOffset::OneGroupPerCardTile);
-}
-
 bool LumenSceneLighting::UseAsyncCompute(const FViewFamilyInfo& ViewFamily)
 {
 	return Lumen::UseAsyncCompute(ViewFamily) && CVarLumenSceneLightingAsyncCompute.GetValueOnRenderThread() != 0;
@@ -231,11 +157,15 @@ void FDeferredShadingSceneRenderer::RenderLumenSceneLighting(
 		bAnyLumenActive = bAnyLumenActive || ViewPipelineState.DiffuseIndirectMethod == EDiffuseIndirectMethod::Lumen;
 	}
 
-	if (bAnyLumenActive)
+	// Surface cache lighting is replaced by the world cache lighting pass
+	if (bAnyLumenActive && !LumenWorldCache::IsEnabled(ViewFamily))
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(RenderLumenSceneLighting);
 		QUICK_SCOPE_CYCLE_COUNTER(RenderLumenSceneLighting);
 		RDG_EVENT_SCOPE_STAT(GraphBuilder, LumenSceneLighting, "LumenSceneLighting%s", LumenCardRenderer.bPropagateGlobalLightingChange ? TEXT(" PROPAGATE GLOBAL CHANGE!") : TEXT(""));
+
+		// The lighting atlases keep what their raster passes write (clears and copies of the pages being updated)
+		Lumen::FSurfaceCacheKeptWorkScope KeptWorkScope(GraphBuilder);
 
 		const ERDGPassFlags ComputePassFlags = LumenSceneLighting::UseAsyncCompute(ViewFamily) ? ERDGPassFlags::AsyncCompute : ERDGPassFlags::Compute;
 
@@ -256,16 +186,6 @@ void FDeferredShadingSceneRenderer::RenderLumenSceneLighting(
 			}
 
 			AddClearRenderTargetPass(GraphBuilder, FrameTemporaries.FinalLightingAtlas);
-
-			if (FrameTemporaries.DiffuseLightingAndSecondMomentHistoryAtlas)
-			{
-				AddClearRenderTargetPass(GraphBuilder, FrameTemporaries.DiffuseLightingAndSecondMomentHistoryAtlas);
-			}
-
-			if (FrameTemporaries.NumFramesAccumulatedHistoryAtlas)
-			{
-				AddClearRenderTargetPass(GraphBuilder, FrameTemporaries.NumFramesAccumulatedHistoryAtlas);
-			}
 		}
 
 		LumenRadiosity::FFrameTemporaries RadiosityFrameTemporaries;
@@ -318,6 +238,8 @@ class FClearCardUpdateContextCS : public FGlobalShader
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<uint>, RWDirectLightingCardPageIndexAllocator)
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<uint>, RWIndirectLightingCardPageIndexAllocator)
+		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<uint>, RWDirectLightingCardTileAllocator)
+		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<uint>, RWIndirectLightingCardTileAllocator)
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<uint>, RWMaxUpdateBucket)
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<uint>, RWCardPageTileAllocator)
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<uint>, RWPriorityHistogram)
@@ -359,6 +281,7 @@ class FBuildPageUpdatePriorityHistogramCS : public FGlobalShader
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER_STRUCT_REF(FViewUniformShaderParameters, View)
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<uint>, RWPriorityHistogram)
+		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<uint>, RWPriorityBucketIndices)
 		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FLumenCardScene, LumenCardScene)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint>, CardPageLastUsedBuffer)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint>, CardPageHighResLastUsedBuffer)
@@ -438,9 +361,12 @@ class FBuildCardsUpdateListCS : public FGlobalShader
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<uint>, RWIndirectLightingCardPageIndexAllocator)
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<uint>, RWIndirectLightingCardPageIndexData)
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<uint>, RWCardPageTileAllocator)
+		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint>, PriorityHistogram)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint>, MaxUpdateBucket)
+		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint>, PriorityBucketIndicesBuffer)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<float4>, LumenCardDataBuffer)
-		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<float4>, RWLumenCardPageDataBuffer)
+		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<float4>, LumenCardPageDataBuffer)
+		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<uint4>, RWLumenCardPageUpdateData)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint>, CardPageLastUsedBuffer)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint>, CardPageHighResLastUsedBuffer)
 		SHADER_PARAMETER_STRUCT_INCLUDE(FLumenSurfaceCacheUpdateParameters, SurfaceCacheUpdateParameters)
@@ -489,8 +415,11 @@ class FSetCardPageIndexIndirectArgsCS : public FGlobalShader
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWBuffer<uint>, RWDirectLightingDispatchCardPageIndicesIndirectArgs)
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWBuffer<uint>, RWIndirectLightingDrawCardPageIndicesIndirectArgs)
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWBuffer<uint>, RWIndirectLightingDispatchCardPageIndicesIndirectArgs)
+		SHADER_PARAMETER_RDG_BUFFER_UAV(RWBuffer<uint>, RWDirectLightingDispatchCardTilesIndirectArgs)
+		SHADER_PARAMETER_RDG_BUFFER_UAV(RWBuffer<uint>, RWIndirectLightingDispatchCardTilesIndirectArgs)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint>, DirectLightingCardPageIndexAllocator)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint>, IndirectLightingCardPageIndexAllocator)
+		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint>, CardPageTileAllocator)
 		SHADER_PARAMETER(uint32, VertexCountPerInstanceIndirect)
 	END_SHADER_PARAMETER_STRUCT()
 
@@ -568,7 +497,12 @@ void Lumen::BuildCardUpdateContext(
 	FRDGBufferSRV* CardPageLastUsedBufferSRV = nullptr;
 	FRDGBufferSRV* CardPageHighResLastUsedBufferSRV = nullptr;
 
-	const bool bUseFeedback = FrameTemporaries.CardPageLastUsedBufferSRV && FrameTemporaries.CardPageHighResLastUsedBufferSRV && LumenSceneLighting::UseFeedback(*Views[0].Family);
+	// Skip querying high-res last used frames if there is no high-res page
+	const bool bUseFeedback = LumenSceneData.GetNumHiResPages() > 0
+		&& FrameTemporaries.CardPageLastUsedBufferSRV
+		&& FrameTemporaries.CardPageHighResLastUsedBufferSRV
+		&& LumenSceneLighting::UseFeedback(*Views[0].Family);
+
 	if (bUseFeedback)
 	{
 		CardPageLastUsedBufferSRV = FrameTemporaries.CardPageLastUsedBufferSRV;
@@ -583,15 +517,23 @@ void Lumen::BuildCardUpdateContext(
 	SetLightingUpdateAtlasSize(LumenSceneData.GetPhysicalAtlasSize(), FMath::RoundToInt(GLumenDirectLightingUpdateFactor / LumenSceneLightingUpdateSpeed), DirectLightingCardUpdateContext);
 	SetLightingUpdateAtlasSize(LumenSceneData.GetPhysicalAtlasSize(), FMath::RoundToInt(GLumenRadiosityUpdateFactor / LumenSceneLightingUpdateSpeed), IndirectLightingCardUpdateContext);
 
-	DirectLightingCardUpdateContext.CardPageIndexAllocator = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateStructuredDesc(sizeof(uint32), 1), TEXT("Lumen.DirectLightingCardPageIndexAllocator"));
-	DirectLightingCardUpdateContext.CardPageIndexData = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateStructuredDesc(sizeof(uint32), FMath::RoundUpToPowerOfTwo(NumCardPages)), TEXT("Lumen.DirectLightingCardPageIndexData"));
+	DirectLightingCardUpdateContext.CardPageIndexAllocator = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateStructuredDesc(sizeof(uint32), 1), TEXT("Lumen.DirectLighting.CardPageIndexAllocator"));
+	DirectLightingCardUpdateContext.CardPageIndexData = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateStructuredDesc(sizeof(uint32), FMath::RoundUpToPowerOfTwo(NumCardPages)), TEXT("Lumen.DirectLighting.CardPageIndexData"));
 	DirectLightingCardUpdateContext.DrawCardPageIndicesIndirectArgs = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateIndirectDesc<FRHIDrawIndirectParameters>(1), TEXT("Lumen.DirectLighting.DrawCardPageIndicesIndirectArgs"));
 	DirectLightingCardUpdateContext.DispatchCardPageIndicesIndirectArgs = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateIndirectDesc<FRHIDispatchIndirectParameters>(FLumenCardUpdateContext::MAX), TEXT("Lumen.DirectLighting.DispatchCardPageIndicesIndirectArgs"));
+	DirectLightingCardUpdateContext.CardTileAllocator = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateStructuredDesc(sizeof(uint32), 1), TEXT("Lumen.DirectLighting.CardTileAllocator"));
+	DirectLightingCardUpdateContext.DispatchCardTilesIndirectArgs = GraphBuilder.CreateBuffer(
+		FRDGBufferDesc::CreateIndirectDesc<FRHIDispatchIndirectParameters>((uint32)ELumenDispatchCardTilesIndirectArgsOffset::Num),
+		TEXT("Lumen.DirectLighting.DispatchCardTilesIndirectArgs"));
 
-	IndirectLightingCardUpdateContext.CardPageIndexAllocator = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateStructuredDesc(sizeof(uint32), 1), TEXT("Lumen.IndirectLightingCardPageIndexAllocator"));
-	IndirectLightingCardUpdateContext.CardPageIndexData = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateStructuredDesc(sizeof(uint32), FMath::RoundUpToPowerOfTwo(NumCardPages)), TEXT("Lumen.IndirectLightingCardPageIndexData"));
+	IndirectLightingCardUpdateContext.CardPageIndexAllocator = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateStructuredDesc(sizeof(uint32), 1), TEXT("Lumen.IndirectLighting.CardPageIndexAllocator"));
+	IndirectLightingCardUpdateContext.CardPageIndexData = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateStructuredDesc(sizeof(uint32), FMath::RoundUpToPowerOfTwo(NumCardPages)), TEXT("Lumen.IndirectLighting.CardPageIndexData"));
 	IndirectLightingCardUpdateContext.DrawCardPageIndicesIndirectArgs = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateIndirectDesc<FRHIDrawIndirectParameters>(1), TEXT("Lumen.IndirectLighting.DrawCardPageIndicesIndirectArgs"));
 	IndirectLightingCardUpdateContext.DispatchCardPageIndicesIndirectArgs = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateIndirectDesc<FRHIDispatchIndirectParameters>(FLumenCardUpdateContext::MAX), TEXT("Lumen.IndirectLighting.DispatchCardPageIndicesIndirectArgs"));
+	IndirectLightingCardUpdateContext.CardTileAllocator = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateStructuredDesc(sizeof(uint32), 1), TEXT("Lumen.IndirectLighting.CardTileAllocator"));
+	IndirectLightingCardUpdateContext.DispatchCardTilesIndirectArgs = GraphBuilder.CreateBuffer(
+		FRDGBufferDesc::CreateIndirectDesc<FRHIDispatchIndirectParameters>((uint32)ELumenDispatchCardTilesIndirectArgsOffset::Num),
+		TEXT("Lumen.IndirectLighting.DispatchCardTilesIndirectArgs"));
 
 	FRDGBufferRef PriorityHistogram = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateStructuredDesc(sizeof(uint32), LumenCardUpdateContext::CARD_UPDATE_CONTEXT_MAX * LumenCardUpdateContext::PRIORITY_HISTOGRAM_SIZE), TEXT("Lumen.PriorityHistogram"));
 	FRDGBufferRef MaxUpdateBucket = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateStructuredDesc(sizeof(uint32), LumenCardUpdateContext::CARD_UPDATE_CONTEXT_MAX * LumenCardUpdateContext::MAX_UPDATE_BUCKET_STRIDE), TEXT("Lumen.MaxUpdateBucket"));
@@ -617,6 +559,8 @@ void Lumen::BuildCardUpdateContext(
 		FClearCardUpdateContextCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FClearCardUpdateContextCS::FParameters>();
 		PassParameters->RWDirectLightingCardPageIndexAllocator = DirectCardPageIndexAllocatorUAV;
 		PassParameters->RWIndirectLightingCardPageIndexAllocator = IndirectCardPageIndexAllocatorUAV;
+		PassParameters->RWDirectLightingCardTileAllocator = GraphBuilder.CreateUAV(DirectLightingCardUpdateContext.CardTileAllocator);
+		PassParameters->RWIndirectLightingCardTileAllocator = GraphBuilder.CreateUAV(IndirectLightingCardUpdateContext.CardTileAllocator);
 		PassParameters->RWMaxUpdateBucket = MaxUpdateBucketUAV;
 		PassParameters->RWCardPageTileAllocator = CardPageTileAllocatorUAV;
 		PassParameters->RWPriorityHistogram = PriorityHistogramUAV;
@@ -665,11 +609,24 @@ void Lumen::BuildCardUpdateContext(
 		}
 	}
 
+	FRDGBufferRef PriorityBucketIndices;
+	{
+		const uint32 BucketIndexBits = FMath::CeilLogTwo(LumenCardUpdateContext::PRIORITY_HISTOGRAM_SIZE);
+		const uint32 BitsPerThread = BucketIndexBits * LumenCardUpdateContext::CARD_UPDATE_CONTEXT_MAX;
+		const uint32 ThreadsPerDword = sizeof(uint32) * 8 / BitsPerThread;
+		const uint32 GroupSize = FBuildPageUpdatePriorityHistogramCS::GetGroupSize();
+		const uint32 DwordsPerGroup = FMath::DivideAndRoundUp(GroupSize, ThreadsPerDword);
+		const uint32 NumElements = FMath::Max(FMath::DivideAndRoundUp<uint32>(NumCardPages, GroupSize) * DwordsPerGroup, 1u);
+
+		PriorityBucketIndices = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateStructuredDesc(sizeof(uint32), NumElements), TEXT("Lumen.PriorityBucketIndices"));
+	}
+
 	// Prepare update priority histogram
 	{
 		FBuildPageUpdatePriorityHistogramCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FBuildPageUpdatePriorityHistogramCS::FParameters>();
 		PassParameters->View = Views[0].ViewUniformBuffer;
 		PassParameters->RWPriorityHistogram = PriorityHistogramUAV;
+		PassParameters->RWPriorityBucketIndices = GraphBuilder.CreateUAV(PriorityBucketIndices);
 		PassParameters->LumenCardScene = FrameTemporaries.LumenCardSceneUniformBuffer;
 		PassParameters->CardPageLastUsedBuffer = CardPageLastUsedBufferSRV;
 		PassParameters->CardPageHighResLastUsedBuffer = CardPageHighResLastUsedBufferSRV;
@@ -689,14 +646,18 @@ void Lumen::BuildCardUpdateContext(
 
 		FComputeShaderUtils::AddPass(
 			GraphBuilder,
-			RDG_EVENT_NAME("BuildPageUpdatePriorityHistogram"),
+			RDG_EVENT_NAME("BuildPageUpdatePriorityHistogram Feedback=%d", bUseFeedback ? 1 : 0),
 			ComputePassFlags,
 			ComputeShader,
 			PassParameters,
 			GroupSize);
 	}
 
-	// Compute prefix sum and pick max bucket
+	const uint32 StatMode = GetLumenLightingStatMode();
+	const bool bPrintStats = StatMode == 1 || StatMode == 2;
+
+	// Compute prefix sum and pick max bucket. Only needed for stats to extract results because work is inlined to BuildCardsUpdateListCS
+	if (bPrintStats)
 	{
 		FSelectMaxUpdateBucketCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FSelectMaxUpdateBucketCS::FParameters>();
 		PassParameters->RWMaxUpdateBucket = MaxUpdateBucketUAV;
@@ -726,9 +687,12 @@ void Lumen::BuildCardUpdateContext(
 		PassParameters->RWIndirectLightingCardPageIndexAllocator = IndirectCardPageIndexAllocatorUAV;
 		PassParameters->RWIndirectLightingCardPageIndexData = GraphBuilder.CreateUAV(IndirectLightingCardUpdateContext.CardPageIndexData);
 		PassParameters->RWCardPageTileAllocator = CardPageTileAllocatorUAV;
+		PassParameters->PriorityHistogram = PriorityHistogramSRV;
 		PassParameters->MaxUpdateBucket = MaxUpdateBucketSRV;
+		PassParameters->PriorityBucketIndicesBuffer = GraphBuilder.CreateSRV(PriorityBucketIndices);
 		PassParameters->LumenCardDataBuffer = FrameTemporaries.CardBufferSRV;
-		PassParameters->RWLumenCardPageDataBuffer = FrameTemporaries.CardPageBufferUAV;
+		PassParameters->LumenCardPageDataBuffer = FrameTemporaries.CardPageBufferSRV;
+		PassParameters->RWLumenCardPageUpdateData = FrameTemporaries.CardPageUpdateDataBufferUAV;
 		PassParameters->CardPageLastUsedBuffer = CardPageLastUsedBufferSRV;
 		PassParameters->CardPageHighResLastUsedBuffer = CardPageHighResLastUsedBufferSRV;
 		PassParameters->SurfaceCacheUpdateParameters = SurfaceCacheUpdateParameters;
@@ -736,7 +700,9 @@ void Lumen::BuildCardUpdateContext(
 		PassParameters->SurfaceCacheUpdateFrameIndex = UpdateFrameIndex;
 		PassParameters->FreezeUpdateFrame = FreezeUpdateFrame;
 		PassParameters->FirstClipmapWorldExtentRcp = FirstClipmapWorldExtentRcp;
-		PassParameters->IndirectLightingHistoryValid = bIndirectLightingHistoryValid ? 1 : 0;
+		// Mark as valid when radiosity is disabled so we don't write indirect lighting frame indices for all pages.
+		// If radiosity is enabled later, bIndirectLightingHistoryValid will be false on the first frame and all pages will reset their indirect lighting frame indices
+		PassParameters->IndirectLightingHistoryValid = bIndirectLightingHistoryValid || !LumenRadiosity::IsEnabled(*Views[0].Family) ? 1 : 0;
 		PassParameters->MaxDirectLightingTilesToUpdate = DirectLightingCardUpdateContext.MaxUpdateTiles;
 		PassParameters->MaxIndirectLightingTilesToUpdate = IndirectLightingCardUpdateContext.MaxUpdateTiles;
 		PassParameters->DirectLightingUpdateFactor = DirectLightingCardUpdateContext.UpdateFactor;
@@ -750,7 +716,7 @@ void Lumen::BuildCardUpdateContext(
 
 		FComputeShaderUtils::AddPass(
 			GraphBuilder,
-			RDG_EVENT_NAME("Build cards update list"),
+			RDG_EVENT_NAME("BuildCardsUpdateList Feedback=%d", bUseFeedback ? 1 : 0),
 			ComputePassFlags,
 			ComputeShader,
 			PassParameters,
@@ -764,8 +730,11 @@ void Lumen::BuildCardUpdateContext(
 		PassParameters->RWDirectLightingDispatchCardPageIndicesIndirectArgs = GraphBuilder.CreateUAV(DirectLightingCardUpdateContext.DispatchCardPageIndicesIndirectArgs);
 		PassParameters->RWIndirectLightingDrawCardPageIndicesIndirectArgs = GraphBuilder.CreateUAV(IndirectLightingCardUpdateContext.DrawCardPageIndicesIndirectArgs);
 		PassParameters->RWIndirectLightingDispatchCardPageIndicesIndirectArgs = GraphBuilder.CreateUAV(IndirectLightingCardUpdateContext.DispatchCardPageIndicesIndirectArgs);
+		PassParameters->RWDirectLightingDispatchCardTilesIndirectArgs = GraphBuilder.CreateUAV(DirectLightingCardUpdateContext.DispatchCardTilesIndirectArgs);
+		PassParameters->RWIndirectLightingDispatchCardTilesIndirectArgs = GraphBuilder.CreateUAV(IndirectLightingCardUpdateContext.DispatchCardTilesIndirectArgs);
 		PassParameters->DirectLightingCardPageIndexAllocator = DirectCardPageIndexAllocatorSRV;
 		PassParameters->IndirectLightingCardPageIndexAllocator = IndirectCardPageIndexAllocatorSRV;
+		PassParameters->CardPageTileAllocator = CardPageTileAllocatorSRV;
 		PassParameters->VertexCountPerInstanceIndirect = GRHISupportsRectTopology ? 3 : 6;
 
 		auto ComputeShader = Views[0].ShaderMap->GetShader<FSetCardPageIndexIndirectArgsCS>();
@@ -779,8 +748,8 @@ void Lumen::BuildCardUpdateContext(
 			FIntVector(1, 1, 1));
 	}
 
-	const uint32 StatMode = GetLumenLightingStatMode();
-	if (StatMode == 1 || StatMode == 2)
+	
+	if (bPrintStats)
 	{
 		ShaderPrint::SetEnabled(true);
 

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 	
@@ -460,7 +461,8 @@ static void UpdateSceneCaptureContent_RenderThread(
 	bool bGenerateMips,
 	const FGenerateMipsParams& GenerateMipsParams,
 	bool bClearRenderTarget,
-	bool bOrthographicCamera)
+	bool bOrthographicCamera,
+	bool bCaptureEveryFrame)
 {
 	const EShadingPath ShadingPath = GetFeatureLevelShadingPath(SceneRenderer->Scene->GetFeatureLevel());
 
@@ -468,6 +470,19 @@ static void UpdateSceneCaptureContent_RenderThread(
 	// textures are the same.  For cube captures, OutputTexture will be a cube map, while TargetTexture will be a 2D render target containing
 	// either one face of the cube map (when GSceneCaptureCubeSinglePass=0) or the six faces of the cube map tiled in a split screen configuration.
 	FRDGTextureRef TargetTexture = RegisterExternalTexture(GraphBuilder, RenderTarget->GetRenderTargetTexture(), TEXT("SceneCaptureTarget"));
+
+	// A capture that is not updated every frame renders once and keeps its result: an RHI that skips draws whose pipeline is
+	// still compiling (the WebGPU RHI, GRHIKeptWorkScopeHook) draws everything between these two passes, in command order.
+	// The component's bCaptureEveryFrame decides, not the view family's bRealtimeUpdate, which bAlwaysPersistRenderingState
+	// also sets
+	const bool bKeptWorkScope = GRHIKeptWorkScopeHook && !bCaptureEveryFrame;
+	if (bKeptWorkScope)
+	{
+		GraphBuilder.AddPass(RDG_EVENT_NAME("SceneCaptureKeptWorkBegin"), ERDGPassFlags::NeverCull, [](FRHICommandList& RHICmdList)
+		{
+			RHICmdList.EnqueueLambda(TEXT("SceneCaptureKeptWorkBegin"), [](FRHICommandListBase&) { if (void (*Hook)(bool) = GRHIKeptWorkScopeHook) { Hook(true); } });
+		});
+	}
 
 	if (bClearRenderTarget)
 	{
@@ -540,6 +555,14 @@ static void UpdateSceneCaptureContent_RenderThread(
 	if (bGenerateMips)
 	{
 		FGenerateMips::Execute(GraphBuilder, SceneRenderer->FeatureLevel, OutputTexture, GenerateMipsParams);
+	}
+
+	if (bKeptWorkScope)
+	{
+		GraphBuilder.AddPass(RDG_EVENT_NAME("SceneCaptureKeptWorkEnd"), ERDGPassFlags::NeverCull, [](FRHICommandList& RHICmdList)
+		{
+			RHICmdList.EnqueueLambda(TEXT("SceneCaptureKeptWorkEnd"), [](FRHICommandListBase&) { if (void (*Hook)(bool) = GRHIKeptWorkScopeHook) { Hook(false); } });
+		});
 	}
 }
 
@@ -1568,6 +1591,7 @@ void FScene::UpdateSceneCaptureContents(USceneCaptureComponent2D* CaptureCompone
 				, TileID
 				, CaptureMemorySize
 				, CaptureSize
+				, bCaptureEveryFrame = CaptureComponent->bCaptureEveryFrame != 0
 			] (FRDGBuilder& GraphBuilder, const FSceneRenderFunctionInputs& Inputs)
 		{
 			FRHICopyTextureInfo CopyInfo;
@@ -1600,7 +1624,8 @@ void FScene::UpdateSceneCaptureContents(USceneCaptureComponent2D* CaptureCompone
 				bGenerateMips,
 				GenerateMipsParams,
 				bClearRenderTarget,
-				bOrthographicCamera);
+				bOrthographicCamera,
+				bCaptureEveryFrame);
 
 			GraphBuilder.SetTextureAccessFinal(OutputTexture, ERHIAccess::SRVMask);
 
@@ -1831,6 +1856,7 @@ void FScene::UpdateSceneCaptureContents(USceneCaptureComponentCube* CaptureCompo
 					, TargetFace
 					, bGenerateMips
 					, GenerateMipsParams
+					, bCaptureEveryFrame = CaptureComponent->bCaptureEveryFrame != 0
 				] (FRDGBuilder& GraphBuilder, const FSceneRenderFunctionInputs& Inputs)
 			{
 				// We need to generate mips on last cube face
@@ -1852,7 +1878,8 @@ void FScene::UpdateSceneCaptureContents(USceneCaptureComponentCube* CaptureCompo
 					bGenerateMips && bLastCubeFace,
 					GenerateMipsParams,
 					bClearRenderTarget,
-					bOrthographicCamera);
+					bOrthographicCamera,
+					bCaptureEveryFrame);
 
 				GraphBuilder.SetTextureAccessFinal(OutputTexture, ERHIAccess::SRVMask);
 
@@ -2056,6 +2083,7 @@ void FScene::UpdateSceneCaptureContents(USceneCaptureComponentCube* CaptureCompo
 				, ReflectionComponent = CaptureComponent->ReflectionComponent
 				, TimeSliceMask
 				, TimeSliceFirst
+				, bCaptureEveryFrame = CaptureComponent->bCaptureEveryFrame != 0
 			] (FRDGBuilder& GraphBuilder, const FSceneRenderFunctionInputs& Inputs)
 		{
 			FReflectionEnvironmentSceneData& ReflectionSceneData = Inputs.Renderer->Scene->ReflectionSceneData;
@@ -2118,7 +2146,8 @@ void FScene::UpdateSceneCaptureContents(USceneCaptureComponentCube* CaptureCompo
 				bGenerateMips && bIncludesLastFace,
 				GenerateMipsParams,
 				bClearRenderTarget,
-				bOrthographicCamera);
+				bOrthographicCamera,
+				bCaptureEveryFrame);
 
 			if (ReflectionCaptureIndex >= 0)
 			{

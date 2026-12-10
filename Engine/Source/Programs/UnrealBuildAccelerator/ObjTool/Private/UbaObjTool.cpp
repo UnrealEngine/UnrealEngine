@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "UbaObjectFile.h"
 #include "UbaEnvironment.h"
@@ -55,6 +56,7 @@ namespace uba
 		logger.Info(TC("    /E:<symbol>              Additional symbol to be exported. To solve combination of dynlist files"));
 		logger.Info(TC("    /COMPRESS                Write '/O' file compressed"));
 		logger.Info(TC("    /ELF[:<machine>]         Force an ELF import stub (.so). Optional machine: x86_64 (default) or aarch64/arm64"));
+		logger.Info(TC("    /EXT:<fileext>           File extension applied to the output module name"));
 		logger.Info(TC(""));
 		return -1;
 	}
@@ -84,6 +86,7 @@ namespace uba
 		TString exportsImpLibFile; // /L: optional import lib written by the exports (/S+/D) pass
 		StringBuffer<32> platform;
 		TString moduleName;
+		TString outFileExt;
 		bool forceElf = false; // /ELF[:machine]: force an ELF import stub (.so) instead of a COFF import lib, regardless of target platform string
 		u16 elfMachineOverride = 0; // e_machine from /ELF:<machine> (0 = derive from platform string)
 
@@ -105,13 +108,15 @@ namespace uba
 					if (colon && (!IsWindows || (colon[1] != '\\' && colon[1] != '/')))
 					{
 						name.Append(arg, colon - arg);
-						const tchar* valueStart = colon+1;
-						if (*valueStart == '\"')
-							++valueStart;
-						value.Append(valueStart);
-						if (value.data[value.count-1] == '\"')
-							value.Resize(value.count-1);
-
+						if (colon[1] != '\0')
+						{
+							const tchar* valueStart = colon+1;
+							if (*valueStart == '\"')
+								++valueStart;
+							value.Append(valueStart);
+							if (value.data[value.count-1] == '\"')
+								value.Resize(value.count-1);
+						}
 					}
 					else
 					{
@@ -123,7 +128,7 @@ namespace uba
 					{
 						if (value.count)
 							return true;
-						LoggerWithWriter(g_consoleLogWriter, TC("")).Error(TC("   ERROR: %s needs a filename"), name.data);
+						LoggerWithWriter(g_consoleLogWriter, TC("")).Error(TC("   ERROR: %s is missing a value"), name.data);
 						return false;
 					};
 
@@ -134,6 +139,10 @@ namespace uba
 					}
 					else if (name.Equals(TCV("/WX")))
 					{
+					}
+					else if (name.Equals(TCV("/EXPERIMENTAL")))
+					{
+						// lib.exe reproducibility option, such as /experimental:deterministic.
 					}
 					else if (name.Equals(TCV("/errorReport")))
 					{
@@ -180,24 +189,27 @@ namespace uba
 					else if (name.StartsWith(TC("/OPT:")))
 					{
 					}
+					else if (name.StartsWith(TC("-")))
+					{
+					}
 					else
 					{
 						objFilesForImpLib.push_back(name.data);
 					}
 				}
-				else if (name.StartsWith(TC("/D")))
+				else if (name.Equals(TCV("/D")))
 				{
 					if (!checkHasValue())
 						return -1;
 					objFilesDependencies.push_back(value.data);
 				}
-				else if (name.StartsWith(TC("/S")))
+				else if (name.Equals(TCV("/S")))
 				{
 					if (!checkHasValue())
 						return -1;
 					objFilesToExport.push_back(value.data);
 				}
-				else if (name.StartsWith(TC("/O")))
+				else if (name.Equals(TCV("/O")))
 				{
 					if (!checkHasValue())
 						return -1;
@@ -209,25 +221,31 @@ namespace uba
 						return -1;
 					exportsImpLibFile = value.data;
 				}
-				else if (name.StartsWith(TC("/ELF")))
+				else if (name.Equals(TCV("/ELF")))
 				{
 					forceElf = true;
 					if (value.count) // optional /ELF:<machine>
 						elfMachineOverride = (value.Contains(TC("aarch64")) || value.Contains(TC("arm64")) ) ? ElfMachine_Aarch64 : ElfMachine_X86_64;
 				}
-				else if (name.StartsWith(TC("/T")))
+				else if (name.Equals(TCV("/T")))
 				{
 					if (!checkHasValue())
 						return -1;
 					platform = value;
 				}
-				else if (name.StartsWith(TC("/M")))
+				else if (name.Equals(TCV("/M")))
 				{
 					if (!checkHasValue())
 						return -1;
 					moduleName = value.data;
 				}
-				else if (name.StartsWith(TC("/E")))
+				else if (name.Equals(TCV("/EXT")))
+				{
+					if (!checkHasValue())
+						return -1;
+					outFileExt = value.data;
+				}
+				else if (name.Equals(TCV("/E")))
 				{
 					char buffer[512];
 					if (!value.Parse(buffer, sizeof(buffer)))
@@ -451,8 +469,6 @@ namespace uba
 					libNameBuf.Append(moduleName);
 				else
 					libNameBuf.AppendFileName(exportsImpLibFile.c_str());
-				char libNameNarrow[256];
-				libNameBuf.Parse(libNameNarrow, sizeof(libNameNarrow));
 
 				bool targetIsElf = forceElf || platform.Contains(TC("Linux")) || platform.Contains(TC("Android"));
 				if (targetIsElf)
@@ -482,6 +498,10 @@ namespace uba
 						for (auto* kv : ordered)
 							kv->second.index = i++;
 					}
+					
+					char libNameNarrow[256];
+					libNameBuf.Append(outFileExt);
+					libNameBuf.Parse(libNameNarrow, sizeof(libNameNarrow));
 
 					ImportLibWriter writer;
 					if (!writer.Write(logger, libExports, libNameNarrow, exportsImpLibFile.c_str()))

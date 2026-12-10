@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "TakeRecorderLevelVisibilitySource.h"
 #include "TakesUtils.h"
@@ -127,8 +128,8 @@ TArray<UTakeRecorderSource*> UTakeRecorderLevelVisibilitySource::PreRecording(UL
 	HiddenSection->SetRowIndex(1);
 	HiddenSection->SetLevelNames(HiddenLevelNames);
 
-	CachedLevelVisibilityTrack->AddSection(*VisibleSection);
-	CachedLevelVisibilityTrack->AddSection(*HiddenSection);
+	CachedLevelVisibilityTrack->UMovieSceneTrack::AddSection(*VisibleSection);
+	CachedLevelVisibilityTrack->UMovieSceneTrack::AddSection(*HiddenSection);
 
 	return TArray<UTakeRecorderSource*>();
 }

@@ -1,24 +1,28 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
-#include "ChaosMover/Character/Modes/ChaosCharacterMovementMode.h"
+#include "ChaosMover/ChaosCompositeMovementMode.h"
 
 #include "ChaosFlyingMode.generated.h"
 
+#define UE_API CHAOSMOVER_API
+
 /**
- * Chaos character flying mode
+ * Chaos character flying mode.
+ *
+ * Inherits from UChaosCompositeMovementMode. Move generation is delegated to
+ * UChaosCharacterFlyingSource (set as MoveSource in the constructor) and physics
+ * application to UChaosCharacterAirExecutor (set as MoveExecutor in the constructor).
  */
 UCLASS(MinimalAPI, Blueprintable, BlueprintType, EditInlineNew, DefaultToInstanced)
-class UChaosFlyingMode : public UChaosCharacterMovementMode
+class UChaosFlyingMode : public UChaosCompositeMovementMode
 {
 	GENERATED_BODY()
 
 public:
-	CHAOSMOVER_API UChaosFlyingMode(const FObjectInitializer& ObjectInitializer);
-
-	CHAOSMOVER_API virtual void GenerateMove_Implementation(const FMoverSimContext& SimContext, const FMoverTickStartData& StartState, const FMoverTimeStep& TimeStep, FProposedMove& OutProposedMove) const override;
-	CHAOSMOVER_API virtual void SimulationTick_Implementation(const FSimulationTickParams& Params, FMoverTickEndData& OutputState) override;
-
-	CHAOSMOVER_API virtual void UpdateCurrentFloor(const FMoverTimeStep& TimeStep) const override;
+	UE_API UChaosFlyingMode(const FObjectInitializer& ObjectInitializer);
 };
+
+#undef UE_API

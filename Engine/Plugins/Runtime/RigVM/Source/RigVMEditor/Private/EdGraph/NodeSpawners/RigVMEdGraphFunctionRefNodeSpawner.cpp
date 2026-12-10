@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "EdGraph/NodeSpawners/RigVMEdGraphFunctionRefNodeSpawner.h"
 #include "EdGraph/NodeSpawners/RigVMEdGraphUnitNodeSpawner.h"
@@ -103,7 +104,19 @@ URigVMEdGraphFunctionRefNodeSpawner::URigVMEdGraphFunctionRefNodeSpawner(const F
 		MenuTooltip = FText::FromString(FString::Printf(Format, *MenuTooltip.ToString(), *PackagePathString));
 	}
 
-	// add at least one character, so that PrimeDefaultUiSpec() doesn't 
+	// Bake the source asset's nicified display name into the search keywords so the
+	// function is findable by typing the library asset's user-facing name (e.g.
+	// "Standard Function Library" -> the StandardFunctionLibrary asset). 
+	const FString AssetDisplayName = FName::NameToDisplayString(InAssetData.AssetName.ToString(), false);
+	if (!AssetDisplayName.IsEmpty())
+	{
+		const FString ExistingKeywords = MenuKeywords.ToString();
+		MenuKeywords = ExistingKeywords.IsEmpty()
+			? FText::FromString(AssetDisplayName)
+			: FText::FromString(ExistingKeywords + TEXT(" ") + AssetDisplayName);
+	}
+
+	// add at least one character, so that PrimeDefaultUiSpec() doesn't
 	// attempt to query the template node
 	if (MenuKeywords.IsEmpty())
 	{
@@ -174,7 +187,18 @@ URigVMEdGraphFunctionRefNodeSpawner::URigVMEdGraphFunctionRefNodeSpawner(const F
 		MenuTooltip = FText::FromString(FString::Printf(Format, *MenuTooltip.ToString(), *ObjectPathString));
 	}
 
-	// add at least one character, so that PrimeDefaultUiSpec() doesn't 
+	// See sibling ctor for rationale: bake the source asset's nicified name into keywords
+	// so the runtime-asset menu path can find this entry via the library's display name.
+	const FString AssetDisplayName = FName::NameToDisplayString(InAssetData.AssetName.ToString(), false);
+	if (!AssetDisplayName.IsEmpty())
+	{
+		const FString ExistingKeywords = MenuKeywords.ToString();
+		MenuKeywords = ExistingKeywords.IsEmpty()
+			? FText::FromString(AssetDisplayName)
+			: FText::FromString(ExistingKeywords + TEXT(" ") + AssetDisplayName);
+	}
+
+	// add at least one character, so that PrimeDefaultUiSpec() doesn't
 	// attempt to query the template node
 	if (MenuKeywords.IsEmpty())
 	{
@@ -358,12 +382,17 @@ bool URigVMEdGraphFunctionRefNodeSpawner::IsTemplateNodeFilteredOut(TArray<UObje
 			}
 		}
 	}
-	const FString ReferencedAssetObjectPathString = ReferencedPublicFunctionHeader.LibraryPointer.GetNodeSoftPath().GetAssetName();
-	for (UObject* Blueprint : InAssets)
+	
+	// Hide this public entry when a context asset owns the function's package (use the local entry there).
+	if(!bIsLocalFunction)
 	{
-		if(Blueprint->GetPathName() == ReferencedAssetObjectPathString)
+		const FString ReferencedPackage = ReferencedPublicFunctionHeader.LibraryPointer.GetLibraryNodePackagePath();
+		for (UObject* Blueprint : InAssets)
 		{
-			return true;
+			if(Blueprint->GetPackage()->GetPathName() == ReferencedPackage)
+			{
+				return true;
+			}
 		}
 	}
 	return false;

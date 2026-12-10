@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /////////////////////////////////////////////////////
 // USoundClassGraph
@@ -18,6 +19,12 @@
 #include "UObject/Package.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(SoundClassGraph)
+
+namespace SoundClassGraphPrivate
+{
+	constexpr int32 HorizontalSpacing = 400;
+	constexpr int32 VerticalSpacing = 100;
+}
 
 class FSoundClassAudioEditor : public ISoundClassAudioEditor
 {
@@ -138,8 +145,13 @@ void USoundClassGraph::LinkSoundClasses()
 
 void USoundClassGraph::RefreshGraphLinks()
 {
+	// Every graph is refreshed after any class's links change, and the graph isn't saved, so keep it from dirtying its package
+	UPackage* Package = GetOutermost();
+	const bool bIsDirty = Package->IsDirty();
+
 	Modify();
 
+	bool bAddedNodes = false;
 	for (int32 NodeIndex = 0; NodeIndex < Nodes.Num(); NodeIndex++)
 	{
 		USoundClassGraphNode* Node = CastChecked<USoundClassGraphNode>(Nodes[NodeIndex]);
@@ -164,9 +176,10 @@ void USoundClassGraph::RefreshGraphLinks()
 
 						if (!ChildNode)
 						{
-							// New Child not yet represented on graph
-							ConstructNodes(ChildClass, Node->NodePosX + 400, Node->NodePosY);
+							// Placed properly by the relayout below.
+							ConstructNodes(ChildClass, Node->NodePosX, Node->NodePosY);
 							ChildNode = FindExistingNode(ChildClass);
+							bAddedNodes = true;
 						}
 
 						ChildPin->MakeLinkTo(ChildNode->GetParentPin());
@@ -178,7 +191,16 @@ void USoundClassGraph::RefreshGraphLinks()
 		}
 	}
 
+	// A new node could land on any other branch, so lay every tree out again the way a reopen would.
+	// This also moves nodes the user dragged, which a reopen would undo anyway.
+	if (bAddedNodes)
+	{
+		RelayoutTrees();
+	}
+
 	NotifyGraphChanged();
+
+	Package->SetDirtyFlag(bIsDirty);
 }
 
 void USoundClassGraph::RecursivelyRemoveNodes(const TSet<class UObject*> NodesToRemove)
@@ -232,10 +254,55 @@ int32 USoundClassGraph::RecursivelyGatherChildCounts(USoundClass* ParentClass, T
 	return ChildSize;
 }
 
+void USoundClassGraph::RelayoutTrees()
+{
+	TMap<USoundClass*, USoundClassGraphNode*> NodesByClass;
+	for (UEdGraphNode* GraphNode : Nodes)
+	{
+		USoundClassGraphNode* Node = CastChecked<USoundClassGraphNode>(GraphNode);
+		if (Node->SoundClass)
+		{
+			NodesByClass.Add(Node->SoundClass, Node);
+		}
+	}
+
+	TMap<USoundClass*, int32> ChildCounts;
+	for (const TPair<USoundClass*, USoundClassGraphNode*>& ClassAndNode : NodesByClass)
+	{
+		if (!NodesByClass.Contains(ClassAndNode.Key->ParentClass))
+		{
+			RecursivelyGatherChildCounts(ClassAndNode.Key, ChildCounts);
+			RecursivelyPositionChildNodes(ClassAndNode.Value, ChildCounts, NodesByClass);
+		}
+	}
+}
+
+void USoundClassGraph::RecursivelyPositionChildNodes(USoundClassGraphNode* ParentNode, const TMap<USoundClass*, int32>& InChildCounts, const TMap<USoundClass*, USoundClassGraphNode*>& InNodesByClass)
+{
+	using namespace SoundClassGraphPrivate;
+
+	USoundClass* ParentClass = ParentNode->SoundClass;
+	int32 TotalChildSizeY = InChildCounts.FindChecked(ParentClass) * VerticalSpacing;
+	int32 NodeStartY = ParentNode->NodePosY - (TotalChildSizeY * 0.5f) + (VerticalSpacing * 0.5f);
+	int32 NodePosX = ParentNode->NodePosX + HorizontalSpacing;
+
+	for (USoundClass* ChildClass : ParentClass->ChildClasses)
+	{
+		if (USoundClassGraphNode* const* ChildNode = ChildClass ? InNodesByClass.Find(ChildClass) : nullptr)
+		{
+			const int32 ChildCount = InChildCounts.FindChecked(ChildClass);
+			(*ChildNode)->Modify();
+			(*ChildNode)->NodePosX = NodePosX;
+			(*ChildNode)->NodePosY = NodeStartY + (ChildCount * VerticalSpacing * 0.5f) - (VerticalSpacing * 0.5f);
+			RecursivelyPositionChildNodes(*ChildNode, InChildCounts, InNodesByClass);
+			NodeStartY += ChildCount * VerticalSpacing;
+		}
+	}
+}
+
 int32 USoundClassGraph::RecursivelyConstructChildNodes(USoundClassGraphNode* ParentNode, const TMap<USoundClass*, int32>& InChildCounts, bool bSelectNewNode/* = true*/)
 {
-	const int32 HorizontalSpacing = 400;
-	const int32 VerticalSpacing = 100;
+	using namespace SoundClassGraphPrivate;
 
 	USoundClass* ParentClass = ParentNode->SoundClass;
 	int32 TotalChildSizeY = InChildCounts.FindChecked(ParentClass) * VerticalSpacing;

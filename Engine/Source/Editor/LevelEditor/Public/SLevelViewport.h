@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 
 #pragma once
@@ -36,6 +37,7 @@ class SCaptureRegionWidget;
 class SDebugCanvas;
 class UFoliageType;
 enum class EMapChangeType : uint8;
+enum class ECameraSpaceNudgeDirection : uint8;
 enum ELabelAnchorMode : int;
 
 // This implementation is only present so that ULevelViewportToolBarContext & UViewportToolbarContext continues to have a valid public pointer.
@@ -738,6 +740,9 @@ private:
 	 */
 	UE_API void BindOptionCommands( FUICommandList& CommandList );
 
+	/** Applies a camera-space nudge to the selection via the viewport client. Bound to the NudgeCameraSpace* commands. */
+	UE_API void OnNudgeCameraSpace( ECameraSpaceNudgeDirection Direction );
+
 	/**
 	 * Binds commands for our toolbar view menu
 	 *
@@ -1089,12 +1094,6 @@ private:
 
 	/** Viewport widget for warning messages */
 	TSharedPtr<SActionableMessageViewportWidget> ActionableMessageViewportWidget;
-
-	/**
-	 * Used to store last perspective camera transform before piloting (Actor Lock)
-	 * Once piloting ends, this transform is re-applied to the camera.
-	 */
-	FViewportCameraTransform CachedPerspectiveCameraTransform;
 
 protected:
 	UE_API void LockActorInternal(AActor* NewActorToLock);

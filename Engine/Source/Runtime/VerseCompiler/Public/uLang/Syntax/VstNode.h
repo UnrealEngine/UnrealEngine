@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -1033,6 +1034,7 @@ namespace Vst
     struct Comment : public CAtom
     {
         enum class EType : uint8_t { block, line, ind, frag };
+        enum class ECommentTag : uint8_t { Normal, PerSnippetOnly };
 
         static const Vst::NodeType StaticType = NodeType::Comment;
 
@@ -1108,8 +1110,14 @@ namespace Vst
         Package(const CUTF8StringView& Name) : Node(StaticType), _Name(Name), _DependencyPackages()
         {}
 
-        // The name of this package
+        Package(const CUTF8StringView Name, const CUTF8StringView PublicName) : Node(StaticType), _Name(Name), _PublicName(PublicName), _DependencyPackages()
+        {}
+
+        // The unique name of this package.
         CUTF8String _Name;
+
+        // An optional unique name for this package that will be visible to end-users.
+        CUTF8String _PublicName;
 
         // Directory path where the source files are located
         CUTF8String _DirPath;
@@ -1154,6 +1162,9 @@ namespace Vst
 
         // Whether Scene Graph Animation is enabled or not. Impacts the asset digest generated.
         bool _bEnableSceneGraphAnimation = false;
+
+        // Whether non-imported native types need VNI or UHT generated code.
+        bool _bEnableVNI = true;
 
         VERSECOMPILER_API TNodeRef<Module> FindOrAddModule(const CUTF8StringView& ModuleName, const CUTF8StringView& ParentModuleName = CUTF8StringView());
         VERSECOMPILER_API static uLang::TOptional<TNodeRef<Module>> FindModule(const Node& ModuleContainer, const CUTF8StringView& ModuleName);

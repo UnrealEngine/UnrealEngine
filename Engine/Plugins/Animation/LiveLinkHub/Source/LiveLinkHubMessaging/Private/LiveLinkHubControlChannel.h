@@ -1,8 +1,11 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
+#include "CoreGlobals.h"
 #include "IMessageContext.h"
+#include "IMessagingModule.h"
 #include "LiveLinkHubConnectionManager.h"
 #include "ILiveLinkHubMessagingModule.h"
 #include "LiveLinkHubMessageBusSource.h"
@@ -149,6 +152,11 @@ public:
 			CurrentLevelName = GWorld->GetName();
 		}
 
+		if (!Endpoint)
+		{
+			return;
+		}
+
 		Endpoint->Send(FMessageEndpoint::MakeMessage<FLiveLinkHubBeaconMessage>(Mode, Hostname, FApp::GetProjectName(), MoveTemp(CurrentLevelName)), EMessageFlags::Reliable, {}, nullptr, { RemoteAddress }, FTimespan::Zero(), FDateTime::MaxValue());
 	}
 
@@ -165,7 +173,7 @@ public:
 
 
 		const FGuid SourceId = InSource->GetSourceId();
-		if (!DisconnectingSources.Contains(SourceId))
+		if (Endpoint && !DisconnectingSources.Contains(SourceId))
 		{
 			UE_LOGF(LogLiveLinkHubMessaging, Verbose, "MessageBusSource(%ls) : Sending disconnect message to %ls", *InSource->GetAddress().ToString(), *InSource->GetConnectionAddress().ToString());
 
@@ -376,6 +384,13 @@ private:
 			return;
 		}
 
+		// Discovery messages queued before the message bus shut down can still be dispatched during engine exit.
+		// A source created then would never get an endpoint, so don't create one.
+		if (IsEngineExitRequested() || !IMessagingModule::Get().GetDefaultBus())
+		{
+			return;
+		}
+
 		if (TrackedProviders.Contains(Context->GetSender()))
 		{
 			// Check if the existing source is still valid/connected before rejecting the discovery request
@@ -499,6 +514,11 @@ private:
 			}
 		}
 
+		if (!Endpoint)
+		{
+			return;
+		}
+
 		// Request not handled; respond with reject.
 		FLiveLinkHubAuxChannelRejectMessage* RejectMessage = FMessageEndpoint::MakeMessage<FLiveLinkHubAuxChannelRejectMessage>();
 		RejectMessage->ChannelId = InMessage.ChannelId;
@@ -509,6 +529,11 @@ private:
 	/** Handler called on map changed to update the livelink hub. */
 	void OnMapChanged(UWorld* World, EMapChangeType ChangeType)
 	{
+		if (!Endpoint)
+		{
+			return;
+		}
+
 		Endpoint->Send(FMessageEndpoint::MakeMessage<FLiveLinkClientInfoMessage>(CreateLiveLinkClientInfo()), EMessageFlags::None, {}, nullptr, TrackedProviders, FTimespan::Zero(), FDateTime::MaxValue());
 	}
 #endif

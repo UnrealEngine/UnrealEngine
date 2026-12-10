@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -21,7 +22,11 @@ enum class EInputDeviceThreadAffinity : uint8
 	/** Device must be ticked by the game thread. Safe for all legacy and Win32 message-pump devices. */
 	GameThreadOnly,
 
-	/** Device may be ticked by the dedicated input thread. Tick() and SendControllerEvents() must be thread-safe. */
+	/**
+	 * Device may be ticked by the dedicated input thread. Tick() and SendControllerEvents()
+	 * must be thread-safe AND must not acquire any lock that the game thread holds across
+	 * the input thread's join. 
+	 */
 	InputThreadSafe,
 };
 
@@ -39,6 +44,14 @@ public:
 
 	/** Poll for controller state and send events if needed */
 	virtual void SendControllerEvents() = 0;
+
+	/**
+	 * Emit "platform-layer" input events. This is input that must reach Slate regardless of modal-window /
+	 * focus / intra-frame-debug state (i.e. dispatched on the Platform channel, unguarded, like
+	 * keyboard/mouse), as opposed to SendControllerEvents() which is gamepad input gated behind
+	 * FSlateApplication::PollGameDeviceState's modal/focus/debug guard.
+	 */
+	virtual void SendPlatformInputEvents() {}
 
 	/**
 	 * Returns the thread affinity for this input device — which thread is permitted to call

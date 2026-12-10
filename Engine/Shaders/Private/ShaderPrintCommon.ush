@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 	ShaderPrintCommon.ush:
@@ -1493,15 +1494,35 @@ uint2 GetShaderPrintCurrentPixelCoord()
 #define PrintLineN(Ctx, Value) Print(Ctx, TEXT(#Value), FontWhite); Print(Ctx, TEXT(" : "), FontWhite); Print(Ctx, Value, FontYellow); Newline(Ctx);
 #define PrintLine(Ctx, Value) Print(Ctx, TEXT(#Value), FontWhite); Print(Ctx, TEXT(" : "), FontWhite); Print(Ctx, Value, FontYellow);
 
+// Start a new text rect at the current position.
+// Use before printing a block which will get its own AddTextBackground() so that multiple backgrounds can be drawn from a single context.
+void BeginTextBackground(inout FShaderPrintContext Ctx)
+{
+	if (Ctx.bIsActive)
+	{
+		Ctx.RectMin = Ctx.Pos;
+		Ctx.RectMax = Ctx.Pos;
+	}
+}
+
 // Draw background based on the printed text rect
 void AddTextBackground(inout FShaderPrintContext Ctx, float4 Color)
 {
 	if (Ctx.bIsActive)
 	{
+		float2 RectMax = Ctx.RectMax - float2(0.0f, Ctx.Config.FontSpacing.y - Ctx.Config.FontSize.y);
+
+		// Include the current line if it has text without a trailing Newline()
+		if (Ctx.Pos.x > Ctx.StartPos.x)
+		{
+			RectMax.x = max(RectMax.x, Ctx.Pos.x);
+			RectMax.y = max(RectMax.y, Ctx.Pos.y + Ctx.Config.FontSize.y);
+		}
+
 		AddFilledQuadSS(
 			Ctx,
 			(Ctx.RectMin - Ctx.Config.FontSize) * Ctx.Config.Resolution,
-			(Ctx.RectMax + Ctx.Config.FontSize) * Ctx.Config.Resolution,
+			(RectMax + Ctx.Config.FontSize) * Ctx.Config.Resolution,
 			Color);
 	}
 }

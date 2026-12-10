@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "TedsLevelFactory.h"
 
@@ -96,9 +97,9 @@ void UTedsLevelFactory::RegisterQueries(UE::Editor::DataStorage::ICoreProvider& 
 			{
 				if (const ULevel* Level = Cast<ULevel>(LevelColumn.Object); Level != nullptr)
 				{
-					if (Level->IsPersistentLevel())
+					if (Level->IsPersistentLevel() || !Level->IsUsingActorFolders())
 					{
-						// The persistent level is hidden from editor UI like the Outliner
+						// The persistent level is hidden from editor UI like the Outliner and all levels are hidden if we are outside of WP
 						Context.AddColumns<FHideRowFromUITag>(Row);
 					}
 				}

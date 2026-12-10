@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "SubtitlesAudioSubsystem.h"
 
@@ -28,10 +29,9 @@ void USubtitlesAudioSubsystem::NotifyActiveSoundCreated(FActiveSound& ActiveSoun
 
 	if (IsValid(Sound))
 	{
-		if (Sound->HasAssetUserDataOfClass(USubtitleAssetUserData::StaticClass()))
+		if (const USubtitleReferenceAssetUserData* SubtitleUserData = Cast<USubtitleReferenceAssetUserData>(Sound->GetAssetUserDataOfClass(USubtitleReferenceAssetUserData::StaticClass())))
 		{
-			const USubtitleAssetUserData* SubtitleAsset = CastChecked<USubtitleAssetUserData>(Sound->GetAssetUserDataOfClass(USubtitleAssetUserData::StaticClass()));
-			for (const FSubtitleAssetData& Subtitle : SubtitleAsset->Subtitles)
+			for (const FSubtitleAssetData& Subtitle : SubtitleUserData->GetSubtitles())
 			{
 				const bool bUseDurationProperty = (Subtitle.SubtitleDurationType == ESubtitleDurationType::UseDurationProperty);
 				FSubtitlesAndClosedCaptionsDelegates::QueueSubtitle.ExecuteIfBound(FQueueSubtitleParameters{ Subtitle }, bUseDurationProperty ? ESubtitleTiming::InternallyTimed : ESubtitleTiming::ExternallyTimed);
@@ -59,10 +59,9 @@ void USubtitlesAudioSubsystem::NotifyActiveSoundDeleting(const FActiveSound& Act
 
 	if (IsValid(Sound))
 	{
-		if (Sound->HasAssetUserDataOfClass(USubtitleAssetUserData::StaticClass()))
+		if (const USubtitleReferenceAssetUserData* SubtitleUserData = Cast<USubtitleReferenceAssetUserData>(Sound->GetAssetUserDataOfClass(USubtitleReferenceAssetUserData::StaticClass())))
 		{
-			const USubtitleAssetUserData* SubtitleAsset = CastChecked<USubtitleAssetUserData>(Sound->GetAssetUserDataOfClass(USubtitleAssetUserData::StaticClass()));
-			for (const FSubtitleAssetData& Subtitle : SubtitleAsset->Subtitles)
+			for (const FSubtitleAssetData& Subtitle : SubtitleUserData->GetSubtitles())
 			{
 				const bool bUseDurationProperty = (Subtitle.SubtitleDurationType == ESubtitleDurationType::UseDurationProperty);
 				// If not using sound duration, subtitles continue to play instead of stopping:

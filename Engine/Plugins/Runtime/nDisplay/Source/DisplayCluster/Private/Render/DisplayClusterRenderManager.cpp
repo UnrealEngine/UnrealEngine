@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Render/DisplayClusterRenderManager.h"
 
@@ -391,6 +392,12 @@ TSharedPtr<IDisplayClusterRenderSyncPolicy> FDisplayClusterRenderManager::GetCur
 {
 	FScopeLock Lock(&CritSecInternals);
 	return SyncPolicy;
+}
+
+void FDisplayClusterRenderManager::GetRegisteredSynchronizationPolicyTypes(TArray<FString>& OutSyncPolicyTypes) const
+{
+	FScopeLock Lock(&CritSecInternals);
+	SyncPolicyFactories.GetKeys(OutSyncPolicyTypes);
 }
 
 //------------------------------------------------------------------------------------------------------------------------------

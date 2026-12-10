@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -17,7 +18,7 @@ namespace UE::Mass
 {
 	struct FTypeRegistry;
 	struct FRelationManager;
-	
+
 	struct FRelationData
 	{
 		FRelationData(const FRelationTypeTraits& InTraits);
@@ -165,7 +166,7 @@ namespace UE::Mass
 		};
 
 		void GatherHierarchy(const FRelationData& RelationData, const FMassEntityHandle SubjectHandle, FHierarchyEntitiesContainer& SubSubjects, uint32 Depth = 0) const;
-		
+
 		FMassEntityManager& EntityManager;
 		const FTypeManager& TypeManager;
 
@@ -207,7 +208,7 @@ namespace UE::Mass
 
 		return TypeManager.GetRelationTypeHandle(RelationType);
 	}
-	
+
 	inline const FRelationData* FRelationManager::GetRelationData(const FTypeHandle RelationTypeHandle) const
 	{
 		return RelationsDataMap.Find(RelationTypeHandle);

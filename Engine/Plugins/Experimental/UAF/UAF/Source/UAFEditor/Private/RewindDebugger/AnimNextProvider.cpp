@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "AnimNextProvider.h"
 #if UAF_TRACE_ENABLED
@@ -108,6 +109,19 @@ void FUAFProvider::EnumerateChildInstances(uint64 InstanceId, TFunctionRef<void(
 		}
 	}
 
+}
+
+void FUAFProvider::EnumerateInstancesWithOuter(uint64 OuterObjectId, TFunctionRef<void(const FDataInterfaceData&)> Callback) const
+{
+	ReadAccessCheck();
+
+	for (const TPair<uint64, TSharedRef<FDataInterfaceData>>& Pair : DataInterfaceData)
+	{
+		if (Pair.Value->OuterObjectId == OuterObjectId)
+		{
+			Callback(*Pair.Value);
+		}
+	}
 }
 
 void FUAFProvider::EnumerateDataInterfaces(const double InStartTime, TFunctionRef<void(const TSharedRef<const FDataInterfaceData>)> Callback) const

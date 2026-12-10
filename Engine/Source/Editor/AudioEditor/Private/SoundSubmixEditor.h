@@ -1,10 +1,12 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 #pragma once
 
 #include "Containers/Array.h"
 #include "Containers/Set.h"
 #include "Containers/UnrealString.h"
 #include "EditorUndoClient.h"
+#include "Engine/TimerHandle.h"
 #include "GraphEditor.h"
 #include "HAL/Platform.h"
 #include "ISoundSubmixEditor.h"
@@ -18,6 +20,7 @@
 #include "UObject/NameTypes.h"
 
 class FReferenceCollector;
+struct FPropertyChangedEvent;
 class FSpawnTabArgs;
 class FTabManager;
 class FUICommandList;
@@ -124,7 +127,14 @@ private:
 	/** Called to redo the last undone action */
 	void RedoGraphAction();
 
+	void OnObjectPropertyChanged(UObject* Object, FPropertyChangedEvent& PropertyChangedEvent);
+
+	/** Relinks graph nodes whose links no longer match their submix's children, after edits made outside the graph. */
+	void RefreshStaleGraphLinks();
+
 private:
+	FTimerHandle GraphRefreshTimer;
+
 	/** Graph Editor */
 	TSharedPtr<SGraphEditor> GraphEditor;
 

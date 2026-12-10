@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -9,7 +10,10 @@ class FAudioDevice;
 class UMovieGraphPin;
 class UMovieGraphPipeline;
 class UMovieGraphEvaluatedConfig;
+class UMovieGraphNode;
+class UEnum;
 struct FMovieGraphEvaluationContext;
+enum class EMovieGraphValueType : uint8;
 namespace Audio
 {
 	class FMixerDevice;
@@ -34,6 +38,37 @@ namespace UE::MovieGraph
 	 * setting nodes.
 	 */
 	bool ResolveConnectedPinValue(UMovieGraphPin* InFromPin, const TArray<UMovieGraphPin*>& InConnectedPins, const FMovieGraphEvaluationContext& InEvaluationContext, FString& OutResolvedValue);
+
+	/**
+	 * Resolves the value of one of InNode's own (built-in) input pins via its connection, using the subgraph stack and value resolution stack
+	 * from InContext. Provides the serialized value in OutResolvedValue. Returns false if the pin doesn't exist, isn't connected, or its value
+	 * can't be resolved.
+	 */
+	bool ResolveInputPinValue(const UMovieGraphNode* InNode, const FName& InPinName, const FMovieGraphEvaluationContext& InContext, FString& OutResolvedValue);
+
+	/** Gets the name of a value type (eg, "Int32"), for use in messages. */
+	FString GetValueTypeName(const EMovieGraphValueType InValueType);
+
+	/**
+	 * Parses a Bool value given as "true" or "false" (in any case) or as a decimal whole number (non-zero is true), ignoring surrounding
+	 * whitespace. Returns false if the value isn't a valid Bool.
+	 */
+	bool ParseBool(const FString& InValue, bool& bOutValue);
+
+	/** Parses an optionally-signed decimal whole number that fits in an int64. Returns false if the value isn't a valid whole number. */
+	bool ParseInteger(const FString& InValue, int64& OutValue);
+
+	/** Parses a finite decimal number with an optional sign and exponent (eg, "-1.5", "2", "1e-3"). Returns false for invalid or overflowing values. */
+	bool ParseFloatingPoint(const FString& InValue, double& OutValue);
+
+	/** Parses a Text value in serialized form (eg, NSLOCTEXT(...) or INVTEXT(...)) or as plain text. */
+	FText ParseText(const FString& InValue);
+
+	/**
+	 * Parses an enumerator of InEnum from its name, display name, or value. For a flags enum, also parses a combination of flags, given as names
+	 * separated by '|' or as a number. Returns false if the value isn't a value of InEnum.
+	 */
+	bool ParseEnum(const FString& InValue, const UEnum* InEnum, int64& OutValue);
 
 	namespace Audio
 	{

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -193,7 +194,10 @@ private:
 	void MakeOverrideSubMenu(FMenuBuilder& SubMenuBuilder, TSharedPtr<FRetargetPropertyOverrideNode> Node);
 	
 	bool IsOpEnabled() const;
-	
+
+	/** true if the op is not running because it is outside its Max LOD or quality tier range */
+	bool IsSkippedByLODOrTier() const;
+
 	FIKRetargetOpBase* GetRetargetOp() const;
 
 	TWeakPtr<SRetargetOpList> ListView;

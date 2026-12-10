@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 #include "CoreMinimal.h"
@@ -91,6 +92,16 @@ struct FControlRigSnapper
 	*/
 	bool GetControlRigControlTransforms(UWorld* World, ULevelSequence* LevelSequence,
 		UControlRig* ControlRig, const FName& ControlName,const TArray<FFrameNumber>& Frames, const TArray<FTransform>& ParentTransforms, TArray<FTransform>& OutTransforms);
+
+	/**
+	*  Get the world transform of the first valid actor, or else the first control of the first valid Control Rig, in a selection at each frame.
+	* @param Sequencer Sequencer focused on the sequence to evaluate
+	* @param Selection The actor or control to sample
+	* @param Frames The frames to sample, in tick resolution
+	* @param OutTransforms One world transform per frame; identity for every frame when the selection has no valid actor or control
+	* @return False when the selection has no valid actor or control
+	*/
+	static bool GetWorldTransforms(ISequencer* Sequencer, const FControlRigSnapperSelection& Selection, const TArray<FFrameNumber>& Frames, TArray<FTransform>& OutTransforms);
 
 };
 

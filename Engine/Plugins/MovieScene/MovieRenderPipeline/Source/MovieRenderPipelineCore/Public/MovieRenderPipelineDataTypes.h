@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 #pragma once
 
 #include "Misc/Timecode.h"
@@ -145,8 +146,21 @@ public:
 	FString CameraName;
 };
 
+/** The value types supported by the movie pipeline console variable system. */
+UENUM(BlueprintType)
+enum class EMoviePipelineConsoleVariableType : uint8
+{
+	Float,
+	Int,
+	Bool,
+	String,
+};
+
 /**
  * Represents a console variable override that can be enabled/disabled.
+ *
+ * Value remains the storage for float console variables for backward compatibility. The field corresponding to
+ * ValueType is authoritative for all other types.
  */
 USTRUCT(BlueprintType)
 struct FMoviePipelineConsoleVariableEntry
@@ -156,17 +170,36 @@ struct FMoviePipelineConsoleVariableEntry
 	UE_API FMoviePipelineConsoleVariableEntry(const FString& InName, const float InValue, const bool bInIsEnabled = true);
 	UE_API FMoviePipelineConsoleVariableEntry();
 
+	/** Returns the active typed value in the format accepted by IConsoleVariable. */
+	UE_API FString GetValueAsString() const;
+
 	/* The name of the console variable. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Settings")
 	FString Name;
 
-	/* The value of the console variable. */
+	/* The float value. Retained as the legacy value field for backward compatibility. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Settings")
 	float Value;
 
 	/* Enable state. If disabled, this cvar entry will be ignored when resolving the final value of the cvar. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Settings")
 	bool bIsEnabled;
+
+	/* The type of value stored by this entry. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Settings")
+	EMoviePipelineConsoleVariableType ValueType = EMoviePipelineConsoleVariableType::Float;
+
+	/* The integer value. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Settings")
+	int32 IntValue = 0;
+
+	/* The boolean value. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Settings")
+	bool bBoolValue = false;
+
+	/* The string value. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Settings")
+	FString StringValue;
 };
 
 namespace MoviePipeline
@@ -1067,7 +1100,7 @@ public:
 	* The amount of screen-space shift used to replace TAA Projection Jitter, modified for each spatial sample
 	* of the render.
 	*/
-	FVector2D ProjectionMatrixJitterAmount;
+	FVector2D ProjectionMatrixJitterAmount = FVector2D::ZeroVector;
 
 	/**
 	* Any additional texture mip map bias that should be added when rendering. Can be used to force extra sharpness. A more negative number means more likely to use a higher quality mip map.
@@ -1464,9 +1497,10 @@ struct FMoviePipelineOutputData
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Transient, Category = "Movie Pipeline")
 	TObjectPtr<class UMoviePipelineBase> Pipeline;
 	
-	/** 
-	* Job the data is for. Job may still be in progress (if a shot callback) so be careful about modifying properties on it 
-	* When using the Movie Render Graph this will point to the duplicated job created during execution.
+	/**
+	* Job the data is for. Job may still be in progress (if a shot callback) so be careful about modifying properties on it.
+	* When using the Movie Render Graph, pipeline callbacks (such as per-shot callbacks) point to the duplicated job created
+	* during execution, while an executor's job-finished callback points to the job in the queue that was executed.
 	*/
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Transient, Category = "Movie Pipeline")
 	TObjectPtr<UMoviePipelineExecutorJob> Job;

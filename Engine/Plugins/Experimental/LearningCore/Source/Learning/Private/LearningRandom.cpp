@@ -1,9 +1,12 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "LearningRandom.h"
 
 #include "LearningFrameSet.h"
 #include "LearningFrameRangeSet.h"
+
+#include "Containers/Set.h"
 
 #if UE_LEARNING_ISPC
 #include "Learning.ispc.generated.h"
@@ -184,6 +187,42 @@ namespace UE::Learning::Random
 		}
 	}
 
+	void IntArrayInRangeWithoutReplacement(
+		TLearningArrayView<1, int32> Output,
+		const uint32 State,
+		const int32 Min,
+		const int32 Max)
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(Learning::Random::IntArrayInRangeWithoutReplacement);
+
+		const int32 SampleNum = Output.Num();
+		const int32 RangeNum = (Max - Min) + 1;
+
+		check(SampleNum <= RangeNum);
+
+		if (SampleNum == 0) { return; }
+
+		// Here we use Floyd's algorithm for sampling a combination. This draws exactly one random number per sampled
+		// element and does not require any storage proportional to the size of the range being sampled from, which is
+		// important when sampling a small number of elements from a very large range.
+
+		TSet<int32, DefaultKeyFuncs<int32>, TInlineSetAllocator<64>> Sampled;
+		Sampled.Reserve(SampleNum);
+
+		for (int32 ElementIdx = 0; ElementIdx < SampleNum; ElementIdx++)
+		{
+			const int32 Largest = (RangeNum - SampleNum) + ElementIdx;
+
+			const int32 Candidate = IntInRange(
+				State ^ 0x0e7d2be5 ^ Int(ElementIdx ^ 0x9a06fe1b), 0, Largest);
+
+			const int32 Element = Sampled.Contains(Candidate) ? Largest : Candidate;
+
+			Sampled.Add(Element);
+			Output[ElementIdx] = Min + Element;
+		}
+	}
+
 	void FloatArray(
 		TLearningArrayView<1, float> Output,
 		const uint32 State)
@@ -348,7 +387,7 @@ namespace UE::Learning::Random
 		{
 			for (int32 ElementIdx = 0; ElementIdx < ElementNum; ElementIdx++)
 			{
-				Output[ElementIdx] = Gaussian(State ^ 0x7db0e4e9 ^ Int(ElementIdx ^ 0xf4976a00), Mean[ElementIdx], Scale * FMath::Exp(FMath::Min(LogStd[ElementIdx], 10.0f)));
+				Output[ElementIdx] = Gaussian(State ^ 0x7db0e4e9 ^ Int(ElementIdx ^ 0xf4976a00), Mean[ElementIdx], Scale * FMath::Exp(FMath::Clamp(LogStd[ElementIdx], -10.0f, 10.0f)));
 			}
 		}
 #endif
@@ -389,7 +428,7 @@ namespace UE::Learning::Random
 		{
 			for (int32 ElementIdx = 0; ElementIdx < ElementNum; ElementIdx++)
 			{
-				Output[ElementIdx] = Masked[ElementIdx] ? MaskedValues[ElementIdx] : Gaussian(State ^ 0x0a006c6b ^ Int(ElementIdx ^ 0x6fe1d121), Mean[ElementIdx], Scale * FMath::Exp(FMath::Min(LogStd[ElementIdx], 10.0f)));
+				Output[ElementIdx] = Masked[ElementIdx] ? MaskedValues[ElementIdx] : Gaussian(State ^ 0x0a006c6b ^ Int(ElementIdx ^ 0x6fe1d121), Mean[ElementIdx], Scale * FMath::Exp(FMath::Clamp(LogStd[ElementIdx], -10.0f, 10.0f)));
 			}
 		}
 #endif
@@ -724,6 +763,16 @@ namespace UE::Learning::Random
 	{
 		State = Int(State ^ 0xab9c9ee3);
 		IntArray(Output, State ^ 0x6adcdb41, Indices);
+	}
+
+	void SampleIntArrayInRangeWithoutReplacement(
+		TLearningArrayView<1, int32> Output,
+		uint32& State,
+		const int32 Min,
+		const int32 Max)
+	{
+		State = Int(State ^ 0x3b1d64c8);
+		IntArrayInRangeWithoutReplacement(Output, State ^ 0xd94a7f02, Min, Max);
 	}
 
 	void SampleFloatArray(

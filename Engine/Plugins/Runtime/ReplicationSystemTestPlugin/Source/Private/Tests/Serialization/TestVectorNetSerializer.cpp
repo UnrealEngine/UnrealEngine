@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "TestNetSerializerFixture.h"
 #include "Iris/Serialization/VectorNetSerializers.h"
@@ -35,10 +36,10 @@ struct FTestFloatTriplet
 
 const FTestFloatTriplet BadVectorValues[] =
 {
-	{-INFINITY, NAN, -NAN, 0.0f},
-	{-INFINITY, -INFINITY, -INFINITY, 0.0f},
-	{NAN, NAN, NAN, 0.0f},
-	{-NAN, -NAN, -NAN, 0.0f}
+	{-std::numeric_limits<FVector::FReal>::infinity(), std::numeric_limits<FVector::FReal>::quiet_NaN(), -std::numeric_limits<FVector::FReal>::quiet_NaN(), 0.0f},
+	{-std::numeric_limits<FVector::FReal>::infinity(), -std::numeric_limits<FVector::FReal>::infinity(), -std::numeric_limits<FVector::FReal>::infinity(), 0.0f},
+	{std::numeric_limits<FVector::FReal>::quiet_NaN(), std::numeric_limits<FVector::FReal>::quiet_NaN(), std::numeric_limits<FVector::FReal>::quiet_NaN(), 0.0f},
+	{-std::numeric_limits<FVector::FReal>::quiet_NaN(), -std::numeric_limits<FVector::FReal>::quiet_NaN(), -std::numeric_limits<FVector::FReal>::quiet_NaN(), 0.0f}
 };
 
 const FVector FTestVectorNetSerializer::Values[] =

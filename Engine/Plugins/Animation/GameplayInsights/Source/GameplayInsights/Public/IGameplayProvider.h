@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -18,6 +19,7 @@ struct FClassInfo
 	uint64 SuperId = 0;
 	const TCHAR* Name = nullptr;
 	const TCHAR* PathName = nullptr;
+	const TCHAR* DisplayName = nullptr;
 };
 
 enum class EObjectInfoFlags : uint8
@@ -186,6 +188,9 @@ DECLARE_MULTICAST_DELEGATE_ThreeParams(FOnObjectEndPlay, uint64 /*ObjectId*/, do
 class IGameplayProvider : public TraceServices::IProvider, public TraceServices::IEditableProvider
 {
 public:
+	/** Name the provider is registered under in the analysis session, to pass to IAnalysisSession::ReadProvider */
+	static GAMEPLAYINSIGHTS_API const FName ProviderName;
+
 	typedef TraceServices::ITimeline<FObjectEventMessage> ObjectEventsTimeline;
 	typedef TraceServices::ITimeline<FObjectPropertiesMessage> ObjectPropertiesTimeline;
 	typedef TraceServices::ITimeline<FRecordingInfoMessage> RecordingInfoTimeline;
@@ -257,6 +262,23 @@ public:
 	virtual TRange<double> GetObjectRecordingLifetime(uint64 InObjectId) const final
 	{
 		return GetObjectRecordingLifetime(RewindDebugger::FObjectId(InObjectId));
+	}
+
+	/**
+	 * Enumerates the controllers that possessed a pawn at any time within [InStartTime, InEndTime] (trace time, both ends
+	 * inclusive), once per possession interval, in the order the intervals were recorded.
+	 * A controller that possessed the pawn more than once in the window is reported once per interval; a possession that
+	 * was never ended (the pawn was still possessed when the recording stopped) counts as still possessed for any later time.
+	 * Unlike FindPossessingController this sees a controller that let go before InEndTime, which is what a window read after
+	 * play needs: bots unpossess on death and every pawn unpossesses at world teardown.
+	 * InStartTime and InEndTime must be finite with InStartTime <= InEndTime; the caller validates.
+	 * A pawn nothing possessed in the window enumerates nothing. The callback runs under the provider read lock; it must not
+	 * take another provider's lock.
+	 * The caller must hold the provider read lock.
+	 * Defaulted so a provider written before this query existed keeps compiling and reports no controllers.
+	 */
+	virtual void EnumeratePossessingControllers(uint64 InPawnId, double InStartTime, double InEndTime, TFunctionRef<void(uint64 ControllerId)> Callback) const
+	{
 	}
 };
 

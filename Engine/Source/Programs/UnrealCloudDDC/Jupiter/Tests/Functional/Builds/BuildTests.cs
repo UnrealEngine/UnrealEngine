@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 using System;
 using System.Collections.Generic;
@@ -805,6 +806,9 @@ namespace Jupiter.FunctionalTests.Builds
 
 				Assert.AreEqual("samplePart", foundPartName.ToString());
 				Assert.AreEqual(objectId, partId);
+
+				Assert.AreNotEqual(CbField.Empty, o["isFinalized"]);
+				Assert.AreEqual(true, o["isFinalized"].AsBool());
 			}
 
 			// fetch the copied build part
@@ -1182,7 +1186,34 @@ namespace Jupiter.FunctionalTests.Builds
 				using HttpResponseMessage result = await _httpClient!.GetAsync(new Uri($"api/v2/builds/{TestNamespace}/{BucketId}/{buildId}/parts/{objectId}", UriKind.Relative));
 				Assert.AreEqual(HttpStatusCode.NotFound, result.StatusCode);
 			}
-			
+
+			// make sure the build and part for the copied build are still valid
+			{
+				using HttpResponseMessage result = await _httpClient!.GetAsync(new Uri($"api/v2/builds/{TestNamespace}/{copyBuildBucketId}/{copyBuildId}", UriKind.Relative));
+				Assert.AreEqual(HttpStatusCode.OK, result.StatusCode);
+
+				byte[] response = await result.Content.ReadAsByteArrayAsync();
+				CbObject o = new CbObject(response);
+
+				foreach (CbField field in sampleBuild)
+				{
+					// skip branch as its overriden
+					if (string.Equals(field.Name.ToString(), "branch", StringComparison.OrdinalIgnoreCase))
+					{
+						continue;
+					}
+
+					Assert.AreEqual(field.AsString(), o[field.Name].AsString());
+				}
+
+				Assert.AreEqual("copy-branch", o["branch"].AsString());
+			}
+
+			{
+				using HttpResponseMessage result = await _httpClient!.GetAsync(new Uri($"api/v2/builds/{TestNamespace}/{copyBuildBucketId}/{copyBuildId}/parts/{objectId}", UriKind.Relative));
+				Assert.AreEqual(HttpStatusCode.OK, result.StatusCode);
+			}
+		
 			// delete the copied build
 			{
 				using HttpResponseMessage result = await _httpClient!.DeleteAsync(new Uri($"api/v2/builds/{TestNamespace}/{copyBuildBucketId}/{copyBuildId}", UriKind.Relative));

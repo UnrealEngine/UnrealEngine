@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 	OpenGLCommands.cpp: OpenGL RHI commands implementation.
@@ -908,63 +909,65 @@ void FOpenGLDynamicRHI::RHISetStaticUniformBuffer(FUniformBufferStaticSlot InSlo
 	GlobalUniformBuffers[InSlot] = InBuffer;
 }
 
-void FOpenGLDynamicRHI::RHISetUniformBufferDynamicOffset(FUniformBufferStaticSlot InSlot, uint32 InOffset)
-{
-	VERIFY_GL_SCOPE();
-
-	// FIXME: GLES does not seem to expose UBO offset aligments requirements, using worst case here 
-	check(IsAligned(InOffset, 256u));
-
-	static const EShaderFrequency ShaderStages[2] =
-	{
-		SF_Vertex,
-		SF_Pixel
-	};
-
-	FRHIShader* Shaders[2] =
-	{
-		PendingState.BoundShaderState->GetVertexShader(),
-		PendingState.BoundShaderState->GetPixelShader()
-	};
-
-	for (int32 ShaderIdx = 0; ShaderIdx < UE_ARRAY_COUNT(ShaderStages); ++ShaderIdx)
-	{
-		EShaderFrequency Stage = ShaderStages[ShaderIdx];
-		FRHIShader* Shader = Shaders[ShaderIdx];
-		if (Shader == nullptr)
-		{
-			continue;
-		}
-
-		TArray<FUniformBufferStaticSlot> const& StaticSlots = Shader->GetStaticSlots();
-
-		for (int32 BufferIndex = 0; BufferIndex < StaticSlots.Num(); ++BufferIndex)
-		{
-			FUniformBufferStaticSlot const& Slot = StaticSlots[BufferIndex];
-			if (InSlot == Slot)
-			{
-				FRHIUniformBuffer* Buffer = PendingState.BoundUniformBuffers[Stage][BufferIndex];
-				if (Buffer)
-				{
-					PendingState.BoundUniformBuffersDynamicOffset[Stage][BufferIndex] = InOffset;
-					PendingState.bAnyDirtyRealUniformBuffers[Stage] = true;
-				}
-				break;
-			}
-		}
-	}
-}
-
 void FOpenGLDynamicRHI::BindUniformBuffer(EShaderFrequency ShaderFrequency, uint32 BufferIndex, FRHIUniformBuffer* BufferRHI)
 {
 	PendingState.BoundUniformBuffers[ShaderFrequency][BufferIndex] = BufferRHI;
 	PendingState.BoundUniformBuffersDynamicOffset[ShaderFrequency][BufferIndex] = 0u;
 	PendingState.DirtyUniformBuffers[ShaderFrequency] |= 1 << BufferIndex;
 	PendingState.bAnyDirtyGraphicsUniformBuffers = true;
+	// A regular UB now occupies this slot, clear any stale UBO tracking.
+	PendingState.BoundUniformBlocks[ShaderFrequency][BufferIndex] = nullptr;
+	PendingState.ActiveUniformBlocksMask[ShaderFrequency] &= ~(1u << BufferIndex);
 
 	if (!GUseEmulatedUniformBuffers || !((FOpenGLUniformBuffer*)BufferRHI)->bIsEmulatedUniformBuffer)
 	{
-		PendingState.bAnyDirtyRealUniformBuffers[ShaderFrequency] = true;
+		PendingState.DirtyRealUniformBuffers[ShaderFrequency] |= 1u << BufferIndex;
+	}
+}
+
+// Worst case GL_UNIFORM_BUFFER_OFFSET_ALIGNMENT across supported devices. Only used to validate offsets.
+static constexpr uint32 OpenGLUniformBlockOffsetAlignment = 256u;
+
+void FOpenGLDynamicRHI::BindUniformBlock(EShaderFrequency ShaderFrequency, uint32 BufferIndex, FOpenGLShaderResourceView* SRV)
+{
+	UE::RHI::Private::ValidateUniformBlockBind(*SRV, SRV->GetDesc().Buffer.SRV.OffsetInBytes, SRV->UniformBlockDynamicOffset, OpenGLUniformBlockOffsetAlignment);
+
+	PendingState.BoundUniformBlocks[ShaderFrequency][BufferIndex] = SRV;
+	PendingState.ActiveUniformBlocksMask[ShaderFrequency] |= 1u << BufferIndex;
+	PendingState.BoundUniformBuffersDynamicOffset[ShaderFrequency][BufferIndex] = SRV->UniformBlockDynamicOffset;
+	PendingState.DirtyUniformBuffers[ShaderFrequency] |= 1u << BufferIndex;
+	PendingState.DirtyRealUniformBuffers[ShaderFrequency] |= 1u << BufferIndex;
+
+	// Null the regular UB array to suppress the FRHIUniformBuffer* path in BindUniformBufferBase.
+	PendingState.BoundUniformBuffers[ShaderFrequency][BufferIndex] = nullptr;
+}
+
+void FOpenGLDynamicRHI::RHISetUniformBlockOffset(FRHIShaderResourceView* InSRV, uint32 InDynamicOffset)
+{
+	VERIFY_GL_SCOPE();
+	check(InSRV);
+
+	FOpenGLShaderResourceView* SRV = ResourceCast(InSRV);
+	UE::RHI::Private::ValidateUniformBlockBind(*SRV, SRV->GetDesc().Buffer.SRV.OffsetInBytes, InDynamicOffset, OpenGLUniformBlockOffsetAlignment);
+
+	// Resolved in ApplyUniformBlockOffsets at draw time, so this is order-independent with the resource table walk.
+	SRV->UniformBlockDynamicOffset = InDynamicOffset;
+}
+
+void FOpenGLDynamicRHI::ApplyUniformBlockOffsets(EShaderFrequency ShaderFrequency)
+{
+	uint32 Mask = PendingState.ActiveUniformBlocksMask[ShaderFrequency];
+	while (Mask)
+	{
+		const uint32 SlotIndex = FMath::CountTrailingZeros(Mask);
+		Mask &= ~(1u << SlotIndex);
+
+		const FOpenGLShaderResourceView* SRV = ResourceCast(PendingState.BoundUniformBlocks[ShaderFrequency][SlotIndex]);
+		if (PendingState.BoundUniformBuffersDynamicOffset[ShaderFrequency][SlotIndex] != SRV->UniformBlockDynamicOffset)
+		{
+			PendingState.BoundUniformBuffersDynamicOffset[ShaderFrequency][SlotIndex] = SRV->UniformBlockDynamicOffset;
+			PendingState.DirtyRealUniformBuffers[ShaderFrequency] |= 1u << SlotIndex;
+		}
 	}
 }
 
@@ -1121,6 +1124,11 @@ struct FOpenGLResourceBinder
 		checkNoEntry();
 	}
 #endif
+
+	void SetUniformBlock(FRHIShaderResourceView* SRV, uint8 BindIndex)
+	{
+		RHI.BindUniformBlock(ShaderFrequency, BindIndex, FOpenGLDynamicRHI::ResourceCast(SRV));
+	}
 };
 
 void FOpenGLDynamicRHI::SetShaderParametersCommon(EShaderFrequency ShaderFrequency, TConstArrayView<uint8> InParametersData, TConstArrayView<FRHIShaderParameter> InParameters, TConstArrayView<FRHIShaderParameterResource> InResourceParameters)
@@ -2067,14 +2075,72 @@ void FOpenGLDynamicRHI::CommitNonComputeShaderConstants()
 	FOpenGLLinkedProgram* LinkedProgram = PendingState.BoundShaderState->LinkedProgram;
 	if (GUseEmulatedUniformBuffers)
 	{
-		PendingState.ShaderParameters[CrossCompiler::SHADER_STAGE_VERTEX].CommitPackedUniformBuffers(LinkedProgram, CrossCompiler::SHADER_STAGE_VERTEX, PendingState.BoundUniformBuffers[SF_Vertex], PendingState.BoundShaderState->GetVertexShader()->UniformBuffersCopyInfo);
-		PendingState.ShaderParameters[CrossCompiler::SHADER_STAGE_PIXEL].CommitPackedUniformBuffers(LinkedProgram, CrossCompiler::SHADER_STAGE_PIXEL, PendingState.BoundUniformBuffers[SF_Pixel], PendingState.BoundShaderState->GetPixelShader()->UniformBuffersCopyInfo);
+		PendingState.ShaderParameters[CrossCompiler::SHADER_STAGE_VERTEX].CommitPackedUniformBuffers(LinkedProgram, CrossCompiler::SHADER_STAGE_VERTEX, PendingState.BoundUniformBuffers[SF_Vertex], PendingState.BoundUniformBlocks[SF_Vertex], PendingState.BoundShaderState->GetVertexShader()->UniformBuffersCopyInfo);
+		PendingState.ShaderParameters[CrossCompiler::SHADER_STAGE_PIXEL].CommitPackedUniformBuffers(LinkedProgram, CrossCompiler::SHADER_STAGE_PIXEL, PendingState.BoundUniformBuffers[SF_Pixel], PendingState.BoundUniformBlocks[SF_Pixel], PendingState.BoundShaderState->GetPixelShader()->UniformBuffersCopyInfo);
 		if (PendingState.BoundShaderState->GetGeometryShader())
 		{
-			PendingState.ShaderParameters[CrossCompiler::SHADER_STAGE_GEOMETRY].CommitPackedUniformBuffers(LinkedProgram, CrossCompiler::SHADER_STAGE_GEOMETRY, PendingState.BoundUniformBuffers[SF_Geometry], PendingState.BoundShaderState->GetGeometryShader()->UniformBuffersCopyInfo);
+			PendingState.ShaderParameters[CrossCompiler::SHADER_STAGE_GEOMETRY].CommitPackedUniformBuffers(LinkedProgram, CrossCompiler::SHADER_STAGE_GEOMETRY, PendingState.BoundUniformBuffers[SF_Geometry], PendingState.BoundUniformBlocks[SF_Geometry], PendingState.BoundShaderState->GetGeometryShader()->UniformBuffersCopyInfo);
 		}
 	}
-	
+
+	ApplyUniformBlockOffsets(SF_Vertex);
+	ApplyUniformBlockOffsets(SF_Pixel);
+	ApplyUniformBlockOffsets(SF_Geometry);
+
+	if (PendingState.DirtyRealUniformBuffers[SF_Vertex] ||
+		PendingState.DirtyRealUniformBuffers[SF_Pixel] ||
+		PendingState.DirtyRealUniformBuffers[SF_Geometry])
+	{
+		int32 NextUniformBufferIndex = OGL_FIRST_UNIFORM_BUFFER;
+
+		static_assert(SF_NumGraphicsFrequencies == 5 && SF_NumFrequencies == 12, "Unexpected SF_ ordering");
+		static_assert(SF_RayGen > SF_NumGraphicsFrequencies, "SF_NumGraphicsFrequencies be the number of frequencies supported in OpenGL");
+
+		int32 NumUniformBuffers[SF_NumGraphicsFrequencies];
+
+		PendingState.BoundShaderState->GetNumUniformBuffers(NumUniformBuffers);
+
+		if (PendingState.DirtyRealUniformBuffers[SF_Vertex])
+		{
+			BindUniformBufferBase(
+				NumUniformBuffers[SF_Vertex],
+				PendingState.BoundUniformBuffers[SF_Vertex],
+				PendingState.BoundUniformBlocks[SF_Vertex],
+				PendingState.BoundUniformBuffersDynamicOffset[SF_Vertex],
+				NextUniformBufferIndex,
+				PendingState.DirtyRealUniformBuffers[SF_Vertex]);
+		}
+		NextUniformBufferIndex += NumUniformBuffers[SF_Vertex];
+
+		if (PendingState.DirtyRealUniformBuffers[SF_Pixel])
+		{
+			BindUniformBufferBase(
+				NumUniformBuffers[SF_Pixel],
+				PendingState.BoundUniformBuffers[SF_Pixel],
+				PendingState.BoundUniformBlocks[SF_Pixel],
+				PendingState.BoundUniformBuffersDynamicOffset[SF_Pixel],
+				NextUniformBufferIndex,
+				PendingState.DirtyRealUniformBuffers[SF_Pixel]);
+		}
+		NextUniformBufferIndex += NumUniformBuffers[SF_Pixel];
+
+		if (NumUniformBuffers[SF_Geometry] >= 0 && PendingState.DirtyRealUniformBuffers[SF_Geometry])
+		{
+			BindUniformBufferBase(
+				NumUniformBuffers[SF_Geometry],
+				PendingState.BoundUniformBuffers[SF_Geometry],
+				PendingState.BoundUniformBlocks[SF_Geometry],
+				PendingState.BoundUniformBuffersDynamicOffset[SF_Geometry],
+				NextUniformBufferIndex,
+				PendingState.DirtyRealUniformBuffers[SF_Geometry]);
+			NextUniformBufferIndex += NumUniformBuffers[SF_Geometry];
+		}
+
+		PendingState.DirtyRealUniformBuffers[SF_Vertex] = 0;
+		PendingState.DirtyRealUniformBuffers[SF_Pixel] = 0;
+		PendingState.DirtyRealUniformBuffers[SF_Geometry] = 0;
+	}
+		
 	if (LinkedProgram == PendingState.LinkedProgramAndDirtyFlag)
 	{
 		return;
@@ -2098,9 +2164,24 @@ void FOpenGLDynamicRHI::CommitComputeShaderConstants(FOpenGLComputeShader* Compu
 	const CrossCompiler::EShaderStage Stage = CrossCompiler::SHADER_STAGE_COMPUTE;
 	FOpenGLShaderParameterCache& StageShaderParameters = PendingState.ShaderParameters[Stage];
 
-	StageShaderParameters.CommitPackedUniformBuffers(ComputeShader->LinkedProgram, Stage, PendingState.BoundUniformBuffers[Stage], ComputeShader->UniformBuffersCopyInfo);
+	StageShaderParameters.CommitPackedUniformBuffers(ComputeShader->LinkedProgram, Stage, PendingState.BoundUniformBuffers[Stage], PendingState.BoundUniformBlocks[Stage], ComputeShader->UniformBuffersCopyInfo);
 	StageShaderParameters.CommitPackedGlobals(ComputeShader->LinkedProgram, Stage);
 	PendingState.LinkedProgramAndDirtyFlag = nullptr;
+
+	ApplyUniformBlockOffsets(SF_Compute);
+
+	if (PendingState.DirtyRealUniformBuffers[SF_Compute])
+	{
+		BindUniformBufferBase(
+			ComputeShader->Bindings.NumUniformBuffers,
+			PendingState.BoundUniformBuffers[SF_Compute],
+			PendingState.BoundUniformBlocks[SF_Compute],
+			PendingState.BoundUniformBuffersDynamicOffset[SF_Compute],
+			OGL_FIRST_UNIFORM_BUFFER,
+			PendingState.DirtyRealUniformBuffers[SF_Compute]);
+
+		PendingState.DirtyRealUniformBuffers[SF_Compute] = 0;
+	}
 }
 
 template <class ShaderType>
@@ -2751,6 +2832,16 @@ FDynamicRHI::FRHIFinalizeContextsResult FOpenGLDynamicRHI::RHIFinalizeContexts(F
 	FMemory::Memset(PendingState.BoundUniformBuffers, 0, sizeof(PendingState.BoundUniformBuffers));
 	FMemory::Memset(PendingState.BoundUniformBuffersDynamicOffset, 0u, sizeof(PendingState.BoundUniformBuffersDynamicOffset));
 
+	// Flag all slots dirty so the resource table walk rebinds before the next draw.
+	FMemory::Memset(PendingState.BoundUniformBlocks, 0, sizeof(PendingState.BoundUniformBlocks));
+	FMemory::Memset(PendingState.ActiveUniformBlocksMask, 0, sizeof(PendingState.ActiveUniformBlocksMask));
+	for (int32 Frequency = 0; Frequency < SF_NumStandardFrequencies; ++Frequency)
+	{
+		PendingState.DirtyUniformBuffers[Frequency] = MAX_uint16;
+		PendingState.DirtyRealUniformBuffers[Frequency] = MAX_uint16;
+	}
+	PendingState.bAnyDirtyGraphicsUniformBuffers = true;
+
 	return {};
 }
 
@@ -2858,6 +2949,11 @@ void FOpenGLDynamicRHI::RHIPostExternalCommandsReset()
 	for (GLuint UniformBufferIndex = 0; UniformBufferIndex < CrossCompiler::NUM_SHADER_STAGES * OGL_MAX_UNIFORM_BUFFER_BINDINGS; UniformBufferIndex++)
 	{
 		ContextState.UniformBuffers[UniformBufferIndex] = FOpenGLCachedUniformBuffer_Invalid;	// that'll enforce state update on next cache test
+	}
+
+	for (int32 Frequency = 0; Frequency < SF_NumStandardFrequencies; ++Frequency)
+	{
+		PendingState.DirtyRealUniformBuffers[Frequency] = MAX_uint16;
 	}
 
 	for (uint32 Index = 0; Index < NUM_OPENGL_VERTEX_STREAMS; Index++)

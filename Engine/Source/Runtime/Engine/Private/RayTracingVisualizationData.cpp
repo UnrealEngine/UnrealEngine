@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "RayTracingVisualizationData.h"
 
@@ -25,12 +26,16 @@ FRayTracingVisualizationData::FRayTracingVisualizationData()
 	AddVisualizationMode(TEXT("Barycentrics"), LOCTEXT("Barycentrics", "Barycentrics"), FModeType::Standard, RAY_TRACING_DEBUG_VIZ_BARYCENTRICS, false);
 
 	{
+		static const auto CVarRTTranslucency = IConsoleManager::Get().FindConsoleVariable(TEXT("r.RayTracing.Translucency.Supported"));
+		const bool bRTTranslucencySupported = CVarRTTranslucency && CVarRTTranslucency->GetBool();
+
 		// runs basic lighting calculations on hits
-		AddVisualizationMode(TEXT("PrimaryRays"), LOCTEXT("PrimaryRays", "Primary Rays"), FModeType::Standard, RAY_TRACING_DEBUG_VIZ_PRIMARY_RAYS, true);
+		AddVisualizationMode(TEXT("PrimaryRays"), LOCTEXT("PrimaryRays", "Primary Rays"), FModeType::Standard, RAY_TRACING_DEBUG_VIZ_PRIMARY_RAYS, true, /* bHiddenInEditor */ !bRTTranslucencySupported);
 
 		// all of these fields reflect entries in the payload which require running a CHS
 		AddVisualizationMode(TEXT("Radiance"), LOCTEXT("Radiance", "Radiance"), FModeType::Other, RAY_TRACING_DEBUG_VIZ_RADIANCE, true);
-		AddVisualizationMode(TEXT("WorldNormal"), LOCTEXT("WorldNormal", "World Normal"), FModeType::Standard, RAY_TRACING_DEBUG_VIZ_WORLD_NORMAL, false);
+		AddVisualizationMode(TEXT("Normal"), LOCTEXT("Normal", "Normal"), FModeType::Standard, RAY_TRACING_DEBUG_VIZ_NORMAL, false);
+		AddVisualizationMode(TEXT("WorldNormal"), LOCTEXT("WorldNormal", "World Normal"), FModeType::Standard, RAY_TRACING_DEBUG_VIZ_NORMAL, false, /*bHiddenInEditor*/ true);
 		AddVisualizationMode(TEXT("BaseColor"), LOCTEXT("BaseColor", "Base Color"), FModeType::Standard, RAY_TRACING_DEBUG_VIZ_BASE_COLOR, false);
 		AddVisualizationMode(TEXT("DiffuseColor"), LOCTEXT("DiffuseColor", "Diffuse Color"), FModeType::Other, RAY_TRACING_DEBUG_VIZ_DIFFUSE_COLOR, false);
 		AddVisualizationMode(TEXT("SpecularColor"), LOCTEXT("SpecularColor", "Specular Color"), FModeType::Other, RAY_TRACING_DEBUG_VIZ_SPECULAR_COLOR, false);
@@ -53,12 +58,15 @@ FRayTracingVisualizationData::FRayTracingVisualizationData()
 		// debugging the geometry itself
 		AddVisualizationMode(TEXT("Instances"), LOCTEXT("Instances", "Instances"), FModeType::Standard, RAY_TRACING_DEBUG_VIZ_INSTANCES, false);
 		AddVisualizationMode(TEXT("Triangles"), LOCTEXT("Triangles", "Triangles"), FModeType::Standard, RAY_TRACING_DEBUG_VIZ_TRIANGLES, false);
+		AddVisualizationMode(TEXT("GeometryNormal"), LOCTEXT("GeometryNormal", "Geometry Normal"), FModeType::Standard, RAY_TRACING_DEBUG_VIZ_GEOMETRY_NORMAL, false);
 		if (GRHIGlobals.RayTracing.SupportsClusterOps)
 		{
 			AddVisualizationMode(TEXT("Clusters"), LOCTEXT("Clusters", "Clusters"), FModeType::Standard, RAY_TRACING_DEBUG_VIZ_CLUSTERS, false);
+			AddVisualizationMode(TEXT("NaniteAssemblies"), LOCTEXT("NaniteAssemblies", "Nanite Assemblies"), FModeType::Standard, RAY_TRACING_DEBUG_VIZ_NANITE_ASSEMBLIES, false);
 		}
 		AddVisualizationMode(TEXT("DynamicInstances"), LOCTEXT("DynamicInstances", "Dynamic Instances"), FModeType::Standard, RAY_TRACING_DEBUG_VIZ_DYNAMIC_INSTANCES, false);
 		AddVisualizationMode(TEXT("ProxyType"), LOCTEXT("ProxyType", "Proxy Type"), FModeType::Standard, RAY_TRACING_DEBUG_VIZ_PROXY_TYPE, false);
+		AddVisualizationMode(TEXT("RayTracingGroup"), LOCTEXT("RayTracingGroup", "Ray Tracing Group"), FModeType::Standard, RAY_TRACING_DEBUG_VIZ_RAY_TRACING_GROUP, false);
 		AddVisualizationMode(TEXT("Picker"), LOCTEXT("Picker", "Picker"), FModeType::Standard, RAY_TRACING_DEBUG_VIZ_PICKER, false);
 		AddVisualizationMode(TEXT("LightGridOccupancy"), LOCTEXT("LightGridOccupancy", "Light Grid Occupancy"), FModeType::Standard, RAY_TRACING_DEBUG_VIZ_LIGHT_GRID_COUNT, false);
 
@@ -160,7 +168,8 @@ bool FRayTracingVisualizationData::GetModeTonemapped(const FName& InModeName) co
 
 bool FRayTracingVisualizationData::HasOverrides() const
 {
-	return GRayTracingVisualizeMode != NAME_None && GetModeID(GRayTracingVisualizeMode) != INDEX_NONE;
+	const FName OverrideMode = IsInParallelRenderingThread() ? GRayTracingVisualizeMode : FName(*CVarRayTracingVisualize->GetString());
+	return OverrideMode != NAME_None && GetModeID(OverrideMode) != INDEX_NONE;
 }
 
 FName FRayTracingVisualizationData::ApplyOverrides(const FName& InModeName) const

@@ -1,7 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Editor/EditorEngine.h"
 
+#include "Tasks/TickingPipe.h"
 #include "Misc/MessageDialog.h"
 #include "HAL/FileManager.h"
 #include "Misc/CommandLine.h"
@@ -14,7 +16,6 @@
 #include "Modules/ModuleManager.h"
 #include "UObject/MetaData.h"
 #include "UObject/ObjectSaveContext.h"
-#include "UObject/ConstructorHelpers.h"
 #include "UObject/SavePackage.h"
 #include "Application/ThrottleManager.h"
 #include "Framework/Application/SlateApplication.h"
@@ -36,6 +37,8 @@
 #include "ActorFactories/ActorFactoryCylinderVolume.h"
 #include "ActorFactories/ActorFactorySphereVolume.h"
 #include "Engine/Font.h"
+#include "EngineFontServices.h"
+#include "Templates/Function.h"
 #include "Engine/GameViewportClient.h"
 #include "Engine/BrushBuilder.h"
 #include "Builders/CubeBuilder.h"
@@ -105,6 +108,8 @@
 #include "PlatformInfo.h"
 #include "Settings/LevelEditorPlaySettings.h"
 #include "Interfaces/ITargetPlatform.h"
+#include "Interfaces/ITargetPlatformManagerModule.h"
+#include "Interfaces/ITargetPlatformSettings.h"
 #include "Misc/AutomationTest.h"
 #include "ActorFolder.h"
 #include "Materials/MaterialInterface.h"
@@ -116,6 +121,7 @@
 
 // needed for the RemotePropagator
 #include "AudioDevice.h"
+#include "AudioDeviceManager.h"
 #include "SurfaceIterators.h"
 #include "ScopedTransaction.h"
 
@@ -275,6 +281,7 @@
 
 #include "DeviceProfiles/DeviceProfile.h"
 #include "DeviceProfiles/DeviceProfileManager.h"
+#include "IDeviceProfileSelectorModule.h"
 #include "Rendering/StaticLightingSystemInterface.h"
 #include "LevelEditorDragDropHandler.h"
 #include "IProjectExternalContentInterface.h"
@@ -304,6 +311,8 @@ namespace PrivateEditorSelection
 static USelection* GActorSelection = nullptr;
 static USelection* GComponentSelection = nullptr;
 static USelection* GObjectSelection = nullptr;
+// Set once DestroySelectionSets has run, so a late getter call returns null rather than re-creating the sets
+static bool bSelectionSetsDestroyed = false;
 
 void InitSelectionSets()
 {
@@ -334,11 +343,23 @@ void InitSelectionSets()
 	};
 }
 
+// Create the selection sets on first use, so headless editors that never select (UnrealConsole) don't need them
+// created up front, at the cost of a branch in each GetSelected* function. Not after DestroySelectionSets: shutdown
+// may be past the UObject system, and nothing would tear new sets down again.
+void EnsureSelectionSets()
+{
+	if (!GActorSelection && !bSelectionSetsDestroyed)
+	{
+		InitSelectionSets();
+	}
+}
+
 void DestroySelectionSets()
 {
-	// We may be destroyed after the UObject system has already shutdown, 
-	// which would mean that these instances will be garbage
-	if (UObjectInitialized())
+	// We may be destroyed after the UObject system has already shutdown, which would mean that these instances 
+	// will be garbage - we may also be called without InitSelectionSets() having been called, so check one of the 
+	// pointers that is set up in InitSelectionSets()
+	if (UObjectInitialized() && GActorSelection != nullptr)
 	{
 		GActorSelection->RemoveFromRoot();
 		GComponentSelection->RemoveFromRoot();
@@ -360,6 +381,7 @@ void DestroySelectionSets()
 	GActorSelection = nullptr;
 	GComponentSelection = nullptr;
 	GObjectSelection = nullptr;
+	bSelectionSetsDestroyed = true;
 }
 
 } // namespace PrivateEditorSelection
@@ -384,6 +406,14 @@ static FAutoConsoleVariable GInvalidateHitProxiesEachSIEFrameCVar(
 	TEXT("r.Editor.Viewport.InvalidateEachSIEFrame"),
 	1,
 	TEXT("Invalidate the viewport on each frame when SIE is running. Disabling this cvar (setting to 0) may improve performance, but impact the ability to click on objects that are moving in the viewport."));
+
+static bool bDeterministicEditorRealtimeAudioCVar = true;
+static FAutoConsoleVariableRef CVarDeterministicEditorRealtimeAudio(
+	TEXT("au.Deterministic.EditorRealtimeAudio"),
+	bDeterministicEditorRealtimeAudioCVar,
+	TEXT("When true and the main audio device is Deterministic (-DeterministicAudio), sounds in the editor world start outside PIE, as if Real Time Audio (LevelEditorMiscSettings.bEnableRealTimeAudio) were on.\n")
+	TEXT("When false, the Real Time Audio setting decides, as with other render modes."),
+	ECVF_Default);
 
 /**
 * A mapping of all startup packages to whether or not we have warned the user about editing them
@@ -573,37 +603,6 @@ UEditorEngine* GEditor = nullptr;
 UEditorEngine::UEditorEngine(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 {
-	if (!IsRunningCommandlet() && !IsRunningDedicatedServer())
-	{
-		// Structure to hold one-time initialization
-		struct FConstructorStatics
-		{
-			ConstructorHelpers::FObjectFinder<UTexture2D> BadTexture;
-			ConstructorHelpers::FObjectFinder<UStaticMesh> EditorCubeMesh;
-			ConstructorHelpers::FObjectFinder<UStaticMesh> EditorSphereMesh;
-			ConstructorHelpers::FObjectFinder<UStaticMesh> EditorPlaneMesh;
-			ConstructorHelpers::FObjectFinder<UStaticMesh> EditorCylinderMesh;
-			ConstructorHelpers::FObjectFinder<UFont> SmallFont;
-			FConstructorStatics()
-				: BadTexture(TEXT("/Engine/EditorResources/Bad"))
-				, EditorCubeMesh(TEXT("/Engine/EditorMeshes/EditorCube"))
-				, EditorSphereMesh(TEXT("/Engine/EditorMeshes/EditorSphere"))
-				, EditorPlaneMesh(TEXT("/Engine/EditorMeshes/EditorPlane"))
-				, EditorCylinderMesh(TEXT("/Engine/EditorMeshes/EditorCylinder"))
-				, SmallFont(TEXT("/Engine/EngineFonts/Roboto"))
-			{
-			}
-		};
-		static FConstructorStatics ConstructorStatics;
-
-		Bad = ConstructorStatics.BadTexture.Object;
-		EditorCube = ConstructorStatics.EditorCubeMesh.Object;
-		EditorSphere = ConstructorStatics.EditorSphereMesh.Object;
-		EditorPlane = ConstructorStatics.EditorPlaneMesh.Object;
-		EditorCylinder = ConstructorStatics.EditorCylinderMesh.Object;
-		EditorFont = ConstructorStatics.SmallFont.Object;
-	}
-
 	DetailMode = DM_MAX;
 	CurrentPlayWorldDestination = -1;
 	bIsRebuildingAlteredBSP = false;
@@ -612,7 +611,10 @@ UEditorEngine::UEditorEngine(const FObjectInitializer& ObjectInitializer)
 	bAllowMultiplePIEWorlds = true;
 	bIsEndingPlay = false;
 	DefaultWorldFeatureLevel = GMaxRHIFeatureLevel;
-	PreviewPlatform = FPreviewPlatformInfo(DefaultWorldFeatureLevel, GMaxRHIShaderPlatform);
+	if (FApp::CanEverRender())
+	{
+		PreviewPlatform = FPreviewPlatformInfo(DefaultWorldFeatureLevel, GMaxRHIShaderPlatform);
+	}
 
 	FCoreDelegates::OnFeatureLevelDisabled.AddLambda([this](int RHIType, const FName& PreviewPlatformName)
 		{
@@ -641,9 +643,6 @@ UEditorEngine::UEditorEngine(const FObjectInitializer& ObjectInitializer)
 
 	// The AssetRegistry module is needed early in initialization functions so load it here rather than in Init
 	FModuleManager::LoadModuleChecked<FAssetRegistryModule>("AssetRegistry");
-
-	// Callback to get the preview platform is used for PerPlatformConfig classes
-	UObject::OnGetPreviewPlatform.BindUObject(this, &UEditorEngine::GetPreviewPlatformName);
 
 #if ENABLE_ACTOR_PRIMITIVE_COLOR_HANDLER
 	if (HasAnyFlags(RF_ClassDefaultObject) && ExactCast<UEditorEngine>(this))
@@ -720,6 +719,53 @@ UEditorEngine::UEditorEngine(const FObjectInitializer& ObjectInitializer)
 #endif
 }
 
+namespace UE::EditorEngine::Private
+{
+	/** Returns null while the asset can't be used, rather than handing out something that would fail when used */
+	template <typename AssetType>
+	AssetType* LoadOnFirstUse(TObjectPtr<AssetType>& LoadedAsset, bool& bTriedLoading, const TCHAR* AssetPath, TFunctionRef<bool()> CanBeUsed)
+	{
+		if (!ensureMsgf(IsInGameThread(), TEXT("%s must be loaded on the game thread"), AssetPath))
+		{
+			return nullptr;
+		}
+
+		if (!CanBeUsed())
+		{
+			return nullptr;
+		}
+
+		if (!bTriedLoading)
+		{
+			bTriedLoading = true;
+			LoadedAsset = LoadObject<AssetType>(nullptr, AssetPath);
+		}
+		return LoadedAsset;
+	}
+}
+
+UTexture2D* UEditorEngine::GetBadTexture()
+{
+	UEditorEngine* DefaultEditorEngine = GetMutableDefault<UEditorEngine>();
+	return UE::EditorEngine::Private::LoadOnFirstUse(DefaultEditorEngine->LoadedBadTexture, DefaultEditorEngine->bTriedLoadingBadTexture, TEXT("/Engine/EditorResources/Bad.Bad"),
+		[]()
+		{
+			return FApp::CanEverRender();
+		});
+}
+
+UFont* UEditorEngine::GetEditorFont()
+{
+	UEditorEngine* DefaultEditorEngine = GetMutableDefault<UEditorEngine>();
+	// The font is runtime-cached, so measuring or drawing it needs the Slate font cache. Commandlets and the
+	// UnrealConsole host have no Slate renderer, so there it would measure as zero width or fail outright.
+	return UE::EditorEngine::Private::LoadOnFirstUse(DefaultEditorEngine->LoadedEditorFont, DefaultEditorEngine->bTriedLoadingEditorFont, TEXT("/Engine/EngineFonts/Roboto.Roboto"),
+		[]()
+		{
+			return FEngineFontServices::IsInitialized() && FEngineFontServices::Get().GetFontCache().IsValid();
+		});
+}
+
 
 int32 UEditorEngine::GetSelectedActorCount() const
 {
@@ -735,6 +781,7 @@ int32 UEditorEngine::GetSelectedActorCount() const
 
 USelection* UEditorEngine::GetSelectedActors() const
 {
+	PrivateEditorSelection::EnsureSelectionSets();
 	return PrivateEditorSelection::GActorSelection;
 }
 
@@ -785,11 +832,13 @@ FSelectedEditableComponentIterator UEditorEngine::GetSelectedEditableComponentIt
 
 USelection* UEditorEngine::GetSelectedComponents() const
 {
+	PrivateEditorSelection::EnsureSelectionSets();
 	return PrivateEditorSelection::GComponentSelection;
 }
 
 USelection* UEditorEngine::GetSelectedObjects() const
 {
+	PrivateEditorSelection::EnsureSelectionSets();
 	return PrivateEditorSelection::GObjectSelection;
 }
 
@@ -978,8 +1027,10 @@ void UEditorEngine::InitEditor(IEngineLoop* InEngineLoop)
 	// Call base.
 	UEngine::Init(InEngineLoop);
 
-	// Create selection sets.
-	PrivateEditorSelection::InitSelectionSets();
+	// Create selection sets, unless something during init already asked for them. This is the editor's own creation
+	// point, so it also applies to an editor engine created after a previous one destroyed them.
+	PrivateEditorSelection::bSelectionSetsDestroyed = false;
+	PrivateEditorSelection::EnsureSelectionSets();
 
 	// Set slate options
 	FMultiBoxSettings::UseSmallToolBarIcons = TAttribute<bool>::Create(TAttribute<bool>::FGetter::CreateStatic(&GetSmallToolBarIcons));
@@ -1611,6 +1662,12 @@ void UEditorEngine::LoadDefaultEditorModules()
 
 void UEditorEngine::PreExit()
 {
+	if (GEditor == this)
+	{
+		check(IsInGameThread());
+		UObject::ActivePreviewPlatformName.Store(NAME_None);
+	}
+
 	if (!HasAnyFlags(RF_ClassDefaultObject))
 	{
 		// Cleanup GWorld before final GC Purge
@@ -1639,6 +1696,11 @@ void UEditorEngine::PreExit()
 
 	FProjectEditorRecord::TearDown();
 
+	if (ITargetPlatformManagerModule* TPM = GetTargetPlatformManager())
+	{
+		ShutdownShaderCompilers(TPM->GetActiveTargetPlatforms());
+	}
+
 	Super::PreExit();
 }
 
@@ -1659,7 +1721,6 @@ void UEditorEngine::FinishDestroy()
 		}
 
 		// Unregister events
-		UObject::OnGetPreviewPlatform.Unbind();
 		FEditorDelegates::MapChange.RemoveAll(this);
 		FCoreDelegates::ModalMessageDialog.Unbind();
 		FCoreUObjectDelegates::ShouldLoadOnTop.Unbind();
@@ -1799,6 +1860,12 @@ void UEditorEngine::Tick( float DeltaSeconds, bool bIdleMode )
 	// By default we tick the editor world.  
 	// When in PIE if we are in immersive we do not tick the editor world unless there is a visible editor viewport.
 	bool bShouldTickEditorWorld = true;
+
+	// Headless scripts and offline renders under -DeterministicAudio have no viewport to turn Real Time Audio on from.
+	if (bDeterministicEditorRealtimeAudioCVar && AudioDeviceManager && AudioDeviceManager->GetDefaultRenderMode() == Audio::EDeviceRenderMode::Deterministic)
+	{
+		bAudioIsRealtime = true;
+	}
 
 	// Conditionally disable all viewport rendering when the editor is in the background.
 	// This aims to improve GPU performance of other applications when the editor is not actively used.
@@ -4847,8 +4914,12 @@ UE::Tasks::TTask<FSavePackageResultStruct> UEditorEngine::SaveAsync(UPackage* In
 	auto Context = MakeShared<FEditorSaveContext>(MoveTemp(LocalContext));
 
 	UE::Tasks::FTaskEvent TaskEvent(TEXT("EditorSaveEvent"));
+
+	// Begin/EndEditorSave must run on the game thread. Route them through the engine-wide
+	// async-save pipe (UPackage::GetAsyncSavePipe) so they share the same isolation channel as
+	// UPackage::SaveAsync's Begin/End. See Package.h for the rationale (pump isolation + ticker fallback).
 	auto BeginEditorSaveTask =
-		UE::Tasks::Launch(
+		UPackage::GetAsyncSavePipe().Launch(
 			TEXT("BeginEditorSave"),
 			[this, Context, TaskEvent]() mutable
 			{
@@ -4862,12 +4933,11 @@ UE::Tasks::TTask<FSavePackageResultStruct> UEditorEngine::SaveAsync(UPackage* In
 				TaskEvent.AddPrerequisites(Context->InnerTask);
 				TaskEvent.Trigger();
 			},
-			LowLevelTasks::ETaskPriority::Normal,
-			UE::Tasks::EExtendedTaskPriority::GameThreadHiPri
+			LowLevelTasks::ETaskPriority::Normal
 		);
 
 	auto EndEditorSaveTask =
-		UE::Tasks::Launch(
+		UPackage::GetAsyncSavePipe().Launch(
 			TEXT("EndEditorSave"),
 			[this, Context]()
 			{
@@ -4877,8 +4947,7 @@ UE::Tasks::TTask<FSavePackageResultStruct> UEditorEngine::SaveAsync(UPackage* In
 				return MoveTemp(Context->SavePackageResult);
 			},
 			UE::Tasks::Prerequisites(BeginEditorSaveTask, TaskEvent),
-			LowLevelTasks::ETaskPriority::Normal,
-			UE::Tasks::EExtendedTaskPriority::GameThreadHiPri
+			LowLevelTasks::ETaskPriority::Normal
 		);
 
 	return EndEditorSaveTask;
@@ -5022,12 +5091,16 @@ void UEditorEngine::OnPostSaveWorld(UWorld* World, FObjectPostSaveContext Object
 
 					WorldPackage->SetDirtyFlag(false);
 
-					// Update the editor's MRU level list if we were asked to do that for this level
-					IMainFrameModule& MainFrameModule = FModuleManager::LoadModuleChecked<IMainFrameModule>( "MainFrame" );
-
-					if ( MainFrameModule.GetMRUFavoritesList() )
+					// Update the editor's MRU level list if we were asked to do that for this level. The list belongs to the
+					// main frame, which is UI, so skip it where editor UI isn't brought up (e.g. UnrealConsole).
+					if (FSlateApplication::ShouldInitializeEditorUI())
 					{
-						MainFrameModule.GetMRUFavoritesList()->AddMRUItem(WorldPackage->GetName());
+						IMainFrameModule& MainFrameModule = FModuleManager::LoadModuleChecked<IMainFrameModule>( "MainFrame" );
+
+						if ( MainFrameModule.GetMRUFavoritesList() )
+						{
+							MainFrameModule.GetMRUFavoritesList()->AddMRUItem(WorldPackage->GetName());
+						}
 					}
 
 					FEditorDirectories::Get().SetLastDirectory(ELastDirectory::UNR, FPaths::GetPath(Filename)); // Save path as default for next time.
@@ -6484,7 +6557,7 @@ void UEditorEngine::InitializeNewlyCreatedInactiveWorld(UWorld* World)
 {
 	check(World);
 
-	if (!World->bIsWorldInitialized && World->WorldType == EWorldType::Inactive && !World->IsInstanced())
+	if (!World->bIsWorldInitialized && World->WorldType == EWorldType::Inactive && !World->IsInstanced() && !World->GetPackage()->HasAnyPackageFlags(PKG_ForDiffing))
 	{
 		// Guard against dirtying packages while initializing the map
 		TGuardValueAccessors<bool> IsEditorLoadingPackageGuard(UE::GetIsEditorLoadingPackage, UE::SetIsEditorLoadingPackage, true);
@@ -6765,6 +6838,8 @@ static void SaveShaderPlatformAsDisabled(FPreviewPlatformInfo& PreviewPlatform)
 {
 	auto* Settings = GetMutableDefault<UEditorPerProjectUserSettings>();
 
+	FString PreviewDeviceJsonPath = Settings->PreviewDeviceJsonPath;
+
 	Settings->PreviewFeatureLevel = 0;
 	Settings->PreviewPlatformName = NAME_None;
 	Settings->PreviewShaderFormatName = NAME_None;
@@ -6773,6 +6848,9 @@ static void SaveShaderPlatformAsDisabled(FPreviewPlatformInfo& PreviewPlatform)
 	Settings->PreviewDeviceProfileName = NAME_None;
 	Settings->PreviewShaderPlatformName = NAME_None;
 	Settings->PreviewShaderPlatformFriendlyName = FText();
+	Settings->PreviewConstrainedAspectRatio = 0.0f;
+	Settings->PreviewSafeZones = FVector4f::Zero();
+	Settings->PreviewDeviceJsonPath.Reset();
 
 	Settings->SaveConfig();
 
@@ -6784,6 +6862,9 @@ static void SaveShaderPlatformAsDisabled(FPreviewPlatformInfo& PreviewPlatform)
 	Settings->PreviewDeviceProfileName = PreviewPlatform.DeviceProfileName;
 	Settings->PreviewShaderPlatformName = PreviewPlatform.PreviewShaderPlatformName;
 	Settings->PreviewShaderPlatformFriendlyName = PreviewPlatform.GetFriendlyName();
+	Settings->PreviewConstrainedAspectRatio = PreviewPlatform.GetConstrainedAspectRatio();
+	Settings->PreviewSafeZones = PreviewPlatform.GetSafeZones();
+	Settings->PreviewDeviceJsonPath = PreviewDeviceJsonPath;
 }
 
 static void PreviewPlatformChangePre()
@@ -6866,8 +6947,16 @@ static void PreviewPlatformChangePost()
 
 void UEditorEngine::SetPreviewPlatform(const FPreviewPlatformInfo& NewPreviewPlatform, bool bSaveSettings, bool bCompileShaders)
 {
+	check(IsInGameThread());
+
 	// Get the requested preview platform, make sure it is valid.
 	EShaderPlatform ShaderPlatform = NewPreviewPlatform.ShaderPlatform;
+	if (ShaderPlatform != GMaxRHIShaderPlatform && NewPreviewPlatform.PreviewShaderFormatName != NAME_None && !HasTargetPlatformSettingsForShaderFormat(NewPreviewPlatform.PreviewShaderFormatName))
+	{
+		UE_LOGF(LogEditor, Warning, "Ignoring Preview Platform %ls: no loaded target platform settings expose shader format %ls", *NewPreviewPlatform.GetFriendlyName().ToString(), *NewPreviewPlatform.PreviewShaderFormatName.ToString());
+		return;
+	}
+
 	if (ShaderPlatform == GMaxRHIShaderPlatform)
 	{
 		UE_LOGF(LogEditor, Display, "Disable Preview Platform");
@@ -6905,6 +6994,17 @@ void UEditorEngine::SetPreviewPlatform(const FPreviewPlatformInfo& NewPreviewPla
 		// Record the new preview platform
 		PreviewPlatform = NewPreviewPlatform;
 
+		if (GEditor == this)
+		{
+			// Resolve the virtual API on the game thread and publish before per-platform config reloads.
+			FName ActivePlatformName = NAME_None;
+			if (!GetPreviewPlatformName(ActivePlatformName))
+			{
+				ActivePlatformName = NAME_None;
+			}
+			UObject::ActivePreviewPlatformName.Store(ActivePlatformName);
+		}
+
 		// Initially set preview as disabled in case shader compilation crashes
 		if (bCompileShaders)
 		{
@@ -6921,7 +7021,7 @@ void UEditorEngine::SetPreviewPlatform(const FPreviewPlatformInfo& NewPreviewPla
 		// Update any PerPlatformConfig class defaults or instances
 		for (FThreadSafeObjectIterator ObjIterator(UObject::StaticClass(), RF_NoFlags); ObjIterator; ++ObjIterator)
 		{
-			if ((*ObjIterator) && ObjIterator->GetClass()->HasAnyClassFlags(CLASS_PerPlatformConfig))
+			if (ObjIterator->GetClass()->HasAnyClassFlags(CLASS_PerPlatformConfig))
 			{
 				ObjIterator->LoadConfig();
 			}
@@ -6932,6 +7032,7 @@ void UEditorEngine::SetPreviewPlatform(const FPreviewPlatformInfo& NewPreviewPla
 		// bRestore=false skips the reset (toggle path avoids double CVar sink flush).
 		auto UpdateDeviceProfile = [&](bool bRestore)
 		{
+#if ALLOW_OTHER_PLATFORM_CONFIG
 			// Always restore if no preview profile will be set, or if explicitly requested (compile path)
 			bRestore = bRestore || !PreviewPlatform.bPreviewShaderPlatformActive || PreviewPlatform.DeviceProfileName == NAME_None;
 
@@ -6947,6 +7048,7 @@ void UEditorEngine::SetPreviewPlatform(const FPreviewPlatformInfo& NewPreviewPla
 					UDeviceProfileManager::Get().SetPreviewDeviceProfile(DP);
 				}
 			}
+#endif
 		};
 
 		// Full platform change: re-register components, compile shaders
@@ -7055,6 +7157,32 @@ bool UEditorEngine::IsPreviewPlatformActive() const
  	return PreviewPlatform.bPreviewShaderPlatformActive;
 }
 
+bool UEditorEngine::HasTargetPlatformSettingsForShaderFormat(FName ShaderFormat)
+{
+	// Checked before the static so a missing manager can never lock in an empty cache.
+	ITargetPlatformManagerModule* TargetPlatformManager = GetTargetPlatformManager(false);
+	if (TargetPlatformManager == nullptr)
+	{
+		return false;
+	}
+
+	// Gathered once, like RenderUtilsInit which initializes the platform masks from the same settings only at startup.
+	static const TSet<FName> CachedShaderFormats = [TargetPlatformManager]()
+	{
+		TSet<FName> ShaderFormats;
+		TArray<FName> PossibleShaderFormats;
+		for (const ITargetPlatformSettings* TargetPlatformSettings : TargetPlatformManager->GetTargetPlatformSettings())
+		{
+			PossibleShaderFormats.Reset();
+			TargetPlatformSettings->GetAllPossibleShaderFormats(PossibleShaderFormats);
+			ShaderFormats.Append(PossibleShaderFormats);
+		}
+		return ShaderFormats;
+	}();
+
+	return CachedShaderFormats.Contains(ShaderFormat);
+}
+
 EShaderPlatform UEditorEngine::GetActiveShaderPlatform() const
 {
 	if (PreviewPlatform.bPreviewShaderPlatformActive)
@@ -7090,9 +7218,87 @@ void UEditorEngine::LoadEditorFeatureLevel()
 	LoadEditorShaderPlatformPreview();
 }
 
+bool UEditorEngine::SetPreviewPlatformFromDeviceJson(FName PlatformName, FString JsonFile, bool bSaveSettings, bool bPreviewShaderPlatformActive)
+{
+	FConfigCacheIni* PlatformEngineIni = FConfigCacheIni::ForPlatform(*PlatformName.ToString());
+	FString DeviceProfileSelectionModule;
+	if (PlatformEngineIni && PlatformEngineIni->GetString(TEXT("DeviceProfileManager"), TEXT("PreviewDeviceProfileSelectionModule"), DeviceProfileSelectionModule, GEngineIni))
+	{
+		if (IDeviceProfileSelectorModule* DPSelectorModule = FModuleManager::LoadModulePtr<IDeviceProfileSelectorModule>(*DeviceProfileSelectionModule))
+		{
+			if (DPSelectorModule->IsJsonCompatible(JsonFile))
+			{
+				TMap<FString, FString> DeviceParameters;
+				DPSelectorModule->GetDeviceParametersFromJson(JsonFile, DeviceParameters);
+				DPSelectorModule->SetSelectorProperties(DeviceParameters);
+				float ConstrainedAspectRatio = DPSelectorModule->GetConstrainedAspectRatio();
+
+				FString DeviceProfileName = DPSelectorModule->GetDeviceProfileName();
+				EShaderPlatform PreviewShaderPlatform = DPSelectorModule->GetPreviewShaderPlatform();
+
+				// Apply the PreviewPlatform returned by the DPSelectorModule.
+				if (FDataDrivenShaderPlatformInfo::IsValid(PreviewShaderPlatform) && FDataDrivenShaderPlatformInfo::GetIsPreviewPlatform(PreviewShaderPlatform))
+				{
+					FName PreviewShaderPlatformName = FDataDrivenShaderPlatformInfo::GetName(PreviewShaderPlatform);
+
+					FName FriendlyDeviceProfilePreviewName = FName(FDataDrivenShaderPlatformInfo::GetFriendlyName(PreviewShaderPlatform).ToString() + TEXT(" DeviceProfile: ") + DeviceProfileName);
+
+					UDeviceProfile* DeviceProfile = UDeviceProfileManager::Get().FindProfile(DeviceProfileName, false);
+					if (DeviceProfile)
+					{
+						const ERHIFeatureLevel::Type FeatureLevel = GetMaxSupportedFeatureLevel(PreviewShaderPlatform);
+						FPreviewPlatformInfo PreviewFeatureLevelInfo(
+							FeatureLevel,
+							PreviewShaderPlatform, PlatformName,
+							FDataDrivenShaderPlatformInfo::GetShaderFormat(PreviewShaderPlatform),
+							DeviceProfile->GetFName(),
+							bPreviewShaderPlatformActive,
+							PreviewShaderPlatformName,
+							FText::FromName(FriendlyDeviceProfilePreviewName),
+							ConstrainedAspectRatio,
+							DPSelectorModule->GetSafeZones());
+
+						// Store the Json path before SetPreviewPlatform saves the settings, so the preview can be recreated on restart.
+						UEditorPerProjectUserSettings* Settings = GetMutableDefault<UEditorPerProjectUserSettings>();
+						Settings->PreviewDeviceJsonPath = JsonFile;
+
+						// Json previews always start from the saved viewport toggle state (reset to defaults whenever a non-Json preview is entered).
+						bAllowConstrainedAspectRatioInPreview = Settings->bPreviewAllowConstrainedAspectRatio;
+						bFlipConstrainedAspectRatioInPreview = Settings->bPreviewFlipConstrainedAspectRatio;
+
+						SetPreviewPlatform(PreviewFeatureLevelInfo, bSaveSettings);
+						return true;
+					}
+					else
+					{
+						UE_LOGF(LogEditor, Warning, "JsonFile %ls did not match any MatchProfile", *JsonFile);
+					}
+				}
+				else
+				{
+					UE_LOGF(LogEditor, Warning, "JsonFile %ls did not return a valid Preview Platform", *JsonFile);
+				}
+			}
+		}
+	}
+	return false;
+}
+
 void UEditorEngine::LoadEditorShaderPlatformPreview()
 {
 	auto* Settings = GetMutableDefault<UEditorPerProjectUserSettings>();
+
+	// A preview created from a device Json is recreated entirely from that Json; the saved settings only provide the active state.
+	if (!Settings->PreviewDeviceJsonPath.IsEmpty())
+	{
+		const bool bSetPreviewPlatformFromDeviceJsonSuccess = FPaths::FileExists(Settings->PreviewDeviceJsonPath) && SetPreviewPlatformFromDeviceJson(Settings->PreviewPlatformName, Settings->PreviewDeviceJsonPath, true, Settings->bPreviewShaderPlatformActive);
+		if (!bSetPreviewPlatformFromDeviceJsonSuccess)
+		{
+			UE_LOGF(LogEditor, Warning, "LoadEditorShaderPlatformPreview: preview Json %ls is missing or incompatible, skipping preview restore", *Settings->PreviewDeviceJsonPath);
+			Settings->PreviewDeviceJsonPath.Reset();
+		}
+		return;
+	}
 
 	EShaderPlatform ShaderPlatformToPreview = FDataDrivenShaderPlatformInfo::GetShaderPlatformFromName(Settings->PreviewShaderPlatformName);
 
@@ -7184,9 +7390,9 @@ namespace
 	{
 	private:
 		bool IsEnabled() const override { return false; }
-		void AddExternalContent(const UE::Core::FVersePath& VersePath, TSharedPtr<IPlugin> ReferencingPlugin = {}, FAddExternalContentComplete CompleteCallback = {}) override
+		void AddExternalContent(const UE::Core::FVersePath& VersePath, FAddExternalContentParams Params = {}) override
 		{
-			CompleteCallback.ExecuteIfBound(false, /*Plugins=*/{});
+			Params.OnComplete.ExecuteIfBound(FAddExternalContentResult{});
 		}
 	};
 

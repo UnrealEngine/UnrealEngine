@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 using UnrealBuildTool;
 
@@ -17,8 +18,6 @@ public class MovieRenderPipelineRenderPasses : ModuleRules
 				"ImageWriteQueue",
                 "SignalProcessing", // Needed for wave writer.
 				"AudioMixer",
-				"Imath",
-				"UEOpenExr", // Needed for multilayer EXRs
 				"UEOpenExrRTTI", // Needed for EXR metadata
 				"ImageWrapper",				
 				"CinematicCamera", // For metadata
@@ -39,6 +38,7 @@ public class MovieRenderPipelineRenderPasses : ModuleRules
 				"RHI",
 				"OpenColorIO",
 				"ActorLayerUtilities", // For Layering
+				"UEOpenExr", // Exposed by MoviePipelineEXROutput.h
 			}
         );
 

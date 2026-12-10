@@ -1,10 +1,15 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "PyWrapperStruct.h"
+#include "PyWrapperInstancedStruct.h"
+#include "PyWrapperElementEditor.h"
 #include "PyWrapperTypeRegistry.h"
+#include "PyWrapperVariant.h"
 #include "PyGIL.h"
 #include "PyCore.h"
 #include "PyReferenceCollector.h"
+#include "PyWriteScope.h"
 #include "UObject/Package.h"
 #include "UObject/Class.h"
 #include "UObject/ObjectRedirector.h"
@@ -13,9 +18,15 @@
 #include "Templates/Casts.h"
 #include "StructUtils/UserDefinedStruct.h"
 
+#if WITH_EDITOR
+#include "PropertyAccessCheck.h"
+#endif	// WITH_EDITOR
+
 #include UE_INLINE_GENERATED_CPP_BY_NAME(PyWrapperStruct)
 
 #if WITH_PYTHON
+
+extern PyTypeObject PyWrapperStructPropertyEditorType;
 
 void InitializePyWrapperStruct(PyGenUtil::FNativePythonModule& ModuleInfo)
 {
@@ -25,6 +36,8 @@ void InitializePyWrapperStruct(PyGenUtil::FNativePythonModule& ModuleInfo)
 		FPyWrapperStructMetaData::SetMetaData(&PyWrapperStructType, &MetaData);
 		ModuleInfo.AddType(&PyWrapperStructType);
 	}
+
+	PyType_Ready(&PyWrapperStructPropertyEditorType);
 }
 
 const IPyWrapperStructAllocationPolicy* GetPyWrapperStructAllocationPolicy(UScriptStruct* InStruct)
@@ -59,6 +72,9 @@ FPyWrapperStruct* FPyWrapperStruct::New(PyTypeObject* InType)
 		new(&Self->OwnerContext) FPyWrapperOwnerContext();
 		Self->ScriptStruct = nullptr;
 		Self->StructInstance = nullptr;
+		Self->bOwnsStructInstance = false;
+		Self->CopySource = EPyWrapperStructCopySource::None;
+		Self->ElementEditorCount = 0;
 	}
 	return Self;
 }
@@ -73,6 +89,11 @@ void FPyWrapperStruct::Free(FPyWrapperStruct* InSelf)
 
 int FPyWrapperStruct::Init(FPyWrapperStruct* InSelf)
 {
+	if (!PyWrapperElementEditorUtil::ValidateNoElementEditors((PyObject*)InSelf, InSelf->ElementEditorCount))
+	{
+		return -1;
+	}
+
 	Deinit(InSelf);
 
 	const int BaseInit = FPyWrapperBase::Init(InSelf);
@@ -112,6 +133,7 @@ int FPyWrapperStruct::Init(FPyWrapperStruct* InSelf)
 
 	InSelf->ScriptStruct = Struct;
 	InSelf->StructInstance = StructInstance;
+	InSelf->bOwnsStructInstance = true;
 
 	FPyWrapperStructFactory::Get().MapInstance(InSelf->StructInstance, InSelf);
 	return 0;
@@ -120,6 +142,11 @@ int FPyWrapperStruct::Init(FPyWrapperStruct* InSelf)
 int FPyWrapperStruct::Init(FPyWrapperStruct* InSelf, const FPyWrapperOwnerContext& InOwnerContext, UScriptStruct* InStruct, void* InValue, const EPyConversionMethod InConversionMethod)
 {
 	InOwnerContext.AssertValidConversionMethod(InConversionMethod);
+
+	if (!PyWrapperElementEditorUtil::ValidateNoElementEditors((PyObject*)InSelf, InSelf->ElementEditorCount))
+	{
+		return -1;
+	}
 
 	Deinit(InSelf);
 
@@ -166,6 +193,7 @@ int FPyWrapperStruct::Init(FPyWrapperStruct* InSelf, const FPyWrapperOwnerContex
 	InSelf->OwnerContext = InOwnerContext;
 	InSelf->ScriptStruct = InStruct;
 	InSelf->StructInstance = StructInstanceToUse;
+	InSelf->bOwnsStructInstance = InConversionMethod != EPyConversionMethod::Reference;
 
 	FPyWrapperStructFactory::Get().MapInstance(InSelf->StructInstance, InSelf);
 	return 0;
@@ -173,55 +201,80 @@ int FPyWrapperStruct::Init(FPyWrapperStruct* InSelf, const FPyWrapperOwnerContex
 
 void FPyWrapperStruct::Deinit(FPyWrapperStruct* InSelf)
 {
+	InvalidateOwnedInstance(InSelf);
+	InSelf->OwnerContext.Reset();
+}
+
+void FPyWrapperStruct::InvalidateOwnedInstance(FPyWrapperStruct* InSelf)
+{
 	if (InSelf->StructInstance)
 	{
-		FPyWrapperStructFactory::Get().UnmapInstance(InSelf->StructInstance, Py_TYPE(InSelf));
+		FPyWrapperStructFactory::Get().UnmapInstance(InSelf->StructInstance, InSelf);
 	}
 
-	if (InSelf->OwnerContext.HasOwner())
+	if (InSelf->bOwnsStructInstance && InSelf->StructInstance && InSelf->ScriptStruct)
 	{
-		InSelf->OwnerContext.Reset();
-	}
-	else if (InSelf->StructInstance)
-	{
-		if (InSelf->ScriptStruct)
-		{
-			InSelf->ScriptStruct->DestroyStruct(InSelf->StructInstance);
-		}
+		InSelf->ScriptStruct->DestroyStruct(InSelf->StructInstance);
 
-		const IPyWrapperStructAllocationPolicy* AllocPolicy = GetPyWrapperStructAllocationPolicy(InSelf->ScriptStruct);
-		if (AllocPolicy)
+		if (const IPyWrapperStructAllocationPolicy* AllocPolicy = GetPyWrapperStructAllocationPolicy(InSelf->ScriptStruct))
 		{
 			AllocPolicy->FreeStruct(InSelf, InSelf->StructInstance);
 		}
 	}
 	InSelf->ScriptStruct = nullptr;
 	InSelf->StructInstance = nullptr;
+	InSelf->bOwnsStructInstance = false;
+	InSelf->CopySource = EPyWrapperStructCopySource::None;
 }
 
 bool FPyWrapperStruct::ValidateInternalState(FPyWrapperStruct* InSelf)
 {
 	if (!InSelf->ScriptStruct)
 	{
-		PyUtil::SetPythonError(PyExc_Exception, Py_TYPE(InSelf), TEXT("Internal Error - ScriptStruct is null!"));
+		PyUtil::SetPythonError(PyExc_Exception, Py_TYPE(InSelf), TEXT("ScriptStruct is null! This struct value was released, for example because its User Defined Struct was edited."));
 		return false;
 	}
 
 	if (!InSelf->StructInstance)
 	{
-		PyUtil::SetPythonError(PyExc_Exception, Py_TYPE(InSelf), TEXT("Internal Error - StructInstance is null!"));
+		PyUtil::SetPythonError(PyExc_Exception, Py_TYPE(InSelf), TEXT("StructInstance is null! This struct value was released, for example because its User Defined Struct was edited."));
+		return false;
+	}
+
+	if (!PyUtil::IsWrappedValueMemoryValid((PyObject*)InSelf))
+	{
+		PyUtil::SetPythonError(PyExc_Exception, Py_TYPE(InSelf), TEXT("Struct is no longer valid as the object that owns it has been destroyed"));
+		return false;
+	}
+
+	if (!PyUtil::IsWrappedValueMemoryValid((PyObject*)InSelf))
+	{
+		PyUtil::SetPythonError(PyExc_Exception, Py_TYPE(InSelf), TEXT("Struct is no longer valid as the object that owns it has been destroyed"));
 		return false;
 	}
 
 	return true;
 }
 
+void FPyWrapperStruct::MarkCopySource(PyObject* InPyObject, const EPyWrapperStructCopySource InCopySource)
+{
+	if (InPyObject && PyObject_TypeCheck(InPyObject, &PyWrapperStructType))
+	{
+		((FPyWrapperStruct*)InPyObject)->CopySource = InCopySource;
+	}
+}
+
 FPyWrapperStruct* FPyWrapperStruct::CastPyObject(PyObject* InPyObject, FPyConversionResult* OutCastResult)
 {
 	SetOptionalPyConversionResult(FPyConversionResult::Failure(), OutCastResult);
 
-	if (PyObject_IsInstance(InPyObject, (PyObject*)&PyWrapperStructType) == 1)
+	if (PyObject_TypeCheck(InPyObject, &PyWrapperStructType))
 	{
+		if (!ValidateInternalState((FPyWrapperStruct*)InPyObject))
+		{
+			return nullptr;
+		}
+
 		SetOptionalPyConversionResult(FPyConversionResult::Success(), OutCastResult);
 
 		Py_INCREF(InPyObject);
@@ -235,12 +288,43 @@ FPyWrapperStruct* FPyWrapperStruct::CastPyObject(PyObject* InPyObject, PyTypeObj
 {
 	SetOptionalPyConversionResult(FPyConversionResult::Failure(), OutCastResult);
 
-	if (PyObject_IsInstance(InPyObject, (PyObject*)InType) == 1 && (InType == &PyWrapperStructType || PyObject_IsInstance(InPyObject, (PyObject*)&PyWrapperStructType) == 1))
+	if (PyObject_TypeCheck(InPyObject, InType) && (InType == &PyWrapperStructType || PyObject_TypeCheck(InPyObject, &PyWrapperStructType)))
 	{
+		if (!ValidateInternalState((FPyWrapperStruct*)InPyObject))
+		{
+			return nullptr;
+		}
+
 		SetOptionalPyConversionResult(Py_TYPE(InPyObject) == InType ? FPyConversionResult::Success() : FPyConversionResult::SuccessWithCoercion(), OutCastResult);
 
 		Py_INCREF(InPyObject);
 		return (FPyWrapperStruct*)InPyObject;
+	}
+
+	// Any struct (or None) can be stored in an FInstancedStruct
+	if (UE::Python::InstancedStruct::IsInstancedStructType(FPyWrapperStructMetaData::GetStruct(InType)))
+	{
+		if (FPyWrapperStruct* InstancedStruct = UE::Python::InstancedStruct::WrapValue(InPyObject, InType))
+		{
+			SetOptionalPyConversionResult(FPyConversionResult::SuccessWithCoercion(), OutCastResult);
+			return InstancedStruct;
+		}
+		if (PyErr_Occurred())
+		{
+			return nullptr;
+		}
+	}
+
+	// A native Python value (None, bool, int, float, str, bytes, Name, or a core struct) can be stored in an FVariant
+	if (UE::Python::Variant::IsVariantType(FPyWrapperStructMetaData::GetStruct(InType)))
+	{
+		if (FPyWrapperStruct* Variant = UE::Python::Variant::WrapValue(InPyObject, InType))
+		{
+			SetOptionalPyConversionResult(FPyConversionResult::SuccessWithCoercion(), OutCastResult);
+			return Variant;
+		}
+		// The generic sequence and mapping conversions below would build a variant from its raw members
+		return nullptr;
 	}
 
 	if (PyUtil::HasLength(InPyObject) && !PyUtil::IsMappingType(InPyObject))
@@ -258,10 +342,14 @@ FPyWrapperStruct* FPyWrapperStruct::CastPyObject(PyObject* InPyObject, PyTypeObj
 		}
 
 		// Don't allow conversion from sequences with more items than we have InitParams
-		const int32 SequenceLen = PyObject_Length(InPyObject);
+		const Py_ssize_t SequenceLen = PyObject_Length(InPyObject);
+		if (SequenceLen == -1)
+		{
+			return nullptr;
+		}
 		if (SequenceLen > StructMetaData->InitParams.Num())
 		{
-			PyUtil::SetPythonError(PyExc_Exception, NewStruct.Get(), *FString::Printf(TEXT("Struct has %d initialization parameters, but the given sequence had %d elements"), StructMetaData->InitParams.Num(), SequenceLen));
+			PyUtil::SetPythonError(PyExc_Exception, NewStruct.Get(), *FString::Printf(TEXT("Struct has %d initialization parameters, but the given sequence had %zd elements"), StructMetaData->InitParams.Num(), SequenceLen));
 			return nullptr;
 		}
 
@@ -282,12 +370,16 @@ FPyWrapperStruct* FPyWrapperStruct::CastPyObject(PyObject* InPyObject, PyTypeObj
 				}
 
 				const TArray<void*> NoArchetypeInsts;
-				const int Result = PyUtil::SetPropertyValue(NewStruct->ScriptStruct, NewStruct->StructInstance, SequenceItem, InitParam.ParamProp, InitParam.ParamName.GetData(), nullptr, 0, false, *PyUtil::GetErrorContext(NewStruct.Get()), NoArchetypeInsts);
+				const int Result = PyUtil::SetPropertyValue(NewStruct->ScriptStruct, NewStruct->StructInstance, SequenceItem, InitParam.ParamProp, InitParam.ParamName.GetData(), nullptr, 0, false, *PyUtil::GetErrorContext(NewStruct.Get()), NoArchetypeInsts, /*InOwnerObject*/nullptr, PyUtil::EPropertyWriteKind::Construct);
 				if (Result != 0)
 				{
 					return nullptr;
 				}
 			}
+		}
+		else
+		{
+			return nullptr;
 		}
 
 		SetOptionalPyConversionResult(FPyConversionResult::SuccessWithCoercion(), OutCastResult);
@@ -309,21 +401,25 @@ FPyWrapperStruct* FPyWrapperStruct::CastPyObject(PyObject* InPyObject, PyTypeObj
 		}
 
 		// Don't allow conversion from dicts with more items than we have InitParams
-		const int32 DictLen = PyObject_Length(InPyObject);
+		const Py_ssize_t DictLen = PyObject_Length(InPyObject);
+		if (DictLen == -1)
+		{
+			return nullptr;
+		}
 		if (DictLen > StructMetaData->InitParams.Num())
 		{
-			PyUtil::SetPythonError(PyExc_Exception, NewStruct.Get(), *FString::Printf(TEXT("Struct has %d initialization parameters, but the given dict had %d elements"), StructMetaData->InitParams.Num(), DictLen));
+			PyUtil::SetPythonError(PyExc_Exception, NewStruct.Get(), *FString::Printf(TEXT("Struct has %d initialization parameters, but the given dict had %zd elements"), StructMetaData->InitParams.Num(), DictLen));
 			return nullptr;
 		}
 
 		// Attempt to convert each matching entry in the dict to the corresponding struct entry
 		for (const PyGenUtil::FGeneratedWrappedMethodParameter& InitParam : StructMetaData->InitParams)
 		{
-			PyObject* MappingItem = PyMapping_GetItemString(InPyObject, (char*)InitParam.ParamName.GetData());
+			FPyObjectPtr MappingItem = FPyObjectPtr::StealReference(PyMapping_GetItemString(InPyObject, (char*)InitParam.ParamName.GetData()));
 			if (MappingItem)
 			{
 				TArray<void*> NoArchetypeInsts;
-				const int Result = PyUtil::SetPropertyValue(NewStruct->ScriptStruct, NewStruct->StructInstance, MappingItem, InitParam.ParamProp, InitParam.ParamName.GetData(), nullptr, 0, false, *PyUtil::GetErrorContext(NewStruct.Get()), NoArchetypeInsts);
+				const int Result = PyUtil::SetPropertyValue(NewStruct->ScriptStruct, NewStruct->StructInstance, MappingItem, InitParam.ParamProp, InitParam.ParamName.GetData(), nullptr, 0, false, *PyUtil::GetErrorContext(NewStruct.Get()), NoArchetypeInsts, /*InOwnerObject*/nullptr, PyUtil::EPropertyWriteKind::Construct);
 				if (Result != 0)
 				{
 					return nullptr;
@@ -331,6 +427,11 @@ FPyWrapperStruct* FPyWrapperStruct::CastPyObject(PyObject* InPyObject, PyTypeObj
 			}
 			else
 			{
+				// Allow a missing key. Its struct entry keeps the default value.
+				if (!PyErr_ExceptionMatches(PyExc_KeyError))
+				{
+					return nullptr;
+				}
 				// Clear the look-up error
 				PyErr_Clear();
 			}
@@ -354,6 +455,18 @@ int FPyWrapperStruct::MakeStruct(FPyWrapperStruct* InSelf, PyObject* InArgs, PyO
 	if (!StructMetaData)
 	{
 		return -1;
+	}
+
+	// FInstancedStruct's native make function is a CustomThunk that Python can't call
+	if (UE::Python::InstancedStruct::IsInstancedStructType(InSelf->ScriptStruct))
+	{
+		return UE::Python::InstancedStruct::Init(InSelf, InArgs, InKwds);
+	}
+
+	// FVariant has no reflected form of its value, so it is built from a native Python value
+	if (UE::Python::Variant::IsVariantType(InSelf->ScriptStruct))
+	{
+		return UE::Python::Variant::Init(InSelf, InArgs, InKwds);
 	}
 
 	// If this struct has a custom make function, use that rather than the generic version
@@ -381,9 +494,14 @@ int FPyWrapperStruct::MakeStruct(FPyWrapperStruct* InSelf, PyObject* InArgs, PyO
 		if (PyValue)
 		{
 			const PyGenUtil::FGeneratedWrappedMethodParameter& InitParam = StructMetaData->InitParams[ParamIndex];
-			if (!PyConversion::NativizeProperty_InContainer(PyValue, InitParam.ParamProp, InSelf->StructInstance, 0))
+			const FPyConversionResult ConversionResult = PyConversion::NativizeProperty_InContainer(PyValue, InitParam.ParamProp, InSelf->StructInstance, 0);
+			if (!ConversionResult)
 			{
-				PyUtil::SetPythonError(PyExc_TypeError, InSelf, *FString::Printf(TEXT("Failed to convert type '%s' to property '%s' (%s) for attribute '%s' on '%s'"), *PyUtil::GetFriendlyTypename(PyValue), *InitParam.ParamProp->GetName(), *InitParam.ParamProp->GetClass()->GetName(), UTF8_TO_TCHAR(InitParam.ParamName.GetData()), *InSelf->ScriptStruct->GetName()));
+				// An out-of-range value has already raised OverflowError
+				if (!ConversionResult.IsOutOfRange())
+				{
+					PyUtil::SetPythonError(PyExc_TypeError, InSelf, *FString::Printf(TEXT("Failed to convert type '%s' to property '%s' (%s) for attribute '%s' on '%s'"), *PyUtil::GetFriendlyTypename(PyValue), *InitParam.ParamProp->GetName(), *InitParam.ParamProp->GetClass()->GetName(), UTF8_TO_TCHAR(InitParam.ParamName.GetData()), *InSelf->ScriptStruct->GetName()));
+				}
 				return -1;
 			}
 		}
@@ -440,6 +558,39 @@ PyObject* FPyWrapperStruct::GetPropertyValue(FPyWrapperStruct* InSelf, const PyG
 	return PyGenUtil::GetPropertyValue(InSelf->ScriptStruct, InSelf->StructInstance, InPropDef, InPythonAttrName, (PyObject*)InSelf, *PyUtil::GetErrorContext(InSelf));
 }
 
+/**
+ * Get where the given struct was copied from, if it's a temporary copy (or is held by one) that nothing else references, so a change made to it would be lost (eg, 'foo[0].bar = x').
+ * The struct being changed must be a unique temporary (eg, only referenced by the Python evaluation stack), and each struct that holds it (if any) must only be referenced by the struct it holds.
+ */
+static EPyWrapperStructCopySource GetTemporaryCopySource(FPyWrapperStruct* InSelf)
+{
+#if PY_MAJOR_VERSION >= 3 && PY_MINOR_VERSION >= 14
+	// The interpreter may borrow the references it loads onto the evaluation stack, so a reference count of 1 doesn't mean that nothing else references it
+	const bool bIsUniqueTemporary = PyUnstable_Object_IsUniqueReferencedTemporary((PyObject*)InSelf) != 0;
+#else	// PY_MAJOR_VERSION >= 3 && PY_MINOR_VERSION >= 14
+	const bool bIsUniqueTemporary = Py_REFCNT(InSelf) == 1;
+#endif	// PY_MAJOR_VERSION >= 3 && PY_MINOR_VERSION >= 14
+	if (!bIsUniqueTemporary)
+	{
+		return EPyWrapperStructCopySource::None;
+	}
+
+	for (FPyWrapperStruct* Struct = InSelf; Struct;)
+	{
+		if (Struct->CopySource != EPyWrapperStructCopySource::None)
+		{
+			return Struct->CopySource;
+		}
+
+		// A struct held by a temporary copy (eg, 'foo[0].inner.bar = x') keeps that copy alive, and is the only thing referencing it
+		PyObject* OwnerPyObject = Struct->OwnerContext.GetOwnerObject();
+		const bool bOwnerIsTemporaryStruct = OwnerPyObject && PyObject_TypeCheck(OwnerPyObject, &PyWrapperStructType) && Py_REFCNT(OwnerPyObject) == 1;
+		Struct = bOwnerIsTemporaryStruct ? (FPyWrapperStruct*)OwnerPyObject : nullptr;
+	}
+
+	return EPyWrapperStructCopySource::None;
+}
+
 int FPyWrapperStruct::SetPropertyValue(FPyWrapperStruct* InSelf, PyObject* InValue, const PyGenUtil::FGeneratedWrappedProperty& InPropDef, const char* InPythonAttrName, const EPropertyAccessChangeNotifyMode InNotifyMode, const uint64 InReadOnlyFlags)
 {
 	if (!ValidateInternalState(InSelf))
@@ -447,16 +598,31 @@ int FPyWrapperStruct::SetPropertyValue(FPyWrapperStruct* InSelf, PyObject* InVal
 		return -1;
 	}
 
-	// Structs are not a template by default (for standalone structs)
-	bool OwnerIsTemplate = false;
-	if (const UObject* OwnerObject = PyUtil::GetOwnerObject((PyObject*)InSelf))
+	// The change would be lost, which is almost certainly a mistake (eg, expecting 'foo[0].bar = x' to change the element of 'foo')
+	switch (GetTemporaryCopySource(InSelf))
 	{
-		OwnerIsTemplate = PropertyAccessUtil::IsObjectTemplate(OwnerObject);
+	case EPyWrapperStructCopySource::ContainerElement:
+		PyUtil::SetPythonError(PyExc_RuntimeError, InSelf, *FString::Printf(TEXT("Cannot set '%s' on a temporary value as the change would be lost. Use the edit or modify method of the container to edit the element, or copy the element into a variable and then assign it back into the container."), UTF8_TO_TCHAR(InPythonAttrName)));
+		return -1;
+
+	case EPyWrapperStructCopySource::OptionalValue:
+		PyUtil::SetPythonError(PyExc_RuntimeError, InSelf, *FString::Printf(TEXT("Cannot set '%s' on a temporary value as the change would be lost. Use the edit_property or modify_property method of its owner to edit the value, or copy the value into a variable and then set it back on its owner."), UTF8_TO_TCHAR(InPythonAttrName)));
+		return -1;
+
+	default:
+		break;
 	}
+
+	// Structs are not a template by default (for standalone structs). A struct reached through an
+	// object's property chain resolves to that object; passing it lets the gate consult the owner's
+	// CanEditChange, which struct data alone cannot reach. The rest of the gate still evaluates against
+	// the struct, so this is not identical to a write made directly on the object.
+	const UObject* OwnerObject = PyUtil::GetOwnerObject((PyObject*)InSelf);
+	const bool bOwnerIsTemplate = OwnerObject && PropertyAccessUtil::IsObjectTemplate(OwnerObject);
 
 	const TUniquePtr<FPropertyAccessChangeNotify> ChangeNotify = FPyWrapperOwnerContext((PyObject*)InSelf, InPropDef.Prop).BuildChangeNotify(InNotifyMode);
 	const TArray<void*> NoArchetypeInsts;
-	return PyGenUtil::SetPropertyValue(InSelf->ScriptStruct, InSelf->StructInstance, InValue, InPropDef, InPythonAttrName, ChangeNotify.Get(), InReadOnlyFlags, OwnerIsTemplate, *PyUtil::GetErrorContext(InSelf), NoArchetypeInsts);
+	return PyGenUtil::SetPropertyValue(InSelf->ScriptStruct, InSelf->StructInstance, InValue, InPropDef, InPythonAttrName, ChangeNotify.Get(), InReadOnlyFlags, bOwnerIsTemplate, *PyUtil::GetErrorContext(InSelf), NoArchetypeInsts, OwnerObject);
 }
 
 int FPyWrapperStruct::CallMakeFunction_Impl(FPyWrapperStruct* InSelf, PyObject* InArgs, PyObject* InKwds, const PyGenUtil::FGeneratedWrappedFunction& InFuncDef)
@@ -544,10 +710,17 @@ PyObject* FPyWrapperStruct::CallBreakFunction_Impl(FPyWrapperStruct* InSelf, con
 	Py_RETURN_NONE;
 }
 
-PyObject* FPyWrapperStruct::CallDynamicFunction_Impl(FPyWrapperStruct* InSelf, PyObject* InArgs, PyObject* InKwds, const PyGenUtil::FGeneratedWrappedFunction& InFuncDef, const PyGenUtil::FGeneratedWrappedMethodParameter& InSelfParam, const PyGenUtil::FGeneratedWrappedMethodParameter& InSelfReturn, const char* InPythonFuncName)
+PyObject* FPyWrapperStruct::CallDynamicFunction_Impl(FPyWrapperStruct* InSelf, PyObject* InArgs, PyObject* InKwds, const PyGenUtil::FGeneratedWrappedFunction& InFuncDef, const PyGenUtil::FGeneratedWrappedMethodParameter& InSelfParam, const PyGenUtil::FGeneratedWrappedMethodParameter& InSelfReturn, const bool bInNotifyOwner, const char* InPythonFuncName)
 {
 	TArray<PyObject*> Params;
 	if ((InArgs || InKwds) && !PyGenUtil::ParseMethodParameters(InArgs, InKwds, InFuncDef.InputParams, InPythonFuncName, Params))
+	{
+		return nullptr;
+	}
+
+	// A method that notifies the owner of its change is checked as setting the property that holds the struct would be (eg, it can't be read-only, or refused by CanEditChange)
+	// A copy (eg, the value of an element editor) is checked when it's written back
+	if (bInNotifyOwner && !InSelf->bOwnsStructInstance && !PyUtil::ValidateCanEditOwnerProperty(InSelf->OwnerContext, *PyUtil::GetErrorContext(InSelf)))
 	{
 		return nullptr;
 	}
@@ -593,11 +766,20 @@ PyObject* FPyWrapperStruct::CallDynamicFunction_Impl(FPyWrapperStruct* InSelf, P
 		{
 			return nullptr;
 		}
-		if (InSelfReturn.ParamProp && ensureAlways(CastField<FStructProperty>(InSelfReturn.ParamProp) && CastFieldChecked<const FStructProperty>(InSelfReturn.ParamProp)->Struct->IsChildOf(InSelf->ScriptStruct)))
+		if (InSelfReturn.ParamProp && ensureAlways(CastField<FStructProperty>(InSelfReturn.ParamProp) && InSelf->ScriptStruct->IsChildOf(CastFieldChecked<const FStructProperty>(InSelfReturn.ParamProp)->Struct)))
 		{
 			// Copy the 'self' return value back onto ourself
+			// A method declared on a parent struct only writes back the parent's part
+			// If asked, the object that owns us is notified around the write, as it would be for setting a property (this does nothing if we're a copy, or have no owner that is an object)
+			TUniquePtr<FPropertyAccessChangeNotify> ChangeNotify;
+			if (bInNotifyOwner && !InSelf->bOwnsStructInstance)
+			{
+				ChangeNotify = InSelf->OwnerContext.BuildChangeNotify(EPropertyAccessChangeNotifyMode::Default);
+			}
+			PropertyAccessUtil::EmitPreChangeNotify(ChangeNotify.Get(), /*InIdenticalValue*/ false);
 			const void* SelfReturnInstance = InSelfReturn.ParamProp->ContainerPtrToValuePtr<void>(FuncParams.GetMemory());
-			InSelf->ScriptStruct->CopyScriptStruct(InSelf->StructInstance, SelfReturnInstance);
+			CastFieldChecked<const FStructProperty>(InSelfReturn.ParamProp)->Struct->CopyScriptStruct(InSelf->StructInstance, SelfReturnInstance);
+			PropertyAccessUtil::EmitPostChangeNotify(ChangeNotify.Get(), /*InIdenticalValue*/ false);
 		}
 		return PyGenUtil::PackReturnValues(FuncParams.GetMemory(), InFuncDef.OutputParams, *ErrorCtxt, *FString::Printf(TEXT("function '%s.%s' on '%s'"), *Class->GetName(), *InFuncDef.Func->GetName(), *Obj->GetName()));
 	}
@@ -613,7 +795,7 @@ PyObject* FPyWrapperStruct::CallDynamicMethodNoArgs_Impl(FPyWrapperStruct* InSel
 	}
 
 	const PyGenUtil::FGeneratedWrappedDynamicMethod* Closure = (PyGenUtil::FGeneratedWrappedDynamicMethod*)InClosure;
-	return CallDynamicFunction_Impl(InSelf, nullptr, nullptr, Closure->MethodFunc, Closure->SelfParam, Closure->SelfReturn, Closure->MethodName.GetData());
+	return CallDynamicFunction_Impl(InSelf, nullptr, nullptr, Closure->MethodFunc, Closure->SelfParam, Closure->SelfReturn, Closure->bNotifyOwner, Closure->MethodName.GetData());
 }
 
 PyObject* FPyWrapperStruct::CallDynamicMethodWithArgs_Impl(FPyWrapperStruct* InSelf, PyObject* InArgs, PyObject* InKwds, void* InClosure)
@@ -624,7 +806,7 @@ PyObject* FPyWrapperStruct::CallDynamicMethodWithArgs_Impl(FPyWrapperStruct* InS
 	}
 
 	const PyGenUtil::FGeneratedWrappedDynamicMethod* Closure = (PyGenUtil::FGeneratedWrappedDynamicMethod*)InClosure;
-	return CallDynamicFunction_Impl(InSelf, InArgs, InKwds, Closure->MethodFunc, Closure->SelfParam, Closure->SelfReturn, Closure->MethodName.GetData());
+	return CallDynamicFunction_Impl(InSelf, InArgs, InKwds, Closure->MethodFunc, Closure->SelfParam, Closure->SelfReturn, Closure->bNotifyOwner, Closure->MethodName.GetData());
 }
 
 PyObject* FPyWrapperStruct::CallOperatorFunction_Impl(FPyWrapperStruct* InSelf, PyObject* InRHS, const PyGenUtil::FGeneratedWrappedOperatorFunction& InOpFunc, const TOptional<EPyConversionResultState> InRequiredConversionResult, FPyConversionResult* OutRHSConversionResult)
@@ -668,11 +850,12 @@ PyObject* FPyWrapperStruct::CallOperatorFunction_Impl(FPyWrapperStruct* InSelf, 
 		PyObject* ReturnPyObj = nullptr;
 		if (InOpFunc.SelfReturn.ParamProp)
 		{
-			if (ensureAlways(CastField<FStructProperty>(InOpFunc.SelfReturn.ParamProp) && CastFieldChecked<const FStructProperty>(InOpFunc.SelfReturn.ParamProp)->Struct->IsChildOf(InSelf->ScriptStruct)))
+			if (ensureAlways(CastField<FStructProperty>(InOpFunc.SelfReturn.ParamProp) && InSelf->ScriptStruct->IsChildOf(CastFieldChecked<const FStructProperty>(InOpFunc.SelfReturn.ParamProp)->Struct)))
 			{
 				// Copy the 'self' return value back onto ourself
+				// An operator declared on a parent struct only writes back the parent's part
 				const void* SelfReturnInstance = InOpFunc.SelfReturn.ParamProp->ContainerPtrToValuePtr<void>(FuncParams.GetMemory());
-				InSelf->ScriptStruct->CopyScriptStruct(InSelf->StructInstance, SelfReturnInstance);
+				CastFieldChecked<const FStructProperty>(InOpFunc.SelfReturn.ParamProp)->Struct->CopyScriptStruct(InSelf->StructInstance, SelfReturnInstance);
 			}
 
 			Py_INCREF(InSelf);
@@ -768,14 +951,102 @@ PyObject* FPyWrapperStruct::CallOperator_Impl(FPyWrapperStruct* InSelf, PyObject
 PyObject* FPyWrapperStruct::Getter_Impl(FPyWrapperStruct* InSelf, void* InClosure)
 {
 	const PyGenUtil::FGeneratedWrappedGetSet* Closure = (PyGenUtil::FGeneratedWrappedGetSet*)InClosure;
+	if (!Closure->Prop.Prop)
+	{
+		PyUtil::SetPythonError(PyExc_RuntimeError, InSelf, *FString::Printf(TEXT("Property '%s' was invalidated by its type being rebuilt. You must refresh this reference from its original source before using it"), UTF8_TO_TCHAR(Closure->GetSetName.GetData())));
+		return nullptr;
+	}
+
 	return GetPropertyValue(InSelf, Closure->Prop, Closure->GetSetName.GetData());
 }
 
 int FPyWrapperStruct::Setter_Impl(FPyWrapperStruct* InSelf, PyObject* InValue, void* InClosure)
 {
 	const PyGenUtil::FGeneratedWrappedGetSet* Closure = (PyGenUtil::FGeneratedWrappedGetSet*)InClosure;
+	if (!Closure->Prop.Prop)
+	{
+		PyUtil::SetPythonError(PyExc_RuntimeError, InSelf, *FString::Printf(TEXT("Property '%s' was invalidated by its type being rebuilt. You must refresh this reference from its original source before using it"), UTF8_TO_TCHAR(Closure->GetSetName.GetData())));
+		return -1;
+	}
+
+#if WITH_EDITOR
+	// When editor property access is enforced, 'foo.bar = 5' behaves as 'foo.set_editor_property("bar", 5)'
+	if (PyUtil::ShouldEnforceEditorPropertyAccess())
+	{
+		return SetPropertyValue(InSelf, InValue, Closure->Prop, Closure->GetSetName.GetData(), EPropertyAccessChangeNotifyMode::Default, PropertyAccessUtil::EditorReadOnlyFlags);
+	}
+#endif	// WITH_EDITOR
+
 	return SetPropertyValue(InSelf, InValue, Closure->Prop, Closure->GetSetName.GetData());
 }
+
+static PyGenUtil::FGeneratedWrappedProperty FindEditorPropertyImpl(FPyWrapperStruct* InSelf, const FName InPythonPropName)
+{
+	PyGenUtil::FGeneratedWrappedProperty WrappedPropDef;
+
+	const FName ResolvedName = FPyWrapperStructMetaData::ResolvePropertyName(InSelf, InPythonPropName);
+	const FProperty* ResolvedProp = InSelf->ScriptStruct->FindPropertyByName(ResolvedName);
+	if (!ResolvedProp)
+	{
+		ResolvedProp = InSelf->ScriptStruct->CustomFindProperty(ResolvedName);
+	}
+	// A property that is marked as not to be exported to Python isn't found by name either
+	if (!ResolvedProp || ResolvedProp->HasMetaData(PyGenUtil::ScriptNoExportMetaDataKey))
+	{
+		PyUtil::SetPythonError(PyExc_Exception, InSelf, *FString::Printf(TEXT("Failed to find property '%s' for attribute '%s' on '%s'"), *ResolvedName.ToString(), *InPythonPropName.ToString(), *InSelf->ScriptStruct->GetName()));
+		return WrappedPropDef;
+	}
+
+	TOptional<FString> PropDeprecationMessage;
+	{
+		FString PropDeprecationMessageStr;
+		if (FPyWrapperStructMetaData::IsPropertyDeprecated(InSelf, InPythonPropName, &PropDeprecationMessageStr))
+		{
+			PropDeprecationMessage = MoveTemp(PropDeprecationMessageStr);
+		}
+	}
+
+	if (PropDeprecationMessage.IsSet())
+	{
+		WrappedPropDef.SetProperty(ResolvedProp, PyGenUtil::FGeneratedWrappedProperty::SPF_None);
+		WrappedPropDef.DeprecationMessage = MoveTemp(PropDeprecationMessage);
+	}
+	else
+	{
+		WrappedPropDef.SetProperty(ResolvedProp);
+	}
+
+	return WrappedPropDef;
+}
+
+/** Traits for editing the properties of a wrapped struct via 'edit_property' and 'modify_property' */
+struct FPyWrapperStructPropertyEditorTraits : public TPyWrapperPropertyEditorTraits<FPyWrapperStruct, FPyWrapperStructPropertyEditorTraits>
+{
+	static PyTypeObject* GetEditorType()
+	{
+		return &PyWrapperStructPropertyEditorType;
+	}
+
+	static PyGenUtil::FGeneratedWrappedProperty FindProperty(FPyWrapperStruct* InInstance, const FName InName)
+	{
+		return FindEditorPropertyImpl(InInstance, InName);
+	}
+
+	static const UStruct* GetPropertyOwnerStruct(FPyWrapperStruct* InInstance, const FProperty* InProp)
+	{
+		return InInstance->ScriptStruct;
+	}
+
+	static void* GetPropertyContainerPtr(FPyWrapperStruct* InInstance, const FProperty* InProp, const bool bInCreate)
+	{
+		return InInstance->StructInstance;
+	}
+};
+
+/** Context manager used to edit a property of a wrapped struct */
+typedef TPyWrapperElementEditor<FPyWrapperStruct, FPyWrapperStructPropertyEditorTraits> FPyWrapperStructPropertyEditor;
+
+PyTypeObject PyWrapperStructPropertyEditorType = InitializePyWrapperElementEditorType<FPyWrapperStruct, FPyWrapperStructPropertyEditorTraits>("StructPropertyEditor", "Type for all Unreal exposed struct property editors");
 
 PyTypeObject InitializePyWrapperStructType()
 {
@@ -837,7 +1108,33 @@ PyTypeObject InitializePyWrapperStructType()
 				return PyGenUtil::EGeneratedWrappedOperatorType::Equal;
 			};
 
-			return FPyWrapperStruct::CallOperator_Impl(InSelf, InOther, PythonCmpOpToWrapperOp());
+			PyObject* PyResult = FPyWrapperStruct::CallOperator_Impl(InSelf, InOther, PythonCmpOpToWrapperOp());
+
+			// In the absence of a registered (in)equality ScriptOperator, Python falls back to object identity,
+			// leading to equal copies comparing unequal, even when they hash equal. WithIdentical(ViaEquality)
+			// is an opt-in trait asserting C++ defines value equality semantics, which CompareScriptStruct uses.
+			// Otherwise, it resorts to field iteration; correct for UserDefinedStructs, but risks missing relevant
+			// unreflected members for native structs. For that reason, we prefer to keep the false inequality of
+			// object identity, as opposed to risking the more surprising false equality of incomplete comparison.
+			const bool bHasValueEquality = (InSelf->ScriptStruct->StructFlags & STRUCT_IdenticalNative) || InSelf->ScriptStruct->IsA<UUserDefinedStruct>();
+			if (PyResult == Py_NotImplemented && (InOp == Py_EQ || InOp == Py_NE) && bHasValueEquality && PyObject_TypeCheck(InOther, &PyWrapperStructType))
+			{
+				FPyWrapperStruct* PyOther = (FPyWrapperStruct*)InOther;
+				if (!FPyWrapperStruct::ValidateInternalState(PyOther))
+				{
+					Py_DECREF(PyResult);
+					return nullptr;
+				}
+
+				if (PyOther->ScriptStruct == InSelf->ScriptStruct)
+				{
+					Py_DECREF(PyResult);
+					const bool bIsEqual = InSelf->ScriptStruct->CompareScriptStruct(InSelf->StructInstance, PyOther->StructInstance, PPF_None);
+					return PyBool_FromLong(bIsEqual == (InOp == Py_EQ));
+				}
+			}
+
+			return PyResult;
 		}
 
 		static PyUtil::FPyHashType Hash(FPyWrapperStruct* InSelf)
@@ -980,15 +1277,26 @@ PyTypeObject InitializePyWrapperStructType()
 			}
 			check(PyObj);
 
+			// Assigning overwrites the struct on its owner, if it has one, so is a write to the property that holds it
+			PYUTIL_BEGIN_CONTAINER_WRITE(WriteScope, InSelf, PyUtil::FWriteScope::EContainerWrite::Store, nullptr)
+
 			FPyWrapperStructPtr PyStruct = FPyWrapperStructPtr::StealReference(FPyWrapperStruct::CastPyObject(PyObj, Py_TYPE(InSelf)));
 			if (!PyStruct)
 			{
 				PyUtil::SetPythonError(PyExc_TypeError, InSelf, *FString::Printf(TEXT("Cannot cast type '%s' to '%s'"), *PyUtil::GetFriendlyTypename(PyObj), *PyUtil::GetFriendlyTypename(InSelf)));
+				WriteScope.RaiseIfDenied(InSelf);
 				return nullptr;
 			}
 
 			if (PyStruct && ensureAlways(PyStruct->ScriptStruct->IsChildOf(InSelf->ScriptStruct)))
 			{
+				// The struct is copied as a whole, rather than converted one reference at a time
+				if (!PyUtil::FWriteScope::PassesStructChecks(InSelf->ScriptStruct, PyStruct->StructInstance))
+				{
+					WriteScope.RaiseIfDenied(InSelf);
+					return nullptr;
+				}
+
 				InSelf->ScriptStruct->CopyScriptStruct(InSelf->StructInstance, PyStruct->StructInstance);
 			}
 
@@ -1018,44 +1326,6 @@ PyTypeObject InitializePyWrapperStructType()
 		static PyObject* ToDict(FPyWrapperStruct* InSelf)
 		{
 			return FPyWrapperStruct::BreakStruct(InSelf);
-		}
-
-		static PyGenUtil::FGeneratedWrappedProperty FindEditorPropertyImpl(FPyWrapperStruct* InSelf, const FName InPythonPropName)
-		{
-			PyGenUtil::FGeneratedWrappedProperty WrappedPropDef;
-
-			const FName ResolvedName = FPyWrapperStructMetaData::ResolvePropertyName(InSelf, InPythonPropName);
-			const FProperty* ResolvedProp = InSelf->ScriptStruct->FindPropertyByName(ResolvedName);
-			if (!ResolvedProp)
-			{
-				ResolvedProp = InSelf->ScriptStruct->CustomFindProperty(ResolvedName);
-			}
-			if (!ResolvedProp)
-			{
-				PyUtil::SetPythonError(PyExc_Exception, InSelf, *FString::Printf(TEXT("Failed to find property '%s' for attribute '%s' on '%s'"), *ResolvedName.ToString(), *InPythonPropName.ToString(), *InSelf->ScriptStruct->GetName()));
-				return WrappedPropDef;
-			}
-
-			TOptional<FString> PropDeprecationMessage;
-			{
-				FString PropDeprecationMessageStr;
-				if (FPyWrapperStructMetaData::IsPropertyDeprecated(InSelf, InPythonPropName, &PropDeprecationMessageStr))
-				{
-					PropDeprecationMessage = MoveTemp(PropDeprecationMessageStr);
-				}
-			}
-
-			if (PropDeprecationMessage.IsSet())
-			{
-				WrappedPropDef.SetProperty(ResolvedProp, PyGenUtil::FGeneratedWrappedProperty::SPF_None);
-				WrappedPropDef.DeprecationMessage = MoveTemp(PropDeprecationMessage);
-			}
-			else
-			{
-				WrappedPropDef.SetProperty(ResolvedProp);
-			}
-
-			return WrappedPropDef;
 		}
 
 		static PyObject* GetEditorProperty(FPyWrapperStruct* InSelf, PyObject* InArgs, PyObject* InKwds)
@@ -1113,12 +1383,9 @@ PyTypeObject InitializePyWrapperStructType()
 				return nullptr;
 			}
 
-			static const UEnum* PropertyAccessChangeNotifyModeEnum = FindObjectChecked<UEnum>(nullptr, TEXT("/Script/CoreUObject.EPropertyAccessChangeNotifyMode"));
-
 			EPropertyAccessChangeNotifyMode NotifyMode = EPropertyAccessChangeNotifyMode::Default;
-			if (PyNotifyModeObj && !PyConversion::NativizeEnumEntry(PyNotifyModeObj, PropertyAccessChangeNotifyModeEnum, NotifyMode))
+			if (!PyWrapperElementEditorUtil::ParseNotifyMode((PyObject*)InSelf, PyNotifyModeObj, NotifyMode))
 			{
-				PyUtil::SetPythonError(PyExc_TypeError, InSelf, *FString::Printf(TEXT("Failed to convert 'notify_mode' (%s) to 'PropertyAccessChangeNotifyMode'"), *PyUtil::GetFriendlyTypename(PyNotifyModeObj)));
 				return nullptr;
 			}
 
@@ -1196,7 +1463,8 @@ PyTypeObject InitializePyWrapperStructType()
 
 			// At this point we know that every property we were asked to set was found, but not that the values are going to be compatible
 			// Checking value coercion is tricky without actually doing the conversion, so we'll assume that this point that we need to do the change notifies
-			UObject* OwnerObjectInstance = InSelf->OwnerContext.FindChangeNotifyObject();
+			// Edits to a copy (eg, made by an element editor) must not notify its owner; that happens when the copy is written back
+			UObject* OwnerObjectInstance = InSelf->bOwnsStructInstance ? nullptr : InSelf->OwnerContext.FindChangeNotifyObject();
 			if (OwnerObjectInstance)
 			{
 				OwnerObjectInstance->PreEditChange(nullptr);
@@ -1290,7 +1558,12 @@ PyTypeObject InitializePyWrapperStructType()
 
 			FErrorPipe ErrorPipe(InSelf);
 			InSelf->ScriptStruct->ImportText(*TextToImport, InSelf->StructInstance, nullptr, PPF_None, &ErrorPipe, InSelf->ScriptStruct->GetName());
-			return PyConversion::Pythonize(ErrorPipe.NumErrors == 0);
+			if (ErrorPipe.NumErrors > 0)
+			{
+				// The first error is already set as the Python exception, so a result can't also be returned
+				return nullptr;
+			}
+			return PyConversion::Pythonize(true);
 		}
 	};
 
@@ -1307,6 +1580,8 @@ PyTypeObject InitializePyWrapperStructType()
 		{ "get_editor_property", PyCFunctionCast(&FMethods::GetEditorProperty), METH_VARARGS | METH_KEYWORDS, "get_editor_property(self, name: Union[Name, str]) -> object -- get the value of any property visible to the editor" },
 		{ "set_editor_property", PyCFunctionCast(&FMethods::SetEditorProperty), METH_VARARGS | METH_KEYWORDS, "set_editor_property(self, name: Union[Name, str], value: object, notify_mode: PropertyAccessChangeNotifyMode=PropertyAccessChangeNotifyMode.DEFAULT) -> None -- set the value of any property visible to the editor, ensuring that the pre/post change notifications are called" },
 		{ "set_editor_properties", PyCFunctionCast(&FMethods::SetEditorProperties), METH_VARARGS, "set_editor_properties(self, properties: Mapping[str, object]) -> None -- set the value of any properties visible to the editor (from a name->value dict), ensuring that the pre/post change notifications are called" },
+		{ "edit_property", PyCFunctionCast(&FPyWrapperStructPropertyEditor::Edit), METH_VARARGS | METH_KEYWORDS, "edit_property(self, name: Union[Name, str], notify_mode: PropertyAccessChangeNotifyMode = PropertyAccessChangeNotifyMode.DEFAULT) -> ContextManager[Any] -- get a context manager that binds an editor for the given property of this Unreal struct (as for get_editor_property), whose 'value' attribute is a copy that's written back when the 'with' block exits without raising (as for set_editor_property, with edits made to the copy validated against this Unreal struct), emitting change notifications according to notify_mode (by default, only if the value changed) (raises RuntimeError and discards the edit if the property was changed since the editor was created)" },
+		{ "modify_property", PyCFunctionCast(&FPyWrapperStructPropertyEditor::Modify), METH_VARARGS | METH_KEYWORDS, "modify_property(self, name: Union[Name, str], func: Callable[[Any], None], notify_mode: PropertyAccessChangeNotifyMode = PropertyAccessChangeNotifyMode.DEFAULT) -> None -- call func with an editor whose 'value' attribute is a copy of the given property of this Unreal struct (as for get_editor_property), and write it back if func doesn't raise (as for set_editor_property, with edits made to the copy validated against this Unreal struct), emitting change notifications according to notify_mode (by default, only if the value changed) (raises RuntimeError and discards the edit if the property was changed since the editor was created)" },
 		{ "export_text", PyCFunctionCast(&FMethods::ExportToText), METH_NOARGS, "export_text(self) -> str -- exports the content of the Unreal struct of this type" },
 		{ "import_text", PyCFunctionCast(&FMethods::ImportFromText), METH_VARARGS | METH_KEYWORDS, "import_text(self, content: str) -> bool -- imports the provided string into the Unreal struct" },
 		{ nullptr, nullptr, 0, nullptr }
@@ -1376,9 +1651,21 @@ void FPyWrapperStructMetaData::AddTypeReferencedObjects(FReferenceCollector& Col
 void FPyWrapperStructMetaData::AddInstanceReferencedObjects(FPyWrapperBase* Instance, FReferenceCollector& Collector)
 {
 	FPyWrapperStruct* Self = static_cast<FPyWrapperStruct*>(Instance);
-	
+
+	// If the struct is being purged then an owned value can't outlive it, so destroy it (while the struct is still valid) and invalidate this wrapper
+	if (Self->ScriptStruct && Self->StructInstance && Self->bOwnsStructInstance)
+	{
+		TObjectPtr<UObject> ScriptStructObject = Self->ScriptStruct;
+		Collector.AddReferencedObject(ScriptStructObject);
+		if (ScriptStructObject != Self->ScriptStruct)
+		{
+			FPyWrapperStruct::InvalidateOwnedInstance(Self);
+			return;
+		}
+	}
+
 	Collector.AddReferencedObject(Self->ScriptStruct);
-	if (Self->ScriptStruct && Self->StructInstance && !Self->OwnerContext.HasOwner())
+	if (Self->ScriptStruct && Self->StructInstance && Self->bOwnsStructInstance)
 	{
 		FPyReferenceCollector::AddReferencedObjectsFromStruct(Collector, Self->ScriptStruct, Self->StructInstance);
 	}
@@ -1773,14 +2060,14 @@ UPythonGeneratedStruct* UPythonGeneratedStruct::GenerateStruct(PyTypeObject* InP
 		{
 			const FString FieldName = PyUtil::PyObjectToUEString(FieldKey);
 
-			if (PyObject_IsInstance(FieldValue, (PyObject*)&PyUValueDefType) == 1)
+			if (PyObject_TypeCheck(FieldValue, &PyUValueDefType))
 			{
 				// Values are not supported on structs
 				PyUtil::SetPythonError(PyExc_Exception, InPyType, TEXT("Structs do not support values"));
 				return nullptr;
 			}
 
-			if (PyObject_IsInstance(FieldValue, (PyObject*)&PyFPropertyDefType) == 1)
+			if (PyObject_TypeCheck(FieldValue, &PyFPropertyDefType))
 			{
 				FPyFPropertyDef* PyPropDef = (FPyFPropertyDef*)FieldValue;
 				if (!PythonStructBuilder.CreatePropertyFromDefinition(FieldName, PyPropDef))
@@ -1789,7 +2076,7 @@ UPythonGeneratedStruct* UPythonGeneratedStruct::GenerateStruct(PyTypeObject* InP
 				}
 			}
 
-			if (PyObject_IsInstance(FieldValue, (PyObject*)&PyUFunctionDefType) == 1)
+			if (PyObject_TypeCheck(FieldValue, &PyUFunctionDefType))
 			{
 				// Functions are not supported on structs
 				PyUtil::SetPythonError(PyExc_Exception, InPyType, TEXT("Structs do not support methods"));

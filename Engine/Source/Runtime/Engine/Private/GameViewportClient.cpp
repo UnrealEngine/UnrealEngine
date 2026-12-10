@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Engine/GameViewportClient.h"
 #include "Engine/GameInstance.h"
@@ -23,7 +24,6 @@
 #include "StateStreamDebugRenderer.h"
 #include "UObject/UObjectIterator.h"
 #include "UObject/Package.h"
-#include "Particles/ParticleSystemComponent.h"
 #include "Engine/NetDriver.h"
 #include "UnrealEngine.h"
 #include "EngineUtils.h"
@@ -68,6 +68,7 @@
 #include "GlobalRenderResources.h"
 #include "ShaderCore.h"
 #include "StereoRenderUtils.h"
+#include "RenderUtils.h"
 
 #if WITH_EDITOR
 #include "Settings/LevelEditorPlaySettings.h"
@@ -1044,21 +1045,22 @@ void UGameViewportClient::MouseLeave(FViewport* InViewport)
 {
 	Super::MouseLeave(InViewport);
 
+	FSlateApplication& SlateApp = FSlateApplication::Get();
+
 	if (InViewport && GetUseMouseForTouch())
 	{
 		// Only send the touch end event if we're not drag/dropping, as that will end the drag/drop operation.
-		if ( !FSlateApplication::Get().IsDragDropping() )
+		if ( !SlateApp.IsDragDropping() )
 		{
-			FIntPoint LastViewportCursorPos;
-			InViewport->GetMousePos(LastViewportCursorPos, false);
-
 			if (FPlatformMisc::DesktopTouchScreen())
 			{
 				TSharedPtr<class SViewport> ViewportWidget = GetGameViewportWidget();
 				if (ViewportWidget.IsValid() && !ViewportWidget->HasFocusedDescendants())
 				{
+					FIntPoint LastViewportCursorPos;
+					InViewport->GetMousePos(LastViewportCursorPos, false);
 					FVector2D CursorPos(LastViewportCursorPos.X, LastViewportCursorPos.Y);
-					FSlateApplication::Get().SetGameIsFakingTouchEvents(false, &CursorPos);
+					SlateApp.SetGameIsFakingTouchEvents(false, &CursorPos);
 				}
 			}
 		}
@@ -1069,7 +1071,7 @@ void UGameViewportClient::MouseLeave(FViewport* InViewport)
 	// NOTE: Only do this in editor builds where the editor is running.
 	// We don't care about bothering to clear them otherwise, and it may negatively impact
 	// things like drag/drop, since those would 'leave' the viewport.
-	if ( !FSlateApplication::Get().IsDragDropping() )
+	if ( !SlateApp.IsDragDropping() )
 	{
 		bIsMouseOverClient = false;
 		ResetHardwareCursorStates();
@@ -2656,11 +2658,6 @@ void UGameViewportClient::LostFocus(FViewport* InViewport)
 
 void UGameViewportClient::ReceivedFocus(FViewport* InViewport)
 {
-	if (FPlatformMisc::DesktopTouchScreen() && GetUseMouseForTouch() && GetGameViewport() && !GetGameViewport()->GetPlayInEditorIsSimulate())
-	{
-		FSlateApplication::Get().SetGameIsFakingTouchEvents(true);
-	}
-
 	if (GEngine && GEngine->GetAudioDeviceManager())
 	{
 		GEngine->GetAudioDeviceManager()->SetActiveDevice(AudioDevice.GetDeviceID());
@@ -4316,21 +4313,18 @@ bool UGameViewportClient::HandleBugScreenshotCommand( const TCHAR* Cmd, FOutputD
 	return RequestBugScreenShot(Cmd, false);
 }
 
+FOnKillParticlesRequested& UGameViewportClient::OnKillParticlesRequested()
+{
+	static FOnKillParticlesRequested Delegate;
+	return Delegate;
+}
+
 bool UGameViewportClient::HandleKillParticlesCommand( const TCHAR* Cmd, FOutputDevice& Ar )
 {
 	// Don't kill in the Editor to avoid potential content clobbering.
 	if( !GIsEditor )
 	{
-		extern ENGINE_API bool GIsAllowingParticles;
-		// Deactivate system and kill existing particles.
-		for( TObjectIterator<UParticleSystemComponent> It; It; ++It )
-		{
-			UParticleSystemComponent* ParticleSystemComponent = *It;
-			ParticleSystemComponent->DeactivateSystem();
-			ParticleSystemComponent->KillParticlesForced();
-		}
-		// No longer initialize particles from here on out.
-		GIsAllowingParticles = false;
+		OnKillParticlesRequested().Broadcast();
 	}
 	return true;
 }
@@ -4455,7 +4449,7 @@ bool UGameViewportClient::HandleDisplayAllLocationCommand( const TCHAR* Cmd, FOu
 		{
 			// add all un-GCable things immediately as that list is static
 			// so then we only have to iterate over dynamic things each frame
-			for (TObjectIterator<UObject> It(true); It; ++It)
+			for (TObjectIterator<UObject> It(EObjectIteratorFlags::OnlyGCedObjects); It; ++It)
 			{
 				if (!GUObjectArray.IsDisregardForGC(*It))
 				{
@@ -4487,7 +4481,7 @@ bool UGameViewportClient::HandleDisplayAllRotationCommand( const TCHAR* Cmd, FOu
 		{
 			// add all un-GCable things immediately as that list is static
 			// so then we only have to iterate over dynamic things each frame
-			for (TObjectIterator<UObject> It(true); It; ++It)
+			for (TObjectIterator<UObject> It(EObjectIteratorFlags::OnlyGCedObjects); It; ++It)
 			{
 				if (!GUObjectArray.IsDisregardForGC(*It))
 				{
@@ -4749,7 +4743,7 @@ void UGameViewportClient::SetViewMode(EViewModeIndex ViewMode, FOutputDevice* Ou
 		ViewModeIndex = VMI_Lit;
 	}
 
-	if (!GRHISupportsRayTracing || !GRHISupportsRayTracingShaders)
+	if (!GRHISupportsRayTracing || !CanUseRayTracingShaders(GMaxRHIShaderPlatform))
 	{
 		if (ViewModeIndex == VMI_PathTracing)
 		{

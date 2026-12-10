@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -7,13 +8,55 @@
 #include "NiagaraRendererProperties.h"
 #include "NiagaraCommon.h"
 #include "NiagaraDataSetAccessor.h"
+#include "NiagaraParameterBinding.h"
 #include "NiagaraRibbonRendererProperties.generated.h"
 
 class UMaterialInstanceConstant;
+class UNiagaraDataInterfaceRibbon;
+class UTexture2D;
 class FNiagaraEmitterInstance;
+class FNiagaraSystemInstance;
 class FAssetThumbnailPool;
 class FVertexFactoryType;
 class SWidget;
+
+USTRUCT()
+struct FNiagaraRibbonShapePoint
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	FVector2f Position = FVector2f::ZeroVector;
+
+	UPROPERTY()
+	FVector2f Normal = FVector2f::ZeroVector;
+
+	UPROPERTY()
+	float TextureV = 0.0f;
+};
+
+USTRUCT()
+struct FNiagaraRibbonShape
+{
+	GENERATED_BODY()
+
+	bool IsValid() const
+	{
+		return Points.Num() > 1;
+	}
+
+	UPROPERTY()
+	uint8 bClosedShape : 1 = true;
+
+	UPROPERTY()
+	uint8 bUseMaterialBackfaceCulling : 1 = false;
+
+	UPROPERTY()
+	uint8 bEnableAccurateGeometry : 1 = false;
+
+	UPROPERTY()
+	TArray<FNiagaraRibbonShapePoint> Points;
+};
 
 UENUM()
 enum class ENiagaraRibbonFacingMode : uint8
@@ -61,21 +104,19 @@ enum class ENiagaraRibbonShapeMode : uint8
 	Custom
 };
 
-USTRUCT()
+USTRUCT(meta = (PythonType))
 struct FNiagaraRibbonShapeCustomVertex
 {
 	GENERATED_BODY();
 
-	FNiagaraRibbonShapeCustomVertex();
+	UPROPERTY(EditAnywhere, Category = "Ribbon Rendering")
+	FVector2f Position = FVector2f::ZeroVector;
 
 	UPROPERTY(EditAnywhere, Category = "Ribbon Rendering")
-	FVector2f Position;
+	FVector2f Normal = FVector2f::ZeroVector;
 
 	UPROPERTY(EditAnywhere, Category = "Ribbon Rendering")
-	FVector2f Normal;
-
-	UPROPERTY(EditAnywhere, Category = "Ribbon Rendering")
-	float TextureV;
+	float TextureV = 0.0f;
 };
 
 UENUM()
@@ -119,7 +160,7 @@ enum class ENiagaraRibbonUVDistributionMode : uint8
 
 
 /** Defines settings for UV behavior for a UV channel on ribbons. */
-USTRUCT()
+USTRUCT(meta = (PythonType))
 struct FNiagaraRibbonUVSettings
 {
 	GENERATED_BODY();
@@ -230,13 +271,22 @@ public:
 	NIAGARA_API virtual void GetRendererFeedback(const FVersionedNiagaraEmitter& InEmitter, TArray<FNiagaraRendererFeedback>& OutErrors, TArray<FNiagaraRendererFeedback>& OutWarnings, TArray<FNiagaraRendererFeedback>& OutInfo) const override;
 	NIAGARA_API virtual void GetRendererMaterialUsageFeedback(TArray<FNiagaraRendererFeedback>& OutFeedback) const override;
 
-	NIAGARA_API virtual TArray<FNiagaraVariable> GetBoundAttributes() const override; 
+	NIAGARA_API virtual TArray<FNiagaraVariable> GetBoundAttributes() const override;
+
+	/** Points each custom shape vertex's normal outward from the cross-section origin. The caller notifies the change. */
+	NIAGARA_API void GenerateCustomShapeNormals();
+
+	/** Sets each custom shape vertex's V to its normalized distance along the cross-section. The caller notifies the change. */
+	NIAGARA_API void GenerateCustomShapeTextureV();
 #endif
 #if WITH_EDITORONLY_DATA
 	NIAGARA_API virtual bool IsSupportedVariableForBinding(const FNiagaraVariableBase& InSourceForBinding, const FName& InTargetBindingName) const override;
 #endif
 	NIAGARA_API virtual void CacheFromCompiledData(const FNiagaraDataSetCompiledData* CompiledData) override;
 	//UNiagaraRendererProperties Interface END
+
+	/** Resolve the bound ribbon data interface, will be nullptr when unbound. */
+	UNiagaraDataInterfaceRibbon* ResolveRibbonDataInterface(const FNiagaraEmitterInstance* EmitterInstance) const;
 
 	UPROPERTY(EditAnywhere, Category = "Ribbon Rendering")
 	TObjectPtr<UMaterialInterface> Material;
@@ -251,6 +301,13 @@ public:
 	/** Use the UMaterialInterface bound to this user variable if it is set to a valid value. If this is bound to a valid value and Material is also set, UserParamBinding wins.*/
 	UPROPERTY(EditAnywhere, Category = "Ribbon Rendering")
 	FNiagaraUserParameterBinding MaterialUserParamBinding;
+
+	/**
+	 * Optional binding to a Ribbon Data Interface.
+	 * When bound allows the ribbon interface to control parameters on the renderer, allowing for dynamic changes from the VM.
+	 */
+	UPROPERTY(EditAnywhere, Category = "Ribbon Rendering")
+	FNiagaraParameterBinding RibbonInterfaceBinding;
 
 	UPROPERTY(EditAnywhere, Category = "Ribbon Rendering", meta=(DisplayName="UV0 Settings"))
 	FNiagaraRibbonUVSettings UV0Settings;
@@ -366,6 +423,36 @@ public:
 	/** Vertices for a cross section of the ribbon in custom shape mode. */
 	UPROPERTY(EditAnywhere, Category = "Ribbon Shape", meta = (EditCondition = "Shape == ENiagaraRibbonShapeMode::Custom", EditConditionHides))
 	TArray<FNiagaraRibbonShapeCustomVertex> CustomVertices;
+
+	/** When true the custom cross-section is treated as a closed loop (last vertex connects back to the first). Disable for an open strip. */
+	UPROPERTY(EditAnywhere, Category = "Ribbon Shape", meta = (EditCondition = "Shape == ENiagaraRibbonShapeMode::Custom", EditConditionHides))
+	uint8 bCustomShapeClosed : 1 = 1;
+
+#if WITH_EDITORONLY_DATA
+	/** When true each custom vertex's V coordinate is auto-generated from its normalized distance along the cross-section. */
+	UPROPERTY(EditAnywhere, Category = "Ribbon Shape", meta = (EditCondition = "Shape == ENiagaraRibbonShapeMode::Custom", EditConditionHides))
+	uint8 bAutoGenerateCustomTextureV : 1 = 0;
+
+	/** When true each custom vertex's normal is auto-generated to point outward from the cross-section origin. */
+	UPROPERTY(EditAnywhere, Category = "Ribbon Shape", meta = (EditCondition = "Shape == ENiagaraRibbonShapeMode::Custom", EditConditionHides))
+	uint8 bAutoGenerateCustomNormals : 1 = 0;
+
+	/** Optional reference image drawn behind the custom cross-section canvas to trace around. Authoring aid only, never cooked. */
+	UPROPERTY(EditAnywhere, Category = "Ribbon Shape", meta = (EditCondition = "Shape == ENiagaraRibbonShapeMode::Custom", EditConditionHides))
+	TObjectPtr<UTexture2D> CustomShapeReferenceTexture;
+
+	/** Opacity of the reference image backdrop. */
+	UPROPERTY(EditAnywhere, Category = "Ribbon Shape", meta = (EditCondition = "Shape == ENiagaraRibbonShapeMode::Custom", EditConditionHides, ClampMin = "0.0", ClampMax = "1.0"))
+	float CustomShapeReferenceOpacity = 1.0f;
+
+	/** Half-extent, in cross-section units, that the reference image spans; locks the trace view scale so placed vertices stay aligned to the image. */
+	UPROPERTY(EditAnywhere, Category = "Ribbon Shape", meta = (EditCondition = "Shape == ENiagaraRibbonShapeMode::Custom", EditConditionHides, ClampMin = "0.05"))
+	float CustomShapeReferenceExtent = 1.0f;
+
+	/** When true grid lines are drawn over the reference image while tracing. */
+	UPROPERTY(EditAnywhere, Category = "Ribbon Shape", meta = (EditCondition = "Shape == ENiagaraRibbonShapeMode::Custom", EditConditionHides))
+	uint8 bShowCustomShapeGrid : 1 = 1;
+#endif
 
 	/** Defines the tessellation mode allowing custom tessellation parameters or disabling tessellation entirely. */
 	UPROPERTY(EditAnywhere, Category = "Ribbon Tessellation", meta = (DisplayName = "Mode"))

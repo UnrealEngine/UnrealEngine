@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -105,15 +106,6 @@ public:
 	 * e.g. by adding console variable values relevant to shader compilation on that platform.
 	 */
 	virtual void ModifyShaderCompilerInput(FShaderCompilerInput& Input) const { }
-
-	/**
-	 * Called when a shader resource is cooked, so the shader format can perform platform-specific operations on the debug data.
-	 * Does nothing on platforms that make no use of the symbol data.
-	 */
-	virtual void NotifyShaderCompiled(const FCompressedBuffer& SymbolData, FName Format, const FString& DebugInfo = FString()) const { }
-
-	/** Called at the end of a cook to free resources and finalize artifacts created during the cook. */
-	virtual void NotifyShaderCompilersShutdown(FName Format) const { }
 
 	/**
 	 * Appends shader key text to the provided key string for use in DDC unique key construction.

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 	VertexFactory.h: Vertex factory definitions.
@@ -38,6 +39,7 @@ class FCbFieldView;
 class FCbWriter;
 class FMaterial;
 class FMeshDrawSingleShaderBindings;
+class FMeshMaterialShader;
 class FPrimitiveSceneProxy;
 struct FVertexFactoryShaderPermutationParameters;
 
@@ -141,7 +143,9 @@ enum class EVertexFactoryFlags : uint32
 	SupportsPrecisePrevWorldPos           = 1u << 4,
 	SupportsPositionOnly                  = 1u << 5,
 	SupportsCachingMeshDrawCommands       = 1u << 6,
-	SupportsPrimitiveIdStream             = 1u << 7,
+	SupportsPrimitiveIdStream UE_DEPRECATED(5.9, "EVertexFactoryFlags::SupportsPrimitiveIdStream is not a valid enum entry anymore, please use EVertexFactoryFlags::SupportsGPUScene.") = 1u << 7,
+	// Supports GPUScene on all feature levels
+	SupportsGPUScene                      = 1u << 7,
 	SupportsNaniteRendering               = 1u << 8,
 	SupportsRayTracing                    = 1u << 9,
 	SupportsRayTracingDynamicGeometry     = 1u << 10,
@@ -157,6 +161,8 @@ enum class EVertexFactoryFlags : uint32
 	SupportsLandscape                     = 1u << 20,
 	IncludesFwdShader                     = 1u << 21,
 	SupportsTriangleSorting               = 1u << 22,
+        // Supports GPUScene on non-mobile feature levels only
+	SupportsGPUSceneNonMobile             = 1u << 23
 };
 ENUM_CLASS_FLAGS(EVertexFactoryFlags);
 
@@ -409,7 +415,6 @@ public:
 	bool SupportsPrecisePrevWorldPos() const           { return HasFlags(EVertexFactoryFlags::SupportsPrecisePrevWorldPos); }
 	bool SupportsPositionOnly() const                  { return HasFlags(EVertexFactoryFlags::SupportsPositionOnly); }
 	bool SupportsCachingMeshDrawCommands() const       { return HasFlags(EVertexFactoryFlags::SupportsCachingMeshDrawCommands); }
-	bool SupportsPrimitiveIdStream() const             { return HasFlags(EVertexFactoryFlags::SupportsPrimitiveIdStream); }
 	bool SupportsNaniteRendering() const               { return HasFlags(EVertexFactoryFlags::SupportsNaniteRendering); }
 	bool SupportsRayTracing() const                    { return HasFlags(EVertexFactoryFlags::SupportsRayTracing); }
 	bool SupportsRayTracingDynamicGeometry() const     { return HasFlags(EVertexFactoryFlags::SupportsRayTracingDynamicGeometry); }
@@ -428,6 +433,11 @@ public:
 	bool SupportsManualVertexFetch(ERHIFeatureLevel::Type InFeatureLevel) const 
 	{
 		return HasFlags(EVertexFactoryFlags::SupportsManualVertexFetch) && CheckManualVertexFetchSupport(InFeatureLevel);
+	}
+
+	bool SupportsGPUScene(FStaticFeatureLevel InFeatureLevel) const
+	{
+		return HasFlags(EVertexFactoryFlags::SupportsGPUScene) || (InFeatureLevel > ERHIFeatureLevel::ES3_1 && HasFlags(EVertexFactoryFlags::SupportsGPUSceneNonMobile));
 	}
 
 	static RENDERCORE_API bool CheckManualVertexFetchSupport(ERHIFeatureLevel::Type InFeatureLevel);
@@ -515,6 +525,12 @@ private:
 #endif // WITH_EDITOR
 
 	TLinkedList<FVertexFactoryType*> GlobalListLink;
+
+	/** Adds this type to, or removes it from, the type list, the name map and the sorted material types. */
+	void AddToTypeLists();
+	void RemoveFromTypeLists();
+
+	friend struct FLateShaderRegistrationAccess;
 
 #if WITH_EDITOR
 	/** 
@@ -741,25 +757,28 @@ public:
 		return GetType()->SupportsManualVertexFetch(InFeatureLevel);
 	}
 
-	inline int32 GetPrimitiveIdStreamIndex(const FStaticFeatureLevel InFeatureLevel, EVertexInputStreamType InputStreamType) const
+	inline int32 GetPrimitiveIdStreamIndex(EVertexInputStreamType InputStreamType) const
 	{
-		return PrimitiveIdStreamIndex[TranslatePrimitiveIdStreamIndex(InFeatureLevel, InputStreamType)];
+		return PrimitiveIdStreamIndex[(int32)InputStreamType];
 	}
 
 	inline bool SupportsGPUScene(const FStaticFeatureLevel InFeatureLevel) const
 	{
-		return GetType()->SupportsPrimitiveIdStream() &&  GetPrimitiveIdStreamIndex(InFeatureLevel, EVertexInputStreamType::Default) != INDEX_NONE;
+		return GetType()->SupportsGPUScene(InFeatureLevel);
 	}
 
 protected:
-	void SetPrimitiveIdStreamIndex(const FStaticFeatureLevel InFeatureLevel, EVertexInputStreamType InputStreamType, int32 StreamIndex)
+	void SetPrimitiveIdStreamIndex(EVertexInputStreamType InputStreamType, int32 StreamIndex)
 	{
 		check(StreamIndex >= TNumericLimits<int8>::Min() && StreamIndex <= TNumericLimits<int8>::Max());
-		PrimitiveIdStreamIndex[TranslatePrimitiveIdStreamIndex(InFeatureLevel, InputStreamType)] = static_cast<int8>(StreamIndex);
+		PrimitiveIdStreamIndex[(int32)InputStreamType] = static_cast<int8>(StreamIndex);
 	}
 	
-	RENDERCORE_API bool AddPrimitiveIdStreamElement(EVertexInputStreamType InputStreamType, FVertexDeclarationElementList& Elements, uint8 AttributeIndex, uint8 AttributeIndex_Mobile);
+	RENDERCORE_API bool AddPrimitiveIdStreamElement(EVertexInputStreamType InputStreamType, FVertexDeclarationElementList& Elements, uint8 AttributeIndex);
 
+	UE_DEPRECATED(5.9, "This method will be removed. Please use AddPrimitiveIdStreamElement without AttributeIndex_Mobile argument")
+	RENDERCORE_API bool AddPrimitiveIdStreamElement(EVertexInputStreamType InputStreamType, FVertexDeclarationElementList& Elements, uint8 AttributeIndex, uint8 AttributeIndex_Mobile);
+	
 	/**
 	 * Creates a vertex element for a vertex stream components.  Adds a unique stream index for the vertex buffer used by the component.
 	 * @param Component - The vertex stream component.
@@ -854,26 +873,10 @@ private:
 	FVertexDeclarationRHIRef PositionDeclaration;
 	FVertexDeclarationRHIRef PositionAndNormalDeclaration;
 
-#if WITH_EDITOR
-	// In the editor PrimtiveId streams may differ between mobile and desktop feature levels, so we store them separately
-	int8 PrimitiveIdStreamIndex[(int32)EVertexInputStreamType::Count * 2];
-#else
 	int8 PrimitiveIdStreamIndex[(int32)EVertexInputStreamType::Count];
-#endif
-
 protected:
 	/* VF can explicitly set this to false to avoid errors without decls; this is for VFs that fetch from buffers directly (e.g. Niagara) */
 	bool bNeedsDeclaration = true;
-
-private:
-	static int32 TranslatePrimitiveIdStreamIndex(const FStaticFeatureLevel InFeatureLevel, EVertexInputStreamType InputStreamType)
-	{
-	#if WITH_EDITOR
-		return static_cast<int32>(InputStreamType) + (InFeatureLevel <= ERHIFeatureLevel::ES3_1 ? static_cast<int32>(EVertexInputStreamType::Count) : 0); 
-	#else
-		return static_cast<int32>(InputStreamType); 
-	#endif
-	}
 };
 
 /**

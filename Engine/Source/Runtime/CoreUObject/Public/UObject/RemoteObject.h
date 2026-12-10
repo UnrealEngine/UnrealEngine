@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -75,6 +76,14 @@ namespace UE::RemoteObject::Handle
 		UE_DEPRECATED(5.8, "Stubs should only be initialized with UObject properties when they are being added to the internal stub map.")
 		COREUOBJECT_API explicit FRemoteObjectStub(UObject* Object);
 	};
+
+	/**
+	* Calls the provided function for each remote object stub known to this server. This includes every object
+	* that has crossed a server boundary (actors and subobjects), so callers must apply their own filter; e.g. a
+	* borrowed object is one whose ResidentServerId is the local server but whose OwningServerId is not.
+	* Return false from Operation to stop iterating early.
+	*/
+	COREUOBJECT_API void ForEachRemoteObjectStub(TFunctionRef<bool(FRemoteObjectStub*)> Operation);
 
 	enum class ERemoteReferenceType
 	{
@@ -207,6 +216,11 @@ namespace UE::RemoteObject::Handle
 	* Get the owner server id for the specified object id (may not report the correct owner if the object is not local)
 	*/
 	COREUOBJECT_API FRemoteServerId GetOwnerServerId(FRemoteObjectId ObjectId);
+
+	/**
+	* Get the last-known resident server id for the specified object id (the server it most recently resided on). No migrations occur.
+	*/
+	COREUOBJECT_API FRemoteServerId GetResidentServerId(FRemoteObjectId ObjectId);
 
 	/**
 	* Sets the owner server id for a locally resident object

@@ -1,10 +1,12 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "IModelContextProtocolModule.h"
 #include "IModelContextProtocolTool.h"
 #include "IModelContextProtocolResourceProvider.h"
 #include "ModelContextProtocol.h"
 #include "ModelContextProtocolResources.h"
+#include "ModelContextProtocolSettings.h"
 #include "ModelContextProtocolTestUtilities.h"
 #include "Mocks/MockModelContextProtocolTool.h"
 #include "Mocks/MockModelContextProtocolResourceProvider.h"
@@ -16,20 +18,30 @@
 #include "Interfaces/IHttpResponse.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/Base64.h"
+#include "UObject/UObjectGlobals.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 
-BEGIN_DEFINE_SPEC(FModelContextProtocolServerTests, "AI.ModelContextProtocol.Server", EAutomationTestFlags::ProductFilter | EAutomationTestFlags_ApplicationContextMask)
+BEGIN_DEFINE_SPEC(FModelContextProtocolServerTests, "AIAssistant.ModelContextProtocol.Server", EAutomationTestFlags::ProductFilter | EAutomationTestFlags_ApplicationContextMask)
 	FString SessionId;
+	FString NegotiatedProtocolVersion;
+	TUniquePtr<UE::ModelContextProtocol::Tests::FModelContextProtocolServerGuard> ServerGuard;
 	TSharedPtr<FMockModelContextProtocolTool> MockTool;
 	TArray<TSharedPtr<FMockModelContextProtocolTool>> AdditionalMockTools;
 	TSharedPtr<FMockModelContextProtocolResourceProvider> MockResourceProvider;
+	TArray<FString> SavedAdditionalAllowedOrigins;
+	UE::ModelContextProtocol::EProtocolVersion SavedMaximumProtocolVersion = UE::ModelContextProtocol::DefaultMaximumProtocolVersion;
 
 	void SendJsonRpcRequest(const TSharedRef<FJsonObject>& JsonRpcBody, const TFunction<void(FHttpResponsePtr, bool)>& OnComplete, const FString& InSessionId = FString())
 	{
+		if (ServerGuard->GetUrl().IsEmpty())
+		{
+			OnComplete(nullptr, false);
+			return;
+		}
 		FHttpModule& HttpModule = FHttpModule::Get();
 		TSharedRef<IHttpRequest> HttpRequest = HttpModule.CreateRequest();
-		HttpRequest->SetURL(UE::ModelContextProtocol::Tests::GetTestBaseUrl());
+		HttpRequest->SetURL(ServerGuard->GetUrl());
 		HttpRequest->SetVerb(TEXT("POST"));
 		HttpRequest->SetHeader(TEXT("Content-Type"), TEXT("application/json"));
 		if (!InSessionId.IsEmpty())
@@ -44,22 +56,12 @@ BEGIN_DEFINE_SPEC(FModelContextProtocolServerTests, "AI.ModelContextProtocol.Ser
 		HttpRequest->ProcessRequest();
 	}
 
-	TSharedPtr<FJsonObject> ParseJsonResponse(FHttpResponsePtr Response)
-	{
-		if (!Response.IsValid())
-		{
-			return nullptr;
-		}
-		TSharedPtr<FJsonObject> JsonObject;
-		TSharedRef<TJsonReader<>> Reader = TJsonReaderFactory<>::Create(Response->GetContentAsString());
-		FJsonSerializer::Deserialize(Reader, JsonObject);
-		return JsonObject;
-	}
 
 	void InitializeSession(const FDoneDelegate& Done)
 	{
 		using namespace UE::ModelContextProtocol::Tests;
 
+		NegotiatedProtocolVersion.Reset();
 		TSharedRef<FJsonObject> InitParams = MakeShared<FJsonObject>();
 		InitParams->SetStringField(TEXT("protocolVersion"), UE::ModelContextProtocol::ProtocolVersion);
 		TSharedRef<FJsonObject> ClientInfo = MakeShared<FJsonObject>();
@@ -74,6 +76,13 @@ BEGIN_DEFINE_SPEC(FModelContextProtocolServerTests, "AI.ModelContextProtocol.Ser
 			if (Response.IsValid())
 			{
 				SessionId = Response->GetHeader(TEXT("Mcp-Session-Id"));
+				const TSharedPtr<FJsonObject> Envelope = UE::ModelContextProtocol::Tests::ParseJsonRpcResponse(Response);
+				const TSharedPtr<FJsonObject>* Result = nullptr;
+				if (Envelope.IsValid() && Envelope->TryGetObjectField(TEXT("result"), Result) && Result && Result->IsValid())
+				{
+					(*Result)->TryGetStringField(TEXT("protocolVersion"), NegotiatedProtocolVersion);
+				}
+				TestFalse("Initialization returns a negotiated protocol version", NegotiatedProtocolVersion.IsEmpty());
 
 				// Send initialized notification
 				TSharedRef<FJsonObject> InitializedNotification = UE::ModelContextProtocol::Tests::MakeJsonRpcNotification(TEXT("notifications/initialized"));
@@ -89,6 +98,48 @@ BEGIN_DEFINE_SPEC(FModelContextProtocolServerTests, "AI.ModelContextProtocol.Ser
 		});
 	}
 
+	using FSeenResourceUris = TMap<FString, bool, FDefaultSetAllocator, UE::ModelContextProtocol::Private::TResourceUriKeyFuncs<bool>>;
+
+	void ReadResourcePage(const FDoneDelegate& Done, int32 SavedPageSize, const TSharedRef<FSeenResourceUris>& ResourceUris, const TSharedRef<TSet<FString>>& Cursors, const FString& Cursor = FString())
+	{
+		auto Params = MakeShared<FJsonObject>();
+		if (!Cursor.IsEmpty()) { Params->SetStringField(TEXT("cursor"), Cursor); }
+		auto Request = UE::ModelContextProtocol::Tests::MakeJsonRpcRequest(TEXT("resources/list"), MakeShared<FJsonValueNumber>(23 + ResourceUris->Num()), Params);
+		SendJsonRpcRequest(Request, [this, Done, SavedPageSize, ResourceUris, Cursors](FHttpResponsePtr Response, bool bConnected)
+		{
+			auto Finish = [this, Done, SavedPageSize]()
+			{
+				UE::ModelContextProtocol::PaginationPageSize = SavedPageSize;
+				CleanupSession(Done);
+			};
+			if (!TestTrue("Should connect for resource page", bConnected) || !TestTrue("Should have resource page response", Response.IsValid())) { Finish(); return; }
+			const auto Message = UE::ModelContextProtocol::Tests::ParseJsonRpcResponse(Response);
+			if (!TestTrue("Should parse resource page", Message.IsValid())) { Finish(); return; }
+			const TSharedPtr<FJsonObject>* Result = nullptr;
+			if (!TestTrue("Should have resource page result", Message->TryGetObjectField(TEXT("result"), Result))) { Finish(); return; }
+			const TArray<TSharedPtr<FJsonValue>>* Resources = nullptr;
+			if (!TestTrue("Should have resources array", (*Result)->TryGetArrayField(TEXT("resources"), Resources))) { Finish(); return; }
+			if (!TestEqual("Each resource page has one item", Resources->Num(), 1)) { Finish(); return; }
+			const TSharedPtr<FJsonObject>* Resource = nullptr;
+			FString Uri;
+			if (!TestTrue("The resource has a URI", (*Resources)[0].IsValid() && (*Resources)[0]->TryGetObject(Resource) && (*Resource)->TryGetStringField(TEXT("uri"), Uri))) { Finish(); return; }
+			if (!TestFalse("Resource pages do not repeat a URI", ResourceUris->Contains(Uri))) { Finish(); return; }
+			ResourceUris->Add(Uri, true);
+			FString NextCursor;
+			if ((*Result)->TryGetStringField(TEXT("nextCursor"), NextCursor))
+			{
+				if (!TestFalse("Resource pages do not repeat a cursor", Cursors->Contains(NextCursor))) { Finish(); return; }
+				Cursors->Add(NextCursor);
+				ReadResourcePage(Done, SavedPageSize, ResourceUris, Cursors, NextCursor);
+				return;
+			}
+			TestFalse("The terminal resource page has no cursor", (*Result)->HasField(TEXT("nextCursor")));
+			TestTrue("Pagination includes the first mock resource", ResourceUris->Contains(TEXT("file:///test_page_resource_a.txt")));
+			TestTrue("Pagination includes the second mock resource", ResourceUris->Contains(TEXT("file:///test_page_resource_b.txt")));
+			Finish();
+		}, SessionId);
+	}
+
 	void CleanupSession(const FDoneDelegate& Done)
 	{
 		if (SessionId.IsEmpty())
@@ -99,7 +150,7 @@ BEGIN_DEFINE_SPEC(FModelContextProtocolServerTests, "AI.ModelContextProtocol.Ser
 
 		FHttpModule& HttpModule = FHttpModule::Get();
 		TSharedRef<IHttpRequest> DeleteRequest = HttpModule.CreateRequest();
-		DeleteRequest->SetURL(UE::ModelContextProtocol::Tests::GetTestBaseUrl());
+		DeleteRequest->SetURL(ServerGuard->GetUrl());
 		DeleteRequest->SetVerb(TEXT("DELETE"));
 		DeleteRequest->SetHeader(TEXT("Mcp-Session-Id"), SessionId);
 		DeleteRequest->OnProcessRequestComplete().BindLambda([this, Done](FHttpRequestPtr, FHttpResponsePtr, bool)
@@ -117,9 +168,16 @@ void FModelContextProtocolServerTests::Define()
 
 	BeforeEach([this]()
 	{
+		UModelContextProtocolSettings* const Settings = GetMutableDefault<UModelContextProtocolSettings>();
+		SavedAdditionalAllowedOrigins = Settings->AdditionalAllowedOrigins;
+		SavedMaximumProtocolVersion = Settings->MaximumProtocolVersion;
+		Settings->MaximumProtocolVersion = UE::ModelContextProtocol::DefaultMaximumProtocolVersion;
+		ServerGuard = MakeUnique<FModelContextProtocolServerGuard>();
 		MockTool = MakeShared<FMockModelContextProtocolTool>();
 		MockResourceProvider = MakeShared<FMockModelContextProtocolResourceProvider>();
 		SessionId.Reset();
+		NegotiatedProtocolVersion.Reset();
+		TestFalse(TEXT("MCP server should be running - FModelContextProtocolServerGuard failed to resolve a live URL"), ServerGuard->GetUrl().IsEmpty());
 	});
 
 	AfterEach([this]()
@@ -145,6 +203,12 @@ void FModelContextProtocolServerTests::Define()
 		MockTool.Reset();
 		AdditionalMockTools.Reset();
 		MockResourceProvider.Reset();
+		ServerGuard.Reset();
+
+		// Restored here rather than in the spec that set it, because a latent spec that times out never reaches its own completion handler and would leave the CDO polluted for the rest of the process.
+		UModelContextProtocolSettings* const Settings = GetMutableDefault<UModelContextProtocolSettings>();
+		Settings->AdditionalAllowedOrigins = SavedAdditionalAllowedOrigins;
+		Settings->MaximumProtocolVersion = SavedMaximumProtocolVersion;
 	});
 
 	Describe("HTTP Method Handling", [this]()
@@ -153,7 +217,7 @@ void FModelContextProtocolServerTests::Define()
 		{
 			FHttpModule& HttpModule = FHttpModule::Get();
 			TSharedRef<IHttpRequest> HttpRequest = HttpModule.CreateRequest();
-			HttpRequest->SetURL(GetTestBaseUrl());
+			HttpRequest->SetURL(ServerGuard->GetUrl());
 			HttpRequest->SetVerb(TEXT("GET"));
 			HttpRequest->OnProcessRequestComplete().BindLambda([this, Done](FHttpRequestPtr, FHttpResponsePtr Response, bool bConnected)
 			{
@@ -171,10 +235,9 @@ void FModelContextProtocolServerTests::Define()
 	{
 		LatentIt("should reject invalid JSON with ParseError", [this](const FDoneDelegate& Done)
 		{
-			AddExpectedError(TEXT("Invalid JSON body"), EAutomationExpectedErrorFlags::Contains);
 			FHttpModule& HttpModule = FHttpModule::Get();
 			TSharedRef<IHttpRequest> HttpRequest = HttpModule.CreateRequest();
-			HttpRequest->SetURL(GetTestBaseUrl());
+			HttpRequest->SetURL(ServerGuard->GetUrl());
 			HttpRequest->SetVerb(TEXT("POST"));
 			HttpRequest->SetHeader(TEXT("Content-Type"), TEXT("application/json"));
 			HttpRequest->SetContentAsString(TEXT("{invalid json}"));
@@ -182,7 +245,7 @@ void FModelContextProtocolServerTests::Define()
 			{
 				if (TestTrue("Should connect", bConnected) && TestTrue("Should have response", Response.IsValid()))
 				{
-					TSharedPtr<FJsonObject> JsonResponse = ParseJsonResponse(Response);
+					TSharedPtr<FJsonObject> JsonResponse = UE::ModelContextProtocol::Tests::ParseJsonRpcResponse(Response);
 					if (TestTrue("Should parse response", JsonResponse.IsValid()))
 					{
 						const TSharedPtr<FJsonObject>* ErrorObject;
@@ -203,7 +266,6 @@ void FModelContextProtocolServerTests::Define()
 
 		LatentIt("should reject missing jsonrpc version", [this](const FDoneDelegate& Done)
 		{
-			AddExpectedError(TEXT("Unexpected jsonrpc version"), EAutomationExpectedErrorFlags::Contains);
 			TSharedRef<FJsonObject> BadRequest = MakeShared<FJsonObject>();
 			BadRequest->SetStringField(TEXT("method"), TEXT("ping"));
 			BadRequest->SetField(TEXT("id"), MakeShared<FJsonValueNumber>(1));
@@ -212,7 +274,7 @@ void FModelContextProtocolServerTests::Define()
 			{
 				if (TestTrue("Should connect", bConnected) && TestTrue("Should have response", Response.IsValid()))
 				{
-					TSharedPtr<FJsonObject> JsonResponse = ParseJsonResponse(Response);
+					TSharedPtr<FJsonObject> JsonResponse = UE::ModelContextProtocol::Tests::ParseJsonRpcResponse(Response);
 					if (TestTrue("Should parse response", JsonResponse.IsValid()))
 					{
 						const TSharedPtr<FJsonObject>* ErrorObject;
@@ -232,13 +294,12 @@ void FModelContextProtocolServerTests::Define()
 
 		LatentIt("should reject unknown method with MethodNotFound", [this](const FDoneDelegate& Done)
 		{
-			AddExpectedError(TEXT("unknown method"), EAutomationExpectedErrorFlags::Contains);
 			TSharedRef<FJsonObject> Request = MakeJsonRpcRequest(TEXT("nonexistent/method"));
 			SendJsonRpcRequest(Request, [this, Done](FHttpResponsePtr Response, bool bConnected)
 			{
 				if (TestTrue("Should connect", bConnected) && TestTrue("Should have response", Response.IsValid()))
 				{
-					TSharedPtr<FJsonObject> JsonResponse = ParseJsonResponse(Response);
+					TSharedPtr<FJsonObject> JsonResponse = UE::ModelContextProtocol::Tests::ParseJsonRpcResponse(Response);
 					if (TestTrue("Should parse response", JsonResponse.IsValid()))
 					{
 						const TSharedPtr<FJsonObject>* ErrorObject;
@@ -266,7 +327,7 @@ void FModelContextProtocolServerTests::Define()
 			{
 				if (TestTrue("Should connect", bConnected) && TestTrue("Should have response", Response.IsValid()))
 				{
-					TSharedPtr<FJsonObject> JsonResponse = ParseJsonResponse(Response);
+					TSharedPtr<FJsonObject> JsonResponse = UE::ModelContextProtocol::Tests::ParseJsonRpcResponse(Response);
 					if (TestTrue("Should parse response", JsonResponse.IsValid()))
 					{
 						TestTrue("Should have result field", JsonResponse->HasField(TEXT("result")));
@@ -294,7 +355,7 @@ void FModelContextProtocolServerTests::Define()
 					FString NewSessionId = Response->GetHeader(TEXT("Mcp-Session-Id"));
 					TestFalse("Should have Mcp-Session-Id header", NewSessionId.IsEmpty());
 
-					TSharedPtr<FJsonObject> JsonResponse = ParseJsonResponse(Response);
+					TSharedPtr<FJsonObject> JsonResponse = UE::ModelContextProtocol::Tests::ParseJsonRpcResponse(Response);
 					if (TestTrue("Should parse response", JsonResponse.IsValid()))
 					{
 						const TSharedPtr<FJsonObject>* ResultObject;
@@ -351,7 +412,7 @@ void FModelContextProtocolServerTests::Define()
 					return;
 				}
 
-				TSharedPtr<FJsonObject> JsonResponse = ParseJsonResponse(Response);
+				TSharedPtr<FJsonObject> JsonResponse = UE::ModelContextProtocol::Tests::ParseJsonRpcResponse(Response);
 				if (!TestTrue("Should parse response", JsonResponse.IsValid()))
 				{
 					Done.Execute();
@@ -392,7 +453,7 @@ void FModelContextProtocolServerTests::Define()
 					return;
 				}
 
-				TSharedPtr<FJsonObject> JsonResponse = ParseJsonResponse(Response);
+				TSharedPtr<FJsonObject> JsonResponse = UE::ModelContextProtocol::Tests::ParseJsonRpcResponse(Response);
 				if (!TestTrue("Should parse response", JsonResponse.IsValid()))
 				{
 					Done.Execute();
@@ -459,11 +520,8 @@ void FModelContextProtocolServerTests::Define()
 
 				MockTool->Name = TEXT("test_greet_tool");
 				MockTool->Description = TEXT("A test tool that greets a user by name");
-				MockTool->InputSchema = FMockModelContextProtocolTool::MakeTestInputSchema(
-					{{TEXT("userName"), TEXT("string")}},
-					{TEXT("userName")});
-				MockTool->OutputSchema = FMockModelContextProtocolTool::MakeTestInputSchema(
-					{{TEXT("greeting"), TEXT("string")}});
+				MockTool->InputSchema = FMockModelContextProtocolTool::MakeTestInputSchema({{TEXT("userName"), TEXT("string")}}, {TEXT("userName")});
+				MockTool->OutputSchema = FMockModelContextProtocolTool::MakeTestInputSchema({{TEXT("greeting"), TEXT("string")}});
 				if (IModelContextProtocolModule* Module = IModelContextProtocolModule::Get())
 				{
 					Module->AddTool(MockTool.ToSharedRef());
@@ -474,7 +532,7 @@ void FModelContextProtocolServerTests::Define()
 				{
 					if (TestTrue("Should connect", bConnected) && TestTrue("Should have response", Response.IsValid()))
 					{
-						TSharedPtr<FJsonObject> JsonResponse = ParseJsonResponse(Response);
+						TSharedPtr<FJsonObject> JsonResponse = UE::ModelContextProtocol::Tests::ParseJsonRpcResponse(Response);
 						if (TestTrue("Should parse response", JsonResponse.IsValid()))
 						{
 							const TSharedPtr<FJsonObject>* ResultObject;
@@ -526,11 +584,8 @@ void FModelContextProtocolServerTests::Define()
 
 				MockTool->Name = TEXT("test_echo_tool");
 				MockTool->Description = TEXT("A test tool that echoes back a greeting for a given user");
-				MockTool->InputSchema = FMockModelContextProtocolTool::MakeTestInputSchema(
-					{{TEXT("userName"), TEXT("string")}},
-					{TEXT("userName")});
-				MockTool->OutputSchema = FMockModelContextProtocolTool::MakeTestInputSchema(
-					{{TEXT("greeting"), TEXT("string")}});
+				MockTool->InputSchema = FMockModelContextProtocolTool::MakeTestInputSchema({{TEXT("userName"), TEXT("string")}}, {TEXT("userName")});
+				MockTool->OutputSchema = FMockModelContextProtocolTool::MakeTestInputSchema({{TEXT("greeting"), TEXT("string")}});
 				MockTool->RunFunction = [](const TSharedPtr<FJsonObject>& Params)
 				{
 					FString UserName;
@@ -554,27 +609,24 @@ void FModelContextProtocolServerTests::Define()
 
 				TSharedRef<FJsonObject> CallRequest = MakeJsonRpcRequest(TEXT("tools/call"), MakeShared<FJsonValueNumber>(3), CallParams);
 
-				// tools/call returns an SSE stream. The UE HTTP server uses raw TCP without
-				// Content-Length or chunked encoding for stream responses, so the HTTP client
-				// cannot detect response completion and waits for the default activity timeout
-				// (~30s). Use a short activity timeout since the mock tool completes synchronously
-				// and all SSE data arrives immediately. The request will "fail" due to timeout but
-				// the response body retains all buffered data for validation.
 				FHttpModule& HttpModule = FHttpModule::Get();
 				TSharedRef<IHttpRequest> HttpRequest = HttpModule.CreateRequest();
-				HttpRequest->SetURL(GetTestBaseUrl());
+				HttpRequest->SetURL(ServerGuard->GetUrl());
 				HttpRequest->SetVerb(TEXT("POST"));
 				HttpRequest->SetHeader(TEXT("Content-Type"), TEXT("application/json"));
 				HttpRequest->SetHeader(TEXT("Mcp-Session-Id"), SessionId);
-				HttpRequest->SetActivityTimeout(2.0f);
 				HttpRequest->SetContentAsString(JsonObjectToString(CallRequest));
 
-				HttpRequest->OnProcessRequestComplete().BindLambda([this, Done](FHttpRequestPtr, FHttpResponsePtr Response, bool /*bConnected*/)
+				HttpRequest->OnProcessRequestComplete().BindLambda([this, Done](FHttpRequestPtr, FHttpResponsePtr Response, bool bConnected)
 				{
-					if (TestTrue("Should have response", Response.IsValid()))
+					if (TestTrue("Should connect", bConnected) && TestTrue("Should have response", Response.IsValid()))
 					{
-						TSharedPtr<FJsonObject> JsonResponse = ParseSseJsonResponse(Response);
-						if (TestTrue("Should parse SSE response", JsonResponse.IsValid()))
+						// This request neither accepts text/event-stream nor sends a progress token, so the call
+						// is answered with a single framed application/json response rather than a stream.
+						TestTrue("A tools/call that does not accept an event stream should be application/json", Response->GetContentType().Contains(TEXT("application/json")));
+
+						TSharedPtr<FJsonObject> JsonResponse = ParseJsonRpcResponse(Response);
+						if (TestTrue("Should parse response", JsonResponse.IsValid()))
 						{
 							const TSharedPtr<FJsonObject>* ResultObject;
 							if (TestTrue("Should have result", JsonResponse->TryGetObjectField(TEXT("result"), ResultObject)))
@@ -622,7 +674,7 @@ void FModelContextProtocolServerTests::Define()
 				{
 					if (TestTrue("Should connect", bConnected) && TestTrue("Should have response", Response.IsValid()))
 					{
-						TSharedPtr<FJsonObject> JsonResponse = ParseJsonResponse(Response);
+						TSharedPtr<FJsonObject> JsonResponse = UE::ModelContextProtocol::Tests::ParseJsonRpcResponse(Response);
 						if (TestTrue("Should parse response", JsonResponse.IsValid()))
 						{
 							// In non-editor: JSON-RPC error response with "error" field
@@ -655,13 +707,7 @@ void FModelContextProtocolServerTests::Define()
 					return;
 				}
 
-				MockResourceProvider->AddTextResource(
-					TEXT("file:///test_integration.txt"),
-					TEXT("sample content"),
-					TOptional<FString>(TEXT("test_integration")),
-					TOptional<FString>(TEXT("Test Integration Resource")),
-					TOptional<FString>(TEXT("A test resource used for integration testing")),
-					TOptional<FString>(TEXT("text/plain")));
+				MockResourceProvider->AddTextResource(TEXT("file:///test_integration.txt"), TEXT("sample content"), TOptional<FString>(TEXT("test_integration")), TOptional<FString>(TEXT("Test Integration Resource")), TOptional<FString>(TEXT("A test resource used for integration testing")), TOptional<FString>(TEXT("text/plain")));
 				if (IModelContextProtocolModule* Module = IModelContextProtocolModule::Get())
 				{
 					Module->AddResourceProvider(MockResourceProvider.ToSharedRef());
@@ -672,7 +718,7 @@ void FModelContextProtocolServerTests::Define()
 				{
 					if (TestTrue("Should connect", bConnected) && TestTrue("Should have response", Response.IsValid()))
 					{
-						TSharedPtr<FJsonObject> JsonResponse = ParseJsonResponse(Response);
+						TSharedPtr<FJsonObject> JsonResponse = UE::ModelContextProtocol::Tests::ParseJsonRpcResponse(Response);
 						if (TestTrue("Should parse response", JsonResponse.IsValid()))
 						{
 							const TSharedPtr<FJsonObject>* ResultObject;
@@ -718,13 +764,7 @@ void FModelContextProtocolServerTests::Define()
 				}
 
 				const FString TestUri = TEXT("file:///test_read_document.txt");
-				MockResourceProvider->AddTextResource(
-					TestUri,
-					TEXT("The quick brown fox jumps over the lazy dog"),
-					TOptional<FString>(TEXT("test_read_document")),
-					TOptional<FString>(TEXT("Test Read Document")),
-					TOptional<FString>(TEXT("A test text document for read integration testing")),
-					TOptional<FString>(TEXT("text/plain")));
+				MockResourceProvider->AddTextResource(TestUri, TEXT("The quick brown fox jumps over the lazy dog"), TOptional<FString>(TEXT("test_read_document")), TOptional<FString>(TEXT("Test Read Document")), TOptional<FString>(TEXT("A test text document for read integration testing")), TOptional<FString>(TEXT("text/plain")));
 				if (IModelContextProtocolModule* Module = IModelContextProtocolModule::Get())
 				{
 					Module->AddResourceProvider(MockResourceProvider.ToSharedRef());
@@ -741,7 +781,7 @@ void FModelContextProtocolServerTests::Define()
 					{
 						if (TestTrue("Should connect", bConnected) && TestTrue("Should have response", Response.IsValid()))
 						{
-							TSharedPtr<FJsonObject> JsonResponse = ParseJsonResponse(Response);
+							TSharedPtr<FJsonObject> JsonResponse = UE::ModelContextProtocol::Tests::ParseJsonRpcResponse(Response);
 							if (TestTrue("Should parse response", JsonResponse.IsValid()))
 							{
 								const TSharedPtr<FJsonObject>* ResultObject;
@@ -788,7 +828,7 @@ void FModelContextProtocolServerTests::Define()
 				{
 					if (TestTrue("Should connect", bConnected) && TestTrue("Should have response", Response.IsValid()))
 					{
-						TSharedPtr<FJsonObject> JsonResponse = ParseJsonResponse(Response);
+						TSharedPtr<FJsonObject> JsonResponse = UE::ModelContextProtocol::Tests::ParseJsonRpcResponse(Response);
 						if (TestTrue("Should parse response", JsonResponse.IsValid()))
 						{
 							const TSharedPtr<FJsonObject>* ErrorObject;
@@ -819,7 +859,7 @@ void FModelContextProtocolServerTests::Define()
 
 				FHttpModule& HttpModule = FHttpModule::Get();
 				TSharedRef<IHttpRequest> DeleteRequest = HttpModule.CreateRequest();
-				DeleteRequest->SetURL(GetTestBaseUrl());
+				DeleteRequest->SetURL(ServerGuard->GetUrl());
 				DeleteRequest->SetVerb(TEXT("DELETE"));
 				DeleteRequest->SetHeader(TEXT("Mcp-Session-Id"), SessionId);
 				DeleteRequest->OnProcessRequestComplete().BindLambda([this, Done](FHttpRequestPtr, FHttpResponsePtr Response, bool bConnected)
@@ -863,7 +903,7 @@ void FModelContextProtocolServerTests::Define()
 		{
 			FHttpModule& HttpModule = FHttpModule::Get();
 			TSharedRef<IHttpRequest> DeleteRequest = HttpModule.CreateRequest();
-			DeleteRequest->SetURL(GetTestBaseUrl());
+			DeleteRequest->SetURL(ServerGuard->GetUrl());
 			DeleteRequest->SetVerb(TEXT("DELETE"));
 			DeleteRequest->SetHeader(TEXT("Mcp-Session-Id"), TEXT("test-nonexistent-session-id"));
 			DeleteRequest->OnProcessRequestComplete().BindLambda([this, Done](FHttpRequestPtr, FHttpResponsePtr Response, bool bConnected)
@@ -879,7 +919,6 @@ void FModelContextProtocolServerTests::Define()
 
 		LatentIt("should reject mismatched Mcp-Protocol-Version header", [this](const FDoneDelegate& Done)
 		{
-			AddExpectedError(TEXT("does not match negotiated version"), EAutomationExpectedErrorFlags::Contains);
 			InitializeSession(FDoneDelegate::CreateLambda([this, Done]()
 			{
 				if (SessionId.IsEmpty())
@@ -888,25 +927,21 @@ void FModelContextProtocolServerTests::Define()
 					return;
 				}
 
-				// Send tools/list with a wrong protocol version header
+				const FString MismatchedProtocolVersion = NegotiatedProtocolVersion == TEXT("2024-11-05") ? TEXT("2025-06-18") : TEXT("2024-11-05");
 				FHttpModule& HttpModule = FHttpModule::Get();
 				TSharedRef<IHttpRequest> HttpRequest = HttpModule.CreateRequest();
-				HttpRequest->SetURL(GetTestBaseUrl());
+				HttpRequest->SetURL(ServerGuard->GetUrl());
 				HttpRequest->SetVerb(TEXT("POST"));
 				HttpRequest->SetHeader(TEXT("Content-Type"), TEXT("application/json"));
 				HttpRequest->SetHeader(TEXT("Mcp-Session-Id"), SessionId);
-				HttpRequest->SetHeader(TEXT("Mcp-Protocol-Version"), TEXT("1999-01-01"));
+				HttpRequest->SetHeader(TEXT("Mcp-Protocol-Version"), MismatchedProtocolVersion);
 				HttpRequest->SetContentAsString(JsonObjectToString(MakeJsonRpcRequest(TEXT("tools/list"), MakeShared<FJsonValueNumber>(10))));
 				HttpRequest->OnProcessRequestComplete().BindLambda([this, Done](FHttpRequestPtr, FHttpResponsePtr Response, bool bConnected)
 				{
 					if (TestTrue("Should connect", bConnected) && TestTrue("Should have response", Response.IsValid()))
 					{
-						TSharedPtr<FJsonObject> JsonResponse = ParseJsonResponse(Response);
-						if (TestTrue("Should parse response", JsonResponse.IsValid()))
-						{
-							const TSharedPtr<FJsonObject>* ErrorObject;
-							TestTrue("Should have error for version mismatch", JsonResponse->TryGetObjectField(TEXT("error"), ErrorObject));
-						}
+						TestEqual("A mismatched version returns HTTP 400", Response->GetResponseCode(), 400);
+						TestTrue("Header rejection has no JSON-RPC response body", Response->GetContentAsString().IsEmpty());
 					}
 					CleanupSession(Done);
 				});
@@ -927,17 +962,17 @@ void FModelContextProtocolServerTests::Define()
 				// Send tools/list with the correct protocol version header
 				FHttpModule& HttpModule = FHttpModule::Get();
 				TSharedRef<IHttpRequest> HttpRequest = HttpModule.CreateRequest();
-				HttpRequest->SetURL(GetTestBaseUrl());
+				HttpRequest->SetURL(ServerGuard->GetUrl());
 				HttpRequest->SetVerb(TEXT("POST"));
 				HttpRequest->SetHeader(TEXT("Content-Type"), TEXT("application/json"));
 				HttpRequest->SetHeader(TEXT("Mcp-Session-Id"), SessionId);
-				HttpRequest->SetHeader(TEXT("Mcp-Protocol-Version"), UE::ModelContextProtocol::ProtocolVersion);
+				HttpRequest->SetHeader(TEXT("Mcp-Protocol-Version"), NegotiatedProtocolVersion);
 				HttpRequest->SetContentAsString(JsonObjectToString(MakeJsonRpcRequest(TEXT("tools/list"), MakeShared<FJsonValueNumber>(10))));
 				HttpRequest->OnProcessRequestComplete().BindLambda([this, Done](FHttpRequestPtr, FHttpResponsePtr Response, bool bConnected)
 				{
 					if (TestTrue("Should connect", bConnected) && TestTrue("Should have response", Response.IsValid()))
 					{
-						TSharedPtr<FJsonObject> JsonResponse = ParseJsonResponse(Response);
+						TSharedPtr<FJsonObject> JsonResponse = UE::ModelContextProtocol::Tests::ParseJsonRpcResponse(Response);
 						if (TestTrue("Should parse response", JsonResponse.IsValid()))
 						{
 							const TSharedPtr<FJsonObject>* ResultObject;
@@ -955,10 +990,11 @@ void FModelContextProtocolServerTests::Define()
 	{
 		LatentIt("should reject request with disallowed Origin header", [this](const FDoneDelegate& Done)
 		{
-			AddExpectedError(TEXT("Rejected request with disallowed Origin"), EAutomationExpectedErrorFlags::Contains);
+			// Several specs here log this same warning, so a count of one would also fail on a late request from a timed-out sibling landing in this spec's window.
+			AddExpectedError(TEXT("Rejected request with disallowed Origin"), EAutomationExpectedErrorFlags::Contains, /*Occurrences*/ 0);
 			FHttpModule& HttpModule = FHttpModule::Get();
 			TSharedRef<IHttpRequest> HttpRequest = HttpModule.CreateRequest();
-			HttpRequest->SetURL(GetTestBaseUrl());
+			HttpRequest->SetURL(ServerGuard->GetUrl());
 			HttpRequest->SetVerb(TEXT("POST"));
 			HttpRequest->SetHeader(TEXT("Content-Type"), TEXT("application/json"));
 			HttpRequest->SetHeader(TEXT("Origin"), TEXT("http://evil.example.com"));
@@ -974,14 +1010,14 @@ void FModelContextProtocolServerTests::Define()
 			HttpRequest->ProcessRequest();
 		});
 
-		LatentIt("should accept request with localhost Origin header", [this](const FDoneDelegate& Done)
+		LatentIt("should accept request with case-insensitive localhost Origin header", [this](const FDoneDelegate& Done)
 		{
 			FHttpModule& HttpModule = FHttpModule::Get();
 			TSharedRef<IHttpRequest> HttpRequest = HttpModule.CreateRequest();
-			HttpRequest->SetURL(GetTestBaseUrl());
+			HttpRequest->SetURL(ServerGuard->GetUrl());
 			HttpRequest->SetVerb(TEXT("POST"));
 			HttpRequest->SetHeader(TEXT("Content-Type"), TEXT("application/json"));
-			HttpRequest->SetHeader(TEXT("Origin"), TEXT("http://localhost:3000"));
+			HttpRequest->SetHeader(TEXT("Origin"), TEXT("http://LOCALHOST:3000"));
 			HttpRequest->SetContentAsString(JsonObjectToString(MakeJsonRpcRequest(TEXT("ping"))));
 			HttpRequest->OnProcessRequestComplete().BindLambda([this, Done](FHttpRequestPtr, FHttpResponsePtr Response, bool bConnected)
 			{
@@ -994,11 +1030,31 @@ void FModelContextProtocolServerTests::Define()
 			HttpRequest->ProcessRequest();
 		});
 
+		LatentIt("should accept request with bracketed IPv6 loopback Origin header", [this](const FDoneDelegate& Done)
+		{
+			FHttpModule& HttpModule = FHttpModule::Get();
+			TSharedRef<IHttpRequest> HttpRequest = HttpModule.CreateRequest();
+			HttpRequest->SetURL(ServerGuard->GetUrl());
+			HttpRequest->SetVerb(TEXT("POST"));
+			HttpRequest->SetHeader(TEXT("Content-Type"), TEXT("application/json"));
+			HttpRequest->SetHeader(TEXT("Origin"), TEXT("http://[::1]:8080"));
+			HttpRequest->SetContentAsString(JsonObjectToString(MakeJsonRpcRequest(TEXT("ping"))));
+			HttpRequest->OnProcessRequestComplete().BindLambda([this, Done](FHttpRequestPtr, FHttpResponsePtr Response, bool bConnected)
+			{
+				if (TestTrue("Should connect", bConnected) && TestTrue("Should have response", Response.IsValid()))
+				{
+					TestTrue("Should not return 403 for bracketed IPv6 loopback Origin", Response->GetResponseCode() != 403);
+				}
+				Done.Execute();
+			});
+			HttpRequest->ProcessRequest();
+		});
+
 		LatentIt("should accept request with 127.0.0.1 Origin header", [this](const FDoneDelegate& Done)
 		{
 			FHttpModule& HttpModule = FHttpModule::Get();
 			TSharedRef<IHttpRequest> HttpRequest = HttpModule.CreateRequest();
-			HttpRequest->SetURL(GetTestBaseUrl());
+			HttpRequest->SetURL(ServerGuard->GetUrl());
 			HttpRequest->SetVerb(TEXT("POST"));
 			HttpRequest->SetHeader(TEXT("Content-Type"), TEXT("application/json"));
 			HttpRequest->SetHeader(TEXT("Origin"), TEXT("http://127.0.0.1:8080"));
@@ -1026,6 +1082,427 @@ void FModelContextProtocolServerTests::Define()
 				}
 				Done.Execute();
 			});
+		});
+
+		LatentIt("should reject an Origin whose host is reached through userinfo", [this](const FDoneDelegate& Done)
+		{
+			// The host that actually served the page is evil.example.com, so reading the text before the first colon as the host would grant it loopback's trust.
+			AddExpectedError(TEXT("Rejected request with disallowed Origin"), EAutomationExpectedErrorFlags::Contains, /*Occurrences*/ 0);
+			FHttpModule& HttpModule = FHttpModule::Get();
+			TSharedRef<IHttpRequest> HttpRequest = HttpModule.CreateRequest();
+			HttpRequest->SetURL(ServerGuard->GetUrl());
+			HttpRequest->SetVerb(TEXT("POST"));
+			HttpRequest->SetHeader(TEXT("Content-Type"), TEXT("application/json"));
+			HttpRequest->SetHeader(TEXT("Origin"), TEXT("http://localhost:3000@evil.example.com"));
+			HttpRequest->SetContentAsString(JsonObjectToString(MakeJsonRpcRequest(TEXT("ping"))));
+			HttpRequest->OnProcessRequestComplete().BindLambda([this, Done](FHttpRequestPtr, FHttpResponsePtr Response, bool bConnected)
+			{
+				if (TestTrue("Should connect", bConnected) && TestTrue("Should have response", Response.IsValid()))
+				{
+					TestEqual("Should return 403 Forbidden for a userinfo Origin", Response->GetResponseCode(), 403);
+					TestTrue("Should not echo a userinfo Origin", Response->GetHeader(TEXT("Access-Control-Allow-Origin")).IsEmpty());
+				}
+				Done.Execute();
+			});
+			HttpRequest->ProcessRequest();
+		});
+
+		LatentIt("should reject an Origin whose port is not a bare number", [this](const FDoneDelegate& Done)
+		{
+			// Reaches the port-digit check specifically: with no slash in the authority the earlier path guard does not fire, so deleting the digit loop would fail this spec.
+			AddExpectedError(TEXT("Rejected request with disallowed Origin"), EAutomationExpectedErrorFlags::Contains, /*Occurrences*/ 0);
+			FHttpModule& HttpModule = FHttpModule::Get();
+			TSharedRef<IHttpRequest> HttpRequest = HttpModule.CreateRequest();
+			HttpRequest->SetURL(ServerGuard->GetUrl());
+			HttpRequest->SetVerb(TEXT("POST"));
+			HttpRequest->SetHeader(TEXT("Content-Type"), TEXT("application/json"));
+			HttpRequest->SetHeader(TEXT("Origin"), TEXT("http://localhost:80abc"));
+			HttpRequest->SetContentAsString(JsonObjectToString(MakeJsonRpcRequest(TEXT("ping"))));
+			HttpRequest->OnProcessRequestComplete().BindLambda([this, Done](FHttpRequestPtr, FHttpResponsePtr Response, bool bConnected)
+			{
+				if (TestTrue("Should connect", bConnected) && TestTrue("Should have response", Response.IsValid()))
+				{
+					TestEqual("Should return 403 Forbidden for a non-numeric port", Response->GetResponseCode(), 403);
+					TestTrue("Should not echo an Origin with a non-numeric port", Response->GetHeader(TEXT("Access-Control-Allow-Origin")).IsEmpty());
+				}
+				Done.Execute();
+			});
+			HttpRequest->ProcessRequest();
+		});
+
+		LatentIt("should reject an Origin with a trailer after a bracketed IPv6 host", [this](const FDoneDelegate& Done)
+		{
+			// The text after the closing bracket is the authority that actually served the page, so keeping only the bracketed part would grant it loopback's trust.
+			AddExpectedError(TEXT("Rejected request with disallowed Origin"), EAutomationExpectedErrorFlags::Contains, /*Occurrences*/ 0);
+			FHttpModule& HttpModule = FHttpModule::Get();
+			TSharedRef<IHttpRequest> HttpRequest = HttpModule.CreateRequest();
+			HttpRequest->SetURL(ServerGuard->GetUrl());
+			HttpRequest->SetVerb(TEXT("POST"));
+			HttpRequest->SetHeader(TEXT("Content-Type"), TEXT("application/json"));
+			HttpRequest->SetHeader(TEXT("Origin"), TEXT("http://[::1]evil.example.com"));
+			HttpRequest->SetContentAsString(JsonObjectToString(MakeJsonRpcRequest(TEXT("ping"))));
+			HttpRequest->OnProcessRequestComplete().BindLambda([this, Done](FHttpRequestPtr, FHttpResponsePtr Response, bool bConnected)
+			{
+				if (TestTrue("Should connect", bConnected) && TestTrue("Should have response", Response.IsValid()))
+				{
+					TestEqual("Should return 403 Forbidden for a bracketed host with a trailer", Response->GetResponseCode(), 403);
+					TestTrue("Should not echo a bracketed host with a trailer", Response->GetHeader(TEXT("Access-Control-Allow-Origin")).IsEmpty());
+				}
+				Done.Execute();
+			});
+			HttpRequest->ProcessRequest();
+		});
+
+		LatentIt("should reject the opaque null Origin", [this](const FDoneDelegate& Done)
+		{
+			AddExpectedError(TEXT("Rejected request with disallowed Origin"), EAutomationExpectedErrorFlags::Contains, /*Occurrences*/ 0);
+			FHttpModule& HttpModule = FHttpModule::Get();
+			TSharedRef<IHttpRequest> HttpRequest = HttpModule.CreateRequest();
+			HttpRequest->SetURL(ServerGuard->GetUrl());
+			HttpRequest->SetVerb(TEXT("POST"));
+			HttpRequest->SetHeader(TEXT("Content-Type"), TEXT("application/json"));
+			HttpRequest->SetHeader(TEXT("Origin"), TEXT("null"));
+			HttpRequest->SetContentAsString(JsonObjectToString(MakeJsonRpcRequest(TEXT("ping"))));
+			HttpRequest->OnProcessRequestComplete().BindLambda([this, Done](FHttpRequestPtr, FHttpResponsePtr Response, bool bConnected)
+			{
+				if (TestTrue("Should connect", bConnected) && TestTrue("Should have response", Response.IsValid()))
+				{
+					TestEqual("Should return 403 Forbidden for the null Origin", Response->GetResponseCode(), 403);
+				}
+				Done.Execute();
+			});
+			HttpRequest->ProcessRequest();
+		});
+	});
+
+	Describe("Cross-Origin Resource Sharing", [this]()
+	{
+		LatentIt("should echo the allowed Origin rather than a wildcard", [this](const FDoneDelegate& Done)
+		{
+			FHttpModule& HttpModule = FHttpModule::Get();
+			TSharedRef<IHttpRequest> HttpRequest = HttpModule.CreateRequest();
+			HttpRequest->SetURL(ServerGuard->GetUrl());
+			HttpRequest->SetVerb(TEXT("POST"));
+			HttpRequest->SetHeader(TEXT("Content-Type"), TEXT("application/json"));
+			HttpRequest->SetHeader(TEXT("Origin"), TEXT("http://localhost:3000"));
+			HttpRequest->SetContentAsString(JsonObjectToString(MakeJsonRpcRequest(TEXT("ping"))));
+			HttpRequest->OnProcessRequestComplete().BindLambda([this, Done](FHttpRequestPtr, FHttpResponsePtr Response, bool bConnected)
+			{
+				if (TestTrue("Should connect", bConnected) && TestTrue("Should have response", Response.IsValid()))
+				{
+					TestEqual("Should echo the request Origin", Response->GetHeader(TEXT("Access-Control-Allow-Origin")), TEXT("http://localhost:3000"));
+					TestEqual("Should mark the response as varying by Origin", Response->GetHeader(TEXT("Vary")), TEXT("Origin"));
+				}
+				Done.Execute();
+			});
+			HttpRequest->ProcessRequest();
+		});
+
+		LatentIt("should expose Mcp-Session-Id to browser clients", [this](const FDoneDelegate& Done)
+		{
+			// Mcp-Session-Id is not CORS-safelisted, so a browser client cannot resume a session without this header.
+			FHttpModule& HttpModule = FHttpModule::Get();
+			TSharedRef<IHttpRequest> HttpRequest = HttpModule.CreateRequest();
+			HttpRequest->SetURL(ServerGuard->GetUrl());
+			HttpRequest->SetVerb(TEXT("POST"));
+			HttpRequest->SetHeader(TEXT("Content-Type"), TEXT("application/json"));
+			HttpRequest->SetHeader(TEXT("Origin"), TEXT("http://localhost:3000"));
+			HttpRequest->SetContentAsString(JsonObjectToString(MakeJsonRpcRequest(TEXT("ping"))));
+			HttpRequest->OnProcessRequestComplete().BindLambda([this, Done](FHttpRequestPtr, FHttpResponsePtr Response, bool bConnected)
+			{
+				if (TestTrue("Should connect", bConnected) && TestTrue("Should have response", Response.IsValid()))
+				{
+					TestEqual("Should expose the session id header", Response->GetHeader(TEXT("Access-Control-Expose-Headers")), TEXT("Mcp-Session-Id"));
+				}
+				Done.Execute();
+			});
+			HttpRequest->ProcessRequest();
+		});
+
+		LatentIt("should grant nothing on a rejected Origin but still mark it as varying", [this](const FDoneDelegate& Done)
+		{
+			AddExpectedError(TEXT("Rejected request with disallowed Origin"), EAutomationExpectedErrorFlags::Contains, /*Occurrences*/ 0);
+			FHttpModule& HttpModule = FHttpModule::Get();
+			TSharedRef<IHttpRequest> HttpRequest = HttpModule.CreateRequest();
+			HttpRequest->SetURL(ServerGuard->GetUrl());
+			HttpRequest->SetVerb(TEXT("POST"));
+			HttpRequest->SetHeader(TEXT("Content-Type"), TEXT("application/json"));
+			HttpRequest->SetHeader(TEXT("Origin"), TEXT("http://evil.example.com"));
+			HttpRequest->SetContentAsString(JsonObjectToString(MakeJsonRpcRequest(TEXT("ping"))));
+			HttpRequest->OnProcessRequestComplete().BindLambda([this, Done](FHttpRequestPtr, FHttpResponsePtr Response, bool bConnected)
+			{
+				if (TestTrue("Should connect", bConnected) && TestTrue("Should have response", Response.IsValid()))
+				{
+					TestEqual("Should return 403 Forbidden", Response->GetResponseCode(), 403);
+					TestTrue("Should not grant an origin on a rejection", Response->GetHeader(TEXT("Access-Control-Allow-Origin")).IsEmpty());
+					TestTrue("Should not expose headers on a rejection", Response->GetHeader(TEXT("Access-Control-Expose-Headers")).IsEmpty());
+					TestEqual("Should still mark the rejection as varying by Origin", Response->GetHeader(TEXT("Vary")), TEXT("Origin"));
+				}
+				Done.Execute();
+			});
+			HttpRequest->ProcessRequest();
+		});
+
+		LatentIt("should grant nothing when no Origin header is present but still mark it as varying", [this](const FDoneDelegate& Done)
+		{
+			// A native client sends no Origin, so it is granted nothing. It still gets Vary, because an absent grant is itself a variant a cache must not hand to a browser.
+			TSharedRef<FJsonObject> PingRequest = MakeJsonRpcRequest(TEXT("ping"));
+			SendJsonRpcRequest(PingRequest, [this, Done](FHttpResponsePtr Response, bool bConnected)
+			{
+				if (TestTrue("Should connect", bConnected) && TestTrue("Should have response", Response.IsValid()))
+				{
+					TestTrue("Should not grant an origin to a native client", Response->GetHeader(TEXT("Access-Control-Allow-Origin")).IsEmpty());
+					TestTrue("Should not expose headers to a native client", Response->GetHeader(TEXT("Access-Control-Expose-Headers")).IsEmpty());
+					TestEqual("Should still mark the response as varying by Origin", Response->GetHeader(TEXT("Vary")), TEXT("Origin"));
+				}
+				Done.Execute();
+			});
+		});
+
+		LatentIt("should answer an OPTIONS preflight from an allowed Origin", [this](const FDoneDelegate& Done)
+		{
+			FHttpModule& HttpModule = FHttpModule::Get();
+			TSharedRef<IHttpRequest> HttpRequest = HttpModule.CreateRequest();
+			HttpRequest->SetURL(ServerGuard->GetUrl());
+			HttpRequest->SetVerb(TEXT("OPTIONS"));
+			HttpRequest->SetHeader(TEXT("Origin"), TEXT("http://localhost:3000"));
+			HttpRequest->SetHeader(TEXT("Access-Control-Request-Method"), TEXT("POST"));
+			HttpRequest->SetHeader(TEXT("Access-Control-Request-Headers"), TEXT("content-type"));
+			HttpRequest->OnProcessRequestComplete().BindLambda([this, Done](FHttpRequestPtr, FHttpResponsePtr Response, bool bConnected)
+			{
+				if (TestTrue("Should connect", bConnected) && TestTrue("Should have response", Response.IsValid()))
+				{
+					TestEqual("Should return 200 for the preflight", Response->GetResponseCode(), 200);
+					TestEqual("Should echo the request Origin", Response->GetHeader(TEXT("Access-Control-Allow-Origin")), TEXT("http://localhost:3000"));
+					TestTrue("Should allow the POST method", Response->GetHeader(TEXT("Access-Control-Allow-Methods")).Contains(TEXT("POST")));
+					TestTrue("Should allow the session id request header", Response->GetHeader(TEXT("Access-Control-Allow-Headers")).Contains(TEXT("Mcp-Session-Id")));
+					TestTrue("Should allow the protocol version request header", Response->GetHeader(TEXT("Access-Control-Allow-Headers")).Contains(TEXT("Mcp-Protocol-Version")));
+				}
+				Done.Execute();
+			});
+			HttpRequest->ProcessRequest();
+		});
+
+		LatentIt("should reject an OPTIONS preflight from a disallowed Origin", [this](const FDoneDelegate& Done)
+		{
+			AddExpectedError(TEXT("Rejected request with disallowed Origin"), EAutomationExpectedErrorFlags::Contains, /*Occurrences*/ 0);
+			FHttpModule& HttpModule = FHttpModule::Get();
+			TSharedRef<IHttpRequest> HttpRequest = HttpModule.CreateRequest();
+			HttpRequest->SetURL(ServerGuard->GetUrl());
+			HttpRequest->SetVerb(TEXT("OPTIONS"));
+			HttpRequest->SetHeader(TEXT("Origin"), TEXT("http://evil.example.com"));
+			HttpRequest->SetHeader(TEXT("Access-Control-Request-Method"), TEXT("POST"));
+			HttpRequest->OnProcessRequestComplete().BindLambda([this, Done](FHttpRequestPtr, FHttpResponsePtr Response, bool bConnected)
+			{
+				if (TestTrue("Should connect", bConnected) && TestTrue("Should have response", Response.IsValid()))
+				{
+					TestEqual("Should return 403 Forbidden for the preflight", Response->GetResponseCode(), 403);
+					TestTrue("Should not grant an origin on a rejected preflight", Response->GetHeader(TEXT("Access-Control-Allow-Origin")).IsEmpty());
+				}
+				Done.Execute();
+			});
+			HttpRequest->ProcessRequest();
+		});
+
+		LatentIt("should accept an Origin equivalent to a listed default-port Origin", [this](const FDoneDelegate& Done)
+		{
+			// AfterEach puts this back, so a timeout before the completion handler cannot leak it into the next spec.
+			GetMutableDefault<UModelContextProtocolSettings>()->AdditionalAllowedOrigins = {TEXT("https://tools.example.com:443")};
+
+			FHttpModule& HttpModule = FHttpModule::Get();
+			TSharedRef<IHttpRequest> HttpRequest = HttpModule.CreateRequest();
+			HttpRequest->SetURL(ServerGuard->GetUrl());
+			HttpRequest->SetVerb(TEXT("POST"));
+			HttpRequest->SetHeader(TEXT("Content-Type"), TEXT("application/json"));
+			HttpRequest->SetHeader(TEXT("Origin"), TEXT("https://tools.example.com"));
+			HttpRequest->SetContentAsString(JsonObjectToString(MakeJsonRpcRequest(TEXT("ping"))));
+			HttpRequest->OnProcessRequestComplete().BindLambda([this, Done](FHttpRequestPtr, FHttpResponsePtr Response, bool bConnected)
+			{
+				if (TestTrue("Should connect", bConnected) && TestTrue("Should have response", Response.IsValid()))
+				{
+					TestTrue("Should not return 403 for an equivalent listed Origin", Response->GetResponseCode() != 403);
+					TestEqual("Should echo the request Origin", Response->GetHeader(TEXT("Access-Control-Allow-Origin")), TEXT("https://tools.example.com"));
+				}
+				Done.Execute();
+			});
+			HttpRequest->ProcessRequest();
+		});
+
+		LatentIt("should reject an Origin absent from a populated AdditionalAllowedOrigins", [this](const FDoneDelegate& Done)
+		{
+			AddExpectedError(TEXT("Rejected request with disallowed Origin"), EAutomationExpectedErrorFlags::Contains, /*Occurrences*/ 0);
+			// A different entry rather than an empty list, so this fails if the allow-list ever behaves as an on switch instead of matching each entry. AfterEach puts it back.
+			GetMutableDefault<UModelContextProtocolSettings>()->AdditionalAllowedOrigins = {TEXT("https://other.example.com")};
+
+			FHttpModule& HttpModule = FHttpModule::Get();
+			TSharedRef<IHttpRequest> HttpRequest = HttpModule.CreateRequest();
+			HttpRequest->SetURL(ServerGuard->GetUrl());
+			HttpRequest->SetVerb(TEXT("POST"));
+			HttpRequest->SetHeader(TEXT("Content-Type"), TEXT("application/json"));
+			HttpRequest->SetHeader(TEXT("Origin"), TEXT("https://tools.example.com"));
+			HttpRequest->SetContentAsString(JsonObjectToString(MakeJsonRpcRequest(TEXT("ping"))));
+			HttpRequest->OnProcessRequestComplete().BindLambda([this, Done](FHttpRequestPtr, FHttpResponsePtr Response, bool bConnected)
+			{
+				if (TestTrue("Should connect", bConnected) && TestTrue("Should have response", Response.IsValid()))
+				{
+					TestEqual("Should return 403 Forbidden for an unlisted Origin", Response->GetResponseCode(), 403);
+				}
+				Done.Execute();
+			});
+			HttpRequest->ProcessRequest();
+		});
+
+		LatentIt("should answer an OPTIONS carrying no Origin as a capability probe", [this](const FDoneDelegate& Done)
+		{
+			// A probe from curl or a health check is not a preflight, so it gets the method list and none of the CORS grant.
+			FHttpModule& HttpModule = FHttpModule::Get();
+			TSharedRef<IHttpRequest> HttpRequest = HttpModule.CreateRequest();
+			HttpRequest->SetURL(ServerGuard->GetUrl());
+			HttpRequest->SetVerb(TEXT("OPTIONS"));
+			HttpRequest->OnProcessRequestComplete().BindLambda([this, Done](FHttpRequestPtr, FHttpResponsePtr Response, bool bConnected)
+			{
+				if (TestTrue("Should connect", bConnected) && TestTrue("Should have response", Response.IsValid()))
+				{
+					TestEqual("Should return 200 for the probe", Response->GetResponseCode(), 200);
+					TestEqual("Should name the supported methods", Response->GetHeader(TEXT("Allow")), TEXT("POST, DELETE, OPTIONS"));
+					TestTrue("Should not grant an origin to a probe", Response->GetHeader(TEXT("Access-Control-Allow-Origin")).IsEmpty());
+				}
+				Done.Execute();
+			});
+			HttpRequest->ProcessRequest();
+		});
+
+		LatentIt("should answer an Origin-only OPTIONS as a capability probe", [this](const FDoneDelegate& Done)
+		{
+			FHttpModule& HttpModule = FHttpModule::Get();
+			TSharedRef<IHttpRequest> HttpRequest = HttpModule.CreateRequest();
+			HttpRequest->SetURL(ServerGuard->GetUrl());
+			HttpRequest->SetVerb(TEXT("OPTIONS"));
+			HttpRequest->SetHeader(TEXT("Origin"), TEXT("http://localhost:3000"));
+			HttpRequest->OnProcessRequestComplete().BindLambda([this, Done](FHttpRequestPtr, FHttpResponsePtr Response, bool bConnected)
+			{
+				if (TestTrue("Should connect", bConnected) && TestTrue("Should have response", Response.IsValid()))
+				{
+					TestEqual("Should return 200 for the probe", Response->GetResponseCode(), 200);
+					TestEqual("Should name the supported methods", Response->GetHeader(TEXT("Allow")), TEXT("POST, DELETE, OPTIONS"));
+					TestTrue("Should not return preflight methods", Response->GetHeader(TEXT("Access-Control-Allow-Methods")).IsEmpty());
+					TestEqual("Should echo the allowed Origin", Response->GetHeader(TEXT("Access-Control-Allow-Origin")), TEXT("http://localhost:3000"));
+				}
+				Done.Execute();
+			});
+			HttpRequest->ProcessRequest();
+		});
+
+		LatentIt("should advertise the permitted methods the preflight is built with", [this](const FDoneDelegate& Done)
+		{
+			// Pins the advertised value so a change to CorsPermittedMethods has to be made deliberately. It cannot see the bound routes, so a verb routed without a matching entry still passes.
+			FHttpModule& HttpModule = FHttpModule::Get();
+			TSharedRef<IHttpRequest> HttpRequest = HttpModule.CreateRequest();
+			HttpRequest->SetURL(ServerGuard->GetUrl());
+			HttpRequest->SetVerb(TEXT("OPTIONS"));
+			HttpRequest->SetHeader(TEXT("Origin"), TEXT("http://localhost:3000"));
+			HttpRequest->SetHeader(TEXT("Access-Control-Request-Method"), TEXT("POST"));
+			HttpRequest->OnProcessRequestComplete().BindLambda([this, Done](FHttpRequestPtr, FHttpResponsePtr Response, bool bConnected)
+			{
+				if (TestTrue("Should connect", bConnected) && TestTrue("Should have response", Response.IsValid()))
+				{
+					TestEqual("Should advertise the permitted methods", Response->GetHeader(TEXT("Access-Control-Allow-Methods")), TEXT("POST, GET, DELETE, OPTIONS"));
+				}
+				Done.Execute();
+			});
+			HttpRequest->ProcessRequest();
+		});
+
+		LatentIt("should carry CORS headers on a DELETE", [this](const FDoneDelegate& Done)
+		{
+			// DELETE is how a browser client ends its session, so it needs the headers as much as the POST path does.
+			InitializeSession(FDoneDelegate::CreateLambda([this, Done]()
+			{
+				if (SessionId.IsEmpty())
+				{
+					Done.Execute();
+					return;
+				}
+
+				FHttpModule& HttpModule = FHttpModule::Get();
+				TSharedRef<IHttpRequest> HttpRequest = HttpModule.CreateRequest();
+				HttpRequest->SetURL(ServerGuard->GetUrl());
+				HttpRequest->SetVerb(TEXT("DELETE"));
+				HttpRequest->SetHeader(TEXT("Mcp-Session-Id"), SessionId);
+				HttpRequest->SetHeader(TEXT("Origin"), TEXT("http://localhost:3000"));
+				HttpRequest->OnProcessRequestComplete().BindLambda([this, Done](FHttpRequestPtr, FHttpResponsePtr Response, bool bConnected)
+				{
+					if (TestTrue("Should connect", bConnected) && TestTrue("Should have response", Response.IsValid()))
+					{
+						TestEqual("Should echo the request Origin on the session teardown", Response->GetHeader(TEXT("Access-Control-Allow-Origin")), TEXT("http://localhost:3000"));
+					}
+					// A succeeded DELETE already removed the session, so leaving the id set would have CleanupSession issue a second one against an id the server no longer knows.
+					if (Response.IsValid() && Response->GetResponseCode() < 400)
+					{
+						SessionId.Empty();
+						Done.Execute();
+						return;
+					}
+					CleanupSession(Done);
+				});
+				HttpRequest->ProcessRequest();
+			}));
+		});
+
+		LatentIt("should carry CORS headers on the SSE stream-opening write", [this](const FDoneDelegate& Done)
+		{
+			InitializeSession(FDoneDelegate::CreateLambda([this, Done]()
+			{
+				if (SessionId.IsEmpty())
+				{
+					Done.Execute();
+					return;
+				}
+
+				MockTool->Name = TEXT("test_cors_progress_tool");
+				MockTool->Description = TEXT("A test tool that returns immediately so only the response framing is under test");
+				MockTool->InputSchema = FMockModelContextProtocolTool::MakeTestInputSchema({});
+				MockTool->RunFunction = [](const TSharedPtr<FJsonObject>&)
+				{
+					return UE::ModelContextProtocol::MakeTextResult(FString(TEXT("streamed")));
+				};
+				if (IModelContextProtocolModule* Module = IModelContextProtocolModule::Get())
+				{
+					Module->AddTool(MockTool.ToSharedRef());
+				}
+
+				// Accepting an event stream with a progress token selects the streaming path, whose stream-opening write is the only response whose headers reach the wire.
+				TSharedRef<FJsonObject> MetaParams = MakeShared<FJsonObject>();
+				MetaParams->SetNumberField(TEXT("progressToken"), 1);
+
+				TSharedRef<FJsonObject> CallParams = MakeShared<FJsonObject>();
+				CallParams->SetStringField(TEXT("name"), TEXT("test_cors_progress_tool"));
+				CallParams->SetObjectField(TEXT("arguments"), MakeShared<FJsonObject>());
+				CallParams->SetObjectField(TEXT("_meta"), MetaParams);
+
+				TSharedRef<FJsonObject> CallRequest = MakeJsonRpcRequest(TEXT("tools/call"), MakeShared<FJsonValueNumber>(11), CallParams);
+
+				FHttpModule& HttpModule = FHttpModule::Get();
+				TSharedRef<IHttpRequest> HttpRequest = HttpModule.CreateRequest();
+				HttpRequest->SetURL(ServerGuard->GetUrl());
+				HttpRequest->SetVerb(TEXT("POST"));
+				HttpRequest->SetHeader(TEXT("Content-Type"), TEXT("application/json"));
+				HttpRequest->SetHeader(TEXT("Accept"), TEXT("application/json, text/event-stream"));
+				HttpRequest->SetHeader(TEXT("Mcp-Session-Id"), SessionId);
+				HttpRequest->SetHeader(TEXT("Origin"), TEXT("http://localhost:3000"));
+				HttpRequest->SetContentAsString(JsonObjectToString(CallRequest));
+				HttpRequest->OnProcessRequestComplete().BindLambda([this, Done](FHttpRequestPtr, FHttpResponsePtr Response, bool bConnected)
+				{
+					if (TestTrue("Should connect", bConnected) && TestTrue("Should have response", Response.IsValid()))
+					{
+						TestTrue("A streaming tools/call should open the SSE stream", Response->GetContentType().Contains(TEXT("text/event-stream")));
+						TestEqual("Stream-opening write should echo the request Origin", Response->GetHeader(TEXT("Access-Control-Allow-Origin")), TEXT("http://localhost:3000"));
+						TestEqual("Stream-opening write should expose the session id header", Response->GetHeader(TEXT("Access-Control-Expose-Headers")), TEXT("Mcp-Session-Id"));
+					}
+					CleanupSession(Done);
+				});
+				HttpRequest->ProcessRequest();
+			}));
 		});
 	});
 
@@ -1057,7 +1534,7 @@ void FModelContextProtocolServerTests::Define()
 				{
 					if (TestTrue("Should connect", bConnected) && TestTrue("Should have response", Response.IsValid()))
 					{
-						TSharedPtr<FJsonObject> JsonResponse = ParseJsonResponse(Response);
+						TSharedPtr<FJsonObject> JsonResponse = UE::ModelContextProtocol::Tests::ParseJsonRpcResponse(Response);
 						if (TestTrue("Should parse response", JsonResponse.IsValid()))
 						{
 							const TSharedPtr<FJsonObject>* ResultObject;
@@ -1117,7 +1594,7 @@ void FModelContextProtocolServerTests::Define()
 						return;
 					}
 
-					TSharedPtr<FJsonObject> JsonResponse = ParseJsonResponse(Response);
+					TSharedPtr<FJsonObject> JsonResponse = UE::ModelContextProtocol::Tests::ParseJsonRpcResponse(Response);
 					if (!TestTrue("Should parse response", JsonResponse.IsValid()))
 					{
 						UE::ModelContextProtocol::PaginationPageSize = SavedPageSize;
@@ -1155,7 +1632,7 @@ void FModelContextProtocolServerTests::Define()
 					{
 						if (TestTrue("Should connect for next page", bNextConnected) && TestTrue("Should have next page response", NextResponse.IsValid()))
 						{
-							TSharedPtr<FJsonObject> NextJsonResponse = ParseJsonResponse(NextResponse);
+							TSharedPtr<FJsonObject> NextJsonResponse = UE::ModelContextProtocol::Tests::ParseJsonRpcResponse(NextResponse);
 							if (TestTrue("Should parse next page response", NextJsonResponse.IsValid()))
 							{
 								const TSharedPtr<FJsonObject>* NextResultObject;
@@ -1194,93 +1671,14 @@ void FModelContextProtocolServerTests::Define()
 				}
 
 				// Register 2 resources so pagination kicks in with page size 1
-				MockResourceProvider->AddTextResource(
-					TEXT("file:///test_page_resource_a.txt"),
-					TEXT("content A"),
-					TOptional<FString>(TEXT("test_page_resource_a")),
-					TOptional<FString>(TEXT("Page Resource A")),
-					TOptional<FString>(TEXT("A test resource for pagination")),
-					TOptional<FString>(TEXT("text/plain")));
-				MockResourceProvider->AddTextResource(
-					TEXT("file:///test_page_resource_b.txt"),
-					TEXT("content B"),
-					TOptional<FString>(TEXT("test_page_resource_b")),
-					TOptional<FString>(TEXT("Page Resource B")),
-					TOptional<FString>(TEXT("Another test resource for pagination")),
-					TOptional<FString>(TEXT("text/plain")));
+				MockResourceProvider->AddTextResource(TEXT("file:///test_page_resource_a.txt"), TEXT("content A"), TOptional<FString>(TEXT("test_page_resource_a")), TOptional<FString>(TEXT("Page Resource A")), TOptional<FString>(TEXT("A test resource for pagination")), TOptional<FString>(TEXT("text/plain")));
+				MockResourceProvider->AddTextResource(TEXT("file:///test_page_resource_b.txt"), TEXT("content B"), TOptional<FString>(TEXT("test_page_resource_b")), TOptional<FString>(TEXT("Page Resource B")), TOptional<FString>(TEXT("Another test resource for pagination")), TOptional<FString>(TEXT("text/plain")));
 				if (IModelContextProtocolModule* Module = IModelContextProtocolModule::Get())
 				{
 					Module->AddResourceProvider(MockResourceProvider.ToSharedRef());
 				}
 
-				TSharedRef<FJsonObject> ListRequest = MakeJsonRpcRequest(TEXT("resources/list"), MakeShared<FJsonValueNumber>(23));
-				SendJsonRpcRequest(ListRequest, [this, Done, SavedPageSize](FHttpResponsePtr Response, bool bConnected)
-				{
-					if (!TestTrue("Should connect", bConnected) || !TestTrue("Should have response", Response.IsValid()))
-					{
-						UE::ModelContextProtocol::PaginationPageSize = SavedPageSize;
-						CleanupSession(Done);
-						return;
-					}
-
-					TSharedPtr<FJsonObject> JsonResponse = ParseJsonResponse(Response);
-					if (!TestTrue("Should parse response", JsonResponse.IsValid()))
-					{
-						UE::ModelContextProtocol::PaginationPageSize = SavedPageSize;
-						CleanupSession(Done);
-						return;
-					}
-
-					const TSharedPtr<FJsonObject>* ResultObject;
-					if (!TestTrue("Should have result", JsonResponse->TryGetObjectField(TEXT("result"), ResultObject)))
-					{
-						UE::ModelContextProtocol::PaginationPageSize = SavedPageSize;
-						CleanupSession(Done);
-						return;
-					}
-
-					const TArray<TSharedPtr<FJsonValue>>* ResourcesArray;
-					if (TestTrue("Should have resources array", (*ResultObject)->TryGetArrayField(TEXT("resources"), ResourcesArray)))
-					{
-						TestEqual("First page should have 1 resource", ResourcesArray->Num(), 1);
-					}
-
-					FString NextCursor;
-					if (TestTrue("Should have nextCursor for resources", (*ResultObject)->TryGetStringField(TEXT("nextCursor"), NextCursor)))
-					{
-						// Follow the cursor
-						TSharedRef<FJsonObject> NextPageParams = MakeShared<FJsonObject>();
-						NextPageParams->SetStringField(TEXT("cursor"), NextCursor);
-						TSharedRef<FJsonObject> NextPageRequest = MakeJsonRpcRequest(TEXT("resources/list"), MakeShared<FJsonValueNumber>(24), NextPageParams);
-						SendJsonRpcRequest(NextPageRequest, [this, Done, SavedPageSize](FHttpResponsePtr NextResponse, bool bNextConnected)
-						{
-							if (TestTrue("Should connect for next page", bNextConnected) && TestTrue("Should have next page response", NextResponse.IsValid()))
-							{
-								TSharedPtr<FJsonObject> NextJsonResponse = ParseJsonResponse(NextResponse);
-								if (TestTrue("Should parse next page response", NextJsonResponse.IsValid()))
-								{
-									const TSharedPtr<FJsonObject>* NextResultObject;
-									if (TestTrue("Should have next page result", NextJsonResponse->TryGetObjectField(TEXT("result"), NextResultObject)))
-									{
-										const TArray<TSharedPtr<FJsonValue>>* NextResourcesArray;
-										if (TestTrue("Should have resources in next page", (*NextResultObject)->TryGetArrayField(TEXT("resources"), NextResourcesArray)))
-										{
-											TestEqual("Last page should have 1 resource", NextResourcesArray->Num(), 1);
-										}
-										TestFalse("Last page should not have nextCursor", (*NextResultObject)->HasField(TEXT("nextCursor")));
-									}
-								}
-							}
-							UE::ModelContextProtocol::PaginationPageSize = SavedPageSize;
-							CleanupSession(Done);
-						}, SessionId);
-					}
-					else
-					{
-						UE::ModelContextProtocol::PaginationPageSize = SavedPageSize;
-						CleanupSession(Done);
-					}
-				}, SessionId);
+				ReadResourcePage(Done, SavedPageSize, MakeShared<FSeenResourceUris>(), MakeShared<TSet<FString>>());
 			}));
 		});
 
@@ -1306,7 +1704,7 @@ void FModelContextProtocolServerTests::Define()
 				{
 					if (TestTrue("Should connect", bConnected) && TestTrue("Should have response", Response.IsValid()))
 					{
-						TSharedPtr<FJsonObject> JsonResponse = ParseJsonResponse(Response);
+						TSharedPtr<FJsonObject> JsonResponse = UE::ModelContextProtocol::Tests::ParseJsonRpcResponse(Response);
 						if (TestTrue("Should parse response", JsonResponse.IsValid()))
 						{
 							const TSharedPtr<FJsonObject>* ErrorObject;
@@ -1347,7 +1745,7 @@ void FModelContextProtocolServerTests::Define()
 				{
 					if (TestTrue("Should connect", bConnected) && TestTrue("Should have response", Response.IsValid()))
 					{
-						TSharedPtr<FJsonObject> JsonResponse = ParseJsonResponse(Response);
+						TSharedPtr<FJsonObject> JsonResponse = UE::ModelContextProtocol::Tests::ParseJsonRpcResponse(Response);
 						if (TestTrue("Should parse response", JsonResponse.IsValid()))
 						{
 							const TSharedPtr<FJsonObject>* ErrorObject;
@@ -1390,7 +1788,7 @@ void FModelContextProtocolServerTests::Define()
 				{
 					if (TestTrue("Should connect", bConnected) && TestTrue("Should have response", Response.IsValid()))
 					{
-						TSharedPtr<FJsonObject> JsonResponse = ParseJsonResponse(Response);
+						TSharedPtr<FJsonObject> JsonResponse = UE::ModelContextProtocol::Tests::ParseJsonRpcResponse(Response);
 						if (TestTrue("Should parse response", JsonResponse.IsValid()))
 						{
 							const TSharedPtr<FJsonObject>* ResultObject;
@@ -1416,7 +1814,6 @@ void FModelContextProtocolServerTests::Define()
 	{
 		LatentIt("tools/call without Mcp-Session-Id header returns 400", [this](const FDoneDelegate& Done)
 		{
-			AddExpectedError(TEXT("Missing required Mcp-Session-Id header"), EAutomationExpectedErrorFlags::Contains);
 			TSharedRef<FJsonObject> Params = MakeShared<FJsonObject>();
 			Params->SetStringField(TEXT("name"), TEXT("test_tool"));
 			TSharedRef<FJsonObject> Request = MakeJsonRpcRequest(TEXT("tools/call"), MakeShared<FJsonValueNumber>(1), Params);
@@ -1432,7 +1829,6 @@ void FModelContextProtocolServerTests::Define()
 
 		LatentIt("tools/call with unknown Mcp-Session-Id returns 404", [this](const FDoneDelegate& Done)
 		{
-			AddExpectedError(TEXT("Unknown session id"), EAutomationExpectedErrorFlags::Contains);
 			TSharedRef<FJsonObject> Params = MakeShared<FJsonObject>();
 			Params->SetStringField(TEXT("name"), TEXT("test_tool"));
 			TSharedRef<FJsonObject> Request = MakeJsonRpcRequest(TEXT("tools/call"), MakeShared<FJsonValueNumber>(1), Params);
@@ -1448,7 +1844,6 @@ void FModelContextProtocolServerTests::Define()
 
 		LatentIt("tools/list without Mcp-Session-Id header returns 400", [this](const FDoneDelegate& Done)
 		{
-			AddExpectedError(TEXT("Missing required Mcp-Session-Id header"), EAutomationExpectedErrorFlags::Contains);
 			TSharedRef<FJsonObject> Request = MakeJsonRpcRequest(TEXT("tools/list"), MakeShared<FJsonValueNumber>(1));
 			SendJsonRpcRequest(Request, [this, Done](FHttpResponsePtr Response, bool bConnected)
 			{
@@ -1462,7 +1857,6 @@ void FModelContextProtocolServerTests::Define()
 
 		LatentIt("tools/list with unknown Mcp-Session-Id returns 404", [this](const FDoneDelegate& Done)
 		{
-			AddExpectedError(TEXT("Unknown session id"), EAutomationExpectedErrorFlags::Contains);
 			TSharedRef<FJsonObject> Request = MakeJsonRpcRequest(TEXT("tools/list"), MakeShared<FJsonValueNumber>(1));
 			SendJsonRpcRequest(Request, [this, Done](FHttpResponsePtr Response, bool bConnected)
 			{
@@ -1476,7 +1870,6 @@ void FModelContextProtocolServerTests::Define()
 
 		LatentIt("resources/list without Mcp-Session-Id header returns 400", [this](const FDoneDelegate& Done)
 		{
-			AddExpectedError(TEXT("Missing required Mcp-Session-Id header"), EAutomationExpectedErrorFlags::Contains);
 			TSharedRef<FJsonObject> Request = MakeJsonRpcRequest(TEXT("resources/list"), MakeShared<FJsonValueNumber>(1));
 			SendJsonRpcRequest(Request, [this, Done](FHttpResponsePtr Response, bool bConnected)
 			{
@@ -1490,7 +1883,6 @@ void FModelContextProtocolServerTests::Define()
 
 		LatentIt("resources/list with unknown Mcp-Session-Id returns 404", [this](const FDoneDelegate& Done)
 		{
-			AddExpectedError(TEXT("Unknown session id"), EAutomationExpectedErrorFlags::Contains);
 			TSharedRef<FJsonObject> Request = MakeJsonRpcRequest(TEXT("resources/list"), MakeShared<FJsonValueNumber>(1));
 			SendJsonRpcRequest(Request, [this, Done](FHttpResponsePtr Response, bool bConnected)
 			{
@@ -1504,7 +1896,6 @@ void FModelContextProtocolServerTests::Define()
 
 		LatentIt("resources/read without Mcp-Session-Id header returns 400", [this](const FDoneDelegate& Done)
 		{
-			AddExpectedError(TEXT("Missing required Mcp-Session-Id header"), EAutomationExpectedErrorFlags::Contains);
 			TSharedRef<FJsonObject> Params = MakeShared<FJsonObject>();
 			Params->SetStringField(TEXT("uri"), TEXT("mcp://test-resource"));
 			TSharedRef<FJsonObject> Request = MakeJsonRpcRequest(TEXT("resources/read"), MakeShared<FJsonValueNumber>(1), Params);
@@ -1520,7 +1911,6 @@ void FModelContextProtocolServerTests::Define()
 
 		LatentIt("resources/read with unknown Mcp-Session-Id returns 404", [this](const FDoneDelegate& Done)
 		{
-			AddExpectedError(TEXT("Unknown session id"), EAutomationExpectedErrorFlags::Contains);
 			TSharedRef<FJsonObject> Params = MakeShared<FJsonObject>();
 			Params->SetStringField(TEXT("uri"), TEXT("mcp://test-resource"));
 			TSharedRef<FJsonObject> Request = MakeJsonRpcRequest(TEXT("resources/read"), MakeShared<FJsonValueNumber>(1), Params);
@@ -1536,7 +1926,6 @@ void FModelContextProtocolServerTests::Define()
 
 		LatentIt("notifications/initialized without Mcp-Session-Id header returns 400", [this](const FDoneDelegate& Done)
 		{
-			AddExpectedError(TEXT("Missing required Mcp-Session-Id header"), EAutomationExpectedErrorFlags::Contains);
 			TSharedRef<FJsonObject> Notification = MakeJsonRpcNotification(TEXT("notifications/initialized"));
 			SendJsonRpcRequest(Notification, [this, Done](FHttpResponsePtr Response, bool bConnected)
 			{
@@ -1550,7 +1939,6 @@ void FModelContextProtocolServerTests::Define()
 
 		LatentIt("notifications/initialized with unknown Mcp-Session-Id returns 404", [this](const FDoneDelegate& Done)
 		{
-			AddExpectedError(TEXT("Unknown session id"), EAutomationExpectedErrorFlags::Contains);
 			TSharedRef<FJsonObject> Notification = MakeJsonRpcNotification(TEXT("notifications/initialized"));
 			SendJsonRpcRequest(Notification, [this, Done](FHttpResponsePtr Response, bool bConnected)
 			{
@@ -1564,7 +1952,6 @@ void FModelContextProtocolServerTests::Define()
 
 		LatentIt("notifications/cancelled without Mcp-Session-Id header returns 400", [this](const FDoneDelegate& Done)
 		{
-			AddExpectedError(TEXT("Missing required Mcp-Session-Id header"), EAutomationExpectedErrorFlags::Contains);
 			TSharedRef<FJsonObject> CancelParams = MakeShared<FJsonObject>();
 			CancelParams->SetField(TEXT("requestId"), MakeShared<FJsonValueNumber>(999));
 			TSharedRef<FJsonObject> Notification = MakeJsonRpcNotification(TEXT("notifications/cancelled"), CancelParams);
@@ -1580,7 +1967,6 @@ void FModelContextProtocolServerTests::Define()
 
 		LatentIt("notifications/cancelled with unknown Mcp-Session-Id returns 404", [this](const FDoneDelegate& Done)
 		{
-			AddExpectedError(TEXT("Unknown session id"), EAutomationExpectedErrorFlags::Contains);
 			TSharedRef<FJsonObject> CancelParams = MakeShared<FJsonObject>();
 			CancelParams->SetField(TEXT("requestId"), MakeShared<FJsonValueNumber>(999));
 			TSharedRef<FJsonObject> Notification = MakeJsonRpcNotification(TEXT("notifications/cancelled"), CancelParams);
@@ -1596,7 +1982,6 @@ void FModelContextProtocolServerTests::Define()
 
 		LatentIt("stale id from prior session is rejected with 404, fresh session works", [this](const FDoneDelegate& Done)
 		{
-			AddExpectedError(TEXT("Unknown session id"), EAutomationExpectedErrorFlags::Contains);
 			InitializeSession(FDoneDelegate::CreateLambda([this, Done]()
 			{
 				if (SessionId.IsEmpty())
@@ -1608,11 +1993,10 @@ void FModelContextProtocolServerTests::Define()
 
 				FHttpModule& HttpModule = FHttpModule::Get();
 				TSharedRef<IHttpRequest> DeleteRequest = HttpModule.CreateRequest();
-				DeleteRequest->SetURL(GetTestBaseUrl());
+				DeleteRequest->SetURL(ServerGuard->GetUrl());
 				DeleteRequest->SetVerb(TEXT("DELETE"));
 				DeleteRequest->SetHeader(TEXT("Mcp-Session-Id"), StaleId);
-				DeleteRequest->OnProcessRequestComplete().BindLambda(
-					[this, Done, StaleId](FHttpRequestPtr, FHttpResponsePtr DeleteResponse, bool bDeleteConnected)
+				DeleteRequest->OnProcessRequestComplete().BindLambda([this, Done, StaleId](FHttpRequestPtr, FHttpResponsePtr DeleteResponse, bool bDeleteConnected)
 				{
 					SessionId.Reset();
 					TestTrue("DELETE should succeed", bDeleteConnected && DeleteResponse.IsValid()

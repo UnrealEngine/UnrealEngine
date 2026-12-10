@@ -31,6 +31,11 @@
 			"LoadingPhase" : "Default"
 		},
 		{
+			"Name" : "UAFAnimNodeTestSuite",
+			"Type" : "UncookedOnly",
+			"LoadingPhase" : "Default"
+		},
+		{
 			"Name" : "UAFAnimNodeTestData",
 			"Type" : "DeveloperTool",
 			"LoadingPhase" : "Default"
@@ -55,14 +60,100 @@
 		},		
 		{
 			"Name": "UAFStateTree",
-			"Enabled": true		
+			"Enabled": true
+		},
+		{
+			"Name": "UAFLayering",
+			"Enabled": true
 		},
 		{
 			"Name": "RigVM",
-			"Enabled": true		
+			"Enabled": true
+		},
+		{
+			"Name": "PythonScriptPlugin",
+			"Enabled": true
 		},
 		{
 			"Name": "PythonAutomationTest",
+			"Enabled": true,
+			"Optional": true
+		},
+		{
+			"Name": "UAFChooser",
+			"Enabled": true
+		},
+		{
+			"Name": "UAFWarping",
+			"Enabled": true
+		},
+		{
+			"Name": "Chooser",
+			"Enabled": true
+		},
+		{
+			"Name": "UAFPoseSearch",
+			"Enabled": true
+		},
+		{
+			"Name": "ControlRig",
+			"Enabled": true
+		},
+		{
+			"Name": "UAFControlRig",
+			"Enabled": true
+		},
+		{
+			"Name": "AnimGen",
+			"Enabled": true
+		},
+		{
+			"Name": "AnimDatabase",
+			"Enabled": true
+		},
+		{
+			"Name": "ACLPlugin",
+			"Enabled": true
+		},
+		{
+			"Name": "PoseSearch",
+			"Enabled": true
+		},
+		{
+			"Name": "Mover",
+			"Enabled": true
+		},
+		{
+			"Name": "MoverAnimNext",
+			"Enabled": true
+		},
+		{
+			"Name": "UAFACLPlugin",
+			"Enabled": true
+		},
+		{
+			"Name": "UAFAnimGen",
+			"Enabled": true
+		},
+		{
+			"Name": "UAFVerseTypeEditor",
+			"Enabled": true,
+			"Optional": true
+		},
+		{
+			"Name": "MassGameplay",
+			"Enabled": true
+		},
+		{
+			"Name": "UAFMass",
+			"Enabled": true
+		},
+		{
+			"Name": "HierarchyTable",
+			"Enabled": true
+		},
+		{
+			"Name": "HierarchyTableAnimation",
 			"Enabled": true
 		}
 	]

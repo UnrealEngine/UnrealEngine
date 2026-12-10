@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Widgets/SRigVMGraphFunctionLocalizationWidget.h"
 #include "Widgets/Layout/SBorder.h"
@@ -27,7 +28,7 @@ SRigVMGraphFunctionLocalizationItem::SRigVMGraphFunctionLocalizationItem(const F
 
 	if (FRigVMGraphFunctionData* FunctionData = FRigVMGraphFunctionData::FindFunctionData(InFunction, &bIsPublic))
 	{
-		OuterName = InFunction.GetNodeSoftPath().GetAssetPathString();
+		OuterName = InFunction.GetLibraryNodePath().GetAssetPathString();
 		FunctionName = FunctionData->Header.Name.ToString();
 		DisplayText = FText::FromString(FString::Printf(TEXT("%s :: %s"), *OuterName, *FunctionName));
 		ToolTipText = bIsPublic ?
@@ -116,7 +117,7 @@ void SRigVMGraphFunctionLocalizationWidget::Construct(const FArguments& InArgs, 
 			NodesToVisit.AddUnique(Pair.Key);
 		}
 		
-		if (NodeToVisit.HostObject != Cast<UObject>(InTargetFunctionHost))
+		if (NodeToVisit.GetHostPath() != Cast<UObject>(InTargetFunctionHost))
 		{
 			FunctionsForTable.AddUnique(FunctionData);
 			if (bIsPublic)
@@ -186,17 +187,13 @@ void SRigVMGraphFunctionLocalizationWidget::SetFunctionEnabled(ECheckBoxState Ne
 
 bool SRigVMGraphFunctionLocalizationWidget::IsFunctionPublic(const FRigVMGraphFunctionIdentifier InFunction) const
 {
-	IRigVMGraphFunctionHost* FunctionHost = nullptr;
-	if (UObject* FunctionHostObj = InFunction.HostObject.TryLoad())
-	{
-		FunctionHost = Cast<IRigVMGraphFunctionHost>(FunctionHostObj);									
-	}
-	if (FunctionHost)
+	// ResolveHost(true) opts into the TryLoad fallback: we need a definitive answer even if it forces a load.
+	if (IRigVMGraphFunctionHost* FunctionHost = InFunction.ResolveHost(true))
 	{
 		return FunctionHost->GetRigVMGraphFunctionStore()->IsFunctionPublic(InFunction);
 	}
-			
-	return false;	
+
+	return false;
 }
 
 void SRigVMGraphFunctionLocalizationDialog::Construct(const FArguments& InArgs)

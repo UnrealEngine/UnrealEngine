@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -8,7 +9,7 @@
 
 struct FStreamingRequest
 {
-	uint RuntimeResourceID_Magic;
+	uint RuntimeResourceID_Packed;
 	uint ResourcePageRangeKey;
 	uint Priority_Magic;
 };
@@ -16,14 +17,14 @@ struct FStreamingRequest
 uint StreamingRequestsBufferVersion;
 uint StreamingRequestsBufferSize;
 
-void RequestPageRange( RWStructuredBuffer<FStreamingRequest> RequestsBuffer, uint RuntimeResourceID, uint ResourcePageRangeKey, uint PriorityCategory, float Priority )
+void RequestPageRange( RWStructuredBuffer<FStreamingRequest> RequestsBuffer, uint RuntimeResourceID, uint ResourcePageRangeKey, uint PriorityCategory, float Priority, uint Flags )
 {
 	const uint NumPagesOrPageRanges = ResourcePageRangeKey & NANITE_PAGE_RANGE_KEY_COUNT_MASK;
 	const bool bHasStreamingPages = (ResourcePageRangeKey & NANITE_PAGE_RANGE_KEY_FLAG_HAS_STREAMING_PAGES) != 0;
 	if ((RenderFlags & NANITE_RENDER_FLAG_OUTPUT_STREAMING_REQUESTS) && NumPagesOrPageRanges > 0 && bHasStreamingPages)
 	{
 		uint Index;
-		WaveInterlockedAddScalar_(RequestsBuffer[0].RuntimeResourceID_Magic, 1, Index);	// HACK: Store count in RuntimeResourceID_Magic of first request.
+		WaveInterlockedAddScalar_(RequestsBuffer[0].RuntimeResourceID_Packed, 1, Index);	// HACK: Store count in RuntimeResourceID_Packed of first request.
 
 		if (Index < StreamingRequestsBufferSize - 1)
 		{
@@ -32,14 +33,14 @@ void RequestPageRange( RWStructuredBuffer<FStreamingRequest> RequestsBuffer, uin
 
 			FStreamingRequest Request;
 #if NANITE_SANITY_CHECK_STREAMING_REQUESTS
-			Request.RuntimeResourceID_Magic		= (RuntimeResourceID << NANITE_STREAMING_REQUEST_MAGIC_BITS);
+			Request.RuntimeResourceID_Packed	= (RuntimeResourceID << NANITE_STREAMING_REQUEST_MAGIC_BITS) | Flags;
 			Request.ResourcePageRangeKey		= ResourcePageRangeKey;
 			Request.Priority_Magic				= UIntPriority & ~NANITE_STREAMING_REQUEST_MAGIC_MASK;		// Mask off low bits to leave space for magic
 			const uint FrameNibble				= StreamingRequestsBufferVersion & 0xF;
-			Request.RuntimeResourceID_Magic		|= 0x10 | FrameNibble;
+			Request.RuntimeResourceID_Packed	|= 0x10 | FrameNibble;
 			Request.Priority_Magic				|= 0x20 | FrameNibble;
 #else
-			Request.RuntimeResourceID_Magic		= RuntimeResourceID;
+			Request.RuntimeResourceID_Packed	= RuntimeResourceID | Flags;
 			Request.ResourcePageRangeKey		= ResourcePageRangeKey;
 			Request.Priority_Magic				= UIntPriority;
 #endif

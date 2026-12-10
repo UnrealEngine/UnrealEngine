@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 #pragma once
 
 #include "CoreMinimal.h"
@@ -16,7 +17,6 @@ public:
 
 private:
 	TArray<FConfigLayer> ConfigHierarchy;
-	TArray<FString> ProjectNames;
 private:
 	FGeneralParameters BuildGeneralParameters(const FConfigFile& InConfigFile);
 	FJiraParameters BuildJiraParameters(const FConfigFile& InConfigFile);
@@ -32,6 +32,5 @@ private:
 	FHordeParameters BuildHordeParameters(const FConfigFile& InConfigFile);
 	FAutoUpdateParameters BuildAutoUpdateParameters(const FConfigFile& InConfigFile);
 
-	
-	FString SectionToText(const FConfigSection& InSection) const;
 };
+

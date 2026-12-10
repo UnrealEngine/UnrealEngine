@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "NiagaraGPUProfilerInterface.h"
 #include "NiagaraGpuComputeDispatchInterface.h"
@@ -65,6 +66,13 @@ FNiagaraGpuProfileEvent::FNiagaraGpuProfileEvent(const FNiagaraComputeInstanceDa
 	OwnerComponent = InstanceData.Context->ProfilingComponentPtr;
 	OwnerEmitter = InstanceData.Context->ProfilingEmitterPtr;
 	StageName = CustomStageName;
+}
+
+FNiagaraGpuProfileEvent::FNiagaraGpuProfileEvent(USceneComponent* InOwnerComponent, bool bInUniqueInstance)
+{
+	bUniqueInstance = bInUniqueInstance;
+	OwnerComponent = InOwnerComponent;
+	StageName = TEXT("Stateless");
 }
 
 //////////////////////////////////////////////////////////////////////////

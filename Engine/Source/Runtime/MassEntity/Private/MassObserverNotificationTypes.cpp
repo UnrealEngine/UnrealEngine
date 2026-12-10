@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "MassObserverNotificationTypes.h"
 #include "MassObserverManager.h"
@@ -53,7 +54,7 @@ namespace UE::Mass::ObserverManager
 	//-----------------------------------------------------------------------------
 	FCreationContext::FCreationContext()
 		: Lock(Private::GetDummyObserverLock())
-	{	
+	{
 	}
 
 	FCreationContext::~FCreationContext()
@@ -100,8 +101,8 @@ namespace UE::Mass::ObserverManager
 		return OutCollections;
 	}
 
-	bool FCreationContext::DebugAreEntityCollectionsUpToDate() const 
-	{ 
+	bool FCreationContext::DebugAreEntityCollectionsUpToDate() const
+	{
 		if (CreationHandle.IsSet())
 		{
 			const FBufferedNotification& Notification = Lock->GetCreationNotification(CreationHandle);

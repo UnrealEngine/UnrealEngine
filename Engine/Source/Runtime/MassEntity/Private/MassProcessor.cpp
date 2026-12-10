@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "MassProcessor.h"
 #include "MassEntitySettings.h"
@@ -40,7 +41,7 @@ namespace UE::Mass::Debug
 #if 0
 #define PROCESSOR_TASK_LOG(Fmt, ...) UE_VLOG_UELOG(this, LogMass, Verbose, Fmt, ##__VA_ARGS__)
 #else
-#define PROCESSOR_TASK_LOG(...) 
+#define PROCESSOR_TASK_LOG(...)
 #endif // 0
 
 #else
@@ -86,7 +87,7 @@ public:
 		FMassEntityManager::FScopedProcessing ProcessingScope = EntityManagerRef.NewProcessingScope();
 
 		TRACE_CPUPROFILER_EVENT_SCOPE_STR("Mass Processor Task");
-		
+
 		if (bManageCommandBuffer)
 		{
 			TSharedPtr<FMassCommandBuffer> MainSharedPtr = ExecutionContext.GetSharedDeferredCommandBuffer();
@@ -105,8 +106,8 @@ private:
 	TSharedPtr<FMassEntityManager> EntityManager;
 	FMassExecutionContext ExecutionContext;
 	UMassProcessor* Processor = nullptr;
-	/** 
-	 * indicates whether this task is responsible for creation of a dedicated command buffer and transferring over the 
+	/**
+	 * indicates whether this task is responsible for creation of a dedicated command buffer and transferring over the
 	 * commands after processor's execution;
 	 */
 	bool bManageCommandBuffer = true;
@@ -127,7 +128,7 @@ public:
 };
 
 //----------------------------------------------------------------------//
-// UMassProcessor 
+// UMassProcessor
 //----------------------------------------------------------------------//
 UMassProcessor::UMassProcessor(const FObjectInitializer& ObjectInitializer)
 	: UMassProcessor()
@@ -141,7 +142,7 @@ UMassProcessor::UMassProcessor()
 
 void UMassProcessor::CallInitialize(const TNotNull<UObject*> Owner, const TSharedRef<FMassEntityManager>& EntityManager)
 {
-	if (ensure(HasAnyFlags(RF_ClassDefaultObject) == false 
+	if (ensure(HasAnyFlags(RF_ClassDefaultObject) == false
 		&& GetClass()->HasAnyClassFlags(CLASS_Abstract) == false))
 	{
 
@@ -214,7 +215,7 @@ void UMassProcessor::ResolveRequestedArchetypes(const FMassEntityManager& Entity
 
 		bQueryHasEntityCreationRequirements = bQueryHasEntityCreationRequirements || !QueryEntityCreationRequirements.IsEmpty();
 	}
-	 
+
 	bCreatedArchetypeHandlesResolved = true;
 }
 
@@ -253,7 +254,7 @@ void UMassProcessor::ConfigureQueries(const TSharedRef<FMassEntityManager>&)
 }
 
 void UMassProcessor::SetShouldAutoRegisterWithGlobalList(const bool bAutoRegister)
-{	
+{
 	if (ensureMsgf(HasAnyFlags(RF_ClassDefaultObject), TEXT("Setting bAutoRegisterWithProcessingPhases for non-CDOs has no effect")))
 	{
 		bAutoRegisterWithProcessingPhases = bAutoRegister;
@@ -479,8 +480,8 @@ void UMassProcessor::DebugOutputDescription(FOutputDevice& Ar, int32 Indent) con
 UMassCompositeProcessor::UMassCompositeProcessor()
 	: GroupName(TEXT("None"))
 {
-	// not auto-registering composite processors since the idea of the global processors list is to indicate all 
-	// the processors doing the work while composite processors are just containers. Having said that subclasses 
+	// not auto-registering composite processors since the idea of the global processors list is to indicate all
+	// the processors doing the work while composite processors are just containers. Having said that subclasses
 	// can change this behavior if need be.
 	bAutoRegisterWithProcessingPhases = false;
 }
@@ -508,7 +509,7 @@ FGraphEventRef UMassCompositeProcessor::DispatchProcessorTasks(const TSharedPtr<
 	FGraphEventArray Prerequisites;
 	// we'll fill this one with dependencies of disabled processors. We initialize it lazily
 	TArray<FGraphEventArray> AdditionalEvents;
-		
+
 	for (int32 NodeIndex = 0; NodeIndex < FlatProcessingGraph.Num(); ++NodeIndex)
 	{
 		FDependencyNode& ProcessingNode = FlatProcessingGraph[NodeIndex];
@@ -546,7 +547,7 @@ FGraphEventRef UMassCompositeProcessor::DispatchProcessorTasks(const TSharedPtr<
 				// in the overall processing graph
 				// NOTE: this is safer than just ignoring the dependencies since even though this
 				// processor is not running, the subsequent processors might unknowingly rely on
-				// implicit dependencies that the current processor was ensuring. 
+				// implicit dependencies that the current processor was ensuring.
 				AdditionalEvents[NodeIndex].Append(MoveTemp(Prerequisites));
 			}
 		}
@@ -710,7 +711,7 @@ void UMassCompositeProcessor::UpdateProcessorsCollection(TArrayView<FMassProcess
 
 					if (FoundProcessor)
 					{
-						// overriding the stored value since the InOutOrderedProcessors can get used after the call and it 
+						// overriding the stored value since the InOutOrderedProcessors can get used after the call and it
 						// needs to reflect the actual work performed
 						ProcessorInfo.Processor = FoundProcessor->Get();
 					}

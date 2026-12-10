@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Variables/K2Node_UAFComponentGetVariable.h"
 
@@ -12,7 +13,9 @@
 #include "Component/AnimNextComponent.h"
 #include "Param/ParamCompatibility.h"
 #include "Param/ParamUtils.h"
+#include "Logging/TokenizedMessage.h"
 #include "Variables/AnimNextVariableReference.h"
+#include "Variables/VariableScopeInputFixer.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(K2Node_UAFComponentGetVariable)
 
@@ -27,7 +30,39 @@ void UK2Node_UAFComponentGetVariable::ReconstructNode()
 {
 	Super::ReconstructNode();
 
+	// A linked Value pin keeps its type, so a variable type change reports a compile error instead of dropping links.
+	const FEdGraphPinType PreviousCachedPinType = CachedPinType;
+	const bool bUpgraded = UpgradeLegacyVariablePin();
+	UEdGraphPin* ValuePin = FindPinChecked(TEXT("Value"));
+	if (bUpgraded || !UE::UAF::UncookedOnly::FUtils::IsPinLinkedIncludingSubPins(ValuePin))
+	{
+		CachePinType();
+	}
+
+	// PostReconstructNode resets an unlinked custom-structure pin to wildcard, also when its sub-pins carry the links. The sub-pins
+	// were split from the previous cached type, so they stay valid while that type is unchanged: the parent gets the type back and
+	// keeps them. A changed type falls through to PropagateCachedTypeToPin, which recombines before retyping.
+	if (ValuePin->SubPins.Num() > 0 && !CachedPinType.PinCategory.IsNone() && CachedPinType == PreviousCachedPinType)
+	{
+		ValuePin->PinType = CachedPinType;
+	}
+
 	PropagateCachedTypeToPin();
+}
+
+bool UK2Node_UAFComponentGetVariable::UpgradeLegacyVariablePin()
+{
+	return UE::UAF::UncookedOnly::FUtils::TryUpgradeLegacyVariableReferencePin(this, TEXT("Variable"));
+}
+
+void UK2Node_UAFComponentGetVariable::ValidateVariableScope(const FAnimNextVariableReference& InVariable, FCompilerResultsLog& MessageLog) const
+{
+	// The lookup resolves any scope, so check Input scope explicitly.
+	if (!UE::UAF::UncookedOnly::FUtils::IsInputScopeVariable(InVariable))
+	{
+		const TSharedRef<FTokenizedMessage> Message = MessageLog.Error(*FString::Printf(TEXT("@@ variable '%s' is not Input scope. Only Input-scope variables can be read through the UAF component; change its scope to Input, or remove this node."), *InVariable.GetName().ToString()), this);
+		UE::UAF::UncookedOnly::FVariableScopeInputFixer::AddFixToken(Message, InVariable);
+	}
 }
 
 void UK2Node_UAFComponentGetVariable::PinDefaultValueChanged(UEdGraphPin* Pin)
@@ -36,12 +71,13 @@ void UK2Node_UAFComponentGetVariable::PinDefaultValueChanged(UEdGraphPin* Pin)
 
 	if (Pin == FindPinChecked(TEXT("Variable")))
 	{
-		CachePinType();
+		// An explicit pick: the variable's declared type is what the user asked for, type object or not.
+		CachePinType(/*bInKeepResolvedTypeObject=*/false);
 		PropagateCachedTypeToPin();
 	}
 }
 
-void UK2Node_UAFComponentGetVariable::CachePinType()
+void UK2Node_UAFComponentGetVariable::CachePinType(bool bInKeepResolvedTypeObject)
 {
 	// Cache the pin type if it has been set as a literal type via default value
 	UEdGraphPin* VariablePin = FindPinChecked(TEXT("Variable"));
@@ -54,7 +90,20 @@ void UK2Node_UAFComponentGetVariable::CachePinType()
 			FAnimNextParamType Type = UE::UAF::UncookedOnly::FUtils::FindVariableType(VariableReference);
 			if (Type.IsValid())
 			{
-				CachedPinType = UE::UAF::UncookedOnly::FUtils::GetPinTypeFromParamType(Type);
+				const FEdGraphPinType NewPinType = UE::UAF::UncookedOnly::FUtils::GetPinTypeFromParamType(Type);
+
+				// A type object that has not resolved yet (module loading, mid-recompile) derives as the same category with no object; never
+				// let that transient replace a cached type that knows its object, or the next save persists the degraded type. Seen on an
+				// isolated copy (source plugin disabled): the enum-typed Value pin of a copied node came back as a plain Byte.
+				const bool bDropsTypeObject =
+					bInKeepResolvedTypeObject &&
+					NewPinType.PinSubCategoryObject.Get() == nullptr &&
+					CachedPinType.PinSubCategoryObject.Get() != nullptr &&
+					NewPinType.PinCategory == CachedPinType.PinCategory;
+				if (!bDropsTypeObject)
+				{
+					CachedPinType = NewPinType;
+				}
 			}
 		}
 	}
@@ -68,8 +117,7 @@ void UK2Node_UAFComponentGetVariable::PropagateCachedTypeToPin()
 
 	if (!CachedPinType.PinCategory.IsNone() && ValuePin->PinType != CachedPinType)
 	{
-		ValuePin->BreakAllPinLinks();
-		ValuePin->PinType = CachedPinType;
+		UE::UAF::UncookedOnly::FUtils::SetPinTypeRecombiningSplitPins(ValuePin, CachedPinType);
 	}
 	
 	if (!CachedPinType.PinCategory.IsNone() && VariablePin->LinkedTo.Num() == 0 && ValuePin->LinkedTo.Num() == 0)
@@ -104,6 +152,8 @@ void UK2Node_UAFComponentGetVariable::ValidateNodeDuringCompilation(FCompilerRes
 	const FAnimNextVariableReference VariableReference = UE::UAF::UncookedOnly::FUtils::ParseVariableReferenceFromPin(VariablePin);
 	if (VariableReference.IsValid())
 	{
+		ValidateVariableScope(VariableReference, MessageLog);
+
 		const FAnimNextParamType Type = UE::UAF::UncookedOnly::FUtils::FindVariableType(VariableReference);				// The variable from the UAF Module
 		const FAnimNextParamType PinType = UE::UAF::UncookedOnly::FUtils::GetParamTypeFromPinType(ValuePin->PinType);	// The variable from BP pin
 		const UE::UAF::FParamCompatibility Compatibility = UE::UAF::FParamUtils::GetCompatibility(Type, PinType);

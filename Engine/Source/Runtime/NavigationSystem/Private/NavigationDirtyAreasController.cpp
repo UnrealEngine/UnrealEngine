@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "NavigationDirtyAreasController.h"
 #include "AI/Navigation/NavigationDirtyArea.h"
@@ -15,6 +16,7 @@ DEFINE_LOG_CATEGORY(LogNavigationDirtyArea);
 FNavigationDirtyAreasController::FNavigationDirtyAreasController()
 	: bCanAccumulateDirtyAreas(true)
 	, bUseWorldPartitionedDynamicMode(false)
+	, bIsSuppressingDirtyAreas(false)
 #if !UE_BUILD_SHIPPING
 	, bDirtyAreasReportedWhileAccumulationLocked(false)
 	, bCanReportOversizedDirtyArea(false)
@@ -124,6 +126,11 @@ void FNavigationDirtyAreasController::AddArea(const FBox& NewArea, const ENaviga
 
 void FNavigationDirtyAreasController::AddAreas(const TConstArrayView<FBox> NewAreas, const ENavigationDirtyFlag Flags, const TFunction<const TSharedPtr<const FNavigationElement>()>& ElementProviderFunc, const FNavigationDirtyElement* DirtyElement, const FName& DebugReason)
 {
+	if (bIsSuppressingDirtyAreas)
+	{
+		return;
+	}
+
 #if !UE_BUILD_SHIPPING
 	// always keep track of reported areas even when filtered out by invalid area as long as flags are valid
 	bDirtyAreasReportedWhileAccumulationLocked |= (Flags != ENavigationDirtyFlag::None) && !bCanAccumulateDirtyAreas;

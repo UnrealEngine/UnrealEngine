@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 #pragma once
 
 #include "CoreMinimal.h"
@@ -91,8 +92,10 @@ struct FFoliageInstanceBaseCache
 	// serialized
 	TMap<TSoftObjectPtr<UWorld>, TArray<FFoliageInstanceBasePtr>> InstanceBaseLevelMap;
 	
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	// Deprecated data stored for deserializaton done in PostLoad
 	TMap<TSoftObjectPtr<UWorld>, TArray<FFoliageInstanceBasePtr_DEPRECATED>> InstanceBaseLevelMap_DEPRECATED;
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 };
 
 #endif// WITH_EDITORONLY_DATA

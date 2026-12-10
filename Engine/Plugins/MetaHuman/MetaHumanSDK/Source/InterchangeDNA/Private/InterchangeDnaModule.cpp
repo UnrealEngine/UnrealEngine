@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "InterchangeDnaModule.h"
 #include "MetaHumanInterchangeDnaTranslator.h"
@@ -16,6 +17,7 @@
 #include "DNAAssetUserData.h"
 
 #include "Misc/App.h"
+#include "Misc/FileHelper.h"
 #include "Misc/CoreDelegates.h"
 #include "Misc/ScopedSlowTask.h"
 #include "Engine/SkeletalMesh.h"
@@ -289,7 +291,7 @@ namespace MenuExtention_DNAAsset
 							else
 							{
 								const FText Message = LOCTEXT("DNA_FailedToAttach", "Failed to attach DNA to generated Skeletal Mesh");
-								UE_LOGFMT(LogInterchangeDNA, Warning, "{}", *Message.ToString());
+								UE_LOGFMT(LogInterchangeDNA, Warning, "{Message}", *Message.ToString());
 							}
 
 							SkelMesh->AddAssetUserData(DNAUserData);
@@ -477,9 +479,24 @@ USkeletalMesh* FInterchangeDnaModule::ImportSync(const FString& InNewRigAssetNam
 			FPlatformProcess::UserTempDir(),
 			*InDNAReader->GetName(), TEXT(".mhdna"));
 
-		WriteDNAToFile(InDNAReader.Get(), EDNADataLayer::All, DnaTempPath);
+		// Serialize to memory first so a failed write (e.g. disk full) is detected. WriteDNAToFile does not
+		// report errors, and importing a truncated file can read past the end of the DNA buffer.
+		TArray<uint8> DNABuffer;
+		SaveDNAToBuffer(InDNAReader.Get(), EDNADataLayer::All, DNABuffer);
 
-		if (FPaths::FileExists(DnaTempPath))
+		const bool bWroteTempFile = !DNABuffer.IsEmpty() && FFileHelper::SaveArrayToFile(DNABuffer, *DnaTempPath);
+		DNABuffer.Empty();
+
+		if (!bWroteTempFile)
+		{
+			const bool bRequireExists = false;
+			const bool bEvenReadOnly = false;
+			const bool bQuiet = true;
+			IFileManager::Get().Delete(*DnaTempPath, bRequireExists, bEvenReadOnly, bQuiet);
+
+			UE_LOGF(LogInterchangeDNA, Error, "Failed to write temporary DNA file '%ls' for import. Check that there is enough free disk space.", *DnaTempPath);
+		}
+		else
 		{
 			UE::Interchange::FScopedSourceData ScopedSourceData(DnaTempPath);
 			UInterchangeSourceData* SourceData = ScopedSourceData.GetSourceData();
@@ -502,11 +519,17 @@ USkeletalMesh* FInterchangeDnaModule::ImportSync(const FString& InNewRigAssetNam
 			if(!PipeAsset)
 			{
 				const FText Message = LOCTEXT("InterchangeDNAImportPipeAssetMissing", "Failed to get Interchange Asset Pipeline for DNA to SKM conversion.");
-				UE_LOGFMT(LogInterchangeDNA, Error, "{}", *Message.ToString());
+				UE_LOGFMT(LogInterchangeDNA, Error, "{Message}", *Message.ToString());
 				return nullptr;
 			}
 
+			PipeAsset->CommonMeshesProperties->bKeepSectionsSeparate = true;
+			PipeAsset->CommonMeshesProperties->bImportLods = true;
+			PipeAsset->CommonMeshesProperties->bUseFullPrecisionUVs = true;
+			PipeAsset->CommonMeshesProperties->bRecomputeNormals = true;
+
 			PipeAsset->MeshPipeline->bCreatePhysicsAsset = false;
+			PipeAsset->MeshPipeline->MorphThresholdPosition = 0.00001f;
 
 			if (!InSkeleton.IsNull() && InSkeleton.LoadSynchronous() != nullptr)
 			{

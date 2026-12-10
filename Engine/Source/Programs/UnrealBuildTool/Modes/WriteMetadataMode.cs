@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 using System;
 using System.Collections.Generic;
@@ -7,8 +8,11 @@ using System.IO;
 using System.Text.Json;
 using System.Threading.Tasks;
 using EpicGames.Core;
+using EpicGames.UHT.Serialization;
 using Microsoft.Extensions.Logging;
+using OpenTelemetry.Trace;
 using UnrealBuildBase;
+using UnrealBuildTool.Manifests;
 
 namespace UnrealBuildTool
 {
@@ -23,8 +27,10 @@ namespace UnrealBuildTool
 	/// <param name="FileToManifest">Map of module manifest filenames to their location on disk</param>
 	/// <param name="FileToLoadOrderManifest">Map of load order manifest filenames to their locations on disk (generally, at most one load oder manifest is expected)</param>
 	/// <param name="MergeModules">If this target uses merged modules. When true module manifests will not be merged with on disk version when buildids match</param>
+	/// <param name="FileToClassManifestInputs">Per .uclasses manifest file, the map of module name to the path of that module's UHT-written .classes.json, or null when the module has no reflected types. The files do not exist yet when this is called.</param>
+	/// <param name="FileToExecutableClassManifestInputs">Per .uclasses manifest beside a monolithic executable, the same map as FileToClassManifestInputs. Written with an empty build id and never merged with the on disk version: nothing else writes these files</param>
 	[Serializable]
-	record WriteMetadataTargetInfo(FileReference? ProjectFile, FileReference? VersionFile, BuildVersion? Version, FileReference? ReceiptFile, TargetReceipt? Receipt, Dictionary<FileReference, ModuleManifest> FileToManifest, Dictionary<FileReference, LoadOrderManifest>? FileToLoadOrderManifest, bool MergeModules)
+	record WriteMetadataTargetInfo(FileReference? ProjectFile, FileReference? VersionFile, BuildVersion? Version, FileReference? ReceiptFile, TargetReceipt? Receipt, Dictionary<FileReference, ModuleManifest> FileToManifest, Dictionary<FileReference, LoadOrderManifest>? FileToLoadOrderManifest, bool MergeModules, Dictionary<FileReference, Dictionary<string, FileReference?>> FileToClassManifestInputs, Dictionary<FileReference, Dictionary<string, FileReference?>> FileToExecutableClassManifestInputs)
 	{
 		/// <summary>
 		/// Map of load order manifest filenames to their locations on disk (generally, at most one load order manifest is expected).
@@ -44,7 +50,7 @@ namespace UnrealBuildTool
 		/// Version number for output files. This is not used directly, but can be appended to command-line invocations of the tool to ensure that actions to generate metadata are updated if the output format changes. 
 		/// The action graph is regenerated whenever UBT is rebuilt, so this should always match.
 		/// </summary>
-		public const int CurrentVersionNumber = 2;
+		public const int CurrentVersionNumber = 4;
 
 		/// <summary>
 		/// Serializer options for serializing <see cref="WriteMetadataTargetInfo"/> instances.
@@ -174,6 +180,18 @@ namespace UnrealBuildTool
 				}
 			}
 
+			await WriteClassManifestsAsync(TargetInfo, BuildId, bNoManifestChanges, Logger);
+
+			// The manifest beside a monolithic executable lists the modules linked into it, precompiled ones aside. Nothing
+			// else writes it and there is no sibling .modules to check a build id against, so it is neither merged nor
+			// given a build id. It belongs to this one target and changes whenever its module set or types do, so the
+			// no-manifest-changes check, which catches targets sharing a .modules file, doesn't apply to it.
+			foreach ((FileReference ClassManifestFile, Dictionary<string, FileReference?> ModuleToClassesJson) in TargetInfo.FileToExecutableClassManifestInputs)
+			{
+				NativeClassManifest ClassManifest = NativeClassManifestJsonSerialization.Aggregate(String.Empty, ModuleToClassesJson, Logger);
+				await WriteIfChangedAsync(ClassManifestFile, NativeClassManifestJsonSerialization.ToJsonString(ClassManifest), noManifestChanges: false, Logger);
+			}
+
 			// Write load order manifests out.
 			foreach (KeyValuePair<FileReference, LoadOrderManifest> Pair in TargetInfo.FileToLoadOrderManifest)
 			{
@@ -238,7 +256,78 @@ namespace UnrealBuildTool
 		}
 
 		/// <summary>
-		/// Checks if this 
+		/// Aggregate and write this step's native-class manifests: the per-directory .uclasses
+		/// files, siblings of the .modules manifests.
+		/// </summary>
+		/// <remarks>
+		/// Carries the same BuildId, recycling and no-manifest-changes discipline as the module
+		/// manifests, and consumers validate the BuildId against the sibling .modules file.
+		///
+		/// Each file is compared before being written, so a run that changes nothing leaves the
+		/// bytes alone and only touches the timestamp.
+		/// </remarks>
+		static async Task WriteClassManifestsAsync(WriteMetadataTargetInfo targetInfo, string? buildId, bool noManifestChanges, ILogger logger)
+		{
+			using TelemetrySpan _ = UbtTracer.StartActiveSpan("WriteClassManifests");
+
+			// The manifest stamps a normalized (never null) build id, so the recycle comparison
+			// below must use the same normalized value, or a null BuildId would never match a
+			// previously written file and would silently drop every unchanged module.
+			string classManifestBuildId = buildId ?? String.Empty;
+
+			foreach ((FileReference classManifestFile, Dictionary<string, FileReference?> moduleToClassesJson) in targetInfo.FileToClassManifestInputs)
+			{
+				NativeClassManifest classManifest = NativeClassManifestJsonSerialization.Aggregate(classManifestBuildId, moduleToClassesJson, logger);
+				if (!targetInfo.MergeModules &&
+					NativeClassManifestJsonSerialization.TryRead(classManifestFile, out NativeClassManifest? existingClassManifest, logger) &&
+					existingClassManifest.BuildId == classManifestBuildId)
+				{
+					// Recycle only modules this step knows nothing about - those belong to another
+					// target sharing the directory. A module this step was asked about but could
+					// not read must stay absent, because reinstating its previous list would
+					// present stale data as authoritative.
+					foreach ((string moduleName, UhtModuleClasses moduleClasses) in existingClassManifest.Modules)
+					{
+						if (!moduleToClassesJson.ContainsKey(moduleName))
+						{
+							classManifest.Modules.Add(moduleName, moduleClasses);
+						}
+					}
+				}
+
+				await WriteIfChangedAsync(classManifestFile, NativeClassManifestJsonSerialization.ToJsonString(classManifest), noManifestChanges, logger);
+			}
+		}
+
+		/// <summary>
+		/// Write a manifest only when its text differs from what is already on disk, touching the
+		/// timestamp otherwise so the action does not look out of date next build.
+		/// </summary>
+		static async Task WriteIfChangedAsync(FileReference file, string outputText, bool noManifestChanges, ILogger logger)
+		{
+			if (FileReference.Exists(file))
+			{
+				string currentText = await FileReference.ReadAllTextAsync(file);
+				if (currentText == outputText)
+				{
+					FileReference.SetLastWriteTime(file, DateTime.Now);
+					return;
+				}
+				if (noManifestChanges)
+				{
+					logger.LogError(
+						"Build modifies {File}. This is not permitted. Before:\n    {OldFile}\nAfter:\n    {NewFile}",
+						file,
+						currentText.Replace("\n", "\n    ", StringComparison.Ordinal),
+						outputText.Replace("\n", "\n    ", StringComparison.Ordinal));
+				}
+			}
+			DirectoryReference.CreateDirectory(file.Directory);
+			await FileReference.WriteAllTextAsync(file, outputText);
+		}
+
+		/// <summary>
+		/// Checks if this
 		/// </summary>
 		/// <param name="BuildId"></param>
 		/// <param name="FileToManifest"></param>

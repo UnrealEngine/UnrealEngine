@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "HAL/PlatformCrt.h"
 #include "HAL/UnrealMemory.h"
@@ -13,7 +14,6 @@
 #include "MuT/ASTOpConstantString.h"
 #include "MuT/ASTOpParameter.h"
 #include "MuT/CodeGenerator.h"
-#include "MuT/NodeRange.h"
 #include "MuT/NodeString.h"
 #include "MuT/NodeStringConstant.h"
 #include "MuT/NodeStringParameter.h"
@@ -33,14 +33,10 @@ namespace UE::Mutable::Private
 		FGeneratedCacheKey Key;
 		Key.Node = Untyped;
 		Key.Options = Options;
+		if (TOptional<FStringGenerationResult> Found = GeneratedStrings.Find(Key))
 		{
-			UE::TUniqueLock Lock(GeneratedStrings.Mutex);
-			FGeneratedStringsMap::ValueType* it = GeneratedStrings.Map.Find(Key);
-			if (it)
-			{
-				result = *it;
-				return;
-			}
+			result = *Found;
+			return;
 		}
 
 		// Generate for each different type of node
@@ -58,10 +54,7 @@ namespace UE::Mutable::Private
 		}
 
 		// Cache the result
-		{
-			UE::TUniqueLock Lock(GeneratedStrings.Mutex);
-			GeneratedStrings.Map.Add(Key, result);
-		}
+		result = GeneratedStrings.FindOrAdd(Key, result);
 	}
 
 
@@ -100,17 +93,6 @@ namespace UE::Mutable::Private
 			else
 			{
 				op = *Found;
-			}
-		}
-
-		if (!Found)
-		{
-			// Generate the code for the ranges
-			for (int32 a = 0; a < Node->Ranges.Num(); ++a)
-			{
-				FRangeGenerationResult rangeResult;
-				GenerateRange(rangeResult, Options, Node->Ranges[a]);
-				op->Ranges.Emplace(op.get(), rangeResult.sizeOp, rangeResult.rangeName, rangeResult.rangeUID);
 			}
 		}
 

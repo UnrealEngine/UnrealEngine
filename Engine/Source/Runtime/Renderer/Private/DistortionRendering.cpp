@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "DistortionRendering.h"
 #include "CoreMinimal.h"
@@ -571,7 +572,7 @@ void FDeferredShadingSceneRenderer::RenderDistortion(
 	FRDGTextureRef RefractionClosestDepthMeter = nullptr;
 	FRDGTextureRef TempSceneColorMipchainTexture = nullptr;
 	FRDGTextureRef TempSceneDepthMeterMipchainTexture = nullptr;
-	FGlobalShaderMap* ShaderMap = GetGlobalShaderMap(FeatureLevel);
+	FGlobalShaderMap* ShaderMap = GetGlobalShaderMap(Scene->GetShaderPlatform());
 
 	const float FilterSampleCountRadius = 5.0f;	// The maximum sample count we will run. This is scaled down by FilterSizeScale.
 	const float FilterSigmaPixel = 2.0f;		// Variance in pixel, even though it is not really exact since weights are renormalizes, but it does control the spread

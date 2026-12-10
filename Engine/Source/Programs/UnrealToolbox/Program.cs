@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 using System.Runtime.InteropServices;
 using Avalonia;
@@ -14,16 +15,32 @@ namespace UnrealToolbox
 		public const string RefreshEventName = "UnrealToolbox-Refresh"; // Note: this event is set by InstallerCustomActions when agent is installed.
 		public const string SettingsEventName = "UnrealToolbox-Settings";
 		public const string CommandEventName = "UnrealToolbox-Command";
+		public const string ToolsEventName = "UnrealToolbox-Tools";
+		public const string ToolsUgsEventName = "UnrealToolbox-Tools-UGS";
 
 		public static SelfUpdateState? Update { get; private set; }
 
-		public static DirectoryReference DataDir { get; } = GetDataDir();
+		public static List<DirectoryReference> LocalToolDirs { get; } = new List<DirectoryReference>();
 
-		public static FileReference LogFile { get; } = FileReference.Combine(DataDir, "Log.txt");
+		static DirectoryReference? s_dataDir;
+		static DirectoryReference? s_dataDirOverride;
+
+		public static DirectoryReference DataDir => s_dataDir ??= s_dataDirOverride ?? GetDataDir();
+
+		public static FileReference LogFile => FileReference.Combine(DataDir, "Log.txt");
 
 		[STAThread]
 		public static int Main(string[] args)
 		{
+			foreach (string arg in args)
+			{
+				const string DataDirArgument = "-DataDir=";
+				if (arg.StartsWith(DataDirArgument, StringComparison.OrdinalIgnoreCase))
+				{
+					s_dataDirOverride = new DirectoryReference(arg.Substring(DataDirArgument.Length));
+				}
+			}
+
 			if (!args.Any(x => x.Equals("-NoUpdate", StringComparison.OrdinalIgnoreCase)))
 			{
 				Update = SelfUpdateState.TryCreate("Unreal Toolbox", args);
@@ -60,10 +77,18 @@ namespace UnrealToolbox
 				return 0;
 			}
 
+			using EventWaitHandle? toolsEvent = CreateNamedEvent(ToolsEventName);
 			using EventWaitHandle? settingsEvent = CreateNamedEvent(SettingsEventName);
 			if (!args.Any(x => x.Equals("-Quiet", StringComparison.OrdinalIgnoreCase)))
 			{
-				settingsEvent?.Set();
+				if (args.Any(x => x.Equals("-ShowTools", StringComparison.OrdinalIgnoreCase)))
+				{
+					toolsEvent?.Set();
+				}
+				else
+				{
+					settingsEvent?.Set();
+				}
 			}
 
 			using EventWaitHandle commandEvent = new EventWaitHandle(false, EventResetMode.AutoReset, CommandEventName);
@@ -74,6 +99,12 @@ namespace UnrealToolbox
 				{
 					CommandHelper.Enqueue(new Command { Type = CommandType.OpenUrl, Argument = arg.Substring(UrlArgument.Length) });
 					commandEvent.Set();
+				}
+
+				const string LocalToolArgument = "-LocalTool=";
+				if (arg.StartsWith(LocalToolArgument, StringComparison.OrdinalIgnoreCase))
+				{
+					LocalToolDirs.Add(new DirectoryReference(arg.Substring(LocalToolArgument.Length)));
 				}
 			}
 

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "PreLoadSlateThreading.h"
 #include "PreLoadScreenManager.h"
@@ -193,6 +194,12 @@ bool FPreLoadScreenSlateSynchMechanism::IsSlateMainLoopRunning_AnyThread() const
     return bIsRunningSlateMainLoop && !IsEngineExitRequested();
 }
 
+void FPreLoadScreenSlateSynchMechanism::WaitForRenderCycleQuiescence()
+{
+	check(IsInGameThread());
+	FScopeLock RenderCycleLock(&RenderCycleCS);
+}
+
 void FPreLoadScreenSlateSynchMechanism::RunMainLoop_SlateThread()
 {
 	double LastTime = FPlatformTime::Seconds();
@@ -224,9 +231,12 @@ void FPreLoadScreenSlateSynchMechanism::RunMainLoop_SlateThread()
 			LastTime = CurrentTime;
 		}
 
-		bool bRenderCommandEnqeued = false;
 		if (IsSlateMainLoopRunning_AnyThread())
 		{
+			FScopeLock RenderCycleLock(&RenderCycleCS);
+
+			bool bRenderCommandEnqeued = false;
+
 			// This avoids crashes if we Suspend rendering whilst the loading screen is up
 			// as we don't want Slate to submit any more draw calls until we Resume.
 			if (GDynamicRHI && !GDynamicRHI->RHIIsRenderingSuspended())
@@ -252,13 +262,13 @@ void FPreLoadScreenSlateSynchMechanism::RunMainLoop_SlateThread()
 					);
 				}
 			}
-		}
 
-		if (bRenderCommandEnqeued)
-		{
-			// Release the lock and wait for the enqueued command to complete.
-			//Only one command at the time. Don't Flush because other commands might be less important and we are in the loading phase.
-			EnqueueRenderEvent->Wait();
+			if (bRenderCommandEnqeued)
+			{
+				// Release the lock and wait for the enqueued command to complete.
+				//Only one command at the time. Don't Flush because other commands might be less important and we are in the loading phase.
+				EnqueueRenderEvent->Wait();
+			}
 		}
 	}
 

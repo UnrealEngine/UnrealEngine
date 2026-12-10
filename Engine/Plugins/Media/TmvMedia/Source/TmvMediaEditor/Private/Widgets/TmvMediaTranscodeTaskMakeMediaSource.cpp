@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "TmvMediaTranscodeTaskMakeMediaSource.h"
 
@@ -191,6 +192,27 @@ namespace UE::TmvMediaEditor::TranscodeTask
 		return EPropertyResult::Failed;
 	}
 
+	/** Copies the "bFillGapsInSequence" property from one media source to another, if both have it. Returns true if the value changed. */
+	bool CopyMediaSourceFillGaps(const UMediaSource* InSource, UMediaSource* InOutTarget)
+	{
+		const FBoolProperty* SourceProperty = InSource ? FindFProperty<FBoolProperty>(InSource->GetClass(), TEXT("bFillGapsInSequence")) : nullptr;
+		const FBoolProperty* TargetProperty = FindFProperty<FBoolProperty>(InOutTarget->GetClass(), TEXT("bFillGapsInSequence"));
+		if (!SourceProperty || !TargetProperty)
+		{
+			return false;
+		}
+		const bool bFillGaps = SourceProperty->GetPropertyValue_InContainer(InSource);
+		if (TargetProperty->GetPropertyValue_InContainer(InOutTarget) == bFillGaps)
+		{
+			return false;
+		}
+		TargetProperty->SetPropertyValue_InContainer(InOutTarget, bFillGaps);
+		FPropertyChangedEvent ChangeEvent(const_cast<FBoolProperty*>(TargetProperty));
+		InOutTarget->PostEditChangeProperty(ChangeEvent);
+		InOutTarget->MarkPackageDirty();
+		return true;
+	}
+
 	/** Save the given media source to file. */
 	bool SaveMediaSourceAsset(UPackage* InPackage, UMediaSource* InMediaSource, const FString& InFullAssetPath)
 	{
@@ -224,14 +246,11 @@ namespace UE::TmvMediaEditor::TranscodeTask
 
 		if (bJobSucceeded && InTranscodeJob->Settings.bMakeOutputAsset && !InTranscodeJob->Settings.OutputAssetDirectory.Path.IsEmpty())
 		{
-			// This is the fallback setting, but should be overriden by the media file's frame rate.
-			FFrameRate FrameRate = InTranscodeJob->Settings.GetInputFramerate();
-
-			// Fetch the frame rate from the frame producer, which is going to be what the media file was.
-			if (UTmvMediaFrameProducer* FrameProducer = InTranscodeJob->GetStage<UTmvMediaFrameProducer>())
+			// The output asset plays at the frame rate the producer output the frames at.
+			FFrameRate FrameRate = InTranscodeJob->Settings.FrameRate;
+			if (const UTmvMediaFrameProducer* FrameProducer = InTranscodeJob->GetStage<UTmvMediaFrameProducer>())
 			{
-				const FTmvMediaFrameProducerTrackInfo VideoTrackInfo = FrameProducer->GetVideoTrackInfo();
-				FrameRate = VideoTrackInfo.FrameRate;
+				FrameRate = FrameProducer->GetVideoTrackInfo().FrameRate;
 			}
 
 			// Using the job name as the media source name.
@@ -256,6 +275,7 @@ namespace UE::TmvMediaEditor::TranscodeTask
 			if (!MediaSourcePackage)
 			{
 				UE_LOGF(LogTmvMediaEditor, Error, "Unable to create media source \"%ls\" ... ", *FullMediaSourcePath);
+				UTmvMediaTranscodeJob::SafeReportError(InTranscodeJob, FText::Format(NSLOCTEXT("TmvMediaTranscodeTaskMakeMediaSource", "CreatePackageFailed", "Unable to create media source \"{0}\""), FText::FromString(FullMediaSourcePath)));
 				return;
 			}
 			
@@ -263,7 +283,14 @@ namespace UE::TmvMediaEditor::TranscodeTask
 			MediaSourcePackage->FullyLoad();
 
 			// See if we have an existing media source.
-			UMediaSource* MediaSource = Cast<UMediaSource>(FindObject<UObject>(MediaSourcePackage, *MediaSourceName));
+			UObject* ExistingAsset = FindObject<UObject>(MediaSourcePackage, *MediaSourceName);
+			UMediaSource* MediaSource = Cast<UMediaSource>(ExistingAsset);
+			if (ExistingAsset && !MediaSource)
+			{
+				UE_LOGF(LogTmvMediaEditor, Error, "\"%ls\" exists and is not a media source.", *FullMediaSourcePath);
+				UTmvMediaTranscodeJob::SafeReportError(InTranscodeJob, FText::Format(NSLOCTEXT("TmvMediaTranscodeTaskMakeMediaSource", "AssetIsNotMediaSource", "\"{0}\" exists and is not a media source"), FText::FromString(FullMediaSourcePath)));
+				return;
+			}
 
 			// Accumulator for existing media source(s) that might be discarded if it can't be updated.
 			TArray<UObject*> DiscardedMediaSourcesToConsolidate;
@@ -320,7 +347,9 @@ namespace UE::TmvMediaEditor::TranscodeTask
 				MediaSource = CreateMediaSourceAsset(FullMediaSourcePath, FullMediaPath, FileExtension, MediaSourcePackage);
 				if (!MediaSource)
 				{
-					return; // CreateMediaSourceAsset already logged an error message.
+					// CreateMediaSourceAsset already logged the reason.
+					UTmvMediaTranscodeJob::SafeReportError(InTranscodeJob, FText::Format(NSLOCTEXT("TmvMediaTranscodeTaskMakeMediaSource", "CreateMediaSourceFailed", "Unable to create media source \"{0}\""), FText::FromString(FullMediaSourcePath)));
+					return;
 				}
 				bNeedSaveMediaSource = true;
 
@@ -339,12 +368,20 @@ namespace UE::TmvMediaEditor::TranscodeTask
 					bNeedSaveMediaSource = true; // Frame rate was modified, will need saving.
 				}
 
+				// The output plays its frames like the input: with or without gaps for missing frame numbers.
+				const bool bIsMediaSourceInput = InTranscodeJob->Settings.InputSource == ETmvMediaTranscodeInputSource::MediaSource;
+				if (CopyMediaSourceFillGaps(bIsMediaSourceInput ? InTranscodeJob->Settings.InputMediaSource.Get() : nullptr, MediaSource))
+				{
+					bNeedSaveMediaSource = true;
+				}
+
 				// Only save the asset if it was created of modified to avoid invoking source control if not needed.
 				if (bNeedSaveMediaSource)
 				{
 					if (!SaveMediaSourceAsset(MediaSourcePackage, MediaSource, FullMediaSourcePath))
 					{
 						UE_LOGF(LogTmvMediaEditor, Error, "Failed to save media source \"%ls\"", *FullMediaSourcePath);
+						UTmvMediaTranscodeJob::SafeReportError(InTranscodeJob, FText::Format(NSLOCTEXT("TmvMediaTranscodeTaskMakeMediaSource", "SaveMediaSourceFailed", "Failed to save media source \"{0}\""), FText::FromString(FullMediaSourcePath)));
 					}
 				}
 			}

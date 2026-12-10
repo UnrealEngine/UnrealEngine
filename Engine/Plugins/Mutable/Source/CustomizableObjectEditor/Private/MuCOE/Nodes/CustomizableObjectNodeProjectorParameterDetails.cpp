@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "MuCOE/Nodes/CustomizableObjectNodeProjectorParameterDetails.h"
 
@@ -8,7 +9,6 @@
 #include "IDetailsView.h"
 #include "ScopedTransaction.h"
 #include "MuCOE/CustomizableObjectEditorUtilities.h"
-#include "MuCOE/CustomizableObjectGraph.h"
 #include "MuCOE/CustomizableObjectMacroLibrary/CustomizableObjectGraphEditorToolkit.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeProjectorConstant.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeProjectorParameter.h"
@@ -94,10 +94,11 @@ void FCustomizableObjectNodeProjectorParameterDetails::CustomizeDetails( IDetail
 		];
 	}
 
-	TSharedPtr<IPropertyHandle> ReferenceSkeletonIndexPropertyHandle = DetailBuilder.GetProperty("ReferenceSkeletonComponent");
-	const FSimpleDelegate OnReferenceSkeletonComponentChangedDelegate =
-		FSimpleDelegate::CreateSP(this, &FCustomizableObjectNodeProjectorParameterDetails::OnReferenceSkeletonComponentChanged);
-	ReferenceSkeletonIndexPropertyHandle->SetOnPropertyValueChanged(OnReferenceSkeletonComponentChangedDelegate);
+	// Both node classes this customization serves declare the property, so it cannot be looked up with GET_MEMBER_NAME_CHECKED
+	TSharedPtr<IPropertyHandle> ReferenceSkeletalMeshPropertyHandle = DetailBuilder.GetProperty("ReferenceSkeletalMesh");
+	const FSimpleDelegate OnReferenceSkeletalMeshChangedDelegate =
+		FSimpleDelegate::CreateSP(this, &FCustomizableObjectNodeProjectorParameterDetails::OnReferenceSkeletalMeshChanged);
+	ReferenceSkeletalMeshPropertyHandle->SetOnPropertyValueChanged(OnReferenceSkeletalMeshChangedDelegate);
 	
 	CaptureContextData();
 	CacheSkeletalMeshBoneNames();
@@ -185,26 +186,17 @@ FReply FCustomizableObjectNodeProjectorParameterDetails::OnProjectorPastePressed
 
 void FCustomizableObjectNodeProjectorParameterDetails::CaptureContextData()
 {
-	UCustomizableObject* CustomizableObject = nullptr;
-	FName ReferenceComponent;
+	SkeletalMesh = nullptr;
 
 	if (NodeConstant != nullptr)
 	{
-		CustomizableObject = Cast<UCustomizableObject>(NodeConstant->GetCustomizableObjectGraph()->GetOuter());
 		ProjectorBoneName = NodeConstant->ProjectorBone;
-		ReferenceComponent = NodeConstant->ReferenceSkeletonComponent;
+		SkeletalMesh = NodeConstant->ReferenceSkeletalMesh;
 	}
 	else if (NodeParameter != nullptr)
 	{
-		CustomizableObject = Cast<UCustomizableObject>(NodeParameter->GetCustomizableObjectGraph()->GetOuter());
 		ProjectorBoneName = NodeParameter->ProjectorBone;
-		ReferenceComponent = NodeParameter->ReferenceSkeletonComponent;
-	}
-
-	SkeletalMesh = nullptr;
-	if (CustomizableObject)
-	{
-		SkeletalMesh = CustomizableObject->GetComponentMeshReferenceSkeletalMesh(ReferenceComponent);
+		SkeletalMesh = NodeParameter->ReferenceSkeletalMesh;
 	}
 }
 
@@ -301,7 +293,7 @@ void FCustomizableObjectNodeProjectorParameterDetails::OnBoneComboBoxSelectionCh
 }
 
 
-void FCustomizableObjectNodeProjectorParameterDetails::OnReferenceSkeletonComponentChanged()
+void FCustomizableObjectNodeProjectorParameterDetails::OnReferenceSkeletalMeshChanged()
 {
 	if (NodeConstant != nullptr)
 	{

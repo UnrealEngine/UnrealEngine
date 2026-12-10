@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "PoseSearchDatabaseAssetListItem.h"
 #include "Animation/AnimComposite.h"
@@ -46,7 +47,13 @@ namespace UE::PoseSearch
 		{
 			return LOCTEXT("ErrorNoAsset", "No asset has been selected.");
 		}
-		
+
+		if (!InDatabaseAsset.IsAnimationAssetSupported())
+		{
+			return FText::Format(LOCTEXT("ErrorUnsupportedAssetClass", "{0} is a {1}, which can't be sampled. Only Animation Sequences, Composites, Montages, Blend Spaces and Multi Anim Assets are supported."),
+				FText::FromString(InDatabaseAsset.GetName()), InDatabaseAsset.GetAnimationAsset()->GetClass()->GetDisplayNameText());
+		}
+
 		if (!InDatabaseAsset.IsSkeletonCompatible(InDatabase.Schema))
 		{
 			return FText::Format(LOCTEXT("ErrorIncompatibleSkeleton", "{0}'s skeleton is not compatible with the schema's skeleton(s)."), FText::FromString(InDatabaseAsset.GetName()));
@@ -526,37 +533,34 @@ namespace UE::PoseSearch
 			TSharedPtr<SObjectPropertyEntryBox> AssetPickerWidget;
 			if (UPoseSearchDatabase* Database = ViewModel->GetPoseSearchDatabase())
 			{
-				if (const FPoseSearchDatabaseAnimationAssetBase* DatabaseAnimationAsset = Database->GetDatabaseAnimationAsset(SourceAssetIdx))
+				SAssignNew(AssetPickerWidget, SObjectPropertyEntryBox)
+				.AllowClear(false)
+				// @todo: fix the AllowedClass(es). for now we filter inefficiently in OnShouldFilterAsset_Lambda
+				//.AllowedClass(Database->GetDatabaseAnimationAsset(SourceAssetIdx)->GetAnimationAssetStaticClass())
+				.DisplayThumbnail(false)
+				.IsEnabled(this, &SDatabaseAssetListItem::GetAssetPickerIsEnabled)
+				.ObjectPath(this, &SDatabaseAssetListItem::GetAssetPickerObjectPath)
+				.OnObjectChanged(this, &SDatabaseAssetListItem::OnAssetPickerObjectChanged)
+				.OnShouldFilterAsset_Lambda([this](const FAssetData& InAssetData)
 				{
-					SAssignNew(AssetPickerWidget, SObjectPropertyEntryBox)
-					.AllowClear(false)
-					// @todo: fix the AllowedClass(es). for now we filter inefficiently in OnShouldFilterAsset_Lambda
-					//.AllowedClass(DatabaseAnimationAsset->GetAnimationAssetStaticClass())
-					.DisplayThumbnail(false)
-					.IsEnabled(this, &SDatabaseAssetListItem::GetAssetPickerIsEnabled)
-					.ObjectPath(this, &SDatabaseAssetListItem::GetAssetPickerObjectPath)
-					.OnObjectChanged(this, &SDatabaseAssetListItem::OnAssetPickerObjectChanged)
-					.OnShouldFilterAsset_Lambda([this](const FAssetData& InAssetData)
+					if (EditorViewModel.IsValid())
 					{
-						if (EditorViewModel.IsValid())
-						{
-							return !FPoseSearchEditorUtils::IsAssetCompatibleWithDatabase(EditorViewModel.Pin()->GetPoseSearchDatabase(), InAssetData);
-						}
+						return !FPoseSearchEditorUtils::IsAssetCompatibleWithDatabase(EditorViewModel.Pin()->GetPoseSearchDatabase(), InAssetData);
+					}
 						
-						return true;
-					})
-					.CustomContentSlot()
-					[
-						// Display warning below picked asset.
-						SNew(STextBlock)
-						.Margin(FMargin(2,0))
-						.Justification(ETextJustify::Left)
-						.Font(FSlateFontInfo(FCoreStyle::GetDefaultFont(),8, "Regular"))
-						.Text(this, &SDatabaseAssetListItem::GetAssetPickerText)
-						.ColorAndOpacity(this, &SDatabaseAssetListItem::GetAssetPickerCustomContentSlotTextColor)
-						.Visibility(this, &SDatabaseAssetListItem::GetAssetPickerCustomContentSlotVisibility)
-					];
-				}
+					return true;
+				})
+				.CustomContentSlot()
+				[
+					// Display warning below picked asset.
+					SNew(STextBlock)
+					.Margin(FMargin(2,0))
+					.Justification(ETextJustify::Left)
+					.Font(FSlateFontInfo(FCoreStyle::GetDefaultFont(),8, "Regular"))
+					.Text(this, &SDatabaseAssetListItem::GetAssetPickerText)
+					.ColorAndOpacity(this, &SDatabaseAssetListItem::GetAssetPickerCustomContentSlotTextColor)
+					.Visibility(this, &SDatabaseAssetListItem::GetAssetPickerCustomContentSlotVisibility)
+				];
 			}
 
 			// Info icons

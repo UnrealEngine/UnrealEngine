@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -19,6 +20,7 @@ class ADisplayClusterRootActor;
 class FDisplayClusterLightCardEditor;
 class SDisplayClusterLightCardEditorViewport;
 class FScopedTransaction;
+class UBillboardComponent;
 class UDisplayClusterConfigurationViewport;
 class UProceduralMeshComponent;
 
@@ -70,6 +72,7 @@ public:
 	virtual bool HasDropPreviewActors() const override { return DropPreviewLightCards.Num() > 0; }
 	virtual void DestroyDropPreviewActors() override;
 	virtual bool UpdateDropPreviewActors(int32 MouseX, int32 MouseY, const TArray<UObject*>& DroppedObjects, bool& bOutDroppedObjectsVisible, UActorFactory* FactoryToUse) override;
+	UE_DEPRECATED_OVERRIDE(5.4, "Use the overload that takes FDropObjectOptions instead.")
 	virtual bool DropObjectsAtCoordinates(int32 MouseX, int32 MouseY, const TArray<UObject*>& DroppedObjects, TArray<AActor*>& OutNewActors, bool bOnlyDropOnTarget, bool bCreateDropPreview, bool bSelectActors, UActorFactory* FactoryToUse) override;
 	// ~FEditorViewportClient
 

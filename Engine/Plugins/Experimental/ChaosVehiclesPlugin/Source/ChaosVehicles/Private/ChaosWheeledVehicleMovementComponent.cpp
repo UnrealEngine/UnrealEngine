@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "ChaosWheeledVehicleMovementComponent.h"
 #include "Components/PrimitiveComponent.h"
@@ -2637,7 +2638,8 @@ void UChaosWheeledVehicleMovementComponent::SetWheelRadius(int WheelIndex, float
 			{
 				Chaos::FSimpleWheelSim& VehicleWheel = VehicleSimulationPT->PVehicle->Wheels[WheelIndex];
 
-				VehicleWheel.SetWheelRadius(Radius);
+				// Matches the ClampMin on UChaosVehicleWheel::WheelRadius
+				VehicleWheel.SetWheelRadius(FMath::Max(Radius, 0.01f));
 			}
 		});
 	}

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -21,9 +22,11 @@ namespace uba
 		bool Send(BinaryReader& response, Timer& outTimer);
 		bool Send();
 		bool Send(Timer& outTimer);
+		bool SendBatch(NetworkMessage** responseMessages, u32 responseMessageCount);
 
 		using DoneFunc = void(bool error, void* userData);
-		bool SendAsync(BinaryReader& response, DoneFunc* func, void* userData); // Try to minimize work in GetResponseFunc since it is running on receiving thread
+		bool SendAsync(BinaryReader& response, DoneFunc* func, void* userData); // Try to minimize work in GetResponseFunc since it is running on receiving thread. func is always called exactly once, also when returning false (then possibly on another thread after return)
+		void InitReceive(NetworkClient& client, BinaryReader& response, DoneFunc* func, void* userData); // Receive-only half of SendAsync; nothing is sent. Id is assigned and response routing armed by NetworkClient::SendBatch
 		bool ProcessAsyncResults(BinaryReader& response); // Note, this must be called after GetResponseFunc has been called
 
 		u32 GetError() const { return m_error; }
@@ -43,6 +46,7 @@ namespace uba
 		u32 m_responseCapacity = 0;
 		u16 m_id = 0;
 		MessagePriority m_priority;
+		Atomic<bool> m_bodyRecvInFlight = false;
 		Atomic<u32> m_error = 0;
 		NetworkClient::Connection* m_connection = nullptr;
 		Guid m_cryptoIV;

@@ -1,4 +1,5 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -112,6 +113,10 @@ public:
 	/** If enabled, start recording information at the start of PIE */
 	UPROPERTY(EditAnywhere, Config, Category = Other)
 	bool bShouldAutoRecordOnPIE;
+
+	/** If enabled, allow recording in the editor even when PIE is not running */
+	UPROPERTY(EditAnywhere, Config, Category = Other)
+	bool bAllowRecordingWithoutPIE;
 
 	/** Playback speed multiplier */
 	UPROPERTY(EditAnywhere, Config, Category = Other)

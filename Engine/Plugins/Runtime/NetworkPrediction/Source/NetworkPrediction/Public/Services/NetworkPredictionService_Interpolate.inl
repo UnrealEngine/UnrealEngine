@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -234,11 +235,11 @@ public:
 			{
 				if (Instance.LastWrittenFrame == INDEX_NONE)
 				{
-					UE_NP_TRACE_SYSTEM_FAULT("No valid frames for interpolation. LastWrittenFrame: %d. ToFrame: %d", Instance.LastWrittenFrame, ToFrame);
+					UE_NP_TRACE_SYSTEM_FAULTF("No valid frames for interpolation. LastWrittenFrame: %d. ToFrame: %d", Instance.LastWrittenFrame, ToFrame);
 					continue;
 				}
 
-				UE_NP_TRACE_SYSTEM_FAULT("Invalid interpolation frames. Copying old content forward. LastWrittenFrame: %d. ToFrame: %d", Instance.LastWrittenFrame, ToFrame);
+				UE_NP_TRACE_SYSTEM_FAULTF("Invalid interpolation frames. Copying old content forward. LastWrittenFrame: %d. ToFrame: %d", Instance.LastWrittenFrame, ToFrame);
 				if (Instance.LastWrittenFrame < FromFrame)
 				{
 					CopyFrameData(Instance.LastWrittenFrame, FromFrame, Frames, Instance);

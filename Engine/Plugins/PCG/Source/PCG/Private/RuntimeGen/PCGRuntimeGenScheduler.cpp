@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "RuntimeGen/PCGRuntimeGenScheduler.h"
 #include "RuntimeGen/SchedulingPolicies/PCGSchedulingPolicyBase.h"
@@ -29,11 +30,16 @@
 #include "HAL/IConsoleManager.h"
 #include "Net/UnrealNetwork.h"
 #include "Streaming/LevelStreamingDelegates.h"
+#include "UObject/UObjectBaseUtility.h"
 #include "UObject/UObjectGlobals.h"
 #include "VT/RuntimeVirtualTexture.h"
 #include "WorldPartition/WorldPartition.h"
 #include "WorldPartition/WorldPartitionRuntimeCell.h"
 #include "WorldPartition/WorldPartitionSubsystem.h"
+#include "WorldPartition/DataLayer/DataLayerAsset.h"
+#include "WorldPartition/DataLayer/DataLayerInstance.h"
+#include "WorldPartition/DataLayer/DataLayerManager.h"
+#include "WorldPartition/DataLayer/WorldDataLayers.h"
 
 #if WITH_EDITOR
 #include "Editor/IPCGEditorModule.h"
@@ -73,6 +79,12 @@ namespace PCGRuntimeGenSchedulerHelpers
 		TEXT("pcg.RuntimeGeneration.GlobalRadiusMultiplier"),
 		1.0f,
 		TEXT("Global multiplier for generation radius of all runtime gen components."));
+
+	static bool GUse3DDistanceFor2DGrids = true;
+	static FAutoConsoleVariableRef CVarRuntimeGenerationUse3DDistanceFor2DGrids(
+		TEXT("pcg.RuntimeGeneration.Use3DDistanceFor2DGrids"),
+		GUse3DDistanceFor2DGrids,
+		TEXT("When true, 2D-grid runtime-gen radius checks use the true 3D distance from the streaming source to the volume AABB, so tiles whose Z extent is far from the source (e.g. player high above bounded ground content) are correctly culled. When false, the legacy behavior collapses the source Z onto the volume's Min.Z before the distance check."));
 
 	static TAutoConsoleVariable<bool> CVarRuntimeGenerationEnableDebugging(
 		TEXT("pcg.RuntimeGeneration.EnableDebugging"),
@@ -216,6 +228,48 @@ namespace PCGRuntimeGenSchedulerHelpers
 
 	static FStatsOverlay Stats;
 #endif // PCG_RGS_ONSCREENDEBUGMESSAGES
+
+#if WITH_EDITOR
+	using FBoundGraphMap = TMap<FDelegateHandle, TWeakObjectPtr<UPCGGraph>>;
+
+	// Graph each parameter changed delegate was bound on, since the component may reference a different graph by the time we unbind.
+	// Keyed per scheduler since each world (e.g. editor and PIE) owns its own scheduler.
+	static TMap<const FPCGRuntimeGenScheduler*, FBoundGraphMap> GraphParamChangedBoundGraphs;
+
+	static const TWeakObjectPtr<UPCGGraph>* FindGraphParamChangedBoundGraph(const FPCGRuntimeGenScheduler* InScheduler, FDelegateHandle InHandle)
+	{
+		const FBoundGraphMap* BoundGraphs = GraphParamChangedBoundGraphs.Find(InScheduler);
+		return BoundGraphs ? BoundGraphs->Find(InHandle) : nullptr;
+	}
+
+	static void RemoveGraphParamChangedDelegate(const FPCGRuntimeGenScheduler* InScheduler, FDelegateHandle InHandle)
+	{
+		TWeakObjectPtr<UPCGGraph> WeakGraph;
+		FBoundGraphMap* BoundGraphs = GraphParamChangedBoundGraphs.Find(InScheduler);
+		if (BoundGraphs && BoundGraphs->RemoveAndCopyValue(InHandle, WeakGraph))
+		{
+			if (UPCGGraph* Graph = WeakGraph.Get())
+			{
+				Graph->OnGraphParametersChangedDelegate.Remove(InHandle);
+			}
+		}
+	}
+
+	static void RemoveAllGraphParamChangedDelegates(const FPCGRuntimeGenScheduler* InScheduler)
+	{
+		FBoundGraphMap BoundGraphs;
+		if (GraphParamChangedBoundGraphs.RemoveAndCopyValue(InScheduler, BoundGraphs))
+		{
+			for (const auto& [Handle, WeakGraph] : BoundGraphs)
+			{
+				if (UPCGGraph* Graph = WeakGraph.Get())
+				{
+					Graph->OnGraphParametersChangedDelegate.Remove(Handle);
+				}
+			}
+		}
+	}
+#endif // WITH_EDITOR
 }
 
 FPCGGridDescriptor FPCGRuntimeGenScheduler::FGridGenerationKey::GetGridDescriptor() const
@@ -274,6 +328,11 @@ FPCGRuntimeGenScheduler::FPCGRuntimeGenScheduler(UWorld* InWorld, FPCGTrackingMa
 	FNetworkReplayDelegates::OnPreScrub.AddRaw(this, &FPCGRuntimeGenScheduler::OnNetworkReplayScrub);
 	FNetworkReplayDelegates::OnReplayScrubComplete.AddRaw(this, &FPCGRuntimeGenScheduler::OnNetworkReplayScrubComplete);
 
+	if (Subsystem)
+	{
+		Subsystem->GetOnPCGSourceGenerationDone().AddRaw(this, &FPCGRuntimeGenScheduler::OnSourceGenerationDone);
+	}
+
 #if WITH_EDITOR || !UE_BUILD_SHIPPING
 	CVarRefreshSink = MakeUnique<FAutoConsoleVariableSink>(FConsoleCommandDelegate::CreateRaw(this, &FPCGRuntimeGenScheduler::OnCVarSinkFired));
 #endif // WITH_EDITOR || !UE_BUILD_SHIPPING
@@ -314,6 +373,10 @@ FPCGRuntimeGenScheduler::FPCGRuntimeGenScheduler(UWorld* InWorld, FPCGTrackingMa
 
 FPCGRuntimeGenScheduler::~FPCGRuntimeGenScheduler()
 {
+#if WITH_EDITOR
+	PCGRuntimeGenSchedulerHelpers::RemoveAllGraphParamChangedDelegates(this);
+#endif
+
 #if WITH_EDITOR || !UE_BUILD_SHIPPING
 	if (CVarRefreshSink)
 	{
@@ -327,6 +390,21 @@ FPCGRuntimeGenScheduler::~FPCGRuntimeGenScheduler()
 	FLevelStreamingDelegates::OnLevelStreamingStateChanged.RemoveAll(this);
 	FNetworkReplayDelegates::OnPreScrub.RemoveAll(this);
 	FNetworkReplayDelegates::OnReplayScrubComplete.RemoveAll(this);
+
+	if (Subsystem)
+	{
+		Subsystem->GetOnPCGSourceGenerationDone().RemoveAll(this);
+	}
+}
+
+void FPCGRuntimeGenScheduler::OnSourceGenerationDone(IPCGBaseSubsystem* /*InSubsystem*/, IPCGGraphExecutionSource* InSource, EPCGGenerationStatus /*InStatus*/)
+{
+	// An execution source finishing generation can leave partitions out of range (generation completing after the camera stopped).
+	// Arm a cleanup scan so the ChangeDetector can scan these.
+	if (InSource && InSource->GetExecutionState().IsManagedByRuntimeGenSystem())
+	{
+		bCleanupScanRequired = true;
+	}
 }
 
 void FPCGRuntimeGenScheduler::Tick(APCGWorldActor* InPCGWorldActor, double InDeltaTime, double InEndTime)
@@ -334,6 +412,26 @@ void FPCGRuntimeGenScheduler::Tick(APCGWorldActor* InPCGWorldActor, double InDel
 	check(InPCGWorldActor && GenSourceManager);
 
 	// 0. Preamble - check if we should be active in this world and do lazy initialization.
+
+	// The scheduler goes inert while runtime generation is disabled, so everything we produced has to be released on the way out.
+	if (!PCGRuntimeGenSchedulerHelpers::CVarRuntimeGenerationEnable.GetValueOnGameThread())
+	{
+		if (bRuntimeGenerationWasEnabledLastFrame)
+		{
+			bRuntimeGenerationWasEnabledLastFrame = false;
+
+			SourcesToGenerate.Reset();
+			ChangeDetector.FlushCachedState();
+
+			CleanupDelayedRefreshSources();
+			TickCleanup(/*InGenSources=*/{}, InPCGWorldActor, /*InEndTime=*/TNumericLimits<double>::Max());
+			ResetPartitionActorPoolToSize(/*NewPoolSize=*/0);
+		}
+
+		return;
+	}
+
+	bRuntimeGenerationWasEnabledLastFrame = true;
 
 	if (!ShouldTick(InDeltaTime))
 	{
@@ -352,7 +450,7 @@ void FPCGRuntimeGenScheduler::Tick(APCGWorldActor* InPCGWorldActor, double InDel
 
 	// Update and grab unique generation sources.
 	GenSources.Empty(GenSources.Num());
-	if (Context.bAnyRuntimeGenSourcesExist)
+	if (Context.bAnyRuntimeGenSourcesExist && !IsGenerationPaused())
 	{
 		GenSourceManager->Tick();
 		GenSourceManager->GetUniqueGenSources(Context, GenSources);
@@ -429,14 +527,84 @@ void FPCGRuntimeGenScheduler::Tick(APCGWorldActor* InPCGWorldActor, double InDel
 #endif
 }
 
-bool FPCGRuntimeGenScheduler::ShouldTick(double InDeltaTime)
+void FPCGRuntimeGenScheduler::PauseGeneration()
 {
-	check(Context.World);
+	++GenerationPauseCount;
+	UE_LOGF(LogPCG, Verbose, "Runtime generation pause requested in world '%ls' (pause count: %d).", *GetNameSafe(Context.World), GenerationPauseCount);
+	SourcesToGenerate.Reset();
+	TimeToNextTick = 0.0;
+}
 
-	if (!PCGRuntimeGenSchedulerHelpers::CVarRuntimeGenerationEnable.GetValueOnGameThread())
+void FPCGRuntimeGenScheduler::ResumeGeneration()
+{
+	if (!ensureMsgf(GenerationPauseCount > 0, TEXT("Runtime generation resume requested without a matching pause in world '%s' (pause count: %d)."), *GetNameSafe(Context.World), GenerationPauseCount))
+	{
+		return;
+	}
+
+	if (--GenerationPauseCount == 0)
+	{
+		ChangeDetector.FlushCachedState();
+		bContextDirty = true;
+		TimeToNextTick = 0.0;
+	}
+
+	UE_LOGF(LogPCG, Verbose, "Runtime generation resume requested in world '%ls' (pause count: %d).", *GetNameSafe(Context.World), GenerationPauseCount);
+}
+
+bool FPCGRuntimeGenScheduler::IsGenerationPaused() const
+{
+	return GenerationPauseCount > 0;
+}
+
+bool FPCGRuntimeGenScheduler::IsGenerationPending(IPCGGraphExecutionSource* InExecutionSource) const
+{
+	check(IsInGameThread());
+	if (!InExecutionSource || IsGenerationPaused() || !bRuntimeGenerationWasEnabledLastFrame)
 	{
 		return false;
 	}
+
+	const IPCGGraphExecutionState& ExecutionState = InExecutionSource->GetExecutionState();
+	IPCGGraphExecutionSource* OriginalSource = ExecutionState.GetOriginalSource();
+	if (const TObjectPtr<UPCGRuntimeGenExecutionSource>* RuntimeSource = OriginalExecutionSources.Find(Cast<UPCGComponent>(OriginalSource)))
+	{
+		OriginalSource = RuntimeSource->Get();
+	}
+
+	if (!OriginalSource)
+	{
+		return false;
+	}
+
+	if (ExecutionState.IsLocalSource())
+	{
+		const FGridGenerationKey Key(ExecutionState.GetGenerationGridSize(), ExecutionState.GetGenerationGridCoords(), OriginalSource, InExecutionSource);
+		return SourcesToGenerate.Contains(Key) || GeneratedSourcesToRemove.Contains(Key);
+	}
+
+	for (const TPair<FGridGenerationKey, double>& Entry : SourcesToGenerate)
+	{
+		if (Entry.Key.GetOriginalSource() == OriginalSource)
+		{
+			return true;
+		}
+	}
+
+	for (const FGridGenerationKey& Key : GeneratedSourcesToRemove)
+	{
+		if (Key.GetOriginalSource() == OriginalSource)
+		{
+			return true;
+		}
+	}
+
+	return false;
+}
+
+bool FPCGRuntimeGenScheduler::ShouldTick(double InDeltaTime)
+{
+	check(Context.World);
 
 	if (bSuspendedForReplayScrub)
 	{
@@ -523,6 +691,51 @@ bool FPCGRuntimeGenScheduler::ShouldTick(double InDeltaTime)
 	return true;
 }
 
+const FPCGRuntimeGenScheduler::FResolvedTargetDataLayers& FPCGRuntimeGenScheduler::GetOrResolveTargetDataLayers(const UPCGSchedulingPolicyBase* InPolicy)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(FPCGRuntimeGenScheduler::GetOrResolveTargetDataLayers);
+
+	if (const FResolvedTargetDataLayers* Found = ResolvedTargetDataLayers.Find(InPolicy))
+	{
+		return *Found;
+	}
+
+	FResolvedTargetDataLayers& Resolved = ResolvedTargetDataLayers.Add(InPolicy);
+
+	const TArray<TSoftObjectPtr<UDataLayerAsset>>& DataLayerAssets = InPolicy->GetWorldPartitionTargetDataLayers();
+	if (!DataLayerAssets.IsEmpty())
+	{
+		const UDataLayerManager* DataLayerManager = UDataLayerManager::GetDataLayerManager(Context.World);
+		Resolved.InstanceNames.Reserve(DataLayerAssets.Num());
+
+		for (const TSoftObjectPtr<UDataLayerAsset>& DataLayerAssetPtr : DataLayerAssets)
+		{
+			// Empty entries are not dependencies and don't gate generation.
+			if (DataLayerAssetPtr.IsNull())
+			{
+				continue;
+			}
+
+			// The asset is loaded by the world's data layer system when the Data Layer comes online, and the instance only exists once the Data Layer is registered.
+			const UDataLayerAsset* DataLayerAsset = DataLayerAssetPtr.Get();
+			const UDataLayerInstance* DataLayerInstance = (DataLayerAsset && DataLayerManager) ? DataLayerManager->GetDataLayerInstanceFromAsset(DataLayerAsset) : nullptr;
+
+			if (DataLayerInstance)
+			{
+				Resolved.InstanceNames.Add(DataLayerInstance->GetFName());
+			}
+			else
+			{
+				// Declared but not present yet (asset not loaded, or instance not registered/injected). Hold back generation until it resolves.
+				// Re-resolved when the data layer state epoch changes.
+				Resolved.bAllResolved = false;
+			}
+		}
+	}
+
+	return Resolved;
+}
+
 void FPCGRuntimeGenScheduler::TickQueueSourcesForGeneration(
 	const FTickQueueSourcesForGenerationInputs& Inputs,
 	TMap<FGridGenerationKey, double>& OutSourcesToGenerate)
@@ -530,6 +743,20 @@ void FPCGRuntimeGenScheduler::TickQueueSourcesForGeneration(
 	TRACE_CPUPROFILER_EVENT_SCOPE(FPCGRuntimeGenScheduler::TickQueueSourcesForGeneration);
 
 	check(Inputs.PCGWorldActor && Inputs.GenSources);
+
+	// Data layer state changes invalidate cached streaming-complete results and resolved data layer instance names.
+	if (const AWorldDataLayers* WorldDataLayers = Context.World ? Context.World->GetWorldDataLayers() : nullptr)
+	{
+		const int32 CurrentDataLayersStateEpoch = WorldDataLayers->GetDataLayersStateEpoch();
+		if (CurrentDataLayersStateEpoch != LastDataLayersStateEpoch)
+		{
+			UE_LOGF(LogPCG, Verbose, "Runtime gen scheduler invalidating streaming/data-layer caches: data layer state epoch changed %d -> %d.", LastDataLayersStateEpoch, CurrentDataLayersStateEpoch);
+
+			LastDataLayersStateEpoch = CurrentDataLayersStateEpoch;
+			CachedStreamingQueryResults.Empty(CachedStreamingQueryResults.Num());
+			ResolvedTargetDataLayers.Empty(ResolvedTargetDataLayers.Num());
+		}
+	}
 
 	// TODO: Thought - it would be possible to maintain a global maximum generation distance across all execution sources
 	// perhaps in the actor&comp mapping system, and then do a spatial query to get the execution sources here.
@@ -574,9 +801,16 @@ void FPCGRuntimeGenScheduler::TickQueueSourcesForGeneration(
 		bCheckStreaming = true;
 	}
 
-	auto IsWorldStreamingComplete = [WorldPartitionSubsystem=WorldPartitionSubsystem, &StreamingQuerySources, &CachedStreamingQueryResults=CachedStreamingQueryResults](const FVector& InLocation, float InGridSize, const TSet<FName>& InTargetGrids, uint64 InTargetGridsHash)
+	auto IsWorldStreamingComplete = [WorldPartitionSubsystem=WorldPartitionSubsystem, &StreamingQuerySources, &CachedStreamingQueryResults=CachedStreamingQueryResults](const FVector& InLocation, float InGridSize, const TSet<FName>& InTargetGrids, uint64 InTargetGridsHash, const TArray<FName>& InDataLayerNames, uint64 InDataLayersHash, bool bInAllDataLayersResolved)
 	{
-		FStreamingCompleteQueryKey Key{ InLocation, InGridSize, InTargetGridsHash };
+		// A declared Data Layer dependency isn't present yet (its instance/cells don't exist).
+		// The streaming query can't represent a dependency it has no instance name for, so hold back generation until every declared Data Layer resolves.
+		if (!bInAllDataLayersResolved)
+		{
+			return false;
+		}
+
+		FStreamingCompleteQueryKey Key{ InLocation, InGridSize, InTargetGridsHash, InDataLayersHash };
 
 		if (bool* FoundResult = CachedStreamingQueryResults.Find(Key))
 		{
@@ -590,6 +824,9 @@ void FPCGRuntimeGenScheduler::TickQueueSourcesForGeneration(
 		StreamingQuerySources[0].Radius = InGridSize / 2.0f;
 		StreamingQuerySources[0].Location = InLocation;
 		StreamingQuerySources[0].TargetGrids = InTargetGrids;
+
+		// With DataLayers populated and bDataLayersOnly false, the query gates on both non-data-layer cells and the listed data layers' cells.
+		StreamingQuerySources[0].DataLayers = InDataLayerNames;
 
 		const bool bIsLoaded = WorldPartitionSubsystem->IsStreamingCompleted(EWorldPartitionRuntimeCellState::Activated, StreamingQuerySources, /*bExactState*/ false);
 
@@ -640,6 +877,12 @@ void FPCGRuntimeGenScheduler::TickQueueSourcesForGeneration(
 			// Policy's target grid set is used by every streaming query below; its cached hash keys the cache.
 			const TSet<FName>& PolicyTargetGrids = Policy->GetWorldPartitionTargetGrids();
 			const uint64 PolicyTargetGridsHash = Policy->GetWorldPartitionTargetGridsHash();
+
+			// Policy's data layer dependencies, resolved to runtime instance names.
+			const FResolvedTargetDataLayers& PolicyDataLayers = GetOrResolveTargetDataLayers(Policy);
+			const TArray<FName>& PolicyDataLayerNames = PolicyDataLayers.InstanceNames;
+			const bool bPolicyDataLayersResolved = PolicyDataLayers.bAllResolved;
+			const uint64 PolicyDataLayersHash = Policy->GetWorldPartitionTargetDataLayersHash();
 
 			bool bHasUnbounded = false;
 			PCGHiGenGrid::FSizeArray GridSizes;
@@ -743,7 +986,7 @@ void FPCGRuntimeGenScheduler::TickQueueSourcesForGeneration(
 				const bool bIs2DGrid = OriginalExecutionState.Use2DGrid();
 
 				FVector ModifiedGenSourcePosition = GenSourcePosition;
-				if (bIs2DGrid)
+				if (bIs2DGrid && !PCGRuntimeGenSchedulerHelpers::GUse3DDistanceFor2DGrids)
 				{
 					ModifiedGenSourcePosition.Z = OriginalSourceBounds.Min.Z;
 				}
@@ -769,7 +1012,7 @@ void FPCGRuntimeGenScheduler::TickQueueSourcesForGeneration(
 						const FVector StreamingLocation = OriginalSourceBounds.GetCenter();
 						const FVector StreamingSize = OriginalSourceBounds.GetSize();
 
-						if (!IsWorldStreamingComplete(StreamingLocation, FMath::Max(StreamingSize.X, StreamingSize.Y), PolicyTargetGrids, PolicyTargetGridsHash))
+						if (!IsWorldStreamingComplete(StreamingLocation, FMath::Max(StreamingSize.X, StreamingSize.Y), PolicyTargetGrids, PolicyTargetGridsHash, PolicyDataLayerNames, PolicyDataLayersHash, bPolicyDataLayersResolved))
 						{
 							UE_LOGF(LogPCG, VeryVerbose, "Partitioned original component '%ls' rejected as world is not fully loaded.", *OriginalExecutionState.GetDebugName());
 							continue;
@@ -834,7 +1077,7 @@ void FPCGRuntimeGenScheduler::TickQueueSourcesForGeneration(
 									continue;
 								}
 
-								if (Key.GetGridDescriptor().Is2DGrid())
+								if (Key.GetGridDescriptor().Is2DGrid() && !PCGRuntimeGenSchedulerHelpers::GUse3DDistanceFor2DGrids)
 								{
 									ModifiedGenSourcePosition.Z = IntersectedBounds.Min.Z;
 								}
@@ -849,7 +1092,7 @@ void FPCGRuntimeGenScheduler::TickQueueSourcesForGeneration(
 
 									if (WorldStreamingQueryGridSizes[GridIndex] == GridSize)
 									{
-										bStreamingComplete = IsWorldStreamingComplete(Center, GridSize, PolicyTargetGrids, PolicyTargetGridsHash);
+										bStreamingComplete = IsWorldStreamingComplete(Center, GridSize, PolicyTargetGrids, PolicyTargetGridsHash, PolicyDataLayerNames, PolicyDataLayersHash, bPolicyDataLayersResolved);
 
 										if (!bStreamingComplete)
 										{
@@ -863,7 +1106,7 @@ void FPCGRuntimeGenScheduler::TickQueueSourcesForGeneration(
 										const uint32 ParentGridSize = WorldStreamingQueryGridSizes[GridIndex];
 										const FVector ParentCenter = UPCGActorHelpers::GetCellCenter(Center, ParentGridSize, Key.GetGridDescriptor().Is2DGrid());
 
-										bStreamingComplete = IsWorldStreamingComplete(ParentCenter, ParentGridSize, PolicyTargetGrids, PolicyTargetGridsHash);
+										bStreamingComplete = IsWorldStreamingComplete(ParentCenter, ParentGridSize, PolicyTargetGrids, PolicyTargetGridsHash, PolicyDataLayerNames, PolicyDataLayersHash, bPolicyDataLayersResolved);
 
 										if (!bStreamingComplete)
 										{
@@ -947,10 +1190,15 @@ void FPCGRuntimeGenScheduler::TickQueueSourcesForGeneration(
 				const TSet<FName>& PolicyTargetGrids = Policy->GetWorldPartitionTargetGrids();
 				const uint64 PolicyTargetGridsHash = Policy->GetWorldPartitionTargetGridsHash();
 
+				const FResolvedTargetDataLayers& PolicyDataLayers = GetOrResolveTargetDataLayers(Policy);
+				const TArray<FName>& PolicyDataLayerNames = PolicyDataLayers.InstanceNames;
+				const bool bPolicyDataLayersResolved = PolicyDataLayers.bAllResolved;
+				const uint64 PolicyDataLayersHash = Policy->GetWorldPartitionTargetDataLayersHash();
+
 				const FVector StreamingLocation = OriginalSourceBounds.GetCenter();
 				const FVector StreamingSize = OriginalSourceBounds.GetSize();
 
-				if (!IsWorldStreamingComplete(StreamingLocation, FMath::Max(StreamingSize.X, StreamingSize.Y), PolicyTargetGrids, PolicyTargetGridsHash))
+				if (!IsWorldStreamingComplete(StreamingLocation, FMath::Max(StreamingSize.X, StreamingSize.Y), PolicyTargetGrids, PolicyTargetGridsHash, PolicyDataLayerNames, PolicyDataLayersHash, bPolicyDataLayersResolved))
 				{
 					UE_LOGF(LogPCG, VeryVerbose, "Non-partitioned original component '%ls' rejected as world is not fully loaded.", *OriginalExecutionState.GetDebugName());
 					continue;
@@ -971,7 +1219,7 @@ void FPCGRuntimeGenScheduler::TickQueueSourcesForGeneration(
 				const FVector GenSourcePosition = GenSourcePositionOptional.GetValue();
 
 				FVector ModifiedGenSourcePosition = GenSourcePosition;
-				if (OriginalExecutionState.Use2DGrid())
+				if (OriginalExecutionState.Use2DGrid() && !PCGRuntimeGenSchedulerHelpers::GUse3DDistanceFor2DGrids)
 				{
 					ModifiedGenSourcePosition.Z = OriginalSourceBounds.Min.Z;
 				}
@@ -1016,8 +1264,7 @@ void FPCGRuntimeGenScheduler::TickCleanup(const TSet<IPCGGenSourceBase*>& InGenS
 
 			FVector GenSourcePosition = GenSourcePositionOptional.GetValue();
 
-			// Only consider 2D distance when using a 2D grid.
-			if (GridDescriptor.Is2DGrid())
+			if (GridDescriptor.Is2DGrid() && !PCGRuntimeGenSchedulerHelpers::GUse3DDistanceFor2DGrids)
 			{
 				GenSourcePosition.Z = GridBounds.Min.Z;
 			}
@@ -2528,9 +2775,10 @@ void FPCGRuntimeGenScheduler::UnregisterOriginalRuntimeGenExecutionSource(UPCGCo
 	}
 }
 
-UPCGRuntimeGenExecutionSource* FPCGRuntimeGenScheduler::GetOriginalRuntimeGenExecutionSource(UPCGComponent* InOriginalComponent)
+UPCGRuntimeGenExecutionSource* FPCGRuntimeGenScheduler::GetOriginalRuntimeGenExecutionSource(UPCGComponent* InOriginalComponent) const
 {
-	if (TObjectPtr<UPCGRuntimeGenExecutionSource>* FoundOriginalSource = OriginalExecutionSources.Find(InOriginalComponent); FoundOriginalSource)
+	check(IsInGameThread());
+	if (const TObjectPtr<UPCGRuntimeGenExecutionSource>* FoundOriginalSource = OriginalExecutionSources.Find(InOriginalComponent); FoundOriginalSource)
 	{
 		return *FoundOriginalSource;
 	}
@@ -2541,27 +2789,34 @@ UPCGRuntimeGenExecutionSource* FPCGRuntimeGenScheduler::GetOriginalRuntimeGenExe
 #if WITH_EDITOR
 void FPCGRuntimeGenScheduler::RegisterGraphParameterChangedEvent(const UPCGComponent* InOriginalComponent)
 {
-	if (UPCGGraph* Graph = InOriginalComponent ? InOriginalComponent->GetGraph() : nullptr)
+	UPCGGraph* Graph = InOriginalComponent ? InOriginalComponent->GetGraph() : nullptr;
+	if (const FDelegateHandle* Handle = GraphParamChangedEventHandles.Find(InOriginalComponent))
 	{
-		FDelegateHandle* FoundDelegateHandle = GraphParamChangedEventHandles.Find(InOriginalComponent);
-
-		if (!FoundDelegateHandle)
+		const TWeakObjectPtr<UPCGGraph>* BoundGraph = PCGRuntimeGenSchedulerHelpers::FindGraphParamChangedBoundGraph(this, *Handle);
+		if (Graph && BoundGraph && BoundGraph->Get() == Graph)
 		{
-			GraphParamChangedEventHandles.Add(InOriginalComponent, Graph->OnGraphParametersChangedDelegate.AddRaw(this, &FPCGRuntimeGenScheduler::OnGraphParametersChanged));
+			return;
 		}
+
+		UnregisterGraphParameterChangedEvent(InOriginalComponent);
+	}
+
+	if (Graph)
+	{
+		const FDelegateHandle Handle = Graph->OnGraphParametersChangedDelegate.AddRaw(this, &FPCGRuntimeGenScheduler::OnGraphParametersChanged);
+		GraphParamChangedEventHandles.Add(InOriginalComponent, Handle);
+		PCGRuntimeGenSchedulerHelpers::GraphParamChangedBoundGraphs.FindOrAdd(this).Add(Handle, Graph);
 	}
 }
 
 void FPCGRuntimeGenScheduler::UnregisterGraphParameterChangedEvent(const UPCGComponent* InOriginalComponent)
 {
-	FDelegateHandle DelegateHandle;
+	FDelegateHandle Handle;
 
-	if (GraphParamChangedEventHandles.RemoveAndCopyValue(InOriginalComponent, DelegateHandle))
+	if (GraphParamChangedEventHandles.RemoveAndCopyValue(InOriginalComponent, Handle))
 	{
-		if (UPCGGraph* Graph = InOriginalComponent ? InOriginalComponent->GetGraph() : nullptr)
-		{
-			Graph->OnGraphParametersChangedDelegate.Remove(DelegateHandle);
-		}
+		// The component may already reference a different graph, or no graph at all, so unbind from the graph we bound on.
+		PCGRuntimeGenSchedulerHelpers::RemoveGraphParamChangedDelegate(this, Handle);
 	}
 }
 

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "UbaDirectoryTableHolder.h"
 #include "UbaDirectoryIterator.h"
@@ -146,6 +147,9 @@ namespace uba
 		StringKeyHasher hasher;
 		GetKeyAndFixedName2(fixedDirPath, hasher, ToView(dirPath), nullptr, nullptr);
 
+		if (IsInInvisibleFolder(fixedDirPath))
+			return true;
+
 		StringKey dirKey = ToStringKey(hasher);
 
 		auto& dirTable = m_directoryTable;
@@ -225,6 +229,8 @@ namespace uba
 		UBA_ASSERT(!m_runningRemote);
 		StringBuffer<> fixedDirPath;
 		auto dirKey = GetKeyAndFixedName(fixedDirPath, directoryPath);
+		if (IsInInvisibleFolder(fixedDirPath))
+			return true;
 		if (ensureAncestors && !EnsurePath(fixedDirPath))
 			return false;
 		if (!RegisterCreateFileForWrite(dirKey, fixedDirPath, 0, 0, DefaultDirAttributes(), true, true))
@@ -299,9 +305,9 @@ namespace uba
 		StringView parentName = parentPath.GetFileName();
 
 		SCOPED_WRITE_LOCK(dirTable.m_lookupLock, lookupWriteLock);
-		auto grandRes = dirTable.m_lookup.try_emplace(grandParentKey, dirTable.m_memoryBlock);
+		auto grandRes = dirTable.EmplaceDirectoryNoLock(grandParentKey);
 		DirectoryTable::Directory& grandParentDir = grandRes.first->second;
-		auto parentRes = dirTable.m_lookup.try_emplace(parentKey, dirTable.m_memoryBlock);
+		auto parentRes = dirTable.EmplaceDirectoryNoLock(parentKey);
 		DirectoryTable::Directory& parentDir = parentRes.first->second;
 		lookupWriteLock.Leave();
 
@@ -420,10 +426,13 @@ namespace uba
 			return false;
 		}
 
+		if (!overlay.handle.IsValid())
+			return m_logger.Error(TC("Overlay buffer is too small (%llu bytes needed)"), totalSize);
+
 		u64 toCommit = newSize - overlay.committed;
 		u8* address = overlay.memory + overlay.committed;
-		if (!FileMapping_Commit(m_logger, address, toCommit, false))
-			m_logger.Error(TC("Failed to commit memory for directory table (Committed: %llu, ToCommit: %llu) (%s)"), m_directoryTableMemCommitted, toCommit, LastErrorToText().data);
+		if (!FileMapping_Commit2(m_logger, overlay.handle, overlay.committed, address, toCommit, false))
+			return m_logger.Error(TC("Failed to commit memory for directory table (Committed: %llu, ToCommit: %llu) (%s)"), m_directoryTableMemCommitted, toCommit, LastErrorToText().data);
 		overlay.committed += u32(toCommit);
 		return true;
 	}
@@ -440,6 +449,17 @@ namespace uba
 		overlay.committed = 0;
 		overlay.size = 0;
 		overlay.lookup.clear();
+	}
+
+	bool DirectoryTableOverlay::IsWrittenFile(StringView path) const
+	{
+		StringView parent = path.GetPath();
+		auto dir = lookup.find(CaseInsensitiveFs ? ToStringKeyLower(parent) : ToStringKey(parent));
+		if (dir == lookup.end())
+			return false;
+		StringView name = path.GetFileName();
+		auto file = dir->second.files.find(CaseInsensitiveFs ? ToStringKeyLower(name) : ToStringKey(name));
+		return file != dir->second.files.end() && uba::IsWrittenFile({file->second});
 	}
 
 	void DirectoryTableHolder::PrintOverlay(DirectoryTableOverlay& overlay)
@@ -459,7 +479,7 @@ namespace uba
 		for (auto& file : dir.files)
 		{
 			u32 pathLen = path.count;
-			BinaryReader reader(overlay.memory, file.second);
+			BinaryReader reader(overlay.memory, file.second & ~WrittenFileFlag);
 			reader.ReadString(path);
 
 			auto findIt = overlay.lookup.find(file.first);
@@ -477,7 +497,7 @@ namespace uba
 		}
 	}
 
-	bool DirectoryTableHolder::RegisterOverlayCreateOrWrite(OverlayEditScope& scope, StringKey filePathKey, StringView filePath, u64 fileSize, u64 lastWriteTime, u32 attributes, StringView symlinkContent)
+	bool DirectoryTableHolder::RegisterOverlayCreateOrWrite(OverlayEditScope& scope, StringKey filePathKey, StringView filePath, u64 fileSize, u64 lastWriteTime, u32 attributes, StringView symlinkContent, DirTableOffset* outOffset, bool written)
 	{
 		UBA_ASSERTF(attributes != 0, TC("Registering file %.*s with 0 attributes"), filePath.count, filePath.data);
 		FileInformation info;
@@ -486,10 +506,10 @@ namespace uba
 		info.volumeSerialNumber = 1;
 		info.size = fileSize;
 		info.lastWriteTime = lastWriteTime;
-		return WriteOverlayEntry(scope, filePath, info, symlinkContent);
+		return WriteOverlayEntry(scope, filePath, info, symlinkContent, outOffset, written);
 	}
 
-	bool DirectoryTableHolder::RegisterOverlayDelete(OverlayEditScope& scope, StringKey filePathKey, StringView filePath)
+	bool DirectoryTableHolder::RegisterOverlayDelete(OverlayEditScope& scope, StringKey filePathKey, StringView filePath, DirTableOffset* outOffset)
 	{
 		StringKey dirKey;
 		const tchar* lastSlash;
@@ -497,19 +517,33 @@ namespace uba
 		if (!GetDirKey(dirKey, dirName, lastSlash, filePath))
 			return false;
 		FileInformation fileInfo;
-		return WriteOverlayEntry(scope, dirKey, filePath, ToView(lastSlash+1), fileInfo, !m_runningRemote);
+		return WriteOverlayEntry(scope, dirKey, filePath, ToView(lastSlash+1), fileInfo, !m_runningRemote, {}, outOffset);
 	}
 
-	bool DirectoryTableHolder::RegisterNonRootedDir(OverlayEditScope& scope, StringView dirPath)
+	bool DirectoryTableHolder::RegisterNonRootedDir(OverlayEditScope& scope, StringView dirPath, bool isolateParent)
 	{
 		UBA_ASSERT(dirPath.Last() != PathSeparator);
-		if (!WriteOverlayDirInLookup(scope, dirPath.GetPath())) // Create parent dir without any roots
+		if (dirPath.IsEmpty() || (IsWindows && dirPath.count == 2 && dirPath[1] == ':'))
+			return WriteOverlayDirInLookup(scope, dirPath);
+		StringView parentPath = dirPath.GetPath();
+		u32 parentFlags = isolateParent ? (IsInInvisibleFolder(parentPath) ? OverlayParentInvisible : OverlayParentUnknown) : 0;
+		if (!WriteOverlayDirInLookup(scope, parentPath, parentFlags))
 			return false;
-		FileInformation fileInfo;
-		fileInfo.attributes = DefaultDirAttributes();
-		fileInfo.index = ++m_fileIndexCounter;
-		fileInfo.volumeSerialNumber = 1;
-		return WriteOverlayEntry(scope, dirPath, fileInfo); // Add non rooted dir
+		StringKey parentKey = CaseInsensitiveFs ? ToStringKeyLower(parentPath) : ToStringKey(parentPath);
+		auto& parent = scope.overlay.lookup.find(parentKey)->second;
+		StringView name = dirPath.GetFileName();
+		StringKey nameKey = CaseInsensitiveFs ? ToStringKeyLower(name) : ToStringKey(name);
+		auto& offset = parent.files[nameKey];
+		if (!offset)
+		{
+			FileInformation fileInfo;
+			fileInfo.attributes = DefaultDirAttributes();
+			fileInfo.index = ++m_fileIndexCounter;
+			fileInfo.volumeSerialNumber = 1;
+			if (!WriteOverlayEntry(scope, parentKey, parent, name, fileInfo, offset))
+				return false;
+		}
+		return WriteOverlayDirInLookup(scope, dirPath);
 	}
 
 	bool DirectoryTableHolder::PopulateOverlayFile(DirectoryTableOverlay& overlay, StringView filePath, const GetOverlayFileInformation& getFileInformation)
@@ -541,24 +575,24 @@ namespace uba
 		fi.attributes = DefaultAttributes();
 		fi.index = ++m_fileIndexCounter;
 		fi.volumeSerialNumber = 1;
-		return WriteOverlayEntry(scope, filePath, fi, {}, &outOffset);
+		return WriteOverlayEntry(scope, filePath, fi, {}, &outOffset, true);
 	}
 
-	bool DirectoryTableHolder::WriteOverlayEntry(OverlayEditScope& scope, StringView filePath, const FileInformation& fileInfo, StringView symlinkContent, DirTableOffset* outOffset)
+	bool DirectoryTableHolder::WriteOverlayEntry(OverlayEditScope& scope, StringView filePath, const FileInformation& fileInfo, StringView symlinkContent, DirTableOffset* outOffset, bool written)
 	{
 		StringKey dirKey;
 		StringView fileName;
 		StringBuffer<> fixedFilePath;
 		StringKeyHasher hasher;
-		StringKey filePathKey = GetKeyAndFixedName2(fixedFilePath, hasher, filePath, &dirKey, &fileName);
-		if (!WriteOverlayEntry(scope, dirKey, fixedFilePath, fileName, fileInfo, !m_runningRemote, symlinkContent, outOffset))
+		GetKeyAndFixedName2(fixedFilePath, hasher, filePath, &dirKey, &fileName);
+		if (!WriteOverlayEntry(scope, dirKey, fixedFilePath, fileName, fileInfo, !m_runningRemote, symlinkContent, outOffset, written))
 			return false;
 		if (IsDirectory(fileInfo.attributes))
 			return WriteOverlayDirInLookup(scope, filePath);
 		return true;
 	}
 
-	bool DirectoryTableHolder::WriteOverlayEntry(OverlayEditScope& scope, StringKey dirKey, StringView filePath, StringView fileName, const FileInformation& fileInfo, bool populateMainTableParentDir, StringView symlinkContent, DirTableOffset* outOffset)
+	bool DirectoryTableHolder::WriteOverlayEntry(OverlayEditScope& scope, StringKey dirKey, StringView filePath, StringView fileName, const FileInformation& fileInfo, bool populateMainTableParentDir, StringView symlinkContent, DirTableOffset* outOffset, bool written)
 	{
 		auto dirOffsetIns = scope.overlay.lookup.try_emplace(dirKey);
 		auto& dir = dirOffsetIns.first->second;
@@ -582,13 +616,13 @@ namespace uba
 		}
 
 		auto& fileOffset = dir.files[CaseInsensitiveFs ? ToStringKeyLower(fileName) : ToStringKey(fileName)];
-		bool res = WriteOverlayEntry(scope, dirKey, dir, fileName, fileInfo, fileOffset, symlinkContent);
-		if (outOffset)
+		bool res = WriteOverlayEntry(scope, dirKey, dir, fileName, fileInfo, fileOffset, symlinkContent, written);
+		if (outOffset && res)
 			outOffset->internal = fileOffset;
 		return res;
 	}
 
-	bool DirectoryTableHolder::WriteOverlayEntry(OverlayEditScope& scope, StringKey dirKey, DirectoryTableOverlay::Dir& dir, StringView fileName, const FileInformation& fileInfo, u32& outFileOffset, StringView symlinkContent)
+	bool DirectoryTableHolder::WriteOverlayEntry(OverlayEditScope& scope, StringKey dirKey, DirectoryTableOverlay::Dir& dir, StringView fileName, const FileInformation& fileInfo, u32& outFileOffset, StringView symlinkContent, bool isWritten)
 	{
 		u8 temp[MaxPath * 2 + 256]; // filename + symlink content + entry headers
 		BinaryWriter writer(temp, 0, sizeof(temp));
@@ -600,7 +634,8 @@ namespace uba
 			writer.WriteVolumeSerial(0);
 			writer.WriteFileIndex(++m_fileIndexCounter);
 		}
-		writer.Write7BitEncoded(1); // Count
+		u32 writtenFlag = isWritten ? WrittenFileFlag : (!fileInfo.attributes ? outFileOffset & WrittenFileFlag : 0);
+		writer.Write7BitEncoded(1 | writtenFlag); // Count and input-tracking provenance
 		u32 relativePosition = u32(writer.GetPosition());
 		writer.WriteString(fileName);
 		writer.WriteFileAttributes(fileInfo.attributes);
@@ -624,38 +659,42 @@ namespace uba
 		if (!EnsureOverlayMemory(overlay, written + 8))
 			return false;
 		BinaryWriter memWriter(overlay.memory, overlay.size, overlay.committed);
-		memWriter.Write7BitEncoded(written); // Storage size
+		memWriter.Write7BitEncoded(written | dir.flags); // Storage size and parent visibility
 		dir.offset = u32(memWriter.GetPosition()) + sizeof(StringKey);
-		outFileOffset = u32(memWriter.GetPosition()) + relativePosition;
+		outFileOffset = (u32(memWriter.GetPosition()) + relativePosition) | writtenFlag;
 
 		memWriter.WriteBytes(writer.GetData(), written);
 		overlay.size = u32(memWriter.GetPosition());
 		return true;
 	}
 
-	bool DirectoryTableHolder::WriteOverlayDirInLookup(OverlayEditScope& scope, StringView dirPath)
+	bool DirectoryTableHolder::WriteOverlayDirInLookup(OverlayEditScope& scope, StringView dirPath, u32 flags)
 	{
 		auto& overlay = scope.overlay;
 		UBA_ASSERT(dirPath.Last() != PathSeparator);
 		StringKey dirKey = CaseInsensitiveFs ? ToStringKeyLower(dirPath) : ToStringKey(dirPath);
 		auto insres = overlay.lookup.try_emplace(dirKey);
-		if (!insres.second)
-			return true;
 		auto& dir = insres.first->second;
+		if (dir.offset && (flags || !dir.flags))
+			return true; // Don't downgrade an explicitly visible directory to a parent placeholder.
 		u8 temp[256];
 		BinaryWriter writer(temp, 0, sizeof(temp));
 		writer.WriteStringKey(dirKey);
-		writer.Write7BitEncoded(0); // Previous entry for same directory
-		writer.WriteFileAttributes(DefaultDirAttributes());
-		writer.WriteVolumeSerial(0);
-		writer.WriteFileIndex(++m_fileIndexCounter);
+		writer.Write7BitEncoded(dir.offset); // A promotion keeps the existing children.
+		if (!dir.offset)
+		{
+			writer.WriteFileAttributes(DefaultDirAttributes());
+			writer.WriteVolumeSerial(0);
+			writer.WriteFileIndex(++m_fileIndexCounter);
+		}
 		writer.Write7BitEncoded(0); // File count
 		u64 written = writer.GetPosition();
 		if (!EnsureOverlayMemory(overlay, written + 8))
 			return false;
 		BinaryWriter memWriter(overlay.memory, overlay.size, overlay.committed);
-		memWriter.Write7BitEncoded(writer.GetPosition()); // Storage size
+		memWriter.Write7BitEncoded(written | flags); // Storage size and parent visibility
 		dir.offset = u32(memWriter.GetPosition()) + sizeof(StringKey);
+		dir.flags = flags;
 		memWriter.WriteBytes(writer.GetData(), written);
 		overlay.size = u32(memWriter.GetPosition());
 		return true;
@@ -715,6 +754,9 @@ namespace uba
 		const tchar* lastSlash;
 		StringBuffer<> dirName;
 		if (!GetDirKey(dirKey, dirName, lastSlash, filePath))
+			return true;
+
+		if (IsInInvisibleFolder(filePath))
 			return true;
 
 		// Remote is not updating its own directory table
@@ -792,7 +834,7 @@ namespace uba
 
 		u64 fileIndex = InvalidValue;
 		u32 volumeSerial = 0;
-		bool isDirectory = false;
+		bool isDirectory = IsDirectory(attributes); // Re-derived below when the attributes are refreshed from disk
 
 		if (shouldWriteToDisk)
 		{
@@ -839,6 +881,8 @@ namespace uba
 			reader.ReadVolumeSerial();
 			u64 oldFileIndex = reader.ReadFileIndex();(void)oldFileIndex;
 
+			u64 oldLastWriteTime = reader.ReadFileTime();
+			bool isUnchanged = lastWriteTime == oldLastWriteTime;
 			#if UBA_SUPPORT_SYMLINKS
 			// Old entry was a symlink: skip the matching-lastWriteTime
 			// fast-path (its semantics differ from regular files) and fall
@@ -846,13 +890,9 @@ namespace uba
 			// but AOSP/Horde edges hit this whenever a path the host-side
 			// dirtable previously cached as a symlink gets reported back
 			// as a regular file from an edge running on an AL2025 helper.
-			const bool oldWasSymlink = IsSymlink(oldAttr);
-			#else
-			constexpr bool oldWasSymlink = false;
+			isUnchanged = isUnchanged && !IsSymlink(oldAttr);
 			#endif
-
-			u64 oldLastWriteTime = reader.ReadFileTime();
-			if (!oldWasSymlink && lastWriteTime == oldLastWriteTime)
+			if (isUnchanged)
 			{
 #if !PLATFORM_WINDOWS
 				if (oldFileIndex == fileIndex)
@@ -938,6 +978,9 @@ namespace uba
 		StringBuffer<> dirName;
 		if (!GetDirKey(dirKey, dirName, lastSlash, filePath))
 			return false;
+
+		if (IsInInvisibleFolder(filePath))
+			return true;
 
 		UBA_ASSERT(!m_runningRemote);
 		UBA_ASSERT(!IsInTemp(filePath));
@@ -1028,10 +1071,19 @@ namespace uba
 
 	void DirectoryTableHolder::WriteDirectoryEntriesRecursive(DirTableOffset& outTableOffset, StringKey dirKey, StringView dirPath, StringKey tableOffsetIsFile)
 	{
+		// Nothing under an invisible folder is recorded, not even the folder itself, so no Directory is created for it
+		// either. An invalid offset is how a caller is told the directory is not in the table; a process which needs to
+		// see one of these folders is given it in its own overlay instead.
+		if (IsInInvisibleFolder(dirPath))
+		{
+			outTableOffset = {};
+			return;
+		}
+
 		auto& dirTable = m_directoryTable;
 
 		SCOPED_WRITE_LOCK(dirTable.m_lookupLock, lookupLock);
-		auto res = dirTable.m_lookup.try_emplace(dirKey, dirTable.m_memoryBlock);
+		auto res = dirTable.EmplaceDirectoryNoLock(dirKey);
 		DirectoryTable::Directory& dir = res.first->second;
 		lookupLock.Leave();
 
@@ -1043,7 +1095,7 @@ namespace uba
 		bool hasParent = false;
 		if (dirlen)
 		{
-			StringView parentDirPath2 = dirPath.GetPath();
+			UBA_FOR_ASSERT(StringView parentDirPath2 = dirPath.GetPath();)
 
 
 			const tchar* rit = (tchar*)dirPath.data + dirlen - 2;
@@ -1182,7 +1234,9 @@ namespace uba
 
 		enum : u32 { NewFileFlag = 0x40000000 };
 
-		if (dirKey != m_directoryForcedEmpty)
+		// Session-temp files are process-private, including when a startup overlay asks for
+		// their parent directory. Never enumerate their disk backing into the main table.
+		if (dirKey != m_directoryForcedEmpty && !IsInInvisibleFolder(dirPath) && !IsInTemp(dirPath))
 		{
 			StringBuffer<4> realPath;
 			if constexpr (IsWindows)
@@ -1199,6 +1253,14 @@ namespace uba
 			bool res = TraverseDir(m_logger, dirPath,
 				[&](const DirectoryEntry& e)
 				{
+					// Only directory entries can be invisible roots. Avoid constructing full paths when the feature is unused.
+					if (!m_invisibleFolders.empty() && IsDirectory(e.attributes))
+					{
+						StringBuffer<> child;
+						child.Append(dirPath).EnsureEndsWithSlash().Append(e.name, e.nameLen);
+						if (IsInInvisibleFolder(child))
+							return;
+					}
 					StringBuffer<256> fileNameForHash;
 					fileNameForHash.Append(PathSeparator).Append(e.name, e.nameLen);
 					if (CaseInsensitiveFs)
@@ -1317,7 +1379,8 @@ namespace uba
 		else
 		{
 			storageSize += Get7BitEncodedCount(dirAttributes) + Get7BitEncodedCount(volumeSerialIndex) + sizeof(fileIndex);
-			tableWriter.Write7BitEncoded(storageSize);
+			// The forced empty directory only lists children registered later, so readers must ask about a miss
+			tableWriter.Write7BitEncoded(dirKey == m_directoryForcedEmpty ? storageSize | MainExplicitChildrenOnly : storageSize);
 			tableWriter.WriteStringKey(dirKey);
 			tableOffset = writePos + u32(tableWriter.GetPosition());
 			tableWriter.Write7BitEncoded(snapshotLatestOffset);
@@ -1356,12 +1419,12 @@ namespace uba
 		u64 newSize = AlignUp(neededSize, u64(1024*1024));
 		if (newSize > DirTableMaxSize)
 		{
-			static bool called = m_logger.Error(TC("Directory table overflow. DirTableMaxSize need to be increased (Size: %llu)"), dirTable.m_memorySize);
+			static bool called = m_logger.Error(TC("Directory table overflow. DirTableMaxSize need to be increased (Size: %llu)"), dirTable.m_memorySize.load());
 		}
 
 		u64 toCommit = newSize - m_directoryTableMemCommitted;
 		u8* address = m_directoryTableMem + m_directoryTableMemCommitted;
-		if (!FileMapping_Commit(m_logger, address, toCommit, false))
+		if (!FileMapping_Commit2(m_logger, m_directoryTableHandle, m_directoryTableMemCommitted, address, toCommit, false))
 			m_logger.Error(TC("Failed to commit memory for directory table (Committed: %llu, ToCommit: %llu) (%s)"), m_directoryTableMemCommitted, toCommit, LastErrorToText().data);
 		m_directoryTableMemCommitted += toCommit;
 		LockMemory(m_logger, address, toCommit, TC("DirectoryTable"));
@@ -1369,6 +1432,24 @@ namespace uba
 
 	bool DirectoryTableHolder::IsInTemp(StringView path)
 	{
+		return false;
+	}
+
+	bool DirectoryTableHolder::IsInInvisibleFolder(StringView path) const
+	{
+		// Paths can be unterminated prefix views. Match the folder itself as well as its descendants,
+		// but never a sibling whose name only starts with the same characters.
+		for (const TString& folder : m_invisibleFolders)
+		{
+			u64 folderLen = folder.size();
+			if (path.count == folderLen - 1)
+			{
+				if (Equals(path.data, folder.c_str(), path.count, CaseInsensitiveFs))
+					return true;
+			}
+			else if (path.count >= folderLen && Equals(path.data, folder.c_str(), folderLen, CaseInsensitiveFs))
+				return true;
+		}
 		return false;
 	}
 
@@ -1385,23 +1466,196 @@ namespace uba
 	{
 	}
 
+	// Walks all records in table memory in append (chronological) order.
+	// itemFunc is (StringKey dirKey, bool isFirstRecord, StringBufferBase& fileName, u32 attributes, u64 size)
+	template<typename ItemFunc>
+	static void WalkDirTableRecords(Logger& logger, const u8* mem, u32 memorySize, const ItemFunc& itemFunc)
+	{
+		BinaryReader reader(mem, 0, memorySize);
+		while (reader.GetPosition() < memorySize)
+		{
+			u64 recordStart = reader.GetPosition();
+			u64 storageSize = reader.Read7BitEncoded() & ~u64(OverlayParentFlags);
+			u64 recordEnd = reader.GetPosition() + storageSize; // storageSize covers everything after its own field
+			StringKey dirKey = reader.ReadStringKey();
+			bool isFirst = u32(reader.Read7BitEncoded()) == InvalidTableOffset;
+			if (isFirst)
+			{
+				reader.ReadFileAttributes(); // attr, volumeSerial and fileIndex are always present in first records, even when attr==0 (see WriteDirectoryEntriesInternal)
+				reader.ReadVolumeSerial();
+				reader.ReadFileIndex();
+			}
+			u64 itemCount = reader.GetPosition() < recordEnd ? reader.Read7BitEncoded() : 0;
+			for (u64 i=0; i!=itemCount && reader.GetPosition() < recordEnd; ++i)
+			{
+				StringBuffer<> name;
+				reader.ReadString(name);
+				u32 attr = reader.ReadFileAttributes();
+				reader.ReadVolumeSerial();
+				reader.ReadFileIndex();
+
+				#if UBA_SUPPORT_SYMLINKS
+				if (IsSymlink(attr))
+					reader.SkipString();
+				#endif
+
+				u64 size = 0;
+				if (!IsDirectory(attr)) // Deleted entries (attr==0) also carry time+size, matching PopulateDirectoryWithFiles
+				{
+					reader.ReadFileTime();
+					size = reader.ReadFileSize();
+				}
+				itemFunc(dirKey, isFirst, name, attr, size);
+			}
+			if (reader.GetPosition() != recordEnd)
+			{
+				StringBuffer<> hex;
+				BinaryReader hexReader(mem, recordStart, memorySize);
+				for (u64 i=0, e=Min<u64>(96, recordEnd - recordStart); i!=e; ++i)
+					hex.Appendf(TC("%02x"), hexReader.ReadByte());
+				logger.Warning(TC("Dir table record parse mismatch (record: %llu, pos: %llu, expected: %llu, dirKey: %016llx%016llx, isFirst: %u, items: %llu, bytes: %s)"), recordStart, reader.GetPosition(), recordEnd, dirKey.a, dirKey.b, u32(isFirst), itemCount, hex.data);
+			}
+			reader.SetPosition(recordEnd); // storageSize-based resync is always safe (same as ParseDirectoryTableNoLock)
+		}
+	}
+
+	// Records only store the dir key. Paths are learned chronologically: directory items teach their
+	// child dir's path (parents always precede children in the table), starting from the root seeds.
+	struct DirPathResolver
+	{
+		DirPathResolver()
+		{
+			#if PLATFORM_WINDOWS
+			for (tchar l='a'; l<='z'; ++l)
+			{
+				StringBuffer<4> drive;
+				drive.Append(l).Append(':');
+				paths.try_emplace(ToStringKeyLower(ToView(drive)), drive.data, drive.count);
+			}
+			#else
+			paths.try_emplace(ToStringKey(TCV("/")), TC("/"));
+			paths.try_emplace(ToStringKey(TCV("")), TC(""));
+			#endif
+		}
+
+		const TString* Find(StringKey dirKey) // Stable across Learn (node-based map)
+		{
+			auto it = paths.find(dirKey);
+			return it != paths.end() ? &it->second : nullptr;
+		}
+
+		void Learn(const TString* dirPath, const StringBufferBase& name, u32 attr)
+		{
+			if (!dirPath || !attr || !IsDirectory(attr))
+				return;
+			StringBuffer<MaxPath> childPath;
+			childPath.Append(*dirPath).Append(PathSeparator).Append(name);
+			paths.try_emplace(CaseInsensitiveFs ? ToStringKeyLower(ToView(childPath)) : ToStringKey(ToView(childPath)), childPath.data, childPath.count);
+		}
+
+		void AppendPath(StringBufferBase& out, const TString* dirPath, StringKey dirKey)
+		{
+			if (dirPath)
+				out.Append(*dirPath);
+			else
+				out.Appendf(TC("<%016llx%016llx>"), dirKey.a, dirKey.b);
+		}
+
+		UnorderedMap<StringKey, TString> paths;
+	};
+
+	static StringKey NameKey(const StringBufferBase& name)
+	{
+		return CaseInsensitiveFs ? ToStringKeyLower(ToView(name)) : ToStringKey(ToView(name));
+	}
+
 	bool DirectoryTableHolder::WriteDirectoryTableToFile(StringView filePath)
 	{
 		FileAccessor fa(m_logger, filePath.CheckTerminated());
 		if (!fa.CreateWrite())
 			return false;
 
-		MemoryBlock memoryBlock(TC("WriteDirTableToFile"));
-		DirectoryTable dirTable(memoryBlock);
-		dirTable.Init(m_directoryTableMem, u32(m_directoryTable.m_lookup.size()), u32(m_directoryTable.m_memorySize));
-		dirTable.TraverseAllFilesNoLock([&](const DirectoryTable::EntryInformation& info, StringView fileName, DirTableOffset fileOffset)
+		// Reconstruct final state from the records (last record wins) instead of traversing from the
+		// roots — includes subtrees unreachable from drive roots (e.g. children of forced-empty dirs)
+		DirPathResolver resolver;
+		struct Entry { TString name; u32 attr = 0; u64 size = 0; };
+		UnorderedMap<StringKey, UnorderedMap<StringKey, Entry>> dirs;
+		WalkDirTableRecords(m_logger, m_directoryTableMem, m_directoryTable.m_memorySize, [&](StringKey dirKey, bool, StringBufferBase& name, u32 attr, u64 size)
 			{
-				char buf[512];
-				u32 len = fileName.Parse(buf, sizeof(buf));
+				resolver.Learn(resolver.Find(dirKey), name, attr);
+				Entry& e = dirs.try_emplace(dirKey).first->second.try_emplace(NameKey(name)).first->second;
+				e.name.assign(name.data, name.count);
+				e.attr = attr;
+				e.size = size;
+			});
+
+		char buf[1024];
+		StringBuffer<> line;
+		for (auto& dirKv : dirs)
+		{
+			const TString* dirPath = resolver.Find(dirKv.first);
+			for (auto& fileKv : dirKv.second)
+			{
+				Entry& e = fileKv.second;
+				if (!e.attr)
+					continue; // Deleted
+				line.Clear();
+				resolver.AppendPath(line, dirPath, dirKv.first);
+				line.Append(PathSeparator).Append(e.name);
+				u32 len = line.Parse(buf, sizeof(buf));
 				UBA_ASSERT(len);
 				buf[len-1] = '\n';
 				fa.Write(buf, len);
+			}
+		}
+		return fa.Close();
+	}
+
+	bool DirectoryTableHolder::WriteDirectoryTableJournalToFile(StringView filePath)
+	{
+		FileAccessor fa(m_logger, filePath.CheckTerminated());
+		if (!fa.CreateWrite())
+			return false;
+
+		u32 memorySize = m_directoryTable.m_memorySize;
+
+		char buf[1024];
+		StringBuffer<> line;
+		auto writeLine = [&]()
+			{
+				u32 len = line.Parse(buf, sizeof(buf));
+				UBA_ASSERT(len);
+				buf[len-1] = '\n';
+				fa.Write(buf, len);
+			};
+
+		DirPathResolver resolver;
+		UnorderedMap<StringKey, UnorderedSet<StringKey>> seen; // dirKey -> file name keys from earlier records; classifies add vs update
+		u64 adds = 0, updates = 0, deletes = 0;
+
+		WalkDirTableRecords(m_logger, m_directoryTableMem, memorySize, [&](StringKey dirKey, bool, StringBufferBase& name, u32 attr, u64 size)
+			{
+				const TString* dirPath = resolver.Find(dirKey);
+				resolver.Learn(dirPath, name, attr);
+				bool isNew = seen.try_emplace(dirKey).first->second.insert(NameKey(name)).second;
+
+				const tchar* op;
+				if (!attr) { op = TC("-"); ++deletes; }
+				else if (isNew) { op = TC("+"); ++adds; }
+				else { op = TC("~"); ++updates; }
+
+				line.Clear().Append(op).Append(' ');
+				resolver.AppendPath(line, dirPath, dirKey);
+				line.Append(PathSeparator).Append(name);
+				if (attr && IsDirectory(attr))
+					line.Append(PathSeparator);
+				else if (attr)
+					line.Appendf(TC(" size=%llu"), size);
+				writeLine();
 			});
+
+		line.Clear().Appendf(TC("=== adds=%llu updates=%llu deletes=%llu tableSize=%u"), adds, updates, deletes, memorySize);
+		writeLine();
 		return fa.Close();
 	}
 
@@ -1450,10 +1704,11 @@ namespace uba
 		mb->writtenSize    = 0;
 
 		DirectoryTable* table = new (base) DirectoryTable(*mb);
+		table->m_allocateFromArena = true; // Nodes go straight into the mapping. Cleared once the snapshot is complete
 
 		// Heap-backed during build because MemoryBlock::Free is a no-op for mapping-backed memory;
 		// compact_buckets() at the end snaps the final exact-size array into the arena.
-		table->m_lookup.set_bucket_alloc(DirectoryTable::BucketAllocator{});
+		table->m_lookup.set_bucket_alloc(DirectoryTable::LookupAllocator{});
 
 		u32 mainStart = 0;
 		u32 overlayStart = 0;
@@ -1461,10 +1716,12 @@ namespace uba
 		{
 			for (auto& kv : prevTable->m_lookup)
 			{
-				auto ins = table->m_lookup.try_emplace(kv.first, *mb);
+				auto ins = table->EmplaceDirectoryNoLock(kv.first);
 				DirectoryTable::Directory& d = ins.first->second;
 				d.latestOffset        = kv.second.latestOffset;
 				d.latestOverlayOffset = kv.second.latestOverlayOffset;
+				d.overlayFlags        = kv.second.overlayFlags;
+				d.explicitChildrenOnly = kv.second.explicitChildrenOnly;
 			}
 			mainStart    = prevTable->m_memorySize;
 			overlayStart = prevTable->m_overlaySize;
@@ -1479,7 +1736,7 @@ namespace uba
 			BinaryReader reader(mem, from, to);
 			while (reader.GetPosition() < to)
 			{
-				u64 storageSize = reader.Read7BitEncoded();
+				u64 storageSize = reader.Read7BitEncoded() & ~u64(OverlayParentFlags);
 				u64 dataStart = reader.GetPosition();
 				reader.ReadStringKey();
 				if (reader.Read7BitEncoded() == InvalidTableOffset)
@@ -1533,11 +1790,11 @@ namespace uba
 						{
 							r.ReadVolumeSerial();
 							r.ReadFileIndex();
-							sum += r.Read7BitEncoded();
+							sum += r.Read7BitEncoded() & ~u64(WrittenFileFlag);
 						}
 						break;
 					}
-					sum += r.Read7BitEncoded();
+					sum += r.Read7BitEncoded() & ~u64(WrittenFileFlag);
 					cur = prev;
 				}
 				return sum;
@@ -1578,13 +1835,15 @@ namespace uba
 						r.ReadFileIndex();
 					}
 					u64 itemCount = r.Read7BitEncoded();
+					u32 writtenFlag = u32(itemCount & WrittenFileFlag);
+					itemCount &= ~u64(WrittenFileFlag);
 					while (itemCount--)
 					{
 						u32 itemOffset = u32(r.GetPosition());
 
 						pathBuf.Resize(prefixLen);
 						pathBuf.Append(PathSeparator);
-						u32 nameStart = pathBuf.count;
+						[[maybe_unused]] u32 nameStart = pathBuf.count;
 						r.ReadString(pathBuf);
 						if (CaseInsensitiveFs)
 							for (u32 j = nameStart; j < pathBuf.count; ++j)
@@ -1615,7 +1874,7 @@ namespace uba
 							continue;
 						}
 
-						u32 v = itemOffset | isOverlayFlag;
+						u32 v = itemOffset | isOverlayFlag | writtenFlag;
 						if (IsDirectory(attr))
 							v |= IsDirBit;
 						files.try_emplace(key, DirTableOffset{v});
@@ -1639,7 +1898,7 @@ namespace uba
 				if (dir.populatedOffset == dir.latestOffset && dir.populatedOverlayOffset == dir.latestOverlayOffset)
 					return;
 
-				dir.files.set_bucket_alloc(DirectoryTable::BucketAllocator{});
+				dir.files.set_bucket_alloc(DirectoryTable::LookupAllocator{});
 
 				u64 itemUpperBound = ChainItemCount(dir.latestOffset, 0) + ChainItemCount(dir.latestOverlayOffset, OverlayTableFlag);
 				if (itemUpperBound > 0)
@@ -1650,7 +1909,7 @@ namespace uba
 				WalkChain(dir.latestOverlayOffset, OverlayTableFlag, dir.files);
 				WalkChain(dir.latestOffset,        0,                dir.files);
 
-				dir.files.compact_buckets(DirectoryTable::BucketAllocator{*mb});
+				dir.files.compact_buckets(DirectoryTable::LookupAllocator{*table});
 
 				u32 subdirsStart = u32(subdirOffsets.size());
 				for (auto& kv : dir.files)
@@ -1673,7 +1932,7 @@ namespace uba
 					BinaryReader r = table->GetReader(readerOffset);
 					if (prePushLen == 0 || pathBuf.data[prePushLen - 1] != PathSeparator)
 						pathBuf.Append(PathSeparator);
-					u32 nameStart = pathBuf.count;
+					[[maybe_unused]] u32 nameStart = pathBuf.count;
 					r.ReadString(pathBuf);
 					if (CaseInsensitiveFs)
 						for (u32 j = nameStart; j < pathBuf.count; ++j)
@@ -1710,8 +1969,11 @@ namespace uba
 		#endif
 
 		// +256 headroom: consumer-side dirs added at runtime should fit without a rehash that
-		// would leak the old bucket array into the mapped arena.
-		table->m_lookup.compact_buckets(DirectoryTable::BucketAllocator{*mb}, u32(table->m_lookup.size() + 256));
+		// would orphan the arena bucket array and move the whole table to a heap one.
+		table->m_lookup.compact_buckets(DirectoryTable::LookupAllocator{*table}, u32(table->m_lookup.size() + 256));
+
+		// Snapshot is complete. Everything the consumer adds from here on is heap allocated
+		table->m_allocateFromArena = false;
 
 		out.handle       = handle;
 		out.mappedMemory = base;

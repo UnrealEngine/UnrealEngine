@@ -1,15 +1,19 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
 #include "TakeRecorderSource.h"
 #include "TakeRecorderSourceProperty.h"
+#include "Containers/Array.h"
 #include "Containers/Ticker.h"
 #include "UObject/SoftObjectPtr.h"
 #include "TrackRecorders/IMovieSceneTrackRecorderHost.h"
 #include "Serializers/MovieSceneActorSerialization.h"
 #include "Serializers/MovieSceneManifestSerialization.h"
 #include "MovieSceneSequenceID.h"
+#include "UObject/ObjectPtr.h"
+#include "UObject/WeakObjectPtrTemplates.h"
 #include "TakeRecorderActorSource.generated.h"
 
 class UActorComponent;
@@ -177,6 +181,7 @@ public:
 	virtual FMovieSceneSequenceID GetSequenceID() const override { return TargetSequenceID; }
 	UE_API virtual const IMovieSceneTrackRecorderHost* AsTrackRecorderHost() const override;
 	UE_API virtual bool IsActorSourceForActor(const AActor* Actor) const override;
+	UE_API virtual bool GetRecordedActor(TObjectPtr<AActor>& OutActor) const override;
 	UE_API virtual bool OverwriteExistingTrackData() const override;
 	UE_API virtual void PreRemove() override;
 	// ~UTakeRecorderSource Interface
@@ -267,28 +272,36 @@ protected:
 	bool EnsureObjectTemplateHasComponent(UActorComponent* InComponent, UActorComponent*& OutComponent);
 
 	/** 
-	* Gets all components (both Scene and Actor) on the recorded Actor.
+	* Gets all components (both Scene and Actor) on the recorded Actor, logging components skipped by ownership, the DoNotRecordTag or a CanRecord delegate.
 	* @param OutArray - Set of components to add found components to.
-	* @param bUpdateReferencedActorList - If true will add any external Actors referenced to the NewReferencedActors list, and possibly print warnings.
+	* @param bUpdateReferencedActorList - If true will add any external Actors referenced to the NewReferencedActors list, and log them.
 	*/
 	void GetAllComponents(TSet<TWeakObjectPtr<UActorComponent>>& OutArray, bool bUpdateReferencedActorList = false);
 
 	/**
-	* Gets all Scene components that are a child of the specified component. Use the Root Component if you want all
-	* child components on an actor.
-	* @param OnSceneComponent - The component who's children we look at.
+	* Adds OnSceneComponent and every recordable scene component attached below it to OutArray, logging components skipped by the DoNotRecordTag or a CanRecord delegate.
+	* Pass the Root Component to gather the actor's whole hierarchy.
+	* @param OnSceneComponent - The component to start from.
 	* @param OutArray - Set of components to add found components to.
-	* @param bUpdateReferencedActorList - If true will add any external Actors referenced to the NewReferencedActors list, and possibly print warnings.
+	* @param bUpdateReferencedActorList - If true will add any external Actors referenced to the NewReferencedActors list, and log them.
 	*/
 	void GetSceneComponents(USceneComponent* OnSceneComponent, TSet< TWeakObjectPtr<UActorComponent>>& OutArray, bool bUpdateReferencedActorList = false);
 
 	/**
-	* Returns the direct children of the specified scene component. Filters for ownership before returning.
+	* Adds the direct children of OnSceneComponent that should be recorded to OutArray.
+	* Children owned by another actor are skipped, as are children with the DoNotRecordTag or rejected by a CanRecord delegate. Children skipped by the DoNotRecordTag or a CanRecord delegate are logged.
+	* @param OnSceneComponent - The component whose direct children are checked.
+	* @param OutArray - Set of components to add found components to.
+	* @param bUpdateReferencedActorList - If true will add the owners of children from other actors to the NewReferencedActors list where required, and log them.
 	*/
 	void GetChildSceneComponents(USceneComponent* OnSceneComponent, TSet< TWeakObjectPtr<UActorComponent>>& OutArray, bool bUpdateReferencedActorList = false);
 
 	/**
-	* Gets all Actor components on the recorded actor, not including Scene components.
+	* Adds the components of OnActor that should be recorded to OutArray, logging each component that is skipped.
+	* Scene components with an attach parent are left to GetSceneComponents. Components not owned by Target, with the DoNotRecordTag,
+	* or rejected by a CanRecord delegate are skipped.
+	* @param OnActor - The actor to collect components from.
+	* @param OutArray - Set of components to add found components to.
 	*/
 	void GetActorComponents(AActor* OnActor, TSet< TWeakObjectPtr<UActorComponent>>& OutArray) const;
 
@@ -392,6 +405,34 @@ private:
 	FTSTicker::FDelegateHandle RecoveryTickerHandle;
 
 private:
+	/**
+	 * Counterpart of GetAllComponents that controls logging of skipped components separately from updating the referenced actor list.
+	 *
+	 * @param OutArray - Set of components to add found components to.
+	 * @param bUpdateReferencedActorList - If true will add any external Actors referenced to the NewReferencedActors list, and log them.
+	 * @param bLogSkippedComponents - If true, log each component skipped because of its owner, the DoNotRecordTag or a CanRecord delegate. Each component is logged at most once per recording.
+	 */
+	void CollectAllComponents(TSet<TWeakObjectPtr<UActorComponent>>& OutArray, bool bUpdateReferencedActorList, bool bLogSkippedComponents);
+
+	/**
+	 * Counterpart of GetSceneComponents that controls logging of skipped components separately from updating the referenced actor list.
+	 *
+	 * @param OnSceneComponent - The component to start from.
+	 * @param OutArray - Set of components to add found components to.
+	 * @param bUpdateReferencedActorList - If true will add any external Actors referenced to the NewReferencedActors list, and log them.
+	 * @param bLogSkippedComponents - If true, log each component skipped because of the DoNotRecordTag or a CanRecord delegate. Each component is logged at most once per recording.
+	 */
+	void CollectSceneComponents(USceneComponent* OnSceneComponent, TSet<TWeakObjectPtr<UActorComponent>>& OutArray, bool bUpdateReferencedActorList, bool bLogSkippedComponents);
+
+	/**
+	 * Counterpart of GetActorComponents that reuses a member array and lets the caller turn off logging. Used by CollectAllComponents.
+	 *
+	 * @param OnActor - The actor to collect components from.
+	 * @param OutArray - The output list of actor components that were collected from OnActor.
+	 * @param bLogSkippedComponents - If true, log messages for each component that is skipped. Each component is logged at most once per recording.
+	 */
+	void CollectActorComponents(AActor* OnActor, TSet<TWeakObjectPtr<UActorComponent>>& OutArray, bool bLogSkippedComponents);
+
 	/** Object Binding guid that is created in the Level Sequence when recording starts.*/
 	FGuid CachedObjectBindingGuid;
 
@@ -411,6 +452,21 @@ private:
 	* in progress (but may still be empty if no components)
 	*/
 	TSet<TWeakObjectPtr<UActorComponent>> CachedComponentList;
+
+	/**
+	* Components already logged as skipped by the Collect functions, so each is logged at most once per recording rather than
+	* every TickRecording. Reset in PreRecording and emptied in PostRecording.
+	*/
+	TSet<TWeakObjectPtr<const UActorComponent>> ReportedSkippedComponents;
+
+	/** Reused by TickRecording to gather the current components each frame without reallocating. Emptied in PostRecording. */
+	TSet<TWeakObjectPtr<UActorComponent>> ScratchComponentList;
+
+	/** Reused by CollectActorComponents to enumerate the actor's components without reallocating. Empty between calls. */
+	TArray<TObjectPtr<UActorComponent>> ScratchActorComponents;
+
+	/** Reused by CollectSceneComponents as its traversal stack without reallocating. Empty between calls. */
+	TArray<TWeakObjectPtr<USceneComponent>> ScratchPendingSceneComponents;
 
 	/**
 	* ID of the TargetLevelSequence.
@@ -444,6 +500,13 @@ private:
 	 */
 	UPROPERTY()
 	bool bTargetIsSequencerActor = false;
+
+	/**
+	 * Whether TargetLevelSequence allows spawnable objects, resolved whenever TargetLevelSequence is set.
+	 * A UPROPERTY so it is duplicated and undone together with TargetLevelSequence.
+	 */
+	UPROPERTY()
+	bool bTargetLevelSequenceAllowsSpawnableObjects = false;
 
 	/**
 	 * True when we removed the spawn track from a Take Recorder-created spawnable to prevent a

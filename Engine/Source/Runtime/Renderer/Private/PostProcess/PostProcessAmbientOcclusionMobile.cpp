@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 	PostProcessAmbientOcclusionMobile.cpp
@@ -19,6 +20,7 @@
 #include "SceneRenderTargetParameters.h"
 #include "ClearQuad.h"
 #include "PixelShaderUtils.h"
+#include "RenderUtils.h"
 
 extern FSSAOCommonParameters GetSSAOCommonParameters(
 	FRDGBuilder& GraphBuilder,
@@ -335,6 +337,10 @@ static FRDGTextureRef CreateMobileScreenSpaceAOTexture(FRDGBuilder& GraphBuilder
 
 bool RequiresMobileAmbientOcclusionPass(FScene* Scene, const FViewInfo& View)
 {
+	if (IsAmbientOcclusionLeftOutOfWebReducedSet(View.GetShaderPlatform()))
+	{
+		return false; // The reduced web shader set has no mobile AO on this platform (r.Shaders.WebReducedGlobalShaders)
+	}
 	int32 CVarLevel = FSSAOHelper::GetNumAmbientOcclusionLevels();
 	return CVarLevel > 0
 		&& View.FinalPostProcessSettings.AmbientOcclusionIntensity > 0

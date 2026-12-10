@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "SPCGEditorGraphDetailsView.h"
 
@@ -152,6 +153,11 @@ void SPCGEditorGraphDetailsView::Construct(const FArguments& InArgs)
 
 	DetailsView->SetIsPropertyReadOnlyDelegate(FIsPropertyReadOnly::CreateSP(this, &SPCGEditorGraphDetailsView::IsReadOnlyProperty));
 	DetailsView->SetIsPropertyVisibleDelegate(FIsPropertyVisible::CreateSP(this, &SPCGEditorGraphDetailsView::IsVisibleProperty));
+	DetailsView->SetIsPropertyEditingEnabledDelegate(FIsPropertyEditingEnabled::CreateSPLambda(this, [this]()
+	{
+		TSharedPtr<FPCGEditor> Editor = EditorPtr.Pin();
+		return !Editor.IsValid() || Editor->IsGraphEditable();
+	}));
 	// Adds helper buttons to the Debug Details View display.
 	const TSharedRef<FPCGDebugDetailsExtension> DebugDetailsExtension = MakeShared<FPCGDebugDetailsExtension>();
 	DetailsView->SetExtensionHandler(DebugDetailsExtension);

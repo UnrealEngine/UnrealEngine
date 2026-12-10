@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Tests/AutomationCommon.h"
 #include "AssetCompilingManager.h"
@@ -272,18 +273,17 @@ void FTestWorldWrapper::ForwardErrorMessages(FAutomationTestBase* AutomationTest
 // FTestConsoleVariable
 
 FTestConsoleVariable::FTestConsoleVariable(const FString& InConsoleVariableName)
-	: bModified(false)
-	, ConsoleVariableName(InConsoleVariableName)
+	: ConsoleVariableName(InConsoleVariableName)
 {
+	OriginalValue.Reset();
 }
 
 FTestConsoleVariable::FTestConsoleVariable(FTestConsoleVariable&& Other)
-	: bModified(MoveTemp(Other.bModified))
-	, ConsoleVariableName(MoveTemp(Other.ConsoleVariableName))
+	: ConsoleVariableName(MoveTemp(Other.ConsoleVariableName))
 	, OriginalValue(MoveTemp(Other.OriginalValue))
 {
-	// Reset our other's modified flag to avoid triggering a reset of the CVar
-	Other.bModified = false;
+	// Reset our other's original value to avoid triggering a reset of the CVar
+	Other.OriginalValue.Reset();
 }
 
 FTestConsoleVariable::~FTestConsoleVariable()
@@ -296,9 +296,8 @@ void FTestConsoleVariable::Set(const FString& Value)
 	IConsoleVariable* ConsoleVariable = IConsoleManager::Get().FindConsoleVariable(*ConsoleVariableName);
 	if (ensure(ConsoleVariable))
 	{
-		if (!bModified)
+		if (!OriginalValue.IsSet())
 		{
-			bModified = true;
 			OriginalValue = ConsoleVariable->GetString();
 		}
 
@@ -323,20 +322,19 @@ FString FTestConsoleVariable::Get()
 
 void FTestConsoleVariable::Restore()
 {
-	if (bModified)
+	if (OriginalValue.IsSet())
 	{
 		IConsoleVariable* ConsoleVariable = IConsoleManager::Get().FindConsoleVariable(*ConsoleVariableName);
 		if (ensure(ConsoleVariable))
 		{
-			ConsoleVariable->AsVariable()->SetWithCurrentPriority(*OriginalValue);
+			ConsoleVariable->AsVariable()->SetWithCurrentPriority(*OriginalValue.GetValue());
 
 #if WITH_AUTOMATION_TESTS
-			UE_LOGF(LogEngineAutomationTests, Verbose, "CVar '%ls' was restored with the original value '%ls'.", *ConsoleVariableName, *OriginalValue);
+			UE_LOGF(LogEngineAutomationTests, Verbose, "CVar '%ls' was restored with the original value '%ls'.", *ConsoleVariableName, *OriginalValue.GetValue());
 #endif // WITH_AUTOMATION_TESTS
 		}
-
-		bModified = false;
 	}
+	OriginalValue.Reset();
 }
 
 ///////////////////////////////////////////////////////////////////////
@@ -398,12 +396,15 @@ bool FScopedTestEnvironment::TryGetConsoleVariableValue(const FString& ConsoleVa
 
 void FScopedTestEnvironment::Restore()
 {
-	if (!Variables.IsEmpty())
-	{
-		check(IsInGameThread());
+	check(IsInGameThread());
 
-		Variables.Empty();
+	Variables.Empty();
+
+	for (auto& [Key, Restorer] : CDOPropertyRestorers)
+	{
+		Restorer();
 	}
+	CDOPropertyRestorers.Empty();
 }
 
 ///////////////////////////////////////////////////////////////////////
@@ -412,6 +413,22 @@ void FScopedTestEnvironment::Restore()
 namespace AutomationCommon
 {
 #if WITH_AUTOMATION_TESTS
+	/**
+	 * The feature-level part of a screenshot's key (its approved-image folder). The web platform's mobile tiers both run the
+	 * ES3_1 feature level: the deferred one gets "ES3_1_Deferred", so its shots are never compared with the forward tier's
+	 * images. Every other platform and tier keeps the feature level name.
+	 */
+	static void GetScreenshotFeatureLevelName(FString& OutFeatureLevelName)
+	{
+		GetFeatureLevelName(GMaxRHIFeatureLevel, OutFeatureLevelName);
+#if PLATFORM_WASM
+		if (GMaxRHIFeatureLevel == ERHIFeatureLevel::ES3_1 && IsMobileDeferredShadingEnabled(GMaxRHIShaderPlatform))
+		{
+			OutFeatureLevelName += TEXT("_Deferred");
+		}
+#endif
+	}
+
 	FString GetRenderDetailsString()
 	{
 		FString HardwareDetailsString;
@@ -441,7 +458,7 @@ namespace AutomationCommon
 		}
 
 		FString FeatureLevelString;
-		GetFeatureLevelName(GMaxRHIFeatureLevel, FeatureLevelString);
+		GetScreenshotFeatureLevelName(FeatureLevelString);
 		{
 			HardwareDetailsString = ( HardwareDetailsString + TEXT("_") ) + FeatureLevelString;
 		}
@@ -487,7 +504,7 @@ namespace AutomationCommon
 		Data.Height = Height;
 		Data.Platform = FPlatformProperties::IniPlatformName();
 		Data.Rhi = FHardwareInfo::GetHardwareInfo(NAME_RHI);
-		GetFeatureLevelName(GMaxRHIFeatureLevel, Data.FeatureLevel);
+		GetScreenshotFeatureLevelName(Data.FeatureLevel);
 		Data.bIsStereo = GEngine->StereoRenderingDevice.IsValid() ? GEngine->StereoRenderingDevice->IsStereoEnabled() : false;
 		Data.bIsSubstrate = Substrate::IsSubstrateEnabled();
 		Data.Vendor = RHIVendorIdToString();

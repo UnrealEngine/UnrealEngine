@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "GroomCustomAssetEditorToolkit.h"
 #include "Animation/Skeleton.h"
@@ -12,6 +13,7 @@
 #include "Editor.h"
 #include "AssetEditorModeManager.h"
 #include "GroomAsset.h"
+#include "GroomBindingAsset.h"
 #include "GroomComponent.h"
 #include "Toolkits/AssetEditorToolkit.h"
 #include "HairStrandsEditor.h"
@@ -181,7 +183,7 @@ void FGroomCustomAssetEditorToolkit::OnSkeletalGroomTargetChanged(USkeletalMesh 
 bool FGroomCustomAssetEditorToolkit::OnShouldFilterAnimAsset(const FAssetData& AssetData)
 {
 	// Check the compatible skeletons.
-	if (PreviewSkeletalMeshComponent != nullptr)
+	if (PreviewSkeletalMeshComponent != nullptr && PreviewSkeletalMeshComponent->GetSkeletalMeshAsset() != nullptr)
 	{
 		USkeleton* Skeleton = PreviewSkeletalMeshComponent->GetSkeletalMeshAsset()->GetSkeleton();
 		if (Skeleton && Skeleton->IsCompatibleForEditor(AssetData))
@@ -427,7 +429,7 @@ static void ListAllBindingAssets(const UGroomAsset* InGroomAsset, TWeakObjectPtr
 
 static UAnimationAsset* GetFirstCompatibleAnimAsset(const USkeletalMeshComponent* InComponent)
 {
-	if (!InComponent)
+	if (!InComponent || !InComponent->GetSkeletalMeshAsset())
 	{
 		return nullptr;
 	}
@@ -1042,9 +1044,20 @@ TSharedRef<SDockTab> FGroomCustomAssetEditorToolkit::SpawnViewportTab(const FSpa
 		];
 }
 
-void FGroomCustomAssetEditorToolkit::PreviewBinding(int32 BindingIndex)
+bool FGroomCustomAssetEditorToolkit::CanPreviewBinding(int32 BindingIndex) const
 {
 	if (BindingIndex >= 0 && GroomBindingAssetList.Get() && BindingIndex < GroomBindingAssetList->Bindings.Num())
+	{
+		// the preview only drives a skeletal mesh component, and a binding can be created or left without a target
+		const UGroomBindingAsset* Binding = GroomBindingAssetList->Bindings[BindingIndex];
+		return Binding && Binding->GetGroomBindingType() == EGroomBindingMeshType::SkeletalMesh && Binding->GetTargetSkeletalMesh();
+	}
+	return false;
+}
+
+void FGroomCustomAssetEditorToolkit::PreviewBinding(int32 BindingIndex)
+{
+	if (CanPreviewBinding(BindingIndex))
 	{
 		GroomBindingAsset = GroomBindingAssetList->Bindings[BindingIndex];
 	}

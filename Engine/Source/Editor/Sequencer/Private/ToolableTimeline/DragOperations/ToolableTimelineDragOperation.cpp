@@ -1,4 +1,5 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "ToolableTimelineDragOperation.h"
 #include "ToolableTimeline/MouseInputData.h"
@@ -8,14 +9,15 @@ namespace UE::Sequencer::ToolableTimeline
 
 FToolableTimelineDragOperation::FToolableTimelineDragOperation(const FMouseInputData& InMouseInput
 	, const TRange<double>& InViewRange, const EAccumulationMode InAccumulationMode)
-	: AccumulationMode(InAccumulationMode)
+	: InitialPointerEvent(InMouseInput.PointerEvent)
+	, AccumulationMode(InAccumulationMode)
 	, DelayedDrag(FDelayedDrag(
 		InMouseInput.LocalPosition,
-		InMouseInput.PointerEvent.GetEffectingButton()))
+		InitialPointerEvent.GetEffectingButton()))
 	, InitialViewRange(InViewRange)
 	, InitialLocalWidth(FMath::Max(1.0, static_cast<double>(InMouseInput.Geometry.GetLocalSize().X)))
 	, InitialLocalPointerPosition(InMouseInput.LocalPosition)
-	, InitialScreenSpacePosition(InMouseInput.PointerEvent.GetScreenSpacePosition())
+	, InitialScreenSpacePosition(InitialPointerEvent.GetScreenSpacePosition())
 	, LastLocalPointerPosition(InitialLocalPointerPosition)
 	, LastScreenSpacePosition(InitialScreenSpacePosition)
 	, AccumulatedLocalDelta(FVector2d::ZeroVector)
@@ -156,6 +158,11 @@ void FToolableTimelineDragOperation::AccumulateDrag(const FMouseInputData& InMou
 	const FVector2D AccumulatedScreenAdvance = AccumulatedScreenDelta - PreviousAccumulatedScreenDelta;
 }
 
+const FPointerEvent& FToolableTimelineDragOperation::GetInitialPointerEvent() const
+{
+	return InitialPointerEvent;
+}
+
 const FFrameTime& FToolableTimelineDragOperation::GetInitialTickTime() const
 {
 	return InitialTickTime;
@@ -250,9 +257,7 @@ FFrameTime FToolableTimelineDragOperation::ComputeDraggedTickTime(const FFrameRa
 
 	if (bInSnapToDisplayFrame)
 	{
-		const FFrameTime DisplayTime = FFrameRate::TransformTime(TickTime, InTickResolution, InDisplayRate);
-		const FFrameNumber SnappedDisplayFrame = DisplayTime.RoundToFrame();
-		TickTime = FFrameRate::TransformTime(FFrameTime(SnappedDisplayFrame), InDisplayRate, InTickResolution);
+		TickTime = FFrameRate::Snap(TickTime, InTickResolution, InDisplayRate);
 	}
 
 	return TickTime;
@@ -352,10 +357,7 @@ FFrameTime FToolableTimelineDragOperation::SnapTime(const FFrameTime& InTime
 		return InTime;
 	}
 
-	const FFrameTime DisplayTime = FFrameRate::TransformTime(InTime, InTickResolution, InDisplayRate);
-
-	return FFrameRate::TransformTime(
-		FFrameTime(DisplayTime.RoundToFrame()), InDisplayRate, InTickResolution);
+	return FFrameRate::Snap(InTime, InTickResolution, InDisplayRate);
 }
 
 } // UE::Sequencer::ToolableTimeline

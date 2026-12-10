@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 	ShowFlags.cpp: Show Flag Definitions.
@@ -438,6 +439,7 @@ void ApplyViewMode(EViewModeIndex ViewModeIndex, bool bPerspective, FEngineShowF
 	EngineShowFlags.SetVisualizeGPUSkinCache(ViewModeIndex == VMI_VisualizeGPUSkinCache);
 	EngineShowFlags.SetVisualizeLWCComplexity(ViewModeIndex == VMI_LWCComplexity);
 	EngineShowFlags.SetVisualizeShadowCasters(ViewModeIndex == VMI_ShadowCasters);
+	EngineShowFlags.SetVisualizeFarShadowCasters(ViewModeIndex == VMI_FarShadowCasters);
 	EngineShowFlags.SetActorColoration(ViewModeIndex == VMI_VisualizeActorColoration);
 	EngineShowFlags.SetClay(ViewModeIndex == VMI_Clay);
 	EngineShowFlags.SetZebra(ViewModeIndex == VMI_Zebra);
@@ -579,6 +581,7 @@ void EngineShowFlagOverride(EShowFlagInitMode ShowFlagInitMode, EViewModeIndex V
 			ViewModeIndex == VMI_LWCComplexity ||
 			ViewModeIndex == VMI_LightmapDensity ||
 			ViewModeIndex == VMI_ShadowCasters ||
+			ViewModeIndex == VMI_FarShadowCasters ||
 			ViewModeIndex == VMI_StreamingTextureDeficit ||
 			ViewModeIndex == VMI_StreamingTextureResidency ||
 			ViewModeIndex == VMI_StreamingMeshLODDeficit ||
@@ -603,7 +606,7 @@ void EngineShowFlagOverride(EShowFlagInitMode ShowFlagInitMode, EViewModeIndex V
 			EngineShowFlags.SetFog(false);
 		}
 
-		if (ViewModeIndex == VMI_ShadowCasters)
+		if (ViewModeIndex == VMI_ShadowCasters || ViewModeIndex == VMI_FarShadowCasters)
 		{
 			EngineShowFlags.SetTemporalAA(false);
 			EngineShowFlags.SetEditor(false);
@@ -958,6 +961,10 @@ EViewModeIndex FindViewMode(const FEngineShowFlags& EngineShowFlags)
 	{
 		return VMI_ShadowCasters;
 	}
+	else if (EngineShowFlags.VisualizeFarShadowCasters)
+	{
+		return VMI_FarShadowCasters;
+	}
 	else if (EngineShowFlags.Clay)
 	{
 		return VMI_Clay;
@@ -1021,6 +1028,7 @@ const TCHAR* GetViewModeName(EViewModeIndex ViewModeIndex)
 		case VMI_VisualizeGPUSkinCache:		return TEXT("VisualizeGPUSkinCache");
 		case VMI_LWCComplexity:				return TEXT("LWCComplexity");
 		case VMI_ShadowCasters:				return TEXT("ShadowCasters");
+		case VMI_FarShadowCasters:			return TEXT("FarShadowCasters");
 		case VMI_Clay:						return TEXT("Clay");
 		case VMI_Zebra:						return TEXT("Zebra");
 		case VMI_FrontBackFace:				return TEXT("FrontBackFace");

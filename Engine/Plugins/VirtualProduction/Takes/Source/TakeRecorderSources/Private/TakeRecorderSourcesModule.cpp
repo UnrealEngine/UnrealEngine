@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "TakeRecorderSourcesModule.h"
 
@@ -162,6 +163,7 @@ void FTakeRecorderSourcesModule::StartupModule()
 	ExtensionData.OnAddActorSource = ITakeRecorderModule::FSourceExtensionData::FAddActorSource::CreateStatic(TakeRecorderSourceHelpers::AddActorSources);
 	ExtensionData.OnRemoveActorSource = ITakeRecorderModule::FSourceExtensionData::FRemoveActorSource::CreateStatic(TakeRecorderSourceHelpers::RemoveActorSources);
 	ExtensionData.OnGetSourceActor = ITakeRecorderModule::FSourceExtensionData::FGetSourceActor::CreateStatic(TakeRecorderSourceHelpers::GetSourceActor);
+	ExtensionData.OnFindSourceForActor = ITakeRecorderModule::FSourceExtensionData::FFindSourceForActor::CreateStatic(TakeRecorderSourceHelpers::FindMatchingSourceForActor);
 	TakeRecorderModule.RegisterSourcesExtension(ExtensionData);
 	
 	TakeRecorderModule.RegisterSettingsObject(GetMutableDefault<UTakeRecorderMicrophoneAudioSourceSettings>());

@@ -1,4 +1,5 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "ControlRigUtilityActions.h"
 
@@ -8,6 +9,7 @@
 #include "BlutilityMenuExtensions.h"
 #include "Components/SceneComponent.h"
 #include "ControlRig.h"
+#include "ControlRigActionUtility.h"
 #include "ControlRigEditModeSettings.h"
 #include "ControlRigGizmoActor.h"
 #include "EditorUtilityAssetPrototype.h"
@@ -29,16 +31,21 @@ bool SupportUtilityActions()
 
 bool IsControlSelectable(const URigHierarchy* InHierarchy, const FRigElementKey& InSelectedKey)
 {
-	constexpr uint32 CtrlMask = static_cast<uint32>(ERigElementType::Control);
-	
-	if (!FRigElementTypeHelper::DoesHave(CtrlMask, InSelectedKey.Type))
+	constexpr uint32 CtrlMask = (uint32)ERigElementType::Control;
+
+	if (((uint32)InSelectedKey.Type & CtrlMask) == 0)
 	{
 		return false;
 	}
 
 	constexpr bool bDoNotRespectVisibility = false;
-	const FRigControlElement* ControlElement = InHierarchy ? InHierarchy->Find<FRigControlElement>(InSelectedKey) : nullptr;
-	return ControlElement ? ControlElement->Settings.IsSelectable(bDoNotRespectVisibility) : false;
+	if (const FRigControlElement* ControlElement = InHierarchy ? InHierarchy->Find<FRigControlElement>(InSelectedKey) : nullptr)
+	{
+		const FControlSettingsTopology& ControlSettings = InHierarchy->GetControlSettingsTopology(ControlElement);
+		const bool bIsVisible = InHierarchy->GetControlSettingsData(ControlElement).ShapeSettings.IsVisible(ControlSettings);
+		return ControlSettings.IsSelectable(bIsVisible, bDoNotRespectVisibility);
+	}
+	return false;
 }
 	
 struct FSelectedRigs
@@ -143,6 +150,17 @@ USceneComponent* GetBoundComponent(const UControlRig* ControlRig, const UWorld* 
 	return nullptr;
 }
 
+bool IsRigListed(const UControlRig* InRig, const TArray<FSoftObjectPath>& InRigPaths)
+{
+	if (InRigPaths.IsEmpty())
+	{
+		return false;
+	}
+	// Native rigs other than FK have no asset reference, so they are listed by their class
+	const FControlRigAssetStrongReference AssetReference = InRig->GetAssetReference();
+	return InRigPaths.Contains(AssetReference.IsValid() ? AssetReference.ToSoftObjectPath() : FSoftObjectPath(InRig->GetClass()));
+}
+
 FControlRigUtilityActions FControlRigUtilityActions::GetControlRigUtilityActions(
 	const UWorld* InWorld,
 	const TArrayView<TWeakObjectPtr<UControlRig>>& InRigs)
@@ -188,52 +206,60 @@ FControlRigUtilityActions FControlRigUtilityActions::GetControlRigUtilityActions
 
 	auto ProcessRigAction = [&Actions, &SelectedRigs, &SelectedModulesPerRig, bOnlyGeneric](const TSharedRef<FAssetActionUtilityPrototype>& ActionUtilityPrototype)
 	{
-		const TArray<TSoftClassPtr<UObject>> SupportedClasses = [ActionUtilityPrototype]()
-		{
-			if (ActionUtilityPrototype->IsLatestVersion() && !ActionUtilityPrototype->GetCallableFunctions().IsEmpty())
-			{
-				return ActionUtilityPrototype->GetSupportedClasses().FilterByPredicate([](const TSoftClassPtr<UObject>& SupportedClass)
-				{
-					const UClass* SupportedClassPtr = SupportedClass.Get();
-					return SupportedClassPtr && SupportedClassPtr->IsChildOf(UControlRig::StaticClass());
-				});
-			}
-			return TArray<TSoftClassPtr<UObject>>();
-		}();
-
-		if (SupportedClasses.IsEmpty())
+		if (!ActionUtilityPrototype->IsLatestVersion() || ActionUtilityPrototype->GetCallableFunctions().IsEmpty())
 		{
 			return;
 		}
-		
+
+		const TArray<TSoftClassPtr<UObject>> SupportedClasses = ActionUtilityPrototype->GetSupportedClasses().FilterByPredicate([](const TSoftClassPtr<UObject>& SupportedClass)
+		{
+			const UClass* SupportedClassPtr = SupportedClass.Get();
+			return SupportedClassPtr && SupportedClassPtr->IsChildOf(UControlRig::StaticClass());
+		});
+
+		const TArray<FSoftObjectPath> SupportedRigPaths = UControlRigActionUtility::GetSupportedRigPaths(ActionUtilityPrototype->GetUtilityBlueprintAsset());
+
+		// A mixed selection only gets the generic actions. Listing rigs makes an action specific to them, even though
+		// its SupportedClasses keeps the UControlRig default.
+		if (bOnlyGeneric && !SupportedRigPaths.IsEmpty())
+		{
+			return;
+		}
+
+		if (SupportedClasses.IsEmpty() && SupportedRigPaths.IsEmpty())
+		{
+			return;
+		}
+
+		auto IsRigSupported = [&SupportedClasses, &SupportedRigPaths, bOnlyGeneric](const UControlRig* InRig) -> bool
+		{
+			if (!SupportedRigPaths.IsEmpty())
+			{
+				return IsRigListed(InRig, SupportedRigPaths);
+			}
+			return Algo::AnyOf(SupportedClasses, [InRig, bOnlyGeneric](const TSoftClassPtr<UObject>& SupportedClass)
+			{
+				return bOnlyGeneric ? SupportedClass == UControlRig::StaticClass() : InRig->IsA(SupportedClass.Get());
+			});
+		};
+
 		for (UControlRig* SelectedRig : SelectedRigs)
 		{
-			const bool bIsRigSupported = Algo::AnyOf(SupportedClasses, [SelectedRig, bOnlyGeneric, &SelectedModulesPerRig](const TSoftClassPtr<UObject>& SupportedClass)
-			{
-				return bOnlyGeneric ? SupportedClass == UControlRig::StaticClass() : SelectedRig->IsA(SupportedClass.Get());
-			});
-
-			if (bIsRigSupported)
+			if (IsRigSupported(SelectedRig))
 			{
 				const int32 Index = Actions.SupportedRigs.AddUnique(SelectedRig);
 				Actions.UtilityAndRigIndices.FindOrAdd(ActionUtilityPrototype).Add(Index);
 			}
 			else if (!bOnlyGeneric && SelectedRig->IsModularRig())
 			{
-				if (UModularRig* ModularRig = Cast<UModularRig>(SelectedRig))
+				if (const TSet<UControlRig*>* SelectedModules = SelectedModulesPerRig.Find(SelectedRig))
 				{
-					for (const TSoftClassPtr<UObject>& SupportedClass: SupportedClasses)
+					for (UControlRig* SelectedModuleRig: *SelectedModules)
 					{
-						if (const TSet<UControlRig*>* SelectedModules = SelectedModulesPerRig.Find(ModularRig))
+						if (IsRigSupported(SelectedModuleRig))
 						{
-							for (UControlRig* SelectedModuleRig: *SelectedModules)
-							{
-								if (SelectedModuleRig->IsA(SupportedClass.Get()))
-								{
-									const int32 Index = Actions.SupportedRigs.AddUnique(SelectedModuleRig);
-									Actions.UtilityAndRigIndices.FindOrAdd(ActionUtilityPrototype).Add(Index);
-								}
-							}
+							const int32 Index = Actions.SupportedRigs.AddUnique(SelectedModuleRig);
+							Actions.UtilityAndRigIndices.FindOrAdd(ActionUtilityPrototype).Add(Index);
 						}
 					}
 				}

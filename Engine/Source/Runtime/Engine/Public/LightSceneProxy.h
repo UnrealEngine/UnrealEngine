@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -7,6 +8,7 @@
 #include "Math/MathFwd.h"
 #include "Math/Vector.h"
 #include "LightComponentId.h"
+#include "Misc/Optional.h"
 #include "UObject/NameTypes.h"
 
 class ULightComponent;
@@ -86,9 +88,10 @@ public:
 	/** Accesses parameters needed for rendering the light. */
 	virtual void GetLightShaderParameters(FLightRenderParameters& OutLightParameters, uint32 Flags=0) const {}
 
-	virtual FVector2D GetDirectionalLightDistanceFadeParameters(ERHIFeatureLevel::Type InFeatureLevel, bool bPrecomputedLightingIsValid, int32 MaxNearCascades) const
+	UE_DEPRECATED(5.9, "Directional light cascade setup moved into the Renderer module. See the loose helpers declared in Renderer/Private/ShadowRendering.h (and the file-static helpers in Renderer/Private/ShadowSetup.cpp).")
+	virtual FVector2D GetDirectionalLightDistanceFadeParameters(ERHIFeatureLevel::Type InFeatureLevel, bool bPrecomputedLightingIsValid, int32 MaxNearCascades) const final
 	{
-		return FVector2D(0, 0);
+		return FVector2D::ZeroVector;
 	}
 
 	virtual int32 GetDirectionalLightForwardShadingPriority() const
@@ -134,18 +137,20 @@ public:
 	}
 	
 	/** Returns the number of view dependent shadows this light will create, not counting distance field shadow cascades. */
-	virtual uint32 GetNumViewDependentWholeSceneShadows(const FSceneView& View, bool bPrecomputedLightingIsValid) const { return 0; }
+	UE_DEPRECATED(5.9, "Directional light cascade setup moved into the Renderer module. See the loose helpers declared in Renderer/Private/ShadowRendering.h (and the file-static helpers in Renderer/Private/ShadowSetup.cpp).")
+	virtual uint32 GetNumViewDependentWholeSceneShadows(const FSceneView& View, bool bPrecomputedLightingIsValid) const final { return 0; }
 
 	/**
 	 * Sets up a projected shadow initializer that's dependent on the current view for shadows from the entire scene.
 	 * @param InCascadeIndex cascade index or INDEX_NONE for the distance field cascade
 	 * @return True if the whole-scene projected shadow should be used.
 	 */
+	UE_DEPRECATED(5.9, "Directional light cascade setup moved into the Renderer module. See the loose helpers declared in Renderer/Private/ShadowRendering.h (and the file-static helpers in Renderer/Private/ShadowSetup.cpp).")
 	virtual bool GetViewDependentWholeSceneProjectedShadowInitializer(
 		const FSceneView& View,
 		int32 InCascadeIndex,
 		bool bPrecomputedLightingIsValid,
-		FWholeSceneProjectedShadowInitializer& OutInitializer) const
+		FWholeSceneProjectedShadowInitializer& OutInitializer) const final
 	{
 		return false;
 	}
@@ -163,11 +168,15 @@ public:
 
 	// @param InCascadeIndex cascade index or INDEX_NONE for the distance field cascade
 	// @param OutCascadeSettings can be 0
-	virtual FSphere GetShadowSplitBounds(const FSceneView& View, int32 InCascadeIndex, bool bPrecomputedLightingIsValid, FShadowCascadeSettings* OutCascadeSettings) const { return FSphere(FVector::ZeroVector, 0); }
-	virtual FSphere GetShadowSplitBoundsDepthRange(const FSceneView& View, FVector ViewOrigin, float SplitNear, float SplitFar, FShadowCascadeSettings* OutCascadeSettings) const { return FSphere(FVector::ZeroVector, 0); }
+	UE_DEPRECATED(5.9, "Directional light cascade setup moved into the Renderer module. See the loose helpers declared in Renderer/Private/ShadowRendering.h (and the file-static helpers in Renderer/Private/ShadowSetup.cpp).")
+	virtual FSphere GetShadowSplitBounds(const FSceneView& View, int32 InCascadeIndex, bool bPrecomputedLightingIsValid, FShadowCascadeSettings* OutCascadeSettings) const final { return FSphere(FVector::ZeroVector, 0); }
+
+	UE_DEPRECATED(5.9, "Directional light cascade setup moved into the Renderer module. See the loose helpers declared in Renderer/Private/ShadowRendering.h (and the file-static helpers in Renderer/Private/ShadowSetup.cpp).")
+	virtual FSphere GetShadowSplitBoundsDepthRange(const FSceneView& View, FVector ViewOrigin, float SplitNear, float SplitFar, FShadowCascadeSettings* OutCascadeSettings) const final { return FSphere(FVector::ZeroVector, 0); }
 
 	// Max world-space distance for CSM receivers (near + far cascades combined).
-	virtual float GetMaxShadowReceiverDistance(const FSceneView& View, bool bPrecomputedLightingIsValid) const { return 0.0f; }
+	UE_DEPRECATED(5.9, "Directional light cascade setup moved into the Renderer module. See the loose helpers declared in Renderer/Private/ShadowRendering.h (and the file-static helpers in Renderer/Private/ShadowSetup.cpp).")
+	virtual float GetMaxShadowReceiverDistance(const FSceneView& View, bool bPrecomputedLightingIsValid) const final { return 0.0f; }
 
 	ENGINE_API virtual bool GetScissorRect(FIntRect& ScissorRect, const FSceneView& View, const FIntRect& ViewRect) const;
 
@@ -178,7 +187,8 @@ public:
 		return false;
 	}
 
-	virtual bool ShouldCreateRayTracedCascade(ERHIFeatureLevel::Type Type, bool bPrecomputedLightingIsValid, int32 MaxNearCascades) const { return false; }
+	UE_DEPRECATED(5.9, "Directional light cascade setup moved into the Renderer module. See the loose helpers declared in Renderer/Private/ShadowRendering.h (and the file-static helpers in Renderer/Private/ShadowSetup.cpp).")
+	virtual bool ShouldCreateRayTracedCascade(ERHIFeatureLevel::Type Type, bool bPrecomputedLightingIsValid, int32 MaxNearCascades) const final { return false; }
 
 	// Accessors.
 	float GetUserShadowBias() const { return ShadowBias; }
@@ -231,6 +241,8 @@ public:
 	inline TEnumAsByte<ECastRayTracedShadow::Type> CastsRaytracedShadow() const { return CastRaytracedShadow; }
 	inline bool AffectReflection() const { return bAffectReflection; }
 	inline bool AffectGlobalIllumination() const { return bAffectGlobalIllumination; }
+	inline float GetFarShadowDistance() const { return FarShadowDistance; }
+	inline uint32 GetFarShadowCascadeCount() const { return FarShadowCascadeCount; }
 	inline bool CastsShadowsFromCinematicObjectsOnly() const { return bCastShadowsFromCinematicObjectsOnly; }
 	inline bool CastsModulatedShadows() const { return bCastModulatedShadows; }
 	inline const FLinearColor& GetModulatedShadowColor() const { return ModulatedShadowColor; }

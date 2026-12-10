@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "GeometryCollectionRendering.h"
 #include "GlobalRenderResources.h"
@@ -25,7 +26,7 @@ IMPLEMENT_VERTEX_FACTORY_TYPE(FGeometryCollectionVertexFactory, "/Engine/Private
 	| EVertexFactoryFlags::SupportsDynamicLighting
 	| EVertexFactoryFlags::SupportsPrecisePrevWorldPos
 	| EVertexFactoryFlags::SupportsPositionOnly
-	| EVertexFactoryFlags::SupportsPrimitiveIdStream
+	| EVertexFactoryFlags::SupportsGPUScene
 	| EVertexFactoryFlags::SupportsRayTracing
 	| EVertexFactoryFlags::SupportsRayTracingDynamicGeometry
 	| EVertexFactoryFlags::SupportsManualVertexFetch
@@ -60,11 +61,9 @@ bool FGeometryCollectionVertexFactory::ShouldCompilePermutation(const FVertexFac
 void FGeometryCollectionVertexFactory::ModifyCompilationEnvironment(const FVertexFactoryShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
 {
 	const FStaticFeatureLevel MaxSupportedFeatureLevel = GetMaxSupportedFeatureLevel(Parameters.Platform);
-	// TODO: support GPUScene on mobile
-	const bool bUseGPUScene = UseGPUScene(Parameters.Platform);
-	const bool bSupportsPrimitiveIdStream = Parameters.VertexFactoryType->SupportsPrimitiveIdStream();
+	const bool bSupportsPrimitiveSceneData = Parameters.VertexFactoryType->SupportsGPUScene(MaxSupportedFeatureLevel);
 
-	OutEnvironment.SetDefine(TEXT("VF_SUPPORTS_PRIMITIVE_SCENE_DATA"), bSupportsPrimitiveIdStream && bUseGPUScene);
+	OutEnvironment.SetDefine(TEXT("VF_SUPPORTS_PRIMITIVE_SCENE_DATA"), bSupportsPrimitiveSceneData);
 
 	if (RHISupportsManualVertexFetch(Parameters.Platform))
 	{
@@ -83,9 +82,7 @@ void FGeometryCollectionVertexFactory::ModifyCompilationEnvironment(const FVerte
 
 void FGeometryCollectionVertexFactory::ValidateCompiledResult(const FVertexFactoryType* Type, EShaderPlatform Platform, const FShaderParameterMap& ParameterMap, TArray<FString>& OutErrors)
 {
-	if (Type->SupportsPrimitiveIdStream()
-		&& UseGPUScene(Platform)
-		&& ParameterMap.ContainsParameterAllocation(FPrimitiveUniformShaderParameters::FTypeInfo::GetStructMetadata()->GetShaderVariableName()))
+	if (ParameterMap.ContainsParameterAllocation(FPrimitiveUniformShaderParameters::FTypeInfo::GetStructMetadata()->GetShaderVariableName()))
 	{
 		OutErrors.AddUnique(*FString::Printf(TEXT("Shader attempted to bind the Primitive uniform buffer even though Vertex Factory %s computes a PrimitiveId per-instance.  This will break auto-instancing.  Shaders should use GetPrimitiveData(Parameters).Member instead of Primitive.Member."), Type->GetName()));
 	}
@@ -103,8 +100,7 @@ void FGeometryCollectionVertexFactory::GetPSOPrecacheVertexFetchElements(EVertex
 	}
 
 	// Primitive ID stream
-	if (UseGPUScene(GMaxRHIShaderPlatform)
-		&& !PlatformGPUSceneUsesUniformBufferView(GMaxRHIShaderPlatform))
+	if (!PlatformGPUSceneUsesUniformBufferView(GMaxRHIShaderPlatform))
 	{
 		if (VertexInputStreamType == EVertexInputStreamType::Default)
 		{
@@ -149,7 +145,6 @@ void FGeometryCollectionVertexFactory::InitRHI(FRHICommandListBase& RHICmdList)
 
 	// VertexFactory needs to be able to support max possible shader platform and feature level
 	// in case if we switch feature level at runtime.
-	const bool bCanUseGPUScene = UseGPUScene(GShaderPlatformForFeatureLevel[GetFeatureLevel()]);
 	const bool bUseManualVertexFetch = SupportsManualVertexFetch(GetFeatureLevel());
 
 	// If the vertex buffer containing position is not the same vertex buffer containing the rest of the data,
@@ -167,7 +162,7 @@ void FGeometryCollectionVertexFactory::InitRHI(FRHICommandListBase& RHICmdList)
 				StreamElements.Add(AccessStreamComponent(Data.TangentBasisComponents[1], 2, InputStreamType));
 			}
 
-			AddPrimitiveIdStreamElement(InputStreamType, StreamElements, 1, 1);
+			AddPrimitiveIdStreamElement(InputStreamType, StreamElements, 1);
 
 			InitDeclaration(StreamElements, InputStreamType);
 		};
@@ -182,7 +177,7 @@ void FGeometryCollectionVertexFactory::InitRHI(FRHICommandListBase& RHICmdList)
 		Elements.Add(AccessStreamComponent(Data.PositionComponent, 0));
 	}
 
-	AddPrimitiveIdStreamElement(EVertexInputStreamType::Default, Elements, 13, 13);
+	AddPrimitiveIdStreamElement(EVertexInputStreamType::Default, Elements, 13);
 
 	// Only the tangent and normal are used by the stream; the bitangent is derived in the shader.
 	uint8 TangentBasisAttributes[2] = { 1, 2 };
@@ -240,8 +235,6 @@ void FGeometryCollectionVertexFactory::InitRHI(FRHICommandListBase& RHICmdList)
 
 	const int32 DefaultBaseVertexIndex = 0;
 	const int32 DefaultPreSkinBaseVertexIndex = 0;
-
-	if (bCanUseGPUScene)
 	{
 		SCOPED_LOADTIMER(FGeometryCollectionVertexFactory_InitRHI_CreateLocalVFUniformBuffer);
 
@@ -315,15 +308,12 @@ void FGeometryCollectionVertexFactoryShaderParameters::GetElementShaderBindings(
 
 	FRHIUniformBuffer* VertexFactoryUniformBuffer = TypedVertexFactory->GetUniformBuffer();
 
-	if (bUseShaderBoneTransform || UseGPUScene(GShaderPlatformForFeatureLevel[FeatureLevel]))
-	{
-		check(VertexFactoryUniformBuffer != nullptr);
-		ShaderBindings.Add(Shader->GetUniformBufferParameter<FGeometryCollectionVertexFactoryUniformShaderParameters>(), VertexFactoryUniformBuffer);
-	}
-
-	// We only want to set the SRV parameters if we support manual vertex fetch.
+	
+	check(VertexFactoryUniformBuffer != nullptr);
+	ShaderBindings.Add(Shader->GetUniformBufferParameter<FGeometryCollectionVertexFactoryUniformShaderParameters>(), VertexFactoryUniformBuffer);
 	if (bUseShaderBoneTransform)
 	{
+		// We only want to set the SRV parameters if we support manual vertex fetch.
 		FUniformBufferRHIRef LooseParameterBuffer = TypedVertexFactory->GetLooseParameterBuffer();
 		check(LooseParameterBuffer != nullptr);
 		ShaderBindings.Add(Shader->GetUniformBufferParameter<FGCBoneLooseParameters>(), LooseParameterBuffer);

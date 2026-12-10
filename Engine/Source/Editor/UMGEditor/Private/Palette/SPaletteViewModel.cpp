@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Palette/SPaletteViewModel.h"
 #include "Palette/SPaletteView.h"
@@ -23,6 +24,7 @@
 
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "AssetRegistry/AssetRegistryHelpers.h"
+#include "WidgetBlueprintEditorSubsystem.h"
 #include "WidgetBlueprintEditorUtils.h"
 #include "Misc/NamePermissionList.h"
 
@@ -456,14 +458,12 @@ void FPaletteViewModel::BuildWidgetTemplateCategory(FString& Category, TArray<TS
 
 void FWidgetCatalogViewModel::AddToFavorites(const FWidgetTemplateViewModel* WidgetTemplateViewModel)
 {
-	UWidgetPaletteFavorites* Favorites = GetDefault<UWidgetDesignerSettings>()->Favorites;
-	Favorites->Add(WidgetTemplateViewModel->GetName().ToString());
+	UWidgetBlueprintEditorSubsystem::Get()->AddPaletteFavorite(WidgetTemplateViewModel->GetName().ToString());
 }
 
 void FWidgetCatalogViewModel::RemoveFromFavorites(const FWidgetTemplateViewModel* WidgetTemplateViewModel)
 {
-	UWidgetPaletteFavorites* Favorites = GetDefault<UWidgetDesignerSettings>()->Favorites;
-	Favorites->Remove(WidgetTemplateViewModel->GetName().ToString());
+	UWidgetBlueprintEditorSubsystem::Get()->RemovePaletteFavorite(WidgetTemplateViewModel->GetName().ToString());
 }
 
 #undef LOCTEXT_NAMESPACE

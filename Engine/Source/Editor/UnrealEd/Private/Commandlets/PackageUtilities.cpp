@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 	PackageUtilities.cpp: Commandlets for viewing information about package files
@@ -293,7 +294,11 @@ bool SavePackageHelper(UPackage* Package, FString Filename, EObjectFlags KeepObj
 	SaveArgs.TopLevelFlags = KeepObjectFlags;
 	SaveArgs.Error = ErrorDevice;
 	SaveArgs.SaveFlags = SaveFlags;
-	return GEditor->SavePackage(Package, nullptr, *Filename, SaveArgs);
+	if (GEditor != nullptr)
+	{
+		return GEditor->SavePackage(Package, nullptr, *Filename, SaveArgs);
+	}
+	return UPackage::SavePackage(Package, nullptr, *Filename, SaveArgs);
 }
 
 /**

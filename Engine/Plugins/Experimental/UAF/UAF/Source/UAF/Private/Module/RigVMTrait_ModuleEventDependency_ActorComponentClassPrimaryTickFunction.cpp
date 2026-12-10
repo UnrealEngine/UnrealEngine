@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "RigVMTrait_ModuleEventDependency_ActorComponentClassPrimaryTickFunction.h"
 
@@ -32,6 +33,16 @@ void FRigVMTrait_ModuleEventDependency_ActorComponentClassPrimaryTickFunction::O
 	{
 		UE_LOGF(LogAnimation, Log, "FRigVMTrait_ModuleEventDependency_ActorComponentClassPrimaryTickFunction: Could not add dependency for component of class [%ls] - [%ls] does not have that component.",
 			*GetNameSafe(ComponentClass), *Actor->GetName());
+		return;
+	}
+
+	// AddPrerequisite silently drops a link to a tick function that cannot tick, so the event would run in any order against
+	// the component. Some components do their work in other tick functions (e.g. UMoverComponent, which needs the
+	// Mover Component Tick Functions dependency instead).
+	if(!TargetComponent->PrimaryComponentTick.bCanEverTick)
+	{
+		UE_LOGF(LogAnimation, Warning, "FRigVMTrait_ModuleEventDependency_ActorComponentClassPrimaryTickFunction: Dependency on component [%ls] of class [%ls] has no effect - its primary tick function never ticks. Depend on the tick function that does its work instead.",
+			*TargetComponent->GetPathName(), *GetNameSafe(ComponentClass));
 		return;
 	}
 

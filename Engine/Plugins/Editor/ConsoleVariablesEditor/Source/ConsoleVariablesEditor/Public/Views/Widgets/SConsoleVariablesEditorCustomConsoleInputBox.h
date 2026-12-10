@@ -1,7 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
+#include "Layout/Margin.h"
 #include "Widgets/SCompoundWidget.h"
 #include "Widgets/Input/SMenuAnchor.h"
 #include "Widgets/Views/SListView.h"
@@ -18,6 +20,7 @@ public:
 
 	SLATE_BEGIN_ARGS(SConsoleVariablesEditorCustomConsoleInputBox)
 		: _CommitOnFocusLost(false)
+		, _Padding()
 	{}
 	
 		/** If true, hide the input box when focus is lost. */
@@ -34,6 +37,9 @@ public:
 
 		/** Font override for the input box. */
 		SLATE_ARGUMENT(FSlateFontInfo, Font)
+
+		/** Optional padding override for the editable text box. When unset, the text box style supplies the padding. */
+		SLATE_ATTRIBUTE(FMargin, Padding)
 
 		/** Hint text override for the input box. */
 		SLATE_ARGUMENT(FText, HintText)

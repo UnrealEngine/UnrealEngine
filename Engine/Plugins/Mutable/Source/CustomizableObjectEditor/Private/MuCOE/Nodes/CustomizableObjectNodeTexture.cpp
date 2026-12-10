@@ -1,9 +1,11 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "MuCOE/Nodes/CustomizableObjectNodeTexture.h"
 
 #include "MuCO/CustomizableObjectCustomVersion.h"
 #include "MuCOE/CustomizableObjectEditorStyle.h"
+#include "MuCOE/CustomizableObjectEditor_Deprecated.h"
 #include "MuCOE/EdGraphSchema_CustomizableObject.h"
 #include "ISinglePropertyView.h"
 #include "Widgets/Images/SImage.h"
@@ -29,7 +31,7 @@ TSharedPtr<SGraphNode> UCustomizableObjectNodeTextureBase::CreateVisualWidget()
 void UCustomizableObjectNodeTexture::AllocateDefaultPins(UCustomizableObjectNodeRemapPins* RemapPins)
 {
 	TexturePin = CustomCreatePin(EGPD_Output, UEdGraphSchema_CustomizableObject::PC_Texture);
-	PassthroughTexturePin = CustomCreatePin(EGPD_Output, UEdGraphSchema_CustomizableObject::PC_Texture_Passthrough);
+	PassthroughTexturePin = CustomCreatePin(EGPD_Output, UEdGraphSchema_CustomizableObject::PC_Texture_Object);
 }
 
 
@@ -51,7 +53,7 @@ void UCustomizableObjectNodeTexture::BackwardsCompatibleFixup(int32 Customizable
 		// After the class redirect that data is loaded into this->Texture; migrate it only if the node was a passthrough.
 		if (UEdGraphPin* OutputPin = FindPin(TEXT("Texture")))
 		{
-			if (OutputPin->PinType.PinCategory == UEdGraphSchema_CustomizableObject::PC_Texture_Passthrough)
+			if (OutputPin->PinType.PinCategory == UE::Mutable::Private::PC_Texture_Passthrough_DEPRECATED)
 			{
 				if (Texture)
 				{
@@ -66,7 +68,7 @@ void UCustomizableObjectNodeTexture::BackwardsCompatibleFixup(int32 Customizable
 		// Pin rename from "Texture" to "PassThrough Texture" only applies to nodes that were originally passthrough.
 		if (UEdGraphPin* FoundPin = FindPin(TEXT("Texture")))
 		{
-			if (FoundPin->PinType.PinCategory == UEdGraphSchema_CustomizableObject::PC_Texture_Passthrough)
+			if (FoundPin->PinType.PinCategory == UE::Mutable::Private::PC_Texture_Passthrough_DEPRECATED)
 			{
 				FoundPin->PinName = TEXT("PassThrough Texture");
 				FoundPin->PinFriendlyName = LOCTEXT("PassThrough_Image_Pin_Category", "PassThrough Texture");
@@ -90,7 +92,7 @@ void UCustomizableObjectNodeTexture::BackwardsCompatibleFixup(int32 Customizable
 			UEdGraphPin* Pin = FindPin(TEXT("PassThrough Texture"));
 			if (!Pin)
 			{
-				Pin = CustomCreatePin(EGPD_Output, UEdGraphSchema_CustomizableObject::PC_Texture_Passthrough);
+				Pin = CustomCreatePin(EGPD_Output, UEdGraphSchema_CustomizableObject::PC_Texture_Object);
 			}
 			
 			PassthroughTexturePin = Pin; 

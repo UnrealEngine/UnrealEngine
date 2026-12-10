@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 #include "NiagaraDataInterfaceIntRenderTarget2D.h"
 #include "NiagaraCompileHashVisitor.h"
 #include "NiagaraDataInterfaceRenderTargetCommon.h"
@@ -132,8 +133,8 @@ struct FNDIIntRenderTarget2DProxy : public FNiagaraDataInterfaceProxyRW
 			Context.GetComputeDispatchInterface().MultiGPUResourceModified(Context.GetGraphBuilder(), InstanceData.TextureRHI, InstanceData.bReadThisFrame, true);
 		}
 
-		InstanceData.bWroteThisFrame = true;
-		InstanceData.bReadThisFrame = true;
+		InstanceData.bWroteThisFrame = false;
+		InstanceData.bReadThisFrame = false;
 
 #if NIAGARA_COMPUTEDEBUG_ENABLED && WITH_EDITORONLY_DATA
 		if (InstanceData.bPreviewRenderTarget && InstanceData.TransientRDGTexture)

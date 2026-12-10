@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Library/LevelEditorViewportGroup.h"
 
@@ -60,19 +61,40 @@ TArray<TSharedRef<FMediaViewerLibraryItem>> FLevelEditorViewportGroup::GetLevelE
 				continue;
 			}
 
+			// A layout keeps a widget for every pane it could show, so the collapsed panes of a
+			// maximized layout are reachable here even though they are not real viewports. They
+			// report a degenerate size, which is what separates them from the shown ones.
 			const FIntPoint Size = ActiveViewport->GetSize();
 
-			if (Size.X < 2 || Size.Y < 2)
+			if (Size.X < FViewportImageViewer::MinRenderDimension || Size.Y < FViewportImageViewer::MinRenderDimension)
 			{
 				continue;
 			}
 
-			const FString ConfigKey = FString::FromInt(ViewportTabPair.Key) + TEXT("_") + ViewportTabPair.Value[Index]->GetConfigKey().ToString();
+			// The resolver matches on the config key, so a viewport without one could only ever produce
+			// an entry that never resolves.
+			const FName ViewportConfigKey = ViewportTabPair.Value[Index]->GetConfigKey();
+
+			if (ViewportConfigKey.IsNone())
+			{
+				continue;
+			}
+
+			// The tab index is kept with the key because a config key only identifies a viewport
+			// within its own tab. @see FLevelEditorViewportImageViewer::FItem::GetViewportFromStringValue
+			const FString StringValue = FString::FromInt(ViewportTabPair.Key) + TEXT("_") + ViewportConfigKey.ToString();
 
 			const FGuid ViewportId = FLevelEditorViewportImageViewer::FItem::GetIdForViewport(
-				ConfigKey,
-				/* Create id if invalid */ false
-			);
+				StringValue);
+
+			// Only a value the viewer can resolve gets an id, so this is also what turns away a tab index
+			// the value cannot carry back - ILevelEditor caps it well inside what a single character holds,
+			// but nothing here relies on it continuing to.
+			// @see FLevelEditorViewportImageViewer::MaxTabIndex
+			if (!ViewportId.IsValid())
+			{
+				continue;
+			}
 
 			bool bAlreadyInSet = false;
 			AddedViewportIds.Add(ViewportId, &bAlreadyInSet);
@@ -82,10 +104,7 @@ TArray<TSharedRef<FMediaViewerLibraryItem>> FLevelEditorViewportGroup::GetLevelE
 				continue;
 			}
 
-			if (ViewportId.IsValid())
-			{
-				LevelEditorViewportItems.Add(MakeShared<FLevelEditorViewportImageViewer::FItem>(ViewportId, ConfigKey));
-			}
+			LevelEditorViewportItems.Add(MakeShared<FLevelEditorViewportImageViewer::FItem>(ViewportId, StringValue));
 		}
 	}
 

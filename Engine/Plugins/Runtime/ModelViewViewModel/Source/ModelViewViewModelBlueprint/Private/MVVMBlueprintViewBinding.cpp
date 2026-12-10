@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "MVVMBlueprintViewBinding.h"
 
@@ -45,7 +46,7 @@ void FMVVMBlueprintViewConversionPath::DeprecateViewConversionFunction(UBlueprin
 	{
 		if (ConversionFunction)
 		{
-			ConversionFunction->ConditionalPostLoad();
+			ConversionFunction->ConditionalPreload();
 			if (ConversionFunction->GetWrapperGraphName().IsNone())
 			{
 				// The function was a simple conversion function but now we want to always have a wrapper

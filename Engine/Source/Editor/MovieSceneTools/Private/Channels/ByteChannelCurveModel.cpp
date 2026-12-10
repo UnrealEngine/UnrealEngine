@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Channels/ByteChannelCurveModel.h"
 
@@ -113,10 +114,13 @@ TUniquePtr<IBufferedCurveModel> FByteChannelCurveModel::CreateBufferedCurveCopy(
 		TRange<FFrameNumber> TotalRange = ChannelData.GetTotalRange();
 		ChannelData.GetKeys(TotalRange, nullptr, &TargetKeyHandles);
 
+		const int32 NumKeys = GetNumKeys();
 		TArray<FKeyPosition> KeyPositions;
-		KeyPositions.SetNumUninitialized(GetNumKeys());
+		KeyPositions.SetNumUninitialized(NumKeys);
 		TArray<FKeyAttributes> KeyAttributes;
-		KeyAttributes.SetNumUninitialized(GetNumKeys());
+		// This model has no key attributes to fill them with, and a curve of another type reads them when the copy is
+		// applied onto it. A byte channel steps from one key to the next, so each key is marked constant for that curve.
+		KeyAttributes.Init(FKeyAttributes().SetInterpMode(RCIM_Constant), NumKeys);
 		GetKeyPositions(TargetKeyHandles, KeyPositions);
 		GetKeyAttributes(TargetKeyHandles, KeyAttributes);
 

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -110,7 +111,7 @@ private:
 		uint32 NumPackedMips = 0;
 		uint32 NumTilesForPackedMips = 0;
 		uint32 PackedMipStartTileIndex = 0;
-		bool bPinned = false; // manager-side FullResidencyRefCount > 0: chunks not stealable
+		bool bPinned = false; // chunks not stealable; set by the manager
 	};
 
 	// Returns true if the entry's referenced texture has render-target or
@@ -139,9 +140,11 @@ private:
 	// Find an existing committed mip elsewhere in Entries that can give up its
 	// chunk to satisfy a NumTiles request. Returns {nullptr, INDEX_NONE} on miss.
 	// LRU among eligible chunks: oldest LastUsedTime wins. Skips pinned textures,
-	// skips always-resident mips (packed tail + below-threshold), skips the
-	// requesting (Texture, MipIndex) itself. If bIgnoreHysteresis is false the
-	// chunk must be at least HysteresisSeconds wall-clock old.
+	// skips always-resident mips (packed tail + below-threshold), and skips every
+	// mip of RequestingTexture - a resource never donates to itself, because the
+	// rebind would unmap tiles that same resource is still sampling. If
+	// bIgnoreHysteresis is false the chunk must be at least HysteresisSeconds
+	// wall-clock old.
 	struct FStealTarget
 	{
 		FRHITexture* OwnerTexture = nullptr;
@@ -149,7 +152,6 @@ private:
 	};
 	FStealTarget FindStealableMip_NoLock(
 		FRHITexture* RequestingTexture,
-		int32 RequestingMipIndex,
 		int32 RequiredTiles,
 		double NowSeconds,
 		bool bIgnoreHysteresis) const;

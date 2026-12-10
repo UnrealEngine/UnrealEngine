@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Traits/InputValueTrait.h"
 #include "TraitCore/ExecutionContext.h"
@@ -72,6 +73,12 @@ namespace UE::UAF
 					if (LODPose->LODPose.IsValid())
 					{
 						Context.AppendTask(FAnimNextPushPoseTask::Make(LODPose));
+					}
+					else
+					{
+						// The tasks after this trait expect one keyframe from this input.
+						// A system output has no valid pose before its first valid write, or after a write on an empty reference pose.
+						Context.AppendTask(FAnimNextPushReferenceKeyframeTask::MakeFromSkeleton());
 					}
 				}
 

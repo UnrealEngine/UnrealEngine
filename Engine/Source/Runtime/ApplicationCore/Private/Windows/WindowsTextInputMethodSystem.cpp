@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Windows/WindowsTextInputMethodSystem.h"
 #include "CoreGlobals.h"
@@ -933,6 +934,11 @@ void FWindowsTextInputMethodSystem::DeactivateContext(const TSharedRef<ITextInpu
 bool FWindowsTextInputMethodSystem::IsActiveContext(const TSharedRef<ITextInputMethodContext>& Context) const
 {
 	return ActiveContext == Context;
+}
+
+bool FWindowsTextInputMethodSystem::HasActiveContext() const
+{
+	return ActiveContext.IsValid();
 }
 
 void FWindowsTextInputMethodSystem::OnIMEActivationStateChanged(const bool bIsEnabled)

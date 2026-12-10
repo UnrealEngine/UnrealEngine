@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "RigVMModel/RigVMPin.h"
 
@@ -75,6 +76,13 @@ void URigVMPin::Serialize(FArchive& Ar)
 	Ar.UsingCustomVersion(FFortniteMainBranchObjectVersion::GUID);
 
 	Super::Serialize(Ar);
+	
+	// Same invariant as URigVMNode::Serialize, one level down: a corrupt asset can
+	// leave null entries in SubPins, which recursive subpin walks dereference. 
+	const int32 NumNullSubPins = SubPins.Remove(nullptr);
+	UE_CLOGF(NumNullSubPins > 0, LogRigVMDeveloper, Warning,
+			"RigVMPin '%ls' in asset '%ls': removed %d null sub-pin(s) after load; the asset is likely corrupt.",
+			*GetPinPath(), *GetPackage()->GetPathName(), NumNullSubPins);
 }
 
 void URigVMPin::PostLoad()
@@ -123,6 +131,11 @@ bool URigVMPin::SplitPinPathAtEnd(const FString& InPinPath, FString& Left, FStri
 }
 
 bool URigVMPin::SplitPinPath(const FString& InPinPath, TArray<FString>& Parts)
+{
+	return RigVMStringUtils::SplitPinPath(InPinPath, Parts);
+}
+
+bool URigVMPin::SplitPinPath(FStringView InPinPath, TArray<FStringView>& Parts)
 {
 	return RigVMStringUtils::SplitPinPath(InPinPath, Parts);
 }
@@ -181,6 +194,7 @@ URigVMPin::URigVMPin()
 	, CachedDefaultValue(this)
 	, CachedAdaptedDefaultValue(this)
 	, CachedCPPTypeObjectHash(this)
+	, CachedCPPType(this)
 	, CachedShowInDetailsPanelOnly(this)
 	, CachedPinPath(this)
 	, CachedPinPathWithNodePath(this)
@@ -486,24 +500,7 @@ FName URigVMPin::GetDisplayName() const
 
 	if (DisplayName == NAME_None)
 	{
-		if(const URigVMNode* Node = GetNode())
-		{
-			const FName DisplayNameFromNode = Node->GetDisplayNameForPin(this);
-			if(!DisplayNameFromNode.IsNone())
-			{
-				CachedDisplayName = DisplayNameFromNode;
-				return CachedDisplayName.GetValue();
-			}
-		}
-
-		const FName StructMemberDisplayName = URigVMNode::GetDisplayNameForStructMember(this);
-		if(!StructMemberDisplayName.IsNone())
-		{
-			CachedDisplayName = StructMemberDisplayName;
-			return CachedDisplayName.GetValue();
-		}
-		
-		CachedDisplayName = GetFName();
+		CachedDisplayName = GetDerivedDisplayName();
 		return CachedDisplayName.GetValue();
 	}
 
@@ -530,6 +527,26 @@ FName URigVMPin::GetDisplayName() const
 	return DisplayName;
 }
 
+FName URigVMPin::GetDerivedDisplayName() const
+{
+	if(const URigVMNode* Node = GetNode())
+	{
+		const FName DisplayNameFromNode = Node->GetDisplayNameForPin(this);
+		if(!DisplayNameFromNode.IsNone())
+		{
+			return DisplayNameFromNode;
+		}
+	}
+
+	const FName StructMemberDisplayName = URigVMNode::GetDisplayNameForStructMember(this);
+	if(!StructMemberDisplayName.IsNone())
+	{
+		return StructMemberDisplayName;
+	}
+
+	return GetFName();
+}
+
 ERigVMPinDirection URigVMPin::GetDirection() const
 {
 	return Direction;
@@ -554,6 +571,27 @@ bool URigVMPin::IsDefinedAsConstant() const
 		return GetParentPin()->IsDefinedAsConstant();
 	}
 	return bIsConstant;
+}
+
+bool URigVMPin::IsWritableReference() const
+{
+	if (IsDefinedAsConstant())
+	{
+		return false;
+	}
+
+	if (GetDirection() == ERigVMPinDirection::IO)
+	{
+		return true;
+	}
+	if (!IsDefinedAsInputVariable())
+	{
+		return false;
+	}
+
+	// Only a call to a pure function can't write its input variables.
+	const URigVMFunctionReferenceNode* FunctionReferenceNode = Cast<URigVMFunctionReferenceNode>(GetNode());
+	return FunctionReferenceNode == nullptr || FunctionReferenceNode->GetReferencedFunctionHeader().IsMutable();
 }
 
 bool URigVMPin::IsDefinedAsInputVariable() const
@@ -762,7 +800,14 @@ int32 URigVMPin::GetArraySize() const
 
 FString URigVMPin::GetCPPType() const
 {
-	return RigVMTypeUtils::PostProcessCPPType(CPPType, GetCPPTypeObject());
+	UpdateTypeInformationIfRequired();
+
+	if(!CachedCPPType.IsValid())
+	{
+		CachedCPPType = RigVMTypeUtils::PostProcessCPPType(CPPType, CPPTypeObject);
+	}
+
+	return CachedCPPType.GetValue();
 }
 
 FString URigVMPin::GetArrayElementCppType() const
@@ -895,6 +940,13 @@ bool URigVMPin::ShouldOnlyShowSubPins() const
 
 	if(IsRootPin())
 	{
+		// A trait can ask for its programmatic pins to be shown without a row for the trait pin itself
+		if(IsTraitPin())
+		{
+			const UScriptStruct* TraitStruct = GetScriptStruct();
+			return TraitStruct != nullptr && TraitStruct->HasMetaData(FRigVMStruct::ShowOnlySubPinsMetaName);
+		}
+
 		if(const URigVMNode* Node = GetNode())
 		{
 			if(const URigVMUnitNode* UnitNode = Cast<URigVMUnitNode>(Node))
@@ -941,6 +993,10 @@ bool URigVMPin::ShouldHideSubPins() const
 					{
 						return Property->HasMetaData(FRigVMStruct::HideSubPinsMetaName);
 					}
+				}
+				else if(const FRigVMTemplate* Template = UnitNode->GetTemplate())
+				{
+					return !Template->GetArgumentMetaData(GetFName(), FRigVMStruct::HideSubPinsMetaName).IsEmpty();
 				}
 			}
 			else if(const URigVMDispatchNode* DispatchNode = Cast<URigVMDispatchNode>(Node))
@@ -1015,13 +1071,33 @@ FString URigVMPin::GetDefaultValue() const
 	return GetDefaultValue(EmptyPinOverride, true);
 }
 
+FStringView URigVMPin::GetDefaultValueView() const
+{
+	return GetDefaultValueView(true);
+}
+
 FString URigVMPin::GetDefaultValue(const URigVMPin::FPinOverride& InOverride, bool bAdaptValueForPinType) const
 {
-	if (FPinOverrideValue const* OverrideValuePtr = InOverride.Value.Find(InOverride.Key.GetSibling((URigVMPin*)this)))
+	// If the pin has an explicit override value, return it directly
+	if (InOverride.Value.Num())
 	{
-		return OverrideValuePtr->DefaultValue;
+		if (FPinOverrideValue const* OverrideValuePtr = InOverride.Value.Find(InOverride.Key.GetSibling((URigVMPin*)this)))
+		{
+			return OverrideValuePtr->DefaultValue;
+		}
 	}
 
+	return FString(GetDefaultValueViewImpl(InOverride, bAdaptValueForPinType));
+}
+
+FStringView URigVMPin::GetDefaultValueView(bool bAdaptValueForPinType) const
+{
+	// EmptyPinOverride is provably always empty, so safe to return a string-view
+	return GetDefaultValueViewImpl(EmptyPinOverride, bAdaptValueForPinType);
+}
+
+FStringView URigVMPin::GetDefaultValueViewImpl(const URigVMPin::FPinOverride& InOverride, bool bAdaptValueForPinType) const
+{
 	TRigVMModelCachedValue<URigVMPin, FString>& Cache = bAdaptValueForPinType ? CachedAdaptedDefaultValue : CachedDefaultValue;
 
 	if(Cache.IsValid())
@@ -1029,13 +1105,15 @@ FString URigVMPin::GetDefaultValue(const URigVMPin::FPinOverride& InOverride, bo
 		return Cache.GetValue();
 	}
 
+	static const FString EmptyDefaultValue = TEXT("()");
+
 	if (IsArray())
 	{
 		FRigVMRegistry& Registry = FRigVMRegistry::Get();
 		const TRigVMTypeIndex ArrayType = GetTypeIndex();
 		if (!Registry.IsArrayType(ArrayType))
 		{
-			Cache = TEXT("()"); 
+			Cache = EmptyDefaultValue;
 			return Cache.GetValue();
 		}
 		if (SubPins.Num() > 0)
@@ -1046,32 +1124,32 @@ FString URigVMPin::GetDefaultValue(const URigVMPin::FPinOverride& InOverride, bo
 			{
 				if (SubPin->GetTypeIndex() != ElementType)
 				{
-					Cache = TEXT("()"); 
+					Cache = EmptyDefaultValue;
 					return Cache.GetValue();
 				}
+
+				// Handle sub-pins as having potential overides
 				FString ElementDefaultValue = SubPin->GetDefaultValue(InOverride, bAdaptValueForPinType);
 				if (SubPin->IsStringType())
 				{
-					ElementDefaultValue = TEXT("\"") + ElementDefaultValue + TEXT("\"");
+					ElementDefaultValue = RigVMStringUtils::QuoteDefaultValue(ElementDefaultValue);
 				}
 
 				ElementDefaultValues.Add(ElementDefaultValue);
 			}
 			if (ElementDefaultValues.Num() == 0)
 			{
-				Cache = TEXT("()"); 
+				Cache = EmptyDefaultValue;
 				return Cache.GetValue();
 			}
 			Cache = FString::Printf(TEXT("(%s)"), *FString::Join(ElementDefaultValues, TEXT(",")));
 			return Cache.GetValue();
 		}
 
-		return DefaultValue.IsEmpty() ? TEXT("()") : DefaultValue;
+		return DefaultValue.IsEmpty() ? EmptyDefaultValue : DefaultValue;
 	}
 	else if (IsStruct())
 	{
-		static const FString EmptyStructDefaultValue = TEXT("()");
-		
 		if((GetScriptStruct()->StructFlags & (STRUCT_ImportTextItemNative | STRUCT_ExportTextItemNative)) == (STRUCT_ImportTextItemNative | STRUCT_ExportTextItemNative))
 		{
 			// If the struct has a native import/export, then its default value must be used verbatim (subpins are not displayed)
@@ -1085,7 +1163,7 @@ FString URigVMPin::GetDefaultValue(const URigVMPin::FPinOverride& InOverride, bo
 			if (SubPins.Num() > 0 || IsTraitPin())
 			{
 				FString FinalDefaultValue = DefaultValue;
-				
+
 				// root trait pin store their default value in a separate property bag so that
 				// things like soft object ptr can be used and tracked in a uproperty
 				if (IsTraitPin() && IsRootPin())
@@ -1099,10 +1177,11 @@ FString URigVMPin::GetDefaultValue(const URigVMPin::FPinOverride& InOverride, bo
 
 				for (const URigVMPin* SubPin : SubPins)
 				{
+					// See the array branch above - FString overload so sub-pin overrides fold in correctly.
 					FString MemberDefaultValue = SubPin->GetDefaultValue(InOverride, bAdaptValueForPinType);
 					if (SubPin->IsStringType() && !MemberDefaultValue.IsEmpty())
 					{
-						MemberDefaultValue = TEXT("\"") + MemberDefaultValue + TEXT("\"");
+						MemberDefaultValue = RigVMStringUtils::QuoteDefaultValue(MemberDefaultValue);
 					}
 					else if (MemberDefaultValue.IsEmpty() || MemberDefaultValue == TEXT("()"))
 					{
@@ -1112,35 +1191,35 @@ FString URigVMPin::GetDefaultValue(const URigVMPin::FPinOverride& InOverride, bo
 					URigVMController::OverrideDefaultValueMember(SubPin->GetName(), MemberDefaultValue, FinalDefaultValue);
 				}
 
-				Cache = !FinalDefaultValue.IsEmpty() ? FinalDefaultValue : EmptyStructDefaultValue;
+				Cache = !FinalDefaultValue.IsEmpty() ? FinalDefaultValue : EmptyDefaultValue;
 				return Cache.GetValue();
 			}
 		}
 
 		// special case certain pin types to adapt their values from
 		// alternative representations.
-		
-		if(bAdaptValueForPinType && !DefaultValue.IsEmpty() && DefaultValue != EmptyStructDefaultValue)
+
+		if(bAdaptValueForPinType && !DefaultValue.IsEmpty() && DefaultValue != EmptyDefaultValue)
 		{
 			if(GetScriptStruct() == TBaseStructure<FQuat>::Get())
 			{
 				// quaternions also allow default values stored as rotators
 				FRigVMPinDefaultValueImportErrorContext ErrorPipe(ELogVerbosity::Verbose);
 				FRotator Rotator = FRotator::ZeroRotator;
-				LOG_SCOPE_VERBOSITY_OVERRIDE(LogExec, ErrorPipe.GetMaxVerbosity()); 
+				LOG_SCOPE_VERBOSITY_OVERRIDE(LogExec, ErrorPipe.GetMaxVerbosity());
 				TBaseStructure<FRotator>::Get()->ImportText(*DefaultValue, &Rotator, nullptr, PPF_None, &ErrorPipe, TBaseStructure<FRotator>::Get()->GetName());
 				if(ErrorPipe.NumErrors == 0)
 				{
 					const FQuat Quat = FQuat::MakeFromRotator(Rotator);
-					FString AdaptedDefaultValue;	
+					FString AdaptedDefaultValue;
 					TBaseStructure<FQuat>::Get()->ExportText(AdaptedDefaultValue, &Quat, &Quat, nullptr, PPF_None, nullptr);
 					Cache = AdaptedDefaultValue;
 					return Cache.GetValue();
 				}
 			}
 		}
-		
-		return DefaultValue.IsEmpty() ? EmptyStructDefaultValue : DefaultValue;
+
+		return DefaultValue.IsEmpty() ? EmptyDefaultValue : DefaultValue;
 	}
 	else if (IsArrayElement() && ((!IsUObject() && DefaultValue.IsEmpty()) || (IsUObject() && DefaultValueObject == nullptr)))
 	{
@@ -1820,7 +1899,13 @@ bool URigVMPin::IsBoundToInputArgument() const
 		return false;
 	}
 
-	if (URigVMFunctionEntryNode* EntryNode = GetGraph()->GetEntryNode())
+	const URigVMGraph* Graph = GetGraph();
+	if (!Graph)
+	{
+		return false;
+	}
+
+	if (URigVMFunctionEntryNode* EntryNode = Graph->GetEntryNode())
 	{
 		if (const URigVMPin* InterfacePin = EntryNode->FindPin(VariableName))
 		{
@@ -2058,7 +2143,8 @@ void URigVMPin::UpdateTypeInformationIfRequired() const
 		}
 	}
 	CachedCPPTypeObjectHash = CPPTypeObjectHash;
-	
+	CachedCPPType.ResetCachedValue();
+
 	if (CPPTypeObject == nullptr)
 	{
 		if (CPPTypeObjectPath != NAME_None)
@@ -2079,6 +2165,7 @@ void URigVMPin::UpdateTypeInformationIfRequired() const
 		// refresh the type string 
 		URigVMPin* MutableThis = (URigVMPin*)this;
 		MutableThis->CPPType = RigVMTypeUtils::PostProcessCPPType(CPPType, CPPTypeObject);
+		MutableThis->CachedCPPType = MutableThis->CPPType;
 	}
 }
 
@@ -2912,19 +2999,10 @@ bool URigVMPin::CanLink(const URigVMPin* InSourcePin, const URigVMPin* InTargetP
 			{
 				TargetNode = TargetPin->GetNode();
 
-				// If the target pin is const, the connection is fine.
-				// However, whether this target is an IO pin or an input variable pin — both represent
-				// mutable references that a pure function must not be allowed to write through.
-				const bool bIsIOPin = (TargetPin->GetDirection() == ERigVMPinDirection::IO);
+				// Only a writable reference lets the target write through to the source. Const pins and the input
+				// variable pins of a call to a pure function only read it, so any source may connect.
 				const bool bIsInputVariablePin = TargetPin->IsDefinedAsInputVariable();
-				const bool bIsConstPin = TargetPin->IsDefinedAsConstant();
-				
-				if (bIsConstPin)
-				{
-					continue;
-				}
-
-				if (bIsIOPin || bIsInputVariablePin)
+				if (TargetPin->IsWritableReference())
 				{
 					// Build a human-readable label for the target pin kind used in failure messages
 					const TCHAR* TargetPinKind = bIsInputVariablePin ? TEXT("input variable") : TEXT("IO");

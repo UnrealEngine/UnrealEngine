@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 #pragma once
 
 #include "Internationalization/Text.h"
@@ -38,6 +39,11 @@ namespace Metasound
 {
 	// Forward Declarations
 	struct FLiteral;
+
+	namespace Frontend
+	{
+		struct FDataTypeRegistryInfo;
+	}
 
 	namespace Editor
 	{
@@ -159,6 +165,17 @@ namespace Metasound
 
 			static TArray<FString> GetDataTypeNameCategories(const FName& InDataTypeName);
 
+			// Returns true for registered types that a graph input, output or variable cannot use. 
+			// Array and variable types are checked separately.
+			static bool IsHiddenGraphMemberDataType(FName InDataTypeName);
+
+			// Returns true when a graph input, output or variable can use this type. 
+			// Array types return false. Use GetGraphMemberArrayTypeName to find them.
+			static bool IsGraphMemberDataType(const Frontend::FDataTypeRegistryInfo& InRegistryInfo);
+
+			// Returns the array type a member of type InBaseTypeName can use, or None.
+			static FName GetGraphMemberArrayTypeName(FName InBaseTypeName);
+
 			// Get the input handle from an input pin.  Ensures pin is an input pin.
 			// TODO: use IDs to connect rather than names. Likely need an UMetasoundEditorGraphPin
 			static Frontend::FInputHandle GetInputHandleFromPin(const UEdGraphPin* InPin);
@@ -181,6 +198,11 @@ namespace Metasound
 			// Find the "concrete" output handle associated with an output pin.  If the given output pin is on
 			// a reroute node, will recursively search for the non-rerouted output its representing.
 			static Frontend::FConstOutputHandle FindReroutedConstOutputHandleFromPin(const UEdGraphPin* InPin);
+
+			// Resolves the given output pin through any reroute nodes and returns the concrete output vertex,
+			// or nullptr if it could not be resolved. If OutNode is provided, it is set to the vertex's owning
+			// Frontend node on success and to nullptr otherwise.
+			static const FMetasoundFrontendVertex* FindReroutedOutputVertex(const FMetaSoundFrontendDocumentBuilder& InBuilder, const UEdGraphPin* InPin, const FMetasoundFrontendNode** OutNode = nullptr);
 
 			// Find the "concrete" input handle associated with an output pin.  If the given input pin is on
 			// a reroute node, will recursively search for all the non-rerouted input pins its representing.

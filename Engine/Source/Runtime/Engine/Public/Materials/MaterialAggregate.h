@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -9,6 +10,25 @@
 #include "MaterialAggregate.generated.h"
 
 class UMaterialAggregate;
+
+#define UE_API ENGINE_API
+
+// Specifies the default precision for a material aggregate attribute.  Used by the new material translator to seed
+// per-attribute precision on the value bound to each material output (for example, BaseColor / Roughness / Normal
+// default to half precision while PixelDepthOffset is full).
+UENUM()
+enum class EMaterialAttributePrecision : uint8
+{
+	// No preferred precision.
+	Default,
+
+	// Prefer half precision. The translator emits the attribute's field declaration in FPixelMaterialInputs using
+	// MaterialFloat<N>, which becomes the platform specific half type when half-math is enabled in the shader.
+	Half,
+
+	// Force full precision. The translator emits float<N> for the field regardless of the half-math toggle.
+	Full,
+};
 
 // Specifies the type of an individual material aggregate attribute.
 UENUM()
@@ -28,15 +48,6 @@ enum class EMaterialAggregateAttributeType
 	Float2,
 	Float3,
 	Float4,
-
-	// This is needed because of the way materials and material attributes sadly work. The normal attribute
-	// default value is automatically assigned to (0, 0, 1) or VertexNormal depending on whether the material
-	// is in tangent or world space normals. If one day this mechanism changes or is removed, remove this entrys 
-	// and make Normals simple float3s.
-	Normal,
-
-	// Attribute is a shading mode. Used in by MaterialAttributes aggregate.
-	ShadingModel,
 
 	// Attribute is of type MaterialAttributes aggregate.
 	MaterialAttributes,
@@ -70,9 +81,16 @@ struct FMaterialAggregateAttribute
 	UPROPERTY(EditAnywhere, Category=MaterialAggregateAttribute)
 	FVector4f DefaultValue;
 
+	// Preferred precision for this attribute's stored value. Set by MakeAttributeFromProperty for
+	// the engine's built-in material attribute set; defaults to EMaterialAttributePrecision::Default
+	// for user-authored aggregates and custom outputs (which can be promoted to half later if
+	// needed).
+	UPROPERTY()
+	EMaterialAttributePrecision Precision = EMaterialAttributePrecision::Default;
+
 #if WITH_EDITOR
 	// Converts this attribute's type to a corresponding material value type.
-	EMaterialValueType ToMaterialValueType() const;
+	UE_API EMaterialValueType ToMaterialValueType() const;
 #endif
 };
 
@@ -92,7 +110,7 @@ public:
 public:
 #if WITH_EDITOR
 	// Finds the index of an attribute in the aggregate by name.
-	int32 FindAttributeIndexByName(FName Name) const;
+	UE_API int32 FindAttributeIndexByName(FName Name) const;
 
 	virtual void PostLoad() override;
 	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
@@ -107,19 +125,19 @@ namespace MaterialAttributesAggregate
 {
 
 // Returns an array of all the MaterialAttributes properties.
-const TConstArrayView<EMaterialProperty> GetMaterialProperties();
+UE_API const TConstArrayView<EMaterialProperty> GetMaterialProperties();
 
 // Returns a reference to the global material attributes aggregate used by the engine.
-const UMaterialAggregate* Get();
+UE_API const UMaterialAggregate* Get();
 
 // Returns a single cached aggregate for the specified material property.
-const FMaterialAggregateAttribute* GetAttribute(EMaterialProperty Property);
+UE_API const FMaterialAggregateAttribute* GetAttribute(EMaterialProperty Property);
 
 // Maps a material property to the corresponding attribute index in the aggregate.
-int32 MaterialPropertyToAttributeIndex(EMaterialProperty Property);
+UE_API int32 MaterialPropertyToAttributeIndex(EMaterialProperty Property);
 
 // Maps an attribute index back to the corresponding material property.
-EMaterialProperty AttributeIndexToMaterialProperty(int32 MaterialAttributeIndex);
+UE_API EMaterialProperty AttributeIndexToMaterialProperty(int32 MaterialAttributeIndex);
 
 // Returns whether specified material Property is enabled in a MaterialAttributes aggregate with given number of custom UVs enabled.
 inline bool IsPropertyEnabled(EMaterialProperty Property)
@@ -127,5 +145,10 @@ inline bool IsPropertyEnabled(EMaterialProperty Property)
 	return MaterialPropertyToAttributeIndex(Property) != INDEX_NONE;
 }
 
+// Returns true once the singleton aggregate has been constructed. After that point its slot table is frozen.
+UE_API bool IsBuilt();
+
 } // MaterialAttributesAggregate
 #endif // #if WITH_EDITOR
+
+#undef UE_API

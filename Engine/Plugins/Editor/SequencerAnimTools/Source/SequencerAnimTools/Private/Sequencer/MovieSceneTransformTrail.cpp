@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "MovieSceneTransformTrail.h"
 #include "Engine/Engine.h"
@@ -20,6 +21,8 @@
 #include "Evaluation/MovieScenePlayback.h"
 #include "ScopedTransaction.h"
 #include "Sequencer/MotionTrailMovieSceneKey.h"
+#include "TimePosing/TimePosingColor.h"
+#include "Algo/BinarySearch.h"
 #include "Framework/Application/SlateApplication.h"
 #include "PrimitiveDrawInterface.h"
 #include "Components/SkeletalMeshComponent.h"
@@ -607,6 +610,14 @@ void FMovieSceneTransformTrail::GetColor(const FFrameNumber& CurrentTime, FColor
 			State.CalculatedColor = FLinearColor::White;
 		}
 	}
+	else if (State.GetStyle() == EMotionTrailTrailStyle::TimePosing)
+	{
+		// Default color outside the Time Posing window or while Time Posing is off.
+		const FLinearColor DefaultColor = State.Options ? State.Options->DefaultColor : FLinearColor::White;
+		State.CalculatedColor = State.TimePosingData
+			? UE::AIE::TimePosing::GetTimePosingColor(*State.TimePosingData, CurrentTime, DefaultColor).Get(DefaultColor)
+			: DefaultColor;
+	}
 	else
 	{
 		FTrail::GetColor(CurrentTime, State);
@@ -616,7 +627,9 @@ void FMovieSceneTransformTrail::GetColor(const FFrameNumber& CurrentTime, FColor
 void FMovieSceneTransformTrail::ReadyToDrawTrail(FColorState& ColorState, const FCurrentFramesInfo* InCurrentFramesInfo, bool bIsEvaluating, bool bIsPinned)
 {
 	ColorState.ReadyForTrail(bIsPinned, GetDrawInfo()->GetStyle());
-	bool bCalculateColor = (ColorState.GetStyle() == EMotionTrailTrailStyle::Time || ColorState.GetStyle() == EMotionTrailTrailStyle::Dashed);
+	const bool bTimePosingStyle = ColorState.GetStyle() == EMotionTrailTrailStyle::TimePosing;
+	ColorState.TimePosingData = bTimePosingStyle ? UE::AIE::TimePosing::FindActiveTimePosingData(GetSequencer()) : nullptr;
+	bool bCalculateColor = (ColorState.GetStyle() == EMotionTrailTrailStyle::Time || ColorState.GetStyle() == EMotionTrailTrailStyle::Dashed || bTimePosingStyle);
 	GetParentSpaceTransform();
 
 	if (InCurrentFramesInfo->CurrentFrames.Num() > 0)
@@ -701,6 +714,26 @@ void FMovieSceneTransformTrail::Render(const FGuid& Guid, const FSceneView* View
 	}
 	//render key tool
 	KeyTool->Render(Guid, View, PDI, bTrailIsEvaluating);
+}
+
+FLinearColor FMovieSceneTransformTrail::GetEvaluatingSegmentColor(const FFrameNumber& InFrame) const
+{
+	if (const TOptional<FLinearColor> OverrideColor = GetOverrideColor())
+	{
+		return *OverrideColor;
+	}
+
+	// Colors are per segment starting at Frames[Index]; the last entry has no segment.
+	const TArray<FFrameNumber>& Frames = PreviousCachedDrawData.Frames;
+	const TArray<FLinearColor>& Colors = PreviousCachedDrawData.Color;
+	const int32 NumSegments = FMath::Min(Frames.Num(), Colors.Num()) - 1;
+	if (NumSegments <= 0)
+	{
+		return UMotionTrailToolOptions::GetTrailOptions()->DefaultColor;
+	}
+
+	const int32 Index = FMath::Clamp(Algo::UpperBound(Frames, InFrame) - 1, 0, NumSegments - 1);
+	return Colors[Index];
 }
 
 void FMovieSceneTransformTrail::RenderEvaluating(const FGuid& Guid, const FSceneView* View, FPrimitiveDrawInterface* PDI)
@@ -1354,6 +1387,7 @@ bool FMovieSceneSocketTransformTrail::EndTracking()
 void FMovieSceneSocketTransformTrail::DrawHUD(const FSceneView* View, FCanvas* Canvas)
 {
 	//todo for ticks
+	KeyTool->DrawHUD(View, Canvas);
 }
 
 bool FMovieSceneSocketTransformTrail::HandleClick(const FGuid& Guid, FEditorViewportClient* InViewportClient, HHitProxy* InHitProxy, FInputClick Click)
@@ -1599,7 +1633,8 @@ bool FMovieSceneControlRigTransformTrail::ApplyDelta(const FVector& Pos, const F
 				constexpr ERigTransformType::Type TransformType = ERigTransformType::CurrentGlobal;
 
 				FRigControlValue Value = ControlRig->GetControlValueFromGlobalTransform(ControlElement->GetKey().Name, NewTransform,TransformType);
-				NewTransform = Value.GetAsTransform(ControlElement->Settings.ControlType,ControlElement->Settings.PrimaryAxis);
+				const FControlSettingsTopology& ControlElementSettings = ControlRig->GetHierarchy()->GetControlSettingsTopology(ControlElement);
+				NewTransform = Value.GetAsTransform(ControlElementSettings.ControlType,ControlElementSettings.PrimaryAxis);
 				FEulerTransform EulerTransform(NewTransform);
 				UE::AIE::FSetTransformHelpers::SetControlTransform(EulerTransform,ControlRig, ControlElement, Context);		
 			}

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -38,6 +39,24 @@ namespace Chaos
 	class FClusterUnionPhysicsProxy;
 	class FSingleParticlePhysicsProxy;
 }
+
+/** Cached result of a single suspension raycast, reused during resimulation.
+ *  During resim the vehicle position differs from the original frame, so we
+ *  cache the ground-plane data (hit point, normal, surface properties) and
+ *  recompute the spring length each resim frame via ray-plane intersection. */
+struct FCachedSuspensionRaycast
+{
+	bool bHasHit = false;
+	float WheelRadius = 0.f;
+
+	/** Raw ground hit position in world space (before wheel-radius offset). */
+	FVector GroundHitPosition = FVector::ZeroVector;
+	/** Ground surface normal at hit point. */
+	FVector GroundHitNormal = FVector::ZeroVector;
+
+	TEnumAsByte<EPhysicalSurface> SurfaceType = EPhysicalSurface::SurfaceType_Default;
+	float SurfaceFriction = 1.f;
+};
 
 class FModularVehicleSimulation;
 DECLARE_MULTICAST_DELEGATE_EightParams(FModularVehicleSimulationCallback, FModularVehicleSimulation*, UWorld*, float, const FModularVehicleAsyncInput&, Chaos::FAllInputs&, IPhysicsProxyBase*, Chaos::FPBDRigidParticleHandle*, Chaos::FSimModuleTree*);
@@ -91,13 +110,12 @@ public:
 	UE_API void ActionTreeUpdates();
 	UE_API void GenerateReplicationStructure(FNetworkModularVehicleStates& State);
 
-	UE_API void CacheRootParticle(IPhysicsProxyBase* Proxy);
-
 	/** Update called from Physics Thread */
-	UE_API virtual void Simulate(UWorld* InWorld, float DeltaSeconds, const FModularVehicleAsyncInput& InputData, FModularVehicleAsyncOutput& OutputData, IPhysicsProxyBase* Proxy);
-	UE_API virtual void SimulateModuleTree(UWorld* InWorld, float DeltaSeconds, const FModularVehicleAsyncInput& InputData, FModularVehicleAsyncOutput& OutputData, IPhysicsProxyBase* Proxy);
+	UE_API virtual void Simulate(UWorld* InWorld, float DeltaSeconds, const FModularVehicleAsyncInput& InputData, FModularVehicleAsyncOutput& OutputData, IPhysicsProxyBase* Proxy, Chaos::FPBDRigidParticleHandle* InRigidHandle);
+	UE_API virtual void SimulateModuleTree(UWorld* InWorld, float DeltaSeconds, const FModularVehicleAsyncInput& InputData, FModularVehicleAsyncOutput& OutputData, IPhysicsProxyBase* Proxy, Chaos::FPBDRigidParticleHandle* InRigidHandle);
 
 	UE_API virtual void OnContactModification(Chaos::FCollisionContactModifier& Modifier, IPhysicsProxyBase* Proxy);
+	UE_API virtual void PostSolve(UWorld* InWorld, float DeltaSeconds, IPhysicsProxyBase* Proxy, Chaos::FPBDRigidParticleHandle* InRigidHandle);
 
 	UE_API void ApplyDeferredForces(IPhysicsProxyBase* Proxy);
 
@@ -137,7 +155,10 @@ public:
 	TArray<Chaos::FCreatedModule> NewlyCreatedModuleGuids;
 
 	Chaos::FPBDRigidParticleHandle* RootParticle = nullptr; // cached root particle
-	
+
+	TArray<FCachedSuspensionRaycast> CachedSuspensionRaycasts;
+	bool bSuspensionRaycastCacheValid = false;
+
 	FModularVehicleSimulationCallback VehicleSimulationCallback;
 };
 

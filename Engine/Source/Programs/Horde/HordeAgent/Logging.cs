@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 using System.Runtime.InteropServices;
 using EpicGames.Core;
@@ -10,6 +11,7 @@ using Serilog.Core;
 using Serilog.Extensions.Logging;
 using Serilog.Formatting.Json;
 using Serilog.Sinks.SystemConsole.Themes;
+using ILogger = Microsoft.Extensions.Logging.ILogger;
 
 namespace HordeAgent
 {
@@ -74,6 +76,26 @@ namespace HordeAgent
 				.CreateLogger();
 
 			return new SerilogLoggerProvider(logger, true);
+		}
+
+		/// <summary>
+		/// Wraps a shared <see cref="ILoggerFactory"/> singleton as an <see cref="ILoggerProvider"/> for use in
+		/// per-lease <see cref="ILoggerFactory"/> instances. Disposing this wrapper is a no-op; the outer owner
+		/// of the shared factory is responsible for its lifetime, so it survives across multiple per-lease
+		/// factory teardowns.
+		/// </summary>
+		internal sealed class SharedLoggerProvider : ILoggerProvider
+		{
+			readonly ILoggerFactory _inner;
+
+			public SharedLoggerProvider(ILoggerFactory inner) => _inner = inner;
+
+			public ILogger CreateLogger(string categoryName) => _inner.CreateLogger(categoryName);
+
+			public void Dispose()
+			{
+				// Shared singleton; outer owner disposes the underlying ILoggerFactory.
+			}
 		}
 	}
 }

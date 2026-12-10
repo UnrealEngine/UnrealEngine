@@ -1,12 +1,16 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "TakeRecorderSources.h"
 #include "AssetRegistry/AssetData.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "CanvasTypes.h"
+#include "CoreGlobals.h"
 #include "Engine/Engine.h"
 #include "Engine/Font.h"
 #include "Engine/TimecodeProvider.h"
+#include "GameFramework/Actor.h"
+#include "Kismet/KismetSystemLibrary.h"
 #include "LevelSequence.h"
 #include "MetaData/MovieSceneShotMetaData.h"
 #include "Misc/App.h"
@@ -72,6 +76,7 @@ UTakeRecorderSource* UTakeRecorderSources::AddSource(TSubclassOf<UTakeRecorderSo
 			NewSource->Initialize();
 			Sources.Add(NewSource);
 			++SourcesSerialNumber;
+			InvalidateRecordedActorsCache();
 
 			OnSourceAdded().Broadcast(NewSource);
 		}
@@ -82,10 +87,29 @@ UTakeRecorderSource* UTakeRecorderSources::AddSource(TSubclassOf<UTakeRecorderSo
 
 void UTakeRecorderSources::RemoveSource(UTakeRecorderSource* InSource)
 {
-	if (InSource != nullptr)
+	// A source only in PreRecordedSources has had PreRecording called, so it still goes through PreRemove below.
+	const bool bIsKnownSource = InSource && (Sources.Contains(InSource) || PreRecordedSources.Contains(InSource));
+	if (!bIsKnownSource)
 	{
-		InSource->PreRemove();
+		if (!InSource)
+		{
+			// Keep dropping null slots (transacted sources that failed to resolve, see PostEditChangeProperty) as before,
+			// so callers that remove until the list is empty still terminate.
+			if (Sources.Remove(nullptr) + PreRecordedSources.Remove(nullptr) > 0)
+			{
+				++SourcesSerialNumber;
+				InvalidateRecordedActorsCache();
+			}
+		}
+
+		// Previously this still ran PreRemove on the foreign source and broadcast OnSourceRemoved to this list's listeners.
+		UKismetSystemLibrary::RaiseScriptError(InSource
+			? FString::Printf(TEXT("RemoveSource: '%s' is not a source in this list."), *InSource->GetName())
+			: FString(TEXT("RemoveSource: the source is null.")));
+		return;
 	}
+
+	InSource->PreRemove();
 
 	Sources.Remove(InSource);
 
@@ -93,8 +117,34 @@ void UTakeRecorderSources::RemoveSource(UTakeRecorderSource* InSource)
 	SourceSubSequenceMap.Remove(InSource);
 
 	++SourcesSerialNumber;
+	InvalidateRecordedActorsCache();
 
 	OnSourceRemoved().Broadcast(InSource);
+}
+
+void UTakeRecorderSources::ClearSources()
+{
+	if (Sources.IsEmpty())
+	{
+		return;
+	}
+
+	OnPreClearSources().Broadcast(this);
+	// Instead of simply clearing the array, loop over a copy and call remove to ensure all correct cleanup occurs.
+	for (UTakeRecorderSource* SourceToRemove : GetSourcesCopy())
+	{
+		// Null slots (unresolved transacted sources) have nothing to clean up and are not an error here; drop them below.
+		if (SourceToRemove)
+		{
+			RemoveSource(SourceToRemove);
+		}
+	}
+	if (Sources.Remove(nullptr) + PreRecordedSources.Remove(nullptr) > 0)
+	{
+		++SourcesSerialNumber;
+		InvalidateRecordedActorsCache();
+	}
+	OnPostClearSources().Broadcast(this);
 }
 
 FDelegateHandle UTakeRecorderSources::BindSourcesChanged(const FSimpleDelegate& Handler)
@@ -123,6 +173,18 @@ UTakeRecorderSources::FOnSourceModified& UTakeRecorderSources::OnSourceModified(
 {
 	static FOnSourceModified OnSourceModifiedEvent;
 	return OnSourceModifiedEvent;
+}
+
+UTakeRecorderSources::FOnClearSources& UTakeRecorderSources::OnPreClearSources()
+{
+	static FOnClearSources OnPreSourcesCleared;
+	return OnPreSourcesCleared;
+}
+
+UTakeRecorderSources::FOnClearSources& UTakeRecorderSources::OnPostClearSources()
+{
+	static FOnClearSources OnPostSourcesCleared;
+	return OnPostSourcesCleared;
 }
 
 UTakeRecorderSources::FOnActorBindingAdded& UTakeRecorderSources::OnAddSourceForActorBinding()
@@ -175,6 +237,42 @@ bool UTakeRecorderSources::IsActorPossessable(const AActor* InActor) const
 	return GetSettings().bRecordToPossessable;
 }
 
+bool UTakeRecorderSources::IsActorBeingRecorded(const AActor* InActor)
+{
+	check(IsInGameThread());
+
+	// MAX_uint64 is the invalidated state, so this covers an explicit invalidation as well as a new frame.
+	if (RecordedActorsCacheFrame != GFrameCounter)
+	{
+		RebuildRecordedActorsCache();
+	}
+
+	return RecordedActors.Contains(TObjectKey<AActor>(InActor));
+}
+
+void UTakeRecorderSources::InvalidateRecordedActorsCache()
+{
+	RecordedActorsCacheFrame = MAX_uint64;
+}
+
+void UTakeRecorderSources::RebuildRecordedActorsCache()
+{
+	// Reset rather than Empty, to keep the allocation between rebuilds.
+	RecordedActors.Reset();
+
+	for (const UTakeRecorderSource* Source : Sources)
+	{
+		TObjectPtr<AActor> RecordedActor = nullptr;
+		if (Source && Source->bEnabled && Source->GetRecordedActor(RecordedActor))
+		{
+			// Added even when null, so a query for a null actor matches an enabled source whose actor has not resolved.
+			RecordedActors.Add(TObjectKey<AActor>(RecordedActor));
+		}
+	}
+
+	RecordedActorsCacheFrame = GFrameCounter;
+}
+
 #if WITH_EDITOR
 void UTakeRecorderSources::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
 {
@@ -183,6 +281,7 @@ void UTakeRecorderSources::PostEditChangeProperty(FPropertyChangedEvent& Propert
 	if (!PropertyChangedEvent.Property || PropertyChangedEvent.Property->GetFName() == GET_MEMBER_NAME_CHECKED(UTakeRecorderSources, Sources))
 	{
 		++SourcesSerialNumber;
+		InvalidateRecordedActorsCache();
 	}
 
 	// There have been cases where users are transacted sources to remote nodes with Multi-user and those sources cannot be assigned due to missing objects.
@@ -196,6 +295,14 @@ void UTakeRecorderSources::PostEditChangeProperty(FPropertyChangedEvent& Propert
 		}
 		SlotIndex++;
 	}
+}
+
+void UTakeRecorderSources::PostEditUndo()
+{
+	Super::PostEditUndo();
+
+	// Restoring the source list does not go through PostEditChangeProperty.
+	InvalidateRecordedActorsCache();
 }
 #endif // WITH_EDITOR
 
@@ -380,6 +487,7 @@ void UTakeRecorderSources::PreRecordingRecursive(TArray<UTakeRecorderSource*> In
 			{
 				// Add it to our classes list of sources 
 				Sources.Add(NewlyAddedSource);
+				InvalidateRecordedActorsCache();
 
 				// And then track it separately so we can recursively call PreRecording 
 				NewSources.Add(NewlyAddedSource);
@@ -503,6 +611,7 @@ void UTakeRecorderSources::PreRecording(class ULevelSequence* InSequence, const 
 {
 	CachedFrameTime = InCurrentFrameTime;
 	SetCachedAssets(InSequence, InManifestSerializer);
+	InvalidateRecordedActorsCache();
 	PreRecordSources(Sources);
 }
 
@@ -529,6 +638,10 @@ FFrameTime UTakeRecorderSources::AdvanceTime(const FQualifiedFrameTime& CurrentF
 FFrameTime UTakeRecorderSources::TickRecording(class ULevelSequence* InSequence, const FQualifiedFrameTime& CurrentFrameTime, float DeltaTime)
 {
 	CachedFrameTime = CurrentFrameTime;
+
+	// Drop the cache so the first query this tick rebuilds it, picking up anything that set a source's bEnabled or recorded
+	// actor directly since the last tick.
+	InvalidateRecordedActorsCache();
 
 	FTimecode Timecode = FTimecode::FromFrameNumber(FFrameRate::TransformTime(CurrentFrameTime.Time, TargetLevelSequenceTickResolution, TargetLevelSequenceDisplayRate).FloorToFrame(), TargetLevelSequenceDisplayRate);
 
@@ -601,6 +714,7 @@ void UTakeRecorderSources::StopRecording(class ULevelSequence* InSequence, const
 			Sources.Remove(SourceToRemove);
 		}
 		++SourcesSerialNumber;
+		InvalidateRecordedActorsCache();
 	}
 
 	for (UTakeRecorderSource* Source : Sources)
@@ -789,7 +903,11 @@ ULevelSequence* UTakeRecorderSources::CreateSubSequenceForSource(ULevelSequence*
 	FString NewPath = FString::Printf(TEXT("%s/%s/%s"), *SequenceDirectory, *SubSequenceDirectory, *SubSequenceAssetName);
 
 	ULevelSequence* OutAsset = nullptr;
+#if WITH_EDITOR
 	TakesUtils::CreateNewAssetPackage<ULevelSequence>(NewPath, OutAsset, nullptr, ExistingSubSequence, InRootSequence->GetClass());
+#else // WITH_EDITOR
+	TakesUtils::CreateNewAssetPackage<ULevelSequence>(NewPath, OutAsset, nullptr, nullptr, InRootSequence->GetClass());
+#endif // WITH_EDITOR
 	if (OutAsset)
 	{
 

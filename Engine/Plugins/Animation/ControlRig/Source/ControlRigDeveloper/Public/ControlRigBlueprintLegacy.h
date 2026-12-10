@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -50,7 +51,8 @@ public:
 	virtual void SetCustomThumbnail(FString InThumbnail) override { CustomThumbnail = InThumbnail; }
 	virtual FString GetCustomThumbnail() const override { return CustomThumbnail; }
 	virtual float& GetDebugBoneRadius() override { return DebugBoneRadius; }
-	virtual bool& GetExposesAnimatableControls() override { return bExposesAnimatableControls; }
+	virtual bool GetExposesAnimatableControls() const override { return bExposesAnimatableControls; }
+	virtual void SetExposesAnimatableControls(bool bInExposesAnimatableControls) override { bExposesAnimatableControls = bInExposesAnimatableControls; }
 	virtual FRigHierarchySettings& GetHierarchySettings() override { return HierarchySettings; }
 	virtual FRigInfluenceMapPerEvent& GetInfluences() override { return Influences; }
 	virtual void SetItemTypeDisplayName(FName InName) override { ItemTypeDisplayName = InName; }
@@ -61,8 +63,10 @@ public:
 	virtual TArray<TSoftObjectPtr<UControlRigShapeLibrary>>& GetShapeLibraries() override { return ShapeLibraries; }
 	virtual TSoftObjectPtr<UObject>& GetSourceCurveImport() override { return SourceCurveImport; }
 	virtual TSoftObjectPtr<UObject>& GetSourceHierarchyImport() override { return SourceHierarchyImport; }
-	virtual bool& GetSupportsControls() override { return bSupportsControls; }
-	virtual bool& GetSupportsInversion() override { return bSupportsInversion; }
+	virtual bool GetSupportsControls() const override { return bSupportsControls; }
+	virtual void SetSupportsControls(bool bInSupportsControls) override { bSupportsControls = bInSupportsControls; }
+	virtual bool GetSupportsInversion() const override { return bSupportsInversion; }
+	virtual void SetSupportsInversion(bool bInSupportsInversion) override { bSupportsInversion = bInSupportsInversion; }
 	virtual TObjectPtr<UControlRigValidator>& GetValidator() override { return Validator; }
 	virtual UObject* GetDefaultHierarchyOuter() override { return this; }
 
@@ -80,16 +84,19 @@ public:
 	virtual UClass* GetRigVMGeneratedClassPrototype() const override { return UControlRigBlueprintGeneratedClass::StaticClass(); }
 	
 #if WITH_EDITOR
-	UE_DEPRECATED(5.8, "Use TArray<FString> GeneratePythonCommands() instead.")
+	UE_DEPRECATED_OVERRIDE(5.8, "Use TArray<FString> GeneratePythonCommands() instead.")
 	virtual TArray<FString> GeneratePythonCommands(const FString InNewBlueprintName) override { return TArray<FString>(); }
 	virtual TArray<FString> GeneratePythonCommands() override { return IControlRigEditorAssetInterface::GeneratePythonCommands(); }
 	CONTROLRIGDEVELOPER_API virtual TArray<FString> GeneratePythonContextCommands(const FString InNewBlueprintName, bool bCreateAsset) override;
+	virtual const TCHAR* GetAssetSettingsPythonVariableName() const override;
+	virtual const UClass* GetAssetSettingsClass() const override;
 #endif
 	
 	CONTROLRIGDEVELOPER_API virtual void GetPreloadDependencies(TArray<UObject*>& OutDeps) override;
 #if WITH_EDITOR
 	virtual const FLazyName& GetPanelPinFactoryName() const override { return IControlRigEditorAssetInterface::GetPanelPinFactoryName(); }
 	virtual IRigVMEditorModule* GetEditorModule() const override { return IControlRigEditorAssetInterface::GetEditorModule(); }
+	virtual URigVMGraph* AddModel(FString InName = TEXT("Rig Graph"), bool bSetupUndoRedo = true, bool bPrintPythonCommand = true) override { return IControlRigEditorAssetInterface::AddModel(InName, bSetupUndoRedo, bPrintPythonCommand); }
 #endif
 
 	CONTROLRIGDEVELOPER_API virtual void Serialize(FArchive& Ar) override;
@@ -121,16 +128,20 @@ public:
 	// UObject interface
 	CONTROLRIGDEVELOPER_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 	CONTROLRIGDEVELOPER_API virtual void PostEditChangeChainProperty(struct FPropertyChangedChainEvent& PropertyChangedEvent) override;
+
+#if WITH_EDITORONLY_DATA
+	CONTROLRIGDEVELOPER_API static void AppendToClassSchema(FAppendToClassSchemaContext& Context);
+#endif
 	
 	CONTROLRIGDEVELOPER_API static bool CopyBlueprintToAsset(UControlRigBlueprint* InBlueprint, UControlRigRuntimeAsset* InAsset);
 
 #endif	// #if WITH_EDITOR
-
-	UE_DEPRECATED(5.8, "Use GetControlRigAssetReference instead")
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	UFUNCTION(BlueprintCallable, Category = "VM", meta = (DeprecatedFunction, DeprecationMessage = "Use GetControlRigAssetReference instead"))
 	CONTROLRIGDEVELOPER_API virtual UClass* GetControlRigClass() const override;
 	UFUNCTION(BlueprintCallable, Category = "VM")
 	virtual FControlRigAssetStrongReference GetControlRigAssetReference() const override;
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	UFUNCTION(BlueprintCallable, Category = "Control Rig Blueprint")
 	UControlRig* CreateControlRig() { return IControlRigEditorAssetInterface::CreateControlRig(); }
@@ -255,6 +266,22 @@ public:
 
 	UFUNCTION(BlueprintCallable, Category = "Control Rig Blueprint")
 	virtual void RecompileModularRig() { return IControlRigEditorAssetInterface::RecompileModularRig(); }
+
+	/**
+	 * Resolves ConnectorKey to TargetKey, and disconnects ConnectorKey when TargetKey is invalid.
+	 * @return false when the hierarchy doesn't hold a connector at ConnectorKey, or when TargetKey is valid and the connector already resolves to TargetKey alone.
+	 * Returns true otherwise, also when UModularRigController refuses the change.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Control Rig Blueprint")
+	[[nodiscard]] CONTROLRIGDEVELOPER_API bool ResolveConnector(const FRigElementKey& ConnectorKey, const FRigElementKey& TargetKey, bool bSetupUndoRedo = true);
+
+	/**
+	 * Resolves ConnectorKey to the valid keys in TargetKeys, and disconnects ConnectorKey when no key is valid.
+	 * @return false when the hierarchy doesn't hold a connector at ConnectorKey, or when a key in TargetKeys is valid and the connector already resolves to the valid keys, in their order.
+	 * Returns true otherwise, also when UModularRigController refuses the change.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Control Rig Blueprint")
+	[[nodiscard]] CONTROLRIGDEVELOPER_API bool ResolveConnectorToArray(const FRigElementKey& ConnectorKey, const TArray<FRigElementKey>& TargetKeys, bool bSetupUndoRedo = true);
 
 	UPROPERTY(AssetRegistrySearchable)
 	EControlRigType ControlRigType;

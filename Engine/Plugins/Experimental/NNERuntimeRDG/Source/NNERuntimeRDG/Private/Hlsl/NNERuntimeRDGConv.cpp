@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "NNERuntimeRDGConv.h"
 
@@ -200,7 +201,7 @@ namespace UE::NNERuntimeRDG::Private::Hlsl
 			PermutationVector.Set<FConvCS::FConvNumDimensions>(NumDimensions);
 			PermutationVector.Set<FConvCS::FConvNumReadsPerThread>(FConvCS::GetNumReadsPerThread(GroupSize, Weights.GetShape().GetData(), Dilations, Strides));
 			PermutationVector.Set<FConvCS::FConvHasB>(HasBias);
-			TShaderMapRef<FConvCS> ComputeShader(GetGlobalShaderMap(GMaxRHIFeatureLevel), PermutationVector);
+			TShaderMapRef<FConvCS> ComputeShader(GetGlobalShaderMap(GMaxRHIShaderPlatform), PermutationVector);
 
 			RDG_EVENT_SCOPE_STAT(GraphBuilder, FNNEOperatorConvDefault, "NNE.Operator.Hlsl.Conv.Default");
 
@@ -273,7 +274,7 @@ namespace UE::NNERuntimeRDG::Private::Hlsl
 			FConvMatmulCS::FPermutationDomain PermutationVector;
 			PermutationVector.Set<FConvMatmulCS::FConvMatmulAreWeightsTransposed>(bAreWeightsTransposed);
 			PermutationVector.Set<FConvMatmulCS::FConvMatmulHasBias>(bHasBias);
-			TShaderMapRef<FConvMatmulCS> ComputeShader(GetGlobalShaderMap(GMaxRHIFeatureLevel), PermutationVector);
+			TShaderMapRef<FConvMatmulCS> ComputeShader(GetGlobalShaderMap(GMaxRHIShaderPlatform), PermutationVector);
 
 			RDG_EVENT_SCOPE_STAT(GraphBuilder, FNNEOperatorConvMatmul, "NNE.Operator.Hlsl.Conv.Matmul");
 
@@ -386,7 +387,7 @@ namespace UE::NNERuntimeRDG::Private::Hlsl
 				Params->MatrixOutputStride = Ci * CwExtended;
 				Params->CiOutputStride = CwExtended;
 
-				TShaderMapRef<FConvWinogradWeightsCS> ComputeShader(GetGlobalShaderMap(GMaxRHIFeatureLevel));
+				TShaderMapRef<FConvWinogradWeightsCS> ComputeShader(GetGlobalShaderMap(GMaxRHIShaderPlatform));
 
 				RDG_EVENT_SCOPE_STAT(GraphBuilder, FNNEOperatorConvWinogradWeights, "NNE.Operator.Hlsl.Conv.Winograd.Weights");
 
@@ -414,7 +415,7 @@ namespace UE::NNERuntimeRDG::Private::Hlsl
 				Params->COutputStride = BlockCountH * BlockCountWExtended;
 				Params->HOutputStride = BlockCountWExtended;
 
-				TShaderMapRef<FConvWinogradInputCS> ComputeShader(GetGlobalShaderMap(GMaxRHIFeatureLevel));
+				TShaderMapRef<FConvWinogradInputCS> ComputeShader(GetGlobalShaderMap(GMaxRHIShaderPlatform));
 
 				RDG_EVENT_SCOPE_STAT(GraphBuilder, FNNEOperatorConvWinogradInput, "NNE.Operator.Hlsl.Conv.Winograd.Input");
 
@@ -450,7 +451,7 @@ namespace UE::NNERuntimeRDG::Private::Hlsl
 				FConvWinogradMMMCS::FPermutationDomain PermutationVector;
 				PermutationVector.Set<FConvWinogradMMMCS::FDataType>(ShaderDataType);
 				PermutationVector.Set<FConvWinogradMMMCS::FBlockSizeN>(BlockSizeN);
-				TShaderMapRef<FConvWinogradMMMCS> ComputeShader(GetGlobalShaderMap(GMaxRHIFeatureLevel), PermutationVector);
+				TShaderMapRef<FConvWinogradMMMCS> ComputeShader(GetGlobalShaderMap(GMaxRHIShaderPlatform), PermutationVector);
 
 				RDG_EVENT_SCOPE_STAT(GraphBuilder, FNNEOperatorConvWinogradMMM, "NNE.Operator.Hlsl.Conv.Winograd.MMM");
 
@@ -489,7 +490,7 @@ namespace UE::NNERuntimeRDG::Private::Hlsl
 				FConvWinogradOutputCS::FPermutationDomain PermutationVector;
 				PermutationVector.Set<FConvWinogradOutputCS::FHasBias>(bHasBias);
 				PermutationVector.Set<FConvWinogradOutputCS::FDataType>(ShaderDataType);
-				TShaderMapRef<FConvWinogradOutputCS> ComputeShader(GetGlobalShaderMap(GMaxRHIFeatureLevel), PermutationVector);
+				TShaderMapRef<FConvWinogradOutputCS> ComputeShader(GetGlobalShaderMap(GMaxRHIShaderPlatform), PermutationVector);
 
 				RDG_EVENT_SCOPE_STAT(GraphBuilder, FNNEOperatorConvWinogradOutput, "NNE.Operator.Hlsl.Conv.Winograd.Output");
 

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "LevelEditorOutlinerSettings.h"
 
@@ -251,7 +252,7 @@ void FLevelEditorOutlinerSettings::CreateDefaultFilters()
 
 		// Get all the items belonging to the current category
 		TArray<TSharedPtr<FPlaceableItem>> Items;
-		PlacementModeModule.RegenerateItemsForCategory(Category.UniqueHandle);
+		PlacementModeModule.RegenerateItemsForCategory(Category.UniqueHandle, /*bSynchronous=*/true);
 		PlacementModeModule.GetItemsForCategory(Category.UniqueHandle, Items);
 
 		// Add each item to as a filter

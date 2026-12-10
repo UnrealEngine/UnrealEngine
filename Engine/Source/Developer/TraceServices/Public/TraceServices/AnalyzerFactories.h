@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -14,7 +15,7 @@ namespace Trace
 class IAnalyzer;
 class IInDataStream;
 
-} // namepsace Trace
+} // namespace Trace
 } // namespace UE
 
 namespace TraceServices
@@ -59,5 +60,27 @@ TRACESERVICES_API TSharedPtr<UE::Trace::IAnalyzer> CreateCountersAnalyzer(IAnaly
 * @param InEditableThreadProvider			The thread provider interface to receive the thread event callbacks.
 */
 TRACESERVICES_API TSharedPtr<UE::Trace::IAnalyzer> CreateCpuProfilerAnalyzer(IAnalysisSession& InSession, IEditableTimingProfilerProvider& InEditableTimingProfilerProvider, IEditableThreadProvider& InEditableThreadProvider);
+
+/*
+* Create an IAnalyzer object for analyzing the CSV profiler minimal trace events, which carry the
+* timing of a trace captured on the "csv" channel. Emitted as cpu timing events on separate threads.
+*
+* @param InSession							The session object to interact with.
+* @param InEditableTimingProfilerProvider	The timing profiler provider interface to receive the cpu timing event callbacks.
+* @param InEditableThreadProvider			The thread provider interface to receive the thread event callbacks.
+*/
+TRACESERVICES_API TSharedPtr<UE::Trace::IAnalyzer> CreateCsvProfilerMinTraceAnalyzer(IAnalysisSession& InSession, IEditableTimingProfilerProvider& InEditableTimingProfilerProvider, IEditableThreadProvider& InEditableThreadProvider);
+
+/*
+* Create an IAnalyzer object for analyzing the GPU profiler events (the new GPU profiler, trace channel "GpuProfiler").
+*
+* The provider must return a read provider from GetReadProvider(). The analyzer reads timers, metadata and
+* metadata specs through it (for example to find the original timer id of an event that has metadata).
+*
+* @param InSession							The session object to interact with.
+* @param InEditableTimingProfilerProvider	The timing profiler provider interface to receive the gpu timing event callbacks.
+* @param InEditableCounterProvider			The counter provider interface to receive the gpu counter callbacks.
+*/
+TRACESERVICES_API TSharedPtr<UE::Trace::IAnalyzer> CreateGpuProfilerAnalyzer(IAnalysisSession& InSession, IEditableTimingProfilerProvider& InEditableTimingProfilerProvider, IEditableCounterProvider& InEditableCounterProvider);
 
 } // namespace TraceServices

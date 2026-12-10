@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "AnimBusSectionInterface.h"
 
@@ -123,27 +124,15 @@ void FAnimBusSectionInterface::PopulateChangeBusMenu(FMenuBuilder& MenuBuilder)
 	// "New Bus..." text entry
 	TSharedRef<SEditableTextBox> TextBox = SNew(SEditableTextBox)
 		.HintText(LOCTEXT("BusNameHint", "Enter bus name..."))
-		.OnTextCommitted_Lambda([WeakThis, TracksForObject](const FText& InText, ETextCommit::Type CommitType)
+		.OnTextCommitted_Lambda([WeakThis](const FText& InText, ETextCommit::Type CommitType)
 		{
 			TSharedPtr<FAnimBusSectionInterface> This = WeakThis.Pin();
 			if (!This)
 			{
 				return;
 			}
-			if (CommitType == ETextCommit::OnEnter && !InText.IsEmpty())
+			if (CommitType == ETextCommit::OnEnter && !InText.IsEmpty() && This->ChangeBusName(FName(*InText.ToString())))
 			{
-				FName BusName(*InText.ToString());
-				UMovieSceneAnimationMixerTrack* Track = This->GetMixerTrack();
-				if (Track && FAnimMixerBusUtils::WouldBusSectionCreateCycle(BusName, Track, TracksForObject))
-				{
-					FNotificationInfo Info(FText::Format(
-						LOCTEXT("ChangeBusCycleBlocked", "Cannot read from bus '{0}': would create a dependency cycle."),
-						FText::FromName(BusName)));
-					Info.ExpireDuration = 4.0f;
-					FSlateNotificationManager::Get().AddNotification(Info);
-					return;
-				}
-				This->ChangeBusName(BusName);
 				FSlateApplication::Get().DismissAllMenus();
 			}
 		});
@@ -161,17 +150,26 @@ void FAnimBusSectionInterface::PopulateChangeBusMenu(FMenuBuilder& MenuBuilder)
 	);
 }
 
-void FAnimBusSectionInterface::ChangeBusName(FName NewBusName)
+bool FAnimBusSectionInterface::ChangeBusName(FName NewBusName)
 {
 	UMovieSceneAnimBusSection* BusSection = GetBusSection();
 	if (!BusSection || NewBusName.IsNone())
 	{
-		return;
+		return false;
 	}
 
 	FScopedTransaction Transaction(LOCTEXT("ChangeBusName", "Change Bus Name"));
-	BusSection->Modify();
-	BusSection->BusName = NewBusName;
+	FText Error;
+	const TSharedPtr<ISequencer> Sequencer = WeakSequencer.Pin();
+	if (!AnimMixerEditorBusUtils::SetBusSectionBus(*BusSection, NewBusName, Sequencer.Get(), &Error))
+	{
+		Transaction.Cancel();
+		FNotificationInfo Info(Error);
+		Info.ExpireDuration = 4.0f;
+		FSlateNotificationManager::Get().AddNotification(Info);
+		return false;
+	}
+	return true;
 }
 
 } // namespace UE::Sequencer

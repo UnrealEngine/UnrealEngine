@@ -1,13 +1,17 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
 #include "Misc/FrameRate.h"
+#include "Misc/Optional.h"
 #include "Misc/Timespan.h"
+#include "RenderGraphFwd.h"
 #include "RHIFwd.h"
 #include "Templates/Atomic.h"
 #include "Templates/SharedPointer.h"
 #include "TmvMediaFrameInfo.h"
+#include "Transcoder/TmvMediaTranscodeJob.h"
 #include "Transcoder/TmvMediaTranscodeMemoryBudget.h"
 #include "UObject/WeakObjectPtr.h"
 #include "UObject/WeakObjectPtrTemplates.h"
@@ -15,8 +19,10 @@
 class FTextureResource;
 class IMediaTextureSample;
 class UMediaTexture;
+struct FImage;
 class UTmvMediaTranscodeJob;
 struct FRHITextureDesc;
+struct FTmvMediaFrameMips;
 struct FTmvMediaFrameTimeInfo;
 struct FTmvMediaTranscodeJobTime;
 
@@ -38,6 +44,9 @@ namespace UE::TmvMedia
 class FTmvMediaPlayerFrameProducerResource : public TSharedFromThis<FTmvMediaPlayerFrameProducerResource>
 {
 public:
+	/** Readbacks that can be pending at once. A frame rendered while this many are pending is not read back. */
+	static constexpr int32 MaxPendingReadbacks = 32;
+
 	FTmvMediaPlayerFrameProducerResource(UTmvMediaTranscodeJob* InParentJob, UMediaTexture* InMediaTexture);
 
 	~FTmvMediaPlayerFrameProducerResource();
@@ -56,6 +65,13 @@ public:
 	 * Poll all pending readback requests and process the ones that are ready.
 	 */
 	void ProcessPendingReadbackRequests(FRHICommandListImmediate& InRHICmdList, const FTmvMediaTranscodeJobTime& InTime);
+
+	/**
+	 * Captures what the media texture currently shows as the frame at InSampleTime, for a sample the player delivered
+	 * but the media texture did not render (a sample without pixels, which leaves the previous frame in place).
+	 * Does nothing if a frame at or after InSampleTime was rendered, or if none was rendered yet.
+	 */
+	void CaptureHeldFrame_RenderThread(const FTimespan& InSampleTime, const FTimespan& InSampleDuration);
 
 	/**
 	 * Returns the last sample time that was rendered by the media texture.
@@ -78,15 +94,37 @@ public:
 	 */
 	int32 GetSubmittedCount() const
 	{
-		return SubmittedCount.load(std::memory_order_relaxed);
+		// Acquire: once it reads zero, the work of the frames is done and visible to the caller.
+		return SubmittedCount.load(std::memory_order_acquire);
 	}
 
 	/**
-	 * Set the media frame rate to use to compute the frame indices.
+	 * Returns the number of submitted frames the GPU has returned, which are being converted and encoded on worker threads.
 	 */
-	void SetMediaFrameRate_RenderThread(const FFrameRate& InFrameRate)
+	int32 GetProcessingCount() const
+	{
+		return ProcessingCount.load(std::memory_order_relaxed);
+	}
+
+	/** Drops the frames still waiting for their readback, for a job that stops before reading them. */
+	void CancelPendingReadbacks_RenderThread();
+
+	/**
+	 * Set the media frame rate to use to compute the frame indices, and the frame rate the frames are output at.
+	 */
+	void SetMediaFrameRate_RenderThread(const FFrameRate& InFrameRate, const FFrameRate& InOutputFrameRate)
 	{
 		MediaFrameRate_RenderThread = InFrameRate;
+		OutputFrameRate_RenderThread = InOutputFrameRate;
+	}
+
+	/**
+	 * Set how long the output lasts, which bounds the frame count when the output frame rate differs from the
+	 * source's: the last source frame fills the output up to its end.
+	 */
+	void SetOutputDuration_RenderThread(const FTimespan& InDuration)
+	{
+		OutputDuration_RenderThread = InDuration;
 	}
 
 	/**
@@ -121,9 +159,24 @@ public:
 		return true;
 	}
 
+	/** Sets the media texture a video overlay plays into. Game thread, before the first frame renders. */
+	void SetOverlayMediaTexture(UMediaTexture* InOverlayMediaTexture);
+
+	/** Uploads a still overlay. */
+	void SetOverlayImage_RenderThread(FRHICommandListImmediate& InRHICmdList, const FImage& InImage);
+
+	/** Shows or hides the overlay on the frames captured after this: a video overlay can disappear at its end. */
+	void SetOverlayVisible_RenderThread(bool bInVisible)
+	{
+		bOverlayVisible_RenderThread = bInVisible;
+	}
+
 private:
 	/** Returns the texture resource from the associated media texture. */
 	const FTextureResource* GetMediaTextureResource() const;
+
+	/** Draws the overlay over the transformed frame. Returns the merged frame, or InFrame when there is nothing to draw. */
+	FRDGTextureRef AddOverlayPasses(FRDGBuilder& InGraphBuilder, FRDGTextureRef InFrame);
 
 	/** Create the intermediate conversion render target. */
 	void CreateRenderTarget_RenderThread(FRHICommandListImmediate& InRHICmdList, const FRHITextureDesc& InRenderTargetDesc);
@@ -131,8 +184,14 @@ private:
 	/** Callback for the media texture rendering delegate. */
 	void OnMediaTextureRendered_RenderThread(const FTextureResource* InMediaTextureResource, TSharedPtr<IMediaTextureSample, ESPMode::ThreadSafe> InMediaTextureSample);
 
+	/** Converts and reads back the media texture's current content as the frame at InSampleTime. */
+	void CaptureMediaTexture_RenderThread(const FTextureResource* InMediaTextureResource, const FTimespan& InSampleTime, const FTimespan& InSampleDuration);
+
 	/** Process the given readback request and dispatch the mips to the next transcoding stage. */
 	void ProcessAndDispatch(TSharedPtr<UE::TmvMedia::FFrameReadbackRequest>&& InReadbackRequest);
+
+	/** Sends the frame to the converter as InNumOutputFrames consecutive output frames. */
+	void DispatchOutputFrames(UTmvMediaTranscodeJob* InParentJob, TUniquePtr<FTmvMediaFrameMips>&& InFrameMips, int32 InNumOutputFrames);
 
 	/** Acquire a readback request from the pool if possible, or create a new one otherwise. */
 	TSharedPtr<UE::TmvMedia::FFrameReadbackRequest> AcquireReadbackRequest();
@@ -153,8 +212,24 @@ private:
 	/** Media Frame rate from the player. Used to compute frame index. */
 	FFrameRate MediaFrameRate_RenderThread;
 
+	/** Frame rate the frames are output at (the job's override, else the media frame rate). */
+	FFrameRate OutputFrameRate_RenderThread;
+
 	/** Keep track of the first rendered sample time to compute the frame index. */
 	FTimespan FirstRenderedSampleTime;
+
+	/**
+	 * With an output frame rate, the first output frame not yet produced. Each sample's output frames start here, so
+	 * they stay contiguous even where rounding at a boundary disagrees with the previous sample's end: a skipped index
+	 * would leave the ordered muxer waiting for it forever.
+	 */
+	int32 NextOutputFrame = 0;
+
+	/** Output frame index of the last frame queued for readback, INDEX_NONE before the first. Render thread only. */
+	int32 LastQueuedFrameIndex = INDEX_NONE;
+
+	/** Frames skipped because they rounded to the same output frame as the one before. Render thread only. */
+	int32 NumFramesSharingAnIndex = 0;
 
 	/** This is updated on the render thread to keep track of the rendered "play head". */
 	std::atomic<FTimespan> LastRenderedSampleTime;
@@ -164,6 +239,9 @@ private:
 
 	/** Number of frames submitted to the converter/decoder (in flight after the producer). */
 	std::atomic_int32_t SubmittedCount = 0;
+
+	/** Number of the submitted frames that have been read back and are in the converter or encoder. */
+	std::atomic_int32_t ProcessingCount = 0;
 
 	/**
 	 * Size in bytes of one in-flight frame's readback staging, all mips. Written on the render thread
@@ -198,6 +276,9 @@ private:
 	 */
 	TArray<TSharedPtr<UE::TmvMedia::FFrameReadbackRequest>> PendingRequests;
 
+	/** Set once the pending readbacks are cancelled: no frame is captured after that. */
+	bool bReadbacksCancelled_RenderThread = false;
+
 	/** Critical Section for accessing the AvailableRequests. */
 	FCriticalSection AvailableRequestsLock;
 
@@ -206,4 +287,34 @@ private:
 
 	/** Information about the desired mip formats for the encoder. */
 	TArray<FTmvMediaFrameMipInfo> TargetMipInfo;
+
+	/** Copy of the job's transform, if it has one. Job settings don't change once the job runs. */
+	TOptional<FTmvMediaTranscodeTransform> Transform;
+
+	/** Copy of the job's overlay, if it has one (it comes with a transform). */
+	TOptional<FTmvMediaTranscodeOverlay> Overlay;
+
+	/** A video overlay's media texture, which its own player renders ahead of each frame. */
+	TWeakObjectPtr<UMediaTexture> OverlayMediaTexture_RenderThread;
+
+	/** A still overlay, uploaded once. */
+	FTextureRHIRef OverlayImageRhi;
+
+	/** Whether the overlay shows on the frames captured from now on. */
+	bool bOverlayVisible_RenderThread = true;
+
+	/** Whether an overlay that cannot be drawn was reported already. */
+	bool bOverlayErrorReported = false;
+
+	/** Copy of the job's output frame rate, if it overrides the source's. */
+	TOptional<FFrameRate> OutputFrameRate;
+
+	/** Whether the job encodes mips, which a transformed frame then has to regenerate. */
+	bool bEnableMipMapping = false;
+
+	/** Whether the job reads a trim window, past which rendered frames are dropped. */
+	bool bTrimmed = false;
+
+	/** Length of the output, see SetOutputDuration_RenderThread. Zero until the producer knows it. */
+	FTimespan OutputDuration_RenderThread;
 };

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 	UObjectBaseUtility.cpp: Unreal UObject functions that only depend on UObjectBase
@@ -255,7 +256,7 @@ bool UObjectBaseUtility::MarkPackageDirty() const
 		// set the dirty state on load.
 		if( !IsRunningCookCommandlet() &&
 			(IsRunningCommandlet() ||
-			(!IsInAsyncLoadingThread() && GIsEditor && !UE::GetIsEditorLoadingPackage() && !GIsCookerLoadingPackage && !GIsPlayInEditorWorld && !IsReloadActive()
+			(!IsInAsyncLoadingThread() && GIsEditor && !UE::GetIsEditorLoadingPackage() && !UE::GetIsCookerLoadingPackage() && !GIsPlayInEditorWorld && !IsReloadActive()
 #if WITH_EDITORONLY_DATA
 			&& !GIsTransacting
 			&& !Package->bIsCookedForEditor // Cooked packages can't be modified nor marked as dirty
@@ -581,7 +582,11 @@ void UObjectBaseUtility::ReloadObjectsFromModifiedConfigSections(const FConfigMo
 				}
 				else
 				{
-					UE_LOGF(LogCore, Warning, "[%ls]: Couldn't find PerObjectConfig class %ls for %ls, config changes won't be reloaded.", *Pair.Key.ToString(), *ClassName, *ObjectName);
+					static TArray<FString> FakeClassesToSkip = { "DeviceProfileFragment" };
+					if (!FakeClassesToSkip.Contains(ClassName))
+					{
+						UE_LOGF(LogCore, Warning, "[%ls]: Couldn't find PerObjectConfig class %ls for %ls, config changes won't be reloaded.", *Pair.Key.ToString(), *ClassName, *ObjectName);
+					}
 				}
 			}
 			// Standard INI section case
@@ -720,7 +725,6 @@ UClass* GetTopMostNonNativeClass(UClass* Class, bool bAllowReturnNativeClass)
 #include "HAL/ThreadHeartBeat.h"
 #include "HAL/ThreadManager.h"
 
-UE_AUTORTFM_ALWAYS_OPEN
 void FScopeCycleCounterUObject::ReportHitch()
 {
 	float Delta = float(FGameThreadHitchHeartBeat::Get().GetCurrentTime() - FGameThreadHitchHeartBeat::Get().GetFrameStartTime()) * 1000.0f;

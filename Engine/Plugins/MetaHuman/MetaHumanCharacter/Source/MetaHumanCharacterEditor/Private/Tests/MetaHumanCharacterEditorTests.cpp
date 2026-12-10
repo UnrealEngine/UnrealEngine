@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #if WITH_DEV_AUTOMATION_TESTS
 
@@ -8,10 +9,15 @@
 #include "Rendering/SkeletalMeshModel.h"
 #include "Rendering/SkeletalMeshLODModel.h"
 #include "Editor/EditorEngine.h"
+#include "FeedbackContextEditor.h"
+#include "Framework/Application/SlateApplication.h"
 #include "Engine/SkeletalMesh.h"
 #include "Engine/Texture2D.h"
 #include "Materials/MaterialInterface.h"
 #include "Misc/AutomationTest.h"
+#include "Misc/ScopeExit.h"
+#include "Templates/UnrealTemplate.h"
+#include "UObject/StrongObjectPtr.h"
 #include "UObject/NameTypes.h"
 #include "UObject/ScriptInterface.h"
 #include "Stats/StatsMisc.h"
@@ -379,6 +385,161 @@ bool FMetaHumanCharacterEditorTest::RunTest(const FString& InParams)
 		UTEST_TRUE("MetaHuman Character face material texture slot", CheckSynthesizedTexturesInFaceMaterial(FaceMaterial, Character, TextureType));
 	}
 
+	return true;
+}
+
+namespace
+{
+	// Automation's GWarn captures logs but does not create editor slow-task dialogs.
+	// Use the editor progress implementation while retaining Automation's log filtering.
+	class FReentrantAddFeedbackContext final : public FFeedbackContextEditor
+	{
+	public:
+		explicit FReentrantAddFeedbackContext(FFeedbackContext& InAutomationContext)
+			: AutomationContext(InAutomationContext)
+		{
+		}
+
+		virtual void Serialize(const TCHAR* InMessage, ELogVerbosity::Type InVerbosity, const FName& InCategory) override
+		{
+			AutomationContext.Serialize(InMessage, InVerbosity, InCategory);
+		}
+
+		virtual void Serialize(const TCHAR* InMessage, ELogVerbosity::Type InVerbosity, const FName& InCategory, double InTime) override
+		{
+			AutomationContext.Serialize(InMessage, InVerbosity, InCategory, InTime);
+		}
+
+		virtual void SerializeRecord(const UE::FLogRecord& InRecord) override
+		{
+			AutomationContext.SerializeRecord(InRecord);
+		}
+
+		virtual bool CanBeUsedOnMultipleThreads() const override
+		{
+			return AutomationContext.CanBeUsedOnMultipleThreads();
+		}
+
+	private:
+		FFeedbackContext& AutomationContext;
+	};
+
+	class FReentrantAddAutomationTestBase : public FAutomationTestBase
+	{
+	public:
+		using FAutomationTestBase::FAutomationTestBase;
+
+		virtual bool CanRunInEnvironment(const FString& TestParams, FString* OutReason, bool* bOutWarn) const override
+		{
+			const TCHAR* SkipReason = nullptr;
+			if (IsRunningCommandlet() || !FSlateApplication::IsInitialized())
+			{
+				SkipReason = TEXT("This regression requires an interactive editor with Slate");
+			}
+			else if (!FSlateApplication::Get().CanDisplayWindows())
+			{
+				SkipReason = TEXT("This regression requires editor windows");
+			}
+			else if (FSlateApplication::Get().AnyMenusVisible())
+			{
+				SkipReason = TEXT("Close context menus before running this regression");
+			}
+			else if (GIsSlowTask)
+			{
+				SkipReason = TEXT("This regression must start outside a slow task");
+			}
+
+			if (OutReason)
+			{
+				*OutReason = SkipReason ? SkipReason : TEXT("");
+			}
+			if (bOutWarn)
+			{
+				*bOutWarn = false;
+			}
+			return SkipReason == nullptr;
+		}
+	};
+}
+
+// UE-396503: importing a rigged character can pump Slate before the character is registered.
+IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(FMetaHumanCharacterReentrantAddFromSlateTick, FReentrantAddAutomationTestBase, "MetaHumanCreator.Regression.ReentrantAddFromSlateTick",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter | EAutomationTestFlags::NonNullRHI | EAutomationTestFlags::RequiresUser);
+
+bool FMetaHumanCharacterReentrantAddFromSlateTick::RunTest(const FString& InParams)
+{
+	UMetaHumanCharacterEditorSubsystem* CharacterSubsystem = UMetaHumanCharacterEditorSubsystem::Get();
+	UTEST_NOT_NULL_EXPR(CharacterSubsystem);
+
+	TStrongObjectPtr<UMetaHumanCharacter> Character(NewObject<UMetaHumanCharacter>(GetTransientPackage()));
+	CharacterSubsystem->InitializeMetaHumanCharacter(Character.Get());
+	ON_SCOPE_EXIT
+	{
+		if (CharacterSubsystem->IsObjectAddedForEditing(Character.Get()))
+		{
+			CharacterSubsystem->RemoveObjectToEdit(Character.Get());
+		}
+	};
+	UTEST_TRUE("Initial character add succeeds", CharacterSubsystem->TryAddObjectToEdit(Character.Get()));
+
+	// EOS can query the block list despite MetaHuman requesting only BasicProfile.
+	// Cached authentication may not emit this message, so tolerate zero or more occurrences.
+	AddExpectedError(
+		TEXT("ServiceName=\\[Friend\\], OperationName=\\[GetBlockList\\].*HttpStatus=\\[403\\], ")
+		TEXT("ErrorCode=\\[errors\\.com\\.epicgames\\.common\\.insufficient_scopes\\].*Expected: \\[friends_list\\]"),
+		EAutomationExpectedErrorFlags::Contains, -1);
+
+	// Reopening imports face DNA only when it contains blendshapes. This setup needs
+	// the auto-rigging service, like the other rigging integration tests in this file.
+	{
+		TUniquePtr<UE::MetaHuman::TDSUtils::FScopedExchangeCodeHandler> ScopedExchangeHandler = UE::MetaHuman::TestUtils::MakeTDSScopedExchangeCodeHandler();
+		UTEST_TRUE("Exchange code successfully generated", !ScopedExchangeHandler.IsValid() || ScopedExchangeHandler->HasExchangeCode());
+		CharacterSubsystem->RequestAutoRigging(Character.Get(), FMetaHumanCharacterAutoRiggingRequestParams
+		{
+			.RigType = EMetaHumanRigType::JointsAndBlendShapes,
+			.bReportProgress = false,
+			.bBlocking = true
+		});
+	}
+	UTEST_TRUE("Auto-rigging produced face DNA with blendshapes", Character->HasFaceDNA() && Character->HasFaceDNABlendshapes());
+	CharacterSubsystem->RemoveObjectToEdit(Character.Get());
+	UTEST_FALSE("Character is unregistered before reopening", CharacterSubsystem->IsObjectAddedForEditing(Character.Get()));
+	UTEST_FALSE("Rigging left no active slow task", GIsSlowTask);
+
+	bool bNestedAttempted = false;
+	bool bNestedAccepted = false;
+	bool bNestedAlreadyRegistered = false;
+	bool bOuterAccepted = false;
+	{
+		FReentrantAddFeedbackContext EditorFeedback(*GWarn);
+		TGuardValue<FFeedbackContext*> RestoreFeedback(GWarn, &EditorFeedback);
+		FSlateApplication& SlateApplication = FSlateApplication::Get();
+		const FDelegateHandle PreTickDelegate = SlateApplication.OnPreTick().AddLambda([&](float InDeltaTime)
+		{
+			// An unfixed nested import can itself tick Slate. Attempt re-entry only once.
+			if (bNestedAttempted)
+			{
+				return;
+			}
+			bNestedAttempted = true;
+			bNestedAlreadyRegistered = CharacterSubsystem->IsObjectAddedForEditing(Character.Get());
+			AddExpectedError(TEXT("TryAddObjectToEdit called re-entrantly"), EAutomationExpectedErrorFlags::Contains, 1);
+			bNestedAccepted = CharacterSubsystem->TryAddObjectToEdit(Character.Get());
+		});
+		ON_SCOPE_EXIT
+		{
+			SlateApplication.OnPreTick().Remove(PreTickDelegate);
+		};
+
+		bOuterAccepted = CharacterSubsystem->TryAddObjectToEdit(Character.Get());
+	}
+
+	UTEST_TRUE("Reproduction exercised: a nested Slate callback ran during the rigged add", bNestedAttempted);
+	UTEST_FALSE("Nested add occurred before character registration", bNestedAlreadyRegistered);
+	UTEST_FALSE("Nested add was rejected", bNestedAccepted);
+	UTEST_TRUE("Outer add succeeded", bOuterAccepted);
+	UTEST_TRUE("Character is registered after the outer add", CharacterSubsystem->IsObjectAddedForEditing(Character.Get()));
+	UTEST_FALSE("Reopening left no active slow task", GIsSlowTask);
 	return true;
 }
 
@@ -1186,6 +1347,9 @@ bool FMetaHumanCharacterUpdateBodyRigTest::RunTest(const FString& InParams)
 	FScopedTestWorld TestWorld;
 	UTEST_NOT_NULL_EXPR(TestWorld.World);
 
+	// Add expected message
+	AddExpectedMessage(TEXT("Error in setting viewport camera. Invalid image size"), ELogVerbosity::Warning);
+
 	// Check body archetype
 	USkeletalMesh* BodyArchetypeMesh = UMetaHumanCharacterEditorSubsystem::GetBodyArchetypeMesh(EMetaHumanCharacterTemplateType::MetaHuman);
 	UTEST_NOT_NULL_EXPR(BodyArchetypeMesh);
@@ -1539,6 +1703,36 @@ bool FMetaHumanCharacterTargetKeyPointsChangedBroadcastTest::RunTest(const FStri
 	UTEST_TRUE("Unregistered-character commit did not crash", true);
 
 	Subsystem->RemoveObjectToEdit(Character);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMetaHumanCharacterPreviewMaterialNotAddedForEditingTest, "MetaHumanCreator.Regression.PreviewMaterialNotAddedForEditing", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter);
+
+bool FMetaHumanCharacterPreviewMaterialNotAddedForEditingTest::RunTest(const FString& InParams)
+{
+	UMetaHumanCharacterEditorSubsystem* Subsystem = UMetaHumanCharacterEditorSubsystem::Get();
+	UTEST_NOT_NULL_EXPR(Subsystem);
+
+	UMetaHumanCharacter* Character = NewObject<UMetaHumanCharacter>(GetTransientPackage());
+	Subsystem->InitializeMetaHumanCharacter(Character);
+	UTEST_TRUE_EXPR(Character->IsCharacterValid());
+
+	Character->PreviewMaterialType = EMetaHumanCharacterSkinPreviewMaterial::Default;
+
+	AddExpectedError(TEXT("UpdateCharacterPreviewMaterial called with"), EAutomationExpectedErrorFlags::Contains, 2);
+
+	// A character that was never added for editing
+	UTEST_FALSE_EXPR(Subsystem->IsObjectAddedForEditing(Character));
+	Subsystem->UpdateCharacterPreviewMaterial(Character, EMetaHumanCharacterSkinPreviewMaterial::Editable);
+	UTEST_EQUAL("Preview material of a character that is not added for editing", Character->PreviewMaterialType, EMetaHumanCharacterSkinPreviewMaterial::Default);
+
+	// A character that was removed from editing, as when its asset editor is closed
+	UTEST_TRUE_EXPR(Subsystem->TryAddObjectToEdit(Character));
+	Subsystem->RemoveObjectToEdit(Character);
+	UTEST_FALSE_EXPR(Subsystem->IsObjectAddedForEditing(Character));
+	Subsystem->UpdateCharacterPreviewMaterial(Character, EMetaHumanCharacterSkinPreviewMaterial::Clay);
+	UTEST_EQUAL("Preview material of a character removed from editing", Character->PreviewMaterialType, EMetaHumanCharacterSkinPreviewMaterial::Default);
+
 	return true;
 }
 

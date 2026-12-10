@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 	PrimitiveSceneProxy.cpp: Primitive scene proxy implementation.
@@ -380,9 +381,10 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 ,	bIsNaniteMesh(false)
 ,	bIsAlwaysVisible(false)
 ,	bIsHeterogeneousVolume(false)
+,	bIsInstancedStaticMesh(InProxyDesc.bIsInstancedStaticMesh)
 ,	bIsHierarchicalInstancedStaticMesh(false)
 ,	bIsLandscapeGrass(false)
-,	bSupportsGPUScene(false)
+,	bAllVertexFactoriesSupportGPUScene(false)
 ,	bHasDeformableMesh(true)
 ,	bEvaluateWorldPositionOffset(true)
 ,	bHasWorldPositionOffsetVelocity(false)
@@ -399,7 +401,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 ,	bCompatibleWithLumenCardSharing(false)
 ,	bSupportsSortedTriangles(false)
 ,	bShouldNotifyOnWorldAddRemove(false)
-,	bWantsSelectionOutline(true)
+,	bWantsSelectionOutline(InProxyDesc.bWantsSelectionOutline)
 ,	bVerifyUsedMaterials(true)
 ,   bWantsEditorEffects(InProxyDesc.bWantsEditorEffects)
 ,	bAllowApproximateOcclusion(InProxyDesc.Mobility != EComponentMobility::Movable)
@@ -792,8 +794,10 @@ void FPrimitiveSceneProxy::BuildUniformShaderParametersInternal(FPrimitiveUnifor
 	FBoxSphereBounds PreSkinnedLocalBounds;
 	GetPreSkinnedLocalBounds(PreSkinnedLocalBounds);
 
+	const EShaderPlatform ShaderPlatform = GetScene().GetShaderPlatform();
+
 #if RHI_RAYTRACING
-	const bool bHasRayTracingRepresentation = IsRayTracingEnabled()
+	const bool bHasRayTracingRepresentation = IsRayTracingEnabled(ShaderPlatform)
 		? HasRayTracingRepresentation() && IsVisibleInRayTracing()
 		: HasDistanceFieldRepresentation();
 #else
@@ -819,6 +823,7 @@ void FPrimitiveSceneProxy::BuildUniformShaderParametersInternal(FPrimitiveUnifor
 			.CastContactShadow(CastsContactShadow())
 			.CastHiddenShadow(CastsHiddenShadow())
 			.CastShadow(CastsDynamicShadow())
+			.CastFarShadow(CastsFarShadow())
 			.Holdout(Holdout())
 			.DisableMaterialInvalidations(ShadowCacheInvalidationBehavior == EShadowCacheInvalidationBehavior::Rigid || ShadowCacheInvalidationBehavior == EShadowCacheInvalidationBehavior::Static)
 			.AllowInstanceCullingOcclusionQueries(AllowInstanceCullingOcclusionQueries())
@@ -1341,13 +1346,11 @@ bool FPrimitiveSceneProxy::DrawInRuntimeVirtualTextureOnly(bool bEditor) const
 void FPrimitiveSceneProxy::EnableGPUSceneSupportFlags()
 {
 	const EShaderPlatform ShaderPlatform = GetScene().GetShaderPlatform();
-	const bool bUseGPUScene = UseGPUScene(ShaderPlatform);
-	const bool bMobilePath = IsMobilePlatform(ShaderPlatform);
 
 	// Skip primitive uniform buffer if we will be using local vertex factory which gets it's data from GPUScene.
-	bVFRequiresPrimitiveUniformBuffer = !bUseGPUScene;
+	bVFRequiresPrimitiveUniformBuffer = false;
 	// For mobile we always assume that proxy does not support GPUScene, as it depends on vertex factory setup which happens later
-	bSupportsGPUScene = bMobilePath ? false : bUseGPUScene;
+	bAllVertexFactoriesSupportGPUScene = !IsMobilePlatform(ShaderPlatform);
 }
 
 /**
@@ -1695,8 +1698,12 @@ void FPrimitiveSceneProxy::UpdateVisibleInLumenScene()
 	static const auto LumenUseHardwareRayTracingCVar = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.Lumen.HardwareRayTracing"));
 	static const auto LumenUseFarFieldCVar = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.LumenScene.FarField"));
 	static const auto LumenUseFarFieldOcclusionOnlyCVar = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.LumenScene.FarField.OcclusionOnly"));
-	bLumenUsesHardwareRayTracing = IsRayTracingEnabled()
-		&& (GRHISupportsRayTracingShaders || GRHISupportsInlineRayTracing)
+
+	// Must match the conditions of Lumen::UseHardwareRayTracing().
+	// Uses the scene's shader platform so previewed platforms with ray tracing disabled in project settings get software ray tracing scene rules.
+	const EShaderPlatform ShaderPlatform = GetScene().GetShaderPlatform();
+	bLumenUsesHardwareRayTracing = IsRayTracingEnabled(ShaderPlatform)
+		&& CanUseInlineRayTracing(ShaderPlatform)
 		&& LumenUseHardwareRayTracingCVar->GetValueOnAnyThread() != 0;
 #endif
 
@@ -1903,6 +1910,13 @@ ERayTracingPrimitiveFlags FPrimitiveSceneProxy::GetRayTracingPrimitiveFlags()
 		return ERayTracingPrimitiveFlags::Exclude;
 	}
 
+	static const auto RayTracingISMCVar = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.RayTracing.Geometry.InstancedStaticMeshes"));
+
+	if (bIsInstancedStaticMesh && RayTracingISMCVar && RayTracingISMCVar->GetValueOnRenderThread() <= 0)
+	{
+		return ERayTracingPrimitiveFlags::Exclude;
+	}
+
 	static const auto RayTracingHISMCVar = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.RayTracing.Geometry.HierarchicalInstancedStaticMesh"));
 
 	if (bIsHierarchicalInstancedStaticMesh && RayTracingHISMCVar && RayTracingHISMCVar->GetValueOnRenderThread() <= 0)
@@ -1926,11 +1940,7 @@ ERayTracingPrimitiveFlags FPrimitiveSceneProxy::GetRayTracingPrimitiveFlags()
 	// Visible in ray tracing. 
 	ERayTracingPrimitiveFlags ResultFlags = ERayTracingPrimitiveFlags::None;
 
-	if (IsRayTracingStaticRelevant())
-	{
-		ResultFlags |= ERayTracingPrimitiveFlags::ComputeLOD;
-	}
-	else
+	if (!IsRayTracingStaticRelevant())
 	{
 		// Fully dynamic (no caching)
 		ResultFlags |= ERayTracingPrimitiveFlags::Dynamic;
@@ -1974,6 +1984,14 @@ ERayTracingProxyType FPrimitiveSceneProxy::GetRayTracingProxyType() const
 	if (bIsStaticMesh || bIsNaniteMesh)
 	{
 		EnumAddFlags(ProxyType, ERayTracingProxyType::StaticMesh);
+	}
+	if (bIsNaniteMesh)
+	{
+		EnumAddFlags(ProxyType, ERayTracingProxyType::NaniteProxy);
+	}
+	if (bIsInstancedStaticMesh)
+	{
+		EnumAddFlags(ProxyType, ERayTracingProxyType::InstancedStaticMesh);
 	}
 	if (bIsHierarchicalInstancedStaticMesh)
 	{

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 	SimpleElementPixelShader.hlsl: Pixel shader for drawing simple elements.
@@ -10,7 +11,9 @@
 #include "IESLightProfilesCommon.ush"
 
 #define ENABLE_EDITOR_COMPOSITING (FEATURE_LEVEL >= FEATURE_LEVEL_SM4 || MOBILE_EMULATION)
-#define WRITE_TO_SHADING_MODEL (FEATURE_LEVEL >= FEATURE_LEVEL_SM4 && !FORWARD_SHADING)
+// With the Substrate material buffer (SUBSTRATE_GBUFFER_FORMAT == 1), MRT1 is only the velocity target when velocity is in the base pass.
+// Otherwise it is the precomputed shadow factor or not bound at all, so don't write to it.
+#define WRITE_TO_SHADING_MODEL (FEATURE_LEVEL >= FEATURE_LEVEL_SM4 && !FORWARD_SHADING && (SUBSTRATE_GBUFFER_FORMAT != 1 || GBUFFER_HAS_VELOCITY))
 
 #ifndef TEXTURECUBE_ARRAY
 #define TEXTURECUBE_ARRAY 0

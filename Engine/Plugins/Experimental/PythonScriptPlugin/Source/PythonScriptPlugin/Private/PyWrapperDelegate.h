@@ -1,11 +1,18 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
 #include "PyWrapperBase.h"
 #include "PyPtr.h"
 #include "PyWrapperOwnerContext.h"
-#include "UObject/WeakObjectPtr.h"
+#include "UObject/ObjectKey.h"
+#include "UObject/FieldPath.h"
+#include "Templates/Function.h"
+#include "Misc/TVariant.h"
+
+#include <atomic>
+
 #include "PyWrapperDelegate.generated.h"
 
 /**
@@ -54,27 +61,42 @@ public:
 
 #if WITH_PYTHON
 
+class FMulticastSparseDelegateProperty;
+
 /** Python type for FPyWrapperDelegate */
 extern PyTypeObject PyWrapperDelegateType;
 
-/** Python type for FPyWrapperMulticastDelegate */
+/** Common Python interface for both multicast storage types. */
 extern PyTypeObject PyWrapperMulticastDelegateType;
+
+/** Python types with the concrete multicast storage layouts. */
+extern PyTypeObject PyWrapperInlineMulticastDelegateType;
+extern PyTypeObject PyWrapperSparseMulticastDelegateType;
 
 /** Initialize the PyWrapperDelegate types and add them to the given Python module */
 void InitializePyWrapperDelegate(PyGenUtil::FNativePythonModule& ModuleInfo);
 
-/** Base type for all Unreal exposed delegate instances */
-template <typename DelegateType>
-struct TPyWrapperDelegate : public FPyWrapperBase
+/** Common ownership context without imposing an invocation-list layout. */
+struct FPyWrapperDelegateBase : public FPyWrapperBase
 {
-	/** The owner of the wrapped delegate instance (if any) */
 	FPyWrapperOwnerContext OwnerContext;
+};
 
+/** Base type for pointer-backed Unreal delegate instances. */
+template <typename DelegateType, typename BaseType = FPyWrapperDelegateBase>
+struct TPyWrapperDelegate : public BaseType
+{
 	/** Wrapped delegate instance */
 	DelegateType* DelegateInstance;
 
 	/** Internal delegate instance (DelegateInstance is set to this when we own the instance) */
 	DelegateType InternalDelegateInstance;
+
+	/** Access the invocation list after validating the wrapper. */
+	static const DelegateType& GetDelegate(TPyWrapperDelegate* InSelf)
+	{
+		return *InSelf->DelegateInstance;
+	}
 };
 
 /** Base meta-data for all Unreal exposed delegate types */
@@ -133,6 +155,9 @@ struct TPyWrapperDelegateMetaData : public FPyWrapperBaseMetaData
 
 	/** Generated class type used to wrap Python callables for this delegate type */
 	TObjectPtr<const UClass> PythonCallableForDelegateClass;
+
+	/** Calls through this meta-data that are still running, which keep it alive if its type is rebuilt meanwhile */
+	std::atomic<int32> NumCallsInProgress = 0;
 };
 
 /** Type for all Unreal exposed delegate instances */
@@ -175,39 +200,78 @@ struct FPyWrapperDelegateMetaData : public TPyWrapperDelegateMetaData<FPyWrapper
 	virtual void AddInstanceReferencedObjects(FPyWrapperBase* Instance, FReferenceCollector& Collector) override;
 };
 
-/** Type for all Unreal exposed multicast delegate instances */
-struct FPyWrapperMulticastDelegate : public TPyWrapperDelegate<FMulticastScriptDelegate>
+/** Shared Python operations; concrete wrappers supply their own storage. */
+struct FPyWrapperMulticastDelegateBase : public FPyWrapperDelegateBase
 {
-	/** New this wrapper instance (called via tp_new for Python, or directly in C++) */
+	/** Select the concrete allocation and lifecycle from the Python type. */
+	static FPyWrapperMulticastDelegateBase* New(PyTypeObject* InType);
+	static void Free(FPyWrapperMulticastDelegateBase* InSelf);
+	static int Init(FPyWrapperMulticastDelegateBase* InSelf);
+
+	/** Validate before accessing storage; failures set a Python error. */
+	static bool ValidateInternalState(FPyWrapperMulticastDelegateBase* InSelf);
+
+	/** Access current bindings after validation, including an empty unbound sparse event. */
+	static const FMulticastScriptDelegate& GetDelegate(FPyWrapperMulticastDelegateBase* InSelf);
+
+	/** Apply a mutation to current storage. The callback must not execute Python. */
+	static bool MutateDelegate(FPyWrapperMulticastDelegateBase* InSelf, TFunctionRef<void(FMulticastScriptDelegate&)> InMutation);
+
+	/** Whether this wrapper owns a standalone snapshot rather than referencing a property. */
+	static bool IsOwned(FPyWrapperMulticastDelegateBase* InSelf);
+
+	/** Cast to the common interface, preserving signature checks (returns a new reference). */
+	static FPyWrapperMulticastDelegateBase* CastPyObject(PyObject* InPyObject, FPyConversionResult* OutCastResult = nullptr);
+	static FPyWrapperMulticastDelegateBase* CastPyObject(PyObject* InPyObject, PyTypeObject* InType, FPyConversionResult* OutCastResult = nullptr);
+
+	/** Create a standalone snapshot of the same Python signature type. */
+	static PyObject* Copy(FPyWrapperMulticastDelegateBase* InSelf);
+	static PyObject* CallDelegate(FPyWrapperMulticastDelegateBase* InSelf, PyObject* InArgs);
+};
+
+/** Ordinary multicast storage retains the original pointer-backed wrapper layout. */
+struct FPyWrapperMulticastDelegate : public TPyWrapperDelegate<FMulticastScriptDelegate, FPyWrapperMulticastDelegateBase>
+{
 	static FPyWrapperMulticastDelegate* New(PyTypeObject* InType);
-
-	/** Free this wrapper instance (called via tp_dealloc for Python) */
 	static void Free(FPyWrapperMulticastDelegate* InSelf);
-
-	/** Initialize this wrapper instance (called via tp_init for Python, or directly in C++) */
 	static int Init(FPyWrapperMulticastDelegate* InSelf);
-
-	/** Initialize this wrapper instance to the given value (called via tp_init for Python, or directly in C++) */
-	static int Init(FPyWrapperMulticastDelegate* InSelf, const FPyWrapperOwnerContext& InOwnerContext, FMulticastScriptDelegate* InValue, const EPyConversionMethod InConversionMethod);
-
-	/** Deinitialize this wrapper instance (called via Init and Free to restore the instance to its New state) */
+	static int Init(FPyWrapperMulticastDelegate* InSelf, const FPyWrapperOwnerContext& InOwnerContext, FMulticastScriptDelegate* InValue, EPyConversionMethod InConversionMethod);
 	static void Deinit(FPyWrapperMulticastDelegate* InSelf);
-
-	/** Called to validate the internal state of this wrapper instance prior to operating on it (should be called by all functions that expect to operate on an initialized type; will set an error state on failure) */
 	static bool ValidateInternalState(FPyWrapperMulticastDelegate* InSelf);
+};
 
-	/** Cast the given Python object to this wrapped type (returns a new reference) */
-	static FPyWrapperMulticastDelegate* CastPyObject(PyObject* InPyObject, FPyConversionResult* OutCastResult = nullptr);
+/** Sparse references and standalone copies share storage, never an inline list plus sparse state. */
+struct FPyWrapperSparseMulticastDelegate : public FPyWrapperMulticastDelegateBase
+{
+	struct FSparseDelegateReference
+	{
+		FObjectKey Owner;
+		TFieldPath<FMulticastSparseDelegateProperty> Property;
+		void* Address = nullptr;
+	};
+	using FStorage = TVariant<FEmptyVariantState, FSparseDelegateReference, FMulticastScriptDelegate>;
+	FStorage Storage;
 
-	/** Cast the given Python object to this wrapped type, or attempt to convert the type into a new wrapped instance (returns a new reference) */
-	static FPyWrapperMulticastDelegate* CastPyObject(PyObject* InPyObject, PyTypeObject* InType, FPyConversionResult* OutCastResult = nullptr);
+	static FPyWrapperSparseMulticastDelegate* New(PyTypeObject* InType);
+	static void Free(FPyWrapperSparseMulticastDelegate* InSelf);
+	static int Init(FPyWrapperSparseMulticastDelegate* InSelf);
+	static int Init(FPyWrapperSparseMulticastDelegate* InSelf, const FMulticastScriptDelegate& InValue);
+	static int Init(
+		FPyWrapperSparseMulticastDelegate* InSelf,
+		const FPyWrapperOwnerContext& InOwnerContext,
+		const FMulticastSparseDelegateProperty* InProperty,
+		void* InValue,
+		EPyConversionMethod InConversionMethod);
+	static void Deinit(FPyWrapperSparseMulticastDelegate* InSelf);
+	static bool ValidateInternalState(FPyWrapperSparseMulticastDelegate* InSelf);
 
-	/** Call the delegate */
-	static PyObject* CallDelegate(FPyWrapperMulticastDelegate* InSelf, PyObject* InArgs);
+	/** Check ownership without setting Python errors, including during reference collection. */
+	static bool IsSparseDelegateValid(FPyWrapperSparseMulticastDelegate* InSelf, bool bEvenIfUnreachable = false);
+	static const FMulticastScriptDelegate& GetDelegate(FPyWrapperSparseMulticastDelegate* InSelf);
 };
 
 /** Meta-data for all Unreal exposed multicast delegate types */
-struct FPyWrapperMulticastDelegateMetaData : public TPyWrapperDelegateMetaData<FPyWrapperMulticastDelegate>
+struct FPyWrapperMulticastDelegateMetaData : public TPyWrapperDelegateMetaData<FPyWrapperMulticastDelegateBase>
 {
 	PY_METADATA_METHODS(FPyWrapperMulticastDelegateMetaData, FGuid(0x448FB4DA, 0x38DC4386, 0xBCAFF448, 0x29C0F3A4))
 
@@ -216,6 +280,8 @@ struct FPyWrapperMulticastDelegateMetaData : public TPyWrapperDelegateMetaData<F
 };
 
 typedef TPyPtr<FPyWrapperDelegate> FPyWrapperDelegatePtr;
+typedef TPyPtr<FPyWrapperMulticastDelegateBase> FPyWrapperMulticastDelegateBasePtr;
 typedef TPyPtr<FPyWrapperMulticastDelegate> FPyWrapperMulticastDelegatePtr;
+typedef TPyPtr<FPyWrapperSparseMulticastDelegate> FPyWrapperSparseMulticastDelegatePtr;
 
 #endif	// WITH_PYTHON

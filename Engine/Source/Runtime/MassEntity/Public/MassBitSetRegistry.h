@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -38,7 +39,7 @@ namespace UE::Mass
 		/**
 		 * Template class for registering and managing bitsets for Mass types (e.g., Fragments and Tags).
 		 * Provides functionality to create builders for constructing bitsets.
-		 * The type hosts a FStructTracker instance that stores information on all the types used to 
+		 * The type hosts a FStructTracker instance that stores information on all the types used to
 		 * build bitsets via it, and only those types - as opposed to TStructTypeBitSet, which is using
 		 * the same FStructTracker throughout the engine's instance lifetime.
 		 *
@@ -57,7 +58,7 @@ namespace UE::Mass
 			/**
 			 * Factory type for creating and initializing bitsets.
 			 * Inherits from FBitSetBuilder to provide building capabilities.
-			 * Use this type when you want to build a bitset from scratch (i.e. when you 
+			 * Use this type when you want to build a bitset from scratch (i.e. when you
 			 * don't have a FBitSet instance you want to modify).
 			 */
 			struct FBitSetFactory : FBitSetBuilder
@@ -72,7 +73,7 @@ namespace UE::Mass
 				}
 
 				/** The bitset instance being built */
-				FBitSet BitSetInstance; 
+				FBitSet BitSetInstance;
 			};
 
 			/**
@@ -144,7 +145,7 @@ namespace UE::Mass
 			};
 
 			/** Struct tracker for managing types */
-			mutable FBitSetStructTracker StructTracker; 
+			mutable FBitSetStructTracker StructTracker;
 		};
 	} // namespace Private
 

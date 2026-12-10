@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 	InstancedStaticMesh.h: Instanced static mesh header
@@ -39,13 +40,6 @@ extern TAutoConsoleVariable<float> CVarFoliageMinimumScreenSize;
 extern TAutoConsoleVariable<float> CVarRandomLODRange;
 extern TAutoConsoleVariable<int32> CVarMinLOD;
 
-BEGIN_GLOBAL_SHADER_PARAMETER_STRUCT(FInstancedStaticMeshVertexFactoryUniformShaderParameters, ENGINE_API)
-	SHADER_PARAMETER_SRV(Buffer<float4>, VertexFetch_InstanceOriginBuffer)
-	SHADER_PARAMETER_SRV(Buffer<float4>, VertexFetch_InstanceTransformBuffer)
-	SHADER_PARAMETER_SRV(Buffer<float4>, VertexFetch_InstanceLightmapBuffer)
-	SHADER_PARAMETER_SRV(Buffer<float>, InstanceCustomDataBuffer)
-	SHADER_PARAMETER(int32, NumCustomDataFloats)
-END_GLOBAL_SHADER_PARAMETER_STRUCT()
 
 BEGIN_GLOBAL_SHADER_PARAMETER_STRUCT(FInstancedStaticMeshVFLooseUniformShaderParameters, ENGINE_API)
 	SHADER_PARAMETER_STRUCT_INCLUDE(FLocalVertexFactoryInstanceDitherParameters, InstanceDitherParameters)
@@ -59,155 +53,6 @@ typedef TUniformBufferRef<FInstancedStaticMeshVFLooseUniformShaderParameters> FI
 // to look up a texture coordinate we didn't provide an element for.
 extern const int32 InstancedStaticMeshMaxTexCoord;
 
-/*-----------------------------------------------------------------------------
-	FStaticMeshInstanceBuffer
------------------------------------------------------------------------------*/
-
-class FStaticMeshInstanceBuffer : public FRenderResource
-{
-public:
-
-	/** Default constructor. */
-	ENGINE_API FStaticMeshInstanceBuffer(ERHIFeatureLevel::Type InFeatureLevel, bool InRequireCPUAccess);
-
-	/** Destructor. */
-	ENGINE_API ~FStaticMeshInstanceBuffer();
-
-	/**
-	 * Initializes the buffer with the component's data.
-	 * @param Other - instance data, this call assumes the memory, so this will be empty after the call
-	 */
-	ENGINE_API void InitFromPreallocatedData(FStaticMeshInstanceData& Other);
-
-	/**
-	 * Specialized assignment operator, only used when importing LOD's. 
-	 */
-	ENGINE_API void operator=(const FStaticMeshInstanceBuffer &Other);
-
-	// Other accessors.
-	inline uint32 GetNumInstances() const
-	{
-		return InstanceData->GetNumInstances();
-	}
-
-	inline void GetInstanceTransform(int32 InstanceIndex, FRenderTransform& Transform) const
-	{
-		InstanceData->GetInstanceTransform(InstanceIndex, Transform);
-	}
-
-	inline void GetInstanceRandomID(int32 InstanceIndex, float& RandomInstanceID) const
-	{
-		InstanceData->GetInstanceRandomID(InstanceIndex, RandomInstanceID);
-	}
-
-#if WITH_EDITOR
-	inline void GetInstanceEditorData(int32 InstanceIndex, FColor& HitProxyColorOut, bool& bSelectedOut) const
-	{
-		InstanceData->GetInstanceEditorData(InstanceIndex, HitProxyColorOut, bSelectedOut);
-	}
-#endif 
-
-
-	inline void GetInstanceLightMapData(int32 InstanceIndex, FVector4f& InstanceLightmapAndShadowMapUVBias) const
-	{
-		InstanceData->GetInstanceLightMapData(InstanceIndex, InstanceLightmapAndShadowMapUVBias);
-	}
-	
-	inline void GetInstanceCustomDataValues(int32 InstanceIndex, TArray<float>& InstanceCustomData) const
-	{
-		InstanceData->GetInstanceCustomDataValues(InstanceIndex, InstanceCustomData);
-	}
-	
-	inline FStaticMeshInstanceData* GetInstanceData() const
-	{
-		return InstanceData.Get();
-	}
-
-	// FRenderResource interface.
-	ENGINE_API virtual void InitRHI(FRHICommandListBase& RHICmdList) override;
-	ENGINE_API virtual void ReleaseRHI() override;
-	ENGINE_API virtual void InitResource(FRHICommandListBase& RHICmdList) override;
-	ENGINE_API virtual void ReleaseResource() override;
-	virtual FString GetFriendlyName() const override { return TEXT("Static-mesh instances"); }
-	SIZE_T GetResourceSize() const;
-
-	ENGINE_API void BindInstanceVertexBuffer(const class FVertexFactory* VertexFactory, struct FInstancedStaticMeshDataType& InstancedStaticMeshData) const;
-
-	/**
-	 * Call to flush any pending GPU data copies, if bFlushToGPUPending is false it does nothing. Should be called by the Proxy on the render thread
-	 * for example in CreateRenderThreadResources().
-	 */
-	void FlushGPUUpload(FRHICommandListBase& RHICmdList);
-
-public:
-	/** The vertex data storage type */
-	TSharedPtr<FStaticMeshInstanceData, ESPMode::ThreadSafe> InstanceData;
-
-	/** Keep CPU copy of instance data */
-	bool RequireCPUAccess;
-
-	FBufferRHIRef GetInstanceOriginBuffer()
-	{
-		check(!bFlushToGPUPending);
-		return InstanceOriginBuffer.VertexBufferRHI;
-	}
-
-	FBufferRHIRef GetInstanceTransformBuffer()
-	{
-		check(!bFlushToGPUPending);
-		return InstanceTransformBuffer.VertexBufferRHI;
-	}
-
-	FBufferRHIRef GetInstanceLightmapBuffer()
-	{
-		check(!bFlushToGPUPending);
-		return InstanceLightmapBuffer.VertexBufferRHI;
-	}
-
-	/**
-	 * Set flush to GPU as pending.
-	 */
-	void SetFlushToGPUPending()
-	{
-			bFlushToGPUPending = true;
-		}
-private:
-
-	/** If true, then we have updates to the host data not yet committed to the GPU. This in turn means
-	 * that bDeferGPUUpload is true, and the Proxy is expected to either call FlushGPUUpload() OR never 
-	 * use the instance data buffers (either is fine).
-	 */
-	bool bFlushToGPUPending;
-
-	class FInstanceOriginBuffer : public FVertexBuffer
-	{
-		virtual FString GetFriendlyName() const override { return TEXT("FInstanceOriginBuffer"); }
-	} InstanceOriginBuffer;
-	FShaderResourceViewRHIRef InstanceOriginSRV;
-
-	class FInstanceTransformBuffer : public FVertexBuffer
-	{
-		virtual FString GetFriendlyName() const override { return TEXT("FInstanceTransformBuffer"); }
-	} InstanceTransformBuffer;
-	FShaderResourceViewRHIRef InstanceTransformSRV;
-
-	class FInstanceLightmapBuffer : public FVertexBuffer
-	{
-		virtual FString GetFriendlyName() const override { return TEXT("FInstanceLightmapBuffer"); }
-	} InstanceLightmapBuffer;
-	FShaderResourceViewRHIRef InstanceLightmapSRV;
-
-	class FInstanceCustomDataBuffer : public FVertexBuffer
-	{
-		virtual FString GetFriendlyName() const override { return TEXT("FInstanceCustomDataBuffer"); }
-	} InstanceCustomDataBuffer;
-	FShaderResourceViewRHIRef InstanceCustomDataSRV;	
-
-	/** Delete existing resources */
-	void CleanUp();
-
-	void CreateVertexBuffer(FRHICommandListBase& RHICmdList, FResourceArrayInterface* InResourceArray, EBufferUsageFlags InUsage, uint32 InStride, uint8 InFormat, FBufferRHIRef& OutVertexBufferRHI, FShaderResourceViewRHIRef& OutInstanceSRV);
-};
 
 /*-----------------------------------------------------------------------------
 	FInstancedStaticMeshVertexFactory
@@ -227,26 +72,6 @@ struct FInstancingUserData
 	int32 MinLOD;
 
 	FVector AverageInstancesScale;
-	FVector InstancingOffset;
-};
-
-struct FInstancedStaticMeshDataType
-{
-	/** The stream to read the mesh transform from. */
-	FVertexStreamComponent InstanceOriginComponent;
-
-	/** The stream to read the mesh transform from. */
-	FVertexStreamComponent InstanceTransformComponent[3];
-
-	/** The stream to read the Lightmap Bias and Random instance ID from. */
-	FVertexStreamComponent InstanceLightmapAndShadowMapUVBiasComponent;
-
-	FRHIShaderResourceView* InstanceOriginSRV = nullptr;
-	FRHIShaderResourceView* InstanceTransformSRV = nullptr;
-	FRHIShaderResourceView* InstanceLightmapSRV = nullptr;
-	FRHIShaderResourceView* InstanceCustomDataSRV = nullptr;
-
-	int32 NumCustomDataFloats = 0;
 };
 
 /**
@@ -276,28 +101,22 @@ public:
 	 * Get vertex elements used when during PSO precaching materials using this vertex factory type
 	 */
 	static ENGINE_API void GetPSOPrecacheVertexFetchElements(EVertexInputStreamType VertexInputStreamType, FVertexDeclarationElementList& Elements);
-	static ENGINE_API void GetVertexElements(ERHIFeatureLevel::Type FeatureLevel, EVertexInputStreamType InputStreamType, bool bSupportsManualVertexFetch, FDataType& Data, FInstancedStaticMeshDataType& InstanceData, FVertexDeclarationElementList& Elements);
+	static ENGINE_API void GetVertexElements(ERHIFeatureLevel::Type FeatureLevel, EVertexInputStreamType InputStreamType, bool bSupportsManualVertexFetch, FDataType& Data, FVertexDeclarationElementList& Elements);
 
 	static ENGINE_API void InitInstancedStaticMeshVertexFactoryComponents(
 		const FStaticMeshVertexBuffers& VertexBuffers,
 		const FColorVertexBuffer* ColorVertexBuffer,
-		const FStaticMeshInstanceBuffer* InstanceBuffer,
 		const FInstancedStaticMeshVertexFactory* VertexFactory,
 		int32 LightMapCoordinateIndex,
 		bool bRHISupportsManualVertexFetch,
-		FInstancedStaticMeshVertexFactory::FDataType& OutData,
-		FInstancedStaticMeshDataType& OutInstanceData);
+		FInstancedStaticMeshVertexFactory::FDataType& OutData);
 
 	/**
 	 * An implementation of the interface used by TSynchronizedResource to update the resource with new data from the game thread.
 	 */
-	void SetData(FRHICommandListBase& RHICmdList, const FDataType& InData, const FInstancedStaticMeshDataType* InInstanceData)
+	void SetData(FRHICommandListBase& RHICmdList, const FDataType& InData)
 	{
 		Data = InData;
-		if (InInstanceData)
-		{
-			InstanceData = *InInstanceData;
-		}
 		UpdateRHI(RHICmdList);
 	}
 
@@ -316,37 +135,8 @@ public:
 		return 8 * sizeof(uint64);
 	}
 
-	inline FRHIShaderResourceView* GetInstanceOriginSRV() const
-	{
-		return InstanceData.InstanceOriginSRV;
-	}
-
-	inline FRHIShaderResourceView* GetInstanceTransformSRV() const
-	{
-		return InstanceData.InstanceTransformSRV;
-	}
-
-	inline FRHIShaderResourceView* GetInstanceLightmapSRV() const
-	{
-		return InstanceData.InstanceLightmapSRV;
-	}
-
-	inline FRHIShaderResourceView* GetInstanceCustomDataSRV() const
-	{
-		return InstanceData.InstanceCustomDataSRV;
-	}
-
-	FRHIUniformBuffer* GetUniformBuffer() const
-	{
-		return UniformBuffer.GetReference();
-	}
 protected:
-	static ENGINE_API void GetVertexElements(ERHIFeatureLevel::Type FeatureLevel, EVertexInputStreamType InputStreamType, bool bSupportsManualVertexFetch, FDataType& Data, FInstancedStaticMeshDataType& InstanceData, FVertexDeclarationElementList& Elements, FVertexStreamList& Streams);
-
-private:
-	FInstancedStaticMeshDataType InstanceData;
-
-	TUniformBufferRef<FInstancedStaticMeshVertexFactoryUniformShaderParameters> UniformBuffer;
+	static ENGINE_API void GetVertexElements(ERHIFeatureLevel::Type FeatureLevel, EVertexInputStreamType InputStreamType, bool bSupportsManualVertexFetch, FDataType& Data, FVertexDeclarationElementList& Elements, FVertexStreamList& Streams);
 };
 
 class FInstancedStaticMeshVertexFactoryShaderParameters : public FLocalVertexFactoryShaderParametersBase
@@ -356,12 +146,6 @@ public:
 	void Bind(const FShaderParameterMap& ParameterMap)
 	{
 		FLocalVertexFactoryShaderParametersBase::Bind(ParameterMap);
-
-		InstancingOffsetParameter.Bind(ParameterMap, TEXT("InstancingOffset"));
-		VertexFetch_InstanceOriginBufferParameter.Bind(ParameterMap, TEXT("VertexFetch_InstanceOriginBuffer"));
-		VertexFetch_InstanceTransformBufferParameter.Bind(ParameterMap, TEXT("VertexFetch_InstanceTransformBuffer"));
-		VertexFetch_InstanceLightmapBufferParameter.Bind(ParameterMap, TEXT("VertexFetch_InstanceLightmapBuffer"));
-		InstanceOffset.Bind(ParameterMap, TEXT("InstanceOffset"));
 	}
 
 	ENGINE_API void GetElementShaderBindings(
@@ -375,22 +159,15 @@ public:
 		FMeshDrawSingleShaderBindings& ShaderBindings,
 		FVertexInputStreamArray& VertexStreams
 		) const;
-
-private:
-	LAYOUT_FIELD(FShaderParameter, InstancingOffsetParameter);
-	LAYOUT_FIELD(FShaderResourceParameter, VertexFetch_InstanceOriginBufferParameter)
-	LAYOUT_FIELD(FShaderResourceParameter, VertexFetch_InstanceTransformBufferParameter)
-	LAYOUT_FIELD(FShaderResourceParameter, VertexFetch_InstanceLightmapBufferParameter)
-	LAYOUT_FIELD(FShaderParameter, InstanceOffset)
 };
 
 /*-----------------------------------------------------------------------------
 	FInstancedStaticMeshRenderData
 -----------------------------------------------------------------------------*/
 
-	/**
+/**
  * Container for vertex factories used in the proxy to link MDC to the attribute buffers and similar data.
-	 */
+*/
 class FInstancedStaticMeshRenderData
 {
 public:
@@ -418,7 +195,7 @@ public:
 	/** Feature level used when creating instance data */
 	ERHIFeatureLevel::Type FeatureLevel;
 
-	ENGINE_API void BindBuffersToVertexFactories(FRHICommandListBase& RHICmdList, FStaticMeshInstanceBuffer* InstanceBuffer);
+	ENGINE_API void BindBuffersToVertexFactories(FRHICommandListBase& RHICmdList);
 
 private:
 	void InitVertexFactories();
@@ -447,8 +224,6 @@ public:
 	ENGINE_API virtual void CreateRenderThreadResources(FRHICommandListBase& RHICmdList) override;
 
 	ENGINE_API virtual void DestroyRenderThreadResources() override;
-
-	ENGINE_API virtual void UpdateInstances_RenderThread(FRHICommandListBase& RHICmdList, const FBoxSphereBounds& InBounds, const FBoxSphereBounds& InLocalBounds) override;
 
 	virtual FPrimitiveViewRelevance GetViewRelevance(const FSceneView* View) const override
 	{
@@ -493,6 +268,9 @@ public:
 
 	/** Sets up a wireframe FMeshBatch for a specific LOD. */
 	ENGINE_API virtual bool GetWireframeMeshElement(int32 LODIndex, int32 BatchIndex, const FMaterialRenderProxy* WireframeRenderProxy, uint8 InDepthPriorityGroup, bool bAllowPreCulledIndices, FMeshBatch& OutMeshBatch) const override;
+
+	/** Sets up a collision-debug FMeshBatch and attaches per-instance data so the complex-collision draw renders all instances. */
+	ENGINE_API virtual bool GetCollisionMeshElement(int32 LODIndex, int32 BatchIndex, int32 ElementIndex, uint8 InDepthPriorityGroup, const FMaterialRenderProxy* RenderProxy, FMeshBatch& OutMeshBatch) const override;
 
 	/** Sets up a ray tracing FMeshBatch for a specific LOD. */
 	ENGINE_API virtual bool GetRayTracingMeshElement(int32 LODIndex, int32 BatchIndex, int32 SectionIndex, uint8 InDepthPriorityGroup, FMeshBatch& OutMeshBatch) const;
@@ -549,8 +327,6 @@ protected:
 	float InstanceLODDistanceScale;
 
 #if RHI_RAYTRACING
-	ENGINE_API virtual void GetRayTracingWPOConfig(bool& bOutHasRayTracingRepresentation, bool& bOutDynamicRayTracingGeometry) const override;
-
 	ENGINE_API void SetupRayTracingDynamicInstances(FRHICommandListBase& RHICmdList, int32 NumDynamicInstances, int32 LODIndex);
 	ENGINE_API void ReleaseRayTracingDynamicInstances();
 

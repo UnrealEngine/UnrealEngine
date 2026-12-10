@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "ScreenShotManager.h"
 #include "AutomationWorkerMessages.h"
@@ -7,6 +8,7 @@
 #include "HAL/FileManager.h"
 #include "MessageEndpointBuilder.h"
 #include "Misc/FileHelper.h"
+#include "Misc/AutomationTest.h"
 #include "Misc/Paths.h"
 #include "Misc/EngineVersion.h"
 #include "Misc/FilterCollection.h"
@@ -19,10 +21,58 @@
 #include "ScreenShotComparisonSettings.h"
 #include "ILauncherServicesModule.h"
 #include "RenderUtils.h"
+#include "RHIStrings.h"
 
 DEFINE_LOG_CATEGORY(LogScreenShotManager);
 
 #define LOCTEXT_NAMESPACE "ScreenShotManager"
+
+/**
+ * Splits the RHI part of a fallback key ("<RHI>_<FeatureLevel>" or "<FeatureLevel>", the inverse of GetPathComponentForRHI)
+ * into the RHI name and the feature level name. Feature level names contain underscores themselves (ES3_1, or ES3_1 with a
+ * suffix such as ES3_1_Deferred), so the key is split in front of a known feature level name, not at every underscore.
+ * A key without a known feature level name is split at its first underscore.
+ */
+static void SplitRHIAndFeatureLevel(const FString& InRHIInfo, FString& OutRhi, FString& OutFeatureLevel)
+{
+	int32 FeatureLevelStart = INDEX_NONE;
+
+	for (int32 FeatureLevelIndex = 0; FeatureLevelIndex < ERHIFeatureLevel::Num; ++FeatureLevelIndex)
+	{
+		FString FeatureLevelName;
+		GetFeatureLevelName(static_cast<ERHIFeatureLevel::Type>(FeatureLevelIndex), FeatureLevelName);
+		if (FeatureLevelName.IsEmpty())
+		{
+			continue;
+		}
+
+		// The name starts the key or follows an underscore, and it ends the key or is followed by an underscore and a suffix.
+		for (int32 Found = InRHIInfo.Find(FeatureLevelName, ESearchCase::IgnoreCase); Found != INDEX_NONE;
+			Found = InRHIInfo.Find(FeatureLevelName, ESearchCase::IgnoreCase, ESearchDir::FromStart, Found + 1))
+		{
+			const int32 End = Found + FeatureLevelName.Len();
+			const bool bStartsToken = Found == 0 || InRHIInfo[Found - 1] == TEXT('_');
+			const bool bEndsToken = End == InRHIInfo.Len() || InRHIInfo[End] == TEXT('_');
+			if (bStartsToken && bEndsToken)
+			{
+				if (FeatureLevelStart == INDEX_NONE || Found < FeatureLevelStart)
+				{
+					FeatureLevelStart = Found;
+				}
+				break;
+			}
+		}
+	}
+
+	if (FeatureLevelStart == INDEX_NONE)
+	{
+		int32 Underscore = INDEX_NONE;
+		FeatureLevelStart = InRHIInfo.FindChar(TEXT('_'), Underscore) ? Underscore + 1 : 0;
+	}
+
+	OutRhi = FeatureLevelStart > 0 ? InRHIInfo.Left(FeatureLevelStart - 1) : FString();
+	OutFeatureLevel = InRHIInfo.Mid(FeatureLevelStart);
+}
 
 /* Return true of the Reference screenshot is compatible with the incoming one */
 static bool IsCompatible(const FAutomationScreenshotMetadata& Reference, const FAutomationScreenshotMetadata& Incoming)
@@ -197,22 +247,10 @@ TArray<FString> FScreenShotManager::FindApprovedFiles(const FAutomationScreensho
 
 			if (Components.Num() == 2)
 			{
-				TArray<FString> FeatureLevels;
-				Components[1].ParseIntoArray(FeatureLevels, TEXT("_"));
-
 				FAutomationScreenshotMetadata CopiedMetaData = IncomingMetaData;
 				CopiedMetaData.Platform = Components[0];
-				if (FeatureLevels.Num() > 1)
-				{
-					CopiedMetaData.Rhi = FeatureLevels[0];
-					CopiedMetaData.FeatureLevel = FeatureLevels[1];
-				}
-				else
-				{
-					// We don't need to do RHI_FL, just FL
-					CopiedMetaData.Rhi = TEXT("");
-					CopiedMetaData.FeatureLevel = FeatureLevels[0];
-				}
+				// RHI_FL or just FL; the feature level name may contain underscores (ES3_1)
+				SplitRHIAndFeatureLevel(Components[1], CopiedMetaData.Rhi, CopiedMetaData.FeatureLevel);
 
 				ApprovedPath = FPaths::GetPath(GetIdealApprovedFolderForImage(CopiedMetaData));
 				FindImages(ApprovedImages, ApprovedPath);
@@ -312,6 +350,7 @@ FImageComparisonResult FScreenShotManager::CompareScreenshot(const FString& InUn
 		if ( ExistingMetadata.IsSet() )
 		{
 			int32 MatchScore = -1;
+			bool bAnyApprovedMetadataRead = false;
 
 			for ( FString ApprovedShot : ApprovedDeviceShots )
 			{	
@@ -323,6 +362,8 @@ FImageComparisonResult FScreenShotManager::CompareScreenshot(const FString& InUn
 					FAutomationScreenshotMetadata Metadata;
 					if ( FJsonObjectConverter::JsonObjectStringToUStruct(Json, &Metadata, 0, 0) )
 					{
+						bAnyApprovedMetadataRead = true;
+
 						// If there is only one reference screenshot, use it.
 						const bool bCompatibleScreenShot = ApprovedDeviceShots.Num() == 1 || IsCompatible(Metadata, ExistingMetadata.GetValue());
 						if (!bCompatibleScreenShot)
@@ -340,11 +381,27 @@ FImageComparisonResult FScreenShotManager::CompareScreenshot(const FString& InUn
 					}
 				}
 			}
+
+			if (!bAnyApprovedMetadataRead)
+			{
+				// The comparison below then has no approved image and reports the shot as new: say why, so that a missing or
+				// unreadable .json next to an approved (or fallback) image does not pass silently
+				UE_LOGF(LogScreenShotManager, Warning, "Found %d approved image(s) for %ls (first: %ls), but none has a readable .json metadata file; the shot is reported as new. Approve the image again to write its metadata.",
+					ApprovedDeviceShots.Num(), *InUnapprovedIncomingFilePath, *ApprovedDeviceShots[0]);
+			}
 		}
 		else
 		{
 			// TODO no metadata how do I pick a good shot?
 			NearestExistingApprovedImage = ApprovedDeviceShots[0];
+
+			// Keep the approved shot's own metadata when it has some: the report names a non-ideal (fallback) image after it
+			FString Json;
+			FAutomationScreenshotMetadata Metadata;
+			if (FFileHelper::LoadFileToString(Json, *FPaths::ChangeExtension(NearestExistingApprovedImage, ".json")) && FJsonObjectConverter::JsonObjectStringToUStruct(Json, &Metadata, 0, 0))
+			{
+				NearestExistingApprovedImageMetadata = Metadata;
+			}
 		}
 
 		FImageTolerance Tolerance = DefaultTolerance;
@@ -431,8 +488,12 @@ FImageComparisonResult FScreenShotManager::CompareScreenshot(const FString& InUn
 	// If not ideal the make the approved name contain the source for clarity, since it will be under a Plat/RHI/Feature level folder for the platform being tested
 	if (!ComparisonResult.IsIdeal() && !ComparisonResult.IsNew())
 	{
-		check(NearestExistingApprovedImageMetadata.IsSet());
-		FString ApprovedName = FString::Printf(TEXT("Approved_%s.png"), *GetPathComponentForPlatformAndRHI(*NearestExistingApprovedImageMetadata).Replace(TEXT("/"), TEXT("_")));
+		// Without metadata for the approved image (neither the incoming shot nor the approved one has a readable .json), name
+		// it after the folder it was found in (RHI_FeatureLevel)
+		const FString ApprovedSource = NearestExistingApprovedImageMetadata.IsSet()
+			? GetPathComponentForPlatformAndRHI(*NearestExistingApprovedImageMetadata)
+			: FPaths::GetCleanFilename(FPaths::GetPath(ComparisonResult.ApprovedFilePath));
+		FString ApprovedName = FString::Printf(TEXT("Approved_%s.png"), *ApprovedSource.Replace(TEXT("/"), TEXT("_")));
 		ComparisonResult.ReportApprovedFilePath = FPaths::Combine(ReportPathOnDisk, ApprovedName);
 	}
 
@@ -891,5 +952,149 @@ void FScreenShotManager::BuildFallbackPlatformsListFromConfig()
 		}
 	}
 }
+
+#if WITH_DEV_AUTOMATION_TESTS
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FScreenShotFallbackKeySplitTest, "System.Automation.ScreenShotComparison.FallbackKeySplit",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext | EAutomationTestFlags::EngineFilter)
+
+bool FScreenShotFallbackKeySplitTest::RunTest(const FString& Parameters)
+{
+	struct FCase
+	{
+		const TCHAR* Key;
+		const TCHAR* Rhi;
+		const TCHAR* FeatureLevel;
+	};
+
+	const FCase Cases[] =
+	{
+		{ TEXT("D3D12_SM5"), TEXT("D3D12"), TEXT("SM5") },
+		{ TEXT("Vulkan_SM6"), TEXT("Vulkan"), TEXT("SM6") },
+		{ TEXT("SM5"), TEXT(""), TEXT("SM5") },
+		{ TEXT("D3D12_ES3_1"), TEXT("D3D12"), TEXT("ES3_1") },
+		{ TEXT("ES3_1"), TEXT(""), TEXT("ES3_1") },
+		{ TEXT("ES3_1_Deferred"), TEXT(""), TEXT("ES3_1_Deferred") },
+		{ TEXT("D3D12_ES3_1_Deferred"), TEXT("D3D12"), TEXT("ES3_1_Deferred") },
+		{ TEXT("MyRHI_MyLevel"), TEXT("MyRHI"), TEXT("MyLevel") },
+		{ TEXT("MyLevel"), TEXT(""), TEXT("MyLevel") },
+	};
+
+	for (const FCase& Case : Cases)
+	{
+		FString Rhi, FeatureLevel;
+		SplitRHIAndFeatureLevel(Case.Key, Rhi, FeatureLevel);
+		TestEqual(FString::Printf(TEXT("RHI of '%s'"), Case.Key), Rhi, FString(Case.Rhi));
+		TestEqual(FString::Printf(TEXT("Feature level of '%s'"), Case.Key), FeatureLevel, FString(Case.FeatureLevel));
+
+		// The folder name built back from the two parts is the key itself
+		const FString Rebuilt = Rhi.IsEmpty() ? FeatureLevel : Rhi + TEXT("_") + FeatureLevel;
+		TestEqual(FString::Printf(TEXT("Folder name rebuilt from '%s'"), Case.Key), Rebuilt, FString(Case.Key));
+	}
+
+	return true;
+}
+
+#if WITH_EDITOR
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FScreenShotFallbackChainTest, "System.Automation.ScreenShotComparison.FallbackChain",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+/** Every configured fallback entry finds an approved image placed in its parent's folder, for each child with one parent. */
+bool FScreenShotFallbackChainTest::RunTest(const FString& Parameters)
+{
+	const UScreenShotComparisonSettings* ScreenshotSettings = GetDefault<UScreenShotComparisonSettings>();
+	TSet<FScreenshotFallbackEntry> Entries(ScreenshotSettings->ScreenshotFallbackPlatforms);
+	Entries.Append(UScreenShotComparisonSettings::GetAllPlatformSettings());
+
+	TMap<FString, FString> ParentOfChild;
+	TSet<FString> Ambiguous;
+	for (const FScreenshotFallbackEntry& Entry : Entries)
+	{
+		FString Child = Entry.Child;
+		FString Parent = Entry.Parent;
+		Child.RemoveFromStart(TEXT("/"));
+		Parent.RemoveFromStart(TEXT("/"));
+		if (const FString* Existing = ParentOfChild.Find(Child))
+		{
+			if (*Existing != Parent)
+			{
+				Ambiguous.Add(Child);
+			}
+			continue;
+		}
+		ParentOfChild.Add(Child, Parent);
+	}
+
+	if (ParentOfChild.IsEmpty())
+	{
+		AddInfo(TEXT("No screenshot fallback entries are configured for this project."));
+		return true;
+	}
+
+	FScreenShotManager Manager;
+	const FString Context = FString::Printf(TEXT("FallbackChainTest_%s"), *FGuid::NewGuid().ToString(EGuidFormats::Digits));
+	const FString ShotName = TEXT("Shot");
+	TArray<FString> FoldersToDelete;
+
+	for (const TPair<FString, FString>& Pair : ParentOfChild)
+	{
+		if (Ambiguous.Contains(Pair.Key))
+		{
+			continue;
+		}
+
+		FString ChildPlatform, ChildRHIInfo, ParentPlatform, ParentRHIInfo;
+		if (!Pair.Key.Split(TEXT("/"), &ChildPlatform, &ChildRHIInfo) || !Pair.Value.Split(TEXT("/"), &ParentPlatform, &ParentRHIInfo))
+		{
+			continue;
+		}
+
+		// The approved image sits in the parent's folder, laid out as GetApprovedFolderForImageWithOptions does it
+		const FDataDrivenPlatformInfo& ParentInfo = FDataDrivenPlatformInfoRegistry::GetPlatformInfo(ParentPlatform);
+		const bool bParentUsesPlatformFolder = ScreenshotSettings->bUseConfidentialPlatformPathsForSavedResults && ParentInfo.bIsConfidential;
+		const FString ParentFolder = bParentUsesPlatformFolder
+			? FPaths::Combine(FPaths::ProjectDir(), TEXT("Platforms"), ParentPlatform, TEXT("Test/Screenshots"), Context, ShotName, ParentRHIInfo)
+			: FPaths::Combine(FPaths::ProjectDir(), TEXT("Test/Screenshots"), Context, ShotName, ParentPlatform, ParentRHIInfo);
+		FoldersToDelete.AddUnique(bParentUsesPlatformFolder
+			? FPaths::Combine(FPaths::ProjectDir(), TEXT("Platforms"), ParentPlatform, TEXT("Test/Screenshots"), Context)
+			: FPaths::Combine(FPaths::ProjectDir(), TEXT("Test/Screenshots"), Context));
+
+		const FString ApprovedFile = FPaths::Combine(ParentFolder, FString::Printf(TEXT("%s.png"), *FGuid::NewGuid().ToString(EGuidFormats::Digits)));
+		if (!TestTrue(FString::Printf(TEXT("Write %s"), *ApprovedFile), FFileHelper::SaveStringToFile(TEXT("x"), *ApprovedFile)))
+		{
+			continue;
+		}
+
+		// The incoming shot's folder name is the child key itself
+		FAutomationScreenshotMetadata MetaData;
+		MetaData.Context = Context;
+		MetaData.ScreenShotName = ShotName;
+		MetaData.Platform = ChildPlatform;
+		MetaData.Rhi = FString();
+		MetaData.FeatureLevel = ChildRHIInfo;
+
+		const TArray<FString> Found = Manager.FindApprovedFiles(MetaData, TEXT("*.png"));
+		const bool bFoundParentImage = Found.Num() == 1 && FPaths::IsSamePath(Found[0], ApprovedFile);
+		TestTrue(FString::Printf(TEXT("Fallback %s -> %s finds the parent's approved image"), *Pair.Key, *Pair.Value), bFoundParentImage);
+		if (bFoundParentImage)
+		{
+			AddInfo(FString::Printf(TEXT("Fallback %s -> %s resolved to %s"), *Pair.Key, *Pair.Value, *FPaths::GetPath(Found[0])));
+		}
+
+		IFileManager::Get().Delete(*ApprovedFile, false, true, true);
+	}
+
+	for (const FString& Folder : FoldersToDelete)
+	{
+		IFileManager::Get().DeleteDirectory(*Folder, false, true);
+	}
+
+	return true;
+}
+
+#endif // WITH_EDITOR
+
+#endif // WITH_DEV_AUTOMATION_TESTS
 
 #undef LOCTEXT_NAMESPACE

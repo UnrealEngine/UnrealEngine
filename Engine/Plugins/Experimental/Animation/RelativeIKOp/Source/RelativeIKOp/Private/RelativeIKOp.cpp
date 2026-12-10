@@ -1,28 +1,25 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "RelativeIKOp.h"
 
+#include "BonePose.h"
 #include "IKRigDebugRendering.h"
-#include "RelativeBodyAnimNotifies.h"
 #include "PhysicsBodyHelpers.h"
+#include "RelativeBodyAnimNotifies.h"
 #include "Animation/AnimInstance.h"
 #include "Animation/AnimMontage.h"
 #include "Animation/AnimSequence.h"
+#include "Animation/Skeleton.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "PhysicsEngine/PhysicsAsset.h"
 #include "PhysicsEngine/SkeletalBodySetup.h"
 #include "Retargeter/IKRetargetProcessor.h"
 #include "Retargeter/RetargetOps/RunIKRigOp.h"
-#include "Eigen/SVD"
-
-#include "AnimationRuntime.h"
-#include "BoneContainer.h"
-#include "BoneIndices.h"
-#include "BonePose.h"
+#include "UObject/Package.h"
 
 #if WITH_EDITOR
 #include "PrimitiveDrawingUtils.h"
-#include "Engine/EngineTypes.h"
 #endif
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(RelativeIKOp)
@@ -58,6 +55,478 @@ template double RationalSmoothStepdown<3>(double, double, double);
 template double RationalSmoothStepdown<4>(double, double, double);
 template double RationalSmoothStepdown<5>(double, double, double);
 
+// --- FRelativeIKTargetContainer Implementation ---
+
+void FRelativeIKTargetContainer::Reset(int NumNodes)
+{
+	Targets.Reset(NumNodes);
+	TargetNodeBones.Reset(NumNodes);
+	TargetNodeIndices.Reset(NumNodes);
+	TargetEdgeNodeEffectIndices.Reset(NumNodes);
+}
+
+void FRelativeIKTargetContainer::AddTarget(int NodeIdx, FName BoneName, FIKRigGoal* IKGoal)
+{
+	// NOTE: We assume sorted/unique add (nodes in order!)
+	bool bValidNodeOrder = TargetNodeIndices.IsEmpty() || NodeIdx > TargetNodeIndices.Last(); 
+	ensure(NodeIdx >= 0 && bValidNodeOrder);
+	
+	TargetNodeIndices.Add(NodeIdx);
+	TargetNodeBones.Add(BoneName);
+	TargetEdgeNodeEffectIndices.Add({});
+	Targets.Add({IKGoal});
+}
+
+void FRelativeIKTargetContainer::AddTargetEffectEdgeNode(int32 TargetIdx, int32 EdgeNodeIdx)
+{
+	// TODO: Dedup checks?
+	// ensure(TargetEdgeNodeEffectIndices.IsValidIndex(EdgeNodeIdx));
+	TargetEdgeNodeEffectIndices[TargetIdx].Add(EdgeNodeIdx);
+}
+
+int32 FRelativeIKTargetContainer::FindTargetIndex(int32 NodeIdx) const
+{
+	// TODO: Use sorted or heap to pull out w/ binsearch/heapsearch
+	return TargetNodeIndices.Find(NodeIdx);
+}
+
+int32 FRelativeIKTargetContainer::FindTargetByBone(FName BoneName) const
+{
+	return TargetNodeBones.Find(BoneName);
+}
+
+int32 FRelativeIKTargetContainer::GetNodeIndex(int32 TargetIdx) const
+{
+	ensure(TargetNodeIndices.IsValidIndex(TargetIdx));
+	return TargetNodeIndices[TargetIdx];
+}
+
+TArrayView<const int32> FRelativeIKTargetContainer::GetEffectIndices(int32 TargetIdx) const
+{
+	ensure(TargetEdgeNodeEffectIndices.IsValidIndex(TargetIdx));
+	int32 Count = TargetEdgeNodeEffectIndices[TargetIdx].Num();
+	const int32* StartPtr = TargetEdgeNodeEffectIndices[TargetIdx].GetData();
+	return TArrayView{StartPtr, Count};
+}
+
+// --- FRelativeIKCacheNotifyData Implementation ---
+// TODO: Remove once we've fully integrated anim attributes
+
+void FRelativeIKCacheNotifyData::AnimGraphPreUpdate(USkeletalMeshComponent& SourceMeshComponent, USkeletalMeshComponent& TargetMeshComponent)
+{
+	const FAnimMontageInstance* PrevMontageInstance = MontageInstance;
+	MontageInstance = nullptr;
+
+	UAnimInstance* SourceAnimInstance = SourceMeshComponent.GetAnimInstance();
+	if (!SourceAnimInstance)
+	{
+		return;
+	}
+	
+	MontageInstance = SourceAnimInstance->GetActiveMontageInstance();
+	if (MontageInstance)
+	{
+		// Early-out for montages
+		if (MontageInstance == PrevMontageInstance)
+		{
+			PreUpdateMontagePlayhead();
+			return;
+		}
+		
+		SetupRelativeIKNotifyInfoMontage();
+		return;
+	}
+
+	UpdateRelativeIKNotifyInfoAnimSeq(SourceAnimInstance);
+}
+
+void FRelativeIKCacheNotifyData::PreUpdateMontagePlayhead()
+{
+	if (!MontageInstance)
+	{
+		UpdateAnimPlayhead(-1.0f);
+		return;
+	}
+	
+	float MontageTime = MontageInstance->GetPosition();
+	if (MontageTime < SegmentStartTime || MontageTime > SegmentEndTime)
+	{
+		UpdateAnimPlayhead(-1.0f);
+		return;
+	}
+	
+	UpdateAnimPlayhead(MontageTime - SegmentStartTime);
+}
+
+void FRelativeIKCacheNotifyData::SetupRelativeIKNotifyInfoMontage()
+{
+	ResetCacheNotifyInfo();
+	
+	CacheSourceAnimSequence = nullptr;
+	UAnimMontage* Montage = MontageInstance->Montage;
+	if (!Montage)
+	{
+		return;
+	}
+	
+	for (const FSlotAnimationTrack& SlotTrack : Montage->SlotAnimTracks)
+	{
+		for (const FAnimSegment& Segment : SlotTrack.AnimTrack.AnimSegments)
+		{
+			const TObjectPtr<UAnimSequenceBase>& SeqRef = Segment.GetAnimReference();
+			UAnimSequence* AnimSeq = Cast<UAnimSequence>(SeqRef.Get());
+			if (!AnimSeq)
+			{
+				continue;
+			}
+
+			// TODO: This loop only really works w/ at most one of each notify
+			for (const FAnimNotifyEvent& NotifyEvent : SeqRef->Notifies)
+			{
+				const TObjectPtr<UAnimNotify>& Notify = NotifyEvent.Notify;
+				if (Cast<URelativeBodyBakeAnimNotify>(Notify) || Cast<URelativePropsBakeAnimNotify>(Notify))
+				{
+					UpdateAnimSeqData(AnimSeq);
+					
+					// Have to cache these for quick updating montage frame-time
+					SegmentStartTime = Segment.AnimStartTime;
+					SegmentEndTime = Segment.AnimEndTime;
+					PreUpdateMontagePlayhead();
+					return;
+				}
+			}
+		}
+	}
+}
+
+void FRelativeIKCacheNotifyData::UpdateRelativeIKNotifyInfoAnimSeq(UAnimInstance* SourceAnimInstance)
+{
+	// Get source tick records
+	TMap<FName, FAnimGroupInstance> SyncGroupTickRecords = SourceAnimInstance->GetSyncGroupMapRead();
+	TArray<FAnimTickRecord> UngroupedTickRecords = SourceAnimInstance->GetUngroupedActivePlayersRead();
+
+	// Check for active players with baked notify data, keep hightest blend amount
+	float MaxBlend = -1.0f;
+	const FAnimTickRecord* MaxNotifyRecord = nullptr;
+	auto ProcessTickRecords = [&MaxBlend,&MaxNotifyRecord](const TArray<FAnimTickRecord>& ActivePlayers)
+		{
+			for (const FAnimTickRecord& ActivePlayer : ActivePlayers)
+			{
+				if ( ActivePlayer.EffectiveBlendWeight <= MaxBlend )
+				{
+					continue;
+				}
+				if (UAnimSequence* Sequence = Cast<UAnimSequence>(ActivePlayer.SourceAsset))
+				{
+					// Used to determine which notifies should we considered "active".
+					// check(ActivePlayer.DeltaTimeRecord->IsPreviousValid())
+					for (const FAnimNotifyEvent& NotifyEvent : Sequence->Notifies)
+					{
+						if (URelativeBodyBakeAnimNotify* BakedNotifyInfo = Cast<URelativeBodyBakeAnimNotify>(NotifyEvent.Notify))
+						{
+							MaxBlend = ActivePlayer.EffectiveBlendWeight;
+							MaxNotifyRecord = &ActivePlayer;
+						}
+						else if (URelativePropsBakeAnimNotify* PropInfo = Cast<URelativePropsBakeAnimNotify>(NotifyEvent.Notify))
+						{
+							MaxBlend = ActivePlayer.EffectiveBlendWeight;
+							MaxNotifyRecord = &ActivePlayer;
+						}
+					}
+				}
+			}
+		};
+	
+	// Find all the anim sequences (with sync groups) we updated this tick.
+	for (const TTuple<FName, FAnimGroupInstance>& SyncGroupPair : SyncGroupTickRecords)
+	{
+		ProcessTickRecords(SyncGroupPair.Value.ActivePlayers);
+	}
+	
+	// Find all the anim sequences (no sync groups) we updated this tick.
+	ProcessTickRecords(UngroupedTickRecords);
+	
+	float FrameTime = 0.0f;
+	UAnimSequence* AnimSeq = nullptr;
+	if (MaxNotifyRecord)
+	{
+		if (MaxNotifyRecord->DeltaTimeRecord->IsPreviousValid())
+		{
+			FrameTime = MaxNotifyRecord->DeltaTimeRecord->GetPrevious() + MaxNotifyRecord->DeltaTimeRecord->Delta;
+		}
+		else
+		{
+			FrameTime = MaxNotifyRecord->DeltaTimeRecord->Delta;
+		}
+		AnimSeq = Cast<UAnimSequence>(MaxNotifyRecord->SourceAsset);
+	}
+
+	UpdateAnimPlayhead(FrameTime);
+	UpdateAnimSeqData(AnimSeq);
+}
+
+void FRelativeIKCacheNotifyData::UpdateAnimPlayhead(float FrameTime)
+{
+	AnimSeqPlayHead = FrameTime;
+}
+
+void FRelativeIKCacheNotifyData::UpdateAnimSeqData(UAnimSequence* Sequence)
+{
+	if (Sequence == CacheSourceAnimSequence)
+	{
+		return;
+	}
+
+	ResetCacheNotifyInfo();
+	CacheSourceAnimSequence = Sequence;
+	
+	if (!Sequence)
+	{
+		return;
+	}
+
+	// TODO: This loop only really works w/ at most one of each notify
+	for (const FAnimNotifyEvent& NotifyEvent : CacheSourceAnimSequence->Notifies)
+	{
+		if (URelativeBodyBakeAnimNotify* BakedNotifyInfo = Cast<URelativeBodyBakeAnimNotify>(NotifyEvent.Notify))
+		{
+			UpdateCacheNotifyInfo(BakedNotifyInfo);
+		}
+		else if (URelativePropsBakeAnimNotify* PropInfo = Cast<URelativePropsBakeAnimNotify>(NotifyEvent.Notify))
+		{
+			UpdateCachePropNotifyInfo(PropInfo);
+		}
+	}
+	
+	// Set UID to Package+FName hash (index) of animseq
+	CachedUID = HashCombine(
+		GetTypeHash(Sequence->GetPackage()->GetFName()),
+		GetTypeHash(Sequence->GetFName()));
+}
+
+void FRelativeIKCacheNotifyData::ResetCacheNotifyInfo()
+{
+	CachedUID = 0;
+	SegmentStartTime = -1.0f;
+	SegmentEndTime = -1.0f;
+	CachedNotifyInfo = nullptr;
+	CachedPropNotifyInfo = nullptr;
+}
+
+void FRelativeIKCacheNotifyData::UpdateCacheNotifyInfo(URelativeBodyBakeAnimNotify* NotifyInfo)
+{
+	if (NotifyInfo->OffsetTransformsForBones.IsEmpty())
+	{
+		return;
+	}
+
+	if (!CachedNotifyInfo)
+	{
+		CachedNotifyInfo = NotifyInfo;
+	}
+	else
+	{
+		return;
+	}
+	
+	MeshSampleRate = 30.0f;
+	if (CachedNotifyInfo->BodyPairsSampleTime.Num() >= 2)
+	{
+		const float DeltaT = CachedNotifyInfo->BodyPairsSampleTime[1] - CachedNotifyInfo->BodyPairsSampleTime[0];
+		MeshSampleRate = FMath::RoundToFloat(1.0f / DeltaT);
+	}
+}
+
+void FRelativeIKCacheNotifyData::UpdateCachePropNotifyInfo(URelativePropsBakeAnimNotify* NotifyInfo)
+{
+	if (NotifyInfo->bPropsPairsIsParentDominates.IsEmpty())
+	{
+		return;
+	}
+	
+	if (!CachedPropNotifyInfo)
+	{
+		CachedPropNotifyInfo = NotifyInfo;
+	}
+	else
+	{
+		return;
+	}
+
+	PropSampleRate = 30.0f;
+	if (CachedPropNotifyInfo->PropsPairsSampleTime.Num() >= 2)
+	{
+		const float DeltaT = CachedPropNotifyInfo->PropsPairsSampleTime[1] - CachedPropNotifyInfo->PropsPairsSampleTime[0];
+		PropSampleRate = FMath::RoundToFloat(1.0f / DeltaT);
+	}
+}
+
+void FRelativeIKCacheNotifyData::SampleCompSpacePose(TArray<FTransform>& OutPose, const FBoneContainer& BoneContainer, const FReferenceSkeleton& RefSkel, double Time)
+{
+	FCompactPose CompactPose;
+	FBlendedCurve Curves;
+	UE::Anim::FStackAttributeContainer Attributes;
+	FAnimationPoseData PoseData(CompactPose, Curves, Attributes);
+	CompactPose.SetBoneContainer(&BoneContainer);
+	Curves.InitFrom(BoneContainer);
+
+	CacheSourceAnimSequence->GetAnimationPose(PoseData, FAnimExtractContext(Time, false));
+	PoseData.GetPose().CopyBonesTo(OutPose);
+
+	// Local → component space, parents guaranteed before children
+	for (int32 BoneIdx = 0; BoneIdx < OutPose.Num(); ++BoneIdx)
+	{
+		const int32 ParentIdx = RefSkel.GetParentIndex(BoneIdx);
+		if (ParentIdx != INDEX_NONE)
+		{
+			OutPose[BoneIdx] = OutPose[BoneIdx] * OutPose[ParentIdx];
+		}
+	}
+}
+
+void FRelativeIKCacheNotifyData::ComputePairBoneSpeeds(TArray<double>& OutFrameSpeeds, float Time, float SampleRate, int32 NumSamples, const TArray<FName>& PairBones)
+{
+	int32 NumBodyPairs = PairBones.Num();
+	OutFrameSpeeds.SetNumZeroed(NumBodyPairs);
+
+	if (!CacheSourceAnimSequence || PairBones.IsEmpty() || NumSamples <= 0)
+	{
+		return;
+	}
+
+	const USkeleton* Skel = CacheSourceAnimSequence->GetSkeleton();
+	if (!Skel)
+	{
+		return;
+	}
+
+	const FReferenceSkeleton& RefSkel = Skel->GetReferenceSkeleton();
+	const int32 NumBones = RefSkel.GetNum();
+	const float SeqLength = CacheSourceAnimSequence->GetPlayLength();
+	
+	const float dt = 1.0f / SampleRate;
+	const float TimeA = FMath::Clamp(Time - dt, 0.f, SeqLength);
+	const float TimeB = FMath::Clamp(Time + dt, 0.f, SeqLength);
+	const float ActualDt = FMath::Max(TimeB - TimeA, UE_SMALL_NUMBER);
+
+	// Same BoneContainer setup as PreviewPropOp
+	TArray<FBoneIndexType> BoneIndices;
+	BoneIndices.Reserve(NumBones);
+	for (FBoneIndexType BoneIdx = 0; BoneIdx < NumBones; ++BoneIdx)
+	{
+		BoneIndices.Add(BoneIdx);
+	}
+
+	FBoneContainer BoneContainer;
+	BoneContainer.InitializeTo(BoneIndices, UE::Anim::FCurveFilterSettings(UE::Anim::ECurveFilterMode::DisallowAll), *Skel);
+	BoneContainer.SetUseRAWData(false);
+
+	TArray<FTransform> PoseA;
+	TArray<FTransform> PoseB;
+	SampleCompSpacePose(PoseA, BoneContainer, RefSkel, TimeA);
+	SampleCompSpacePose(PoseB, BoneContainer, RefSkel, TimeB);
+
+	// Central-difference speed per node-edge
+	for (int32 Idx = 0; Idx < PairBones.Num(); ++Idx)
+	{
+		const int32 BoneIdx = RefSkel.FindBoneIndex(PairBones[Idx]);
+		if (!PoseA.IsValidIndex(BoneIdx))
+		{
+			continue;
+		}
+		
+		const FVector PosA = PoseA[BoneIdx].GetLocation();
+		const FVector PosB = PoseB[BoneIdx].GetLocation();
+		
+		OutFrameSpeeds[Idx] = (PosB - PosA).Length() / ActualDt;
+	}
+}
+
+TConstArrayView<FVector3f> FRelativeIKCacheNotifyData::ApplyTemporalSmoothing(float Time, float SampleRate, int32 SmoothRadius, int32 NumSamples, int32 NumBodies, const TArray<FVector3f>& PairLocalVerts, const TArray<double>& PairBoneSpeeds)
+{
+	if (NumSamples <= 0)
+	{
+		return {};
+	}
+	
+	int32 SampleIdx = FMath::Clamp(static_cast<int32>(Time * SampleRate), 0, NumSamples-1);
+	
+	// Adaptive smoothing is enabled
+	if (!PairBoneSpeeds.IsEmpty())
+	{
+		// TODO: Pretty dumb first-pass for adaptive smoothing (tune params, or improve in general)
+		// Should at least have pretty wide smoothing kernel on low-end
+		SmoothedPoints.SetNumUninitialized(NumBodies);
+		for (int BodyIdx = 0; BodyIdx < NumBodies; ++BodyIdx)
+		{
+			const int32 RadMax = 40;
+			const double VScale = 4.0;
+			double VRat = PairBoneSpeeds[BodyIdx] / VScale; 
+			
+			int32 Rad = static_cast<int32>(RadMax / (1.0 + VRat) + 0.5);
+			Rad = FMath::Clamp(Rad, 1, RadMax);
+			const int32 MinSmoothIdx = FMath::Max(SampleIdx - Rad, 0);
+			const int32 MaxSmoothIdx = FMath::Min(SampleIdx + Rad,NumSamples-1) ;
+			
+			SmoothedPoints[BodyIdx] = FVector3f::Zero();
+			float SumWeight = 0.0f;
+			for (int32 FrameIdx = MinSmoothIdx; FrameIdx <= MaxSmoothIdx; ++FrameIdx)
+			{
+				// Finite support Gaussian smoothing (could approximate w/ triangle or bake out smoothed data)
+				const float Sigma = 0.25f * static_cast<float>(Rad);
+				const float SmoothDist = static_cast<float>(FrameIdx) - Time * SampleRate;
+				const float SmoothWeight = FMath::Exp(-0.5f*(SmoothDist*SmoothDist) / (Sigma*Sigma));
+				SmoothedPoints[BodyIdx] += SmoothWeight * PairLocalVerts[NumBodies * FrameIdx + BodyIdx];
+				SumWeight += SmoothWeight;
+			}
+			SmoothedPoints[BodyIdx] /= SumWeight;
+		}
+		return SmoothedPoints;
+	}
+
+	// Testing temporal smoothing of local points
+	const int32 MinSmoothIdx = FMath::Max(SampleIdx - SmoothRadius, 0);
+	const int32 MaxSmoothIdx = FMath::Min(SampleIdx + SmoothRadius,NumSamples-1) ;
+	
+	if (SmoothRadius <= 0)
+	{
+		int32 SampleIdx2 = FMath::Clamp(SampleIdx+1, 0, NumSamples-1);
+		if (SampleIdx == SampleIdx2)
+		{
+			return {PairLocalVerts.GetData() + NumBodies * SampleIdx, NumBodies};
+		}
+		
+		float lambda = static_cast<float>(SampleIdx2) - Time * SampleRate;
+		SmoothedPoints.SetNumUninitialized(NumBodies);
+		for (int BodyIdx = 0; BodyIdx < NumBodies; ++BodyIdx)
+		{
+			SmoothedPoints[BodyIdx] = lambda * PairLocalVerts[NumBodies * SampleIdx + BodyIdx] + (1.f-lambda) * PairLocalVerts[NumBodies * SampleIdx2 + BodyIdx];
+		}
+		return SmoothedPoints;
+	}
+	
+	SmoothedPoints.SetNumUninitialized(NumBodies);
+	for (int BodyIdx = 0; BodyIdx < NumBodies; ++BodyIdx)
+	{
+		SmoothedPoints[BodyIdx] = FVector3f::Zero();
+		float SumWeight = 0.0f;
+		for (int32 FrameIdx = MinSmoothIdx; FrameIdx <= MaxSmoothIdx; ++FrameIdx)
+		{
+			// Finite support Gaussian smoothing (could approximate w/ triangle or bake out smoothed data)
+			const float Sigma = 0.25f * static_cast<float>(SmoothRadius);
+			const float SmoothDist = static_cast<float>(FrameIdx) - Time * SampleRate;
+			const float SmoothWeight = FMath::Exp(-0.5f*(SmoothDist*SmoothDist) / (Sigma*Sigma));
+			SmoothedPoints[BodyIdx] += SmoothWeight * PairLocalVerts[NumBodies * FrameIdx + BodyIdx];
+			SumWeight += SmoothWeight;
+		}
+		SmoothedPoints[BodyIdx] /= SumWeight;
+	}
+	return SmoothedPoints;
+}
+
+
+// --- FIKRetargetRelativeIKOpSettings Implementations ---
+
 const UClass* FIKRetargetRelativeIKOpSettings::GetControllerType() const
 {
 	return UIKRetargetRelativeIKController::StaticClass();
@@ -72,6 +541,8 @@ void FIKRetargetRelativeIKOpSettings::CopySettingsAtRuntime(const FIKRetargetOpS
 		this,
 		PropertiesToIgnore);
 }
+
+// --- FIKRetargetRelativeIKOp Implementations ---
 
 bool FIKRetargetRelativeIKOp::Initialize(
 	const FIKRetargetProcessor& InProcessor,
@@ -97,32 +568,28 @@ bool FIKRetargetRelativeIKOp::Initialize(
 		return false;
 	}
 	
-	TargetRelativeIKPhysicsAsset = Settings.TargetPhysicsAssetOverride;
-	TargetIntersectOpPhysicsAsset= Settings.TargetIntersectOpPhysicsAssetOverride;
-	if (!TargetRelativeIKPhysicsAsset)
+	TargetPhysicsAsset = Settings.TargetPhysicsAssetOverride;
+
+	if (!TargetPhysicsAsset)
 	{
 		InLog.LogWarning( FText::Format(
-		LOCTEXT("MissingTargetPhysicsAssets", "{0}: Target RelativeIK Physics Assets must be specified. "), FText::FromName(GetName())));
+		LOCTEXT("MissingPhysicsAssets", "{0}: Both Source and Target Physics Assets must be specified. "), FText::FromName(GetName())));
 		return false;
 	}
-	if (Settings.bEnableIntersectPushOut && !TargetIntersectOpPhysicsAsset)
-	{
-		TargetIntersectOpPhysicsAsset = TargetRelativeIKPhysicsAsset;
-		InLog.LogWarning( FText::Format(
-		LOCTEXT("MissingTargetIntersectOpPhysicsAssets", "{0}: Missing TargetIntersectOpPhysicsAsset Override, use TargetRelativeIKPhysicsAsset Override instead!"), FText::FromName(GetName())));
-	}
 
-	UpdateCacheBoneChains(InProcessor, ParentRigOp);
-	UpdateCacheSkelInfo(InSourceSkeleton, InTargetSkeleton);
+	InitializeBoneChainInfo(InProcessor, ParentRigOp);
+	InitializeSkelInfo(InSourceSkeleton, InTargetSkeleton);
 	
 	// Add all pin bones to the source/target skel lookup tables
 	InitializePinData(InProcessor);
 	
-	InitializeIntersectionData(InProcessor);
-
-	// Force update cache info if new anim montage found
-	MontageInstance = nullptr;
-	CacheSourceAnimSequence = nullptr;
+	// TODO: Remove old cache data
+	ResetCacheNotifyData();
+	
+	// TODO: Possibly put this in general reset function
+	// Force delta-data reset on reinit
+	NodeDeltaData.Reset();
+	bPropDampingInitialized = false;
 	
 	bIsInitialized = true;
 	return bIsInitialized;
@@ -143,126 +610,99 @@ void FIKRetargetRelativeIKOp::Run(
 		return;
 	}
 	
-	if (!bIsInitialized || !CacheSourceAnimSequence || AnimSeqPlayHead < 0.0f)
+	if (!bIsInitialized)
 	{
 		return;
 	}
+	
+	// Initialize pose overlay per-frame
+	TargetPoseOverlay.Reset(OutTargetGlobalPose);
+	// Clear target container
+	RelativeIKTargetContainer.Reset(0);
+	
+	// TODO: Remove old cache data
+	LoadAttribsFromNotifyData();
+	if (AttributeFrameData.LocalPairPts.IsEmpty())
+	{
+		return;
+	}
+	
+	// Reset Frame bone constraints
+	FrameBoneConstraints.Reset();
+	
+	SetupNodeRuntimeData(InProcessor, InSourceGlobalPose, TargetPoseOverlay);
+	SetupRelativeIKTargets(InProcessor);
+	// TODO: 
+	SetupNodeDeltaData(InSourceGlobalPose);
 	
 	// TODO: Figure out how to move these out of processing functions?
 	FDebugRelativeIKDrawInfo LocalDebugInfo;
 	TArray<FDebugRelativeTargetPairSpace> LocalTargetPairSpaces;
-
-	int32 NumMeshPairs = (CachedNotifyInfo) ? CachedNotifyInfo->bBodyPairsIsParentDominates.Num() : 0;
-	int32 NumPropPairs = (CachedPropNotifyInfo) ? CachedPropNotifyInfo->bPropsPairsIsParentDominates.Num() : 0;
-	int32 TotalPairs = NumMeshPairs + NumPropPairs;
-	
-	int32 NumMeshBodies = (CachedNotifyInfo) ? CachedNotifyInfo->BodyPairs.Num() : 0;
-	int32 NumPropBones = (CachedPropNotifyInfo) ? CachedPropNotifyInfo->PropsPairs.Num() : 0;
-	int32 TotalBodies = NumMeshBodies + NumPropBones;
-
-	if ( TotalBodies == 0 )
-	{
-		return;
-	}
 	
 #if WITH_EDITOR
-	LocalDebugInfo.SourcePairVerts.Reserve(TotalPairs);
-	LocalDebugInfo.TargetPairVerts.Reserve(TotalPairs);
-	
-	LocalTargetPairSpaces.SetNumZeroed(TotalBodies);
+	LocalDebugInfo.SourcePairVerts.Reserve(AttributeGraphData.Edges.Num());
+	LocalDebugInfo.TargetPairVerts.Reserve(AttributeGraphData.Edges.Num());
+	LocalDebugInfo.TargetGoals.Reserve(RelativeIKTargetContainer.NumTargets());
+	LocalDebugInfo.PairRetargetInfo.SetNumZeroed(AttributeGraphData.EdgeNodes.Num());
 #endif //WITH_EDITOR
 	
 	FIKRigGoalContainer& GoalContainer = InProcessor.GetIKRigGoalContainer();
 	TArray<FIKRigGoal>& IKGoals = GoalContainer.GetGoalArray();
 
-	// Copy/cache (pin) prop bones in target using pin bone settings
-	CachePinBoneTransforms(InProcessor, InSourceGlobalPose, OutTargetGlobalPose);
+	// Setup pinned prop bones in target using pin bone settings
+	PreupdateTargetPins(InProcessor, InSourceGlobalPose, TargetPoseOverlay);
 	
-	// Get Array of bones we may amplify weight on
-	TArray<FName> AmplifyBones;
-	if (Settings.bApplyImportanceWeighting)
-	{
-		AmplifyBones.Reset(IKGoals.Num() + Settings.PinPropBones.Num());
-		for (const FIKRigGoal& Goal : IKGoals)
-		{
-			AmplifyBones.Add(Goal.BoneName);
-		}
-	}
-
-	// TODO: Should we just use initial chain lengths?
-	CacheChainLengthMap.Reset();
-	// Remove previous frame cache chain start data
-	CacheChainStartMap.Reset();
-
+	// Compute retarget local space pairs
 	const double SourceScale = InProcessor.GetSourceScaleFactor();
-	if (CachedNotifyInfo)
-	{
-		int32 NumMeshSamples = CachedNotifyInfo->NumSamples;
-		TConstArrayView<FVector3f> FramePointView = ApplyTemporalSmoothing(AnimSeqPlayHead, MeshSampleRate, NumMeshSamples, NumMeshBodies, CachedNotifyInfo->BodyPairsLocalReference);
-		ComputeFramePairSpaces(SourceScale, InSourceGlobalPose, OutTargetGlobalPose, CacheMeshPairOffset, FramePointView, LocalDebugInfo, LocalTargetPairSpaces);
-	}
-
-	if (CachedPropNotifyInfo)
-	{
-		int32 NumPropSamples = CachedPropNotifyInfo->NumSamples;
-		TConstArrayView<FVector3f> FramePropView = ApplyTemporalSmoothing(AnimSeqPlayHead, PropSampleRate, NumPropSamples, NumPropBones, CachedPropNotifyInfo->PropsPairsLocalReference);
-		ComputeFramePropSpaces(SourceScale, AmplifyBones, InSourceGlobalPose, OutTargetGlobalPose, CachePropPairOffset, FramePropView, LocalDebugInfo, LocalTargetPairSpaces);
-	}
+	ComputeFramePairConstraints(SourceScale, InSourceGlobalPose, TargetPoseOverlay, LocalDebugInfo);
 	
 	if (Settings.bApplyImportanceWeighting)
 	{
 		AmplifyImportanceWeights();
 	}
 	
-	LocalDebugInfo.TargetGoals.Reserve(CacheSourceBodyEffectVertIdx.Num());
+	// // TODO: Potentially move this earlier to actually solve from ik goal locations
+	// // Setup up pose overlay for ik goal bones (using blended positions)
+	// PreupdateTargetOverlayTransforms(TargetPoseOverlay);
 	
-	// Update bone goals to relative IK positions
-	if (Settings.bMultiBoneSolve)
+	// Setup velocities for solver (prop damping)
+	TArray<FVector> Velocity;
+	Velocity.SetNumZeroed(NodeRuntimeData.Num());
+	for (int32 NodeIdx=0; NodeIdx<NodeRuntimeData.Num(); ++NodeIdx)
 	{
-		if (Settings.bSolveWithPropScale)
+		int32 SourceBoneIdx = NodeRuntimeData[NodeIdx].SourceSkelIndex;
+		if (!InSourceGlobalPose.IsValidIndex(SourceBoneIdx))
 		{
-			ApplyMatrixBodyPairTargetsWithPropScale(IKGoals, OutTargetGlobalPose, LocalDebugInfo, LocalTargetPairSpaces);
+			continue;
 		}
-		else
-		{
-			ApplyMatrixBodyPairTargets(IKGoals, OutTargetGlobalPose, LocalDebugInfo, LocalTargetPairSpaces);
-		}
+		
+		const FVector BoneLoc = InSourceGlobalPose[SourceBoneIdx].GetLocation();
+		const FVector BoneDelta = BoneLoc - NodeDeltaData[NodeIdx].PrevSourceLocation;
+		// Velocity[NodeIdx] = (!FMath::IsNearlyZero(InDeltaTime)) ? BoneDelta / InDeltaTime : FVector::ZeroVector;
+		Velocity[NodeIdx] = BoneDelta;
+		// Update pos for next frame here
+		NodeDeltaData[NodeIdx].PrevSourceLocation = BoneLoc;
 	}
-	else
+	
+	// Update ik goals from pose overlay data (pure copy)
+	if (!Settings.bDryRun || !Settings.bDebugDraw)
 	{
-		ApplyAverageBodyPairTargets(IKGoals, OutTargetGlobalPose, LocalDebugInfo, LocalTargetPairSpaces);
+		// Update bone goals to relative IK positions
+    	TArray<FRelativeIKSolveResult> SolveResults;
+    	SolveCoupledPairConstraints(SolveResults, Velocity, InDeltaTime);
+    	ApplyDeltas(TargetPoseOverlay, SolveResults);
+    	
+    	if (Settings.bEnableIntersectPushOut)
+    	{
+    		// Apply pushout (stores in pose overlay)
+    		IntersectPushOut(TargetPoseOverlay, InProcessor, LocalDebugInfo);
+    	}
+    	
+		UpdateIKGoalTargets(IKGoals, TargetPoseOverlay);
 	}
 
-	if (Settings.bEnableIntersectPushOut)
-	{
-		ApplyIntersectPushOut(IKGoals, OutTargetGlobalPose, LocalDebugInfo);
-	}
 #if WITH_EDITOR
-	LocalDebugInfo.TargetDomainBones.Reset(CacheSourceEffectBones.Num());
-	for (int PairIdx=0; PairIdx<NumMeshPairs; PairIdx++)
-	{
-		if(CachedNotifyInfo->bBodyPairsIsParentDominates[PairIdx])
-		{
-			FName DomainBody = ApplyBodyMap(CachedNotifyInfo->BodyPairs[2*PairIdx]);
-			if (!LocalDebugInfo.TargetDomainBones.Contains(DomainBody))
-			{
-				LocalDebugInfo.TargetDomainBones.Add(DomainBody);
-			}
-		}
-	}
-	for (int PairIdx=0; PairIdx<NumPropPairs; PairIdx++)
-	{
-		if(CachedPropNotifyInfo->bPropsPairsIsParentDominates[PairIdx])
-		{
-			FName DomainBody = ApplyBodyMap(CachedPropNotifyInfo->PropsPairs[2*PairIdx+1]);
-			if (!LocalDebugInfo.TargetDomainBones.Contains(DomainBody))
-			{
-				LocalDebugInfo.TargetDomainBones.Add(DomainBody);
-			}
-		}
-	}
-	
-	UpdateDebugInfo(SourceScale, InSourceGlobalPose, OutTargetGlobalPose, LocalDebugInfo);
+	UpdateDebugInfo(SourceScale, InProcessor, InSourceGlobalPose, TargetPoseOverlay, LocalDebugInfo);
 #endif
 }
 
@@ -277,434 +717,345 @@ void FIKRetargetRelativeIKOp::RunAfterParent(
 		return;
 	}
 	
-	for (const FRelativeIKPinBoneData& PinData : CachePinBoneData)
+	for (const FRelativeIKPinBoneData& PinData : PinBoneData)
 	{
-		FName SourcePinBone = PinData.SourceBone;
 		FName TargetPinBone = PinData.TargetBone;
-		if (!CacheSourceSkelIndices.Contains(SourcePinBone) || !CacheTargetSkelIndices.Contains(TargetPinBone))
-		{
-			continue;
-		}
+		int32 TargetBoneIdx = PinData.TargetBoneIndex;
 		
-		int32 TargetBoneIdx = CacheTargetSkelIndices[TargetPinBone];
-		int32 CachePropIdx = CachePinSourcePropBones.Find(SourcePinBone);
-		if (CachePinTargetPropTransforms.IsValidIndex(CachePropIdx))
+		bool bDryRun = Settings.bDryRun && Settings.bDebugDraw;
+		
+		int32 TargetIdx = RelativeIKTargetContainer.FindTargetByBone(TargetPinBone);
+		if (!bDryRun && TargetIdx != INDEX_NONE)
 		{
-			OutTargetGlobalPose[TargetBoneIdx] = CachePinTargetPropTransforms[CachePropIdx];
+			int32 NodeIdx = RelativeIKTargetContainer.GetNodeIndex(TargetIdx);
+			double AttachScale = NodeDeltaData[NodeIdx].PrevAttachScale;
+			FTransform PinTfm = TargetPoseOverlay[TargetBoneIdx];
+			PinTfm.SetScale3D(FVector(AttachScale));
+			OutTargetGlobalPose[TargetBoneIdx] = PinTfm;
 		}
 		else
 		{
 			OutTargetGlobalPose[TargetBoneIdx] = ComputePinBoneTransform(PinData, InProcessor, InSourceGlobalPose, OutTargetGlobalPose);
-			OutTargetGlobalPose[TargetBoneIdx].SetScale3D(FVector(PinData.PropScalar));
 		}
 	}
 }
 
-void FIKRetargetRelativeIKOp::ComputeFramePairSpaces(
-	double SourceScale,
-	const TArray<FTransform>& SourcePose,
-	const TArray<FTransform>& TargetPose,
-	int32 PairOffset,
-	TConstArrayView<FVector3f> FramePointView,
-	FDebugRelativeIKDrawInfo& DebugInfo,
-	TArray<FDebugRelativeTargetPairSpace>& DebugPairSpaces)
+void FIKRetargetRelativeIKOp::AnimGraphPreUpdateMainThread(
+	USkeletalMeshComponent& SourceMeshComponent,
+	USkeletalMeshComponent& TargetMeshComponent)
 {
-	int32 PairCount = CachedNotifyInfo->bBodyPairsIsParentDominates.Num();
-	const double InvSourceScale = (Settings.bIgnoreSourceScale) ? 1.0 / SourceScale : 1.0;
-	
-	const double RetargetContactAlpha = FMath::Clamp(Settings.RetargetContactAlpha, 0.0, 1.0);
-	const double RetargetSpringAlpha = FMath::Clamp(Settings.RetargetSpringAlpha, 0.0, 1.0);
-	// Get pair target body verts and weights
-	for (int PairIdx = 0; PairIdx < PairCount; ++PairIdx)
-	{
-		// TODO: Allow selecting a subset of body pairs in retargeter
-		const int32 OutPairIdx = PairIdx + PairOffset;
-		FrameBoneConstraints[2*OutPairIdx].Reset();
-		FrameBoneConstraints[2*OutPairIdx+1].Reset();
-		
-		FName SourcePrimaryBone = CachedNotifyInfo->BodyPairs[2*PairIdx];
-		FName SourceOtherBone = CachedNotifyInfo->BodyPairs[2*PairIdx + 1];
-
-		FName TargetPrimaryBone = ApplyBodyMap(SourcePrimaryBone);
-		FName TargetOtherBone = ApplyBodyMap(SourceOtherBone);
-
-		if (TargetPrimaryBone == NAME_None || TargetOtherBone == NAME_None)
-		{
-			continue;
-		}
-
-		if (!CacheSourceSkelIndices.Contains(SourcePrimaryBone) || !CacheSourceSkelIndices.Contains(SourceOtherBone))
-		{
-			continue;
-		}
-
-		if (!CacheTargetSkelIndices.Contains(TargetPrimaryBone) || !CacheTargetSkelIndices.Contains(TargetOtherBone))
-		{
-			continue;
-		}
-
-		if (!HasBoneDelta(TargetPrimaryBone) || !HasBoneDelta(TargetOtherBone))
-		{
-			continue;
-		}
-
-		bool bPrimaryMovable = CachedNotifyInfo->bBodyPairsIsParentDominates[PairIdx];
-
-		int32 SourcePrimaryPoseIdx = CacheSourceSkelIndices[SourcePrimaryBone];
-		int32 SourceOtherPoseIdx = CacheSourceSkelIndices[SourceOtherBone];
-		
-		// Compute source transforms and source-space vertex distance
-		// const FVector3f& LocalPrimaryVert = CachedNotifyInfo->BodyPairsLocalReference[FramePairIdx + 2*PairIdx];
-		// const FVector3f& LocalOtherVert = CachedNotifyInfo->BodyPairsLocalReference[FramePairIdx + 2*PairIdx + 1];
-		FVector SourceBoneBakePrimaryV(FramePointView[2*PairIdx]);
-		FVector SourceBoneBakeOtherV(FramePointView[2*PairIdx+1]);
-
-		FBodyTransform SourcePrimaryTfm;
-		FBodyTransform SourceOtherTfm;
-		ComputeSourceBodyTransform(SourcePrimaryTfm, SourcePrimaryBone, SourcePose[SourcePrimaryPoseIdx], SourceScale);
-		ComputeSourceBodyTransform(SourceOtherTfm, SourceOtherBone, SourcePose[SourceOtherPoseIdx], SourceScale);
-
-		FVector SourcePrimaryCompV = ApplyBodyTransform(SourcePrimaryTfm, SourceBoneBakePrimaryV);
-		FVector SourceOtherCompV = ApplyBodyTransform(SourceOtherTfm, SourceBoneBakeOtherV);
-
-		// Rescale components for distance checks if "Ignore sources scale" is on
-		// NOTE: This works because we don't need absolute coordinates (just distance).
-		//       If absolute coords needed then must properly account for scale pivot
-		FVector RescaleSourcePrimaryV = InvSourceScale * SourcePrimaryCompV;
-		FVector RescaleSourceOtherV = InvSourceScale * SourceOtherCompV;
-		
-		double SourceVDist = FVector::Distance(RescaleSourcePrimaryV, RescaleSourceOtherV);
-		double LinearWeight = FMath::Clamp(1.0 - (SourceVDist / Settings.DistanceThreshold), 0.0, 1.0);
-		double Weight = GetDistanceWeight(Settings.DistanceWeightMode, SourceVDist, Settings.DistanceThreshold, Settings.DistHalfPointLambda);
-
-		// Compute Source pair verts as represented in alternate pair body primary(_P) or other(_O) local bake space
-		FVector SourcePrimaryV_O = InverseBodyTransform(SourceOtherTfm, SourcePrimaryCompV);
-		FVector SourceOtherV_P = InverseBodyTransform(SourcePrimaryTfm, SourceOtherCompV);
-		
-		//---------------------------------
-		// Get verts retargeted using physics body oriented scale
-		int32 TargetPrimaryPoseIdx = CacheTargetSkelIndices[TargetPrimaryBone];
-		int32 TargetOtherPoseIdx = CacheTargetSkelIndices[TargetOtherBone];
-
-		FBodyTransform TargetPrimaryTfm;
-		FBodyTransform TargetOtherTfm;
-		ComputeTargetBodyTransform(TargetPrimaryTfm, TargetPrimaryBone, TargetPose[TargetPrimaryPoseIdx]);
-		ComputeTargetBodyTransform(TargetOtherTfm, TargetOtherBone, TargetPose[TargetOtherPoseIdx]);
-
-		// Compute "primary" body vert represented in component space relative to primary (_P) and other (_O) bodies
-		FVector TargetPrimaryCompV_P = ApplyBodyTransform(TargetPrimaryTfm, SourceBoneBakePrimaryV);
-		FVector TargetPrimaryCompV_O = ApplyBodyTransform(TargetOtherTfm, SourcePrimaryV_O);
-
-		// Compute "other" body vert represented in component space relative to primary (_P) and other (_O) bodies
-		FVector TargetOtherCompV_O = ApplyBodyTransform(TargetOtherTfm, SourceBoneBakeOtherV);
-		FVector TargetOtherCompV_P = ApplyBodyTransform(TargetPrimaryTfm, SourceOtherV_P);
-		
-		// These are the target midpoint positions used for spring constraints in PhysicalIK
-		FVector TargetSpring_P = FMath::Lerp(TargetPrimaryCompV_P,TargetOtherCompV_P, RetargetSpringAlpha);
-		FVector TargetSpring_O = FMath::Lerp(TargetPrimaryCompV_O, TargetOtherCompV_O, RetargetSpringAlpha);
-
-		// Offset vector (Other -> Primary) to Lerp for dist alpha
-		FVector TargetOffsetVec = TargetSpring_P - TargetSpring_O;
-
-		FVector TargetPrimaryBoneLoc = TargetPose[TargetPrimaryPoseIdx].GetLocation();
-		FVector TargetOtherBoneLoc = TargetPose[TargetOtherPoseIdx].GetLocation();
-	
-		FDoubleInterval FeasibleRange_O(0.0, 1.0);
-		FDoubleInterval FeasibleRange_P(0.0, 1.0);
-		UpdateCacheChainInfo(TargetPose, TargetOtherBone);
-		UpdateCacheChainInfo(TargetPose, TargetPrimaryBone);
-		ComputeFeasibilityRange(FeasibleRange_O, TargetOtherBone, TargetOtherBoneLoc, TargetOffsetVec);
-		if (bPrimaryMovable)
-		{
-			ComputeFeasibilityRange(FeasibleRange_P, TargetPrimaryBone, TargetPrimaryBoneLoc, -TargetOffsetVec);
-		}
-
-		double ContactBlendWeight = (Settings.bBidirectionalDistanceContactBlend) ? LinearWeight : 0.5;
-		double FeasibilityWeight_O = FMath::Lerp(FeasibleRange_O.Min, FeasibleRange_O.Max, ContactBlendWeight);
-		double FeasibilityWeight_P = FMath::Lerp(FeasibleRange_P.Min, FeasibleRange_P.Max, ContactBlendWeight);
-		FVector WeightedTargetOffset_O = TargetOffsetVec * (Settings.bMultiBoneSolve? 0.5*(FeasibilityWeight_O+FeasibilityWeight_P): FeasibilityWeight_O);
-		FVector WeightedTargetOffset_P = -TargetOffsetVec * (Settings.bMultiBoneSolve? 0.5*(FeasibilityWeight_O+FeasibilityWeight_P): FeasibilityWeight_P);
-		
-		FrameBoneConstraints[2*OutPairIdx].ContactOffset = TargetSpring_P-TargetPrimaryBoneLoc;
-		FrameBoneConstraints[2*OutPairIdx+1].ContactOffset = TargetSpring_O-TargetOtherBoneLoc;
-		FrameBoneConstraints[2*OutPairIdx].Offset = WeightedTargetOffset_P;
-		FrameBoneConstraints[2*OutPairIdx+1].Offset = WeightedTargetOffset_O;
-		FrameBoneConstraints[2*OutPairIdx].FeasibilityWeight = FeasibilityWeight_P;
-		FrameBoneConstraints[2*OutPairIdx+1].FeasibilityWeight = FeasibilityWeight_O;
-		FrameBoneConstraints[2*OutPairIdx].Weight = Weight;
-		FrameBoneConstraints[2*OutPairIdx+1].Weight = Weight;
-		FrameBoneConstraints[2*OutPairIdx].SourceDist = SourceVDist;
-		FrameBoneConstraints[2*OutPairIdx+1].SourceDist = SourceVDist;
-		
-#if WITH_EDITOR
-		// Debug draw verts
-		if (Settings.bDebugDraw)
-		{
-			DebugInfo.SourcePairVerts.Add({SourcePrimaryCompV, SourceOtherCompV, false, FVector::ZeroVector, FVector::ZeroVector, Weight});
-			if (Settings.DebugFullRetargetPairBones.Contains(TargetPrimaryBone))
-			{
-				DebugInfo.TargetPairVerts.Add({TargetPrimaryCompV_P, TargetOtherCompV_O, true,TargetOtherCompV_P, TargetPrimaryCompV_O, Weight});
-			}
-			else
-			{
-				DebugInfo.TargetPairVerts.Add({TargetPrimaryCompV_P, TargetOtherCompV_O, false, FVector::ZeroVector, FVector::ZeroVector, Weight});
-			}
-			
-			DebugPairSpaces[2*OutPairIdx] = FDebugRelativeTargetPairSpace{TargetPrimaryCompV_P, TargetPrimaryCompV_P-TargetOffsetVec, FeasibilityWeight_P, FeasibleRange_P};
-			DebugPairSpaces[2*OutPairIdx+1] = FDebugRelativeTargetPairSpace{TargetOtherCompV_O, TargetOtherCompV_O+TargetOffsetVec, FeasibilityWeight_O, FeasibleRange_O};
-		}
-#endif //WITH_EDITOR
-	}
-}
-
-void FIKRetargetRelativeIKOp::ComputeFramePropSpaces(
-	double SourceScale,
-	const TArray<FName>& AmplifyBones,
-	const TArray<FTransform>& SourcePose,
-	const TArray<FTransform>& TargetPose,
-	int32 PairOffset,
-	TConstArrayView<FVector3f> FramePointView,
-	FDebugRelativeIKDrawInfo& DebugInfo,
-	TArray<FDebugRelativeTargetPairSpace>& DebugPairSpaces)
-{
-	int32 PairCount = CachedPropNotifyInfo->bPropsPairsIsParentDominates.Num();
-	if (PairCount <= 0)
+	// TODO: See if we should disable preupdate calls at the processor level?
+	if (!IsEnabled() || !bIsInitialized)
 	{
 		return;
 	}
-
-	FTransform SourceScaleTfm(FQuat::Identity, FVector::ZeroVector, FVector(SourceScale));
-	const double InvSourceScale = (Settings.bIgnoreSourceScale) ? 1.0 / SourceScale : 1.0;
 	
-	const double RetargetContactAlpha = FMath::Clamp(Settings.RetargetContactAlpha, 0.0, 1.0);
-	const double RetargetSpringAlpha = FMath::Clamp(Settings.RetargetSpringAlpha, 0.0, 1.0);
-	// Get pair target body verts and weights
-	for (int PairIdx = 0; PairIdx < PairCount; ++PairIdx)
+	CacheNotifyData.AnimGraphPreUpdate(SourceMeshComponent, TargetMeshComponent);
+}
+
+void FIKRetargetRelativeIKOp::ComputeFramePairConstraints(
+	double SourceScale,
+	const TArray<FTransform>& SourcePose,
+	const FPoseOverlay& OutPoseOverlay,
+	FDebugRelativeIKDrawInfo& DebugInfo)
+{
+	const double InvSourceScale = (Settings.bIgnoreSourceScale) ? 1.0 / SourceScale : 1.0;
+	// TODO: Potentially use target effects rather than all pairs to reduce computations
+	
+	// TODO: Run this at start of Run() instead?
+	// Clear all pair data
+	FrameBoneConstraints.SetNum(AttributeGraphData.EdgeNodes.Num());
+	for (FRelativeIKFrameBoneConstraint& PairData : FrameBoneConstraints)
 	{
-		const int32 OutPairIdx = PairIdx + PairOffset;
-		FrameBoneConstraints[2*OutPairIdx].Reset();
-		FrameBoneConstraints[2*OutPairIdx+1].Reset();
+		PairData.Weight = 0.0;
+		PairData.FeasibilityWeight = 0.0;
+		PairData.SourceDist = -1.0;
+		PairData.bAmplifyCloseWeight = false;
+		PairData.WeightVec = FVector::ZeroVector;
+		PairData.Radial = FVector::ZeroVector;
+		PairData.Offset = FVector::ZeroVector;
+	}
+	
+	int32 NumEdge = AttributeGraphData.Edges.Num();
+	for (int32 EdgeIdx = 0; EdgeIdx < NumEdge; ++EdgeIdx)
+	{
+		int32 NodeIdxA = AttributeGraphData.EdgeNodes[2*EdgeIdx+0].NodeIndex;
+		int32 NodeIdxB = AttributeGraphData.EdgeNodes[2*EdgeIdx+1].NodeIndex;
 		
-		FName SourcePropBone = CachedPropNotifyInfo->PropsPairs[2 * PairIdx];
-		FName TargetPropBone = ApplyBodyMap(SourcePropBone);
-		FName SourceBodyBone = CachedPropNotifyInfo->PropsPairs[2*PairIdx + 1];
-		FName TargetBodyBone = ApplyBodyMap(SourceBodyBone);
-
-		if (TargetPropBone == NAME_None || !CacheSourceSkelIndices.Contains(SourcePropBone) || !CacheTargetSkelIndices.Contains(TargetPropBone) )
-		{
-			continue;
-		}
-
-		if (SourceBodyBone==FName("Floor"))
-		{
-			int32 PinPropIdx = CachePinSourcePropBones.Find(SourcePropBone);
-			if (PinPropIdx == INDEX_NONE)
-			{
-				continue;
-			}
-			
-			int32 SourcePropPoseIdx = CacheSourceSkelIndices[SourcePropBone];
-			int32 TargetPropPoseIdx = CacheTargetSkelIndices[TargetPropBone];
-			
-			FTransform SourcePropTfm = SourceScaleTfm * SourcePose[SourcePropPoseIdx];
-			FTransform TargetPropBoneDelta = GetTargetBoneDelta(TargetPropBone);
-			FTransform TargetPropTfm = TargetPropBoneDelta * TargetPose[TargetPropPoseIdx];
-			
-			FVector SourcePropBakeZMin(FramePointView[2*PairIdx]);
-			FVector SourcePropBakeZMax(FramePointView[2*PairIdx+1]);
-
-			FVector SourcePropCompZMin = SourcePropTfm.TransformPosition(SourcePropBakeZMin);
-			FVector SourcePropCompZMax = SourcePropTfm.TransformPosition(SourcePropBakeZMax);
-
-			FVector TargetPropCompZMin = TargetPropTfm.TransformPosition(SourcePropBakeZMin);
-			FVector TargetPropCompZMax = TargetPropTfm.TransformPosition(SourcePropBakeZMax);
-			
-			// Rescale components for distance checks if "Ignore sources scale" is on
-			// NOTE: This works because we don't need absolute coordinates (just distance).
-			//       If absolute coords needed then must properly account for scale pivot
-			FVector RescaleSourcePropZMin = InvSourceScale * SourcePropCompZMin;
-			FVector RescaleSourcePropZMax = InvSourceScale * SourcePropCompZMax;
-			double SourceZDist = RescaleSourcePropZMin.Z;
-			double SourceWeight = GetDistanceWeight(Settings.DistanceWeightMode, SourceZDist, Settings.FloorThreshold, Settings.DistHalfPointLambda);
-			double TargetZDist = TargetPropCompZMin.Z;
-			double TargetWeight = GetDistanceWeight(Settings.DistanceWeightMode, TargetZDist, Settings.FloorThreshold, Settings.DistHalfPointLambda);
-			
-			// Offset vector (Prop -> Floor) to Lerp for dist alpha
-			double FloorOffsetZMin = Settings.DistHalfPointLambda*Settings.FloorThreshold-TargetPropCompZMin.Z;
-			FVector TargetOffsetZMin = SourcePropCompZMin - TargetPropCompZMin;
-			FVector TargetOffsetZMax = SourcePropCompZMax - TargetPropCompZMax;
-			double Weight = Settings.FloorConstraintScalar*(SourceWeight*SourceWeight + (1-SourceWeight)*TargetWeight);
-
-			FrameBoneConstraints[2*OutPairIdx].ConstraintType = ERelativeIKFrameBoneConstraintType::Z;
-			FrameBoneConstraints[2*OutPairIdx+1].ConstraintType = ERelativeIKFrameBoneConstraintType::Z;
-			FrameBoneConstraints[2*OutPairIdx].ContactOffset = {0,0,(TargetPropCompZMin.Z - TargetPose[TargetPropPoseIdx].GetLocation().Z)};
-			FrameBoneConstraints[2*OutPairIdx+1].ContactOffset = {0,0,(TargetPropCompZMax.Z - TargetPose[TargetPropPoseIdx].GetLocation().Z)};
-			FrameBoneConstraints[2*OutPairIdx].Offset = {0,0,SourceWeight*TargetOffsetZMin.Z + (1-SourceWeight)*FloorOffsetZMin};
-			FrameBoneConstraints[2*OutPairIdx+1].Offset = {0,0,SourceWeight*TargetOffsetZMax.Z + (1-SourceWeight)*FloorOffsetZMin};
-			FrameBoneConstraints[2*OutPairIdx].Weight = Weight;
-			FrameBoneConstraints[2*OutPairIdx+1].Weight = Weight;
-			FrameBoneConstraints[2*OutPairIdx].SourceDist = SourceZDist;
-			FrameBoneConstraints[2*OutPairIdx+1].SourceDist = SourceZDist;
-
-#if WITH_EDITOR
-			// Debug draw verts
-			if (Settings.bDebugDraw)
-			{
-				FVector SourceFloorZMin = SourcePropCompZMin;
-				SourceFloorZMin.Z = 0;
-				FVector TargetFloorZMin = TargetPropCompZMin;
-				TargetFloorZMin.Z = 0;
-				
-				DebugInfo.SourcePairVerts.Add({SourcePropCompZMin, SourceFloorZMin, false, FVector::ZeroVector, FVector::ZeroVector, Weight});
-				DebugInfo.TargetPairVerts.Add({TargetPropCompZMin, TargetFloorZMin, false, FVector::ZeroVector, FVector::ZeroVector, Weight});
-			}
-#endif //WITH_EDITOR
-			continue;
-		}
+		const double AttachScaleA = NodeDeltaData[NodeIdxA].PrevAttachScale;
+		const double AttachScaleB = NodeDeltaData[NodeIdxB].PrevAttachScale;
 		
-		if (TargetBodyBone == NAME_None || !CacheSourceSkelIndices.Contains(SourceBodyBone) || !CacheTargetSkelIndices.Contains(TargetBodyBone))
-		{
-			continue;
-		}
-
-		if (!HasBoneDelta(TargetPropBone) || !HasBoneDelta(TargetBodyBone))
+		bool bIsFloorConstraint = (AttributeGraphData.Nodes[NodeIdxB].BoneName == FName("Floor"));
+		
+		// Should never hit this scenario, but early out in case we do
+		if (AttributeGraphData.Nodes[NodeIdxA].bIsFixed && AttributeGraphData.Nodes[NodeIdxB].bIsFixed)
 		{
 			continue;
 		}
 		
-		// Potentially amplify weight of this pair by total relative weight
-		bool bAmplify = AmplifyBones.Contains(TargetBodyBone);
+		// TODO: Allow selecting a subset of body pairs in retargeter
 		
-		int32 SourcePropPoseIdx = CacheSourceSkelIndices[SourcePropBone];
-		int32 SourceBodyPoseIdx = CacheSourceSkelIndices[SourceBodyBone];
+		int32 SourceBoneIdxA = NodeRuntimeData[NodeIdxA].SourceSkelIndex; 
+		int32 SourceBoneIdxB = NodeRuntimeData[NodeIdxB].SourceSkelIndex;
+		
+		if (SourceBoneIdxA == INDEX_NONE || SourceBoneIdxB == INDEX_NONE)
+		{
+			continue;
+		}
+		
+		// Get valid transforms for bones (can have "global" bone => identity transform)
+		const FTransform SourceBoneTfmA = SourcePose.IsValidIndex(SourceBoneIdxA) ? SourcePose[SourceBoneIdxA] : FTransform::Identity;
+		const FTransform SourceBoneTfmB = SourcePose.IsValidIndex(SourceBoneIdxB) ? SourcePose[SourceBoneIdxB] : FTransform::Identity;
+		
+		int32 TargetBoneIdxA = NodeRuntimeData[NodeIdxA].TargetSkelIndex;
+		int32 TargetBoneIdxB = NodeRuntimeData[NodeIdxB].TargetSkelIndex;
+		
+		if (TargetBoneIdxA == INDEX_NONE || TargetBoneIdxB == INDEX_NONE)
+		{
+			continue;
+		}
+		
+		// Allow amplify for non-fixed attach/target pairs
+		bool bAmplifyPair = (!AttributeGraphData.Nodes[NodeIdxA].bIsFixed && !AttributeGraphData.Nodes[NodeIdxB].bIsFixed)
+							&& (AttributeGraphData.Nodes[NodeIdxA].bAttachBone || AttributeGraphData.Nodes[NodeIdxB].bAttachBone);
+		
+		// TODO: Properly handle constraint types here
+		ERelativeIKNodeConstraintType ConstraintType = AttributeGraphData.Edges[EdgeIdx].ConstraintType;
+		FVector PlaneNormalB = FVector(AttributeGraphData.Edges[EdgeIdx].PlaneNormal);
+		
+		const TArray<FTransform>& TargetPose = OutPoseOverlay.GetBasePose();
+		const FTransform TargetBoneTfmA = TargetPose.IsValidIndex(TargetBoneIdxA) ? OutPoseOverlay[TargetBoneIdxA] : FTransform::Identity;
+		const FTransform TargetBoneTfmB = TargetPose.IsValidIndex(TargetBoneIdxB) ? OutPoseOverlay[TargetBoneIdxB] : FTransform::Identity;
 		
 		// Compute source transforms and source-space vertex distance
-		// const FVector3f& LocalPropVert = FramePointView[2*PairIdx];
-		// const FVector3f& LocalBodyVert = FramePointView[2*PairIdx+1];
-		FVector SourceBoneBakePropV(FramePointView[2*PairIdx]);
-		FVector SourceBoneBakeBodyV(FramePointView[2*PairIdx+1]);
-
-		bool bBodyMovable = CachedPropNotifyInfo->bPropsPairsIsParentDominates[PairIdx];
+		FVector SourceVertA(AttributeFrameData.LocalPairPts[2*EdgeIdx+0]);
+		FVector SourceVertB(AttributeFrameData.LocalPairPts[2*EdgeIdx+1]);
 		
-		FTransform SourcePropTfm = SourceScaleTfm * SourcePose[SourcePropPoseIdx];
-		FBodyTransform SourceBodyTfm;
-		ComputeSourceBodyTransform(SourceBodyTfm, SourceBodyBone, SourcePose[SourceBodyPoseIdx], SourceScale);
-		
-		FVector SourcePropCompV = SourcePropTfm.TransformPosition(SourceBoneBakePropV);
-		FVector SourceBodyCompV = ApplyBodyTransform(SourceBodyTfm, SourceBoneBakeBodyV);
 
-		// Rescale components for distance checks if "Ignore sources scale" is on
-		// NOTE: This works because we don't need absolute coordinates (just distance).
-		//       If absolute coords needed then must properly account for scale pivot
-		FVector RescaleSourcePropV = InvSourceScale * SourcePropCompV;
-		FVector RescaleSourceBodyV = InvSourceScale * SourceBodyCompV;
+		FRelativeBodyTransform SourceTfmA;
+		FRelativeBodyTransform SourceTfmB;
+		ComputeSourceBodyTransform(SourceTfmA, NodeIdxA, SourceBoneTfmA, SourceScale);
+		ComputeSourceBodyTransform(SourceTfmB, NodeIdxB, SourceBoneTfmB, SourceScale);
 
-		double SourceVDist = FVector::Distance(RescaleSourcePropV, RescaleSourceBodyV);
-		double LinearWeight = FMath::Clamp(1.0 - (SourceVDist / Settings.DistanceThreshold), 0.0, 1.0);
-		double Weight = GetDistanceWeight(Settings.DistanceWeightMode, SourceVDist, Settings.DistanceThreshold, Settings.DistHalfPointLambda);
-
-		// Compute Source pair verts as represented in alternate pair body primary(_P) or other(_O) local bake space
-		FVector SourcePropV_B = InverseBodyTransform(SourceBodyTfm, SourcePropCompV);
-		FVector SourceBodyV_P = SourcePropTfm.InverseTransformPosition(SourceBodyCompV);
-		
-		//---------------------------------
-		// Get verts retargeted using physics body oriented scale
-		int32 TargetPropPoseIdx = CacheTargetSkelIndices[TargetPropBone];
-		int32 TargetBodyPoseIdx = CacheTargetSkelIndices[TargetBodyBone];
-
-		FTransform TargetPropBoneDelta = GetTargetBoneDelta(TargetPropBone);
-
-		FTransform TargetPropTfm = TargetPropBoneDelta * TargetPose[TargetPropPoseIdx];
-		FBodyTransform TargetBodyTfm;
-		ComputeTargetBodyTransform(TargetBodyTfm, TargetBodyBone, TargetPose[TargetBodyPoseIdx]);
-
-		// Compute prop vert represented in component space relative to prop (_P) and body (_B)
-		FVector TargetPropCompV_P = TargetPropTfm.TransformPosition(SourceBoneBakePropV);
-		FVector TargetPropCompV_B = ApplyBodyTransform(TargetBodyTfm, SourcePropV_B);
-
-		// Compute body vert represented in component space relative to prop (_P) and body (_B)
-		FVector TargetBodyCompV_B = ApplyBodyTransform(TargetBodyTfm, SourceBoneBakeBodyV);
-		FVector TargetBodyCompV_P = TargetPropTfm.TransformPosition(SourceBodyV_P);
-		
-		// These are the target midpoint positions used for spring constraints in PhysicalIK
-		FVector TargetSpring_P = FMath::Lerp(TargetPropCompV_P,TargetBodyCompV_P, RetargetSpringAlpha);
-		FVector TargetSpring_B = FMath::Lerp(TargetPropCompV_B, TargetBodyCompV_B, RetargetSpringAlpha);
-
-		// Offset vector (Body -> Prop) to Lerp for dist alpha
-		FVector TargetOffsetVec = TargetSpring_P - TargetSpring_B;
-
-		FVector TargetPropBoneLoc = TargetPose[TargetPropPoseIdx].GetLocation();
-		FVector TargetBodyBoneLoc = TargetPose[TargetBodyPoseIdx].GetLocation();
-		
-		FDoubleInterval FeasibleRange_P(0.0, 1.0);
-		FDoubleInterval FeasibleRange_B(0.0, 1.0);
-		UpdateCacheChainInfo(TargetPose, TargetBodyBone);
-		if (bBodyMovable)
+		FVector SourceVertCompPosA = ApplyBodyTransform(SourceTfmA, SourceVertA);
+		FVector SourceVertCompPosB = ApplyBodyTransform(SourceTfmB, SourceVertB);
+		if (bIsFloorConstraint)
 		{
-			ComputeFeasibilityRange(FeasibleRange_B, TargetBodyBone, TargetBodyBoneLoc, TargetOffsetVec);
+			SourceVertCompPosB = FVector(SourceVertCompPosA[0],SourceVertCompPosA[1], 0);
+			SourceVertB = InverseBodyTransform(SourceTfmB, SourceVertCompPosB);
 		}
 
-		double ContactBlendWeight = (Settings.bBidirectionalDistanceContactBlend) ? LinearWeight : 0.5;
-		double FeasibilityWeight_B =  FMath::Lerp(FeasibleRange_B.Min, FeasibleRange_B.Max, ContactBlendWeight);
-		double FeasibilityWeight_P = FMath::Lerp(FeasibleRange_P.Min, FeasibleRange_P.Max, ContactBlendWeight);
-		
-		FVector WeightedTargetOffset_B = TargetOffsetVec * (Settings.bMultiBoneSolve? 0.5*(FeasibilityWeight_B+FeasibilityWeight_P): FeasibilityWeight_B);
-		FVector WeightedTargetOffset_P = -TargetOffsetVec * (Settings.bMultiBoneSolve? 0.5*(FeasibilityWeight_B+FeasibilityWeight_P): FeasibilityWeight_P);
-		
-		FrameBoneConstraints[2*OutPairIdx].ContactOffset = TargetSpring_P - TargetPropBoneLoc;
-		FrameBoneConstraints[2*OutPairIdx+1].ContactOffset = TargetSpring_B - TargetBodyBoneLoc;
-		FrameBoneConstraints[2*OutPairIdx].Offset = WeightedTargetOffset_P;
-		FrameBoneConstraints[2*OutPairIdx+1].Offset = WeightedTargetOffset_B;
-		FrameBoneConstraints[2*OutPairIdx].FeasibilityWeight = FeasibilityWeight_P;
-		FrameBoneConstraints[2*OutPairIdx+1].FeasibilityWeight = FeasibilityWeight_B;
-		FrameBoneConstraints[2*OutPairIdx].Weight = Weight;
-		FrameBoneConstraints[2*OutPairIdx+1].Weight = Weight;
-		FrameBoneConstraints[2*OutPairIdx].SourceDist = SourceVDist;
-		FrameBoneConstraints[2*OutPairIdx+1].SourceDist = SourceVDist;
-		FrameBoneConstraints[2*OutPairIdx].bAmplifyCloseWeight = bAmplify;
-		FrameBoneConstraints[2*OutPairIdx+1].bAmplifyCloseWeight = bAmplify;
+		// Compute Source pair verts as represented in alternate pair body local space: (A in B: A_B) or (B in A: B_A)
+		FVector SourceVertA_B = InverseBodyTransform(SourceTfmB, SourceVertCompPosA);
+		FVector SourceVertB_A = InverseBodyTransform(SourceTfmA, SourceVertCompPosB);
+	
+		//---------------------------------
+		// Get verts retargeted using physics body oriented scale
 
+		FRelativeBodyTransform TargetTfmA;
+		FRelativeBodyTransform TargetTfmB;
+		ComputeTargetBodyTransform(TargetTfmA, NodeIdxA, TargetBoneTfmA);
+		ComputeTargetBodyTransform(TargetTfmB, NodeIdxB, TargetBoneTfmB);
+
+		// Compute A body vert represented in component space relative to A (_A) and B (_B) bodies
+		FVector TargetVertPosA_A = ApplyBodyTransform(TargetTfmA, SourceVertA);
+		FVector TargetVertPosA_B = ApplyBodyTransform(TargetTfmB, SourceVertA_B);
+
+		// Compute B body vert represented in component space relative to A (_A) and B (_B) bodies
+		FVector TargetVertPosB_B = ApplyBodyTransform(TargetTfmB, SourceVertB);
+		FVector TargetVertPosB_A = ApplyBodyTransform(TargetTfmA, SourceVertB_A);
+		
+		if (bIsFloorConstraint)
+        {
+        	TargetVertPosA_B = TargetVertPosA_A;
+        	TargetVertPosB_B = FVector(TargetVertPosA_A[0],TargetVertPosA_A[1], 0);
+        	TargetVertPosB_A = TargetVertPosB_B;
+        }
+	
+		// These are the target midpoint positions used for spring constraints in PhysicalIK
+		const double RetargetSpringAlpha = Settings.RetargetSpringAlpha;
+		FVector TargetSpringVert_A = FMath::Lerp(TargetVertPosA_A,TargetVertPosB_A, RetargetSpringAlpha);
+		FVector TargetSpringVert_B = FMath::Lerp(TargetVertPosA_B, TargetVertPosB_B, RetargetSpringAlpha);
+		
+		FVector TargetBonePos_A = TargetBoneTfmA.GetLocation();
+		FVector TargetBonePos_B = TargetBoneTfmB.GetLocation();
+		
+		// Rescale for distance checks if "Ignore sources scale" is on
+		FVector SourceDistVec = SourceVertCompPosB - SourceVertCompPosA;
+		FVector TargetDistVec = TargetVertPosB_B - TargetVertPosA_A;
+		// NOTE: We leave SourceVertDist unscaled (+/- "vector") so we can use it for target offset later
+		// TODO: More general solution is to compute local-space project (maybe complicated for InPlane case)
+		double SourceVertDist = -1.0;
+		if (ConstraintType == ERelativeIKNodeConstraintType::Full)
+		{
+			SourceVertDist = SourceDistVec.Length();
+		}
+		else
+		{
+			FVector SourceCompNormB = ApplyBodyTransformNormal(SourceTfmB, PlaneNormalB);
+			double SourceNormDist = FVector::DotProduct(SourceDistVec, -SourceCompNormB);
+			
+			if (ConstraintType == ERelativeIKNodeConstraintType::Normal)
+			{
+				SourceVertDist = SourceNormDist;
+			}
+			// TODO: clean up and handle InPlane constraints (possibly soft InPlane/Normal combo)
+			// else if (ConstraintType == ERelativeIKNodeConstraintType::InPlane)
+			// {
+			// 	FVector SourcePlaneOffsetVec = -SourceNormDist * SourceCompNormB;
+			// 	FVector SourceInPlaneVec = SourceDistVec - SourcePlaneOffsetVec;
+			// 	SourceVertDist = SourceInPlaneVec.Length();
+			// }
+		}
+		
+		// TODO: Descide if -dist (planar projections) should be left alone since technically they are a weight issue
+		double ScaledSourceVertDist =  InvSourceScale * FMath::Abs(SourceVertDist);
+		double LinearWeight = FMath::Clamp(1.0 - (ScaledSourceVertDist / Settings.DistanceThreshold), 0.0, 1.0);
+		double SourceWeight = GetDistanceWeight(Settings.DistanceWeightMode, ScaledSourceVertDist, Settings.DistanceThreshold, Settings.DistHalfPointLambda);
+		double Weight = SourceWeight;
+		FVector WeightMultiplier = FVector::OneVector;
+		// Offset vector (A -> B) solver tries to get this offset -> 0
+		FVector TargetOffsetVec = FVector::ZeroVector;
+		FVector TargetRadialA = FVector::ZeroVector;
+		FVector TargetRadialB = FVector::ZeroVector;
+		if (ConstraintType == ERelativeIKNodeConstraintType::Full)
+		{
+			TargetOffsetVec = TargetSpringVert_B - TargetSpringVert_A;
+			TargetRadialA = TargetSpringVert_A - TargetBonePos_A;
+			TargetRadialB = TargetSpringVert_B - TargetBonePos_B;
+		}
+		else if (ConstraintType == ERelativeIKNodeConstraintType::Normal)
+		{
+			FVector TargetCompNormB = ApplyBodyTransformNormal(TargetTfmB, PlaneNormalB);
+			double TargetNormDist = FVector::DotProduct(TargetDistVec, -TargetCompNormB);
+			double TargetOffsetDist = (SourceVertDist - TargetNormDist);
+			TargetOffsetVec = TargetOffsetDist * TargetCompNormB;
+			
+			FVector FullRadialA = TargetVertPosA_A - TargetBonePos_A;
+			FVector FullRadialB = TargetVertPosB_B - TargetBonePos_B;
+			TargetRadialA = FullRadialA.ProjectOnToNormal(-TargetCompNormB);
+			TargetRadialB = FullRadialB.ProjectOnToNormal(TargetCompNormB);
+			
+			// TODO: Need to actually form orthonormal basis (probably at bake-time) and properly compute weighting diagonal
+			// For now can just use comp-sqr because we are only using global plane constraints (e.g. [0,0,1])
+			WeightMultiplier = TargetCompNormB * TargetCompNormB;
+			if (bIsFloorConstraint)
+			{
+				// Use FloorThreshold Instead
+				SourceWeight = GetDistanceWeight(Settings.DistanceWeightMode, ScaledSourceVertDist, Settings.FloorThreshold, Settings.DistHalfPointLambda);
+				// Offset vector (A -> Floor(B)) solver tries to get this offset -> 0
+				double TargetFloorOffset = FMath::Max(-TargetNormDist, -Settings.DistHalfPointLambda*Settings.FloorThreshold);
+				// TODO: See above note (should all planar projections be left +/-)?
+				// Recompute source projection here (makes sure source weight is large for below-floor points)
+				double TargetWeight = GetDistanceWeight(Settings.DistanceWeightMode, -TargetFloorOffset, Settings.DistHalfPointLambda*Settings.FloorThreshold, Settings.DistHalfPointLambda);
+				TargetOffsetVec = FMath::Lerp(TargetFloorOffset, TargetOffsetDist, SourceWeight) * TargetCompNormB;
+				Weight = Settings.FloorConstraintScalar * FMath::Lerp(TargetWeight, 1.0, SourceWeight);
+			}
+		}
+	
+		FDoubleInterval FeasibleRange_A(0.0, 1.0);
+		FDoubleInterval FeasibleRange_B(0.0, 1.0);
+	
+		bool bNoFeasCheckA = AttributeGraphData.Nodes[NodeIdxA].bAttachBone || AttributeGraphData.Nodes[NodeIdxA].bIsFixed;
+		bool bNoFeasCheckB = AttributeGraphData.Nodes[NodeIdxB].bAttachBone || AttributeGraphData.Nodes[NodeIdxB].bIsFixed;
+	
+		// TODO: Rethink feasibility (shape preservation/fixed verts/prop constraints)
+		if (!bNoFeasCheckA)
+		{
+			ComputeNodeFeasibilityRange(FeasibleRange_A, OutPoseOverlay, NodeIdxA, TargetOffsetVec);
+		}
+		if (!bNoFeasCheckB)
+		{
+			ComputeNodeFeasibilityRange(FeasibleRange_B, OutPoseOverlay, NodeIdxB, -TargetOffsetVec);
+		}
+	
+		// TODO: Compute realistic alphas for feasibility
+		double ContactBlendWeight = LinearWeight;
+		double FeasibilityWeight_A = FMath::Lerp(FeasibleRange_A.Min, FeasibleRange_A.Max, ContactBlendWeight);
+		double FeasibilityWeight_B = FMath::Lerp(FeasibleRange_B.Min, FeasibleRange_B.Max, ContactBlendWeight);
+	
+		// We don't actually care what fixed vert target offsets get because they only contribute to offset matrix
+		double FixedTargetWeight_A = (AttributeGraphData.Nodes[NodeIdxB].bIsFixed) ? FeasibilityWeight_A : 1.0;
+		double FixedTargetWeight_B = (AttributeGraphData.Nodes[NodeIdxA].bIsFixed) ? FeasibilityWeight_B : 1.0;
+	
+		FVector WeightedOffset_A = FixedTargetWeight_A * TargetOffsetVec;
+		FVector WeightedOffset_B = -FixedTargetWeight_B * TargetOffsetVec;
+	
+		// FVector WeightedTargetOffset_O = TargetOffsetVec * (Settings.bMultiBoneSolve? 0.5*(FeasibilityWeight_O+FeasibilityWeight_P): FeasibilityWeight_O);
+		// FVector WeightedTargetOffset_P = -TargetOffsetVec * (Settings.bMultiBoneSolve? 0.5*(FeasibilityWeight_O+FeasibilityWeight_P): FeasibilityWeight_P);
+	
+		// TODO: Normalize by attach scale here (is there any downside?)
+		FrameBoneConstraints[2*EdgeIdx+0].Radial = TargetRadialA / AttachScaleA;
+		FrameBoneConstraints[2*EdgeIdx+1].Radial = TargetRadialB / AttachScaleB;
+	
+		FrameBoneConstraints[2*EdgeIdx+0].Offset = WeightedOffset_A;
+		FrameBoneConstraints[2*EdgeIdx+1].Offset = WeightedOffset_B;
+	
+		// TODO: Use feasibility weight (ratio?) as alpha in multi-bone solve
+		FrameBoneConstraints[2*EdgeIdx+0].FeasibilityWeight = FeasibilityWeight_A;
+		FrameBoneConstraints[2*EdgeIdx+1].FeasibilityWeight = FeasibilityWeight_B;
+	
+		FrameBoneConstraints[2*EdgeIdx+0].Weight = Weight;
+		FrameBoneConstraints[2*EdgeIdx+1].Weight = Weight;
+		
+		FrameBoneConstraints[2*EdgeIdx+0].WeightVec = WeightMultiplier;
+		FrameBoneConstraints[2*EdgeIdx+1].WeightVec = WeightMultiplier;
+	
+		FrameBoneConstraints[2*EdgeIdx+0].SourceDist = ScaledSourceVertDist;
+		FrameBoneConstraints[2*EdgeIdx+1].SourceDist = ScaledSourceVertDist;
+		
+		FrameBoneConstraints[2*EdgeIdx+0].bAmplifyCloseWeight = bAmplifyPair;
+		FrameBoneConstraints[2*EdgeIdx+1].bAmplifyCloseWeight = bAmplifyPair;
+		
 #if WITH_EDITOR
 		// Debug draw verts
 		if (Settings.bDebugDraw)
 		{
-			DebugInfo.SourcePairVerts.Add({SourcePropCompV, SourceBodyCompV, false, FVector::ZeroVector, FVector::ZeroVector, Weight});
-			if (Settings.DebugFullRetargetPairBones.Contains(TargetPropBone))
+			FName TargetBoneA = ApplyBodyMap(AttributeGraphData.Nodes[NodeIdxA].BoneName);
+			FName TargetBoneB = ApplyBodyMap(AttributeGraphData.Nodes[NodeIdxB].BoneName);
+			
+			bool bNormalConstraint = ConstraintType == ERelativeIKNodeConstraintType::Normal;
+			bool bFullDebugA = TargetBoneA != NAME_None && Settings.DebugFullRetargetPairBones.Contains(TargetBoneA) && !bNormalConstraint;
+			bool bFullDebugB = TargetBoneB != NAME_None && Settings.DebugFullRetargetPairBones.Contains(TargetBoneB) && !bNormalConstraint;
+			
+			FVector DbgSourceA_A = SourceVertCompPosA;
+			FVector DbgSourceB_B = SourceVertCompPosB;
+			FVector DbgTargetA_A = TargetBoneTfmA.InverseTransformPosition(TargetVertPosA_A);
+			FVector DbgTargetB_B = TargetBoneTfmB.InverseTransformPosition(TargetVertPosB_B);
+			
+			DebugInfo.SourcePairVerts.Add({NodeIdxA, NodeIdxB, DbgSourceA_A, DbgSourceB_B, false, FVector::ZeroVector, FVector::ZeroVector, SourceWeight});
+			if (bFullDebugA || bFullDebugB)
 			{
-				DebugInfo.TargetPairVerts.Add({TargetPropCompV_P, TargetBodyCompV_B, true,TargetBodyCompV_P, TargetPropCompV_B, Weight});
+				DebugInfo.TargetPairVerts.Add({NodeIdxA, NodeIdxB, DbgTargetA_A, DbgTargetB_B, true, TargetBoneTfmA.InverseTransformPosition(TargetVertPosB_A), TargetBoneTfmB.InverseTransformPosition(TargetVertPosA_B), Weight});
 			}
 			else
 			{
-				DebugInfo.TargetPairVerts.Add({TargetPropCompV_P, TargetBodyCompV_B, false, FVector::ZeroVector, FVector::ZeroVector, Weight});
+				DebugInfo.TargetPairVerts.Add({NodeIdxA, NodeIdxB, DbgTargetA_A, DbgTargetB_B, false, FVector::ZeroVector, FVector::ZeroVector, Weight});
 			}
 			
-			DebugPairSpaces[2*OutPairIdx] = FDebugRelativeTargetPairSpace{TargetPropCompV_P, TargetPropCompV_P-TargetOffsetVec, FeasibilityWeight_P, FeasibleRange_P};
-			DebugPairSpaces[2*OutPairIdx+1] = FDebugRelativeTargetPairSpace{TargetBodyCompV_B, TargetBodyCompV_B+TargetOffsetVec, FeasibilityWeight_B, FeasibleRange_B};
+			TArray<FDebugRelativeTargetPairSpace>& DebugPairSpaces = DebugInfo.PairRetargetInfo;
+			DebugPairSpaces[2*EdgeIdx+0] = FDebugRelativeTargetPairSpace{TargetVertPosA_A, TargetVertPosA_A-TargetOffsetVec, FeasibilityWeight_A, FeasibleRange_A};
+			DebugPairSpaces[2*EdgeIdx+1] = FDebugRelativeTargetPairSpace{TargetVertPosB_B, TargetVertPosB_B+TargetOffsetVec, FeasibilityWeight_B, FeasibleRange_B};
 		}
 #endif //WITH_EDITOR
+		
 	}
 }
 
 void FIKRetargetRelativeIKOp::AmplifyImportanceWeights()
 {
-	TArray<int32> AmplifyEffectIdx;
+	TArray<int32> AmplifyTargetIdx;
 	double MaxEffectWeight = 0.0;
-	AmplifyEffectIdx.Reset(CacheSourceBodyEffectVertIdx.Num());
-	for (int32 EffectIdx = 0; EffectIdx < CacheSourceBodyEffectVertIdx.Num(); ++EffectIdx)
+	int32 NumTargets = RelativeIKTargetContainer.NumTargets();
+	AmplifyTargetIdx.Reset(NumTargets);
+	for (int32 TargetIdx = 0; TargetIdx < NumTargets; ++TargetIdx)
 	{
-		TArray<int32>& EffectIndices = CacheSourceBodyEffectVertIdx[EffectIdx];
+		TArrayView<const int32> EffectIndices = RelativeIKTargetContainer.GetEffectIndices(TargetIdx);
 		if (EffectIndices.IsEmpty())
 		{
 			continue;
 		}
-
-		FName SourceBoneName = CacheSourceEffectBones[EffectIdx];
-		FName TargetBoneName = ApplyBodyMap(SourceBoneName);
-		if (!CacheTargetSkelIndices.Contains(TargetBoneName))
-		{
-			continue;
-		}
-		
+				
 		bool bAmplifyBone = false;
 		double TotalWeight = 0.0;
 		for (int Index : EffectIndices)
@@ -727,7 +1078,7 @@ void FIKRetargetRelativeIKOp::AmplifyImportanceWeights()
 		
 		if (bAmplifyBone)
 		{
-			AmplifyEffectIdx.Add(EffectIdx);
+			AmplifyTargetIdx.Add(TargetIdx);
 		}
 		
 		// TODO: Is applying max across all amplify weights reasonable?
@@ -735,10 +1086,9 @@ void FIKRetargetRelativeIKOp::AmplifyImportanceWeights()
 	}
 	
 	const double AmpWeight = MaxEffectWeight * Settings.AmplifyScale;
-	for (int32 EffectIdx : AmplifyEffectIdx)
+	for (int32 TargetIdx : AmplifyTargetIdx)
 	{
-		TArray<int32>& EffectIndices = CacheSourceBodyEffectVertIdx[EffectIdx];
-		
+		TArrayView<const int32> EffectIndices = RelativeIKTargetContainer.GetEffectIndices(TargetIdx);
 		for (int Index : EffectIndices)
 		{
 			FRelativeIKFrameBoneConstraint& BoneConstraint = FrameBoneConstraints[Index];
@@ -748,7 +1098,7 @@ void FIKRetargetRelativeIKOp::AmplifyImportanceWeights()
 			}
 			
 			const double Weight = BoneConstraint.Weight;
-			if (BoneConstraint.Weight >= AmpWeight)
+			if (Weight >= AmpWeight)
 			{
 				continue;
 			}
@@ -771,29 +1121,30 @@ void FIKRetargetRelativeIKOp::InitializePinData(const FIKRetargetProcessor& Proc
 	const TArray<FTransform>& SourceRetargetRefPose = SourceSkeleton.RetargetPoses.GetGlobalRetargetPose();
 	const TArray<FTransform>& TargetRetargeRefPose = TargetSkeleton.RetargetPoses.GetGlobalRetargetPose();
 	
-	CachePinBoneData.Reset(Settings.PinPropBones.Num());
+	PinBoneData.Reset(Settings.PinPropBones.Num());
 	for (int32 SettingId = 0; SettingId < Settings.PinPropBones.Num(); ++SettingId)
 	{
 		const FPinBoneSettings& PinBoneInfo = Settings.PinPropBones[SettingId];
 		FName SourceBoneName = PinBoneInfo.SourceBoneName;
 		FName TargetBoneName = ApplyBodyMap(SourceBoneName);
-		if (TargetBoneName == NAME_None)
+		if (SourceBoneName == NAME_None || TargetBoneName == NAME_None)
 		{
 			continue;
 		}
 		
-		UpdateSourceBoneMap(SourceBoneName);
-		UpdateTargetBoneMap(TargetBoneName);
+		int32 PropBoneIdx = SourceSkeleton.FindBoneIndexByName(SourceBoneName);
+		if (PropBoneIdx == INDEX_NONE)
+		{
+			continue;
+		}
 		
-		if (!CacheSourceSkelIndices.Contains(SourceBoneName) || !CacheTargetSkelIndices.Contains(TargetBoneName))
+		int32 TargetBoneIdx = TargetSkeleton.FindBoneIndexByName(TargetBoneName);
+		if (TargetBoneIdx == INDEX_NONE)
 		{
 			continue;
 		}
 		
 		// get relevant transforms from the retarget poses
-		int32 PropBoneIdx = CacheSourceSkelIndices[SourceBoneName];
-		int32 TargetBoneIdx = CacheTargetSkelIndices[TargetBoneName];
-		
 		FTransform PropBoneParentRefPoseGlobal = GetParentTransform(SourceSkeleton, PropBoneIdx, SourceRetargetRefPose);
 		FTransform PropBoneRefPoseGlobal = SourceRetargetRefPose[PropBoneIdx];
 		
@@ -803,71 +1154,74 @@ void FIKRetargetRelativeIKOp::InitializePinData(const FIKRetargetProcessor& Proc
 		FRelativeIKPinBoneData PinData;
 		PinData.TranslationMode = PinBoneInfo.TranslationMode;
 		PinData.RotationMode = PinBoneInfo.RotationMode;
+		PinData.ScaleMode = PinBoneInfo.ScaleMode;
 		
-		PinData.SourceBone = SourceBoneName;
 		PinData.TargetBone = TargetBoneName;
-		PinData.PropScalar = PinBoneInfo.PropScalar;
 		
+		PinData.SourceBoneIndex = PropBoneIdx;
+		PinData.TargetBoneIndex = TargetBoneIdx;
+
+		PinData.AttachScale = PinBoneInfo.AttachScale;
 		PinData.SourceTargetOffsetTfm = PropBoneRefPoseGlobal.GetRelativeTransform(TargetBoneRefPoseGlobal);
 		PinData.SourceLocalRefTfm = PropBoneParentRefPoseGlobal.GetRelativeTransform(PropBoneRefPoseGlobal);
 		PinData.TargetLocalRefTfm = TargetBoneParentRefPoseGlobal.GetRelativeTransform(TargetBoneRefPoseGlobal);
 		PinData.RefRotDelta = TargetBoneRefPoseGlobal.GetRotation() * PropBoneRefPoseGlobal.GetRotation().Inverse();
 		
-		CachePinBoneData.Add(PinData);
-	}
-}
-
-void FIKRetargetRelativeIKOp::InitializeIntersectionData(const FIKRetargetProcessor& Processor)
-{
-	// get skeletons we are copying from/to
-	const FRetargetSkeleton& SourceSkeleton = Processor.GetSkeleton(ERetargetSourceOrTarget::Source);
-	const FRetargetSkeleton& TargetSkeleton = Processor.GetSkeleton(ERetargetSourceOrTarget::Target);
-	
-	for (FName IntersectBody: Settings.IntersectBodies)
-	{
-		FName SourceBoneName = IntersectBody;
-		FName TargetBoneName = ApplyBodyMap(SourceBoneName);
-		if (TargetBoneName == NAME_None)
-		{
-			continue;
-		}
+		PinData.PropPhysicsAsset = PinBoneInfo.PropPhysicsAsset;
 		
-		UpdateSourceBoneMap(SourceBoneName);
-		UpdateTargetBoneMap(TargetBoneName);
+		PinBoneData.Add(PinData);
 	}
 }
 
-void FIKRetargetRelativeIKOp::CachePinBoneTransforms(
+void FIKRetargetRelativeIKOp::PreupdateTargetPins(
 	const FIKRetargetProcessor& Processor,
 	const TArray<FTransform>& InSourceGlobalPose,
-	TArray<FTransform>& OutTargetGlobalPose)
+	FPoseOverlay& OutPoseOverlay)
 {
-	CachePinTargetPropTransforms.SetNumZeroed(CachePinSourcePropBones.Num());
-	for (FRelativeIKPinBoneData& PinData : CachePinBoneData)
+	for (FRelativeIKPinBoneData& PinData : PinBoneData)
 	{
-		FName SourcePropBone = PinData.SourceBone;
-		// Will calculate non-cached pins in ApplyAfterParent
-		int32 CachePropIdx = CachePinSourcePropBones.Find(SourcePropBone);
-		if (CachePropIdx == INDEX_NONE)
+		FName TargetPropBone = PinData.TargetBone;
+		// Will calculate non-target pins in ApplyAfterParent
+		int32 PropTargetIdx = RelativeIKTargetContainer.FindTargetByBone(TargetPropBone);
+		if (PropTargetIdx == INDEX_NONE)
 		{
 			continue;
 		}
 		
-		FName TargetPropBone = ApplyBodyMap(SourcePropBone);
-		if (!CacheSourceSkelIndices.Contains(SourcePropBone) || !CacheTargetSkelIndices.Contains(TargetPropBone))
+		int32 TargetNodeIdx = RelativeIKTargetContainer.GetNodeIndex(PropTargetIdx);
+		int32 TargetBoneIdx = PinData.TargetBoneIndex;
+		FTransform PinTransform = ComputePinBoneTransform(PinData, Processor, InSourceGlobalPose, OutPoseOverlay.GetBasePose());
+		// TODO: Should we separately handle scale later (or put this in general computation)?
+		if (Settings.bDryRun)
+		{
+			PinTransform.SetScale3D(FVector(PinData.AttachScale));
+		}
+		else
+		{
+			PinTransform.AddToTranslation(NodeDeltaData[TargetNodeIdx].PrevPropDeltaPos);
+			PinTransform.SetScale3D(FVector(NodeDeltaData[TargetNodeIdx].PrevAttachScale));
+		}
+		OutPoseOverlay.OverlayTransform(TargetBoneIdx) = PinTransform;
+	}
+}
+
+void FIKRetargetRelativeIKOp::PreupdateTargetOverlayTransforms(FPoseOverlay& OutPoseOverlay)
+{
+	for (int32 TargetIdx = 0; TargetIdx < RelativeIKTargetContainer.NumTargets(); ++TargetIdx)
+	{
+		FIKRigGoal* TargetIKGoal = RelativeIKTargetContainer.Targets[TargetIdx].IKGoal;
+		if (TargetIKGoal == nullptr)
 		{
 			continue;
 		}
 		
-		int32 TargetBoneIdx = CacheTargetSkelIndices[TargetPropBone];
-		FTransform OutGlobalTransform = ComputePinBoneTransform(PinData, Processor, InSourceGlobalPose, OutTargetGlobalPose);
-		if (!Settings.bSolveWithPropScale)
-		{
-			PinData.PropScalar = Settings.PinPropBones[CachePropId2PinTargetPropSettingId[CachePropIdx]].PropScalar;
-		}
-		OutGlobalTransform.SetScale3D(FVector(PinData.PropScalar));
-		OutTargetGlobalPose[TargetBoneIdx] = OutGlobalTransform;
-		CachePinTargetPropTransforms[CachePropIdx] = OutGlobalTransform;
+		int32 TargetNodeIdx = RelativeIKTargetContainer.GetNodeIndex(TargetIdx);
+		int32 TargetSkelIdx = NodeRuntimeData[TargetNodeIdx].TargetSkelIndex;
+		
+		const FTransform& FKPose = OutPoseOverlay.GetBasePose()[TargetSkelIdx]; 
+		FVector GoalLoc = GoalLocBlendCompSpace(TargetIKGoal, FKPose);
+		FTransform OutTfm = OutPoseOverlay.OverlayTransform(TargetSkelIdx);
+		OutTfm.SetLocation(GoalLoc);
 	}
 }
 
@@ -877,8 +1231,8 @@ FTransform FIKRetargetRelativeIKOp::ComputePinBoneTransform(
 		const TArray<FTransform>& InSourceGlobalPose,
 		const TArray<FTransform>& OutTargetGlobalPose)
 {
-	int32 SourceBoneIdx = CacheSourceSkelIndices[PinData.SourceBone];
-	int32 TargetBoneIdx = CacheTargetSkelIndices[PinData.TargetBone];
+	int32 SourceBoneIdx = PinData.SourceBoneIndex;
+	int32 TargetBoneIdx = PinData.TargetBoneIndex;
 	
 	const FRetargetSkeleton& SourceSkeleton = Processor.GetSkeleton(ERetargetSourceOrTarget::Source);
 	const FRetargetSkeleton& TargetSkeleton = Processor.GetSkeleton(ERetargetSourceOrTarget::Target);
@@ -975,6 +1329,24 @@ FTransform FIKRetargetRelativeIKOp::ComputePinBoneTransform(
 		break;
 	}
 	
+	// scale offset (non-dynamic)
+	switch (PinData.ScaleMode)
+	{
+	case EPinBoneScaleMode::CopySourceScale:
+		{
+			TargetTransform.SetScale3D(SourceTransform.GetScale3D());
+			break;
+		}
+	case EPinBoneScaleMode::ApplyFixedScale:
+		{
+			TargetTransform.SetScale3D(FVector(PinData.AttachScale));
+			break;
+		}
+	default:
+		ensureAlwaysMsgf(false, TEXT("Missing scale mode."));
+		break;
+	}
+	
 	return TargetTransform;
 }
 
@@ -989,650 +1361,756 @@ const FTransform& FIKRetargetRelativeIKOp::GetParentTransform(const FRetargetSke
 	return InPose[ParentIdx];
 }
 
-void FIKRetargetRelativeIKOp::ApplyAverageBodyPairTargets(
-	TArray<FIKRigGoal>& OutIKGoals,
-	const TArray<FTransform>& TargetPose,
-	FDebugRelativeIKDrawInfo& DebugInfo,
-	TArray<FDebugRelativeTargetPairSpace>& DebugPairSpaces)
+void FIKRetargetRelativeIKOp::SetupNodeRuntimeData(FIKRetargetProcessor& Processor, const TArray<FTransform>& SourcePose, const FPoseOverlay& PoseOverlay)
 {
-	for (int32 EffectIdx = 0; EffectIdx < CacheSourceBodyEffectVertIdx.Num(); ++EffectIdx)
+	const FRetargetSkeleton& SourceSkel = Processor.GetSkeleton(ERetargetSourceOrTarget::Source);
+	const FRetargetSkeleton& TargetSkel = Processor.GetSkeleton(ERetargetSourceOrTarget::Target);
+	
+	// Use last-index + 1 for "Global" bone (currently used for Floor constraints)
+	GlobalIndicatorIndex = FMath::Max(SourceSkel.BoneNames.Num(), TargetSkel.BoneNames.Num());
+	
+	const int32 NumNodes = AttributeGraphData.Nodes.Num();
+	NodeRuntimeData.Init({}, NumNodes);
+	
+	// TODO: Generalize this as base-setup or specialization for relative ops (pelvis as well)
+	// Setup node runtime data
+	for (int32 NodeIdx=0; NodeIdx < AttributeGraphData.Nodes.Num(); ++NodeIdx)
 	{
-		TArray<int32>& EffectIndices = CacheSourceBodyEffectVertIdx[EffectIdx];
-		if (EffectIndices.IsEmpty())
+		// TODO: Check if we need this (init vs. uninit):
+		NodeRuntimeData[NodeIdx].SourceSkelIndex = INDEX_NONE;
+		NodeRuntimeData[NodeIdx].TargetSkelIndex = INDEX_NONE;
+		NodeRuntimeData[NodeIdx].TargetOffsetTfm = FTransform::Identity;
+		NodeRuntimeData[NodeIdx].TargetDeltaRot = FQuat::Identity;
+		NodeRuntimeData[NodeIdx].ChainStartBoneIndex = INDEX_NONE;
+		NodeRuntimeData[NodeIdx].ChainLength = 0.0;
+		NodeRuntimeData[NodeIdx].FixedAttachScale = 1.0;
+		
+		// TODO: More general special (global) bone handling
+		FName TargetBoneName = NAME_None;
+		bool bGlobalBone = AttributeGraphData.Nodes[NodeIdx].BoneName == FName("Floor"); 
+		if (!bGlobalBone)
 		{
-			continue;
+			// Standard bone/mapping handling (get indices in source/target skel)
+			FName SourceBoneName = AttributeGraphData.Nodes[NodeIdx].BoneName;
+			int32 SourceBoneIdx = SourceSkel.FindBoneIndexByName(SourceBoneName);
+			if (SourceBoneIdx == INDEX_NONE)
+			{
+				continue;
+			}
+			
+			// TODO: Use IK chains and/or (add) FSimpleBoneMap for mapping
+			TargetBoneName = ApplyBodyMap(SourceBoneName);
+			int32 TargetBoneIdx = TargetSkel.FindBoneIndexByName(TargetBoneName);
+			if (TargetBoneIdx == INDEX_NONE)
+			{
+				continue;
+			}
+			
+			NodeRuntimeData[NodeIdx].SourceSkelIndex = SourceBoneIdx;
+			NodeRuntimeData[NodeIdx].TargetSkelIndex = TargetBoneIdx;
+			
+			// TODO: This is a lot of code, potentially make some helpers for some of these
+			// Set up bone delta if valid poses
+			if (SourceInitPose != nullptr)
+			{
+				const FQuat SourceRot = SourceInitPose->GlobalPose[SourceBoneIdx].GetRotation();
+				const FQuat TargetInvRot = TargetInitPose->GlobalPose[TargetBoneIdx].GetRotation().Inverse();
+				if (SourceRot.ContainsNaN() || TargetInvRot.ContainsNaN())
+				{
+					continue;
+				}
+				NodeRuntimeData[NodeIdx].TargetDeltaRot = TargetInvRot * SourceRot;
+			}
+			
+			// Setup rot/trans/scale for target body (if available)
+			const FKShapeElem* ShapeElem = FRelativeBodyPhysHelpers::FindBodyShape(TargetPhysicsAsset, TargetBoneName);
+			if (ShapeElem != nullptr)
+			{
+				const FVector S = FRelativeBodyPhysHelpers::GetBodyOrientedScale(TargetPhysicsAsset, TargetBoneName);
+				const FVector T = FRelativeBodyPhysHelpers::GetBodyTranslation(TargetPhysicsAsset, TargetBoneName);
+				const FQuat R = FRelativeBodyPhysHelpers::GetBodyRotation(TargetPhysicsAsset, TargetBoneName);
+				NodeRuntimeData[NodeIdx].TargetOffsetTfm = FTransform(R, T, S);
+			}
 		}
-
-		FName SourceBoneName = CacheSourceEffectBones[EffectIdx];
-		FName TargetBoneName = ApplyBodyMap(SourceBoneName);
-		if (!CacheTargetSkelIndices.Contains(TargetBoneName))
+		else
 		{
-			continue;
-		}
-
-		int32 TargetBoneIdx = CacheTargetSkelIndices[TargetBoneName];
-		const FTransform& TargetBonePose = TargetPose[TargetBoneIdx];
-		FVector BoneLoc = TargetBonePose.GetLocation();
-
-		FVector TargetOffset;
-		FVector TotalWeight = ComputeTargetWeightedOffset(TargetOffset, EffectIndices, BoneLoc, DebugInfo, DebugPairSpaces);
-		if (FMath::IsNearlyZero(TotalWeight.GetMax()))
-		{
-			continue;
+			// Special "global" bone, always > Source/Target skel bones length
+			NodeRuntimeData[NodeIdx].SourceSkelIndex = GlobalIndicatorIndex;
+			NodeRuntimeData[NodeIdx].TargetSkelIndex = GlobalIndicatorIndex;
 		}
 		
-		UpdateTargetIKGoal(OutIKGoals, TargetBoneName, TotalWeight, TargetOffset, TargetBonePose);
-		UpdatePropPinTransform(SourceBoneName, TotalWeight, TargetOffset, TargetBonePose);
+		// Use source transforms for props (not retargeted for now)
+		if (AttributeGraphData.Nodes[NodeIdx].bAttachBone)
+		{
+			NodeRuntimeData[NodeIdx].TargetOffsetTfm = AttributeGraphData.Nodes[NodeIdx].LocalOffsetTfm;
+		}
+		
+		// Set up resolved bone chain info for bone if it exists
+		// TODO: Potentially only set this up for actual IKGoal targets
+		UpdateNodeChainInfo(PoseOverlay, NodeIdx, TargetBoneName);
 	}
 }
 
-void FIKRetargetRelativeIKOp::ApplyMatrixBodyPairTargets(
-	TArray<FIKRigGoal>& OutIKGoals,
-	const TArray<FTransform>& TargetPose,
-	FDebugRelativeIKDrawInfo& DebugInfo,
-	TArray<FDebugRelativeTargetPairSpace>& DebugPairSpaces)
+void FIKRetargetRelativeIKOp::SetupRelativeIKTargets(FIKRetargetProcessor& Processor)
 {
-	TArray<int32> OutIndexMap;
-	TArray<FName> OutBoneNames;
-	TArray<FVector> OutBoneLocations;
+	FIKRigGoalContainer& GoalContainer = Processor.GetIKRigGoalContainer();
+	TArray<FIKRigGoal>& IKGoals = GoalContainer.GetGoalArray();
 	
-	OutIndexMap.Reserve(CacheSourceBodyEffectVertIdx.Num());
-	OutBoneNames.Reserve(CacheSourceBodyEffectVertIdx.Num());
-	OutBoneLocations.Reserve(CacheSourceBodyEffectVertIdx.Num());
-	for (int EffectIdx = 0; EffectIdx < CacheSourceBodyEffectVertIdx.Num(); ++EffectIdx)
+	const FRetargetSkeleton& TargetSkel = Processor.GetSkeleton(ERetargetSourceOrTarget::Target);
+	
+	// TODO: Generalize this as base-setup or specialization for relative ops (pelvis as well)
+	// Setup node targets (Either an IK goal or a pin bone)
+	// NOTE: This specifically adds targets sorted by node idx which makes it (theoretically possible to binsearch on target node idx)
+	for (int32 NodeIdx=0; NodeIdx < AttributeGraphData.Nodes.Num(); ++NodeIdx)
 	{
-		TArray<int32>& EffectIndices = CacheSourceBodyEffectVertIdx[EffectIdx];
-		if (EffectIndices.IsEmpty())
+		int32 TargetBoneIdx = NodeRuntimeData[NodeIdx].TargetSkelIndex;
+		FName TargetBoneName = (TargetSkel.BoneNames.IsValidIndex(TargetBoneIdx)) ? TargetSkel.BoneNames[TargetBoneIdx] : NAME_None;
+		if (TargetBoneName == NAME_None || AttributeGraphData.Nodes[NodeIdx].bIsFixed)
 		{
 			continue;
 		}
-
-		FName SourceBoneName = CacheSourceEffectBones[EffectIdx];
-		FName TargetBoneName = ApplyBodyMap(SourceBoneName);
-		if (!CacheTargetSkelIndices.Contains(TargetBoneName))
-		{
-			continue;
-		}
-
-		int32 TargetBoneIdx = CacheTargetSkelIndices[TargetBoneName];
-		const FTransform& TargetBonePose = TargetPose[TargetBoneIdx];
 		
-		OutIndexMap.Add(EffectIdx);
-		OutBoneNames.Add(SourceBoneName);
-		OutBoneLocations.Add(TargetBonePose.GetLocation());
+		// Check if we should make this an ik goal target
+		FIKRigGoal* IKGoal = IKGoals.FindByPredicate([TargetBoneName](const FIKRigGoal& Other){return Other.BoneName == TargetBoneName;});
+		if (IKGoal)
+		{
+			RelativeIKTargetContainer.AddTarget(NodeIdx, TargetBoneName, IKGoal);
+			continue;
+		}
+		
+		FRelativeIKPinBoneData* PinBone = PinBoneData.FindByPredicate([TargetBoneName](const FRelativeIKPinBoneData& Other){return Other.TargetBone == TargetBoneName;});
+		if (PinBone)
+		{
+			RelativeIKTargetContainer.AddTarget(NodeIdx, TargetBoneName, nullptr);
+			// Pin bone may have non-unit scale factor
+			NodeRuntimeData[NodeIdx].FixedAttachScale = PinBone->AttachScale;
+		}
 	}
 	
-	// TODO: We need to move all processing to be "output-oriented" (effectors) when we generalize solver!
-	if (OutIndexMap.IsEmpty())
+	// Link targets to actual edges
+	for (int32 EdgeNodeIdx=0; EdgeNodeIdx < AttributeGraphData.EdgeNodes.Num(); ++EdgeNodeIdx)
+	{
+		int32 NodeIdx = AttributeGraphData.EdgeNodes[EdgeNodeIdx].NodeIndex;
+		int32 TargetIdx = RelativeIKTargetContainer.FindTargetIndex(NodeIdx);
+		if (TargetIdx == INDEX_NONE)
+		{
+			continue;
+		}
+		
+		// Effect node for target is it's OWN index (not other index in pair)
+		RelativeIKTargetContainer.AddTargetEffectEdgeNode(TargetIdx, EdgeNodeIdx);
+	}
+}
+
+void FIKRetargetRelativeIKOp::SetupNodeDeltaData(const TArray<FTransform>& SourcePose)
+{
+	// NOTE: This must run AFTER Target setup since that's where we set up PinBone -> FixedAttachScale
+	
+	// Initialize/reset delta data if sizes/hash don't match (otherwise we leave it alone to keep delta data stable)
+	// TODO: Technically only need these for targets right now
+	bool bChangedGraphData = GraphUID != AttributeGraphData.UID;
+	bool bIncompatSize = NodeRuntimeData.Num() != NodeDeltaData.Num();
+	if (bIncompatSize || bChangedGraphData)
+	{
+		GraphUID = AttributeGraphData.UID;
+		NodeDeltaData.SetNumUninitialized(NodeRuntimeData.Num());
+		for (int32 NodeIdx=0; NodeIdx < NodeRuntimeData.Num(); ++NodeIdx)
+		{
+			int32 SourceIdx = NodeRuntimeData[NodeIdx].SourceSkelIndex;
+			const FTransform SourceTfm = (SourcePose.IsValidIndex(SourceIdx)) ? SourcePose[SourceIdx] : FTransform::Identity;
+			NodeDeltaData[NodeIdx].PrevSourceLocation = SourceTfm.GetLocation();
+			NodeDeltaData[NodeIdx].PrevAttachScale = NodeRuntimeData[NodeIdx].FixedAttachScale;
+			NodeDeltaData[NodeIdx].PrevPropDeltaPos = FVector::ZeroVector;
+		}
+		
+		bPropDampingInitialized = false;
+	}
+	
+	// Force-reset PrevAttachScale (always fixed scale) if not prop scale solving
+	// FIXME: Possibly set this up to just ignore scaling elsewhere instead?
+	if (!Settings.bSolveWithPropScale)
+	{
+		for (int32 NodeIdx=0; NodeIdx < NodeRuntimeData.Num(); ++NodeIdx)
+		{
+			NodeDeltaData[NodeIdx].PrevAttachScale = NodeRuntimeData[NodeIdx].FixedAttachScale;
+		}
+	}
+}
+
+void FIKRetargetRelativeIKOp::UpdateNodeChainInfo(const FPoseOverlay& OutPoseOverlay, int32 NodeIdx, FName TargetBoneName)
+{
+	if (!CacheBoneChains.Contains(TargetBoneName))
 	{
 		return;
 	}
 	
-	Eigen::MatrixXd BaseWeightMatrix = Eigen::MatrixXd::Identity(OutIndexMap.Num(), OutIndexMap.Num());
-	Eigen::MatrixXd OffsetMatrix = Eigen::MatrixXd::Zero(OutIndexMap.Num(), 3);
-	Eigen::MatrixXd DeltaWeights = Eigen::MatrixXd::Zero(OutIndexMap.Num(), 3);
-	Eigen::VectorXd BaseWeights = Eigen::VectorXd::Zero(OutIndexMap.Num());
+	const FResolvedBoneChain* BoneChain = CacheBoneChains[TargetBoneName];
 
-	double MaxDelta = 0.0;
-	for (int32 RowIdx = 0; RowIdx < OutIndexMap.Num(); ++RowIdx)
+	// Compute chain length using transform list
+	double ChainLength = 0.0;
+	for (int32 ChainIdx = 1; ChainIdx < BoneChain->BoneIndices.Num(); ++ChainIdx)
 	{
-		int32 EffectIdx = OutIndexMap[RowIdx];
-		TArray<int32>& EffectIndices = CacheSourceBodyEffectVertIdx[EffectIdx];
-		if (EffectIndices.IsEmpty())
-		{
-			continue;
-		}
-		
-		FVector TotalWeight = ComputeTargetWeightedOffsetRow(OffsetMatrix, RowIdx, OutBoneNames, EffectIndices, OutBoneLocations[RowIdx], DebugInfo, DebugPairSpaces);
-		if (FMath::IsNearlyZero(TotalWeight.GetMax()))
-		{
-			continue;
-		}
-		
-		BaseWeights(RowIdx) = TotalWeight.GetMin();
-		DeltaWeights(RowIdx,0) = TotalWeight.X - BaseWeights(RowIdx);
-		DeltaWeights(RowIdx,1) = TotalWeight.Y - BaseWeights(RowIdx);
-		DeltaWeights(RowIdx,2) = TotalWeight.Z - BaseWeights(RowIdx);
-		
-		ComputeWeightMatrixRow(BaseWeightMatrix, RowIdx, OutBoneNames, EffectIndices);
-		BaseWeightMatrix(RowIdx, RowIdx) = BaseWeights(RowIdx) + Settings.MultiBoneRegularization;
+		const FVector PosA = OutPoseOverlay[BoneChain->BoneIndices[ChainIdx-1]].GetLocation();
+		const FVector PosB = OutPoseOverlay[BoneChain->BoneIndices[ChainIdx]].GetLocation();
+		ChainLength += FVector::Distance(PosB, PosA);
 	}
 	
-	Eigen::MatrixXd SolvedOffset(OutIndexMap.Num(), 3);
-	if (FMath::IsNearlyZero(DeltaWeights.maxCoeff()))
+	NodeRuntimeData[NodeIdx].ChainStartBoneIndex = BoneChain->BoneIndices[0];
+	// TODO: Compare w/ InitialChainLength
+	NodeRuntimeData[NodeIdx].ChainLength = ChainLength;
+}
+
+
+void FIKRetargetRelativeIKOp::SolveCoupledPairConstraints(TArray<FRelativeIKSolveResult>& SolveDeltas, const TArray<FVector>& InVelocity, const double DeltaTime)
+{
+	int32 NumTargets = RelativeIKTargetContainer.NumTargets();
+	
+	// Setup size of SolveDeltas
+	SolveDeltas.SetNumUninitialized(NumTargets);
+	for (int32 TargetIdx = 0; TargetIdx < NumTargets; ++TargetIdx)
 	{
-		// Eigen::ColPivHouseholderQR<Eigen::MatrixXd> qr = BaseWeightMatrix.colPivHouseholderQr();
-		// Eigen::LLT<Eigen::MatrixXd> MatrixSolver = BaseWeightMatrix.llt();
-		Eigen::JacobiSVD<Eigen::MatrixXd> MatrixSolver = BaseWeightMatrix.jacobiSvd(Eigen::ComputeThinU | Eigen::ComputeThinV);
-		SolvedOffset = MatrixSolver.solve(OffsetMatrix);
+		SolveDeltas[TargetIdx].PositionDelta = FVector::ZeroVector;
+		SolveDeltas[TargetIdx].BlendWeight = FVector::ZeroVector;
+		SolveDeltas[TargetIdx].ScaleDelta = 0.0;
+	}
+	
+	// Get targets/nodes that solve for scale as well
+	TArray<int32> ScaleTargets;
+	if (Settings.bSolveWithPropScale)
+	{
+		for (int32 TargetIdx = 0; TargetIdx < RelativeIKTargetContainer.NumTargets(); ++TargetIdx)
+		{
+			const int32 NodeIdx = RelativeIKTargetContainer.GetNodeIndex(TargetIdx);
+			if (AttributeGraphData.Nodes[NodeIdx].bAllowScale)
+			{
+				ScaleTargets.Add(TargetIdx);
+			}
+		}
+	}
+	
+	int32 NumScales = ScaleTargets.Num();
+	
+	// Setup matrix sizes
+	Eigen::MatrixXd Weights = Eigen::MatrixXd::Zero(3*NumTargets+NumScales, 3*NumTargets+NumScales);
+	Eigen::MatrixXd Offsets = Eigen::MatrixXd::Zero(3*NumTargets+NumScales, 1);
+	
+	BuildBlockDiagonalDeltas(Weights, Offsets, ScaleTargets);
+	if (NumScales > 0)
+	{
+		BuildCoupledScaling(Weights, Offsets, ScaleTargets);
+	}
+	
+	// Store diagonal weights (totals) since damping clears info
+	TArray<double> KeepWeights;
+	KeepWeights.SetNumZeroed(3*NumTargets);
+	for (int32 Index = 0; Index < KeepWeights.Num(); ++Index)
+	{
+		KeepWeights[Index] = Weights(Index, Index);
+	}
+	
+	// Solve full (possibly coupled matrix
+	Eigen::MatrixXd Deltas(3*NumTargets+NumScales, 1);
+	Eigen::LLT<Eigen::MatrixXd> MatrixSolver = Weights.selfadjointView<Eigen::Lower>().llt();
+	Deltas = MatrixSolver.solve(Offsets);
+	bool bNeedSolveAgain = false;
+	
+	if (NumScales > 0)
+	{
+		const int32 ScaleOffsetIdx = 3*NumTargets;
+		for (int32 ScaleIdx = 0; ScaleIdx < NumScales; ++ScaleIdx)
+		{
+			const int32 ScaleRowIdx = ScaleOffsetIdx + ScaleIdx;
+			const int32 ScaleTargetIdx = ScaleTargets[ScaleIdx];
+			const int32 TargetNodeIdx = RelativeIKTargetContainer.GetNodeIndex(ScaleTargetIdx);
+			
+			const double FixedAttachScale = NodeRuntimeData[TargetNodeIdx].FixedAttachScale;
+			const double AttachScale = NodeDeltaData[TargetNodeIdx].PrevAttachScale;
+			
+			if (Settings.bDebugDraw && Settings.bDryRun)
+			{
+				continue;
+			}
+			
+			const double ScaleDeltaMax = Settings.PropScalarLearningRate*AttachScale;
+			const double ScaleDelta = FMath::Clamp(Deltas(ScaleRowIdx), -ScaleDeltaMax,ScaleDeltaMax);
+			const double ScaleLimit = Settings.PropScalarRange * FixedAttachScale;
+			const double NewScale = FMath::Clamp(FixedAttachScale + ScaleDelta, FixedAttachScale-ScaleLimit, FixedAttachScale+ScaleLimit);
+			const double ApplyScaleDelta = NewScale - FixedAttachScale;
+			
+			// Save Applied delta for the target
+			SolveDeltas[ScaleTargetIdx].ScaleDelta = ApplyScaleDelta;
+			// Update the position offsets with "fixed" scale deltas
+			Offsets -= Weights.row(ScaleRowIdx).transpose() * ApplyScaleDelta;
+			Weights.col(ScaleRowIdx).setZero();
+			Weights.row(ScaleRowIdx).setZero();
+			Weights(ScaleRowIdx,ScaleRowIdx) = 1.0;
+			
+			bNeedSolveAgain = true;
+		}
+	}
+	
+	if (Settings.bSolveWithPropDamping && bPropDampingInitialized)
+	{
+		// Damp position update for 
+		for (int32 TargetIdx = 0; TargetIdx < RelativeIKTargetContainer.NumTargets(); ++TargetIdx)
+		{
+			const int32 NodeIdx = RelativeIKTargetContainer.GetNodeIndex(TargetIdx);
+			if (!AttributeGraphData.Nodes[NodeIdx].bAttachBone)
+			{
+				continue;
+			}
+			
+			// Clamp prop motion
+			const FVector& PropVel = InVelocity[NodeIdx];
+			for (int32 Dim = 0; Dim < 3; ++Dim)
+			{
+				const int32 AttachIdx = Dim*NumTargets + TargetIdx;
+				// Attempt to make old range constant work with frame-rate agnostic velocity
+				// const double VRef = 30.0f;
+				// TODO: Think about better fps-agnostic params
+				const double DampedDeltaMax = Settings.PropDampingLearningRate * (1 + FMath::Abs(PropVel[Dim]));
+				const double DampedDelta = FMath::Clamp(Deltas(AttachIdx), -DampedDeltaMax,DampedDeltaMax);
+				const double DampingLimit = Settings.PropDampingRange * (1 + NodeDeltaData[NodeIdx].PrevPropDeltaPos.Length());
+				const double NewDampedDelta = FMath::Clamp(DampedDelta, -DampingLimit, DampingLimit);
+				
+				Offsets -= Weights.row(AttachIdx).transpose() * NewDampedDelta;
+				Weights.col(AttachIdx).setZero();
+				Weights.row(AttachIdx).setZero();
+				
+				Offsets(AttachIdx) = NewDampedDelta;
+				Weights(AttachIdx,AttachIdx) = 1.0;
+				bNeedSolveAgain = true;
+					
+				NodeDeltaData[NodeIdx].PrevPropDeltaPos[Dim] += NewDampedDelta;
+			}
+		}
 	}
 	else
 	{
-		// TODO: Generalize for partial conditions on any/all coordinate sets
-		// Eigen::LLT<Eigen::MatrixXd> MatrixSolver = BaseWeightMatrix.llt();
-		Eigen::JacobiSVD<Eigen::MatrixXd> MatrixSolver = BaseWeightMatrix.jacobiSvd(Eigen::ComputeThinU | Eigen::ComputeThinV);
-		SolvedOffset.leftCols<2>() = MatrixSolver.solve(OffsetMatrix.leftCols<2>());
-		
-		//TODO: This is kinda a nasty eigen op, could alternatively build this up in since update matrix by add/solve/subtract
-		Eigen::MatrixXd UpdatedWeights = BaseWeightMatrix + DeltaWeights.col(2).asDiagonal().toDenseMatrix();
-		// MatrixSolver = UpdatedWeights.llt();
-		MatrixSolver = UpdatedWeights.jacobiSvd(Eigen::ComputeThinU | Eigen::ComputeThinV);
-		SolvedOffset.rightCols<1>() = MatrixSolver.solve(OffsetMatrix.rightCols<1>());
+		for (int32 TargetIdx = 0; TargetIdx < RelativeIKTargetContainer.NumTargets(); ++TargetIdx)
+		{
+			const int32 NodeIdx = RelativeIKTargetContainer.GetNodeIndex(TargetIdx);
+			if (!AttributeGraphData.Nodes[NodeIdx].bAttachBone)
+			{
+				continue;
+			}
+			for (int32 Dim = 0; Dim < 3; ++Dim)
+			{
+				const int32 AttachIdx = Dim*NumTargets + TargetIdx;
+				NodeDeltaData[NodeIdx].PrevPropDeltaPos[Dim] += Deltas(AttachIdx);
+			}
+		}
+		bPropDampingInitialized = true;
 	}
 	
-	for (int32 RowIdx = 0; RowIdx < OutIndexMap.Num(); ++RowIdx)
+	if (bNeedSolveAgain)
 	{
-		int32 EffectIdx = OutIndexMap[RowIdx];
-		FVector TotalWeight = FVector{DeltaWeights(RowIdx, 0), DeltaWeights(RowIdx, 1), DeltaWeights(RowIdx, 2)} + BaseWeights(RowIdx);
+		// Solve again for fixed scales
+		Eigen::LLT<Eigen::MatrixXd> SubmatrixSolver = Weights.topLeftCorner(3*NumTargets, 3*NumTargets).selfadjointView<Eigen::Lower>().llt();
+		Deltas.topRows(3*NumTargets) = SubmatrixSolver.solve(Offsets.topRows(3*NumTargets));
+	}
+	
+	for (int32 TargetIdx = 0; TargetIdx < NumTargets; ++TargetIdx)
+	{
+		FVector TotalWeight = FVector::ZeroVector;
+		for (int32 Dim = 0; Dim < 3; ++Dim)
+		{
+			const int32 DimOffsetIdx = NumTargets * Dim;
+			TotalWeight[Dim] = KeepWeights[DimOffsetIdx+TargetIdx];
+		}
+		
 		if (FMath::IsNearlyZero(TotalWeight.GetMax()))
 		{
 			continue;
 		}
 		
-		FName SourceBoneName = CacheSourceEffectBones[EffectIdx];
-		FName TargetBoneName = ApplyBodyMap(SourceBoneName);
-		if (!CacheTargetSkelIndices.Contains(TargetBoneName))
-		{
-			continue;
-		}
+		// Do nonlinear saturation early so we have finalish blendweight for further calcs
+		SolveDeltas[TargetIdx].BlendWeight = FVector::Min(FVector::OneVector, TotalWeight*FMath::Clamp(Settings.ContributionSumWeight, 0.0f, 1.0f));
 		
-		FVector TargetOffset{
-			(!FMath::IsNearlyZero(TotalWeight.X)) ? SolvedOffset(RowIdx, 0) : 0.0,
-			(!FMath::IsNearlyZero(TotalWeight.Y)) ? SolvedOffset(RowIdx, 1) : 0.0,
-			(!FMath::IsNearlyZero(TotalWeight.Z)) ? SolvedOffset(RowIdx, 2) : 0.0
+		// Get delta vec with zeros on low-weight rows
+		SolveDeltas[TargetIdx].PositionDelta = FVector{
+			(!FMath::IsNearlyZero(TotalWeight.X)) ? Deltas(0*NumTargets+TargetIdx) : 0.0,
+			(!FMath::IsNearlyZero(TotalWeight.Y)) ? Deltas(1*NumTargets+TargetIdx) : 0.0,
+			(!FMath::IsNearlyZero(TotalWeight.Z)) ? Deltas(2*NumTargets+TargetIdx) : 0.0,
 		};
-
-		int32 TargetBoneIdx = CacheTargetSkelIndices[TargetBoneName];
-		const FTransform& TargetBonePose = TargetPose[TargetBoneIdx];
-		
-		UpdateTargetIKGoal(OutIKGoals, TargetBoneName, TotalWeight, TargetOffset, TargetBonePose);
-		UpdatePropPinTransform(SourceBoneName, TotalWeight, TargetOffset, TargetBonePose);
 	}
 }
 
-void FIKRetargetRelativeIKOp::ApplyMatrixBodyPairTargetsWithPropScale(
-	TArray<FIKRigGoal>& OutIKGoals,
-	const TArray<FTransform>& TargetPose,
-	FDebugRelativeIKDrawInfo& DebugInfo,
-	TArray<FDebugRelativeTargetPairSpace>& DebugPairSpaces)
+void FIKRetargetRelativeIKOp::BuildBlockDiagonalDeltas(Eigen::MatrixXd& Weights, Eigen::MatrixXd& Offsets, const TArray<int32>& ScaleTargets)
 {
-	TArray<int32> OutIndexMap;
-	TArray<FName> OutBoneNames;
-	TArray<FVector> OutBoneLocations;
-	TArray<int32> ScalarIndexMap;
-	TArray<FName> ScalarBoneNames;
-
-	ScalarIndexMap.Reserve(CachePinSourcePropBones.Num());
-	ScalarBoneNames.Reserve(CachePinSourcePropBones.Num());
-	OutIndexMap.Reserve(CacheSourceBodyEffectVertIdx.Num());
-	OutBoneNames.Reserve(CacheSourceBodyEffectVertIdx.Num());
-	OutBoneLocations.Reserve(CacheSourceBodyEffectVertIdx.Num());
-	for (int EffectIdx = 0; EffectIdx < CacheSourceBodyEffectVertIdx.Num(); ++EffectIdx)
+	// Setup block in block-diagonal weight matrix (also accumulate relevant offset rows)
+	int32 NumTargets = RelativeIKTargetContainer.NumTargets();
+	// Add Regularization for standard terms
+	for (int32 TargetIdx = 0; TargetIdx < NumTargets; ++TargetIdx)
 	{
-		TArray<int32>& EffectIndices = CacheSourceBodyEffectVertIdx[EffectIdx];
-		if (EffectIndices.IsEmpty())
+		// If prop damping prop targets use prop regularization
+		int32 NodeIdx = RelativeIKTargetContainer.GetNodeIndex(TargetIdx);
+		bool bAttachBone = AttributeGraphData.Nodes[NodeIdx].bAttachBone;
+		const double TargetRegularization = bAttachBone ? Settings.PropBoneRegularization : Settings.MultiBoneRegularization;
+		for (int32 Dim=0; Dim < 3; ++Dim)
 		{
-			continue;
-		}
-
-		FName SourceBoneName = CacheSourceEffectBones[EffectIdx];
-		FName TargetBoneName = ApplyBodyMap(SourceBoneName);
-		if (!CacheTargetSkelIndices.Contains(TargetBoneName))
-		{
-			continue;
-		}
-
-		int32 TargetBoneIdx = CacheTargetSkelIndices[TargetBoneName];
-		const FTransform& TargetBonePose = TargetPose[TargetBoneIdx];
-		
-		int32 OutBoneIdx = OutIndexMap.Num();
-		OutIndexMap.Add(EffectIdx);
-		OutBoneNames.Add(SourceBoneName);
-		OutBoneLocations.Add(TargetBonePose.GetLocation());
-		
-		int32 PinPropIdx = CachePinSourcePropBones.Find(SourceBoneName);
-		if (PinPropIdx != INDEX_NONE && CachePropId2PinBoneDataId[PinPropIdx] != INDEX_NONE)
-		{
-			ScalarIndexMap.Add(OutBoneIdx);
-	        ScalarBoneNames.Add(SourceBoneName);
+			int32 OffsetIdx = NumTargets * Dim;
+			Weights(TargetIdx+OffsetIdx, TargetIdx+OffsetIdx) = TargetRegularization;
 		}
 	}
 	
-	if (OutIndexMap.IsEmpty())
+	for (int32 TargetIdx = 0; TargetIdx < NumTargets; ++TargetIdx)
 	{
-		return;
-	}
-
-	Eigen::MatrixXd WeightMatrix = Eigen::MatrixXd::Zero(3*OutIndexMap.Num()+ScalarIndexMap.Num(), 3*OutIndexMap.Num()+ScalarIndexMap.Num());
-	Eigen::MatrixXd OffsetMatrix = Eigen::MatrixXd::Zero(3*OutIndexMap.Num()+ScalarIndexMap.Num(), 1);
-	// Eigen::VectorXd BaseWeights = Eigen::VectorXd::Zero(OutIndexMap.Num());
-
-	for (int32 RowIdx = 0; RowIdx < OutIndexMap.Num(); ++RowIdx)
-	{
-		int32 EffectIdx = OutIndexMap[RowIdx];
-		TArray<int32>& EffectIndices = CacheSourceBodyEffectVertIdx[EffectIdx];
-		FVector OffsetLoc = FVector::ZeroVector;
-		for (int Index : EffectIndices)
+		// Add weight (on diagonal) for each effect edge and -weight for each effect pair (off-diagonal)
+		// Also accumulate offsets for all effects regardless of target list
+		const int32 NodeIdx = RelativeIKTargetContainer.GetNodeIndex(TargetIdx);
+		FVector TargetOffset = FVector::ZeroVector;
+		TArrayView<const int32> EffectEdgeNodes = RelativeIKTargetContainer.GetEffectIndices(TargetIdx);
+		for (int32 EdgeNodeIdx : EffectEdgeNodes)
 		{
-			const FRelativeIKFrameBoneConstraint& BoneConstraint = FrameBoneConstraints[Index];
+			const FRelativeIKFrameBoneConstraint& BoneConstraint = FrameBoneConstraints[EdgeNodeIdx];
 			if (FMath::IsNearlyZero(BoneConstraint.Weight))
 			{
 				continue;
 			}
-
-			FName EffectBone = CachePairEffectBoneNames[Index];
-			int32 OutWeightIdx = OutBoneNames.Find(EffectBone);
-
-			if (BoneConstraint.ConstraintType == ERelativeIKFrameBoneConstraintType::XYZ)
+			
+			// Add all diagonal weights
+			for (int32 Dim=0; Dim < 3; ++Dim)
 			{
-				WeightMatrix(3*RowIdx+0, 3*RowIdx+0) += BoneConstraint.Weight;
-				WeightMatrix(3*RowIdx+1, 3*RowIdx+1) += BoneConstraint.Weight;
-				WeightMatrix(3*RowIdx+2, 3*RowIdx+2) += BoneConstraint.Weight;
-				if (OutWeightIdx != INDEX_NONE)
+				if (FMath::IsNearlyZero(BoneConstraint.WeightVec[Dim]))
 				{
-					WeightMatrix(3*RowIdx+0, 3*OutWeightIdx+0) -= BoneConstraint.Weight;
-					WeightMatrix(3*RowIdx+1, 3*OutWeightIdx+1) -= BoneConstraint.Weight;
-					WeightMatrix(3*RowIdx+2, 3*OutWeightIdx+2) -= BoneConstraint.Weight;
+					continue;
 				}
-			}
-			else if (BoneConstraint.ConstraintType == ERelativeIKFrameBoneConstraintType::Z)
-			{
-				WeightMatrix(3*RowIdx+2, 3*RowIdx+2) += BoneConstraint.Weight;
-				if (OutWeightIdx != INDEX_NONE)
-				{
-					WeightMatrix(3*RowIdx+2, 3*OutWeightIdx+2) -= BoneConstraint.Weight;
-				}
-			}
-			
-			OffsetLoc += BoneConstraint.Weight * BoneConstraint.Offset;
-		}
-		
-		OffsetMatrix(3*RowIdx+0) = OffsetLoc.X;
-		OffsetMatrix(3*RowIdx+1) = OffsetLoc.Y;
-		OffsetMatrix(3*RowIdx+2) = OffsetLoc.Z;
-	}
-	WeightMatrix.diagonal().array() += Settings.MultiBoneRegularization;
-
-	for (int32 ScalarIdx = 0; ScalarIdx < ScalarIndexMap.Num(); ++ScalarIdx)
-	{
-		int32 RowIdx = 3*OutIndexMap.Num() + ScalarIdx;
-		WeightMatrix(RowIdx, RowIdx) = Settings.PropScalarDamping;
-		int32 OutBoneIdx = ScalarIndexMap[ScalarIdx];
-		WeightMatrix(3*OutBoneIdx+0, 3*OutBoneIdx+0) += Settings.PropScalarBoneRegularization-Settings.MultiBoneRegularization;
-		WeightMatrix(3*OutBoneIdx+1, 3*OutBoneIdx+1) += Settings.PropScalarBoneRegularization-Settings.MultiBoneRegularization;
-		WeightMatrix(3*OutBoneIdx+2, 3*OutBoneIdx+2) += Settings.PropScalarBoneRegularization-Settings.MultiBoneRegularization;
-		int32 EffectIdx = OutIndexMap[OutBoneIdx];
-		TArray<int32>& EffectIndices = CacheSourceBodyEffectVertIdx[EffectIdx];
-		FVector ScalarOffsetLoc = FVector::ZeroVector;
-		
-		int32 CachePropIdx = CachePinSourcePropBones.Find(ScalarBoneNames[ScalarIdx]);
-		double PropScalar = CachePinBoneData[CachePropId2PinBoneDataId[CachePropIdx]].PropScalar;
-		
-		for (int Index : EffectIndices)
-		{
-			const FRelativeIKFrameBoneConstraint& BoneConstraint = FrameBoneConstraints[Index];
-			if (FMath::IsNearlyZero(BoneConstraint.Weight))
-			{
-				continue;
-			}
-			int IndexOpp;
-			if (Index%2==0)
-			{
-				IndexOpp = Index + 1;
-			}
-			else
-			{
-				IndexOpp = Index - 1;
-			}
-			const FRelativeIKFrameBoneConstraint& BoneConstraintOpp = FrameBoneConstraints[IndexOpp];
-			
-			FName EffectBone = CachePairEffectBoneNames[Index];
-			int32 OutWeightIdx = OutBoneNames.Find(EffectBone);
-			int32 OutScaleIdx = ScalarBoneNames.Find(EffectBone);
-			
-			FVector ContactOffset = FVector::ZeroVector;
-			if (!FMath::IsNearlyZero(PropScalar))
-			{
-				ContactOffset = BoneConstraint.ContactOffset/PropScalar;
-			}
-			
-			if (BoneConstraint.ConstraintType == ERelativeIKFrameBoneConstraintType::XYZ)
-			{
 				
-				WeightMatrix(RowIdx, RowIdx) += BoneConstraint.Weight * ContactOffset.X * ContactOffset.X;
-				WeightMatrix(RowIdx, 3*OutBoneIdx+0) += BoneConstraint.Weight * ContactOffset.X;
-				WeightMatrix(RowIdx, RowIdx) += BoneConstraint.Weight * ContactOffset.Y * ContactOffset.Y;
-				WeightMatrix(RowIdx, 3*OutBoneIdx+1) += BoneConstraint.Weight * ContactOffset.Y;
-				WeightMatrix(RowIdx, RowIdx) += BoneConstraint.Weight * ContactOffset.Z * ContactOffset.Z;
-				WeightMatrix(RowIdx, 3*OutBoneIdx+2) += BoneConstraint.Weight * ContactOffset.Z;
-				if (OutWeightIdx != INDEX_NONE)
-				{
-					WeightMatrix(RowIdx, 3*OutWeightIdx+0) -= BoneConstraint.Weight * ContactOffset.X;
-					WeightMatrix(RowIdx, 3*OutWeightIdx+1) -= BoneConstraint.Weight * ContactOffset.Y;
-					WeightMatrix(RowIdx, 3*OutWeightIdx+2) -= BoneConstraint.Weight * ContactOffset.Z;
-				}
-				if (OutScaleIdx != INDEX_NONE)
-				{
-					int32 OutCachePropIdx = CachePinSourcePropBones.Find(ScalarBoneNames[OutScaleIdx]);
-					double OutPropScalar = CachePinBoneData[CachePropId2PinBoneDataId[OutCachePropIdx]].PropScalar;
-					OutScaleIdx = 3*OutIndexMap.Num() + OutScaleIdx;
-					if (!FMath::IsNearlyZero(OutPropScalar))
-					{
-						WeightMatrix(RowIdx, OutScaleIdx) -= 0.5*BoneConstraint.Weight * ContactOffset.X * BoneConstraintOpp.ContactOffset.X/OutPropScalar;
-						WeightMatrix(RowIdx, OutScaleIdx) -= 0.5*BoneConstraint.Weight * ContactOffset.Y * BoneConstraintOpp.ContactOffset.Y/OutPropScalar;
-						WeightMatrix(RowIdx, OutScaleIdx) -= 0.5*BoneConstraint.Weight * ContactOffset.Z * BoneConstraintOpp.ContactOffset.Z/OutPropScalar;
-					}
-				}
+				int32 OffsetIdx = NumTargets * Dim;
+				Weights(TargetIdx+OffsetIdx, TargetIdx+OffsetIdx) += BoneConstraint.Weight * BoneConstraint.WeightVec[Dim];
 			}
-			else if (BoneConstraint.ConstraintType == ERelativeIKFrameBoneConstraintType::Z)
-			{
-				WeightMatrix(RowIdx, RowIdx) += BoneConstraint.Weight * ContactOffset.Z * ContactOffset.Z;
-				WeightMatrix(RowIdx, 3*OutBoneIdx+2) += BoneConstraint.Weight * ContactOffset.Z;
-				if (OutWeightIdx != INDEX_NONE)
-				{
-					WeightMatrix(RowIdx, 3*OutWeightIdx+2) -= BoneConstraint.Weight * ContactOffset.Z;
-				}
-				if (OutScaleIdx != INDEX_NONE)
-				{
-					int32 OutCachePropIdx = CachePinSourcePropBones.Find(ScalarBoneNames[OutScaleIdx]);
-					double OutPropScalar = CachePinBoneData[CachePropId2PinBoneDataId[OutCachePropIdx]].PropScalar;
-					OutScaleIdx = 3*OutIndexMap.Num() + OutScaleIdx;
-					if (!FMath::IsNearlyZero(OutPropScalar))
-					{
-						WeightMatrix(RowIdx, OutScaleIdx) -= 0.5*BoneConstraint.Weight * ContactOffset.Z * BoneConstraintOpp.ContactOffset.Z/OutPropScalar;
-					}
-				}	
-			}
-
-			ScalarOffsetLoc += BoneConstraint.Weight * BoneConstraint.Offset * ContactOffset;
-		}
-		
-		OffsetMatrix(RowIdx) += ScalarOffsetLoc.X + ScalarOffsetLoc.Y + ScalarOffsetLoc.Z + Settings.PropScalarDamping*(Settings.PinPropBones[CachePropId2PinTargetPropSettingId[CachePropIdx]].PropScalar-PropScalar);
-	}
-
-	WeightMatrix = WeightMatrix.selfadjointView<Eigen::Lower>();
-
-	Eigen::MatrixXd SolvedOffset(3*OutIndexMap.Num() + ScalarIndexMap.Num(), 1);
-	Eigen::LLT<Eigen::MatrixXd> MatrixSolver = WeightMatrix.llt();
-	SolvedOffset = MatrixSolver.solve(OffsetMatrix);
-
-	for (int32 ScalarIdx = 0; ScalarIdx < ScalarIndexMap.Num(); ++ScalarIdx)
-	{
-		int32 RowIdx = 3*OutIndexMap.Num() + ScalarIdx;
-		int32 OutBoneIdx = ScalarIndexMap[ScalarIdx];
-		int32 EffectIdx = OutIndexMap[OutBoneIdx];
-		if (FMath::IsNearlyZero(WeightMatrix(RowIdx, RowIdx)))
-		{
-			continue;
-		}
-		
-		FName SourceBoneName = CacheSourceEffectBones[EffectIdx];
-		FName TargetBoneName = ApplyBodyMap(SourceBoneName);
-		if (!CacheTargetSkelIndices.Contains(TargetBoneName))
-		{
-			continue;
-		}
-		
-		int32 CachePropIdx = CachePinSourcePropBones.Find(SourceBoneName);
-		if (CachePropIdx == INDEX_NONE || CachePropId2PinBoneDataId[CachePropIdx] == INDEX_NONE)
-		{
-			continue;
-		}
-		
-		double &PropScalar = CachePinBoneData[CachePropId2PinBoneDataId[CachePropIdx]].PropScalar;
-		if (Settings.bDebugDraw && Settings.bDryRun)
-		{
-			PropScalar = Settings.PinPropBones[CachePropId2PinTargetPropSettingId[CachePropIdx]].PropScalar;
-			continue;
-		}
-		// PropScalar = FMath::Lerp(PropScalar, Settings.PinPropBones[CachePinTargetPropSettingId[CachePropIdx]].PropScalar,FMath::Clamp(Settings.PropScalarLearningRate*5,0,1));
-		PropScalar += FMath::Clamp(SolvedOffset(RowIdx),-Settings.PropScalarLearningRate*PropScalar, Settings.PropScalarLearningRate*PropScalar);
-		PropScalar = FMath::Clamp(PropScalar, Settings.PinPropBones[CachePropId2PinTargetPropSettingId[CachePropIdx]].PropScalar*(1-Settings.PropScalarRange), Settings.PinPropBones[CachePropId2PinTargetPropSettingId[CachePropIdx]].PropScalar*(1+Settings.PropScalarRange));
-		// PropScalar += SolvedOffset(RowIdx);
-		CachePinTargetPropTransforms[CachePropIdx].SetScale3D(FVector(PropScalar));
-		
-		WeightMatrix.row(RowIdx).setZero();
-		WeightMatrix.col(RowIdx).setZero();
-		WeightMatrix(RowIdx,RowIdx) = 1.0;
-		OffsetMatrix(RowIdx) = PropScalar-1;
-	}
-	
-	//Solve again for fixed prop scalar
-	MatrixSolver = WeightMatrix.llt();
-	SolvedOffset = MatrixSolver.solve(OffsetMatrix);
-
-	for (int32 RowIdx = 0; RowIdx < OutIndexMap.Num(); ++RowIdx)
-	{
-		int32 EffectIdx = OutIndexMap[RowIdx];
-		FVector TotalWeight = FVector{WeightMatrix(3*RowIdx+0, 3*RowIdx+0), WeightMatrix(3*RowIdx+1, 3*RowIdx+1), WeightMatrix(3*RowIdx+2, 3*RowIdx+2)};
-		if (FMath::IsNearlyZero(TotalWeight.GetMax()))
-		{
-			continue;
-		}
-		
-		FName SourceBoneName = CacheSourceEffectBones[EffectIdx];
-		FName TargetBoneName = ApplyBodyMap(SourceBoneName);
-		if (!CacheTargetSkelIndices.Contains(TargetBoneName))
-		{
-			continue;
-		}
-		
-		FVector TargetOffset{
-			(!FMath::IsNearlyZero(TotalWeight.X)) ? SolvedOffset(3*RowIdx+0) : 0.0,
-			(!FMath::IsNearlyZero(TotalWeight.Y)) ? SolvedOffset(3*RowIdx+1) : 0.0,
-			(!FMath::IsNearlyZero(TotalWeight.Z)) ? SolvedOffset(3*RowIdx+2) : 0.0
-		};
-
-		int32 TargetBoneIdx = CacheTargetSkelIndices[TargetBoneName];
-		const FTransform& TargetBonePose = TargetPose[TargetBoneIdx];
-		
-		UpdateTargetIKGoal(OutIKGoals, TargetBoneName, TotalWeight, TargetOffset, TargetBonePose);
-		UpdatePropPinTransform(SourceBoneName, TotalWeight, TargetOffset, TargetBonePose);
-	}
-}
-
-void FIKRetargetRelativeIKOp::ApplyIntersectPushOut(
-	TArray<FIKRigGoal>& OutIKGoals,
-	const TArray<FTransform>& TargetPose,
-	FDebugRelativeIKDrawInfo& DebugInfo)
-{
-	const UPhysicsAsset* TargetIntersectPhysicsAsset = TargetIntersectOpPhysicsAsset;
-	TArray<int32> IKGoalMap;
-	TArray<FName> IKGoalSourceNames;
-	TArray<int32> IKGoalCollisionIdx;
-	IKGoalMap.Reserve(CacheSourceBodyEffectVertIdx.Num());
-	IKGoalSourceNames.Reserve(CacheSourceBodyEffectVertIdx.Num());
-	IKGoalCollisionIdx.Reserve(CacheSourceBodyEffectVertIdx.Num());
-	for (int EffectIdx = 0; EffectIdx < CacheSourceBodyEffectVertIdx.Num(); ++EffectIdx)
-	{
-		TArray<int32>& EffectIndices = CacheSourceBodyEffectVertIdx[EffectIdx];
-		if (EffectIndices.IsEmpty())
-		{
-			continue;
-		}
-
-		FName SourceBoneName = CacheSourceEffectBones[EffectIdx];
-		FName TargetBoneName = ApplyBodyMap(SourceBoneName);
-		if (!CacheTargetSkelIndices.Contains(TargetBoneName))
-		{
-			continue;
-		}
-		
-		FIKRigGoal* IKGoal = OutIKGoals.FindByPredicate([TargetBoneName](const FIKRigGoal& Other){return Other.BoneName == TargetBoneName;});
-		if (IKGoal)
-		{
-			int32 CheckCollisionIdx = TargetIntersectPhysicsAsset->FindBodyIndex(IKGoal->BoneName);
-			if (CheckCollisionIdx == INDEX_NONE)
+			
+			// Flip lowest bit to get the opposite edgenode index
+			const int32 OtherEdgeNodeIdx = (EdgeNodeIdx ^ 0x01);
+			const int32 OtherEffectNodeIdx = AttributeGraphData.EdgeNodes[OtherEdgeNodeIdx].NodeIndex;
+			int32 EffectTargetIdx = RelativeIKTargetContainer.FindTargetIndex(OtherEffectNodeIdx);
+			
+			TargetOffset += BoneConstraint.Weight * BoneConstraint.WeightVec * BoneConstraint.Offset;
+			if (EffectTargetIdx == INDEX_NONE)
 			{
 				continue;
 			}
-			IKGoalMap.Add(EffectIdx);
-			IKGoalSourceNames.Add(SourceBoneName);
-			IKGoalCollisionIdx.Add(CheckCollisionIdx);
+			
+			// Off-diagonal components for targets
+			for (int32 Dim=0; Dim < 3; ++Dim)
+			{
+				if (FMath::IsNearlyZero(BoneConstraint.WeightVec[Dim]))
+				{
+					continue;
+				}
+				
+				int32 OffsetIdx = NumTargets * Dim;
+				Weights(TargetIdx+OffsetIdx, EffectTargetIdx+OffsetIdx) -= BoneConstraint.Weight * BoneConstraint.WeightVec[Dim];
+			}
+		}
+		
+		for (int32 Dim=0; Dim < 3; ++Dim)
+		{
+			int32 OffsetIdx = NumTargets * Dim;
+			Offsets(TargetIdx+OffsetIdx) += TargetOffset[Dim];
+			if (AttributeGraphData.Nodes[NodeIdx].bAttachBone)
+			{
+				Offsets(TargetIdx+OffsetIdx) -= Settings.PropBoneRegularization*NodeDeltaData[NodeIdx].PrevPropDeltaPos[Dim];
+			}
+		}
+		
+	}
+}
+
+void FIKRetargetRelativeIKOp::BuildCoupledScaling(Eigen::MatrixXd& Weights, Eigen::MatrixXd& Offsets, const TArray<int32>& ScaleTargets)
+{
+	int32 NumTargets = RelativeIKTargetContainer.NumTargets();
+	int32 NumScales = ScaleTargets.Num();
+	const int32 ScaleOffsetIdx = 3*NumTargets;
+	
+	for (int32 ScaleIdx = 0; ScaleIdx < NumScales; ++ScaleIdx)
+	{
+		const int32 TargetIdx = ScaleTargets[ScaleIdx];
+		
+		// Scale-factor regularization term
+		Weights(ScaleOffsetIdx+ScaleIdx, ScaleOffsetIdx+ScaleIdx) = Settings.PropScalarDamping;
+		
+		double TargetScaleOffset = 0.0;
+		TArrayView<const int32> EffectEdgeNodes = RelativeIKTargetContainer.GetEffectIndices(TargetIdx);
+		for (int32 EdgeNodeIdx : EffectEdgeNodes)
+		{
+			const FRelativeIKFrameBoneConstraint& BoneConstraint = FrameBoneConstraints[EdgeNodeIdx];
+			if (FMath::IsNearlyZero(BoneConstraint.Weight))
+			{
+				continue;
+			}
+			
+			FVector RadialOffset = BoneConstraint.Radial;
+			
+			for (int32 Dim=0; Dim < 3; ++Dim)
+			{
+				const int32 DimOffsetIdx = NumTargets * Dim;
+				// Coupled submatrix diagonals (dx_i -> dy_i) = sum(w_{i,s} * r_{i,s})[d]
+				Weights(ScaleOffsetIdx+ScaleIdx,DimOffsetIdx+TargetIdx) += BoneConstraint.Weight * BoneConstraint.WeightVec[Dim] * RadialOffset[Dim];
+				// Scale submatrix diagonals (dy_i -> dy_i) = sum(w_{i,s} * r_{i,s}^T * r_{i,s})
+				Weights(ScaleOffsetIdx+ScaleIdx,ScaleOffsetIdx+ScaleIdx) += BoneConstraint.Weight * BoneConstraint.WeightVec[Dim] * RadialOffset[Dim] * RadialOffset[Dim];
+			}
+			
+			const int32 OtherEdgeNodeIdx = (EdgeNodeIdx ^ 0x01);
+			const int32 OtherEffectNodeIdx = AttributeGraphData.EdgeNodes[OtherEdgeNodeIdx].NodeIndex;
+			int32 EffectTargetIdx = RelativeIKTargetContainer.FindTargetIndex(OtherEffectNodeIdx);
+			
+			// Compute individual effect (x_s,y_s -> delta y_i) contributions to scale offset vector
+			for (int32 Dim=0; Dim < 3; ++Dim)
+			{
+				// TODO: Should we include weight vec?
+				TargetScaleOffset += BoneConstraint.Weight * BoneConstraint.WeightVec[Dim] * BoneConstraint.Offset[Dim] * RadialOffset[Dim];
+			}
+			
+			if (EffectTargetIdx == INDEX_NONE)
+			{
+				continue;
+			}
+			
+			int32 ScaleEffectIdx = ScaleTargets.Find(EffectTargetIdx);
+			for (int32 Dim=0; Dim < 3; ++Dim)
+			{
+				const int32 DimOffsetIdx = NumTargets * Dim;
+				// Coupled-submatrix off-diagonal (dx_s -> dy_i) = -(w_{i,s} * r_{i,s})[d]
+				Weights(ScaleOffsetIdx+ScaleIdx,DimOffsetIdx+EffectTargetIdx) -= BoneConstraint.Weight * BoneConstraint.WeightVec[Dim] * RadialOffset[Dim];
+				
+				if (ScaleEffectIdx != INDEX_NONE)
+				{
+					const FRelativeIKFrameBoneConstraint& OtherBoneConstraint = FrameBoneConstraints[OtherEdgeNodeIdx];
+					// NOTE: Currently rescale by attach scale at computation time
+					double PartialRadialDot = RadialOffset[Dim] * OtherBoneConstraint.Radial[Dim];
+					// Scale submatrix off-diagonals (dy_s -> dy_i) = -(w_{i,s} * r_{i,s}^T * r_{s,i})
+					Weights(ScaleOffsetIdx+ScaleIdx, ScaleOffsetIdx+ScaleEffectIdx) -= BoneConstraint.Weight * BoneConstraint.WeightVec[Dim] * PartialRadialDot;
+				}
+			}
+		}
+		
+		int32 TargetNodeIdx = RelativeIKTargetContainer.GetNodeIndex(TargetIdx);
+		const double AttachScale = NodeDeltaData[TargetNodeIdx].PrevAttachScale;
+		const double FixedAttachScale = NodeRuntimeData[TargetNodeIdx].FixedAttachScale;
+		Offsets(ScaleOffsetIdx+ScaleIdx) += TargetScaleOffset + Settings.PropScalarDamping * (FixedAttachScale - AttachScale);
+	}
+}
+
+
+void FIKRetargetRelativeIKOp::ApplyDeltas(FPoseOverlay& OutPoseOverlay, const TArray<FRelativeIKSolveResult>& SolveDeltas)
+{
+	int32 NumTargets = RelativeIKTargetContainer.NumTargets();
+	
+	// Setup size of SolveDeltas
+	for (int32 TargetIdx = 0; TargetIdx < NumTargets; ++TargetIdx)
+	{
+		const FVector& BlendWeight = SolveDeltas[TargetIdx].BlendWeight;
+		const FVector& PosDelta = SolveDeltas[TargetIdx].PositionDelta;
+		const double ScaleDelta = SolveDeltas[TargetIdx].ScaleDelta;
+		if (FMath::IsNearlyZero(BlendWeight.GetMax()))
+		{
 			continue;
 		}
 		
-		int32 PinPropIdx = CachePinSourcePropBones.Find(SourceBoneName);
-		if (PinPropIdx != INDEX_NONE && CachePropId2PinBoneDataId[PinPropIdx] != INDEX_NONE)
+		int32 TargetNodeIdx = RelativeIKTargetContainer.GetNodeIndex(TargetIdx);
+		ensure(TargetNodeIdx != INDEX_NONE);
+		
+		int32 TargetSkelIdx = NodeRuntimeData[TargetNodeIdx].TargetSkelIndex;
+		ensure(TargetSkelIdx != INDEX_NONE);
+		
+		FIKRigGoal* TargetIKGoal = RelativeIKTargetContainer.Targets[TargetIdx].IKGoal;
+		
+		// Have to be a little careful here:
+		// We specifically DON'T update IK goal bones earlier so we can read same base as from pair constraint setup 
+		// For Props, true delta will be PrevPropDeltaPos + PosDelta. But since OutPoseOverlay is already overwritten with this PrevPropDeltaPos, just add PosDelta here is still correct.
+		const FTransform& BoneTfm = OutPoseOverlay[TargetSkelIdx];
+		FVector BoneLoc = BoneTfm.GetLocation();
+		FVector UpdateLoc = BoneLoc + PosDelta;
+		
+		FVector StartLoc = BoneLoc;
+		if (TargetIKGoal != nullptr)
 		{
-			IKGoalMap.Add(EffectIdx);
-			IKGoalSourceNames.Add(SourceBoneName);
-			IKGoalCollisionIdx.Add(INDEX_NONE);
-			continue;
+			StartLoc = GoalLocBlendCompSpace(TargetIKGoal, BoneTfm);
+		}
+		
+		FVector GoalLoc = FMath::Lerp(StartLoc, UpdateLoc, BlendWeight);
+		
+		FTransform& UpdateTfm = OutPoseOverlay.OverlayTransform(TargetSkelIdx);
+		UpdateTfm.SetLocation(GoalLoc);
+		
+		if (!FMath::IsNearlyZero(ScaleDelta))
+		{
+			double AttachScale = NodeDeltaData[TargetNodeIdx].PrevAttachScale + ScaleDelta;
+			NodeDeltaData[TargetNodeIdx].PrevAttachScale = AttachScale;
+			UpdateTfm.SetScale3D(FVector(AttachScale));
 		}
 	}
+}
 	
-	TArray<TArray<int32>> GluedBodies;
-	TArray<FVector> GluedBodyDelta;
-	TArray<int32> IKGoal2GluedBodyIdx;
-	TArray<bool> IKGoalVisited;
-	TArray<int32> DfsStack;
-	DfsStack.Reserve(IKGoalMap.Num());
-	IKGoalVisited.Init(false, IKGoalMap.Num());
-	IKGoal2GluedBodyIdx.Init(INDEX_NONE, IKGoalMap.Num());
-	for (int32 IkGoalIdx0 = 0; IkGoalIdx0 < IKGoalMap.Num(); ++IkGoalIdx0)
+// Apply single/multibody pushout (pose overlay in/out)
+void FIKRetargetRelativeIKOp::IntersectPushOut(FPoseOverlay& OutPoseOverlay, FIKRetargetProcessor& Processor, FDebugRelativeIKDrawInfo& DebugInfo)
+{
+	const UPhysicsAsset* TargetIntersectPhysicsAsset = Settings.IntersectPhysicsAssetOverride;
+	if (TargetIntersectPhysicsAsset == nullptr)
 	{
-		DfsStack.Push(IkGoalIdx0);
+		// TODO: Just return instead?
+		TargetIntersectPhysicsAsset = TargetPhysicsAsset;
+	}
+	
+	const FRetargetSkeleton& TargetSkel = Processor.GetSkeleton(ERetargetSourceOrTarget::Target);
+	
+	// IntersectBody -> BoneIdx lookup
+	TArray<int32> IntersectBodySkelIdx;
+	IntersectBodySkelIdx.Reserve(Settings.IntersectBodies.Num());
+	for (int32 IntersectIdx=0; IntersectIdx < Settings.IntersectBodies.Num(); ++IntersectIdx)
+	{
+		int32 SkelIdx = TargetSkel.FindBoneIndexByName(Settings.IntersectBodies[IntersectIdx]);
+		IntersectBodySkelIdx.Add(SkelIdx);
+	}
+	
+	// Target -> PinBoneData lookup
+	TArray<int32> TargetPinIdx;
+	TargetPinIdx.Reserve(RelativeIKTargetContainer.NumTargets());
+	for (int32 TargetIdx=0; TargetIdx < RelativeIKTargetContainer.NumTargets(); ++TargetIdx)
+	{
+		int32 NodeIdx = RelativeIKTargetContainer.GetNodeIndex(TargetIdx);
+		int32 TargetSkelIdx = NodeRuntimeData[NodeIdx].TargetSkelIndex;
+		FName BoneName = TargetSkel.BoneNames[TargetSkelIdx];
+		int32 PinDataIdx = PinBoneData.IndexOfByPredicate([BoneName](const FRelativeIKPinBoneData& Other){return Other.TargetBone == BoneName;});
+		TargetPinIdx.Add(PinDataIdx);
+	}
+	
+	// DFS vars
+	TArray<int32> DfsStack;
+	TArray<bool> TargetVisited;
+	// Target->Glued-cluster index
+	TArray<int32> TargetGlueIdx;
+	// Target->physbody index (in TargetIntersectPhyAsset)
+	TArray<int32> TargetCollisionIdx;
+	// Array of glued-clusters (target collections)
+	TArray<TArray<int32>> GluedBodies;
+	
+	// Depth-first search (hard threshold on "glued bodies")
+	DfsStack.Reserve(RelativeIKTargetContainer.NumTargets());
+	TargetVisited.Init(false, RelativeIKTargetContainer.NumTargets());
+	TargetGlueIdx.Init(INDEX_NONE, RelativeIKTargetContainer.NumTargets());
+	TargetCollisionIdx.Init(INDEX_NONE, RelativeIKTargetContainer.NumTargets());
+	for (int32 TargetIdx = 0; TargetIdx < RelativeIKTargetContainer.NumTargets(); ++TargetIdx)
+	{
+		int32 TargetNodeIdx = RelativeIKTargetContainer.GetNodeIndex(TargetIdx);
+		int32 TargetSkelIdx = NodeRuntimeData[TargetNodeIdx].TargetSkelIndex;
+		FName TargetBoneName = TargetSkel.BoneNames[TargetSkelIdx];
+		TargetCollisionIdx[TargetIdx] = TargetIntersectPhysicsAsset->FindBodyIndex(TargetBoneName); 
+		
+		DfsStack.Push(TargetIdx);
 		while (!DfsStack.IsEmpty())
 		{
-			int32 IkGoalIdx = DfsStack.Pop();
-			if (IKGoalVisited[IkGoalIdx])
+			int32 CheckTargetIdx = DfsStack.Pop();
+			if (TargetVisited[CheckTargetIdx])
 			{
 				continue;
 			}
-			IKGoalVisited[IkGoalIdx] = true;
 			
-			int32& GluedBodyIdx = IKGoal2GluedBodyIdx[IkGoalIdx];
+			// Mark visited
+			TargetVisited[CheckTargetIdx] = true;
+			
+			// Add new glue body if not already exists
+			int32& GluedBodyIdx = TargetGlueIdx[CheckTargetIdx];
 			if (GluedBodyIdx == INDEX_NONE)
 			{
+				GluedBodyIdx = GluedBodies.Num();
 				GluedBodies.AddDefaulted();
-				GluedBodyIdx = GluedBodies.Num() - 1;
 			}
+			
+			// Set up new glue body in dfs search
 			TArray<int32>& GluedBody = GluedBodies[GluedBodyIdx];
-			GluedBody.Add(IkGoalIdx);
-			int32 EffectIdx = IKGoalMap[IkGoalIdx];
-			const TArray<int32>& EffectIndices = CacheSourceBodyEffectVertIdx[EffectIdx];
-			for (int Index : EffectIndices)
+			GluedBody.Add(CheckTargetIdx);
+			
+			TArrayView<const int32> EffectIndices = RelativeIKTargetContainer.GetEffectIndices(CheckTargetIdx);
+			for (int32 EdgeNodeIdx : EffectIndices)
 			{
-				const FRelativeIKFrameBoneConstraint& BoneConstraint = FrameBoneConstraints[Index];
+				const FRelativeIKFrameBoneConstraint& BoneConstraint = FrameBoneConstraints[EdgeNodeIdx];
 				if (FMath::IsNearlyZero(BoneConstraint.Weight))
 				{
 					continue;
 				}
-
-				FName EffectBone = CachePairEffectBoneNames[Index];
-				int32 IkGoalIdx2 = IKGoalSourceNames.Find(EffectBone);
-			
-				if (IkGoalIdx2 != INDEX_NONE)
+				
+				if (BoneConstraint.SourceDist > Settings.GlueThreshold)
 				{
-					if (BoneConstraint.SourceDist<Settings.GlueThreshold)
-					{
-						DfsStack.Push(IkGoalIdx2);
-						IKGoal2GluedBodyIdx[IkGoalIdx2] = GluedBodyIdx;
-					}
+					continue;
 				}
+				
+				int32 OtherEdgeNodeIdx = (EdgeNodeIdx ^ 0x01);
+				int32 OtherNodeIdx = AttributeGraphData.EdgeNodes[OtherEdgeNodeIdx].NodeIndex;
+				int32 OtherTargetIdx = RelativeIKTargetContainer.FindTargetIndex(OtherNodeIdx);
+				
+				if (OtherTargetIdx == INDEX_NONE)
+				{
+					continue;
+				}
+				
+				DfsStack.Push(OtherTargetIdx);
+				TargetGlueIdx[OtherTargetIdx] = GluedBodyIdx;
 			}
 		}
 	}
 	
+	TArray<FVector> GluedBodyDelta;
 	GluedBodyDelta.SetNumZeroed(GluedBodies.Num());
-	for (int32 GlueBodyIdx=0; GlueBodyIdx<GluedBodies.Num(); ++GlueBodyIdx)
+	for (int32 IterCount = 0; IterCount < Settings.IntersectPushOutIter; ++IterCount)
 	{
-		const TArray<int32>& GluedBody = GluedBodies[GlueBodyIdx];
-		FVector& IntersectDelta = GluedBodyDelta[GlueBodyIdx];
-		for (int32 IkGoalIdx: GluedBody)
+		for (int32 GlueBodyIdx=0; GlueBodyIdx < GluedBodies.Num(); ++GlueBodyIdx)
 		{
-			int32 CollisionProxyIndex = IKGoalCollisionIdx[IkGoalIdx];
-			FName SourceBoneName = IKGoalSourceNames[IkGoalIdx];
-			FName TargetBoneName = ApplyBodyMap(SourceBoneName);
-			int32 TargetBoneIdx = CacheTargetSkelIndices[TargetBoneName];
-			const FTransform& TargetBonePose = TargetPose[TargetBoneIdx];
-			
-			FVector UpdateDelta = FVector::ZeroVector;
-			if (CollisionProxyIndex == INDEX_NONE) // Props
+			const TArray<int32>& GluedTargets = GluedBodies[GlueBodyIdx];
+			FVector& IntersectDelta = GluedBodyDelta[GlueBodyIdx];
+			for (int32 GlueTargetIdx : GluedTargets)
 			{
-				int32 PinPropIdx = CachePinSourcePropBones.Find(SourceBoneName);
-				if (!Settings.PinPropBones[CachePropId2PinBoneDataId[PinPropIdx]].PropSkeletalMeshAsset || !Settings.PinPropBones[CachePropId2PinBoneDataId[PinPropIdx]].PropSkeletalMeshAsset->GetPhysicsAsset())
+				int32 TargetNodeIdx = RelativeIKTargetContainer.GetNodeIndex(GlueTargetIdx);
+				int32 TargetSkelIdx = NodeRuntimeData[TargetNodeIdx].TargetSkelIndex;
+				FName TargetBoneName = TargetSkel.BoneNames[TargetSkelIdx];
+				const FTransform& TargetBonePose = OutPoseOverlay[TargetSkelIdx];
+				
+				int32 TargetCollisionBodyIdx = TargetCollisionIdx[GlueTargetIdx];
+				
+				bool bAttachBone = AttributeGraphData.Nodes[TargetNodeIdx].bAttachBone;
+				
+				FVector TargetBoneLoc = TargetBonePose.GetLocation() + IntersectDelta;
+				FTransform CollisionProxyTfm = FTransform(TargetBonePose.Rotator(), TargetBoneLoc, TargetBonePose.GetScale3D());
+				
+				FVector UpdateDelta = FVector::ZeroVector;
+				if (bAttachBone) // Props
 				{
-					continue;
-				}
-				FTransform CollisionProxyTfm = CachePinTargetPropTransforms[PinPropIdx];
-				CollisionProxyTfm.SetTranslation(CollisionProxyTfm.GetTranslation()+IntersectDelta);
-				const UPhysicsAsset* PropPhysicsAsset = Settings.PinPropBones[CachePropId2PinBoneDataId[PinPropIdx]].PropSkeletalMeshAsset->GetPhysicsAsset();
-				const FTransform PropAttachTransform = OffsetTransformsForSourceBones(SourceBoneName);
-				const UAnimSequence* PropAnimation = Settings.PinPropBones[CachePropId2PinBoneDataId[PinPropIdx]].PropAnimSequence;
-				if (PropAnimation)
-				{
-					float TestPropAnimLength = PropAnimation->GetPlayLength();
-					float TestPropPlayhead = FMath::Max(FMath::Fmod(AnimSeqPlayHead, TestPropAnimLength), 0.0f);
-					if (TestPropPlayhead<0.f)
+					int32 PinPropIdx = TargetPinIdx[GlueTargetIdx];
+					if (PinPropIdx == INDEX_NONE)
 					{
 						continue;
 					}
-					TArray<FName> OutPropBones;
-					TArray<FTransform> OutPropPose;
-					GetAnimSeqFramePose(PropAnimation, TestPropPlayhead, OutPropBones, OutPropPose);
-					FTransform UpdateTfm = CollisionProxyTfm;
-					for (int32 PropBodyIdx=0; PropBodyIdx<PropPhysicsAsset->SkeletalBodySetups.Num(); ++PropBodyIdx)
+					
+					const UPhysicsAsset* PropPhysicsAsset = PinBoneData[PinPropIdx].PropPhysicsAsset;
+					if (!PropPhysicsAsset)
 					{
-						const FKAggregateGeom* CollisionProxyAggGeom = &PropPhysicsAsset->SkeletalBodySetups[PropBodyIdx]->AggGeom;
-						const FName PropBoneName = PropPhysicsAsset->SkeletalBodySetups[PropBodyIdx]->BoneName;
-						int32 OutPropBonesIdx = OutPropBones.Find(PropBoneName);
-						if (OutPropBonesIdx == INDEX_NONE)
-						{
-							continue;
-						}
-						FTransform PropBoneTfm = OutPropPose[OutPropBonesIdx];
-						for (int j = 0; j < Settings.IntersectBodies.Num(); ++j)
-						{
-							FName BodyName = Settings.IntersectBodies[j];
-							if (!CacheTargetSkelIndices.Contains(BodyName))
-							{
-								continue;
-							}
-							int32 BodyPoseIdx = CacheTargetSkelIndices[BodyName];
-							if (BodyPoseIdx == INDEX_NONE)
-							{
-								continue;
-							}
-		
-							FTransform BodyTfm = TargetPose[BodyPoseIdx];
-							const FKAggregateGeom* BodyAggGeom = FPhysShapeUtils::FindBodyAggGeom(TargetIntersectPhysicsAsset, BodyName);
-							if (!BodyAggGeom)
-							{
-								continue;
-							}
-
-							FVector DeltaDir = FVector::ZeroVector;
-							double Dist = FBodyIntersectUtils::CalcIntersectionPairDelta(PropAttachTransform*PropBoneTfm*UpdateTfm, CollisionProxyAggGeom, BodyTfm, BodyAggGeom, DeltaDir);
-							if (Dist > 0.0)
-							{
-								UpdateDelta += Dist * DeltaDir;
-								UpdateTfm.SetTranslation(CollisionProxyTfm.GetTranslation() + UpdateDelta);
-							}
-						}
+						continue;
 					}
-				}
-				else
-				{
+					
 					FTransform UpdateTfm = CollisionProxyTfm;
+					const FTransform PropAttachTransform = NodeRuntimeData[TargetNodeIdx].TargetOffsetTfm;
 					for (int32 PropBodyIdx=0; PropBodyIdx<PropPhysicsAsset->SkeletalBodySetups.Num(); ++PropBodyIdx)
 					{
 						const FKAggregateGeom* CollisionProxyAggGeom = &PropPhysicsAsset->SkeletalBodySetups[PropBodyIdx]->AggGeom;
 						for (int j = 0; j < Settings.IntersectBodies.Num(); ++j)
 						{
 							FName BodyName = Settings.IntersectBodies[j];
-							if (!CacheTargetSkelIndices.Contains(BodyName))
-							{
-								continue;
-							}
-							int32 BodyPoseIdx = CacheTargetSkelIndices[BodyName];
+							int32 BodyPoseIdx = IntersectBodySkelIdx[j];
+						
 							if (BodyPoseIdx == INDEX_NONE)
 							{
 								continue;
 							}
+			
+							int32 BodyPhysIdx = TargetIntersectPhysicsAsset->FindBodyIndex(BodyName);
+							if (BodyPhysIdx == INDEX_NONE)
+							{
+								continue;
+							}
 		
-							FTransform BodyTfm = TargetPose[BodyPoseIdx];
+							FTransform BodyTfm = OutPoseOverlay[BodyPoseIdx];
 							const FKAggregateGeom* BodyAggGeom = FPhysShapeUtils::FindBodyAggGeom(TargetIntersectPhysicsAsset, BodyName);
 							if (!BodyAggGeom)
 							{
@@ -1649,57 +2127,52 @@ void FIKRetargetRelativeIKOp::ApplyIntersectPushOut(
 						}
 					}
 				}
-			}
-			else
-			{
-				FIKRigGoal* IKGoal = OutIKGoals.FindByPredicate([TargetBoneName](const FIKRigGoal& Other){return Other.BoneName == TargetBoneName;});
-				FVector CompGoalShapeLoc = GoalLocBlendCompSpace(IKGoal, TargetBonePose)+IntersectDelta;
-				FTransform CollisionProxyTfm = FTransform(TargetBonePose.Rotator(), CompGoalShapeLoc, TargetBonePose.GetScale3D());
-				const FKAggregateGeom* CollisionProxyAggGeom = FPhysShapeUtils::FindBodyAggGeom(TargetIntersectPhysicsAsset, TargetBoneName);
-				
-				FTransform UpdateTfm = CollisionProxyTfm;
-				for (int j = 0; j < Settings.IntersectBodies.Num(); ++j)
+				else if (TargetCollisionBodyIdx != INDEX_NONE)
 				{
-					FName BodyName = Settings.IntersectBodies[j];
-					if (!CacheTargetSkelIndices.Contains(BodyName))
+					const FKAggregateGeom* CollisionProxyAggGeom = FPhysShapeUtils::FindBodyAggGeom(TargetIntersectPhysicsAsset, TargetBoneName);
+					
+					FTransform UpdateTfm = CollisionProxyTfm;
+					for (int j = 0; j < Settings.IntersectBodies.Num(); ++j)
 					{
-						continue;
-					}
-					int32 BodyPoseIdx = CacheTargetSkelIndices[BodyName];
-					if (BodyPoseIdx == INDEX_NONE)
-					{
-						continue;
-					}
-		
-					int32 BodyPhysIdx = TargetIntersectPhysicsAsset->FindBodyIndex(BodyName);
-					if (BodyPhysIdx == INDEX_NONE)
-					{
-						continue;
-					}
+						FName BodyName = Settings.IntersectBodies[j];
+						int32 BodyPoseIdx = IntersectBodySkelIdx[j];
+						
+						if (BodyPoseIdx == INDEX_NONE)
+						{
+							continue;
+						}
+			
+						int32 BodyPhysIdx = TargetIntersectPhysicsAsset->FindBodyIndex(BodyName);
+						if (BodyPhysIdx == INDEX_NONE)
+						{
+							continue;
+						}
 
-					// Allow CollisionProxyIndex = -1 to skip collision-enabled check (for prop capsules)
-					if (CollisionProxyIndex != INDEX_NONE && !TargetIntersectPhysicsAsset->IsCollisionEnabled(CollisionProxyIndex, BodyPhysIdx))
-					{
-						continue;
-					}
-		
-					FTransform BodyTfm = TargetPose[BodyPoseIdx];
-					const FKAggregateGeom* BodyAggGeom = FPhysShapeUtils::FindBodyAggGeom(TargetIntersectPhysicsAsset, BodyName);
-					if (!BodyAggGeom)
-					{
-						continue;
-					}
+						// Check if body-target/intersect can collide
+						if (!TargetIntersectPhysicsAsset->IsCollisionEnabled(TargetCollisionBodyIdx, BodyPhysIdx))
+						{
+							continue;
+						}
+			
+						FTransform BodyTfm = OutPoseOverlay[BodyPoseIdx];
+						const FKAggregateGeom* BodyAggGeom = FPhysShapeUtils::FindBodyAggGeom(TargetIntersectPhysicsAsset, BodyName);
+						if (!BodyAggGeom)
+						{
+							continue;
+						}
 
-					FVector DeltaDir = FVector::ZeroVector;
-					double Dist = FBodyIntersectUtils::CalcIntersectionPairDelta(UpdateTfm, CollisionProxyAggGeom, BodyTfm, BodyAggGeom, DeltaDir);
-					if (Dist > 0.0)
-					{
-						UpdateDelta += Dist * DeltaDir;
-						UpdateTfm.SetTranslation(CollisionProxyTfm.GetTranslation() + UpdateDelta);
+						FVector DeltaDir = FVector::ZeroVector;
+						double Dist = FBodyIntersectUtils::CalcIntersectionPairDelta(UpdateTfm, CollisionProxyAggGeom, BodyTfm, BodyAggGeom, DeltaDir);
+						if (Dist > 0.0)
+						{
+							UpdateDelta += Dist * DeltaDir;
+							UpdateTfm.SetTranslation(CollisionProxyTfm.GetTranslation() + UpdateDelta);
+						}
 					}
 				}
+				
+				IntersectDelta += UpdateDelta;
 			}
-			IntersectDelta += UpdateDelta;
 		}
 	}
 	
@@ -1708,254 +2181,43 @@ void FIKRetargetRelativeIKOp::ApplyIntersectPushOut(
 	{
 		for (int32 GlueBodyIdx=0; GlueBodyIdx<GluedBodies.Num(); ++GlueBodyIdx)
 		{
-			const TArray<int32>& GluedBody = GluedBodies[GlueBodyIdx];
-			const FVector& IntersectDelta = GluedBodyDelta[GlueBodyIdx]*Settings.IntersectOffsetScale;
-			for (int32 IkGoalIdx: GluedBody)
+			const TArray<int32>& GluedTargets = GluedBodies[GlueBodyIdx];
+			const FVector& IntersectDelta = GluedBodyDelta[GlueBodyIdx] * Settings.IntersectOffsetScale;
+			for (int32 TargetIdx: GluedTargets)
 			{
-				FName SourceBoneName =IKGoalSourceNames[IkGoalIdx];
-				FName TargetBoneName = ApplyBodyMap(SourceBoneName);
-				int32 TargetBoneIdx = CacheTargetSkelIndices[TargetBoneName];
-				const FTransform& TargetBonePose = TargetPose[TargetBoneIdx];
-				int32 CollisionProxyIndex = IKGoalCollisionIdx[IkGoalIdx];
-				if (CollisionProxyIndex == INDEX_NONE) // Props
-				{
-					int32 PinPropIdx = CachePinSourcePropBones.Find(SourceBoneName);
-					CachePinTargetPropTransforms[PinPropIdx].SetLocation(CachePinTargetPropTransforms[PinPropIdx].GetLocation()+IntersectDelta);
-				}
-				else
-				{
-					FIKRigGoal* IKGoal = OutIKGoals.FindByPredicate([TargetBoneName](const FIKRigGoal& Other){return Other.BoneName == TargetBoneName;});
-					FVector CompGoalShapeLoc = GoalLocBlendCompSpace(IKGoal, TargetBonePose)+IntersectDelta;
-		    	
-					IKGoal->bEnabled = true;
-					IKGoal->Position = CompGoalShapeLoc;
-					IKGoal->PositionAlpha = 1.0;
-					IKGoal->PositionSpace = EIKRigGoalSpace::Component;
-				}
+				int32 NodeIdx = RelativeIKTargetContainer.GetNodeIndex(TargetIdx);
+				int32 TargetSkelIdx = NodeRuntimeData[NodeIdx].TargetSkelIndex;
+				
+				FTransform& OutPose = OutPoseOverlay.OverlayTransform(TargetSkelIdx);
+				OutPose.SetLocation(OutPose.GetLocation() + IntersectDelta);
 			}
 		}
 	}
 }
 
-void FIKRetargetRelativeIKOp::UpdateTargetIKGoal(
-	TArray<FIKRigGoal>& OutIKGoals,
-	FName TargetBoneName,
-	const FVector& TargetWeight,
-	const FVector& TargetGoalOffset,
-	const FTransform& InTargetBonePose)
+// Update IK goal targets from pose overlay
+void FIKRetargetRelativeIKOp::UpdateIKGoalTargets(TArray<FIKRigGoal>& OutIKGoals, const FPoseOverlay& PoseOverlay)
 {
-	FIKRigGoal* IKGoal = OutIKGoals.FindByPredicate([TargetBoneName](const FIKRigGoal& Other){return Other.BoneName == TargetBoneName;});
-	if (!IKGoal)
+	int32 NumTargets = RelativeIKTargetContainer.NumTargets();
+	
+	// Update Goals for targets w/ valid goal ref
+	for (int32 TargetIdx = 0; TargetIdx < NumTargets; ++TargetIdx)
 	{
-		return;
-	}
+		FIKRigGoal* TargetIKGoal = RelativeIKTargetContainer.Targets[TargetIdx].IKGoal;
+		if (TargetIKGoal == nullptr)
+		{
+			continue;
+		}
 		
-	// TODO: Play with total weight functions to alpha goal
-	FVector TargetGoalLoc = InTargetBonePose.GetLocation() + TargetGoalOffset;
-	FVector GoalAlpha = FVector::Min(FVector::OneVector, TargetWeight*FMath::Clamp(Settings.ContributionSumWeight, 0.0f, 1.0f));
-	FVector PrevGoal = GoalLocBlendCompSpace(IKGoal, InTargetBonePose);
-	FVector BlendGoal = FMath::Lerp(PrevGoal, TargetGoalLoc, GoalAlpha);
-
-	// TODO: Remove dry run for release
-	bool bSetGoals = !Settings.bDebugDraw || !Settings.bDryRun;
-	if (bSetGoals)
-	{
-		IKGoal->bEnabled = true;
-		IKGoal->Position = BlendGoal;
-		IKGoal->PositionAlpha = 1.0;
-		IKGoal->PositionSpace = EIKRigGoalSpace::Component;
+		int32 TargetNodeIdx = RelativeIKTargetContainer.GetNodeIndex(TargetIdx);
+		int32 TargetSkelIdx = NodeRuntimeData[TargetNodeIdx].TargetSkelIndex;
+		
+		// TODO: Make sure we don't make targets (for non-enabled nodes, but probably leave them in pair list?)
+		TargetIKGoal->Position = PoseOverlay[TargetSkelIdx].GetLocation();
+		TargetIKGoal->PositionAlpha = 1.0;
+		TargetIKGoal->PositionSpace = EIKRigGoalSpace::Component;
 	}
 }
-
-
-void FIKRetargetRelativeIKOp::UpdatePropPinTransform(
-	FName SourceBoneName,
-	const FVector& TargetWeight,
-	const FVector& TargetPropOffset,
-	const FTransform& InTargetBonePose)
-{
-	// Disable prop bone changes if debug drawing and dry run are on
-	if (Settings.bDebugDraw && Settings.bDryRun)
-	{
-		return;
-	}
-	
-	int32 PinPropIdx = CachePinSourcePropBones.Find(SourceBoneName);
-	if (PinPropIdx == INDEX_NONE)
-	{
-		return;
-	}
-	
-	FVector BlendAlpha = FVector::Min(FVector::OneVector, TargetWeight*FMath::Clamp(Settings.ContributionSumWeight, 0.0, 1.0)) * (1.0-Settings.BlendPinsToSource);
-	CachePinTargetPropTransforms[PinPropIdx].SetLocation(InTargetBonePose.GetLocation() + BlendAlpha*TargetPropOffset);
-}
-
-FVector FIKRetargetRelativeIKOp::ComputeTargetWeightedOffset(
-	FVector& OutTargetOffset,
-	const TArray<int32>& EffectIndices,
-	const FVector& BoneLoc,
-	FDebugRelativeIKDrawInfo& DebugInfo,
-	TArray<FDebugRelativeTargetPairSpace>& DebugPairSpaces)
-{
-	FVector TotalWeight = FVector::ZeroVector;
-	OutTargetOffset = FVector::ZeroVector;
-
-#if WITH_EDITOR
-	if (Settings.bDebugDraw)
-	{
-		DebugInfo.TargetGoals.AddDefaulted();
-		DebugInfo.TargetGoals.Last().Goal = FVector::ZeroVector;
-	}
-#endif //WITH_EDITOR
-	
-	for (int Index : EffectIndices)
-	{
-		const FRelativeIKFrameBoneConstraint& BoneConstraint = FrameBoneConstraints[Index];
-		if (FMath::IsNearlyZero(BoneConstraint.Weight))
-		{
-			continue;
-		}
-
-		FVector TargetOffset = BoneConstraint.Offset;
-		FVector TargetWeight = FVector(BoneConstraint.Weight);
-		if (BoneConstraint.ConstraintType == ERelativeIKFrameBoneConstraintType::Z)
-		{
-			TargetWeight = {0,0,BoneConstraint.Weight};
-		}
-
-		OutTargetOffset += TargetWeight * TargetOffset;
-		TotalWeight += TargetWeight;
-
-#if WITH_EDITOR
-		if (Settings.bDebugDraw)
-		{
-			// TODO: Fixup target debug to show dynamic offset goals (post-solve update?)
-			FVector BoneTarget = TargetOffset + BoneLoc;
-			DebugInfo.TargetGoals.Last().PairTargets.Add(BoneTarget);
-			DebugInfo.PairRetargetInfo.Emplace(DebugPairSpaces[Index]);
-		}
-#endif //WITH_EDITOR
-	}
-	
-	FVector InvWeight = {
-		(FMath::IsNearlyZero(TotalWeight.X) ? 0.0 : 1.0 / TotalWeight.X),
-		(FMath::IsNearlyZero(TotalWeight.Y) ? 0.0 : 1.0 / TotalWeight.Y),
-		(FMath::IsNearlyZero(TotalWeight.Z) ? 0.0 : 1.0 / TotalWeight.Z),
-
-	};
-	OutTargetOffset *= InvWeight;
-	
-#if WITH_EDITOR
-	if (Settings.bDebugDraw)
-	{
-		DebugInfo.TargetGoals.Last().Goal = OutTargetOffset + BoneLoc;
-	}
-#endif // WITH_EDITOR
-	
-	return TotalWeight;
-}
-
-
-void FIKRetargetRelativeIKOp::ComputeWeightMatrixRow(
-	Eigen::MatrixXd& WeightMatrix,
-	int32 RowIdx,
-	const TArray<FName>& OutBones,
-	const TArray<int32>& EffectIndices)
-{
-	for (int Index : EffectIndices)
-	{
-		const FRelativeIKFrameBoneConstraint& BoneConstraint = FrameBoneConstraints[Index];
-		if (FMath::IsNearlyZero(BoneConstraint.Weight) || BoneConstraint.ConstraintType != ERelativeIKFrameBoneConstraintType::XYZ)
-		{
-			continue;
-		}
-
-		FName EffectBone = CachePairEffectBoneNames[Index];
-		int32 OutWeightIdx = OutBones.Find(EffectBone);
-		if (OutWeightIdx == INDEX_NONE)
-		{
-			continue;
-		}
-
-		WeightMatrix(RowIdx, OutWeightIdx) = -BoneConstraint.Weight;
-	}
-}
-
-FVector FIKRetargetRelativeIKOp::ComputeTargetWeightedOffsetRow(
-	Eigen::MatrixXd& OffsetMatrix,
-	int32 RowIdx,
-	const TArray<FName>& OutBones,
-	const TArray<int32>& EffectIndices,
-	const FVector& BoneLoc,
-	FDebugRelativeIKDrawInfo& DebugInfo,
-	TArray<FDebugRelativeTargetPairSpace>& DebugPairSpaces)
-{
-	FVector TotalWeight = FVector::ZeroVector;
-	FVector OffsetLoc = FVector::ZeroVector;
-
-#if WITH_EDITOR
-	FVector PresolveTarget = FVector::ZeroVector;
-	
-	if (Settings.bDebugDraw)
-	{
-		DebugInfo.TargetGoals.AddDefaulted();
-		DebugInfo.TargetGoals.Last().Goal = FVector::ZeroVector;
-	}
-#endif //WITH_EDITOR
-	
-	for (int Index : EffectIndices)
-	{
-		const FRelativeIKFrameBoneConstraint& BoneConstraint = FrameBoneConstraints[Index];
-		if (FMath::IsNearlyZero(BoneConstraint.Weight))
-		{
-			continue;
-		}
-
-		FVector TargetOffset = BoneConstraint.Offset;
-		FVector TargetWeight = FVector(BoneConstraint.Weight);
-		if (BoneConstraint.ConstraintType == ERelativeIKFrameBoneConstraintType::Z)
-		{
-			TargetWeight = {0,0,BoneConstraint.Weight};
-		}
-
-		OffsetLoc += FrameBoneConstraints[Index].Weight * TargetOffset;
-		TotalWeight += TargetWeight;
-
-#if WITH_EDITOR
-		if (Settings.bDebugDraw)
-		{
-			// TODO: Fixup target debug to show dynamic offset goals (post-solve update?)
-			FVector PresolveBoneTarget = TargetOffset + BoneLoc;
-			PresolveTarget += BoneConstraint.Weight * PresolveBoneTarget;
-			
-			DebugInfo.TargetGoals.Last().PairTargets.Add(PresolveBoneTarget);
-			DebugInfo.PairRetargetInfo.Emplace(DebugPairSpaces[Index]);
-		}
-#endif //WITH_EDITOR
-	}
-
-	// Each matrix column is a dimension (x,y,z)
-	OffsetMatrix(RowIdx,0) = OffsetLoc.X;
-	OffsetMatrix(RowIdx,1) = OffsetLoc.Y;
-	OffsetMatrix(RowIdx,2) = OffsetLoc.Z;
-	
-#if WITH_EDITOR
-	if (Settings.bDebugDraw)
-	{
-		FVector InvWeight = {
-			(FMath::IsNearlyZero(TotalWeight.X) ? 0.0 : 1.0 / TotalWeight.X),
-			(FMath::IsNearlyZero(TotalWeight.Y) ? 0.0 : 1.0 / TotalWeight.Y),
-			(FMath::IsNearlyZero(TotalWeight.Z) ? 0.0 : 1.0 / TotalWeight.Z),
-
-		};
-		DebugInfo.TargetGoals.Last().Goal = PresolveTarget * InvWeight;
-	}
-#endif // WITH_EDITOR
-	
-	return TotalWeight;
-}
-
-
 
 FName FIKRetargetRelativeIKOp::ApplyBodyMap(FName BodyName) const
 {
@@ -1967,162 +2229,272 @@ FName FIKRetargetRelativeIKOp::ApplyBodyMap(FName BodyName) const
 	return Settings.BodyMapping[BodyName];
 }
 
-bool FIKRetargetRelativeIKOp::HasBoneDelta(FName TargetBoneName) const
+void FIKRetargetRelativeIKOp::ResetCacheNotifyData()
 {
-	return CacheMapBoneSourceTargetTfm.Contains(TargetBoneName);
-}
-
-const FTransform& FIKRetargetRelativeIKOp::GetTargetBoneDelta(FName TargetBoneName) const
-{
-	if (!CacheMapBoneSourceTargetTfm.Contains(TargetBoneName))
-	{
-		return FTransform::Identity;
-	}
-	return CacheMapBoneSourceTargetTfm[TargetBoneName];
-}
-
-const FTransform& FIKRetargetRelativeIKOp::OffsetTransformsForSourceBones(FName SourceBoneName) const
-{
-	if (CachedNotifyInfo && CachedNotifyInfo->OffsetTransformsForBones.Contains(SourceBoneName))
-	{
-		return CachedNotifyInfo->OffsetTransformsForBones[SourceBoneName];
-	}
-
-	if (CachedPropNotifyInfo && CachedPropNotifyInfo->OffsetTransformsForBones.Contains(SourceBoneName))
-	{
-		return CachedPropNotifyInfo->OffsetTransformsForBones[SourceBoneName];
-	}
+	CacheNotifyData.CachedNotifyInfo = nullptr;
+	CacheNotifyData.CachedPropNotifyInfo = nullptr;
 	
-	return FTransform::Identity;
-}
-
-void FIKRetargetRelativeIKOp::ComputeSourceBodyTransform(FBodyTransform& OutTransform, FName SourceBoneName, const FTransform& GlobalTfm, double SourceScale) const
-{
-	FTransform BoneOffsetTfm = OffsetTransformsForSourceBones(SourceBoneName);
-	FQuat BodyRot = BoneOffsetTfm.GetRotation();
-	FVector BodyTrans = BoneOffsetTfm.GetTranslation() * SourceScale;
-	FVector BodyScale = BoneOffsetTfm.GetScale3D() * SourceScale;
-
-	OutTransform.BoneToBody = FTransform(BodyRot.Inverse());
-	OutTransform.BodyScale = BodyScale;
-	OutTransform.BodyToGlobal = FTransform(BodyRot, BodyTrans) * GlobalTfm;
-}
-
-void FIKRetargetRelativeIKOp::ComputeTargetBodyTransform(FBodyTransform& OutTransform, FName SourceBoneName, const FTransform& GlobalTfm) const
-{
-	FName TargetBoneName = ApplyBodyMap(SourceBoneName);
+	CacheNotifyData.MontageInstance = nullptr;
+	CacheNotifyData.SegmentStartTime = 0.0f;
+	CacheNotifyData.SegmentEndTime = 0.0f;
+	CacheNotifyData.AnimSeqPlayHead = 0.0;
 	
-	FQuat BodyRot = GetBodyRotation(TargetRelativeIKPhysicsAsset, TargetBoneName);
-	FVector BodyTrans = GetBodyTranslation(TargetRelativeIKPhysicsAsset, TargetBoneName);
-	// TODO: Probably should always use target body scale
-	FVector BodyScale = GetBodyOrientedScale(TargetRelativeIKPhysicsAsset, TargetBoneName);
+	CacheNotifyData.MeshSampleRate = 30.0;
+	CacheNotifyData.PropSampleRate = 30.0;
 	
-	OutTransform.BoneToBody = GetTargetBoneDelta(TargetBoneName) * FTransform(BodyRot.Inverse());
-	OutTransform.BodyScale = BodyScale;
-	OutTransform.BodyToGlobal = FTransform(BodyRot, BodyTrans) * GlobalTfm;
+	CacheNotifyData.SmoothedPoints.Reset();
 }
 
-FVector FIKRetargetRelativeIKOp::ApplyBodyTransform(const FBodyTransform& Transform, const FVector& LocalPos)
+void FIKRetargetRelativeIKOp::LoadAttribsFromNotifyData()
 {
-	const FTransform& BodyLocalTfm = Transform.BoneToBody;
-	const FVector& LocalScale = Transform.BodyScale;
-	const FTransform& GlobalTfm = Transform.BodyToGlobal;
+	AttributeGraphData.UID = CacheNotifyData.CachedUID;
+	AttributeGraphData.Nodes.Reset();
+	AttributeGraphData.Edges.Reset();
+	AttributeGraphData.EdgeNodes.Reset();
+	AttributeFrameData.LocalPairPts.Reset();
 	
-	return GlobalTfm.TransformPosition(BodyLocalTfm.TransformPositionNoScale(LocalPos) * LocalScale);
-}
-
-FVector FIKRetargetRelativeIKOp::InverseBodyTransform(const FBodyTransform& Transform, const FVector& GlobalPos)
-{
-	const FTransform& BodyLocalTfm = Transform.BoneToBody;
-	const FVector& LocalScale = Transform.BodyScale;
-	const FTransform& GlobalTfm = Transform.BodyToGlobal;
-
-	return BodyLocalTfm.InverseTransformPositionNoScale(GlobalTfm.InverseTransformPosition(GlobalPos) / LocalScale);
-}
-
-
-void FIKRetargetRelativeIKOp::UpdateCacheChainInfo(const TArray<FTransform>& TargetPose, FName BoneName)
-{
-	if (!CacheBoneChains.Contains(BoneName))
-	{
-		return;
-	}
-
-	if (CacheChainLengthMap.Contains(BoneName))
-	{
-		return;
-	}
-
-	TArray<FTransform> ChainTransforms;
-	ChainTransforms.Reserve(CacheBoneChains[BoneName]->BoneIndices.Num());
-	for (int32 BoneIdx : CacheBoneChains[BoneName]->BoneIndices)
-	{
-		ChainTransforms.Add(TargetPose[BoneIdx]);
-	}
-
-	CacheChainLengthMap.Emplace(BoneName, CacheBoneChains[BoneName]->GetChainLength(ChainTransforms));
-	CacheChainStartMap.Emplace(BoneName, TargetPose[CacheBoneChains[BoneName]->BoneIndices[0]].GetTranslation());
-}
-
-TConstArrayView<FVector3f> FIKRetargetRelativeIKOp::ApplyTemporalSmoothing(float Time, float SampleRate, int32 NumSamples, int32 NumBodies, const TArray<FVector3f>& PairLocalVerts)
-{
-	if (NumSamples <= 0)
-	{
-		return {};
-	}
+	TObjectPtr<const URelativeBodyBakeAnimNotify> BodyNotify = CacheNotifyData.CachedNotifyInfo;
+	TObjectPtr<const URelativePropsBakeAnimNotify> PropNotify = CacheNotifyData.CachedPropNotifyInfo;
 	
-	int32 SampleIdx = FMath::Clamp(static_cast<int32>(Time * SampleRate), 0, NumSamples-1);
-
-	// Testing temporal smoothing of local points
-	const int32 MinSmoothIdx = FMath::Max(SampleIdx - Settings.TemporalSmoothingRadius, 0);
-	const int32 MaxSmoothIdx = FMath::Min(SampleIdx + Settings.TemporalSmoothingRadius,NumSamples-1) ;
-	
-	if (Settings.TemporalSmoothingRadius <= 0)
+	// Keep array of node names across both prop/body setup
+	TArray<FName> NodeNames;
+	if (BodyNotify != nullptr)
 	{
-		int32 SampleIdx2 = FMath::Clamp(SampleIdx+1, 0, NumSamples-1);
-		if (SampleIdx == SampleIdx2)
+		int32 NumBones = BodyNotify->OffsetTransformsForBones.Num();
+		int32 NumEdges = BodyNotify->bBodyPairsIsParentDominates.Num();
+		int32 NumEdgeNodes = BodyNotify->BodyPairs.Num();
+		
+		TArray<double> PairSpeeds;
+		int32 NumBodySamples = BodyNotify->NumSamples;
+		if (Settings.AdaptiveTemporalSmoothing)
 		{
-			return {PairLocalVerts.GetData() + NumBodies * SampleIdx, NumBodies};
+			CacheNotifyData.ComputePairBoneSpeeds(PairSpeeds,
+				CacheNotifyData.AnimSeqPlayHead,
+				CacheNotifyData.MeshSampleRate,
+				NumBodySamples,
+				BodyNotify->BodyPairs); 
 		}
 		
-		float lambda = static_cast<float>(SampleIdx2) - Time * SampleRate;
-		SmoothedPoints.SetNumUninitialized(NumBodies);
-		for (int BodyIdx = 0; BodyIdx < NumBodies; ++BodyIdx)
+		TConstArrayView<FVector3f> FramePointView = CacheNotifyData.ApplyTemporalSmoothing(
+			CacheNotifyData.AnimSeqPlayHead, 
+			CacheNotifyData.MeshSampleRate,
+			Settings.TemporalSmoothingRadius,
+			NumBodySamples, NumEdgeNodes,
+			BodyNotify->BodyPairsLocalReference,
+			PairSpeeds);
+		
+		// Setup nodes in pair graph
+		NodeNames.Reserve(2*NumBones);
+		AttributeGraphData.Nodes.Reserve(NumBones);
+		for (const TPair<FName, FTransform>& BodyTfmPair : BodyNotify->OffsetTransformsForBones)
 		{
-			SmoothedPoints[BodyIdx] = lambda * PairLocalVerts[NumBodies * SampleIdx + BodyIdx] + (1.f-lambda) * PairLocalVerts[NumBodies * SampleIdx2 + BodyIdx];
+			FName BoneName = BodyTfmPair.Key;
+			if (NodeNames.Contains(BoneName))
+			{
+				continue;
+			}
+			
+			NodeNames.Add(BoneName);
+			FRelativeIKNodeInfo& NewNode = AttributeGraphData.Nodes.AddDefaulted_GetRef();
+			NewNode.BoneName = BoneName;
+			NewNode.bAttachBone = false;
+			NewNode.bAllowScale = false;
+			NewNode.bIsFixed = false;
+			NewNode.LocalOffsetTfm = BodyTfmPair.Value;
 		}
-		return SmoothedPoints;
+		
+		// Set up edge->node data (mapping)
+		AttributeGraphData.EdgeNodes.Reserve(NumEdgeNodes);
+		for (int32 EdgeNodeIdx=0; EdgeNodeIdx < NumEdgeNodes; ++EdgeNodeIdx)
+		{
+			FName BodyPairName = BodyNotify->BodyPairs[EdgeNodeIdx];
+			int32 NodeIdx = NodeNames.Find(BodyPairName);
+			ensure(NodeIdx != INDEX_NONE && NodeIdx < 128);
+			
+			FRelativeIKEdgeNodeInfo& EdgeNode = AttributeGraphData.EdgeNodes.AddDefaulted_GetRef();
+			EdgeNode.NodeIndex = static_cast<int8>(NodeIdx);
+		}
+		
+		// Set up pair (edge) data, and per-frame data (from smoothed sampling)
+		AttributeGraphData.Edges.Reserve(NumEdges);
+		AttributeFrameData.LocalPairPts.Reserve(2*NumEdges);
+		for (int32 BodyPairIdx=0; BodyPairIdx < NumEdges; ++BodyPairIdx)
+		{
+			int32 PairIdx = BodyPairIdx;
+			int32 NodeIdxA = AttributeGraphData.EdgeNodes[2*PairIdx+0].NodeIndex;
+			if (BodyNotify->bBodyPairsIsParentDominates[BodyPairIdx])
+			{
+				AttributeGraphData.Nodes[NodeIdxA].bIsFixed = true;
+			}
+			
+			FRelativeIKPairInfo& NewEdge = AttributeGraphData.Edges.AddDefaulted_GetRef();
+			NewEdge.ConstraintType = ERelativeIKNodeConstraintType::Full;
+			NewEdge.PlaneNormal = FVector3f::ZeroVector;
+			NewEdge.bContributeToPelvisMotion = false;
+			
+			AttributeFrameData.LocalPairPts.Add(FramePointView[2*BodyPairIdx+0]);
+			AttributeFrameData.LocalPairPts.Add(FramePointView[2*BodyPairIdx+1]);
+		}
 	}
 	
-	SmoothedPoints.SetNumUninitialized(NumBodies);
-	for (int BodyIdx = 0; BodyIdx < NumBodies; ++BodyIdx)
+	if (PropNotify != nullptr)
 	{
-		SmoothedPoints[BodyIdx] = FVector3f::Zero();
-		float SumWeight = 0.0f;
-		for (int32 FrameIdx = MinSmoothIdx; FrameIdx <= MaxSmoothIdx; ++FrameIdx)
+		int32 NumPropBones = PropNotify->OffsetTransformsForBones.Num();
+		int32 NumEdges = PropNotify->bPropsPairsIsParentDominates.Num();
+		int32 NumEdgeNodes = PropNotify->PropsPairs.Num();
+		
+		TArray<double> PairSpeeds;
+		int32 NumPropSamples = PropNotify->NumSamples;
+		if (Settings.AdaptiveTemporalSmoothing)
 		{
-			// Finite support Gaussian smoothing (could approximate w/ triangle or bake out smoothed data)
-			const float Sigma = 0.25f * static_cast<float>(Settings.TemporalSmoothingRadius);
-			const float SmoothDist = static_cast<float>(FrameIdx) - Time * SampleRate;
-			const float SmoothWeight = FMath::Exp(-0.5f*(SmoothDist*SmoothDist) / (Sigma*Sigma));
-			SmoothedPoints[BodyIdx] += SmoothWeight * PairLocalVerts[NumBodies * FrameIdx + BodyIdx];
-			SumWeight += SmoothWeight;
+			CacheNotifyData.ComputePairBoneSpeeds(PairSpeeds,
+				CacheNotifyData.AnimSeqPlayHead,
+				CacheNotifyData.PropSampleRate,
+				NumPropSamples,
+				PropNotify->PropsPairs); 
 		}
-		SmoothedPoints[BodyIdx] /= SumWeight;
+		
+		TConstArrayView<FVector3f> FramePointView = CacheNotifyData.ApplyTemporalSmoothing(
+			CacheNotifyData.AnimSeqPlayHead, 
+			CacheNotifyData.PropSampleRate,
+			Settings.TemporalSmoothingRadius,
+			NumPropSamples, NumEdgeNodes,
+			PropNotify->PropsPairsLocalReference,
+			PairSpeeds);
+		
+		// Setup nodes in pair graph
+		AttributeGraphData.Nodes.Reserve(AttributeGraphData.Nodes.Num()+NumPropBones);
+		for (const TPair<FName, FTransform>& BodyTfmPair : PropNotify->OffsetTransformsForBones)
+		{
+			FName BoneName = BodyTfmPair.Key;
+			if (NodeNames.Contains(BoneName))
+			{
+				continue;
+			}
+			
+			NodeNames.Add(BoneName);
+			FRelativeIKNodeInfo& NewNode = AttributeGraphData.Nodes.AddDefaulted_GetRef();
+			NewNode.BoneName = BoneName;
+			NewNode.bAttachBone = false;
+			NewNode.bAllowScale = false;
+			NewNode.bIsFixed = false;
+			NewNode.LocalOffsetTfm = BodyTfmPair.Value;
+		}
+
+		// Add node for floor constraint if it doesn't exist (update it otherwise)
+		for (int32 EdgeNodeIdx = 0; EdgeNodeIdx < NumEdgeNodes; ++EdgeNodeIdx)
+		{
+			FName PropPairName = PropNotify->PropsPairs[EdgeNodeIdx];
+			if (PropPairName != FName("Floor"))
+			{
+				continue;
+			}
+
+			int32 NodeIdx = NodeNames.Find(PropPairName);
+			FRelativeIKNodeInfo* FloorNode = nullptr;
+			if (NodeIdx != INDEX_NONE)
+			{
+				FloorNode = &AttributeGraphData.Nodes[NodeIdx];
+			}
+			else
+			{
+				NodeNames.Add(PropPairName);
+				FloorNode = &AttributeGraphData.Nodes.AddDefaulted_GetRef();
+			}
+
+			FloorNode->BoneName = PropPairName;
+			FloorNode->bAttachBone = false;
+			FloorNode->bAllowScale = false;
+			FloorNode->bIsFixed = true;
+			FloorNode->LocalOffsetTfm = FTransform::Identity;
+		}
+		
+		// Set up edge->node data (mapping)
+		int32 PairOffset = AttributeGraphData.EdgeNodes.Num() / 2;
+		AttributeGraphData.EdgeNodes.Reserve(AttributeGraphData.EdgeNodes.Num() + NumEdgeNodes);
+		for (int32 EdgeNodeIdx=0; EdgeNodeIdx < NumEdgeNodes; ++EdgeNodeIdx)
+		{
+			FName PropPairName = PropNotify->PropsPairs[EdgeNodeIdx];
+			int32 NodeIdx = NodeNames.Find(PropPairName);
+			ensure(NodeIdx != INDEX_NONE && NodeIdx < 128);
+			
+			FRelativeIKEdgeNodeInfo& EdgeNode = AttributeGraphData.EdgeNodes.AddDefaulted_GetRef();
+			EdgeNode.NodeIndex = static_cast<int8>(NodeIdx);
+		}
+		
+		// Set up pair (edge) data, and per-frame data (from smoothed sampling)
+		AttributeGraphData.Edges.Reserve(AttributeGraphData.Edges.Num() + NumEdges);
+		AttributeFrameData.LocalPairPts.Reserve(AttributeFrameData.LocalPairPts.Num() + 2*NumEdges);
+		for (int32 PropPairIdx=0; PropPairIdx < NumEdges; ++PropPairIdx)
+		{
+			int32 PairIdx = PropPairIdx + PairOffset;
+			int32 NodeIdxA = AttributeGraphData.EdgeNodes[2*PairIdx+0].NodeIndex;
+			int32 NodeIdxB = AttributeGraphData.EdgeNodes[2*PairIdx+1].NodeIndex;
+			
+			bool bFloorConstraint = (AttributeGraphData.Nodes[NodeIdxB].BoneName == FName("Floor"));
+			
+			// Set up the prop flags
+			AttributeGraphData.Nodes[NodeIdxA].bAttachBone = true;
+			AttributeGraphData.Nodes[NodeIdxA].bAllowScale = true;
+			// AttributeGraphData.Nodes[NodeIdxA].bIsFixed = false;
+			
+			if (PropNotify->bPropsPairsIsParentDominates[PropPairIdx])
+			{
+				AttributeGraphData.Nodes[NodeIdxB].bIsFixed = true;
+			}
+			
+			FRelativeIKPairInfo& NewEdge = AttributeGraphData.Edges.AddDefaulted_GetRef();
+			NewEdge.ConstraintType = (bFloorConstraint) ? ERelativeIKNodeConstraintType::Normal : ERelativeIKNodeConstraintType::Full;
+			NewEdge.PlaneNormal = (bFloorConstraint) ? FVector3f::UpVector : FVector3f::ZeroVector;
+			NewEdge.bContributeToPelvisMotion = false;
+			
+			AttributeFrameData.LocalPairPts.Add(FramePointView[2*PropPairIdx+0]);
+			AttributeFrameData.LocalPairPts.Add(FramePointView[2*PropPairIdx+1]);
+		}
 	}
-	return SmoothedPoints;
 }
 
-void FIKRetargetRelativeIKOp::ComputeFeasibilityRange(FDoubleInterval& OutFeasibleRange, FName BoneName, const FVector& BoneLoc, const FVector& TargetOffsetVec)
+void FIKRetargetRelativeIKOp::ComputeSourceBodyTransform(FRelativeBodyTransform& OutTransform, int32 NodeIdx, const FTransform& GlobalTfm, double SourceScale) const
+{
+	ComputeBodyTransform(
+		OutTransform,
+		AttributeGraphData.Nodes[NodeIdx].LocalOffsetTfm,
+		GlobalTfm,
+		SourceScale);
+}
+
+void FIKRetargetRelativeIKOp::ComputeTargetBodyTransform(FRelativeBodyTransform& OutTransform, int32 NodeIdx, const FTransform& GlobalTfm) const
+{
+	// BoneToBody composes Inverse(BodyRot) with the per-node TargetDeltaRot, applied as
+	// fused FQuat multiplication (right-applied-first): a point passes through DeltaRot,
+	// then Inverse(BodyRot).
+	const FQuat&      DeltaRot        = NodeRuntimeData[NodeIdx].TargetDeltaRot;
+	const FTransform& TargetOffsetTfm = NodeRuntimeData[NodeIdx].TargetOffsetTfm;
+
+	const FQuat   BodyRot   = TargetOffsetTfm.GetRotation();
+	const FVector BodyTrans = TargetOffsetTfm.GetTranslation();
+	const FVector BodyScale = TargetOffsetTfm.GetScale3D();
+
+	OutTransform.BoneToBody   = FTransform(BodyRot.Inverse() * DeltaRot);
+	OutTransform.BodyScale    = BodyScale;
+	OutTransform.BodyToGlobal = FTransform(BodyRot, BodyTrans) * GlobalTfm;
+}
+
+void FIKRetargetRelativeIKOp::ComputeNodeFeasibilityRange(FDoubleInterval& OutFeasibleRange, const FPoseOverlay& OutPoseOverlay, int32 NodeIdx, const FVector& TargetOffsetVec)
 {
 	OutFeasibleRange = {0.0, 1.0};
-	if (!CacheChainLengthMap.Contains(BoneName))
+	int32 TargetBoneIdx = NodeRuntimeData[NodeIdx].TargetSkelIndex;
+	int32 ChainStartIdx = NodeRuntimeData[NodeIdx].ChainStartBoneIndex;
+	double ChainLength = NodeRuntimeData[NodeIdx].ChainLength;
+	if (ChainStartIdx == INDEX_NONE || !OutPoseOverlay.GetBasePose().IsValidIndex(TargetBoneIdx))
 	{
 		return;
 	}
 	
-	FVector ChainRootLoc = CacheChainStartMap[BoneName];
-	double CheckRadius = FMath::Max(CacheChainLengthMap[BoneName] + Settings.FeasibilityLengthBias, 0.0);
+	FVector BoneLoc = OutPoseOverlay[TargetBoneIdx].GetLocation();
+	FVector ChainRootLoc = OutPoseOverlay[ChainStartIdx].GetLocation();
+	
+	double CheckRadius = FMath::Max(ChainLength + Settings.FeasibilityLengthBias, 0.0);
 
 	FVector StartBoneLoc = BoneLoc;
 	FVector EndBoneLoc = BoneLoc + TargetOffsetVec;
@@ -2176,84 +2548,6 @@ bool FIKRetargetRelativeIKOp::CalcLineSphereIntersect(FDoubleInterval& OutRange,
 	return true;
 }
 
-FVector FIKRetargetRelativeIKOp::CalcReferenceShapeScale3D(FKShapeElem* ShapeElem)
-{
-	FVector ElementScale3D = FVector::OneVector;
-	switch (ShapeElem->GetShapeType())
-	{
-	case EAggCollisionShape::Sphere:
-		{
-			FKSphereElem* SphereElem = static_cast<FKSphereElem*>(ShapeElem);
-			ElementScale3D = FVector(SphereElem->Radius);
-			break;
-		}
-
-	case EAggCollisionShape::Box:
-		{
-			FKBoxElem* BoxElem = static_cast<FKBoxElem*>(ShapeElem);
-			ElementScale3D = FVector(BoxElem->X, BoxElem->Y, BoxElem->Z);
-			break;
-		}
-
-	case EAggCollisionShape::Sphyl:
-		{
-			FKSphylElem* CapsuleElem = static_cast<FKSphylElem*>(ShapeElem);
-			ElementScale3D = FVector(CapsuleElem->Radius,CapsuleElem->Radius,CapsuleElem->Length * 0.5f + CapsuleElem->Radius);
-			break;
-		}
-
-	case EAggCollisionShape::Convex:
-		{
-			// UE_LOGF(LogAnimation, Warning, "Unsupported: Shape is a Convex");
-			break;
-		}
-	default:
-		{
-			// UE_LOGF(LogAnimation, Warning, "Unknown or unsupported shape type");
-			break;
-		}
-	}
-	
-	ensure(!ElementScale3D.IsNearlyZero());
-	
-	return ElementScale3D;
-}
-
-FQuat FIKRetargetRelativeIKOp::GetBodyRotation(const UPhysicsAsset* PhysAsset, FName BoneName)
-{
-	FKShapeElem* ShapeElem = FindBodyShape(PhysAsset, BoneName);
-	if (!ShapeElem)
-	{
-		return FQuat::Identity;
-	}
-	
-	FTransform BodyTransform = ShapeElem->GetTransform();
-	return BodyTransform.GetRotation();
-}
-
-FVector FIKRetargetRelativeIKOp::GetBodyTranslation(const UPhysicsAsset* PhysAsset, FName BoneName)
-{
-	FKShapeElem* ShapeElem = FindBodyShape(PhysAsset, BoneName);
-	if (!ShapeElem)
-	{
-		return FVector::ZeroVector;
-	}
-	
-	FTransform BodyTransform = ShapeElem->GetTransform();
-	return BodyTransform.GetTranslation();
-}
-
-FVector FIKRetargetRelativeIKOp::GetBodyOrientedScale(const UPhysicsAsset* PhysAsset, FName BoneName)
-{
-	FKShapeElem* ShapeElem = FindBodyShape(PhysAsset, BoneName);
-	if (!ShapeElem)
-	{
-		return FVector::OneVector;
-	}
-	
-	return CalcReferenceShapeScale3D(ShapeElem);
-}
-
 FVector FIKRetargetRelativeIKOp::GoalLocBlendCompSpace(const FIKRigGoal* Goal, const FTransform& BoneTfm) const
 {
 	if (!Goal->bEnabled)
@@ -2263,6 +2557,7 @@ FVector FIKRetargetRelativeIKOp::GoalLocBlendCompSpace(const FIKRigGoal* Goal, c
 
 	switch (Goal->PositionSpace)
 	{
+		// FIXME: Should alwasy be comp-space now
 		case EIKRigGoalSpace::Additive:
 		{
 			return FMath::Lerp(FVector::ZeroVector, Goal->Position, Goal->PositionAlpha) + BoneTfm.GetLocation();
@@ -2279,16 +2574,6 @@ FVector FIKRetargetRelativeIKOp::GoalLocBlendCompSpace(const FIKRigGoal* Goal, c
 	}
 
 	return BoneTfm.GetLocation();
-}
-
-FKShapeElem* FIKRetargetRelativeIKOp::FindBodyShape(const UPhysicsAsset* PhysAsset, FName BoneName)
-{
-	int32 BodyIdx = PhysAsset->FindBodyIndex(BoneName);
-	if (BodyIdx == INDEX_NONE)
-	{
-		return nullptr;
-	}
-	return PhysAsset->SkeletalBodySetups[BodyIdx]->AggGeom.GetElement(0);
 }
 
 double FIKRetargetRelativeIKOp::GetDistanceWeight(EDistanceWeightMode DistanceWeightMode, double Distance, double DistThreshold, double DistHalfPointLambda)
@@ -2313,41 +2598,7 @@ double FIKRetargetRelativeIKOp::GetDistanceWeight(EDistanceWeightMode DistanceWe
 	
 }
 
-void FIKRetargetRelativeIKOp::AnimGraphPreUpdateMainThread(USkeletalMeshComponent& SourceMeshComponent, USkeletalMeshComponent& TargetMeshComponent)
-{
-	// TODO: See if we should disable preupdate calls at the processor level?
-	if (!IsEnabled() || !bIsInitialized)
-	{
-		return;
-	}
-	
-	const FAnimMontageInstance* PrevMontageInstance = MontageInstance;
-	MontageInstance = nullptr;
-
-	UAnimInstance* SourceAnimInstance = SourceMeshComponent.GetAnimInstance();
-	if (!SourceAnimInstance)
-	{
-		return;
-	}
-	
-	MontageInstance = SourceAnimInstance->GetActiveMontageInstance();
-	if (MontageInstance)
-	{
-		// Early-out for montages
-		if (MontageInstance == PrevMontageInstance)
-		{
-			PreUpdateMontagePlayhead();
-			return;
-		}
-		
-		SetupRelativeIKNotifyInfoMontage();
-		return;
-	}
-
-	UpdateRelativeIKNotifyInfoAnimSeq(SourceAnimInstance);
-}
-
-void FIKRetargetRelativeIKOp::UpdateCacheBoneChains(const FIKRetargetProcessor& InProcessor, const FIKRetargetRunIKRigOp* ParentRigOp)
+void FIKRetargetRelativeIKOp::InitializeBoneChainInfo(const FIKRetargetProcessor& InProcessor, const FIKRetargetRunIKRigOp* ParentRigOp)
 {
 	CacheBoneChains.Reset();
 
@@ -2368,418 +2619,15 @@ void FIKRetargetRelativeIKOp::UpdateCacheBoneChains(const FIKRetargetProcessor& 
 	}
 }
 
-void FIKRetargetRelativeIKOp::UpdateSourceBoneMap(FName SourceBoneName)
+void FIKRetargetRelativeIKOp::InitializeSkelInfo(const FRetargetSkeleton& InSourceSkeleton, const FTargetSkeleton& InTargetSkeleton)
 {
-	int32 SourceIdx = SourceBoneNames.Find(SourceBoneName);
-	if (SourceIdx == INDEX_NONE)
-	{
-		CacheSourceSkelIndices.Remove(SourceBoneName);
-		return;
-	}
-
-	CacheSourceSkelIndices.Emplace(SourceBoneName, SourceIdx);
-}
-
-void FIKRetargetRelativeIKOp::UpdateTargetBoneMap(FName TargetBoneName)
-{
-	int32 TargetIdx = TargetBoneNames.Find(TargetBoneName);
-	if (TargetIdx == INDEX_NONE)
-	{
-		CacheTargetSkelIndices.Remove(TargetBoneName);
-		return;
-	}
+	SourceInitPose = InSourceSkeleton.RetargetPoses.FindRetargetPoseByName(InSourceSkeleton.RetargetPoses.CurrentRetargetPoseName);
+	TargetInitPose = InTargetSkeleton.RetargetPoses.FindRetargetPoseByName(InTargetSkeleton.RetargetPoses.CurrentRetargetPoseName);
 	
-	CacheTargetSkelIndices.Emplace(TargetBoneName, TargetIdx);
-}
-
-void FIKRetargetRelativeIKOp::UpdateBoneMapTfm(FName SourceBoneName, FName TargetBoneName)
-{
-	int32 SourceIdx = SourceBoneNames.Find(SourceBoneName);
-	int32 TargetIdx = TargetBoneNames.Find(TargetBoneName);
-	if (SourceIdx == INDEX_NONE || TargetIdx == INDEX_NONE)
+	if (!SourceInitPose || !TargetInitPose)
 	{
-		CacheMapBoneSourceTargetTfm.Remove(TargetBoneName);
-		return;
-	}
-
-	FQuat SourceRot = CacheSourceBoneInitTfm[SourceIdx].GetRotation();
-	FQuat TargetInvRot = CacheTargetBoneInitTfm[TargetIdx].GetRotation().Inverse();
-
-	FTransform TargetDelta = FTransform(TargetInvRot*SourceRot);
-	CacheMapBoneSourceTargetTfm.Emplace(TargetBoneName,TargetDelta);
-}
-
-void FIKRetargetRelativeIKOp::UpdateCacheSkelInfo(const FRetargetSkeleton& InSourceSkeleton, const FTargetSkeleton& InTargetSkeleton)
-{
-	SourceBoneNames = InSourceSkeleton.BoneNames;
-	TargetBoneNames = InTargetSkeleton.BoneNames;
-
-	CacheSourceBoneInitTfm = InSourceSkeleton.RetargetPoses.GetGlobalRetargetPose();
-	CacheTargetBoneInitTfm = InTargetSkeleton.RetargetPoses.GetGlobalRetargetPose();
-
-	// TODO: Cache less data/directly bake source bone indices and use retarget chains instead of bone mapping
-	CacheSourceSkelIndices.Reset();
-	CacheTargetSkelIndices.Reset();
-}
-
-void FIKRetargetRelativeIKOp::PreUpdateMontagePlayhead()
-{
-	if (!MontageInstance)
-	{
-		UpdateAnimPlayhead(-1.0f);
-		return;
-	}
-	
-	float MontageTime = MontageInstance->GetPosition();
-	if (MontageTime < SegmentStartTime || MontageTime > SegmentEndTime)
-	{
-		UpdateAnimPlayhead(-1.0f);
-		return;
-	}
-	
-	UpdateAnimPlayhead(MontageTime - SegmentStartTime);
-}
-
-void FIKRetargetRelativeIKOp::SetupRelativeIKNotifyInfoMontage()
-{
-	ResetCacheNotifyInfo();
-	
-	CacheSourceAnimSequence = nullptr;
-	UAnimMontage* Montage = MontageInstance->Montage;
-	if (!Montage)
-	{
-		return;
-	}
-	
-	for (const FSlotAnimationTrack& SlotTrack : Montage->SlotAnimTracks)
-	{
-		for (const FAnimSegment& Segment : SlotTrack.AnimTrack.AnimSegments)
-		{
-			const TObjectPtr<UAnimSequenceBase>& SeqRef = Segment.GetAnimReference();
-			UAnimSequence* AnimSeq = Cast<UAnimSequence>(SeqRef.Get());
-			if (!AnimSeq)
-			{
-				continue;
-			}
-
-			// TODO: This loop only really works w/ at most one of each notify
-			for (const FAnimNotifyEvent& NotifyEvent : SeqRef->Notifies)
-			{
-				const TObjectPtr<UAnimNotify>& Notify = NotifyEvent.Notify;
-				if (Cast<URelativeBodyBakeAnimNotify>(Notify) || Cast<URelativePropsBakeAnimNotify>(Notify))
-				{
-					UpdateAnimSeqData(AnimSeq);
-					
-					// Have to cache these for quick updating montage frame-time
-					SegmentStartTime = Segment.AnimStartTime;
-					SegmentEndTime = Segment.AnimEndTime;
-					PreUpdateMontagePlayhead();
-					return;
-				}
-			}
-		}
-	}
-}
-
-void FIKRetargetRelativeIKOp::UpdateRelativeIKNotifyInfoAnimSeq(UAnimInstance* SourceAnimInstance)
-{
-	// Get source tick records
-	TMap<FName, FAnimGroupInstance> SyncGroupTickRecords = SourceAnimInstance->GetSyncGroupMapRead();
-	TArray<FAnimTickRecord> UngroupedTickRecords = SourceAnimInstance->GetUngroupedActivePlayersRead();
-
-	// Check for active players with baked notify data, keep hightest blend amount
-	float MaxBlend = -1.0f;
-	const FAnimTickRecord* MaxNotifyRecord = nullptr;
-	auto ProcessTickRecords = [&MaxBlend,&MaxNotifyRecord](const TArray<FAnimTickRecord>& ActivePlayers)
-		{
-			for (const FAnimTickRecord& ActivePlayer : ActivePlayers)
-			{
-				if ( ActivePlayer.EffectiveBlendWeight <= MaxBlend )
-				{
-					continue;
-				}
-				if (UAnimSequence* Sequence = Cast<UAnimSequence>(ActivePlayer.SourceAsset))
-				{
-					// Used to determine which notifies should we considered "active".
-					check(ActivePlayer.DeltaTimeRecord->IsPreviousValid())
-					for (const FAnimNotifyEvent& NotifyEvent : Sequence->Notifies)
-					{
-						if (URelativeBodyBakeAnimNotify* BakedNotifyInfo = Cast<URelativeBodyBakeAnimNotify>(NotifyEvent.Notify))
-						{
-							MaxBlend = ActivePlayer.EffectiveBlendWeight;
-							MaxNotifyRecord = &ActivePlayer;
-						}
-						else if (URelativePropsBakeAnimNotify* PropInfo = Cast<URelativePropsBakeAnimNotify>(NotifyEvent.Notify))
-						{
-							MaxBlend = ActivePlayer.EffectiveBlendWeight;
-							MaxNotifyRecord = &ActivePlayer;
-						}
-					}
-				}
-			}
-		};
-	
-	// Find all the anim sequences (with sync groups) we updated this tick.
-	for (const TTuple<FName, FAnimGroupInstance>& SyncGroupPair : SyncGroupTickRecords)
-	{
-		ProcessTickRecords(SyncGroupPair.Value.ActivePlayers);
-	}
-	
-	// Find all the anim sequences (no sync groups) we updated this tick.
-	ProcessTickRecords(UngroupedTickRecords);
-	
-	float FrameTime = 0.0f;
-	UAnimSequence* AnimSeq = nullptr;
-	if (MaxNotifyRecord)
-	{
-		FrameTime = MaxNotifyRecord->DeltaTimeRecord->GetPrevious() + MaxNotifyRecord->DeltaTimeRecord->Delta;
-		AnimSeq = Cast<UAnimSequence>(MaxNotifyRecord->SourceAsset);
-	}
-
-	UpdateAnimPlayhead(FrameTime);
-	UpdateAnimSeqData(AnimSeq);
-}
-
-void FIKRetargetRelativeIKOp::UpdateAnimPlayhead(float FrameTime)
-{
-	AnimSeqPlayHead = FrameTime;
-}
-
-void FIKRetargetRelativeIKOp::UpdateAnimSeqData(UAnimSequence* Sequence)
-{
-	if (Sequence == CacheSourceAnimSequence)
-	{
-		return;
-	}
-
-	ResetCacheNotifyInfo();
-	CacheSourceAnimSequence = Sequence;
-	
-	if (!Sequence)
-	{
-		return;
-	}
-
-	// TODO: This loop only really works w/ at most one of each notify
-	for (const FAnimNotifyEvent& NotifyEvent : CacheSourceAnimSequence->Notifies)
-	{
-		if (URelativeBodyBakeAnimNotify* BakedNotifyInfo = Cast<URelativeBodyBakeAnimNotify>(NotifyEvent.Notify))
-		{
-			UpdateCacheNotifyInfo(BakedNotifyInfo);
-		}
-		else if (URelativePropsBakeAnimNotify* PropInfo = Cast<URelativePropsBakeAnimNotify>(NotifyEvent.Notify))
-		{
-			UpdateCachePropNotifyInfo(PropInfo);
-		}
-	}
-}
-
-void FIKRetargetRelativeIKOp::ResetCacheNotifyInfo()
-{
-	SegmentStartTime = -1.0f;
-	SegmentEndTime = -1.0f;
-	CachedNotifyInfo = nullptr;
-	CachedPropNotifyInfo = nullptr;
-	CacheMeshPairOffset = 0;
-	CachePropPairOffset = 0;
-
-	// TODO: Need to bake info in accessible bipartite graph structure and cache less data!
-	// Clear all cached data on update
-	CacheMapBoneSourceTargetTfm.Reset();
-	CacheSourceBodyEffectVertIdx.Reset();
-	CacheSourceEffectBones.Reset();
-	
-	CacheBodyBones.Reset();
-	CachePairEffectBoneNames.Reset();
-	FrameBoneConstraints.Reset();
-	
-	CachePinSourcePropBones.Reset();
-}
-
-void FIKRetargetRelativeIKOp::UpdateCacheNotifyInfo(URelativeBodyBakeAnimNotify* NotifyInfo)
-{
-	if (NotifyInfo->OffsetTransformsForBones.IsEmpty())
-	{
-		return;
-	}
-
-	if (!CachedNotifyInfo)
-	{
-		CachedNotifyInfo = NotifyInfo;
-	}
-	else
-	{
-		return;
-	}
-	CacheMeshPairOffset = FrameBoneConstraints.Num() / 2;
-	
-	int32 NumBodies = CachedNotifyInfo->BodyPairs.Num();
-	FrameBoneConstraints.AddDefaulted(NumBodies);
-	CachePairEffectBoneNames.AddDefaulted(NumBodies);
-
-	MeshSampleRate = 30.0f;
-	if (CachedNotifyInfo->BodyPairsSampleTime.Num() >= 2)
-	{
-		const float DeltaT = CachedNotifyInfo->BodyPairsSampleTime[1] - CachedNotifyInfo->BodyPairsSampleTime[0];
-		MeshSampleRate = FMath::RoundToFloat(1.0f / DeltaT);
-	}
-	
-	for (const TPair<FName, FTransform>& BodyTfmPair : CachedNotifyInfo->OffsetTransformsForBones)
-	{
-		FName SourceBodyBone = BodyTfmPair.Key;
-		if (CacheSourceEffectBones.Contains(SourceBodyBone))
-		{
-			continue;
-		}
-		
-		CacheSourceEffectBones.Add(SourceBodyBone);
-		CacheBodyBones.Add(SourceBodyBone);
-		CacheSourceBodyEffectVertIdx.AddDefaulted();
-
-		FName TargetBodyBone = ApplyBodyMap(SourceBodyBone);
-		UpdateSourceBoneMap(SourceBodyBone);
-		UpdateTargetBoneMap(TargetBodyBone);
-		UpdateBoneMapTfm(SourceBodyBone, TargetBodyBone);
-	}
-
-	// Cache bone-bone effectors for creating weighted goals
-	for (int PairIdx = 0; PairIdx < CachedNotifyInfo->bBodyPairsIsParentDominates.Num(); ++PairIdx)
-	{
-		int32 OutPairIdx = PairIdx + CacheMeshPairOffset;
-		bool bPrimaryFixed = CachedNotifyInfo->bBodyPairsIsParentDominates[PairIdx];
-		
-		FName PrimaryBone = CachedNotifyInfo->BodyPairs[2*PairIdx];
-		FName OtherBone = CachedNotifyInfo->BodyPairs[2*PairIdx + 1];
-
-		int32 PrimaryIdx = CacheSourceEffectBones.Find(PrimaryBone);
-		int32 OtherIdx = CacheSourceEffectBones.Find(OtherBone);
-
-		// Secondary (contact) Bone always affected
-		CacheSourceBodyEffectVertIdx[OtherIdx].Add(2*OutPairIdx+1);
-		if (!bPrimaryFixed)
-		{
-			// Primary bone can be affect if e.g. hands clapping
-			CacheSourceBodyEffectVertIdx[PrimaryIdx].Add(2*OutPairIdx);
-		}
-		
-		// TODO: Normalize pair edge info/frame info
-		CachePairEffectBoneNames[2*OutPairIdx] = OtherBone;
-		CachePairEffectBoneNames[2*OutPairIdx + 1] = PrimaryBone;
-	}
-}
-
-void FIKRetargetRelativeIKOp::UpdateCachePropNotifyInfo(URelativePropsBakeAnimNotify* NotifyInfo)
-{
-	if (NotifyInfo->bPropsPairsIsParentDominates.IsEmpty())
-	{
-		return;
-	}
-	
-	if (!CachedPropNotifyInfo)
-	{
-		CachedPropNotifyInfo = NotifyInfo;
-	}
-	else
-	{
-		return;
-	}
-	CachePropPairOffset = FrameBoneConstraints.Num() / 2;
-
-	int32 NumBodies = CachedPropNotifyInfo->PropsPairs.Num();
-	FrameBoneConstraints.AddDefaulted(NumBodies);
-	CachePairEffectBoneNames.AddDefaulted(NumBodies);
-
-	PropSampleRate = 30.0f;
-	if (CachedPropNotifyInfo->PropsPairsSampleTime.Num() >= 2)
-	{
-		const float DeltaT = CachedPropNotifyInfo->PropsPairsSampleTime[1] - CachedPropNotifyInfo->PropsPairsSampleTime[0];
-		PropSampleRate = FMath::RoundToFloat(1.0f / DeltaT);
-	}
-	
-	for (const TPair<FName, FTransform>& BodyTfmPair : CachedPropNotifyInfo->OffsetTransformsForBones)
-	{
-		FName SourceBodyBone = BodyTfmPair.Key;
-		if (CacheSourceEffectBones.Contains(SourceBodyBone))
-		{
-			continue;
-		}
-		
-		CacheSourceEffectBones.Add(SourceBodyBone);
-		CacheSourceBodyEffectVertIdx.AddDefaulted();
-
-		FName TargetBodyBone = ApplyBodyMap(SourceBodyBone);
-		UpdateSourceBoneMap(SourceBodyBone);
-		UpdateTargetBoneMap(TargetBodyBone);
-		UpdateBoneMapTfm(SourceBodyBone, TargetBodyBone);
-	}
-
-	// Cache bone-bone effectors for creating weighted goals
-	for (int PairIdx = 0; PairIdx < CachedPropNotifyInfo->bPropsPairsIsParentDominates.Num(); ++PairIdx)
-	{
-		int32 OutPairIdx = PairIdx + CachePropPairOffset;
-		bool bBodyFixed = CachedPropNotifyInfo->bPropsPairsIsParentDominates[PairIdx];
-		
-		FName PropBone = CachedPropNotifyInfo->PropsPairs[2*PairIdx];
-		FName BodyBone = CachedPropNotifyInfo->PropsPairs[2*PairIdx + 1];
-
-		int32 PropIdx = CacheSourceEffectBones.Find(PropBone);
-		int32 BodyIdx = CacheSourceEffectBones.Find(BodyBone);
-
-		// TODO: Normalize pair edge info for all bake types
-		CachePairEffectBoneNames[2*OutPairIdx] = BodyBone;
-		CachePairEffectBoneNames[2*OutPairIdx + 1] = PropBone;
-
-		if (BodyBone == FName("Floor"))
-		{
-			// Prop attach bones always allowed to move
-			CacheSourceBodyEffectVertIdx[PropIdx].Add(2*OutPairIdx);
-
-			// Keep track of prop attach bones for post-solve pin/update
-			CachePinSourcePropBones.AddUnique(PropBone);
-			
-			continue;
-		}
-
-		if (PropIdx == INDEX_NONE || BodyIdx == INDEX_NONE)
-		{
-			continue;
-		}
-		
-		// Prop attach bones always allowed to move
-		CacheSourceBodyEffectVertIdx[PropIdx].Add(2*OutPairIdx);
-		if (!bBodyFixed)
-		{
-			// TODO: Only add IK goal bones here!
-			CacheSourceBodyEffectVertIdx[BodyIdx].Add(2*OutPairIdx+1);
-		}
-
-		// Keep track of prop attach bones for post-solve pin/update
-		CachePinSourcePropBones.AddUnique(PropBone);
-	}
-	
-	CachePropId2PinTargetPropSettingId.Init(INDEX_NONE, CachePinSourcePropBones.Num());
-	CachePropId2PinBoneDataId.Init(INDEX_NONE, CachePinSourcePropBones.Num());
-	int32 PinBoneId = 0;
-	for (int32 SettingId = 0; SettingId < Settings.PinPropBones.Num(); ++SettingId)
-	{
-		const FPinBoneSettings& PinBoneInfo = Settings.PinPropBones[SettingId];
-		FName SourceBoneName = PinBoneInfo.SourceBoneName;
-		FName TargetBoneName = ApplyBodyMap(SourceBoneName);
-		
-		int32 CachePropIdx = CachePinSourcePropBones.Find(SourceBoneName);
-		if (CachePropIdx != INDEX_NONE)
-		{
-			CachePropId2PinTargetPropSettingId[CachePropIdx] = SettingId;
-		}
-		
-		if (TargetBoneName != NAME_None && CacheSourceSkelIndices.Contains(SourceBoneName) && CacheTargetSkelIndices.Contains(TargetBoneName))
-		{
-			if (CachePropIdx != INDEX_NONE)
-			{
-				CachePropId2PinBoneDataId[CachePropIdx] = PinBoneId;
-			}
-			PinBoneId++;
-		}
+		SourceInitPose = nullptr;
+		TargetInitPose = nullptr;
 	}
 }
 
@@ -2812,64 +2660,31 @@ void FIKRetargetRelativeIKOp::OnParentReinitPropertyEdited(const FIKRetargetOpBa
 {
 }
 
-void FIKRetargetRelativeIKOp::GetAnimSeqFramePose(const UAnimSequence* AnimSeq, double Time, TArray<FName>& OutBones, TArray<FTransform>& OutPose) const
+FIKRetargetRelativeIKOpSettings UIKRetargetRelativeIKController::GetSettings()
 {
-	const FReferenceSkeleton& Skel = AnimSeq->GetSkeleton()->GetReferenceSkeleton();
-	int32 NumBones = Skel.GetNum();
-	
-	OutBones.Reset(NumBones);
-	OutPose.Reset(NumBones);
-
-	// Init bone container for pulling animseq data
-	TArray<FBoneIndexType> BoneIndices;
-	BoneIndices.Reserve(NumBones);
-	for (FBoneIndexType BoneIndex = 0; BoneIndex < NumBones; ++BoneIndex)
+	if (!HasOpSettings(TEXT("GetSettings")))
 	{
-		BoneIndices.Add(BoneIndex);
-		OutBones.Add(Skel.GetBoneName(BoneIndex));
+		return {};
 	}
-	
-	FBoneContainer BoneContainer;
-	BoneContainer.InitializeTo(BoneIndices, UE::Anim::FCurveFilterSettings(UE::Anim::ECurveFilterMode::DisallowAll), *AnimSeq->GetSkeleton());
-	BoneContainer.SetUseRAWData(false);
-	
-	// Setup bone container
-	FCompactPose CompactPose;
-	FBlendedCurve Curves;
-	UE::Anim::FStackAttributeContainer Attributes;
-	FAnimationPoseData FramePoseData(CompactPose, Curves, Attributes);
-	
-	CompactPose.SetBoneContainer(&BoneContainer);
-	Curves.InitFrom(BoneContainer);
-	
-	FAnimExtractContext FrameExtractionCtx(Time, false);
-	AnimSeq->GetAnimationPose(FramePoseData, FrameExtractionCtx);
-	
-	FramePoseData.GetPose().CopyBonesTo(OutPose);
-	for (int32 BoneIndex = 0; BoneIndex < NumBones; ++BoneIndex)
-	{
-		const int32 ParentBoneIndex = Skel.GetParentIndex(BoneIndex);
+	return *reinterpret_cast<FIKRetargetRelativeIKOpSettings*>(OpSettingsToControl);
+}
 
-		FTransform ParentTransform = FTransform::Identity;
-		if (ParentBoneIndex != INDEX_NONE)
-		{
-			// TODO: Double-check parents always befor children in list
-			FString ParentBoneName = Skel.GetBoneName(ParentBoneIndex).ToString();
-			ParentTransform = OutPose[ParentBoneIndex];
-		}
-		
-		OutPose[BoneIndex] = OutPose[BoneIndex] * ParentTransform;
+void UIKRetargetRelativeIKController::SetSettings(FIKRetargetRelativeIKOpSettings InSettings)
+{
+	if (!HasOpSettings(TEXT("SetSettings")))
+	{
+		return;
 	}
+	ApplySettings(TEXT("SetSettings"), FIKRetargetRelativeIKOpSettings::StaticStruct(), InSettings);
 }
 
 #if WITH_EDITOR
 
 void FIKRetargetRelativeIKOp::UpdateFromAnimSequence(UAnimSequence* Sequence, float FrameTime)
 {
-	UpdateAnimPlayhead(FrameTime);
-	UpdateAnimSeqData(Sequence);
+	CacheNotifyData.UpdateAnimPlayhead(FrameTime);
+	CacheNotifyData.UpdateAnimSeqData(Sequence);
 }
-
 
 FCriticalSection FIKRetargetRelativeIKOp::DebugDataMutex;
 
@@ -2892,7 +2707,7 @@ void FIKRetargetRelativeIKOp::DebugDraw(
 		DebugDrawBodyPairs(InPDI, InSourceTransform, 1.0, DebugDrawInfo.SourcePairVerts);
 
 		// Draw target body pairs (Possibly with "full" retarget space display)
-		DebugDrawBodyPairs(InPDI, InComponentTransform, InComponentScale, DebugDrawInfo.TargetPairVerts);
+		DebugDrawBodyPairs(InPDI, InComponentTransform, InComponentScale, DebugDrawInfo.TargetPairVerts, true);
 	}
 	
 	if (Settings.bDebugDrawPhysicsBodies)
@@ -2924,7 +2739,7 @@ void FIKRetargetRelativeIKOp::DebugDraw(
 	}
 }
 
-void FIKRetargetRelativeIKOp::DebugDrawBodyPairs(FPrimitiveDrawInterface* InPDI, const FTransform& BaseTransform, double Scale, const TArray<FDebugDrawBodyPair>& BodyPairs) const
+void FIKRetargetRelativeIKOp::DebugDrawBodyPairs(FPrimitiveDrawInterface* InPDI, const FTransform& BaseTransform, double Scale, const TArray<FDebugDrawBodyPair>& BodyPairs, bool bTargetPoseOverride) const
 {
 	const float MaxScale = 1.0f;
 	const float MarkerSize = FMath::Min(MaxScale, static_cast<float>(Scale));
@@ -2935,17 +2750,56 @@ void FIKRetargetRelativeIKOp::DebugDrawBodyPairs(FPrimitiveDrawInterface* InPDI,
 		{
 			continue;
 		}
-		FTransform TfmBodyA_A = FTransform(Pair.PosA_A) * BaseTransform;
-		FTransform TfmBodyB_B = FTransform(Pair.PosB_B) * BaseTransform;
-
+		
+		bool bIsFloorConstraint = (AttributeGraphData.Nodes[Pair.NodeIdxB].BoneName == FName("Floor"));
+		FTransform TargetBoneTfmA = FTransform::Identity;
+		FTransform TargetBoneTfmB = FTransform::Identity;
+		if (bTargetPoseOverride)
+		{
+			int32 TargetBoneIdxA = NodeRuntimeData[Pair.NodeIdxA].TargetSkelIndex;
+			int32 TargetBoneIdxB = NodeRuntimeData[Pair.NodeIdxB].TargetSkelIndex;
+		
+			if (TargetBoneIdxA == INDEX_NONE || TargetBoneIdxB == INDEX_NONE)
+			{
+				continue;
+			}
+			
+			// Get valid transforms for bones (can have "global" bone => identity transform)
+			TargetBoneTfmA = TargetPoseOverlay.IsValidIndex(TargetBoneIdxA) ? TargetPoseOverlay[TargetBoneIdxA] : FTransform::Identity;
+			TargetBoneTfmB = TargetPoseOverlay.IsValidIndex(TargetBoneIdxB) ? TargetPoseOverlay[TargetBoneIdxB] : FTransform::Identity;
+		}
+		
+		// FTransform TfmBodyA_A = FTransform(Pair.PosA_A) * BaseTransform;
+		// FTransform TfmBodyB_B = FTransform(Pair.PosB_B) * BaseTransform;
+		FTransform TfmBodyA_A = FTransform(Pair.PosA_A) * TargetBoneTfmA * BaseTransform;
+		FTransform TfmBodyB_B = FTransform(Pair.PosB_B) * TargetBoneTfmB * BaseTransform;
+		if (bIsFloorConstraint)
+		{
+			FVector PosA_A = TfmBodyA_A.GetLocation();
+			FVector PosB_B = TfmBodyB_B.GetLocation();
+			TfmBodyB_B.SetLocation(FVector(PosA_A[0], PosA_A[1], PosB_B[2]));
+		}
+		
+		if (TfmBodyA_A.ContainsNaN() || TfmBodyB_B.ContainsNaN())
+		{
+			continue;
+		}
+		
 		IKRigDebugRendering::DrawWireCube(InPDI, TfmBodyA_A, FLinearColor::Blue*Scalar,MarkerSize,MarkerSize);
 		IKRigDebugRendering::DrawWireCube(InPDI, TfmBodyB_B, FLinearColor::Red*Scalar,MarkerSize,MarkerSize);
 
 		// Possibly draw full retarget debug info
 		if (Pair.bFullPos)
 		{
-			FTransform TfmBodyA_B = FTransform(Pair.PosA_B) * BaseTransform;
-			FTransform TfmBodyB_A = FTransform(Pair.PosB_A) * BaseTransform;
+			FTransform TfmBodyA_B = FTransform(Pair.PosA_B) * TargetBoneTfmA * BaseTransform;
+			FTransform TfmBodyB_A = FTransform(Pair.PosB_A) * TargetBoneTfmB * BaseTransform;
+			if (bIsFloorConstraint)
+			{
+				FVector PosA_A = TfmBodyA_A.GetLocation();
+				FVector PosB_B = TfmBodyB_B.GetLocation();
+				TfmBodyA_B.SetLocation(PosA_A);
+				TfmBodyB_A.SetLocation(PosB_B);
+			}
 
 			IKRigDebugRendering::DrawWireCube(InPDI, TfmBodyA_B, FLinearColor::Black,MarkerSize,MarkerSize);
 			IKRigDebugRendering::DrawWireCube(InPDI, TfmBodyB_A, FLinearColor::Yellow,MarkerSize,MarkerSize);
@@ -3023,7 +2877,7 @@ void FIKRetargetRelativeIKOp::DebugDrawBodies(FPrimitiveDrawInterface* InPDI, co
 	for (const FDebugDrawBodyInfo& BodyInfo : PhysBodies)
 	{
 		FName TargetBodyName = TargetPAForSource? ApplyBodyMap(BodyInfo.BodyName) : BodyInfo.BodyName;
-		FKShapeElem* ShapeElem = FindBodyShape(PhysAsset, TargetBodyName);
+		const FKShapeElem* ShapeElem = FRelativeBodyPhysHelpers::FindBodyShape(PhysAsset, TargetBodyName);
 		if (!ShapeElem)
 		{
 			continue;
@@ -3036,8 +2890,9 @@ void FIKRetargetRelativeIKOp::DebugDrawBodies(FPrimitiveDrawInterface* InPDI, co
 			FTransform SourceShapeTfm = BodyInfo.RetargetTfm;
 			SourceShapeTfm.RemoveScaling();
 			
+			FVector PhysScale = FRelativeBodyPhysHelpers::CalcReferenceShapeScale3D(ShapeElem);
 			CompTfm = TargetShapeTfm.Inverse() * SourceShapeTfm * CompTfm;
-			CompTfm.SetScale3D(BodyInfo.RetargetTfm.GetScale3D()/CalcReferenceShapeScale3D(ShapeElem));
+			CompTfm.SetScale3D(BodyInfo.RetargetTfm.GetScale3D() / PhysScale);
 		}
 
 		// Draw physics body
@@ -3119,8 +2974,9 @@ void FIKRetargetRelativeIKOp::DebugDrawBodyCoords(FPrimitiveDrawInterface* InPDI
 
 void FIKRetargetRelativeIKOp::UpdateDebugInfo(
 	double SourceScale,
+	const FIKRetargetProcessor& Processor,
 	const TArray<FTransform>& SourcePose,
-	const TArray<FTransform>& TargetPose,
+	const FPoseOverlay& OutPoseOverlay,
 	const FDebugRelativeIKDrawInfo& LocalDebugInfo)
 {
 	if (!Settings.bDebugDraw)
@@ -3130,50 +2986,61 @@ void FIKRetargetRelativeIKOp::UpdateDebugInfo(
 	
 	FScopeLock ScopeLock(&DebugDataMutex);
 	
-	DebugDrawInfo.TargetDomainBones = LocalDebugInfo.TargetDomainBones;
-
+	const FRetargetSkeleton& SourceSkel = Processor.GetSkeleton(ERetargetSourceOrTarget::Source);
+	const FRetargetSkeleton& TargetSkel = Processor.GetSkeleton(ERetargetSourceOrTarget::Target);
+	
 	DebugDrawInfo.TargetGoals = LocalDebugInfo.TargetGoals;
 	DebugDrawInfo.PairRetargetInfo = LocalDebugInfo.PairRetargetInfo;
 	DebugDrawInfo.SourcePairVerts = LocalDebugInfo.SourcePairVerts;
 	DebugDrawInfo.TargetPairVerts = LocalDebugInfo.TargetPairVerts;
-
-	// Cache debug info for source bodies
-	DebugDrawInfo.SourceBodyInfo.Reset(CacheSourceEffectBones.Num());
-	DebugDrawInfo.TargetBodyInfo.Reset(CacheSourceEffectBones.Num());
-	for (int SourceEffectBoneIndex = 0; SourceEffectBoneIndex<CacheSourceEffectBones.Num(); SourceEffectBoneIndex++)
+	
+	DebugDrawInfo.TargetDomainBones.Reset(AttributeGraphData.Nodes.Num());
+	for (int NodeIdx=0; NodeIdx < AttributeGraphData.Nodes.Num(); ++NodeIdx)
 	{
-		FName SourceBoneName = CacheSourceEffectBones[SourceEffectBoneIndex];
-		FName TargetBoneName = ApplyBodyMap(SourceBoneName);
-		
-		if (CacheSourceSkelIndices.Contains(SourceBoneName))
+		if(AttributeGraphData.Nodes[NodeIdx].bIsFixed && !AttributeGraphData.Nodes[NodeIdx].bAttachBone)
 		{
-			int32 SourcePoseIdx = CacheSourceSkelIndices[SourceBoneName];
-			// Need to apply source-scale to bodies since it's directly applied to translations only in source pose
-			FTransform SourceScaleTfm{FQuat::Identity, FVector::ZeroVector, FVector(SourceScale)};
-			DebugDrawInfo.SourceBodyInfo.Emplace(SourceBoneName, SourceScale, SourceScaleTfm*SourcePose[SourcePoseIdx], OffsetTransformsForSourceBones(SourceBoneName));
-		}
-		
-		if (CacheTargetSkelIndices.Contains(TargetBoneName))
-		{
-			int32 TargetPoseIdx = CacheTargetSkelIndices[TargetBoneName];
-			DebugDrawInfo.TargetBodyInfo.Emplace(TargetBoneName, 1.0, TargetPose[TargetPoseIdx], FTransform::Identity);
+			FName DomainBody = ApplyBodyMap(AttributeGraphData.Nodes[NodeIdx].BoneName);
+			DebugDrawInfo.TargetDomainBones.AddUnique(DomainBody);
 		}
 	}
 
-	DebugDrawInfo.SourceTfmInfo.Reset(CacheSourceEffectBones.Num());
-	DebugDrawInfo.TargetTfmInfo.Reset(CacheSourceEffectBones.Num());
-	for (int SourceEffectBoneIndex = 0; SourceEffectBoneIndex<CacheSourceEffectBones.Num(); SourceEffectBoneIndex++)
+	// Cache debug info for source/target bodies
+	DebugDrawInfo.SourceBodyInfo.Reset(AttributeGraphData.Nodes.Num());
+	DebugDrawInfo.TargetBodyInfo.Reset(AttributeGraphData.Nodes.Num());
+	for (int NodeIdx = 0; NodeIdx < NodeRuntimeData.Num(); ++NodeIdx)
 	{
-		FName SourceBoneName = CacheSourceEffectBones[SourceEffectBoneIndex];
-		FName TargetBoneName = ApplyBodyMap(SourceBoneName);
+		int SourceBoneIdx = NodeRuntimeData[NodeIdx].SourceSkelIndex;
+		int TargetBoneIdx = NodeRuntimeData[NodeIdx].TargetSkelIndex;
 		
-		if (CacheSourceSkelIndices.Contains(SourceBoneName))
+		if (SourceSkel.BoneNames.IsValidIndex(SourceBoneIdx))
 		{
-			int32 SourcePoseIdx = CacheSourceSkelIndices[SourceBoneName];
+			FName SourceBone = SourceSkel.BoneNames[SourceBoneIdx];
+			const FTransform& OffsetTfm = AttributeGraphData.Nodes[NodeIdx].LocalOffsetTfm;
+			// Need to apply source-scale to bodies since it's directly applied to translations only in source pose
+			FTransform SourceScaleTfm{FQuat::Identity, FVector::ZeroVector, FVector(SourceScale)};
+			DebugDrawInfo.SourceBodyInfo.Emplace(SourceBone, SourceScale, SourceScaleTfm*SourcePose[SourceBoneIdx], OffsetTfm);
+		}
 		
-			FBodyTransform SourceFullTfm;
-			FTransform SourceBodyRot(OffsetTransformsForSourceBones(SourceBoneName).GetRotation());
-			ComputeSourceBodyTransform(SourceFullTfm, SourceBoneName, SourcePose[SourcePoseIdx], SourceScale);
+		if (TargetSkel.BoneNames.IsValidIndex(TargetBoneIdx))
+		{
+			FName TargetBone = TargetSkel.BoneNames[TargetBoneIdx];
+			const FTransform& TargetTfm = (Settings.bDryRun) ? OutPoseOverlay.GetBasePose()[TargetBoneIdx] : OutPoseOverlay[TargetBoneIdx];
+			DebugDrawInfo.TargetBodyInfo.Emplace(TargetBone, 1.0, TargetTfm, FTransform::Identity);
+		}
+	}
+
+	DebugDrawInfo.SourceTfmInfo.Reset(AttributeGraphData.Nodes.Num());
+	DebugDrawInfo.TargetTfmInfo.Reset(AttributeGraphData.Nodes.Num());
+	for (int NodeIdx = 0; NodeIdx < NodeRuntimeData.Num(); ++NodeIdx)
+	{
+		int SourceBoneIdx = NodeRuntimeData[NodeIdx].SourceSkelIndex;
+		int TargetBoneIdx = NodeRuntimeData[NodeIdx].TargetSkelIndex;
+		
+		if (SourceSkel.BoneNames.IsValidIndex(SourceBoneIdx))
+		{
+			FRelativeBodyTransform SourceFullTfm;
+			FTransform SourceBodyRot(AttributeGraphData.Nodes[NodeIdx].LocalOffsetTfm.GetRotation());
+			ComputeSourceBodyTransform(SourceFullTfm, NodeIdx, SourcePose[SourceBoneIdx], SourceScale);
 
 			FVector SourceBodyCenter = ApplyBodyTransform(SourceFullTfm, FVector::ZeroVector);
 			FVector SourceBodyX = ApplyBodyTransform(SourceFullTfm, SourceBodyRot.GetUnitAxis(EAxis::X));
@@ -3183,13 +3050,13 @@ void FIKRetargetRelativeIKOp::UpdateDebugInfo(
 			DebugDrawInfo.SourceTfmInfo.Emplace(SourceBodyCenter, SourceBodyX, SourceBodyY, SourceBodyZ);
 		}
 
-		if (CacheTargetSkelIndices.Contains(TargetBoneName))
+		if (TargetSkel.BoneNames.IsValidIndex(TargetBoneIdx))
 		{
-			int32 TargetPoseIdx = CacheTargetSkelIndices[TargetBoneName];
-
-			FBodyTransform TargetFullTfm;
-			FTransform SourceBodyRot(OffsetTransformsForSourceBones(SourceBoneName).GetRotation());
-			ComputeTargetBodyTransform(TargetFullTfm, SourceBoneName, TargetPose[TargetPoseIdx]);
+			FRelativeBodyTransform TargetFullTfm;
+			FTransform SourceBodyRot(AttributeGraphData.Nodes[NodeIdx].LocalOffsetTfm.GetRotation());
+			// TODO: Decide whether to show updated (or base) pose
+			const FTransform& BaseTargetTfm = OutPoseOverlay.GetBasePose()[TargetBoneIdx];
+			ComputeTargetBodyTransform(TargetFullTfm, NodeIdx, BaseTargetTfm);
 
 			FVector TargetBodyCenter = ApplyBodyTransform(TargetFullTfm, FVector::ZeroVector);
 			FVector TargetBodyX = ApplyBodyTransform(TargetFullTfm, SourceBodyRot.GetUnitAxis(EAxis::X));
@@ -3219,15 +3086,5 @@ void FIKRetargetRelativeIKOp::ResetDebugInfo()
 }
 
 #endif //WITH_EDITOR
-
-FIKRetargetRelativeIKOpSettings UIKRetargetRelativeIKController::GetSettings()
-{
-	return *reinterpret_cast<FIKRetargetRelativeIKOpSettings*>(OpSettingsToControl);
-}
-
-void UIKRetargetRelativeIKController::SetSettings(FIKRetargetRelativeIKOpSettings InSettings)
-{
-	OpSettingsToControl->CopySettingsAtRuntime(&InSettings);
-}
 
 #undef LOCTEXT_NAMESPACE

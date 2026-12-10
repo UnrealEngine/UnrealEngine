@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 #pragma once
 
 #include "ClothingSimulation.h"
@@ -31,6 +32,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	{
 	public:
 		FClothingSimulation();
+		UE_DEPRECATED_OVERRIDE(5.7, "Use IClothingSimulationInterface instead.")
 		virtual ~FClothingSimulation() override;
 
 		friend FSkeletalMeshCacheAdapter;
@@ -43,18 +45,25 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		virtual IClothingSimulationContext* CreateContext() override;
 		virtual void DestroyContext(IClothingSimulationContext* InContext) override { delete InContext; }
 
+		UE_DEPRECATED_OVERRIDE(5.7, "Use IClothingSimulationInterface instead.")
 		virtual void CreateActor(USkeletalMeshComponent* InOwnerComponent, const UClothingAssetBase* InAsset, int32 SimDataIndex) override;
 		virtual void EndCreateActor() override;
 		virtual void DestroyActors() override;
 
+		UE_DEPRECATED_OVERRIDE(5.7, "Use IClothingSimulationInterface instead.")
 		virtual void FillContextAndPrepareTick(const USkeletalMeshComponent* InComponent, float InDeltaTime, IClothingSimulationContext* InOutContext, bool bIsInitialization, bool bForceTeleportResetOnly) override;
+		UE_DEPRECATED_OVERRIDE(5.7, "Use IClothingSimulationInterface instead.")
 		virtual bool ShouldSimulateLOD(int32 OwnerLODIndex) const override;
+		UE_DEPRECATED_OVERRIDE(5.7, "Use IClothingSimulationInterface instead.")
 		virtual void Simulate_AnyThread(const IClothingSimulationContext* InContext) override;
+		UE_DEPRECATED_OVERRIDE(5.7, "Use IClothingSimulationInterface instead.")
 		virtual void ForceClothNextUpdateTeleportAndReset_AnyThread() override;
+		UE_DEPRECATED_OVERRIDE(5.7, "Use IClothingSimulationInterface instead.")
 		virtual void HardResetSimulation(const IClothingSimulationContext* InContext) override
 		{
 			RefreshClothConfig(InContext);
 		}
+		UE_DEPRECATED_OVERRIDE(5.7, "Use IClothingSimulationInterface instead.")
 		virtual void AppendSimulationData(TMap<int32, FClothSimulData>& OutData, const USkeletalMeshComponent* InOwnerComponent, const USkinnedMeshComponent* InOverrideComponent) const override;
 
 		// Return bounds in local space (or in world space if InOwnerComponent is null).
@@ -81,6 +90,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		virtual int32 GetNumDynamicParticles() const override { return NumDynamicParticles; }
 		virtual int32 GetNumIterations() const override { return NumIterations; }
 		virtual int32 GetNumSubsteps() const override { return NumSubsteps; }
+		CHAOSCLOTH_API virtual FClothCollisionCounts GetColliderCounts() const override;
 		virtual float GetSimulationTime() const override { return SimulationTime; }
 		virtual bool IsTeleported() const override { return bIsTeleported; }
 		//~ End IClothingSimulationInterface Interface
@@ -194,6 +204,11 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		TAtomic<int32> NumDynamicParticles;
 		TAtomic<int32> NumIterations;
 		TAtomic<int32> NumSubsteps;
+		TAtomic<int32> NumColliderSpheres{0};
+		TAtomic<int32> NumColliderSphereConnections{0};
+		TAtomic<int32> NumColliderConvexes{0};
+		TAtomic<int32> NumColliderBoxes{0};
+		TAtomic<int32> NumColliderExtrudedTaperedCapsules{0};
 		TAtomic<float> SimulationTime;
 		TAtomic<bool> bIsTeleported;
 

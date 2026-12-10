@@ -1,10 +1,12 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "GenericPlatform/GenericPlatformProcess.h"
 #include "Async/Fundamental/Oversubscription.h"
 #include "Misc/Timespan.h"
 #include "HAL/PlatformProperties.h"
 #include "HAL/PlatformProcess.h"
+#include "HAL/PlatformTime.h"
 #include "GenericPlatform/GenericPlatformMutex.h"
 #include "Logging/LogMacros.h"
 #include "CoreGlobals.h"
@@ -66,6 +68,18 @@ void* FGenericPlatformProcess::GetDllExport( void* DllHandle, const TCHAR* ProcN
 {
 	UE_LOGF(LogHAL, Fatal, "FPlatformProcess::GetDllExport not implemented on this platform");
 	return NULL;
+}
+
+int32 FGenericPlatformProcess::HookDllAllocators(void* DllHandle, FName Tag, FPlatformMemoryHooks& State)
+{
+	UE_LOGF(LogHAL, Warning, "FPlatformProcess::HookDllAllocators not implemented on this platform");
+	return 0;
+}
+
+int32 FGenericPlatformProcess::UnhookDllAllocators(void* DllHandle, FPlatformMemoryHooks& State)
+{
+	UE_LOGF(LogHAL, Warning, "FPlatformProcess::UnhookDllAllocators not implemented on this platform");
+	return 0;
 }
 
 uint32 FGenericPlatformProcess::GetCurrentProcessId()
@@ -323,6 +337,20 @@ bool FGenericPlatformProcess::IsProcRunning( FProcHandle & ProcessHandle )
 void FGenericPlatformProcess::WaitForProc( FProcHandle & ProcessHandle )
 {
 	UE_LOGF(LogHAL, Fatal, "FGenericPlatformProcess::WaitForProc not implemented on this platform");
+}
+
+bool FGenericPlatformProcess::WaitForProcWithTimeout( FProcHandle & ProcessHandle, double TimeoutSeconds, double SleepIntervalSeconds )
+{
+	const double StartSeconds = FPlatformTime::Seconds();
+	while (FPlatformProcess::IsProcRunning(ProcessHandle))
+	{
+		if (FPlatformTime::Seconds() - StartSeconds > TimeoutSeconds)
+		{
+			return false;
+		}
+		FPlatformProcess::Sleep(static_cast<float>(SleepIntervalSeconds));
+	}
+	return true;
 }
 
 void FGenericPlatformProcess::CloseProc(FProcHandle & ProcessHandle)

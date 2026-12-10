@@ -1,9 +1,11 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "CustomizableObjectCompilationUtility.h"
 
 #include "MuCOE/ICustomizableObjectEditorModulePrivate.h"
 #include "ScopedLogSection.h"
+#include "ValidationUtils.h"
 #include "Commandlets/Commandlet.h"
 #include "MuCO/CustomizableObject.h"
 #include "MuCO/CustomizableObjectPrivate.h"
@@ -120,6 +122,9 @@ bool FCustomizableObjectCompilationUtility::CompileCustomizableObject(UCustomiza
 			
 			// Tick the engine
 			CommandletHelpers::TickEngine();
+
+			// Drain the rendering thread / RHI backlog each tick instead of letting it pile up until engine shutdown.
+			FlushPendingRenderingResources();
 
 			// todo: Will this be required in the future? It feels odd having to tick the compiler manually when we are already ticking the engine itself
 			ICustomizableObjectEditorModule::GetChecked().Tick(false);

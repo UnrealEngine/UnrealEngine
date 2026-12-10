@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "PCGEditorModule.h"
+#include "PCGEditorSubsystem.h"
 
 #include "PCGComponent.h"
 #include "PCGComponentVisualizer.h"
@@ -45,6 +47,7 @@
 #include "AssetEditorMode/Tools/PCGAssetEditorInteractiveTool.h"
 #include "ChangeTracking/PCGActorTracker.h"
 #include "ChangeTracking/PCGComponentChangeHandler.h"
+#include "ChangeTracking/PCGEditorToolTracker.h"
 #include "ChangeTracking/PCGLandscapeTracker.h"
 #include "ChangeTracking/PCGMiscTracker.h"
 #include "ChangeTracking/PCGRuntimeGenChangeHandler.h"
@@ -132,10 +135,15 @@ namespace PCGEditorGraphSwitches
 namespace PCGEditorModule
 {
 	static const FName PCGBuildType(TEXT("PCG"));
+
+	static const TCHAR* EditorToolTrackerError = TEXT("Editor modes can't be registered for tool tracking before the module is loaded."
+		"Registration must be deferred until module startup, and the registering module must depend on PCGEditor.");
 }
 
 void FPCGEditorModule::StartupModule()
 {
+	ScriptingToolsetRegistration.Emplace(UPCGEditorSubsystem::StaticClass());
+
 	RegisterDetailsCustomizations();
 	RegisterSettings();
 	RegisterPCGDataVisualizations();
@@ -189,6 +197,8 @@ void FPCGEditorModule::StartupModule()
 
 void FPCGEditorModule::ShutdownModule()
 {
+	ScriptingToolsetRegistration.Reset();
+
 	FCoreDelegates::OnPreExit.RemoveAll(this);
 
 	IPCGEditorModule::SetEditorModule(nullptr);
@@ -196,6 +206,8 @@ void FPCGEditorModule::ShutdownModule()
 	LoadDataAssetChangeTracker.Reset();
 
 	ManualEditPanelManager.Reset();
+
+	EditorToolTracker.DetachFromLevelEditor();
 
 	UnregisterTrackerFactories();
 	UnregisterDeltaViewportExtensions();
@@ -344,6 +356,8 @@ void FPCGEditorModule::OnLevelEditorCreated(TSharedPtr<ILevelEditor> InLevelEdit
 		if (!IsRunningCommandlet())
 		{
 			ManualEditPanelManager = MakeUnique<FPCGManualEditPanelManager>();
+
+			EditorToolTracker.AttachToLevelEditor(InLevelEditor.ToSharedRef());
 		}
 	}
 }
@@ -417,6 +431,8 @@ void FPCGEditorModule::OnPostEngineInit()
 
 void FPCGEditorModule::OnPreExit()
 {
+	ScriptingToolsetRegistration.Reset();
+
 	UnregisterPinColorAndIcons();
 }
 
@@ -1155,6 +1171,18 @@ const FPCGDeltaViewportExtensionRegistry& FPCGEditorModule::GetConstDeltaViewpor
 FPCGDeltaViewportExtensionRegistry& FPCGEditorModule::GetMutableDeltaViewportExtensionRegistry()
 {
 	return FModuleManager::GetModuleChecked<FPCGEditorModule>("PCGEditor").DeltaViewportExtensionRegistry;
+}
+
+const FPCGEditorToolTracker& FPCGEditorModule::GetConstEditorToolTracker()
+{
+	checkf(FModuleManager::Get().IsModuleLoaded("PCGEditor"), TEXT("%s"), PCGEditorModule::EditorToolTrackerError);
+	return FModuleManager::GetModuleChecked<FPCGEditorModule>("PCGEditor").EditorToolTracker;
+}
+
+FPCGEditorToolTracker& FPCGEditorModule::GetMutableEditorToolTracker()
+{
+	checkf(FModuleManager::Get().IsModuleLoaded("PCGEditor"), TEXT("%s"), PCGEditorModule::EditorToolTrackerError);
+	return FModuleManager::GetModuleChecked<FPCGEditorModule>("PCGEditor").EditorToolTracker;
 }
 
 void FPCGEditorModule::RegisterTrackerFactories()

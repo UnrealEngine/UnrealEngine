@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -365,8 +366,8 @@ struct FSimulationSpaceMotion
 	FSimVector ExternalLinearVelocity = FSimVector::ZeroVector;
 	FSimVector ExternalAngularVelocity = FSimVector::ZeroVector; // rad/s
 
-	float LinearDragMultiplier = 0.0f;   // Air/ether coupling for linear frame motion [typically 0,1]
-	float AngularDragMultiplier = 0.0f;  // Air/ether coupling for angular frame motion [typically 0,1]
+	float LinearDampingMultiplier = 0.0f;   // Air/ether coupling for linear frame motion [typically 0,1]
+	float AngularDampingMultiplier = 0.0f;  // Air/ether coupling for angular frame motion [typically 0,1]
 	float AdditionalDamping = 0.0f;      // Added to every dynamic particle's own Damping rate
 	float InertialForceAmount = 0.0f;    // Overall multiplier on inertial pseudo-forces [typically 0,1]
 	float LinearEulerAmount = 1.0f;      // Per-term gain on the -a_frame translational force [typically 0,1]

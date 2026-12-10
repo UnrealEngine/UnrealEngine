@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -112,6 +113,7 @@ namespace CrossCompiler
 		{
 			Vulkan_1_0,
 			Vulkan_1_1,
+			Vulkan_1_1_Spirv_1_4,
 			Vulkan_1_2,
 			Vulkan_1_3,
 		};

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "PCGAssetExporterUtils.h"
 
@@ -20,6 +21,45 @@
 namespace PCGAssetExporterUtils
 {
 	static const FText NonEditorError = LOCTEXT("CannotExportInNonEditor", "PCG Asset Exporter Utils cannot be used in non-editor builds.");
+}
+
+bool FPCGAssetExportContext::ExecuteExport(bool (*ExportFunction)(FPCGContext*))
+{
+	check(IsInGameThread());
+	check(ExportFunction);
+
+	if (!bExportQueued && !bExportComplete)
+	{
+		bExportQueued = true;
+		bIsPaused = true;
+
+		auto Export = [ContextHandle = GetOrCreateHandle(), ExportFunction]()
+		{
+			FPCGContext::FSharedContext<FPCGAssetExportContext> SharedContext(ContextHandle);
+			if (FPCGAssetExportContext* Context = SharedContext.Get())
+			{
+				FPCGContextScope ContextScope(Context);
+				Context->bIsPaused = false;
+				Context->bExportComplete = ExportFunction(Context);
+				Context->bExportQueued = false;
+			}
+		};
+
+#if WITH_EDITOR
+		if (!IsRunningCommandlet())
+		{
+			// Modal callbacks can tick another world. The core ticker runs after the outer world's tick has finished.
+			FPCGModule::GetPCGModuleChecked().ExecuteNextTick(MoveTemp(Export));
+		}
+		else
+#endif
+		{
+			// Commandlets can drive graph execution without pumping the core ticker.
+			Export();
+		}
+	}
+
+	return bExportComplete;
 }
 
 UPackage* UPCGAssetExporterUtils::CreateAsset(UPCGAssetExporter* Exporter, FPCGAssetExporterParameters Parameters)
@@ -175,7 +215,10 @@ UPackage* UPCGAssetExporterUtils::CreateAsset(const UClass* AssetClass, const FP
 	{
 		// Set GIsRunningUnattendedScript to 'true' if it isn't already set while running commandlets
 		TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, GIsRunningUnattendedScript || IsRunningCommandlet());
-		FEditorFileUtils::PromptForCheckoutAndSave({ Package }, /*bCheckDirty=*/false, /*bPromptToSave=*/false);
+		if (FEditorFileUtils::PromptForCheckoutAndSave({ Package }, /*bCheckDirty=*/false, /*bPromptToSave=*/false) != FEditorFileUtils::PR_Success)
+		{
+			return nullptr;
+		}
 	}
 
 	return Package;

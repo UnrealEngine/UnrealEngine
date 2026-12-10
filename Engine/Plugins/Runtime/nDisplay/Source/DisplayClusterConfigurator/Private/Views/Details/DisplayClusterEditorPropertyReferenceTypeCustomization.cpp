@@ -1,7 +1,15 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "DisplayClusterEditorPropertyReferenceTypeCustomization.h"
 
+#include "DisplayClusterConfiguratorBlueprintEditor.h"
+#include "DisplayClusterConfiguratorUtils.h"
+#include "Views/Details/Widgets/SDisplayClusterConfiguratorComponentPicker.h"
+
+#include "Components/ActorComponent.h"
+#include "GameFramework/Actor.h"
+#include "IDetailPropertyRow.h"
 #include "PropertyHandle.h"
 #include "DetailWidgetRow.h"
 #include "DetailLayoutBuilder.h"
@@ -13,6 +21,8 @@
 
 const FName FDisplayClusterEditorPropertyReferenceTypeCustomization::PropertyPathMetadataKey = TEXT("PropertyPath");
 const FName FDisplayClusterEditorPropertyReferenceTypeCustomization::EditConditionPathMetadataKey = TEXT("EditConditionPath");
+const FName FDisplayClusterEditorPropertyReferenceTypeCustomization::ComponentPickerMetadataKey = TEXT("ComponentPicker");
+const FName FDisplayClusterEditorPropertyReferenceTypeCustomization::ComponentPickerDefaultOptionMetadataKey = TEXT("ComponentPickerDefaultOption");
 
 TSharedRef<IPropertyTypeCustomization> FDisplayClusterEditorPropertyReferenceTypeCustomization::MakeInstance()
 {
@@ -164,6 +174,11 @@ void FDisplayClusterEditorPropertyReferenceTypeCustomization::CustomizeChildren(
 				{
 					IDetailPropertyRow& PropertyRow = InChildBuilder.AddProperty(ReferencedPropertyHandle.ToSharedRef());
 
+					if (InPropertyHandle->HasMetaData(ComponentPickerMetadataKey))
+					{
+						CustomizeComponentPicker(InPropertyHandle, ReferencedPropertyHandle.ToSharedRef(), PropertyRow);
+					}
+
 					if (EditConditionPropertyHandles.Num())
 					{
 						PropertyRow.EditCondition(CreateEditConditional(), nullptr);
@@ -176,6 +191,42 @@ void FDisplayClusterEditorPropertyReferenceTypeCustomization::CustomizeChildren(
 			}
 		}
 	}
+}
+
+void FDisplayClusterEditorPropertyReferenceTypeCustomization::CustomizeComponentPicker(const TSharedRef<IPropertyHandle>& InPropertyHandle, const TSharedRef<IPropertyHandle>& InReferencedPropertyHandle, IDetailPropertyRow& InPropertyRow) const
+{
+	UClass* ComponentClass = FindObject<UClass>(nullptr, *InPropertyHandle->GetMetaData(ComponentPickerMetadataKey));
+	if (!ComponentClass || !ComponentClass->IsChildOf<UActorComponent>())
+	{
+		return;
+	}
+
+	// The components to pick from are the edited actor's; in the configuration editor, those of its preview actor.
+	TArray<UObject*> OuterObjects;
+	InPropertyHandle->GetOuterObjects(OuterObjects);
+	AActor* OwningActor = OuterObjects.Num() > 0 ? Cast<AActor>(OuterObjects[0]) : nullptr;
+	if (OwningActor && OwningActor->HasAnyFlags(RF_ClassDefaultObject))
+	{
+		FDisplayClusterConfiguratorBlueprintEditor* BlueprintEditor = FDisplayClusterConfiguratorUtils::GetBlueprintEditorForObject(OwningActor);
+		OwningActor = BlueprintEditor ? BlueprintEditor->GetPreviewActor() : nullptr;
+	}
+
+	if (!OwningActor)
+	{
+		return;
+	}
+
+	InPropertyRow.CustomWidget()
+		.NameContent()
+		[
+			InReferencedPropertyHandle->CreatePropertyNameWidget()
+		]
+		.ValueContent()
+		[
+			SNew(SDisplayClusterConfiguratorComponentPicker, ComponentClass, OwningActor, InReferencedPropertyHandle)
+			.DefaultOptionText(FText::FromString(InPropertyHandle->GetMetaData(ComponentPickerDefaultOptionMetadataKey)))
+			.DefaultOptionValue(FString())
+		];
 }
 
 void FDisplayClusterEditorPropertyReferenceTypeCustomization::OnReferencedPropertyValueChanged(const FPropertyChangedEvent& PropertyChangedEvent)

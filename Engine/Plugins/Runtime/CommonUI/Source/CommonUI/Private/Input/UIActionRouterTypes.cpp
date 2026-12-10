@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Input/UIActionRouterTypes.h"
 #include "CommonUITypes.h"
@@ -61,6 +62,81 @@ static FAutoConsoleVariableRef CVarAlwaysWaitForHoldActionToComplete(
 	TEXT("CommonUI.AlwaysWaitForHoldActionToComplete"),
 	bAlwaysWaitForHoldActionToComplete,
 	TEXT("If enabled, always wait for input hold time to reach triggering threshold before generating a press event (otherwise a press event will be triggered before threshold is reached if press and quick release key)."));
+
+#if WITH_EDITOR
+// Focus-redirect reporting exists for the editor toolset that consumes OnAnyFocusRedirected, and every
+// activation would otherwise pay for building widget debug names in builds with nothing listening.
+namespace UIActionRouterTypesPrivate
+{
+	/**
+	 * Report a focus decision CommonUI made on an activatable's behalf.
+	 *
+	 * Call AFTER the focus operation and pass the target that Slate ended up with, so a redirect that
+	 * was attempted but rejected is not reported as a move that happened. A reason that deliberately
+	 * moves nothing passes the target it chose to keep, not null.
+	 */
+	static void BroadcastFocusRedirect(
+		int32 OwnerSlateId,
+		const ULocalPlayer* OwnerLocalPlayer,
+		ECommonUIFocusRedirectReason Reason,
+		const FString& PreviousFocusName,
+		const TSharedPtr<SWidget>& NewTarget,
+		const UWidget* NewTargetUMGWidget,
+		const UCommonActivatableWidget* LeafWidget)
+	{
+		if (!UCommonUIActionRouterBase::OnAnyFocusRedirected.IsBound())
+		{
+			return;
+		}
+
+		FCommonUIFocusRedirect Redirect;
+		Redirect.LocalPlayerIndex = OwnerSlateId;
+		Redirect.LocalPlayer = OwnerLocalPlayer;
+		Redirect.Reason = Reason;
+		Redirect.PreviousFocusName = PreviousFocusName;
+
+		if (NewTarget.IsValid())
+		{
+			Redirect.NewFocusName = FReflectionMetaData::GetWidgetDebugInfo(NewTarget.Get());
+		}
+
+		if (NewTargetUMGWidget)
+		{
+			Redirect.NewFocusUMGName = NewTargetUMGWidget->GetName();
+		}
+
+		if (LeafWidget)
+		{
+			Redirect.LeafmostWidgetName = LeafWidget->GetName();
+			Redirect.LeafmostWidgetClass = LeafWidget->GetClass()->GetName();
+		}
+
+		UCommonUIActionRouterBase::OnAnyFocusRedirected.Broadcast(Redirect);
+	}
+
+	static FString SamplePreviousFocusName(int32 OwnerSlateId)
+	{
+		if (!UCommonUIActionRouterBase::OnAnyFocusRedirected.IsBound())
+		{
+			return FString();
+		}
+
+		const TSharedPtr<SWidget> FocusedWidget = FSlateApplication::Get().GetUserFocusedWidget(OwnerSlateId);
+		return FocusedWidget.IsValid() ? FReflectionMetaData::GetWidgetDebugInfo(FocusedWidget.Get()) : FString();
+	}
+
+	static bool HasFocusRequestTakenEffect(int32 OwnerSlateId, const ULocalPlayer& OwnerLocalPlayer, const TSharedPtr<SWidget>& RequestedTarget)
+	{
+		if (!RequestedTarget.IsValid())
+		{
+			return false;
+		}
+
+		return RequestedTarget == FSlateApplication::Get().GetUserFocusedWidget(OwnerSlateId)
+			|| RequestedTarget == OwnerLocalPlayer.GetSlateOperations().GetUserFocusRecepient();
+	}
+}
+#endif // WITH_EDITOR
 
 const TCHAR* InputEventToString(EInputEvent InputEvent)
 {
@@ -1675,7 +1751,10 @@ void FActivatableTreeRoot::HandleInputMethodChanged(ECommonInputType InputMethod
 					const FGeometry& Geometry = FocusedWidget->GetCachedGeometry();
 					const FVector2D AbsoluteWidgetCenter = Geometry.GetAbsolutePositionAtCoordinates(FVector2D(0.5f, 0.5f));
 
-					SlateUser->SetCursorPosition(AbsoluteWidgetCenter);
+					// Use SetCursorPosition rather than SlateUser->SetCursorPosition directly so that
+					// bIgnoreNextMove is set on the input preprocessor, preventing the OS WM_MOUSEMOVE
+					// echo from flipping the input type to KBM (UE-355615).
+					GetActionRouter().GetInputSubsystem().SetCursorPosition(AbsoluteWidgetCenter, false);
 				}
 			}
 		}
@@ -1853,11 +1932,19 @@ void FActivatableTreeRoot::FocusLeafmostNode()
 		}
 	}
 
+#if WITH_EDITOR
+	const FString PreviousFocusName = UIActionRouterTypesPrivate::SamplePreviousFocusName(OwnerSlateId);
+#endif
+
 	const bool bSuccessfullyAutoRestoreTarget = AutoRestoreTarget.IsValid() && FSlateApplication::Get().SetUserFocus(OwnerSlateId, AutoRestoreTarget);
 	bool bShouldCancelDelayedFocusOperation = bSuccessfullyAutoRestoreTarget;
 	if (bSuccessfullyAutoRestoreTarget)
 	{
-		UE_LOGF(LogUIActionRouter, Display, "[User %d] Focused AutoRestoreTarget %ls", OwnerSlateId, *FReflectionMetaData::GetWidgetDebugInfo(AutoRestoreTarget.Get()));	
+		UE_LOGF(LogUIActionRouter, Display, "[User %d] Focused AutoRestoreTarget %ls", OwnerSlateId, *FReflectionMetaData::GetWidgetDebugInfo(AutoRestoreTarget.Get()));
+#if WITH_EDITOR
+		UIActionRouterTypesPrivate::BroadcastFocusRedirect(
+			OwnerSlateId, &LocalPlayer, ECommonUIFocusRedirectReason::AutoRestore, PreviousFocusName, AutoRestoreTarget, nullptr, LeafWidget);
+#endif
 	}
 		
 	const bool bFallbackToDesiredOnAutoRestoreFailure = CVarFallbackToDesiredOnAutoRestoreFailure.GetValueOnAnyThread();
@@ -1870,6 +1957,16 @@ void FActivatableTreeRoot::FocusLeafmostNode()
 	{
 		UE_LOGF(LogUIActionRouter, Display, "[User %d] Focused desired target %ls", OwnerSlateId, *DesiredTarget->GetName());
 		DesiredTarget->SetFocus();
+
+#if WITH_EDITOR
+		const TSharedPtr<SWidget> DesiredTargetWidget = DesiredTarget->GetCachedWidget();
+		if (UIActionRouterTypesPrivate::HasFocusRequestTakenEffect(OwnerSlateId, LocalPlayer, DesiredTargetWidget))
+		{
+			UIActionRouterTypesPrivate::BroadcastFocusRedirect(
+				OwnerSlateId, &LocalPlayer, ECommonUIFocusRedirectReason::DesiredFocusTarget, PreviousFocusName,
+				DesiredTargetWidget, DesiredTarget, LeafWidget);
+		}
+#endif
 	}
 	
 	if (!bSuccessfullyAutoRestoreTarget && !bAttemptToFocusDesiredTarget)
@@ -1898,6 +1995,14 @@ void FActivatableTreeRoot::FocusLeafmostNode()
 		{
 			UE_LOGF(LogUIActionRouter, Display, "[User %d] Leaf-most node [%ls] did not set focus through desired methods, but the currently focused widget is acceptable. Doing nothing, but this widget should be updated.", GetActionRouter().GetLocalPlayerIndex(),  *LeafWidget->GetName());
 		}
+
+#if WITH_EDITOR
+			// The pending recipient when that is what passed the check, because focus has not reached it
+			// yet this frame and reporting the stale current target would name a widget already on its way out.
+			UIActionRouterTypesPrivate::BroadcastFocusRedirect(
+				OwnerSlateId, &LocalPlayer, ECommonUIFocusRedirectReason::SelfSetFocusAccepted, PreviousFocusName,
+				bIsParentOfPendingFocusRecipient ? PendingFocusRecipient : FocusedWidget, nullptr, LeafWidget);
+#endif
 		}
 		else
 		{
@@ -1905,12 +2010,31 @@ void FActivatableTreeRoot::FocusLeafmostNode()
 			{
 				UE_LOGF(LogUIActionRouter, Display, "[User %d] No focus target for leaf-most node [%ls] - setting focus directly to the widget as a last resort.", OwnerSlateId, *LeafWidget->GetName());
 				LeafWidget->SetFocus();
+
+#if WITH_EDITOR
+				const TSharedPtr<SWidget> LeafSlateWidget = LeafWidget->GetCachedWidget();
+				if (UIActionRouterTypesPrivate::HasFocusRequestTakenEffect(OwnerSlateId, LocalPlayer, LeafSlateWidget))
+				{
+					UIActionRouterTypesPrivate::BroadcastFocusRedirect(
+						OwnerSlateId, &LocalPlayer, ECommonUIFocusRedirectReason::LeafmostWidgetFallback, PreviousFocusName,
+						LeafSlateWidget, LeafWidget, LeafWidget);
+				}
+#endif
 			}
 			else if (UGameViewportClient* ViewportClient = GetActionRouter().GetLocalPlayerChecked()->ViewportClient)
 			{
 				UE_LOGF(LogUIActionRouter, Display, "[User %d] No focus target for leaf-most node [%ls], and the widget isn't focusable - focusing the game viewport.", OwnerSlateId, *LeafWidget->GetName());
-				
-				bShouldCancelDelayedFocusOperation = FSlateApplication::Get().SetUserFocus(OwnerSlateId, ViewportClient->GetGameViewportWidget());
+
+				const TSharedPtr<SWidget> GameViewportWidget = ViewportClient->GetGameViewportWidget();
+				bShouldCancelDelayedFocusOperation = FSlateApplication::Get().SetUserFocus(OwnerSlateId, GameViewportWidget);
+#if WITH_EDITOR
+				if (bShouldCancelDelayedFocusOperation)
+				{
+					UIActionRouterTypesPrivate::BroadcastFocusRedirect(
+						OwnerSlateId, &LocalPlayer, ECommonUIFocusRedirectReason::GameViewportFallback, PreviousFocusName,
+						GameViewportWidget, nullptr, LeafWidget);
+				}
+#endif
 			}
 		}
 	}

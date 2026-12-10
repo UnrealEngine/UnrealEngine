@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "EpicWebHelperApp.h"
 #include "EpicWebHelper.h"
@@ -21,6 +22,8 @@ void FEpicWebHelperApp::OnContextCreated( CefRefPtr<CefBrowser> Browser, CefRefP
 		CefRefPtr<CefProcessMessage> Message = CefProcessMessage::Create("CEF::BROWSERCREATED");
 		CefRefPtr<CefListValue> MessageArguments = Message->GetArgumentList();
 		MessageArguments->SetInt(0, BrowserID);
+		// Tells the browser this helper supports bJSBindingsInMainFrameOnly.
+		MessageArguments->SetBool(1, true);
 
 		Frame->SendProcessMessage(PID_BROWSER, Message);
 	}
@@ -42,6 +45,19 @@ void FEpicWebHelperApp::OnBrowserCreated(CefRefPtr<CefBrowser> Browser, CefRefPt
 	// record this create but don't send an IPC message here as Browser->GetMainFrame() can still be nullptr at this point
 	PendingBrowserCreated.Add(Browser->GetIdentifier(), true);
 
+	// ExtraInfo arrives before any of the browser's frames exist.
+	const bool bMainFrameOnly = ExtraInfo.get() != nullptr
+		&& ExtraInfo->GetType("mainframebindingsonly") == VTYPE_BOOL
+		&& ExtraInfo->GetBool("mainframebindingsonly");
+	RemoteScripting.OnBrowserCreated(Browser->GetIdentifier(), bMainFrameOnly);
+}
+
+void FEpicWebHelperApp::OnBrowserDestroyed(CefRefPtr<CefBrowser> Browser)
+{
+	if (Browser.get() != nullptr)
+	{
+		RemoteScripting.OnBrowserDestroyed(Browser->GetIdentifier());
+	}
 }
 
 

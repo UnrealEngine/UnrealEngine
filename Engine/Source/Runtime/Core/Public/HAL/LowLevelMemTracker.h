@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -350,6 +351,7 @@ extern CORE_API const FName LLMGetUntaggedTagName(ELLMTagSet TagSet);
  */
 #define LLM_SCOPE(Tag)												FLLMScope SCOPE_NAME(Tag, false /* bIsStatTag */, ELLMTagSet::None, ELLMTracker::Default);\
 																	UE_MEMSCOPE(Tag) 
+//-V:LLM_SCOPE_DYNAMIC:501
 #define LLM_SCOPE_DYNAMIC(UniqueName, Tracker, TagSet, Constructor) \
 	FLLMScopeDynamic SCOPE_NAME(Tracker, TagSet); \
 	UE_MEMSCOPE_UNINITIALIZED(__LINE__); \
@@ -965,6 +967,7 @@ inline bool FLowLevelMemTracker::IsEnabled()
 #define LLM_DEFINE_STATIC_TAG(...)
 #define LLM_DECLARE_TAG(...)
 #define LLM_DECLARE_TAG_API(...)
+#define LLM_TAG_NAME(...) NAME_None
 #define LLM_DEFINE_BOOTSTRAP_TAG(...)
 #define LLM_SCOPE_BY_BOOTSTRAP_TAG(...)
 #define LLM_DECLARE_BOOTSTRAP_TAG(...) 

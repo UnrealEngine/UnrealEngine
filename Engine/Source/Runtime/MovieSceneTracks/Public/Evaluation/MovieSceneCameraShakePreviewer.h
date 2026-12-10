@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -8,9 +9,11 @@
 #include "Camera/CameraTypes.h"
 #include "CoreMinimal.h"
 #include "UObject/GCObject.h"
+#include "UObject/WeakObjectPtrTemplates.h"
 
 class FLevelEditorViewportClient;
 class UCameraShakeSourceComponent;
+class UWorld;
 struct FActiveCameraShakeInfo;
 struct FEditorViewportViewModifierParams;
 
@@ -43,7 +46,7 @@ public:
 	MOVIESCENETRACKS_API FCameraShakePreviewer(UWorld* InWorld);
 	MOVIESCENETRACKS_API ~FCameraShakePreviewer();
 
-	UWorld* GetWorld() const { return World; }
+	UWorld* GetWorld() const { return World.Get(); }
 
 	MOVIESCENETRACKS_API void ModifyView(FEditorViewportViewModifierParams& Params);
 
@@ -75,11 +78,12 @@ private:
 private:
 	MOVIESCENETRACKS_API void OnModifyView(FEditorViewportViewModifierParams& Params);
 	MOVIESCENETRACKS_API void OnLevelViewportClientListChanged();
+	MOVIESCENETRACKS_API void OnWorldCleanup(UWorld* InWorld, bool bSessionEnded, bool bCleanupResources);
 
 	MOVIESCENETRACKS_API void ResetModifiers();
 
 private:
-	UWorld* World;
+	TWeakObjectPtr<UWorld> World;
 
 	TArray<FLevelEditorViewportClient*> RegisteredViewportClients;
 

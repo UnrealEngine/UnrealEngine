@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -35,6 +36,9 @@ public:
 	/** Go offline. Stop discovery and messaging. */
 	virtual void StopCommunication() = 0;
 
+	/** Whether communication is started, or restarting after Rescan() */
+	virtual bool IsCommunicating() const = 0;
+
 	/**
 	 * Returns observable entity with the specified GUID. If requested observable
 	 * has not been discovered yet, or went offline, return nullptr.
@@ -47,6 +51,12 @@ public:
 	/** Returns the number of observable entities that have been discovered */
 	virtual int32 GetObservablesNum() const = 0;
 
+	/** Returns all observable entities that have been discovered, including unresponsive ones */
+	virtual TArray<TSharedRef<IClusterObservable>> GetObservables() const = 0;
+
+	/** Returns all residences (cluster nodes) that have been discovered */
+	virtual TArray<TSharedRef<IClusterResidence>> GetResidences() const = 0;
+
 	/** Returns the number of active observation sessions */
 	virtual int32 GetActiveSessionsNum() const = 0;
 
@@ -58,6 +68,21 @@ public:
 
 	/** Forgets about all unresponsive nodes. Those won't be available anymore. */
 	virtual void ClearUnresponsiveEndpoints() = 0;
+
+	/**
+	 * Sends a console command to the observables providers of the given residences (cluster nodes).
+	 *
+	 * @param ExecutorName - Console command executor on the nodes (e.g. "Cmd", "Python"); empty uses the console
+	 * @param Command      - Command to execute
+	 * @param ResidenceIds - GUIDs of the residences (IClusterResidence::GetNodeId) to send to; empty sends to all
+	 */
+	virtual void ExecuteConsoleCommand(const FString& ExecutorName, const FString& Command, const TArray<FGuid>& ResidenceIds) = 0;
+
+	/**
+	 * Fires the joined, timeout and session started events for everything already known, so that
+	 * a listener created after discovery (e.g. a newly opened panel) can catch up.
+	 */
+	virtual void BroadcastCurrentState() = 0;
 
 public:
 

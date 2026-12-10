@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -62,9 +63,15 @@ public:
 	virtual void Reset() override;
 	//~ End UComputeDataProvider Interface
 
+	//~ Begin UPCGComputeDataProvider Interface
+	virtual bool ShouldExecute(const UPCGDataBinding* InBinding) const override { return bHasInputData; }
+	//~ End UPCGComputeDataProvider Interface
+
 private:
 	UPROPERTY()
 	TArray<TObjectPtr<const URuntimeVirtualTexture>> VirtualTextures;
+
+	bool bHasInputData = true;
 };
 
 class FPCGVirtualTextureDataProviderProxy : public FComputeDataProviderRenderProxy

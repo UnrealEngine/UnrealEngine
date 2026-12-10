@@ -1,7 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Dataflow/DataflowPendingWidgetFocus.h"
 #include "IPreviewLODController.h"
 #include "SBaseCharacterFXEditorViewport.h"
 #include "SCommonEditorViewportToolbarBase.h"
@@ -25,6 +27,10 @@ public:
 	SDataflowSimulationViewport();
 
 	void Construct(const FArguments& InArgs, const FAssetEditorViewportConstructionArgs& InViewportConstructionArgs);
+
+	// SWidget
+	virtual void OnMouseEnter(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
+	virtual void OnMouseLeave(const FPointerEvent& MouseEvent) override;
 
 	// SEditorViewport
 	virtual void BindCommands() override;
@@ -57,5 +63,8 @@ private:
 	FText GetDisplayString() const;
 
 	UDataflowEditorMode* GetEdMode() const;
+
+	/** Lets hovering this viewport give it the keyboard focus, see FDataflowPendingWidgetFocus. */
+	FDataflowPendingWidgetFocus PendingFocus;
 };
 

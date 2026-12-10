@@ -1,6 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
+
+#include "Containers/ArrayView.h"
 
 #include "Modules/ModuleManager.h"
 #include "EngineDefines.h"
@@ -395,6 +398,10 @@ struct FDrawDebugSkeletonSettings
 	/** Color of the root bone when drawn */
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Draw Debug Library", meta = (EditCondition = "bDrawRoot", HideEditConditionToggle))
 	FLinearColor RootBoneColor = FLinearColor::Red;
+
+	/** If to draw the links from bones whose parent is a top-level root bone. Disable to hide the long link a skeleton with a floor level root bone draws down to the origin */
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Draw Debug Library")
+	bool bDrawRootLinks = true;
 };
 
 /** Settings for debug drawing strings */
@@ -1073,6 +1080,13 @@ public: // Basic Shapes
 	UFUNCTION(BlueprintCallable, Category = "Draw Debug Library", meta = (DevelopmentOnly, AutoCreateRefTerm = "Location, Rotation, LineStyle"))
 	static UE_API void DrawDebugCheckMark(const FDebugDrawer& Drawer, const FVector& Location, const FRotator& Rotation, const FDrawDebugLineStyle& LineStyle = FDrawDebugLineStyle(), const bool bDepthTest = true, const float Radius = 10.0f);
 
+	/** Local footprint vertices in centimeters, with static lifetime. The closing edge is implicit. */
+	static UE_API TConstArrayView<FVector2D> GetDebugFootOutline();
+
+	/** Debug Draw a foot outline on the XY axis. The outline is in centimeters so Scale 1.0 is life sized. Local +X is the toe direction and +Y the foot's left. bMirror flips it across +X for the other foot. */
+	UFUNCTION(BlueprintCallable, Category = "Draw Debug Library", meta = (DevelopmentOnly, AutoCreateRefTerm = "Location, Rotation, LineStyle"))
+	static UE_API void DrawDebugFoot(const FDebugDrawer& Drawer, const FVector& Location, const FRotator& Rotation, const FDrawDebugLineStyle& LineStyle = FDrawDebugLineStyle(), const bool bDepthTest = true, const float Scale = 1.0f, const bool bMirror = false);
+
 	/** Debug Draw a checkbox on the XY axis */
 	UFUNCTION(BlueprintCallable, Category = "Draw Debug Library", meta = (DevelopmentOnly, AutoCreateRefTerm = "Location, Rotation, LineStyle"))
 	static UE_API void DrawDebugCheckBox(const FDebugDrawer& Drawer, const FVector& Location, const FRotator& Rotation, const FDrawDebugLineStyle& LineStyle = FDrawDebugLineStyle(), const bool bDepthTest = true, const float HalfLength = 10.0f, const bool bChecked = false, const float TickRatio = 1.75f);
@@ -1266,7 +1280,7 @@ public: // Complex Objects
 
 	/** Debug Draw a transform trajectory */
 	UFUNCTION(BlueprintCallable, Category = "Draw Debug Library", meta = (DevelopmentOnly, AutoCreateRefTerm = "TransformTrajectory, LineStyle"))
-	static UE_API void DrawDebugTransformTrajectory(const FDebugDrawer& Drawer, UPARAM(ref) const FTransformTrajectory& TransformTrajectory, const FDrawDebugLineStyle& LineStyle = FDrawDebugLineStyle(), const bool bDepthTest = true, const float Radius = 5.0f, const float VerticalOffset = 2.0f);
+	static UE_API void DrawDebugTransformTrajectory(const FDebugDrawer& Drawer, UPARAM(ref) const FTransformTrajectory& TransformTrajectory, const FDrawDebugLineStyle& LineStyle = FDrawDebugLineStyle(), const bool bDepthTest = true, const float Radius = 5.0f, const float VerticalOffset = 2.0f, const bool bDrawTimes = true);
 
 	/** Draws a trajectory in the style of trajectory drawing in persona */
 	static UE_API void DrawDebugRangeTrajectoryArrayView(
@@ -1276,8 +1290,7 @@ public: // Complex Objects
 		const bool bDepthTest = true,
 		const FVector& ForwardVector = FVector::ForwardVector,
 		const bool bDrawOrientations = false,
-		const bool bDrawStartingAtOrigin = false,
-		const FVector& OriginOffset = FVector::ZeroVector);
+		const FTransform& RangeOffset = FTransform::Identity);
 
 	/** Draws a flat 2d motif representing mover position and rotation */
 	UFUNCTION(BlueprintCallable, Category = "Draw Debug Library", meta = (DevelopmentOnly, AutoCreateRefTerm = "Location, Rotation, LineStyle"))
@@ -1300,6 +1313,37 @@ public: // Poses / Skeletons
 	/** Debug Draw a link between a child and parent bone */
 	UFUNCTION(BlueprintCallable, Category = "Draw Debug Library", meta = (DevelopmentOnly, AutoCreateRefTerm = "ChildLocation, ParentLocation, ParentRotation"))
 	static UE_API void DrawDebugBoneLink(const FDebugDrawer& Drawer, const FVector& ChildLocation, const FVector& ParentLocation, const FRotator& ParentRotation, const FLinearColor Color = FLinearColor(0.0f, 0.0f, 0.025f, 1.0f), const bool bDepthTest = true, const float Radius = 5.0f);
+
+	/** Debug Draw a swing limit of a joint. */
+	UFUNCTION(BlueprintCallable, Category = "Draw Debug Library", meta = (DevelopmentOnly, AutoCreateRefTerm = "Location, Rotation, LineStyle"))
+	static UE_API void DrawDebugSwingLimit(
+		const FDebugDrawer& Drawer,
+		const FVector& Location,
+		const FRotator& Rotation,
+		const float AngleLimit0 = 45.0f,
+		const float AngleLimit1 = 45.0f,
+		const float OffsetAngle0 = 0.0f,
+		const float OffsetAngle1 = 0.0f,
+		const float LimitOrientation = 0.0f,
+		const FDrawDebugLineStyle& LineStyle = FDrawDebugLineStyle(),
+		const bool bDepthTest = true,
+		const float Length = 20.0f,
+		const int32 Segments = 48,
+		const int32 SpokeNum = 8);
+
+	/** Debug Draw a twist limit of a joint. */
+	UFUNCTION(BlueprintCallable, Category = "Draw Debug Library", meta = (DevelopmentOnly, AutoCreateRefTerm = "Location, Rotation, LineStyle, Settings"))
+	static UE_API void DrawDebugTwistLimit(
+		const FDebugDrawer& Drawer,
+		const FVector& Location,
+		const FRotator& Rotation,
+		const float MinAngle = -45.0f,
+		const float MaxAngle = 45.0f,
+		const FDrawDebugLineStyle& LineStyle = FDrawDebugLineStyle(),
+		const bool bDepthTest = true,
+		const float Radius = 10.0f,
+		const int32 Segments = 17,
+		const FDrawDebugArrowSettings& Settings = FDrawDebugArrowSettings());
 
 	/** Draws a skeleton from a skinned mesh component */
 	UFUNCTION(BlueprintCallable, Category = "Draw Debug Library", meta = (DevelopmentOnly, AutoCreateRefTerm = "Settings"))

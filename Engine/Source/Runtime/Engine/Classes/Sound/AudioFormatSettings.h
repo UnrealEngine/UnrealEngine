@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 #pragma once
 
 #include "Containers/Array.h"
@@ -40,6 +41,9 @@ namespace Audio
 		FName PlatformFormat;
 		FName PlatformStreamingFormat;
 		FName FallbackFormat;
+		/** [Audio] bRestrictToAllWaveFormats: a wave whose format is not in AllWaveFormats cooks as FallbackFormat (a platform can move
+		 *  the waves set to one codec onto another, e.g. BINKA to RADA) */
+		bool bRestrictToAllWaveFormats = false;
 		mutable FCriticalSection AudioFormatCacheCs;
 		mutable TMap<FName, IAudioFormat*> AudioFormatCache;
 	};

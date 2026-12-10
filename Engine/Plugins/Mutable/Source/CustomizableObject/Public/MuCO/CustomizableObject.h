@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
  
 #pragma once
 
@@ -8,9 +9,6 @@
 #include "MuCO/CustomizableObject_Deprecated.h"
 #include "Templates/TypeCompatibleBytes.h"
 
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
-#include "SkeletalMeshTypes.h"
-#endif //UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
 
 #include "CustomizableObject.generated.h"
 
@@ -22,6 +20,7 @@ class ITargetPlatform;
 class UCustomizableObject;
 class UEdGraph;
 class USkeletalMesh;
+class UAnimInstance;
 class UCustomizableObjectPrivate;
 struct FFrame;
 struct FStreamableHandle;
@@ -121,6 +120,14 @@ struct FCompileCallbackParams
 	/** The Customizable Object is compiled. */
 	UPROPERTY(BlueprintReadOnly, Category = Compile)
 	bool bCompiled = false;
+
+	/** The compiler's error messages. Empty if the request has failed or has been skipped. */
+	UPROPERTY(BlueprintReadOnly, Category = Compile)
+	TArray<FText> ErrorMessages;
+
+	/** The compiler's warning messages. Empty if the request has failed or has been skipped. */
+	UPROPERTY(BlueprintReadOnly, Category = Compile)
+	TArray<FText> WarningMessages;
 };
 
 
@@ -160,10 +167,13 @@ struct FCompileParams
 	UPROPERTY(BlueprintReadWrite, Category = Compile)
 	ECustomizableObjectTextureCompression TextureCompression = ECustomizableObjectTextureCompression::Fast;
 
+	/** Marked used to know if the compilation is performed before the COI gets to be baked. */
+	bool bIsForBaking = false;
+	
 	/** Called once the compilation request has finished (successfully or not). */
 	UPROPERTY(BlueprintReadWrite, Category = Compile)
 	FCompileDelegate Callback;
-
+	
 	/** See Callback. */
 	FCompileNativeDelegate CallbackNative;
 };
@@ -243,10 +253,6 @@ private:
 	UPROPERTY(EditAnywhere, Category = CompileOptions)
 	bool bUseLegacyLayouts = false;
 
-	/** Experimental */
-	UPROPERTY(EditAnywhere, Category = CompileOptions)
-	bool bEnableAnimBpPhysicsAssetsManipulation = false;
-	
 	// Disabling the Table Materials parent material check will let the user use any material regardless of its parent when connecting a material from a table column to a material node.
 	// Warning! But it will not check if the table material channels connected to the Material node exist in the actual material used in the Instance, and will fail silently at runtime 
 	// when setting the value of those channels if they don't exist.
@@ -293,7 +299,7 @@ public:
 	CUSTOMIZABLEOBJECT_API EMutableParameterType GetParameterTypeByName(const FString& Name) const; // TODO >5.6 rename to GetParameterType (with redirector). Name -> ParameterName (create redirector)
 	
 	UFUNCTION(BlueprintCallable, Category = CustomizableObject)
-	CUSTOMIZABLEOBJECT_API const FString& GetParameterName(int32 ParamIndex) const;
+	CUSTOMIZABLEOBJECT_API FString GetParameterName(int32 ParamIndex) const;
 	
 	/** If the given parameter is enum int parameter, return how many possible values an enum parameter has. Otherwise, return 0. */
 	UFUNCTION(BlueprintCallable, Category = CustomizableObject)
@@ -301,7 +307,7 @@ public:
 
 	/** Gets the Name of the value at position ValueIndex in the list of available values for the int parameter. */
 	UFUNCTION(BlueprintCallable, Category = CustomizableObject)
-	CUSTOMIZABLEOBJECT_API const FString& GetEnumParameterValue(const FString& ParameterName, int32 ValueIndex) const;
+	CUSTOMIZABLEOBJECT_API FString GetEnumParameterValue(const FString& ParameterName, int32 ValueIndex) const;
 
 	/** Return true if the enum parameter contains this value a possible option. */
 	UFUNCTION(BlueprintCallable, Category = CustomizableObject)
@@ -366,7 +372,12 @@ public:
 	  * @param ParameterName The name of the Mesh parameter to get the default value of. */
 	UFUNCTION(BlueprintCallable, Category = CustomizableObject)
 	CUSTOMIZABLEOBJECT_API USkeletalMesh* GetSkeletalMeshParameterDefaultValue(const FString& ParameterName) const;
-	
+
+	/** Get the default value of a parameter of type Anim Class.
+	  * @param ParameterName The name of the Anim Class parameter to get the default value of. */
+	UFUNCTION(BlueprintCallable, Category = CustomizableObject)
+	CUSTOMIZABLEOBJECT_API TSubclassOf<UAnimInstance> GetAnimClassParameterDefaultValue(const FString& ParameterName) const;
+
 	/** Get the default value of a parameter of type Material.
 	* @param ParameterName The name of the Material parameter to get the default value of. */
 	UFUNCTION(BlueprintCallable, Category = CustomizableObject)
@@ -376,11 +387,15 @@ public:
 	  * @param ParameterName The name of the External Type parameter to get the default value of.
 	  * @return The default value of the provided parameter name. */
 	CUSTOMIZABLEOBJECT_API FInstancedStruct GetExternalTypeParameterDefaultValue(const FString& ParameterName) const;
-	
-	/** Return true if the parameter at the index provided is multidimensional.
-	  * @param InParameterName The name of the parameter to check.
-	  * @return True if the parameter is multidimensional and false if it is not. */
-	UFUNCTION(BlueprintCallable, Category = CustomizableObject)
+
+	/** Get the default value of a parameter of type Primitive.
+	  * @param ParameterName The name of the Primitive parameter to get the default value of.
+	  * @return The authored default primitive, unset if the parameter does not exist or was compiled without one. */
+	CUSTOMIZABLEOBJECT_API TInstancedStruct<FCustomizableObjectPrimitive> GetPrimitiveParameterDefaultValue(const FString& ParameterName) const;
+
+	/** Ranges are no longer supported. Always returns false. */
+	UE_DEPRECATED(5.9, "Ranges are no longer supported. This function has no effect.")
+	UFUNCTION(BlueprintCallable, Category = CustomizableObject, meta = (DeprecatedFunction, DeprecationMessage = "Ranges are no longer supported. This function has no effect."))
 	CUSTOMIZABLEOBJECT_API bool IsParameterMultidimensional(UPARAM(DisplayName = "Parameter Name") const FString& InParameterName) const;
 	
 	/** Compile the Customizable Object. */
@@ -402,6 +417,7 @@ public:
 
 #if WITH_EDITOR
 	CUSTOMIZABLEOBJECT_API virtual void GetAssetRegistryTags(FAssetRegistryTagsContext Context) const override;
+	CUSTOMIZABLEOBJECT_API virtual void GetAssetRegistryTagMetadata(TMap<FName, FAssetRegistryTagMetadata>& OutMetadata) const override;
 	CUSTOMIZABLEOBJECT_API virtual FString GetDesc() override;
 	CUSTOMIZABLEOBJECT_API virtual bool IsEditorOnly() const override;
 	CUSTOMIZABLEOBJECT_API virtual void PreSave(FObjectPreSaveContext ObjectSaveContext) override;
@@ -409,6 +425,7 @@ public:
 	CUSTOMIZABLEOBJECT_API virtual void PostRename(UObject* OldOuter, const FName OldName) override;	
 	CUSTOMIZABLEOBJECT_API virtual void BeginCacheForCookedPlatformData(const ITargetPlatform* TargetPlatform) override;
 	CUSTOMIZABLEOBJECT_API virtual bool IsCachedCookedPlatformDataLoaded(const ITargetPlatform* TargetPlatform) override;
+	CUSTOMIZABLEOBJECT_API virtual void OnCookEvent(UE::Cook::ECookEvent CookEvent, UE::Cook::FCookEventContext& CookContext) override;
 #endif
 
 	/** Return the number of object states that are defined in the CustomizableObject. */

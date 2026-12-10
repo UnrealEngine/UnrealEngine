@@ -1,7 +1,9 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "RewindDebuggerVLogSettings.h"
 #include "Misc/CoreDelegates.h"
+#include "VisualLogger/VisualLoggerUserSettings.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(RewindDebuggerVLogSettings)
 
@@ -9,7 +11,7 @@ URewindDebuggerVLogSettings::URewindDebuggerVLogSettings()
 {
 	FCoreDelegates::OnPreExit.AddLambda([]()
 	{
-		Get().SaveConfig();
+		Get()->SaveConfig();
 	});
 }
 
@@ -25,26 +27,16 @@ FText URewindDebuggerVLogSettings::GetSectionDescription() const
 	return NSLOCTEXT("RewindDebuggerVLogSettings", "RewindDebuggerVLogSettingsDescription", "Configure options for the visual log tracks in the Rewind Debugger.");
 }
 
-#endif
+#endif // WITH_EDITOR
 
 FName URewindDebuggerVLogSettings::GetCategoryName() const
 {
 	return FName(TEXT("Plugins"));
 }
 
-void URewindDebuggerVLogSettings::ToggleCategory(FName Category)
+void URewindDebuggerVLogSettings::PostInitProperties()
 {
-	if (DisplayCategories.Remove(Category) == 0)
-	{
-		DisplayCategories.Add(Category);
-	}
-	Modify();
-	SaveConfig();
-}
-
-void URewindDebuggerVLogSettings::PostLoad()
-{
-	Super::PostLoad();
+	Super::PostInitProperties();
 
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	if (DisplayVerbosity != 0)
@@ -59,31 +51,54 @@ void URewindDebuggerVLogSettings::PostLoad()
 		DisplayVerbosity = 0;
 		SaveConfig();
 	}
+
+	// Migration to UVisualLoggerUserSettings::DisplayCategoryStates.
+	// Combines membership in DisplayCategories (the "should render" gate) and per-category verbosity from DisplayCategoryVerbosities into a single struct per category.
+	// The label gate (bRenderLabel) has no legacy source - so freshly-migrated rows leave it at the struct default (false).
+	// Migration does not overwrite entries already present in the new location so it is idempotent across reloads.
+	const bool bHasLegacyDisplayState = !DisplayCategories.IsEmpty()
+		|| !DisplayCategoryVerbosities.IsEmpty();
+
+	if (bHasLegacyDisplayState)
+	{
+		UVisualLoggerUserSettings* VisLogSettings = GetMutableDefault<UVisualLoggerUserSettings>();
+
+		TSet<FName> AllCategoryNames;
+		AllCategoryNames.Reserve(DisplayCategories.Num() + DisplayCategoryVerbosities.Num());
+		AllCategoryNames.Append(DisplayCategories);
+		for (const TPair<FName, uint8>& Pair : DisplayCategoryVerbosities)
+		{
+			AllCategoryNames.Add(Pair.Key);
+		}
+
+		// InCategoryName here (not CategoryName) to avoid shadowing UDeveloperSettings::CategoryName.
+		for (const FName& InCategoryName : AllCategoryNames)
+		{
+			if (VisLogSettings->DisplayCategoryStates.Contains(InCategoryName))
+			{
+				continue;
+			}
+
+			FVisualLoggerCategoryDisplayState NewState;
+			NewState.bShouldRender = DisplayCategories.Contains(InCategoryName);
+			if (const uint8* StoredVerbosity = DisplayCategoryVerbosities.Find(InCategoryName))
+			{
+				NewState.RenderingMaxVerbosity = *StoredVerbosity;
+			}
+			VisLogSettings->DisplayCategoryStates.Add(InCategoryName, NewState);
+		}
+
+		VisLogSettings->SaveConfig();
+		VisLogSettings->ApplySettings();
+
+		DisplayCategories.Reset();
+		DisplayCategoryVerbosities.Reset();
+		SaveConfig();
+	}
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 
-void URewindDebuggerVLogSettings::SetCategoryVerbosity(FName Category, ELogVerbosity::Type Verbosity)
+TNotNull<URewindDebuggerVLogSettings*> URewindDebuggerVLogSettings::Get()
 {
-	DisplayCategoryVerbosities.Add(Category, static_cast<uint8>(Verbosity));
-	Modify();
-	SaveConfig();
+	return GetMutableDefault<URewindDebuggerVLogSettings>();
 }
-
-ELogVerbosity::Type URewindDebuggerVLogSettings::GetCategoryVerbosity(FName Category) const
-{
-	if (const uint8* Verbosity = DisplayCategoryVerbosities.Find(Category))
-	{
-		return static_cast<ELogVerbosity::Type>(*Verbosity);
-	}
-
-	return ELogVerbosity::Display;
-}
-
-URewindDebuggerVLogSettings& URewindDebuggerVLogSettings::Get()
-{
-	URewindDebuggerVLogSettings* MutableCDO = GetMutableDefault<URewindDebuggerVLogSettings>();
-	check(MutableCDO != nullptr)
-	
-	return *MutableCDO;
-}
-

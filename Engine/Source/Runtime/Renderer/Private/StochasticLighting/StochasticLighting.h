@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -135,6 +136,7 @@ namespace StochasticLighting
 		FRDGTextureUAVRef DownsampledWorldNormal2x2UAV = nullptr;
 		FRDGTextureUAVRef LumenTileBitmaskUAV = nullptr;
 		FRDGTextureUAVRef MegaLightsTileBitmaskUAV = nullptr;
+		FRDGTextureUAVRef SubstrateTileBitmaskUAV = nullptr;
 		FRDGTextureUAVRef EncodedHistoryScreenCoordUAV = nullptr;
 		FRDGTextureUAVRef LumenPackedPixelDataUAV = nullptr;
 		FRDGTextureUAVRef MegaLightsPackedPixelDataUAV = nullptr;

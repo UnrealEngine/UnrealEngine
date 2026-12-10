@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 using System;
 using EpicGames.Core;
@@ -99,8 +100,6 @@ namespace UnrealBuildTool
 				return;
 			}
 
-			Logger.LogInformation("Found Apple portable toolchain: {Version}", SDKVersion);
-
 			ClangPath = Clang;
 			OSSHeadersPath = OssHeaders;
 			ClangBasePath = ClangBase;
@@ -172,7 +171,7 @@ namespace UnrealBuildTool
 				if (Version.TryParse(Parts[0], out Version? MappingVersion) && XcodeVersion >= MappingVersion)
 				{
 					ToolchainPrefix = Parts[1];
-					Logger.LogInformation("Xcode {XcodeVersion} mapped to toolchain prefix {Prefix}", XcodeVersion, ToolchainPrefix);
+					Log.TraceInformationOnce("Xcode {0} mapped to toolchain prefix {1}", XcodeVersion, ToolchainPrefix);
 					break;
 				}
 			}

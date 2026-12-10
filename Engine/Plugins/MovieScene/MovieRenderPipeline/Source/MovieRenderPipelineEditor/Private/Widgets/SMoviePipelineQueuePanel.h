@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -12,6 +13,7 @@ class SWindow;
 class UMoviePipelineExecutorJob;
 class UMoviePipelineExecutorShot;
 class IDetailsView;
+class UObject;
 struct FAssetData;
 
 /**
@@ -22,10 +24,19 @@ struct FAssetData;
 class SMoviePipelineQueuePanel : public SCompoundWidget
 {
 public:
-	SLATE_BEGIN_ARGS(SMoviePipelineQueuePanel) {}
+	DECLARE_DELEGATE_OneParam(FOnQueueSelectionChanged, const TArray<UObject*>&)
+
+	SLATE_BEGIN_ARGS(SMoviePipelineQueuePanel)
+		: _bUseSharedDetailsPanel(false)
+	{}
+		SLATE_ARGUMENT(bool, bUseSharedDetailsPanel)
+		SLATE_EVENT(FOnQueueSelectionChanged, OnQueueSelectionChanged)
 	SLATE_END_ARGS()
 
 	void Construct(const FArguments& InArgs);
+	
+	/** Clears all queue selection. */
+	void ClearSelection();
 
 private:
 	/** Kicks off a local (in-process) render of the queue. */
@@ -86,8 +97,14 @@ private:
 	/** Selects the selected job's level sequence in the Content Browser. */
 	void OnFindInContentBrowserClicked();
 
-	/** Returns true when a job with a valid sequence is selected. */
+	/** Returns true when exactly one job with a valid sequence is selected. */
 	bool IsFindInContentBrowserEnabled() const;
+
+	/** Opens the selected job's map before opening its sequence (if IsOpenJobEnabled() returns true). Honors save cancellation. */
+	void OnOpenJobClicked();
+	
+	/** Whether the job's map and sequence can both be opened. */
+	bool IsOpenJobEnabled() const;
 
 	/** Builds the main toolbar using FToolBarBuilder. */
 	TSharedRef<SWidget> MakeToolbar();
@@ -111,6 +128,12 @@ private:
 
 	/** The config-editor child window, if one is currently open. */
 	TWeakPtr<SWindow> WeakEditorWindow;
+
+	/** Selection callback used in embedded/shared-details mode. */
+	FOnQueueSelectionChanged OnQueueSelectionChanged;
+
+	/** If true, this panel will not create/show its own details panel and emits selection changes to the host. */
+	bool bUseSharedDetailsPanel = false;
 
 	/** Cached count of selected jobs, used to drive the details-view widget switcher. */
 	int32 NumSelectedJobs = 0;

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "TrackRecorders/MovieSceneVisibilityTrackRecorder.h"
 #include "TakesCoreLog.h"
@@ -64,7 +65,7 @@ void UMovieSceneVisibilityTrackRecorder::CreateTrackImpl()
 		}
 
 		MovieSceneSection = Cast<UMovieSceneBoolSection>(VisibilityTrack->CreateNewSection());
-		VisibilityTrack->AddSection(*MovieSceneSection);
+		VisibilityTrack->UMovieSceneTrack::AddSection(*MovieSceneSection);
 
 		bWasVisible = false;
 		if (SceneComponent)

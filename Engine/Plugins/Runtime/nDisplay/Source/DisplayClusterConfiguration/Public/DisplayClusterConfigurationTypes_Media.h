@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -16,6 +17,31 @@
 #include "Render/Viewport/Containers/DisplayClusterViewport_TileSettings.h"
 
 #include "DisplayClusterConfigurationTypes_Media.generated.h"
+
+
+namespace UE::nDisplay::Configuration::Media
+{
+	/** Returns maximum tile layout */
+	DISPLAYCLUSTERCONFIGURATION_API FIntPoint GetMaxTileLayout();
+
+	/**
+	 * Checks whether a tile layout is valid
+	 * 
+	 * @param TileLayout - Layout to validate
+	 * @param MaxLayout  - The largest possible layout
+	 * @return True if layout is valid; otherwise false
+	 */
+	DISPLAYCLUSTERCONFIGURATION_API bool IsValidLayout(const FIntPoint& TileLayout, const FIntPoint& MaxLayout);
+
+	/**
+	 * Checks the correctness of the coordinates of the tile in the given layout
+	 * 
+	 * @param TilePosition - Tile position to validate
+	 * @param TileLayout   - Layout used for this tile position
+	 * @return True if tile position is valid; otherwise false
+	 */
+	DISPLAYCLUSTERCONFIGURATION_API bool IsValidTileCoordinate(const FIntPoint& TilePosition, const FIntPoint& TileLayout);
+}
 
 
 /*
@@ -104,8 +130,8 @@ struct DISPLAYCLUSTERCONFIGURATION_API FDisplayClusterConfigurationMediaUniformT
 	GENERATED_BODY()
 
 public:
-	/** Tile position */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Media", meta = (ClampMin = 0, ClampMax = 3))
+	/** Tile position: column (X) and row (Y) in the tile layout, each 0-3 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Media", meta = (ClampMin = 0, ClampMax = 3))
 	FIntPoint Position = FIntPoint::ZeroValue;
 
 	/** Media source to use */
@@ -123,8 +149,8 @@ struct DISPLAYCLUSTERCONFIGURATION_API FDisplayClusterConfigurationMediaUniformT
 	GENERATED_BODY()
 
 public:
-	/** Tile position */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Media", meta = (ClampMin = 0, ClampMax = 3))
+	/** Tile position: column (X) and row (Y) in the tile layout, each 0-3 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Media", meta = (ClampMin = 0, ClampMax = 3))
 	FIntPoint Position = FIntPoint::ZeroValue;
 
 	/** Media output to use */

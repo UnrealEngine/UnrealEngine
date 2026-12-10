@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 namespace EpicGames.Horde.Agents;
 
@@ -26,6 +27,16 @@ public static class KnownPropertyNames
 	/// The operating system (Linux, MacOS, Windows)
 	/// </summary>
 	public const string OsFamily = "OSFamily";
+
+	/// <summary>
+	/// OS distribution / version description (e.g. "Microsoft Windows 11 Pro", "Ubuntu 24.04")
+	/// </summary>
+	public const string OsDistribution = "OSDistribution";
+
+	/// <summary>
+	/// CPU model description
+	/// </summary>
+	public const string Cpu = "CPU";
 
 	/// <summary>
 	/// Compatible operating system (mainly for Linux WINE agents to advertise Windows support)
@@ -117,4 +128,17 @@ public static class KnownPropertyNames
 	/// ID of current lease
 	/// </summary>
 	public const string LeaseId = "LeaseId";
+
+	// 4 GiB buckets - stops per-heartbeat churn while staying finer than typical conform thresholds.
+	const int DiskFreeSpaceShift = 32;
+
+	/// <summary>
+	/// Formats a disk-free-space property as <c>{name}={bytes}</c>, flooring the byte count to a 4 GiB bucket.
+	/// </summary>
+	/// <remarks>
+	/// Quantizing keeps the per-heartbeat property string stable so the server-side SequenceEqual check
+	/// on Properties skips the DB write when only the live disk free space has drifted.
+	/// </remarks>
+	public static string FormatDiskFreeSpace(string propertyName, long bytes)
+		=> $"{propertyName}={(bytes >> DiskFreeSpaceShift) << DiskFreeSpaceShift}";
 }

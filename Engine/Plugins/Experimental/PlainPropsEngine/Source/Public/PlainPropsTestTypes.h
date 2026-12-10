@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -6,6 +7,7 @@
 
 #include "Engine/DataAsset.h"
 #include "StructUtils/InstancedStruct.h"
+#include "StructUtils/InstancedStructContainer.h"
 
 #include "PlainPropsTestTypes.generated.h"
 
@@ -60,6 +62,21 @@ struct FPlainPropsInstancedStructTestCustomBound : public FPlainPropsInstancedSt
 	}
 };
 
+USTRUCT()
+struct FPlainPropsInstancedStructTestSchemaWithRef : public FPlainPropsInstancedStructTestSchemaBase
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, Category = "Default")
+	TObjectPtr<UDataAsset> AssetRef;
+};
+
+UCLASS()
+class UPlainPropsTestEmptyDataAsset : public UDataAsset
+{
+	GENERATED_BODY()
+};
+
 /** Test asset for exercising FInstancedStruct serialization through the PlainProps custom binding. */
 UCLASS()
 class UPlainPropsInstancedStructTestAsset : public UDataAsset
@@ -81,6 +98,14 @@ public:
 		// EmptyStruct intentionally left empty
 
 		BaseStruct.InitializeAs<FPlainPropsInstancedStructTestSchemaA>(FPlainPropsInstancedStructTestSchemaA{ { false }, 13.f, 14.f, 15.f });
+
+		StructContainer.Append(TArray<FInstancedStruct>{
+			FInstancedStruct::Make<FPlainPropsInstancedStructTestSchemaA>(FPlainPropsInstancedStructTestSchemaA{ { true }, 16.f, 17.f, 18.f }),
+			FInstancedStruct::Make<FPlainPropsInstancedStructTestSchemaB>(FPlainPropsInstancedStructTestSchemaB{ { false }, 19, FName("Twenty") }),
+			FInstancedStruct::Make<FPlainPropsInstancedStructTestCustomBound>(FPlainPropsInstancedStructTestCustomBound{ { true }, 21 }),
+			FInstancedStruct::Make<FPlainPropsInstancedStructTestSchemaA>(),
+			FInstancedStruct::Make<FPlainPropsInstancedStructTestSchemaWithRef>(),
+		});
 	}
 
 	// Single FInstancedStruct holding FPlainPropsInstancedStructTestSchemaA
@@ -99,13 +124,17 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Default")
 	TArray<FInstancedStruct> MixedArray;
 
-	// Intentionally empty — exercises the null/empty case
+	// Intentionally empty - exercises the null/empty case
 	UPROPERTY(EditAnywhere, Category = "Default")
 	FInstancedStruct EmptyStruct;
 
 	// Single TInstancedStruct<FPlainPropsInstancedStructTestSchemaBase> holding FPlainPropsInstancedStructTestSchemaA
 	UPROPERTY(EditAnywhere, Category = "Default")
 	TInstancedStruct<FPlainPropsInstancedStructTestSchemaBase> BaseStruct;
+
+	// Mix of SchemaA, SchemaB, CustomBound and SchemaWithRef (TObjectPtr) entries
+	UPROPERTY(EditAnywhere, Category = "Default")
+	FInstancedStructContainer StructContainer;
 };
 
 #endif // WITH_TESTS && !defined(PLATFORM_COMPILER_IWYU)

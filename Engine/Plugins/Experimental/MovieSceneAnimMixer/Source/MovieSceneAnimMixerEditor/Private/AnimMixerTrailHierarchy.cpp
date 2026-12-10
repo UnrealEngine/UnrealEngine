@@ -1,8 +1,11 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "AnimMixerTrailHierarchy.h"
 
 #include "AnimMixerBakeEvaluation.h"
+#include "AnimMixerFocusedInstance.h"
+#include "AnimMixerBakeHelper.h"
 #include "Evaluation/MovieSceneEvaluationTemplateInstance.h"
 #include "MixerRootMotionTrail.h"
 #include "MixerTrailKeyTool.h"
@@ -10,7 +13,6 @@
 #include "MovieSceneAnimationMixerTrack.h"
 #include "MovieSceneSection.h"
 #include "MovieSceneSequence.h"
-#include "MovieSceneToolHelpers.h"
 #include "Tools/MotionTrailOptions.h"
 
 namespace UE::Sequencer
@@ -413,21 +415,6 @@ void FAnimMixerTrailHierarchy::RebuildTrailsFromSequencer()
 			}
 			NewTrail->SetDecorations(MoveTemp(TrailDecorations));
 
-			// Find the bound skeletal mesh component for world-to-local delta conversion
-			TArrayView<TWeakObjectPtr<UObject>> BoundObjects = Sequencer->FindObjectsInCurrentSequence(Binding.GetObjectGuid());
-			for (TWeakObjectPtr<UObject>& WeakObj : BoundObjects)
-			{
-				if (UObject* Obj = WeakObj.Get())
-				{
-					USkeletalMeshComponent* SkelMeshComp = MovieSceneToolHelpers::AcquireSkeletalMeshFromObject(Obj);
-					if (SkelMeshComp)
-					{
-						NewTrail->SetBoundComponent(SkelMeshComp);
-						break;
-					}
-				}
-			}
-
 			TrackedMixerTrails.Add(MixerTrack, TrailGuid);
 
 			UMotionTrailToolOptions* Settings = UMotionTrailToolOptions::GetTrailOptions();
@@ -492,7 +479,7 @@ void FAnimMixerTrailHierarchy::EvaluateAndSetTransforms()
 	{
 		return;
 	}
-	UE::MovieScene::FRootInstanceHandle RootInstanceHandle = SequencerPtr->GetEvaluationTemplate().GetRootInstanceHandle();
+	const auto BakeSequence = GetFocusedBakeSequence(SequencerPtr);
 
 	// Add must-have times: range endpoints and current scrub position
 	TSet<FFrameNumber> MustHaveTimes;
@@ -549,8 +536,9 @@ void FAnimMixerTrailHierarchy::EvaluateAndSetTransforms()
 				FFrameNumber Frame = CurrentFramesInfo.CurrentFrameTimes.CalculateFrame(Index);
 
 				using namespace UE::MovieScene::AnimMixerBakeEvaluation;
-				FBakeResult Result = EvaluateAtTime(Linker, RootInstanceHandle, MixerTrack, FFrameTime(Frame));
-				CalcTransforms->Transforms[Index] = Result.RootMotionTransform;
+				FBakeResult Result = EvaluateAtTime(Linker, BakeSequence, MixerTrack, FFrameTime(Frame));
+				// Where the root renders, so a key sits on the character at that frame.
+				CalcTransforms->Transforms[Index] = Result.RenderedRootTransform;
 			}
 		}
 	}
@@ -616,7 +604,7 @@ void FAnimMixerTrailHierarchy::SynchronousRebakeIfNeeded()
 	{
 		return;
 	}
-	UE::MovieScene::FRootInstanceHandle RootInstanceHandle = SequencerPtr->GetEvaluationTemplate().GetRootInstanceHandle();
+	const auto BakeSequence = GetFocusedBakeSequence(SequencerPtr);
 
 	// Suppress change detection during the bake so the entity system flushes
 	// inside EvaluateAtTime don't trigger SyncTrailsWithSequencer → InvalidateAllTrails
@@ -657,14 +645,14 @@ void FAnimMixerTrailHierarchy::SynchronousRebakeIfNeeded()
 		// Batch bake: one scope for all samples (N+1 flushes instead of 2N)
 		using namespace UE::MovieScene::AnimMixerBakeEvaluation;
 		TArray<FBakeResult> Results = EvaluateRange(
-			Linker, RootInstanceHandle, MixerTrack,
+			Linker, BakeSequence, MixerTrack,
 			FFrameTime(FrameTimes.StartFrame), FFrameTime(FrameTimes.FrameStep),
 			FrameTimes.NumFrames);
 
 		CalcTransforms->Transforms.SetNum(FrameTimes.NumFrames);
 		for (int32 i = 0; i < Results.Num(); ++i)
 		{
-			CalcTransforms->Transforms[i] = Results[i].RootMotionTransform;
+			CalcTransforms->Transforms[i] = Results[i].RenderedRootTransform;
 		}
 
 		// Copy to drawing array and refresh visual state

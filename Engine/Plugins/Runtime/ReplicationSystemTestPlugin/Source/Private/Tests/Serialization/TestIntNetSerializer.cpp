@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "TestNetSerializerFixture.h"
 #include "Iris/Serialization/IntNetSerializers.h"
@@ -131,7 +132,7 @@ void FTestIntNetSerializer<SourceType>::TestValidate()
 	{
 		constexpr SourceType MaxValue = std::numeric_limits<SourceType>::max();
 		const SourceType MaxValueForBitCount = MaxValue >> (sizeof(SourceType)*8 - BitCount);
-		const SourceType MinValueForBitCount = -MaxValueForBitCount - SourceType(1);
+		const SourceType MinValueForBitCount = SourceType(-MaxValueForBitCount - SourceType(1));
 		for (SIZE_T ValueIt = 0; ValueIt < ValueCount; ++ValueIt)
 		{
 			const SourceType Value = Values[ValueIt];

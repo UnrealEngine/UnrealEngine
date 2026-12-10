@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 import { Checkbox, DefaultButton, DirectionalHint, FontIcon, HoverCard, HoverCardType, Image, IPlainCardProps, Link, mergeStyles, mergeStyleSets, Spinner, SpinnerSize, Stack, Text } from "@fluentui/react";
 import { Artifacts, EmbeddedHTML, EventEntry, EventLevel, ImageCompare, LogPropertyType, URLLink } from "./testEventsModel";
@@ -85,7 +86,7 @@ export const getEventStyling = () => {
         },
         defaultButton: {
             borderStyle: 'solid', borderWidth: 1,
-            color: dashboard.darktheme ? "#909398" : "#616E85 !important",
+            color: dashboard.darktheme ? "#909398" : "#616E85",
             backgroundColor: dashboard.darktheme ? "#1F2223" : "#f3f2f1",
             borderColor: dashboard.darktheme ? "#4D4C4B" : "#6D6C6B",
             selectors: {

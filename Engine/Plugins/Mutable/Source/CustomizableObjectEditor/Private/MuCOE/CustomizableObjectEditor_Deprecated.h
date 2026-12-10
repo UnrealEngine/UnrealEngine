@@ -1,4 +1,5 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -198,3 +199,12 @@ struct FCustomizableObjectTextureVariation
 	UPROPERTY(EditAnywhere, Category = CustomizableObject)
 	FString Tag;
 };
+
+
+namespace UE::Mutable::Private
+{
+	// Pin category of the removed passthrough texture pins, still stored in old assets.
+	// The PassthroughTexturePinsAsObjects fixup turns every pin and node property using it into UEdGraphSchema_CustomizableObject::PC_Texture_Object.
+	// Deprecated, do not use!
+	inline const FName PC_Texture_Passthrough_DEPRECATED(TEXT("passThroughImage"));
+}

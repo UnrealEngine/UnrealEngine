@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "RewindData.h"
 #include "PBDRigidsSolver.h"
@@ -1280,6 +1281,11 @@ void FRewindData::TraceParticlesModifiedDuringRewind()
 }
 #endif
 
+void FRewindData::StampTeleportLocalFrame(FGeometryParticleHandle& Handle, int32 FrameToStamp)
+{
+	FindOrAddDirtyObj(Handle).TeleportLocalFrame = FrameToStamp;
+}
+
 void FRewindData::EndResim()
 {
 	CVD_SCOPE_TRACE_SOLVER_STEP(CVDDC_ResimDetails, TEXT("End Resim"));
@@ -1290,6 +1296,15 @@ void FRewindData::EndResim()
 
 	// Clear the array of resim bubbles
 	ResimBubbles.Empty();
+
+	// Clear unconsumed past TeleportLocalFrame stamps. Future stamps (e.g. ahead-of-time inputs) are preserved until sim catches up and they become consumable
+	for (FDirtyParticleInfo& DirtyParticleInfo : DirtyParticles)
+	{
+		if (DirtyParticleInfo.TeleportLocalFrame != INDEX_NONE && DirtyParticleInfo.TeleportLocalFrame <= CurFrame)
+		{
+			DirtyParticleInfo.TeleportLocalFrame = INDEX_NONE;
+		}
+	}
 
 #if WITH_CHAOS_VISUAL_DEBUGGER
 	ParticlesModifiedDuringRewind.Empty();
@@ -2133,6 +2148,25 @@ void FRewindData::RemovePreResimState(Chaos::FGeometryParticleHandle* GeometryPa
 template<>
 void FRewindData::AccumulateErrorIfNecessary(FGeometryParticleHandle& Obj, const FFrameAndPhase FrameAndPhase)
 {
+	// Clear any accumulated error if an explicit teleport landed within the rewind history window.
+	if (FDirtyParticleInfo* Info = FindDirtyObj(Obj))
+	{
+		if (IsFrameWithinRewindHistory(Info->TeleportLocalFrame))
+		{
+#if !UE_BUILD_SHIPPING
+			UE_LOG(LogChaos, Verbose, TEXT("[TeleportSeq] AccumulateErrorIfNecessary: skipping + flushing render-interp error, TeleportLocalFrame=%d CurFrame=%d FramesSaved=%d"),
+				Info->TeleportLocalFrame, CurFrame, FramesSaved);
+#endif
+
+			// Register an error and mark for reset to clear any cached error on the consumer side (PhysicsProxy::PullFromPhysicsState)
+			FDirtyParticleErrorInfo& ErrorInfo = DirtyParticleErrors.FindOrAdd(&Obj, FDirtyParticleErrorInfo(Obj));
+			ErrorInfo.MarkForReset();
+
+			Info->TeleportLocalFrame = INDEX_NONE;
+			return;
+		}
+	}
+
 	FParticleSimpleState* PreResimState = DirtyParticlePreResimState.Find(&Obj);
 	if (!PreResimState)
 	{
@@ -2141,25 +2175,15 @@ void FRewindData::AccumulateErrorIfNecessary(FGeometryParticleHandle& Obj, const
 
 	// Get the error offset after a correction
 	const FVec3 ErrorX = PreResimState->GetX() - Obj.GetX();
-	FQuat ErrorR = Obj.GetR().Inverse() * PreResimState->GetR(); // ErrorR in local space 
+	FQuat ErrorR = Obj.GetR().Inverse() * PreResimState->GetR(); // ErrorR in local space
 	ErrorR.EnforceShortestArcWith(FQuat::Identity);
 	ErrorR.Normalize();
 
 	// Check if error is large enough to hide behind render interpolation
 	if (!ErrorX.IsNearlyZero(0.1) || !ErrorR.IsIdentity(0.02))
 	{
-		// Find or add FDirtyParticleErrorInfo for the particle that has an error
-		FDirtyParticleErrorInfo& ErrorInfo = [&]() ->FDirtyParticleErrorInfo&
-			{
-				if (FDirtyParticleErrorInfo* Found = DirtyParticleErrors.Find(&Obj))
-				{
-					return *Found;
-				}
-
-				return DirtyParticleErrors.Add(&Obj, FDirtyParticleErrorInfo(Obj));
-			}();
-
-		// Cache error for particle 
+		// Find or add FDirtyParticleErrorInfo and cache the error for the particle
+		FDirtyParticleErrorInfo& ErrorInfo = DirtyParticleErrors.FindOrAdd(&Obj, FDirtyParticleErrorInfo(Obj));
 		ErrorInfo.AccumulateError(ErrorX, ErrorR);
 	}
 }
@@ -2196,6 +2220,7 @@ void FRewindData::BufferPhysicsResults(TMap<const IPhysicsProxyBase*, struct FDi
 		FDirtyRigidParticleReplicationErrorData ErrorData;
 		ErrorData.ErrorX = ErrorInfo.GetErrorX();
 		ErrorData.ErrorR = ErrorInfo.GetErrorR();
+		ErrorData.bResetError = ErrorInfo.WasMarkedForReset();
 
 		if (const IPhysicsProxyBase* PhysicsProxy = static_cast<const IPhysicsProxyBase*>(ErrorInfo.GetObjectPtr()->PhysicsProxy()))
 		{
@@ -2324,9 +2349,9 @@ enum class EResimFrameValidation : int32
 };
 CHAOS_API int32 ResimFrameValidation = static_cast<int32>(EResimFrameValidation::IslandValidation);
 FAutoConsoleVariableRef CVarResimFrameValidationLeniency(TEXT("p.Resim.ResimFrameValidation"), ResimFrameValidation, TEXT("0 = no leniency, all dirty particles need a valid target. 1 = Island leniency, all particles in resim islands need a valid target. 2 = Full leniency, only the particle triggering the resim need a valid target."));
-CHAOS_API int32 FindValidFrameNFramesBehind = 2;
+CHAOS_API int32 FindValidFrameNFramesBehind = 1;
 FAutoConsoleVariableRef CVarResimFindValidFrameNFramesBehind(TEXT("p.Resim.FindValidFrameNFramesBehind"), FindValidFrameNFramesBehind, TEXT("Number of frames to allow searching for a valid frame behind the requested frame."));
-CHAOS_API float FindValidFrameNPercentBehind = 0.1f;
+CHAOS_API float FindValidFrameNPercentBehind = 0.0f;
 FAutoConsoleVariableRef CVarResimFindValidFrameNPercentBehind(TEXT("p.Resim.FindValidFrameNPercentBehind"), FindValidFrameNPercentBehind, TEXT("Value between 0.0 -> 1.0 as percent of rewind history size to allow searching for a valid frame behind the requested frame. Example: If rewind history is 60 frames long and we allow looking 10% frames behind, we will allow to look 6 frames back from the requested frame."));
 CHAOS_API bool bResimIncompleteHistory = true;
 FAutoConsoleVariableRef CVarResimIncompleteHistory(TEXT("p.Resim.IncompleteHistory"), bResimIncompleteHistory, TEXT("If a valid resim frame can't be found, use the requested resim frame and perform a resimulation with incomplete data."));

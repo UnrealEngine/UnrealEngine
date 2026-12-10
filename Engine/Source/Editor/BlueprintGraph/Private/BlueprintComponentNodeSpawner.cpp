@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "BlueprintComponentNodeSpawner.h"
 
@@ -63,7 +64,8 @@ namespace BlueprintComponentNodeSpawnerImpl
 
 		static const FText DefaultClassGroup(LOCTEXT("DefaultClassGroup", "Common"));
 		// 'Common' takes priority over other class groups
-		if (ClassGroupNames.Contains(DefaultClassGroup.ToString()) || (ClassGroupNames.Num() == 0))
+		// ClassGroupNames hold the source (untranslated) names from the UCLASS specifier.
+		if (ClassGroupNames.Contains(DefaultClassGroup.BuildSourceString()) || (ClassGroupNames.Num() == 0))
 		{
 			return DefaultClassGroup;
 		}

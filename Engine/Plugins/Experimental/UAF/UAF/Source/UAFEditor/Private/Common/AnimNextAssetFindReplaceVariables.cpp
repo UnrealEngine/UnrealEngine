@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "AnimNextAssetFindReplaceVariables.h"
 
@@ -19,6 +20,7 @@
 #include "Param/ParamUtils.h"
 #include "Variables/AnimNextSoftVariableReference.h"
 #include "Variables/SVariablePickerCombo.h"
+#include "Variables/VariablePickerArgs.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(AnimNextAssetFindReplaceVariables)
 
@@ -27,7 +29,7 @@
 FString UAnimNextAssetFindReplaceVariables::GetFindResultStringFromAssetData(const FAssetData& InAssetData) const
 {
 	FAnimNextAssetRegistryExports AnimNextExports;
-	UE::UAF::UncookedOnly::FUtils::GetExportsOfTypeForAsset<FAnimNextVariableReferenceData>(InAssetData, AnimNextExports);
+	UE::UAF::UncookedOnly::FUtils::GetExportsOfTypeForAssetAtVersion<FAnimNextVariableReferenceData>(InAssetData, UE::UAF::UncookedOnly::FUAFAssetRegistryDataVersion::VariableReferenceExportsIncludeOutputBindings, /*bLoadIfStale*/ false, AnimNextExports);
 
 	TArray<FString> ReferenceNames;
 	
@@ -37,7 +39,7 @@ FString UAnimNextAssetFindReplaceVariables::GetFindResultStringFromAssetData(con
 		{
 			if (const FAnimNextVariableReferenceData* ReferenceData = Export.Data.GetPtr<FAnimNextVariableReferenceData>())
 			{
-				ReferenceNames.Add(ReferenceData->PinPath);
+				ReferenceNames.Add(ReferenceData->ReferencePath);
 			}
 		}
 	}
@@ -72,11 +74,21 @@ bool UAnimNextAssetFindReplaceVariables::ShouldFilterOutAsset(const FAssetData& 
 		{
 			if (const UObject* FocusedObject = SharedWorkspaceEditor->GetFocusedWorkspaceDocument().Object)
 			{
-				if (InAssetData.GetSoftObjectPath() != FSoftObjectPath(FocusedObject->GetTypedOuter<UUAFRigVMAsset>()))
+				// A document whose object is the asset itself has no owning outer to find, so prefer the object.
+				const UUAFRigVMAsset* FocusedAsset = [FocusedObject]() -> const UUAFRigVMAsset*
+				{
+					if (const UUAFRigVMAsset* Asset = Cast<UUAFRigVMAsset>(FocusedObject))
+					{
+						return Asset;
+					}
+					return FocusedObject->GetTypedOuter<UUAFRigVMAsset>();
+				}();
+
+				if (InAssetData.GetSoftObjectPath() != FSoftObjectPath(FocusedAsset))
 				{
 					return true;
 				}
-			}	
+			}
 		}
 		else if (CurrentSearchScope == ESearchScope::Workspace)
 		{
@@ -91,9 +103,15 @@ bool UAnimNextAssetFindReplaceVariables::ShouldFilterOutAsset(const FAssetData& 
 		}
 	}
 	
+	// Don't force-load during an interactive find: if an unloaded asset's cached exports are out of date the fetch
+	// fails, so flag it old for the framework's "load them now" affordance rather than silently matching stale data.
 	FAnimNextAssetRegistryExports AnimNextExports;
-	UE::UAF::UncookedOnly::FUtils::GetExportsOfTypeForAsset<FAnimNextVariableReferenceData>(InAssetData, AnimNextExports);
-	
+	if (!UE::UAF::UncookedOnly::FUtils::GetExportsOfTypeForAssetAtVersion<FAnimNextVariableReferenceData>(InAssetData, UE::UAF::UncookedOnly::FUAFAssetRegistryDataVersion::VariableReferenceExportsIncludeOutputBindings, /*bLoadIfStale*/ false, AnimNextExports))
+	{
+		bOutIsOldAsset = true;
+		return true;
+	}
+
 	for (const FAnimNextExport& Export : AnimNextExports.Exports)
 	{
 		if (SearchReference.GetName() == Export.Identifier)
@@ -162,7 +180,7 @@ void UAnimNextAssetFindReplaceVariables::ExtendToolbar(FToolMenuSection& InSecti
 								ScopeEnum->GetNameByIndex(Index),
 								ScopeEnum->GetDisplayNameTextByIndex(Index),
 								ScopeEnum->GetToolTipTextByIndex(Index),
-								GetIconFromSearchScope(TypedValue),
+								UE::UAF::Editor::GetIconFromSearchScope(TypedValue),
 								FUIAction
 								(
 									FExecuteAction::CreateUObject(this, &UAnimNextAssetFindReplaceVariables::SetSearchScope, TypedValue),
@@ -180,7 +198,7 @@ void UAnimNextAssetFindReplaceVariables::ExtendToolbar(FToolMenuSection& InSecti
 			TAttribute<FSlateIcon>::CreateLambda(
 				[this]() -> FSlateIcon
 				{
-					return GetIconFromSearchScope(CurrentSearchScope);
+					return UE::UAF::Editor::GetIconFromSearchScope(CurrentSearchScope);
 				}
 			),
 			true
@@ -223,24 +241,6 @@ void UAnimNextAssetFindReplaceVariables::OnWorkspaceDocumentChanged(const UE::Wo
 	}
 }
 
-FSlateIcon UAnimNextAssetFindReplaceVariables::GetIconFromSearchScope(ESearchScope InSearchScope)
-{
-	if (InSearchScope == ESearchScope::Global)
-	{
-		return FSlateIcon(FAppStyle::GetAppStyleSetName(), "EditorViewport.RelativeCoordinateSystem_World");
-	}
-	else if (InSearchScope == ESearchScope::Workspace)
-	{
-		return FSlateIcon(FAppStyle::GetAppStyleSetName(), "LevelEditor.Tabs.Outliner");
-	}
-	else if (InSearchScope == ESearchScope::Asset)
-	{
-		return FSlateIcon(FAppStyle::GetAppStyleSetName(), "ClassIcon.Default");
-	}
-
-	return FSlateIcon();
-}
-
 TSharedRef<SWidget> UAnimNextAssetFindReplaceVariables::MakeFindReplaceWidget()
 {	
 	using namespace UE::UAF::Editor;
@@ -268,7 +268,6 @@ TSharedRef<SWidget> UAnimNextAssetFindReplaceVariables::MakeFindReplaceWidget()
       					const UUAFRigVMAssetEditorData* EditorData = UE::UAF::UncookedOnly::FUtils::GetEditorData<const UUAFRigVMAssetEditorData,const UUAFRigVMAsset>(InAsset);
       					EditorData->ForEachEntryOfType<UUAFSharedVariablesEntry>([&AssetsInExportChain](const UUAFSharedVariablesEntry* VariablesEntry)
       					{
-      						// [TODO] struct, currently doesn't have any exports so cannot filter against them
       						if (VariablesEntry->GetAsset())
       						{
       							AssetsInExportChain.AddUnique(VariablesEntry->GetAsset());							
@@ -286,22 +285,15 @@ TSharedRef<SWidget> UAnimNextAssetFindReplaceVariables::MakeFindReplaceWidget()
       				ProcessAsset(Asset);
       			}
       			
-      			// GetAssetsOfType force loads the assets, so if the variable owner is part of the export chain it would have been loaded		
-      			const UObject* VariableOwner = InVariableReference.GetSoftObjectPath().ResolveObject();
-      			bShouldFilterAsset = !VariableOwner || !AssetsInExportChain.Contains(VariableOwner);
+      			// GetAssetsOfType force loads the assets, so every owner in the export chain is loaded.
+      			bShouldFilterAsset = !IsVariableOwnedByAssets(InVariableReference, TArray<TWeakObjectPtr<const UUAFRigVMAsset>>(AssetsInExportChain));
       		}
       		else if (CurrentSearchScope == ESearchScope::Workspace)
       		{
       			TArray<FAssetData> Assets;
       			SharedWorkspaceEditor->GetAssets(Assets);
   
-      			if (!Assets.ContainsByPredicate([ObjectPath = InVariableReference.GetSoftObjectPath()](const FAssetData& AssetData)
-      			{
-      				return AssetData.GetSoftObjectPath() == ObjectPath;
-      			}))
-      			{
-      				bShouldFilterAsset = true;
-      			}
+      			bShouldFilterAsset = !IsVariableOwnedByAssets(InVariableReference, Assets);
       		}
       	}			
       	return (SearchReference != InVariableReference && !bShouldFilterAsset) ? EFilterVariableResult::Include : EFilterVariableResult::Exclude;		

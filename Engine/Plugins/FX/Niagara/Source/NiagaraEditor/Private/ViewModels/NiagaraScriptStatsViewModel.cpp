@@ -1,8 +1,12 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 //-TODO: Some platforms require an offline compile to get instruction counts, this needs to be handled
 
 #include "NiagaraScriptStatsViewModel.h"
+
+#include "NiagaraTrace.h"
+#include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "NiagaraSystem.h"
 #include "NiagaraEmitter.h"
 #include "NiagaraScript.h"
@@ -679,16 +683,22 @@ private:
 
 FNiagaraScriptStatsViewModel::FNiagaraScriptStatsViewModel()
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(FNiagaraScriptStatsViewModel::FNiagaraScriptStatsViewModel, NiagaraChannel);
+
 	BuildShaderPlatformDetails();
 }
 
 FNiagaraScriptStatsViewModel::~FNiagaraScriptStatsViewModel()
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(FNiagaraScriptStatsViewModel::~FNiagaraScriptStatsViewModel, NiagaraChannel);
+
 	CancelCompilations();
 }
 
 void FNiagaraScriptStatsViewModel::Initialize(TWeakPtr<FNiagaraSystemViewModel> InWeakSystemViewModel)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(FNiagaraScriptStatsViewModel::Initialize, NiagaraChannel);
+
 	WeakSystemViewModel = InWeakSystemViewModel;
 		
 	if (auto SystemViewModel = WeakSystemViewModel.Pin())
@@ -717,6 +727,8 @@ void FNiagaraScriptStatsViewModel::Initialize(TWeakPtr<FNiagaraSystemViewModel> 
 
 void FNiagaraScriptStatsViewModel::RefreshView()
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(FNiagaraScriptStatsViewModel::RefreshView, NiagaraChannel);
+
 	RowIDs.Reset();
 	if (auto SystemViewModel = WeakSystemViewModel.Pin())
 	{

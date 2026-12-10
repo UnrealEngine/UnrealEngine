@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -63,9 +64,20 @@ public:
 	virtual const TArray<UAssetUserData*>* GetAssetUserDataArray() const override { return GetDefaultObject<URigVMHost>()->GetAssetUserDataArray(); }
 #if WITH_EDITOR
 	virtual FRigVMDebugInfo& GetDebugInfo() override { return GetDefaultObject<URigVMHost>()->GetDebugInfo(); }
+
+	/** Returns the editor asset. */
+	UFUNCTION(BlueprintCallable, Category = "VM")
+	UObject* GetEditorAsset() const { return ClassGeneratedBy; }
+
 #endif
 
-	UPROPERTY()
+	/**
+	 * Serialized explicitly by Serialize, after the VM, under the RigVM custom versions and with its compilation-data
+	 * maps in a deterministic order. The reflected copy that tagged-property serialization would also write is redundant
+	 * (the explicit load overwrites it) and, being written through reflection, orders its maps by hash-table iteration,
+	 * which made the cooked class bytes differ from cook to cook.
+	 */
+	UPROPERTY(SkipSerialization)
 	FRigVMGraphFunctionStore GraphFunctionStore;
 
 	UPROPERTY(AssetRegistrySearchable)

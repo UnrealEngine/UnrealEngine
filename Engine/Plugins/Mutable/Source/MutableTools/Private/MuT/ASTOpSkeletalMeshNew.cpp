@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "MuT/ASTOpSkeletalMeshNew.h"
 
@@ -8,7 +9,10 @@
 
 namespace UE::Mutable::Private
 {
-	ASTOpSkeletalMeshNew::ASTOpSkeletalMeshNew()
+	ASTOpSkeletalMeshNew::ASTOpSkeletalMeshNew() : 
+		OverlayMaterial(this) ,
+		OverlayMaterialMaxDrawDistance(this),
+		PostProcessAnimClass(this)
 	{
 	}
 	
@@ -34,7 +38,11 @@ namespace UE::Mutable::Private
 			return MaterialSlotMaterials == Other->MaterialSlotMaterials &&
 				MaterialSlotNames == Other->MaterialSlotNames &&
 				MaterialSlotIds == Other->MaterialSlotIds &&
-				LODs == Other->LODs;
+				MaterialSlotUVChannelDensities == Other->MaterialSlotUVChannelDensities &&
+				LODs == Other->LODs && 
+				OverlayMaterial == Other->OverlayMaterial && 
+				OverlayMaterialMaxDrawDistance == Other->OverlayMaterialMaxDrawDistance &&
+				PostProcessAnimClass == Other->PostProcessAnimClass;
 		}
 		return false;
 	}
@@ -47,7 +55,11 @@ namespace UE::Mutable::Private
 		Result = HashCombineFast(Result, GetTypeHash(MaterialSlotMaterials));
 		Result = HashCombineFast(Result, GetTypeHash(MaterialSlotNames));
 		Result = HashCombineFast(Result, GetTypeHash(MaterialSlotIds));
+		Result = HashCombineFast(Result, GetTypeHash(MaterialSlotUVChannelDensities));
 		Result = HashCombineFast(Result, GetTypeHash(LODs));
+		Result = HashCombineFast(Result, GetTypeHash(OverlayMaterial));
+		Result = HashCombineFast(Result, GetTypeHash(OverlayMaterialMaxDrawDistance));
+		Result = HashCombineFast(Result, GetTypeHash(PostProcessAnimClass));
 		
 		return Result;
 	}
@@ -64,11 +76,16 @@ namespace UE::Mutable::Private
 		
 		New->MaterialSlotNames = MaterialSlotNames;
 		New->MaterialSlotIds = MaterialSlotIds;
-		
+		New->MaterialSlotUVChannelDensities = MaterialSlotUVChannelDensities;
+
 		for (const ASTChild& LOD : LODs)
 		{
 			New->LODs.Emplace(New, MapChild(LOD.child()));
 		}
+		
+		New->OverlayMaterial = MapChild(OverlayMaterial.child());
+		New->OverlayMaterialMaxDrawDistance = MapChild(OverlayMaterialMaxDrawDistance.child());
+		New->PostProcessAnimClass = MapChild(PostProcessAnimClass.child());
 		
 		return New;
 	}
@@ -85,6 +102,10 @@ namespace UE::Mutable::Private
 		{
 			Func(LOD);
 		}
+		
+		Func(OverlayMaterial);
+		Func(OverlayMaterialMaxDrawDistance);
+		Func(PostProcessAnimClass);
 	}
 
 
@@ -99,32 +120,32 @@ namespace UE::Mutable::Private
 		FOperation::FSkeletalMeshNewArgs Args;
 		FMemory::Memzero(Args);
 		
-		TArray<FOperation::ADDRESS> MaterialAddresses;
-		MaterialAddresses.Reserve(MaterialSlotMaterials.Num());
-		
-		for (const ASTChild& Material : MaterialSlotMaterials)
+		TArray<FOperation::ADDRESS> LinkedMaterialAddresses;
+		LinkedMaterialAddresses.Reserve(MaterialSlotMaterials.Num());
+
+		TArray<FName> LinkedMaterialSlotNames;
+		LinkedMaterialSlotNames.Reserve(MaterialSlotMaterials.Num());
+
+		TArray<uint32> LinkedMaterialSlotIds;
+		LinkedMaterialSlotIds.Reserve(MaterialSlotMaterials.Num());
+
+		TArray<FMutableMeshUVChannelInfo> LinkedMaterialSlotUVChannelDensities;
+		LinkedMaterialSlotUVChannelDensities.Reserve(MaterialSlotMaterials.Num());
+
+		auto CacheChildRelevantParameters = [&Program](const ASTChild& TargetOp) -> void
 		{
-			if (!Material)
-			{
-				continue;
-			}
-			
-			MaterialAddresses.Add(Material->LinkedAddress);
-			
-			// Find out relevant parameters. \todo: this may be optimised by reusing partial
-			// values in a LINK_CONTEXT or similar
 			SubtreeRelevantParametersVisitorAST Visitor;
-			Visitor.Run(Material.child());
+			Visitor.Run(TargetOp.child());
 			
 			TArray<uint16> Params;
 			for (const FString& ParameterName : Visitor.Parameters)
 			{
-				for (int32 Index = 0; Index < Program.Parameters.Num(); ++Index)
+				for (int32 ParameterIndex = 0; ParameterIndex < Program.Parameters.Num(); ++ParameterIndex)
 				{
-					const FParameterDesc& Param = Program.Parameters[Index];
-					if (Param.Name == ParameterName)
+					const FParameterDesc& ParameterDescription = Program.Parameters[ParameterIndex];
+					if (ParameterDescription.Name == ParameterName)
 					{
-						Params.Add(uint16(Index));
+						Params.Add(uint16(ParameterIndex));
 						break;
 					}
 				}
@@ -136,19 +157,38 @@ namespace UE::Mutable::Private
 
 			if (It != INDEX_NONE)
 			{
-				Program.RelevantParameterList.Add(Material->LinkedAddress, It);
+				Program.RelevantParameterList.Add(TargetOp->LinkedAddress, It);
 			}
 			else
 			{
-				Program.RelevantParameterList.Add(Material->LinkedAddress, Program.ParameterLists.Num());
+				Program.RelevantParameterList.Add(TargetOp->LinkedAddress, Program.ParameterLists.Num());
 				Program.ParameterLists.Add(Params);
 			}
+		};
+		
+		for (int32 MaterialSlotIndex = 0; MaterialSlotIndex < MaterialSlotMaterials.Num(); ++MaterialSlotIndex)
+		{
+			const ASTChild& Material = MaterialSlotMaterials[MaterialSlotIndex];
+			if (!Material)
+			{
+				continue;
+			}
+
+			LinkedMaterialAddresses.Add(Material->LinkedAddress);
+			LinkedMaterialSlotNames.Add(MaterialSlotNames[MaterialSlotIndex]);
+			LinkedMaterialSlotIds.Add(MaterialSlotIds[MaterialSlotIndex]);
+			LinkedMaterialSlotUVChannelDensities.Add(MaterialSlotUVChannelDensities[MaterialSlotIndex]);
+
+			// Find out relevant parameters. \todo: this may be optimised by reusing partial
+			// values in a LINK_CONTEXT or similar
+			CacheChildRelevantParameters(Material);
 		} 
 		
-		Args.MaterialSlotMaterials = Program.AddConstant(MaterialAddresses);
-		Args.MaterialSlotNames = Program.AddConstant(MaterialSlotNames);
-		Args.MaterialSlotIds = Program.AddConstant(MaterialSlotIds);
-			
+		Args.MaterialSlotMaterials = Program.AddConstant(LinkedMaterialAddresses);
+		Args.MaterialSlotNames = Program.AddConstant(LinkedMaterialSlotNames);
+		Args.MaterialSlotIds = Program.AddConstant(LinkedMaterialSlotIds);
+		Args.MaterialSlotUVChannelDensities = Program.AddConstant(LinkedMaterialSlotUVChannelDensities);
+
 		TArray<FOperation::ADDRESS> LODAddresses;
 		LODAddresses.SetNum(LODs.Num());
 		for (int32 LODIndex = 0; LODIndex < LODs.Num(); ++LODIndex)
@@ -162,6 +202,27 @@ namespace UE::Mutable::Private
 		
 		Args.LODs = Program.AddConstant(LODAddresses);
 		
+		if (OverlayMaterial)
+		{
+			check(OverlayMaterial->LinkedAddress);
+			Args.OverlayMaterial = OverlayMaterial->LinkedAddress;
+			
+			// todo Lambda/func
+			CacheChildRelevantParameters(OverlayMaterial);
+		}
+		
+		if (OverlayMaterialMaxDrawDistance)
+		{
+			check(OverlayMaterialMaxDrawDistance->LinkedAddress);
+			Args.OverlayMaterialMaxDrawDistance = OverlayMaterialMaxDrawDistance->LinkedAddress;
+		}
+		
+		if (PostProcessAnimClass)
+		{
+			check(PostProcessAnimClass->LinkedAddress);
+			Args.PostProcessAnimClass = PostProcessAnimClass->LinkedAddress;
+		}
+
 		++Program.NumOps;
 		LinkedAddress = MakeProgramAddress(GetOpType(), (FOperation::ADDRESS)Program.ByteCode.Num());
 		

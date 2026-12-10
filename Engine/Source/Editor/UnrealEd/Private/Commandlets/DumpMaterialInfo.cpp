@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Commandlets/DumpMaterialInfo.h"
 #include "Modules/ModuleManager.h"
@@ -449,7 +450,7 @@ int32 UDumpMaterialInfoCommandlet::Main(const FString& Params)
 		UE_LOGF(LogDumpMaterialInfo, Log, " -help=columns   Print the list of available columns");
 		UE_LOGF(LogDumpMaterialInfo, Log, " -csv=filename   Writes the output to a CSV file");
 		UE_LOGF(LogDumpMaterialInfo, Log, " -material=name  Only dump materials matching this material name or regular expression");
-		UE_LOGF(LogDumpMaterialInfo, Log, " -columns=a,b    Comma-seperated list of the columns that should be included in the output");
+		UE_LOGF(LogDumpMaterialInfo, Log, " -columns=a,b    Comma-separated list of the columns that should be included in the output");
 		return 0;
 	}
 

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*================================================================================
 	MeshPaintRendering.h: Mesh texture paint brush rendering
@@ -11,6 +12,7 @@
 class FRHICommandList;
 class UTextureRenderTarget2D;
 class FGraphicsPipelineStateInitializer;
+enum EShaderPlatform : uint16;
 namespace ERHIFeatureLevel { enum Type : int; }
 
 namespace MeshPaintRendering
@@ -64,15 +66,31 @@ namespace MeshPaintRendering
 	/** Binds the mesh paint vertex and pixel shaders to the graphics device */
 	void UNREALED_API SetMeshPaintShaders(FRHICommandList& RHICmdList,
 											FGraphicsPipelineStateInitializer& GraphicsPSOInit,
-											ERHIFeatureLevel::Type InFeatureLevel, 
+											EShaderPlatform InShaderPlatform,
 											const FMatrix& InTransform,
 											const float InGamma,
 											const FMeshPaintShaderParameters& InShaderParams );
 
 	/** Binds the mesh paint dilation vertex and pixel shaders to the graphics device */
-	void UNREALED_API SetMeshPaintDilateShaders(FRHICommandList& RHICmdList, 
+	void UNREALED_API SetMeshPaintDilateShaders(FRHICommandList& RHICmdList,
 													FGraphicsPipelineStateInitializer& GraphicsPSOInit,
-													ERHIFeatureLevel::Type InFeatureLevel, 
+													EShaderPlatform InShaderPlatform,
+													const FMatrix& InTransform,
+													const float InGamma,
+													const FMeshPaintDilateShaderParameters& InShaderParams );
+
+	UE_DEPRECATED(5.9, "Use the EShaderPlatform overload - the FeatureLevel overload will be removed in a future release.")
+	void UNREALED_API SetMeshPaintShaders(FRHICommandList& RHICmdList,
+											FGraphicsPipelineStateInitializer& GraphicsPSOInit,
+											ERHIFeatureLevel::Type InFeatureLevel,
+											const FMatrix& InTransform,
+											const float InGamma,
+											const FMeshPaintShaderParameters& InShaderParams );
+
+	UE_DEPRECATED(5.9, "Use the EShaderPlatform overload - the FeatureLevel overload will be removed in a future release.")
+	void UNREALED_API SetMeshPaintDilateShaders(FRHICommandList& RHICmdList,
+													FGraphicsPipelineStateInitializer& GraphicsPSOInit,
+													ERHIFeatureLevel::Type InFeatureLevel,
 													const FMatrix& InTransform,
 													const float InGamma,
 													const FMeshPaintDilateShaderParameters& InShaderParams );

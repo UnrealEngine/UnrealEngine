@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "UbaDetoursSharedPosix.h" // Must be first
 
@@ -11,7 +12,9 @@
 #include "UbaStringBuffer.h"
 #include "UbaTimer.h"
 #include <sys/wait.h>
-#include <dirent.h> 
+#include <sys/socket.h> // fd-transfer socket in UbaFileMapping.inl
+#include <sys/un.h>
+#include <dirent.h>
 #include <glob.h>
 #include <dlfcn.h>
 
@@ -36,6 +39,7 @@
 #include <sys/statvfs.h>
 #else
 #include <crt_externs.h>
+#include <sys/ucontext.h>
 extern char** environ;
 #endif
 
@@ -249,7 +253,7 @@ FILE* Shared_freopen(const char* funcName, const char* file, const char* mode, F
 			UBA_ASSERT(wrres == (int)toWrite);
 		}
 
-		TrackInput(prep.fileName);
+		Shared_trackInput(prep);
 		CreateFileTableEntry(fd, prep, false, funcName, prep.tempFileName);
 		if (prep.isWrite)
 			Rpc_RegisterFileForWrite(prep.fileName, prep.fileNameKey);
@@ -286,6 +290,28 @@ int Shared_fstat(const char* funcName, int fd, struct stat* attr, const True_fst
 		return res;
 	}
 
+	if (fi.isFileMap)
+	{
+		// Kernel knows the size of the mapping, but identity and time should look like the original file
+		int res = trueFstat(fd, attr);
+		if (res == 0)
+		{
+			DirectoryTableEntryInformation entryInfo;
+			StringKey identityKey;
+			if (Rpc_GetEntryInformation(entryInfo, fi.fileNameKey, ToView(fi.originalName), false, true, nullptr, &identityKey))
+			{
+				attr->st_mode = (mode_t)entryInfo.attributes;
+				attr->st_dev = entryInfo.volumeSerial;
+				attr->st_ino = (decltype(attr->st_ino))identityKey.a;
+				attr->st_mtimespec = ToTimeSpec(entryInfo.lastWrite);
+				attr->st_ctimespec = attr->st_mtimespec;
+				attr->st_atimespec = attr->st_mtimespec;
+			}
+		}
+		DEBUG_LOG_DETOURED(funcName, "(%i) (MEMORYFD %s size: %llu) -> %i (%s)", fd, fi.originalName, (u64)attr->st_size, res, StrError(res, errno));
+		return res;
+	}
+
 	FileAttributes fileAttr = {};
 	const char* realName = Shared_GetFileAttributes(fileAttr, ToView(fi.originalName));
 
@@ -299,7 +325,14 @@ int Shared_fstat(const char* funcName, int fd, struct stat* attr, const True_fst
 
 	errno = fileAttr.lastError;
 	if (res == 0)
+	{
 		memcpy(attr, &fileAttr.data, sizeof(struct stat));
+
+		// Always use FileInfo size when available, the file the process got can be a different (larger) file than what the
+		// directory table describes. Mirrors the windows implementation (see FileStandardInfo)
+		if (fi.size != InvalidValue)
+			attr->st_size = (off_t)fi.size;
+	}
 
 	// Overlay InvalidValue (~34GiB) sentinel leaking out makes GNU cp ftruncate dest to 34GiB; fall back to kernel fstat.
 	if (res == 0 && attr->st_size == (off_t)InvalidValue)
@@ -320,7 +353,7 @@ int Shared_fstat(const char* funcName, int fd, struct stat* attr, const True_fst
 	// Diag: dirtable size > kernel size → mmap past EOF SIGBUS. DEBUG_LOG_DETOURED only (holding g_fileHandlesLock read-lock — ::open would upgrade and deadlock).
 	if (res == 0 && !g_runningRemote && !IsVfsEnabled() && !S_ISDIR(attr->st_mode))
 	{
-		struct stat truthAttr;
+		struct stat truthAttr = {};
 		if (trueFstat(fd, &truthAttr) == 0 && attr->st_size > truthAttr.st_size)
 		{
 			DEBUG_LOG_DETOURED(funcName, "(%i) UBA size %lld > kernel size %lld for %s — mmap past EOF will SIGBUS",
@@ -384,7 +417,7 @@ int LdpreloadStatx(const char* funcName, int dirfd, const char* pathname, int fl
 		{
 			trueStatCalled = true;
 			return (int)Real_statx(errno, AT_FDCWD, path, flags, mask, statxbuf);
-		});
+		}, (flags & AT_SYMLINK_NOFOLLOW) == 0);
 	if (trueStatCalled)
 		return res;
 	if (res != 0)
@@ -456,7 +489,7 @@ int Shared_access(const char* funcName, const char* pathname, int mode, bool str
 
 	FileAttributes attr;
 	bool followSymlink = true;
-	const char* realName = Shared_GetFileAttributes(attr, fixedPath, followSymlink, checkIfDir);
+	[[maybe_unused]] const char* realName = Shared_GetFileAttributes(attr, fixedPath, followSymlink, checkIfDir); // Only read by debug logs and UBA_DEBUG_VALIDATE
 
 	int res = attr.lastError == 0 ? 0 : -1;
 
@@ -534,7 +567,7 @@ UBA_EXPORT int UBA_WRAPPER(chdir)(const char* path)
 		uba::DevirtualizePath(devirt);
 		if (uba::IsUnderPassThroughRoot(StringView(devirt.data, devirt.count)))
 		{
-			long krc = ::syscall(SYS_chdir, g_virtualWorkingDir.data); // NS-virtual form (post-pivot kernel)
+			[[maybe_unused]] long krc = ::syscall(SYS_chdir, g_virtualWorkingDir.data); // NS-virtual form (post-pivot kernel)
 			DEBUG_LOG_TRUE("chdir", "(passthrough kernel) %s -> %ld", g_virtualWorkingDir.data, krc);
 		}
 	}
@@ -563,7 +596,7 @@ UBA_EXPORT int UBA_WRAPPER(fchdir)(int fd)
 				{
 					buf[rl] = 0;
 					int e2 = 0;
-					Shared_chdir("fchdir", buf, e2);
+					Shared_chdir("fchdir", buf, e2, true);
 				}
 			}
 			DEBUG_LOG_TRUE("fchdir", "(passthrough kernel) fd=%d -> 0", fd);
@@ -932,6 +965,9 @@ UBA_EXPORT char* UBA_WRAPPER(realpath)(const char* path, char* resolved_path)
 		// lookups, etc.). Suppress detouring around the libc call so it sees a clean libc.
 		SuppressDetourScope sds;
 		char ourBuf[PATH_MAX];
+		#if defined(__clang_analyzer__) // Passes the caller's arguments through unchanged, like libc would get them
+		[[clang::suppress]]
+		#endif
 		auto res = TRUE_WRAPPER(realpath)(path, ourBuf);
 		if (!res)
 		{
@@ -957,6 +993,7 @@ UBA_EXPORT char* UBA_WRAPPER(realpath)(const char* path, char* resolved_path)
 
 	StringBuffer<> devirtualizedPath(fixedPath);
 	DevirtualizePath(devirtualizedPath);
+	bool resolvedSymlink = false;
 
 #if UBA_SUPPORT_SYMLINKS
 	// Walk the path through the DIRTABLE, dereferencing any DT_LNK entries along
@@ -972,7 +1009,10 @@ UBA_EXPORT char* UBA_WRAPPER(realpath)(const char* path, char* resolved_path)
 		return nullptr;
 	}
 	if (resolved.count && !resolved.Equals(devirtualizedPath))
+	{
+		resolvedSymlink = true;
 		devirtualizedPath.Clear().Append(resolved);
+	}
 #else
 	FileAttributes fileAttr;
 	Shared_GetFileAttributes(fileAttr, devirtualizedPath);
@@ -983,6 +1023,15 @@ UBA_EXPORT char* UBA_WRAPPER(realpath)(const char* path, char* resolved_path)
 		return nullptr;
 	}
 #endif
+
+	if (IsVfsEnabled())
+	{
+		// Preserve the caller's namespace and nested bindings when no symlink changed the path.
+		if (resolvedSymlink)
+			VirtualizePath(devirtualizedPath);
+		else
+			devirtualizedPath.Clear().Append(fixedPath);
+	}
 
 	if (!resolved_path)
 		resolved_path = (char*)malloc(devirtualizedPath.count + 1);
@@ -1036,26 +1085,28 @@ UBA_EXPORT ssize_t UBA_WRAPPER(readlinkat)(int dirfd, const char* pathname, char
 {
 	UBA_INIT_DETOUR(readlinkat, dirfd, pathname, buf, bufsiz);
 
-	StringBuffer<> temp;
-	if (const char* resolvedPath = ResolvePath(dirfd, pathname, temp))
-	{
-		u64 outLen = 0;
-		switch (Shared_prepareReadlink("readlinkat", resolvedPath, buf, bufsiz, outLen, errno))
-		{
-		case SharedReadlinkAction::Synthesized:
-			return (ssize_t)outLen;
-		case SharedReadlinkAction::Error:
-			return -1;
-		case SharedReadlinkAction::Passthrough:
-			break;
-		}
-	}
-
-	UBA_ASSERTF(!g_runningRemote, TC("readlinkat: dirfd=%d not in g_fileHandles, path='%s' cwd='%s'"), dirfd, pathname, g_virtualWorkingDir.data);
-	auto res = Real_readlinkat(errno, dirfd, pathname, buf, bufsiz);
-	DEBUG_LOG_TRUE("readlinkat", "(%i %s) -> %lli (%s)", dirfd, pathname, (long long)res, StrError(int(res), errno));
-	return res;
+	return Shared_readlinkat("readlinkat", dirfd, pathname, buf, bufsiz, errno);
 }
+
+#if PLATFORM_LINUX
+// Fortified libc entry points call hidden libc implementations, bypassing the
+// public readlink symbols. Preserve their bounds check, then use the same VFS path.
+UBA_EXPORT ssize_t UBA_WRAPPER(__readlink_chk)(const char* path, char* buffer, size_t size, size_t bufferSize)
+{
+	UBA_INIT_DETOUR(__readlink_chk, path, buffer, size, bufferSize);
+	if (size > bufferSize)
+		return TRUE_WRAPPER(__readlink_chk)(path, buffer, size, bufferSize);
+	return UBA_WRAPPER(readlink)(path, buffer, size);
+}
+
+UBA_EXPORT ssize_t UBA_WRAPPER(__readlinkat_chk)(int dirfd, const char* path, char* buffer, size_t size, size_t bufferSize)
+{
+	UBA_INIT_DETOUR(__readlinkat_chk, dirfd, path, buffer, size, bufferSize);
+	if (size > bufferSize)
+		return TRUE_WRAPPER(__readlinkat_chk)(dirfd, path, buffer, size, bufferSize);
+	return UBA_WRAPPER(readlinkat)(dirfd, path, buffer, size);
+}
+#endif
 
 UBA_EXPORT int UBA_WRAPPER(fcntl)(int fd, int cmd, ...)
 {
@@ -1801,6 +1852,9 @@ UBA_EXPORT int UBA_WRAPPER(fclose)(FILE* stream)
 
 	if (!stream)
 	{
+		#if defined(__clang_analyzer__) // Passes the caller's arguments through unchanged, like libc would get them
+		[[clang::suppress]]
+		#endif
 		int res = TRUE_WRAPPER(fclose)(stream);
 		DEBUG_LOG_TRUE("fclose", "(null) -> %i (%s)", res, StrError(res, errno));
 		return res;
@@ -1926,9 +1980,9 @@ UBA_EXPORT DIR* UBA_WRAPPER(opendir)(const char* name)
 	auto& dirTable = *g_directoryTable;
 
 	SCOPED_WRITE_LOCK(dirTable.m_lookupLock, lookLock);
-	auto insres = dirTable.m_lookup.try_emplace(hash.key, g_memoryBlock);
+	auto insres = dirTable.EmplaceDirectoryNoLock(hash.key);
 	DirectoryTable::Directory& dir = insres.first->second;
-	if (insres.second)
+	if (insres.second || dir.NeedsMainTable())
 		if (dirTable.EntryExistsNoLock(hash.key, forHash) != DirectoryTable::Exists_No)
 			Rpc_UpdateDirectory(hash.key, dirName.data, dirName.count, false);
 
@@ -1958,6 +2012,9 @@ UBA_EXPORT DIR* UBA_WRAPPER(opendir)(const char* name)
 	for (auto& pair : dir.files)
 		dirInfo->fileTableOffsets[it++] = pair.second;
 	lock.Leave();
+
+	// Lock order is g_fileHandlesLock -> m_lookupLock (fstat holds the former while querying the dir table), so drop the lookup lock before registering the fd below.
+	lookLock.Leave();
 
 	// Back the virtual DIR* with a real fd so dirfd() / openat(fd,subname) stay tracked (depmod, external/kmod).
 	int realFd = Real_open(errno,"/dev/null", O_RDONLY | O_CLOEXEC, 0);
@@ -2255,6 +2312,70 @@ UBA_EXPORT int UBA_WRAPPER(stat)(const char* file, struct stat* attr)
 }
 
 #if PLATFORM_LINUX
+
+template<typename TrueGetXattr>
+static ssize_t GetVirtualXattr(const char* path, const char* name, void* value, size_t size, bool follow, const TrueGetXattr& trueGetXattr)
+{
+	if (!path || !*path || !name || !*name || strnlen(name, 256) == 256)
+		return trueGetXattr(path, name, value, size);
+	// Bound the absolute path before normalization; retain it for kernel symlink/.. traversal.
+	StringBuffer<PATH_MAX> absolutePath;
+	if (*path != '/')
+		absolutePath.Append(g_virtualWorkingDir);
+	size_t length = strnlen(path, absolutePath.capacity - absolutePath.count);
+	if (length == absolutePath.capacity - absolutePath.count)
+	{
+		errno = ENAMETOOLONG;
+		return -1;
+	}
+	absolutePath.Append(path, u32(length));
+	StringBuffer<PATH_MAX> fixedPath;
+	FixPath(fixedPath, absolutePath.data);
+	bool vfsParent = IsVfsParentDir(fixedPath);
+	DevirtualizePath(fixedPath);
+	if (!CanDetour2(fixedPath))
+	{
+		DevirtualizePath(absolutePath);
+		return trueGetXattr(absolutePath.data, name, value, size);
+	}
+
+	// Match listxattr's empty attribute set without mistaking virtual objects for missing files.
+	DirectoryTableEntryInformation info;
+	bool exists = Rpc_GetEntryInformation(info, ToFilenameKey(fixedPath), fixedPath, false, follow) || vfsParent;
+	errno = exists ? ENODATA : ENOENT;
+	return -1;
+}
+
+UBA_EXPORT ssize_t UBA_WRAPPER(getxattr)(const char* path, const char* name, void* value, size_t size)
+{
+	UBA_INIT_DETOUR(getxattr, path, name, value, size);
+	return GetVirtualXattr(path, name, value, size, true, TRUE_WRAPPER(getxattr));
+}
+
+UBA_EXPORT ssize_t UBA_WRAPPER(lgetxattr)(const char* path, const char* name, void* value, size_t size)
+{
+	UBA_INIT_DETOUR(lgetxattr, path, name, value, size);
+	return GetVirtualXattr(path, name, value, size, false, TRUE_WRAPPER(lgetxattr));
+}
+
+UBA_EXPORT ssize_t UBA_WRAPPER(fgetxattr)(int fd, const char* name, void* value, size_t size)
+{
+	UBA_INIT_DETOUR(fgetxattr, fd, name, value, size);
+	if (name && *name && strnlen(name, 256) < 256)
+	{
+		SCOPED_READ_LOCK(g_fileHandlesLock, lock);
+		if (g_fileHandles.find(fd) != g_fileHandles.end())
+		{
+			int flags = TRUE_WRAPPER(fcntl)(fd, F_GETFL);
+			if (flags != -1 && !(flags & O_PATH))
+			{
+				errno = ENODATA;
+				return -1;
+			}
+		}
+	}
+	return TRUE_WRAPPER(fgetxattr)(fd, name, value, size);
+}
 
 // Return 0 (no xattrs) instead of ENOENT — mkfs.erofs treats ENOENT as fatal.
 UBA_EXPORT ssize_t UBA_WRAPPER(listxattr)(const char *path, char *_Nullable list, size_t size)
@@ -2561,68 +2682,16 @@ UBA_EXPORT int UBA_WRAPPER(utimensat)(int dirfd, const char* pathname, const str
 UBA_EXPORT int UBA_WRAPPER(symlink)(const char* symlinkContent, const char* symlinkFile)
 {
 	UBA_INIT_DETOUR(symlink, symlinkContent, symlinkFile);
-
-	StringBuffer<> symlinkFilePath;
-	FixPath(symlinkFilePath, symlinkFile);
-	DevirtualizePath(symlinkFilePath);
-
-	StringBuffer<MaxPath> symlinkContentPath; // MaxPath: targets routinely exceed StringBuffer<>'s 512 default
-	if (IsAbsolutePath(symlinkContent))
-		FixPath(symlinkContentPath, symlinkContent);
-	else
-		FixPath(symlinkContentPath, ToView(symlinkContent), ToView(symlinkFilePath).GetPath(true));
-
-	DevirtualizePath(symlinkContentPath);
-	if (IsAbsolutePath(symlinkContent))
-		symlinkContent = symlinkContentPath.data;
-
-	if (!CanDetour2(symlinkContentPath) && !CanDetour2(symlinkFilePath))
-	{
-		DEBUG_LOG_TRUE("symlink", "(file: %s content: %s)", symlinkFile, symlinkContent);
-		return Real_symlink(errno,symlinkContent, symlinkFile);
-	}
-
-	StringKey contentPathKey = ToFilenameKey(symlinkContentPath);
-	StringKey filePathKey = ToFilenameKey(symlinkFilePath);
-
-	{
-		DirectoryTableEntryInformation existing;
-		if (Rpc_GetEntryInformation(existing, filePathKey, symlinkFilePath, false, /*followSymlink=*/false))
-		{
-			errno = EEXIST; // POSIX: linkpath already exists
-			DEBUG_LOG_DETOURED("symlink", "(file: %s content: %s) -> -1 (EEXIST)", symlinkFilePath.data, symlinkContent);
-			return -1;
-		}
-	}
-
-	// Register the SYMLINK in the dirtable, not its target. POSIX: mode bits ignored — mode=S_IFLNK|0777, size=target length.
-	DirectoryTableEntryInformation info;
-	info.attributes = S_IFLNK | 0777;
-	info.size = u64(strlen(symlinkContent));
-	info.lastWrite = 0; // host's symlink() doesn't let us set mtime; refresh later if needed
-
-	RPC_MESSAGE(Symlink, symlink)
-	writer.WriteStringKey(filePathKey);
-	writer.WriteString(symlinkFilePath);
-	writer.WriteStringKey(contentPathKey);
-	writer.WriteString(symlinkContentPath);
-	writer.WriteString(symlinkContent);
-	writer.WriteFileSize(info.size);
-	writer.WriteFileTime(info.lastWrite);
-	writer.WriteFileAttributes(info.attributes);
-	BinaryReader reader = writer.Flush();
-	bool success = reader.ReadBool();
-	u32 error = reader.ReadU32();
-	DirTableSize directoryTableSize = FromU64(reader.ReadU64());
-	RPC_MESSAGE_END
-
-	g_directoryTable->ParseDirectoryTable(directoryTableSize);
-
-	errno = error;
-	int res = success ? 0 : -1;
-	DEBUG_LOG_TRUE("symlink", "(file: %s content: %s) -> %i (%s)", symlinkFilePath.data, symlinkContent, res, StrError(res, error));
-	return res;
+	return Shared_symlinkat("symlink", symlinkContent, AT_FDCWD, symlinkFile, errno);
 }
+
+#if PLATFORM_LINUX
+UBA_EXPORT int UBA_WRAPPER(symlinkat)(const char* target, int dirfd, const char* linkpath)
+{
+	UBA_INIT_DETOUR(symlinkat, target, dirfd, linkpath);
+	return Shared_symlinkat("symlinkat", target, dirfd, linkpath, errno);
+}
+#endif
 
 UBA_EXPORT ssize_t UBA_WRAPPER(pread)(int __fd, void * __buf, size_t __nbyte, off_t __offset)
 {
@@ -2708,7 +2777,7 @@ int Shared_link(const char* func, const char* oldpath, const char* newpath)
 	reader.ReadString(newFromPath);
 	reader.ReadString(newToPath);
 	u32 closeId = reader.ReadU32();
-	u32 lastError = reader.ReadU32();
+	reader.ReadU32(); // Last error
 	DirTableSize directoryTableSize = FromU64(reader.ReadU64());
 	RPC_MESSAGE_END;
 
@@ -2721,7 +2790,7 @@ int Shared_link(const char* func, const char* oldpath, const char* newpath)
 	DEBUG_LOG_TRUE(func, "%s to %s (%s to %s) -> %i (%s)", oldpath, newpath, newFromPath.data, newToPath.data, res, StrError(res, errno));
 
 	bool deleteOnClose = res != 0; // If failing to copy we set deleteOnClose
-	Rpc_UpdateCloseHandle(newToPath.data, closeId, deleteOnClose, "", {}, fromEntryInfo.size, fromEntryInfo.lastWrite, fromEntryInfo.attributes, true);
+	Rpc_UpdateCloseHandle(newToPath.data, closeId, deleteOnClose, "", {}, fromEntryInfo.size, fromEntryInfo.lastWrite, fromEntryInfo.attributes, true, toKey);
 
 	return res;
 }
@@ -3110,34 +3179,31 @@ UBA_EXPORT void* UBA_WRAPPER(dlopen)(const char* path, int mode)
 {
 	UBA_INIT_DETOUR(dlopen, path, mode);
 
+	const char* virtualPath = path;
+	StringBuffer<> devirt;
+	if (path && *path == '/' && IsVfsEnabled())
+	{
+		devirt.Append(path);
+		if (DevirtualizePath(devirt))
+			path = devirt.data; // Resolve bind aliases before either local loading or remote library lookup.
+	}
+
 	auto runTrue = [&]()
 		{
 			void* res = TRUE_WRAPPER(dlopen)(path, mode);
+			if (res && path && virtualPath && !Equals(path, virtualPath))
+			{
+				// dladdr must report the caller's virtual path, not the devirtualized or staged library path.
+				SCOPED_WRITE_LOCK(g_dlopenStagedToVirtualLock, lock);
+				g_dlopenStagedToVirtual.try_emplace(path, virtualPath);
+			}
 			DEBUG_LOG_TRUE("dlopen", "%s (%i) -> 0x%x", path, mode, res);
 			return res;
 		};
 
 	StringBuffer<> tempBuf;
 	if (g_isUsingLocalBinary || !path || !*path)
-	{
-		if (path && *path == '/' && IsVfsEnabled()) // absolute paths still need VFS devirt or NS-pinned dlopen returns NULL
-		{
-			StringBuffer<> devirt(path);
-			if (DevirtualizePath(devirt))
-			{
-				const char* oldPath = path;
-				path = devirt.data;
-				{
-					SCOPED_WRITE_LOCK(g_dlopenStagedToVirtualLock, lock);
-					g_dlopenStagedToVirtual.try_emplace(path, oldPath);
-				}
-				void* res = TRUE_WRAPPER(dlopen)(path, mode);
-				DEBUG_LOG_TRUE("dlopen", "%s (devirt %s) (%i) -> 0x%x", oldPath, path, mode, res);
-				return res;
-			}
-		}
 		return runTrue();
-	}
 
 #if PLATFORM_MAC
 	if (StartsWith(path, "@rpath/"))
@@ -3156,7 +3222,6 @@ UBA_EXPORT void* UBA_WRAPPER(dlopen)(const char* path, int mode)
 
 	if (!IsKnownSystemFile(ToView(path).GetFileName().data))
 	{
-		const tchar* virtualPath = path;
 		const char* loaderPaths[] = { "/", 0 };
 		bool fetched = false;
 		if (g_handledLibraries.insert(path).second)
@@ -3165,13 +3230,7 @@ UBA_EXPORT void* UBA_WRAPPER(dlopen)(const char* path, int mode)
 			fetched = tempBuf.count > 0 && tempBuf.data[0] == '/';
 		}
 		if (fetched)
-		{
-			// Record staged→virtual so dladdr returns virtual path (HotSpot os::jvm_path derives JAVA_HOME/lib from it).
-			SCOPED_WRITE_LOCK(g_dlopenStagedToVirtualLock, lock);
-			g_dlopenStagedToVirtual.try_emplace(tempBuf.data, virtualPath);
-			lock.Leave();
 			path = tempBuf.data;
-		}
 		else if (const char* name = TStrrchr(path, '/'))
 			path = name + 1;
 	}
@@ -3480,6 +3539,13 @@ UBA_EXPORT long UBA_WRAPPER(syscall)(long number, ...)
 		return res;
 	}
 
+#ifdef SYS_symlink
+	case SYS_symlink:
+		return Shared_symlinkat("syscall(symlink)", (const char*)a1, AT_FDCWD, (const char*)a2, errno);
+#endif
+	case SYS_symlinkat:
+		return Shared_symlinkat("syscall(symlinkat)", (const char*)a1, (int)(intptr_t)a2, (const char*)a3, errno);
+
 	case 425: // SYS_io_uring_setup
 		errno = ENOSYS;
 		return -1;
@@ -3515,7 +3581,7 @@ UBA_EXPORT long UBA_WRAPPER(syscall)(long number, ...)
 	case 161: // SYS_chroot  (path)
 		return Shared_chroot((const char*)a1);
 
-	case 435: // SYS_clone3 — a1=`struct clone_args*`, flags=first u64. Inlined (no template — stub's linker can't capture instantiations).
+	case 435: // SYS_clone3 — a1=`struct clone_args*`, flags=first u64.
 		{
 			constexpr uint64_t kCloneNsMask =
 				0x00020000ULL | // CLONE_NEWNS
@@ -3530,143 +3596,43 @@ UBA_EXPORT long UBA_WRAPPER(syscall)(long number, ...)
 			if (!(flags & kCloneNsMask))
 				return Shared_fork();
 
-			u32 childProcessId = ~0u; // NS case — inline Shared_fork-equivalent with real clone3
-
-			StringBuffer<256> comId;
-			StringBuffer<512> logFile;
+			struct Clone3Context { void* a1; void* a2; void* a3; void* a4; void* a5; void* a6; };
+			Clone3Context context {a1, a2, a3, a4, a5, a6};
+			return Shared_fork([](void* data, u32& hostPid) -> long
 			{
-				RPC_MESSAGE(ForkProcess, forkProcess);
-				for (auto& kv : g_fileHandles)
+				auto& request = *(Clone3Context*)data;
+				// Preserve the existing namespace syscall policy; Shared_fork owns all RPC and child setup.
+				int childPidfd = -1;
+				long pid;
+				size_t userSize = (size_t)(uintptr_t)request.a2;
+				if (g_parentInNonInitNs && request.a1 && userSize >= 16 && userSize <= 256)
 				{
-					if (u32 closeId = kv.second.fileObject->closeId)
-					{
-						writer.WriteU32(closeId);
-						DEBUG_LOG("AddRef closeId: %u", closeId);
-					}
+					alignas(8) char argsBuf[256];
+					memset(argsBuf, 0, sizeof(argsBuf));
+					memcpy(argsBuf, request.a1, userSize);
+					*(uint64_t*)(argsBuf + 0) |= 0x1000ULL; // CLONE_PIDFD
+					*(uint64_t*)(argsBuf + 8) = (uint64_t)(uintptr_t)&childPidfd;
+					pid = TRUE_WRAPPER(syscall)(435, argsBuf, (long)userSize, request.a3, request.a4, request.a5, request.a6);
 				}
-				writer.WriteU32(0);
-				BinaryReader reader = writer.Flush();
-				childProcessId = reader.ReadU32();
-				comId.AppendValue(reader.ReadU64()).Append('+').AppendValue(reader.ReadU32());
-				reader.ReadString(logFile);
-			}
+				else
+					pid = TRUE_WRAPPER(syscall)(435, request.a1, request.a2, request.a3, request.a4, request.a5, request.a6);
 
-			// Non-init PID NS: OR CLONE_PIDFD so we can recover host-NS pid from /proc/self/fdinfo/<pidfd>.
-			int childPidfd = -1;
-			long pid;
-			size_t userSize = (size_t)(uintptr_t)a2;
-			if (g_parentInNonInitNs && a1 && userSize >= 16 && userSize <= 256)
-			{
-				alignas(8) char argsBuf[256];
-				memset(argsBuf, 0, sizeof(argsBuf));
-				memcpy(argsBuf, a1, userSize);
-				*(uint64_t*)(argsBuf + 0) |= 0x1000ULL; // CLONE_PIDFD
-				*(uint64_t*)(argsBuf + 8) = (uint64_t)(uintptr_t)&childPidfd;
-				pid = TRUE_WRAPPER(syscall)(number, argsBuf, (long)userSize, a3, a4, a5, a6);
-			}
-			else
-				pid = TRUE_WRAPPER(syscall)(number, a1, a2, a3, a4, a5, a6);
-
-			__asm__ volatile("" ::: "memory"); // without this barrier bash sometimes fails to start downstream after fork
-
-			if (pid == 0)
-			{
-				Real_prctl_pdeathsig();
-
-				#if UBA_DEBUG_LOG_ENABLED
-				g_debugLogPath.Clear().Append(logFile);
-				int err = 0;
-				g_debugFile = (FileHandle)Real_open(err, logFile.data, O_CREAT | O_TRUNC | O_WRONLY | O_CLOEXEC, S_IRUSR | S_IWUSR);
-				#endif
-
-				DEBUG_LOG(TC("FORKED pid: %i (clone3-NS)"), Real_getpid());
-
-				// Parse "<u64-uid>+<u32-offset>" — same as Shared_fork, inline.
-				const char* plusIndex = comId.First('+');
-				u64 comIdUid = 0;
-				for (const char* p = comId.data; p < plusIndex; ++p)
+				int error = pid < 0 ? errno : 0;
+				if (childPidfd >= 0 && pid != 0)
 				{
-					if (*p < '0' || *p > '9')
-					{
-						DEBUG_LOG(TC("clone3-NS: bad uid digit in comId: %s"), comId.data);
-						return -1;
-					}
-					comIdUid = comIdUid * 10u + (u64)(*p - '0');
+					if (pid > 0)
+						hostPid = GetHostPidFromPidfd(childPidfd);
+					int closeError = 0;
+					Real_close(closeError, childPidfd);
 				}
-				u32 comIdOffset = 0;
-				for (const char* p = plusIndex + 1; *p >= '0' && *p <= '9'; ++p)
-					comIdOffset = comIdOffset * 10u + (u32)(*p - '0');
-
-				char comIdName[64]; // build "/uba_<hex_uid>"
-
+				// Shared_fork reports raw errors to the host; this wrapper exposes libc's errno convention.
+				if (pid < 0)
 				{
-					const char prefix[] = "/uba_";
-					const char hexChars[] = "0123456789abcdef";
-					u32 idx = 0;
-					for (u32 k = 0; k < sizeof(prefix) - 1; ++k)
-						comIdName[idx++] = prefix[k];
-					u64 v = comIdUid;
-					for (int i = 0; i < 8; ++i)
-					{
-						comIdName[idx++] = hexChars[(v >> 4) & 0xf];
-						comIdName[idx++] = hexChars[v & 0xf];
-						v = v >> 8;
-						if (v == 0)
-							break;
-					}
-					comIdName[idx] = 0;
+					errno = error;
+					return -error;
 				}
-
-				u8* rptr = FileMapping_MapFromHost(FileMappingHandle::FromU64(comIdUid), CommunicationMemSize, comIdOffset, true, TC("ComHandle"));
-				if (!rptr)
-				{
-					DEBUG_LOG(TC("clone3-NS: mmap failed for %llu"), comIdUid);
-					return -1;
-				}
-
-				g_messageMappingMem = rptr;
-				g_cancelEvent = ((SharedEvent*)rptr);
-				g_readEvent   = ((SharedEvent*)rptr) + 1;
-				g_writeEvent  = ((SharedEvent*)rptr) + 2;
-				g_messageMappingMem += sizeof(SharedEvent) * 3;
-
-				for (auto it=g_fileHandles.begin(); it!=g_fileHandles.end();)
-				{
-					if (it->second.fileObject->closeId == 0)
-						it = g_fileHandles.erase(it);
-					else
-						++it;
-				}
-
-				{
-					u64 emptyset = 0; // reset signal mask in the child (same as Shared_fork)
-					#if defined(__x86_64__)
-					register long r10 __asm__("r10") = 8;
-					register long _r asm("rax");
-					__asm__ volatile(
-						"syscall"
-						: "=a"(_r)
-						: "0"((long)14), "D"((long)2), "S"((long)&emptyset), "d"((long)0), "r"(r10)
-						: "rcx", "r11", "memory");
-					#endif
-				}
-
-				return 0;
-			}
-
-			if (pid > 0)
-			{
-				u32 hostPid = (u32)pid;
-				if (childPidfd >= 0)
-				{
-					if (u32 hp = GetHostPidFromPidfd(childPidfd))
-						hostPid = hp;
-					int err = 0; Real_close(err, childPidfd);
-				}
-				SendStartProcess(childProcessId, hostPid, true, 0);
-				DEBUG_LOG("         Process forked (child pid: %lld, hostPid: %u) (clone3-NS)", (long long)pid, hostPid);
-			}
-			return pid;
+				return pid;
+			}, &context);
 		}
 
 	case 436: // SYS_close_range
@@ -3980,15 +3946,16 @@ namespace uba
 				if (fo->closeId)
 				{
 					FileInfo& fi = *fo->fileInfo;
-					SharedMemoryHandle memoryHandle;
 					struct stat attr;
 					int res = Real_fstat(errno,fd, &attr);
 					UBA_ASSERTF(res == 0, "fstat failed for file %s", fi.name);(void)res;
 					u64 fileSize = attr.st_size;
 					u64 fileLastWriteTime = FromTimeSpec(attr.st_mtimespec);
 					u32 fileAttributes = attr.st_mode;
-					const tchar* path = fi.name;
-					Rpc_UpdateCloseHandle(path, fo->closeId, fo->deleteOnClose, fo->newName.c_str(), memoryHandle, fileSize, fileLastWriteTime, fileAttributes, true);
+					SharedMemoryHandle memoryHandle = GetCloseMapping(*fo, fileAttributes);
+					const tchar* path = GetCloseName(*fo);
+					Rpc_UpdateCloseHandle(path, fo->closeId, fo->deleteOnClose, fo->newName.c_str(), memoryHandle, fileSize, fileLastWriteTime, fileAttributes, true, fi.fileNameKey);
+					fo->closeId = 0; // Dup'd fds share the FileObject
 				}
 				Real_close(errno,fd);
 			}
@@ -4034,21 +4001,84 @@ namespace uba
 
 	ANALYSIS_NORETURN void UbaAssert(const tchar* text, const char* file, u32 line, const char* expr, bool allowTerminate, u32 terminateCode, void* context, u32 skipCallstackCount)
 	{
+		if (context && allowTerminate)
+		{
+			// A fatal signal can interrupt an allocator, an assert, or an RPC. Even if we can
+			// acquire the RPC lock, the host may already be waiting for this process to exit
+			// and will never answer another message. Do not unwind, allocate, lock, or run
+			// detour cleanup here. The kernel releases our resources when we really exit.
+			char message[512];
+			char* pos = message;
+			auto append = [&](const char* str)
+			{
+				while (*str && pos != message + sizeof(message) - 1)
+					*pos++ = *str++;
+			};
+			auto appendNumber = [&](u64 value, u32 base)
+			{
+				char digits[32];
+				u32 count = 0;
+				do { digits[count++] = "0123456789abcdef"[value % base]; value /= base; } while (value);
+				while (count && pos != message + sizeof(message) - 1)
+					*pos++ = digits[--count];
+			};
+			auto* uc = (ucontext_t*)context;
+			#if PLATFORM_LINUX
+				#if PLATFORM_CPU_ARM_FAMILY
+					u64 pc = uc->uc_mcontext.pc;
+					u64 sp = uc->uc_mcontext.sp;
+				#else
+					u64 pc = uc->uc_mcontext.gregs[REG_RIP];
+					u64 sp = uc->uc_mcontext.gregs[REG_RSP];
+				#endif
+			#else
+				#if PLATFORM_CPU_ARM_FAMILY
+					u64 pc = uc->uc_mcontext->__ss.__pc;
+					u64 sp = uc->uc_mcontext->__ss.__sp;
+				#else
+					u64 pc = uc->uc_mcontext->__ss.__rip;
+					u64 sp = uc->uc_mcontext->__ss.__rsp;
+				#endif
+			#endif
+			pid_t pid = Real_getpid();
+			append("[UBA-FATAL-SIGNAL] pid="); appendNumber(u32(pid), 10);
+			append(" process="); appendNumber(g_processId, 10);
+			append(" pc=0x"); appendNumber(pc, 16);
+			append(" sp=0x"); appendNumber(sp, 16);
+			append(" comm=0x"); appendNumber(u64(g_messageMappingMem), 16);
+			append("; exiting without RPC: "); append(text);
+			*pos++ = '\n';
+			// Preserve the fork-child crash path's stdout convention: farm death tests can
+			// treat expected child diagnostics on stderr as a failure. Before Init sets g_pid,
+			// keep using stderr rather than mistaking an early crash for a forked child.
+			int fd = g_pid && pid != g_pid ? STDOUT_FILENO : STDERR_FILENO;
+			int error = 0;
+			Real_write(error, fd, message, pos - message);
+			Real_exit_group(int(terminateCode));
+		}
+
 		SuppressDetourScope s;
 		static CriticalSection cs;
 		ScopedCriticalSection scs(cs);
+
+		static u32 isInside = 0;
+		bool isReentry = isInside != 0;
+		++isInside;
+		auto g = MakeGuard([]{ --isInside; });
 
 		#if UBA_DEBUG_LOG_ENABLED
 		FlushDebugLog();
 		#endif
 
 		static auto& sb =  *new StringBuffer<8*1024>;
-		WriteAssertInfo(sb.Clear(), text, file, line, expr, context);
+		
+		if (!isReentry)
+			WriteAssertInfo(sb.Clear(), text, file, line, expr, context);
 
-		// Forked-not-exec'd child shares comm channel with parent — RPC here corrupts parent's stream and marks it exited host-side. Stderr only.
+		// Forked-not-exec'd child shares comm channel with parent — RPC here corrupts parent's stream and marks it exited host-side.
 		bool isForkedChild = (getpid() != g_pid);
 
-		if (isForkedChild)
+		if (isForkedChild && !isReentry)
 		{
 			int fd = 1; // Unfortunately unit tests on farm reports fail (even though test exists) if output on stderr. and tests always run in shipping
 			const char prefix[] = "[UBA-FORK-CHILD-CRASH] ";
@@ -4057,7 +4087,7 @@ namespace uba
 			write(fd, "\n", 1);
 		}
 
-		if (g_isInitialized && !isForkedChild)
+		if (g_isInitialized && !isForkedChild && !isReentry)
 		{
 			Rpc_ResolveCallstack(sb, 3 + skipCallstackCount, context);
 			Rpc_WriteLog(sb.data, sb.count, true, true);
@@ -4084,6 +4114,9 @@ namespace uba
 			g_debugFile = (FileHandle)open("/dev/tty", O_WRONLY);
 			sb.Append('\n');
 			WriteDebug(sb.data, sb.count);
+			#else
+			write(2, sb.data, (size_t)sb.count);
+			write(2, "\n", 1);
 			#endif
 		}
 
@@ -4102,6 +4135,9 @@ extern "C" UBA_EXPORT bool UbaRequestNextProcess2(u32 prevExitCode, char* outArg
 	#if UBA_DEBUG_LOG_ENABLED
 	FlushDebugLog();
 	#endif
+
+	if (IsTrackingInput())
+		SendInput();
 
 	*outArguments = 0;
 	bool newProcess;

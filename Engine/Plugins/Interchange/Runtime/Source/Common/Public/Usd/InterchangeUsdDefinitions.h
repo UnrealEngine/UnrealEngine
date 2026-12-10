@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -87,6 +88,7 @@ namespace UE::Interchange::USD
 	inline const FString MeshPrefix = TEXT("\\Mesh\\");
 	inline const FString MorphTargetPrefix = TEXT("\\MorphTarget\\");
 	inline const FString PrimitiveShapePrefix = TEXT("\\PrimitiveShape\\");
+	inline const FString ShadersPrefix = TEXT("\\Shaders\\");
 	inline const FString SpatialAudioPrefix = TEXT("\\SpatialAudio\\");
 	inline const FString TexturePrefix = TEXT("\\Texture\\");
 	inline const FString VolumePrefix = TEXT("\\Volume\\");

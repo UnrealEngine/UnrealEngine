@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -81,6 +82,13 @@ namespace UE::ToolsetRegistry
 		/// from JsonStringOrError.
 		UE_API static FJsonValueOrError FromJsonStringOrError(
 			const TValueOrError<FString, FString>& JsonStringOrError);
+
+		/// Convert from the generic value-or-error produced by
+		/// UAsyncFunctionResultFutureHandler::GetValueAsJson(). TValueOrError's move constructor
+		/// isn't inherited (it would collide with FJsonValueOrError's own), so this can't happen
+		/// implicitly.
+		UE_API static FJsonValueOrError FromGenericValueOrError(
+			TValueOrError<TSharedPtr<FJsonValue>, FString>&& Generic);
 	};
 }  // namespace UE::ToolsetRegistry
 

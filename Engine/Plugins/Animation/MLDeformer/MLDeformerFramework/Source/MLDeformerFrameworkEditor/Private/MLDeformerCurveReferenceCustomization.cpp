@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "MLDeformerCurveReferenceCustomization.h"
 #include "MLDeformerCurveReference.h"
@@ -44,7 +45,6 @@ namespace UE::MLDeformer
 		UMLDeformerModel* DeformerModel = Cast<UMLDeformerModel>(Objects[0]);
 		check(DeformerModel);
 
-		bool bInvalidSkeletonIsError = false;
 		SkeletalMesh = DeformerModel->GetSkeletalMesh();
 	}
 

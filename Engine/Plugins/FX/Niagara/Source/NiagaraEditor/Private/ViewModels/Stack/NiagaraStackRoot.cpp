@@ -1,6 +1,11 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "ViewModels/Stack/NiagaraStackRoot.h"
+
+#include "AssetOperations/NiagaraSimulationStageAssetOperations.h"
+#include "NiagaraTrace.h"
+#include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "ViewModels/Stack/NiagaraStackScriptItemGroup.h"
 #include "ViewModels/Stack/NiagaraStackEmitterPropertiesGroup.h"
 #include "ViewModels/Stack/NiagaraStackEmitterSettingsGroup.h"
@@ -32,21 +37,27 @@ UNiagaraStackRoot::UNiagaraStackRoot()
 
 void UNiagaraStackRoot::Initialize(FRequiredEntryData InRequiredEntryData, bool bInIncludeSystemInformation, bool bInIncludeEmitterInformation)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(UNiagaraStackRoot::Initialize, NiagaraChannel);
+
 	Super::Initialize(InRequiredEntryData, TEXT("Root"));
 	bIncludeSystemInformation = bInIncludeSystemInformation;
 	bIncludeEmitterInformation = bInIncludeEmitterInformation;
 	if (bInIncludeEmitterInformation && GetEmitterViewModel())
 	{
 		GetEmitterViewModel()->GetEditorData().OnSummaryViewStateChanged().AddUObject(this, &UNiagaraStackRoot::OnSummaryViewStateChanged);
+		UE::Niagara::AssetOperations::OnSimulationStageListChanged().AddUObject(this, &UNiagaraStackRoot::OnSimulationStageListChanged);
 	}
 }
 
 void UNiagaraStackRoot::FinalizeInternal()
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(UNiagaraStackRoot::FinalizeInternal, NiagaraChannel);
+
 	if (bIncludeEmitterInformation && GetEmitterViewModel() && GetEmitterViewModel()->GetEmitter().GetEmitterData())
 	{
 		GetEmitterViewModel()->GetEditorData().OnSummaryViewStateChanged().RemoveAll(this);
-	}	
+	}
+	UE::Niagara::AssetOperations::OnSimulationStageListChanged().RemoveAll(this);
 	Super::FinalizeInternal();
 }
 
@@ -76,6 +87,8 @@ UNiagaraStackCommentCollection* UNiagaraStackRoot::GetCommentCollection() const
 
 void UNiagaraStackRoot::RefreshChildrenInternal(const TArray<UNiagaraStackEntry*>& CurrentChildren, TArray<UNiagaraStackEntry*>& NewChildren, TArray<FStackIssue>& NewIssues)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(UNiagaraStackRoot::RefreshChildrenInternal, NiagaraChannel);
+
 	if (bIncludeSystemInformation)
 	{
 		RefreshSystemChildren(CurrentChildren, NewChildren);
@@ -92,7 +105,8 @@ void UNiagaraStackRoot::RefreshChildrenInternal(const TArray<UNiagaraStackEntry*
 		}
 		else
 		{
-			bool bShouldShowSummaryView = GetEmitterViewModel() ? GetEmitterViewModel()->GetEditorData().ShouldShowSummaryView() : false;
+			// Data-processing views are never displayed, and the summary view hides the script groups their callers address.
+			bool bShouldShowSummaryView = !GetSystemViewModel()->GetIsForDataProcessingOnly() && GetEmitterViewModel() && GetEmitterViewModel()->GetEditorData().ShouldShowSummaryView();
 			if (bShouldShowSummaryView)
 			{
 				RefreshEmitterSummaryChildren(CurrentChildren, NewChildren);
@@ -107,6 +121,8 @@ void UNiagaraStackRoot::RefreshChildrenInternal(const TArray<UNiagaraStackEntry*
 
 void UNiagaraStackRoot::RefreshSystemChildren(const TArray<UNiagaraStackEntry*>& CurrentChildren, TArray<UNiagaraStackEntry*>& NewChildren)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(UNiagaraStackRoot::RefreshSystemChildren, NiagaraChannel);
+
 	UNiagaraStackEditorData& SystemStackEditorData = GetSystemViewModel()->GetEditorData().GetStackEditorData();
 	TSharedRef<FNiagaraScriptViewModel> SystemScriptViewModel = GetSystemViewModel()->GetSystemScriptViewModel().ToSharedRef();
 	FName ExecutionCategory = FExecutionCategoryNames::System;
@@ -143,6 +159,8 @@ void UNiagaraStackRoot::RefreshSystemChildren(const TArray<UNiagaraStackEntry*>&
 
 void UNiagaraStackRoot::RefreshEmitterFullChildren(const TArray<UNiagaraStackEntry*>& CurrentChildren, TArray<UNiagaraStackEntry*>& NewChildren)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(UNiagaraStackRoot::RefreshEmitterFullChildren, NiagaraChannel);
+
 	UNiagaraStackEditorData& EmitterStackEditorData = GetEmitterViewModel()->GetEditorData().GetStackEditorData();
 	TSharedRef<FNiagaraScriptViewModel> EmitterScriptViewModel = GetEmitterViewModel()->GetSharedScriptViewModel();
 
@@ -231,11 +249,15 @@ void UNiagaraStackRoot::RefreshEmitterFullChildren(const TArray<UNiagaraStackEnt
 
 void UNiagaraStackRoot::RefreshEmitterSummaryChildren(const TArray<UNiagaraStackEntry*>& CurrentChildren, TArray<UNiagaraStackEntry*>& NewChildren)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(UNiagaraStackRoot::RefreshEmitterSummaryChildren, NiagaraChannel);
+
 	NewChildren.Add(GetOrCreateEmitterSummaryGroup(CurrentChildren));
 }
 
 void UNiagaraStackRoot::RefreshEmitterStatelessChildren(const TArray<UNiagaraStackEntry*>& CurrentChildren, TArray<UNiagaraStackEntry*>& NewChildren, TSharedPtr<FNiagaraEmitterHandleViewModel> EmitterHandleViewModel)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(UNiagaraStackRoot::RefreshEmitterStatelessChildren, NiagaraChannel);
+
 	NewChildren.Add(GetOrCreateStatelessEmitterGroup(CurrentChildren, EmitterHandleViewModel.ToSharedRef()));
 	NewChildren.Add(GetOrCreateStatelessEmitterSpawnGroup(CurrentChildren, EmitterHandleViewModel.ToSharedRef()));
 	NewChildren.Add(GetOrCreateStatelessEmitterSimulateGroup(CurrentChildren, EmitterHandleViewModel.ToSharedRef()));
@@ -426,13 +448,28 @@ UNiagaraStackEntry* UNiagaraStackRoot::CreateSimulationStageScriptGroup(
 		FExecutionCategoryNames::Particle, FExecutionSubcategoryNames::SimulationStage,
 		InStackEditorData);
 	SimulationStageGroup->Initialize(RequiredEntryData, InScriptViewModel, InSimulationStage);
-	SimulationStageGroup->SetOnModifiedSimulationStages(UNiagaraStackSimulationStageGroup::FOnModifiedSimulationStages::CreateUObject(this, &UNiagaraStackRoot::EmitterArraysChanged));
 	return SimulationStageGroup;
 }
 
 void UNiagaraStackRoot::EmitterArraysChanged()
 {
 	RefreshChildren();
+}
+
+void UNiagaraStackRoot::OnSimulationStageListChanged(const FVersionedNiagaraEmitter& ChangedEmitter)
+{
+	if (!IsFinalized() && GetEmitterViewModel() && GetEmitterViewModel()->GetEmitter() == ChangedEmitter)
+	{
+		// Data-processing views aren't ticked, so a deferred refresh would never run.
+		if (GetSystemViewModel()->GetIsForDataProcessingOnly())
+		{
+			RefreshChildren();
+		}
+		else
+		{
+			OnRequestFullRefreshDeferred().Broadcast();
+		}
+	}
 }
 
 void UNiagaraStackRoot::OnSummaryViewStateChanged()

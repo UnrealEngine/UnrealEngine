@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 	OpenColorIOShared.h: Shared OpenColorIO definitions.
@@ -30,6 +31,7 @@ class FOpenColorIOTransformResource;
 class FOpenColorIOShaderMap;
 class FOpenColorIOPixelShader;
 class FOpenColorIOShaderMapId;
+struct FShaderSerializeContext;
 
 
 /** Stores outputs from the color transform compile that need to be saved. */
@@ -56,6 +58,9 @@ public:
 	
 	/** Shader types of shaders that are inlined in this shader map in the DDC. */
 	LAYOUT_FIELD(TMemoryImageArray<FShaderTypeDependency>, ShaderTypeDependencies);
+
+	/** Layout hash of the parameter metadata the shaders were bound against, which is built at runtime (UE-398434). */
+	LAYOUT_FIELD_INITIALIZED(uint32, ParameterLayoutHash, 0);
 
 	/*
 	* Type layout parameters of the memory image
@@ -103,7 +108,7 @@ public:
 
 #if WITH_EDITOR
 	/** Appends string representations of this Id to a key string. */
-	void AppendKeyString(FString& OutKeyString) const;
+	void AppendKeyString(EShaderPlatform InShaderPlatform, FString& OutKeyString) const;
 #endif // WITH_EDITOR
 
 	/** Returns true if the requested shader type is a dependency of this shader map Id. */
@@ -118,8 +123,13 @@ class FOpenColorIOShaderMapContent : public FShaderMapContent
 private:
 	explicit FOpenColorIOShaderMapContent(EShaderPlatform InPlatform) : Super(InPlatform) {}
 
-	/** The ColorTransform's user friendly name, typically the source and destination color spaces. */
-	LAYOUT_FIELD(FMemoryImageString, FriendlyName);
+	// NOTE: The ColorTransform's user-friendly name is intentionally NOT stored here. It is derived from the
+	// owning color transform (source/destination color spaces), so for a content-identical shader that is
+	// shared across multiple transforms it differs by owner while the shader content - and therefore the
+	// cache key - is the same. Baking it into this serialized (content-addressed) value made the DDC value
+	// non-deterministic for such shared shaders. It now lives as a non-serialized, debug-only member on
+	// FOpenColorIOShaderMap, set live from the color transform at compile/load time. See
+	// FOpenColorIOShaderMap::FriendlyName.
 
 	/** The static parameter set that this shader map was compiled with */
 	LAYOUT_FIELD(FOpenColorIOShaderMapId, ShaderMapId);
@@ -217,7 +227,10 @@ public:
 #endif // WITH_EDITOR
 
 	/** Serializes the shader map. */
+	UE_DEPRECATED(5.9, "Use overload taking a FShaderSerializeContext")
 	bool Serialize(FArchive& Ar);
+
+	bool Serialize(FShaderSerializeContext& Ctx);
 
 #if WITH_EDITOR
 	/** Saves this shader map to the derived data cache. */
@@ -227,7 +240,7 @@ public:
 	// Accessors.
 	const FOpenColorIOShaderMapId& GetShaderMapId() const	{ return GetContent()->ShaderMapId; }
 	EShaderPlatform GetShaderPlatform() const				{ return GetContent()->GetShaderPlatform(); }
-	const FMemoryImageString& GetFriendlyName() const		{ return GetContent()->FriendlyName; }
+	const FString& GetFriendlyName() const					{ return FriendlyName; }
 	uint32 GetCompilingId() const							{ return CompilingId; }
 	bool IsCompilationFinalized() const						{ return bCompilationFinalized; }
 	bool CompiledSuccessfully() const						{ return bCompiledSuccessfully; }
@@ -267,6 +280,15 @@ private:
 	/** Tracks resources and their shader maps that need to be compiled but whose compilation is being deferred. */
 	static TMap<TRefCountPtr<FOpenColorIOShaderMap>, TArray<FOpenColorIOTransformResource*> > OpenColorIOShaderMapsBeingCompiled;
 #endif // WITH_EDITOR
+
+	/**
+	 * The color transform's user-friendly name, kept for debugging/logging only. Deliberately a plain
+	 * (non-serialized) member rather than part of the content-addressed shader map content: the name is
+	 * owner-derived and so differs between distinct owners that produce a content-identical shader, which
+	 * would make the DDC value non-deterministic. It is set live from the owning color transform at compile
+	 * time and after a DDC load.
+	 */
+	FString FriendlyName;
 
 	/** Uniquely identifies this shader map during compilation, needed for deferred compilation where shaders from multiple shader maps are compiled together. */
 	uint32 CompilingId;
@@ -468,7 +490,7 @@ public:
 	TShaderRef<ShaderType> GetShader() const
 	{
 		check(!GIsThreadedRendering || !IsInGameThread());
-		if (!GIsEditor || RenderingThreadShaderMap)
+		if (RenderingThreadShaderMap)
 		{
 			return RenderingThreadShaderMap->GetShader<ShaderType>();
 		}

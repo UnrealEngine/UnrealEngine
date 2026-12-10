@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "MediaRecorder.h"
 
@@ -138,9 +139,12 @@ void FMediaRecorder::StartRecording(const FMediaRecorderData& InRecoderData)
 		StopRecording();
 	}
 
-	IMediaModule* MediaModule = FModuleManager::LoadModulePtr<IMediaModule>("Media");
+	// Record on the same clock as the player being recorded, not on the module global.
+	// A player on a local clock produces samples on that clock's timebase, so a recorder
+	// on any other clock would drain its queue at the wrong rate, or never.
+	const TSharedPtr<IMediaClock, ESPMode::ThreadSafe> Clock = InRecoderData.PlayerFacade->ResolveMediaClock();
 
-	if (MediaModule == nullptr)
+	if (!Clock.IsValid())
 	{
 		return;
 	}
@@ -155,7 +159,7 @@ void FMediaRecorder::StartRecording(const FMediaRecorderData& InRecoderData)
 	InRecoderData.PlayerFacade->AddVideoSampleSink(SampleQueue.ToSharedRef());
 
 	ClockSink = MakeShared<FMediaRecorderClockSink, ESPMode::ThreadSafe>(*this);
-	MediaModule->GetClock().AddSink(ClockSink.ToSharedRef());
+	ClockSinkBinding.Bind(Clock.ToSharedRef(), ClockSink.ToSharedRef());
 
 	ImageWriteQueue = &FModuleManager::LoadModuleChecked<IImageWriteQueueModule>("ImageWriteQueue").GetWriteQueue();
 
@@ -172,6 +176,7 @@ void FMediaRecorder::StopRecording()
 	bRecording = false;
 
 	ImageWriteQueue = nullptr;
+	ClockSinkBinding.Unbind();
 	ClockSink.Reset();
 	SampleQueue.Reset();
 }

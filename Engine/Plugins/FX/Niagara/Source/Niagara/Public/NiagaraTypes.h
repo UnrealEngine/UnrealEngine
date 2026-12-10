@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -27,7 +28,7 @@ struct FNiagaraWildcard
 	
 };
 
-USTRUCT(meta = (DisplayName = "float"))
+USTRUCT(meta = (PythonType, DisplayName = "float"))
 struct FNiagaraFloat
 {
 	GENERATED_USTRUCT_BODY()
@@ -36,7 +37,7 @@ struct FNiagaraFloat
 	float Value = 0;
 };
 
-USTRUCT(meta = (DisplayName = "int32"))
+USTRUCT(meta = (PythonType, DisplayName = "int32"))
 struct FNiagaraInt32
 {
 	GENERATED_USTRUCT_BODY()
@@ -45,7 +46,7 @@ struct FNiagaraInt32
 	int32 Value = 0;
 };
 
-USTRUCT(meta=(DisplayName="bool"))
+USTRUCT(meta=(PythonType, DisplayName="bool"))
 struct FNiagaraBool
 {
 	GENERATED_USTRUCT_BODY()
@@ -168,7 +169,7 @@ struct FNiagaraDouble
 	double Value = 0;
 };
 
-USTRUCT(meta = (DisplayName = "Matrix"))
+USTRUCT(meta = (PythonType, DisplayName = "Matrix"))
 struct FNiagaraMatrix
 {
 	GENERATED_USTRUCT_BODY()
@@ -186,7 +187,7 @@ struct FNiagaraMatrix
 	FVector4f Row3 = FVector4f(ForceInitToZero);
 };
 
-USTRUCT(meta = (DisplayName = "EmitterID"))
+USTRUCT(meta = (PythonType, DisplayName = "EmitterID"))
 struct FNiagaraEmitterID
 {
 	GENERATED_BODY()
@@ -390,7 +391,7 @@ struct FNiagaraID
 	}
 };
 
-USTRUCT()
+USTRUCT(meta = (PythonType))
 struct FNiagaraRandInfo
 {
 	GENERATED_USTRUCT_BODY()
@@ -565,7 +566,7 @@ enum class ENiagaraNumericOutputTypeSelectionMode : uint8
 The source from which a script execution state was set. Used to allow scalability etc to change the state but only if the state has not been defined by something with higher precedence. 
 If this changes, all scripts must be recompiled by bumping the NiagaraCustomVersion
 */
-UENUM()
+UENUM(meta = (PythonType))
 enum class ENiagaraExecutionStateSource : uint32
 {
 	/** State set by Scalability logic. Lowest precedence. */
@@ -578,7 +579,7 @@ enum class ENiagaraExecutionStateSource : uint32
 	InternalCompletion,
 };
 
-UENUM()
+UENUM(meta = (PythonType))
 enum class ENiagaraExecutionState : uint32
 {
 	/**  Run all scripts. Allow spawning.*/
@@ -596,7 +597,7 @@ enum class ENiagaraExecutionState : uint32
 	Num UMETA(Hidden)
 };
 
-UENUM()
+UENUM(meta = (PythonType))
 enum class ENiagaraExecutionStateManagement : uint32
 {
 	/** Change the execution state to active (if possible). */
@@ -628,7 +629,7 @@ enum class ENiagaraExecutionStateManagement : uint32
 	Num UMETA(Hidden)
 };
 
-UENUM()
+UENUM(meta = (PythonType))
 enum class ENiagaraCoordinateSpace : uint32
 {
 	/** Use the coordinate space specified by the Emitter*/
@@ -652,7 +653,7 @@ enum class ENiagaraPythonUpdateScriptReference : uint8
     DirectTextEntry
 };
 
-UENUM()
+UENUM(meta = (PythonType))
 enum class ENiagaraOrientationAxis : uint32
 {
 	XAxis UMETA(DisplayName="X Axis"),
@@ -1049,6 +1050,15 @@ public:
 	static const FNiagaraTypeDefinition& GetHalfVec2Def() { return HalfVec2Def; }
 	static const FNiagaraTypeDefinition& GetHalfVec3Def() { return HalfVec3Def; }
 	static const FNiagaraTypeDefinition& GetHalfVec4Def() { return HalfVec4Def; }
+
+	/**
+	Returns the half precision counterpart of a float based type, or an invalid type when the type has none.
+	Must keep in sync with FNiagaraDataSetAccessorTypeInfo.
+	*/
+	[[nodiscard]] static NIAGARA_API FNiagaraTypeDefinition GetHalfVariant(const FNiagaraTypeDefinition& InType);
+
+	/** Returns true for any of the half precision types. */
+	[[nodiscard]] static NIAGARA_API bool IsHalfType(const FNiagaraTypeDefinition& InType);
 
 	template<typename T>
 	static const FNiagaraTypeDefinition& Get();

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -40,6 +41,18 @@ public:
 	 * @param Work The work item to queue.
 	 */
 	void QueueWork(IQueuedWork* Work);
+
+	/**
+	 * Makes Run() return once its current work item ends, without waiting for it. The scheduler
+	 * hands no further work to a stopping thread and does not return it to the pool.
+	 *
+	 * Unlike the destructor, which waits for the thread to exit, this is safe to call from the
+	 * worker's own thread. The object still has to be deleted afterwards, from another thread.
+	 */
+	void RequestStop();
+
+	/** Whether RequestStop() was called or the thread is being destroyed. */
+	bool IsStopping() const;
 
 public:
 

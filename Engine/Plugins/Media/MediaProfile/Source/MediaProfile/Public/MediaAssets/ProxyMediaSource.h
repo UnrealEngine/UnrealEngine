@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -6,17 +7,19 @@
 
 #include "ProxyMediaSource.generated.h"
 
+#define UE_API MEDIAPROFILE_API
+
 
 /**
  * A media source that redirects to another media source.
  */
-UCLASS(BlueprintType)
-class MEDIAPROFILE_API UProxyMediaSource
+UCLASS(MinimalAPI, BlueprintType)
+class UProxyMediaSource
 	: public UMediaSource
 {
 	GENERATED_BODY()
 
-	UProxyMediaSource();
+	UE_API UProxyMediaSource();
 
 private:
 
@@ -35,14 +38,14 @@ public:
 	 *
 	 * @return The media source, or nullptr if not set.
 	 */
-	UMediaSource* GetMediaSource() const;
+	UE_API UMediaSource* GetMediaSource() const;
 
 	/**
 	 * Get the last element of the media source chain that is not a proxy media source.
 	 *
 	 * @return The media source, or nullptr if not set.
 	 */
-	UMediaSource* GetLeafMediaSource() const;
+	UE_API UMediaSource* GetLeafMediaSource() const;
 
 	/**
 	 * Is the media proxy has a valid proxy.
@@ -50,14 +53,14 @@ public:
 	 * @return true if the proxy is valid.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Media Proxy")
-	bool IsProxyValid() const;
+	UE_API bool IsProxyValid() const;
 
 	/**
 	 * Set the dynamic media source proxy.
 	 * 
 	 * @param InProxy The proxy to use.
 	 */
-	void SetDynamicMediaSource(UMediaSource* InProxy);
+	UE_API void SetDynamicMediaSource(UMediaSource* InProxy);
 
 #if WITH_EDITOR
 	/**
@@ -65,32 +68,32 @@ public:
 	 *
 	 * @param InProxy The proxy to set.
 	 */
-	void SetMediaSource(UMediaSource* InProxy);
+	UE_API void SetMediaSource(UMediaSource* InProxy);
 #endif
 
 public:
 
 	//~ UMediaSource interface
 
-	virtual FString GetUrl() const override;
-	virtual bool Validate() const override;
+	UE_API virtual FString GetUrl() const override;
+	UE_API virtual bool Validate() const override;
 
 #if WITH_EDITOR
-	virtual FString GetDescriptionString() const override;
-	virtual void GetDetailsPanelInfoElements(TArray<FInfoElement>& OutInfoElements) const override;
+	UE_API virtual FString GetDescriptionString() const override;
+	UE_API virtual void GetDetailsPanelInfoElements(TArray<FInfoElement>& OutInfoElements) const override;
 #endif //WITH_EDITOR
 	
 public:
 
 	//~ IMediaOptions interface
 
-	virtual bool GetMediaOption(const FName& Key, bool DefaultValue) const override;
-	virtual double GetMediaOption(const FName& Key, double DefaultValue) const override;
-	virtual int64 GetMediaOption(const FName& Key, int64 DefaultValue) const override;
-	virtual FString GetMediaOption(const FName& Key, const FString& DefaultValue) const override;
-	virtual FText GetMediaOption(const FName& Key, const FText& DefaultValue) const override;
-	virtual TSharedPtr<IMediaOptions::FDataContainer, ESPMode::ThreadSafe> GetMediaOption(const FName& Key, const TSharedPtr<FDataContainer, ESPMode::ThreadSafe>& DefaultValue) const override;
-	virtual bool HasMediaOption(const FName& Key) const override;
+	UE_API virtual bool GetMediaOption(const FName& Key, bool DefaultValue) const override;
+	UE_API virtual double GetMediaOption(const FName& Key, double DefaultValue) const override;
+	UE_API virtual int64 GetMediaOption(const FName& Key, int64 DefaultValue) const override;
+	UE_API virtual FString GetMediaOption(const FName& Key, const FString& DefaultValue) const override;
+	UE_API virtual FText GetMediaOption(const FName& Key, const FText& DefaultValue) const override;
+	UE_API virtual TSharedPtr<IMediaOptions::FDataContainer, ESPMode::ThreadSafe> GetMediaOption(const FName& Key, const TSharedPtr<FDataContainer, ESPMode::ThreadSafe>& DefaultValue) const override;
+	UE_API virtual bool HasMediaOption(const FName& Key) const override;
 
 private:
 
@@ -102,3 +105,5 @@ private:
 	mutable bool bMediaOptionGuard;
 
 };
+
+#undef UE_API

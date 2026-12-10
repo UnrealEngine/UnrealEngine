@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Injection/AnimNextModuleInjectionComponent.h"
 
@@ -13,11 +14,20 @@
 
 void FAnimNextModuleInjectionComponent::OnBindToInstance()
 {
-	FAnimNextModuleInstance& ModuleInstance = GetModuleInstance();
-	InjectionInfo = UE::UAF::FInjectionInfo(ModuleInstance);
+	// An animation graph asset can carry this module component in its default components, in which case the
+	// owner is a graph instance and there is no module to register tick callbacks on. Skip the bind rather
+	// than reach for a module that is not there.
+	FAnimNextModuleInstance* ModuleInstance = GetModuleInstancePtr();
+	if(ModuleInstance == nullptr)
+	{
+		UE_LOGFMT(LogAnimation, Warning, "FAnimNextModuleInjectionComponent::OnBindToInstance: owner is not a module instance, skipping injection setup");
+		return;
+	}
+
+	InjectionInfo = UE::UAF::FInjectionInfo(*ModuleInstance);
 
 	// Register re-injection for each (user) tick function
-	for(UE::UAF::FModuleEventTickFunction& TickFunction : ModuleInstance.GetTickFunctions())
+	for(UE::UAF::FModuleEventTickFunction& TickFunction : ModuleInstance->GetTickFunctions())
 	{
 		if(TickFunction.bUserEvent)
 		{

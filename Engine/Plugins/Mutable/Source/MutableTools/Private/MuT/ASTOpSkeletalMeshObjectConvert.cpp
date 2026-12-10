@@ -1,9 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "MuT/ASTOpSkeletalMeshObjectConvert.h"
 
 #include "CodeOptimiser.h"
-#include "MuT/LODInfo.h"
 #include "MuR/Model.h"
 
 
@@ -34,13 +34,19 @@ namespace UE::Mutable::Private
 		{
 			const ASTOpSkeletalMeshObjectConvert* Other = static_cast<const ASTOpSkeletalMeshObjectConvert*>(&OtherUntyped);
 			return SkeletalMesh == Other->SkeletalMesh &&
+				PhysicsAssetId == Other->PhysicsAssetId &&
+				ShadowPhysicsAssetId == Other->ShadowPhysicsAssetId &&
+				bEnablePerPolyCollision == Other->bEnablePerPolyCollision &&
 				Name == Other->Name &&
 				NumLODs == Other->NumLODs &&
 				FirstLODAvailable == Other->FirstLODAvailable &&
 				FirstLODResident == Other->FirstLODResident &&
 				MinLODs == Other->MinLODs &&
 				MinQualityLevelLODs == Other->MinQualityLevelLODs &&
-				LODInfos == Other->LODInfos;
+				LODSettingsId == Other->LODSettingsId &&
+				SkeletonId == Other->SkeletonId &&
+				bSupportUniformlyDistributedSampling == Other->bSupportUniformlyDistributedSampling &&
+				bAllowCPUAccess == Other->bAllowCPUAccess;
 		}
 		return false;
 	}
@@ -51,13 +57,19 @@ namespace UE::Mutable::Private
 		uint32 Result = GetTypeHash(GetOpType());
 		
 		Result = HashCombineFast(Result, GetTypeHash(SkeletalMesh));
+		Result = HashCombineFast(Result, GetTypeHash(PhysicsAssetId));
+		Result = HashCombineFast(Result, GetTypeHash(ShadowPhysicsAssetId));
+		Result = HashCombineFast(Result, GetTypeHash(bEnablePerPolyCollision));
 		Result = HashCombineFast(Result, GetTypeHash(Name));
 		Result = HashCombineFast(Result, GetTypeHash(NumLODs));
 		Result = HashCombineFast(Result, GetTypeHash(FirstLODAvailable));
 		Result = HashCombineFast(Result, GetTypeHash(FirstLODResident));
 		Result = HashCombineFast(Result, GetTypeHash(MinLODs));
 		Result = HashCombineFast(Result, GetTypeHash(MinQualityLevelLODs));
-		Result = HashCombineFast(Result, GetTypeHash(LODInfos));
+		Result = HashCombineFast(Result, GetTypeHash(LODSettingsId));
+		Result = HashCombineFast(Result, GetTypeHash(SkeletonId));
+		Result = HashCombineFast(Result, GetTypeHash(bSupportUniformlyDistributedSampling));
+		Result = HashCombineFast(Result, GetTypeHash(bAllowCPUAccess));
 		
 		return Result;
 	}
@@ -68,13 +80,19 @@ namespace UE::Mutable::Private
 		Ptr<ASTOpSkeletalMeshObjectConvert> New = new ASTOpSkeletalMeshObjectConvert();
 		
 		New->SkeletalMesh = MapChild(SkeletalMesh.child());
+		New->PhysicsAssetId = PhysicsAssetId;
+		New->ShadowPhysicsAssetId = ShadowPhysicsAssetId;
+		New->bEnablePerPolyCollision = bEnablePerPolyCollision;
 		New->Name = Name;
 		New->NumLODs = NumLODs;
 		New->FirstLODAvailable = FirstLODAvailable;
 		New->FirstLODResident = FirstLODResident;
 		New->MinLODs = MinLODs;
 		New->MinQualityLevelLODs = MinQualityLevelLODs;
-		New->LODInfos = LODInfos;
+		New->LODSettingsId = LODSettingsId;
+		New->SkeletonId = SkeletonId;
+		New->bSupportUniformlyDistributedSampling = bSupportUniformlyDistributedSampling;
+		New->bAllowCPUAccess = bAllowCPUAccess;
 		
 		return New;
 	}
@@ -100,7 +118,12 @@ namespace UE::Mutable::Private
 		{
 			Args.SkeletalMesh = SkeletalMesh->LinkedAddress;
 		}
-		
+
+		Args.PhysicsAssetId = PhysicsAssetId;
+		Args.ShadowPhysicsAssetId = ShadowPhysicsAssetId;
+		Args.LODSettingsId = LODSettingsId;
+		Args.SkeletonId = SkeletonId;
+		Args.bEnablePerPolyCollision = bEnablePerPolyCollision;
 		Args.Name = Program.AddConstant(Name);
 		Args.NumLODs = NumLODs;
 		Args.FirstLODAvailable = FirstLODAvailable;
@@ -142,33 +165,9 @@ namespace UE::Mutable::Private
 			Args.MinQualityLevelLODsValues = Program.AddConstant(Values);
 		}
 		
-		{
-			TArray<float> ScreenSize;
-			ScreenSize.Reserve(LODInfos.Num());
+		Args.bAllowCPUAccess = Program.AddConstant(bAllowCPUAccess);
+		Args.bSupportUniformlyDistributedSampling = Program.AddConstant(bSupportUniformlyDistributedSampling);
 
-			TArray<float> LODHysteresis;
-			ScreenSize.Reserve(LODHysteresis.Num());
-
-			TArray<bool> bSupportUniformlyDistributedSampling;
-			ScreenSize.Reserve(bSupportUniformlyDistributedSampling.Num());
-
-			TArray<bool> bAllowCPUAccess;
-			ScreenSize.Reserve(bAllowCPUAccess.Num());
-			
-			for (int32 Index = 0; Index < LODInfos.Num(); ++Index)
-			{
-				ScreenSize.Add(LODInfos[Index].ScreenSize);
-				LODHysteresis.Add(LODInfos[Index].LODHysteresis);
-				bSupportUniformlyDistributedSampling.Add(LODInfos[Index].bSupportUniformlyDistributedSampling);
-				bAllowCPUAccess.Add(LODInfos[Index].bAllowCPUAccess);
-			}
-			
-			Args.ScreenSize = Program.AddConstant(ScreenSize);
-			Args.LODHysteresis = Program.AddConstant(LODHysteresis);
-			Args.bSupportUniformlyDistributedSampling = Program.AddConstant(bSupportUniformlyDistributedSampling);
-			Args.bAllowCPUAccess = Program.AddConstant(bAllowCPUAccess);
-		}
-		
 		++Program.NumOps;
 		LinkedAddress = MakeProgramAddress(GetOpType(), (FOperation::ADDRESS)Program.ByteCode.Num());
 		

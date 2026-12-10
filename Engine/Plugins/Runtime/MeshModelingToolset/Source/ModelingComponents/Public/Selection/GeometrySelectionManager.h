@@ -1,10 +1,12 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
 #include "CoreMinimal.h"
 #include "ConvexVolume.h"
 #include "Selections/GeometrySelection.h"
+#include "Selection/GeometrySelectionVisualizer.h"
 #include "Selection/GeometrySelector.h"
 #include "Selection/GeometrySelectionChanges.h"
 
@@ -21,7 +23,7 @@ class UGeometrySelectionEditCommand;
 class UGeometrySelectionEditCommandArguments;
 
 USTRUCT()
-struct FMeshElementSelectionParams
+struct UE_DEPRECATED(5.9, "No longer used; the selection display is Visualizer-owned (see IGeometrySelectionVisualizer).") FMeshElementSelectionParams
 {
 	GENERATED_BODY()
 	TStaticArray<FString, 3> Identifiers {};
@@ -33,7 +35,7 @@ struct FMeshElementSelectionParams
 	TObjectPtr<UMaterialInstanceDynamic> SelectionFillColor = nullptr;
 };
 
-enum class EEnumerateRenderCachesDirtyFlags: uint8
+enum class UE_DEPRECATED(5.9, "Use UE::Geometry::EGeometrySelectionVisualizerDirtyFlags instead.") EEnumerateRenderCachesDirtyFlags: uint8
 {
 	None = 0,
 
@@ -44,7 +46,9 @@ enum class EEnumerateRenderCachesDirtyFlags: uint8
 
 	Default = SelectionCachesDirty | UnselectedCachesDirty | PreviewCachesDirty | SoftSelectionCachesDirty,
 };
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 ENUM_CLASS_FLAGS(EEnumerateRenderCachesDirtyFlags);
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 /**
  * UGeometrySelectionManager provides the infrastructure for "Element Selection", ie 
@@ -134,10 +138,7 @@ public:
 	// Switch the selection mode and type, optionally converting any existing selection to the new type and mode
 	UE_API virtual void SetMeshSelectionTypeAndMode(EGeometryElementType NewElementType, EMeshTopologyMode NewSelectionMode, bool bConvertSelection);
 
-	/**
-	 * Removes Triangle, Line, and Point sets with the given SetIdentifier prefix
-	 * Full Identifier strings are in the format: SetIdentifier_Triangles, SetIdentifier_Lines, and SetIdentifier_Points
-	 */
+	UE_DEPRECATED(5.9, "Legacy set utility; the selection display is Visualizer-owned (see IGeometrySelectionVisualizer).")
 	UE_API void RemoveSets(const TArrayView<FString>& SetIdentifiers) const;
 	
 
@@ -192,15 +193,24 @@ public:
 	 * @param HitResultOut hit information is returned here
 	 * @return true on hit
 	 */
+	UE_DEPRECATED(5.9, "Use the RayHitTest overload that takes a FInputDeviceRay, so the 2D device position reaches the Selector.")
 	UE_API virtual bool RayHitTest(
 		const FRay3d& WorldRay,
 		FInputRayHit& HitResultOut
 	);
 
 	/**
-	 * Invalidates all cached selection elements by default.
-	 * When desired, can choose to not mark the Selectable render cache as dirty
+	 * Test if an input device ray "hits" the current active target set, which can be used to (eg)
+	 * determine if a higher-level user interaction for selection should "Capture" the click
+	 * @param HitResultOut hit information is returned here
+	 * @return true on hit
 	 */
+	UE_API virtual bool RayHitTest(
+		const FInputDeviceRay& DeviceRay,
+		FInputRayHit& HitResultOut
+	);
+
+	UE_DEPRECATED(5.9, "No longer used; the Manager marks the active Visualizer dirty as the state it presents changes.")
 	UE_API void MarkRenderCachesDirty(bool bMarkSelectableDirty = true);
 	
 	//
@@ -244,9 +254,44 @@ public:
 	 * RayHitTest() has returned true.
 	 * @param ResultOut information on any element selection modifications is returned here
 	 */
+	UE_DEPRECATED(5.9, "Use the UpdateSelectionViaRaycast overload that takes a FInputDeviceRay, so the 2D device position reaches the Selector.")
 	UE_API virtual void UpdateSelectionViaRaycast(
 		const FRay3d& WorldRay,
 		const FGeometrySelectionUpdateConfig& UpdateConfig,
+		FGeometrySelectionUpdateResult& ResultOut
+	);
+
+	/**
+	 * Use the given input device ray to update the active element selection based on UpdateConfig.
+	 * The intention is that this function is called by higher-level user interaction code after
+	 * RayHitTest() has returned true.
+	 * @param ResultOut information on any element selection modifications is returned here
+	 */
+	UE_API virtual void UpdateSelectionViaRaycast(
+		const FInputDeviceRay& DeviceRay,
+		const FGeometrySelectionUpdateConfig& UpdateConfig,
+		FGeometrySelectionUpdateResult& ResultOut
+	);
+
+	/**
+	 * Use the given input device ray to pick an element, and update the active element selection with all elements connected to it based on UpdateConfig.
+	 * The picked element does not need to be selected, and the pick does not cycle through overlapping elements.
+	 * @param ResultOut information on any element selection modifications is returned here
+	 */
+	UE_EXPERIMENTAL(5.9, "Island selection is experimental while the API is under active development.")
+	UE_API virtual void UpdateSelectionViaIslandRaycast(
+		const FInputDeviceRay& DeviceRay,
+		const FGeometrySelectionUpdateConfig& UpdateConfig,
+		FGeometrySelectionUpdateResult& ResultOut
+	);
+
+	/**
+	 * Add the loop between the last two distinct elements selected by UpdateSelectionViaRaycast clicks to the active element selection.
+	 * Does nothing if either element is unknown or no longer selected.
+	 * @param ResultOut information on any element selection modifications is returned here
+	 */
+	UE_EXPERIMENTAL(5.9, "Loop selection is experimental while the API is under active development.")
+	UE_API virtual void UpdateSelectionViaLoop(
 		FGeometrySelectionUpdateResult& ResultOut
 	);
 
@@ -257,6 +302,26 @@ public:
 	 */
 	UE_API virtual void UpdateSelectionViaConvex(
 		const FConvexVolume& ConvexVolume,
+		const FGeometrySelectionUpdateConfig& UpdateConfig,
+		FGeometrySelectionUpdateResult& ResultOut
+	);
+
+	/**
+	 * Use the given rectangle marquee to update the active element selection based on UpdateConfig.
+	 * @param ResultOut information on any element selection modifications is returned here
+	 */
+	UE_API virtual void UpdateSelectionViaRectangleMarquee(
+		const IGeometrySelector::FRectangleMarqueeQueryInfo& RectangleMarqueeInfo,
+		const FGeometrySelectionUpdateConfig& UpdateConfig,
+		FGeometrySelectionUpdateResult& ResultOut
+	);
+
+	/**
+	 * Use the given poly lasso marquee to update the active element selection based on UpdateConfig.
+	 * @param ResultOut information on any element selection modifications is returned here
+	 */
+	UE_API virtual void UpdateSelectionViaPolyLassoMarquee(
+		const IGeometrySelector::FPolyLassoMarqueeQueryInfo& PolyLassoMarqueeInfo,
 		const FGeometrySelectionUpdateConfig& UpdateConfig,
 		FGeometrySelectionUpdateResult& ResultOut
 	);
@@ -287,12 +352,22 @@ public:
 
 	/**
 	 * Update the tracked selection change via a single Raycast, using the active UpdateConfig mode passed to BeginTrackedSelectionChange
-	 * @param ResultOut information on any element selection modifications is returned here* 
+	 * @param ResultOut information on any element selection modifications is returned here*
 	 */
+	UE_DEPRECATED(5.9, "Use the AccumulateSelectionUpdate_Raycast overload that takes a FInputDeviceRay, so the 2D device position reaches the Selector.")
 	UE_API virtual void AccumulateSelectionUpdate_Raycast(
 		const FRay3d& WorldRay,
 		FGeometrySelectionUpdateResult& ResultOut
-	);	
+	);
+
+	/**
+	 * Update the tracked selection change via a single input device Raycast, using the active UpdateConfig mode passed to BeginTrackedSelectionChange
+	 * @param ResultOut information on any element selection modifications is returned here*
+	 */
+	UE_API virtual void AccumulateSelectionUpdate_Raycast(
+		const FInputDeviceRay& DeviceRay,
+		FGeometrySelectionUpdateResult& ResultOut
+	);
 
 	/**
 	 * Close an active tracked selection change. 
@@ -324,14 +399,50 @@ public:
 	//
 public:
 
+	/**
+	 * Update the hover preview from a World-space ray, eg for hover-highlighting.
+	 * @return true if the ray hits the active target
+	 */
+	UE_DEPRECATED(5.9, "Use the UpdateSelectionPreviewViaRaycast overload that takes a FInputDeviceRay, so the 2D device position reaches the Selector.")
 	UE_API virtual bool UpdateSelectionPreviewViaRaycast(
 		const FRay3d& WorldRay
+	);
+
+	/**
+	 * Update the hover preview from an input device ray, eg for hover-highlighting.
+	 * @return true if the ray hits the active target
+	 */
+	UE_API virtual bool UpdateSelectionPreviewViaRaycast(
+		const FInputDeviceRay& DeviceRay
 	);
 
 	/**
 	 * Resets the active preview selection and invalidates its associated cached render elements.
 	 */
 	UE_API virtual void ClearSelectionPreview();
+
+	/**
+	 * Update the active marquee preview from an in-progress rectangle marquee, presenting the selection
+	 * UpdateSelectionViaRectangleMarquee would produce with the same UpdateConfig.
+	 */
+	UE_API virtual void UpdateSelectionPreviewViaRectangleMarquee(
+		const IGeometrySelector::FRectangleMarqueeQueryInfo& RectangleMarqueeInfo,
+		const FGeometrySelectionUpdateConfig& UpdateConfig
+	);
+
+	/**
+	 * Update the active marquee preview from an in-progress poly lasso marquee, presenting the selection
+	 * UpdateSelectionViaPolyLassoMarquee would produce with the same UpdateConfig.
+	 */
+	UE_API virtual void UpdateSelectionPreviewViaPolyLassoMarquee(
+		const IGeometrySelector::FPolyLassoMarqueeQueryInfo& PolyLassoMarqueeInfo,
+		const FGeometrySelectionUpdateConfig& UpdateConfig
+	);
+
+	/**
+	 * Resets the active marquee preview.
+	 */
+	UE_API virtual void ClearMarqueeSelectionPreview();
 
 	
 	//
@@ -455,15 +566,18 @@ public:
 public:
 	/** Print information about the active selection using UE_LOG */
 	UE_API virtual void DebugPrintSelection();
-	/** Visualize the active selection using PDI drawing */
-	UE_API virtual void DebugRender(IToolsContextRenderAPI* RenderAPI);
+
+	UE_API virtual void Render(IToolsContextRenderAPI* RenderAPI);
 	
 	/** Set the colors to be used during mesh element selection for:
 	 * Unselected elements, Hover over selection, Hover over non-selection, Selected elements, and Soft selected element
 	 */
 	UE_API void SetSelectionColors(FLinearColor UnselectedCol, FLinearColor HoverOverSelectedCol, FLinearColor HoverOverUnselectedCol, FLinearColor GeometrySelectedCol, FLinearColor SoftSelectedCol);
 
-	/** Disconnect and cleanup for PreviewGeometry object. */
+	UE_DEPRECATED(5.9, "Use Render Instead.")
+	UE_API virtual void DebugRender(IToolsContextRenderAPI* RenderAPI);
+
+	UE_DEPRECATED(5.9, "The display lives with its selection target; ClearActiveTargets/Shutdown destroy it.")
 	UE_API void DisconnectPreviewGeometry();
 	
 protected:
@@ -482,6 +596,9 @@ public:
 	// Selection Filters
 	UE_API void SetHitBackFaces(bool bInHitBackFaces);
 	bool GetHitBackFaces() const { return bHitBackFaces; }
+
+	UE_API void SetIncludeOccluded(bool bInIncludeOccluded);
+	bool GetIncludeOccluded() const { return bIncludeOccluded; }
 
 	// Soft Selection
 	UE_EXPERIMENTAL(5.8, "Soft Selection is experimental while the API is under active development.")
@@ -506,6 +623,7 @@ public:
 
 protected:
 	bool bHitBackFaces = true;
+	bool bIncludeOccluded = false;
 	
 	// ITF references
 
@@ -561,29 +679,22 @@ protected:
 	UE_API void OnTargetGeometryModified(IGeometrySelector* Selector);
 
 	
-	// todo [nickolas.drake]: cane we move CachedSelectionRenderElements, Cached[Un]selectedPreviewRenderElements, and bSelectionRenderCachesDirty to private?
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 
-	UPROPERTY()
+	UE_DEPRECATED(5.9, "No longer used; the selection display is Visualizer-owned (see IGeometrySelectionVisualizer).")
 	TObjectPtr<UPreviewGeometry> PreviewGeometry = nullptr;
 
-	/**
-	 * Calls the CreateOrUpdate function for Triangle, Line, and Point sets to build sets for PreviewGeometry
-	 * @param SelectionParams struct containing information (color, depth bias, line thickness, identifier) for the type of selection we are currently
-	 * building a set for (as Selected, Selectable, HoverSelected, HoverUnselected all have different visual information needed to contruct their sets)
-	 */
+	UE_DEPRECATED(5.9, "Legacy set utility; the selection display is Visualizer-owned (see IGeometrySelectionVisualizer).")
 	UE_API void CreateOrUpdateAllSets(const FGeometrySelectionElements& Elements, const FMeshElementSelectionParams SelectionParams) const;
 	
-	TArray<FGeometrySelectionElements> CachedSelectionRenderElements;				// Cached 3D geometry for current selection
+	UE_DEPRECATED(5.9, "No longer used; the selection display is Visualizer-owned (see IGeometrySelectionVisualizer).")
 	UE_API void UpdateSelectionRenderCacheOnTargetChange();
+
+	UE_DEPRECATED(5.9, "No longer used; the selection display is Visualizer-owned (see IGeometrySelectionVisualizer).")
 	UE_API void RebuildSelectionRenderCaches();
 
-    FGeometrySelection ActivePreviewSelection;
-	FGeometrySelection SelectedActivePreviewSelection;
-	FGeometrySelection UnselectedActivePreviewSelection;
-	
-	FGeometrySelectionElements CachedSelectedPreviewRenderElements;		// Cached 3D geometry for active preview elements that are in the current selection
-	FGeometrySelectionElements CachedUnselectedPreviewRenderElements;  // Cached 3D geometry for active preview elements that are NOT in the current selection
-    UE_API void ClearActivePreview();
+	UE_DEPRECATED(5.9, "Use ClearSelectionPreview, which now performs the clear directly.")
+	UE_API void ClearActivePreview();
 
 	inline static TStaticArray<FString, 3> UnselectedSetIds = { "Unselected_Vertices", "Unselected_Lines", "Unselected_Triangles"};
 	inline static TStaticArray<FString, 3> HoverOverSelectedSetIds = {  "HoverSelected_Vertices", "HoverSelected_Lines", "HoverSelected_Triangles"};
@@ -591,16 +702,18 @@ protected:
 	inline static TStaticArray<FString, 3> SelectedSetIds = {"Selected_Vertices", "Selected_Lines", "Selected_Triangles"};
 	inline static TStaticArray<FString, 3> SoftSelectedSetIds = {"SoftSelected_Vertices", "SoftSelected_Lines", "SoftSelected_Triangles"};
 
-	UPROPERTY()
+	UE_DEPRECATED(5.9, "No longer used; the selection display is Visualizer-owned (see IGeometrySelectionVisualizer).")
 	FMeshElementSelectionParams UnselectedParams {UnselectedSetIds, 5.f, 2.f, 8.f};
-	UPROPERTY()
+	UE_DEPRECATED(5.9, "No longer used; the selection display is Visualizer-owned (see IGeometrySelectionVisualizer).")
 	FMeshElementSelectionParams HoverOverSelectedParams {HoverOverSelectedSetIds, 10.f, 6.f, 10.f};
-	UPROPERTY()
+	UE_DEPRECATED(5.9, "No longer used; the selection display is Visualizer-owned (see IGeometrySelectionVisualizer).")
 	FMeshElementSelectionParams HoverOverUnselectedParams {HoverOverUnselectedSetIds, 10.f, 6.f, 10.f};
-	UPROPERTY()
+	UE_DEPRECATED(5.9, "No longer used; the selection display is Visualizer-owned (see IGeometrySelectionVisualizer).")
 	FMeshElementSelectionParams SelectedParams {SelectedSetIds, 6.f, 6.f, 10.f};
-	UPROPERTY()
+	UE_DEPRECATED(5.9, "No longer used; the selection display is Visualizer-owned (see IGeometrySelectionVisualizer).")
 	FMeshElementSelectionParams SoftSelectedParams {SoftSelectedSetIds, 5.5f, 2.f, 10.f};
+
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	
 	// various change types need internal access
@@ -622,27 +735,6 @@ protected:
 
 private:
 
-	//
-	// 3D geometry for element selections of each ActiveTarget is cached
-	// to improve rendering performance
-	//
-
-	UE_API void RebuildSelectionRenderCache();
-	
-	TArray<FGeometrySelectionElements> CachedSelectableRenderElements;				// Cached 3D geometry for all selectable elements
-	UE_API void RebuildSelectableRenderCache();
-	
-	UE_API void RebuildPreviewRenderCache();
-
-	TArray<FGeometrySelectionElements> CachedSoftSelectionRenderElements;
-	UE_API void RebuildSoftSelectionRenderCache();
-
-	EEnumerateRenderCachesDirtyFlags RenderCachesDirtyFlags = EEnumerateRenderCachesDirtyFlags::None;
-
-	UE_API void RemoveAllSets() const;
-
-	UE_API void RebuildSelectable() const;
-
 	// Tracks saved selection state. Useful when the selection is temporarily cleared (e.g., for a tool)
 	struct FSavedSelection
 	{
@@ -662,7 +754,33 @@ private:
 	FSavedSelection SavedSelection;
 
 
-	void UpdateSoftSelectionOnSelectionModified();
+	UPROPERTY()
+	TScriptInterface<IGeometrySelectionVisualizer> ActiveVisualizer;
+	TWeakPtr<FGeometrySelectionTarget> ActiveVisualizerTarget;
+
+	// Pushed to a visualizer when it is created and when it changes
+	UE::Geometry::FGeometrySelectionVisualizerStyle CachedVisualizerStyle;
+
+	TOptional<IGeometrySelector::FInputDeviceRayQueryInfo> ActiveHoverRay;
+
+	TOptional<IGeometrySelector::FRectangleMarqueeQueryInfo> ActiveRectangleMarqueePreview;
+	TOptional<IGeometrySelector::FPolyLassoMarqueeQueryInfo> ActivePolyLassoMarqueePreview;
+	FGeometrySelectionUpdateConfig ActiveMarqueePreviewUpdateConfig;
+
+	// Last two distinct elements selected by raycast clicks. The last one is unknown after a click that hit an already selected element.
+	TOptional<uint64> LastClickedElement;
+	TOptional<uint64> PreviousClickedElement;
+	bool bLastClickedElementUnknown = false;
+	void TrackClickedElement(const FGeometrySelectionTarget& InTarget, const FGeometrySelectionUpdateConfig& InUpdateConfig, const FGeometrySelectionUpdateResult& InResult);
+	void ResetClickedElements();
+
+	UE_API void CreateVisualizerForTarget();
+	UE_API void DestroyActiveVisualizer();
+
+	UE_API void MarkVisualizerDirty(UE::Geometry::EGeometrySelectionVisualizerDirtyFlags Flags);
+
+
+	void HandleSelectionModified();
 	void UpdateSoftSelectionOnConfigModified(bool bRecomputeDistances);
 
 	// Soft Selection

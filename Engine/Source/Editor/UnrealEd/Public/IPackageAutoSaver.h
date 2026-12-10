@@ -1,8 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
 #include "CoreMinimal.h"
+#include "FileHelpers.h"
 #include "Engine/EngineTypes.h"
 
 #define UE_API UNREALED_API
@@ -53,11 +55,36 @@ public:
 	/**
 	 * Attempts to auto-save the level and/or content packages, if those features are enabled.
 	 * 
-	 * @param bForceAutoSave Force the auto-save to happen, regardless of the current timer or other mode restrictions/user interaction. The caller is responsible for ensuring the editor is in a good state to auto-save when passing bForceAutoSave as true.
+	 * @param bForceAutoSave	Force the auto-save to happen, regardless of the current timer or other mode restrictions/user interaction.
+	 *							The caller is responsible for ensuring the editor is in a good state to auto-save when passing bForceAutoSave as true.
 	 * 
 	 * @return True if an auto-save ran successfully, false otherwise.
 	 */
 	virtual bool AttemptAutoSave(const bool bForceAutoSave = false) = 0;
+
+	/**
+	 * Attempts to auto-save the level and/or content packages, if those features are enabled.
+	 * 
+	 * @param bForceAutoSave	Force the auto-save to happen, regardless of the current timer or other mode restrictions/user interaction.
+	 *							The caller is responsible for ensuring the editor is in a good state to auto-save when passing bForceAutoSave as true.
+	 * 
+	 * @return	EAutosaveContentPackagesResult::Success if assets were saved without error,
+	 *			EAutosaveContentPackagesResult::NothingToDo if no saving attempt was done because already up to date,
+	 *			EAutosaveContentPackagesResult::Failure otherwise.
+	 */
+	virtual EAutosaveContentPackagesResult::Type AttemptAutoSaveEx(const bool bForceAutoSave = false) = 0;
+
+	/**
+	 * Triggers an immediate auto-save attempt with the list of packages passed.
+	 * An auto-save attempt will be made on the packages in the list, regardless of their dirty state.
+	 *
+	 * @param Packages The packages to force into an immediate auto-save.
+	 *
+	 * @return	EAutosaveContentPackagesResult::Success if assets were saved without error,
+	 *			EAutosaveContentPackagesResult::NothingToDo if no saving attempt was done,
+	 *			EAutosaveContentPackagesResult::Failure otherwise.
+	 */
+	virtual EAutosaveContentPackagesResult::Type ForceManualAutoSave(TArrayView<UPackage*> Packages) = 0;
 
 	/** @return If we are currently auto-saving (default is to only check for transient auto-saves for legacy reasons) */
 	virtual bool IsAutoSaving(const EPackageAutoSaveType AutoSaveType = EPackageAutoSaveType::Transient) const = 0;

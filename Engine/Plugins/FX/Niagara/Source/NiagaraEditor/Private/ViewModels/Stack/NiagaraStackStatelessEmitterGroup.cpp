@@ -1,6 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "ViewModels/Stack/NiagaraStackStatelessEmitterGroup.h"
+
+#include "NiagaraTrace.h"
+#include "ProfilingDebugging/CpuProfilerTrace.h"
 
 #include "Stateless/NiagaraStatelessEmitterDetails.h"
 #include "Stateless/NiagaraEmitterStatePropertyCustomization.h"
@@ -32,6 +36,8 @@ namespace NiagaraStackStatelessEmitterGroupPrivate
 
 void UNiagaraStackStatelessEmitterGroup::Initialize(FRequiredEntryData InRequiredEntryData, UNiagaraStatelessEmitter* InStatelessEmitter)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(UNiagaraStackStatelessEmitterGroup::Initialize, NiagaraChannel);
+
 	Super::Initialize(
 		InRequiredEntryData,
 		LOCTEXT("EmitterStatelessGroupDisplayName", "Properties"), 
@@ -57,6 +63,8 @@ const FSlateBrush* UNiagaraStackStatelessEmitterGroup::GetSecondaryIconBrush() c
 
 void UNiagaraStackStatelessEmitterGroup::RefreshChildrenInternal(const TArray<UNiagaraStackEntry*>& CurrentChildren, TArray<UNiagaraStackEntry*>& NewChildren, TArray<FStackIssue>& NewIssues)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(UNiagaraStackStatelessEmitterGroup::RefreshChildrenInternal, NiagaraChannel);
+
 	Super::RefreshChildrenInternal(CurrentChildren, NewChildren, NewIssues);
 
 	UNiagaraStatelessEmitter* StatelessEmitter = StatelessEmitterWeak.Get();
@@ -124,6 +132,8 @@ void UNiagaraStackStatelessEmitterGroup::FilterDetailNodes(const TArray<TSharedR
 
 void UNiagaraStackStatelessEmitterObjectItem::Initialize(FRequiredEntryData InRequiredEntryData, UNiagaraStatelessEmitter* InStatelessEmitter, FText InDisplayName, bool bInIsExpandedByDefault, FNiagaraStackObjectShared::FOnFilterDetailNodes InOnFilterDetailNodes)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(UNiagaraStackStatelessEmitterObjectItem::Initialize, NiagaraChannel);
+
 	Super::Initialize(InRequiredEntryData, InStatelessEmitter->GetPathName() + TEXT("StatelessEmitterStackObjectItem"));
 	StatelessEmitterWeak = InStatelessEmitter;
 	DisplayName = InDisplayName;
@@ -133,6 +143,8 @@ void UNiagaraStackStatelessEmitterObjectItem::Initialize(FRequiredEntryData InRe
 
 void UNiagaraStackStatelessEmitterObjectItem::RefreshChildrenInternal(const TArray<UNiagaraStackEntry*>& CurrentChildren, TArray<UNiagaraStackEntry*>& NewChildren, TArray<FStackIssue>& NewIssues)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(UNiagaraStackStatelessEmitterObjectItem::RefreshChildrenInternal, NiagaraChannel);
+
 	UNiagaraStatelessEmitter* StatelessEmitter = StatelessEmitterWeak.Get();
 	if (StatelessEmitter != nullptr)
 	{

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 #include "Chaos/Collision/PBDCollisionContainerSolver.h"
 
 #include "Chaos/Collision/CollisionApplyType.h"
@@ -13,6 +14,8 @@
 #include "Chaos/PBDCollisionConstraintsContact.h"
 #include "Chaos/Utilities.h"
 #include "Templates/AlignmentTemplates.h"
+#include "Chaos/Framework/Parallel.h"
+#include "ProfilingDebugging/CpuProfilerTrace.h"
 
 // Private includes
 
@@ -27,6 +30,42 @@ namespace Chaos
 		extern float Chaos_PBDCollisionSolver_Position_MinInvMassScale;
 		extern float Chaos_PBDCollisionSolver_Velocity_MinInvMassScale;
 		extern bool bChaos_PBDCollisionSolver_Use1DFriction;
+		extern bool bChaosSolverFastBodyBinding; // fast body binding, defined in SolverBodyContainer.cpp
+
+		// parallel body binding: with FastBodyBinding, a container of at least this many constraints binds them through
+		// FSolverBodyContainer::FindOrAddBatch (the particle reads in parallel, the same FindOrAdd sequence) and sets up its collision
+		// solvers in parallel (each solver's own data). Exact. 0 = off (default).
+		int32 ChaosSolverParallelBodyBindingMin = 0;
+		FAutoConsoleVariableRef CVarChaosSolverParallelBodyBindingMin(TEXT("p.Chaos.Solver.ParallelBodyBindingMin"), ChaosSolverParallelBodyBindingMin,
+			TEXT("Collision containers with at least this many constraints bind solver bodies with parallel particle reads and set up their solvers in parallel (exact; needs p.Chaos.Solver.FastBodyBinding); 0 = off (default). Trades task overhead for a shorter binding in large containers; a low threshold makes small containers slower."));
+
+		// unconstructed solver scratch: the solver and manifold-point scratch arrays are allocated without construction.
+		// FPBDCollisionSolver's default constructor sets nothing, and every FPBDCollisionSolverManifoldPoint field that is read is written
+		// first (InitManifoldPoint, UpdateMass / UpdateMassNormal under the same IsDynamic() guards the reads use), so the value-initialization
+		// of the points (a 272-byte zero fill per point, in a parallel-for) was pure cost. Exact. 0 = constructed in parallel chunks (default).
+		int32 ChaosSolverCollisionScratchUninitialized = 0;
+		FAutoConsoleVariableRef CVarChaosSolverCollisionScratchUninitialized(TEXT("p.Chaos.Solver.CollisionScratchUninitialized"), ChaosSolverCollisionScratchUninitialized,
+			TEXT("1 = allocate the collision solver and manifold point scratch arrays without constructing them (exact: every field read is written first in AddBodies and GatherInput); 0 = off (default). Trades the safety net of zero-filled scratch (a later change that reads an unwritten field would read garbage) for skipping a fill of every manifold point."));
+
+		// solver body prefetch: the Gauss-Seidel sweeps (position, velocity) touch each constraint's two solver bodies, which
+		// are scattered through the island's body array; prefetch the bodies of the solver this many ahead (0 = off, the 5.8.3
+		// loop). A cache hint only: the same solvers run in the same order on the same data, so results are identical.
+		int32 ChaosSolverSweepPrefetch = 0;
+		FAutoConsoleVariableRef CVarChaosSolverSweepPrefetch(TEXT("p.Chaos.Solver.SweepPrefetch"), ChaosSolverSweepPrefetch,
+			TEXT("Prefetch the solver bodies of the collision solver this many ahead in the position and velocity sweeps (0 = off, default; a hint only, exact)."));
+
+		// parallel prepare: the serial set-up of a collision container before its gather (Gather::Prepare) walks every
+		// constraint pointer three times (AddConstraints' sleep filter, the spatial regions' particle list, fast body binding's manifold-point count) and
+		// sorts and scatters in one thread. With this on, a container of at least ParallelPrepareMin constraints does those walks in
+		// parallel chunks (each entry written in its own slot; filtered entries compacted chunk by chunk in order; integer counts summed
+		// per chunk), and the spatial region partitioning sorts its bodies, assigns partitions and scatters the constraints in parallel. The
+		// arrays, counts and orders are the same as with 0: exact. 0 = the serial loops (default).
+		int32 ChaosSolverParallelPrepare = 0;
+		FAutoConsoleVariableRef CVarChaosSolverParallelPrepare(TEXT("p.Chaos.Solver.ParallelPrepare"), ChaosSolverParallelPrepare,
+			TEXT("1 = the collision containers' set-up before the gather (sleep filter, particle list, manifold point count, spatial regions' body sort, partition assignment and scatter) runs in parallel chunks with the same arrays, counts and order (exact); 0 = serial (default)."));
+		int32 ChaosSolverParallelPrepareMin = 1024;
+		FAutoConsoleVariableRef CVarChaosSolverParallelPrepareMin(TEXT("p.Chaos.Solver.ParallelPrepareMin"), ChaosSolverParallelPrepareMin,
+			TEXT("The fewest constraints (or half as many bodies, for spatial regions' body sort) for which p.Chaos.Solver.ParallelPrepare uses its parallel path."));
 
 		// If one body is more than MassRatio1 times the mass of the other, adjust the solver stiffness when the lighter body is underneath.
 		// Solver stiffness will be equal to 1 when the mass ratio is MassRatio1.
@@ -62,6 +101,15 @@ namespace Chaos
 		// Whether to enable the experimental soft collisions
 		bool bChaos_Collision_EnableSoftCollisions = true;
 		FAutoConsoleVariableRef CVarChaosCollisionEnableSoftCollisions(TEXT("p.Chaos.PBDCollisionSolver.EnableSoftCollisions"), bChaos_Collision_EnableSoftCollisions, TEXT(""));
+
+		// When true, the restitution target is computed against the contact velocity with this
+		// frame's Acceleration*Dt subtracted — i.e. against the body's pre-integrate velocity.
+		// Default false preserves existing behavior.
+		bool bChaos_Collision_RestitutionUsePreIntegrateVelocity = false;
+		FAutoConsoleVariableRef CVarChaosCollisionRestitutionUsePreIntegrateVelocity(
+			TEXT("p.Chaos.PBDCollisionSolver.RestitutionUsePreIntegrateVelocity"),
+			bChaos_Collision_RestitutionUsePreIntegrateVelocity,
+			TEXT("Experimental: when true, the restitution target velocity is computed against the contact velocity with this frame's Acceleration*Dt subtracted — i.e. against the body's pre-integrate velocity. Applied on every contact (initial and persistent) since empirical testing showed per-frame compensation is helpful for sustained/rolling contacts on curved geometry. Default false preserves existing behavior. Only affects the restitution target; friction/tangent direction still uses post-integrate velocity."));
 	}
 
 
@@ -160,9 +208,24 @@ namespace Chaos
 		FRealSingle WorldContactTargetVelocityNormal = FRealSingle(0);
 		if (Restitution > FRealSingle(0))
 		{
-			if (ContactVelocityNormal < -RestitutionVelocityThreshold)
+			// Optionally back out this frame's Acceleration*Dt from the contact velocity so the
+			// restitution target is computed against pre-integrate velocity. See CVar description above.
+			FRealSingle RestitutionContactVelocityNormal = ContactVelocityNormal;
+			if (CVars::bChaos_Collision_RestitutionUsePreIntegrateVelocity)
 			{
-				WorldContactTargetVelocityNormal = -Restitution * ContactVelocityNormal;
+				const FGeometryParticleHandle* Particle0 = Constraint->GetParticle0();
+				const FGeometryParticleHandle* Particle1 = Constraint->GetParticle1();
+				const FPBDRigidParticleHandle* Rigid0 = Particle0 ? Particle0->CastToRigidParticle() : nullptr;
+				const FPBDRigidParticleHandle* Rigid1 = Particle1 ? Particle1->CastToRigidParticle() : nullptr;
+				const FVec3 Accel0 = Rigid0 ? Rigid0->Acceleration() : FVec3(0);
+				const FVec3 Accel1 = Rigid1 ? Rigid1->Acceleration() : FVec3(0);
+				const FRealSingle AccelDeltaVelocityNormal = FVec3f::DotProduct(FVec3f((Accel0 - Accel1) * FReal(Dt)), WorldContactNormal);
+				RestitutionContactVelocityNormal -= AccelDeltaVelocityNormal;
+			}
+
+			if (RestitutionContactVelocityNormal < -RestitutionVelocityThreshold)
+			{
+				WorldContactTargetVelocityNormal = -Restitution * RestitutionContactVelocityNormal;
 			}
 		}
 
@@ -239,14 +302,6 @@ namespace Chaos
 		// Adjust depth to account for target penetration from user
 		WorldContactDeltaNormal -= ManifoldPoint.TargetPhi;
 
-		FSolverReal SplitImpulseFraction = 0.0f;
-		if (SolverSettings.bUseSplitImpulse && !FMath::IsNearlyZero(WorldContactDeltaNormal))
-		{
-			// SplitImpulseFraction: how much of WorldContactDeltaNormal comes from residual overlap from the previous frame.
-			// Use a momentumless correction for all new overlap, but still add momentum to correct any redisual overlap
-			SplitImpulseFraction = FMath::Clamp(1.0f - (WorldContactResidualPhi / WorldContactDeltaNormal), 0.0f, 1.0f);
-		}
-
 		Solver.InitManifoldPoint(
 			SolverPointIndex,
 			Dt,
@@ -259,10 +314,10 @@ namespace Chaos
 			WorldContactDeltaTangentU,
 			WorldContactDeltaTangentV,
 			WorldContactTargetVelocityNormal,
-			SplitImpulseFraction,
 			ManifoldPoint.Flags.bDisablePositionSolve,
 			ManifoldPoint.Flags.bDisableVelocitySolve,
-			ManifoldPoint.Flags.bDisableFriction
+			ManifoldPoint.Flags.bDisableFriction,
+			SolverSettings.bUseSplitImpulse
 			);
 	}
 
@@ -480,6 +535,7 @@ namespace Chaos
 
 	void FPBDCollisionContainerSolver::PrepareSolverBuffer()
 	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(Chaos_Collision_PrepareSolverBuffer); // diagnostic scope
 		NumCollisionSolverManifoldPoints = 0;
 		MaxCollisionSolverManifoldPoints = 0;
 		NumCollisionSolvers = 0;
@@ -492,6 +548,13 @@ namespace Chaos
 		// Count the manifold points
 		// @todo(chaos): can we avoid this?
 		const int32 ManifoldPointLimit = CVars::Chaos_Collision_MaxSolverManifoldPoints;
+		bFastBodyBindingThisStep = CVars::bChaosSolverFastBodyBinding;	// One read per step
+		if (bFastBodyBindingThisStep)
+		{
+			// fast body binding: the same count, prefetched, keeping each constraint's budget and particles for AddBodies
+			CountSolverManifoldPointsFast(ManifoldPointLimit);
+		}
+		else
 		for (int32 ConstraintIndex = 0; ConstraintIndex < CollisionConstraints.Num(); ++ConstraintIndex)
 		{
 			const int32 MaxManifoldPoints = CalculateConstraintMaxManifoldPoints(GetConstraint(ConstraintIndex));
@@ -516,6 +579,7 @@ namespace Chaos
 			return;
 		}
 
+		TRACE_CPUPROFILER_EVENT_SCOPE(Chaos_Collision_AllocSolvers); // diagnostic scope
 		// Resize the scratch buffer (up to 25% slack - see CalculateCollisionBufferGrowSize)
 		constexpr size_t AlignedSolverSize = Align(sizeof(Private::FPBDCollisionSolver), alignof(Private::FPBDCollisionSolver));
 		constexpr size_t AlignedPointSize = Align(sizeof(Private::FPBDCollisionSolverManifoldPoint), alignof(Private::FPBDCollisionSolverManifoldPoint));
@@ -533,8 +597,53 @@ namespace Chaos
 		}
 
 		// Allocate scratch space for the collision solvers and manifold points
-		CollisionSolvers = Scratch.AllocArray<Private::FPBDCollisionSolver>(NumCollisionSolvers);
-		CollisionSolverManifoldPoints = Scratch.AllocArray<Private::FPBDCollisionSolverManifoldPoint>(MaxCollisionSolverManifoldPoints);
+		if (CVars::ChaosSolverCollisionScratchUninitialized > 0)
+		{
+			// unconstructed solver scratch: no construction. The solvers' constructor is empty; each point is fully written by InitManifoldPoint and
+			// UpdateMass before any read (the *Angular* fields of a non-dynamic body are never read: every use is under IsDynamic()), and
+			// AddBodies resets every solver and binds its bodies below. Slots at or past NumManifoldPoints are never read. The sentinel and
+			// the out-of-memory checks below are unchanged.
+			CollisionSolvers = Scratch.AllocArrayUninitialized<Private::FPBDCollisionSolver>(NumCollisionSolvers);
+			CollisionSolverManifoldPoints = Scratch.AllocArrayUninitialized<Private::FPBDCollisionSolverManifoldPoint>(MaxCollisionSolverManifoldPoints);
+		}
+		else if (bFastBodyBindingThisStep && (CVars::ChaosSolverParallelBodyBindingMin > 0) && (NumCollisionSolvers >= CVars::ChaosSolverParallelBodyBindingMin))
+		{
+			// parallel particle reads: the same default-constructed solvers and points as AllocArray, constructed in parallel chunks.
+			CollisionSolvers = Scratch.AllocArrayUninitialized<Private::FPBDCollisionSolver>(NumCollisionSolvers);
+			CollisionSolverManifoldPoints = Scratch.AllocArrayUninitialized<Private::FPBDCollisionSolverManifoldPoint>(MaxCollisionSolverManifoldPoints);
+			if ((CollisionSolvers != nullptr) && (CollisionSolverManifoldPoints != nullptr))
+			{
+				constexpr int32 SolverChunk = 256;
+				constexpr int32 PointChunk = 1024;
+				const int32 NumSolverChunks = FMath::DivideAndRoundUp(NumCollisionSolvers, SolverChunk);
+				const int32 NumPointChunks = FMath::DivideAndRoundUp(MaxCollisionSolverManifoldPoints, PointChunk);
+				PhysicsParallelFor(NumSolverChunks + NumPointChunks, [this, NumSolverChunks](const int32 Chunk)
+				{
+					if (Chunk < NumSolverChunks)
+					{
+						const int32 End = FMath::Min(NumCollisionSolvers, (Chunk + 1) * SolverChunk);
+						for (int32 Index = Chunk * SolverChunk; Index < End; ++Index)
+						{
+							new(&CollisionSolvers[Index]) Private::FPBDCollisionSolver();
+						}
+					}
+					else
+					{
+						const int32 PointChunkIndex = Chunk - NumSolverChunks;
+						const int32 End = FMath::Min(MaxCollisionSolverManifoldPoints, (PointChunkIndex + 1) * PointChunk);
+						for (int32 Index = PointChunkIndex * PointChunk; Index < End; ++Index)
+						{
+							new(&CollisionSolverManifoldPoints[Index]) Private::FPBDCollisionSolverManifoldPoint();
+						}
+					}
+				});
+			}
+		}
+		else
+		{
+			CollisionSolvers = Scratch.AllocArray<Private::FPBDCollisionSolver>(NumCollisionSolvers);
+			CollisionSolverManifoldPoints = Scratch.AllocArray<Private::FPBDCollisionSolverManifoldPoint>(MaxCollisionSolverManifoldPoints);
+		}
 
 		// We should never see these errors if the size calculations are correct, but being extra careful...
 		if ((CollisionSolvers == nullptr) || (CollisionSolverManifoldPoints == nullptr))
@@ -546,6 +655,97 @@ namespace Chaos
 			CollisionSolvers = nullptr;
 			CollisionSolverManifoldPoints = nullptr;
 			return;
+		}
+	}
+
+	void FPBDCollisionContainerSolver::CountSolverManifoldPointsFast(const int32 ManifoldPointLimit)
+	{
+		// fast body binding (p.Chaos.Solver.FastBodyBinding): identical to the counting loop in PrepareSolverBuffer (same limit
+		// test, same NumCollisionSolvers and MaxCollisionSolverManifoldPoints), with the constraints prefetched a few ahead and each
+		// constraint's point budget and particle handles kept, so AddBodies never dereferences a constraint again.
+		const int32 NumConstraints = CollisionConstraints.Num();
+		FastPointCounts.SetNumUninitialized(NumConstraints, EAllowShrinking::No);
+		FastParticles.SetNumUninitialized(2 * NumConstraints, EAllowShrinking::No);
+
+		if ((ManifoldPointLimit < 0) && (CVars::ChaosSolverParallelPrepare > 0) && (NumConstraints >= FMath::Max(1, CVars::ChaosSolverParallelPrepareMin)))
+		{
+			// parallel prepare: without a point limit nothing is dropped, so the walk is per constraint (its budget and particles in
+			// its own slots) and the total is an integer sum of the chunk sums (exact in any order). With a limit the serial walk below
+			// finds the first constraint past it.
+			TRACE_CPUPROFILER_EVENT_SCOPE(Chaos_Collision_CountPointsParallel);
+			constexpr int32 CountChunk = 512;
+			const int32 NumChunks = FMath::DivideAndRoundUp(NumConstraints, CountChunk);
+			PrepareChunkCounts.SetNumUninitialized(NumChunks, EAllowShrinking::No);
+			PhysicsParallelFor(NumChunks, [this, NumConstraints](const int32 Chunk)
+			{
+				const int32 Begin = Chunk * CountChunk;
+				const int32 End = FMath::Min(NumConstraints, Begin + CountChunk);
+				constexpr int32 ChunkPrefetch = 4;
+				for (int32 PrefetchIndex = Begin; (PrefetchIndex < Begin + ChunkPrefetch) && (PrefetchIndex < End); ++PrefetchIndex)
+				{
+					FPlatformMisc::PrefetchBlock(CollisionConstraints[PrefetchIndex], sizeof(FPBDCollisionConstraint));
+				}
+				int32 ChunkPoints = 0;
+				for (int32 ConstraintIndex = Begin; ConstraintIndex < End; ++ConstraintIndex)
+				{
+					if (ConstraintIndex + ChunkPrefetch < End)
+					{
+						FPlatformMisc::PrefetchBlock(CollisionConstraints[ConstraintIndex + ChunkPrefetch], sizeof(FPBDCollisionConstraint));
+					}
+					FPBDCollisionConstraint* Constraint = CollisionConstraints[ConstraintIndex];
+					const int32 MaxManifoldPoints = CalculateConstraintMaxManifoldPoints(Constraint);
+					ChunkPoints += MaxManifoldPoints;
+					FastPointCounts[ConstraintIndex] = MaxManifoldPoints;
+					FGeometryParticleHandle* Particle0 = Constraint->GetParticle0();
+					FGeometryParticleHandle* Particle1 = Constraint->GetParticle1();
+					FastParticles[2 * ConstraintIndex] = Particle0;
+					FastParticles[2 * ConstraintIndex + 1] = Particle1;
+					FPlatformMisc::Prefetch(Particle0);
+					FPlatformMisc::Prefetch(Particle1);
+				}
+				PrepareChunkCounts[Chunk] = ChunkPoints;
+			});
+			for (int32 Chunk = 0; Chunk < NumChunks; ++Chunk)
+			{
+				MaxCollisionSolverManifoldPoints += PrepareChunkCounts[Chunk];
+			}
+			return;
+		}
+
+		constexpr int32 PrefetchCount = 4;
+		for (int32 PrefetchIndex = 0; (PrefetchIndex < PrefetchCount) && (PrefetchIndex < NumConstraints); ++PrefetchIndex)
+		{
+			FPlatformMisc::PrefetchBlock(CollisionConstraints[PrefetchIndex], sizeof(FPBDCollisionConstraint));
+		}
+
+		for (int32 ConstraintIndex = 0; ConstraintIndex < NumConstraints; ++ConstraintIndex)
+		{
+			if (ConstraintIndex + PrefetchCount < NumConstraints)
+			{
+				FPlatformMisc::PrefetchBlock(CollisionConstraints[ConstraintIndex + PrefetchCount], sizeof(FPBDCollisionConstraint));
+			}
+
+			FPBDCollisionConstraint* Constraint = CollisionConstraints[ConstraintIndex];
+			const int32 MaxManifoldPoints = CalculateConstraintMaxManifoldPoints(Constraint);
+
+			// Same rule as PrepareSolverBuffer: drop this and the remaining constraints past the tunable maximum
+			if ((ManifoldPointLimit >= 0) && (MaxCollisionSolverManifoldPoints + MaxManifoldPoints > ManifoldPointLimit))
+			{
+				UE_LOGF(LogChaos, Error, "FPBDCollisionContainerSolver: exceeded solver manifold point limit %d at constraint %d of %d. This and remaining constraints will not be solved", ManifoldPointLimit, ConstraintIndex, CollisionConstraints.Num());
+				NumCollisionSolvers = ConstraintIndex;
+				break;
+			}
+
+			MaxCollisionSolverManifoldPoints += MaxManifoldPoints;
+			FastPointCounts[ConstraintIndex] = MaxManifoldPoints;
+
+			FGeometryParticleHandle* Particle0 = Constraint->GetParticle0();
+			FGeometryParticleHandle* Particle1 = Constraint->GetParticle1();
+			FastParticles[2 * ConstraintIndex] = Particle0;
+			FastParticles[2 * ConstraintIndex + 1] = Particle1;
+			// The handles are read by FindOrAdd in AddBodies (SolverBodyIndex, IsDynamic, UniqueIdx)
+			FPlatformMisc::Prefetch(Particle0);
+			FPlatformMisc::Prefetch(Particle1);
 		}
 	}
 
@@ -564,6 +764,52 @@ namespace Chaos
 
 	void FPBDCollisionContainerSolver::AddConstraints(const TArrayView<Private::FPBDIslandConstraint*>& IslandConstraints)
 	{
+		const int32 NumIslandConstraints = IslandConstraints.Num();
+		if ((CVars::ChaosSolverParallelPrepare > 0) && (NumIslandConstraints >= FMath::Max(1, CVars::ChaosSolverParallelPrepareMin)))
+		{
+			// parallel prepare: the same filter per chunk, each chunk's kept constraints written in order at the start of the chunk's
+			// own range, then the chunks' runs moved down in chunk order: the same constraints in the same order as the loop below.
+			TRACE_CPUPROFILER_EVENT_SCOPE(Chaos_Collision_AddConstraintsParallel);
+			constexpr int32 FilterChunk = 512;
+			const int32 NumChunks = FMath::DivideAndRoundUp(NumIslandConstraints, FilterChunk);
+			const int32 Base = CollisionConstraints.Num();
+			CollisionConstraints.SetNumUninitialized(Base + NumIslandConstraints, EAllowShrinking::No);
+			PrepareChunkCounts.SetNumUninitialized(NumChunks, EAllowShrinking::No);
+			PhysicsParallelFor(NumChunks, [this, &IslandConstraints, NumIslandConstraints, Base](const int32 Chunk)
+			{
+				const int32 Begin = Chunk * FilterChunk;
+				const int32 End = FMath::Min(NumIslandConstraints, Begin + FilterChunk);
+				int32 Write = Base + Begin;
+				for (int32 Index = Begin; Index < End; ++Index)
+				{
+					Private::FPBDIslandConstraint* IslandConstraint = IslandConstraints[Index];
+					ensureMsgf(IslandConstraint->IsSleeping() == IslandConstraint->GetConstraint()->IsSleeping(),
+						TEXT("Mismatch in constraint sleep state. Particle 0: %s, Particle 1: %s."),
+						*(IslandConstraint->GetConstraint()->GetConstrainedParticles()[0]->GetDebugName()),
+						*(IslandConstraint->GetConstraint()->GetConstrainedParticles()[1]->GetDebugName()));
+					if (!IslandConstraint->IsSleeping())
+					{
+						FConstraintHandle* Constraint = IslandConstraint->GetConstraint();
+						CollisionConstraints[Write++] = &Constraint->AsUnsafe<FPBDCollisionConstraintHandle>()->GetContact();
+					}
+				}
+				PrepareChunkCounts[Chunk] = Write - (Base + Begin);
+			});
+			int32 Out = Base + PrepareChunkCounts[0];
+			for (int32 Chunk = 1; Chunk < NumChunks; ++Chunk)
+			{
+				const int32 Count = PrepareChunkCounts[Chunk];
+				const int32 From = Base + Chunk * FilterChunk;
+				if ((Count > 0) && (Out != From))
+				{
+					FMemory::Memmove(CollisionConstraints.GetData() + Out, CollisionConstraints.GetData() + From, Count * sizeof(FPBDCollisionConstraint*));
+				}
+				Out += Count;
+			}
+			CollisionConstraints.SetNum(Out, EAllowShrinking::No);
+			return;
+		}
+
 		for (Private::FPBDIslandConstraint* IslandConstraint : IslandConstraints)
 		{
 			// Validate the constraint sleep state matches between the FPBDIslandConstraint and FConstraintHandle
@@ -593,12 +839,84 @@ namespace Chaos
 
 	bool FPBDCollisionContainerSolver::SortConstraintsByPartitionIndex(const TArray<int32>& PartitionIndices, const TArray<int32>& PrefixSum)
 	{
+		const int32 NumConstraints = CollisionConstraints.Num();
+		const int32 NumPartitions = PrefixSum.Num();
+		if ((CVars::ChaosSolverParallelPrepare > 0) && (NumConstraints >= FMath::Max(1, CVars::ChaosSolverParallelPrepareMin)) && (NumPartitions > 0) && (NumPartitions <= 64))
+		{
+			// parallel prepare: the same stable counting sort. Element i of partition p goes to PrefixSum[p] plus the number of
+			// partition-p elements before it, which is the serial cursor's value; here that count is the chunk's start for p (the
+			// partition-p counts of the earlier chunks) plus the elements before i in its own chunk.
+			TRACE_CPUPROFILER_EVENT_SCOPE(Chaos_Collision_PartitionScatterParallel);
+			check(PartitionIndices.Num() == NumConstraints);
+			constexpr int32 SortChunk = 1024;
+			const int32 NumChunks = FMath::DivideAndRoundUp(NumConstraints, SortChunk);
+			PrepareChunkCounts.SetNumUninitialized(NumChunks * NumPartitions, EAllowShrinking::No);
+			PhysicsParallelFor(NumChunks, [this, &PartitionIndices, NumConstraints, NumPartitions](const int32 Chunk)
+			{
+				int32* Row = PrepareChunkCounts.GetData() + Chunk * NumPartitions;
+				for (int32 Partition = 0; Partition < NumPartitions; ++Partition)
+				{
+					Row[Partition] = 0;
+				}
+				const int32 End = FMath::Min(NumConstraints, (Chunk + 1) * SortChunk);
+				for (int32 Index = Chunk * SortChunk; Index < End; ++Index)
+				{
+					checkSlow(PartitionIndices[Index] >= 0 && PartitionIndices[Index] < NumPartitions);
+					++Row[PartitionIndices[Index]];
+				}
+			});
+			for (int32 Partition = 0; Partition < NumPartitions; ++Partition)
+			{
+				int32 Cursor = PrefixSum[Partition];
+				for (int32 Chunk = 0; Chunk < NumChunks; ++Chunk)
+				{
+					int32& Entry = PrepareChunkCounts[Chunk * NumPartitions + Partition];
+					const int32 Count = Entry;
+					Entry = Cursor;
+					Cursor += Count;
+				}
+			}
+			PrepareSortScratch.SetNumUninitialized(NumConstraints, EAllowShrinking::No);
+			PhysicsParallelFor(NumChunks, [this, &PartitionIndices, NumConstraints, NumPartitions](const int32 Chunk)
+			{
+				int32* Row = PrepareChunkCounts.GetData() + Chunk * NumPartitions;
+				const int32 End = FMath::Min(NumConstraints, (Chunk + 1) * SortChunk);
+				for (int32 Index = Chunk * SortChunk; Index < End; ++Index)
+				{
+					checkSlow(PartitionIndices[Index] >= 0 && PartitionIndices[Index] < NumPartitions);
+					PrepareSortScratch[Row[PartitionIndices[Index]]++] = CollisionConstraints[Index];
+				}
+			});
+			Swap(CollisionConstraints, PrepareSortScratch);
+			return true;
+		}
+
 		Private::SortArrayByPartitionIndex(CollisionConstraints, PartitionIndices, PrefixSum);
 		return true;
 	}
 
 	void FPBDCollisionContainerSolver::GetAllConstrainedParticles(TArray<const FGeometryParticleHandle*>& ParticleHandles) const
 	{
+		const int32 NumConstraints = CollisionConstraints.Num();
+		if ((CVars::ChaosSolverParallelPrepare > 0) && (NumConstraints >= FMath::Max(1, CVars::ChaosSolverParallelPrepareMin)))
+		{
+			// parallel prepare: the same two entries per constraint, each written in its own slots by parallel chunks
+			TRACE_CPUPROFILER_EVENT_SCOPE(Chaos_Collision_ConstrainedParticlesParallel);
+			ParticleHandles.SetNumUninitialized(2 * NumConstraints, EAllowShrinking::No);
+			constexpr int32 ReadChunk = 512;
+			PhysicsParallelFor(FMath::DivideAndRoundUp(NumConstraints, ReadChunk), [this, &ParticleHandles, NumConstraints](const int32 Chunk)
+			{
+				const int32 End = FMath::Min(NumConstraints, (Chunk + 1) * ReadChunk);
+				for (int32 Index = Chunk * ReadChunk; Index < End; ++Index)
+				{
+					const FPBDCollisionConstraint* Constraint = CollisionConstraints[Index];
+					ParticleHandles[2 * Index] = Constraint->GetParticle0();
+					ParticleHandles[2 * Index + 1] = Constraint->GetParticle1();
+				}
+			});
+			return;
+		}
+
 		ParticleHandles.Reset();
 		ParticleHandles.Reserve(CollisionConstraints.Num() * 2);
 
@@ -616,6 +934,60 @@ namespace Chaos
 
 		if (CollisionSolverManifoldPoints == nullptr)
 		{
+			return;
+		}
+
+		if (bFastBodyBindingThisStep && (CVars::ChaosSolverParallelBodyBindingMin > 0) && (NumSolvers() >= CVars::ChaosSolverParallelBodyBindingMin))
+		{
+			// parallel body binding: the same bodies in the same FindOrAdd order (FindOrAddBatch), then each solver's own setup in
+			// parallel from a serial prefix of the point budgets.
+			TRACE_CPUPROFILER_EVENT_SCOPE(Chaos_Collision_BindBatch); // diagnostic scope
+			const int32 NumBound = NumSolvers();
+			SolverBodyContainer.FindOrAddBatch(TArrayView<FGeometryParticleHandle* const>(FastParticles.GetData(), 2 * NumBound), FastBodies);
+			FastPointOffsets.SetNumUninitialized(NumBound, EAllowShrinking::No);
+			int32 PointOffset = NumCollisionSolverManifoldPoints;
+			for (int32 ConstraintIndex = 0; ConstraintIndex < NumBound; ++ConstraintIndex)
+			{
+				FastPointOffsets[ConstraintIndex] = PointOffset;
+				PointOffset += FastPointCounts[ConstraintIndex];
+			}
+			check(PointOffset <= MaxCollisionSolverManifoldPoints);
+			constexpr int32 SetupChunk = 256;
+			PhysicsParallelFor(FMath::DivideAndRoundUp(NumBound, SetupChunk), [this, NumBound](const int32 ChunkIndex)
+			{
+				const int32 End = FMath::Min(NumBound, (ChunkIndex + 1) * SetupChunk);
+				for (int32 ConstraintIndex = ChunkIndex * SetupChunk; ConstraintIndex < End; ++ConstraintIndex)
+				{
+					Private::FPBDCollisionSolver& CollisionSolver = GetSolver(ConstraintIndex);
+					CollisionSolver.Reset(&CollisionSolverManifoldPoints[FastPointOffsets[ConstraintIndex]], FastPointCounts[ConstraintIndex]);
+					CollisionSolver.SetSolverBodies(*FastBodies[2 * ConstraintIndex], *FastBodies[2 * ConstraintIndex + 1]);
+				}
+			});
+			NumCollisionSolverManifoldPoints = PointOffset;
+			return;
+		}
+
+		if (bFastBodyBindingThisStep)
+		{
+			// fast body binding: the same operations in the same order as the loop below (so the same FindOrAdd sequence, body
+			// indices and solver data), from the budgets and particles the count walk kept; the constraints are not touched again.
+			for (int32 ConstraintIndex = 0, ConstraintEndIndex = NumSolvers(); ConstraintIndex < ConstraintEndIndex; ++ConstraintIndex)
+			{
+				Private::FPBDCollisionSolver& CollisionSolver = GetSolver(ConstraintIndex);
+
+				FSolverBody* Body0 = SolverBodyContainer.FindOrAdd(FastParticles[2 * ConstraintIndex]);
+				FSolverBody* Body1 = SolverBodyContainer.FindOrAdd(FastParticles[2 * ConstraintIndex + 1]);
+				check(Body0 != nullptr);
+				check(Body1 != nullptr);
+
+				const int32 ConstraintManifoldPointMax = FastPointCounts[ConstraintIndex];
+				check(NumCollisionSolverManifoldPoints + ConstraintManifoldPointMax <= MaxCollisionSolverManifoldPoints);
+
+				CollisionSolver.Reset(&CollisionSolverManifoldPoints[NumCollisionSolverManifoldPoints], ConstraintManifoldPointMax);
+				CollisionSolver.SetSolverBodies(*Body0, *Body1);
+
+				NumCollisionSolverManifoldPoints += ConstraintManifoldPointMax;
+			}
 			return;
 		}
 
@@ -808,6 +1180,19 @@ namespace Chaos
 		ApplyShockPropagation(ShockPropagation, BeginIndex, EndIndex);
 	}
 
+	// solver body prefetch: the two solver bodies of CollisionSolvers[Index] into the cache (a hint; no effect on results).
+	static FORCEINLINE void PrefetchCollisionSolverBodies(const Private::FPBDCollisionSolver& Solver)
+	{
+		if (Solver.SolverBody0().IsValid())
+		{
+			FPlatformMisc::PrefetchBlock(&Solver.SolverBody0().SolverBody(), sizeof(FSolverBody));
+		}
+		if (Solver.SolverBody1().IsValid())
+		{
+			FPlatformMisc::PrefetchBlock(&Solver.SolverBody1().SolverBody(), sizeof(FSolverBody));
+		}
+	}
+
 	void FPBDCollisionContainerSolver::SolvePositionImpl(const FReal InDt, const int32 It, const int32 NumIts, const int32 ConstraintBeginIndex, const int32 ConstraintEndIndex, const FPBDCollisionSolverSettings& SolverSettings)
 	{
 		SCOPE_CYCLE_COUNTER(STAT_Collisions_Apply);
@@ -852,7 +1237,38 @@ namespace Chaos
 		const FSolverReal MaxPushOut = FSolverReal(0);	// Now handled in UpdateCollisionSolverContactPointFromConstraint
 
 		// Apply the position correction
-		if (bApplyStaticFriction)
+		const int32 Ahead = CVars::ChaosSolverSweepPrefetch;
+		if (Ahead > 0)
+		{
+			// solver body prefetch: the same loops with the bodies of the solver Ahead positions on prefetched
+			for (int32 SolverIndex = BeginIndex; (SolverIndex < BeginIndex + Ahead) && (SolverIndex < EndIndex); ++SolverIndex)
+			{
+				PrefetchCollisionSolverBodies(CollisionSolvers[SolverIndex]);
+			}
+			if (bApplyStaticFriction)
+			{
+				for (int32 SolverIndex = BeginIndex; SolverIndex < EndIndex; ++SolverIndex)
+				{
+					if (SolverIndex + Ahead < EndIndex)
+					{
+						PrefetchCollisionSolverBodies(CollisionSolvers[SolverIndex + Ahead]);
+					}
+					CollisionSolvers[SolverIndex].SolvePositionWithFriction(Dt, MaxPushOut);
+				}
+			}
+			else
+			{
+				for (int32 SolverIndex = BeginIndex; SolverIndex < EndIndex; ++SolverIndex)
+				{
+					if (SolverIndex + Ahead < EndIndex)
+					{
+						PrefetchCollisionSolverBodies(CollisionSolvers[SolverIndex + Ahead]);
+					}
+					CollisionSolvers[SolverIndex].SolvePositionNoFriction(Dt, MaxPushOut);
+				}
+			}
+		}
+		else if (bApplyStaticFriction)
 		{
 			for (int32 SolverIndex = BeginIndex; SolverIndex < EndIndex; ++SolverIndex)
 			{
@@ -899,9 +1315,29 @@ namespace Chaos
 		const FSolverReal Dt = FSolverReal(InDt);
 		const bool bApplyDynamicFriction = (It >= NumIts - SolverSettings.NumVelocityFrictionIterations);
 
-		for (int32 SolverIndex = BeginIndex; SolverIndex < EndIndex; ++SolverIndex)
+		const int32 Ahead = CVars::ChaosSolverSweepPrefetch;
+		if (Ahead > 0)
 		{
-			CollisionSolvers[SolverIndex].SolveVelocity(Dt, bApplyDynamicFriction);
+			// solver body prefetch: the same loop with the bodies of the solver Ahead positions on prefetched
+			for (int32 SolverIndex = BeginIndex; (SolverIndex < BeginIndex + Ahead) && (SolverIndex < EndIndex); ++SolverIndex)
+			{
+				PrefetchCollisionSolverBodies(CollisionSolvers[SolverIndex]);
+			}
+			for (int32 SolverIndex = BeginIndex; SolverIndex < EndIndex; ++SolverIndex)
+			{
+				if (SolverIndex + Ahead < EndIndex)
+				{
+					PrefetchCollisionSolverBodies(CollisionSolvers[SolverIndex + Ahead]);
+				}
+				CollisionSolvers[SolverIndex].SolveVelocity(Dt, bApplyDynamicFriction);
+			}
+		}
+		else
+		{
+			for (int32 SolverIndex = BeginIndex; SolverIndex < EndIndex; ++SolverIndex)
+			{
+				CollisionSolvers[SolverIndex].SolveVelocity(Dt, bApplyDynamicFriction);
+			}
 		}
 	}
 

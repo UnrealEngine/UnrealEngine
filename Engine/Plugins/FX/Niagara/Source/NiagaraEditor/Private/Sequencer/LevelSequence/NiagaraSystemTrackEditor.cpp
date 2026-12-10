@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "NiagaraSystemTrackEditor.h"
 
@@ -255,7 +256,7 @@ void FNiagaraSystemTrackEditor::AddDefaultSystemTracks(const AActor& SourceActor
 				SpawnSection->SetRange(TRange<FFrameNumber>(
 					SpawnSectionStartTime.RoundToFrame(),
 					(SpawnSectionStartTime + SpawnSectionDuration).RoundToFrame()));
-				NiagaraSystemTrack->AddSection(*SpawnSection);
+				NiagaraSystemTrack->UMovieSceneTrack::AddSection(*SpawnSection);
 			}
 		}
 	}
@@ -309,7 +310,7 @@ void FNiagaraSystemTrackEditor::AddNiagaraSystemTrack(TArray<FGuid> ObjectBindin
 			SpawnSection->SetRange(TRange<FFrameNumber>(
 				SpawnSectionStartTime.RoundToFrame(),
 				(SpawnSectionStartTime + SpawnSectionDuration).RoundToFrame()));
-			NiagaraSystemTrack->AddSection(*SpawnSection);
+			NiagaraSystemTrack->UMovieSceneTrack::AddSection(*SpawnSection);
 		}
 	}
 		
@@ -341,7 +342,7 @@ void FNiagaraSystemTrackEditor::AddNiagaraParameterTrack(TArray<FGuid> ObjectBin
 			UMovieSceneSection* ParameterSection = ParameterTrack->CreateNewSection();
 			ParameterTrack->SetSectionChannelDefaults(ParameterSection, DefaultValueData);
 			ParameterSection->SetRange(TRange<FFrameNumber>::All());
-			ParameterTrack->AddSection(*ParameterSection);
+			ParameterTrack->UMovieSceneTrack::AddSection(*ParameterSection);
 		}
 
 		GetSequencer()->NotifyMovieSceneDataChanged(EMovieSceneDataChangeType::MovieSceneStructureItemAdded);

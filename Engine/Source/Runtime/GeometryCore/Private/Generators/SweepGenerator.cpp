@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Generators/SweepGenerator.h"
 
@@ -10,7 +11,7 @@
 
 using namespace UE::Geometry;
 
-void FSweepGeneratorBase::ConstructMeshTopology(const FPolygon2d& CrossSection,
+bool FSweepGeneratorBase::ConstructMeshTopology(const FPolygon2d& CrossSection,
 	const TArrayView<const int32>& UVSections,
 	const TArrayView<const int32>& NormalSections,
 	const TArrayView<const int32>& SharpNormalsAlongLength,
@@ -116,12 +117,14 @@ void FSweepGeneratorBase::ConstructMeshTopology(const FPolygon2d& CrossSection,
 		}
 	}
 
-	int32 NumVerts = XVerts * NumCrossSections - (bLoop ? XVerts : 0);
-	int32 NumNormals = NumCrossSections > 1 ? (XNormals * NumCrossSections - (bLoop ? XNormals : 0)) : 0;
-	NumNormals += XNormals * SharpNormalsAlongLength.Num();
-	int32 NumUVs = NumCrossSections > 1 ? XUVs * NumCrossSections : 0;
-	int32 NumPolygons = (NumCrossSections - 1) * XSegments;
-	int32 NumTriangles = NumPolygons * 2;
+	// Compute the buffer sizes in int64: large cross section x path counts can exceed int32,
+	// and a wrapped size would fail the buffer range checks on the first write.
+	int64 NumVerts64 = (int64)XVerts * NumCrossSections - (bLoop ? XVerts : 0);
+	int64 NumNormals64 = NumCrossSections > 1 ? ((int64)XNormals * NumCrossSections - (bLoop ? XNormals : 0)) : 0;
+	NumNormals64 += (int64)XNormals * SharpNormalsAlongLength.Num();
+	int64 NumUVs64 = NumCrossSections > 1 ? (int64)XUVs * NumCrossSections : 0;
+	int64 NumPolygons64 = (int64)(NumCrossSections - 1) * XSegments;
+	int64 NumTriangles64 = NumPolygons64 * 2;
 
 	TArray<FIndex3i> OutTriangles;
 
@@ -132,26 +135,27 @@ void FSweepGeneratorBase::ConstructMeshTopology(const FPolygon2d& CrossSection,
 	{
 		for (int32 CapIdx = 0; !bLoop && CapIdx < 2; CapIdx++)
 		{
-			CapVertStart[CapIdx] = NumVerts;
-			CapNormalStart[CapIdx] = NumNormals;
-			CapUVStart[CapIdx] = NumUVs;
-			CapTriangleStart[CapIdx] = NumTriangles;
-			CapPolygonStart[CapIdx] = NumPolygons;
+			// Cap starts are bounded by the final totals, validated below before narrowing
+			CapVertStart[CapIdx] = (int32)NumVerts64;
+			CapNormalStart[CapIdx] = (int32)NumNormals64;
+			CapUVStart[CapIdx] = (int32)NumUVs64;
+			CapTriangleStart[CapIdx] = (int32)NumTriangles64;
+			CapPolygonStart[CapIdx] = (int32)NumPolygons64;
 
 			if (Caps[CapIdx] == ECapType::FlatTriangulation)
 			{
-				NumTriangles += XVerts - 2;
-				NumPolygons++;
-				NumUVs += XVerts;
-				NumNormals += XVerts;
+				NumTriangles64 += XVerts - 2;
+				NumPolygons64++;
+				NumUVs64 += XVerts;
+				NumNormals64 += XVerts;
 			}
 			else if (Caps[CapIdx] == ECapType::FlatMidpointFan)
 			{
-				NumTriangles += XSegments;
-				NumPolygons++;
-				NumUVs += XVerts + 1;
-				NumNormals += XVerts + 1;
-				NumVerts += 1;
+				NumTriangles64 += XSegments;
+				NumPolygons64++;
+				NumUVs64 += XVerts + 1;
+				NumNormals64 += XVerts + 1;
+				NumVerts64 += 1;
 			}
 			// TODO: support more cap type; e.g.:
 			//else if (Caps[CapIdx] == ECapType::Cone)
@@ -164,6 +168,19 @@ void FSweepGeneratorBase::ConstructMeshTopology(const FPolygon2d& CrossSection,
 			//}
 		}
 	}
+
+	if (NumVerts64 > MAX_int32 || NumTriangles64 > MAX_int32 || NumUVs64 > MAX_int32 || NumNormals64 > MAX_int32)
+	{
+		// Reset rather than SetBufferSizes(0,...), which leaves existing buffers untouched
+		Reset();
+		return false;
+	}
+
+	const int32 NumVerts = (int32)NumVerts64;
+	const int32 NumNormals = (int32)NumNormals64;
+	const int32 NumUVs = (int32)NumUVs64;
+	const int32 NumPolygons = (int32)NumPolygons64;
+	const int32 NumTriangles = (int32)NumTriangles64;
 
 	SetBufferSizes(NumVerts, NumTriangles, NumUVs, NumNormals);
 
@@ -376,6 +393,8 @@ void FSweepGeneratorBase::ConstructMeshTopology(const FPolygon2d& CrossSection,
 			}
 		}
 	}
+
+	return true;
 }
 
 float FVerticalCylinderGeneratorBase::ComputeSegLengths(const TArrayView<float>& Radii, const TArrayView<float>& Heights, TArray<float>& AlongPercents)
@@ -423,7 +442,10 @@ bool FVerticalCylinderGeneratorBase::GenerateVerticalCircleSweep(const TArrayVie
 	TArray<float> AlongPercents;
 	float LenAlong = ComputeSegLengths(Radii, Heights, AlongPercents);
 
-	ConstructMeshTopology(X, {}, {}, SharpNormalsAlongLength, false, {}, NumX, false, Caps, FVector2f(1, 1), FVector2f(.5f, .5f), FVector2f(.5f, .5f));
+	if (!ConstructMeshTopology(X, {}, {}, SharpNormalsAlongLength, false, {}, NumX, false, Caps, FVector2f(1, 1), FVector2f(.5f, .5f), FVector2f(.5f, .5f)))
+	{
+		return false;
+	}
 
 	TArray<FVector2d> NormalSides; NormalSides.SetNum(NumX - 1);
 	for (int XIdx = 0; XIdx + 1 < NumX; XIdx++)
@@ -627,7 +649,10 @@ FMeshShapeGenerator& FGeneralizedCylinderGenerator::Generate()
 		SectionScale.Y = float(TotalPathArcLength / UnitUVInWorldCoordinates);
 		CapScale.X = CapScale.Y = 1.0f / UnitUVInWorldCoordinates;
 	}
-	ConstructMeshTopology(CrossSection, {}, {}, {}, true, Path, PathNum + (bLoop ? 1 : 0), bLoop, Caps, SectionScale, CapScale, Bounds.Center(), CrossSectionTexCoord, PathTexCoord);
+	if (!ConstructMeshTopology(CrossSection, {}, {}, {}, true, Path, PathNum + (bLoop ? 1 : 0), bLoop, Caps, SectionScale, CapScale, Bounds.Center(), CrossSectionTexCoord, PathTexCoord))
+	{
+		return *this;
+	}
 
 	int XNum = CrossSection.VertexCount();
 	TArray<FVector2d> XNormals; XNormals.SetNum(XNum);

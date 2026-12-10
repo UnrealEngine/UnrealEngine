@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 #include "ChaosFleshGeneratorToolsMenuExtender.h"
 
 #include "FleshGeneratorProperties.h"
@@ -20,7 +21,12 @@ namespace UE::Chaos::FleshGenerator
 	{
 		void SpawnTab(UE::MLDeformer::FMLDeformerEditorToolkit& Toolkit)
 		{
-			TSharedPtr<SDockTab> Tab = Toolkit.GetAssociatedTabManager()->TryInvokeTab(FName(FChaosFleshGeneratorTabSummoner::TabID));
+			const TSharedPtr<FTabManager> TabManager = Toolkit.GetAssociatedTabManager();
+			if (!TabManager)
+			{
+				return;
+			}
+			TSharedPtr<SDockTab> Tab = TabManager->TryInvokeTab(FName(FChaosFleshGeneratorTabSummoner::TabID));
 			if (!Tab.IsValid())
 			{
 				return;

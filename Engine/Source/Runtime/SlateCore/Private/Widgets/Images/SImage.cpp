@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Widgets/Images/SImage.h"
 #include "Rendering/DrawElements.h"
@@ -97,6 +98,15 @@ void SImage::SetImage(TAttribute<const FSlateBrush*> InImage)
 	ImageAttribute.Assign(*this, MoveTemp(InImage));
 }
 
+const FSlateBrush* SImage::GetImage() const
+{
+	return GetImageAttribute().Get();
+}
+
+const FSlateColor& SImage::GetColorAndOpacity() const
+{
+	return GetColorAndOpacityAttribute().Get();
+}
 
 void SImage::InvalidateImage()
 {

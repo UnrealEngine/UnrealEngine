@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -92,11 +93,15 @@ struct FRigVMMemoryStorageStruct : public FInstancedPropertyBag
 	// Returns the index of a property given its name
 	UE_API int32 GetPropertyIndexByName(const FName& InName) const;
 
-	// Returns a property given its index
+	// Returns a property given its index (or nullptr if the index is invalid)
 	const FProperty* GetProperty(int32 InPropertyIndex) const
 	{
 		const TArray<const FProperty*>& Properties = GetProperties();
-		return Properties[InPropertyIndex];
+		if (Properties.IsValidIndex(InPropertyIndex))
+		{
+			return Properties[InPropertyIndex];
+		}
+		return nullptr;
 	}
 
 	// Returns a property given its name (or nullptr if the name wasn't found)
@@ -116,13 +121,15 @@ struct FRigVMMemoryStorageStruct : public FInstancedPropertyBag
 	// Returns true if the property at a given index is a TArray
 	bool IsArray(int32 InPropertyIndex) const
 	{
-		return GetProperty(InPropertyIndex)->IsA<FArrayProperty>();
+		const FProperty* Property = GetProperty(InPropertyIndex);
+		return Property && Property->IsA<FArrayProperty>();
 	}
 
 	// Returns true if the property at a given index is a TMap
 	bool IsMap(int32 InPropertyIndex) const
 	{
-		return GetProperty(InPropertyIndex)->IsA<FMapProperty>();
+		const FProperty* Property = GetProperty(InPropertyIndex);
+		return Property && Property->IsA<FMapProperty>();
 	}
 
 	//---------------------------------------------------------------------------
@@ -177,11 +184,15 @@ struct FRigVMMemoryStorageStruct : public FInstancedPropertyBag
 		return nullptr;
 	}
 
-	// Returns the memory for a property given its index and a matching property path
+	// Returns the memory for a property given its index and a matching property path (or nullptr if the index is invalid)
 	template<typename T>
 	T* GetData(int32 InPropertyIndex, const FRigVMPropertyPath& InPropertyPath)
 	{
 		const FProperty* Property = GetProperty(InPropertyIndex);
+		if (!Property)
+		{
+			return nullptr;
+		}
 		return InPropertyPath.GetData<T>(GetData<uint8>(InPropertyIndex), Property);
 	}
 
@@ -399,6 +410,8 @@ struct FRigVMMemoryStorageStruct : public FInstancedPropertyBag
 protected:
 	ERigVMMemoryType MemoryType = ERigVMMemoryType::Invalid;
 
+	mutable int32 CachedMemoryHash = 0;
+
 	TArray<FRigVMPropertyPathDescription> PropertyPathDescriptions;
 
 	// A cached list of all linked properties (created by RefreshLinkedProperties)
@@ -409,12 +422,11 @@ protected:
 
 	// A list of decriptions for the property paths - used for serialization
 
-	mutable int32 CachedMemoryHash = 0;
-
 	static UE_API const TArray<const FProperty*> EmptyProperties;
 	static UE_API const TArray<FRigVMPropertyPath> EmptyPropertyPaths;
 
 	void ForEachObjectDependency(const TFunction<void(const UObject*)>& InCallBack) const;
+	void ForEachObjectDependency(const FProperty* InProperty, const void* InPropertyMemory, const TFunction<void(const UObject*)>& InCallBack) const;
 
 	UE_API void RefreshLinkedProperties();
 

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -51,6 +52,16 @@ class IRigVMRuntimeAssetInterface
 
 protected:
 	mutable TArray<TWeakObjectPtr<UObject>> ArchetypeInstances;
+
+	// Serializes the accesses to ArchetypeInstances that can overlap: registration in InitializeInstance,
+	// RemoveInstance, MarkInstancesAsGarbage, and the stale-entry cleanup in GetArchetypeInstances.
+	// Instances can be created and bound from worker threads - for example an anim graph node
+	// instantiating a Control Rig - so those run concurrently against this one array.
+	//
+	// This is not a general ownership claim over the array. ArchetypeInstances is protected and reachable
+	// by derived classes and by the friends of this interface and of URigVMRuntimeAsset without going
+	// through any of those functions, so a new access site has to take this lock itself.
+	mutable FTransactionallySafeCriticalSection ArchetypeInstancesMutex;
 
 
 public:
@@ -107,7 +118,8 @@ protected:
 
 	virtual FRigVMGraphFunctionStore* GetRigVMGraphFunctionStore() override { return &GraphFunctionStore; }
 	virtual const FRigVMGraphFunctionStore* GetRigVMGraphFunctionStore() const override { return &GraphFunctionStore; }
-
+		
+	UE_API virtual void PreSave(FObjectPreSaveContext SaveContext) override;
 	UE_API virtual void PostLoad() override;
 	UE_API virtual void PreDuplicate(FObjectDuplicationParameters& DupParams) override;
 	UE_API virtual void PostDuplicate(bool bDuplicateForPIE) override;
@@ -172,7 +184,9 @@ protected:
 	UE_API virtual void MarkAssetAsModified(FPropertyChangedEvent PropertyChangedEvent = FPropertyChangedEvent(nullptr));
 	UE_API virtual void MarkAssetAsStructurallyModified(bool bSkipDirtyAssetStatus);
 	UE_API virtual const TArray<FString>& GetRequiredPlugins(bool bRefresh = true) const;
+	UE_DEPRECATED(5.8.2, "Please use the override using the bFilterReferences")
 	UE_API virtual void GenerateRequiredPluginsData(FRigVMExtendedExecuteContext& InContext);
+	UE_API virtual void GenerateRequiredPluginsData(bool bFilterSelfReferences);
 	virtual FRigVMPropertyBag* GetVariablesPropertyBag() { return &Variables; }
 	virtual FRigVMDrawContainer& GetDrawContainer() override { return DrawContainer; }
 #if WITH_EDITOR
@@ -242,7 +256,7 @@ protected:
 	UPROPERTY(EditAnywhere, Category = "VM")
 	FRigVMRuntimeSettings RuntimeSettings;
 
-	UPROPERTY()
+	UPROPERTY(EditAnywhere, Category = "Drawing")
 	FRigVMDrawContainer DrawContainer;
 
 	/** Variant information about this asset */

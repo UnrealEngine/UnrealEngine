@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -81,6 +82,11 @@ public:
 		return OnMouseButtonUp(OwnerWidget, MyGeometry, MouseEvent);
 	}
 
+	virtual FReply OnTimeSliderMouseButtonDoubleClick(SWidget& OwnerWidget, const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
+	{
+		return OnMouseButtonDoubleClick(OwnerWidget, MyGeometry, MouseEvent);
+	}
+
 	virtual FReply OnTimeSliderMouseMove(SWidget& OwnerWidget, const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
 	{
 		return OnMouseMove(OwnerWidget, MyGeometry, MouseEvent);
@@ -114,6 +120,9 @@ public:
 	/** Get the current selection range for this controller */
 	SEQUENCERWIDGETS_API virtual TRange<FFrameNumber> GetSelectionRange() const;
 
+	/** Get the current marked frames for this controller, one inclusive frame range per mark or mark range */
+	SEQUENCERWIDGETS_API virtual TArray<TRange<FFrameNumber>> GetMarkedFrameRanges() const;
+
 	/** Get the current time for the Scrub handle which indicates what range is being evaluated. */
 	SEQUENCERWIDGETS_API virtual FFrameTime GetScrubPosition() const;
 
@@ -146,6 +155,18 @@ public:
 	 * @param NewRangeMax		The new upper bound of the clamp range
 	 */
 	SEQUENCERWIDGETS_API virtual void SetClampRange(double NewRangeMin, double NewRangeMax);
+
+	/**
+	 * Rescale the view range to keep the time per pixel scale constant when the hosting widget changes width.
+	 * When the rescaled range falls outside the clamp range, a clamp range expansion is requested first, which the controller may reject.
+	 * A clamp range expansion is not rolled back if the controller rejects the rescaled view range.
+	 * The rescaled range applies through the virtual SetViewRange, which a controller may also reject on its own criteria.
+	 * Does nothing when either width is non finite or below one pixel, when the view or clamp range is unbounded or the view range is empty, or when the rescaled range is not finite.
+	 *
+	 * @param InOldWidth		The previous width of the hosting widget
+	 * @param InNewWidth		The new width of the hosting widget
+	 */
+	SEQUENCERWIDGETS_API void RescaleViewRange(const double InOldWidth, const double InNewWidth);
 
 	/**
 	 * Set a new playback range based on a min, max

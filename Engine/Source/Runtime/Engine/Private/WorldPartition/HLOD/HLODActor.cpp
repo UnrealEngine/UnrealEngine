@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "WorldPartition/HLOD/HLODActor.h"
 #include "Engine/Engine.h"
@@ -703,8 +704,60 @@ bool AWorldPartitionHLOD::BuildHLOD(bool bForceBuild)
 	return bBuiltHLOD;
 }
 
+namespace UE::WorldPartitionHLOD::Private
+{
+	// What both a build and its dirty test need to load the source actors
+	static bool CanLoadSourceActors(const AWorldPartitionHLOD& InHLODActor, FText& OutReason)
+	{
+		if (InHLODActor.IsTemplate())
+		{
+			OutReason = FText::Format(NSLOCTEXT("WorldPartitionHLOD", "BuildHLODTemplate", "HLOD actor '{0}' is a template, not an actor of a world."), FText::FromString(InHLODActor.GetActorNameOrLabel()));
+			return false;
+		}
+
+		if (!InHLODActor.GetWorld())
+		{
+			OutReason = FText::Format(NSLOCTEXT("WorldPartitionHLOD", "BuildHLODWithoutWorld", "HLOD actor '{0}' isn't in a world."), FText::FromString(InHLODActor.GetActorNameOrLabel()));
+			return false;
+		}
+
+		if (!InHLODActor.GetSourceActors())
+		{
+			OutReason = FText::Format(NSLOCTEXT("WorldPartitionHLOD", "BuildHLODWithoutSourceActors", "HLOD actor '{0}' has no source actors to build from."), FText::FromString(InHLODActor.GetActorNameOrLabel()));
+			return false;
+		}
+
+		return true;
+	}
+}
+
+bool AWorldPartitionHLOD::CanBuildHLOD(FText& OutReason) const
+{
+	if (!UE::WorldPartitionHLOD::Private::CanLoadSourceActors(*this, OutReason))
+	{
+		return false;
+	}
+
+	// A Play In Editor world holds duplicates of the editor world's HLOD actors
+	if (GetWorld()->WorldType != EWorldType::Editor)
+	{
+		OutReason = FText::Format(NSLOCTEXT("WorldPartitionHLOD", "BuildHLODNotEditorWorld", "HLOD actor '{0}' isn't in an editor world; only an editor world's HLOD actors can be built."), FText::FromString(GetActorNameOrLabel()));
+		return false;
+	}
+
+	return true;
+}
+
 bool AWorldPartitionHLOD::ShouldBuildHLOD() const
 {
+	// Unlike a build, the dirty test also runs outside editor worlds, for example on a level HLOD whose LOD level was loaded as an inactive asset
+	FText Reason;
+	if (!UE::WorldPartitionHLOD::Private::CanLoadSourceActors(*this, Reason))
+	{
+		FWorldPartitionHelpers::ReportScriptError(Reason);
+		return false;
+	}
+
 	bool bDirty = false;
 
 	IWorldPartitionHLODUtilitiesModule* WPHLODUtilitiesModule = FModuleManager::Get().LoadModulePtr<IWorldPartitionHLODUtilitiesModule>("WorldPartitionHLODUtilities");

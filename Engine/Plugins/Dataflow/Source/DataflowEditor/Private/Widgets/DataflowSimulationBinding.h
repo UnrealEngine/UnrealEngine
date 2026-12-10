@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -8,6 +9,8 @@
 #include "TimeSliderArgs.h"
 #include "Dataflow/DataflowSimulationScene.h"
 #include "Editor/SequencerWidgets/Public/AnimatedRange.h"
+
+class UChaosCacheCollection;
 
 /** Dataflow binding to centralize the bridge in between the timeline widget and the dataflow simulation scene */
 class FDataflowSimulationBinding : public TSharedFromThis<FDataflowSimulationBinding>
@@ -55,6 +58,15 @@ public:
 	/** Get the simulation sequence length */
 	float GetSequenceLength() const;
 
+	/** Get the number of recorded cache frames (0 if there is no cache). */
+	int32 GetNumCachedFrames() const;
+
+	/** Get the recorded cache duration in seconds (0 if there is no cache). */
+	float GetCachedDuration() const;
+
+	/** Get the start time of the recorded cache in seconds (the restart start time after a partial restart). */
+	float GetCachedStartTime() const;
+
 	/** Set the current scrub position */
 	void SetScrubPosition(FFrameTime NewScrubPostion) const;
 
@@ -80,6 +92,9 @@ public:
 	void FillCacheNames(TArray<FString>& CacheNames) const;
 
 private:
+
+	/** Get the cache collection from the preview scene description (nullptr if unavailable). */
+	const UChaosCacheCollection* GetCacheCollection() const;
 
 	void OnSceneTimeRangeUpdated(const FDataflowSimulationScene& Scene);
 

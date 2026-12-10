@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -43,6 +44,9 @@ public:
 	virtual void GetRootActorLevelInstances(TArray<ADisplayClusterRootActor*>& OutRootActorInstances) override;
 	virtual void ToggleDrawer(const FName DrawerId) override;
 	virtual void ForceDismissDrawers() override;
+	virtual void OpenDrawer(const FName DrawerId) override;
+	virtual bool IsDrawerOpen(const FName DrawerId) const override;
+	virtual TArray<FName> GetRegisteredDrawerIds() const override;
 	//~ End IDisplayClusterOperator interface
 
 	/** Retrieve currently registered app delegates */

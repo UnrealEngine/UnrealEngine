@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "DaySequenceModifierComponent.h"
 
@@ -139,6 +140,12 @@ void UDaySequenceModifierEasingFunction::Initialize(EEasingFunctionType EasingTy
 
 float UDaySequenceModifierEasingFunction::Evaluate(float Interp) const
 {
+	if (!ensureMsgf(EvaluateImpl, TEXT("%s: Evaluate called before Initialize (EvaluateImpl is unbound). Outer: %s"), *GetPathName(), *GetPathNameSafe(GetOuter())))
+	{
+		// Match UMovieSceneSection::EvaluateEasing's behavior for a null easing function: no easing.
+		return 1.f;
+	}
+
 	return EvaluateImpl(Interp);
 }
 
@@ -160,6 +167,9 @@ UDaySequenceModifierComponent::UDaySequenceModifierComponent(const FObjectInitia
 	BlendAmount = 100.f;
 	UserBlendWeight = 1.f;
 	InternalBlendWeight = 0.f;
+#if WITH_EDITOR
+	LastEditorBlendWeight = 0.f;
+#endif
 	BlendTime = 0.f;
 	TimedBlendingLastUpdated = 0.f;
 	TimedBlendingStartWeight = 0.f;
@@ -192,16 +202,17 @@ void UDaySequenceModifierComponent::UpdateEditorPreview(float DeltaTime)
 
 	if (bIsComponentEnabled && bPreview && IsRegistered() && !GetWorld()->IsGameWorld())
 	{
-		const float OldEffectiveBlendWeight = GetBlendWeight();
 		UpdateInternalBlendWeight();
 		
-		if (GetBlendWeight() > UE_SMALL_NUMBER)
+		const float NewEditorBlendWeight = GetBlendWeight();
+		if (NewEditorBlendWeight > UE_SMALL_NUMBER)
 		{
 			EnableModifier();
 			
-			// this compares effective blend weights, which is necessary in case user blend weight is changing while the internal blend weight remains constant.
-			if (!FMath::IsNearlyEqual(OldEffectiveBlendWeight, GetBlendWeight()))
+			if (!FMath::IsNearlyEqual(LastEditorBlendWeight, NewEditorBlendWeight))
 			{
+				LastEditorBlendWeight = NewEditorBlendWeight;
+				
 				// If we're using a blend we have to mark active sections as changed
 				// in order to force an update in-editor:
 				
@@ -219,7 +230,12 @@ void UDaySequenceModifierComponent::UpdateEditorPreview(float DeltaTime)
 		else
 		{
 			DisableModifier();
+			LastEditorBlendWeight = 0.f;
 		}
+	}
+	else
+	{
+		LastEditorBlendWeight = 0.f;
 	}
 }
 
@@ -512,6 +528,10 @@ bool UDaySequenceModifierComponent::CanBeEnabled() const
 	if (Mode == EDaySequenceModifierMode::Volume)
 	{
 		AActor* Actor = TargetActor ? TargetActor.Get() : GetOwner();
+		if (!Actor)
+		{
+			return false;
+		}
 		ENetMode NetMode = Actor->GetNetMode();
 		return NetMode != NM_DedicatedServer;
 	}
@@ -549,7 +569,13 @@ void UDaySequenceModifierComponent::EnableModifier()
 		return;
 	}
 
-	if (!bPreview && GetWorld()->WorldType == EWorldType::Editor)
+	const UWorld* World = GetWorld();
+	if (!World)
+	{
+		return;
+	}
+
+	if (!bPreview && World->WorldType == EWorldType::Editor)
 	{
 		return;
 	}
@@ -583,7 +609,10 @@ void UDaySequenceModifierComponent::DisableModifier()
 		return;
 	}
 
-	if (!bPreview && GetWorld()->WorldType == EWorldType::Editor)
+	// GetWorld() can be null while the owning actor is torn down; the editor-world check is skipped
+	// in that case, but the cleanup below must still run, so a null world falls through.
+	const UWorld* World = GetWorld();
+	if (!bPreview && World && World->WorldType == EWorldType::Editor)
 	{
 		return;
 	}
@@ -847,7 +876,7 @@ UMovieSceneSubSection* UDaySequenceModifierComponent::InitializeDaySequence(cons
 			TargetActor->UpdateSubSectionTimeScale(SubSection);
 		}
 
-		RootTrack->AddSection(*SubSection);
+		RootTrack->UMovieSceneTrack::AddSection(*SubSection);
 
 		// In the Sequencer Editor, EaseIn pads the Sequence asset name by the EaseIn duration
 		// (see SSequencerSection::OnPaint). Since we set the Easing duration to the full section

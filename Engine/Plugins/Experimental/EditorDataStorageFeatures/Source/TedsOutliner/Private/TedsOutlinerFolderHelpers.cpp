@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "TedsOutlinerFolderHelpers.h"
 
@@ -18,6 +19,7 @@
 #include "ActorFolders/ActorFolderColumns.h"
 #include "ActorFolders/TedsActorFolderUtils.h"
 #include "Factories/TedsEditorHierarchyFactory.h"
+#include "TedsActorTableNames.h"
 
 #define LOCTEXT_NAMESPACE "TedsOutlinerFolderHelpers"
 
@@ -37,7 +39,7 @@ namespace UE::Editor::Outliner::Helpers
 				if (ICoreProvider* Storage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName))
 				{
 					if (const RowHandle Row = TedsItem->GetRowHandle();
-						Storage->HasColumns<FTypedElementActorTag>(Row))
+						Storage->IsInTable(Row, ActorCompatibility::StandardActorTableName))
 					{
 						if (const FTypedElementUObjectColumn* Obj = Storage->GetColumn<FTypedElementUObjectColumn>(Row))
 						{
@@ -79,7 +81,7 @@ namespace UE::Editor::Outliner::Helpers
 
 			auto Visit = [OutlinerRef, &OutActors, bExpand = !bCollectImmediateChildrenOnly](const ICoreProvider& Storage, RowHandle Row)
 			{
-				if (Storage.HasColumns<FTypedElementActorTag>(Row))
+				if (Storage.IsInTable(Row, ActorCompatibility::StandardActorTableName))
 				{
 					if (const FTypedElementUObjectColumn* ObjectColumn = Storage.GetColumn<FTypedElementUObjectColumn>(Row))
 					{

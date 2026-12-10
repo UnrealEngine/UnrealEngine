@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "SplineComponentDetails.h"
 
@@ -316,8 +317,8 @@ private:
 	FVector ConvertToLUFEuler(const FQuat& RotationQuaternion) const;
 	FQuat ConvertFromLUFEuler(const FVector& RotationEuler) const;
 
-	USplineComponent* SplineComp;
-	USplineComponent* SplineCompArchetype;
+	TWeakObjectPtr<USplineComponent> SplineComp;
+	TWeakObjectPtr<USplineComponent> SplineCompArchetype;
 	TSet<int32> SelectedKeys;
 
 	TSharedValue<float> InputKey;
@@ -345,7 +346,7 @@ private:
 bool FSplinePointDetails::bAlreadyWarnedInvalidIndex = false;
 
 FSplinePointDetails::FSplinePointDetails(USplineComponent* InOwningSplineComponent)
-	: SplineComp(nullptr)
+	: SplineComp()
 {
 	for (const FName& Property : USplineComponent::GetSplinePropertyNames())
 	{
@@ -369,13 +370,13 @@ FSplinePointDetails::FSplinePointDetails(USplineComponent* InOwningSplineCompone
 	if (InOwningSplineComponent->IsTemplate())
 	{
 		// For blueprints, SplineComp will be set to the preview actor in UpdateValues().
-		SplineComp = nullptr;
+		SplineComp.Reset();
 		SplineCompArchetype = InOwningSplineComponent;
 	}
 	else
 	{
 		SplineComp = InOwningSplineComponent;
-		SplineCompArchetype = nullptr;
+		SplineCompArchetype.Reset();
 	}
 
 	bAlreadyWarnedInvalidIndex = false;
@@ -383,18 +384,20 @@ FSplinePointDetails::FSplinePointDetails(USplineComponent* InOwningSplineCompone
 
 void FSplinePointDetails::TryAcquireDetailsInterface()
 {
-	if (!SplineComp && !SplineCompArchetype)
+	USplineComponent* ResolvedSpline = SplineComp.Get();
+	USplineComponent* ResolvedArchetype = SplineCompArchetype.Get();
+	if (!ResolvedSpline && !ResolvedArchetype)
 	{
 		return;
 	}
-	
+
 	if (!SplineDetailsInterface)
 	{
 		ISplineDetailsProvider* FoundInterface = nullptr;
 		for (ISplineDetailsProvider* Interface : IModularFeatures::Get().GetModularFeatureImplementations<ISplineDetailsProvider>(
 			ISplineDetailsProvider::GetModularFeatureName()))
 		{
-			if (Interface && Interface->ShouldUseForSpline(SplineComp ? SplineComp : SplineCompArchetype))
+			if (Interface && Interface->ShouldUseForSpline(ResolvedSpline ? ResolvedSpline : ResolvedArchetype))
 			{
 				FoundInterface = Interface;
 			}
@@ -559,7 +562,8 @@ void FSplinePointDetails::GenerateChildContent(IDetailChildrenBuilder& ChildrenB
 		]
 		];
 
-	if (!SplineComp)
+	USplineComponent* Spline = SplineComp.Get();
+	if (!Spline)
 	{
 		return;
 	}
@@ -592,7 +596,7 @@ void FSplinePointDetails::GenerateChildContent(IDetailChildrenBuilder& ChildrenB
 	const bool bUsePasteFromText = PasteFromTextDelegate.IsValid();	
 
 	// Position
-	if (SplineComp->AllowsSpinePointLocationEditing())
+	if (Spline->AllowsSpinePointLocationEditing())
 	{
 		PasteFromTextDelegate->AddSP(this, &FSplinePointDetails::OnPasteFromText, ESplinePointProperty::Location);
 		
@@ -635,7 +639,7 @@ void FSplinePointDetails::GenerateChildContent(IDetailChildrenBuilder& ChildrenB
 	}
 
 	// Rotation
-	if (SplineComp->AllowsSplinePointRotationEditing())
+	if (Spline->AllowsSplinePointRotationEditing())
 	{
 		TSharedPtr<INumericTypeInterface<FRotator::FReal>> TypeInterface = MakeShareable(FUnitConversion::Settings().ShouldDisplayUnits() ? new TNumericUnitTypeInterface<FRotator::FReal>(EUnit::Degrees) : new TDefaultNumericTypeInterface<FRotator::FReal>());
 		if (AxisDisplayInfo::GetAxisDisplayCoordinateSystem() == EAxisList::LeftUpForward)
@@ -680,7 +684,7 @@ void FSplinePointDetails::GenerateChildContent(IDetailChildrenBuilder& ChildrenB
 	}
 
 	// Scale
-	if (SplineComp->AllowsSplinePointScaleEditing())
+	if (Spline->AllowsSplinePointScaleEditing())
 	{
 		PasteFromTextDelegate->AddSP(this, &FSplinePointDetails::OnPasteFromText, ESplinePointProperty::Scale);
 
@@ -732,7 +736,7 @@ void FSplinePointDetails::GenerateChildContent(IDetailChildrenBuilder& ChildrenB
 		}
 
 		// ArriveTangent
-		if (SplineComp->AllowsSplinePointArriveTangentEditing())
+		if (Spline->AllowsSplinePointArriveTangentEditing())
 		{
 			PasteFromTextDelegate->AddSP(this, &FSplinePointDetails::OnPasteFromText, ESplinePointProperty::ArriveTangent);
 
@@ -775,7 +779,7 @@ void FSplinePointDetails::GenerateChildContent(IDetailChildrenBuilder& ChildrenB
 		}
 
 		// LeaveTangent
-		if (SplineComp->AllowsSplinePointLeaveTangentEditing())
+		if (Spline->AllowsSplinePointLeaveTangentEditing())
 		{
 			PasteFromTextDelegate->AddSP(this, &FSplinePointDetails::OnPasteFromText, ESplinePointProperty::LeaveTangent);
 
@@ -818,7 +822,7 @@ void FSplinePointDetails::GenerateChildContent(IDetailChildrenBuilder& ChildrenB
 	}
 
 	// Type
-	if (SplineComp->GetEnabledSplinePointTypes().Num() > 1)
+	if (Spline->GetEnabledSplinePointTypes().Num() > 1)
 	{
 		ChildrenBuilder.AddCustomRow(LOCTEXT("Type", "Type"))
 			.RowTag(TEXT("Type"))
@@ -857,7 +861,7 @@ void FSplinePointDetails::GenerateChildContent(IDetailChildrenBuilder& ChildrenB
 			if (ClassIterator->IsChildOf(USplineMetadataDetailsFactoryBase::StaticClass()) && !ClassIterator->HasAnyClassFlags(CLASS_Abstract | CLASS_Deprecated | CLASS_NewerVersionExists))
 			{
 				USplineMetadataDetailsFactoryBase* Factory = ClassIterator->GetDefaultObject<USplineMetadataDetailsFactoryBase>();
-				const USplineMetadata* SplineMetadata = SplineComp->GetSplinePointsMetadata();
+				const USplineMetadata* SplineMetadata = Spline->GetSplinePointsMetadata();
 				if (SplineMetadata && SplineMetadata->GetClass() == Factory->GetMetadataClass())
 				{
 					SplineMetaDataDetails = Factory->Create();
@@ -879,13 +883,13 @@ void FSplinePointDetails::UpdateValues()
 {
 	TryAcquireDetailsInterface();
 	
-	// If this is a blueprint spline, always update the spline component based on 
+	// If this is a blueprint spline, always update the spline component based on
 	// the spline component visualizer's currently edited spline component.
-	if (SplineCompArchetype)
+	if (USplineComponent* Archetype = SplineCompArchetype.Get())
 	{
 		USplineComponent* EditedSplineComp = SplineDetailsInterface ? SplineDetailsInterface->GetEditedSplineComponent() : nullptr;
 
-		if (!EditedSplineComp || (EditedSplineComp->GetArchetype() != SplineCompArchetype))
+		if (!EditedSplineComp || (EditedSplineComp->GetArchetype() != Archetype))
 		{
 			return;
 		}
@@ -893,7 +897,8 @@ void FSplinePointDetails::UpdateValues()
 		SplineComp = EditedSplineComp;
 	}
 
-	if (!SplineComp || !SplineDetailsInterface)
+	USplineComponent* Spline = SplineComp.Get();
+	if (!Spline || !SplineDetailsInterface)
 	{
 		return;
 	}
@@ -923,15 +928,15 @@ void FSplinePointDetails::UpdateValues()
 		bool bValidIndices = true;
 		for (int32 Index : SelectedKeys)
 		{
-			if (Index < 0 || Index >= SplineComp->GetNumberOfSplinePoints())
+			if (Index < 0 || Index >= Spline->GetNumberOfSplinePoints())
 			{
 				bValidIndices = false;
 				if (!bAlreadyWarnedInvalidIndex)
 				{
 					UE_LOGF(LogSplineComponentDetails, Error, "Spline component details selected keys contains invalid index %d for spline %ls with %d points",
 						Index,
-						*SplineComp->GetPathName(),
-						SplineComp->GetNumberOfSplinePoints());
+						*Spline->GetPathName(),
+						Spline->GetNumberOfSplinePoints());
 					bAlreadyWarnedInvalidIndex = true;
 				}
 				break;
@@ -944,18 +949,18 @@ void FSplinePointDetails::UpdateValues()
 			{
 				// possibly could get this data in bulk via GetSplinePoint(Index), but doing a 1:1 swap for now.
 
-				InputKey.Add(SplineComp->GetInputKeyValueAtSplinePoint(Index));
+				InputKey.Add(Spline->GetInputKeyValueAtSplinePoint(Index));
 
-				FVector SelectedSplinePointLocation = SplineComp->GetLocationAtSplinePoint(Index, bEditingLocationAbsolute ? ESplineCoordinateSpace::World : ESplineCoordinateSpace::Local);
+				FVector SelectedSplinePointLocation = Spline->GetLocationAtSplinePoint(Index, bEditingLocationAbsolute ? ESplineCoordinateSpace::World : ESplineCoordinateSpace::Local);
 
-				FQuat SelectedSplinePointQuaternion = SplineComp->GetQuaternionAtSplinePoint(Index, bEditingRotationAbsolute ? ESplineCoordinateSpace::World : ESplineCoordinateSpace::Local);
+				FQuat SelectedSplinePointQuaternion = Spline->GetQuaternionAtSplinePoint(Index, bEditingRotationAbsolute ? ESplineCoordinateSpace::World : ESplineCoordinateSpace::Local);
 
-				Scale.Add(SplineComp->GetScaleAtSplinePoint(Index));
+				Scale.Add(Spline->GetScaleAtSplinePoint(Index));
 
-				FVector SelectedPointArriveTangent = SplineComp->GetArriveTangentAtSplinePoint(Index, ESplineCoordinateSpace::Local);
-				FVector SelectedPointLeaveTangent = SplineComp->GetLeaveTangentAtSplinePoint(Index, ESplineCoordinateSpace::Local);
+				FVector SelectedPointArriveTangent = Spline->GetArriveTangentAtSplinePoint(Index, ESplineCoordinateSpace::Local);
+				FVector SelectedPointLeaveTangent = Spline->GetLeaveTangentAtSplinePoint(Index, ESplineCoordinateSpace::Local);
 
-				PointType.Add(SplineComp->GetSplinePointType(Index));
+				PointType.Add(Spline->GetSplinePointType(Index));
 
 				if (AxisDisplayInfo::GetAxisDisplayCoordinateSystem() == EAxisList::LeftUpForward)
 				{
@@ -980,7 +985,7 @@ void FSplinePointDetails::UpdateValues()
 
 			if (SplineMetaDataDetails)
 			{
-				SplineMetaDataDetails->Update(SplineComp, SelectedKeys);
+				SplineMetaDataDetails->Update(Spline, SelectedKeys);
 			}
 		}
 	}
@@ -999,7 +1004,7 @@ FName FSplinePointDetails::GetName() const
 
 bool FSplinePointDetails::CanSetInputKey() const
 {
-	if (!SplineComp)
+	if (!SplineComp.IsValid())
 	{
 		return false;
 	}
@@ -1011,8 +1016,9 @@ void FSplinePointDetails::OnSetInputKey(float NewValue, ETextCommit::Type Commit
 {
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	TryAcquireDetailsInterface();
-	
-	if ((CommitInfo != ETextCommit::OnEnter && CommitInfo != ETextCommit::OnUserMovedFocus) || !SplineComp || !SplineDetailsInterface)
+
+	USplineComponent* Spline = SplineComp.Get();
+	if ((CommitInfo != ETextCommit::OnEnter && CommitInfo != ETextCommit::OnUserMovedFocus) || !Spline || !SplineDetailsInterface)
 	{
 		return;
 	}
@@ -1020,11 +1026,11 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	check(SelectedKeys.Num() == 1);
 	const int32 Index = *SelectedKeys.CreateConstIterator();
 
-	const int32 NumPoints = SplineComp->GetNumberOfSplinePoints();
+	const int32 NumPoints = Spline->GetNumberOfSplinePoints();
 
 	bool bModifyOtherPoints = false;
-	if ((Index > 0 && NewValue <= SplineComp->GetInputKeyValueAtSplinePoint(Index - 1)) ||
-		(Index < NumPoints - 1 && NewValue >= SplineComp->GetInputKeyValueAtSplinePoint(Index + 1)))
+	if ((Index > 0 && NewValue <= Spline->GetInputKeyValueAtSplinePoint(Index - 1)) ||
+		(Index < NumPoints - 1 && NewValue >= Spline->GetInputKeyValueAtSplinePoint(Index + 1)))
 	{
 		const FText Title(LOCTEXT("InputKeyTitle", "Input key out of range"));
 		const FText Message(LOCTEXT("InputKeyMessage", "Spline input keys must be numerically ascending. Would you like to modify other input keys in the spline in order to be able to set this value?"));
@@ -1042,36 +1048,36 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	{
 		const FScopedTransaction Transaction(LOCTEXT("SetSplinePointInputKey", "Set spline point input key"));
 
-		SplineComp->Modify();
+		Spline->Modify();
 
 		if (bModifyOtherPoints)
 		{
 			// Shuffle the previous or next input keys down or up so the input value remains in sequence
-			if (Index > 0 && NewValue <= SplineComp->GetInputKeyValueAtSplinePoint(Index - 1))
+			if (Index > 0 && NewValue <= Spline->GetInputKeyValueAtSplinePoint(Index - 1))
 			{
-				float Delta = (NewValue - SplineComp->GetInputKeyValueAtSplinePoint(Index));
+				float Delta = (NewValue - Spline->GetInputKeyValueAtSplinePoint(Index));
 				for (int32 PrevIndex = 0; PrevIndex < Index; PrevIndex++)
 				{
-					SplineComp->SetInputKeyValueAtSplinePoint(PrevIndex, SplineComp->GetInputKeyValueAtSplinePoint(PrevIndex) + Delta, false);
+					Spline->SetInputKeyValueAtSplinePoint(PrevIndex, Spline->GetInputKeyValueAtSplinePoint(PrevIndex) + Delta, false);
 				}
 			}
-			else if (Index < NumPoints - 1 && NewValue >= SplineComp->GetInputKeyValueAtSplinePoint(Index + 1))
+			else if (Index < NumPoints - 1 && NewValue >= Spline->GetInputKeyValueAtSplinePoint(Index + 1))
 			{
-				float Delta = (NewValue - SplineComp->GetInputKeyValueAtSplinePoint(Index));
+				float Delta = (NewValue - Spline->GetInputKeyValueAtSplinePoint(Index));
 				for (int32 NextIndex = NumPoints - 1; NextIndex >= Index + 1; NextIndex--)
 				{
-					SplineComp->SetInputKeyValueAtSplinePoint(NextIndex, SplineComp->GetInputKeyValueAtSplinePoint(NextIndex) + Delta, false);
+					Spline->SetInputKeyValueAtSplinePoint(NextIndex, Spline->GetInputKeyValueAtSplinePoint(NextIndex) + Delta, false);
 				}
 			}
 		}
 
-		SplineComp->SetInputKeyValueAtSplinePoint(Index, NewValue, false);
+		Spline->SetInputKeyValueAtSplinePoint(Index, NewValue, false);
 	}
 
-	SplineComp->UpdateSpline();
-	SplineComp->bSplineHasBeenEdited = true;
-	FComponentVisualizer::NotifyPropertiesModified(SplineComp, SplineProperties);
-	if (AActor* Owner = SplineComp->GetOwner())
+	Spline->UpdateSpline();
+	Spline->bSplineHasBeenEdited = true;
+	FComponentVisualizer::NotifyPropertiesModified(Spline, SplineProperties);
+	if (AActor* Owner = Spline->GetOwner())
 	{
 		Owner->PostEditMove(true);
 	}
@@ -1085,8 +1091,9 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 void FSplinePointDetails::OnSetPosition(FVector::FReal NewValue, ETextCommit::Type CommitInfo, EAxis::Type Axis)
 {
 	TryAcquireDetailsInterface();
-	
-	if (!SplineComp || !SplineDetailsInterface)
+
+	USplineComponent* Spline = SplineComp.Get();
+	if (!Spline || !SplineDetailsInterface)
 	{
 		return;
 	}
@@ -1094,32 +1101,32 @@ void FSplinePointDetails::OnSetPosition(FVector::FReal NewValue, ETextCommit::Ty
 	// Scope the transaction to only include the value change and none of the derived data changes that might arise from NotifyPropertyModified
 	{
 		const FScopedTransaction Transaction(LOCTEXT("SetSplinePointPosition", "Set spline point position"), !bInSliderTransaction);
-		SplineComp->Modify();
+		Spline->Modify();
 
-		const int32 NumPoints = SplineComp->GetNumberOfSplinePoints();
-		
+		const int32 NumPoints = Spline->GetNumberOfSplinePoints();
+
 		for (int32 Index : SelectedKeys)
 		{
 			if (Index < 0 || Index >= NumPoints)
 			{
 				UE_LOGF(LogSplineComponentDetails, Error, "Set spline point location: invalid index %d in selected points for spline component %ls which contains %d spline points.",
-					Index, *SplineComp->GetPathName(), NumPoints);
+					Index, *Spline->GetPathName(), NumPoints);
 				continue;
 			}
 
 			const ESplineCoordinateSpace::Type SplineCoordinateSpace = bEditingLocationAbsolute ? ESplineCoordinateSpace::World : ESplineCoordinateSpace::Local;
-			FVector PointPosition = SplineComp->GetLocationAtSplinePoint(Index, SplineCoordinateSpace);
+			FVector PointPosition = Spline->GetLocationAtSplinePoint(Index, SplineCoordinateSpace);
 			PointPosition.SetComponentForAxis(Axis, AxisDisplayInfo::GetAxisDisplayCoordinateSystem() == EAxisList::LeftUpForward && Axis == EAxis::Type::Y ? -NewValue : NewValue);
-			SplineComp->SetLocationAtSplinePoint(Index, PointPosition, SplineCoordinateSpace, false);
+			Spline->SetLocationAtSplinePoint(Index, PointPosition, SplineCoordinateSpace, false);
 		}
 	}
 
 	if (CommitInfo == ETextCommit::OnEnter || CommitInfo == ETextCommit::OnUserMovedFocus)
 	{
-		SplineComp->UpdateSpline();
-		SplineComp->bSplineHasBeenEdited = true;
-		FComponentVisualizer::NotifyPropertiesModified(SplineComp, SplineProperties, EPropertyChangeType::ValueSet);
-		if (AActor* Owner = SplineComp->GetOwner())
+		Spline->UpdateSpline();
+		Spline->bSplineHasBeenEdited = true;
+		FComponentVisualizer::NotifyPropertiesModified(Spline, SplineProperties, EPropertyChangeType::ValueSet);
+		if (AActor* Owner = Spline->GetOwner())
 		{
 			Owner->PostEditMove(true);
 		}
@@ -1132,8 +1139,9 @@ void FSplinePointDetails::OnSetPosition(FVector::FReal NewValue, ETextCommit::Ty
 void FSplinePointDetails::OnSetArriveTangent(FVector::FReal NewValue, ETextCommit::Type CommitInfo, EAxis::Type Axis)
 {
 	TryAcquireDetailsInterface();
-	
-	if (!SplineComp || !SplineDetailsInterface)
+
+	USplineComponent* Spline = SplineComp.Get();
+	if (!Spline || !SplineDetailsInterface)
 	{
 		return;
 	}
@@ -1141,34 +1149,34 @@ void FSplinePointDetails::OnSetArriveTangent(FVector::FReal NewValue, ETextCommi
 	// Scope the transaction to only include the value change and none of the derived data changes that might arise from NotifyPropertyModified
 	{
 		const FScopedTransaction Transaction(LOCTEXT("SetSplinePointTangent", "Set spline point tangent"));
-		SplineComp->Modify();
+		Spline->Modify();
 
-		const int32 NumPoints = SplineComp->GetNumberOfSplinePoints();
+		const int32 NumPoints = Spline->GetNumberOfSplinePoints();
 
 		for (int32 Index : SelectedKeys)
 		{
 			if (Index < 0 || Index >= NumPoints)
 			{
 				UE_LOGF(LogSplineComponentDetails, Error, "Set spline point arrive tangent: invalid index %d in selected points for spline component %ls which contains %d spline points.",
-					Index, *SplineComp->GetPathName(), NumPoints);
+					Index, *Spline->GetPathName(), NumPoints);
 				continue;
 			}
 
-			FVector LocalArriveTangent = SplineComp->GetArriveTangentAtSplinePoint(Index, ESplineCoordinateSpace::Local);
+			FVector LocalArriveTangent = Spline->GetArriveTangentAtSplinePoint(Index, ESplineCoordinateSpace::Local);
 			LocalArriveTangent.SetComponentForAxis(Axis, AxisDisplayInfo::GetAxisDisplayCoordinateSystem() == EAxisList::LeftUpForward && Axis == EAxis::Type::Y ? -NewValue : NewValue);
-			FVector LocalLeaveTangent = SplineComp->bAllowDiscontinuousSpline ? SplineComp->GetLeaveTangentAtSplinePoint(Index, ESplineCoordinateSpace::Local) : LocalArriveTangent;
+			FVector LocalLeaveTangent = Spline->bAllowDiscontinuousSpline ? Spline->GetLeaveTangentAtSplinePoint(Index, ESplineCoordinateSpace::Local) : LocalArriveTangent;
 
-			SplineComp->SetTangentsAtSplinePoint(Index, LocalArriveTangent, LocalLeaveTangent, ESplineCoordinateSpace::Local, false);
+			Spline->SetTangentsAtSplinePoint(Index, LocalArriveTangent, LocalLeaveTangent, ESplineCoordinateSpace::Local, false);
 
 		}
 	}
 
 	if (CommitInfo == ETextCommit::OnEnter || CommitInfo == ETextCommit::OnUserMovedFocus)
 	{
-		SplineComp->UpdateSpline();
-		SplineComp->bSplineHasBeenEdited = true;
-		FComponentVisualizer::NotifyPropertiesModified(SplineComp, SplineProperties, EPropertyChangeType::ValueSet);
-		if (AActor* Owner = SplineComp->GetOwner())
+		Spline->UpdateSpline();
+		Spline->bSplineHasBeenEdited = true;
+		FComponentVisualizer::NotifyPropertiesModified(Spline, SplineProperties, EPropertyChangeType::ValueSet);
+		if (AActor* Owner = Spline->GetOwner())
 		{
 			Owner->PostEditMove(true);
 		}
@@ -1181,8 +1189,9 @@ void FSplinePointDetails::OnSetArriveTangent(FVector::FReal NewValue, ETextCommi
 void FSplinePointDetails::OnSetLeaveTangent(FVector::FReal NewValue, ETextCommit::Type CommitInfo, EAxis::Type Axis)
 {
 	TryAcquireDetailsInterface();
-	
-	if (!SplineComp || !SplineDetailsInterface)
+
+	USplineComponent* Spline = SplineComp.Get();
+	if (!Spline || !SplineDetailsInterface)
 	{
 		return;
 	}
@@ -1190,33 +1199,33 @@ void FSplinePointDetails::OnSetLeaveTangent(FVector::FReal NewValue, ETextCommit
 	// Scope the transaction to only include the value change and none of the derived data changes that might arise from NotifyPropertyModified
 	{
 		const FScopedTransaction Transaction(LOCTEXT("SetSplinePointTangent", "Set spline point tangent"));
-		SplineComp->Modify();
+		Spline->Modify();
 
-		const int32 NumPoints = SplineComp->GetNumberOfSplinePoints();
+		const int32 NumPoints = Spline->GetNumberOfSplinePoints();
 
 		for (int32 Index : SelectedKeys)
 		{
 			if (Index < 0 || Index >= NumPoints)
 			{
 				UE_LOGF(LogSplineComponentDetails, Error, "Set spline point leave tangent: invalid index %d in selected points for spline component %ls which contains %d spline points.",
-					Index, *SplineComp->GetPathName(), NumPoints);
+					Index, *Spline->GetPathName(), NumPoints);
 				continue;
 			}
 
-			FVector LocalLeaveTangent = SplineComp->GetLeaveTangentAtSplinePoint(Index, ESplineCoordinateSpace::Local);
+			FVector LocalLeaveTangent = Spline->GetLeaveTangentAtSplinePoint(Index, ESplineCoordinateSpace::Local);
 			LocalLeaveTangent.SetComponentForAxis(Axis, AxisDisplayInfo::GetAxisDisplayCoordinateSystem() == EAxisList::LeftUpForward && Axis == EAxis::Type::Y ? -NewValue : NewValue);
-			FVector LocalArriveTangent = SplineComp->bAllowDiscontinuousSpline ? SplineComp->GetArriveTangentAtSplinePoint(Index, ESplineCoordinateSpace::Local) : LocalLeaveTangent;
+			FVector LocalArriveTangent = Spline->bAllowDiscontinuousSpline ? Spline->GetArriveTangentAtSplinePoint(Index, ESplineCoordinateSpace::Local) : LocalLeaveTangent;
 
-			SplineComp->SetTangentsAtSplinePoint(Index, LocalArriveTangent, LocalLeaveTangent, ESplineCoordinateSpace::Local, false);
+			Spline->SetTangentsAtSplinePoint(Index, LocalArriveTangent, LocalLeaveTangent, ESplineCoordinateSpace::Local, false);
 		}
 	}
 
 	if (CommitInfo == ETextCommit::OnEnter || CommitInfo == ETextCommit::OnUserMovedFocus)
 	{
-		SplineComp->UpdateSpline();
-		SplineComp->bSplineHasBeenEdited = true;
-		FComponentVisualizer::NotifyPropertiesModified(SplineComp, SplineProperties, EPropertyChangeType::ValueSet);
-		if (AActor* Owner = SplineComp->GetOwner())
+		Spline->UpdateSpline();
+		Spline->bSplineHasBeenEdited = true;
+		FComponentVisualizer::NotifyPropertiesModified(Spline, SplineProperties, EPropertyChangeType::ValueSet);
+		if (AActor* Owner = Spline->GetOwner())
 		{
 			Owner->PostEditMove(true);
 		}
@@ -1229,8 +1238,9 @@ void FSplinePointDetails::OnSetLeaveTangent(FVector::FReal NewValue, ETextCommit
 void FSplinePointDetails::OnSetRotation(FRotator::FReal NewValue, ETextCommit::Type CommitInfo, EAxis::Type Axis)
 {
 	TryAcquireDetailsInterface();
-	
-	if (!SplineComp || !SplineDetailsInterface)
+
+	USplineComponent* Spline = SplineComp.Get();
+	if (!Spline || !SplineDetailsInterface)
 	{
 		return;
 	}
@@ -1239,21 +1249,21 @@ void FSplinePointDetails::OnSetRotation(FRotator::FReal NewValue, ETextCommit::T
 	// Scope the transaction to only include the value change and none of the derived data changes that might arise from NotifyPropertyModified
 	{
 		const FScopedTransaction Transaction(LOCTEXT("SetSplinePointRotation", "Set spline point rotation"));
-		SplineComp->Modify();
+		Spline->Modify();
 
-		const int32 NumPoints = SplineComp->GetNumberOfSplinePoints();
+		const int32 NumPoints = Spline->GetNumberOfSplinePoints();
 
-		FQuat SplineComponentRotation = SplineComp->GetComponentQuat();
+		FQuat SplineComponentRotation = Spline->GetComponentQuat();
 		for (int32 Index : SelectedKeys)
 		{
 			if (Index < 0 || Index >= NumPoints)
 			{
 				UE_LOGF(LogSplineComponentDetails, Error, "Set spline point rotation: invalid index %d in selected points for spline component %ls which contains %d spline points.",
-					Index, *SplineComp->GetPathName(), NumPoints);
+					Index, *Spline->GetPathName(), NumPoints);
 				continue;
 			}
 
-			const FQuat CurrentRotationRelative = SplineComp->GetQuaternionAtSplinePoint(Index, ESplineCoordinateSpace::Local);
+			const FQuat CurrentRotationRelative = Spline->GetQuaternionAtSplinePoint(Index, ESplineCoordinateSpace::Local);
 
 			if (bEditingRotationAbsolute)
 			{
@@ -1319,7 +1329,7 @@ void FSplinePointDetails::OnSetRotation(FRotator::FReal NewValue, ETextCommit::T
 				}
 			}
 
-			SplineComp->SetQuaternionAtSplinePoint(Index, NewRotationRelative, ESplineCoordinateSpace::Local);
+			Spline->SetQuaternionAtSplinePoint(Index, NewRotationRelative, ESplineCoordinateSpace::Local);
 		}
 	}
 
@@ -1327,10 +1337,10 @@ void FSplinePointDetails::OnSetRotation(FRotator::FReal NewValue, ETextCommit::T
 
 	if (CommitInfo == ETextCommit::OnEnter || CommitInfo == ETextCommit::OnUserMovedFocus)
 	{
-		SplineComp->UpdateSpline();
-		SplineComp->bSplineHasBeenEdited = true;
-		FComponentVisualizer::NotifyPropertiesModified(SplineComp, SplineProperties, EPropertyChangeType::ValueSet);
-		if (AActor* Owner = SplineComp->GetOwner())
+		Spline->UpdateSpline();
+		Spline->bSplineHasBeenEdited = true;
+		FComponentVisualizer::NotifyPropertiesModified(Spline, SplineProperties, EPropertyChangeType::ValueSet);
+		if (AActor* Owner = Spline->GetOwner())
 		{
 			Owner->PostEditMove(true);
 		}
@@ -1342,8 +1352,9 @@ void FSplinePointDetails::OnSetRotation(FRotator::FReal NewValue, ETextCommit::T
 void FSplinePointDetails::OnSetScale(FVector::FReal NewValue, ETextCommit::Type CommitInfo, EAxis::Type Axis)
 {
 	TryAcquireDetailsInterface();
-	
-	if (!SplineComp || !SplineDetailsInterface)
+
+	USplineComponent* Spline = SplineComp.Get();
+	if (!Spline || !SplineDetailsInterface)
 	{
 		return;
 	}
@@ -1351,31 +1362,31 @@ void FSplinePointDetails::OnSetScale(FVector::FReal NewValue, ETextCommit::Type 
 	// Scope the transaction to only include the value change and none of the derived data changes that might arise from NotifyPropertyModified
 	{
 		const FScopedTransaction Transaction(LOCTEXT("SetSplinePointScale", "Set spline point scale"));
-		SplineComp->Modify();
+		Spline->Modify();
 
-		const int32 NumPoints = SplineComp->GetNumberOfSplinePoints();
-		
+		const int32 NumPoints = Spline->GetNumberOfSplinePoints();
+
 		for (int32 Index : SelectedKeys)
 		{
 			if (Index < 0 || Index >= NumPoints)
 			{
 				UE_LOGF(LogSplineComponentDetails, Error, "Set spline point scale: invalid index %d in selected points for spline component %ls which contains %d spline points.",
-					Index, *SplineComp->GetPathName(), NumPoints);
+					Index, *Spline->GetPathName(), NumPoints);
 				continue;
 			}
 
-			FVector PointScale = SplineComp->GetScaleAtSplinePoint(Index);
+			FVector PointScale = Spline->GetScaleAtSplinePoint(Index);
 			PointScale.SetComponentForAxis(Axis, NewValue);
-			SplineComp->SetScaleAtSplinePoint(Index, PointScale, false);
+			Spline->SetScaleAtSplinePoint(Index, PointScale, false);
 		}
 	}
 
 	if (CommitInfo == ETextCommit::OnEnter || CommitInfo == ETextCommit::OnUserMovedFocus)
 	{
-		SplineComp->UpdateSpline();
-		SplineComp->bSplineHasBeenEdited = true;
-		FComponentVisualizer::NotifyPropertiesModified(SplineComp, SplineProperties, EPropertyChangeType::ValueSet);
-		if (AActor* Owner = SplineComp->GetOwner())
+		Spline->UpdateSpline();
+		Spline->bSplineHasBeenEdited = true;
+		FComponentVisualizer::NotifyPropertiesModified(Spline, SplineProperties, EPropertyChangeType::ValueSet);
+		if (AActor* Owner = Spline->GetOwner())
 		{
 			Owner->PostEditMove(true);
 		}
@@ -1400,8 +1411,9 @@ FText FSplinePointDetails::GetPointType() const
 void FSplinePointDetails::OnSplinePointTypeChanged(TSharedPtr<FString> NewValue, ESelectInfo::Type SelectInfo)
 {
 	TryAcquireDetailsInterface();
-	
-	if (!SplineComp || !SplineDetailsInterface)
+
+	USplineComponent* Spline = SplineComp.Get();
+	if (!Spline || !SplineDetailsInterface)
 	{
 		return;
 	}
@@ -1420,22 +1432,22 @@ void FSplinePointDetails::OnSplinePointTypeChanged(TSharedPtr<FString> NewValue,
 			check(Mode != CIM_Unknown);
 
 			const FScopedTransaction Transaction(LOCTEXT("SetSplinePointType", "Set spline point type"));
-			SplineComp->Modify();
+			Spline->Modify();
 
-			const int32 NumPoints = SplineComp->GetNumberOfSplinePoints();
-			
+			const int32 NumPoints = Spline->GetNumberOfSplinePoints();
+
 			for (int32 Index : SelectedKeys)
 			{
 				if (Index < 0 || Index >= NumPoints)
 				{
 					UE_LOGF(LogSplineComponentDetails, Error, "Set spline point type: invalid index %d in selected points for spline component %ls which contains %d spline points.",
-						Index, *SplineComp->GetPathName(), NumPoints);
+						Index, *Spline->GetPathName(), NumPoints);
 					continue;
 				}
 
-				if (SplineComp->GetSplinePointType(Index) != ConvertInterpCurveModeToSplinePointType(Mode))
+				if (Spline->GetSplinePointType(Index) != ConvertInterpCurveModeToSplinePointType(Mode))
 				{
-					SplineComp->SetSplinePointType(Index, ConvertInterpCurveModeToSplinePointType(Mode), false);
+					Spline->SetSplinePointType(Index, ConvertInterpCurveModeToSplinePointType(Mode), false);
 					bWasModified = true;
 				}
 			}
@@ -1444,10 +1456,10 @@ void FSplinePointDetails::OnSplinePointTypeChanged(TSharedPtr<FString> NewValue,
 
 	if (bWasModified)
 	{
-		SplineComp->UpdateSpline();
-		SplineComp->bSplineHasBeenEdited = true;
-		FComponentVisualizer::NotifyPropertiesModified(SplineComp, SplineProperties);
-		if (AActor* Owner = SplineComp->GetOwner())
+		Spline->UpdateSpline();
+		Spline->bSplineHasBeenEdited = true;
+		FComponentVisualizer::NotifyPropertiesModified(Spline, SplineProperties);
+		if (AActor* Owner = Spline->GetOwner())
 		{
 			Owner->PostEditMove(true);
 		}
@@ -1459,14 +1471,14 @@ void FSplinePointDetails::OnSplinePointTypeChanged(TSharedPtr<FString> NewValue,
 
 USplineComponent* FSplinePointDetails::GetSplineComponentToVisualize() const
 {
-	if (SplineCompArchetype) 
+	if (USplineComponent* Archetype = SplineCompArchetype.Get())
 	{
-		check(SplineCompArchetype->IsTemplate());
+		check(Archetype->IsTemplate());
 
 		FBlueprintEditorModule& BlueprintEditorModule = FModuleManager::LoadModuleChecked<FBlueprintEditorModule>("Kismet");
 
 		const UClass* BPClass;
-		if (const AActor* OwningCDO = SplineCompArchetype->GetOwner())
+		if (const AActor* OwningCDO = Archetype->GetOwner())
 		{
 			// Native component template
 			BPClass = OwningCDO->GetClass();
@@ -1474,7 +1486,7 @@ USplineComponent* FSplinePointDetails::GetSplineComponentToVisualize() const
 		else
 		{
 			// Non-native component template
-			BPClass = Cast<UClass>(SplineCompArchetype->GetOuter());
+			BPClass = Cast<UClass>(Archetype->GetOuter());
 		}
 
 		if (BPClass)
@@ -1485,12 +1497,12 @@ USplineComponent* FSplinePointDetails::GetSplineComponentToVisualize() const
 				{
 					const AActor* PreviewActor = BlueprintEditor->GetPreviewActor();
 					TArray<UObject*> Instances;
-					SplineCompArchetype->GetArchetypeInstances(Instances);
+					Archetype->GetArchetypeInstances(Instances);
 
 					for (UObject* Instance : Instances)
 					{
 						USplineComponent* SplineCompInstance = Cast<USplineComponent>(Instance);
-						if (SplineCompInstance->GetOwner() == PreviewActor)
+						if (SplineCompInstance && SplineCompInstance->GetOwner() == PreviewActor)
 						{
 							return SplineCompInstance;
 						}
@@ -1499,28 +1511,28 @@ USplineComponent* FSplinePointDetails::GetSplineComponentToVisualize() const
 			}
 		}
 
-		// If we failed to find an archetype instance, must return nullptr 
+		// If we failed to find an archetype instance, must return nullptr
 		// since component visualizer cannot visualize the archetype.
 		return nullptr;
 	}
 
-	return SplineComp;
+	return SplineComp.Get();
 }
 
 FReply FSplinePointDetails::OnSelectFirstLastSplinePoint(bool bFirst)
 {
 	TryAcquireDetailsInterface();
-	
+
 	if (SplineDetailsInterface)
 	{
-		if (!SplineComp)
+		if (!SplineComp.IsValid())
 		{
 			SplineComp = GetSplineComponentToVisualize();
 		}
 
-		if (SplineComp)
+		if (USplineComponent* Spline = SplineComp.Get())
 		{
-			if (SplineDetailsInterface->HandleSelectFirstLastSplinePoint(SplineComp, bFirst))
+			if (SplineDetailsInterface->HandleSelectFirstLastSplinePoint(Spline, bFirst))
 			{
 				// SplineComp can be cached here while the component visualizer is not the active visualizer,
 				// so always activate -- the previous "only on fresh acquisition" gate was unsound.
@@ -1548,14 +1560,14 @@ FReply FSplinePointDetails::OnSelectAllSplinePoints()
 
 	if (SplineDetailsInterface)
 	{
-		if (!SplineComp)
+		if (!SplineComp.IsValid())
 		{
 			SplineComp = GetSplineComponentToVisualize();
 		}
 
-		if (SplineComp)
+		if (USplineComponent* Spline = SplineComp.Get())
 		{
-			if (SplineDetailsInterface->HandleSelectAllSplinePoints(SplineComp))
+			if (SplineDetailsInterface->HandleSelectAllSplinePoints(Spline))
 			{
 				SplineDetailsInterface->ActivateVisualization();
 			}
@@ -1917,14 +1929,20 @@ void FSplinePointDetails::PasteFromText(
 void FSplinePointDetails::OnBeginPositionSlider()
 {
 	bInSliderTransaction = true;
-	SplineComp->Modify();
+	if (USplineComponent* Spline = SplineComp.Get())
+	{
+		Spline->Modify();
+	}
 	GEditor->BeginTransaction(LOCTEXT("SetSplinePointPosition", "Set spline point position"));
 }
 
 void FSplinePointDetails::OnBeginScaleSlider()
 {
 	bInSliderTransaction = true;
-	SplineComp->Modify();
+	if (USplineComponent* Spline = SplineComp.Get())
+	{
+		Spline->Modify();
+	}
 	GEditor->BeginTransaction(LOCTEXT("SetSplinePointScale", "Set spline point scale"));
 }
 

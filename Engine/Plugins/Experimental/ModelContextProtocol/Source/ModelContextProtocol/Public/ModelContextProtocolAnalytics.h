@@ -1,7 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
+#include "Containers/StringFwd.h"
+#include "Containers/UnrealString.h"
 #include "Templates/SharedPointer.h"
 
 #define UE_API MODELCONTEXTPROTOCOL_API
@@ -34,6 +37,12 @@ namespace UE::ModelContextProtocol::Analytics
 	 * Matches the semantics of `UE::ToolsetRegistry::FToolDescriptor::FromString`. Returns an empty string for top-level tools (no dot present).
 	 */
 	UE_API FString ParseToolsetName(const FString& FullToolName);
+
+	/**
+	 * Returns the fully-qualified analytics name for a tool inside a toolset.
+	 * `Toolset.Tool` when ToolsetName is non-empty, otherwise just ToolName. Inverse of `ParseToolsetName`.
+	 */
+	UE_API FString MakeQualifiedToolName(FStringView ToolsetName, FStringView ToolName);
 
 	/** Records a tool call completion event. */
 	UE_API void RecordToolCallEvent(const FString& SessionId, const FString& ToolName, double DurationSeconds, bool bSuccess);

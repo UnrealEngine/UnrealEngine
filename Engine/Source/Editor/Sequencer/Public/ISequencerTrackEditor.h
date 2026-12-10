@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -230,6 +231,17 @@ public:
 	 * @return true if we want to consume this asset, false otherwise.
 	 */
 	virtual bool HandleAssetAdded(UObject* Asset, const FGuid& TargetObjectGuid) = 0;
+
+	/** The priority given to a track editor that does not override GetAssetDropPriority. */
+	static constexpr int32 DefaultAssetDropPriority = 100;
+
+	/**
+	 * The order in which this track editor is offered an asset dropped into Sequencer, lowest first.
+	 * The first track editor to consume the asset gets it and no others are asked, so where two track
+	 * editors accept the same asset type, give the one that should win the lower value. Track editors
+	 * sharing a priority are offered the asset in registration order.
+	 */
+	virtual int32 GetAssetDropPriority() const { return DefaultAssetDropPriority; }
 
 	/**
 	 * Called when attempting to drop an asset directly onto a track.

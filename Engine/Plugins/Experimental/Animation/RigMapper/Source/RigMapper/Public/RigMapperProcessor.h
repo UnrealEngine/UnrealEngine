@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -49,7 +50,11 @@ struct FRigMapperProcessor
 	/** Evaluates a set of frames all at once */
 	UE_API bool EvaluateFrames(const TArray<FName>& CurveNames, const TArray<FPoseValues>& InFrameValues, TArray<FName>& OutCurveNames, TArray<FPoseValues>& OutFrameValues);
 
-	/** Evaluates a set of frames all at once, interpolating between them using the given frame times */
+	/**
+	 * Evaluates a set of frames all at once, first filling each curve's unset values from its keys in the other frames:
+	 * linearly by FrameTimes between two keys, holding the nearest key before the first or after the last.
+	 * A curve with no key stays unset. FrameTimes needs one entry per frame, in any order; the output keeps the input order.
+	 */
 	UE_API bool EvaluateFrames_Interp(const TArray<FName>& CurveNames, const TArray<FPoseValues>& InFrameValues, TArray<FPoseValues>& OutFrameValues, const TArray<FFrameTime>& FrameTimes);
 
 	/** Evaluates a single frame - retrieve and/or cache curve names using @GetOutputNames for performance */
@@ -70,19 +75,35 @@ private:
 
 	/** An index map for each rig mapper's input - if the input curve names change between two calls, it will be rebuilt */
 	TArray<FIndexCache> IndexCache;
+
+	/**
+	 * The curve names IndexCache was last built from, one entry per rig mapper.
+	 *
+	 * IndexCache alone cannot detect a same-COUNT, different-NAME curve list: without this, a caller that
+	 * changes which curves it passes in (while passing the same number of them) would silently keep using
+	 * stale indices from the previous call, feeding the wrong values into the wrong inputs with no error.
+	 * EvaluateFrame(s) rebuild the cache for a rig mapper only when this array's contents actually differ
+	 * from the curve names just passed in.
+	 */
+	TArray<TArray<FName>> CachedCurveNames;
 };
 
 /*
 * A singleton class which stores a cache of FRigMappers initialized from URigMapperDefinitions, for speed
+*
+* Get and ClearFromCache are exported because the cache is keyed by asset path, which makes it invisible
+* to any tool that edits a definition in place and then re-evaluates it - a live preview does exactly
+* that, every edit. GetRigMapper is deliberately left unexported: it is an implementation detail of
+* FRigMapperProcessor, and nothing outside this module should be compiling definitions by hand.
 */
 class FRigMapperDefinitionsSingleton
 {
 public:
-	static FRigMapperDefinitionsSingleton& Get();
+	static UE_API FRigMapperDefinitionsSingleton& Get();
 	bool GetRigMapper(const TObjectPtr<const URigMapperDefinition>& InDefinition, FacialRigMapping::FRigMapper& OutRigMapper);
 
 	/* clear rig mapper from the cache if it exists*/
-	void ClearFromCache(const TObjectPtr<const URigMapperDefinition>& InDefinition);
+	UE_API void ClearFromCache(const TObjectPtr<const URigMapperDefinition>& InDefinition);
 private:
 	FRigMapperDefinitionsSingleton() = default;
 	virtual ~FRigMapperDefinitionsSingleton() = default;

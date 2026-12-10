@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "AudioMixerSubmix.h"
 
@@ -89,6 +90,13 @@ UE_TRACE_EVENT_BEGIN(Audio, SubmixLoaded)
 	UE_TRACE_EVENT_FIELD(UE::Trace::WideString, Name)
 	UE_TRACE_EVENT_FIELD(int32, NumChannels)
 	UE_TRACE_EVENT_FIELD(bool, IsMainSubmix)
+UE_TRACE_EVENT_END()
+
+UE_TRACE_EVENT_BEGIN(Audio, SubmixHasInputActivity)
+	UE_TRACE_EVENT_FIELD(uint32, DeviceId)
+	UE_TRACE_EVENT_FIELD(uint32, SubmixId)
+	UE_TRACE_EVENT_FIELD(uint64, Timestamp)
+	UE_TRACE_EVENT_FIELD(bool, HasInputActivity)
 UE_TRACE_EVENT_END()
 
 UE_TRACE_EVENT_BEGIN(Audio, SubmixHasActivity)
@@ -789,6 +797,7 @@ namespace Audio
 
 	void FMixerSubmix::RemoveSoundEffectSubmixAtIndex(int32 InIndex)
 	{
+		FScopeLock ScopeLock(&EffectChainMutationCriticalSection);
 		AUDIO_MIXER_CHECK_AUDIO_PLAT_THREAD(MixerDevice);
 
 		for (FSubmixEffectFadeInfo& FadeInfo : EffectChains)
@@ -862,6 +871,7 @@ namespace Audio
 
 		FSubmixEffectFadeInfo& NewSubmixEffectChain = EffectChains.Add_GetRef(FSubmixEffectFadeInfo());
 		NewSubmixEffectChain.bIsCurrentChain = true;
+		NewSubmixEffectChain.bIsOverride = true;
 		NewSubmixEffectChain.FadeVolume = FDynamicParameter(0.0f);
 		NewSubmixEffectChain.FadeVolume.Set(1.0f, InFadeTimeSec);
 		NewSubmixEffectChain.EffectChain = InSubmixEffectPresetChain; 
@@ -1446,6 +1456,9 @@ namespace Audio
 			// Even though we're silent, broadcast the buffer to any listeners (will be a silent buffer)
 			SendAudioToSubmixBufferListeners(InputBuffer);
 			SendAudioToRegisteredAudioBuses(InputBuffer);
+
+			// Record the silence too, or a recording comes out shorter than the time it covered.
+			AppendToRecording(InputBuffer.GetData(), NumSamples);
 			return;
 		}
 
@@ -1520,6 +1533,20 @@ namespace Audio
 				AUDIO_CHECK_BUFFER_NAMED_MSG(InputBuffer, TEXT("Submix SourceMix"), TEXT("Submix: %s"), *GetName());
 			}
 		}
+
+#if UE_AUDIO_PROFILERTRACE_ENABLED
+		// Pre-effects input signal: child submixes + source voices, before this submix's effect chain. Stays lit when the output is muted/soloed.
+		if (UE_TRACE_CHANNELEXPR_IS_ENABLED(AudioChannel) && OwningSubmixObject.IsValid())
+		{
+			const bool bHasInputActivity = !FMixerSubmixPrivate::IsAudioBufferSilent(InputBuffer);
+
+			UE_TRACE_LOG(Audio, SubmixHasInputActivity, AudioChannel)
+				<< SubmixHasInputActivity.DeviceId(MixerDevice->DeviceID)
+				<< SubmixHasInputActivity.SubmixId(GetTypeHash(OwningSubmixObject->GetPathName()))
+				<< SubmixHasInputActivity.Timestamp(FPlatformTime::Cycles64())
+				<< SubmixHasInputActivity.HasInputActivity(bHasInputActivity);
+		}
+#endif // UE_AUDIO_PROFILERTRACE_ENABLED
 
 		DryChannelBuffer.Reset();
 
@@ -1683,15 +1710,7 @@ namespace Audio
 			FMemory::Memzero((void*)BufferPtr, sizeof(float) * NumSamples);
 		}
 	
-		// If we are recording, Add out buffer to the RecordingData buffer:
-		{
-			FScopeLock ScopedLock(&RecordingCriticalSection);
-			if (bIsRecording)
-			{
-				// TODO: Consider a scope lock between here and OnStopRecordingOutput.
-				RecordingData.Append((float*)BufferPtr, NumSamples);
-			}
-		}
+		AppendToRecording(BufferPtr, NumSamples);
 
 		// If spectrum analysis is enabled for this submix, downmix the resulting audio
 		// and push it to the spectrum analyzer.
@@ -1852,6 +1871,15 @@ namespace Audio
 
 			PatchSplitter.PushAudio(OutAudioBuffer.GetData(), OutAudioBuffer.Num());
 			PruneSubmixBufferListeners();
+		}
+	}
+
+	void FMixerSubmix::AppendToRecording(const float* InBuffer, int32 InNumSamples)
+	{
+		FScopeLock ScopedLock(&RecordingCriticalSection);
+		if (bIsRecording)
+		{
+			RecordingData.Append(InBuffer, InNumSamples);
 		}
 	}
 
@@ -2198,6 +2226,35 @@ namespace Audio
 		return nullptr;
 	}
 
+	TArray<USoundEffectSubmixPreset*> FMixerSubmix::GetCurrentEffectChainPresets(bool& bOutIsOverride)
+	{
+		check(IsInGameThread());
+
+		TArray<USoundEffectSubmixPreset*> Presets;
+		bOutIsOverride = false;
+
+		FScopeLock ScopeLock(&EffectChainMutationCriticalSection);
+		for (const FSubmixEffectFadeInfo& FadeInfo : EffectChains)
+		{
+			if (FadeInfo.bIsCurrentChain)
+			{
+				bOutIsOverride = FadeInfo.bIsOverride;
+				for (const FSoundEffectSubmixPtr& Effect : FadeInfo.EffectChain)
+				{
+					if (Effect.IsValid())
+					{
+						if (USoundEffectSubmixPreset* Preset = Cast<USoundEffectSubmixPreset>(Effect->GetPreset()))
+						{
+							Presets.Add(Preset);
+						}
+					}
+				}
+				break;
+			}
+		}
+		return Presets;
+	}
+
 	void FMixerSubmix::SetSoundfieldFactory(ISoundfieldFactory* InSoundfieldFactory)
 	{
 		SoundfieldStreams.Factory = InSoundfieldFactory;
@@ -2422,8 +2479,17 @@ namespace Audio
 
 		if (!bIsEnvelopeFollowing)
 		{
+			const int32 DeviceSampleRate = GetSampleRate();
+			if (DeviceSampleRate <= 0)
+			{
+				UE_LOG(LogAudioMixer, Warning, TEXT("FMixerSubmix::StartEnvelopeFollowing: Invalid SampleRate (%d). Skipping."), DeviceSampleRate);
+				EnvelopeFollowerRequestsRefCount.Decrement();
+
+				return;
+			}
+
 			FEnvelopeFollowerInitParams EnvelopeFollowerInitParams;
-			EnvelopeFollowerInitParams.SampleRate = GetSampleRate(); 
+			EnvelopeFollowerInitParams.SampleRate = static_cast<float>(DeviceSampleRate);
 			EnvelopeFollowerInitParams.NumChannels = NumChannels; 
 			EnvelopeFollowerInitParams.AttackTimeMsec = static_cast<float>(AttackTime);
 			EnvelopeFollowerInitParams.ReleaseTimeMsec = static_cast<float>(ReleaseTime);

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Internationalization/PackageLocalizationManager.h"
 #include "HAL/IConsoleManager.h"
@@ -148,6 +149,7 @@ FName FPackageLocalizationManager::FindLocalizedPackageName(const FName InSource
 	}
 
 	UE_CLOGF(!LocalizedPackageName.IsNone(), LogPackageLocalizationManager, Verbose, "Resolved localized package '%ls' for source package '%ls'", *LocalizedPackageName.ToString(), *InSourcePackageName.ToString());
+	UE_CLOGF(LocalizedPackageName.IsNone(), LogPackageLocalizationManager, VeryVerbose, "No localized package for source package '%ls'", *InSourcePackageName.ToString());
 
 	return LocalizedPackageName;
 }
@@ -175,6 +177,7 @@ FName FPackageLocalizationManager::FindLocalizedPackageNameForCulture(const FNam
 	}
 
 	UE_CLOGF(!LocalizedPackageName.IsNone(), LogPackageLocalizationManager, Verbose, "Resolved localized package '%ls' for source package '%ls'", *LocalizedPackageName.ToString(), *InSourcePackageName.ToString());
+	UE_CLOGF(LocalizedPackageName.IsNone(), LogPackageLocalizationManager, VeryVerbose, "No localized package for source package '%ls'", *InSourcePackageName.ToString());
 
 	return LocalizedPackageName;
 }

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -435,6 +436,25 @@ struct FMeshSectionInfoMap
 	/** Returns true if any section of the specified LOD has collision enabled. */
 	bool AnySectionHasCollision(int32 LodIndex) const;
 };
+
+#if WITH_EDITOR
+/**
+ * Editor-only outputs of a static mesh build that must be committed back to the owning
+ * UStaticMesh by a single deterministic apply step once the build completes
+ * (UStaticMesh::ApplyBuildOutputs). The builder itself must not mutate the asset: several of
+ * its inputs (e.g. LOD0 section material indices) feed the derived data key, so mid-build
+ * writes make the key indeterminate between cache attempts.
+ */
+struct FStaticMeshBuildOutputs
+{
+	/** Full post-build section info maps: the pre-build state plus entries the builder produced for generated/reduced LODs. */
+	FMeshSectionInfoMap SectionInfoMap;
+	FMeshSectionInfoMap OriginalSectionInfoMap;
+
+	/** True if the builder produced section info entries that differ from the pre-build state. */
+	bool bSectionInfoMapModified = false;
+};
+#endif // WITH_EDITOR
 
 USTRUCT()
 struct FAssetEditorOrbitCameraPosition
@@ -1493,6 +1513,16 @@ public:
 #endif // WITH_EDITORONLY_DATA
 	}
 
+#if WITH_EDITOR
+	/**
+	 * Sets LightingGuid to a deterministic content hash of the static-lighting build inputs.
+	 *
+	 * @return true if the guid was recomputed; false if it was left unchanged because render data (and its
+	 *         DerivedDataKey) is not available yet.
+	 */
+	ENGINE_API bool ComputeDeterministicLightingGuid();
+#endif // WITH_EDITOR
+
 	/**
 	 *	Array of named socket locations, set up in editor and used as a shortcut instead of specifying
 	 *	everything explicitly to AttachComponent in the StaticMeshComponent.
@@ -1997,11 +2027,23 @@ public:
 	ENGINE_API static void DeclareConstructClasses(TArray<FTopLevelAssetPath>& OutConstructClasses, const UClass* SpecificSubclass);
 	ENGINE_API static void AppendToClassSchema(FAppendToClassSchemaContext& Context);
 #endif
+#if WITH_EDITOR
+	ENGINE_API virtual void OnCookEvent(UE::Cook::ECookEvent CookEvent, UE::Cook::FCookEventContext& CookContext) override;
+
+	/**
+	 * Whether static meshes cooked for the given platform keep their ray tracing data. Use this instead of
+	 * ITargetPlatform::UsesRayTracing on static mesh cook and build paths: it excludes the underlying config read
+	 * from the cook's per-package access tracking, because those paths run conditionally (e.g. only on DDC misses)
+	 * and would record the config dependency non-deterministically. The setting is instead recorded for every
+	 * static mesh as an explicit cook dependency in OnCookEvent.
+	 */
+	ENGINE_API static bool DoesTargetPlatformUseRayTracing(const class ITargetPlatform* TargetPlatform);
+#endif
 	ENGINE_API virtual bool IsPostLoadThreadSafe() const override;
 	ENGINE_API virtual void BeginDestroy() override;
 	ENGINE_API virtual bool IsReadyForFinishDestroy() override;
 	ENGINE_API virtual void GetAssetRegistryTags(FAssetRegistryTagsContext Context) const override;
-	UE_DEPRECATED(5.4, "Implement the version that takes FAssetRegistryTagsContext instead.")
+	UE_DEPRECATED_OVERRIDE(5.4, "Implement the version that takes FAssetRegistryTagsContext instead.")
 	ENGINE_API virtual void GetAssetRegistryTags(TArray<FAssetRegistryTag>& OutTags) const override;
 	ENGINE_API virtual FString GetDesc() override;
 	ENGINE_API virtual void GetResourceSizeEx(FResourceSizeEx& CumulativeResourceSize) override;
@@ -2184,6 +2226,7 @@ public:
 	/**
 	 * Returns true if the mesh has valid Nanite render data.
 	 */
+	UFUNCTION(BlueprintPure, Category = StaticMesh)
 	ENGINE_API bool HasValidNaniteData() const;
 
 	/**
@@ -2383,8 +2426,6 @@ public:
 
 	ENGINE_API void GenerateLodsInPackage();
 
-	ENGINE_API virtual void PostDuplicate(bool bDuplicateForPIE) override;
-
 	/** Get multicast delegate broadcast prior to mesh building */
 	FOnPreMeshBuild& OnPreMeshBuild() { return PreMeshBuild; }
 
@@ -2457,6 +2498,16 @@ public:
 	 * Caches derived renderable data.
 	 */
 	ENGINE_API void CacheDerivedData();
+
+#if WITH_EDITOR
+	/**
+	 * Commits the outputs of a static mesh build back onto this asset. This is the single
+	 * sanctioned place where built results may mutate the asset; it must run before the built
+	 * render data is serialized to the derived data cache (FStaticMeshRenderData::Cache) so the
+	 * cached payload observes the same section info the next key computation will.
+	 */
+	ENGINE_API void ApplyBuildOutputs(const FStaticMeshBuildOutputs& BuildOutputs);
+#endif
 
 	/**
 	 * Get an estimate of the peak amount of memory required to build this mesh.

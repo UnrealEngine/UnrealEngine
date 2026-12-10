@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Render/Viewport/DisplayClusterViewportManagerProxy.h"
 
@@ -14,6 +15,7 @@
 #include "Render/IDisplayClusterRenderManager.h"
 
 #include "Render/Features/AutoExposure/DisplayClusterAutoExposure.h"
+#include "Render/Features/Bloom/DisplayClusterBloom.h"
 
 #include "Render/Projection/IDisplayClusterProjectionPolicyFactory.h"
 #include "Render/Projection/IDisplayClusterProjectionPolicy.h"
@@ -57,6 +59,7 @@ FDisplayClusterViewportManagerProxy::FDisplayClusterViewportManagerProxy(const F
 	, PostProcessManager(InViewportManager.PostProcessManager)
 	, LightCardManagerProxy(InViewportManager.LightCardManager->LightCardManagerProxy)
 	, AutoExposure(InViewportManager.AutoExposure)
+	, Bloom(InViewportManager.Bloom)
 	, ViewportManagerViewExtension(InViewportManager.GetViewportManagerViewExtension())
 { }
 
@@ -301,7 +304,7 @@ void FDisplayClusterViewportManagerProxy::UpdateDeferredResources_RenderThread(F
 	{
 		if (ViewportProxy.IsValid())
 		{
-			ViewportProxy->UpdateDeferredResources(RHICmdList);
+			ViewportProxy->UpdateDeferredResources_RenderThread(RHICmdList);
 		}
 	}
 }

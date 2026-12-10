@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -13,12 +14,14 @@ namespace uba
 
 	inline void FixFileName(StringBufferBase& out, const tchar* fileName, const tchar* workingDir)
 	{
-		tchar buffer[1024];
+		// FixPath2 can fail after writing part of a path without a terminator; the old behaviour of appending what it wrote is kept
+		tchar buffer[1024] = {};
 		u32 charLen;
 		u64 workingDirLen = 0;
 		if (workingDir)
 			workingDirLen = TStrlen(workingDir);
 		FixPath2(fileName, ~0u, workingDir, workingDirLen, buffer, sizeof_array(buffer), &charLen);
+		buffer[sizeof_array(buffer) - 1] = 0;
 		out.Append(buffer);
 	}
 
@@ -32,7 +35,8 @@ namespace uba
 
 			StringBuffer<512> temp;
 			FixFileName(temp, si.workingDir, nullptr);
-			temp.EnsureEndsWithSlash();
+			if (temp.count)
+				temp.EnsureEndsWithSlash();
 			workingDirStr = temp.data;
 			workingDir = workingDirStr.c_str();
 
@@ -54,6 +58,9 @@ namespace uba
 
 			overlayFilesStr = si.overlayFiles;
 			overlayFiles = overlayFilesStr.c_str();
+
+			overlayDirsStr = si.overlayDirs;
+			overlayDirs = overlayDirsStr.c_str();
 		}
 
 		void Write(BinaryWriter& writer, const StringView& applicationOverride)
@@ -70,6 +77,7 @@ namespace uba
 			writer.WriteU32(*(u32*)&weight);
 			writer.WriteBool(trackInputs);
 			writer.WriteBool(writeOutputFilesOnFail);
+			writer.WriteU64(processReuseKey);
 			writer.WriteU64(rootsHandle);
 		}
 
@@ -89,6 +97,7 @@ namespace uba
 			
 			trackInputs = reader.ReadBool();
 			writeOutputFilesOnFail = reader.ReadBool();
+			processReuseKey = reader.ReadU64();
 			rootsHandle = reader.ReadU64();
 
 			description = descriptionStr.c_str();
@@ -125,6 +134,8 @@ namespace uba
 			breadcrumbs = breadcrumbsStr.c_str();
 			overlayFilesStr = o.overlayFiles;
 			overlayFiles = overlayFilesStr.c_str();
+			overlayDirsStr = o.overlayDirs;
+			overlayDirs = overlayDirsStr.c_str();
 
 			weight = o.weight;
 			// Propagate the "already-expanded" flag so callers that copy an
@@ -146,6 +157,7 @@ namespace uba
 		TString logFileStr;
 		TString breadcrumbsStr;
 		TString overlayFilesStr;
+		TString overlayDirsStr;
 		float weight = 1.0f;
 
 		bool InternalExpand(const tchar* firstArgBegin, const tchar* firstArgEnd);

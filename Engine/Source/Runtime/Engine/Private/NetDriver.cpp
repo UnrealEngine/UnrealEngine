@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 	NetworkDriver.cpp: Unreal network driver base class.
@@ -47,6 +48,7 @@
 #include "Engine/LevelScriptActor.h"
 #include "Engine/NetworkSettings.h"
 #include "Net/NetEmulationHelper.h"
+#include "Net/RPCParameterHelper.h"
 #include "Net/NetworkMetricsDatabase.h"
 #include "Net/NetworkMetricsDefs.h"
 #include "Net/NetworkMetricsConfig.h"
@@ -219,78 +221,6 @@ namespace UE::Net::Private
 		UNetConnection* NetConnection = nullptr;
 		FConnectionTickTaskData& ConnectionTickTaskData;
 	};
-
-	struct FAutoDestructProperty
-	{
-		FProperty* Property = nullptr;
-		void* LocalParameters = nullptr;
-
-		FAutoDestructProperty(FProperty* InProp, void* InLocalParams) 
-			: Property(InProp)
-			, LocalParameters(InLocalParams)
-		{
-			check(Property->HasAnyPropertyFlags(CPF_OutParm));
-		}
-
-		FAutoDestructProperty(FAutoDestructProperty&& rhs)
-			: Property(rhs.Property)
-			, LocalParameters(rhs.LocalParameters)
-		{
-			rhs.Property = nullptr;
-			rhs.LocalParameters = nullptr;
-		}
-
-		~FAutoDestructProperty()
-		{
-			if (Property)
-			{
-				Property->DestroyValue_InContainer(LocalParameters);
-			}
-		}
-	};
-
-	TArray<UE::Net::Private::FAutoDestructProperty> CopyOutParametersToLocalParameters(UFunction* Function, FOutParmRec* OutParms, void* LocalParms, UObject* TargetObj)
-	{
-		TRACE_CPUPROFILER_EVENT_SCOPE(CopyOutParametersToLocalParameters);
-		TArray<UE::Net::Private::FAutoDestructProperty> CopiedProperties;
-
-		// Look for CPF_OutParm's, we'll need to copy these into the local parameter memory manually
-		// The receiving side will pull these back out when needed
-		for (TFieldIterator<FProperty> It(Function); It && (It->PropertyFlags & (CPF_Parm | CPF_ReturnParm)) == CPF_Parm; ++It)
-		{
-			if (It->HasAnyPropertyFlags(CPF_OutParm))
-			{
-				if (OutParms == nullptr)
-				{
-					UE_LOGF(LogNet, Warning, "Missing OutParms. Property: %ls, Function: %ls, Actor: %ls", *It->GetName(), *GetNameSafe(Function), *GetFullNameSafe(TargetObj));
-					continue;
-				}
-
-				FOutParmRec* Out = OutParms;
-
-				checkSlow(Out);
-
-				while (Out->Property != *It)
-				{
-					Out = Out->NextOutParm;
-					checkSlow(Out);
-				}
-
-				void* Dest = It->ContainerPtrToValuePtr<void>(LocalParms);
-
-				const int32 CopySize = It->GetElementSize() * It->ArrayDim;
-
-				check(((uint8*)Dest - (uint8*)LocalParms) + CopySize <= Function->ParmsSize);
-
-				It->InitializeValue(Dest);
-				It->CopyCompleteValue(Dest, Out->PropAddr);
-
-				CopiedProperties.Emplace(*It, LocalParms);
-			}
-		}
-
-		return CopiedProperties;
-	}
 
 	static bool bIgnoreStaticActorDestruction = false;
 
@@ -3300,10 +3230,10 @@ void UNetDriver::ProcessRemoteFunctionForChannelPrivate(
 	FScopedRepContext RepContext(Connection, Ch->GetActor());
 	
 	// Form the RPC preamble.
-	FOutBunch Bunch(Ch, 0);
+	FOutBunch Bunch(Ch, 0, Ch->bCanQueueSendBunch ? EOutBunchReliableBufferOverflowCheck::No : EOutBunchReliableBufferOverflowCheck::Yes);
 
 	// Reliability.
-	//warning: RPC's might overflow, preventing reliable functions from getting thorough.
+	//warning: RPC's might overflow, preventing reliable functions from getting through.
 	if (Function->FunctionFlags & FUNC_NetReliable)
 	{
 		Bunch.bReliable = 1;
@@ -3478,11 +3408,10 @@ void UNetDriver::ProcessRemoteFunctionForChannelPrivate(
 				constexpr bool bDoMerge = true;
 				FPacketIdRange PacketIdRange = Ch->SendBunch(&Bunch, bDoMerge);
 
-				if (UNLIKELY(PacketIdRange.First == INDEX_NONE && PacketIdRange.Last == INDEX_NONE))
+				if (UNLIKELY(PacketIdRange.First == INDEX_NONE && PacketIdRange.Last == INDEX_NONE) && !Ch->bCanQueueSendBunch)
 				{
 					UE_LOGF(LogNetTraffic, Error, "      ERROR: Failed to send RPC: %ls::%ls [%.1f bytes]", *GetFullNameSafe(TargetObj), *GetNameSafe(Function), Bunch.GetNumBits() / 8.f);
 				}
-
 			}
 		}
 	}
@@ -9118,21 +9047,62 @@ void UNetDriver::UpdateNetworkStats()
 				int32 NumNoPawnPlayerControllersForReplication = 0;
 				int32 NumPawnsForReplication = 0;
 
-				for (const TSharedPtr<FNetworkObjectInfo>& ObjectInfo : GetNetworkObjectList().GetActiveObjects())
+				if (bIsUsingIris && ReplicationSystem)
 				{
-					AActor* Actor = ObjectInfo->Actor;
+					// Iris uses the replication bridge to see if the actors are replicated
+					if (const UObjectReplicationBridge* Bridge = ReplicationSystem->GetReplicationBridge())
+					{
+						for (TActorIterator<APlayerController> It(World); It; ++It)
+						{
+							TObjectPtr<APlayerController> ControllerPtr(*It);
+							if (ControllerPtr.GetResidence() == EResidence::Local)
+							{
+								if (It->IsA(ANoPawnPlayerController::StaticClass()))
+								{
+									if (Bridge->GetReplicatedRefHandle(*It).IsValid())
+									{
+										NumNoPawnPlayerControllersForReplication++;
+									}
+								}
+								else if (Bridge->GetReplicatedRefHandle(*It).IsValid())
+								{
+									NumPlayerControllersForReplication++;
+								}
+							}
+						}
 
-					if (Actor->IsA(ANoPawnPlayerController::StaticClass()))
-					{
-						NumNoPawnPlayerControllersForReplication++;
+						for (TActorIterator<APawn> It(World); It; ++It)
+						{
+							TObjectPtr<APawn> PawnPtr(*It);
+							if (PawnPtr.GetResidence() == EResidence::Local)
+							{
+								if (Bridge->GetReplicatedRefHandle(*It).IsValid())
+								{
+									NumPawnsForReplication++;
+								}
+							}
+						}
 					}
-					else if (Actor->IsA(APlayerController::StaticClass()))
+				}
+				else
+				{
+					// Generic replication uses the NetworkObjectList to see if the actors are replicated
+					for (const TSharedPtr<FNetworkObjectInfo>& ObjectInfo : GetNetworkObjectList().GetActiveObjects())
 					{
-						NumPlayerControllersForReplication++;
-					}
-					else if (Actor->IsA(APawn::StaticClass()))
-					{
-						NumPawnsForReplication++;
+						AActor* Actor = ObjectInfo->Actor;
+
+						if (Actor->IsA(ANoPawnPlayerController::StaticClass()))
+						{
+							NumNoPawnPlayerControllersForReplication++;
+						}
+						else if (Actor->IsA(APlayerController::StaticClass()))
+						{
+							NumPlayerControllersForReplication++;
+						}
+						else if (Actor->IsA(APawn::StaticClass()))
+						{
+							NumPawnsForReplication++;
+						}
 					}
 				}
 

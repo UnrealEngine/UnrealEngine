@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 using System;
 using System.Collections.Concurrent;
@@ -13,6 +14,7 @@ using EpicGames.Core;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using UnrealBuildBase;
+using UnrealBuildTool.DependencyGraphs;
 
 namespace UnrealBuildTool
 {
@@ -183,11 +185,14 @@ namespace UnrealBuildTool
 				// Add the parent assemblies as references so they can be used
 				List<string>? ReferencedAssembies = null;
 				RulesAssembly? CurrentParent = Parent;
-				while (CurrentParent != null && CurrentParent.CompiledAssembly != null)
+				while (CurrentParent != null)
 				{
-					ReferencedAssembies ??= new List<string>();
+					if (CurrentParent.CompiledAssembly != null)
+					{
+						ReferencedAssembies ??= new List<string>();
 
-					ReferencedAssembies.Add(CurrentParent.CompiledAssembly.Location);
+						ReferencedAssembies.Add(CurrentParent.CompiledAssembly.Location);
+					}
 					CurrentParent = CurrentParent.Parent;
 				}
 
@@ -478,7 +483,7 @@ namespace UnrealBuildTool
 		/// <param name="ReferenceChain">Chain of references leading to this module</param>
 		/// <param name="Logger">Logger for output</param>
 		/// <returns>Compiled module rule info</returns>
-		public ModuleRules CreateModuleRules(string ModuleName, ReadOnlyTargetRules Target, string ReferenceChain, ILogger Logger)
+		public ModuleRules CreateModuleRules(string ModuleName, ReadOnlyTargetRules Target, ReferenceChain ReferenceChain, ILogger Logger)
 		{
 			if (Target.IsTestTarget && !Target.ExplicitTestsTarget)
 			{
@@ -494,7 +499,7 @@ namespace UnrealBuildTool
 			{
 				if (Parent == null)
 				{
-					throw new CompilationResultException(CompilationResult.RulesError, KnownLogEvents.RulesAssembly, "Could not find definition for module '{ModuleTypeName}', (referenced via {ReferenceChain})", ModuleTypeName, ReferenceChain);
+					throw new CompilationResultException(CompilationResult.RulesError, KnownLogEvents.RulesAssembly, "Could not find definition for module '{ModuleTypeName}', (referenced via {ReferenceChain})", ModuleTypeName, ReferenceChain.Format());
 				}
 				else
 				{
@@ -606,13 +611,19 @@ namespace UnrealBuildTool
 
 				// Add the parent assemblies to the assembly cache so the types in them can be used when the constructor is called
 				RulesAssembly? CurrentParent = Parent;
-				while (CurrentParent != null && CurrentParent.CompiledAssembly != null)
+				while (CurrentParent != null)
 				{
-					EpicGames.Core.AssemblyUtils.AddFileToAssemblyCache(CurrentParent.CompiledAssembly.Location);
+					if (CurrentParent.CompiledAssembly != null)
+					{
+						EpicGames.Core.AssemblyUtils.AddFileToAssemblyCache(CurrentParent.CompiledAssembly.Location);
+					}
 					CurrentParent = CurrentParent.Parent;
 				}
 
 				Constructor.Invoke(RulesObject, new object[] { Target });
+
+				// The precompiled library has the engine target's settings, so compile from source when there is a project and the source is installed
+				RulesObject.bUsePrecompiled = RulesObject.bUsePrecompiled && !(RulesObject.bCompileAsProjectModuleForSharedMonolithic && Target.LinkType == TargetLinkType.Monolithic && Target.ProjectFile != null && DirectoryReference.EnumerateFiles(RulesObject.Directory, "*.cpp", SearchOption.AllDirectories).Any());
 
 				if (Target.IsTestTarget && !RulesObject.IsTestModule)
 				{
@@ -631,7 +642,7 @@ namespace UnrealBuildTool
 			catch (Exception Ex)
 			{
 				Exception MessageEx = (Ex is TargetInvocationException && Ex.InnerException != null) ? Ex.InnerException : Ex;
-				throw new CompilationResultException(CompilationResult.RulesError, Ex, KnownLogEvents.RulesAssembly, "Unable to instantiate module '{ModuleName}': {ExceptionMessage}\n(referenced via {ReferenceChain})", ModuleName, MessageEx.ToString(), ReferenceChain);
+				throw new CompilationResultException(CompilationResult.RulesError, Ex, KnownLogEvents.RulesAssembly, "Unable to instantiate module '{ModuleName}': {ExceptionMessage}\n(referenced via {ReferenceChain})", ModuleName, MessageEx.ToString(), ReferenceChain.Format());
 			}
 		}
 

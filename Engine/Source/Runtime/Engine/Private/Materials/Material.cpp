@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 	UnMaterial.cpp: Shader implementation.
@@ -87,7 +88,7 @@
 #include "Materials/MaterialExpressionConstant.h"
 #include "Materials/MaterialExpressionConstant3Vector.h"
 #include "Materials/MaterialExpressionBreakMaterialAttributes.h"
-#include "Materials/MaterialIRModuleBuilder.h"
+#include "Materials/MIR/MIRModuleBuilder.h"
 #include "MaterialCachedData.h"
 #include "Misc/OutputDeviceArchiveWrapper.h"
 #include "HAL/FileManager.h"
@@ -260,16 +261,7 @@ int32 FMaterialResource::CompilePropertyAndSetMaterialProperty(EMaterialProperty
 			}
 			break;
 		case MP_ShadingModel:
-			if (AllowPerPixelShadingModels(Compiler->GetShaderPlatform()) 
-				|| !MaterialInterface->IsShadingModelFromMaterialExpression())
-			{
-				Ret = MaterialInterface->CompileProperty(Compiler, Property);
-			}
-			else
-			{
-				// if platform does not support per-pixel shading models, always fallback to DefaultLit
-				Ret = Compiler->ShadingModel(MSM_DefaultLit);
-			}
+			Ret = MaterialInterface->CompileProperty(Compiler, Property);
 			break;
 		case MP_MaterialAttributes:
 			Ret = MaterialInterface->CompileProperty(Compiler, Property);
@@ -370,7 +362,7 @@ void FMaterialResource::BuildShaderMapIdOverride(const FBuildShaderMapIdArgs& Ar
 
 	OutId.ExternalCodeReferencesHash = CachedData.GetExternalCodeReferencesHash();
 
-	OutId.TextureReferencesHash = Material->GetForceRecompileTextureIdsHash();
+	OutId.TextureReferencesHash += Material->GetForceRecompileTextureIdsHash();
 
 	if (MaterialInstance)
 	{
@@ -518,15 +510,15 @@ public:
 					}
 				}
 			}
-			else if (Type == EMaterialParameterType::Scalar && NumToonProfileRT() > 0)
+			else if (Type == EMaterialParameterType::ToonProfile)
 			{
-				for (uint32 It=0,Count=NumToonProfileRT();It<Count;++It)
+				for (uint32 It = 0, Count = NumToonProfileRT(); It < Count; ++It)
 				{
-					if (ParameterInfo.Name == ToonProfile::GetToonProfileParameterName(GetToonProfileRT(It)))
+					if (ParameterInfo.Name == GetToonProfileParameterNameRT(It)) // SUBSTRATE_TODO optimise using a hash/guid instead of string comparison
 					{
-						const UToonProfile* ToonProfile = GetToonProfileRT(It);
-						const UToonProfile* ToonProfileOverride = GetToonProfileOverrideRT();
-						OutValue = ToonProfile::GetToonProfileId(ToonProfileOverride ? ToonProfileOverride : ToonProfile);
+						// ToonProfile has no override from a base Material, so we directly get the profile for the current index when the parameter name matches.
+						const UToonProfile* ToonProfileIt = GetToonProfileRT(It);
+						OutValue = ToonProfile::GetToonProfileId(ToonProfileIt);
 						return true;
 					}
 				}
@@ -709,6 +701,24 @@ void UMaterialInterface::InitDefaultMaterials()
 
 			LoadPackageAsync(FPackagePath::FromPackageNameChecked(FTopLevelAssetPath(ResolvedPath).GetPackageName()), MoveTemp(Params));
 		}
+	}
+}
+
+void UMaterialInterface::ReinitializeDefaultMaterials()
+{
+	check(IsInGameThread());
+
+	for (int32 Domain = 0; Domain < MD_MAX; ++Domain)
+	{
+		GDefaultMaterials[Domain] = nullptr;
+		GDefaultMaterialsInitialized[Domain] = false;
+	}
+	bDefaultMaterialInitialized = false;
+	bDefaultMaterialInitializationStarted = false;
+
+	for (int32 Domain = 0; Domain < MD_MAX; ++Domain)
+	{
+		UMaterial::GetDefaultMaterial(EMaterialDomain(Domain));
 	}
 }
 
@@ -961,7 +971,9 @@ void ProcessSerializedInlineShaderMaps(UMaterialInterface* Owner, TArray<FMateri
 		{
 			const EMaterialQualityLevel::Type LoadedQualityLevel = LoadedShaderMap->GetShaderMapId().QualityLevel;
 			const ERHIFeatureLevel::Type LoadedFeatureLevel = LoadedShaderMap->GetShaderMapId().FeatureLevel;
-			check(GShaderPlatformForFeatureLevel[LoadedFeatureLevel] == GMaxRHIShaderPlatform);
+			// Editor preview can remap a feature level while cooked materials still load native shader maps.
+			// Resources are matched by shader platform, so the native map cannot replace a preview map.
+			check(GIsEditor || GShaderPlatformForFeatureLevel[LoadedFeatureLevel] == GMaxRHIShaderPlatform);
 
 			bool bIncludeShaderMap = true;
 			if (bDiscardUnusedQualityLevels)
@@ -1533,6 +1545,7 @@ uint32 UMaterial::GetUsageFlags() const
 	UsageFlags |= bUsedWithNanite ? (1u << MATUSAGE_Nanite) : 0;
 	UsageFlags |= bUsedWithVoxels ? (1u << MATUSAGE_Voxels) : 0;
 	UsageFlags |= bUsedWithCurves ? (1u << MATUSAGE_Curves) : 0;
+	UsageFlags |= bUsedWithNaniteAssemblies ? (1u << MATUSAGE_NaniteAssemblies) : 0;
 	UsageFlags |= bUsedWithVolumetricCloud ? (1u << MATUSAGE_VolumetricCloud) : 0;
 	UsageFlags |= bUsedWithHeterogeneousVolumes ? (1u << MATUSAGE_HeterogeneousVolumes) : 0;
 	UsageFlags |= bUsedWithStaticMesh ? (1u << MATUSAGE_StaticMesh) : 0;
@@ -1571,6 +1584,7 @@ bool UMaterial::GetUsageByFlag(EMaterialUsage Usage) const
 		case MATUSAGE_Nanite: UsageValue = bUsedWithNanite; break;
 		case MATUSAGE_Voxels: UsageValue = bUsedWithVoxels; break;
 		case MATUSAGE_Curves: UsageValue = bUsedWithCurves; break;
+		case MATUSAGE_NaniteAssemblies: UsageValue = bUsedWithNaniteAssemblies; break;
 		case MATUSAGE_VolumetricCloud: UsageValue = bUsedWithVolumetricCloud; break;
 		case MATUSAGE_HeterogeneousVolumes: UsageValue = bUsedWithHeterogeneousVolumes; break;
 		case MATUSAGE_StaticMesh: UsageValue = bUsedWithStaticMesh; break;
@@ -1709,6 +1723,13 @@ bool UMaterial::SetSparseVolumeTextureParameterValueEditorOnly(FName ParameterNa
 	return SetParameterValueEditorOnly(ParameterName, Meta);
 }
 
+bool UMaterial::SetToonProfileParameterValueEditorOnly(FName ParameterName, class UToonProfile* InValue)
+{
+	FMaterialParameterMetadata Meta;
+	Meta.Value = InValue;
+	return SetParameterValueEditorOnly(ParameterName, Meta);
+}
+
 bool UMaterial::SetFontParameterValueEditorOnly(FName ParameterName, class UFont* InFontValue, int32 InFontPage)
 {
 	FMaterialParameterMetadata Meta;
@@ -1836,6 +1857,10 @@ void UMaterial::SetUsageByFlag(EMaterialUsage Usage, bool NewValue)
 		case MATUSAGE_Curves:
 		{
 			bUsedWithCurves = NewValue; break;
+		}
+		case MATUSAGE_NaniteAssemblies:
+		{
+			bUsedWithNaniteAssemblies = NewValue; break;
 		}
 		case MATUSAGE_VolumetricCloud:
 		{
@@ -3115,6 +3140,16 @@ void UMaterial::Serialize(FArchive& Ar)
 			PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		}
 	}
+
+	if (Ar.IsLoading() && Ar.CustomVer(FFortniteMainBranchObjectVersion::GUID) < FFortniteMainBranchObjectVersion::NaniteAssemblyMaterialUsage)
+	{
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	    if (bUsedWithNanite && NaniteAssembliesSupported())
+		{
+			bUsedWithNaniteAssemblies = true;
+	    }
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	}
 	
 #if WITH_EDITOR
 	if (Ar.IsLoading() && Ar.CustomVer(FUE5MainStreamObjectVersion::GUID) < FUE5MainStreamObjectVersion::RemoveDecalBlendMode)
@@ -4334,6 +4369,39 @@ static void MoveExpressionInput(InputType& Src, InputType& OutDst)
 	}
 }
 
+#if WITH_EDITOR
+// Expressions whose class can't be found load as null and get silently removed, so report them.
+void UE::MaterialInterface::Private::LogDroppedMaterialExpressions(const UObject* Owner, int32 NumDropped)
+{
+#ifndef UE59_LINKER_GETCLASSNAME_NONCONST
+#define UE59_LINKER_GETCLASSNAME_NONCONST 1
+#endif
+	// The linker only warns about missing classes for public exports, so recover the class names from its export map.
+	TArray<FString> ClassNames;
+	if (const FLinkerLoad* Linker = Owner->GetLinker())
+	{
+		for (const FObjectExport& Export : Linker->ExportMap)
+		{
+			// bExportLoadFailed also covers other failures (outer, template, ...), so require an unresolved class import.
+			const bool bClassMissing = Export.ClassIndex.IsImport() && !Linker->Imp(Export.ClassIndex).XObject;
+			if (Export.bExportLoadFailed && bClassMissing && Export.OuterIndex.IsExport() && Linker->Exp(Export.OuterIndex).Object == Owner)
+			{
+#if UE59_LINKER_GETCLASSNAME_NONCONST // 5.8's FLinkerLoad::GetClassName is not const (UE6 made it const)
+				ClassNames.AddUnique(const_cast<FLinkerLoad*>(Linker)->GetClassName(Export.ThisIndex).ToString());
+#else
+				ClassNames.AddUnique(Linker->GetClassName(Export.ThisIndex).ToString());
+#endif
+			}
+		}
+	}
+
+	UE_LOGF(LogMaterial, Warning, "%ls dropped %d expression(s) on load because their class could not be found%ls. "
+		"Any connections through them are lost and the material may fail to compile. Recreate the missing nodes and resave the asset.",
+		*Owner->GetFullName(), NumDropped,
+		ClassNames.IsEmpty() ? TEXT("") : *FString::Printf(TEXT(" (%s)"), *FString::Join(ClassNames, TEXT(", "))));
+}
+#endif // WITH_EDITOR
+
 void UMaterial::PostLoad()
 {
 	LLM_SCOPE(ELLMTag::Materials);
@@ -4528,12 +4596,17 @@ void UMaterial::PostLoad()
 
 #if WITH_EDITOR
 	// Clean up any removed material expression classes. If running in editor, also release resources and mutate DDC key.
-	if (EditorOnly->ExpressionCollection.Expressions.Remove(nullptr) != 0 && GIsEditor)
+	if (const int32 NumDropped = EditorOnly->ExpressionCollection.Expressions.Remove(nullptr))
 	{
-		// Force this material to recompile because its expressions have changed
-		// We're not providing a deterministic transformation guid because there could be many different ways expression
-		// could change. Each conversion code removing such expression would need its own guid.
-		ReleaseResourcesAndMutateDDCKey();
+		UE::MaterialInterface::Private::LogDroppedMaterialExpressions(this, NumDropped);
+
+		if (GIsEditor)
+		{
+			// Force this material to recompile because its expressions have changed
+			// We're not providing a deterministic transformation guid because there could be many different ways expression
+			// could change. Each conversion code removing such expression would need its own guid.
+			ReleaseResourcesAndMutateDDCKey();
+		}
 	}
 #endif // WITH_EDITOR
 
@@ -5973,7 +6046,9 @@ void UMaterial::RebuildShadingModelField()
 		ToonProfiles.SetNum(SubstrateMaterialInfo.CountToonProfiles());
 		for (int32 It = 0, Count = SubstrateMaterialInfo.CountToonProfiles(); It<Count; ++It)
 		{
-			ToonProfiles[It] = SubstrateMaterialInfo.GetToonProfile(It);
+			const FSubstrateMaterialInfo::FDefaultToonProfileEntry* Entry = SubstrateMaterialInfo.GetToonProfile(It);
+			ToonProfiles[It].ToonProfile = Entry->ToonProfile;
+			ToonProfiles[It].ParameterName = Entry->ParameterName;
 		}
 	}
 	// If using shading model from material expression, go through the expressions and look for the ShadingModel expression to figure out what shading models need to be supported in this material.
@@ -6203,7 +6278,7 @@ void UMaterial::UpdateMaterialShaders(TArray<const FShaderType*>& ShaderTypesToF
 
 			int32 NumMaterials = 0;
 
-			for (TObjectIterator<UMaterial> It(/*AdditionalExclusionFlags = */RF_ClassDefaultObject, /*bIncludeDerivedClasses = */true, /*InInternalExclusionFlags = */EInternalObjectFlags::Garbage); It; ++It)
+			for (TObjectIterator<UMaterial> It(/*AdditionalExclusionFlags = */RF_ClassDefaultObject, /*InInternalExclusionFlags = */EInternalObjectFlags::Garbage); It; ++It)
 			{
 				NumMaterials++;
 			}
@@ -6214,7 +6289,7 @@ void UMaterial::UpdateMaterialShaders(TArray<const FShaderType*>& ShaderTypesToF
 			int32 MaterialIndex = 0;
 
 			// Reinitialize the material shader maps
-			for (TObjectIterator<UMaterial> It(/*AdditionalExclusionFlags = */RF_ClassDefaultObject, /*bIncludeDerivedClasses = */true, /*InInternalExclusionFlags = */EInternalObjectFlags::Garbage); It; ++It)
+			for (TObjectIterator<UMaterial> It(/*AdditionalExclusionFlags = */RF_ClassDefaultObject, /*InInternalExclusionFlags = */EInternalObjectFlags::Garbage); It; ++It)
 			{
 				UMaterial* BaseMaterial = *It;
 				UpdateContext.AddMaterial(BaseMaterial);
@@ -7406,7 +7481,7 @@ static void ListSceneColorMaterials()
 		FString FeatureLevelName;
 		GetFeatureLevelName(FeatureLevel, FeatureLevelName);
 
-		for (TObjectIterator<UMaterialInterface> It(/*AdditionalExclusionFlags = */RF_ClassDefaultObject, /*bIncludeDerivedClasses = */true, /*InInternalExclusionFlags = */EInternalObjectFlags::Garbage); It; ++It)
+		for (TObjectIterator<UMaterialInterface> It(/*AdditionalExclusionFlags = */RF_ClassDefaultObject, /*InInternalExclusionFlags = */EInternalObjectFlags::Garbage); It; ++It)
 		{
 			UMaterialInterface* Mat = *It;
 			const FMaterial* MatRes = Mat->GetRenderProxy()->GetMaterialNoFallback(FeatureLevel);
@@ -7651,7 +7726,14 @@ UToonProfile* UMaterial::GetToonProfile_Internal(uint32 Index) const
 {
 	checkSlow(IsInGameThread());
 	check(Index<uint32(ToonProfiles.Num()));
-	return ToonProfiles[Index];
+	return ToonProfiles[Index].ToonProfile;
+}
+
+const FDefaultToonProfileEntry* UMaterial::GetToonProfileEntry_Internal(uint32 Index) const
+{
+	checkSlow(IsInGameThread());
+	check(Index < uint32(ToonProfiles.Num()));
+	return &ToonProfiles[Index];
 }
 
 UNeuralProfile* UMaterial::GetNeuralProfile_Internal() const

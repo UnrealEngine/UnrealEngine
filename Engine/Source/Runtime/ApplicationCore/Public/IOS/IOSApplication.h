@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -52,8 +53,6 @@ public:
 
 	virtual TSharedRef< FGenericWindow > MakeWindow() override;
 
-	virtual void AddExternalInputDevice(TSharedPtr<class IInputDevice> InputDevice);
-
 #if !PLATFORM_TVOS
 #if !PLATFORM_VISIONOS
 	static void OrientationChanged(UIInterfaceOrientation NewOrientation);
@@ -78,15 +77,9 @@ private:
 	void OnAccessibleEventRaised(const FAccessibleEventArgs& Args);
 #endif
 
-	void OnInputDeviceModuleRegistered(const FName& Type, IModularFeature* ModularFeature);
-
 private:
 
 	TSharedPtr< FIOSInputInterface > InputInterface;
-
-	/** List of input devices implemented in external modules. */
-	TArray< TSharedPtr<class IInputDevice> > ExternalInputDevices;
-	bool bHasLoadedInputPlugins;
 
 	TArray< TSharedRef< FIOSWindow > > Windows;
 #if WITH_ACCESSIBILITY

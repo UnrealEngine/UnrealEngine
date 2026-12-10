@@ -1,6 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
+
+#include <atomic>
 
 #include "MassProcessor.h"
 #include "MassObserverProcessor.h"
@@ -136,6 +139,70 @@ struct TMassFragmentTraits<FTestFragment_Array> final
 	};
 };
 
+/**
+ * Fragment instrumented to count copy- and move-constructions / assignments.
+ * Copy ctor/assign bump CopyCount; move ctor/assign bump MoveCount. Intended
+ * for tests that need to verify no layer silently copies or moves fragment
+ * instances -- e.g. breakpoint evaluation pipelines.
+ */
+USTRUCT()
+struct FTestFragment_CopyProbe : public FMassFragment
+{
+	GENERATED_BODY()
+
+	static std::atomic<int32> CopyCount;
+	static std::atomic<int32> MoveCount;
+
+	FTestFragment_CopyProbe() = default;
+
+	FTestFragment_CopyProbe(const FTestFragment_CopyProbe&)
+	{
+		CopyCount.fetch_add(1, std::memory_order_relaxed);
+	}
+
+	FTestFragment_CopyProbe(FTestFragment_CopyProbe&&) noexcept
+	{
+		MoveCount.fetch_add(1, std::memory_order_relaxed);
+	}
+
+	FTestFragment_CopyProbe& operator=(const FTestFragment_CopyProbe&)
+	{
+		CopyCount.fetch_add(1, std::memory_order_relaxed);
+		return *this;
+	}
+
+	FTestFragment_CopyProbe& operator=(FTestFragment_CopyProbe&&) noexcept
+	{
+		MoveCount.fetch_add(1, std::memory_order_relaxed);
+		return *this;
+	}
+
+	static void ResetCounts()
+	{
+		CopyCount.store(0, std::memory_order_relaxed);
+		MoveCount.store(0, std::memory_order_relaxed);
+	}
+
+	static int32 GetCopyCount()
+	{
+		return CopyCount.load(std::memory_order_relaxed);
+	}
+
+	static int32 GetMoveCount()
+	{
+		return MoveCount.load(std::memory_order_relaxed);
+	}
+};
+
+template<>
+struct TMassFragmentTraits<FTestFragment_CopyProbe> final
+{
+	enum
+	{
+		AuthorAcceptsItsNotTriviallyCopyable = true
+	};
+};
+
 USTRUCT()
 struct FFragmentWithSharedPtr : public FMassFragment
 {
@@ -227,6 +294,38 @@ struct FTestConstSharedFragment_Int : public FMassConstSharedFragment
 	int32 Value = 0;
 
 	FTestConstSharedFragment_Int(const int32 InValue = 0) : Value(InValue) {}
+};
+
+/** Const shared fragment that wraps an FInstancedStruct member - used to repro UE-371947 where
+ *  GetStructInstanceCrc32 fails to factor the FInstancedStruct payload into the resulting hash. */
+USTRUCT()
+struct FTestConstSharedFragment_Instanced : public FMassConstSharedFragment
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	FInstancedStruct Instance;
+};
+
+/** Empty payload struct used by FTestSharedFragment_TypedInstanced below. Mirrors the licensee
+ *  reproducer (an empty USTRUCT used as the BaseStructT of a TInstancedStruct<>). */
+USTRUCT()
+struct FTestStruct_Empty
+{
+	GENERATED_BODY()
+};
+
+/** (Non-const) shared fragment wrapping a TInstancedStruct<> member. Used to reproduce a
+ *  licensee-reported crash in StructuredArchive.cpp ("Cannot change scope until having written
+ *  a value to the current slot") triggered by GetOrCreateSharedFragment when the shared fragment
+ *  contains a TInstancedStruct<> property whose payload type has been initialized. */
+USTRUCT()
+struct FTestSharedFragment_TypedInstanced : public FMassSharedFragment
+{
+	GENERATED_BODY()
+
+	UPROPERTY(Transient)
+	TInstancedStruct<FTestStruct_Empty> Struct;
 };
 
 USTRUCT()
@@ -631,10 +730,12 @@ namespace UE::Mass::Testing
 /** Test-time TaskGraph task for triggering processing phases. */
 struct FMassTestPhaseTickTask
 {
-	FMassTestPhaseTickTask(const TSharedRef<FMassProcessingPhaseManager>& InPhaseManager, const EMassProcessingPhase InPhase, const float InDeltaTime);
+	FMassTestPhaseTickTask(const TSharedRef<FMassProcessingPhaseManager>& InPhaseManager, const EMassProcessingPhase InPhase, const float InDeltaTime
+		, const ENamedThreads::Type InDesiredThread = ENamedThreads::GameThread);
 
 	static TStatId GetStatId();
-	static ENamedThreads::Type GetDesiredThread();
+	// Non-static so tests can dispatch phases to the game thread's local queue, mirroring the editor tick.
+	ENamedThreads::Type GetDesiredThread() const;
 	static ESubsequentsMode::Type GetSubsequentsMode();
 
 	void DoTask(ENamedThreads::Type CurrentThread, const FGraphEventRef& MyCompletionGraphEvent);
@@ -643,6 +744,7 @@ private:
 	const TSharedRef<FMassProcessingPhaseManager> PhaseManager;
 	const EMassProcessingPhase Phase = EMassProcessingPhase::MAX;
 	const float DeltaTime = 0.f;
+	const ENamedThreads::Type DesiredThread = ENamedThreads::GameThread;
 };
 
 /** The main point of this FMassProcessingPhaseManager extension is to disable world-based ticking, even if a world is available. */

@@ -1,4 +1,5 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "MuCOE/CustomizableObjectBenchmarkingUtils.h"
 #include "MuCO/CustomizableObjectInstancePrivate.h"
@@ -43,7 +44,7 @@ bool CustomizableObjectBenchmarkingUtils::GenerateDeterministicSetOfInstances(UC
 			for (uint32 State = 0; State < StateCount; State++)
 			{
 				// Set the state for the instance and store it for later update.
-				GeneratedInstance->GetPrivate()->SetState(State);
+				GeneratedInstance->SetCurrentState(TargetCustomizableObject.GetPrivate()->GetStateName(State));
 				OutGeneratedInstances.Enqueue(GeneratedInstance->Clone());
 				OutSuccesfullyGeneratedInstanceCount++;
 			}

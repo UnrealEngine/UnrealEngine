@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "AnimGenEditorAutoEncoderMode.h"
 #include "AnimGenEditorAutoEncoderToolkit.h"
@@ -56,40 +57,72 @@ namespace UE::AnimGen::Editor
 				FVector::ZeroVector;
 		}
 
+		static inline FTransform GetRangeViewportTransform(
+			const bool bRangesStartAtOrigin,
+			const bool bRangesEndAtOrigin,
+			UAnimDatabase* Database,
+			const int32 CharacterIdx,
+			const int32 CharacterNum,
+			const int32 SequenceIdx,
+			const int32 RangeStart,
+			const int32 RangeLength,
+			const float RangeOffsetSpacing,
+			const bool bOffsetRanges,
+			const bool bOffsetRangesInGrid)
+		{
+			FTransform RangeViewportTransform = FTransform::Identity;
+
+			if (bRangesStartAtOrigin || bRangesEndAtOrigin)
+			{
+				FTransform RangeRootTransform = FTransform::Identity;
+				Database->GetRootTransform(TLearningArrayView<1, FTransform>(&RangeRootTransform, 1),
+					SequenceIdx,
+					bRangesStartAtOrigin ?
+					RangeStart :
+					RangeStart + FMath::Max(RangeLength - 1, 0));
+
+				RangeViewportTransform = RangeRootTransform.Inverse() * FTransform(FQuat::Identity, GetRangeOffset(
+					CharacterIdx, CharacterNum,
+					RangeOffsetSpacing,
+					bOffsetRanges,
+					bOffsetRangesInGrid), FVector::OneVector);
+			}
+
+			return RangeViewportTransform;
+		}
+
+		/** Adjusts a character's location, rotation, and velocities based off some offset, relative translation and various settings */
 		static inline void AdjustTransformRootTransform(
 			FVector& InOutLocation,
 			FQuat4f& InOutRotation,
 			FVector3f& InOutLinearVelocity,
 			FVector3f& InOutAngularVelocity,
-			const FVector Offset,
-			const FTransform RelativeTransform,
+			const FTransform OffsetTransform,
+			const FVector RangeOffset,
 			const bool bDisableRootTranslation,
 			const bool bDisableRootRotation)
 		{
-			const FTransform RootOffsetTransform = FTransform(FQuat::Identity, Offset, FVector::OneVector);
-			const FTransform RootAdjustmenTransform = RelativeTransform.Inverse() * RootOffsetTransform;
-
 			if (bDisableRootTranslation && bDisableRootRotation)
 			{
 				const FQuat4f RootRotationOffset = InOutRotation;
-				InOutLocation = RootOffsetTransform.GetLocation();
+				InOutLocation = RangeOffset;
 				InOutRotation = FQuat4f::Identity;
 				InOutLinearVelocity = RootRotationOffset.UnrotateVector(InOutLinearVelocity);
 				InOutAngularVelocity = RootRotationOffset.UnrotateVector(InOutAngularVelocity);
 			}
 			else if (bDisableRootTranslation)
 			{
-				InOutLocation = RootOffsetTransform.GetLocation();
-				InOutRotation = ((FQuat4f)RootAdjustmenTransform.GetRotation()) * InOutRotation;
-				InOutLinearVelocity = (FVector3f)RootAdjustmenTransform.TransformVectorNoScale((FVector)InOutLinearVelocity);
-				InOutAngularVelocity = (FVector3f)RootAdjustmenTransform.TransformVectorNoScale((FVector)InOutAngularVelocity);
+				InOutLocation = RangeOffset;
+				InOutRotation = ((FQuat4f)OffsetTransform.GetRotation()) * InOutRotation;
+				InOutLinearVelocity = (FVector3f)OffsetTransform.TransformVectorNoScale((FVector)InOutLinearVelocity);
+				InOutAngularVelocity = (FVector3f)OffsetTransform.TransformVectorNoScale((FVector)InOutAngularVelocity);
 			}
 			else
 			{
-				InOutLocation = RootAdjustmenTransform.TransformPosition(InOutLocation);
-				InOutRotation = ((FQuat4f)RootAdjustmenTransform.GetRotation()) * InOutRotation;
-				InOutLinearVelocity = (FVector3f)RootAdjustmenTransform.TransformVectorNoScale((FVector)InOutLinearVelocity);
-				InOutAngularVelocity = (FVector3f)RootAdjustmenTransform.TransformVectorNoScale((FVector)InOutAngularVelocity);
+				InOutLocation = OffsetTransform.TransformPosition(InOutLocation);
+				InOutRotation = ((FQuat4f)OffsetTransform.GetRotation()) * InOutRotation;
+				InOutLinearVelocity = (FVector3f)OffsetTransform.TransformVectorNoScale((FVector)InOutLinearVelocity);
+				InOutAngularVelocity = (FVector3f)OffsetTransform.TransformVectorNoScale((FVector)InOutAngularVelocity);
 			}
 		}
 	}
@@ -678,30 +711,39 @@ namespace UE::AnimGen::Editor
 				FrameAttributeObjects);
 		}
 
-		if (AutoEncoder->ViewportSettings->bRangesStartAtOrigin)
+		for (int32 CharacterIdx = 0; CharacterIdx < CharacterNum; CharacterIdx++)
 		{
-			for (int32 CharacterIdx = 0; CharacterIdx < CharacterNum; CharacterIdx++)
-			{
-				const FVector RootOffset = AutoEncoder::Private::GetRangeOffset(
+			const FTransform RangeViewportTransform = AutoEncoder::Private::GetRangeViewportTransform(
+				AutoEncoder->ViewportSettings->bRangesStartAtOrigin,
+				AutoEncoder->ViewportSettings->bRangesEndAtOrigin,
+				QueryDatabase,
+				CharacterIdx,
+				CharacterNum,
+				CharacterSequenceIndices[CharacterIdx],
+				CharacterRangeStarts[CharacterIdx],
+				CharacterRangeLengths[CharacterIdx],
+				AutoEncoder->ViewportSettings->RangeOffsetSpacing,
+				AutoEncoder->ViewportSettings->bOffsetRanges,
+				AutoEncoder->ViewportSettings->bOffsetRangesInGrid);
+
+			// The root can only be disabled when ranges are aligned to the origin, but the settings retain their values when hidden
+			const bool bAlignRanges = AutoEncoder->ViewportSettings->bRangesStartAtOrigin || AutoEncoder->ViewportSettings->bRangesEndAtOrigin;
+			const bool bDisableRootTranslation = bAlignRanges && AutoEncoder->ViewportSettings->bDisableRootTranslation;
+			const bool bDisableRootRotation = bDisableRootTranslation && AutoEncoder->ViewportSettings->bDisableRootRotation;
+
+			AutoEncoder::Private::AdjustTransformRootTransform(
+				OriginalPoseState.CurrPoseData->RootData.RootLocations[CharacterIdx],
+				OriginalPoseState.CurrPoseData->RootData.RootRotations[CharacterIdx],
+				OriginalPoseState.CurrPoseData->RootData.RootLinearVelocities[CharacterIdx],
+				OriginalPoseState.CurrPoseData->RootData.RootAngularVelocities[CharacterIdx],
+				RangeViewportTransform,
+				AutoEncoder::Private::GetRangeOffset(
 					CharacterIdx, CharacterNum,
 					AutoEncoder->ViewportSettings->RangeOffsetSpacing,
 					AutoEncoder->ViewportSettings->bOffsetRanges,
-					AutoEncoder->ViewportSettings->bOffsetRangesInGrid);
-
-				FTransform RangeStartRootTransform;
-				QueryDatabase->GetRootTransform(TLearningArrayView<1, FTransform>(&RangeStartRootTransform, 1),
-					CharacterSequenceIndices[CharacterIdx], CharacterRangeStarts[CharacterIdx]);
-
-				AutoEncoder::Private::AdjustTransformRootTransform(
-					OriginalPoseState.CurrPoseData->RootData.RootLocations[CharacterIdx],
-					OriginalPoseState.CurrPoseData->RootData.RootRotations[CharacterIdx],
-					OriginalPoseState.CurrPoseData->RootData.RootLinearVelocities[CharacterIdx],
-					OriginalPoseState.CurrPoseData->RootData.RootAngularVelocities[CharacterIdx],
-					RootOffset,
-					RangeStartRootTransform,
-					AutoEncoder->ViewportSettings->bDisableRootTranslation,
-					AutoEncoder->ViewportSettings->bDisableRootRotation);
-			}
+					AutoEncoder->ViewportSettings->bOffsetRangesInGrid),
+				bDisableRootTranslation,
+				bDisableRootRotation);
 		}
 
 		// Compute Reconstruction
@@ -882,7 +924,7 @@ namespace UE::AnimGen::Editor
 		{
 			const int32 CharacterNum = FMath::Min(ActiveRanges.Num(), MaxCharacterNum);
 
-			if (!ToolKit->AutoEncoder->TrainingSettings->Database) { return; }
+			if (!ToolKit->AutoEncoder->TrainingSettings->Database.IsLoaded() || !ToolKit->AutoEncoder->TrainingSettings->Database->Skeleton) { return; }
 
 			// Draw Original Skeleton
 
@@ -1114,8 +1156,7 @@ namespace UE::AnimGen::Editor
 			// Draw Trajectory
 
 			if (ToolKit->AutoEncoder->ViewportSettings->bDrawTrajectories &&
-				(!ToolKit->AutoEncoder->ViewportSettings->bRangesStartAtOrigin ||
-					!ToolKit->AutoEncoder->ViewportSettings->bDisableRootTranslation))
+				!((ToolKit->AutoEncoder->ViewportSettings->bRangesStartAtOrigin || ToolKit->AutoEncoder->ViewportSettings->bRangesEndAtOrigin) && ToolKit->AutoEncoder->ViewportSettings->bDisableRootTranslation))
 			{
 				FVector ForwardVector = FVector::ForwardVector;
 				switch (ToolKit->AutoEncoder->TrainingSettings->Database->Skeleton->GetPreviewForwardAxis())
@@ -1127,8 +1168,15 @@ namespace UE::AnimGen::Editor
 
 				for (int32 CharacterIdx = 0; CharacterIdx < CharacterNum; CharacterIdx++)
 				{
-					const FVector RootOffset = AutoEncoder::Private::GetRangeOffset(
-						CharacterIdx, CharacterNum,
+					const FTransform RangeViewportTransform = AutoEncoder::Private::GetRangeViewportTransform(
+						ToolKit->AutoEncoder->ViewportSettings->bRangesStartAtOrigin,
+						ToolKit->AutoEncoder->ViewportSettings->bRangesEndAtOrigin,
+						ToolKit->AutoEncoder->TrainingSettings->Database.Get(),
+						CharacterIdx,
+						CharacterNum,
+						CharacterSequenceIndices[CharacterIdx],
+						CharacterRangeStarts[CharacterIdx],
+						CharacterRangeLengths[CharacterIdx],
 						ToolKit->AutoEncoder->ViewportSettings->RangeOffsetSpacing,
 						ToolKit->AutoEncoder->ViewportSettings->bOffsetRanges,
 						ToolKit->AutoEncoder->ViewportSettings->bOffsetRangesInGrid);
@@ -1140,8 +1188,7 @@ namespace UE::AnimGen::Editor
 						true,
 						ForwardVector,
 						ToolKit->AutoEncoder->ViewportSettings->bDrawTrajectoryOrientations,
-						ToolKit->AutoEncoder->ViewportSettings->bRangesStartAtOrigin,
-						RootOffset);
+						RangeViewportTransform);
 				}
 			}
 
@@ -1285,19 +1332,18 @@ namespace UE::AnimGen::Editor
 						ToolKit->AutoEncoder->ViewportSettings->RangeIdentifierColorOverride : ToolKit->AutoEncoder->TrainingSettings->QueryEntries[ActiveRanges[CharacterIdx]]->Color;
 					IdentifierColor.A = ToolKit->AutoEncoder->ViewportSettings->DrawRangeIdentifierOpacity;
 
-					const FVector RootOffset = AutoEncoder::Private::GetRangeOffset(
-						CharacterIdx, CharacterNum,
+					const FTransform RangeViewportTransform = AutoEncoder::Private::GetRangeViewportTransform(
+						ToolKit->AutoEncoder->ViewportSettings->bRangesStartAtOrigin,
+						ToolKit->AutoEncoder->ViewportSettings->bRangesEndAtOrigin,
+						ToolKit->AutoEncoder->TrainingSettings->Database.Get(),
+						CharacterIdx,
+						CharacterNum,
+						CharacterSequenceIndices[CharacterIdx],
+						CharacterRangeStarts[CharacterIdx],
+						CharacterRangeLengths[CharacterIdx],
 						ToolKit->AutoEncoder->ViewportSettings->RangeOffsetSpacing,
 						ToolKit->AutoEncoder->ViewportSettings->bOffsetRanges,
 						ToolKit->AutoEncoder->ViewportSettings->bOffsetRangesInGrid);
-
-					FTransform RangeStartRootTransform = FTransform::Identity;
-					ToolKit->AutoEncoder->TrainingSettings->Database->GetRootTransform(TLearningArrayView<1, FTransform>(&RangeStartRootTransform, 1),
-						CharacterSequenceIndices[CharacterIdx],
-						CharacterRangeStarts[CharacterIdx]);
-
-					const FTransform RangeViewportTransform = !ToolKit->AutoEncoder->ViewportSettings->bRangesStartAtOrigin ? FTransform::Identity
-						: RangeStartRootTransform.Inverse() * FTransform(FQuat::Identity, RootOffset, FVector::OneVector);
 
 					OriginalPoseState.PoseIdx = CharacterIdx;
 					ReconstructedPoseState.PoseIdx = CharacterIdx;

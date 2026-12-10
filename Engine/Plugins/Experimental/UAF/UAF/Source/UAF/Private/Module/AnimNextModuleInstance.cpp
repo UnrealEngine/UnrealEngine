@@ -1,11 +1,16 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Module/AnimNextModuleInstance.h"
+
+#include "Variables/UAFInputVariableReference.h"
 
 #if UE_ENABLE_DEBUG_DRAWING
 #include "AnimNextDebugDraw.h"
 #endif
 #include "AnimNextPool.h"
+#include "Component/AnimNextComponent.h"
+#include "Debug/UAFVariableOverrides.h"
 #include "Engine/World.h"
 #include "AnimNextStats.h"
 #include "Async/TaskGraphInterfaces.h"
@@ -15,16 +20,22 @@
 #include "CrashReporter/CrashReporterHandler.h"
 #include "Factory/SystemFactory.h"
 #include "Factory/UAFSystemFactoryParams.h"
+#include "IClockProvider.h"
 #include "Logging/StructuredLog.h"
 #include "Misc/EnumerateRange.h"
 #include "Module/RigUnit_AnimNextModuleEvents.h"
 #include "Module/ModuleTickFunction.h"
 #include "Module/SystemReference.h"
+#include "Module/UAFActorTransformComponent.h"
+#include "Module/UAFMeshTransformComponent.h"
 #include "Module/UAFWeakSystemReference.h"
 #include "UObject/UObjectIterator.h"
 #include "RewindDebugger/UAFTrace.h"
 #include "Script/UAFScriptComponent.h"
 #include "Variables/AnimNextVariableReference.h"
+#include "Variables/UAFInputVariableContext.h"
+#include "Variables/UAFOutputVariableContext.h"
+#include "Variables/UAFOutputVariableReference.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(AnimNextModuleInstance)
 
@@ -45,6 +56,7 @@ FAnimNextModuleInstance::FAnimNextModuleInstance(
 		EAnimNextModuleInitMethod InInitMethod)
 	: FUAFAssetInstance(StaticStruct())
 	, Object(InObject)
+	, OutputVariableContext(UE::UAF::FUAFOutputVariableContext::Create())
 	, InitState(EInitState::NotInitialized)
 	, RunState(ERunState::NotInitialized)
 	, InitMethod(InInitMethod)
@@ -245,6 +257,7 @@ void FAnimNextModuleInstance::Initialize(const FUAFSystemFactoryParams& InFactor
 		if(bIsRecreatingOnCompile && Variables.bHasBeenInitialized)
 		{
 			MigrateVariables();
+			ReAddVariableSourceComponents();
 		}
 		else
 #endif
@@ -258,11 +271,15 @@ void FAnimNextModuleInstance::Initialize(const FUAFSystemFactoryParams& InFactor
 			InFactoryParams.InitializeInstance(*this);
 		}
 
-		ProxyVariables[0].Initialize(Variables);
-		ProxyVariables[1].Initialize(Variables);
+		RegisterInputProviders();
 
 		// Ensure components are bound now we can execute user code
 		BindDefaultComponents();
+
+		// Worker threads apply host and mesh transforms and must not add components. Add both here.
+		(void)GetOrAddComponent<FUAFMeshTransformComponent>();
+		(void)GetOrAddComponent<FUAFActorTransformComponent>();
+		RepeatLastTransforms();
 
 		TransitionToInitState(EInitState::PendingInitializeEvent);
 		TransitionToRunState(ERunState::Running);
@@ -275,17 +292,76 @@ void FAnimNextModuleInstance::Initialize(const FUAFSystemFactoryParams& InFactor
 	}
 }
 
+void FAnimNextModuleInstance::RegisterInputProviders()
+{
+	using namespace UE::UAF;
+
+	check(InputVariableContext.IsValid());
+
+	// On editor recompile re-initialization the overlap keeps surviving entries (and
+	// their externally-written values) alive across the swap.
+	TArray<TSharedPtr<FUAFInputVariableProviderHandle>> PreviousHandles = MoveTemp(InputProviderHandles);
+	InputProviderHandles.Reset();
+
+	auto RegisterProvider = [this](const UObject* InProvider)
+	{
+		const FInstancedPropertyBag* InputDefaults = FUAFInputVariableContext::GetProviderInputDefaults(InProvider);
+		if (InputDefaults != nullptr && InputDefaults->GetNumPropertiesInBag() > 0)
+		{
+			InputProviderHandles.Add(InputVariableContext->RegisterVariables(InProvider));
+		}
+	};
+
+	const UUAFSystem* System = GetSystem();
+	RegisterProvider(System);
+	for (const UUAFRigVMAsset* ReferencedAsset : System->GetReferencedVariableAssets())
+	{
+		RegisterProvider(ReferencedAsset);
+	}
+	for (const UScriptStruct* ReferencedStruct : System->GetReferencedVariableStructs())
+	{
+		RegisterProvider(ReferencedStruct);
+	}
+}
+
 void FAnimNextModuleInstance::RemoveAllTickDependencies()
 {
 	using namespace UE::UAF;
 
 	check(IsInGameThread());
 
+	const UUAFSystem* System = GetSystem();
 	for (FModuleEventTickFunction& TickFunction : TickFunctions)
 	{
+		// Dependencies must unregister while the tick function is still alive, otherwise they keep a dangling prerequisite
+		if (System != nullptr)
+		{
+			for (const TInstancedStruct<FRigVMTrait_ModuleEventDependency>& DependencyInstance : System->Dependencies)
+			{
+				const FRigVMTrait_ModuleEventDependency* Dependency = DependencyInstance.GetPtr<FRigVMTrait_ModuleEventDependency>();
+				if (Dependency != nullptr && Dependency->EventName == TickFunction.Event.GetEventName())
+				{
+					FModuleDependencyContext ModuleDependencyContext(Object, TickFunction);
+					Dependency->OnRemoveDependency(ModuleDependencyContext);
+				}
+			}
+		}
+
 		TickFunction.RemoveAllExternalSubsequents();
 	}
 }
+
+#if UE_ENABLE_DEBUG_DRAWING
+void FAnimNextModuleInstance::RemoveDebugDrawPrimitive()
+{
+	check(IsInGameThread());
+
+	if (DebugDraw)
+	{
+		DebugDraw->RemovePrimitive();
+	}
+}
+#endif
 
 void FAnimNextModuleInstance::ResetBindingsAndInstanceData()
 {
@@ -306,8 +382,13 @@ void FAnimNextModuleInstance::ResetBindingsAndInstanceData()
 			check(TickFunction.ExternalSubsequents.Num() == 0);
 			TickFunction.UnRegisterTickFunction();
 		}
-		ProxyVariables[0].Reset();
-		ProxyVariables[1].Reset();
+
+		// Entries survive in the context while any other registrar still holds them.
+		InputProviderHandles.Reset();
+
+#if WITH_EDITOR
+		DynamicVariableSources.Reset();
+#endif
 	}
 
 	TickFunctions.Reset();
@@ -355,6 +436,11 @@ void FAnimNextModuleInstance::SetEnabled(bool bInEnabled)
 
 		TransitionToRunState(bInEnabled ? ERunState::Running : ERunState::Paused);
 	}
+}
+
+void FAnimNextModuleInstance::UpdateClockDeltaTime(float InTickDeltaTime)
+{
+	ClockDeltaTime = ClockProvider != nullptr ? ClockProvider->GetClockDeltaTime(InTickDeltaTime) : InTickDeltaTime;
 }
 
 void FAnimNextModuleInstance::TransitionToInitState(EInitState InNewState)
@@ -411,17 +497,12 @@ void FAnimNextModuleInstance::TransitionToRunState(ERunState InNewState)
 
 void FAnimNextModuleInstance::CopyProxyVariables()
 {
-	int32 ProxyReadIndex = 0;
+	// External writes land in the input variable context; flush them into the live
+	// values before evaluation reads
+	if (InputVariableContext.IsValid())
 	{
-		UE::TWriteScopeLock WriteLock(ProxyLock);
-
-		// Flip the write buffer index
-		ProxyReadIndex = ProxyWriteIndex;
-		ProxyWriteIndex = 1 - ProxyWriteIndex;
+		InputVariableContext->FlushDirtyInputs();
 	}
-
-	FUAFInstanceVariableDataProxy& ProxyVariablesRead = ProxyVariables[ProxyReadIndex];
-	ProxyVariablesRead.CopyDirty();
 }
 
 #if UAF_TRACE_ENABLED
@@ -451,6 +532,57 @@ void FAnimNextModuleInstance::OnCompileJobFinished()
 
 	ResetBindingsAndInstanceData();
 	Initialize(FUAFSystemFactoryParams());
+}
+
+void FAnimNextModuleInstance::ReAddVariableSourceComponents()
+{
+	if (const UUAFSystem* System = GetSystem())
+	{
+		System->VisitReferencedVariableSources([this](const UObject* InReferencedVariableSource)
+		{
+			AddVariableSourceComponents(InReferencedVariableSource);
+			return true;
+		});
+	}
+
+	DynamicVariableSources.Replay([this](const UUAFRigVMAsset* InSource, const TSharedPtr<FUAFInstanceVariableContainer>& InContainer)
+	{
+		AddVariableSourceComponents(InSource, InContainer);
+	});
+}
+
+void FAnimNextModuleInstance::FDynamicVariableSources::Record(const UUAFRigVMAsset* InSource, const TSharedPtr<FUAFInstanceVariableContainer>& InContainer)
+{
+	// Instances come and go between recompiles, so drop the entries whose container has gone to keep the list to live containers
+	bool bIsRecorded = false;
+	Entries.RemoveAllSwap([InSource, &InContainer, &bIsRecorded](const TPair<TWeakObjectPtr<const UUAFRigVMAsset>, TWeakPtr<FUAFInstanceVariableContainer>>& InEntry)
+	{
+		if (!InEntry.Key.IsValid() || !InEntry.Value.IsValid())
+		{
+			return true;
+		}
+		bIsRecorded |= InEntry.Key == InSource && InEntry.Value.HasSameObject(InContainer.Get());
+		return false;
+	});
+	if (!bIsRecorded)
+	{
+		Entries.Emplace(InSource, InContainer);
+	}
+}
+
+void FAnimNextModuleInstance::FDynamicVariableSources::Replay(TFunctionRef<void(const UUAFRigVMAsset*, const TSharedPtr<FUAFInstanceVariableContainer>&)> InFunction)
+{
+	// InFunction records the live entries again
+	TArray<TPair<TWeakObjectPtr<const UUAFRigVMAsset>, TWeakPtr<FUAFInstanceVariableContainer>>> RecordedEntries = MoveTemp(Entries);
+	for (const TPair<TWeakObjectPtr<const UUAFRigVMAsset>, TWeakPtr<FUAFInstanceVariableContainer>>& Entry : RecordedEntries)
+	{
+		const UUAFRigVMAsset* Source = Entry.Key.Get();
+		const TSharedPtr<FUAFInstanceVariableContainer> Container = Entry.Value.Pin();
+		if (Source && Container)
+		{
+			InFunction(Source, Container);
+		}
+	}
 }
 #endif
 
@@ -497,6 +629,22 @@ const UE::UAF::FModuleEventTickFunction* FAnimNextModuleInstance::FindTickFuncti
 
 void FAnimNextModuleInstance::BeginExecution(float InDeltaTime)
 {
+	// Run queued begin tasks first.
+	TArray<TUniqueFunction<void(void)>> BeginTasks = MoveTemp(NextBeginAnimTickTasks);
+	NextBeginAnimTickTasks.Reset();
+	for (TUniqueFunction<void(void)>& BeginTask : BeginTasks)
+	{
+		BeginTask();
+	}
+
+#if UAF_VARIABLE_OVERRIDES_ENABLED
+	// Input variable overrides are applied once per tick at the start of update
+	if (const UUAFComponent* OverrideHost = Cast<UUAFComponent>(Object))
+	{
+		OverrideHost->ApplyVariableOverrides(*this, UE::UAF::Debug::EVariableOverrideApplyPhase::InputScope);
+	}
+#endif
+
 	// Give each component a chance to begin execution
 	for(TInstancedStruct<FUAFAssetInstanceComponent>& InstancedStruct : Components)
 	{
@@ -526,6 +674,15 @@ void FAnimNextModuleInstance::EndExecution(float InDeltaTime)
 	}
 }
 
+void FAnimNextModuleInstance::QueueAfterTickGameThreadTasks()
+{
+	for (TUniqueFunction<void(void)>& AfterTickGameThreadTask : AfterTickGameThreadTasks)
+	{
+		RunTaskOnGameThread(MoveTemp(AfterTickGameThreadTask));
+	}
+	AfterTickGameThreadTasks.Reset();
+}
+
 void FAnimNextModuleInstance::RaiseTraitEvents(const UE::UAF::FTraitEventList& EventList)
 {
 	for(TInstancedStruct<FUAFAssetInstanceComponent>& InstancedStruct : Components)
@@ -550,56 +707,61 @@ void FAnimNextModuleInstance::RaiseTraitEvents(const UE::UAF::FTraitEventList& E
 	}
 }
 
-EPropertyBagResult FAnimNextModuleInstance::SetProxyVariable(const FAnimNextVariableReference& InVariable, const FAnimNextParamType& InType, TConstArrayView<uint8> InData)
+EPropertyBagResult FAnimNextModuleInstance::SetInputVariable(const FUAFInputVariableReference& InVariable, const FAnimNextParamType& InType, TConstArrayView<uint8> InData)
 {
-	UE::TWriteScopeLock WriteLock(ProxyLock);
-	FUAFInstanceVariableDataProxy& Proxy = ProxyVariables[ProxyWriteIndex];
-	return Proxy.SetVariable(InVariable, InType, InData);
+	if (!InputVariableContext.IsValid())
+	{
+		return EPropertyBagResult::PropertyNotFound;
+	}
+	return InputVariableContext->SetVariable(InVariable, InType, InData);
 }
 
-EPropertyBagResult FAnimNextModuleInstance::WriteProxyVariable(const FAnimNextVariableReference& InVariable, const FAnimNextParamType& InType, TFunctionRef<void(TArrayView<uint8>)> InFunction)
+EPropertyBagResult FAnimNextModuleInstance::WriteInputVariable(const FUAFInputVariableReference& InVariable, const FAnimNextParamType& InType, TFunctionRef<void(TArrayView<uint8>)> InFunction)
 {
-	UE::TWriteScopeLock WriteLock(ProxyLock);
-	FUAFInstanceVariableDataProxy& Proxy = ProxyVariables[ProxyWriteIndex];
-	TArrayView<uint8> Data;
-	EPropertyBagResult Result = Proxy.WriteVariable(InVariable, InType, Data);
+	if (!InputVariableContext.IsValid())
+	{
+		return EPropertyBagResult::PropertyNotFound;
+	}
+	return InputVariableContext->WriteVariable(InVariable, InType, InFunction);
+}
+
+EPropertyBagResult FAnimNextModuleInstance::ReadInputVariable(const FUAFInputVariableReference& InVariable, const FAnimNextParamType& InType, TFunctionRef<void(TConstArrayView<uint8>)> InFunction)
+{
+	// Pending writes are visible, so a caller reads back its own write
+	if (!InputVariableContext.IsValid())
+	{
+		return EPropertyBagResult::PropertyNotFound;
+	}
+	return InputVariableContext->ReadVariable(InVariable, InType, InFunction);
+}
+
+EPropertyBagResult FAnimNextModuleInstance::ReadOutputVariable(const FUAFOutputVariableReference& InVariable, const FAnimNextParamType& InType, TFunctionRef<void(TConstArrayView<uint8>)> InFunction)
+{
+	if (!OutputVariableContext.IsValid())
+	{
+		return EPropertyBagResult::PropertyNotFound;
+	}
+	return OutputVariableContext->ReadVariable(InVariable, InType, InFunction);
+}
+
+EPropertyBagResult FAnimNextModuleInstance::DebugReadInternalVariable(const FAnimNextVariableReference& InVariable, const FAnimNextParamType& InType, TFunctionRef<void(TConstArrayView<uint8>)> InFunction)
+{
+	TArrayView<uint8> View;
+	const EPropertyBagResult Result = Variables.AccessInternalVariable(InVariable, InType, View);
 	if (Result == EPropertyBagResult::Success)
 	{
-		InFunction(Data);
+		InFunction(View);
 	}
 	return Result;
 }
 
-EPropertyBagResult FAnimNextModuleInstance::ReadVariableFromExternal(const FAnimNextVariableReference& InVariable, const FAnimNextParamType& InType, TFunctionRef<void(TConstArrayView<uint8>)> InFunction)
+EPropertyBagResult FAnimNextModuleInstance::DebugWriteInternalVariable(const FAnimNextVariableReference& InVariable, const FAnimNextParamType& InType, TFunctionRef<void(TArrayView<uint8>)> InFunction)
 {
-	// First check if this variable has a dirty value in the write proxy buffer.
-	// If so, an external system has set this value before it has been copied to the live variables so we should return it.
-	// If not, continue reading the value from the live variables.
-	{
-		UE::TReadScopeLock ReadLock(ProxyLock);
-		FUAFInstanceVariableDataProxy& Proxy = ProxyVariables[ProxyWriteIndex];
-		if (Proxy.bIsDirty)
-		{
-			if (Proxy.IsVariableDirty(InVariable))
-			{
-				TArrayView<uint8> Data;
-				EPropertyBagResult Result = Proxy.AccessVariable(InVariable, InType, Data);
-				if (Result == EPropertyBagResult::Success)
-				{
-					InFunction(Data);
-					return EPropertyBagResult::Success;
-				}
-			}
-		}
-	}
-
-	UE::TReadScopeLock Lock(SystemReferenceLock);
-
-	TArrayView<uint8> Data;
-	EPropertyBagResult Result = Variables.AccessVariable(InVariable, InType, Data);
+	TArrayView<uint8> View;
+	const EPropertyBagResult Result = Variables.AccessInternalVariable(InVariable, InType, View);
 	if (Result == EPropertyBagResult::Success)
 	{
-		InFunction(Data);
+		InFunction(View);
 	}
 	return Result;
 }
@@ -616,6 +778,40 @@ bool FAnimNextModuleInstance::ReadComponentFromExternal(UScriptStruct* InCompone
 	return false;
 }
 
+void FAnimNextModuleInstance::SetPendingMeshTransform(const FTransform& InMeshTransform)
+{
+	PendingMeshTransform.Set(InMeshTransform);
+}
+
+void FAnimNextModuleInstance::SetPendingHostTransform(const FTransform& InHostTransform)
+{
+	PendingHostTransform.Set(InHostTransform);
+}
+
+void FAnimNextModuleInstance::RepeatLastTransforms()
+{
+	PendingMeshTransform.Repeat();
+	PendingHostTransform.Repeat();
+}
+
+void FAnimNextModuleInstance::ApplyPendingTransforms()
+{
+	if (const TOptional<FTransform> Mesh = PendingMeshTransform.Consume())
+	{
+		if (FUAFMeshTransformComponent* MeshTransformComponent = TryGetComponent<FUAFMeshTransformComponent>())
+		{
+			MeshTransformComponent->SetMeshTransform(*Mesh);
+		}
+	}
+	if (const TOptional<FTransform> Host = PendingHostTransform.Consume())
+	{
+		if (FUAFActorTransformComponent* ActorTransformComponent = TryGetComponent<FUAFActorTransformComponent>())
+		{
+			ActorTransformComponent->SetActorTransform(*Host);
+		}
+	}
+}
+
 void FAnimNextModuleInstance::RunScriptEvent(const UE::UAF::FScriptEvent& InEvent, float InDeltaTime)
 {
 	if (!InEvent.IsCallable())
@@ -630,13 +826,70 @@ void FAnimNextModuleInstance::RunScriptEvent(const UE::UAF::FScriptEvent& InEven
 	}
 }
 
-void FAnimNextModuleInstance::RunScriptEventByName(FName InEventName, float InDeltaTime)
+void FAnimNextModuleInstance::RunScriptEventByName(FName InEventName, float InDeltaTime, const FInstancedPropertyBag* InEventArguments)
 {
+	UE_MT_SCOPED_WRITE_ACCESS(RigVMAccessDetector);
 	if (FUAFScriptComponent* ScriptComponent = TryGetComponent<FUAFScriptComponent>())
 	{
 		FAnimNextModuleContextData ContextData(*this, InEventName, InDeltaTime);
+		ContextData.SetEventArguments(InEventArguments);
 		ScriptComponent->CallEventByName(ContextData);
 	}
+}
+
+void FAnimNextModuleInstance::AddVariableSourceComponents(const UObject* InVariableSource, const TSharedPtr<FUAFInstanceVariableContainer>& InDynamicContainer)
+{
+	const UUAFRigVMAsset* SourceAsset = Cast<UUAFRigVMAsset>(InVariableSource);
+	if (SourceAsset == nullptr || SourceAsset->IsA<UUAFSystem>())
+	{
+		return;
+	}
+
+	// During setup BindDefaultComponents binds every component next, so a source made live then only appends.
+	// Later sources become live on the system's own thread, like GetOrAddComponent, so their components bind in place.
+	const bool bBindNow = InitState > EInitState::SetupVariables;
+	for (const TInstancedStruct<FUAFAssetInstanceComponent>& SourceComponent : SourceAsset->Components)
+	{
+		if (SourceComponent.GetPtr<FUAFModuleInstanceComponent>() == nullptr)
+		{
+			continue;
+		}
+
+#if WITH_EDITOR
+		if (InDynamicContainer.IsValid())
+		{
+			DynamicVariableSources.Record(SourceAsset, InDynamicContainer);
+		}
+#endif
+
+		if (TryGetComponent(SourceComponent.GetScriptStruct()) != nullptr)
+		{
+			continue;
+		}
+
+		FUAFAssetInstanceComponent* NewComponentPtr = nullptr;
+		{
+			// External readers iterate the components under this lock. Binding stays outside it, as OnBindToInstance may add components.
+			UE::TWriteScopeLock Lock(SystemReferenceLock);
+			NewComponentPtr = &Components.Add_GetRef(SourceComponent).GetMutable<FUAFAssetInstanceComponent>();
+		}
+		FUAFAssetInstanceComponent& NewComponent = *NewComponentPtr;
+		if (bBindNow)
+		{
+			NewComponent.Instance = this;
+			NewComponent.OnBindToInstance();
+		}
+	}
+}
+
+void FAnimNextModuleInstance::RunTaskOnGameThreadAfterTick(TUniqueFunction<void(void)>&& InFunction)
+{
+	AfterTickGameThreadTasks.Emplace(MoveTemp(InFunction));
+}
+
+void FAnimNextModuleInstance::QueueTaskNextBeginAnimTick(TUniqueFunction<void(void)>&& InFunction)
+{
+	NextBeginAnimTickTasks.Emplace(MoveTemp(InFunction));
 }
 
 TArrayView<UE::UAF::FModuleEventTickFunction> FAnimNextModuleInstance::GetTickFunctions()

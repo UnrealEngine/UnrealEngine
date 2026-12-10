@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "PCGRayTrace.h"
 
@@ -121,7 +122,7 @@ void PCGRayTrace::RenderPCGRayTraceInline(FRDGBuilder& GraphBuilder, const FPCGR
 
 	const FScene* RenderScene = InParams.Scene->GetRenderScene();
 
-	FGlobalShaderMap* ShaderMap = GetGlobalShaderMap(GMaxRHIFeatureLevel);
+	FGlobalShaderMap* ShaderMap = GetGlobalShaderMap(GMaxRHIShaderPlatform);
 	TShaderMapRef<FPCGRayTraceCS> ComputeShader(ShaderMap);
 
 	// Populate UV collection members and indirection data.
@@ -207,7 +208,7 @@ void PCGRayTrace::RenderPCGRayTraceInline(FRDGBuilder& GraphBuilder, const FPCGR
 	ShaderParameters->InPreViewTranslation = FVector3f(InParams.View->ViewMatrices.GetPreViewTranslation());
 	ShaderParameters->InNumRays = InParams.NumRays;
 	ShaderParameters->InTexCoordsChannelIndex = InParams.TexCoordsChannelIndex;
-	ShaderParameters->NaniteRayTracing = Nanite::GetPublicGlobalRayTracingUniformBuffer();
+	ShaderParameters->NaniteRayTracing = Nanite::GetPublicRayTracingUniformBuffer(GraphBuilder);
 	ShaderParameters->Scene = SceneUniformBufferRDG;
 	ShaderParameters->View = InParams.View->ViewUniformBuffer;
 	ShaderParameters->GPUSceneParameters = RenderScene->GPUScene.GetShaderParameters(GraphBuilder);

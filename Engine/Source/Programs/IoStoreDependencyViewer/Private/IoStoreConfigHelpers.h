@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -62,6 +63,16 @@ namespace IoStoreConfig
 	FString EscapeCommandLineArgument(const FString& Argument);
 
 	/**
+	 * Resolve configured CryptoJsonSearchPath templates against TemplateVars and return
+	 * the first existing path on disk. Read-only — does NOT copy the file. Useful for
+	 * UI status preview ("would the search find a crypto.json for this build?").
+	 *
+	 * @param TemplateVars - Map of variable names to values for template substitution
+	 * @return Resolved absolute path of the first match, or empty string if no match
+	 */
+	FString FindCryptoJsonInSearchPaths(const TMap<FString, FString>& TemplateVars);
+
+	/**
 	 * Try to load crypto.json from configured search paths.
 	 * Reads path templates from Engine.ini [IoStoreDependencyViewer] +CryptoJsonSearchPath entries.
 	 * Templates are expanded using provided variables (e.g., <buildname>, <branchname>, <cl>, <platform>).
@@ -97,4 +108,60 @@ namespace IoStoreConfig
 	 * @return true if any crypto.json files were found and loaded
 	 */
 	bool LoadEncryptionKeysFromDirectory(const FString& DirectoryPath, TMap<FGuid, FAES::FAESKey>& OutKeys);
+
+	/**
+	 * Parameters for loading a cloud build. Can be populated from download.ini or from CLI args.
+	 */
+	struct FCloudBuildConfig
+	{
+		FString Namespace;
+		FString BucketId;
+		FString BuildId;
+		FString Host;
+		FString BuildName;
+		FString Changelist;
+		FString Platforms;       // Comma-separated platform names
+		FString DownloadDirectory;
+		bool bPartialDownload = false;
+	};
+
+	/**
+	 * Parse a download.ini file into a FCloudBuildConfig.
+	 * Sets DownloadDirectory to the directory containing the ini file.
+	 * @param IniPath - Path to download.ini
+	 * @param OutConfig - Parsed config
+	 * @return true if required fields (Namespace, BucketId, BuildId) were found
+	 */
+	bool ParseDownloadIni(const FString& IniPath, FCloudBuildConfig& OutConfig);
+
+	/**
+	 * Load encryption keys for a cloud build by searching configured crypto.json paths.
+	 * Uses build name and platform info to resolve template variables.
+	 * @param Config - Cloud build config with build name, changelist, and platforms
+	 */
+	void LoadCryptoKeysForBuild(const FCloudBuildConfig& Config);
+
+	/**
+	 * Scan a download directory for platform subdirectories (those containing a Metadata/ subfolder).
+	 * Excludes hidden directories, "PartCache", and "FortniteGame".
+	 * @param DownloadPath - Root download directory to scan
+	 * @return Array of platform directory names found (e.g., "Windows", "WindowsServer")
+	 */
+	TArray<FString> ScanPlatformDirectories(const FString& DownloadPath);
+
+	/**
+	 * Write a download.ini file from a FCloudBuildConfig.
+	 * Writes all CloudBuild section keys needed by ParseDownloadIni.
+	 * @param DownloadPath - Directory to write download.ini into
+	 * @param Config - Config to serialize
+	 * @return true if file was written successfully
+	 */
+	bool WriteDownloadIni(const FString& DownloadPath, const FCloudBuildConfig& Config);
+
+	/**
+	 * Delete the PartCache directory under BaseDownloadDirectory if it exists.
+	 * Zen struggles with stale PartCache files, so this should be called before loading.
+	 * @param BaseDownloadDirectory - Directory containing the PartCache subfolder
+	 */
+	void CleanupPartCache(const FString& BaseDownloadDirectory);
 }

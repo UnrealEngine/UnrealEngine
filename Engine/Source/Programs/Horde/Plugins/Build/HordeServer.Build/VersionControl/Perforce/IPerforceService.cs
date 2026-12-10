@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 using EpicGames.Horde.Commits;
 using EpicGames.Perforce;
@@ -201,5 +202,15 @@ namespace HordeServer.VersionControl.Perforce
 		/// <param name="cancellationToken">Cancellation token for the operation</param>
 		/// <returns>Async task</returns>
 		public Task UpdateChangelistDescriptionAsync(string clusterName, int change, Func<string, string> updateFunc, CancellationToken cancellationToken = default);
+
+		/// <summary>
+		/// Gets a Perforce login ticket for the given user on the given cluster.
+		/// Uses an internal cache with automatic refresh before expiry.
+		/// </summary>
+		/// <param name="clusterName">Name of the Perforce cluster</param>
+		/// <param name="userName">User to get the ticket for</param>
+		/// <param name="cancellationToken">Cancellation token for the operation</param>
+		/// <returns>The ticket string</returns>
+		public Task<string> GetTicketAsync(string clusterName, string userName, CancellationToken cancellationToken = default);
 	}
 }

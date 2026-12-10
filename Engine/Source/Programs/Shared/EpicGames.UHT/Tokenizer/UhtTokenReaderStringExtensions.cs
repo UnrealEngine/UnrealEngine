@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 using EpicGames.Core;
 using EpicGames.UHT.Utils;
@@ -46,20 +47,28 @@ namespace EpicGames.UHT.Tokenizer
 		}
 
 		/// <summary>
-		/// Verify that the next token is a string.
+		/// Verify that the next token or series of tokens are a string.
 		/// </summary>
 		/// <param name="tokenReader">Token reader</param>
 		/// <param name="exceptionContext">If not null, an exception will be thrown with the given text as part of the message.</param>
 		/// <returns>True if the next token was a string, false if not.</returns>
 		public static IUhtTokenReader RequireConstString(this IUhtTokenReader tokenReader, object? exceptionContext)
 		{
-			ref UhtToken token = ref tokenReader.PeekToken();
-			if (token.IsConstString())
+			int stringCount = 0;
+			while(true)
 			{
+				ref UhtToken token = ref tokenReader.PeekToken();
+				if (!token.IsConstString())
+				{
+					if (stringCount == 0)
+					{
+						throw new UhtTokenException(tokenReader, token, "constant string", exceptionContext);
+					}
+					return tokenReader;
+				}
 				tokenReader.ConsumeToken();
-				return tokenReader;
+				stringCount++;
 			}
-			throw new UhtTokenException(tokenReader, token, "constant string", exceptionContext);
 		}
 
 		/// <summary>

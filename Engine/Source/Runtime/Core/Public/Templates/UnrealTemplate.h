@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -231,7 +232,7 @@ OutType FloatCastChecked(InType In, InType Precision)
 #if PLATFORM_VTABLE_AT_END_OF_CLASS
 	#error need implementation
 #else
-	#define VTABLE_OFFSET( Class, MultipleInheritenceParent )	( ((PTRINT) static_cast<MultipleInheritenceParent*>((Class*)1)) - 1)
+	#define VTABLE_OFFSET( Class, MultipleInheritenceParent )	( ((PTRINT) static_cast<MultipleInheritenceParent*>(reinterpret_cast<Class*>(alignof(Class)))) - (PTRINT)alignof(Class))
 #endif
 
 namespace UE::Core::Private
@@ -612,6 +613,10 @@ constexpr inline void Swap(T& A, T& B)
 	// but we don't want to allow swapping of types which are UE_NONCOPYABLE or equivalent.  We also allow bitwise swapping of arrays, so
 	// extents should be removed first.
 	static_assert(std::is_move_constructible_v<std::remove_all_extents_t<T>>, "Cannot swap non-movable types");
+
+	// Added after 5.8 to report the unsafe calls as a warning rather than an error.
+	// Add `requires (!UE::CConst<T>)` to Swap when removing this warning.
+	UE_STATIC_ASSERT_WARN(!std::is_const_v<T>, "Attempting to use Swap on const arguments. This will be an error in a future release.");
 
 	if constexpr (TUseBitwiseSwap<T>::Value)
 	{

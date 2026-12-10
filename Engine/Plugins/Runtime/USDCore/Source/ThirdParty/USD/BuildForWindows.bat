@@ -68,10 +68,28 @@ set MATERIALX_LOCATION=%UE_SOURCE_THIRD_PARTY_LOCATION%\MaterialX\Deploy\Materia
 set MATERIALX_LIB_LOCATION=%MATERIALX_LOCATION%\%COMPILER_VERSION_NAME%\%ARCH_NAME%\lib
 set MATERIALX_CMAKE_LOCATION=%MATERIALX_LIB_LOCATION%\cmake\MaterialX
 
-set PYTHON_EXECUTABLE_LOCATION=%UE_ENGINE_LOCATION%\Binaries\ThirdParty\Python3\%PYTHON_NATIVE_PLATFORM_NAME%\python.exe
-set PYTHON_SOURCE_LOCATION=%UE_SOURCE_THIRD_PARTY_LOCATION%\Python3\%PYTHON_PLATFORM_NAME%
-set PYTHON_INCLUDE_LOCATION=%PYTHON_SOURCE_LOCATION%\include
-set PYTHON_LIBRARY_LOCATION=%PYTHON_SOURCE_LOCATION%\libs\python311.lib
+rem Python locations come from Python3\PythonVersions.bat. Set UE_PYTHON_VERSION=<major.minor> to build
+rem against a checked-in version other than the default.
+call "%UE_SOURCE_THIRD_PARTY_LOCATION%\Python3\PythonVersions.bat" %UE_PYTHON_VERSION% %PYTHON_NATIVE_PLATFORM_NAME%
+if errorlevel 1 exit /B 1
+set PYTHON_EXECUTABLE_LOCATION=%PYTHON_EXE%
+call "%UE_SOURCE_THIRD_PARTY_LOCATION%\Python3\PythonVersions.bat" %UE_PYTHON_VERSION% %PYTHON_PLATFORM_NAME%
+if errorlevel 1 exit /B 1
+set PYTHON_SOURCE_LOCATION=%PYTHON_SDK_DIR%
+set PYTHON_INCLUDE_LOCATION=%PYTHON_INCLUDE%
+set PYTHON_LIBRARY_LOCATION=%PYTHON_LIB%
+
+rem OpenUSD builds are side by side per Python version, like Python3 itself. A build for the Python whose
+rem DIR_ in PythonVersions.txt is "." deploys to the unversioned folders. Any other version deploys its
+rem libraries under <DIR_>\ (e.g. 3.13\VS2015\x64, where UnrealUSDWrapper.Build.cs looks for them) and its
+rem pxr modules under Content\Python\Lib\<major.minor>\ (where PythonScriptPlugin looks first).
+rem The headers and UsdResources are shared by every build.
+set USD_SDK_SUBDIR=
+set USD_CONTENT_SUBDIR=
+if not "%PYTHON_DIR%"=="." (
+    set USD_SDK_SUBDIR=\%PYTHON_DIR%
+    set USD_CONTENT_SUBDIR=\%PYTHON_VERSION%
+)
 
 set UE_MODULE_USD_LOCATION=%BUILD_SCRIPT_LOCATION%
 
@@ -134,8 +152,8 @@ popd
 set BUILD_BIN_LOCATION=%INSTALL_LOCATION%\bin
 set BUILD_LIB_LOCATION=%INSTALL_LOCATION%\lib
 
-set INSTALL_BIN_LOCATION=%INSTALL_LOCATION%\%COMPILER_VERSION_NAME%\%ARCH_NAME%\bin
-set INSTALL_LIB_LOCATION=%INSTALL_LOCATION%\%COMPILER_VERSION_NAME%\%ARCH_NAME%\lib
+set INSTALL_BIN_LOCATION=%INSTALL_LOCATION%%USD_SDK_SUBDIR%\%COMPILER_VERSION_NAME%\%ARCH_NAME%\bin
+set INSTALL_LIB_LOCATION=%INSTALL_LOCATION%%USD_SDK_SUBDIR%\%COMPILER_VERSION_NAME%\%ARCH_NAME%\lib
 
 echo Removing command-line tools...
 rmdir /S /Q "%BUILD_BIN_LOCATION%"
@@ -193,7 +211,7 @@ echo Removing pxr.Tf.testenv Python module...
 rmdir /S /Q "%INSTALL_LOCATION%\lib\python\pxr\Tf\testenv"
 
 echo Moving Python modules to Content
-set INSTALL_CONTENT_LOCATION=%INSTALL_LOCATION%\Content\Python\Lib\%PLATFORM_NAME%\%ARCH_STRING%\site-packages
+set INSTALL_CONTENT_LOCATION=%INSTALL_LOCATION%\Content\Python\Lib%USD_CONTENT_SUBDIR%\%PLATFORM_NAME%\%ARCH_STRING%\site-packages
 mkdir %INSTALL_CONTENT_LOCATION%
 move "%BUILD_LIB_LOCATION%\python\pxr" "%INSTALL_CONTENT_LOCATION%"
 rmdir "%BUILD_LIB_LOCATION%\python"

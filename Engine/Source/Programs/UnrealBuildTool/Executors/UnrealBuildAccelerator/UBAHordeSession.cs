@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 using System;
 using System.Collections.Generic;
@@ -17,7 +18,7 @@ using EpicGames.Horde.Storage.Bundles;
 using EpicGames.Horde.Storage.Nodes;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
-using UnrealBuildBase;
+using OpenTelemetry.Trace;
 
 namespace UnrealBuildTool
 {
@@ -167,7 +168,7 @@ namespace UnrealBuildTool
 		public UnrealBuildAcceleratorCacheConfig? RequestCacheServer(int desiredConnectionCount, CancellationToken cancellationToken)
 		{
 			ClusterId clusterId = new(UnrealBuildAcceleratorHordeConfig.ClusterDefault);
-			using ITimelineEvent timelineEvent = Timeline.ScopeEvent($"HordeGetCache");
+			using TelemetrySpan timelineEvent = UbtTracer.StartActiveSpan("HordeGetCache");
 			UbaConfig ubaConfig;
 			try
 			{
@@ -178,7 +179,14 @@ namespace UnrealBuildTool
 				// Might get cancelled if the actions finish faster than the call to allocate a cache server. This is fine.
 				return null;
 			}
-			timelineEvent.Finish();
+			catch (Exception ex) when (ex is ComputeClientException or System.Net.Http.HttpRequestException)
+			{
+				// The cache is optional: when the server cannot allocate one (for example no cache server is defined for the
+				// cluster), build without it rather than failing the build.
+				_logger.LogWarning("Horde could not allocate a UBA cache server for cluster '{ClusterId}'; building without it: {Message}", clusterId, ex.Message);
+				return null;
+			}
+			timelineEvent.End();
 			if (String.IsNullOrEmpty(ubaConfig.CacheEndpoint))
 			{
 				return null;
@@ -189,7 +197,7 @@ namespace UnrealBuildTool
 
 		async Task<BlobLocator> CreateToolAsync(DirectoryReference baseDir, IEnumerable<FileReference> files, CancellationToken cancellationToken)
 		{
-			using ITimelineEvent __ = Timeline.ScopeEvent($"HordeCreateTool");
+			using TelemetrySpan __ = UbtTracer.StartActiveSpan("HordeCreateTool");
 
 			// TODO: should drive this off API version reported by server
 			BlobSerializerOptions serializerOptions = BlobSerializerOptions.Create(HordeApiVersion.Initial);
@@ -498,7 +506,7 @@ namespace UnrealBuildTool
 
 		public static async Task<(UBAHordeSession?, string)> TryCreateHordeSessionAsync(UnrealBuildAcceleratorConfig ubaConfig, UnrealBuildAcceleratorHordeConfig hordeConfig, IComputeClient client, string crypto, bool bStrictErrors, ILogger logger, CancellationToken cancellationToken = default)
 		{
-			using ITimelineEvent hordeCreateTimlineEvent = Timeline.ScopeEvent($"HordeCreate");
+			using TelemetrySpan hordeCreateTimlineEvent = UbtTracer.StartActiveSpan("HordeCreate");
 
 			if (hordeConfig.bDisableHorde)
 			{

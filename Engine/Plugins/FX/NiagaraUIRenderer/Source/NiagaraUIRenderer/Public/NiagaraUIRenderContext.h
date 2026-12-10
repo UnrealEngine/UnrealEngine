@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 #pragma once
 
 #include "NiagaraCommon.h"
@@ -30,8 +31,11 @@ public:
 	// Get scratch buffers for generating vertex data into
 	FNiagaraUIRendererScratchBuffers GetScratchBuffers(int32 NumVertices, int32 NumInidices) const;
 
-	// Genrate an indirection table for particles both sorting and culling particles
+	// Generate an indirection table for particles both sorting and culling particles
 	TConstArrayView<int32> CreateParticleOrderTable(int32 NumInstances, ENiagaraSortMode SortMode, FNiagaraDataSetReaderFloat<FNiagaraPosition> PositionReader, FNiagaraDataSetReaderFloat<float> SortOrderReader, int32 RendererVisibility, FNiagaraDataSetReaderInt32<int32> VisTagReader) const;
+
+	// Generate an indirection table for particles, this is local scratch data and can be mutated
+	TArrayView<int32> CreateCulledParticleIndices(int32 NumInstances, int32 RendererVisibility, FNiagaraDataSetReaderInt32<int32> VisTagReader) const;
 
 	// Draw the vertices build in the scratch buffer, will clear the buffer post draw
 	void DrawCustomVerts(const UMaterialInterface* Material) const;
@@ -60,6 +64,8 @@ public:
 	void SetScreenOrigin(const FVector2f& InScreenOrigin) { ScreenOrigin = InScreenOrigin; }
 	void SetScreenOriginAlignment(EHorizontalAlignment HorizontalAlignment, EVerticalAlignment VerticalAlignment);
 	void SetScreenScale(float InScreenScale) { ScreenScale = InScreenScale; }
+
+	static FVector2f ComputeScreenOrigin(const FVector2f& LocalSize, EHorizontalAlignment HorizontalAlignment, EVerticalAlignment VerticalAlignment);
 
 protected:
 	const FSlateResourceHandle& GetOrCreateMaterialHandle(const UMaterialInterface* Material) const;

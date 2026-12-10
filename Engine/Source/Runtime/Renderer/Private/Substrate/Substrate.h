@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -244,6 +245,9 @@ bool UsesSubstrateMaterialBuffer(EShaderPlatform In);
 bool UsesStochasticLightingClassification(EShaderPlatform InPlatform);
 bool GetSubstrateUsesTileType(const FViewInfo& View, ESubstrateTileType TileType);
 EStencilPassStage GetStencilPassStage();
+
+// Whether the tile stencil is written by a dedicated pass rather than during the indirect lighting composite
+bool UsesStandaloneStencilPass();
 
 void InitialiseSubstrateFrameSceneData(FRDGBuilder& GraphBuilder, FScene& Scene, FViewFamilyInfo& ViewFamily, TConstArrayView<FViewInfo*> AllViews, EShaderPlatform ShaderPlatform);
 

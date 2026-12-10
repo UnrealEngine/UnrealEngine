@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "UAF/AnimOps/UAFOffsetRootBoneAnimOp.h"
 
@@ -47,12 +48,28 @@ static bool ShouldCounterComponentDelta(const EUAFOffsetRootBoneNodeMode OffsetM
 	}
 }
 
+// Returns the input root bone moved to the simulated root, relative to the mesh.
+static FTransform MakeRootBoneTransform(const FTransform& InInputBoneTransform, const FTransform& InSimulatedTransform, const FTransform& InMeshTransform)
+{
+	// Start with the input pose's bone transform, to preserve any adjustments done before this node in the graph
+	FTransform TargetBoneTransform = InInputBoneTransform;
+	// Accumulate the simulated transform in, and counter current component transform
+	TargetBoneTransform.Accumulate(InSimulatedTransform * InMeshTransform.Inverse());
+
+	// Offset root bone should not affect scale so take the input
+	TargetBoneTransform.SetScale3D(InInputBoneTransform.GetScale3D());
+
+	TargetBoneTransform.NormalizeRotation();
+	return TargetBoneTransform;
+}
+
 } // namespace UE::UAF::OffsetRootBone
 
 namespace UE::UAF
 {
 
-FUAFOffsetRootBoneAnimOp::FUAFOffsetRootBoneAnimOp() : FUAFAnimOp(1)
+FUAFOffsetRootBoneAnimOp::FUAFOffsetRootBoneAnimOp()
+	: FUAFAnimOp(1, 1)
 {
 	InitializeAs<FUAFOffsetRootBoneAnimOp>();
 }
@@ -61,10 +78,30 @@ void FUAFOffsetRootBoneAnimOp::EvaluateValues(FUAFAnimOpValueEvaluator& Evaluato
 {
 	QUICK_SCOPE_CYCLE_COUNTER(FUAFOffsetRootBoneAnimOp_EvaluateValues);
 
-	if (DeltaTime == 0.f)
-	{
-		return;
-	}
+	UAF_TRACE_ANIM_VALUE(Evaluator.DebugContext, GetDebugInstanceId(), "DeltaTime", DeltaTime);
+	UAF_TRACE_ANIM_VALUE(Evaluator.DebugContext, GetDebugInstanceId(), "Alpha", Alpha);
+	UAF_TRACE_ANIM_VALUE(Evaluator.DebugContext, GetDebugInstanceId(), "TranslationMode", TranslationMode);
+	UAF_TRACE_ANIM_VALUE(Evaluator.DebugContext, GetDebugInstanceId(), "RotationMode", RotationMode);
+	UAF_TRACE_ANIM_VALUE(Evaluator.DebugContext, GetDebugInstanceId(), "TranslationSmoothingTime", TranslationSmoothingTime);
+	UAF_TRACE_ANIM_VALUE(Evaluator.DebugContext, GetDebugInstanceId(), "RotationSmoothingTime", RotationSmoothingTime);
+	UAF_TRACE_ANIM_VALUE(Evaluator.DebugContext, GetDebugInstanceId(), "MaxTranslationError", MaxTranslationError);
+	UAF_TRACE_ANIM_VALUE(Evaluator.DebugContext, GetDebugInstanceId(), "MaxRotationErrorDegrees", MaxRotationErrorDegrees);
+	UAF_TRACE_ANIM_VALUE(Evaluator.DebugContext, GetDebugInstanceId(), "OnGround", bOnGround);
+	UAF_TRACE_ANIM_VALUE(Evaluator.DebugContext, GetDebugInstanceId(), "ClampToTranslationVelocity", bClampToTranslationVelocity);
+	UAF_TRACE_ANIM_VALUE(Evaluator.DebugContext, GetDebugInstanceId(), "ClampToRotationVelocity", bClampToRotationVelocity);
+	UAF_TRACE_ANIM_VALUE(Evaluator.DebugContext, GetDebugInstanceId(), "TranslationSpeedRatio", TranslationSpeedRatio);
+	UAF_TRACE_ANIM_VALUE(Evaluator.DebugContext, GetDebugInstanceId(), "RotationSpeedRatio", RotationSpeedRatio);
+	UAF_TRACE_ANIM_VALUE(Evaluator.DebugContext, GetDebugInstanceId(), "TeleportDistanceThreshold", TeleportDistanceThreshold);
+	UAF_TRACE_ANIM_VALUE(Evaluator.DebugContext, GetDebugInstanceId(), "ResetOnTeleport", bResetOnTeleport);
+	UAF_TRACE_ANIM_VALUE(Evaluator.DebugContext, GetDebugInstanceId(), "MeshComponentTransformWorld", FStructView::Make(MeshComponentTransformWorld));
+	UAF_TRACE_ANIM_VALUE(Evaluator.DebugContext, GetDebugInstanceId(), "AnimatedGroundNormal", FStructView::Make(AnimatedGroundNormal));
+	UAF_TRACE_ANIM_VALUE(Evaluator.DebugContext, GetDebugInstanceId(), "SimulatedTranslation", FStructView::Make(SimulatedTranslation));
+	UAF_TRACE_ANIM_VALUE(Evaluator.DebugContext, GetDebugInstanceId(), "SimulatedRotation", FStructView::Make(SimulatedRotation));
+	UAF_TRACE_ANIM_VALUE(Evaluator.DebugContext, GetDebugInstanceId(), "IsFirstUpdate", bIsFirstUpdate);
+
+	const bool bPreviousOffsetApplied = bOffsetApplied;
+	// Stays false unless this evaluation writes the root bone.
+	bOffsetApplied = false;
 
 	if (Alpha == 0.f)
 	{
@@ -88,15 +125,11 @@ void FUAFOffsetRootBoneAnimOp::EvaluateValues(FUAFAnimOpValueEvaluator& Evaluato
 		return;
 	}
 	
-	FAttributeNamedSetPtr NamedSet = ValueBundle->Get().GetNamedSet();
-	if (!NamedSet.IsValid())
-	{
-		return;
-	}
+	const FNamedSetSchema& NamedSet = ValueBundle->Get().GetNamedSet();
 
 	// --- Read root bone transform ---
-	FAttributeTypedSetPtr BoneTypedSet = NamedSet->FindTypedSet<FBoneTransformAnimationAttribute>();
-	if (!BoneTypedSet.IsValid())
+	const FTypedSetSchema* BoneTypedSet = NamedSet.FindTypedSet<FBoneTransformAnimationAttribute>();
+	if (BoneTypedSet == nullptr)
 	{
 		return;
 	}
@@ -114,12 +147,24 @@ void FUAFOffsetRootBoneAnimOp::EvaluateValues(FUAFAnimOpValueEvaluator& Evaluato
 		return;
 	}
 
-	const FTransform InputBoneTransform = (*BoneMap)[RootBoneSetIndex].Value;
+	const FTransform InputBoneTransform = BoneMap->GetValue(RootBoneSetIndex).Value;
+
+	// A paused frame repeats the last evaluation's root bone write.
+	if (DeltaTime == 0.f)
+	{
+		if (bPreviousOffsetApplied)
+		{
+			const FTransform HeldBoneTransform = UE::UAF::OffsetRootBone::MakeRootBoneTransform(InputBoneTransform, FTransform(SimulatedRotation, SimulatedTranslation), MeshComponentTransformWorld);
+			BoneMap->SetValue(RootBoneSetIndex, FBoneTransformAnimationAttribute{ HeldBoneTransform });
+			bOffsetApplied = true;
+		}
+		return;
+	}
 
 	// --- Read root motion delta ---
 	FTransform RootMotionTransformDelta = FTransform::Identity;
 	bool bHasRootMotion = false;
-	if (FAttributeTypedSetPtr RootMotionTypedSet = NamedSet->FindTypedSet<FTransformAnimationAttribute>())
+	if (const FTypedSetSchema* RootMotionTypedSet = NamedSet.FindTypedSet<FTransformAnimationAttribute>())
 	{
 		const FAttributeSetIndex RootMotionSetIndex = RootMotionTypedSet->FindIndex(UE::Anim::IAnimRootMotionProvider::AttributeName);
 		if (RootMotionSetIndex.IsValid())
@@ -127,7 +172,7 @@ void FUAFOffsetRootBoneAnimOp::EvaluateValues(FUAFAnimOpValueEvaluator& Evaluato
 			FAttributeMappingKey RootMotionMappingKey = FAttributeMappingKey::MakeFromTo<FTransformAnimationAttribute>();
 			if (const TBoundValueMap<FTransformAnimationAttribute>* RootMotionMap = ValueBundle->Get().GetBoundValueMaps().Find<FTransformAnimationAttribute>(RootMotionMappingKey))
 			{
-				RootMotionTransformDelta = (*RootMotionMap)[RootMotionSetIndex].Value;
+				RootMotionTransformDelta = RootMotionMap->GetValue(RootMotionSetIndex).Value;
 				bHasRootMotion = true;
 			}
 		}
@@ -306,19 +351,12 @@ void FUAFOffsetRootBoneAnimOp::EvaluateValues(FUAFAnimOpValueEvaluator& Evaluato
 	SimulatedTransform.SetLocation(SimulatedTranslation);
 	SimulatedTransform.SetRotation(SimulatedRotation);
 
-	// Start with the input pose's bone transform, to preserve any adjustments done before this node in the graph
-	FTransform TargetBoneTransform = InputBoneTransform;
-	// Accumulate the simulated transform in, and counter current component transform
-	TargetBoneTransform.Accumulate(SimulatedTransform * ComponentTransform.Inverse());
-
-	// Offset root bone should not affect scale so take the input
-	TargetBoneTransform.SetScale3D(InputBoneTransform.GetScale3D());
-
-	TargetBoneTransform.NormalizeRotation();
+	const FTransform TargetBoneTransform = UE::UAF::OffsetRootBone::MakeRootBoneTransform(InputBoneTransform, SimulatedTransform, ComponentTransform);
 	check(SimulatedTranslation.ContainsNaN() == false);
 
 	// Write modified root bone transform back
-	(*BoneMap)[RootBoneSetIndex].Value = TargetBoneTransform;
+	BoneMap->SetValue(RootBoneSetIndex, FBoneTransformAnimationAttribute{ TargetBoneTransform });
+	bOffsetApplied = true;
 
 #if ENABLE_VISUAL_LOG && ENABLE_ANIM_DEBUG
 	if (FVisualLogger::IsRecording())
@@ -334,17 +372,17 @@ void FUAFOffsetRootBoneAnimOp::EvaluateValues(FUAFAnimOpValueEvaluator& Evaluato
 		if (MaxTranslationError >= 0.0f)
 		{
 			const float OuterCircleRadius = MaxTranslationError + InnerCircleRadius;
-			UE_VLOG_CIRCLE_THICK(HostObject, TEXT("OffsetRootBone"), Display, ComponentTransform.GetLocation() + CircleOffset, FVector::UpVector, OuterCircleRadius, FColor::Red, CircleThickness, TEXT(""));
+			UE_VLOG_WIRECIRCLE_THICK(Evaluator.GetHostObject(), TEXT("OffsetRootBone"), Display, ComponentTransform.GetLocation() + CircleOffset, FVector::UpVector, OuterCircleRadius, FColor::Red, CircleThickness, TEXT(""));
 		}
 
-		UE_VLOG_CIRCLE_THICK(HostObject, LogName, Display, ComponentTransform.GetLocation() + CircleOffset, FVector::UpVector, InnerCircleRadius, FColor::Blue, CircleThickness, TEXT(""));
-		UE_VLOG_ARROW(HostObject, LogName, Display,
+		UE_VLOG_WIRECIRCLE_THICK(Evaluator.GetHostObject(), LogName, Display, ComponentTransform.GetLocation() + CircleOffset, FVector::UpVector, InnerCircleRadius, FColor::Blue, CircleThickness, TEXT(""));
+		UE_VLOG_ARROW(Evaluator.GetHostObject(), LogName, Display,
 			ComponentTransform.GetLocation() + CircleOffset,
 			ComponentTransform.GetLocation() + InnerCircleRadius * ComponentTransform.GetRotation().GetRightVector() + CircleOffset,
 			FColor::Blue, TEXT(""));
 
-		UE_VLOG_CIRCLE_THICK(HostObject, LogName, Display, TargetBoneTransformWorld.GetLocation() + CircleOffset, FVector::UpVector, InnerCircleRadius, FColor::Green, CircleThickness, TEXT(""));
-		UE_VLOG_ARROW(HostObject, LogName, Display,
+		UE_VLOG_WIRECIRCLE_THICK(Evaluator.GetHostObject(), LogName, Display, TargetBoneTransformWorld.GetLocation() + CircleOffset, FVector::UpVector, InnerCircleRadius, FColor::Green, CircleThickness, TEXT(""));
+		UE_VLOG_ARROW(Evaluator.GetHostObject(), LogName, Display,
 			TargetBoneTransformWorld.GetLocation() + CircleOffset,
 			TargetBoneTransformWorld.GetLocation() + InnerCircleRadius * TargetBoneTransformWorld.GetRotation().GetRightVector() + CircleOffset,
 			FColor::Green, TEXT(""));

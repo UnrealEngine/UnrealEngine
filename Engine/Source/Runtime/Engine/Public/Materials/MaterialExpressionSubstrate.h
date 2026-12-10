@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -853,6 +854,10 @@ class UMaterialExpressionSubstrateLightFunction : public UMaterialExpressionSubs
 	static int32 CompileCommon(class FMaterialCompiler* Compiler,
 		FExpressionInput& Color,
 		const UMaterialEditorOnlyData* EditorOnlyData = nullptr);
+
+	static MIR::FValueRef BuildCommon(MIR::FEmitter& Em,
+		FExpressionInput& Color,
+		const UMaterialEditorOnlyData* EditorOnlyData = nullptr);
 #endif
 	//~ End UMaterialExpression Interface
 };
@@ -916,9 +921,11 @@ class UMaterialExpressionSubstrateToonBSDF : public UMaterialExpressionSubstrate
 	UPROPERTY()
 	FExpressionInput Tangent;
 
-	/** Toon profile used to control the appearance of this BSDF. */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = Material, meta = (DisplayName = "Toon Profile"))
-	TObjectPtr<class UToonProfile> ToonProfile;
+	/**
+	 * Toon profile input parameter.  (type = ToonProfile, unit = unitless, defaults to default toon profile)
+	 */
+	UPROPERTY()
+	FExpressionInput ToonProfile;
 
 	//~ Begin UMaterialExpression Interface
 #if WITH_EDITOR
@@ -972,6 +979,10 @@ class UMaterialExpressionSubstratePostProcess : public UMaterialExpressionSubstr
 	static int32 CompileCommon(class FMaterialCompiler* Compiler,
 		FExpressionInput& Color, FExpressionInput& Opacity,
 		const UMaterialEditorOnlyData* EditorOnlyData = nullptr);
+
+	static MIR::FValueRef BuildCommon(MIR::FEmitter& Em,
+		FExpressionInput& Color, FExpressionInput& Opacity,
+		const UMaterialEditorOnlyData* EditorOnlyData = nullptr);
 #endif
 	//~ End UMaterialExpression Interface
 };
@@ -1012,6 +1023,10 @@ class UMaterialExpressionSubstrateUI : public UMaterialExpressionSubstrateBSDF
 		struct FSubstrateTranslatorDataInterface& SubstrateTranslatorData, struct FGuid ThisExpressionGuid, class UMaterialExpression* Parent, int32 OutputIndex);
 
 	static int32 CompileCommon(class FMaterialCompiler* Compiler,
+		FExpressionInput& Color, FExpressionInput& Opacity,
+		const UMaterialEditorOnlyData* EditorOnlyData = nullptr);
+
+	static MIR::FValueRef BuildCommon(MIR::FEmitter& Em,
 		FExpressionInput& Color, FExpressionInput& Opacity,
 		const UMaterialEditorOnlyData* EditorOnlyData = nullptr);
 #endif
@@ -1489,6 +1504,120 @@ class UMaterialExpressionSubstrateThinFilm : public UMaterialExpressionSubstrate
 	virtual EMaterialValueType GetInputValueType(int32 InputIndex) override;
 	virtual void GetConnectorToolTip(int32 InputIndex, int32 OutputIndex, TArray<FString>& OutToolTip) override;
 	virtual void GetExpressionToolTip(TArray<FString>& OutToolTip) override;
+#endif
+	//~ End UMaterialExpression Interface
+};
+
+UCLASS(MinimalAPI, collapsecategories, hidecategories = Object, DisplayName = "Substrate Toon Profile Parameter", meta = (DevelopmentStatus = "Experimental"))
+class UMaterialExpressionSubstrateToonProfileParameter : public UMaterialExpressionSubstrateUtilityBase
+{
+	GENERATED_UCLASS_BODY()
+
+	/** Toon profile exposed as a named parameter. The output is a ToonProfile that can be plugged into a Substrate Toon BSDF and overridden per Material Instance. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = ToonProfileParameter, meta = (DisplayName = "Toon Profile"))
+	TObjectPtr<class UToonProfile> ToonProfile;
+
+	/** The name of the parameter that can be overridden in Material Instances. */
+	UPROPERTY(EditAnywhere, Category = ToonProfileParameter)
+	FName ParameterName;
+
+	/** GUID that should be unique within the material, used for parameter renaming. */
+	UPROPERTY()
+	FGuid ExpressionGUID;
+
+	/** The name of the parameter Group to display in MaterialInstance Editor. Default is None group. */
+	UPROPERTY(EditAnywhere, Category = ToonProfileParameter)
+	FName Group;
+
+	/** Controls where this parameter is displayed in a material instance parameter list. The lower the number the higher up in the parameter list. */
+	UPROPERTY(EditAnywhere, Category = ToonProfileParameter)
+	int32 SortPriority = 32;
+
+	//~ Begin UMaterialExpression Interface
+#if WITH_EDITOR
+	virtual int32 Compile(class FMaterialCompiler* Compiler, int32 OutputIndex) override;
+	virtual void Build(MIR::FEmitter& Emitter) override;
+	virtual void GetCaption(TArray<FString>& OutCaptions) const override;
+	virtual EMaterialValueType GetOutputValueType(int32 OutputIndex) override;
+	virtual void GatherSubstrateMaterialInfo(FSubstrateMaterialInfo& SubstrateMaterialInfo, int32 OutputIndex) override;
+
+	virtual bool HasAParameterName() const override { return true; }
+	virtual FName GetParameterName() const override { return ParameterName; }
+	virtual void SetParameterName(const FName& Name) override { ParameterName = Name; }
+	virtual bool CanRenameNode() const override { return false; } // The name is only settable from detail panel.
+	ENGINE_API virtual FString GetEditableName() const override;
+	ENGINE_API virtual void SetEditableName(const FString& NewName) override;
+	ENGINE_API virtual void ValidateParameterName(const bool bAllowDuplicateName) override;
+	virtual FGuid& GetParameterExpressionId() override { return ExpressionGUID; }
+	virtual bool GetParameterValue(FMaterialParameterMetadata& OutMeta) const override
+	{
+		OutMeta.Value = ToonProfile;
+		OutMeta.ExpressionGuid = ExpressionGUID;
+		OutMeta.Group = Group;
+		OutMeta.SortPriority = SortPriority;
+		return true;
+	}
+	virtual bool SetParameterValue(const FName& Name, const FMaterialParameterMetadata& Meta, EMaterialExpressionSetParameterValueFlags Flags) override
+	{
+		if (Meta.Value.Type == EMaterialParameterType::ToonProfile)
+		{
+			ParameterName = Name;
+			if (Meta.Value.ToonProfile != nullptr)
+			{
+				ToonProfile = Meta.Value.ToonProfile;
+			}
+			if (EnumHasAnyFlags(Flags, EMaterialExpressionSetParameterValueFlags::AssignGroupAndSortPriority))
+			{
+				Group = Meta.Group;
+				SortPriority = Meta.SortPriority;
+			}
+			return true;
+		}
+		return false;
+	}
+#endif
+	//~ End UMaterialExpression Interface
+};
+
+UCLASS(MinimalAPI, collapsecategories, hidecategories = Object, DisplayName = "Substrate Select Toon Profile")
+class UMaterialExpressionSubstrateSelectToonProfile : public UMaterialExpressionSubstrateUtilityBase
+{
+	GENERATED_UCLASS_BODY()
+
+	/**
+	 * Toon profile A
+	 */
+	UPROPERTY()
+	FExpressionInput A;
+
+	/**
+	 * Toon profile B
+	 */
+	UPROPERTY()
+	FExpressionInput B;
+
+	/**
+	 * If SelectValue <= Threshold, A is selected, otherwise B is selected. (Default: 0))
+	 */
+	UPROPERTY()
+	FExpressionInput SelectValue;
+
+	/**
+	 * The threshold to use to select between A or B (Default: 0.5)
+	 */
+	UPROPERTY(EditAnywhere, Category = Mode, meta = (UIMin = 0.0, UIMax = 1.0, ClampMin = 0.0, ClampMax = 1.0))
+	float Threshold;
+
+	//~ Begin UMaterialExpression Interface
+#if WITH_EDITOR
+	virtual int32 Compile(class FMaterialCompiler* Compiler, int32 OutputIndex) override;
+	virtual void Build(MIR::FEmitter& Emitter) override;
+	virtual void GetCaption(TArray<FString>& OutCaptions) const override;
+	virtual EMaterialValueType GetOutputValueType(int32 OutputIndex) override;
+	virtual EMaterialValueType GetInputValueType(int32 InputIndex) override;
+	virtual bool IsResultSubstrateMaterial(int32 OutputIndex) override;
+	virtual void GatherSubstrateMaterialInfo(FSubstrateMaterialInfo& SubstrateMaterialInfo, int32 OutputIndex) override;
+	virtual FSubstrateOperator* SubstrateGenerateMaterialTopologyTree(struct FSubstrateTranslatorDataInterface& SubstrateTranslatorData, class UMaterialExpression* Parent, int32 OutputIndex) override;
 #endif
 	//~ End UMaterialExpression Interface
 };

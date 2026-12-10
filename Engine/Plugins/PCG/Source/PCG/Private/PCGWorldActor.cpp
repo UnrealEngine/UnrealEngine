@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "PCGWorldActor.h"
 
@@ -220,6 +221,7 @@ APCGWorldActor* APCGWorldActor::CreatePCGWorldActor(UWorld* InWorld)
 
 		if (PCGActor)
 		{
+			PCGActor->bTreatEditorViewportAsGenerationSource = true;
 			PCGActor->SetFlags(RF_Transactional);
 			PCGActor->RegisterToSubsystem();
 		}

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "MassMovementFragments.h"
 
@@ -6,6 +7,9 @@
 
 void FMassMovementParameters::Update()
 {
+	// Snap-up branch in UMassApplyForceProcessor would otherwise push DesiredVelocity above MaxSpeed.
+	MinSpeedAccelerating = FMath::Min(MinSpeedAccelerating, MaxSpeed);
+
 	for (FMassMovementStyleParameters& Style : MovementStyles)
 	{
 		if (Style.DesiredSpeeds.IsEmpty())

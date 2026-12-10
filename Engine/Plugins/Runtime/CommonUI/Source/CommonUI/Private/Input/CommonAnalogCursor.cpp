@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Input/CommonAnalogCursor.h"
 #include "CommonInputTypeEnum.h"
@@ -42,6 +43,13 @@ static const TAutoConsoleVariable<bool> CVarShouldRouteOffscreenMouseButton(
 	TEXT("CommonUI.ShouldRouteOffscreenMouseButton"),
 	false,
 	TEXT("Controls if we should directly route mouse events to offscreen widgets."));
+
+#if !UE_BUILD_SHIPPING
+static const TAutoConsoleVariable<bool> CVarToggleAnalogMovementEnabledOnFourShoulderButtonPress(
+	TEXT("CommonUI.ToggleAnalogMovementEnabledOnFourShoulderButtonPress"),
+	true,
+	TEXT("Controls if pressing all four shoulder buttons on a gamepad toggles AnalogMovement."));
+#endif
 
 bool IsEligibleFakeKeyPointerEvent(const FPointerEvent& PointerEvent)
 {
@@ -276,7 +284,10 @@ void FCommonAnalogCursor::Tick(const float DeltaTime, FSlateApplication& SlateAp
 						bHasValidCursorTarget = true;
 						
 						const FVector2D AbsoluteWidgetCenter = TargetGeometry.GetAbsolutePositionAtCoordinates(FVector2D(0.5f, 0.5f));
-						SlateUser->SetCursorPosition(AbsoluteWidgetCenter);
+						// Use SetCursorPosition rather than SlateUser->SetCursorPosition directly so that
+						// bIgnoreNextMove is set on the input preprocessor, preventing the OS WM_MOUSEMOVE
+						// echo from flipping the input type to KBM (UE-355615).
+						ActionRouter.GetInputSubsystem().SetCursorPosition(AbsoluteWidgetCenter, false);
 
 						UE_LOGF(LogCommonUI, Verbose, "User[%d] moving cursor to target [%ls] @ (%d, %d)", GetOwnerUserIndex(), *FReflectionMetaData::GetWidgetDebugInfo(CursorTarget.Get()), (int32)AbsoluteWidgetCenter.X, (int32)AbsoluteWidgetCenter.Y);
 					}
@@ -380,17 +391,20 @@ bool FCommonAnalogCursor::HandleKeyDownEvent(FSlateApplication& SlateApp, const 
 		}
 
 #if !UE_BUILD_SHIPPING
-		const FKey& PressedKey = InKeyEvent.GetKey();
-		if (PressedKey == EKeys::Gamepad_LeftShoulder) { ShoulderButtonStatus |= EShoulderButtonFlags::LeftShoulder; }
-		if (PressedKey == EKeys::Gamepad_RightShoulder) { ShoulderButtonStatus |= EShoulderButtonFlags::RightShoulder; }
-		if (PressedKey == EKeys::Gamepad_LeftTrigger) { ShoulderButtonStatus |= EShoulderButtonFlags::LeftTrigger; }
-		if (PressedKey == EKeys::Gamepad_RightTrigger) { ShoulderButtonStatus |= EShoulderButtonFlags::RightTrigger; }
-
-		if (ShoulderButtonStatus == EShoulderButtonFlags::All)
+		if (CVarToggleAnalogMovementEnabledOnFourShoulderButtonPress.GetValueOnGameThread())
 		{
-			ShoulderButtonStatus = EShoulderButtonFlags::None;
-			bIsAnalogMovementEnabled = !bIsAnalogMovementEnabled;
-			//RefreshCursorVisibility();
+			const FKey& PressedKey = InKeyEvent.GetKey();
+			if (PressedKey == EKeys::Gamepad_LeftShoulder) { ShoulderButtonStatus |= EShoulderButtonFlags::LeftShoulder; }
+			if (PressedKey == EKeys::Gamepad_RightShoulder) { ShoulderButtonStatus |= EShoulderButtonFlags::RightShoulder; }
+			if (PressedKey == EKeys::Gamepad_LeftTrigger) { ShoulderButtonStatus |= EShoulderButtonFlags::LeftTrigger; }
+			if (PressedKey == EKeys::Gamepad_RightTrigger) { ShoulderButtonStatus |= EShoulderButtonFlags::RightTrigger; }
+
+			if (ShoulderButtonStatus == EShoulderButtonFlags::All)
+			{
+				ShoulderButtonStatus = EShoulderButtonFlags::None;
+				bIsAnalogMovementEnabled = !bIsAnalogMovementEnabled;
+				//RefreshCursorVisibility();
+			}
 		}
 #endif
 
@@ -721,8 +735,9 @@ void FCommonAnalogCursor::HandleInputMethodChanged(ECommonInputType NewInputMeth
 void FCommonAnalogCursor::RefreshCursorSettings()
 {
 	const FCommonAnalogCursorSettings& CursorSettings = UCommonUIInputSettings::Get().GetAnalogCursorSettings();
-	Acceleration = CursorSettings.CursorAcceleration;
-	MaxSpeed = CursorSettings.CursorMaxSpeed;
+	// Re-derive the scaled values here since this re-reads the raw settings every call.
+	Acceleration = CursorSettings.CursorAcceleration * VirtualPointerSpeedScale;
+	MaxSpeed = CursorSettings.CursorMaxSpeed * VirtualPointerSpeedScale;
 	DeadZone = CursorSettings.CursorDeadZone;
 	StickySlowdown = CursorSettings.HoverSlowdownFactor;
 	Mode = CursorSettings.bEnableCursorAcceleration ? AnalogCursorMode::Accelerated : AnalogCursorMode::Direct;
@@ -773,6 +788,8 @@ void FCommonAnalogCursor::RefreshCursorVisibility()
 						
 						ViewportClient->SetUseSoftwareCursorWidgets(true);
 						LastAppliedSoftwareCursorWidget = DesiredCursorWidget;
+						// Apply opacity whenever the active cursor widget is (re)assigned.
+						ApplyVirtualPointerAppearance(DesiredCursorWidget);
 						FSlateApplication::Get().QueryCursor();
 					}
 				}
@@ -826,6 +843,28 @@ void FCommonAnalogCursor::SetVirtualPointerVisibility(bool bVisible)
 FVirtualPointerEnabledChanged& FCommonAnalogCursor::GetOnVirtualPointerEnabledChanged()
 {
 	return OnVirtualPointerEnabledChanged;
+}
+
+void FCommonAnalogCursor::SetVirtualPointerTuning(float InSpeedScale, float InOpacity, float InHapticIntensity)
+{
+	// Clamp to safe ranges so a bad stored value can't freeze the cursor or push opacity/intensity out of [0,1].
+	VirtualPointerSpeedScale = FMath::Max(InSpeedScale, 0.05f);
+	VirtualPointerOpacity = FMath::Clamp(InOpacity, 0.f, 1.f);
+	VirtualPointerHapticIntensity = FMath::Clamp(InHapticIntensity, 0.f, 1.f);
+
+	// Speed feeds RefreshCursorSettings; opacity feeds the active cursor widget.
+	RefreshCursorSettings();
+	ApplyVirtualPointerAppearance(VirtualPointerWidget ? VirtualPointerWidget : DefaultVirtualPointerWidget);
+}
+
+void FCommonAnalogCursor::ApplyVirtualPointerAppearance(UUserWidget* CursorWidget)
+{
+	if (!CursorWidget)
+	{
+		return;
+	}
+
+	CursorWidget->SetRenderOpacity(VirtualPointerOpacity);
 }
 
 bool FCommonAnalogCursor::ShouldHideCursor() const
@@ -1008,12 +1047,14 @@ void FCommonAnalogCursor::OnDefaultVirtualPointerClassLoaded()
 void FCommonAnalogCursor::UpdateVirtualPointerVisualState()
 {
 	UUserWidget* Widget = VirtualPointerWidget ? VirtualPointerWidget : DefaultVirtualPointerWidget;
-	if (!Widget || !Widget->Implements<UVirtualPointerVisualStateInterface>())
-	{
-		return;
-	}
+	// The haptic-on-hover below must fire whenever the virtual pointer is visible, even if the cursor
+	// widget does not implement the visual-state interface, so only the interface events are gated on it.
+	const bool bWidgetImplementsInterface = Widget && Widget->Implements<UVirtualPointerVisualStateInterface>();
 
 	ECursorVisualState NewStates = ECursorVisualState::Default;
+
+	// Innermost interactive control under the pointer; gates the haptic. Weak to not extend widget lifetime.
+	TWeakPtr<SWidget> HoveredInteractableWidget;
 
 	// Only compute active flags while the virtual pointer is actually in use. Otherwise NewStates stays
 	// Default and the change-detection below will fire a final event clearing any active flags so the
@@ -1035,7 +1076,7 @@ void FCommonAnalogCursor::UpdateVirtualPointerVisualState()
 			{
 				const UGameViewportClient* ViewportClient = GetViewportClient();
 				const TSharedPtr<SViewport> GameViewport = ViewportClient ? ViewportClient->GetGameViewportWidget() : nullptr;
-				const TSharedPtr<SWidget> CursorSWidget = Widget->GetCachedWidget();
+				const TSharedPtr<SWidget> CursorSWidget = Widget ? Widget->GetCachedWidget() : nullptr;
 
 				auto IsCursorWidgetOrDescendant = [&CursorSWidget](const TSharedRef<SWidget>& In) -> bool
 				{
@@ -1062,11 +1103,18 @@ void FCommonAnalogCursor::UpdateVirtualPointerVisualState()
 					{
 						continue;
 					}
+
+					// Last interactable in root -> leaf order is the innermost control under the pointer.
 					const bool bIsViewport = GameViewport.IsValid() && HitWidget.Get() == GameViewport.Get();
-					if (HitWidget->SupportsKeyboardFocus() && !bIsViewport && !IsCursorWidgetOrDescendant(HitWidget.ToSharedRef()))
+					if (bIsViewport || IsCursorWidgetOrDescendant(HitWidget.ToSharedRef()))
+					{
+						continue;
+					}
+
+					if (HitWidget->SupportsKeyboardFocus())
 					{
 						NewStates |= ECursorVisualState::Hover;
-						break;
+						HoveredInteractableWidget = HitWidget;
 					}
 				}
 			}
@@ -1083,7 +1131,10 @@ void FCommonAnalogCursor::UpdateVirtualPointerVisualState()
 
 				const FCommonAnalogCursorSettings& Settings = UCommonUIInputSettings::Get().GetAnalogCursorSettings();
 				const float Progress = FMath::Clamp(HoldElapsedTime / FMath::Max(Settings.MaxHoldDuration, UE_SMALL_NUMBER), 0.f, 1.f);
-				IVirtualPointerVisualStateInterface::Execute_OnVirtualPointerHoldProgress(Widget, Progress);
+				if (bWidgetImplementsInterface)
+				{
+					IVirtualPointerVisualStateInterface::Execute_OnVirtualPointerHoldProgress(Widget, Progress);
+				}
 			}
 
 			// Drag: only when the user is actively dragging - holding accept while moving the analog stick.
@@ -1094,6 +1145,20 @@ void FCommonAnalogCursor::UpdateVirtualPointerVisualState()
 		}
 	}
 
+	// Pulse the haptic when the hovered control changes, scaled by the player's intensity setting.
+	const TSharedPtr<SWidget> HoveredWidget = HoveredInteractableWidget.Pin();
+	if (HoveredWidget.IsValid() && HoveredWidget != LastHapticHoverWidget.Pin() && VirtualPointerHapticIntensity > 0.f)
+	{
+		ULocalPlayer* LocalPlayer = Cast<ULocalPlayer>(ActionRouter.GetLocalPlayer());
+		if (APlayerController* PC = LocalPlayer ? LocalPlayer->GetPlayerController(ActionRouter.GetWorld()) : nullptr)
+		{
+			constexpr float HoverHapticDuration = 0.1f;
+			// Reuse one handle so a fast sweep restarts the same entry rather than stacking concurrent pulses.
+			HapticFeedbackHandle = PC->PlayDynamicForceFeedback(VirtualPointerHapticIntensity, HoverHapticDuration, true, true, true, true, EDynamicForceFeedbackAction::Start, HapticFeedbackHandle);
+		}
+	}
+	LastHapticHoverWidget = HoveredInteractableWidget;
+
 	if (NewStates == CurrentVirtualPointerVisualState)
 	{
 		return;
@@ -1101,7 +1166,10 @@ void FCommonAnalogCursor::UpdateVirtualPointerVisualState()
 
 	const ECursorVisualState OldStates = CurrentVirtualPointerVisualState;
 	CurrentVirtualPointerVisualState = NewStates;
-	IVirtualPointerVisualStateInterface::Execute_OnVirtualPointerVisualStateChanged(Widget, OldStates, NewStates);
+	if (bWidgetImplementsInterface)
+	{
+		IVirtualPointerVisualStateInterface::Execute_OnVirtualPointerVisualStateChanged(Widget, OldStates, NewStates);
+	}
 }
 
 #undef LOCTEXT_NAMESPACE

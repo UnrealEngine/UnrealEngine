@@ -1,6 +1,11 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "EngineTestMetaSoundBuilder.h"
+
+#include "MetasoundAudioBuffer.h"
+#include "MetasoundSettings.h"
+#include "Misc/ScopeExit.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 
@@ -275,6 +280,124 @@ bool FAudioMetaSoundInjectTemplateNodes::RunTest(const FString& Parameters)
 	Builder.InjectInputTemplateNodes(bForceNodeCreation, Result);
 	AddErrorIfFalse(Result == EMetaSoundBuilderResult::Succeeded, TEXT("Failed to inject input template node"));
 #endif // WITH_EDITOR
+
+	return true;
+}
+
+// A constructor graph input on a type with no constructor form must fail cleanly rather than add a pinless node.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAudioMetaSoundBuilderConstructorInputTypeValidation, "Audio.Metasound.Builder.ConstructorInputTypeValidation", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+REGISTER_SIMPLE_AUTOMATION_TEST_TAGS(FAudioMetaSoundBuilderConstructorInputTypeValidation, "Audio.Metasound.Builder.ConstructorInputTypeValidation", "[MustPass]")
+bool FAudioMetaSoundBuilderConstructorInputTypeValidation::RunTest(const FString& Parameters)
+{
+	using namespace EngineTestMetaSoundPatchBuilderPrivate;
+	using namespace Metasound;
+
+	UMetaSoundPatchBuilder& Builder = CreatePatchBuilderChecked(*this, "ConstructorInputTypeValidation_Test", { });
+	const FName AudioType = GetMetasoundDataTypeName<FAudioBuffer>();
+
+	AddExpectedErrorPlain(TEXT("cannot be a constructor input"), EAutomationExpectedErrorFlags::Contains, 2);
+
+	EMetaSoundBuilderResult Result = EMetaSoundBuilderResult::Succeeded;
+	const FMetaSoundBuilderNodeOutputHandle AudioCtorInput = Builder.AddGraphInputNode("AudioCtorInput", AudioType, FMetasoundFrontendLiteral(), Result, true);
+	AddErrorIfFalse(Result == EMetaSoundBuilderResult::Failed && !AudioCtorInput.IsSet(), TEXT("Audio constructor input should fail"));
+	Builder.FindGraphInputNode("AudioCtorInput", Result);
+	AddErrorIfFalse(Result == EMetaSoundBuilderResult::Failed, TEXT("Failed Audio constructor input should not be added to the graph"));
+
+	FMetasoundFrontendLiteral Literal;
+	Literal.Set(1.0f);
+	const FMetaSoundBuilderNodeOutputHandle FloatCtorInput = Builder.AddGraphInputNode("FloatCtorInput", GetMetasoundDataTypeName<float>(), Literal, Result, true);
+	AddErrorIfFalse(Result == EMetaSoundBuilderResult::Succeeded && FloatCtorInput.IsSet(), TEXT("Float constructor input should succeed"));
+	AddErrorIfFalse(Builder.GetNodeOutputIsConstructorPin(FloatCtorInput), TEXT("Float constructor input should be a constructor pin"));
+
+	const FMetaSoundBuilderNodeOutputHandle AudioInput = Builder.AddGraphInputNode("AudioInput", AudioType, FMetasoundFrontendLiteral(), Result);
+	AddErrorIfFalse(Result == EMetaSoundBuilderResult::Succeeded && AudioInput.IsSet(), TEXT("Non-constructor Audio input should still succeed"));
+
+	Builder.SetGraphInputAccessType("AudioInput", EMetasoundFrontendVertexAccessType::Value, Result);
+	AddErrorIfFalse(Result == EMetaSoundBuilderResult::Failed, TEXT("Setting Audio input to constructor should fail"));
+	AddErrorIfFalse(!Builder.GetNodeOutputIsConstructorPin(AudioInput), TEXT("Audio input should remain a non-constructor pin"));
+
+	Builder.SetGraphInputAccessType("FloatCtorInput", EMetasoundFrontendVertexAccessType::Reference, Result);
+	AddErrorIfFalse(Result == EMetaSoundBuilderResult::Succeeded, TEXT("Setting Float input to reference should succeed"));
+	Builder.SetGraphInputAccessType("FloatCtorInput", EMetasoundFrontendVertexAccessType::Value, Result);
+	AddErrorIfFalse(Result == EMetaSoundBuilderResult::Succeeded, TEXT("Setting Float input back to constructor should succeed"));
+
+	return true;
+}
+
+// A constructor graph output on a type with no constructor form must fail cleanly rather than add a pinless node.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAudioMetaSoundBuilderConstructorOutputTypeValidation, "Audio.Metasound.Builder.ConstructorOutputTypeValidation", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+REGISTER_SIMPLE_AUTOMATION_TEST_TAGS(FAudioMetaSoundBuilderConstructorOutputTypeValidation, "Audio.Metasound.Builder.ConstructorOutputTypeValidation", "[MustPass]")
+bool FAudioMetaSoundBuilderConstructorOutputTypeValidation::RunTest(const FString& Parameters)
+{
+	using namespace EngineTestMetaSoundPatchBuilderPrivate;
+	using namespace Metasound;
+
+	UMetaSoundPatchBuilder& Builder = CreatePatchBuilderChecked(*this, "ConstructorOutputTypeValidation_Test", { });
+	const FName AudioType = GetMetasoundDataTypeName<FAudioBuffer>();
+
+	AddExpectedErrorPlain(TEXT("cannot be a constructor output"), EAutomationExpectedErrorFlags::Contains, 2);
+
+	EMetaSoundBuilderResult Result = EMetaSoundBuilderResult::Succeeded;
+	const FMetaSoundBuilderNodeInputHandle AudioCtorOutput = Builder.AddGraphOutputNode("AudioCtorOutput", AudioType, FMetasoundFrontendLiteral(), Result, true);
+	AddErrorIfFalse(Result == EMetaSoundBuilderResult::Failed && !AudioCtorOutput.IsSet(), TEXT("Audio constructor output should fail"));
+	Builder.FindGraphOutputNode("AudioCtorOutput", Result);
+	AddErrorIfFalse(Result == EMetaSoundBuilderResult::Failed, TEXT("Failed Audio constructor output should not be added to the graph"));
+
+	FMetasoundFrontendLiteral Literal;
+	Literal.Set(1.0f);
+	const FMetaSoundBuilderNodeInputHandle FloatCtorOutput = Builder.AddGraphOutputNode("FloatCtorOutput", GetMetasoundDataTypeName<float>(), Literal, Result, true);
+	AddErrorIfFalse(Result == EMetaSoundBuilderResult::Succeeded && FloatCtorOutput.IsSet(), TEXT("Float constructor output should succeed"));
+	AddErrorIfFalse(Builder.GetNodeInputIsConstructorPin(FloatCtorOutput), TEXT("Float constructor output should be a constructor pin"));
+
+	const FMetaSoundBuilderNodeInputHandle AudioOutput = Builder.AddGraphOutputNode("AudioOutput", AudioType, FMetasoundFrontendLiteral(), Result);
+	AddErrorIfFalse(Result == EMetaSoundBuilderResult::Succeeded && AudioOutput.IsSet(), TEXT("Non-constructor Audio output should still succeed"));
+
+	Builder.SetGraphOutputAccessType("AudioOutput", EMetasoundFrontendVertexAccessType::Value, Result);
+	AddErrorIfFalse(Result == EMetaSoundBuilderResult::Failed, TEXT("Setting Audio output to constructor should fail"));
+	AddErrorIfFalse(!Builder.GetNodeInputIsConstructorPin(AudioOutput), TEXT("Audio output should remain a non-constructor pin"));
+
+	Builder.SetGraphOutputAccessType("FloatCtorOutput", EMetasoundFrontendVertexAccessType::Reference, Result);
+	AddErrorIfFalse(Result == EMetaSoundBuilderResult::Succeeded, TEXT("Setting Float output to reference should succeed"));
+	Builder.SetGraphOutputAccessType("FloatCtorOutput", EMetasoundFrontendVertexAccessType::Value, Result);
+	AddErrorIfFalse(Result == EMetaSoundBuilderResult::Succeeded, TEXT("Setting Float output back to constructor should succeed"));
+
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAudioMetaSoundBuilderGetTargetPage, "Audio.Metasound.Builder.GetTargetPage", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FAudioMetaSoundBuilderGetTargetPage::RunTest(const FString& Parameters)
+{
+	UMetaSoundBuilderSubsystem& Subsystem = UMetaSoundBuilderSubsystem::GetChecked();
+	const UMetaSoundSettings* Settings = GetDefault<UMetaSoundSettings>();
+
+	const FName OriginalPage = Subsystem.GetTargetPage();
+	AddErrorIfFalse(Settings->FindPageSettings(OriginalPage) != nullptr, FString::Printf(TEXT("Initial target page '%s' is not a page"), *OriginalPage.ToString()));
+
+	AddErrorIfFalse(!Subsystem.SetTargetPage("GetTargetPage_NotAPage"), TEXT("Unknown page should not be targeted"));
+	TestEqual(TEXT("Target page after unknown page"), Subsystem.GetTargetPage(), OriginalPage);
+
+	FName OtherPage;
+	Settings->IteratePageSettings([&OtherPage, &OriginalPage](const FMetaSoundPageSettings& PageSettings)
+	{
+		if (OtherPage.IsNone() && PageSettings.Name != OriginalPage)
+		{
+			OtherPage = PageSettings.Name;
+		}
+	});
+
+	if (OtherPage.IsNone())
+	{
+		AddInfo(TEXT("Skipped set/get round trip: project defines no page besides the target."));
+		return true;
+	}
+
+	ON_SCOPE_EXIT
+	{
+		Subsystem.SetTargetPage(OriginalPage);
+	};
+
+	AddErrorIfFalse(Subsystem.SetTargetPage(OtherPage), FString::Printf(TEXT("Failed to target page '%s'"), *OtherPage.ToString()));
+	TestEqual(TEXT("Target page after set"), Subsystem.GetTargetPage(), OtherPage);
 
 	return true;
 }

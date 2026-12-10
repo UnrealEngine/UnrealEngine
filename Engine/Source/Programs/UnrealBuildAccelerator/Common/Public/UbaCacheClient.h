@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -8,7 +9,6 @@
 #include "UbaMap.h"
 #include "UbaProcessHandle.h"
 #include "UbaRootPaths.h"
-#include "UbaStats.h"
 #include "UbaUnorderedMap.h"
 
 #define UBA_CACHE_USE_SEND_MAX_BUFFER_CACHE PLATFORM_MAC // To prevent stack overflow
@@ -19,7 +19,6 @@ namespace uba
 	class CompactPathTable;
 	class Config;
 	class NetworkClient;
-	class RootPaths;
 	class Session;
 	class StorageImpl;
 	enum MessagePriority : u8;
@@ -44,6 +43,7 @@ namespace uba
 
 		void Apply(Config& config, const tchar* tableName = TC("CacheClient"));
 
+		u32 fetchSegmentsBatchCount = 0; // 0 = auto (two segment fetch batches per connection), 1 = no batching, >1 = fixed segments per batch
 		bool reportCacheKey = false;
 		bool reportMissReason = false; // Report the reason no matching cache entry was found
 		bool useDirectoryPreparsing = true; // This is used to minimize syscalls. GetFileAttributes can be very expensive on cloud machines and we can enable this to minimize syscall count
@@ -78,6 +78,10 @@ namespace uba
 		bool FetchFromCache(CacheResult& outResult, RootsHandle rootsHandle, u32 bucketId, const ProcessStartInfo& info);
 		bool FetchFromCache(CacheResult& outResult, const RootPaths& rootPaths, u32 bucketId, const ProcessStartInfo& info);
 		bool RequestServerShutdown(const tchar* reason);
+		bool AddBucketMetadata(u32 bucketId, const tchar* metadata);
+		bool FetchBucketMetadata(u32 bucketId, Vector<TString>& outMetadata);
+		bool AddMetadata(const tchar* key, const tchar* value);
+		bool GetMetadata(const tchar* key, tchar* outValue, u64 valueCapacity);
 
 		bool ExecuteCommand(Logger& logger, const tchar* command, const tchar* destinationFile = nullptr, const tchar* additionalInfo = nullptr);
 
@@ -151,6 +155,7 @@ namespace uba
 		bool m_useMappingForCreatedCas;
 
 		Atomic<bool> m_connected;
+		u32 m_fetchSegmentsBatchCount;
 
 		Futex m_bucketsLock;
 		UnorderedMap<u32, Bucket> m_buckets;

@@ -1,7 +1,11 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "ChaosMover/Character/Transitions/ChaosCharacterLandingCheck.h"
 
+#include "Chaos/PhysicsObjectInternalInterface.h"
+#include "Chaos/Utilities.h"
+#include "ChaosMover/ChaosCompositeMovementMode.h"
 #include "ChaosMover/ChaosMoverLog.h"
 #include "ChaosMover/ChaosMoverSimulation.h"
 #include "ChaosMover/ChaosMoverSimulationTypes.h"
@@ -9,6 +13,7 @@
 #include "DefaultMovementSet/CharacterMoverSimulationTypes.h"
 #include "MoveLibrary/FloorQueryUtils.h"
 #include "MoverSimulationTypes.h"
+
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(ChaosCharacterLandingCheck)
 
@@ -40,14 +45,14 @@ FTransitionEvalResult UChaosCharacterLandingCheck::Evaluate_Implementation(const
 
 		const FCharacterDefaultInputs* CharacterInputs = StartState.InputCmd.InputCollection.FindDataByType<FCharacterDefaultInputs>();
 		const FMoverDefaultSyncState* StartingSyncState = StartState.SyncState.SyncStateCollection.FindDataByType<FMoverDefaultSyncState>();
-		if (!CharacterInputs || !StartingSyncState)
+		if (!StartingSyncState)
 		{
 			return EvalResult;
 		}
 
 		if (TStrongObjectPtr<const UBaseMovementMode> BaseMode = Simulation->FindMovementModeByName(Params.StartState.SyncState.MovementMode).Pin())
 		{
-			if (const IChaosCharacterMovementModeInterface* Mode = Cast<IChaosCharacterMovementModeInterface>(BaseMode.Get()))
+			if (const IChaosCharacterFloorInterface* Mode = UE::ChaosMover::GetModeInterface<IChaosCharacterFloorInterface>(BaseMode.Get()))
 			{
 				const float DeltaSeconds = Params.TimeStep.StepMs * 0.001f;
 				const FVector LinearVelocity = StartingSyncState->GetVelocity_WorldSpace();
@@ -63,7 +68,7 @@ FTransitionEvalResult UChaosCharacterLandingCheck::Evaluate_Implementation(const
 					UE::ChaosMover::FGroundDynamicsInfo GroundDynamicsInfo;
 					if (Blackboard->TryGet(CommonBlackboard::LastFloorResult, FloorResult) && FloorResult.IsWalkableFloor() && Blackboard->TryGet(UE::ChaosMover::Blackboard::GroundDynamicsInfo, GroundDynamicsInfo))
 					{
-						const float TargetHeight = Mode->GetTargetHeight();
+						const float TargetHeight = Mode->GetExpectedFloorDistance();
 						const float FloorDistanceWithFloorNormal = FloorResult.HitResult.ImpactNormal.Dot(StartingSyncState->GetLocation_WorldSpace() - FloorResult.HitResult.ImpactPoint);
 						const FVector LocalGroundVelocity = GroundDynamicsInfo.LinearVelocity;
 						const float RelativeVerticalVelocity = FloorResult.HitResult.ImpactNormal.Dot(LinearVelocity - LocalGroundVelocity);
@@ -101,6 +106,9 @@ void UChaosCharacterLandingCheck::Trigger_Implementation(const FSimulationTickPa
 		return;
 	}
 
+	const FChaosMoverSimulationDefaultInputs* SimInputs = Simulation->GetLocalSimInput().FindDataByType<FChaosMoverSimulationDefaultInputs>();
+	const FMoverDefaultSyncState* StartingSyncState = Params.StartState.SyncState.SyncStateCollection.FindDataByType<FMoverDefaultSyncState>();
+
 	// Add a landed event to the simulation (will be broadcast on GT during post sim)
 	if (const UMoverBlackboard* Blackboard = Simulation->GetBlackboard())
 	{
@@ -112,6 +120,41 @@ void UChaosCharacterLandingCheck::Trigger_Implementation(const FSimulationTickPa
 			{
 				PopulateLandedEventData(Params, FloorResult, *LandedEventData);
 				Simulation->AddEvent(LandedEventData);
+			}
+
+			// Apply a landing impulse to the surface proportional to the character's impact velocity.
+			if (FractionalLandingImpulse > 0.0f && SimInputs && StartingSyncState)
+			{
+				UE::ChaosMover::FGroundDynamicsInfo GroundDynamicsInfo;
+				Blackboard->TryGet(UE::ChaosMover::Blackboard::GroundDynamicsInfo, GroundDynamicsInfo);
+				const Chaos::FPhysicsObjectHandle GroundObject = GroundDynamicsInfo.GetGroundPhysicsObject(FloorResult);
+				const Chaos::FPBDRigidParticleHandle* CharacterParticle = Simulation->GetControlledParticle();
+				if (GroundObject && CharacterParticle)
+				{
+					Chaos::FWritePhysicsObjectInterface_Internal Interface = Chaos::FPhysicsObjectInternalInterface::GetWrite();
+					const float CharacterMass = static_cast<float>(CharacterParticle->M());
+
+					const FVector CharacterVelocity = StartingSyncState->GetVelocity_WorldSpace();
+					const float RelativeVelocityAlongNormal = FloorResult.HitResult.ImpactNormal.Dot(CharacterVelocity - GroundDynamicsInfo.LinearVelocity);
+
+					// Only apply if the character is moving toward the surface.
+					if (RelativeVelocityAlongNormal < 0.0f)
+					{
+						const FVector ImpulseToApply = FractionalLandingImpulse * CharacterMass * RelativeVelocityAlongNormal * FVector(FloorResult.HitResult.ImpactNormal);
+						if (Chaos::FPBDRigidParticleHandle* GroundParticle = Interface.GetRigidParticle(GroundObject))
+						{
+							if (GroundParticle->IsDynamic())
+							{
+								const Chaos::FVec3 ImpactPoint(FloorResult.HitResult.ImpactPoint);
+								Chaos::FRigidTransform3 ComTransform = GroundParticle->GetTransformXRCom();
+								const Chaos::FVec3 Offset = ImpactPoint - ComTransform.GetLocation();
+								const Chaos::FMatrix33 WorldInvI = Chaos::Utilities::ComputeWorldSpaceInertia(ComTransform.GetRotation(), GroundParticle->ConditionedInvI());
+								GroundParticle->SetW(GroundParticle->GetW() + WorldInvI * Offset.Cross(ImpulseToApply));
+								GroundParticle->SetV(GroundParticle->GetV() + GroundParticle->InvM() * ImpulseToApply);
+							}
+						}
+					}
+				}
 			}
 		}
 	}

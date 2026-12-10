@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Views/OutputMapping/DisplayClusterConfiguratorViewOutputMapping.h"
 
@@ -11,12 +12,10 @@
 #include "Views/OutputMapping/SDisplayClusterConfiguratorGraphEditor.h"
 
 #include "Framework/Commands/UICommandList.h"
-#include "Misc/ConfigCacheIni.h"
+#include "Settings/DisplayClusterConfiguratorOutputMappingSettings.h"
 
 #define LOCTEXT_NAMESPACE "FDisplayClusterConfiguratorViewOutputMapping"
 
-#define SAVE_SETTING(SettingType, Setting) GConfig->Set##SettingType(TEXT("nDisplay.OutputMapping"), TEXT(#Setting), Setting, GEditorPerProjectIni)
-#define LOAD_SETTING(SettingType, Setting) GConfig->Get##SettingType(TEXT("nDisplay.OutputMapping"), TEXT(#Setting), Setting, GEditorPerProjectIni)
 #define MAP_TOGGLE_COMMAND(Command, Setting) CommandList->MapAction(Command, FExecuteAction::CreateLambda([this]() { ToggleFlag(Setting); }), FCanExecuteAction(), FIsActionChecked::CreateLambda([this]() { return Setting; }));
 
 FDisplayClusterConfiguratorViewOutputMapping::FDisplayClusterConfiguratorViewOutputMapping(const TSharedRef<FDisplayClusterConfiguratorBlueprintEditor>& InToolkit)
@@ -28,13 +27,42 @@ FDisplayClusterConfiguratorViewOutputMapping::FDisplayClusterConfiguratorViewOut
 	GraphObj->Schema = UDisplayClusterConfiguratorGraphSchema::StaticClass();
 	GraphObj->Initialize(InToolkit);
 
-	LoadSettings();
 	BindCommands();
 }
 
 FDisplayClusterConfiguratorViewOutputMapping::~FDisplayClusterConfiguratorViewOutputMapping()
 {
 	SaveSettings();
+}
+
+const FOutputMappingSettings& FDisplayClusterConfiguratorViewOutputMapping::GetOutputMappingSettings() const
+{
+	return GetDefault<UDisplayClusterConfiguratorOutputMappingSettings>()->CanvasSettings;
+}
+
+FOutputMappingSettings& FDisplayClusterConfiguratorViewOutputMapping::GetOutputMappingSettings()
+{
+	return GetMutableDefault<UDisplayClusterConfiguratorOutputMappingSettings>()->CanvasSettings;
+}
+
+const FHostNodeArrangementSettings& FDisplayClusterConfiguratorViewOutputMapping::GetHostArrangementSettings() const
+{
+	return GetDefault<UDisplayClusterConfiguratorOutputMappingSettings>()->HostArrangementSettings;
+}
+
+FHostNodeArrangementSettings& FDisplayClusterConfiguratorViewOutputMapping::GetHostArrangementSettings()
+{
+	return GetMutableDefault<UDisplayClusterConfiguratorOutputMappingSettings>()->HostArrangementSettings;
+}
+
+const FNodeAlignmentSettings& FDisplayClusterConfiguratorViewOutputMapping::GetNodeAlignmentSettings() const
+{
+	return GetDefault<UDisplayClusterConfiguratorOutputMappingSettings>()->NodeAlignmentSettings;
+}
+
+FNodeAlignmentSettings& FDisplayClusterConfiguratorViewOutputMapping::GetNodeAlignmentSettings()
+{
+	return GetMutableDefault<UDisplayClusterConfiguratorOutputMappingSettings>()->NodeAlignmentSettings;
 }
 
 TSharedRef<SWidget> FDisplayClusterConfiguratorViewOutputMapping::CreateWidget()
@@ -114,83 +142,44 @@ void FDisplayClusterConfiguratorViewOutputMapping::BindCommands()
 
 	CommandList->MapAction(
 		Commands.ShowWindowInfo, 
-		FExecuteAction::CreateLambda([this]() { OutputMappingSettings.bShowWindowInfo = true; OutputMappingSettings.bShowWindowCornerImage = true; }), 
+		FExecuteAction::CreateLambda([this]() { GetOutputMappingSettings().bShowWindowInfo = true; GetOutputMappingSettings().bShowWindowCornerImage = true; SaveSettings(); }),
 		FCanExecuteAction(),
-		FIsActionChecked::CreateLambda([this]() { return OutputMappingSettings.bShowWindowInfo && OutputMappingSettings.bShowWindowCornerImage; }));
+		FIsActionChecked::CreateLambda([this]() { return GetOutputMappingSettings().bShowWindowInfo && GetOutputMappingSettings().bShowWindowCornerImage; }));
 
 	CommandList->MapAction(
 		Commands.ShowWindowCorner, 
-		FExecuteAction::CreateLambda([this]() { OutputMappingSettings.bShowWindowInfo = false; OutputMappingSettings.bShowWindowCornerImage = true; }), 
+		FExecuteAction::CreateLambda([this]() { GetOutputMappingSettings().bShowWindowInfo = false; GetOutputMappingSettings().bShowWindowCornerImage = true; SaveSettings(); }),
 		FCanExecuteAction(),
-		FIsActionChecked::CreateLambda([this]() { return !OutputMappingSettings.bShowWindowInfo && OutputMappingSettings.bShowWindowCornerImage; }));
+		FIsActionChecked::CreateLambda([this]() { return !GetOutputMappingSettings().bShowWindowInfo && GetOutputMappingSettings().bShowWindowCornerImage; }));
 	
 	CommandList->MapAction(
 		Commands.ShowWindowNone, 
-		FExecuteAction::CreateLambda([this]() { OutputMappingSettings.bShowWindowInfo = false; OutputMappingSettings.bShowWindowCornerImage = false; }), 
+		FExecuteAction::CreateLambda([this]() { GetOutputMappingSettings().bShowWindowInfo = false; GetOutputMappingSettings().bShowWindowCornerImage = false; SaveSettings(); }),
 		FCanExecuteAction(),
-		FIsActionChecked::CreateLambda([this]() { return !OutputMappingSettings.bShowWindowInfo && !OutputMappingSettings.bShowWindowCornerImage; }));
+		FIsActionChecked::CreateLambda([this]() { return !GetOutputMappingSettings().bShowWindowInfo && !GetOutputMappingSettings().bShowWindowCornerImage; }));
 
-	MAP_TOGGLE_COMMAND(Commands.ToggleOutsideViewports, OutputMappingSettings.bShowOutsideViewports);
-	MAP_TOGGLE_COMMAND(Commands.ToggleClusterItemOverlap, OutputMappingSettings.bAllowClusterItemOverlap);
-	MAP_TOGGLE_COMMAND(Commands.ToggleLockClusterNodesInHosts, OutputMappingSettings.bKeepClusterNodesInHosts);
-	MAP_TOGGLE_COMMAND(Commands.ToggleTintViewports, OutputMappingSettings.bTintSelectedViewports);
+	MAP_TOGGLE_COMMAND(Commands.ToggleOutsideViewports, GetOutputMappingSettings().bShowOutsideViewports);
+	MAP_TOGGLE_COMMAND(Commands.ToggleClusterItemOverlap, GetOutputMappingSettings().bAllowClusterItemOverlap);
+	MAP_TOGGLE_COMMAND(Commands.ToggleLockClusterNodesInHosts, GetOutputMappingSettings().bKeepClusterNodesInHosts);
+	MAP_TOGGLE_COMMAND(Commands.ToggleTintViewports, GetOutputMappingSettings().bTintSelectedViewports);
 
-	MAP_TOGGLE_COMMAND(Commands.ToggleAdjacentEdgeSnapping, NodeAlignmentSettings.bSnapAdjacentEdges);
-	MAP_TOGGLE_COMMAND(Commands.ToggleSameEdgeSnapping, NodeAlignmentSettings.bSnapSameEdges);
-}
-
-void FDisplayClusterConfiguratorViewOutputMapping::LoadSettings()
-{
-	LOAD_SETTING(Bool, OutputMappingSettings.bShowRuler);
-	LOAD_SETTING(Bool, OutputMappingSettings.bShowWindowInfo);
-	LOAD_SETTING(Bool, OutputMappingSettings.bShowWindowCornerImage);
-	LOAD_SETTING(Bool, OutputMappingSettings.bShowOutsideViewports);
-	LOAD_SETTING(Bool, OutputMappingSettings.bAllowClusterItemOverlap);
-	LOAD_SETTING(Bool, OutputMappingSettings.bKeepClusterNodesInHosts);
-	LOAD_SETTING(Bool, OutputMappingSettings.bLockViewports);
-	LOAD_SETTING(Bool, OutputMappingSettings.bLockClusterNodes);
-	LOAD_SETTING(Bool, OutputMappingSettings.bTintSelectedViewports);
-	LOAD_SETTING(Float, OutputMappingSettings.ViewScale);
-
-	int32 EnumSetting = 0;
-	GConfig->GetInt(TEXT("nDisplay.OutputMapping"), TEXT("HostArrangementSettings.ArrnagementType"), EnumSetting, GEditorPerProjectIni);
-	HostArrangementSettings.ArrangementType = (EHostArrangementType)EnumSetting;
-	LOAD_SETTING(Float, HostArrangementSettings.WrapThreshold);
-	LOAD_SETTING(Int, HostArrangementSettings.GridSize);
-
-	LOAD_SETTING(Int, NodeAlignmentSettings.SnapProximity);
-	LOAD_SETTING(Int, NodeAlignmentSettings.AdjacentEdgesSnapPadding);
-	LOAD_SETTING(Bool, NodeAlignmentSettings.bSnapAdjacentEdges);
-	LOAD_SETTING(Bool, NodeAlignmentSettings.bSnapSameEdges);
+	MAP_TOGGLE_COMMAND(Commands.ToggleAdjacentEdgeSnapping, GetNodeAlignmentSettings().bSnapAdjacentEdges);
+	MAP_TOGGLE_COMMAND(Commands.ToggleSameEdgeSnapping, GetNodeAlignmentSettings().bSnapSameEdges);
 }
 
 void FDisplayClusterConfiguratorViewOutputMapping::SaveSettings()
 {
-	SAVE_SETTING(Bool, OutputMappingSettings.bShowRuler);
-	SAVE_SETTING(Bool, OutputMappingSettings.bShowWindowInfo);
-	SAVE_SETTING(Bool, OutputMappingSettings.bShowWindowCornerImage);
-	SAVE_SETTING(Bool, OutputMappingSettings.bShowOutsideViewports);
-	SAVE_SETTING(Bool, OutputMappingSettings.bAllowClusterItemOverlap);
-	SAVE_SETTING(Bool, OutputMappingSettings.bKeepClusterNodesInHosts);
-	SAVE_SETTING(Bool, OutputMappingSettings.bLockViewports);
-	SAVE_SETTING(Bool, OutputMappingSettings.bLockClusterNodes);
-	SAVE_SETTING(Bool, OutputMappingSettings.bTintSelectedViewports);
-	SAVE_SETTING(Float, OutputMappingSettings.ViewScale);
-	
-	int32 EnumSetting = (int32)HostArrangementSettings.ArrangementType;
-	GConfig->SetInt(TEXT("nDisplay.OutputMapping"), TEXT("HostArrangementSettings.ArrnagementType"), EnumSetting, GEditorPerProjectIni);
-	SAVE_SETTING(Float, HostArrangementSettings.WrapThreshold);
-	SAVE_SETTING(Int, HostArrangementSettings.GridSize);
-
-	SAVE_SETTING(Int, NodeAlignmentSettings.SnapProximity);
-	SAVE_SETTING(Int, NodeAlignmentSettings.AdjacentEdgesSnapPadding);
-	SAVE_SETTING(Bool, NodeAlignmentSettings.bSnapAdjacentEdges);
-	SAVE_SETTING(Bool, NodeAlignmentSettings.bSnapSameEdges);
+	// The settings object holds the values (and script edits to them); this only writes them to the ini
+	if (UObjectInitialized())
+	{
+		GetMutableDefault<UDisplayClusterConfiguratorOutputMappingSettings>()->SaveConfig();
+	}
 }
 
 void FDisplayClusterConfiguratorViewOutputMapping::ToggleFlag(bool& bFlag)
 {
 	bFlag = !bFlag;
+	SaveSettings();
 }
 
 ECheckBoxState FDisplayClusterConfiguratorViewOutputMapping::FlagToCheckBoxState(bool bFlag) const

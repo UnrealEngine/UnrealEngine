@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 #include "Chooser.h"
 #include "ChooserFunctionLibrary.h"
 #include "ChooserPropertyAccess.h"
@@ -9,6 +10,10 @@
 #include "ChooserIndexArray.h"
 #include "IChooserParameterGameplayTag.h"
 #include "UObject/AssetRegistryTagsContext.h"
+
+#if WITH_EDITOR
+#include "UObject/ObjectSaveContext.h"
+#endif
 
 #if WITH_EDITORONLY_DATA
 #include "UObject/UObjectIterator.h"
@@ -21,9 +26,46 @@
 DEFINE_LOG_CATEGORY(LogChooser)
 
 
+namespace Chooser::Private
+{
+	// This function is temporarily duplicated in UAnimNextWorkspaceEditorMode
+	static FString GetDebugTargetName(const UObject* Object)
+	{
+		FString DebugName = Object->GetName();
+		if (UObject* Outer = Object->GetTypedOuter(AActor::StaticClass()))
+		{
+			DebugName += " in " + Outer->GetName();					
+		}
+
+		if (UWorld* World = Object->GetWorld())
+		{
+			if (World->IsPreviewWorld())
+			{
+				DebugName += " (Preview)";
+			}
+			else if (World->GetNetMode() == ENetMode::NM_DedicatedServer)
+			{
+				DebugName += " (Server)";
+			}
+			else if (World->GetNetMode() == ENetMode::NM_Client)
+			{
+				DebugName += FString(" (Client ") + FString::FromInt(World->GetOutermost()->GetPIEInstanceID()) + ")";
+			}
+		}
+		
+		return DebugName;
+	}
+}
+
+
+
 #if WITH_EDITOR
 const FName UChooserTable::PropertyNamesTag = "ChooserPropertyNames";
 const FString UChooserTable::PropertyTagDelimiter = TEXT(";");
+#endif
+
+#if WITH_EDITORONLY_DATA
+UChooserTable::FOnDisabledDataRemoved UChooserTable::OnDisabledDataRemoved;
 #endif
 
 UChooserTable::UChooserTable(const FObjectInitializer& Initializer)
@@ -46,8 +88,7 @@ void UChooserTable::PostLoad()
 	}
 
 #if WITH_EDITORONLY_DATA
-	CachedPreviousOutputObjectType = OutputObjectType;
-	CachedPreviousResultType = ResultType;
+	// Note: UChooserSignature::PostLoad has already seeded the cached resolved Result Class / Result Type.
 
 	if (Version < 1)
 	{
@@ -97,6 +138,37 @@ void UChooserTable::PostLoad()
 	{
 		NestedChoosers.Reset();
 		Version = 3;
+	}
+
+	if (Version < 4)
+	{
+		// iterating backwards because of the possible RemoveAtSwap 
+		for (int32 NestedObjectIndex = NestedObjects.Num() - 1; NestedObjectIndex >= 0; --NestedObjectIndex)
+		{
+			if (NestedObjects[NestedObjectIndex] == this)
+			{
+				NestedObjects.RemoveAtSwap(NestedObjectIndex, EAllowShrinking::No);
+			}
+		}
+		Version = 4;
+	}
+
+	// The editor assumes Groups is sorted and in range, so repair saved data which isn't (eg from a merge or an external script).
+	for (FChooserRowGroup& Group : Groups)
+	{
+		Group.RowIndex = FMath::Clamp(Group.RowIndex, 0, ResultsStructs.Num());
+	}
+	Groups.StableSort([](const FChooserRowGroup& A, const FChooserRowGroup& B)
+	{
+		return A.RowIndex < B.RowIndex;
+	});
+
+	if (!IsCookedData())
+	{
+		// CookedResults takes the case of its FName/FString/soft path values from ResultsStructs: rebuilding it as a
+		// copy makes the case-insensitive struct comparison in PopulateCookedData imply identical serialized output.
+		CookedResults.Reset();
+		PopulateCookedData(false);
 	}
 #endif
 
@@ -207,12 +279,35 @@ void UChooserTable::Compile(bool bForce)
 	}
 }
 
+#if WITH_EDITORONLY_DATA
+void UChooserTable::CompileAll(bool bForce)
+{
+	Compile(bForce);
+	for (UObject* NestedObject :  NestedObjects)
+	{
+		if (UChooserTable* NestedChooser = Cast<UChooserTable>(NestedObject))
+		{
+			NestedChooser->Compile(bForce);
+		}
+	}
+}
+#endif
+
 void UChooserTable::Serialize(FArchive& Ar)
 {
 #if WITH_EDITORONLY_DATA
 	if (Ar.IsSaving())
 	{
-		PopulateCookedData(Ar.IsCooking());
+		if (!Ar.IsCooking())
+		{
+			PopulateCookedData(false);
+		}
+		else if (HasDisabledData() || !AreCookedResultsCurrent())
+		{
+			// Cook PreSave already stripped this table on the game thread, so a change found here writes the live
+			// object on a save worker while other threads may be reading it.
+			PopulateCookedData(true);
+		}
 	}
 #endif
 	
@@ -267,15 +362,64 @@ void UChooserTable::Serialize(FArchive& Ar)
 #endif
 }
 
+#if WITH_EDITOR
+void UChooserTable::PreSave(FObjectPreSaveContext ObjectSaveContext)
+{
+	Super::PreSave(ObjectSaveContext);
+
+	// Strip here, on the game thread before the save drain. Cook Serialize can run on a save worker while other threads
+	// read this table (pose search indexing, other saves), so Serialize must find nothing left to change.
+	if (ObjectSaveContext.IsCooking())
+	{
+		PopulateCookedData(true);
+	}
+	else if (!ObjectSaveContext.IsProceduralSave())
+	{
+		// User edits can change only the case of a result value, which the struct comparison ignores, so rebuild
+		// CookedResults to take the case from ResultsStructs.
+		CookedResults.Reset();
+		PopulateCookedData(false);
+	}
+}
+#endif
+
 #if WITH_EDITORONLY_DATA
+namespace UE::Chooser::Private
+{
+	static bool IsColumnStrippedForCook(const FInstancedStruct& ColumnStruct)
+	{
+		return !ColumnStruct.IsValid() || ColumnStruct.Get<FChooserColumnBase>().bDisabled;
+	}
+}
+
+bool UChooserTable::HasDisabledData() const
+{
+	return !DisabledRows.IsEmpty()
+		|| ColumnsStructs.ContainsByPredicate(&UE::Chooser::Private::IsColumnStrippedForCook);
+}
+
+bool UChooserTable::AreCookedResultsCurrent() const
+{
+	int32 CookedIndex = 0;
+	for (int32 ResultIndex = 0; ResultIndex < ResultsStructs.Num(); ++ResultIndex)
+	{
+		if (!IsRowDisabled(ResultIndex))
+		{
+			if (!CookedResults.IsValidIndex(CookedIndex) || CookedResults[CookedIndex] != ResultsStructs[ResultIndex])
+			{
+				return false;
+			}
+			++CookedIndex;
+		}
+	}
+	return CookedIndex == CookedResults.Num();
+}
+
 void UChooserTable::RemoveDisabledData()
 {
 	// remove disabled or invalid columns
-	ColumnsStructs.RemoveAll([](const FInstancedStruct& ColumnStruct)
-	{
-		return !ColumnStruct.IsValid() || ColumnStruct.Get<FChooserColumnBase>().bDisabled;
-	});
-	
+	const int32 NumRemovedColumns = ColumnsStructs.RemoveAll(&UE::Chooser::Private::IsColumnStrippedForCook);
+
 	// remove disabled rows and corresponding row data from columns
 	TArray<int> RowsToDelete;
 	const int NumResults = ResultsStructs.Num();
@@ -297,18 +441,62 @@ void UChooserTable::RemoveDisabledData()
 	{
 		Column.GetMutable<FChooserColumnBase>().DeleteRows(RowsToDelete);
 	}
+
+	// HasDisabledData is true for an all-false DisabledRows array too, so most cooked tables get here with nothing to remove
+	if (NumRemovedColumns > 0 || !RowsToDelete.IsEmpty())
+	{
+		OnDisabledDataRemoved.Broadcast(this);
+	}
+
+	ShiftGroupsForDeletedRows(RowsToDelete);
+}
+
+void UChooserTable::ShiftGroupsForDeletedRows(TConstArrayView<int32> DeletedRows)
+{
+	// A row listed twice is only deleted once, so it must only shift the groups after it once.
+	TArray<int32> UniqueDeletedRows;
+	UniqueDeletedRows.Reserve(DeletedRows.Num());
+	for (int32 DeletedRow : DeletedRows)
+	{
+		if (DeletedRow >= 0)
+		{
+			UniqueDeletedRows.AddUnique(DeletedRow);
+		}
+	}
+
+	for (FChooserRowGroup& Group : Groups)
+	{
+		int32 NumDeletedBefore = 0;
+		for (int32 DeletedRow : UniqueDeletedRows)
+		{
+			if (DeletedRow < Group.RowIndex)
+			{
+				NumDeletedBefore++;
+			}
+		}
+		Group.RowIndex -= NumDeletedBefore;
+	}
 }
 
 void UChooserTable::PopulateCookedData(bool bCooking)
 {
+	// Writes only when the data changes (struct equality; PostLoad and user saves keep CookedResults' case in sync).
+	// This also runs from Serialize for every saving archive (cook save workers, derived data key builders), which can
+	// overlap other threads reading this table.
 	if (bCooking)
 	{
-		RemoveDisabledData();
+		if (HasDisabledData())
+		{
+			RemoveDisabledData();
+		}
 
 		// copy stripped results struct into CookedResults array
-		CookedResults = ResultsStructs;
+		if (!AreCookedResultsCurrent())
+		{
+			CookedResults = ResultsStructs;
+		}
 	}
-	else
+	else if (!AreCookedResultsCurrent())
 	{
 		// Build CookedResults array from stripped results struct.
 		// When we aren't cooking, this is used to make sure the actually cooked rows show up as non-editor-only in tools and packaging code.
@@ -417,6 +605,7 @@ void UChooserTable::DeleteNestedChooser(UChooserTable* ChooserToDelete)
 	Modify(true);
 	RemoveNestedChooser(ChooserToDelete);
 	ReplaceReferences(ChooserToDelete, nullptr, this);
+	PostEditChange();
 }
 
 static void RemoveReferencesFromColumns(UObject* ObjectToDelete, UChooserTable* ChooserTable)
@@ -463,53 +652,11 @@ EDataValidationResult UChooserTable::IsDataValid(FDataValidationContext& Context
 	return Super::IsDataValid(Context);
 }
 
-void UChooserTable::PostEditUndo()
+void UChooserTable::CompileForSignatureChange()
 {
-	UObject::PostEditUndo();
-
-	if (CachedPreviousOutputObjectType != OutputObjectType || CachedPreviousResultType != ResultType)
-	{
-		OnOutputObjectTypeChanged.Broadcast(OutputObjectType);
-		CachedPreviousOutputObjectType = OutputObjectType;
-		CachedPreviousResultType = ResultType;
-	}
-	OnContextClassChanged.Broadcast();
-}
-
-void UChooserTable::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
-{
-	UObject::PostEditChangeProperty(PropertyChangedEvent);
-
-	if (PropertyChangedEvent.Property)
-	{
-		static FName OutputObjectTypeName = "OutputObjectType";
-		static FName ResultTypeName = "ResultType";
-		if (PropertyChangedEvent.Property->GetName() == OutputObjectTypeName)
-		{
-			if (CachedPreviousOutputObjectType != OutputObjectType)
-			{
-				OnOutputObjectTypeChanged.Broadcast(OutputObjectType);
-				CachedPreviousOutputObjectType = OutputObjectType;
-			}
-		}
-		else if (PropertyChangedEvent.Property->GetName() == ResultTypeName)
-		{
-			if (CachedPreviousResultType != ResultType)
-			{
-				OnOutputObjectTypeChanged.Broadcast(OutputObjectType);
-				CachedPreviousResultType = ResultType;
-			}
-		}
-		else
-		{
-			OnContextClassChanged.Broadcast();
-		}
-	}
-	else
-	{
-		OnOutputObjectTypeChanged.Broadcast(OutputObjectType);
-		OnContextClassChanged.Broadcast();
-	}
+	// Compile() only handles this table's own columns and results, so nested choosers - which share this
+	// table's signature - need compiling too.
+	CompileAll(true);
 }
 
 void UChooserTable::AddRecentContextObject(const FString& ObjectName) const
@@ -538,27 +685,7 @@ void UChooserTable::UpdateDebugging(FChooserEvaluationContext& Context) const
 		{
 			if (UObject* ContextObject = ObjectParam->Object)
 			{
-				FString DebugName = ContextObject->GetName();
-				if (UObject* Outer = ContextObject->GetTypedOuter(AActor::StaticClass()))
-				{
-					DebugName += " in " + Outer->GetName();					
-				}
-
-				if (UWorld* World = ContextObject->GetWorld())
-				{
-					if (World->IsPreviewWorld())
-					{
-						DebugName += " (Preview)";
-					}
-					else if (World->GetNetMode() == ENetMode::NM_DedicatedServer)
-					{
-						DebugName += " (Server)";
-					}
-					else if (World->GetNetMode() == ENetMode::NM_Client)
-					{
-						DebugName += FString(" (Client ") + FString::FromInt(World->GetOutermost()->GetPIEInstanceID()) + ")";
-					}
-				}
+				FString DebugName = Chooser::Private::GetDebugTargetName(ContextObject);
 
 				AddRecentContextObject(DebugName);
 
@@ -578,7 +705,8 @@ void UChooserTable::UpdateDebugging(FChooserEvaluationContext& Context) const
 
 bool UChooserTable::ResultAssetFilter(const FAssetData& AssetData)
 {
-	return !AssetData.IsInstanceOf(OutputObjectType);
+	// Resolve through the root chooser: a nested chooser has no signature of its own.
+	return !AssetData.IsInstanceOf(GetOutputObjectType());
 }
 
 FObjectChooserBase::EIteratorStatus UChooserTable::EvaluateChooser(FChooserEvaluationContext& Context, const UChooserTable* Chooser, FObjectChooserBase::FObjectChooserIteratorCallback Callback)
@@ -601,7 +729,7 @@ FObjectChooserBase::EIteratorStatus UChooserTable::EvaluateChooser(FChooserEvalu
 	
 	TRACE_CPUPROFILER_EVENT_SCOPE_TEXT(*Chooser->GetName());
 
-	VALIDATE_CHOOSER_CONTEXT(Chooser, Chooser->ContextData, Context);
+	VALIDATE_CHOOSER_CONTEXT(Chooser, Chooser->GetContextData(), Context);
 
 #if WITH_EDITOR
 	{
@@ -752,7 +880,10 @@ FObjectChooserBase::EIteratorStatus UChooserTable::EvaluateChooser(FChooserEvalu
 					DeinitializeScratchAreas();
 					TRACE_CHOOSER_EVALUATION(Chooser, Context, SelectedIndexData.Index);
 	#if WITH_EDITOR
-					Chooser->SetDebugSelectedRow(SelectedIndexData.Index);
+					if (Context.DebuggingInfo.bCurrentDebugTarget)
+					{
+						Chooser->SetDebugSelectedRow(SelectedIndexData.Index);
+					}
 	#endif
 					return FObjectChooserBase::EIteratorStatus::Stop;
 				}
@@ -765,7 +896,10 @@ FObjectChooserBase::EIteratorStatus UChooserTable::EvaluateChooser(FChooserEvalu
 	{
 		TRACE_CHOOSER_EVALUATION(Chooser, Context, ChooserColumn_SpecialIndex_Fallback);
 #if WITH_EDITOR
-		Chooser->SetDebugSelectedRow(ChooserColumn_SpecialIndex_Fallback);
+		if (Context.DebuggingInfo.bCurrentDebugTarget)
+		{
+			Chooser->SetDebugSelectedRow(ChooserColumn_SpecialIndex_Fallback);
+		}
 #endif
 		
 		if (Chooser->FallbackResult.IsValid())
@@ -812,7 +946,7 @@ FObjectChooserBase::EIteratorStatus UChooserTable::EvaluateChooser(FChooserEvalu
 				SelectedIndices.Add(IndexEntry.Index);		
 			}
 		}
-		
+
 		Chooser->SetDebugSelectedRows(SelectedIndices);
 	}
 #endif

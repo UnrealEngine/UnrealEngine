@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "CoreMinimal.h"
 #include "Stats/Stats.h"
@@ -251,7 +252,7 @@ void ProcessDistanceFieldObjectRemoves(FDistanceFieldSceneData& DistanceFieldSce
 		{
 			const FPrimitiveRemoveInfo& PrimitiveRemoveInfo = DistanceFieldSceneData.PendingRemoveOperations[RemoveIndex];
 			
-			FSetElementId AssetSetId = DistanceFieldSceneData.AssetStateArray.FindId(PrimitiveRemoveInfo.DistanceFieldData);
+			FSetElementId AssetSetId = DistanceFieldSceneData.AssetStateArray.FindId(PrimitiveRemoveInfo.DistanceFieldDataId);
 			FDistanceFieldAssetState& AssetState = DistanceFieldSceneData.AssetStateArray[AssetSetId];
 			AssetState.RefCount--;
 			
@@ -364,8 +365,11 @@ void ProcessPrimitiveUpdate(
 			{
 				PrimitiveSceneInfo->DistanceFieldInstanceIndices.Empty(InstanceLocalToWorldTransforms.Num());
 				PrimitiveSceneInfo->DistanceFieldInstanceIndices.AddZeroed(InstanceLocalToWorldTransforms.Num());
-
-				FSetElementId AddSetId = DistanceFieldSceneData.AssetStateArray.FindId(DistanceFieldData);
+				
+				const uint64 DistanceFieldDataId = DistanceFieldData->GetId();
+				PrimitiveSceneInfo->DistanceFieldDataId = DistanceFieldDataId;
+				
+				FSetElementId AddSetId = DistanceFieldSceneData.AssetStateArray.FindId(DistanceFieldDataId);
 
 				if (AddSetId.IsValidId())
 				{
@@ -376,12 +380,15 @@ void ProcessPrimitiveUpdate(
 					{
 						DistanceFieldAssetRemoves.Remove(AddSetId);
 					}
+
+					check(AssetState.BuiltDataId == DistanceFieldDataId);
 				}
 				else
 				{
 					FDistanceFieldAssetState NewAssetState;
 					NewAssetState.RefCount = 1;
 					NewAssetState.BuiltData = DistanceFieldData;
+					NewAssetState.BuiltDataId = DistanceFieldDataId;
 					FSetElementId AssetSetId = DistanceFieldSceneData.AssetStateArray.Add(NewAssetState);
 					DistanceFieldAssetAdds.Add(FDistanceFieldAssetMipId(AssetSetId));
 				}
@@ -698,7 +705,7 @@ void FDistanceFieldSceneData::UpdateDistanceFieldObjectBuffers(
 								FVector4f FloatVector8(FVector3f(VolumeToRelativeWorld.GetScaleVector()), 0.0f);
 
 								// Bypass NaN checks in FVector4f ctor
-								FSetElementId AssetStateSetId = AssetStateArray.FindId(DistanceFieldData);
+								FSetElementId AssetStateSetId = AssetStateArray.FindId(DistanceFieldData->GetId());
 								check(AssetStateSetId.IsValidId());
 								const int32 AssetStateInt = AssetStateSetId.AsInteger();
 								FloatVector8.W = *(const float*)&AssetStateInt;
@@ -1006,9 +1013,9 @@ void PrepareDistanceFieldScene(FRDGBuilder& GraphBuilder, FRDGExternalAccessQueu
 		extern int32 GHFShadowQuality;
 		if (GHFShadowQuality > 2)
 		{
-			GHFVisibilityTextureAtlas.UpdateAllocations(GraphBuilder, SceneUpdateInputs.FeatureLevel);
+			GHFVisibilityTextureAtlas.UpdateAllocations(GraphBuilder, SceneUpdateInputs.ShaderPlatform);
 		}
-		GHeightFieldTextureAtlas.UpdateAllocations(GraphBuilder, SceneUpdateInputs.FeatureLevel);
+		GHeightFieldTextureAtlas.UpdateAllocations(GraphBuilder, SceneUpdateInputs.ShaderPlatform);
 
 		UpdateGlobalHeightFieldObjectBuffers(GraphBuilder, IndicesToUpdateInHeightFieldObjectBuffers, DistanceFieldSceneData);
 	}

@@ -1,11 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
 #include "MassEntityTypes.h"
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
-#include "MassEntityManager.h"
-#endif // UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
 #include "Misc/MTTransactionallySafeAccessDetector.h"
 #include "Misc/TransactionallySafeCriticalSection.h"
 #include "MassEntityUtils.h"
@@ -50,7 +48,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 namespace UE::Mass::Debug
 {
-
+#if WITH_MASSENTITY_DEBUG
 	template<typename TCommand, typename... Args>
 	concept HasCheckBreakpoints =
 		requires(Args&&... args) {
@@ -58,40 +56,18 @@ namespace UE::Mass::Debug
 			-> CConvertibleTo<bool>;
 	};
 
-	template<typename TCommand, typename... Args>
-	concept HasCheckBreakpointsWithEntity =
-		requires(const FMassEntityHandle Entity, Args&&... args) {
-			{ TCommand::CheckBreakpoints(Entity, Forward<Args>(args)...) }
-			-> CConvertibleTo<bool>;
-	};
-
 	template<typename TCommand, typename... TArgs>
 	void CallCheckBreakpoints(TArgs&&... InArgs)
 	{
-#if WITH_MASSENTITY_DEBUG
 		if constexpr (HasCheckBreakpoints<TCommand, TArgs...>)
 		{
 			if (TCommand::CheckBreakpoints(Forward<TArgs>(InArgs)...))
 			{
-				UE::Mass::Debug::FBreakpoint::DebugBreak();
+				FBreakpoint::DebugBreak();
 			}
 		}
-#endif //WITH_MASSENTITY_DEBUG
 	}
-
-	template<typename TCommand, typename... TArgs >
-	void CallCheckBreakpointsByInstance(TArgs&&... InArgs)
-	{
-#if WITH_MASSENTITY_DEBUG
-		if constexpr (HasCheckBreakpointsWithEntity<TCommand, TArgs...>)
-		{
-			if (TCommand::CheckBreakpointsByInstance(Forward<TArgs>(InArgs)...))
-			{
-				UE::Mass::Debug::FBreakpoint::DebugBreak();
-			}
-		}
 #endif //WITH_MASSENTITY_DEBUG
-	}
 } // namespace UE::Mass::Debug
 
 
@@ -101,11 +77,14 @@ struct FMassCommandBuffer
 	MASSENTITY_API ~FMassCommandBuffer();
 
 	/** Adds a new entry to a given TCommand batch command instance */
-	template< template<typename... TArgs> typename TCommand, typename... TArgs >
+	template<template<typename... TArgs> typename TCommand, typename... TArgs>
 	void PushCommand(const FMassEntityHandle Entity, TArgs&&... InArgs)
 	{
 		COMMAND_PUSHING_CHECK();
-		UE::Mass::Debug::CallCheckBreakpointsByInstance<TCommand<TArgs...>>(Entity, Forward<TArgs>(InArgs)...);
+#if WITH_MASSENTITY_DEBUG
+		// Do not Forward into the check — a by-value CheckBreakpoints template would move the pack, leaving Instance.Add with moved-from args.
+		UE::Mass::Debug::CallCheckBreakpoints<TCommand<TArgs...>>(Entity, InArgs...);
+#endif // WITH_MASSENTITY_DEBUG
 
 		LLM_SCOPE_BYNAME(TEXT("Mass/PushCommand"));
 		TCommand<TArgs...>& Instance = CreateOrAddCommand<TCommand<TArgs...>>();
@@ -117,7 +96,10 @@ struct FMassCommandBuffer
 	void PushCommand(TArgs&&... InArgs)
 	{
 		COMMAND_PUSHING_CHECK();
-		UE::Mass::Debug::CallCheckBreakpointsByInstance<TCommand>(Forward<TArgs>(InArgs)...);
+#if WITH_MASSENTITY_DEBUG
+		// See the template-template overload above for why InArgs are passed as lvalues here.
+		UE::Mass::Debug::CallCheckBreakpoints<TCommand>(InArgs...);
+#endif // WITH_MASSENTITY_DEBUG
 
 		LLM_SCOPE_BYNAME(TEXT("Mass/PushCommand"));
 		TCommand& Instance = CreateOrAddCommand<TCommand>();
@@ -126,22 +108,26 @@ struct FMassCommandBuffer
 	}
 
 	/** Adds a new entry to a given TCommand batch command instance */
-	template< typename TCommand>
+	template<typename TCommand>
 	void PushCommand(const FMassEntityHandle Entity)
 	{
 		COMMAND_PUSHING_CHECK();
+#if WITH_MASSENTITY_DEBUG
 		UE::Mass::Debug::CallCheckBreakpoints<TCommand>(Entity);
+#endif // WITH_MASSENTITY_DEBUG
 
 		LLM_SCOPE_BYNAME(TEXT("Mass/PushCommand"));
 		CreateOrAddCommand<TCommand>().Add(Entity);
 		++ActiveCommandsCounter;
 	}
 
-	template< typename TCommand>
+	template<typename TCommand>
 	void PushCommand(TConstArrayView<FMassEntityHandle> Entities)
 	{
 		COMMAND_PUSHING_CHECK();
+#if WITH_MASSENTITY_DEBUG
 		UE::Mass::Debug::CallCheckBreakpoints<TCommand>(Entities);
+#endif // WITH_MASSENTITY_DEBUG
 
 		LLM_SCOPE_BYNAME(TEXT("Mass/PushCommand"));
 		CreateOrAddCommand<TCommand>().Add(Entities);
@@ -151,9 +137,9 @@ struct FMassCommandBuffer
 	/**
 	 * Ordinary PushCommand calls try to reuse existing command instances (as stored in CommandInstances)
 	 * based on their type.
-	 * This command lets callers add a manually configured command instance, that 
+	 * This command lets callers add a manually configured command instance, that
 	 * might not be distinguishable from other commands based solely on its type.
-	 * For example, when you implement a command type that has member properties that 
+	 * For example, when you implement a command type that has member properties that
 	 * control how the given command works or what exactly it does.
 	 */
 	FMassBatchedCommand& PushUniqueCommand(TUniquePtr<FMassBatchedCommand>&& CommandInstance)
@@ -358,14 +344,14 @@ struct FMassCommandBuffer
 
 	MASSENTITY_API SIZE_T GetAllocatedSize() const;
 
-	/** 
+	/**
 	 * Appends the commands from the passed buffer into this one
-	 * @param InOutOther the source buffer to copy the commands from. Note that after the call the InOutOther will be 
+	 * @param InOutOther the source buffer to copy the commands from. Note that after the call the InOutOther will be
 	 *	emptied due to the function using Move semantics
 	 */
 	MASSENTITY_API void MoveAppend(FMassCommandBuffer& InOutOther);
 
-	bool HasPendingCommands() const 
+	bool HasPendingCommands() const
 	{
 		return ActiveCommandsCounter > 0;
 	}
@@ -424,8 +410,8 @@ private:
 		return static_cast<T&>(*CommandInstances[Index].Get());
 	}
 
-	/** 
-	 * Executes all accumulated commands. 
+	/**
+	 * Executes all accumulated commands.
 	 * @return whether any commands have actually been executed
 	 */
 	bool Flush(FMassEntityManager& EntityManager);
@@ -434,14 +420,14 @@ private:
 	FTransactionallySafeCriticalSection AppendingCommandsCS;
 
 	UE_MT_DECLARE_TS_RW_ACCESS_DETECTOR(PendingBatchCommandsDetector);
-	/** 
-	 * Commands created for this specific command buffer. All commands in the array are unique (by type) and reusable 
+	/**
+	 * Commands created for this specific command buffer. All commands in the array are unique (by type) and reusable
 	 * with subsequent PushCommand calls
 	 */
 	TArray<TUniquePtr<FMassBatchedCommand>> CommandInstances;
-	/** 
+	/**
 	 * Commands appended to this command buffer (via FMassCommandBuffer::MoveAppend). These commands are just naive list
-	 * of commands, potentially containing duplicates with multiple MoveAppend calls. Once appended these commands are 
+	 * of commands, potentially containing duplicates with multiple MoveAppend calls. Once appended these commands are
 	 * not being reused and consumed, destructively, during flushing
 	 */
 	TArray<TUniquePtr<FMassBatchedCommand>> AppendedCommandInstances;
@@ -451,7 +437,7 @@ private:
 	/** Indicates that this specific MassCommandBuffer is currently flushing its contents */
 	bool bIsFlushing = false;
 
-	/** 
+	/**
 	 * Identifies the thread where given FMassCommandBuffer instance was created. Adding commands from other
 	 * threads is not supported and we use this value to check that.
 	 * Note that it could be const since we set it in the constructor, but we need to recache on server forking.

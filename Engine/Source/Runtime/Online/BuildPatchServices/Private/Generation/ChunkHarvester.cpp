@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Generation/ChunkHarvester.h"
 
@@ -51,10 +52,10 @@ namespace BuildPatchServices
 		~FNoInstallChunkSourceStat() { }
 
 		// IInstallChunkSourceStat interface begin.
-		virtual void OnBatchStarted(const TArray<FGuid>& ChunkIds) override { }
+		PRAGMA_SUPPRESS_NEXT_DEPRECATION_WARNING virtual void OnBatchStarted(const TArray<FGuid>& ChunkIds) override { }
 		virtual void OnLoadStarted(const FGuid& ChunkId) override { }
 		virtual void OnLoadComplete(const FGuid& ChunkId, const ELoadResult& Result, const ISpeedRecorder::FRecord& Record) override { }
-		virtual void OnAcceptedNewRequirements(const TSet<FGuid>& ChunkIds) override { }
+		PRAGMA_SUPPRESS_NEXT_DEPRECATION_WARNING virtual void OnAcceptedNewRequirements(const TSet<FGuid>& ChunkIds) override { }
 	};
 
 	class FChunkWriterEventsHandler

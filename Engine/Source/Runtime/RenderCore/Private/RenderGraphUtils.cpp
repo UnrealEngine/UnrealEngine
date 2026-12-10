@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "RenderGraphUtils.h"
 
@@ -18,6 +19,18 @@ static TAutoConsoleVariable<bool> CVarRDGBarrierPass(
 	TEXT("Whether to allow AddBarrierPass. AddBarrierPass is only used on plaforms which don't support split barriers and allows to manually batch barriers for optimal GPU dispatch overlap."),
 	ECVF_RenderThreadSafe
 );
+
+static bool IsGraphResourceExcluded(FRDGResourceRef Resource, std::initializer_list<FRDGResourceRef> ExcludeList)
+{
+	for (FRDGResourceRef ExcludeResource : ExcludeList)
+	{
+		if (Resource == ExcludeResource)
+		{
+			return true;
+		}
+	}
+	return false;
+}
 
 void ClearUnusedGraphResourcesImpl(
 	const FShaderParameterBindings& ShaderBindings,
@@ -88,15 +101,10 @@ void ClearUnusedGraphResourcesImpl(
 
 		FRDGResourceRef* ResourcePtr = reinterpret_cast<FRDGResourceRef*>(Base + ByteOffset);
 
-		for (FRDGResourceRef ExcludeResource : ExcludeList)
+		if (!IsGraphResourceExcluded(*ResourcePtr, ExcludeList))
 		{
-			if (*ResourcePtr == ExcludeResource)
-			{
-				continue;
-			}
+			*ResourcePtr = nullptr;
 		}
-
-		*ResourcePtr = nullptr;
 	}
 }
 
@@ -184,15 +192,10 @@ void ClearUnusedGraphResourcesImpl(
 
 		FRDGResourceRef* ResourcePtr = reinterpret_cast<FRDGResourceRef*>(Base + ByteOffset);
 
-		for (FRDGResourceRef ExcludeResource : ExcludeList)
+		if (!IsGraphResourceExcluded(*ResourcePtr, ExcludeList))
 		{
-			if (*ResourcePtr == ExcludeResource)
-			{
-				continue;
-			}
+			*ResourcePtr = nullptr;
 		}
-
-		*ResourcePtr = nullptr;
 	}
 }
 
@@ -614,7 +617,8 @@ void AddClearUAVPass(FRDGBuilder& GraphBuilder, ERHIFeatureLevel::Type FeatureLe
 	PassParameters->PS.ClearValue.W = ClearValues[3];
 	PassParameters->PS.ClearResource = TextureUAV;
 
-	auto* ShaderMap = GetGlobalShaderMap(FeatureLevel);
+	// ue-todo: Refactor to use EShaderPlatform directly instead of converting from FeatureLevel
+	auto* ShaderMap = GetGlobalShaderMap(GShaderPlatformForFeatureLevel[FeatureLevel]);
 	auto PixelShader = ShaderMap->GetShader<FClearUAVRectsPS>();
 
 	const ERDGPassFlags AdditionalRenderPassFlags = (PassParameters->RenderTargets.GetActiveCount() == 0) ? ERDGPassFlags::SkipRenderPass : ERDGPassFlags::None;
@@ -889,7 +893,8 @@ FRDGBufferRef FComputeShaderUtils::AddIndirectArgsSetupCsPass1D(FRDGBuilder& Gra
 		PassParameters->InputCountOffset = InputCountOffset;
 		PassParameters->IndirectDispatchArgsOut = GraphBuilder.CreateUAV(IndirectArgsBuffer, PF_R32_UINT);
 
-		auto ComputeShader = GetGlobalShaderMap(FeatureLevel)->GetShader<FInitIndirectArgs1DCS>();
+		// ue-todo: Refactor to use EShaderPlatform directly instead of converting from FeatureLevel
+		auto ComputeShader = GetGlobalShaderMap(GShaderPlatformForFeatureLevel[FeatureLevel])->GetShader<FInitIndirectArgs1DCS>();
 		FComputeShaderUtils::AddPass(
 			GraphBuilder,
 			RDG_EVENT_NAME("InitIndirectArgs1D"),
@@ -1054,5 +1059,45 @@ void AddBarrierPass(FRDGBuilder& GraphBuilder, ERDGPassFlags PassFlags, FRDGText
 		Parameters->Textures = MoveTemp(Textures);
 		Parameters->Buffers  = MoveTemp(Buffers);
 		GraphBuilder.AddPass(RDG_EVENT_NAME("BarrierPass"), Parameters, ERDGPassFlags::NeverCull | PassFlags, [&Parameters](FRDGAsyncTask, FRHICommandList& RHICmdList) {});
+	}
+}
+
+static constexpr int32 GUAVBarrierPassBatchSize = 16;
+
+BEGIN_SHADER_PARAMETER_STRUCT(FUAVBarrierPassParameters, )
+	SHADER_PARAMETER_RDG_TEXTURE_UAV_ARRAY(RWTexture2D<float4>, TextureUAVs, [GUAVBarrierPassBatchSize])
+	SHADER_PARAMETER_RDG_BUFFER_UAV_ARRAY(RWByteAddressBuffer, BufferUAVs, [GUAVBarrierPassBatchSize])
+END_SHADER_PARAMETER_STRUCT()
+
+void AddBarrierPass(FRDGBuilder& GraphBuilder, ERDGPassFlags PassFlags, TConstArrayView<FRDGTextureUAVRef> TextureUAVs, TConstArrayView<FRDGBufferUAVRef> BufferUAVs)
+{
+	if (!GRHIGlobals.SupportsSplitBarriers && CVarRDGBarrierPass.GetValueOnRenderThread())
+	{
+		const int32 NumUAVs = FMath::Max(TextureUAVs.Num(), BufferUAVs.Num());
+		const int32 NumBatches = FMath::DivideAndRoundUp(NumUAVs, GUAVBarrierPassBatchSize);
+
+		for (int32 BatchIndex = 0; BatchIndex < NumBatches; ++BatchIndex)
+		{
+			const int32 BatchStart = BatchIndex * GUAVBarrierPassBatchSize;
+			const int32 BatchEnd = FMath::Min(BatchStart + GUAVBarrierPassBatchSize, NumUAVs);
+
+			FUAVBarrierPassParameters* Parameters = GraphBuilder.AllocParameters<FUAVBarrierPassParameters>();
+
+			for (int32 UAVIndex = BatchStart; UAVIndex < BatchEnd; ++UAVIndex)
+			{
+				FRDGTextureUAVRef TextureUAV = UAVIndex < TextureUAVs.Num() ? TextureUAVs[UAVIndex] : nullptr;
+				FRDGBufferUAVRef BufferUAV = UAVIndex < BufferUAVs.Num() ? BufferUAVs[UAVIndex] : nullptr;
+
+				ensureMsgf(!TextureUAV || EnumHasAnyFlags(TextureUAV->Flags, ERDGUnorderedAccessViewFlags::SkipBarrier),
+					TEXT("Texture UAV on %s in AddBarrierPass has no SkipBarrier flag. Next UAV access will incur a barrier."), TextureUAV->GetParent()->Name);
+				ensureMsgf(!BufferUAV || EnumHasAnyFlags(BufferUAV->Flags, ERDGUnorderedAccessViewFlags::SkipBarrier),
+					TEXT("Buffer UAV on %s in AddBarrierPass has no SkipBarrier flag. Next UAV access will incur a barrier."), BufferUAV->GetParent()->Name);
+
+				Parameters->TextureUAVs[UAVIndex - BatchStart] = TextureUAV;
+				Parameters->BufferUAVs[UAVIndex - BatchStart] = BufferUAV;
+			}
+
+			GraphBuilder.AddPass(RDG_EVENT_NAME("UAVBarrierPass"), Parameters, ERDGPassFlags::NeverCull | PassFlags, [](FRDGAsyncTask, FRHICommandList& RHICmdList) {});
+		}
 	}
 }

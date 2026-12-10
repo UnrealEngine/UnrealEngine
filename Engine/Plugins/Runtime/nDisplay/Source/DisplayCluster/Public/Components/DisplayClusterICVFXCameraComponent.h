@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -23,6 +24,17 @@ class IDisplayClusterViewport;
 
 /**
  * nDisplay in-camera VFX camera representation
+ *
+ * Script edits: change properties with `obj.edit_property(name)` (a context manager) or `obj.modify_property(name, fn)`,
+ * or wrap writes in `with unreal.ScopedEditorTransaction("..."):`. These record an undo transaction, and for placed
+ * nDisplay stages Multi-User replicates it to render nodes. `set_editor_property()` and attribute assignment alone are
+ * neither undoable nor replicated. Edit asset defaults on the asset's config
+ * (`unreal.get_default_object(bp.generated_class()).current_config_data`); stages placed in the level follow in the same
+ * transaction unless they override the value (see `DisplayClusterConfiguratorEditorSubsystem.get_stage_config_overrides`).
+ *
+ * CameraSettings live on this component, not in the stage's config: a transacted edit of the camera of a placed stage
+ * replicates through Multi-User like any actor component edit. Set inner frustum priority (and render order) with
+ * DisplayClusterRootActor.set_inner_frustum_priority.
  */
 UCLASS(ClassGroup = (DisplayCluster), HideCategories = (AssetUserData, Collision, Cooking, ComponentReplication, Events, Physics, Sockets, Activation, Tags, ComponentTick), meta = (BlueprintSpawnableComponent, DisplayName="ICVFX Camera"))
 class DISPLAYCLUSTER_API UDisplayClusterICVFXCameraComponent
@@ -212,6 +224,9 @@ private:
 
 	UPROPERTY(EditDefaultsOnly, Transient, Category = "Media", meta = (PropertyPath = "CameraSettings.RenderSettings.Media"))
 	FDisplayClusterEditorPropertyReference MediaRef;
+
+	UPROPERTY(EditDefaultsOnly, Transient, Category = "Media", meta = (PropertyPath = "CameraSettings.RenderSettings.BloomMap"))
+	FDisplayClusterEditorPropertyReference BloomMapRef;
 
 	UPROPERTY(EditAnywhere, Transient, Category = Configuration, meta = (PropertyPath = "CameraSettings.RenderSettings.RenderOrder"))
 	FDisplayClusterEditorPropertyReference RenderOrderRef;

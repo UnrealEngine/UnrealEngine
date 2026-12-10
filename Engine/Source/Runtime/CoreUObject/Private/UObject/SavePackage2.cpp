@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "AutoRTFM.h"
+#include "Tasks/TickingPipe.h"
 #include "UObject/SavePackage.h"
 #include "UObject/LinkerLoad.h"
 
@@ -52,6 +54,7 @@
 #include "UObject/Package.h"
 #include "UObject/PropertyBagRepository.h"
 #include "UObject/SavePackage/PackageHarvester.h"
+#include "UObject/SavePackage/PackageOffsetTableBuilder.h"
 #include "UObject/SavePackage/SaveContext.h"
 #include "UObject/SavePackage/SavePackageUtilities.h"
 #include "UObject/UObjectGlobals.h"
@@ -71,6 +74,19 @@
 #if ENABLE_COOK_STATS
 #include "ProfilingDebugging/ScopedTimers.h"
 #endif
+
+namespace KnownSpotNames
+{
+	static const FPackageOffsetTable::FFourCc Bulk("bulk");
+	static const FPackageOffsetTable::FFourCc Dmap("dmap");
+	static const FPackageOffsetTable::FFourCc Emap("emap");
+	static const FPackageOffsetTable::FFourCc Imap("imap");
+	static const FPackageOffsetTable::FFourCc Nmap("nmap");
+	static const FPackageOffsetTable::FFourCc Sobj("sobj");
+	static const FPackageOffsetTable::FFourCc Sref("sref");
+	static const FPackageOffsetTable::FFourCc Text("text");
+	static const FPackageOffsetTable::FFourCc Uexp("uexp");
+};
 
 bool UPackage::SavePackage(UPackage* InOuter, UObject* InAsset, const TCHAR* Filename, const FSavePackageArgs& SaveArgs)
 {
@@ -168,7 +184,8 @@ ESavePackageResult ValidatePackage(FSaveContext& SaveContext)
 				FFormatNamedArguments Arguments;
 				Arguments.Add(TEXT("Name"), FText::FromString(FilenameStr));
 				FText ErrorText = FText::Format(NSLOCTEXT("SavePackage2", "AssetSaveNotInPackage", "The Asset '{Name}' being saved is not in the provided package."), Arguments);
-				SaveContext.GetError()->Logf(ELogVerbosity::Warning, TEXT("%s"), *ErrorText.ToString());
+				ELogVerbosity::Type Verbosity = SaveContext.IsCooking() ? ELogVerbosity::Error : ELogVerbosity::Warning;
+				SaveContext.GetError()->CategorizedLogf(UE_LOG_CATEGORY_TO_FNAME(LogSavePackage), Verbosity, TEXT("%s"), *ErrorText.ToString());
 			}
 			return ESavePackageResult::Error;
 		}
@@ -203,7 +220,7 @@ ESavePackageResult ValidatePackage(FSaveContext& SaveContext)
 				}
 				if (SaveContext.IsGenerateSaveError() && SaveContext.GetError())
 				{
-					SaveContext.GetError()->Logf(ELogVerbosity::Warning, TEXT("%s"), *ErrorText.ToString());
+					SaveContext.GetError()->CategorizedLogf(UE_LOG_CATEGORY_TO_FNAME(LogSavePackage), ELogVerbosity::Warning, TEXT("%s"), *ErrorText.ToString());
 				}
 				else
 				{
@@ -229,7 +246,7 @@ ESavePackageResult ValidatePackage(FSaveContext& SaveContext)
 					? NSLOCTEXT("SavePackage2", "MapSaveNotAllowed", "Map '{Name}' is not allowed to save (see log for reason)")
 					: NSLOCTEXT("SavePackage2", "AssetSaveNotAllowed", "Asset '{Name}' is not allowed to save (see log for reason)");
 				FText ErrorText = FText::Format(FormatText, Arguments);
-				SaveContext.GetError()->Logf(ELogVerbosity::Warning, TEXT("%s"), *ErrorText.ToString());
+				SaveContext.GetError()->CategorizedLogf(UE_LOG_CATEGORY_TO_FNAME(LogSavePackage), ELogVerbosity::Warning, TEXT("%s"), *ErrorText.ToString());
 			}
 			return ESavePackageResult::Error;
 		}
@@ -247,7 +264,8 @@ ESavePackageResult ValidatePackage(FSaveContext& SaveContext)
 				? NSLOCTEXT("SavePackage2", "CannotSaveMapPartiallyLoaded", "Map '{Name}' cannot be saved as it has only been partially loaded")
 				: NSLOCTEXT("SavePackage2", "CannotSaveAssetPartiallyLoaded", "Asset '{Name}' cannot be saved as it has only been partially loaded");
 			FText ErrorText = FText::Format(FormatText, Arguments);
-			SaveContext.GetError()->Logf(ELogVerbosity::Warning, TEXT("%s"), *ErrorText.ToString());
+			ELogVerbosity::Type Verbosity = SaveContext.IsCooking() ? ELogVerbosity::Error : ELogVerbosity::Warning;
+			SaveContext.GetError()->CategorizedLogf(UE_LOG_CATEGORY_TO_FNAME(LogSavePackage), Verbosity, TEXT("%s"), *ErrorText.ToString());
 		}
 		return ESavePackageResult::Error;
 	}
@@ -271,11 +289,15 @@ ESavePackageResult ValidatePackage(FSaveContext& SaveContext)
 				FFormatNamedArguments Arguments;
 				Arguments.Add(TEXT("FileName"), FText::FromString(BaseFilename));
 				Arguments.Add(TEXT("MaxLength"), FText::AsNumber(MaxFilenameLength));
-				SaveContext.GetError()->Logf(ELogVerbosity::Warning, TEXT("%s"), *FText::Format(NSLOCTEXT("Core", "Error_FilenameIsTooLongForCooking", "Filename '{FileName}' is too long; this may interfere with cooking for consoles. Unreal filenames should be no longer than {MaxLength} characters."), Arguments).ToString());
+				SaveContext.GetError()->CategorizedLogf(UE_LOG_CATEGORY_TO_FNAME(LogSavePackage), ELogVerbosity::Warning, TEXT("%s"),
+					*FText::Format(NSLOCTEXT("Core", "Error_FilenameIsTooLongForCooking", "Filename '{FileName}' is too long; this may interfere with cooking for consoles. Unreal filenames should be no longer than {MaxLength} characters."),
+						Arguments).ToString());
 			}
 			else
 			{
-				UE_LOGF(LogSavePackage, Warning, "%ls", *FString::Printf(TEXT("Filename is too long (%d characters); this may interfere with cooking for consoles. Unreal filenames should be no longer than %d characters. Filename value: %s"), BaseFilename.Len(), MaxFilenameLength, *BaseFilename));
+				UE_LOGF(LogSavePackage, Warning, "%ls",
+					*FString::Printf(TEXT("Filename is too long (%d characters); this may interfere with cooking for consoles. Unreal filenames should be no longer than %d characters. Filename value: %s"),
+					BaseFilename.Len(), MaxFilenameLength, *BaseFilename));
 			}
 		}
 	}
@@ -641,7 +663,8 @@ ESavePackageResult ValidateRealms(FSaveContext& SaveContext)
 
 			if (SaveContext.IsGenerateSaveError())
 			{
-				SaveContext.GetError()->Logf(ELogVerbosity::Warning, TEXT("%s"), *ErrorMessage);
+				ELogVerbosity::Type Verbosity = SaveContext.IsCooking() ? ELogVerbosity::Error : ELogVerbosity::Warning;
+				SaveContext.GetError()->CategorizedLogf(UE_LOG_CATEGORY_TO_FNAME(LogSavePackage), Verbosity, TEXT("%s"), *ErrorMessage);
 			}
 			else
 			{
@@ -689,7 +712,8 @@ ESavePackageResult ValidateExports(FSaveContext& SaveContext)
 				*Asset->GetName(), *SaveContext.GetPackage()->GetName());
 			if (SaveContext.IsGenerateSaveError())
 			{
-				SaveContext.GetError()->Logf(ELogVerbosity::Warning, TEXT("%s"), *ErrorMessage);
+				ELogVerbosity::Type Verbosity = SaveContext.IsCooking() ? ELogVerbosity::Error : ELogVerbosity::Warning;
+				SaveContext.GetError()->CategorizedLogf(UE_LOG_CATEGORY_TO_FNAME(LogSavePackage), Verbosity, TEXT("%s"), *ErrorMessage);
 			}
 			else
 			{
@@ -724,7 +748,9 @@ ESavePackageResult ValidateExports(FSaveContext& SaveContext)
 
 			if (SaveContext.IsGenerateSaveError())
 			{
-				SaveContext.GetError()->Logf(ELogVerbosity::Warning, TEXT("%s"), *FText::Format(NSLOCTEXT("Core", "SavePackageNoMap", "Attempting to save a map asset '{0}' that does not contain a map object"), FText::FromString(SaveContext.GetFilename())).ToString());
+				SaveContext.GetError()->CategorizedLogf(UE_LOG_CATEGORY_TO_FNAME(LogSavePackage), ELogVerbosity::Warning, TEXT("%s"),
+					*FText::Format(NSLOCTEXT("Core", "SavePackageNoMap", "Attempting to save a map asset '{0}' that does not contain a map object"),
+						FText::FromString(SaveContext.GetFilename())).ToString());
 			}
 			return ESavePackageResult::Error;
 		}
@@ -764,10 +790,14 @@ ESavePackageResult ValidateExports(FSaveContext& SaveContext)
 				{
 					check(PlaceholderExport);
 					UObject* Outer = PlaceholderExport->GetOuter();
-					FString ErrorMessage = FString::Printf(TEXT("Saving illegal placeholder object in package '%s'. Object Name '%s', Class '%s', Outer '%s', Outer Class '%s', Full Path '%s'. You might have unresolved classes or compilation failures to fix."), *SaveContext.GetPackage()->GetName(), *PlaceholderExport->GetName(), *PlaceholderExport->GetClass()->GetName(), Outer ? *Outer->GetName() : TEXT("None"), Outer ? *Outer->GetClass()->GetName() : TEXT("None"), *PlaceholderExport->GetFullName());
+					FString ErrorMessage = FString::Printf(TEXT("Saving illegal placeholder object in package '%s'. Object Name '%s', Class '%s', Outer '%s', Outer Class '%s', Full Path '%s'. You might have unresolved classes or compilation failures to fix."),
+						*SaveContext.GetPackage()->GetName(), *PlaceholderExport->GetName(), *PlaceholderExport->GetClass()->GetName(),
+						Outer ? *Outer->GetName() : TEXT("None"), Outer ? *Outer->GetClass()->GetName() : TEXT("None"),
+						*PlaceholderExport->GetFullName());
 					if (SaveContext.IsGenerateSaveError())
 					{
-						SaveContext.GetError()->Logf(ELogVerbosity::Warning, TEXT("%s"), *ErrorMessage);
+						ELogVerbosity::Type Verbosity = SaveContext.IsCooking() ? ELogVerbosity::Error : ELogVerbosity::Warning;
+						SaveContext.GetError()->CategorizedLogf(UE_LOG_CATEGORY_TO_FNAME(LogSavePackage), Verbosity, TEXT("%s"), *ErrorMessage);
 					}
 					else
 					{
@@ -890,7 +920,8 @@ ESavePackageResult ValidateIllegalReferences(FSaveContext& SaveContext, TArray<U
 		UE_LOGF(LogSavePackage, Warning, "%ls", *CulpritDiagnostics);
 		if (SaveContext.IsGenerateSaveError())
 		{
-			SaveContext.GetError()->Logf(ELogVerbosity::Warning, TEXT("%s"), *ErrorMessage);
+			ELogVerbosity::Type Verbosity = SaveContext.IsCooking() ? ELogVerbosity::Error : ELogVerbosity::Warning;
+			SaveContext.GetError()->CategorizedLogf(UE_LOG_CATEGORY_TO_FNAME(LogSavePackage), Verbosity, TEXT("%s"), *ErrorMessage);
 		}
 		else
 		{
@@ -1180,7 +1211,7 @@ ESavePackageResult CreateLinker(FSaveContext& SaveContext)
 				UE_LOGF(LogSavePackage, Error, "%ls", *ErrorText.ToString());
 				if (SaveContext.IsGenerateSaveError())
 				{
-					SaveContext.GetError()->Logf(ELogVerbosity::Error, TEXT("%s"), *ErrorText.ToString());
+					SaveContext.GetError()->CategorizedLogf(UE_LOG_CATEGORY_TO_FNAME(LogSavePackage), ELogVerbosity::Error, TEXT("%s"), *ErrorText.ToString());
 				}
 				return ESavePackageResult::Error;
 			}
@@ -1252,7 +1283,7 @@ struct FNameEntryIdSortHelper
 	}
 };
 
-ESavePackageResult BuildLinker(FSaveContext& SaveContext)
+AUTORTFM_DISABLE ESavePackageResult BuildLinker(FSaveContext& SaveContext)
 {
 	// Setup Linker 
 	FLinkerSave* Linker = SaveContext.GetLinker();
@@ -1776,16 +1807,18 @@ ESavePackageResult BuildLinker(FSaveContext& SaveContext)
 }
 
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
-void GetCellsWithOuter(Verse::FAllocationContext Context, FSaveContext& SaveContext, UObject* Outer, TArray<Verse::VCell*>& Stack, TSet<Verse::VCell*>& Results)
+AUTORTFM_DISABLE void GetCellsWithOuter(Verse::FAllocationContext Context, FSaveContext& SaveContext, UObject* Outer, TArray<Verse::VCell*>& Stack, TSet<Verse::VCell*>& Results)
 {
 	struct FSubCellVisitor : UE::SavePackageUtilities::Private::FArchiveSavePackageCollector
 	{
+		FLinkerSave* Linker;
 		TSet<Verse::VCell*>& SubCells;
 		TArray<Verse::VCell*>& SubCellStack;
 
 		FSubCellVisitor(FSaveContext& InContext, TSet<Verse::VCell*>& InSubCells, TArray<Verse::VCell*>& InSubCellStack)
 			: FArchiveSavePackageCollector(InContext.GetArchiveSavePackageData(),
 				InContext.IsFilterEditorOnly(), InContext.IsSaveUnversionedProperties(), InContext.IsCooking())
+			, Linker(InContext.GetLinker())
 			, SubCells(InSubCells)
 			, SubCellStack(InSubCellStack)
 		{
@@ -1804,7 +1837,7 @@ void GetCellsWithOuter(Verse::FAllocationContext Context, FSaveContext& SaveCont
 
 				bool bIsAlreadyInSet = false;
 				SubCells.Add(InCell, &bIsAlreadyInSet);
-				if (!bIsAlreadyInSet)
+				if (!bIsAlreadyInSet && Linker->CellIndicesMap[InCell].IsExport())
 				{
 					SubCellStack.Push(InCell);
 				}
@@ -2009,7 +2042,7 @@ AUTORTFM_DISABLE void SavePreloadDependencies(FStructuredArchive::FRecord& Struc
 					}
 				}
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
-				// TODO: This may make more sense behind something like GetPreloadCellDependencies
+				// TODO: This may make more sense behind something like GetPreloadCellDependencies. See also FPackageHarvester::ProcessExport.
 				Verse::VClass* Class = nullptr;
 				if (UVerseClass* VerseClass = Cast<UVerseClass>(Export.Object))
 				{
@@ -2203,7 +2236,7 @@ AUTORTFM_DISABLE void SavePreloadDependencies(FStructuredArchive::FRecord& Struc
 
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 			{
-				// TODO: These may make more sense behind something like GetPreloadCellDependencies
+				// TODO: These may make more sense behind something like GetPreloadCellDependencies. See also FPackageHarvester::ProcessExport.
 				SerializationBeforeSerializationDependencies.Reset();
 				if (Verse::VMapBase* Map = Export.Cell->DynamicCast<Verse::VMapBase>())
 				{
@@ -2381,7 +2414,7 @@ ESavePackageResult SetSummaryTotalHeaderSize(FSaveContext& SaveContext, int64 To
 	}
 }
 
-AUTORTFM_DISABLE ESavePackageResult WritePackageHeader(FStructuredArchive::FRecord& StructuredArchiveRoot, FSaveContext& SaveContext)
+AUTORTFM_DISABLE ESavePackageResult WritePackageHeader(FStructuredArchive::FRecord& StructuredArchiveRoot, FSaveContext& SaveContext, FPackageOffsetTableBuilder& OffsetTable)
 {
 	FLinkerSave* Linker = SaveContext.GetLinker();
 #if WITH_EDITOR
@@ -2392,6 +2425,18 @@ AUTORTFM_DISABLE ESavePackageResult WritePackageHeader(FStructuredArchive::FReco
 	{
 		StructuredArchiveRoot.GetUnderlyingArchive() << Linker->Summary;
 	}
+
+	// Write Dummy Offset Table
+	if (!SaveContext.IsTextFormat() && SaveContext.GetPackageWriter() == nullptr)
+	{
+		if (uint32 Size = OffsetTable.WritePrimary(*Linker); Size > 0)
+		{
+			uint32 Pos = uint32(Linker->Tell() - Size);
+			Linker->Summary.OffsetTableOffset = Pos;
+			check(Pos < FPackageFileSummary::OffsetTableOffsetMax);
+		}
+	}
+
 	SaveContext.OffsetAfterPackageFileSummary = (int32)Linker->Tell();
 
 	// Write Name Map
@@ -2399,6 +2444,7 @@ AUTORTFM_DISABLE ESavePackageResult WritePackageHeader(FStructuredArchive::FReco
 	{
 		SCOPED_SAVETIMER(UPackage_Save_BuildNameMap);
 		checkf(Linker->Summary.NameCount == Linker->NameMap.Num(), TEXT("Summary NameCount didn't match linker name map count when saving package header for '%s'"), *Linker->LinkerRoot->GetName());
+		FPackageOffsetTableBuilder::FSpanScope SpotSpan = OffsetTable.Open(KnownSpotNames::Nmap, *Linker);
 		for (const FNameEntryId NameEntryId : Linker->NameMap)
 		{
 			FName::GetEntry(NameEntryId)->Write(*Linker);
@@ -2415,6 +2461,7 @@ AUTORTFM_DISABLE ESavePackageResult WritePackageHeader(FStructuredArchive::FReco
 		Linker->Summary.SoftObjectPathsCount = Linker->SoftObjectPathList.Num();
 		// Do not map soft object path during the table serialization itself
 		FStructuredArchive::FStream SoftObjectPathListStream = StructuredArchiveRoot.EnterStream(TEXT("SoftObjectPathList"));
+		FPackageOffsetTableBuilder::FSpanScope SpotSpan = OffsetTable.Open(KnownSpotNames::Sobj, *Linker);
 		for (FSoftObjectPath& Path : Linker->SoftObjectPathList)
 		{
 			SoftObjectPathListStream.EnterElement() << Path;
@@ -2424,6 +2471,7 @@ AUTORTFM_DISABLE ESavePackageResult WritePackageHeader(FStructuredArchive::FReco
 	// Write GatherableText
 	{
 		SCOPED_SAVETIMER(UPackage_Save_WriteGatherableTextData);
+		FPackageOffsetTableBuilder::FSpanScope SpotSpan = OffsetTable.Open(KnownSpotNames::Text, *Linker);
 		WriteGatherableText(StructuredArchiveRoot, SaveContext);
 	}
 
@@ -2440,6 +2488,7 @@ AUTORTFM_DISABLE ESavePackageResult WritePackageHeader(FStructuredArchive::FReco
 	{
 		SCOPED_SAVETIMER(UPackage_Save_WriteDummyImportMap);
 		Linker->Summary.ImportOffset = (int32)Linker->Tell();
+		FPackageOffsetTableBuilder::FSpanScope SpotSpan = OffsetTable.Open(KnownSpotNames::Imap, *Linker);
 		for (FObjectImport& Import : Linker->ImportMap)
 		{
 			StructuredArchiveRoot.GetUnderlyingArchive() << Import;
@@ -2451,6 +2500,7 @@ AUTORTFM_DISABLE ESavePackageResult WritePackageHeader(FStructuredArchive::FReco
 	{
 		SCOPED_SAVETIMER(UPackage_Save_WriteDummyExportMap);
 		Linker->Summary.ExportOffset = (int32)Linker->Tell();
+		FPackageOffsetTableBuilder::FSpanScope SpotSpan = OffsetTable.Open(KnownSpotNames::Emap, *Linker);
 		for (FObjectExport& Export : Linker->ExportMap)
 		{
 			*Linker << Export;
@@ -2482,6 +2532,7 @@ AUTORTFM_DISABLE ESavePackageResult WritePackageHeader(FStructuredArchive::FReco
 
 		FStructuredArchive::FStream DependsStream = StructuredArchiveRoot.EnterStream(TEXT("DependsMap"));
 		Linker->Summary.DependsOffset = (int32)Linker->Tell();
+		FPackageOffsetTableBuilder::FSpanScope SpotSpan = OffsetTable.Open(KnownSpotNames::Dmap, *Linker);
 		if (SaveContext.IsCooking())
 		{
 			//@todo optimization, this should just be stripped entirely from cooked packages
@@ -2512,6 +2563,7 @@ AUTORTFM_DISABLE ESavePackageResult WritePackageHeader(FStructuredArchive::FReco
 		Linker->Summary.SoftPackageReferencesOffset = (int32)Linker->Tell();
 		Linker->Summary.SoftPackageReferencesCount = Linker->SoftPackageReferenceList.Num();
 		{
+			FPackageOffsetTableBuilder::FSpanScope SpotSpan = OffsetTable.Open(KnownSpotNames::Sref, *Linker);
 			FStructuredArchive::FStream SoftReferenceStream = StructuredArchiveRoot.EnterStream(TEXT("SoftReferences"));
 			for (FName& SoftPackageName : Linker->SoftPackageReferenceList)
 			{
@@ -2655,10 +2707,10 @@ ESavePackageResult WritePackageTextHeader(FStructuredArchive::FRecord& Structure
 	return ReturnSuccessOrCancel();
 }
 
-[[nodiscard]] ESavePackageResult WriteCookedExports(FArchive& ExportsArchive, FSaveContext& SaveContext)
+AUTORTFM_DISABLE [[nodiscard]] ESavePackageResult WriteCookedExports(FArchive& ExportsArchive, FSaveContext& SaveContext)
 {
 	// Used to make any serialized offset during export serialization relative to the beginning of the export.
-	struct FExportProxyArchive
+	struct AUTORTFM_ENABLE FExportProxyArchive
 		: public FArchiveProxy
 	{
 		FExportProxyArchive(FArchive& Inner)
@@ -3095,7 +3147,7 @@ ESavePackageResult WriteAdditionalExportFiles(FSaveContext& SaveContext)
 	return ReturnSuccessOrCancel();
 }
 
-ESavePackageResult UpdatePackageHeader(FStructuredArchive::FRecord& StructuredArchiveRoot, FSaveContext& SaveContext)
+ESavePackageResult UpdatePackageHeader(FStructuredArchive::FRecord& StructuredArchiveRoot, FSaveContext& SaveContext, FPackageOffsetTableBuilder& OffsetTable)
 {
 	SCOPED_SAVETIMER(UPackage_Save_UpdatePackageHeader);
 
@@ -3241,6 +3293,11 @@ ESavePackageResult UpdatePackageHeader(FStructuredArchive::FRecord& StructuredAr
 		}
 		{
 			StructuredArchiveRoot.EnterField(TEXT("Summary")) << Linker->Summary;
+		}
+
+		if (!SaveContext.IsTextFormat() && SaveContext.GetPackageWriter() == nullptr)
+		{
+			OffsetTable.WritePrimary(*Linker);
 		}
 
 		if (!SaveContext.IsTextFormat())
@@ -3457,7 +3514,7 @@ ESavePackageResult FinalizeFile(FStructuredArchive::FRecord& StructuredArchiveRo
 				{
 					UE_LOGF(LogSavePackage, Error, "%ls",
 						*FString::Printf(TEXT("Error saving '%s'"), SaveContext.GetFilename()));
-					SaveContext.GetError()->Logf(ELogVerbosity::Warning, TEXT("%s"),
+					SaveContext.GetError()->CategorizedLogf(UE_LOG_CATEGORY_TO_FNAME(LogSavePackage), ELogVerbosity::Warning, TEXT("%s"),
 						*FText::Format(NSLOCTEXT("Core", "SaveWarning", "Error saving '{0}'"),
 							FText::FromString(FString(SaveContext.GetFilename()))).ToString());
 				}
@@ -3502,7 +3559,9 @@ ESavePackageResult FinalizeFile(FStructuredArchive::FRecord& StructuredArchiveRo
 				if (SaveContext.IsGenerateSaveError())
 				{
 					UE_LOGF(LogSavePackage, Error, "%ls", *FString::Printf(TEXT("Error saving '%s'"), SaveContext.GetFilename()));
-					SaveContext.GetError()->Logf(ELogVerbosity::Warning, TEXT("%s"), *FText::Format(NSLOCTEXT("Core", "SaveWarning", "Error saving '{0}'"), FText::FromString(FString(SaveContext.GetFilename()))).ToString());
+					SaveContext.GetError()->CategorizedLogf(UE_LOG_CATEGORY_TO_FNAME(LogSavePackage), ELogVerbosity::Warning, TEXT("%s"),
+						*FText::Format(NSLOCTEXT("Core", "SaveWarning", "Error saving '{0}'"),
+							FText::FromString(FString(SaveContext.GetFilename()))).ToString());
 				}
 				else
 				{
@@ -3677,6 +3736,8 @@ AUTORTFM_DISABLE ESavePackageResult SaveHarvestedRealms(FSaveContext& SaveContex
 	// Set the current harvested context to save
 	FSaveContext::FSetSaveRealmToSaveScope Scope(SaveContext, HarvestingContextToSave);
 
+	FPackageOffsetTableBuilder OffsetTable;
+
 	// Create slow task dialog if needed
 	const int32 TotalSaveSteps = 12;
 	FScopedSlowTask SlowTask(TotalSaveSteps, FText(), SaveContext.IsUsingSlowTask());
@@ -3719,7 +3780,7 @@ AUTORTFM_DISABLE ESavePackageResult SaveHarvestedRealms(FSaveContext& SaveContex
 
 	// Write Header
 	SlowTask.EnterProgressFrame();
-	SaveContext.Result = !SaveContext.IsTextFormat() ? WritePackageHeader(StructuredArchiveRoot, SaveContext) : WritePackageTextHeader(StructuredArchiveRoot, SaveContext);
+	SaveContext.Result = !SaveContext.IsTextFormat() ? WritePackageHeader(StructuredArchiveRoot, SaveContext, OffsetTable) : WritePackageTextHeader(StructuredArchiveRoot, SaveContext);
 	if (SaveContext.Result != ESavePackageResult::Success)
 	{
 		return SaveContext.Result;
@@ -3729,6 +3790,7 @@ AUTORTFM_DISABLE ESavePackageResult SaveHarvestedRealms(FSaveContext& SaveContex
 	{
 		SlowTask.EnterProgressFrame();
 		FLinkerSave& Linker = *SaveContext.GetLinker();
+		FPackageOffsetTableBuilder::FSpanScope SpotSpan = OffsetTable.Open(KnownSpotNames::Uexp, Linker);
 
 		// mark the linker archive as currently serializing Optional data
 		bool bOriginalSavingOptionalObject = Linker.IsSavingOptionalObject();
@@ -3803,6 +3865,7 @@ AUTORTFM_DISABLE ESavePackageResult SaveHarvestedRealms(FSaveContext& SaveContex
 	// Write bulk data
 	{
 		SlowTask.EnterProgressFrame();
+		FPackageOffsetTableBuilder::FSpanScope SpotSpan = OffsetTable.Open(KnownSpotNames::Bulk, *(SaveContext.GetLinker()));
 
 		SaveContext.Result = WriteBulkData(SaveContext, VirtualExportsFileOffset);
 		if (SaveContext.Result != ESavePackageResult::Success)
@@ -3817,6 +3880,14 @@ AUTORTFM_DISABLE ESavePackageResult SaveHarvestedRealms(FSaveContext& SaveContex
 	if (SaveContext.Result != ESavePackageResult::Success)
 	{
 		return SaveContext.Result;
+	}
+
+	if (!SaveContext.IsTextFormat() && PackageWriter == nullptr)
+	{
+		FLinkerSave* Linker = SaveContext.GetLinker();
+		int64 Pos = Linker->Tell();
+		OffsetTable.WriteOverflow(*Linker);
+		VirtualExportsFileOffset += Linker->Tell() - Pos;
 	}
 
 	// Write out a tag at the end of the exports and AdditionalFiles
@@ -3868,7 +3939,7 @@ AUTORTFM_DISABLE ESavePackageResult SaveHarvestedRealms(FSaveContext& SaveContex
 
 	// Update Package Header
 	SlowTask.EnterProgressFrame();
-	SaveContext.Result = UpdatePackageHeader(StructuredArchiveRoot, SaveContext);
+	SaveContext.Result = UpdatePackageHeader(StructuredArchiveRoot, SaveContext, OffsetTable);
 	if (SaveContext.Result != ESavePackageResult::Success)
 	{
 		return SaveContext.Result;
@@ -4137,6 +4208,12 @@ void EndSave(FSaveContext& SaveContext, FScopedSlowTask* SlowTask = nullptr)
 	UE_SCOPED_COOK_STAT(Package->GetFName(), EPackageEventStatType::SavePackage); \
 	UE_TRACK_REFERENCING_PACKAGE_SCOPED(Package, PackageAccessTrackingOps::NAME_Save);
 
+UE::Tasks::FTickingPipe& UPackage::GetAsyncSavePipe()
+{
+	static UE::Tasks::FTickingPipe Pipe(TEXT("Package.AsyncSave"));
+	return Pipe;
+}
+
 UE::Tasks::TTask<FSavePackageResultStruct> UPackage::SaveAsync(UPackage* InPackage, UObject* InAsset, const TCHAR* InFilename,
 	const FSavePackageArgs& SaveArgs)
 {
@@ -4150,8 +4227,12 @@ UE::Tasks::TTask<FSavePackageResultStruct> UPackage::SaveAsync(UPackage* InPacka
 	// just look for errors in the context because if BeginSave didn't error out,
 	// we need to execute both InnerSave and EndSave even if InnerSave fails.
 	auto AbortFlag = MakeShared<bool>(false);
+
+	// We use a pipe for game thread tasks so we can control where they run. 
+	// The pipe is auto-drained by the core ticker. Otherwise callers that need synchronous completion (e.g. the cooker)
+	// force-drain via GetAsyncSavePipe().PumpUntilIdle().
 	auto BeginTask =
-		UE::Tasks::Launch(
+		GetAsyncSavePipe().Launch(
 			TEXT("BeginSave"),
 			[SaveContext, AbortFlag]()
 			{
@@ -4163,11 +4244,10 @@ UE::Tasks::TTask<FSavePackageResultStruct> UPackage::SaveAsync(UPackage* InPacka
 
 				*AbortFlag = (SaveContext->Result != ESavePackageResult::Success);
 			},
-			LowLevelTasks::ETaskPriority::Normal,
-			UE::Tasks::EExtendedTaskPriority::GameThreadHiPri
+			LowLevelTasks::ETaskPriority::Normal
 		);
 
-	// Can run on any thread
+	// Can run on any thread - stays on workers via the regular UE::Tasks::Launch.
 	auto InnerTask =
 		UE::Tasks::Launch(
 			TEXT("InnerSave"),
@@ -4184,9 +4264,9 @@ UE::Tasks::TTask<FSavePackageResultStruct> UPackage::SaveAsync(UPackage* InPacka
 			},
 			BeginTask
 		);
-	
+
 	auto EndTask =
-		UE::Tasks::Launch(
+		GetAsyncSavePipe().Launch(
 			TEXT("EndSave"),
 			[SaveContext, AbortFlag]()
 			{
@@ -4202,8 +4282,7 @@ UE::Tasks::TTask<FSavePackageResultStruct> UPackage::SaveAsync(UPackage* InPacka
 				return SaveContext->GetFinalResult();
 			},
 			InnerTask,
-			LowLevelTasks::ETaskPriority::Normal,
-			UE::Tasks::EExtendedTaskPriority::GameThreadHiPri
+			LowLevelTasks::ETaskPriority::Normal
 		);
 
 	return EndTask;

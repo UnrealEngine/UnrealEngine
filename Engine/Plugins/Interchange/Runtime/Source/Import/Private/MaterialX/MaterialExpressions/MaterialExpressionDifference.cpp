@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 #include "MaterialExpressionDifference.h"
 #include "MaterialCompiler.h"
+#include "Materials/MIR/MIREmitter.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MaterialExpressionDifference)
 
@@ -42,6 +44,17 @@ int32 UMaterialExpressionMaterialXDifference::Compile(FMaterialCompiler* Compile
 	int32 IndexB = B.Compile(Compiler);
 	int32 Diff = Compiler->Abs(Compiler->Sub(IndexB, A.Compile(Compiler)));
 	return Compiler->Lerp(IndexB, Diff, IndexAlpha);
+}
+
+void UMaterialExpressionMaterialXDifference::Build(MIR::FEmitter& Em)
+{
+	MIR::FValueRef AValue = Em.Input(&A);
+	MIR::FValueRef BValue = Em.Input(&B);
+	MIR::FValueRef AlphaValue = Em.InputDefaultFloat(&Alpha, ConstAlpha);
+
+	// abs(B - A)
+	MIR::FValueRef DiffValue = Em.Abs(Em.Subtract(BValue, AValue));
+	Em.Output(0, Em.Lerp(BValue, DiffValue, AlphaValue));
 }
 
 void UMaterialExpressionMaterialXDifference::GetCaption(TArray<FString>& OutCaptions) const

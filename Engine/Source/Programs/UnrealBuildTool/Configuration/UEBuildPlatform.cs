@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 using System;
 using System.Collections.Generic;
@@ -9,7 +10,6 @@ using System.Reflection;
 using System.Text;
 using EpicGames.Core;
 using Microsoft.Extensions.Logging;
-using OpenTracing.Util;
 using static UnrealBuildTool.DataDrivenPlatformInfo;
 
 namespace UnrealBuildTool
@@ -327,19 +327,19 @@ namespace UnrealBuildTool
 		private static void RegisterPlatforms(bool bIncludeNonInstalledPlatforms, bool bHostPlatformOnly, string[] ArgumentsForPerPlatform, bool bArgumentsAreForUBT, ILogger Logger)
 		{
 			// Initialize the installed platform info
-			using (GlobalTracer.Instance.BuildSpan("Initializing InstalledPlatformInfo").StartActive())
+			using (UbtTracer.StartActiveSpan("Initializing InstalledPlatformInfo"))
 			{
 				InstalledPlatformInfo.Initialize();
 			}
 
-			using (GlobalTracer.Instance.BuildSpan("Initializing PerPlatformSDKs").StartActive())
+			using (UbtTracer.StartActiveSpan("Initializing PerPlatformSDKs"))
 			{
 				InitializePerPlatformSDKs(ArgumentsForPerPlatform, bArgumentsAreForUBT, Logger);
 			}
 
 			// Find and register all tool chains and build platforms that are present
 			Type[] AllTypes;
-			using (GlobalTracer.Instance.BuildSpan("Querying types").StartActive())
+			using (UbtTracer.StartActiveSpan("Querying types"))
 			{
 				AllTypes = Assembly.GetExecutingAssembly().GetTypes();
 			}
@@ -352,7 +352,7 @@ namespace UnrealBuildTool
 					if (CheckType.IsSubclassOf(typeof(UEBuildPlatformFactory)))
 					{
 						Logger.LogDebug("    Registering build platform: {Platform}", CheckType.ToString());
-						using (GlobalTracer.Instance.BuildSpan(CheckType.Name).StartActive())
+						using (UbtTracer.StartActiveSpan(CheckType.Name))
 						{
 							UEBuildPlatformFactory TempInst = (UEBuildPlatformFactory)Activator.CreateInstance(CheckType)!;
 
@@ -514,6 +514,7 @@ namespace UnrealBuildTool
 		{
 			return UEBuildPlatform.IsBuildProductName(FileName, NamePrefixes, NameSuffixes, ".target")
 				|| UEBuildPlatform.IsBuildProductName(FileName, NamePrefixes, NameSuffixes, ".modules")
+				|| UEBuildPlatform.IsBuildProductName(FileName, NamePrefixes, NameSuffixes, ".uclasses")
 				|| UEBuildPlatform.IsBuildProductName(FileName, NamePrefixes, NameSuffixes, ".version");
 		}
 
@@ -638,6 +639,17 @@ namespace UnrealBuildTool
 		}
 
 		/// <summary>
+		/// Why the platform did not check AutoSDK although UE_SDKS_ROOT is set (for example, a variable naming a manual SDK is set),
+		/// for the AutoSDK line of GetPlatformUnavailableReason. Null (the default) keeps the standard "found"/"not found" line.
+		/// </summary>
+		public virtual string? GetAutoSDKSkippedReason() => null;
+
+		/// <summary>
+		/// How to get a valid SDK for this platform, added to GetPlatformUnavailableReason. Null (the default) adds nothing.
+		/// </summary>
+		public virtual string? GetSDKInstallHint() => null;
+
+		/// <summary>
 		/// Returns a detailed reason string explaining why a platform is not available to build.
 		/// </summary>
 		public static string GetPlatformUnavailableReason(UnrealTargetPlatform Platform)
@@ -673,6 +685,12 @@ namespace UnrealBuildTool
 					if (UEBuildPlatformSDK.TryGetHostPlatformAutoSDKDir(out DirectoryReference? HostAutoSdkDir))
 					{
 						LocationHint = $" at {DirectoryReference.Combine(HostAutoSdkDir, Sdk.GetAutoSDKPlatformName())}";
+						string? SkippedReason = BuildPlatformDictionary[Platform].GetAutoSDKSkippedReason();
+						if (SkippedReason != null)
+						{
+							Message.AppendLine($"  {DisplayName}: skipped ({SkippedReason}), not checked{LocationHint}.");
+							continue;
+						}
 					}
 					else if (ReadOnlyBuildVersion.Current.IsLicenseeVersion
 						|| !DirectoryReference.Exists(DirectoryReference.Combine(UnrealBuildBase.Unreal.EngineDirectory, "Restricted", "NotForLicensees")))
@@ -695,6 +713,12 @@ namespace UnrealBuildTool
 					string Required = Desc.Min != null ? $" Required version {Desc.Min}." : "";
 					Message.AppendLine($"  {DisplayName}: not found{LocationHint}.{Required}");
 				}
+			}
+
+			string? InstallHint = BuildPlatformDictionary[Platform].GetSDKInstallHint();
+			if (!String.IsNullOrEmpty(InstallHint))
+			{
+				Message.AppendLine($"  {InstallHint}");
 			}
 
 			return Message.ToString().TrimEnd();
@@ -1499,15 +1523,14 @@ namespace UnrealBuildTool
 		{
 			if (Target.bNeedsExtraShaderFormats || Target.Platform == Platform)
 			{
-				if (Rules.Name == "BuildSettings") // Put list of platforms in BuildSettings since this array will vary depending on what platforms machine has installed
+				if (Rules.Name == "RHI")
 				{
-					List<string> content = [.. Rules.FilesToGenerate["RHIStaticShaderPlatformNames.gen.cpp"]];
-					content.InsertRange(content.Count - 2, StaticShaders.Select(shader =>
+					List<string> namesContent = [.. Rules.FilesToGenerate["RHIStaticShaderPlatformNames.gen.cpp"]];
+					namesContent.InsertRange(namesContent.Count - 2, StaticShaders.Select(shader =>
 						$"	{{ TEXT(\"{shader.Name}\"), TEXT(\"{Platform}\"), {shader.Index} }},"));
-					Rules.FilesToGenerate["RHIStaticShaderPlatformNames.gen.cpp"] = [.. content];
-				}
-				else if (Rules.Name == "RHI") // Add one file per platform with EShaderPlatform entries
-				{
+					Rules.FilesToGenerate["RHIStaticShaderPlatformNames.gen.cpp"] = [.. namesContent];
+
+					// One file per platform with EShaderPlatform entries
 					IEnumerable<string> content = [
 						"#pragma once", "#include \"HAL/Platform.h\"", "enum EShaderPlatform : uint16;",
 						.. StaticShaders.Select(shader => $"inline constexpr EShaderPlatform SP_{shader.Name} = EShaderPlatform({shader.Index});")

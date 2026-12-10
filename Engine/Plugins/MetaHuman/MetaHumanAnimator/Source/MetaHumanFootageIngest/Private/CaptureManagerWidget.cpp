@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "CaptureManagerWidget.h"
 #include "CaptureSourcesWidget.h"
@@ -253,7 +254,7 @@ void SCaptureManagerWidget::Construct(const FArguments& InArgs, const TSharedPtr
 
 	GenerateMessageWidget();
 
-	FText CaptureManagerWarningText = LOCTEXT("CaptureManagerMoved", "Capture Manager has moved to Live Link Hub and will be removed from Unreal Editor in 5.9");
+	FText CaptureManagerWarningText = LOCTEXT("CaptureManagerMoved", "Capture Manager has moved to Live Link Hub and will be removed from Unreal Editor in a future release");
 
 	ChildSlot
 		[

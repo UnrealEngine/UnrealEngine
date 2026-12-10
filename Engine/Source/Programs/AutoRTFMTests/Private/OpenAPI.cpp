@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "AutoRTFM.h"
 #include "AutoRTFM/Testing.h"
@@ -14,7 +15,7 @@
 TEST_CASE("OpenAPI.StartAbortAndStartAgain")
 {
     AUTORTFM_SCOPED_SANITIZER_MODE_WARN();
-    AutoRTFMTestUtils::FCaptureWarningContext WarningContext;
+    FCaptureWarningContext WarningContext;
 
 	int ValueB = 0;
 	int ValueC = 0;
@@ -137,42 +138,6 @@ TEST_CASE("OpenAPI.AbortTransaction.AUTORTFM_OPEN_NO_VALIDATION")
 	REQUIRE(TransactResult == AutoRTFM::ETransactionResult::AbortedByRequest);
 }
 
-TEST_CASE("OpenAPI.AbortTransaction.UE_AUTORTFM_ALWAYS_OPEN")
-{
-	struct S
-	{
-		UE_AUTORTFM_ALWAYS_OPEN static void AbortTransaction()
-		{
-			AutoRTFM::AbortTransaction();
-		}
-	};
-
-	auto TransactResult = AutoRTFM::Transact([&]()
-	{
-		S::AbortTransaction();
-		FAIL("UE_AUTORTFM_ALWAYS_OPEN failed to throw after an abort");
-	});
-	REQUIRE(TransactResult == AutoRTFM::ETransactionResult::AbortedByRequest);
-}
-
-TEST_CASE("OpenAPI.AbortTransaction.UE_AUTORTFM_ALWAYS_OPEN_NO_MEMORY_VALIDATION")
-{
-	struct S
-	{
-		UE_AUTORTFM_ALWAYS_OPEN_NO_MEMORY_VALIDATION static void AbortTransaction()
-		{
-			AutoRTFM::AbortTransaction();
-		}
-	};
-
-	auto TransactResult = AutoRTFM::Transact([&]()
-	{
-		S::AbortTransaction();
-		FAIL("UE_AUTORTFM_ALWAYS_OPEN_NO_MEMORY_VALIDATION failed to throw after an abort");
-	});
-	REQUIRE(TransactResult == AutoRTFM::ETransactionResult::AbortedByRequest);
-}
-
 TEST_CASE("OpenAPI.AbortTransactionDoubleScopedFromOpen")
 {
 	unsigned long Value = -42;
@@ -257,7 +222,7 @@ TEST_CASE("OpenAPI.NestedClosedTransactions")
 
 TEST_CASE("OpenAPI.OpenWithCopy")
 {
-	struct SomeData_t
+	struct AUTORTFM_ENABLE SomeData_t
 	{
 		int A;
 		float B;
@@ -757,7 +722,7 @@ TEST_CASE("OpenAPI.WriteTrivialStructure2")
 TEST_CASE("OpenAPI.Footgun1")
 {
 	AUTORTFM_SCOPED_SANITIZER_MODE_WARN();
-	AutoRTFMTestUtils::FCaptureWarningContext WarningContext;
+	FCaptureWarningContext WarningContext;
 
 	int ValueA = 0;
 	int ValueB = 0;
@@ -796,7 +761,7 @@ TEST_CASE("OpenAPI.Footgun1")
 TEST_CASE("OpenAPI.Footgun2")
 {
 	AUTORTFM_SCOPED_SANITIZER_MODE_WARN();
-	AutoRTFMTestUtils::FCaptureWarningContext WarningContext;
+	FCaptureWarningContext WarningContext;
 
 	int ValueB = 0;
 	int ValueC = 0;

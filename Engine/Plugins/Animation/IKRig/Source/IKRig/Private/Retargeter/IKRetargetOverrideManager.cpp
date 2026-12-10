@@ -1,6 +1,8 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Retargeter/IKRetargetOverrideManager.h"
+#include "IKRigLogger.h"
 
 #include "StructUtils/PropertyBag.h"
 #include "Retargeter/IKRetargetProcessor.h"
@@ -38,6 +40,7 @@ void FIKRetargetRuntimeOverrideManager::ApplyPropertyOverridesToOps(
 	for (const FCompiledPropertyOverride& Entry : CompiledOverrides)
 	{
 		// 1. Dynamic Bound Curve
+		// NOTE: a missing curve is NOT written here, it falls through to the hardcoded value below (the curve's default)
 		if (Entry.BoundCurveName != NAME_None && InBoundCurveValues)
 		{
 			if (const float* CurveValuePtr = InBoundCurveValues->Find(Entry.BoundCurveName))
@@ -69,10 +72,12 @@ void FIKRetargetRuntimeOverrideManager::ApplyPropertyOverridesToOps(
 					default:
 						break;
 				}
+				continue;
 			}
 		}
+
 		// 2. Dynamic Bound Variable
-		else if (Entry.BagMemoryOffset != INDEX_NONE && BagMemory)
+		if (Entry.BagMemoryOffset != INDEX_NONE && BagMemory)
 		{
 			switch (Entry.VarCoercionType)
 			{
@@ -89,7 +94,14 @@ void FIKRetargetRuntimeOverrideManager::ApplyPropertyOverridesToOps(
 				break;
 			}
 		}
-		// 3. Static Hardcoded String
+		// 3. Default for a curve-bound bool whose curve is missing
+		// bools can be packed as bitfields, a raw byte copy would overwrite the neighboring bools in the settings struct
+		else if (Entry.SourcePoolOffset != INDEX_NONE && Entry.CurveCoercionType == ECurveCoercionType::Bool)
+		{
+			const FBoolProperty* BoolProperty = static_cast<const FBoolProperty*>(Entry.Property);
+			BoolProperty->SetPropertyValue(Entry.DestPtr, BoolProperty->GetPropertyValue(CachedValuePool.GetData() + Entry.SourcePoolOffset));
+		}
+		// 4. Static Hardcoded String (also the default for a curve-bound entry whose curve is missing)
 		else if (Entry.SourcePoolOffset != INDEX_NONE)
 		{
 			FMemory::Memcpy(Entry.DestPtr, CachedValuePool.GetData() + Entry.SourcePoolOffset, Entry.Size);
@@ -255,6 +267,22 @@ void FIKRetargetRuntimeOverrideManager::RebuildCache(FIKRetargetProcessor& Proce
 					else if (LeafProp->IsA<FBoolProperty>()) NewMove.CurveCoercionType = ECurveCoercionType::Bool;
 					else if (LeafProp->IsA<FByteProperty>()) NewMove.CurveCoercionType = ECurveCoercionType::Byte;
 					else if (LeafProp->IsA<FInt64Property>()) NewMove.CurveCoercionType = ECurveCoercionType::Int64;
+
+					// the hardcoded value acts as the default, applied whenever the curve is not present on the animation
+					// a failure to bake is not fatal here, the entry just has no default and the curve path still works
+					if (!LeafProp->IsA<FObjectPropertyBase>() && LeafProp->HasAnyPropertyFlags(CPF_IsPlainOldData))
+					{
+						const int32 CurrentOffset = CachedValuePool.Num();
+						CachedValuePool.AddZeroed(ValueSize);
+						if (LeafProp->ImportText_Direct(*PropOverride.GetValueString(), CachedValuePool.GetData() + CurrentOffset, nullptr, PPF_None))
+						{
+							NewMove.SourcePoolOffset = CurrentOffset;
+						}
+						else
+						{
+							CachedValuePool.SetNum(CurrentOffset, EAllowShrinking::No);
+						}
+					}
 				}
 				// 2. bound to a variable
 				else if (BagProp)
@@ -319,7 +347,7 @@ void FIKRetargetRuntimeOverrideManager::DebugPrintVariables(FInstancedPropertyBa
 		return;
 	}
 
-	UE_LOGF(LogTemp, Warning, "=== Dumping FInstancedPropertyBag ===");
+	UE_LOGF(LogIKRig, Warning, "=== Dumping FInstancedPropertyBag ===");
 	for (const FPropertyBagPropertyDesc& Desc : BagStruct->GetPropertyDescs())
 	{
 		if (FProperty* Prop = BagStruct->FindPropertyByName(Desc.Name))
@@ -327,10 +355,10 @@ void FIKRetargetRuntimeOverrideManager::DebugPrintVariables(FInstancedPropertyBa
 			const void* ValuePtr = Prop->ContainerPtrToValuePtr<void>(ContainerMemory);
 			FString ExportedValueStr;
 			Prop->ExportTextItem_Direct(ExportedValueStr, ValuePtr, nullptr, nullptr, PPF_None);
-			UE_LOGF(LogTemp, Warning, "  [%ls] %ls : %ls", *Prop->GetCPPType(), *Desc.Name.ToString(), *ExportedValueStr);
+			UE_LOGF(LogIKRig, Warning, "  [%ls] %ls : %ls", *Prop->GetCPPType(), *Desc.Name.ToString(), *ExportedValueStr);
 		}
 	}
-	UE_LOGF(LogTemp, Warning, "=====================================");
+	UE_LOGF(LogIKRig, Warning, "=====================================");
 }
 
 void FIKRetargetRuntimeOverrideManager::UpdateCachedValues(FIKRetargetProcessor& Processor)
@@ -367,7 +395,7 @@ void FIKRetargetRuntimeOverrideManager::UpdateCachedValues(FIKRetargetProcessor&
 					continue;
 				}
 				
-				// ignore bound variables and bound curves, they update automatically every frame
+				// ignore bound variables and bound curves without a default, they update automatically every frame
 				if (Entry.SourcePoolOffset == INDEX_NONE)
 				{
 					continue;

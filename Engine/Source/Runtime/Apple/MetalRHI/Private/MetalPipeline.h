@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -57,7 +58,7 @@ enum EMetalPipelineHashBits
 	
 	// Raster States
 	NumBits_RenderTargetFormat = 6, //(x8=48),
-	NumBits_DepthFormat = 3, //(x1=3),
+	NumBits_DepthFormat = 6, //(x1=6), must hold any GetMetalPixelFormatKey value
 	NumBits_SampleCount = 3, //(x1=3),
 	NumBits_PrimitiveTopology = 2, //(x1=2)
 	NumBits_AlphaToCoverage = 1, //(x1=1)
@@ -146,5 +147,8 @@ public:
 };
 
 void ShutdownPipelineCache();
+
+/** Sets up the PSO binary archive. Call once at device init, before any pipeline compiles. */
+extern void InitializeMetalPipelineCache(FMetalDevice& Device);
 
 typedef TSharedPtr<FMetalShaderPipeline, ESPMode::ThreadSafe> FMetalShaderPipelinePtr;

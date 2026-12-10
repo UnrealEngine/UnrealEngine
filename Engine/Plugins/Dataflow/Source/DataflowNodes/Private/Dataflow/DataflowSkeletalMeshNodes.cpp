@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Dataflow/DataflowSkeletalMeshNodes.h"
 #include "Dataflow/DataflowContent.h"
@@ -19,6 +20,9 @@
 //#endif
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(DataflowSkeletalMeshNodes)
+
+
+// declare the nodes in the cpp for the purpose of a hotfix where public headers cannot be changed
 
 namespace UE::Dataflow
 {
@@ -56,6 +60,7 @@ void FDataflowDebugDrawSkeletonObject::PopulateDataflowElements()
 	
 	DataflowElements.Reserve(ElementsOffset + ElementsSize);
 	PreviousSelection.Init(false, ElementsSize);
+	BoneElements.Init(nullptr, ElementsSize);
 	for(int32 BoneIndex = 0; BoneIndex < ElementsSize; ++BoneIndex)
 	{
 		int32 ParentIndex = ReferenceSkeleton.GetParentIndex(BoneIndex);
@@ -79,6 +84,7 @@ void FDataflowDebugDrawSkeletonObject::PopulateDataflowElements()
 				DataflowElements[ParentIndex].Get(), BoundingBox, true);
 			ProxyElement->ElementProxy = MakeRefCount<HDataflowElementHitProxy>(ElementsOffset + BoneIndex, FName(ProxyElement->ElementName));
 			DataflowElements.Add(ProxyElement);
+			BoneElements[BoneIndex] = ProxyElement;
 		}
 	}
 }
@@ -87,10 +93,12 @@ FBox FDataflowDebugDrawSkeletonObject::ComputeBoundingBox() const
 {
 	FBox BoundingBox(ForceInitToZero);
 
-	const uint32 ElementsEnd = ElementsSize + ElementsOffset;;
-	for(uint32 ElementIndex = ElementsOffset; ElementIndex < ElementsEnd; ++ElementIndex)
+	for (const TSharedPtr<FDataflowBaseElement>& BoneElement : BoneElements)
 	{
-		BoundingBox += DataflowElements[ElementIndex]->BoundingBox;
+		if (BoneElement.IsValid())
+		{
+			BoundingBox += BoneElement->BoundingBox;
+		}
 	}
 
 	return BoundingBox;
@@ -125,11 +133,11 @@ void FDataflowDebugDrawSkeletonObject::DrawDataflowElements(FPrimitiveDrawInterf
 	RequiredBones.Reserve(NumBones);
 
 	bool bSelectionChanged = false;
-	if(NumBones == ElementsSize)
+	if(NumBones == BoneElements.Num())
 	{
-		for(int32 BoneIndex = 0; BoneIndex < ElementsSize; ++BoneIndex)
+		for(int32 BoneIndex = 0; BoneIndex < NumBones; ++BoneIndex)
 		{
-			IDataflowDebugDrawInterface::FDataflowElementsType::ElementType& DataflowElement = DataflowElements[ElementsOffset+BoneIndex];
+			const TSharedPtr<FDataflowBaseElement>& DataflowElement = BoneElements[BoneIndex];
 			if(DataflowElement.IsValid())
 			{
 				if(DataflowElement->bIsVisible)

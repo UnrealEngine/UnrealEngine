@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -92,7 +93,7 @@ namespace UE::StateTree
  * Task completion event condition.
  * Used to control when a task completion dispatcher is broadcast.
  */
-UENUM()
+UENUM(meta = (PythonType))
 enum class ETaskCompletionCondition : uint8
 {
 	Succeeds,    // Broadcast only when task Succeeded

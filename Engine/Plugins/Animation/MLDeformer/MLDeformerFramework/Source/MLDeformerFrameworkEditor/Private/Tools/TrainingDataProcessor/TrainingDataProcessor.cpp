@@ -1,43 +1,206 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Tools/TrainingDataProcessor/TrainingDataProcessor.h"
+#include "Tools/TrainingDataProcessor/TrainingDataProcessorSampling.h"
 #include "MLDeformerModule.h"
 #include "ReferenceSkeleton.h"
 #include "Algo/MaxElement.h"
 #include "Misc/ScopedSlowTask.h"
 #include "Animation/AnimSequence.h"
+#include "Animation/AnimData/IAnimationDataModel.h"
 #include "Animation/Skeleton.h"
 #include "BonePose.h"
 #include "Engine/SkeletalMesh.h"
 #include "Animation/AttributesRuntime.h"
 #include "Async/ParallelFor.h"
 #include "Math/RandomStream.h"
+#include "Misc/MemStack.h"
+#include "Containers/Set.h"
 
 #define LOCTEXT_NAMESPACE "TrainingDataProcessorAlgo"
 
 namespace UE::MLDeformer::TrainingDataProcessor
 {
-	bool FTrainingDataProcessor::Execute(const UMLDeformerTrainingDataProcessorSettings& Settings, const USkeleton* Skeleton)
+	void SampleAnimationFrames(
+		const UAnimSequence& AnimSequence,
+		const USkeleton& Skeleton,
+		TArrayView<FTransform3f> OutTransforms,
+		EParallelForFlags Flags)
 	{
-		if (!IsValid(Skeleton))
+		const IAnimationDataModel* AnimDataModel = AnimSequence.GetDataModel();
+		if (!AnimDataModel)
 		{
-			UE_LOGF(LogMLDeformer, Error, "The Training Data Processor settings are not valid.");
+			return;
+		}
+		const FReferenceSkeleton& RefSkeleton = Skeleton.GetReferenceSkeleton();
+		const int32 NumBones = RefSkeleton.GetNum();
+		const int32 NumFrames = AnimDataModel->GetNumberOfFrames();
+		check(OutTransforms.Num() == NumFrames * NumBones);
+		const TArray<FTransform>& RefBonePose = RefSkeleton.GetRefBonePose();
+		const FFrameRate FrameRate = AnimSequence.GetSamplingFrameRate();
+
+		TArray<FBoneIndexType> RequiredBoneIndices;
+		RequiredBoneIndices.SetNumUninitialized(NumBones);
+		for (int32 BoneIndex = 0; BoneIndex < NumBones; ++BoneIndex)
+		{
+			RequiredBoneIndices[BoneIndex] = BoneIndex;
+		}
+		FBoneContainer RequiredBones;
+		RequiredBones.InitializeTo(RequiredBoneIndices, UE::Anim::ECurveFilterMode::DisallowAll, Skeleton);
+		RequiredBones.SetUseRAWData(false);
+
+		TArray<FBoneContainer> BoneContexts;
+		ParallelForWithTaskContext(TEXT("TrainingDataProcessor_SampleFrames"), BoneContexts, NumFrames,
+			[&RequiredBones](int32 ContextIndex, int32 NumContexts)
+			{
+				return RequiredBones;
+			},
+			[&AnimSequence, NumBones, FrameRate, &RefBonePose, OutTransforms](FBoneContainer& TaskBones, int32 FrameNumber)
+			{
+				FMemMark FrameMark(FMemStack::Get());
+				const double SampleTime = FrameNumber / FrameRate.AsDecimal();
+
+				FCompactPose Pose;
+				Pose.SetBoneContainer(&TaskBones);
+				Pose.ResetToRefPose(TaskBones);
+
+				FBlendedCurve TempCurve;
+				UE::Anim::FStackAttributeContainer TempAttributes;
+
+				FAnimExtractContext ExtractionContext(SampleTime);
+				ExtractionContext.bExtractWithRootMotionProvider = false;
+				FAnimationPoseData AnimPoseData(Pose, TempCurve, TempAttributes);
+				AnimSequence.GetAnimationPose(AnimPoseData, ExtractionContext);
+
+				const FCompactPose& CompactPose = AnimPoseData.GetPose();
+				const TArray<FTransform, TMemStackAllocator<>>& PoseBoneTransforms = CompactPose.GetBones();
+				check(PoseBoneTransforms.Num() == NumBones);
+
+				// Store the transforms for the entire reference skeleton.
+				for (int32 BoneIndex = 0; BoneIndex < NumBones; ++BoneIndex)
+				{
+					const FCompactPoseBoneIndex CompactIndex = TaskBones.GetCompactPoseIndexFromSkeletonIndex(BoneIndex);
+					const FTransform& BoneTransform = CompactIndex != INDEX_NONE ? PoseBoneTransforms[CompactIndex.GetInt()] : RefBonePose[BoneIndex];
+					OutTransforms[FrameNumber * NumBones + BoneIndex] = FTransform3f(BoneTransform);
+				}
+			}, Flags);
+	}
+
+	FString FTrainingDataProcessor::ValidateSettings(const UMLDeformerTrainingDataProcessorSettings& Settings, const USkeleton* Skeleton)
+	{
+		if (!Skeleton || Skeleton->GetReferenceSkeleton().GetNum() == 0)
+		{
+			return TEXT("A skeleton with bones is required.");
+		}
+		if (!Settings.bReduceFrames && !Settings.bRemixPoses)
+		{
+			return TEXT("Enable frame reduction or pose remixing.");
+		}
+		const UAnimSequence* OutputSequence = Settings.OutputAnimSequence.LoadSynchronous();
+		if (!OutputSequence || OutputSequence->GetSkeleton() != Skeleton || !OutputSequence->GetDataModel())
+		{
+			return TEXT("The output must be an animation sequence with the selected skeleton and an editable data model.");
+		}
+		const FReferenceSkeleton& RefSkeleton = Skeleton->GetReferenceSkeleton();
+		if (Settings.bReduceFrames)
+		{
+			if (Settings.NumOutputFrames <= 0 || Settings.BoneList.BoneNames.IsEmpty())
+			{
+				return TEXT("Frame reduction requires a positive frame budget and evaluation bones.");
+			}
+			for (const FName BoneName : Settings.BoneList.BoneNames)
+			{
+				if (RefSkeleton.FindBoneIndex(BoneName) == INDEX_NONE)
+				{
+					return FString::Printf(TEXT("Evaluation bone '%s' does not exist in the skeleton."), *BoneName.ToString());
+				}
+			}
+		}
+		int64 NumFrames = 0;
+		for (const FMLDeformerTrainingDataProcessorAnim& Input : Settings.AnimList)
+		{
+			if (Input.AnimSequence == Settings.OutputAnimSequence)
+			{
+				return TEXT("The output animation must not be an input.");
+			}
+			if (!Input.bEnabled)
+			{
+				continue;
+			}
+			const UAnimSequence* Sequence = Input.AnimSequence.LoadSynchronous();
+			if (!Sequence || Sequence->GetSkeleton() != Skeleton)
+			{
+				return TEXT("Every enabled input must load and use the selected skeleton.");
+			}
+			const IAnimationDataModel* DataModel = Sequence->GetDataModel();
+			if (!DataModel || DataModel->GetNumberOfFrames() <= 0)
+			{
+				return TEXT("Every enabled input must have an animation data model with frames.");
+			}
+			NumFrames += DataModel->GetNumberOfFrames();
+			if (NumFrames > MAX_int32 / RefSkeleton.GetNum())
+			{
+				return TEXT("The sampled bone transforms exceed the supported array size.");
+			}
+		}
+		if (NumFrames == 0)
+		{
+			return TEXT("At least one enabled input animation is required.");
+		}
+		if (Settings.bRemixPoses)
+		{
+			TSet<FName> GroupedBones;
+			for (const FMLDeformerTrainingDataProcessorBoneGroup& Group : Settings.BoneGroups.Groups)
+			{
+				for (const FName BoneName : Group.BoneNames)
+				{
+					if (RefSkeleton.FindBoneIndex(BoneName) == INDEX_NONE || GroupedBones.Contains(BoneName))
+					{
+						return TEXT("Remix groups must contain existing bones without overlapping membership.");
+					}
+					GroupedBones.Add(BoneName);
+				}
+			}
+			if (GroupedBones.IsEmpty() && !Settings.bReduceFrames)
+			{
+				return TEXT("Pose remixing requires at least one grouped bone.");
+			}
+		}
+		return FString();
+	}
+
+	bool FTrainingDataProcessor::Execute(const UMLDeformerTrainingDataProcessorSettings& Settings, const USkeleton* Skeleton, bool bInShowProgressDialogs)
+	{
+		const FString ValidationError = ValidateSettings(Settings, Skeleton);
+		if (!Skeleton || !ValidationError.IsEmpty())
+		{
+			UE_LOGF(LogMLDeformer, Error, "%ls", *ValidationError);
 			return false;
 		}
+		bShowProgressDialogs = bInShowProgressDialogs;
 
-		// Remove existing frame data.
-		Clear();
-
-		// Now iterate over all enabled and valid input animations, and sample their frames.
-		if (!SampleFrames(Settings, *Skeleton))
+		if (!Sample(Settings, *Skeleton, bInShowProgressDialogs))
 		{
 			UE_LOGF(LogMLDeformer, Warning, "Failed to sample frames, user probably cancelled.");
 			return false;
 		}
 
+		return ProcessSamples(Settings, Skeleton->GetReferenceSkeleton()) && Write(Settings, Skeleton->GetReferenceSkeleton());
+	}
+
+	bool FTrainingDataProcessor::Sample(const UMLDeformerTrainingDataProcessorSettings& Settings, const USkeleton& Skeleton, bool bInShowProgressDialogs)
+	{
+		bShowProgressDialogs = bInShowProgressDialogs;
+		Clear();
+		ProcessedFrameIndices.Reset();
+		return SampleFrames(Settings, Skeleton);
+	}
+
+	bool FTrainingDataProcessor::ProcessSamples(const UMLDeformerTrainingDataProcessorSettings& Settings, const FReferenceSkeleton& RefSkeleton)
+	{
 		// Perform pose remixing, if desired.
 		// This basically randomizes keyframes for groups of bones, as defined in the bone groups that we set up.
-		const FReferenceSkeleton& RefSkeleton = Skeleton->GetReferenceSkeleton();
 		if (Settings.bRemixPoses && !Settings.BoneGroups.Groups.IsEmpty())
 		{
 			if (!RemixPoses(Settings, RefSkeleton))
@@ -49,20 +212,22 @@ namespace UE::MLDeformer::TrainingDataProcessor
 
 		// Reduce the number of frames, which essentially only keeps the frames that are as different as possible from each other.
 		// It is not the optimal solution as it is a greedy algorithm, but it should pick a good set of diverse poses.
-		TArray<int32> FramesToInclude;
 		if (Settings.bReduceFrames)
 		{
-			FramesToInclude = FindBestFrameIndices(Settings.NumOutputFrames, RefSkeleton);
-			if (FramesToInclude.IsEmpty())
+			ProcessedFrameIndices = FindBestFrameIndices(Settings.NumOutputFrames, RefSkeleton);
+			if (ProcessedFrameIndices.IsEmpty())
 			{
 				UE_LOGF(LogMLDeformer, Warning, "No best frames found, user probably cancelled.");
 				return false;
 			}
 		}
 
-		// Now transfer our transforms data into the animation sequence we selected as output anim sequence.
-		// If FramesToInclude is empty it will just include all the frames.
-		if (!SaveAnimationDataInAnimSequence(Settings, RefSkeleton, FramesToInclude))
+		return true;
+	}
+
+	bool FTrainingDataProcessor::Write(const UMLDeformerTrainingDataProcessorSettings& Settings, const FReferenceSkeleton& RefSkeleton)
+	{
+		if (!SaveAnimationDataInAnimSequence(Settings, RefSkeleton, ProcessedFrameIndices))
 		{
 			UE_LOGF(LogMLDeformer, Warning, "Failed to save results of the training data processor into the output animation sequence.");
 			return false;
@@ -77,7 +242,10 @@ namespace UE::MLDeformer::TrainingDataProcessor
 		int32 TotalNumFrames = 0;
 		{
 			FScopedSlowTask Task(Settings.AnimList.Num(), LOCTEXT("AnimPreloadText", "Loading animations"));
-			Task.MakeDialog();
+			if (bShowProgressDialogs)
+			{
+				Task.MakeDialog();
+			}
 			for (const FMLDeformerTrainingDataProcessorAnim& Anim : Settings.AnimList)
 			{
 				if (Anim.bEnabled)
@@ -90,7 +258,12 @@ namespace UE::MLDeformer::TrainingDataProcessor
 							AnimSequence->WaitOnExistingCompression(true);
 						}
 
-						TotalNumFrames += AnimSequence->GetDataModel()->GetNumberOfFrames();
+						const IAnimationDataModel* DataModel = AnimSequence->GetDataModel();
+						if (!DataModel)
+						{
+							return false;
+						}
+						TotalNumFrames += DataModel->GetNumberOfFrames();
 					}
 				}
 				Task.EnterProgressFrame();
@@ -129,13 +302,9 @@ namespace UE::MLDeformer::TrainingDataProcessor
 		{
 			FMemMark Mark(FMemStack::Get());
 			FScopedSlowTask Task(TotalNumFrames, LOCTEXT("AnimSamplingText", "Sampling animations"));
-			Task.MakeDialogDelayed(1.0f, true, false);
-
-			TArray<FBoneIndexType> RequiredBoneIndexArray;
-			RequiredBoneIndexArray.AddUninitialized(RefSkeleton.GetNum());
-			for (int32 BoneIndex = 0; BoneIndex < RequiredBoneIndexArray.Num(); ++BoneIndex)
+			if (bShowProgressDialogs)
 			{
-				RequiredBoneIndexArray[BoneIndex] = BoneIndex;
+				Task.MakeDialogDelayed(1.0f, true, false);
 			}
 
 			int32 AnimSeqFrameOffset = 0;
@@ -153,54 +322,16 @@ namespace UE::MLDeformer::TrainingDataProcessor
 				}
 
 				const IAnimationDataModel* AnimDataModel = AnimSequence->GetDataModel();
+				if (!AnimDataModel)
+				{
+					continue;
+				}
 				const int32 NumFramesInAnimSequence = AnimDataModel->GetNumberOfFrames();
-				const FFrameRate FrameRate = AnimSequence->GetSamplingFrameRate();
-
-				FBoneContainer RequiredBones;
-				RequiredBones.InitializeTo(RequiredBoneIndexArray, UE::Anim::ECurveFilterMode::DisallowAll, Skeleton);
-				RequiredBones.SetUseRAWData(false);
+				TArrayView<FTransform3f> FrameTransforms = MakeArrayView(AnimFrameData.Transforms).Slice(
+					AnimSeqFrameOffset * AnimFrameData.NumRefSkelBones, NumFramesInAnimSequence * AnimFrameData.NumRefSkelBones);
 
 				// Sample all frames of this animation sequence.
-				ParallelFor(NumFramesInAnimSequence, [&](int32 FrameNumber)
-				{
-					const double SampleTime = FrameNumber / FrameRate.AsDecimal();
-
-					FCompactPose Pose;
-					Pose.SetBoneContainer(&RequiredBones);
-					Pose.ResetToRefPose(RequiredBones);
-
-					FBlendedCurve TempCurve;
-					UE::Anim::FStackAttributeContainer TempAttributes;
-
-					FAnimExtractContext ExtractionContext(SampleTime);
-					ExtractionContext.bExtractWithRootMotionProvider = false;
-					FAnimationPoseData AnimPoseData(Pose, TempCurve, TempAttributes);
-					AnimSequence->GetAnimationPose(AnimPoseData, ExtractionContext);
-
-					const FCompactPose& CompactPose = AnimPoseData.GetPose();
-					const TArray<FTransform, TMemStackAllocator<>>& PoseBoneTransforms = CompactPose.GetBones();
-					check(PoseBoneTransforms.Num() == RefSkeleton.GetNum());
-
-					// Store the transforms for the entire reference skeleton.
-					TArrayView<FTransform3f> FrameTransforms = GetFrameTransforms(FrameNumber + AnimSeqFrameOffset);
-					FTransform BoneTransform;
-					for (int32 Index = 0; Index < AnimFrameData.NumRefSkelBones; ++Index)
-					{
-						const FCompactPoseBoneIndex CompactIndex = RequiredBones.GetCompactPoseIndexFromSkeletonIndex(Index);
-						if (CompactIndex != INDEX_NONE)
-						{
-							const FTransform& LocalTransform = PoseBoneTransforms[CompactIndex.GetInt()];
-							BoneTransform = LocalTransform;
-						}
-						else
-						{
-							BoneTransform = RefBonePose[Index];
-						}
-
-						// Store the transform in the frame data.
-						FrameTransforms[Index] = FTransform3f(BoneTransform);
-					}
-				}); // For all frames in this anim sequence.
+				SampleAnimationFrames(*AnimSequence, Skeleton, FrameTransforms);
 
 				Task.EnterProgressFrame();
 				if (Task.ShouldCancel())
@@ -278,7 +409,7 @@ namespace UE::MLDeformer::TrainingDataProcessor
 	{
 		const int32 NumBones = AnimFrameData.NumRefSkelBones;
 		check(NumBones > 0);
-		return TConstArrayView<FTransform3f>(&AnimFrameData.Transforms[0], NumBones);
+		return TConstArrayView<FTransform3f>(AnimFrameData.RefPoseTransforms.GetData(), NumBones);
 	}
 
 	double FTrainingDataProcessor::CalculateMeanError(const TConstArrayView<FTransform3f> PoseA, const TConstArrayView<FTransform3f> PoseB) const
@@ -335,13 +466,16 @@ namespace UE::MLDeformer::TrainingDataProcessor
 		}
 
 		FScopedSlowTask Task(NumFramesToFind, LOCTEXT("FrameReductionText", "Reducing the number of frames"));
-		Task.MakeDialogDelayed(1.0f, true);
+		if (bShowProgressDialogs)
+		{
+			Task.MakeDialogDelayed(1.0f, true);
+		}
 
 		for (int32 FrameToFindIndex = 0; FrameToFindIndex < NumFramesToFind; ++FrameToFindIndex)
 		{
 			// Calculate the mean errors to the previous best pose.
 			check(FramesToCheck.Num() == FrameMeanErrors.Num())
-			ParallelFor(TEXT("MLDeformer::TrainingDataProcessorAlgo::FindBestFrameIndices"), FramesToCheck.Num(), 5, [&](int32 Index)
+			ParallelFor(TEXT("MLDeformer::TrainingDataProcessorAlgo::FindBestFrameIndices"), FramesToCheck.Num(), 5, [this, &FramesToCheck, &FrameMeanErrors, PreviousBestFrameIndex](int32 Index)
 			{
 				const int32 FrameIndex = FramesToCheck[Index];
 				FrameMeanErrors[Index] = CalculateMeanError(PreviousBestFrameIndex, FrameIndex);
@@ -398,6 +532,15 @@ namespace UE::MLDeformer::TrainingDataProcessor
 		// We need a backup of our frame data for this to work correctly.
 		const TArray<FTransform3f> OriginalTransforms = AnimFrameData.Transforms;
 
+		int32 MaxNumGroupBones = 0;
+		for (const FMLDeformerTrainingDataProcessorBoneGroup& BoneGroup : Settings.BoneGroups.Groups)
+		{
+			MaxNumGroupBones = FMath::Max(MaxNumGroupBones, BoneGroup.BoneNames.Num());
+		}
+
+		TArray<int32> GroupBoneIndices;
+		GroupBoneIndices.Reserve(MaxNumGroupBones);
+
 		const FRandomStream RandomStream(Settings.RandomSeed);
 		for (int32 BoneGroupIndex = 0; BoneGroupIndex < Settings.BoneGroups.Groups.Num(); ++BoneGroupIndex)
 		{
@@ -406,6 +549,16 @@ namespace UE::MLDeformer::TrainingDataProcessor
 			// Generate a shuffled frame order for this group. This just reorders the frame numbers.
 			// For example frames [0, 1, 2, 3, 4] could be shuffled to turn into [2, 4, 0, 1, 3].
 			const TArray<int32> ShuffledFrames = GenerateShuffledFrameArray(GetNumFrames(), RandomStream);
+
+			GroupBoneIndices.Reset();
+			for (const FName BoneName : BoneGroup.BoneNames)
+			{
+				const int32 RefSkelBoneIndex = RefSkeleton.FindBoneIndex(BoneName);
+				if (RefSkelBoneIndex != INDEX_NONE)
+				{
+					GroupBoneIndices.Add(RefSkelBoneIndex);
+				}
+			}
 
 			// For every frame.
 			for (int32 Index = 0; Index < ShuffledFrames.Num(); ++Index)
@@ -417,13 +570,9 @@ namespace UE::MLDeformer::TrainingDataProcessor
 				TArrayView<FTransform3f> FrameTransforms = GetFrameTransforms(Index);
 
 				// Replace the transform for each bone in this bone group with the shuffled version.
-				for (const FName BoneName : BoneGroup.BoneNames)
+				for (const int32 RefSkelBoneIndex : GroupBoneIndices)
 				{
-					const int32 RefSkelBoneIndex = RefSkeleton.FindBoneIndex(BoneName);
-					if (RefSkelBoneIndex != INDEX_NONE)
-					{
-						FrameTransforms[RefSkelBoneIndex] = ShuffledFrameTransforms[RefSkelBoneIndex];
-					}
+					FrameTransforms[RefSkelBoneIndex] = ShuffledFrameTransforms[RefSkelBoneIndex];
 				}
 			}
 		}
@@ -447,7 +596,10 @@ namespace UE::MLDeformer::TrainingDataProcessor
 		const int32 NumBones = AnimFrameData.NumRefSkelBones;
 
 		FScopedSlowTask Task(NumBones, LOCTEXT("SavingMessage", "Generating Animation Sequence"));
-		Task.MakeDialogDelayed(1.0f, true);
+		if (bShowProgressDialogs)
+		{
+			Task.MakeDialogDelayed(1.0f, true);
+		}
 
 		// Clear the current animation data, so all bone and curve tracks etc.
 		IAnimationDataController& Controller = OutputSequence->GetController();

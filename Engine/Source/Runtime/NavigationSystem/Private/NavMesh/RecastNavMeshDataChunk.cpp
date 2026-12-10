@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "NavMesh/RecastNavMeshDataChunk.h"
 #include "Engine/World.h"
@@ -271,7 +272,13 @@ TArray<FNavTileRef> URecastNavMeshDataChunk::AttachTiles(ARecastNavMesh& NavMesh
 							"%ls> Failed to add tile (%d,%d:%d), %d tile limit reached! (from: %s). Increase AverageLayersPerTile or, if using FixedTilePoolSize, increase the TilePoolSize or use bigger tiles.",
 							*NavMesh.GetName(), Header->x, Header->y, Header->layer, DetourNavMesh->getMaxTiles(), __FUNCTION__);
 					}
-					
+
+					// addTile failed (pool full): this layer was not processed. Reconcile to live dtNavMesh state under the
+					// "Built == processed" contract - Built if other layers exist at the coord, else NotBuilt so it retries
+					// once pool headroom returns.
+					const bool bHasAnyLayer = DetourNavMesh->getTileCountAt(Header->x, Header->y) > 0;
+					NavMesh.SetTileBuildState(FIntPoint(Header->x, Header->y), bHasAnyLayer ? ENavMeshTileBuildState::Built : ENavMeshTileBuildState::NotBuilt);
+
 					continue;
 				}
 				else
@@ -292,6 +299,14 @@ TArray<FNavTileRef> URecastNavMeshDataChunk::AttachTiles(ARecastNavMesh& NavMesh
 					ActiveTiles->FindOrAdd(FIntPoint(TileData.X, TileData.Y));
 				}
 				
+				// Tiles in a URecastNavMeshDataChunk are always prebaked (serialized during cook);
+				// invoker-built tiles are transient and never reach this path. Register as existing
+				// so the tile is preserved when no invoker covers it (bPreserveTilesOutsideInvokerRadius).
+				NavMesh.RegisterExistingTile(FIntPoint(TileData.X, TileData.Y));
+
+				// Pre-built tile is now attached/processed.
+				NavMesh.SetTileBuildState(FIntPoint(TileData.X, TileData.Y), ENavMeshTileBuildState::Built);
+
 				if (bKeepCopyOfData == false)
 				{
 					// We don't own tile data anymore it will be released by recast navmesh 
@@ -379,7 +394,12 @@ TArray<FNavTileRef> URecastNavMeshDataChunk::DetachTiles(ARecastNavMesh& NavMesh
 		const bool bIsGameWorld = NavMesh.GetWorld()->IsGameWorld();
 		// Whether the navmesh is fully dynamic and supports rebuild from geometry. This allows for Dynamic Modifiers Only navmesh to take ownership of tiles on every layer when at the same XY location
 		const bool bIsDynamic = bIsGameWorld && NavMesh.GetRuntimeGenerationMode() == ERuntimeGenerationType::Dynamic;
-		
+
+		// A single chunk can hold several layers at the same (X,Y) tile coordinate. Collect distinct coords
+		// here so dirty-set removal and cache reconcile run once per coord, after all layer removals complete.
+		TSet<FIntPoint> AffectedCoords;
+		AffectedCoords.Reserve(Tiles.Num());
+
 		for (FRecastTileData& TileData : Tiles)
 		{
 			if (TileData.bAttached)
@@ -444,13 +464,27 @@ TArray<FNavTileRef> URecastNavMeshDataChunk::DetachTiles(ARecastNavMesh& NavMesh
 						}
 					}
 				}
-				
+
+				AffectedCoords.Add(FIntPoint(TileData.X, TileData.Y));
 			}
 
 			TileData.bAttached = false;
 			TileData.X = 0;
 			TileData.Y = 0;
 			TileData.Layer = 0;
+		}
+
+		// Per-coord cleanup: dirty-set removal and cache reconcile after all layer removals
+		// for that coord have completed, so getTileCountAt reflects the final state.
+		for (const FIntPoint& Coord : AffectedCoords)
+		{
+			NavMesh.UnregisterExistingTile(Coord);
+
+			// Detaching a data chunk un-processes the coord (a chunk tile is a pre-built tile). Remaining layers mean
+			// the coord is still processed (Built); zero layers means fully un-processed (NotBuilt), free for coverage
+			// to refill.
+			const bool bHasAnyLayer = DetourNavMesh->getTileCountAt(Coord.X, Coord.Y) > 0;
+			NavMesh.SetTileBuildState(Coord, bHasAnyLayer ? ENavMeshTileBuildState::Built : ENavMeshTileBuildState::NotBuilt);
 		}
 	}
 

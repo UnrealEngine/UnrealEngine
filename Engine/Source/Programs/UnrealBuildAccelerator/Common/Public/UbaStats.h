@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -74,6 +75,8 @@ namespace uba
 		UBA_SESSION_STAT(Timer, waitMmapFromFile, 12) \
 		UBA_SESSION_STAT(Timer, getLongNameMsg, 31) \
 		UBA_SESSION_STAT(Timer, waitBottleneck, 40) \
+		UBA_SESSION_STAT(Timer, radObjFile, 55) \
+		UBA_SESSION_STAT(Timer, extractSymbols, 55) \
 
     struct SessionStats
 	{

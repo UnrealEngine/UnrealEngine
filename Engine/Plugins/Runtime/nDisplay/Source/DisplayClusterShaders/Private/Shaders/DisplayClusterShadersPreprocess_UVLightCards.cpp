@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "DisplayClusterShadersPreprocess_UVLightCards.h"
 #include "Render/Viewport/IDisplayClusterViewportManager.h"
@@ -348,7 +349,7 @@ bool FDisplayClusterShadersPreprocess_UVLightCards::RenderPreprocess_UVLightCard
 	GammaCorrectionParameters->InputSampler = TStaticSamplerState<>::GetRHI();
 	GammaCorrectionParameters->RenderTargets[0] = OutputRenderTargetBinding;
 
-	FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(View->FeatureLevel);
+	FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(View->GetShaderPlatform());
 	TShaderMapRef<FScreenPassVS> ScreenPassVS(GlobalShaderMap);
 	TShaderMapRef<FGammaCorrectionPS> GammaCorrectionPS(GlobalShaderMap);
 	if (!ScreenPassVS.IsValid() || !GammaCorrectionPS.IsValid())

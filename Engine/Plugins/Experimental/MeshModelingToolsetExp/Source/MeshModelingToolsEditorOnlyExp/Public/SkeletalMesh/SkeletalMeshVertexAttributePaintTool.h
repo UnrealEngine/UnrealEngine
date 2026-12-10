@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -74,6 +75,9 @@ class USkeletalMeshVertexAttributePaintTool :
 {
 	GENERATED_BODY()
 
+public:
+	UE_API static const TCHAR* ActionCommandsContextName;
+
 protected:
 	UE_API virtual bool SetupToolMesh(UE::Geometry::FDynamicMesh3& InOutToolMesh, int32& OutInitialAttributeIndex) override;
 	UE_API virtual void CommitToolMesh(UE::Geometry::FDynamicMesh3& InToolMesh) override;
@@ -88,7 +92,8 @@ public:
 	UE_API virtual bool IsInputIsolationValidOnOutput() const override;
 
 	// IHotkeyHintProvider
-	UE_API virtual void GetHotkeyHints(TArray<FHotkeyHint>& OutHints) const override;
+	UE_API virtual FName GetHotkeyCommandContextName() const override;
+	UE_API virtual void CustomizeHotkeyHints(TArray<FHotkeyHint>& InOutHints) const override;
 
 protected:
 	UE_API const TArray<FTransform>& GetComponentSpaceBoneTransforms();

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -27,8 +28,8 @@ public:
 	FConfigFile CalculateCurrentSettings(ICookInfo& CookInfo, const ITargetPlatform* TargetPlatform) override;
 	void CompareSettings(UE::Cook::Artifact::FCompareSettingsContext& Context) override;
 	void UpdateOplogPackages(UE::Cook::Artifact::FUpdateOplogPackagesContext& Context) override;
-	void StoreDataInOplog(UE::Cook::Artifact::FStoreDataInOplogContext& Context) override;
 	void AppendPackageMetadata(UE::Cook::Artifact::FAppendPackageMetaDataContext& Context) override;
+	void StoreDataInOplog(UE::Cook::Artifact::FStoreDataInOplogContext& Context) override;
 
 	TUniquePtr<FAssetRegistryState> DetachAssetRegistry(const ITargetPlatform* TargetPlatform);
 

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "CustomDepthRendering.h"
 #include "CoreMinimal.h"
@@ -344,7 +345,8 @@ bool FSceneRenderer::RenderCustomDepthPass(
 
 		Nanite::FSharedContext SharedContext{};
 		SharedContext.FeatureLevel = Scene->GetFeatureLevel();
-		SharedContext.ShaderMap = GetGlobalShaderMap(SharedContext.FeatureLevel);
+		SharedContext.ShaderPlatform = Scene->GetShaderPlatform();
+		SharedContext.ShaderMap = GetGlobalShaderMap(SharedContext.ShaderPlatform);
 		SharedContext.Pipeline = Nanite::ERasterPipeline::Primary;
 
 		// TODO: If !bWriteCustomStencil, we could copy off the depth and rasterize depth-only (probable optimization)
@@ -612,7 +614,7 @@ bool FCustomDepthPassMeshProcessor::TryAddMeshBatch(
 	bool bPositionOnly = false;
 	const bool bSupportPositionOnlyStream = MeshBatch.VertexFactory->SupportsPositionOnlyStream();
 	const bool bVFTypeSupportsNullPixelShader = MeshBatch.VertexFactory->SupportsNullPixelShader();
-	const bool bModifiesMeshPosition = DoMaterialAndPrimitiveModifyMeshPosition(Material, PrimitiveSceneProxy);
+	const bool bModifiesMeshPosition = DoMaterialAndPrimitiveModifyMeshPosition(Material, PrimitiveSceneProxy, MeshBatch);
 	bool bUseDefaultMaterial = UseDefaultMaterial(Material, bModifiesMeshPosition, bSupportPositionOnlyStream, bVFTypeSupportsNullPixelShader, bPositionOnly, bIgnoreThisMaterial);
 	if (bIgnoreThisMaterial)
 	{

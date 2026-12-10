@@ -1,5 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
+using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
 using EpicGames.Core;
 using EpicGames.UHT.Utils;
@@ -56,9 +58,16 @@ namespace EpicGames.UHT.Types
 		}
 
 		/// <inheritdoc/>
-		protected override bool NeedsGCBarrierWhenPassedToFunctionImpl(UhtFunction function)
+		public override void CollectHeaders(UhtHeaders headers, UhtPropertyHeaderMode mode)
 		{
-			return ValueProperty.NeedsGCBarrierWhenPassedToFunction(function);
+			base.CollectHeaders(headers, mode);
+			ValueProperty.CollectHeaders(headers, mode);
+		}
+
+		/// <inheritdoc/>
+		protected override bool NeedsGCBarrierWhenPassedToFunctionInternal()
+		{
+			return ValueProperty.NeedsGCBarrierWhenPassedToFunction();
 		}
 
 		/// <inheritdoc/>
@@ -85,6 +94,36 @@ namespace EpicGames.UHT.Types
 				if (metaData != null && inner.PropertyFlags.HasAnyFlags(EPropertyFlags.PersistentInstance))
 				{
 					inner.MetaData.Add(metaData);
+				}
+			}
+		}
+
+		/// <summary>
+		/// Propagate an inner property's metadata (usually the value property).  
+		/// This is needed in some cases such as Verse class types where they add
+		/// metadata to the value property.  This also handles conversion of 
+		/// NativeConst to NativeConstTemplateArg.
+		/// </summary>
+		/// <param name="inner">Inner property</param>
+		/// <param name="propagateNativeConst">If set, perform NativeConst propagation</param>
+		protected void PropagateMetaDataFromInner(UhtProperty inner, bool propagateNativeConst)
+		{
+			foreach (KeyValuePair<UhtMetaDataKey, string> kvp in inner.MetaData.Dictionary)
+			{
+				if (kvp.Key == new UhtMetaDataKey(UhtNames.NativeConst))
+				{
+					if (propagateNativeConst)
+					{
+						MetaData.Add(UhtNames.NativeConstTemplateArg, "");
+					}
+				}
+				else if (kvp.Key == new UhtMetaDataKey(UhtNames.NativeConstTemplateArg))
+				{
+					// Don't propagate
+				}
+				else
+				{
+					MetaData.Add(kvp.Key.Name, kvp.Key.Index, kvp.Value);
 				}
 			}
 		}

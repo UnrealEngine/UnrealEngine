@@ -1,5 +1,12 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 #include "Chaos/PBDSphericalConstraint.h"
+#include "Chaos/Deformable/DeformableDebugDraw.h"
+
+#if CHAOS_DEBUG_DRAW
+#include "Chaos/ChaosDebugDrawInterface.h"
+#endif
+
 #include "Chaos/PBDParticles.h"
 #include "Chaos/PBDRigidParticles.h"
 #include "Chaos/Framework/Parallel.h"
@@ -236,5 +243,87 @@ void FPBDSphericalBackstopConstraint::ApplyHelperISPC(FSolverParticlesRange& Par
 	}
 #endif
 }
+
+#if CHAOS_DEBUG_DRAW
+void FPBDSphericalBackstopConstraint::DebugDrawDistances(
+	const TConstArrayView<FSolverVec3>& InAnimationPositions,
+	const TConstArrayView<FSolverVec3>& InAnimationNormals,
+	const Chaos::FDebugDrawHandle& Handle,
+	const FDeformableDebugDrawParams& Params) const
+{
+	Chaos::IDebugDrawInterface& Draw = Handle.GetInterface();
+	const FSolverReal LocalSpaceScale = (FSolverReal)Params.LocalSpaceScale;
+	Draw.SetColor(DeformableDebugDraw::DynamicColor);
+	for (int32 Index = 0; Index < InAnimationPositions.Num(); ++Index)
+	{
+		if (!DeformableDebugDrawFilter::ShouldDrawParticle(Params.Filter, Index))
+		{
+			continue;
+		}
+		const FSolverReal BackstopDist = GetBackstopDistance(Index) * Scale * LocalSpaceScale;
+		const FSolverReal BackstopRad = GetBackstopRadius(Index) * Scale * LocalSpaceScale;
+		const FVector AnimNormal(InAnimationNormals[Index]);
+		const FVector Pos0 = DeformableDebugDraw::GetWorldPosition(Params, FVector(InAnimationPositions[Index]));
+		const FVector Pos1 = Pos0 - (bUseLegacyBackstop ? BackstopDist - BackstopRad : BackstopDist) * AnimNormal;
+		Draw.DrawLine(Pos0, Pos1);
+	}
+}
+
+void FPBDSphericalBackstopConstraint::DebugDrawBackstops(
+	const TConstArrayView<FSolverVec3>& InAnimationPositions,
+	const TConstArrayView<FSolverVec3>& InAnimationNormals,
+	const TConstArrayView<FSolverVec3>& InParticlePositions,
+	const Chaos::FDebugDrawHandle& Handle,
+	const FDeformableDebugDrawParams& Params) const
+{
+	Chaos::IDebugDrawInterface& Draw = Handle.GetInterface();
+	const FSolverReal LocalSpaceScale = (FSolverReal)Params.LocalSpaceScale;
+	uint8 ColorSeed = 0;
+	for (int32 Index = 0; Index < InAnimationPositions.Num(); ++Index)
+	{
+		if (!DeformableDebugDrawFilter::ShouldDrawParticle(Params.Filter, Index))
+		{
+			ColorSeed += 157;  // Keep color rotation consistent
+			continue;
+		}
+		ColorSeed += 157;
+		const FLinearColor ColorLight = FLinearColor::MakeFromHSV8(ColorSeed, 160, 128);
+		const FLinearColor ColorDark = FLinearColor::MakeFromHSV8(ColorSeed, 160, 64);
+
+		const FSolverReal BackstopRad = GetBackstopRadius(Index) * Scale * LocalSpaceScale;
+		const FSolverReal BackstopDist = GetBackstopDistance(Index) * Scale * LocalSpaceScale;
+		const FVector AnimNormal(InAnimationNormals[Index]);
+		const FVector Pos0 = DeformableDebugDraw::GetWorldPosition(Params, FVector(InAnimationPositions[Index]));
+		const FVector Pos1 = Pos0 - (bUseLegacyBackstop ? BackstopDist - BackstopRad : BackstopDist) * AnimNormal;
+		const FVector Pos2 = DeformableDebugDraw::GetWorldPosition(Params, FVector(InParticlePositions[Index]));
+
+		// Draw line from backstop boundary to particle
+		Draw.SetColor(ColorLight);
+		Draw.DrawLine(Pos1, Pos2);
+
+		// Draw arcs approximating the backstop sphere
+		if (BackstopRad > 0.)
+		{
+			Draw.SetColor(ColorDark);
+			const FVector Center = Pos0 - (bUseLegacyBackstop ? BackstopDist : BackstopRad + BackstopDist) * AnimNormal;
+			constexpr FSolverReal ArcLength = (FSolverReal)5.;
+			const FSolverReal ArcAngle = (FSolverReal)360. * ArcLength / FMath::Max(BackstopRad * (FSolverReal)2. * UE_PI, ArcLength);
+
+			auto DrawBackstopArc = [&](const FVector& Axis)
+			{
+				constexpr FSolverReal MaxCosAngle = (FSolverReal)0.99;
+				if (FMath::Abs(FVector::DotProduct(AnimNormal, Axis)) < MaxCosAngle)
+				{
+					const FVector ArcAxis0 = FVector::CrossProduct(Axis, AnimNormal).GetSafeNormal();
+					DeformableDebugDraw::DrawWireArc(Handle, Center, AnimNormal, ArcAxis0, -ArcAngle / 2., ArcAngle / 2., BackstopRad);
+				}
+			};
+			DrawBackstopArc(FVector::ForwardVector);
+			DrawBackstopArc(FVector::UpVector);
+			DrawBackstopArc(FVector::RightVector);
+		}
+	}
+}
+#endif // CHAOS_DEBUG_DRAW
 
 }  // End namespace Chaos::Softs

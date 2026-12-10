@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -34,6 +35,7 @@ private:
 		const FEventTypeInfo* TypeInfo = nullptr;
 		uint32 WriterEventId = ~0u;
 		bool bIsFilteredOut = false;
+		bool bIsWriterEventImportant = false; // the event is important in the trimmed trace (ex. $Trace.ThreadInfo)
 	};
 
 	struct FNameFilterPattern
@@ -82,6 +84,7 @@ private:
 	bool UpdateThreadsOnSyncEvent(FThreadInfo& CurrentThread);
 	void SetCurrentThread(uint32 ThreadId);
 	void UpdateThreadTime(FThreadInfo& Thread, const UE::Trace::IAnalyzer::FOnEventContext& Context, uint64 Cycle);
+	void ReportTraceWriterErrors(const ANSICHAR* Operation, const FEventTypeInfo* TypeInfo = nullptr);
 
 private:
 	FTrimParameters& Parameters;
@@ -123,6 +126,7 @@ private:
 
 	uint32 TraceNewTraceEventId = InvalidEventId;
 	bool bIsTraceNewTraceEventDetected = false;
+	uint64 NumEventsBeforeNewTrace = 0;
 
 	uint32 TraceThreadInfoEventId = InvalidEventId;
 

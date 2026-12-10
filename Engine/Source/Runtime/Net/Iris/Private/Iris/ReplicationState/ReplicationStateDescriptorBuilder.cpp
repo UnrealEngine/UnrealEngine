@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Iris/ReplicationState/ReplicationStateDescriptorBuilder.h"
 #include "CoreTypes.h"
@@ -482,38 +483,31 @@ bool FPropertyReplicationStateDescriptorBuilder::ShouldValidateIsFullyPushModel(
 #if UE_BUILD_SHIPPING
 	return false;
 #else
-	// If we have processed this class before there's no need to verify it's push basedness again.
-	bool bAlreadyInSet = false;
-	UniqueClassNames.Emplace(Class->GetFName(), &bAlreadyInSet);
-	if (bAlreadyInSet)
+	const UReplicationStateDescriptorConfig* ReplicationStateDescriptorConfig = GetDefault<UReplicationStateDescriptorConfig>();
+	const FName ClassName = Class->GetFName();
+	const bool bShouldValidate = ReplicationStateDescriptorConfig->EnsureAllClassesAreFullyPushModel()
+		|| ReplicationStateDescriptorConfig->GetEnsureFullyPushModelClassNames().ContainsByPredicate([ClassName](const FReplicationStateDescriptorClassPushModelConfig& ClassConfig) { return ClassConfig.ClassName == ClassName; });
+	if (!bShouldValidate)
 	{
 		return false;
 	}
 
-	const UReplicationStateDescriptorConfig* ReplicationStateDescriptorConfig = GetDefault<UReplicationStateDescriptorConfig>();
-	if (ReplicationStateDescriptorConfig->EnsureAllClassesAreFullyPushModel())
-	{
-		return true;
-	}
-
-	if (const FReplicationStateDescriptorClassPushModelConfig* ClassConfig = ReplicationStateDescriptorConfig->GetEnsureFullyPushModelClassNames().FindByPredicate([ClassName = Class->GetFName()](const FReplicationStateDescriptorClassPushModelConfig& ClassConfig) { return ClassConfig.ClassName == ClassName; }))
-	{
-		return true;
-	}
-
- 	return false;
+	// Only remember validated classes so that enabling validation later in the process still validates classes built earlier.
+	bool bAlreadyInSet = false;
+	UniqueClassNames.Emplace(ClassName, &bAlreadyInSet);
+	return !bAlreadyInSet;
 #endif
 }
 
 void FPropertyReplicationStateDescriptorBuilder::ValidateIsFullyPushModelClassDescriptor(const FBuilderContext& Context, const FReplicationStateDescriptor* Descriptor)
 {
-	if (EnumHasAnyFlags(Descriptor->Traits, EReplicationStateTraits::HasPushBasedDirtiness))
+	if (EnumHasAnyFlags(Descriptor->Traits, EReplicationStateTraits::HasFullPushBasedDirtiness))
 	{
 		return;
 	}
 
 	// A class and its descriptors is expected to be validated at most once. We want to report all of the failing descriptors because the user has explicitly requested us to.
-	ensureAlwaysMsgf(false, TEXT("ReplicationStateDescriptor %s for class %s does not have the HasPushBasedDirtiness trait. This prevents the class from being fully push based. See log for additional details."),
+	ensureAlwaysMsgf(false, TEXT("ReplicationStateDescriptor %s for class %s does not have the HasFullPushBasedDirtiness trait. This prevents the class from being fully push based. See log for additional details."),
 		ToCStr(Descriptor->DebugName), *WriteToString<128>(Context.BuildParams.PathName ? Context.BuildParams.PathName->ToView() : TEXTVIEW("UNKNOWN")));
 
 	// Try to figure out the cause of the lack of push based trait
@@ -544,7 +538,7 @@ void FPropertyReplicationStateDescriptorBuilder::ValidateIsFullyPushModelClassDe
 	}
 	else
 	{
-		UE_LOG_DESCRIPTORBUILDER_WARNING(TEXT("ReplicationStateDescriptor %s for class %s does not have the HasPushBasedDirtiness trait. No additional info."),
+		UE_LOG_DESCRIPTORBUILDER_WARNING(TEXT("ReplicationStateDescriptor %s for class %s does not have the HasFullPushBasedDirtiness trait. No additional info."),
 			ToCStr(Descriptor->DebugName), *WriteToString<128>(Context.BuildParams.PathName ? Context.BuildParams.PathName->ToView() : TEXTVIEW("")));
 	}
 }
@@ -3077,7 +3071,8 @@ SIZE_T FReplicationStateDescriptorBuilder::CreateDescriptorsForClass(FResult& Cr
 		BuildParameters.ReplicationSystem = Parameters.ReplicationSystem;
 		BuildParameters.DescriptorType = FPropertyReplicationStateDescriptorBuilder::EDescriptorType::Class;
 		BuildParameters.bIsInitState = EnumHasAnyFlags(MemberProperty.Traits, EMemberPropertyTraits::InitOnly);
-		
+		BuildParameters.bShouldValidateIsFullyPushModel = bShouldValidateIsFullyPushModel;
+
 		// We set this to false for the time being for all replication states
 		BuildParameters.bAllMembersAreReplicated = false;
 

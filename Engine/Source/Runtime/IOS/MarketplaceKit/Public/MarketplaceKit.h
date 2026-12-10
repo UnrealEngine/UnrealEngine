@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -26,9 +27,12 @@ public:
 	virtual void ShutdownModule() override;
 	virtual bool SupportsDynamicReloading() override;
 
-	void GetCurrentTypeAsync(TFunction<void(EMarketplaceType Type, const FString& Name)> Callback);
+	void GetCurrentTypeAsync(TDelegate<void(EMarketplaceType Type, FString Name)> Callback);
 	static void RequestCTTokenAsync(TDelegate<void(bool Success, FString Output)> Callback);
 	static FString GetEligibilityRegionStatic();
+
+	/* Routes through Swift StoreKit.RequestReviewAction in the MarketplaceKitWrapper framework */
+	static void RequestStoreReviewAsync();
 
 	/* Returns the MarketplaceType, and BundleId */
 	void GetCurrentType(EMarketplaceType& OutType, FString& OutName);

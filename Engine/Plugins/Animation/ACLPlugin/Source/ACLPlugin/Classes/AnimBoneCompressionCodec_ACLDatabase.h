@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 #pragma once
 
 // Copyright 2020 Nicholas Frechette. All Rights Reserved.
@@ -11,6 +12,7 @@ THIRD_PARTY_INCLUDES_END
 
 #include "CoreMinimal.h"
 #include "UObject/ObjectMacros.h"
+#include "UObject/WeakObjectPtrTemplates.h"
 #include "AnimationCompressionLibraryDatabase.h"
 #include "AnimBoneCompressionCodec_ACLBase.h"
 #include "AnimBoneCompressionCodec_ACLDatabase.generated.h"
@@ -24,7 +26,7 @@ struct FACLDatabaseCompressedAnimData final : public FACLCompressedAnimDataBase
 	acl::database_context<UEDefaultDatabaseSettings>* DatabaseContext = nullptr;
 
 	/** The codec instance that owns us. */
-	const class UAnimBoneCompressionCodec_ACLDatabase* Codec = nullptr;
+	TWeakObjectPtr<const UAnimBoneCompressionCodec_ACLDatabase> CodecPtr;
 
 	/** The sequence name hash that owns this data. */
 	uint32 SequenceNameHash = 0;
@@ -88,6 +90,14 @@ class UAnimBoneCompressionCodec_ACLDatabase : public UAnimBoneCompressionCodec_A
 	virtual TUniquePtr<ICompressedAnimData> AllocateAnimData() const override;
 	virtual void ByteSwapIn(ICompressedAnimData& AnimData, TArrayView<uint8> CompressedData, FMemoryReader& MemoryStream) const override;
 	virtual void ByteSwapOut(ICompressedAnimData& AnimData, TArrayView<uint8> CompressedData, FMemoryWriter& MemoryStream) const override;
+	virtual bool SupportsPoseFormat(EAnimationPoseFormatType FormatType) const override;
 	virtual void DecompressPose(FAnimSequenceDecompressionContext& DecompContext, const BoneTrackArray& RotationPairs, const BoneTrackArray& TranslationPairs, const BoneTrackArray& ScalePairs, TArrayView<FTransform>& OutAtoms) const override;
+	virtual void DecompressPose(FAnimSequenceDecompressionContext& DecompContext, const UE::Anim::FAnimPoseDecompressionData& DecompressionData) const override;
 	virtual void DecompressBone(FAnimSequenceDecompressionContext& DecompContext, int32 TrackIndex, FTransform& OutAtom) const override;
+
+	// Indirection functions to support multiple output pose formats
+	using DecompressionSettingsType = UEDefaultDBDecompressionSettings;
+	using AnimDataType = FACLDatabaseCompressedAnimData;
+	ACLPLUGIN_API bool InitializeDecompressionContext(const FACLCompressedAnimDataBase& AnimData, acl::decompression_context<DecompressionSettingsType>& ACLContext) const;
+	static ACLPLUGIN_API FDecompressionFun DecompressionFunMap[NUM_ANIMATION_POSE_FORMAT_TYPES];
 };

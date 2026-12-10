@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "UAFAnimNodeWidget.h"
 #include "CoreMinimal.h"
@@ -11,8 +12,9 @@
 #include "Editor/EditorEngine.h"
 #include "Editor.h"
 #include "AnimNode/UAFChooserPlayerNode.h"
-#include "UAF/AnimNodes/IUAFAnimNodeDataHasAsset.h"
-#include "UAFAnimNodeEditor/Public/UAFAnimNodeDataFactory.h"
+#include "AnimNode/AnimNodeResult.h"
+#include "UAF/AnimNodes/IUAFAnimNodeDescHasAsset.h"
+#include "UAFAnimNodeEditor/Public/UAFAnimNodeDescFactory.h"
 
 #define LOCTEXT_NAMESPACE "UAFAnimNodeWidget"
 
@@ -25,13 +27,13 @@ TSharedRef<SWidget> CreateUAFAnimNodeWidget(bool bReadOnly, UObject* Transaction
 {
 	Chooser::FAnimNodeResult*  AnimNodeResult = static_cast<FAnimNodeResult*>(Value);
 
-	const FUAFAnimNodeData* AnimNodeData = AnimNodeResult->NodeData.Get().GetPtr();
+	const FUAFAnimNodeDesc* AnimNodeData = AnimNodeResult->NodeData.Get().GetPtr();
 
 	UObject* Asset = nullptr;
 
 	if (AnimNodeData)
 	{
-		if (const IUAFAnimNodeDataHasAsset* HasAsset = AnimNodeData->GetInterface<IUAFAnimNodeDataHasAsset>())
+		if (const IUAFAnimNodeDescHasAsset* HasAsset = AnimNodeData->FindInterface<IUAFAnimNodeDescHasAsset>())
 		{
 			Asset = HasAsset->GetAsset();
 		}
@@ -54,21 +56,19 @@ TSharedRef<SWidget> CreateUAFAnimNodeWidget(bool bReadOnly, UObject* Transaction
 						return true;
 					 }
 				}
-				if (const UClass* AssetClass = AssetData.GetClass())
-				{
-					if (FUAFAnimNodeDataFactory::IsAssetRegistered(AssetClass))
-					{
-						return false;
-					}
-				}
-				return true;
+
+				// The asset becomes the base of a node list, which gets no input pose, so an asset that makes a
+				// modifier would wrap nothing
+				FUAFAnimNodeDataFactory::FAssetFilterContext FilterContext;
+				FilterContext.bAllowModifiers = false;
+				return !FUAFAnimNodeDataFactory::IsAssetAllowed(AssetData, FilterContext);
 			}
 			)
 		.ObjectPath_Lambda([AnimNodeResult]()
 			{
-				if (const FUAFAnimNodeData* AnimNodeData = AnimNodeResult->NodeData.Get().GetPtr())
+				if (const FUAFAnimNodeDesc* AnimNodeData = AnimNodeResult->NodeData.Get().GetPtr())
 				{
-					if (const IUAFAnimNodeDataHasAsset* HasAsset = AnimNodeData->GetInterface<IUAFAnimNodeDataHasAsset>())
+					if (const IUAFAnimNodeDescHasAsset* HasAsset = AnimNodeData->FindInterface<IUAFAnimNodeDescHasAsset>())
 					{
 						if (UObject* Asset = HasAsset->GetAsset())
 						{
@@ -81,19 +81,33 @@ TSharedRef<SWidget> CreateUAFAnimNodeWidget(bool bReadOnly, UObject* Transaction
 		.bOnlyRecognizeOnDragEnter(true)
 		.OnObjectChanged_Lambda([TransactionObject, AnimNodeResult, ValueChanged](const FAssetData& AssetData)
 		{
+			// The factory checks the loaded asset against the base slot again, because the asset registry data that
+			// the picker filters on can be out of date. A refused asset leaves the base as it was
+			TInstancedStruct<FUAFAnimNodeDesc> NewBase;
+			if (AssetData.IsValid())
+			{
+				// An asset that fails to load changes nothing. Only an invalid asset, the Clear entry, empties the base
+				UObject* Asset = AssetData.GetAsset();
+				if (Asset == nullptr)
+				{
+					return;
+				}
+
+				FUAFAnimNodeDataFactory::FAssetFilterContext FilterContext;
+				FilterContext.bAllowModifiers = false;
+
+				NewBase = FUAFAnimNodeDataFactory::CreateUAFAnimNodeDataFromObjectForSlot(Asset, FilterContext);
+				if (!NewBase.IsValid())
+				{
+					FUAFAnimNodeDataFactory::SpawnAssetRefusedNotification(Asset, FilterContext);
+					return;
+				}
+			}
+
 			const FScopedTransaction Transaction(LOCTEXT("Edit Asset", "Edit Asset"));
 			TransactionObject->Modify(true);
-			UObject* Asset = AssetData.GetAsset();
-			
-			if (Asset)
-			{
-				AnimNodeResult->NodeData.SetBase(FUAFAnimNodeDataFactory::CreateUAFAnimNodeDataFromObject(Asset));
-			}
-			else
-			{
-				AnimNodeResult->NodeData.SetBase(TInstancedStruct<FUAFAnimNodeData>());
-			}
-				
+			AnimNodeResult->NodeData.SetBase(NewBase);
+
 			ValueChanged.ExecuteIfBound();
 			TransactionObject->PostEditChange();
 	});

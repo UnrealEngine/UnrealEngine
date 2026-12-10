@@ -1,4 +1,21 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
+
+/**
+ * Energy terms:
+ *   R78 - Conformality + Orthogonality ([1] Tarini eq. 7, 8). Linear, solved via Cholesky.
+ *   R9  - Area preservation ([1] Tarini eq. 9). Biquadratic, solved via pre-conditioned GD.
+ *   R10 - Injectivity barrier ([2] Garanzha eq. 2). Log-barrier ([3] Boyd & Vandenberghe sl. 10) or hard constraint on regularized determinant.
+ *
+ * References:
+ *   [1] Marco Tarini. 2016. Volume-encoded UV-maps. ACM Trans.
+ *       https://doi.org/10.1145/2897824.2925898
+ *   [2] Vladimir Garanzha, Igor Kaporin, Liudmila Kudryavtseva, Francois Protais, Nicolas Ray, Dmitry Sokolov. 2021.
+ *       Foldover-free maps in 50 lines of code. ArXiv.
+ *       https://doi.org/10.48550/arXiv.2102.03069
+ *   [3] Stephen Boyd, Lieven Vandenberghe. Convex Optimization. Logarithmic barrier and central path.
+ *       https://web.stanford.edu/class/ee364a/lectures/barrier.pdf (sl. 10)
+ */
 
 #include "VEUVSolver.h"
 #include "VEUVCharting.h"

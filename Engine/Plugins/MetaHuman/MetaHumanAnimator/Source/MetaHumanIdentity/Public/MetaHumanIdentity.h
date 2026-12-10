@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -6,6 +7,7 @@
 #include "EditorFramework/ThumbnailInfo.h"
 #include "Templates/SharedPointer.h"
 #include "Misc/FrameTime.h"
+#include "MetaHumanIdentityAutoRigTypes.h"
 #include "MetaHumanIdentityErrorCode.h"
 #include "MetaHumanIdentityParts.h"
 #include "CameraCalibration.h"
@@ -89,6 +91,13 @@ public:
 	// Delegate called when the pipeline finishes running (used by toolkit)
 	FOnAutoRigServiceFinishedDelegate OnAutoRigServiceFinishedDelegate;
 
+	DECLARE_MULTICAST_DELEGATE_FiveParams(FOnFrameTrackingFinishedDelegate, class UMetaHumanIdentityPromotedFrame* /*InPromotedFrame*/, bool /*bInSucceeded*/,
+		const FString& /*InErrorMessage*/, const FText& /*InDiagnosticsWarning*/, bool /*bInDepthDiagnosticsUnavailable*/);
+
+	// Delegate called when frame tracking finishes, with its outcome: whether it succeeded and the pipeline's error message if
+	// not, the diagnostics warning if the depth checks found an issue, and whether the depth checks could not run (used by toolkit)
+	FOnFrameTrackingFinishedDelegate OnFrameTrackingFinishedDelegate;
+
 	/** Looks for a Part of the given class in the array of parts. Returns nullptr if no Part was found */
 	UFUNCTION(BlueprintCallable, Category = "MetaHuman|Parts")
 	METAHUMANIDENTITY_API class UMetaHumanIdentityPart* FindPartOfClass(TSubclassOf<class UMetaHumanIdentityPart> InPartClass) const;
@@ -152,7 +161,10 @@ public:
 	METAHUMANIDENTITY_API bool IsAutoRiggingInProgress();
 
 	UFUNCTION(BlueprintCallable, Category = "MetaHuman|AutoRigging")
-	METAHUMANIDENTITY_API void CreateDNAForIdentity(bool bInLogOnly);
+	METAHUMANIDENTITY_API void CreateDNAForIdentity(
+		bool bInLogOnly,
+		EMetaHumanAutoRigType RigType = EMetaHumanAutoRigType::JointsOnly,
+		bool bRefineExpressions = false);
 
 	UFUNCTION(BlueprintCallable, Category = "MetaHuman|Diagnostics")
 	METAHUMANIDENTITY_API bool DiagnosticsIndicatesProcessingIssue(FText& OutDiagnosticsWarningMessage) const;
@@ -204,6 +216,8 @@ private:
 		UMetaHumanIdentityPromotedFrame* InPromotedFrame, bool bInShowProgress, bool bInSkipDiagnostics);
 
 	METAHUMANIDENTITY_API void AutoRigProgressEnd(bool bSuccess) const;
+
+	METAHUMANIDENTITY_API void BroadcastAutoRigServiceFinished(bool bSuccess);
 
 	METAHUMANIDENTITY_API void AutoRigSolveFinished(bool bSuccess, bool bInLogOnly);
 

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Components/SplineMeshComponent.h"
 #include "BodySetupEnums.h"
@@ -135,10 +136,6 @@ void FSplineMeshVertexFactoryShaderParameters::GetElementShaderBindings(
 	FVertexInputStreamArray& VertexStreams
 ) const
 {
-	const EShaderPlatform ShaderPlatform = Scene ?
-		Scene->GetShaderPlatform() :
-		(View ? View->GetShaderPlatform() : GetFeatureLevelShaderPlatform(FeatureLevel));
-	const bool bUseGPUScene = UseGPUScene(ShaderPlatform);
 	const auto* LocalVertexFactory = static_cast<const FLocalVertexFactory*>(VertexFactory);
 	
 	if (BatchElement.bUserDataIsColorVertexBuffer)
@@ -152,19 +149,15 @@ void FSplineMeshVertexFactoryShaderParameters::GetElementShaderBindings(
 		}
 	}
 	
-	if (bUseGPUScene)
-	{
-		FRHIUniformBuffer* VertexFactoryUniformBuffer = static_cast<FRHIUniformBuffer*>(BatchElement.VertexFactoryUserData);
-
-		ShaderBindings.Add(Shader->GetUniformBufferParameter<FLocalVertexFactoryUniformShaderParameters>(), VertexFactoryUniformBuffer != nullptr ? VertexFactoryUniformBuffer : LocalVertexFactory->GetUniformBuffer());
-	}
+	FRHIUniformBuffer* VertexFactoryUniformBuffer = static_cast<FRHIUniformBuffer*>(BatchElement.VertexFactoryUserData);
+	ShaderBindings.Add(Shader->GetUniformBufferParameter<FLocalVertexFactoryUniformShaderParameters>(), VertexFactoryUniformBuffer != nullptr ? VertexFactoryUniformBuffer : LocalVertexFactory->GetUniformBuffer());
 
 	if (BatchElement.LooseParametersUniformBuffer)
 	{
 		ShaderBindings.Add(Shader->GetUniformBufferParameter<FSplineMeshVFPrimitiveShaderParameters>(), BatchElement.LooseParametersUniformBuffer);
 	}
 
-	}
+}
 
 //////////////////////////////////////////////////////////////////////////
 // SplineMeshVertexFactory
@@ -181,7 +174,7 @@ IMPLEMENT_VERTEX_FACTORY_TYPE(FSplineMeshVertexFactory, "/Engine/Private/LocalVe
 	| EVertexFactoryFlags::SupportsDynamicLighting
 	| EVertexFactoryFlags::SupportsPrecisePrevWorldPos
 	| EVertexFactoryFlags::SupportsPositionOnly
-	| EVertexFactoryFlags::SupportsPrimitiveIdStream
+	| EVertexFactoryFlags::SupportsGPUScene
 	| EVertexFactoryFlags::SupportsPSOPrecaching
 	| EVertexFactoryFlags::SupportsRayTracing
 	| EVertexFactoryFlags::SupportsRayTracingDynamicGeometry

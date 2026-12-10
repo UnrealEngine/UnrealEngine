@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 	Brush.cpp: Brush Actor implementation
@@ -387,13 +388,18 @@ void ABrush::PostLoad()
 			{
 				if(!Poly.Normal.Equals(Normal))
 				{
-					UE_LOGF(LogBrush, Log, "%ls had invalid poly normals which have been fixed. Resave the level '%ls' to remove this warning.", *Brush->GetName(), *GetLevel()->GetOuter()->GetName());
+					// GetLevel() can be null for a brush with no ULevel in its outer chain; the ensure reports which one
+					ULevel* Level = GetLevel();
+					ensureMsgf(Level, TEXT("%s has no owning level (outer class %s, flags 0x%08x, template %d)"),
+						*GetFullName(nullptr, EObjectFullNameFlags::IncludeClassPackage),
+						*GetNameSafe(GetOuter() ? GetOuter()->GetClass() : nullptr), static_cast<uint32>(GetFlags()), IsTemplate() ? 1 : 0);
+
+					UE_LOGF(LogBrush, Log, "%ls had invalid poly normals which have been fixed. Resave the level '%ls' to remove this warning.",
+						*Brush->GetName(), *GetNameSafe(GetOutermostObject()));
 					if(IsStaticBrush())
 					{
-						UE_LOGF(LogBrush, Log, "%ls had invalid poly normals which have been fixed. Resave the level '%ls' to remove this warning.", *Brush->GetName(), *GetLevel()->GetOuter()->GetName());
-
 						// Flag BSP as needing rebuild
-						SetNeedRebuild(GetLevel());
+						SetNeedRebuild(Level);
 					}
 				}
 			}

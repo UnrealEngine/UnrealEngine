@@ -1,15 +1,28 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
+using System.Threading;
+using System.Threading.Tasks;
+using Microsoft.Extensions.Logging;
 using Microsoft.Win32.SafeHandles;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 
 namespace EpicGames.Core.Tests
 {
+	sealed class CapturingLogger : ILogger
+	{
+		public List<(LogLevel Level, string Message)> Entries { get; } = [];
+		public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+		public bool IsEnabled(LogLevel logLevel) => true;
+		public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
+			=> Entries.Add((logLevel, formatter(state, exception)));
+	}
+
 	[TestClass]
 	public class FileUtilsTest
 	{
@@ -121,15 +134,23 @@ namespace EpicGames.Core.Tests
 			string tempFile = Path.Join(subDir, "locked_file.txt");
 			File.WriteAllText(tempFile, "test content");
 
-			using FileStream lockedStream = new(tempFile, FileMode.Open, FileAccess.Read, FileShare.None);
-			WrappedFileOrDirectoryException ex = Assert.ThrowsExactly<WrappedFileOrDirectoryException>(() => FileUtils.ForceDeleteDirectory(subDir));
+			FileUtils.s_retryDelaysOverride.Value = [1, 1, 1, 1];
+			try
+			{
+				using FileStream lockedStream = new(tempFile, FileMode.Open, FileAccess.Read, FileShare.None);
+				WrappedFileOrDirectoryException ex = Assert.ThrowsExactly<WrappedFileOrDirectoryException>(() => FileUtils.ForceDeleteDirectory(subDir));
 
-			// Verify the exception includes process ID, image path, and command line of the locking process
-			string msg = ex.Message;
-			StringAssert.Contains(msg, "locked_file.txt", StringComparison.Ordinal);
-			StringAssert.Contains(msg, "Processes with open handles", StringComparison.Ordinal);
-			StringAssert.Contains(msg, $"{Environment.ProcessId}: ", StringComparison.Ordinal);
-			StringAssert.Contains(msg, "Command line:", StringComparison.Ordinal);
+				// Verify the exception includes process ID, image path, and command line of the locking process
+				string msg = ex.Message;
+				Assert.Contains("locked_file.txt", msg, StringComparison.Ordinal);
+				Assert.Contains("Processes with open handles", msg, StringComparison.Ordinal);
+				Assert.Contains($"{Environment.ProcessId}: ", msg, StringComparison.Ordinal);
+				Assert.Contains("Command line:", msg, StringComparison.Ordinal);
+			}
+			finally
+			{
+				FileUtils.s_retryDelaysOverride.Value = null;
+			}
 		}
 
 		[TestMethod]
@@ -164,13 +185,21 @@ namespace EpicGames.Core.Tests
 			string filePath = Path.Join(_tempDir.FullName, "locked.txt");
 			File.WriteAllText(filePath, "content");
 
-			using FileStream lockedStream = new(filePath, FileMode.Open, FileAccess.Read, FileShare.None);
-			WrappedFileOrDirectoryException ex = Assert.ThrowsExactly<WrappedFileOrDirectoryException>(() => FileUtils.ForceDeleteFileWin32(filePath));
+			FileUtils.s_retryDelaysOverride.Value = [1, 1, 1, 1];
+			try
+			{
+				using FileStream lockedStream = new(filePath, FileMode.Open, FileAccess.Read, FileShare.None);
+				WrappedFileOrDirectoryException ex = Assert.ThrowsExactly<WrappedFileOrDirectoryException>(() => FileUtils.ForceDeleteFileWin32(filePath));
 
-			string msg = ex.Message;
-			StringAssert.Contains(msg, "locked.txt", StringComparison.Ordinal);
-			StringAssert.Contains(msg, "Processes with open handles", StringComparison.Ordinal);
-			StringAssert.Contains(msg, $"{Environment.ProcessId}: ", StringComparison.Ordinal);
+				string msg = ex.Message;
+				Assert.Contains("locked.txt", msg, StringComparison.Ordinal);
+				Assert.Contains("Processes with open handles", msg, StringComparison.Ordinal);
+				Assert.Contains($"{Environment.ProcessId}: ", msg, StringComparison.Ordinal);
+			}
+			finally
+			{
+				FileUtils.s_retryDelaysOverride.Value = null;
+			}
 		}
 
 		[DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
@@ -225,6 +254,187 @@ namespace EpicGames.Core.Tests
 
 			WrappedFileOrDirectoryException ex = Assert.ThrowsExactly<WrappedFileOrDirectoryException>(() => FileUtils.ForceDeleteDirectory(subDir));
 			AssertDiagnosticInfo(ex.Message);
+		}
+
+		[TestMethod]
+		public void ForceDeleteFileWin32_PrefixedPath_LockedFile_GathersLockInfo()
+		{
+			// \\?\-prefixed paths strip the prefix before calling RmRegisterResources so lock info populates.
+			string filePath = Path.Join(_tempDir.FullName, "prefixed_locked.txt");
+			File.WriteAllText(filePath, "x");
+			string prefixed = @"\\?\" + filePath;
+
+			FileUtils.s_retryDelaysOverride.Value = [1, 1, 1, 1];
+			try
+			{
+				using FileStream _ = new(filePath, FileMode.Open, FileAccess.Read, FileShare.None);
+				WrappedFileOrDirectoryException ex = Assert.ThrowsExactly<WrappedFileOrDirectoryException>(
+					() => FileUtils.ForceDeleteFileWin32(prefixed));
+
+				Assert.Contains("Processes with open handles", ex.Message, StringComparison.Ordinal);
+				Assert.Contains($"{Environment.ProcessId}: ", ex.Message, StringComparison.Ordinal);
+			}
+			finally
+			{
+				FileUtils.s_retryDelaysOverride.Value = null;
+			}
+		}
+
+		[TestMethod]
+		public void ForceDeleteFileWin32_TransientLock_RetriesThenDeletes()
+		{
+			string filePath = Path.Join(_tempDir.FullName, "transient.txt");
+			File.WriteAllText(filePath, "x");
+
+			using ManualResetEventSlim acquired = new(false);
+			using ManualResetEventSlim release = new(false);
+
+			Task locker = Task.Run(() =>
+			{
+				using FileStream fs = new(filePath, FileMode.Open, FileAccess.Read, FileShare.None);
+				acquired.Set();
+				release.Wait();
+			});
+			Assert.IsTrue(acquired.Wait(TimeSpan.FromSeconds(30)));
+
+			int retryCount = 0;
+			FileUtils.s_retryDelaysOverride.Value = [1, 1, 1, 1];
+			FileUtils.s_betweenRetriesHook.Value = () =>
+			{
+				if (Interlocked.Increment(ref retryCount) == 1)
+				{
+					release.Set();
+					locker.Wait(TimeSpan.FromSeconds(30));
+				}
+			};
+			try
+			{
+				FileUtils.ForceDeleteFileWin32(filePath);
+				Assert.IsFalse(File.Exists(filePath));
+				Assert.IsGreaterThanOrEqualTo(1, retryCount);
+			}
+			finally
+			{
+				FileUtils.s_retryDelaysOverride.Value = null;
+				FileUtils.s_betweenRetriesHook.Value = null;
+			}
+		}
+
+		[TestMethod]
+		public void TryPosixDeleteFileWin32_NormalFile_Unlinks()
+		{
+			string filePath = Path.Join(_tempDir.FullName, "posix_normal.txt");
+			File.WriteAllText(filePath, "content");
+
+			bool result = FileUtils.TryPosixDeleteFileWin32(filePath, out int errorCode);
+
+			Assert.IsTrue(result, $"POSIX-delete returned false with error {errorCode}");
+			Assert.AreEqual(0, errorCode);
+			Assert.IsFalse(File.Exists(filePath));
+		}
+
+		[TestMethod]
+		public void ForceDeleteFileWin32_PosixFallback_AlsoFails_AnnotatesThrow()
+		{
+			string filePath = Path.Join(_tempDir.FullName, "posix_failure.txt");
+			File.WriteAllText(filePath, "x");
+
+			FileUtils.s_retryDelaysOverride.Value = [1, 1, 1, 1];
+			try
+			{
+				using FileStream _ = new(filePath, FileMode.Open, FileAccess.Read, FileShare.None);
+				WrappedFileOrDirectoryException ex = Assert.ThrowsExactly<WrappedFileOrDirectoryException>(
+					() => FileUtils.ForceDeleteFileWin32(filePath, usePosixFallback: true));
+
+				StringAssert.Contains(ex.Message, "POSIX-delete fallback attempted; failed with error", StringComparison.Ordinal);
+			}
+			finally
+			{
+				FileUtils.s_retryDelaysOverride.Value = null;
+			}
+		}
+
+		[TestMethod]
+		public void ForceDeleteFileWin32_NoPosixFallback_NoAnnotation()
+		{
+			string filePath = Path.Join(_tempDir.FullName, "no_posix_annotation.txt");
+			File.WriteAllText(filePath, "x");
+
+			FileUtils.s_retryDelaysOverride.Value = [1, 1, 1, 1];
+			try
+			{
+				using FileStream _ = new(filePath, FileMode.Open, FileAccess.Read, FileShare.None);
+				WrappedFileOrDirectoryException ex = Assert.ThrowsExactly<WrappedFileOrDirectoryException>(
+					() => FileUtils.ForceDeleteFileWin32(filePath, usePosixFallback: false));
+
+				Assert.IsFalse(ex.Message.Contains("POSIX-delete fallback attempted", StringComparison.Ordinal),
+					$"Default usePosixFallback=false should not invoke POSIX path. Message was: {ex.Message}");
+			}
+			finally
+			{
+				FileUtils.s_retryDelaysOverride.Value = null;
+			}
+		}
+
+		[TestMethod]
+		public void ForceDeleteFileWin32_LockedFile_MessageIncludesAttributesAndSize()
+		{
+			string filePath = Path.Join(_tempDir.FullName, "telemetry.txt");
+			File.WriteAllBytes(filePath, new byte[12345]);
+
+			FileUtils.s_retryDelaysOverride.Value = [1, 1, 1, 1];
+			try
+			{
+				using FileStream _ = new(filePath, FileMode.Open, FileAccess.Read, FileShare.None);
+				WrappedFileOrDirectoryException ex = Assert.ThrowsExactly<WrappedFileOrDirectoryException>(
+					() => FileUtils.ForceDeleteFileWin32(filePath));
+
+				Assert.Contains("Attributes: 0x", ex.Message, StringComparison.Ordinal);
+				Assert.Contains("Size: 12345", ex.Message, StringComparison.Ordinal);
+				Assert.Contains("LastWrite: ", ex.Message, StringComparison.Ordinal);
+				Assert.Contains("ReparsePoint: False", ex.Message, StringComparison.Ordinal);
+			}
+			finally
+			{
+				FileUtils.s_retryDelaysOverride.Value = null;
+			}
+		}
+
+		[TestMethod]
+		public void ForceDeleteDirectory_LockedFileInside_ThreadsPosixFallbackAndLogger()
+		{
+			string subDir = Path.Join(_tempDir.FullName, "DirWithLockedFile");
+			Directory.CreateDirectory(subDir);
+			string filePath = Path.Combine(subDir, "locked_inside.txt");
+			File.WriteAllText(filePath, "x");
+
+			FileUtils.s_retryDelaysOverride.Value = [1, 1, 1, 1];
+			try
+			{
+				using FileStream _ = new(filePath, FileMode.Open, FileAccess.Read, FileShare.None);
+
+				CapturingLogger logger = new();
+				WrappedFileOrDirectoryException ex = Assert.ThrowsExactly<WrappedFileOrDirectoryException>(
+					() => FileUtils.ForceDeleteDirectory(subDir, usePosixFallback: true, logger: logger));
+
+				// usePosixFallback reached ForceDeleteFileWin32 - if the flag was dropped during
+				// recursion the throw message would lack this annotation.
+				Assert.Contains("POSIX-delete fallback attempted; failed with error", ex.Message, StringComparison.Ordinal);
+
+				// Logger was wired through but never invoked: POSIX-delete also failed
+				// (FileShare.None denies the DELETE-access open), so no warning was emitted.
+				// An empty Entries here distinguishes "logger threaded but POSIX failed" from
+				// "logger was lost during recursion".
+				Assert.IsEmpty(logger.Entries);
+
+				// File and directory both remain because no delete path succeeded.
+				Assert.IsTrue(File.Exists(filePath));
+				Assert.IsTrue(Directory.Exists(subDir));
+			}
+			finally
+			{
+				FileUtils.s_retryDelaysOverride.Value = null;
+			}
 		}
 
 		[TestMethod]

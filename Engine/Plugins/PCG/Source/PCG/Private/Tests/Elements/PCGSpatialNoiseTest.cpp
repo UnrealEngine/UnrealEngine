@@ -1,10 +1,27 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Tests/PCGTestsCommon.h"
 
 #include "PCGContext.h"
 #include "Data/PCGPointData.h"
 #include "Elements/PCGSpatialNoise.h"
+
+#include "Components/BoxComponent.h"
+#include "GameFramework/Actor.h"
+
+namespace PCGSpatialNoiseTest
+{
+	// Tiling derives its domain from the source actor's local bounds; a bare test actor has none, which disables tiling.
+	void AddTestActorBounds(PCGTestsCommon::FTestData& TestData, const FVector& Extent)
+	{
+		UBoxComponent* BoundsComponent = NewObject<UBoxComponent>(TestData.TestActor, FName(TEXT("TestBounds")), RF_Transient);
+		BoundsComponent->SetBoxExtent(Extent);
+		BoundsComponent->SetupAttachment(TestData.TestActor->GetRootComponent());
+		TestData.TestActor->AddInstanceComponent(BoundsComponent);
+		BoundsComponent->RegisterComponent();
+	}
+}
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPCGSpatialNoise_CalcLocalCoordinates2D, "Plugins.PCG.Noise.CalcLocalCoordinates2D", EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
 
@@ -245,6 +262,9 @@ bool FPCGSpatialNoise_TilingPerlin2D::RunTest(const FString& Parameters)
 	Settings->bTiling = true;
 	Settings->ValueTarget.SetAttributeName(TEXT("Noise"));
 
+	// Extent matches CreateRandomPointData's unit-sphere locations so points span the tiling domain.
+	PCGSpatialNoiseTest::AddTestActorBounds(TestData, FVector(1.0));
+
 	FPCGElementPtr TestElement = TestData.Settings->GetElement();
 
 	{
@@ -283,6 +303,9 @@ bool FPCGSpatialNoise_TilingVoronoi2D::RunTest(const FString& Parameters)
 	Settings->bTiling = true;
 	Settings->ValueTarget.SetAttributeName(TEXT("Distance"));
 	Settings->VoronoiCellIDTarget.SetAttributeName(TEXT("CellID"));
+
+	// Extent matches CreateRandomPointData's unit-sphere locations so points span the tiling domain.
+	PCGSpatialNoiseTest::AddTestActorBounds(TestData, FVector(1.0));
 
 	FPCGElementPtr TestElement = TestData.Settings->GetElement();
 

@@ -1,6 +1,8 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "ToolableTimelineKeySelection.h"
+#include "Channels/MovieSceneChannel.h"
 #include "CurveEditor.h"
 #include "CurveEditorSelection.h"
 #include "ISequencer.h"
@@ -92,6 +94,80 @@ TSet<FSequencerSelectedKey> BuildSelectedKeysFromCurveEditorSelection(const TMap
 	return OutKeys;
 }
 
+TSet<FSequencerSelectedKey> RemapSelectedKeysToCachedChannels(const FToolableTimeline& InTimeline
+	, const TSet<FSequencerSelectedKey>& InSelectedKeys)
+{
+	if (InSelectedKeys.IsEmpty())
+	{
+		return {};
+	}
+
+	const TSet<TWeakViewModelPtr<FChannelModel>>& WeakChannelModels = InTimeline.GetChannelModels();
+
+	TSet<TSharedPtr<FChannelModel>> CachedChannelModels;
+	CachedChannelModels.Reserve(WeakChannelModels.Num());
+
+	TMap<UMovieSceneSection*, TArray<TSharedPtr<FChannelModel>>> SectionToChannelModels;
+
+	for (const TWeakViewModelPtr<FChannelModel>& WeakChannelModel : WeakChannelModels)
+	{
+		const TSharedPtr<FChannelModel> ChannelModel = WeakChannelModel.Pin();
+		if (!ChannelModel.IsValid())
+		{
+			continue;
+		}
+
+		CachedChannelModels.Add(ChannelModel);
+
+		if (UMovieSceneSection* const Section = ChannelModel->GetSection())
+		{
+			SectionToChannelModels.FindOrAdd(Section).Add(ChannelModel);
+		}
+	}
+
+	TSet<FSequencerSelectedKey> OutKeys;
+	OutKeys.Reserve(InSelectedKeys.Num());
+
+	TArray<FKeyHandle> ChannelHandlesScratch;
+
+	for (const FSequencerSelectedKey& SelectedKey : InSelectedKeys)
+	{
+		if (CachedChannelModels.Contains(SelectedKey.WeakChannel.Pin()))
+		{
+			OutKeys.Add(SelectedKey);
+			continue;
+		}
+
+		// A rebuild can replace a key's channel model while its section and key handle live on, so find
+		// the rebuilt model through them. A key handle belongs to exactly one channel.
+		const TArray<TSharedPtr<FChannelModel>>* const SectionChannelModels = SectionToChannelModels.Find(SelectedKey.Section);
+		if (!SectionChannelModels)
+		{
+			continue;
+		}
+
+		for (const TSharedPtr<FChannelModel>& ChannelModel : *SectionChannelModels)
+		{
+			FMovieSceneChannel* const Channel = ChannelModel->GetChannel();
+			if (!Channel)
+			{
+				continue;
+			}
+
+			ChannelHandlesScratch.Reset();
+			Channel->GetKeys(TRange<FFrameNumber>::All(), /*OutKeyTimes=*/nullptr, &ChannelHandlesScratch);
+
+			if (ChannelHandlesScratch.Contains(SelectedKey.KeyHandle))
+			{
+				OutKeys.Add(FSequencerSelectedKey(*SelectedKey.Section, ChannelModel, SelectedKey.KeyHandle));
+				break;
+			}
+		}
+	}
+
+	return OutKeys;
+}
+
 bool FToolableTimelineKeySelection::AreSelectedKeySetsEqual(const TSet<FSequencerSelectedKey>& InA, const TSet<FSequencerSelectedKey>& InB)
 {
 	return InA.Num() == InB.Num() && InA.Includes(InB);
@@ -171,6 +247,9 @@ void FToolableTimelineKeySelection::HandleSequencerKeySelectionChanged()
 
 	TGuardValue<bool> Guard(bSyncDisabled, true);
 
+	// The channel cache has not rebuilt for this selection yet, so filtering here would drop the keys
+	// the pending recache is about to bring in. Mirror the whole set and let ReconcileSelectedKeys
+	// filter it once the cache is current
 	const TSet<FSequencerSelectedKey> NewSelectedKeys = BuildSelectedKeysFromSequencer();
 
 	if (AreSelectedKeySetsEqual(NewSelectedKeys, SelectedKeys))
@@ -205,15 +284,15 @@ void FToolableTimelineKeySelection::HandleCurveEditorKeySelectionChanged()
 
 	TGuardValue<bool> Guard(bSyncDisabled, true);
 
-	if (!ApplySelectedKeysFromCurveEditor(BuildSelectedKeysFromCurveEditor()))
+	if (!ApplySelectedKeys(BuildSelectedKeysFromCurveEditor()))
 	{
 		return;
 	}
 
-	SyncKeySelectionToSequencer();
+	ClearSequencerKeySelection();
 }
 
-bool FToolableTimelineKeySelection::ApplySelectedKeysFromCurveEditor(const TSet<FSequencerSelectedKey>& InSelectedKeys)
+bool FToolableTimelineKeySelection::ApplySelectedKeys(const TSet<FSequencerSelectedKey>& InSelectedKeys)
 {
 	const bool bSelectedChanged = !AreSelectedKeySetsEqual(SelectedKeys, InSelectedKeys);
 	const bool bHoveredChanged = !HoveredKeys.IsEmpty();
@@ -246,18 +325,7 @@ TSet<FSequencerSelectedKey> FToolableTimelineKeySelection::BuildSelectedKeysFrom
 	const FKeySelection& SequencerKeySelection = Sequencer->GetSelection().KeySelection;
 
 	OutKeys.Reserve(SequencerKeySelection.Num());
-
-	for (const FKeyHandle KeyHandle : SequencerKeySelection)
-	{
-		if (const TViewModelPtr<FChannelModel> KeyModel = SequencerKeySelection.GetModelForKey(KeyHandle))
-		{
-			FSequencerSelectedKey SelectedKey;
-			SelectedKey.WeakChannel = KeyModel;
-			SelectedKey.Section = KeyModel->GetSection();
-			SelectedKey.KeyHandle = KeyHandle;
-			OutKeys.Add(SelectedKey);
-		}
-	}
+	FSequencerSelectedKey::AppendKeySelection(OutKeys, SequencerKeySelection);
 
 	return OutKeys;
 }
@@ -660,18 +728,46 @@ bool FToolableTimelineKeySelection::SelectKeysUnderMouse(const FMouseInputData& 
 	return SelectKeys(KeysUnderMouse, bInAddToSelection);
 }
 
-bool FToolableTimelineKeySelection::RefreshSelectedKeysFromCurveEditor()
+bool FToolableTimelineKeySelection::ReconcileSelectedKeys(const TSet<FSequencerSelectedKey>& InPreviousSelectedKeys)
 {
 	if (!IsSimpleView())
 	{
 		return false;
 	}
 
-	const TSet<FSequencerSelectedKey> CurveEditorSelectedKeys = BuildSelectedKeysFromCurveEditor();
-	return ApplySelectedKeysFromCurveEditor(CurveEditorSelectedKeys);
+	// Sequencer's key selection is not mirrored while the full view is active, so on the way into simple
+	// view it holds the newest copy and wins over the mirrored set
+	TSet<FSequencerSelectedKey> ReconciledKeys = RemapSelectedKeysToCachedChannels(Timeline, BuildSelectedKeysFromSequencer());
+
+	// Sequencer's selection commands write straight to its global FKeySelection, and its change
+	// broadcast forbids mutating that selection from inside a handler, so the mirrored set can only be
+	// reconciled against the rendered channels and Sequencer's copy only emptied here, against a current cache
+	if (ReconciledKeys.IsEmpty())
+	{
+		ReconciledKeys = RemapSelectedKeysToCachedChannels(Timeline, InPreviousSelectedKeys);
+	}
+
+	// The Curve Editor keeps its own selection across the rebuild, so it is the last source left
+	const bool bReconciledFromCurveEditor = ReconciledKeys.IsEmpty();
+	if (bReconciledFromCurveEditor)
+	{
+		ReconciledKeys = BuildSelectedKeysFromCurveEditor();
+	}
+
+	const bool bChanged = ApplySelectedKeys(ReconciledKeys);
+
+	ClearSequencerKeySelection();
+
+	// The Curve Editor already holds the keys it sourced, so only push back what it has never seen
+	if (!bReconciledFromCurveEditor)
+	{
+		SyncKeySelectionToCurveEditor();
+	}
+
+	return bChanged;
 }
 
-void FToolableTimelineKeySelection::SyncKeySelectionToSequencer()
+void FToolableTimelineKeySelection::ClearSequencerKeySelection()
 {
 	if (!IsSimpleView())
 	{
@@ -686,7 +782,16 @@ void FToolableTimelineKeySelection::SyncKeySelectionToSequencer()
 		return;
 	}
 
-	FKeySelection& KeySelection = Sequencer->GetSelection().KeySelection;
+	FSequencerSelection& SequencerSelection = Sequencer->GetSelection();
+
+	// FSequencerCoreSelection::BroadcastSelectionChanged ensures against a selection set changing while
+	// its own event is being delivered, so leave Sequencer's copy alone and let the next recache empty it
+	if (SequencerSelection.IsTriggeringSelectionChangedEvents())
+	{
+		return;
+	}
+
+	FKeySelection& KeySelection = SequencerSelection.KeySelection;
 
 	// Simple view maintains its own cache-driven key selection. Exporting that selection into
 	// Sequencer's global FKeySelection causes SequencerSelection to prune outliner selection down
@@ -695,7 +800,10 @@ void FToolableTimelineKeySelection::SyncKeySelectionToSequencer()
 	// empty here and let simple view + Curve Editor remain the authority for local key selection.
 	if (KeySelection.Num() > 0)
 	{
-		const FSelectionEventSuppressor SuppressEvents(&Sequencer->GetSelection());
+		// The clear mirrors simple view's key-selection policy rather than a user change, so it must
+		// not forget saved selection waiting on the post-undo rebuild
+		const FSequencerSelection::FScopedSelectionMirror MirrorScope(SequencerSelection);
+		const FSelectionEventSuppressor SuppressEvents(&SequencerSelection);
 		KeySelection.Empty();
 	}
 }
@@ -781,7 +889,7 @@ void FToolableTimelineKeySelection::SyncSelectionToSequencerAndCurveEditor()
 
 	TGuardValue<bool> Guard(bSyncDisabled, true);
 
-	SyncKeySelectionToSequencer();
+	ClearSequencerKeySelection();
 	SyncKeySelectionToCurveEditor();
 }
 

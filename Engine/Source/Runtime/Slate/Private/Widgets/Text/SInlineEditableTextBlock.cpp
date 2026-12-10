@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Widgets/Text/SInlineEditableTextBlock.h"
 #include "Framework/Application/SlateApplication.h"
@@ -182,6 +183,7 @@ void SInlineEditableTextBlock::EnterEditingMode()
 				[
 					ActiveTextBox.ToSharedRef()
 				];
+			ActiveTextBox->SlatePrepass();
 
 			WidgetToFocus = FSlateApplication::Get().GetKeyboardFocusedWidget();
 			FSlateApplication::Get().SetKeyboardFocus(ActiveTextBox, EFocusCause::SetDirectly);

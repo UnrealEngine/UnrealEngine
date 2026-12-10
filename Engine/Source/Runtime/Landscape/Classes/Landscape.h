@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -329,6 +330,7 @@ public:
 	//~ End UObject Interface
 
 	/** Computes & returns bounds containing all currently loaded landscape proxies (if any) or this landscape's bounds otherwise */
+	UFUNCTION(meta = (PythonCallable))
 	LANDSCAPE_API FBox GetLoadedBounds() const;
 
 	LANDSCAPE_API bool IsUpToDate() const;
@@ -385,20 +387,87 @@ public:
 	* @Param bInIncludeVisibilityLayer whether the visibility layer's name should be included in the list or not
 	* @return the list of paint layer names
 	*/
-	UFUNCTION(BlueprintCallable, BlueprintPure=false, Category = "Landscape|Editor", meta=(DevelopmentOnly))
-	TArray<FName> GetTargetLayerNames(bool bInIncludeVisibilityLayer = false) const;
+	UFUNCTION(BlueprintCallable, BlueprintPure=false, Category = "Landscape|Editor", meta=(DevelopmentOnly, ScriptNoExport))
+	LANDSCAPE_API TArray<FName> GetTargetLayerNames(bool bInIncludeVisibilityLayer = false) const;
+
+#if WITH_EDITOR
+	/**
+	 * Lists every target layer of this landscape, including those that have no layer info asset yet
+	 * @param bInIncludeVisibilityLayer : whether the visibility layer's name should be included in the list or not. A landscape only has the
+	 *  visibility layer as a target layer once it was loaded from a saved level, so this changes nothing for a newly created landscape
+	 * @return the names of the target layers of this landscape
+	 */
+	UFUNCTION(meta = (PythonCallable, ScriptName = "GetTargetLayerNames"))
+	UE_INTERNAL LANDSCAPE_API TArray<FName> GetTargetLayerNames_Script(bool bInIncludeVisibilityLayer = false) const;
+
+	/**
+	 * @param InName : the name of the target layer
+	 * @return the layer info asset assigned to the target layer, null when it has none yet
+	 */
+	UFUNCTION(meta = (PythonCallable, ScriptName = "GetTargetLayerInfo"))
+	UE_INTERNAL LANDSCAPE_API ULandscapeLayerInfoObject* GetTargetLayerInfo_Script(FName InName) const;
+
+	/**
+	 * Assigns a layer info asset to an existing target layer. Weight data painted with the previous asset moves to the new one. The visibility layer's layer info cannot be changed.
+	 * @param InName : the name of the target layer
+	 * @param InLayerInfo : the layer info asset to assign, whose layer name must be the name of the target layer
+	 */
+	UFUNCTION(meta = (PythonCallable, ScriptName = "SetTargetLayerInfo"))
+	UE_INTERNAL LANDSCAPE_API void SetTargetLayerInfo_Script(FName InName, ULandscapeLayerInfoObject* InLayerInfo);
+
+	/**
+	 * Adds a target layer. Weight data can only be written once the target layer has a layer info asset.
+	 * @param InName : the name of the new target layer, which must be a layer the landscape material samples to have any effect
+	 * @param InLayerInfo : the layer info asset to assign, null to add the target layer without one
+	 */
+	UFUNCTION(meta = (PythonCallable, ScriptName = "AddTargetLayer"))
+	UE_INTERNAL LANDSCAPE_API void AddTargetLayer_Script(FName InName, ULandscapeLayerInfoObject* InLayerInfo = nullptr);
+
+	/**
+	 * Removes a target layer and its weight data on every edit layer. The visibility layer cannot be removed.
+	 * @param InName : the name of the target layer
+	 */
+	UFUNCTION(meta = (PythonCallable, ScriptName = "RemoveTargetLayer"))
+	UE_INTERNAL LANDSCAPE_API void RemoveTargetLayer_Script(FName InName);
+
+	/**
+	 * Creates a new edit layer on top of the edit layer stack
+	 * @param InName : the name of the new edit layer, which no other edit layer of this landscape may have. None generates a unique name ("Layer1", "Layer2", ...)
+	 * @param InEditLayerClass : the class of the edit layer to create, which must not be abstract. Null creates a standard layer of type ULandscapeEditLayer
+	 * @return the newly-created edit layer
+	 */
+	UFUNCTION(meta = (PythonCallable, ScriptName = "CreateEditLayer"))
+	UE_INTERNAL LANDSCAPE_API ULandscapeEditLayerBase* CreateEditLayer_Script(FName InName = NAME_None, TSubclassOf<ULandscapeEditLayerBase> InEditLayerClass = nullptr);
+
+	/**
+	 * Deletes an edit layer and its data. The last edit layer of a landscape cannot be deleted, nor can a locked edit layer
+	 * @param InEditLayer : the edit layer to delete, which must be one of this landscape's
+	 */
+	UFUNCTION(meta = (PythonCallable, ScriptName = "DeleteEditLayer"))
+	UE_INTERNAL LANDSCAPE_API void DeleteEditLayer_Script(const ULandscapeEditLayerBase* InEditLayer);
+
+	/**
+	 * Moves an edit layer to another position in the edit layer stack, shifting the edit layers in between, locked or not. Raises if the edit
+	 *  layer to move is locked and its index would change
+	 * @param InEditLayer : the edit layer to move, which must be one of this landscape's
+	 * @param InNewIndex : the new index of the edit layer in the list GetEditLayers returns : 0 is the bottom of the stack, merged first
+	 */
+	UFUNCTION(meta = (PythonCallable, ScriptName = "ReorderEditLayer"))
+	UE_INTERNAL LANDSCAPE_API void ReorderEditLayer_Script(const ULandscapeEditLayerBase* InEditLayer, int32 InNewIndex);
+#endif // WITH_EDITOR
 
 	/**
 	* @return the list of edit layers on this landscape (editor-only : returns nothing at runtime)
 	*/
-	UFUNCTION(BlueprintCallable, DisplayName = GetEditLayers, Category = "Landscape|Editor", meta = (DevelopmentOnly))
-	const TArray<ULandscapeEditLayerBase*> GetEditLayersBP() const;
+	UFUNCTION(BlueprintCallable, DisplayName = GetEditLayers, Category = "Landscape|Editor", meta = (DevelopmentOnly, ScriptNoExport))
+	LANDSCAPE_API const TArray<ULandscapeEditLayerBase*> GetEditLayersBP() const;
 
 	/**
 	* @return the edit layer whose name matches the parameter on this landscape (editor-only : returns nothing at runtime)
 	*/
-	UFUNCTION(BlueprintCallable, DisplayName = GetEditLayer, Category = "Landscape|Editor", meta = (DevelopmentOnly))
-	const ULandscapeEditLayerBase* GetEditLayerByNameBP(const FName& InLayerName) const;
+	UFUNCTION(BlueprintCallable, DisplayName = GetEditLayer, Category = "Landscape|Editor", meta = (DevelopmentOnly, ScriptNoExport))
+	LANDSCAPE_API const ULandscapeEditLayerBase* GetEditLayerByNameBP(const FName& InLayerName) const;
+
 
 	bool IsValidRenderTargetFormatHeightmap(EPixelFormat InRenderTargetFormat, bool& bOutCompressHeight);
 	bool IsValidRenderTargetFormatWeightmap(EPixelFormat InRenderTargetFormat, int32& OutNumChannels);
@@ -410,9 +479,9 @@ public:
 	void RegisterLandscapeEdMode(ILandscapeEdModeInterface* InLandscapeEdMode) { LandscapeEdMode = InLandscapeEdMode; }
 	void UnregisterLandscapeEdMode() { LandscapeEdMode = nullptr; }
 	bool HasLandscapeEdMode() const { return LandscapeEdMode != nullptr; }
-	UE_DEPRECATED(5.7, "Non-edit layer landscapes are deprecated, all landscapes use the edit layer system now.")
+	UE_DEPRECATED_OVERRIDE(5.7, "Non-edit layer landscapes are deprecated, all landscapes use the edit layer system now.")
 	LANDSCAPE_API virtual bool HasLayersContent() const override;
-	UE_DEPRECATED(5.7, "Non-edit layer landscapes are deprecated, all landscapes use the edit layer system now.")
+	UE_DEPRECATED_OVERRIDE(5.7, "Non-edit layer landscapes are deprecated, all landscapes use the edit layer system now.")
 	LANDSCAPE_API virtual void UpdateCachedHasLayersContent(bool bInCheckComponentDataIntegrity) override;
 	LANDSCAPE_API void RequestSplineLayerUpdate();
 	LANDSCAPE_API void RequestLayersInitialization(bool bInRequestContentUpdate = true, bool bInForceLayerResourceReset = true);
@@ -456,10 +525,15 @@ public:
 	LANDSCAPE_API TArray<const FLandscapeLayer*> GetLayersOfTypeConst(const TSubclassOf<ULandscapeEditLayerBase>& InLayerClass) const;
 	LANDSCAPE_API int32 GetLayerIndex(const FGuid& InLayerGuid) const;
 	LANDSCAPE_API int32 GetLayerIndex(FName InLayerName) const;
+	LANDSCAPE_API int32 GetLayerIndex(const ULandscapeEditLayerBase* InEditLayer) const;
 
 	// ULandscapeEditLayerBase accessors : both const and non-const versions are provided because the landscape listens to data changes on the edit layer object 
 	//  and can therefore react to any change
 	LANDSCAPE_API const TArray<const ULandscapeEditLayerBase*> GetEditLayersConst() const;
+	/**
+	 * @return the edit layers of this landscape, from the bottom of the edit layer stack (index 0, merged first) to the top
+	 */
+	UFUNCTION(meta = (PythonCallable))
 	LANDSCAPE_API const TArray<ULandscapeEditLayerBase*> GetEditLayers() const;
 	LANDSCAPE_API const ULandscapeEditLayerBase* GetEditLayerConst(int32 InLayerIndex) const;
 	LANDSCAPE_API ULandscapeEditLayerBase* GetEditLayer(int32 InLayerIndex) const;
@@ -467,6 +541,14 @@ public:
 	LANDSCAPE_API ULandscapeEditLayerBase* GetEditLayer(const FGuid& InLayerGuid) const;
 	LANDSCAPE_API const ULandscapeEditLayerBase* GetEditLayerConst(const FName& InLayerName) const;
 	LANDSCAPE_API ULandscapeEditLayerBase* GetEditLayer(const FName& InLayerName) const;
+
+	/**
+	 * Gets an edit layer by name. Raises a script error when no edit layer has that name.
+	 * @param InLayerName : the name of the edit layer, compared case-insensitively
+	 * @return the edit layer of that name
+	 */
+	UFUNCTION(meta = (PythonCallable, ScriptName = "GetEditLayer"))
+	UE_INTERNAL LANDSCAPE_API ULandscapeEditLayerBase* GetEditLayer_Script(FName InLayerName) const;
 
 	LANDSCAPE_API const ULandscapeEditLayerBase* FindEditLayerOfTypeConst(const TSubclassOf<ULandscapeEditLayerBase>& InLayerClass) const;
 	LANDSCAPE_API ULandscapeEditLayerBase* FindEditLayerOfType(const TSubclassOf<ULandscapeEditLayerBase>& InLayerClass) const;
@@ -671,6 +753,18 @@ public:
 	DECLARE_EVENT(ALandscape, FLandscapeBlueprintBrushChangedDelegate);
 	FLandscapeBlueprintBrushChangedDelegate& OnBlueprintBrushChangedDelegate() { return LandscapeBlueprintBrushChangedDelegate; }
 
+	/** Called when an edit layer was created, deleted or reordered (CreateLayer, DeleteLayer, ReorderLayer), so that a UI listing the edit layers can refresh */
+	DECLARE_MULTICAST_DELEGATE(FOnEditLayersChangedDelegate);
+	FOnEditLayersChangedDelegate::RegistrationType& OnEditLayersChanged() const { return OnEditLayersChangedDelegate; }
+
+	/**
+	 * Called when a script added or removed a target layer or changed its layer info, so that a UI listing the target layers can refresh.
+	 * Only the script functions broadcast it : the C++ functions they call change the target layers in several steps (e.g. ULandscapeInfo::ReplaceLayer
+	 *  removes then adds), and a UI refreshing in between would see a target layer missing.
+	 */
+	DECLARE_MULTICAST_DELEGATE(FOnTargetLayersChangedDelegate);
+	FOnTargetLayersChangedDelegate::RegistrationType& OnTargetLayersChanged() const { return OnTargetLayersChangedDelegate; }
+
 	/** Delegate that will be called whenever an edit layers merge is done */
 	DECLARE_MULTICAST_DELEGATE_OneParam(FOnEditLayersMergedDelegate, const FOnLandscapeEditLayersMergedParams& /*InParams*/);
 	FOnEditLayersMergedDelegate::RegistrationType& OnEditLayersMerged() const { return OnEditLayersMergedDelegate; }
@@ -723,6 +817,8 @@ private:
 	TArray<FLandscapeLayer> LandscapeEditLayers;
 
 	FLandscapeBlueprintBrushChangedDelegate LandscapeBlueprintBrushChangedDelegate;
+	mutable FOnEditLayersChangedDelegate OnEditLayersChangedDelegate;
+	mutable FOnTargetLayersChangedDelegate OnTargetLayersChangedDelegate;
 	mutable FOnEditLayersMergedDelegate OnEditLayersMergedDelegate;
 
 	/** Components affected by landscape splines (used to partially clear Layer Reserved for Splines) */

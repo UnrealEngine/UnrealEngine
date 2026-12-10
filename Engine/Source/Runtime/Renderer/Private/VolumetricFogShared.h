@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -19,6 +20,16 @@ BEGIN_GLOBAL_SHADER_PARAMETER_STRUCT(FVoxelizeVolumePassUniformParameters, )
 END_GLOBAL_SHADER_PARAMETER_STRUCT()
 
 extern FVector3f VolumetricFogTemporalRandom(uint32 FrameNumber);
+
+/**
+ * Whether the raster passes that write the volumetric fog volumes (primitive voxelization, shadowed local light injection) run
+ * once per depth slice, each with that slice of the volume as its render target. For the web platform's desktop shader
+ * platform, which has neither geometry shaders nor a vertex shader layer output to select the slice from one draw.
+ */
+inline bool VolumetricFogWritesOneSlicePerPass(const FStaticShaderPlatform Platform)
+{
+	return IsWebGPUSM5ShaderPlatform(Platform) && !RHISupportsGeometryShaders(Platform) && !RHISupportsVertexShaderLayer(Platform);
+}
 
 float GetVolumetricFogLightSoftFading();
 

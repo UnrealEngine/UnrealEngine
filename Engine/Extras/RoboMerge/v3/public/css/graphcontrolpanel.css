@@ -37,3 +37,9 @@ details.graphcontrolpanel a {
     border: 1px;
     border-color: transparent;
 }
+
+/* The "Clear" button under Bots Selection sits flush against the checkboxes;
+   add some breathing room so it doesn't feel cramped. */
+details.graphcontrolpanel .row > .col > button[onclick="clearBotsSelection()"] {
+    margin-top: 0.5rem;
+}

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Android/AndroidPlatformMisc.h"
 #include "Android/AndroidJniGameActivity.h"
@@ -900,6 +901,14 @@ bool FAndroidMisc::GetIsAlternativeBillingOnlyAvailable()
 	return AndroidThunkJava_IapGetIsAlternativeBillingOnlyAvailable();
 #else
 	return true;
+#endif
+}
+
+void FAndroidMisc::RequestStoreReview()
+{
+#if USE_ANDROID_JNI
+	extern void AndroidThunkCpp_RequestStoreReview();
+	AndroidThunkCpp_RequestStoreReview();
 #endif
 }
 
@@ -3489,10 +3498,10 @@ int32 FAndroidMisc::GetAndroidScreenOrientation(EDeviceScreenOrientation ScreenO
 		AndroidScreenOrientation = EAndroidScreenOrientation::SCREEN_ORIENTATION_REVERSE_PORTRAIT;
 		break;
 	case EDeviceScreenOrientation::LandscapeLeft:
-		AndroidScreenOrientation = EAndroidScreenOrientation::SCREEN_ORIENTATION_LANDSCAPE;
+		AndroidScreenOrientation = EAndroidScreenOrientation::SCREEN_ORIENTATION_REVERSE_LANDSCAPE;
 		break;
 	case EDeviceScreenOrientation::LandscapeRight:
-		AndroidScreenOrientation = EAndroidScreenOrientation::SCREEN_ORIENTATION_REVERSE_LANDSCAPE;
+		AndroidScreenOrientation = EAndroidScreenOrientation::SCREEN_ORIENTATION_LANDSCAPE;
 		break;
 	case EDeviceScreenOrientation::FaceUp:
 		AndroidScreenOrientation = EAndroidScreenOrientation::SCREEN_ORIENTATION_UNSPECIFIED;

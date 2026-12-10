@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "SoundClassEditor.h"
 
@@ -6,6 +7,7 @@
 #include "Audio/AudioDebug.h"
 #include "AudioDeviceManager.h"
 #include "AudioEditorModule.h"
+#include "Containers/Set.h"
 #include "ContentBrowserModule.h"
 #include "EdGraph/EdGraph.h"
 #include "Editor.h"
@@ -30,6 +32,7 @@
 #include "SoundClassGraph/SoundClassGraphNode.h"
 #include "SoundClassGraph/SoundClassGraphSchema.h"
 #include "Styling/AppStyle.h"
+#include "TimerManager.h"
 #include "Toolkits/GlobalEditorCommonCommands.h"
 #include "UObject/Package.h"
 #include "UObject/UObjectIterator.h"
@@ -42,6 +45,27 @@ DEFINE_LOG_CATEGORY_STATIC(LogSoundClassEditor, Log, All);
 const FName FSoundClassEditor::GraphCanvasTabId(TEXT("SoundClassEditor_GraphCanvas"));
 const FName FSoundClassEditor::PropertiesTabId(TEXT("SoundClassEditor_Properties"));
 const FName FSoundClassEditor::FindInSoundClassGraphTabId(TEXT("SoundClassEditor_Find"));
+
+namespace SoundClassEditorPrivate
+{
+	/** @return The top of InSoundClass's parent chain, or nullptr if the chain loops (SetParentClass doesn't reject cycles) */
+	USoundClass* FindRootSoundClass(USoundClass* InSoundClass)
+	{
+		TSet<const USoundClass*> Visited;
+		USoundClass* Root = InSoundClass;
+		while (Root->ParentClass)
+		{
+			bool bAlreadyVisited = false;
+			Visited.Add(Root, &bAlreadyVisited);
+			if (bAlreadyVisited)
+			{
+				return nullptr;
+			}
+			Root = Root->ParentClass;
+		}
+		return Root;
+	}
+}
 
 
 void FSoundClassEditor::ExtendToolbar()
@@ -106,30 +130,16 @@ void FSoundClassEditor::UnregisterTabSpawners(const TSharedRef<class FTabManager
 
 void FSoundClassEditor::InitSoundClassEditor( const EToolkitMode::Type Mode, const TSharedPtr< class IToolkitHost >& InitToolkitHost, UObject* ObjectToEdit )
 {
-	SoundClass = CastChecked<USoundClass>(ObjectToEdit);
-
-	while (SoundClass->ParentClass)
-	{
-		SoundClass = SoundClass->ParentClass;
-	}
-
-	// Support undo/redo
-	SoundClass->SetFlags(RF_Transactional);
+	USoundClass* EditedSoundClass = CastChecked<USoundClass>(ObjectToEdit);
+	USoundClass* OpenedRoot = SoundClassEditorPrivate::FindRootSoundClass(EditedSoundClass);
+	OpenedRootSoundClass = OpenedRoot ? OpenedRoot : EditedSoundClass;
+	SetRootSoundClass(OpenedRootSoundClass.Get());
 
 	GEditor->RegisterForUndo(this);
-	
+	FCoreUObjectDelegates::OnObjectPropertyChanged.AddSP(this, &FSoundClassEditor::OnObjectPropertyChanged);
+
 	FSoundClassEditorCommands::Register();
 	BindCommands();
-	
-	if( !SoundClass->SoundClassGraph )
-	{
-		USoundClassGraph* SoundClassGraph = CastChecked<USoundClassGraph>(FBlueprintEditorUtils::CreateNewGraph(SoundClass, NAME_None, USoundClassGraph::StaticClass(), USoundClassGraphSchema::StaticClass()));
-		SoundClassGraph->SetRootSoundClass(SoundClass);
-
-		SoundClass->SoundClassGraph = SoundClassGraph;
-	}
-
-	CastChecked<USoundClassGraph>(SoundClass->SoundClassGraph)->RebuildGraph();
 
 	CreateInternalWidgets();
 
@@ -175,26 +185,8 @@ void FSoundClassEditor::InitSoundClassEditor( const EToolkitMode::Type Mode, con
 	}	
 #endif
 
-	bool bFoundClass = false;
-	GraphEditor->SelectAllNodes();
-	for (UObject* SelectedNode : GraphEditor->GetSelectedNodes())
+	if (!SelectSoundClassNode(CastChecked<USoundClass>(ObjectToEdit)))
 	{
-		USoundClassGraphNode* GraphNode = CastChecked<USoundClassGraphNode>(SelectedNode);
-		if (GraphNode->SoundClass == ObjectToEdit)
-		{
-			GraphEditor->ClearSelectionSet();
-			GraphEditor->SetNodeSelection(GraphNode, true);
-			GraphEditor->ZoomToFit(true);
-			DetailsView->SetObject(ObjectToEdit);
-			bFoundClass = true;
-			break;
-		}
-	}
-	
-	if (!bFoundClass)
-	{
-		GraphEditor->ClearSelectionSet();
-		
 		const FText NotificationErrorText = FText::Format(LOCTEXT("SoundClassMalformed", "SoundClass {0} has a parent, but this parent does not have it as child!"), FText::AsCultureInvariant(ObjectToEdit->GetName()));
 		FNotificationInfo Info(NotificationErrorText);
 		Info.ExpireDuration = 3.0f;
@@ -202,6 +194,91 @@ void FSoundClassEditor::InitSoundClassEditor( const EToolkitMode::Type Mode, con
 		Info.Image = FAppStyle::Get().GetBrush("Icons.Error");
 		FSlateNotificationManager::Get().AddNotification(Info);
 	}
+}
+
+void FSoundClassEditor::SetRootSoundClass(USoundClass* InRootSoundClass)
+{
+	SoundClass = InRootSoundClass;
+
+	// Support undo/redo
+	SoundClass->SetFlags(RF_Transactional);
+
+	if (!SoundClass->SoundClassGraph)
+	{
+		USoundClassGraph* SoundClassGraph = CastChecked<USoundClassGraph>(FBlueprintEditorUtils::CreateNewGraph(SoundClass, NAME_None, USoundClassGraph::StaticClass(), USoundClassGraphSchema::StaticClass()));
+		SoundClassGraph->SetRootSoundClass(SoundClass);
+
+		SoundClass->SoundClassGraph = SoundClassGraph;
+	}
+
+	CastChecked<USoundClassGraph>(SoundClass->SoundClassGraph)->RebuildGraph();
+}
+
+bool FSoundClassEditor::SelectSoundClassNode(const USoundClass* InSoundClass)
+{
+	GraphEditor->SelectAllNodes();
+	for (UObject* SelectedNode : GraphEditor->GetSelectedNodes())
+	{
+		USoundClassGraphNode* GraphNode = CastChecked<USoundClassGraphNode>(SelectedNode);
+		if (GraphNode->SoundClass == InSoundClass)
+		{
+			GraphEditor->ClearSelectionSet();
+			GraphEditor->SetNodeSelection(GraphNode, true);
+			GraphEditor->ZoomToFit(true);
+			DetailsView->SetObject(GraphNode->SoundClass);
+			return true;
+		}
+	}
+
+	GraphEditor->ClearSelectionSet();
+	return false;
+}
+
+void FSoundClassEditor::OnObjectPropertyChanged(UObject* Object, FPropertyChangedEvent& PropertyChangedEvent)
+{
+	FTimerManager& TimerManager = *GEditor->GetTimerManager();
+	if (Cast<USoundClass>(Object) && !TimerManager.TimerExists(RootRefreshTimer))
+	{
+		RootRefreshTimer = TimerManager.SetTimerForNextTick(FTimerDelegate::CreateSP(this, &FSoundClassEditor::RefreshRootSoundClass));
+	}
+}
+
+void FSoundClassEditor::RefreshRootSoundClass()
+{
+	// Follow only the chain above the class the editor opened on, so unlinking a class inside the tree never moves the tab.
+	USoundClass* OpenedRoot = OpenedRootSoundClass.Get();
+	if (!OpenedRoot)
+	{
+		return;
+	}
+
+	USoundClass* NewRoot = SoundClassEditorPrivate::FindRootSoundClass(OpenedRoot);
+	if (!NewRoot || NewRoot == SoundClass)
+	{
+		return;
+	}
+
+	// Like InitSoundClassEditor, the editor is registered against the top class it shows.
+	AddEditingObject(NewRoot);
+	RemoveEditingObject(SoundClass);
+
+	SetRootSoundClass(NewRoot);
+
+	// SGraphEditor can't change the graph it edits, so the graph and find widgets are rebuilt.
+	GraphEditor = CreateGraphEditorWidget();
+	if (TSharedPtr<SDockTab> Tab = GraphCanvasTab.Pin())
+	{
+		Tab->SetContent(GraphEditor.ToSharedRef());
+	}
+
+	FindWidget = SNew(SFindInSoundClassGraph, GraphEditor)
+		.OnSearchResultActivated(this, &FSoundClassEditor::OnSearchResultActivated);
+	if (TSharedPtr<SDockTab> Tab = FindTab.Pin())
+	{
+		Tab->SetContent(FindWidget.ToSharedRef());
+	}
+
+	SelectSoundClassNode(OpenedRoot);
 }
 
 void FSoundClassEditor::BindCommands()
@@ -250,6 +327,8 @@ FSoundClassEditor::FSoundClassEditor()
 FSoundClassEditor::~FSoundClassEditor()
 {
 	GEditor->UnregisterForUndo( this );
+	FCoreUObjectDelegates::OnObjectPropertyChanged.RemoveAll(this);
+	GEditor->GetTimerManager()->ClearTimer(RootRefreshTimer);
 	DetailsView.Reset();
 }
 
@@ -268,6 +347,7 @@ TSharedRef<SDockTab> FSoundClassEditor::SpawnTab_GraphCanvas(const FSpawnTabArgs
 			GraphEditor.ToSharedRef()
 		];
 
+	GraphCanvasTab = SpawnedTab;
 	return SpawnedTab;
 }
 
@@ -294,6 +374,7 @@ TSharedRef<SDockTab> FSoundClassEditor::SpawnTab_Find(const FSpawnTabArgs& Args)
 			FindWidget.ToSharedRef()
 		];
 	
+	FindTab = SpawnedTab;
 	return SpawnedTab;
 }
 
@@ -470,7 +551,7 @@ bool FSoundClassEditor::CanExcuteToggleSolo() const
 		bool bIsInPIE = (GEditor != nullptr && GEditor->PlayWorld != nullptr) || GIsPlayInEditorWorld;
 		if (bIsInPIE) 
 		{
-			return !Debugger->IsMuteSoundClass(SoundClass->GetFName());
+			return !Debugger->IsSoundClassExplicitlyMuted(SoundClass->GetFName());
 		}
 	}
 #endif
@@ -482,7 +563,7 @@ bool FSoundClassEditor::IsSoloToggled() const
 #if ENABLE_AUDIO_DEBUG
 	if (Debugger)
 	{
-		return Debugger->IsSoloSoundClass(SoundClass->GetFName());
+		return Debugger->IsSoundClassExplicitlySoloed(SoundClass->GetFName());
 	}
 #endif	
 	return false;
@@ -507,7 +588,7 @@ bool FSoundClassEditor::CanExcuteToggleMute() const
 		bool bIsInPIE = (GEditor != nullptr && GEditor->PlayWorld != nullptr) || GIsPlayInEditorWorld;
 		if (bIsInPIE)
 		{
-			return !Debugger->IsSoloSoundClass(SoundClass->GetFName());
+			return !Debugger->IsSoundClassExplicitlySoloed(SoundClass->GetFName());
 		}
 	}
 #endif
@@ -519,7 +600,7 @@ bool FSoundClassEditor::IsMuteToggled() const
 #if ENABLE_AUDIO_DEBUG
 	if (Debugger)
 	{
-		return Debugger->IsMuteSoundClass(SoundClass->GetFName());
+		return Debugger->IsSoundClassExplicitlyMuted(SoundClass->GetFName());
 	}
 #endif
 	return false;
@@ -630,6 +711,8 @@ void FSoundClassEditor::PostUndo(bool bSuccess)
 	GraphEditor->NotifyGraphChanged();
 
 	FSlateApplication::Get().DismissAllMenus();
+
+	RefreshRootSoundClass();
 }
 
 #undef LOCTEXT_NAMESPACE

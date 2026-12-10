@@ -1,4 +1,5 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -6,6 +7,7 @@
 #include "Common/ProviderLock.h"
 #include "Model/PointTimeline.h"
 #include "Containers/Map.h"
+#include "Containers/Set.h"
 #include "Templates/SharedPointer.h"
 #include "VisualLogger/VisualLoggerTypes.h"
 
@@ -31,7 +33,6 @@ struct FVLogEntry
 	double RecordingTime = 0;
 	double RecordingWorldTime = 0;
 	TArray<uint8> Data;
-	uint16 ChunkNum = 0;
 };
 
 class FVisualLoggerProvider : public IVisualLoggerProvider
@@ -41,7 +42,7 @@ public:
 
 	explicit FVisualLoggerProvider(TraceServices::IAnalysisSession& InSession);
 
-	//~ IProvider (read lock)
+	//~ Begin IProvider (read lock)
 	virtual void BeginRead() const override
 	{
 		Lock.BeginRead(TraceServices::GVisualLoggerProviderLockState);
@@ -54,8 +55,9 @@ public:
 	{
 		Lock.ReadAccessCheck(TraceServices::GVisualLoggerProviderLockState);
 	}
+	//~ End IProvider (read lock)
 
-	//~ IEditableProvider (write lock)
+	//~ Begin IEditableProvider (write lock)
 	virtual void BeginEdit() const override
 	{
 		Lock.BeginWrite(TraceServices::GVisualLoggerProviderLockState);
@@ -68,13 +70,19 @@ public:
 	{
 		Lock.WriteAccessCheck(TraceServices::GVisualLoggerProviderLockState);
 	}
+	//~ End IEditableProvider (write lock)
 
-	//~ IVisualLoggerProvider interface
+	//~ Begin IVisualLoggerProvider interface
 	virtual bool ReadVisualLogEntryTimeline(uint64 InObjectId, TFunctionRef<void(const VisualLogEntryTimeline&)> Callback) const override;
+	virtual void ReadVisualLogEntryTimelines(TFunctionRef<TraceServices::EEventEnumerate(const VisualLogEntryTimeline&)> Callback) const override;
 	virtual void EnumerateCategories(TFunctionRef<void(const FName&)> Callback) const override;
+	//~ End IVisualLoggerProvider interface
 
-	/** Add an object event message */
-	void AppendVisualLogEntry(uint64 InObjectId, double InTime, const FVisualLogEntry& Entry);
+	/** Add an object event message. Takes the entry by rvalue so it can be moved into the timeline without copying its TArray members. */
+	void AppendVisualLogEntry(uint64 InObjectId, double InTime, FVisualLogEntry&& Entry);
+
+	/** Deserialize a single-event payload straight into the timeline, skipping the chunk-reassembly pathway. */
+	void AppendVisualLogEntryFromTraceData(uint64 InObjectId, double InTime, double InWorldTime, TArrayView<const uint8> InSerializedEntry);
 
 	FVLogEntry& AddLogEntry();
 	void AddLogEntryChunk(uint32 ID, uint32 ChunkNum, uint16 Size, const TArrayView<const uint8>& ChunkData);
@@ -86,5 +94,8 @@ private:
 	TArray<FVLogEntry> LogEntries;
 	TMap<uint64, uint32> ObjectIdToLogEntryTimelines;
 	TArray<TSharedRef<TraceServices::TPointTimeline<FVisualLogEntry, FVLogTimelineSettings>>> LogEntryTimelines;
+	/** Ordered list of categories for deterministic menu iteration. Mirrors CategorySet. */
 	TArray<FName> Categories;
+	/** Fast-path uniqueness check for category insertion; replaces TArray::AddUnique linear scan per line/shape. */
+	TSet<FName> CategorySet;
 };

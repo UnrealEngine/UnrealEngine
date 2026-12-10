@@ -1,9 +1,11 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
 #include "TrailHierarchy.h"
 #include "ISequencer.h"
+#include "TimePosing/TimePosingOffFrameEdit.h"
 #include "Tools/EvaluateSequencerTools.h"
 #include "UnrealWidgetFwd.h"
 
@@ -61,6 +63,8 @@ public:
 	virtual void Update() override;
 	virtual void CalculateEvalRangeArray() override;
 	virtual bool IsTrailEvaluating(const FGuid& InTrailGuid, bool bIndirectlyOnly) const override;
+	virtual bool StartTracking() override;
+	virtual bool EndTracking() override;
 
 	// End FTrailHierarchy interface
 
@@ -75,6 +79,30 @@ public:
 	FGuid AddControlRigTrail(USkeletalMeshComponent* Component, UControlRig* ControlRig, UMovieSceneControlRigParameterTrack* CRTrack, const FName& ControlName);
 	FGuid PinComponent(USceneComponent* InSceneComponent, FName InSocketName);
 
+	/** @return the Sequencer this hierarchy draws trails for. */
+	TSharedPtr<ISequencer> GetSequencer() const { return WeakSequencer.Pin(); }
+
+	/** @return the guid of the live trail for a component (an actor's root or a bound component), or an invalid guid. */
+	FGuid FindComponentTrail(USceneComponent* InComponent) const;
+
+	/** @return the guid of the live trail for a Control Rig control, or an invalid guid. */
+	FGuid FindControlRigTrail(UControlRig* InControlRig, FName InControlName) const;
+
+	/** @return the guid of the live trail for a component's socket or bone, or an invalid guid. */
+	FGuid FindSocketTrail(USceneComponent* InComponent, FName InSocketName) const;
+
+	/**
+	 * Pin a component's trail without changing the selection, reusing its live trail or adding one.
+	 * @return the trail guid, or an invalid guid when it could not be pinned (MaxNumberPinned reached)
+	 */
+	FGuid PinComponentTrail(const FGuid& InBindingGuid, USceneComponent* InComponent, UMovieScene3DTransformTrack* InTransformTrack);
+
+	/**
+	 * Pin a Control Rig control's trail without changing the selection, reusing its live trail or adding one.
+	 * @return the trail guid, or an invalid guid when it could not be pinned (an animation channel, or MaxNumberPinned reached)
+	 */
+	FGuid PinControlRigTrail(USkeletalMeshComponent* InComponent, UControlRig* InControlRig, UMovieSceneControlRigParameterTrack* InTrack, FName InControlName);
+
 private:
 	
 
@@ -85,6 +113,10 @@ private:
 	void RegisterControlRigDelegates(USkeletalMeshComponent* Component, UMovieSceneControlRigParameterTrack* CRParameterTrack);
 
 	TWeakPtr<ISequencer> WeakSequencer;
+
+	/** Time Posing opt-in for a trail key drag, alive from StartTracking to EndTracking. */
+	TUniquePtr<UE::AIE::TimePosing::FTimePosingOffFrameEditScope> TimePosingScope;
+
 	TMap<UObject*, FGuid> ObjectsTracked;
 	TMap<USceneComponent*, TMap<FName, FGuid>> SocketsTracked;
 

@@ -1,4 +1,5 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 using System.Collections.Specialized;
 using System.Diagnostics;
@@ -320,8 +321,8 @@ public sealed class PerforceMaterializer : IWorkspaceMaterializer
 
 			if (Directory.Exists(_workspaceDir.FullName))
 			{
-				Parallel.ForEach(DirectoryReference.EnumerateFiles(_workspaceDir, "*", SearchOption.AllDirectories), new() { MaxDegreeOfParallelism = _options.MaxFileConcurrency }, FileUtils.ForceDeleteFile);
-				FileUtils.ForceDeleteDirectory(_workspaceDir);
+				Parallel.ForEach(DirectoryReference.EnumerateFiles(_workspaceDir, "*", SearchOption.AllDirectories), new() { MaxDegreeOfParallelism = _options.MaxFileConcurrency }, f => FileUtils.ForceDeleteFile(f, usePosixFallback: true, _logger));
+				FileUtils.ForceDeleteDirectory(_workspaceDir, usePosixFallback: true, _logger);
 			}
 			Directory.CreateDirectory(_workspaceDir.FullName);
 			status.Progress = $"({deleteTimer.Elapsed.TotalSeconds:0.0}s)";
@@ -465,12 +466,16 @@ public sealed class PerforceMaterializer : IWorkspaceMaterializer
 			List<DescribeRecord> records = await perforce.DescribeAsync(DescribeOptions.Shelved, -1, [shelveChangeNum], cancellationToken);
 			if (records.Count != 1)
 			{
-				throw new WorkspaceMaterializationException($"Changelist {shelveChangeNum} is not shelved");
+				_logger.LogWarning("Changelist {Change} is not shelved (describe returned {Count} records); skipping unshelve", shelveChangeNum, records.Count);
+				await SaveStateAsync(TransactionStatus.Clean, client.Name, changeNum, 0, [], cancellationToken);
+				return;
 			}
 			DescribeRecord lastRecord = records[0];
 			if (lastRecord.Files.Count == 0)
 			{
-				throw new WorkspaceMaterializationException($"Changelist {shelveChangeNum} does not contain any shelved files");
+				_logger.LogWarning("Changelist {Change} does not contain any shelved files; skipping unshelve", shelveChangeNum);
+				await SaveStateAsync(TransactionStatus.Clean, client.Name, changeNum, 0, [], cancellationToken);
+				return;
 			}
 
 			// Query the location of each file
@@ -517,7 +522,14 @@ public sealed class PerforceMaterializer : IWorkspaceMaterializer
 				.Concat(deleteFiles)
 				.Select(x => new WorkspaceFile(x.ClientFile, x.Path))
 				.ToList();
-			
+
+			if (dirtyFiles.Count == 0)
+			{
+				_logger.LogInformation("No actionable files in shelved CL {Change}, skipping unshelve", shelveChangeNum);
+				await SaveStateAsync(TransactionStatus.Clean, client.Name, changeNum, 0, [], cancellationToken);
+				return;
+			}
+
 			await SaveStateAsync(TransactionStatus.Dirty, client.Name, changeNum, shelveChangeNum, dirtyFiles, cancellationToken);
 
 			// Delete all the files
@@ -536,7 +548,14 @@ public sealed class PerforceMaterializer : IWorkspaceMaterializer
 			PerforceResponseList<PrintRecord> printResponse = await perforce.TryPrintAsync($"{SyncDir.FullName}{Path.DirectorySeparatorChar}...", $"//{perforce.Settings.ClientName}/...@={shelveChangeNum}", cancellationToken);
 			if (!printResponse.Succeeded)
 			{
-				_logger.LogWarning("Unable to print shelved changelist: {Error}", printResponse.ToString());
+				_logger.LogWarning("Unable to print shelved changelist {Change}: {Error}. Force-syncing affected files back to CL {BaseCl}.", shelveChangeNum, printResponse, changeNum);
+				List<string> dirtyClientFiles = dirtyFiles
+					.Select(x => $"{x.ClientFile}@{changeNum}")
+					.ToList();
+				await perforce.SyncAsync(EpicGames.Perforce.SyncOptions.Force, -1, _options.SyncThreads, _options.SyncBatch, _options.SyncBatchSize,
+					-1, -1, dirtyClientFiles, cancellationToken).ToListAsync(cancellationToken);
+				await SaveStateAsync(TransactionStatus.Clean, client.Name, changeNum, 0, [], cancellationToken);
+				return;
 			}
 
 			foreach (PerforceResponse<PrintRecord> pr in printResponse.Take(MaxFilesLogged))

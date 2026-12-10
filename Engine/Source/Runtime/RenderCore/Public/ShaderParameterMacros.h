@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 	ShaderParameterMacros.h: Macros to builds shader parameter structures and
@@ -704,6 +705,7 @@ struct alignas(SHADER_PARAMETER_STRUCT_ALIGNMENT) FRenderTargetBindingSlots
 	ESubpassHint SubpassHint = ESubpassHint::None;
 	uint8 MultiViewCount = 0;
 	FRDGTexture* ShadingRateTexture = nullptr;
+	FIntRect AccessRect = FIntRect(0, 0, 0, 0);
 
 	/** Accessors for regular output to simplify the syntax to:
 	 *
@@ -776,6 +778,7 @@ struct alignas(SHADER_PARAMETER_STRUCT_ALIGNMENT) FRenderTargetBindingSlots
 		}
 
 		if (ResolveRect != Other.ResolveRect ||
+			AccessRect != Other.AccessRect ||
 			(NumOcclusionQueries != Other.NumOcclusionQueries && Other.NumOcclusionQueries != 0) ||
 			SubpassHint != Other.SubpassHint ||
 			MultiViewCount != Other.MultiViewCount ||
@@ -801,7 +804,7 @@ struct alignas(SHADER_PARAMETER_STRUCT_ALIGNMENT) FRenderTargetBindingSlots
 	};
 };
 
-static_assert(sizeof(FRenderTargetBindingSlots) == 256, "FRenderTargetBindingSlots needs to be same size on all platforms.");
+static_assert(sizeof(FRenderTargetBindingSlots) == 272, "FRenderTargetBindingSlots needs to be same size on all platforms.");
 
 /** Static array of shader resource shader that is initialized to nullptr. */
 template<typename TElement, uint32 NumElements>
@@ -1853,6 +1856,22 @@ private:
  */
 #define SHADER_PARAMETER_STRUCT_REF(StructType,MemberName) \
 	INTERNAL_SHADER_PARAMETER_EXPLICIT(UBMT_REFERENCED_STRUCT, TShaderParameterTypeInfo<TUniformBufferBinding<StructType>>, TUniformBufferBinding<StructType>,MemberName,,,EShaderPrecisionModifier::Float,TEXT(#StructType),false)
+
+/** Adds an RDG-tracked uniform buffer view binding backed by a UBO on platforms that support it.
+ *  On UBO platforms, generates a standalone cbuffer with ElementType[NumElements] and binds min(view size, PLATFORM_MAX_UNIFORM_BUFFER_RANGE).
+ *  On non-UBO platforms, falls back to a regular Buffer<ElementType> SRV member with the same global name (bindless when enabled).
+ *  Only the UBO form honors per-draw offsets set with SetUniformBlockOffset.
+ *
+ *  The buffer must be created with EBufferUsageFlags::UniformBuffer, and the view must hold at least NumElements elements.
+ *  ElementType must be float4 or uint4 (int4 has no matching typed buffer format for the non-UBO fallback).
+ *  NumElements is emitted verbatim into shader code: an integer literal or a shader macro, at most PLATFORM_MAX_UNIFORM_BUFFER_RANGE_VEC4.
+ */
+#define SHADER_PARAMETER_RDG_UNIFORM_BLOCK(ElementType, MemberName, NumElements) \
+	INTERNAL_SHADER_PARAMETER_EXPLICIT(UBMT_RDG_UNIFORM_BLOCK, TShaderResourceParameterTypeInfo<FRDGBufferSRV*>, FRDGBufferSRV*,MemberName,, = nullptr,EShaderPrecisionModifier::Float,TEXT(#ElementType ", " #NumElements),false)
+
+/** Same as SHADER_PARAMETER_RDG_UNIFORM_BLOCK, but for an RHI buffer view, for uniform buffers built from RHI resources (e.g. the View uniform buffer). */
+#define SHADER_PARAMETER_UNIFORM_BLOCK(ElementType, MemberName, NumElements) \
+	INTERNAL_SHADER_PARAMETER_EXPLICIT(UBMT_UNIFORM_BLOCK, TShaderResourceParameterTypeInfo<FRHIShaderResourceView*>, FRHIShaderResourceView*,MemberName,, = nullptr,EShaderPrecisionModifier::Float,TEXT(#ElementType ", " #NumElements),false)
 
 /** Informs the RDG pass to transition the buffer into the requested state.
  *

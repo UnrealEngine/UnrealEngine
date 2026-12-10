@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -53,11 +54,14 @@ public:
 	//~ End UDMXPixelMappingOutputComponent implementation
 
 public:
+	UE_DEPRECATED_OVERRIDE(5.3, "Please use UDMXPixelMappingPixelMapRenderer to render the pixel map")
 	virtual void QueueDownsample() override;
 	//~ End UDMXPixelMappingOutputComponent implementation
 
 	//~ Begin UDMXPixelMappingOutputDMXComponent implementation
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	virtual void RenderWithInputAndSendDMX() override;
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	//~ End UDMXPixelMappingOutputDMXComponent implementation
 
 	/** Check if a Component can be moved under another one (used for copy/move/duplicate) */

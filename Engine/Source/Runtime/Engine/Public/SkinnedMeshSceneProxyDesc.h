@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -6,6 +7,12 @@
 #include "ClothingSystemRuntimeTypes.h"
 #include "Engine/SkinnedAssetCommon.h"
 #include "Engine/SkinnedAsset.h"
+#include "MeshComponentDebugRenderingDefines.h"
+
+#if ENABLE_MESH_COMPONENT_DEBUG_RENDERING
+#include "Engine/EngineTypes.h"     // ECollisionTraceFlag
+#include "Engine/CollisionProfile.h" // FCollisionResponseContainer
+#endif
 
 #include "Components/ExternalMorphSet.h"
 
@@ -35,6 +42,7 @@ struct FSkinnedMeshSceneProxyDesc : public FPrimitiveSceneProxyDesc
 	ENGINE_API void InitializeFromSkinnedMeshComponent(const USkinnedMeshComponent*);
 	ENGINE_API USkinnedAsset* GetSkinnedAsset() const;
 	ENGINE_API UPhysicsAsset* GetPhysicsAsset() const;
+	FColor GetWireframeColor() const { return WireframeColor; }
 	ENGINE_API bool ShouldDrawDebugSkeleton() const;
 	ENGINE_API const TOptional<FLinearColor>& GetDebugDrawColor() const;
 	ENGINE_API void GetPreSkinnedLocalBounds(FBoxSphereBounds& OutBounds) const;
@@ -102,6 +110,7 @@ struct FSkinnedMeshSceneProxyDesc : public FPrimitiveSceneProxyDesc
 	uint8 bForceWireframe : 1 = false;
 	uint8 bCanHighlightSelectedSections : 1 = false;
 	uint8 bRenderStatic : 1 = false;
+	uint8 bRenderShadowStatic : 1 = false;
 	uint8 bPerBoneMotionBlur : 1 = false;
 	uint8 bCastCapsuleDirectShadow : 1 = false;
 	uint8 bCastCapsuleIndirectShadow : 1 = false;
@@ -109,14 +118,22 @@ struct FSkinnedMeshSceneProxyDesc : public FPrimitiveSceneProxyDesc
 	uint8 bCPUSkinning : 1 = false;
 #if WITH_EDITORONLY_DATA
 	uint8 bClothPainting : 1 = false;
+	uint8 bPreferTrianglesForWireframe : 1 = false;
 #endif
 	uint32 bSortTriangles :1 = false;
 	uint8 bAllowAlwaysVisible : 1 = false;
+	FColor WireframeColor = FColor::White;
 	uint8 bEvaluateWorldPositionOffset : 1 = true;
 	uint8 bDisallowNanite : 1 = false;
 	uint8 bForceDisableNanite : 1 = false;
 
 	/* SkeletalMesh Archetype Data End */
+
+#if ENABLE_MESH_COMPONENT_DEBUG_RENDERING
+	UE::MeshComponentDebugRender::FSkinnedMeshDebugCollisionDataPtr DebugDrawCollisionData;
+	ECollisionTraceFlag DebugCollisionTraceFlag = CTF_UseSimpleAsComplex;
+	FCollisionResponseContainer DebugCollisionResponseToChannels;
+#endif
 
 #if WITH_EDITORONLY_DATA
 	int32 GetSectionPreview() const { return SectionIndexPreview;  }

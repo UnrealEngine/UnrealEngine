@@ -1,8 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
 #include "CompositePassBase.h"
+#include "CompositeMediaProfileConsumer.h"
 #include "CompositeSpawnableBinding.h"
 #include "Tickable.h"
 
@@ -37,28 +39,34 @@ class UCompositeSceneCapture2DComponent;
  * The resulting mask is multiplied into the input alpha.
  */
 UCLASS(MinimalAPI, BlueprintType, Blueprintable, EditInlineNew, CollapseCategories, meta=(DisplayName="Masking"))
-class UCompositePassMasking : public UCompositePassBase, public FTickableGameObject
+class UCompositePassMasking : public UCompositePassBase, public FTickableGameObject, public ICompositeMediaProfileConsumer
 {
 	GENERATED_BODY()
 
 public:
 	/** Constructor */
 	UE_API UCompositePassMasking(const FObjectInitializer& ObjectInitializer);
-	
+
 	/** Destructor */
 	UE_API ~UCompositePassMasking();
+
+	//~ Begin ICompositeMediaProfileConsumer interface
+	UE_API virtual void GetActiveMediaProfileTextures(TArray<UTexture*>& OutTextures) const override;
+	//~ End ICompositeMediaProfileConsumer interface
 
 	UE_API virtual bool GetIsActive() const override;
 
 	UE_API virtual FCompositeCorePassProxy* GetProxy(const UE::CompositeCore::FPassInputDecl& InputDecl, FCompositeTraversalContext& InContext, FSceneRenderingBulkObjectAllocator& InFrameAllocator) const override;
 
 	//~ Begin UObject Interface
+	UE_API virtual void PostLoad() override;
 	UE_API virtual void BeginDestroy() override;
 
 #if WITH_EDITOR
 	UE_API virtual void PreEditChange(FProperty* PropertyAboutToChange) override;
 	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 	UE_API virtual void PostEditUndo() override;
+	UE_API virtual void PostTransacted(const FTransactionObjectEvent& TransactionEvent) override;
 #endif
 	//~ End UObject Interface
 
@@ -71,6 +79,14 @@ public:
 	UE_API virtual UWorld* GetTickableGameObjectWorld() const override;
 	UE_API virtual TStatId GetStatId() const override;
 	//~ End FTickableGameObject Interface
+
+	/** Get the mask texture. */
+	UFUNCTION(BlueprintGetter)
+	UE_API UTexture* GetMaskTexture() const { return MaskTexture; }
+
+	/** Set the mask texture and refresh media playback. */
+	UFUNCTION(BlueprintSetter)
+	UE_API void SetMaskTexture(UTexture* InTexture);
 
 	/** Get the masking mode. */
 	UFUNCTION(BlueprintGetter)
@@ -111,7 +127,7 @@ private:
 
 public:
 	/** Masking texture. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Composite", meta = (AllowedClasses = "/Script/Engine.Texture2D, /Script/Engine.Texture2DDynamic, /Script/Engine.TextureRenderTarget2D, /Script/MediaAssets.MediaTexture", EditCondition = "MaskingMode == ECompositeMaskingMode::Texture", EditConditionHides))
+	UPROPERTY(EditAnywhere, BlueprintGetter = GetMaskTexture, BlueprintSetter = SetMaskTexture, Category = "Composite", meta = (AllowedClasses = "/Script/Engine.Texture2D, /Script/Engine.Texture2DDynamic, /Script/Engine.TextureRenderTarget2D, /Script/MediaAssets.MediaTexture", EditCondition = "MaskingMode == ECompositeMaskingMode::Texture", EditConditionHides))
 	TObjectPtr<UTexture> MaskTexture;
 
 	/** Color channel used as the mask source. */
@@ -217,7 +233,7 @@ namespace UE
  * The mask is sampled from the red channel (the matte is delivered as a grayscale image).
  */
 UCLASS(MinimalAPI, BlueprintType, Blueprintable, EditInlineNew, CollapseCategories, meta=(DisplayName="Ultimatte Masking"))
-class UCompositePassUltimatteMasking : public UCompositePassBase
+class UCompositePassUltimatteMasking : public UCompositePassBase, public ICompositeMediaProfileConsumer
 {
 	GENERATED_BODY()
 
@@ -227,9 +243,31 @@ public:
 	UE_API virtual bool GetIsActive() const override;
 	UE_API virtual FCompositeCorePassProxy* GetProxy(const UE::CompositeCore::FPassInputDecl& InputDecl, FCompositeTraversalContext& InContext, FSceneRenderingBulkObjectAllocator& InFrameAllocator) const override;
 
+	//~ Begin ICompositeMediaProfileConsumer interface
+	UE_API virtual void GetActiveMediaProfileTextures(TArray<UTexture*>& OutTextures) const override;
+	//~ End ICompositeMediaProfileConsumer interface
+
+	//~ Begin UObject Interface
+	UE_API virtual void PostLoad() override;
+	UE_API virtual void BeginDestroy() override;
+
+#if WITH_EDITOR
+	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+	UE_API virtual void PostTransacted(const FTransactionObjectEvent& TransactionEvent) override;
+#endif
+	//~ End UObject Interface
+
 public:
+	/** Get the mask texture. */
+	UFUNCTION(BlueprintGetter)
+	UE_API UTexture* GetMaskTexture() const { return MaskTexture; }
+
+	/** Set the mask texture and refresh media playback. */
+	UFUNCTION(BlueprintSetter)
+	UE_API void SetMaskTexture(UTexture* InTexture);
+
 	/** Masking texture. The red channel is used as the mask source (Ultimatte mattes are grayscale). */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Composite", meta = (AllowedClasses = "/Script/Engine.Texture2D, /Script/Engine.Texture2DDynamic, /Script/Engine.TextureRenderTarget2D, /Script/MediaAssets.MediaTexture"))
+	UPROPERTY(EditAnywhere, BlueprintGetter = GetMaskTexture, BlueprintSetter = SetMaskTexture, Category = "Composite", meta = (AllowedClasses = "/Script/Engine.Texture2D, /Script/Engine.Texture2DDynamic, /Script/Engine.TextureRenderTarget2D, /Script/MediaAssets.MediaTexture"))
 	TObjectPtr<UTexture> MaskTexture;
 
 	/** Invert mask alpha. */

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Graph/Nodes/MovieGraphUIRendererNode.h"
 
@@ -48,6 +49,12 @@ FSlateIcon UMovieGraphUIRendererNode::GetIconAndTint(FLinearColor& OutColor) con
 void UMovieGraphUIRendererNode::UpdateTelemetry(FMoviePipelineShotRenderTelemetry* InTelemetry) const
 {
 	InTelemetry->bUsesUIRenderer = true;
+}
+
+bool UMovieGraphUIRendererNode::SupportsEditorWorldRendering() const
+{
+	// Captures the game viewport's widget layer through the first local player; the editor world has neither.
+	return false;
 }
 
 void UMovieGraphUIRendererNode::FMovieGraphUIPass::Setup(TWeakObjectPtr<UMovieGraphDefaultRenderer> InRenderer, const FMovieGraphRenderPassLayerData& InLayer)

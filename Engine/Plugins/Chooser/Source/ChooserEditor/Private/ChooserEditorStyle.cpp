@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "ChooserEditorStyle.h"
 #include "Styling/CoreStyle.h"
@@ -17,6 +18,7 @@ FChooserEditorStyle::FChooserEditorStyle() :
 {
 	const FVector2D Icon16x16(16.0f, 16.0f);
 	const FVector2D Icon24x24(24.0f, 24.0f);
+	const FVector2D Icon64x64(64.0f, 64.0f);
 
 	SetContentRoot(FPaths::EnginePluginsDir() / TEXT("Chooser/Content"));
 	SetCoreContentRoot(FPaths::EngineContentDir() / TEXT(""));
@@ -26,6 +28,12 @@ FChooserEditorStyle::FChooserEditorStyle() :
 
 	// tab icon
 	Set("ChooserEditor.ChooserTableIconSmall", new IMAGE_BRUSH_SVG("Chooser", Icon16x16));
+
+	// Class icon/thumbnail so FSlateIconFinder::FindIconForClass resolves an icon for UChooserTable and its subclasses
+	// (e.g. UUAFAnimChooserTable). The content browser tile still uses the AssetDefinition's GetThumbnailBrush, which
+	// takes precedence over these.
+	Set("ClassIcon.ChooserTable", new IMAGE_BRUSH_SVG("Chooser", Icon16x16));
+	Set("ClassThumbnail.ChooserTable", new IMAGE_BRUSH_SVG("ChooserIcon_24", Icon64x64));
 	
 	Set("ChooserEditor.FallbackIcon", new IMAGE_BRUSH_SVG("Fallback", Icon16x16));
 	

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -22,12 +23,13 @@ class FViewInfo;
 class FVirtualShadowMapArray;
 struct FLumenSceneFrameTemporaries;
 struct FMegaLightsFrameTemporaries;
+class FLumenPTFrameTemporaries;
 class FSceneUniformBuffer;
 struct FPostProcessingInputs;
+struct FMobilePostProcessingInputs;
 class FInstanceCullingManager;
 struct FSceneWithoutWaterTextures;
 class UMaterialInterface;
-class FMobileSceneTextureUniformParameters;
 class FScene;
 
 namespace Nanite
@@ -58,6 +60,7 @@ void AddPostProcessingPasses(
 	FVirtualShadowMapArray* VirtualShadowMapArray,
 	const FLumenSceneFrameTemporaries& LumenFrameTemporaries,
 	const TSharedPtr<FMegaLightsFrameTemporaries>& MegaLightsFrameTemporaries,
+	const TSharedPtr<FLumenPTFrameTemporaries>& LumenPTFrameTemporaries,
 	const FSceneWithoutWaterTextures& SceneWithoutWaterTextures,
 	FScreenPassTexture TSRFlickeringInput,
 	FRDGTextureRef& InstancedEditorDepthTexture);
@@ -72,19 +75,6 @@ void AddDebugViewPostProcessingPasses(
 	FVirtualShadowMapArray* VirtualShadowMapArray);
 
 void AddVisualizeCalibrationMaterialPostProcessingPasses(FRDGBuilder& GraphBuilder, const FViewInfo& View, const FPostProcessingInputs& Inputs, const UMaterialInterface* InMaterialInterface);
-
-struct FMobilePostProcessingInputs
-{
-	TRDGUniformBufferRef<FMobileSceneTextureUniformParameters> SceneTextures = nullptr;
-	FRDGTextureRef ViewFamilyTexture = nullptr;
-	FRDGTextureRef ViewFamilyDepthTexture = nullptr;
-
-	void Validate() const
-	{
-		check(ViewFamilyTexture);
-		check(SceneTextures);
-	}
-};
 
 void AddMobilePostProcessingPasses(FRDGBuilder& GraphBuilder, FScene* Scene, const FViewInfo& View, int32 ViewIndex, FSceneUniformBuffer &SceneUniformBuffer, const FMobilePostProcessingInputs& Inputs, FInstanceCullingManager& InstanceCullingManager);
 

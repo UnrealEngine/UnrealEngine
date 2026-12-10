@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -56,8 +57,8 @@ public:
 	{
 	}
 
-	// Populate OutCache with simulation interface pointers (IChaosPreSimulationTickInterface,
-	// IChaosPostSimulationTickInterface) this mode can service. The base implementation
+	// Populate OutCache with simulation interface pointers (IChaosMoverSimulationTickInterface,
+	// IChaosMoverSimulationTickInterface) this mode can service. The base implementation
 	// casts 'this'; composite overrides also try the executor.
 	CHAOSMOVER_API virtual void CollectSimulationInterfaces(FChaosMoverSimulationInterfaceCache& OutCache);
 

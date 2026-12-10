@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "PoseSearchDatabaseEditorUtils.h"
 
@@ -31,6 +32,7 @@ namespace UE::PoseSearch
 		if (RoledSkeletons.Num() == 1)
 		{
 			if (RoledSkeletons[0].Skeleton && InAssetDataClass->IsChildOf(UAnimationAsset::StaticClass()) &&
+				FPoseSearchDatabaseAnimationAsset::IsAnimAssetClassSupported(InAssetDataClass) &&
 				RoledSkeletons[0].Skeleton->IsCompatibleForEditor(InAssetData))
 			{
 				// We found a compatible skeleton in the schema.

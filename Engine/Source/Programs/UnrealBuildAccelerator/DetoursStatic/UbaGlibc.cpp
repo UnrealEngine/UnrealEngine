@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 // glibc-static detour bridge implementation. See UbaGlibc.h for the contract.
 
 #include <stddef.h>
@@ -242,6 +243,34 @@ int GlibcFstatat(long arg1, long arg2, void* arg3, void* arg4, int arg5)
 static bool InitDone() { return __atomic_load_n(&g_initDone, __ATOMIC_ACQUIRE) != 0; }
 
 extern "C" __attribute__((used))
+int GlibcSymlink(const char* target, const char* path)
+{
+	if (!InitDone()) return Real_symlinkat(errno, target, AT_FDCWD, path);
+	return Shared_symlinkat("symlink", target, AT_FDCWD, path, errno);
+}
+
+extern "C" __attribute__((used))
+int GlibcSymlinkat(const char* target, int dirfd, const char* path)
+{
+	if (!InitDone()) return Real_symlinkat(errno, target, dirfd, path);
+	return Shared_symlinkat("symlinkat", target, dirfd, path, errno);
+}
+
+extern "C" __attribute__((used))
+long GlibcReadlink(const char* path, char* buf, unsigned long size)
+{
+	if (!InitDone()) return Real_readlinkat(errno, AT_FDCWD, path, buf, size);
+	return Shared_readlinkat("readlink", AT_FDCWD, path, buf, size, errno);
+}
+
+extern "C" __attribute__((used))
+long GlibcReadlinkat(int dirfd, const char* path, char* buf, unsigned long size)
+{
+	if (!InitDone()) return Real_readlinkat(errno, dirfd, path, buf, size);
+	return Shared_readlinkat("readlinkat", dirfd, path, buf, size, errno);
+}
+
+extern "C" __attribute__((used))
 int GlibcUnlink(const char* path)
 {
 	if (!InitDone()) return Real_unlinkat(errno, AT_FDCWD, path, 0);
@@ -308,10 +337,6 @@ UBA_GLIBC_ABORT(Statx, statx) // TODO: add when on the test path
 
 UBA_GLIBC_ABORT(Link, link)
 UBA_GLIBC_ABORT(Linkat, linkat)
-UBA_GLIBC_ABORT(Symlink, symlink)
-UBA_GLIBC_ABORT(Symlinkat, symlinkat)
-UBA_GLIBC_ABORT(Readlink, readlink)
-UBA_GLIBC_ABORT(Readlinkat, readlinkat)
 UBA_GLIBC_ABORT(Truncate, truncate)
 UBA_GLIBC_ABORT(Ftruncate, ftruncate)
 UBA_GLIBC_ABORT(Fork, fork)

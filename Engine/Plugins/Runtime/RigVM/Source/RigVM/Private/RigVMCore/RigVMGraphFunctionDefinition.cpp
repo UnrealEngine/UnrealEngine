@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "RigVMCore/RigVMGraphFunctionDefinition.h"
 #include "RigVMCore/RigVMGraphFunctionHost.h"
@@ -14,7 +15,7 @@
 
 TAutoConsoleVariable<bool> CVarRigVMCompileFunctionsToCallables(
 	TEXT("RigVM.Compiler.CompileFunctionsToCallables"),
-	false,
+	true,
 	TEXT("Turn functions into callables to save on memory footprint.")
 );
 
@@ -191,6 +192,7 @@ FRigVMGraphFunctionArgument::FRigVMGraphFunctionArgument(const FRigVMExternalVar
 , Direction(ERigVMPinDirection::Input)
 , bIsConst(false)
 , bIsInputVariable(true)
+, Guid(InExternalVariable.GetGuid())
 {
 }
 
@@ -247,6 +249,16 @@ void FRigVMGraphFunctionArgument::Serialize(FArchive& Ar)
 	{
 		Ar << bIsInputVariable;
 	}
+
+	// Version-gated identity Guid; pre-GuidForFunctions loads have none, so == falls back to identity fields.
+	if (Ar.CustomVer(FRigVMObjectVersion::GUID) >= FRigVMObjectVersion::GuidForFunctions)
+	{
+		Ar << Guid;
+	}
+	else if (Ar.IsLoading())
+	{
+		Guid.Invalidate();
+	}
 }
 
 FRigVMExternalVariable FRigVMGraphFunctionArgument::ToExternalVariable() const
@@ -276,12 +288,37 @@ FArchive& operator<<(FArchive& Ar, FRigVMFunctionCompilationData& Data)
 	Ar << Data.DebugPropertyPathDescriptions;
 	Ar << Data.ExternalPropertyDescriptions;
 	Ar << Data.ExternalPropertyPathDescriptions;
-	Ar << Data.ExternalRegisterIndexToVariable;
-	Ar << Data.Operands;
+
+	// Serialize the compilation-data maps in a deterministic (sorted) order for cooked packages so byte-identical
+	// compiled functions cook identically across processes. Serialize SORTED COPIES rather than sorting the live
+	// maps in place: this operator<< also runs under non-cook saving archives - notably FDuplicateDataWriter during
+	// StaticDuplicateObject / blueprint reinstancing - and PatchSharedArgumentOperandsIfRequired (PostLoad) resolves
+	// shared-argument source pins by the first matching Operands entry.
+	if (Ar.IsCooking())
+	{
+		TMap<int32, FName> SortedExternalRegisterIndexToVariable = Data.ExternalRegisterIndexToVariable;
+		SortedExternalRegisterIndexToVariable.KeySort([](const int32& A, const int32& B) { return A < B; });
+		Ar << SortedExternalRegisterIndexToVariable;
+
+		TMap<FString, FRigVMOperand> SortedOperands = Data.Operands;
+		SortedOperands.KeySort([](const FString& A, const FString& B) { return A < B; });
+		Ar << SortedOperands;
+	}
+	else
+	{
+		Ar << Data.ExternalRegisterIndexToVariable;
+		Ar << Data.Operands;
+	}
 
 	if (Ar.IsLoading() && Ar.CustomVer(FRigVMObjectVersion::GUID) < FRigVMObjectVersion::RigVMCallables)
 	{
 		Data.InterfaceOperands.Reset();
+	}
+	else if (Ar.IsCooking())
+	{
+		TMap<FName, FRigVMOperand> SortedInterfaceOperands = Data.InterfaceOperands;
+		SortedInterfaceOperands.KeySort(FNameLexicalLess());
+		Ar << SortedInterfaceOperands;
 	}
 	else
 	{
@@ -337,14 +374,16 @@ FArchive& operator<<(FArchive& Ar, FRigVMGraphFunctionIdentifier& Data)
 {
 	Ar.UsingCustomVersion(FRigVMObjectVersion::GUID);
 
-	if(Ar.IsSaving())
+	// On save, hoist the deprecated path into LibraryNodePath so the asset emits the current schema.
+	if (Ar.IsSaving())
 	{
-		if(Data.LibraryNodePath.IsEmpty() && Data.LibraryNode_DEPRECATED.IsValid())
+		if (Data.LibraryNodePath.IsEmpty() && Data.LibraryNode_DEPRECATED.IsValid())
 		{
-			Data.LibraryNodePath = Data.GetLibraryNodePath();
+			Data.LibraryNodePath = Data.LibraryNode_DEPRECATED.ToString();
 		}
 	}
-		
+
+	// Old saves wrote a raw FSoftObjectPath; newer ones write the dedicated FString.
 	if (Ar.IsLoading() && Ar.CustomVer(FRigVMObjectVersion::GUID) < FRigVMObjectVersion::RemoveLibraryNodeReferenceFromFunctionIdentifier)
 	{
 		FSoftObjectPath SoftPath;
@@ -357,20 +396,100 @@ FArchive& operator<<(FArchive& Ar, FRigVMGraphFunctionIdentifier& Data)
 	}
 		
 	Ar << Data.HostObject;
+
+	// Tagged-property loads may set only the deprecated field; hoist it now so GetStoredLibraryNodePath()
+	// stays a plain const read (thread-safe equality hot path).
+	if (Ar.IsLoading())
+	{
+		if (Data.LibraryNodePath.IsEmpty() && Data.LibraryNode_DEPRECATED.IsValid())
+		{
+			Data.LibraryNodePath = Data.LibraryNode_DEPRECATED.ToString();
+		}
+	}
+
+	// Version-gated identity Guid (on-disk format only grows). Pre-GuidForFunctions loads leave it invalid,
+	// so GetGuid() uses the deterministic-from-paths fallback until PatchFunctionGuidsOnLoad stamps one.
+	if (Ar.CustomVer(FRigVMObjectVersion::GUID) >= FRigVMObjectVersion::GuidForFunctions)
+	{
+		Ar << Data.Guid;
+	}
+	else if (Ar.IsLoading())
+	{
+		Data.Guid.Invalidate();
+	}
+
 	return Ar;
 }
 
 TFunction<TArray<FRigVMVariantRef>(const FGuid& InGuid)> FRigVMGraphFunctionIdentifier::GetVariantRefsByGuidFunc;
+
+TFunction<TOptional<FRigVMGraphFunctionIdentifier>(const FGuid&)> FRigVMGraphFunctionIdentifier::GetFunctionIdentifierForGuidFunc;
+
+IRigVMGraphFunctionHost* FRigVMGraphFunctionIdentifier::ResolveHost(bool bLoadIfNecessary) const
+{
+	const FSoftObjectPath HostPath = GetHostPath();
+	UObject* HostObj = HostPath.ResolveObject();
+	if (!HostObj && bLoadIfNecessary)
+	{
+		HostObj = HostPath.TryLoad();
+	}
+	return Cast<IRigVMGraphFunctionHost>(HostObj);
+}
+
+FName FRigVMGraphFunctionIdentifier::GetHostPackageName() const
+{
+	return GetHostPath().GetLongPackageFName();
+}
+
+FSoftObjectPath FRigVMGraphFunctionIdentifier::GetHostPath() const
+{
+	// Live host path via the BuildData Guid hook, else the stored path. Read HostObject off the copy,
+	// never GetHostPath(), to avoid re-entering the hook.
+	const FGuid CurrentGuid = GetGuid();
+	if (CurrentGuid.IsValid() && FRigVMGraphFunctionIdentifier::GetFunctionIdentifierForGuidFunc)
+	{
+		if (TOptional<FRigVMGraphFunctionIdentifier> LiveIdentifier = FRigVMGraphFunctionIdentifier::GetFunctionIdentifierForGuidFunc(CurrentGuid))
+		{
+			return LiveIdentifier.GetValue().HostObject;
+		}
+	}
+	return HostObject;
+}
+
+FString FRigVMGraphFunctionIdentifier::GetLibraryNodePackagePath() const
+{
+	return GetLibraryNodePath().GetLongPackageName();
+}
+
+FString FRigVMGraphFunctionIdentifier::GetLibraryNodePathString() const
+{
+	// Live library-node path via the BuildData Guid hook, else the stored path. Same re-entrancy rule as
+	// GetHostPath(): read the stored path off the copy, never GetLibraryNodePathString().
+	const FGuid CurrentGuid = GetGuid();
+	if (CurrentGuid.IsValid() && FRigVMGraphFunctionIdentifier::GetFunctionIdentifierForGuidFunc)
+	{
+		if (TOptional<FRigVMGraphFunctionIdentifier> LiveIdentifier = FRigVMGraphFunctionIdentifier::GetFunctionIdentifierForGuidFunc(CurrentGuid))
+		{
+			return LiveIdentifier.GetValue().GetStoredLibraryNodePath();
+		}
+	}
+	return GetStoredLibraryNodePath();
+}
+
+FSoftObjectPath FRigVMGraphFunctionIdentifier::GetLibraryNodePath() const
+{
+	return FSoftObjectPath(GetLibraryNodePathString());
+}
 
 #if WITH_EDITOR
 FAssetData FRigVMGraphFunctionIdentifier::GetAssetData() const
 {
 	FAssetRegistryModule& AssetRegistryModule = FModuleManager::LoadModuleChecked<FAssetRegistryModule>("AssetRegistry");
 	IAssetTools& AssetTools = IAssetTools::Get();
-	FAssetData AssetData = AssetRegistryModule.Get().GetAssetByObjectPath(HostObject);
+	FAssetData AssetData = AssetRegistryModule.Get().GetAssetByObjectPath(GetHostPath());
 	if (!AssetData.IsValid())
 	{
-		AssetData = AssetRegistryModule.Get().GetAssetByObjectPath(GetNodeSoftPath().GetWithoutSubPath());
+		AssetData = AssetRegistryModule.Get().GetAssetByObjectPath(GetLibraryNodePath().GetWithoutSubPath());
 	}
 	
 	if (!AssetData.IsValid() || !AssetTools.IsAssetVisible(AssetData))
@@ -397,7 +516,9 @@ TArray<FRigVMVariantRef> FRigVMGraphFunctionIdentifier::GetVariants(bool bInclud
 		{
 			Result.RemoveAll([this](const FRigVMVariantRef& VariantRef) -> bool
 			{
-				return VariantRef.ObjectPath == GetNodeSoftPath();
+				// Match on the stored node path, as the refs do: GetLibraryNodePath() routes through the GUID
+				// hook and desyncs for a freshly duplicated function, removing the wrong variant.
+				return VariantRef.ObjectPath == FSoftObjectPath(GetStoredLibraryNodePath());
 			});
 		}
 		return Result;
@@ -454,11 +575,8 @@ IRigVMGraphFunctionHost* FRigVMGraphFunctionHeader::GetFunctionHost(bool bLoadIf
 
 TScriptInterface<IRigVMGraphFunctionHost> FRigVMGraphFunctionHeader::GetFunctionHostObject(bool bLoadIfNecessary) const
 {
-	UObject* HostObj = LibraryPointer.HostObject.ResolveObject();
-	if (!HostObj && bLoadIfNecessary)
-	{
-		HostObj = LibraryPointer.HostObject.TryLoad();
-	}
+	IRigVMGraphFunctionHost* HostInterface = LibraryPointer.ResolveHost(bLoadIfNecessary);
+	UObject* HostObj = Cast<UObject>(HostInterface);
 	return HostObj;
 }
 
@@ -635,17 +753,18 @@ FRigVMGraphFunctionHeader FRigVMGraphFunctionHeader::FindGraphFunctionHeader(con
 {
 	if(FindFunctionHeaderFromPathFunc)
 	{
-		if(InIdentifier.HostObject.ResolveObject() == nullptr)
+		if(InIdentifier.ResolveHost(false) == nullptr)
 		{
-			const FName FunctionName = GetFunctionNameFromObjectPath(InIdentifier.GetLibraryNodePath());
-			FRigVMGraphFunctionHeader Header = FindFunctionHeaderFromPathFunc(InIdentifier.GetLibraryNodePath(), FunctionName, bOutIsPublic);
+			const FString LibraryPath = InIdentifier.GetLibraryNodePathString();
+			const FName FunctionName = GetFunctionNameFromObjectPath(LibraryPath);
+			FRigVMGraphFunctionHeader Header = FindFunctionHeaderFromPathFunc(LibraryPath, FunctionName, bOutIsPublic);
 			if(Header.IsValid())
 			{
 				return Header;
 			}
-			
+
 			// If we are in UEFN, we might want to get the header from the cooked asset instead
-			Header = FindFunctionHeaderFromPathFunc(InIdentifier.HostObject, FunctionName, bOutIsPublic);
+			Header = FindFunctionHeaderFromPathFunc(InIdentifier.GetHostPath(), FunctionName, bOutIsPublic);
 			if (Header.IsValid())
 			{
 				return Header;
@@ -722,16 +841,7 @@ bool FRigVMGraphFunctionData::IsMutable() const
 
 bool FRigVMGraphFunctionData::IsPublic() const
 {
-	IRigVMGraphFunctionHost* FunctionHost = nullptr;
-	if (UObject* FunctionHostObj = Header.LibraryPointer.HostObject.TryLoad())
-	{
-		FunctionHost = Cast<IRigVMGraphFunctionHost>(FunctionHostObj);
-	}
-	else
-	{
-		return false;
-	}
-
+	IRigVMGraphFunctionHost* FunctionHost = Header.LibraryPointer.ResolveHost(true);
 	if (!FunctionHost)
 	{
 		return false;
@@ -805,25 +915,12 @@ FRigVMGraphFunctionData* FRigVMGraphFunctionData::FindFunctionData(const FSoftOb
 
 FRigVMGraphFunctionData* FRigVMGraphFunctionData::FindFunctionData(const FRigVMGraphFunctionIdentifier& InIdentifier, bool* bOutIsPublic, FString* OutErrorMessage)
 {
-	IRigVMGraphFunctionHost* FunctionHost = nullptr;
-	if (UObject* FunctionHostObj = InIdentifier.HostObject.TryLoad())
-	{
-		FunctionHost = Cast<IRigVMGraphFunctionHost>(FunctionHostObj);
-	}
-	else
-	{
-		if(OutErrorMessage)
-		{
-			*OutErrorMessage = FString::Printf(TEXT("Failed to load the Host object %s."), *InIdentifier.HostObject.ToString());
-		}
-		return nullptr;
-	}
-
+	IRigVMGraphFunctionHost* FunctionHost = InIdentifier.ResolveHost(true);
 	if (!FunctionHost)
 	{
 		if(OutErrorMessage)
 		{
-			*OutErrorMessage = TEXT("Host object is not a IRigVMGraphFunctionHost.");
+			*OutErrorMessage = FString::Printf(TEXT("Failed to load the Host object %s."), *InIdentifier.GetHostPath().ToString());
 		}
 		return nullptr;
 	}
@@ -845,7 +942,7 @@ FRigVMGraphFunctionData* FRigVMGraphFunctionData::FindFunctionData(const FRigVMG
 
 	if(OutErrorMessage)
 	{
-		*OutErrorMessage = FString::Printf(TEXT("Function %s not found in host %s."), *InIdentifier.GetFunctionName(), *InIdentifier.HostObject.ToString());
+		*OutErrorMessage = FString::Printf(TEXT("Function %s not found in host %s."), *InIdentifier.GetFunctionName(), *InIdentifier.GetHostPath().ToString());
 	}
 	return nullptr;
 }

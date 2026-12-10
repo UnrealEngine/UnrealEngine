@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -7,6 +8,7 @@
 #include <atomic>
 #include "Async/Future.h"
 #include "HAL/Runnable.h"
+#include "IRivermaxManager.h"
 #include "RivermaxWrapper.h"
 #include "RivermaxTypes.h"
 
@@ -57,10 +59,7 @@ namespace UE::RivermaxCore::Private
 		/** Called before the async init task. Override for subclass-specific synchronous setup (e.g. cvar reads, HDS enable). */
 		virtual void OnPreInitialize(IRivermaxCoreModule& RivermaxModule) {}
 
-		/** Called after init-task wait, before the reception thread is stopped. Override for operations that must precede thread teardown (e.g. CUDA stream sync). */
-		virtual void OnPreThreadStop() {}
-
-		/** Called after the reception thread is stopped, before DeallocateBuffers. Override for post-stop cleanup (e.g. disable dynamic header support). */
+		/** Post-stop cleanup, after the reception thread is joined. Buffers may already be freed if initialization failed or was abandoned. */
 		virtual void OnPostThreadStop() {}
 
 		/** Name used for the reception thread. */
@@ -98,6 +97,9 @@ namespace UE::RivermaxCore::Private
 
 		/** Logs a human-readable description of the stream after successful creation. */
 		virtual void LogStreamDescriptionOnCreation() const = 0;
+
+		/** Detaches the flow, destroys the stream and zeroes StreamId; no-op if StreamId is already zero. */
+		void DetachAndDestroyStream();
 
 	private:
 		void LogStats();
@@ -144,6 +146,9 @@ namespace UE::RivermaxCore::Private
 
 		/** Cached pointer to the Rivermax API function list */
 		const RIVERMAX_API_FUNCTION_LIST* CachedAPI = nullptr;
+
+		/** Rivermax manager, resolved and validated by Initialize() so the worker thread doesn't look up modules. */
+		TSharedPtr<IRivermaxManager> CachedRivermaxManager;
 
 		/** Number of consecutive rmx_input_get_next_chunk failures. Resets on any success. */
 		uint32 ConsecutiveChunkFailures = 0;

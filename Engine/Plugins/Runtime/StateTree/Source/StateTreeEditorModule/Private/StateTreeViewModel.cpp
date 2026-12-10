@@ -1,7 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "StateTreeViewModel.h"
 
+#include "StateCentricView/StateCentricViewSettings.h"
 #include "StateTree.h"
 #include "StateTreeEditorData.h"
 #include "StateTreeEditorStyle.h"
@@ -26,13 +28,6 @@
 #include UE_INLINE_GENERATED_CPP_BY_NAME(StateTreeViewModel)
 
 #define LOCTEXT_NAMESPACE "StateTreeEditor"
-
-bool bEnableSimpleHierarchyDrivenColors = false;
-FAutoConsoleVariableRef CVarEnableSimpleHierarchyDrivenColors(
-	TEXT("StateTree.Editor.Experimental.EnableSimpleHierarchyDrivenColors"),
-	bEnableSimpleHierarchyDrivenColors,
-	TEXT("Set true to use a straightforward approach of replacing base colors for hierarchy colors. Disable hierarchy colors in settings to use.")
-);
 
 namespace UE::StateTree::Editor
 {
@@ -72,6 +67,23 @@ namespace UE::StateTree::Editor
 		UStateTreeClipboardBindings* ClipboardBindings = nullptr;
 	};
 
+	/** Recognizes only states, so text that holds nothing but clipboard bindings is not taken for states to paste. */
+	class FStateTreeStateOnlyTextFactory : public FCustomizableTextObjectFactory
+	{
+	public:
+		FStateTreeStateOnlyTextFactory()
+			: FCustomizableTextObjectFactory(GWarn)
+		{}
+
+		virtual bool CanCreateClass(UClass* InObjectClass, bool& bOmitSubObjs) const override
+		{
+			// Only top-level states are pasted, so objects nested in anything else do not count.
+			const bool bIsState = InObjectClass != nullptr && InObjectClass->IsChildOf(UStateTreeState::StaticClass());
+			bOmitSubObjs = !bIsState;
+			return bIsState;
+		}
+	};
+
 
 	void CollectBindingsCopiesRecursive(UStateTreeEditorData* TreeData, UStateTreeState* State, TArray<FStateTreePropertyPathBinding>& AllBindings)
 	{
@@ -94,6 +106,19 @@ namespace UE::StateTree::Editor
 		}
 	}
 
+	void CollectStatesRecursive(TNotNull<UStateTreeState*> State, TArray<UStateTreeState*>& OutStates)
+	{
+		const bool bContained = OutStates.Contains(State);
+		if (ensure(!bContained)) // Prevents recursive loop.
+		{
+			OutStates.Add(State);
+			for (UStateTreeState* Child : State->Children)
+			{
+				CollectStatesRecursive(Child, OutStates);
+			}
+		}
+	}
+
 	FString ExportStatesToText(UStateTreeEditorData* TreeData, const TArrayView<UStateTreeState*> States)
 	{
 		if (States.IsEmpty())
@@ -110,12 +135,19 @@ namespace UE::StateTree::Editor
 		UStateTreeClipboardBindings* ClipboardBindings = NewObject<UStateTreeClipboardBindings>();
 		check(ClipboardBindings);
 
+		// Collect all states and their descendants. Exporting each as a separate top-level object
+		// ensures ProcessBuffer creates a new duplicate for every node in the subtree.
+		// On import, FindImportedObject resolves Children references to the new copies.
+		TArray<UStateTreeState*> AllStates;
 		for (UStateTreeState* State : States)
 		{
-			UObject* ThisOuter = State->GetOuter();
-			UExporter::ExportToOutputDevice(&Context, State, nullptr, Archive, TEXT("copy"), 0, PPF_ExportsNotFullyQualified | PPF_Copy | PPF_Delimited, false, ThisOuter);
-
+			CollectStatesRecursive(State, AllStates);
 			CollectBindingsCopiesRecursive(TreeData, State, ClipboardBindings->Bindings);
+		}
+
+		for (UStateTreeState* State : AllStates)
+		{
+			UExporter::ExportToOutputDevice(&Context, State, nullptr, Archive, TEXT("copy"), 0, PPF_ExportsNotFullyQualified | PPF_Copy | PPF_Delimited, false, TreeData);
 		}
 
 		UExporter::ExportToOutputDevice(&Context, ClipboardBindings, nullptr, Archive, TEXT("copy"), 0, PPF_ExportsNotFullyQualified | PPF_Copy | PPF_Delimited, false);
@@ -198,6 +230,8 @@ namespace UE::StateTree::Editor
 			Links.Emplace(&Transition.State);
 		}
 
+		// Text from outside the editor can hold a state with an empty child entry.
+		State->Children.Remove(nullptr);
 		for (UStateTreeState* Child : State->Children)
 		{
 			FixStateAfterDuplication(Child, State, IDsMap, Links, NewStates);
@@ -387,7 +421,7 @@ namespace Private
 FStateTreeViewModel::FStateTreeViewModel()
 	: TreeDataWeak(nullptr)
 #if WITH_STATETREE_TRACE_DEBUGGER
-	, Debugger(MakeShareable(new FStateTreeDebugger))
+	, Debugger(MakeShared<FStateTreeDebugger>())
 #endif // WITH_STATETREE_TRACE_DEBUGGER
 {
 }
@@ -964,6 +998,11 @@ void FStateTreeViewModel::PostRedo(bool bSuccess)
 
 void FStateTreeViewModel::ClearSelection()
 {
+	// Will no-op if it is already nullptr
+	// Note: on clear we update the view state before selection
+	// While on select we normally update selection then view state
+	SetViewState(nullptr);
+
 	if (SelectedStates.IsEmpty())
 	{
 		return;
@@ -972,11 +1011,11 @@ void FStateTreeViewModel::ClearSelection()
 	SelectedStates.Reset();
 
 	const TArray<TWeakObjectPtr<UStateTreeState>> SelectedStatesArr;
-	LastSelectedState = FGuid();
+	LastSelectedStateID = FGuid();
 	OnSelectionChanged.Broadcast(SelectedStatesArr);
 }
 
-void FStateTreeViewModel::SetSelection(UStateTreeState* Selected)
+void FStateTreeViewModel::SetSelection(UStateTreeState* Selected, FSelectInfo SelectionInfo)
 {
 	if (SelectedStates.Num() == 1 && SelectedStates.Contains(Selected))
 	{
@@ -989,8 +1028,15 @@ void FStateTreeViewModel::SetSelection(UStateTreeState* Selected)
 		SelectedStates.Add(Selected);
 	}
 	
-	LastSelectedState = Selected ? Selected->ID : FGuid();
+	LastSelectedStateID = Selected ? Selected->ID : FGuid();
 	OnSelectionChanged.Broadcast({ Selected });
+
+	if (!SelectionInfo.bSkipUpdatingViewState
+		&& !SelectionInfo.bIsMultiSelecting
+		&& !SelectionInfo.bIsDragSelecting)
+	{
+		SetViewState(Selected);
+	}
 }
 
 void FStateTreeViewModel::DeleteNode(TWeakObjectPtr<UStateTreeState> State, const FGuid& ID)
@@ -1454,7 +1500,7 @@ void FStateTreeViewModel::DuplicateNode(TWeakObjectPtr<UStateTreeState> State, c
 	}
 }
 
-void FStateTreeViewModel::SetSelection(const TArray<TWeakObjectPtr<UStateTreeState>>& InSelectedStates)
+void FStateTreeViewModel::SetSelection(const TArray<TWeakObjectPtr<UStateTreeState>>& InSelectedStates, FSelectInfo SelectionInfo)
 {
 	if (SelectedStates.Num() == InSelectedStates.Num() && SelectedStates.Array() == InSelectedStates)
 	{
@@ -1468,11 +1514,23 @@ void FStateTreeViewModel::SetSelection(const TArray<TWeakObjectPtr<UStateTreeSta
 		if (State.Get())
 		{
 			SelectedStates.Add(State);
-			LastSelectedState = State->ID;
+			LastSelectedStateID = State->ID;
 		}
 	}
 
 	OnSelectionChanged.Broadcast(InSelectedStates);
+
+	if (UStateCentricViewSettings::GetSchemaSettingsDefaultFallback(this).bDoubleClickToChangeViewState)
+	{
+		SelectionInfo.bSkipUpdatingViewState = true;
+	}
+
+	if (!SelectionInfo.bSkipUpdatingViewState
+		&& !SelectionInfo.bIsMultiSelecting
+		&& !SelectionInfo.bIsDragSelecting)
+	{
+		SetViewState(GetLastSelectedState());
+	}
 }
 
 bool FStateTreeViewModel::IsSelected(const UStateTreeState* State) const
@@ -1532,7 +1590,7 @@ bool FStateTreeViewModel::HasSelection() const
 
 UStateTreeState* FStateTreeViewModel::GetLastSelectedState() const
 {
-	return GetMutableStateByID(LastSelectedState);
+	return GetMutableStateByID(LastSelectedStateID);
 }
 
 void FStateTreeViewModel::BringNodeToFocus(UStateTreeState* State, const FGuid NodeID)
@@ -1557,9 +1615,9 @@ void FStateTreeViewModel::BringBindingPathToFocus(const FPropertyBindingPath& In
 
 UStateTreeState* FStateTreeViewModel::GetViewState() const
 {
-	UStateTreeState* ViewState = GetLastSelectedState();
+	UStateTreeState* ViewState = GetMutableStateByID(ViewStateID);
 
-	// Try to view the first root when we have no selection
+	// Try to view the first root when we have no viewstate
 	if (!ViewState)
 	{
 		TArray<TWeakObjectPtr<UStateTreeState>> OutSubtrees;
@@ -1572,6 +1630,31 @@ UStateTreeState* FStateTreeViewModel::GetViewState() const
 	}
 
 	return ViewState;
+}
+
+void FStateTreeViewModel::SetViewState(UStateTreeState* InViewState)
+{
+	if (!UStateCentricViewSettings::Get().IsStateCentricViewEnabled())
+	{
+		// Note: Since we don't update ViewState when state centric is disabled
+		// It can result in a stale view state if disabled mid-editor session.
+		return;
+	}
+
+	UStateTreeState* PreviousViewState = GetMutableStateByID(ViewStateID);
+	if (InViewState != PreviousViewState)
+	{
+		if (InViewState)
+		{
+			ViewStateID = InViewState->ID;
+		}
+		else
+		{
+			ViewStateID = FGuid();
+		}
+
+		OnViewStateChanged.Broadcast(InViewState);
+	}
 }
 
 void FStateTreeViewModel::GetPersistentExpandedStates(TSet<TWeakObjectPtr<UStateTreeState>>& OutExpandedStates)
@@ -1629,7 +1712,7 @@ void FStateTreeViewModel::AddState(UStateTreeState* AfterState)
 
 	const FScopedTransaction Transaction(LOCTEXT("AddStateTransaction", "Add State"));
 
-	UStateTreeState* NewState = NewObject<UStateTreeState>(TreeData, FName(), RF_Transactional);
+	UStateTreeState* NewState = nullptr;
 	UStateTreeState* ParentState = nullptr;
 
 	if (AfterState == nullptr)
@@ -1638,7 +1721,7 @@ void FStateTreeViewModel::AddState(UStateTreeState* AfterState)
 		if (TreeData->SubTrees.IsEmpty())
 		{
 			TreeData->Modify();
-			TreeData->SubTrees.Add(NewState);
+			NewState = &TreeData->AddRootState();
 		}
 		else
 		{
@@ -1646,8 +1729,7 @@ void FStateTreeViewModel::AddState(UStateTreeState* AfterState)
 			if (ensureMsgf(RootState, TEXT("%s: Root state is empty."), *GetNameSafe(TreeData->GetOuter())))
 			{
 				RootState->Modify();
-				RootState->Children.Add(NewState);
-				NewState->Parent = RootState;
+				NewState = &RootState->AddChildState(FName());
 				ParentState = RootState;
 			}
 		}
@@ -1658,32 +1740,30 @@ void FStateTreeViewModel::AddState(UStateTreeState* AfterState)
 		if (ParentState != nullptr)
 		{
 			ParentState->Modify();
+			const int32 TargetIndex = ParentState->Children.Find(AfterState);
+			NewState = &ParentState->AddChildState(FName());
+			if (ensure(TargetIndex != INDEX_NONE)) // Failed to find specified target while adding a new state.
+			{
+				ParentState->K2_MoveChildState(NewState, TargetIndex + 1);
+			}
 		}
 		else
 		{
 			TreeData->Modify();
-		}
-
-		TArray<TObjectPtr<UStateTreeState>>& ParentArray = ParentState ? ParentState->Children : TreeData->SubTrees;
-
-		const int32 TargetIndex = ParentArray.Find(AfterState);
-		if (TargetIndex != INDEX_NONE)
-		{
-			// Insert After
-			ParentArray.Insert(NewState, TargetIndex + 1);
-			NewState->Parent = ParentState;
-		}
-		else
-		{
-			// Fallback, should never happen.
-			ensureMsgf(false, TEXT("%s: Failed to find specified target state %s on state %s while adding new state."), *GetNameSafe(TreeData->GetOuter()), *GetNameSafe(AfterState), *GetNameSafe(ParentState));
-			ParentArray.Add(NewState);
-			NewState->Parent = ParentState;
+			const int32 TargetIndex = TreeData->SubTrees.Find(AfterState);
+			NewState = &TreeData->AddSubTree(FName());
+			if (ensure(TargetIndex != INDEX_NONE)) // Failed to find specified target while adding a new state.
+			{
+				TreeData->K2_MoveSubTree(NewState, TargetIndex + 1);
+			}
 		}
 	}
 
-	OnStateAdded.Broadcast(ParentState, NewState);
-	UStateTreeEditingSubsystem::MarkAsModified(TreeData->GetTypedOuter<UStateTree>());
+	if (NewState)
+	{
+		OnStateAdded.Broadcast(ParentState, NewState);
+		UStateTreeEditingSubsystem::MarkAsModified(TreeData->GetTypedOuter<UStateTree>());
+	}
 }
 
 void FStateTreeViewModel::AddChildState(UStateTreeState* ParentState)
@@ -1695,15 +1775,11 @@ void FStateTreeViewModel::AddChildState(UStateTreeState* ParentState)
 	}
 
 	const FScopedTransaction Transaction(LOCTEXT("AddChildStateTransaction", "Add Child State"));
-
-	UStateTreeState* NewState = NewObject<UStateTreeState>(ParentState, FName(), RF_Transactional);
-
 	ParentState->Modify();
-	
-	ParentState->Children.Add(NewState);
-	NewState->Parent = ParentState;
 
-	OnStateAdded.Broadcast(ParentState, NewState);
+	UStateTreeState& NewState = ParentState->AddChildState(FName());
+
+	OnStateAdded.Broadcast(ParentState, &NewState);
 	UStateTreeEditingSubsystem::MarkAsModified(TreeData->GetTypedOuter<UStateTree>());
 }
 
@@ -1756,6 +1832,11 @@ void FStateTreeViewModel::RemoveSelectedStates()
 			if (StateToRemove)
 			{
 				StateToRemove->Modify();
+
+				if (StateToRemove->ID == ViewStateID)
+				{
+					SetViewState(nullptr);
+				}
 
 				UStateTreeState* ParentState = StateToRemove->Parent;
 				if (ParentState != nullptr)
@@ -1813,6 +1894,29 @@ bool FStateTreeViewModel::CanPasteStatesFromClipboard() const
 	return Factory.CanCreateObjectsFromText(TextToImport);
 }
 
+FString FStateTreeViewModel::ExportStatesToText(UStateTreeEditorData* TreeData, TArray<UStateTreeState*> States)
+{
+	if (TreeData == nullptr)
+	{
+		return FString();
+	}
+
+	// A selection never repeats a state, but a list from a caller can; exporting a state twice would duplicate its bindings.
+	TArray<UStateTreeState*> UniqueStates;
+	for (UStateTreeState* State : States)
+	{
+		UniqueStates.AddUnique(State);
+	}
+	UE::StateTree::Editor::RemoveContainedChildren(UniqueStates);
+	return UE::StateTree::Editor::ExportStatesToText(TreeData, UniqueStates);
+}
+
+bool FStateTreeViewModel::CanPasteStatesFromText(const FString& Text)
+{
+	UE::StateTree::Editor::FStateTreeStateOnlyTextFactory Factory;
+	return Factory.CanCreateObjectsFromText(Text);
+}
+
 void FStateTreeViewModel::PasteStatesFromClipboard(UStateTreeState* AfterState)
 {
 	UStateTreeEditorData* TreeData = TreeDataWeak.Get();
@@ -1850,19 +1954,24 @@ void FStateTreeViewModel::PasteStatesAsChildrenFromClipboard(UStateTreeState* Pa
 	PasteStatesAsChildrenFromText(TextToImport, ParentState, INDEX_NONE);
 }
 
-void FStateTreeViewModel::PasteStatesAsChildrenFromText(const FString& TextToImport, UStateTreeState* ParentState, const int32 IndexToInsertAt)
+TArray<UStateTreeState*> FStateTreeViewModel::PasteStatesAsChildrenFromText(const FString& TextToImport, UStateTreeState* ParentState, const int32 IndexToInsertAt)
 {
 	UStateTreeEditorData* TreeData = TreeDataWeak.Get();
 	if (TreeData == nullptr)
 	{
-		return;
+		return {};
 	}
 
-	UObject* Outer = ParentState ? static_cast<UObject*>(ParentState) : static_cast<UObject*>(TreeData);
-	Outer->Modify();
+	{
+		UObject* Outer = ParentState ? static_cast<UObject*>(ParentState) : static_cast<UObject*>(TreeData);
+		Outer->Modify();
+	}
 
 	UE::StateTree::Editor::FStateTreeStateTextFactory Factory;
-	Factory.ProcessBuffer(Outer, RF_Transactional, TextToImport);
+	Factory.ProcessBuffer(TreeData, RF_Transactional, TextToImport);
+
+	// Remove states that are already children of another imported state.
+	UE::StateTree::Editor::RemoveContainedChildren(Factory.States);
 
 	TArray<TObjectPtr<UStateTreeState>>& ParentArray = ParentState ? ParentState->Children : TreeData->SubTrees;
 	const int32 TargetIndex = (IndexToInsertAt == INDEX_NONE) ? ParentArray.Num() : IndexToInsertAt;
@@ -1873,7 +1982,7 @@ void FStateTreeViewModel::PasteStatesAsChildrenFromText(const FString& TextToImp
 	TArray<UStateTreeState*> NewStates;
 
 	for (UStateTreeState* State : Factory.States)
-	{		
+	{
 		UE::StateTree::Editor::FixStateAfterDuplication(State, ParentState, IDsMap, Links, NewStates);
 	}
 
@@ -1924,6 +2033,7 @@ void FStateTreeViewModel::PasteStatesAsChildrenFromText(const FString& TextToImp
 		OnStateAdded.Broadcast(State->Parent, State);
 	}
 	UStateTreeEditingSubsystem::MarkAsModified(TreeData->GetTypedOuter<UStateTree>());
+	return Factory.States;
 }
 
 void FStateTreeViewModel::DuplicateSelectedStates()
@@ -2302,9 +2412,10 @@ void FStateTreeViewModel::RemoveTransition(TNotNull<UStateTreeState*> State, con
 
 FLinearColor FStateTreeViewModel::GetStateColor(TNotNull<const UStateTreeState*> State, EStateTreeViewModelColorAdjustment ColorAdjustment) const
 {
-	if (bEnableSimpleHierarchyDrivenColors)
+	// @TODO: Migrate hierarchy color settings into base StateTree settings
+	if (UStateCentricViewSettings::IsStateCentricViewEnabled() && UStateCentricViewSettings::GetSchemaSettingsDefaultFallback(this).bEnableHierarchyDrivenColors)
 	{
-		return GetColorAdjusted(GetHierarchyBasedBackgroundColor(State), ColorAdjustment);
+		return GetHierarchyBasedBackgroundColor(State, ColorAdjustment);
 	}
 
 	FLinearColor Result = UE::StateTree::Editor::DefaultStateColor;

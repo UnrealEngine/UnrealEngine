@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Editor/RigVMEditor.h"
 
@@ -88,8 +89,13 @@ void FRigVMEditorBase::UnbindEditor()
 	
 	FEditorDelegates::EndPIE.RemoveAll(this);
 	FEditorDelegates::CancelPIE.RemoveAll(this);
-	GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->OnAssetEditorRequestedOpen().RemoveAll(this);
-	GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->OnAssetEditorRequestClose().RemoveAll(this);
+
+	// When Slate closes this editor after UEditorEngine::PreExit, the editor subsystems are deinitialized, so the lookup returns null
+	if (UAssetEditorSubsystem* AssetEditorSubsystem = GEditor->GetEditorSubsystem<UAssetEditorSubsystem>())
+	{
+		AssetEditorSubsystem->OnAssetEditorRequestedOpen().RemoveAll(this);
+		AssetEditorSubsystem->OnAssetEditorRequestClose().RemoveAll(this);
+	}
 
 	UnbindCommands();
 
@@ -201,6 +207,14 @@ void FRigVMEditorBase::InitRigVMEditor(const EToolkitMode::Type Mode, const TSha
 	// Build up a list of objects being edited in this asset editor
 	TArray<UObject*> ObjectsBeingEdited;
 	ObjectsBeingEdited.Add(InRigVMBlueprint.GetObject());
+
+	// A blueprint independent asset is edited through its editor only sub object, which is an inner of
+	// the runtime asset and deliberately not an asset itself. Edit the user facing runtime asset
+	// alongside it.
+	if (UObject* AssetObject = InRigVMBlueprint->GetAssetObjectForEditor())
+	{
+		ObjectsBeingEdited.AddUnique(AssetObject);
+	}
 
 	// Initialize the asset editor and spawn tabs
 	const bool bCreateDefaultStandaloneMenu = true;
@@ -437,8 +451,21 @@ void FRigVMEditorBase::InitRigVMEditor(const EToolkitMode::Type Mode, const TSha
 	InRigVMBlueprint->ClearPinWatches();
 
 #if WITH_EDITOR
-	FString BlueprintName = InRigVMBlueprint->GetObject()->GetPathName();
-	RigVMPythonUtils::PrintPythonContext(BlueprintName);
+	const UObject* AssetObject = InRigVMBlueprint->GetAssetObjectForEditor();
+	const URigVMController* DefaultController = InRigVMBlueprint->GetController();
+	if (AssetObject && DefaultController)
+	{
+		// Use the page title the controller prints each edit to, so the context and the edits share one page.
+		const FString PythonLogPageTitle = DefaultController->GetSchema()->GetGraphOuterName(DefaultController->GetGraph());
+
+		constexpr bool bCreateAsset = false;
+		const TArray<FString> PythonContextCommands = InRigVMBlueprint->GeneratePythonContextCommands(AssetObject->GetPathName(), bCreateAsset);
+
+		for (const FString& Command : PythonContextCommands)
+		{
+			RigVMPythonUtils::Print(PythonLogPageTitle, Command);
+		}
+	}
 #endif
 
 	TArray<UScriptStruct*> StructsToCustomize = {
@@ -1828,12 +1855,39 @@ FGraphAppearanceInfo FRigVMEditorBase::GetGraphAppearance(UEdGraph* InGraph) con
 				AppearanceInfo.InstructionText = FText::FromString(TEXT("Rewind Debug in Progress."));
 			} else
 #endif
-			if(RigVMHost->GetVM() && RigVMHost->GetVM()->IsNativized())
+			// Braced because the trace branch above ends in a dangling else when RIGVM_TRACE_ENABLED
+			// is on, and that else has to take this whole block rather than its first statement.
 			{
-				AppearanceInfo.InstructionFade = 1;
-				AppearanceInfo.InstructionText = FText::FromString(
-					FString::Printf(TEXT("Running a nativized VM (U%s)."), *RigVMHost->GetVM()->GetClass()->GetName())
-				);
+				// Asked of the rig, not its VM: a modular rig never runs its own VM. Skipped when
+				// nativization is off, so a VM left nativized from before cannot keep advertising.
+				int32 NativizedCount = 0;
+				int32 TotalCount = 0;
+				if (URigVMHost::IsNativizationEnabled())
+				{
+					RigVMHost->GetNativizedExecutionStatus(NativizedCount, TotalCount);
+				}
+				if(NativizedCount > 0)
+				{
+					AppearanceInfo.InstructionFade = 1;
+					if(TotalCount == 1 && RigVMHost->GetVM())
+					{
+						AppearanceInfo.InstructionText = FText::FromString(
+							FString::Printf(TEXT("Running a nativized VM (U%s)."), *RigVMHost->GetVM()->GetClass()->GetName())
+						);
+					}
+					else if(NativizedCount == TotalCount)
+					{
+						AppearanceInfo.InstructionText = FText::FromString(
+							FString::Printf(TEXT("Running nativized C++ (all %d modules)."), TotalCount)
+						);
+					}
+					else
+					{
+						AppearanceInfo.InstructionText = FText::FromString(
+							FString::Printf(TEXT("Running nativized C++ for %d of %d modules."), NativizedCount, TotalCount)
+						);
+					}
+				}
 			}
 
 			if(RigVMHost->VMRuntimeSettings.bEnableProfiling)
@@ -2224,7 +2278,7 @@ void FRigVMEditorBase::OnFinishedChangingProperties(const FPropertyChangedEvent&
 			RigVMBlueprint->RecompileVM();
 		}
 
-		else if (PropertyChangedEvent.MemberProperty->GetNameCPP() == TEXT("VMRuntimeSettings"))
+		else if (PropertyChangedEvent.MemberProperty->GetFName() == RigVMBlueprint->GetVMRuntimeSettingsPropertyName())
 		{
 			RigVMBlueprint->GetVMRuntimeSettings().Validate();
 			RigVMBlueprint->PropagateRuntimeSettingsFromBPToInstances();
@@ -2850,7 +2904,37 @@ TArray<TWeakObjectPtr<UObject>> FRigVMEditorBase::GetSelectedObjects() const
 
 	auto Task = [this]<typename T>(T Inspector)
 	{
-		if(WrapperObjects.Num() == Inspector->GetSelectedObjects().Num())
+		const TArray<TWeakObjectPtr<UObject>>& InspectedObjects = Inspector->GetSelectedObjects();
+
+		// widgets such as the graph explorer show their own objects (a function's graph for example)
+		// on the inspector directly, while we are still holding on to the wrapper objects of a
+		// previous node selection. a matching number of objects is not enough to tell the two apart,
+		// so let's make sure the inspector is really displaying our wrapper objects.
+		bool bInspectorShowsWrapperObjects = !WrapperObjects.IsEmpty() && (WrapperObjects.Num() == InspectedObjects.Num());
+		if(bInspectorShowsWrapperObjects)
+		{
+			for(const TWeakObjectPtr<UObject>& InspectedObject : InspectedObjects)
+			{
+				// stale entries are expected after a compilation - only live objects which
+				// aren't ours tell us that the inspector moved on to something else.
+				if(const UObject* InspectedObjectPtr = InspectedObject.Get())
+				{
+					const bool bIsWrapperObject = WrapperObjects.ContainsByPredicate(
+						[InspectedObjectPtr](const TStrongObjectPtr<URigVMDetailsViewWrapperObject>& WrapperObjectPtr)
+						{
+							return WrapperObjectPtr.Get() == InspectedObjectPtr;
+						});
+
+					if(!bIsWrapperObject)
+					{
+						bInspectorShowsWrapperObjects = false;
+						break;
+					}
+				}
+			}
+		}
+
+		if(bInspectorShowsWrapperObjects)
 		{
 			TArray<TWeakObjectPtr<UObject>> WeakWrapperObjects;
 			for(const TStrongObjectPtr<URigVMDetailsViewWrapperObject>& WrapperObjectPtr : WrapperObjects)
@@ -2863,7 +2947,23 @@ TArray<TWeakObjectPtr<UObject>> FRigVMEditorBase::GetSelectedObjects() const
 			}
 			return WeakWrapperObjects;
 		}
-		return Inspector->GetSelectedObjects();
+
+		// a wrapper object we no longer own can still sit on the property view, since SetObjects
+		// only takes effect once the view ticks. reporting one resurrects the element we just
+		// stopped displaying, so drop it while leaving objects owned by other widgets alone.
+		return InspectedObjects.FilterByPredicate([this](const TWeakObjectPtr<UObject>& InspectedObject)
+		{
+			const UObject* InspectedObjectPtr = InspectedObject.Get();
+			if(InspectedObjectPtr == nullptr || !InspectedObjectPtr->IsA<URigVMDetailsViewWrapperObject>())
+			{
+				return true;
+			}
+			return WrapperObjects.ContainsByPredicate(
+				[InspectedObjectPtr](const TStrongObjectPtr<URigVMDetailsViewWrapperObject>& WrapperObjectPtr)
+				{
+					return WrapperObjectPtr.Get() == InspectedObjectPtr;
+				});
+		});
 	};
 	
 #if WITH_RIGVMLEGACYEDITOR
@@ -2997,24 +3097,14 @@ void FRigVMEditorBase::SetDetailObjects(const TArray<UObject*>& InObjects, bool 
 		}
 		else if (URigVMCommentNode* CommentNode = Cast<URigVMCommentNode>(InObject))
 		{
-			TSharedRef<FAssetEditorToolkit> SharedApp = GetHostingApp().ToSharedRef();
-			if (SharedApp->IsBlueprintEditor())
+			if (URigVMEdGraph* EdGraph = Cast<URigVMEdGraph>(GetRigVMAssetInterface()->GetEdGraph(CommentNode->GetGraph())))
 			{
-				if (URigVMEdGraph* EdGraph = Cast<URigVMEdGraph>(GetRigVMAssetInterface()->GetEdGraph(CastChecked<URigVMNode>(InObject)->GetGraph())))
+				if(UEdGraphNode* EdGraphNode = EdGraph->FindNodeForModelNodeName(CommentNode->GetFName()))
 				{
-					if(UEdGraphNode* EdGraphNode = EdGraph->FindNodeForModelNodeName(CommentNode->GetFName()))
-					{
-						FilteredObjects.AddUnique(EdGraphNode);
-						ModelNodes.Remove(CommentNode);
-						continue;
-					}
+					FilteredObjects.AddUnique(EdGraphNode);
+					ModelNodes.Remove(CommentNode);
+					continue;
 				}
-			}
-			else
-			{
-				FilteredObjects.AddUnique(CommentNode);
-				ModelNodes.Remove(CommentNode);
-				continue;
 			}
 		}
 
@@ -3925,6 +4015,17 @@ void FRigVMEditorBase::HandleVariableDroppedFromBlueprint(UObject* InSubject, FP
 		return;
 	}
 
+	// Ctrl skips the menu and drops a getter, Alt drops a setter. Holding neither shows the menu.
+	const FModifierKeysState ModifierKeys = FSlateApplication::Get().GetModifierKeys();
+	const bool bMakeGetter = ModifierKeys.IsControlDown();
+	const bool bMakeSetter = ModifierKeys.IsAltDown();
+
+	if (bMakeGetter || bMakeSetter)
+	{
+		Controller->AddVariableNode(ExternalVariable.GetName(), ExternalVariable.GetExtendedCPPType().ToString(), const_cast<UObject*>(ExternalVariable.GetCPPTypeObject()), bMakeGetter, FString(), InDropPosition, FString(), true, true);
+		return;
+	}
+
 	FMenuBuilder MenuBuilder(true, NULL);
 	const FText SectionText = FText::FromString(FString::Printf(TEXT("Variable %s"), *ExternalVariable.GetName().ToString()));
 
@@ -4023,7 +4124,7 @@ void FRigVMEditorBase::OnNodeDoubleClicked(FRigVMEditorAssetInterfacePtr InBluep
 			}
 			else
 			{
-				UE_LOGF(LogRigVMEditor, Warning, "Could not open graph (%ls)", *LibraryNode->GetFunctionIdentifier().GetLibraryNodePath());
+				UE_LOGF(LogRigVMEditor, Warning, "Could not open graph (%ls)", *LibraryNode->GetFunctionIdentifier().GetLibraryNodePathString());
 			}
 		}
 	}
@@ -4218,6 +4319,17 @@ void FRigVMEditorBase::OnGraphNodeDropToPerform(TSharedPtr<FDragDropOperation> I
 							{
 								if (URigVMController* Controller = TargetRigBlueprint->GetRigVMClient()->GetController(Graph))
 								{
+									// Ctrl skips the menu and drops a getter, Alt drops a setter. Holding neither shows the menu.
+									const FModifierKeysState ModifierKeys = FSlateApplication::Get().GetModifierKeys();
+									const bool bMakeGetter = ModifierKeys.IsControlDown();
+									const bool bMakeSetter = ModifierKeys.IsAltDown();
+
+									if (bMakeGetter || bMakeSetter)
+									{
+										Controller->AddVariableNode(LocalVariable.Name, LocalVariable.CPPType, LocalVariable.CPPTypeObject, bMakeGetter, LocalVariable.DefaultValue, FDeprecateSlateVector2D(InNodePosition), FString(), true, true);
+										return;
+									}
+
 									FMenuBuilder MenuBuilder(true, nullptr);
 									const FText VariableNameText = FText::FromName( LocalVariable.Name );
 

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Factory/SystemFactory.h"
 
@@ -89,9 +90,15 @@ void FSystemFactory::RegisterAsset(const TSubScriptStructOf<FUAFSystemFactoryAss
 	FParamsInitializer&& InInitializer)
 {
 	checkf(Private::GAllFactoryStructs.Contains(ScriptStruct) == false, TEXT("Attempting to register ScriptStruct %s twice"), *ScriptStruct->GetStructPathName().ToString());
-	
+
 	Private::GDefaultParamsForObject.Add(ScriptStruct->GetStructPathName(), {MoveTemp(InParams), MoveTemp(InInitializer)});
 	Private::GAllFactoryStructs.Add(ScriptStruct);
+}
+
+void FSystemFactory::UnregisterAsset(const TSubScriptStructOf<FUAFSystemFactoryAsset>& ScriptStruct)
+{
+	Private::GDefaultParamsForObject.Remove(ScriptStruct->GetStructPathName());
+	Private::GAllFactoryStructs.Remove(ScriptStruct);
 }
 
 TConstArrayView<TSubScriptStructOf<FUAFSystemFactoryAsset>> FSystemFactory::GetRegisteredAssetDataTypes()
@@ -101,13 +108,15 @@ TConstArrayView<TSubScriptStructOf<FUAFSystemFactoryAsset>> FSystemFactory::GetR
 
 void FSystemFactory::Init()
 {
-	Private::GSystemFactoryPreExitHandle = FCoreDelegates::OnEnginePreExit.AddStatic(&FSystemFactory::OnPreExit);
+	Private::GSystemFactoryPreExitHandle = FCoreDelegates::OnPreExit.AddStatic(&FSystemFactory::OnPreExit);
 }
 
 void FSystemFactory::Destroy()
 {
-	FCoreDelegates::OnEnginePreExit.Remove(Private::GSystemFactoryPreExitHandle);
+	FCoreDelegates::OnPreExit.Remove(Private::GSystemFactoryPreExitHandle);
 	Private::GSystemFactoryPreExitHandle.Reset();
+
+	OnPreExit();
 }
 
 void FSystemFactory::OnPreExit()

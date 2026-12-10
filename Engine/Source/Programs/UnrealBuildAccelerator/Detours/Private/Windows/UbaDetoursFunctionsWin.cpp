@@ -1,8 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #define UBA_IS_DETOURED_INCLUDE 1
 
 #include "UbaDetoursFunctionsWin.h"
+#include "UbaStdPipe.h"
 #include "UbaDetoursFileMappingTable.h"
 #include "UbaDetoursApi.h"
 
@@ -35,6 +37,9 @@ DETOURED_FUNCTIONS
 DETOURED_FUNCTIONS_MEMORY
 DETOURED_FUNCTIONS_MEMORY_NON_WINE
 #undef DETOURED_FUNCTION
+
+// Resolve-only: identifies the target UCRT's stdout/stderr FILE objects without detouring access to them.
+decltype(__acrt_iob_func)* g_ucrtIobFunc = ::__acrt_iob_func;
 
 #undef DETOURED_FUNCTION_UNKNOWN
 #define DETOURED_FUNCTION_UNKNOWN(Func) DETOURED_FUNCTION(Func)
@@ -142,7 +147,7 @@ u8 g_emptyMemoryFileMem;
 MemoryFile& g_emptyMemoryFile = *new MemoryFile(&g_emptyMemoryFileMem, true);
 
 constexpr u64 DetouredHandleMaxCount = 200*1024; // ~200000 handles enough?
-constexpr u64 DetouredHandleStart = 600000; // Let's hope noone uses the handles starting at 600000! :)
+constexpr u64 DetouredHandleStart = 0x00C00000; // Let's hope noone uses the handles starting at 12,582,912! :)
 constexpr u64 DetouredHandleEnd = DetouredHandleStart + DetouredHandleMaxCount;
 constexpr u64 DetouredHandlesMemReserve = AlignUp(DetouredHandleMaxCount*sizeof(DetouredHandle), 64*1024);
 constexpr u64 DetouredHandlesMemStart = 0;
@@ -173,7 +178,75 @@ inline DetouredHandle& asDetouredHandle(HANDLE h)
 }
 
 HANDLE g_stdHandle[3];
+bool g_stdHandleIsError[2] = { true, false };
+Atomic<u32> g_stdOutputEnabled = 0; // bit 0=stderr, bit 1=stdout
+Atomic<bool> g_hasNativeProcessHandles; // Set once a child has been handed back as a native process handle
+ReaderWriterLock& g_stdOutputLock = *new ReaderWriterLock();
 HANDLE g_nullFile;
+
+bool IsStdOutputHandle(HANDLE handle, bool& isError)
+{
+	if (isDetouredHandle(handle))
+	{
+		auto type = asDetouredHandle(handle).type;
+		isError = type == HandleType_StdErr;
+		return type == HandleType_StdOut || type == HandleType_StdErr;
+	}
+	DWORD type = True_GetFileType(handle);
+	if (type != FILE_TYPE_CHAR && type != FILE_TYPE_PIPE)
+		return false;
+	alignas(UNICODE_STRING) u8 buffer[512];
+	ULONG neededSize;
+	auto& name = *(UNICODE_STRING*)buffer;
+	if (!NT_SUCCESS(True_NtQueryObject(handle, ObjectNameInformation, buffer, sizeof(buffer), &neededSize)) || !name.Buffer)
+		return type == FILE_TYPE_CHAR;
+	if (type == FILE_TYPE_CHAR)
+		return !Equals(name.Buffer, L"\\Device\\Null");
+	for (u32 i = 0; i != 2; ++i)
+		if (StartsWith(name.Buffer, StdPipeObjectPrefixes[i]))
+		{
+			isError = i == 1;
+			return true;
+		}
+	return false;
+}
+
+struct StdOutputTarget
+{
+	bool captured = false;
+	bool isError = false;
+	bool enabled = false;
+};
+
+StdOutputTarget GetStdOutputTarget(HANDLE handle)
+{
+	// Only copy routing state under the lock. Formatting, RPCs, file I/O and
+	// user APCs must run after it is released (they can reenter these hooks).
+	SCOPED_READ_LOCK(g_stdOutputLock, lock);
+	StdOutputTarget target;
+	if (handle && (handle == g_stdHandle[0] || handle == g_stdHandle[1]))
+	{
+		target.captured = true;
+		target.isError = g_stdHandleIsError[handle == g_stdHandle[0] ? 0 : 1];
+	}
+	else if (isDetouredHandle(handle))
+	{
+		auto type = asDetouredHandle(handle).type;
+		target.captured = type == HandleType_StdOut || type == HandleType_StdErr;
+		target.isError = type == HandleType_StdErr;
+	}
+	target.enabled = (g_stdOutputEnabled.load(std::memory_order_relaxed) & (target.isError ? 1u : 2u)) != 0;
+	return target;
+}
+
+void UpdateStdOutputState() // g_stdOutputLock held exclusively
+{
+	u32 enabled = 0;
+	for (u32 i = 0; i != 2; ++i)
+		if (g_stdHandle[i])
+			enabled |= g_stdHandleIsError[i] ? 1u : 2u;
+	g_stdOutputEnabled.store(enabled, std::memory_order_relaxed);
+}
 
 struct ListDirectoryHandle
 {
@@ -200,6 +273,16 @@ void ListDirectoryHandle::operator delete(void* p) { g_listDirectoryHandleAlloca
 inline bool isListDirectoryHandle(HANDLE h) { return (u64)h >= ListDirHandlesStart && (u64)h < ListDirHandlesEnd; }
 inline HANDLE makeListDirectoryHandle(ListDirectoryHandle* p) { return HANDLE(ListDirHandlesStart + (p - (ListDirectoryHandle*)g_listDirHandleMemoryBlock.memory)); }
 inline ListDirectoryHandle& asListDirectoryHandle(HANDLE h) { return *(((ListDirectoryHandle*)g_listDirHandleMemoryBlock.memory) + (u64(h) - ListDirHandlesStart)); }
+
+static_assert(ListDirHandlesEnd < (1ull << 24)); // try to have a reasonably low end count
+
+void ValidateNativeStdHandle(HANDLE handle, const wchar_t* name)
+{
+	u64 value = u64(handle);
+	if (value < DetouredHandleStart || value >= ListDirHandlesEnd)
+		return;
+	FatalError(1360, L"Native %s handle %llu overlaps UBA's reserved handle range [%llu, %llu)", name, value, DetouredHandleStart, ListDirHandlesEnd);
+}
 
 ReaderWriterLock& g_loadedModulesLock = *new ReaderWriterLock();
 UnorderedMap<HMODULE, TString>& g_loadedModules = *new UnorderedMap<HMODULE, TString>();
@@ -631,7 +714,11 @@ void CloseCaches()
 bool g_exitMessageSent;
 
 void SendExitMessage(DWORD exitCode, u64 startTime);
-void OnModuleLoaded(HMODULE moduleHandle, const StringView& name);
+void AttachLazyDetours();
+
+// Set with the combase detours (AttachLazyDetours). Importing them would load ole32.dll into every detoured process
+Atomic<decltype(CoTaskMemAlloc)*> g_coTaskMemAlloc;
+Atomic<decltype(CoTaskMemFree)*> g_coTaskMemFree;
 
 // Variables used to communicate state from kernelbase functions to ntdll functions
 thread_local const wchar_t* t_renameFileNewName;
@@ -646,13 +733,14 @@ thread_local const wchar_t* t_renameFileNewName;
 #include "UbaDetoursFunctionsRpcrt4.inl"
 #include "UbaDetoursFunctionsCombase.inl"
 
-extern u32 g_consoleStringIndex;
+extern u32 g_consoleStringIndex[2];
 
 void SendExitMessage(DWORD exitCode, u64 startTime)
 {
 	if (g_exitMessageSent)
 		return;
 	g_exitMessageSent = true;
+	FlushStdFiles();
 
 	PROCESS_MEMORY_COUNTERS_EX pmc;
 	GetProcessMemoryInfo(GetCurrentProcess(), (PROCESS_MEMORY_COUNTERS*)&pmc, sizeof(pmc));
@@ -669,14 +757,17 @@ void SendExitMessage(DWORD exitCode, u64 startTime)
 		AtomicMax(g_stats.cpuTime, u64(k.QuadPart + u.QuadPart));
 	}
 
-	if (g_consoleStringIndex)
-		Shared_WriteConsole(L"\n", 1, 0);
+	u32 outputEnabled = g_stdOutputEnabled.load(std::memory_order_relaxed);
+	if (g_consoleStringIndex[1])
+		Shared_WriteConsole(L"\n", 1, false, (outputEnabled & 2) != 0);
+	if (g_consoleStringIndex[0])
+		Shared_WriteConsole(L"\n", 1, true, (outputEnabled & 1) != 0);
 
 	#if UBA_USE_MIMALLOC
 	#if TRACK_UCRT_ALLOC_ENABLED
 	StringBuffer<256> str;
 	str.Appendf(L"Alloc: %llu Realloc: %llu Free: %llu\n", g_allocCount.load(), g_reallocCount.load(), g_freeCount.load());
-	Shared_WriteConsole(str.data, str.count, 0);
+	Shared_WriteConsole(str.data, str.count, false, (outputEnabled & 2) != 0);
 	#endif
 	#endif
 
@@ -904,6 +995,8 @@ int DetourAttachFunctions(bool runningRemote)
 
 	if (HMODULE moduleHandle = GetModuleHandleW(L"ucrtbase.dll"))
 	{
+		g_ucrtIobFunc = (decltype(g_ucrtIobFunc))(void*)GetProcAddress(moduleHandle, "__acrt_iob_func");
+		UBA_ASSERT(g_ucrtIobFunc);
 		DETOURED_FUNCTIONS_UCRTBASE
 		if (g_useMiMalloc)
 		{
@@ -918,11 +1011,6 @@ int DetourAttachFunctions(bool runningRemote)
 	if (HMODULE moduleHandle = GetModuleHandleW(L"shlwapi.dll"))
 	{
 		DETOURED_FUNCTIONS_SHLWAPI
-	}
-
-	if (HMODULE moduleHandle = GetModuleHandleW(L"shell32.dll"))
-	{
-		DETOURED_FUNCTIONS_SHELL32
 	}
 
 	#if UBA_SUPPORT_MSPDBSRV
@@ -968,39 +1056,168 @@ int DetourAttachFunctions(bool runningRemote)
 	return 0;
 }
 
-void OnModuleLoaded(HMODULE moduleHandle, const StringView& name)
+static void AttachLazyDetoursPass();
+
+// Set once every group is attached and its hooks are committed. The True_ pointers are set before the commit, so they can't serve
+static Atomic<bool> s_lazyDetoursAttached;
+
+// Detours for dlls that UbaDetours does not import. Attached at startup if the tool imports the dll, otherwise after the load
+// that brings it in (directly or as an import of another dll). Called after every module load until all are attached.
+// SHGetKnownFolderPath is used by Metal.exe and must always execute on host, CoCreateInstance finds the visual studio setup for lld-link
+void AttachLazyDetours()
 {
-	// SymLoadModuleExW do something bad that cause remote wine to fail everything after this call.. TODO: Revisit
-	if (g_isRunningWine && !True_SymLoadModuleExW && name.Contains(L"dbghelp.dll"))
+	if (s_lazyDetoursAttached.load(std::memory_order_acquire))
 	{
-		True_SymLoadModuleExW = (SymLoadModuleExWFunc*)(void*)GetProcAddress(moduleHandle, "SymLoadModuleExW");
-		UBA_ASSERT(True_SymLoadModuleExW);
+		return;
+	}
+
+	// A module loaded by the attach itself (a forwarder or a DllMain) comes back here on the same thread. It is attached by
+	// another pass, since the pass that loaded it looked up the modules before
+	thread_local bool t_attaching;
+	thread_local bool t_attachSkipped;
+	if (t_attaching)
+	{
+		t_attachSkipped = true;
+		return;
+	}
+	t_attaching = true;
+	auto attachingGuard = MakeGuard([&](){ t_attaching = false; });
+	do
+	{
+		t_attachSkipped = false;
+		AttachLazyDetoursPass();
+	}
+	while (t_attachSkipped);
+}
+
+static void AttachLazyDetoursPass()
+{
+	// The addresses are resolved without holding the loader lock. GetProcAddress waits for module loads in progress on other threads,
+	// and a load that brings in one of these dlls needs the loader lock to finish, so resolving under the lock deadlocks against it.
+	// The True_ checks here only skip work; the checks under the lock below decide whether to attach
+	StringView dbgHelpName = TCV("dbghelp.dll");
+	StringView imageHlpName = TCV("imagehlp.dll");
+	StringView shell32Name = TCV("shell32.dll");
+	StringView combaseName = TCV("combase.dll"); // Implements CoCreateInstance, ole32 forwards to it
+	HMODULE dbgHelpModule = NULL;
+	HMODULE imageHlpModule = NULL;
+	HMODULE shell32Module = NULL;
+	HMODULE combaseModule = NULL;
+	{
+		ULONG disp;
+		PVOID cookie;
+		LdrLockLoaderLock(0, &disp, &cookie);
+		auto lockGuard = MakeGuard([&](){ LdrUnlockLoaderLock(0, cookie); });
+		if (g_isRunningWine && !True_SymLoadModuleExW)
+		{
+			dbgHelpModule = FindModuleInLoaderList(dbgHelpName);
+		}
+		if (g_isRunningWine && !True_ImageGetDigestStream)
+		{
+			imageHlpModule = FindModuleInLoaderList(imageHlpName);
+		}
+		if (!True_SHGetKnownFolderPath)
+		{
+			shell32Module = FindModuleInLoaderList(shell32Name);
+		}
+		if (!True_CoCreateInstance)
+		{
+			combaseModule = FindModuleInLoaderList(combaseName);
+			if (!combaseModule)
+			{
+				combaseName = TCV("ole32.dll");
+				combaseModule = FindModuleInLoaderList(combaseName);
+			}
+		}
+	}
+
+	if (!dbgHelpModule && !imageHlpModule && !shell32Module && !combaseModule)
+	{
+		return;
+	}
+
+	// No module reference is needed: GetProcAddress holds one while it resolves and returns null for a module unloaded since,
+	// and the attach below checks under the loader lock that the module is still loaded at the same address
+	SymLoadModuleExWFunc* symLoadModuleExW = dbgHelpModule ? (SymLoadModuleExWFunc*)(void*)GetProcAddress(dbgHelpModule, "SymLoadModuleExW") : nullptr;
+	ImageGetDigestStreamFunc* imageGetDigestStream = imageHlpModule ? (ImageGetDigestStreamFunc*)(void*)GetProcAddress(imageHlpModule, "ImageGetDigestStream") : nullptr;
+	#define DETOURED_FUNCTION(Func) decltype(True_##Func) resolved##Func = shell32Module ? (decltype(True_##Func))(void*)GetProcAddress(shell32Module, #Func) : nullptr;
+	DETOURED_FUNCTIONS_SHELL32
+	#undef DETOURED_FUNCTION
+	#define DETOURED_FUNCTION(Func) decltype(True_##Func) resolved##Func = combaseModule ? (decltype(True_##Func))(void*)GetProcAddress(combaseModule, #Func) : nullptr;
+	DETOURED_FUNCTIONS_COMBASE
+	#undef DETOURED_FUNCTION
+	decltype(CoTaskMemAlloc)* coTaskMemAlloc = combaseModule ? (decltype(CoTaskMemAlloc)*)(void*)GetProcAddress(combaseModule, "CoTaskMemAlloc") : nullptr;
+	decltype(CoTaskMemFree)* coTaskMemFree = combaseModule ? (decltype(CoTaskMemFree)*)(void*)GetProcAddress(combaseModule, "CoTaskMemFree") : nullptr;
+
+	// Detours allows one transaction at a time per process and modules can be loaded on several threads at once. Uses the loader lock
+	// since callers can already hold it (LoadLibrary from DllMain), so a separate lock could deadlock against it. Holding it also keeps
+	// the modules loaded, and one unloaded since it was resolved is no longer in the loader list
+	ULONG disp;
+	PVOID cookie;
+	LdrLockLoaderLock(0, &disp, &cookie);
+	auto lockGuard = MakeGuard([&](){ LdrUnlockLoaderLock(0, cookie); });
+
+	// The hooks patch the module's code and the set True_ pointers prevent attaching again, so an unload and reload would bypass
+	// them (and wine's detach at shutdown would write to unmapped memory). Pinned like the imports these used to be
+	auto pinModule = [](HMODULE module)
+		{
+			constexpr ULONG LdrAddRefDllPin = 0x1; // LDR_ADDREF_DLL_PIN
+			NTSTATUS res = LdrAddRefDll(LdrAddRefDllPin, module);
+			UBA_ASSERT(res == STATUS_SUCCESS);(void)res;
+		};
+
+	// SymLoadModuleExW do something bad that cause remote wine to fail everything after this call.. TODO: Revisit
+	if (symLoadModuleExW && !True_SymLoadModuleExW && FindModuleInLoaderList(dbgHelpName) == dbgHelpModule)
+	{
+		True_SymLoadModuleExW = symLoadModuleExW;
 		DetourTransactionBegin();
 		DetourAttachFunction((PVOID*)&True_SymLoadModuleExW, Detoured_SymLoadModuleExW, "SymLoadModuleExW");
 		DetourTransactionCommit();
+		pinModule(dbgHelpModule);
 	}
 
 	// ImageGetDigestStream is buggy in wine so we have to detour it for ShaderCompileWorker
-	if (g_isRunningWine && !True_ImageGetDigestStream && name.Contains(L"imagehlp.dll"))
+	if (imageGetDigestStream && !True_ImageGetDigestStream && FindModuleInLoaderList(imageHlpName) == imageHlpModule)
 	{
-		True_ImageGetDigestStream = (ImageGetDigestStreamFunc*)(void*)GetProcAddress(moduleHandle, "ImageGetDigestStream");
-		UBA_ASSERT(True_ImageGetDigestStream);
+		True_ImageGetDigestStream = imageGetDigestStream;
 		DetourTransactionBegin();
 		DetourAttachFunction((PVOID*)&True_ImageGetDigestStream, Detoured_ImageGetDigestStream, "ImageGetDigestStream");
 		DetourTransactionCommit();
+		pinModule(imageHlpModule);
 	}
 
-	// SHGetKnownFolderPath is used by Metal.exe and must always execute on host
-	if (!True_SHGetKnownFolderPath && name.Contains(L"shell32.dll"))
+	if (resolvedSHGetKnownFolderPath && !True_SHGetKnownFolderPath && FindModuleInLoaderList(shell32Name) == shell32Module)
 	{
 		DetourTransactionBegin();
-		#define DETOURED_FUNCTION(Func) True_##Func = (decltype(True_##Func))(void*)GetProcAddress(moduleHandle, #Func);
+		#define DETOURED_FUNCTION(Func) True_##Func = resolved##Func;
 		DETOURED_FUNCTIONS_SHELL32
 		#undef DETOURED_FUNCTION
 		#define DETOURED_FUNCTION(Func) DetourAttachFunction((PVOID*)&True_##Func, Detoured_##Func, #Func);
 		DETOURED_FUNCTIONS_SHELL32
 		#undef DETOURED_FUNCTION
 		DetourTransactionCommit();
+		pinModule(shell32Module);
+	}
+
+	if (resolvedCoCreateInstance && !True_CoCreateInstance && FindModuleInLoaderList(combaseName) == combaseModule)
+	{
+		// Set before the hooks go live: objects from Detoured_CoCreateInstance free their strings with g_coTaskMemFree
+		g_coTaskMemAlloc = coTaskMemAlloc;
+		g_coTaskMemFree = coTaskMemFree;
+		DetourTransactionBegin();
+		#define DETOURED_FUNCTION(Func) True_##Func = resolved##Func;
+		DETOURED_FUNCTIONS_COMBASE
+		#undef DETOURED_FUNCTION
+		#define DETOURED_FUNCTION(Func) DetourAttachFunction((PVOID*)&True_##Func, Detoured_##Func, #Func);
+		DETOURED_FUNCTIONS_COMBASE
+		#undef DETOURED_FUNCTION
+		DetourTransactionCommit();
+		pinModule(combaseModule);
+	}
+
+	if (True_SHGetKnownFolderPath && True_CoCreateInstance && (!g_isRunningWine || (True_SymLoadModuleExW && True_ImageGetDigestStream)))
+	{
+		s_lazyDetoursAttached.store(true, std::memory_order_release);
 	}
 }
 
@@ -1039,6 +1256,7 @@ void PreInit(const DetoursPayload& payload)
 	//mi_option_enable(mi_option_large_os_pages);
 	#endif
 
+	g_stdOutputEnabled.store(3, std::memory_order_relaxed);
 	InitSharedVariables();
 
 	g_reportAllExceptions = payload.reportAllExceptions;
@@ -1213,6 +1431,17 @@ void Init(const DetoursPayload& payload, u64 startTime)
 
 	DetourAttachFunctions(g_runningRemote);
 
+	// The launcher supplies native pipes before CRT initialization. Keep those
+	// handles (including explicit child redirection), rather than replacing them.
+	HANDLE nativeStdIn = True_GetStdHandle(STD_INPUT_HANDLE);
+	HANDLE nativeStdOut = True_GetStdHandle(STD_OUTPUT_HANDLE);
+	HANDLE nativeStdErr = True_GetStdHandle(STD_ERROR_HANDLE);
+	ValidateNativeStdHandle(nativeStdIn, L"stdin");
+	ValidateNativeStdHandle(nativeStdOut, L"stdout");
+	ValidateNativeStdHandle(nativeStdErr, L"stderr");
+	if (nativeStdOut && nativeStdOut != INVALID_HANDLE_VALUE && nativeStdErr && nativeStdErr != INVALID_HANDLE_VALUE)
+		g_isDetachedProcess = false;
+
 	if (!g_isDetachedProcess)
 	{
 		// If GetStdHandle returns 0 it is likely that there is a parent process and that one has detached process set (which means now conhost is created)
@@ -1226,30 +1455,15 @@ void Init(const DetoursPayload& payload, u64 startTime)
 		else
 		{
 			HANDLE stderrHandle = True_GetStdHandle(STD_ERROR_HANDLE);
-			g_stdHandle[0] = True_GetFileType(stderrHandle) == FILE_TYPE_CHAR ? stderrHandle : 0;
-			g_stdHandle[1] = True_GetFileType(stdoutHandle) == FILE_TYPE_CHAR ? stdoutHandle : 0;
-
-			ULONG neededSize = 0;
-
-			u8 buffer0[256];
-			auto& objName0 = *reinterpret_cast<UNICODE_STRING*>(buffer0);
-			if (!g_stdHandle[0])
-				objName0.Buffer = const_cast<tchar*>(L"Unset");
-			else if (NT_SUCCESS(True_NtQueryObject(g_stdHandle[0], ObjectNameInformation, buffer0, sizeof(buffer0), &neededSize)) && objName0.Buffer)
-				g_conEnabled[0] = !Equals(objName0.Buffer, L"\\Device\\Null");
-			else
-				objName0.Buffer = const_cast<tchar*>(L"???");
-
-			u8 buffer1[256];
-			auto& objName1 = *reinterpret_cast<UNICODE_STRING*>(buffer1);
-			if (!g_stdHandle[1])
-				objName1.Buffer = const_cast<tchar*>(L"Unset");
-			else if (NT_SUCCESS(True_NtQueryObject(g_stdHandle[1], ObjectNameInformation, buffer1, sizeof(buffer1), &neededSize)) && objName1.Buffer)
-				g_conEnabled[1] = !Equals(objName1.Buffer, L"\\Device\\Null");
-			else
-				objName1.Buffer = const_cast<tchar*>(L"???");
-
-			DEBUG_LOG(L"Detached: false (stderr: %s, stdout: %s)", objName0.Buffer, objName1.Buffer);
+			// Match pipe identity, not root/child status. Inherited UBA streams retain
+			// console/UTF-16 handling; redirected files and other pipes stay native.
+			{
+				SCOPED_WRITE_LOCK(g_stdOutputLock, lock);
+				g_stdHandle[0] = IsStdOutputHandle(stderrHandle, g_stdHandleIsError[0]) ? stderrHandle : 0;
+				g_stdHandle[1] = IsStdOutputHandle(stdoutHandle, g_stdHandleIsError[1]) ? stdoutHandle : 0;
+				UpdateStdOutputState();
+			}
+			DEBUG_LOG(L"Inherited standard handles (stderr: %llu, stdout: %llu)", u64(stderrHandle), u64(stdoutHandle));
 		}
 	}
 	else
@@ -1392,8 +1606,9 @@ void Init(const DetoursPayload& payload, u64 startTime)
 				RegisterLazyCowRange(directoryTableSnapshotMem, directoryTableSnapshotSize);
 			g_directoryTable = (DirectoryTable*)directoryTableSnapshotMem;
 			g_directoryTable->m_memory = directoryTableMem;
+			g_directoryTable->m_memoryBlock.name = TC("DirSnapshotMem");
 			g_directoryTable->ParseDirectoryTable({directoryTableSize.main, 0});
-			DEBUG_LOG(L"Using dir table snapshot with size %u", g_directoryTable->m_memorySize);
+			DEBUG_LOG(L"Using dir table snapshot with size %u", g_directoryTable->m_memorySize.load());
 		}
 		else
 		{
@@ -1417,8 +1632,9 @@ void Init(const DetoursPayload& payload, u64 startTime)
 		g_permanentFilesMemory = permanentFilesView.DetachMemory();
 	}
 
-	if (g_isChild)
-		Rpc_GetWrittenFiles();
+	// For the ones the tool imports. Must be after the file tables are set up, the tool's imports are not initialized yet when
+	// UbaDetours is and GetProcAddress initializes the module first, running DllMains (user32 etc) that use the detoured file apis
+	AttachLazyDetours();
 
 	g_stats.attach.time += GetTime() - startTime;
 	g_stats.attach.count = 1;
@@ -1515,6 +1731,9 @@ extern "C"
 		FlushDebugLog();
 		#endif
 
+		if (IsTrackingInput())
+			SendInput();
+
 		*outArguments = 0;
 		bool newProcess;
 		DirTableSize directoryTableSize;
@@ -1570,6 +1789,11 @@ extern "C"
 				dirTable.ParseDirectoryTableNoLock(directoryTableSize);
 				dirTable.InitOverlay(overlayMemory, overlaySize);
 			}
+
+			// Each action reports its own inputs, so a file already tracked by a previous action must be tracked again
+			SCOPED_WRITE_LOCK(g_mappedFileTable.m_lookupLock, lookupLock);
+			for (auto& it : g_mappedFileTable.m_lookup)
+				it.second.tracked = false;
 		}
 
 		Rpc_UpdateTables();

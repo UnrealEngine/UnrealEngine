@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 #pragma once
 
 #include "RHIDefinitions.h"
@@ -63,7 +64,7 @@ public:
 	static NIAGARASHADER_API bool RequiresRayTracingScene(EProviderType InType, const FProviderPriorityArray& Priorities);
 
 	/** Hash table.
-		PrimIdHashTable is the main hash table that maps GPUSceneInstanceIndex to and Index we can use to store Collision Groups inside HashToCollisionGroups.
+		PrimIdHashTable is the main hash table that maps the persistent primitive index to an Index we can use to store Collision Groups inside HashToCollisionGroups.
 	*/
 	struct FCollisionGroupHashMap
 	{
@@ -72,7 +73,13 @@ public:
 		uint32 HashTableSize = 0;
 	};
 
-	static NIAGARASHADER_API void BuildCollisionGroupHashMap(FRHICommandList& RHICmdList, ERHIFeatureLevel::Type FeatureLevel, FSceneInterface* Scene, const TMap<FPrimitiveComponentId, uint32>& CollisionGroupMap, FCollisionGroupHashMap& Result);
+	static NIAGARASHADER_API void BuildCollisionGroupHashMap(FRHICommandList& RHICmdList, EShaderPlatform ShaderPlatform, FSceneInterface* Scene, const TMap<FPrimitiveComponentId, uint32>& CollisionGroupMap, FCollisionGroupHashMap& Result);
+
+	UE_DEPRECATED(5.9, "Use the EShaderPlatform overload instead.")
+	static void BuildCollisionGroupHashMap(FRHICommandList& RHICmdList, ERHIFeatureLevel::Type FeatureLevel, FSceneInterface* Scene, const TMap<FPrimitiveComponentId, uint32>& CollisionGroupMap, FCollisionGroupHashMap& Result)
+	{
+		BuildCollisionGroupHashMap(RHICmdList, GShaderPlatformForFeatureLevel[FeatureLevel], Scene, CollisionGroupMap, Result);
+	}
 
 	static NIAGARASHADER_API TArray<TUniquePtr<FNiagaraAsyncGpuTraceProvider>> CreateSupportedProviders(EShaderPlatform ShaderPlatform, FNiagaraGpuComputeDispatchInterface* Dispatcher, const FProviderPriorityArray& Priorities);
 	static NIAGARASHADER_API void ClearResults(FRHICommandList& RHICmdList, EShaderPlatform ShaderPlatform, const FDispatchRequest& Request);

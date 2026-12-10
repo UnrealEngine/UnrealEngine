@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -45,6 +46,9 @@ private:
 
 	static TSharedPtr<FKismetCompilerContext> GetCompilerForDisplayClusterBP(UBlueprint* BP, FCompilerResultsLog& InMessageLog, const FKismetCompilerOptions& InCompileOptions);
 
+	/** Gives a new nDisplay Blueprint without config data the setup UDisplayClusterConfiguratorFactory gives it, whatever created it. */
+	static void HandleInMemoryAssetCreated(UObject* Asset);
+
 private:
 	TArray<TSharedPtr<IAssetTypeActions>> CreatedAssetTypeActions;
 	TSharedPtr<FExtensibilityManager> MenuExtensibilityManager;
@@ -54,6 +58,7 @@ private:
 	TArray<FName> RegisteredClassLayoutNames;
 	TArray<FName> RegisteredPropertyLayoutNames;
 	FDelegateHandle FilesLoadedHandle;
+	FDelegateHandle InMemoryAssetCreatedHandle;
 	FDelegateHandle PostEngineInitHandle;
 
 private:

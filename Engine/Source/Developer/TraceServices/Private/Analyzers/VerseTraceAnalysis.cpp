@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "VerseTraceAnalysis.h"
 
@@ -80,7 +81,22 @@ bool FVerseAnalyzer::OnEvent(uint16 RouteId, EStyle Style, const FOnEventContext
 		if (FoundTimerId)
 		{
 			TimerId = *FoundTimerId;
-			UE_LOGF(LogTraceServices, Warning, "[Verse] Duplicated timer Id=0x%X Name=\"%ls\" --> TimerId=%u", Id, *Name, TimerId);
+			const FTimingProfilerTimer* Timer = TimingProfilerProvider.GetTimer(TimerId);
+			const TCHAR* TimerName = (Timer && Timer->Name) ? Timer->Name : TEXT("");
+			if (UnknownTimerName.Equals(TimerName))
+			{
+				FAnalysisSessionEditScope _(Session);
+				TimingProfilerProvider.SetTimerName(TimerId, Name);
+			}
+			else if (!FStringView(Name).Equals(TimerName))
+			{
+				UE_LOGF(LogTraceServices, Warning, "[Verse] Timer Id=0x%X re-declared with a different name \"%ls\" (was \"%ls\") --> TimerId=%u", Id, *Name, TimerName, TimerId);
+			}
+			else
+			{
+				// Expected when the stream contains both the declarations re-sent on connect and the originals (ex. tail or snapshot).
+				UE_LOGF(LogTraceServices, VeryVerbose, "[Verse] Duplicated timer Id=0x%X Name=\"%ls\" --> TimerId=%u", Id, *Name, TimerId);
+			}
 		}
 		else
 		{
@@ -172,6 +188,12 @@ bool FVerseAnalyzer::OnEvent(uint16 RouteId, EStyle Style, const FOnEventContext
 
 		{
 			FAnalysisSessionEditScope _(Session);
+
+			FVerseSamplePoint SamplePoint;
+			SamplePoint.Time = Time;
+			SamplePoint.Type = (RouteId == RouteId_BytecodeSample) ? EVerseSampleType::Bytecode : EVerseSampleType::Native;
+			TimingProfilerProvider.AddVerseSamplePoint(SamplePoint);
+
 			IEditableTimeline<FTimingProfilerEvent>* Timeline = TimingProfilerProvider.GetVerseEditableTimeline();
 			if (Timeline)
 			{
@@ -191,8 +213,7 @@ bool FVerseAnalyzer::OnEvent(uint16 RouteId, EStyle Style, const FOnEventContext
 				for (int32 StackIndex = StartNewStackIndex; StackIndex < NewSampleStackSize; ++StackIndex)
 				{
 					FTimingProfilerEvent Event;
-					const uint32* FoundTimerId = Timers.Find(Callstack[StackIndex]);
-					Event.TimerIndex = FoundTimerId ? *FoundTimerId : GetUnknownVerseTimerId();
+					Event.TimerIndex = GetOrAddVerseTimerId(Callstack[StackIndex]);
 					Timeline->AppendBeginEvent(StartTime, Event);
 				}
 				if (RouteId == RouteId_BytecodeSample)
@@ -242,15 +263,22 @@ bool FVerseAnalyzer::OnEvent(uint16 RouteId, EStyle Style, const FOnEventContext
 	return true;
 }
 
-uint32 FVerseAnalyzer::GetUnknownVerseTimerId()
+uint32 FVerseAnalyzer::GetOrAddVerseTimerId(uint32 StringId)
 {
-	if (!UnknownTimerId)
+	if (const uint32* FoundTimerId = Timers.Find(StringId))
+	{
+		return *FoundTimerId;
+	}
+
+	// The DeclareString event for this id can arrive after the samples that reference it; the name is set then.
+	uint32 TimerId = 0;
 	{
 		FAnalysisSessionEditScope _(Session);
-		UnknownTimerId = TimingProfilerProvider.AddTimer(TraceServices::ETimingProfilerTimerType::VerseSampling, TEXTVIEW("<unknown>"));
+		TimerId = TimingProfilerProvider.AddTimer(TraceServices::ETimingProfilerTimerType::VerseSampling, UnknownTimerName);
 		++NumVerseTimers;
 	}
-	return UnknownTimerId;
+	Timers.Add(StringId, TimerId);
+	return TimerId;
 }
 
 uint32 FVerseAnalyzer::GetVerseBytecodeTimerId()

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "MeshPartitionTedsFactory.h"
 
@@ -21,6 +22,7 @@
 #include "Elements/Framework/TypedElementIndexHasher.h"
 #include "Elements/Interfaces/TypedElementDataStorageInterface.h"
 #include "Elements/Framework/TypedElementRowHandleArray.h"
+#include "TedsActorTableNames.h"
 
 #include "ActorDesc/TedsActorDescColumns.h"
 #include "Columns/LayerOutlinerColumns.h"
@@ -116,7 +118,7 @@ void UMegaMeshTedsFactory::PostRegister(Editor::DataStorage::ICoreProvider& Data
     			LOCTEXT("MeshPartitionFilterTooltip", "Show only Mesh Partition objects"),
     			FName(),
     			MeshPartitionCategory,
-    			BuildConstQueryFunction<bool>([](TConstQueryContext<SingleRowInfo, CurrentTableInfo> Context)
+    			BuildConstQueryFunction<bool>([](TConstQueryContext<CurrentRowInfo, CurrentTableInfo> Context)
     			{
     				return Context.CurrentTableHasColumns<FIsMegaMeshObjectTag>()
     					|| Context.CurrentTableHasColumns<FIsMegaMeshModifierTag>()
@@ -130,7 +132,7 @@ void UMegaMeshTedsFactory::PostRegister(Editor::DataStorage::ICoreProvider& Data
     			LOCTEXT("MeshPartitionBaseModifierFilterTooltip", "Show only non-base Mesh Partition modifiers"),
     			FName(),
     			MeshPartitionCategory,
-    			BuildConstQueryFunction<bool>([](TConstQueryContext<SingleRowInfo, CurrentTableInfo> Context)
+    			BuildConstQueryFunction<bool>([](TConstQueryContext<CurrentRowInfo, CurrentTableInfo> Context)
     			{
     				if (Context.CurrentTableHasColumns<FIsMegaMeshModifierTag>())
     				{
@@ -146,7 +148,7 @@ void UMegaMeshTedsFactory::PostRegister(Editor::DataStorage::ICoreProvider& Data
     			LOCTEXT("MeshPartitionBuiltSectionFilterTooltip", "Hide preview and compiled Mesh Partition sections"),
     			FName(),
     			MeshPartitionCategory,
-    			BuildConstQueryFunction<bool>([DataStorage](TConstQueryContext<SingleRowInfo, CurrentTableInfo> Context)
+    			BuildConstQueryFunction<bool>([DataStorage](TConstQueryContext<CurrentRowInfo, CurrentTableInfo> Context)
     			{
     				if (DataStorage)
     				{
@@ -186,12 +188,13 @@ void UMegaMeshTedsFactory::RegisterTables(Editor::DataStorage::ICoreProvider& Da
 	Editor::DataStorage::ICompatibilityProvider& CompatibilityDataStorage)
 {
 	using namespace Editor::DataStorage;
-	
+	using namespace UE::Editor::DataStorage::ActorCompatibility;
+
 	MegaMeshTable = DataStorage.RegisterTable<
 		FTypedElementUObjectColumn, FIsMegaMeshObjectTag, FMegaMeshRowParentColumn,
 		FMegaMeshDrawBoundsColumn, FMegaMeshBuildToStatus, FMegaMeshTimingStatistics>(
 			UMegaMeshEditorUISubsystem::Local::SceneMegaMeshesTableName,
-			FTableRegistrationOptions{ .SourceTable = DataStorage.FindTable(FName(TEXT("Editor_StandardActorTable"))) });
+			FTableRegistrationOptions{ .SourceTable = DataStorage.FindTable(StandardActorTableName) });
 
 	MegaMeshDefinitionTable = DataStorage.RegisterTable<FTypedElementUObjectColumn, FIsMegaMeshDefinitionObjectTag>(
 		UMegaMeshEditorUISubsystem::Local::SceneMegaMeshDefinitionTableName,

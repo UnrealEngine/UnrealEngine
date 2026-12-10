@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -105,7 +106,7 @@ public:
 	UPROPERTY(EditAnywhere, AdvancedDisplay, Category = "Component Rendering", DisplayName="Only Create Components on Particle Spawn", meta = (EditCondition = "bAssignComponentsOnParticleID"))
 	bool bCreateComponentFirstParticleFrame = false;
 	
-	/** 
+	/**
 	If true then components will only be activated when newly acquired. e.g. on particle spawn or when the particle enables/disables the component.
 	If false, components will be always kept active while they are used by an enabled particle.
 	This can be useful for component types that can internally activate and deactivate during their lifetimes while still being used by an enabled particle.
@@ -114,6 +115,10 @@ public:
 	*/
 	UPROPERTY(EditAnywhere, AdvancedDisplay, Category = "Component Rendering", meta = (EditCondition = "bAssignComponentsOnParticleID"))
 	bool bOnlyActivateNewlyAquiredComponents;
+
+	/** If true, spawned components will inherit the bOnlyOwnerSee and bOwnerNoSee flags from the owning NiagaraComponent. */
+	UPROPERTY(EditAnywhere, AdvancedDisplay, Category = "Component Rendering")
+	bool bInheritOwnerVisibility = true;
 
 #if WITH_EDITORONLY_DATA
 

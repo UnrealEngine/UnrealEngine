@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -51,7 +52,7 @@ struct FRigDispatch_MetadataBase : public FRigDispatchFactory
 	virtual bool IsSetMetadata() const { return false; }
 
 #if WITH_EDITOR
-	UE_API virtual FString GetArgumentDefaultValue(const FName& InArgumentName, TRigVMTypeIndex InTypeIndex) const override;
+	UE_API virtual FString GetArgumentDefaultValue_NoLock(const FName& InArgumentName, TRigVMTypeIndex InTypeIndex, FRigVMRegistryHandle& InRegistry) const override;
 	UE_API virtual FString GetArgumentMetaData(const FName& InArgumentName, const FName& InMetaDataKey) const override;
 	UE_API virtual FText GetArgumentTooltip(const FName& InArgumentName, TRigVMTypeIndex InTypeIndex) const override;
 #endif
@@ -322,7 +323,7 @@ protected:
 			if(!Equals<ValueType>(Md->GetValue(), Value))
 			{
 				Md->GetValue() = Value;
-				ExecuteContext.Hierarchy->MetadataVersion++;
+				ExecuteContext.Hierarchy->IncrementMetadataVersion();
 			}
 			Success = true;
 		}
@@ -1004,7 +1005,7 @@ protected:
 			if(!Equals<ValueType>(Md->GetValue(), Value))
 			{
 				Md->GetValue() = Value;
-				ExecuteContext.Hierarchy->MetadataVersion++;
+				ExecuteContext.Hierarchy->IncrementMetadataVersion();
 			}
 			Success = true;
 		}

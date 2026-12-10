@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "ToolModes/ChunkDirectoryMode.h"
 
@@ -66,6 +67,7 @@ private:
 	TMap<FString, FVariant> CustomFields;
 	FString OutputFilename;
 	FString MetadataOutput;
+	FString MetadataEncoding;
 	FString FileSortOrder;
 	FString ManifestSHA1Hash;
 	BuildPatchServices::IDirectoryChunkerPtr DirectoryChunker;
@@ -433,6 +435,7 @@ bool FChunkDirectoryToolMode::ProcessCommandline()
 	bIgnoreOtherWindowSizes = ParseOption(TEXT("IgnoreOtherWindowSizes"), Switches);
 	PARSE_SWITCH(OutputFilename);
 	PARSE_SWITCH(MetadataOutput);
+	PARSE_SWITCH(MetadataEncoding);
 	PARSE_SWITCH(FileSortOrder);
 	bFollowSymlinks = ParseOption(TEXT("FollowSymlinks"), Switches);
 	bResaveKnownChunks = ParseOption(TEXT("ResaveKnownChunks"), Switches);
@@ -552,6 +555,7 @@ void FChunkDirectoryToolMode::LogConfig() const
 	UE_LOGF(LogBuildPatchTool, Log, "   DataAgeThreshold: %ls", *DataAgeThreshold);
 	UE_LOGF(LogBuildPatchTool, Log, "   ChunkWindowSize: %u", ChunkWindowSize);
 	UE_LOGF(LogBuildPatchTool, Log, "   MetadataOutput: %ls", *MetadataOutput);
+	UE_LOGF(LogBuildPatchTool, Log, "   MetadataEncoding: %ls", *MetadataEncoding);
 	UE_LOGF(LogBuildPatchTool, Log, "   bIgnoreOtherWindowSizes: %ls", bIgnoreOtherWindowSizes ? TEXT("true") : TEXT("false"));
 	UE_LOGF(LogBuildPatchTool, Log, "   bFollowSymlinks: %ls", bFollowSymlinks ? TEXT("true") : TEXT("false"));
 	UE_LOGF(LogBuildPatchTool, Log, "   bResaveKnownChunks: %ls", bResaveKnownChunks ? TEXT("true") : TEXT("false"));
@@ -614,8 +618,10 @@ void FChunkDirectoryToolMode::StoreMetadata(const IBuildManifest& Manifest) cons
 	if (!MetadataOutput.IsEmpty())
 	{
 		EMetadataOutputFormat OutputFormat = MetadataOutput.EndsWith(TEXT(".txt")) ? EMetadataOutputFormat::Human : EMetadataOutputFormat::Json;
-		FString OutputString = FMetadataSerialiser::SerialiseMetadata(Manifest, OutputFormat);
-		// Save the output
-		FFileHelper::SaveStringToFile(OutputString, *MetadataOutput);
+
+		if (!FMetadataSerialiser::SerialiseMetadata(Manifest, MetadataOutput, OutputFormat, FMetadataSerialiser::GetOutputEncodingFromString(MetadataEncoding)))
+		{
+			UE_LOG(LogBuildPatchTool, Error, TEXT("Failed to create metadata output file: %s"), *MetadataOutput);
+		}
 	}
 }

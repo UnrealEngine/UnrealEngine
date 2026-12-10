@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "RayTracing.h"
 
@@ -39,6 +40,7 @@
 #include "PrimitiveSceneInfo.h"
 #include "PrimitiveSceneProxy.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
+#include "RayTracing/RayTracingSceneExtension.h"
 #include "RayTracing/RayTracingInstanceMask.h"
 #include "RayTracing/RayTracingMaterialHitShaders.h"
 #include "RayTracing/RaytracingOptions.h"
@@ -188,11 +190,34 @@ static FAutoConsoleCommand UpdateCachedRayTracingStateCmd(
 
 static ERayTracingProxyType GActiveRayTracingProxyTypes = ERayTracingProxyType::All;
 
-static_assert(sizeof(FScene::FPrimitiveRayTracingData) == 8, "FScene::FPrimitiveRayTracingData is packed to 8 bytes to be cache efficient during GatherRelevantPrimitives");
+/**
+ * The gather iterates packed primitive indices, while FRayTracingSceneExtension stores its per-primitive data by persistent primitive index.
+ * Raw pointers are fetched once per task, since the lookup runs for every primitive visible in ray tracing.
+ */
+struct FPrimitiveRayTracingDataLookup
+{
+	const FPersistentPrimitiveIndex* RESTRICT PackedToPersistentIndexMap;
+	const FRayTracingSceneExtension::FPrimitiveRayTracingData* RESTRICT PrimitiveRayTracingDatas;
+	const ERayTracingPrimitiveFlags* RESTRICT PrimitiveRayTracingFlags;
+
+	explicit FPrimitiveRayTracingDataLookup(const FScene& Scene)
+	{
+		const FRayTracingSceneExtension& RayTracingSceneExtension = Scene.GetExtension<FRayTracingSceneExtension>();
+		PackedToPersistentIndexMap = Scene.PackedToPersistentIndexMap.GetData();
+		PrimitiveRayTracingDatas = RayTracingSceneExtension.PrimitiveRayTracingDatas.GetData();
+		PrimitiveRayTracingFlags = RayTracingSceneExtension.PrimitiveRayTracingFlags.GetData();
+	}
+
+	int32 GetPersistentIndex(int32 PackedIndex) const
+	{
+		return PackedToPersistentIndexMap[PackedIndex].Index;
+	}
+};
 
 static void RefreshRayTracingInstancesSinkFunction()
 {
 	static const auto RayTracingStaticMeshesCVar = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.RayTracing.Geometry.StaticMeshes"));
+	static const auto RayTracingISMCVar = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.RayTracing.Geometry.InstancedStaticMeshes"));
 	static const auto RayTracingHISMCVar = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.RayTracing.Geometry.HierarchicalInstancedStaticMesh"));
 	static const auto RayTracingLandscapeGrassCVar = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.RayTracing.Geometry.LandscapeGrass"));
 	static const auto RayTracingNaniteProxiesCVar = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.RayTracing.Geometry.NaniteProxies"));
@@ -201,6 +226,7 @@ static void RefreshRayTracingInstancesSinkFunction()
 	static const auto RayTracingISKMCVar = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.RayTracing.Geometry.InstancedSkeletalMeshes"));
 
 	static int32 CachedRayTracingStaticMeshes = RayTracingStaticMeshesCVar->GetValueOnGameThread();
+	static int32 CachedRayTracingISM = RayTracingISMCVar->GetValueOnGameThread();
 	static int32 CachedRayTracingHISM = RayTracingHISMCVar->GetValueOnGameThread();
 	static int32 CachedRayTracingNaniteProxies = RayTracingNaniteProxiesCVar->GetValueOnGameThread();
 	static int32 CachedRayTracingSkeletalMeshes = RayTracingSkeletalMeshesCVar->GetValueOnGameThread();	
@@ -208,6 +234,7 @@ static void RefreshRayTracingInstancesSinkFunction()
 	static int32 CachedRayTracingLandscapeGrass = RayTracingLandscapeGrassCVar->GetValueOnGameThread();
 
 	const int32 RayTracingStaticMeshes = RayTracingStaticMeshesCVar->GetValueOnGameThread();
+	const int32 RayTracingISM = RayTracingISMCVar->GetValueOnGameThread();
 	const int32 RayTracingHISM = RayTracingHISMCVar->GetValueOnGameThread();
 	const int32 RayTracingNaniteProxies = RayTracingNaniteProxiesCVar->GetValueOnGameThread();
 	const int32 RayTracingSkeletalMeshes = RayTracingSkeletalMeshesCVar->GetValueOnGameThread();
@@ -215,6 +242,7 @@ static void RefreshRayTracingInstancesSinkFunction()
 	const int32 RayTracingLandscapeGrass = RayTracingLandscapeGrassCVar->GetValueOnGameThread();
 
 	if (RayTracingStaticMeshes != CachedRayTracingStaticMeshes
+		|| RayTracingISM != CachedRayTracingISM
 		|| RayTracingHISM != CachedRayTracingHISM
 		|| RayTracingNaniteProxies != CachedRayTracingNaniteProxies
 		|| RayTracingSkeletalMeshes != CachedRayTracingSkeletalMeshes
@@ -224,23 +252,22 @@ static void RefreshRayTracingInstancesSinkFunction()
 		bool bRequireUpdateCachedRayTracingState = false;
 		ERayTracingProxyType NewActiveRayTracingProxyTypes = ERayTracingProxyType::None;
 		auto CheckValue = [&bRequireUpdateCachedRayTracingState, &NewActiveRayTracingProxyTypes](int32& CachedValue, int32 NewValue, ERayTracingProxyType ProxyType)
-		{
-			if (NewValue == 0 && CachedValue > 0)
 			{
-				bRequireUpdateCachedRayTracingState = true;
-			}
-			else if (NewValue == 1)
-			{
-				EnumAddFlags(NewActiveRayTracingProxyTypes, ProxyType);
-				if (CachedValue == 0)
+				if ((CachedValue > 0) != (NewValue > 0))
 				{
 					bRequireUpdateCachedRayTracingState = true;
 				}
-			}
-			CachedValue = NewValue;
-		};
+
+				if (NewValue == 1)
+				{
+					EnumAddFlags(NewActiveRayTracingProxyTypes, ProxyType);
+				}
+
+				CachedValue = NewValue;
+			};
 
 		CheckValue(CachedRayTracingStaticMeshes, RayTracingStaticMeshes, ERayTracingProxyType::StaticMesh);
+		CheckValue(CachedRayTracingISM, RayTracingISM, ERayTracingProxyType::InstancedStaticMesh);
 		CheckValue(CachedRayTracingHISM, RayTracingHISM, ERayTracingProxyType::HierarchicalInstancedStaticMesh);
 		CheckValue(CachedRayTracingNaniteProxies, RayTracingNaniteProxies, ERayTracingProxyType::NaniteProxy);
 		CheckValue(CachedRayTracingSkeletalMeshes, RayTracingSkeletalMeshes, ERayTracingProxyType::SkeletalMesh);
@@ -251,7 +278,7 @@ static void RefreshRayTracingInstancesSinkFunction()
 			[bRequireUpdateCachedRayTracingState, NewActiveRayTracingProxyTypes](FRHICommandListImmediate&)
 			{
 				GActiveRayTracingProxyTypes = NewActiveRayTracingProxyTypes;
-				bUpdateCachedRayTracingState = bRequireUpdateCachedRayTracingState;
+				bUpdateCachedRayTracingState |= bRequireUpdateCachedRayTracingState;
 			}
 		);
 	}
@@ -310,11 +337,9 @@ namespace RayTracing
 
 	struct FRelevantCachedPrimitive
 	{
-		TConstArrayView<FRayTracingShaderBindingData> CachedShaderBindingDataBase;
-		TConstArrayView<FRayTracingShaderBindingData> CachedShaderBindingDataDecal;
-		int32 SBTAllocationUniqueId = INDEX_NONE;
-		uint32 MainRayTracingInstanceIndex = UINT32_MAX;
-		uint32 DecalRayTracingInstanceIndex = UINT32_MAX;
+		TConstArrayView<FRayTracingShaderBindingData> CachedShaderBindingData;
+		int32 ShaderBindingDataId = INDEX_NONE;
+		uint32 RayTracingInstanceIndex = UINT32_MAX;
 #if DO_CHECK
 		FRHIRayTracingGeometry* RayTracingGeometry = nullptr;
 #endif
@@ -327,26 +352,70 @@ namespace RayTracing
 		TConstArrayView<FRayTracingShaderBindingData> CachedShaderBindingDataDecal;
 		FRayTracingCachedMeshCommandFlags CachedMeshCommandFlags;
 		int32 PrimitiveIndex = -1;
-		int32 SBTAllocationUniqueId = INDEX_NONE;
 		int32 InstanceContributionToHitGroupIndexBase = INDEX_NONE;
 		int32 InstanceContributionToHitGroupIndexDecal = INDEX_NONE;
 		uint8 LightingChannelMask : 3 = GetDefaultLightingChannelMask();
+		uint8 bIsHairStrands : 1 = false;
+		FRayTracingInstanceMaskAndFlags MaskAndFlags;
 
-		uint64 InstancingKey() const
+		bool HasSBTAllocation() const
 		{
-			uint64 Key = CachedMeshCommandFlags.CachedMeshCommandHash;
-			Key ^= uint64(CachedMeshCommandFlags.InstanceMask) << 32;
-			Key ^= CachedMeshCommandFlags.bAllSegmentsOpaque ? 0x1ull << 40 : 0x0;
-			Key ^= CachedMeshCommandFlags.bAllSegmentsCastShadow ? 0x1ull << 41 : 0x0;
-			Key ^= CachedMeshCommandFlags.bAnySegmentsCastShadow ? 0x1ull << 42 : 0x0;
-			Key ^= CachedMeshCommandFlags.bAnySegmentsDecal ? 0x1ull << 43 : 0x0;
-			Key ^= CachedMeshCommandFlags.bAllSegmentsDecal ? 0x1ull << 44 : 0x0;
-			Key ^= CachedMeshCommandFlags.bTwoSided ? 0x1ull << 45 : 0x0;
-			Key ^= CachedMeshCommandFlags.bIsSky ? 0x1ull << 46 : 0x0;
-			Key ^= CachedMeshCommandFlags.bAllSegmentsTranslucent ? 0x1ull << 47 : 0x0;
-			Key ^= CachedMeshCommandFlags.bAllSegmentsReverseCulling ? 0x1ull << 48 : 0x0;
-			Key ^= uint64(LightingChannelMask) << 49;
-			return Key ^ reinterpret_cast<uint64>(RayTracingGeometry->GetRHI());
+			return InstanceContributionToHitGroupIndexBase != INDEX_NONE || InstanceContributionToHitGroupIndexDecal != INDEX_NONE;
+		}
+	};
+
+	/**
+	 * Exact identity used to batch primitives into a single auto instance.
+	 * Static SBT allocations are only shared when the full mesh commands match, so the SBT record indices identify the shader bindings
+	 * without relying on the cached mesh command hash (which can collide).
+	 */
+	struct FAutoInstanceKey
+	{
+		const FRHIRayTracingGeometry* GeometryRHI = nullptr;
+		int32 InstanceContributionToHitGroupIndexBase = INDEX_NONE;
+		int32 InstanceContributionToHitGroupIndexDecal = INDEX_NONE;
+		uint32 CachedMeshCommandFlagsData = 0;
+		FRayTracingInstanceMaskAndFlags MaskAndFlags;
+		uint8 LightingChannelMask = 0;
+		bool bIsHairStrands = false;
+
+		FAutoInstanceKey() = default;
+
+		explicit FAutoInstanceKey(const FRelevantPrimitive& RelevantPrimitive)
+			: GeometryRHI(RelevantPrimitive.RayTracingGeometry->GetRHI())
+			, InstanceContributionToHitGroupIndexBase(RelevantPrimitive.InstanceContributionToHitGroupIndexBase)
+			, InstanceContributionToHitGroupIndexDecal(RelevantPrimitive.InstanceContributionToHitGroupIndexDecal)
+			, CachedMeshCommandFlagsData(RelevantPrimitive.CachedMeshCommandFlags.Data)
+			, MaskAndFlags(RelevantPrimitive.MaskAndFlags)
+			, LightingChannelMask(RelevantPrimitive.LightingChannelMask)
+			, bIsHairStrands(RelevantPrimitive.bIsHairStrands != 0)
+		{
+		}
+
+		bool operator==(const FAutoInstanceKey& Other) const
+		{
+			return GeometryRHI == Other.GeometryRHI
+				&& InstanceContributionToHitGroupIndexBase == Other.InstanceContributionToHitGroupIndexBase
+				&& InstanceContributionToHitGroupIndexDecal == Other.InstanceContributionToHitGroupIndexDecal
+				&& CachedMeshCommandFlagsData == Other.CachedMeshCommandFlagsData
+				&& MaskAndFlags.Mask == Other.MaskAndFlags.Mask
+				&& MaskAndFlags.Flags == Other.MaskAndFlags.Flags
+				&& LightingChannelMask == Other.LightingChannelMask
+				&& bIsHairStrands == Other.bIsHairStrands;
+		}
+
+		friend uint32 GetTypeHash(const FAutoInstanceKey& Key)
+		{
+			uint32 Hash = GetTypeHash(Key.GeometryRHI);
+			Hash = HashCombineFast(Hash, GetTypeHash(Key.InstanceContributionToHitGroupIndexBase));
+			Hash = HashCombineFast(Hash, GetTypeHash(Key.InstanceContributionToHitGroupIndexDecal));
+			Hash = HashCombineFast(Hash, Key.CachedMeshCommandFlagsData);
+
+			const uint32 PackedMaskAndFlags = uint32(Key.MaskAndFlags.Mask)
+				| (uint32(Key.MaskAndFlags.Flags) << 8)
+				| (uint32(Key.LightingChannelMask) << 16)
+				| (uint32(Key.bIsHairStrands) << 24);
+			return HashCombineFast(Hash, PackedMaskAndFlags);
 		}
 	};
 
@@ -399,6 +468,34 @@ namespace RayTracing
 		std::atomic_int32_t NextIndex = { 0 };
 	};
 
+	/**
+	 * One dynamic ray tracing instance's worth of work. 
+	 * - the render thread fills in the inputs and validates the instance;
+	 * - the mesh batch task builds the ray tracing mesh commands and derives the instance mask and flags from them;
+	 * - AddInstancesToScene consumes the result;
+	 */
+	struct FDynamicRayTracingInstanceWorkItem
+	{
+		const FPrimitiveSceneProxy* SceneProxy = nullptr;
+		const FRHIRayTracingGeometry* RayTracingGeometry = nullptr;
+		FRayTracingSBTAllocation* SBTAllocation = nullptr;
+		TConstArrayView<FMeshBatch> MeshBatches;
+		int32 ViewIndex = INDEX_NONE;
+		bool bIsHairStrands : 1 = false;
+		bool bDynamicRayTracingGeometry : 1 = false;
+
+		// Instances that fail validation build no commands and are never added to the ray tracing scene.
+		bool bValid : 1 = false;
+		bool bEmitBindings : 1 = false;
+
+		// Outputs generated by the mesh batch task.
+		FDynamicRayTracingMeshCommandStorage* CommandStorage = nullptr;
+		int32 BaseCommandIndex = INDEX_NONE;
+		int32 NumCommands = 0;
+		FRayTracingCachedMeshCommandFlags CommandFlags;
+		FRayTracingInstanceMaskAndFlags MaskAndFlags;
+	};
+
 	class FDynamicRayTracingInstancesContext
 	{
 	public:
@@ -410,7 +507,19 @@ namespace RayTracing
 
 		void Finish(FRHICommandListImmediate& InRHICmdList);
 
-		void AddInstancesToScene(FRayTracingScene& RayTracingScene, FRayTracingShaderBindingTable& RayTracingSBT, int64 SharedBufferGenerationID);
+		// Validates the gathered instances and kicks the tasks that build their ray tracing mesh commands.
+		void KickMeshBatchTasks(int64 SharedBufferGenerationID);
+
+		TConstArrayView<UE::Tasks::FTask> GetMeshBatchTasks() const
+		{
+			return MeshBatchTasks;
+		}
+
+		// Must run after KickMeshBatchTasks and GetMeshBatchTasks complete.
+		void AddInstancesToScene(FRayTracingScene& RayTracingScene, FRayTracingShaderBindingTable& RayTracingSBT);
+
+		// Must run after AddInstancesToScene.
+		void EmitShaderBindings();
 
 		void CollectRDGResources(FRDGBuilder& RDGBuilder);
 
@@ -437,6 +546,12 @@ namespace RayTracing
 		TArray<FDynamicRayTracingPrimitive, SceneRenderingAllocator> DynamicRayTracingPrimitives;
 
 		TArray<FDynamicPrimitiveIndex, SceneRenderingAllocator> RenderThreadDynamicPrimitives;
+
+		// Indexed by the same index as RayTracingInstanceCollector.RayTracingInstances.
+		// Sized once in KickMeshBatchTasks so that the tasks can safely hold views into it.
+		TArray<FDynamicRayTracingInstanceWorkItem, SceneRenderingAllocator> WorkItems;
+
+		TArray<UE::Tasks::FTask, TInlineAllocator<4>> MeshBatchTasks;
 	};
 
 	struct FGatherInstancesViewTaskData
@@ -471,15 +586,14 @@ namespace RayTracing
 		TArray<FRelevantPrimitive> StaticPrimitives;
 		TArray<FRelevantCachedPrimitive> CachedStaticPrimitives;
 
-		TArray<TSet<RayTracing::FGeometryGroupHandle>> ReferencedGeometryGroups;
+		TArray<const FPrimitiveSceneInfo*> VisibleNaniteRayTracingPrimitives;
 
-		// Array of primitives that need their cached ray tracing instance updated via FPrimitiveSceneInfo::UpdateCachedRaytracingData()
-		TArray<FPrimitiveSceneInfo*> DirtyCachedRayTracingPrimitives;
+		RayTracing::FGeometryGroupReferenceMask ReferencedGeometryGroups;
 
 		// This task must complete before accessing StaticPrimitivesIndices/DynamicPrimitivesIndices.
 		UE::Tasks::FTask GatherRelevantPrimitivesTask;
 
-		// This task must complete before accessing RayTracingScene/RaytracingSBT when processing dynamic instances.
+		// This task must complete before the logic in FinishGatherInstances.
 		UE::Tasks::FTask FinalizeGatherRelevantPrimitivesTask;
 
 		// This task must complete before accessing StaticPrimitives/CachedStaticPrimitives.
@@ -522,16 +636,21 @@ namespace RayTracing
 
 		TArray<FDynamicRayTracingInstancesContext*> DynamicRayTracingInstancesContexts;
 
-		// This task must complete before accessing DynamicRayTracingInstancesContext.
+		// This task and GatherDynamicRayTracingInstancesContextTasks must complete before accessing DynamicRayTracingInstancesContext.
 		UE::Tasks::FTask GatherDynamicRayTracingInstancesTask;
+		TArray<UE::Tasks::FTask, SceneRenderingAllocator> GatherDynamicRayTracingInstancesContextTasks;
+
 		UE::Tasks::FTaskEvent GatherDynamicRayTracingInstancesPrerequisites{ UE_SOURCE_LOCATION };
 		bool bGatherDynamicRayTracingInstancesPrerequisitesTriggered = false;
 
-		// This task adds dynamic instances and allocates dynamic ranges in the SBT.
-		UE::Tasks::FTask AddDynamicInstancesTask;
+		UE::Tasks::FTask DynamicShaderBindingsTask;
 
 		UE::Tasks::FTask VisibleRayTracingShaderBindingsFinalizeTask;
 		FRayTracingShaderBindingDataOneFrameArray VisibleShaderBindings;
+
+#if DO_CHECK
+		UE::Tasks::FTask ValidateGeometryGroupReferencesTask;
+#endif
 
 		// Indicates that this object has been fully produced (for validation)
 		bool bValid = false;
@@ -621,6 +740,8 @@ namespace RayTracing
 
 		if (bNaniteRayTracingModeChanged)
 		{
+			Nanite::GRayTracingManager.OnModeChanged();
+
 			for (FViewInfo* View : SceneUpdateInputs.Views)
 			{
 				if (View->ViewState != nullptr && !View->bIsOfflineRender)
@@ -696,84 +817,54 @@ namespace RayTracing
 		return StaticUniformBufferScope;
 	}
 
-	struct FRayTracingMeshBatchWorkItem
+	/**
+	 * Builds the ray tracing mesh commands for a range of dynamic instances and derives each instance's mask and flags from the commands that were actually built.
+	 * The shader bindings are emitted later by EmitShaderBindings, after dynamic SBT ranges are allocated by AddInstancesToScene.
+	 */
+	void BuildDynamicRayTracingMeshCommands(
+		const FScene& Scene,
+		TConstArrayView<const FViewInfo*> Views,
+		FDynamicRayTracingMeshCommandStorage& CommandStorage,
+		TArrayView<FDynamicRayTracingInstanceWorkItem> WorkItems)
 	{
-		const FPrimitiveSceneProxy* SceneProxy = nullptr;
-		const FRHIRayTracingGeometry* RayTracingGeometry = nullptr;
-		TArray<FMeshBatch> MeshBatchesOwned;
-		TArrayView<const FMeshBatch> MeshBatchesView;
-		FRayTracingSBTAllocation* SBTAllocation = nullptr;
-		bool bDynamicRayTracingGeometry = false;
+		TRACE_CPUPROFILER_EVENT_SCOPE(BuildDynamicRayTracingMeshCommands);
 
-		TArrayView<const FMeshBatch> GetMeshBatches() const
+		for (FDynamicRayTracingInstanceWorkItem& WorkItem : WorkItems)
 		{
-			if (MeshBatchesOwned.Num())
+			if (!WorkItem.bValid)
 			{
-				check(MeshBatchesView.Num() == 0);
-				return TArrayView<const FMeshBatch>(MeshBatchesOwned);
+				continue;
 			}
-			else
+
+			const FViewInfo* View = Views[WorkItem.ViewIndex];
+
+			const int32 BaseCommandIndex = CommandStorage.Num();
+
+			for (const FMeshBatch& MeshBatch : WorkItem.MeshBatches)
 			{
-				check(MeshBatchesOwned.Num() == 0);
-				return MeshBatchesView;
+				FDynamicRayTracingMeshCommandContext CommandContext(CommandStorage, MeshBatch.SegmentIndex);
+				FRayTracingMeshProcessor RayTracingMeshProcessor(&CommandContext, &Scene, View, Scene.CachedRayTracingMeshCommandsType);
+				RayTracingMeshProcessor.AddMeshBatch(MeshBatch, 1, WorkItem.SceneProxy);
 			}
+
+			WorkItem.CommandStorage = &CommandStorage;
+			WorkItem.BaseCommandIndex = BaseCommandIndex;
+			WorkItem.NumCommands = CommandStorage.Num() - BaseCommandIndex;
+
+			for (int32 CommandIndex = 0; CommandIndex < WorkItem.NumCommands; ++CommandIndex)
+			{
+				CommandStorage[BaseCommandIndex + CommandIndex].UpdateFlags(WorkItem.CommandFlags);
+			}
+
+			const bool bNaniteRayTracing = false;
+			WorkItem.MaskAndFlags = ComputeRayTracingInstanceMaskAndFlags(
+				WorkItem.CommandFlags,
+				bNaniteRayTracing,
+				WorkItem.bIsHairStrands,
+				*WorkItem.SceneProxy,
+				Scene.CachedRayTracingMeshCommandsType);
 		}
-	};
-
-	struct FRayTracingMeshBatchTaskPage
-	{
-		static constexpr uint32 MaxWorkItems = 128; // Try to keep individual pages small to avoid slow-path memory allocations
-
-		FRayTracingMeshBatchWorkItem WorkItems[MaxWorkItems];
-		uint32 NumWorkItems = 0;
-		FRayTracingMeshBatchTaskPage* Next = nullptr;
-	};
-
-	struct FRayTracingMeshBatchTaskData
-	{
-		FRayTracingMeshBatchTaskPage* Head = nullptr;
-		FRayTracingMeshBatchTaskPage* Page = nullptr;
-		uint32 NumPendingMeshBatches = 0;
-	};
-
-	void DispatchRayTracingMeshBatchTask(FSceneRenderingBulkObjectAllocator& InBulkAllocator, FScene& Scene, FViewInfo& View, FRayTracingMeshBatchTaskPage* MeshBatchTaskHead, uint32 NumPendingMeshBatches)
-	{
-		FDynamicRayTracingMeshCommandStorage* TaskDynamicCommandStorage = InBulkAllocator.Create<FDynamicRayTracingMeshCommandStorage>();
-		View.DynamicRayTracingMeshCommandStoragePerTask.Add(TaskDynamicCommandStorage);
-
-		FRayTracingShaderBindingDataOneFrameArray* TaskVisibleShaderBindings = InBulkAllocator.Create<FRayTracingShaderBindingDataOneFrameArray>();
-		TaskVisibleShaderBindings->Reserve(NumPendingMeshBatches);
-
-		View.DynamicRayTracingShaderBindingsPerTask.Add(TaskVisibleShaderBindings);
-
-		View.AddDynamicRayTracingMeshBatchTaskList.Add(UE::Tasks::Launch(UE_SOURCE_LOCATION,
-			[TaskDataHead = MeshBatchTaskHead, &View, &Scene, TaskDynamicCommandStorage, TaskVisibleShaderBindings]()
-			{
-				FTaskTagScope TaskTagScope(ETaskTag::EParallelRenderingThread);
-				TRACE_CPUPROFILER_EVENT_SCOPE(RayTracingMeshBatchTask);
-				FRayTracingMeshBatchTaskPage* Page = TaskDataHead;
-				const int32 ExpectedMaxVisibleCommands = TaskVisibleShaderBindings->Max();
-				while (Page)
-				{
-					for (uint32 ItemIndex = 0; ItemIndex < Page->NumWorkItems; ++ItemIndex)
-					{
-						const FRayTracingMeshBatchWorkItem& WorkItem = Page->WorkItems[ItemIndex];
-						TArrayView<const FMeshBatch> MeshBatches = WorkItem.GetMeshBatches();
-						for (const FMeshBatch& MeshBatch : MeshBatches)
-						{
-							FDynamicRayTracingMeshCommandContext CommandContext(
-								*TaskDynamicCommandStorage, *TaskVisibleShaderBindings,
-								WorkItem.RayTracingGeometry, MeshBatch.SegmentIndex, WorkItem.bDynamicRayTracingGeometry, WorkItem.SBTAllocation);
-							FRayTracingMeshProcessor RayTracingMeshProcessor(&CommandContext, &Scene, &View, Scene.CachedRayTracingMeshCommandsType);
-							RayTracingMeshProcessor.AddMeshBatch(MeshBatch, 1, WorkItem.SceneProxy);
-						}
-					}
-					FRayTracingMeshBatchTaskPage* NextPage = Page->Next;
-					Page = NextPage;
-				}
-				check(ExpectedMaxVisibleCommands <= TaskVisibleShaderBindings->Max());
-			}, UE::Tasks::ETaskPriority::High));
-	};
+	}
 
 	FDynamicRayTracingInstancesContext::FDynamicRayTracingInstancesContext(FScene& Scene, TArrayView<FViewInfo*> InViews, TConstArrayView<const FSceneOptions*> InViewSceneOptions, FSceneRenderingBulkObjectAllocator& InBulkAllocator)
 		: Scene(Scene)
@@ -931,14 +1022,14 @@ namespace RayTracing
 			((FRayTracingGeometryManager*)GRayTracingGeometryManager)->AddReferencedGeometryGroupsForDynamicUpdate(RayTracingInstanceCollector.ReferencedGeometryGroupsForDynamicUpdate);
 
 			RayTracingInstanceCollector.ReferencedGeometries.Empty();
-			RayTracingInstanceCollector.ReferencedGeometryGroups.Empty();
-			RayTracingInstanceCollector.ReferencedGeometryGroupsForDynamicUpdate.Empty();
+			RayTracingInstanceCollector.ReferencedGeometryGroups.Reset();
+			RayTracingInstanceCollector.ReferencedGeometryGroupsForDynamicUpdate.Reset();
 		}
 		else
 		{
 			check(RayTracingInstanceCollector.ReferencedGeometries.IsEmpty());
-			check(RayTracingInstanceCollector.ReferencedGeometryGroups.IsEmpty());
-			check(RayTracingInstanceCollector.ReferencedGeometryGroupsForDynamicUpdate.IsEmpty());
+			check(!RayTracingInstanceCollector.ReferencedGeometryGroups.HasAnyReference());
+			check(!RayTracingInstanceCollector.ReferencedGeometryGroupsForDynamicUpdate.HasAnyReference());
 		}
 
 		RayTracingInstanceCollector.Finish();
@@ -968,37 +1059,157 @@ namespace RayTracing
 		}
 	}
 
-	void FDynamicRayTracingInstancesContext::AddInstancesToScene(FRayTracingScene& RayTracingScene, FRayTracingShaderBindingTable& RayTracingSBT, int64 SharedBufferGenerationID)
+	void FDynamicRayTracingInstancesContext::KickMeshBatchTasks(int64 SharedBufferGenerationID)
 	{
-		TRACE_CPUPROFILER_EVENT_SCOPE(RayTracing_AddDynamicInstancesToScene);
+		TRACE_CPUPROFILER_EVENT_SCOPE(RayTracing_KickDynamicMeshBatchTasks);
 
-		const bool bParallelMeshBatchSetup = GRayTracingParallelMeshBatchSetup && FApp::ShouldUseThreadingForPerformance();
-		const float LastRenderTimeUpdateDistance = CVarRayTracingDynamicGeometryLastRenderTimeUpdateDistance.GetValueOnRenderThread();
-		const uint32 RayTracingParallelMeshBatchSize = GRayTracingParallelMeshBatchSize;
+		check(IsInRenderingThread());
+		check(WorkItems.IsEmpty());
+
+		const int32 NumInstances = RayTracingInstanceCollector.RayTracingInstances.Num();
+
+		if (NumInstances == 0)
+		{
+			return;
+		}
 
 		const bool bVertexBufferRequired = GRHIGlobals.RayTracing.SupportsShaders || GRHIGlobals.RayTracing.RequiresInlineRayTracingSBT;
 
-		TArray<FRayTracingMeshBatchTaskData, TInlineAllocator<2, SceneRenderingAllocator>> MeshBatchTaskData;
-		MeshBatchTaskData.AddDefaulted(Views.Num());
+		// Sized once up front so the tasks launched below can safely hold views into it.
+		WorkItems.SetNum(NumInstances);
 
-		auto KickRayTracingMeshBatchTask = [this](FRayTracingMeshBatchTaskData& MeshBatchTaskData, FViewInfo& View)
+		for (const FDynamicRayTracingPrimitive& DynamicRayTracingPrimitive : DynamicRayTracingPrimitives)
+		{
+			const FPrimitiveSceneProxy* SceneProxy = Scene.PrimitiveSceneProxies[DynamicRayTracingPrimitive.PrimitiveIndex];
+
+			for (int32 DynamicInstanceIndex = DynamicRayTracingPrimitive.InstancesRange.GetLowerBoundValue(); DynamicInstanceIndex < DynamicRayTracingPrimitive.InstancesRange.GetUpperBoundValue(); ++DynamicInstanceIndex)
 			{
-				if (MeshBatchTaskData.Head)
+				const FRayTracingInstanceCollector::FRayTracingInstanceAndViewIndex& InstanceAndViewIndex = RayTracingInstanceCollector.RayTracingInstances[DynamicInstanceIndex];
+				const FRayTracingInstance& Instance = InstanceAndViewIndex.Instance;
+
+				const FRayTracingGeometry* Geometry = Instance.Geometry;
+				const FRayTracingGeometryInitializer& GeometryInitializer = Geometry->GetInitializer();
+				const int32 NumSegments = GeometryInitializer.Segments.Num();
+
+				if (!ensureMsgf(!bVertexBufferRequired
+					|| Geometry->DynamicGeometrySharedBufferGenerationID == FRayTracingGeometry::NonSharedVertexBuffers
+					|| Geometry->DynamicGeometrySharedBufferGenerationID == SharedBufferGenerationID,
+					TEXT("GenerationID %lld, but expected to be %lld or %lld. Geometry debug name: '%s'. ")
+					TEXT("When shared vertex buffers are used, the contents is expected to be written every frame. ")
+					TEXT("Possibly AddDynamicMeshBatchForGeometryUpdate() was not called for this geometry."),
+					Geometry->DynamicGeometrySharedBufferGenerationID, SharedBufferGenerationID, FRayTracingGeometry::NonSharedVertexBuffers,
+					*GeometryInitializer.DebugName.ToString()))
 				{
-					DispatchRayTracingMeshBatchTask(BulkAllocator, Scene, View, MeshBatchTaskData.Head, MeshBatchTaskData.NumPendingMeshBatches);
+					continue;
 				}
 
-				MeshBatchTaskData.Head = nullptr;
-				MeshBatchTaskData.Page = nullptr;
-				MeshBatchTaskData.NumPendingMeshBatches = 0;
-			};
+				if (!ensureMsgf(!Geometry->IsEvicted(),
+					TEXT("Dynamic ray tracing instance skipped because geometry '%s' is evicted."),
+					*GeometryInitializer.DebugName.ToString()))
+				{
+					continue;
+				}
+
+				if (!ensureMsgf(!Geometry->HasPendingBuildRequest(),
+					TEXT("Dynamic ray tracing instance skipped because geometry '%s' has a pending build request."),
+					*GeometryInitializer.DebugName.ToString()))
+				{
+					continue;
+				}
+
+				const TConstArrayView<FMeshBatch> InstanceMaterials = Instance.GetMaterials();
+
+				// Validate the material/segment counts
+				if (!ensureMsgf(InstanceMaterials.Num() <= NumSegments,
+					TEXT("Ray tracing material assignment validation failed for geometry '%s'. ")
+					TEXT("Instance.GetMaterials().Num() = %d, GeometryInitializer.Segments.Num() = %d."),
+					*GeometryInitializer.DebugName.ToString(), InstanceMaterials.Num(),
+					NumSegments))
+				{
+					continue;
+				}
+
+				if (InstanceMaterials.IsEmpty())
+				{
+					// If the material list is empty, skip this instance altogether
+					continue;
+				}
+
+				FDynamicRayTracingInstanceWorkItem& WorkItem = WorkItems[DynamicInstanceIndex];
+				WorkItem.SceneProxy = SceneProxy;
+				WorkItem.RayTracingGeometry = Geometry->GetRHI();
+				WorkItem.MeshBatches = InstanceMaterials;
+				WorkItem.ViewIndex = InstanceAndViewIndex.ViewIndex;
+				WorkItem.bIsHairStrands = Instance.bIsHairStrands;
+				WorkItem.bDynamicRayTracingGeometry = GeometryInitializer.bAllowUpdate;
+				WorkItem.bValid = true;
+			}
+		}
+
+
+		const bool bParallelMeshBatchSetup = GRayTracingParallelMeshBatchSetup && FApp::ShouldUseThreadingForPerformance();
+
+		if (bParallelMeshBatchSetup)
+		{
+			// Chunk by mesh batch count so that tasks carry a comparable amount of work.
+			// A chunk may span primitives and views: the mask and flags are computed per instance, so there is no need to keep a primitive together.
+			const int32 MaxMeshBatchesPerTask = FMath::Max(GRayTracingParallelMeshBatchSize, 1);
+
+			int32 ChunkStartIndex = 0;
+			int32 ChunkNumMeshBatches = 0;
+
+			auto LaunchChunk = [this, &ChunkStartIndex, &ChunkNumMeshBatches](int32 ChunkEndIndex)
+				{
+					if (ChunkNumMeshBatches > 0)
+					{
+						FDynamicRayTracingMeshCommandStorage* CommandStorage = BulkAllocator.Create<FDynamicRayTracingMeshCommandStorage>();
+
+						MeshBatchTasks.Add(UE::Tasks::Launch(UE_SOURCE_LOCATION,
+							[&Scene = Scene, Views = Views, CommandStorage, WorkItems = MakeArrayView(WorkItems).Slice(ChunkStartIndex, ChunkEndIndex - ChunkStartIndex)]()
+							{
+								FTaskTagScope TaskTagScope(ETaskTag::EParallelRenderingThread);
+								BuildDynamicRayTracingMeshCommands(Scene, Views, *CommandStorage, WorkItems);
+							}, UE::Tasks::ETaskPriority::High));
+					}
+
+					ChunkStartIndex = ChunkEndIndex;
+					ChunkNumMeshBatches = 0;
+				};
+
+			for (int32 InstanceIndex = 0; InstanceIndex < NumInstances; ++InstanceIndex)
+			{
+				ChunkNumMeshBatches += WorkItems[InstanceIndex].MeshBatches.Num();
+
+				if (ChunkNumMeshBatches >= MaxMeshBatchesPerTask)
+				{
+					LaunchChunk(InstanceIndex + 1);
+				}
+			}
+
+			LaunchChunk(NumInstances);
+		}
+		else
+		{
+			FDynamicRayTracingMeshCommandStorage* CommandStorage = BulkAllocator.Create<FDynamicRayTracingMeshCommandStorage>();
+			BuildDynamicRayTracingMeshCommands(Scene, Views, *CommandStorage, WorkItems);
+		}
+	}
+
+	void FDynamicRayTracingInstancesContext::AddInstancesToScene(FRayTracingScene& RayTracingScene, FRayTracingShaderBindingTable& RayTracingSBT)
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(RayTracing_AddDynamicInstancesToScene);
+
+		const float LastRenderTimeUpdateDistance = CVarRayTracingDynamicGeometryLastRenderTimeUpdateDistance.GetValueOnRenderThread();
+
+		const FPrimitiveRayTracingDataLookup RayTracingData(Scene);
 
 		for (const FDynamicRayTracingPrimitive& DynamicRayTracingPrimitive : DynamicRayTracingPrimitives)
 		{
 			const int32 PrimitiveIndex = DynamicRayTracingPrimitive.PrimitiveIndex;
-			FPrimitiveSceneProxy* SceneProxy = Scene.PrimitiveSceneProxies[PrimitiveIndex];
+			const int32 PersistentIndex = RayTracingData.GetPersistentIndex(PrimitiveIndex);
+			const FPrimitiveSceneProxy* SceneProxy = Scene.PrimitiveSceneProxies[PrimitiveIndex];
 			FPrimitiveSceneInfo* SceneInfo = Scene.Primitives[PrimitiveIndex];
-			const FScene::FPrimitiveRayTracingData& PrimitiveRayTracingData = Scene.PrimitiveRayTracingDatas[PrimitiveIndex];
+			const FRayTracingSceneExtension::FPrimitiveRayTracingData& PrimitiveRayTracingData = RayTracingData.PrimitiveRayTracingDatas[PersistentIndex];
 
 			if (DynamicRayTracingPrimitive.InstancesRange.Size<int32>() > 0)
 			{
@@ -1008,91 +1219,40 @@ namespace RayTracing
 					FRayTracingInstance& Instance = InstanceAndViewIndex.Instance;
 					FViewInfo& View = *Views[InstanceAndViewIndex.ViewIndex];
 
-					const int32 ViewInstanceSceneDataOffset = View.RayTracingDynamicPrimitiveCollector.GetInstanceSceneDataOffset();
-
 					const FRayTracingGeometry* Geometry = Instance.Geometry;
-					const FRayTracingGeometryInitializer& GeometryInitializer = Geometry->GetInitializer();
-					const int32 NumSegments = GeometryInitializer.Segments.Num();
-
-					if (!ensureMsgf(!bVertexBufferRequired
-						|| Geometry->DynamicGeometrySharedBufferGenerationID == FRayTracingGeometry::NonSharedVertexBuffers
-						|| Geometry->DynamicGeometrySharedBufferGenerationID == SharedBufferGenerationID,
-						TEXT("GenerationID %lld, but expected to be %lld or %lld. Geometry debug name: '%s'. ")
-						TEXT("When shared vertex buffers are used, the contents is expected to be written every frame. ")
-						TEXT("Possibly AddDynamicMeshBatchForGeometryUpdate() was not called for this geometry."),
-						Geometry->DynamicGeometrySharedBufferGenerationID, SharedBufferGenerationID, FRayTracingGeometry::NonSharedVertexBuffers,
-						*GeometryInitializer.DebugName.ToString()))
-					{
-						continue;
-					}
 
 					((FRayTracingGeometryManager*)GRayTracingGeometryManager)->AddReferencedGeometry(Geometry);
 
-					if (!ensureMsgf(!Geometry->IsEvicted(),
-						TEXT("Dynamic ray tracing instance skipped because geometry '%s' is evicted."),
-						*GeometryInitializer.DebugName.ToString()))
+					FDynamicRayTracingInstanceWorkItem& WorkItem = WorkItems[DynamicInstanceIndex];
+
+					// Instances that failed validation in KickMeshBatchTasks built no commands.
+					if (!WorkItem.bValid || WorkItem.NumCommands == 0)
 					{
 						continue;
 					}
 
-					if (!ensureMsgf(!Geometry->HasPendingBuildRequest(),
-						TEXT("Dynamic ray tracing instance skipped because geometry '%s' has a pending build request."),
-						*GeometryInitializer.DebugName.ToString()))
-					{
-						continue;
-					}
+					const int32 ViewInstanceSceneDataOffset = View.RayTracingDynamicPrimitiveCollector.GetInstanceSceneDataOffset();
 
-					TConstArrayView<FMeshBatch> InstanceMaterials = Instance.GetMaterials();
+					const FRayTracingGeometryInitializer& GeometryInitializer = Geometry->GetInitializer();
+					const int32 NumSegments = GeometryInitializer.Segments.Num();
 
-					// Validate the material/segment counts
-					if (!ensureMsgf(InstanceMaterials.Num() <= NumSegments,
-						TEXT("Ray tracing material assignment validation failed for geometry '%s'. ")
-						TEXT("Instance.GetMaterials().Num() = %d, GeometryInitializer.Segments.Num() = %d."),
-						*GeometryInitializer.DebugName.ToString(), InstanceMaterials.Num(),
-						NumSegments))
-					{
-						continue;
-					}
+					const TConstArrayView<FMeshBatch> InstanceMaterials = Instance.GetMaterials();
 
-					if (InstanceMaterials.IsEmpty())
-					{
-						// If the material list is empty, skip this instance altogether
-						continue;
-					}
-
-					if (Instance.bInstanceMaskAndFlagsDirty || SceneInfo->bDynamicRayTracingInstanceCachedDataDirty)
-					{
-						// Build InstanceMaskAndFlags since the data in SceneInfo is not up to date
-
-						FRayTracingMaskAndFlags InstanceMaskAndFlags;
-
-						InstanceMaskAndFlags = BuildRayTracingInstanceMaskAndFlags(Instance, *SceneProxy);
-
-						SceneInfo->DynamicRayTracingInstanceCachedData.Mask = InstanceMaskAndFlags.Mask;
-						SceneInfo->DynamicRayTracingInstanceCachedData.bForceOpaque = InstanceMaskAndFlags.bForceOpaque;
-						SceneInfo->DynamicRayTracingInstanceCachedData.bDoubleSided = InstanceMaskAndFlags.bDoubleSided;
-						SceneInfo->DynamicRayTracingInstanceCachedData.bReverseCulling = InstanceMaskAndFlags.bReverseCulling;
-						SceneInfo->DynamicRayTracingInstanceCachedData.bAnySegmentsDecal = InstanceMaskAndFlags.bAnySegmentsDecal;
-						SceneInfo->DynamicRayTracingInstanceCachedData.bAllSegmentsDecal = InstanceMaskAndFlags.bAllSegmentsDecal;
-						SceneInfo->DynamicRayTracingInstanceCachedData.bAllSegmentsTranslucent = InstanceMaskAndFlags.bAllSegmentsTranslucent;
-						SceneInfo->bDynamicRayTracingInstanceCachedDataDirty = false;
-					}
-
-					if (!ViewSceneOptions[InstanceAndViewIndex.ViewIndex]->bTranslucentGeometry && SceneInfo->DynamicRayTracingInstanceCachedData.bAllSegmentsTranslucent)
+					if (!ViewSceneOptions[InstanceAndViewIndex.ViewIndex]->bTranslucentGeometry && IsInstanceMaskTranslucent(WorkItem.MaskAndFlags.Mask, WorkItem.bIsHairStrands, Scene.CachedRayTracingMeshCommandsType))
 					{
 						continue;
 					}
 
 					// TODO: Do we want to support dynamic instances in far field?
-					const bool bNeedMainInstance = !SceneInfo->DynamicRayTracingInstanceCachedData.bAllSegmentsDecal;
+					const bool bNeedMainInstance = !WorkItem.CommandFlags.bAllSegmentsDecal;
 
 					// if primitive has mixed decal and non-decal segments we need to have two ray tracing instances
 					// one containing non-decal segments and the other with decal segments
 					// masking of segments is done using "hidden" hitgroups
 					// TODO: Debug Visualization to highlight primitives using this?
-					const bool bNeedDecalInstance = SceneInfo->DynamicRayTracingInstanceCachedData.bAnySegmentsDecal && !ShouldExcludeDecals();
+					const bool bNeedDecalInstance = WorkItem.CommandFlags.bAnySegmentsDecal && !ShouldExcludeDecals();
 
-					if (ShouldExcludeDecals() && SceneInfo->DynamicRayTracingInstanceCachedData.bAllSegmentsDecal)
+					if (ShouldExcludeDecals() && WorkItem.CommandFlags.bAllSegmentsDecal)
 					{
 						continue;
 					}
@@ -1111,21 +1271,9 @@ namespace RayTracing
 					checkf(RayTracingInstance.GeometryRHI, TEXT("Ray tracing instance must have a valid geometry."));
 					RayTracingInstance.DefaultUserData = InstanceSceneDataOffset;
 					RayTracingInstance.bIncrementUserDataPerInstance = true;
-					RayTracingInstance.bApplyLocalBoundsTransform = Instance.bApplyLocalBoundsTransform;
 					RayTracingInstance.LightingChannelMask = PrimitiveRayTracingData.LightingChannelMask;
-					RayTracingInstance.Mask = SceneInfo->DynamicRayTracingInstanceCachedData.Mask;
-					if (SceneInfo->DynamicRayTracingInstanceCachedData.bForceOpaque)
-					{
-						RayTracingInstance.Flags |= ERayTracingInstanceFlags::ForceOpaque;
-					}
-					if (SceneInfo->DynamicRayTracingInstanceCachedData.bDoubleSided)
-					{
-						RayTracingInstance.Flags |= ERayTracingInstanceFlags::TriangleCullDisable;
-					}
-					if (SceneInfo->DynamicRayTracingInstanceCachedData.bReverseCulling)
-					{
-						RayTracingInstance.Flags |= ERayTracingInstanceFlags::TriangleCullReverse;
-					}
+					RayTracingInstance.Mask = WorkItem.MaskAndFlags.Mask;
+					RayTracingInstance.Flags = WorkItem.MaskAndFlags.Flags;
 
 					if (!Instance.GetPrimitiveInstanceIndices().IsEmpty())
 					{
@@ -1189,7 +1337,7 @@ namespace RayTracing
 					{
 						RayTracingInstance.InstanceContributionToHitGroupIndex = SBTAllocation->GetInstanceContributionToHitGroupIndex(ERayTracingShaderBindingLayer::Base);
 
-						const ERayTracingPrimitiveFlags Flags = Scene.PrimitiveRayTracingFlags[PrimitiveIndex];
+						const ERayTracingPrimitiveFlags Flags = RayTracingData.PrimitiveRayTracingFlags[PersistentIndex];
 						const ERayTracingSceneLayer Layer = EnumHasAllFlags(Flags, ERayTracingPrimitiveFlags::FarField) ? ERayTracingSceneLayer::FarField : ERayTracingSceneLayer::Base;
 
 						RayTracingScene.AddTransientInstance(
@@ -1219,57 +1367,8 @@ namespace RayTracing
 						RayTracingScene.LightingChannelAndMask &= PrimitiveRayTracingData.LightingChannelMask;
 					}
 
-					if (bParallelMeshBatchSetup)
-					{
-						FRayTracingMeshBatchTaskData& ViewMeshBatchTaskData = MeshBatchTaskData[InstanceAndViewIndex.ViewIndex];
-
-						if (ViewMeshBatchTaskData.NumPendingMeshBatches >= RayTracingParallelMeshBatchSize)
-						{
-							KickRayTracingMeshBatchTask(ViewMeshBatchTaskData, View);
-						}
-
-						if (ViewMeshBatchTaskData.Page == nullptr || ViewMeshBatchTaskData.Page->NumWorkItems == FRayTracingMeshBatchTaskPage::MaxWorkItems)
-						{
-							FRayTracingMeshBatchTaskPage* NextPage = BulkAllocator.Create<FRayTracingMeshBatchTaskPage>();
-							if (ViewMeshBatchTaskData.Head == nullptr)
-							{
-								ViewMeshBatchTaskData.Head = NextPage;
-							}
-							if (ViewMeshBatchTaskData.Page)
-							{
-								ViewMeshBatchTaskData.Page->Next = NextPage;
-							}
-							ViewMeshBatchTaskData.Page = NextPage;
-						}
-
-						FRayTracingMeshBatchWorkItem& WorkItem = ViewMeshBatchTaskData.Page->WorkItems[ViewMeshBatchTaskData.Page->NumWorkItems];
-						ViewMeshBatchTaskData.Page->NumWorkItems++;
-
-						ViewMeshBatchTaskData.NumPendingMeshBatches += InstanceMaterials.Num();
-
-						if (Instance.OwnsMaterials())
-						{
-							Swap(WorkItem.MeshBatchesOwned, Instance.Materials);
-						}
-						else
-						{
-							WorkItem.MeshBatchesView = Instance.MaterialsView;
-						}
-
-						WorkItem.SceneProxy = SceneProxy;
-						WorkItem.RayTracingGeometry = Geometry->GetRHI();
-						WorkItem.bDynamicRayTracingGeometry = GeometryInitializer.bAllowUpdate;
-						WorkItem.SBTAllocation = SBTAllocation;
-					}
-					else
-					{
-						for (const FMeshBatch& MeshBatch : InstanceMaterials)
-						{
-							FDynamicRayTracingMeshCommandContext CommandContext(View.DynamicRayTracingMeshCommandStorage, View.VisibleRayTracingShaderBindings, Geometry->GetRHI(), MeshBatch.SegmentIndex, GeometryInitializer.bAllowUpdate, SBTAllocation);
-							FRayTracingMeshProcessor RayTracingMeshProcessor(&CommandContext, &Scene, &View, Scene.CachedRayTracingMeshCommandsType);
-							RayTracingMeshProcessor.AddMeshBatch(MeshBatch, 1, SceneProxy);
-						}
-					}
+					WorkItem.SBTAllocation = SBTAllocation;
+					WorkItem.bEmitBindings = true;
 				}
 
 				if (LastRenderTimeUpdateDistance > 0.0f)
@@ -1299,13 +1398,64 @@ namespace RayTracing
 				}
 			}
 		}
-		
-		for (int32 ViewIndex = 0; ViewIndex < Views.Num(); ++ViewIndex)
+
+		// Instances are fully processed at this point so can be freed.
+		RayTracingInstanceCollector.RayTracingInstances.Empty();
+	}
+
+	void FDynamicRayTracingInstancesContext::EmitShaderBindings()
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(RayTracing_EmitDynamicShaderBindings);
+
+		TArray<int32, TInlineAllocator<2, SceneRenderingAllocator>> NumCommandsPerView;
+		NumCommandsPerView.AddZeroed(Views.Num());
+
+		for (const FDynamicRayTracingInstanceWorkItem& WorkItem : WorkItems)
 		{
-			KickRayTracingMeshBatchTask(MeshBatchTaskData[ViewIndex], *Views[ViewIndex]);
+			if (WorkItem.bEmitBindings)
+			{
+				NumCommandsPerView[WorkItem.ViewIndex] += WorkItem.NumCommands;
+			}
 		}
 
-		RayTracingInstanceCollector.RayTracingInstances.Empty();
+		// Dynamic shader bindings are collected separately from View.VisibleRayTracingShaderBindings:
+		// the latter is deduplicated against the static SBT record range in VisibleRayTracingShaderBindingsFinalizeTask, which does not cover dynamic record indices.
+		TArray<FRayTracingShaderBindingDataOneFrameArray*, TInlineAllocator<2, SceneRenderingAllocator>> ShaderBindingsPerView;
+		ShaderBindingsPerView.AddZeroed(Views.Num());
+
+		for (int32 ViewIndex = 0; ViewIndex < Views.Num(); ++ViewIndex)
+		{
+			if (NumCommandsPerView[ViewIndex] == 0)
+			{
+				continue;
+			}
+
+			FRayTracingShaderBindingDataOneFrameArray* ViewShaderBindings = BulkAllocator.Create<FRayTracingShaderBindingDataOneFrameArray>();
+
+			// Each command contributes at most one binding per shader binding layer.
+			ViewShaderBindings->Reserve(NumCommandsPerView[ViewIndex] * int32(ERayTracingShaderBindingLayer::NUM));
+
+			Views[ViewIndex]->DynamicRayTracingShaderBindingsPerTask.Add(ViewShaderBindings);
+			ShaderBindingsPerView[ViewIndex] = ViewShaderBindings;
+		}
+
+		for (const FDynamicRayTracingInstanceWorkItem& WorkItem : WorkItems)
+		{
+			if (WorkItem.bEmitBindings)
+			{
+				EmitDynamicRayTracingShaderBindings(
+					*WorkItem.CommandStorage,
+					WorkItem.BaseCommandIndex,
+					WorkItem.NumCommands,
+					WorkItem.RayTracingGeometry,
+					WorkItem.bDynamicRayTracingGeometry,
+					*WorkItem.SBTAllocation,
+					*ShaderBindingsPerView[WorkItem.ViewIndex]);
+			}
+		}
+
+		// Work items are fully processed at this point so can be freed.
+		WorkItems.Empty();
 	}
 
 	void GatherRelevantPrimitives(FGatherInstancesViewTaskData& TaskData, bool bUsingReferenceBasedResidency)
@@ -1326,10 +1476,11 @@ namespace RayTracing
 			{
 				TChunkedArray<int32> StaticPrimitives;
 				TChunkedArray<int32> DynamicPrimitives;
-				TChunkedArray<FPrimitiveSceneInfo*> DirtyCachedRayTracingPrimitives;
 
-				TSet<RayTracing::FGeometryGroupHandle> ReferencedGeometryGroups;
+				RayTracing::FGeometryGroupReferenceMask ReferencedGeometryGroups;
 			};
+
+			const FPrimitiveRayTracingDataLookup RayTracingData(Scene);
 
 			TArray<FGatherRelevantPrimitivesContext> Contexts;
 			const int32 MinBatchSize = 128;
@@ -1338,7 +1489,7 @@ namespace RayTracing
 				Contexts,
 				Scene.PrimitiveSceneProxies.Num(),
 				MinBatchSize,
-				[&Scene, &View, bGameView, ActiveRayTracingProxyTypes, bUsingReferenceBasedResidency](FGatherRelevantPrimitivesContext& Context, int32 PrimitiveIndex)
+				[&Scene, &View, RayTracingData, bGameView, ActiveRayTracingProxyTypes, bUsingReferenceBasedResidency](FGatherRelevantPrimitivesContext& Context, int32 PrimitiveIndex)
 			{
 				// Get primitive visibility state from culling
 				if (!View.PrimitiveRayTracingVisibilityMap[PrimitiveIndex])
@@ -1346,8 +1497,9 @@ namespace RayTracing
 					return;
 				}
 
-				const ERayTracingPrimitiveFlags Flags = Scene.PrimitiveRayTracingFlags[PrimitiveIndex];
-				const FScene::FPrimitiveRayTracingData& PrimitiveRayTracingData = Scene.PrimitiveRayTracingDatas[PrimitiveIndex];
+				const int32 PersistentIndex = RayTracingData.GetPersistentIndex(PrimitiveIndex);
+				const ERayTracingPrimitiveFlags Flags = RayTracingData.PrimitiveRayTracingFlags[PersistentIndex];
+				const FRayTracingSceneExtension::FPrimitiveRayTracingData& PrimitiveRayTracingData = RayTracingData.PrimitiveRayTracingDatas[PersistentIndex];
 
 				check(!EnumHasAnyFlags(Flags, ERayTracingPrimitiveFlags::Exclude));
 
@@ -1381,13 +1533,6 @@ namespace RayTracing
 					Context.ReferencedGeometryGroups.Add(PrimitiveRayTracingData.RayTracingGeometryGroupHandle);
 				}
 
-				// Is the cached data dirty?
-				// eg: mesh was streamed in/out
-				if (PrimitiveRayTracingData.bCachedRaytracingDataDirty)
-				{
-					Context.DirtyCachedRayTracingPrimitives.AddElement(Scene.Primitives[PrimitiveIndex]);
-				}
-
 				if (EnumHasAnyFlags(Flags, ERayTracingPrimitiveFlags::Skip))
 				{
 					return;
@@ -1414,28 +1559,22 @@ namespace RayTracing
 
 				int32 NumStaticPrimitives = 0;
 				int32 NumDynamicPrimitives = 0;
-				int32 NumDirtyCachedRayTracingPrimitives = 0;
 
 				for (auto& Context : Contexts)
 				{
 					NumStaticPrimitives += Context.StaticPrimitives.Num();
 					NumDynamicPrimitives += Context.DynamicPrimitives.Num();					
-					NumDirtyCachedRayTracingPrimitives += Context.DirtyCachedRayTracingPrimitives.Num();
 				}
 
 				TaskData.StaticPrimitivesIndices.Reserve(NumStaticPrimitives);
 				TaskData.DynamicPrimitivesIndices.Reserve(NumDynamicPrimitives);				
-				TaskData.DirtyCachedRayTracingPrimitives.Reserve(NumDirtyCachedRayTracingPrimitives);
-
-				TaskData.ReferencedGeometryGroups.Reserve(Contexts.Num());
 
 				for (auto& Context : Contexts)
 				{
 					Context.StaticPrimitives.CopyToLinearArray(TaskData.StaticPrimitivesIndices);
 					Context.DynamicPrimitives.CopyToLinearArray(TaskData.DynamicPrimitivesIndices);
-					Context.DirtyCachedRayTracingPrimitives.CopyToLinearArray(TaskData.DirtyCachedRayTracingPrimitives);
 
-					TaskData.ReferencedGeometryGroups.Add(MoveTemp(Context.ReferencedGeometryGroups));
+					TaskData.ReferencedGeometryGroups.Append(Context.ReferencedGeometryGroups);
 				}
 			}
 		}
@@ -1462,23 +1601,26 @@ namespace RayTracing
 #endif
 		};
 
+		// TODO: Check that all dirty cached data has been updated
+
+		const FPrimitiveRayTracingDataLookup RayTracingData(TaskData.Scene);
+
 		TArray<FRelevantStaticPrimitivesContext> Contexts;
 		ParallelForWithTaskContext(
 			TEXT("GatherRayTracingRelevantStaticPrimitives_Parallel"),
 			Contexts,
 			TaskData.StaticPrimitivesIndices.Num(),
 			/*MinBatchSize*/ 128,
-			[&Scene = TaskData.Scene, &View = TaskData.View, GlobalLODScale, ForcedLODLevel, &StaticPrimitivesIndices = TaskData.StaticPrimitivesIndices,
+			[&Scene = TaskData.Scene, &View = TaskData.View, RayTracingData, GlobalLODScale, ForcedLODLevel, &StaticPrimitivesIndices = TaskData.StaticPrimitivesIndices,
 			bUsingReferenceBasedResidency, bExcludeDecals](FRelevantStaticPrimitivesContext& Context, int32 ItemIndex)
 			{
 				const int32 PrimitiveIndex = StaticPrimitivesIndices[ItemIndex];
+				const int32 PersistentIndex = RayTracingData.GetPersistentIndex(PrimitiveIndex);
 
 				const FPrimitiveSceneProxy* SceneProxy = Scene.PrimitiveSceneProxies[PrimitiveIndex];
 				const FPrimitiveSceneInfo* SceneInfo = Scene.Primitives[PrimitiveIndex];
-				const ERayTracingPrimitiveFlags Flags = Scene.PrimitiveRayTracingFlags[PrimitiveIndex];
-				const FScene::FPrimitiveRayTracingData& PrimitiveRayTracingData = Scene.PrimitiveRayTracingDatas[PrimitiveIndex];
-
-				ensureMsgf(!PrimitiveRayTracingData.bCachedRaytracingDataDirty, TEXT("Cached ray tracing instances must be up-to-date at this point"));
+				const ERayTracingPrimitiveFlags Flags = RayTracingData.PrimitiveRayTracingFlags[PersistentIndex];
+				const FRayTracingSceneExtension::FPrimitiveRayTracingData& PrimitiveRayTracingData = RayTracingData.PrimitiveRayTracingDatas[PersistentIndex];
 
 				const bool bUsingNaniteRayTracing = (Nanite::GetRayTracingMode() != Nanite::ERayTracingMode::Fallback) && SceneProxy->IsNaniteMesh();
 
@@ -1501,8 +1643,6 @@ namespace RayTracing
 					FLODMask LODToRender = ComputeLODForMeshes(SceneInfo->StaticMeshRelevances, View, Bounds.BoxSphereBounds.Origin, Bounds.BoxSphereBounds.SphereRadius, ForcedLODLevel, MeshScreenSizeSquared, CurFirstLODIdx, LODScale, true);
 
 					LODIndex = LODToRender.GetRayTracedLOD();
-
-					// TODO: Handle !RayTracingProxy->bUsingRenderingLODs
 				}
 
 				if (EnumHasAnyFlags(Flags, ERayTracingPrimitiveFlags::CacheInstances))
@@ -1557,31 +1697,47 @@ namespace RayTracing
 						// masking of segments is done using "hidden" hitgroups
 						// TODO: Debug Visualization to highlight primitives using this?
 
-						FRelevantCachedPrimitive* RelevantPrimitive = new (Context.CachedStaticPrimitives) FRelevantCachedPrimitive();
-						RelevantPrimitive->CachedShaderBindingDataBase = RTInstanceData.CachedShaderBindingDataBase;
-						RelevantPrimitive->CachedShaderBindingDataDecal = RTInstanceData.CachedShaderBindingDataDecal;
-						RelevantPrimitive->SBTAllocationUniqueId = RTInstanceData.SBTAllocationUniqueId;
-						RelevantPrimitive->MainRayTracingInstanceIndex = RTInstanceData.RayTracingInstanceIndexMain;
-						RelevantPrimitive->DecalRayTracingInstanceIndex = RTInstanceData.RayTracingInstanceIndexDecal;
-#if DO_CHECK
-						if (!bUsingNaniteRayTracing)
+						if (RTInstanceData.RayTracingInstanceIndexMain != UINT32_MAX)
 						{
-							// Currently RTInstanceData.RayTracingGeometry is only available for non-nanite geometries
-							RelevantPrimitive->RayTracingGeometry = RTInstanceData.RayTracingGeometry->GetRHI();
-						}
+							FRelevantCachedPrimitive* RelevantPrimitive = new (Context.CachedStaticPrimitives) FRelevantCachedPrimitive();
+							RelevantPrimitive->CachedShaderBindingData = RTInstanceData.CachedShaderBindingDataBase;
+							RelevantPrimitive->ShaderBindingDataId = RTInstanceData.InstanceContributionToHitGroupIndexBase;
+							RelevantPrimitive->RayTracingInstanceIndex = RTInstanceData.RayTracingInstanceIndexMain;
+#if DO_CHECK
+							if (!bUsingNaniteRayTracing)
+							{
+								// Currently RTInstanceData.RayTracingGeometry is only available for non-nanite geometries
+								RelevantPrimitive->RayTracingGeometry = RTInstanceData.RayTracingGeometry->GetRHI();
+							}
 #endif
+							Context.NumCachedStaticVisibleShaderBindings += RTInstanceData.CachedShaderBindingDataBase.Num();
 
-						const int32 NumBindings = RTInstanceData.CachedShaderBindingDataBase.Num() + RTInstanceData.CachedShaderBindingDataDecal.Num();
+							checkSlow(RTInstanceData.SBTAllocation->HasLayer(ERayTracingShaderBindingLayer::Base));
+							checkSlow(RTInstanceData.CachedShaderBindingDataBase.Num() <= RTInstanceData.SBTAllocation->GetSegmentCount());
+						}
 
-						Context.NumCachedStaticVisibleShaderBindings += NumBindings;
-						checkSlow(NumBindings <= RTInstanceData.SBTAllocation->GetSegmentCount());
+						if (RTInstanceData.RayTracingInstanceIndexDecal != UINT32_MAX && !bExcludeDecals)
+						{
+							FRelevantCachedPrimitive* RelevantPrimitive = new (Context.CachedStaticPrimitives) FRelevantCachedPrimitive();
+							RelevantPrimitive->CachedShaderBindingData = RTInstanceData.CachedShaderBindingDataDecal;
+							RelevantPrimitive->ShaderBindingDataId = RTInstanceData.InstanceContributionToHitGroupIndexDecal;
+							RelevantPrimitive->RayTracingInstanceIndex = RTInstanceData.RayTracingInstanceIndexDecal;
+#if DO_CHECK
+							if (!bUsingNaniteRayTracing)
+							{
+								// Currently RTInstanceData.RayTracingGeometry is only available for non-nanite geometries
+								RelevantPrimitive->RayTracingGeometry = RTInstanceData.RayTracingGeometry->GetRHI();
+							}
+#endif
+							Context.NumCachedStaticVisibleShaderBindings += RTInstanceData.CachedShaderBindingDataDecal.Num();
+
+							checkSlow(RTInstanceData.SBTAllocation->HasLayer(ERayTracingShaderBindingLayer::Decals));
+							checkSlow(RTInstanceData.CachedShaderBindingDataDecal.Num() <= RTInstanceData.SBTAllocation->GetSegmentCount());
+						}
 					}
 				}
-				// - DirtyCachedRayTracingPrimitives are only processed after StaticPrimitiveIndices is filled
-				// so we can end up with primitives that should be skipped here
-				// - once we update flags of primitive with dirty raytracing state before `GatherRayTracingRelevantPrimitives_Parallel`
-				// we should replace this condition with an assert instead
-				else if (!EnumHasAnyFlags(Flags, ERayTracingPrimitiveFlags::Skip))
+				else if (ensureMsgf(!EnumHasAnyFlags(Flags, ERayTracingPrimitiveFlags::Skip),
+					TEXT("Primitive with ERayTracingPrimitiveFlags::Skip should've been skipped in GatherRelevantPrimitives.")))
 				{
 					const uint32 NumRayTracingLODs = SceneInfo->GetRayTracingLODDataNum();
 
@@ -1657,13 +1813,14 @@ namespace RayTracing
 						FRelevantPrimitive* RelevantPrimitive = new (Context.StaticPrimitives) FRelevantPrimitive();
 						RelevantPrimitive->PrimitiveIndex = PrimitiveIndex;
 						RelevantPrimitive->RayTracingGeometry = RTInstanceData.RayTracingGeometry;
-						RelevantPrimitive->SBTAllocationUniqueId = RTInstanceData.SBTAllocationUniqueId;
 						RelevantPrimitive->CachedMeshCommandFlags = RTInstanceData.CachedMeshCommandFlags;
+						RelevantPrimitive->MaskAndFlags = RTInstanceData.MaskAndFlags;
 						RelevantPrimitive->InstanceContributionToHitGroupIndexBase = RTInstanceData.InstanceContributionToHitGroupIndexBase;
 						RelevantPrimitive->InstanceContributionToHitGroupIndexDecal = RTInstanceData.InstanceContributionToHitGroupIndexDecal;
 						RelevantPrimitive->CachedShaderBindingDataBase = RTInstanceData.CachedShaderBindingDataBase;
 						RelevantPrimitive->CachedShaderBindingDataDecal = RTInstanceData.CachedShaderBindingDataDecal;
 						RelevantPrimitive->LightingChannelMask = PrimitiveRayTracingData.LightingChannelMask;
+						RelevantPrimitive->bIsHairStrands = RTInstanceData.bIsHairStrands;
 					}
 				}
 			}, GRayTracingParallelPrimitiveGather ? EParallelForFlags::None : EParallelForFlags::ForceSingleThread);
@@ -1674,15 +1831,18 @@ namespace RayTracing
 
 			uint32 NumStaticPrimitives = 0;
 			uint32 NumCachedStaticPrimitives = 0;
+			uint32 NumVisibleNaniteRayTracingPrimitives = 0;
 
 			for (auto& Context : Contexts)
 			{
 				NumStaticPrimitives += Context.StaticPrimitives.Num();
 				NumCachedStaticPrimitives += Context.CachedStaticPrimitives.Num();
+				NumVisibleNaniteRayTracingPrimitives += Context.VisibleNaniteRayTracingPrimitives.Num();
 			}
 
 			TaskData.StaticPrimitives.Reserve(NumStaticPrimitives);
 			TaskData.CachedStaticPrimitives.Reserve(NumCachedStaticPrimitives);
+			TaskData.VisibleNaniteRayTracingPrimitives.Reserve(NumVisibleNaniteRayTracingPrimitives);
 
 			for (int32 ContextIndex = 0; ContextIndex < Contexts.Num(); ++ContextIndex)
 			{
@@ -1695,16 +1855,15 @@ namespace RayTracing
 
 				TaskData.LightingChannelAndMask &= Context.LightingChannelAndMask;
 
-				for (const FPrimitiveSceneInfo* SceneInfo : Context.VisibleNaniteRayTracingPrimitives)
-				{
-					Nanite::GRayTracingManager.AddVisiblePrimitive(SceneInfo);
-				}
+				Context.VisibleNaniteRayTracingPrimitives.CopyToLinearArray(TaskData.VisibleNaniteRayTracingPrimitives);
 
 #if DO_CHECK
 				TaskData.ReferencedGeometryGroupsToCheck.Add(Context.ReferencedGeometryGroupsToCheck);
 #endif
 			}
 		}
+
+		INC_DWORD_STAT_BY(STAT_VisibleRayTracingPrimitives, TaskData.StaticPrimitives.Num() + TaskData.CachedStaticPrimitives.Num());
 	}
 
 	struct FAutoInstanceBatch
@@ -1763,8 +1922,10 @@ namespace RayTracing
 
 		const bool bAutoInstance = CVarRayTracingAutoInstance.GetValueOnRenderThread() != 0;
 
-		// Instance batches by FRelevantPrimitive::InstancingKey()
-		Experimental::TSherwoodMap<uint64, FAutoInstanceBatch> InstanceBatches;
+		// Instance batches by FAutoInstanceKey
+		Experimental::TSherwoodMap<FAutoInstanceKey, FAutoInstanceBatch> InstanceBatches;
+
+		const FPrimitiveRayTracingDataLookup RayTracingData(Scene);
 
 		// scan relevant primitives computing hash data to look for duplicate instances
 		for (const FRelevantPrimitive& RelevantPrimitive : RelevantStaticPrimitives)
@@ -1772,7 +1933,7 @@ namespace RayTracing
 			const int32 PrimitiveIndex = RelevantPrimitive.PrimitiveIndex;
 			FPrimitiveSceneInfo* SceneInfo = Scene.Primitives[PrimitiveIndex];
 			FPrimitiveSceneProxy* SceneProxy = Scene.PrimitiveSceneProxies[PrimitiveIndex];
-			ERayTracingPrimitiveFlags Flags = Scene.PrimitiveRayTracingFlags[PrimitiveIndex];
+			ERayTracingPrimitiveFlags Flags = RayTracingData.PrimitiveRayTracingFlags[RayTracingData.GetPersistentIndex(PrimitiveIndex)];
 
 			check(!EnumHasAnyFlags(Flags, ERayTracingPrimitiveFlags::CacheInstances));
 
@@ -1796,7 +1957,7 @@ namespace RayTracing
 				continue;
 			}
 
-			if (!SceneOptions.bTranslucentGeometry && RelevantPrimitive.CachedMeshCommandFlags.bAllSegmentsTranslucent)
+			if (!SceneOptions.bTranslucentGeometry && IsInstanceMaskTranslucent(RelevantPrimitive.MaskAndFlags.Mask, RelevantPrimitive.bIsHairStrands, Scene.CachedRayTracingMeshCommandsType))
 			{
 				continue;
 			}
@@ -1808,11 +1969,11 @@ namespace RayTracing
 
 			const int32 NumInstances = SceneInfo->GetNumInstanceSceneDataEntries();
 
-			// location if this is a new entry
-			const uint64 InstanceKey = RelevantPrimitive.InstancingKey();
+			// Without an SBT allocation there is no exact shader binding identity, so don't merge with other primitives
+			const bool bCanAutoInstance = bAutoInstance && NumInstances == 1 && RelevantPrimitive.HasSBTAllocation();
 
 			FAutoInstanceBatch DummyInstanceBatch = { };
-			FAutoInstanceBatch& InstanceBatch = bAutoInstance && (NumInstances == 1) ? InstanceBatches.FindOrAdd(InstanceKey, DummyInstanceBatch) : DummyInstanceBatch;
+			FAutoInstanceBatch& InstanceBatch = bCanAutoInstance ? InstanceBatches.FindOrAdd(FAutoInstanceKey(RelevantPrimitive), DummyInstanceBatch) : DummyInstanceBatch;
 
 			if (InstanceBatch.IsValid())
 			{
@@ -1873,21 +2034,8 @@ namespace RayTracing
 					RayTracingInstance.bIncrementUserDataPerInstance = true;
 				}
 
-				RayTracingInstance.Mask = RelevantPrimitive.CachedMeshCommandFlags.InstanceMask; // When no cached command is found, InstanceMask == 0 and the instance is effectively filtered out
-
-				// Run AHS for alpha masked and meshes with only some sections casting shadows, which require per mesh section filtering in AHS
-				if (RelevantPrimitive.CachedMeshCommandFlags.bAllSegmentsOpaque && (RelevantPrimitive.CachedMeshCommandFlags.bAllSegmentsCastShadow || !RelevantPrimitive.CachedMeshCommandFlags.bAnySegmentsCastShadow))
-				{
-					RayTracingInstance.Flags |= ERayTracingInstanceFlags::ForceOpaque;
-				}
-				if (RelevantPrimitive.CachedMeshCommandFlags.bTwoSided)
-				{
-					RayTracingInstance.Flags |= ERayTracingInstanceFlags::TriangleCullDisable;
-				}
-				if (RelevantPrimitive.CachedMeshCommandFlags.bAllSegmentsReverseCulling)
-				{
-					RayTracingInstance.Flags |= ERayTracingInstanceFlags::TriangleCullReverse;
-				}
+				RayTracingInstance.Mask = RelevantPrimitive.MaskAndFlags.Mask; // When no cached command is found, InstanceMask == 0 and the instance is effectively filtered out
+				RayTracingInstance.Flags = RelevantPrimitive.MaskAndFlags.Flags;
 
 				InstanceBatch.InstanceHandle = FRayTracingScene::INVALID_INSTANCE_HANDLE;
 
@@ -1936,57 +2084,39 @@ namespace RayTracing
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(RayTracing_AddVisibleCachedInstances);
 
-		const bool bExcludeDecals = ShouldExcludeDecals();
-
-		TBitArray<> ProcessedSBTAllocations(false, RayTracingSBT.GetNumGeometrySegments() * RAY_TRACING_NUM_SHADER_SLOTS);
+		TBitArray<> ProcessedShaderBindingData(false, RayTracingSBT.GetNumGeometrySegments() * RAY_TRACING_NUM_SHADER_SLOTS);
 		for (const FRelevantCachedPrimitive& RelevantPrimitive : RelevantCachedPrimitives)
 		{
 			// Need to call MarkInstanceVisible from single threaded loop
 			// to avoid race conditions with multiple threads trying to change bits on the same word
 
-			if (RelevantPrimitive.MainRayTracingInstanceIndex != UINT32_MAX)
-			{
 #if DO_CHECK
-				check(RelevantPrimitive.RayTracingGeometry == nullptr || RayTracingScene.GetCachedInstanceGeometry(RelevantPrimitive.MainRayTracingInstanceIndex) == RelevantPrimitive.RayTracingGeometry);
+			check(RelevantPrimitive.RayTracingGeometry == nullptr || RayTracingScene.GetCachedInstanceGeometry(RelevantPrimitive.RayTracingInstanceIndex) == RelevantPrimitive.RayTracingGeometry);
 #endif
-				RayTracingScene.MarkInstanceVisible(RelevantPrimitive.MainRayTracingInstanceIndex, View.GetRayTracingSceneViewHandle());
-			}
+			RayTracingScene.MarkInstanceVisible(RelevantPrimitive.RayTracingInstanceIndex, View.GetRayTracingSceneViewHandle());
 
-			if (RelevantPrimitive.DecalRayTracingInstanceIndex != UINT32_MAX && !bExcludeDecals)
-			{
-#if DO_CHECK
-				check(RelevantPrimitive.RayTracingGeometry == nullptr || RayTracingScene.GetCachedInstanceGeometry(RelevantPrimitive.DecalRayTracingInstanceIndex) == RelevantPrimitive.RayTracingGeometry);
-#endif
-				RayTracingScene.MarkInstanceVisible(RelevantPrimitive.DecalRayTracingInstanceIndex, View.GetRayTracingSceneViewHandle());
-			}
-
-			FBitReference BitReference = ProcessedSBTAllocations[RelevantPrimitive.SBTAllocationUniqueId];
+			check(RelevantPrimitive.ShaderBindingDataId != INDEX_NONE);
+			FBitReference BitReference = ProcessedShaderBindingData[RelevantPrimitive.ShaderBindingDataId];
 			if (BitReference)
 			{
 				continue;
 			}
 			BitReference = true;
 
-			VisibleShaderBindingData.Append(RelevantPrimitive.CachedShaderBindingDataBase);
-
-			if (!bExcludeDecals)
-			{
-				VisibleShaderBindingData.Append(RelevantPrimitive.CachedShaderBindingDataDecal);
-			}
+			VisibleShaderBindingData.Append(RelevantPrimitive.CachedShaderBindingData);
 		}
 	}
 
 	void AddDynamicInstancesToRayTracingScene(
 		FGatherInstancesTaskData& TaskData,
 		FRayTracingScene& RayTracingScene,
-		FRayTracingShaderBindingTable& RayTracingSBT,
-		int64 SharedBufferGenerationID)
+		FRayTracingShaderBindingTable& RayTracingSBT)
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(RayTracingScene_AddDynamicInstances);
 
 		for (FDynamicRayTracingInstancesContext* DynamicRayTracingInstancesContext : TaskData.DynamicRayTracingInstancesContexts)
 		{
-			DynamicRayTracingInstancesContext->AddInstancesToScene(RayTracingScene, RayTracingSBT, SharedBufferGenerationID);
+			DynamicRayTracingInstancesContext->AddInstancesToScene(RayTracingScene, RayTracingSBT);
 		}
 	}
 
@@ -1997,11 +2127,6 @@ namespace RayTracing
 		static const auto ICVarStaticMeshLODDistanceScale = IConsoleManager::Get().FindConsoleVariable(TEXT("r.StaticMeshLODDistanceScale"));
 		const float LODScaleCVarValue = ICVarStaticMeshLODDistanceScale->GetFloat();
 		const int32 ForcedLODLevel = GetCVarForceLOD();
-
-		const bool bMultiView = TaskData.Views.Num() > 1;
-
-		// When there are multiple views, we use a set to avoid duplicate updates of cached ray tracing primitives
-		TSet<FPrimitiveSceneInfo*>* UpdatedDirtyCachedRayTracingPrimitives = bMultiView ? TaskData.Allocator.Create<TSet<FPrimitiveSceneInfo*>>() : nullptr;
 
 		// Use high priority tasks to reduce stalls on the critical path.
 		const UE::Tasks::ETaskPriority TaskPriority = UE::Tasks::ETaskPriority::High;
@@ -2020,42 +2145,12 @@ namespace RayTracing
 
 			// Finalize logic can't run in parallel so a pipe is used to serialize work.
 			ViewTaskData.FinalizeGatherRelevantPrimitivesTask = TaskData.FinalizeGatherRelevantPrimitivesPipe.Launch(UE_SOURCE_LOCATION,
-				[&ViewTaskData, UpdatedDirtyCachedRayTracingPrimitives, bMultiView]
+				[&ViewTaskData]
 				{
 					FTaskTagScope Scope(ETaskTag::EParallelRenderingThread);
 					TRACE_CPUPROFILER_EVENT_SCOPE(FinalizeGatherRelevantPrimitives);
 
-					for (const TSet<RayTracing::FGeometryGroupHandle>& ReferencedGeometryGroups : ViewTaskData.ReferencedGeometryGroups)
-					{
-						((FRayTracingGeometryManager*)GRayTracingGeometryManager)->AddReferencedGeometryGroups(ReferencedGeometryGroups);
-					}
-
-					if (bMultiView)
-					{
-						if (UpdatedDirtyCachedRayTracingPrimitives->IsEmpty())
-						{
-							// First view simply add DirtyCachedRayTracingPrimitives
-							UpdatedDirtyCachedRayTracingPrimitives->Append(ViewTaskData.DirtyCachedRayTracingPrimitives);
-						}
-						else
-						{
-							// Then need to filter DirtyCachedRayTracingPrimitives to avoid duplicate updates
-							TArray<FPrimitiveSceneInfo*> DirtyCachedRayTracingPrimitives = MoveTemp(ViewTaskData.DirtyCachedRayTracingPrimitives);
-							ViewTaskData.DirtyCachedRayTracingPrimitives.Empty(DirtyCachedRayTracingPrimitives.Num());
-
-							for (FPrimitiveSceneInfo* SceneInfo : DirtyCachedRayTracingPrimitives)
-							{
-								if (!UpdatedDirtyCachedRayTracingPrimitives->Contains(SceneInfo))
-								{
-									UpdatedDirtyCachedRayTracingPrimitives->Add(SceneInfo);
-
-									ViewTaskData.DirtyCachedRayTracingPrimitives.Add(SceneInfo);
-								}
-							}
-						}
-					}
-
-					FPrimitiveSceneInfo::UpdateCachedRaytracingData(&ViewTaskData.Scene, ViewTaskData.DirtyCachedRayTracingPrimitives);
+					((FRayTracingGeometryManager*)GRayTracingGeometryManager)->AddReferencedGeometryGroups(ViewTaskData.ReferencedGeometryGroups);
 				}, ViewTaskData.GatherRelevantPrimitivesTask);
 
 			ViewTaskData.GatherRelevantStaticPrimitivesTask = UE::Tasks::Launch(UE_SOURCE_LOCATION, [&ViewTaskData, LODScaleCVarValue, ForcedLODLevel, bUsingReferenceBasedResidency]
@@ -2097,6 +2192,8 @@ namespace RayTracing
 					{
 						const FGatherInstancesViewTaskData& ViewTaskData = TaskData.ViewTaskDatas[ViewIndex];
 
+						INC_DWORD_STAT_BY(STAT_VisibleRayTracingPrimitives, ViewTaskData.DynamicPrimitivesIndices.Num());
+
 						DynamicPrimitivesIndices.Reserve(DynamicPrimitivesIndices.Num() + ViewTaskData.DynamicPrimitivesIndices.Num());
 
 						for (int32 PrimitiveIndex : ViewTaskData.DynamicPrimitivesIndices)
@@ -2120,15 +2217,15 @@ namespace RayTracing
 					{
 						FDynamicPrimitiveIndexQueue* Queue = TaskData.Allocator.Create<FDynamicPrimitiveIndexQueue>(MoveTemp(DynamicPrimitivesIndices));
 
+						TaskData.GatherDynamicRayTracingInstancesContextTasks.Reserve(TaskData.DynamicRayTracingInstancesContexts.Num());
+
 						for (FDynamicRayTracingInstancesContext* DynamicRayTracingInstancesContext : TaskData.DynamicRayTracingInstancesContexts)
 						{
-							UE::Tasks::FTask ContextTask = UE::Tasks::Launch(UE_SOURCE_LOCATION, [DynamicRayTracingInstancesContext, Queue]
+							TaskData.GatherDynamicRayTracingInstancesContextTasks.Add(UE::Tasks::Launch(UE_SOURCE_LOCATION, [DynamicRayTracingInstancesContext, Queue]
 								{
 									FTaskTagScope Scope(ETaskTag::EParallelRenderingThread);
 									DynamicRayTracingInstancesContext->GatherDynamicRayTracingInstances(Queue);
-								});
-
-							UE::Tasks::AddNested(ContextTask);
+								}));
 						}
 					}
 					else
@@ -2162,9 +2259,10 @@ namespace RayTracing
 
 		for (FGatherInstancesViewTaskData& ViewTaskData : TaskData.ViewTaskDatas)
 		{
+			// Ensure the finalize tasks have completed before continuing.
+			// They register this frame's referenced geometry groups with GRayTracingGeometryManager, which reference-based residency consumes later on the render thread.
+			// It must also be done before FDynamicRayTracingInstancesContext::Finish(...) which runs below.
 			ViewTaskData.FinalizeGatherRelevantPrimitivesTask.Wait();
-
-			INC_DWORD_STAT_BY(STAT_VisibleRayTracingPrimitives, ViewTaskData.StaticPrimitives.Num() + ViewTaskData.CachedStaticPrimitives.Num() + ViewTaskData.DynamicPrimitivesIndices.Num());
 		}
 
 		// Prepare ray tracing scene instance list
@@ -2179,11 +2277,55 @@ namespace RayTracing
 		RayTracingSBT.ResetDynamicAllocationData();
 		RayTracingScene.LockCachedInstances();
 
+		bool bAnyViewLightingChannelsUsingAHS = false;
+
+		UE::Tasks::FTaskEvent AddInstancesTaskEvent{ UE_SOURCE_LOCATION };
+
+		for (FGatherInstancesViewTaskData& ViewTaskData : TaskData.ViewTaskDatas)
+		{
+			// This adds final instances to the ray tracing scene and must be done before FRayTracingScene::BuildInitializationData().
+			AddInstancesTaskEvent.AddPrerequisites(TaskData.AddInstancesPipe.Launch(UE_SOURCE_LOCATION,
+				[&ViewTaskData, &RayTracingScene, &RayTracingSBT]
+				{
+					FTaskTagScope TaskTagScope(ETaskTag::EParallelRenderingThread);
+
+					if (ViewTaskData.SceneOptions.bLightingChannelsUsingAHS)
+					{
+						RayTracingScene.LightingChannelAndMask &= ViewTaskData.LightingChannelAndMask;
+					}
+
+					// GRayTracingManager is shared by all views, so it must only be mutated from this serialized pipe.
+					Nanite::GRayTracingManager.AddVisiblePrimitives(ViewTaskData.View, ViewTaskData.VisibleNaniteRayTracingPrimitives);
+
+					ViewTaskData.View.VisibleRayTracingShaderBindings.Reserve(ViewTaskData.StaticPrimitives.Num() + ViewTaskData.NumCachedStaticVisibleShaderBindings);
+
+					AddStaticInstancesToRayTracingScene(
+						ViewTaskData.Scene,
+						ViewTaskData.View,
+						ViewTaskData.SceneOptions,
+						ViewTaskData.StaticPrimitives,
+						RayTracingScene,
+						ViewTaskData.View.VisibleRayTracingShaderBindings);
+
+					AddVisibleCachedInstances(
+						ViewTaskData.View,
+						ViewTaskData.Scene.RayTracingScene,
+						ViewTaskData.Scene.RayTracingSBT,
+						ViewTaskData.CachedStaticPrimitives,
+						ViewTaskData.View.VisibleRayTracingShaderBindings);
+				}, ViewTaskData.GatherRelevantStaticPrimitivesTask));
+
+			bAnyViewLightingChannelsUsingAHS |= ViewTaskData.SceneOptions.bLightingChannelsUsingAHS;
+		}
+
 		FRayTracingDynamicGeometryUpdateManager* DynamicGeometryUpdateManager = TaskData.Scene.GetRayTracingDynamicGeometryUpdateManager();
 		const int64 SharedBufferGenerationID = DynamicGeometryUpdateManager->BeginUpdate();
 
 		{
 			TaskData.GatherDynamicRayTracingInstancesTask.Wait();
+			// Explicit wait on tasks instead of using nested tasks due to task retraction limitation
+			// (this way render thread can help drain the shared dynamic primitive queue)
+			UE::Tasks::Wait(TaskData.GatherDynamicRayTracingInstancesContextTasks);
 
 			for (FDynamicRayTracingInstancesContext* DynamicRayTracingInstancesContext : TaskData.DynamicRayTracingInstancesContexts)
 			{
@@ -2206,66 +2348,37 @@ namespace RayTracing
 
 		DynamicGeometryUpdateManager->ScheduleUpdates(GraphBuilder, RayTracingScene.IsRayTracingFeedbackEnabled());
 
-		bool bAnyViewLightingChannelsUsingAHS = false;
-
-		UE::Tasks::FTaskEvent AddInstancesTaskEvent{ UE_SOURCE_LOCATION };
+		// AddDynamicInstancesToRayTracingScene depends on these tasks because it derives each instance's mask and flags from the ray tracing mesh commands they build.
+		// TODO: Could potentially move this off the render thread
+		TArray<UE::Tasks::FTask, TInlineAllocator<8>> MeshBatchTasks;
+		for (FDynamicRayTracingInstancesContext* DynamicRayTracingInstancesContext : TaskData.DynamicRayTracingInstancesContexts)
+		{
+			DynamicRayTracingInstancesContext->KickMeshBatchTasks(SharedBufferGenerationID);
+			MeshBatchTasks.Append(DynamicRayTracingInstancesContext->GetMeshBatchTasks());
+		}
 
 		// This adds final dynamic instances to the ray tracing scene and must be done before FRayTracingScene::BuildInitializationData().
-		TaskData.AddDynamicInstancesTask = TaskData.AddInstancesPipe.Launch(UE_SOURCE_LOCATION,
-			[&TaskData, &RayTracingScene, &RayTracingSBT, SharedBufferGenerationID]
+		UE::Tasks::FTask AddDynamicInstancesTask = TaskData.AddInstancesPipe.Launch(UE_SOURCE_LOCATION,
+			[&TaskData, &RayTracingScene, &RayTracingSBT]
 			{
 				FTaskTagScope TaskTagScope(ETaskTag::EParallelRenderingThread);
 
-				AddDynamicInstancesToRayTracingScene(TaskData, RayTracingScene, RayTracingSBT, SharedBufferGenerationID);
-			});
+				AddDynamicInstancesToRayTracingScene(TaskData, RayTracingScene, RayTracingSBT);
+			}, MeshBatchTasks);
 
-		AddInstancesTaskEvent.AddPrerequisites(TaskData.AddDynamicInstancesTask);
-
-		for (FGatherInstancesViewTaskData& ViewTaskData : TaskData.ViewTaskDatas)
-		{
-			// This adds final instances to the ray tracing scene and must be done before FRayTracingScene::BuildInitializationData().
-			AddInstancesTaskEvent.AddPrerequisites(TaskData.AddInstancesPipe.Launch(UE_SOURCE_LOCATION,
-				[&ViewTaskData, &RayTracingScene, &RayTracingSBT, SharedBufferGenerationID]
-				{
-					FTaskTagScope TaskTagScope(ETaskTag::EParallelRenderingThread);
-
-					if (ViewTaskData.SceneOptions.bLightingChannelsUsingAHS)
-					{
-						RayTracingScene.LightingChannelAndMask &= ViewTaskData.LightingChannelAndMask;
-					}
-
-					ViewTaskData.View.VisibleRayTracingShaderBindings.Reserve(ViewTaskData.StaticPrimitives.Num() + ViewTaskData.NumCachedStaticVisibleShaderBindings);
-
-					AddStaticInstancesToRayTracingScene(
-						ViewTaskData.Scene,
-						ViewTaskData.View,
-						ViewTaskData.SceneOptions,
-						ViewTaskData.StaticPrimitives,
-						RayTracingScene,
-						ViewTaskData.View.VisibleRayTracingShaderBindings);
-
-					AddVisibleCachedInstances(
-						ViewTaskData.View,
-						ViewTaskData.Scene.RayTracingScene,
-						ViewTaskData.Scene.RayTracingSBT,
-						ViewTaskData.CachedStaticPrimitives,
-						ViewTaskData.View.VisibleRayTracingShaderBindings);
-
-#if DO_CHECK
-					for(TSet<RayTracing::FGeometryGroupHandle> GeometryGroupHandles : ViewTaskData.ReferencedGeometryGroupsToCheck)
-					{
-						for (RayTracing::FGeometryGroupHandle GeometryGroupHandle : GeometryGroupHandles)
-						{
-							ensure(((FRayTracingGeometryManager*)GRayTracingGeometryManager)->IsGeometryGroupReferenced(GeometryGroupHandle));
-						}
-					}
-#endif
-				}, ViewTaskData.GatherRelevantStaticPrimitivesTask));
-
-			bAnyViewLightingChannelsUsingAHS |= ViewTaskData.SceneOptions.bLightingChannelsUsingAHS;
-		}
+		AddInstancesTaskEvent.AddPrerequisites(AddDynamicInstancesTask);
 
 		AddInstancesTaskEvent.Trigger();
+		
+		TaskData.DynamicShaderBindingsTask = UE::Tasks::Launch(UE_SOURCE_LOCATION,
+			[&TaskData]()
+			{
+				FTaskTagScope TaskTagScope(ETaskTag::EParallelRenderingThread);
+				for (FDynamicRayTracingInstancesContext* DynamicRayTracingInstancesContext : TaskData.DynamicRayTracingInstancesContexts)
+				{
+					DynamicRayTracingInstancesContext->EmitShaderBindings();
+				}
+			}, AddDynamicInstancesTask);
 
 		// Scene init task can run only when all pre-init tasks are complete (including culling tasks that are spawned while adding instances)
 		RayTracingScene.InitTask = UE::Tasks::Launch(UE_SOURCE_LOCATION,
@@ -2276,6 +2389,27 @@ namespace RayTracing
 				TRACE_CPUPROFILER_EVENT_SCOPE(RayTracingSceneInitTask);
 				RayTracingScene.BuildInitializationData(bLightingChannelsUsingAHS, GRayTracingDebugForceOpaque != 0, GRayTracingDebugDisableTriangleCull != 0);
 			}, AddInstancesTaskEvent);
+
+#if DO_CHECK
+		// Wait for static gathering and dynamic reference registration without blocking scene initialization.
+		TaskData.ValidateGeometryGroupReferencesTask = UE::Tasks::Launch(UE_SOURCE_LOCATION,
+			[&TaskData]()
+			{
+				FTaskTagScope TaskTagScope(ETaskTag::EParallelRenderingThread);
+				TRACE_CPUPROFILER_EVENT_SCOPE(ValidateGeometryGroupReferences);
+
+				for (const FGatherInstancesViewTaskData& ViewTaskData : TaskData.ViewTaskDatas)
+				{
+					for (const TSet<RayTracing::FGeometryGroupHandle>& GeometryGroupHandles : ViewTaskData.ReferencedGeometryGroupsToCheck)
+					{
+						for (RayTracing::FGeometryGroupHandle GeometryGroupHandle : GeometryGroupHandles)
+						{
+							ensure(((FRayTracingGeometryManager*)GRayTracingGeometryManager)->IsGeometryGroupReferenced(GeometryGroupHandle));
+						}
+					}
+				}
+			}, AddInstancesTaskEvent);
+#endif
 
 		// Finalizing VisibleRayTracingShaderBindings can run only when all pre-init tasks are complete (including culling tasks that are spawned while adding instances)
 		TaskData.VisibleRayTracingShaderBindingsFinalizeTask = UE::Tasks::Launch(UE_SOURCE_LOCATION,
@@ -2319,15 +2453,7 @@ namespace RayTracing
 
 	void WaitForDynamicBindings(FGatherInstancesTaskData& TaskData)
 	{
-		for (FViewInfo* View : TaskData.Views)
-		{
-			UE::Tasks::Wait(View->AddDynamicRayTracingMeshBatchTaskList);
-			View->AddDynamicRayTracingMeshBatchTaskList.Empty();
-		}
-
-		// Wait for AddDynamicInstancesToRayTracingScene to complete since
-		// it also allocates dynamic ranges in the SBT (increasing MaxNumDynamicGeometrySegments).
-		TaskData.AddDynamicInstancesTask.Wait();
+		UE::Tasks::Wait(TaskData.DynamicShaderBindingsTask);
 	}
 
 	bool FinishGatherVisibleShaderBindings(FGatherInstancesTaskData& TaskData)
@@ -2365,6 +2491,11 @@ namespace RayTracing
 		// pipe to clear out its internal state. Otherwise it can assert that it still has work at shutdown.
 		TaskData.AddInstancesPipe.WaitUntilEmpty();
 		TaskData.FinalizeGatherRelevantPrimitivesPipe.WaitUntilEmpty();
+
+#if DO_CHECK
+		// Complete validation before its captured task data is released or the reference mask is reset.
+		TaskData.ValidateGeometryGroupReferencesTask.Wait();
+#endif
 
 		return true;
 	}

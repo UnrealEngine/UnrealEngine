@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "GroomAssetDetails.h"
 #include "Widgets/Input/SCheckBox.h"
@@ -1001,6 +1002,36 @@ FReply FGroomRenderingDetails::OnSelectBinding(int32 BindingIndex, FProperty* Pr
 	Toolkit->PreviewBinding(BindingIndex);
 	ApplyChanges();
 	return FReply::Handled();
+}
+
+bool FGroomRenderingDetails::CanToggleBindingPreview(int32 BindingIndex) const
+{
+	if (!Toolkit)
+	{
+		return false;
+	}
+
+	// the active binding has to stay clickable so we can always turn its preview off,
+	// even if it lost its target mesh while being previewed
+	return Toolkit->GetActiveBindingIndex() == BindingIndex || Toolkit->CanPreviewBinding(BindingIndex);
+}
+
+FText FGroomRenderingDetails::GetPreviewBindingToolTip(int32 BindingIndex) const
+{
+	if (!Toolkit)
+	{
+		return FText::GetEmpty();
+	}
+
+	if (Toolkit->GetActiveBindingIndex() == BindingIndex)
+	{
+		return LOCTEXT("StopPreviewBindingTooltip", "Stop previewing this binding");
+	}
+	if (Toolkit->CanPreviewBinding(BindingIndex))
+	{
+		return LOCTEXT("PreviewBindingTooltip", "Preview this binding on its target skeletal mesh");
+	}
+	return LOCTEXT("PreviewBindingDisabledTooltip", "This binding has no target skeletal mesh to preview");
 }
 
 FName& FGroomRenderingDetails::GetMaterialSlotName(int32 GroupIndex)
@@ -2116,6 +2147,8 @@ void FGroomRenderingDetails::OnGenerateElementForBindingAsset(TSharedRef<IProper
 			.VAlign(VAlign_Center)
 			.HAlign(HAlign_Center)
 			.ButtonStyle(FAppStyle::Get(), "HoverHintOnly")
+			.IsEnabled(TAttribute<bool>::CreateSP(this, &FGroomRenderingDetails::CanToggleBindingPreview, BindingIndex))
+			.ToolTipText(TAttribute<FText>::CreateSP(this, &FGroomRenderingDetails::GetPreviewBindingToolTip, BindingIndex))
 			.OnClicked(this, &FGroomRenderingDetails::OnSelectBinding, BindingIndex, Property)
 			[
 				SNew(SImage)

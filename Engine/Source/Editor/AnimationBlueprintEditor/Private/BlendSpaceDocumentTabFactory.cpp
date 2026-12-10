@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "BlendSpaceDocumentTabFactory.h"
 
@@ -181,16 +182,20 @@ TSharedRef<SWidget> FBlendSpaceDocumentTabFactory::CreateTabBody(const FWorkflow
 		}
 	});
 
-	Args.OnBlendSpaceSampleAdded = FOnBlendSpaceSampleAdded::CreateLambda([this, WeakBlendSpaceNode = TWeakObjectPtr<UAnimGraphNode_BlendSpaceGraphBase>(BlendSpaceNode)](UAnimSequence* InSequence, const FVector& InSamplePoint, bool bRunAnalysis) -> int32
+	Args.OnBlendSpaceBlendSampleAdded = FOnBlendSpaceBlendSampleAdded::CreateLambda([this, WeakBlendSpaceNode = TWeakObjectPtr<UAnimGraphNode_BlendSpaceGraphBase>(BlendSpaceNode)](const FBlendSample& InSample, bool bRunAnalysis) -> int32
 	{
 		int32 Index = INDEX_NONE;
 		if(WeakBlendSpaceNode.Get())
 		{
+			// The sample event builds the graph before this callback (see UAnimGraphNode_BlendSpaceGraphBase::HandleBlendSpaceModified)
 			UAnimGraphNode_BlendSpaceGraphBase* BlendSpaceNode = WeakBlendSpaceNode.Get();
-			UAnimationBlendSpaceSampleGraph* NewGraph = BlendSpaceNode->AddGraph(TEXT("NewSample"), InSequence);
-			Index = BlendSpaceNode->GetSampleIndex(NewGraph);
+			Index = BlendSpaceNode->GetGraphs().Num() - 1;
+
 			BlueprintEditorPtr.Pin()->RefreshMyBlueprint();
-			BlueprintEditorPtr.Pin()->RenameNewlyAddedAction(NewGraph->GetFName());
+			if (BlendSpaceNode->GetGraphs().IsValidIndex(Index))
+			{
+				BlueprintEditorPtr.Pin()->RenameNewlyAddedAction(BlendSpaceNode->GetGraphs()[Index]->GetFName());
+			}
 		}
 		return Index;
 	});
@@ -199,8 +204,6 @@ TSharedRef<SWidget> FBlendSpaceDocumentTabFactory::CreateTabBody(const FWorkflow
 	{
 		if(WeakBlendSpaceNode.Get())
 		{
-			UAnimGraphNode_BlendSpaceGraphBase* BlendSpaceNode = WeakBlendSpaceNode.Get();
-			BlendSpaceNode->RemoveGraph(InSampleIndex);
 			BlueprintEditorPtr.Pin()->RefreshMyBlueprint();
 		}
 	});
@@ -209,8 +212,6 @@ TSharedRef<SWidget> FBlendSpaceDocumentTabFactory::CreateTabBody(const FWorkflow
 	{
 		if(WeakBlendSpaceNode.Get())
 		{
-			UAnimGraphNode_BlendSpaceGraphBase* BlendSpaceNode = WeakBlendSpaceNode.Get();
-			BlendSpaceNode->ReplaceGraph(InSampleIndex, InSequence);
 			BlueprintEditorPtr.Pin()->RefreshMyBlueprint();
 		}
 	});

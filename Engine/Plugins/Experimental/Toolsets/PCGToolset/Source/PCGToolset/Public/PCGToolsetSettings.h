@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -6,16 +7,18 @@
 #include "Engine/DeveloperSettings.h"
 #include "PCGToolsetSettings.generated.h"
 
+#define UE_API PCGTOOLSET_API
+
 /**
  * Settings for the PCGToolset plugin
  */
-UCLASS(Config=Editor, DefaultConfig, meta=(DisplayName="PCG Toolset"))
-class PCGTOOLSET_API UPCGToolsetSettings : public UDeveloperSettings
+UCLASS(MinimalAPI, Config=Editor, DefaultConfig, meta=(DisplayName="PCG Toolset"))
+class UPCGToolsetSettings : public UDeveloperSettings
 {
 	GENERATED_BODY()
 
 public:
-	UPCGToolsetSettings();
+	UE_API UPCGToolsetSettings();
 
 	/**
 	 * Directories to search for subgraph primitives that will be exposed to the AI.
@@ -38,10 +41,18 @@ public:
 	UPROPERTY(Config, EditAnywhere, Category = "Instants", meta = (ContentDir, LongPackageName, DisplayName = "Instant Graph Directories", Tooltip = "Directories containing instant PCG graphs for AI execution"))
 	TArray<FDirectoryPath> InstantGraphDirectories;
 
+	/** Returns configured graph directories as unique package paths for asset discovery. */
+	UE_API TSet<FName> GetSubgraphDirectories() const;
+	UE_API TSet<FName> GetExamplesDirectories() const;
+	UE_API TSet<FName> GetInstantGraphDirectories() const;
+
 	// UDeveloperSettings interface
-	virtual FName GetCategoryName() const override;
+	UE_API virtual FName GetCategoryName() const override;
+	UE_API virtual FName GetSectionName() const override;
 #if WITH_EDITOR
-	virtual FText GetSectionText() const override;
-	virtual FText GetSectionDescription() const override;
+	UE_API virtual FText GetSectionText() const override;
+	UE_API virtual FText GetSectionDescription() const override;
 #endif
 };
+
+#undef UE_API

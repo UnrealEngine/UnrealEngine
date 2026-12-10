@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -67,6 +68,8 @@ public:
 
 	struct FSearchTerm
 	{
+		SETTINGSEDITOR_API static const FText SearchKeyCVar;
+
 		/** Used to show this search term in the UI */
 		FText Label;
 
@@ -88,8 +91,11 @@ public:
 		/** Do not show this search term and filter in those sections */
 		TSet<FName> DisallowedSections;
 
-		/** Show/hide filter toggle button in the UI or only show suggestions */
+		/** Show/hide filter toggle button in the toolbar */
 		bool bShowFilter = true;
+		
+		/** Show/hide available values as suggestion under search box */
+		bool bShowSuggestions = true;
 
 		/** Returns whether this search term is allowed in a section */
 		bool PassesSectionFilter(FName InSection) const

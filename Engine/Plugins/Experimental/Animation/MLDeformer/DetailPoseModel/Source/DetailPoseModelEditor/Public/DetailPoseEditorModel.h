@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -37,6 +38,7 @@ namespace UE::DetailPoseModel
 		void OnPostTraining(ETrainingResult TrainingResult, bool bUsePartiallyTrainedWhenAborted) override final;
 		void InitInputInfo(UMLDeformerInputInfo* InputInfo) override final;
 		void CreateActors(const TSharedRef<IPersonaPreviewScene>& InPersonaPreviewScene) override final;
+		void ClearWorld() override final;
 		void Tick(FEditorViewportClient* ViewportClient, float DeltaTime) override final;
 		void UpdateActorVisibility() override final;
 		ETrainingResult Train() override final;

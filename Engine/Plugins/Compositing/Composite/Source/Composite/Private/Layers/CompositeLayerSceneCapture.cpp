@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Layers/CompositeLayerSceneCapture.h"
 
@@ -157,7 +158,7 @@ bool UCompositeLayerSceneCapture::GetIsActive() const
 		&& !Actors.IsEmpty();
 }
 
-FCompositeCorePassProxy* UCompositeLayerSceneCapture::GetProxy(const UE::CompositeCore::FPassInputDecl& /*InputDecl*/, FCompositeTraversalContext& InContext, FSceneRenderingBulkObjectAllocator& InFrameAllocator) const
+FCompositeCorePassProxy* UCompositeLayerSceneCapture::GetProxy(const UE::CompositeCore::FPassInputDecl& InputDecl, FCompositeTraversalContext& InContext, FSceneRenderingBulkObjectAllocator& InFrameAllocator) const
 {
 	using namespace UE::CompositeCore;
 
@@ -172,15 +173,19 @@ FCompositeCorePassProxy* UCompositeLayerSceneCapture::GetProxy(const UE::Composi
 
 	const ResourceId TexId = InContext.FindOrCreateExternalTexture(CaptureComponent->TextureTarget, Metadata);
 
-	FPassInputDecl PassInput;
-	PassInput.Set<FPassExternalResourceDesc>({ TexId });
+	const FPassInputDecl PassInput = GetSharedLayerPassChain(InContext, [this, TexId, &InContext, &InFrameAllocator]()
+	{
+		FPassInputDecl ChainInput;
+		ChainInput.Set<FPassExternalResourceDesc>({ TexId });
 
-	AddChildPasses(PassInput, InContext, InFrameAllocator, LayerPasses);
+		AddChildPasses(ChainInput, InContext, InFrameAllocator, LayerPasses);
+		return ChainInput;
+	});
 
 	FPassInputDeclArray Inputs;
 	Inputs.SetNum(FixedNumLayerInputs);
 	Inputs[0] = PassInput;
-	Inputs[1] = GetDefaultSecondInput(InContext);	
+	Inputs[1] = InputDecl;
 
 	return InFrameAllocator.Create<FMergePassProxy>(MoveTemp(Inputs), GetMergeOperation(InContext), TEXT("SceneCapture"), ELensDistortionHandling::Disabled);
 }

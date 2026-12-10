@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 
 #include "MuR/Serialisation.h"
@@ -12,6 +13,7 @@
 #include "MuR/Image.h"
 #include "MuR/Serialisation.h"
 
+#include "MuR/PrimitiveExpr.h"
 
 namespace UE::Mutable::Private
 {
@@ -37,7 +39,40 @@ namespace UE::Mutable::Private
 	MUTABLE_IMPLEMENT_POD_SERIALISABLE(FVector2f);
 	MUTABLE_IMPLEMENT_POD_SERIALISABLE(FVector4f);
 	MUTABLE_IMPLEMENT_POD_SERIALISABLE(FMatrix44f);
-	MUTABLE_IMPLEMENT_POD_SERIALISABLE(FRichCurveKey);
+
+	void WriteRichCurveKeysWithoutPadding(FOutputArchive& Arch, const FRichCurveKey* Keys, uint32 Num)
+	{
+		for (uint32 Index = 0; Index < Num; ++Index)
+		{
+			// Zeroed copy, so the padding byte after the mode bytes is not written.
+			const FRichCurveKey& Key = Keys[Index];
+			FRichCurveKey Clean;
+			FMemory::Memzero(&Clean, sizeof(FRichCurveKey));
+			Clean.InterpMode = Key.InterpMode;
+			Clean.TangentMode = Key.TangentMode;
+			Clean.TangentWeightMode = Key.TangentWeightMode;
+			Clean.Time = Key.Time;
+			Clean.Value = Key.Value;
+			Clean.ArriveTangent = Key.ArriveTangent;
+			Clean.ArriveTangentWeight = Key.ArriveTangentWeight;
+			Clean.LeaveTangent = Key.LeaveTangent;
+			Clean.LeaveTangentWeight = Key.LeaveTangentWeight;
+			Arch.Stream->Write(&Clean, sizeof(FRichCurveKey));
+		}
+	}
+
+
+	void DLLEXPORT operator<<(FOutputArchive& Arch, const FRichCurveKey& T)
+	{
+		WriteRichCurveKeysWithoutPadding(Arch, &T, 1);
+	}
+
+
+	void DLLEXPORT operator>>(FInputArchive& Arch, FRichCurveKey& T)
+	{
+		Arch.Stream->Read(&T, sizeof(FRichCurveKey));
+	}
+
 
 	
     void operator<<(FOutputArchive& arch, const FString& t)
@@ -107,6 +142,24 @@ namespace UE::Mutable::Private
     	Ar >> Value.Weight;
     }
 
+	void operator<<(FOutputArchive& Ar, const FPrimitiveExpr& Value)
+	{
+		int32 BufferSize = BufferSizeSerialize(Value);	
+
+		TArray<uint8, TInlineAllocator<256>> Data;
+		Data.SetNumUninitialized(BufferSize);
+		BufferSerialize(Data, Value);
+
+		Ar << Data;
+	}
+
+	void operator>>(FInputArchive& Ar, FPrimitiveExpr& Value)
+	{
+		TArray<uint8, TInlineAllocator<256>> Data;
+		Ar >> Data;
+		
+		BufferUnserialize(Data, Value);
+	}
 
     void operator<<(FOutputArchive& Arch, const bool& T)
     {

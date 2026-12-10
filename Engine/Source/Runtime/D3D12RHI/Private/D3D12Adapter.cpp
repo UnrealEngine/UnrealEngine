@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 D3D12Adapter.cpp:D3D12 Adapter implementation.
@@ -8,6 +9,7 @@ D3D12Adapter.cpp:D3D12 Adapter implementation.
 #include "D3D12RHIPrivate.h"
 #include "D3D12AmdExtensions.h"
 #include "D3D12IntelExtensions.h"
+
 #include "HAL/FileManager.h"
 #include "Misc/CommandLine.h"
 #include "Misc/EngineVersion.h"
@@ -24,7 +26,6 @@ D3D12Adapter.cpp:D3D12 Adapter implementation.
 #endif
 #include "Modules/ModuleManager.h"
 #include "Windows/HideWindowsPlatformTypes.h"
-
 
 #if ENABLE_RESIDENCY_MANAGEMENT
 bool GEnableResidencyManagement = true;
@@ -773,6 +774,12 @@ void FD3D12Adapter::CreateRootDevice(bool bWithDebug)
 		UE_LOGF(LogD3D12RHI, Log, "D3D12 resource residency management is disabled.");
 		GEnableResidencyManagement = false;
 	}
+
+	// Resource creation start resident if residency manager is disabled.
+	if (!GEnableResidencyManagement)
+	{
+		GD3D12StartResourceResident = true;
+	}
 #endif // ENABLE_RESIDENCY_MANAGEMENT
 
 #if NV_AFTERMATH
@@ -1322,6 +1329,17 @@ void FD3D12Adapter::InitializeDevices()
 														
 							GRHISupportsRayTracingPSOAdditions = true;
 							GRHISupportsRayTracingShaders = GRHISupportsRayTracing && RHISupportsRayTracingShaders(GMaxRHIShaderPlatform) && UE::RHICore::AreRayTracingShadersEnabled();
+
+							if (D3D12Caps5.RaytracingTier >= D3D12_RAYTRACING_TIER_1_2)
+							{
+								GRHIGlobals.RayTracing.SupportsOpacityMicromaps = true;
+							}
+							else
+							{
+								UE_LOG(LogD3D12RHI, Log, TEXT("Opacity Micromaps are disabled: device reports DXR Tier %u.%u, but Tier 1.2 is required."),
+									uint32(D3D12Caps5.RaytracingTier) / 10,
+									uint32(D3D12Caps5.RaytracingTier) % 10);
+							}
 						}
 						else
 						{
@@ -1353,6 +1371,10 @@ void FD3D12Adapter::InitializeDevices()
 			GRHIRayTracingScratchBufferAlignment = uint32(D3D12_RAYTRACING_ACCELERATION_STRUCTURE_BYTE_ALIGNMENT);
 			GRHIRayTracingShaderTableAlignment = uint32(D3D12_RAYTRACING_SHADER_TABLE_BYTE_ALIGNMENT);
 			GRHIRayTracingInstanceDescriptorSize = uint32(sizeof(D3D12_RAYTRACING_INSTANCE_DESC));
+
+#if D3D12RHI_SUPPORTS_OPACITY_MICROMAPS
+			GRHIGlobals.RayTracing.OpacityMicromapAlignment = uint32(D3D12_RAYTRACING_OPACITY_MICROMAP_ARRAY_BYTE_ALIGNMENT);
+#endif // D3D12RHI_SUPPORTS_OPACITY_MICROMAPS
 
 #endif // D3D12_RHI_RAYTRACING
 

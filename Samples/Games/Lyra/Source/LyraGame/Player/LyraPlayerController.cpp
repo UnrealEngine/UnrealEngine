@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "LyraPlayerController.h"
 #include "CommonInputTypeEnum.h"
@@ -39,6 +40,16 @@ namespace Lyra
 		static FAutoConsoleVariableRef CVarShouldAlwaysPlayForceFeedback(TEXT("LyraPC.ShouldAlwaysPlayForceFeedback"),
 			ShouldAlwaysPlayForceFeedback,
 			TEXT("Should force feedback effects be played, even if the last input device was not a gamepad?"));
+
+		// Toggle for the Enhanced Input + Common UI unification opt-in. When non-zero, ALyraPlayerController
+		// returns true from ShouldViewportContinueRoutingInputInUIOnlyMode so SetInputMode no longer calls
+		// SetIgnoreInput(true) under FInputModeUIOnly, and Enhanced Input continues to receive events while
+		// legacy UPlayerInput delegates are suppressed by FInputModeUIOnly::ShouldSuppressLegacyInputDelegates.
+		static int32 EnableEnhancedInputUnderUIOnly = 0;
+		static FAutoConsoleVariableRef CVarEnableEnhancedInputUnderUIOnly(TEXT("LyraPC.EnableEnhancedInputUnderUIOnly"),
+			EnableEnhancedInputUnderUIOnly,
+			TEXT("If non-zero, the Lyra PlayerController opts the game viewport into routing input to Enhanced Input even under FInputModeUIOnly. ")
+			TEXT("Apply by calling SetInputMode again (or transitioning input modes) so the cached suppression bit and viewport ignore-input flag refresh."));
 	}
 }
 
@@ -380,6 +391,11 @@ void ALyraPlayerController::PostProcessInput(const float DeltaTime, const bool b
 	}
 
 	Super::PostProcessInput(DeltaTime, bGamePaused);
+}
+
+bool ALyraPlayerController::ShouldViewportContinueRoutingInputInUIOnlyMode() const
+{
+	return Lyra::Input::EnableEnhancedInputUnderUIOnly != 0;
 }
 
 void ALyraPlayerController::OnCameraPenetratingTarget()

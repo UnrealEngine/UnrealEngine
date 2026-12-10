@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 	Linker.cpp: Unreal object linker.
@@ -30,6 +31,26 @@
 DEFINE_LOG_CATEGORY(LogLinker);
 
 #define LOCTEXT_NAMESPACE "Linker"
+
+// UE 5.9: a single process that hosts its own match (a standalone game of client/server content) starts as
+// GIsClient && !GIsServer, so the linkers and the zen loader would drop its server-only (NotForClient) exports, although
+// the process needs them. A target keeps them with GlobalDefinitions "UE59_STANDALONE_HOST_LOADS_SERVER_EXPORTS=1"; outside Shipping,
+// -KeepServerExports does the same for one run. Default 0: 5.8's filter.
+#ifndef UE59_STANDALONE_HOST_LOADS_SERVER_EXPORTS
+#define UE59_STANDALONE_HOST_LOADS_SERVER_EXPORTS 0
+#endif
+
+bool UE59_StandaloneHostKeepsServerExports()
+{
+#if UE59_STANDALONE_HOST_LOADS_SERVER_EXPORTS
+	return true;
+#elif !UE_BUILD_SHIPPING
+	static const bool bKeep = FParse::Param(FCommandLine::Get(), TEXT("KeepServerExports"));
+	return bKeep;
+#else
+	return false;
+#endif
+}
 
 /*-----------------------------------------------------------------------------
 	Helper functions.
@@ -175,7 +196,7 @@ FLinker::FLinker(ELinkerType::Type InType, UPackage* InRoot)
 	{
 		FilterClientButNotServer = true;
 	}
-	if( GIsClient && !GIsServer)
+	if( GIsClient && !GIsServer && !UE59_StandaloneHostKeepsServerExports()) // UE 5.9
 	{
 		FilterServerButNotClient = true;
 	}

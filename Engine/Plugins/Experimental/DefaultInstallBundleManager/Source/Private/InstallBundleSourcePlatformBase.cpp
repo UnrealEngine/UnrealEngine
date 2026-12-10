@@ -1,10 +1,11 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "InstallBundleSourcePlatformBase.h"
 
-
 #if WITH_PLATFORM_INSTALL_BUNDLE_SOURCE || WITH_PLATFORM_DLC_INSTALL_BUNDLE_SOURCE
 #include "DefaultInstallBundleManagerPrivate.h"
+#include "InstallBundleManagerError.h"
 #include "InstallBundleManagerUtil.h"
 
 #include "Misc/ConfigCacheIni.h"
@@ -46,13 +47,17 @@ FInstallBundleSourceInitInfo FInstallBundleSourcePlatformBase::Init(
 	if (!InstallBundleConfig)
 	{
 		InitState = EInstallBundleManagerInitState::Failed;
-		InitInfo.Result = EInstallBundleManagerInitResult::ConfigurationError;
+		InitInfo.Error = UE::InstallBundleManager::InitConfigurationError();
 
-		LOG_SOURCE_PLATFORMBASE(Error, TEXT("Initialization Failed - %s"), LexToString(InitInfo.Result));
+		LOG_SOURCE_PLATFORMBASE(Error, TEXT("Initialization Failed - %s"), *InitInfo.Error->CreateErrorMessage().ToString());
 		return InitInfo;
 	}
 
-	BundleRegexList = InstallBundleUtil::LoadBundleRegexFromConfig(*InstallBundleConfig, InstallBundleUtil::IsPlatformInstallBundlePredicate);
+	BundleRegexList = InstallBundleUtil::LoadBundleRegexFromConfig(*InstallBundleConfig, 
+		[this](const FConfigFile& Config, const FString& Section)
+		{
+			return ShouldProcessBundle(Config, Section);
+		});
 	BundleSubsetRegexList = InstallBundleUtil::LoadBundleSubsetRegexFromConfig(*InstallBundleConfig);
 
 	return InitInfo;

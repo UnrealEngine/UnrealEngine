@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -152,11 +153,12 @@ public:
 
 	/* Get the settings for the specified goal.
 	 * @param InGoalName the name of the goal to get settings for
-	 * @return FIKRigBodyMoverGoalSettings struct (empty if the specified goal does not belong to this solver) */
+	 * @return FIKRigBodyMoverGoalSettings struct. Raises a script error, and returns an empty struct, if the goal is not connected to this solver. */
 	UFUNCTION(BlueprintCallable, Category = IKRig)
 	UE_API FIKRigBodyMoverGoalSettings GetGoalSettings(const FName InGoalName);
 
 	/* Set the settings for the specified goal.
+	 * Raises a script error, and changes nothing, if the goal has no settings on this solver (connect it with the IK Rig controller's ConnectGoalToSolver()).
 	 * @param InGoalName: the name of the goal to assign the settings to.
 	 * @param InSettings: a custom struct type with all the settings for a goal */
 	UFUNCTION(BlueprintCallable, Category = IKRig)

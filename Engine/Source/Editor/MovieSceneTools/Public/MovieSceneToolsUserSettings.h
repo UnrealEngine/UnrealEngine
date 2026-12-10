@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -14,15 +15,24 @@
 
 #define UE_API MOVIESCENETOOLS_API
 
-UENUM()
+/** Render quality of the viewport thumbnails Sequencer draws on sections */
+UENUM(meta = (PythonType))
 enum class EThumbnailQuality : uint8
 {
+	/** Half resolution with post processing and advanced rendering features off */
 	Draft,
+	/** Full resolution with motion blur off */
 	Normal,
+	/** Double resolution with motion blur off */
 	Best,
 };
 
-UCLASS(MinimalAPI, config=EditorSettings)
+/**
+ * Editor settings for the thumbnails Sequencer draws on sections. Read and set them on the class default object, which Python reaches with get_default_object().
+ * Set a value with set_editor_property, which clamps it and saves the config. An in-place edit of the size that get_editor_property returns
+ * is not clamped or saved unless Editor.Scripting.EnforceEditorPropertyAccess is on.
+ */
+UCLASS(MinimalAPI, config=EditorSettings, meta = (PythonType))
 class UMovieSceneUserThumbnailSettings : public UObject
 {
 public:
@@ -56,6 +66,16 @@ public:
 	UE_API virtual void PostEditChangeProperty( struct FPropertyChangedEvent& PropertyChangedEvent) override;
 
 	static UE_API void AddReferencedObjects(UObject* InThis, FReferenceCollector& InCollector);
+
+	/** The thumbnail size clamped to the range PostEditChangeProperty enforces, which a write without change notifications can bypass */
+	FIntPoint GetClampedThumbnailSize() const;
+
+	/**
+	 * Requests a redraw of the thumbnails on every thumbnail section, as Refresh All in a section's Thumbnails menu does.
+	 * Each section regenerates its thumbnails the next time it updates.
+	 */
+	UFUNCTION(meta = (PythonCallable))
+	void RedrawThumbnails() const;
 
 private:
 	FOnForceRedraw OnForceRedrawEvent;

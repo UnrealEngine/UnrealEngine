@@ -1,29 +1,37 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "ToolableTimelineKeyViewCacheState.h"
 #include "IKeyArea.h"
-#include "MovieScene.h"
+#include "MovieSceneTimeHelpers.h"
 #include "MVVM/Selection/Selection.h"
 #include "MVVM/Views/KeyRenderer.h"
 #include "Sequencer.h"
+#include "ToolableTimeline/ToolableTimeSliderController.h"
 
 namespace UE::Sequencer::ToolableTimeline
 {
 
+TRange<FFrameNumber> FToolableTimelineKeyViewCacheState::GetUnboundedKeyRange()
+{
+	return TRange<FFrameNumber>(TNumericLimits<int32>::Lowest(), TNumericLimits<int32>::Max());
+}
+
 FToolableTimelineKeyViewCacheState::FToolableTimelineKeyViewCacheState()
-	: ValidPlayRangeMin(TNumericLimits<int32>::Lowest())
-	, ValidPlayRangeMax(TNumericLimits<int32>::Max())
-	, VisibleRange(0, 1)
+	: VisibleRange(0, 1)
 	, KeySizePx(12., 12.)
 {
+	const TRange<FFrameNumber> UnboundedKeyRange = GetUnboundedKeyRange();
+
+	ValidPlayRangeMin = MovieScene::DiscreteInclusiveLower(UnboundedKeyRange);
+	ValidPlayRangeMax = MovieScene::DiscreteExclusiveUpper(UnboundedKeyRange);
 }
 
 FToolableTimelineKeyViewCacheState::FToolableTimelineKeyViewCacheState(const TRange<FFrameTime>& InVisibleRange
-	, FSequencer& InSequencer)
+	, FSequencer& InSequencer
+	, const FToolableTimeSliderController& InTimeSliderController)
 {
-	// Gather keys for a region larger than the view range to ensure we draw keys that are only just offscreen.
-	// Compute visible range taking into account a half-frame offset for keys, plus half a key width for keys that are partially offscreen
-	const TRange<FFrameNumber> ValidKeyRange = InSequencer.GetSubSequenceRange().Get(InSequencer.GetFocusedMovieSceneSequence()->GetMovieScene()->GetPlaybackRange());
+	const TRange<FFrameNumber> ValidKeyRange = InTimeSliderController.GetValidKeyRange();
 
 	ValidPlayRangeMin = MovieScene::DiscreteInclusiveLower(ValidKeyRange);
 	ValidPlayRangeMax = MovieScene::DiscreteExclusiveUpper(ValidKeyRange);

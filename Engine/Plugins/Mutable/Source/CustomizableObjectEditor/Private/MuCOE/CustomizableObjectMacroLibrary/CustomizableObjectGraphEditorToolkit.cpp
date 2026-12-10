@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "MuCOE/CustomizableObjectMacroLibrary/CustomizableObjectGraphEditorToolkit.h"
 
@@ -93,7 +94,7 @@ void FCustomizableObjectGraphEditorToolkit::PasteNodesHere(const FVector2D& Loca
 		Node->SnapToGrid(SNodePanel::GetSnapGridSize());
 
 		// Give new node a different Guid from the old one
-		Node->CreateNewGuid();
+		UE::Mutable::Private::CreateNewNodeGuid(*Node);
 	}
 
 	for (UEdGraphNode* PastedNode : PastedNodes)

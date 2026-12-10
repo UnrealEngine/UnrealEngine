@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "MediaTexture.h"
 
@@ -18,6 +19,7 @@
 #include "RectLightTexture.h"
 #include "RenderUtils.h"
 #include "RenderingThread.h"
+#include "UObject/GarbageCollection.h"
 #include "UObject/WeakObjectPtrTemplates.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MediaTexture)
@@ -43,6 +45,9 @@ public:
 
 	virtual void TickRender(FTimespan DeltaTime, FTimespan Timecode) override
 	{
+		// A local clock can tick this from another thread, where weak object pointers are only reliable while garbage
+		// collection can't run. No-op on the game thread. Taken before the lock, which OwnerDestroyed takes during collection.
+		FGCScopeGuard GCGuard;
 		FScopeLock Lock(&CriticalSection);
 
 		if (UMediaTexture* OwnerPtr = Owner.Get())
@@ -145,6 +150,7 @@ void UMediaTexture::SetMediaPlayer(UMediaPlayer* NewMediaPlayer, TSharedPtr<FMed
 {
 	CurrentPlayer = NewMediaPlayer;
 	UpdatePlayerAndQueue(MoveTemp(InSampleQueue));
+	UpdateClockSinkBinding();
 }
 
 void UMediaTexture::CacheNextAvailableSampleTime(FTimespan InNextSampleTime)
@@ -158,6 +164,7 @@ void UMediaTexture::SetDefaultMediaPlayer(UMediaPlayer* NewMediaPlayer)
 {
 	MediaPlayer = NewMediaPlayer;
 	CurrentPlayer = MediaPlayer;
+	UpdateClockSinkBinding();
 }
 
 #endif
@@ -170,13 +177,18 @@ FTextureResource* UMediaTexture::CreateResource()
 {
 	if (!ClockSink.IsValid())
 	{
-		IMediaModule* MediaModule = FModuleManager::LoadModulePtr<IMediaModule>("Media");
-
-		if (MediaModule != nullptr)
+		// Only create the sink once there is a clock to put it on. If the Media module
+		// isn't loaded yet this runs again the next time the resource is created.
+		if (const TSharedPtr<IMediaClock, ESPMode::ThreadSafe> Clock = UE::MediaAssets::Private::ResolveClock(CurrentPlayer.Get()))
 		{
 			ClockSink = MakeShared<FMediaTextureClockSink, ESPMode::ThreadSafe>(*this);
-			MediaModule->GetClock().AddSink(ClockSink.ToSharedRef());
+			ClockSinkBinding.Bind(Clock.ToSharedRef(), ClockSink.ToSharedRef());
 		}
+	}
+	else
+	{
+		// The clock it was bound to may be gone, or the player replaced without SetMediaPlayer.
+		UpdateClockSinkBinding();
 	}
 
 	if (!NewStyleOutput)
@@ -243,15 +255,9 @@ void UMediaTexture::BeginDestroy()
 	if (ClockSink.IsValid())
 	{
 		// Tell sink we are done.
-		ClockSink->OwnerDestroyed(); 
+		ClockSink->OwnerDestroyed();
 
-		IMediaModule* MediaModule = FModuleManager::LoadModulePtr<IMediaModule>("Media");
-
-		if (MediaModule != nullptr)
-		{
-			MediaModule->GetClock().RemoveSink(ClockSink.ToSharedRef());
-		}
-
+		ClockSinkBinding.Unbind();
 		ClockSink.Reset();
 	}
 
@@ -332,6 +338,7 @@ void UMediaTexture::PostEditChangeProperty(FPropertyChangedEvent& PropertyChange
 	if (PropertyName == MediaPlayerName)
 	{
 		CurrentPlayer = MediaPlayer;
+		UpdateClockSinkBinding();
 	}
 
 	// don't update resource for these properties
@@ -360,11 +367,33 @@ void UMediaTexture::PostEditChangeProperty(FPropertyChangedEvent& PropertyChange
 /* UMediaTexture implementation
  *****************************************************************************/
 
+void UMediaTexture::SetOutputSrgb(bool bInSrgb)
+{
+	if (!IsInGameThread())
+	{
+		return;
+	}
+
+	SRGB = bInSrgb;
+	LastSrgb = SRGB;
+}
+
+
+FMediaTextureResource* UMediaTexture::GetMediaResource()
+{
+	// Deliberately the const overload - see the comment on the declaration. Casting the
+	// constness back off is safe: both overloads return the same object, they differ only
+	// in which threads they are willing to answer on.
+	const FTextureResource* Resource = static_cast<const UTexture*>(this)->GetResource();
+	return static_cast<FMediaTextureResource*>(const_cast<FTextureResource*>(Resource));
+}
+
+
 void UMediaTexture::TickResource(FTimespan Timecode)
 {
 	using namespace UE::MediaTexture::Private;
 
-	if (GetResource() == nullptr)
+	if (GetMediaResource() == nullptr)
 	{
 		return;
 	}
@@ -373,10 +402,10 @@ void UMediaTexture::TickResource(FTimespan Timecode)
 
 	// media player bookkeeping
 	UpdatePlayerAndQueue();
-	
+
 #if WITH_EDITOR
-	// Detect texture dimension changes
-	if (LastDimensions != Dimensions)
+	// Detect texture dimension changes. Materials are only recached on the game thread.
+	if (IsInGameThread() && LastDimensions != Dimensions)
 	{
 		FObjectCacheContextScope ObjectCache;
 		for (UMaterialInterface* MaterialInterface : ObjectCache.GetContext().GetMaterialsAffectedByTexture(this))
@@ -433,8 +462,7 @@ void UMediaTexture::TickResource(FTimespan Timecode)
 
 				// Track the sample's sRGB status and make sure the (high level) texture flags reflect it
 				// (this is really only good for Rec.703 type setups and will need enhancements!)
-				SRGB = Sample->IsOutputSrgb();
-				LastSrgb = SRGB;
+				SetOutputSrgb(!MediaTextureSampleFormat::IsScalarFloatFormat(Sample->GetFormat()) && Sample->IsOutputSrgb());
 
 				TextureNumMips = static_cast<int32>(CalcTextureNumMips(*Sample, EnableGenMips));
 				bIsSampleValid = true;
@@ -453,8 +481,7 @@ void UMediaTexture::TickResource(FTimespan Timecode)
 						UpdateSampleInfo(Sample);
 
 						// See above: track sRGB state (for V1 we don't look at all samples - but this should be fine as this should not change on a per sample basis usually)
-						SRGB = Sample->IsOutputSrgb();
-						LastSrgb = SRGB;
+						SetOutputSrgb(!MediaTextureSampleFormat::IsScalarFloatFormat(Sample->GetFormat()) && Sample->IsOutputSrgb());
 
 						TextureNumMips = static_cast<int32>(CalcTextureNumMips(*Sample, EnableGenMips));
 						bIsSampleValid = true;
@@ -504,9 +531,10 @@ void UMediaTexture::TickResource(FTimespan Timecode)
 	RenderParams.ClearColor = ClearColor;
 	RenderParams.PreviousGuid = PreviousGuid;
 	RenderParams.CurrentGuid = CurrentGuid;
+	RenderParams.bForceHighPrecisionOutput = bForceHighPrecisionOutput;
 
 	// redraw texture resource on render thread
-	FMediaTextureResource* ResourceParam = (FMediaTextureResource*)GetResource();
+	FMediaTextureResource* ResourceParam = GetMediaResource();
 
 	const ERenderMode RenderModeParam = GetRenderMode();
 	const UTexture* TexturePtrNotDeferenced = this;
@@ -568,7 +596,7 @@ void UMediaTexture::UpdatePlayerAndQueue(TSharedPtr<FMediaTextureSampleQueue> In
 		// Player changed?
 		if (CurrentGuid != PlayerGuid)
 		{
-			if (FMediaTextureResource* MediaResource = static_cast<FMediaTextureResource*>(GetResource()))
+			if (FMediaTextureResource* MediaResource = GetMediaResource())
 			{
 				MediaResource->FlushPendingData();
 			}
@@ -576,6 +604,7 @@ void UMediaTexture::UpdatePlayerAndQueue(TSharedPtr<FMediaTextureSampleQueue> In
 			SampleQueue = InSampleQueue ? MoveTemp(InSampleQueue) : MakeShared<FMediaTextureSampleQueue, ESPMode::ThreadSafe>();
 			CurrentPlayerPtr->GetPlayerFacade()->AddVideoSampleSink(SampleQueue.ToSharedRef());
 			CurrentGuid = PlayerGuid;
+			UpdateClockSinkBinding();
 		}
 	}
 	else
@@ -587,12 +616,40 @@ void UMediaTexture::UpdatePlayerAndQueue(TSharedPtr<FMediaTextureSampleQueue> In
 			SampleQueue.Reset();
 			CurrentGuid = DefaultGuid;
 
-			if (FMediaTextureResource* MediaResource = static_cast<FMediaTextureResource*>(GetResource()))
+			if (FMediaTextureResource* MediaResource = GetMediaResource())
 			{
 				MediaResource->FlushPendingData();
 			}
 
+			UpdateClockSinkBinding();
 		}
+	}
+
+#if DO_GUARD_SLOW
+	ensureMsgf(!ClockSink.IsValid() || ClockSinkBinding.GetClock() == UE::MediaAssets::Private::ResolveClock(CurrentPlayer.Get()),
+		TEXT("Media texture %s isn't on its player's clock: call SetMediaPlayer after UMediaPlayer::SetMediaClock."), *GetName());
+#endif
+}
+
+void UMediaTexture::UpdateClockSinkBinding()
+{
+	if (!ClockSink.IsValid())
+	{
+		return;
+	}
+
+	// A texture runs on whatever timebase its player runs on.
+	const TSharedPtr<IMediaClock, ESPMode::ThreadSafe> DesiredClock = UE::MediaAssets::Private::ResolveClock(CurrentPlayer.Get());
+
+	if (!DesiredClock.IsValid())
+	{
+		// The Media module isn't loaded yet. Leave the sink unbound and try again next time.
+		return;
+	}
+
+	if (ClockSinkBinding.GetClock() != DesiredClock)
+	{
+		ClockSinkBinding.Bind(DesiredClock.ToSharedRef(), ClockSink.ToSharedRef());
 	}
 }
 

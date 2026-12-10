@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -67,6 +68,18 @@ namespace UE::Editor::DataStorage
 			// The MatchValue specifies the value that the fragment must have to be matched
 			// If MatchValue is NAME_None, then TEDS will match all values
 			FName MatchValue;
+		};
+
+		enum class ETableScope : uint8
+		{
+			SelfOnly,		 //< Only include the specified table in the query.
+			IncludeParents,  //< Include the specified table and all of its parent tables in the query.
+		};
+
+		struct FFromTable
+		{
+			FName Name;
+			ETableScope Scope;
 		};
 
 		/**
@@ -192,6 +205,7 @@ namespace UE::Editor::DataStorage
 		TArray<FValueTagData> ValueTags;
 
 		TOptional<UE::Editor::DataStorage::Queries::FConditions> Conditions;
+		TArray<FFromTable> FromTables;
 
 		TArray<TWeakObjectPtr<const UClass>, TInlineAllocator<NumInlineDependencies>> DependencyTypes;
 		TArray<EQueryDependencyFlags, TInlineAllocator<NumInlineDependencies>> DependencyFlags;

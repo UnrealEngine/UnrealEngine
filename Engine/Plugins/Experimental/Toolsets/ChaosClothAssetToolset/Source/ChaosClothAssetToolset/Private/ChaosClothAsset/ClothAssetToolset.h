@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -36,6 +37,71 @@ struct FClothingAssetInfo
 };
 
 /**
+ * Live solver counts for one clothing simulation instance.
+ *
+ * A snapshot of what the solver is running, not what the asset declares - LOD, scalability and
+ * config overrides all apply first. Treat every field as a sample rather than a property.
+ */
+USTRUCT(BlueprintType)
+struct FClothSimulationLiveStats
+{
+	GENERATED_BODY()
+
+	/** PIE world this simulation belongs to. In practice cloth only simulates on the client. */
+	UPROPERTY()
+	FString WorldName;
+
+	UPROPERTY()
+	FString ActorName;
+
+	UPROPERTY()
+	FString ComponentName;
+
+	/** Skeletal mesh asset driving this simulation, empty if none is set. */
+	UPROPERTY()
+	FString SkeletalMeshName;
+
+	/** Cloths within this one simulation. The legacy solver parallelises across them. */
+	UPROPERTY()
+	int32 NumCloths = 0;
+
+	/** Particles free to move. Zero on a simulation that exists but is not currently simulating. */
+	UPROPERTY()
+	int32 NumDynamicParticles = 0;
+
+	/** Particles pinned to the animated pose. */
+	UPROPERTY()
+	int32 NumKinematicParticles = 0;
+
+	/** Iterations in effect now. The solver adapts this to the frame delta, so it varies with framerate. */
+	UPROPERTY()
+	int32 NumIterations = 0;
+
+	/** Substeps in effect now. Framerate-dependent, as NumIterations above. */
+	UPROPERTY()
+	int32 NumSubsteps = 0;
+
+	/** Zeroes with this false mean the simulation does not report counts, not that it has none. */
+	UPROPERTY()
+	bool bCollidersSupported = false;
+
+	UPROPERTY()
+	int32 NumColliderSpheres = 0;
+
+	UPROPERTY()
+	int32 NumColliderSphereConnections = 0;
+
+	UPROPERTY()
+	int32 NumColliderConvexes = 0;
+
+	UPROPERTY()
+	int32 NumColliderBoxes = 0;
+
+	UPROPERTY()
+	int32 NumColliderExtrudedTaperedCapsules = 0;
+};
+
+/**
  * Provides tools for creating and assigning ChaosClothAsset clothing data to skeletal meshes.
  * Replicates the workflow available via the SkeletalMesh Editor viewport context menu.
  */
@@ -52,7 +118,7 @@ public:
 	 * @param ChaosClothAssetPath Object path to the source UChaosClothAssetBase (cloth or outfit asset).
 	 * @return List of created clothing assets, or empty if failed.
 	 */
-	UFUNCTION(meta=(AICallable), Category = "ChaosClothAsset")
+	UFUNCTION(meta=(AICallable, AIAccessMode = "Write"), Category = "ChaosClothAsset")
 	static TArray<FString> CreateClothingAsset(
 		const FString& SkeletalMeshPath,
 		const FString& ChaosClothAssetPath);
@@ -72,7 +138,7 @@ public:
 	 *    (0 to NumClothingLods-1 as reported by ListClothingAssets).
 	 * @return True if the binding succeeded.
 	 */
-	UFUNCTION(meta=(AICallable), Category = "ChaosClothAsset")
+	UFUNCTION(meta=(AICallable, AIAccessMode = "Write"), Category = "ChaosClothAsset")
 	static bool AssignClothingToSection(
 		const FString& SkeletalMeshPath,
 		const FString& ClothingAssetName,
@@ -88,7 +154,7 @@ public:
 	 * @param SectionIndex Section index within the LOD.
 	 * @return True if a binding was found and removed.
 	 */
-	UFUNCTION(meta=(AICallable), Category = "ChaosClothAsset")
+	UFUNCTION(meta=(AICallable, AIAccessMode = "Write"), Category = "ChaosClothAsset")
 	static bool RemoveClothingFromSection(
 		const FString& SkeletalMeshPath,
 		int32 LodIndex,
@@ -103,7 +169,7 @@ public:
 	 * @param SkeletalMeshPath Object path to the target USkeletalMesh asset.
 	 * @return Array of clothing asset info structs.
 	 */
-	UFUNCTION(meta=(AICallable), Category = "ChaosClothAsset")
+	UFUNCTION(meta=(AICallable, AIAccessMode = "Read"), Category = "ChaosClothAsset")
 	static TArray<FClothingAssetInfo> ListClothingAssets(const FString& SkeletalMeshPath);
 
 	/**
@@ -113,7 +179,7 @@ public:
 	 * @param SectionIndex Section index within the LOD.
 	 * @return The name of the clothing asset, or empty if none bound.
 	 */
-	UFUNCTION(meta=(AICallable), Category = "ChaosClothAsset")
+	UFUNCTION(meta=(AICallable, AIAccessMode = "Read"), Category = "ChaosClothAsset")
 	static FString GetSectionClothing(
 		const FString& SkeletalMeshPath,
 		int32 LodIndex,
@@ -129,10 +195,25 @@ public:
 	 * @param AssetName         Name of the new asset; empty for default ("CA_Converted_<source>").
 	 * @return Object path of the new UChaosClothAsset; empty on failure.
 	 */
-	UFUNCTION(meta=(AICallable), Category = "ChaosClothAsset")
+	UFUNCTION(meta=(AICallable, AIAccessMode = "Write"), Category = "ChaosClothAsset")
 	static FString ConvertClothingAssetCommonToChaosClothAsset(
 		const FString& SkeletalMeshPath,
 		const FString& ClothingAssetName,
 		const FString& OutputPackagePath,
 		const FString& AssetName);
+
+	/**
+	 * Returns the live solver counts for every clothing simulation running in PIE - the figures the
+	 * cloth debug UI shows, without opening it.
+	 *
+	 * A simulation only reports counts once it is actually simulating.
+	 * @return One entry per simulation instance across all PIE worlds, empty outside PIE. Both client
+	 *    and server worlds are swept, so this is not one entry per character.
+	 */
+	UFUNCTION(meta=(AICallable, AIAccessMode = "Read"), Category = "ChaosClothAsset")
+	static TArray<FClothSimulationLiveStats> GetLiveClothSimulationStats();
+
+	//~ Begin UToolsetDefinition Interface
+	virtual bool IsToolsetHidden_Implementation(const TScriptInterface<IToolsetPermissionProvider>& Provider) const override;
+	//~ End UToolsetDefinition Interface
 };

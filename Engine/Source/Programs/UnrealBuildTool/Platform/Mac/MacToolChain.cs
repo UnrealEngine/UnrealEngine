@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 using System;
 using System.Collections.Concurrent;
@@ -157,7 +158,14 @@ namespace UnrealBuildTool
 
 			if (CompileEnvironment.bHideSymbolsByDefault)
 			{
-				Arguments.Add("-fvisibility-ms-compat");
+				// With merge modules we use -exported_symbols_list to control visibility instead.
+				// Apple ld64 / ld-prime cannot promote private_extern (hidden) symbols back to default
+				// the way GNU ld --version-script can on Linux, so symbols MUST be compiled with default
+				// visibility for -exported_symbols_list to keep them exported in the merged dylib.
+				if (!bMergeModules)
+				{
+					Arguments.Add("-fvisibility-ms-compat");
+				}
 				Arguments.Add("-fvisibility-inlines-hidden");
 			}
 		}
@@ -207,11 +215,6 @@ namespace UnrealBuildTool
 			// derived data builds.
 			// This is also added to the x64 builds in case someone ever adds -mfma.
 			Arguments.Add("-ffp-contract=off");
-
-			if (CompileEnvironment.bEnableOSX109Support)
-			{
-				Arguments.Add("-faligned-new"); // aligned operator new is supported only on macOS 10.14 and above
-			}
 
 			// Pass through architecture and OS info
 			Arguments.Add("" + FormatArchitectureArg(CompileEnvironment.Architectures));
@@ -772,7 +775,15 @@ namespace UnrealBuildTool
 			List<string> InputFileNames = new List<string>();
 			foreach (FileItem InputFile in InputFiles)
 			{
-				InputFileNames.Add(String.Format("\"{0}\"", NormalizeCommandLinePath(InputFile, LinkEnvironment.RootPaths)));
+				if (InputFile.HasExtension(".exp"))
+				{
+					// Apple ld64 / ld-prime: plain-text symbol list, one per line, names with the leading underscore preserved.
+					LinkArguments.Add($"-exported_symbols_list \"{NormalizeCommandLinePath(InputFile, LinkEnvironment.RootPaths)}\"");
+				}
+				else
+				{
+					InputFileNames.Add(String.Format("\"{0}\"", NormalizeCommandLinePath(InputFile, LinkEnvironment.RootPaths)));
+				}
 				LinkAction.PrerequisiteItems.Add(InputFile);
 			}
 
@@ -1060,6 +1071,11 @@ namespace UnrealBuildTool
 		public void StripSymbols(FileReference SourceFile, FileReference TargetFile)
 		{
 			StripSymbolsWithXcode(SourceFile, TargetFile, AppleToolChainSettings.ToolchainDir);
+		}
+
+		public override string GetExtraLinkFileExtension()
+		{
+			return "exp";
 		}
 	};
 }

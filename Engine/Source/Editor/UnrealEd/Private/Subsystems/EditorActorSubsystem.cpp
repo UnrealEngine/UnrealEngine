@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Subsystems/EditorActorSubsystem.h"
 
@@ -29,6 +30,7 @@
 #include "InteractiveFoliageActor.h"
 #include "Kismet/BlueprintFunctionLibrary.h"
 #include "Kismet2/BlueprintEditorUtils.h"
+#include "Kismet/KismetSystemLibrary.h"
 #include "Layers/LayersSubsystem.h"
 #include "LevelEditorViewport.h"
 #include "Logging/MessageLog.h"
@@ -84,7 +86,7 @@ namespace InternalActorUtilitiesSubsystemLibrary
 		}
 
 		const EObjectFlags ExcludeFlags = RF_ClassDefaultObject;
-		for (TObjectIterator<T> It(ExcludeFlags, true, EInternalObjectFlags::Garbage); It; ++It)
+		for (TObjectIterator<T> It(ExcludeFlags, EInternalObjectFlags::Garbage); It; ++It)
 		{
 			T* Obj = *It;
 			if (InternalActorUtilitiesSubsystemLibrary::IsEditorLevelActor(Obj))
@@ -364,6 +366,60 @@ void UEditorActorSubsystem::SelectAllChildren(bool bRecurseChildren)
 
 	const FScopedTransaction Transaction(TransactionLabel);
 	GUnrealEd->edactSelectAllChildren(bRecurseChildren);
+}
+
+UObject* UEditorActorSubsystem::ResolveToolDispatchTarget() const
+{
+	return GEditor ? GEditor->GetEditorSubsystem<UEditorActorSubsystem>() : nullptr;
+}
+
+TArray<AActor*> UEditorActorSubsystem::GetActorsForActorDescs(const TArray<FActorDesc>& ActorDescs)
+{
+	TArray<AActor*> Actors;
+	Actors.Init(nullptr, ActorDescs.Num());
+
+	if (!EditorScriptingHelpers::CheckIfInEditorAndPIE())
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("Not available while PIE is active."));
+		return Actors;
+	}
+	UUnrealEditorSubsystem* UnrealEditorSubsystem = GEditor ? GEditor->GetEditorSubsystem<UUnrealEditorSubsystem>() : nullptr;
+	UWorld* World = UnrealEditorSubsystem ? UnrealEditorSubsystem->GetEditorWorld() : nullptr;
+	if (!World)
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("No editor world."));
+		return Actors;
+	}
+
+	// A descriptor built by hand may leave InstanceGuid unset, and a main level actor's instance GUID is its actor GUID.
+	TMultiMap<FGuid, int32> IndicesByInstanceGuid;
+	for (int32 Index = 0; Index < ActorDescs.Num(); ++Index)
+	{
+		const FActorDesc& ActorDesc = ActorDescs[Index];
+		const FGuid& InstanceGuid = ActorDesc.InstanceGuid.IsValid() ? ActorDesc.InstanceGuid : ActorDesc.Guid;
+		if (InstanceGuid.IsValid())
+		{
+			IndicesByInstanceGuid.Add(InstanceGuid, Index);
+		}
+	}
+	if (IndicesByInstanceGuid.IsEmpty())
+	{
+		return Actors;
+	}
+
+	// Includes hidden levels, whose actors are still loaded.
+	for (TActorIterator<AActor> It(World, AActor::StaticClass(), EActorIteratorFlags::SkipPendingKill); It && !IndicesByInstanceGuid.IsEmpty(); ++It)
+	{
+		const FGuid InstanceGuid = It->GetActorInstanceGuid();
+		TArray<int32> Indices;
+		IndicesByInstanceGuid.MultiFind(InstanceGuid, Indices);
+		for (int32 Index : Indices)
+		{
+			Actors[Index] = *It;
+		}
+		IndicesByInstanceGuid.Remove(InstanceGuid);
+	}
+	return Actors;
 }
 
 TArray<AActor*> UEditorActorSubsystem::GetAllLevelActors()
@@ -1880,6 +1936,30 @@ void UEditorActorSubsystem::ConvertSelectedBrushesToVolumes(UClass* InVolumeClas
 	}
 }
 
+bool UEditorActorSubsystem::RebuildBrush(ABrush* BrushActor, UBrushBuilder* BrushBuilder, EBrushBSPRebuild BSPRebuild)
+{
+	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+	if (!EditorScriptingHelpers::CheckIfInEditorAndPIE())
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("RebuildBrush requires the editor game thread with no active PIE/SIE session."));
+		return false;
+	}
+
+	if (!InternalActorUtilitiesSubsystemLibrary::IsEditorLevelActor(BrushActor))
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("RebuildBrush: The brush actor is invalid or is not part of the world editor."));
+		return false;
+	}
+
+	if (!GEditor->RebuildBrush(BrushActor, BrushBuilder, BSPRebuild))
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("RebuildBrush: The brush model, component or builder is invalid, or the builder rejected its parameters."));
+		return false;
+	}
+
+	return true;
+}
+
 /** Utility for copying properties that differ from defaults between mesh types. */
 struct FConvertStaticMeshActorInfo
 {
@@ -2621,6 +2701,210 @@ void UEditorActorSubsystem::ReplaceActors(
 	GEditor->RedrawLevelEditingViewports();
 
 	ULevel::LevelDirtiedEvent.Broadcast();
+}
+
+namespace UE::EditorActorSubsystem::Private
+{
+	// Rejects the inputs that would otherwise reach ReplaceActors' unchecked check(OldActor)
+	// or corrupt its rename-out-of-the-way/rename-back bookkeeping for a repeated actor.
+	bool ValidateActorsToReplace(const TArray<AActor*>& ActorsToReplace)
+	{
+		TSet<const AActor*> SeenActors;
+		SeenActors.Reserve(ActorsToReplace.Num());
+		for (const AActor* Actor : ActorsToReplace)
+		{
+			if (!Actor)
+			{
+				UE_LOGF(LogUtils, Error, "ActorsToReplace contains a null actor.");
+				return false;
+			}
+			// UE 5.9: ReplaceActors dereferences the actor's world and level
+			if (!IsValid(Actor) || Actor->IsTemplate() || !Actor->GetLevel() || !Actor->GetWorld()
+				|| (GEditor && Actor->GetWorld() != GEditor->GetEditorWorldContext().World()))
+			{
+				UE_LOGF(LogUtils, Error, "ActorsToReplace contains '%ls', which is not a valid actor of the editor world.", *Actor->GetName());
+				return false;
+			}
+			bool bAlreadySeen = false;
+			SeenActors.Add(Actor, &bAlreadySeen);
+			if (bAlreadySeen)
+			{
+				UE_LOGF(LogUtils, Error, "ActorsToReplace contains '%ls' more than once.", *Actor->GetActorLabel());
+				return false;
+			}
+			// Matches the special-actor exclusions ReplaceSelectedActors applies to the current
+			// selection and GetAllLevelActors applies to its result, so a scripted caller can't
+			// pass an actor (the builder brush, WorldSettings) that those paths would never offer.
+			if (!Actor->IsUserManaged() || FActorEditorUtils::IsABuilderBrush(Actor) || Actor->IsA(AWorldSettings::StaticClass()))
+			{
+				UE_LOGF(LogUtils, Error, "ActorsToReplace contains '%ls', which cannot be replaced.", *Actor->GetActorLabel());
+				return false;
+			}
+		}
+		return true;
+	}
+
+	// Matches each new actor back to the original actor it replaced by guid, returning them in
+	// OriginalGuids' order.
+	TArray<AActor*> ReorderReplacedActorsByOriginalGuid(
+		const TArray<FGuid>& OriginalGuids, const TArray<AActor*>& UnorderedNewActors)
+	{
+		TMap<FGuid, AActor*> NewActorsByGuid;
+		NewActorsByGuid.Reserve(UnorderedNewActors.Num());
+		for (AActor* NewActor : UnorderedNewActors)
+		{
+			NewActorsByGuid.Add(NewActor->GetActorGuid(), NewActor);
+		}
+
+		TArray<AActor*> OrderedNewActors;
+		OrderedNewActors.Reserve(UnorderedNewActors.Num());
+		for (const FGuid& Guid : OriginalGuids)
+		{
+			if (AActor** Found = NewActorsByGuid.Find(Guid))
+			{
+				OrderedNewActors.Add(*Found);
+			}
+		}
+
+		// UE 5.9: keep every replaced actor; ones whose guid did not match go last
+		for (AActor* NewActor : UnorderedNewActors)
+		{
+			if (!OrderedNewActors.Contains(NewActor))
+			{
+				OrderedNewActors.Add(NewActor);
+			}
+		}
+		ensureMsgf(OrderedNewActors.Num() == UnorderedNewActors.Num(),
+			TEXT("ReorderReplacedActorsByOriginalGuid: %d of %d replaced actors could not be ")
+			TEXT("matched back to an original guid."), UnorderedNewActors.Num() - OrderedNewActors.Num(),
+			UnorderedNewActors.Num());
+		return OrderedNewActors;
+	}
+}
+
+TArray<AActor*> UEditorActorSubsystem::ReplaceActorsWithClass(
+	const TArray<AActor*>& ActorsToReplace, TSubclassOf<AActor> NewActorClass)
+{
+	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+
+	TArray<AActor*> NewActors;
+	if (!EditorScriptingHelpers::CheckIfInEditorAndPIE())
+	{
+		return NewActors;
+	}
+	if (!NewActorClass)
+	{
+		FFrame::KismetExecutionMessage(TEXT("ReplaceActorsWithClass. NewActorClass is not valid."), ELogVerbosity::Error);
+		return NewActors;
+	}
+	if (ActorsToReplace.IsEmpty())
+	{
+		return NewActors;
+	}
+	if (!UE::EditorActorSubsystem::Private::ValidateActorsToReplace(ActorsToReplace))
+	{
+		return NewActors;
+	}
+	// UE 5.9: ask about the actors being replaced, not the editor selection
+	if (FText AbortReason; GUnrealEd && GUnrealEd->ShouldAbortActorDeletion(ActorsToReplace, &AbortReason))
+	{
+		FFrame::KismetExecutionMessage(*FString::Printf(TEXT("Cannot replace these actors: %s"), *AbortReason.ToString()), ELogVerbosity::Error);
+		return NewActors;
+	}
+
+	UActorFactory* Factory = GEditor->FindActorFactoryForActorClass(NewActorClass);
+	if (!Factory)
+	{
+		UE_LOGF(LogUtils, Error, "ReplaceActorsWithClass. No actor factory is registered for class '%ls'.", *NewActorClass->GetName());
+		return NewActors;
+	}
+
+	// Non-content-backed classes (lights, empty actor, triggers, etc.) are driven by an
+	// FAssetData wrapping the actor class itself, matching how the "Replace Selected Actors
+	// With..." menu resolves these entries (see LevelEditorCreateActorMenu.cpp). Fall back to
+	// a truly empty FAssetData for factories that instead expect no asset at all.
+	const FAssetData ClassAssetData(NewActorClass);
+	const FAssetData NoAssetData;
+	FText ErrorMessage;
+	FAssetData ResolvedAssetData;
+	if (Factory->CanCreateActorFrom(ClassAssetData, ErrorMessage))
+	{
+		ResolvedAssetData = ClassAssetData;
+	}
+	else if (FText UnusedErrorMessage; Factory->CanCreateActorFrom(NoAssetData, UnusedErrorMessage))
+	{
+		ResolvedAssetData = NoAssetData;
+	}
+	else
+	{
+		UE_LOGF(LogUtils, Error, "ReplaceActorsWithClass. '%ls' requires a source asset; use ReplaceActorsWithAsset instead. (%ls)",
+			*NewActorClass->GetName(), *ErrorMessage.ToString());
+		return NewActors;
+	}
+
+	TArray<FGuid> OriginalGuids;
+	OriginalGuids.Reserve(ActorsToReplace.Num());
+	for (const AActor* Actor : ActorsToReplace)
+	{
+		OriginalGuids.Add(Actor->GetActorGuid());
+	}
+
+	// NewActorClass never resolves to a Blueprint factory here (FindActorFactoryForActorClass
+	// only matches a factory whose default actor is already NewActorClass, which a Blueprint's
+	// generated class never is), so there is no source-properties copy to opt into.
+	const FScopedTransaction Transaction(NSLOCTEXT("UnrealEd", "ReplaceActorsWithClass", "Replace Actor(s)"));
+	ReplaceActors(Factory, ResolvedAssetData, ActorsToReplace, &NewActors, /*bInCopySourceProperties*/false);
+	return UE::EditorActorSubsystem::Private::ReorderReplacedActorsByOriginalGuid(OriginalGuids, NewActors);
+}
+
+TArray<AActor*> UEditorActorSubsystem::ReplaceActorsWithAsset(
+	const TArray<AActor*>& ActorsToReplace, UObject* NewActorAsset, bool bCopySourceProperties)
+{
+	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+
+	TArray<AActor*> NewActors;
+	if (!EditorScriptingHelpers::CheckIfInEditorAndPIE())
+	{
+		return NewActors;
+	}
+	if (!NewActorAsset)
+	{
+		FFrame::KismetExecutionMessage(TEXT("ReplaceActorsWithAsset. NewActorAsset is not valid."), ELogVerbosity::Error);
+		return NewActors;
+	}
+	if (ActorsToReplace.IsEmpty())
+	{
+		return NewActors;
+	}
+	if (!UE::EditorActorSubsystem::Private::ValidateActorsToReplace(ActorsToReplace))
+	{
+		return NewActors;
+	}
+	// UE 5.9: ask about the actors being replaced, not the editor selection
+	if (FText AbortReason; GUnrealEd && GUnrealEd->ShouldAbortActorDeletion(ActorsToReplace, &AbortReason))
+	{
+		FFrame::KismetExecutionMessage(*FString::Printf(TEXT("Cannot replace these actors: %s"), *AbortReason.ToString()), ELogVerbosity::Error);
+		return NewActors;
+	}
+
+	UActorFactory* Factory = FActorFactoryAssetProxy::GetFactoryForAssetObject(NewActorAsset);
+	if (!Factory)
+	{
+		UE_LOGF(LogUtils, Error, "ReplaceActorsWithAsset. No actor factory is registered for asset '%ls'.", *NewActorAsset->GetName());
+		return NewActors;
+	}
+
+	TArray<FGuid> OriginalGuids;
+	OriginalGuids.Reserve(ActorsToReplace.Num());
+	for (const AActor* Actor : ActorsToReplace)
+	{
+		OriginalGuids.Add(Actor->GetActorGuid());
+	}
+
+	const FAssetData AssetData(NewActorAsset);
+	const FScopedTransaction Transaction(NSLOCTEXT("UnrealEd", "ReplaceActorsWithAsset", "Replace Actor(s)"));
+	ReplaceActors(Factory, AssetData, ActorsToReplace, &NewActors, bCopySourceProperties);
+	return UE::EditorActorSubsystem::Private::ReorderReplacedActorsByOriginalGuid(OriginalGuids, NewActors);
 }
 
 AActor* UEditorActorSubsystem::DuplicateActor(AActor* ActorToDuplicate, UWorld* ToWorld/*= nullptr*/, FVector Offset/* = FVector::ZeroVector*/)

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Kismet/DataTableFunctionLibrary.h"
 #include "Engine/CurveTable.h"
@@ -60,8 +61,20 @@ bool UDataTableFunctionLibrary::AddSimpleCurveToTable(UCurveTable* CurveTable, F
 	{
 		return false;
 	}
+	// UCurveTable::AddSimpleCurve asserts (check) that the table is not in RichCurves mode.
+	// Reject a rich-curve table here so a bad caller gets a false return instead of crashing.
+	if (CurveTable->GetCurveTableMode() == ECurveTableMode::RichCurves)
+	{
+		return false;
+	}
+	CurveTable->Modify();
 	CurveTable->AddSimpleCurve(RowName);
 	return true;
+}
+
+ECurveTableMode UDataTableFunctionLibrary::GetCurveTableMode(const UCurveTable* CurveTable)
+{
+	return CurveTable ? CurveTable->GetCurveTableMode() : ECurveTableMode::Empty;
 }
 
 TArray<FName> UDataTableFunctionLibrary::GetCurveTableRowNames(UCurveTable* CurveTable)
@@ -86,6 +99,7 @@ bool UDataTableFunctionLibrary::SetCurveTableRowDefault(UCurveTable* CurveTable,
 	{
 		return false;
 	}
+	CurveTable->Modify();
 	Curve->DefaultValue = DefaultValue;
 	return true;
 }
@@ -102,6 +116,7 @@ bool UDataTableFunctionLibrary::AddCurveTableKey(UCurveTable* CurveTable, FName 
 	{
 		return false;
 	}
+	CurveTable->Modify();
 	Curve->AddKey(InTime, InValue);
 	return true;
 }
@@ -127,7 +142,13 @@ bool UDataTableFunctionLibrary::RemoveCurveTableRow(UCurveTable* CurveTable, FNa
 	{
 		return false;
 	}
-	CurveTable->RemoveRow(RowName);
+	// UCurveTable::RemoveRow is a silent no-op when RowName isn't present; only dirty the
+	// package when a row is actually going to be removed.
+	if (CurveTable->FindCurveUnchecked(RowName) != nullptr)
+	{
+		CurveTable->Modify();
+		CurveTable->RemoveRow(RowName);
+	}
 	return true;
 
 }
@@ -139,7 +160,15 @@ bool UDataTableFunctionLibrary::RenameCurveTableRow(
 	{
 		return false;
 	}
-	CurveTable->RenameRow(RowName, NewRowName);
+	// Mirrors UCurveTable::RenameRow's own no-op conditions (same name, name already taken,
+	// or source row missing) so Modify() only fires when the rename will actually happen.
+	if (RowName != NewRowName
+		&& CurveTable->FindCurveUnchecked(NewRowName) == nullptr
+		&& CurveTable->FindCurveUnchecked(RowName) != nullptr)
+	{
+		CurveTable->Modify();
+		CurveTable->RenameRow(RowName, NewRowName);
+	}
 	return true;
 }
 

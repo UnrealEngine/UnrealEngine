@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 #pragma once
 
 #include "Graph/MovieGraphDataTypes.h"
@@ -12,6 +13,7 @@
 // Forward Declares
 class ULevelSequence;
 class ALevelSequenceActor;
+class UMovieGraphGlobalOutputSettingNode;
 class UMovieSceneSequencePlayer;
 
 namespace UE::MovieGraph
@@ -58,6 +60,7 @@ public:
 		const int32 InRightDeltaFrames, const bool bInPrepass) override;
 	UE_API virtual TArray<UE::MovieGraph::FMinimalCameraInfo> GetCameraInformation(UMoviePipelineExecutorShot* InShot, bool bIncludeSidecar) const override;
 	UE_API virtual void InitializeShot(const TObjectPtr<UMoviePipelineExecutorShot>& InShot, const FFrameTime& InEvalTime) override;
+	UE_API virtual void SetIsRecordingAudio(bool bInIsRecordingAudio) override;
 
 public:
 	/** Returns the sequence player used to evaluate the level sequence during rendering. */
@@ -65,6 +68,10 @@ public:
 
 protected:
 	UE_API void OverrideSequencePlaybackRangeFromGlobalOutputSettings(ULevelSequence* InSequence);
+
+	/** As above, with the job-level output settings already evaluated, so callers that have flattened the graph don't flatten it again. */
+	UE_API void OverrideSequencePlaybackRangeFromGlobalOutputSettings(ULevelSequence* InSequence, const UMovieGraphGlobalOutputSettingNode* InOutputSetting);
+
 	UE_API void CacheLevelSequenceData(ULevelSequence* InSequence);
 	UE_API void OnSequenceEvaluated(const UMovieSceneSequencePlayer& Player, FFrameTime CurrentTime, FFrameTime PreviousTime);
 

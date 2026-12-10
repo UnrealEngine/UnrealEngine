@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Widgets/SRigVMGraphNode.h"
 #include "RigVMHost.h"
@@ -32,6 +33,7 @@
 #include "DetailLayoutBuilder.h"
 #include "RigVMBlueprintUtils.h"
 #include "Styling/AppStyle.h"
+#include "Styling/StyleColors.h"
 #include "Widgets/SRigVMGraphPinVariableBinding.h"
 #include "RigVMModel/Nodes/RigVMAggregateNode.h"
 #include "RigVMModel/Nodes/RigVMDispatchNode.h"
@@ -376,6 +378,16 @@ void SRigVMGraphNode::Construct( const FArguments& InArgs )
 	VisualDebugIndicatorWidget =
 		SNew(SImage)
 		.Image(ImageBrush)
+		.Visibility(EVisibility::Visible);
+
+	// Same bolt the Module Hierarchy marks nativized modules with. Shown only when nativized -
+	// a badge on every function reference node would say nothing most of the time.
+	NativizedIndicatorWidget =
+		SNew(SImage)
+		.Image(FAppStyle::Get().GetBrush(TEXT("Icons.Event")))
+		.ColorAndOpacity(FStyleColors::AccentYellow)
+		.DesiredSizeOverride(FVector2D(12, 12))
+		.ToolTipText(LOCTEXT("NativizedNodeTooltip", "This node runs nativized C++ rather than the bytecode VM."))
 		.Visibility(EVisibility::Visible);
 
 	OverrideStatusWidget =
@@ -970,6 +982,11 @@ void SRigVMGraphNode::CreateStandardPinWidget(UEdGraphPin* CurPin)
 					PinInfoMetaData->bIsInputVariable == bIsInputVariable)
 				{
 					NewPin = RecycledPin;
+
+					// The recycled widget's GraphPinObj still points to the old (now-trashed)
+					// UEdGraphPin from before reconstruction. Update it to the new live pin
+					// so that AddPin's call to GetPinObj() doesn't return nullptr.
+					NewPin->SetPinObj(const_cast<UEdGraphPin*>(CurPin));
 				}
 			}
 		}
@@ -1322,6 +1339,42 @@ void SRigVMGraphNode::GetNodeInfoPopups(FNodeInfoContext* Context, TArray<FGraph
 	}
 }
 
+bool SRigVMGraphNode::IsNodeNativized() const
+{
+	if (!URigVMHost::IsNativizationEnabled())
+	{
+		return false;
+	}
+
+	// Only a function reference can be a nativized callsite - substitution happens in
+	// TraverseInlineFunction, which reaches the node through that cast. Checking here keeps the
+	// per-frame overlay pass off the bytecode for every other node in the graph.
+	if (!Blueprint.IsValid() || !ModelNode.IsValid() || !ModelNode->IsA<URigVMFunctionReferenceNode>())
+	{
+		return false;
+	}
+
+	// Ask the compiled bytecode rather than the registry. A nativized function can be registered
+	// and still not used here: substitution can fall back to inlining per callsite, and only the
+	// instructions this node actually compiled to can say which happened.
+	URigVMHost* DebuggedHost = Cast<URigVMHost>(Blueprint->GetObjectBeingDebugged());
+	const URigVM* VM = DebuggedHost ? DebuggedHost->GetVM() : nullptr;
+	if (VM == nullptr)
+	{
+		return false;
+	}
+
+	for (const int32 InstructionIndex : VM->GetByteCode().GetAllInstructionIndicesForSubject(ModelNode.Get()))
+	{
+		if (VM->IsNativizedInstruction(InstructionIndex))
+		{
+			return true;
+		}
+	}
+
+	return false;
+}
+
 TArray<FOverlayWidgetInfo> SRigVMGraphNode::GetOverlayWidgets(bool bSelected, const FVector2f& WidgetSize) const
 {
 	TArray<FOverlayWidgetInfo> Widgets = SGraphNode::GetOverlayWidgets(bSelected, WidgetSize);
@@ -1353,6 +1406,18 @@ TArray<FOverlayWidgetInfo> SRigVMGraphNode::GetOverlayWidgets(bool bSelected, co
 			Info.OverlayOffset = FVector2f(WidgetSize.X - ImageSize.X - 6.f - HorizontalOffset, 6.f);
 			HorizontalOffset += ImageSize.X + 6.f;
 			Info.Widget = OverrideStatusWidget;
+
+			Widgets.Add(Info);
+		}
+
+		if (NativizedIndicatorWidget.IsValid() && IsNodeNativized())
+		{
+			const FVector2f ImageSize = NativizedIndicatorWidget->GetDesiredSize();
+
+			FOverlayWidgetInfo Info;
+			Info.OverlayOffset = FVector2f(WidgetSize.X - ImageSize.X - 6.f - HorizontalOffset, 8.f);
+			HorizontalOffset += ImageSize.X + 6.f;
+			Info.Widget = NativizedIndicatorWidget;
 
 			Widgets.Add(Info);
 		}

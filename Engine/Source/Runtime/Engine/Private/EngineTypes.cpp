@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Engine/EngineTypes.h"
 #include "UObject/UnrealType.h"
@@ -126,12 +127,9 @@ bool FSoftComponentReference::SerializeFromMismatchedTag(const FPropertyTag& Tag
 	{
 		FComponentReference Reference;
 		FComponentReference::StaticStruct()->SerializeItem(Slot, &Reference, nullptr);
-		if (Reference.OtherActor.IsValid())
-		{
-			OtherActor = Reference.OtherActor.Get();
-			ComponentProperty = Reference.ComponentProperty;
-			PathToComponent = Reference.PathToComponent;
-		}
+		OtherActor = Reference.OtherActor.Get();
+		ComponentProperty = Reference.ComponentProperty;
+		PathToComponent = Reference.PathToComponent;
 		return true;
 	}
 

@@ -1,10 +1,12 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "TrackEditorThumbnail/TrackEditorThumbnailPool.h"
 #include "TrackEditorThumbnail/TrackEditorThumbnail.h"
 #include "Framework/Application/SlateApplication.h"
 #include "ISequencer.h"
 #include "Editor.h"
+#include "RenderingThread.h"
 
 
 /* FShotSequencerSection structors
@@ -132,9 +134,22 @@ bool FTrackEditorThumbnailPool::DrawThumbnails()
 
 void FTrackEditorThumbnailPool::RemoveThumbnailsNeedingRedraw(const TArray< TSharedPtr<FTrackEditorThumbnail> >& InThumbnails)
 {
+	bool bReleasingThumbnailBeingDrawn = false;
 	for (int32 i = 0; i < InThumbnails.Num(); ++i)
 	{
 		ThumbnailsNeedingDraw.Remove(InThumbnails[i]);
-		ThumbnailsBeingDrawn.Remove(InThumbnails[i]);
+		if (ThumbnailsBeingDrawn.Remove(InThumbnails[i]) > 0
+			&& !InThumbnails[i]->bHasFinishedDrawing && InThumbnails[i]->GetRenderTarget())
+		{
+			bReleasingThumbnailBeingDrawn = true;
+		}
+	}
+
+	// A thumbnail with a render target that has not finished drawing still has a pending SetFinishedDrawing render command
+	// that writes to it. Callers drop their own reference once the pool no longer holds the thumbnail, so let that command
+	// run before the thumbnail can be destroyed.
+	if (bReleasingThumbnailBeingDrawn)
+	{
+		FlushRenderingCommands();
 	}
 }

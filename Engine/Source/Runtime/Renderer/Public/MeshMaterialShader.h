@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 	MeshMaterialShader.h: Shader base classes
@@ -39,6 +40,20 @@ struct FMeshMaterialShaderPermutationParameters : public FMaterialShaderPermutat
 		, VertexFactoryType(InVertexFactoryType)
 	{}
 };
+
+/**
+ * Whether a mesh material shader should be compiled with USING_VARIABLE_RATE_SHADING.
+ * Masked and pixel depth offset materials are excluded because their PSOs never enable hardware VRS (see ShouldMaterialAllowHardwareVariableRateShading).
+ * On some platforms the define slightly changes the SV_Position.zw seen by the pixel shader, which pixel depth offset and opacity masks can depend on.
+ * A pass compiled without it, such as the velocity pass, can then write a different depth or clip different pixels, and the base pass depth test fails.
+ */
+inline bool ShouldCompileWithHardwareVariableRateShading(const FMaterialShaderPermutationParameters& Parameters)
+{
+	return HardwareVariableRateShadingSupportedByPlatform(Parameters.Platform)
+		&& Parameters.MaterialParameters.bAllowVariableRateShading
+		&& !Parameters.MaterialParameters.bIsMasked
+		&& !Parameters.MaterialParameters.bHasPixelDepthOffsetConnected;
+}
 
 struct FVertexFactoryShaderPermutationParameters
 {

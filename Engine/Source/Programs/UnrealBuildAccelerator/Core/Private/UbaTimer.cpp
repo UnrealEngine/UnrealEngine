@@ -1,7 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "UbaTimer.h"
 #include "UbaPlatform.h"
+#include "UbaStringBuffer.h"
 
 #include <wchar.h>
 #if !PLATFORM_WINDOWS
@@ -70,5 +72,77 @@ namespace uba
 		gettimeofday(&tv, NULL); // Returns time in microseconds since 1 Jan 1970
 		return u64(tv.tv_sec) * 1'000'000ull + u64(tv.tv_usec);
 		#endif
+	}
+
+	////////////////////////////////////////////////////////////////////////////////////////////////////
+
+	struct IoTrackEntry
+	{
+		Atomic<u32> used;
+		Atomic<u64> start;
+		Atomic<const tchar*> op;
+		Atomic<const tchar*> name; // Points at the tracked caller's buffer; only valid while start is unchanged
+	};
+	constexpr u32 IoTrackEntryCount = 64;
+	IoTrackEntry g_ioTrackEntries[IoTrackEntryCount];
+
+	IoTrackEntry* IoTrackClaim(const tchar* op, const tchar* name, u64 start)
+	{
+		for (u32 i = 0; i != IoTrackEntryCount; ++i)
+		{
+			IoTrackEntry& entry = g_ioTrackEntries[i];
+			u32 expected = 0;
+			if (entry.used.load(std::memory_order_relaxed) || !entry.used.compare_exchange_strong(expected, 1, std::memory_order_acquire, std::memory_order_relaxed))
+				continue;
+			entry.op.store(op, std::memory_order_relaxed);
+			entry.name.store(name, std::memory_order_relaxed);
+			entry.start.store(start, std::memory_order_release); // Publishes op/name; readers re-check start after reading them
+			return &entry;
+		}
+		return nullptr;
+	}
+
+	void IoTrackRelease(IoTrackEntry* entry)
+	{
+		entry->start.store(0, std::memory_order_release);
+		entry->used.store(0, std::memory_order_release);
+	}
+
+	u64 IoTrackGetOldest(StringBufferBase& outDesc)
+	{
+		outDesc.Clear();
+
+		u64 now = GetTime();
+		u64 oldest = 0;
+		IoTrackEntry* oldestEntry = nullptr;
+		for (u32 i = 0; i != IoTrackEntryCount; ++i)
+		{
+			IoTrackEntry& entry = g_ioTrackEntries[i];
+			u64 start = entry.start.load(std::memory_order_acquire);
+			if (!start || start > now)
+				continue;
+			if (!oldest || start < oldest)
+			{
+				oldest = start;
+				oldestEntry = &entry;
+			}
+		}
+		if (!oldest)
+			return 0;
+
+		// name points at the tracked caller's buffer; it stays valid while the call is in flight,
+		// so re-check start after copying and discard the copy if the call finished meanwhile
+		const tchar* op = oldestEntry->op.load(std::memory_order_relaxed);
+		const tchar* name = oldestEntry->name.load(std::memory_order_relaxed);
+		outDesc.Append(op ? op : TC("<unknown>"));
+		if (name)
+		{
+			u64 nameLen = TStrlen(name);
+			outDesc.Append('(').Append(name, nameLen < 400 ? nameLen : 400).Append(')');
+		}
+		if (oldestEntry->start.load(std::memory_order_acquire) != oldest)
+			outDesc.Clear();
+
+		return oldest;
 	}
 }

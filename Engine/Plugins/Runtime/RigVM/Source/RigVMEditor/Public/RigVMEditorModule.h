@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 	RigVMEditor.h: Module definitions.
@@ -81,7 +82,7 @@ namespace UE::RigVMEditor
 	DECLARE_EVENT_OneParam(IRigVMEditorModule, FRigVMEditorOnRequestFindNodeReferencesDelegate, FRigVMEditorFindNodeReferencesParams /** FindNodeReferencesParams */);
 }
 
-// shallow interface declaration for use within RigVMDeveloper 
+// shallow interface declaration for use within RigVMDeveloper
 class IRigVMEditorModule : public IModuleInterface, public IHasMenuExtensibility, public IHasToolBarExtensibility, public FStructureEditorUtils::INotifyOnStructChanged
 {
 public:
@@ -137,6 +138,10 @@ public:
 	/* FStructureEditorUtils::INotifyOnStructChanged Interface, used to respond to changes to user defined structs */
 	UE_API virtual void PreChange(const UUserDefinedStruct* Changed, FStructureEditorUtils::EStructureEditorChangeInfo ChangedType) override;
 	UE_API virtual void PostChange(const UUserDefinedStruct* Changed, FStructureEditorUtils::EStructureEditorChangeInfo ChangedType) override;
+
+	// Broadcast at the end of PostChange(UUserDefinedStruct*) to allow for deterministic broadcast order
+	DECLARE_MULTICAST_DELEGATE_OneParam(FOnPostUserDefinedStructChanged, const UUserDefinedStruct* /* ChangedStruct */);
+	static UE_API FOnPostUserDefinedStructChanged& OnPostUserDefinedStructChanged();
 
 	/** Get all toolbar extenders */
 	DECLARE_DELEGATE_RetVal_TwoParams(TSharedRef<FExtender>, FRigVMEditorToolbarExtender, const TSharedRef<FUICommandList> /*InCommandList*/, TSharedRef<FRigVMEditorBase> /*InRigVMEditor*/);

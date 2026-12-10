@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 	UnObjAllocator.cpp: Unreal object allocation
@@ -6,12 +7,15 @@
 
 #include "UObject/UObjectAllocator.h"
 #include "UObject/UObjectGlobals.h"
+#include "Memory/LinearAllocator.h"
 
 /** Global UObjectBase allocator							*/
 COREUOBJECT_API FUObjectAllocator GUObjectAllocator;
 
 // We cannot use the persistent allocator with merged modular builds, because every object can be removed eventually.
-#if UE_MERGED_MODULES
+// Without virtual memory (Wasm) the persistent allocator is a block allocator with no extents, so FreeUObject could
+// not tell its objects from heap ones: allocate UObjects from the heap there.
+#if UE_MERGED_MODULES || !UE_ENABLE_LINEAR_VIRTUAL_ALLOCATOR
 static bool GPersistentAllocatorIsDisabled = true;
 #else
 static bool GPersistentAllocatorIsDisabled = false;
@@ -30,7 +34,6 @@ void FUObjectAllocator::DisablePersistentAllocator()
  * @param bAllowPermanent if true, allow allocation in the permanent object pool, if it fits
  * @return newly allocated UObjectBase (not really a UObjectBase yet, no constructor-like thing has been called).
  */
-UE_AUTORTFM_ALWAYS_OPEN
 UObjectBase* FUObjectAllocator::AllocateUObject(int32 Size, int32 Alignment, bool bAllowPermanent, int32 OffsetToObject)
 {
 	void* Result = nullptr;

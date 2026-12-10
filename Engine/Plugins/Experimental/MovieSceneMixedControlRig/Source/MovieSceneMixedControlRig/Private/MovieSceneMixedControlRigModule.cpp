@@ -1,6 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "MovieSceneMixedControlRigModule.h"
+#include "AnimMixerDescReconcile.h"
+#include "AnimMixerNodes/MovieSceneControlRigNode.h"
 #include "Modules/ModuleInterface.h"
 #include "Modules/ModuleManager.h"
 #include "IMovieSceneModule.h"
@@ -24,6 +27,8 @@ void FMovieSceneMixedControlRigModule::StartupModule()
 	IMovieSceneModule::Get().RegisterCompatibleDecoration(
 		UMovieSceneControlRigParameterTrack::StaticClass(),
 		UMovieSceneRootMotionSettingsDecoration::StaticClass());
+
+	DescReconcile::RegisterDescType<FMovieSceneControlRigNodeDesc>();
 }
 
 void FMovieSceneMixedControlRigModule::ShutdownModule()
@@ -38,6 +43,9 @@ void FMovieSceneMixedControlRigModule::ShutdownModule()
 			UMovieSceneControlRigParameterTrack::StaticClass(),
 			UMovieSceneRootMotionSettingsDecoration::StaticClass());
 	}
+
+	// The registry holds function pointers into this module.
+	DescReconcile::UnregisterDescType<FMovieSceneControlRigNodeDesc>();
 }
 
 }

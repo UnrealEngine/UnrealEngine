@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 
 #include "MoverExamplesCharacter.h"
@@ -78,14 +79,25 @@ void AMoverExamplesCharacter::BeginPlay()
 {
 	Super::BeginPlay();
 
-	if (APlayerController* PC = Cast<APlayerController>(GetController()))
+	if (Controller)
 	{
-		PC->PlayerCameraManager->ViewPitchMax = 89.0f;
-		PC->PlayerCameraManager->ViewPitchMin = -89.0f;
+		// Make sure our controller ticks before movement input production does
+		const FMoverTickFunctionRef ProduceInputRef = CharacterMotionComponent->FindTickFunction(EMoverTickPhase::ProduceInput);
+		if (ProduceInputRef.IsValid())
+		{
+			ProduceInputRef.AddEarlierTickFunction(Controller, Controller->PrimaryActorTick);
+		}
+
+		if (APlayerController* PC = Cast<APlayerController>(GetController()))
+		{
+			PC->PlayerCameraManager->ViewPitchMax = 89.0f;
+			PC->PlayerCameraManager->ViewPitchMin = -89.0f;
+		}
 	}
 	
 	NavMoverComponent = FindComponentByClass<UNavMoverComponent>();
 }
+
 
 // Called to bind functionality to input
 void AMoverExamplesCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInputComponent)

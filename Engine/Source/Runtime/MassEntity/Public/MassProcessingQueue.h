@@ -1,9 +1,11 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
 #include "Async/TaskGraphInterfaces.h"
 #include "Containers/Array.h"
+#include "HAL/CriticalSection.h"
 #include "MassProcessingTypes.h"
 #include "MassProcessingQueueTypes.h"
 
@@ -38,23 +40,28 @@ namespace UE::Mass
 		UE_API void Execute(FProcessingContext&& ProcessingContext, TFunction<void()> OnDoneNotification, ENamedThreads::Type CurrentThread, TFunction<void()> OnPreCommandFlushNotification);
 
 		/**
-		 * Immediately execute the processors in the queue.
-		 * Will block the calling threa when bBlockMainThread is true.
-		 * 
-		 * Returns a graph event the caller can chain on. 
+		 * Immediately execute the processors in the queue. Blocks until the game-thread processors are done either
+		 * way. With bBlockMainThread true it also waits for the ones on worker threads and flushes commands before
+		 * returning.
+		 *
+		 * Returns a graph event the caller can chain on.
 		 */
-		FGraphEventRef Execute_GetEventRef(FProcessingContext&& ProcessingContext, TFunction<void()> OnDoneNotification, ENamedThreads::Type CurrentThread, TFunction<void()> OnPreCommandFlushNotification);
+		FGraphEventRef Execute_GetEventRef(FProcessingContext&& ProcessingContext, TFunction<void()> OnDoneNotification, ENamedThreads::Type CurrentThread
+			, TFunction<void()> OnPreCommandFlushNotification, bool bBlockMainThread);
 
 		/**  Resolve dependencies and build the contention matrices for the current processor list */
 		UE_API void InitQueue();
-
-		/** Should Execute(...) await the completion of all processors before returning */
-		bool bBlockMainThread = false;
 
 	private:
 		friend FProcessorWorker;
 		friend FChunkWorker;
 
+		/**
+		 * Main-thread runner. Prefers processors that require the main thread, falls back to the main thread's
+		 * critical path (see FQueuedProcessor::bIsMainThreadCritical) and finally to the async list, rather than
+		 * idling while the work it's waiting on runs elsewhere. Returns as soon as every main-thread processor
+		 * is done, or, with bMainThreadBlocking set, once the whole queue has been claimed.
+		 */
 		void RunMainThread(FMassExecutionContext& ExecutionContext);
 		void Run(FMassExecutionContext& ExecutionContext);
 
@@ -76,18 +83,26 @@ namespace UE::Mass
 			Any = MainThread | OffMainThread
 		};
 
-		/** Gets the next processor that is ready to execute, sets its state to running and updates contention tracking and other bookkeeping */
+		/**
+		 * Gets the next processor that is ready to execute, sets its state to running and updates contention tracking and other bookkeeping.
+		 * Caller must own the list: only for RemainingMainThreadProcessorIndices, which no other runner touches.
+		 */
 		FQueuedProcessor* GetNextReadyProcessor(TArray<int32>& InOutRemainingIndices);
+
+		/** GetNextReadyProcessor for the lists both runners claim from (critical-path and async). */
+		FQueuedProcessor* GetNextReadySharedProcessor(TArray<int32>& InOutRemainingIndices);
+
+		/** Flags every non-main-thread processor a main-thread processor transitively depends on. */
+		void IdentifyMainThreadCriticalProcessors();
 
 		bool IsComplete() const;
 		std::atomic<int32> PendingMainThreadProcessorCount;
+		std::atomic<int32> PendingMainThreadCriticalProcessorCount;
 		std::atomic<int32> PendingProcessorCount;
 		std::atomic<int32> CompletedProcessorCount;
 #if MASS_CONCURRENCY_STATS
 		std::atomic<int32> ActiveProcessorCount{0};
 		std::atomic<int32> ExecutionConcurrencyHWM{0};
-		std::atomic<int32> ActiveChunkCount{0};
-		std::atomic<int32> ExecutionChunkHWM{0};
 #endif
 
 		/** Removes RequestorIndex from ActiveItems */
@@ -102,9 +117,6 @@ namespace UE::Mass
 		bool ReleaseAndTryReserve(int32 IndexToRelease, int32 IndexToReserve);
 		/** ReleaseAndReserve, then if that fails immediately Reserve (which will wait) */
 		void ReleaseAndReserve(int32 IndexToRelease, int32 IndexToReserve);
-
-		bool TryActivateChunk(FQueuedChunk& InChunk, int32 DirectChunkContentionIndex);
-		void DeactivateChunk(FQueuedChunk& InChunk);
 
 		/** Report that a processor is finished, set its internal state and update queue bookkeeping */
 		void ProcessorFinished(FQueuedProcessor& CompletedProcessor);
@@ -121,6 +133,9 @@ namespace UE::Mass
 		void InitializeExplicitDependencies();
 		bool CheckForValidDependencies();
 
+		/** Precompute per-query direct-chunk-contention color masks (edge clique cover) for O(1) per-chunk gating. */
+		void AssignContentionColors();
+
 		/** Recursively computes dependency depth */
 		int32 ComputeGraphDepthRecursive(int32 ProcessorIndex, TArray<int32>& Memo);
 
@@ -129,22 +144,39 @@ namespace UE::Mass
 
 		/** Tracks active global contention */
 		FActiveContentionTracker ActiveContentionTracker{ ContentionMatrix };
-		
+
+		/** Direct-chunk conflict graph, built at InitQueue and consumed by AssignContentionColors. */
 		FContentionMatrix ChunkContentionMatrix;
-		/** Only tracks possible contention of direct chunk access (i.e. contention that can only occur accessing the same chunk) */
-		FActiveChunkTracker ActiveChunkContentionTracker;
 
 		TArray<FQueuedProcessor> ProcessorQueue;
 
-		/** array of indices in ProcessorQueue that still need to execute on the main thread */
+		/** array of indices in ProcessorQueue that still need to execute on the main thread. Claimed by the main-thread runner only. */
 		TArray<int32> RemainingMainThreadProcessorIndices;
 
-		/** array of indices in ProcessorQueue that still need to execute */
+		/**
+		 * array of indices in ProcessorQueue that don't require the main thread but are on its critical path
+		 * (see FQueuedProcessor::bIsMainThreadCritical). Both runners claim from it, under SharedIndicesCriticalSection.
+		 */
+		TArray<int32> RemainingMainThreadCriticalProcessorIndices;
+
+		/**
+		 * array of indices in ProcessorQueue that still need to execute, none of them on the main thread's
+		 * critical path. Claimed by the async runner, and by the main-thread runner once it has nothing else
+		 * to do, so also guarded by SharedIndicesCriticalSection.
+		 */
 		TArray<int32> RemainingProcessorIndices;
 
+		/** Guards the two remaining-index lists both runners claim from. Never held across a blocking wait. */
+		FCriticalSection SharedIndicesCriticalSection;
+
 		bool bProcessorListDirty = false;
+
+		/** The current execution's blocking mode. Set by Execute_GetEventRef before either runner starts. */
+		bool bMainThreadBlocking = true;
+
 		FMassRuntimePipeline Processors;
 		int32 MainThreadProcessorCount = 0;
+		int32 MainThreadCriticalProcessorCount = 0;
 
 		FRWLock CommandBuffersLock;
 		std::atomic<uint32> QueueChangeTracker{ 0 };

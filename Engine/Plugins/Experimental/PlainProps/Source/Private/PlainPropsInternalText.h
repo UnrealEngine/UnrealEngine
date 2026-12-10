@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -41,11 +42,12 @@ struct FLiterals
 	FAnsiStringView RangeTypes[9] = { 
 		("(Uni)"), ("(i8)"), ("(u8)"), ("(i16)"), ("(u16)"), ("(i32)"), ("(u32)"), ("(i64)"), ("(u64)") };
 
+	// These must match ArithmeticName<T>
 	FAnsiStringView Leaves[8][4] = {
 		{("bool"),		("ERR!b16"),	("ERR!b32"),	("ERR!b64")},
 		{("i8"),		("i16"),		("i32"),		("i64")},
 		{("u8"),		("u16"),		("u32"),		("u64")},
-		{("ERR!fp8"),	("ERR!fp16"),	("float"),		("double")},
+		{("ERR!fp8"),	("ERR!fp16"),	("f32"),		("f64")},
 		{("hex8"),		("hex16"),		("hex32"),		("hex64")},
 		{("enum8"),		("enum16"),		("enum32"),		("enum64")},
 		{("utf8"),		("utf16"),		("utf32"),		("ERR!utf64")},

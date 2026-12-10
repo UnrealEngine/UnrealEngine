@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -29,6 +30,7 @@ namespace UE::Workspace
 		virtual bool CanRenameItem(const ISceneOutlinerTreeItem& Item) const override;
 		virtual void BindCommands(const TSharedRef<FUICommandList>& OutCommandList) override;
 		virtual TSharedPtr<FDragDropOperation> CreateDragDropOperation(const FPointerEvent& MouseEvent, const TArray<FSceneOutlinerTreeItemPtr>& InTreeItems) const override;
+		virtual int32 GetTypeSortPriority(const ISceneOutlinerTreeItem& Item) const override;
 	protected:
 		virtual TUniquePtr<ISceneOutlinerHierarchy> CreateHierarchy() override;		
 		// End ISceneOutlinerMode overrides
@@ -41,6 +43,11 @@ namespace UE::Workspace
 		void Delete() const;
 		bool CanDeleteItem(const ISceneOutlinerTreeItem& Item) const;
 		void Rename() const;
+
+		void ExpandAll() const;
+		void CollapseAll() const;
+		void CollapseAllExceptSelected() const;
+		bool CanCollapseAllExceptSelected() const;
 
 		void OpenItems(TArrayView<const FSceneOutlinerTreeItemPtr> Items) const;
 

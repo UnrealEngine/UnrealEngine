@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -37,15 +38,23 @@ struct FGraphNode
 class SDependencyGraphPanel : public SCompoundWidget
 {
 public:
+	/** Fired when a graph node is activated (double-clicked). The widget uses this to
+	 *  navigate to the underlying asset (same effect as picking it from the asset list). */
+	DECLARE_DELEGATE_OneParam(FOnNodeActivated, TSharedPtr<FIoStoreAssetInfo>);
+
 	SLATE_BEGIN_ARGS(SDependencyGraphPanel) {}
+		SLATE_EVENT(FOnNodeActivated, OnNodeActivated)
 	SLATE_END_ARGS()
 
 	void Construct(const FArguments& InArgs);
 	virtual ~SDependencyGraphPanel();
 
-	/** Rebuild the graph from a root asset */
+	/**
+	 * Rebuild the graph from a root asset. InPackageIdToAsset must outlive the panel
+	 * (or until the next RebuildGraph). Pass nullptr to clear.
+	 */
 	void RebuildGraph(TSharedPtr<FIoStoreAssetInfo> RootAsset,
-		const TMap<FPackageId, TSharedPtr<FIoStoreAssetInfo>>& InPackageIdToAsset,
+		const TMap<FPackageId, TSharedPtr<FIoStoreAssetInfo>>* InPackageIdToAsset,
 		int32 DepthLimit,
 		int32 ReferencerDepthLimit = 0);
 
@@ -65,8 +74,10 @@ public:
 
 	virtual FReply OnMouseButtonDown(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
 	virtual FReply OnMouseButtonUp(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
+	virtual FReply OnMouseButtonDoubleClick(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
 	virtual FReply OnMouseMove(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
 	virtual FReply OnMouseWheel(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
+	virtual void OnMouseCaptureLost(const FCaptureLostEvent& CaptureLostEvent) override;
 
 	/** Context menu for graph panel */
 	TSharedPtr<SWidget> OnGraphContextMenuOpening();
@@ -90,8 +101,14 @@ public:
 	/** Get tooltip text for hovered node */
 	FText GetTooltipText() const;
 
-	/** Set the referencer map for building referencer nodes */
-	void SetReferencerMap(const TMap<FPackageId, TArray<FAssetDependency>>& InReferencerMap) { PackageIdToReferencers = InReferencerMap; }
+	/**
+	 * Bind the lookup maps by pointer. Owner (FIoStoreLoader) keeps them alive for the
+	 * panel's lifetime, so we store const refs via pointer instead of deep-copying the
+	 * whole map on every selection (a million-entry TMap copy used to dominate selection
+	 * latency). Pass nullptr to clear.
+	 */
+	void SetPackageIdToAssetMap(const TMap<FPackageId, TSharedPtr<FIoStoreAssetInfo>>* InMap) { PackageIdToAssetPtr = InMap; }
+	void SetReferencerMap(const TMap<FPackageId, TArray<FAssetDependency>>* InReferencerMap) { PackageIdToReferencersPtr = InReferencerMap; }
 
 private:
 	/** Recursively create nodes for dependencies */
@@ -116,17 +133,25 @@ private:
 	/** Get screen space position for a node */
 	FVector2D GetNodeScreenPosition(TSharedPtr<FGraphNode> Node) const;
 
+	/** Null-safe lookup against the bound asset map (returns nullptr when no map is bound). */
+	const TSharedPtr<FIoStoreAssetInfo>* LookupAsset(const FPackageId& PackageId) const
+	{
+		return PackageIdToAssetPtr ? PackageIdToAssetPtr->Find(PackageId) : nullptr;
+	}
+
 	/** All nodes in the graph */
 	TArray<TSharedPtr<FGraphNode>> AllNodes;
 
 	/** Root node */
 	TSharedPtr<FGraphNode> RootNode;
 
-	/** Package ID to asset lookup */
-	TMap<FPackageId, TSharedPtr<FIoStoreAssetInfo>> PackageIdToAsset;
-
-	/** Package ID to referencers lookup */
-	TMap<FPackageId, TArray<FAssetDependency>> PackageIdToReferencers;
+	/**
+	 * Bound (not owned) lookup maps. The loader owns the underlying maps; we just borrow
+	 * pointers to them. Stored as const pointers so RebuildGraph doesn't deep-copy
+	 * a million+ entries on every selection.
+	 */
+	const TMap<FPackageId, TSharedPtr<FIoStoreAssetInfo>>* PackageIdToAssetPtr = nullptr;
+	const TMap<FPackageId, TArray<FAssetDependency>>* PackageIdToReferencersPtr = nullptr;
 
 	/** View transform */
 	FVector2D ViewOffset;
@@ -137,6 +162,16 @@ private:
 	FVector2D LastMousePosition;
 	FVector2D LastClickPosition;
 	double LastClickTime;
+
+	/** Right-mouse-button pan-vs-context tracking. RMB-down records the start position;
+	 *  RMB-up shows the context menu only if the cursor didn't move (pure click), otherwise
+	 *  the user was panning. */
+	bool bRMBPotentialPan = false;
+	bool bRMBDragged = false;
+	FVector2D RMBDownScreenPos;
+
+	/** Callback invoked when a node is double-clicked (set via SLATE_EVENT). */
+	FOnNodeActivated OnNodeActivatedDelegate;
 
 	/** Selected and hovered nodes */
 	TSharedPtr<FGraphNode> SelectedNode;

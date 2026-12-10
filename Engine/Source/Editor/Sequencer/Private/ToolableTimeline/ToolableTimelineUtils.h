@@ -1,23 +1,25 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
 #include "MVVM/Views/KeyRenderer.h"
-#include "MVVM/ViewModelPtr.h"
 
 class FCurveEditor;
+class FReply;
+class IKeyArea;
+class IMovieSceneKeyExemptionsSection;
 class ISequencer;
-class FSequencer;
+class SWidget;
+class UMovieSceneSection;
+struct FFrameRate;
+struct FMovieSceneChannel;
 struct FSequencerSelectedKey;
 
-namespace UE::Sequencer
+namespace UE::Sequencer::ToolableTimeline
 {
-	class FChannelModel;
-
-	namespace ToolableTimeline
-	{
-		class FToolableTimeline;
-	}
+	class FToolableTimeline;
+	struct FChannelKeyCache;
 }
 
 namespace UE::Sequencer::ToolableTimeline::Utils
@@ -44,6 +46,72 @@ TSharedPtr<FCurveEditor> GetSequencerCurveEditor(const ISequencer& InSequencer);
 
 /** Makes sure exclusive and inclusive frames are adjusted accordingly */
 TRange<FFrameNumber> NormalizeRange(const TRange<FFrameNumber>& InRange);
+
+/**
+ * Adapts a range to the inclusive key query FMovieSceneChannelData::GetKeys() expects, which clamps
+ * by bound value alone and would leak a key sitting exactly on an exclusive bound.
+ *
+ * @param InRange The frame range to adapt. Open bounds pass through unchanged.
+ *
+ * @return The range with exclusive bounds converted to their inclusive equivalents. Empty if the
+ *         input is empty or spans no whole frame.
+ */
+TRange<FFrameNumber> MakeChannelKeyQueryRange(const TRange<FFrameNumber>& InRange);
+
+/**
+ * Resolves the pair every key exemption query needs, since neither half answers one on its own.
+ *
+ * @param InSection The section that may carry exempt keys.
+ * @param InKeyArea The key area whose channel is queried.
+ * @param OutExemptSection Set to the section's exemption trait, null when the pair could not be resolved.
+ * @param OutChannel Set to the key area's channel, null when the pair could not be resolved.
+ *
+ * @return True when both were resolved, false otherwise.
+ */
+bool GetKeyExemptionContext(const UMovieSceneSection* InSection
+	, const TSharedPtr<IKeyArea>& InKeyArea
+	, const IMovieSceneKeyExemptionsSection*& OutExemptSection
+	, const FMovieSceneChannel*& OutChannel);
+
+/**
+ * Snaps a translated key time to the display grid.
+ *
+ * An exempt key snaps by its drag delta rather than its absolute time. Absolute snapping rounds a switch
+ * boundary's sub-frame companion onto its on-frame partner and collapses the boundary, while a snapped delta
+ * holds the companion exactly its starting offset behind the partner. That only holds while the partner is on
+ * the grid, since an off-grid partner rounds to a frame the companion's delta does not follow.
+ *
+ * @param InKeyCache The key being snapped, which carries its drag-start time and exemption flag.
+ * @param InDeltaTickTime The tick time the key has been dragged by.
+ * @param InTickResolution The tick resolution the times are in.
+ * @param InDisplayRate The display grid to snap to.
+ *
+ * @return The snapped tick time.
+ */
+FFrameTime SnapTranslatedKeyTime(const FChannelKeyCache& InKeyCache
+	, const FFrameTime& InDeltaTickTime
+	, const FFrameRate& InTickResolution
+	, const FFrameRate& InDisplayRate);
+
+/**
+ * Snaps a retimed key time to the display grid.
+ *
+ * Anchor retiming lerps rather than translates, so there is no shared delta to snap. An exempt key instead
+ * snaps its absolute time and re-adds its starting sub-frame offset, which keeps the companion off its partner
+ * but can leave the pair a frame apart where the two round differently. Prefer SnapTranslatedKeyTime wherever
+ * a shared delta exists.
+ *
+ * @param InKeyCache The key being snapped, which carries its drag-start time and exemption flag.
+ * @param InNewFrameTime The retimed tick time to snap.
+ * @param InTickResolution The tick resolution the times are in.
+ * @param InDisplayRate The display grid to snap to.
+ *
+ * @return The snapped tick time.
+ */
+FFrameTime SnapRetimedKeyTime(const FChannelKeyCache& InKeyCache
+	, const FFrameTime& InNewFrameTime
+	, const FFrameRate& InTickResolution
+	, const FFrameRate& InDisplayRate);
 
 /**
  * Converts a sequencer tick frame number to its string representation based on the provided formatting options.
@@ -89,12 +157,29 @@ bool RemoveFrameStringLeadingZeros(const ISequencer& InSequencer, FString& InOut
  * @param InDisplayRate The display frame rate used to interpret the display frame.
  * @param InTickResolution The tick resolution frame rate to which the display frame is transformed.
  * 
- * @return The tick range in terms of frame numbers at the specified tick resolution, spanning from
- *         the inclusive start of the target frame to the exclusive end of the next frame.
+ * @return The tick range in terms of frame numbers at the specified tick resolution, from the first
+ *         tick of the target frame to the last tick before the next frame, both inclusive.
  */
 TRange<FFrameNumber> MakeTickRangeFromDisplayFrame(const FFrameNumber InDisplayFrame
 	, const FFrameRate& InDisplayRate, const FFrameRate& InTickResolution);
 
+/**
+ * @return True if the Control modifier must be held to move keys, based on the toolable timeline settings.
+ *         Defaults to true when the settings are unavailable.
+ */
 bool ShouldUseControlModifierToMoveKeys();
 
-} // namespace UE::Sequencer::ToolableTimeline
+/**
+ * @return The standard handled reply for starting a mouse drag interaction.
+ *         Prevents throttling, and captures the mouse with high precision movement
+ *         unless the widget already holds the capture.
+ */
+FReply MakeDragCaptureReply(const TSharedRef<SWidget>& InOwnerWidget);
+
+/** True while the timeline widget or its time slider holds the mouse capture that drives a drag */
+bool HasTimelineMouseCapture(const FToolableTimeline& InTimeline);
+
+/** @return True when the section carries exempt keys and the channel is its switch channel */
+bool IsSwitchChannel(const UMovieSceneSection* const InSection, const FMovieSceneChannel* const InChannel);
+
+} // namespace UE::Sequencer::ToolableTimeline::Utils

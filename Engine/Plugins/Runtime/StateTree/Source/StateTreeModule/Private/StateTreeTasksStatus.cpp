@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "StateTreeTasksStatus.h"
 #include "StateTree.h"
@@ -177,7 +178,7 @@ UE::StateTree::FConstTasksCompletionStatus FStateTreeTasksCompletionStatus::GetS
 void FStateTreeTasksCompletionStatus::Push(const FCompactStateTreeState& State)
 {
 	check(BufferNum > State.CompletionTasksMaskBufferIndex);
-	GetStatus(State).ResetStatus(State.TasksNum);
+	GetStatus(State).ResetStatus(State.CompletionTasksNumberOfBits);
 }
 
 bool FStateTreeTasksCompletionStatus::Serialize(FArchive& Ar)

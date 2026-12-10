@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -8,6 +9,7 @@
 #include "Curves/KeyHandle.h"
 #include "MovieSceneSection.h"
 #include "MovieSceneConstrainedSection.h"
+#include "MovieSceneKeyExemptionsSection.h"
 #include "MovieSceneKeyStruct.h"
 #include "Channels/MovieSceneDoubleChannel.h"
 #include "Channels/MovieSceneFloatChannel.h"
@@ -215,6 +217,7 @@ UCLASS(MinimalAPI)
 class UMovieScene3DTransformSection
 	: public UMovieSceneSection
 	, public IMovieSceneConstrainedSection
+	, public IMovieSceneKeyExemptionsSection
 	, public IMovieSceneEntityProvider
 	, public IMovieSceneChannelOverrideProvider
 {
@@ -233,6 +236,12 @@ public:
 	/* From UMovieSection*/
 
 	MOVIESCENETRACKS_API virtual bool ShowCurveForChannel(const void* Channel) const override;
+
+	//~ Begin IMovieSceneKeyExemptionsSection interface
+	MOVIESCENETRACKS_API virtual bool ShouldPrevent(EMovieSceneKeyExemptionOperation InOperation, const FMovieSceneChannel* InChannel, FFrameNumber InTime) const override;
+	MOVIESCENETRACKS_API virtual bool IsSwitchChannel(const FMovieSceneChannel* InChannel) const override;
+	//~ End IMovieSceneKeyExemptionsSection interface
+
 	MOVIESCENETRACKS_API virtual void SetBlendType(EMovieSceneBlendType InBlendType) override;
 	MOVIESCENETRACKS_API virtual void OnBindingIDsUpdated(const TMap<UE::MovieScene::FFixedObjectBindingID, UE::MovieScene::FFixedObjectBindingID>& OldFixedToNewFixedMap, FMovieSceneSequenceID LocalSequenceID, TSharedRef<UE::MovieScene::FSharedPlaybackState> SharedPlaybackState) override;
 	MOVIESCENETRACKS_API virtual void GetReferencedBindings(TArray<FGuid>& OutBindings) override;

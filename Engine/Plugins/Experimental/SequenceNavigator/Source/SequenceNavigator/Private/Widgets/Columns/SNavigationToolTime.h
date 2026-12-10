@@ -1,10 +1,12 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
 #include "Items/NavigationToolSequence.h"
 #include "NavigationToolDefines.h"
 #include "ScopedTransaction.h"
+#include "SequencerMarkedFrameHelper.h"
 #include "Templates/UniquePtr.h"
 #include "Widgets/Input/NumericTypeInterface.h"
 #include "Widgets/SCompoundWidget.h"
@@ -37,8 +39,11 @@ public:
 		, const TSharedRef<INavigationToolView>& InView
 		, const TSharedRef<SNavigationToolTreeRow>& InRowWidget);
 
-	virtual bool IsReadOnly() const;
-	virtual void SetIsReadOnly(const bool bInIsReadOnly);
+	bool CanEdit() const;
+
+	//~ Begin SWidget
+	virtual void Tick(const FGeometry& InGeometry, const double InCurrentTime, const float InDeltaTime) override;
+	//~ End SWidget
 
 protected:
 	virtual FName GetStyleName() const;
@@ -50,12 +55,20 @@ protected:
 	virtual void OnFrameTimeValueChanged(const double InNewValue);
 	virtual void OnFrameTimeValueCommitted(const double InNewValue, const ETextCommit::Type InCommitType);
 
+	/** Flags the OnValueChanged echo SSpinBox fires after typed and arrow-key commits, then forwards
+	 * to OnFrameTimeValueCommitted, so a commit is not applied twice */
+	void OnSpinBoxValueCommitted(const double InNewValue, const ETextCommit::Type InCommitType);
+
 	virtual void OnBeginSliderMovement();
 	virtual void OnEndSliderMovement(const double InNewValue);
 
 	virtual TSharedPtr<INumericTypeInterface<double>> GetNumericTypeInterface() const;
 
 	virtual double GetDisplayRateDeltaFrameCount() const;
+
+	/** Snaps a spinbox value to the nearest display-rate frame. The trailing-drag filter arms and
+	 * compares with this same snap, which its correctness depends on. */
+	FFrameNumber SnapToDisplayRateFrame(const double InValue) const;
 
 	virtual FText GetTransactionText() const = 0;
 
@@ -69,7 +82,23 @@ protected:
 
 	TUniquePtr<FScopedTransaction> UndoTransaction;
 
-	bool bIsReadOnly = false;
+	/** Captured when a slider drag begins. See FMarkedFrameDragState. */
+	Sequencer::FMarkedFrameDragState DragState;
+
+	/** True when the last slider drag began with the left mouse button held, so the capture-loss net in Tick skips keyboard spins */
+	bool bSliderMovementFromMouseDrag = false;
+
+	/** True between a typed or arrow-key commit and the OnValueChanged echo SSpinBox fires after it,
+	 * so the commit is not applied twice. An aborted press commits with no echo, so
+	 * OnEndSliderMovement clears a stale flag. */
+	bool bIgnoreNextFrameValueChanged = false;
+
+	/** Armed at every slider drag end, because the spinbox can deliver one queued drag-move commit on the
+	 * next tick, which must not apply through the typed path. Valid only through the frame after arming. */
+	TOptional<FFrameNumber> TrailingDragFrameToIgnore;
+
+	/** GFrameCounter value when TrailingDragFrameToIgnore was armed */
+	uint64 TrailingDragFilterArmedFrame = 0;
 };
 
 } // namespace UE::SequenceNavigator

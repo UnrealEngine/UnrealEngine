@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Net/Core/Trace/Reporters/NetTraceReporter.h"
 
@@ -88,6 +89,19 @@ UE_TRACE_EVENT_BEGIN(NetTrace, FrameStatsCounterEvent, NoSync)
 	UE_TRACE_EVENT_FIELD(uint64, Timestamp)
 	UE_TRACE_EVENT_FIELD(uint32, StatsValue)
 	UE_TRACE_EVENT_FIELD(uint32, NameId)
+	UE_TRACE_EVENT_FIELD(uint8, GameInstanceId)
+UE_TRACE_EVENT_END()
+
+// Per-class replication counters, one event per (GameInstance, frame, class)
+UE_TRACE_EVENT_BEGIN(NetTrace, NetTypeStatsEvent, NoSync)
+	UE_TRACE_EVENT_FIELD(uint64, EngineFrameNumber)
+	UE_TRACE_EVENT_FIELD(uint32, NameId)
+	UE_TRACE_EVENT_FIELD(uint32, PollCount)
+	UE_TRACE_EVENT_FIELD(uint32, PollWasteCount)
+	UE_TRACE_EVENT_FIELD(uint32, WriteCount)
+	UE_TRACE_EVENT_FIELD(uint32, WriteWasteCount)
+	UE_TRACE_EVENT_FIELD(uint32, WriteBits)
+	UE_TRACE_EVENT_FIELD(uint32, WriteWasteBits)
 	UE_TRACE_EVENT_FIELD(uint8, GameInstanceId)
 UE_TRACE_EVENT_END()
 
@@ -366,6 +380,20 @@ void FNetTraceReporter::ReportFrameStatsCounter(uint32 GameInstanceId, UE::Net::
 		<< FrameStatsCounterEvent.StatsValue(StatValue)
 		<< FrameStatsCounterEvent.NameId(CounterNameId)
 		<< FrameStatsCounterEvent.GameInstanceId((uint8)GameInstanceId);
+}
+
+void FNetTraceReporter::ReportTypeStats(uint32 GameInstanceId, uint64 EngineFrameNumber, UE::Net::FNetDebugNameId TypeNameId, const FNetTraceTypeStatsCounters& Counters)
+{
+	UE_TRACE_LOG(NetTrace, NetTypeStatsEvent, NetChannel)
+		<< NetTypeStatsEvent.EngineFrameNumber(EngineFrameNumber)
+		<< NetTypeStatsEvent.NameId(TypeNameId)
+		<< NetTypeStatsEvent.PollCount(Counters.PollCount)
+		<< NetTypeStatsEvent.PollWasteCount(Counters.PollWasteCount)
+		<< NetTypeStatsEvent.WriteCount(Counters.WriteCount)
+		<< NetTypeStatsEvent.WriteWasteCount(Counters.WriteWasteCount)
+		<< NetTypeStatsEvent.WriteBits(Counters.WriteBits)
+		<< NetTypeStatsEvent.WriteWasteBits(Counters.WriteWasteBits)
+		<< NetTypeStatsEvent.GameInstanceId((uint8)GameInstanceId);
 }
 
 void FNetTraceReporter::ReportObjectCreated(uint32 GameInstanceId, uint64 NetObjectId, UE::Net::FNetDebugNameId NameId, uint64 TypeIdentifier, uint32 OwnerId)

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -22,7 +23,6 @@ public:
 	ELECTRASAMPLES_API uint32 GetStride() const override;
 	ELECTRASAMPLES_API EMediaTextureSampleFormat GetFormat() const override;
 	ELECTRASAMPLES_API FRHITexture* GetTexture() const override;
-    ELECTRASAMPLES_API IMediaTextureSampleConverter* GetMediaTextureSampleConverter() override;
 
 #if !UE_SERVER
 	ELECTRASAMPLES_API void ShutdownPoolable() override;

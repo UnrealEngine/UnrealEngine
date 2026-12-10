@@ -1,4 +1,5 @@
-// Copyright Epic Games, Inc. All Rights Reserved. 
+// Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 #include "Scene/InterchangeSkeletalMeshActorFactory.h"
 
 #include "InterchangeMeshActorFactoryNode.h"
@@ -97,38 +98,40 @@ void UInterchangeSkeletalMeshActorFactory::SetupObject_GameThread(const FSetupOb
 	{
 		if (USkeletalMeshComponent* SkeletalMeshComponent = SkeletalMeshActor->GetSkeletalMeshComponent())
 		{
-			TArray<FString> TargetNodeUids;
-			Arguments.FactoryNode->GetTargetNodeUids(TargetNodeUids);
-			const UInterchangeSkeletalMeshFactoryNode* SkeletalMeshFactoryNode = TargetNodeUids.IsEmpty() ? nullptr : Cast<UInterchangeSkeletalMeshFactoryNode>(Arguments.NodeContainer->GetFactoryNode(TargetNodeUids[0]));
-			if (SkeletalMeshFactoryNode)
+			if (const UInterchangeMeshActorFactoryNode* MeshActorFactoryNode = Cast<UInterchangeMeshActorFactoryNode>(Arguments.FactoryNode))
 			{
-				FSoftObjectPath ReferenceObject;
-				SkeletalMeshFactoryNode->GetCustomReferenceObject(ReferenceObject);
-				if (USkeletalMesh* SkeletalMesh = Cast<USkeletalMesh>(ReferenceObject.TryLoad()))
+				FString InstancedAssetFactoryNodeUid;
+				if (MeshActorFactoryNode->GetCustomInstancedAssetFactoryNodeUid(InstancedAssetFactoryNodeUid))
 				{
-					SkeletalMeshComponent->SetSkeletalMeshAsset(SkeletalMesh);
-
-					if (const UInterchangeMeshActorFactoryNode* MeshActorFactoryNode = Cast<UInterchangeMeshActorFactoryNode>(Arguments.FactoryNode))
+					const UInterchangeSkeletalMeshFactoryNode* SkeletalMeshFactoryNode = Cast<UInterchangeSkeletalMeshFactoryNode>(Arguments.NodeContainer->GetFactoryNode(InstancedAssetFactoryNodeUid));
+					if (SkeletalMeshFactoryNode)
 					{
-						UE::Interchange::ActorHelper::ApplySlotMaterialDependencies(*Arguments.NodeContainer, *MeshActorFactoryNode, *SkeletalMeshComponent, Cast<UInterchangeMeshActorFactoryNode>(PreviousFactoryNode));
-
-						FString AnimationAssetUidToPlay;
-						if (MeshActorFactoryNode->GetCustomAnimationAssetUidToPlay(AnimationAssetUidToPlay))
+						FSoftObjectPath ReferenceObject;
+						SkeletalMeshFactoryNode->GetCustomReferenceObject(ReferenceObject);
+						if (USkeletalMesh* SkeletalMesh = Cast<USkeletalMesh>(ReferenceObject.TryLoad()))
 						{
-							const FString AnimSequenceFactoryNodeUid = TEXT("\\AnimSequence") + AnimationAssetUidToPlay;
-							if (const UInterchangeAnimSequenceFactoryNode* AnimSequenceFactoryNode = Cast<UInterchangeAnimSequenceFactoryNode>(Arguments.NodeContainer->GetFactoryNode(AnimSequenceFactoryNodeUid)))
+							SkeletalMeshComponent->SetSkeletalMeshAsset(SkeletalMesh);
+
+							UE::Interchange::ActorHelper::ApplySlotMaterialDependencies(*Arguments.NodeContainer, *MeshActorFactoryNode, *SkeletalMeshComponent, Cast<UInterchangeMeshActorFactoryNode>(PreviousFactoryNode));
+
+							FString AnimationAssetUidToPlay;
+							if (MeshActorFactoryNode->GetCustomAnimationAssetUidToPlay(AnimationAssetUidToPlay))
 							{
-								FSoftObjectPath AnimSequenceObject;
-								if (AnimSequenceFactoryNode->GetCustomReferenceObject(AnimSequenceObject))
+								const FString AnimSequenceFactoryNodeUid = TEXT("\\AnimSequence") + AnimationAssetUidToPlay;
+								if (const UInterchangeAnimSequenceFactoryNode* AnimSequenceFactoryNode = Cast<UInterchangeAnimSequenceFactoryNode>(Arguments.NodeContainer->GetFactoryNode(AnimSequenceFactoryNodeUid)))
 								{
-									if (UAnimSequence* AnimSequence = Cast<UAnimSequence>(AnimSequenceObject.TryLoad()))
+									FSoftObjectPath AnimSequenceObject;
+									if (AnimSequenceFactoryNode->GetCustomReferenceObject(AnimSequenceObject))
 									{
-										SkeletalMeshComponent->SetAnimationMode(EAnimationMode::AnimationSingleNode);
-										SkeletalMeshComponent->AnimationData.AnimToPlay = AnimSequence;
-										SkeletalMeshComponent->AnimationData.bSavedLooping = false;
-										SkeletalMeshComponent->AnimationData.bSavedPlaying = false;
-										SkeletalMeshComponent->SetAnimation(AnimSequence);
-										
+										if (UAnimSequence* AnimSequence = Cast<UAnimSequence>(AnimSequenceObject.TryLoad()))
+										{
+											SkeletalMeshComponent->SetAnimationMode(EAnimationMode::AnimationSingleNode);
+											SkeletalMeshComponent->AnimationData.AnimToPlay = AnimSequence;
+											SkeletalMeshComponent->AnimationData.bSavedLooping = false;
+											SkeletalMeshComponent->AnimationData.bSavedPlaying = false;
+											SkeletalMeshComponent->SetAnimation(AnimSequence);
+
+										}
 									}
 								}
 							}

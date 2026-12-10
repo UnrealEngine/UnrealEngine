@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -8,6 +9,74 @@
 
 class FDataValidationContext;
 class UMoverComponent;
+
+/**
+ * A backend tick function paired with the UObject that contains it.
+ * Transient: only valid for as long as the backend keeps the tick function alive. Do not cache.
+ */
+struct FMoverTickFunctionRef
+{
+	FTickFunction* TickFunction = nullptr;
+
+	// Optional tick function that runs before TickFunction as part of the same phase, such as the standalone backend's pre-simulate tick.
+	// The Earlier helpers below apply to it too, so anything ordered before this phase also runs before it.
+	FTickFunction* PrecedingTickFunction = nullptr;
+
+	// Must be the UObject that actually contains TickFunction. Which object it is differs per backend, so prefer the
+	// helpers below over wiring prerequisites up by hand.
+	TObjectPtr<UObject> Owner = nullptr;
+
+	bool IsValid() const
+	{
+		return TickFunction != nullptr && Owner != nullptr;
+	}
+
+	/** Makes LaterTickFunction run AFTER our tick function. Does nothing if this ref is invalid. */
+	void AddLaterTickFunction(FTickFunction& LaterTickFunction) const
+	{
+		if (IsValid())
+		{
+			LaterTickFunction.AddPrerequisite(Owner, *TickFunction);
+		}
+	}
+
+	/** Undoes AddLaterTickFunction. Does nothing if this ref is invalid. */
+	void RemoveLaterTickFunction(FTickFunction& LaterTickFunction) const
+	{
+		if (IsValid())
+		{
+			LaterTickFunction.RemovePrerequisite(Owner, *TickFunction);
+		}
+	}
+
+	/** Makes our tick function, and PrecedingTickFunction if set, run AFTER EarlierTickFunction. Does nothing if this ref is invalid. */
+	void AddEarlierTickFunction(UObject* EarlierTickFunctionOwner, FTickFunction& EarlierTickFunction) const
+	{
+		if (IsValid() && EarlierTickFunctionOwner)
+		{
+			TickFunction->AddPrerequisite(EarlierTickFunctionOwner, EarlierTickFunction);
+
+			if (PrecedingTickFunction)
+			{
+				PrecedingTickFunction->AddPrerequisite(EarlierTickFunctionOwner, EarlierTickFunction);
+			}
+		}
+	}
+
+	/** Undoes AddEarlierTickFunction. Does nothing if this ref is invalid. */
+	void RemoveEarlierTickFunction(UObject* EarlierTickFunctionOwner, FTickFunction& EarlierTickFunction) const
+	{
+		if (IsValid() && EarlierTickFunctionOwner)
+		{
+			TickFunction->RemovePrerequisite(EarlierTickFunctionOwner, EarlierTickFunction);
+
+			if (PrecedingTickFunction)
+			{
+				PrecedingTickFunction->RemovePrerequisite(EarlierTickFunctionOwner, EarlierTickFunction);
+			}
+		}
+	}
+};
 
 /**
  * MoverBackendLiaisonInterface: any object or system wanting to be the driver of Mover actors must implement this. The intent is to act as a
@@ -64,8 +133,15 @@ public:
 	 *  NewSyncState is the sync state at NewBaseTimeStep, i.e., the state the simulation has been restored to. */
 	virtual void OnSimulationRollback(const FMoverSyncState& NewSyncState, const FMoverTimeStep& NewBaseTimeStep, const FMoverTimeStep& PreRollbackTimeStep) {}
 
+	/** Called by component that orchestrates the liaison to indicate that the simulation needs to be reset and reinitialized */
+	virtual void ResetSimulation() {}
+
 #if WITH_EDITOR
 	virtual EDataValidationResult ValidateData(FDataValidationContext& Context, const UMoverComponent& ValidationMoverComp) const { return EDataValidationResult::Valid; }
 #endif // WITH_EDITOR
 
+	// Find a ticking function by tick phase. Each backend implements this to expose its tick functions for dependency setup.
+	// Do not enable/disable the tick function manually: the backend manages that,
+	// and may rely on its tick functions being enabled together.
+	virtual FMoverTickFunctionRef FindTickFunction(EMoverTickPhase MoverTickPhase) { return FMoverTickFunctionRef(); }
 };

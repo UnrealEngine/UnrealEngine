@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -592,6 +593,27 @@ namespace UE::Learning
 
 		/** Make a transform attribute from a location and rotation */
 		UE_API void TransformMake(FFrameAttribute& Out, const FFrameAttribute& Location, const FFrameAttribute& Rotation);
+
+		/**
+		 * Outputs the channel values at the first frame of each range in the input attribute. OutValuesAtRangeStarts has
+		 * shape [TotalRangeNum, ChannelNum] where TotalRangeNum and ChannelNum match those of the input attribute.
+		 */
+		UE_API void ValuesAtRangeStarts(TLearningArrayView<2, float> OutValuesAtRangeStarts, const FFrameAttribute& In);
+
+		/**
+		 * Integrate root-local linear and angular velocity attributes into world-space location and rotation attributes.
+		 * The location and rotation at the first frame of each range are taken from the corresponding entry in InitialLocations 
+		 * and InitialRotations. The LocalLinearVelocity and LocalAngularVelocity attributes are assumed to share the same FrameRangeSet, 
+		 * and InitialLocations and InitialRotations are expected to contain one entry per range in that FrameRangeSet.
+		 */
+		UE_API void IntegrateRootLocationAndRotationFromVelocity(
+			FFrameAttribute& OutLocation,
+			FFrameAttribute& OutRotation,
+			const FFrameAttribute& LocalLinearVelocity,
+			const FFrameAttribute& LocalAngularVelocity,
+			const TArrayView<const FVector> InitialLocations,
+			const TArrayView<const FQuat> InitialRotations,
+			const float DeltaTime);
 
 		/** Computes the transform multiplication of two frame attributes. Both arguments are assumed to have 10 channels. */
 		UE_API void TransformMul(FFrameAttribute& Out, const FFrameAttribute& Lhs, const FFrameAttribute& Rhs);

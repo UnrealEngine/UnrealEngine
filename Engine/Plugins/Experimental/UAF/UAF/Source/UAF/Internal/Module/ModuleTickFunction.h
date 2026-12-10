@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -42,6 +43,9 @@ struct FModuleEventTickFunction : public FTickFunction
 
 	void Initialize(float DeltaTime);
 	void ExecuteBindings_WT(float DeltaTime);
+
+	// Runs the event. DeltaTime is the tick delta, which already includes world time dilation. The frame's first event turns it into
+	// the System's clock delta through the host's IClockProvider, and every event of the frame then uses that.
 	void Run(float DeltaTime);
 	void EndTick(float DeltaTime);
 

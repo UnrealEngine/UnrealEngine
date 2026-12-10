@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Sound/SoundWave.h"
 
@@ -21,9 +22,16 @@
 #include "Interfaces/ITargetPlatform.h"
 #include "Interfaces/ITargetPlatformManagerModule.h"
 #include "Misc/App.h"
+#include "AssetRegistry/AssetData.h"
+#include "AssetRegistry/AssetRegistryHelpers.h"
+#include "AssetRegistry/IAssetRegistry.h"
+#include "Internationalization/PackageLocalizationUtil.h"
 #include "Misc/ConfigCacheIni.h"
+#include "Misc/PackageName.h"
+#include "UObject/SoftObjectPath.h"
 #include "SubtitleManager.h"
 #include "Subtitles/ISubtitlesAndClosedCaptionsModule.h"
+#include "Subtitles/SubtitlesAndClosedCaptionsTypes.h"
 #include "Subtitles/SubtitlesAndClosedCaptionsDelegates.h"
 #include "DerivedDataCacheInterface.h"
 #include "EditorFramework/AssetImportData.h"
@@ -277,7 +285,7 @@ void FSoundWaveData::InitializeDataFromSoundWave(const USoundWave& InWave)
 	bIsSeekable = false; // This is determined by the decoder in CacheRuntimeFormatDependentState.
 	SoundAssetCompressionType = InWave.GetSoundAssetCompressionType();
 	bShouldUseStreamCaching = InWave.ShouldUseStreamCaching();
-	bHasSubtitleAssetUserData = const_cast<USoundWave&>(InWave).HasAssetUserDataOfClass(USubtitleAssetUserData::StaticClass());
+	bHasSubtitleAssetUserData = const_cast<USoundWave&>(InWave).HasAssetUserDataOfClass(USubtitleReferenceAssetUserData::StaticClass());
 
 	// Cache the decoder and any dependent state.
 	const FName FoundFormat = FindRuntimeFormat(InWave);
@@ -789,7 +797,229 @@ bool USoundWave::IsAsyncWorkComplete() const
 
 void USoundWave::PostImport()
 {
+	// A localized Wave is imported independently of its source and doesn't carry the source's subtitle AssetUserData,
+	// which would otherwise silently drop subtitles in non-default cultures. Repair that before caching wave data so the
+	// bHasSubtitleAssetUserData flag (computed in InitializeDataFromSoundWave) reflects the copied reference.
+	CopyLocalizedSubtitleUserDataFromSource();
+
 	GetWorkingSoundWaveData()->InitializeDataFromSoundWave(*this);
+}
+
+namespace
+{
+	// Brings Wave's subtitle reference to a desired state: points its USubtitleReferenceAssetUserData at DesiredAsset
+	// (creating the reference user data if absent), or removes the reference user data entirely when DesiredAsset is null.
+	// Calls Modify() when it changes Wave, but leaves MarkPackageDirty() to the caller. Returns true if Wave was changed.
+	bool ApplySubtitleReference(USoundWave& Wave, USubtitleAsset* DesiredAsset)
+	{
+		USubtitleReferenceAssetUserData* Reference =
+			Cast<USubtitleReferenceAssetUserData>(Wave.GetAssetUserDataOfClass(USubtitleReferenceAssetUserData::StaticClass()));
+
+		if (IsValid(DesiredAsset))
+		{
+			if (Reference && Reference->SubtitleAsset == DesiredAsset)
+			{
+				return false;	// Already references the desired asset.
+			}
+
+			Wave.Modify();
+			if (!Reference)
+			{
+				Reference = NewObject<USubtitleReferenceAssetUserData>(&Wave);
+				Wave.AddAssetUserData(Reference);
+			}
+			Reference->SubtitleAsset = DesiredAsset;
+			return true;
+		}
+
+		// Desired state is "no reference" - drop any existing reference user data.
+		if (!Reference)
+		{
+			return false;
+		}
+
+		Wave.Modify();
+		Wave.RemoveUserDataOfClass(USubtitleReferenceAssetUserData::StaticClass());
+		return true;
+	}
+}
+
+bool USoundWave::CopyLocalizedSubtitleUserDataFromSource()
+{
+	const UPackage* Package = GetPackage();
+	if (!IsValid(Package))
+	{
+		return false;
+	}
+
+	const FString LocalizedPackageName = Package->GetName();
+	if (!FPackageName::IsLocalizedPackage(LocalizedPackageName))
+	{
+		return false;
+	}
+
+	// Respect a subtitle reference the localized Wave already carries (e.g. a deliberate per-culture override).
+	if (HasAssetUserDataOfClass(USubtitleReferenceAssetUserData::StaticClass()))
+	{
+		return false;
+	}
+
+	const FString SourcePackageName = FPackageName::GetSourcePackagePath(LocalizedPackageName);
+	if (SourcePackageName.IsEmpty() || SourcePackageName == LocalizedPackageName)
+	{
+		// No distinct source package to copy from.
+		return false;
+	}
+
+	// The localized Wave shares its object (short) name with the source Wave; only the package path differs.
+	const FString SourceObjectPath = SourcePackageName + TEXT(".") + GetName();
+
+	// Resolve the Subtitle asset the source Wave references. This runs once per imported localized Wave, so during bulk
+	// localized imports we prefer reading the source's SubtitleAssetReference asset-registry tag (emitted by
+	// GetAssetRegistryTags) over synchronously loading the source Wave, which is heavy (it carries bulk audio data). The
+	// tag reflects the source's last-saved state, which is what localized variants are imported against. We still only
+	// need the (small) USubtitleAsset itself; the source Wave is never loaded on this path.
+	USubtitleAsset* SubtitleAsset = nullptr;
+	bool bResolvedFromRegistry = false;
+	if (IAssetRegistry* AssetRegistry = IAssetRegistry::Get())
+	{
+		const FAssetData SourceAssetData = AssetRegistry->GetAssetByObjectPath(FSoftObjectPath(SourceObjectPath));
+		if (SourceAssetData.IsValid())
+		{
+			bResolvedFromRegistry = true;
+
+			FString SubtitleAssetPath;
+			if (SourceAssetData.GetTagValue(USubtitleReferenceAssetUserData::GetSubtitleAssetReferenceTagName(), SubtitleAssetPath) && !SubtitleAssetPath.IsEmpty())
+			{
+				SubtitleAsset = Cast<USubtitleAsset>(FSoftObjectPath(SubtitleAssetPath).TryLoad());
+			}
+			// A valid source with no tag carries no subtitle reference - nothing to copy.
+		}
+	}
+
+	if (!bResolvedFromRegistry)
+	{
+		// The asset registry is unavailable or hasn't catalogued the source Wave yet (e.g. mid-scan). Fall back to loading
+		// the source Wave directly so a registry gap never silently drops subtitles on the localized variant.
+		USoundWave* SourceWave = LoadObject<USoundWave>(nullptr, *SourceObjectPath);
+		if (IsValid(SourceWave) && SourceWave != this)
+		{
+			if (const USubtitleReferenceAssetUserData* SourceUserData =
+					Cast<USubtitleReferenceAssetUserData>(SourceWave->GetAssetUserDataOfClass(USubtitleReferenceAssetUserData::StaticClass())))
+			{
+				SubtitleAsset = SourceUserData->SubtitleAsset;
+			}
+		}
+	}
+
+	if (!IsValid(SubtitleAsset))
+	{
+		// Source has no subtitle reference (or it couldn't be resolved) - nothing to copy.
+		return false;
+	}
+
+	// Give this Wave its own reference user data pointing at the same culture-agnostic USubtitleAsset as the source; the
+	// asset is shared across cultures and localizes through the FText gather pipeline.
+	ApplySubtitleReference(*this, SubtitleAsset);
+	return true;
+}
+
+void USoundWave::PropagateSubtitleReferenceToLocalizedVariants()
+{
+	const UPackage* Package = GetPackage();
+	if (!IsValid(Package))
+	{
+		return;
+	}
+
+	// Only a source (default-culture) Wave propagates outward; a localized variant is a leaf and must not cascade.
+	const FString SourcePackageName = Package->GetName();
+	if (FPackageName::IsLocalizedPackage(SourcePackageName))
+	{
+		return;
+	}
+
+	// The asset every variant should end up referencing. Null means this Wave has no subtitles, in which case the desired
+	// state for each variant is to carry no reference either.
+	const USubtitleReferenceAssetUserData* Reference =
+		Cast<USubtitleReferenceAssetUserData>(GetAssetUserDataOfClass(USubtitleReferenceAssetUserData::StaticClass()));
+	USubtitleAsset* DesiredAsset = Reference ? Reference->SubtitleAsset.Get() : nullptr;
+	const FSoftObjectPath DesiredPath = IsValid(DesiredAsset) ? FSoftObjectPath(DesiredAsset) : FSoftObjectPath();
+
+	// Localized variants that exist on disk (one package per culture that has one).
+	TArray<FString> VariantFilePaths;
+	FPackageLocalizationUtil::GetLocalizedVariantsAbsolutePaths(SourcePackageName, VariantFilePaths);
+
+	IAssetRegistry* AssetRegistry = IAssetRegistry::Get();
+	int32 NumUpdated = 0;
+
+	for (const FString& VariantFilePath : VariantFilePaths)
+	{
+		FString VariantPackageName;
+		if (!FPackageName::TryConvertFilenameToLongPackageName(VariantFilePath, VariantPackageName))
+		{
+			continue;
+		}
+
+		// The variant shares this Wave's object (short) name; only the package path differs.
+		const FString VariantObjectPath = VariantPackageName + TEXT(".") + GetName();
+
+		// Skip variants already in sync without loading them. An already-resident variant is authoritative (covers any
+		// unsaved edits); otherwise the last-saved reference is read from the asset-registry tag and resolved through
+		// redirectors (the tag is only refreshed on save, so it can lag a moved/renamed USubtitleAsset).
+		USoundWave* Variant = FindObject<USoundWave>(nullptr, *VariantObjectPath);
+		if (Variant)
+		{
+			const USubtitleReferenceAssetUserData* VariantReference =
+				Cast<USubtitleReferenceAssetUserData>(Variant->GetAssetUserDataOfClass(USubtitleReferenceAssetUserData::StaticClass()));
+			const USubtitleAsset* VariantAsset = VariantReference ? VariantReference->SubtitleAsset.Get() : nullptr;
+			const FSoftObjectPath VariantPath = IsValid(VariantAsset) ? FSoftObjectPath(VariantAsset) : FSoftObjectPath();
+			if (VariantPath == DesiredPath)
+			{
+				continue;
+			}
+		}
+		else if (AssetRegistry)
+		{
+			const FAssetData VariantAssetData = AssetRegistry->GetAssetByObjectPath(FSoftObjectPath(VariantObjectPath));
+			if (VariantAssetData.IsValid())
+			{
+				FString VariantTagPath;
+				VariantAssetData.GetTagValue(USubtitleReferenceAssetUserData::GetSubtitleAssetReferenceTagName(), VariantTagPath);
+
+				FSoftObjectPath VariantPath(VariantTagPath);
+				if (!VariantPath.IsNull())
+				{
+					UAssetRegistryHelpers::FixupRedirectedAssetPath(VariantPath);
+				}
+				if (VariantPath == DesiredPath)
+				{
+					continue;
+				}
+			}
+		}
+
+		// Out of sync - load it (if not already resident) and bring it to the desired state.
+		if (!Variant)
+		{
+			Variant = LoadObject<USoundWave>(nullptr, *VariantObjectPath);
+		}
+		if (!IsValid(Variant) || Variant == this)
+		{
+			continue;
+		}
+
+		if (ApplySubtitleReference(*Variant, DesiredAsset))
+		{
+			Variant->MarkPackageDirty();
+			++NumUpdated;
+		}
+	}
+
+	if (NumUpdated > 0)
+	{
+		UE_LOG(LogAudio, Display, TEXT("Propagated subtitle reference from source SoundWave '%s' to %d localized variant(s)."), *SourcePackageName, NumUpdated);
+	}
 }
 
 bool USoundWave::RescheduleAsyncTask(FQueuedThreadPool* InThreadPool, EQueuedWorkPriority InPriority)
@@ -1231,6 +1461,20 @@ void USoundWave::GetAssetRegistryTags(FAssetRegistryTagsContext Context) const
 		Context.AddTag( FAssetRegistryTag(SourceFileTagName(), AssetImportData->GetSourceData().ToJson(), FAssetRegistryTag::TT_Hidden) );
 	}
 #endif
+
+	// Mirror the referenced Subtitle asset's path into a registry tag so editor tooling (notably the localization
+	// validator) can compare a localized Wave's subtitle reference against its source without loading either Wave.
+	// The reference still lives authoritatively in USubtitleReferenceAssetUserData; this is just a derived mirror,
+	// regenerated on every save. GetAssetUserDataOfClass is non-const, hence the const_cast (see InitializeDataFromSoundWave).
+	const USubtitleReferenceAssetUserData* SubtitleReference = Cast<USubtitleReferenceAssetUserData>(
+		const_cast<USoundWave*>(this)->GetAssetUserDataOfClass(USubtitleReferenceAssetUserData::StaticClass()));
+	if (SubtitleReference && IsValid(SubtitleReference->SubtitleAsset))
+	{
+		Context.AddTag(FAssetRegistryTag(
+			USubtitleReferenceAssetUserData::GetSubtitleAssetReferenceTagName(),
+			SubtitleReference->SubtitleAsset->GetPathName(),
+			FAssetRegistryTag::TT_Hidden));
+	}
 }
 
 
@@ -1660,6 +1904,19 @@ const TSharedRef<FSoundWaveData>& USoundWave::GetWorkingSoundWaveData() const
 	return Proxy->PublishedSoundWaveData;
 #endif // #if UE_USOUNDWAVE_HOT_RELOADING_ENABLED
 }
+
+#if UE_USOUNDWAVE_HOT_RELOADING_ENABLED
+void USoundWave::SetWorkingSoundWaveData(TSharedRef<FSoundWaveData> InNewData)
+{
+#if WITH_EDITORONLY_DATA
+	// Once swapped out, the outgoing data's cache task is invisible to IsCompiling() and to
+	// BeginDestroy, but the published proxy can keep it running past this wave's destruction,
+	// reading RawData and RawDataCriticalSection after they are gone.
+	WorkingSoundWaveData->RunningPlatformData.FinishCache();
+#endif // WITH_EDITORONLY_DATA
+	WorkingSoundWaveData = MoveTemp(InNewData);
+}
+#endif // #if UE_USOUNDWAVE_HOT_RELOADING_ENABLED
 
 float USoundWave::GetSubtitlePriority() const
 {
@@ -2181,7 +2438,7 @@ void USoundWave::InvalidateCompressedData(bool bFreeResources, bool bRebuildStre
 	
 	// make a new copy of working data so we don't affect the published object
 #if UE_USOUNDWAVE_HOT_RELOADING_ENABLED
-	WorkingSoundWaveData = MakeShared<FSoundWaveData>(*this);
+	SetWorkingSoundWaveData(MakeShared<FSoundWaveData>(*this));
 	Proxy->Publish(WorkingSoundWaveData);
 #endif // #if UE_USOUNDWAVE_HOT_RELOADING_ENABLED
 
@@ -2283,6 +2540,23 @@ bool USoundWave::HasStreamingChunks() const
 	const bool bIsForceInline = (GetLoadingBehavior(false /* bCheckSoundClasses */) == ESoundWaveLoadingBehavior::ForceInline);
 	const bool bHasChunks = (GetWorkingSoundWaveData()->RunningPlatformData.GetNumChunks() > 0);
 	return !bIsForceInline && bHasChunks;
+}
+
+void USoundWave::BeginGetCompressedDataForActivePlatforms()
+{
+	ITargetPlatformManagerModule* TPM = GetTargetPlatformManager();
+	if (TPM)
+	{
+		const TArray<ITargetPlatform*>& Platforms = TPM->GetActiveTargetPlatforms();
+
+		for (const ITargetPlatform* Platform : Platforms)
+		{
+			if (Platform->AllowAudioVisualData())
+			{
+				BeginGetCompressedData(Platform->GetWaveFormat(this), FPlatformCompressionUtilities::GetCookOverrides(*Platform->IniPlatformName()), Platform);
+			}
+		}
+	}
 }
 
 void USoundWave::PostLoad()
@@ -2437,14 +2711,29 @@ void USoundWave::PostLoad()
 	// Don't anticipate use of compressed data for streamed sound. The CachePlatformData call will request it on demand instead.
 	if (TPM && bShouldLoadCompressedData && !IsStreaming(nullptr))
 	{
-		const TArray<ITargetPlatform*>& Platforms = TPM->GetActiveTargetPlatforms();
-
-		for (const ITargetPlatform* Platform : Platforms)
+#if WITH_EDITORONLY_DATA
+		if (!IsRawPayloadIdReady())
 		{
-			if (Platform->AllowAudioVisualData())
-			{
-				BeginGetCompressedData(Platform->GetWaveFormat(this), FPlatformCompressionUtilities::GetCookOverrides(*Platform->IniPlatformName()), Platform);
-			}
+			// The compressed-audio derived data keys include the hash of the raw-audio payload;
+			// computing them must not load the payload on this thread. Re-enter once the asynchronous
+			// payload id resolve has completed.
+			UE::Tasks::Launch(UE_SOURCE_LOCATION,
+				[WeakThis = MakeWeakObjectPtr(this)]
+				{
+					AsyncTask(ENamedThreads::GameThread, [WeakThis]
+					{
+						if (USoundWave* Wave = WeakThis.Get())
+						{
+							Wave->BeginGetCompressedDataForActivePlatforms();
+						}
+					});
+				},
+				UE::Tasks::Prerequisites(RawPayloadIdResolveTask));
+		}
+		else
+#endif // WITH_EDITORONLY_DATA
+		{
+			BeginGetCompressedDataForActivePlatforms();
 		}
 	}
 
@@ -2552,6 +2841,31 @@ void USoundWave::BeginDestroy()
 {
 	Super::BeginDestroy();
 
+#if WITH_EDITORONLY_DATA
+	// The payload id resolve reads this wave's bulkdata and must complete before the wave is
+	// destroyed. Copy the handle under the lock that guards its assignment, and wait outside it.
+	{
+		UE::Tasks::FTask ResolveTask;
+		{
+			FScopeLock ResolveLock(&RawDataCriticalSection);
+			ResolveTask = RawPayloadIdResolveTask;
+		}
+		if (ResolveTask.IsValid())
+		{
+			ResolveTask.Wait();
+		}
+	}
+
+	// The streamed audio cache (CachePlatformData's async task) also reads this wave's bulkdata, through a
+	// compressed audio DDC request that only its Finalize waits for, so the request can outlive the task. The
+	// cache lives in the shared FSoundWaveData, which can outlive this wave, so finish it here, before the
+	// bulkdata and its critical section are destroyed (by GC, or by an import that recreates the wave in place).
+	if (GetWorkingSoundWaveData()->RunningPlatformData.IsCompiling())
+	{
+		GetWorkingSoundWaveData()->RunningPlatformData.FinishCache();
+	}
+#endif
+
 	{
 		UE::TUniqueLock Lock(SourcesPlayingCs);
 		int32 CurrNumSourcesPlaying = SourcesPlaying.Num();
@@ -2657,12 +2971,22 @@ bool USoundWave::InitAudioResource(FName Format)
 
 #else
 			InitAudioResource(*Bulk);
-			check(GetWorkingSoundWaveData()->ResourceSize > 0);
+			// A zero resource size is valid if the load failed (flagged via SetError above); the assert only
+			// catches an unexpected no-data bug, and is compiled out in Test/Shipping.
+			check(GetWorkingSoundWaveData()->ResourceSize > 0 || HasError());
 #endif
 		}
 		else
 		{
 			UE_LOGF(LogAudio, Warning, "Soundwave: %ls doesn't have compressed data! Format = %ls", *GetName(), *WriteToString<64>(Format));
+#if !WITH_EDITOR
+			// A wave whose source didn't parse cooks with no audio. Flag it so playback rejects it, rather than the proxy's assert
+			// treating it as a no-data bug. Servers and templates never hold compressed data, so they're left alone.
+			if (!IsTemplate() && !IsRunningDedicatedServer())
+			{
+				SetError(TEXT("No compressed data for this format"));
+			}
+#endif
 		}
 	}
 
@@ -3270,7 +3594,21 @@ void USoundWave::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEv
 
 	MaxDistance = ComputeMaxDistance();
 
-	// Source buses and procedural sources do not have sample data and should 
+	// A subtitle reference lives in this Wave's AssetUserData. When a source (default-culture) Wave's reference is edited,
+	// push the change out to its localized variants so they don't silently drift - the inverse of the import-time copy in
+	// CopyLocalizedSubtitleUserDataFromSource. Gating on the AssetUserData member catches setting, clearing, and add/remove
+	// of the reference user data; PropagateSubtitleReferenceToLocalizedVariants skips in-sync variants without loading, so
+	// an unrelated AssetUserData edit stays cheap. Done before the audio-specific early-outs below so it isn't skipped for
+	// source-bus/procedural Waves.
+	if (!HasAnyFlags(RF_ClassDefaultObject)
+		&& !GIsTransacting	// On undo/redo the variants revert via the same transaction; re-propagating would fight that.
+		&& (PropertyChangedEvent.ChangeType & EPropertyChangeType::Interactive) == 0
+		&& PropertyChangedEvent.GetMemberPropertyName() == GET_MEMBER_NAME_CHECKED(USoundBase, AssetUserData))
+	{
+		PropagateSubtitleReferenceToLocalizedVariants();
+	}
+
+	// Source buses and procedural sources do not have sample data and should
 	// avoid going through creation of streaming compressed data.
 	const bool bHasSampleData = !(bIsSourceBus || bProcedural);
 	if (!bHasSampleData)
@@ -3307,7 +3645,6 @@ void USoundWave::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEv
 	static const FName InlinedAudioInSecondsFName = GET_MEMBER_NAME_CHECKED(USoundWave, SizeOfFirstAudioChunkInSeconds);
 	static const FName CloudStreamingFName = GET_MEMBER_NAME_CHECKED(USoundWave, bEnableCloudStreaming);
 	static const FName CloudStreamingPlatformSettingsFName = GET_MEMBER_NAME_CHECKED(USoundWave, PlatformSettings);
-	static const FName AssetUserDataFName = GET_MEMBER_NAME_CHECKED(USoundWave, AssetUserData);
 
 	if (FProperty* PropertyThatChanged = PropertyChangedEvent.Property)
 	{
@@ -3318,34 +3655,15 @@ void USoundWave::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEv
 		{
 			UpdateTransformations();
 		}
-		else if (Name == AssetUserDataFName && !AssetUserData.IsEmpty())
-		{
-			// If a new Subtitle asset user datum was added, default its duration to the length of the SoundWave it was added to.
-			// Look at the last item because a new user data added in the editor will always go at the end of the array- earlier data will have already had this operation applied.
+		// Note: subtitle data is no longer embedded inline as AssetUserData (it lives in a referenced USubtitleAsset),
+		// so the legacy "default a newly-added subtitle's Duration to the Wave length" behavior no longer applies here.
 
-			TObjectPtr<UAssetUserData>& LastModifiedUserData = AssetUserData.Last();
-			if (IsValid(LastModifiedUserData))
-			{
-				USubtitleAssetUserData* UserDataAsSubtitle = Cast<USubtitleAssetUserData>(LastModifiedUserData.Get() );
-				if (IsValid(UserDataAsSubtitle) && !UserDataAsSubtitle->Subtitles.IsEmpty())
-				{
-					FSubtitleAssetData& Subtitle = UserDataAsSubtitle->Subtitles.Last();
-					if(Subtitle.Duration == SubtitleDefaultDuration && Subtitle.Text.IsEmpty())
-					{
-						// If the sound is looping indefinitely, the subtitle duration will default to the length of the first loop.
-						// It is still editable by the user after this default is set.
-						Subtitle.Duration = Duration;
-					}
-				}
-			}
-		}
-	
 		// Prevent constant re-compression of SoundWave while properties are being changed interactively
 		if (PropertyChangedEvent.ChangeType != EPropertyChangeType::Interactive)
 		{
 		#if UE_USOUNDWAVE_HOT_RELOADING_ENABLED
 			// Avoid modifying FSoundWaveProxy that is still in use by outside systems. 
-			WorkingSoundWaveData = MakeShared<FSoundWaveData>();
+			SetWorkingSoundWaveData(MakeShared<FSoundWaveData>());
 		#endif // #if UE_USOUNDWAVE_HOT_RELOADING_ENABLED
 			bool bSoundWaveDataNeedsInitialization = true;
 
@@ -4444,7 +4762,7 @@ void USoundWave::OverrideWaveData(int32 InNumChannels, int32 InNumFrames, int32 
 	if (InNumChannels != GetWorkingSoundWaveData()->NumChannels || InNumFrames != GetWorkingSoundWaveData()->NumFrames || InSampleRate != GetWorkingSoundWaveData()->SampleRate)
 	{
 		// Replace our SoundWaveData with one with the bare minimum information needed to use it for playback.
-		WorkingSoundWaveData = MakeShared<FSoundWaveData>(); // note: at this point OldSoundWaveData is an invalid reference
+		SetWorkingSoundWaveData(MakeShared<FSoundWaveData>()); // note: at this point OldSoundWaveData is an invalid reference
 		GetWorkingSoundWaveData()->NumChannels = InNumChannels;
 		GetWorkingSoundWaveData()->NumFrames = InNumFrames;
 		GetWorkingSoundWaveData()->SampleRate = InSampleRate;
@@ -5253,11 +5571,11 @@ void FSoundWaveProxy::InitializeFromWave(USoundWave& InWave)
 		UE_LOG(LogAudio, Warning, TEXT("FSoundWaveProxy failed to InitAudioResource: %s, format %s"), *InWave.GetName(), *WriteToString<64>(InWave.GetRuntimeFormat()));
 	}
 
-	// We must either be able to stream data, or have the data already.
-	
 	bool bHasResourceData = InWave.GetResourceSize() > 0;
 
-	check(bIsStreaming || bHasResourceData);
+	// No resource data on a non-streaming wave means the load failed (flagged via SetError) or an
+	// unexpected no-data bug; the assert catches the latter and is compiled out in Test/Shipping.
+	check(bIsStreaming || bHasResourceData || InWave.HasError());
 	if (!bIsStreaming && !bHasResourceData)
 	{
 		UE_LOGF(LogAudio, Warning, "FSoundWaveProxy doesn't have audio data! bIsStreaming = %d, bHasResourceData = %d, Sound = %ls", bIsStreaming, bHasResourceData, *InWave.GetName());
@@ -5655,7 +5973,8 @@ TFuture<FSharedBuffer> USoundWave::FEditorAudioBulkData::GetPayload(const EPaylo
 	{
 		if (!WaveInfo.ReadWaveInfo((const uint8*)MutablePayload.GetData(), MutablePayload.GetSize())) 
 		{
-			UE_LOGF(LogAudio, Error, "Sound wave payload in asset %ls failed to parse as a wave!", *SoundWave->GetName());
+			// The cook falls back to no audio for this wave.
+			UE_LOGF(LogAudio, Warning, "Sound wave payload in asset %ls failed to parse as a wave! The sound will be silent.", *SoundWave->GetName());
 		}
 		else if (*WaveInfo.pFormatTag == FWaveModInfo::WAVE_INFO_FORMAT_OODLE_WAVE)
 		{

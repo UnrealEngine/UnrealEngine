@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "ControlRigEditorCommands.h"
 
@@ -16,6 +17,8 @@ void FControlRigEditorCommands::RegisterCommands()
 	UI_COMMAND(RequestDirectManipulationPosition, "Request Direct Manipulation for Position", "Request per node direct manipulation on a position", EUserInterfaceActionType::Button, FInputChord(EKeys::W));
 	UI_COMMAND(RequestDirectManipulationRotation, "Request Direct Manipulation for Rotation", "Request per node direct manipulation on a rotation", EUserInterfaceActionType::Button, FInputChord(EKeys::E));
 	UI_COMMAND(RequestDirectManipulationScale, "Request Direct Manipulation for Scale", "Request per node direct manipulation on a scale", EUserInterfaceActionType::Button, FInputChord(EKeys::R));
+	UI_COMMAND(CycleDirectManipulationTargetNext, "Cycle Direct Manipulation Target (Next)", "Cycle to the next direct manipulation target on the selected node", EUserInterfaceActionType::Button, FInputChord(EModifierKey::Alt, EKeys::Tilde));
+	UI_COMMAND(CycleDirectManipulationTargetPrev, "Cycle Direct Manipulation Target (Previous)", "Cycle to the previous direct manipulation target on the selected node", EUserInterfaceActionType::Button, FInputChord(EModifierKey::Control, EKeys::Tilde));
 	UI_COMMAND(ToggleControlVisibility, "Controls", "Toggles the visibility of the controls.", EUserInterfaceActionType::ToggleButton, FInputChord(EKeys::T));
 	UI_COMMAND(ToggleControlsAsOverlay, "Controls as Overlay", "If checked controls will be rendered on top of other controls.", EUserInterfaceActionType::ToggleButton, FInputChord(EKeys::U));
 	UI_COMMAND(ToggleDrawNulls, "Nulls", "If checked all nulls are drawn as axes.", EUserInterfaceActionType::ToggleButton, FInputChord(EKeys::G));

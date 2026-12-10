@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "ConnectionDrawingPolicy.h"
 #include "SGraphPanel.h"
@@ -818,6 +819,24 @@ void FConnectionDrawingPolicy::ApplyHoverDeemphasis(UEdGraphPin* OutputPin, UEdG
 	else
 	{
 		WireColor = FMath::Lerp<FLinearColor>(WireColor, DarkenedColor, HoverDeemphasisDarkFraction * TimeFraction);
+	}
+}
+
+void FConnectionDrawingPolicy::ApplyWireThicknessFromColorAlpha(/*inout*/ FConnectionParams& Params, bool bOverrideEnable) const
+{
+	if ((Settings && Settings->bUsePinColorAlphaAsWireThickness) || bOverrideEnable)
+	{
+		// Use the authored pin-color alpha as a thickness multiplier (1.0 is a no-op), then reset the alpha so
+		// the runtime opacity effects (hover deemphasis, slice fade, faded connections) work as before.
+		// Clamp at 10 (roughly the size of a pin).
+		Params.WireThickness *= FMath::Min(Params.WireColor.A, 10.0f);
+		Params.WireColor.A = 1.0f;
+	}
+	else
+	{
+		// Clamp values above alpha 1.0, which are presumed to represent thickness, and don't make sense as opacity.
+		// Handles the case of shared pin color settings, where not all editors enable the wire thickness feature.
+		Params.WireColor.A = FMath::Min(Params.WireColor.A, 1.0f);
 	}
 }
 

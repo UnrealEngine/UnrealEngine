@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -44,6 +45,9 @@ struct UE_API FGroupSubMeshes
 	/** Returns the array of generated sub skeletal meshes. */
 	const TArray<TObjectPtr<USkeletalMesh>>& GetSubSkeletalMeshes() const;
 	
+	/** Returns the array of group labels. */
+	const TArray<FName>& GetGroupLabels() const;
+	
 	/** Returns the map from polygroup ID to index into GetSubSkeletalMeshes(). */
 	const TMap<int32, int32>& GetGroupIdToSubMesh() const;
 	
@@ -56,6 +60,10 @@ private:
 	/** Maps each polygroup ID to the corresponding index in SubSkeletalMeshes. */
 	UPROPERTY()
 	TMap<int32, int32> GroupIdToSubMesh;
+	
+	/** Group labels. */
+	UPROPERTY()
+	TArray<FName> GroupsLabels;
 };
 
 /**
@@ -118,11 +126,10 @@ namespace UE::DMC
 	/**
 	 * Fetches or builds the FGroupSubMeshes for the given (mesh, layer) pair.
 	 * @param InSkeletalMesh  Source skeletal mesh.
-	 * @param Mesh            Dynamic mesh representation used for splitting.
 	 * @param LayerName       Triangle label layer that encodes polygroup IDs.
 	 * @return Reference to the cached (or freshly built) group sub-meshes.
 	 */
-	UE_API const FGroupSubMeshes& GetSubMeshes(USkeletalMesh* InSkeletalMesh, const Geometry::FDynamicMesh3* Mesh, const FName LayerName);
+	UE_API const FGroupSubMeshes& GetSubMeshes(USkeletalMesh* InSkeletalMesh, const FName LayerName);
 	
 	/** Returns the vertex attribute name used to map sub-mesh vertices back to the source mesh. */
 	UE_API const FName& GetSubToSourceAttrName();
@@ -135,6 +142,9 @@ namespace UE::DMC
 	
 	/** Lazy-loads and returns the DMC deformer or nullptr on failure. */
 	UE_API UOptimusDeformer* GetDeformer();
+
+	/** Logs a warning and also shows it as an editor notification, since the output log alone is easy to miss. */
+	UE_API void NotifyWarning(const FText& InNotification);
 }
 	
 #undef UE_API

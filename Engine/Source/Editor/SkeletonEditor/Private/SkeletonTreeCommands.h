@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -93,8 +94,8 @@ public:
 	/** Hide all sockets */
 	TSharedPtr< FUICommandInfo > HideSockets;
 
-	/** Copy bone names */
-	TSharedPtr< FUICommandInfo > CopyBoneNames;
+	/** Copy selected bone references */
+	TSharedPtr< FUICommandInfo > CopyBoneReferences;
 
 	/** Reset selected bones transforms */
 	TSharedPtr< FUICommandInfo > ResetBoneTransforms;

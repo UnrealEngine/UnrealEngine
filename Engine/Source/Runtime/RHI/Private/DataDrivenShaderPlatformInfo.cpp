@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "DataDrivenShaderPlatformInfo.h"
 #include "Misc/ConfigCacheIni.h"
@@ -144,6 +145,33 @@ static inline uint32 GetSectionStaticShaderBindingLayoutSupport(const FConfigSec
 	return OriginalValue;
 }
 
+static inline uint32 GetSectionMobileShadingPath(const FConfigSection& Section, FName Key, uint32 OriginalValue)
+{
+	const FConfigValue* ConfigValue = Section.Find(Key);
+	if (ConfigValue != nullptr)
+	{
+		const FString& Value = ConfigValue->GetValue();
+		if (Value == TEXT("Forward"))
+		{
+			return uint32(EShaderPlatformMobileShadingPath::Forward);
+		}
+		else if (Value == TEXT("Deferred"))
+		{
+			return uint32(EShaderPlatformMobileShadingPath::Deferred);
+		}
+		else if (Value == TEXT("ProjectSetting"))
+		{
+			return uint32(EShaderPlatformMobileShadingPath::ProjectSetting);
+		}
+		else
+		{
+			checkf(false, TEXT("Unknown MobileShadingPath value \"%s\" for %s (Forward, Deferred or ProjectSetting)"), *Value, *Key.ToString());
+		}
+	}
+
+	return OriginalValue;
+}
+
 void FGenericDataDrivenShaderPlatformInfo::SetDefaultValues()
 {
 	MaxFeatureLevel = ERHIFeatureLevel::Num;
@@ -158,6 +186,7 @@ void FGenericDataDrivenShaderPlatformInfo::SetDefaultValues()
 	bSupportsTypedBufferSRVs = true;
 	bSupportsManualVertexFetch = true;
 	bSupportsVolumeTextureAtomics = true;
+	bSupportsTextureAtomics = true;
 	bSupportsClipDistance = true;
 	bSupportsShaderPipelines = true;
 	MaxSamplers = 16;
@@ -246,7 +275,6 @@ void FGenericDataDrivenShaderPlatformInfo::ParseDataDrivenShaderInfo(const FConf
 	GET_SECTION_BOOL_HELPER(bSupportsPathTracing);
 	GET_SECTION_BOOL_HELPER(bSupportsShaderExecutionReordering);
 	GET_SECTION_BOOL_HELPER(bSupportsUnrestrictedHalfFloatBuffers)
-	GET_SECTION_BOOL_HELPER(bSupportsGPUScene);
 	GET_SECTION_BOOL_HELPER(bSupportsPrimitiveShaders);
 	GET_SECTION_BOOL_HELPER(bSupportsUInt64ImageAtomics);
 	GET_SECTION_BOOL_HELPER(bRequiresVendorExtensionsForAtomics);
@@ -261,6 +289,7 @@ void FGenericDataDrivenShaderPlatformInfo::ParseDataDrivenShaderInfo(const FConf
 	GET_SECTION_BOOL_HELPER(bSupportsWavePermute);
 	GET_SECTION_INT_HELPER(MinimumWaveSize);
 	GET_SECTION_INT_HELPER(MaximumWaveSize);
+	GET_SECTION_INT_HELPER(ThreadGroupSizeMode);
 	GET_SECTION_BOOL_HELPER(bRequiresExplicit128bitRT);
 	GET_SECTION_BOOL_HELPER(bSupportsGen5TemporalAA);
 	GET_SECTION_BOOL_HELPER(bTargetsTiledGPU);
@@ -303,6 +332,9 @@ void FGenericDataDrivenShaderPlatformInfo::ParseDataDrivenShaderInfo(const FConf
 	GET_SECTION_BOOL_HELPER(bSupportsDescriptorRange);
 	GET_SECTION_STATIC_SHADER_BINDING_LAYOUT_SUPPORT_HELPER(StaticShaderBindingLayoutSupport);
 	GET_SECTION_BOOL_HELPER(bSupportsVolumeTextureAtomics);
+	// Read without adding it to the shader properties string, so the shader keys of every platform stay as they are; the
+	// shaders that depend on it (the quad overdraw debug views) put it in their compile environment
+	Info.bSupportsTextureAtomics = GetSectionBool(Section, "bSupportsTextureAtomics", Info.bSupportsTextureAtomics);
 	GET_SECTION_BOOL_HELPER(bSupportsROV);
 	GET_SECTION_BOOL_HELPER(bSupportsOIT);
 	GET_SECTION_SUPPORT_HELPER(bSupportsRealTypes);
@@ -324,6 +356,9 @@ void FGenericDataDrivenShaderPlatformInfo::ParseDataDrivenShaderInfo(const FConf
 	GET_SECTION_BOOL_HELPER(bSupportsDLSSShaders);
 	GET_SECTION_BOOL_HELPER(bSupportsAdaptiveGBuffer);
 	GET_SECTION_BOOL_HELPER(bSupportsSpecializationConstants);
+	// Read without adding it to the shader properties string, so the shader keys of every platform stay as they are; the
+	// shading path is in the shader keys already (IsMobileDeferredShadingEnabled)
+	Info.MobileShadingPath = GetSectionMobileShadingPath(Section, "MobileShadingPath", Info.MobileShadingPath);
 #undef GET_SECTION_BOOL_HELPER
 #undef GET_SECTION_INT_HELPER
 #undef GET_SECTION_SUPPORT_HELPER
@@ -368,6 +403,12 @@ void FGenericDataDrivenShaderPlatformInfo::Initialize()
 
 		FDataDrivenPlatformInfoRegistry::LoadDataDrivenIniFile(Index, IniFile, PlatformName);
 
+#if DDPI_HAS_EXTENDED_PLATFORMINFO_DATA
+		const bool bIsEnabled = FDataDrivenPlatformInfoRegistry::GetPlatformInfo(PlatformName).bEnabledForUse;
+#else
+		const bool bIsEnabled = true;
+#endif
+
 		// now walk over the file, looking for ShaderPlatformInfo sections
 		for (const TPair<FString, FConfigSection>& Section : AsConst(IniFile))
 		{
@@ -380,11 +421,6 @@ void FGenericDataDrivenShaderPlatformInfo::Initialize()
 				const EShaderPlatform ShaderPlatform = ParseShaderPlatform(*SectionName.Mid(15));
 				if (ShaderPlatform == SP_NumPlatforms)
 				{
-#if DDPI_HAS_EXTENDED_PLATFORMINFO_DATA
-					const bool bIsEnabled = FDataDrivenPlatformInfoRegistry::GetPlatformInfo(PlatformName).bEnabledForUse;
-#else
-					const bool bIsEnabled = true;
-#endif
 					UE_CLOGF(bIsEnabled, LogRHI, Warning, "Found an unknown shader platform %ls in a DataDriven ini file", *SectionName.Mid(15));
 					continue;
 				}
@@ -447,20 +483,33 @@ void FGenericDataDrivenShaderPlatformInfo::Initialize()
 				const FString& SectionName = Section.Key;
 				const FConfigSection& SectionSettings = Section.Value;
 
-				// get enum value for the string name
-				const EShaderPlatform ShaderPlatform = EShaderPlatform(CustomShaderPlatform++);
-				FGenericDataDrivenShaderPlatformInfo& Info = Infos[ShaderPlatform];
-
+				EShaderPlatform ParentShaderPlatform = SP_NumPlatforms;
 				const FString ParentShaderPlatformName = GetSectionString(SectionSettings, "ParentShaderPlatform");
 				if (!ParentShaderPlatformName.IsEmpty())
 				{
-					const EShaderPlatform ParentShaderPlatform = ParseShaderPlatform(*ParentShaderPlatformName);
-					
-					if (IsValid(ParentShaderPlatform))
+					ParentShaderPlatform = ParseShaderPlatform(*ParentShaderPlatformName);
+
+					// Targets without developer tools don't know console shader platforms, so skip previews built on them.
+					// Previews without a parent are never skipped.
+					if (ParentShaderPlatform >= SP_NumPlatforms || !IsValid(ParentShaderPlatform))
 					{
-						const FGenericDataDrivenShaderPlatformInfo& ParentInfo = Infos[ParentShaderPlatform];
-						Info = ParentInfo;
+						UE_CLOGF(bIsEnabled, LogRHI, Warning, "Skipping preview shader platform %ls, its parent shader platform %ls is unknown", *SectionName.Mid(22), *ParentShaderPlatformName);
+						continue;
 					}
+				}
+
+				const EShaderPlatform ShaderPlatform = EShaderPlatform(CustomShaderPlatform++);
+				FGenericDataDrivenShaderPlatformInfo& Info = Infos[ShaderPlatform];
+
+				if (ParentShaderPlatform != SP_NumPlatforms)
+				{
+					Info = Infos[ParentShaderPlatform];
+				}
+
+				// Standalone previews use the config platform that defines them.
+				if (Info.PlatformName.IsNone())
+				{
+					Info.PlatformName = FName(*PlatformName);
 				}
 
 				Info.Name = *SectionName.Mid(22);
@@ -575,8 +624,8 @@ void FGenericDataDrivenShaderPlatformInfo::UpdatePreviewPlatforms()
 
 				// Settings that need to match the runtime
 				PREVIEW_USE_RUNTIME_VALUE(bSupportsSpecializationConstants);
-				PREVIEW_USE_RUNTIME_VALUE(bSupportsGPUScene);
 				PREVIEW_USE_RUNTIME_VALUE(MaxMeshShaderThreadGroupSize);
+				PREVIEW_USE_RUNTIME_VALUE(ThreadGroupSizeMode);
 				PREVIEW_USE_RUNTIME_VALUE(bSupportsSceneDataCompressedTransforms);
 				PREVIEW_USE_RUNTIME_VALUE(bSupportsVertexShaderSRVs);
 				PREVIEW_USE_RUNTIME_VALUE(bSupportsVertexShaderUAVs);

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Editor/ControlRigEditorMode.h"
 #if WITH_RIGVMLEGACYEDITOR
@@ -43,6 +44,7 @@ FControlRigLegacyEditorMode::FControlRigLegacyEditorMode(const TSharedRef<FContr
 
  	FPersonaViewportArgs ViewportArgs(InControlRigEditor->GetPersonaToolkit()->GetPreviewScene());
  	ViewportArgs.BlueprintEditor = InControlRigEditor;
+	ViewportArgs.ContextName = "ControlRigEditor.Viewport";
  	ViewportArgs.bShowStats = false;
 	ViewportArgs.bShowPlaySpeedMenu = false;
 	ViewportArgs.bShowTimeline = true;
@@ -275,6 +277,7 @@ FControlRigEditorMode::FControlRigEditorMode(const TSharedRef<FControlRigEditor>
 
  	FPersonaViewportArgs ViewportArgs(InControlRigEditor->GetPersonaToolkit()->GetPreviewScene());
  	//ViewportArgs.BlueprintEditor = InControlRigEditor;
+	ViewportArgs.ContextName = "ControlRigEditor.Viewport";
  	ViewportArgs.bShowStats = false;
 	ViewportArgs.bShowPlaySpeedMenu = false;
 	ViewportArgs.bShowTimeline = true;
@@ -384,7 +387,7 @@ FModularRigEditorMode::FModularRigEditorMode(const TSharedRef<FControlRigEditor>
 	TabFactories.RegisterFactory(MakeShared<FRigModuleAssetBrowserTabSummoner>(InControlRigEditor));
 	TabFactories.RegisterFactory(MakeShared<FModularRigEventQueueTabSummoner>(InControlRigEditor));
 
-	TabLayout = FTabManager::NewLayout("Standalone_ModularRigEditMode_Layout_v1.3")
+	TabLayout = FTabManager::NewLayout("Standalone_ModularRigEditMode_Layout_v1.4")
 		->AddArea
 		(
 			// Main application area
@@ -421,11 +424,26 @@ FModularRigEditorMode::FModularRigEditorMode(const TSharedRef<FControlRigEditor>
 				)
 				->Split
 				(
-					//	Center - viewport
-					FTabManager::NewStack()
+					// Middle
+					FTabManager::NewSplitter()
+					->SetOrientation(Orient_Vertical)
 					->SetSizeCoefficient(0.6f)
-					->SetHideTabWell(true)
-					->AddTab(FPersonaTabs::PreviewViewportID, ETabState::OpenedTab)
+					->Split
+					(
+						//	Middle top - viewport
+						FTabManager::NewStack()
+						->SetSizeCoefficient(0.8f)
+						->SetHideTabWell(true)
+						->AddTab(FPersonaTabs::PreviewViewportID, ETabState::OpenedTab)
+					)
+					->Split
+					(
+						// Middle bottom - compiler results & find
+						FTabManager::NewStack()
+						->SetSizeCoefficient(0.2f)
+						->AddTab(FRigVMCompilerResultsTabSummoner::TabID(), ETabState::ClosedTab)
+						->AddTab(FRigVMFindReferencesTabSummoner::TabID(), ETabState::ClosedTab)
+					)
 				)
 				->Split
 				(

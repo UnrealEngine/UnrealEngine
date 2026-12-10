@@ -1,5 +1,6 @@
 #!/bin/bash
 # Copyright Epic Games, Inc. All Rights Reserved.
+# Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 # put ourselves into Engine directory (three up from location of this script)
 pushd "`dirname "$0"`/../../.." > /dev/null

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -29,8 +30,22 @@ struct SNonThrottledSpinBox : SSpinBox<T>
 
 	virtual FReply OnFocusReceived(const FGeometry& MyGeometry, const FFocusEvent& InFocusEvent) override
 	{
+		// Discard any open session before capturing the current time.
+		KeyEditor->EndEditing();
 		KeyEditor->BeginEditing(KeyEditor->GetCurrentTime());
 		return SSpinBox<T>::OnFocusReceived(MyGeometry, InFocusEvent);
+	}
+
+	virtual void OnFocusLost(const FFocusEvent& InFocusEvent) override
+	{
+		SSpinBox<T>::OnFocusLost(InFocusEvent);
+
+		// Focus that leaves without a text commit never reaches OnValueCommitted, so the session ends here.
+		// Entering text mode hands focus to the inner text field, which still counts as focused, so that hop keeps it.
+		if (!this->HasKeyboardFocus())
+		{
+			KeyEditor->EndEditing();
+		}
 	}
 
 	void SetKeyEditor(TSharedPtr<ISequencerKeyEditor<T>> InKeyEditor)
@@ -158,17 +173,39 @@ private:
 
 	void OnValueCommitted(NumericType Value, ETextCommit::Type CommitInfo)
 	{
-		if (CommitInfo == ETextCommit::OnEnter || CommitInfo == ETextCommit::OnUserMovedFocus
+		const bool bIsFocusLossCommit = (CommitInfo == ETextCommit::OnUserMovedFocus
 #if !UE_BUILD_SHIPPING
 			|| CommitInfo == ETextCommit::Default
 #endif // !UE_BUILD_SHIPPING
-			)
+			);
+
+		if (CommitInfo == ETextCommit::OnEnter || bIsFocusLossCommit)
 		{
-			const FScopedTransaction Transaction( LOCTEXT("SetNumericKey", "Set Key Value") );
-			KeyEditor->SetValueWithNotify(Value, EMovieSceneDataChangeType::TrackValueChangedRefreshImmediately);
+			// A focus-loss commit re-applies whatever the spin box currently displays; skip it
+			// when that already matches the current value so it doesn't overwrite the edited keys.
+			const bool bIsRedundantFocusLossCommit = bIsFocusLossCommit && ValuesAreEquivalent(Value, KeyEditor->GetCurrentValue());
+			if (!bIsRedundantFocusLossCommit)
+			{
+				const FScopedTransaction Transaction( LOCTEXT("SetNumericKey", "Set Key Value") );
+				KeyEditor->SetValueWithNotify(Value, EMovieSceneDataChangeType::TrackValueChangedRefreshImmediately);
+			}
 		}
 
-		KeyEditor->EndEditing();
+		// Enter keeps keyboard focus, so end the session only when focus actually leaves.
+		if (CommitInfo != ETextCommit::OnEnter)
+		{
+			KeyEditor->EndEditing();
+		}
+	}
+
+	bool ValuesAreEquivalent(NumericType A, NumericType B) const
+	{
+		// Compare in display space to avoid false mismatches from text formatting precision.
+		if (TSharedPtr<INumericTypeInterface<NumericType>> Interface = KeyEditor->GetNumericTypeInterface())
+		{
+			return Interface->ToString(A) == Interface->ToString(B);
+		}
+		return A == B;
 	}
 
 private:

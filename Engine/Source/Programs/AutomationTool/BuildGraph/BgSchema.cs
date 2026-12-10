@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 using System;
 using System.Collections.Generic;
@@ -600,9 +601,9 @@ namespace AutomationTool
 			nodeChoice.Items.Add(CreateSchemaElement("Warning", ScriptSchemaStandardType.Warning));
 			nodeChoice.Items.Add(CreateSchemaElement("Error", ScriptSchemaStandardType.Error));
 			nodeChoice.Items.Add(CreateSchemaElement("Expand", ScriptSchemaStandardType.Expand));
-			nodeChoice.Items.Add(CreateDoElement(ScriptSchemaStandardType.NodeBody));
-			nodeChoice.Items.Add(CreateSwitchElement(ScriptSchemaStandardType.NodeBody));
-			nodeChoice.Items.Add(CreateForEachElement(ScriptSchemaStandardType.NodeBody));
+			nodeChoice.Items.Add(CreateDoElement(ScriptSchemaStandardType.MacroBody));
+			nodeChoice.Items.Add(CreateSwitchElement(ScriptSchemaStandardType.MacroBody));
+			nodeChoice.Items.Add(CreateForEachElement(ScriptSchemaStandardType.MacroBody));
 
 			if (taskNameToType == null)
 			{

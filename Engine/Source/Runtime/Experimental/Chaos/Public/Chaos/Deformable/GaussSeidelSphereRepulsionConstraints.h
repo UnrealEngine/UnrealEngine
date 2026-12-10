@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 #pragma once
 
 #include "Chaos/BoundingVolumeHierarchy.h"
@@ -26,7 +27,9 @@ namespace Chaos::Softs
 	class FGaussSeidelParticleSphereRepulsionConstraints
 	{
 	public:
-		CHAOS_API FGaussSeidelParticleSphereRepulsionConstraints(FSolverReal InRadius, FSolverReal InStiffness, const FSolverParticles& InParticles, const FDeformableXPBDWeightedSpringConstraintParams& InParams);
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		CHAOS_API FGaussSeidelParticleSphereRepulsionConstraints(FSolverReal InRadius, FSolverReal InStiffness, const FSolverParticles& InParticles, const FDeformableXPBDWeightedSpringConstraintParams& InParams = FDeformableXPBDWeightedSpringConstraintParams());
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 		virtual ~FGaussSeidelParticleSphereRepulsionConstraints() = default;
 
@@ -63,7 +66,6 @@ namespace Chaos::Softs
 			}
 		};
 		TArray<FSolverVec3> ReferencePositions;
-		FDeformableXPBDWeightedSpringConstraintParams DebugDrawParams;
 	};
 
 	template <typename T, typename ParticleType>

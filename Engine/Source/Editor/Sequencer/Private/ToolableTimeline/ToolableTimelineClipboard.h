@@ -1,4 +1,5 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -75,28 +76,42 @@ TOptional<FGuid> GetObjectBindingGuid(const FChannelModel& InChannelModel);
  */
 TSet<FGuid> GetObjectBindingGuidsFromChannelModels(const TSet<TWeakViewModelPtr<FChannelModel>>& InChannelModels);
 
+/** Which keys a clipboard operation draws from */
+enum class EKeySource : uint8
+{
+	/** Every key the timeline displays, on any section. A copy removes nothing, so it takes what the user sees. */
+	Displayed,
+	/** Only the keys a delete would remove, so writable sections and, with nothing selected, the section to key */
+	Removable
+};
+
 /**
  * Checks whether the current toolable timeline clipboard source set contains any keys.
  * If the timeline has selected keys, this checks that selection. Otherwise, it checks whether the
- * current cached channel set contains any keys on the scrub head frame.
+ * source channel models hold any keys on the scrub head frame.
  *
  * @param InTimeline Timeline whose current clipboard source set should be inspected.
+ * @param InKeySource Which keys to draw from. A command that deletes passes Removable, so its
+ *        enablement sees the same channels and writable sections the delete acts on.
  * @return True if a copy/cut/delete operation would have any keys to operate on.
  */
-bool HasAnyKeysForClipboardOperation(const ToolableTimeline::FToolableTimeline& InTimeline);
+bool HasAnyKeysForClipboardOperation(const ToolableTimeline::FToolableTimeline& InTimeline, const EKeySource InKeySource);
 
 /**
  * Builds a cache-driven clipboard from the timeline's current clipboard source keys.
  *
  * Selected keys are copied when present. Otherwise, keys are copied from the scrub head frame
- * in the current cached channel set.
+ * in the source channel models.
  *
- * @param InTimeline Timeline providing the source keys and channel cache.
+ * @param InTimeline Timeline providing the source keys.
  * @param InSequencer Sequencer used to supply clipboard timing environment data.
+ * @param InKeySource Which keys to draw from. A cut passes Removable, so it copies from the same
+ *        channels and writable sections its own delete acts on.
  * @return A populated clipboard, or nullptr if there were no copyable keys.
  */
 TSharedPtr<FToolableTimelineClipboard> BuildClipboardFromTimelineKeys(const ToolableTimeline::FToolableTimeline& InTimeline
-	, const FSequencer& InSequencer);
+	, const FSequencer& InSequencer
+	, const EKeySource InKeySource);
 
 /**
  * Returns whether any clipboard entry can resolve to one of the current cached channels.

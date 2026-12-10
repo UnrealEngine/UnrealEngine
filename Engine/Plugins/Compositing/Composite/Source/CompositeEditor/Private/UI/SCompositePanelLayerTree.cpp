@@ -1,10 +1,18 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "SCompositePanelLayerTree.h"
 
-#include "ActorFactories/ActorFactory.h"
 #include "CompositeActor.h"
+#include "CompositeAnalytics.h"
 #include "CompositeEditorCommands.h"
+#include "CompositeEditorLibrary.h"
+#include "CompositeEditorUtils.h"
+#include "UI/CompositeEditorPanelWorld.h"
+#include "CompositeLayerPassListOwner.h"
+#include "CompositePlatePassListOwner.h"
+#include "Layers/CompositeLayerPlate.h"
+#include "CompositePassMenuUtils.h"
 #include "Editor.h"
 #include "EngineUtils.h"
 #include "Factories.h"
@@ -14,26 +22,30 @@
 #include "Materials/MaterialParameterCollection.h"
 #include "ScopedTransaction.h"
 #include "SPositiveActionButton.h"
-#include "UnrealExporter.h"
 #include "DragAndDrop/DecoratedDragDropOp.h"
-#include "Exporters/Exporter.h"
 #include "Filters/SBasicFilterBar.h"
 #include "Framework/Commands/GenericCommands.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "HAL/PlatformApplicationMisc.h"
-#include "CompositeAnalytics.h"
 #include "CompositeEditorStyle.h"
 #include "MediaProfileMenus.h"
+#include "Rendering/DrawElementTypes.h"
 #include "Layers/CompositeLayerBase.h"
+#include "Passes/CompositePassDistortion.h"
+#include "Layers/CompositeLayerPlate.h"
 #include "SLevelViewport.h"
+#include "Templates/Greater.h"
 #include "Styling/SlateIconFinder.h"
 #include "Styling/StyleColors.h"
 #include "Styling/ToolBarStyle.h"
 #include "UObject/Class.h"
 #include "UObject/SoftObjectPath.h"
+#include "UObject/UnrealType.h"
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Input/SComboButton.h"
 #include "Widgets/Layout/SBorder.h"
+#include "Widgets/SOverlay.h"
+#include "Widgets/Text/STextBlock.h"
 #include "Widgets/Text/SInlineEditableTextBlock.h"
 #include "Widgets/Views/STableRow.h"
 #include "Widgets/Views/STreeView.h"
@@ -49,8 +61,55 @@ namespace CompositePanelLayerTree
 	static const FName LayerTreeColumn_Type = "Type";
 	static const FName LayerTreeColumn_Operation = "Operation";
 
-	static const FLazyName MeshVisualizationParameterName(TEXT("MeshVisualization"));
-	static const FSoftObjectPath MPCCompositePath(TEXT("/Composite/Materials/MPC_Composite.MPC_Composite"));
+	/** Height of the row between a plate's layer passes and media passes, kept small but still easy to drop onto */
+	static constexpr float PassListHeaderRowHeight = 18.0f;
+
+	/** True if any of Plates is currently a layer of its composite actor, e.g. after an undo restored it. */
+	static bool IsAnyPlateRegistered(TConstArrayView<TWeakObjectPtr<UCompositeLayerPlate>> Plates)
+	{
+		for (const TWeakObjectPtr<UCompositeLayerPlate>& WeakPlate : Plates)
+		{
+			const UCompositeLayerPlate* Plate = WeakPlate.Get();
+			if (!Plate)
+			{
+				continue;
+			}
+
+			const ACompositeActor* CompositeActor = Plate->GetTypedOuter<ACompositeActor>();
+			if (IsValid(CompositeActor) && CompositeActor->GetCompositeLayers().Contains(Plate))
+			{
+				return true;
+			}
+		}
+
+		return false;
+	}
+
+	/** The last cut, shared by every panel instance like the clipboard itself, and kept when a panel closes. */
+	struct FPendingCut
+	{
+		/** Clipboard text written by the cut. Pasting it can move the cut plates' mesh ownership. */
+		FString ClipboardText;
+
+		/** Plates removed by the cut. Ownership cannot move while any of them is registered again (the cut was undone). */
+		TArray<TWeakObjectPtr<UCompositeLayerPlate>> CutPlates;
+
+		/** Plates that took ownership from the cut. A later paste copies unless these were removed (the paste was undone). */
+		TArray<TWeakObjectPtr<UCompositeLayerPlate>> PastedPlates;
+
+		void Reset()
+		{
+			ClipboardText.Reset();
+			CutPlates.Reset();
+			PastedPlates.Reset();
+		}
+	};
+
+	static FPendingCut& GetPendingCut()
+	{
+		static FPendingCut PendingCut;
+		return PendingCut;
+	}
 }
 
 /** Toolbar combo button that opens a radio menu of ECompositeMeshVisualizationMode entries. */
@@ -59,7 +118,7 @@ class SCompositeMeshVisualizationToolBarButton : public SCompoundWidget
 public:
 	DECLARE_DELEGATE_RetVal(TSharedRef<SWidget>, FOnGetMenuContent)
 
-	SLATE_BEGIN_ARGS(SCompositeMeshVisualizationToolBarButton) {}
+	SLATE_BEGIN_ARGS(SCompositeMeshVisualizationToolBarButton) : _IconBrush(nullptr) {}
 		SLATE_ARGUMENT(FText, ToolTipText)
 		SLATE_ARGUMENT(const FSlateBrush*, IconBrush)
 		SLATE_ATTRIBUTE(FSlateColor, IconColor)
@@ -106,6 +165,72 @@ private:
 	FComboButtonStyle ComboStyle;
 };
 
+namespace CompositePanelLayerTree
+{
+	/** Adds an entry per layer class that can be added: native layer classes first, then Blueprint subclasses after a separator */
+	static void FillAddLayerTypeEntries(FMenuBuilder& InMenuBuilder, TFunction<void(const UClass*)> InOnLayerPicked, TFunction<bool()> InCanAddLayer)
+	{
+		TArray<UClass*> BaseLayerTypes;
+		const bool bRecursive = false;
+		GetDerivedClasses(UCompositeLayerBase::StaticClass(), BaseLayerTypes, bRecursive);
+
+		auto ShouldSkipClass = [](const UClass* InClass)
+		{
+			constexpr EClassFlags InvalidClassFlags = CLASS_Deprecated | CLASS_NewerVersionExists | CLASS_Abstract;
+			return InClass->HasAnyClassFlags(InvalidClassFlags) ||
+				InClass->GetName().StartsWith(TEXT("SKEL_")) ||
+				InClass->GetName().StartsWith(TEXT("REINST_"));
+		};
+	
+		// Add the native child classes of UCompositeLayerBase to the menu first
+		for (const UClass* BaseLayerType : BaseLayerTypes)
+		{
+			if (ShouldSkipClass(BaseLayerType))
+			{
+				continue;
+			}
+		
+			InMenuBuilder.AddMenuEntry(
+				BaseLayerType->GetDisplayNameText(),
+				BaseLayerType->GetToolTipText(),
+				FSlateIconFinder::FindIconForClass(BaseLayerType),
+				FUIAction(
+					FExecuteAction::CreateLambda([InOnLayerPicked, BaseLayerType] { InOnLayerPicked(BaseLayerType); }),
+					FCanExecuteAction::CreateLambda(InCanAddLayer)));
+		}
+			
+		// Add any blueprint derived classes in a new section of the menu
+		bool bHasAddedSeparator = false;
+		for (const UClass* BaseLayerType : BaseLayerTypes)
+		{
+			TArray<UClass*> ChildLayerTypes;
+			GetDerivedClasses(BaseLayerType, ChildLayerTypes);
+
+			for (const UClass* ChildLayerType : ChildLayerTypes)
+			{
+				if (ShouldSkipClass(ChildLayerType))
+				{
+					continue;
+				}
+			
+				if (!bHasAddedSeparator)
+				{
+					InMenuBuilder.AddSeparator();
+					bHasAddedSeparator = true;
+				}
+
+				InMenuBuilder.AddMenuEntry(
+					ChildLayerType->GetDisplayNameText(),
+					ChildLayerType->GetToolTipText(),
+					FSlateIconFinder::FindIconForClass(ChildLayerType),
+					FUIAction(
+						FExecuteAction::CreateLambda([InOnLayerPicked, ChildLayerType] { InOnLayerPicked(ChildLayerType); }),
+						FCanExecuteAction::CreateLambda(InCanAddLayer)));
+			}
+		}
+	}
+}
+
 /** Toolbar widget that contains filtering, the add button, and the settings button */
 class SCompositePanelLayerTreeToolbar : public SCompoundWidget
 {
@@ -116,10 +241,12 @@ private:
 public:
 	DECLARE_DELEGATE_OneParam(FOnPilotCameraToggled, bool);
 	DECLARE_DELEGATE_OneParam(FOnLayerAdded, const UClass*)
+	DECLARE_DELEGATE_OneParam(FOnFillAddPassMenu, FMenuBuilder&)
 	DECLARE_DELEGATE_OneParam(FOnMeshVisualizationModeChanged, ECompositeMeshVisualizationMode)
 
 	SLATE_BEGIN_ARGS(SCompositePanelLayerTreeToolbar) {}
 		SLATE_ATTRIBUTE(bool, CanAddLayer)
+		SLATE_ATTRIBUTE(bool, CanAddPass)
 		SLATE_ATTRIBUTE(bool, CanPilotCamera)
 		SLATE_ATTRIBUTE(bool, IsPilotingCamera)
 		SLATE_ATTRIBUTE(ECompositeMeshVisualizationMode, MeshVisualizationMode)
@@ -128,18 +255,21 @@ public:
 		SLATE_EVENT(FSimpleDelegate, OnFilterChanged)
 		SLATE_EVENT(FSimpleDelegate, OnCompositeActorAdded)
 		SLATE_EVENT(FOnLayerAdded, OnLayerAdded)
+		SLATE_EVENT(FOnFillAddPassMenu, OnFillAddPassMenu)
 	SLATE_END_ARGS()
 
 	void Construct(const FArguments& InArgs)
 	{
 		IsPilotingCamera = InArgs._IsPilotingCamera;
 		CanAddLayer = InArgs._CanAddLayer;
+		CanAddPass = InArgs._CanAddPass;
 		MeshVisualizationMode = InArgs._MeshVisualizationMode;
 		OnPilotCameraToggled = InArgs._OnPilotCameraToggled;
 		OnMeshVisualizationModeChanged = InArgs._OnMeshVisualizationModeChanged;
 		OnFilterChanged = InArgs._OnFilterChanged;
 		OnCompositeActorAdded = InArgs._OnCompositeActorAdded;
 		OnLayerAdded = InArgs._OnLayerAdded;
+		OnFillAddPassMenu = InArgs._OnFillAddPassMenu;
 
 		InitializeFilters();
 		
@@ -221,7 +351,7 @@ public:
 				+SHorizontalBox::Slot()
 				.FillWidth(1.0f)
 				[
-					SNew(SFilterSearchBox)
+					SAssignNew(SearchBox, SFilterSearchBox)
 					.HintText(LOCTEXT("FilterSearch", "Search..."))
 					.ToolTipText(LOCTEXT("FilterSearchHint", "Type here to search for specific composite layers"))
 					.OnTextChanged_Lambda([this](const FText& InText)
@@ -254,9 +384,13 @@ public:
 		return TextFilter->PassesFilter(InItem);
 	}
 
-	/** Clears the toolbar filters */
+	/** Clears the toolbar filters, along with the text shown in the search box */
 	void ClearFilter()
 	{
+		if (SearchBox.IsValid())
+		{
+			SearchBox->SetText(FText::GetEmpty());
+		}
 		TextFilter->SetRawFilterText(FText::GetEmpty());
 	}
 	
@@ -278,11 +412,17 @@ private:
 
 			OutStrings.Add(InItem->CompositeActor->GetActorNameOrLabel());
 			OutStrings.Add(InItem->CompositeActor->GetClass()->GetDisplayNameText().ToString());
-				
+
 			if (UCompositeLayerBase* CompositeLayer = InItem->GetCompositeLayer())
 			{
 				OutStrings.Add(CompositeLayer->GetDisplayName());
 				OutStrings.Add(CompositeLayer->GetClass()->GetDisplayNameText().ToString());
+			}
+
+			if (UCompositePassBase* CompositePass = InItem->GetCompositePass())
+			{
+				OutStrings.Add(CompositePass->GetDisplayName().IsEmpty() ? CompositePass->GetName() : CompositePass->GetDisplayName());
+				OutStrings.Add(CompositePass->GetClass()->GetDisplayNameText().ToString());
 			}
 		}));
 		
@@ -307,67 +447,40 @@ private:
 
 		MenuBuilder.BeginSection("Actor", LOCTEXT("AddLayerSectionLabel", "Layer"));
 		
-		TArray<UClass*> BaseLayerTypes;
-		const bool bRecursive = false;
-		GetDerivedClasses(UCompositeLayerBase::StaticClass(), BaseLayerTypes, bRecursive);
-
-		auto ShouldSkipClass = [](const UClass* InClass)
-		{
-			constexpr EClassFlags InvalidClassFlags = CLASS_Deprecated | CLASS_NewerVersionExists | CLASS_Abstract;
-			return InClass->HasAnyClassFlags(InvalidClassFlags) ||
-				InClass->GetName().StartsWith(TEXT("SKEL_")) ||
-				InClass->GetName().StartsWith(TEXT("REINST_"));
-		};
-		
-		// Add the native child classes of UCompositeLayerBase to the menu first
-		for (const UClass* BaseLayerType : BaseLayerTypes)
-		{
-			if (ShouldSkipClass(BaseLayerType))
+		// Menu actions can outlive the toolbar, so they hold it weakly
+		TWeakPtr<SCompositePanelLayerTreeToolbar> WeakToolbar = StaticCastSharedRef<SCompositePanelLayerTreeToolbar>(AsShared());
+		CompositePanelLayerTree::FillAddLayerTypeEntries(MenuBuilder,
+			[WeakToolbar](const UClass* InLayerType)
 			{
-				continue;
-			}
-			
-			MenuBuilder.AddMenuEntry(
-				BaseLayerType->GetDisplayNameText(),
-				BaseLayerType->GetToolTipText(),
-				FSlateIconFinder::FindIconForClass(BaseLayerType),
-				FUIAction(
-					FExecuteAction::CreateSP(this, &SCompositePanelLayerTreeToolbar::AddLayer, BaseLayerType),
-					FCanExecuteAction::CreateLambda([this] { return CanAddLayer.Get(true); })));
-		}
-				
-		// Add any blueprint derived classes in a new section of the menu
-		bool bHasAddedSeparator = false;
-		for (const UClass* BaseLayerType : BaseLayerTypes)
-		{
-			TArray<UClass*> ChildLayerTypes;
-			GetDerivedClasses(BaseLayerType, ChildLayerTypes);
-
-			for (const UClass* ChildLayerType : ChildLayerTypes)
+				if (TSharedPtr<SCompositePanelLayerTreeToolbar> Toolbar = WeakToolbar.Pin()) { Toolbar->AddLayer(InLayerType); }
+			},
+			[WeakToolbar]
 			{
-				if (ShouldSkipClass(ChildLayerType))
-				{
-					continue;
-				}
-				
-				if (!bHasAddedSeparator)
-				{
-					MenuBuilder.AddSeparator();
-					bHasAddedSeparator = true;
-				}
-
-				MenuBuilder.AddMenuEntry(
-					ChildLayerType->GetDisplayNameText(),
-					ChildLayerType->GetToolTipText(),
-					FSlateIconFinder::FindIconForClass(ChildLayerType),
-					FUIAction(
-						FExecuteAction::CreateSP(this, &SCompositePanelLayerTreeToolbar::AddLayer, ChildLayerType),
-						FCanExecuteAction::CreateLambda([this] { return CanAddLayer.Get(true); })));
-			}
-		}
+				TSharedPtr<SCompositePanelLayerTreeToolbar> Toolbar = WeakToolbar.Pin();
+				return Toolbar.IsValid() && Toolbar->CanAddLayer.Get(true);
+			});
 
 		MenuBuilder.EndSection();
-		
+
+		if (CanAddPass.Get(false))
+		{
+			// The tree opens its own sections: the pass list, then a plate's Add Passes To Plate Layer choice
+			OnFillAddPassMenu.ExecuteIfBound(MenuBuilder);
+		}
+		else
+		{
+			MenuBuilder.BeginSection("Pass", LOCTEXT("AddPassSectionLabel", "Pass"));
+			MenuBuilder.AddMenuEntry(
+				LOCTEXT("SelectLayerToAddPassLabel", "Select a Layer to add a Pass"),
+				LOCTEXT("SelectLayerToAddPassToolTip", "Select a layer in the tree to choose a pass to add to it."),
+				FSlateIcon(),
+				FUIAction(FExecuteAction(), FCanExecuteAction::CreateLambda([]
+				{
+					return false;
+				})));
+			MenuBuilder.EndSection();
+		}
+
 		return MenuBuilder.MakeWidget();
 	}
 
@@ -444,17 +557,35 @@ private:
 	/** Gets whether there is a valid composite actor that a layer can be added to */
 	TAttribute<bool> CanAddLayer;
 
+	/** Gets whether there is a valid composite layer that a pass can be added to */
+	TAttribute<bool> CanAddPass;
+
 	/** Attribute used to query the current composite mesh visualization mode from the editor settings */
 	TAttribute<ECompositeMeshVisualizationMode> MeshVisualizationMode;
 
 	/** Manages the text filter that has been entered into the filter text box */
 	TSharedPtr<FCompositeLayersFilter> TextFilter;
 
+	/** The search box whose text drives TextFilter */
+	TSharedPtr<SFilterSearchBox> SearchBox;
+
 	FOnPilotCameraToggled OnPilotCameraToggled;
 	FOnMeshVisualizationModeChanged OnMeshVisualizationModeChanged;
 	FSimpleDelegate OnFilterChanged;
 	FSimpleDelegate OnCompositeActorAdded;
 	FOnLayerAdded OnLayerAdded;
+	FOnFillAddPassMenu OnFillAddPassMenu;
+};
+
+/** Uses Slate's disabled styling during painting while keeping row content enabled for input. */
+class SCompositeRowContent : public SBorder
+{
+	virtual int32 OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect,
+		FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled) const override
+	{
+		return SBorder::OnPaint(Args, AllottedGeometry, MyCullingRect, OutDrawElements, LayerId, InWidgetStyle,
+			bParentEnabled && !GetShowDisabledEffect());
+	}
 };
 
 /** Row widget used to display a tree item in the composite layer tree */
@@ -463,11 +594,14 @@ class SCompositePanelLayerTreeItemRow : public SMultiColumnTableRow<SCompositePa
 	using FTreeItem = SCompositePanelLayerTree::FCompositeActorTreeItem;
 	using FTreeItemPtr = SCompositePanelLayerTree::FCompositeActorTreeItemPtr;
 	using FTreeItemWeakPtr = TWeakPtr<FTreeItem>;
+	static constexpr float TreeIndentAmount = 12.0f;
 	
 public:
 	DECLARE_DELEGATE_OneParam(FOnCompositeActorActivated, const TStrongObjectPtr<ACompositeActor>&)
 	DECLARE_DELEGATE_RetVal_OneParam(FReply, FOnLayerSoloToggled, const FTreeItemPtr&)
 	DECLARE_DELEGATE_TwoParams(FOnLayerMoved, const FTreeItemPtr& /* InItemToMove */, int32 /* InDestIndex */)
+	DECLARE_DELEGATE_ThreeParams(FOnPassesMoved, const TArray<FTreeItemPtr>& /* InItemsToMove */, const FTreeItemPtr& /* InTargetItem */, int32 /* InDestIndex */)
+	DECLARE_DELEGATE_OneParam(FOnRowPressed, const FTreeItemPtr& /* InPressedItem */)
 
 private:
 	/** Drag/drop operation for changing the order of sources or outputs in the tree view */
@@ -476,10 +610,15 @@ private:
 	public:
 		DRAG_DROP_OPERATOR_TYPE(FCompositeLayerDragDropOp, FDecoratedDragDropOp)
 
-		static TSharedRef<FCompositeLayerDragDropOp> New(const FTreeItemPtr& InDraggedItem)
+		/** InDraggedPassItems are every pass row being dragged, including InDraggedItem; empty for layer drags */
+		static TSharedRef<FCompositeLayerDragDropOp> New(const FTreeItemPtr& InDraggedItem, const TArray<FTreeItemPtr>& InDraggedPassItems = {})
 		{
 			TSharedRef<FCompositeLayerDragDropOp> Operation = MakeShared<FCompositeLayerDragDropOp>();
 			Operation->DraggedItem = InDraggedItem;
+			for (const FTreeItemPtr& PassItem : InDraggedPassItems)
+			{
+				Operation->DraggedPassItems.Add(PassItem);
+			}
 			Operation->Construct();
 			return Operation;
 		}
@@ -488,18 +627,53 @@ private:
 		{
 			if (FTreeItemPtr PinnedItem = DraggedItem.Pin())
 			{
-				if (UCompositeLayerBase* CompositeLayer = PinnedItem->GetCompositeLayer())
+				if (PinnedItem->IsPassItem() && DraggedPassItems.Num() > 1)
+				{
+					const UCompositePassBase* CompositePass = PinnedItem->GetCompositePass();
+					const FSlateBrush* PassIcon = CompositePass ? FSlateIconFinder::FindIconForClass(CompositePass->GetClass()).GetIcon() : nullptr;
+					SetToolTip(FText::Format(LOCTEXT("DragMultiplePassesToolTip", "{0} passes"), DraggedPassItems.Num()), PassIcon);
+				}
+				else if (PinnedItem->IsPassItem())
+				{
+					if (UCompositePassBase* CompositePass = PinnedItem->GetCompositePass())
+					{
+						const FString PassName = !CompositePass->GetDisplayName().IsEmpty() ? CompositePass->GetDisplayName() : CompositePass->GetName();
+						const FSlateBrush* PassIcon = FSlateIconFinder::FindIconForClass(CompositePass->GetClass()).GetIcon();
+						SetToolTip(FText::FromString(PassName), PassIcon);
+					}
+				}
+				else if (UCompositeLayerBase* CompositeLayer = PinnedItem->GetCompositeLayer())
 				{
 					const FString LayerName = !CompositeLayer->GetDisplayName().IsEmpty() ? CompositeLayer->GetDisplayName() : CompositeLayer->GetName();
 					const FSlateBrush* LayerIcon = FSlateIconFinder::FindIconForClass(CompositeLayer->GetClass()).GetIcon();
 					SetToolTip(FText::FromString(LayerName), LayerIcon);
 				}
 			}
-			
+
+			// Capture the tooltip as the default so per-target feedback set during the drag can be reset
+			SetupDefaults();
+
 			FDecoratedDragDropOp::Construct();
 		}
 
+		/** Resolves the dragged pass rows that are still valid */
+		TArray<FTreeItemPtr> GetDraggedPassItems() const
+		{
+			TArray<FTreeItemPtr> Items;
+			for (const FTreeItemWeakPtr& WeakItem : DraggedPassItems)
+			{
+				if (FTreeItemPtr Item = WeakItem.Pin(); Item.IsValid() && Item->GetCompositePass())
+				{
+					Items.Add(Item);
+				}
+			}
+			return Items;
+		}
+
 		FTreeItemWeakPtr DraggedItem;
+
+		/** Every pass row being dragged, including DraggedItem when it is a pass */
+		TArray<FTreeItemWeakPtr> DraggedPassItems;
 	};
 	
 public:
@@ -507,6 +681,9 @@ public:
 		SLATE_EVENT(FOnCompositeActorActivated, OnCompositeActorActivated)
 		SLATE_EVENT(FOnLayerSoloToggled, OnLayerSoloToggled)
 		SLATE_EVENT(FOnLayerMoved, OnLayerMoved)
+		SLATE_EVENT(FOnPassesMoved, OnPassesMoved)
+		SLATE_EVENT(FOnRowPressed, OnRowPressed)
+		SLATE_EVENT(FSimpleDelegate, OnItemRenamed)
 	SLATE_END_ARGS()
 
 	void Construct(const FArguments& InArgs, const TSharedRef<STableViewBase>& InOwnerTable, FTreeItemPtr InTreeItem)
@@ -515,6 +692,9 @@ public:
 		OnCompositeActorActivated = InArgs._OnCompositeActorActivated;
 		OnLayerSoloToggled = InArgs._OnLayerSoloToggled;
 		OnLayerMoved = InArgs._OnLayerMoved;
+		OnPassesMoved = InArgs._OnPassesMoved;
+		OnRowPressed = InArgs._OnRowPressed;
+		OnItemRenamed = InArgs._OnItemRenamed;
 
 		STableRow<FTreeItemPtr>::FArguments Args = FSuperRowType::FArguments()
            .Style(&FAppStyle::Get().GetWidgetStyle<FTableRowStyle>("SceneOutliner.TableViewRow"))
@@ -523,6 +703,14 @@ public:
            .OnAcceptDrop(this, &SCompositePanelLayerTreeItemRow::HandleAcceptDrop);
 		
 		SMultiColumnTableRow::Construct(Args, InOwnerTable);
+
+		if (TreeItem->IsPassListHeaderItem())
+		{
+			if (const FProperty* PassListProperty = TreeItem->GetPassListProperty())
+			{
+				SetToolTipText(PassListProperty->GetToolTipText());
+			}
+		}
 	}
 
 	/** Sets the name text block to be in edit mode for this row widget */
@@ -535,14 +723,118 @@ public:
 	}
 	
 private:
+	/** A 1px line, centred in the header row's height */
+	static TSharedRef<SWidget> MakeSeparatorLine()
+	{
+		return SNew(SBox)
+			.HeightOverride(CompositePanelLayerTree::PassListHeaderRowHeight)
+			.VAlign(VAlign_Center)
+			[
+				SNew(SBox)
+				.HeightOverride(1.0f)
+				[
+					SNew(SImage)
+					.Image(FAppStyle::GetBrush("WhiteBrush"))
+					.ColorAndOpacity(FStyleColors::InputOutline)
+				]
+			];
+	}
+
+	/**
+	 * Pass list header rows are a line across the whole row, broken in the name column by the list's label in the menu heading style.
+	 * The label lines up with the pass names below it.
+	 */
+	TSharedRef<SWidget> GenerateSeparatorWidgetForColumn(const FName& InColumnName)
+	{
+		if (InColumnName != CompositePanelLayerTree::LayerTreeColumn_Name)
+		{
+			return MakeSeparatorLine();
+		}
+
+		const bool bMediaHeader = TreeItem->IsMediaSeparatorItem();
+		const FText Label = bMediaHeader
+			? LOCTEXT("MediaPassesHeader", "Media Passes")
+			: LOCTEXT("LayerPassesHeader", "Layer Passes");
+
+		// Same spacing as a pass row's name column: indent, then the 16px icon slot and its 6px gap, then the label
+		constexpr float IconSlotWidth = 16.0f + 6.0f;
+		constexpr float LabelGap = 4.0f;
+		return SNew(SHorizontalBox)
+
+			+SHorizontalBox::Slot()
+			.AutoWidth()
+			[
+				SNew(SOverlay)
+				+SOverlay::Slot()
+				[
+					MakeSeparatorLine()
+				]
+				+SOverlay::Slot()
+				.VAlign(VAlign_Center)
+				.Padding(6.f, 0.f, 0.f, 0.f)
+				[
+					SNew(SExpanderArrow, SharedThis(this)).IndentAmount(TreeIndentAmount)
+				]
+			]
+
+			+SHorizontalBox::Slot()
+			.AutoWidth()
+			.Padding(0.f, 0.f, LabelGap, 0.f)
+			[
+				SNew(SBox)
+				.WidthOverride(IconSlotWidth - LabelGap)
+				[
+					MakeSeparatorLine()
+				]
+			]
+
+			+SHorizontalBox::Slot()
+			.AutoWidth()
+			.VAlign(VAlign_Center)
+			[
+				SNew(STextBlock)
+				.Text(Label.ToUpper())
+				.TextStyle(FAppStyle::Get(), "Menu.Heading")
+			]
+
+			+SHorizontalBox::Slot()
+			.Padding(LabelGap, 0.f, 0.f, 0.f)
+			[
+				MakeSeparatorLine()
+			];
+	}
+
 	virtual TSharedRef<SWidget> GenerateWidgetForColumn(const FName& InColumnName) override
 	{
+		return SNew(SCompositeRowContent)
+			.BorderImage(FAppStyle::GetBrush("NoBorder"))
+			.Padding(0.0f)
+			.ShowEffectWhenDisabled_Lambda([this]
+			{
+				const TStrongObjectPtr<ACompositeActor> CompositeActor = TreeItem->CompositeActor.Pin();
+				const bool bActorInactive = CompositeActor && (!CompositeActor->GetIsEnabled() || !CompositeActor->GetIsActive());
+				const UCompositeLayerBase* CompositeLayer = TreeItem->GetCompositeLayer();
+				const bool bLayerDisabled = CompositeLayer && !CompositeLayer->GetIsEnabled();
+				return bActorInactive || bLayerDisabled;
+			})
+			[
+				GenerateColumnContent(InColumnName)
+			];
+	}
+
+	TSharedRef<SWidget> GenerateColumnContent(const FName& InColumnName)
+	{
+		if (TreeItem->IsPassListHeaderItem())
+		{
+			return GenerateSeparatorWidgetForColumn(InColumnName);
+		}
+
 		// Padding for column contents for the first column is the base value of 3.5 (based on SHeaderRow)
 		// Subsequent columns need to account for the splitter size (which is default 1.0f)
 		constexpr float FirstColumnHorizontalPadding = 3.5f;
 		constexpr float SplitterSize = 1.0f;
 		constexpr float ColumnHorizontalPadding = FirstColumnHorizontalPadding + SplitterSize;
-		
+
 		if (InColumnName == CompositePanelLayerTree::LayerTreeColumn_Active)
 		{
 			return SNew(SBorder)
@@ -562,10 +854,10 @@ private:
 		{
 			return SNew(SBorder)
 				.BorderImage(FAppStyle::GetBrush("NoBorder"))
-				.Padding(ColumnHorizontalPadding, 0.0f)
+				.Padding(ColumnHorizontalPadding, 0.f)
 				[
 					SNew(SCheckBox)
-						.ToolTipText(LOCTEXT("ItemEnabledTooltip", "Enable rendering of this layer"))
+						.ToolTipText(LOCTEXT("ItemEnabledTooltip", "Enable this actor, layer, or pass"))
 						.IsChecked(this, &SCompositePanelLayerTreeItemRow::IsItemEnabled)
 						.OnCheckStateChanged(this, &SCompositePanelLayerTreeItemRow::OnIsItemEnabledChanged)
 				];
@@ -574,7 +866,7 @@ private:
 		{
 			return SNew(SBorder)
 				.BorderImage(FAppStyle::GetBrush("NoBorder"))
-				.Padding(ColumnHorizontalPadding, 0.0f)
+				.Padding(ColumnHorizontalPadding, 0.f)
 				[
 					SAssignNew(SoloButtonImage, SImage).Image(FAppStyle::GetBrush("MediaAsset.AssetActions.Solo.Small"))
 					.ToolTipText(LOCTEXT("ItemSoloTooltip", "Solo this layer (hides all others)"))
@@ -591,7 +883,7 @@ private:
 				.VAlign(VAlign_Center)
 				.Padding(6.f, 0.f, 0.f, 0.f)
 				[
-					SNew(SExpanderArrow, SharedThis(this)).IndentAmount(12)
+					SNew(SExpanderArrow, SharedThis(this)).IndentAmount(TreeIndentAmount)
 				]
 				
 				+SHorizontalBox::Slot()
@@ -621,7 +913,7 @@ private:
 		{
 			return SNew(SBorder)
 				.BorderImage(FAppStyle::GetBrush("NoBorder"))
-				.Padding(ColumnHorizontalPadding, 0.0f)
+				.Padding(ColumnHorizontalPadding, 0.f)
 				[
 					SNew(STextBlock)
 					.Text(this, &SCompositePanelLayerTreeItemRow::GetItemType)
@@ -632,7 +924,7 @@ private:
 		{
 			return SNew(SBorder)
 				.BorderImage(FAppStyle::GetBrush("NoBorder"))
-				.Padding(ColumnHorizontalPadding, 0.0f)
+				.Padding(ColumnHorizontalPadding, 0.f)
 				[
 					SNew(STextBlock)
 					.Text(this, &SCompositePanelLayerTreeItemRow::GetItemOperation)
@@ -643,9 +935,10 @@ private:
 		return SNullWidget::NullWidget;
 	}
 
+	/** Gets the composite actor of an actor row. Layer and pass rows, including stale ones, never act on their actor. */
 	TStrongObjectPtr<ACompositeActor> GetCompositeActor() const
 	{
-		return TreeItem->HasValidCompositeActor() ? TreeItem->CompositeActor.Pin() : nullptr;
+		return TreeItem->IsActorItem() && TreeItem->HasValidCompositeActor() ? TreeItem->CompositeActor.Pin() : nullptr;
 	}
 
 	/** Gets the visibility state for the row item's Active flag */
@@ -694,6 +987,17 @@ private:
 	/** Gets the checkbox state for the row item's Enabled flag */
 	ECheckBoxState IsItemEnabled() const
 	{
+		if (TreeItem->IsPassItem())
+		{
+			if (UCompositePassBase* CompositePass = TreeItem->GetCompositePass())
+			{
+				return CompositePass->GetIsEnabled() ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
+			}
+
+			// In the case where there is a valid pass index, but the pass itself is null
+			return ECheckBoxState::Unchecked;
+		}
+
 		if (TreeItem->HasValidCompositeLayer())
 		{
 			if (UCompositeLayerBase* CompositeLayer = TreeItem->GetCompositeLayer())
@@ -716,6 +1020,19 @@ private:
 	/** Raised when the row item's Enabled checkbox has changed state */
 	void OnIsItemEnabledChanged(ECheckBoxState InCheckBoxState)
 	{
+		if (TreeItem->IsPassItem())
+		{
+			if (UCompositePassBase* CompositePass = TreeItem->GetCompositePass())
+			{
+				FScopedTransaction SetEnabledTransaction(LOCTEXT("SetEnabledTransaction", "Set Enabled"));
+				CompositePass->Modify();
+
+				CompositePass->SetIsEnabled(InCheckBoxState == ECheckBoxState::Checked);
+			}
+
+			return;
+		}
+
 		if (TreeItem->HasValidCompositeLayer())
 		{
 			if (UCompositeLayerBase* CompositeLayer = TreeItem->GetCompositeLayer())
@@ -744,6 +1061,12 @@ private:
 	/** Gets the color for the row item's Solo icon */
 	FSlateColor GetItemSoloIconColor() const
 	{
+		// Solo only applies to layer rows; GetCompositeLayer() resolves the owning layer for pass rows, so guard explicitly
+		if (TreeItem->IsPassItem())
+		{
+			return FLinearColor::Transparent;
+		}
+
 		bool bIsLayer = false;
 		bool bIsLayerSolo = false;
 		if (UCompositeLayerBase* CompositeLayer = TreeItem->GetCompositeLayer())
@@ -784,6 +1107,12 @@ private:
 	/** Gets the visibility of the row item's Solo button */
 	EVisibility GetItemSoloVisibility() const
 	{
+		// Solo only applies to layer rows
+		if (TreeItem->IsPassItem())
+		{
+			return EVisibility::Hidden;
+		}
+
 		bool bIsLayerSolo = false;
 		if (UCompositeLayerBase* CompositeLayer = TreeItem->GetCompositeLayer())
 		{
@@ -796,6 +1125,17 @@ private:
 	/** Gets the row item's icon to display next to its name */
 	const FSlateBrush* GetItemIcon() const
 	{
+		if (TreeItem->IsPassItem())
+		{
+			if (UCompositePassBase* CompositePass = TreeItem->GetCompositePass())
+			{
+				return FSlateIconFinder::FindIconForClass(CompositePass->GetClass()).GetIcon();
+			}
+
+			// In the case where there is a valid pass index, but the pass itself is null
+			return nullptr;
+		}
+
 		if (TreeItem->HasValidCompositeLayer())
 		{
 			if (UCompositeLayerBase* CompositeLayer = TreeItem->GetCompositeLayer())
@@ -818,6 +1158,23 @@ private:
 	/** Gets the row item's display name */
 	FText GetItemName() const
 	{
+		if (TreeItem->IsPassItem())
+		{
+			if (UCompositePassBase* CompositePass = TreeItem->GetCompositePass())
+			{
+				if (CompositePass->GetDisplayName().IsEmpty())
+				{
+					// Display the UObject name for the pass if its display name is empty.
+					return FText::FromString(CompositePass->GetName());
+				}
+
+				return FText::FromString(CompositePass->GetDisplayName());
+			}
+
+			// In the case where there is a valid pass index, but the pass itself is null
+			return LOCTEXT("PassNotConfiguredLabel", "Pass not configured");
+		}
+
 		if (TreeItem->HasValidCompositeLayer())
 		{
 			if (UCompositeLayerBase* CompositeLayer = TreeItem->GetCompositeLayer())
@@ -846,6 +1203,20 @@ private:
 	/** Raised when the row item's name has been changed */
 	void OnItemNameChanged(const FText& InNewName, ETextCommit::Type InCommitType)
 	{
+		if (TreeItem->IsPassItem())
+		{
+			if (UCompositePassBase* CompositePass = TreeItem->GetCompositePass())
+			{
+				FScopedTransaction SetPassNameTransaction(LOCTEXT("SetPassNameTransaction", "Set Pass Name"));
+				CompositePass->Modify();
+
+				CompositePass->SetDisplayName(InNewName.ToString());
+				OnItemRenamed.ExecuteIfBound();
+			}
+
+			return;
+		}
+
 		if (TreeItem->HasValidCompositeLayer())
 		{
 			if (UCompositeLayerBase* CompositeLayer = TreeItem->GetCompositeLayer())
@@ -854,6 +1225,7 @@ private:
 				CompositeLayer->Modify();
 
 				CompositeLayer->SetDisplayName(InNewName.ToString());
+				OnItemRenamed.ExecuteIfBound();
 				return;
 			}
 
@@ -865,15 +1237,23 @@ private:
 		{
 			FScopedTransaction RenameActorTransaction(LOCTEXT("RenameActorTransaction", "Rename Composite Actor"));
 			FActorLabelUtilities::RenameExistingActor(CompositeActor.Get(), InNewName.ToString(), true);
+			OnItemRenamed.ExecuteIfBound();
 		}
 	}
 
-	/** Gets the row item's tooltip, drawn from the layer or actor class's documentation. */
+	/** Gets the row item's tooltip, drawn from the pass, layer, or actor class's documentation. */
 	FText GetItemToolTip() const
 	{
 		if (TreeItem.IsValid())
 		{
-			if (TreeItem->HasValidCompositeLayer())
+			if (TreeItem->IsPassItem())
+			{
+				if (const UCompositePassBase* CompositePass = TreeItem->GetCompositePass())
+				{
+					return CompositePass->GetClass()->GetToolTipText();
+				}
+			}
+			else if (TreeItem->HasValidCompositeLayer())
 			{
 				if (const UCompositeLayerBase* CompositeLayer = TreeItem->GetCompositeLayer())
 				{
@@ -892,6 +1272,16 @@ private:
 	/** Gets the display text of the row item's type */
 	FText GetItemType() const
 	{
+		if (TreeItem->IsPassItem())
+		{
+			if (UCompositePassBase* CompositePass = TreeItem->GetCompositePass())
+			{
+				return CompositePass->GetClass()->GetDisplayNameText();
+			}
+
+			return LOCTEXT("NoneTypeLabel", "None");
+		}
+
 		if (TreeItem->HasValidCompositeLayer())
 		{
 			if (UCompositeLayerBase* CompositeLayer = TreeItem->GetCompositeLayer())
@@ -913,9 +1303,13 @@ private:
 	/** Gets the display text of the row item's compositing operation */
 	FText GetItemOperation() const
 	{
-		if (UCompositeLayerBase* CompositeLayer = TreeItem->GetCompositeLayer())
+		// Operations only apply to layer rows; GetCompositeLayer() resolves the owning layer for pass rows, so guard explicitly
+		if (!TreeItem->IsPassItem())
 		{
-			return StaticEnum<ECompositeCoreMergeOp>()->GetDisplayNameTextByValue((int64)CompositeLayer->Operation);
+			if (UCompositeLayerBase* CompositeLayer = TreeItem->GetCompositeLayer())
+			{
+				return StaticEnum<ECompositeCoreMergeOp>()->GetDisplayNameTextByValue((int64)CompositeLayer->Operation);
+			}
 		}
 
 		return LOCTEXT("NullOperationLabel", "-");
@@ -929,14 +1323,37 @@ private:
 			return FReply::Unhandled();
 		}
 
-		if (!TreeItem->HasValidCompositeLayer())
+		if (!TreeItem->HasValidCompositeLayer() || TreeItem->IsPassListHeaderItem())
 		{
 			return FReply::Unhandled();
 		}
-		
+
 		if (MouseEvent.IsMouseButtonDown(EKeys::LeftMouseButton))
 		{
-			TSharedPtr<FDragDropOperation> DragDropOp = FCompositeLayerDragDropOp::New(TreeItem);
+			// A pass drag carries every selected pass row when the grabbed row is part of the selection
+			TArray<FTreeItemPtr> DraggedPassItems;
+			if (TreeItem->IsPassItem())
+			{
+				TSharedPtr<ITypedTableView<FTreeItemPtr>> OwnerTable = OwnerTablePtr.Pin();
+				if (OwnerTable.IsValid() && OwnerTable->Private_IsItemSelected(TreeItem))
+				{
+					for (const FTreeItemPtr& SelectedItem : OwnerTable->GetSelectedItems())
+					{
+						if (SelectedItem.IsValid() && SelectedItem->IsPassItem() && SelectedItem->GetCompositePass())
+						{
+							DraggedPassItems.Add(SelectedItem);
+						}
+					}
+				}
+
+				if (!DraggedPassItems.Contains(TreeItem))
+				{
+					DraggedPassItems.Reset();
+					DraggedPassItems.Add(TreeItem);
+				}
+			}
+
+			TSharedPtr<FDragDropOperation> DragDropOp = FCompositeLayerDragDropOp::New(TreeItem, DraggedPassItems);
 			return FReply::Handled().BeginDragDrop(DragDropOp.ToSharedRef());
 		}
 
@@ -954,6 +1371,68 @@ private:
 		}
 
 		FTreeItemPtr DraggedItem = DragDropOp->DraggedItem.Pin();
+
+		if (DraggedItem->IsPassItem())
+		{
+			// Passes can be dropped onto any pass or layer row, including layers of other composite actors;
+			// passes are instanced subobjects with no actor affinity, and are re-outered on cross-layer moves
+			const TArray<FTreeItemPtr> DraggedPassItems = DragDropOp->GetDraggedPassItems();
+			UCompositeLayerBase* TargetLayer = InTreeItem.IsValid() ? InTreeItem->GetCompositeLayer() : nullptr;
+			if (DraggedPassItems.IsEmpty() || !TargetLayer)
+			{
+				return TOptional<EItemDropZone>();
+			}
+
+			// Validate against the destination list, including plate media-pass restrictions.
+			int32 DestIndex = InTreeItem->IsPassItem()
+				? (InItemDropZone == EItemDropZone::AboveItem ? InTreeItem->PassIndex : InTreeItem->PassIndex + 1)
+				: 0;
+			FTreeItemPtr TargetItem = ResolveRowDropTarget(InTreeItem);
+			if (InTreeItem->IsPassListHeaderItem())
+			{
+				TargetItem = SCompositePanelLayerTree::MakeSeparatorDropTarget(InTreeItem, InItemDropZone == EItemDropZone::AboveItem, DestIndex);
+			}
+
+			TSharedPtr<ICompositePassListOwner> TargetPassListOwner = TargetItem.IsValid() ? TargetItem->GetPassListOwner() : nullptr;
+			// Passes reordered within their own list are already there; only passes from other lists must be accepted
+			const bool bCanAddAll = TargetPassListOwner.IsValid() && !DraggedPassItems.ContainsByPredicate(
+				[&TargetPassListOwner, &TargetItem, DestIndex](const FTreeItemPtr& Item)
+				{
+					const bool bSameList = Item->GetCompositeLayer() == TargetItem->GetCompositeLayer() && Item->bMediaPass == TargetItem->bMediaPass;
+					return !bSameList && (SCompositePanelLayerTree::IsCrossLayerMoveBlocked(Item->GetCompositePass(), TargetItem->GetCompositeLayer())
+						|| !TargetPassListOwner->CanAddPass(Item->GetCompositePass()->GetClass(), INDEX_NONE, DestIndex));
+				});
+			if (!bCanAddAll)
+			{
+				DragDropOp->SetToolTip(
+					LOCTEXT("CannotDropPassToolTip", "This pass can't be added to the target layer"),
+					FAppStyle::GetBrush("Graph.ConnectorFeedback.Error"));
+				return TOptional<EItemDropZone>();
+			}
+
+			DragDropOp->ResetToDefaultToolTip();
+
+			// Dropping onto a header joins the list below it; above the Media Passes header is the end of the layer passes
+			if (InTreeItem->IsPassListHeaderItem())
+			{
+				return InItemDropZone == EItemDropZone::AboveItem && InTreeItem->IsMediaSeparatorItem() ? EItemDropZone::AboveItem : EItemDropZone::BelowItem;
+			}
+
+			// Dropping onto a layer row inserts the pass at the top of that layer's pass list
+			if (!InTreeItem->IsPassItem())
+			{
+				return EItemDropZone::BelowItem;
+			}
+
+			return InItemDropZone == EItemDropZone::OntoItem ? EItemDropZone::AboveItem : InItemDropZone;
+		}
+
+		// Layer drags can't target pass or separator rows
+		if (InTreeItem->IsPassItem() || InTreeItem->IsPassListHeaderItem())
+		{
+			return TOptional<EItemDropZone>();
+		}
+
 		if (DraggedItem->HasValidCompositeActor() && DraggedItem->CompositeActor.Get() == InTreeItem->CompositeActor.Get())
 		{
 			if (!InTreeItem->HasValidCompositeLayer())
@@ -963,7 +1442,7 @@ private:
 
 			return InItemDropZone == EItemDropZone::OntoItem ? EItemDropZone::AboveItem : InItemDropZone;
 		}
-		
+
 		return TOptional<EItemDropZone>();
 	}
 
@@ -977,24 +1456,98 @@ private:
 			return FReply::Unhandled();
 		}
 
+		FTreeItemPtr DraggedItem = DragDropOp->DraggedItem.Pin();
+
+		if (DraggedItem->IsPassItem())
+		{
+			if (OnPassesMoved.IsBound())
+			{
+				// Dropping onto a layer row inserts the passes at the top of that layer's pass list (a plate's list comes from the
+				// Add Passes To Plate Layer setting). The index is taken
+				// before the dragged passes are removed; OnPassesMoved adjusts it for removals from the same list.
+				int32 DestIndex = 0;
+				FTreeItemPtr TargetItem = ResolveRowDropTarget(InTreeItem);
+				if (InTreeItem->IsPassListHeaderItem())
+				{
+					TargetItem = SCompositePanelLayerTree::MakeSeparatorDropTarget(InTreeItem, InItemDropZone == EItemDropZone::AboveItem, DestIndex);
+				}
+				else if (InTreeItem->IsPassItem())
+				{
+					DestIndex = InItemDropZone == EItemDropZone::AboveItem ? InTreeItem->PassIndex : InTreeItem->PassIndex + 1;
+				}
+
+				if (!TargetItem.IsValid())
+				{
+					return FReply::Unhandled();
+				}
+
+				OnPassesMoved.Execute(DragDropOp->GetDraggedPassItems(), TargetItem, DestIndex);
+				return FReply::Handled();
+			}
+
+			return FReply::Unhandled();
+		}
+
 		if (OnLayerMoved.IsBound())
 		{
 			int32 DestIndex = InItemDropZone == EItemDropZone::AboveItem ? InTreeItem->LayerIndex: InTreeItem->LayerIndex + 1;
 
 			// If the destination is further down than the item being moved, we must subtract one from the destination index
 			// to account for the removal of the original item
-			if (InTreeItem->LayerIndex > DragDropOp->DraggedItem.Pin()->LayerIndex)
+			if (DestIndex > DraggedItem->LayerIndex)
 			{
 				--DestIndex;
 			}
-			
-			OnLayerMoved.Execute(DragDropOp->DraggedItem.Pin(), DestIndex);
+
+			OnLayerMoved.Execute(DraggedItem, DestIndex);
 			return FReply::Handled();
 		}
-		
+
 		return FReply::Unhandled();
 	}
-	
+
+	/** Gets the pass list a pass drop on the given row goes to, taking into account whether the row shows its children */
+	FTreeItemPtr ResolveRowDropTarget(const FTreeItemPtr& InTreeItem) const
+	{
+		TSharedPtr<ITypedTableView<FTreeItemPtr>> OwnerTable = OwnerTablePtr.Pin();
+		const bool bShowsChildren = OwnerTable.IsValid() && InTreeItem.IsValid() && OwnerTable->Private_IsItemExpanded(InTreeItem);
+		return SCompositePanelLayerTree::ResolvePassDropTarget(InTreeItem, bShowsChildren);
+	}
+
+	/** Tells the tree which row was pressed before the base row changes the selection */
+	virtual FReply OnMouseButtonDown(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent) override
+	{
+		// Header rows can't be selected; swallow the press so clicking one doesn't clear the selection
+		if (TreeItem.IsValid() && TreeItem->IsPassListHeaderItem())
+		{
+			return FReply::Handled();
+		}
+
+		OnRowPressed.ExecuteIfBound(TreeItem);
+		return SMultiColumnTableRow::OnMouseButtonDown(InGeometry, InMouseEvent);
+	}
+
+	/** Header rows also swallow the release, which is where the tree handles a right-click */
+	virtual FReply OnMouseButtonUp(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent) override
+	{
+		if (TreeItem.IsValid() && TreeItem->IsPassListHeaderItem())
+		{
+			return FReply::Handled();
+		}
+		return SMultiColumnTableRow::OnMouseButtonUp(InGeometry, InMouseEvent);
+	}
+
+	/** Raised when a drag operation leaves this row, clearing any per-target decorator feedback */
+	virtual void OnDragLeave(const FDragDropEvent& DragDropEvent) override
+	{
+		if (TSharedPtr<FCompositeLayerDragDropOp> DragDropOp = DragDropEvent.GetOperationAs<FCompositeLayerDragDropOp>())
+		{
+			DragDropOp->ResetToDefaultToolTip();
+		}
+
+		SMultiColumnTableRow::OnDragLeave(DragDropEvent);
+	}
+
 private:
 	/** The tree item this widget is outputting */
 	FTreeItemPtr TreeItem;
@@ -1013,7 +1566,41 @@ private:
 
 	/** Callback that is raised when a layer is moved via a drag and drop operation */
 	FOnLayerMoved OnLayerMoved;
+
+	/** Callback that is raised when a pass is moved to a new position or layer via a drag and drop operation */
+	FOnPassesMoved OnPassesMoved;
+
+	/** Raised when a mouse button goes down on this row, before the tree updates its selection */
+	FOnRowPressed OnRowPressed;
+
+	/** Raised after the row's item is renamed, so the tree can re-run its search filter on the new name */
+	FSimpleDelegate OnItemRenamed;
 };
+
+bool SCompositePanelLayerTree::FCompositeActorTreeItem::IsActorItem() const
+{
+	return LayerIndex == INDEX_NONE;
+}
+
+bool SCompositePanelLayerTree::FCompositeActorTreeItem::IsLayerItem() const
+{
+	return LayerIndex != INDEX_NONE && PassIndex == INDEX_NONE && !IsPassListHeaderItem();
+}
+
+bool SCompositePanelLayerTree::FCompositeActorTreeItem::IsPassItem() const
+{
+	return PassIndex != INDEX_NONE;
+}
+
+bool SCompositePanelLayerTree::FCompositeActorTreeItem::IsMediaSeparatorItem() const
+{
+	return bIsMediaSeparator;
+}
+
+bool SCompositePanelLayerTree::FCompositeActorTreeItem::IsPassListHeaderItem() const
+{
+	return bIsMediaSeparator || bIsLayerPassesHeader;
+}
 
 bool SCompositePanelLayerTree::FCompositeActorTreeItem::HasValidCompositeActor() const
 {
@@ -1022,12 +1609,94 @@ bool SCompositePanelLayerTree::FCompositeActorTreeItem::HasValidCompositeActor()
 
 bool SCompositePanelLayerTree::FCompositeActorTreeItem::HasValidCompositeLayer() const
 {
-	return CompositeActor.IsValid() && CompositeActor->CompositeLayers.IsValidIndex(LayerIndex);
+	// An empty layer slot is still a layer row: its slot holds null, as does the row's layer
+	return CompositeActor.IsValid() && CompositeActor->CompositeLayers.IsValidIndex(LayerIndex)
+		&& CompositeActor->CompositeLayers[LayerIndex] == Layer.Get();
+}
+
+bool SCompositePanelLayerTree::FCompositeActorTreeItem::IsCurrentPassSlot() const
+{
+	TSharedPtr<ICompositePassListOwner> Owner = HasValidCompositeLayer() ? GetPassListOwner() : nullptr;
+	if (!Owner.IsValid())
+	{
+		return false;
+	}
+
+	const TArray<TObjectPtr<UCompositePassBase>>& Passes = Owner->GetPassesForGroup(INDEX_NONE);
+	return Passes.IsValidIndex(PassIndex) && Passes[PassIndex] == Pass.Get();
+}
+
+bool SCompositePanelLayerTree::FCompositeActorTreeItem::HasValidCompositePass() const
+{
+	TSharedPtr<ICompositePassListOwner> Owner = GetPassListOwner();
+	return HasValidCompositeLayer() && Pass.IsValid() && Owner.IsValid()
+		&& Owner->GetPass(INDEX_NONE, PassIndex) == Pass.Get();
 }
 
 UCompositeLayerBase* SCompositePanelLayerTree::FCompositeActorTreeItem::GetCompositeLayer() const
 {
-	return HasValidCompositeLayer() ? CompositeActor->CompositeLayers[LayerIndex] : nullptr;
+	return Layer.Get();
+}
+
+UCompositePassBase* SCompositePanelLayerTree::FCompositeActorTreeItem::GetCompositePass() const
+{
+	return Pass.Get();
+}
+
+UObject* SCompositePanelLayerTree::FCompositeActorTreeItem::GetObject() const
+{
+	if (IsPassListHeaderItem()) { return nullptr; }
+	if (IsPassItem()) { return GetCompositePass(); }
+	if (IsLayerItem()) { return GetCompositeLayer(); }
+	return CompositeActor.Get();
+}
+
+TSharedPtr<ICompositePassListOwner> SCompositePanelLayerTree::FCompositeActorTreeItem::GetPassListOwner() const
+{
+	UCompositeLayerBase* OwnerLayer = GetCompositeLayer();
+	if (!OwnerLayer) { return nullptr; }
+	if (bMediaPass)
+	{
+		UCompositeLayerPlate* Plate = Cast<UCompositeLayerPlate>(OwnerLayer);
+		if (Plate) { return MakeShared<FCompositePlatePassListOwner>(Plate); }
+		return nullptr;
+	}
+	return MakeShared<FCompositeLayerPassListOwner>(OwnerLayer);
+}
+
+FProperty* SCompositePanelLayerTree::FCompositeActorTreeItem::GetPassListProperty() const
+{
+	return bMediaPass || IsMediaSeparatorItem()
+		? FindFProperty<FProperty>(UCompositeLayerPlate::StaticClass(), GET_MEMBER_NAME_CHECKED(UCompositeLayerPlate, MediaPasses))
+		: FindFProperty<FProperty>(UCompositeLayerBase::StaticClass(), GET_MEMBER_NAME_CHECKED(UCompositeLayerBase, LayerPasses));
+}
+
+SCompositePanelLayerTree::FCompositeActorTreeItemPtr SCompositePanelLayerTree::MakeSeparatorDropTarget(
+	const FCompositeActorTreeItemPtr& InSeparatorItem, bool bInAbove, int32& OutDestIndex)
+{
+	OutDestIndex = 0;
+	if (!InSeparatorItem.IsValid() || !InSeparatorItem->IsPassListHeaderItem() || !InSeparatorItem->HasValidCompositeLayer())
+	{
+		return nullptr;
+	}
+
+	FCompositeActorTreeItemPtr Target = MakeShared<FCompositeActorTreeItem>(*InSeparatorItem);
+	Target->bIsMediaSeparator = false;
+	Target->bIsLayerPassesHeader = false;
+	Target->Children.Empty();
+	if (InSeparatorItem->bIsLayerPassesHeader)
+	{
+		// The Layer Passes header sits right under the plate row, so any drop on it goes to the top of the layer passes
+		Target->bMediaPass = false;
+		return Target;
+	}
+
+	Target->bMediaPass = !bInAbove;
+	if (bInAbove)
+	{
+		OutDestIndex = InSeparatorItem->GetCompositeLayer()->LayerPasses.Num();
+	}
+	return Target;
 }
 
 void SCompositePanelLayerTree::Construct(const FArguments& InArgs)
@@ -1052,8 +1721,11 @@ void SCompositePanelLayerTree::Construct(const FArguments& InArgs)
 	FWorldDelegates::LevelAddedToWorld.AddSP(this, &SCompositePanelLayerTree::OnLevelAdded);
 	FWorldDelegates::LevelRemovedFromWorld.AddSP(this, &SCompositePanelLayerTree::OnLevelRemoved);
 	FCoreUObjectDelegates::OnObjectsReplaced.AddSP(this, &SCompositePanelLayerTree::OnObjectReplaced);
+	FCoreUObjectDelegates::OnObjectsReinstanced.AddSP(this, &SCompositePanelLayerTree::OnObjectReplaced);
 	FCoreUObjectDelegates::OnObjectPropertyChanged.AddSP(this, &SCompositePanelLayerTree::OnObjectPropertyChanged);
-	
+	FEditorDelegates::PostPIEStarted.AddSP(this, &SCompositePanelLayerTree::OnPostPIEStarted);
+	FEditorDelegates::EndPIE.AddSP(this, &SCompositePanelLayerTree::OnEndPIE);
+
 	CommandList = MakeShared<FUICommandList>();
 	BindCommands();
 	
@@ -1067,6 +1739,7 @@ void SCompositePanelLayerTree::Construct(const FArguments& InArgs)
 		[
 			SAssignNew(Toolbar, SCompositePanelLayerTreeToolbar)
 			.CanAddLayer(this, &SCompositePanelLayerTree::CanAddLayer)
+			.CanAddPass(this, &SCompositePanelLayerTree::CanAddPassFromToolbar)
 			.CanPilotCamera(this, &SCompositePanelLayerTree::CanPilotCamera)
 			.IsPilotingCamera(this, &SCompositePanelLayerTree::IsPilotingCamera)
 			.OnPilotCameraToggled(this, &SCompositePanelLayerTree::OnPilotCameraToggled)
@@ -1075,6 +1748,7 @@ void SCompositePanelLayerTree::Construct(const FArguments& InArgs)
 			.OnFilterChanged(this, &SCompositePanelLayerTree::OnFilterChanged)
 			.OnCompositeActorAdded(this, &SCompositePanelLayerTree::AddCompositeActor)
 			.OnLayerAdded(this, &SCompositePanelLayerTree::OnLayerAdded)
+			.OnFillAddPassMenu(this, &SCompositePanelLayerTree::FillToolbarAddPassMenu)
 		]
 
 		+SVerticalBox::Slot()
@@ -1157,7 +1831,7 @@ void SCompositePanelLayerTree::Construct(const FArguments& InArgs)
 					.VAlignCell(VAlign_Center)
 					[
 						SNew(SCheckBox)
-						.ToolTipText(LOCTEXT("HeaderEnabledTooltip", "Toggle rendering of all layers"))
+						.ToolTipText(LOCTEXT("HeaderEnabledTooltip", "Toggle enabled state of actors, layers, and passes matching the search"))
 						.IsChecked(this, &SCompositePanelLayerTree::GetGlobalEnabledCheckState)
 						.OnCheckStateChanged(this, &SCompositePanelLayerTree::OnGlobalEnabledCheckStateChanged)
 					]
@@ -1177,7 +1851,7 @@ void SCompositePanelLayerTree::Construct(const FArguments& InArgs)
 					]
 					
 					+SHeaderRow::Column(CompositePanelLayerTree::LayerTreeColumn_Name)
-					.DefaultLabel(LOCTEXT("LayerTreeColumnLabel", "Layer"))
+					.DefaultLabel(LOCTEXT("LayerTreeColumnLabel", "Item"))
 					.FillWidth(0.55)
 
 					+SHeaderRow::Column(CompositePanelLayerTree::LayerTreeColumn_Type)
@@ -1193,7 +1867,10 @@ void SCompositePanelLayerTree::Construct(const FArguments& InArgs)
 					return SNew(SCompositePanelLayerTreeItemRow, InOwnerTable, InTreeItem)
 						.OnCompositeActorActivated(this, &SCompositePanelLayerTree::OnCompositeActorActivated)
 						.OnLayerSoloToggled(this, &SCompositePanelLayerTree::OnLayerSoloToggled)
-						.OnLayerMoved(this, &SCompositePanelLayerTree::OnLayerMoved);
+						.OnLayerMoved(this, &SCompositePanelLayerTree::OnLayerMoved)
+						.OnPassesMoved(this, &SCompositePanelLayerTree::OnPassesMoved)
+						.OnRowPressed_Lambda([this](const FCompositeActorTreeItemPtr& InPressedItem) { LastPressedItem = InPressedItem; })
+						.OnItemRenamed(this, &SCompositePanelLayerTree::OnFilterChanged);
 				})
 				.OnGetChildren_Lambda([](FCompositeActorTreeItemPtr InTreeItem, TArray<FCompositeActorTreeItemPtr>& OutChildren)
 				{
@@ -1208,7 +1885,12 @@ void SCompositePanelLayerTree::Construct(const FArguments& InArgs)
 						}
 					}
 				})
+				.OnIsSelectableOrNavigable_Lambda([](FCompositeActorTreeItemPtr InTreeItem)
+				{
+					return InTreeItem.IsValid() && !InTreeItem->IsPassListHeaderItem();
+				})
 				.OnSelectionChanged(this, &SCompositePanelLayerTree::OnLayerSelectionChanged)
+				.OnExpansionChanged(this, &SCompositePanelLayerTree::OnTreeItemExpansionChanged)
 				.OnContextMenuOpening(this, &SCompositePanelLayerTree::CreateTreeContextMenu)
 			]
 		]
@@ -1234,21 +1916,21 @@ void SCompositePanelLayerTree::Construct(const FArguments& InArgs)
 
 SCompositePanelLayerTree::~SCompositePanelLayerTree()
 {
-	// Reset the visualization scalar in the world we last wrote to (each editor world owns its own MPC instance).
-	if (UMaterialParameterCollection* MPC = CachedVisualizationMPC.Get())
-	{
-		if (UWorld* LastWorld = CachedVisualizationWorld.Get())
-		{
-			UKismetMaterialLibrary::SetScalarParameterValue(LastWorld, MPC, CompositePanelLayerTree::MeshVisualizationParameterName, 0.0f);
-		}
-	}
+	// Intentionally leave the MeshVisualization MPC scalar at the value resolved from the persisted mode.
+	// Forcing it to 0 here would desync the on-screen grid from the saved MeshVisualizationMode: the grid would
+	// look off after the panel/editor closes while the setting still says Enabled, then "reactivate itself" on the
+	// next launch when Tick re-reads the persisted mode. The final Tick already wrote the correct scalar for the
+	// current mode, so the displayed state stays consistent with what is persisted.
 
 	FEditorDelegates::MapChange.RemoveAll(this);
 	FEditorDelegates::NewCurrentLevel.RemoveAll(this);
 	FWorldDelegates::LevelAddedToWorld.RemoveAll(this);
 	FWorldDelegates::LevelRemovedFromWorld.RemoveAll(this);
 	FCoreUObjectDelegates::OnObjectsReplaced.RemoveAll(this);
+	FCoreUObjectDelegates::OnObjectsReinstanced.RemoveAll(this);
 	FCoreUObjectDelegates::OnObjectPropertyChanged.RemoveAll(this);
+	FEditorDelegates::PostPIEStarted.RemoveAll(this);
+	FEditorDelegates::EndPIE.RemoveAll(this);
 
 	if (GEngine)
 	{
@@ -1301,20 +1983,6 @@ void SCompositePanelLayerTree::SetMeshVisualizationMode(ECompositeMeshVisualizat
 	UpdateMeshVisualizationMPC();
 }
 
-float SCompositePanelLayerTree::ResolveMeshVisualizationValue(ECompositeMeshVisualizationMode InMode, bool bIsPilotingCompositeCamera)
-{
-	switch (InMode)
-	{
-	case ECompositeMeshVisualizationMode::Enabled:
-		return 1.0f;
-	case ECompositeMeshVisualizationMode::EnabledWhenNotPiloting:
-		return bIsPilotingCompositeCamera ? 0.0f : 1.0f;
-	case ECompositeMeshVisualizationMode::Disabled:
-	default:
-		return 0.0f;
-	}
-}
-
 void SCompositePanelLayerTree::UpdateMeshVisualizationMPC()
 {
 	if (!GEditor)
@@ -1322,7 +1990,8 @@ void SCompositePanelLayerTree::UpdateMeshVisualizationMPC()
 		return;
 	}
 
-	UWorld* World = GEditor->GetEditorWorldContext().World();
+	// Write the visualization scalar to whichever world the panel currently reflects so the overlay is correct in PIE.
+	UWorld* World = CompositeEditorPanelWorld::ResolvePanelWorld();
 	if (!World)
 	{
 		return;
@@ -1336,7 +2005,7 @@ void SCompositePanelLayerTree::UpdateMeshVisualizationMPC()
 	}
 
 	const ECompositeMeshVisualizationMode Mode = GetMeshVisualizationMode();
-	const float NewValue = ResolveMeshVisualizationValue(Mode, bCachedIsPilotingCamera);
+	const float NewValue = UE::CompositeEditor::Private::ResolveMeshVisualizationValue(Mode, bCachedIsPilotingCamera);
 
 	if (LastWrittenMeshVisualization.IsSet() && LastWrittenMeshVisualization.GetValue() == NewValue)
 	{
@@ -1345,7 +2014,8 @@ void SCompositePanelLayerTree::UpdateMeshVisualizationMPC()
 
 	if (!CachedVisualizationMPC.IsValid())
 	{
-		CachedVisualizationMPC = Cast<UMaterialParameterCollection>(CompositePanelLayerTree::MPCCompositePath.TryLoad());
+		CachedVisualizationMPC = Cast<UMaterialParameterCollection>(
+			FSoftObjectPath(UE::CompositeEditor::Private::CompositeMPCPath).TryLoad());
 	}
 
 	UMaterialParameterCollection* MPC = CachedVisualizationMPC.Get();
@@ -1354,7 +2024,8 @@ void SCompositePanelLayerTree::UpdateMeshVisualizationMPC()
 		return;
 	}
 
-	UKismetMaterialLibrary::SetScalarParameterValue(World, MPC, CompositePanelLayerTree::MeshVisualizationParameterName, NewValue);
+	UKismetMaterialLibrary::SetScalarParameterValue(
+		World, MPC, FName(UE::CompositeEditor::Private::MeshVisualizationParameterName), NewValue);
 
 	LastWrittenMeshVisualization = NewValue;
 }
@@ -1405,115 +2076,106 @@ void SCompositePanelLayerTree::SelectCompositeActors(const TArray<TWeakObjectPtr
 	}
 }
 
-void SCompositePanelLayerTree::SelectObjects(const TArray<UObject*>& InObjects)
+void SCompositePanelLayerTree::RevealObjects(const TArray<UObject*>& InObjects)
 {
-	if (!TreeView.IsValid())
+	// A search that hides any of them is cleared, so the tree keeps the selection
+	bool bAnyFilteredOut = false;
+	for (const FCompositeActorTreeItemPtr& ActorItem : CompositeActorTreeItems)
 	{
-		return;
-	}
-
-	TreeView->ClearSelection();
-
-	bool bSelectionChanged = false;
-	
-	// Silence the normal invoke of selection changes in the tree. A single, bulk selection change will be invoked after all objects are selected
-	TGuardValue<bool> SilenceSelectionChangesGuard(bSilenceSelectionChanges, true);
-	for (const UObject* Object : InObjects)
-	{
-		if (const ACompositeActor* CompositeActor = Cast<ACompositeActor>(Object))
+		bAnyFilteredOut |= ActorItem->bFilteredOut && InObjects.Contains(ActorItem->GetObject());
+		for (const FCompositeActorTreeItemPtr& LayerItem : ActorItem->Children)
 		{
-			FCompositeActorTreeItemPtr* TreeItem = CompositeActorTreeItems.FindByPredicate([&CompositeActor](const FCompositeActorTreeItemPtr& InTreeItem)
+			bAnyFilteredOut |= LayerItem->bFilteredOut && InObjects.Contains(LayerItem->GetObject());
+			for (const FCompositeActorTreeItemPtr& PassItem : LayerItem->Children)
 			{
-				return InTreeItem.IsValid() && InTreeItem->CompositeActor == CompositeActor;
-			});
-
-			if (TreeItem)
-			{
-				TreeView->SetItemSelection(*TreeItem, true);
-				bSelectionChanged = true;
-			}
-		}
-		else if (const UCompositeLayerBase* CompositeLayer = Cast<UCompositeLayerBase>(Object))
-		{
-			FCompositeActorTreeItemPtr* TreeItem = nullptr;
-			for (const FCompositeActorTreeItemPtr& ActorTreeItem : CompositeActorTreeItems)
-			{
-				if (!ActorTreeItem.IsValid())
-				{
-					continue;
-				}
-
-				TreeItem = ActorTreeItem->Children.FindByPredicate([&CompositeLayer](const FCompositeActorTreeItemPtr& InTreeItem)
-				{
-					return InTreeItem.IsValid() && InTreeItem->HasValidCompositeLayer() && InTreeItem->GetCompositeLayer() == CompositeLayer;
-				});
-
-				if (TreeItem)
-				{
-					break;
-				}
-			}
-
-			if (TreeItem)
-			{
-				TreeView->SetItemSelection(*TreeItem, true);
-				bSelectionChanged = true;
+				bAnyFilteredOut |= PassItem->bFilteredOut && PassItem->GetObject() && InObjects.Contains(PassItem->GetObject());
 			}
 		}
 	}
-
-	if (bSelectionChanged)
+	if (bAnyFilteredOut && Toolbar.IsValid())
 	{
-		InvokeLayerSelectionChanged();
+		Toolbar->ClearFilter();
 	}
+
+	SelectObjects(InObjects);
+}
+
+void SCompositePanelLayerTree::SelectObjects(const TArray<UObject*>& InObjects, bool bRevealSelection)
+{
+	if (!TreeView.IsValid()) { return; }
+
+	// Like clicks, a selection holds either passes or actors and layers, never both: copy, cut, duplicate and the details
+	// panel rely on it. Passes are the most specific, so they win (e.g. the Color Grading mixer sends an actor and its pass).
+	auto IsPassObject = [](const UObject* InObject) { return InObject && InObject->IsA<UCompositePassBase>() && !InObject->IsA<UCompositeLayerBase>(); };
+	const bool bSelectPasses = InObjects.ContainsByPredicate(IsPassObject);
+	TArray<UObject*> ObjectsToSelect = InObjects.FilterByPredicate([&IsPassObject, bSelectPasses](const UObject* InObject)
+	{
+		return InObject && IsPassObject(InObject) == bSelectPasses;
+	});
+
+	{
+		TGuardValue<bool> Guard(bSilenceSelectionChanges, true);
+		TreeView->ClearSelection();
+		// Search every row, including ones the filter hides, so selections made elsewhere (e.g. the Color Grading mixer) are kept
+		for (const FCompositeActorTreeItemPtr& Actor : CompositeActorTreeItems)
+		{
+			if (ObjectsToSelect.Contains(Actor->GetObject())) { TreeView->SetItemSelection(Actor, true); }
+			for (const FCompositeActorTreeItemPtr& Layer : Actor->Children)
+			{
+				if (ObjectsToSelect.Contains(Layer->GetObject()))
+				{
+					if (bRevealSelection) { TreeView->SetItemExpansion(Actor, true); }
+					TreeView->SetItemSelection(Layer, true);
+				}
+				for (const FCompositeActorTreeItemPtr& Pass : Layer->Children)
+				{
+					if (Pass->GetObject() && ObjectsToSelect.Contains(Pass->GetObject()))
+					{
+						if (bRevealSelection) { TreeView->SetItemExpansion(Actor, true); }
+						if (bRevealSelection) { TreeView->SetItemExpansion(Layer, true); }
+						TreeView->SetItemSelection(Pass, true);
+					}
+				}
+			}
+		}
+	}
+	InvokeLayerSelectionChanged();
 }
 
 TArray<UObject*> SCompositePanelLayerTree::GetSelectedObjects()
 {
-	TArray<UObject*> SelectedObjects;
-
+	TArray<UObject*> Objects;
 	if (TreeView.IsValid())
 	{
-		TArray<FCompositeActorTreeItemPtr> SelectedTreeItems = TreeView->GetSelectedItems();
-		for (const FCompositeActorTreeItemPtr& TreeItem : SelectedTreeItems)
+		for (const FCompositeActorTreeItemPtr& Item : TreeView->GetSelectedItems())
 		{
-			if (!TreeItem.IsValid())
-			{
-				continue;
-			}
-
-			if (TreeItem->HasValidCompositeLayer())
-			{
-				SelectedObjects.Add(TreeItem->GetCompositeLayer());
-			}
-			else if (TreeItem->CompositeActor.IsValid())
-			{
-				SelectedObjects.Add(TreeItem->CompositeActor.Get());
-			}
+			if (Item.IsValid() && Item->GetObject()) { Objects.AddUnique(Item->GetObject()); }
 		}
 	}
-	
-	return SelectedObjects;
+	return Objects;
 }
 
 float SCompositePanelLayerTree::GetMinimumHeight() const
 {
-	// Calculate the number of rows the tree view should be displaying
-	int32 NumRows = 0;
-	for (const FCompositeActorTreeItemPtr& TreeItem : FilteredCompositeActorTreeItems)
+	float RowsHeight = 0.0f;
+	for (const FCompositeActorTreeItemPtr& Actor : FilteredCompositeActorTreeItems)
 	{
-		NumRows += TreeItem->Children.Num() + 1;
+		RowsHeight += 18.0f;
+		if (!TreeView->IsItemExpanded(Actor)) { continue; }
+		for (const FCompositeActorTreeItemPtr& LayerItem : Actor->Children)
+		{
+			if (LayerItem->bFilteredOut) { continue; }
+			RowsHeight += 18.0f;
+			if (!TreeView->IsItemExpanded(LayerItem)) { continue; }
+			for (const FCompositeActorTreeItemPtr& PassItem : LayerItem->Children)
+			{
+				if (!PassItem->bFilteredOut) { RowsHeight += PassItem->IsPassListHeaderItem() ? CompositePanelLayerTree::PassListHeaderRowHeight : 18.0f; }
+			}
+		}
 	}
-	
-	constexpr float HeaderHeight = 24.0f;
-	constexpr float RowHeight = 18.0f;
-
-	const float ToolbarHeight = Toolbar->GetCachedGeometry().GetAbsoluteSize().Y + 12.0f;
-	const float FooterHeight = FooterContainer->GetCachedGeometry().GetAbsoluteSize().Y;
-	const float TreeHeight = NumRows > 0 ? RowHeight * NumRows : 48.0f;
-
-	// Add the toolbar height (plus padding), the tree view header, the tree view rows, and the footer height
-	return ToolbarHeight + HeaderHeight + TreeHeight + FooterHeight + 2.0f;
+	const float ToolbarHeight = Toolbar->GetCachedGeometry().GetLocalSize().Y + 12.0f;
+	const float FooterHeight = FooterContainer->GetCachedGeometry().GetLocalSize().Y;
+	return ToolbarHeight + 24.0f + FMath::Clamp(RowsHeight, 48.0f, 360.0f) + FooterHeight + 2.0f;
 }
 
 void SCompositePanelLayerTree::BindCommands()
@@ -1549,19 +2211,15 @@ void SCompositePanelLayerTree::BindCommands()
 
 void SCompositePanelLayerTree::FillCompositeActorTree(bool bPreserveSelection)
 {
-	TArray<TPair<ACompositeActor*, int32>> ItemsToReselect;
-	if (bPreserveSelection)
+	// Forget collapsed layers that no longer exist
+	for (auto It = CollapsedLayerItems.CreateIterator(); It; ++It)
 	{
-		TArray<FCompositeActorTreeItemPtr> SelectedItems = TreeView.IsValid() ? TreeView->GetSelectedItems() : TArray<FCompositeActorTreeItemPtr>();
-		for (const FCompositeActorTreeItemPtr& Item : SelectedItems)
-		{
-			if (Item->CompositeActor.IsValid())
-			{
-				ItemsToReselect.Add(TPair<ACompositeActor*, int32>(Item->CompositeActor.Get(), Item->LayerIndex));
-			}
-		}
+		if (!It->IsValid()) { It.RemoveCurrent(); }
 	}
-	
+
+	const TArray<UObject*> Selection = bPreserveSelection ? GetSelectedObjects() : TArray<UObject*>();
+	const TArray<FEmptySlotKey> EmptySlotSelection = bPreserveSelection ? GetSelectedEmptySlots() : TArray<FEmptySlotKey>();
+
 	CompositeActorTreeItems.Empty();
 	FilteredCompositeActorTreeItems.Empty();
 	
@@ -1570,7 +2228,8 @@ void SCompositePanelLayerTree::FillCompositeActorTree(bool bPreserveSelection)
 		return;
 	}
 
-	if (const UWorld* World = GEditor->GetEditorWorldContext().World())
+	// The panel reflects the resolver's target world (editor world by default, PIE world when opted-in during PIE).
+	if (const UWorld* World = CompositeEditorPanelWorld::ResolvePanelWorld())
 	{
 		for (TActorIterator<ACompositeActor> It(World); It; ++It)
 		{
@@ -1583,7 +2242,7 @@ void SCompositePanelLayerTree::FillCompositeActorTree(bool bPreserveSelection)
 			FCompositeActorTreeItemPtr NewActorTreeItem = MakeShared<FCompositeActorTreeItem>();
 			NewActorTreeItem->CompositeActor = CompositeActor;
 			NewActorTreeItem->bFilteredOut = Toolbar.IsValid() ? !Toolbar->ItemPassesFilters(NewActorTreeItem) : false;
-			
+
 			FillCompositeActorTreeItem(NewActorTreeItem);
 
 			const bool bAnyChildPassesFilter = NewActorTreeItem->Children.ContainsByPredicate([](const FCompositeActorTreeItemPtr& InChildItem)
@@ -1601,54 +2260,71 @@ void SCompositePanelLayerTree::FillCompositeActorTree(bool bPreserveSelection)
 
 	RefreshAndExpandTreeView();
 
+	// Restoring the selection keeps the rows the user collapsed collapsed
+	SelectObjects(Selection, /* bRevealSelection */ false);
+	SelectEmptySlots(EmptySlotSelection);
+}
+
+TArray<SCompositePanelLayerTree::FEmptySlotKey> SCompositePanelLayerTree::GetSelectedEmptySlots() const
+{
+	TArray<FEmptySlotKey> Keys;
 	if (TreeView.IsValid())
 	{
-		// Silence any selection changes while re-selecting, and track if the selection has changed (i.e. the originally selected items no longer exist)
-		// If the selection has changed at the end of re-selection, the selection changed delegate will be invoked manually
-		bool bSelectionChanged = false;
+		for (const FCompositeActorTreeItemPtr& Item : TreeView->GetSelectedItems())
 		{
-			TGuardValue<bool> SilenceSelectionChangesGuard(bSilenceSelectionChanges, true);
-		
-			for (const TPair<ACompositeActor*, int32>& Pair : ItemsToReselect)
+			if (Item.IsValid() && !Item->IsActorItem() && !Item->IsPassListHeaderItem() && !Item->GetObject())
 			{
-				ACompositeActor* CompositeActorToReselect = Pair.Key;
-				int32 LayerToReselect = Pair.Value;
+				Keys.Add({ Item->CompositeActor, Item->Layer, Item->LayerIndex, Item->PassIndex, Item->bMediaPass });
+			}
+		}
+	}
+	return Keys;
+}
 
-				const int32 CompositeActorItemIndex = FilteredCompositeActorTreeItems.IndexOfByPredicate([CompositeActorToReselect](const FCompositeActorTreeItemPtr& InItem)
-				{
-					return InItem->CompositeActor == CompositeActorToReselect;
-				});
+void SCompositePanelLayerTree::SelectEmptySlots(const TArray<FEmptySlotKey>& InKeys)
+{
+	if (InKeys.IsEmpty() || !TreeView.IsValid())
+	{
+		return;
+	}
 
-				if (CompositeActorItemIndex == INDEX_NONE)
+	// Empty slots have no object to select by, so they are matched by position and only rejoin a selection of the same kind
+	const TArray<FCompositeActorTreeItemPtr> Current = TreeView->GetSelectedItems();
+	bool bAdded = false;
+	{
+		TGuardValue<bool> Guard(bSilenceSelectionChanges, true);
+		for (const FCompositeActorTreeItemPtr& ActorItem : CompositeActorTreeItems)
+		{
+			for (const FCompositeActorTreeItemPtr& LayerItem : ActorItem->Children)
+			{
+				TArray<FCompositeActorTreeItemPtr> Rows = LayerItem->Children;
+				Rows.Insert(LayerItem, 0);
+				for (const FCompositeActorTreeItemPtr& Row : Rows)
 				{
-					// Composite actor that was previously selected is no longer in the list, likely from deletion, so
-					// we must invoke SelectionChanged to notify any external widgets (e.g. details panel) to clear and refresh
-					bSelectionChanged = true;
-					continue;
-				}
-
-				FCompositeActorTreeItemPtr CompositeActorItem = FilteredCompositeActorTreeItems[CompositeActorItemIndex];
-				if (LayerToReselect == CompositeActorItem->LayerIndex)
-				{
-					TreeView->SetItemSelection(CompositeActorItem, true);
-				}
-				else if (CompositeActorItem->Children.IsValidIndex(LayerToReselect) && !CompositeActorItem->Children[LayerToReselect]->bFilteredOut)
-				{
-					TreeView->SetItemSelection(CompositeActorItem->Children[LayerToReselect], true);
-				}
-				else
-				{
-					// Index of composite layer that was previously selected is no longer valid, indicating the layer was deleted, so
-					// we must invoke SelectionChanged to notify any external widgets (e.g. details panel) to clear and refresh
-					bSelectionChanged = true;
+					if (Row->GetObject() || Row->IsPassListHeaderItem())
+					{
+						continue;
+					}
+					const bool bMatches = InKeys.ContainsByPredicate([&Row](const FEmptySlotKey& Key)
+					{
+						// An empty pass entry belongs to a layer object, which keeps it right across layer reordering; an empty layer
+						// slot has no layer, so it goes by index
+						const bool bSameLayer = Key.Layer.IsValid() ? Key.Layer == Row->Layer : (Key.Actor == Row->CompositeActor && Key.LayerIndex == Row->LayerIndex);
+						return bSameLayer && Key.PassIndex == Row->PassIndex && Key.bMediaPass == Row->bMediaPass;
+					});
+					const bool bSameKind = !Current.ContainsByPredicate([&Row](const FCompositeActorTreeItemPtr& Other) { return Other->IsPassItem() != Row->IsPassItem(); });
+					if (bMatches && bSameKind)
+					{
+						TreeView->SetItemSelection(Row, true);
+						bAdded = true;
+					}
 				}
 			}
 		}
-
-		if (bSelectionChanged)
-		{
-			OnLayerSelectionChanged(nullptr, ESelectInfo::Direct);
-		}
+	}
+	if (bAdded)
+	{
+		InvokeLayerSelectionChanged();
 	}
 }
 
@@ -1668,8 +2344,69 @@ void SCompositePanelLayerTree::FillCompositeActorTreeItem(FCompositeActorTreeIte
 			FCompositeActorTreeItemPtr NewLayerTreeItem = MakeShared<FCompositeActorTreeItem>();
 			NewLayerTreeItem->CompositeActor = CompositeActor.Get();
 			NewLayerTreeItem->LayerIndex = Index;
+			NewLayerTreeItem->Layer = CompositeActor->CompositeLayers[Index];
 			NewLayerTreeItem->bFilteredOut = Toolbar.IsValid() ? !Toolbar->ItemPassesFilters(NewLayerTreeItem) : false;
-			
+
+			bool bAnyPassPassesFilter = false;
+			if (const UCompositeLayerBase* CompositeLayer = NewLayerTreeItem->GetCompositeLayer())
+			{
+				auto AddPassRows = [&](const TArray<TObjectPtr<UCompositePassBase>>& Passes, bool bMediaPass)
+				{
+					for (int32 PassIndex = 0; PassIndex < Passes.Num(); ++PassIndex)
+					{
+						FCompositeActorTreeItemPtr Item = MakeShared<FCompositeActorTreeItem>();
+						Item->CompositeActor = CompositeActor.Get();
+						Item->Layer = NewLayerTreeItem->Layer;
+						Item->LayerIndex = Index;
+						Item->PassIndex = PassIndex;
+						Item->Pass = Passes[PassIndex];
+						Item->bMediaPass = bMediaPass;
+						Item->bFilteredOut = Toolbar.IsValid() && !Toolbar->ItemPassesFilters(Item);
+						if (!Item->bFilteredOut)
+						{
+							bAnyPassPassesFilter = true;
+						}
+						NewLayerTreeItem->Children.Add(Item);
+					}
+				};
+				// Plates with any pass get a header above each of their two lists, shown even when one list is empty so either
+				// list can take a drop. Before that, the plate row itself takes drops into the list the Add Passes To Plate Layer setting picks.
+				const UCompositeLayerPlate* Plate = Cast<UCompositeLayerPlate>(CompositeLayer);
+				const bool bShowPassListHeaders = Plate && (!Plate->LayerPasses.IsEmpty() || !Plate->MediaPasses.IsEmpty());
+				auto AddPassListHeader = [&CompositeActor, &NewLayerTreeItem, Index](bool bInMediaHeader)
+				{
+					FCompositeActorTreeItemPtr Header = MakeShared<FCompositeActorTreeItem>();
+					Header->CompositeActor = CompositeActor.Get();
+					Header->Layer = NewLayerTreeItem->Layer;
+					Header->LayerIndex = Index;
+					Header->bIsMediaSeparator = bInMediaHeader;
+					Header->bIsLayerPassesHeader = !bInMediaHeader;
+					NewLayerTreeItem->Children.Add(Header);
+				};
+
+				if (bShowPassListHeaders)
+				{
+					AddPassListHeader(false);
+				}
+				AddPassRows(CompositeLayer->LayerPasses, false);
+				if (bShowPassListHeaders)
+				{
+					AddPassListHeader(true);
+					AddPassRows(Plate->MediaPasses, true);
+				}
+			}
+
+			// Keep the layer visible when one of its passes matches the filter so the actor -> layer -> pass chain stays intact
+			if (bAnyPassPassesFilter)
+			{
+				NewLayerTreeItem->bFilteredOut = false;
+			}
+			// The headers show whenever their plate does
+			for (const FCompositeActorTreeItemPtr& Child : NewLayerTreeItem->Children)
+			{
+				if (Child->IsPassListHeaderItem()) { Child->bFilteredOut = NewLayerTreeItem->bFilteredOut; }
+			}
+
 			InOutTreeItem->Children.Add(NewLayerTreeItem);
 		}
 	}
@@ -1677,44 +2414,28 @@ void SCompositePanelLayerTree::FillCompositeActorTreeItem(FCompositeActorTreeIte
 
 void SCompositePanelLayerTree::RefreshCompositeActorLayers(ACompositeActor* InCompositeActor, bool bRefreshTree, bool bPreserveSelection)
 {
-	TArray<int32> LayersToSelect;
-	if (bPreserveSelection)
+	// An actor the tree doesn't show (e.g. in another world) has no rows to refresh, so leave the tree as it is
+	FCompositeActorTreeItemPtr* ActorItem = CompositeActorTreeItems.FindByPredicate([InCompositeActor](const FCompositeActorTreeItemPtr& Item)
 	{
-		TArray<FCompositeActorTreeItemPtr> SelectedItems = TreeView.IsValid() ? TreeView->GetSelectedItems() : TArray<FCompositeActorTreeItemPtr>();
-		for (const FCompositeActorTreeItemPtr& SelectedItem : SelectedItems)
-		{
-			if (SelectedItem->CompositeActor.Get() == InCompositeActor)
-			{
-				LayersToSelect.Add(SelectedItem->LayerIndex);
-			}
-		}
-	}
-	
-	int32 TreeItemIndex = CompositeActorTreeItems.IndexOfByPredicate([InCompositeActor](const FCompositeActorTreeItemPtr& InTreeItem)
-	{
-		return InTreeItem.IsValid() && InTreeItem->CompositeActor == InCompositeActor;
+		return Item.IsValid() && Item->CompositeActor.Get() == InCompositeActor;
 	});
-
-	if (TreeItemIndex != INDEX_NONE)
+	if (!ActorItem)
 	{
-		FillCompositeActorTreeItem(CompositeActorTreeItems[TreeItemIndex]);
+		return;
+	}
 
-		if (bRefreshTree)
+	// Preserve by object, never by array index: notifications arrive after the array changed.
+	// Rebuilt rows are new items, so a selection that isn't restored here is lost. Empty slots have no object, so they go by position.
+	const TArray<UObject*> Selection = bPreserveSelection ? GetSelectedObjects() : TArray<UObject*>();
+	const TArray<FEmptySlotKey> EmptySlotSelection = bPreserveSelection ? GetSelectedEmptySlots() : TArray<FEmptySlotKey>();
+	FillCompositeActorTreeItem(*ActorItem);
+	if (bRefreshTree)
+	{
+		OnFilterChanged();
+		if (bPreserveSelection)
 		{
-			RefreshAndExpandTreeView();
-		}
-
-		if (!LayersToSelect.IsEmpty())
-		{
-			for (int32 LayerIndex : LayersToSelect)
-			{
-				const bool bIsValidIndex = CompositeActorTreeItems[TreeItemIndex]->Children.IsValidIndex(LayerIndex);
-				FCompositeActorTreeItemPtr LayerToSelect = bIsValidIndex ? CompositeActorTreeItems[TreeItemIndex]->Children[LayerIndex] : nullptr;
-				if (LayerToSelect.IsValid() && TreeView.IsValid())
-				{
-					TreeView->SetItemSelection(LayerToSelect, true);
-				}
-			}
+			SelectObjects(Selection, /* bRevealSelection */ false);
+			SelectEmptySlots(EmptySlotSelection);
 		}
 	}
 }
@@ -1738,10 +2459,25 @@ void SCompositePanelLayerTree::SelectCompositeActorLayers(ACompositeActor* InCom
 		{
 			if (CompositeActorTreeItem->Children.IsValidIndex(LayerIndex))
 			{
-				TreeView->SetItemSelection(CompositeActorTreeItem->Children[LayerIndex], true);	
+				TreeView->SetItemSelection(CompositeActorTreeItem->Children[LayerIndex], true);
 			}
 		}
 	}
+}
+
+void SCompositePanelLayerTree::SelectCompositeLayerPasses(UCompositeLayerBase* InLayer, const TArray<int32>& InPassesToSelect, bool bMediaPass)
+{
+	FCompositeActorTreeItem Target;
+	Target.Layer = InLayer;
+	Target.bMediaPass = bMediaPass;
+	TSharedPtr<ICompositePassListOwner> Owner = Target.GetPassListOwner();
+	if (!Owner.IsValid()) { return; }
+	TArray<UObject*> Objects = GetSelectedObjects();
+	for (int32 Index : InPassesToSelect)
+	{
+		if (UCompositePassBase* Pass = Owner->GetPass(INDEX_NONE, Index)) { Objects.AddUnique(Pass); }
+	}
+	RevealObjects(Objects);
 }
 
 void SCompositePanelLayerTree::RefreshAndExpandTreeView()
@@ -1750,10 +2486,40 @@ void SCompositePanelLayerTree::RefreshAndExpandTreeView()
 	{
 		TreeView->RebuildList();
 
-		for (int32 Index = 0; Index < FilteredCompositeActorTreeItems.Num(); ++Index)
+		for (const FCompositeActorTreeItemPtr& ActorTreeItem : FilteredCompositeActorTreeItems)
 		{
-			TreeView->SetItemExpansion(FilteredCompositeActorTreeItems[Index], true);
+			TreeView->SetItemExpansion(ActorTreeItem, true);
+
+			// Layer items default to expanded; restore any expansion state the user explicitly collapsed
+			for (const FCompositeActorTreeItemPtr& LayerTreeItem : ActorTreeItem->Children)
+			{
+				if (!LayerTreeItem.IsValid())
+				{
+					continue;
+				}
+
+				const TWeakObjectPtr<UCompositeLayerBase> LayerKey = LayerTreeItem->Layer;
+				TreeView->SetItemExpansion(LayerTreeItem, !CollapsedLayerItems.Contains(LayerKey));
+			}
 		}
+	}
+}
+
+void SCompositePanelLayerTree::OnTreeItemExpansionChanged(FCompositeActorTreeItemPtr InTreeItem, bool bIsExpanded)
+{
+	if (!InTreeItem.IsValid() || !InTreeItem->IsLayerItem())
+	{
+		return;
+	}
+
+	const TWeakObjectPtr<UCompositeLayerBase> LayerKey = InTreeItem->Layer;
+	if (bIsExpanded)
+	{
+		CollapsedLayerItems.Remove(LayerKey);
+	}
+	else
+	{
+		CollapsedLayerItems.Add(LayerKey);
 	}
 }
 
@@ -2034,13 +2800,11 @@ ECheckBoxState SCompositePanelLayerTree::GetGlobalEnabledCheckState() const
 			continue;
 		}
 
-		if (TreeItem->CompositeActor->GetIsEnabled())
+		// Visible parents may only provide context for a matching descendant.
+		if (!Toolbar.IsValid() || Toolbar->ItemPassesFilters(TreeItem))
 		{
-			bAnyEnabled = true;
-		}
-		else
-		{
-			bAnyDisabled = true;
+			bAnyEnabled |= TreeItem->CompositeActor->GetIsEnabled();
+			bAnyDisabled |= !TreeItem->CompositeActor->GetIsEnabled();
 		}
 
 		for (const FCompositeActorTreeItemPtr& ChildTreeItem : TreeItem->Children)
@@ -2054,13 +2818,18 @@ ECheckBoxState SCompositePanelLayerTree::GetGlobalEnabledCheckState() const
 
 			if (UCompositeLayerBase* CompositeLayer = ChildTreeItem->GetCompositeLayer())
 			{
-				if (CompositeLayer->GetIsEnabled())
+				for (const FCompositeActorTreeItemPtr& PassItem : ChildTreeItem->Children)
 				{
-					bAnyEnabled = true;
+					if (!PassItem->bFilteredOut && PassItem->HasValidCompositePass())
+					{
+						bAnyEnabled |= PassItem->GetCompositePass()->GetIsEnabled();
+						bAnyDisabled |= !PassItem->GetCompositePass()->GetIsEnabled();
+					}
 				}
-				else
+				if (!Toolbar.IsValid() || Toolbar->ItemPassesFilters(ChildTreeItem))
 				{
-					bAnyDisabled = true;
+					bAnyEnabled |= CompositeLayer->GetIsEnabled();
+					bAnyDisabled |= !CompositeLayer->GetIsEnabled();
 				}
 			}
 		}
@@ -2092,8 +2861,11 @@ void SCompositePanelLayerTree::OnGlobalEnabledCheckStateChanged(ECheckBoxState C
 			GlobalSetEnabledTransaction = MakeShared<FScopedTransaction>(LOCTEXT("GlobalSetEnabledTransaction", "Set Enabled"));
 		}
 
-		TreeItem->CompositeActor->Modify();
-		TreeItem->CompositeActor->SetIsEnabled(CheckBoxState == ECheckBoxState::Checked);
+		if (!Toolbar.IsValid() || Toolbar->ItemPassesFilters(TreeItem))
+		{
+			TreeItem->CompositeActor->Modify();
+			TreeItem->CompositeActor->SetIsEnabled(CheckBoxState == ECheckBoxState::Checked);
+		}
 		
 		for (const FCompositeActorTreeItemPtr& ChildTreeItem : TreeItem->Children)
 		{
@@ -2106,8 +2878,19 @@ void SCompositePanelLayerTree::OnGlobalEnabledCheckStateChanged(ECheckBoxState C
 
 			if (UCompositeLayerBase* CompositeLayer = ChildTreeItem->GetCompositeLayer())
 			{
-				CompositeLayer->Modify();
-				CompositeLayer->SetIsEnabled(CheckBoxState == ECheckBoxState::Checked);
+				if (!Toolbar.IsValid() || Toolbar->ItemPassesFilters(ChildTreeItem))
+				{
+					CompositeLayer->Modify();
+					CompositeLayer->SetIsEnabled(CheckBoxState == ECheckBoxState::Checked);
+				}
+				for (const FCompositeActorTreeItemPtr& PassItem : ChildTreeItem->Children)
+				{
+					if (!PassItem->bFilteredOut && PassItem->HasValidCompositePass())
+					{
+						PassItem->GetCompositePass()->Modify();
+						PassItem->GetCompositePass()->SetIsEnabled(CheckBoxState == ECheckBoxState::Checked);
+					}
+				}
 			}
 		}
 	}
@@ -2115,16 +2898,69 @@ void SCompositePanelLayerTree::OnGlobalEnabledCheckStateChanged(ECheckBoxState C
 
 void SCompositePanelLayerTree::OnLayerSelectionChanged(FCompositeActorTreeItemPtr InTreeItem, ESelectInfo::Type SelectInfo)
 {
-	if (!bSilenceSelectionChanges)
+	if (bSilenceSelectionChanges)
 	{
-		InvokeLayerSelectionChanged();
+		return;
 	}
+
+	// Shift-click range selection doesn't check whether rows are selectable, so drop any separator rows it picked up
+	if (TreeView.IsValid())
+	{
+		TGuardValue<bool> SilenceSelectionChangesGuard(bSilenceSelectionChanges, true);
+		for (const FCompositeActorTreeItemPtr& SelectedItem : TreeView->GetSelectedItems())
+		{
+			if (SelectedItem.IsValid() && SelectedItem->IsPassListHeaderItem())
+			{
+				TreeView->SetItemSelection(SelectedItem, false);
+			}
+		}
+	}
+
+	// Pass rows and actor/layer rows are mutually exclusive in the selection so the details panel only ever shows one
+	// kind of object. SelectObjects enforces this for its own (silenced) selection; this covers clicks and any other change
+	// Slate can report a row that was already selected rather than the one just clicked. Use the reported row when the click
+	// added it (a range click adds several); otherwise find a row the click added by comparing with the last selection.
+	FCompositeActorTreeItemPtr AddedItem = InTreeItem.IsValid() && !InTreeItem->IsPassListHeaderItem() ? InTreeItem : nullptr;
+	const FCompositeActorTreeItemPtr PressedItem = LastPressedItem.Pin();
+	if (SelectInfo == ESelectInfo::OnMouseClick && PressedItem.IsValid() && TreeView.IsValid() && TreeView->IsItemSelected(PressedItem))
+	{
+		// For a click, including the end of a Shift-click range, the clicked row is the one the mouse went down on
+		AddedItem = PressedItem;
+	}
+	else if (TreeView.IsValid() && (!AddedItem.IsValid() || PreviousSelection.Contains(AddedItem)))
+	{
+		for (const FCompositeActorTreeItemPtr& SelectedItem : TreeView->GetSelectedItems())
+		{
+			if (SelectedItem.IsValid() && !PreviousSelection.Contains(SelectedItem))
+			{
+				AddedItem = SelectedItem;
+				break;
+			}
+		}
+	}
+
+	if (AddedItem.IsValid() && TreeView.IsValid())
+	{
+		const bool bClickedPassItem = AddedItem->IsPassItem();
+
+		TGuardValue<bool> SilenceSelectionChangesGuard(bSilenceSelectionChanges, true);
+		for (const FCompositeActorTreeItemPtr& SelectedItem : TreeView->GetSelectedItems())
+		{
+			if (SelectedItem.IsValid() && SelectedItem->IsPassItem() != bClickedPassItem)
+			{
+				TreeView->SetItemSelection(SelectedItem, false);
+			}
+		}
+	}
+
+	InvokeLayerSelectionChanged();
 }
 
 void SCompositePanelLayerTree::InvokeLayerSelectionChanged()
 {
 	TArray<FCompositeActorTreeItemPtr> SelectedItems = TreeView.IsValid() ? TreeView->GetSelectedItems() : TArray<FCompositeActorTreeItemPtr>();
-	
+	PreviousSelection = TSet<FCompositeActorTreeItemPtr>(SelectedItems);
+
 	TArray<UObject*> SelectedLayers;
 	SelectedLayers.Reserve(SelectedItems.Num());
 
@@ -2135,7 +2971,14 @@ void SCompositePanelLayerTree::InvokeLayerSelectionChanged()
 			continue;
 		}
 
-		if (Item->LayerIndex == INDEX_NONE)
+		if (Item->IsPassItem())
+		{
+			if (UCompositePassBase* CompositePass = Item->GetCompositePass())
+			{
+				SelectedLayers.Add(CompositePass);
+			}
+		}
+		else if (Item->LayerIndex == INDEX_NONE)
 		{
 			SelectedLayers.Add(Item->CompositeActor.Get());
 		}
@@ -2147,7 +2990,7 @@ void SCompositePanelLayerTree::InvokeLayerSelectionChanged()
 			}
 		}
 	}
-	
+
 	OnSelectionChanged.ExecuteIfBound(SelectedLayers);
 }
 
@@ -2163,6 +3006,33 @@ void SCompositePanelLayerTree::OnFilterChanged()
 		for (FCompositeActorTreeItemPtr& ChildTreeItem : TreeItem->Children)
 		{
 			ChildTreeItem->bFilteredOut = Toolbar.IsValid() ? !Toolbar->ItemPassesFilters(ChildTreeItem) : false;
+
+			bool bAnyPassPassesFilter = false;
+			for (FCompositeActorTreeItemPtr& PassTreeItem : ChildTreeItem->Children)
+			{
+				if (PassTreeItem->IsPassListHeaderItem())
+				{
+					continue;
+				}
+				PassTreeItem->bFilteredOut = Toolbar.IsValid() ? !Toolbar->ItemPassesFilters(PassTreeItem) : false;
+				if (!PassTreeItem->bFilteredOut)
+				{
+					bAnyPassPassesFilter = true;
+				}
+			}
+
+			// Keep the layer visible when one of its passes matches the filter so the actor -> layer -> pass chain stays intact
+			if (bAnyPassPassesFilter)
+			{
+				ChildTreeItem->bFilteredOut = false;
+			}
+
+			// The headers show whenever their plate does
+			for (FCompositeActorTreeItemPtr& PassTreeItem : ChildTreeItem->Children)
+			{
+				if (PassTreeItem->IsPassListHeaderItem()) { PassTreeItem->bFilteredOut = ChildTreeItem->bFilteredOut; }
+			}
+
 			if (!ChildTreeItem->bFilteredOut)
 			{
 				bChildLayerPassesFilter = true;
@@ -2255,6 +3125,32 @@ TSharedPtr<SWidget> SCompositePanelLayerTree::CreateTreeContextMenu()
 		constexpr bool bShouldCloseWindowAfterMenuSelection = true;
 		FMenuBuilder MenuBuilder(bShouldCloseWindowAfterMenuSelection, CommandList);
 
+		// Offer adding a pass when a single layer or pass row is selected; new passes insert after the anchor pass or at the end of the layer
+		TArray<FCompositeActorTreeItemPtr> SelectedItems = TreeView->GetSelectedItems();
+		if (SelectedItems.Num() == 1 && SelectedItems[0].IsValid() && SelectedItems[0]->GetCompositeLayer())
+		{
+			MenuBuilder.AddSubMenu(
+				LOCTEXT("AddPassSubMenuLabel", "Add Pass"),
+				LOCTEXT("AddPassContextMenuToolTip", "Add a new pass to this layer"),
+				FNewMenuDelegate::CreateSP(this, &SCompositePanelLayerTree::FillAddPassSubMenu, SelectedItems[0]),
+				false,
+				FSlateIcon(FAppStyle::Get().GetStyleSetName(), "Icons.Plus"));
+
+			MenuBuilder.AddSeparator();
+		}
+		else if (SelectedItems.Num() == 1 && SelectedItems[0].IsValid() && SelectedItems[0]->IsActorItem() && CanAddLayer())
+		{
+			// Same layer list as the toolbar's Add menu; new layers go to the top of the actor's layers
+			MenuBuilder.AddSubMenu(
+				LOCTEXT("AddLayerSubMenuLabel", "Add Layer"),
+				LOCTEXT("AddLayerContextMenuToolTip", "Add a new layer to this composite actor"),
+				FNewMenuDelegate::CreateSP(this, &SCompositePanelLayerTree::FillAddLayerSubMenu),
+				false,
+				FSlateIcon(FAppStyle::Get().GetStyleSetName(), "Icons.Plus"));
+
+			MenuBuilder.AddSeparator();
+		}
+
 		MenuBuilder.AddMenuEntry(FGenericCommands::Get().Copy);
 		MenuBuilder.AddMenuEntry(FGenericCommands::Get().Cut);
 		MenuBuilder.AddMenuEntry(FGenericCommands::Get().Paste);
@@ -2274,31 +3170,7 @@ TSharedPtr<SWidget> SCompositePanelLayerTree::CreateTreeContextMenu()
 
 void SCompositePanelLayerTree::AddCompositeActor()
 {
-	UWorld* World = GEditor ? GEditor->GetEditorWorldContext().World() : nullptr;
-	if (!World)
-	{
-		return;
-	}
-
-	FScopedTransaction AddCompositeActorTransaction(LOCTEXT("AddCompositeActorTransaction", "Add Composite Actor"));
-	
-	ACompositeActor* AddedActor = nullptr;
-
-	if (GEditor)
-	{
-		UActorFactory* ActorFactory = GEditor->FindActorFactoryForActorClass(ACompositeActor::StaticClass());
-		if (ActorFactory)
-		{
-			AddedActor = Cast<ACompositeActor>(ActorFactory->CreateActor(ACompositeActor::StaticClass(), World->GetCurrentLevel(), FTransform()));
-		}
-	}
-
-	// Fallback to world spawn if the factory spawn failed
-	if (!AddedActor)
-	{
-		AddedActor = World->SpawnActor<ACompositeActor>(ACompositeActor::StaticClass());
-	}
-
+	ACompositeActor* AddedActor = UCompositeEditorLibrary::CreateDefaultCompositeActor();
 	if (AddedActor)
 	{
 		if (GEditor)
@@ -2344,32 +3216,208 @@ void SCompositePanelLayerTree::OnLayerAdded(const UClass* InLayerClass)
 		return;
 	}
 
-	FScopedTransaction LayerAddedTransaction(LOCTEXT("LayerAddedTransaction", "Add Layer"));
-	CompositeActor->Modify();
-
-	UCompositeLayerBase* NewLayer = NewObject<UCompositeLayerBase>(CompositeActor.Get(), InLayerClass, NAME_None, RF_Transactional);
-
-	FProperty* CompositeLayersProperty = FindFProperty<FProperty>(ACompositeActor::StaticClass(), GET_MEMBER_NAME_CHECKED(ACompositeActor, CompositeLayers));
-	CompositeActor->PreEditChange(CompositeLayersProperty);
-	
-	CompositeActor->CompositeLayers.Insert(NewLayer, NewLayerIndex);
-
-	// Auto-increment display name if a sibling of the same type already exists
-	const FString UniqueName = UCompositePassBase::MakeUniqueDisplayName(NewLayer->GetDisplayName(), MakeArrayView(CompositeActor->CompositeLayers), NewLayer);
-	NewLayer->SetDisplayName(UniqueName);
-
-	FEditPropertyChain EditChain;
-	EditChain.AddTail(CompositeLayersProperty);
-	EditChain.SetActivePropertyNode(CompositeLayersProperty);
-
-	FPropertyChangedEvent ChangeEvent(CompositeLayersProperty, EPropertyChangeType::ArrayAdd);
-	FPropertyChangedChainEvent ChainEvent(EditChain, ChangeEvent);
-	CompositeActor->PostEditChangeChainProperty(ChainEvent);
-
-	Composite::Analytics::RecordLayerAdded(*NewLayer);
-
-	RefreshCompositeActorLayers(CompositeActor.Get());
+	if (UCompositeEditorLibrary::AddLayer(
+		CompositeActor.Get(), TSubclassOf<UCompositeLayerBase>(const_cast<UClass*>(InLayerClass)), NewLayerIndex))
+	{
+		RefreshCompositeActorLayers(CompositeActor.Get());
+	}
 }
+
+SCompositePanelLayerTree::FCompositeActorTreeItemPtr SCompositePanelLayerTree::ResolvePassDropTarget(const FCompositeActorTreeItemPtr& InItem, bool bInShowsChildren)
+{
+	// A drop on a layer row lands just below it. On an expanded plate with pass list headers that's above the Layer Passes
+	// header, so the drop goes to the top of the layer passes, where the drop indicator shows it.
+	const bool bShowsPassListHeaders = bInShowsChildren && InItem.IsValid() && InItem->IsLayerItem()
+		&& InItem->Children.ContainsByPredicate([](const FCompositeActorTreeItemPtr& Child) { return Child.IsValid() && Child->IsPassListHeaderItem(); });
+	if (bShowsPassListHeaders)
+	{
+		FCompositeActorTreeItemPtr Target = MakeShared<FCompositeActorTreeItem>(*InItem);
+		Target->Children.Empty();
+		Target->bMediaPass = false;
+		return Target;
+	}
+
+	return ResolveDefaultPassListTarget(InItem);
+}
+
+SCompositePanelLayerTree::FCompositeActorTreeItemPtr SCompositePanelLayerTree::ResolveDefaultPassListTarget(const FCompositeActorTreeItemPtr& InItem)
+{
+	if (!InItem.IsValid() || !InItem->IsLayerItem() || !Cast<UCompositeLayerPlate>(InItem->GetCompositeLayer()))
+	{
+		return InItem;
+	}
+
+	// Media and layer pass lists accept the same pass classes, so plates pick the list from the user's setting
+	FCompositeActorTreeItemPtr Target = MakeShared<FCompositeActorTreeItem>(*InItem);
+	Target->Children.Empty();
+	Target->bMediaPass = GetDefault<UCompositeEditorPanelSettings>()->bAddPlatePassesToMediaPasses;
+	return Target;
+}
+
+void SCompositePanelLayerTree::FillAddLayerSubMenu(FMenuBuilder& InMenuBuilder)
+{
+	TWeakPtr<SCompositePanelLayerTree> WeakTree = SharedThis(this);
+	CompositePanelLayerTree::FillAddLayerTypeEntries(InMenuBuilder,
+		[WeakTree](const UClass* InLayerType)
+		{
+			if (TSharedPtr<SCompositePanelLayerTree> Tree = WeakTree.Pin()) { Tree->OnLayerAdded(InLayerType); }
+		},
+		[WeakTree]
+		{
+			TSharedPtr<SCompositePanelLayerTree> Tree = WeakTree.Pin();
+			return Tree.IsValid() && Tree->CanAddLayer();
+		});
+}
+
+void SCompositePanelLayerTree::FillAddPassSubMenu(FMenuBuilder& InMenuBuilder, FCompositeActorTreeItemPtr InAnchorItem)
+{
+	FillPassTypeMenu(InMenuBuilder, ResolveDefaultPassListTarget(InAnchorItem));
+	FillPlatePassListSection(InMenuBuilder, InAnchorItem);
+}
+
+void SCompositePanelLayerTree::FillPlatePassListSection(FMenuBuilder& InMenuBuilder, FCompositeActorTreeItemPtr InAnchorItem)
+{
+	// Only a plate row uses the setting; a pass row adds after itself, in its own list
+	if (!InAnchorItem.IsValid() || !InAnchorItem->IsLayerItem() || !Cast<UCompositeLayerPlate>(InAnchorItem->GetCompositeLayer()))
+	{
+		return;
+	}
+
+	InMenuBuilder.BeginSection("PlatePassList", LOCTEXT("PlatePassListSection", "Add Passes To Plate Layer"));
+	{
+		auto AddListChoice = [&InMenuBuilder](bool bInMediaPasses, const FText& InLabel, const FText& InToolTip)
+		{
+			InMenuBuilder.AddMenuEntry(InLabel, InToolTip, FSlateIcon(),
+				FUIAction(
+					FExecuteAction::CreateLambda([bInMediaPasses]
+					{
+						UCompositeEditorPanelSettings* Settings = GetMutableDefault<UCompositeEditorPanelSettings>();
+						Settings->bAddPlatePassesToMediaPasses = bInMediaPasses;
+						Settings->SaveConfig();
+					}),
+					FCanExecuteAction(),
+					FIsActionChecked::CreateLambda([bInMediaPasses]
+					{
+						return GetDefault<UCompositeEditorPanelSettings>()->bAddPlatePassesToMediaPasses == bInMediaPasses;
+					})),
+				NAME_None, EUserInterfaceActionType::RadioButton);
+		};
+
+		AddListChoice(true, LOCTEXT("PlatePassListMedia", "Media Passes"),
+			LOCTEXT("PlatePassListMediaToolTip", "Passes added or dropped onto a plate row go to its media passes"));
+		AddListChoice(false, LOCTEXT("PlatePassListLayer", "Layer Passes"),
+			LOCTEXT("PlatePassListLayerToolTip", "Passes added or dropped onto a plate row go to its layer passes"));
+	}
+	InMenuBuilder.EndSection();
+}
+
+void SCompositePanelLayerTree::FillToolbarAddPassMenu(FMenuBuilder& InMenuBuilder)
+{
+	if (FCompositeActorTreeItemPtr Target = GetAddPassTargetItem())
+	{
+		InMenuBuilder.BeginSection("Pass", LOCTEXT("AddPassSectionLabel", "Pass"));
+		FillPassTypeMenu(InMenuBuilder, ResolveDefaultPassListTarget(Target));
+		InMenuBuilder.EndSection();
+
+		FillPlatePassListSection(InMenuBuilder, Target);
+	}
+}
+
+void SCompositePanelLayerTree::FillPassTypeMenu(FMenuBuilder& InMenuBuilder, FCompositeActorTreeItemPtr InAnchorItem)
+{
+	Composite::PassMenuUtils::BuildAddPassMenu(
+		InMenuBuilder,
+		Composite::PassMenuUtils::FOnFilterPassClass::CreateSP(this, &SCompositePanelLayerTree::ShouldFilterNewPassType, InAnchorItem),
+		Composite::PassMenuUtils::FOnPassClassPicked::CreateSP(this, &SCompositePanelLayerTree::AddPassToLayer, InAnchorItem));
+}
+
+bool SCompositePanelLayerTree::ShouldFilterNewPassType(const UClass* InPassType, FCompositeActorTreeItemPtr InAnchorItem) const
+{
+	UCompositeLayerBase* TargetLayer = InAnchorItem.IsValid() ? InAnchorItem->GetCompositeLayer() : nullptr;
+	if (!TargetLayer || !IsValid(InPassType))
+	{
+		return true;
+	}
+
+	// Filter out Distortion passes as those are implicitly added when there is a lens file on the composite actor camera
+	if (InPassType->IsChildOf<UCompositePassDistortion>())
+	{
+		return true;
+	}
+
+	TSharedPtr<ICompositePassListOwner> Owner = InAnchorItem->GetPassListOwner();
+	return !Owner.IsValid() || !Owner->CanAddPass(InPassType, INDEX_NONE, INDEX_NONE);
+}
+
+void SCompositePanelLayerTree::AddPassToLayer(const UClass* InPassClass, FCompositeActorTreeItemPtr InAnchorItem)
+{
+	// A menu can outlive its layer's slot (e.g. the layer was deleted), so the row must still hold the layer.
+	// A pass anchor must also still be at its index, since the new pass goes in after it
+	const bool bAnchorIsCurrent = InAnchorItem.IsValid() && InAnchorItem->HasValidCompositeLayer()
+		&& (!InAnchorItem->IsPassItem() || InAnchorItem->IsCurrentPassSlot());
+	UCompositeLayerBase* TargetLayer = bAnchorIsCurrent ? InAnchorItem->GetCompositeLayer() : nullptr;
+	if (!TargetLayer || !IsValid(InPassClass) || InPassClass->IsChildOf<UCompositeLayerBase>())
+	{
+		return;
+	}
+
+	// Insert after the anchor pass when one is given, otherwise append to the end of the layer's pass list
+	TSharedPtr<ICompositePassListOwner> Owner = InAnchorItem->GetPassListOwner();
+	if (!Owner.IsValid()) { return; }
+	ICompositePassListOwner& PassListOwner = *Owner;
+	const int32 InsertIndex = InAnchorItem->IsPassItem() ? InAnchorItem->PassIndex + 1 : PassListOwner.GetPassesForGroup(INDEX_NONE).Num();
+	if (!PassListOwner.CanAddPass(InPassClass, INDEX_NONE, InsertIndex))
+	{
+		return;
+	}
+
+	FScopedTransaction AddPassTransaction(LOCTEXT("AddPassTransaction", "Add Pass"));
+	const int32 NewPassIndex = PassListOwner.AddPass(InPassClass, INDEX_NONE, InsertIndex);
+
+	if (UCompositePassBase* NewPass = PassListOwner.GetPass(INDEX_NONE, NewPassIndex))
+	{
+		// Auto-increment display name if a sibling of the same type already exists
+		const FString UniqueName = UCompositePassBase::MakeUniqueDisplayName(NewPass->GetDisplayName(), MakeArrayView(PassListOwner.GetPassesForGroup(INDEX_NONE)), NewPass);
+		NewPass->SetDisplayName(UniqueName);
+
+		Composite::Analytics::RecordPassAdded(*NewPass);
+	}
+
+	RefreshCompositeActorLayers(InAnchorItem->CompositeActor.Get());
+
+	if (TreeView.IsValid())
+	{
+		TreeView->ClearSelection();
+	}
+
+	SelectCompositeLayerPasses(TargetLayer, { NewPassIndex }, InAnchorItem->bMediaPass);
+}
+
+SCompositePanelLayerTree::FCompositeActorTreeItemPtr SCompositePanelLayerTree::GetAddPassTargetItem() const
+{
+	TArray<FCompositeActorTreeItemPtr> SelectedItems = TreeView.IsValid() ? TreeView->GetSelectedItems() : TArray<FCompositeActorTreeItemPtr>();
+	if (!SelectedItems.IsEmpty() && SelectedItems[0].IsValid() && SelectedItems[0]->GetCompositeLayer())
+	{
+		return SelectedItems[0];
+	}
+
+	return nullptr;
+}
+
+UCompositeLayerBase* SCompositePanelLayerTree::GetAddPassTargetLayer() const
+{
+	FCompositeActorTreeItemPtr TargetItem = GetAddPassTargetItem();
+	return TargetItem.IsValid() ? TargetItem->GetCompositeLayer() : nullptr;
+}
+
+bool SCompositePanelLayerTree::CanAddPassFromToolbar() const
+{
+	return GetAddPassTargetLayer() != nullptr;
+}
+
+
+
+
 
 void SCompositePanelLayerTree::OnCompositeActorActivated(const TStrongObjectPtr<ACompositeActor>& CompositeActor)
 {
@@ -2402,6 +3450,7 @@ void SCompositePanelLayerTree::OnCompositeActorActivated(const TStrongObjectPtr<
 FReply SCompositePanelLayerTree::OnLayerSoloToggled(const FCompositeActorTreeItemPtr& InLayerTreeItem)
 {
 	if (!InLayerTreeItem.IsValid() ||
+		InLayerTreeItem->IsPassItem() ||
 		!InLayerTreeItem->HasValidCompositeLayer())
 	{
 		return FReply::Unhandled();
@@ -2439,6 +3488,7 @@ FReply SCompositePanelLayerTree::OnLayerSoloToggled(const FCompositeActorTreeIte
 void SCompositePanelLayerTree::OnLayerMoved(const FCompositeActorTreeItemPtr& InTreeItem, int32 InDestIndex)
 {
 	if (!InTreeItem.IsValid() ||
+		InTreeItem->IsPassItem() ||
 		!InTreeItem->HasValidCompositeActor() ||
 		!InTreeItem->HasValidCompositeLayer())
 	{
@@ -2458,24 +3508,210 @@ void SCompositePanelLayerTree::OnLayerMoved(const FCompositeActorTreeItemPtr& In
 		return;
 	}
 	
-	FScopedTransaction MoveLayerTransaction(LOCTEXT("MoveLayerTransaction", "Move Layer"));
-	CompositeActor->Modify();
+	UCompositeEditorLibrary::MoveLayer(CompositeActor.Get(), CompositeLayer, InDestIndex);
 
-	FProperty* CompositeLayersProperty = FindFProperty<FProperty>(ACompositeActor::StaticClass(), GET_MEMBER_NAME_CHECKED(ACompositeActor, CompositeLayers));
-	CompositeActor->PreEditChange(CompositeLayersProperty);
-	
-	CompositeActor->CompositeLayers.RemoveAt(InTreeItem->LayerIndex);
-	CompositeActor->CompositeLayers.Insert(CompositeLayer, InDestIndex);
-
-	FEditPropertyChain EditChain;
-	EditChain.AddTail(CompositeLayersProperty);
-	EditChain.SetActivePropertyNode(CompositeLayersProperty);
-
-	FPropertyChangedEvent ChangeEvent(CompositeLayersProperty, EPropertyChangeType::ArrayMove);
-	FPropertyChangedChainEvent ChainEvent(EditChain, ChangeEvent);
-	CompositeActor->PostEditChangeChainProperty(ChainEvent);
-	
 	RefreshCompositeActorLayers(CompositeActor.Get());
+}
+
+bool SCompositePanelLayerTree::IsCrossLayerMoveBlocked(const UCompositePassBase* InPass, const UCompositeLayerBase* InTargetLayer)
+{
+	if (!InPass || !InTargetLayer || InPass->GetOuter() == InTargetLayer)
+	{
+		return false;
+	}
+
+	// Undo and redo resolve a default subobject, or anything under one (e.g. a Blueprint-defined layer's passes), by its path,
+	// which a move to another layer changes, whether the pass leaves such a layer or joins one. Such passes can be reordered in
+	// their own list but not moved between layers.
+	auto IsUnderDefaultSubobject = [](const UObject* InObject)
+	{
+		for (const UObject* Outer = InObject; Outer; Outer = Outer->GetOuter())
+		{
+			if (Outer->HasAnyFlags(RF_DefaultSubObject))
+			{
+				return true;
+			}
+		}
+		return false;
+	};
+	return IsUnderDefaultSubobject(InPass) || IsUnderDefaultSubobject(InTargetLayer);
+}
+
+void SCompositePanelLayerTree::OnPassesMoved(const TArray<FCompositeActorTreeItemPtr>& InTreeItems, const FCompositeActorTreeItemPtr& InTargetItem, int32 InDestIndex)
+{
+	if (!InTargetItem.IsValid() || !InTargetItem->HasValidCompositeLayer())
+	{
+		return;
+	}
+
+	TSharedPtr<ICompositePassListOwner> TargetOwner = InTargetItem->GetPassListOwner();
+	UCompositeLayerBase* TargetLayer = InTargetItem->GetCompositeLayer();
+	FProperty* TargetProperty = InTargetItem->GetPassListProperty();
+	if (!TargetOwner.IsValid() || !TargetProperty)
+	{
+		return;
+	}
+
+	// Moved passes keep their tree order (layer order, layer passes before media passes, then pass index),
+	// whatever order the items were given in
+	TArray<FCompositeActorTreeItemPtr> Items;
+	for (const FCompositeActorTreeItemPtr& ActorItem : CompositeActorTreeItems)
+	{
+		for (const FCompositeActorTreeItemPtr& LayerItem : ActorItem->Children)
+		{
+			for (const FCompositeActorTreeItemPtr& PassItem : LayerItem->Children)
+			{
+				// A pass shown on two rows (its layer is in two slots) moves once
+				if (InTreeItems.Contains(PassItem) && PassItem->HasValidCompositePass() && PassItem->GetPassListProperty()
+					&& !Items.ContainsByPredicate([&PassItem](const FCompositeActorTreeItemPtr& Item) { return Item->GetCompositePass() == PassItem->GetCompositePass(); }))
+				{
+					Items.Add(PassItem);
+				}
+			}
+		}
+	}
+
+	if (Items.IsEmpty())
+	{
+		return;
+	}
+
+	// A pass moving to another layer keeps its name when the target layer has it free, so its path changes as little as possible
+	auto GetMovedPassName = [TargetLayer](const UCompositePassBase* InPass)
+	{
+		return StaticFindObjectFast(nullptr, TargetLayer, InPass->GetFName())
+			? MakeUniqueObjectName(TargetLayer, InPass->GetClass(), InPass->GetFName())
+			: InPass->GetFName();
+	};
+
+	auto IsInTargetList = [TargetLayer, TargetProperty](const FCompositeActorTreeItemPtr& Item)
+	{
+		return Item->GetCompositeLayer() == TargetLayer && Item->GetPassListProperty() == TargetProperty;
+	};
+
+	// Passes reordered within their own list are already there; only passes from other lists must be accepted by the target
+	for (const FCompositeActorTreeItemPtr& Item : Items)
+	{
+		if (IsCrossLayerMoveBlocked(Item->GetCompositePass(), TargetLayer))
+		{
+			return;
+		}
+		if (!IsInTargetList(Item) && !TargetOwner->CanAddPass(Item->GetCompositePass()->GetClass(), INDEX_NONE, InDestIndex))
+		{
+			return;
+		}
+	}
+
+	// InDestIndex is taken before removal, so step back over every dragged pass above it in the target list
+	int32 DestIndex = InDestIndex;
+	for (const FCompositeActorTreeItemPtr& Item : Items)
+	{
+		if (IsInTargetList(Item) && Item->PassIndex < InDestIndex)
+		{
+			--DestIndex;
+		}
+	}
+
+	// Every pass list the move touches, with the indices removed from it. The target list always comes first.
+	struct FTouchedPassList
+	{
+		UCompositeLayerBase* Layer = nullptr;
+		FProperty* Property = nullptr;
+		TSharedPtr<ICompositePassListOwner> Owner;
+		TArray<int32> RemovedIndices;
+	};
+	TArray<FTouchedPassList> TouchedLists;
+	TouchedLists.Add({ TargetLayer, TargetProperty, TargetOwner, {} });
+	for (const FCompositeActorTreeItemPtr& Item : Items)
+	{
+		FTouchedPassList* List = TouchedLists.FindByPredicate([&Item](const FTouchedPassList& Candidate)
+		{
+			return Candidate.Layer == Item->GetCompositeLayer() && Candidate.Property == Item->GetPassListProperty();
+		});
+		if (!List)
+		{
+			List = &TouchedLists.Add_GetRef({ Item->GetCompositeLayer(), Item->GetPassListProperty(), Item->GetPassListOwner(), {} });
+		}
+		List->RemovedIndices.Add(Item->PassIndex);
+	}
+
+	TArray<UCompositePassBase*> Passes;
+	for (const FCompositeActorTreeItemPtr& Item : Items)
+	{
+		// No REN_Test rename up front: passes accept any outer and GetMovedPassName picks a free name, and a test rename into
+		// another package (e.g. a One File Per Actor actor) would already detach the pass from its linker
+		Passes.Add(Item->GetCompositePass());
+	}
+
+	FScopedTransaction MovePassTransaction(Passes.Num() > 1
+		? LOCTEXT("MovePassesTransaction", "Move Passes")
+		: LOCTEXT("MovePassTransaction", "Move Pass"));
+
+	// Record every list and pass before anything changes, so one undo restores lists, names and outers together
+	for (const FTouchedPassList& List : TouchedLists)
+	{
+		List.Layer->Modify();
+	}
+	for (UCompositePassBase* Pass : Passes)
+	{
+		Pass->Modify();
+	}
+
+	// Known limitation, accepted: moving a pass to another layer changes its outer and so its object path, and existing Sequencer
+	// bindings to the pass, which resolve through its owning layer, are not updated and stop resolving it.
+	// Rename before removing the source references. Each name is made unique only after the previous pass
+	// has moved, so passes moved together never take the same name in the target layer.
+	for (UCompositePassBase* Pass : Passes)
+	{
+		if (Pass->GetOuter() != TargetLayer)
+		{
+			const FName TargetName = GetMovedPassName(Pass);
+			Pass->Rename(*TargetName.ToString(), TargetLayer, REN_DontCreateRedirectors);
+		}
+	}
+
+	for (const FTouchedPassList& List : TouchedLists)
+	{
+		List.Layer->PreEditChange(List.Property);
+	}
+
+	for (FTouchedPassList& List : TouchedLists)
+	{
+		TArray<TObjectPtr<UCompositePassBase>>& ListPasses = List.Owner->GetPassesForGroup(INDEX_NONE);
+		List.RemovedIndices.Sort(TGreater<int32>());
+		for (int32 PassIndex : List.RemovedIndices)
+		{
+			ListPasses.RemoveAt(PassIndex);
+		}
+	}
+
+	TArray<TObjectPtr<UCompositePassBase>>& TargetPasses = TargetOwner->GetPassesForGroup(INDEX_NONE);
+	const int32 InsertIndex = FMath::Clamp(DestIndex, 0, TargetPasses.Num());
+	for (int32 Index = 0; Index < Passes.Num(); ++Index)
+	{
+		TargetPasses.Insert(Passes[Index], InsertIndex + Index);
+	}
+
+	// Passes from other lists must not repeat a display name already in the target list
+	for (int32 Index = 0; Index < Passes.Num(); ++Index)
+	{
+		if (!IsInTargetList(Items[Index]))
+		{
+			Passes[Index]->SetDisplayName(UE::CompositeEditor::Private::MakeUniqueCopiedDisplayName(Passes[Index]->GetDisplayName(), MakeArrayView(TargetPasses), Passes[Index]));
+		}
+	}
+
+	for (const FTouchedPassList& List : TouchedLists)
+	{
+		const bool bIsTarget = List.Layer == TargetLayer && List.Property == TargetProperty;
+		const EPropertyChangeType::Type ChangeType = !bIsTarget ? EPropertyChangeType::ArrayRemove
+			: (List.RemovedIndices.Num() == Passes.Num() ? EPropertyChangeType::ArrayMove : EPropertyChangeType::ArrayAdd);
+		FPropertyChangedEvent ChangeEvent(List.Property, ChangeType);
+		List.Layer->PostEditChangeProperty(ChangeEvent);
+	}
+
+	FillCompositeActorTree();
+	RevealObjects(TArray<UObject*>(Passes));
 }
 
 void SCompositePanelLayerTree::OnActorAddedToLevel(AActor* Actor)
@@ -2488,14 +3724,15 @@ void SCompositePanelLayerTree::OnActorAddedToLevel(AActor* Actor)
 
 void SCompositePanelLayerTree::OnLevelActorListChanged()
 {
-	FillCompositeActorTree();
+	// Fires for any actor list change in the level, so keep the selection when the composite objects are still there
+	FillCompositeActorTree(true);
 }
 
 void SCompositePanelLayerTree::OnActorRemovedFromLevel(AActor* Actor)
 {
 	if (Actor->IsA<ACompositeActor>())
 	{
-		FillCompositeActorTree();
+		FillCompositeActorTree(true);
 		VerifyActiveCompositeActorPiloting();
 	}
 }
@@ -2520,26 +3757,109 @@ void SCompositePanelLayerTree::OnLevelRemoved(ULevel* InLevel, UWorld* InWorld)
 	FillCompositeActorTree();
 }
 
-void SCompositePanelLayerTree::OnObjectReplaced(const TMap<UObject*, UObject*>& Tuples)
+void SCompositePanelLayerTree::OnPostPIEStarted(bool bIsSimulating)
 {
-	bool bContainsCompositeActor = false;
-	for (const FCompositeActorTreeItemPtr& TreeItem : CompositeActorTreeItems)
+	// Only react when the user opted into reflecting the PIE world (Composite.Editor.ReflectPIEWorld).
+	if (!CompositeEditorPanelWorld::IsReflectPIEWorldEnabled())
 	{
-		if (Tuples.Contains(TreeItem->CompositeActor.GetEvenIfUnreachable()))
+		return;
+	}
+
+	constexpr bool bToPIE = true;
+	RebuildForWorldTransition(bToPIE);
+}
+
+void SCompositePanelLayerTree::OnEndPIE(bool bIsSimulating)
+{
+	// Always rebuild back to the editor world on PIE end, even if the setting was toggled off mid-session,
+	// so the tree never lingers on stale PIE actors.
+	constexpr bool bToPIE = false;
+	RebuildForWorldTransition(bToPIE);
+}
+
+void SCompositePanelLayerTree::RebuildForWorldTransition(bool bToPIE)
+{
+	// 1. Capture the currently-selected composite actors (actor-level only; sub-selection is allowed to reset).
+	TArray<ACompositeActor*> PreviousActors;
+	for (UObject* Object : GetSelectedObjects())
+	{
+		if (ACompositeActor* Actor = Cast<ACompositeActor>(Object))
 		{
-			bContainsCompositeActor = true;
+			PreviousActors.AddUnique(Actor);
 		}
 	}
 
-	if (bContainsCompositeActor)
+	// 2. Rebuild the tree against the now-current resolver world. Do not preserve the tree's internal selection,
+	//    since the underlying actor objects are changing worlds.
+	constexpr bool bPreserveSelection = false;
+	FillCompositeActorTree(bPreserveSelection);
+
+	// 3. Remap the previously-selected actors to their counterpart in the new world and reselect them.
+	SelectCompositeActors(CompositeEditorPanelWorld::RemapCompositeActors(PreviousActors, bToPIE));
+}
+
+void SCompositePanelLayerTree::OnObjectReplaced(const TMap<UObject*, UObject*>& Tuples)
+{
+	// Rows hold weak pointers to their actor, layer and pass, so rebuild when any of them is replaced (e.g. Blueprint reinstancing)
+	bool bContainsCompositeObject = false;
+	for (const FCompositeActorTreeItemPtr& ActorItem : CompositeActorTreeItems)
 	{
+		bContainsCompositeObject |= Tuples.Contains(ActorItem->CompositeActor.GetEvenIfUnreachable());
+		for (const FCompositeActorTreeItemPtr& LayerItem : ActorItem->Children)
+		{
+			bContainsCompositeObject |= Tuples.Contains(LayerItem->Layer.GetEvenIfUnreachable());
+			for (const FCompositeActorTreeItemPtr& PassItem : LayerItem->Children)
+			{
+				bContainsCompositeObject |= Tuples.Contains(PassItem->Pass.GetEvenIfUnreachable());
+			}
+		}
+	}
+
+	if (bContainsCompositeObject)
+	{
+		// Rows now hold the replacement objects, so reselect those, and keep replaced layers collapsed
+		for (const TPair<UObject*, UObject*>& Pair : Tuples)
+		{
+			UCompositeLayerBase* OldLayer = Cast<UCompositeLayerBase>(Pair.Key);
+			if (OldLayer && CollapsedLayerItems.Remove(OldLayer) > 0)
+			{
+				if (UCompositeLayerBase* NewLayer = Cast<UCompositeLayerBase>(Pair.Value)) { CollapsedLayerItems.Add(NewLayer); }
+			}
+		}
+		TArray<UObject*> Selection;
+		for (const FCompositeActorTreeItemPtr& SelectedItem : TreeView->GetSelectedItems())
+		{
+			if (!SelectedItem.IsValid() || SelectedItem->IsPassListHeaderItem())
+			{
+				continue;
+			}
+
+			// Reinstancing can invalidate normal weak access before announcing the replacement.
+			UObject* SelectedObject = SelectedItem->IsPassItem() ? SelectedItem->Pass.GetEvenIfUnreachable()
+				: SelectedItem->IsLayerItem() ? SelectedItem->Layer.GetEvenIfUnreachable()
+				: static_cast<UObject*>(SelectedItem->CompositeActor.GetEvenIfUnreachable());
+			if (UObject* const* Replacement = Tuples.Find(SelectedObject))
+			{
+				SelectedObject = *Replacement;
+			}
+			if (IsValid(SelectedObject))
+			{
+				Selection.AddUnique(SelectedObject);
+			}
+		}
 		FillCompositeActorTree();
+		SelectObjects(Selection, /* bRevealSelection */ false);
 		VerifyActiveCompositeActorPiloting();
 	}
 }
 
 void SCompositePanelLayerTree::OnObjectPropertyChanged(UObject* Object, FPropertyChangedEvent& PropertyChangedEvent)
 {
+	if (Object->IsA<UCompositePassBase>() && PropertyChangedEvent.GetPropertyName() == FName("DisplayName"))
+	{
+		OnFilterChanged();
+	}
+
 	if (Object->IsA<ACompositeActor>())
 	{
 		const FName PropertyName = PropertyChangedEvent.GetPropertyName();
@@ -2569,16 +3889,58 @@ void SCompositePanelLayerTree::OnObjectPropertyChanged(UObject* Object, FPropert
 			}
 		}
 	}
+	else if (UCompositeLayerBase* CompositeLayer = Cast<UCompositeLayerBase>(Object))
+	{
+		// Catch LayerPasses edits from anywhere (details panel, undo of external changes, etc.) so pass rows stay in sync.
+		// This can double up with the tree's own explicit refreshes, which is harmless
+		if (PropertyChangedEvent.GetPropertyName() == GET_MEMBER_NAME_CHECKED(UCompositeLayerBase, LayerPasses) ||
+			PropertyChangedEvent.GetPropertyName() == GET_MEMBER_NAME_CHECKED(UCompositeLayerPlate, MediaPasses))
+		{
+			constexpr bool bRefreshTree = true;
+			constexpr bool bPreserveSelection = true;
+			RefreshCompositeActorLayers(CompositeLayer->GetTypedOuter<ACompositeActor>(), bRefreshTree, bPreserveSelection);
+		}
+	}
 }
 
 void SCompositePanelLayerTree::CopySelectedItems()
 {
+	CopySelectedItemsToClipboard();
+}
+
+bool SCompositePanelLayerTree::CopySelectedItemsToClipboard()
+{
 	TArray<UObject*> ObjectsToCopy;
 
 	TArray<FCompositeActorTreeItemPtr> SelectedItems = TreeView.IsValid() ? TreeView->GetSelectedItems() : TArray<FCompositeActorTreeItemPtr>();
-	for (const FCompositeActorTreeItemPtr& SelectedItem : SelectedItems)
+	TArray<FCompositeActorTreeItemPtr> OrderedItems;
+	for (const FCompositeActorTreeItemPtr& Actor : CompositeActorTreeItems)
 	{
-		if (SelectedItem.IsValid() && SelectedItem->HasValidCompositeLayer())
+		for (const FCompositeActorTreeItemPtr& LayerItem : Actor->Children)
+		{
+			if (SelectedItems.Contains(LayerItem)) { OrderedItems.Add(LayerItem); }
+			for (const FCompositeActorTreeItemPtr& PassItem : LayerItem->Children)
+			{
+				if (SelectedItems.Contains(PassItem)) { OrderedItems.Add(PassItem); }
+			}
+		}
+	}
+	for (const FCompositeActorTreeItemPtr& SelectedItem : OrderedItems)
+	{
+		if (!SelectedItem.IsValid())
+		{
+			continue;
+		}
+
+		// Selection is homogeneous (pass rows vs actor/layer rows), so only one of these branches applies per copy
+		if (SelectedItem->IsPassItem())
+		{
+			if (UCompositePassBase* CompositePass = SelectedItem->GetCompositePass())
+			{
+				ObjectsToCopy.Add(CompositePass);
+			}
+		}
+		else if (SelectedItem->HasValidCompositeLayer())
 		{
 			if (UCompositeLayerBase* CompositeLayer = SelectedItem->GetCompositeLayer())
 			{
@@ -2587,22 +3949,17 @@ void SCompositePanelLayerTree::CopySelectedItems()
 		}
 	}
 
-	if (ObjectsToCopy.IsEmpty())
+	// A pass shown on two rows is copied once
+	TArray<UObject*> DistinctObjectsToCopy;
+	for (UObject* Object : ObjectsToCopy) { DistinctObjectsToCopy.AddUnique(Object); }
+	if (!Composite::PassMenuUtils::CopyObjectsToClipboard(DistinctObjectsToCopy))
 	{
-		return;
-	}
-	
-	UnMarkAllObjects(EObjectMark(OBJECTMARK_TagExp | OBJECTMARK_TagImp));
-
-	FStringOutputDevice Archive;
-	const FExportObjectInnerContext Context;
-
-	for (UObject* Object : ObjectsToCopy)
-	{
-		UExporter::ExportToOutputDevice(&Context, Object, nullptr, Archive, TEXT("copy"), 0, PPF_ExportsNotFullyQualified | PPF_Copy | PPF_Delimited, false, nullptr);
+		return false;
 	}
 
-	FPlatformApplicationMisc::ClipboardCopy(*Archive);
+	// Only a successful copy supersedes the previous cut's mesh ownership transfer.
+	CompositePanelLayerTree::GetPendingCut().Reset();
+	return true;
 }
 
 bool SCompositePanelLayerTree::CanCopySelectedItems()
@@ -2613,17 +3970,46 @@ bool SCompositePanelLayerTree::CanCopySelectedItems()
 		return false;
 	}
 
-	const bool bContainsLayer = SelectedItems.ContainsByPredicate([](const FCompositeActorTreeItemPtr& InTreeItem)
+	const bool bContainsLayerOrPass = SelectedItems.ContainsByPredicate([](const FCompositeActorTreeItemPtr& InTreeItem)
 	{
-		return InTreeItem.IsValid() && InTreeItem->HasValidCompositeLayer() && InTreeItem->GetCompositeLayer();
+		if (!InTreeItem.IsValid())
+		{
+			return false;
+		}
+
+		if (InTreeItem->IsPassItem())
+		{
+			return InTreeItem->GetCompositePass() != nullptr;
+		}
+
+		return InTreeItem->HasValidCompositeLayer() && InTreeItem->GetCompositeLayer();
 	});
 
-	return bContainsLayer;
+	return bContainsLayerOrPass;
 }
 
 void SCompositePanelLayerTree::CutSelectedItems()
 {
-	CopySelectedItems();
+	// Deleting what didn't reach the clipboard would lose it, so a cut only deletes when everything was copied
+	if (!CopySelectedItemsToClipboard())
+	{
+		return;
+	}
+
+	CompositePanelLayerTree::FPendingCut& PendingCut = CompositePanelLayerTree::GetPendingCut();
+	FPlatformApplicationMisc::ClipboardPaste(PendingCut.ClipboardText);
+	TArray<FCompositeActorTreeItemPtr> SelectedItems = TreeView.IsValid() ? TreeView->GetSelectedItems() : TArray<FCompositeActorTreeItemPtr>();
+	for (const FCompositeActorTreeItemPtr& SelectedItem : SelectedItems)
+	{
+		if (SelectedItem.IsValid() && SelectedItem->HasValidCompositeLayer())
+		{
+			if (UCompositeLayerPlate* Plate = Cast<UCompositeLayerPlate>(SelectedItem->GetCompositeLayer()))
+			{
+				PendingCut.CutPlates.Add(Plate);
+			}
+		}
+	}
+
 	DeleteSelectedItems();
 }
 
@@ -2639,7 +4025,8 @@ public:
 
 	virtual bool CanCreateClass(UClass* ObjectClass, bool& bOmitSubObjs) const override
 	{
-		return ObjectClass->IsChildOf(UCompositeLayerBase::StaticClass());
+		// Clipboard text can name a class that isn't loaded
+		return ObjectClass && ObjectClass->IsChildOf(UCompositeLayerBase::StaticClass());
 	}
 
 	virtual void ProcessConstructedObject(UObject* NewObject) override
@@ -2661,6 +4048,26 @@ void SCompositePanelLayerTree::PasteSelectedItems()
 	TArray<FCompositeActorTreeItemPtr> SelectedItems = TreeView.IsValid() ? TreeView->GetSelectedItems() : TArray<FCompositeActorTreeItemPtr>();
 	if (SelectedItems.IsEmpty())
 	{
+		return;
+	}
+
+	FString ClipboardContent;
+	FPlatformApplicationMisc::ClipboardPaste(ClipboardContent);
+
+	// A selection, and so a copy, holds either passes or layers. Layer text also holds each layer's passes, so check for layers
+	// first and read the clipboard as passes only when it has none.
+	if (!FCompositeLayerObjectTextFactory().CanCreateObjectsFromText(ClipboardContent))
+	{
+		if (FCompositePassObjectTextFactory::HasUnresolvedClass(ClipboardContent))
+		{
+			return;
+		}
+		FCompositePassObjectTextFactory PassFactory;
+		PassFactory.ProcessBuffer(GetTransientPackage(), RF_Transactional, ClipboardContent);
+		if (!PassFactory.CompositePasses.IsEmpty())
+		{
+			PastePassesIntoSelectedItems(PassFactory.CompositePasses, SelectedItems);
+		}
 		return;
 	}
 
@@ -2686,9 +4093,13 @@ void SCompositePanelLayerTree::PasteSelectedItems()
 		return;
 	}
 
-	FString ClipboardContent;
-	FPlatformApplicationMisc::ClipboardPaste(ClipboardContent);
-	
+	// A cut's meshes move to the first actor of one paste, while neither that cut nor an earlier
+	// paste of it is in effect; any other paste is a copy.
+	CompositePanelLayerTree::FPendingCut& PendingCut = CompositePanelLayerTree::GetPendingCut();
+	bool bTransferPlateMeshes = !PendingCut.ClipboardText.IsEmpty() && ClipboardContent == PendingCut.ClipboardText
+		&& !CompositePanelLayerTree::IsAnyPlateRegistered(PendingCut.CutPlates)
+		&& !CompositePanelLayerTree::IsAnyPlateRegistered(PendingCut.PastedPlates);
+
 	FCompositeLayerObjectTextFactory Factory;
 	Factory.ProcessBuffer(GetTransientPackage(), RF_Transactional, ClipboardContent);
 
@@ -2706,27 +4117,25 @@ void SCompositePanelLayerTree::PasteSelectedItems()
 
 		LayersToSelect.Add(CompositeActor, TArray<int32>());
 		
-		CompositeActor->Modify();
+		if (bTransferPlateMeshes)
+		{
+			PendingCut.PastedPlates.Reset();
+		}
+
 		for (UCompositeLayerBase* LayerToPaste : Factory.CompositeLayers)
 		{
-			UCompositeLayerBase* NewLayer = DuplicateObject(LayerToPaste, CompositeActor);
-			
-			FProperty* CompositeLayersProperty = FindFProperty<FProperty>(ACompositeActor::StaticClass(), GET_MEMBER_NAME_CHECKED(ACompositeActor, CompositeLayers));
-			CompositeActor->PreEditChange(CompositeLayersProperty);
-			
-			CompositeActor->CompositeLayers.Insert(NewLayer, IndexToPasteAt);
+			if (UCompositeLayerBase* NewLayer = UCompositeEditorLibrary::CopyLayer(*CompositeActor, *LayerToPaste, IndexToPasteAt, bTransferPlateMeshes))
+			{
+				if (UCompositeLayerPlate* NewPlate = bTransferPlateMeshes ? Cast<UCompositeLayerPlate>(NewLayer) : nullptr)
+				{
+					PendingCut.PastedPlates.Add(NewPlate);
+				}
 
-			FEditPropertyChain EditChain;
-			EditChain.AddTail(CompositeLayersProperty);
-			EditChain.SetActivePropertyNode(CompositeLayersProperty);
-
-			FPropertyChangedEvent ChangeEvent(CompositeLayersProperty, EPropertyChangeType::ArrayAdd);
-			FPropertyChangedChainEvent ChainEvent(EditChain, ChangeEvent);
-			CompositeActor->PostEditChangeChainProperty(ChainEvent);
-			
-			LayersToSelect[CompositeActor].Add(IndexToPasteAt);
-			++IndexToPasteAt;
+				LayersToSelect[CompositeActor].Add(IndexToPasteAt);
+				++IndexToPasteAt;
+			}
 		}
+		bTransferPlateMeshes = false;
 
 		constexpr bool bRefreshTree = false;
 		RefreshCompositeActorLayers(CompositeActor, bRefreshTree);
@@ -2740,6 +4149,51 @@ void SCompositePanelLayerTree::PasteSelectedItems()
 	}
 }
 
+void SCompositePanelLayerTree::PastePassesIntoSelectedItems(const TArray<UCompositePassBase*>& InPassesToPaste, const TArray<FCompositeActorTreeItemPtr>& InSelectedItems)
+{
+	// Layer and media lists on the same plate are independent paste destinations.
+	TMap<TPair<UCompositeLayerBase*, bool>, FCompositeActorTreeItemPtr> Targets;
+	for (const FCompositeActorTreeItemPtr& Item : InSelectedItems)
+	{
+		if (!Item.IsValid() || !Item->HasValidCompositeLayer()) { continue; }
+		// A plate row pastes into the list the Add Passes To Plate Layer setting picks, like adding or dropping onto it
+		const FCompositeActorTreeItemPtr ListItem = ResolveDefaultPassListTarget(Item);
+		const TPair<UCompositeLayerBase*, bool> Key(ListItem->GetCompositeLayer(), ListItem->bMediaPass);
+		FCompositeActorTreeItemPtr& Target = Targets.FindOrAdd(Key);
+		if (!Target.IsValid() || ListItem->IsLayerItem() || (Target->IsPassItem() && ListItem->PassIndex > Target->PassIndex))
+		{
+			Target = ListItem;
+		}
+	}
+
+	FScopedTransaction PastePassesTransaction(LOCTEXT("PastePassesTransaction", "Paste Passes"));
+	TArray<UObject*> NewObjects;
+	for (const auto& Pair : Targets)
+	{
+		TSharedPtr<ICompositePassListOwner> Owner = Pair.Value->GetPassListOwner();
+		if (!Owner.IsValid()) { continue; }
+		const int32 InsertIndex = Pair.Value->IsPassItem() ? Pair.Value->PassIndex + 1 : Owner->GetPassesForGroup(INDEX_NONE).Num();
+		TArray<UCompositePassBase*> AllowedPasses;
+		for (UCompositePassBase* Pass : InPassesToPaste)
+		{
+			if (IsValid(Pass) && Owner->CanAddPass(Pass->GetClass(), INDEX_NONE, InsertIndex + AllowedPasses.Num()))
+			{
+				AllowedPasses.Add(Pass);
+			}
+		}
+		if (AllowedPasses.IsEmpty()) { continue; }
+		for (int32 Index : Owner->CopyPasses(AllowedPasses, INDEX_NONE, InsertIndex))
+		{
+			if (UCompositePassBase* NewPass = Owner->GetPass(INDEX_NONE, Index)) { NewObjects.Add(NewPass); }
+		}
+	}
+	if (!NewObjects.IsEmpty())
+	{
+		FillCompositeActorTree();
+		RevealObjects(NewObjects);
+	}
+}
+
 bool SCompositePanelLayerTree::CanPasteSelectedItems()
 {
 	TArray<FCompositeActorTreeItemPtr> SelectedItems = TreeView.IsValid() ? TreeView->GetSelectedItems() : TArray<FCompositeActorTreeItemPtr>();
@@ -2748,33 +4202,75 @@ bool SCompositePanelLayerTree::CanPasteSelectedItems()
 		return false;
 	}
 
+	// Can't paste unless the clipboard has a string in it
+	FString ClipboardContent;
+	FPlatformApplicationMisc::ClipboardPaste(ClipboardContent);
+	if (ClipboardContent.IsEmpty())
+	{
+		return false;
+	}
+
+	// Layer text also holds each layer's passes, so it is checked first, as PasteSelectedItems does. Pass content needs a selected
+	// row that resolves to a target layer.
+	FCompositeLayerObjectTextFactory LayerFactory;
+	if (!LayerFactory.CanCreateObjectsFromText(ClipboardContent))
+	{
+		FCompositePassObjectTextFactory PassFactory;
+		return !FCompositePassObjectTextFactory::HasUnresolvedClass(ClipboardContent) && PassFactory.CanCreateObjectsFromText(ClipboardContent) && SelectedItems.ContainsByPredicate([](const FCompositeActorTreeItemPtr& InTreeItem)
+		{
+			return InTreeItem.IsValid() && InTreeItem->GetCompositeLayer();
+		});
+	}
+
+	// Layer content needs a selected row that resolves to a composite actor
 	const bool bHasValidCompositeActor = SelectedItems.ContainsByPredicate([](const FCompositeActorTreeItemPtr& InTreeItem)
 	{
 		return InTreeItem.IsValid() && InTreeItem->HasValidCompositeActor();
 	});
 
-	if (!bHasValidCompositeActor)
-	{
-		return false;
-	}
-	
-	// Can't paste unless the clipboard has a string in it
-	FString ClipboardContent;
-	FPlatformApplicationMisc::ClipboardPaste(ClipboardContent);
-	if (!ClipboardContent.IsEmpty())
-	{
-		FCompositeLayerObjectTextFactory Factory;
-		Factory.ProcessBuffer(GetTransientPackage(), RF_Transactional | RF_Transient, ClipboardContent);
-		return !Factory.CompositeLayers.IsEmpty();
-	}
-
-	return false;
+	return bHasValidCompositeActor;
 }
 
 void SCompositePanelLayerTree::DuplicateSelectedItems()
 {
-	CopySelectedItems();
-	PasteSelectedItems();
+	const TArray<FCompositeActorTreeItemPtr> Items = TreeView.IsValid() ? TreeView->GetSelectedItems() : TArray<FCompositeActorTreeItemPtr>();
+	if (!Items.IsEmpty() && Items[0]->IsPassItem())
+	{
+		TMap<TPair<UCompositeLayerBase*, bool>, TArray<FCompositeActorTreeItemPtr>> Groups;
+		for (const FCompositeActorTreeItemPtr& Item : Items)
+		{
+			if (Item.IsValid() && Item->HasValidCompositePass())
+			{
+				TArray<FCompositeActorTreeItemPtr>& Group = Groups.FindOrAdd({ Item->GetCompositeLayer(), Item->bMediaPass });
+				// A pass shown on two rows (its layer is in two slots) is duplicated once
+				if (!Group.ContainsByPredicate([&Item](const FCompositeActorTreeItemPtr& Other) { return Other->GetCompositePass() == Item->GetCompositePass(); }))
+				{
+					Group.Add(Item);
+				}
+			}
+		}
+		FScopedTransaction Transaction(LOCTEXT("DuplicatePassesTransaction", "Duplicate Passes"));
+		TArray<UObject*> NewObjects;
+		for (auto& Pair : Groups)
+		{
+			Pair.Value.Sort([](const FCompositeActorTreeItemPtr& A, const FCompositeActorTreeItemPtr& B) { return A->PassIndex < B->PassIndex; });
+			TArray<UCompositePassBase*> Passes;
+			for (const FCompositeActorTreeItemPtr& Item : Pair.Value) { Passes.Add(Item->GetCompositePass()); }
+			TSharedPtr<ICompositePassListOwner> Owner = Pair.Value.Last()->GetPassListOwner();
+			for (int32 Index : Owner->CopyPasses(Passes, INDEX_NONE, Pair.Value.Last()->PassIndex + 1))
+			{
+				if (UCompositePassBase* NewPass = Owner->GetPass(INDEX_NONE, Index)) { NewObjects.Add(NewPass); }
+			}
+		}
+		FillCompositeActorTree();
+		RevealObjects(NewObjects);
+		return;
+	}
+	// Pasting after a failed copy would duplicate whatever was on the clipboard before
+	if (CopySelectedItemsToClipboard())
+	{
+		PasteSelectedItems();
+	}
 }
 
 bool SCompositePanelLayerTree::CanDuplicateSelectedItems()
@@ -2789,21 +4285,23 @@ void SCompositePanelLayerTree::DeleteSelectedItems()
 	TSet<ACompositeActor*> ActorsToDelete;
 	for (const FCompositeActorTreeItemPtr& Item : SelectedItems)
 	{
-		// Skip any invalid items, or any items that represent layers, as we want to find items that represent composite actors
+		// Only actor rows. An empty layer slot has no layer object but is still a layer row, not its actor.
 		if (!Item.IsValid() ||
-			!Item->HasValidCompositeActor() ||
-			Item->HasValidCompositeLayer())
+			!Item->IsActorItem() ||
+			!Item->HasValidCompositeActor())
 		{
 			continue;
 		}
 
 		ActorsToDelete.Add(Item->CompositeActor.Get());
 	}
-	
+
 	TMap<ACompositeActor*, TArray<int32>> LayersToDelete;
 	for (const FCompositeActorTreeItemPtr& Item : SelectedItems)
 	{
+		// Layer rows, including empty layer slots, whose index still points at the slot the row shows
 		if (!Item.IsValid() ||
+			!Item->IsLayerItem() ||
 			!Item->HasValidCompositeLayer())
 		{
 			continue;
@@ -2825,12 +4323,40 @@ void SCompositePanelLayerTree::DeleteSelectedItems()
 		}
 	}
 
-	if (ActorsToDelete.IsEmpty() && LayersToDelete.IsEmpty())
+	TMap<TPair<UCompositeLayerBase*, bool>, TArray<int32>> PassesToDelete;
+	for (const FCompositeActorTreeItemPtr& Item : SelectedItems)
+	{
+		// Pass rows, including empty pass entries ("Pass not configured"), whose index still points at the entry the row shows
+		if (!Item.IsValid() ||
+			!Item->IsPassItem() ||
+			!Item->IsCurrentPassSlot())
+		{
+			continue;
+		}
+
+		// Skip any passes whose owning actor or layer is already getting deleted
+		if (ActorsToDelete.Contains(Item->CompositeActor.Get()))
+		{
+			continue;
+		}
+
+		if (const TArray<int32>* ActorLayersToDelete = LayersToDelete.Find(Item->CompositeActor.Get()))
+		{
+			if (ActorLayersToDelete->Contains(Item->LayerIndex))
+			{
+				continue;
+			}
+		}
+
+		PassesToDelete.FindOrAdd({ Item->GetCompositeLayer(), Item->bMediaPass }).AddUnique(Item->PassIndex);
+	}
+
+	if (ActorsToDelete.IsEmpty() && LayersToDelete.IsEmpty() && PassesToDelete.IsEmpty())
 	{
 		return;
 	}
 
-	FScopedTransaction DeleteActorTransaction(LOCTEXT("DeleteTransaction", "Delete Actors/Layers"));
+	FScopedTransaction DeleteActorTransaction(LOCTEXT("DeleteTransaction", "Delete Actors/Layers/Passes"));
 	
 	if (ActorsToDelete.Num())
 	{
@@ -2845,41 +4371,16 @@ void SCompositePanelLayerTree::DeleteSelectedItems()
 	
 	if (LayersToDelete.Num())
 	{
+		FProperty* CompositeLayersProperty = FindFProperty<FProperty>(ACompositeActor::StaticClass(), GET_MEMBER_NAME_CHECKED(ACompositeActor, CompositeLayers));
+		check(CompositeLayersProperty);
+
 		for (TPair<ACompositeActor*, TArray<int32>>& CompositeActorLayerList : LayersToDelete)
 		{
 			ACompositeActor* CompositeActor = CompositeActorLayerList.Key;
-			CompositeActor->Modify();
-			
-			// Delete the layers in reverse order so that indices don't get messed up as we delete
-			TArray<int32>& LayerIndices = CompositeActorLayerList.Value;
-			LayerIndices.Sort();
 
-			FProperty* CompositeLayersProperty = FindFProperty<FProperty>(ACompositeActor::StaticClass(), GET_MEMBER_NAME_CHECKED(ACompositeActor, CompositeLayers));
-			CompositeActor->PreEditChange(CompositeLayersProperty);
-			
-			for (int32 Index = LayerIndices.Num() - 1; Index >= 0; --Index)
-			{
-				const int32 LayerIndex = LayerIndices[Index];
-
-				// Here we replicate details panels instanced property array removal code.
-				// The removed instanced layer objects must be moved to the transient package.
-				TObjectPtr<UCompositeLayerBase>& LayerToRemove = CompositeActor->CompositeLayers[LayerIndex];
-				if (IsValid(LayerToRemove))
-				{
-					LayerToRemove->Modify();
-					LayerToRemove->Rename(nullptr, GetTransientPackage(), REN_DontCreateRedirectors);
-				}
-
-				CompositeActor->CompositeLayers.RemoveAt(LayerIndex);
-			}
-
-			FEditPropertyChain EditChain;
-			EditChain.AddTail(CompositeLayersProperty);
-			EditChain.SetActivePropertyNode(CompositeLayersProperty);
-
-			FPropertyChangedEvent ChangeEvent(CompositeLayersProperty, EPropertyChangeType::ArrayRemove);
-			FPropertyChangedChainEvent ChainEvent(EditChain, ChangeEvent);
-			CompositeActor->PostEditChangeChainProperty(ChainEvent);
+			// Remove by index rather than through UCompositeEditorLibrary::RemoveLayers so empty layer slots can be deleted too
+			UE::CompositeEditor::Private::RemoveLayersAtIndices(
+				*CompositeActor, CompositeLayersProperty, CompositeActor->CompositeLayers, MoveTemp(CompositeActorLayerList.Value));
 			
 			int32 TreeItemIndex = CompositeActorTreeItems.IndexOfByPredicate([CompositeActor](const FCompositeActorTreeItemPtr& InTreeItem)
 			{
@@ -2893,17 +4394,33 @@ void SCompositePanelLayerTree::DeleteSelectedItems()
 		}
 	}
 
-	if (!ActorsToDelete.IsEmpty())
+	if (PassesToDelete.Num())
 	{
-		// If an actor was deleted, rebuild the whole tree view
-		constexpr bool bPreserveSelection = false;
-		FillCompositeActorTree(bPreserveSelection);
+		for (auto& LayerPassList : PassesToDelete)
+		{
+			UCompositeLayerBase* CompositeLayer = LayerPassList.Key.Key;
+
+			// RemovePasses handles transaction bookkeeping (Modify + Pre/PostEditChange) and deletes in descending index order
+			FCompositeActorTreeItem Target;
+			Target.Layer = CompositeLayer;
+			Target.bMediaPass = LayerPassList.Key.Value;
+			Target.GetPassListOwner()->RemovePasses(INDEX_NONE, LayerPassList.Value);
+
+			ACompositeActor* CompositeActor = CompositeLayer->GetTypedOuter<ACompositeActor>();
+			int32 TreeItemIndex = CompositeActorTreeItems.IndexOfByPredicate([CompositeActor](const FCompositeActorTreeItemPtr& InTreeItem)
+			{
+				return InTreeItem->CompositeActor.Get() == CompositeActor;
+			});
+
+			if (TreeItemIndex != INDEX_NONE && ActorsToDelete.IsEmpty())
+			{
+				FillCompositeActorTreeItem(CompositeActorTreeItems[TreeItemIndex]);
+			}
+		}
 	}
-	else if (!LayersToDelete.IsEmpty())
-	{
-		// Otherwise, we can just refresh the tree view since the layers were updated with FillCompositeActorTreeItem
-		RefreshAndExpandTreeView();
-	}
+
+	FillCompositeActorTree();
+	SelectObjects({});
 }
 
 bool SCompositePanelLayerTree::CanDeleteSelectedItems()
@@ -2914,12 +4431,13 @@ bool SCompositePanelLayerTree::CanDeleteSelectedItems()
 
 void SCompositePanelLayerTree::RenameSelectedItem()
 {
-	TArray<FCompositeActorTreeItemPtr> SelectedItems = TreeView.IsValid() ? TreeView->GetSelectedItems() : TArray<FCompositeActorTreeItemPtr>();
-	if (SelectedItems.Num() != 1 || !SelectedItems[0]->HasValidCompositeLayer() || !SelectedItems[0]->GetCompositeLayer())
+	if (!CanRenameSelectedItem())
 	{
 		return;
 	}
-	
+
+	TArray<FCompositeActorTreeItemPtr> SelectedItems = TreeView.IsValid() ? TreeView->GetSelectedItems() : TArray<FCompositeActorTreeItemPtr>();
+
 	TSharedPtr<ITableRow> RowWidget = TreeView->WidgetFromItem(SelectedItems[0]);
 	if (TSharedPtr<SCompositePanelLayerTreeItemRow> TreeItemRowWidget = StaticCastSharedPtr<SCompositePanelLayerTreeItemRow>(RowWidget))
 	{
@@ -2930,11 +4448,16 @@ void SCompositePanelLayerTree::RenameSelectedItem()
 bool SCompositePanelLayerTree::CanRenameSelectedItem()
 {
 	TArray<FCompositeActorTreeItemPtr> SelectedItems = TreeView.IsValid() ? TreeView->GetSelectedItems() : TArray<FCompositeActorTreeItemPtr>();
-	if (SelectedItems.Num() == 1)
+	if (SelectedItems.Num() == 1 && SelectedItems[0].IsValid())
 	{
-		return SelectedItems[0].IsValid() && SelectedItems[0]->HasValidCompositeLayer() && SelectedItems[0]->GetCompositeLayer();
+		if (SelectedItems[0]->IsPassItem())
+		{
+			return SelectedItems[0]->GetCompositePass() != nullptr;
+		}
+
+		return SelectedItems[0]->HasValidCompositeLayer() && SelectedItems[0]->GetCompositeLayer();
 	}
-	
+
 	return false;
 }
 
@@ -2950,8 +4473,18 @@ void SCompositePanelLayerTree::EnableSelectedItems()
 		{
 			continue;
 		}
-		
-		if (Item->HasValidCompositeLayer())
+
+		if (Item->IsPassItem())
+		{
+			if (UCompositePassBase* Pass = Item->GetCompositePass())
+			{
+				if (Pass->GetIsEnabled())
+				{
+					bAnyEnabled = true;
+				}
+			}
+		}
+		else if (Item->HasValidCompositeLayer())
 		{
 			if (UCompositeLayerBase* Layer = Item->GetCompositeLayer())
 			{
@@ -2961,7 +4494,7 @@ void SCompositePanelLayerTree::EnableSelectedItems()
 				}
 			}
 		}
-		else
+		else if (Item->IsActorItem())
 		{
 			if (PinnedCompositeActor->GetIsEnabled())
 			{
@@ -2980,8 +4513,16 @@ void SCompositePanelLayerTree::EnableSelectedItems()
 		{
 			continue;
 		}
-		
-		if (Item->HasValidCompositeLayer())
+
+		if (Item->IsPassItem())
+		{
+			if (UCompositePassBase* Pass = Item->GetCompositePass())
+			{
+				Pass->Modify();
+				Pass->SetIsEnabled(bSetEnabled);
+			}
+		}
+		else if (Item->HasValidCompositeLayer())
 		{
 			if (UCompositeLayerBase* Layer = Item->GetCompositeLayer())
 			{
@@ -2989,7 +4530,7 @@ void SCompositePanelLayerTree::EnableSelectedItems()
 				Layer->SetIsEnabled(bSetEnabled);
 			}
 		}
-		else
+		else if (Item->IsActorItem())
 		{
 			PinnedCompositeActor->Modify();
 			PinnedCompositeActor->SetIsEnabled(bSetEnabled);

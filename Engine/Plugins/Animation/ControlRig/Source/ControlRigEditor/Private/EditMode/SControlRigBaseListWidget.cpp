@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 
 #include "EditMode/SControlRigBaseListWidget.h"
@@ -1024,8 +1025,13 @@ void SControlRigBaseListWidget::HandlePathSelected(const FString& NewPath)
 
 void SControlRigBaseListWidget::HandleAssetViewFolderEntered(const FString& NewPath)
 {
-	SetCurrentlySelectedPath(NewPath);
+	FString InternalPath;
+	if (IContentBrowserDataModule::Get().GetSubsystem()->TryConvertVirtualPath(NewPath, InternalPath) == EContentBrowserPathType::Internal)
+	{
+		SetCurrentlySelectedPath(InternalPath);
+	}
 
+	// Asset Dialog delegate needs the virtual path
 	TArray<FString> NewPaths;
 	NewPaths.Add(NewPath);
 	SetPathsDelegate.Execute(NewPaths);

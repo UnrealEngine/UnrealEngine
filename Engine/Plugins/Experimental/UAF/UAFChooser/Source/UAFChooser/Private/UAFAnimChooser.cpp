@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 #include "UAFAnimChooser.h"
 #include "UObject/AssetRegistryTagsContext.h"
 
@@ -47,18 +48,21 @@ void AddExportsForChooser(const UChooserTable* Chooser, FWorkspaceOutlinerItemEx
 
 namespace
 {
-	void MakeParentExport(UObject* Object, FWorkspaceOutlinerItemExport& RootExport, FWorkspaceOutlinerItemExport& Export)
+	void MakeParentExport(const UObject* Object, const UObject* RootObject, const FWorkspaceOutlinerItemExport& RootExport,
+		FWorkspaceOutlinerItemExport& OutExport)
 	{
-		if (RootExport.GetTopLevelAssetPath() == Object)
+		// Terminate on identity against the root export's resolved object, not a path compare: the export path goes
+		// stale after the chooser asset is moved, so a path compare never matches and the walk runs off into a null outer.
+		if (Object == nullptr || Object == RootObject)
 		{
-			Export = RootExport;
+			OutExport = RootExport;
 		}
 		else
 		{
 			FWorkspaceOutlinerItemExport ParentExport;
-			MakeParentExport(Object->GetOuter(), RootExport, ParentExport);
-		
-			Export = FWorkspaceOutlinerItemExport(FName(Object->GetPathName()), ParentExport);
+			MakeParentExport(Object->GetOuter(), RootObject, RootExport, ParentExport);
+
+			OutExport = FWorkspaceOutlinerItemExport(FName(Object->GetPathName()), ParentExport);
 		}
 	}
 }
@@ -91,7 +95,10 @@ void UUAFAnimChooserTable::GetAssetRegistryTags(FAssetRegistryTagsContext Contex
 			ExportedChoosers.Add(NestedObject);
 
 			FWorkspaceOutlinerItemExport ParentExport;
-			MakeParentExport(NestedObject->GetOuter(), RootChooserExportCopy, ParentExport);
+
+			// Resolve the root export to its object so parent-walk termination is by identity, not the (movable) path.
+			const UObject* RootObject = RootChooserExportCopy.GetTopLevelAssetPath().ResolveObject();
+			MakeParentExport(NestedObject->GetOuter(), RootObject, RootChooserExportCopy, ParentExport);
 		
 			FWorkspaceOutlinerItemExport& ChooserAssetExport = Exports.Exports.Add_GetRef(FWorkspaceOutlinerItemExport(FName(NestedObject->GetPathName()), ParentExport));
 			ChooserAssetExport.GetData().InitializeAsScriptStruct(FUAFChooserOutlinerItemData::StaticStruct());

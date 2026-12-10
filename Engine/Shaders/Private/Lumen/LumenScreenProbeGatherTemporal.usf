@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #define USE_HAIR_COMPLEX_TRANSMITTANCE 1
 
@@ -12,7 +13,6 @@
 #include "LumenPosition.ush"
 #include "../StochasticLighting/StochasticLightingCommon.ush"
 #include "../StochasticLighting/StochasticLightingUpsample.ush"
-#include "LumenUpsample.ush"
 #include "LumenScreenProbeGatherTemporal.ush"
 
 // Float R11G11B10 max
@@ -100,6 +100,9 @@ Texture2DArray HistoryFastUpdateMode_NumFramesAccumulated;
 float4 HistoryBufferSizeAndInvSize;
 
 float ShortRangeAOTemporalNeighborhoodClampScale;
+
+uint2 IntegrateViewMin;
+uint2 IntegrateViewSize;
 
 uint2 ShortRangeAOViewMin;
 uint2 ShortRangeAOViewSize;

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Substrate.h"
 #include "DataDrivenShaderPlatformInfo.h"
@@ -114,11 +115,6 @@ void FSubstrateViewData::Reset()
 	bUsesAnisotropy = OldUsesAnistropy;
 }
 
-namespace MegaLights
-{
-	uint32 GetStateFrameIndex(FSceneViewState*, EShaderPlatform InPlatform);
-}
-
 namespace Substrate
 {
 
@@ -132,6 +128,12 @@ EStencilPassStage GetStencilPassStage()
 		case 2:  return EStencilPassStage::StandaloneAdaptive;
 		default: return EStencilPassStage::None;
 	}
+}
+
+bool UsesStandaloneStencilPass()
+{
+	const EStencilPassStage Stage = GetStencilPassStage();
+	return Stage == EStencilPassStage::Standalone || Stage == EStencilPassStage::StandaloneAdaptive;
 }
 
 uint32 GetMaxDownsampleFactor()
@@ -273,9 +275,7 @@ bool UsesStochasticLightingClassification(EShaderPlatform InPlatform)
 		Substrate::IsSubstrateBlendableGBufferEnabled(InPlatform) && 
 		Substrate::UsesSubstrateMaterialBuffer(InPlatform) && // Only needed for deferred lighting
 		(DoesPlatformSupportLumenGI(InPlatform) || MegaLights::ShouldCompileShaders(InPlatform)) &&
-		CVarSubstrateUseStochasticLightingClassification.GetValueOnRenderThread() && 
-		!Substrate::UseTileSize16();	// Only supported when tile size is 8 otherwise tiles are incomplete (stochastic pass would have to gather 2x2 tiles of 8 pixel ot create a new tile of 16x16 pixels).
-	;
+		CVarSubstrateUseStochasticLightingClassification.GetValueOnRenderThread();
 }
 
 static EPixelFormat GetClassificationTileFormat(const FIntPoint& InResolution, uint32 InTileEncoding)
@@ -674,9 +674,8 @@ void InitialiseSubstrateFrameSceneData(FRDGBuilder& GraphBuilder, FScene& Scene,
 	Out.bRoughnessTracking = CVarSubstrateDebugRoughnessTracking.GetValueOnRenderThread() > 0 ? 1 : 0;
 	Out.bStochasticLighting = IsStochasticLightingActive(ShaderPlatform);
 
-	// Mark stencil with a standalone pass 
-	const EStencilPassStage StencilPassStage = GetStencilPassStage();
-	Out.bWriteStencil = StencilPassStage == EStencilPassStage::Standalone || StencilPassStage == EStencilPassStage::StandaloneAdaptive;
+	// Mark stencil with a standalone pass
+	Out.bWriteStencil = UsesStandaloneStencilPass();
 
 	if (bNeedsMaterialBuffer)
 	{
@@ -1587,7 +1586,7 @@ static void AddSubstrateInternalSampleMaterialPass(FRDGBuilder& GraphBuilder, co
 	PassParameters->TopLayerTexture = SubstrateSceneData.TopLayerTexture;
 	PassParameters->MaterialTextureArray = SubstrateSceneData.MaterialTextureArraySRV;
 	PassParameters->RWMaterialData = Out;
-	PassParameters->MegaLightsStateFrameIndex = MegaLights::GetStateFrameIndex(View.ViewState, View.GetShaderPlatform());
+	PassParameters->MegaLightsStateFrameIndex = MegaLights::GetStateFrameIndex(View.ViewState, View.GetShaderPlatform(), 1);
 	PassParameters->BlueNoise = BlueNoiseUniformBuffer;
 	ShaderPrint::SetParameters(GraphBuilder, View.ShaderPrintData, PassParameters->ShaderPrintUniformBuffer);
 

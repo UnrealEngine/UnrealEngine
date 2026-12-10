@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -71,7 +72,7 @@ struct FDirectionalLightData
 	float  DirectionalLightDiffuseScale;
 	uint  LightFunctionAtlasLightIndex;
 	bool  bAffectsTranslucentLighting;
-	bool  bHandledByMegaLights;
+	bool  bStochasticLighting;
 };
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////
@@ -91,8 +92,8 @@ struct FForwardLightData
 	int  VirtualShadowMapId;
 	/** Previous frame LocalLightIndex or INDEX_NONE if not present.*/
 	int  PrevLocalLightIndex;
-	/** Index into GPUScene lights */
-	int LightSceneId;
+	/** Use only for debugging as it's packed in 16 bits so may break when light count increases in scene */
+	int DebugLightSceneId;
 };
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////
@@ -188,7 +189,9 @@ struct FDeferredLightData
 	/** Whether this light needs spotlight attenuation. */
 	bool   bSpotLight;
 	bool   bRectLight;
-	/** Whether the light should apply shadowing. */
+	/** Whether the light should cast shadows. */
+	bool   bCastShadows;
+	/** Shadow mask state. Bit 0 - static shadows or light function. Bit 1 - dynamic shadows. */
 	uint   ShadowedBits;
 	/** Rect light data. */
 	FRectLightData RectLightData;
@@ -282,6 +285,27 @@ float UnpackLightRayEndBias(FForwardLightData In)
 float UnpackLightRayEndBias(FLocalLightData In)
 {
 	return UnpackLightRayEndBias(In.Internal);
+}
+
+// Biased by 1 when packing in order to support INDEX_NONE
+int UnpackDebugLightSceneId(FForwardLightData In)
+{
+	return int(asuint(In.LightColorAndIdAndFalloffExponentAndRayEndBias.z) & 0xFFFF) - 1;
+}
+
+int UnpackDebugLightSceneId(FLocalLightData In)
+{
+	return UnpackDebugLightSceneId(In.Internal);
+}
+
+float UnpackLightIndirectLightScale(FForwardLightData In)
+{
+	return f16tof32(asuint(In.LightColorAndIdAndFalloffExponentAndRayEndBias.z) >> 16);
+}
+
+float UnpackLightIndirectLightScale(FLocalLightData In)
+{
+	return UnpackLightIndirectLightScale(In.Internal);
 }
 
 float4 UnpackShadowMapChannelMask(uint In)
@@ -622,6 +646,7 @@ FDeferredLightData ConvertToDeferredLight(
 	// * ShadowMapChannelMask	= [3:0]
 	// * PreviewShadowMapChannel= [7:4] 
 	// * LightincChannelMask    = [8:10] 
+	Out.bCastShadows				= UnpackCastShadow(In);
 	Out.ShadowedBits				= (LightSceneInfoExtraDataPacked & 0xFF) != 0 ? 1 : 0;
 	Out.ShadowMapChannelMask		= UnpackShadowMapChannelMask(LightSceneInfoExtraDataPacked);
 	OutPreviewShadowMapChannelMask	= UnpackShadowMapChannelMask(LightSceneInfoExtraDataPacked >> 4);
@@ -752,7 +777,8 @@ FDeferredLightData ConvertToDeferredLight(
 	// Data Layout on [10:0] with:
 	// * ShadowMapChannelMask	= [3:0]
 	// * PreviewShadowMapChannel= [7:4] 
-	// * LightincChannelMask    = [8:10] 
+	// * LightincChannelMask    = [8:10]
+	Out.bCastShadows				= UnpackCastShadow(In.DirectionalLightSceneInfoExtraDataPacked);
 	Out.ShadowMapChannelMask		= UnpackShadowMapChannelMask(In.DirectionalLightSceneInfoExtraDataPacked);
 	OutPreviewShadowMapChannelMask	= UnpackShadowMapChannelMask(In.DirectionalLightSceneInfoExtraDataPacked >> 4);
 	OutLightingChannelMask			= UnpackLightingChannelMask(In.DirectionalLightSceneInfoExtraDataPacked);
@@ -803,6 +829,7 @@ FDeferredLightData ConvertToDeferredLight(FLightSceneData In, FLightViewData InV
 	// * ShadowMapChannelMask	= [3:0]
 	// * PreviewShadowMapChannel= [7:4] 
 	// * LightingChannelMask    = [8:10] 
+	Out.bCastShadows				= UnpackCastShadow(InViewData.LightSceneInfoExtraDataPacked);
 	Out.ShadowedBits				= (InViewData.LightSceneInfoExtraDataPacked & 0xFF) != 0 ? 1 : 0;
 	Out.ShadowMapChannelMask		= UnpackShadowMapChannelMask(InViewData.LightSceneInfoExtraDataPacked);
 	return Out;

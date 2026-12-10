@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "NetworkingProfilerCommands.h"
 
@@ -57,6 +58,12 @@ void FNetworkingProfilerCommands::RegisterCommands()
 	UI_COMMAND(ToggleNetStatsCountersViewVisibility,
 		"Net Stats Counters",
 		"Toggles the visibility of the Net Stats view.",
+		EUserInterfaceActionType::ToggleButton,
+		FInputChord());
+
+	UI_COMMAND(ToggleNetworkWasteViewVisibility,
+		"Network Waste",
+		"Toggles the Network Waste view (per-class poll / send / bandwidth waste %).\n\nLegacy replication not supported.",
 		EUserInterfaceActionType::ToggleButton,
 		FInputChord());
 }

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 #pragma once
 
 #include "Chaos/Collision/CollisionConstraintAllocator.h"
@@ -16,6 +17,7 @@
 #include "Chaos/AABBTree.h"
 #include "ChaosVisualDebugger/ChaosVDContextProvider.h"
 #include "Tasks/Task.h"
+#include <atomic>
 
 // Set to 1 to enable some sanity chacks on the filtered broadphase results
 #ifndef CHAOS_CHECK_BROADPHASE
@@ -25,6 +27,8 @@
 namespace Chaos::CVars
 {
 	extern bool bChaosMidPhaseRedistributionEnabled;
+	extern int32 ChaosMidPhaseBalance;
+	extern int32 ChaosSerialConstraintMerge; // serial constraint merge (defined in SpatialAccelerationBroadPhase.cpp)
 	extern int32 ChaosOneWayInteractionPairCollisionMode;
 	extern int32 NumWorkerCollisionFactor;
 }
@@ -226,11 +230,22 @@ namespace Chaos
 			{
 				Overlaps.Reset();
 				MidPhases.Reset();
+				HeavyMidPhases.Reset();
+				MidPhaseCost = 0;
+				MidPhaseCosts.Reset();
 				CollisionContext.Reset();
 			}
 
 			TArray<FBroadPhaseOverlap> Overlaps;
 			TArray<FParticlePairMidPhase*> MidPhases;
+			// midphase balance (p.Chaos.BroadPhase.MidPhaseBalance): the midphases whose estimated cost is at least the heavy
+			// threshold, taken out of MidPhases by the assignment task and dealt to the least loaded contexts before processing,
+			// and the estimated cost of the midphases left in MidPhases.
+			TArray<FParticlePairMidPhase*> HeavyMidPhases;
+			int64 MidPhaseCost = 0;
+			// ordered sub-chunks (p.Chaos.Collision.OrderedSubChunks): the estimated cost of each entry of MidPhases (same index),
+			// for the sub-chunk cuts and the claim order only. Empty when the switch is off.
+			TArray<int32> MidPhaseCosts;
 			FCollisionContext CollisionContext;
 		};
 
@@ -462,6 +477,28 @@ namespace Chaos
 						ProcessSorting.Add(SortConstraintTask);
 					}
 					PendingTasks = MoveTemp(ProcessSorting);
+				}
+				else if (CVars::ChaosSerialConstraintMerge > 0)
+				{
+					// serial constraint merge: the tree below is log2(contexts) dependent task waves that only append pointer arrays.
+					// Wait for the narrow-phase tasks once and append serially in ascending ContextsWithConstraints order, the order
+					// the tree produces (each merge appends the higher position after the lower). Exact.
+					UE::Tasks::Wait(PendingTasks);
+					PendingTasks.Reset();
+					if (ContextsWithConstraints.Num() > 1)
+					{
+						TArray<FPBDCollisionConstraint*>& First = BroadphaseContexts[ContextsWithConstraints[0]].CollisionContext.Allocator->NewActiveConstraints;
+						int32 Total = First.Num();
+						for (int32 Index = 1; Index < ContextsWithConstraints.Num(); ++Index)
+						{
+							Total += BroadphaseContexts[ContextsWithConstraints[Index]].CollisionContext.Allocator->NewActiveConstraints.Num();
+						}
+						First.Reserve(Total);
+						for (int32 Index = 1; Index < ContextsWithConstraints.Num(); ++Index)
+						{
+							MergeLambda(ContextsWithConstraints[0], ContextsWithConstraints[Index]);
+						}
+					}
 				}
 				else // For no deterministic program merge all context in new tasks, without sorting them
 				{
@@ -796,13 +833,40 @@ namespace Chaos
 		// Redistribute the midphases among the contexts to even out the per-core work a bit
 		void RedistributeMidPhasesInContexts();
 
+		// midphase balance (p.Chaos.BroadPhase.MidPhaseBalance)
+		void BalanceHeavyMidPhases(const int32 NumContexts);
+
 		// Find or assign midphases to each of the overlapping particle pairs
 		// @todo(chaos): optimize
 		void AssignMidPhases(Private::FBroadPhaseContext& BroadphaseContext);
 
 		// Process all the midphases: generate constraints and execute the narrowphase
 		void ProcessMidPhases(const FReal Dt, const Private::FBroadPhaseContext& BroadphaseContext);
+		// The loop of ProcessMidPhases over a range of midphases, with the given context (its allocator receives the new constraints)
+		void ProcessMidPhaseRange(const FReal Dt, const FCollisionContext& CollisionContext, const TArrayView<FParticlePairMidPhase* const> RangeMidPhases);
 		void CheckOverlapResults();
+
+		// ordered sub-chunks (p.Chaos.Collision.OrderedSubChunks): the narrow phase as ordered sub-chunks claimed through an atomic
+		// counter. A sub-chunk is a run of one context's midphases; its new constraints are recorded as a range of the list of the
+		// allocator that ran it, and appended to its context's list in sub-chunk order afterwards.
+		struct FOrderedSubChunk
+		{
+			int32 Context;
+			int32 Begin;
+			int32 End;
+			int32 Cost;
+			int32 Slot;
+			int32 OutBegin;
+			int32 OutEnd;
+		};
+		void ProduceCollisionsOrderedSubChunks(const FReal Dt, const int32 NumContexts);
+		void RunOrderedSubChunks(const FReal Dt, const int32 Slot);
+		TArray<FOrderedSubChunk> SubChunks;
+		TArray<int32> SubChunkOrder;
+		TArray<int32> SubChunkSlotBase;
+		TArray<TArray<FPBDCollisionConstraint*>> SubChunkContextLists;
+		TArray<UE::Tasks::FTask> SubChunkHelperTasks;
+		std::atomic<int32> SubChunkNext{ 0 };
 
 		const FPBDRigidsSOAs& Particles;
 		const FAccelerationStructure* SpatialAcceleration;
@@ -816,6 +880,8 @@ namespace Chaos
 
 		TArray<UE::Tasks::FTask> PendingTasks;
 		TArray<UE::Tasks::FTask> BroadToNarrowTasks;
+		// P.Chaos.BroadPhase.MidPhaseBalance, latched once per step before the assignment tasks run
+		bool bMidPhaseBalanceThisStep = false;
 		// Contexts indexes in which there are constraints
 		TArray<int32> ContextsWithConstraints;
 	};

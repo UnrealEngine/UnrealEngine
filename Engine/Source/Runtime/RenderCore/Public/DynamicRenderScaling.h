@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -163,6 +164,7 @@ private:
 	template<typename Type>
 	friend class TMap;
 	friend RENDERCORE_API void UpdateHeuristicsSettings();
+	friend RENDERCORE_API void UpdateHeuristicsSettings(FBudget& Budget);
 };
 
 
@@ -258,6 +260,9 @@ RENDERCORE_API bool IsSupported();
 
 /** Updates all FBudget::GetSettings() with their new FHeuristicSettings. */
 RENDERCORE_API void UpdateHeuristicsSettings();
+
+/** Updates one FBudget::GetSettings() with its new FHeuristicSettings (an RHI that times only that budget). */
+RENDERCORE_API void UpdateHeuristicsSettings(FBudget& Budget);
 
 /** Begins recording GPU timings in RDG for all the different FBudgets. */
 RENDERCORE_API void BeginFrame(const TMap<bool>& bIsBudgetEnabled);

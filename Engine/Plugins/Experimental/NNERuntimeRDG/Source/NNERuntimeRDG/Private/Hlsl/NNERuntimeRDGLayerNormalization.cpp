@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "NNERuntimeRDGLayerNormalization.h"
 
@@ -235,7 +236,7 @@ namespace UE::NNERuntimeRDG::Private::Hlsl
 			PermutationVector.Set<TLayerNormalizationCS::FLayerNormalizationNumDimensions>(InputShape.Rank());
 			PermutationVector.Set<TLayerNormalizationCS::FLayerNormalizationHasB>(bHasBias);
 
-			TShaderMapRef<TLayerNormalizationCS> ComputeShader(GetGlobalShaderMap(GMaxRHIFeatureLevel), PermutationVector);
+			TShaderMapRef<TLayerNormalizationCS> ComputeShader(GetGlobalShaderMap(GMaxRHIShaderPlatform), PermutationVector);
 
 			FComputeShaderUtils::AddPass(
 				GraphBuilder,

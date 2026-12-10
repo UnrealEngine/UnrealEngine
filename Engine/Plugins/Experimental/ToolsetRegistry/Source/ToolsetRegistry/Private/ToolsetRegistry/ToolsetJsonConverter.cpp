@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "ToolsetRegistry/ToolsetJsonConverter.h"
 #include "ToolsetJson.h"
@@ -43,9 +44,11 @@ namespace UE::ToolsetRegistry
 
 	bool FToolsetJsonConverter::ToolsetJsonDataToStruct(
 		const TSharedRef<FJsonObject>& JsonObject, TNotNull<const UStruct*> StructDefinition,
-		TNotNull<void*> OutStruct)
+		TNotNull<void*> OutStruct, TArray<FJsonImportDiagnostic>* OutDiagnostics, UObject* Outer,
+		EJsonObjectImportFlags ImportFlags, FText* OutFailReason)
 	{
-		return Internal::ToolsetJson::JsonDataToStruct(JsonObject, StructDefinition, OutStruct);
+		return Internal::ToolsetJson::JsonDataToStruct(
+			JsonObject, StructDefinition, OutStruct, OutDiagnostics, Outer, ImportFlags, OutFailReason);
 	}
 
 }  // namespace UE::ToolsetRegistry

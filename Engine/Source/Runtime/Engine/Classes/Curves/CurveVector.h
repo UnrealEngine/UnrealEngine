@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -13,7 +14,7 @@ struct FRuntimeVectorCurve
 {
 	GENERATED_USTRUCT_BODY()
 
-	UPROPERTY()
+	UPROPERTY(meta=(PythonReadWrite))
 	FRichCurve VectorCurves[3];
 
 	UPROPERTY(EditAnywhere, Category = RuntimeFloatCurve)
@@ -32,7 +33,7 @@ class UCurveVector : public UCurveBase
 	GENERATED_UCLASS_BODY()
 
 	/** Keyframe data, one curve for X, Y and Z */
-	UPROPERTY()
+	UPROPERTY(meta=(PythonReadWrite))
 	FRichCurve FloatCurves[3];
 
 	/** Evaluate this float curve at the specified time */
@@ -40,7 +41,7 @@ class UCurveVector : public UCurveBase
 	ENGINE_API FVector GetVectorValue(float InTime) const;
 
 	// Begin FCurveOwnerInterface
-	UE_DEPRECATED(5.6, "Use version taking a TAdderReserverRef")
+	UE_DEPRECATED_OVERRIDE(5.6, "Use version taking a TAdderReserverRef")
 	ENGINE_API virtual TArray<FRichCurveEditInfoConst> GetCurves() const override;
 	ENGINE_API virtual void GetCurves(TAdderReserverRef<FRichCurveEditInfoConst> Curves) const override;
 	virtual TArray<FRichCurveEditInfo> GetCurves() override;

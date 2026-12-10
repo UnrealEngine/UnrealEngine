@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -84,17 +85,31 @@ struct FMicrosoftPlatformMathBase : public TUnrealPlatformMathSSE4Base<FGenericP
 
 	#pragma intrinsic(_BitScanReverse64)
 
-	static inline uint64 FloorLog2_64(uint64 Value)
+	static constexpr inline uint64 FloorLog2_64(uint64 Value)
 	{
-		unsigned long BitIndex;
-		return _BitScanReverse64(&BitIndex, Value) ? BitIndex : 0;
+		UE_IF_CONSTEVAL
+		{
+			return FGenericPlatformMath::FloorLog2_64(Value);
+		}
+		else
+		{
+			unsigned long BitIndex;
+			return _BitScanReverse64(&BitIndex, Value) ? BitIndex : 0;
+		}
 	}
 
-	static inline uint64 FloorLog2NonZero_64(uint64 Value)
+	static constexpr inline uint64 FloorLog2NonZero_64(uint64 Value)
 	{
-		unsigned long BitIndex = 0;
-		_BitScanReverse64(&BitIndex, Value);
-		return BitIndex;
+		UE_IF_CONSTEVAL
+		{
+			return FGenericPlatformMath::FloorLog2NonZero_64(Value);
+		}
+		else
+		{
+			unsigned long BitIndex = 0;
+			_BitScanReverse64(&BitIndex, Value);
+			return BitIndex;
+		}
 	}
 
 	static inline uint64 CeilLogTwo64(uint64 Arg)

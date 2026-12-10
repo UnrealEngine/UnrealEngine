@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 #pragma once
 
 #include "CoreMinimal.h"
@@ -82,11 +83,24 @@ class USpecularProfile : public UObject
 
 	//~ Begin UObject Interface
 	virtual void BeginDestroy();
+	virtual void PostLoad();
 	virtual void PostDuplicate(EDuplicateMode::Type DuplicateMode);
 #if WITH_EDITOR
 	virtual void PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent);
 #endif
 	//~ End UObject Interface
+
+#if WITH_EDITOR
+	struct FCurveBinding
+	{
+		FDelegateHandle OnUpdateCurveDelegateHandle;
+		TWeakObjectPtr<UCurveBase> Curve; // Keep a weak pointer to the curve to know from which curve we should remove the delegate.
+	};
+	FCurveBinding ViewColorCurveBinding;
+	FCurveBinding LightColorCurveBinding;
+	void RemoveCurveDelegateHandle();
+	void UpdateCurveDelegateHandle();
+#endif
 };
 
 namespace SpecularProfile

@@ -1,4 +1,5 @@
 # Copyright Epic Games, Inc. All Rights Reserved.
+# Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 import os
 import tempfile
@@ -12,6 +13,7 @@ class Ai(unrealcmd.Cmd):
     about building Unreal Engine files/modules, optimized file search
     patterns using ripgrep, and modest source control.
     """
+    toolargs = unrealcmd.Arg([str], "Pass-through arguments")
 
     def _add_tools(self, prompt_file):
         print("Tools")
@@ -102,7 +104,8 @@ class Ai(unrealcmd.Cmd):
         self.print_info("Launching claude")
         cmd = (
             "claude",
-            "--append-system-prompt-file", prompt_file.name
+            "--append-system-prompt-file", prompt_file.name,
+            *self.args.toolargs,
         )
         env = os.environ.copy()
         env["MSYS2_ARG_CONV_EXCL"] = "*"

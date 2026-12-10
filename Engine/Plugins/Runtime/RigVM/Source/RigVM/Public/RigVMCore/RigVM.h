@@ -1,8 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
 #include "Containers/Array.h"
+#include "Containers/BitArray.h"
 #include "Containers/ArrayView.h"
 #include "Containers/Map.h"
 #include "Containers/UnrealString.h"
@@ -15,7 +17,9 @@
 #include "Math/Vector2D.h"
 #include "Misc/AssertionMacros.h"
 #include "Misc/MTTransactionallySafeAccessDetector.h"
+#include "Misc/ScopeRWLock.h"
 #include "Misc/TransactionallySafeCriticalSection.h"
+#include "Misc/TransactionallySafeRWLock.h"
 #include "RigVMByteCode.h"
 #include "RigVMCore/RigVMExternalVariable.h"
 #include "RigVMCore/RigVMFunction.h"
@@ -186,6 +190,15 @@ public:
 	// returns the cached VM hash
 	RIGVM_API virtual uint32 GetVMHash() const;
 
+	// Returns the canonical VM hash — the hash of the VM as compiled without
+	// nativized substitutions. Used for matching against nativized assets.
+	// If no nativization occurred, this equals GetVMHash().
+	RIGVM_API uint32 GetCanonicalVMHash() const;
+	/** Called by the compiler after pass 1 (canonical compilation) and before pass 2
+	 *  (nativized recompilation). Must not be called after pass 2 — the canonical hash
+	 *  is immutable once set. */
+	RIGVM_API void SetCanonicalVMHash(uint32 InHash);
+
 	// Generates a unique hash to compare VMs
 	RIGVM_API virtual uint32 ComputeVMHash() const;
 	RIGVM_API virtual uint32 ComputeVMHash(const TArray<FRigVMExternalVariableDef>& InExternalVariables) const;
@@ -236,6 +249,14 @@ public:
 	// Returns the name of a function given its index
 	UFUNCTION()
 	RIGVM_API virtual FString GetRigVMFunctionName(int32 InFunctionIndex) const;
+
+#if WITH_EDITOR
+	// True if the instruction runs a nativized callable rather than the interpreted function it
+	// was written as. Such a callsite compiles to an Execute op naming one of the structs
+	// nativization emits, where an interpreted one would have been an InvokeCallable.
+	// Editor only - the meta this reads is stripped from cooked builds.
+	RIGVM_API bool IsNativizedInstruction(int32 InInstructionIndex) const;
+#endif
 
 	// Returns a memory storage by type
 	RIGVM_API virtual FRigVMMemoryStorageStruct* GetMemoryByType(FRigVMExtendedExecuteContext& Context, ERigVMMemoryType InMemoryType);
@@ -747,9 +768,13 @@ public:
 	// Sets the external variables instance data required for execution
 	virtual void SetExternalVariablesInstanceData(FRigVMExtendedExecuteContext& Context, const TArray<FRigVMExternalVariable>& InExternalVariables, bool bAllowNullMemory = false)
 	{
+		// Exclusive, not shared: the checks below pair each VM-owned def against the incoming variable, so
+		// a def rewrite landing mid-loop would leave the context half-paired.
+		UE::TWriteScopeLock<FTransactionallySafeRWLock> SharedCacheLock(SharedCacheMutex);
+
 		const int32 NumExternalVariables = InExternalVariables.Num();
 		check(ExternalVariables.Num() == NumExternalVariables);
-		
+
 		Context.ExternalVariableRuntimeData.Reset(NumExternalVariables);
 		
 		for (int32 i = 0; i < NumExternalVariables; i++)
@@ -770,6 +795,9 @@ public:
 	FRigVMOperand AddExternalVariable(FRigVMExtendedExecuteContext& Context, const FRigVMExternalVariable& InExternalVariable, bool bAllowNullMemory = false)
 	{
 		check(bAllowNullMemory || InExternalVariable.GetMemory() != nullptr);
+
+		// ExternalVariables is VM-owned state that Initialize reads while building the handle cache.
+		UE::TWriteScopeLock<FTransactionallySafeRWLock> SharedCacheLock(SharedCacheMutex);
 
 		const int32 VariableIndex = ExternalVariables.Add(InExternalVariable);
 		Context.ExternalVariableRuntimeData.Add(FRigVMExternalVariableRuntimeData(const_cast<uint8*>(InExternalVariable.GetMemory())));
@@ -932,6 +960,11 @@ private:
 
 	TArray<FRigVMMemoryHandle> PreCachedMemoryHandles;
 	TArray<ERigVMMemoryType> PreCachedMemoryHandlesMemoryType;
+	// Which functions had a wrapper when this VM was last fully initialized. Initialize fills it, Reset_Internal clears it
+	// and PrepareMemoryForExecution's binder reads it; the registry can change between the two under a plugin reload, so
+	// the decision is frozen here. After a reset the binder treats every Execute as unresolved until the next Initialize.
+	// ValidateBytecode validates against a local copy so it never disturbs a bound VM's flags.
+	TBitArray<> ResolvedFunctionFlags;
 
 	TArray<FRigVMExternalVariableDef> ExternalVariables;
 	TArray<FRigVMLazyBranch> LazyBranches;
@@ -955,6 +988,22 @@ private:
 	RIGVM_API void ClearDebugMemory(FRigVMExtendedExecuteContext& Context);
 
 	RIGVM_API void PreCacheSingleMemoryHandle(const FRigVMRegistryHandle& InRegistry, int32 InInstructionIndex, int32 InHandleIndex, const FRigVMBranchInfoKey& InBranchInfoKey, const FRigVMOperand& InArg, bool bForExecute = false);
+
+	// Checks that every operand's register type matches its instruction's argument type exactly, with three
+	// tolerances: float against double on Copy targets (the copy converts), float against double on a singleton
+	// dispatch's array Execute operand (CopyProperty converts element by element), and execute contexts on Execute
+	// operands. Execute ops whose function did not resolve are skipped, as they are at execution. With
+	// bExternalVariablesBound false, instructions are checked with external operands skipped; with it true, only
+	// instructions that touch an external variable are checked, with every operand resolved. Runs under the registry
+	// read lock; the per-operand argument-name lookups can lazily populate the dispatch factory's own argument-name
+	// cache under the factory mutex (FRigVMFunction::GetArgumentNameForOperandIndex), so this is not a pure read of
+	// shared state - the factory mutex, not the registry lock, guards that cache.
+	RIGVM_API bool ValidateOperandTypes_NoLock(FRigVMRegistryHandle& InRegistry, bool bExternalVariablesBound, const TBitArray<>& InResolvedFunctionFlags);
+
+	// The structural half of ValidateBytecode: operand bounds, callable ranges, jump and branch scopes, predicate and
+	// branch indices. Caller holds the shared cache lock. Initialize runs it before binding memory.
+	RIGVM_API bool ValidateBytecodeStructure_NoLock();
+	RIGVM_API void RefreshResolvedFunctionFlags(TBitArray<>& OutResolvedFunctionFlags) const;
 
 	RIGVM_API static void GeneratePatchedHandles(
 		const TArrayView<FRigVMMemoryHandle>& OutHandles,
@@ -1042,7 +1091,15 @@ private:
 	UPROPERTY()
 	uint32 CachedVMHash = 0;
 
-	mutable TOptional<uint32> CachedNativizedVMHash;
+	// The hash of the VM as compiled without nativized substitutions (pass 1).
+	// Used to match against nativized assets. If no nativization occurred,
+	// this equals CachedVMHash.
+	// Set by the compiler's two-pass compilation: pass 1 compiles without
+	// nativized substitutions to produce canonical bytecode; pass 2 recompiles
+	// with substitutions. See URigVMCompiler::Compile and
+	// FRigVMCompilerWorkData::bAllowNativization.
+	UPROPERTY()
+	uint32 CachedCanonicalVMHash = 0;
 
 	mutable TArray<FName> EntryNames;
 
@@ -1055,12 +1112,43 @@ protected:
 	RIGVM_API void ClearMemory_Internal();
 	RIGVM_API void InvalidateCachedMemory_Internal();
 
+private:
+	// Bodies of the identically named public functions, for callers that already hold SharedCacheMutex.
+	// Private rather than protected so a subclass cannot reach them without the lock; the precondition is
+	// enforced by CheckSharedCacheLockHeld rather than left to these comments.
+	RIGVM_API bool Initialize_NoLock(FRigVMExtendedExecuteContext& Context);
+	RIGVM_API void SetExternalVariableDefs_NoLock(const TArray<FRigVMExternalVariable>& InExternalVariables);
+	RIGVM_API void ClearExternalVariables_NoLock(FRigVMExtendedExecuteContext& Context);
+
+	// Asserts that the calling thread recorded itself as the owner of SharedCacheMutex. The checkf in the
+	// body compiles out when checks are disabled, though the call itself does not.
+	RIGVM_API void CheckSharedCacheLockHeld() const;
+
+	// The thread holding SharedCacheMutex, set by the entry points that go on to call the _NoLock helpers.
+	//
+	// This is a development aid rather than a proof: it records who took the lock instead of interrogating
+	// the mutex, so it catches a _NoLock helper reached from a path that never took the lock, but not a
+	// caller that happens to run on a thread already recorded as the owner. Deliberately a plain int32,
+	// matching FRigVMExtendedExecuteContext::ExecutingThreadId: it is written under the mutex, and a stale
+	// read on the failure path only costs a missed or spurious check.
+	int32 SharedCacheLockOwnerThreadId = INDEX_NONE;
+
+protected:
+
 	RIGVM_API void SetupInstructionTracking(FRigVMExtendedExecuteContext& Context, int32 InInstructionCount, int32 InCallableCount, const FName& InEntryName);
 	RIGVM_API void StartProfiling(FRigVMExtendedExecuteContext& Context);
 	RIGVM_API void StopProfiling(FRigVMExtendedExecuteContext& Context);
 
 	FTransactionallySafeCriticalSection ResolveFunctionsMutex;
 	mutable FTransactionallySafeCriticalSection CreateLocalizedRegistryMutex;
+
+	// Guards the caches Initialize rebuilds - FirstHandleForInstruction, MemoryHandleCount,
+	// PreCachedMemoryHandles, LazyBranches, ExternalVariables - against the readers in ExecuteVM. One VM
+	// is shared by every host built from one asset, so one instance's rebuild lands under another's
+	// evaluation. Writers take it exclusively, a root ExecuteVM shared; root only, as it is not recursive
+	// and InvokeEntry recurses. Does not cover RefreshExternalPropertyPaths or CopyFrom /
+	// CopyExternalVariableDefs, which run at load and compile time.
+	mutable FTransactionallySafeRWLock SharedCacheMutex;
 
 	friend class URigVMCompiler;
 	friend struct FRigVMCompilerWorkData;

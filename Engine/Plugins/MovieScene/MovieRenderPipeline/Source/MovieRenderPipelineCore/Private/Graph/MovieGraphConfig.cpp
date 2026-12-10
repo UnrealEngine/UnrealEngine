@@ -1,11 +1,15 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Graph/MovieGraphConfig.h"
 
 #include "Algo/Transform.h"
 #include "CineCameraComponent.h"
+#include "EdGraph/EdGraphSchema.h"
+#include "Graph/IMovieGraphEditorBridge.h"
 #include "Graph/MovieGraphBlueprintLibrary.h"
 #include "Graph/MovieGraphEdge.h"
+#include "Graph/MovieGraphPin.h"
 #include "Graph/MovieGraphPipeline.h"
 #include "Graph/Nodes/MovieGraphInputNode.h"
 #include "Graph/Nodes/MovieGraphOutputNode.h"
@@ -17,11 +21,13 @@
 #include "Graph/Nodes/MovieGraphVariableNode.h"
 #include "Graph/Nodes/MovieGraphSelectNode.h"
 #include "Graph/MovieGraphUtils.h"
+#include "Kismet/KismetSystemLibrary.h"
 #include "MovieGraphUtils.h"
 #include "MoviePipelineQueue.h"
 #include "MoviePipelineUtils.h"
 #include "MovieRenderPipelineCoreModule.h"
 #include "UObject/Package.h"
+#include "UObject/Stack.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MovieGraphConfig)
 
@@ -29,6 +35,19 @@
 
 namespace
 {
+	void ReportGraphError(const FString& ErrorMessage)
+	{
+#if WITH_EDITOR
+		if (FFrame::GetThreadLocalTopStackFrame())
+		{
+			UKismetSystemLibrary::RaiseScriptError(ErrorMessage);
+			return;
+		}
+#endif
+		// RaiseScriptError cannot report native failures or non-editor Test/Shipping errors.
+		FFrame::KismetExecutionMessage(*ErrorMessage, ELogVerbosity::Error);
+	}
+
 	void RecurseUpGlobalsBranchToFindOutputDirectory_Internal(const UMovieGraphConfig* InGraph, const UMovieGraphNode* InNode, FString& OutOutputDirectory, TArray<const UMovieGraphConfig*>& VisitedGraphStack, TSet<const UMovieGraphNode*>& VisitedNodes)
 	{
 		// If there's no Node, or we've already visited this node, there is no way to continue so we early out.
@@ -101,14 +120,17 @@ UMovieGraphConfig* UMovieGraphMember::GetOwningGraph() const
 
 bool UMovieGraphMember::SetMemberName(const FString& InNewName)
 {
-	FText UnusedError;
-	if (CanRename(FText::FromString(InNewName), UnusedError))
+	FText RenameError;
+	if (CanRename(FText::FromString(InNewName), RenameError))
 	{
 		Modify();
 		Name = InNewName;
-		
+
 		return true;
 	}
+
+	UKismetSystemLibrary::RaiseScriptError(FString::Printf(
+		TEXT("%hs: Can't rename '%s' to '%s': %s"), __FUNCTION__, *Name, *InNewName, *RenameError.ToString()));
 
 	return false;
 }
@@ -278,6 +300,34 @@ void UMovieGraphVariable::SetCategory(const FString& InNewCategory)
 	SetCategoryWithEvents(InNewCategory);
 }
 
+bool UMovieGraphVariable::IsRestrictedToJob() const
+{
+	return bRestrictToJob;
+}
+
+void UMovieGraphVariable::SetRestrictedToJob(const bool bInRestrictToJob)
+{
+	// Nothing to do if the flag didn't change
+	if (bRestrictToJob == bInRestrictToJob)
+	{
+		return;
+	}
+
+#if WITH_EDITOR
+	FProperty* RestrictToJobProperty = FindFProperty<FProperty>(GetClass(), GET_MEMBER_NAME_CHECKED(UMovieGraphVariable, bRestrictToJob));
+	PreEditChange(RestrictToJobProperty);
+
+	Modify();
+#endif
+
+	bRestrictToJob = bInRestrictToJob;
+
+#if WITH_EDITOR
+	FPropertyChangedEvent PropertyUpdate(RestrictToJobProperty);
+	PostEditChangeProperty(PropertyUpdate);
+#endif	// WITH_EDITOR
+}
+
 bool UMovieGraphVariable::IsDeletable() const
 {
 	return true;
@@ -335,6 +385,7 @@ bool UMovieGraphGlobalVariable::IsDeletable() const
 
 bool UMovieGraphGlobalVariable::CanRename(const FText& InNewName, FText& OutError) const
 {
+	OutError = LOCTEXT("InvalidGlobalVariableRename", "Global variables can't be renamed.");
 	return false;
 }
 
@@ -712,34 +763,38 @@ bool UMovieGraphConfig::AddLabeledEdge(UMovieGraphNode* FromNode, const FName& F
 		return false;
 	}
 
-	if (!FromPin->CanCreateConnection(ToPin))
+	const FPinConnectionResponse ConnectionResponse = FromPin->CanCreateConnection_PinConnectionResponse(ToPin);
+	if (ConnectionResponse.Response == CONNECT_RESPONSE_DISALLOW)
 	{
-		FFrame::KismetExecutionMessage(
-			*FString::Printf(
-				TEXT("%hs: FromNode %s's pin %s cannot be connected to ToNode %s's pin %s "), __FUNCTION__, *FromNode->GetName(), *FromPinLabel.ToString(), *ToNode->GetName(), *ToPinLabel.ToString()),
-				ELogVerbosity::Error);
+		ReportGraphError(FString::Printf(
+			TEXT("%hs: FromNode %s's pin %s cannot be connected to ToNode %s's pin %s: %s"), __FUNCTION__,
+			*FromNode->GetName(), *FromPinLabel.ToString(), *ToNode->GetName(), *ToPinLabel.ToString(), *ConnectionResponse.Message.ToString()));
 		return false;
 	}
-
-	bool bConnectionBrokeOtherEdges = false;
 
 	// Input pins can only have one edge connected to them at once, so if the pin we're connecting to already
 	// has a connection, then we break the existing connection.
 	if (!ToPin->AllowsMultipleConnections() && ToPin->EdgeCount() > 0)
 	{
 		ToPin->BreakAllEdges();
-		bConnectionBrokeOtherEdges = true;
 	}
 
 	// Add the edge. We do this after the above
 	// since that will break all edges first if there's already one.
-	FromPin->AddEdgeTo(ToPin);
+	// AddEdgeTo() also returns false when the pins are already connected, which leaves the requested edge in place.
+	if (!FromPin->AddEdgeTo(ToPin) && !FromPin->GetAllConnectedPins().Contains(ToPin))
+	{
+		ReportGraphError(FString::Printf(
+			TEXT("%hs: Could not connect FromNode %s's pin %s to ToNode %s's pin %s"), __FUNCTION__,
+			*FromNode->GetName(), *FromPinLabel.ToString(), *ToNode->GetName(), *ToPinLabel.ToString()));
+		return false;
+	}
 //
 //#if WITH_EDITOR
 //	NotifyGraphChanged(EMoviePipelineGraphChangeType::Structural);
 //#endif
 
-	return bConnectionBrokeOtherEdges;
+	return true;
 }
 
 bool UMovieGraphConfig::RemoveLabeledEdge(UMovieGraphNode* FromNode, const FName& FromPinLabel, UMovieGraphNode* ToNode, const FName& ToPinLabel)
@@ -1054,6 +1109,286 @@ bool UMovieGraphConfig::RemoveNode(UMovieGraphNode* InNode)
 	return AllNodes.RemoveSingle(InNode) == 1;
 }
 
+TArray<UMovieGraphNode*> UMovieGraphConfig::DuplicateNodes(const TArray<UMovieGraphNode*>& InNodes, const int32 InOffsetX, const int32 InOffsetY)
+{
+	TArray<UMovieGraphNode*> NewNodes;
+
+	// Validate everything before making changes so a bad node can't leave a partial copy behind
+	const UMovieGraphConfig* SourceGraph = nullptr;
+	TSet<const UMovieGraphNode*> UniqueNodes;
+	for (const UMovieGraphNode* Node : InNodes)
+	{
+		if (!Node)
+		{
+			UKismetSystemLibrary::RaiseScriptError(FString::Printf(
+				TEXT("%hs: A node is null. Is it from a plugin that's not currently loaded?"), __FUNCTION__));
+			return NewNodes;
+		}
+
+		bool bIsAlreadyInSet = false;
+		UniqueNodes.Add(Node, &bIsAlreadyInSet);
+		if (bIsAlreadyInSet)
+		{
+			UKismetSystemLibrary::RaiseScriptError(FString::Printf(
+				TEXT("%hs: Node %s is listed more than once."), __FUNCTION__, *Node->GetName()));
+			return NewNodes;
+		}
+
+		if (!Node->CanBeAddedByUser())
+		{
+			UKismetSystemLibrary::RaiseScriptError(FString::Printf(
+				TEXT("%hs: Node %s of type %s cannot be duplicated."), __FUNCTION__, *Node->GetName(), *Node->GetClass()->GetName()));
+			return NewNodes;
+		}
+
+		const UMovieGraphConfig* NodeGraph = Node->GetTypedOuter<UMovieGraphConfig>();
+		if (!NodeGraph || !NodeGraph->GetNodes().Contains(Node))
+		{
+			UKismetSystemLibrary::RaiseScriptError(FString::Printf(
+				TEXT("%hs: Node %s is not part of a graph."), __FUNCTION__, *Node->GetName()));
+			return NewNodes;
+		}
+
+		if (!SourceGraph)
+		{
+			SourceGraph = NodeGraph;
+		}
+		else if (NodeGraph != SourceGraph)
+		{
+			UKismetSystemLibrary::RaiseScriptError(FString::Printf(
+				TEXT("%hs: All nodes must belong to the same graph, but node %s belongs to %s and other nodes belong to %s."),
+				__FUNCTION__, *Node->GetName(), *NodeGraph->GetPathName(), *SourceGraph->GetPathName()));
+			return NewNodes;
+		}
+
+		FText CannotCopyReason;
+		if (!Node->CanBeCopiedToGraph(NodeGraph, this, CannotCopyReason))
+		{
+			UKismetSystemLibrary::RaiseScriptError(FString::Printf(
+				TEXT("%hs: Node %s cannot be copied: %s"), __FUNCTION__, *Node->GetName(), *CannotCopyReason.ToString()));
+			return NewNodes;
+		}
+	}
+
+	Modify();
+
+	TMap<const UMovieGraphNode*, UMovieGraphNode*> SourceToNewNode;
+	NewNodes.Reserve(InNodes.Num());
+	for (UMovieGraphNode* SourceNode : InNodes)
+	{
+		UMovieGraphNode* NewNode = DuplicateObject<UMovieGraphNode>(SourceNode, this);
+		NewNode->CreateNewGuid();
+
+		// The copied pins still hold the source's inbound edges, plus copies of its outbound edges that point at the source's
+		// neighbors. Detach them directly; BreakAllEdges() would modify those neighbors.
+		for (const TArray<TObjectPtr<UMovieGraphPin>>* Pins : { &NewNode->InputPins, &NewNode->OutputPins })
+		{
+			for (UMovieGraphPin* Pin : *Pins)
+			{
+				for (UMovieGraphEdge* Edge : Pin->Edges)
+				{
+					if (Edge && Edge->IsIn(NewNode))
+					{
+						Edge->MarkAsGarbage();
+					}
+				}
+				Pin->Edges.Reset();
+			}
+		}
+
+#if WITH_EDITORONLY_DATA
+		NewNode->GraphNode = nullptr;
+		NewNode->NodePosX += InOffsetX;
+		NewNode->NodePosY += InOffsetY;
+#endif
+
+		AddNode(NewNode);
+		SourceToNewNode.Add(SourceNode, NewNode);
+		NewNodes.Add(NewNode);
+	}
+
+	// Pins are matched by index rather than label because the copies' pin arrays mirror their sources'
+	for (const UMovieGraphNode* SourceNode : InNodes)
+	{
+		const UMovieGraphNode* NewNode = SourceToNewNode.FindChecked(SourceNode);
+		for (int32 OutputPinIndex = 0; OutputPinIndex < SourceNode->OutputPins.Num(); ++OutputPinIndex)
+		{
+			UMovieGraphPin* SourceOutputPin = SourceNode->OutputPins[OutputPinIndex];
+			for (UMovieGraphEdge* Edge : SourceOutputPin->Edges)
+			{
+				const UMovieGraphPin* SourceInputPin = Edge ? Edge->GetOtherPin(SourceOutputPin) : nullptr;
+				const UMovieGraphNode* const* NewDownstreamNode = SourceInputPin ? SourceToNewNode.Find(SourceInputPin->Node.Get()) : nullptr;
+				if (!NewDownstreamNode)
+				{
+					continue;
+				}
+
+				const int32 InputPinIndex = SourceInputPin->Node->InputPins.IndexOfByKey(SourceInputPin);
+				if (NewNode->OutputPins.IsValidIndex(OutputPinIndex) && (*NewDownstreamNode)->InputPins.IsValidIndex(InputPinIndex))
+				{
+					NewNode->OutputPins[OutputPinIndex]->AddEdgeTo((*NewDownstreamNode)->InputPins[InputPinIndex]);
+				}
+			}
+		}
+	}
+
+	return NewNodes;
+}
+
+TArray<UMovieGraphNode*> UMovieGraphConfig::GetAllNodes() const
+{
+	return ObjectPtrDecay(AllNodes);
+}
+
+FString UMovieGraphConfig::GetGraphTopology(const bool bIncludeNodeTitles) const
+{
+	TSet<const UMovieGraphNode*> NodesConnectedToOutput;
+	TArray<const UMovieGraphNode*> NodesToVisit;
+	if (OutputNode)
+	{
+		NodesToVisit.Add(OutputNode.Get());
+	}
+
+	while (!NodesToVisit.IsEmpty())
+	{
+		const UMovieGraphNode* Node = NodesToVisit.Pop();
+		if (!Node || NodesConnectedToOutput.Contains(Node))
+		{
+			continue;
+		}
+
+		NodesConnectedToOutput.Add(Node);
+		for (const UMovieGraphPin* InputPin : Node->GetInputPins())
+		{
+			if (!InputPin)
+			{
+				continue;
+			}
+
+			for (const UMovieGraphNode* ConnectedNode : InputPin->GetConnectedNodes())
+			{
+				if (ConnectedNode)
+				{
+					NodesToVisit.Add(ConnectedNode);
+				}
+			}
+		}
+	}
+
+	const auto FormatNodeLabel = [bIncludeNodeTitles](const UMovieGraphNode* Node)
+	{
+		if (bIncludeNodeTitles)
+		{
+#if WITH_EDITOR
+			return FString::Printf(TEXT("[%s] {%s}"), *Node->GetNodeTitle().ToString(), *Node->GetName());
+#endif
+		}
+
+		return FString::Printf(TEXT("{%s}"), *Node->GetName());
+	};
+
+	const auto FormatPinLabel = [](const UMovieGraphPin* Pin)
+	{
+		return Pin->Properties.Label.IsNone()
+			? FString(TEXT("(default)"))
+			: Pin->Properties.Label.ToString();
+	};
+
+	const auto FormatPin = [&FormatNodeLabel, &FormatPinLabel](const UMovieGraphPin* Pin, const bool bIsInput)
+	{
+		const FString Label = FormatPinLabel(Pin);
+		TArray<FString> Connections;
+		for (const UMovieGraphPin* ConnectedPin : Pin->GetAllConnectedPins())
+		{
+			if (!ConnectedPin || !ConnectedPin->Node)
+			{
+				continue;
+			}
+
+			const UMovieGraphNode* ConnectedNode = ConnectedPin->Node.Get();
+			Connections.Add(FString::Printf(
+				TEXT("%s.%s"),
+				*FormatNodeLabel(ConnectedNode),
+				*FormatPinLabel(ConnectedPin)));
+		}
+
+		return FString::Printf(
+			TEXT("    %s %s %s"),
+			*Label,
+			bIsInput ? TEXT("<-") : TEXT("->"),
+			Connections.IsEmpty() ? TEXT("unconnected") : *FString::Join(Connections, TEXT(", ")));
+	};
+
+	TArray<UMovieGraphNode*> NodesToList;
+	if (InputNode)
+	{
+		NodesToList.AddUnique(InputNode.Get());
+	}
+
+	for (const TObjectPtr<UMovieGraphNode>& Node : AllNodes)
+	{
+		if (Node)
+		{
+			NodesToList.AddUnique(Node.Get());
+		}
+	}
+
+	if (OutputNode)
+	{
+		NodesToList.AddUnique(OutputNode.Get());
+	}
+
+	TArray<FString> BranchNames;
+	for (const FName& BranchName : GetBranchNames())
+	{
+		BranchNames.Add(BranchName.ToString());
+	}
+
+	TArray<FString> Lines;
+	Lines.Add(FString::Printf(TEXT("Graph: %s"), *GetPathName()));
+	Lines.Add(FString::Printf(TEXT("Branches: %s"), *FString::Join(BranchNames, TEXT(", "))));
+	Lines.Add(TEXT(""));
+
+	for (const UMovieGraphNode* Node : NodesToList)
+	{
+		Lines.Add(FString::Printf(
+			TEXT("%s (%s)%s"),
+			*FormatNodeLabel(Node),
+			*Node->GetClass()->GetPathName(),
+			NodesConnectedToOutput.Contains(Node) ? TEXT("") : TEXT(" [DISCONNECTED FROM OUTPUT]")));
+
+		const TArray<UMovieGraphPin*>& InputPins = Node->GetInputPins();
+		if (!InputPins.IsEmpty())
+		{
+			Lines.Add(TEXT("  Inputs:"));
+			for (const UMovieGraphPin* Pin : InputPins)
+			{
+				if (Pin)
+				{
+					Lines.Add(FormatPin(Pin, /*bIsInput=*/ true));
+				}
+			}
+		}
+
+		const TArray<UMovieGraphPin*>& OutputPins = Node->GetOutputPins();
+		if (!OutputPins.IsEmpty())
+		{
+			Lines.Add(TEXT("  Outputs:"));
+			for (const UMovieGraphPin* Pin : OutputPins)
+			{
+				if (Pin)
+				{
+					Lines.Add(FormatPin(Pin, /*bIsInput=*/ false));
+				}
+			}
+		}
+
+		Lines.Add(TEXT(""));
+	}
+
+	return FString::Join(Lines, TEXT("\n"));
+}
+
 template<typename RetType, typename ArrType>
 RetType* UMovieGraphConfig::AddMember(TArray<TObjectPtr<ArrType>>& InMemberArray, const FName& InBaseName)
 {
@@ -1268,6 +1603,7 @@ UMovieGraphVariable* UMovieGraphConfig::DuplicateVariable(UMovieGraphVariable* I
 		NewVariable->SetValueType(InVariableToDuplicate->GetValueType(), const_cast<UObject*>(InVariableToDuplicate->GetValueTypeObject()));
 		NewVariable->SetValueSerializedString(InVariableToDuplicate->GetValueSerializedString());
 		NewVariable->SetCategory(InVariableToDuplicate->GetCategory());
+		NewVariable->SetRestrictedToJob(InVariableToDuplicate->IsRestrictedToJob());
 		NewVariable->Description = InVariableToDuplicate->Description;
 	}
 	
@@ -1328,6 +1664,176 @@ void UMovieGraphConfig::SetEditorOnlyNodes(const TArray<TObjectPtr<const UObject
 	{
 		EditorOnlyNodes.Add(DuplicateObject(Node.Get(), this));
 	}
+}
+
+namespace
+{
+	TSharedPtr<IMovieGraphEditorBridge> GMovieGraphEditorBridge;
+
+	/** Gets the editor bridge, or raises a script error on behalf of InFunctionName and returns nullptr if it isn't registered. */
+	IMovieGraphEditorBridge* GetEditorBridgeForScript(const ANSICHAR* InFunctionName)
+	{
+		if (!GMovieGraphEditorBridge)
+		{
+			UKismetSystemLibrary::RaiseScriptError(FString::Printf(
+				TEXT("%hs: This requires the MovieRenderPipelineEditor module, which is not loaded."), InFunctionName));
+		}
+
+		return GMovieGraphEditorBridge.Get();
+	}
+
+	/** Determines if InGraph can be modified, raising a script error on behalf of InFunctionName if it can't. */
+	bool CheckGraphIsWritable(const IMovieGraphEditorBridge& InEditorBridge, const UMovieGraphConfig* InGraph, const ANSICHAR* InFunctionName)
+	{
+		if (!InEditorBridge.IsGraphWritable(InGraph))
+		{
+			UKismetSystemLibrary::RaiseScriptError(FString::Printf(
+				TEXT("%hs: Graph %s is in a folder that can't be written to."), InFunctionName, *InGraph->GetPathName()));
+			return false;
+		}
+
+		return true;
+	}
+
+	/** Determines if InValue rounds to a whole number that fits in an int32, the type comment node bounds are stored as. False for NaN and infinity. */
+	bool RoundsToInt32(const double InValue)
+	{
+		const double RoundedValue = FMath::RoundToDouble(InValue);
+		return RoundedValue >= TNumericLimits<int32>::Min() && RoundedValue <= TNumericLimits<int32>::Max();
+	}
+
+	/** Determines if InCommentBox's values can be applied to a comment box, raising a script error on behalf of InFunctionName if they can't. */
+	bool CheckCommentBoxIsValid(const FMovieGraphCommentBox& InCommentBox, const ANSICHAR* InFunctionName)
+	{
+		const FVector2D& Position = InCommentBox.Position;
+		if (!RoundsToInt32(Position.X) || !RoundsToInt32(Position.Y))
+		{
+			UKismetSystemLibrary::RaiseScriptError(FString::Printf(
+				TEXT("%hs: Comment box position (%s) must be finite and within the range of a 32-bit integer."), InFunctionName, *Position.ToString()));
+			return false;
+		}
+
+		const FVector2D& Size = InCommentBox.Size;
+		if (Size.X < 1.0 || Size.Y < 1.0 || !RoundsToInt32(Size.X) || !RoundsToInt32(Size.Y))
+		{
+			UKismetSystemLibrary::RaiseScriptError(FString::Printf(
+				TEXT("%hs: Comment box size (%s) must be at least 1 in each dimension, and within the range of a 32-bit integer."), InFunctionName, *Size.ToString()));
+			return false;
+		}
+
+		if (InCommentBox.FontSize < 1 || InCommentBox.FontSize > 1000)
+		{
+			UKismetSystemLibrary::RaiseScriptError(FString::Printf(
+				TEXT("%hs: Comment box font size (%d) must be from 1 to 1000."), InFunctionName, InCommentBox.FontSize));
+			return false;
+		}
+
+		return true;
+	}
+}
+
+bool UE::MovieGraph::Private::CheckGraphIsWritableForScript(const UMovieGraphConfig* InGraph, const ANSICHAR* InFunctionName)
+{
+	return !InGraph || !GMovieGraphEditorBridge || CheckGraphIsWritable(*GMovieGraphEditorBridge, InGraph, InFunctionName);
+}
+
+FMovieGraphCommentBox UMovieGraphConfig::AddCommentBox(const FMovieGraphCommentBox& InCommentBox)
+{
+	IMovieGraphEditorBridge* EditorBridge = GetEditorBridgeForScript(__FUNCTION__);
+	if (!EditorBridge || !CheckGraphIsWritable(*EditorBridge, this, __FUNCTION__) || !CheckCommentBoxIsValid(InCommentBox, __FUNCTION__))
+	{
+		return FMovieGraphCommentBox();
+	}
+
+	return EditorBridge->AddCommentBox(this, InCommentBox);
+}
+
+TArray<FMovieGraphCommentBox> UMovieGraphConfig::GetCommentBoxes() const
+{
+	const IMovieGraphEditorBridge* EditorBridge = GetEditorBridgeForScript(__FUNCTION__);
+	if (!EditorBridge)
+	{
+		return {};
+	}
+
+	return EditorBridge->GetCommentBoxes(this);
+}
+
+void UMovieGraphConfig::UpdateCommentBox(const FMovieGraphCommentBox& InCommentBox)
+{
+	IMovieGraphEditorBridge* EditorBridge = GetEditorBridgeForScript(__FUNCTION__);
+	if (!EditorBridge || !CheckGraphIsWritable(*EditorBridge, this, __FUNCTION__) || !CheckCommentBoxIsValid(InCommentBox, __FUNCTION__))
+	{
+		return;
+	}
+
+	if (!EditorBridge->UpdateCommentBox(this, InCommentBox))
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(
+			TEXT("%hs: Graph %s has no comment box with Id %s."), __FUNCTION__, *GetPathName(), *InCommentBox.Id.ToString()));
+	}
+}
+
+void UMovieGraphConfig::RemoveCommentBox(const FGuid& InCommentBoxId)
+{
+	IMovieGraphEditorBridge* EditorBridge = GetEditorBridgeForScript(__FUNCTION__);
+	if (!EditorBridge || !CheckGraphIsWritable(*EditorBridge, this, __FUNCTION__))
+	{
+		return;
+	}
+
+	if (!EditorBridge->RemoveCommentBox(this, InCommentBoxId))
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(
+			TEXT("%hs: Graph %s has no comment box with Id %s."), __FUNCTION__, *GetPathName(), *InCommentBoxId.ToString()));
+	}
+}
+
+TArray<UMovieGraphNode*> UMovieGraphConfig::GetNodesInCommentBox(const FGuid& InCommentBoxId) const
+{
+	TArray<UMovieGraphNode*> NodesInCommentBox;
+
+	const IMovieGraphEditorBridge* EditorBridge = GetEditorBridgeForScript(__FUNCTION__);
+	if (!EditorBridge)
+	{
+		return NodesInCommentBox;
+	}
+
+	const TArray<FMovieGraphCommentBox> CommentBoxes = EditorBridge->GetCommentBoxes(this);
+	const FMovieGraphCommentBox* CommentBox = CommentBoxes.FindByPredicate([&InCommentBoxId](const FMovieGraphCommentBox& InCandidate)
+	{
+		return InCandidate.Id == InCommentBoxId;
+	});
+	if (!CommentBox)
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(
+			TEXT("%hs: Graph %s has no comment box with ID %s."), __FUNCTION__, *GetPathName(), *InCommentBoxId.ToString()));
+		return NodesInCommentBox;
+	}
+
+	// Node sizes aren't stored (they're only known once the editor has drawn the node), so containment is based on position alone
+	const FBox2D CommentBoxBounds(CommentBox->Position, CommentBox->Position + CommentBox->Size);
+	auto AddNodeIfInside = [&CommentBoxBounds, &NodesInCommentBox](UMovieGraphNode* InNode)
+	{
+		if (InNode && CommentBoxBounds.IsInsideOrOn(FVector2D(InNode->GetNodePosX(), InNode->GetNodePosY())))
+		{
+			NodesInCommentBox.Add(InNode);
+		}
+	};
+
+	AddNodeIfInside(InputNode);
+	AddNodeIfInside(OutputNode);
+	for (const TObjectPtr<UMovieGraphNode>& Node : AllNodes)
+	{
+		AddNodeIfInside(Node);
+	}
+
+	return NodesInCommentBox;
+}
+
+void UMovieGraphConfig::SetEditorBridge(TSharedPtr<IMovieGraphEditorBridge> InEditorBridge)
+{
+	GMovieGraphEditorBridge = MoveTemp(InEditorBridge);
 }
 #endif	// WITH_EDITOR
 
@@ -1871,7 +2377,8 @@ void UMovieGraphConfig::CopyOverriddenProperties(UMovieGraphNode* FromNode, UMov
 			continue;
 		}
 
-		const FName PropertyName = DestNodeProperty->GetFName();
+		const FName StoragePropertyName = DestNodeProperty->GetFName();
+		const FName ExposedPropertyName = ToNode->GetDynamicPropertyExposedName(StoragePropertyName);
 		
 		// For each property on the destination node, decide if we need to try to update it (we don't update bOverride_ properties)
 		//
@@ -1880,10 +2387,11 @@ void UMovieGraphConfig::CopyOverriddenProperties(UMovieGraphNode* FromNode, UMov
 		// looking at the bOverride_MyFoo property it would look for bOverride_bOverride_MyFoo, which wouldn't exist, successfully
 		// filtering us to only the "real" overrideable properties.
 
-		const bool bIsDynamic = ToNode->GetDynamicPropertyDescriptions().ContainsByPredicate([&PropertyName](const FPropertyBagPropertyDesc& PropDesc)
+		const bool bIsDynamic = ToNode->GetDynamicPropertyDescriptions().ContainsByPredicate([&ExposedPropertyName](const FPropertyBagPropertyDesc& PropDesc)
 		{
-			return PropDesc.Name == PropertyName;
+			return PropDesc.Name == ExposedPropertyName;
 		});
+		const FName PropertyName = bIsDynamic ? ExposedPropertyName : StoragePropertyName;
 		
 		const bool bIsExposed = FromNode->GetExposedProperties().ContainsByPredicate([&PropertyName](const FMovieGraphPropertyInfo& ExposedPropertyInfo)
 		{
@@ -2280,6 +2788,9 @@ UMovieGraphEvaluatedConfig* UMovieGraphConfig::CreateFlattenedGraph(const FMovie
 
 	OutError.Empty();
 
+	// Done once up front because variables are resolved many times during the traversal, and those lookups do not update the assignments
+	UMovieGraphVariableNode::UpdateVariableAssignmentsForContext(this, InContext);
+
 	// Create the evaluated config with the transient package as the outer. The transient package is used here in order to avoid some potentially
 	// tricky GC-related issues. Evaluated configs are frequently held via TStrongObjectPtr, which means they're added to the root set. This will cause
 	// everything in the evaluated config's outer chain to not be GC'd until the strong object ptr is deleted. If there's an issue in the pipeline
@@ -2356,8 +2867,8 @@ UMovieGraphEvaluatedConfig* UMovieGraphConfig::CreateFlattenedGraph(const FMovie
 						const bool bTraversalSuccessful = CreateFlattenedGraph_Recursive(NewContext, /*InOut*/ BranchConfig, GlobalStackContext, OtherPin);
 						if (!bTraversalSuccessful)
 						{
-							UE_LOGF(LogMovieRenderPipeline, Error, "%ls", *StackContext.TraversalError.ToString());
-							OutError = StackContext.TraversalError.ToString();
+							UE_LOGF(LogMovieRenderPipeline, Error, "%ls", *GlobalStackContext.TraversalError.ToString());
+							OutError = GlobalStackContext.TraversalError.ToString();
                             return nullptr;
 						}
 					}

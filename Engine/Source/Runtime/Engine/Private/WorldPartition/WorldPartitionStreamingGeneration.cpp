@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #if WITH_EDITOR
 #include "WorldPartition/WorldPartitionStreamingGeneration.h"
@@ -2915,6 +2916,26 @@ void UWorldPartition::CheckForErrors(IStreamingGenerationErrorHandler* ErrorHand
 	CheckForErrors(Params);
 }
 
+bool UWorldPartition::CanCheckForErrors(FText& OutReason) const
+{
+	const UWorld* OuterWorld = GetTypedOuter<UWorld>();
+
+	// Actor descriptor containers are only registered for editor worlds once initialized, otherwise no problem would be reported
+	if (OuterWorld && OuterWorld->IsGameWorld())
+	{
+		OutReason = FText::Format(LOCTEXT("CheckForErrorsGameWorld", "World '{0}' is a game world, such as the Play In Editor world; check its editor world instead."), FText::FromString(OuterWorld->GetName()));
+		return false;
+	}
+
+	if (!IsInitialized())
+	{
+		OutReason = FText::Format(LOCTEXT("CheckForErrorsNotInitialized", "The World Partition of world '{0}' is not initialized."), FText::FromString(GetNameSafe(OuterWorld)));
+		return false;
+	}
+
+	return true;
+}
+
 /* Static version, mainly used by changelist validation */
 void UWorldPartition::CheckForErrors(const FCheckForErrorsParams& InParams)
 {
@@ -2923,12 +2944,16 @@ void UWorldPartition::CheckForErrors(const FCheckForErrorsParams& InParams)
 
 	// Prepare ActorGuidsToContainerInstanceMap
 	TMap<FGuid, const UActorDescContainerInstance*> ActorGuidsToContainerInstanceMap;
-	InParams.ActorDescContainerInstanceCollection->ForEachActorDescContainerInstance([&ActorGuidsToContainerInstanceMap](const UActorDescContainerInstance* InContainerInstance)
+	TMap<FGuid, FName> ActorGuidsToPackageNames;
+	InParams.ActorDescContainerInstanceCollection->ForEachActorDescContainerInstance([&ActorGuidsToContainerInstanceMap, &ActorGuidsToPackageNames](const UActorDescContainerInstance* InContainerInstance)
 	{
 		for (UActorDescContainerInstance::TConstIterator<> Iterator(InContainerInstance); Iterator; ++Iterator)
 		{
-			check(!ActorGuidsToContainerInstanceMap.Contains(Iterator->GetGuid()));
+			checkf(!ActorGuidsToContainerInstanceMap.Contains(Iterator->GetGuid()), TEXT("Duplicate guid for actor with package '%s'. Existing package '%s'"),
+				*Iterator->GetActorPackage().ToString(),
+				*ActorGuidsToPackageNames[Iterator->GetGuid()].ToString());
 			ActorGuidsToContainerInstanceMap.Add(Iterator->GetGuid(), InContainerInstance);
+			ActorGuidsToPackageNames.Add(Iterator->GetGuid(), Iterator->GetActorPackage());
 		}
 	});
 

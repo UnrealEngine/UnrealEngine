@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -198,6 +199,12 @@ public:
 	 * Returns true if predictive solver training is in cancelling phase, false otherwise.
 	 */
 	UE_API bool IsAsyncPredictiveSolverTrainingCancelling() const;
+
+	/**
+	 * Returns true from the start of asynchronous predictive solver training until its completion callback has run,
+	 * including while it is cancelling and after the training finished but before its results are applied.
+	 */
+	UE_API bool IsAsyncPredictiveSolverTrainingPending() const;
 
 	/**
 	 * Cancels active solver training, if any.

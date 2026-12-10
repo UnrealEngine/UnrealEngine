@@ -1,10 +1,12 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Utils/TmvMediaSerializationUtils.h"
 
 #include "JsonObjectConverter.h"
 #include "StructUtils/InstancedStruct.h"
 #include "TmvMediaLog.h"
+#include "Transcoder/TmvMediaTranscodeJob.h"
 
 namespace UE::TmvMedia::SerializationUtils
 {
@@ -52,6 +54,19 @@ namespace UE::TmvMedia::SerializationUtils
 		return Result;
 	}
 	
+	/**
+	 * Job settings saved before Override Frame Rate existed used Frame Rate only for a file input read without a media
+	 * player, as the rate of its frames. A rate other than the default is kept as an override for those.
+	 */
+	void FixUpJobSettingsSavedWithoutFrameRateOverride(const FJsonObject& InJsonSettings, FTmvMediaTranscodeJobSettings& InOutSettings)
+	{
+		if (!InJsonSettings.HasField(TEXT("bOverrideFrameRate")) && InOutSettings.InputSource == ETmvMediaTranscodeInputSource::File
+			&& !InOutSettings.bUseMediaPlayer && InOutSettings.FrameRate != FTmvMediaTranscodeJobSettings().FrameRate)
+		{
+			InOutSettings.bOverrideFrameRate = true;
+		}
+	}
+
 	/**
 	 * Returns the base struct an instanced struct property is restricted to, from its "BaseStruct" metadata
 	 * (UHT adds it for TInstancedStruct<T>). Returns null if the property doesn't declare one, or if metadata
@@ -162,6 +177,14 @@ namespace UE::TmvMedia::SerializationUtils
 				}
 				return bHandledButError;
 			}
+
+			// Job settings nested in another struct (list items) get the same fix-ups as job settings read on their own. If
+			// they can't be read, the default conversion reads them again and reports the error.
+			if (StructProperty->Struct == FTmvMediaTranscodeJobSettings::StaticStruct() && InJsonValue->Type == EJson::Object)
+			{
+				FText DeserializationError;
+				return DeserializeFromJson(InJsonValue->AsObject().ToSharedRef(), StructProperty->Struct, InValue, DeserializationError);
+			}
 		}
 		
 		return false;
@@ -193,7 +216,16 @@ namespace UE::TmvMedia::SerializationUtils
 		constexpr int64 CheckFlags = 0;
 		constexpr int64 SkipFlags = 0;
 		constexpr bool bStrictMode = false;
-		return FJsonObjectConverter::JsonObjectToUStruct(InJsonObject, InStruct, InNativeObject, CheckFlags, SkipFlags, bStrictMode, &OutErrorMessage, &CustomCB);
+		if (!FJsonObjectConverter::JsonObjectToUStruct(InJsonObject, InStruct, InNativeObject, CheckFlags, SkipFlags, bStrictMode, &OutErrorMessage, &CustomCB))
+		{
+			return false;
+		}
+
+		if (InStruct == FTmvMediaTranscodeJobSettings::StaticStruct())
+		{
+			FixUpJobSettingsSavedWithoutFrameRateOverride(*InJsonObject, *static_cast<FTmvMediaTranscodeJobSettings*>(InNativeObject));
+		}
+		return true;
 	}
 	
 	FString BytesToString(const TArray<uint8>& InValueAsBytes)

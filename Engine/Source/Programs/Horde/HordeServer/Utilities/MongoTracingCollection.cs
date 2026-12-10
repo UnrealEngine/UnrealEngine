@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 using System.Collections.Generic;
 using System.Threading;
@@ -309,6 +310,36 @@ namespace HordeServer.Utilities
 			await _upgradeTask.WaitAsync(cancellationToken);
 			using TelemetrySpan span = _tracer.StartMongoDbSpan(nameof(DistinctAsync), _collection, filter);
 			return await _collection.DistinctAsync(session, field, filter, options, cancellationToken);
+		}
+
+		/// <inheritdoc />
+		public IAsyncCursor<TItem> DistinctMany<TItem>(FieldDefinition<T, IEnumerable<TItem>> field, FilterDefinition<T> filter, DistinctOptions options = null!, CancellationToken cancellationToken = default)
+		{
+			_upgradeTask.Wait(cancellationToken);
+			return _collection.DistinctMany(field, filter, options, cancellationToken);
+		}
+
+		/// <inheritdoc />
+		public IAsyncCursor<TItem> DistinctMany<TItem>(IClientSessionHandle session, FieldDefinition<T, IEnumerable<TItem>> field, FilterDefinition<T> filter, DistinctOptions options = null!, CancellationToken cancellationToken = default)
+		{
+			_upgradeTask.Wait(cancellationToken);
+			return _collection.DistinctMany(session, field, filter, options, cancellationToken);
+		}
+
+		/// <inheritdoc />
+		public async Task<IAsyncCursor<TItem>> DistinctManyAsync<TItem>(FieldDefinition<T, IEnumerable<TItem>> field, FilterDefinition<T> filter, DistinctOptions options = null!, CancellationToken cancellationToken = default)
+		{
+			await _upgradeTask.WaitAsync(cancellationToken);
+			using TelemetrySpan span = _tracer.StartMongoDbSpan(nameof(DistinctManyAsync), _collection, filter);
+			return await _collection.DistinctManyAsync(field, filter, options, cancellationToken);
+		}
+
+		/// <inheritdoc />
+		public async Task<IAsyncCursor<TItem>> DistinctManyAsync<TItem>(IClientSessionHandle session, FieldDefinition<T, IEnumerable<TItem>> field, FilterDefinition<T> filter, DistinctOptions options = null!, CancellationToken cancellationToken = default)
+		{
+			await _upgradeTask.WaitAsync(cancellationToken);
+			using TelemetrySpan span = _tracer.StartMongoDbSpan(nameof(DistinctManyAsync), _collection, filter);
+			return await _collection.DistinctManyAsync(session, field, filter, options, cancellationToken);
 		}
 
 		/// <inheritdoc />

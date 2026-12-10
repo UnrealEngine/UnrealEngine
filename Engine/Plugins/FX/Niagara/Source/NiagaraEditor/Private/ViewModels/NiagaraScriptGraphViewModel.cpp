@@ -1,6 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "NiagaraScriptGraphViewModel.h"
+
+#include "NiagaraTrace.h"
+#include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "NiagaraScript.h"
 #include "NiagaraScriptSource.h"
 #include "NiagaraEditorUtilities.h"
@@ -34,6 +38,8 @@ FNiagaraScriptGraphViewModel::FNiagaraScriptGraphViewModel(TAttribute<FText> InD
 	, PreviewMovieViewModel(MakeShared<FNiagaraPreviewMovieViewModel>())
 	, bIsForDataProcessingOnly(bInIsForDataProcessingOnly)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(FNiagaraScriptGraphViewModel::FNiagaraScriptGraphViewModel, NiagaraChannel);
+
 	if (bIsForDataProcessingOnly == false)
 	{
 		SetupCommands();
@@ -47,6 +53,8 @@ FNiagaraScriptGraphViewModel::FNiagaraScriptGraphViewModel(TAttribute<FText> InD
 
 FNiagaraScriptGraphViewModel::~FNiagaraScriptGraphViewModel()
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(FNiagaraScriptGraphViewModel::~FNiagaraScriptGraphViewModel, NiagaraChannel);
+
 	if (bIsForDataProcessingOnly == false && GEditor != nullptr)
 	{
 		GEditor->UnregisterForUndo(this);
@@ -55,6 +63,8 @@ FNiagaraScriptGraphViewModel::~FNiagaraScriptGraphViewModel()
 
 void FNiagaraScriptGraphViewModel::SetScriptSource(UNiagaraScriptSource* InScriptSrc)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(FNiagaraScriptGraphViewModel::SetScriptSource, NiagaraChannel);
+
 	NodeSelection->ClearSelectedObjects();
 	ScriptSource = InScriptSrc;
 	OnGraphChangedDelegate.Broadcast();

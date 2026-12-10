@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "MVVM/AnimationMixerTrackModel.h"
 #include "MVVM/AnimationMixerLayerModel.h"
@@ -239,6 +240,13 @@ void FAnimationMixerTrackModel::ShiftRowsDownFromIndex(int32 StartIndex, const T
 
 	// Rebuild layer models with updated indices
 	ForceUpdate();
+}
+
+bool FAnimationMixerTrackModel::CanAddSectionsFromTrackMenu() const
+{
+	// Shifting section rows would leave each layer's decorations, child track and row state behind; layers offer their
+	// own add menus.
+	return false;
 }
 
 void FAnimationMixerTrackModel::OnBeginSectionVerticalDrag()
@@ -574,123 +582,26 @@ bool FAnimationMixerTrackModel::ApplyDropPreview(const FAnimMixerDropPreview& Pr
 		return false;
 	}
 
-	const TArray<TObjectPtr<UMovieSceneAnimationMixerLayer>>& Layers = MixerTrack->GetLayers();
-
-	// Track all affected row indices for transition updates
-	TSet<int32> AffectedRows;
-
-	// For non-insert mode, add target row now. For insert mode, we add it after shift adjustment
-	// because the destination row index doesn't change (it's the newly inserted row).
-	if (!bInsertMode)
-	{
-		AffectedRows.Add(TargetRowIndex);
-	}
-
 	if (bInsertMode)
 	{
-		// Remove sections from source layers before shifting
-		for (UMovieSceneSection* Section : *Context.DraggedSections)
-		{
-			if (Section)
-			{
-				int32 SourceRowIndex = Section->GetRowIndex();
-				AffectedRows.Add(SourceRowIndex);
-				if (SourceRowIndex >= 0 && SourceRowIndex < Layers.Num())
-				{
-					UMovieSceneAnimationMixerLayer* SourceLayer = Layers[SourceRowIndex];
-					if (SourceLayer)
-					{
-						SourceLayer->Modify();
-						SourceLayer->RemoveSection(Section);
-					}
-				}
-			}
-		}
-
-		// Insert new layer and shift
+		// A new empty layer opens at the target row, and the layers from there on move down a row.
 		ShiftRowsDownFromIndex(TargetRowIndex, *Context.DraggedSections);
-
-		// Add sections to target layer after shift
-		const TArray<TObjectPtr<UMovieSceneAnimationMixerLayer>>& LayersAfterShift = MixerTrack->GetLayers();
-		if (TargetRowIndex < LayersAfterShift.Num())
-		{
-			if (UMovieSceneAnimationMixerLayer* TargetLayer = LayersAfterShift[TargetRowIndex])
-			{
-				for (UMovieSceneSection* Section : *Context.DraggedSections)
-				{
-					if (Section)
-					{
-						Section->Modify();
-						TargetLayer->Modify();
-						if (!TargetLayer->ContainsSection(Section))
-						{
-							TargetLayer->AddSection(Section);
-						}
-						Section->SetRowIndex(TargetRowIndex);
-					}
-				}
-			}
-		}
-
-		// After shift, source rows have shifted - update affected rows to post-shift indices
-		// All source rows at or above TargetRowIndex have been shifted down by 1
-		TSet<int32> ShiftedAffectedRows;
-		for (int32 RowIndex : AffectedRows)
-		{
-			if (RowIndex >= TargetRowIndex)
-			{
-				ShiftedAffectedRows.Add(RowIndex + 1);
-			}
-			else
-			{
-				ShiftedAffectedRows.Add(RowIndex);
-			}
-		}
-		AffectedRows = MoveTemp(ShiftedAffectedRows);
-
-		// Now add the destination row - it doesn't shift because it's the newly inserted row
-		AffectedRows.Add(TargetRowIndex);
 	}
-	else
+
+	// The track moves each section to the target row's layer. Moving them as one change keeps a transition between
+	// two of them, which moving them one by one would remove when the first one left.
+	TSet<int32> AffectedRows = { TargetRowIndex };
+	MixerTrack->BeginSectionRowChanges();
+	for (UMovieSceneSection* Section : *Context.DraggedSections)
 	{
-		// Overlap mode - move sections to target layer
-		if (TargetRowIndex < Layers.Num())
+		if (Section && Section->GetRowIndex() != TargetRowIndex)
 		{
-			if (UMovieSceneAnimationMixerLayer* TargetLayer = Layers[TargetRowIndex])
-			{
-				for (UMovieSceneSection* Section : *Context.DraggedSections)
-				{
-					if (Section && Section->GetRowIndex() != TargetRowIndex)
-					{
-						Section->Modify();
-
-						// Remove from source layer
-						int32 SourceRowIndex = Section->GetRowIndex();
-						AffectedRows.Add(SourceRowIndex);
-						if (SourceRowIndex >= 0 && SourceRowIndex < Layers.Num())
-						{
-							if (UMovieSceneAnimationMixerLayer* SourceLayer = Layers[SourceRowIndex])
-							{
-								SourceLayer->Modify();
-								SourceLayer->RemoveSection(Section);
-							}
-						}
-
-						// Add to target layer
-						TargetLayer->Modify();
-						if (!TargetLayer->ContainsSection(Section))
-						{
-							TargetLayer->AddSection(Section);
-						}
-						Section->SetRowIndex(TargetRowIndex);
-					}
-				}
-			}
+			AffectedRows.Add(Section->GetRowIndex());
+			Section->Modify();
+			Section->SetRowIndex(TargetRowIndex);
 		}
 	}
-
-	// Update transitions for all affected rows
-	MixerTrack->UpdateTransitionsForRows(AffectedRows);
+	MixerTrack->EndSectionRowChanges();
 
 	// Force UI update after applying the drop
 	ForceUpdate();

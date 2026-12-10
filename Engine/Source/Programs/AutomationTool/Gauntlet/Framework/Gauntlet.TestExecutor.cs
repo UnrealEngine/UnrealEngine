@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 using System;
 using System.Collections.Generic;
@@ -40,6 +41,14 @@ namespace Gauntlet
 		/// </summary>
 		[AutoParam(0)]
 		public int TestIterationCooldownSeconds;
+
+		/// <summary>
+		/// Optional one-shot delay in seconds to wait once, before the first test iteration, to allow the device
+		/// to dissipate heat accumulated from prior pipeline steps (install, login, etc.). Default is 0.
+		/// Sibling of TestIterationCooldownSeconds; this one fires before iteration 0, that one fires between iterations.
+		/// </summary>
+		[AutoParam(0)]
+		public int TestPreFlightCooldownSeconds;
 
 		/// <summary>
 		/// Maximum number of seconds to wait for test start threads to join when a cancel is signalled
@@ -189,6 +198,16 @@ namespace Gauntlet
 			if (Directory.Exists(ProcessUtils.LocalLogsPath))
 			{
 				SystemHelpers.Delete(new DirectoryInfo(ProcessUtils.LocalLogsPath), true, true);
+			}
+
+			// Cooldown before the first iteration
+			const int MaxPreFlightCooldownSeconds = 9999;
+			int PreFlightCooldownSeconds = Math.Clamp(Options.TestPreFlightCooldownSeconds, 0, MaxPreFlightCooldownSeconds);
+			if (PreFlightCooldownSeconds > 0)
+			{
+				Log.Info("Pre-flight cooldown for {Seconds} seconds before first iteration", PreFlightCooldownSeconds);
+				Thread.Sleep(PreFlightCooldownSeconds * 1000);
+				Log.Info("Pre-flight cooldown complete; starting iterations");
 			}
 
 			for (CurrentTestPass = 0; CurrentTestPass < Options.TestIterations; CurrentTestPass++)
@@ -364,6 +383,7 @@ namespace Gauntlet
 										TestToStart.Result = TestExecutionInfo.ExecutionResult.Interrupted;
 										CompletedTests.Add(TestToStart);
 										Log.Error(KnownLogEvents.Horde_BuildHealth_Ignore, "Test {Name} failed to start", TestToStart);
+										Horde.ReportInvalidatingIssue(Horde.GauntletHordeStepMessage.FailedToStart, "The test encountered a failure on startup.");
 									}
 									else
 									{

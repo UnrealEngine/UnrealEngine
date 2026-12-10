@@ -1,6 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "ViewModels/Stack/NiagaraStackCommentCollection.h"
+
+#include "NiagaraTrace.h"
+#include "ProfilingDebugging/CpuProfilerTrace.h"
 
 #include "EdGraphNode_Comment.h"
 #include "NiagaraObjectSelection.h"
@@ -13,6 +17,8 @@
 
 void UNiagaraStackCommentCollection::Initialize(FRequiredEntryData InRequiredEntryData)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(UNiagaraStackCommentCollection::Initialize, NiagaraChannel);
+
 	const FString StackKey = TEXT("CommentCollection");
 	Super::Initialize(InRequiredEntryData, StackKey);
 }
@@ -37,6 +43,8 @@ UNiagaraStackObject* UNiagaraStackCommentCollection::FindStackObjectForCommentNo
 
 void UNiagaraStackCommentCollection::RefreshChildrenInternal(const TArray<UNiagaraStackEntry*>& CurrentChildren, TArray<UNiagaraStackEntry*>& NewChildren, TArray<FStackIssue>& NewIssues)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(UNiagaraStackCommentCollection::RefreshChildrenInternal, NiagaraChannel);
+
 	TSet<UObject*> SelectedNodes = GetSystemViewModel()->GetOverviewGraphViewModel()->GetNodeSelection()->GetSelectedObjectsResolved();
 
 	for (UObject* SelectedNode : SelectedNodes)

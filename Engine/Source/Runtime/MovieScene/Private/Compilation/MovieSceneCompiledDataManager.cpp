@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Compilation/MovieSceneCompiledDataManager.h"
 #include "Compilation/IMovieSceneTemplateGenerator.h"
@@ -553,6 +554,9 @@ void UMovieSceneCompiledDataManager::DestroyAllData()
 	TrackTemplates.Empty();
 	TrackTemplateFields.Empty();
 	EntityComponentFields.Empty();
+
+	// Consumers cache raw pointers into these maps, so bump the version to force them to rebuild.
+	++ReallocationVersion;
 }
 
 void UMovieSceneCompiledDataManager::ConsoleVariableSink()
@@ -790,6 +794,10 @@ void UMovieSceneCompiledDataManager::DestroyData(FMovieSceneCompiledDataID DataI
 	EntityComponentFields.Remove(DataID.Value);
 
 	CompiledDataEntries.RemoveAt(DataID.Value);
+
+	// Consumers cache raw pointers into these maps, so bump the version to force them to rebuild now that
+	// the entries have been removed.
+	++ReallocationVersion;
 }
 
 void UMovieSceneCompiledDataManager::DestroyTemplate(FMovieSceneCompiledDataID DataID)
@@ -924,13 +932,10 @@ void UMovieSceneCompiledDataManager::Compile(FMovieSceneCompiledDataID DataID, U
 	UMovieScene* MovieScene = Sequence->GetMovieScene();
 	if (ensure(MovieScene))
 	{
-		for (TObjectPtr<UObject> DecorationObject : MovieScene->GetDecorations())
-		{
-			if (IMovieSceneDecoration* Decoration = Cast<IMovieSceneDecoration>(DecorationObject))
+		MovieScene->ForEachObjectDecoration<IMovieSceneDecoration>([](IMovieSceneDecoration* Decoration)
 			{
 				Decoration->OnPreDecorationCompiled();
-			}
-		}
+			});
 
 		MovieScene->ResetGeneratedConditions();
 	}
@@ -962,9 +967,10 @@ void UMovieSceneCompiledDataManager::Compile(FMovieSceneCompiledDataID DataID, U
 
 			for (const FMovieSceneMarkedFrame& Mark : MovieScene->GetMarkedFrames())
 			{
-				if (Mark.bIsDeterminismFence)
+				// Mark ranges deliberately never fence. Only single-frame marks honor bIsDeterminismFence.
+				if (!Mark.IsRange() && Mark.bIsDeterminismFence)
 				{
-					GatheredData.DeterminismData.Fences.Emplace(Mark.FrameNumber, Mark.bIsInclusiveTime);
+					GatheredData.DeterminismData.Fences.Emplace(Mark.GetStartFrame(), Mark.bIsInclusiveTime);
 				}
 			}
 
@@ -1060,13 +1066,10 @@ void UMovieSceneCompiledDataManager::Compile(FMovieSceneCompiledDataID DataID, U
 	CompiledDataEntries[DataID.Value] = Entry;
 	++ReallocationVersion;
 
-	for (TObjectPtr<UObject> DecorationObject : Sequence->GetMovieScene()->GetDecorations())
-	{
-		if (IMovieSceneDecoration* Decoration = Cast<IMovieSceneDecoration>(DecorationObject))
+	Sequence->GetMovieScene()->ForEachObjectDecoration<IMovieSceneDecoration>([](IMovieSceneDecoration* Decoration)
 		{
 			Decoration->OnPostDecorationCompiled();
-		}
-	}
+		});
 
 #if 0
 #if !NO_LOGGING
@@ -1101,14 +1104,11 @@ void UMovieSceneCompiledDataManager::Gather(const FMovieSceneCompiledDataEntry& 
 		if (OutCompilerData->EntityField)
 		{
 			FMovieSceneEntityComponentFieldBuilder FieldBuilder(OutCompilerData->EntityField);
-			for (TObjectPtr<UObject> DecorationObject : MovieScene->GetDecorations())
-			{
-				if (IMovieSceneEntityProvider* Provider = Cast<IMovieSceneEntityProvider>(DecorationObject))
+			MovieScene->ForEachObjectDecoration<IMovieSceneEntityProvider>([&FieldBuilder](IMovieSceneEntityProvider* Provider)
 				{
 					FMovieSceneEvaluationFieldEntityMetaData MetaData;
 					Provider->PopulateEvaluationField(TRange<FFrameNumber>::All(), MetaData, &FieldBuilder);
-				}
-			}
+				});
 		}
 
 		if (UMovieSceneTrack* Track = MovieScene->GetCameraCutTrack())
@@ -1606,6 +1606,13 @@ void UMovieSceneCompiledDataManager::GatherTrack(const FMovieSceneBinding* Objec
 			}
 #endif
 
+			// GenerateSubSequenceData skips open-bounded sub sections, so they must not produce entities either
+			const UMovieSceneSubSection* SubSection = Cast<UMovieSceneSubSection>(Entry.Section);
+			if (SubSection && (!SubSection->HasStartFrame() || !SubSection->HasEndFrame()))
+			{
+				continue;
+			}
+
 			IMovieSceneEntityProvider* EntityProvider = Cast<IMovieSceneEntityProvider>(Entry.Section);
 			if (!EntityProvider)
 			{
@@ -1841,6 +1848,12 @@ bool UMovieSceneCompiledDataManager::GenerateSubSequenceData(UMovieSceneSubTrack
 			continue;
 		}
 
+		if (!SubSection->HasStartFrame() || !SubSection->HasEndFrame())
+		{
+			UE_LOGF(LogMovieScene, Error, "Sub section %ls has an open (infinite) bound, which is not supported for sub sections; the section will be skipped. Give it a closed start and end time.", *SubSection->GetPathName());
+			continue;
+		}
+
 		const FMovieSceneSequenceID InnerSequenceID = RootPath->ResolveChildSequenceID(SubSection->GetSequenceID());
 
 		FSubSequenceInstanceDataParams InstanceParams{ InnerSequenceID, Operand };
@@ -1946,6 +1959,12 @@ void UMovieSceneCompiledDataManager::PopulateSubSequenceTree(UMovieSceneSubTrack
 	{
 		UMovieSceneSubSection* SubSection  = Cast<UMovieSceneSubSection>(Entry.Section);
 		if (!SubSection || SubSection->GetSequence() == nullptr || SubSection->GetSequence()->GetMovieScene() == nullptr)
+		{
+			continue;
+		}
+
+		// Must mirror the skip in GenerateSubSequenceData, which produces no sub data for open-bounded sections
+		if (!SubSection->HasStartFrame() || !SubSection->HasEndFrame())
 		{
 			continue;
 		}

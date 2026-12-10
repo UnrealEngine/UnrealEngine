@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "ComposureExportTrackEditor.h"
 #include "CompositingElement.h"
@@ -156,7 +157,7 @@ void FComposureExportTrackEditor::AddNewTrack(TArray<FGuid> ObjectBindings, FNam
 			NewTrack->Pass.bRenamePass = bRenamePass;
 			NewTrack->Pass.ExportedAs = InExportAs;
 
-			NewTrack->AddSection(*NewSection);
+			NewTrack->UMovieSceneTrack::AddSection(*NewSection);
 		}
 
 		SequencerPtr->NotifyMovieSceneDataChanged(EMovieSceneDataChangeType::MovieSceneStructureItemAdded);
@@ -179,7 +180,7 @@ void FComposureExportTrackEditor::HandleActorAdded(AActor* Actor, FGuid TargetOb
 		NewTrack->Pass.bRenamePass = true;
 		NewTrack->Pass.ExportedAs  = "Output";
 
-		NewTrack->AddSection(*NewSection);
+		NewTrack->UMovieSceneTrack::AddSection(*NewSection);
 	}
 }
 

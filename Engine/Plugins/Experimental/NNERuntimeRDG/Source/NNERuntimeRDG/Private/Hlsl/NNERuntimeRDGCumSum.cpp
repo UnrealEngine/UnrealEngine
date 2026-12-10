@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "NNERuntimeRDGCumSum.h"
 #include "NNEHlslShadersCumSumCS.h"
@@ -189,7 +190,7 @@ namespace UE::NNERuntimeRDG::Private::Hlsl
 
 				TInitCumSumCS::FPermutationDomain PermutationVector;
 
-				TShaderMapRef<TInitCumSumCS> ComputeShader(GetGlobalShaderMap(GMaxRHIFeatureLevel), PermutationVector);
+				TShaderMapRef<TInitCumSumCS> ComputeShader(GetGlobalShaderMap(GMaxRHIShaderPlatform), PermutationVector);
 
 				FComputeShaderUtils::AddPass(
 					GraphBuilder,
@@ -229,7 +230,7 @@ namespace UE::NNERuntimeRDG::Private::Hlsl
 
 				TCumSumCS::FPermutationDomain PermutationVector;
 
-				TShaderMapRef<TCumSumCS> ComputeShader(GetGlobalShaderMap(GMaxRHIFeatureLevel), PermutationVector);
+				TShaderMapRef<TCumSumCS> ComputeShader(GetGlobalShaderMap(GMaxRHIShaderPlatform), PermutationVector);
 
 				FComputeShaderUtils::AddPass(
 					GraphBuilder,

@@ -1,67 +1,26 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 #pragma once
 
 #include "ChooserPropertyAccess.h"
-#include "CoreMinimal.h"
 #include "IChooserColumn.h"
 #include "PoseSearch/Chooser/ChooserParameterPoseHistoryBase.h"
-#include "PoseSearch/PoseSearchDatabase.h"
+#include "PoseSearch/Chooser/PoseSearchChooserColumnMapping.h"
 #include "StructUtils/InstancedStruct.h"
 #include "PoseSearchChooserColumn.generated.h"
 
 #define UE_API POSESEARCH_API
 
-class UAnimationAsset;
-
 namespace UE::PoseSearch
 {
-	// Experimental, this feature might be removed without warning, not for production use
-	struct FActiveColumnCost
+	struct UE_EXPERIMENTAL(5.8, "This feature might be removed without warning, not for production use") FActiveColumnCost
 	{
 		int32 RowIndex = INDEX_NONE;
 		float RowCost = 0.f;
 	};
-	FArchive& operator<<(FArchive& Ar, FActiveColumnCost& ActiveColumnCost);
-
-	// Experimental, this feature might be removed without warning, not for production use
-	struct FMapping 
-	{
-	private:
-		struct FTableCell 
-		{
-			FPoseSearchColumn* Column = nullptr;
-			int32 RowIndex = INDEX_NONE;
-
-			bool operator == (const FTableCell& Other) const
-			{
-				return Column == Other.Column && RowIndex == Other.RowIndex;
-			}
-		};
-
-		typedef TArray<FTableCell> FTableCells;
-		TMap<UPoseSearchDatabase*, FTableCells> Map;
-	
-		
-	public:
-		explicit FMapping(UChooserTable* Chooser = nullptr);
-		void Init(UChooserTable* Chooser);
-		bool Equals(const FMapping& Other) const;
-		int32 GetNumIndexesInDatabase(const UPoseSearchDatabase* Database) const;
-		int32 FindIndexInDatabase(int32 RowIndex, const FPoseSearchColumn* Column, const UPoseSearchDatabase* Database) const;
-		const FPoseSearchDatabaseAnimationAsset* FindDatabaseAnimationAsset(int32 IndexInDatabase, const UPoseSearchDatabase* Database) const;
-
-#if WITH_EDITORONLY_DATA
-		void SetAnimationAssetAt(const FPoseSearchDatabaseAnimationAsset& AnimationAsset, int32 IndexInDatabase, const UPoseSearchDatabase* Database);
-#endif // WITH_EDITORONLY_DATA
-
-		int32 GetRowIndex(int32 IndexInDatabase, const UPoseSearchDatabase* Database) const;
-		void ApplyMappingToAllColumns();
-
-		static FMapping* FindMapping(UChooserTable* Chooser);
-	};
+	FArchive& operator<<(FArchive& Ar, PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS FActiveColumnCost PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS& ActiveColumnCost);
 
 } // namespace UE::PoseSearch
-
 
 USTRUCT(Experimental, DisplayName = "Pose History Property Binding")
 struct FPoseHistoryContextProperty :  public FChooserParameterPoseHistoryBase
@@ -148,8 +107,9 @@ private:
 	//
 	// structure containing the mapping between (FPoseSearchColumn, RowIndex) to (UPoseSearchDatabase, IndexInDatabase). 
 	// Not serialized, but generated on PostLoad and regenerated when Chooser->GetRootChooser() properties changes
+	PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS 
 	UE::PoseSearch::FMapping Mapping;
-
+	PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 public:
 	// @todo: expose it as pinnable parameter
 	// Prevent re-selection of poses that have been selected previously within this much time (in seconds) in the past. This is across all animation segments that have been selected within this time range.
@@ -188,7 +148,8 @@ public:
 	UPROPERTY(EditAnywhere, NoClear, Meta = (ExcludeBaseStruct, BaseStruct = "/Script/Chooser.ChooserParameterFloatBase"), Category = "Output")
 	FInstancedStruct OutputCost;
 
-	FPoseSearchColumn() = default;
+	UE_API FPoseSearchColumn();
+
 	UE_API FPoseSearchColumn(const FPoseSearchColumn& Other);
 	UE_API FPoseSearchColumn& operator=(const FPoseSearchColumn& Other);
 
@@ -212,8 +173,18 @@ public:
 	static const FPoseSearchDatabaseAnimationAsset* GetDatabaseAnimationAsset(int32 AnimationAssetIndex, UChooserTable* Chooser, const UPoseSearchDatabase* Database);
 	static int32 GetNumAnimationAssets(UChooserTable* Chooser, const UPoseSearchDatabase* Database);
 
+	PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS 
 	UE::PoseSearch::FMapping& GetMapping() { return Mapping; }
-	void UpdateMapping(UE::PoseSearch::FMapping& NewMapping);
+	template <typename AllocatorType>
+	void UpdateMapping(const UE::PoseSearch::TMapping<AllocatorType>& NewMapping)
+	{
+		// Database indexing tasks read the mapping off the game thread; rebuilding an unchanged mapping must not rewrite it.
+		if (!Mapping.Equals(NewMapping))
+		{
+			Mapping = NewMapping;
+		}
+	}
+	PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 
 	int32 GetNumRows() const { return RowValues.Num(); }
 private:
@@ -230,7 +201,9 @@ private:
 #if WITH_EDITOR
 	virtual void Initialize(UChooserTable* OuterChooser) override;
 	
+	PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
 	mutable TArray<UE::PoseSearch::FActiveColumnCost> ActiveColumnCosts;
+	PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 
 	virtual bool EditorTestFilter(int32 RowIndex) const override;
 	virtual float EditorTestCost(int32 RowIndex) const override;
@@ -256,9 +229,20 @@ private:
 	virtual const UScriptStruct* GetInputType() const override;
 	virtual FInstancedStruct* GetInputValuePtr() override;
 	virtual void SetInputType(const UScriptStruct* Type) override;
+	virtual bool HasPrimaryInput() override { return false; }
 #endif // WITH_EDITOR
 
 	virtual FChooserParameterBase* GetInputValue() override;
+};
+
+template<> struct TStructOpsTypeTraits<FPoseSearchColumn> : public TStructOpsTypeTraitsBase2<FPoseSearchColumn>
+{
+	enum
+	{
+		// the copy constructor nulls the RowValues / FallbackValue Database references (they belong to the source chooser
+		// nested objects, and CopyRow / CopyFallback re-outer them), so reflection-driven copies must go through it rather than memcpy
+		WithCopy = true,
+	};
 };
 
 #undef UE_API

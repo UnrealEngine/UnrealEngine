@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "GameplayDebuggerCategory_Mover.h"
 #include "MoverComponent.h"
@@ -104,11 +105,13 @@ void FGameplayDebuggerCategory_Mover::CollectData(APlayerController* OwnerPC, AA
 
 	// Set defaults for info that may not be available
 	DataPack.MovementModeName = FString("invalid");
+	DataPack.CurrentMovementModeTime = 0.0f;
 	DataPack.MovementBaseInfo = FString("invalid");
 	DataPack.Velocity = FVector::ZeroVector;
 	DataPack.MoveIntent = FVector::ZeroVector;
 	DataPack.ActiveLayeredMoves.Empty();
 	DataPack.ActiveModifiers.Empty();
+	DataPack.ActiveInstancedModifiers.Empty();
 	DataPack.SyncStateDataTypes.Empty();
 	DataPack.ModeMap.Empty();
 	DataPack.MoveInputType = 0;
@@ -121,6 +124,7 @@ void FGameplayDebuggerCategory_Mover::CollectData(APlayerController* OwnerPC, AA
 		UPrimitiveComponent* MovementBaseComp = MyMoverComponent->GetMovementBase();
 
 		DataPack.MovementModeName = MyMoverComponent->GetMovementModeName().ToString();
+		DataPack.CurrentMovementModeTime = MyMoverComponent->GetCurrentMovementModeTime();
 		DataPack.MovementBaseInfo = MovementBaseComp ? FString::Printf(TEXT("%s.%s"), *GetNameSafe(MovementBaseComp->GetOwner()), *MovementBaseComp->GetName()) : FString();
 		DataPack.MoveIntent = MyMoverComponent->GetMovementIntent();
 		DataPack.Velocity = MyMoverComponent->GetVelocity();
@@ -156,6 +160,14 @@ void FGameplayDebuggerCategory_Mover::CollectData(APlayerController* OwnerPC, AA
 			DataPack.ActiveModifiers.Add(*It->Get()->ToSimpleString());
 		}
 
+		for (const TSharedPtr<FMovementModifierInstance>& Modifier : SyncState.InstancedMovementModifiers.GetActiveModifiers())
+		{
+			if (Modifier.IsValid())
+			{
+				DataPack.ActiveInstancedModifiers.Add(GetNameSafe(Modifier->GetLogicClass()));
+			}
+		}
+
 		for (auto It = SyncState.SyncStateCollection.GetDataArray().CreateConstIterator(); It; ++It)
 		{
 			DataPack.SyncStateDataTypes.Add(It->Get()->GetScriptStruct()->GetName());
@@ -187,10 +199,11 @@ void FGameplayDebuggerCategory_Mover::DrawData(APlayerController* OwnerPC, FGame
 		DrawInWorldInfo(*FocusedActor, CanvasContext);
 	}
 	
-	CanvasContext.Printf(TEXT("{yellow}%s\n{grey}Local Role: {white}%s\n{grey}Mode: {white}%s\n{grey}Velocity: {white}%s\n{grey}Speed: {white}%.2f"),
+	CanvasContext.Printf(TEXT("{yellow}%s\n{grey}Local Role: {white}%s\n{grey}Mode: {white}%s\n{grey}Mode Time: {white}%.2fs\n{grey}Velocity: {white}%s\n{grey}Speed: {white}%.2f"),
 		*DataPack.PawnName,
 		*DataPack.LocalRole,
 		*DataPack.MovementModeName,
+		DataPack.CurrentMovementModeTime,
 		*DataPack.Velocity.ToString(),
 		 DataPack.Velocity.Length()
 		);
@@ -205,9 +218,10 @@ void FGameplayDebuggerCategory_Mover::DrawData(APlayerController* OwnerPC, FGame
 		);
 	}
 
-	CanvasContext.Printf(TEXT("{yellow}Active Moves: {white}\n%s\n{yellow}Active Modifiers: {white}\n%s\n{yellow}Mode Map: \n{white}%s\n{yellow}Active Transitions: {white}\n%s\n{yellow}SyncStateTypes: {white}%s"),
+	CanvasContext.Printf(TEXT("{yellow}Active Moves: {white}\n%s\n{yellow}Active Modifiers: {white}\n%s\n{yellow}Active Instanced Modifiers: {white}\n%s\n{yellow}Mode Map: \n{white}%s\n{yellow}Active Transitions: {white}\n%s\n{yellow}SyncStateTypes: {white}%s"),
 		*FString::JoinBy(DataPack.ActiveLayeredMoves, TEXT("\n"), [](FString MoveAsString) { return MoveAsString; }),
 		*FString::JoinBy(DataPack.ActiveModifiers, TEXT("\n"), [](FString ModifierAsString) { return ModifierAsString; }),
+		*FString::JoinBy(DataPack.ActiveInstancedModifiers, TEXT("\n"), [](FString ModifierAsString) { return ModifierAsString; }),
 		*FString::JoinBy(DataPack.ModeMap, TEXT("\n"), [](FString ModeMappingAsString) { return ModeMappingAsString; }),
 		*FString::JoinBy(DataPack.ActiveTransitions, TEXT("\n"), [](FString TransitionAsString) { return TransitionAsString; }),
 		*FString::JoinBy(DataPack.SyncStateDataTypes, TEXT("  "), [](FString SyncStateTypeAsString) { return SyncStateTypeAsString; })
@@ -343,11 +357,13 @@ void FGameplayDebuggerCategory_Mover::FRepData::Serialize(FArchive& Ar)
 	Ar << PawnName;
 	Ar << LocalRole;
 	Ar << MovementModeName;
+	Ar << CurrentMovementModeTime;
 	Ar << MovementBaseInfo;
 	Ar << Velocity;
 	Ar << MoveIntent;
 	Ar << ActiveLayeredMoves;
 	Ar << ActiveModifiers;
+	Ar << ActiveInstancedModifiers;
 	Ar << SyncStateDataTypes;
 	Ar << ModeMap;
 	Ar << ActiveTransitions;

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "UAFAnimNodeAnalyzer.h"
 
@@ -24,6 +25,7 @@ void FUAFAnimNodeAnalyzer::OnAnalysisBegin(const FOnAnalysisContext& Context)
 	Builder.RouteEvent(RouteId_AnimOpList, "UAFAnimNode", "AnimOpList");
 	Builder.RouteEvent(RouteId_AnimNodeUpdate, "UAFAnimNode", "AnimNodeUpdate");
 	Builder.RouteEvent(RouteId_AnimNodeValue, "UAFAnimNode", "AnimNodeValue");
+	Builder.RouteEvent(RouteId_AssetInfo, "UAFAnimNode", "AssetInfo");
 }
 
 bool FUAFAnimNodeAnalyzer::OnEvent(uint16 RouteId, EStyle Style, const FOnEventContext& Context)
@@ -42,9 +44,9 @@ bool FUAFAnimNodeAnalyzer::OnEvent(uint16 RouteId, EStyle Style, const FOnEventC
 			uint64 Cycle = EventData.GetValue<uint64>("Cycle");
 			double RecordingTime = EventData.GetValue<double>("RecordingTime");
 
-			TArrayView<const uint8> ListData = EventData.GetArrayView<uint8>("ListData");
+			TArrayView<const uint64> OpList = EventData.GetArrayView<uint64>("OpList");
 
-			Provider.AppendAnimOpList(Context.EventTime.AsSeconds(Cycle), RecordingTime, OuterObjectId, GraphInstanceId, ListData);
+			Provider.AppendAnimOpList(Context.EventTime.AsSeconds(Cycle), RecordingTime, OuterObjectId, GraphInstanceId, OpList);
 			break;
 		}
 		case RouteId_AnimNodeUpdate:
@@ -54,10 +56,9 @@ bool FUAFAnimNodeAnalyzer::OnEvent(uint16 RouteId, EStyle Style, const FOnEventC
 			uint64 RootGraphId = EventData.GetValue<uint64>("RootGraphId");
 			uint64 NodeId = EventData.GetValue<uint64>("NodeId");
 			uint64 ParentNodeId = EventData.GetValue<uint64>("ParentNodeId");
-			float TotalWeight = EventData.GetValue<float>("TotalWeight");
 
-			Provider.AppendAnimNodeUpdate(Context.EventTime.AsSeconds(Cycle), RecordingTime, RootGraphId, NodeId, ParentNodeId, TotalWeight);
-			break;			
+			Provider.AppendAnimNodeUpdate(Context.EventTime.AsSeconds(Cycle), RecordingTime, RootGraphId, NodeId, ParentNodeId);
+			break;
 		}
 		case RouteId_AnimNodeValue:
 		{
@@ -70,7 +71,20 @@ bool FUAFAnimNodeAnalyzer::OnEvent(uint16 RouteId, EStyle Style, const FOnEventC
 			uint64 StructType = EventData.GetValue<uint64>("StructType");
 			TArrayView<const uint8> Value = EventData.GetArrayView<uint8>("Value");
 			Provider.AppendAnimNodeValue(Context.EventTime.AsSeconds(Cycle), RecordingTime, RootGraphId, NodeId, Type, StructType, NameId, Value);
-			break;			
+			break;
+		}
+		
+		case RouteId_AssetInfo:
+		{
+			uint64 Cycle = EventData.GetValue<uint64>("Cycle");
+			double RecordingTime = EventData.GetValue<double>("RecordingTime");
+			uint64 RootGraphId = EventData.GetValue<uint64>("RootGraphId");
+			uint64 InstanceId = EventData.GetValue<uint64>("InstanceId");
+			uint64 AssetId = EventData.GetValue<uint64>("AssetId");
+			uint32 PropertyNameId = EventData.GetValue<uint32>("PropertyNameId");
+			float Weight = EventData.GetValue<float>("Weight");
+			Provider.AppendAssetInfo(Context.EventTime.AsSeconds(Cycle), RecordingTime, RootGraphId, InstanceId, AssetId, Weight, PropertyNameId);
+			break;
 		}
 
 	}

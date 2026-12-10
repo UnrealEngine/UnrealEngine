@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "OpenColorIOColorTransform.h"
 
@@ -12,6 +13,9 @@
 #include "UObject/UE5MainStreamObjectVersion.h"
 #include "UObject/UObjectIterator.h"
 #include "DataDrivenShaderPlatformInfo.h"
+#include "Serialization/ShaderKeyGenerator.h"
+#include "ShaderCompilerCore.h"
+#include "ShaderCore.h"
 #include "ShaderParameterMetadataBuilder.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(OpenColorIOColorTransform)
@@ -819,6 +823,46 @@ void UOpenColorIOColorTransform::DeclareConstructClasses(TArray<FTopLevelAssetPa
 	OutConstructClasses.Add(FTopLevelAssetPath(UVolumeTexture::StaticClass()));
 }
 #endif
+
+#if WITH_EDITORONLY_DATA
+void UOpenColorIOColorTransform::AppendToClassSchema(FAppendToClassSchemaContext& Context)
+{
+	Super::AppendToClassSchema(Context);
+
+	// An incremental cook cannot see these from this object's data, but the embedded shader maps depend on them.
+	FShaderKeyGenerator KeyGen([&Context](const void* Data, uint64 Size) { Context.Update(Data, Size); });
+	const FPlatformTypeLayoutParameters LayoutParams;
+	LayoutParams.Append(KeyGen);
+
+	const FSHAHash ContentLayoutHash = GetShaderTypeLayoutHash(StaticGetTypeLayoutDesc<FOpenColorIOShaderMapContent>(), LayoutParams);
+	Context.Update(&ContentLayoutHash, sizeof(ContentLayoutHash));
+
+	const FSHAHash ShaderLayoutHash = GetShaderTypeLayoutHash(StaticGetTypeLayoutDesc<FOpenColorIOPixelShader>(), LayoutParams);
+	Context.Update(&ShaderLayoutHash, sizeof(ShaderLayoutHash));
+
+	const FShaderParametersMetadata* ParametersMetadata = TShaderParameterStructTypeInfo<FOpenColorIOPixelShaderParameters>::GetStructMetadata();
+	const uint32 ParameterLayoutHash = ParametersMetadata->GetLayoutHash();
+	Context.Update(&ParameterLayoutHash, sizeof(ParameterLayoutHash));
+
+	// The layout hash omits total size. Growing the trailing render-target bindings shifts the dynamic LUTs.
+	const uint32 ParameterStructSize = ParametersMetadata->GetSize();
+	Context.Update(&ParameterStructSize, sizeof(ParameterStructSize));
+
+	// Include the shader source and its static includes, as well as the engine-wide shader version.
+	if (AllowShaderCompiling())
+	{
+		const FSHAHash ShaderSourceHash = GetShaderFileHashPlatformInvariant(TEXT("/Plugin/OpenColorIO/Private/OpenColorIOShader.usf"));
+		Context.Update(&ShaderSourceHash, sizeof(ShaderSourceHash));
+
+		const FSHAHash ShaderVersionHash = GetShaderFileHashPlatformInvariant(TEXT("/Engine/Public/ShaderVersion.ush"));
+		Context.Update(&ShaderVersionHash, sizeof(ShaderVersionHash));
+	}
+
+	// A version bump must also invalidate cooked assets that would otherwise bypass the DDC.
+	const FString DerivedDataVersion(OPENCOLORIO_DERIVEDDATA_VER);
+	Context.Update(GetData(DerivedDataVersion), DerivedDataVersion.Len() * sizeof(FString::ElementType));
+}
+#endif // WITH_EDITORONLY_DATA
 
 void UOpenColorIOColorTransform::BeginDestroy()
 {

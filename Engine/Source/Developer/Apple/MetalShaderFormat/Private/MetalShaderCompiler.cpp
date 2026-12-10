@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "MetalShaderCompiler.h"
 
@@ -13,6 +14,7 @@
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
 #include "ShaderCompilerCommon.h"
+#include "ShaderCompilerCommonInternal.h"
 #include "ShaderCompilerDefinitions.h"
 #include "ShaderCore.h"
 #include "ShaderParameterParser.h"
@@ -241,32 +243,12 @@ static const int32 Str##PrefixLen = FCStringAnsi::Strlen(Str##Prefix)
 void BuildMetalShaderOutput(
 	FShaderCompilerOutput& ShaderOutput,
 	const FShaderCompilerInput& ShaderInput,
-	const FShaderParameterParser& ShaderParameterParser,
-	const ANSICHAR* InShaderSource,
-	uint32 SourceLen,
-	uint32 SourceCRCLen,
-	uint32 SourceCRC,
-	uint32 Version,
-	TCHAR const* Standard,
-	TCHAR const* MinOSVersion,
-	TArray<FShaderCompilerError>& OutErrors,
-	uint32 TypedBuffers,
-	uint32 InvariantBuffers,
-	uint32 TypedUAVs,
-	uint32 ConstantBuffers,
-	bool bAllowFastIntriniscs,
-	uint32 NumCBVs,
-    uint32 OutputSizeVS,
-    uint32 MaxInputPrimitivesPerMeshThreadgroupGS,
-    const bool bUsesDiscard,
-    char const* ShaderReflectionJSON,
-    FMetalShaderBytecode const& CompiledShaderBytecode,
-	FMetalBindlessShaderInfo* ShaderInfo = nullptr
+	const FBuildMetalShaderOutputParams& Params
 	)
 {
 	ShaderOutput.bSucceeded = false;
 	
-	const ANSICHAR* USFSource = InShaderSource;
+	const ANSICHAR* USFSource = Params.InShaderSource;
 	
 	uint32 NumLines = 0;
 	const ANSICHAR* Main = FCStringAnsi::Strstr(USFSource, "Main_");
@@ -279,8 +261,8 @@ void BuildMetalShaderOutput(
 		Main++;
 	}
 	
-	FHlslccMetalHeader CCHeader(Version);
-	if (!CCHeader.Read(USFSource, SourceLen))
+	FHlslccMetalHeader CCHeader(Params.Version);
+	if (!CCHeader.Read(USFSource, Params.SourceLen))
 	{
 		UE_LOGF(LogMetalShaderCompiler, Fatal, "Bad hlslcc header found");
 	}
@@ -307,11 +289,11 @@ void BuildMetalShaderOutput(
 	Header.CompileFlags |= (ShaderInput.Environment.CompilerFlags.Contains(CFLAG_BoundsChecking) ? (1 << CFLAG_BoundsChecking) : 0);
 	Header.CompileFlags |= (ShaderInput.Environment.CompilerFlags.Contains(CFLAG_Archive) ? (1 << CFLAG_Archive) : 0);
 
-	Header.Version = Version;
+	Header.Version = Params.Version;
 	Header.SideTable = -1;
-	Header.SourceLen = SourceCRCLen;
-	Header.SourceCRC = SourceCRC;
-	Header.Bindings.ConstantBuffers = ConstantBuffers;
+	Header.SourceLen = Params.SourceCRCLen;
+	Header.SourceCRC = Params.SourceCRC;
+	Header.Bindings.ConstantBuffers = Params.ConstantBuffers;
     
 	FShaderParameterMap& ParameterMap = ShaderOutput.ParameterMap;
 
@@ -387,7 +369,7 @@ void BuildMetalShaderOutput(
 		if (UBIndex >= GMetalMaxUniformBufferSlots)
 		{
 			bOutOfBounds = true;
-			new(OutErrors) FShaderCompilerError(*FString::Printf(TEXT("Uniform buffer index (%d) exceeded upper bound of slots (%d) for Metal API: %s"), UBIndex, GMetalMaxUniformBufferSlots, *UniformBlock.Name));
+			new(Params.OutErrors) FShaderCompilerError(*FString::Printf(TEXT("Uniform buffer index (%d) exceeded upper bound of slots (%d) for Metal API: %s"), UBIndex, GMetalMaxUniformBufferSlots, *UniformBlock.Name));
 			continue;
 		}
 		UsedUniformBufferSlots[UBIndex] = true;
@@ -408,7 +390,7 @@ void BuildMetalShaderOutput(
 	{
 		HandleReflectedGlobalConstantBufferMember(
 			ShaderInput,
-			ShaderParameterParser,
+			Params.ShaderParameterParser,
 			PackedGlobal.Name,
 			PackedGlobal.PackedType,
 			PackedGlobal.Offset * BytesPerComponent,
@@ -435,7 +417,7 @@ void BuildMetalShaderOutput(
 			{
 				HandleReflectedGlobalConstantBufferMember(
 					ShaderInput,
-					ShaderParameterParser,
+					Params.ShaderParameterParser,
 					Member.Name,
 					ConstantBufferIndex,
 					Member.Offset * BytesPerComponent,
@@ -538,22 +520,22 @@ void BuildMetalShaderOutput(
 		// Only needed for VS Input (to generate the stage-in function used to convert inputs).
         if (Frequency == SF_Vertex)
         {
-            Header.Bindings.IRConverterReflectionJSON = FString(ShaderReflectionJSON);
-			check(ShaderReflectionJSON && Header.Bindings.IRConverterReflectionJSON.Len() > 0);
+            Header.Bindings.IRConverterReflectionJSON = FString(Params.ShaderReflectionJSON);
+			check(Params.ShaderReflectionJSON && Header.Bindings.IRConverterReflectionJSON.Len() > 0);
         }
         else
         {
             Header.Bindings.IRConverterReflectionJSON = TEXT("");
         }
 
-		if(ShaderReflectionJSON)
+		if(Params.ShaderReflectionJSON)
 		{
-			IRShaderReflectionReleaseString(ShaderReflectionJSON);
+			IRShaderReflectionReleaseString(Params.ShaderReflectionJSON);
 		}
 		
-        Header.Bindings.RSNumCBVs = NumCBVs;
-        Header.Bindings.OutputSizeVS = OutputSizeVS;
-		if (bUsesDiscard)
+        Header.Bindings.RSNumCBVs = Params.NumCBVs;
+        Header.Bindings.OutputSizeVS = Params.OutputSizeVS;
+		if (Params.bUsesDiscard)
 		{
 			EnumAddFlags(Header.Bindings.Flags, EMetalBindingsFlags::PixelDiscard);
 		}
@@ -563,7 +545,7 @@ void BuildMetalShaderOutput(
 		}
 
 #if PLATFORM_SUPPORTS_GEOMETRY_SHADERS
-        Header.Bindings.MaxInputPrimitivesPerMeshThreadgroupGS = MaxInputPrimitivesPerMeshThreadgroupGS;
+        Header.Bindings.MaxInputPrimitivesPerMeshThreadgroupGS = Params.MaxInputPrimitivesPerMeshThreadgroupGS;
 #endif
         
         if (bBindlessEnabled)
@@ -613,13 +595,13 @@ void BuildMetalShaderOutput(
 
 		Header.RayTracing.PayloadType = RayTracingPayloadType;
 		Header.RayTracing.PayloadSize = RayTracingPayloadSize;
-		Header.RayTracing.DefaultBytecodeStage = ShaderInfo->DefaultBytecodeShaderStage;
-		Header.RayTracing.ExtendedBytecodeStage = ShaderInfo->ExtendedBytecodeShaderStage;
-		Header.RayTracing.EntryPoint = ShaderInfo->UniqueEntryPointName;
-		Header.RayTracing.AnyHitEntryPoint = ShaderInfo->UniqueRayAnyHitEntryPoint;
-		Header.RayTracing.IntersectionEntryPoint = ShaderInfo->UniqueRayIntersectionEntryPoint;
-		Header.RayTracing.GlobalRootParams = ShaderInfo->GlobalRootParams;
-		Header.RayTracing.LocalRootParams = ShaderInfo->LocalRootParams;
+		Header.RayTracing.DefaultBytecodeStage = Params.ShaderInfo->DefaultBytecodeShaderStage;
+		Header.RayTracing.ExtendedBytecodeStage = Params.ShaderInfo->ExtendedBytecodeShaderStage;
+		Header.RayTracing.EntryPoint = Params.ShaderInfo->UniqueEntryPointName;
+		Header.RayTracing.AnyHitEntryPoint = Params.ShaderInfo->UniqueRayAnyHitEntryPoint;
+		Header.RayTracing.IntersectionEntryPoint = Params.ShaderInfo->UniqueRayIntersectionEntryPoint;
+		Header.RayTracing.GlobalRootParams = Params.ShaderInfo->GlobalRootParams;
+		Header.RayTracing.LocalRootParams = Params.ShaderInfo->LocalRootParams;
 	}
 	
 	// Build the SRT for this shader.
@@ -648,7 +630,7 @@ void BuildMetalShaderOutput(
 	if (Header.Bindings.NumSamplers > MaxMetalSamplers)
 	{
 		ShaderOutput.bSucceeded = false;
-		FShaderCompilerError* NewError = new(OutErrors) FShaderCompilerError();
+		FShaderCompilerError* NewError = new(Params.OutErrors) FShaderCompilerError();
 		
 		FString SamplerList;
 		for (int32 i = 0; i < CCHeader.SamplerStates.Num(); i++)
@@ -660,15 +642,67 @@ void BuildMetalShaderOutput(
 		NewError->StrippedErrorMessage =
 			FString::Printf(TEXT("shader uses %d (%d) samplers exceeding the limit of %d\nSamplers:\n%s"),
 				Header.Bindings.NumSamplers, CCHeader.SamplerStates.Num(), MaxMetalSamplers, *SamplerList);
+		return;
 	}
-	else if(ShouldUseRuntimeShaderCompiling(ShaderInput) && !bBindlessEnabled)
+
+	if (Params.SpecConstContext)
+	{
+		if (bBindlessEnabled)
+		{
+			// MSC path: finalize specialization constant data now that ParameterMap is fully populated.
+			//
+			// ProcessMSCSpecializationConstantsWithExclusions (called earlier during DXIL compilation)
+			// produces exclusions keyed by resource *name* because ParameterMap is not yet available at
+			// that point. Here we resolve those names to BaseIndex, which is the stable binding slot
+			// used at runtime to identify resources in the shader header.
+			//
+			// MSCData.Values holds the full set of spec const dimension/value combinations, pre-computed
+			// by iterating all combinations of Input.Environment.SpecializationConstantValues.
+			Header.SpecializationConstantData.Values = MoveTemp(Params.SpecConstContext->MSCData.Values);
+
+			// MSCNameExclusions maps resource name -> [spec const hashes for which this resource is absent].
+			// Convert to a BaseIndex-keyed map as expected by FSpecializationConstantData.
+			TMap<uint32, TArray<uint32>> ExclusionMap;
+			const TMap<FString, FParameterAllocation>& ParamBindingMap = ShaderOutput.ParameterMap.ParameterMap;
+			for (auto& Pair : Params.SpecConstContext->MSCNameExclusions)
+			{
+				if (const FParameterAllocation* Param = ParamBindingMap.Find(Pair.Key))
+				{
+					// Group all spec const hashes that exclude this resource under its BaseIndex.
+					TArray<uint32>& Hashes = ExclusionMap.FindOrAdd(Param->BaseIndex);
+					Hashes = MoveTemp(Pair.Value);
+				}
+				else
+				{
+					// The resource was present in the unspecialized DXIL but DCE removed it from all
+					// variants and it never made it into ParameterMap — exclusion data is unusable.
+					UE_LOG(LogShaders, Warning,
+						TEXT("BuildMetalShaderOutput: spec const exclusion resource '%s' not found in ParameterMap — exclusion will be lost"),
+						*Pair.Key);
+				}
+			}
+			Header.SpecializationConstantData.SetExclusionMap(MoveTemp(ExclusionMap));
+			// Sort so the runtime can binary-search exclusions by BaseIndex.
+			Header.SpecializationConstantData.Sort();
+		}
+		else
+		{
+			// SPIRV path: all three sub-pointers must be set by the caller.
+			check(Params.SpecConstContext->CompilerContext && Params.SpecConstContext->Reflection && Params.SpecConstContext->UnspecializedBindings);
+			Header.SpecializationConstantData = UE::ShaderCompilerCommon::ProcessSpirvSpecializationConstants(
+				ShaderInput, *Params.SpecConstContext->CompilerContext, *Params.SpecConstContext->Reflection,
+				*Params.SpecConstContext->UnspecializedBindings, ShaderOutput);
+		}
+	}
+
+	if(ShouldUseRuntimeShaderCompiling(ShaderInput) && !bBindlessEnabled)
 	{
 		// Write out the header and shader source code.
 		FMemoryWriter Ar(ShaderOutput.ShaderCode.GetWriteAccess(), true);
 		uint8 PrecompiledFlag = 0;
 		Ar << PrecompiledFlag;
 		Header.Serialize(Ar, SRT);
-		Ar.Serialize((void*)USFSource, SourceLen + 1 - (USFSource - InShaderSource));
+		Ar.Serialize((void*)USFSource, Params.SourceLen + 1 - (USFSource - Params.InShaderSource));
 		
 		ShaderOutput.ModifiedShaderSource = MetalCode;
 		ShaderOutput.NumInstructions = NumLines;
@@ -707,7 +741,7 @@ void BuildMetalShaderOutput(
 		FMetalShaderBytecode Bytecode;
 		FMetalShaderBytecode ExtendedBytecode;
 		
-		FString HashedName = FString::Printf(TEXT("%u_%u"), SourceCRCLen, SourceCRC);
+		FString HashedName = FString::Printf(TEXT("%u_%u"), Params.SourceCRCLen, Params.SourceCRC);
 		
 		if(!bMetalCompilerAvailable)
 		{
@@ -725,7 +759,7 @@ void BuildMetalShaderOutput(
 				Message = TEXT("Xcode's metal shader compiler was not found, verify Xcode has been installed on this Mac and that it has been selected in Xcode > Preferences > Locations > Command-line Tools.");
 			}
 			
-			FShaderCompilerError* Error = new(OutErrors) FShaderCompilerError();
+			FShaderCompilerError* Error = new(Params.OutErrors) FShaderCompilerError();
 			Error->ErrorVirtualFilePath = InputFilename;
 			Error->ErrorLineString = TEXT("0");
 			Error->StrippedErrorMessage = FString(Message);
@@ -736,15 +770,15 @@ void BuildMetalShaderOutput(
             FString BaseFileName = FPaths::Combine(TempDir, HashedName);
             FString MetalFileName = BaseFileName + FMetalCompilerToolchain::MetalExtention;
 
-			check(ShaderInfo);
+			check(Params.ShaderInfo);
 			
             Bytecode.NativePath = MetalFileName;
-            Bytecode.ObjectFile = ShaderInfo->MetalBytecode.ObjectFile;
-            Bytecode.OutputFile = ShaderInfo->MetalBytecode.OutputFile;
+            Bytecode.ObjectFile = Params.ShaderInfo->MetalBytecode.ObjectFile;
+            Bytecode.OutputFile = Params.ShaderInfo->MetalBytecode.OutputFile;
 			
 			ExtendedBytecode.NativePath = MetalFileName;
-			ExtendedBytecode.ObjectFile = ShaderInfo->MetalBytecodeExtended.ObjectFile;
-			ExtendedBytecode.OutputFile = ShaderInfo->MetalBytecodeExtended.OutputFile;
+			ExtendedBytecode.ObjectFile = Params.ShaderInfo->MetalBytecodeExtended.ObjectFile;
+			ExtendedBytecode.OutputFile = Params.ShaderInfo->MetalBytecodeExtended.OutputFile;
 
             bSucceeded = true;
         }
@@ -786,8 +820,8 @@ void BuildMetalShaderOutput(
 				}
 			}
 
-			// For iOS 14.0+ this is required. Version==0 is IOSMetalSLStandard_Minimum
-			const bool bPreserveInvariance = Frequency == SF_Vertex && (Version == 0 || Version > 5);
+			// For iOS 14.0+ this is required. Params.Version==0 is IOSMetalSLStandard_Minimum
+			const bool bPreserveInvariance = Frequency == SF_Vertex && (Params.Version == 0 || Params.Version > 5);
 			
 			// TODO This is the actual MetalSL -> AIR piece
 			FMetalShaderBytecodeJob Job;
@@ -798,13 +832,13 @@ void BuildMetalShaderOutput(
 			Job.OutputFile = MetallibFileName;
 			Job.OutputObjectFile = AIRFileName;
 			Job.CompilerVersion = CompilerVersionString;
-			Job.MinOSVersion = MinOSVersion;
+			Job.MinOSVersion = Params.MinOSVersion;
 			Job.PreserveInvariance = bPreserveInvariance ? TEXT("-fpreserve-invariance") : TEXT("");
 			Job.DebugInfo = DebugInfo;
 			Job.MathMode = MathMode;
-			Job.Standard = Standard;
-			Job.SourceCRCLen = SourceCRCLen;
-			Job.SourceCRC = SourceCRC;
+			Job.Standard = Params.Standard;
+			Job.SourceCRCLen = Params.SourceCRCLen;
+			Job.SourceCRC = Params.SourceCRC;
 			Job.bUseNativeShaderLibrary = ShaderInput.Environment.CompilerFlags.Contains(CFLAG_Archive);
 			Job.bOptimizeForSize = ShaderInput.Environment.GetCompileArgument(TEXT("METAL_OPTIMIZE_FOR_SIZE"), false);
 			Job.bStripIndividualMetalLibs = ShouldStripIndividualMetalLib(ShaderInput);
@@ -820,7 +854,7 @@ void BuildMetalShaderOutput(
 			bSucceeded = FMetalCompilerToolchain::Get()->CompileMetalShader(Job, Bytecode);
 			if (!bSucceeded)
 			{
-				FShaderCompilerError* Error = new(OutErrors) FShaderCompilerError();
+				FShaderCompilerError* Error = new(Params.OutErrors) FShaderCompilerError();
 				Error->ErrorVirtualFilePath = MetalFileName;
 				Error->ErrorLineString = TEXT("0");
 				Error->StrippedErrorMessage = Job.Message;

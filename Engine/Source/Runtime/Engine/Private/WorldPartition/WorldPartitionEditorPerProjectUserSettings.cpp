@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "WorldPartition/WorldPartitionEditorPerProjectUserSettings.h"
 #include "WorldPartition/DataLayer/DataLayerManager.h"
@@ -11,6 +12,36 @@
 #include UE_INLINE_GENERATED_CPP_BY_NAME(WorldPartitionEditorPerProjectUserSettings)
 
 #if WITH_EDITOR
+
+namespace UE::WorldPartitionEditorPerProjectUserSettings::Private
+{
+	// Applies the property's ClampMin and ClampMax, which the settings window enforces, so code and scripts get the same range
+	float ClampToPropertyRange(FName PropertyName, float Value)
+	{
+		static const FName ClampMinName(TEXT("ClampMin"));
+		static const FName ClampMaxName(TEXT("ClampMax"));
+		const FProperty* Property = UWorldPartitionEditorPerProjectUserSettings::StaticClass()->FindPropertyByName(PropertyName);
+		if (Property && Property->HasMetaData(ClampMinName))
+		{
+			Value = FMath::Max(Value, Property->GetFloatMetaData(ClampMinName));
+		}
+		if (Property && Property->HasMetaData(ClampMaxName))
+		{
+			Value = FMath::Min(Value, Property->GetFloatMetaData(ClampMaxName));
+		}
+		return Value;
+	}
+}
+
+void UWorldPartitionEditorPerProjectUserSettings::SetMinimapUnloadedOpacity(float InMinimapUnloadedOpacity)
+{
+	const float NewMinimapUnloadedOpacity = UE::WorldPartitionEditorPerProjectUserSettings::Private::ClampToPropertyRange(GET_MEMBER_NAME_CHECKED(UWorldPartitionEditorPerProjectUserSettings, MinimapUnloadedOpacity), InMinimapUnloadedOpacity);
+	if (MinimapUnloadedOpacity != NewMinimapUnloadedOpacity)
+	{
+		MinimapUnloadedOpacity = NewMinimapUnloadedOpacity;
+		SaveConfig();
+	}
+}
 
 void UWorldPartitionEditorPerProjectUserSettings::SetWorldDataLayersNonDefaultEditorLoadStates(UWorld* InWorld, const TArray<const UDataLayerInstance*>& InDataLayersLoadedInEditor, const TArray<const UDataLayerInstance*>& InDataLayersNotLoadedInEditor)
 {

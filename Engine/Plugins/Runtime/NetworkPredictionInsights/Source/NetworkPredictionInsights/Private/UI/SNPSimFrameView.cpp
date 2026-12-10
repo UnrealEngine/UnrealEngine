@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "SNPSimFrameView.h"
 
@@ -19,7 +20,7 @@
 
 #define LOCTEXT_NAMESPACE "NetworkPredictionInsights"
 
-FSimFrameViewDrawHelper::FSimFrameViewDrawHelper(const FDrawContext& InDrawContext, const FSimFrameViewport& InViewport)
+FSimFrameViewDrawHelper::FSimFrameViewDrawHelper(const UE::Insights::FDrawContext& InDrawContext, const FSimFrameViewport& InViewport)
 	: DrawContext(InDrawContext)
 	, Viewport(InViewport)
 	, WhiteBrush(FAppStyle::Get().GetBrush("WhiteBrush"))
@@ -1005,7 +1006,7 @@ void SNPSimFrameView::SetAutoScrollDirty()
 class FSimFrameTrackDrawContext
 {
 public:
-	explicit FSimFrameTrackDrawContext(const SNPSimFrameView* InSimFrameView, FDrawContext& InDrawContext, const FSimFrameViewDrawHelper& InHelper)
+	explicit FSimFrameTrackDrawContext(const SNPSimFrameView* InSimFrameView, UE::Insights::FDrawContext& InDrawContext, const FSimFrameViewDrawHelper& InHelper)
 		: SimFrameView(InSimFrameView)
 		, DrawContext(InDrawContext)
 		, Helper(InHelper)
@@ -1019,13 +1020,13 @@ public:
 	const TSharedPtr<const ITimingEvent> GetSelectedEvent() const { return TimingView->GetSelectedEvent(); }
 	const TSharedPtr<ITimingEventFilter> GetEventFilter() const { return TimingView->GetEventFilter(); }
 	*/
-	FDrawContext& GetDrawContext() const { return DrawContext; }
+	UE::Insights::FDrawContext& GetDrawContext() const { return DrawContext; }
 	
 	const FSimFrameViewDrawHelper& GetHelper() const { return Helper; }
 
 public:
 	const SNPSimFrameView* SimFrameView;
-	FDrawContext& DrawContext;
+	UE::Insights::FDrawContext& DrawContext;
 	const FSimFrameViewDrawHelper& Helper;
 };
 
@@ -1035,7 +1036,7 @@ int32 SNPSimFrameView::OnPaint(const FPaintArgs& Args, const FGeometry& Allotted
 {
 	const bool bEnabled = ShouldBeEnabled(bParentEnabled);
 	const ESlateDrawEffect DrawEffects = bEnabled ? ESlateDrawEffect::None : ESlateDrawEffect::DisabledEffect;
-	FDrawContext DrawContext(AllottedGeometry, MyCullingRect, InWidgetStyle, DrawEffects, OutDrawElements, LayerId);
+	UE::Insights::FDrawContext DrawContext(AllottedGeometry, MyCullingRect, InWidgetStyle, DrawEffects, OutDrawElements, LayerId);
 
 	const TSharedRef<FSlateFontMeasure> FontMeasureService = FSlateApplication::Get().GetRenderer()->GetFontMeasureService();
 	FSlateFontInfo SummaryFont = FCoreStyle::GetDefaultFontStyle("Regular", 8);
@@ -1152,7 +1153,7 @@ int32 SNPSimFrameView::OnPaint(const FPaintArgs& Args, const FGeometry& Allotted
 	return SCompoundWidget::OnPaint(Args, AllottedGeometry, MyCullingRect, OutDrawElements, LayerId, InWidgetStyle, bParentEnabled && IsEnabled());
 }
 
-void SNPSimFrameView::DrawHorizontalAxisGrid(FDrawContext& DrawContext, const FSlateBrush* Brush, const FSlateFontInfo& Font) const
+void SNPSimFrameView::DrawHorizontalAxisGrid(UE::Insights::FDrawContext& DrawContext, const FSlateBrush* Brush, const FSlateFontInfo& Font) const
 {
 	const FNPAxisViewportInt32& ViewportX = Viewport.GetHorizontalAxisViewport();
 

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 using UnrealBuildTool;
 using System.IO;
@@ -22,6 +23,7 @@ public class UnrealEd : ModuleRules
 		PrivateIncludePathModuleNames.AddRange(
 			new string[]
 			{
+				"DistributedBuildInterface",
 				"StructViewer",
 				"MainFrame",
 				"TurnkeySupport",
@@ -79,6 +81,7 @@ public class UnrealEd : ModuleRules
 				"NavigationSystem",
 				"MeshDescription",
 				"StaticMeshDescription",
+				"SkeletalMeshDescription",
 				"MeshBuilder",
 				"MaterialShaderQualitySettings",
 				"EditorSubsystem",
@@ -99,6 +102,9 @@ public class UnrealEd : ModuleRules
 				"GameplayTasks",
 				"TargetPlatform",
 				"CommonMenuExtensions",
+				"InteractiveVisualizers",
+				"ModelessTools",
+				"ToolsetCore",
 			}
 		);
 
@@ -193,6 +199,7 @@ public class UnrealEd : ModuleRules
 				"UniversalObjectLocatorEditor",
 				"Renderer",
 				"AudioMixerCore",
+				"ViewportPanelStyle",
 			}
 		);
 
@@ -341,6 +348,7 @@ public class UnrealEd : ModuleRules
 
 			PrivateDependencyModuleNames.Add("WindowsPlatformFeatures");
 			PrivateDependencyModuleNames.Add("GameplayMediaEncoder");
+			PrivateDependencyModuleNames.Add("ASDCore");
 
 			AddEngineThirdPartyPrivateStaticDependencies(Target,
 				"UEOgg",

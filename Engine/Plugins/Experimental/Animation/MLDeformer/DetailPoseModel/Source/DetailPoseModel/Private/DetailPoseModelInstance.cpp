@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "DetailPoseModelInstance.h"
 #include "DetailPoseModel.h"
@@ -36,14 +37,19 @@ namespace
 		#endif
 	}
 
-	void CalculateDetailPoseDistances(const UDetailPoseModel* DetailPoseModel, const TConstArrayView<float> CurrentPoseValues, TArray<float>& OutDetailPoseDistances)
+	bool CalculateDetailPoseDistances(const UDetailPoseModel& DetailPoseModel, const TConstArrayView<float> CurrentPoseValues, TArray<float>& OutDetailPoseDistances)
 	{
-		const TArray<FDetailPoseModelDetailPose>& DetailPoses = DetailPoseModel->GetDetailPoses();
+		const TArray<FDetailPoseModelDetailPose>& DetailPoses = DetailPoseModel.GetDetailPoses();
 		for (int32 DetailPoseIndex = 0; DetailPoseIndex < DetailPoses.Num(); ++DetailPoseIndex)
 		{
 			const TConstArrayView<float> DetailPoseValues(DetailPoses[DetailPoseIndex].PoseValues);
+			if (DetailPoseValues.Num() != CurrentPoseValues.Num())
+			{
+				return false;
+			}
 			OutDetailPoseDistances[DetailPoseIndex] = CalculateDetailPoseDistance(DetailPoseValues, CurrentPoseValues);
 		}
+		return true;
 	}
 
 	void UpdateWeight(float& OutWeight, float& InOutPrevWeight, float TargetWeight, float BlendSpeed)
@@ -106,8 +112,7 @@ namespace
 	{
 		#if WITH_EDITOR
 			const UDetailPoseModelVizSettings* CastVizSettings = Cast<UDetailPoseModelVizSettings>(DetailPoseModel->GetVizSettings());
-			check(CastVizSettings);
-			const float DetailPoseWeight = CastVizSettings->GetDetailPoseWeight();
+			const float DetailPoseWeight = CastVizSettings ? CastVizSettings->GetDetailPoseWeight() : 1.0f;
 		#else
 			const float DetailPoseWeight = 1.0f;
 		#endif
@@ -129,7 +134,8 @@ void UDetailPoseModelInstance::Init(USkeletalMeshComponent* SkelMeshComponent)
 	Super::Init(SkelMeshComponent);
 
 	UDetailPoseModel* DetailPoseModel = Cast<UDetailPoseModel>(Model);
-	const int32 NumDetailPoses = DetailPoseModel->GetDetailPoses().Num();
+	const int32 NumDetailPoses = DetailPoseModel ? DetailPoseModel->GetDetailPoses().Num() : 0;
+	BestDetailPoseIndex = INDEX_NONE;
 
 	DetailPoseDistances.Reset();
 	DetailPoseDistances.SetNumZeroed(NumDetailPoses);
@@ -142,64 +148,70 @@ void UDetailPoseModelInstance::Execute(float ModelWeight)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(UDetailPoseModelInstance::Execute)
 	CSV_SCOPED_TIMING_STAT(MLDeformer, DetailPoseModelInstanceExecute);
-
+	BestDetailPoseIndex = INDEX_NONE;
 	if (!SkeletalMeshComponent)
 	{
 		return;
 	}
 
-	// Grab the weight data for this morph set.
-	// This could potentially fail if we are applying this deformer to the wrong skeletal mesh component.
+	// This can fail when applying the deformer to an incompatible skeletal mesh component.
 	const int32 LOD = SkeletalMeshComponent->GetPredictedLODLevel();
 	FExternalMorphSetWeights* WeightData = FindWeightData(LOD);
 	if (!WeightData)
 	{
 		return;
 	}
-
-	// Validate network output expectations.
-	UDetailPoseModel* DetailPoseModel = Cast<UDetailPoseModel>(Model);
-	UDetailPoseModelInputInfo* InputInfo = Cast<UDetailPoseModelInputInfo>(DetailPoseModel->GetInputInfo());
-	const int32 NumGlobalMorphs = InputInfo->GetNumGlobalMorphTargets();
-	UNeuralMorphNetwork* Network = DetailPoseModel->GetNeuralMorphNetwork();
-	const int32 NumNetworkOutputs = Network ? Network->GetNumMainOutputs() : 0;
-	if (!Network || Network->IsEmpty() || NumGlobalMorphs != NumNetworkOutputs || !NetworkInstance)
+	const auto ResetWeights = [this, WeightData]()
 	{
 		WeightData->ZeroWeights();
+		FMemory::Memzero(DetailPosePrevWeights.GetData(), DetailPosePrevWeights.Num() * sizeof(float));
+	};
+	UDetailPoseModel* DetailPoseModel = Cast<UDetailPoseModel>(Model);
+	if (!DetailPoseModel)
+	{
+		ResetWeights();
+		return;
+	}
+	const UDetailPoseModelInputInfo* InputInfo = Cast<UDetailPoseModelInputInfo>(DetailPoseModel->GetInputInfo());
+	const UNeuralMorphNetwork* Network = DetailPoseModel->GetNeuralMorphNetwork();
+	if (!InputInfo || !Network || Network->IsEmpty() || !NetworkInstance || NetworkInstance->GetOuter() != Network ||
+		Network->GetMode() != ENeuralMorphMode::Global || InputInfo->GetNumGlobalMorphTargets() != Network->GetNumMainOutputs() ||
+		NetworkInstance->GetOutputs().Num() != Network->GetNumOutputs() || NetworkInstance->GetInputs().Num() != Network->GetNumInputs())
+	{
+		ResetWeights();
+		return;
+	}
+	const int32 NumDetailPoses = DetailPoseModel->GetDetailPoses().Num();
+	if (int64(WeightData->Weights.Num()) != int64(Network->GetNumMainOutputs()) + 1 + NumDetailPoses)
+	{
+		ResetWeights();
+		return;
+	}
+	if (DetailPoseDistances.Num() != NumDetailPoses || DetailPosePrevWeights.Num() != NumDetailPoses)
+	{
+		DetailPoseDistances.SetNumUninitialized(NumDetailPoses);
+		DetailPosePrevWeights.Reset();
+		DetailPosePrevWeights.SetNumZeroed(NumDetailPoses);
+	}
+	const TConstArrayView<float> CurrentPoseValues = NetworkInstance->GetInputs();
+	if (!CalculateDetailPoseDistances(*DetailPoseModel, CurrentPoseValues, DetailPoseDistances))
+	{
+		ResetWeights();
 		return;
 	}
 
-	// Calculate the weights the morph targets that the neural network calculates.
-	// This excludes the weights of the detail poses. We have concatenated the weights of the detail poses after those weights.
 	Super::Execute(ModelWeight);
-
-	// Now that we updated the weights of the morph targets that we generated during training, we have to deal with the
-	// weights of our detail poses. We want to calculate those, but we have to do some sanity checks first, and if there is an invalid state.
-	// In case there is some issue with the trained model (like if it hasn't been trained), we already zeroed the weights of the 
-	// detail poses as well.
-
-	// Now that we know the internal state is valid and we have the weight data, let's calculate and set the weights for the detail poses.
-	const int32 NumDetailPoses = WeightData->Weights.Num() - Network->GetNumMainOutputs() - 1;
 	if (NumDetailPoses > 0)
 	{
-		// Calculate the distances from the current pose to each detail pose.
-		// We can use these distances to find the closest pose, so we know which detail pose to blend in.
-		const TConstArrayView<float> CurrentPoseValues = NetworkInstance->GetInputs();
-		CalculateDetailPoseDistances(DetailPoseModel, CurrentPoseValues, DetailPoseDistances);
-
 		#if WITH_EDITOR
-			// Find the detail pose index that has the smallest distance (to the current pose).
 			const float* MinDistancePtr = Algo::MinElement(DetailPoseDistances);
-			BestDetailPoseIndex = MinDistancePtr - DetailPoseDistances.GetData();			  
+			if (MinDistancePtr)
+			{
+				BestDetailPoseIndex = static_cast<int32>(MinDistancePtr - DetailPoseDistances.GetData());
+			}
 		#endif
-
-		// Now that we have calculated the distances, update the weights of each detail pose morph target.
-		// The weights of the detail poses are concatenated after the regular morph target weights.
-		// So we create an array view of just the detail pose weights here.
 		const float BlendSpeed = DetailPoseModel->GetBlendSpeed();
-		TArrayView<float> DetailPoseWeights(&WeightData->Weights[Network->GetNumMainOutputs() + 1], NumDetailPoses);	// +1 because of the first morph target being the vertex means and isn't part of the network outputs.
+		TArrayView<float> DetailPoseWeights(WeightData->Weights.GetData() + Network->GetNumMainOutputs() + 1, NumDetailPoses);
 		UpdateDetailPoseWeights(DetailPoseModel, DetailPoseWeights, DetailPoseDistances, DetailPosePrevWeights, BlendSpeed, ModelWeight);
 	}
 }
-
-

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "STmvMediaTranscodeList.h"
 
@@ -7,6 +8,7 @@
 #include "ScopedTransaction.h"
 #include "SlateOptMacros.h"
 #include "TmvMediaEditorLog.h"
+#include "TmvMediaEditorTranscodeUtils.h"
 #include "TmvMediaTranscodeListCommands.h"
 #include "TmvMediaTranscodeListHandle.h"
 #include "DragAndDrop/DecoratedDragDropOp.h"
@@ -408,6 +410,8 @@ const FName STmvMediaTranscodeJobListRow::ColumnName_Status = FName(TEXT("Status
 
 STmvMediaTranscodeList::~STmvMediaTranscodeList()
 {
+	UE::TmvMediaEditor::Transcode::OnNewJobRequested().RemoveAll(this);
+
 	if (ListHandle)
 	{
 		if (UTmvMediaTranscodeList* List = ListHandle->Get())
@@ -616,6 +620,8 @@ void STmvMediaTranscodeList::Construct(const FArguments& InArgs)
 			return JobListView ? JobListView->GetNumItemsSelected() : 0;
 		});
 		
+		UE::TmvMediaEditor::Transcode::OnNewJobRequested().AddSP(this, &STmvMediaTranscodeList::AddNewJob);
+
 		ListHandle->GetOnTranscodeListChanged().AddSPLambda(this, [this](UTmvMediaTranscodeList* InPreviousList, UTmvMediaTranscodeList* InNewList)
 		{
 			if (InPreviousList)
@@ -822,6 +828,44 @@ FReply STmvMediaTranscodeList::OnAddJob()
 		List->InsertItemAt(List->GetNumItems(), nullptr);
 	}
 	return FReply::Handled();
+}
+
+void STmvMediaTranscodeList::AddNewJob(const UE::TmvMediaEditor::Transcode::FSetupNewJob& InSetupJob)
+{
+	if (UTmvMediaTranscodeList* List = ListHandle ? ListHandle->Get() : nullptr)
+	{
+		FScopedTransaction Transaction(LOCTEXT("AddJobTransaction", "Add Job"));
+		List->Modify();
+
+		UE::TmvMediaEditor::TranscodeList::FAddedItemsScopedSelectionModifier SelectionModifier(ListHandle, JobListView);
+		const int32 NewItemIndex = List->GetNumItems();
+		List->InsertItemAt(NewItemIndex, nullptr);
+		if (FTmvMediaTranscodeListItem* NewItem = List->GetItemMutable(NewItemIndex))
+		{
+			InSetupJob(*NewItem, *List);
+
+			// Job names name the output asset: keep them unique.
+			auto IsNameTaken = [List, NewItemIndex](const FString& InName)
+			{
+				for (int32 ItemIndex = 0; ItemIndex < List->GetNumItems(); ++ItemIndex)
+				{
+					if (ItemIndex != NewItemIndex && List->GetItem(ItemIndex).Name == InName)
+					{
+						return true;
+					}
+				}
+				return false;
+			};
+			const FString BaseName = NewItem->Name;
+			for (int32 Suffix = 2; IsNameTaken(NewItem->Name); ++Suffix)
+			{
+				NewItem->Name = FString::Printf(TEXT("%s_%d"), *BaseName, Suffix);
+			}
+
+			// The views cached the item's defaults when it was added.
+			List->GetOnItemEvent().Broadcast(List, {ETmvMediaTranscodeListItemEventType::ItemsModified, {NewItemIndex}});
+		}
+	}
 }
 
 FReply STmvMediaTranscodeList::OnDuplicateSelectedJobs()

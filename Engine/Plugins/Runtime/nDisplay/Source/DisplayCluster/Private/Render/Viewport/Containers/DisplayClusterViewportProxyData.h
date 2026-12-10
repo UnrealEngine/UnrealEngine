@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -18,7 +19,6 @@ class FDisplayClusterViewportProxy;
 class FDisplayClusterViewport_Context;
 class IDisplayClusterRender_MeshComponent;
 class FDisplayClusterViewport_OpenColorIO;
-class FSceneViewStateReference;
 
 /**
  *  Container for data exchange game->render threads
@@ -60,7 +60,4 @@ public:
 
 	// Unified repository of viewport resources
 	FDisplayClusterViewportResources Resources;
-
-	// Used ViewStates
-	TArray<TSharedPtr<FSceneViewStateReference, ESPMode::ThreadSafe>> ViewStates;
 };

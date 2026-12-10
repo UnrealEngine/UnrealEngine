@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "MovieSceneAnimationMixerTrack.h"
 #include "MovieSceneAnimTransitionSectionBase.h"
@@ -15,11 +16,13 @@
 #include "MovieSceneAnimationTrackDecoration.h"
 #include "MovieSceneAnimationMixerLayer.h"
 #include "MovieScene.h"
+#include "MovieSceneAnimMixerModule.h"
 #include "MovieSceneAnimMixerMaskSection.h"
 #include "Decorations/IMovieSceneSectionProviderDecoration.h"
 #include "MovieSceneSequence.h"
 #include "MovieSceneTrack.h"
 #include "AnimMixerBakeEvaluation.h"
+#include "AnimMixerBakeSession.h"
 #include "Evaluation/MovieSceneSequenceTransform.h"
 #include "MovieSceneRootMotionSection.h"
 #include "Compilation/MovieSceneEvaluationTreePopulationRules.h"
@@ -43,6 +46,11 @@ namespace
 		}
 		return Sig;
 	}
+}
+
+const TArray<TObjectPtr<UMovieSceneAnimationMixerLayer>>& UMovieSceneAnimationMixerTrack::GetLayers() const
+{
+	return Layers;
 }
 
 bool FMovieSceneByteChannelDefaultOnly::SerializeFromMismatchedTag(const FPropertyTag& Tag, FStructuredArchive::FSlot Slot)
@@ -538,6 +546,11 @@ bool UMovieSceneAnimationMixerTrack::PopulateEvaluationTree(TMovieSceneEvaluatio
 
 	for (const UMovieSceneAnimationMixerLayer* Layer : GetLayers())
 	{
+		// Data saved before every index was guaranteed a layer can hold empty entries.
+		if (!Layer)
+		{
+			continue;
+		}
 		for (UObject* Decoration : Layer->GetActiveDecorations())
 		{
 			if (IMovieSceneSectionProviderDecoration* SectionProvider = Cast<IMovieSceneSectionProviderDecoration>(Decoration))
@@ -557,13 +570,10 @@ bool UMovieSceneAnimationMixerTrack::FixRowIndices()
 
 void UMovieSceneAnimationMixerTrack::RemoveSection(UMovieSceneSection& Section)
 {
-	Modify();
-
-	// Call OnSectionRemovedImpl FIRST so we can find and cascade-delete related transitions
-	// before the section is removed from our internal arrays
-	OnSectionRemovedImpl(&Section);
-
-	// Now call parent to actually remove the section
+	// Raw removal only. The public UMovieSceneTrack::RemoveSection wrapper invokes
+	// OnSectionRemovedImpl (layer cleanup, transition cascade, bone-match invalidation)
+	// exactly once. Callers must go through that wrapper (UMovieSceneTrack::RemoveSection
+	// or the FSectionParameter overload), never this virtual directly.
 	Super::RemoveSection(Section);
 }
 
@@ -637,7 +647,7 @@ void UMovieSceneAnimationMixerTrack::OnSectionRemovedImpl(UMovieSceneSection* Se
 		TArray<UMovieSceneAnimTransitionSectionBase*> RelatedTransitions = FindTransitionsForSection(Section);
 		for (UMovieSceneAnimTransitionSectionBase* Transition : RelatedTransitions)
 		{
-			RemoveSection(*Transition);
+			UMovieSceneTrack::RemoveSection(*Transition);
 		}
 
 		// Mark bone matches that referenced the removed section as invalid
@@ -859,8 +869,8 @@ UMovieSceneAnimTransitionSectionBase* UMovieSceneAnimationMixerTrack::CreateTran
 	// Initialize any default curves now that the range is set
 	TransitionSection->InitializeDefaultCurve();
 
-	// Add via FSectionParameter to ensure proper lifecycle hooks are called
-	UMovieSceneTrack::AddSection(FSectionParameter{*TransitionSection});
+	// Directly call implementation from UMovieSceneTrack to ensure proper lifecycle hooks are called
+	UMovieSceneTrack::AddSection(*TransitionSection);
 
 	return TransitionSection;
 }
@@ -974,7 +984,7 @@ bool UMovieSceneAnimationMixerTrack::UpdateTransitionsForRow(int32 RowIndex)
 	{
 		if (!Transition->UpdateBoundsFromSourceSections())
 		{
-			RemoveSection(*Transition);
+			UMovieSceneTrack::RemoveSection(*Transition);
 		}
 	}
 
@@ -1453,8 +1463,8 @@ UMovieSceneSection* UMovieSceneAnimationMixerTrack::AddNewAnimationOnRow(FFrameN
 	NewSection->SetRowIndex(RowIndex);
 	NewSection->Params.Animation = AnimSequence;
 
-	// Add via FSectionParameter to ensure proper lifecycle hooks are called
-	UMovieSceneTrack::AddSection(FSectionParameter{ *NewSection });
+	// Directly call implementation from UMovieSceneTrack to ensure proper lifecycle hooks are called
+	UMovieSceneTrack::AddSection(*NewSection);
 
 	return NewSection;
 }
@@ -1475,9 +1485,9 @@ void UMovieSceneAnimationMixerTrack::AddSectionWithAutoRow(UMovieSceneSection* S
 	// Assign next available row
 	Section->SetRowIndex(NextRowIndex);
 
-	// Add the section via FSectionParameter to ensure OnSectionAddedImpl is called,
+	// Directly call implementation from UMovieSceneTrack to ensure OnSectionAddedImpl is called,
 	// which assigns the section to a mixer layer so it appears in the UI.
-	UMovieSceneTrack::AddSection(FSectionParameter{*Section});
+	UMovieSceneTrack::AddSection(*Section);
 }
 
 int32 UMovieSceneAnimationMixerTrack::ComputeNextAvailableRowIndex() const
@@ -1519,6 +1529,126 @@ void UMovieSceneAnimationMixerTrack::RemoveChildTrack(UMovieSceneTrack* Track)
 			MovieScene->RemoveTrack(*Track);
 		}
 	}
+}
+
+UMovieSceneAnimationMixerLayer* UMovieSceneAnimationMixerTrack::FindLayerHoldingSection(const UMovieSceneSection& Section, int32 HintRowIndex) const
+{
+	UMovieSceneSection* const SectionPtr = const_cast<UMovieSceneSection*>(&Section);
+	if (Layers.IsValidIndex(HintRowIndex) && Layers[HintRowIndex] && Layers[HintRowIndex]->ContainsSection(SectionPtr))
+	{
+		return Layers[HintRowIndex];
+	}
+	for (UMovieSceneAnimationMixerLayer* Layer : Layers)
+	{
+		if (Layer && Layer->ContainsSection(SectionPtr))
+		{
+			return Layer;
+		}
+	}
+	return nullptr;
+}
+
+void UMovieSceneAnimationMixerTrack::OnSectionRowChanged(UMovieSceneSection& Section, int32 OldRowIndex)
+{
+	const int32 RowIndex = Section.GetRowIndex();
+
+	// A decoration section, such as a mask, stays on the row of the layer its decoration belongs to.
+	if (!AnimationSections.Contains(&Section))
+	{
+		const UMovieSceneAnimationMixerLayer* OwnerLayer = Section.GetTypedOuter<UMovieSceneAnimationMixerLayer>();
+		const int32 OwnerRowIndex = OwnerLayer ? Layers.IndexOfByKey(OwnerLayer) : INDEX_NONE;
+		if (OwnerRowIndex != INDEX_NONE && OwnerRowIndex != RowIndex)
+		{
+			UE_LOGF(LogMovieSceneAnimMixer, Warning, "Animation mixer section %ls follows its decoration and stays on layer %d instead of moving to row %d",
+				*Section.GetName(), OwnerRowIndex, RowIndex);
+			Section.SetRowIndex(OwnerRowIndex);
+		}
+		return;
+	}
+
+	UMovieSceneAnimationMixerLayer* SourceLayer = FindLayerHoldingSection(Section, OldRowIndex);
+	const int32 SourceRowIndex = SourceLayer ? Layers.IndexOfByKey(SourceLayer) : INDEX_NONE;
+	if (SourceRowIndex == RowIndex)
+	{
+		return;
+	}
+
+	// A transition blends the two sections on its own row, so it can only go to the row they are on.
+	const UMovieSceneAnimTransitionSectionBase* Transition = Cast<UMovieSceneAnimTransitionSectionBase>(&Section);
+	const bool bTransitionLeavesItsSections = Transition && Transition->FromSection && Transition->FromSection->GetRowIndex() != RowIndex;
+
+	const UMovieSceneAnimationMixerLayer* TargetLayer = GetLayer(RowIndex);
+	if (bTransitionLeavesItsSections || RowIndex < 0 || RowIndex > Layers.Num() || (TargetLayer && TargetLayer->HasChildTrack()))
+	{
+		const int32 RestoreRowIndex = SourceRowIndex != INDEX_NONE ? SourceRowIndex : OldRowIndex;
+		UE_LOGF(LogMovieSceneAnimMixer, Warning, "Animation mixer section %ls cannot move to row %d; it stays on row %d",
+			*Section.GetName(), RowIndex, RestoreRowIndex);
+		Section.SetRowIndex(RestoreRowIndex);
+		return;
+	}
+
+	Modify();
+	TSet<int32> ChangedRows = { RowIndex };
+	if (SourceLayer)
+	{
+		SourceLayer->RemoveSection(&Section);
+		ChangedRows.Add(SourceRowIndex);
+	}
+	GetOrCreateLayer(RowIndex)->AddSection(&Section);
+
+	if (SectionRowChangeDepth > 0)
+	{
+		RowsWithDeferredTransitions.Append(ChangedRows);
+	}
+	else
+	{
+		UpdateTransitionsForRows(ChangedRows);
+	}
+	InvalidateAccumulatedOffsetCache();
+}
+
+void UMovieSceneAnimationMixerTrack::BeginSectionRowChanges()
+{
+	++SectionRowChangeDepth;
+}
+
+void UMovieSceneAnimationMixerTrack::EndSectionRowChanges()
+{
+	if (!ensure(SectionRowChangeDepth > 0))
+	{
+		return;
+	}
+	if (SectionRowChangeDepth > 1)
+	{
+		--SectionRowChangeDepth;
+		return;
+	}
+
+	// While the change is still open, a transition whose two sections now share a row it is not on moves to them.
+	TArray<UMovieSceneAnimTransitionSectionBase*> Transitions;
+	for (UMovieSceneSection* Section : AnimationSections)
+	{
+		if (UMovieSceneAnimTransitionSectionBase* Transition = Cast<UMovieSceneAnimTransitionSectionBase>(Section))
+		{
+			Transitions.Add(Transition);
+		}
+	}
+	for (UMovieSceneAnimTransitionSectionBase* Transition : Transitions)
+	{
+		if (Transition->FromSection && Transition->ToSection
+			&& Transition->FromSection->GetRowIndex() == Transition->ToSection->GetRowIndex()
+			&& Transition->FromSection->GetRowIndex() != Transition->GetRowIndex())
+		{
+			Transition->Modify();
+			Transition->SetRowIndex(Transition->FromSection->GetRowIndex());
+		}
+	}
+
+	--SectionRowChangeDepth;
+	const TSet<int32> RowIndices = MoveTemp(RowsWithDeferredTransitions);
+	RowsWithDeferredTransitions.Reset();
+	UpdateTransitionsForRows(RowIndices);
+	InvalidateAccumulatedOffsetCache();
 }
 
 void UMovieSceneAnimationMixerTrack::OnRemovedFromMovieSceneImpl()
@@ -1584,32 +1714,26 @@ void UMovieSceneAnimationMixerTrack::SetChildTrackRow(UMovieSceneTrack* Track, i
 
 UMovieSceneAnimationMixerLayer* UMovieSceneAnimationMixerTrack::GetOrCreateLayer(int32 RowIndex)
 {
-	// Find existing layer at this row index
-	for (UMovieSceneAnimationMixerLayer* Layer : Layers)
+	if (RowIndex < 0)
 	{
-		if (Layer)
-		{
-			int32 LayerIndex = Layers.IndexOfByKey(Layer);
-			if (LayerIndex == RowIndex)
-			{
-				return Layer;
-			}
-		}
+		return nullptr;
+	}
+	if (UMovieSceneAnimationMixerLayer* ExistingLayer = GetLayer(RowIndex))
+	{
+		return ExistingLayer;
 	}
 
-	// Create new layer
+	// Every index holds a layer, so a row past the last layer gets empty layers before it.
 	Modify();
-	UMovieSceneAnimationMixerLayer* NewLayer = NewObject<UMovieSceneAnimationMixerLayer>(this, NAME_None, RF_Transactional);
-
-	// Insert at correct position to keep array sorted by row index
-	if (RowIndex >= Layers.Num())
+	while (Layers.Num() <= RowIndex)
 	{
-		// Expand array if needed
-		Layers.SetNum(RowIndex + 1);
+		Layers.Add(NewObject<UMovieSceneAnimationMixerLayer>(this, NAME_None, RF_Transactional));
 	}
-
-	Layers[RowIndex] = NewLayer;
-	return NewLayer;
+	if (!Layers[RowIndex])
+	{
+		Layers[RowIndex] = NewObject<UMovieSceneAnimationMixerLayer>(this, NAME_None, RF_Transactional);
+	}
+	return Layers[RowIndex];
 }
 
 UMovieSceneAnimationMixerLayer* UMovieSceneAnimationMixerTrack::GetLayer(int32 RowIndex) const
@@ -1649,17 +1773,34 @@ UMovieSceneAnimationMixerLayer* UMovieSceneAnimationMixerTrack::GetLayerForChild
 
 UMovieSceneAnimationMixerLayer* UMovieSceneAnimationMixerTrack::InsertLayer(int32 InsertIndex)
 {
-	// Clamp insert index to valid range
 	InsertIndex = FMath::Clamp(InsertIndex, 0, Layers.Num());
 
-	// Create the new layer
 	UMovieSceneAnimationMixerLayer* NewLayer = NewObject<UMovieSceneAnimationMixerLayer>(this, NAME_None, RF_Transactional);
+	TArray<TObjectPtr<UMovieSceneAnimationMixerLayer>> NewLayers = Layers;
+	NewLayers.Insert(NewLayer, InsertIndex);
 
-	// Insert at the specified position
-	Layers.Insert(NewLayer, InsertIndex);
+	TMap<int32, int32> NewToOldRowIndices;
+	for (int32 NewIndex = 0; NewIndex < NewLayers.Num(); ++NewIndex)
+	{
+		NewToOldRowIndices.Add(NewIndex, NewIndex < InsertIndex ? NewIndex : (NewIndex == InsertIndex ? INDEX_NONE : NewIndex - 1));
+	}
 
-	// Update row indices for all layers from InsertIndex onwards
-	for (int32 LayerIndex = InsertIndex; LayerIndex < Layers.Num(); ++LayerIndex)
+	ApplyLayerOrder(MoveTemp(NewLayers), NewToOldRowIndices);
+	return NewLayer;
+}
+
+void UMovieSceneAnimationMixerTrack::RefreshLayerRowIndices(int32 StartIndex)
+{
+	auto SetRow = [](UMovieSceneSection* Section, int32 RowIndex)
+	{
+		if (Section && Section->GetRowIndex() != RowIndex)
+		{
+			Section->Modify();
+			Section->SetRowIndex(RowIndex);
+		}
+	};
+
+	for (int32 LayerIndex = StartIndex; LayerIndex < Layers.Num(); ++LayerIndex)
 	{
 		UMovieSceneAnimationMixerLayer* Layer = Layers[LayerIndex];
 		if (!Layer)
@@ -1667,34 +1808,23 @@ UMovieSceneAnimationMixerLayer* UMovieSceneAnimationMixerTrack::InsertLayer(int3
 			continue;
 		}
 
-		// Update sections in this layer
 		for (UMovieSceneSection* Section : Layer->GetSections())
 		{
-			if (Section)
-			{
-				Section->Modify();
-				Section->SetRowIndex(LayerIndex);
-			}
+			SetRow(Section, LayerIndex);
 		}
 
-		// Update decoration section row indices to match the layer so
-		// per-row mute/disable applies correctly after reordering.
-		for (UObject* Decoration : Layer->GetDecorations())
-		{
-			if (IMovieSceneSectionProviderDecoration* SectionProvider = Cast<IMovieSceneSectionProviderDecoration>(Decoration))
+		// Decoration sections take the layer's row too, so per-row mute and deactivation apply to them.
+		Layer->ForEachObjectDecoration([&SetRow, LayerIndex](UObject* const Decoration)
 			{
-				for (UMovieSceneSection* DecSection : SectionProvider->GetSections())
+				if (IMovieSceneSectionProviderDecoration* SectionProvider = Cast<IMovieSceneSectionProviderDecoration>(Decoration))
 				{
-					if (DecSection)
+					for (UMovieSceneSection* DecorationSection : SectionProvider->GetSections())
 					{
-						DecSection->Modify();
-						DecSection->SetRowIndex(LayerIndex);
+						SetRow(DecorationSection, LayerIndex);
 					}
 				}
-			}
-		}
+			});
 
-		// Update child track row index if this layer has one
 		if (UMovieSceneTrack* ChildTrack = Layer->GetChildTrack())
 		{
 			if (int32* TrackRowIndex = ChildTracks.Find(ChildTrack))
@@ -1703,8 +1833,90 @@ UMovieSceneAnimationMixerLayer* UMovieSceneAnimationMixerTrack::InsertLayer(int3
 			}
 		}
 	}
+}
 
-	return NewLayer;
+void UMovieSceneAnimationMixerTrack::ApplyLayerOrder(TArray<TObjectPtr<UMovieSceneAnimationMixerLayer>>&& NewLayers, const TMap<int32, int32>& NewToOldRowIndices)
+{
+	Modify();
+	Layers = MoveTemp(NewLayers);
+	RefreshLayerRowIndices(0);
+	OnRowIndicesChanged(NewToOldRowIndices);
+	InvalidateAccumulatedOffsetCache();
+}
+
+bool UMovieSceneAnimationMixerTrack::RemoveLayer(int32 LayerIndex)
+{
+	if (!Layers.IsValidIndex(LayerIndex))
+	{
+		return false;
+	}
+
+	Modify();
+
+	if (UMovieSceneAnimationMixerLayer* Layer = Layers[LayerIndex])
+	{
+		if (UMovieSceneTrack* ChildTrack = Layer->GetChildTrack())
+		{
+			RemoveChildTrack(ChildTrack);
+		}
+
+		// The public section removal cleans the layer up and cascades to transitions, so work from a copy and skip
+		// sections a cascade has already taken out.
+		TArray<TObjectPtr<UMovieSceneSection>> SectionsToRemove = Layer->GetSections();
+		for (UMovieSceneSection* Section : SectionsToRemove)
+		{
+			if (Section && GetAllSections().Contains(Section))
+			{
+				UMovieSceneTrack::RemoveSection(*Section);
+			}
+		}
+	}
+
+	TArray<TObjectPtr<UMovieSceneAnimationMixerLayer>> NewLayers = Layers;
+	NewLayers.RemoveAt(LayerIndex);
+
+	// The removed layer's row state goes with it, and the last row, which no layer has any more, is left clear.
+	TMap<int32, int32> NewToOldRowIndices;
+	for (int32 NewIndex = 0; NewIndex < NewLayers.Num(); ++NewIndex)
+	{
+		NewToOldRowIndices.Add(NewIndex, NewIndex < LayerIndex ? NewIndex : NewIndex + 1);
+	}
+	NewToOldRowIndices.Add(NewLayers.Num(), INDEX_NONE);
+
+	ApplyLayerOrder(MoveTemp(NewLayers), NewToOldRowIndices);
+	return true;
+}
+
+bool UMovieSceneAnimationMixerTrack::MoveLayer(int32 FromIndex, int32 ToIndex)
+{
+	if (!Layers.IsValidIndex(FromIndex) || !Layers.IsValidIndex(ToIndex) || FromIndex == ToIndex)
+	{
+		return false;
+	}
+
+	TArray<TObjectPtr<UMovieSceneAnimationMixerLayer>> NewLayers = Layers;
+	TObjectPtr<UMovieSceneAnimationMixerLayer> MovedLayer = NewLayers[FromIndex];
+	NewLayers.RemoveAt(FromIndex);
+	NewLayers.Insert(MovedLayer, ToIndex);
+
+	// Applying the same move to the identity mapping gives the old row now at each new row.
+	TArray<int32> OldIndices;
+	OldIndices.SetNum(NewLayers.Num());
+	for (int32 Index = 0; Index < OldIndices.Num(); ++Index)
+	{
+		OldIndices[Index] = Index;
+	}
+	OldIndices.RemoveAt(FromIndex);
+	OldIndices.Insert(FromIndex, ToIndex);
+
+	TMap<int32, int32> NewToOldRowIndices;
+	for (int32 NewIndex = 0; NewIndex < OldIndices.Num(); ++NewIndex)
+	{
+		NewToOldRowIndices.Add(NewIndex, OldIndices[NewIndex]);
+	}
+
+	ApplyLayerOrder(MoveTemp(NewLayers), NewToOldRowIndices);
+	return true;
 }
 
 void UMovieSceneAnimationMixerTrack::InvalidateAccumulatedOffsetCache()
@@ -1734,7 +1946,7 @@ bool UMovieSceneAnimationMixerTrack::HasDirtyAccumulatedOffsetCache() const
 
 void UMovieSceneAnimationMixerTrack::RebuildDirtyAccumulatedOffsetCache(
 	UMovieSceneEntitySystemLinker* Linker,
-	UE::MovieScene::FInstanceHandle InstanceHandle)
+	const UE::MovieScene::AnimMixerBakeEvaluation::FBakeSequenceRef& SequenceRef)
 {
 	if (UMovieSceneRootMotionTargetDecoration* Decoration = FindDecoration<UMovieSceneRootMotionTargetDecoration>())
 	{
@@ -1746,6 +1958,10 @@ void UMovieSceneAnimationMixerTrack::RebuildDirtyAccumulatedOffsetCache(
 			}
 
 			RootMotionSection->bAccumulatedOffsetCacheDirty = false;
+
+			using namespace UE::MovieScene::AnimMixerBakeEvaluation;
+
+			FBakeSession Session(Linker, SequenceRef, this);
 
 			// Bake each qualifying section's raw anim-space root at its start;
 			// the runtime conversion rebases per-frame motion relative to it.
@@ -1781,15 +1997,19 @@ void UMovieSceneAnimationMixerTrack::RebuildDirtyAccumulatedOffsetCache(
 					continue;
 				}
 
-				FFrameTime SectionStart(Section->GetInclusiveStartFrame());
+				const FFrameTime SectionStart(Section->GetInclusiveStartFrame());
 
-				using namespace UE::MovieScene::AnimMixerBakeEvaluation;
 				FBakeFilter Filter;
 				Filter.IncludeOnlySections.Add(FObjectKey(Section));
 				Filter.bSkipRootMotionConversion = true;
 
-				FBakeResult Result = EvaluateAtTime(
-					Linker, InstanceHandle, this, SectionStart, Filter);
+				// Without a usable pose there is nothing to anchor to, and an identity seed would send
+				// every later delta down the non-accumulating path.
+				FBakeResult Result = Session.EvaluateAtFirstPlayedTime(SectionStart, Filter);
+				if (!Result.IsValid())
+				{
+					continue;
+				}
 
 				Settings->InitialRootTransform = Result.RootMotionTransform;
 
@@ -1800,22 +2020,19 @@ void UMovieSceneAnimationMixerTrack::RebuildDirtyAccumulatedOffsetCache(
 				{
 					const FFrameRate TickResolution = GetTypedOuter<UMovieScene>()->GetTickResolution();
 					TOptional<FFrameTime> FirstLoopBoundary = Settings->GetFirstLoopBoundary(TickResolution);
-					if (FirstLoopBoundary.IsSet())
-					{
-						FBakeResult LoopResult = EvaluateAtTime(
-							Linker, InstanceHandle, this, FirstLoopBoundary.GetValue(), Filter);
-						Settings->LoopStartRootTransform = LoopResult.RootMotionTransform;
-					}
-					else
-					{
-						Settings->LoopStartRootTransform = Result.RootMotionTransform;
-					}
+					FBakeResult LoopResult = FirstLoopBoundary.IsSet()
+						? Session.EvaluateAtTime(FirstLoopBoundary.GetValue(), Filter)
+						: FBakeResult();
+
+					Settings->LoopStartRootTransform = LoopResult.IsValid()
+						? LoopResult.RootMotionTransform
+						: Result.RootMotionTransform;
 				}
 
 				Settings->bInitialRootTransformValid = true;
 			}
 
-			RootMotionSection->RebuildAccumulatedOffsetCache(Linker, InstanceHandle, this);
+			RootMotionSection->RebuildAccumulatedOffsetCache(Session, this);
 
 			// Remember the state this rebuild ran against, for the signature check.
 			RootMotionSection->CacheBuiltEvalDisabledSig = ComputeEvalDisabledSig(this);

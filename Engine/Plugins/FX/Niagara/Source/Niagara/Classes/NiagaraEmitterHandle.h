@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -8,11 +9,12 @@
 #include "NiagaraEmitterHandle.generated.h"
 
 struct FNiagaraPlatformSet;
+class ITargetPlatform;
 class UNiagaraEmitterBase;
 class UNiagaraSystem;
 class UNiagaraStatelessEmitter;
 
-UENUM()
+UENUM(meta = (PythonType))
 enum class ENiagaraEmitterMode : uint8
 {
 	Standard,
@@ -68,6 +70,9 @@ public:
 	NIAGARA_API bool IsAllowedByScalability() const;
 
 #if WITH_EDITORONLY_DATA
+	/** Returns true if this emitter should be included in a compile for the provided (optional) target platform. */
+	NIAGARA_API bool IsEnabledForTargetPlatform(const ITargetPlatform* TargetPlatform) const;
+
 	/** Test to see if the emitter is enabled on the provided quality level or not. */
 	NIAGARA_API bool IsEnabledOnEffectQualityLevel(int32 QualityLevel) const;
 
@@ -127,7 +132,7 @@ public:
 
 private:
 	/** The display name for this emitter in the System. */
-	UPROPERTY()
+	UPROPERTY(meta = (PythonReadOnly))
 	FName Name;
 	
 	/** The id of this emitter handle. */
@@ -140,10 +145,10 @@ private:
 	FName IdName;
 
 	/** Whether or not this emitter is enabled within the System.  Disabled emitters aren't simulated. */
-	UPROPERTY()
+	UPROPERTY(meta = (PythonReadOnly))
 	bool bIsEnabled;
 
-	UPROPERTY()
+	UPROPERTY(meta = (PythonReadOnly))
 	ENiagaraEmitterMode EmitterMode = ENiagaraEmitterMode::Standard;
 
 #if WITH_EDITORONLY_DATA
@@ -170,7 +175,7 @@ private:
 	FVersionedNiagaraEmitter VersionedInstance;
 
 	//-TODO:Stateless: Should we return a bass class here / have a factory method to generate the runtime instance?
-	UPROPERTY()
+	UPROPERTY(meta = (PythonReadOnly))
 	TObjectPtr<UNiagaraStatelessEmitter> StatelessEmitter = nullptr;
 	//-TODO:Stateless: Should we return a bass class here / have a factory method to generate the runtime instance?
 

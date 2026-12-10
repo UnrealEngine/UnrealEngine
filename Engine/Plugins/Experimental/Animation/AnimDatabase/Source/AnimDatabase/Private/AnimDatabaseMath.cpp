@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "AnimDatabaseMath.h"
 
@@ -4257,6 +4258,18 @@ namespace UE::AnimDatabase::Math
 		for (int32 Idx : Indices)
 		{
 			if (Idx == INDEX_NONE)
+			{
+				return true;
+			}
+		}
+		return false;
+	}
+
+	bool AnyBoneIndicesInvalid(const UE::Learning::FIndexSet Indices, const int32 BoneNum)
+	{
+		for (int32 Idx : Indices)
+		{
+			if (Idx < 0 || Idx >= BoneNum)
 			{
 				return true;
 			}

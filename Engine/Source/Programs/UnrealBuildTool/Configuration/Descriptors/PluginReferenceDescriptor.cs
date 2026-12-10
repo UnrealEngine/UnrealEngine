@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 using System;
 using System.Diagnostics;
@@ -28,6 +29,15 @@ namespace UnrealBuildTool
 		/// Whether this plugin is optional, and the game should silently ignore it not being present
 		/// </summary>
 		public bool bOptional;
+
+		/// <summary>
+		/// UE6's names for bEnabled and bOptional (UE6 dropped the b prefix; properties since UE6 59670063), so rules files written
+		/// against UE6 (UnrealConsole.Target.cs) compile here (UE 5.9)
+		/// </summary>
+		public bool Enabled { get => bEnabled; set => bEnabled = value; }
+
+		/// <inheritdoc cref="Enabled"/>
+		public bool Optional { get => bOptional; set => bOptional = value; }
 
 		/// <summary>
 		/// Whether this plugin should be activated, if it is a Game Feature Plugin

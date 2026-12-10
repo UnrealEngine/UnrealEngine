@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "ASDD3D12Utils.h"
 #include "ASDToolCommands.h"
@@ -110,7 +111,7 @@ bool BuildGraphicsPipelineStateStream(
 	const FD3D12GraphicsPSOState& State,
 	const void* SerializedRootSigData,
 	SIZE_T SerializedRootSigSize,
-	const TArray<uint8> StageDXBC[SF_NumGraphicsFrequencies],
+	const TArrayView<const uint8> StageDXBC[SF_NumGraphicsFrequencies],
 	TArray<uint8>& OutStreamBuffer)
 {
 	OutStreamBuffer.Reset();
@@ -132,7 +133,7 @@ bool BuildGraphicsPipelineStateStream(
 	}
 
 	// ---- Shader bytecodes (only non-empty stages) ----
-	auto AppendShaderStage = [&]<typename SubobjectType>(const TArray<uint8>& DXBC)
+	auto AppendShaderStage = [&]<typename SubobjectType>(TArrayView<const uint8> DXBC)
 	{
 		if (!DXBC.IsEmpty())
 		{
@@ -171,6 +172,31 @@ bool BuildGraphicsPipelineStateStream(
 
 	return true;
 }
+
+//--------------------------------------------------------------------------------------------------
+// BuildComputePipelineStateStream
+//--------------------------------------------------------------------------------------------------
+
+void BuildComputePipelineStateStream(
+	const void* SerializedRootSigData,
+	SIZE_T SerializedRootSigSize,
+	TConstArrayView<uint8> CSDXBC,
+	TArray<uint8>& OutStreamBuffer)
+{
+	OutStreamBuffer.Reset();
+
+	if (SerializedRootSigData && SerializedRootSigSize > 0)
+	{
+		CD3DX12_PIPELINE_STATE_STREAM_SERIALIZED_ROOT_SIGNATURE Sub;
+		Sub = CD3DX12_SERIALIZED_ROOT_SIGNATURE_DESC(SerializedRootSigData, SerializedRootSigSize);
+		AppendSubobject(OutStreamBuffer, Sub);
+	}
+
+	CD3DX12_PIPELINE_STATE_STREAM_CS CSSub;
+	CSSub = D3D12_SHADER_BYTECODE{ CSDXBC.GetData(), (SIZE_T)CSDXBC.Num() };
+	AppendSubobject(OutStreamBuffer, CSSub);
+}
+
 
 //--------------------------------------------------------------------------------------------------
 // ForEachPSOSubobject
@@ -626,8 +652,8 @@ bool FPSODebugCompiler::Compile(const TArray<uint8>& StreamBuffer, const FString
 		FlushInfoQueue(Label);
 		return true;
 	}
-
-	UE_LOG(LogASDTool, Error, TEXT("FPSODebugCompiler::Compile [%s]: CreatePipelineState FAILED hr=0x%08X"), *Label, hr);
+	// HRESULT is reported by the caller; the validation layer messages drained by FlushInfoQueue
+	// carry the actual diagnostic detail.
 	FlushInfoQueue(Label);
 	return false;
 }

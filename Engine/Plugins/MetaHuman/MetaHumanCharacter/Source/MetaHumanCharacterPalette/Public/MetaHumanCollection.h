@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -11,6 +12,7 @@
 
 class UMetaHumanCollectionPipeline;
 class UMetaHumanCollectionEditorPipeline;
+class UMetaHumanInstance;
 
 #if WITH_EDITORONLY_DATA
 UENUM()
@@ -77,6 +79,16 @@ public:
 	
 	UMetaHumanCollection();
 
+#if WITH_EDITOR
+	/** The default Instance used for preview. Use the Collection's editing session to change it. */
+	UFUNCTION(meta = (PythonCallable, ScriptName = "GetDefaultInstance"))
+	UMetaHumanInstance* K2_GetDefaultInstance() const;
+
+	/** Returns true if the Collection currently has valid built data. */
+	UFUNCTION(meta = (PythonCallable))
+	bool IsBuilt() const;
+#endif // WITH_EDITOR
+
 	// Collections should not be created or modified outside the editor
 #if WITH_EDITOR
 	DECLARE_MULTICAST_DELEGATE(FOnCollectionBuilt);
@@ -108,6 +120,19 @@ public:
 
 	/** Clear any built data in this Collection, resetting it to an unbuilt state */
 	void ClearBuiltData();
+
+	/**
+	 * Call after an Undo/Redo that changed this Collection's build-affecting authoring.
+	 *
+	 * Built data is never recorded in transactions, so the restored authoring no longer matches
+	 * it. The Undo dirties the build state just as an edit would.
+	 */
+	void ReconcileAuthoringUndo();
+	/** Call after an Undo/Redo that changed only the Default Instance. Keeps the built data. */
+	void ReconcileDefaultInstanceUndo();
+
+	/** Settings that may be edited directly without changing committed authoring contents. */
+	static bool IsDirectCollectionSetting(const FProperty* Property);
 
 	/** Regenerates the BuildCacheGuid, invalidating any cached build results for this Collection. */
 	void RefreshBuildCacheGuid();
@@ -143,6 +168,16 @@ public:
 	 */
 	void SetPipelineFromClass(TSubclassOf<UMetaHumanCollectionPipeline> InPipelineClass);
 
+	/**
+	 * If this Collection is transactional, makes the authoring objects it owns transactional too,
+	 * so that edits to them can be undone: the Default Instance, the Pipeline and its editor
+	 * pipeline, and internal Wardrobe Items and their pipelines.
+	 *
+	 * Called automatically when the Pipeline or items change and on load. Call it after making
+	 * an existing Collection transactional.
+	 */
+	void MarkAuthoringObjectsTransactional();
+
 	/** Convenience function to access the editor pipeline */
 	const UMetaHumanCollectionEditorPipeline* GetEditorPipeline() const;
 		
@@ -166,9 +201,18 @@ public:
 	/**
 	 * The Pipeline targeted by this Collection. 
 	 * 
-	 * May be null if the user hasn't set a pipeline yet.
+	 * May be null if the user hasn't set a pipeline yet. Use an editing session to change it.
 	 */
+	UFUNCTION(meta = (PythonCallable, ScriptName = "GetPipeline"))
 	UMetaHumanCollectionPipeline* GetMutablePipeline();
+
+	/**
+	 * Marks this Collection as an editing session's staged copy, which script and Blueprint
+	 * mutators refuse to edit directly. Set by the session that owns the copy.
+	 */
+	void MarkAsSessionStagingCopy();
+
+	bool IsSessionStagingCopy() const;
 #endif
 	
 	/**
@@ -187,6 +231,7 @@ public:
 	const FMetaHumanCollectionBuiltData& GetBuiltData(EMetaHumanCharacterPaletteBuildQuality InQuality) const;
 
 	/** Note that in any cooked Collection, Quality will always be Production. */
+	UFUNCTION(meta = (PythonCallable))
 	EMetaHumanCharacterPaletteBuildQuality GetQuality() const;
 	
 #if WITH_EDITOR
@@ -201,9 +246,21 @@ public:
 
 	// Begin UObject interface
 	virtual void PostInitProperties() override;
+	virtual void PostLoad() override;
 	virtual void PreSave(FObjectPreSaveContext ObjectSaveContext) override;
 	virtual void PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent) override;
+	virtual bool CanEditChange(const FProperty* InProperty) const override;
 	// End UObject interface
+
+	/**
+	 * Whether the given object is part of this Collection's committed authoring state, which is edited only through an
+	 * editing session. Only Collection assets have one: a Collection owned by another asset, such as a MetaHuman
+	 * Character's, is edited directly, and a session's staged copy isn't an asset.
+	 */
+	bool IsCommittedAuthoringObject(const UObject* Object) const;
+
+	/** Whether the given object belongs to the committed authoring state of the Collection that contains it. */
+	static bool IsInCommittedCollection(const UObject* Object);
 #endif // WITH_EDITOR
 
 	/**
@@ -246,8 +303,11 @@ public:
 	 * In theory Collections should be safe to all use the same DDC keys, but if the cached data
 	 * needs to be rebuilt for any reason, this setup allows a Collection to rebuild only its own
 	 * cache by regenerating this GUID.
+	 *
+	 * Not transacted: clearing the cache isn't an edit, so undoing an earlier edit mustn't bring
+	 * back the old GUID.
 	 */
-	UPROPERTY()
+	UPROPERTY(NonTransactional)
 	FGuid BuildCacheGuid;
 
 	/** If true, this Collection's preview counterpart will be built automatically whenever an edit is made to it in the Collection editor */
@@ -282,6 +342,23 @@ protected:
 #endif // WITH_EDITOR
 
 private:
+#if WITH_EDITOR
+	/** Shared with successful Build: invalidate all loaded Instances that observe this Collection. */
+	void InvalidateObservedInstanceAssemblyOutputs();
+
+	/** Returns the subobjects of this Collection referenced by the current built data. */
+	TSet<UObject*> CollectBuiltDataSubobjects() const;
+
+	/**
+	 * Marks the given objects transient and non-standalone, so they won't be saved, unless they're
+	 * still referenced from this Collection.
+	 *
+	 * Only ever pass build output. Authoring objects such as the Wardrobe Items of removed items
+	 * must be left alone, because an Undo can reference them again.
+	 */
+	void ReleaseUnreferencedBuildOutput(const TSet<UObject*>& BuildOutputObjects);
+#endif // WITH_EDITOR
+
 	// IMPORTANT: If you're adding a new property that would be considered contents, you *must* update CopyContentsFrom to handle it
 
 #if WITH_EDITOR
@@ -301,6 +378,9 @@ private:
 #if WITH_EDITORONLY_DATA
 	UPROPERTY(BlueprintReadOnly, Category = "Character", meta = (AllowPrivateAccess))
 	TObjectPtr<UMetaHumanInstance> DefaultInstance;
+
+	// Not a property, so it isn't serialized, duplicated, copied or transacted
+	bool bIsSessionStagingCopy = false;
 #endif // WITH_EDITORONLY_DATA
 
 	/** 
@@ -309,10 +389,13 @@ private:
 	 *
 	 * This is because built data is defined by the pipeline and can't be guaranteed to be 
 	 * duplicated correctly.
+	 *
+	 * They must also be marked NonTransactional. Built data can be very large, so it must never be
+	 * serialized into the undo buffer. An Undo that affects the build clears it instead.
 	 */ 
 
 	/** The data produced by the Collection Pipeline during the last successful call to Build. */
-	UPROPERTY(DuplicateTransient)
+	UPROPERTY(DuplicateTransient, NonTransactional)
 	FMetaHumanCollectionBuiltData BuiltData;
 
 	/** 
@@ -326,6 +409,6 @@ private:
 	EMetaHumanCharacterPaletteBuildQuality Quality = EMetaHumanCharacterPaletteBuildQuality::Production;
 
 	/** True if the assets in this Collection have been unpacked and are in their own packages. */
-	UPROPERTY(DuplicateTransient)
+	UPROPERTY(DuplicateTransient, NonTransactional)
 	bool bIsUnpacked;
 };

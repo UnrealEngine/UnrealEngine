@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 
@@ -72,6 +73,7 @@
 #include "VerseVM/VVMValue.h"
 #include "VerseVM/VVMValuePrinting.h"
 #include "VerseVM/VVMVerse.h"
+#include "VerseVM/VVMVerseModuleClass.h"
 
 #include <cstdio>
 
@@ -544,6 +546,37 @@ class AUTORTFM_DISABLE FInterpreter
 	static VValue GetOperand(const TWriteBarrier<VValue>& Value)
 	{
 		return GetOperand(Value.Get());
+	}
+
+	V_FORCEINLINE VValue GetOperandIfConcrete(FValueOperand Operand)
+	{
+		if (Operand.IsRegister())
+		{
+			return GetOperandIfConcrete(Operand.AsRegister());
+		}
+		if (Operand.IsConstant())
+		{
+			VValue Value = State.Constants[Operand.AsConstant().Index].Get().Follow();
+			return Value.IsPlaceholder() ? VValue() : Value;
+		}
+		return VValue();
+	}
+
+	V_FORCEINLINE VValue GetOperandIfConcrete(FRegisterIndex RegisterIndex)
+	{
+		auto& RegSlot = State.Registers[RegisterIndex.Index];
+		if (RegSlot.IsRoot())
+		{
+			return VValue();
+		}
+		VValue Value = RegSlot.Get(Context);
+		return Value.IsPlaceholder() ? VValue() : Value;
+	}
+
+	static VValue GetOperandIfConcrete(const TWriteBarrier<VValue>& Value)
+	{
+		VValue Followed = Value.Get().Follow();
+		return Followed.IsPlaceholder() ? VValue() : Followed;
 	}
 
 	TArrayView<FValueOperand> GetOperands(TOperandRange<FValueOperand> Operands)
@@ -1587,8 +1620,8 @@ class AUTORTFM_DISABLE FInterpreter
 		else
 		{
 			NextPC = Op.OnFailure.GetLabeledPC();
-			VValue LeniencyIndicator = GetOperand(Op.LeniencyIndicator);
-			if (!LeniencyIndicator.IsPlaceholder())
+
+			if (VValue LeniencyIndicator = GetOperandIfConcrete(Op.LeniencyIndicator))
 			{
 				VFastFailureContext& FastFailureContext = LeniencyIndicator.StaticCast<VFastFailureContext>();
 				FastFailureContext.bFailed = true;
@@ -2086,10 +2119,30 @@ class AUTORTFM_DISABLE FInterpreter
 	template <typename OpType>
 	FOpResult LengthImpl(OpType& Op)
 	{
-		const VValue Container = GetOperand(Op.Container);
+		VValue Container = GetOperand(Op.Container);
 		// We need this to be concrete before we can attempt to get its size, even if the values in the container
 		// might be placeholders.
 		REQUIRE_CONCRETE(Container);
+
+		// Handle ref types that arrive when the codegen skips Freeze for .Length.
+		if constexpr (std::is_same_v<OpType, FOpLengthWithEffects> || std::is_same_v<OpType, FLengthWithEffectsSuspensionCaptures>)
+		{
+			if (VRef* Ref = Container.DynamicCast<VRef>())
+			{
+				Container = Ref->Get(Context);
+			}
+			else if (VNativeRef* NativeRef = Container.DynamicCast<VNativeRef>())
+			{
+				FOpResult Result = NativeRef->GetLength(Context);
+				if (Result.Kind != FOpResult::Return)
+				{
+					return Result;
+				}
+				DEF(Op.Dest, Result.Value);
+				return {FOpResult::Return};
+			}
+		}
+
 		if (const VArrayBase* Array = Container.DynamicCast<VArrayBase>())
 		{
 			DEF(Op.Dest, VInt{static_cast<int32>(Array->Num())});
@@ -2104,6 +2157,13 @@ class AUTORTFM_DISABLE FInterpreter
 		}
 
 		return {FOpResult::Return};
+	}
+
+	template <typename OpType>
+	FOpResult LengthWithEffectsImpl(OpType& Op, FOp*& NextPC, VValue& IncomingEffectToken)
+	{
+		REQUIRE_CONCRETE(IncomingEffectToken);
+		return LengthImpl(Op);
 	}
 
 	// TODO (SOL-5813) : Optimize melt to start at the value it suspended on rather
@@ -2141,6 +2201,19 @@ class AUTORTFM_DISABLE FInterpreter
 			}
 			return Result.Kind;
 		}
+	}
+
+	template <typename OpType>
+	FOpResult FreezeIfAccessorImpl(OpType& Op, FOp*& NextPC, VValue& IncomingEffectToken, VBatchedRefs* CurrentBatchedRefs)
+	{
+		VValue Value = GetOperand(Op.Value);
+		REQUIRE_CONCRETE(Value);
+		if (VAccessorRef* AccessorRef = Value.DynamicCast<VAccessorRef>())
+		{
+			return CallGetter(Op, *AccessorRef, NextPC, IncomingEffectToken, CurrentBatchedRefs);
+		}
+		DEF(Op.Dest, Value);
+		return {FOpResult::Return};
 	}
 
 	template <typename OpType>
@@ -2901,6 +2974,7 @@ class AUTORTFM_DISABLE FInterpreter
 		VValue ImportStruct = GetOperand(Op.ImportStruct);
 
 		bool bNativeRepresentation = Op.bNativeBound;
+		bool bRequiresNativeProperties = false;
 		bool bPredicts = false;
 
 		auto Inherited = GetOperands(Op.Inherited);
@@ -2913,6 +2987,7 @@ class AUTORTFM_DISABLE FInterpreter
 			REQUIRE_CONCRETE(CurrentArg);
 			VClass& Class = CurrentArg.StaticCast<VClass>();
 			bNativeRepresentation |= Class.IsNativeRepresentation();
+			bRequiresNativeProperties |= Class.RequiresNativeProperties();
 			bPredicts |= Class.IsPredicts();
 			InheritedClasses.Add(&Class);
 		}
@@ -2928,6 +3003,10 @@ class AUTORTFM_DISABLE FInterpreter
 		if (bNativeRepresentation || bPredicts)
 		{
 			EnumAddFlags(Flags, VClass::EFlags::NativeRepresentation);
+		}
+		if (bRequiresNativeProperties)
+		{
+			EnumAddFlags(Flags, VClass::EFlags::RequiresNativeProperties);
 		}
 		if (bPredicts)
 		{
@@ -3044,7 +3123,8 @@ class AUTORTFM_DISABLE FInterpreter
 			VArchetype::VEntry& Entry = Class.GetArchetype().Entries[Index];
 			if (VValue FieldType = Entry.Type.Follow(); !FieldType.IsUninitialized())
 			{
-				FOpResult Result = RequireConcreteFieldLayout(Entry.IsNativeRepresentation(), Entry.Type.Follow());
+				bool bNativeRepresentation = Class.RequiresNativeProperties() || Entry.IsNativeRepresentation();
+				FOpResult Result = RequireConcreteFieldLayout(bNativeRepresentation, Entry.Type.Follow());
 				if (!Result.IsReturn())
 				{
 					return Result;
@@ -3467,14 +3547,9 @@ class AUTORTFM_DISABLE FInterpreter
 		VClass& ArchetypeClass = ArchetypeClassValue.StaticCast<VClass>();
 
 		VValue FunctionWithSelf;
-		int32 BaseIndex{0};
-		VClass::WalkArchetypeFields(Context,
-			Archetype,
-			ArchetypeClass,
-			Archetype.NextArchetype.Get(Context).DynamicCast<Verse::VArchetype>(),
-			BaseIndex,
-			{},
-			[&](VArchetype::VEntry& Entry, int32, VClass& Class) {
+		VArchetype* NextArchetype = Archetype.NextArchetype.Get(Context).DynamicCast<VArchetype>();
+		VClass::WalkArchetypeChain(Context, Archetype, ArchetypeClass, NextArchetype, {},
+			[&](VClass& Class, VArchetype& Archetype) {
 				if (&Class == &ArchetypeClass)
 				{
 					return;
@@ -3482,8 +3557,7 @@ class AUTORTFM_DISABLE FInterpreter
 
 				if (!FunctionWithSelf)
 				{
-					// TODO: we'll probably want to teach
-					//       `WalkArchetypeFields` how to stop iterating
+					// TODO: we'll probably want to teach `WalkArchetypeChain` how to stop iterating
 					FunctionWithSelf = Class.Archetype->LoadFunction(Context, FieldName, SelfOperand);
 				}
 			});
@@ -4023,7 +4097,6 @@ class AUTORTFM_DISABLE FInterpreter
 		{
 			return SuspendOnLeniencyIndicator(Op, ObjectOperand);
 		}
-		VValue LeniencyIndicator = GetOperand(Op.LeniencyIndicator);
 
 		auto DoImpl = [&] {
 			V_DIE_UNLESS_MSG(ObjectOperand.IsCell(), "Unsupported object operand to a `CreateField` operation!")
@@ -4050,7 +4123,7 @@ class AUTORTFM_DISABLE FInterpreter
 					if (!Object->CreateFieldCached(Context, {Kind, Op.FieldIndex, Op.NextEmergentTypeOffset}))
 					{
 						NextPC = Op.OnFailure.GetLabeledPC();
-						if (!LeniencyIndicator.IsPlaceholder())
+						if (VValue LeniencyIndicator = GetOperandIfConcrete(Op.LeniencyIndicator))
 						{
 							LeniencyIndicator.StaticCast<VFastFailureContext>().bFailed = true;
 						}
@@ -4070,7 +4143,7 @@ class AUTORTFM_DISABLE FInterpreter
 					if (!WrappedObject->CreateFieldCached(Context, {Kind, Op.FieldIndex, Op.NextEmergentTypeOffset}))
 					{
 						NextPC = Op.OnFailure.GetLabeledPC();
-						if (!LeniencyIndicator.IsPlaceholder())
+						if (VValue LeniencyIndicator = GetOperandIfConcrete(Op.LeniencyIndicator))
 						{
 							LeniencyIndicator.StaticCast<VFastFailureContext>().bFailed = true;
 						}
@@ -4086,7 +4159,7 @@ class AUTORTFM_DISABLE FInterpreter
 				if (!WrappedObject->CreateField(Context, FieldName, &CacheCase))
 				{
 					NextPC = Op.OnFailure.GetLabeledPC();
-					if (!LeniencyIndicator.IsPlaceholder())
+					if (VValue LeniencyIndicator = GetOperandIfConcrete(Op.LeniencyIndicator))
 					{
 						LeniencyIndicator.StaticCast<VFastFailureContext>().bFailed = true;
 					}
@@ -4097,7 +4170,7 @@ class AUTORTFM_DISABLE FInterpreter
 				if (!Object->CreateField(Context, FieldName, &CacheCase))
 				{
 					NextPC = Op.OnFailure.GetLabeledPC();
-					if (!LeniencyIndicator.IsPlaceholder())
+					if (VValue LeniencyIndicator = GetOperandIfConcrete(Op.LeniencyIndicator))
 					{
 						LeniencyIndicator.StaticCast<VFastFailureContext>().bFailed = true;
 					}
@@ -4109,12 +4182,12 @@ class AUTORTFM_DISABLE FInterpreter
 			}
 
 			// clang-format off
-			if constexpr (
-				std::is_same_v<OpType, FOpCreateField> ||
-				std::is_same_v<OpType, FOpCreateFieldICValueObjectConstant> ||
-				std::is_same_v<OpType, FOpCreateFieldICValueObjectField> ||
-				std::is_same_v<OpType, FOpCreateFieldICNativeStruct> ||
-				std::is_same_v<OpType, FOpCreateFieldICUObject>)
+				if constexpr (
+					std::is_same_v<OpType, FOpCreateField> ||
+					std::is_same_v<OpType, FOpCreateFieldICValueObjectConstant> ||
+					std::is_same_v<OpType, FOpCreateFieldICValueObjectField> ||
+					std::is_same_v<OpType, FOpCreateFieldICNativeStruct> ||
+					std::is_same_v<OpType, FOpCreateFieldICUObject>)
 			// clang-format on
 			{
 				EOpcode NewOpcode;
@@ -4151,7 +4224,6 @@ class AUTORTFM_DISABLE FInterpreter
 		{
 			DEF(EffectToken, IncomingEffectToken);
 		}
-
 		return Result;
 	}
 
@@ -4374,10 +4446,10 @@ class AUTORTFM_DISABLE FInterpreter
 				return false;
 			}
 		}
-		else if (Lhs.IsCellOfType<VRational>() && Rhs.IsCellOfType<VRational>())
+		else if (Lhs.IsCellOfType<VRational>() || Rhs.IsCellOfType<VRational>())
 		{
-			VRational& LeftRational = Lhs.StaticCast<VRational>();
-			VRational& RightRational = Rhs.StaticCast<VRational>();
+			VRational& LeftRational = PrepareRationalSourceHelper(Lhs);
+			VRational& RightRational = PrepareRationalSourceHelper(Rhs);
 			if (!VRational::Lt(Context, LeftRational, RightRational))
 			{
 				return false;
@@ -4407,10 +4479,10 @@ class AUTORTFM_DISABLE FInterpreter
 				return false;
 			}
 		}
-		else if (Lhs.IsCellOfType<VRational>() && Rhs.IsCellOfType<VRational>())
+		else if (Lhs.IsCellOfType<VRational>() || Rhs.IsCellOfType<VRational>())
 		{
-			VRational& LeftRational = Lhs.StaticCast<VRational>();
-			VRational& RightRational = Rhs.StaticCast<VRational>();
+			VRational& LeftRational = PrepareRationalSourceHelper(Lhs);
+			VRational& RightRational = PrepareRationalSourceHelper(Rhs);
 			if (!VRational::Lte(Context, LeftRational, RightRational))
 			{
 				return false;
@@ -4440,10 +4512,10 @@ class AUTORTFM_DISABLE FInterpreter
 				return false;
 			}
 		}
-		else if (Lhs.IsCellOfType<VRational>() && Rhs.IsCellOfType<VRational>())
+		else if (Lhs.IsCellOfType<VRational>() || Rhs.IsCellOfType<VRational>())
 		{
-			VRational& LeftRational = Lhs.StaticCast<VRational>();
-			VRational& RightRational = Rhs.StaticCast<VRational>();
+			VRational& LeftRational = PrepareRationalSourceHelper(Lhs);
+			VRational& RightRational = PrepareRationalSourceHelper(Rhs);
 			if (!VRational::Gt(Context, LeftRational, RightRational))
 			{
 				return false;
@@ -4473,10 +4545,10 @@ class AUTORTFM_DISABLE FInterpreter
 				return false;
 			}
 		}
-		else if (Lhs.IsCellOfType<VRational>() && Rhs.IsCellOfType<VRational>())
+		else if (Lhs.IsCellOfType<VRational>() || Rhs.IsCellOfType<VRational>())
 		{
-			VRational& LeftRational = Lhs.StaticCast<VRational>();
-			VRational& RightRational = Rhs.StaticCast<VRational>();
+			VRational& LeftRational = PrepareRationalSourceHelper(Lhs);
+			VRational& RightRational = PrepareRationalSourceHelper(Rhs);
 			if (!VRational::Gte(Context, LeftRational, RightRational))
 			{
 				return false;
@@ -4894,15 +4966,15 @@ class AUTORTFM_DISABLE FInterpreter
 	State.PC = NextPC;                 \
 	[[clang::musttail]] return Dispatch<bPrintTrace>(bHasOutermostPCBounds);
 
-#define BEGIN_OP_CASE(Name)                                                                     \
-	template <bool bPrintTrace>                                                                 \
-	V_PRESERVE_NONE FOpResult::EKind Name##InternalDispatcher(const bool bHasOutermostPCBounds) \
-	{                                                                                           \
-		if constexpr (bPrintTrace)                                                              \
-		{                                                                                       \
-			BeginTrace();                                                                       \
-		}                                                                                       \
-		FOp##Name& Op = *static_cast<FOp##Name*>(State.PC);                                     \
+#define BEGIN_OP_CASE(Name)                                                                                   \
+	template <bool bPrintTrace>                                                                               \
+	V_PRESERVE_NONE V_NOSTACKPROT FOpResult::EKind Name##InternalDispatcher(const bool bHasOutermostPCBounds) \
+	{                                                                                                         \
+		if constexpr (bPrintTrace)                                                                            \
+		{                                                                                                     \
+			BeginTrace();                                                                                     \
+		}                                                                                                     \
+		FOp##Name& Op = *static_cast<FOp##Name*>(State.PC);                                                   \
 		FOp* NextPC = BitCast<FOp*>(&Op + 1);
 
 #define END_OP_CASE(Name)                                                                                     \
@@ -4990,6 +5062,7 @@ class AUTORTFM_DISABLE FInterpreter
 
 	OP(Melt)
 	OP_IMPL_CAPTURES_EFFECT_TOKENS(Freeze, BatchedRefs)
+	OP_IMPL_CAPTURES_EFFECT_TOKENS(FreezeIfAccessor, BatchedRefs)
 
 	BEGIN_OP_CASE(NewRef)
 	{
@@ -5024,6 +5097,7 @@ class AUTORTFM_DISABLE FInterpreter
 
 	OP(NewOption)
 	OP(Length)
+	OP_IMPL_CAPTURES_EFFECT_TOKENS(LengthWithEffects)
 	OP(NewArray)
 	OP(NewMutableArray)
 	OP(NewMutableArrayWithCapacity)
@@ -5061,6 +5135,7 @@ class AUTORTFM_DISABLE FInterpreter
 		VValue ClassValue = GetOperand(Op.Class);
 		VClass& Class = ClassValue.StaticCast<VClass>();
 
+		GlobalProgram->PrepareImport(Context, Op.ImportPath, Class);
 		Context.PushImport(Op.ImportPath);
 
 		AssertMayYield(Op);
@@ -5104,7 +5179,7 @@ class AUTORTFM_DISABLE FInterpreter
 			Module = FindObject<UClass>(Outer, ModuleName);
 			if (!Module)
 			{
-				Module = NewObject<UClass>(Outer, *ModuleName, RF_Public);
+				Module = NewObject<UVerseModuleClass>(Outer, *ModuleName, RF_Public);
 				UStruct* Super = UObject::StaticClass();
 				Module->SetSuperStruct(Super);
 				Module->PropertyLink = Super->PropertyLink;
@@ -5373,8 +5448,7 @@ class AUTORTFM_DISABLE FInterpreter
 
 	BEGIN_OP_CASE(EndFastFailureContext)
 	{
-		VValue LeniencyIndicator = GetOperand(Op.LeniencyIndicator);
-		if (!LeniencyIndicator.IsPlaceholder())
+		if (VValue LeniencyIndicator = GetOperandIfConcrete(Op.LeniencyIndicator))
 		{
 			VFastFailureContext& FastFailureContext = LeniencyIndicator.StaticCast<VFastFailureContext>();
 			if (FastFailureContext.Suspensions)
@@ -5836,7 +5910,7 @@ class AUTORTFM_DISABLE FInterpreter
 
 	// Don't inline to keep suspension handling from bloating the icache when not needed.
 	template <bool bPrintTrace>
-	V_PRESERVE_NONE FORCENOINLINE FOpResult::EKind DispatchSuspension(bool bHasOutermostPCBounds)
+	V_NOSTACKPROT V_PRESERVE_NONE FORCENOINLINE FOpResult::EKind DispatchSuspension(bool bHasOutermostPCBounds)
 	{
 		check(!!UnblockedSuspensionQueue);
 
@@ -5902,6 +5976,7 @@ class AUTORTFM_DISABLE FInterpreter
 
 				OP(Melt)
 				OP_IMPL_CAPTURES_EFFECT_TOKENS(Freeze, Op.BatchedRefs.Get())
+				OP_IMPL_CAPTURES_EFFECT_TOKENS(FreezeIfAccessor, Op.BatchedRefs.Get())
 
 				OP_IMPL_CAPTURES_RETURN_EFFECT_TOKEN(RefGet)
 				OP_IMPL_CAPTURES_EFFECT_TOKENS_WITH_IMPL(RefSet, RefSetImpl, Op.BatchedRefs.Get(), {})
@@ -5916,6 +5991,7 @@ class AUTORTFM_DISABLE FInterpreter
 				OP_IMPL_CAPTURES_RETURN_EFFECT_TOKEN(FastAppendToArray)
 
 				OP(Length)
+				OP_IMPL_CAPTURES_EFFECT_TOKENS(LengthWithEffects)
 				OP(NewMutableArrayWithCapacity)
 				OP(ArrayAdd)
 				OP(InPlaceMakeImmutable)

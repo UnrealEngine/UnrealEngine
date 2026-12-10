@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "NiagaraFunctionLibrary.h"
 #include "Components/StaticMeshComponent.h"
@@ -493,7 +494,7 @@ void UNiagaraFunctionLibrary::SetSkeletalMeshDataInterfaceFilteredSockets(UNiaga
 NIAGARA_API void UNiagaraFunctionLibrary::SetSceneCapture2DDataInterfaceManagedMode(UNiagaraComponent* NiagaraSystem, const FName& DIName, 
 	ESceneCaptureSource ManagedCaptureSource, FIntPoint ManagedTextureSize, ETextureRenderTargetFormat ManagedTextureFormat,
 	ECameraProjectionMode::Type ManagedProjectionType, float ManagedFOVAngle, float ManagedOrthoWidth, bool bManagedCaptureEveryFrame,
-	bool bManagedCaptureOnMovement, const TArray<AActor*>& ShowOnlyActors, float ManagedLODDistanceFactor)
+	bool bManagedCaptureOnMovement, const TArray<AActor*>& Actors, float ManagedLODDistanceFactor, bool bUseActorsAsExcludeList)
 {
 	if (!NiagaraSystem)
 	{
@@ -528,15 +529,24 @@ NIAGARA_API void UNiagaraFunctionLibrary::SetSceneCapture2DDataInterfaceManagedM
 	CaptureDI->bManagedCaptureOnMovement = bManagedCaptureOnMovement;
 	CaptureDI->ManagedLODDistanceFactor = ManagedLODDistanceFactor;
 	
-	CaptureDI->ManagedShowOnlyActors.Empty();
-
 	TArray<TObjectPtr<AActor>> AllActors;
-	for (AActor* CurrActor : ShowOnlyActors)
+	for (AActor* CurrActor : Actors)
 	{
 		AllActors.Add(CurrActor);
 	}
 	
-	CaptureDI->ManagedShowOnlyActors.Append(AllActors);
+	if (bUseActorsAsExcludeList)
+	{
+		CaptureDI->ManagedShowOnlyActors.Empty();
+		CaptureDI->ManagedHiddenActors.Empty();
+		CaptureDI->ManagedHiddenActors.Append(AllActors);
+	}
+	else
+	{
+		CaptureDI->ManagedHiddenActors.Empty();
+		CaptureDI->ManagedShowOnlyActors.Empty();
+		CaptureDI->ManagedShowOnlyActors.Append(AllActors);
+	}
 }
 
 void UNiagaraFunctionLibrary::SetTextureObject(UNiagaraComponent* NiagaraSystem, const FString& OverrideName, UTexture* Texture)

@@ -1,14 +1,79 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "MediaHelpers.h"
 
+#include "HAL/PlatformProperties.h"
 #include "IMediaControls.h"
 #include "IMediaEventSink.h"
+#include "IMediaModule.h"
+#include "IMediaPlayerFactory.h"
 #include "IMediaTracks.h"
+#include "Math/UnrealMathUtility.h"
+#include "UObject/NameTypes.h"
 
 
 namespace MediaUtils
 {
+	TArray<FMediaPlayerFactoryPlayability> RankPlayerFactories(
+		const IMediaModule& MediaModule,
+		const FString& Url,
+		const IMediaOptions* Options,
+		bool bCollectMessages)
+	{
+		const FString RunningPlatformName(FPlatformProperties::IniPlatformName());
+		const TArray<IMediaPlayerFactory*>& PlayerFactories = MediaModule.GetPlayerFactories();
+
+		TArray<FMediaPlayerFactoryPlayability> Unranked;
+		Unranked.Reserve(PlayerFactories.Num());
+
+		// Full-text names: an FName comparison would order numeric suffixes differently and change which player opens.
+		TArray<FString> PlayerNames;
+		PlayerNames.Reserve(PlayerFactories.Num());
+
+		for (IMediaPlayerFactory* Factory : PlayerFactories)
+		{
+			PlayerNames.Add(Factory->GetPlayerName().ToString());
+
+			FMediaPlayerFactoryPlayability& Playability = Unranked.Emplace_GetRef();
+			Playability.Factory = Factory;
+			Playability.bSupportsRunningPlatform = Factory->SupportsPlatform(RunningPlatformName);
+
+			if (Playability.bSupportsRunningPlatform)
+			{
+				Playability.ConfidenceScore = FMath::Max(0, Factory->GetPlayabilityConfidenceScore(Url, Options,
+					bCollectMessages ? &Playability.Warnings : nullptr,
+					bCollectMessages ? &Playability.Errors : nullptr));
+			}
+		}
+
+		TArray<int32> Order;
+		Order.Reserve(Unranked.Num());
+		for (int32 Index = 0; Index < Unranked.Num(); ++Index)
+		{
+			Order.Add(Index);
+		}
+
+		Order.StableSort([&Unranked, &PlayerNames](int32 A, int32 B)
+		{
+			if (Unranked[A].ConfidenceScore == Unranked[B].ConfidenceScore)
+			{
+				return PlayerNames[A] < PlayerNames[B];
+			}
+			return Unranked[A].ConfidenceScore > Unranked[B].ConfidenceScore;
+		});
+
+		TArray<FMediaPlayerFactoryPlayability> Ranked;
+		Ranked.Reserve(Unranked.Num());
+		for (int32 Index : Order)
+		{
+			Ranked.Add(MoveTemp(Unranked[Index]));
+		}
+
+		return Ranked;
+	}
+
+
 	FString EventToString(EMediaEvent Event)
 	{
 		switch (Event)

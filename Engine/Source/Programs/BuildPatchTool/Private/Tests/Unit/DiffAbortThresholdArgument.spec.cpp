@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Common/DiffAbortThresholdArgument.h"
 
@@ -119,6 +120,7 @@ void FDiffAbortThresholdArgumentSpec::Define()
 			{
 				It(*FString::Format(TEXT("should parse as unset when -DiffAbortThreshold={0}"), { FixDotTruncation(Value) }), [this, Value]()
 				{
+					AddExpectedError(TEXT("has invalid format"), EAutomationExpectedErrorFlags::Contains);
 					const TArray<FString> Switches = { FString::Format(TEXT("DiffAbortThreshold={0}"), { Value }) };
 					const TOptional<FDiffAbortThreshold> DiffAbirtThreshold = BuildPatchTool::FDiffAbortThresholdArgument::Parse(*MockToolMode, Switches);
 					ASSERT_FALSE(DiffAbirtThreshold.IsSet());

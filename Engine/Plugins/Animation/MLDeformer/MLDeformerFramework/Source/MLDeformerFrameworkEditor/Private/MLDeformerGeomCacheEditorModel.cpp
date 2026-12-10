@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "MLDeformerGeomCacheEditorModel.h"
 #include "MLDeformerGeomCacheActor.h"
@@ -282,7 +283,7 @@ namespace UE::MLDeformer
 			{
 				if (PropertyChangedEvent.ChangeType == EPropertyChangeType::ArrayRemove)
 				{
-					const int32 ArrayIndex = PropertyChangedEvent.GetArrayIndex(PropertyChangedEvent.GetMemberPropertyName().ToString());
+					const int32 ArrayIndex = PropertyChangedEvent.GetArrayIndex(PropertyChangedEvent.MemberProperty);
 					GetEditor()->GetTimeSlider()->OnDeletedTrainingInputAnim(ArrayIndex);
 				}
 				else if (PropertyChangedEvent.ChangeType == EPropertyChangeType::ArrayClear)

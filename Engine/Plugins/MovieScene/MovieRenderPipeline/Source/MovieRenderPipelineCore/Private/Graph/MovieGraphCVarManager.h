@@ -1,9 +1,11 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
 #include "Containers/Array.h"
 #include "Containers/UnrealString.h"
+#include "MovieRenderPipelineDataTypes.h"
 #include "UObject/ScriptInterface.h"
 
 class IMovieSceneConsoleVariableTrackInterface;
@@ -27,6 +29,9 @@ namespace UE::MovieGraph::Private
 		 * will be updated.
 		 */
 		void AddCVar(const FString& InName, const float Value);
+
+		/** Adds a typed CVar override. */
+		void AddCVar(const FMoviePipelineConsoleVariableEntry& InEntry);
 
 		/**
 		 * Adds a preset that should be applied. If the preset contains cvars that have already been added via other Add*()
@@ -69,31 +74,32 @@ namespace UE::MovieGraph::Private
 		void SetWorld(UWorld* InWorld);
 
 	private:
-		/** Sets the given cvar, InCVar, to InValue. */
-		static void ApplyCVar(IConsoleVariable* InCVar, float InValue);
+		/** Sets the given cvar to the typed value in InEntry. */
+		static void ApplyCVar(IConsoleVariable* InCVar, const FMoviePipelineConsoleVariableEntry& InEntry);
+
+		/** Restores a CVar from its exact string representation. */
+		static void RestoreCVar(IConsoleVariable* InCVar, const FString& InValue);
 
 		/** Represents a console variable override. */
-		struct FMovieGraphCVarOverride
+		struct FMovieGraphCVarOverride : FMoviePipelineConsoleVariableEntry
 		{
 			FMovieGraphCVarOverride(const FString& InName, const float InValue)
-				: Name(InName)
-				, Value(InValue)
+				: FMoviePipelineConsoleVariableEntry(InName, InValue)
 			{
 			}
 
-			/* The name of the console variable. */
-			FString Name;
-
-			/* The value of the console variable. */
-			float Value;
+			explicit FMovieGraphCVarOverride(const FMoviePipelineConsoleVariableEntry& InEntry)
+				: FMoviePipelineConsoleVariableEntry(InEntry)
+			{
+			}
 		};
 
 	private:
 		/** The merged result of both individual CVars and CVar presets. */
 		TArray<FMovieGraphCVarOverride> CVars;
 
-		/** The values of the gathered cvars before the the manager sets their values. */
-		TArray<float> PreviousConsoleVariableValues;
+		/** The values of the gathered cvars before the manager sets their values. */
+		TArray<FString> PreviousConsoleVariableValues;
 
 		/** The start console commands that were added. */
 		TArray<FString> StartConsoleCommands;

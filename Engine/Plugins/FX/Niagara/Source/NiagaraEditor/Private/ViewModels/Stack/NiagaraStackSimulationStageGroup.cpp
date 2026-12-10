@@ -1,6 +1,11 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "ViewModels/Stack/NiagaraStackSimulationStageGroup.h"
+
+#include "AssetOperations/NiagaraSimulationStageAssetOperations.h"
+#include "NiagaraTrace.h"
+#include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "NiagaraEmitter.h"
 #include "NiagaraSimulationStageBase.h"
 #include "ViewModels/Stack/NiagaraStackObject.h"
@@ -28,6 +33,8 @@
 
 void UNiagaraStackSimulationStagePropertiesItem::Initialize(FRequiredEntryData InRequiredEntryData, UNiagaraSimulationStageBase* InSimulationStage)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(UNiagaraStackSimulationStagePropertiesItem::Initialize, NiagaraChannel);
+
 	checkf(SimulationStage.IsValid() == false, TEXT("Can not initialize more than once."));
 	SimulationStage = InSimulationStage;
 	FString SimulationStageStackEditorDataKey = FString::Printf(TEXT("SimulationStage-%s-Properties"), *SimulationStage->Script->GetUsageId().ToString(EGuidFormats::DigitsWithHyphens));
@@ -38,6 +45,8 @@ void UNiagaraStackSimulationStagePropertiesItem::Initialize(FRequiredEntryData I
 
 void UNiagaraStackSimulationStagePropertiesItem::FinalizeInternal()
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(UNiagaraStackSimulationStagePropertiesItem::FinalizeInternal, NiagaraChannel);
+
 	if (SimulationStage.IsValid())
 	{
 		SimulationStage->OnChanged().RemoveAll(this);
@@ -100,6 +109,8 @@ void UNiagaraStackSimulationStagePropertiesItem::ResetToBase()
 
 void UNiagaraStackSimulationStagePropertiesItem::RefreshChildrenInternal(const TArray<UNiagaraStackEntry*>& CurrentChildren, TArray<UNiagaraStackEntry*>& NewChildren, TArray<FStackIssue>& NewIssues)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(UNiagaraStackSimulationStagePropertiesItem::RefreshChildrenInternal, NiagaraChannel);
+
 	if (SimulationStageObject == nullptr)
 	{
 		SimulationStageObject = NewObject<UNiagaraStackObject>(this);
@@ -216,6 +227,8 @@ void UNiagaraStackSimulationStageGroup::Initialize(
 	TSharedRef<FNiagaraScriptViewModel> InScriptViewModel,
 	UNiagaraSimulationStageBase* InSimulationStage)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(UNiagaraStackSimulationStageGroup::Initialize, NiagaraChannel);
+
 	SimulationStage = InSimulationStage;
 	SimulationStage->OnChanged().AddUObject(this, &UNiagaraStackSimulationStageGroup::SimulationStagePropertiesChanged);
 
@@ -249,7 +262,7 @@ INiagaraStackItemGroupAddUtilities* UNiagaraStackSimulationStageGroup::GetEmitte
 {
 	if (EmitterStageAddUtilities.IsValid() == false)
 	{
-		EmitterStageAddUtilities = MakeShared<FNiagaraStackEmitterStageAddUtilities>(GetEmitterViewModel(), FNiagaraStackEmitterStageAddUtilities::FOnItemAdded::CreateUObject(this, &UNiagaraStackSimulationStageGroup::StageAdded), false, true);
+		EmitterStageAddUtilities = MakeShared<FNiagaraStackEmitterStageAddUtilities>(GetEmitterViewModel(), FNiagaraStackEmitterStageAddUtilities::FOnItemAdded(), false, true);
 	}
 	return EmitterStageAddUtilities.Get();
 }
@@ -264,6 +277,8 @@ int32 UNiagaraStackSimulationStageGroup::GetStageIndex() const
 
 void UNiagaraStackSimulationStageGroup::FinalizeInternal()
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(UNiagaraStackSimulationStageGroup::FinalizeInternal, NiagaraChannel);
+
 	if (SimulationStage.IsValid())
 	{
 		SimulationStage->OnChanged().RemoveAll(this);
@@ -273,6 +288,8 @@ void UNiagaraStackSimulationStageGroup::FinalizeInternal()
 
 void UNiagaraStackSimulationStageGroup::RefreshChildrenInternal(const TArray<UNiagaraStackEntry*>& CurrentChildren, TArray<UNiagaraStackEntry*>& NewChildren, TArray<FStackIssue>& NewIssues)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(UNiagaraStackSimulationStageGroup::RefreshChildrenInternal, NiagaraChannel);
+
 	bHasBaseSimulationStageCache.Reset();
 
 	SetDisplayName(FText::FromName(SimulationStage->SimulationStageName));
@@ -376,10 +393,7 @@ TOptional<UNiagaraStackEntry::FDropRequestResponse> UNiagaraStackSimulationStage
 				int32 TargetOffset = DropRequest.DropZone == EItemDropZone::BelowItem ? 1 : 0;
 				int32 TargetIndex = EmitterData->GetSimulationStages().IndexOfByKey(SimulationStage.Get()) + TargetOffset;
 
-				FScopedTransaction Transaction(FText::Format(LOCTEXT("MoveSimulationStage", "Move Shader Stage {0}"), GetDisplayName()));
-				OwningEmitter.Emitter->MoveSimulationStageToIndex(SourceSimulationStageGroup->GetSimulationStage(), TargetIndex, OwningEmitter.Version);
-
-				OnRequestFullRefreshDeferred().Broadcast();
+				UE::Niagara::AssetOperations::MoveSimulationStage(*SourceSimulationStageGroup->GetSimulationStage(), TargetIndex);
 				return FDropRequestResponse(DropRequest.DropZone, FText());
 			}
 		}
@@ -403,43 +417,10 @@ bool UNiagaraStackSimulationStageGroup::TestCanDeleteWithMessage(FText& OutCanDe
 
 void UNiagaraStackSimulationStageGroup::Delete()
 {
-	TSharedPtr<FNiagaraScriptViewModel> ScriptViewModelPinned = ScriptViewModel.Pin();
-	checkf(ScriptViewModelPinned.IsValid(), TEXT("Can not delete when the script view model has been deleted."));
-
-	FVersionedNiagaraEmitter VersionedEmitter = GetEmitterViewModel()->GetEmitter();
-	FVersionedNiagaraEmitterData* EmitterData = VersionedEmitter.GetEmitterData();
-	UNiagaraScriptSource* Source = Cast<UNiagaraScriptSource>(EmitterData->GraphSource);
-
-	if (!Source || !Source->NodeGraph)
+	if (SimulationStage.IsValid())
 	{
-		return;
+		UE::Niagara::AssetOperations::RemoveSimulationStage(*SimulationStage.Get());
 	}
-
-	FScopedTransaction Transaction(FText::Format(LOCTEXT("DeleteSimulationStage", "Delete {0}"), GetDisplayName()));
-
-	VersionedEmitter.Emitter->Modify();
-	Source->NodeGraph->Modify();
-	TArray<UNiagaraNode*> SimulationStageNodes;
-	Source->NodeGraph->BuildTraversal(SimulationStageNodes, GetScriptUsage(), GetScriptUsageId());
-	for (UNiagaraNode* Node : SimulationStageNodes)
-	{
-		Node->Modify();
-	}
-	
-	// First, remove the simulation stage object.
-	VersionedEmitter.Emitter->RemoveSimulationStage(SimulationStage.Get(), VersionedEmitter.Version);
-	
-	// Now remove all graph nodes associated with the simulation stage.
-	for (UNiagaraNode* Node : SimulationStageNodes)
-	{
-		Node->DestroyNode();
-	}
-
-	// Set the emitter here to that the internal state of the view model is updated.
-	// TODO: Move the logic for managing additional scripts into the emitter view model or script view model.
-	ScriptViewModelPinned->SetScripts(VersionedEmitter);
-	
-	OnModifiedSimulationStagesDelegate.ExecuteIfBound();
 }
 
 bool UNiagaraStackSimulationStageGroup::GetIsInherited() const
@@ -480,16 +461,6 @@ bool UNiagaraStackSimulationStageGroup::HasBaseSimulationStage() const
 		}
 	}
 	return bHasBaseSimulationStageCache.GetValue();
-}
-
-void UNiagaraStackSimulationStageGroup::StageAdded(FGuid AddedEventHandlerId, UNiagaraSimulationStageBase* AddedSimulationStage) const
-{
-	OnRequestFullRefreshDeferred().Broadcast();
-}
-
-void UNiagaraStackSimulationStageGroup::SetOnModifiedSimulationStages(FOnModifiedSimulationStages OnModifiedSimulationStages)
-{
-	OnModifiedSimulationStagesDelegate = OnModifiedSimulationStages;
 }
 
 #undef LOCTEXT_NAMESPACE

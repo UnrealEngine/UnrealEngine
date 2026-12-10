@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "MovieSceneTimeHelpers.h"
 #include "CoreTypes.h"
@@ -6,7 +7,6 @@
 #include "Misc/FrameRate.h"
 #include "Misc/FrameTime.h"
 #include "Misc/ScopedSlowTask.h"
-#include "Sections/MovieSceneSubSection.h"
 #include "Sections/MovieSceneSubSection.h"
 #include "Tracks/MovieSceneSubTrack.h"
 #include "MovieScene.h"
@@ -198,7 +198,17 @@ void TimeHelpers::MigrateFrameTimes(const IRetimingInterface& Retimer, UMovieSce
 
 		for (FMovieSceneMarkedFrame& MarkedFrame : MarkedFrames)
 		{
-			MarkedFrame.FrameNumber = Retimer.RemapTime(MarkedFrame.FrameNumber);
+			FFrameNumber RetimedStartFrame = Retimer.RemapTime(MarkedFrame.GetStartFrame());
+			FFrameNumber RetimedEndFrame = Retimer.RemapTime(MarkedFrame.GetEndFrame());
+
+			// A reversing remap maps the half-open [Start, End) onto (NewEnd, NewStart], so shift both
+			// frames up one to restore half-open coverage before SetRangeNoCollapse reorders them
+			if (RetimedEndFrame < RetimedStartFrame)
+			{
+				RetimedStartFrame = RetimedStartFrame + 1;
+				RetimedEndFrame = RetimedEndFrame + 1;
+			}
+			MarkedFrame.SetRangeNoCollapse(RetimedStartFrame, RetimedEndFrame);
 
 			// Add it back in
 			MovieScene->AddMarkedFrame(MarkedFrame);

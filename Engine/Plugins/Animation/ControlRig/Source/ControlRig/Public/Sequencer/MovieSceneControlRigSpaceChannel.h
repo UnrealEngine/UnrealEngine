@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -127,13 +128,13 @@ public:
 	 * Set this channel's default value that should be used when no keys are present
 	 * @param InDefaultValue The desired default value
 	 */
-	void SetDefault(const FMovieSceneControlRigSpaceBaseKey& InDefaultValue);
+	UE_API void SetDefault(const FMovieSceneControlRigSpaceBaseKey& InDefaultValue);
 
 	/**
 	 * Get this channel's default value that will be used when no keys are present
 	 * @return (Optional) The channel's default value
 	 */
-	TOptional<FMovieSceneControlRigSpaceBaseKey> GetDefault() const;
+	UE_API TOptional<FMovieSceneControlRigSpaceBaseKey> GetDefault() const;
 
 	/**
 	 * Clear the default value on this channel

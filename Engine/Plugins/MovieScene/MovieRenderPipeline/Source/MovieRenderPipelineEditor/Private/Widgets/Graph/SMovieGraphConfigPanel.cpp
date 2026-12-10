@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 // Movie Pipeline Includes
 #include "Widgets/Graph/SMovieGraphConfigPanel.h"
@@ -61,7 +62,6 @@
 #include "Graph/MovieEdGraph.h"
 #include "Graph/MovieEdGraphNode.h"
 #include "Graph/MovieGraphSchema.h"
-#include "Kismet2/BlueprintEditorUtils.h"
 #include "GraphEditor.h"
 #include "GraphEditorActions.h"
 
@@ -101,32 +101,9 @@ void SMoviePipelineGraphPanel::Construct(const FArguments& InArgs)
 	InEvents.OnTextCommitted = FOnNodeTextCommitted::CreateSP(this, &SMoviePipelineGraphPanel::OnNodeTitleCommitted);
 
 	CurrentGraph = InArgs._Graph;
-	
-	UMoviePipelineEdGraph* EdGraph = Cast<UMoviePipelineEdGraph>(CurrentGraph->PipelineEdGraph);
 
-	// Create the EdGraph if it has not yet been created. It is saved as part of the runtime graph to prevent it from being re-created every time the
-	// graph is opened (and therefore dirtying the package).
-	//
-	// Note: Now that the editor graph is saved with the runtime graph, the !EdGraph condition will rarely be true (because when the "template"
-	// runtime graph is duplicated into a new runtime graph, the editor graph comes along as well). There may be other scenarios where a new runtime
-	// graph is created without a duplication though, so this code path remains.
-	if (!EdGraph)
-	{
-		EdGraph = Cast<UMoviePipelineEdGraph>(FBlueprintEditorUtils::CreateNewGraph(CurrentGraph, TEXT("MoviePipelineEdGraph"), UMoviePipelineEdGraph::StaticClass(), UMovieGraphSchema::StaticClass()));
+	UMoviePipelineEdGraph* EdGraph = UMoviePipelineEdGraph::GetOrCreateEditorGraph(CurrentGraph);
 
-		// Probably not ideal.. USoundCue has a CreateGraph() node that does this (#if WITH_EDITOR) but then requires an interface
-		// for the editor half to avoid the circular dependency.
-		CurrentGraph->PipelineEdGraph = EdGraph;
-		EdGraph->InitFromRuntimeGraph(CurrentGraph);
-
-		const UEdGraphSchema* Schema = EdGraph->GetSchema();
-		Schema->CreateDefaultNodesForGraph(*EdGraph);
-	}
-	else
-	{
-		EdGraph->InitFromRuntimeGraph(CurrentGraph);
-	}
-	
 	MakeEditorCommands();
 
 	ChildSlot

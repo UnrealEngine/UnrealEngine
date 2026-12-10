@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -457,23 +458,19 @@ void TransformNaniteVerts(in FNaniteView NaniteView, FPrimitiveSceneData Primiti
 }
 
 template<uint N>
-void FetchTransformedNaniteVerts(
+void DeformAndTransformNaniteVerts(
 	FNaniteView NaniteView,
 	FPrimitiveSceneData PrimitiveData,
 	FInstanceSceneData InstanceData,
 	FInstanceViewData InstanceViewData,
 	FNaniteVertTransforms Transforms,
 	FCluster Cluster,
-	FVisibleCluster VisibleCluster,
-	uint3 VertIndexes,
+	FNaniteLocalVertex LocalVerts[N],
 	FReconstructedVoxelData VoxelData,
 	bool bEvaluateWPO,
 	inout FNaniteTransformedVert OutVerts[N]
 	)
 {
-	FNaniteLocalVertex LocalVerts[N];
-	FetchLocalNaniteVerts<N>(PrimitiveData, InstanceData, InstanceViewData, Cluster, VisibleCluster, VertIndexes, NANITE_NUM_TEXCOORDS_TO_DECODE, LocalVerts);
-
 	FNanitePostDeformVertex DeformedVerts[N];
 
 	BRANCH
@@ -497,6 +494,27 @@ void FetchTransformedNaniteVerts(
 	}
 
 	TransformNaniteVerts<N>(NaniteView, PrimitiveData, InstanceData, Transforms, bEvaluateWPO, DeformedVerts, OutVerts);
+}
+
+template<uint N>
+void FetchTransformedNaniteVerts(
+	FNaniteView NaniteView,
+	FPrimitiveSceneData PrimitiveData,
+	FInstanceSceneData InstanceData,
+	FInstanceViewData InstanceViewData,
+	FNaniteVertTransforms Transforms,
+	FCluster Cluster,
+	FVisibleCluster VisibleCluster,
+	uint3 VertIndexes,
+	FReconstructedVoxelData VoxelData,
+	bool bEvaluateWPO,
+	inout FNaniteTransformedVert OutVerts[N]
+	)
+{
+	FNaniteLocalVertex LocalVerts[N];
+	FetchLocalNaniteVerts<N>(PrimitiveData, InstanceData, InstanceViewData, Cluster, VisibleCluster, VertIndexes, NANITE_NUM_TEXCOORDS_TO_DECODE, LocalVerts);
+
+	DeformAndTransformNaniteVerts<N>(NaniteView, PrimitiveData, InstanceData, InstanceViewData, Transforms, Cluster, LocalVerts, VoxelData, bEvaluateWPO, OutVerts);
 }
 
 FNaniteTransformedVert TransformNaniteVertex(FPrimitiveSceneData PrimitiveData, FInstanceSceneData InstanceData, FNaniteVertTransforms Transforms, FNanitePostDeformVertex InVert, bool bEvaluateWPO)
@@ -897,7 +915,12 @@ FMaterialPixelParameters FetchNaniteMaterialPixelParameters(
 
 	if( Cluster.bVoxel )
 	{
+#if RAYHITGROUPSHADER
+		// Rays do not necessarily start at the camera
+		const float3 V = -normalize( WorldRayDirection() );
+#else
 		const float3 V = -normalize( Result.WorldPosition_CamRelative );
+#endif
 
 		if( NANITE_USE_ANALYTIC_SGGX )
 		{
@@ -1279,7 +1302,8 @@ struct FVertexFactoryInput
 FMaterialPixelParameters GetMaterialPixelParameters(float3 RayOrigin, float3 RayDirection, float HitT, uint HitPrimitiveIndex, uint HitClusterID, FRayTracingIntersectionAttributes HitAttributes, uint HitKind, float4 SvPosition, out float3 WorldGeoNormal)
 {
 #if VF_USE_PRIMITIVE_SCENE_DATA
-	const uint GPUSceneInstanceId = GetInstanceUserData();
+	const FDecodedRayTracingInstanceId DecodedInstanceId = DecodeRayTracingInstanceId(GetInstanceUserData());
+	const uint GPUSceneInstanceId = DecodedInstanceId.GPUSceneInstanceId;
 	const FInstanceSceneData InstanceSceneData = GetInstanceSceneData(GPUSceneInstanceId);
 
 	FVertexFactoryInput Input = (FVertexFactoryInput)0;
@@ -1298,16 +1322,22 @@ FMaterialPixelParameters GetMaterialPixelParameters(float3 RayOrigin, float3 Ray
 	uint PageIndex;
 	uint ClusterIndex;
 	uint TriIndex;
+	bool bUseTLASPartTransform = false;
 
+#if PLATFORM_SUPPORTS_RAYTRACING_CLUSTER_OPS
 	if (UsingCLAS)
 	{
+		// We don't have a way to identify the AssemblyTransformIndex the TLAS instance corresponds to in this mode,
+		// so instead have special logic to handle transforms for assemblies below
 		AssemblyTransformIndex = NANITE_MAX_ASSEMBLY_TRANSFORMS;
+		// This also applies to the base instance of the assembly not just part instances, because we can't tell which is which here either.
+		bUseTLASPartTransform = PrimitiveData.NaniteAssemblyTransformCount > 0;
 
-		PageIndex = HitClusterID & NANITE_MAX_GPU_PAGES_MASK;
-		ClusterIndex = (HitClusterID >> NANITE_MAX_GPU_PAGES_BITS) & NANITE_MAX_CLUSTERS_PER_PAGE_MASK;
+		UnpackRayTracingClusterID(HitClusterID, PageIndex, ClusterIndex);
 		TriIndex = HitPrimitiveIndex;
 	}
 	else
+#endif // PLATFORM_SUPPORTS_RAYTRACING_CLUSTER_OPS
 	{
 		const uint FirstTriangle = HitGroupSystemRootConstants.FirstPrimitive;
 	#if NANITE_ASSEMBLY_DATA
@@ -1329,17 +1359,79 @@ FMaterialPixelParameters GetMaterialPixelParameters(float3 RayOrigin, float3 Ray
 	FInstanceDynamicData InstanceDynamicData = CalculateInstanceDynamicData(NaniteView, InstanceData);
 	FCluster Cluster = GetCluster(PageIndex, ClusterIndex);
 
-	// TODO: Nanite-Assemblies: No assembly support here for RT
 	FVisibleCluster VisibleCluster = (FVisibleCluster)0;
 	VisibleCluster.AssemblyTransformIndex = AssemblyTransformIndex;
 
-	const uint3 TriIndices = DecodeTriangleIndices(Cluster, TriIndex);
+	uint3 TriIndices;
+	FReconstructedVoxelData VoxelData = (FReconstructedVoxelData)0;
+
+#if PLATFORM_SUPPORTS_RAYTRACING_CLUSTER_OPS
+	BRANCH
+	if (Cluster.bVoxel)
+	{
+		// The hit is on a billboard standing in for the voxels (see StreamOutClusterCS), which does not say which voxel it represents.
+		// Shade with a voxel picked uniformly from the hit position instead, so the average over hits matches the voxels' average appearance.
+		// The object space of the hit is the space the cluster data is stored in, which is part space for assembly parts.
+		const float3 ClusterLocalHit = mul(float4(WorldRayOrigin() + WorldRayDirection() * HitT, 1.0f), WorldToObject4x3());
+		const uint VoxelRandom = Rand3DPCG16(int3(asuint(ClusterLocalHit))).x;
+
+		// A voxel cluster has one vertex per voxel, so NumVerts is the voxel count.
+		VoxelData.VertIndex = (VoxelRandom * Cluster.NumVerts) >> 16;
+		VoxelData.LocalPosition = ClusterLocalHit;
+		TriIndices = VoxelData.VertIndex;
+	}
+	else
+#endif // PLATFORM_SUPPORTS_RAYTRACING_CLUSTER_OPS
+	{
+		TriIndices = DecodeTriangleIndices(Cluster, TriIndex);
+	}
+
 	const FNaniteVertTransforms Transforms = CalculateNaniteVertexTransforms(InstanceData, InstanceDynamicData, NaniteView);
 	const bool bEvaluateWPO = false;
 
-	// VOXELTODO: No voxel support for RT
+	const FInstanceViewData InstanceViewData = GetInstanceViewData(InstanceData.InstanceId, NaniteView.SceneRendererPrimaryViewId);
+
+	FNaniteLocalVertex LocalVerts[3];
+
+#if PLATFORM_SUPPORTS_RAYTRACING_CLUSTER_OPS
+	BRANCH
+	if (bUseTLASPartTransform)
+	{
+		// The TLAS instance of a part is placed with PartToLocal * LocalToTLASWorld, so PartToLocal is recovered from the TLAS transform.
+		// This applies to the base instance too, where it yields identity (within float precision).
+		// CLAS geometry is not skinned, so skinning is disabled to keep the shaded surface on the intersected one.
+		const FDFVector3 TLASPreViewTranslation = MakeDFVector3(View.TLASPreViewTranslationHigh, View.TLASPreViewTranslationLow);
+		const float4x4 TLASWorldToLocal = DFFastToTranslatedWorld(InstanceData.WorldToLocal, TLASPreViewTranslation);
+		const float4x4 PartToTLASWorld = Make4x4Matrix(ObjectToWorld4x3());
+		const float4x4 PartToLocal = mul(PartToTLASWorld, TLASWorldToLocal);
+
+		VoxelData.LocalPosition = mul(float4(VoxelData.LocalPosition, 1.0f), PartToLocal).xyz;
+
+		// TODO: Need a way to tell the base instance apart from part instances to be able to do something like !IsAssemblyPartCluster(VisibleCluster) here
+		// Only necessary once we apply skinning to vertices when building the base mesh CLAS/BLAS
+		const bool bEnableSkinning = false;
+
+		FetchClusterNaniteVerts<3>(Cluster, TriIndices, NANITE_NUM_TEXCOORDS_TO_DECODE, bEnableSkinning, LocalVerts);
+
+		UNROLL
+		for (uint i = 0; i < 3; ++i)
+		{
+			// The TLAS only holds the current part transform
+			TransformNaniteAssemblyVertex(PartToLocal, PartToLocal, LocalVerts[i]);
+		}
+	}
+	else
+#endif // PLATFORM_SUPPORTS_RAYTRACING_CLUSTER_OPS
+	{
+		FetchLocalNaniteVerts<3>(PrimitiveData, InstanceData, InstanceViewData, Cluster, VisibleCluster, TriIndices, NANITE_NUM_TEXCOORDS_TO_DECODE, LocalVerts);
+	}
+
+	// CLAS geometry is not skinned, so the voxel stays at the intersected position.
+	VoxelData.PostDeformPosition = VoxelData.LocalPosition;
+	VoxelData.PrevPostDeformPosition = VoxelData.LocalPosition;
+
 	FNaniteTransformedVert Verts[3];
-	FetchTransformedNaniteVerts<3>(NaniteView, PrimitiveData, InstanceData, GetInstanceViewData(InstanceData.InstanceId, NaniteView.SceneRendererPrimaryViewId), Transforms, Cluster, VisibleCluster, TriIndices, (FReconstructedVoxelData)0, bEvaluateWPO, Verts);
+	DeformAndTransformNaniteVerts<3>(NaniteView, PrimitiveData, InstanceData, InstanceViewData, Transforms, Cluster, LocalVerts, VoxelData, bEvaluateWPO, Verts);
 
 	const float2 HitBarycentrics = HitAttributes.GetBarycentrics();
 
@@ -1352,12 +1444,39 @@ FMaterialPixelParameters GetMaterialPixelParameters(float3 RayOrigin, float3 Ray
 	// Replace value with barycentrics from the raytracer, the function above is to make sure derivatives are populated
 	Barycentrics.Value = float3(1 - HitBarycentrics.x - HitBarycentrics.y, HitBarycentrics.x, HitBarycentrics.y);
 
+	if (Cluster.bVoxel)
+	{
+		// The voxel verts are coincident, which makes the derivatives above degenerate. Their attributes are constant anyway.
+		Barycentrics.Value_dx = 0.0f;
+		Barycentrics.Value_dy = 0.0f;
+	}
+
 	FVertexFactoryInterpolantsVSToPS Interpolants;
 	FMaterialPixelParameters Result = FetchNaniteMaterialPixelParameters(PrimitiveData, InstanceData, InstanceDynamicData, Transforms, NaniteView, Verts, Cluster, Barycentrics, Interpolants, SvPosition);
 
-	WorldGeoNormal = normalize(cross(Verts[2].PointWorld - Verts[0].PointWorld, Verts[1].PointWorld - Verts[0].PointWorld));
+#if PLATFORM_SUPPORTS_RAYTRACING_CLUSTER_OPS
+	BRANCH
+	if (Cluster.bVoxel)
+	{
+		// All three voxel verts sit at the hit position, so take the normal from the intersected billboard instead.
+		// The normal does not depend on where the quad was placed or how much it was shrunk, so the unshrunk billboard is used.
+		const FVoxelBillboard Billboard = GetUnshrunkVoxelBillboard(Cluster);
+		const uint3 BillboardIndices = DecodeVoxelBillboardTriangleIndices(TriIndex);
+		const float3 BillboardPoint0 = DecodeVoxelBillboardPosition(Cluster, Billboard, BillboardIndices.x);
+		const float3 BillboardPoint1 = DecodeVoxelBillboardPosition(Cluster, Billboard, BillboardIndices.y);
+		const float3 BillboardPoint2 = DecodeVoxelBillboardPosition(Cluster, Billboard, BillboardIndices.z);
+		const float3 LocalNormal = cross(BillboardPoint2 - BillboardPoint0, BillboardPoint1 - BillboardPoint0);
 
-    Result.TwoSidedSign = (HitKind == HIT_KIND_TRIANGLE_FRONT_FACE) ? 1.0f : -1.0f;
+		WorldGeoNormal = normalize(mul((float3x3)WorldToObject4x3(), LocalNormal));
+	}
+	else
+#endif // PLATFORM_SUPPORTS_RAYTRACING_CLUSTER_OPS
+	{
+		WorldGeoNormal = normalize(cross(Verts[2].PointWorld - Verts[0].PointWorld, Verts[1].PointWorld - Verts[0].PointWorld));
+	}
+
+	// Billboard winding has no relation to the voxels, whose shading normal already faces the ray, so voxels are always front facing like in raster.
+	Result.TwoSidedSign = (Cluster.bVoxel || HitKind == HIT_KIND_TRIANGLE_FRONT_FACE) ? 1.0f : -1.0f;
 
 	return Result;
 }

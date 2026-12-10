@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "/Engine/Shared/NaniteDefinitions.h"
 #include "/Engine/Shared/NaniteRayTracingDefinitions.h"
@@ -8,9 +9,6 @@
 #endif
 
 #if NANITE_HIERARCHY_TRAVERSAL
-
-#	define NANITE_HIERARCHY_TRAVERSAL_TYPE (CULLING_TYPE)
-#	define GROUP_NODE_SIZE 2
 
 #	include "NaniteHierarchyTraversal.ush"
 
@@ -24,6 +22,7 @@
 #include "NaniteDataDecode.ush"
 #include "NaniteAttributeDecode.ush"
 #include "NaniteCulling.ush"
+#include "NaniteCullingQueue.ush"
 #include "NaniteCullingCommon.ush"
 #include "NaniteStreaming.ush"
 
@@ -40,6 +39,7 @@ StructuredBuffer<FStreamingTraversalRequest> StreamingTraversalRequests;
 uint NumStreamingTraversalRequests;
 #endif
 
+// Two entries per view: [ViewIndex * 2 + 0] onscreen, [ViewIndex * 2 + 1] offscreen.
 StructuredBuffer<FPackedNaniteView> PackedNaniteViews;
 
 struct FCandidateNodeRT
@@ -49,7 +49,9 @@ struct FCandidateNodeRT
 	uint RequestIndex;
 #else
 	uint InstanceId;
+	uint ViewId;
 #endif
+	uint HierarchyAssemblyTransformIndex;
 };
 
 uint4 PackCandidateNodeRT(FCandidateNodeRT Node)
@@ -62,10 +64,13 @@ uint4 PackCandidateNodeRT(FCandidateNodeRT Node)
 #else
 	RawData.y = Node.InstanceId;
 #endif
-	RawData.z = 0;
+	RawData.z = Node.HierarchyAssemblyTransformIndex;
+#if !USE_REFERENCE_INSTANCES
+	RawData.z |= Node.ViewId << NANITE_HIERARCHY_ASSEMBLY_TRANSFORM_INDEX_BITS;
+#endif
 	RawData.w = 0;
 
-	checkSlow(RawData.x != 0xFFFFFFFFu && RawData.y != 0xFFFFFFFFu);
+	checkSlow(RawData.x != 0xFFFFFFFFu && RawData.y != 0xFFFFFFFFu && RawData.z != 0xFFFFFFFFu);
 
 	return RawData;
 }
@@ -78,34 +83,30 @@ FCandidateNodeRT UnpackCandidateNodeRT(uint4 RawData)
 	Node.RequestIndex = RawData.y;
 #else
 	Node.InstanceId = RawData.y;
+	Node.ViewId = BitFieldExtractU32(RawData.z, NANITE_MAX_VIEWS_PER_CULL_RASTERIZE_PASS_BITS, NANITE_HIERARCHY_ASSEMBLY_TRANSFORM_INDEX_BITS);
 #endif
+	Node.HierarchyAssemblyTransformIndex = BitFieldExtractU32(RawData.z, NANITE_HIERARCHY_ASSEMBLY_TRANSFORM_INDEX_BITS, 0);
 	return Node;
 }
 
-uint GetCandidateNodeSizeRT() { return 8u; }
+uint GetCandidateNodeSizeRT() { return 12u; }
 
 uint4 LoadCandidateNodeDataRT(RWByteAddressBuffer InNodes, uint NodeIndex)
 {
 	checkSlow(NodeIndex < MaxNodes);
-	return uint4(InNodes.Load2(NodeIndex * GetCandidateNodeSizeRT()), 0, 0);
+	return uint4(InNodes.Load3(NodeIndex * GetCandidateNodeSizeRT()), 0);
 }
 
 void StoreCandidateNodeDataRT(RWByteAddressBuffer InNodes, uint NodeIndex, uint4 RawData)
 {
 	checkSlow(NodeIndex < MaxNodes);
-	InNodes.Store2(NodeIndex * GetCandidateNodeSizeRT(), RawData.xy);
+	InNodes.Store3(NodeIndex * GetCandidateNodeSizeRT(), RawData.xyz);
 }
 
 void StoreCandidateNodeRT(RWByteAddressBuffer InNodes, uint NodeIndex, FCandidateNodeRT Node)
 {
 	checkSlow(NodeIndex < MaxNodes);
 	StoreCandidateNodeDataRT(InNodes, NodeIndex, PackCandidateNodeRT(Node));
-}
-
-void ClearCandidateNodeRT(RWByteAddressBuffer InNodes, uint NodeIndex)
-{
-	checkSlow(NodeIndex < MaxNodes);
-	StoreCandidateNodeDataRT(InNodes, NodeIndex, 0xFFFFFFFFu);
 }
 
 #if NANITE_HIERARCHY_TRAVERSAL
@@ -155,12 +156,12 @@ struct FNaniteTraversalRayTracingStreamingCallback
 {
 	FCandidateNodeRT CandidateNode;
 
-	FNaniteView NaniteView;
-	FNaniteView OffscreenNaniteView;
-
 #if USE_REFERENCE_INSTANCES
 	FStreamingTraversalRequest RequestData;
 #else
+	FNaniteView NaniteView;
+	FNaniteView OffscreenNaniteView;
+
 	FInstanceSceneData InstanceData;
 #endif
 
@@ -169,28 +170,31 @@ struct FNaniteTraversalRayTracingStreamingCallback
 	uint StreamingPriorityCategory;
 	float StreamingPriority;
 
-	void Init(uint InChildIndex, uint InLocalNodeIndex, uint GroupNodeFetchIndex)
+	uint HierarchyAssemblyTransformIndex;
+
+	void Init(uint NodeIndex)
 	{
-		const uint4 NodeData = GetGroupNodeData(GroupNodeFetchIndex);
-
+		const uint4 NodeData = LoadCandidateNodeDataRT(Nodes, NodeIndex);
 		CandidateNode = UnpackCandidateNodeRT(NodeData);
-
-		NaniteView = UnpackNaniteView(PackedNaniteViews[0]);
-		OffscreenNaniteView = UnpackNaniteView(PackedNaniteViews[1]);
 
 #if USE_REFERENCE_INSTANCES
 		RequestData = StreamingTraversalRequests[CandidateNode.RequestIndex];
 #else
+		NaniteView = UnpackNaniteView(PackedNaniteViews[CandidateNode.ViewId * 2 + 0]);
+		OffscreenNaniteView = UnpackNaniteView(PackedNaniteViews[CandidateNode.ViewId * 2 + 1]);
+
 		InstanceData = GetInstanceSceneDataUnchecked(CandidateNode.InstanceId);
 #endif
+
+		HierarchyAssemblyTransformIndex = CandidateNode.HierarchyAssemblyTransformIndex;
 	}
 
-	uint GetHierarchyNodeOffset()
+	uint GetHierarchyBaseOffset()
 	{
 #if USE_REFERENCE_INSTANCES
-		return ::GetHierarchyNodeOffset(RequestData.HierarchyOffset, CandidateNode.NodeIndex);
+		return RequestData.HierarchyOffset;
 #else
-		return ::GetHierarchyNodeOffset(InstanceData.NaniteHierarchyOffset, CandidateNode.NodeIndex);
+		return InstanceData.NaniteHierarchyOffset;
 #endif
 	}
 
@@ -204,14 +208,40 @@ struct FNaniteTraversalRayTracingStreamingCallback
 		BRANCH
 		if (bVisible)
 		{
+			BRANCH
+			if (IsValidHierarchyAssemblyTransformIndex(HierarchyNodeSlice.AssemblyTransformIndex))
+			{
+				// TODO: Support Nanite Skinning
+				// TODO: Combine the matrices for recursive assemblies
+
+				HierarchyAssemblyTransformIndex = HierarchyNodeSlice.AssemblyTransformIndex;
+			}
+
 #if USE_REFERENCE_INSTANCES
-			const float ReferenceError = asfloat(ReferenceErrors[RequestData.RuntimeResourceID]);
-			bVisible = ReferenceError < HierarchyNodeSlice.MaxParentLODError;
+			float ErrorScale = 1.0f;
+			BRANCH
+			if (IsValidHierarchyAssemblyTransformIndex(HierarchyAssemblyTransformIndex))
+			{
+				// MaxParentLODError is stored in the part's local space. Lift it into primitive space so it is comparable to the primitive-space StreamOutCutError.
+				ErrorScale = GetAssemblyLODErrorScale(RequestData.AssemblyTransformOffset, HierarchyAssemblyTransformIndex);
+			}
+
+			const float ReferenceError = asfloat(ReferenceErrors[RequestData.RuntimeResourceID & NANITE_MAX_GPU_PAGES_MASK]);
+			bVisible = ReferenceError < HierarchyNodeSlice.MaxParentLODError * ErrorScale;
 			StreamingPriorityCategory = 2; // TODO
 #else
 			FInstanceDynamicData DynamicData = CalculateInstanceDynamicData(NaniteView, InstanceData);
 			FPrimitiveSceneData PrimitiveData = GetPrimitiveData(InstanceData.PrimitiveId);
 			FNodeCullingBounds NodeBounds = InitNodeCullingBounds(HierarchyNodeSlice);
+
+			float ErrorScale = 1.0f;
+			BRANCH
+			if (IsValidHierarchyAssemblyTransformIndex(HierarchyAssemblyTransformIndex))
+			{
+				const float4x4 AssemblyTransform = LoadNaniteHierarchyAssemblyTransform(PrimitiveData.NaniteAssemblyTransformOffset, HierarchyAssemblyTransformIndex);
+				NodeBounds = TransformNodeCullingBounds(NodeBounds, AssemblyTransform, AssemblyTransform);
+				ErrorScale = GetAssemblyLODErrorScale(PrimitiveData.NaniteAssemblyTransformOffset, HierarchyAssemblyTransformIndex);
+			}
 
 			FBoxCull Cull;
 			Cull.Init(NaniteView, NodeBounds.BoxCenter, NodeBounds.BoxExtent, InstanceData.NonUniformScale, DynamicData.LocalToTranslatedWorld, DynamicData.PrevLocalToTranslatedWorld);
@@ -219,7 +249,7 @@ struct FNaniteTraversalRayTracingStreamingCallback
 
 			if (Cull.bIsVisible)
 			{
-				bVisible = MinCutError < HierarchyNodeSlice.MaxParentLODError;
+				bVisible = MinCutError < HierarchyNodeSlice.MaxParentLODError * ErrorScale;
 
 				if (bVisible)
 				{
@@ -229,7 +259,7 @@ struct FNaniteTraversalRayTracingStreamingCallback
 			}
 			else
 			{
-				bVisible = OffscreenMinCutError < HierarchyNodeSlice.MaxParentLODError;
+				bVisible = OffscreenMinCutError < HierarchyNodeSlice.MaxParentLODError * ErrorScale;
 
 				if (bVisible)
 				{
@@ -243,19 +273,14 @@ struct FNaniteTraversalRayTracingStreamingCallback
 		return bVisible;
 	}
 
-	void OnPreProcessNodeBatch(uint GroupIndex)
-	{
-		// Nothing to do
-	}
-
-	void OnPostNodeVisit(FHierarchyNodeSlice HierarchyNodeSlice)
+	void RequestNodeStreaming(FHierarchyNodeSlice HierarchyNodeSlice)
 	{
 		if (bVisible && HierarchyNodeSlice.bLeaf)
 		{
 #if USE_REFERENCE_INSTANCES
-			RequestPageRange(OutStreamingRequests, RequestData.RuntimeResourceID, HierarchyNodeSlice.ResourcePageRangeKey, StreamingPriorityCategory, StreamingPriority);
+			RequestPageRange(OutStreamingRequests, RequestData.RuntimeResourceID, HierarchyNodeSlice.ResourcePageRangeKey, StreamingPriorityCategory, StreamingPriority, NANITE_STREAMING_REQUEST_FLAG_RAYTRACING);
 #else
-			RequestPageRange(OutStreamingRequests, InstanceData.NaniteRuntimeResourceID, HierarchyNodeSlice.ResourcePageRangeKey, StreamingPriorityCategory, StreamingPriority);
+			RequestPageRange(OutStreamingRequests, InstanceData.NaniteRuntimeResourceID, HierarchyNodeSlice.ResourcePageRangeKey, StreamingPriorityCategory, StreamingPriority, NANITE_STREAMING_REQUEST_FLAG_RAYTRACING);
 #endif
 		}
 	}
@@ -268,75 +293,19 @@ struct FNaniteTraversalRayTracingStreamingCallback
 		Node.RequestIndex = CandidateNode.RequestIndex;
 #else
 		Node.InstanceId = CandidateNode.InstanceId;
+		Node.ViewId = CandidateNode.ViewId;
 #endif
+		Node.HierarchyAssemblyTransformIndex = HierarchyAssemblyTransformIndex;
 
 		StoreCandidateNodeRT(Nodes, StoreIndex, Node);
 	}
 
-	void StoreCluster(uint StoreIndex, FHierarchyNodeSlice HierarchyNodeSlice, uint ClusterIndex)
-	{
-		// do nothing
-	}
-
-	uint4 LoadPackedCluster(uint CandidateIndex)
-	{
-		check(false);
-		return 0;
-	}
-
-	bool IsNodeDataReady(uint4 RawData)
-	{
-		return RawData.x != 0xFFFFFFFFu && RawData.y != 0xFFFFFFFFu && RawData.z != 0xFFFFFFFFu;
-	}
-
-	bool LoadCandidateNodeDataToGroup(uint NodeIndex, uint GroupIndex, bool bCheckIfReady = true)
-	{
-		uint4 NodeData = LoadCandidateNodeDataRT(Nodes, NodeIndex);
-
-		bool bNodeReady = IsNodeDataReady(NodeData);
-		if (!bCheckIfReady || bNodeReady)
-		{
-			SetGroupNodeData(GroupIndex, NodeData);
-		}
-
-		return bNodeReady;
-	}
-
-	void ClearCandidateNodeData(uint NodeIndex)
-	{
-		ClearCandidateNodeRT(Nodes, NodeIndex);
-	}
-
-	void AddToClusterBatch(uint BatchIndex, uint Num)
-	{
-		check(false);
-	}
-
-	void ClearClusterBatch(uint BatchIndex)
-	{
-		check(false);
-	}
-
-	uint LoadClusterBatch(uint BatchIndex)
-	{
-		check(false);
-		return 0;
-	}
-
-	void ProcessCluster(uint4 PackedCluster)
-	{
-		check(false);
-	}
 };
 
-[numthreads(NANITE_PERSISTENT_CLUSTER_CULLING_GROUP_SIZE, 1, 1)]
+[numthreads(NANITE_CULLING_GROUP_SIZE, 1, 1)]
 void NaniteRayTracingStreamingTraversalCS(uint GroupID : SV_GroupID, uint GroupIndex : SV_GroupIndex)
 {
-#if CULLING_TYPE == NANITE_CULLING_TYPE_NODES
-	NodeCull<FNaniteTraversalRayTracingStreamingCallback>(GroupID, GroupIndex, 0);
-#elif CULLING_TYPE == NANITE_CULLING_TYPE_CLUSTERS
-	ClusterCull<FNaniteTraversalRayTracingStreamingCallback>(GroupID, GroupIndex, 0);
-#endif
+	NodeCull<FNaniteTraversalRayTracingStreamingCallback>(GroupID, GroupIndex);
 }
 
 #endif
@@ -345,7 +314,6 @@ void NaniteRayTracingStreamingTraversalCS(uint GroupID : SV_GroupID, uint GroupI
 
 #include "../InstanceCulling/InstanceCullingLoadBalancer.ush"
 
-RWStructuredBuffer<FQueueState> QueueState;
 RWByteAddressBuffer Nodes;
 
 [numthreads(THREADGROUP_SIZE, 1, 1)]
@@ -361,14 +329,17 @@ void InitQueueCS(uint GroupIndex : SV_GroupIndex, uint3 GroupId : SV_GroupID)
 
 	const FStreamingTraversalRequest RequestData = StreamingTraversalRequests[Index];
 
-	uint NodeOffset = 0;
-	WaveInterlockedAddScalar_(QueueState[0].PassState[0].NodeWriteOffset, 1, NodeOffset);
-	WaveInterlockedAddScalar(QueueState[0].PassState[0].NodeCount, 1);
+	uint NodeOffset;
+	if (!AllocateCandidateNode<0u, 0u>(NodeOffset))
+	{
+		return;
+	}
 
 	{
 		FCandidateNodeRT Node;
 		Node.NodeIndex = 0;
 		Node.RequestIndex = Index;
+		Node.HierarchyAssemblyTransformIndex = NANITE_HIERARCHY_MAX_ASSEMBLY_TRANSFORMS;
 		StoreCandidateNodeRT(Nodes, NodeOffset, Node);
 	}
 #else
@@ -383,14 +354,18 @@ void InitQueueCS(uint GroupIndex : SV_GroupIndex, uint3 GroupId : SV_GroupID)
 
 	// TODO: ray tracing instance culling
 
-	uint NodeOffset = 0;
-	WaveInterlockedAddScalar_(QueueState[0].PassState[0].NodeWriteOffset, 1, NodeOffset);
-	WaveInterlockedAddScalar(QueueState[0].PassState[0].NodeCount, 1);
+	uint NodeOffset;
+	if (!AllocateCandidateNode<0u, 0u>(NodeOffset))
+	{
+		return;
+	}
 
 	{
 		FCandidateNodeRT Node;
 		Node.NodeIndex = 0;
 		Node.InstanceId = InstanceId;
+		Node.ViewId = WorkSetup.Item.Payload;
+		Node.HierarchyAssemblyTransformIndex = NANITE_HIERARCHY_MAX_ASSEMBLY_TRANSFORMS;
 		StoreCandidateNodeRT(Nodes, NodeOffset, Node);
 	}
 #endif
@@ -404,6 +379,27 @@ void InitQueueCS(uint GroupIndex : SV_GroupIndex, uint3 GroupId : SV_GroupID)
 
 RWStructuredBuffer<uint> RWReferenceErrors;
 
+float ReferenceErrorMinDistance;
+float RcpQualityScale;
+
+float CalculateReferenceError(FNaniteView NaniteView, float2 ProjectedEdgeScales, float UniformScale, float InMinCutError)
+{
+	float EdgeScale = ProjectedEdgeScales.x;
+
+	// Ortho views return a constant edge scale, so a distance clamp is meaningless there.
+	if (NaniteView.ViewToClip[3][3] < 1.0f)
+	{
+		EdgeScale = max(EdgeScale, ReferenceErrorMinDistance);
+	}
+
+	const float Error = EdgeScale / UniformScale / NaniteView.LODScale; // TODO: Doesn't take into account cluster sizes
+
+	// The floor is a world-space error. Convert it to the resource's local space like Error so it means the same thing on scaled instances.
+	// The per-resource InterlockedMin then picks the finest local error any instance needs, keeping every instance sharing the BLAS within the world-space floor.
+	const float MinError = InMinCutError * RcpQualityScale / UniformScale;
+	return max(Error, MinError);
+}
+
 [numthreads(THREADGROUP_SIZE, 1, 1)]
 void CalculateReferenceErrorCS(uint GroupIndex : SV_GroupIndex, uint3 GroupId : SV_GroupID)
 {
@@ -414,10 +410,11 @@ void CalculateReferenceErrorCS(uint GroupIndex : SV_GroupIndex, uint3 GroupId : 
 		return;
 	}
 
-	FNaniteView NaniteView = UnpackNaniteView(PackedNaniteViews[0]);
-	FNaniteView OffscreenNaniteView = UnpackNaniteView(PackedNaniteViews[1]);
-
 	const uint InstanceId = WorkSetup.Item.InstanceDataOffset + uint(WorkSetup.LocalItemIndex);
+	const uint ViewIndex = WorkSetup.Item.Payload;
+
+	const FNaniteView NaniteView = UnpackNaniteView(PackedNaniteViews[ViewIndex * 2 + 0]);
+	const FNaniteView OffscreenNaniteView = UnpackNaniteView(PackedNaniteViews[ViewIndex * 2 + 1]);
 
 	FInstanceSceneData InstanceData = GetInstanceSceneDataUnchecked(InstanceId);
 	FPrimitiveSceneData PrimitiveData = GetPrimitiveData(InstanceData.PrimitiveId);
@@ -435,27 +432,27 @@ void CalculateReferenceErrorCS(uint GroupIndex : SV_GroupIndex, uint3 GroupId : 
 	float Error;
 	if (Cull.bIsVisible)
 	{
-		float2 ProjectedEdgeScales = GetProjectedEdgeScales(NaniteView, InstanceData, DynamicData, LocalBounds);
-		Error = ProjectedEdgeScales.x / UniformScale / NaniteView.LODScale; // TODO: Doesn't take into account cluster sizes
-		Error = max(Error, MinCutError);
+		const float2 ProjectedEdgeScales = GetProjectedEdgeScales(NaniteView, InstanceData, DynamicData, LocalBounds);
+		Error = CalculateReferenceError(NaniteView, ProjectedEdgeScales, UniformScale, MinCutError);
 	}
 	else
 	{
-		float2 ProjectedEdgeScales = GetProjectedEdgeScales_Offscreen(OffscreenNaniteView, InstanceData, DynamicData, LocalBounds);
-		Error = ProjectedEdgeScales.x / UniformScale / OffscreenNaniteView.LODScale; // TODO: Doesn't take into account cluster sizes
-		Error = max(Error, OffscreenMinCutError);
+		const float2 ProjectedEdgeScales = GetProjectedEdgeScales_Offscreen(OffscreenNaniteView, InstanceData, DynamicData, LocalBounds);
+		Error = CalculateReferenceError(OffscreenNaniteView, ProjectedEdgeScales, UniformScale, OffscreenMinCutError);
 	}
 
 	const uint ErrorUint = asuint(Error);
 	
-	uint Current = RWReferenceErrors[PrimitiveData.NaniteResourceID];
+	const uint RootPageIndex = PrimitiveData.NaniteResourceID & NANITE_MAX_GPU_PAGES_MASK;
+	uint Current = RWReferenceErrors[RootPageIndex];
 	
 	// Branch trying to avoid unnecessary atomic operations
 	// TODO: verify whether this is safe
 	if (ErrorUint < Current)
 	{
 		// TODO: Reduce using wave ops first when all threads are processing the same primitive
-		InterlockedMin(RWReferenceErrors[PrimitiveData.NaniteResourceID], ErrorUint);
+		// Also merges views: one thread runs per (view, instance) and all views share the BLAS.
+		InterlockedMin(RWReferenceErrors[RootPageIndex], ErrorUint);
 	}
 }
 

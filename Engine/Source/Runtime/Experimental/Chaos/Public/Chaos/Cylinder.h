@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 #pragma once
 
 #include "Chaos/ImplicitObject.h"
@@ -159,7 +160,17 @@ namespace Chaos
 
 		virtual const FAABB3 BoundingBox() const override { return MLocalBoundingBox; }
 
-		virtual FReal GetRadius() const override { return MRadius; }
+		UE_DEPRECATED_OVERRIDE(5.6, "Please use GetRadiusf instead.")
+		virtual FReal GetRadius() const override
+		{
+			return MRadius;
+		}
+
+		virtual FRealSingle GetRadiusf() const override
+		{
+			return static_cast<FRealSingle>(MRadius);
+		}
+
 		FReal GetHeight() const { return MHeight; }
 		const FVec3& GetX1() const { return MPlane1.X(); }
 		const FVec3& GetX2() const { return MPlane2.X(); }
@@ -269,6 +280,7 @@ namespace Chaos
 	{
 		static FORCEINLINE void ComputeSamplePoints(TArray<FVec3>& Points, const FCylinder& Cylinder, const int32 NumPoints, const bool IncludeEndCaps = true)
 		{
+			PRAGMA_DISABLE_DEPRECATION_WARNINGS
 			if (NumPoints <= 1 || Cylinder.GetRadius() <= UE_KINDA_SMALL_NUMBER)
 			{
 				const int32 Offset = Points.Num();
@@ -287,10 +299,15 @@ namespace Chaos
 				return;
 			}
 			ComputeGoldenSpiralPoints(Points, Cylinder, NumPoints, IncludeEndCaps);
+			PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		}
 
 		static FORCEINLINE void ComputeGoldenSpiralPoints(TArray<FVec3>& Points, const FCylinder& Cylinder, const int32 NumPoints, const bool IncludeEndCaps = true)
-		{ ComputeGoldenSpiralPoints(Points, Cylinder.GetOrigin(), Cylinder.GetAxis(), Cylinder.GetRadius(), Cylinder.GetHeight(), NumPoints, IncludeEndCaps); }
+		{
+			PRAGMA_DISABLE_DEPRECATION_WARNINGS
+			ComputeGoldenSpiralPoints(Points, Cylinder.GetOrigin(), Cylinder.GetAxis(), Cylinder.GetRadius(), Cylinder.GetHeight(), NumPoints, IncludeEndCaps);
+			PRAGMA_ENABLE_DEPRECATION_WARNINGS
+		}
 
 		/**
 		 * Use the golden spiral method to generate evenly spaced points on a cylinder.
@@ -471,8 +488,10 @@ namespace Chaos
 	{
 		TArray<FVec3> Points;
 		const FVec3 Mid = GetCenter();
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		FCylinderSpecializeSamplingHelper::ComputeSamplePoints(
 			Points, FCylinder(MPlane1.X() - Mid, MPlane2.X() - Mid, GetRadius()), NumPoints, IncludeEndCaps);
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		return Points;
 	}
 

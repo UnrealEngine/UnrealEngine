@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "MovementBases/FollowSplineMode.h"
 
@@ -56,7 +57,7 @@ void UFollowSplineMode::GenerateMove_Implementation(const FMoverSimContext& SimC
 void UFollowSplineMode::SimulationTick_Implementation(const FSimulationTickParams& Params, FMoverTickEndData& OutputState)
 {
 	const FMoverTickStartData& StartState = Params.StartState;
-	const FMovingComponentSet& MovingComps = Params.MovingComps;
+	const FMovingComponentSet& MovingComps = UMovementUtils::GetMovingComponentSet(Params.SimContext);
 
 	const FMoverDefaultSyncState* StartingMoveState = StartState.SyncState.SyncStateCollection.FindDataByType<FMoverDefaultSyncState>();
 	const FFollowSplineState* StartingPathState		= StartState.SyncState.SyncStateCollection.FindDataByType<FFollowSplineState>();
@@ -332,3 +333,4 @@ FMoverDataStructBase* FFollowSplineState::Clone() const
 	FFollowSplineState* CopyPtr = new FFollowSplineState(*this);
 	return CopyPtr;
 }
+

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Rigs/RigConnectionRules.h"
 #include "Rigs/RigHierarchyElements.h"
@@ -310,12 +311,27 @@ FRigElementResolveResult FRigTagConnectionRule::Resolve(const FRigBaseElement* I
 	FRigElementResolveResult Result(InTarget->GetKey());
 	Result.SetPossibleTarget();
 
-	if(!InRuleInput.GetHierarchy()->HasTag(InTarget->GetKey(), Tag))
+	const URigHierarchy* Hierarchy = InRuleInput.GetHierarchy();
+	bool bHasTag = Hierarchy->HasTag(InTarget->GetKey(), Tag);
+
+	if(!bHasTag)
+	{
+		// backwards compatibility - a tag stored within a module's namespace used to be separated
+		// by the deprecated ':' character, while the tags on the elements are now created using the
+		// module name suffix. rules authored before that change still refer to the old spelling.
+		const FRigHierarchyModulePath TagModulePath(Tag.ToString());
+		if(TagModulePath.UsesNameSpaceFormat())
+		{
+			bHasTag = Hierarchy->HasTag(InTarget->GetKey(), TagModulePath.ConvertToModuleNameFormat().GetPathFName());
+		}
+	}
+
+	if(!bHasTag)
 	{
 		static constexpr TCHAR Format[] = TEXT("Element '%s' does not contain tag '%s'.");
 		Result.SetInvalidTarget(FText::FromString(FString::Printf(Format, *InTarget->GetKey().ToString(), *Tag.ToString())));
 	}
-	
+
 	return Result;
 }
 

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 using System;
 using System.Collections.Concurrent;
@@ -637,7 +638,7 @@ namespace EpicGames.Perforce.Managed
 						using TelemetrySpan cleanFilesSpan = _tracer.StartActiveSpan($"{nameof(ManagedWorkspace)}.CleaningFiles");
 						await Parallel.ForEachAsync(filesToDelete, options, (fileToDelete, ct) =>
 						{
-							FileUtils.ForceDeleteFile(fileToDelete);
+							FileUtils.ForceDeleteFile(fileToDelete, usePosixFallback: true, _logger);
 							return ValueTask.CompletedTask;
 						});
 					}
@@ -646,7 +647,7 @@ namespace EpicGames.Perforce.Managed
 						using TelemetrySpan cleanDirsSpan = _tracer.StartActiveSpan($"{nameof(ManagedWorkspace)}.CleaningDirs");
 						await Parallel.ForEachAsync(directoriesToDelete, options, (directoryToDelete, ct) =>
 						{
-							FileUtils.ForceDeleteDirectory(directoryToDelete);
+							FileUtils.ForceDeleteDirectory(directoryToDelete, usePosixFallback: true, _logger);
 							return ValueTask.CompletedTask;
 						});
 					}

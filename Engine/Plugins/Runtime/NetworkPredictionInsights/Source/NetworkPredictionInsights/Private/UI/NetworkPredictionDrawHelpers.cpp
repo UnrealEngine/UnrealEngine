@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "NetworkPredictionDrawHelpers.h"
 
@@ -7,7 +8,7 @@
 
 
 void FNetworkPredictionDrawHelpers::DrawBackground(
-	const FDrawContext& DrawContext,
+	const UE::Insights::FDrawContext & DrawContext,
 	const FSlateBrush* BackgroundAreaBrush,
 	const FLinearColor& ValidAreaColor,
 	const FLinearColor& InvalidAreaColor,
@@ -88,7 +89,7 @@ void FNetworkPredictionDrawHelpers::DrawBackground(
 }
 
 
-void FNetworkPredictionDrawHelpers::DrawBackground(const FDrawContext& DrawContext,
+void FNetworkPredictionDrawHelpers::DrawBackground(const UE::Insights::FDrawContext& DrawContext,
 								  const FSlateBrush* BackgroundAreaBrush,
 								  const float X0,
 								  const float X1,
@@ -107,7 +108,7 @@ void FNetworkPredictionDrawHelpers::DrawBackground(const FDrawContext& DrawConte
 }
 
 
-void FNetworkPredictionDrawHelpers::DrawFutureBackground (	const FDrawContext& DrawContext,
+void FNetworkPredictionDrawHelpers::DrawFutureBackground (	const UE::Insights::FDrawContext& DrawContext,
 										const FSlateBrush* BackgroundAreaBrush,
 										const FLinearColor& Color,
 										const float X0,

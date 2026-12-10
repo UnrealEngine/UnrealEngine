@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 #pragma once
 
 #include "CoreMinimal.h"
@@ -61,6 +62,7 @@ public:
 		, _ContextSettings()
 		, _AltRetryDomains(TArray<FString>())
 		, _EnablePaymentRequest(false)
+		, _JSBindingsInMainFrameOnly(false)
 		, _ViewportSize(FVector2D::ZeroVector)
 	{ }
 
@@ -105,6 +107,9 @@ public:
 
 		/** Opt in the W3C PaymentRequest API for this browser. */
 		SLATE_ARGUMENT(bool, EnablePaymentRequest)
+
+		/** Give bound UObjects to the main frame only. See FCreateBrowserWindowSettings::bJSBindingsInMainFrameOnly. */
+		SLATE_ARGUMENT(bool, JSBindingsInMainFrameOnly)
 
 		/** Desired size of the web browser viewport. */
 		SLATE_ATTRIBUTE(FVector2D, ViewportSize);

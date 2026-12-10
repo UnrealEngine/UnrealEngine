@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Widgets/SRigVMBulkEditWidget.h"
 #include "RigVMDeveloperModule.h"
@@ -663,6 +664,8 @@ bool SRigVMBulkEditWidget::ActivatePhase(int32 InID)
 		Phase->bIsActive = false;
 	}
 
+	TreeView->GetTreeView()->ClearSelection();
+
 	bool bResult = false;
 	if(const TSharedPtr<FRigVMTreePhase> Phase = FindPhase(InID))
 	{
@@ -677,7 +680,7 @@ bool SRigVMBulkEditWidget::ActivatePhase(int32 InID)
 
 	TreeView->OnPhaseChanged();
 
-	if(!PreviouslySelectedPath.IsEmpty())
+	if(!PreviouslySelectedPath.IsEmpty() && GetSelectedNodes().IsEmpty())
 	{
 		if(const TSharedPtr<FRigVMTreeNode> Node = GetActivePhase()->FindVisibleNode(PreviouslySelectedPath))
 		{

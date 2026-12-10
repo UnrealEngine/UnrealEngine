@@ -1,4 +1,5 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -25,4 +26,11 @@ namespace UE::TweeningUtilsEditor
  */
 template<typename TUnderlyingModel> requires std::is_base_of_v<FTweenModel, TUnderlyingModel>
 using TEditorTweenModel = TTransactionalTweenModelProxy<TTangentFlatteningTweenProxy<TUnderlyingModel>>;
+
+/**
+ * TEditorTweenModel without the tangent flattening, for tween functions that compute their own tangents.
+ * Flattening squishes the tangents by how much the selection was squished vertically, which would undo them.
+ */
+template<typename TUnderlyingModel> requires std::is_base_of_v<FTweenModel, TUnderlyingModel>
+using TEditorTweenModelNoTangentFlattening = TTransactionalTweenModelProxy<TUnderlyingModel>;
 }

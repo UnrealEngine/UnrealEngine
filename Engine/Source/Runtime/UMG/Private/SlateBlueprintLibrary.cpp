@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Blueprint/SlateBlueprintLibrary.h"
 #include "EngineGlobals.h"
@@ -141,6 +142,11 @@ void USlateBlueprintLibrary::ScreenToViewport(const UObject* WorldContextObject,
 	USlateBlueprintLibrary::ScreenToWidgetAbsolute(WorldContextObject, ScreenPosition, AbsolutePosition);
 	FVector2D PixelPosition;
 	USlateBlueprintLibrary::AbsoluteToViewport(WorldContextObject, AbsolutePosition, PixelPosition, ViewportPosition);
+}
+
+EFocusCause USlateBlueprintLibrary::GetFocusEventCause(const FFocusEvent& FocusEvent)
+{
+	return FocusEvent.GetCause();
 }
 
 float USlateBlueprintLibrary::Scalar_AbsoluteToLocal(const FGeometry& Geometry, float AbsoluteScalar)

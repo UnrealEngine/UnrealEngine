@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 #pragma once
 
 #include "Components/ComponentInterfaces.h"
@@ -15,10 +16,11 @@ public:
 		EndTag
 	};
 
-	explicit TComponentInterfaceIterator(EObjectFlags AdditionalExclusionFlags = RF_ClassDefaultObject, bool bIncludeDerivedClasses = true, EInternalObjectFlags InInternalExclusionFlags = EInternalObjectFlags::None)
+	explicit TComponentInterfaceIterator(EObjectFlags AdditionalExclusionFlags = RF_ClassDefaultObject, EInternalObjectFlags InInternalExclusionFlags = EInternalObjectFlags::None, EObjectIteratorFlags Flags = EObjectIteratorFlags::None)
 		: Index(-1)
 	{
 		TArray<UObject*>	ObjectArray;
+		const bool			bIncludeDerivedClasses = !EnumHasAnyFlags(Flags, EObjectIteratorFlags::ExactClass);
 
 		for (TComponentInterfaceImplementation<T>& Implementation : T::GetImplementers())
 		{
@@ -57,6 +59,12 @@ public:
 		}
 
 		Index = 0;
+	}
+
+	UE_DEPRECATED(5.8, "TComponentInterfaceIterator with a boolean bIncludeDerivedClasses has been deprecated - please use EObjectIteratorFlags enum instead")
+	explicit TComponentInterfaceIterator(EObjectFlags AdditionalExclusionFlags, bool bIncludeDerivedClasses, EInternalObjectFlags InInternalExclusionFlags = EInternalObjectFlags::None)
+		: TComponentInterfaceIterator(AdditionalExclusionFlags, InInternalExclusionFlags, bIncludeDerivedClasses ? EObjectIteratorFlags::None : EObjectIteratorFlags::ExactClass)
+	{
 	}
 
 	TComponentInterfaceIterator(EEndTagType, const TComponentInterfaceIterator<T>& InIter )

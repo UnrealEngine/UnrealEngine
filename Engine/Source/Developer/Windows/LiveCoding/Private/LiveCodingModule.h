@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -50,8 +51,11 @@ public:
 	virtual void Compile() override;
 	virtual bool Compile(ELiveCodingCompileFlags CompileFlags, ELiveCodingCompileResult* Result) override;
 	virtual bool IsCompiling() const override;
+	virtual FOnCompileFinishedDelegate& GetOnCompileFinishedDelegate() override;
 	virtual void Tick() override;
 	virtual FOnPatchCompleteDelegate& GetOnPatchCompleteDelegate() override;
+	virtual FOnActivatedDelegate& GetOnActivatedDelegate() override;
+	virtual bool IsReadyForReload() const override;
 
 	static void BeginReload();
 
@@ -140,6 +144,8 @@ private:
 	FDelegateHandle EndFrameDelegateHandle;
 	FDelegateHandle ModulesChangedDelegateHandle;
 	FOnPatchCompleteDelegate OnPatchCompleteDelegate;
+	FOnActivatedDelegate OnActivatedDelegate;
+	FOnCompileFinishedDelegate OnCompileFinishedDelegate;
 
 	FCriticalSection SetBuildArgumentsCs;
 

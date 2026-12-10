@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "AudioMixerWasapiRenderStream.h"
 
@@ -13,6 +14,15 @@ FAutoConsoleVariableRef CVarUseDefaultQualitySRC(
 	UseDefaultQualitySRC_CVar,
 	TEXT("Enable Wasapi default SRC quality.\n")
 	TEXT("0: Not Enabled, 1: Enabled"),
+	ECVF_Default);
+
+static int32 UseRawMode_CVar = 0;
+FAutoConsoleVariableRef CVarUseRawMode(
+	TEXT("au.Wasapi.UseRawMode"),
+	UseRawMode_CVar,
+	TEXT("Bypass Windows Audio Processing Objects (APOs) for the WASAPI render stream.\n")
+	TEXT("When enabled, system audio enhancements (e.g. Loudness Equalization, Bass Boost) will have no effect.\n")
+	TEXT("Takes effect on the next audio device swap. 0: Disabled (APOs active), 1: Enabled (APOs bypassed)"),
 	ECVF_Default);
 
 namespace Audio
@@ -55,13 +65,11 @@ namespace Audio
 		ClientProperties.cbSize = sizeof(AudioClientProperties);
 		ClientProperties.bIsOffload = false;
 		ClientProperties.eCategory = AudioCategory_GameEffects;
-		ClientProperties.Options = AUDCLNT_STREAMOPTIONS_RAW;
+		ClientProperties.Options = UseRawMode_CVar ? AUDCLNT_STREAMOPTIONS_RAW : AUDCLNT_STREAMOPTIONS_NONE;
 
-		// Set the stream type to RAW in order to avoid system audio enhancements
 		Result = TempAudioClient->SetClientProperties(&ClientProperties);
 		if (FAILED(Result))
 		{
-			// Not all clients support raw mode. Log warning and continue.
 			UE_LOGF(LogAudioMixerWasapi, Warning, "InitializeHardware failed SetClientProperties %ls", *AudioClientErrorToFString(Result));
 		}
 #endif //PLATFORM_WINDOWS

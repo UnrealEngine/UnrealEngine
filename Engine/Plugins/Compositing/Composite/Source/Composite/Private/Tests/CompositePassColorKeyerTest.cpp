@@ -1,9 +1,13 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "CoreTypes.h"
 #include "RenderGraphBuilder.h"
 #include "RHI.h"
 #include "ScreenPass.h"
+#include "Engine/Texture2D.h"
+#include "HAL/IConsoleManager.h"
+#include "UObject/StrongObjectPtr.h"
 
 #include "Passes/CompositePassColorKeyer.h"
 #include "Tests/CompositeTestHelpers.h"
@@ -16,6 +20,25 @@ namespace UE::Composite::Tests
 {
 
 #if WITH_DEV_AUTOMATION_TESTS
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCompositeColorKeyerScreenTypeTest,
+	"Composite.UnitTests.ColorKeyer.ScreenTypeSetter",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FCompositeColorKeyerScreenTypeTest::RunTest(const FString& Parameter)
+{
+	UCompositePassColorKeyer* Keyer = NewObject<UCompositePassColorKeyer>();
+	const ECompositeColorKeyerScreenType ScreenTypes[] = {
+		ECompositeColorKeyerScreenType::Red, ECompositeColorKeyerScreenType::Green, ECompositeColorKeyerScreenType::Blue
+	};
+	const FLinearColor Colors[] = { FLinearColor::Red, FLinearColor::Green, FLinearColor::Blue };
+	for (int32 Index = 0; Index < UE_ARRAY_COUNT(ScreenTypes); ++Index)
+	{
+		Keyer->SetScreenType(ScreenTypes[Index]);
+		TestEqual(TEXT("Changing screen type also resets the key color"), Keyer->KeyColor, Colors[Index]);
+	}
+	return true;
+}
 
 // -- Upload/download parameter structs --
 
@@ -41,22 +64,70 @@ struct FColorKeyerScenario
 	float         AlphaMax;
 	bool          bInvertAlpha;
 	FLinearColor  Expected;  // premultiplied output
+	float         GreenWeight = 0.5f;
+	bool          bUseCleanPlate = false;
+	bool          bInputIsPremultiplied = true;
+	bool          bInputInvertedAlpha = false;
+	bool          bChainKeyer = false;
+	TOptional<FLinearColor> LegacyExpected;
+	ECompositeColorKeyerScreenType ScreenType = ECompositeColorKeyerScreenType::Green;
+	bool          bDespillOnly = false;
 };
 
-static const FColorKeyerScenario GScenarios[] =
+static const TArray<FColorKeyerScenario> GScenarios = []
 {
-	// Pixel identical to the key color → fully keyed out. Alpha=0, RGB premultiplied to zero.
-	{ TEXT("GreenOnGreen"),   { 0.0f, 1.0f, 0.0f, 1.0f }, { 0.0f, 1.0f, 0.0f, 1.0f }, 0.5f, 0.5f, 0.0f, 1.0f, false, { 0.0f, 0.0f, 0.0f, 0.0f } },
-	// Pixel has no key-channel content → fully preserved. Alpha=1, RGB premultiplied unchanged.
-	{ TEXT("RedOnGreen"),     { 1.0f, 0.0f, 0.0f, 1.0f }, { 0.0f, 1.0f, 0.0f, 1.0f }, 0.5f, 0.5f, 0.0f, 1.0f, false, { 1.0f, 0.0f, 0.0f, 1.0f } },
-	// Inverted alpha: fully-keyed pixel gets alpha=1. Fill is zero, so premultiplied RGB stays zero.
-	{ TEXT("GreenInverted"),  { 0.0f, 1.0f, 0.0f, 1.0f }, { 0.0f, 1.0f, 0.0f, 1.0f }, 0.5f, 0.5f, 0.0f, 1.0f, true,  { 0.0f, 0.0f, 0.0f, 1.0f } },
-};
+	TArray<FColorKeyerScenario> Scenarios =
+	{
+		// Pixel identical to the key color → fully keyed out. Alpha=0, RGB premultiplied to zero.
+		{ TEXT("GreenOnGreen"),   { 0.0f, 1.0f, 0.0f, 1.0f }, { 0.0f, 1.0f, 0.0f, 1.0f }, 0.5f, 0.5f, 0.0f, 1.0f, false, { 0.0f, 0.0f, 0.0f, 0.0f } },
+		// Pixel has no key-channel content → fully preserved. Alpha=1, RGB premultiplied unchanged.
+		{ TEXT("RedOnGreen"),     { 1.0f, 0.0f, 0.0f, 1.0f }, { 0.0f, 1.0f, 0.0f, 1.0f }, 0.5f, 0.5f, 0.0f, 1.0f, false, { 1.0f, 0.0f, 0.0f, 1.0f } },
+		// Inverted alpha: fully-keyed pixel gets alpha=1. Fill is zero, so premultiplied RGB stays zero.
+		{ TEXT("GreenInverted"),  { 0.0f, 1.0f, 0.0f, 1.0f }, { 0.0f, 1.0f, 0.0f, 1.0f }, 0.5f, 0.5f, 0.0f, 1.0f, true,  { 0.0f, 0.0f, 0.0f, 1.0f } },
+	};
+
+	const auto Add = [&Scenarios](const TCHAR* Label, FLinearColor Input, FLinearColor KeyColor, FLinearColor Expected) -> FColorKeyerScenario&
+	{
+		return Scenarios.Add_GetRef({ Label, Input, KeyColor, 0.5f, 0.5f, 0.0f, 1.0f, false, Expected });
+	};
+	// Neutral foreground mixed over primary, secondary and non-primary screen colors.
+	Add(TEXT("RedEdge"), { 0.7f, 0.2f, 0.2f, 1.0f }, FLinearColor::Red, { 0.2f, 0.2f, 0.2f, 0.5f }).ScreenType = ECompositeColorKeyerScreenType::Red;
+	Add(TEXT("BlueEdge"), { 0.2f, 0.2f, 0.7f, 1.0f }, FLinearColor::Blue, { 0.2f, 0.2f, 0.2f, 0.5f }).ScreenType = ECompositeColorKeyerScreenType::Blue;
+	Add(TEXT("CyanEdge"), { 0.2f, 0.7f, 0.7f, 1.0f }, { 0.0f, 1.0f, 1.0f }, { 0.2f, 0.2f, 0.2f, 0.5f });
+	Add(TEXT("YellowEdge"), { 0.7f, 0.7f, 0.2f, 1.0f }, { 1.0f, 1.0f, 0.0f }, { 0.2f, 0.2f, 0.2f, 0.5f });
+	Add(TEXT("MagentaEdge"), { 0.7f, 0.2f, 0.7f, 1.0f }, { 1.0f, 0.0f, 1.0f }, { 0.2f, 0.2f, 0.2f, 0.5f }).ScreenType = ECompositeColorKeyerScreenType::Red;
+	Add(TEXT("TintedCleanPlate"), { 0.25f, 0.6f, 0.5f, 1.0f }, { 0.1f, 0.8f, 0.6f }, { 0.2f, 0.2f, 0.2f, 0.5f }).bUseCleanPlate = true;
+	Add(TEXT("NeutralScreen"), FLinearColor::Red, { 0.5f, 0.5f, 0.5f }, FLinearColor::Red);
+	// Tuned weights must still remove spill; the projection opacity floor protects all channels.
+	FColorKeyerScenario& Weighted = Add(TEXT("WeightedBlueEdge"), { 0.3f, 0.1f, 0.25f, 1.0f }, FLinearColor::Blue, { 0.3f, 0.1f, 0.08f, 0.83f });
+	Weighted.RedWeight = Weighted.GreenWeight = 0.2f;
+	Weighted.ScreenType = ECompositeColorKeyerScreenType::Blue;
+	Add(TEXT("BrightBlueFill"), { 0.1f, 0.9f, 0.8f, 1.0f }, FLinearColor::Green, { 0.1f, 0.45f, 0.8f, 0.8f }).LegacyExpected = FLinearColor(0.1f, 0.45f, 0.8f, 0.55f);
+	// Deliberately select green against a blue reference: only legacy must honor ScreenType.
+	Add(TEXT("ExplicitBacking"), { 0.2f, 0.2f, 0.7f, 1.0f }, FLinearColor::Blue, { 0.2f, 0.2f, 0.2f, 0.5f }).LegacyExpected = FLinearColor(0.2f, 0.2f, 0.7f, 1.0f);
+	// Explicit input encodings and one real two-pass chain cover the shared alpha contract.
+	Add(TEXT("PremultipliedInput"), { 0.1f, 0.35f, 0.1f, 0.5f }, FLinearColor::Green, { 0.1f, 0.1f, 0.1f, 0.25f });
+	Add(TEXT("StraightInput"), { 0.2f, 0.7f, 0.2f, 0.5f }, FLinearColor::Green, { 0.1f, 0.1f, 0.1f, 0.25f }).bInputIsPremultiplied = false;
+	Add(TEXT("InvertedResourceAlpha"), { 0.1f, 0.35f, 0.1f, 0.5f }, FLinearColor::Green, { 0.1f, 0.1f, 0.1f, 0.75f }).bInputInvertedAlpha = true;
+	Add(TEXT("TransparentInvertedKey"), FLinearColor::Transparent, FLinearColor::Green, FLinearColor::Transparent).bInvertAlpha = true;
+	Add(TEXT("ChainedKeys"), { 0.25f, 0.75f, 0.25f, 1.0f }, FLinearColor::Green, { 0.25f, 0.25f, 0.25f, 0.5f }).bChainKeyer = true;
+	// Both CVar values must route despill-only through a compiled variant, leaving coverage intact.
+	Add(TEXT("DespillOnly"), { 0.1f, 0.35f, 0.1f, 0.5f }, FLinearColor::Green, { 0.1f, 0.35f, 0.1f, 0.5f }).bDespillOnly = true;
+	return Scenarios;
+}();
 
 }  // namespace ColorKeyer
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCompositeColorKeyerPassTest, "Composite.UnitTests.ColorKeyerPass",
+IMPLEMENT_COMPLEX_AUTOMATION_TEST(FCompositeColorKeyerPassTest, "Composite.UnitTests.ColorKeyerPass",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter | EAutomationTestFlags::NonNullRHI)
+
+void FCompositeColorKeyerPassTest::GetTests(TArray<FString>& OutBeautifiedNames, TArray<FString>& OutTestCommands) const
+{
+	OutBeautifiedNames.Add(TEXT("Legacy"));
+	OutTestCommands.Add(TEXT("Legacy"));
+	OutBeautifiedNames.Add(TEXT("ChromaProjection"));
+	OutTestCommands.Add(TEXT("ChromaProjection"));
+}
 
 bool FCompositeColorKeyerPassTest::RunTest(const FString& Parameter)
 {
@@ -64,10 +135,17 @@ bool FCompositeColorKeyerPassTest::RunTest(const FString& Parameter)
 	using namespace UE::CompositeCore;
 	using namespace ColorKeyer;
 
-	const int32 NumScenarios = UE_ARRAY_COUNT(GScenarios);
+	const bool bUseChromaProjection = Parameter == TEXT("ChromaProjection");
+	IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(TEXT("Composite.ColorKeyer.UseChromaProjection"));
+	UTEST_NOT_NULL(TEXT("Chroma Projection CVar"), CVar);
+	TGuardConsoleVariable<int32> CVarGuard(CVar, bUseChromaProjection ? 1 : 0, static_cast<EConsoleVariableFlags>(CVar->GetFlags() & ECVF_SetByMask));
+	const int32 NumScenarios = GScenarios.Num();
 
 	TArray<FLinearColor> ResultRDG;
 	ResultRDG.SetNumZeroed(NumScenarios);
+	TArray<TStrongObjectPtr<UTexture2D>> CleanPlates;
+	TArray<uint8> MetadataPreserved;
+	MetadataPreserved.SetNumZeroed(NumScenarios);
 
 	TArray<FCompositePassColorKeyerProxy> Proxies;
 	Proxies.Reserve(NumScenarios);
@@ -75,21 +153,36 @@ bool FCompositeColorKeyerPassTest::RunTest(const FString& Parameter)
 	{
 		const FColorKeyerScenario& S = GScenarios[i];
 		FCompositePassColorKeyerProxy Proxy(GetDefaultInputDeclArray());
-		Proxy.ScreenType              = ECompositeColorKeyerScreenType::Green;
+		Proxy.ScreenType              = S.ScreenType;
 		Proxy.KeyColor                = S.KeyColor;
-		Proxy.Params0                 = FVector4f(S.RedWeight, 0.5f, S.BlueWeight, 0.0f);
+		Proxy.Params0                 = FVector4f(S.RedWeight, S.GreenWeight, S.BlueWeight, 0.0f);
 		Proxy.Params1                 = FVector4f(S.AlphaMin, S.AlphaMax, 0.0f, 0.0f);
 		Proxy.Visualization           = ECompositeColorKeyerVisualization::Key;
 		Proxy.bPreserveVignetteAfterKey = false;
 		Proxy.DenoiseMethod           = ECompositeDenoiseMethod::None;
-		Proxy.bDespillOnly            = false;
+		Proxy.bDespillOnly            = S.bDespillOnly;
 		Proxy.bInvertAlpha            = S.bInvertAlpha;
+		Proxy.bInputIsPremultiplied    = S.bInputIsPremultiplied;
+		if (S.bUseCleanPlate)
+		{
+			TArray<FLinearColor> Pixels;
+			Pixels.Init(S.KeyColor, GTestViewSize.X * GTestViewSize.Y);
+			UTexture2D* Texture = UTexture2D::CreateTransient(GTestViewSize.X, GTestViewSize.Y, PF_A32B32G32R32F, NAME_None,
+				TConstArrayView64<uint8>(reinterpret_cast<const uint8*>(Pixels.GetData()), Pixels.Num() * sizeof(FLinearColor)));
+			UTEST_NOT_NULL(TEXT("Clean plate texture"), Texture);
+			CleanPlates.Emplace(Texture);
+			Texture->SRGB = false;
+			Texture->UpdateResource();
+			Proxy.CleanPlateWeakPtr = Texture;
+			Proxy.KeyColor = FLinearColor::Red; // Prove the plate, not this fallback, drives the key.
+		}
 		Proxies.Emplace(MoveTemp(Proxy));
 	}
 
+	FlushRenderingCommands();
 	FCompositeTestView TestView;
 	DispatchAndWait(TestView.Get(),
-		[&ResultRDG, NumScenarios, Proxies = MoveTemp(Proxies)](FRDGBuilder& GraphBuilder, const FSceneView& View) mutable
+		[&ResultRDG, &MetadataPreserved, NumScenarios, Proxies = MoveTemp(Proxies)](FRDGBuilder& GraphBuilder, const FSceneView& View) mutable
 		{
 			const FIntRect PixelRect(0, 0, GTestViewSize.X, GTestViewSize.Y);
 
@@ -138,6 +231,7 @@ bool FCompositeColorKeyerPassTest::RunTest(const FString& Parameter)
 					FPassInput& In = Inputs.GetInputs().AddDefaulted_GetRef();
 					In.Texture         = FScreenPassTexture{ InputTexture, PixelRect };
 					In.Metadata.Filter = SF_Point;
+					In.Metadata.bInvertedAlpha = S.bInputInvertedAlpha;
 				}
 				Inputs.OverrideOutput = FScreenPassRenderTarget{
 					FScreenPassTexture{ OutputTexture, PixelRect }, ERenderTargetLoadAction::ENoAction };
@@ -145,7 +239,16 @@ bool FCompositeColorKeyerPassTest::RunTest(const FString& Parameter)
 				FPassContext PassContext;
 				PassContext.OutputViewRect = PixelRect;
 
-				Proxies[i].Add(GraphBuilder, View, Inputs, PassContext);
+				if (S.bChainKeyer)
+				{
+					const FScreenPassRenderTarget FinalOutput = Inputs.OverrideOutput;
+					Inputs.OverrideOutput = {};
+					FPassTexture FirstKey = Proxies[i].Add(GraphBuilder, View, Inputs, PassContext);
+					Inputs.GetInputs()[0] = MoveTemp(FirstKey);
+					Inputs.OverrideOutput = FinalOutput;
+				}
+				const FPassTexture Keyed = Proxies[i].Add(GraphBuilder, View, Inputs, PassContext);
+				MetadataPreserved[i] = Keyed.Metadata == Inputs[0].Metadata;
 
 				{
 					FColorKeyerTestDownloadParameters* Params = GraphBuilder.AllocParameters<FColorKeyerTestDownloadParameters>();
@@ -172,7 +275,12 @@ bool FCompositeColorKeyerPassTest::RunTest(const FString& Parameter)
 	for (int32 i = 0; i < NumScenarios; ++i)
 	{
 		const FColorKeyerScenario& S = GScenarios[i];
-		const FLinearColor& Expected = S.Expected;
+		FLinearColor Expected = S.Expected;
+		if (!bUseChromaProjection && S.LegacyExpected.IsSet())
+		{
+			Expected = S.LegacyExpected.GetValue();
+		}
+		UTEST_TRUE(TEXT("Resource metadata preserved"), MetadataPreserved[i] != 0);
 		const FLinearColor& Actual = ResultRDG[i];
 
 		UTEST_EQUAL_TOLERANCE(S.Label, Actual.R, Expected.R, Tolerance);

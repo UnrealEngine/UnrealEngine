@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 
 #include "FileHelpers.h"
@@ -23,6 +24,7 @@
 #include "UObject/Package.h"
 #include "UObject/UObjectHash.h"
 #include "UObject/UObjectIterator.h"
+#include "UObject/SavePackage.h"
 #include "ProfilingDebugging/ScopedTimers.h"
 #include "Misc/Attribute.h"
 #include "Widgets/DeclarativeSyntaxSupport.h"
@@ -87,7 +89,6 @@
 #include "WorldPartition/WorldPartition.h"
 #include "WorldPartition/WorldPartitionEditorPerProjectUserSettings.h"
 #include "WorldPartition/HLOD/HLODLayer.h"
-#include "WorldPartition/LoaderAdapter/LoaderAdapterShape.h"
 #include "LevelInstance/LevelInstanceSubsystem.h"
 #include "PackageSourceControlHelper.h"
 #include "InterchangeManager.h"
@@ -470,7 +471,7 @@ namespace FileDialogHelpers
 */
 static bool UseAlternateCheckoutWorkflow()
 {
-	if (ISourceControlModule::Get().GetProvider().GetName() == SourceControlProviders::GetUrcProviderName())
+	if (ISourceControlModule::Get().GetProvider().GetName() == SourceControlProviders::GetLoreProviderName())
 	{
 		if (const UEditorLoadingSavingSettings* Settings = GetDefault<UEditorLoadingSavingSettings>())
 		{
@@ -634,6 +635,20 @@ static bool DeleteExistingMapPackages(const FString& ExistingPackageName)
  */
 static TMap<FName, FString> LevelFilenames;
 
+/**
+ * The main frame owns the editor window's title bar and recent-files list. Loading it pulls in UI that needs a
+ * Slate application unless running a commandlet, so a host that runs editor code without Slate (UnrealConsole),
+ * which has no window, gets nullptr.
+ */
+static IMainFrameModule* GetMainFrameModuleForUI()
+{
+	if (FSlateApplication::ShouldInitializeEditorUI())
+	{
+		return &FModuleManager::LoadModuleChecked<IMainFrameModule>(TEXT("MainFrame"));
+	}
+	return nullptr;
+}
+
 void FEditorFileUtils::RegisterLevelFilename(UObject* Object, const FString& NewLevelFilename)
 {
 	const FName PackageName(*Object->GetOutermost()->GetName());
@@ -653,8 +668,10 @@ void FEditorFileUtils::RegisterLevelFilename(UObject* Object, const FString& New
 	// Mirror the world's filename to UnrealEd's title bar.
 	if ( Object == GWorld )
 	{
-		IMainFrameModule& MainFrameModule = FModuleManager::Get().LoadModuleChecked<IMainFrameModule>(TEXT("MainFrame"));
-		MainFrameModule.SetLevelNameForWindowTitle(NewLevelFilename);
+		if (IMainFrameModule* MainFrameModule = GetMainFrameModuleForUI())
+		{
+			MainFrameModule->SetLevelNameForWindowTitle(NewLevelFilename);
+		}
 	}
 }
 
@@ -683,8 +700,10 @@ FString FEditorFileUtils::GetFilename(const FName& PackageName)
 		UWorld* World = GWorld;
 		if ( World && World->GetOutermost()->GetFName() == PackageName )
 		{
-			IMainFrameModule& MainFrameModule = FModuleManager::Get().LoadModuleChecked<IMainFrameModule>(TEXT("MainFrame"));
-			MainFrameModule.SetLevelNameForWindowTitle(*Result);
+			if (IMainFrameModule* MainFrameModule = GetMainFrameModuleForUI())
+			{
+				MainFrameModule->SetLevelNameForWindowTitle(*Result);
+			}
 		}
 	}
 
@@ -1249,9 +1268,7 @@ static bool SaveWorld(UWorld* World,
 				{
 					if (const FBox WorldBounds = RenamedWorldPartition->GetRuntimeWorldBounds(); WorldBounds.IsValid)
 					{
-						UWorldPartitionEditorLoaderAdapter* EditorLoaderAdapter = RenamedWorldPartition->CreateEditorLoaderAdapter<FLoaderAdapterShape>(World, WorldBounds, TEXT("Loaded Region"));
-						EditorLoaderAdapter->GetLoaderAdapter()->SetUserCreated(true);
-						EditorLoaderAdapter->GetLoaderAdapter()->Load();
+						RenamedWorldPartition->CreateLoadedEditorRegion(WorldBounds, /*bInUserCreated=*/true);
 					}
 				}
 			}
@@ -1329,7 +1346,22 @@ static bool SaveAsset(UPackage* InPackage, const FString& PackageName, const FSt
 		SaveOutput.SetCurrentPackageBeingSaved(nullptr);
 	};
 
-	return GEngine->Exec(nullptr, *FString::Printf( TEXT("OBJ SAVEPACKAGE PACKAGE=\"%s\" FILE=\"%s\" SILENT=true"), *PackageName, *FinalPackageSavePath), SaveOutput.GetOutputDevice());
+	// use the Engine exec to save because it can generate the thumbnail in this path
+	if (GEngine)
+	{
+		return GEngine->Exec(nullptr, *FString::Printf( TEXT("OBJ SAVEPACKAGE PACKAGE=\"%s\" FILE=\"%s\" SILENT=true"), *PackageName, *FinalPackageSavePath), SaveOutput.GetOutputDevice());
+	}
+
+	// No GEngine (e.g. UnrealConsole / Program targets). Save directly via UPackage::SavePackage.
+	// This intentionally skips:
+	//   - thumbnail generation (only the GEngine->Exec("OBJ SAVEPACKAGE") path triggers it)
+	//   - UEditorEngine pre/post-save delegates (no UEditorEngine to broadcast)
+	// We do route errors through SaveOutput so the surrounding IScopedSaveOutput
+	// consolidation still works.
+	FSavePackageArgs SaveArgs;
+	SaveArgs.TopLevelFlags = RF_Standalone;
+	SaveArgs.Error = &SaveOutput.GetOutputDevice();
+	return UPackage::SavePackage(InPackage, nullptr, *FinalPackageSavePath, SaveArgs);
 }
 
 FString FEditorFileUtils::GetAutoSaveFilename(UPackage* const Package, const FString& AbsoluteAutosaveDir, const int32 AutoSaveIndex, const FString& PackageExt)
@@ -3084,6 +3116,38 @@ bool FEditorFileUtils::AttemptUnloadInactiveWorldPackage(UPackage* PackageToUnlo
 	return true;
 }
 
+bool FEditorFileUtils::CanOpenLoadedMap(const FString& LongMapPackageName, FText& OutErrorMessage)
+{
+	UPackage* MapPackage = FindPackage(nullptr, *LongMapPackageName);
+	if (!MapPackage)
+	{
+		return true;
+	}
+
+	const UWorld* World = UWorld::FindWorldInPackage(MapPackage);
+	if (!World)
+	{
+		World = UWorld::FollowWorldRedirectorInPackage(MapPackage);
+	}
+
+	// Follows UEditorEngine::Map_Load: it tears down the level being edited and reuses a loaded world only if it was never
+	// initialized. It unloads any other world to load it again from disk, but skips newly created packages, and
+	// UPackageTools::UnloadPackages skips dirty ones.
+	if (!World || World == GEditor->GetEditorWorldContext().World() || !World->HasEverBeenInitialized())
+	{
+		return true;
+	}
+
+	const UPackage* WorldPackage = World->GetPackage();
+	if (!WorldPackage->HasAnyPackageFlags(PKG_NewlyCreated) && !WorldPackage->IsDirty())
+	{
+		return true;
+	}
+
+	OutErrorMessage = FText::Format(LOCTEXT("LoadedMapNeedsSaving", "The level {0} has unsaved changes and needs to be saved before it can be opened."), FText::FromString(LongMapPackageName));
+	return false;
+}
+
 /**
  * Prompts the user to save the current map if necessary, the presents a load dialog and
  * loads a new map if selected by the user.
@@ -3231,6 +3295,13 @@ bool FEditorFileUtils::LoadMap(const FString& InFilename, bool LoadAsTemplate, b
 {
 	UE_SCOPED_ENGINE_ACTIVITY(TEXT("Loading Map %s"), *InFilename);
 
+	// If the level to load is already in memory with unsaved changes, it can't be reloaded from disk. Check before notifying listeners or ending PIE.
+	FString PackageNameToLoad;
+	if (FPackageName::TryConvertToMountedPath(InFilename, nullptr, &PackageNameToLoad, nullptr, nullptr, nullptr) && GEditor->ShouldAbortBecauseOfUnsavedWorldToLoad(PackageNameToLoad))
+	{
+		return false;
+	}
+
 	OnLoadMapStart.Broadcast();
 		
 	// Fire delegate when a map is about to be loaded in, with an out-value to report failures from external dependencies which can prevent the map from loading
@@ -3274,6 +3345,14 @@ bool FEditorFileUtils::LoadMap(const FString& InFilename, bool LoadAsTemplate, b
 		Extension = FPackageName::GetMapPackageExtension();
 	}
 	Filename += Extension;
+
+	// Refused before anything is torn down, since a failed map load replaces the current level with a new map
+	FText LoadedMapErrorMessage;
+	if (!CanOpenLoadedMap(LongMapPackageName, LoadedMapErrorMessage))
+	{
+		FMessageDialog::Open(EAppMsgType::Ok, LoadedMapErrorMessage);
+		return false;
+	}
 
 	// If a PIE world exists, warn the user that the PIE session will be terminated.
 	// Abort if the user refuses to terminate the PIE session.
@@ -3335,8 +3414,8 @@ bool FEditorFileUtils::LoadMap(const FString& InFilename, bool LoadAsTemplate, b
 		//ensure the name wasn't mangled during load before adding to the Recent File list
 		if (World->GetOutermost()->GetName() == LongMapPackageName)
 		{
-			IMainFrameModule& MainFrameModule = FModuleManager::LoadModuleChecked<IMainFrameModule>( "MainFrame" );
-			FMainMRUFavoritesList* MRUFavoritesList = MainFrameModule.GetMRUFavoritesList();
+			IMainFrameModule* MainFrameModule = GetMainFrameModuleForUI();
+			FMainMRUFavoritesList* MRUFavoritesList = MainFrameModule ? MainFrameModule->GetMRUFavoritesList() : nullptr;
 			if(MRUFavoritesList)
 			{
 				MRUFavoritesList->AddMRUItem(LongMapPackageName);
@@ -3426,8 +3505,10 @@ void FEditorFileUtils::ResetLevelFilenames()
 	const FString EmptyFilename(TEXT(""));
 	LevelFilenames.Add( PackageName, EmptyFilename );
 
-	IMainFrameModule& MainFrameModule = FModuleManager::Get().LoadModuleChecked<IMainFrameModule>(TEXT("MainFrame"));
-	MainFrameModule.SetLevelNameForWindowTitle(EmptyFilename);
+	if (IMainFrameModule* MainFrameModule = GetMainFrameModuleForUI())
+	{
+		MainFrameModule->SetLevelNameForWindowTitle(EmptyFilename);
+	}
 }
 
 bool FEditorFileUtils::AutosaveMap(const FString& AbsoluteAutosaveDir, const int32 AutosaveIndex, const bool bForceIfNotInList, const TSet< TWeakObjectPtr<UPackage>, TWeakObjectPtrSetKeyFuncs<TWeakObjectPtr<UPackage>> >& DirtyPackagesForAutoSave)
@@ -3719,7 +3800,7 @@ static void PrepareSavePackages(const TArray<UPackage*>& PackagesToSave)
  * @return	InternalSavePackageResult::Success if package saving was a success
 			InternalSavePackageResult::Continue if the package saving failed and the user doesn't want to retry
 			InternalSavePackageResult::Cancel if the user wants to cancel everything
-			InternalSavePackageResult::Error if an error occured. Check OutFailureReason
+			InternalSavePackageResult::Error if an error occurred. Check OutFailureReason
  */
 static InternalSavePackageResult InternalSavePackage(UPackage* PackageToSave, bool bUseDialog, IScopedSaveOutput& SaveOutput)
 {
@@ -6053,6 +6134,11 @@ void UEditorLoadingAndSavingUtils::GetDirtyMapPackages(TArray<UPackage*>& OutDir
 void UEditorLoadingAndSavingUtils::GetDirtyContentPackages(TArray<UPackage*>& OutDirtyPackages)
 {
 	FEditorFileUtils::GetDirtyContentPackages(OutDirtyPackages);
+}
+
+bool UEditorLoadingAndSavingUtils::IsPackageDirty(UPackage* Package)
+{
+	return Package && Package->IsDirty();
 }
 
 void UEditorLoadingAndSavingUtils::ImportScene(const FString& Filename)

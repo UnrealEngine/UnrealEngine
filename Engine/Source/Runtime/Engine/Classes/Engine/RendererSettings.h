@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -98,7 +99,7 @@ namespace EVelocityOutputPass
 * Enumerates available options for Single Layer Water velocity pass.
 */
 UENUM()
-namespace ESingleLayerWaterVelocityOutputPass
+namespace ESingleLayerWaterVelocityOutputPassOption
 {
 	enum Type : int
 	{
@@ -599,6 +600,12 @@ class URendererSettings : public UDeveloperSettings
 		ToolTip="Dynamic Global Illumination Method"))
 	TEnumAsByte<EDynamicGlobalIlluminationMethod::Type> DynamicGlobalIllumination;
 
+	UPROPERTY(config, EditAnywhere, Category = Optimizations, meta = (
+		ConsoleVariable = "r.SupportAmbientLightingVolumes", DisplayName = "Support Ambient Lighting Volumes",
+		ToolTip = "Enable ambient lighting volume components rendering support. Disable that setting if ambient lighting volumes are not used in a project for increased performance.",
+		ConfigRestartRequired = true))
+	uint32 bSupportAmbientLightingVolumes : 1;
+
 	UPROPERTY(config, EditAnywhere, Category=Reflections, meta=(
 		ConsoleVariable="r.ReflectionMethod",DisplayName="Reflection Method",
 		ToolTip="Reflection Method"))
@@ -658,8 +665,8 @@ class URendererSettings : public UDeveloperSettings
 	uint32 bEnableMegaLightsFrontLayerTranslucency : 1;
 
 	UPROPERTY(config, EditAnywhere, Category = DirectLighting, meta = (
-		ConsoleVariable = "r.RayTracing.Shadows", DisplayName = "Ray Traced Shadows",
-		ToolTip = "Controls whether Ray Traced Shadows are used by default. Lights can still override and force Ray Traced shadows on or off. Requires Hardware Ray Tracing to be enabled."))
+		ConsoleVariable = "r.RayTracing.Shadows", DisplayName = "Ray Traced Shadows (Deprecated)",
+		ToolTip = "Controls whether Ray Traced Shadows are used by default. Lights can still override and force Ray Traced shadows on or off. This feature is deprecated by Megalights. Requires Hardware Ray Tracing to be enabled. This setting can be toggled at runtime. To fully disable legacy RT shadows, use the cvar: r.RayTracing.Shadows.Supported=0."))
 	uint32 bEnableRayTracingShadows : 1;
 
 	UPROPERTY(config, EditAnywhere, Category = DirectLighting, meta = (
@@ -795,6 +802,12 @@ class URendererSettings : public UDeveloperSettings
 		ToolTip = "Enable primitive alpha holdout support in multiple deferred renderer passes. If primitive holdout masks are not to be used, keep this setting disabled for increased performance. Requires \"Alpha Output\" to be enabled.",
 		ConfigRestartRequired = true))
 	uint32 bDeferredSupportPrimitiveAlphaHoldout : 1;
+
+	UPROPERTY(config, EditAnywhere, Category = DefaultSettings, meta = (
+		ConsoleVariable = "r.DefaultFeature.TonemappingMethod", DisplayName = "Tone Curve",
+		ToolTip = "Sets the tone curve used when post-process settings select Project Default. Individual post-process volumes and cameras can override it.",
+		ValidEnumValues = "Filmic, StandardACES"))
+	ETonemappingMethod DefaultFeatureTonemappingMethod = ETonemappingMethod::Filmic;
 
 	UPROPERTY(config, EditAnywhere, Category = DefaultSettings, meta = (
 		ConsoleVariable = "r.DefaultFeature.Bloom", DisplayName = "Bloom",
@@ -964,7 +977,7 @@ class URendererSettings : public UDeveloperSettings
 		DisplayName = "Single Layer Water Velocity Pass",
 		ToolTip = "When to write velocity for Single Layer Water. Changing this setting requires restarting the editor.",
 		ConfigRestartRequired = true))
-	TEnumAsByte<ESingleLayerWaterVelocityOutputPass::Type> SingleLayerWaterVelocityOutputPass;
+	TEnumAsByte<ESingleLayerWaterVelocityOutputPassOption::Type> SingleLayerWaterVelocityOutputPassOption;
 
 	UPROPERTY(config, EditAnywhere, Category=Optimizations, meta=(
 		DisplayName="Output velocities due to vertex deformation",
@@ -1360,6 +1373,15 @@ class URendererSettings : public UDeveloperSettings
 		ToolTip = "Enable Energy Conservation on Material. Please note that when Substrate is enabled, energy conservation is forced to ENABLED.",
 		ConfigRestartRequired = true))
 		uint32 bMaterialEnergyConservation : 1;
+
+	/**
+	"Apply hair complex transmittance (dual scattering) to all hair pixels."
+	*/
+	UPROPERTY(config, EditAnywhere, Category = Materials, meta = (
+		ConsoleVariable = "r.Material.HairComplexTransmittance", DisplayName = "Hair Complex Transmittance",
+		ToolTip = "Apply hair complex transmittance (dual scattering) to all hair pixels, including non-groom geometry rendered with a Hair shading-model material. By default, only groom (strands/cards/meshes) geometry uses complex transmittance. Changing this setting requires restarting the editor.",
+		ConfigRestartRequired = true))
+		uint32 bMaterialHairComplexTransmittance : 1;
 
 	/**
 	"Automatically set Material usage flags in editor default."

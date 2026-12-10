@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "SNewPluginWizard.h"
 #include "AssetToolsModule.h"
@@ -737,8 +738,14 @@ FReply SNewPluginWizard::OnCreatePluginClicked()
 
 	if (bSucceeded)
 	{
-		// Let the template create additional assets / modify state after creation
-		Template->OnPluginCreated(NewPlugin);
+		// Let the template create additional assets / modify state after creation.
+		// Non-fatal failures (e.g. parent-plugin updates) surface via the FText overload.
+		FText TemplateError;
+		Template->OnPluginCreated(NewPlugin, TemplateError);
+		if (!TemplateError.IsEmpty())
+		{
+			FMessageDialog::Open(EAppMsgType::Ok, TemplateError);
+		}
 
 		// Notify that a new plugin has been created
 		FPluginBrowserModule& PluginBrowserModule = FPluginBrowserModule::Get();

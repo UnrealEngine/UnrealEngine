@@ -1,7 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
+#include "AutoRTFM/Defines.h"
 #include "Containers/Array.h"
 #include "Containers/ArrayView.h"
 #include "CoreMinimal.h"
@@ -187,7 +189,7 @@ public:
 /**
  * Package store backend interface.
  */
-class IPackageStoreBackend
+class AUTORTFM_OVERRIDE_MAY_DISABLE IPackageStoreBackend
 {
 public:
 	/* Destructor. */

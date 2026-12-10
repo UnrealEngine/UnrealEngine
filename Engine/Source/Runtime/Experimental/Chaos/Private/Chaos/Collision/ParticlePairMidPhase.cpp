@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 #include "Chaos/Collision/ParticlePairMidPhase.h"
 #include "Chaos/ChaosDebugDraw.h"
 #include "Chaos/Collision/CollisionConstraintAllocator.h"
@@ -19,6 +20,7 @@
 #include "Misc/MemStack.h"
 #include "Chaos/ConvexOptimizer.h"
 #include "ProfilingDebugging/CountersTrace.h"
+#include <atomic>
 
 //UE_DISABLE_OPTIMIZATION
 
@@ -78,9 +80,75 @@ namespace Chaos
 		extern int32 ChaosOneWayInteractionPairCollisionMode;
 
 		extern bool bChaosForceMACD;
+
+		// Generic midphase bounds cache: transformed bounds in the Generic midphase
+		// are computed once per midphase update instead of once per leaf pair or node pair. A bit mask; 0 is the engine's own
+		// code path. Bit 0: each leaf shape's world transform and world bounds (FGenericParticlePairMidPhase::DoBoundsOverlap
+		// computed both for every leaf pair). Bit 1: in a BVH-versus-BVH pair, each node of the second BVH in the first one's
+		// space (FImplicitBVH::VisitOverlappingLeafNodes computed it for every node pair visited). Exact: the same functions of
+		// the same inputs give the same values, and the candidate set, the visit order and the culling tests are unchanged.
+		int32 ChaosGenericMidPhaseBoundsCache = 0;
+		FAutoConsoleVariableRef CVarChaosGenericMidPhaseBoundsCache(TEXT("p.Chaos.Collision.GenericMidPhase.BoundsCache"), ChaosGenericMidPhaseBoundsCache,
+			TEXT("Bit mask: 1 = cache each leaf shape's world transform and bounds per Generic midphase update, 2 = cache each BVH node's transformed bounds per BVH-BVH visit. 0 = off (engine default). Exact: identical contacts. Trades a little per-update storage for fewer transform and bounds computations; it pays off for bodies with many shapes or BVH geometry."));
+
+		// A motion-aware cull distance. The engine
+		// scales the cull distance by the larger dynamic body's extent (CullDistanceScale = extent / CullDistanceReferenceSize, at least 1),
+		// at rest as well as tumbling, as a proxy for the angular approach it cannot see; in a many-body test scene a large share of the
+		// manifold points lay beyond what the pair's motion could close in one step. With this on the scale is dropped and the velocity expansion
+		// covers the angular approach: a surface point at distance R from a body's origin moves at most |W| R per unit time, so the surfaces
+		// of the pair close by at most (|V0 - V1| + |W0| R0 + |W1| R1) Dt this step; that, times the velocity bounds multiplier and capped by
+		// MotionCullMaxCm, is added to the base cull distance. Behaviour-changing: fewer speculative contacts, a different scenario hash.
+		int32 ChaosCollisionMotionCull = 0;
+		FAutoConsoleVariableRef CVarChaosCollisionMotionCull(TEXT("p.Chaos.Collision.MotionCull"), ChaosCollisionMotionCull,
+			TEXT("1 = the cull distance is the base distance plus the pair's linear and angular approach this step (times the velocity bounds multiplier, capped by p.Chaos.Collision.MotionCullMaxCm) instead of the base distance scaled by body size; 0 = off (engine default). Trades a different contact set (and so different results) for fewer speculative contacts and less solver work; validate your scenes before turning it on."));
+		// The bounds-test memo of the Generic midphase. A full traversal records
+		// the margin of every bounds test it runs; while no point of either particle can have moved by that margin since (a bound
+		// from the change of P and Q, the bounds radii and the origin distance) and the cull distance has not grown by it, every
+		// test would give the same verdict, so the traversal is skipped and its constraints are processed again in the same order.
+		// Exact. 0 = off (default).
+		int32 ChaosGenericMidPhaseMemo = 0;
+		FAutoConsoleVariableRef CVarChaosGenericMidPhaseMemo(TEXT("p.Chaos.Collision.GenericMidPhase.Memo"), ChaosGenericMidPhaseMemo,
+			TEXT("1 = a Generic midphase whose bounds tests cannot have changed verdict since its last full traversal reuses that traversal's constraints (same order; exact); 0 = off (default). Trades memory for each midphase's recorded margins and a check per update for skipped traversals of bodies that barely move."));
+		int32 ChaosGenericMidPhaseMemoVerify = 0;
+		FAutoConsoleVariableRef CVarChaosGenericMidPhaseMemoVerify(TEXT("p.Chaos.Collision.GenericMidPhase.MemoVerify"), ChaosGenericMidPhaseMemoVerify,
+			TEXT("Diagnostic: 1 = run the full traversal too when the memo would be used, compare (pointers and order) and use the traversal; mismatches are counted and logged."));
+		int32 ChaosGenericMidPhaseMemoLog = 0;
+		FAutoConsoleVariableRef CVarChaosGenericMidPhaseMemoLog(TEXT("p.Chaos.Collision.GenericMidPhase.MemoLog"), ChaosGenericMidPhaseMemoLog,
+			TEXT("Diagnostic: log the memo's counters (eligible, used, verify mismatches) every N eligible updates; 0 = off."));
+
+		FRealSingle ChaosCollisionMotionCullMaxCm = 10.0f;
+		FAutoConsoleVariableRef CVarChaosCollisionMotionCullMaxCm(TEXT("p.Chaos.Collision.MotionCullMaxCm"), ChaosCollisionMotionCullMaxCm,
+			TEXT("The cap on the motion expansion of the cull distance (cm; default 10, the engine's MaxVelocityBoundsExpansion is 3)."));
 	}
 
 	using namespace CVars;
+
+	namespace Private
+	{
+		// bounds-test memo: the margin accumulator of the Generic midphase traversal running on this thread (null when the
+		// memo is off or no traversal is recording).
+		static thread_local FReal* GGenericMidPhaseMinMargin = nullptr;
+
+		inline void RecordBoundsTestMargin(const FAABB3& A, const FAABB3& B)
+		{
+			if (FReal* MinMargin = GGenericMidPhaseMinMargin)
+			{
+				*MinMargin = FMath::Min(*MinMargin, Private::FImplicitBVH::BoundsTestMargin(A, B));
+			}
+		}
+
+		inline void RecordUnseenBoundsTest()
+		{
+			if (FReal* MinMargin = GGenericMidPhaseMinMargin)
+			{
+				*MinMargin = FReal(-1);
+			}
+		}
+
+		std::atomic<int64> GMemoEligible{ 0 };
+		std::atomic<int64> GMemoUsed{ 0 };
+		std::atomic<int64> GMemoMismatches{ 0 };
+	}
 
 
 	////////////////////////////////////////////////////////////////////////////////////////
@@ -99,8 +167,10 @@ namespace Chaos
 		{
 			const FAABB3 Box1In0 = Implicit1->CalculateTransformedBounds(ShapeTransform1To0).GrowByVector(LocalRelativeMovement0).Thicken(CullDistance);
 			const FAABB3 Box0 = Implicit0->BoundingBox();
+			Private::RecordBoundsTestMargin(Box0, Box1In0); // bounds-test memo
 			return Box0.Intersects(Box1In0);
 		}
+		Private::RecordUnseenBoundsTest(); // bounds-test memo: a pass without a test (never memoized)
 		return true;
 	}
 
@@ -985,6 +1055,21 @@ namespace Chaos
 		CullDistanceScale = (FRealSingle)FMath::Max3(CullDistanceScale0, CullDistanceScale1, MinCullDistanceScale);
 	}
 
+	namespace Private
+	{
+		// motion-aware cull distance: the distance from a particle's origin to the farthest corner of its local bounds (cm), the lever arm
+		// that bounds how far any of its surface points moves per unit of angular speed. Zero without bounds.
+		inline FRealSingle MidPhaseBoundsRadius(const FConstGenericParticleHandle& Particle)
+		{
+			if (!Particle->HasBounds())
+			{
+				return FRealSingle(0);
+			}
+			const FAABB3& Bounds = Particle->LocalBounds();
+			return FRealSingle(FVec3(Bounds.Min().GetAbs().ComponentMax(Bounds.Max().GetAbs())).Size());
+		}
+	}
+
 	void FParticlePairMidPhase::GenerateCollisions(
 		const FReal InCullDistance,
 		const FReal InDt,
@@ -1004,8 +1089,10 @@ namespace Chaos
 
 			FRealSingle Dt = FRealSingle(InDt);
 
-			// CullDistance is scaled by the size of the dynamic objects.
-			FRealSingle CullDistance = FRealSingle(InCullDistance) * CullDistanceScale;
+			// CullDistance is scaled by the size of the dynamic objects (or not, when the motion-aware cull is on;
+			// the approach term below covers what the size scale stood for).
+			const bool bMotionCull = (CVars::ChaosCollisionMotionCull > 0) && !Flags.bIsMACD;
+			FRealSingle CullDistance = bMotionCull ? FRealSingle(InCullDistance) : FRealSingle(InCullDistance) * CullDistanceScale;
 
 			// If CCD is enabled, did we move far enough to require a sweep?
 			Flags.bUseSweep = (Flags.bIsCCDActive != 0) && ShouldEnableCCDSweep(Dt);
@@ -1033,9 +1120,20 @@ namespace Chaos
 				// an expanded CullDistance doesn't help and makes perf worse.
 				const FRealSingle VMax0 = P0->GetPreVf().GetAbsMax();
 				const FRealSingle VMax1 = P1->GetPreVf().GetAbsMax();
-				const FRealSingle VMaxDt = FMath::Max(VMax0, VMax1) * Dt;
+				FRealSingle VMaxDt = FMath::Max(VMax0, VMax1) * Dt;
 				const FRealSingle VelocityBoundsMultiplier = FRealSingle(Context.GetSettings().BoundsVelocityInflation);
-				const FRealSingle MaxVelocityBoundsExpansion = FRealSingle(Context.GetSettings().MaxVelocityBoundsExpansion);
+				FRealSingle MaxVelocityBoundsExpansion = FRealSingle(Context.GetSettings().MaxVelocityBoundsExpansion);
+				if (bMotionCull)
+				{
+					// motion-aware cull distance: the approach of the pair's surfaces this step, linear and angular. PreV/PreW for the same reason
+					// the engine uses PreV above (the velocities after the last solve; the same cull across a sleep transition). A static or
+					// kinematic body without a target velocity contributes zero.
+					const FRealSingle Radius0 = Private::MidPhaseBoundsRadius(P0);
+					const FRealSingle Radius1 = Private::MidPhaseBoundsRadius(P1);
+					const FRealSingle Approach = (P0->GetPreVf() - P1->GetPreVf()).Size() + P0->GetPreWf().Size() * Radius0 + P1->GetPreWf().Size() * Radius1;
+					VMaxDt = Approach * Dt;
+					MaxVelocityBoundsExpansion = CVars::ChaosCollisionMotionCullMaxCm;
+				}
 				if ((VelocityBoundsMultiplier > 0) && (MaxVelocityBoundsExpansion > 0))
 				{
 					CullDistance += FMath::Min(VelocityBoundsMultiplier * VMaxDt, MaxVelocityBoundsExpansion);
@@ -1250,9 +1348,167 @@ namespace Chaos
 	////////////////////////////////////////////////////////////////////////////////////////
 
 
+	namespace Private
+	{
+		// Generic midphase bounds cache, bit 0 of p.Chaos.Collision.GenericMidPhase.BoundsCache: the leaf cache of one Generic
+		// midphase update. One entry per leaf implicit of each of the pair's particles, indexed by the leaf object index that
+		// the hierarchy and BVH visitors pass. An entry is computed the first time its leaf reaches the bounds test and is
+		// reused only for the same implicit under the same relative transform, so a reused value is exactly the value that
+		// FGenericParticlePairMidPhase::DoBoundsOverlap computes for that leaf (the same function of the same inputs).
+		class FGenericMidPhaseLeafCache
+		{
+		public:
+			struct FEntry
+			{
+				const FImplicitObject* Implicit;
+				FRigidTransform3 RelativeTransform;
+				FRigidTransform3 WorldTransform;
+				FAABB3 WorldBounds;		// not expanded by the cull distance
+			};
+
+			FGenericMidPhaseLeafCache(const FGeometryParticleHandle* InParticle0, const int32 InNumLeaves0, const FGeometryParticleHandle* InParticle1, const int32 InNumLeaves1)
+			{
+				Particles[0] = InParticle0;
+				Particles[1] = InParticle1;
+				Entries[0].SetNumUninitialized(FMath::Max(InNumLeaves0, 0));
+				Entries[1].SetNumUninitialized(FMath::Max(InNumLeaves1, 0));
+				bIsSet[0].SetNumZeroed(FMath::Max(InNumLeaves0, 0));
+				bIsSet[1].SetNumZeroed(FMath::Max(InNumLeaves1, 0));
+			}
+
+			// The leaf's entry, computed on first use. Null when the leaf cannot use the cache (not one of the pair's particles,
+			// an index outside the particle's leaf range, or another implicit or relative transform under the same index);
+			// the caller then computes the bounds itself, as the engine does.
+			const FEntry* FindOrAdd(const FGeometryParticleHandle* Particle, const int32 LeafObjectIndex, const FImplicitObject* Implicit,
+				const FRigidTransform3& RelativeTransform, const FRigidTransform3& ParticleWorldTransform)
+			{
+				const int32 Side = (Particle == Particles[0]) ? 0 : ((Particle == Particles[1]) ? 1 : INDEX_NONE);
+				if ((Side == INDEX_NONE) || !Entries[Side].IsValidIndex(LeafObjectIndex))
+				{
+					return nullptr;
+				}
+
+				FEntry& Entry = Entries[Side][LeafObjectIndex];
+				if (!bIsSet[Side][LeafObjectIndex])
+				{
+					// The same expressions as FGenericParticlePairMidPhase::DoBoundsOverlap
+					Entry.Implicit = Implicit;
+					Entry.RelativeTransform = RelativeTransform;
+					Entry.WorldTransform = RelativeTransform * ParticleWorldTransform;
+					Entry.WorldBounds = Implicit->CalculateTransformedBounds(Entry.WorldTransform);
+					bIsSet[Side][LeafObjectIndex] = true;
+					return &Entry;
+				}
+
+				if ((Entry.Implicit == Implicit) && IsSameTransform(Entry.RelativeTransform, RelativeTransform))
+				{
+					return &Entry;
+				}
+				return nullptr;
+			}
+
+		private:
+			static bool IsSameTransform(const FRigidTransform3& L, const FRigidTransform3& R)
+			{
+				return (L.GetTranslation() == R.GetTranslation()) && (L.GetRotation() == R.GetRotation()) && (L.GetScale3D() == R.GetScale3D());
+			}
+
+			const FGeometryParticleHandle* Particles[2];
+			TArray<FEntry, TMemStackAllocator<>> Entries[2];
+			TArray<bool, TMemStackAllocator<>> bIsSet[2];
+		};
+
+		// The cache of the Generic midphase update running on this thread (null when bit 0 is off). The traversal functions
+		// are declared in the public header, so the cache reaches the leaf-pair test this way rather than as a parameter; a
+		// lookup for any other pair's particles returns null (FindOrAdd checks the particle).
+		static thread_local FGenericMidPhaseLeafCache* GGenericMidPhaseLeafCache = nullptr;
+
+		// FGenericParticlePairMidPhase::DoBoundsOverlap with each shape's world transform and world bounds given (from the leaf
+		// cache): the same tests in the same order on the same values.
+		inline bool DoGenericBoundsOverlapCached(
+			const FImplicitObject* ImplicitA,
+			const FRigidTransform3& ShapeWorldTransformA,
+			const FAABB3& WorldBoundsA,
+			const FImplicitObject* ImplicitB,
+			const FRigidTransform3& ShapeWorldTransformB,
+			const FAABB3& WorldBoundsB,
+			const Private::FImplicitBoundsTestFlags BoundsTestFlags,
+			const FRealSingle DistanceCheckSize,
+			const FReal CullDistance)
+		{
+			// NOTE: only expand one bounds by cull distance
+			FAABB3 ShapeWorldBoundsA = WorldBoundsA;
+			ShapeWorldBoundsA.Thicken(CullDistance);
+			const FAABB3& ShapeWorldBoundsB = WorldBoundsB;
+
+			// World-space expanded bounds check
+			if (BoundsTestFlags.bEnableAABBCheck)
+			{
+				RecordBoundsTestMargin(ShapeWorldBoundsA, ShapeWorldBoundsB); // bounds-test memo
+				if (!ShapeWorldBoundsA.Intersects(ShapeWorldBoundsB))
+				{
+					return false;
+				}
+			}
+
+			// World-space sphere bounds check
+			if (BoundsTestFlags.bEnableDistanceCheck && (DistanceCheckSize > FRealSingle(0)))
+			{
+				const FVec3 Separation = ShapeWorldBoundsA.GetCenter() - ShapeWorldBoundsB.GetCenter();
+				const FReal SeparationSq = Separation.SizeSquared();
+				const FReal CullDistanceSq = FMath::Square(CullDistance + FReal(DistanceCheckSize));
+				if (SeparationSq > CullDistanceSq)
+				{
+					return false;
+				}
+			}
+
+			FVec3f RelativeMovement = FVec3f(0);
+
+			if (BoundsTestFlags.bEnableOBBCheck0 || BoundsTestFlags.bEnableOBBCheck1)
+			{
+				if (BoundsTestFlags.bEnableOBBCheck0)
+				{
+					if (!ImplicitOverlapOBBToAABB(ImplicitA, ImplicitB, ShapeWorldTransformA, ShapeWorldTransformB, RelativeMovement, CullDistance))
+					{
+						return false;
+					}
+				}
+
+				if (BoundsTestFlags.bEnableOBBCheck1)
+				{
+					if (!ImplicitOverlapOBBToAABB(ImplicitB, ImplicitA, ShapeWorldTransformB, ShapeWorldTransformA, RelativeMovement, CullDistance))
+					{
+						return false;
+					}
+				}
+			}
+
+			return true;
+		}
+	}
+
 	FGenericParticlePairMidPhase::FGenericParticlePairMidPhase()
 		: FParticlePairMidPhase(EParticlePairMidPhaseType::Generic)
 	{
+	}
+
+	// What the memo's traversal depended on besides the transforms: every shape's sim and probe flags and
+	// sim filter words (a shape filtered out before any bounds test left no constraint, so the memo cannot see it change)
+	static uint32 GenericMidPhaseMemoFilterSignature(const FGeometryParticleHandle* Particle)
+	{
+		uint32 Signature = 0;
+		if (Particle)
+		{
+			for (const TUniquePtr<FShapeInstance>& Shape : Particle->ShapeInstances())
+			{
+				const FCollisionData& Data = Shape->GetCollisionData();
+				const FCollisionFilterData SimData = Data.GetSimData();
+				Signature = HashCombineFast(Signature, HashCombineFast(HashCombineFast(SimData.Word0, SimData.Word1), HashCombineFast(SimData.Word2, SimData.Word3)));
+				Signature = HashCombineFast(Signature, uint32(Data.bSimCollision) | (uint32(Data.bIsProbe) << 1));
+			}
+		}
+		return Signature;
 	}
 
 	FGenericParticlePairMidPhase::~FGenericParticlePairMidPhase()
@@ -1263,6 +1519,7 @@ namespace Chaos
 	{
 		Constraints.Empty();
 		NewConstraints.Empty();
+		BoundsMemo = FBoundsTestMemo(); // bounds-test memo
 	}
 
 	void FGenericParticlePairMidPhase::SetConvexOptimizationIsActive(bool bSetConvexOptimizationIsActive, TFunctionRef<void(FPBDCollisionConstraint*)> OnDestroyingCollision)
@@ -1295,6 +1552,7 @@ namespace Chaos
 				// NOTE: An assert here would indicate that the OnDestroyingCollisions callback did not 
 				// remove collisions from the constraint graph.
 				Constraints.Reset();
+				BoundsMemo = FBoundsTestMemo(); // bounds-test memo
 			}
 		}
 	}
@@ -1359,6 +1617,76 @@ namespace Chaos
 			}
 		}
 
+		// Generic midphase bounds cache (bit 0): each leaf's world transform and bounds once per update (see FGenericMidPhaseLeafCache)
+		TOptional<FMemMark> LeafCacheMark;
+		TOptional<Private::FGenericMidPhaseLeafCache> LeafCache;
+		if ((CVars::ChaosGenericMidPhaseBoundsCache & 1) != 0)
+		{
+			LeafCacheMark.Emplace(FMemStack::Get());
+			LeafCache.Emplace(GetParticle0(), GetNumLeafImplicits(Implicit0), GetParticle1(), GetNumLeafImplicits(Implicit1));
+		}
+		TGuardValue<Private::FGenericMidPhaseLeafCache*> LeafCacheGuard(Private::GGenericMidPhaseLeafCache, LeafCache.GetPtrOrNull());
+
+		// The bounds-test memo. Only BVH traversals (the hierarchy-vs-hierarchy path tests inside the
+		// union's own visitor, which records nothing) without CCD, MACD or a modifier.
+		const bool bMemoEligible = (CVars::ChaosGenericMidPhaseMemo > 0) && ((BVH0 != nullptr) || (BVH1 != nullptr))
+			&& !Flags.bIsCCDActive && !Flags.bIsMACD && !Flags.bIsModified;
+		const FRigidTransform3 MemoTransform0 = bMemoEligible ? FConstGenericParticleHandle(GetParticle0())->GetTransformPQ() : FRigidTransform3::Identity;
+		const FRigidTransform3 MemoTransform1 = bMemoEligible ? FConstGenericParticleHandle(GetParticle1())->GetTransformPQ() : FRigidTransform3::Identity;
+		bool bMemoUsable = false;
+		if (bMemoEligible)
+		{
+			const int64 Eligible = ++Private::GMemoEligible;
+			if (BoundsMemo.bValid && (BoundsMemo.bConvexOptimizationUsed == Flags.bIsConvexOptimizationUsed) && (BoundsMemo.MinMargin > FReal(0))
+				&& (BoundsMemo.FilterSignature == HashCombineFast(GenericMidPhaseMemoFilterSignature(GetParticle0()), GenericMidPhaseMemoFilterSignature(GetParticle1()))))
+			{
+				// A bound on how far any point of either particle has moved, in the world, in particle 0's frame and in particle 1's frame:
+				// the origins' displacement plus the rotation angle (theta <= pi |q - q'| with q sign-aligned) times the lever arm.
+				auto RotationAngleBound = [](const FRotation3& Q, const FRotation3& QMemo) -> FReal
+				{
+					const FReal Sign = ((Q | QMemo) < FReal(0)) ? FReal(-1) : FReal(1);
+					const FReal DX = Sign * Q.X - QMemo.X, DY = Sign * Q.Y - QMemo.Y, DZ = Sign * Q.Z - QMemo.Z, DW = Sign * Q.W - QMemo.W;
+					return UE_PI * FMath::Sqrt(DX * DX + DY * DY + DZ * DZ + DW * DW);
+				};
+				const FReal Theta0 = RotationAngleBound(MemoTransform0.GetRotation(), BoundsMemo.Transform0.GetRotation());
+				const FReal Theta1 = RotationAngleBound(MemoTransform1.GetRotation(), BoundsMemo.Transform1.GetRotation());
+				// The thickening by the cull distance enters every test, so a change either way counts.
+				const FReal Move0 = (MemoTransform0.GetTranslation() - BoundsMemo.Transform0.GetTranslation()).Size();
+				const FReal Move1 = (MemoTransform1.GetTranslation() - BoundsMemo.Transform1.GetTranslation()).Size();
+				const FReal Delta = Move0 + Move1
+					+ (Theta0 + Theta1) * (BoundsMemo.Radius0 + BoundsMemo.Radius1 + BoundsMemo.OriginDistance + Move0 + Move1)
+					+ FMath::Abs(FReal(CullDistance) - BoundsMemo.CullDistance);
+				// A small allowance for the single-precision node tests' rounding
+				constexpr FReal MarginSlack = FReal(1.e-3);
+				if (Delta < BoundsMemo.MinMargin - MarginSlack)
+				{
+					// The shapes' sim filters can change without a geometry change (a shape disabled at run time): every memoized
+					// constraint's shapes must still pass, else the traversal runs.
+					bMemoUsable = true;
+					for (const FPBDCollisionConstraint* Constraint : BoundsMemo.Constraints)
+					{
+						if (!FilterHasSimEnabled(Constraint->GetShape0()) || !FilterHasSimEnabled(Constraint->GetShape1()))
+						{
+							bMemoUsable = false;
+							break;
+						}
+					}
+				}
+			}
+			if (bMemoUsable && (CVars::ChaosGenericMidPhaseMemoVerify <= 0))
+			{
+				++Private::GMemoUsed;
+				NewConstraints = BoundsMemo.Constraints;
+				if ((CVars::ChaosGenericMidPhaseMemoLog > 0) && ((Eligible % CVars::ChaosGenericMidPhaseMemoLog) == 0))
+				{
+					UE_LOGF(LogChaos, Log, "GenericMidPhaseMemo: eligible %lld used %lld mismatches %lld", Eligible, Private::GMemoUsed.load(), Private::GMemoMismatches.load());
+				}
+				return (NewConstraints.Num() > 0) ? ProcessNewConstraints(CullDistance, Dt, Context) : 0;
+			}
+		}
+		FReal MemoMinMargin = TNumericLimits<FReal>::Max();
+		TGuardValue<FReal*> MarginGuard(Private::GGenericMidPhaseMinMargin, bMemoEligible ? &MemoMinMargin : nullptr);
+
 		// Create constraints for all the shape pairs whose bounds overlap.
 		// If we have a BVH, use it. Otherwise run a recursive hierarchy sweep.
 		// @todo(chaos): if we have 2 BVHs select the deepest one as BVHA?
@@ -1377,6 +1705,34 @@ namespace Chaos
 		else
 		{
 			GenerateCollisionsImplicitHierarchyImplicitHierarchy(GetParticle0(), Implicit0, ConvexOptimizer0, GetParticle1(), Implicit1, ConvexOptimizer1, CullDistance, Dt, Context);
+		}
+
+		// bounds-test memo: record this traversal for the next update (before ProcessNewConstraints resets the list)
+		if (bMemoEligible)
+		{
+			if (bMemoUsable && (NewConstraints != BoundsMemo.Constraints))
+			{
+				const int64 Mismatches = ++Private::GMemoMismatches;
+				if (Mismatches <= 20)
+				{
+					UE_LOGF(LogChaos, Warning, "GenericMidPhaseMemo verify: the memo (%d constraints, margin %f) differs from the traversal (%d constraints)", BoundsMemo.Constraints.Num(), BoundsMemo.MinMargin, NewConstraints.Num());
+				}
+			}
+			BoundsMemo.Constraints = NewConstraints;
+			BoundsMemo.Transform0 = MemoTransform0;
+			BoundsMemo.Transform1 = MemoTransform1;
+			BoundsMemo.MinMargin = MemoMinMargin;
+			BoundsMemo.CullDistance = FReal(CullDistance);
+			BoundsMemo.Radius0 = FReal(Private::MidPhaseBoundsRadius(FConstGenericParticleHandle(GetParticle0())));
+			BoundsMemo.Radius1 = FReal(Private::MidPhaseBoundsRadius(FConstGenericParticleHandle(GetParticle1())));
+			BoundsMemo.OriginDistance = (MemoTransform1.GetTranslation() - MemoTransform0.GetTranslation()).Size();
+			BoundsMemo.bConvexOptimizationUsed = Flags.bIsConvexOptimizationUsed;
+			BoundsMemo.FilterSignature = HashCombineFast(GenericMidPhaseMemoFilterSignature(GetParticle0()), GenericMidPhaseMemoFilterSignature(GetParticle1()));
+			BoundsMemo.bValid = (MemoMinMargin > FReal(0)) && (MemoMinMargin < TNumericLimits<FReal>::Max());
+		}
+		else
+		{
+			BoundsMemo.bValid = false;
 		}
 
 		// Generate manifolds for each constraint we created/recovered and (re)activate if necessary
@@ -1409,8 +1765,11 @@ namespace Chaos
 		const FShapeInstanceArray& ShapeInstancesA = ParticleA->ShapeInstances();
 		const FShapeInstanceArray& ShapeInstancesB = ParticleB->ShapeInstances();
 
+		// Generic midphase bounds cache (bit 1): each node of BVHB transformed into A space once per visit
+		const bool bCacheTransformedBoundsB = (CVars::ChaosGenericMidPhaseBoundsCache & 2) != 0;
+
 		// Visit all overlapping leaf node pairs in BVHA and BVHB
-		Private::FImplicitBVH::VisitOverlappingLeafNodes(*BVHA, *BVHB, ParticleTransformBToA, 
+		Private::FImplicitBVH::VisitOverlappingLeafNodes(*BVHA, *BVHB, ParticleTransformBToA,
 			[this, ParticleA, BVHA, &ParticleWorldTransformA, &ShapeInstancesA, ParticleB,
 			BVHB, &ParticleWorldTransformB, &ShapeInstancesB,
 			CullDistance, Dt, &Context]
@@ -1444,7 +1803,7 @@ namespace Chaos
 									CullDistance, Dt, Context);
 							});
 					});
-			});
+			}, bCacheTransformedBoundsB, Private::GGenericMidPhaseMinMargin); // bounds-test memo: the node tests' margins
 	}
 
 	// Detect collisions between a BVH and some other implicit object (which may be a hierarchy)
@@ -1482,6 +1841,7 @@ namespace Chaos
 		const FCollisionContext& Context)
 	{
 		CHAOS_MIDPHASE_SCOPE_CYCLE_TIMER(FGenericParticlePairMidPhase_GenerateCollision_ImplicitHierarchyImplicitHierarch);
+		Private::RecordUnseenBoundsTest(); // bounds-test memo: its tests run inside the union's visitor
 
 		const FConstGenericParticleHandle PA = ParticleA;
 		const FConstGenericParticleHandle PB = ParticleB;
@@ -1584,6 +1944,7 @@ namespace Chaos
 					// ImplicitB has an internal BVH (e.g., HeightField). We perform the bounds tests in B space
 					// NOTE: IsOverlappingBounds performs a deep bounds test, using any internal BVH present on ImplicitB
 					const FAABB3 NodeBoundsAInB = RelativeNodeBoundsA.InverseTransformedAABB(ImplicitTransformBToA);
+					Private::RecordUnseenBoundsTest(); // bounds-test memo: a deep test the memo does not see
 					if (!ImplicitB->IsOverlappingBounds(NodeBoundsAInB))
 					{
 						return false;
@@ -1592,6 +1953,7 @@ namespace Chaos
 				else
 				{
 					// ImplicitB is a single object. We perform the bounds tests in A space to avoid the node bounds transform
+					Private::RecordBoundsTestMargin(ImplicitBoundsBInA, RelativeNodeBoundsA); // bounds-test memo
 					if (!ImplicitBoundsBInA.Intersects(RelativeNodeBoundsA))
 					{
 						return false;
@@ -1643,10 +2005,23 @@ namespace Chaos
 		BoundsTestFlags.bEnableOBBCheck1 = true;
 
 		// Do the objects bounds overlap?
-		const bool bDoOverlap = DoBoundsOverlap(
-			ImplicitA, ParticleWorldTransformA, RelativeTransformA,
-			ImplicitB, ParticleWorldTransformB, RelativeTransformB,
-			BoundsTestFlags, DistanceCheckSize, CullDistance);
+		// Generic midphase bounds cache (bit 0): the shapes' world transforms and bounds from this update's leaf cache
+		const Private::FGenericMidPhaseLeafCache::FEntry* CachedLeafA = nullptr;
+		const Private::FGenericMidPhaseLeafCache::FEntry* CachedLeafB = nullptr;
+		if (Private::FGenericMidPhaseLeafCache* LeafCache = Private::GGenericMidPhaseLeafCache)
+		{
+			CachedLeafA = LeafCache->FindOrAdd(ParticleA, LeafObjectIndexA, ImplicitA, RelativeTransformA, ParticleWorldTransformA);
+			CachedLeafB = LeafCache->FindOrAdd(ParticleB, LeafObjectIndexB, ImplicitB, RelativeTransformB, ParticleWorldTransformB);
+		}
+		const bool bDoOverlap = ((CachedLeafA != nullptr) && (CachedLeafB != nullptr))
+			? Private::DoGenericBoundsOverlapCached(
+				ImplicitA, CachedLeafA->WorldTransform, CachedLeafA->WorldBounds,
+				ImplicitB, CachedLeafB->WorldTransform, CachedLeafB->WorldBounds,
+				BoundsTestFlags, DistanceCheckSize, CullDistance)
+			: DoBoundsOverlap(
+				ImplicitA, ParticleWorldTransformA, RelativeTransformA,
+				ImplicitB, ParticleWorldTransformB, RelativeTransformB,
+				BoundsTestFlags, DistanceCheckSize, CullDistance);
 
 		if (!bDoOverlap)
 		{
@@ -1721,6 +2096,7 @@ namespace Chaos
 		// World-space expanded bounds check
 		if (BoundsTestFlags.bEnableAABBCheck)
 		{
+			Private::RecordBoundsTestMargin(ShapeWorldBoundsA, ShapeWorldBoundsB); // bounds-test memo
 			if (!ShapeWorldBoundsA.Intersects(ShapeWorldBoundsB))
 			{
 				return false;

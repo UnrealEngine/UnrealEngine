@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "AutoRTFM/AutoRTFMUE.h"
+#include "AutoRTFM/Defines.h"
 #include "HAL/Platform.h"
 #include <cstdint>
 
@@ -178,11 +180,15 @@ static FAutoConsoleVariable CVarAutoRTFMRetryTransactions(
 #if AUTORTFM_SANITIZER
 static FAutoConsoleVariable CVarAutoRTFMSanitizerMode(
 	TEXT("AutoRTFMSanitizerMode"),
-	static_cast<int>(AutoRTFM::Sanitizer::GetMode()),
+	TEXT("default"),
 	TEXT("Detects potential memory corruption due to writes made both by a transaction and open-code"),
 	FConsoleVariableDelegate::CreateLambda([](IConsoleVariable* Variable)
 	{
 		FString Value = Variable->GetString().ToLower();
+		if (Value == "default")
+		{
+			return;
+		}
 		if (IsDisable(Value))
 		{
 			AutoRTFM::Sanitizer::SetMode(AutoRTFM::Sanitizer::EMode::Disabled);
@@ -255,7 +261,7 @@ bool AutoRTFMIsSeverityActive(autortfm_log_severity Severity)
 	}
 }
 
-UE_AUTORTFM_ALWAYS_OPEN_NO_MEMORY_VALIDATION
+AUTORTFM_OPEN_NO_VALIDATION
 TStringConversion<TStringConvert<UTF8CHAR, TCHAR>, 128> FmtToTChar(const char* Format, va_list Args)
 {
 	static constexpr size_t InlineBufferLength = 256;
@@ -279,7 +285,7 @@ TStringConversion<TStringConvert<UTF8CHAR, TCHAR>, 128> FmtToTChar(const char* F
 	}
 }
 
-UE_AUTORTFM_ALWAYS_OPEN_NO_MEMORY_VALIDATION
+AUTORTFM_OPEN_NO_VALIDATION
 void AutoRTFMLogV(const char* File, int Line, void* ProgramCounter, autortfm_log_severity Severity, const char* Format, va_list Args)
 {
 #if !NO_LOGGING
@@ -345,7 +351,7 @@ void AutoRTFMLogCallstack(autortfm_log_severity Severity, size_t Count, autortfm
 #endif
 }
 
-UE_AUTORTFM_ALWAYS_OPEN_NO_MEMORY_VALIDATION
+AUTORTFM_OPEN_NO_VALIDATION
 void AutoRTFMLogWithCallstack(void* ProgramCounter, autortfm_log_severity Severity, const char* Format, va_list Args)
 {
 #if !NO_LOGGING
@@ -378,7 +384,7 @@ void AutoRTFMLogWithCallstack(void* ProgramCounter, autortfm_log_severity Severi
 #endif
 }
 
-UE_AUTORTFM_ALWAYS_OPEN_NO_MEMORY_VALIDATION
+AUTORTFM_OPEN_NO_VALIDATION
 void AutoRTFMEnsureFailure(const char* File, int Line, void* ProgramCounter, const char* Condition, const char* Format, va_list Args)
 {
 #if DO_ENSURE

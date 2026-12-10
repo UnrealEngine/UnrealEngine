@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -11,6 +12,8 @@ class UWorkspaceViewportSceneDescription;
 
 namespace UE::Workspace
 {
+	class IWorkspaceEditor;
+
 	class IWorkspaceViewportController
 	{
 	public:
@@ -22,7 +25,9 @@ namespace UE::Workspace
 			FAdvancedPreviewScene* PreviewScene;
 			TObjectPtr<UObject> OutlinerObject;
 			TObjectPtr<UWorkspaceViewportSceneDescription> SceneDescription;
-			
+
+			TWeakPtr<IWorkspaceEditor> WorkspaceEditor;
+
 			// FGCObject interface
 			virtual FString GetReferencerName() const override { return TEXT("IWorkspaceViewportController::FViewportContext"); }
 			virtual void AddReferencedObjects(FReferenceCollector& Collector) override
@@ -36,5 +41,6 @@ namespace UE::Workspace
 		virtual void OnExit(FAdvancedPreviewScene* PreviewScene) = 0;
 	};
 
-	using FWorkspaceViewportControllerFactory = TFunctionRef<TUniquePtr<IWorkspaceViewportController>()>;
+	// Owning: registrations outlive the temporaries every call site passes
+	using FWorkspaceViewportControllerFactory = TFunction<TUniquePtr<IWorkspaceViewportController>()>;
 }

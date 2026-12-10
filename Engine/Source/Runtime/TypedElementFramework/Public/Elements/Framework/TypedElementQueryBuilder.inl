@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include <tuple>
 #include <type_traits>
@@ -6,7 +7,6 @@
 
 #include "AutoRTFM/Defines.h"
 #include "Templates/UnrealTypeTraits.h"
-#include "DataStorage/Queries/Description.h"
 #include "DataStorage/Queries/Types.h"
 #include "Elements/Interfaces/TypedElementDataStorageCompatibilityInterface.h"
 #include "Elements/Interfaces/TypedElementQueryStorageInterfaces.h"

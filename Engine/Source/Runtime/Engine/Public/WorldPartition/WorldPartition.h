@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 #pragma once
 
 #include "CoreMinimal.h"
@@ -171,8 +172,27 @@ public:
 #if WITH_EDITOR
 	ENGINE_API TArray<FBox> GetUserLoadedEditorRegions() const;
 
+	/**
+	 * Creates a loading region over a box and loads it. Release it with ReleaseEditorLoaderAdapter.
+	 * @param bInUserCreated	Whether the user created the region, like the regions of the World Partition editor: those are listed by GetUserLoadedEditorRegions and saved with the last loaded regions.
+	 * @param InLabel			Display label of the region. Defaults to a localized "Loaded Region" when empty.
+	 */
+	ENGINE_API UWorldPartitionEditorLoaderAdapter* CreateLoadedEditorRegion(const FBox& InBox, bool bInUserCreated, const FText& InLabel = FText());
+
 public:
 	ENGINE_API void SetEnableStreaming(bool bInEnableStreaming);
+
+	/** Returns whether the World Partition setup can change: an initialized World Partition of an editor world, outside Play In Editor. */
+	ENGINE_API bool CanChangeSetup(FText& OutReason) const;
+
+	/** Returns whether streaming can be enabled, which needs world settings that support it. */
+	ENGINE_API bool CanEnableStreaming(FText& OutReason) const;
+
+	/** Converts the runtime hash to the given class, keeping what the conversion supports. Does nothing if the class is unchanged or CanSetRuntimeHashClass refuses it. Undoable. */
+	ENGINE_API void SetRuntimeHashClass(const UClass* InRuntimeHashClass);
+
+	/** Returns whether the runtime hash can be converted to the given class: there must be a runtime hash, and the class must be a non-abstract runtime hash class. */
+	ENGINE_API bool CanSetRuntimeHashClass(const UClass* InRuntimeHashClass, FText& OutReason) const;
 
 	ENGINE_API void OnEnableStreamingChanged();
 	ENGINE_API void OnEnableLoadingInEditorChanged();
@@ -221,6 +241,7 @@ public:
 #if WITH_EDITOR
 	ENGINE_API virtual bool CanEditChange(const FProperty* InProperty) const override;
 	ENGINE_API virtual void PostEditChangeChainProperty(FPropertyChangedChainEvent& PropertyChangedEvent) override;
+	ENGINE_API virtual void PostTransacted(const FTransactionObjectEvent& TransactionEvent) override;
 	ENGINE_API virtual void PostDuplicate(EDuplicateMode::Type DuplicateMode) override;
 	ENGINE_API virtual void OnCookEvent(UE::Cook::ECookEvent CookEvent, UE::Cook::FCookEventContext& CookContext) override;
 	ENGINE_API virtual void PreSave(FObjectPreSaveContext SaveContext) override;
@@ -374,6 +395,9 @@ public:
 	ENGINE_API void DumpActorDescs(const FString& Path);
 
 	ENGINE_API void CheckForErrors(IStreamingGenerationErrorHandler* ErrorHandler) const;
+
+	/** Returns whether CheckForErrors can check the actors, which needs the initialized World Partition of a world that isn't a game world. */
+	ENGINE_API bool CanCheckForErrors(FText& OutReason) const;
 
 	/* Struct of optional parameters passed to check for errors function. */
 	struct FCheckForErrorsParams

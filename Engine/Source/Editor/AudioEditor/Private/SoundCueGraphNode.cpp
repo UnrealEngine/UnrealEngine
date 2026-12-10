@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "SoundCueGraph/SoundCueGraphNode.h"
 
@@ -132,7 +133,7 @@ int32 USoundCueGraphNode::EstimateNodeWidth() const
 {
 	const int32 EstimatedCharWidth = 6;
 	FString NodeTitle = GetNodeTitle(ENodeTitleType::FullTitle).ToString();
-	UFont* Font = GetDefault<UEditorEngine>()->EditorFont;
+	const UFont* Font = UEditorEngine::GetEditorFont();
 	int32 Result = NodeTitle.Len()*EstimatedCharWidth;
 
 	if (Font)

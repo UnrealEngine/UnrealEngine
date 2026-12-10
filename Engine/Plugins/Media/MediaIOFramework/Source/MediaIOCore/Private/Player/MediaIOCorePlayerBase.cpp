@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "MediaIOCorePlayerBase.h"
 
@@ -52,6 +53,25 @@ namespace MediaIOCorePlayerDetail
 	}
 
 	static const double HighPerformanceClockDelta = ComputeTimeCodeOffset();
+
+	/** The sample type of a track that can be turned off, or None for audio and video, which are always on. */
+	static EMediaIOSampleType GetOptionalTrackSampleType(EMediaTrackType TrackType)
+	{
+		switch (TrackType)
+		{
+		case EMediaTrackType::Caption:
+			return EMediaIOSampleType::Caption;
+
+		case EMediaTrackType::Metadata:
+			return EMediaIOSampleType::Metadata;
+
+		case EMediaTrackType::Subtitle:
+			return EMediaIOSampleType::Subtitles;
+
+		default:
+			return EMediaIOSampleType::None;
+		}
+	}
 	static bool bLogTimecode = false;
 
 	TAutoConsoleVariable<int32> CVarMediaIOMaxBufferSize(
@@ -106,8 +126,6 @@ FMediaIOCorePlayerBase::FMediaIOCorePlayerBase(IMediaEventSink& InEventSink)
 	, Samples(MakeUnique<FMediaIOCoreSamples>())
 	, JITRSamples(MakeUnique<FJITRMediaTextureSamples>())
 {
-	FGPUTextureTransferModule& Module = FGPUTextureTransferModule::Get();
-	GPUTextureTransfer = Module.GetTextureTransfer();
 }
 
 FMediaIOCorePlayerBase::~FMediaIOCorePlayerBase()
@@ -119,6 +137,15 @@ FMediaIOCorePlayerBase::~FMediaIOCorePlayerBase()
 
 void FMediaIOCorePlayerBase::Close()
 {
+	// Before TracksChanged below, which lets the facade select tracks again. The just-in-time rendering samples'
+	// FlushSamples keeps caption, metadata and subtitle samples, so those are dropped here.
+	{
+		FScopeLock Lock(&SelectedSampleTypesCriticalSection);
+		SelectedSampleTypes = EMediaIOSampleType::None;
+		Samples->FlushSampleTypes(EMediaIOSampleType::Caption | EMediaIOSampleType::Metadata | EMediaIOSampleType::Subtitles);
+		JITRSamples->FlushSampleTypes(EMediaIOSampleType::Caption | EMediaIOSampleType::Metadata | EMediaIOSampleType::Subtitles);
+	}
+
 	if (CurrentState != EMediaState::Closed)
 	{
 		Deinterlacer.Reset();
@@ -202,6 +229,17 @@ FString FMediaIOCorePlayerBase::GetStats() const
 	return FString();
 }
 
+bool FMediaIOCorePlayerBase::GetPlayerFeatureFlag(EFeatureFlag Flag) const
+{
+	// PlayerSelectsDefaultTracks lets the facade start from GetSelectedTrack, which selects every track the player
+	// captures. Track switches are seamless because they do not change the live timeline: audio and video are always
+	// captured, and SelectTrack drops the samples of an optional track it turns off. So the facade does not flush every
+	// sample when it selects a track, including audio or video once their sinks are attached.
+	return (Flag == EFeatureFlag::PlayerSelectsDefaultTracks)
+		|| (Flag == EFeatureFlag::IsTrackSwitchSeamless)
+		|| IMediaPlayer::GetPlayerFeatureFlag(Flag);
+}
+
 IMediaTracks& FMediaIOCorePlayerBase::GetTracks()
 {
 	return *this;
@@ -232,6 +270,13 @@ bool FMediaIOCorePlayerBase::Open(const FString& Url, const IMediaOptions* Optio
 	if (UE::MediaIOCore::InterlaceFieldSync::IsEnabled())
 	{
 		UE_LOGF(LogMediaIOCore, Display, "InterlaceFieldSync: opened input '%ls' (use this URL for MediaIO.InterlaceFieldSync.InputUrlFilter to select it).", *OpenUrl);
+	}
+
+	// Don't force the GPUDirect library to initialize unless GPUDirect input is on.
+	FGPUTextureTransferModule& TextureTransferModule = FGPUTextureTransferModule::Get();
+	if (!GPUTextureTransfer && (TextureTransferModule.IsInitialized() || MediaIOCorePlayerDetail::CVarEnableGPUDirectInput.GetValueOnAnyThread()))
+	{
+		GPUTextureTransfer = TextureTransferModule.GetTextureTransfer();
 	}
 
 	// When AutoDetect is true, we can't create textures now as we don't know the video format.
@@ -445,32 +490,34 @@ bool FMediaIOCorePlayerBase::GetAudioTrackFormat(int32 TrackIndex, int32 FormatI
 
 int32 FMediaIOCorePlayerBase::GetNumTracks(EMediaTrackType TrackType) const
 {
-	return 1;
+	if (TrackType == EMediaTrackType::Audio || TrackType == EMediaTrackType::Video)
+	{
+		return 1;
+	}
+
+	// Players enable these channels only for the sample types they are set up to capture.
+	const EMediaIOSampleType SampleType = MediaIOCorePlayerDetail::GetOptionalTrackSampleType(TrackType);
+	return (SampleType != EMediaIOSampleType::None && Samples->IsTimedDataChannelEnabled(SampleType)) ? 1 : 0;
 }
 
 int32 FMediaIOCorePlayerBase::GetNumTrackFormats(EMediaTrackType TrackType, int32 TrackIndex) const
 {
-	return 1;
+	return (GetNumTracks(TrackType) > 0) ? 1 : 0;
 }
 
 
 int32 FMediaIOCorePlayerBase::GetSelectedTrack(EMediaTrackType TrackType) const
 {
-	switch (TrackType)
-	{
-	case EMediaTrackType::Audio:
-	case EMediaTrackType::Video:
-		return 0;
-
-	default:
-		return INDEX_NONE;
-	}
+	// The default track, also after SelectTrack(..., INDEX_NONE): the facade adopts it as its selection on every
+	// TracksChanged, so a track turned off is selected again then. Reporting no track instead could keep a track off
+	// after it was turned back on while no sink was attached.
+	return (GetNumTracks(TrackType) > 0) ? 0 : INDEX_NONE;
 }
 
 
 FText FMediaIOCorePlayerBase::GetTrackDisplayName(EMediaTrackType TrackType, int32 TrackIndex) const
 {
-	if (!IsHardwareReady() || TrackIndex != 0)
+	if (!IsHardwareReady() || TrackIndex != 0 || GetNumTracks(TrackType) == 0)
 	{
 		return FText::GetEmpty();
 	}
@@ -482,6 +529,15 @@ FText FMediaIOCorePlayerBase::GetTrackDisplayName(EMediaTrackType TrackType, int
 
 	case EMediaTrackType::Video:
 		return LOCTEXT("DefaultVideoTrackName", "Video Track");
+
+	case EMediaTrackType::Caption:
+		return LOCTEXT("DefaultCaptionTrackName", "Caption Track");
+
+	case EMediaTrackType::Metadata:
+		return LOCTEXT("DefaultMetadataTrackName", "Metadata Track");
+
+	case EMediaTrackType::Subtitle:
+		return LOCTEXT("DefaultSubtitleTrackName", "Subtitle Track");
 
 	default:
 		break;
@@ -526,13 +582,36 @@ bool FMediaIOCorePlayerBase::GetVideoTrackFormat(int32 TrackIndex, int32 FormatI
 
 bool FMediaIOCorePlayerBase::SelectTrack(EMediaTrackType TrackType, int32 TrackIndex)
 {
-	if (!IsHardwareReady() || TrackIndex < INDEX_NONE || TrackIndex != 0)
+	// One track of each type. INDEX_NONE turns a caption, metadata or subtitle track off.
+	if (GetNumTracks(TrackType) == 0 || (TrackIndex != 0 && TrackIndex != INDEX_NONE))
 	{
 		return false;
 	}
 
-	// Only 1 track supported
-	return (TrackType == EMediaTrackType::Audio || TrackType == EMediaTrackType::Video);
+	const EMediaIOSampleType SampleType = MediaIOCorePlayerDetail::GetOptionalTrackSampleType(TrackType);
+	if (SampleType == EMediaIOSampleType::None)
+	{
+		return IsHardwareReady() && TrackIndex == 0;
+	}
+
+	// Selecting a caption, metadata or subtitle track only changes which samples this player keeps, so it does not
+	// wait for the hardware. The facade does not retry a selection that fails.
+
+	FScopeLock Lock(&SelectedSampleTypesCriticalSection);
+	if (TrackIndex == INDEX_NONE)
+	{
+		EnumRemoveFlags(SelectedSampleTypes, SampleType);
+
+		// Samples already queued for the track would still be fetched.
+		Samples->FlushSampleTypes(SampleType);
+		JITRSamples->FlushSampleTypes(SampleType);
+	}
+	else
+	{
+		EnumAddFlags(SelectedSampleTypes, SampleType);
+	}
+
+	return true;
 }
 
 bool FMediaIOCorePlayerBase::SetTrackFormat(EMediaTrackType TrackType, int32 TrackIndex, int32 FormatIndex)
@@ -573,9 +652,10 @@ bool FMediaIOCorePlayerBase::ReadMediaOptions(const IMediaOptions* Options)
 	{
 		if (EvaluationType == EMediaIOSampleEvaluationType::Timecode)
 		{
+			UE_LOGF(LogMediaIOCore, Warning, "Timecode sample evaluation requires Time Synchronization, which is disabled. Falling back to Platform Time.");
 			EvaluationType = EMediaIOSampleEvaluationType::PlatformTime;
 		}
-		
+
 		bFramelock = false;
 	}
 
@@ -668,43 +748,37 @@ void FMediaIOCorePlayerBase::OnSampleDestroyed(TRefCountPtr<FRHITexture> InTextu
 
 void FMediaIOCorePlayerBase::RegisterSampleBuffer(const TSharedPtr<FMediaIOCoreTextureSampleBase>& InSample)
 {
+	// Validate before tracking a pending registration.
+	if (!InSample->GetMutableBuffer() || !InSample->GetTexture())
+	{
+		return;
+	}
+
+	const EPixelFormat Format = InSample->GetTexture()->GetFormat();
+	UE::GPUTextureTransfer::EPixelFormat TransferFormat;
+	if (!UE::GPUTextureTransfer::TryGetTransferPixelFormat(Format, TransferFormat))
+	{
+		UE_CALL_ONCE([&]() { UE_LOGF(LogMediaIOCore, Error, "Unsupported RHI pixel format %d for GPU buffer registration.", static_cast<int32>(Format)); });
+		return;
+	}
+
 	if (!RegisteredBuffers.Contains(InSample->GetMutableBuffer()))
 	{
-		RegisteredBuffers.Add(InSample->GetMutableBuffer());
+		UE::GPUTextureTransfer::FRegisterDMABufferArgs Args;
+		Args.Buffer = InSample->GetMutableBuffer();
+		Args.Width = InSample->GetTexture()->GetDesc().Extent.X;
+		Args.Height = InSample->GetTexture()->GetDesc().Extent.Y;
+		Args.Stride = InSample->GetStride();
+		Args.PixelFormat = TransferFormat;
 
-		// Enqueue buffer registration on the render  thread to ensure it happens before the call to TransferTexture
-		ENQUEUE_RENDER_COMMAND(RegisterSampleBuffers)([this, InSample](FRHICommandListImmediate&)
+		// Track validated pending registrations to avoid queueing the same buffer twice.
+		RegisteredBuffers.Add(Args.Buffer);
+
+		// Retain the sample while its buffer registration is queued ahead of the transfer.
+		ENQUEUE_RENDER_COMMAND(RegisterSampleBuffers)([TextureTransfer = GPUTextureTransfer, InSample, Args](FRHICommandListImmediate&)
 		{
-			if (!InSample->GetMutableBuffer())
-			{
-				UE_LOGF(LogMediaIOCore, Error, "A buffer was not available while performing a gpu texture transfer.");
-				return;
-			}
-
-			if (!InSample->GetTexture())
-			{
-				UE_LOGF(LogMediaIOCore, Error, "A texture was not available while performing a gpu texture transfer.");
-				return;
-			}
-
-			const uint32 TextureWidth = InSample->GetTexture()->GetDesc().Extent.X;
-			const uint32 TextureHeight = InSample->GetTexture()->GetDesc().Extent.Y;
-			uint32 TextureStride = TextureWidth * 4;
-
-			EPixelFormat Format = InSample->GetTexture()->GetFormat();
-			if (Format == PF_R32G32B32A32_UINT)
-			{
-				TextureStride *= 4;
-			}
-
-			UE_LOGF(LogMediaIOCore, Verbose, "Registering buffer %llu", reinterpret_cast<uintptr_t>(InSample->GetMutableBuffer()));
-			UE::GPUTextureTransfer::FRegisterDMABufferArgs Args;
-			Args.Buffer = InSample->GetMutableBuffer();
-			Args.Width = TextureWidth;
-			Args.Height = TextureHeight;
-			Args.Stride = TextureStride;
-			Args.PixelFormat = Format == PF_B8G8R8A8 ? UE::GPUTextureTransfer::EPixelFormat::PF_8Bit : UE::GPUTextureTransfer::EPixelFormat::PF_10Bit;
-			GPUTextureTransfer->RegisterBuffer(Args);
+			UE_LOGF(LogMediaIOCore, Verbose, "Registering buffer %llu", reinterpret_cast<uintptr_t>(Args.Buffer));
+			TextureTransfer->RegisterBuffer(Args);
 		});
 	}
 	else
@@ -763,34 +837,44 @@ void FMediaIOCorePlayerBase::CreateAndRegisterTextures()
 			RegisteredTextures.Reserve(TexturesAmount);
 			Textures.Reserve(TexturesAmount);
 
+			uint32 TextureWidth = VideoTrackFormat.Dim.X;
+			const uint32 TextureHeight = VideoTrackFormat.Dim.Y;
+			uint32 Stride = TextureWidth;
+			EPixelFormat InputFormat = EPixelFormat::PF_Unknown;
+
+			EMediaIOCoreColorFormat ColorFormat = GetColorFormat();
+
+			if (ColorFormat == EMediaIOCoreColorFormat::YUV8)
+			{
+				InputFormat = EPixelFormat::PF_B8G8R8A8;
+				TextureWidth /= 2;
+				Stride = TextureWidth * 4;
+			}
+			else if (ColorFormat == EMediaIOCoreColorFormat::YUV10)
+			{
+				InputFormat = EPixelFormat::PF_A2B10G10R10;
+				// Same layout as the sample's v210 dimensions: 4 texels per 6 pixels, rows padded to 48 pixels.
+				TextureWidth = 4 * ((((TextureWidth + 47) / 48) * 48) / 6);
+				Stride = TextureWidth * 4;
+			}
+			else if (ColorFormat == EMediaIOCoreColorFormat::RGB10_444)
+			{
+				// r210 is one raw 32-bit word per pixel; the shader byte-swaps before unpacking.
+				InputFormat = EPixelFormat::PF_R32_UINT;
+				Stride = TextureWidth * 4;
+			}
+
+			UE::GPUTextureTransfer::EPixelFormat TransferFormat;
+			if (!UE::GPUTextureTransfer::TryGetTransferPixelFormat(InputFormat, TransferFormat))
+			{
+				UE_CALL_ONCE([&]() { UE_LOGF(LogMediaIOCore, Error, "Unsupported GPU transfer configuration (color format %d, RHI pixel format %d).", static_cast<int32>(ColorFormat), static_cast<int32>(InputFormat)); });
+				return;
+			}
+
 			for (uint8 Index = 0; Index < TexturesAmount; Index++)
 			{
 				TRefCountPtr<FRHITexture> RHITexture;
 				const FString TextureName = FString::Printf(TEXT("FMediaIOCorePlayerTexture %d"), Index);
-
-				uint32 TextureWidth = VideoTrackFormat.Dim.X;
-				const uint32 TextureHeight = VideoTrackFormat.Dim.Y;
-				uint32 Stride = TextureWidth;
-				EPixelFormat InputFormat = EPixelFormat::PF_Unknown;
-
-				EMediaIOCoreColorFormat ColorFormat = GetColorFormat();
-
-				if (ColorFormat == EMediaIOCoreColorFormat::YUV8)
-				{
-					InputFormat = EPixelFormat::PF_B8G8R8A8;
-					TextureWidth /= 2;
-					Stride = TextureWidth * 4;
-				}
-				else if (ColorFormat == EMediaIOCoreColorFormat::YUV10)
-				{
-					InputFormat = EPixelFormat::PF_A2B10G10R10;
-					TextureWidth = 4 * (TextureWidth / 6);
-					Stride = TextureWidth * 4;
-				}
-				else
-				{
-					checkf(false, TEXT("Format not supported"));
-				}
 
 				ETextureCreateFlags CreateFlags = ETextureCreateFlags::Shared;
 				if (RHIGetInterfaceType() == ERHIInterfaceType::Vulkan)
@@ -815,7 +899,7 @@ void FMediaIOCorePlayerBase::CreateAndRegisterTextures()
 				Args.Width = TextureWidth;
 				Args.Height = TextureHeight;
 				Args.RHIResourceMemory = nullptr;
-				Args.PixelFormat = ColorFormat == EMediaIOCoreColorFormat::YUV8 ? UE::GPUTextureTransfer::EPixelFormat::PF_8Bit : UE::GPUTextureTransfer::EPixelFormat::PF_10Bit;
+				Args.PixelFormat = TransferFormat;
 
 				GPUTextureTransfer->RegisterTexture(Args);
 				RegisteredTextures.Add(RHITexture);
@@ -1145,17 +1229,29 @@ void FMediaIOCorePlayerBase::AddAudioSample(const TSharedRef<FMediaIOCoreAudioSa
 
 void FMediaIOCorePlayerBase::AddCaptionSample(const TSharedRef<FMediaIOCoreCaptionSampleBase>& Sample)
 {
-	GetSamples_Internal().AddCaption(Sample);
+	FScopeLock Lock(&SelectedSampleTypesCriticalSection);
+	if (EnumHasAnyFlags(SelectedSampleTypes, EMediaIOSampleType::Caption))
+	{
+		GetSamples_Internal().AddCaption(Sample);
+	}
 }
 
 void FMediaIOCorePlayerBase::AddMetadataSample(const TSharedRef<FMediaIOCoreBinarySampleBase>& Sample)
 {
-	GetSamples_Internal().AddMetadata(Sample);
+	FScopeLock Lock(&SelectedSampleTypesCriticalSection);
+	if (EnumHasAnyFlags(SelectedSampleTypes, EMediaIOSampleType::Metadata))
+	{
+		GetSamples_Internal().AddMetadata(Sample);
+	}
 }
 
 void FMediaIOCorePlayerBase::AddSubtitleSample(const TSharedRef<FMediaIOCoreSubtitleSampleBase>& Sample)
 {
-	GetSamples_Internal().AddSubtitle(Sample);
+	FScopeLock Lock(&SelectedSampleTypesCriticalSection);
+	if (EnumHasAnyFlags(SelectedSampleTypes, EMediaIOSampleType::Subtitles))
+	{
+		GetSamples_Internal().AddSubtitle(Sample);
+	}
 }
 
 void FMediaIOCorePlayerBase::AddVideoSample(const TSharedRef<FMediaIOCoreTextureSampleBase>& Sample)
@@ -1252,7 +1348,8 @@ TSharedPtr<FMediaIOCoreTextureSampleBase> FMediaIOCorePlayerBase::AcquireJITRPro
 	Args.Timecode = FApp::GetTimecode();
 
 	Args.Time = CurrentTime;
-	Args.EvaluationOffsetInSeconds = GetEvaluationOffsetInSeconds();
+	// With platform time evaluation, CurrentTime already includes the Time Delay, so the sample pickers must not subtract it again.
+	Args.EvaluationOffsetInSeconds = EvaluationType == EMediaIOSampleEvaluationType::PlatformTime ? 0.0 : GetEvaluationOffsetInSeconds();
 	Args.Converter = CreateTextureSampleConverter();
 	Args.FrameRate = VideoFrameRate;
 

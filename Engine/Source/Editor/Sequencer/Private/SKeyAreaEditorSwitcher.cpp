@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "SKeyAreaEditorSwitcher.h"
 #include "Widgets/Layout/SWidgetSwitcher.h"
@@ -9,15 +10,19 @@
 #include "IKeyArea.h"
 #include "MVVM/ViewModels/ChannelModel.h"
 #include "MVVM/ViewModels/SequencerEditorViewModel.h"
+#include "MVVM/ViewModels/TrackModel.h"
+#include "MVVM/ViewModels/ViewModel.h"
+#include "MVVM/ViewModels/ViewModelIterators.h"
 #include "MVVM/Extensions/IObjectBindingExtension.h"
 #include "MVVM/Views/SKeyNavigationButtons.h"
 
 namespace UE::Sequencer
 {
 
-void SKeyAreaEditorSwitcher::Construct(const FArguments& InArgs, TSharedPtr<FChannelGroupModel> InModel, TWeakPtr<FSequencerEditorViewModel> InWeakEditorModel)
+void SKeyAreaEditorSwitcher::Construct(const FArguments& InArgs, TSharedPtr<FChannelGroupModel> InModel, TWeakPtr<FSequencerEditorViewModel> InWeakEditorModel, TWeakPtr<FViewModel> InWeakOwnerModel)
 {
 	WeakModel = InModel;
+	WeakOwnerModel = InWeakOwnerModel;
 	WeakEditorModel = InWeakEditorModel;
 	CachedChannelsSerialNumber = 0;
 
@@ -79,6 +84,27 @@ void SKeyAreaEditorSwitcher::Rebuild()
 
 void SKeyAreaEditorSwitcher::Tick( const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime )
 {
+	// For a top-level (collapsed-to-track) channel the switcher lives on a persistent section/track row,
+	// but the underlying channel group model is replaced when the channel structure changes (e.g. a
+	// time-warp curve type switch produces a differently-named channel/group model). Re-resolve the
+	// current top-level channel from the stable owner so we rebind to the new group model rather than
+	// staying bound to the stale one.
+	if (TSharedPtr<FViewModel> Owner = WeakOwnerModel.Pin())
+	{
+		TSharedPtr<FChannelGroupModel> CurrentTopLevel;
+		if (TOptional<FViewModelChildren> TopLevelChannels = Owner->FindChildList(FTrackModel::GetTopLevelChannelGroupType()))
+		{
+			CurrentTopLevel = TopLevelChannels->FindFirstChildOfType<FChannelGroupModel>();
+		}
+
+		if (CurrentTopLevel != WeakModel.Pin())
+		{
+			WeakModel = CurrentTopLevel;
+			// Force the serial check below to rebuild the key editor against the freshly-resolved model.
+			CachedChannelsSerialNumber = 0;
+		}
+	}
+
 	TSharedPtr<FChannelGroupModel>        Model  = WeakModel.Pin();
 	TSharedPtr<FSequencerEditorViewModel> Editor = WeakEditorModel.Pin();
 	if (!Model || !Editor)

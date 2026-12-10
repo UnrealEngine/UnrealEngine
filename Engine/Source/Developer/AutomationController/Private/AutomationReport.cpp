@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "AutomationReport.h"
 #include "AutomationTestExcludelist.h"
@@ -79,6 +80,16 @@ const FString& FAutomationReport::GetDisplayName() const
 const FString& FAutomationReport::GetFullTestPath() const
 {
 	return TestInfo.GetFullTestPath();
+}
+
+int32 FAutomationReport::GetSortPriority() const
+{
+	return TestInfo.GetSortPriority();
+}
+
+void FAutomationReport::SetSortPriority(int32 InSortPriority)
+{
+	TestInfo.SetSortPriority(InSortPriority);
 }
 
 FString FAutomationReport::GetDisplayNameWithDecoration() const
@@ -616,6 +627,27 @@ TSharedPtr<IAutomationReport> FAutomationReport::EnsureReportExists(FAutomationT
 		}
 	}
 
+	const auto CompareReports = [](const TSharedPtr<IAutomationReport>& ReportA, const TSharedPtr<IAutomationReport>& ReportB)
+	{
+		bool AIsLeafNode = !ReportA->IsParent();
+		bool BIsLeafNode = !ReportB->IsParent();
+
+		if (AIsLeafNode == BIsLeafNode) // both leaves or both parents => normal comparison
+		{
+			const int32 PriorityA = ReportA->GetSortPriority();
+			const int32 PriorityB = ReportB->GetSortPriority();
+			if (PriorityA != PriorityB)
+			{
+				return PriorityA < PriorityB;
+			}
+			return ReportA->GetDisplayName() < ReportB->GetDisplayName();
+		}
+		else // leaf and parent => A is less than B when B is the leaf
+		{
+			return BIsLeafNode;
+		}
+	};
+
 	//if there isn't already a test like this
 	if (!MatchTest.IsValid())
 	{
@@ -627,31 +659,27 @@ TSharedPtr<IAutomationReport> FAutomationReport::EnsureReportExists(FAutomationT
 		}
 		else
 		{
-			// Create a parent node
+			// Parent inherits the creating descendant's priority; later descendants can only lower it.
 			FAutomationTestInfo ParentTestInfo(NameToMatch, FullPath, TEXT(""), InTestInfo.GetTestFlags(), InTestInfo.GetNumParticipantsRequired());
+			ParentTestInfo.SetSortPriority(InTestInfo.GetSortPriority());
 			MatchTest = MakeShareable(new FAutomationReport(ParentTestInfo, true));
 		}
 
-		// Sort tests alphabetically
-		const int32 InsertAt = Algo::UpperBound<>(ChildReports, MatchTest, [](const TSharedPtr<IAutomationReport>& ReportA, const TSharedPtr<IAutomationReport>& ReportB)
-			{
-				bool AIsLeafNode = !ReportA->IsParent();
-				bool BIsLeafNode = !ReportB->IsParent();
-
-				if (AIsLeafNode == BIsLeafNode) // both leaves or both parents => normal comparison
-				{
-					return ReportA->GetDisplayName() < ReportB->GetDisplayName();
-				}
-				else // leaf and parent => A is less than B when B is the leaf
-				{
-					return BIsLeafNode;
-				}
-			}
-		);
-
-		// Insert new test (sorted)
+		const int32 InsertAt = Algo::UpperBound(ChildReports, MatchTest, CompareReports);
 		ChildReports.Insert(MatchTest, InsertAt);
 		ChildReportNameHashes.Add(NameToMatchHash, NameToMatchHash);
+	}
+	else if (InTestInfo.GetSortPriority() < MatchTest->GetSortPriority())
+	{
+		// A higher-precedence descendant arrived after this node was placed; its priority must win.
+		MatchTest->SetSortPriority(InTestInfo.GetSortPriority());
+
+		const int32 CurrentIndex = ChildReports.IndexOfByKey(MatchTest);
+		checkf(CurrentIndex != INDEX_NONE, TEXT("Repositioned report node must already be a child of its parent."));
+
+		ChildReports.RemoveAt(CurrentIndex);
+		const int32 ReinsertAt = Algo::UpperBound(ChildReports, MatchTest, CompareReports);
+		ChildReports.Insert(MatchTest, ReinsertAt);
 	}
 
 	//mark this test as supported on a particular platform

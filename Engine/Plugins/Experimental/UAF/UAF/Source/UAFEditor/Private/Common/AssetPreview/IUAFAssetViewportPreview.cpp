@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Common/AssetPreview/IUAFAssetViewportPreview.h"
 
@@ -16,6 +17,11 @@ namespace UE::UAF::Editor
 
 //////////////////////////////////////////////////////////////////////////
 // IUAFAssetViewportPreview
+
+IUAFAssetViewportPreview::~IUAFAssetViewportPreview()
+{
+	FTSTicker::GetCoreTicker().RemoveTicker(WorldTickHandle);
+}
 
 TSharedRef<SWidget> IUAFAssetViewportPreview::OnConstructAssetPreviewWidget()
 {
@@ -44,31 +50,45 @@ TSharedRef<SWidget> IUAFAssetViewportPreview::OnConstructAssetPreviewWidget()
 		.SceneDescription(nullptr);
 
 	OnCustomizePreviewScene(*PreviewScene.Get(), *ViewportWidget->GetViewportClient().Get());
-	
+
 	// Resolve the asset
 	bool bAssetValidForPreview = OnSameTypeAssetSelected(CachedCurrentAssetData);
 	if (bAssetValidForPreview)
 	{
-		RegisterActiveTimer(0.f, FWidgetActiveTimerDelegate::CreateSP(this, &IUAFAssetViewportPreview::UpdatePreviewWorld));
+		// We use an engine ticker since slate tickers can pause in user interaction
+		WorldTickHandle = FTSTicker::GetCoreTicker().AddTicker(
+			FTickerDelegate::CreateSP(this, &IUAFAssetViewportPreview::TickPreviewWorld),
+			0.0f);
 	}
 
 	return ViewportWidget.ToSharedRef();
 }
 
-EActiveTimerReturnType IUAFAssetViewportPreview::UpdatePreviewWorld(double InCurrentTime, float InDeltaTime)
+bool IUAFAssetViewportPreview::TickPreviewWorld(float InDeltaTime)
 {
 	if (PreviewScene.IsValid()
+		&& ViewportWidget.IsValid()
 		&& ViewportWidget->IsParentValid()
 		&& ViewportWidget->IsVisible()
 		&& ViewportWidget->GetVisibility() == EVisibility::Visible)
 	{
 		// Tick the world to update preview viewport for tooltips
 		PreviewScene->GetWorld()->Tick(LEVELTICK_All, InDeltaTime);
+
+		// Let child classes know the world has ticked
+		OnPostWorldTick(InDeltaTime);
+
+		// Realtime isn't enough to ensure our viewport updates past slate invalidation guards.
+		// Manually invalidate on Tick (Similar to Persona).
+		if (TSharedPtr<FEditorViewportClient> ViewportClient = ViewportWidget->GetViewportClient())
+		{
+			ViewportClient->Invalidate();
+		}
 	}
 
 	// We never stop this timer as long as the widget exists. It will no-op if we are not visible
 	// @TODO: Possibly add / remove timer as visibility changes? Consider work after a profile phase.
-	return EActiveTimerReturnType::Continue;
+	return true;
 }
 
 
@@ -77,4 +97,3 @@ EActiveTimerReturnType IUAFAssetViewportPreview::UpdatePreviewWorld(double InCur
 } // namespace UE::UAF::Editor
 
 #undef LOCTEXT_NAMESPACE
-

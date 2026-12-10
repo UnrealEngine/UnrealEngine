@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -23,9 +24,9 @@ namespace UE::ToolsetRegistry
 		virtual TSharedPtr<FJsonValue> PropertyToJsonData(
 			TNotNull<FProperty*> Property, const void* Value)  override;
 
-		virtual bool JsonDataToProperty(
+		virtual FToolsetJsonImportResult JsonDataToProperty(
 			const TSharedPtr<FJsonValue>& JsonValue, TNotNull<FProperty*> Property,
-			void* OutValue, UObject* Outer)  override;
+			void* OutValue, const FToolsetJsonImportContext& Context)  override;
 	};
 }
 

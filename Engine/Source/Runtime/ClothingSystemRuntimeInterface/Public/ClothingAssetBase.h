@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -162,6 +163,16 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	const FGuid& GetAssetGuid() const
 	{
 		return AssetGuid;
+	}
+
+	/**
+	 * Guid folded into a bound skeletal mesh's derived data key,
+	 * so a change to this clothing data re-keys its render data instead of colliding.
+	 * The default invalid guid contributes nothing, leaving other clothing unchanged.
+	 */
+	virtual FGuid GetRenderDataKeyGuid() const
+	{
+		return FGuid();
 	}
 
 protected:

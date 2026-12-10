@@ -1,8 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
 #include "Containers/ContainersFwd.h"
+#include "Containers/Map.h"
 #include "Containers/Set.h"
 #include "Evaluation/MovieScenePlayback.h"
 #include "IAvaSequenceController.h"
@@ -70,8 +72,9 @@ private:
 
 	FFrameTime CurrentFrame;
 
-	/** The Marks that were processed/executed last time */
-	TSet<FFrameNumber> MarkFramesProcessed;
+	/** The Marks that were processed/executed last time, keyed by start and end frame so marks with
+	 * different ranges are tracked separately. Marks sharing both frames collapse to one key. */
+	TSet<TPair<FFrameNumber, FFrameNumber>> MarkFramesProcessed;
 
 	/** Used to check if the Players differ */
 	const IMovieScenePlayer* LastPlayer = nullptr;

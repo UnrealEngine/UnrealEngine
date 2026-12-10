@@ -15,6 +15,20 @@
 	"IsBetaVersion": false,
 	"Installed": false,
 	"SupportedPrograms": [ "UnrealInsights" ],
+	"Plugins": [
+		{
+			"Name": "DebugDraw",
+			"Enabled": true
+		},
+		{
+			"Name": "SlateIM",
+			"Enabled": true
+		},
+		{
+			"Name": "UdpMessaging",
+			"Enabled": true
+		}
+	],
 	"Modules": [
 		{
 			"Name": "GameplayInsights",

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "RHITestsModule.h"
 #include "Modules/ModuleManager.h"
@@ -69,6 +70,7 @@ static bool RunTests_RenderThread(FRHICommandListImmediate& RHICmdList)
 
 		RUN_TEST(FRHIBufferTests::Test_RHIClearUAVUint_StructuredBuffer(RHICmdList));
 		RUN_TEST(FRHIBufferTests::Test_RHIClearUAVFloat_StructuredBuffer(RHICmdList));
+		RUN_TEST(FRHIBufferTests::Test_RHICopyAndClear_NarrowTypedBuffer(RHICmdList));
 
 		// Texture2D/3D
 		RUN_TEST(FRHITextureTests::Test_RHIClearUAV_Texture2D(RHICmdList));

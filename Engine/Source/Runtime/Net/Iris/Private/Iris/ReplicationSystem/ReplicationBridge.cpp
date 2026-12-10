@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Iris/ReplicationSystem/ReplicationBridge.h"
 
@@ -925,6 +926,7 @@ void UReplicationBridge::InternalTearOff(FNetRefHandle Handle)
 	// Mark object as being torn-off and that we should no longer propagate state changes
 	ObjectData.bTearOff = 1U;
 	ObjectData.bShouldPropagateChangedStates = 0U;
+	ObjectData.InternalDetachReason = EInternalDetachReason::TornOff;
 
 	// Detach instance as we must assume that we should not access the object after this call.
 	ObjectData.bPendingEndReplication = 1U;

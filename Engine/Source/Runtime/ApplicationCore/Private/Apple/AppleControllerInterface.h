@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -98,6 +99,9 @@ public:
 	virtual void SetLightColor(int32 ControllerId, FColor Color) override;
 	virtual void ResetLightColor(int32 ControllerId) override;
 	virtual void SetDeviceProperty(int32 ControllerId, const FInputDeviceProperty* Property) override;
+
+	/** FAppleControllerInterface owns no external device list; subclasses (e.g. FIOSInputInterface) override. */
+	virtual TArray<TSharedPtr<class IInputDevice>> GetAllInputDevices() const override { return {}; }
 
 	/** Returns true when the controller bound to ControllerId exposes a non-nil GCDeviceHaptics. */
 	bool ControllerHasHaptics(int32 ControllerId) const;

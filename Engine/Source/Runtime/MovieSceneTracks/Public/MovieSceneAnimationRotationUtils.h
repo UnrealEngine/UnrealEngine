@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -217,6 +218,48 @@ inline FVector EulerFromQuat(const FQuat& Rotation, ERotationOrder RotationOrder
 	}
 
 	return Result * 180.0 / DOUBLE_PI;
+}
+
+/**
+ * Combine two rotations axis by axis for bone matching: the axes selected by bMatchRoll, bMatchPitch
+ * and bMatchYaw are taken from MatchedRotation, the rest from UnmatchedRotation.
+ *
+ * Matching yaw alone turns UnmatchedRotation about up by the twist about up of the difference between
+ * the two, so the result depends only on where the rotations point and not on how the bone's axes are
+ * oriented. An Euler yaw angle is ill-conditioned for bones whose axes sit near the decomposition's
+ * singularity, which feet and toes commonly do. The twist is undefined only when the difference is a
+ * half turn about a horizontal axis, which falls back to the Euler path.
+ *
+ * Other selections decompose both rotations in the order FindBestRotationOrder picks, so each angle is
+ * only meaningful within that order and must not be reinterpreted as an FRotator (whose helpers assume
+ * Yaw-Pitch-Roll). EulerFromQuat returns both decompositions on the same canonical branch and
+ * QuatFromEuler is insensitive to winding, so the angles can be mixed directly.
+ */
+inline FQuat CombineRotationAxes(const FQuat& MatchedRotation, const FQuat& UnmatchedRotation, bool bMatchRoll, bool bMatchPitch, bool bMatchYaw)
+{
+	if (bMatchYaw && !bMatchRoll && !bMatchPitch)
+	{
+		const FQuat Difference = MatchedRotation * UnmatchedRotation.Inverse();
+		const double TwistLengthSquared = Difference.Z * Difference.Z + Difference.W * Difference.W;
+		if (TwistLengthSquared > UE_SMALL_NUMBER)
+		{
+			const double TwistAngle = 2.0 * FMath::Atan2(Difference.Z, Difference.W);
+			FQuat Result = FQuat(FVector::UpVector, TwistAngle) * UnmatchedRotation;
+			Result.Normalize();
+			return Result;
+		}
+	}
+
+	const ERotationOrder RotationOrder = FindBestRotationOrder(bMatchRoll, bMatchPitch, bMatchYaw);
+	const FVector MatchedAngles = EulerFromQuat(MatchedRotation, RotationOrder);
+	const FVector UnmatchedAngles = EulerFromQuat(UnmatchedRotation, RotationOrder);
+
+	const FVector CombinedAngles(
+		bMatchRoll ? MatchedAngles.X : UnmatchedAngles.X,
+		bMatchPitch ? MatchedAngles.Y : UnmatchedAngles.Y,
+		bMatchYaw ? MatchedAngles.Z : UnmatchedAngles.Z);
+
+	return QuatFromEuler(CombinedAngles, RotationOrder);
 }
 
 } // namespace UE::MovieScene

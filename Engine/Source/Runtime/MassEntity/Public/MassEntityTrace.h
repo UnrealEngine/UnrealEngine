@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -19,7 +20,7 @@ struct FMassEntityQuery;
 struct FMassArchetypeData;
 struct FMassArchetypeHandle;
 struct FMassArchetypeCompositionDescriptor;
-class UMassProcessor;	
+class UMassProcessor;
 
 UE_TRACE_CHANNEL_EXTERN(MassChannel, MASSENTITY_API);
 
@@ -55,6 +56,14 @@ public:
 	MASSENTITY_API static uint64 OutputRegisterArchetype(uint64 ArchetypeID, const FMassArchetypeCompositionDescriptor& CompositionDescriptor);
 	MASSENTITY_API static uint64 RegisterArchetype(const FMassArchetypeHandle& ArchetypeHandle);
 	MASSENTITY_API static uint64 RegisterArchetype(const FMassArchetypeData& Data);
+
+	/**
+	 * Advance the per-trace-session generation counter so subsequent FMassTrace::RegisterArchetype
+	 * calls will emit a RegisterMassArchetype event the first time they see each archetype.
+	 * Must be called by trace-session lifecycle hooks (e.g. FTraceAuxiliary::OnTraceStarted)
+	 * BEFORE any bulk archetype re-registration so the emitted events carry the new generation.
+	 */
+	MASSENTITY_API static void AdvanceRegistrationGeneration();
 
 	MASSENTITY_API static void OutputRegisterFragment(const UScriptStruct* Struct);
 	MASSENTITY_API static void RegisterFragment(const UScriptStruct* Struct);

@@ -1,4 +1,5 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -164,6 +165,9 @@ public:
 	// Base-mesh symmetry for the editing asset (ref pose, deltas excluded), or nullptr if unavailable.
 	// Owned by the host; may be invalidated by edits that mutate base geometry.
 	virtual const UE::Geometry::FMeshPlanarSymmetry* GetBaseMeshSymmetry() { return nullptr; }
+
+	// Returns true if the bone is weighted in the edited mesh
+	virtual bool IsBoneWeighted(FName BoneName) { return true; }
 
 	virtual const TArray<int32>& GetIsolatedTriangles() const { static const TArray<int32> Empty; return Empty; }
 	

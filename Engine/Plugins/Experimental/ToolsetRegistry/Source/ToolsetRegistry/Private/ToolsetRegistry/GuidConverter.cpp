@@ -1,10 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "GuidConverter.h"
 
 #include "Dom/JsonObject.h"
 #include "Dom/JsonValue.h"
-#include "Kismet/KismetSystemLibrary.h"
 #include "Misc/Guid.h"
 #include "ToolsetRegistry/JsonConversion.h"
 #include "ToolsetRegistry/Module.h"
@@ -15,10 +15,18 @@ namespace UE::ToolsetRegistry
 {
 	namespace
 	{
+		/**
+		 * Whether the property holds an FGuid, or a struct derived from FGuid that adds nothing to it, such as a typed
+		 * id: its value is then the GUID alone. A derived struct with members of its own keeps the default conversion,
+		 * which would otherwise drop them.
+		 */
 		bool IsGuidProperty(TNotNull<const FProperty*> Property)
 		{
 			const FStructProperty* StructProperty = CastField<FStructProperty>(Property);
-			return StructProperty && StructProperty->Struct == TBaseStructure<FGuid>::Get();
+			const UScriptStruct* GuidStruct = TBaseStructure<FGuid>::Get();
+			return StructProperty
+				&& (StructProperty->Struct == GuidStruct
+					|| (StructProperty->Struct->IsChildOf(GuidStruct) && StructProperty->Struct->GetStructureSize() == GuidStruct->GetStructureSize()));
 		}
 	}
 
@@ -37,8 +45,9 @@ namespace UE::ToolsetRegistry
 	{
 		TSharedPtr<FJsonObject> Schema = MakeShared<FJsonObject>();
 		Schema->SetStringField(TEXT("type"), TEXT("string"));
-		Schema->SetStringField(TEXT("description"),
-			TEXT("Globally unique identifier in 8-4-4-4-12 hyphenated form, e.g. \"E05FCC13-4D37-9D7A-E238-83859F29AD74\"."));
+		// No "description": the 8-4-4-4-12 form is already stated machine-readably by "pattern",
+		// and this schema sits in a property's slot, where prose would shadow what that property
+		// documents about itself.
 		Schema->SetStringField(TEXT("pattern"), TEXT("^[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$"));
 		return Schema;
 	}
@@ -55,22 +64,21 @@ namespace UE::ToolsetRegistry
 					*DefaultString, *Property->GetName());
 			}
 		}
-		return MakeShared<FJsonValueString>(DefaultGuid.ToString(EGuidFormats::DigitsWithHyphens));
+		return MakeShared<FJsonValueString>(DefaultGuid.ToString(EGuidFormats::DigitsWithHyphensLower));
 	}
 
 	TSharedPtr<FJsonValue> FToolsetGuidConverter::PropertyToJsonData(TNotNull<FProperty*> Property, const void* Value)
 	{
 		const FGuid& Guid = *static_cast<const FGuid*>(Value);
-		return MakeShared<FJsonValueString>(Guid.ToString(EGuidFormats::DigitsWithHyphens));
+		return MakeShared<FJsonValueString>(Guid.ToString(EGuidFormats::DigitsWithHyphensLower));
 	}
 
-	bool FToolsetGuidConverter::JsonDataToProperty(const TSharedPtr<FJsonValue>& JsonValue, TNotNull<FProperty*> Property, void* OutValue, UObject* Outer)
+	FToolsetJsonImportResult FToolsetGuidConverter::JsonDataToProperty(const TSharedPtr<FJsonValue>& JsonValue, TNotNull<FProperty*> Property, void* OutValue, const FToolsetJsonImportContext& Context)
 	{
 		if (!JsonValue.IsValid())
 		{
-			UKismetSystemLibrary::RaiseScriptError(FString::Printf(
+			return FToolsetJsonImportResult::Rejected(FString::Printf(
 				TEXT("null JSON value for property '%s'"), *Property->GetName()));
-			return true;
 		}
 
 		if (JsonValue->Type == EJson::String)
@@ -79,15 +87,12 @@ namespace UE::ToolsetRegistry
 			if (FGuid::ParseExact(JsonValue->AsString(), EGuidFormats::DigitsWithHyphens, ParsedGuid))
 			{
 				*static_cast<FGuid*>(OutValue) = ParsedGuid;
-				return true;
+				return FToolsetJsonImportResult::Imported();
 			}
 		}
 
-		UKismetSystemLibrary::RaiseScriptError(FString::Printf(
+		return FToolsetJsonImportResult::Rejected(FString::Printf(
 			TEXT("'%s' is not a valid 8-4-4-4-12 hyphenated GUID for property '%s'"),
 			*Internal::JsonToString(JsonValue.ToSharedRef()), *Property->GetName()));
-		// We return true to prevent FJsonObjectConverter from falling through to its permissive
-		// native FGuid handler, which would silently overwrite our rejection.
-		return true;
 	}
 }

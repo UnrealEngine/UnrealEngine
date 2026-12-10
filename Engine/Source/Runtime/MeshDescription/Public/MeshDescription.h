@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -30,6 +31,8 @@
 #include "Misc/AssertionMacros.h"
 #include "Misc/EnumClassFlags.h"
 #include "Misc/Guid.h"
+#include "Compression/CompressedBuffer.h"
+#include "IO/IoHash.h"
 #include "Serialization/CustomVersion.h"
 #include "Serialization/EditorBulkData.h"
 #include "Templates/Tuple.h"
@@ -231,6 +234,25 @@ public:
 		return VertexElements->Get().IsValid(VertexID);
 	}
 
+	/** Replaces all references to OldVertexID with VertexID. All edges referencing OldVertexID
+	*   will be orphaned. New edges are created as needed -- the old edges are not modified in place.
+	*   Any triangles that becomes degenerate by an edge having the same vertex on both ends, will be 
+	*   added to the list of degenerate triangles.
+	*   
+	*   This function can be used to implement edge collapsing and vertex merging. 
+	*
+	*   @param OldVertexID The vertex ID to replace in all vertex instance and edge references.
+	*   @param VertexID An existing vertex ID to replace it with.
+	*   @param OutOrphanedEdges Edges that are unused after replacement edges were created.
+	*   @param OutDegenerateTriangles Triangles that become degenerate due to now having two of the same vertex.
+	*/
+	MESHDESCRIPTION_API void ReplaceVertex(
+		const FVertexID OldVertexID, 
+		const FVertexID VertexID,
+		TArray<FEdgeID>* OutOrphanedEdges = nullptr,
+		TArray<FTriangleID>* OutDegenerateTriangles = nullptr
+		);
+	
 	/** Reserves space for this number of new vertex instances */
 	void ReserveNewVertexInstances(const int32 NumVertexInstances)
 	{
@@ -379,7 +401,56 @@ public:
 		PolygonElements->Get().Insert(PolygonID);
 		CreatePolygon_Internal(PolygonID, PolygonGroupID, VertexInstanceIDs, OutEdgeIDs);
 	}
+	
+	/** Adds a new polygon, given a list of vertex instances and the specific triangulation of this polygon using those vertices.
+	 *  The polygon should form a network that conforms to an Euler number of one -- where the number of vertices, less the number of all edges,
+	 *  plus the number of triangles should add up to a value of one. This results in a fully connected triangulation, with no island and no holes.
+	 *  @param PolygonGroupID The id of the polygon group this newly added polygon belongs to.
+	 *  @param VertexInstanceIDs A list of vertex instance ids, defining all the points of the polygon's triangulation.
+	 *  @param Triangulation A list of integer triples, each integer being an index into the VertexInstanceIDs list, defining each triangle of the
+	 *     constructed polygon.
+	 *  @param OutTriangleIDs The list of triangles created. This list is in the same order as the triples in the Triangulation list.
+	 *  @param OutPerimeterEdgeIDs The list of perimeter edges created. This list is not in any particular order.
+	 *  @return The id of the polygon just added.
+	 */
+	FPolygonID CreatePolygonFromTriangles(
+		const FPolygonGroupID PolygonGroupID, 
+		TArrayView<const FVertexInstanceID> VertexInstanceIDs, 
+		TArrayView<const FIntVector3> Triangulation, 
+		TArray<FTriangleID>* OutTriangleIDs = nullptr, 
+		TArray<FEdgeID>* OutPerimeterEdgeIDs = nullptr
+		)
+	{
+		const FPolygonID PolygonID = PolygonElements->Get().Add();
+		CreatePolygonFromTriangles_Internal(PolygonID, PolygonGroupID, VertexInstanceIDs, Triangulation, OutTriangleIDs, OutPerimeterEdgeIDs);
+		return PolygonID;
+	}
 
+	/** Adds a new polygon, with a given polygon ID, given a list of vertex instances and the specific triangulation of this polygon using  
+	 *  those vertices.
+	 *  The polygon should form a network that conforms to an Euler number of one -- where the number of vertices, less the number of all edges,
+	 *  plus the number of triangles should add up to a value of one. This results in a fully connected triangulation, with no island and no holes.
+	 *  @param PolygonID The id to use for this polygon.
+	 *  @param PolygonGroupID The id of the polygon group this newly added polygon belongs to.
+	 *  @param VertexInstanceIDs A list of vertex instance ids, defining all the points of the polygon's triangulation.
+	 *  @param Triangulation A list of integer triples, each integer being an index into the VertexInstanceIDs list, defining each triangle of the
+	 *     constructed polygon.
+	 *  @param OutTriangleIDs The list of triangles created. This list is in the same order as the triples in the Triangulation list.
+	 *  @param OutPerimeterEdgeIDs The list of perimeter edges created. This list is not in any particular order.
+	 */
+	void CreatePolygonFromTrianglesWithID(
+		const FPolygonID PolygonID, 
+		const FPolygonGroupID PolygonGroupID, 
+		TArrayView<const FVertexInstanceID> VertexInstanceIDs, 
+		TArrayView<const FIntVector3> Triangulation, 
+		TArray<FTriangleID>* OutTriangleIDs = nullptr, 
+		TArray<FEdgeID>* OutPerimeterEdgeIDs = nullptr
+		)
+	{
+		PolygonElements->Get().Insert(PolygonID);
+		CreatePolygonFromTriangles_Internal(PolygonID, PolygonGroupID, VertexInstanceIDs, Triangulation, OutTriangleIDs, OutPerimeterEdgeIDs);
+	}
+	
 	/** Deletes a polygon from the mesh */
 	MESHDESCRIPTION_API void DeletePolygon(const FPolygonID PolygonID, TArray<FEdgeID>* InOutOrphanedEdgesPtr = nullptr, TArray<FVertexInstanceID>* InOutOrphanedVertexInstancesPtr = nullptr, TArray<FPolygonGroupID>* InOutOrphanedPolygonGroupsPtr = nullptr);
 
@@ -876,14 +947,31 @@ public:
 		return VertexInstanceIDPtr ? *VertexInstanceIDPtr : FVertexInstanceID(INDEX_NONE);
 	}
 
+	/** Replaces all references to OldVertexInstanceID with VertexInstanceID in any triangle.
+	*   Can be used to implement edge collapsing and vertex merging. Any triangles that ends up
+	*   referencing the vertex instance twice will be returned in the list of degenerate triangles.
+	*
+	*   @param OldVertexInstanceID The vertex instance ID to replace in all triangle references.
+	*   @param VertexInstanceID An existing vertex instance ID to replace it with.
+	*   @param OutDegenerateTriangles Triangles that become degenerate due to now having two of the same vertex instance.
+	*/
+	MESHDESCRIPTION_API void ReplaceTriangleVertexInstance(
+		const FVertexInstanceID OldVertexInstanceID, 
+		const FVertexInstanceID VertexInstanceID,
+		TArray<FTriangleID>* OutDegenerateTriangles = nullptr
+		);
+	
 	/** Reverse the winding order of the vertices of this triangle */
 	MESHDESCRIPTION_API void ReverseTriangleFacing(const FTriangleID TriangleID);
-
+	
 	/** Set the UV indices for this triangle */
 	MESHDESCRIPTION_API void SetTriangleUVIndices(const FTriangleID TriangleID, TArrayView<const FUVID> UVIDs, int32 UVChannel = 0);
 
 	//////////////////////////////////////////////////////////////////////
 	// Polygon operations
+	//
+	// Note that polygons in FMeshDescription can include Steiner points in their triangulation. 
+	// This needs to be taken into account when requesting all of the polygon's vertices or just the perimeter points. 
 
 	/** Return reference to an array of triangle IDs which comprise this polygon */
 	TArrayView<const FTriangleID> GetPolygonTriangles(const FPolygonID PolygonID) const
@@ -903,114 +991,312 @@ public:
 		return PolygonToTriangles.Find(PolygonID).Num();
 	}
 
-	/** Returns reference to an array of VertexInstance IDs forming the perimeter of this polygon */
-	template <typename Alloc>
-	void GetPolygonVertexInstances(const FPolygonID PolygonID, TArray<FVertexInstanceID, Alloc>& OutVertexInstanceIDs) const
-	{
-		OutVertexInstanceIDs.SetNumUninitialized(GetNumPolygonVertices(PolygonID));
-		TArrayView<const FTriangleID> Tris = PolygonToTriangles.Find<FTriangleID>(PolygonID);
-		if (Tris.Num() == 1)
-		{
-			OutVertexInstanceIDs = TriangleVertexInstances[Tris[0]];
-		}
-		else
-		{
-			TArray<TTuple<int32, int32>, TInlineAllocator<8>> Result;
-			Result.SetNumUninitialized(Tris.Num() + 2);
-			FindPolygonPerimeter(Tris, Result);
-			for (int32 Index = 0; Index < Result.Num(); Index++)
-			{
-				FTriangleID TriangleID = Tris[Result[Index].Get<0>()];
-				int32 VertexInstanceNumber = Result[Index].Get<1>();
-				OutVertexInstanceIDs[Index] = TriangleVertexInstances[TriangleID][VertexInstanceNumber];
-			}
-		}
-	}
-
-	template <typename Alloc>
-	TArray<FVertexInstanceID, Alloc> GetPolygonVertexInstances(const FPolygonID PolygonID) const
-	{
-		TArray<FVertexInstanceID, Alloc> Result;
-		this->GetPolygonVertexInstances(PolygonID, Result);
-		return Result;
-	}
-
-	TArray<FVertexInstanceID> GetPolygonVertexInstances(const FPolygonID PolygonID) const
-	{
-		TArray<FVertexInstanceID> Result;
-		this->GetPolygonVertexInstances(PolygonID, Result);
-		return Result;
-	}
-
-	/** Returns the number of vertices this polygon has */
-	int32 GetNumPolygonVertices(const FPolygonID PolygonID) const
+	/* Get a maximal estimate on how many unique vertices there are for the given polygon. For a simple polygon, with
+	 * no internal vertices, this will always be T + 2. However, given that every interior point adds at least 2 triangles,
+	 * this value will always be the maximum limit.
+	 * This should be used for reserving memory only to ensure no extra allocations will be performed. */ 
+	int32 GetMaxNumPolygonVertices(const FPolygonID PolygonID) const
 	{
 		TArrayView<const FTriangleID> Tris = PolygonToTriangles.Find<FTriangleID>(PolygonID);
 		return Tris.Num() + 2;
 	}
-
-	/** Populates the passed array of VertexIDs with the vertices which form the polygon perimeter */
-	template <typename Alloc>
-	void GetPolygonVertices(const FPolygonID PolygonID, TArray<FVertexID, Alloc>& OutVertexIDs) const
+	
+	/** Retrieves a polygon's triangulation, in a compact fashion. Each triangle's FIntVector3 values are indexes into
+	 *  the OutVertexInstanceIDs list. This triangulation can be passed directly into CreatePolygonFromTriangles.
+	 */
+	template<typename AllocA, typename AllocB>
+	void GetPolygonTriangulationAndVertexInstances(
+		const FPolygonID InPolygonID,
+		TArray<FVertexInstanceID, AllocA>& OutVertexInstanceIDs, 
+		TArray<FIntVector3, AllocB>& OutTriangulation
+		) const
 	{
-		OutVertexIDs.SetNumUninitialized(GetNumPolygonVertices(PolygonID));
-		TArrayView<const FTriangleID> Tris = PolygonToTriangles.Find<FTriangleID>(PolygonID);
-		if (Tris.Num() == 1)
+		TMap<FVertexInstanceID, int32, TInlineSetAllocator<8>> CompactVertexInstanceMap;
+		
+		TArrayView<const FTriangleID> TriangleIDs = PolygonToTriangles.Find<FTriangleID>(InPolygonID);
+		OutTriangulation.Reset(TriangleIDs.Num());
+		OutVertexInstanceIDs.Reset(GetMaxNumPolygonVertices(InPolygonID));
+		
+		for (FTriangleID TriangleID: TriangleIDs)
 		{
-			OutVertexIDs = TriangleVertices[Tris[0]];
-		}
-		else
-		{
-			TArray<TTuple<int32, int32>, TInlineAllocator<8>> Result;
-			Result.SetNumUninitialized(Tris.Num() + 2);
-			FindPolygonPerimeter(Tris, Result);
-			for (int32 Index = 0; Index < Result.Num(); Index++)
+			TArrayView<FVertexInstanceID> TriangleVertexInstanceIDs = TriangleVertexInstances[TriangleID.GetValue()];
+			
+			FIntVector3& Triangle = OutTriangulation.AddDefaulted_GetRef();
+			for (int32 Index = 0; Index < 3; Index++)
 			{
-				FTriangleID TriangleID = Tris[Result[Index].Get<0>()];
-				int32 VertexNumber = Result[Index].Get<1>();
-				OutVertexIDs[Index] = TriangleVertices[TriangleID][VertexNumber];
+				const FVertexInstanceID VertexInstanceID = TriangleVertexInstanceIDs[Index];
+				if (const int32* CompactIndexPtr = CompactVertexInstanceMap.Find(VertexInstanceID))
+				{
+					Triangle[Index] = *CompactIndexPtr;
+				}
+				else
+				{
+					CompactVertexInstanceMap.Add(VertexInstanceID, OutVertexInstanceIDs.Num());
+					Triangle[Index] = OutVertexInstanceIDs.Num();
+					OutVertexInstanceIDs.Add(VertexInstanceID);
+				}
 			}
 		}
 	}
 
-	/** Returns the vertices which form the polygon perimeter as an array templated on the given allocator */
+	/** Populates the passed array of VertexInstanceIDs with the unique vertex instances polygon's triangulation in no specific order */
+	template <template <typename, typename...> class TContainer, typename... Args>
+	void GetPolygonTriangulationVertexInstances(const FPolygonID PolygonID, TContainer<FVertexInstanceID, Args...>& OutVertexInstanceIDs) const
+	{
+		OutVertexInstanceIDs.Reset(GetMaxNumPolygonVertices(PolygonID));
+		for (FTriangleID TriangleID : GetPolygonTriangles(PolygonID))
+		{
+			for (FVertexInstanceID VertexInstanceID: GetTriangleVertexInstances(TriangleID))
+			{
+				AddUnique(OutVertexInstanceIDs, VertexInstanceID);
+			}
+		}
+	}
+	
+	/** Returns the unique vertex instances which form the polygon's triangulation, in no specific order */
 	template <typename Alloc>
-	TArray<FVertexID, Alloc> GetPolygonVertices(const FPolygonID PolygonID) const
+	TArray<FVertexInstanceID, Alloc> GetPolygonTriangulationVertexInstances(const FPolygonID PolygonID) const
+	{
+		TArray<FVertexInstanceID, Alloc> Result;
+		this->GetPolygonTriangulationVertexInstances(PolygonID, Result);
+		return Result;
+	}
+
+	/** Returns the unique vertex instances which form the polygon's triangulation, in no specific order */
+	TArray<FVertexInstanceID> GetPolygonTriangulationVertexInstances(const FPolygonID PolygonID) const
+	{
+		TArray<FVertexInstanceID> Result;
+		this->GetPolygonTriangulationVertexInstances(PolygonID, Result);
+		return Result;
+	}
+
+	
+	
+	/** Returns reference to an array of VertexInstance IDs forming the perimeter of this polygon */
+	template <typename Alloc>
+	void GetPolygonPerimeterVertexInstances(const FPolygonID PolygonID, TArray<FVertexInstanceID, Alloc>& OutVertexInstanceIDs) const
+	{
+		OutVertexInstanceIDs.Reset(GetMaxNumPolygonVertices(PolygonID));
+		TArrayView<const FTriangleID> Tris = PolygonToTriangles.Find<FTriangleID>(PolygonID);
+		if (Tris.Num() == 1)
+		{
+			OutVertexInstanceIDs.Append(TriangleVertexInstances[Tris[0]]);
+		}
+		else
+		{
+			FindPolygonPerimeter_Internal(Tris, [&OutVertexInstanceIDs, this](const FTriangleID InTriangleID, const FEdgeID /*InEdgeID*/, const int32 InCornerIndex)
+				{
+					OutVertexInstanceIDs.Add(TriangleVertexInstances[InTriangleID.GetValue()][InCornerIndex]);
+				});
+		}
+	}
+
+	template <typename Alloc>
+	TArray<FVertexInstanceID, Alloc> GetPolygonPerimeterVertexInstances(const FPolygonID PolygonID) const
+	{
+		TArray<FVertexInstanceID, Alloc> Result;
+		this->GetPolygonPerimeterVertexInstances(PolygonID, Result);
+		return Result;
+	}
+
+	TArray<FVertexInstanceID> GetPolygonPerimeterVertexInstances(const FPolygonID PolygonID) const
+	{
+		TArray<FVertexInstanceID> Result;
+		this->GetPolygonPerimeterVertexInstances(PolygonID, Result);
+		return Result;
+	}
+
+	/** Returns reference to an array of VertexInstance IDs forming the perimeter of this polygon */
+	template <typename Alloc>
+	UE_DEPRECATED(6.0, "Use GetPolygonPerimeterVertexInstances or GetPolygonTriangulationVertexInstances as needed")
+	void GetPolygonVertexInstances(const FPolygonID PolygonID, TArray<FVertexInstanceID, Alloc>& OutVertexInstanceIDs) const
+	{
+		return GetPolygonPerimeterVertexInstances(PolygonID, OutVertexInstanceIDs);
+	}
+
+	template <typename Alloc>
+ 	UE_DEPRECATED(6.0, "Use GetPolygonPerimeterVertexInstances or GetPolygonTriangulationVertexInstances as needed")
+	TArray<FVertexInstanceID, Alloc> GetPolygonVertexInstances(const FPolygonID PolygonID) const
+	{
+		TArray<FVertexInstanceID, Alloc> Result;
+		this->GetPolygonPerimeterVertexInstances(PolygonID, Result);
+		return Result;
+	}
+
+	UE_DEPRECATED(6.0, "Use GetPolygonPerimeterVertexInstances or GetPolygonTriangulationVertexInstances as needed")
+	TArray<FVertexInstanceID> GetPolygonVertexInstances(const FPolygonID PolygonID) const
+	{
+		TArray<FVertexInstanceID> Result;
+		this->GetPolygonPerimeterVertexInstances(PolygonID, Result);
+		return Result;
+	}
+
+	
+
+	/** Returns the number of unique vertices this polygon's triangulation has */
+	int32 GetNumPolygonTriangulationVertices(const FPolygonID PolygonID) const
+	{
+		TSet<FVertexID, DefaultKeyFuncs<FVertexID>, TInlineSetAllocator<8>> UniqueVertices;
+		for (FTriangleID TriangleID : GetPolygonTriangles(PolygonID))
+		{
+			for (FVertexID VertexID: GetTriangleVertices(TriangleID))
+			{
+				UniqueVertices.Add(VertexID);
+			}
+		}
+		return UniqueVertices.Num();
+	}
+	
+	/** Populates the passed array of VertexIDs with the unique vertices polygon's triangulation */
+	template <template <typename, typename...> class TContainer, typename... Args>
+	void GetPolygonTriangulationVertices(const FPolygonID PolygonID, TContainer<FVertexID, Args...>& OutVertexIDs) const
+	{
+		OutVertexIDs.Reset(GetMaxNumPolygonVertices(PolygonID));
+		for (FTriangleID TriangleID : GetPolygonTriangles(PolygonID))
+		{
+			for (FVertexID VertexID: GetTriangleVertices(TriangleID))
+			{
+				AddUnique(OutVertexIDs, VertexID);
+			}
+		}
+	}
+	
+	/** Returns the vertices which form the polygon's triangulation as an array templated on the given allocator */
+	template <typename Alloc>
+	TArray<FVertexID, Alloc> GetPolygonTriangulationVertices(const FPolygonID PolygonID) const
 	{
 		TArray<FVertexID, Alloc> Result;
-		this->GetPolygonVertices(PolygonID, Result);
+		this->GetPolygonTriangulationVertices(PolygonID, Result);
+		return Result;
+	}
+
+	/** Returns the vertices which form the polygon's triangulation */
+	TArray<FVertexID> GetPolygonTriangulationVertices(const FPolygonID PolygonID) const
+	{
+		TArray<FVertexID> Result;
+		this->GetPolygonTriangulationVertices(PolygonID, Result);
+		return Result;
+	}
+
+	/** Returns the number of vertices this polygon's perimeter has */
+	int32 GetNumPolygonPerimeterVertices(const FPolygonID PolygonID) const
+	{
+		TArrayView<const FTriangleID> Tris = PolygonToTriangles.Find<FTriangleID>(PolygonID);
+		if (Tris.Num() == 1)
+		{
+			return 3;
+		}
+		TSet<FVertexID, DefaultKeyFuncs<FVertexID>, TInlineSetAllocator<8>> Visited;
+		int32 NumVertices = 0;
+		FindPolygonPerimeter_Internal(Tris, [&NumVertices, &Visited, this](const FTriangleID /*InTriangleID*/, const FEdgeID InEdgeID, const int32 /*InCornerIndex*/)
+			{
+				TConstArrayView<FVertexID> EdgeVertexPair = EdgeVertices[InEdgeID.GetValue()];
+				for (int32 Index = 0; Index < 2; Index++)
+				{
+					if (!Visited.Contains(EdgeVertexPair[Index]))
+					{
+						NumVertices++;
+						Visited.Add(EdgeVertexPair[Index]);
+					}
+				}
+			});
+		return NumVertices;
+	}
+	
+	/** Populates the passed array of VertexIDs with vertices forming the perimeter of the given polygon.
+	 *  Takes a TArray, rather than a generic container, since the vertices returned are ordered along the
+	 *  polygon's boundary, rather than being unordered.
+	 */
+	template<typename Alloc>
+	void GetPolygonPerimeterVertices(const FPolygonID PolygonID, TArray<FVertexID, Alloc>& OutVertexIDs) const
+	{
+		OutVertexIDs.Reset(GetMaxNumPolygonVertices(PolygonID));
+		TArrayView<const FTriangleID> Tris = PolygonToTriangles.Find<FTriangleID>(PolygonID);
+		if (Tris.Num() == 1)
+		{
+			OutVertexIDs.Append(TriangleVertices[Tris[0]]);
+		}
+		else
+		{
+			FindPolygonPerimeter_Internal(Tris, [&OutVertexIDs, this](const FTriangleID InTriangleID, const FEdgeID /*InEdgeID*/, const int32 InCornerIndex)
+				{
+					OutVertexIDs.Add(TriangleVertices[InTriangleID.GetValue()][InCornerIndex]);
+				});
+		}
+	}
+
+	/** Returns the vertices which form the polygon as an array templated on the given allocator */
+	template <typename Alloc>
+	TArray<FVertexID, Alloc> GetPolygonPerimeterVertices(const FPolygonID PolygonID) const
+	{
+		TArray<FVertexID, Alloc> Result;
+		this->GetPolygonPerimeterVertices(PolygonID, Result);
 		return Result;
 	}
 
 	/** Returns the vertices which form the polygon perimeter */
-	TArray<FVertexID> GetPolygonVertices(const FPolygonID PolygonID) const
+	TArray<FVertexID> GetPolygonPerimeterVertices(const FPolygonID PolygonID) const
 	{
 		TArray<FVertexID> Result;
-		this->GetPolygonVertices(PolygonID, Result);
+		this->GetPolygonPerimeterVertices(PolygonID, Result);
 		return Result;
 	}
+	
+	template<typename Alloc>
+	UE_DEPRECATED(6.0, "Use GetPolygonPerimeterVertices or GetPolygonTriangulationVertices instead")
+	void GetPolygonVertices(const FPolygonID PolygonID, TArray<FVertexID, Alloc>& OutVertexIDs) const
+	{
+		GetPolygonPerimeterVertices(PolygonID, OutVertexIDs);
+	}
 
+	template <typename Alloc>
+	UE_DEPRECATED(6.0, "Use GetPolygonPerimeterVertices or GetPolygonTriangulationVertices instead")
+	TArray<FVertexID, Alloc> GetPolygonVertices(const FPolygonID PolygonID) const
+	{
+		return GetPolygonPerimeterVertices(PolygonID);
+	}
+
+	UE_DEPRECATED(6.0, "Use GetPolygonPerimeterVertices or GetPolygonTriangulationVertices instead")
+	TArray<FVertexID> GetPolygonVertices(const FPolygonID PolygonID) const
+	{
+		return GetPolygonPerimeterVertices(PolygonID);
+	}
+
+	/** Returns the number of internal vertices (aka Steiner points). Can be used to test if a polygon has any 
+	 *  internal vertices or is defined purely by perimeter points. */
+	int32 GetNumPolygonInternalVertices(const FPolygonID PolygonID) const
+	{
+		// For a polygons, as is allowed by this class (fully connected, no holes), the number of interior points is T - V + 2
+		// 
+		// Hence, at least three triangles are needed to have an interior point.
+		TArrayView<const FTriangleID> TriangleIDs = GetPolygonTriangles(PolygonID);
+		if (TriangleIDs.Num() < 3)
+		{
+			return 0;
+		}
+		
+		TSet<FVertexID, DefaultKeyFuncs<FVertexID>, TInlineSetAllocator<8>> UniqueVertexIDs;
+		for (const FTriangleID TriangleID: TriangleIDs)
+		{
+			UniqueVertexIDs.Append(GetTriangleVertices(TriangleID));
+		}
+		
+		return TriangleIDs.Num() - UniqueVertexIDs.Num() + 2;
+	}
+	
 	/** Populates the passed array with the edges which form the polygon perimeter */
 	template <typename Alloc>
 	void GetPolygonPerimeterEdges(const FPolygonID PolygonID, TArray<FEdgeID, Alloc>& OutEdgeIDs) const
 	{
-		OutEdgeIDs.SetNumUninitialized(GetNumPolygonVertices(PolygonID));
+		OutEdgeIDs.Reset(GetMaxNumPolygonVertices(PolygonID));
 		TArrayView<const FTriangleID> Tris = PolygonToTriangles.Find<FTriangleID>(PolygonID);
 		if (Tris.Num() == 1)
 		{
-			OutEdgeIDs = TriangleEdges[Tris[0]];
+			OutEdgeIDs.Append(TriangleEdges[Tris[0]]);
 		}
 		else
 		{
-			TArray<TTuple<int32, int32>, TInlineAllocator<8>> Result;
-			Result.SetNumUninitialized(Tris.Num() + 2);
-			FindPolygonPerimeter(Tris, Result);
-			for (int32 Index = 0; Index < Result.Num(); Index++)
-			{
-				FTriangleID TriangleID = Tris[Result[Index].Get<0>()];
-				int32 EdgeNumber = Result[Index].Get<1>();
-				OutEdgeIDs[Index] = TriangleEdges[TriangleID][EdgeNumber];
-			}
+			FindPolygonPerimeter_Internal(Tris, [&OutEdgeIDs](const FTriangleID, const FEdgeID InEdgeId, const int32) { OutEdgeIDs.Add(InEdgeId); });
 		}
 	}
 
@@ -1033,16 +1319,16 @@ public:
 
 	/** Populate the provided array with a list of edges which are internal to the polygon, i.e. those which separate
 	    constituent triangles. */
-	template <typename Alloc>
-	void GetPolygonInternalEdges(const FPolygonID PolygonID, TArray<FEdgeID, Alloc>& OutEdgeIDs) const
+	template <template <typename, typename...> class TContainer, typename... Args>
+	void GetPolygonInternalEdges(const FPolygonID PolygonID, TContainer<FEdgeID, Args...>& OutEdgeIDs) const
 	{
-		OutEdgeIDs.Reset(GetNumPolygonVertices(PolygonID) - 3);
-		if (GetNumPolygonVertices(PolygonID) > 3)
+		OutEdgeIDs.Reset();
+		OutEdgeIDs.Reserve(GetMaxNumPolygonVertices(PolygonID) - 3);
+		if (GetNumPolygonTriangles(PolygonID) > 1)
 		{
-			TArray<FVertexInstanceID> VertexInstanceIDs = GetPolygonVertexInstances(PolygonID);
-			for (const FVertexInstanceID& VertexInstanceID : VertexInstanceIDs)
+			for (const FTriangleID TriangleID: GetPolygonTriangles(PolygonID))
 			{
-				for (const FEdgeID& EdgeID : GetVertexConnectedEdgeIDs(GetVertexInstanceVertex(VertexInstanceID)))
+				for (FEdgeID EdgeID: TriangleEdges[TriangleID])
 				{
 					if (!OutEdgeIDs.Contains(EdgeID) && IsEdgeInternalToPolygon(EdgeID, PolygonID))
 					{
@@ -1073,9 +1359,11 @@ public:
 	/** Return the number of internal edges in this polygon */
 	int32 GetNumPolygonInternalEdges(const FPolygonID PolygonID) const
 	{
-		return PolygonToTriangles.Find(PolygonID).Num() - 1;
+		TSet<FEdgeID, DefaultKeyFuncs<FEdgeID>, TInlineSetAllocator<8>> InternalEdges;
+		GetPolygonInternalEdges(PolygonID, InternalEdges);
+		return InternalEdges.Num();
 	}
-
+	
 	/** Populates the passed array with adjacent polygons */
 	template <typename Alloc>
 	void GetPolygonAdjacentPolygons(const FPolygonID PolygonID, TArray<FPolygonID, Alloc>& OutPolygonIDs) const
@@ -1119,7 +1407,7 @@ public:
 	/** Return the vertex instance which corresponds to the given vertex on the given polygon, or INDEX_NONE */
 	FVertexInstanceID GetVertexInstanceForPolygonVertex(const FPolygonID PolygonID, const FVertexID VertexID) const
 	{
-		TArray<FVertexInstanceID> VertexInstanceIDs = GetPolygonVertexInstances(PolygonID);
+		TArray<FVertexInstanceID> VertexInstanceIDs = GetPolygonTriangulationVertexInstances(PolygonID);
 		const FVertexInstanceID* VertexInstanceIDPtr = VertexInstanceIDs.FindByPredicate(
 			[this, VertexID](const FVertexInstanceID VertexInstanceID) { return (GetVertexInstanceVertex(VertexInstanceID) == VertexID); });
 
@@ -1127,9 +1415,12 @@ public:
 	}
 
 	/** Set the vertex instance at the given index around the polygon to the new value */
+	UE_DEPRECATED(6.0, "Use ReplaceTriangleVertexInstance instead")
 	MESHDESCRIPTION_API void SetPolygonVertexInstance(const FPolygonID PolygonID, const int32 PerimeterIndex, const FVertexInstanceID VertexInstanceID);
+	
+	/** Replaces the given polygon with another with the perimieter defined by VertexInstanceIDs */
 	MESHDESCRIPTION_API void SetPolygonVertexInstances(const FPolygonID PolygonID, TArrayView<const FVertexInstanceID> VertexInstanceIDs);
-
+	
 	/** Sets the polygon group associated with a polygon */
 	void SetPolygonPolygonGroup(const FPolygonID PolygonID, const FPolygonGroupID PolygonGroupID)
 	{
@@ -1154,7 +1445,39 @@ public:
 	MESHDESCRIPTION_API void ReversePolygonFacing(const FPolygonID PolygonID);
 
 	/** Determines the vertex instances which form the perimeter of a polygon */
+	UE_DEPRECATED(6.0, "Use FindPolygonPerimeterFromTriangulation instead")
 	MESHDESCRIPTION_API void FindPolygonPerimeter(TArrayView<const FTriangleID> Triangles, TArrayView<TTuple<int32, int32>> Result) const;
+
+	template<typename TAllocator>
+	void FindPolygonPerimeterFromTriangulation(TArrayView<const FTriangleID> Triangles, TArray<TTuple<int32, int32>, TAllocator>& Result) const
+	{
+		Result.Reset((Triangles.Num() + 2) * 3);
+		
+		// Optimization for simple triangle
+		if (Triangles.Num() == 1)
+		{
+			// Return triangle index 0; edges 0, 1, 2
+			Result.Emplace(0, 0);
+			Result.Emplace(0, 1);
+			Result.Emplace(0, 2);
+			return;
+		}
+		TMap<FTriangleID, int32, TInlineSetAllocator<8>> TriangleIndexMap;
+		for (int32 Index = 0; Index < Triangles.Num(); ++Index)
+		{
+			TriangleIndexMap.Add(Triangles[Index], Index);
+		}
+
+		auto EdgeAdder = [&Result, &TriangleIndexMap](const FTriangleID InTriangleID, const FEdgeID /*InEdgeID*/, const int32 InTriangleCorner) -> void
+			{
+				Result.Emplace(TriangleIndexMap[InTriangleID], InTriangleCorner);
+			};
+	
+		FindPolygonPerimeter_Internal(Triangles, EdgeAdder);
+	}
+
+	
+	UE_DEPRECATED(6.0, "Use GetPolygonPerimeterEdges instead")
 	MESHDESCRIPTION_API void FindPolygonPerimeter(const FPolygonID PolygonID, TArrayView<FEdgeID> Edges) const;
 
 	/** Generates triangles and internal edges for the given polygon */
@@ -1226,6 +1549,15 @@ public:
 	/** Retriangulates the entire mesh */
 	MESHDESCRIPTION_API void TriangulateMesh();
 
+	/** Re-polygonizes the entire mesh using the given int32 triangle attribute. Each triangle sharing the same integer value from the attribute will be 
+	 *  greedily grouped together into a single polygon, such that this polygon has a single, contiguous perimeter. Any triangle(s) from that set,  
+	 *  that does not form a contiguous polygon, will be grouped off into its/their own polygon. Polygon group associations will also limit how 
+	 *  triangles are grouped together, with triangles belonging to distinct polygon groups forming their own polygon islands.
+	 *  
+	 *  If the attribute doesn't exist, then no polygonization takes place. Otherwise, all existing polygons and polygon attributes will be discarded.
+	 */
+	MESHDESCRIPTION_API void PolygonizeMesh(const FName InTrianglePolygonAssociationAttrName);
+	
 	/** Reverses the winding order of all polygons in the mesh */
 	MESHDESCRIPTION_API void ReverseAllPolygonFacing();
 
@@ -1236,21 +1568,25 @@ public:
 
 private:
 
-	MESHDESCRIPTION_API FPlane ComputePolygonPlane(TArrayView<const FVertexInstanceID> PerimeterVertexInstanceIDs) const;
-	MESHDESCRIPTION_API FVector ComputePolygonNormal(TArrayView<const FVertexInstanceID> PerimeterVertexInstanceIDs) const;
+	FPlane ComputePolygonPlane(TArrayView<const FVertexInstanceID> PerimeterVertexInstanceIDs) const;
+	FVector ComputePolygonNormal(TArrayView<const FVertexInstanceID> PerimeterVertexInstanceIDs) const;
 
-private:
-
-	MESHDESCRIPTION_API void Initialize();
-	MESHDESCRIPTION_API void InitializeIndexers();
-	MESHDESCRIPTION_API void Cache();
+	void Initialize();
+	void InitializeIndexers();
+	void Cache();
 
 	MESHDESCRIPTION_API void CreateVertexInstance_Internal(const FVertexInstanceID VertexInstanceID, const FVertexID VertexID);
 	MESHDESCRIPTION_API void CreateEdge_Internal(const FEdgeID EdgeID, const FVertexID VertexID0, const FVertexID VertexID1);
 	MESHDESCRIPTION_API void CreateTriangle_Internal(const FTriangleID TriangleID, const FPolygonGroupID PolygonGroupID, TArrayView<const FVertexInstanceID> VertexInstanceIDs, TArray<FEdgeID>* OutEdgeIDs);
 	MESHDESCRIPTION_API void CreatePolygon_Internal(const FPolygonID PolygonID, const FPolygonGroupID PolygonGroupID, TArrayView<const FVertexInstanceID> VertexInstanceIDs, TArray<FEdgeID>* OutEdgeIDs);
-	MESHDESCRIPTION_API void CreatePolygonTriangles(const FPolygonID PolygonID, TArrayView<const FVertexInstanceID> VertexInstanceIDs);
-	MESHDESCRIPTION_API void RemovePolygonTriangles(const FPolygonID PolygonID);
+	MESHDESCRIPTION_API void CreatePolygonFromTriangles_Internal(const FPolygonID PolygonID, const FPolygonGroupID PolygonGroupID, TArrayView<const FVertexInstanceID> VertexInstanceIDs, TArrayView<const FIntVector3> Triangulation, TArray<FTriangleID>* OutTriangleIDs, TArray<FEdgeID>* OutEdgeIDs);
+	MESHDESCRIPTION_API void SetPolygonTriangles_Internal(const FPolygonID PolygonID, const FPolygonGroupID PolygonGroupID, TArrayView<const FVertexInstanceID> VertexInstanceIDs, TArrayView<const FIntVector3> Triangulation, TArray<FTriangleID>* OutTriangleIDs, TArray<FEdgeID>* OutEdgeIDs);
+	void ComputePolygonTriangulation_Internal(TArrayView<const FVertexInstanceID> VertexInstanceIDs, TArrayView<FIntVector3> OutTriangulation);
+	MESHDESCRIPTION_API void FindPolygonPerimeter_Internal(TArrayView<const FTriangleID> Triangles, TFunctionRef<void(const FTriangleID, const FEdgeID, const int32 /* TriangleCorner */)> AppendEdgeResultFunc) const;
+
+	
+	void CreatePolygonTriangles(const FPolygonID PolygonID, TArrayView<const FVertexInstanceID> VertexInstanceIDs);
+	void RemovePolygonTriangles(const FPolygonID PolygonID);
 
 	template <template <typename...> class TContainer>
 	void DeleteVertexInstance_Internal(const FVertexInstanceID VertexInstanceID, TContainer<FVertexID>* InOutOrphanedVerticesPtr = nullptr);
@@ -1260,18 +1596,18 @@ private:
 	void DeleteTriangle_Internal(const FTriangleID TriangleID, TContainer<FEdgeID>* InOutOrphanedEdgesPtr = nullptr, TContainer<FVertexInstanceID>* InOutOrphanedVertexInstancesPtr = nullptr, TContainer<FPolygonGroupID>* InOutOrphanedPolygonGroupsPtr = nullptr);
 	template <template <typename...> class TContainer>
 	void DeletePolygon_Internal(const FPolygonID PolygonID, TContainer<FEdgeID>* InOutOrphanedEdgesPtr = nullptr, TContainer<FVertexInstanceID>* InOutOrphanedVertexInstancesPtr = nullptr, TContainer<FPolygonGroupID>* InOutOrphanedPolygonGroupsPtr = nullptr);
-
+	
 	/** Given a set of index remappings, fixes up references to element IDs */
-	MESHDESCRIPTION_API void FixUpElementIDs(const FElementIDRemappings& Remappings);
+	void FixUpElementIDs(const FElementIDRemappings& Remappings);
 
-	template <class T>
-	void AddUnique(TArray<T>& Container, const T& Item)
+	template <class T, class TAllocator>
+	static void AddUnique(TArray<T, TAllocator>& Container, const T& Item)
 	{
 		Container.AddUnique(Item);
 	}
 
-	template <class T>
-	void AddUnique(TSet<T>& Container, const T& Item)
+	template <class T, class TKeyFuncs, class TAllocator>
+	static void AddUnique(TSet<T, TKeyFuncs, TAllocator>& Container, const T& Item)
 	{
 		Container.Add(Item);
 	}
@@ -1323,6 +1659,36 @@ private:
 #if WITH_EDITORONLY_DATA
 
 /**
+ * Content-addressed identity for a committed mesh description, composed of the same ingredients
+ * as FMeshDescriptionBulkData::GetUnversionedIdString so identity semantics match the derived
+ * data keys that already consume the string form. Invalid (zero) when the bulk data is empty.
+ * Typed distinctly from a raw payload FIoHash so cache-key composition cannot confuse the two.
+ */
+struct FMeshDescriptionCacheId
+{
+	FIoHash Hash;
+
+	bool IsValid() const { return !Hash.IsZero(); }
+	FString ToString() const { return LexToString(Hash); }
+
+	friend bool operator==(const FMeshDescriptionCacheId& A, const FMeshDescriptionCacheId& B) { return A.Hash == B.Hash; }
+	friend bool operator!=(const FMeshDescriptionCacheId& A, const FMeshDescriptionCacheId& B) { return A.Hash != B.Hash; }
+};
+
+/**
+ * Everything required to store a committed mesh description payload outside the package and
+ * deserialize it later: the serialized bytes plus the archive versioning captured at
+ * SaveMeshDescription time (the payload is not self-describing).
+ */
+struct FMeshDescriptionCachePayload
+{
+	FCompressedBuffer Payload;
+	FPackageFileVersion UEVersion;
+	int32 LicenseeUEVersion = INDEX_NONE;
+	FCustomVersionContainer CustomVersions;
+};
+
+/**
  * Bulk data storage for FMeshDescription
  */
 struct FMeshDescriptionBulkData
@@ -1356,7 +1722,7 @@ public:
 	}
 
 	/** Return unique ID string for this bulk data that also includes current versioning info for
-	 *  FMeshDescription serialization. 
+	 *  FMeshDescription serialization.
 	 *  Use this for constructing IDs that are required for serializing the FMeshDescription
 	 *  bulk data to disk, such as storing FMeshDescription archives in a shared DDC storage.
 	 */
@@ -1364,6 +1730,17 @@ public:
 	{
 		return GetIdStringFromVersionList(FMeshDescription::GetSerializationFormatVersions());
 	}
+
+	/** Typed equivalent of GetUnversionedIdString for derived data cache key composition.
+	 *  Hashes exactly the same ingredients, so the two identities must stay in lockstep.
+	 */
+	MESHDESCRIPTION_API FMeshDescriptionCacheId GetUnversionedCacheId() const;
+
+	/** Fetches the committed payload together with the versioning captured at SaveMeshDescription
+	 *  time, as required to deserialize it without this bulk data. May read the payload from
+	 *  disk or virtualized storage if it is not resident. Returns false when there is no payload.
+	 */
+	MESHDESCRIPTION_API bool TryGetCachePayload(FMeshDescriptionCachePayload& OutPayload) const;
 
 	UE_DEPRECATED(5.8, "Use GetVersionedIdString or GetUnversionedIdString instead, depending on requirements")
 	FString GetIdString() const
@@ -1395,7 +1772,7 @@ private:
 	
 #if WITH_EDITOR
 	/** Protects simultaneous access to BulkData */
-	FRWLock       BulkDataLock;
+	mutable FRWLock BulkDataLock;
 #endif
 	/** Internally store bulk data as bytes */
 	UE::Serialization::FEditorBulkData BulkData;

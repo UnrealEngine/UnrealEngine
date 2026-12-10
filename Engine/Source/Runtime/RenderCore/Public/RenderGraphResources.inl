@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -125,7 +126,7 @@ inline FRDGTextureDesc Translate(const FPooledRenderTargetDesc& InDesc)
 	//OutDesc.Flags |= ETextureCreateFlags::ForceIntoNonStreamingMemoryTracking;
 	OutDesc.FastVRAMPercentage = InDesc.FastVRAMPercentage;
 	OutDesc.AliasableFormats = InDesc.AliasableFormats;
-	check(OutDesc.IsValid());
+	FRHITextureDesc::CheckValidity(OutDesc, InDesc.DebugName ? InDesc.DebugName : TEXT(""));
 
 	return OutDesc;
 }

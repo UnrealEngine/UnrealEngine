@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -7,9 +8,11 @@
 #include "Logging/LogCategory.h"
 #include "Logging/LogMacros.h"
 #include "Logging/LogVerbosity.h"
+#include "Logging/StructuredLogFormatStringSan.h"
 #include "Misc/OptionalFwd.h"
 #include "Serialization/CompactBinary.h"
 #include "Serialization/CompactBinaryWriter.h"
+#include "String/StringLiteral.h"
 #include "Templates/IsArrayOrRefOfType.h"
 #include "Templates/Models.h"
 #include "Templates/Requires.h"
@@ -44,7 +47,7 @@ template <typename FuncType> class TFunctionRef;
  * @param Fields[0-16]   Zero to sixteen fields or field values.
  */
 #define UE_LOGFMT(CategoryName, Verbosity, Format, ...) UE_PRIVATE_LOGFMT_CALL(UE_LOGFMT_EX, (CategoryName, Verbosity, Format UE_PRIVATE_LOGFMT_FIELDS(__VA_ARGS__)))
- 
+
  /** Conditional UE_LOGFMT. */
 #define UE_CLOGFMT(Condition, CategoryName, Verbosity, Format, ...) UE_PRIVATE_LOGFMT_CALL(UE_CLOGFMT_EX, (Condition, CategoryName, Verbosity, Format UE_PRIVATE_LOGFMT_FIELDS(__VA_ARGS__)))
 
@@ -140,7 +143,7 @@ template <typename FuncType> class TFunctionRef;
  * UE_LOG_CONTEXT("Count", 123.0);
  * UE_LOG_CONTEXT("Asset", FAssetLog(AssetPath));
  */
-#define UE_LOG_CONTEXT(NameLiteral, ...) ::UE::Logging::Private::FLogContext ANONYMOUS_VARIABLE(LogContext_)(::UE::Logging::Private::CheckFieldName(NameLiteral).Name, ##__VA_ARGS__)
+#define UE_LOG_CONTEXT(NameLiteral, ...) ::UE::Logging::Private::FLogContext ANONYMOUS_VARIABLE(LogContext_)(::UE::Logging::Private::TLogFieldName<::UE::TStringLiteral{NameLiteral}>().Name, ##__VA_ARGS__)
 
 #else // #if !NO_LOGGING
 
@@ -193,15 +196,15 @@ public:
 	const FLogTime& GetTime() const { return Time; }
 	void SetTime(const FLogTime& InTime) { Time = InTime; }
 
-	/** The format string that serves as the message for the log record. Example: TEXT("FieldName is {FieldName}") */
-	UE_DEPRECATED(5.8, "Use GetUtf8Format.")
-	const TCHAR* GetFormat() const { return Format; }
-	UE_DEPRECATED(5.8, "Use SetUtf8Format.")
-	void SetFormat(const TCHAR* InFormat) { Format = InFormat; }
+	/** The format string that serves as the message for the log record. Example: UTF8TEXT("FieldName is {FieldName}") */
+	const UTF8CHAR* GetFormat() const { return Format; }
+	void SetFormat(const UTF8CHAR* InFormat) { Format = InFormat; }
 
 	/** The format string that serves as the message for the log record. Example: UTF8TEXT("FieldName is {FieldName}") */
-	const UTF8CHAR* GetUtf8Format() const { return Utf8Format; }
-	void SetUtf8Format(const UTF8CHAR* InFormat) { Utf8Format = InFormat; }
+	UE_DEPRECATED(5.9, "Use GetFormat().")
+	const UTF8CHAR* GetUtf8Format() const { return Format; }
+	UE_DEPRECATED(5.9, "Use SetFormat().")
+	void SetUtf8Format(const UTF8CHAR* InFormat) { Format = InFormat; }
 
 	/** The optional template for the format string. */
 	const FLogTemplate* GetTemplate() const { return Template; }
@@ -247,8 +250,7 @@ public:
 	UE_API void ConvertToCommonLog(FUtf8StringBuilderBase& OutFormat, FCbWriter& OutFields) const;
 
 private:
-	const TCHAR* Format = nullptr;
-	const UTF8CHAR* Utf8Format = nullptr;
+	const UTF8CHAR* Format = nullptr;
 	const ANSICHAR* File = nullptr;
 	int32 Line = 0;
 	FName Category;
@@ -424,36 +426,28 @@ struct FLogField
 
 #if !NO_LOGGING
 UE_API void LogWithNoFields(const FLogCategoryBase& Category, const FStaticLogRecord& Log);
-UE_API void LogWithFieldArray(const FLogCategoryBase& Category, const FStaticLogRecord& Log, const FLogField* Fields, int32 FieldCount);
+AUTORTFM_OPEN UE_API void LogWithFieldArray(const FLogCategoryBase& Category, const FStaticLogRecord& Log, const FLogField* Fields, int32 FieldCount);
 UE_API void LogWithNoFields(const FLogCategoryBase& Category, const FStaticLocalizedLogRecord& Log);
-UE_API void LogWithFieldArray(const FLogCategoryBase& Category, const FStaticLocalizedLogRecord& Log, const FLogField* Fields, int32 FieldCount);
+AUTORTFM_OPEN UE_API void LogWithFieldArray(const FLogCategoryBase& Category, const FStaticLocalizedLogRecord& Log, const FLogField* Fields, int32 FieldCount);
 #endif
 
 [[noreturn]] UE_API void FatalLogWithNoFields(const FLogCategoryBase& Category, const FStaticLogRecord& Log);
-[[noreturn]] UE_API void FatalLogWithFieldArray(const FLogCategoryBase& Category, const FStaticLogRecord& Log, const FLogField* Fields, int32 FieldCount);
+AUTORTFM_OPEN [[noreturn]] UE_API void FatalLogWithFieldArray(const FLogCategoryBase& Category, const FStaticLogRecord& Log, const FLogField* Fields, int32 FieldCount);
 [[noreturn]] UE_API void FatalLogWithNoFields(const FLogCategoryBase& Category, const FStaticLocalizedLogRecord& Log);
-[[noreturn]] UE_API void FatalLogWithFieldArray(const FLogCategoryBase& Category, const FStaticLocalizedLogRecord& Log, const FLogField* Fields, int32 FieldCount);
+AUTORTFM_OPEN [[noreturn]] UE_API void FatalLogWithFieldArray(const FLogCategoryBase& Category, const FStaticLocalizedLogRecord& Log, const FLogField* Fields, int32 FieldCount);
 
 /** Wrapper to identify field names interleaved with field values. */
-template <typename NameType>
+template <TStringLiteral Literal>
 struct TLogFieldName
 {
-	NameType Name;
+	const ANSICHAR* Name = Literal.Data;
 };
-
-/** Verify that the name is likely a string literal and forward it on. */
-template <typename NameType>
-inline constexpr TLogFieldName<NameType> CheckFieldName(NameType&& Name)
-{
-	static_assert(TIsArrayOrRefOfType<NameType, ANSICHAR>::Value, "Name must be an ANSICHAR string literal.");
-	return {(NameType&&)Name};
-}
 
 /** Create log fields from values optionally preceded by names. */
 struct FLogFieldCreator
 {
 	template <typename T> inline constexpr static int32 ValueCount = 1;
-	template <typename T> inline constexpr static int32 ValueCount<TLogFieldName<T>> = 0;
+	template <TStringLiteral Literal> inline constexpr static int32 ValueCount<TLogFieldName<Literal>> = 0;
 
 	template <typename... FieldArgTypes>
 	inline constexpr static int32 GetCount()
@@ -472,8 +466,8 @@ struct FLogFieldCreator
 		Create(Fields + 1, (FieldArgTypes&&)FieldArgs...);
 	}
 
-	template <typename NameType, typename ValueType, typename... FieldArgTypes>
-	inline static void Create(FLogField* Fields, TLogFieldName<NameType> Name, const ValueType& Value, FieldArgTypes&&... FieldArgs)
+	template <TStringLiteral Literal, typename ValueType, typename... FieldArgTypes>
+	inline static void Create(FLogField* Fields, TLogFieldName<Literal> Name, const ValueType& Value, FieldArgTypes&&... FieldArgs)
 	{
 		new(Fields) FLogField{Name.Name, &Value, FLogField::Write<ValueType>};
 		Create(Fields + 1, (FieldArgTypes&&)FieldArgs...);
@@ -545,6 +539,7 @@ struct FLogContext
 
 // Compatibility function for FDebug::LogFormattedMessageWithCallstack to log a single line without checking log channel verbosity, accepting channel by name
 // This exists to be able to emit those lines as structured logs inheriting the log context fields
+AUTORTFM_OPEN
 void LogDebugMessageLine(const ANSICHAR* File, int32 Line, const FName& InLogName, ELogVerbosity::Type Verbosity, const TCHAR* Message, const TCHAR* Prefix = TEXT(""));
 } // UE::Logging::Private
 
@@ -557,6 +552,7 @@ void LogDebugMessageLine(const ANSICHAR* File, int32 Line, const FName& InLogNam
 #define UE_PRIVATE_LOGFMT(Condition, CategoryName, Verbosity, Format, ...) \
 	do \
 	{ \
+		UE_PRIVATE_LOGFMT_SAN_VALIDATE(UTF8TEXT(Format), ::UE::Logging::Private::FmtSan::EFormatType::Standard, ##__VA_ARGS__); \
 		if constexpr ((::ELogVerbosity::Verbosity & ::ELogVerbosity::VerbosityMask) == ::ELogVerbosity::Fatal || \
 			((::ELogVerbosity::Verbosity & ::ELogVerbosity::VerbosityMask) <= ::ELogVerbosity::COMPILED_IN_MINIMUM_VERBOSITY && \
 			 (::ELogVerbosity::Verbosity & ::ELogVerbosity::VerbosityMask) <= UE_PRIVATE_LOG_CATEGORY(CategoryName).CompileTimeVerbosity)) \
@@ -571,6 +567,7 @@ void LogDebugMessageLine(const ANSICHAR* File, int32 Line, const FName& InLogNam
 #define UE_PRIVATE_LOGFMT_LOC(Condition, CategoryName, Verbosity, Namespace, Key, Format, ...) \
 	do \
 	{ \
+		UE_PRIVATE_LOGFMT_SAN_VALIDATE(UTF8TEXT(Format), ::UE::Logging::Private::FmtSan::EFormatType::Localized, ##__VA_ARGS__); \
 		if constexpr ((::ELogVerbosity::Verbosity & ::ELogVerbosity::VerbosityMask) == ::ELogVerbosity::Fatal || \
 			((::ELogVerbosity::Verbosity & ::ELogVerbosity::VerbosityMask) <= ::ELogVerbosity::COMPILED_IN_MINIMUM_VERBOSITY && \
 			 (::ELogVerbosity::Verbosity & ::ELogVerbosity::VerbosityMask) <= UE_PRIVATE_LOG_CATEGORY(CategoryName).CompileTimeVerbosity)) \
@@ -603,11 +600,11 @@ void LogDebugMessageLine(const ANSICHAR* File, int32 Line, const FName& InLogNam
 #define UE_PRIVATE_LOGFMT_AGGREGATE(...) {__VA_ARGS__}
 
 // This macro expands a field from either `(Name, Value)` or `Value`
-// A `(Name, Value)` field is converted to `CheckFieldName(Name), Value`
+// A `(Name, Value)` field is converted to `TLogFieldName(Name), Value`
 // A `Value` field is passed through as `Value`
 #define UE_PRIVATE_LOGFMT_FIELD(Field) UE_PRIVATE_LOGFMT_FIELD_EXPAND(UE_PRIVATE_LOGFMT_NAMED_FIELD Field)
 // This macro is only called when the field was parenthesized.
-#define UE_PRIVATE_LOGFMT_NAMED_FIELD(Name, ...) UE_PRIVATE_LOGFMT_NAMED_FIELD ::UE::Logging::Private::CheckFieldName(Name), __VA_ARGS__
+#define UE_PRIVATE_LOGFMT_NAMED_FIELD(Name, ...) UE_PRIVATE_LOGFMT_NAMED_FIELD ::UE::Logging::Private::TLogFieldName<::UE::TStringLiteral{Name}>(), __VA_ARGS__
 // The next three macros remove UE_PRIVATE_LOGFMT_NAMED_FIELD from the expanded expression.
 #define UE_PRIVATE_LOGFMT_FIELD_EXPAND(...) UE_PRIVATE_LOGFMT_FIELD_EXPAND_INNER(__VA_ARGS__)
 #define UE_PRIVATE_LOGFMT_FIELD_EXPAND_INNER(...) UE_PRIVATE_LOGFMT_STRIP_ ## __VA_ARGS__

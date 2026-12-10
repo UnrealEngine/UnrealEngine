@@ -1,11 +1,13 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
 #include "CoreMinimal.h"
-#include "UAF/AnimNodeCore/UAFAnimNodeDataEx.h"
+#include "UAF/AnimNodeCore/UAFAnimNodeDescEx.h"
 #include "BindableValue/UAFBindableTypes.h"
-#include "UAF/AnimNodes/UAFBlendStack.h"
+#include "Templates/NonNullPointer.h"
+#include "UAF/AnimNodes/UAFBlendStackNode.h"
 
 #include "UAFBlendByBoolNode.generated.h"
 
@@ -13,18 +15,9 @@
 
 namespace UE::UAF
 {
-	UENUM()
-	enum class EBlendByBoolEvaluationFrequency // todo, since this is a common pattern this enum should probably be shared
-	{
-		// Create a Node Instance of the appropriate child at creation time
-		OnCreate,
-		// Check the input bool every frame, and when its value changes, transition to the appropriate child node
-		OnUpdate
-	};
-
 	// BlendByBool Anim Node selects between two child nodes based on a bool
 	USTRUCT(DisplayName = "Blend By Bool")
-	struct FUAFBlendByBoolNodeData : public FUAFAnimNodeData
+	struct FUAFBlendByBoolNodeDesc : public FUAFAnimNodeDesc
 	{
 		GENERATED_BODY()
 
@@ -32,36 +25,43 @@ namespace UE::UAF
 		 * Bool value used to select between TrueNode and FalseNode.
 		 * Bind to a UAF bool variable at runtime by setting the Binding field.
 		 */
-		UPROPERTY(EditAnywhere, Category = "NodeData")
+		UPROPERTY(EditAnywhere, Meta=(ShowOnNode), Category = Properties)
 		FBindableBool BoolValue;
 
 		// Evaluation Frequency: should we select the appropriate child once at creation time, or every frame.
-		UPROPERTY(EditAnywhere, Category = "NodeData")
-		EBlendByBoolEvaluationFrequency EvaluationFrequency = EBlendByBoolEvaluationFrequency::OnUpdate;
+		UPROPERTY(EditAnywhere, Category = Properties)
+		EBlendStackEvaluationFrequency EvaluationFrequency = EBlendStackEvaluationFrequency::OnUpdate;
 
 		// Child Node to instantiate if input bool is true
-		UPROPERTY(EditAnywhere, Category = "NodeData")
-		FUAFAnimNodeDataEx TrueNode;
+		UPROPERTY(EditAnywhere, Category = Properties)
+		FUAFAnimNodeDescEx TrueNode;
 
 		// Child Node to instantiate if input bool is false
-		UPROPERTY(EditAnywhere, Category = "NodeData")
-		FUAFAnimNodeDataEx FalseNode;
+		UPROPERTY(EditAnywhere, Category = Properties)
+		FUAFAnimNodeDescEx FalseNode;
 
-		// Transition and blend data for transitioning between child nodes
-		UPROPERTY(EditAnywhere, Category = "NodeData")
-		TInstancedStruct<FUAFTransitionNodeData> Transition;
+		// Transition and blend description for transitioning between child nodes
+		UPROPERTY(EditAnywhere, NoClear, Category = Properties)
+		TInstancedStruct<FUAFTransitionDesc> Transition = MakeDefaultTransitionDesc();
 
-		// FUAFAnimNodeData impl
+		// FUAFAnimNodeDesc impl
 		UE_API virtual FUAFAnimNodePtr CreateInstance(FUAFAnimGraphUpdateContext& Context) const override;
 	};
 
 	// BlendByBool Instance
-	struct FUAFBlendByBoolNode : public FUAFBlendStack
+	struct FUAFBlendByBoolNode : public FUAFBlendStackNode
 	{
-		UE_API explicit FUAFBlendByBoolNode(FUAFAnimGraphUpdateContext& Context, const FUAFBlendByBoolNodeData* InData);
+		// Its own id, or it would inherit FUAFBlendStackNode's and a snapshot could not tell the two apart
+		UAF_DECLARE_ANIMNODE(FUAFBlendByBoolNode)
+
+		explicit FUAFBlendByBoolNode(EForceInit) : FUAFBlendStackNode(ForceInit) {}
+		UE_API explicit FUAFBlendByBoolNode(FUAFAnimGraphUpdateContext& Context, const FUAFBlendByBoolNodeDesc& InDesc);
 
 		// FUAFAnimNode impl
-		UE_API virtual void PreUpdate(FUAFAnimGraphUpdateContext& GraphContext) override;
+		UE_API virtual void NetSerialize(FUAFNetArchive& NetAr) override;
+		UE_API virtual void NetCollectDescriptors(FUAFNetArchive& NetAr) const override;
+		UE_API virtual void PostNetSerialize(FUAFAnimGraphUpdateContext& Context) override;
+		UE_API virtual void PreUpdate(FUAFAnimGraphUpdateContext& Context) override;
 		
 	#if UAF_TRACE_ENABLED
 		UE_API virtual FString GetDebugName() const override;
@@ -69,7 +69,9 @@ namespace UE::UAF
     #endif
 
 	private:
-		const FUAFBlendByBoolNodeData* Data = nullptr;
+		// A pointer rather than a reference so the EForceInit constructor can leave it uninitialized; a snapshot
+		// restores it through the desc table (FUAFNetArchive::SerializeDescriptor)
+		TNonNullPtr<const FUAFBlendByBoolNodeDesc> Desc { EDefaultConstructNonNullPtr::UnsafeDoNotUse };
 		bool bCurrentValue = false;
 	};
 }

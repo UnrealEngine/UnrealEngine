@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Unix/UnixPlatformCrashContext.h"
 #include "Containers/StringConv.h"
@@ -620,36 +621,6 @@ namespace UnixCrashReporterTracker
 		FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateStatic(&UnixCrashReporterTracker::Tick), 1.f);
 	}
 
-	/**
-	 * Waits for the proc with timeout (busy loop, workaround for platform abstraction layer not exposing this)
-	 *
-	 * @param Proc proc handle to wait for
-	 * @param TimeoutInSec timeout in seconds
-	 * @param SleepIntervalInSec sleep interval (the smaller the more CPU we will eat, but the faster we will detect the program exiting)
-	 *
-	 * @return true if exited cleanly, false if timeout has expired
-	 */
-	bool WaitForProcWithTimeout(FProcHandle Proc, const double TimeoutInSec, const double SleepIntervalInSec)
-	{
-		double StartSeconds = FPlatformTime::Seconds();
-		for (;;)
-		{
-			if (!FPlatformProcess::IsProcRunning(Proc))
-			{
-				break;
-			}
-
-			if (FPlatformTime::Seconds() - StartSeconds > TimeoutInSec)
-			{
-				return false;
-			}
-
-			FPlatformProcess::Sleep(static_cast<float>(SleepIntervalInSec));
-		};
-
-		return true;
-	}
-
 	void RemoveValidCrashReportTickerForChildProcess()
 	{
 		for (uint32 ProcessNumber = 0; ProcessNumber < UnixCrashReporterTracker::MaxProcessSlots; ++ProcessNumber)
@@ -1050,7 +1021,7 @@ void FUnixCrashContext::GenerateCrashInfoAndLaunchReporter() const
 				const double kCrashTimeOut = 8 * 60.0;
 
 				const double kCrashSleepInterval = 1.0;
-				if (!UnixCrashReporterTracker::WaitForProcWithTimeout(RunningProc, kCrashTimeOut, kCrashSleepInterval))
+				if (!FPlatformProcess::WaitForProcWithTimeout(RunningProc, kCrashTimeOut, kCrashSleepInterval))
 				{
 					FPlatformProcess::TerminateProc(RunningProc);
 				}

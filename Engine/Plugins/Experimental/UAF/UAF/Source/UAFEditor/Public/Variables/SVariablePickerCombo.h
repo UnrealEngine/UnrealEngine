@@ -1,4 +1,5 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -7,6 +8,8 @@
 #include "EdGraph/EdGraphPin.h"
 #include "Param/ParamType.h"
 #include "Variables/AnimNextSoftVariableReference.h"
+
+#define UE_API UAFEDITOR_API
 
 struct FAnimNextParamInstanceIdentifier;
 
@@ -25,7 +28,7 @@ using FOnGetVariableReference = TDelegate<FAnimNextSoftVariableReference()>;
 /** Retrieves the variable type to display */
 using FOnGetVariableType = TDelegate<FAnimNextParamType()>;
 
-class UAFEDITOR_API SVariablePickerCombo : public SCompoundWidget
+class SVariablePickerCombo : public SCompoundWidget
 {
 public:
 	SLATE_BEGIN_ARGS(SVariablePickerCombo) {}
@@ -47,10 +50,10 @@ public:
 
 	SLATE_END_ARGS()
 
-	void Construct(const FArguments& InArgs);
+	UE_API void Construct(const FArguments& InArgs);
 
 private:
-	void RequestRefresh();
+	UE_API void RequestRefresh();
 
 	// Retrieves the variable reference to display
 	FOnGetVariableReference OnGetVariableReferenceDelegate;
@@ -97,3 +100,5 @@ private:
 };
 
 }
+
+#undef UE_API

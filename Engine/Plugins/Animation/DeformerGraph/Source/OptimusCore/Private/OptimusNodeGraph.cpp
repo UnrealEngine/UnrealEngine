@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "OptimusNodeGraph.h"
 
@@ -257,6 +258,17 @@ IOptimusPathResolver* UOptimusNodeGraph::GetPathResolver() const
 }
 
 
+bool UOptimusNodeGraph::SetNewNodeGraphPosition(UOptimusNode* InNode, const FVector2D& InPosition)
+{
+	if (!InNode)
+	{
+		return false;
+	}
+	InNode->SetGraphPositionDirect(InPosition);
+	return !InPosition.ContainsNaN();
+}
+
+
 UOptimusNode* UOptimusNodeGraph::AddNodeInternal(
 	const TSubclassOf<UOptimusNode> InNodeClass,
 	const FVector2D& InPosition,
@@ -272,7 +284,7 @@ UOptimusNode* UOptimusNodeGraph::AddNodeInternal(
 			{
 				InNodeConfigFunc(InNode);
 			}
-			return InNode->SetGraphPositionDirect(InPosition); 
+			return SetNewNodeGraphPosition(InNode, InPosition);
 		});
 	if (!GetActionStack()->RunAction(AddNodeAction))
 	{
@@ -296,7 +308,7 @@ TArray<UOptimusNode*> UOptimusNodeGraph::AddNodePairInternal(const TSubclassOf<U
 			{
 				InFirstNodeConfigFunc(InNode);
 			}
-			return InNode->SetGraphPositionDirect(InPosition); 
+			return SetNewNodeGraphPosition(InNode, InPosition);
 		});
 
 	Action->AddSubAction(AddFirstNodeAction);
@@ -310,7 +322,7 @@ TArray<UOptimusNode*> UOptimusNodeGraph::AddNodePairInternal(const TSubclassOf<U
 				{
 					InSecondNodeConfigFunc(InNode);
 				}
-				return InNode->SetGraphPositionDirect(InPosition + FVector2D(100, 0)); 
+				return SetNewNodeGraphPosition(InNode, InPosition + FVector2D(100, 0));
 			});
 
 	Action->AddSubAction(AddSecondNodeAction);
@@ -469,7 +481,7 @@ bool UOptimusNodeGraph::DuplicateSubGraph(
 			{
 				UOptimusNode_GraphTerminal* EntryNode = Cast<UOptimusNode_GraphTerminal>(InNode); 
 				EntryNode->TerminalType = EOptimusTerminalType::Entry;
-				return EntryNode->SetGraphPositionDirect(EntryNodePosition);
+				return SetNewNodeGraphPosition(EntryNode, EntryNodePosition);
 			});
 
 		InActionStack->RunAction<FOptimusNodeGraphAction_AddNode>(
@@ -478,7 +490,7 @@ bool UOptimusNodeGraph::DuplicateSubGraph(
 			{
 				UOptimusNode_GraphTerminal* ReturnNode = Cast<UOptimusNode_GraphTerminal>(InNode); 
 				ReturnNode->TerminalType = EOptimusTerminalType::Return;
-				return ReturnNode->SetGraphPositionDirect(ReturnNodePosition);
+				return SetNewNodeGraphPosition(ReturnNode, ReturnNodePosition);
 			});
 
 		for (UOptimusNodeSubGraph* SubGraphToDuplicate : SubGraphsToDuplicate)
@@ -521,6 +533,18 @@ UOptimusNode* UOptimusNodeGraph::AddNode(
 	const FVector2D& InPosition
 	)
 {
+	if (!InNodeClass)
+	{
+		UE_LOGF(LogOptimusCore, Error, "Cannot add a node with a null node class.");
+		return nullptr;
+	}
+
+	if (InNodeClass->HasAnyClassFlags(CLASS_Abstract))
+	{
+		UE_LOG(LogOptimusCore, Error, TEXT("Cannot add a node of abstract class '%s'."), *InNodeClass->GetName());
+		return nullptr;
+	}
+
 	return AddNodeInternal(InNodeClass, InPosition, /*InNodeConfigFunc*/{});
 }
 
@@ -530,6 +554,12 @@ UOptimusNode* UOptimusNodeGraph::AddValueNode(
 	const FVector2D& InPosition
 	)
 {
+	if (!InDataTypeRef.IsValid())
+	{
+		UE_LOG(LogOptimusCore, Error, TEXT("Cannot add a value node with an invalid data type '%s'."), *InDataTypeRef.TypeName.ToString());
+		return nullptr;
+	}
+
 	UClass *ValueNodeClass = UOptimusNode_ConstantValueGeneratorClass::GetClassForType(GetPackage(), InDataTypeRef);
 	return AddNodeInternal(ValueNodeClass, InPosition, /*InNodeConfigFunc*/{});
 }
@@ -540,6 +570,12 @@ UOptimusNode* UOptimusNodeGraph::AddDataInterfaceNode(
 	const FVector2D& InPosition
 	)
 {
+	if (!InDataInterfaceClass)
+	{
+		UE_LOGF(LogOptimusCore, Error, "Cannot add a data interface node with a null data interface class.");
+		return nullptr;
+	}
+
 	return AddNodeInternal(UOptimusNode_DataInterface::StaticClass(), InPosition,
 		[InDataInterfaceClass](UOptimusNode *InNode)
 		{
@@ -557,7 +593,7 @@ TArray<UOptimusNode*> UOptimusNodeGraph::AddLoopTerminalNodes(const FVector2D& I
 		[InPosition](UOptimusNode *InNode) {
 			UOptimusNode_LoopTerminal* Node = CastChecked<UOptimusNode_LoopTerminal>(InNode);
 			Node->TerminalType = EOptimusTerminalType::Entry;
-			return InNode->SetGraphPositionDirect(InPosition); 
+			return SetNewNodeGraphPosition(InNode, InPosition);
 		});
 
 	TWeakPtr<FOptimusNodeGraphAction_AddNode> WeakAddEntryNodeAction =
@@ -570,7 +606,7 @@ TArray<UOptimusNode*> UOptimusNodeGraph::AddLoopTerminalNodes(const FVector2D& I
 		[InPosition](UOptimusNode *InNode) {
 			UOptimusNode_LoopTerminal* Return = CastChecked<UOptimusNode_LoopTerminal>(InNode);
 			Return->TerminalType = EOptimusTerminalType::Return;
-			return InNode->SetGraphPositionDirect(InPosition + FVector2d(300, 0)); 
+			return SetNewNodeGraphPosition(InNode, InPosition + FVector2d(300, 0));
 		});
 
 	TWeakPtr<FOptimusNodeGraphAction_AddNode> WeakAddReturnNodeAction =
@@ -616,6 +652,12 @@ UOptimusNode* UOptimusNodeGraph::AddCommentNode(const FVector2D& InPosition, con
 
 UOptimusNode* UOptimusNodeGraph::AddFunctionReferenceNode(UOptimusFunctionNodeGraph* InFunctionGraph, const FVector2D& InPosition)
 {
+	if (!InFunctionGraph)
+	{
+		UE_LOGF(LogOptimusCore, Error, "Cannot add a function reference node with a null function graph.");
+		return nullptr;
+	}
+
 	return AddNodeInternal(UOptimusNode_FunctionReference::StaticClass(), InPosition,
 	[InFunctionGraph](UOptimusNode *InNode)
 	{
@@ -624,11 +666,69 @@ UOptimusNode* UOptimusNodeGraph::AddFunctionReferenceNode(UOptimusFunctionNodeGr
 	});
 }
 
-UOptimusNode* UOptimusNodeGraph::AddResourceNode(
-	UOptimusResourceDescription* InResourceDesc,
-	const FVector2D& InPosition
-)
+UOptimusNode* UOptimusNodeGraph::AddSubGraphReferenceNode(const FVector2D& InPosition)
 {
+	const FName SubGraphName = Optimus::GetUniqueNameForScope(this, DefaultSubGraphName);
+	const FName SubGraphNodeName = Optimus::GetUniqueNameForScope(this, DefaultSubGraphRefNodeName);
+	const FString SubGraphPath = ConstructSubGraphPath(SubGraphName.ToString());
+
+	TWeakPtr<FOptimusNodeGraphAction_AddNode> WeakAddNodeAction;
+	{
+		FOptimusActionScope ActionScope(*GetActionStack(), TEXT("Add Sub-graph"));
+
+		GetActionStack()->RunAction<FOptimusNodeGraphAction_AddGraph>(GetCollectionPath(), EOptimusNodeGraphType::SubGraph, SubGraphName, INDEX_NONE);
+		AddTerminalNodes(GetActionStack(), SubGraphPath, FVector2D(-400.0, 0.0), FVector2D(400.0, 0.0));
+
+		// Wrapped so that the node can be retrieved once the scope has run the actions.
+		FOptimusCompoundAction* AddNodeWrapperAction = new FOptimusCompoundAction;
+		WeakAddNodeAction = AddNodeWrapperAction->AddSubAction<FOptimusNodeGraphAction_AddNode>(
+			GetCollectionPath(), UOptimusNode_SubGraphReference::StaticClass(), SubGraphNodeName,
+			[InPosition, SubGraphName](UOptimusNode* InNode)
+			{
+				CastChecked<UOptimusNode_SubGraphReference>(InNode)->InitializeSerializedSubGraphName(SubGraphName);
+				return SetNewNodeGraphPosition(InNode, InPosition);
+			});
+		GetActionStack()->RunAction(AddNodeWrapperAction);
+	}
+
+	const TSharedPtr<FOptimusNodeGraphAction_AddNode> AddNodeAction = WeakAddNodeAction.Pin();
+	return AddNodeAction ? AddNodeAction->GetNode(GetActionStack()->GetGraphCollectionRoot()) : nullptr;
+}
+
+
+void UOptimusNodeGraph::AddTerminalNodes(
+	UOptimusActionStack* InActionStack,
+	const FString& InGraphPath,
+	const FVector2D& InEntryPosition,
+	const FVector2D& InReturnPosition
+	)
+{
+	InActionStack->RunAction<FOptimusNodeGraphAction_AddNode>(
+		InGraphPath, UOptimusNode_GraphTerminal::StaticClass(), UOptimusNode_GraphTerminal::EntryNodeName,
+		[InEntryPosition](UOptimusNode* InNode)
+		{
+			CastChecked<UOptimusNode_GraphTerminal>(InNode)->TerminalType = EOptimusTerminalType::Entry;
+			return SetNewNodeGraphPosition(InNode, InEntryPosition);
+		});
+
+	InActionStack->RunAction<FOptimusNodeGraphAction_AddNode>(
+		InGraphPath, UOptimusNode_GraphTerminal::StaticClass(), UOptimusNode_GraphTerminal::ReturnNodeName,
+		[InReturnPosition](UOptimusNode* InNode)
+		{
+			CastChecked<UOptimusNode_GraphTerminal>(InNode)->TerminalType = EOptimusTerminalType::Return;
+			return SetNewNodeGraphPosition(InNode, InReturnPosition);
+		});
+}
+
+
+UOptimusNode* UOptimusNodeGraph::AddResourceNode(UOptimusResourceDescription* InResourceDesc, const FVector2D& InPosition)
+{
+	if (!InResourceDesc)
+	{
+		UE_LOGF(LogOptimusCore, Error, "Cannot add a resource node with a null resource description.");
+		return nullptr;
+	}
+
 	return AddNodeInternal(UOptimusNode_Resource::StaticClass(), InPosition,
 		[InResourceDesc](UOptimusNode* InNode)
 		{
@@ -642,6 +742,12 @@ UOptimusNode* UOptimusNodeGraph::AddResourceGetNode(
 	const FVector2D& InPosition
 	)
 {
+	if (!InResourceDesc)
+	{
+		UE_LOGF(LogOptimusCore, Error, "Cannot add a resource get node with a null resource description.");
+		return nullptr;
+	}
+
 	return AddNodeInternal(UOptimusNode_GetResource::StaticClass(), InPosition,
 		[InResourceDesc](UOptimusNode *InNode)
 		{
@@ -655,6 +761,12 @@ UOptimusNode* UOptimusNodeGraph::AddResourceSetNode(
 	const FVector2D& InPosition
 	)
 {
+	if (!InResourceDesc)
+	{
+		UE_LOGF(LogOptimusCore, Error, "Cannot add a resource set node with a null resource description.");
+		return nullptr;
+	}
+
 	return AddNodeInternal(UOptimusNode_SetResource::StaticClass(), InPosition,
 		[InResourceDesc](UOptimusNode *InNode)
 		{
@@ -668,6 +780,12 @@ UOptimusNode* UOptimusNodeGraph::AddVariableGetNode(
 	const FVector2D& InPosition
 	)
 {
+	if (!InVariableDesc)
+	{
+		UE_LOGF(LogOptimusCore, Error, "Cannot add a variable get node with a null variable description.");
+		return nullptr;
+	}
+
 	return AddNodeInternal(UOptimusNode_GetVariable::StaticClass(), InPosition,
 		[InVariableDesc](UOptimusNode *InNode)
 		{
@@ -681,6 +799,12 @@ UOptimusNode* UOptimusNodeGraph::AddComponentBindingGetNode(
 	const FVector2D& InPosition
 	)
 {
+	if (!InComponentBinding)
+	{
+		UE_LOGF(LogOptimusCore, Error, "Cannot add a component binding node with a null component binding.");
+		return nullptr;
+	}
+
 	return AddNodeInternal(UOptimusNode_ComponentSource::StaticClass(), InPosition,
 		[InComponentBinding](UOptimusNode *InNode)
 		{
@@ -798,7 +922,7 @@ UOptimusNode* UOptimusNodeGraph::DuplicateNode(
 	FOptimusNodeGraphAction_DuplicateNode *DuplicateNodeAction = new FOptimusNodeGraphAction_DuplicateNode(
 		GetCollectionPath(), InNode, NodeName,
 		[InPosition](UOptimusNode *InNode) {
-			return InNode->SetGraphPositionDirect(InPosition); 
+			return SetNewNodeGraphPosition(InNode, InPosition);
 		});
 	if (!GetActionStack()->RunAction(DuplicateNodeAction))
 	{
@@ -948,7 +1072,7 @@ bool UOptimusNodeGraph::DuplicateNodes(
 						FName NewSubGraphName = NewSubGraphNameMap[SubGraphNode->GetSerializedSubGraphName()];
 						SubGraphNode->InitializeSerializedSubGraphName(NewSubGraphName);
 					}
-					return InNode->SetGraphPositionDirect(SourceNodeGraphPosition + NodeOffset); 
+					return SetNewNodeGraphPosition(InNode, SourceNodeGraphPosition + NodeOffset);
 				});
 			
 			GetActionStack()->RunAction(DuplicateNodeAction);
@@ -1351,7 +1475,7 @@ UOptimusNode* UOptimusNodeGraph::CollapseNodesToSubGraph(
 			{
 				UOptimusNode_GraphTerminal* EntryNode = Cast<UOptimusNode_GraphTerminal>(InNode); 
 				EntryNode->TerminalType = EOptimusTerminalType::Entry;
-				return EntryNode->SetGraphPositionDirect({NodeBox.Min.X - 450.0f, NodeBox.GetCenter().Y});
+				return SetNewNodeGraphPosition(EntryNode, {NodeBox.Min.X - 450.0f, NodeBox.GetCenter().Y});
 			});
 
 		GetActionStack()->RunAction<FOptimusNodeGraphAction_AddNode>(
@@ -1360,7 +1484,7 @@ UOptimusNode* UOptimusNodeGraph::CollapseNodesToSubGraph(
 			{
 				UOptimusNode_GraphTerminal* ReturnNode = Cast<UOptimusNode_GraphTerminal>(InNode); 
 				ReturnNode->TerminalType = EOptimusTerminalType::Return;
-				return ReturnNode->SetGraphPositionDirect({NodeBox.Max.X + 750.0f, NodeBox.GetCenter().Y});
+				return SetNewNodeGraphPosition(ReturnNode, {NodeBox.Max.X + 750.0f, NodeBox.GetCenter().Y});
 			});
 
 		for (UOptimusNodeSubGraph* SubGraphToDuplicate: SubGraphsToDuplicate)
@@ -1409,7 +1533,7 @@ UOptimusNode* UOptimusNodeGraph::CollapseNodesToSubGraph(
 				{
 					UOptimusNode_SubGraphReference* SubGraphNode = Cast<UOptimusNode_SubGraphReference>(InNode); 
 					SubGraphNode->InitializeSerializedSubGraphName(SubGraphName);
-					return SubGraphNode->SetGraphPositionDirect(NodeBox.GetCenter());
+					return SetNewNodeGraphPosition(SubGraphNode, NodeBox.GetCenter());
 				});
 
 			GetActionStack()->RunAction(AddSubGraphRefNodeWrapperAction);	
@@ -1873,7 +1997,7 @@ bool UOptimusNodeGraph::ConvertToFunction(UOptimusNode* InSubGraphNode)
 				UOptimusNode_GraphTerminal* EntryNode = Cast<UOptimusNode_GraphTerminal>(InNode); 
 				EntryNode->TerminalType = EOptimusTerminalType::Entry;
 
-				return EntryNode->SetGraphPositionDirect(EntryNodePosition);
+				return SetNewNodeGraphPosition(EntryNode, EntryNodePosition);
 			});
 
 		GetActionStack()->RunAction<FOptimusNodeGraphAction_AddNode>(
@@ -1882,7 +2006,7 @@ bool UOptimusNodeGraph::ConvertToFunction(UOptimusNode* InSubGraphNode)
 			{
 				UOptimusNode_GraphTerminal* ReturnNode = Cast<UOptimusNode_GraphTerminal>(InNode); 
 				ReturnNode->TerminalType = EOptimusTerminalType::Return;
-				return ReturnNode->SetGraphPositionDirect(ReturnNodePosition);
+				return SetNewNodeGraphPosition(ReturnNode, ReturnNodePosition);
 			});
 
 		for (UOptimusNodeSubGraph* SubGraphToDuplicate : SubGraphsToDuplicate)
@@ -1924,7 +2048,7 @@ bool UOptimusNodeGraph::ConvertToFunction(UOptimusNode* InSubGraphNode)
 				UOptimusFunctionNodeGraph* FunctionGraph = Cast<UOptimusFunctionNodeGraph>(PathResolver->ResolveGraphPath(FunctionGraphPath));
 				FunctionNode->SetReferencedFunctionGraph(FunctionGraph->GetGraphIdentifier());
 				
-				return FunctionNode->SetGraphPositionDirect(ReferenceNodePosition);
+				return SetNewNodeGraphPosition(FunctionNode, ReferenceNodePosition);
 			});
 
 		// Remove the subgraph node
@@ -2103,7 +2227,7 @@ bool UOptimusNodeGraph::ConvertToSubGraph(UOptimusNode* InFunctionNode)
 			{
 				UOptimusNode_GraphTerminal* EntryNode = Cast<UOptimusNode_GraphTerminal>(InNode); 
 				EntryNode->TerminalType = EOptimusTerminalType::Entry;
-				return EntryNode->SetGraphPositionDirect(EntryNodePosition);
+				return SetNewNodeGraphPosition(EntryNode, EntryNodePosition);
 			});
 
 		GetActionStack()->RunAction<FOptimusNodeGraphAction_AddNode>(
@@ -2112,7 +2236,7 @@ bool UOptimusNodeGraph::ConvertToSubGraph(UOptimusNode* InFunctionNode)
 			{
 				UOptimusNode_GraphTerminal* ReturnNode = Cast<UOptimusNode_GraphTerminal>(InNode); 
 				ReturnNode->TerminalType = EOptimusTerminalType::Return;
-				return ReturnNode->SetGraphPositionDirect(ReturnNodePosition);
+				return SetNewNodeGraphPosition(ReturnNode, ReturnNodePosition);
 			});
 
 		for (UOptimusNodeSubGraph* SubGraphToDuplicate : SubGraphsToDuplicate)
@@ -2153,7 +2277,7 @@ bool UOptimusNodeGraph::ConvertToSubGraph(UOptimusNode* InFunctionNode)
 				UOptimusNode_SubGraphReference* SubGraphNode = Cast<UOptimusNode_SubGraphReference>(InNode);
 				SubGraphNode->InitializeSerializedSubGraphName(SubGraphName);
 				
-				return SubGraphNode->SetGraphPositionDirect(ReferenceNodePosition);
+				return SetNewNodeGraphPosition(SubGraphNode, ReferenceNodePosition);
 			});
 
 		// Remove the function node

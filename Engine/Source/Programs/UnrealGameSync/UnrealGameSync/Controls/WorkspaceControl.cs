@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 using System;
 using System.Collections.Generic;
@@ -197,6 +198,7 @@ namespace UnrealGameSync
 		public FileReference SelectedFileName => ProjectInfo.LocalFileName;
 		string SelectedProjectIdentifier => ProjectInfo.ProjectIdentifier;
 		public DirectoryReference BranchDirectoryName => ProjectInfo.LocalRootPath;
+		string BranchRootPrefix => BranchDirectoryName.FullName.TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
 		public string? StreamName => ProjectInfo.StreamName;
 		public string ClientName => ProjectInfo.ClientName;
 
@@ -290,6 +292,15 @@ namespace UnrealGameSync
 
 			// Winforms doesn't seem to DPI scale the left gutter for toolstrip menus correctly, but setting a custom image forces it to work correctly. (?)
 			OptionsContextMenu_ApplicationSettings.Image = s_hackToolStripMenuGutter;
+
+			OptionsContextMenu_PreferSolutionFileType.DropDown.Closing += (sender, eventArgs) =>
+			{
+				// Prevent the menu from closing since the checkboxes are not mutually exclusive
+				if (eventArgs.CloseReason == ToolStripDropDownCloseReason.ItemClicked)
+				{
+					eventArgs.Cancel = true;
+				}
+			};
 
 			_mainThreadSynchronizationContext = SynchronizationContext.Current!;
 
@@ -3440,13 +3451,14 @@ namespace UnrealGameSync
 
 		private BadgeInfo CreateBadge(int changeNumber, string badgeName, string badgeGroup, BadgeData? badgeData, int maxBadgeChars = -1)
 		{
+			ApplicationTheme theme = ProgramApplicationContext.GetTheme();
 			string badgeLabel = badgeName;
 			Color badgeColor = Color.FromArgb(0, Color.White);
 
 			if (badgeData != null)
 			{
 				badgeLabel = badgeData.BadgeLabel;
-				badgeColor = GetBuildBadgeColor(badgeData.Result);
+				badgeColor = GetBuildBadgeColor(badgeData.Result, theme);
 			}
 
 			Color hoverBadgeColor = Color.FromArgb(badgeColor.A, Math.Min(badgeColor.R + 32, 255), Math.Min(badgeColor.G + 32, 255), Math.Min(badgeColor.B + 32, 255));
@@ -3538,27 +3550,28 @@ namespace UnrealGameSync
 			return columnNameToBadges;
 		}
 
-		private static Color GetBuildBadgeColor(BadgeResult result)
+		private static Color GetBuildBadgeColor(BadgeResult result, ApplicationTheme theme)
 		{
 			if (result == BadgeResult.Starting)
 			{
-				return Color.FromArgb(128, 192, 255);
-			}
-			else if (result == BadgeResult.Warning)
-			{
-				return Color.FromArgb(255, 192, 0);
+				return theme.BuildStartingBadgeColor;
 			}
 			else if (result == BadgeResult.Failure)
 			{
-				return Color.FromArgb(192, 64, 0);
+				return theme.BuildFailureBadgeColor;
+			}
+			else if (result == BadgeResult.Warning)
+			{
+				return theme.BuildWarningBadgeColor;
 			}
 			else if (result == BadgeResult.Skipped)
 			{
-				return Color.FromArgb(192, 192, 192);
+				return theme.BuildSkippedBadgeColor;
 			}
 			else
 			{
-				return Color.FromArgb(128, 192, 64);
+				// Success is the implicit default, matching pre-change behavior.
+				return theme.BuildSuccessBadgeColor;
 			}
 		}
 
@@ -4024,6 +4037,8 @@ namespace UnrealGameSync
 				return;
 			}
 
+			ApplicationTheme theme = ProgramApplicationContext.GetTheme();
+
 			int newContentWidth = Math.Max(TextRenderer.MeasureText(String.Format("Opened {0}  |  Browse...  |  Connect...", SelectedFileName), StatusPanel.Font).Width, 400);
 			StatusPanel.SetContentWidth(newContentWidth);
 
@@ -4112,7 +4127,7 @@ namespace UnrealGameSync
 					programsLine.AddText("  |  ");
 					if (_userHasOpenIssues)
 					{
-						programsLine.AddBadge("Build Health", GetBuildBadgeColor(BadgeResult.Failure), (p, r) => ShowBuildHealthMenu(r));
+						programsLine.AddBadge("Build Health", GetBuildBadgeColor(BadgeResult.Failure, theme), (p, r) => ShowBuildHealthMenu(r));
 					}
 					else
 					{
@@ -4293,7 +4308,7 @@ namespace UnrealGameSync
 					programsLine.AddText("  |  ");
 					if (_userHasOpenIssues)
 					{
-						programsLine.AddBadge("Build Health", GetBuildBadgeColor(BadgeResult.Failure), (p, r) => ShowBuildHealthMenu(r));
+						programsLine.AddBadge("Build Health", GetBuildBadgeColor(BadgeResult.Failure, theme), (p, r) => ShowBuildHealthMenu(r));
 					}
 					else
 					{
@@ -4306,11 +4321,11 @@ namespace UnrealGameSync
 					programsLine.AddText("  |  ");
 					if (serviceBadge.Url == null)
 					{
-						programsLine.AddBadge(serviceBadge.Name, GetBuildBadgeColor(serviceBadge.Result), null);
+						programsLine.AddBadge(serviceBadge.Name, GetBuildBadgeColor(serviceBadge.Result, theme), null);
 					}
 					else
 					{
-						programsLine.AddBadge(serviceBadge.Name, GetBuildBadgeColor(serviceBadge.Result), (p, r) => { SafeProcessStart(serviceBadge.Url); });
+						programsLine.AddBadge(serviceBadge.Name, GetBuildBadgeColor(serviceBadge.Result, theme), (p, r) => { SafeProcessStart(serviceBadge.Url); });
 					}
 				}
 				programsLine.AddText("  |  ");
@@ -4319,8 +4334,6 @@ namespace UnrealGameSync
 
 				if (_workspace.State.StreamSwitched)
 				{
-					ApplicationTheme theme = ProgramApplicationContext.GetTheme();
-
 					lines.Add(new StatusLine() { LineHeight = 0.5f });
 
 					StatusLine streamSwitchLine = new StatusLine();
@@ -5450,6 +5463,9 @@ namespace UnrealGameSync
 			OptionsContextMenu_AutoResolveConflicts.Checked = _settings.Global.AutoResolveConflicts;
 			OptionsContextMenu_AlwaysClobberFiles.Checked = _settings.Global.AlwaysClobberFiles;
 			OptionsContextMenu_AlwaysDeleteFiles.Checked = _settings.Global.AlwaysDeleteFiles;
+			OptionsContextMenu_PreferSlnx.Checked = _settings.Global.PreferSlnx;
+			OptionsContextMenu_PreferSlnf.Checked = _settings.Global.PreferSlnf;
+			UpdatePreferSolutionFileTypeText();
 
 			OptionsContextMenu_SyncPrecompiledBinaries.DropDownItems.Clear();
 			OptionsContextMenu_SyncPrecompiledBinariesProjectOverride.DropDownItems.Clear();
@@ -6202,6 +6218,37 @@ namespace UnrealGameSync
 			_settings.Save(_logger);
 		}
 
+		private void OptionsContextMenu_PreferSlnx_Click(object sender, EventArgs e)
+		{
+			OptionsContextMenu_PreferSlnx.Checked = !OptionsContextMenu_PreferSlnx.Checked;
+			_settings.Global.PreferSlnx = OptionsContextMenu_PreferSlnx.Checked;
+			_settings.Save(_logger);
+			UpdatePreferSolutionFileTypeText();
+		}
+
+		private void OptionsContextMenu_PreferSlnf_Click(object sender, EventArgs e)
+		{
+			OptionsContextMenu_PreferSlnf.Checked = !OptionsContextMenu_PreferSlnf.Checked;
+			_settings.Global.PreferSlnf = OptionsContextMenu_PreferSlnf.Checked;
+			_settings.Save(_logger);
+			UpdatePreferSolutionFileTypeText();
+		}
+
+		private void UpdatePreferSolutionFileTypeText()
+		{
+			List<string> order = new List<string>();
+			if (OptionsContextMenu_PreferSlnf.Checked)
+			{
+				order.Add(".slnf");
+			}
+			if (OptionsContextMenu_PreferSlnx.Checked)
+			{
+				order.Add(".slnx");
+			}
+			order.Add(".sln");
+			OptionsContextMenu_PreferSolutionFileType.Text = $"Solution Opening Priority ({string.Join(" -> ", order)})";
+		}
+
 		private void OptionsContextMenu_EditorArguments_Click(object sender, EventArgs e)
 		{
 			ModifyEditorArguments();
@@ -6300,7 +6347,50 @@ namespace UnrealGameSync
 
 		private void OpenSolution()
 		{
+			List<FileReference> attemptedSolutionPaths = [];
 			WorkspaceUpdateOptions options = WorkspaceUpdateContext.GetOptionsFromConfig(_settings.Global, _workspaceSettings);
+
+			FileReference? FindSolutionFile(FileReference? solutionFileCandidate)
+			{
+				if (solutionFileCandidate is null)
+				{
+					return null;
+				}
+
+				FileReference? CheckPath(string ext)
+				{
+					FileReference candidate = solutionFileCandidate + ext;
+					if (!attemptedSolutionPaths.Contains(candidate))
+					{
+						attemptedSolutionPaths.Add(candidate);
+					}
+					return FileReference.Exists(candidate) ? candidate : null;
+				}
+
+				// Build the priority-ordered list of extensions to try. Enabled types come first (.slnf beats .slnx when both are enabled)
+				//  .sln is always the final fallback and cannot be disabled.
+				List<string> extensions = new List<string>();
+				if (options.HasFlag(WorkspaceUpdateOptions.PreferSlnf))
+				{
+					extensions.Add(".slnf");
+				}
+				if (options.HasFlag(WorkspaceUpdateOptions.PreferSlnx))
+				{
+					extensions.Add(".slnx");
+				}
+				extensions.Add(".sln");
+
+				foreach (string ext in extensions)
+				{
+					if (CheckPath(ext) is FileReference found)
+					{
+						return found;
+					}
+				}
+
+				return null;
+			}
+
 			FileReference? solutionFileName = null;
 
 			// Check PrimaryProjectPath.txt
@@ -6309,7 +6399,8 @@ namespace UnrealGameSync
 			{
 				try
 				{
-					solutionFileName = new FileReference(FileReference.ReadAllText(primaryProjectPathFileName).Trim() + ".sln");
+					solutionFileName = new FileReference(FileReference.ReadAllText(primaryProjectPathFileName).Trim());
+					solutionFileName = FindSolutionFile(solutionFileName);
 				}
 				catch (Exception ex)
 				{
@@ -6318,7 +6409,7 @@ namespace UnrealGameSync
 			}
 
 			// Check PrimaryProjectName.txt if PrimaryProjectPath.txt doesn't exist
-			if (solutionFileName == null || !FileReference.Exists(solutionFileName))
+			if (solutionFileName == null)
 			{
 				FileReference primaryProjectNameFileName = FileReference.Combine(BranchDirectoryName, "Engine", "Intermediate", "ProjectFiles", "PrimaryProjectName.txt");
 				if (!FileReference.Exists(primaryProjectNameFileName))
@@ -6331,7 +6422,8 @@ namespace UnrealGameSync
 					try
 					{
 						string primaryProjectName = FileReference.ReadAllText(primaryProjectNameFileName).Trim();
-						solutionFileName = FileReference.Combine(BranchDirectoryName, primaryProjectName + ".sln");
+						solutionFileName = FileReference.Combine(BranchDirectoryName, primaryProjectName);
+						solutionFileName = FindSolutionFile(solutionFileName);
 					}
 					catch (Exception ex)
 					{
@@ -6341,28 +6433,30 @@ namespace UnrealGameSync
 			}
 
 			// Fallback to opening the sln in the project if not including all projects in solution
-			if (solutionFileName == null || !FileReference.Exists(solutionFileName))
+			if (solutionFileName == null)
 			{
 				if (!options.HasFlag(WorkspaceUpdateOptions.IncludeAllProjectsInSolution) && SelectedFileName.HasExtension(".uproject"))
 				{
-					solutionFileName = SelectedFileName.ChangeExtension(".sln");
+					solutionFileName = SelectedFileName.ChangeExtension(null);
+					solutionFileName = FindSolutionFile(solutionFileName);
 				}
 			}
 
 			// Fallback to UE#.sln in the branch directory
-			if (solutionFileName == null || !FileReference.Exists(solutionFileName))
+			if (solutionFileName == null)
 			{
 				string primaryProjectName = "UE5";
 				if (FileReference.Exists(FileReference.Combine(BranchDirectoryName, "UE4.sln")))
 				{
 					primaryProjectName = "UE4";
 				}
-				solutionFileName = FileReference.Combine(BranchDirectoryName, primaryProjectName + ".sln");
+				solutionFileName = FileReference.Combine(BranchDirectoryName, primaryProjectName);
+				solutionFileName = FindSolutionFile(solutionFileName);
 			}
 
-			if (!FileReference.Exists(solutionFileName))
+			if (solutionFileName == null)
 			{
-				MessageBox.Show(String.Format("Couldn't find solution at {0}", solutionFileName));
+				MessageBox.Show($"Couldn't find solution. Tried:\n{String.Join("\n", attemptedSolutionPaths)}");
 			}
 			else
 			{
@@ -7268,15 +7362,19 @@ namespace UnrealGameSync
 				RecentMenu.Items.RemoveAt(2);
 			}
 
+			List<UserSelectedProjectSettings> filteredProjects = _settings.FilterProjectsByWorkspace
+				? _settings.RecentProjects.Where(p => p.LocalPath != null && p.LocalPath.StartsWith(BranchRootPrefix, StringComparison.OrdinalIgnoreCase)).ToList()
+				: _settings.RecentProjects;
+
 #pragma warning disable CA2000 //  warning CA2000: Call System.IDisposable.Dispose on object created by 'new ToolStripMenuItem(recentProject.ToString(), null, new EventHandler((o, e) => _owner.RequestProjectChange(this, recentProject, true)))' before all references to it are out of scope
-			foreach (UserSelectedProjectSettings recentProject in _settings.RecentProjects)
+			foreach (UserSelectedProjectSettings recentProject in filteredProjects)
 			{
 				ToolStripMenuItem item = new ToolStripMenuItem(recentProject.ToString(), null, new EventHandler((o, e) => _owner.RequestProjectChange(this, recentProject, true)));
 				RecentMenu.Items.Insert(RecentMenu.Items.Count - 2, item);
 			}
 #pragma warning restore CA2000
 
-			RecentMenu_Separator.Visible = (_settings.RecentProjects.Count > 0);
+			RecentMenu_Separator.Visible = (filteredProjects.Count > 0);
 			RecentMenu.Show(StatusPanel, new Point(bounds.Left, bounds.Bottom), ToolStripDropDownDirection.BelowRight);
 			ProgramApplicationContext.GetThemeManager()?.ApplyThemeRecursively(RecentMenu);
 		}
@@ -7288,7 +7386,15 @@ namespace UnrealGameSync
 
 		private void RecentMenu_ClearList_Click(object sender, EventArgs e)
 		{
-			_settings.RecentProjects.Clear();
+			if (_settings.FilterProjectsByWorkspace)
+			{
+				_settings.RecentProjects.RemoveAll(p => p.LocalPath != null && p.LocalPath.StartsWith(BranchRootPrefix, StringComparison.OrdinalIgnoreCase));
+			}
+			else
+			{
+				_settings.RecentProjects.Clear();
+			}
+
 			_settings.Save(_logger);
 		}
 

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Particles/ParticlePerfStats.h"
 #include "Engine/World.h"
@@ -12,16 +13,12 @@ CSV_DEFINE_CATEGORY_MODULE(ENGINE_API, Particles, false);
 #include "Engine/Engine.h"
 #include "Engine/Font.h"
 #include "HAL/FileManager.h"
-#include "Particles/ParticleSystem.h"
+#include "FXSystemAsset.h"
+#include "FXSystemComponent.h"
 #include "UObject/UObjectIterator.h"
-#include "Particles/ParticleSystem.h"
 #include "Misc/CoreDelegates.h"
 #include "Misc/OutputDeviceArchiveWrapper.h"
 #include "Misc/Paths.h"
-#include "Misc/Paths.h"
-#include "CanvasTypes.h"
-#include "Engine/Font.h"
-#include "Particles/ParticleSystemComponent.h"
 #include "Serialization/ArchiveCountMem.h"
 
 DECLARE_STATS_GROUP(TEXT("ParticleStats"), STATGROUP_ParticleStats, STATCAT_Advanced);
@@ -128,6 +125,75 @@ static FAutoConsoleCommandWithWorldAndArgs GParticlePerfStatsRunTest(
 	)
 );
 
+namespace ParticlePerfStatsManagerPrivate
+{
+	// Reset in place rather than freeing, in flight work such as Niagara finalize tasks or render proxies hold raw pointers to the stats
+	static void ResetTrackedStats()
+	{
+		{
+			FScopeLock ScopeLock(&FParticlePerfStatsManager::WorldToPerfStatsGuard);
+			for (auto& WorldStatsPair : FParticlePerfStatsManager::WorldToPerfStats)
+			{
+				WorldStatsPair.Value->Reset(false);
+			}
+		}
+
+	#if WITH_PER_SYSTEM_PARTICLE_PERF_STATS
+		{
+			FScopeLock ScopeLock(&FParticlePerfStatsManager::SystemToPerfStatsGuard);
+			for (auto& SystemStatsPair : FParticlePerfStatsManager::SystemToPerfStats)
+			{
+				SystemStatsPair.Value->Reset(false);
+				SystemStatsPair.Value->MemoryKB_Asset.Reset();
+			}
+		}
+	#endif
+
+	#if WITH_PER_COMPONENT_PARTICLE_PERF_STATS
+		{
+			FScopeLock ScopeLock(&FParticlePerfStatsManager::ComponentToPerfStatsGuard);
+			for (auto& ComponentStatsPair : FParticlePerfStatsManager::ComponentToPerfStats)
+			{
+				ComponentStatsPair.Value->Reset(false);
+			}
+		}
+	#endif
+	}
+
+	// Stats are reset in place rather than recreated, so listeners must be told about tracked objects that will not be seen for the first time again
+	// This includes destroyed objects not yet removed by Tick, so listeners always see an add before a remove
+	static void NotifyTrackedStats(FParticlePerfStatsListener& Listener)
+	{
+		{
+			FScopeLock ScopeLock(&FParticlePerfStatsManager::WorldToPerfStatsGuard);
+			for (auto& WorldStatsPair : FParticlePerfStatsManager::WorldToPerfStats)
+			{
+				Listener.OnAddWorld(WorldStatsPair.Key);
+			}
+		}
+
+	#if WITH_PER_SYSTEM_PARTICLE_PERF_STATS
+		{
+			FScopeLock ScopeLock(&FParticlePerfStatsManager::SystemToPerfStatsGuard);
+			for (auto& SystemStatsPair : FParticlePerfStatsManager::SystemToPerfStats)
+			{
+				Listener.OnAddSystem(SystemStatsPair.Key);
+			}
+		}
+	#endif
+
+	#if WITH_PER_COMPONENT_PARTICLE_PERF_STATS
+		{
+			FScopeLock ScopeLock(&FParticlePerfStatsManager::ComponentToPerfStatsGuard);
+			for (auto& ComponentStatsPair : FParticlePerfStatsManager::ComponentToPerfStats)
+			{
+				Listener.OnAddComponent(ComponentStatsPair.Key);
+			}
+		}
+	#endif
+	}
+}
+
 void FParticlePerfStatsManager::AddListener(FParticlePerfStatsListenerPtr Listener, bool bReset)
 {
 	if (bReset)
@@ -152,6 +218,11 @@ void FParticlePerfStatsManager::AddListener(FParticlePerfStatsListenerPtr Listen
 		if (Listener->NeedsComponentStats())
 		{
 			FParticlePerfStats::AddComponentStatReader();
+		}
+
+		if (bReset)
+		{
+			ParticlePerfStatsManagerPrivate::NotifyTrackedStats(*Listener);
 		}
 	}
 }
@@ -192,52 +263,13 @@ void FParticlePerfStatsManager::RemoveListener(FParticlePerfStatsListenerPtr Lis
 
 void FParticlePerfStatsManager::Reset()
 {
-	FlushRenderingCommands();
+	ParticlePerfStatsManagerPrivate::ResetTrackedStats();
 
+	// Existing listeners restart their per object data, as they did when the stats were recreated
+	for (FParticlePerfStatsListenerPtr& Listener : Listeners)
 	{
-		FScopeLock ScopeLock(&FParticlePerfStatsManager::WorldToPerfStatsGuard);
-		for (auto& WorldStatsPair : WorldToPerfStats)
-		{
-			if(const UWorld* World = WorldStatsPair.Key.GetEvenIfUnreachable())
-			{
-				World->ParticlePerfStats = nullptr;
-			}
-		}
-		WorldToPerfStats.Empty();
+		ParticlePerfStatsManagerPrivate::NotifyTrackedStats(*Listener);
 	}
-
-	#if WITH_PER_SYSTEM_PARTICLE_PERF_STATS
-	{
-		FScopeLock ScopeLock(&FParticlePerfStatsManager::SystemToPerfStatsGuard);
-		for (auto& SystemStatsPair : SystemToPerfStats)
-		{
-			if (const UFXSystemAsset* System = SystemStatsPair.Key.GetEvenIfUnreachable())
-			{
-				System->ParticlePerfStats = nullptr;
-			}
-		}
-		SystemToPerfStats.Empty();
-	}
-	#endif
-
-#if WITH_PER_COMPONENT_PARTICLE_PERF_STATS
-	{
-		FScopeLock ScopeLock(&FParticlePerfStatsManager::ComponentToPerfStatsGuard);
-		for (TObjectIterator<UFXSystemComponent> CompIt; CompIt; ++CompIt)
-		{
-			CompIt->ParticlePerfStats = nullptr;
-			CompIt->MarkRenderStateDirty();
-		}
-		ComponentToPerfStats.Empty();
-	}
-#else
-	{
-		for (TObjectIterator<UFXSystemComponent> CompIt; CompIt; ++CompIt)
-		{
-			CompIt->MarkRenderStateDirty();
-		}
-	}
-#endif
 }
 
 void FParticlePerfStatsManager::Tick()

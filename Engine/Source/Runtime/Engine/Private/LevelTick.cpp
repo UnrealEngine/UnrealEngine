@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 	LevelTick.cpp: Level timer tick function
@@ -16,7 +17,7 @@
 #include "ProfilingDebugging/LevelStreamingProfilingSubsystem.h"
 #include "AI/NavigationSystemBase.h"
 #include "GameFramework/PlayerController.h"
-#include "ParticleHelper.h"
+#include "FXCommon.h"
 #include "Engine/LevelStreaming.h"
 #include "Engine/NetConnection.h"
 #include "SceneInterface.h"
@@ -27,6 +28,7 @@
 #include "Camera/CameraPhotography.h"
 #include "UObject/Stack.h"
 #include "PhysicsEngine/CollisionAnalyzerCapture.h"
+#include "PhysicsSyncInsights.h"
 #include "Rendering/RenderCommandPipes.h"
 #include "Stats/ThreadIdleStats.h"
 #include "SkeletalMeshUpdater.h"
@@ -1371,6 +1373,7 @@ void UWorld::FinishAsyncSendAllEndOfFrameUpdates()
 void UWorld::SendAllEndOfFrameUpdates()
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(SendAllEndOfFrameUpdates);
+	PHYS_SYNC_BOOKMARK(TEXT("PhysSync GT SendEndOfFrameUpdates F:%" UINT64_FMT), GFrameCounter);
 	SendAllEndOfFrameUpdatesInternal(EEndOfFrameUpdateLocation::Immediate);
 	FlushDeferredParameterCollectionInstanceUpdates();
 
@@ -1916,7 +1919,7 @@ void UWorld::Tick( ELevelTick TickType, float DeltaSeconds )
 	}
 
 	{
-		STAT(FParticleMemoryStatManager::UpdateStats());
+		STAT(FEngineFXDelegates::OnUpdateParticleMemoryStats.Broadcast());
 	}
 
 	// Update net and flush networking.

@@ -1,7 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "ValidatorsWidget.h"
 
+#include "Logic/Services/Interfaces/IDialogService.h"
 #include "HAL/FileManager.h"
 #include "Misc/Paths.h"
 #include "Misc/FileHelper.h"
@@ -68,7 +70,7 @@ void SValidatorsWidget::ReevaluateValidatorSection()
 		{
 			FName Section;
 			
-			if (!Pair.Value[i].Pin()->Definition->bIsDisabled && !Pair.Value[i].Pin()->IsRelevantToCL())
+			if (Pair.Value[i].Pin()->IsEnabled() && Pair.Value[i].Pin()->GetState() == EValidationStates::Not_Applicable)
 			{
 				Section = InactiveSection;
 			}
@@ -91,6 +93,12 @@ TSharedRef<SWidget> SValidatorsWidget::BuildValidatorsView(bool bListPreSubmitOp
 {
 	Validators.Reset();
 
+	TWeakPtr<FTasksService> ValidatorService = bListPreSubmitOperations ? ModelInterface->GetPreSubmitOperationsService() : ModelInterface->GetValidationService();
+	if (const TSharedPtr<FTasksService> PinnedService = ValidatorService.Pin())
+	{
+		PinnedService->RefreshTasksApplicability();
+	}
+	
 	TArray<TWeakPtr<const FValidatorBase>> ValidatorsArray = bListPreSubmitOperations ? ModelInterface->GetPreSubmitOperations() : ModelInterface->GetValidators();
 	ActiveSection = bListPreSubmitOperations ? FName(TEXT("Pre-Submit Operations")) : FName(TEXT("Active Validations"));
 	InactiveSection = bListPreSubmitOperations ? FName(TEXT("Inactive Pre-Submit Operations (Not Applicable to your CL)")) : FName(TEXT("Inactive Validators (Not Applicable to your CL)"));
@@ -101,7 +109,7 @@ TSharedRef<SWidget> SValidatorsWidget::BuildValidatorsView(bool bListPreSubmitOp
 	{
 		FName DisplayName;
 
-		if (!Validator.Pin()->Definition->bIsDisabled && !Validator.Pin()->IsRelevantToCL())
+		if (Validator.Pin()->IsEnabled() && Validator.Pin()->GetState() == EValidationStates::Not_Applicable)
 		{
 			DisplayName = InactiveSection;
 		}
@@ -343,7 +351,25 @@ public:
 						]
 					];
 				}
+			}
 
+			TSharedPtr<SWidget> CustomUI;
+			if (TSharedPtr<const FValidatorBase> PinnedValidator = Node.Pin())
+			{
+				CustomUI = PinnedValidator->GetValidatorUI();
+				if (CustomUI.IsValid())
+				{
+					Horizontal->AddSlot()
+					.VAlign(VAlign_Center)
+					.AutoWidth()
+					[
+						CustomUI.ToSharedRef()
+					];
+				}
+			}
+
+			if (Options.Num() != 0 || CustomUI.IsValid())
+			{
 				box->SetContent(Horizontal);
 			}
 			else
@@ -390,22 +416,17 @@ public:
 						case EValidationStates::Failed:
 						case EValidationStates::Timeout:
 							return Node.Pin()->Definition->IsRequired ? FAppStyle::GetColor("ValidatorStateFail") : FAppStyle::GetColor("ValidatorStateWarning");
-							break;
 						case EValidationStates::Valid:
 						case EValidationStates::Skipped:
 						case EValidationStates::Not_Applicable:
 							return FAppStyle::GetColor("ValidatorStateSuccess");
-							break;
 						case EValidationStates::Running:
 							return FAppStyle::GetColor("ValidatorStateWarning");
-							break;
 						case EValidationStates::Disabled:
 							return FAppStyle::GetColor("ValidatorStateDisabled");
-							break;
 						case EValidationStates::Not_Run:
 						default:
 							return FAppStyle::GetColor("ValidatorStateNormal");
-							break;
 						}})
 				]
 			);
@@ -498,7 +519,7 @@ public:
 									.Text(FText::FromString(TEXT("Don't show again in this submit tool instance")))
 								];
 
-							bConfirmed = FDialogFactory::ShowConfirmDialog(Title, MessageBody, AdditionalContent) == EDialogFactoryResult::Confirm;
+							bConfirmed = ModelInterface->GetServiceProvider()->GetService<IDialogService>()->ShowConfirmDialog(Title, MessageBody, AdditionalContent) == EDialogFactoryResult::Confirm;
 						}
 
 						if (bConfirmed)
@@ -537,7 +558,7 @@ TSharedRef<ITableRow> SValidatorsWidget::GenerateRow(TWeakPtr<const FValidatorBa
 	return SNew(SValidatorNode, OwnerTable, InItem)
 		.ParentWidget(this)
 		.ModelInterface(ModelInterface)
-		.IsRelevantToCL(InItem.Pin()->IsRelevantToCL())
+		.IsRelevantToCL(InItem.Pin()->GetState() != EValidationStates::Not_Applicable)
 		.ViewLogCallback(OnViewLog);
 }
 

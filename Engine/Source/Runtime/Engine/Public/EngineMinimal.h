@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 	EngineMinimal.h: Commonly used include for developing projects with UE
@@ -81,7 +82,6 @@ MONOLITHIC_HEADER_BOILERPLATE()
 #include "AI/NavDataGenerator.h"
 #include "AI/NavigationSystemBase.h"
 #include "GameFramework/CharacterMovementComponent.h"
-#include "ParticleVertexFactory.h"
 #include "TextureResource.h"
 #include "StaticParameterSet.h"
 #include "MaterialShared.h"
@@ -90,12 +90,8 @@ MONOLITHIC_HEADER_BOILERPLATE()
 #include "MeshBatch.h"
 #include "SceneUtils.h"
 #include "SceneManagement.h"
-#include "MeshParticleVertexFactory.h"
 #include "Distributions.h"
-#include "ParticleEmitterInstances.h"
 #include "Scalability.h"
-#include "Particles/ParticleEmitter.h"
-#include "Particles/ParticleSystemComponent.h"
 #include "Components/LightComponent.h"
 #include "Components/PointLightComponent.h"
 #include "Components/SpotLightComponent.h"
@@ -113,9 +109,5 @@ MONOLITHIC_HEADER_BOILERPLATE()
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Sound/SoundBase.h"
 #include "Sound/SoundWave.h"
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
-#include "ParticleHelper.h"
-#endif
 
 // IWYU pragma: end_keep

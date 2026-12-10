@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "NetworkPredictionProvider.h"
 
@@ -369,7 +370,9 @@ void FNetworkPredictionProvider::WriteReconcileStr(int32 TraceID, const TCHAR* U
 	FSimulationData& SimulationData = FindChecked(TraceID).Get();
 	ensureMsgf(SimulationData.ConstData.ID.PIESession >= 0, TEXT("Invalid PIE Session: %d"), SimulationData.ConstData.ID.PIESession);
 
-	ensure(SimulationData.Analysis.PendingReconcileStr == nullptr); // Not expected to get 2+ WriteReconcileStr before WriteReconcile
+	// The pending string is only consumed by the sim's next traced tick, and a reconcile isn't always followed by one.
+	// E.g. under heavy packet loss the rollback frame can be the pending frame, so nothing is resimulated and the next
+	// engine frame can reconcile again. Keep the latest string, since it describes the mismatch the next tick follows.
 	SimulationData.Analysis.PendingReconcileStr = UserStr;
 }
 

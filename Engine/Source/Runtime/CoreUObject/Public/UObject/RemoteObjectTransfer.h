@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -35,13 +36,14 @@ struct FRemoteObjectBytes
 */
 struct FPackedRemoteObjectHeader
 {
-	FRemoteObjectTables::FNameIndexType NameIndex = 0;
-	FRemoteObjectTables::FNameIndexType IdIndex = 0;
-	FRemoteObjectTables::FNameIndexType ClassIndex = 0;
+	FRemoteObjectTables::FNameIndexType NameIndex = FRemoteObjectTables::InvalidIndex;
+	FRemoteObjectTables::FNameIndexType IdIndex = FRemoteObjectTables::InvalidIndex;
+	FRemoteObjectTables::FNameIndexType OuterIdIndex = FRemoteObjectTables::InvalidIndex;
+	FRemoteObjectTables::FNameIndexType ClassIndex = FRemoteObjectTables::InvalidIndex;
 
 	bool Compare(const FPackedRemoteObjectHeader& InOtherHeader) const
 	{
-		return NameIndex == InOtherHeader.NameIndex && IdIndex == InOtherHeader.IdIndex && ClassIndex == InOtherHeader.ClassIndex;
+		return NameIndex == InOtherHeader.NameIndex && IdIndex == InOtherHeader.IdIndex && OuterIdIndex == InOtherHeader.OuterIdIndex && ClassIndex == InOtherHeader.ClassIndex;
 	}
 };
 
@@ -122,9 +124,9 @@ struct FRemoteObjectData
 	/**
 	* Returns a unique remote object id based on its index the id tables
 	*/
-	inline FRemoteObjectId GetRemoteObjectId(FRemoteObjectTables::FNameIndexType IdIndex) const
+	UE_REWRITE FRemoteObjectId GetRemoteObjectId(FRemoteObjectTables::FNameIndexType IdIndex) const
 	{
-		return Tables.RemoteIds[IdIndex];
+		return Tables.GetRemoteObjectId(IdIndex);
 	}
 
 	/**
@@ -135,6 +137,16 @@ struct FRemoteObjectData
 	inline FRemoteObjectId GetSerializedObjectId(int32 ObjectIndex) const
 	{
 		return GetRemoteObjectId(SerializedObjectHeaders[ObjectIndex].IdIndex);
+	}
+
+	/**
+	* Returns the outer remote object id for the serialized object (invalid id if it has no recorded outer)
+	* @param ObjectIndex Index of the serialized object
+	* @return Remote Object Id of the serialized object's outer
+	*/
+	inline FRemoteObjectId GetSerializedOuterId(int32 ObjectIndex) const
+	{
+		return GetRemoteObjectId(SerializedObjectHeaders[ObjectIndex].OuterIdIndex);
 	}
 
 	/**
@@ -149,9 +161,9 @@ struct FRemoteObjectData
 	/**
 	* Returns a unique FName based on its index the name tables
 	*/
-	inline FName GetName(FRemoteObjectTables::FNameIndexType NameIndex) const
+	UE_REWRITE FName GetName(FRemoteObjectTables::FNameIndexType NameIndex) const
 	{
-		return Tables.Names[NameIndex];
+		return Tables.GetName(NameIndex);
 	}
 
 	/**
@@ -167,6 +179,14 @@ struct FRemoteObjectData
 			}
 		}
 		return FName();
+	}
+
+	/**
+	* Returns an FString representing a unique pathname based on its index the PathNames table
+	*/
+	inline FString GetPathName(FRemoteObjectTables::FNameIndexType PathNameIndex) const
+	{
+		return PathNames[PathNameIndex].ToString(Tables);
 	}
 
 	// Support for iterating over serialized object ids:
@@ -190,11 +210,11 @@ inline FSerializedRemoteObjectIterator::operator bool() const
 }
 inline FRemoteObjectId FSerializedRemoteObjectIterator::GetId() const
 {
-	return Data.Tables.RemoteIds[Data.SerializedObjectHeaders[Index].IdIndex];
+	return Data.Tables.GetRemoteObjectId(Data.SerializedObjectHeaders[Index].IdIndex);
 }
 inline FName FSerializedRemoteObjectIterator::GetName() const
 {
-	return Data.Tables.Names[Data.SerializedObjectHeaders[Index].NameIndex];
+	return Data.Tables.GetName(Data.SerializedObjectHeaders[Index].NameIndex);
 }
 inline UClass* FSerializedRemoteObjectIterator::GetClass() const
 {
@@ -295,9 +315,11 @@ namespace UE::RemoteObject::Transfer
 	COREUOBJECT_API void RegisterRemoteObjectId(FRemoteObjectId Id, FRemoteServerId ResidentServerId = FRemoteServerId());
 
 	/**
-	* Returns the list of all object IDs currently borrowed from another server.
+	* Returns the list of object IDs borrowed from another server by the currently executing transaction
+	* (determined by the active request's used-but-not-owned objects). Requires an active transaction (request).
+	* Note: this is NOT the set of all objects this server currently has borrowed.
 	*/
-	COREUOBJECT_API void GetAllBorrowedObjects(TArray<FRemoteObjectId>& OutBorrowedObjectIds);
+	COREUOBJECT_API void GetActiveTransactionBorrowedObjects(TArray<FRemoteObjectId>& OutBorrowedObjectIds);
 
 	/**
 	* Registers object for sharing, marking it as owned by the current server

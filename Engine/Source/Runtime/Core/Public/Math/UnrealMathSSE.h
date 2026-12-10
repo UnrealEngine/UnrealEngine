@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -33,6 +34,8 @@ struct VectorRegisterConstInit {};
 #endif
 
 #ifndef UE_PLATFORM_MATH_USE_SVML
+	// this creates a difference between math funcs in MSVC and clang builds of the Engine
+	// @todo Oodle : remove this !
 	#if defined(_MSC_VER) && !defined(__clang__)
 		#define UE_PLATFORM_MATH_USE_SVML			(_MSC_VER >= 1920) // Support added to MSVC 2019 16.0+
 	#else
@@ -414,6 +417,10 @@ FORCEINLINE constexpr VectorRegister4Int MakeVectorRegisterIntConstant(int32 X, 
 {
 #if !PLATFORM_LITTLE_ENDIAN
 #error Big-endian unimplemented
+#elif PLATFORM_WASM
+	// Emscripten's __m128i (v128_t) is a vector of four int32, not two int64: the int64 pair below would be narrowed to
+	// { X, Z, 0, 0 }, which breaks IntAllMask (VectorIntNot, VectorIntCompareGE/LE/NEQ), IntOne, IntMinusOne and the sign masks.
+	return VectorRegister4Int { X, Y, Z, W };
 #elif defined(_MSC_VER) && !defined(__clang__)
     return {static_cast<char>(X >> 0), static_cast<char>(X >> 8), static_cast<char>(X >> 16), static_cast<char>(X >> 24),
             static_cast<char>(Y >> 0), static_cast<char>(Y >> 8), static_cast<char>(Y >> 16), static_cast<char>(Y >> 24), 
@@ -1994,18 +2001,6 @@ FORCEINLINE VectorRegister4Double VectorSqrt(VectorRegister4Double Vec)
 }
 
 /**
- * Returns an estimate of 1/sqrt(c) for each component of the vector
- *
- * @param Vector		Vector
- * @return			VectorRegister4Float(1/sqrt(t), 1/sqrt(t), 1/sqrt(t), 1/sqrt(t))
- */
-FORCEINLINE VectorRegister4Float VectorReciprocalSqrtEstimate(VectorRegister4Float Vec)
-{
-	// Warning: Discrepancies between Intel and AMD hardware estimates make this diverge between platforms.
-	return _mm_rsqrt_ps(Vec);
-}
-
-/**
  * Return the reciprocal of the square root of each component
  *
  * @param Vector		Vector 
@@ -2020,42 +2015,6 @@ FORCEINLINE VectorRegister4Float VectorReciprocalSqrt(VectorRegister4Float Vec)
 #else
 	return VectorDivide(GlobalVectorConstants::FloatOne, VectorSqrt(Vec));
 #endif
-
-	/*
-	// Legacy implementation based on refinements of estimate, left for reference.
-	// Discrepancies between Intel and AMD hardware estimates make this diverge between platforms,
-	// similar to prior issues with our use of rsqrt refinements in UnrealPlatformMathSSE.
-	//
-	// Perform two passes of Newton-Raphson iteration on the hardware estimate
-	//    v^-0.5 = x
-	// => x^2 = v^-1
-	// => 1/(x^2) = v
-	// => F(x) = x^-2 - v
-	//    F'(x) = -2x^-3
-	
-	//    x1 = x0 - F(x0)/F'(x0)
-	// => x1 = x0 + 0.5 * (x0^-2 - Vec) * x0^3
-	// => x1 = x0 + 0.5 * (x0 - Vec * x0^3)
-	// => x1 = x0 + x0 * (0.5 - 0.5 * Vec * x0^2)
-
-	const VectorRegister4Float OneHalf = GlobalVectorConstants::FloatOneHalf;
-	const VectorRegister4Float VecDivBy2 = VectorMultiply(Vec, OneHalf);
-
-	// Initial estimate
-	const VectorRegister4Float x0 = VectorReciprocalSqrtEstimate(Vec);
-
-	// First iteration
-	VectorRegister4Float x1 = VectorMultiply(x0, x0);
-	x1 = VectorSubtract(OneHalf, VectorMultiply(VecDivBy2, x1));
-	x1 = VectorMultiplyAdd(x0, x1, x0);
-
-	// Second iteration
-	VectorRegister4Float x2 = VectorMultiply(x1, x1);
-	x2 = VectorSubtract(OneHalf, VectorMultiply(VecDivBy2, x2));
-	x2 = VectorMultiplyAdd(x1, x2, x1);
-
-	return x2;
-	*/
 }
 
 FORCEINLINE VectorRegister4Double VectorReciprocalSqrt(VectorRegister4Double Vec)
@@ -2066,18 +2025,6 @@ FORCEINLINE VectorRegister4Double VectorReciprocalSqrt(VectorRegister4Double Vec
 	return VectorDivide(GlobalVectorConstants::DoubleOne, VectorRegister4Double(_mm_sqrt_pd(Vec.XY), _mm_sqrt_pd(Vec.ZW)));
 #endif
 }
-
-FORCEINLINE VectorRegister4Double VectorReciprocalSqrtEstimate(VectorRegister4Double Vec)
-{
-#if UE_PLATFORM_MATH_USE_SVML_AVX
-	return _mm256_invsqrt_pd(Vec);
-#elif UE_PLATFORM_MATH_USE_SVML
-	return VectorRegister4Double(_mm_invsqrt_pd(Vec.XY), _mm_invsqrt_pd(Vec.ZW));
-#else
-	return VectorReciprocalSqrt(Vec);
-#endif
-}
-
 
 /**
  * Return Reciprocal Length of the vector
@@ -2096,35 +2043,6 @@ FORCEINLINE VectorRegister4Double VectorReciprocalLen(VectorRegister4Double Vect
 }
 
 /**
- * Return Reciprocal Length of the vector (estimate)
- *
- * @param Vector	Vector
- * @return			VectorRegister4Float(rlen, rlen, rlen, rlen) when rlen = 1/sqrt(dot4(V))
- */
-FORCEINLINE VectorRegister4Float VectorReciprocalLenEstimate(VectorRegister4Float Vector)
-{
-	return VectorReciprocalSqrtEstimate(VectorDot4(Vector, Vector));
-}
-
-FORCEINLINE VectorRegister4Double VectorReciprocalLenEstimate(VectorRegister4Double Vector)
-{
-	return VectorReciprocalSqrtEstimate(VectorDot4(Vector, Vector));
-}
-
-/**
- * Computes an estimate of the reciprocal of a vector (component-wise) and returns the result.
- *
- * @param Vec	1st vector
- * @return		VectorRegister4Float( (Estimate) 1.0f / Vec.x, (Estimate) 1.0f / Vec.y, (Estimate) 1.0f / Vec.z, (Estimate) 1.0f / Vec.w )
- */
-
-FORCEINLINE VectorRegister4Float VectorReciprocalEstimate(VectorRegister4Float Vec)
-{
-	// Warning: Discrepancies between Intel and AMD hardware estimates make this diverge between platforms.
-	return _mm_rcp_ps(Vec);
-}
-
-/**
  * Computes the reciprocal of a vector (component-wise) and returns the result.
  *
  * @param Vec	1st vector
@@ -2133,48 +2051,11 @@ FORCEINLINE VectorRegister4Float VectorReciprocalEstimate(VectorRegister4Float V
 FORCEINLINE VectorRegister4Float VectorReciprocal(VectorRegister4Float Vec)
 {
 	return VectorDivide(GlobalVectorConstants::FloatOne, Vec);
-	/*
-	// Legacy implementation based on refinements of estimate, left for reference.
-	// Discrepancies between Intel and AMD hardware estimates make this diverge between platforms.
-	//
-	// Perform two passes of Newton-Raphson iteration on the hardware estimate
-	//   x1 = x0 - f(x0) / f'(x0)
-	//
-	//    1 / Vec = x
-	// => x * Vec = 1 
-	// => F(x) = x * Vec - 1
-	//    F'(x) = Vec
-	// => x1 = x0 - (x0 * Vec - 1) / Vec
-	//
-	// Since 1/Vec is what we're trying to solve, use an estimate for it, x0
-	// => x1 = x0 - (x0 * Vec - 1) * x0 = 2 * x0 - Vec * x0^2 
-
-	// Initial estimate
-	const VectorRegister4Float x0 = VectorReciprocalEstimate(Vec);
-
-	// First iteration
-	const VectorRegister4Float x0Squared = VectorMultiply(x0, x0);
-	const VectorRegister4Float x0Times2 = VectorAdd(x0, x0);
-	const VectorRegister4Float x1 = VectorNegateMultiplyAdd(Vec, x0Squared, x0Times2);
-
-	// Second iteration
-	const VectorRegister4Float x1Squared = VectorMultiply(x1, x1);
-	const VectorRegister4Float x1Times2 = VectorAdd(x1, x1);
-	const VectorRegister4Float x2 = VectorNegateMultiplyAdd(Vec, x1Squared, x1Times2);
-
-	return x2;
-	*/
 }
 
 FORCEINLINE VectorRegister4Double VectorReciprocal(VectorRegister4Double Vec)
 {
 	return VectorDivide(GlobalVectorConstants::DoubleOne, Vec);
-}
-
-FORCEINLINE VectorRegister4Double VectorReciprocalEstimate(VectorRegister4Double Vec)
-{
-	// Not an estimate.
-	return VectorReciprocal(Vec);
 }
 
 /**
@@ -3485,6 +3366,38 @@ FORCEINLINE VectorRegister4Int VectorShuffleByte4(VectorRegister4Int Vec, Vector
 #define VectorCastIntToDouble(Vec)                  _mm_castsi128_pd(Vec)
 #define VectorShuffleImmediate(Vec, I0, I1, I2, I3) _mm_shuffle_epi32(Vec, _MM_SHUFFLE(I0, I1, I2, I3))
 #define VectorIntExpandLow16To32(V0)				_mm_unpacklo_epi16(V0, _mm_setzero_si128())
+
+// Estimate functions are deprecated , do not use!
+//	they are now redirected to call to the non-Estimate variants for backwards compatibility
+FORCEINLINE VectorRegister4Float VectorReciprocalSqrtEstimate(const VectorRegister4Float& Vec)
+{
+	return VectorReciprocalSqrt(Vec);
+}
+
+FORCEINLINE VectorRegister4Double VectorReciprocalSqrtEstimate(const VectorRegister4Double& Vec)
+{
+	return VectorReciprocalSqrt(Vec);
+}
+
+FORCEINLINE VectorRegister4Float VectorReciprocalEstimate(const VectorRegister4Float& Vec)
+{
+	return VectorReciprocal(Vec);
+}
+
+FORCEINLINE VectorRegister4Double VectorReciprocalEstimate(const VectorRegister4Double& Vec)
+{
+	return VectorReciprocal(Vec);
+}
+
+FORCEINLINE VectorRegister4Float VectorReciprocalLenEstimate(const VectorRegister4Float& Vector)
+{
+	return VectorReciprocalLen(Vector);
+}
+
+FORCEINLINE VectorRegister4Double VectorReciprocalLenEstimate(const VectorRegister4Double& Vector)
+{
+	return VectorReciprocalLen(Vector);
+}
 
 #endif
 

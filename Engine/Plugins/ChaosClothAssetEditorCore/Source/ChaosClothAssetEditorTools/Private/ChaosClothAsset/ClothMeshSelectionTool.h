@@ -1,8 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
 #include "BaseTools/SingleSelectionMeshEditingTool.h"
+#include "ChaosClothAsset/ClothPatternVertexType.h"
 #include "Selection/PolygonSelectionMechanic.h"
 #include "ClothMeshSelectionTool.generated.h"
 
@@ -150,6 +152,8 @@ private:
 	TUniquePtr<UE::Geometry::FGroupTopology> Topology;
 
 	bool bAnyChangeMade = false;
+
+	UE::Chaos::ClothAsset::EClothPatternVertexType PreviewMeshViewMode = UE::Chaos::ClothAsset::EClothPatternVertexType::Render;  // View mode the preview mesh was built for
 
 	bool bHasNonManifoldMapping = false;
 	TArray<int32> DynamicMeshToSelection;

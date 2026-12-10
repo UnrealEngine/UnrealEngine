@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -193,7 +194,8 @@ public:
 	// Variables
 	UE_API UOptimusVariableDescription* AddVariable(
 		FOptimusDataTypeRef InDataTypeRef,
-	    FName InName = NAME_None
+	    FName InName = NAME_None,
+	    const FString& InDefaultValue = FString()
 		);
 
 	UE_API bool RemoveVariable(
@@ -210,6 +212,12 @@ public:
 		UOptimusVariableDescription* InVariableDesc,
 		FOptimusDataTypeRef InDataType,
 		bool bInForceChange = false
+		);
+
+	/** Set the serialized default value of a variable, as an action so that it survives undo and redo of the add */
+	UE_API bool SetVariableDefaultValue(
+		UOptimusVariableDescription* InVariableDesc,
+		const FString& InDefaultValue
 		);
 
 	UE_API TArray<UOptimusNode*> GetNodesUsingVariable(
@@ -249,6 +257,12 @@ public:
 		UOptimusResourceDescription* InResourceDesc,
 		const FOptimusDataDomain& InDataDomain,
 		bool bInForceChange = false
+		);
+
+	/** Set the component binding of a resource, as an action so that it survives undo and redo of the add */
+	UE_API bool SetResourceComponentBinding(
+		UOptimusResourceDescription* InResourceDesc,
+		UOptimusComponentSourceBinding* InComponentBinding
 		);
 	
 	UE_API TArray<UOptimusNode*> GetNodesUsingResource(
@@ -325,7 +339,7 @@ public:
 	// have to manually perform the move/rename, to avoid invalid reference to the old package
 	UE_API void PostRename(UObject* OldOuter, const FName OldName) override;
 	UE_API virtual void GetAssetRegistryTags(FAssetRegistryTagsContext Context) const override;
-	UE_DEPRECATED(5.4, "Implement the version that takes FAssetRegistryTagsContext instead.")
+	UE_DEPRECATED_OVERRIDE(5.4, "Implement the version that takes FAssetRegistryTagsContext instead.")
 	UE_API virtual void GetAssetRegistryTags(TArray<FAssetRegistryTag>& OutTags) const override;
 
 #if WITH_EDITOR
@@ -424,10 +438,12 @@ protected:
 	friend struct FOptimusResourceAction_RenameResource;
 	friend struct FOptimusResourceAction_SetDataType;
 	friend struct FOptimusResourceAction_SetDataDomain;
+	friend struct FOptimusResourceAction_SetComponentBinding;
 	friend struct FOptimusVariableAction_AddVariable;
 	friend struct FOptimusVariableAction_RemoveVariable;
 	friend struct FOptimusVariableAction_RenameVariable;
 	friend struct FOptimusVariableAction_SetDataType;
+	friend struct FOptimusVariableAction_SetDefaultValue;
 
 	/** Create a resource owned by this deformer but does not add it to the list of known
 	  * resources. Call AddResource for that */
@@ -460,6 +476,11 @@ protected:
 		const FOptimusDataDomain& InDataDomain
 		);
 
+	UE_API bool SetResourceComponentBindingDirect(
+		UOptimusResourceDescription* InResourceDesc,
+		UOptimusComponentSourceBinding* InComponentBinding
+		);
+
 	
 	/** Create a resource owned by this deformer but does not add it to the list of known
 	  * resources. Call AddResource for that */
@@ -485,6 +506,11 @@ protected:
 	UE_API bool SetVariableDataTypeDirect(
 		UOptimusVariableDescription* InResourceDesc,
 		FOptimusDataTypeRef InDataType
+		);
+
+	UE_API bool SetVariableDefaultValueDirect(
+		UOptimusVariableDescription* InVariableDesc,
+		const FString& InDefaultValue
 		);
 
 	UE_API UOptimusComponentSourceBinding* CreateComponentBindingDirect(

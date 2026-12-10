@@ -1,4 +1,5 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -41,16 +42,13 @@ public:
 	UE_API virtual void GetGameplayTags(FGameplayTagContainer& InOutTags) const override;
 	
 	/** Fired when this modifier is activated. */
-	UE_API virtual void OnStart(UMoverComponent* MoverComp, const FMoverTimeStep& TimeStep, const FMoverSyncState& SyncState, const FMoverAuxStateContext& AuxState) override;
+	UE_API virtual void OnActivated(const FMovementModifierActivatedParams& Params) override;
 	
 	/** Fired when this modifier is deactivated. */
-	UE_API virtual void OnEnd(UMoverComponent* MoverComp, const FMoverTimeStep& TimeStep, const FMoverSyncState& SyncState, const FMoverAuxStateContext& AuxState) override;
+	UE_API virtual void OnDeactivated(const FMovementModifierDeactivatedParams& Params) override;
 	
 	/** Fired just before a Substep */
-	UE_API virtual void OnPreMovement(UMoverComponent* MoverComp, const FMoverTimeStep& TimeStep) override;
-
-	/** Fired after a Substep */
-	UE_API virtual void OnPostMovement(UMoverComponent* MoverComp, const FMoverTimeStep& TimeStep, const FMoverSyncState& SyncState, const FMoverAuxStateContext& AuxState) override;
+	UE_API virtual void OnPreMovement(const FMovementModifierPreMovementParams& Params) override;
 	
 	// @return newly allocated copy of this FMovementModifier. Must be overridden by child classes
 	UE_API virtual FMovementModifierBase* Clone() const override;

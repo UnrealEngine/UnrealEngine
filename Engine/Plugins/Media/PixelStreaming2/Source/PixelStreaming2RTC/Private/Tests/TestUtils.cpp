@@ -1,14 +1,17 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "TestUtils.h"
 
 #include "EpicRtcStreamer.h"
-#include "EpicRtcVideoBufferI420.h"
 #include "GenericPlatform/GenericPlatformTime.h"
 #include "IPixelStreaming2Module.h"
 #include "Logging.h"
-#include "PixelCaptureInputFrameI420.h"
+#include "PixelCaptureInputFrameRHI.h"
 #include "PixelStreaming2PluginSettings.h"
+#include "RenderGraphBuilder.h"
+#include "RenderGraphUtils.h"
+#include "RHIGPUReadback.h"
 #include "UtilsAsync.h"
 #include "VideoProducer.h"
 #include "SocketSubsystem.h"
@@ -48,25 +51,40 @@ namespace UE::PixelStreaming2
 
 	bool FSendSolidColorFrame::Update()
 	{
-		TSharedPtr<FPixelCaptureBufferI420> Buffer = MakeShared<FPixelCaptureBufferI420>(FrameConfig.Width, FrameConfig.Height);
+		const int32 Width = FrameConfig.Width;
+		const int32 Height = FrameConfig.Height;
 
-		uint8_t* yData = Buffer->GetMutableDataY();
-		uint8_t* uData = Buffer->GetMutableDataU();
-		uint8_t* vData = Buffer->GetMutableDataV();
-		for (int y = 0; y < Buffer->GetHeight(); ++y)
-		{
-			for (int x = 0; x < Buffer->GetWidth(); ++x)
-			{
-				const int x2 = x / 2;
-				const int y2 = y / 2;
+		TArray<FColor> Pixels;
+		Pixels.Init(FColor(FrameConfig.R, FrameConfig.G, FrameConfig.B, 255), Width * Height);
 
-				yData[x + (y * Buffer->GetStrideY())] = FrameConfig.Y;
-				uData[x2 + (y2 * Buffer->GetStrideUV())] = FrameConfig.U;
-				vData[x2 + (y2 * Buffer->GetStrideUV())] = FrameConfig.V;
-			}
-		}
+		FTextureRHIRef SolidColorTexture;
 
-		VideoProducer->PushFrame(FPixelCaptureInputFrameI420(Buffer));
+		FEvent* Signal = FGenericPlatformProcess::GetSynchEventFromPool(true);
+		ENQUEUE_RENDER_COMMAND(CreateAndPushSolidColorBgraFrame)
+		(
+			[&SolidColorTexture, &Pixels, Width, Height, Signal, Producer = this->VideoProducer](FRHICommandListImmediate& RHICmdList) {
+				FRHITextureCreateDesc Desc =
+					FRHITextureCreateDesc::Create2D(TEXT("PS2TestSolidColorFrame"), Width, Height, EPixelFormat::PF_B8G8R8A8)
+						.SetFlags(ETextureCreateFlags::ShaderResource | ETextureCreateFlags::RenderTargetable)
+						.SetInitialState(ERHIAccess::SRVMask);
+
+				SolidColorTexture = RHICmdList.CreateTexture(Desc);
+
+				const FUpdateTextureRegion2D Region(0, 0, 0, 0, Width, Height);
+				RHICmdList.UpdateTexture2D(
+					SolidColorTexture, 0,
+					Region,
+					Width * sizeof(FColor),
+					reinterpret_cast<const uint8*>(Pixels.GetData()));
+
+				Producer->PushFrame(FPixelCaptureInputFrameRHI(SolidColorTexture));
+
+				Signal->Trigger();
+				
+			});
+		Signal->Wait();
+		FGenericPlatformProcess::ReturnSynchEventToPool(Signal);
+
 		return true;
 	}
 
@@ -123,19 +141,28 @@ namespace UE::PixelStreaming2
 
 	bool FWaitForFrameReceived::Update()
 	{
-		if (VideoSink && VideoSink->HasReceivedFrame())
+		if (VideoConsumer && VideoConsumer->HasReceivedFrame())
 		{
 			UE_LOGF(LogPixelStreaming2RTC, Log, "Successfully received streamed frame.");
 
-			TRefCountPtr<EpicRtcVideoBufferInterface> Buffer = VideoSink->GetReceivedBuffer();
+			FTextureRHIRef ReceivedTexture = VideoConsumer->GetReceivedFrame();
+			if (!ReceivedTexture.IsValid())
+			{
+				UE_LOGF(LogPixelStreaming2RTC, Error, "Received frame texture is null.");
+				VideoConsumer->ResetReceivedFrame();
+				return true;
+			}
+
+			const int32 ActualWidth = ReceivedTexture->GetDesc().Extent.X;
+			const int32 ActualHeight = ReceivedTexture->GetDesc().Extent.Y;
 
 			FString WidthTestString = FString::Printf(TEXT("Expected frame res=%dx%d, actual res=%dx%d"),
 				FrameConfig.Width,
 				FrameConfig.Height,
-				Buffer->GetWidth(),
-				Buffer->GetHeight());
+				ActualWidth,
+				ActualHeight);
 
-			if (FrameConfig.Width != Buffer->GetWidth() || FrameConfig.Height != Buffer->GetHeight())
+			if (FrameConfig.Width != ActualWidth || FrameConfig.Height != ActualHeight)
 			{
 				UE_LOGF(LogPixelStreaming2RTC, Error, "%ls", *WidthTestString);
 			}
@@ -144,51 +171,98 @@ namespace UE::PixelStreaming2
 				UE_LOGF(LogPixelStreaming2RTC, Log, "%ls", *WidthTestString);
 			}
 
-			FEpicRtcVideoBuffer* const BaseFrameBuffer = static_cast<FEpicRtcVideoBuffer*>(Buffer.GetReference());
-			if (!BaseFrameBuffer)
-			{
-				UE_LOGF(LogPixelStreaming2RTC, Error, "Invalid frame buffer");
-				return true;
-			}
+			/* ----- Read back the received BGRA texture ----- */
 
-			if (BaseFrameBuffer->GetBufferFormat() != PixelCaptureBufferFormat::FORMAT_I420)
-			{
-				UE_LOGF(LogPixelStreaming2RTC, Error, "Invalid Pixel Format");
-				return true;
-			}
+			FRHIGPUTextureReadback Readback(TEXT("FWaitForFrameReceivedReadback"));
+			TArray<FColor>		   ResultPixels;
+			ResultPixels.SetNumZeroed(ActualWidth * ActualHeight);
 
-			uint8_t* DataY = reinterpret_cast<uint8_t*>(Buffer->GetData());
-			uint8_t* DataU = DataY + Buffer->GetWidth() * Buffer->GetHeight();
-			uint8_t* DataV = DataU + ((Buffer->GetWidth() + 1) / 2) * ((Buffer->GetHeight() + 1) / 2);
+			FEvent* Signal = FGenericPlatformProcess::GetSynchEventFromPool(true);
 
-			/* ----- Test the pixels of the received frame ---- */
+			ENQUEUE_RENDER_COMMAND(WaitForFrameReceivedReadback)
+			(
+				[&Readback, &ResultPixels, ReceivedTexture, ActualWidth, ActualHeight, Signal](FRHICommandListImmediate& RHICmdList) {
+					FRDGBuilder	   GraphBuilder(RHICmdList);
+					FRDGTextureRef RDGTexture = RegisterExternalTexture(GraphBuilder, ReceivedTexture, TEXT("ReceivedFrameTexture"));
+					AddEnqueueCopyPass(GraphBuilder, &Readback, RDGTexture);
+					GraphBuilder.Execute();
+					RHICmdList.SubmitAndBlockUntilGPUIdle();
 
-			// Due this frame being a single solid color we "should" only need to look at a single element.
-			FString PixelTestString = FString::Printf(TEXT("Expected solid color frame.| Expect: Y=%d, Actual: Y=%d | Expected: U=%d, Actual: U=%d | Expected: V=%d, Actual: V=%d"),
-				FrameConfig.Y,
-				DataY[0],
-				FrameConfig.U,
-				DataU[0],
-				FrameConfig.V,
-				DataV[0]);
+					int32		  RowPitchInPixels = 0;
+					const FColor* Pixels = static_cast<const FColor*>(Readback.Lock(RowPitchInPixels));
+					for (int32 Y = 0; Y < ActualHeight; Y++)
+					{
+						for (int32 X = 0; X < ActualWidth; X++)
+						{
+							ResultPixels[Y * ActualWidth + X] = Pixels[Y * RowPitchInPixels + X];
+						}
+					}
+					Readback.Unlock();
+					Signal->Trigger();
+				});
 
-			const int YDelta = FMath::Max(FrameConfig.Y, DataY[0]) - FMath::Min(FrameConfig.Y, DataY[0]);
-			const int UDelta = FMath::Max(FrameConfig.U, DataU[0]) - FMath::Min(FrameConfig.U, DataU[0]);
-			const int VDelta = FMath::Max(FrameConfig.V, DataV[0]) - FMath::Min(FrameConfig.V, DataV[0]);
-			const int Tolerance = 10;
+			Signal->Wait();
+			FGenericPlatformProcess::ReturnSynchEventToPool(Signal);
+
+			/* ----- Test every pixel of the received frame ---- */
 
 			// Match pixel values within a tolerance as compression can result in color variations, but not much as this is a solid color.
-			if (YDelta > Tolerance || UDelta > Tolerance || VDelta > Tolerance)
+			const int Tolerance = 15;
+			int		  MaxBDelta = 0;
+			int		  MaxGDelta = 0;
+			int		  MaxRDelta = 0;
+			int32	  FailingPixelCount = 0;
+			int32	  FirstFailX = -1;
+			int32	  FirstFailY = -1;
+			FColor	  FirstFailPixel(0, 0, 0, 0);
+
+			for (int32 Y = 0; Y < ActualHeight; Y++)
 			{
-				UE_LOGF(LogPixelStreaming2RTC, Error, "%ls", *PixelTestString);
+				for (int32 X = 0; X < ActualWidth; X++)
+				{
+					const FColor& Pixel = ResultPixels[Y * ActualWidth + X];
+					const int	  BDelta = FMath::Abs(static_cast<int>(FrameConfig.B) - static_cast<int>(Pixel.B));
+					const int	  GDelta = FMath::Abs(static_cast<int>(FrameConfig.G) - static_cast<int>(Pixel.G));
+					const int	  RDelta = FMath::Abs(static_cast<int>(FrameConfig.R) - static_cast<int>(Pixel.R));
+
+					MaxBDelta = FMath::Max(MaxBDelta, BDelta);
+					MaxGDelta = FMath::Max(MaxGDelta, GDelta);
+					MaxRDelta = FMath::Max(MaxRDelta, RDelta);
+
+					if (BDelta > Tolerance || GDelta > Tolerance || RDelta > Tolerance)
+					{
+						if (FailingPixelCount == 0)
+						{
+							FirstFailX = X;
+							FirstFailY = Y;
+							FirstFailPixel = Pixel;
+						}
+						++FailingPixelCount;
+					}
+				}
+			}
+
+			if (FailingPixelCount > 0)
+			{
+				UE_LOGF(LogPixelStreaming2RTC, Error,
+					"Solid color frame mismatch: %d/%d pixels exceeded tolerance=%d. First failure at (%d,%d): expected B=%d G=%d R=%d, got B=%d G=%d R=%d. Max per-channel delta: B=%d G=%d R=%d.",
+					FailingPixelCount, ActualWidth * ActualHeight, Tolerance,
+					FirstFailX, FirstFailY,
+					FrameConfig.B, FrameConfig.G, FrameConfig.R,
+					FirstFailPixel.B, FirstFailPixel.G, FirstFailPixel.R,
+					MaxBDelta, MaxGDelta, MaxRDelta);
 			}
 			else
 			{
-				UE_LOGF(LogPixelStreaming2RTC, Log, "%ls", *PixelTestString);
+				UE_LOGF(LogPixelStreaming2RTC, Log,
+					"Solid color frame validated. Expected B=%d G=%d R=%d. Max per-channel delta across %d pixels: B=%d G=%d R=%d (tolerance=%d).",
+					FrameConfig.B, FrameConfig.G, FrameConfig.R,
+					ActualWidth * ActualHeight,
+					MaxBDelta, MaxGDelta, MaxRDelta, Tolerance);
 			}
 
-			// So we can use this sink for this test again if we want.
-			VideoSink->ResetReceivedFrame();
+			// So we can use this consumer for this test again if we want.
+			VideoConsumer->ResetReceivedFrame();
 
 			return true;
 		}
@@ -278,9 +352,6 @@ namespace UE::PixelStreaming2
 			OutSignallingServer.Reset();
 		}
 
-		// Restore media directions back to default
-		SetMediaDirection(EMediaType::Audio, EMediaDirection::Bidirectional);
-		SetMediaDirection(EMediaType::Video, EMediaDirection::Bidirectional);
 		return true;
 	}
 
@@ -302,32 +373,29 @@ namespace UE::PixelStreaming2
 		return Func();
 	}
 
-	/* ---------- Utility functions ----------- */
-
-	void SetCodec(EVideoCodec Codec)
+	bool FReleaseScopedGuards::Update()
 	{
-		// Set codec
-		UE::PixelStreaming2::DoOnGameThreadAndWait(MAX_uint32, [Codec]() {
-			UPixelStreaming2PluginSettings::CVarEncoderCodec.AsVariable()->Set(*UE::PixelStreaming2::GetCVarStringFromEnum(Codec));
-		});
+    	// The guards are released when this command is destroyed (i.e. after this returns true).
+    	return true;
 	}
 
-	void SetMediaDirection(EMediaType MediaType, EMediaDirection Direction)
+	/* ---------- Utility functions ----------- */
+
+	void SetMediaDirection(EMediaType MediaType, EMediaDirection Direction, TArray<TSharedRef<IGuardCVarValue>>& OutGuards)
 	{
 		bool bTransmit = Direction == EMediaDirection::SendOnly || Direction == EMediaDirection::Bidirectional;
 		bool bReceive = Direction == EMediaDirection::RecvOnly || Direction == EMediaDirection::Bidirectional;
-		DoOnGameThreadAndWait(MAX_uint32, [MediaType, bTransmit, bReceive]() {
-			if (MediaType == EMediaType::Audio)
-			{
-				UPixelStreaming2PluginSettings::CVarWebRTCDisableTransmitAudio->SetWithCurrentPriority(!bTransmit);
-				UPixelStreaming2PluginSettings::CVarWebRTCDisableReceiveAudio->SetWithCurrentPriority(!bReceive);
-			}
-			else if (MediaType == EMediaType::Video)
-			{
-				UPixelStreaming2PluginSettings::CVarWebRTCDisableTransmitVideo->SetWithCurrentPriority(!bTransmit);
-				UPixelStreaming2PluginSettings::CVarWebRTCDisableReceiveVideo->SetWithCurrentPriority(!bReceive);
-			}
-		});
+
+		if (MediaType == EMediaType::Audio)
+		{
+			OutGuards.Add(MakeShared<TGuardCVarValue<bool>>(UPixelStreaming2PluginSettings::CVarWebRTCDisableTransmitAudio, !bTransmit));
+			OutGuards.Add(MakeShared<TGuardCVarValue<bool>>(UPixelStreaming2PluginSettings::CVarWebRTCDisableReceiveAudio, !bReceive));
+		}
+		else if (MediaType == EMediaType::Video)
+		{
+			OutGuards.Add(MakeShared<TGuardCVarValue<bool>>(UPixelStreaming2PluginSettings::CVarWebRTCDisableTransmitVideo, !bTransmit));
+			OutGuards.Add(MakeShared<TGuardCVarValue<bool>>(UPixelStreaming2PluginSettings::CVarWebRTCDisableReceiveVideo, !bReceive));
+		}
 	}
 
 	TSharedPtr<IPixelStreaming2Streamer> CreateStreamer(const FString& StreamerName, int StreamerPort)

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -96,8 +97,9 @@ private:
 	 * @param bThumbMouseButtonNavigation Whether to allow forward and back navigation via the mouse thumb buttons.
 	 * @param bUseTransparency Whether to enable transparency.
 	 * @param bJSBindingToLoweringEnabled Whether we ToLower all JavaScript member names.
+	 * @param bJSBindingsInMainFrameOnly Whether only the main frame may call the bound UObjects.
 	 */
-	FCEFWebBrowserWindow(CefRefPtr<CefBrowser> Browser, CefRefPtr<FCEFBrowserHandler> Handler, FString Url, TOptional<FString> ContentsToLoad, FString UserAgentProduct, bool bShowErrorMessage, bool bThumbMouseButtonNavigation, bool bUseTransparency, bool bJSBindingToLoweringEnabled, bool bUsingAcceleratedPaint);
+	FCEFWebBrowserWindow(CefRefPtr<CefBrowser> Browser, CefRefPtr<FCEFBrowserHandler> Handler, FString Url, TOptional<FString> ContentsToLoad, FString UserAgentProduct, bool bShowErrorMessage, bool bThumbMouseButtonNavigation, bool bUseTransparency, bool bJSBindingToLoweringEnabled, bool bJSBindingsInMainFrameOnly, bool bUsingAcceleratedPaint);
 
 	/**
 	 * Create the SWidget for this WebBrowserWindow
@@ -113,7 +115,13 @@ public:
 	bool UseTransparency() const { return bUseTransparency; }
 	bool UsingAcceleratedPaint() const { return bUsingAcceleratedPaint; }
 	FString GetUserAgentProduct() const { return UserAgentProduct; }
-	
+	bool AreJSBindingsInMainFrameOnly() const;
+
+#if WITH_DEV_AUTOMATION_TESTS
+	/** See FCEFJSScripting::SetJSBindingsInMainFrameOnlyForTests. */
+	void SetJSBindingsInMainFrameOnlyForTests(bool bMainFrameOnly);
+#endif
+
 public:
 
 	// IWebBrowserWindow Interface
@@ -634,6 +642,24 @@ private:
 	/** Used to convert a FPointerEvent to a CefMouseEvent */
 	CefMouseEvent GetCefMouseEvent(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent, bool bIsPopup);
 
+	/**
+	 * Records a touch press that Slate delivered as a mouse button press. Only the first touch is kept while it is
+	 * down; a press from a non-touch pointer forgets it.
+	 */
+	void TrackPointerPress(const FPointerEvent& MouseEvent);
+
+	/** Forgets the recorded touch press when its own pointer is released. */
+	void ReleaseTouchPress(const FPointerEvent& MouseEvent);
+
+	/**
+	 * Forgets the recorded touch press if a move from another pointer shows it ended without its release reaching
+	 * this browser.
+	 */
+	void ForgetEndedTouchPress(const FPointerEvent& MouseEvent);
+
+	/** Whether the event comes from the recorded touch press. */
+	bool IsFromPressedTouch(const FPointerEvent& MouseEvent) const;
+
 	/** Specifies whether or not a point falls within any tagged drag regions that are draggable. */
 	bool IsInDragRegion(const FIntPoint& Point);
 
@@ -780,6 +806,20 @@ private:
 	/** Tracks whether or not the user initiated a window drag by clicking on a page's drag region. */
 	bool bDraggingWindow;
 
+	struct FPressedTouch
+	{
+		uint32 UserIndex;
+		uint32 PointerIndex;
+	};
+
+	/**
+	 * A touch (or a pen, which the Windows application layer delivers as touch) pressed in this browser. The OS
+	 * cursor does not follow such a pointer, so while it is down Slate's synthetic cursor moves report the parked
+	 * cursor position. Forwarding those would make every drag in the page jump back and forth between the two
+	 * positions.
+	 */
+	TOptional<FPressedTouch> PressedTouch;
+
 	/** Used for unhandled key events forwarding*/
 	TOptional<FKeyEvent> PreviousKeyDownEvent;
 	TOptional<FKeyEvent> PreviousKeyUpEvent;
@@ -819,7 +859,10 @@ private:
 	/** Handling of passing and marshalling messages for JS integration is delegated to a helper class*/
 	TSharedPtr<FCEFJSScripting> Scripting;
 
-#if !PLATFORM_LINUX
+#if PLATFORM_LINUX
+	/** Tracks the most recent text selection reported by OnTextSelectionChanged. */
+	FString LastTextSelection;
+#else
 	/** Handling of foreign language character input is delegated to a helper class */
 	TSharedPtr<FCEFImeHandler> Ime;
 #endif

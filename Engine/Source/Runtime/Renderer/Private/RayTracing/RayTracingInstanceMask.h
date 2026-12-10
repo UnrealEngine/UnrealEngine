@@ -1,8 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 #pragma once
 
 #include "CoreMinimal.h"
 #include "RHIDefinitions.h"
+#include "RayTracingMeshDrawCommands.h"
 
 #if RHI_RAYTRACING
 
@@ -10,36 +12,11 @@
 struct FMeshBatch;
 class FPrimitiveSceneProxy;
 class FSceneViewFamily;
-struct FRayTracingInstance;
-class FRayTracingMeshCommand;
 class FMaterial;
 enum EBlendMode : int;
 
-struct FRayTracingMaskAndFlags
-{
-	/** Instance mask that can be used to exclude the instance from specific effects (eg. ray traced shadows). */
-	uint8 Mask = 0xFF;
-
-	/** Whether the instance is forced opaque, i.e. anyhit shaders are disabled on this instance. */
-	uint8 bForceOpaque : 1 = false;
-
-	/** Whether ray hits should be registered for front and back faces. */
-	uint8 bDoubleSided : 1 = false;
-	
-	/** Whether front and back facings should be reversed. */
-	uint8 bReverseCulling : 1 = false;
-
-	/** Whether any or all of the segments in the instance are decals. */
-	uint8 bAnySegmentsDecal : 1 = false;
-	uint8 bAllSegmentsDecal : 1 = false;
-
-	/** Whether all of the segments in the instance are translucent. */
-	uint8 bAllSegmentsTranslucent : 1 = false;
-};
-
-
-/** Describes what type of ray tracing we are doing. This is used to know which set of ray flags
- * to use, and is also stored in the mesh command so we know when to invalidate them. */
+/** Describes what type of ray tracing we are doing. 
+ * This is used to know which set of ray flags to use, and is also stored in the mesh command so we know when to invalidate them. */
 enum class ERayTracingType : uint8
 {
 	RayTracing,
@@ -47,21 +24,19 @@ enum class ERayTracingType : uint8
 	LightMapTracing,
 };
 
-/** Compute the mask based on blend mode for different ray tracing mode*/
+/** Compute the mask based on blend mode for different ray tracing mode */
 RENDERER_API uint8 BlendModeToRayTracingInstanceMask(const EBlendMode BlendMode, bool bIsDitherMasked, bool bCastShadow, ERayTracingType RayTracingType);
 
+void SetupRayTracingMeshCommand(FRayTracingMeshCommand& MeshCommand, const FMeshBatch& MeshBatch, const FMaterial& MaterialResource);
 
-//-------------------------------------------------------
-//	Build Instance mask and flags (if needed)
-//-------------------------------------------------------
+FRayTracingInstanceMaskAndFlags ComputeRayTracingInstanceMaskAndFlags(
+	const FRayTracingCachedMeshCommandFlags& CachedMeshCommandFlags,
+	bool bNaniteRayTracing,
+	bool bIsHairStrands,
+	const FPrimitiveSceneProxy& PrimitiveSceneProxy,
+	ERayTracingType RayTracingType);
 
-// Build mask and flags without modification of RayTracingInstance
-FRayTracingMaskAndFlags BuildRayTracingInstanceMaskAndFlags(const FRayTracingInstance& Instance, const FPrimitiveSceneProxy& PrimitiveSceneProxy);
-
-//-------------------------------------------------------
-//	FRayTracingMeshCommand related mask setup and update
-//-------------------------------------------------------
-void SetupRayTracingMeshCommandMaskAndStatus(FRayTracingMeshCommand& MeshCommand, const FMeshBatch& MeshBatch, const FPrimitiveSceneProxy* PrimitiveSceneProxy,
-	const FMaterial& MaterialResource, ERayTracingType RayTracingType);
+/** Returns true if the instance mask doesn't contain any opaque bits */
+bool IsInstanceMaskTranslucent(uint8 InstanceMask, bool bIsHairStrands, ERayTracingType RayTracingType);
 
 #endif

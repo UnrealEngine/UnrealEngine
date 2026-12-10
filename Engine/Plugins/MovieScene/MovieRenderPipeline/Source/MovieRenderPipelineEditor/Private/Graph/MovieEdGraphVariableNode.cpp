@@ -1,13 +1,11 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Graph/MovieEdGraphVariableNode.h"
 
-#include "MovieEdGraph.h"
 #include "EdGraph/EdGraphPin.h"
-#include "Framework/Notifications/NotificationManager.h"
 #include "Graph/MovieGraphConfig.h"
 #include "Graph/Nodes/MovieGraphVariableNode.h"
-#include "Widgets/Notifications/SNotificationList.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MovieEdGraphVariableNode)
 
@@ -34,39 +32,6 @@ void UMoviePipelineEdGraphVariableNode::AllocateDefaultPins()
 			NewPin->PinToolTip = GetPinTooltip(OutputPins[0]);
 		}
 	}
-}
-
-bool UMoviePipelineEdGraphVariableNode::CanPasteHere(const UEdGraph* TargetGraph) const
-{
-	const UMoviePipelineEdGraph* MovieEdGraph = Cast<UMoviePipelineEdGraph>(TargetGraph);
-	if (!MovieEdGraph)
-	{
-		return false;
-	}
-	
-	const UMovieGraphConfig* DestinationMovieGraph = MovieEdGraph->GetPipelineGraph();
-	if (!DestinationMovieGraph)
-	{
-		return false;
-	}
-	
-	// Only allow pasting the variable node into the graph that it originated from
-	if (DestinationMovieGraph->GetPathName() != OriginGraph.ToString())
-	{
-		FNotificationInfo Info(LOCTEXT("VariableNodePasteWarning", "Variable nodes cannot be pasted between graphs."));
-		Info.ExpireDuration = 3.0f;
-		Info.bUseLargeFont = false;
-		Info.Image = FCoreStyle::Get().GetBrush(TEXT("MessageLog.Warning"));
-		const TSharedPtr<SNotificationItem> Notification = FSlateNotificationManager::Get().AddNotification(Info);
-		if (Notification.IsValid())
-		{
-			Notification->SetCompletionState(SNotificationItem::CS_None);
-		}
-		
-		return false;
-	}
-
-	return true;
 }
 
 FText UMoviePipelineEdGraphVariableNode::GetTooltipText() const

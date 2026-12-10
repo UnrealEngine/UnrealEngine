@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "RigDynamicsSolverExecution.h"
 #include "RigDynamicsSolver.h"
@@ -26,6 +27,10 @@ TAutoConsoleVariable<int32> CVarControlRigDynamicsAllowVisualization(
 TAutoConsoleVariable<int> CVarControlRigDynamicsEnableStepSolver(
 	TEXT("ControlRig.Dynamics.EnableStepSolver"), 1,
 	TEXT("Setting to zero disables stepping the solver"));
+
+CSV_DECLARE_CATEGORY_MODULE_EXTERN(ENGINE_API, Animation);
+DECLARE_CYCLE_STAT(TEXT("ControlRig_StepDynamicsSolver"), STAT_ControlRig_StepDynamicsSolver, STATGROUP_Anim);
+DECLARE_CYCLE_STAT(TEXT("ControlRig_InstantiateDynamics"), STAT_ControlRig_InstantiateDynamics, STATGROUP_Anim);
 
 //======================================================================================================================
 // Macros to reduce boilerplate for the Get/Set solver property nodes. Note that these can't
@@ -74,6 +79,32 @@ FRigUnit_HierarchyGetDynamicsSolver##PropName##_Execute()                       
 		GetSolver(*ExecuteContext.Hierarchy, DynamicsSolverComponentKey))         \
 	{                                                                             \
 		PropName = Component->Settings.PropName;                                  \
+	}                                                                             \
+}
+
+// General-purpose Get/Set for a member nested anywhere under the solver component (e.g.
+// SpaceMotion.Drag.ExternalLinearVelocity). NodeSuffix names the unit
+// (FRigUnit_Hierarchy[Set|Get]DynamicsSolver##NodeSuffix); MemberPath is the access path on the
+// component below the leading "Component->"; PinMember is the unit's (short) value-pin member.
+#define IMPLEMENT_SET_DYNAMICS_SOLVER_MEMBER(NodeSuffix, MemberPath, PinMember)   \
+FRigUnit_HierarchySetDynamicsSolver##NodeSuffix##_Execute()                       \
+{                                                                                 \
+	if (!ExecuteContext.Hierarchy) { return; }                                    \
+	if (FRigDynamicsSolverComponent* Component =                                  \
+		GetSolver(*ExecuteContext.Hierarchy, DynamicsSolverComponentKey))         \
+	{                                                                             \
+		Component->MemberPath = PinMember;                                        \
+	}                                                                             \
+}
+
+#define IMPLEMENT_GET_DYNAMICS_SOLVER_MEMBER(NodeSuffix, MemberPath, PinMember)   \
+FRigUnit_HierarchyGetDynamicsSolver##NodeSuffix##_Execute()                       \
+{                                                                                 \
+	if (!ExecuteContext.Hierarchy) { return; }                                    \
+	if (const FRigDynamicsSolverComponent* Component =                            \
+		GetSolver(*ExecuteContext.Hierarchy, DynamicsSolverComponentKey))         \
+	{                                                                             \
+		PinMember = Component->MemberPath;                                        \
 	}                                                                             \
 }
 
@@ -131,13 +162,15 @@ FRigVMStructUpgradeInfo FRigUnit_SpawnDynamicsSolver::GetUpgradeInfo() const
 	// SpaceMotion / TeleportDetection split (drag-related sub-pins on SimulationSpaceSettings did
 	// not exist - drag fields lived on the separate DragSettings pin, remapped further down).
 	Info.AddRemappedPin(TEXT("SimulationSpaceSettings.SpaceMovementAmount"),                    TEXT("SpaceMotion.InertialForces.Amount"));
-	Info.AddRemappedPin(TEXT("SimulationSpaceSettings.VelocityScaleZ"),                         TEXT("SpaceMotion.VerticalMotionScale"));
+	Info.AddRemappedPin(TEXT("SimulationSpaceSettings.VelocityScaleZ"),                         TEXT("SpaceMotion.LinearMotionScale.Z"));
 	Info.AddRemappedPin(TEXT("SimulationSpaceSettings.bClampLinearVelocity"),                   TEXT("SpaceMotion.bClampLinearVelocity"));
-	Info.AddRemappedPin(TEXT("SimulationSpaceSettings.MaxLinearVelocity"),                      TEXT("SpaceMotion.MaxLinearVelocity"));
+	// SimulationSpaceSettings.MaxLinearVelocity (float) cannot map cleanly to SpaceMotion.MaxLinearVelocity
+	// (FVector) - the leaf type changed. Old overrides are dropped; users see the new default.
 	Info.AddRemappedPin(TEXT("SimulationSpaceSettings.bClampAngularVelocity"),                  TEXT("SpaceMotion.bClampAngularVelocity"));
 	Info.AddRemappedPin(TEXT("SimulationSpaceSettings.MaxAngularVelocity"),                     TEXT("SpaceMotion.MaxAngularVelocity"));
 	Info.AddRemappedPin(TEXT("SimulationSpaceSettings.bClampLinearAcceleration"),               TEXT("SpaceMotion.bClampLinearAcceleration"));
-	Info.AddRemappedPin(TEXT("SimulationSpaceSettings.MaxLinearAcceleration"),                  TEXT("SpaceMotion.MaxLinearAcceleration"));
+	// SimulationSpaceSettings.MaxLinearAcceleration (float) -> SpaceMotion.MaxLinearAcceleration
+	// (FVector): same type-mismatch problem as MaxLinearVelocity. Old overrides are dropped.
 	Info.AddRemappedPin(TEXT("SimulationSpaceSettings.bClampAngularAcceleration"),              TEXT("SpaceMotion.bClampAngularAcceleration"));
 	Info.AddRemappedPin(TEXT("SimulationSpaceSettings.MaxAngularAcceleration"),                 TEXT("SpaceMotion.MaxAngularAcceleration"));
 	Info.AddRemappedPin(TEXT("SimulationSpaceSettings.bTeleportFromLinearAcceleration"),        TEXT("TeleportDetection.bFromLinearAcceleration"));
@@ -150,8 +183,8 @@ FRigVMStructUpgradeInfo FRigUnit_SpawnDynamicsSolver::GetUpgradeInfo() const
 	Info.AddRemappedPin(TEXT("SimulationSpaceSettings.OrientationChangeThresholdForTeleport"),  TEXT("TeleportDetection.OrientationChangeThreshold"));
 
 	// DragSettings sub-pins move into the new SpaceMotion.Drag nested sub-pin.
-	Info.AddRemappedPin(TEXT("DragSettings.LinearDragMultiplier"),       TEXT("SpaceMotion.Drag.LinearDragMultiplier"));
-	Info.AddRemappedPin(TEXT("DragSettings.AngularDragMultiplier"),      TEXT("SpaceMotion.Drag.AngularDragMultiplier"));
+	Info.AddRemappedPin(TEXT("DragSettings.LinearDragMultiplier"),       TEXT("SpaceMotion.Drag.LinearDampingMultiplier"));
+	Info.AddRemappedPin(TEXT("DragSettings.AngularDragMultiplier"),      TEXT("SpaceMotion.Drag.AngularDampingMultiplier"));
 	Info.AddRemappedPin(TEXT("DragSettings.ExternalLinearVelocity"),     TEXT("SpaceMotion.Drag.ExternalLinearVelocity"));
 	Info.AddRemappedPin(TEXT("DragSettings.ExternalAngularVelocity"),    TEXT("SpaceMotion.Drag.ExternalAngularVelocity"));
 	Info.AddRemappedPin(TEXT("DragSettings.ExternalTurbulenceVelocity"), TEXT("SpaceMotion.Drag.ExternalTurbulenceVelocity"));
@@ -204,6 +237,7 @@ FRigUnit_GetDynamicsSolverExists_Execute()
 //======================================================================================================================
 FRigUnit_InstantiateDynamics_Execute()
 {
+	SCOPE_CYCLE_COUNTER(STAT_ControlRig_InstantiateDynamics);
 	DECLARE_SCOPE_HIERARCHICAL_COUNTER_RIGUNIT();
 	SCOPED_NAMED_EVENT(RigDynamicsSolver_Instantiate, FColor::Yellow);
 
@@ -227,8 +261,10 @@ FRigUnit_InstantiateDynamics_Execute()
 //======================================================================================================================
 FRigUnit_StepDynamicsSolver_Execute()
 {
+	SCOPE_CYCLE_COUNTER(STAT_ControlRig_StepDynamicsSolver);
 	DECLARE_SCOPE_HIERARCHICAL_COUNTER_RIGUNIT();
 	SCOPED_NAMED_EVENT(RigDynamicsSolver_StepSimulation, FColor::Yellow);
+	CSV_SCOPED_TIMING_STAT(Animation, ControlRigStepDynamicsSolver);
 
 	if (!ExecuteContext.Hierarchy)
 	{
@@ -258,12 +294,9 @@ FRigUnit_StepDynamicsSolver_Execute()
 
 			if (FRigDynamicsSolver* Solver = SolverComponent->GetDynamicsSolver())
 			{
-				const USceneComponent* OwningSceneComponent = ControlRig->GetOwningSceneComponent();
-				const AActor* OwningActorPtr = OwningSceneComponent ? OwningSceneComponent->GetOwner() : nullptr;
-
 				Solver->StepSimulation(
-					ExecuteContext, Hierarchy, *SolverComponent, OwningActorPtr,
-					DeltaTimeOverride, SimulationSpaceDeltaTimeOverride, Alpha, bTrackVelocitiesDuringPassThrough);
+					ExecuteContext, Hierarchy, *SolverComponent, DeltaTimeOverride,
+					SimulationSpaceDeltaTimeOverride, Alpha, bTrackVelocitiesDuringPassThrough);
 
 				if (Alpha > 0.0f
 					&& CVarControlRigDynamicsAllowVisualization.GetValueOnAnyThread() != 0
@@ -329,3 +362,39 @@ IMPLEMENT_GET_DYNAMICS_SOLVER_SETTING(NumIterations)
 //======================================================================================================================
 IMPLEMENT_SET_DYNAMICS_SOLVER_SETTING(NumConstraintSubIterations)
 IMPLEMENT_GET_DYNAMICS_SOLVER_SETTING(NumConstraintSubIterations)
+//======================================================================================================================
+IMPLEMENT_SET_DYNAMICS_SOLVER_MEMBER(SpaceMotionLinearMotionScale, SpaceMotion.LinearMotionScale, LinearMotionScale)
+IMPLEMENT_GET_DYNAMICS_SOLVER_MEMBER(SpaceMotionLinearMotionScale, SpaceMotion.LinearMotionScale, LinearMotionScale)
+//======================================================================================================================
+IMPLEMENT_SET_DYNAMICS_SOLVER_MEMBER(SpaceMotionAngularMotionScale, SpaceMotion.AngularMotionScale, AngularMotionScale)
+IMPLEMENT_GET_DYNAMICS_SOLVER_MEMBER(SpaceMotionAngularMotionScale, SpaceMotion.AngularMotionScale, AngularMotionScale)
+//======================================================================================================================
+IMPLEMENT_SET_DYNAMICS_SOLVER_MEMBER(SpaceMotionInertialForces, SpaceMotion.InertialForces, InertialForces)
+IMPLEMENT_GET_DYNAMICS_SOLVER_MEMBER(SpaceMotionInertialForces, SpaceMotion.InertialForces, InertialForces)
+//======================================================================================================================
+IMPLEMENT_SET_DYNAMICS_SOLVER_MEMBER(Drag, SpaceMotion.Drag, Drag)
+IMPLEMENT_GET_DYNAMICS_SOLVER_MEMBER(Drag, SpaceMotion.Drag, Drag)
+//======================================================================================================================
+IMPLEMENT_SET_DYNAMICS_SOLVER_MEMBER(SpaceMotionInertialForcesAmount, SpaceMotion.InertialForces.Amount, Amount)
+IMPLEMENT_GET_DYNAMICS_SOLVER_MEMBER(SpaceMotionInertialForcesAmount, SpaceMotion.InertialForces.Amount, Amount)
+//======================================================================================================================
+IMPLEMENT_SET_DYNAMICS_SOLVER_MEMBER(DragLinearDampingMultiplier, SpaceMotion.Drag.LinearDampingMultiplier, LinearDampingMultiplier)
+IMPLEMENT_GET_DYNAMICS_SOLVER_MEMBER(DragLinearDampingMultiplier, SpaceMotion.Drag.LinearDampingMultiplier, LinearDampingMultiplier)
+//======================================================================================================================
+IMPLEMENT_SET_DYNAMICS_SOLVER_MEMBER(DragAngularDampingMultiplier, SpaceMotion.Drag.AngularDampingMultiplier, AngularDampingMultiplier)
+IMPLEMENT_GET_DYNAMICS_SOLVER_MEMBER(DragAngularDampingMultiplier, SpaceMotion.Drag.AngularDampingMultiplier, AngularDampingMultiplier)
+//======================================================================================================================
+IMPLEMENT_SET_DYNAMICS_SOLVER_MEMBER(DragAdditionalDamping, SpaceMotion.Drag.AdditionalDamping, AdditionalDamping)
+IMPLEMENT_GET_DYNAMICS_SOLVER_MEMBER(DragAdditionalDamping, SpaceMotion.Drag.AdditionalDamping, AdditionalDamping)
+//======================================================================================================================
+IMPLEMENT_SET_DYNAMICS_SOLVER_MEMBER(DragExternalVelocitySpace, SpaceMotion.Drag.ExternalVelocitySpace, ExternalVelocitySpace)
+IMPLEMENT_GET_DYNAMICS_SOLVER_MEMBER(DragExternalVelocitySpace, SpaceMotion.Drag.ExternalVelocitySpace, ExternalVelocitySpace)
+//======================================================================================================================
+IMPLEMENT_SET_DYNAMICS_SOLVER_MEMBER(DragExternalLinearVelocity, SpaceMotion.Drag.ExternalLinearVelocity, ExternalLinearVelocity)
+IMPLEMENT_GET_DYNAMICS_SOLVER_MEMBER(DragExternalLinearVelocity, SpaceMotion.Drag.ExternalLinearVelocity, ExternalLinearVelocity)
+//======================================================================================================================
+IMPLEMENT_SET_DYNAMICS_SOLVER_MEMBER(DragExternalAngularVelocity, SpaceMotion.Drag.ExternalAngularVelocity, ExternalAngularVelocity)
+IMPLEMENT_GET_DYNAMICS_SOLVER_MEMBER(DragExternalAngularVelocity, SpaceMotion.Drag.ExternalAngularVelocity, ExternalAngularVelocity)
+//======================================================================================================================
+IMPLEMENT_SET_DYNAMICS_SOLVER_MEMBER(DragExternalTurbulenceVelocity, SpaceMotion.Drag.ExternalTurbulenceVelocity, ExternalTurbulenceVelocity)
+IMPLEMENT_GET_DYNAMICS_SOLVER_MEMBER(DragExternalTurbulenceVelocity, SpaceMotion.Drag.ExternalTurbulenceVelocity, ExternalTurbulenceVelocity)

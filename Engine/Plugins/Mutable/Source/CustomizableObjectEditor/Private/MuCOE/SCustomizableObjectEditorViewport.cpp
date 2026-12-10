@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "MuCOE/SCustomizableObjectEditorViewport.h"
 
@@ -384,8 +385,23 @@ void SCustomizableObjectEditorViewportTabBody::SetTransformWidgetVisibility(cons
 void SCustomizableObjectEditorViewportTabBody::HideGizmoClipMesh() const
 {
 	SetTransformWidgetVisibility(EVisibility::Hidden);
-	
+
 	LevelViewportClient->HideGizmoClipMesh();
+}
+
+
+void SCustomizableObjectEditorViewportTabBody::ShowGizmoPrimitive(UCustomizableObjectNode& Node, TInstancedStruct<FCustomizableObjectPrimitive>* Primitive, bool bIsParameterDefault) const
+{
+	// An empty primitive has nothing to move, so it gets no transform toolbar.
+	SetTransformWidgetVisibility(Primitive && Primitive->IsValid() ? EVisibility::Visible : EVisibility::Hidden);
+	LevelViewportClient->ShowGizmoPrimitive(Node, Primitive, bIsParameterDefault);
+}
+
+
+void SCustomizableObjectEditorViewportTabBody::HideGizmoPrimitive() const
+{
+	SetTransformWidgetVisibility(EVisibility::Hidden);
+	LevelViewportClient->HideGizmoPrimitive();
 }
 
 

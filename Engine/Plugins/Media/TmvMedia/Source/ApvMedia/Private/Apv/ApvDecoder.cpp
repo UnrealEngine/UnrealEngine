@@ -1,8 +1,34 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "ApvDecoder.h"
 #include "ApvMediaLog.h"
+#include "HAL/IConsoleManager.h"
 #include "Templates/UniquePtr.h"
+
+// Tile destinations are mapped GPU upload memory, which is write-combined. The APV
+// decoder writes a tile 8x8 block at a time, a quarter of a cache line per store with
+// a stride jump between block rows, so every store there becomes a partial-line bus
+// transaction and three quarters of the write bandwidth it consumes is wasted. With
+// this enabled the decoder stages each tile component in a packed per-worker buffer
+// and copies it out in one block instead, which is sequential full-line writes.
+//
+// Output is identical either way, so this is purely a performance choice, and it only
+// pays where memory bandwidth is the constraint: measured 2.2-3.0x faster tile decode
+// on a 2-channel desktop and neutral on an 8-channel server whose baseline already
+// matched the desktop's staged result. Off in the decoder by default; ApvMedia opts in
+// because it always writes to upload memory. Set 0 to measure the direct path.
+// Latched when the decoder is created, so a change takes effect on the next clip.
+static TAutoConsoleVariable<int32> CVarTmvApvStageTileOutput(
+	TEXT("r.TmvMedia.ApvStageTileOutput"),
+	1,
+	TEXT("If 1 (default), the APV decoder stages each tile component in a packed buffer ")
+	TEXT("and copies it to the destination in one block; if 0, it writes each 8x8 block ")
+	TEXT("straight there. Staging avoids partial cache-line writes to write-combined ")
+	TEXT("upload memory and is worth 2.2-3.0x on tile decode where memory bandwidth is ")
+	TEXT("the constraint, and neutral where it is not. Output is identical either way. ")
+	TEXT("Latched at decoder creation."),
+	ECVF_Default);
 
 namespace UE::ApvMedia
 {
@@ -36,10 +62,14 @@ namespace UE::ApvMedia
 			return TEXT("Invalid profile");
 		case OAPV_ERR_INVALID_LEVEL:
 			return TEXT("Invalid level");
+		case OAPV_ERR_INVALID_BAND:
+			return TEXT("Invalid band");
 		case OAPV_ERR_INVALID_WIDTH:
 			return TEXT("Invalid width");
 		case OAPV_ERR_INVALID_HEIGHT:
 			return TEXT("Invalid height");
+		case OAPV_ERR_INVALID_FPS:
+			return TEXT("Invalid or missing frame rate");
 		case OAPV_ERR_INVALID_QP:
 			return TEXT("Invalid QP");
 		case OAPV_ERR_INVALID_FAMILY:
@@ -154,48 +184,40 @@ namespace UE::ApvMedia
 		return RefCount;
 	}
 
-#if OAPV_HAS_MEMORY_API
-	void* ApvMallocHandler(size_t InSize)
+	void* ApvMallocHandler(void* /*InUserData*/, unsigned int InSize)
 	{
 		return FMemory::Malloc(InSize);
 	}
 
-	void* ApvCallocHandler(size_t InCount, size_t InSize)
+	void* ApvCallocHandler(void* /*InUserData*/, unsigned int InCount, unsigned int InSize)
 	{
-		return FMemory::MallocZeroed(InCount * InSize);
+		return FMemory::MallocZeroed(static_cast<SIZE_T>(InCount) * static_cast<SIZE_T>(InSize));
 	}
 
-	void* ApvReallocHandler(void* InBlock, size_t InSize)
+	void* ApvReallocHandler(void* /*InUserData*/, void* InBlock, unsigned int InSize)
 	{
 		return FMemory::Realloc(InBlock, InSize);
 	}
 
-	void ApvFreeHandler(void* InBlock)
+	void ApvFreeHandler(void* /*InUserData*/, void* InBlock)
 	{
-		return FMemory::Free(InBlock);
+		FMemory::Free(InBlock);
 	}
 
-	void ApvInstallMemoryHooks() 
+	const oapv_ops_mem_t* GetApvMemoryOps()
 	{
-		static bool bIsInstalled = false;	// todo: manage this more globally.
-		if (!bIsInstalled)
+		static const oapv_ops_mem_t MemoryOps =
 		{
-			oapv_memory_callbacks_t ApvMemoryCallbacks;
-			FMemory::Memzero(&ApvMemoryCallbacks, sizeof(ApvMemoryCallbacks));
-			ApvMemoryCallbacks.malloc = ApvMallocHandler;
-			ApvMemoryCallbacks.calloc = ApvCallocHandler;
-			ApvMemoryCallbacks.realloc = ApvReallocHandler;
-			ApvMemoryCallbacks.free = ApvFreeHandler;
-			if (oapv_set_memory_callbacks(&ApvMemoryCallbacks) != OAPV_OK)
-			{
-				UE_LOGF(LogApvMedia, Error, "ApvDecoder: Failed to install APV memory callback handlers.");
-			}
-			bIsInstalled = true;	// don't call this again.
-		}
+			OAPV_OPS_MAGIC_CODE_MEM,
+			ApvMallocHandler,
+			ApvCallocHandler,
+			ApvReallocHandler,
+			ApvFreeHandler,
+			nullptr
+		};
+		return &MemoryOps;
 	}
-#endif
 
-#if OAPV_HAS_LOGGING_API
 	void ApvLogHandler(const char* message, int verbosity, void* userdata)
 	{
 		switch (verbosity)
@@ -226,9 +248,8 @@ namespace UE::ApvMedia
 
 		}
 	}
-#endif
 
-#if OAPV_HAS_CPU_TRACE_API && CPUPROFILERTRACE_ENABLED
+#if CPUPROFILERTRACE_ENABLED
 	void ApvCpuTraceBegin(const char* InName, const char* InFile, int InLine)
 	{
 		FCpuProfilerTrace::OutputBeginDynamicEvent(InName, InFile, InLine);
@@ -256,23 +277,22 @@ namespace UE::ApvMedia
 		}
 	}
 #endif
-	
-	FApvDecoderContext::FApvDecoderContext(int32 InNumDecodeThreads)
-	{
-#if OAPV_HAS_MEMORY_API
-		ApvInstallMemoryHooks();
-#endif
-#if	OAPV_HAS_LOGGING_API
-		ApvInstallLogHandler();
-#endif
 
-#if OAPV_HAS_CPU_TRACE_API && CPUPROFILERTRACE_ENABLED
+	void InstallApvGlobalCallbacks()
+	{
+		ApvInstallLogHandler();
+#if CPUPROFILERTRACE_ENABLED
 		ApvInstallCpuTraceHandlers();
 #endif
-		
+	}
+
+	FApvDecoderContext::FApvDecoderContext(int32 InNumDecodeThreads)
+	{
 		oapvd_cdesc_t DecoderDescriptor;
 		FMemory::Memzero(&DecoderDescriptor, sizeof(oapvd_cdesc_t));
 		DecoderDescriptor.threads = InNumDecodeThreads;
+		DecoderDescriptor.ops_mem = GetApvMemoryOps();
+		DecoderDescriptor.stage_tile_output = CVarTmvApvStageTileOutput.GetValueOnAnyThread() != 0 ? 1 : 0;
 
 		int Err = 0;
 		did = oapvd_create(&DecoderDescriptor, &Err);
@@ -283,14 +303,8 @@ namespace UE::ApvMedia
 		else
 		{
 			UE_LOGF(LogApvMedia, Log,
-				"ApvDecoderContext: created OpenApv decoder (v%ls) with %d worker threads",
-				StringCast<TCHAR>(oapv_version(nullptr)).Get(), DecoderDescriptor.threads);
-		}
-		
-		mid = oapvm_create(&Err);
-		if(OAPV_FAILED(Err))
-		{
-			UE_LOGF(LogApvMedia, Error, "ApvDecoderContext: cannot create OpenApv metadata container (err=%d)", Err);
+				"ApvDecoderContext: created OpenApv decoder (v%ls) with %d worker threads, staged tile output %ls",
+				StringCast<TCHAR>(oapv_version(nullptr)).Get(), DecoderDescriptor.threads, DecoderDescriptor.stage_tile_output ? TEXT("on") : TEXT("off"));
 		}
 	}
 		
@@ -300,11 +314,6 @@ namespace UE::ApvMedia
 		{
 			oapvd_delete(did);
 			did = nullptr;
-		}
-		if (mid != nullptr)
-		{
-			oapvm_delete(mid);
-			mid = nullptr;
 		}
 	}
 }

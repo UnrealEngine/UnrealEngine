@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -105,10 +106,12 @@ public:
 	FNiagaraBakerRenderer(UNiagaraSystem* NiagaraSystem);
 	virtual ~FNiagaraBakerRenderer() override;
 
+	FNiagaraBakerFeedbackContext RenderBaker();
+
 	void SetAbsoluteTime(float AbsoluteTime, bool bShouldTickComponent = true);
 
-	void RenderSceneCapture(UTextureRenderTarget2D* RenderTarget, ESceneCaptureSource CaptureSource) const;
-	void RenderSceneCapture(UTextureRenderTarget2D* RenderTarget, UPrimitiveComponent* BakedDataComponent, ESceneCaptureSource CaptureSource) const;
+	void RenderSceneCapture(UTextureRenderTarget2D* RenderTarget, ESceneCaptureSource CaptureSource, const FPostProcessSettings* PostProcessOverride = nullptr) const;
+	void RenderSceneCapture(UTextureRenderTarget2D* RenderTarget, UPrimitiveComponent* BakedDataComponent, ESceneCaptureSource CaptureSource, const FPostProcessSettings* PostProcessOverride = nullptr) const;
 	void RenderBufferVisualization(UTextureRenderTarget2D* RenderTarget, FName BufferVisualizationMode = NAME_None) const;
 	void RenderDataInterface(UTextureRenderTarget2D* RenderTarget, FName BindingName) const;
 	void RenderParticleAttribute(UTextureRenderTarget2D* RenderTarget, FName BindingName) const;
@@ -121,7 +124,10 @@ public:
 	ERHIFeatureLevel::Type GetFeatureLevel() const;
 	UNiagaraComponent* GetPreviewComponent() const;
 	UNiagaraSystem* GetNiagaraSystem() const;
-	UNiagaraBakerSettings* GetBakerSettings() const { return NiagaraSystem->GetBakerSettings(); }
+
+	void SetBakerSettingsOverride(UNiagaraBakerSettings* InBakerSettings) { BakerSettingsOverride = InBakerSettings; }
+
+	UNiagaraBakerSettings* GetBakerSettings() const { return BakerSettingsOverride ? BakerSettingsOverride.Get() : NiagaraSystem->GetBakerSettings(); }
 	const UNiagaraBakerSettings* GetBakerGeneratedSettings() const { return NiagaraSystem->GetBakerGeneratedSettings(); }
 
 	// FGCObject Impl
@@ -139,6 +145,7 @@ public:
 
 private:
 	TObjectPtr<UNiagaraSystem> NiagaraSystem = nullptr;
+	TObjectPtr<UNiagaraBakerSettings> BakerSettingsOverride = nullptr;
 	mutable TObjectPtr<UNiagaraComponent> PreviewComponent = nullptr;
 	mutable TSharedPtr<FAdvancedPreviewScene> AdvancedPreviewScene;
 	mutable TObjectPtr<USceneCaptureComponent2D> SceneCaptureComponent = nullptr;

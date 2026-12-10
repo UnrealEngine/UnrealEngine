@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -10,6 +11,8 @@
 #include "DefaultSpectatorScreenController.h"
 #include "UObject/SoftObjectPath.h"
 #include "GenericPlatform/IInputInterface.h"
+#include "IStereoLayers.h"
+#include "OpenXRCore.h"
 #include <openxr/openxr.h>
 
 class FHeadMountedDisplayBase;
@@ -527,5 +530,75 @@ public:
 	virtual void OnStopARSession() {}
 
 	virtual const void* OnCreateHandTracker(const void* InNext) { return InNext;}
-	
+
+	/**
+	 * If the plugin can build a render component for this device at runtime, return it; otherwise
+	 * return nullptr to let the next plugin or the asset-table fallback handle it.
+	 *
+	 * `DeviceSpace` is the XrSpace the engine tracks this device with (typically the grip-pose
+	 * action space). Plugins that compose a static model→grip offset (e.g. the XR_EXT_render_model
+	 * plugin) use it as the reference frame for xrLocateSpace so the offset is independent of
+	 * frame-time / per-tick controller pose updates. Pass `XR_NULL_HANDLE` if no such space is
+	 * available; plugins that need it should treat XR_NULL_HANDLE as a "skip" signal.
+	 *
+	 * IMPORTANT: When returning a non-null component, the plugin must NOT invoke OnLoadComplete
+	 * itself. FOpenXRAssetManager::CreateRenderComponent fires it exactly once after the return,
+	 * matching the existing FBX-path convention. UXRDeviceVisualizationComponent::OnDisplayModelLoaded
+	 * destroys the returned component after copying its mesh out — firing the delegate inline
+	 * would result in a use-after-free on the caller's side.
+	 *
+	 * Appended to the end of the interface so the vtable suffix stays stable for binary-distributed
+	 * subclasses compiled against older engine versions.
+	 */
+	virtual UPrimitiveComponent* CreateControllerModelComponent(
+		XrInstance Instance, XrPath InteractionProfile, XrPath DevicePath, XrSpace DeviceSpace,
+		AActor* Owner, EObjectFlags Flags)
+	{
+		return nullptr;
+	}
+
+	/**
+	 * Called before UE's default layer creation. Return true to use OutCustomLayers and skip UE's creation. This will also skip OnPostCreateCompositionLayer.
+	 * Swapchains are pre-created - reuse them. Stereo: create 2 layers (left/right). Mono: create 1 layer (BOTH).
+	 * Custom OpenXR layer structs that are not native FXrCompositionLayerUnion members should be stored with FXrCompositionLayerUnion::SetExtensionLayer().
+	 */
+	virtual bool OnCreateCompositionLayer(
+		const IStereoLayers::FLayerDesc& LayerDesc,
+		bool bIsStereo,
+		XrSwapchain RightEyeSwapchain,
+		FVector2D RightEyeSwapchainSize,
+		XrSwapchain LeftEyeSwapchain,
+		FVector2D LeftEyeSwapchainSize,
+		FTransform InvTrackingToWorld,
+		float WorldToMeters,
+		XrSpace Space,
+		EOpenXRLayerCreationFlags CreationFlags,
+		TArray<FXrCompositionLayerUnion>& OutCustomLayers)
+	{
+		return false;
+	}
+
+	/**
+	 * Called once per composition layer after UE creates it, for each extension plugin in turn.
+	 * Assign InNext to the next pointer of your struct and return your struct, or return InNext to add nothing.
+	 * WARNING: Extension structs must persist until xrEndFrame (use member vars, not stack).
+	 */
+	// FOpenXRLayer::CreateOpenXRLayer
+	virtual const void* OnPostCreateCompositionLayer(
+		const IStereoLayers::FLayerDesc& LayerDesc,
+		EOpenXRLayerCreationFlags CreationFlags,
+		const XrCompositionLayerBaseHeader* InHeader,
+		const void* InNext)
+	{
+		return InNext;
+	}
+
+	/**
+	 * Called on the game thread before native layer swapchains are created.
+	 * Return true when this plugin can create a composition layer for LayerDesc through OnCreateCompositionLayer.
+	 */
+	virtual bool IsCustomCompositionLayerSupported(const IStereoLayers::FLayerDesc& LayerDesc)
+	{
+		return false;
+	}
 };

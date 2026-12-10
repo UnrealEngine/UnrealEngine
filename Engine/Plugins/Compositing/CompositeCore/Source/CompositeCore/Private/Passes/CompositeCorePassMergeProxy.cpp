@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Passes/CompositeCorePassMergeProxy.h"
 
@@ -12,6 +13,7 @@
 #include "ProfilingDebugging/RealtimeGPUProfiler.h"
 #include "RenderGraphBuilder.h"
 #include "RenderGraphUtils.h"
+#include "RHIStaticStates.h"
 #include "SceneManagement.h"
 #include "SceneView.h"
 #include "SystemTextures.h"
@@ -39,6 +41,7 @@ class FCompositeCoreMergeShader : public FGlobalShader
 		SHADER_PARAMETER_SAMPLER(SamplerState, Sampler)
 		SHADER_PARAMETER(uint32, bInvertedAlpha)
 		SHADER_PARAMETER(uint32, SourceEncoding)
+		SHADER_PARAMETER(uint32, ReconstructionMask)
 		SHADER_PARAMETER(uint32, DistortionUV)
 		SHADER_PARAMETER(float, Exposure)
 	END_SHADER_PARAMETER_STRUCT()
@@ -79,10 +82,11 @@ namespace UE
 		FCompositeCoreMergeShader::FInputPassTextureParameters GetPassTextureParameters(
 			const UE::CompositeCore::FPassInput& Input,
 			const FResourceMetadata& OutputMetadata,
-			const FPassContext& PassContext,
+			const bool bOutputSceneColor,
 			const FSceneViewFamily* Family,
 			const bool bIsLensDistortionActive,
-			const float InPreExposure)
+			const float InPreExposure,
+			FIntPoint OutputSize)
 		{
 			FCompositeCoreMergeShader::FInputPassTextureParameters Parameters;
 
@@ -95,7 +99,7 @@ namespace UE
 			if (CVarCompositeCoreApplyPreExposure.GetValueOnRenderThread())
 			{
 				// When we output back to scene color, optionally adjust input exposure so that the ouput composite matches.
-				if (PassContext.bOutputSceneColor && !Input.Metadata.bPreExposed)
+				if (bOutputSceneColor && !Input.Metadata.bPreExposed)
 				{
 					Parameters.Exposure = InPreExposure;
 				}
@@ -113,6 +117,19 @@ namespace UE
 				{
 					// Sample texture according to its input distortion
 					Parameters.DistortionUV = static_cast<uint32>(bDistortedInput ? EDistortionUV::Distorted : EDistortionUV::Undistorted);
+				}
+			}
+
+			Parameters.ReconstructionMask = 0;
+			if (Input.Metadata.Filter != SF_Point && Input.Metadata.Encoding != EEncoding::Linear)
+			{
+				Parameters.ReconstructionMask = Parameters.DistortionUV != static_cast<uint32>(EDistortionUV::None)
+					? 3u
+					: GetInputReconstructionMask(Input.Texture.ViewRect.Size(), OutputSize, Input.Metadata.Encoding);
+
+				if (Parameters.ReconstructionMask != 0)
+				{
+					Parameters.Sampler = TStaticSamplerState<SF_Point, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI();
 				}
 			}
 
@@ -139,15 +156,19 @@ namespace UE
 
 			UE_LOGF(LogCompositeCore, VeryVerbose, "CompositeCore.Merge: %ls", ParentName);
 
-			FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(InView.GetFeatureLevel());
+			FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(InView.GetShaderPlatform());
 			const FSceneViewFamily* Family = InView.Family;
 			FResourceMetadata OutMetadata = {};
+			// External-output declarations previously bypassed scene-color conversion in the executor.
+			// Keep that behavior; a viewport output binding alone does not disable conversion.
+			const bool bOutputSceneColor = OutputMode == ECompositeOutputMode::SceneColor
+				&& !GetDeclaredPrimaryOutputOverride().IsSet();
 
 			const FLensDistortionLUT& LensDistortionLUT = LensDistortion::GetLUTUnsafe(InView);
 			const bool bIsLensDistortionActive = static_cast<bool>(bUseLensDistortion) && LensDistortionLUT.IsEnabled()
 				&& PassContext.Location >= ISceneViewExtension::EPostProcessingPass::SSRInput;
 
-			if (bIsLensDistortionActive && PassContext.bOutputSceneColor)
+			if (bIsLensDistortionActive && bOutputSceneColor)
 			{
 				const LensDistortion::EPassLocation EngineLocation = LensDistortion::GetPassLocationUnsafe(InView);
 
@@ -162,7 +183,7 @@ namespace UE
 			}
 
 
-			if (PassContext.bOutputSceneColor)
+			if (bOutputSceneColor)
 			{
 				OutMetadata.bInvertedAlpha = true;
 
@@ -197,8 +218,11 @@ namespace UE
 			PassParameters->Input0 = GetScreenPassTextureViewportParameters(FScreenPassTextureViewport(Inputs[0].Texture));
 			PassParameters->Input1 = GetScreenPassTextureViewportParameters(FScreenPassTextureViewport(Inputs[1].Texture));
 			PassParameters->Output = GetScreenPassTextureViewportParameters(FScreenPassTextureViewport(Output));
-			PassParameters->Tex0 = GetPassTextureParameters(Inputs[0], OutMetadata, PassContext, Family, bIsLensDistortionActive, PreExposure);
-			PassParameters->Tex1 = GetPassTextureParameters(Inputs[1], OutMetadata, PassContext, Family, bIsLensDistortionActive, PreExposure);
+			PassParameters->Tex0 = GetPassTextureParameters(
+				Inputs[0], OutMetadata, bOutputSceneColor, Family, bIsLensDistortionActive, PreExposure, Output.ViewRect.Size());
+			PassParameters->Tex1 = GetPassTextureParameters(
+				Inputs[1], OutMetadata, bOutputSceneColor, Family, bIsLensDistortionActive, PreExposure, Output.ViewRect.Size());
+
 			if (bIsLensDistortionActive)
 			{
 				PassParameters->DistortingDisplacementTexture = LensDistortionLUT.DistortingDisplacementTexture;
@@ -214,7 +238,7 @@ namespace UE
 			PassParameters->DisplayGamma = FVector2f(Family->RenderTarget->GetDisplayGamma(), 1.0f / Family->RenderTarget->GetDisplayGamma());
 			PassParameters->MergeOp = static_cast<uint32>(MergeOp);
 			PassParameters->OutputEncoding = static_cast<uint32>(OutMetadata.Encoding);
-			PassParameters->bFlags = static_cast<uint32>(PassContext.bOutputSceneColor);
+			PassParameters->bFlags = static_cast<uint32>(bOutputSceneColor);
 			PassParameters->bBlendInDisplaySpace = static_cast<uint32>(bUltimatteBlend);
 			PassParameters->bLuminanceOnly = static_cast<uint32>(bLuminanceOnly);
 			PassParameters->RenderTargets[0] = Output.GetRenderTargetBinding();
@@ -240,6 +264,5 @@ namespace UE
 		{
 			return FMergePassProxy::GetTypeNameStatic();
 		}
+	}
 }
-}
-

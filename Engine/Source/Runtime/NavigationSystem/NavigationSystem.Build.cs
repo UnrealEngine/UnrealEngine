@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 using System.IO;
 
@@ -67,6 +68,11 @@ namespace UnrealBuildTool.Rules
                 PublicDefinitions.Add("WITH_RECAST=0");
                 PublicDefinitions.Add("WITH_NAVMESH_CLUSTER_LINKS=0");
                 PublicDefinitions.Add("WITH_NAVMESH_SEGMENT_LINKS=0");
+            }
+
+            if (Target.bBuildDeveloperTools)
+            {
+                DynamicallyLoadedModuleNames.Add("NavigationTestSuite");
             }
 
             if (Target.bBuildEditor == true)

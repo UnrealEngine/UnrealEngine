@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "AnimMixerBoneMatching.h"
 
@@ -16,56 +17,38 @@ namespace UE::MovieScene::AnimMixerBoneMatching
 // Compute the match offset to apply to the section's root motion so that the
 // matched bone aligns with the underlying pose.
 //
-// Both rotation and translation matching use the matched bone's component-space
-// transform. The rotation checkboxes control which Euler axes of the bone's
-// CS rotation are matched; the location checkboxes control which position axes
-// are matched. The resulting delta is applied to the root, which cascades
-// through the skeleton to move the bone into alignment.
+// The location checkboxes control which position axes of the matched bone's
+// component-space transform are aligned. The rotation checkboxes control which
+// axes of the rotation reference are aligned: the matched bone, or the root
+// motion itself so the section continues the underlying heading. The resulting
+// delta is applied to the root, which cascades through the skeleton to move the
+// bone into alignment.
 static FTransform ComputeMatchOffset(
+	const FTransform& UnderlyingRootCS,
 	const FTransform& UnderlyingBoneCS,
-	const FTransform& SectionBoneCS,
 	const FTransform& SectionRootCS,
 	const FTransform& SectionBoneRelToRoot,
 	const FMovieSceneBoneMatchData& Settings)
 {
-	// Selective rotation offset from the matched bone's CS rotation.
 	const bool bAnyRotation = Settings.bMatchRotationX || Settings.bMatchRotationY || Settings.bMatchRotationZ;
 	FQuat DeltaRot = FQuat::Identity;
 
 	if (bAnyRotation)
 	{
-		ERotationOrder RotationOrder = FindBestRotationOrder(
+		// Aligning the root motion aligns the root itself, whose rotation relative to the root is identity.
+		const bool bAlignRootMotion = Settings.RotationReference == EBoneMatchRotationReference::RootMotion;
+		const FQuat UnderlyingReference = bAlignRootMotion ? UnderlyingRootCS.GetRotation() : UnderlyingBoneCS.GetRotation();
+		const FQuat SectionReferenceRelToRoot = bAlignRootMotion ? FQuat::Identity : SectionBoneRelToRoot.GetRotation();
+		const FQuat SectionReference = SectionRootCS.GetRotation() * SectionReferenceRelToRoot;
+
+		const FQuat AdjustedUnderlyingQuat = CombineRotationAxes(
+			UnderlyingReference, SectionReference,
 			Settings.bMatchRotationX, Settings.bMatchRotationY, Settings.bMatchRotationZ);
 
-		FQuat UnderlyingBoneQuat = UnderlyingBoneCS.GetRotation();
-		FQuat SecBoneQuat = SectionBoneCS.GetRotation();
-		UnderlyingBoneQuat.EnforceShortestArcWith(SecBoneQuat);
-
-		// Decompose both rotations to Euler, use SetClosestToMe to avoid
-		// winding ambiguity, then selectively copy unmatched axes.
-		FRotator UnderlyingRotation(FRotator::MakeFromEuler(EulerFromQuat(UnderlyingBoneQuat, RotationOrder)));
-		FRotator SecBoneRotation(FRotator::MakeFromEuler(EulerFromQuat(SecBoneQuat, RotationOrder)));
-		SecBoneRotation.SetClosestToMe(UnderlyingRotation);
-
-		if (!Settings.bMatchRotationZ)
-		{
-			UnderlyingRotation.Yaw = SecBoneRotation.Yaw;
-		}
-		if (!Settings.bMatchRotationY)
-		{
-			UnderlyingRotation.Pitch = SecBoneRotation.Pitch;
-		}
-		if (!Settings.bMatchRotationX)
-		{
-			UnderlyingRotation.Roll = SecBoneRotation.Roll;
-		}
-
-		FQuat AdjustedUnderlyingQuat = QuatFromEuler(UnderlyingRotation.Euler(), RotationOrder);
-
-		// Root-local delta so the bone's component-space rotation (root rotation R times
-		// bone-relative rotation B) lands on AdjustedUnderlyingQuat once post-multiplied
+		// Root-local delta so the reference's component-space rotation (root rotation R times
+		// reference-relative rotation B) lands on AdjustedUnderlyingQuat once post-multiplied
 		// onto the root: DeltaRot = R^-1 * AdjustedUnderlyingQuat * B^-1.
-		DeltaRot = SectionRootCS.GetRotation().Inverse() * AdjustedUnderlyingQuat * SectionBoneRelToRoot.GetRotation().Inverse();
+		DeltaRot = SectionRootCS.GetRotation().Inverse() * AdjustedUnderlyingQuat * SectionReferenceRelToRoot.Inverse();
 		DeltaRot.Normalize();
 	}
 
@@ -168,11 +151,7 @@ static FFrameTime ResolveMatchTime(
 	return FFrameTime(0);
 }
 
-// Extract a bone's component-space transform from a baked LOD pose.
-// Walks up the parent chain from the target bone to root, accumulating
-// local transforms into component space. Returns identity if the bone
-// is not found or the pose is invalid.
-static FTransform ExtractBoneComponentSpaceTransform(
+FTransform ExtractBoneComponentSpaceTransform(
 	const UE::UAF::FLODPose& Pose,
 	FName BoneName)
 {
@@ -203,7 +182,8 @@ static FTransform ExtractBoneComponentSpaceTransform(
 FMovieSceneBoneMatchData ComputeBoneMatch(
 	UMovieSceneSection* TargetSection,
 	const FMovieSceneBoneMatchData& Settings,
-	const FBoneMatchingContext& Context)
+	const FBoneMatchingContext& Context,
+	FBoneMatchDiagnostics* OutDiagnostics)
 {
 	FMovieSceneBoneMatchData Result = Settings;
 	Result.bIsValid = false;
@@ -227,7 +207,7 @@ FMovieSceneBoneMatchData ComputeBoneMatch(
 
 	AnimMixerBakeEvaluation::FBakeResult UnderlyingResult =
 		AnimMixerBakeEvaluation::EvaluateAtTime(
-			Context.Linker, Context.InstanceHandle, Context.MixerTrack,
+			Context.Linker, Context.SequenceRef, Context.MixerTrack,
 			MatchTime, UnderlyingFilter);
 
 	// Root motion extraction zeroes the root bone, so compose the bone's bone-relative
@@ -247,7 +227,7 @@ FMovieSceneBoneMatchData ComputeBoneMatch(
 
 	AnimMixerBakeEvaluation::FBakeResult SectionResult =
 		AnimMixerBakeEvaluation::EvaluateAtTime(
-			Context.Linker, Context.InstanceHandle, Context.MixerTrack,
+			Context.Linker, Context.SequenceRef, Context.MixerTrack,
 			MatchTime, SectionFilter);
 
 	FTransform SectionBoneRelToRoot = ExtractBoneComponentSpaceTransform(SectionResult.Pose, Settings.BoneName);
@@ -255,6 +235,21 @@ FMovieSceneBoneMatchData ComputeBoneMatch(
 	FTransform SectionRootCS = SectionResult.RootMotionTransform;
 	SectionRootCS.NormalizeRotation();
 	FTransform SectionBoneCS = SectionBoneRelToRoot * SectionRootCS;
+
+	if (OutDiagnostics)
+	{
+		OutDiagnostics->MatchTime = MatchTime;
+		OutDiagnostics->bUnderlyingValid = UnderlyingResult.IsValid();
+		OutDiagnostics->UnderlyingRootMotionTransform = UnderlyingResult.RootMotionTransform;
+		OutDiagnostics->UnderlyingAnimSpaceRoot = UnderlyingRootCS;
+		OutDiagnostics->UnderlyingAnimSpaceAccumulated = UnderlyingResult.AnimSpaceAccumulatedTransform;
+		OutDiagnostics->UnderlyingBoneRelativeToRoot = UnderlyingBoneRelToRoot;
+		OutDiagnostics->UnderlyingBoneCS = UnderlyingBoneCS;
+		OutDiagnostics->bSectionValid = SectionResult.IsValid();
+		OutDiagnostics->SectionRootCS = SectionRootCS;
+		OutDiagnostics->SectionBoneRelativeToRoot = SectionBoneRelToRoot;
+		OutDiagnostics->SectionBoneCS = SectionBoneCS;
+	}
 
 	if (!UnderlyingResult.IsValid() || !SectionResult.IsValid())
 	{
@@ -269,7 +264,7 @@ FMovieSceneBoneMatchData ComputeBoneMatch(
 		return Preserved;
 	}
 
-	Result.MatchTransform = ComputeMatchOffset(UnderlyingBoneCS, SectionBoneCS, SectionRootCS, SectionBoneRelToRoot, Settings);
+	Result.MatchTransform = ComputeMatchOffset(UnderlyingRootCS, UnderlyingBoneCS, SectionRootCS, SectionBoneRelToRoot, Settings);
 	Result.bIsValid = true;
 	Result.MatchTime = MatchTime.FloorToFrame();
 

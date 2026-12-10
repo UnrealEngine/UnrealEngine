@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -61,6 +62,12 @@
 #ifndef SUBSTRATE_DEFERRED_SHADING
 #define SUBSTRATE_DEFERRED_SHADING (SUBSTRATE_INLINE_SHADING == 0)
 #endif 
+
+// Set when a shader compiles both inline and deferred shading (e.g. the light function ray tracing miss shader) but the lit surface comes from a ray payload.
+// In that case shared local bases must be unpacked from the payload (deferred path) instead of being read from the inline registers of the material being compiled.
+#ifndef SUBSTRATE_HIT_SURFACE_FROM_PAYLOAD
+#define SUBSTRATE_HIT_SURFACE_FROM_PAYLOAD 0
+#endif
 
 // Allow Substrate tree to be built and process. 
 // For certain shader, tree building & processing is not needed. For such shader, the tree are bypassed to fix shader compilation issue on certain platforms
@@ -1998,12 +2005,13 @@ FSubstrateData GetSubstrateToonBSDF(
 	float3 BaseColor, float Metallic, float Specular, float Roughness,
 	float3 Emissive,
 	float2 PatternUVs,
-	float Anisotropy, float3 Tangent,
+	float Anisotropy,
 	uint SharedLocalBasisIndex, inout uint SharedLocalBasisTypes)
 {
 	FSubstrateData SubstrateData = GetInitialisedSubstrateData();
 
-#if MATERIAL_USES_ANISOTROPY && SUBSTRATE_FASTPATH==0
+	// On mobile we always enable the anisotropy code path since it fist in the GBuffer. On desktop we check if anisotropy is actually needed based on the outputs of the GBuffer.
+#if MATERIAL_USES_ANISOTROPY && SUBSTRATE_FASTPATH==0 || SHADING_PATH_MOBILE
 	const uint bHasAnisotropy = Anisotropy != 0 ? 1 : 0;
 	if (bHasAnisotropy)
 	{
@@ -2696,7 +2704,7 @@ float3x3 SubstrateGetBSDFSharedBasis_DeferredShading(in FSubstratePixelHeader Su
 
 float3x3 SubstrateGetBSDFSharedBasis(in FSubstratePixelHeader SubstratePixelHeader, in FSubstrateBSDF BSDF, in FSubstrateAddressing SubstrateAddressing)
 {
-#if SUBSTRATE_INLINE_SHADING
+#if SUBSTRATE_INLINE_SHADING && !SUBSTRATE_HIT_SURFACE_FROM_PAYLOAD
 	return SubstrateGetBSDFSharedBasis_InlineShading(SubstratePixelHeader, BSDF);
 #else 
 	return SubstrateGetBSDFSharedBasis_DeferredShading(SubstratePixelHeader, BSDF, SubstrateAddressing);
@@ -3691,7 +3699,6 @@ void FSubstrateBSDF::SubstrateBakeF90ToReflectivity(in float NoV)
 
 		SLAB_F0(this) *= F0Scale;
 		SLAB_F90(this) = 1.f;
-		BSDF_SETHASSPECPROFILE(this, 0);
 	}
 }
 
@@ -4105,6 +4112,7 @@ float SubstrateGetLegacyShadingModels(in FSubstrateBSDF BSDF)
 	case SUBSTRATE_BSDF_TYPE_EYE: 								{ return SHADINGMODELID_EYE; }
 	case SUBSTRATE_BSDF_TYPE_SINGLELAYERWATER:					{ return SHADINGMODELID_SINGLELAYERWATER; }
 	case SUBSTRATE_BSDF_TYPE_UNLIT:								{ return SHADINGMODELID_UNLIT; } // This in fact does not show up because unlit does not write any information as it is not needed for any lighting passes down the line.
+	case SUBSTRATE_BSDF_TYPE_TOON:								{ return SHADINGMODELID_SUBSTRATE_TOON; }
 	}
 	return 0.f;
 }

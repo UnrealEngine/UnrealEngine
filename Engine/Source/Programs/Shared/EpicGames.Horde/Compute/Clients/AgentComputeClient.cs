@@ -1,5 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
+using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Net;
@@ -14,6 +16,28 @@ using Microsoft.Extensions.Logging;
 
 namespace EpicGames.Horde.Compute.Clients
 {
+	/// <summary>
+	/// Options controlling the behaviour of a locally spawned compute worker subprocess.
+	/// Used by <see cref="AgentComputeClient"/> to forward capability-enabling settings
+	/// (container engine, Wine) that would otherwise be picked up from agent settings on
+	/// the production path. Designed so new fields can be added without churning
+	/// <see cref="AgentComputeClient"/>'s constructor signature.
+	/// </summary>
+	public sealed record class ComputeWorkerOptions
+	{
+		/// <summary>
+		/// Path to the container engine executable (e.g. <c>/usr/bin/docker</c> or <c>/usr/bin/podman</c>).
+		/// When null, container execution is disabled for tasks handled by the spawned worker.
+		/// </summary>
+		public string? ContainerEngineExecutablePath { get; init; }
+
+		/// <summary>
+		/// Path to the Wine executable. When null, Wine-wrapped execution is disabled for tasks
+		/// handled by the spawned worker.
+		/// </summary>
+		public string? WineExecutablePath { get; init; }
+	}
+
 	/// <summary>
 	/// Runs a local Horde Agent process to process compute requests without communicating with a server
 	/// </summary>
@@ -64,6 +88,7 @@ namespace EpicGames.Horde.Compute.Clients
 
 		readonly string _hordeAgentAssembly;
 		readonly int _port;
+		readonly ComputeWorkerOptions _workerOptions;
 		readonly ILogger _logger;
 
 		/// <summary>
@@ -72,10 +97,12 @@ namespace EpicGames.Horde.Compute.Clients
 		/// <param name="hordeAgentAssembly">Path to the Horde Agent assembly</param>
 		/// <param name="port">Loopback port to connect on</param>
 		/// <param name="logger">Factory for logger instances</param>
-		public AgentComputeClient(string hordeAgentAssembly, int port, ILogger logger)
+		/// <param name="workerOptions">Optional settings forwarded to the spawned compute worker subprocess, e.g. container engine path</param>
+		public AgentComputeClient(string hordeAgentAssembly, int port, ILogger logger, ComputeWorkerOptions? workerOptions = null)
 		{
 			_hordeAgentAssembly = hordeAgentAssembly;
 			_port = port;
+			_workerOptions = workerOptions ?? new ComputeWorkerOptions();
 			_logger = logger;
 		}
 
@@ -120,7 +147,7 @@ namespace EpicGames.Horde.Compute.Clients
 			listener.Bind(new IPEndPoint(IPAddress.Loopback, _port));
 			listener.Listen();
 
-			await using BackgroundTask agentTask = BackgroundTask.StartNew(ctx => RunAgentAsync(_hordeAgentAssembly, _port, logger, ctx));
+			await using BackgroundTask agentTask = BackgroundTask.StartNew(ctx => RunAgentAsync(_hordeAgentAssembly, _port, _workerOptions, logger, ctx));
 			using Socket tcpSocket = await listener.AcceptAsync(cancellationToken);
 
 			await using TcpTransport tcpTransport = new(tcpSocket);
@@ -130,13 +157,21 @@ namespace EpicGames.Horde.Compute.Clients
 			await socket.CloseAsync(cancellationToken);
 		}
 
-		static async Task RunAgentAsync(string hordeAgentAssembly, int port, ILogger logger, CancellationToken cancellationToken)
+		static async Task RunAgentAsync(string hordeAgentAssembly, int port, ComputeWorkerOptions workerOptions, ILogger logger, CancellationToken cancellationToken)
 		{
+			List<string> arguments = [hordeAgentAssembly, "computeworker", $"-port={port}"];
+			if (!String.IsNullOrEmpty(workerOptions.ContainerEngineExecutablePath))
+			{
+				arguments.Add($"-ContainerEngineExecutablePath={workerOptions.ContainerEngineExecutablePath}");
+			}
+			if (!String.IsNullOrEmpty(workerOptions.WineExecutablePath))
+			{
+				arguments.Add($"-WineExecutablePath={workerOptions.WineExecutablePath}");
+			}
+
 			using ManagedProcessGroup group = new();
 			if (RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
 			{
-				List<string> arguments = [hordeAgentAssembly, "computeworker", $"-port={port}"];
-
 				using ManagedProcess process = new(group, "dotnet", CommandLineArguments.Join(arguments), null, null, ProcessPriorityClass.Normal);
 
 				string? line;
@@ -151,9 +186,10 @@ namespace EpicGames.Horde.Compute.Clients
 			{
 				using Process process = new();
 				process.StartInfo.FileName = "dotnet";
-				process.StartInfo.ArgumentList.Add(hordeAgentAssembly);
-				process.StartInfo.ArgumentList.Add("computeworker");
-				process.StartInfo.ArgumentList.Add($"-port={port}");
+				foreach (string argument in arguments)
+				{
+					process.StartInfo.ArgumentList.Add(argument);
+				}
 				process.StartInfo.UseShellExecute = true;
 				process.Start();
 

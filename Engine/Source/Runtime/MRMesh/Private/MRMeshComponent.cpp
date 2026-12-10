@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "MRMeshComponent.h"
 #include "PrimitiveSceneProxy.h"
@@ -1133,7 +1134,6 @@ void UMRMeshBodyHolder::Initialize(IMRMesh::FBrickId InBrickId)
 	BrickId = InBrickId;
 
 	BodySetup = NewObject<UBodySetup>(this, NAME_None, (IsTemplate() ? RF_Public | RF_ArchetypeObject : RF_NoFlags));
-	BodySetup->BodySetupGuid = FGuid::NewGuid();
 	BodySetup->bGenerateMirroredCollision = false;
 	BodySetup->bHasCookedCollisionData = true;
 	//BodySetup->bDoubleSidedGeometry = true;

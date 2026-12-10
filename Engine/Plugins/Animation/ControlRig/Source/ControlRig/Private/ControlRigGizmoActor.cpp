@@ -1,7 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "ControlRigGizmoActor.h"
 #include "ControlRig.h"
+#include "ControlRigGizmoLibrary.h"
 #include "Engine/World.h"
 #include "Engine/StaticMesh.h"
 #include "Components/StaticMeshComponent.h"
@@ -31,6 +33,7 @@ AControlRigShapeActor::AControlRigShapeActor(const FObjectInitializer& ObjectIni
 	, ShapeName(NAME_None)
 	, OverrideColor(0, 0, 0, 0)
 	, OffsetTransform(FTransform::Identity)
+	, ShapeRelativeTransform(FTransform::Identity)
 	, bSelected(false)
 	, bHovered(false)
 	, bSelectable(true)
@@ -38,6 +41,8 @@ AControlRigShapeActor::AControlRigShapeActor(const FObjectInitializer& ObjectIni
 {
 	ActorRootComponent = CreateDefaultSubobject<USceneComponent>(TEXT("SceneComponent0"));
 	RootComponent = ActorRootComponent;
+
+	ActorRootComponent->TransformUpdated.AddUObject(this, &AControlRigShapeActor::HandleRootComponentTransformUpdated);
 }
 
 EProxyUpdateType AControlRigShapeActor::EnsureProxyComponent(UObject* InProxy)
@@ -102,6 +107,11 @@ EProxyUpdateType AControlRigShapeActor::AllocateProxyComponent(UObject* InShapeP
 		ProxyComponent->bCastDynamicShadow = false;
 		ProxyComponent->bSelectable = true;
 		ProxyComponent->RegisterComponent();
+
+		if (bHasShapeRelativeTransform)
+		{
+			ApplyShapeRelativeTransform();
+		}
 		return EProxyUpdateType::Created;
 	}
 	return EProxyUpdateType::None;
@@ -227,15 +237,21 @@ bool AControlRigShapeActor::UpdateControlSettings(
 {
 	check(InControlElement);
 
-	const FRigControlSettings& ControlSettings = InControlElement->Settings;
-	
-	// if this actor is not supposed to exist
-	if(!ControlSettings.SupportsShape())
+	const URigHierarchy* Hierarchy = InControlRig->GetHierarchy();
+	if (Hierarchy == nullptr)
 	{
 		return false;
 	}
 
-	const bool bShapeNameUpdated = ShapeName != ControlSettings.ShapeName;
+	// if this actor is not supposed to exist
+	if (!Hierarchy->GetControlSettingsTopology(InControlElement).SupportsShape())
+	{
+		return false;
+	}
+
+	const FRigControlShapeData& ControlShapeData = Hierarchy->GetControlSettingsShapeData(InControlElement);
+
+	const bool bShapeNameUpdated = ShapeName != ControlShapeData.ShapeName;
 	bool bShapeTransformChanged = InNotif == ERigHierarchyNotification::ControlShapeTransformChanged;
 	const bool bLookupShape = bShapeNameUpdated || bShapeTransformChanged;
 	
@@ -245,7 +261,7 @@ bool AControlRigShapeActor::UpdateControlSettings(
 	if(bLookupShape)
 	{
 		const TArray<TSoftObjectPtr<UControlRigShapeLibrary>> ShapeLibraries = InControlRig->GetShapeLibraries();
-		if (const FControlRigShapeDefinition* ShapeDef = UControlRigShapeLibrary::GetShapeByName(ControlSettings.ShapeName, ShapeLibraries, InControlRig->ShapeLibraryNameMap))
+		if (const FControlRigShapeDefinition* ShapeDef = UControlRigShapeLibrary::GetShapeByName(ControlShapeData.ShapeName, ShapeLibraries, InControlRig->ShapeLibraryNameMap))
 		{
 			MeshTransform = ShapeDef->Transform;
 
@@ -263,23 +279,30 @@ bool AControlRigShapeActor::UpdateControlSettings(
 					if (UpdateType == EProxyUpdateType::Created || UpdateType == EProxyUpdateType::Modified)
 					{
 						bShapeTransformChanged = true;
-						ShapeName = ControlSettings.ShapeName;	
+						ShapeName = ControlShapeData.ShapeName;
 					}
 					
 					if (UpdateType == EProxyUpdateType::Created)
 					{
-						if (ShapeDef->Library.Get())
+						if (UControlRigShapeLibrary* Library = ShapeDef->Library.Get())
 						{
-							(void)ShapeDef->Library->DefaultMaterial.LoadSynchronous();
-						}
+							(void)Library->DefaultMaterial.LoadSynchronous();
+							ColorParameterName = Library->MaterialColorParameter;
+							HoveredParameterName = Library->MaterialHoveredParameter;
+							HoveredColorParameterName = Library->MaterialHoveredColorParameter;
 					
-						if (UMaterial* Material = ShapeDef->Library->DefaultMaterial.Get())
-						{
-							UMaterialInstanceDynamic* MaterialInstance = UMaterialInstanceDynamic::Create(Material, this);
-							MaterialInstance->SetVectorParameterValue(ShapeDef->Library->MaterialColorParameter, FVector(ControlSettings.ShapeColor));
-							for (int32 Index = 0; Index < NewProxyComponent->GetNumMaterials(); ++Index)
+							if (UMaterial* Material = Library->DefaultMaterial.Get())
 							{
-								NewProxyComponent->SetMaterial(Index, MaterialInstance);
+								UMaterialInstanceDynamic* MaterialInstance = UMaterialInstanceDynamic::Create(Material, this);
+								MaterialInstance->SetVectorParameterValue(Library->MaterialColorParameter, FVector(ControlShapeData.ShapeColor));
+								if (!HoveredParameterName.IsNone())
+								{
+									MaterialInstance->SetScalarParameterValue(HoveredParameterName, bHovered ? 1.f : 0.f);
+								}
+								for (int32 Index = 0; Index < NewProxyComponent->GetNumMaterials(); ++Index)
+								{
+									NewProxyComponent->SetMaterial(Index, MaterialInstance);
+								}
 							}
 						}
 						
@@ -300,12 +323,13 @@ bool AControlRigShapeActor::UpdateControlSettings(
 	// update the shape transform
 	if(bShapeTransformChanged && ProxyComponent.Get())
 	{
-		const FTransform ShapeTransform = InControlElement->GetShapeTransform().Get(ERigTransformType::CurrentLocal);
-		ProxyComponent->SetRelativeTransform(MeshTransform * ShapeTransform);
+		const FRigHierarchyStorage& HierarchyStorage = Hierarchy->GetRigHierarchyStorage();
+		const FTransform ShapeTransform = InControlElement->GetShapeTransform().Get(HierarchyStorage, ERigTransformType::CurrentLocal);
+		SetShapeRelativeTransform(MeshTransform, ShapeTransform);
 	}
 	
 	// update the shape color
-	SetShapeColor(ControlSettings.ShapeColor);
+	SetShapeColor(ControlShapeData.ShapeColor);
 
 	return true;
 }
@@ -389,7 +413,7 @@ namespace FControlRigShapeHelper
 				if (ensure(Component))
 				{
 					Component->DestroyPhysicsState();
-					Component->SetRelativeTransform(CreationParam.MeshTransform * CreationParam.ShapeTransform);
+					ShapeActor->SetShapeRelativeTransform(CreationParam.MeshTransform, CreationParam.ShapeTransform);
 					
 					// update materials
 					UMaterial* Material = [&CreationParam]()
@@ -440,6 +464,72 @@ void AControlRigShapeActor::SetGlobalTransform(const FTransform& InTransform)
 	{
 		RootComponent->SetRelativeTransform(InTransform, false, nullptr, ETeleportType::TeleportPhysics);
 	}
+}
+
+void AControlRigShapeActor::HandleRootComponentTransformUpdated(
+	USceneComponent* InRootComponent,
+	EUpdateTransformFlags InUpdateTransformFlags,
+	ETeleportType InTeleport)
+{
+	if (!bHasShapeRelativeTransform)
+	{
+		return;
+	}
+
+	const UPrimitiveComponent* Component = ProxyComponent.Get();
+	if (Component &&
+		!NeedsWorldSpaceShapePlacement() &&
+		!Component->IsUsingAbsoluteScale() &&
+		Component->GetRelativeTransform().Equals(ShapeRelativeTransform))
+	{
+		return;
+	}
+
+	ApplyShapeRelativeTransform();
+}
+
+void AControlRigShapeActor::SetShapeRelativeTransform(const FTransform& InMeshTransform, const FTransform& InShapeTransform)
+{
+	ShapeRelativeTransform = UControlRigShapeLibrary::ComposeShapeTransform(InMeshTransform, InShapeTransform);
+	bHasShapeRelativeTransform = true;
+	ApplyShapeRelativeTransform();
+}
+
+void AControlRigShapeActor::ApplyShapeRelativeTransform()
+{
+	UPrimitiveComponent* Component = ProxyComponent.Get();
+	if (Component == nullptr)
+	{
+		return;
+	}
+
+	// the control's transform lives on the root component, so letting the shape component inherit it
+	// would apply a non-uniform control scale along the shape's own axes. Place the shape in world
+	// space instead, which keeps the stretch on the axes the control scaled. That has to bypass the
+	// attachment entirely: an attached component stores its world transform relative to the root and
+	// composes it back with the same lossy multiply, which also loses every axis the root scales to zero.
+	const bool bPlaceInWorldSpace = NeedsWorldSpaceShapePlacement();
+	if (Component->IsUsingAbsoluteLocation() != bPlaceInWorldSpace ||
+		Component->IsUsingAbsoluteRotation() != bPlaceInWorldSpace ||
+		Component->IsUsingAbsoluteScale() != bPlaceInWorldSpace)
+	{
+		Component->SetAbsolute(bPlaceInWorldSpace, bPlaceInWorldSpace, bPlaceInWorldSpace);
+	}
+
+	if (bPlaceInWorldSpace)
+	{
+		const FTransform ShapeWorldTransform = UControlRigShapeLibrary::ComposeShapeTransform(
+			ShapeRelativeTransform, RootComponent->GetComponentTransform());
+		Component->SetWorldTransform(ShapeWorldTransform);
+		return;
+	}
+
+	Component->SetRelativeTransform(ShapeRelativeTransform);
+}
+
+bool AControlRigShapeActor::NeedsWorldSpaceShapePlacement() const
+{
+	return RootComponent && !RootComponent->GetComponentScale().AllComponentsEqual() && !ShapeRelativeTransform.GetRotation().IsIdentity();
 }
 
 FTransform AControlRigShapeActor::GetGlobalTransform() const

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 using System;
 using System.Collections.Generic;
@@ -224,6 +225,9 @@ namespace UnrealBuildTool
 		// The Clang version being used to compile
 		readonly Lazy<ClangToolChainInfo> LazyInfo;
 		protected ClangToolChainInfo Info => LazyInfo.Value;
+
+		/// <inheritdoc/>
+		public override Version? GetClangVersion() => Info.ClangVersion;
 
 		protected ClangToolChainOptions Options;
 
@@ -1554,8 +1558,7 @@ namespace UnrealBuildTool
 
 			if (bMergeModules && CompileEnvironment.PrecompiledHeaderAction != PrecompiledHeaderAction.Create)
 			{
-				// EXTRACTEXPORTS can only be interpreted by UBA.. so this action won't build outside uba
-				CommandArguments += " /EXTRACTEXPORTS";
+				CommandArguments += $" {MergeModulesAdditionalOptions}";
 				FileItem SymFile = FileItem.GetItemByFileReference(FileReference.Combine(OutputDir, Path.GetFileName(SourceFile.AbsolutePath) + ".exi"));
 				CompileAction.ProducedItems.Add(SymFile);
 			}

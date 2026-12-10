@@ -61,7 +61,7 @@ namespace Catch {
         }
         else
         {
-            CATCH_RUNTIME_ERROR("Before all global handler already set for group " << m_group);
+            CATCH_RUNTIME_ERROR("Before all global handler already set.");
         }
     }
 
@@ -72,7 +72,7 @@ namespace Catch {
         }
         else
         {
-            CATCH_RUNTIME_ERROR("After all global handler already set for group " << m_group);
+            CATCH_RUNTIME_ERROR("After all global handler already set.");
         }
     }
 

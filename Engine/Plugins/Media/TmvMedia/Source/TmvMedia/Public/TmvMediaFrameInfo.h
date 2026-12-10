@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -276,6 +277,13 @@ struct FTmvMediaFrameMipInfo
 	/** Defines the memory layout of all mip planes. */
 	ETmvMediaFrameBufferLayout Layout = ETmvMediaFrameBufferLayout::ScanLine;
 
+	/**
+	 * False keeps this mip out of mip buffer virtualization even when r.TmvMedia.VirtualizeMipBuffers is on: its
+	 * buffer holds every tile. For readers that decode every tile of the mip, where a budgeted buffer saves nothing.
+	 * Placed in the padding after Layout so the struct's size and member offsets don't change.
+	 */
+	bool bAllowVirtualization = true;
+
 	// @todo: For tiled layout, might have to expose tile order, i.e. zig-zag vs linear (+ inverse).
 	// But we will try to hide this in the decoder for now, and have the decoder implementations always load tiles in a linear order.
 
@@ -358,8 +366,9 @@ struct FTmvMediaFrameMipInfo
 	/**
 	 * Returns the effective number of resident tile slots for this mip,
 	 * accounting for the global virtualization CVar and the per-mip budget.
-	 * When virtualization is off OR the worst-case tile count is already
-	 * below the budget, this returns the worst case (i.e. legacy behavior).
+	 * When virtualization is off (or bAllowVirtualization is false) OR the
+	 * worst-case tile count is already below the budget, this returns the
+	 * worst case (i.e. legacy behavior).
 	 *
 	 * Budget source:
 	 *  - r.TmvMedia.MipBudgetBase > 0 -> legacy fixed formula via GetMipBudget
@@ -370,7 +379,7 @@ struct FTmvMediaFrameMipInfo
 	int32 GetBudgetedSlotCount() const
 	{
 		const int32 WorstCase = GetWorstCaseTileCount();
-		if (Layout != ETmvMediaFrameBufferLayout::Tiled || !UE::TmvMedia::IsVirtualizationEnabled())
+		if (Layout != ETmvMediaFrameBufferLayout::Tiled || !bAllowVirtualization || !UE::TmvMedia::IsVirtualizationEnabled())
 		{
 			return WorstCase;
 		}
@@ -401,6 +410,7 @@ struct FTmvMediaFrameMipInfo
 		// budget was at or above worst case - paying the overhead with none
 		// of the benefit.
 		return Layout == ETmvMediaFrameBufferLayout::Tiled
+			&& bAllowVirtualization
 			&& UE::TmvMedia::IsVirtualizationEnabled()
 			&& GetBudgetedSlotCount() < GetWorstCaseTileCount();
 	}
@@ -430,7 +440,7 @@ struct FTmvMediaFrameMipInfo
 	int32 GetMaxGrowSlotCount() const
 	{
 		const int32 WorstCase = GetWorstCaseTileCount();
-		if (Layout != ETmvMediaFrameBufferLayout::Tiled || !UE::TmvMedia::IsVirtualizationEnabled())
+		if (Layout != ETmvMediaFrameBufferLayout::Tiled || !bAllowVirtualization || !UE::TmvMedia::IsVirtualizationEnabled())
 		{
 			return WorstCase;
 		}

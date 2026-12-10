@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 #include "AudioDerivedData.h"
 #include "AudioThread.h"
 #include "Interfaces/IAudioFormat.h"
@@ -8,6 +9,7 @@
 #include "Misc/ScopedSlowTask.h"
 #include "Audio.h"
 #include "Interfaces/ITargetPlatform.h"
+#include "PlatformInfo.h"
 #include "Interfaces/ITargetPlatformManagerModule.h"
 #include "Async/Async.h"
 #include "SoundWaveCompiler.h"
@@ -233,8 +235,25 @@ static FString GetSoundWaveHash(const USoundWave& InWave, const ITargetPlatform*
 
 static FString GetSoundWaveRawDataHash(const USoundWave& InWave)
 {
-	const USoundWave::FEditorAudioBulkData& RawData = InWave.RawData;
-	return LexToString(RawData.RawData.GetPayloadId());
+	const UE::Serialization::FEditorBulkData& BulkData = InWave.RawData.RawData;
+
+	// For a payload loaded from legacy (non-virtualized) bulkdata the payload id starts out as a
+	// placeholder derived from a GUID, and is only replaced with the hash of the payload contents when
+	// the payload is loaded. The placeholder must never be used as a derived data key input: the key
+	// would silently change once something loads the payload - the audio encoder itself does - and no
+	// two computations of the same key could be assumed to agree. Resolve the id to the payload hash
+	// now if it is still a placeholder. The asynchronous key-computing paths resolve the id on a
+	// worker before any key is computed (see USoundWave::IsRawPayloadIdReady), so on those paths this
+	// never loads the payload; it remains here so that any other caller still gets a stable,
+	// content-derived key.
+	if (BulkData.HasPlaceholderPayloadId())
+	{
+		// UpdatePayloadId mutates cached identity state but does not modify the payload itself, so it
+		// is safe to call from this logically-const context.
+		const_cast<UE::Serialization::FEditorBulkData&>(BulkData).UpdatePayloadId();
+	}
+
+	return LexToString(BulkData.GetPayloadId());
 }
 
 static FString GetWaveformTransformationHash(const USoundWave& InWave)
@@ -253,6 +272,41 @@ static FString GetWaveformTransformationHash(const USoundWave& InWave)
 	}
 
 	return WaveformTransformationHash;
+}
+
+/**
+ * Builds the content-discriminator suffix that is appended to a SoundWave's audio DDC keys.
+ *
+ * The streamed and non-streamed audio keys are otherwise built from the cook/quality settings hash
+ * plus CompressedDataGuid. CompressedDataGuid is meant to uniquely identify the audio content, but
+ * it can be shared between SoundWaves with different content - e.g. a sub-object copy (SoundWave_0)
+ * that did not regenerate its GUID, observed in DDC-Verify as two SoundWaves writing the same key
+ * and clobbering each other non-deterministically (last-writer-wins). This appends two extra
+ * content-affecting inputs so distinct content can never share a key:
+ *   - the raw source-audio payload id: the hash of the source PCM payload, so it distinguishes
+ *     different source audio including sub-object copies that share a CompressedDataGuid. For
+ *     legacy (non-virtualized) bulkdata the stored id is a placeholder that must be resolved by
+ *     loading and hashing the payload; GetSoundWaveRawDataHash resolves it inline if it is still
+ *     unresolved, so computing this suffix can perform payload IO. The asynchronous key-computing
+ *     entry points avoid paying that on the game thread by resolving the id up front on a worker
+ *     (see USoundWave::IsRawPayloadIdReady) before any key is computed.
+ *   - the waveform transformation hash: distinguishes different cook-time transformations (fades,
+ *     trims, etc.) applied to the same source audio. Only present when transformations exist.
+ *
+ * SoundWaves with genuinely identical content still produce identical suffixes and correctly share
+ * a cache entry.
+ */
+static FString GetSoundWaveContentKeySuffix(const USoundWave& InWave)
+{
+	FString Suffix = TEXT("_RAW") + GetSoundWaveRawDataHash(InWave);
+
+	const FString WaveformTransformationHash = GetWaveformTransformationHash(InWave);
+	if (!WaveformTransformationHash.IsEmpty())
+	{
+		Suffix += TEXT("_XF") + WaveformTransformationHash;
+	}
+
+	return Suffix;
 }
 
 /**
@@ -308,6 +362,11 @@ static void GetStreamedAudioDerivedDataKeySuffix(
 		*SoundWaveHash,
 		*SoundWave.CompressedDataGuid.ToString()
 	);
+
+	// Append the content discriminator so SoundWaves that share a CompressedDataGuid but have
+	// different source audio / transformations do not collide on the same streamed-audio key.
+	// See GetSoundWaveContentKeySuffix.
+	OutKeySuffix += GetSoundWaveContentKeySuffix(SoundWave);
 
 #if PLATFORM_CPU_ARM_FAMILY
 	// Separate out arm keys as x64 and arm64 clang do not generate the same data for a given
@@ -1653,6 +1712,7 @@ struct FAudioCookInputs
 	bool                        bIsStreaming;
 	float                       CompressionQualityModifier;
 	FString						SoundWaveHash;
+	FString						ContentKeySuffix;
 		
 	TArray<Audio::FTransformationPtr> WaveTransformations;
 
@@ -1678,6 +1738,7 @@ struct FAudioCookInputs
 		, CompressionQuality(InSoundWave->GetCompressionQuality())
 		, CompressionQualityModifier(InCookOverrides ? InCookOverrides->CompressionQualityModifier : 1.0f)
 		, SoundWaveHash(GetSoundWaveHash(*InSoundWave, InTargetPlatform))
+		, ContentKeySuffix(GetSoundWaveContentKeySuffix(*InSoundWave))
 		, WaveTransformations(InSoundWave->CreateTransformations())
 		, BulkDataCriticalSection(InSoundWave->RawDataCriticalSection)
 		, BulkData(InSoundWave->RawData)
@@ -2262,8 +2323,17 @@ FString FDerivedAudioDataCompressor::GetPluginSpecificCacheKeySuffix() const
 	SoundWaveHash = CookInputs->SoundWaveHash;
 #endif //WITH_EDITORONLY_DATA
 	
-	return FString::Printf(TEXT("%s_%04X_%s%s%d"), *FormatHash, FormatVersion, *SoundWaveHash, *CookInputs->CompressedDataGuid.ToString(),
-		FAudioCookOutputs::GetVersion());
+	// Append the content discriminator so SoundWaves that share a CompressedDataGuid but have
+	// different source audio / transformations do not collide on the same compressed-audio key.
+	// Mirror of the streamed-audio key in GetStreamedAudioDerivedDataKeySuffix; see
+	// GetSoundWaveContentKeySuffix (precomputed into FAudioCookInputs::ContentKeySuffix).
+	FString ContentKeySuffix;
+#if WITH_EDITORONLY_DATA
+	ContentKeySuffix = CookInputs->ContentKeySuffix;
+#endif
+
+	return FString::Printf(TEXT("%s_%04X_%s%s%d%s"), *FormatHash, FormatVersion, *SoundWaveHash, *CookInputs->CompressedDataGuid.ToString(),
+		FAudioCookOutputs::GetVersion(), *ContentKeySuffix);
 }
 
 bool FDerivedAudioDataCompressor::IsBuildThreadsafe() const
@@ -2369,16 +2439,21 @@ void USoundWave::SerializeCookedPlatformData(FArchive& Ar)
 		const FPlatformAudioCookOverrides* CompressionOverrides = FPlatformCompressionUtilities::GetCookOverrides(*Ar.CookingTarget()->IniPlatformName());
 		FString DerivedDataKey;
 
-		GetStreamedAudioDerivedDataKeySuffix(*this, PlatformFormat, CompressionOverrides, Ar.CookingTarget(), DerivedDataKey);
+		GetStreamedAudioDerivedDataKey(*this, PlatformFormat, CompressionOverrides, Ar.CookingTarget(), DerivedDataKey);
 
-		FStreamedAudioPlatformData *PlatformDataToSave = CookedPlatformData.FindRef(DerivedDataKey);
+		TSharedPtr<FStreamedAudioPlatformData>& PlatformDataToSave = CookedPlatformData.FindOrAdd(Ar.CookingTarget()->GetTargetPlatformInfo().Name);
 
-		if (PlatformDataToSave == NULL)
+		if (PlatformDataToSave.IsValid() && PlatformDataToSave->DerivedDataKey != DerivedDataKey)
 		{
-			PlatformDataToSave = new FStreamedAudioPlatformData();
-			PlatformDataToSave->Cache(*this, CompressionOverrides, PlatformFormat, EStreamedAudioCacheFlags::InlineChunks | EStreamedAudioCacheFlags::Async, Ar.CookingTarget());
+			PlatformDataToSave.Reset();
+		}
 
-			CookedPlatformData.Add(DerivedDataKey, PlatformDataToSave);
+		if (!PlatformDataToSave.IsValid())
+		{
+			// BeginCacheForCookedPlatformData was not called for this platform (or its build was
+			// stale); build synchronously now.
+			PlatformDataToSave = MakeShared<FStreamedAudioPlatformData>();
+			PlatformDataToSave->Cache(*this, CompressionOverrides, PlatformFormat, EStreamedAudioCacheFlags::InlineChunks | EStreamedAudioCacheFlags::Async, Ar.CookingTarget());
 		}
 
 		PlatformDataToSave->FinishCache();
@@ -2397,11 +2472,59 @@ void USoundWave::SerializeCookedPlatformData(FArchive& Ar)
 }
 
 #if WITH_EDITORONLY_DATA
+bool USoundWave::IsRawPayloadIdReady()
+{
+	UE::Serialization::FEditorBulkData& BulkData = RawData.RawData;
+
+	if (!BulkData.HasPlaceholderPayloadId())
+	{
+		return true;
+	}
+
+	// This can race against itself: CachePlatformData is reachable from the audio thread (via
+	// LoadZerothChunk) while the game thread polls IsCachedCookedPlatformDataLoaded, so the
+	// check-then-launch on RawPayloadIdResolveTask must be atomic or two resolves could be launched
+	// and one task handle dropped - leaving a task that reads this wave's bulkdata invisible to the
+	// waits in BeginDestroy and ClearAllCachedCookedPlatformData.
+	FScopeLock Lock(&RawDataCriticalSection);
+
+	if (!RawPayloadIdResolveTask.IsValid())
+	{
+		RawPayloadIdResolveTask = UE::Tasks::Launch(UE_SOURCE_LOCATION, [&BulkData]
+		{
+			BulkData.UpdatePayloadId();
+		});
+		return false;
+	}
+
+	return RawPayloadIdResolveTask.IsCompleted();
+}
+
 void USoundWave::CachePlatformData(bool bAsyncCache)
 {
 	// don't interact with the DDC if we were loaded from cooked data in editor
 	if (bLoadedFromCookedData)
 	{
+		return;
+	}
+
+	if (bAsyncCache && !IsRawPayloadIdReady())
+	{
+		// Computing the derived data key must not load the raw-audio payload on this thread; re-enter
+		// once the asynchronous payload id resolve has completed. Synchronous callers fall through and
+		// accept the load, since they cannot return without the data.
+		UE::Tasks::Launch(UE_SOURCE_LOCATION,
+			[WeakThis = MakeWeakObjectPtr(this)]
+			{
+				AsyncTask(ENamedThreads::GameThread, [WeakThis]
+				{
+					if (USoundWave* Wave = WeakThis.Get())
+					{
+						Wave->CachePlatformData(true /* bAsyncCache */);
+					}
+				});
+			},
+			UE::Tasks::Prerequisites(RawPayloadIdResolveTask));
 		return;
 	}
 
@@ -2441,27 +2564,60 @@ void USoundWave::BeginCacheForCookedPlatformData(const ITargetPlatform *TargetPl
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(USoundWave::BeginCacheForCookedPlatformData);
 
-	const FPlatformAudioCookOverrides* CompressionOverrides = FPlatformCompressionUtilities::GetCookOverrides(*TargetPlatform->IniPlatformName());
-
 	if (TargetPlatform->AllowAudioVisualData())
 	{
-		// Retrieve format to cache for targetplatform.
-		FName PlatformFormat = TargetPlatform->GetWaveFormat(this);
-
-		if (TargetPlatform->SupportsFeature(ETargetPlatformFeatures::AudioStreaming) && IsStreaming(*CompressionOverrides))
+		if (IsRawPayloadIdReady())
 		{
-			// Always allow the build to be performed asynchronously as it is now thread-safe by fetching compressed data directly from the DDC.
-			uint32 CacheFlags = EStreamedAudioCacheFlags::Async | EStreamedAudioCacheFlags::InlineChunks | EStreamedAudioCacheFlags::AllowAsyncBuild;
+			BeginCacheForCookedPlatformDataInternal(TargetPlatform);
+		}
+		// else: the begin is deferred to IsCachedCookedPlatformDataLoaded, which performs the
+		// internal begin once the payload id resolve completes.
+	}
 
-			// find format data by comparing derived data keys.
-			FString DerivedDataKey;
-			GetStreamedAudioDerivedDataKeySuffix(*this, PlatformFormat, CompressionOverrides, TargetPlatform, DerivedDataKey);
+	// Called exactly once per external begin, on the cooker's call, whether or not the audio begin
+	// was deferred; the deferred re-entry goes through the internal function and never repeats it.
+	Super::BeginCacheForCookedPlatformData(TargetPlatform);
+}
 
-			FStreamedAudioPlatformData *PlatformData = CookedPlatformData.FindRef(DerivedDataKey);
+void USoundWave::BeginCacheForCookedPlatformDataInternal(const ITargetPlatform* TargetPlatform)
+{
+	const FPlatformAudioCookOverrides* CompressionOverrides = FPlatformCompressionUtilities::GetCookOverrides(*TargetPlatform->IniPlatformName());
 
-			if (PlatformData == nullptr)
+	// Retrieve format to cache for targetplatform.
+	FName PlatformFormat = TargetPlatform->GetWaveFormat(this);
+
+	if (TargetPlatform->SupportsFeature(ETargetPlatformFeatures::AudioStreaming) && IsStreaming(*CompressionOverrides))
+	{
+		// Always allow the build to be performed asynchronously as it is now thread-safe by fetching compressed data directly from the DDC.
+		uint32 CacheFlags = EStreamedAudioCacheFlags::Async | EStreamedAudioCacheFlags::InlineChunks | EStreamedAudioCacheFlags::AllowAsyncBuild;
+
+		// One build per target platform; the derived data key is computed once when the build
+		// begins and travels with the build (see the CookedPlatformData declaration for why it
+		// is not the lookup key). The payload id is final here, so this performs no payload IO.
+		FString DerivedDataKey;
+		GetStreamedAudioDerivedDataKey(*this, PlatformFormat, CompressionOverrides, TargetPlatform, DerivedDataKey);
+
+		TSharedPtr<FStreamedAudioPlatformData>& PlatformData = CookedPlatformData.FindOrAdd(TargetPlatform->GetTargetPlatformInfo().Name);
+
+		if (PlatformData.IsValid() && PlatformData->DerivedDataKey != DerivedDataKey)
+		{
+			PlatformData.Reset();
+		}
+
+		if (!PlatformData.IsValid())
+		{
+			for (const TPair<FName, TSharedPtr<FStreamedAudioPlatformData>>& Existing : CookedPlatformData)
 			{
-				PlatformData = new FStreamedAudioPlatformData();
+				if (Existing.Value.IsValid() && Existing.Value->DerivedDataKey == DerivedDataKey)
+				{
+					PlatformData = Existing.Value;
+					break;
+				}
+			}
+
+			if (!PlatformData.IsValid())
+			{
+				PlatformData = MakeShared<FStreamedAudioPlatformData>();
 				PlatformData->Cache(
 					*this,
 					CompressionOverrides,
@@ -2469,16 +2625,13 @@ void USoundWave::BeginCacheForCookedPlatformData(const ITargetPlatform *TargetPl
 					CacheFlags,
 					TargetPlatform
 					);
-				CookedPlatformData.Add(DerivedDataKey, PlatformData);
 			}
 		}
-		else
-		{
-			BeginGetCompressedData(PlatformFormat, CompressionOverrides, TargetPlatform);
-		}
 	}
-
-	Super::BeginCacheForCookedPlatformData(TargetPlatform);
+	else
+	{
+		BeginGetCompressedData(PlatformFormat, CompressionOverrides, TargetPlatform);
+	}
 }
 
 bool USoundWave::IsCachedCookedPlatformDataLoaded( const ITargetPlatform* TargetPlatform )
@@ -2494,15 +2647,24 @@ bool USoundWave::IsCachedCookedPlatformDataLoaded( const ITargetPlatform* Target
 
 		if (TargetPlatform->SupportsFeature(ETargetPlatformFeatures::AudioStreaming) && IsStreaming(*CompressionOverrides))
 		{
-			// find format data by comparing derived data keys.
-			FString DerivedDataKey;
-			GetStreamedAudioDerivedDataKeySuffix(*this, PlatformFormat, CompressionOverrides, TargetPlatform, DerivedDataKey);
-
-			FStreamedAudioPlatformData *PlatformData = CookedPlatformData.FindRef(DerivedDataKey);
-			if (PlatformData == nullptr)
+			TSharedPtr<FStreamedAudioPlatformData> PlatformData = CookedPlatformData.FindRef(TargetPlatform->GetTargetPlatformInfo().Name);
+			if (!PlatformData.IsValid())
 			{
-				// we haven't called begincache
-				return false;
+				if (!IsRawPayloadIdReady())
+				{
+					// BeginCacheForCookedPlatformData deferred the begin until the asynchronous
+					// payload id resolve completes.
+					return false;
+				}
+
+				// Perform the deferred begin now that keys can be computed without loading the payload.
+				BeginCacheForCookedPlatformDataInternal(TargetPlatform);
+
+				PlatformData = CookedPlatformData.FindRef(TargetPlatform->GetTargetPlatformInfo().Name);
+				if (!PlatformData.IsValid())
+				{
+					return false;
+				}
 			}
 
 			if (PlatformData->IsAsyncWorkComplete())
@@ -2514,6 +2676,19 @@ bool USoundWave::IsCachedCookedPlatformDataLoaded( const ITargetPlatform* Target
 		}
 		else
 		{
+			// If the begin was deferred until the asynchronous payload id resolve completed, perform
+			// it now; IsCompressedDataReady reports ready when no fetch was ever started.
+			const FName PlatformSpecificFormat = GetPlatformSpecificFormat(PlatformFormat, CompressionOverrides);
+			if (!GetWorkingSoundWaveData()->CompressedFormatData.Contains(PlatformSpecificFormat) && !AsyncLoadingDataFormats.Contains(PlatformSpecificFormat))
+			{
+				if (!IsRawPayloadIdReady())
+				{
+					return false;
+				}
+
+				BeginGetCompressedData(PlatformFormat, CompressionOverrides, TargetPlatform);
+			}
+
 			return IsCompressedDataReady(PlatformFormat, CompressionOverrides);
 		}
 	}
@@ -2532,11 +2707,20 @@ void USoundWave::ClearAllCachedCookedPlatformData()
 
 	Super::ClearAllCachedCookedPlatformData();
 
-	for (auto It : CookedPlatformData)
+	// The payload id resolve reads this wave's bulkdata; it must not outlive the cached data it was
+	// started for. Copy the handle under the lock that guards its assignment, and wait outside the
+	// lock so an inline-executed task cannot contend with other callers.
+	UE::Tasks::FTask ResolveTask;
 	{
-		delete It.Value;
+		FScopeLock Lock(&RawDataCriticalSection);
+		ResolveTask = RawPayloadIdResolveTask;
+	}
+	if (ResolveTask.IsValid())
+	{
+		ResolveTask.Wait();
 	}
 
+	// An entry's destructor blocks on its async build if one is still in flight.
 	CookedPlatformData.Empty();
 }
 
@@ -2546,24 +2730,9 @@ void USoundWave::ClearCachedCookedPlatformData( const ITargetPlatform* TargetPla
 
 	Super::ClearCachedCookedPlatformData(TargetPlatform);
 
-	const FPlatformAudioCookOverrides* CompressionOverrides = FPlatformCompressionUtilities::GetCookOverrides(*TargetPlatform->IniPlatformName());
-
-	if (TargetPlatform->SupportsFeature(ETargetPlatformFeatures::AudioStreaming) && IsStreaming(*CompressionOverrides))
-	{
-		// Retrieve format to cache for targetplatform.
-		FName PlatformFormat = TargetPlatform->GetWaveFormat(this);
-
-		// find format data by comparing derived data keys.
-		FString DerivedDataKey;
-		GetStreamedAudioDerivedDataKeySuffix(*this, PlatformFormat, CompressionOverrides, TargetPlatform, DerivedDataKey);
-
-
-		if ( CookedPlatformData.Contains(DerivedDataKey) )
-		{
-			FStreamedAudioPlatformData *PlatformData = CookedPlatformData.FindAndRemoveChecked( DerivedDataKey );
-			delete PlatformData;
-		}
-	}
+	// An entry's destructor blocks on its async build if one is still in flight; entries shared with
+	// other target platforms survive until their last reference is removed.
+	CookedPlatformData.Remove(TargetPlatform->GetTargetPlatformInfo().Name);
 }
 
 void USoundWave::WillNeverCacheCookedPlatformDataAgain()

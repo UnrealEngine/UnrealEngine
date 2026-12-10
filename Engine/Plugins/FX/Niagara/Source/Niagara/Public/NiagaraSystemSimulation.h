@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -7,6 +8,7 @@
 #include "NiagaraDataSet.h"
 #include "NiagaraScriptExecutionContext.h"
 #include "NiagaraSystem.h"
+#include "Tasks/Task.h"
 
 class UNiagaraEffectType;
 class UWorld;
@@ -428,6 +430,8 @@ protected:
 	FGraphEventRef ConcurrentTickGraphEvent;
 	/** Event to track all work is complete, i.e. System Concurrent, Instance Concurrent, Finalize */
 	FGraphEventRef AllWorkCompleteGraphEvent;
+	/** Sim cache finalize task, signals AllWorkCompleteGraphEvent. */
+	UE::Tasks::FTask SimCacheFinalizeTask;
 
 	mutable FString CrashReporterTag;
 

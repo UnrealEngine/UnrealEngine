@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "NiagaraDataInterfaceVirtualTextureSample.h"
 #include "Engine/Texture.h"
@@ -38,10 +39,19 @@ struct FNDIVirtualTextureInstanceData_GameThread
 
 struct FNDIVirtualTextureSampleInstanceData_RenderThread
 {
-	FVirtualTexture2DResource *VirtualTextureResource = nullptr;
-	uint8					VirtualTextureResource_SRGB = 0;	
-	FIntPoint				TextureSize = FIntPoint(0, 0);
-	int32					MipLevels = 0;	
+	bool IsValid() const
+	{
+		return PhysicalTextureSRV.IsValid() && PageTableTexture0.IsValid() && PageTableTexture1.IsValid() && TextureSampler.IsValid();
+	}
+
+	FRHIShaderResourceViewRef	PhysicalTextureSRV;
+	FTextureRHIRef				PageTableTexture0;
+	FTextureRHIRef				PageTableTexture1;
+	FSamplerStateRHIRef			TextureSampler;
+	FUintVector4				VTPackedPageTableUniform[2] = { FUintVector4(0, 0, 0, 0), FUintVector4(0, 0, 0, 0) };
+	FUintVector4				VTPackedUniform = FUintVector4(0, 0, 0, 0);
+	FIntPoint					TextureSize = FIntPoint(0, 0);
+	int32						MipLevels = 0;
 };
 
 struct FNiagaraDataInterfaceProxyVirtualTextureSample : public FNiagaraDataInterfaceProxy
@@ -234,20 +244,33 @@ bool UNiagaraDataInterfaceVirtualTextureSample::PerInstanceTick(void* PerInstanc
 	
 		ENQUEUE_RENDER_COMMAND(NDIVirtualTexture_UpdateInstance)
 		(
-			[RT_Proxy=GetProxyAs<FNiagaraDataInterfaceProxyVirtualTextureSample>(), RT_InstanceID=SystemInstance->GetId(), RT_Texture=CurrentTexture, RT_TextureSize=CurrentTextureSize, RT_MipLevels=CurrentTextureMipLevels](FRHICommandListImmediate &RHI)
+			[RT_Proxy=GetProxyAs<FNiagaraDataInterfaceProxyVirtualTextureSample>(), RT_InstanceID=SystemInstance->GetId(), RT_WeakTexture=TWeakObjectPtr<UTexture>(CurrentTexture), RT_TextureSize=CurrentTextureSize, RT_MipLevels=CurrentTextureMipLevels](FRHICommandListImmediate &RHI)
 			{
 				FNDIVirtualTextureSampleInstanceData_RenderThread& InstanceData = RT_Proxy->InstanceData_RT.FindOrAdd(RT_InstanceID);
-				
-				InstanceData.TextureSize = RT_TextureSize;
-				InstanceData.MipLevels = RT_MipLevels;
-				InstanceData.VirtualTextureResource = static_cast<FVirtualTexture2DResource*>(RT_Texture->GetResource());
-				if (InstanceData.VirtualTextureResource && InstanceData.VirtualTextureResource->IsInitialized())
+				InstanceData = FNDIVirtualTextureSampleInstanceData_RenderThread();
+
+				UTexture* RT_Texture = RT_WeakTexture.Get();
+				FVirtualTexture2DResource* VirtualTextureResource = RT_Texture ? static_cast<FVirtualTexture2DResource*>(RT_Texture->GetResource()) : nullptr;
+				if (VirtualTextureResource == nullptr || !VirtualTextureResource->IsInitialized())
 				{
-					// We need to acquire here as it's not valid to acquire during set shader parameters and will cause a crash
-					InstanceData.VirtualTextureResource->AcquireAllocatedVT();
+					return;
 				}
 
-				InstanceData.VirtualTextureResource_SRGB = RT_Texture->SRGB;				
+				// We need to acquire here as it's not valid to acquire during set shader parameters and will cause a crash
+				IAllocatedVirtualTexture* AllocatedVT = VirtualTextureResource->AcquireAllocatedVT();
+				if (AllocatedVT == nullptr)
+				{
+					return;
+				}
+
+				InstanceData.PhysicalTextureSRV = AllocatedVT->GetPhysicalTextureSRV(0, RT_Texture->SRGB != 0);
+				InstanceData.PageTableTexture0 = AllocatedVT->GetPageTableTexture(0);
+				InstanceData.PageTableTexture1 = AllocatedVT->GetNumPageTableTextures() > 1 ? AllocatedVT->GetPageTableTexture(1) : GBlackTexture->TextureRHI.GetReference();
+				InstanceData.TextureSampler = VirtualTextureResource->SamplerStateRHI;
+				AllocatedVT->GetPackedPageTableUniform(InstanceData.VTPackedPageTableUniform);
+				AllocatedVT->GetPackedUniform(&InstanceData.VTPackedUniform, 0);
+				InstanceData.TextureSize = RT_TextureSize;
+				InstanceData.MipLevels = RT_MipLevels;
 			}
 		);
 	}
@@ -262,11 +285,7 @@ bool UNiagaraDataInterfaceVirtualTextureSample::PerInstanceTick(void* PerInstanc
 			[RT_Proxy=GetProxyAs<FNiagaraDataInterfaceProxyVirtualTextureSample>(), RT_InstanceID=SystemInstance->GetId()](FRHICommandListImmediate &RHI)
 			{
 				FNDIVirtualTextureSampleInstanceData_RenderThread& InstanceData = RT_Proxy->InstanceData_RT.FindOrAdd(RT_InstanceID);
-				
-				InstanceData.TextureSize = 0;
-				InstanceData.MipLevels = 0;
-				InstanceData.VirtualTextureResource = nullptr;
-				InstanceData.VirtualTextureResource_SRGB = false;				
+				InstanceData = FNDIVirtualTextureSampleInstanceData_RenderThread();
 			}
 		);
 	}
@@ -343,51 +362,21 @@ void UNiagaraDataInterfaceVirtualTextureSample::SetShaderParameters(const FNiaga
 {
 	FNiagaraDataInterfaceProxyVirtualTextureSample& TextureProxy = Context.GetProxy<FNiagaraDataInterfaceProxyVirtualTextureSample>();
 	FNDIVirtualTextureSampleInstanceData_RenderThread* InstanceData = TextureProxy.InstanceData_RT.Find(Context.GetSystemInstanceID());
-	FRDGBuilder& GraphBuilder = Context.GetGraphBuilder();
-
-	bool IsValid = false;
 
 	FShaderParameters* Parameters = Context.GetParameterNestedStruct<FShaderParameters>();
-	if (InstanceData)
+	if (InstanceData && InstanceData->IsValid())
 	{
-		FVirtualTexture2DResource* VirtualTextureResource = InstanceData->VirtualTextureResource;
-		if (VirtualTextureResource && VirtualTextureResource->IsInitialized())
-		{
-			if (IAllocatedVirtualTexture* AllocatedVT = VirtualTextureResource->GetAllocatedVT())
-			{
-				FRHIShaderResourceView* InPhysicalTexture = AllocatedVT->GetPhysicalTextureSRV((uint32)0, InstanceData->VirtualTextureResource_SRGB == 1);
-
-				if (InPhysicalTexture && InPhysicalTexture->IsValid())
-				{
-					Parameters->TextureSize = InstanceData->TextureSize;
-					Parameters->MipLevels = InstanceData->MipLevels;
-
-					Parameters->PhysicalTexture = InPhysicalTexture;
-					Parameters->TextureSampler = VirtualTextureResource->SamplerStateRHI.GetReference();
-
-					Parameters->PageTableTexture0 = AllocatedVT->GetPageTableTexture(0);
-					Parameters->PageTableTexture1 = AllocatedVT->GetNumPageTableTextures() > 1 ? AllocatedVT->GetPageTableTexture(1) : GBlackTexture->TextureRHI.GetReference();
-
-					if (Parameters->TextureSampler->IsValid() && Parameters->PageTableTexture0->IsValid() && Parameters->PageTableTexture1->IsValid())
-					{
-						FUintVector4 VTPackedPageTableUniform[2];
-						FUintVector4 VTPackedUniform;
-
-						AllocatedVT->GetPackedPageTableUniform(VTPackedPageTableUniform);
-						AllocatedVT->GetPackedUniform(&VTPackedUniform, (uint32)0);
-
-						Parameters->VTPackedPageTableUniform[0] = VTPackedPageTableUniform[0];
-						Parameters->VTPackedPageTableUniform[1] = VTPackedPageTableUniform[1];
-						Parameters->VTPackedUniform = VTPackedUniform;
-
-						IsValid = true;
-					}
-				}
-			}
-		}
+		Parameters->TextureSize = InstanceData->TextureSize;
+		Parameters->MipLevels = InstanceData->MipLevels;
+		Parameters->PhysicalTexture = InstanceData->PhysicalTextureSRV;
+		Parameters->TextureSampler = InstanceData->TextureSampler;
+		Parameters->PageTableTexture0 = InstanceData->PageTableTexture0;
+		Parameters->PageTableTexture1 = InstanceData->PageTableTexture1;
+		Parameters->VTPackedPageTableUniform[0] = InstanceData->VTPackedPageTableUniform[0];
+		Parameters->VTPackedPageTableUniform[1] = InstanceData->VTPackedPageTableUniform[1];
+		Parameters->VTPackedUniform = InstanceData->VTPackedUniform;
 	}
-	
-	if (!IsValid)
+	else
 	{
 		Parameters->TextureSize = FIntPoint(0, 0);
 		Parameters->MipLevels = 0;

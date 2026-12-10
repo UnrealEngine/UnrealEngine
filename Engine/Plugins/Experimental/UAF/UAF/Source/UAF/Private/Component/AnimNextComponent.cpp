@@ -1,27 +1,50 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Component/AnimNextComponent.h"
 
+#include "Animation/Skeleton.h"
 #include "Blueprint/BlueprintExceptionInfo.h"
+#include "Component/SkinnedMeshComponentExtensions.h"
+#include "Components/SceneComponent.h"
+#include "Components/SkeletalMeshComponent.h"
+#include "Debug/UAFVariableOverrides.h"
 #include "Engine/SkeletalMesh.h"
 #include "Engine/World.h"
+#include "UAF/AbstractSkeleton/AbstractSkeletonUtils.h"
+#include "UAF/AbstractSkeleton/LabelBinding.h"
+#include "GameFramework/Actor.h"
 #include "GameFramework/Character.h"
 #include "GameFramework/CharacterMovementComponent.h"
+#include "HAL/IConsoleManager.h"
 #include "Graph/RigUnit_AnimNextWriteSkeletalMeshComponentPose.h"
 #include "Graph/UAFSystemOutputComponent.h"
+#include "Module/UAFAbstractSkeletonBindingComponent.h"
 #include "Module/ModuleTaskContext.h"
+#include "Module/UAFMeshTransformComponent.h"
 #include "UObject/FortniteMainBranchObjectVersion.h"
 #include "Variables/AnimNextVariableReference.h"
 #include "Module/AnimNextModule.h"
+#include "Module/AnimNextModuleInstance.h"
 #include "Module/SystemDependency.h"
 #include "Module/UAFSystemAssetData.h"
 #include "Module/UAFWeakSystemReference.h"
 #include "UAF/UAFAssetFactory.h"
 #include "UAF/ValueRuntime/ValueBundle.h"
+#include "Variables/AnimNextSharedVariables.h"
+#include "Variables/UAFInputVariableContext.h"
 #include "UAF/ValueRuntime/VirtualValueBundle_ComponentOutput.h"
 #include "UAF/ValueRuntime/VirtualValueBundle_SystemOutput.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(AnimNextComponent)
+
+namespace UE::UAF::Private
+{
+	static TAutoConsoleVariable<int32> CVarApplyActorTimeDilation(
+		TEXT("a.UAF.ApplyActorTimeDilation"),
+		1,
+		TEXT("1 = a System's delta time includes the CustomTimeDilation of the actor that owns its UAF component, as component ticks do. 0 = it ignores it."));
+}
 
 void UUAFComponent::OnRegister()
 {
@@ -53,7 +76,13 @@ void UUAFComponent::AllocateSystem()
 
 	if(AssetData.IsValid() && AssetData.Get().Validate() && !SystemReference.IsValid())
 	{
-		SystemReference = FSystemReference(AssetData, this, InitMethod);
+		if (!InputVariableContext.IsValid())
+		{
+			InputVariableContext = FUAFInputVariableContext::Create();
+		}
+
+		SystemReference = FSystemReference(AssetData, this, InitMethod, InputVariableContext);
+		SystemReference.BindClockToProvider(*this);
 	}
 }
 
@@ -63,8 +92,26 @@ void UUAFComponent::OnUnregister()
 
 	ReleaseCharacterMovementDependency();
 
+	UnbindTransforms();
+
 	SystemReference.Reset();
 }
+
+#if WITH_EDITOR
+void UUAFComponent::PostApplyToComponent()
+{
+	Super::PostApplyToComponent();
+
+	// EditDefaultsOnly properties can get stomped by the ComponentInstanceDataCache during
+	// construction script re-runs. Restore them from the archetype.
+	if (const UUAFComponent* Archetype = Cast<UUAFComponent>(GetArchetype()))
+	{
+		Inputs = Archetype->Inputs;
+		OutputComponent = Archetype->OutputComponent;
+		SkeletalMeshComponentOutputMode = Archetype->SkeletalMeshComponentOutputMode;
+	}
+}
+#endif
 
 void UUAFComponent::BeginPlay()
 {
@@ -118,6 +165,20 @@ void UUAFComponent::Serialize(FArchive& Ar)
 #endif
 }
 
+float UUAFComponent::GetClockDeltaTime(float InTickDeltaTime) const
+{
+	// The engine applies an owner's CustomTimeDilation only to component tick functions, and System events are plain tick functions
+	const AActor* Owner = GetOwner();
+	if (Owner == nullptr || UE::UAF::Private::CVarApplyActorTimeDilation.GetValueOnAnyThread() == 0)
+	{
+		return InTickDeltaTime;
+	}
+
+	// Benign race with game thread writes, the same unsynchronized read FActorComponentTickFunction::ExecuteTickHelper makes
+	// for bRunOnAnyThread component ticks
+	return InTickDeltaTime * Owner->CustomTimeDilation;
+}
+
 UE::UAF::ISystemOutputAdapter::FInputData UUAFComponent::GetInputData() const
 {
 	return UE::UAF::ISystemOutputAdapter::FInputData(CachedSkeletalMeshComponent.Get());
@@ -129,12 +190,62 @@ void UUAFComponent::SignalOutputWritten(const UE::UAF::FModuleTaskContext& InCon
 	{
 		InContext.AccessComponent<FUAFSystemOutputComponent>([this](FUAFSystemOutputComponent& InOutputPoseComponent)
 		{
-			InOutputPoseComponent.GenerateRenderData(SerialNumber, [this](uint32 InSerialNumber, const FAnimNextGraphLODPose& InPose, const FAnimNextGraphReferencePose& InRefPose)
+			const bool bHasWrittenThisFrame = InOutputPoseComponent.bHasWrittenThisFrame;
+			InOutputPoseComponent.GenerateRenderData(WriteSerialNumber, [this, &InOutputPoseComponent, bHasWrittenThisFrame](uint32 InSerialNumber, const FAnimNextGraphLODPose& InPose, const FAnimNextGraphReferencePose& InRefPose)
 			{
-				SerialNumber = InSerialNumber;
+				WriteSerialNumber = InSerialNumber;
+
+				USkeletalMeshComponent* MeshComponent = CachedSkeletalMeshComponent.Get();
+				if (MeshComponent == nullptr)
+				{
+					return;
+				}
+
+				// If we have multiple writes and haven't snapshotted the previous pose. Do that now so we can later present a single clean before / after pose for motion vectors to the renderer.
+				if (bHasWrittenThisFrame && InOutputPoseComponent.PreviousPoseSnapshot.Num() == 0)
+				{
+					InOutputPoseComponent.PreviousPoseSnapshot = MeshComponent->GetPreviousComponentTransformsArray();
+				}
 
 				// TODO: for now, hook the legacy output pose path. this needs a refactor of skel mesh component to work better
-				FRigUnit_AnimNextWriteSkeletalMeshComponentPose::WritePose(CachedSkeletalMeshComponent.Get(), InPose);
+				FRigUnit_AnimNextWriteSkeletalMeshComponentPose::WritePose(MeshComponent, InPose);
+			});
+		});
+	}
+}
+
+void UUAFComponent::SignalOutputFinalized(const UE::UAF::FModuleTaskContext& InContext)
+{
+	if (SkeletalMeshComponentOutputMode == EUAFSkeletalMeshComponentOutputMode::WriteToSkeletalMeshComponentPose)
+	{
+		if (!UE::Anim::Private::GUseDeferredRenderDataUpdate)
+		{
+			// Render data was sent inline per write, nothing to finalize.
+			return;
+		}
+
+		FAnimNextModuleInstance* ModuleInstance = InContext.GetModuleInstance();
+		InContext.AccessComponent<FUAFSystemOutputComponent>([this, ModuleInstance](FUAFSystemOutputComponent& InOutputPoseComponent)
+		{
+			ModuleInstance->RunTaskOnGameThreadAfterTick(
+				[WeakComponent = CachedSkeletalMeshComponent, &InOutputPoseComponent]()
+			{
+				USkeletalMeshComponent* MeshComponent = WeakComponent.Get();
+				if (MeshComponent == nullptr)
+				{
+					return;
+				}
+
+				// Re-inject the true previous-frame pose for motion vectors
+				TArray<FTransform>& PreviousPoseSnapshot = InOutputPoseComponent.PreviousPoseSnapshot;
+				TArray<FTransform>& PreviousTransforms = MeshComponent->GetEditableComponentSpaceTransforms();
+				if (PreviousPoseSnapshot.Num() > 0 && ensure(PreviousPoseSnapshot.Num() == PreviousTransforms.Num()))
+				{
+					PreviousTransforms = MoveTemp(PreviousPoseSnapshot);
+				}
+
+				// No render work needed here since GUseDeferredRenderDataUpdate already queued an end of frame update
+				// In particular via calls to MarkRenderTransformDirty / MarkRenderDynamicDataDirty.
 			});
 		});
 	}
@@ -191,7 +302,7 @@ DEFINE_FUNCTION(UUAFComponent::execBlueprintSetVariable)
 		FAnimNextParamType Type = FAnimNextParamType::FromProperty(ValueProp);
 		const uint8* ValuePtr = ValueProp->ContainerPtrToValuePtr<uint8>(ContainerPtr);
 		PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		Result = P_THIS->SetVariableInternal(FAnimNextVariableReference(Name), Type, TConstArrayView<uint8>(ValuePtr, ValueProp->GetElementSize()));
+		Result = P_THIS->SetVariableInternal(FUAFInputVariableReference(FAnimNextVariableReference(Name)), Type, TConstArrayView<uint8>(ValuePtr, ValueProp->GetElementSize()));
 		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 
@@ -235,21 +346,51 @@ DEFINE_FUNCTION(UUAFComponent::execBlueprintSetVariable)
 	}
 }
 
-void UUAFComponent::BlueprintSetVariableReference(const FAnimNextVariableReference& Variable, const int32& Value)
+void UUAFComponent::BlueprintSetVariableReference(const FUAFInputVariableReference& Variable, const int32& Value)
 {
 	checkNoEntry();
 }
 
-void UUAFComponent::BlueprintGetVariableReference(const FAnimNextVariableReference& Variable, int32& Value)
+void UUAFComponent::BlueprintGetVariableReference(const FUAFInputVariableReference& Variable, int32& Value)
 {
 	checkNoEntry();
+}
+
+bool UUAFComponent::BlueprintGetOutputVariableReference(const FUAFOutputVariableReference& Variable, int32& Value)
+{
+	checkNoEntry();
+	return false;
+}
+
+DEFINE_FUNCTION(UUAFComponent::execBlueprintGetOutputVariableReference)
+{
+	P_GET_STRUCT_REF(FUAFOutputVariableReference, Variable);
+	Stack.MostRecentPropertyAddress = nullptr;
+	Stack.StepCompiledIn<FProperty>(nullptr);
+	const FProperty* TargetProperty = Stack.MostRecentProperty;
+	void* TargetMemory = Stack.MostRecentPropertyAddress;
+	P_FINISH;
+
+	EPropertyBagResult Result = EPropertyBagResult::PropertyNotFound;
+	P_NATIVE_BEGIN;
+	if (TargetProperty && TargetMemory)
+	{
+		Result = P_THIS->ReadVariableInternal(Variable, FAnimNextParamType::FromProperty(TargetProperty),
+			[TargetProperty, TargetMemory](TConstArrayView<uint8> Memory)
+			{
+				check(TargetProperty->GetSize() == Memory.Num());
+				TargetProperty->CopyCompleteValue(TargetMemory, Memory.GetData());
+			});
+	}
+	*static_cast<bool*>(RESULT_PARAM) = Result == EPropertyBagResult::Success;
+	P_NATIVE_END;
 }
 
 DEFINE_FUNCTION(UUAFComponent::execBlueprintSetVariableReference)
 {
 	using namespace UE::UAF;
 
-	P_GET_STRUCT_REF(FAnimNextVariableReference, Variable);
+	P_GET_STRUCT_REF(FUAFInputVariableReference, Variable);
 
 	const FProperty* VariableProperty = Variable.ResolveProperty();
 	if (VariableProperty == nullptr)
@@ -345,7 +486,7 @@ DEFINE_FUNCTION(UUAFComponent::execBlueprintGetVariableReference)
 {
 	using namespace UE::UAF;
 
-	P_GET_STRUCT_REF(FAnimNextVariableReference, Variable);
+	P_GET_STRUCT_REF(FUAFInputVariableReference, Variable);
 
 	const FProperty* VariableProperty = Variable.ResolveProperty();
 	if (VariableProperty == nullptr)
@@ -460,13 +601,25 @@ DEFINE_FUNCTION(UUAFComponent::execBlueprintGetVariableReference)
 	}
 }
 
-EPropertyBagResult UUAFComponent::SetVariableInternal(const FAnimNextVariableReference& InVariable, const FAnimNextParamType& InType, TConstArrayView<uint8> InNewValue)
+FUAFInputVariableReference UUAFComponent::ResolveNameOnlyVariable(const FUAFInputVariableReference& InVariable) const
 {
-	return SystemReference.SetVariable(InVariable, InType, InNewValue);
+	if (InVariable.GetObject() != nullptr || InVariable.IsNone() || !InputVariableContext.IsValid())
+	{
+		return InVariable;
+	}
+
+	const UObject* Provider = InputVariableContext->FindProviderByName(InVariable.GetName());
+	return Provider != nullptr ? FUAFInputVariableReference::FromName(InVariable.GetName(), Provider) : InVariable;
 }
 
-EPropertyBagResult UUAFComponent::GetVariableInternal(const FAnimNextVariableReference& InVariable, const FAnimNextParamType& InType, TArrayView<uint8> OutNewValue)
+EPropertyBagResult UUAFComponent::SetVariableInternal(const FUAFInputVariableReference& InVariable, const FAnimNextParamType& InType, TConstArrayView<uint8> InNewValue)
 {
+	return SystemReference.SetVariable(ResolveNameOnlyVariable(InVariable), InType, InNewValue);
+}
+
+EPropertyBagResult UUAFComponent::GetVariableInternal(const FUAFInputVariableReference& InInputVariable, const FAnimNextParamType& InType, TArrayView<uint8> OutNewValue)
+{
+	const FUAFInputVariableReference InVariable = ResolveNameOnlyVariable(InInputVariable);
 	const FProperty* Property = InVariable.ResolveProperty();
 	if (Property)
 	{
@@ -479,15 +632,186 @@ EPropertyBagResult UUAFComponent::GetVariableInternal(const FAnimNextVariableRef
 	return EPropertyBagResult::PropertyNotFound;
 }
 
-EPropertyBagResult UUAFComponent::WriteVariableInternal(const FAnimNextVariableReference& InVariable, const FAnimNextParamType& InType, TFunctionRef<void(TArrayView<uint8>)> InFunction)
+bool UUAFComponent::GetBoneTransformWorld(const FUAFBoneTransformLabelBinding& InBinding, FTransform& OutWorldTransform) const
+{
+	bool bResolved = false;
+	FTransform ComponentSpace = FTransform::Identity;
+	FTransform PoseToWorld = FTransform::Identity;
+	bool bHavePoseToWorld = false;
+
+	// @TODO: UUAFComponent is always bound to SkeletalMeshComponent right now per GetInputData. 
+	// Consider adding an equivalent of this method to ISystemOutputAdapter / Verse pipeline
+	
+	const UAbstractSkeletonLabelBinding* ResolvedLabelBinding = nullptr;
+	SystemReference.ReadComponent<FUAFAbstractSkeletonBindingComponent>(
+		[&ResolvedLabelBinding](TConstStructView<FUAFAbstractSkeletonBindingComponent> InView)
+		{
+			ResolvedLabelBinding = InView.Get().GetLabelBinding();
+		});
+
+	// ReadComponent is the GT-safe synchronous accessor, the output component retains this frame's pose to resolve against.
+	SystemReference.ReadComponent<FUAFSystemOutputComponent>(
+		[&InBinding, ResolvedLabelBinding, &ComponentSpace, &bResolved, &PoseToWorld, &bHavePoseToWorld](TConstStructView<FUAFSystemOutputComponent> InView)
+		{
+			const FUAFSystemOutputComponent& OutputComponent = InView.Get();
+			bResolved = UE::UAF::AbstractSkeleton::FUtils::GetComponentSpaceTransform(InBinding, ResolvedLabelBinding, &OutputComponent.GetCurrentPose(), ComponentSpace);
+
+			// World anchor: the skeletal mesh component's world transform (offset from the actor on a character).
+			if (const USkeletalMeshComponent* MeshComponent = OutputComponent.GetSkeletalMeshComponent())
+			{
+				PoseToWorld = MeshComponent->GetComponentTransform();
+				bHavePoseToWorld = true;
+			}
+		});
+
+	if (!bResolved)
+	{
+		ensureMsgf(false, TEXT("UUAFComponent::GetBoneTransformWorld: bone-transform label did not resolve off the live system output pose (no live system, no skeleton, or unbound label). Returning identity."));
+		OutWorldTransform = FTransform::Identity;
+		return false;
+	}
+
+	if (!bHavePoseToWorld)
+	{
+		PoseToWorld = GetOwner() != nullptr ? GetOwner()->GetActorTransform() : FTransform::Identity;
+	}
+
+	OutWorldTransform = ComponentSpace * PoseToWorld;
+	return true;
+}
+
+EPropertyBagResult UUAFComponent::WriteVariableInternal(const FUAFInputVariableReference& InVariable, const FAnimNextParamType& InType, TFunctionRef<void(TArrayView<uint8>)> InFunction)
 {
 	return SystemReference.WriteVariable(InVariable, InType, InFunction);
 }
 
-EPropertyBagResult UUAFComponent::ReadVariableInternal(const FAnimNextVariableReference& InVariable, const FAnimNextParamType& InType, TFunctionRef<void(TConstArrayView<uint8>)> InFunction)
+EPropertyBagResult UUAFComponent::ReadVariableInternal(const FUAFInputVariableReference& InVariable, const FAnimNextParamType& InType, TFunctionRef<void(TConstArrayView<uint8>)> InFunction)
 {
 	return SystemReference.ReadVariable(InVariable, InType, InFunction);
 }
+
+EPropertyBagResult UUAFComponent::ReadVariableInternal(const FUAFOutputVariableReference& InVariable, const FAnimNextParamType& InType, TFunctionRef<void(TConstArrayView<uint8>)> InFunction)
+{
+	return SystemReference.ReadVariable(InVariable, InType, InFunction);
+}
+
+#if UAF_VARIABLE_OVERRIDES_ENABLED
+EPropertyBagResult UUAFComponent::DebugGetVariable(const FAnimNextVariableReference& InVariable, const FAnimNextParamType& InType, TArrayView<uint8> OutValue) const
+{
+	check(IsInGameThread());
+	return SystemReference.DebugGetVariableAnyScope(InVariable, InType, OutValue);
+}
+
+bool UUAFComponent::SetVariableOverride(FStringView InPropertyPath, FStringView InValue, FString& OutError)
+{
+	check(IsInGameThread());
+
+	const FAnimNextModuleInstance* Instance = SystemReference.Ptr.Get();
+	if (Instance == nullptr)
+	{
+		// Paths and types are resolved against the running system, so there is nothing to match against before one exists
+		OutError = TEXT("No system is running on this component");
+		return false;
+	}
+
+	const bool bWasAllocated = VariableOverrides.IsValid();
+	if (!bWasAllocated)
+	{
+		VariableOverrides = MakeUnique<UE::UAF::Debug::FUAFVariableOverrides>();
+	}
+
+	if (!VariableOverrides->SetOverride(*Instance, InPropertyPath, InValue, OutError))
+	{
+		// Do not leave storage behind for a call that recorded nothing
+		if (!bWasAllocated)
+		{
+			VariableOverrides.Reset();
+		}
+		return false;
+	}
+
+	return true;
+}
+
+bool UUAFComponent::ClearVariableOverride(FStringView InPropertyPath)
+{
+	check(IsInGameThread());
+
+	if (!VariableOverrides.IsValid())
+	{
+		return false;
+	}
+
+	// Passing the instance lets the override put the variable's pre-override value back. Null when
+	// nothing is running, in which case there is nothing to restore into.
+	const bool bCleared = VariableOverrides->ClearOverride(InPropertyPath, SystemReference.Ptr.Get());
+	if (VariableOverrides->IsEmpty())
+	{
+		VariableOverrides.Reset();
+	}
+
+	return bCleared;
+}
+
+void UUAFComponent::ClearVariableOverrides()
+{
+	check(IsInGameThread());
+
+	if (VariableOverrides.IsValid())
+	{
+		// Restore before dropping the storage, otherwise the last applied value just persists
+		VariableOverrides->ClearAllOverrides(SystemReference.Ptr.Get());
+		VariableOverrides.Reset();
+	}
+}
+
+bool UUAFComponent::HasVariableOverrides() const
+{
+	return VariableOverrides.IsValid() && !VariableOverrides->IsEmpty();
+}
+
+void UUAFComponent::ForEachVariableOverride(TFunctionRef<void(const FAnimNextVariableReference&, EUAFVariableScope, const FString&)> InFunction) const
+{
+	if (VariableOverrides.IsValid())
+	{
+		VariableOverrides->ForEachOverride(InFunction);
+	}
+}
+
+void UUAFComponent::ApplyVariableOverrides(const FUAFAssetInstance& InInstance, UE::UAF::Debug::EVariableOverrideApplyPhase InPhase) const
+{
+	// Null on every component nobody is debugging, which is the case this has to stay cheap for
+	if (VariableOverrides.IsValid())
+	{
+		VariableOverrides->ApplyOverrides(InInstance, InPhase);
+	}
+}
+
+void UUAFComponent::ApplyVariableOverrides(UE::UAF::Debug::EVariableOverrideApplyPhase InPhase) const
+{
+	if (const FAnimNextModuleInstance* Instance = SystemReference.Ptr.Get())
+	{
+		ApplyVariableOverrides(*Instance, InPhase);
+	}
+}
+
+void UUAFComponent::ApplyVariableOverrides() const
+{
+	ApplyVariableOverrides(UE::UAF::Debug::EVariableOverrideApplyPhase::InputScope);
+	ApplyVariableOverrides(UE::UAF::Debug::EVariableOverrideApplyPhase::InstanceScopes);
+}
+
+void UUAFComponent::AddReferencedObjects(UObject* InThis, FReferenceCollector& Collector)
+{
+	Super::AddReferencedObjects(InThis, Collector);
+
+	UUAFComponent* This = CastChecked<UUAFComponent>(InThis);
+	if (This->VariableOverrides.IsValid())
+	{
+		This->VariableOverrides->AddReferencedObjects(Collector);
+	}
+}
+#endif // UAF_VARIABLE_OVERRIDES_ENABLED
 
 void UUAFComponent::Activate(bool bReset)
 {
@@ -534,6 +858,16 @@ void UUAFComponent::QueueInputTraitEvent(FAnimNextTraitEventPtr Event)
 const FTickFunction* UUAFComponent::FindTickFunction(FName InEventName) const
 {
 	return SystemReference.FindTickFunction(InEventName);
+}
+
+bool UUAFComponent::RunEventByName_ThreadUnsafe(FName InEventName, float InDeltaTime)
+{
+	return SystemReference.RunEventByName_ThreadUnsafe(InEventName, InDeltaTime);
+}
+
+bool UUAFComponent::RunEventByName_ThreadUnsafe(FName InEventName, float InDeltaTime, const FInstancedPropertyBag& InArguments)
+{
+	return SystemReference.RunEventByName_ThreadUnsafe(InEventName, InDeltaTime, InArguments);
 }
 
 void UUAFComponent::AddPrerequisite(UObject* InObject, FTickFunction& InTickFunction, FName InEventName)
@@ -680,7 +1014,7 @@ struct FComponentInputBinding
 };
 } // namespace UE::UAF::Private
 
-void UUAFComponent::BlueprintSetInputBinding(const FAnimNextVariableReference& InVariable, UActorComponent* InComponent)
+void UUAFComponent::BlueprintSetInputBinding(const FUAFInputVariableReference& InVariable, UActorComponent* InComponent)
 {
 	using namespace UE::UAF::Private;
 
@@ -694,12 +1028,19 @@ void UUAFComponent::BlueprintSetInputBinding(const FAnimNextVariableReference& I
 		{
 			// Fetch the current value
 			FUAFValueBundle ExistingBundleValue;
-			SystemReference.ReadVariable(InVariable,  FAnimNextParamType::GetType<FUAFValueBundle>(),  [&](TConstArrayView<uint8> VariableValue)
+			const EPropertyBagResult ExistingRead = SystemReference.ReadVariable(ResolveNameOnlyVariable(InVariable), FAnimNextParamType::GetType<FUAFValueBundle>(),
+				[&ExistingBundleValue](TConstArrayView<uint8> VariableValue)
 			{
 				check(sizeof(ExistingBundleValue) == VariableValue.Num());
 				FUAFValueBundle::StaticStruct()->CopyScriptStruct(&ExistingBundleValue, VariableValue.GetData());
 			});
 			
+			if (ExistingRead != EPropertyBagResult::Success)
+			{
+				UE_LOGF(LogAnimation, Warning, "Cannot bind '%ls': an Input-scope value bundle is required.", *InVariable.GetName().ToString());
+				return;
+			}
+
 			// Handle any previously bound inputs
 			TWeakObjectPtr<UActorComponent>* PreviouslyBoundActorComponentPtr = InputToComponentMappings.Find(InVariable);
 			if (PreviouslyBoundActorComponentPtr)
@@ -757,7 +1098,7 @@ void UUAFComponent::BlueprintSetInputBinding(const FAnimNextVariableReference& I
 					{
 						if (UUAFComponent* Component = SystemInputBinding.Component.Get())
 						{
-							if (!InContext.AccessVariable<FUAFValueBundle>(SystemInputBinding.Variable, [Component](FUAFValueBundle& InValueBundle)
+							if (!InContext.AccessInputVariable<FUAFValueBundle>(FUAFInputVariableReference(SystemInputBinding.Variable), [Component](FUAFValueBundle& InValueBundle)
 							{
 								InValueBundle.SetAs<UE::UAF::FVirtualValueBundle_SystemOutput>(FUAFWeakSystemReference(Component->SystemReference));
 							}))
@@ -781,7 +1122,7 @@ void UUAFComponent::BlueprintSetInputBinding(const FAnimNextVariableReference& I
 					{
 						if (USkeletalMeshComponent* Component = ComponentInputBinding.Component.Get())
 						{
-							if (!InContext.AccessVariable<FUAFValueBundle>(ComponentInputBinding.Variable, [Component, This](FUAFValueBundle& InValueBundle)
+							if (!InContext.AccessInputVariable<FUAFValueBundle>(FUAFInputVariableReference(ComponentInputBinding.Variable), [Component, This](FUAFValueBundle& InValueBundle)
 							{
 								InValueBundle.SetAs<UE::UAF::FVirtualValueBundle_ComponentOutput>(TWeakObjectPtr<USkeletalMeshComponent>(Component));
 							}))
@@ -803,7 +1144,7 @@ void UUAFComponent::BlueprintSetInputBinding(const FAnimNextVariableReference& I
 				{
 					if (UUAFComponent* This = WeakThis.Get())
 					{
-						if (!InContext.AccessVariable<FUAFValueBundle>(Variable, [This](FUAFValueBundle& InValueBundle)
+						if (!InContext.AccessInputVariable<FUAFValueBundle>(FUAFInputVariableReference(Variable), [This](FUAFValueBundle& InValueBundle)
 						{
 							InValueBundle.SetAsRefPose();
 						}))
@@ -843,12 +1184,21 @@ void UUAFComponent::RegisterSystem()
 	if (AssetData.IsValid())
 	{
 		check(!SystemReference.IsValid());
-		SystemReference = FSystemReference(AssetData, this, InitMethod);
+
+		if (!InputVariableContext.IsValid())
+		{
+			InputVariableContext = FUAFInputVariableContext::Create();
+		}
+
+		SystemReference = FSystemReference(AssetData, this, InitMethod, InputVariableContext);
+		SystemReference.BindClockToProvider(*this);
+		BindTransforms();
 	}
 }
 
 void UUAFComponent::UnregisterSystem()
 {
+	UnbindTransforms();
 	SystemReference.Reset();
 }
 
@@ -918,6 +1268,8 @@ void UUAFComponent::SetupInputOutput()
 		AddComponentSubsequent(CachedSkeletalMeshComponent, SystemReference.GetLastUserEventName());
 	}
 
+	BindTransforms();
+
 	TArray<FComponentInputBinding> ComponentInputBindings;
 	ComponentInputBindings.Reserve(Inputs.Num());
 	
@@ -959,7 +1311,7 @@ void UUAFComponent::SetupInputOutput()
 			{
 				if (UUAFComponent* Component = InputBinding.Component.Get())
 				{
-					if (!InContext.AccessVariable<FUAFValueBundle>(InputBinding.Variable, [Component](FUAFValueBundle& InValueBundle)
+					if (!InContext.AccessInputVariable<FUAFValueBundle>(FUAFInputVariableReference(InputBinding.Variable), [Component](FUAFValueBundle& InValueBundle)
 					{
 						InValueBundle.SetAs<UE::UAF::FVirtualValueBundle_SystemOutput>(FUAFWeakSystemReference(Component->SystemReference));
 					}))
@@ -973,7 +1325,7 @@ void UUAFComponent::SetupInputOutput()
 			{
 				if (USkeletalMeshComponent* Component = InputBinding.Component.Get())
 				{
-					if (!InContext.AccessVariable<FUAFValueBundle>(InputBinding.Variable, [Component, This](FUAFValueBundle& InValueBundle)
+					if (!InContext.AccessInputVariable<FUAFValueBundle>(FUAFInputVariableReference(InputBinding.Variable), [Component, This](FUAFValueBundle& InValueBundle)
 					{
 						InValueBundle.SetAs<UE::UAF::FVirtualValueBundle_ComponentOutput>(TWeakObjectPtr<USkeletalMeshComponent>(Component));
 					}))
@@ -984,6 +1336,72 @@ void UUAFComponent::SetupInputOutput()
 			}
 		}
 	});
+}
+
+void UUAFComponent::BindTransforms()
+{
+	check(IsInGameThread());
+
+	UnbindTransforms();
+
+	if (!SystemReference.IsValid())
+	{
+		return;
+	}
+
+	const auto BindSource = [this](USceneComponent* InSource, FTransformBinding& OutBinding)
+	{
+		OutBinding.Source = InSource;
+		if (InSource != nullptr)
+		{
+			OutBinding.Handle = InSource->TransformUpdated.AddWeakLambda(this, [this](USceneComponent*, EUpdateTransformFlags, ETeleportType)
+			{
+				PushTransforms();
+			});
+		}
+	};
+
+	USceneComponent* MeshComponent = CachedSkeletalMeshComponent.Get();
+	USceneComponent* HostComponent = GetOwner() != nullptr ? GetOwner()->GetRootComponent() : nullptr;
+	BindSource(MeshComponent, MeshTransformSource);
+	if (HostComponent == MeshComponent)
+	{
+		HostTransformSource.Source = HostComponent;
+	}
+	else
+	{
+		BindSource(HostComponent, HostTransformSource);
+	}
+
+	PushTransforms();
+}
+
+void UUAFComponent::UnbindTransforms()
+{
+	check(IsInGameThread());
+
+	for (FTransformBinding* Binding : { &MeshTransformSource, &HostTransformSource })
+	{
+		// Garbage components still broadcast until destroyed, so remove from them too
+		USceneComponent* Source = Binding->Source.Get(/*bEvenIfGarbage*/ true);
+		if (Source != nullptr && Binding->Handle.IsValid())
+		{
+			Source->TransformUpdated.Remove(Binding->Handle);
+		}
+		*Binding = FTransformBinding();
+	}
+}
+
+void UUAFComponent::PushTransforms() const
+{
+	if (const USceneComponent* MeshComponent = MeshTransformSource.Source.Get())
+	{
+		SystemReference.SetMeshTransform(MeshComponent->GetComponentToWorld());
+	}
+	if (const USceneComponent* HostComponent = HostTransformSource.Source.Get())
+	{
+		SystemReference.SetHostTransform(HostComponent->GetComponentToWorld());
+	}
 }
 
 USkeletalMeshComponent* UUAFComponent::DetermineSkeletalMeshComponent() const
@@ -999,6 +1417,11 @@ USkeletalMeshComponent* UUAFComponent::DetermineSkeletalMeshComponent() const
 		return UserSpecifiedComponent;
 	}
 	return Owner->FindComponentByClass<USkeletalMeshComponent>();
+}
+
+USkeletalMeshComponent* UUAFComponent::GetOutputSkeletalMeshComponent() const
+{
+	return CachedSkeletalMeshComponent ? CachedSkeletalMeshComponent.Get() : DetermineSkeletalMeshComponent();
 }
 
 void UUAFComponent::SetupCharacterMovementDependency()

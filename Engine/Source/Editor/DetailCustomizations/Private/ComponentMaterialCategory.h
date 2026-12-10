@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -69,6 +70,15 @@ private:
 	 * @param CurrentSlot	The slot index that was pasted on
 	 */
 	void OnPasteMaterialItem(int32 CurrentSlot);
+
+	/**
+	 * Called to decide whether the reset-to-default arrow should be visible for a slot.
+	 * Returns true only when a per-component override actually exists at this slot, so
+	 * the arrow doesn't show when there is nothing to reset.
+	 *
+	 * @param CurrentSlot	The slot index to test
+	 */
+	bool OnCanResetMaterialItemToDefault(int32 CurrentSlot) const;
 
 	/**
 	 * Called by the material list widget to customize the material slot widget

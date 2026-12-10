@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "ToolableTimelineMenu.h"
 #include "Compilation/MovieSceneCompiledDataManager.h"
@@ -6,12 +7,13 @@
 #include "CurveEditorCommands.h"
 #include "Framework/Commands/GenericCommands.h"
 #include "ISequencer.h"
+#include "Menus/SequencerMarkedFrameContextMenu.h"
 #include "MovieScene.h"
 #include "MVVM/Extensions/IClockExtension.h"
-#include "MVVM/Selection/Selection.h"
 #include "PropertyCustomizationHelpers.h"
 #include "Sequencer.h"
 #include "SequencerCommands.h"
+#include "SequencerMarkedFrameHelper.h"
 #include "SequencerToolMenuContext.h"
 #include "SSequencer.h"
 #include "SSequencerPlayRateCombo.h"
@@ -22,12 +24,55 @@
 #include "ToolableTimeline/ToolableTimeline.h"
 #include "ToolableTimeline/ToolableTimelineUtils.h"
 #include "ToolableTimeline/ToolableTimeSliderController.h"
+#include "ToolableTimeline/Tools/ToolableTimelineBaseTool.h"
 #include "Widgets/Sidebar/SMarkedFrameDetails.h"
 
 #define LOCTEXT_NAMESPACE "TimelineMenu"
 
 namespace UE::Sequencer::ToolableTimeline
 {
+
+/**
+ * Menu context, timeline, and sequencer unwrapped and validated once by Make. The reference and
+ * TSharedRef members encode that validation in the types, at the cost of a non-assignable struct
+ * and a MenuContext reference that must not outlive the menu build it was resolved from.
+ */
+struct FResolvedTimelineMenuContext
+{
+	/** Returns the unwrapped menu context, timeline, and sequencer, or unset when any link is missing */
+	static TOptional<FResolvedTimelineMenuContext> Make(UToolMenu* const InMenu)
+	{
+		const UToolableTimeSliderControllerMenuContext* const MenuContext = InMenu
+			? InMenu->FindContext<UToolableTimeSliderControllerMenuContext>() : nullptr;
+		if (!MenuContext)
+		{
+			return TOptional<FResolvedTimelineMenuContext>();
+		}
+
+		const TSharedPtr<FToolableTimeline> Timeline = MenuContext->WeakTimeline.Pin();
+		if (!Timeline.IsValid())
+		{
+			return TOptional<FResolvedTimelineMenuContext>();
+		}
+
+		const TSharedPtr<FSequencer> Sequencer = Timeline->GetSequencer();
+		if (!Sequencer.IsValid())
+		{
+			return TOptional<FResolvedTimelineMenuContext>();
+		}
+
+		return FResolvedTimelineMenuContext
+			{
+				.MenuContext = *MenuContext,
+				.Timeline = Timeline.ToSharedRef(),
+				.Sequencer = Sequencer.ToSharedRef()
+			};
+	}
+
+	const UToolableTimeSliderControllerMenuContext& MenuContext;
+	TSharedRef<FToolableTimeline> Timeline;
+	TSharedRef<FSequencer> Sequencer;
+};
 
 const FName FToolableTimelineMenu::MenuName = TEXT("Sequencer.ToolableTimeline");
 
@@ -41,11 +86,18 @@ TSharedRef<SWidget> FToolableTimelineMenu::GenerateWidget(const FMouseInputData&
 	TimeSliderContext->PointerEvent = InMouseInput.PointerEvent;
 	TimeSliderContext->FrameNumber = TimeSliderController->ComputeMouseFrameTime(InMouseInput, /*bInCheckSnapping=*/true).FrameNumber;
 
+	USequencerTimeSliderControllerMenuContext* const SequencerTimeSliderContext = NewObject<USequencerTimeSliderControllerMenuContext>();
+	SequencerTimeSliderContext->WeakTimeSliderController = TimeSliderController;
+	SequencerTimeSliderContext->Geometry = TimeSliderContext->Geometry;
+	SequencerTimeSliderContext->PointerEvent = TimeSliderContext->PointerEvent;
+	SequencerTimeSliderContext->FrameNumber = TimeSliderContext->FrameNumber;
+
 	USequencerToolMenuContext* const SequencerContext = NewObject<USequencerToolMenuContext>();
 	SequencerContext->WeakSequencer = InMouseInput.Timeline->GetSequencer();
 
 	FToolMenuContext MenuContext(InMouseInput.Timeline->GetCommandList());
 	MenuContext.AddObject(TimeSliderContext);
+	MenuContext.AddObject(SequencerTimeSliderContext);
 	MenuContext.AddObject(SequencerContext);
 
 	return UToolMenus::Get()->GenerateWidget(MenuName, MenuContext);
@@ -76,38 +128,42 @@ void FToolableTimelineMenu::PopulateMenu(UToolMenu* const InMenu)
 	AddKeyDisplaySection(InMenu);
 	AddSnapSection(InMenu);
 	AddGeneralSection(InMenu);
+	AddEditSection(InMenu);
+}
+
+void FToolableTimelineMenu::AddEditSection(UToolMenu* const InMenu)
+{
+	if (!InMenu)
+	{
+		return;
+	}
+
+	// Paste resolves against the timeline command list supplied as the menu context (see GenerateWidget),
+	// which binds FGenericCommands::Paste to FToolableTimeline::PasteSelectedKeys. Surfacing it here makes
+	// the key paste action discoverable in the default timeline context menu; it disables itself when the
+	// timeline key clipboard is empty. Placed directly under the Timeline Options section.
+	FToolMenuSection& Section = InMenu->FindOrAddSection(TEXT("Edit"), LOCTEXT("EditSection", "Edit")
+		, FToolMenuInsert(TEXT("TimelineOptions"), EToolMenuInsertType::After));
+	Section.AddMenuEntry(FGenericCommands::Get().Paste);
 }
 
 void FToolableTimelineMenu::AddPlaybackRangeSection(UToolMenu* const InMenu)
 {
-	UToolableTimeSliderControllerMenuContext* const MenuContext = InMenu
-		? InMenu->FindContext<UToolableTimeSliderControllerMenuContext>() : nullptr;
-	if (!MenuContext)
+	const TOptional<FResolvedTimelineMenuContext> Resolved = FResolvedTimelineMenuContext::Make(InMenu);
+	if (!Resolved.IsSet())
 	{
 		return;
 	}
 
-	const TSharedPtr<FToolableTimeline> Timeline = MenuContext->WeakTimeline.Pin();
-	if (!Timeline.IsValid())
-	{
-		return;
-	}
-
-	const TSharedPtr<ISequencer> Sequencer = Timeline->GetSequencer();
-	if (!Sequencer.IsValid())
-	{
-		return;
-	}
-
-	const TSharedRef<FToolableTimeSliderController> TimeSliderController = Timeline->GetTimeSliderController();
+	const TSharedRef<FToolableTimeSliderController> TimeSliderController = Resolved->Timeline->GetTimeSliderController();
 	const FTimeSliderArgs& TimeSliderArgs = TimeSliderController->GetTimeSliderArgs();
 	const TRange<FFrameNumber> PlaybackRange = TimeSliderArgs.PlaybackRange.Get();
 	const TOptional<TRange<FFrameNumber>> SubSequenceRange = TimeSliderArgs.SubSequenceRange.Get();
-	const bool bReadOnly = Sequencer->IsReadOnly();
-	const FFrameNumber& FrameNumber = MenuContext->FrameNumber;
-	const FText CurrentTimeText = FText::FromString(Sequencer->GetNumericTypeInterface()->ToString(FrameNumber.Value));
+	const bool bReadOnly = Resolved->Sequencer->IsReadOnly();
+	const FFrameNumber& FrameNumber = Resolved->MenuContext.FrameNumber;
+	const FText CurrentTimeText = FText::FromString(Resolved->Sequencer->GetNumericTypeInterface()->ToString(FrameNumber.Value));
 
-	const TWeakPtr<FToolableTimeline> WeakTimeline = Timeline;
+	const TWeakPtr<FToolableTimeline> WeakTimeline = Resolved->Timeline;
 
 	FToolMenuSection& Section = InMenu->FindOrAddSection(TEXT("PlaybackRange")
 		, FText::Format(LOCTEXT("PlaybackRangeTextFormat", "Playback Range ({0}):"), CurrentTimeText));
@@ -210,35 +266,22 @@ void FToolableTimelineMenu::AddPlaybackRangeSection(UToolMenu* const InMenu)
 
 void FToolableTimelineMenu::AddSelectionRangeSection(UToolMenu* const InMenu)
 {
-	UToolableTimeSliderControllerMenuContext* const MenuContext = InMenu
-		? InMenu->FindContext<UToolableTimeSliderControllerMenuContext>() : nullptr;
-	if (!MenuContext)
+	const TOptional<FResolvedTimelineMenuContext> Resolved = FResolvedTimelineMenuContext::Make(InMenu);
+	if (!Resolved.IsSet())
 	{
 		return;
 	}
 
-	const TSharedPtr<FToolableTimeline> Timeline = MenuContext->WeakTimeline.Pin();
-	if (!Timeline.IsValid())
-	{
-		return;
-	}
-
-	const TSharedPtr<ISequencer> Sequencer = Timeline->GetSequencer();
-	if (!Sequencer.IsValid())
-	{
-		return;
-	}
-
-	const FTimeSliderArgs& TimeSliderArgs = Timeline->GetTimeSliderController()->GetTimeSliderArgs();
+	const FTimeSliderArgs& TimeSliderArgs = Resolved->Timeline->GetTimeSliderController()->GetTimeSliderArgs();
 	const TRange<FFrameNumber> SelectionRange = TimeSliderArgs.SelectionRange.Get();
-	const FFrameNumber& FrameNumber = MenuContext->FrameNumber;
-	const FText CurrentTimeText = FText::FromString(Sequencer->GetNumericTypeInterface()->ToString(FrameNumber.Value));
+	const FFrameNumber& FrameNumber = Resolved->MenuContext.FrameNumber;
+	const FText CurrentTimeText = FText::FromString(Resolved->Sequencer->GetNumericTypeInterface()->ToString(FrameNumber.Value));
 
 	const FToolableTimelineCommands& TimelineCommands = FToolableTimelineCommands::Get();
 	const FSequencerCommands& SequencerCommands = FSequencerCommands::Get();
-	const TSharedPtr<FUICommandList> SequencerCommandBindings = Sequencer->GetCommandBindings();
+	const TSharedPtr<FUICommandList> SequencerCommandBindings = Resolved->Sequencer->GetCommandBindings();
 
-	const TWeakPtr<FToolableTimeline> WeakTimeline = Timeline;
+	const TWeakPtr<FToolableTimeline> WeakTimeline = Resolved->Timeline;
 
 	FToolMenuSection& Section = InMenu->FindOrAddSection(TEXT("SelectionRange")
 		, FText::Format(LOCTEXT("SelectionRangeTextFormat", "Selection Range ({0}):"), CurrentTimeText));
@@ -323,163 +366,127 @@ void FToolableTimelineMenu::AddParentChainSection(UToolMenu* const InMenu)
 	}
 }
 
-void FToolableTimelineMenu::AddMarksSection(UToolMenu* const InMenu)
+bool FToolableTimelineMenu::AddMarkedFramesSection(UToolMenu* const InMenu)
 {
-	UToolableTimeSliderControllerMenuContext* const MenuContext = InMenu
-		? InMenu->FindContext<UToolableTimeSliderControllerMenuContext>() : nullptr;
-	if (!MenuContext)
+	using namespace MarkedFrameContextMenu;
+
+	const TOptional<FResolvedTimelineMenuContext> Resolved = FResolvedTimelineMenuContext::Make(InMenu);
+	if (!Resolved.IsSet())
 	{
-		return;
+		return false;
 	}
 
-	const TSharedPtr<FToolableTimeline> Timeline = MenuContext->WeakTimeline.Pin();
-	if (!Timeline.IsValid())
-	{
-		return;
-	}
+	const TSharedRef<FToolableTimeSliderController> TimeSliderController = Resolved->Timeline->GetTimeSliderController();
 
-	const TSharedPtr<FSequencer> Sequencer = StaticCastSharedPtr<FSequencer>(Timeline->GetSequencer());
-	if (!Sequencer.IsValid())
-	{
-		return;
-	}
-
-	const TSharedRef<FToolableTimeSliderController> TimeSliderController = Timeline->GetTimeSliderController();
-	const FTimeSliderArgs& TimeSliderArgs = TimeSliderController->GetTimeSliderArgs();
-
-	const FToolableTimeSliderController::FScrubRangeToScreen RangeToScreen = FToolableTimeSliderController::FScrubRangeToScreen(TimeSliderController->GetViewRange(), MenuContext->Geometry.Size);
-	const float MousePixel = MenuContext->Geometry.AbsoluteToLocal(MenuContext->PointerEvent.GetScreenSpacePosition()).X;
-
-	const FFrameNumber& FrameNumber = MenuContext->FrameNumber;
-	const FText CurrentTimeText = FText::FromString(Sequencer->GetNumericTypeInterface()->ToString(FrameNumber.Value));
-
-	const bool bReadOnly = Sequencer->IsReadOnly();
-	UMovieScene* const MovieScene = Sequencer->GetFocusedMovieSceneSequence()->GetMovieScene();
-	const bool bHasMarks = MovieScene->GetMarkedFrames().Num() > 0;
+	const FToolableTimeSliderController::FScrubRangeToScreen RangeToScreen = FToolableTimeSliderController::FScrubRangeToScreen(TimeSliderController->GetViewRange(), Resolved->MenuContext.Geometry.Size);
+	const FVector2D MouseLocalPosition = Resolved->MenuContext.Geometry.AbsoluteToLocal(Resolved->MenuContext.PointerEvent.GetScreenSpacePosition());
 
 	int32 MarkedIndex = INDEX_NONE;
 	constexpr bool bTestLabelBox = true;
-	TimeSliderController->HitTestMark(MenuContext->Geometry, RangeToScreen, MousePixel, bTestLabelBox, &MarkedIndex);
+	const FToolableTimeSliderController::FMarkedFrameHitTestContext MarkedFrameContext(*TimeSliderController);
+	TimeSliderController->HitTestMark(Resolved->MenuContext.Geometry
+		, RangeToScreen
+		, MouseLocalPosition.X
+		, bTestLabelBox
+		, MarkedFrameContext
+		, &MarkedIndex
+		, nullptr
+		, MouseLocalPosition.Y);
 
-	FSequencerSelection& SequencerSelection = StaticCastSharedPtr<FSequencer>(Sequencer)->GetSelection();
-
-	const TWeakPtr<FToolableTimeline> WeakTimeline = Timeline;
-
-	FToolMenuSection& Section = InMenu->FindOrAddSection(TEXT("Marks")
-		, FText::Format(LOCTEXT("MarkTextFormat", "Mark ({0}):"), CurrentTimeText));
-
-	if (MarkedIndex != INDEX_NONE)
+	// A range's start line and label box also hit-test as a mark, but ranges are handled by the Mark
+	// Ranges section below, so drop range hits here like the full timeline menu does (see
+	// FSequencerMarkedFrameContextMenu::AddTimelineMarkedFramesSections)
+	if (MarkedFrameContext.MarkedFrames.IsValidIndex(MarkedIndex)
+		&& MarkedFrameContext.MarkedFrames[MarkedIndex].IsRange())
 	{
-		const bool bIsSelected = SequencerSelection.MarkedFrames.IsSelected(MarkedIndex);
-		if (!bIsSelected)
-		{
-			SequencerSelection.MarkedFrames.Empty();
-			SequencerSelection.MarkedFrames.Select(MarkedIndex);
-		}
+		MarkedIndex = INDEX_NONE;
+	}
 
-		const bool bLockedMarkedFrames = TimeSliderArgs.AreMarkedFramesLocked.Get();
+	FToolMenuSection& Section = InMenu->FindOrAddSection(TEXT("Marks"), LOCTEXT("MarksHeader", "Marks"));
 
-		const TSharedRef<SMarkedFrameDetails> Widget = SNew(SMarkedFrameDetails, MarkedIndex, Sequencer.ToWeakPtr())
-			.IsEnabled(!bLockedMarkedFrames);
-
+	const bool bSelectedSingleMark = MarkedIndex != INDEX_NONE
+		&& FSequencerMarkedFrameHelper::SelectMarkedFrame(*Resolved->Sequencer, MarkedIndex);
+	if (bSelectedSingleMark)
+	{
+		const TSharedRef<SMarkedFrameDetails> Widget = SNew(SMarkedFrameDetails, MarkedIndex, Resolved->Sequencer.ToWeakPtr());
 		Section.AddEntry(FToolMenuEntry::InitWidget(NAME_None, Widget, FText::GetEmpty(), false));
 	}
 
-	Section.AddMenuEntry(TEXT("AddMark"),
-		LOCTEXT("AddMarkAtPlayhead", "Add Mark at Playhead"),
-		FText(),
-		FSlateIcon(),
-		FUIAction(
-			FExecuteAction::CreateLambda( [WeakTimeline]
-			{
-				if (const TSharedPtr<FToolableTimeline> Timeline = WeakTimeline.Pin())
-				{
-					const TSharedRef<FToolableTimeSliderController> Controller = Timeline->GetTimeSliderController();
-					Controller->AddMarkAtFrame(Controller->GetTimeSliderArgs().ScrubPosition.Get().FloorToFrame());
-				}
-			}),
-			FCanExecuteAction::CreateLambda([WeakTimeline, MarkedIndex]
-			{
-				if (const TSharedPtr<FToolableTimeline> Timeline = WeakTimeline.Pin())
-				{
-					return Timeline.IsValid() && !Timeline->GetTimeSliderController()->GetTimeSliderArgs().AreMarkedFramesLocked.Get()
-						&& MarkedIndex == INDEX_NONE;
-				}
-				return false;
-			})
-		));
+	FSequencerMarkedFrameContextMenu::AddAddMarkAtPlayheadEntry(Section, Resolved->Sequencer);
+	FSequencerMarkedFrameContextMenu::AddDeleteMarkEntries(Section, Resolved->Sequencer);
 
-	Section.AddMenuEntry(TEXT("DeleteMark"),
-		LOCTEXT("DeleteSelectedMarks", "Delete Selected Marks"),
-		FText(),
-		FSlateIcon(),
-		FUIAction(
-			FExecuteAction::CreateLambda([WeakTimeline]
-			{
-				if (const TSharedPtr<FToolableTimeline> Timeline = WeakTimeline.Pin())
-				{
-					Timeline->GetTimeSliderController()->DeleteSelectedMarks();
-				}
-			}),
-			FCanExecuteAction::CreateLambda([WeakTimeline]
-			{
-				if (const TSharedPtr<FToolableTimeline> Timeline = WeakTimeline.Pin())
-				{
-					const TSharedPtr<FSequencer> Sequencer = StaticCastSharedPtr<FSequencer>(Timeline->GetSequencer());
-					return Sequencer.IsValid()
-						&& !Timeline->GetTimeSliderController()->GetTimeSliderArgs().AreMarkedFramesLocked.Get()
-						&& Sequencer->GetSelection().MarkedFrames.Num() > 0;
-				}
-				return false;
-			})
-		));
+	return bSelectedSingleMark;
+}
 
-	Section.AddMenuEntry(TEXT("DeleteAllMarks"),
-		LOCTEXT("DeleteAllMarks", "Delete All Marks"),
-		FText(),
-		FSlateIcon(),
-		FUIAction(
-			FExecuteAction::CreateLambda([WeakTimeline]
-			{
-				if (const TSharedPtr<FToolableTimeline> Timeline = WeakTimeline.Pin())
-				{
-					Timeline->GetTimeSliderController()->DeleteAllMarks();
-				}
-			}),
-			FCanExecuteAction::CreateLambda([WeakTimeline, bHasMarks]
-			{
-				if (const TSharedPtr<FToolableTimeline> Timeline = WeakTimeline.Pin())
-				{
-					return !Timeline->GetTimeSliderController()->GetTimeSliderArgs().AreMarkedFramesLocked.Get()
-						&& bHasMarks;
-				}
-				return false;
-			})
-		));
+void FToolableTimelineMenu::AddMarkedFrameRangesSection(UToolMenu* const InMenu, const bool bInSelectMarkRangeUnderMouse)
+{
+	using namespace MarkedFrameContextMenu;
 
-	Section.AddMenuEntry(TEXT("ToggleLockedMarks"),
-		LOCTEXT("ToggleLockedMarks", "Locked"),
-		LOCTEXT("ToggleLockedMarksTooltip", "Lock/Unlock all marked frames"),
-		FSlateIcon(),
-		FUIAction(
-			FExecuteAction::CreateLambda([WeakTimeline]
+	const TOptional<FResolvedTimelineMenuContext> Resolved = FResolvedTimelineMenuContext::Make(InMenu);
+	if (!Resolved.IsSet())
+	{
+		return;
+	}
+
+	const TSharedRef<FToolableTimeSliderController> TimeSliderController = Resolved->Timeline->GetTimeSliderController();
+
+	FSequencerMarkedFrameContextMenu::FArgs MarkedFrameArgs;
+	MarkedFrameArgs.WeakSequencer = Resolved->Sequencer;
+	MarkedFrameArgs.WeakTimeSliderController = TimeSliderController;
+	MarkedFrameArgs.Geometry = Resolved->MenuContext.Geometry;
+	MarkedFrameArgs.PointerEvent = Resolved->MenuContext.PointerEvent;
+	MarkedFrameArgs.FrameNumber = Resolved->MenuContext.FrameNumber;
+	MarkedFrameArgs.GetToolRange = [WeakTimeline = TWeakPtr<FToolableTimeline>(Resolved->Timeline)]() -> TOptional<TRange<FFrameNumber>>
+		{
+			if (const TSharedPtr<FToolableTimeline> Timeline = WeakTimeline.Pin())
 			{
-				if (const TSharedPtr<FToolableTimeline> Timeline = WeakTimeline.Pin())
+				const TSharedPtr<FToolableTimelineBaseTool> ActiveTool = Timeline->GetActiveTool();
+				if (ActiveTool.IsValid() && ActiveTool->HasValidToolRange())
 				{
-					Timeline->GetTimeSliderController()->GetTimeSliderArgs().OnToggleMarkedFramesLocked.ExecuteIfBound();
+					return ActiveTool->GetToolRange();
 				}
-			}),
-			FCanExecuteAction::CreateLambda([bReadOnly]{ return !bReadOnly; }),
-			FIsActionChecked::CreateLambda([WeakTimeline]
-			{
-				if (const TSharedPtr<FToolableTimeline> Timeline = WeakTimeline.Pin())
-				{
-					return Timeline->GetTimeSliderController()->GetTimeSliderArgs().AreMarkedFramesLocked.Get();
-				}
-				return false;
-			})
-		),
-		EUserInterfaceActionType::ToggleButton);
+			}
+			return TOptional<TRange<FFrameNumber>>();
+		};
+
+	FSequencerMarkedFrameContextMenu::AddMarkedFrameRangesSection(InMenu, MarkedFrameArgs, bInSelectMarkRangeUnderMouse);
+}
+
+void FToolableTimelineMenu::AddMarkedFramesAndRangesSection(UToolMenu* const InMenu)
+{
+	using namespace MarkedFrameContextMenu;
+
+	bool bAddDisplayModeSection = false;
+
+	if (InMenu)
+	{
+		const TSharedPtr<FToolableTimeline> Timeline = GetTimelineFromMenu(InMenu);
+		const TSharedPtr<FSequencer> Sequencer = Timeline.IsValid() ? Timeline->GetSequencer() : nullptr;
+		if (Timeline.IsValid() && Sequencer.IsValid())
+		{
+			const FSequencerCommands& SequencerCommands = FSequencerCommands::Get();
+			const TSharedPtr<FUICommandList> SequencerCommandBindings = Sequencer->GetCommandBindings();
+
+			const TWeakPtr<FSequencerTimeSliderController> WeakTimeSliderController = Timeline->GetTimeSliderController();
+			const TWeakPtr<FSequencer> WeakSequencer = Sequencer;
+
+			FToolMenuSection& DisplaySection = InMenu->FindOrAddSection(TEXT("Display"));
+
+			FSequencerMarkedFrameContextMenu::AddLockAllMarkedFramesEntry(DisplaySection, WeakSequencer, WeakTimeSliderController);
+
+			DisplaySection.AddMenuEntryWithCommandList(SequencerCommands.ToggleSyncSelectionRangeToMarkRange, SequencerCommandBindings);
+
+			bAddDisplayModeSection = true;
+		}
+	}
+
+	const bool bSelectedSingleMark = AddMarkedFramesSection(InMenu);
+	AddMarkedFrameRangesSection(InMenu, /*bInSelectMarkRangeUnderMouse=*/!bSelectedSingleMark);
+
+	if (bAddDisplayModeSection)
+	{
+		FSequencerMarkedFrameContextMenu::AddMarkedFrameDisplayModeSection(InMenu);
+	}
 }
 
 void FToolableTimelineMenu::AddGeneralSection(UToolMenu* const InMenu)
@@ -518,10 +525,10 @@ void FToolableTimelineMenu::AddGeneralSection(UToolMenu* const InMenu)
 		, FUIAction()
 		, EUserInterfaceActionType::None));
 
-	TimelineOptionsSection.AddEntry(FToolMenuEntry::InitSubMenu(TEXT("Marks")
-		, LOCTEXT("Marks_Label", "Marks")
-		, LOCTEXT("Marks_Tooltip", "Marks")
-		, FNewToolMenuDelegate::CreateStatic(&FToolableTimelineMenu::AddMarksSection)
+	TimelineOptionsSection.AddEntry(FToolMenuEntry::InitSubMenu(TEXT("MarkedFrames")
+		, LOCTEXT("MarkedFrames_Label", "Marks and Mark Ranges")
+		, LOCTEXT("MarkedFrames_Tooltip", "Create, edit, delete, and display marks and mark ranges")
+		, FNewToolMenuDelegate::CreateStatic(&FToolableTimelineMenu::AddMarkedFramesAndRangesSection)
 		, FUIAction()
 		, EUserInterfaceActionType::None));
 

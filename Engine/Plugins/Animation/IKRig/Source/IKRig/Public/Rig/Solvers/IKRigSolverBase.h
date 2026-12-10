@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -9,6 +10,7 @@
 
 #define UE_API IKRIG_API
 
+class UIKRigDefinition;
 class UIKRigEffectorGoal;
 class FPrimitiveDrawInterface;
 struct FIKRigGoalContainer;
@@ -71,7 +73,8 @@ struct FIKRigSolverBase
 {
 	GENERATED_BODY()
 
-	virtual ~FIKRigSolverBase() = default;
+	// tells this solver's controller, if it has one, that the solver is gone (see UIKRigSolverControllerBase)
+	UE_API virtual ~FIKRigSolverBase();
 
 	// get if this solver is enabled
 	bool IsEnabled() const { return bIsEnabled; };
@@ -198,9 +201,21 @@ protected:
 	// helper function for solvers to instantiate their own controller
 	UE_API UIKRigSolverControllerBase* CreateControllerIfNeeded(UObject* Outer, const UClass* ClassType);
 
+	// A strong pointer to the controller that is not copied or moved with the solver: a copy of a solver gets its own controller when it is
+	// asked for one, so a controller only ever edits the solver that created it.
+	struct FControllerPtr : public TStrongObjectPtr<UIKRigSolverControllerBase>
+	{
+		FControllerPtr() = default;
+		FControllerPtr(const FControllerPtr&) {}
+		FControllerPtr(FControllerPtr&&) {}
+		FControllerPtr& operator=(const FControllerPtr&) { return *this; }
+		FControllerPtr& operator=(FControllerPtr&&) { return *this; }
+		using TStrongObjectPtr<UIKRigSolverControllerBase>::operator=;
+	};
+
 	// an optional custom editor controller used to edit this solver by script/blueprint
-	TStrongObjectPtr<UIKRigSolverControllerBase> Controller = nullptr;
-	
+	FControllerPtr Controller;
+
 #endif
 
 private:
@@ -213,25 +228,62 @@ private:
 	bool bIsEnabled = true;
 };
 
+/**
+ * This is the base class of the controllers that edit an IK Rig solver from blueprint or python.
+ * Get one with UIKRigController::GetSolverController(int32 SolverIndex), and cast it to the controller type of the solver.
+ *
+ * Setters mark the owning IK Rig as modified before they change anything, so an edit is saved and recorded in the caller's transaction, and the
+ * rig re-initializes after the edit, as it does after an edit through UIKRigController.
+ *
+ * A controller edits one solver in memory. When that solver is replaced (an undo or redo that restores the IK Rig, removing the solver, reloading
+ * the asset), the controller's functions raise a script error and change nothing: get the controller again from UIKRigController::GetSolverController().
+ */
 UCLASS(MinimalAPI, BlueprintType)
 class UIKRigSolverControllerBase : public UObject
 {
 	GENERATED_BODY()
-	
+
 public:
 
 	/* Turn the solver on/off in the IK Rig solver stack.
 	 * @param bIsEnabled if true, the solver will execute, false otherwise. */
 	UFUNCTION(BlueprintCallable, Category = IKRig)
-	void SetEnabled(bool bIsEnabled) { SolverToControl->SetEnabled(bIsEnabled); };
+	UE_API void SetEnabled(bool bIsEnabled);
 
 	/* Get if the solver is on or off in the IK Rig solver stack.
 	 * @param bIsEnabled returns true if the solver is enabled, false otherwise. */
 	UFUNCTION(BlueprintCallable, Category = IKRig)
-	bool GetEnabled() { return SolverToControl->IsEnabled(); };
+	UE_API bool GetEnabled();
 
 	// the solver this controller controls
 	FIKRigSolverBase* SolverToControl = nullptr;
+
+#if WITH_EDITOR
+	// set when the solver this controller edits is destroyed; HasSolver() then refuses (as it does once the owning IK Rig below is garbage)
+	bool bSolverDestroyed = false;
+
+	// the IK Rig that owns the solver, set by UIKRigController::GetSolverController()
+	TWeakObjectPtr<UIKRigDefinition> OwningIKRig = nullptr;
+
+	// called after a setter changed the solver, set by UIKRigController::GetSolverController() to re-initialize the rig
+	TFunction<void()> OnSolverEdited;
+#endif
+
+protected:
+
+	// call first in every function: false, after raising a script error that names the function, when the solver this controller edited is gone
+	UE_API bool HasSolver(const TCHAR* InFunctionName) const;
+
+	// hold one in a setter while it changes the solver: marks the owning IK Rig as modified, so the edit is saved and recorded in the caller's
+	// transaction, and re-initializes the rig when it goes out of scope. Does nothing when there is no owning IK Rig.
+	struct FScopedSolverEdit
+	{
+		UE_API explicit FScopedSolverEdit(const UIKRigSolverControllerBase& InController);
+		UE_API ~FScopedSolverEdit();
+
+	private:
+		const UIKRigSolverControllerBase& Controller;
+	};
 };
 
 //

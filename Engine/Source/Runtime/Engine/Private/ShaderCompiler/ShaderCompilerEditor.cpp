@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 	ShaderCompilerEditor.cpp:
@@ -11,7 +12,7 @@
 
 #include "CoreMinimal.h"
 #include "GlobalShader.h"
-#include "Interfaces/IShaderFormat.h"
+#include "ShaderSymbolExport.h"
 #include "Interfaces/ITargetPlatform.h"
 #include "Interfaces/ITargetPlatformManagerModule.h"
 #include "Logging/StructuredLog.h"
@@ -237,19 +238,22 @@ static void CompileGlobalShaderMapForRemote(
 	// Block on global shaders
 	FinishRecompileGlobalShaders();
 
-	// Write the shader compilation info to memory, converting FName to strings
-	TOptional<FArchiveSavePackageDataBuffer> ArchiveSavePackageData;
-	FMemoryWriter MemWriter(*OutArray, true);
-	FNameAsStringProxyArchive Ar(MemWriter);
-
-	if (TargetPlatform != nullptr)
+	if (OutArray != nullptr)
 	{
-		ArchiveSavePackageData.Emplace(TargetPlatform);
-		Ar.SetSavePackageData(&ArchiveSavePackageData.GetValue());
-	}
+		// Write the shader compilation info to memory, converting FName to strings
+		TOptional<FArchiveSavePackageDataBuffer> ArchiveSavePackageData;
+		FMemoryWriter MemWriter(*OutArray, true);
+		FNameAsStringProxyArchive Ar(MemWriter);
 
-	// save out the global shader map to the byte array
-	SaveGlobalShadersForRemoteRecompile(Ar, ShaderPlatform);
+		if (TargetPlatform != nullptr)
+		{
+			ArchiveSavePackageData.Emplace(TargetPlatform);
+			Ar.SetSavePackageData(&ArchiveSavePackageData.GetValue());
+		}
+
+		// save out the global shader map to the byte array
+		SaveGlobalShadersForRemoteRecompile(Ar, ShaderPlatform);
+	}
 }
 
 static void SaveShaderMapsForRemote(ITargetPlatform* TargetPlatform, const TMap<FString, TArray<TRefCountPtr<FMaterialShaderMap>>>& CompiledShaderMaps, TArray<uint8>* OutArray)
@@ -496,18 +500,13 @@ void RecompileShadersForRemote(
 
 void ShutdownShaderCompilers(TConstArrayView<const ITargetPlatform*> TargetPlatforms)
 {
-	ITargetPlatformManagerModule& PlatformManager = GetTargetPlatformManagerRef();
 	for (const ITargetPlatform* TargetPlatform : TargetPlatforms)
 	{
 		TArray<FName> DesiredShaderFormats;
 		TargetPlatform->GetAllTargetedShaderFormats(DesiredShaderFormats);
 		for (FName FormatName : DesiredShaderFormats)
 		{
-			const IShaderFormat* ShaderFormat = PlatformManager.FindShaderFormat(FormatName);
-			if (ShaderFormat)
-			{
-				ShaderFormat->NotifyShaderCompilersShutdown(FormatName);
-			}
+			FShaderSymbolExport::Shutdown(FormatName);
 		}
 	}
 }
@@ -624,7 +623,9 @@ void ProcessCompiledGlobalShaders(const TArray<FShaderCommonCompileJobPtr>& Comp
 		}
 		else
 		{
-			UE_LOGFMT_NSLOC(LogShaders, Display, "Shaders", "GlobalShaderCompileWarning", "{WarningMessage}", ("WarningMessage", WarningString));
+			// LogShaders is at Error verbosity outside r.ShaderDevelopmentMode: a Display line there never shows, so the messages
+			// a shader format forces to the log (bForceLogDiagnosticMessages) go to LogShaderCompilers, as for material shaders
+			UE_LOGFMT_NSLOC(LogShaderCompilers, Display, "Shaders", "GlobalShaderCompileWarning", "{WarningMessage}", ("WarningMessage", WarningString));
 		}
 	}
 

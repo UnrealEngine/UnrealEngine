@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -9,7 +10,7 @@
 
 #include "NiagaraStatelessModule_AddVelocity.generated.h"
 
-UENUM()
+UENUM(meta = (PythonType))
 enum class ENSM_VelocityType : uint8
 {
 	Linear,			// Velocity Min / Max -> Velocity Speed Scale
@@ -17,7 +18,7 @@ enum class ENSM_VelocityType : uint8
 	InCone,			// Max, Min, Cone| Cone Axis, Cone Angle, Inner Cone
 };
 
-UENUM()
+UENUM(meta = (PythonType))
 enum class ENSM_ConeRotationType : uint8
 {
 	Rotation,

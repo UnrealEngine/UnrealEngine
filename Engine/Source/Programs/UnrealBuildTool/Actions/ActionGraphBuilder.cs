@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 using System;
 using System.Collections.Generic;
@@ -61,6 +62,16 @@ namespace UnrealBuildTool
 		/// <param name="SourceDir">Source directory containing files to build</param>
 		/// <param name="SourceFiles">Contents of the directory</param>
 		void AddSourceFiles(DirectoryItem SourceDir, FileItem[] SourceFiles);
+
+		/// <summary>
+		/// Adds a folder of inputs whose entries the makefile records: a file or subfolder added to, removed from or renamed in it
+		/// makes the makefile again. Builders without a makefile ignore it. Make the listed files makefile external dependencies too:
+		/// their edits are not in the record, and the load check reads their attributes from the file information that check caches
+		/// </summary>
+		/// <param name="folder">The folder and its listing (WatchedFolder.List)</param>
+		void AddWatchedFolder(WatchedFolder folder)
+		{
+		}
 
 		/// <summary>
 		/// Adds a list of known header files
@@ -213,6 +224,12 @@ namespace UnrealBuildTool
 		public virtual void AddSourceFiles(DirectoryItem SourceDir, FileItem[] SourceFiles)
 		{
 			Inner.AddSourceFiles(SourceDir, SourceFiles);
+		}
+
+		/// <inheritdoc/>
+		public virtual void AddWatchedFolder(WatchedFolder folder)
+		{
+			Inner.AddWatchedFolder(folder);
 		}
 
 		/// <inheritdoc/>

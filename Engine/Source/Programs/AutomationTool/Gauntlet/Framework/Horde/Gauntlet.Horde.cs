@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 using AutomationTool;
 using EpicGames.Horde.Jobs;
@@ -81,6 +82,7 @@ namespace Gauntlet
 			public static HordeStepMessage InstallationFailed = new HordeStepMessage("InstallationFailed", JobStepMessageLevels.Error);
 			public static HordeStepMessage InvalidConfig = new HordeStepMessage("InvalidConfig", JobStepMessageLevels.Error);
 			public static HordeStepMessage NotEnoughDevices = new HordeStepMessage("NotEnoughDevices", JobStepMessageLevels.Error);
+			public static HordeStepMessage MissingRequiredRole = new HordeStepMessage("MissingRequiredRole", JobStepMessageLevels.Error);
 			public static HordeStepMessage BuildNotFound = new HordeStepMessage("BuildNotFound", JobStepMessageLevels.Error);
 			public static HordeStepMessage BuildNotSpecified = new HordeStepMessage("BuildNotSpecified", JobStepMessageLevels.Error);
 			public static HordeStepMessage FailedToStart = new HordeStepMessage("FailedToStart", JobStepMessageLevels.Error);
@@ -94,6 +96,13 @@ namespace Gauntlet
 			public static HordeStepMessage InvalidTestData = new HordeStepMessage("InvalidTestData", JobStepMessageLevels.Error);
 			public static HordeStepMessage PushChangesFailure = new HordeStepMessage("PushChangesFailure", JobStepMessageLevels.Error);
 			public static HordeStepMessage CompileError = new HordeStepMessage("CompileError", JobStepMessageLevels.Error);
+			public static HordeStepMessage EngineInitFailure = new HordeStepMessage("EngineInitFailure", JobStepMessageLevels.Error);
+
+			// UEFN multi-module workflow failures (source-content swap + external-content add/remove).
+			public static HordeStepMessage OpenSourceContentFailure = new HordeStepMessage("OpenSourceContentFailure", JobStepMessageLevels.Error);
+			public static HordeStepMessage CloseSourceContentFailure = new HordeStepMessage("CloseSourceContentFailure", JobStepMessageLevels.Error);
+			public static HordeStepMessage AddExternalContentFailure = new HordeStepMessage("AddExternalContentFailure", JobStepMessageLevels.Error);
+			public static HordeStepMessage RemoveExternalContentFailure = new HordeStepMessage("RemoveExternalContentFailure", JobStepMessageLevels.Error);
 
 			// Failures related to game/service functionality
 			public static HordeStepMessage LoginFailed = new HordeStepMessage("LoginFailed", JobStepMessageLevels.Error);

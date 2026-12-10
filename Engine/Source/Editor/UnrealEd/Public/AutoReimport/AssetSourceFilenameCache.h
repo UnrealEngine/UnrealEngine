@@ -1,10 +1,11 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
 #include "AssetRegistry/AssetData.h"
 #include "Containers/Array.h"
-#include "Containers/Map.h"
+#include "Containers/StripedMap.h"
 #include "Containers/Set.h"
 #include "Containers/UnrealString.h"
 #include "CoreMinimal.h"
@@ -49,7 +50,8 @@ private:
 	UNREALED_API void HandleOnAssetsRemoved(TConstArrayView<FAssetData> AssetData);
 	UNREALED_API void HandleOnAssetRenamed(const FAssetData& AssetData, const FString& OldPath);
 	UNREALED_API void HandleOnAssetUpdated(const FAssetImportInfo& OldData, const UAssetImportData* ImportData);
-	
+	void HandleOnAssetAddedInternal(const FAssetData& AssetData);
+
 	/** Event that is triggered when an asset has been renamed, and we've updated our cache */
 	FAssetRenamedEvent AssetRenamedEvent;
 
@@ -57,5 +59,5 @@ private:
 	mutable UE::Tasks::FPipe CachePipe;	
 
 	/** Map of clean filenames (no leading path information) to object paths that were imported with that file */
-	TMap<FString, TSet<FSoftObjectPath>> SourceFileToObjectPathCache;
+	TStripedMap<16, FString, TSet<FSoftObjectPath>> SourceFileToObjectPathCache;
 };

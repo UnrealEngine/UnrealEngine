@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 #include "MoviePipeline.h"
 #include "MovieScene.h"
 #include "MovieRenderPipelineCoreModule.h"
@@ -424,6 +425,7 @@ void UMoviePipeline::ShutdownImpl(bool bIsError)
 
 	if (PipelineState == EMovieRenderPipelineState::ProducingFrames)
 	{
+		UE_LOGF(LogMovieRenderPipeline, Log, "[GFrameCounter: %lld] Synchronous Shutdown Requested, abandoning remaining work and moving to Finalize.", GFrameCounter);
 
 		// Teardown the currently active shot (if there is one). This will flush any outstanding rendering
 		// work that has already submitted - it cannot be canceled, so we may as well execute it and save the results.

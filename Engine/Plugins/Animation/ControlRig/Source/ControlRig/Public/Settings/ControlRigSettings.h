@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 	ControlRigSettings.h: Declares the ControlRigSettings class.
@@ -66,7 +67,7 @@ public:
 	UPROPERTY(EditAnywhere, config, Category = Shapes)
 	TSoftObjectPtr<UControlRigShapeLibrary> DefaultShapeLibrary;
 
-	UPROPERTY(EditAnywhere, config, Category = ModularRigging, meta=(AllowedClasses="/Script/ControlRigDeveloper.ControlRigBlueprint, /Script/ControlRig.ControlRigBlueprintGeneratedClass"))
+	UPROPERTY(EditAnywhere, config, Category = ModularRigging, meta=(AllowedClasses="/Script/ControlRigDeveloper.ControlRigEditorAssetInterface,/Script/ControlRig.ControlRigRuntimeAssetInterface"))
 	FSoftObjectPath DefaultRootModule;
 #endif
 
@@ -229,6 +230,14 @@ public:
 	UPROPERTY(config, EditAnywhere, Category = "Animation Settings")
 	float AxisScale = 10.f;
 
+	/** The thickness for axes to draw on the selection */
+	UPROPERTY(config, EditAnywhere, Category = "Animation Settings")
+	float AxisThickness = 0.f;
+
+	/** Only list rigs authored for the skeleton being animated. */
+	UPROPERTY(config, EditAnywhere, Category = "Asset Picker")
+	bool bFilterAssetBySkeleton = true;
+
 	/** The mirror settings to use when mirroring rig elements */
 	UPROPERTY(config)
 	FRigVMMirrorSettings MirrorSettings;
@@ -261,6 +270,20 @@ public:
 
 	/** Sets the modular rig hierarchy connector visibility flags */
 	UE_API void SetModularRigHierarchyConnectorVisibilityFlags(const EModularRigHierarchyEditorConnectorVisibilityFlags Flags);
+
+	/**
+	 * Sets bFilterAssetBySkeleton and writes it to the user's config.
+	 * Menu toggles have to call this rather than assigning the property directly, otherwise the
+	 * new value is lost when the editor closes.
+	 */
+	void SetFilterAssetBySkeleton(bool bInFilterAssetBySkeleton)
+	{
+		if (bFilterAssetBySkeleton != bInFilterAssetBySkeleton)
+		{
+			bFilterAssetBySkeleton = bInFilterAssetBySkeleton;
+			SaveConfig();
+		}
+	}
 
 	void PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent)
 	{

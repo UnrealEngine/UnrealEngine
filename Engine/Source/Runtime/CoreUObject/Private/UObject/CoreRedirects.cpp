@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "UObject/CoreRedirects.h"
 
@@ -373,7 +374,13 @@ namespace UE::CoreRedirects::Private
 			TArray<const FCoreRedirect> RedirectList;
 			GRedirectCollector.EnumerateRedirectsUnderLock([&RedirectList](FRedirectCollector::FRedirectionData& Data)
 				{
-					RedirectList.Emplace(ECoreRedirectFlags::Type_Asset,
+					ECoreRedirectFlags RedirectFlags = ECoreRedirectFlags::Type_Asset;
+					if (Data.GetFirstTarget() != Data.GetFinalTarget())
+					{
+						RedirectFlags |= ECoreRedirectFlags::Option_Iterate;
+					}
+
+					RedirectList.Emplace(RedirectFlags,
 						Data.GetSource().ToString(),
 						Data.GetFirstTarget().ToString());
 				});
@@ -388,7 +395,7 @@ namespace UE::CoreRedirects::Private
 		FCoreRedirects::RemoveAllAssetRedirects();
 #endif
 
-		// Ensure validation failure if chains exist
+		// Ensure validation failure if chains exist and haven't been marked as ECoreRedirectFlags::Option_Iterate
 		{
 			TMap<FSoftObjectPath, FSoftObjectPath> ChainRedirects;
 
@@ -1743,10 +1750,7 @@ void FCoreRedirects::Initialize()
 
 	// Enable to run startup tests
 #if 0
-	{
-		FScopeCoreRedirectsContext ScopeContext;
-		ensure(RunTests());
-	}
+	ensure(RunTests());
 #endif
 }
 
@@ -2177,6 +2181,7 @@ bool FCoreRedirects::RunTests()
 {
 	bool bSuccess = true;
 
+	FScopeCoreRedirectsContext ScopeContext;
 	UE_LOGF(LogCoreRedirects, Log, "Running FCoreRedirect Tests");
 
 	TArray<FCoreRedirect> NewRedirects;
@@ -2722,7 +2727,7 @@ void FCoreRedirects::RemoveAllAssetRedirects()
 	ExistingMap->RedirectMap.Reset();
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCoreRedirectTest, "System.Core.Misc.CoreRedirects", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCoreRedirectTest, "System.Core.Misc.CoreRedirects.Base", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 bool FCoreRedirectTest::RunTest(const FString& Parameters)
 {
 	return FCoreRedirects::RunTests();
@@ -3735,8 +3740,9 @@ static void RegisterNativeRedirects40(TArray<FCoreRedirect>& Redirects)
 	FCoreRedirect& EMaxConcurrentResolutionRule = ENUM_REDIRECT("EMaxConcurrentResolutionRule", "/Script/Engine.EMaxConcurrentResolutionRule");
 	EMaxConcurrentResolutionRule.ValueChanges.Add(TEXT("EMaxConcurrentResolutionRule::StopFarthest"), TEXT("EMaxConcurrentResolutionRule::StopFarthestThenPreventNew"));
 
-	FCoreRedirect& EParticleEventType = ENUM_REDIRECT("EParticleEventType", "/Script/Engine.EParticleEventType");
-	EParticleEventType.ValueChanges.Add(TEXT("EPET_Kismet"), TEXT("EPET_Blueprint"));
+	// EParticleEventType moved to /Script/CascadeRuntime; the EPET_Kismet -> EPET_Blueprint value
+	// migration + the namespace rename are both expressed in Engine/Plugins/FX/Cascade/Config/DefaultCascade.ini
+	// to avoid double-registering /Script/Engine.EParticleEventType here.
 
 	FCoreRedirect& ETranslucencyLightingMode = ENUM_REDIRECT("ETranslucencyLightingMode", "/Script/Engine.ETranslucencyLightingMode");
 	ETranslucencyLightingMode.ValueChanges.Add(TEXT("TLM_PerPixel"), TEXT("TLM_VolumetricDirectional"));
@@ -3749,7 +3755,7 @@ static void RegisterNativeRedirects46(TArray<FCoreRedirect>& Redirects)
 
 	CLASS_REDIRECT("K2Node_CastToInterface", "/Script/BlueprintGraph.K2Node_DynamicCast");
 	CLASS_REDIRECT("K2Node_MathExpression", "/Script/BlueprintGraph.K2Node_MathExpression");
-	CLASS_REDIRECT("EmitterSpawnable", "/Script/Engine.Emitter");
+	CLASS_REDIRECT("EmitterSpawnable", "/Script/CascadeRuntime.Emitter");
 	CLASS_REDIRECT("SlateWidgetStyleAsset", "/Script/SlateCore.SlateWidgetStyleAsset");
 	CLASS_REDIRECT("SlateWidgetStyleContainerBase", "/Script/SlateCore.SlateWidgetStyleContainerBase");
 	CLASS_REDIRECT("SmartNavLinkComponent", "/Script/NavigationSystem.NavLinkCustomComponent");

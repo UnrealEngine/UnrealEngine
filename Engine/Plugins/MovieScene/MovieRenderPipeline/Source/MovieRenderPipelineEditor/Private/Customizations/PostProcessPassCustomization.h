@@ -1,4 +1,5 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 #pragma once
 
 #include "DetailWidgetRow.h"
@@ -40,7 +41,11 @@ protected:
 		static const TArray<FName> HiddenPropertyNames =
 		{
 			// The "Use Lossless Compression" property is not implemented for MRQ, only MRG
-			GET_MEMBER_NAME_CHECKED(FMoviePipelinePostProcessPass, bUseLosslessCompression)
+			GET_MEMBER_NAME_CHECKED(FMoviePipelinePostProcessPass, bUseLosslessCompression),
+
+			// Neither are image operators
+			GET_MEMBER_NAME_CHECKED(FMoviePipelinePostProcessPass, Operators),
+			GET_MEMBER_NAME_CHECKED(FMoviePipelinePostProcessPass, OperatorOutputs)
 		};
 		
 		// Add all struct properties except the hidden ones

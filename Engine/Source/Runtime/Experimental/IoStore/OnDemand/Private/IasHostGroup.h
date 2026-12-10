@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -87,6 +88,12 @@ public:
 
 	/** Returns true if we have tried to resolve at least one hostgroup and false if there are currently no hostgroups */
 	bool ResolveInitialConnection(uint32 TimeoutMs, std::atomic_bool& CancellationToken);
+
+	/** Returns the number of registered host groups. */
+	int32 GetNumHostGroups() const
+	{
+		return HostGroups.Num();
+	}
 
 	void ForEachHostGroup(TFunctionRef<void (const FIASHostGroup&)> Callback) const;
 

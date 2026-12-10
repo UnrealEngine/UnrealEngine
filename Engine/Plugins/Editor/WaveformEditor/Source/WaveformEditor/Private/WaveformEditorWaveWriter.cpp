@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "WaveformEditorWaveWriter.h"
 
@@ -35,9 +36,6 @@ void FWaveformEditorWaveWriter::ExportTransformedWaveform(bool bIsAsync)
 	AssetToolsModule.Get().CreateUniqueAssetName(SourceSoundWave->GetOutermost()->GetName(), DefaultSuffix, PackageName, AssetName);
 	
 	FString AssetPath = FPaths::GetPath(PackageName);
-
-	//The wave writer will already be putting 'Game' in front of the provided asset path
-	AssetPath = AssetPath.Replace(TEXT("/Game"), TEXT(""), ESearchCase::CaseSensitive); 
 
 	Audio::TSampleBuffer<> BufferToWrite = GenerateSampleBuffer();
 

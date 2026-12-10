@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "InstancedActorsRepresentationActorManagement.h"
 #include "InstancedActorsData.h"
@@ -183,7 +184,8 @@ AActor* UInstancedActorsRepresentationActorManagement::FindOrInstantlySpawnActor
 		}
 	}
 
-	check(EntityManager.IsProcessing() == false);
+	checkf(EntityManager.RequiresDeferredCommands() == false
+		, TEXT("Direct entity mutation below requires the game thread with no Mass processing in flight"));
 
 	if (SpawnedActor)
 	{
@@ -222,7 +224,7 @@ AActor* UInstancedActorsRepresentationActorManagement::FindOrInstantlySpawnActor
 		Representation.PrevRepresentation = Representation.CurrentRepresentation;
 		Representation.CurrentRepresentation = EMassRepresentationType::HighResSpawnedActor;
 
-		// note that we do need to make the change synchronously since due to EntityManager.IsProcessing() == false
+		// note that we do need to make the change synchronously since due to EntityManager.RequiresDeferredCommands() == false
 		// any command we issue here might get called after LOD and Visualization processing, that could override the
 		// values we've just set
 		FMassTagBitSet TagsToRemove = UE::Mass::Utils::ConstructTagBitSet<EMassCommandCheckTime::CompileTimeCheck, FMassStationaryISMSwitcherProcessorTag, FInstancedActorsVisualizationProcessorTag>();

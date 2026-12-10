@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -80,9 +81,7 @@ struct FNiagaraScalabilityManager
 
 	int32 NumRegisteredComponents()const { return ManagedComponents.Num(); }
 
-#if DEBUG_SCALABILITY_STATE
 	void Dump();
-#endif
 
 #if WITH_PARTICLE_PERF_CSV_STATS
 	void CSVProfilerUpdate(FCsvProfiler* CSVProfiler);

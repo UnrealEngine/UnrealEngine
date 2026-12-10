@@ -1,8 +1,16 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
 #include "StructUtils/InstancedStruct.h"
+#include "Templates/SubclassOf.h"
+#include "UObject/SoftObjectPtr.h"
+#include "UObject/ObjectMacros.h"
+#include "Animation/AnimInstance.h"
+
+#include "Math/Rotator.h"
+#include "Math/Vector.h"
 
 #include "CustomizableObjectParameterTypeDefinitions.generated.h"
 
@@ -16,7 +24,8 @@ enum class EMutableParameterType : uint8
 {
 	None			UMETA(DisplayName = "Unknown"),
 	Bool			UMETA(DisplayName = "Boolean"),
-	Int				UMETA(DisplayName = "Integer"),
+	/** Enum parameter: one option out of a named list. Previously called Int. */
+	Enum			UMETA(DisplayName = "Enum"),
 	Float			UMETA(DisplayName = "Float"),
 	Color			UMETA(DisplayName = "Color"),
 	Projector		UMETA(DisplayName = "Projector"),
@@ -25,6 +34,8 @@ enum class EMutableParameterType : uint8
 	SkeletalMesh	UMETA(DisplayName = "SkeletalMesh"),
 	Material		UMETA(DisplayName = "Material"),
 	InstancedStruct UMETA(DisplayName = "InstancedStruct"),
+	AnimClass		UMETA(DisplayName = "AnimClass"),
+	Primitive		UMETA(DisplayName = "Primitive"),
 };
 
 
@@ -228,6 +239,39 @@ inline uint32 GetTypeHash(const FCustomizableObjectSkeletalMeshParameterValue& K
 
 
 USTRUCT()
+struct FCustomizableObjectAnimClassParameterValue
+{
+	GENERATED_USTRUCT_BODY()
+
+	UPROPERTY(Category = CustomizableObjectAnimClassParameterValue, VisibleAnywhere)
+	FString ParameterName;
+
+	UPROPERTY(Category = CustomizableObjectAnimClassParameterValue, VisibleAnywhere)
+	TSubclassOf<UAnimInstance> ParameterValue;
+
+	UPROPERTY(Category = CustomizableObjectAnimClassParameterValue, VisibleAnywhere)
+	FGuid Id;
+
+	UPROPERTY(Category = CustomizableObjectAnimClassParameterValue, VisibleAnywhere)
+	TArray<TSubclassOf<UAnimInstance>> ParameterRangeValues;
+};
+
+
+inline uint32 GetTypeHash(const FCustomizableObjectAnimClassParameterValue& Key)
+{
+	uint32 Hash = GetTypeHash(Key.ParameterName);
+	Hash = HashCombine(Hash, GetTypeHash(GetPathNameSafe(Key.ParameterValue.Get())));
+
+	for (const TSubclassOf<UAnimInstance>& Value : Key.ParameterRangeValues)
+	{
+		Hash = HashCombine(Hash, GetTypeHash(GetPathNameSafe(Value.Get())));
+	}
+
+	return Hash;
+}
+
+
+USTRUCT()
 struct FCustomizableObjectMaterialParameterValue
 {
 	GENERATED_USTRUCT_BODY()
@@ -422,7 +466,7 @@ struct FCustomizableObjectExternalTypeParameterValue
 	UPROPERTY(Category = CustomizableObjectVectorParameterValue, VisibleAnywhere)
 	FString ParameterName;
 
-	UPROPERTY(Category = CustomizableObjectVectorParameterValue, VisibleAnywhere)
+	UPROPERTY(Category = CustomizableObjectVectorParameterValue, VisibleAnywhere, meta = (DisplayName = "Value"))
 	FInstancedStruct ParameterValue;
 
 	UPROPERTY(Category = CustomizableObjectVectorParameterValue, VisibleAnywhere)
@@ -434,3 +478,104 @@ struct FCustomizableObjectExternalTypeParameterValue
 
 
 uint32 GetTypeHash(const FCustomizableObjectExternalTypeParameterValue& Key);
+
+
+USTRUCT(BlueprintType)
+struct FCustomizableObjectPrimitive
+{
+	GENERATED_BODY()
+};
+
+/** Clips nothing. Gives the base type a concrete stand in, so that "no primitive" is an option a user can pick
+  * rather than something only reachable by leaving the value unset. */
+USTRUCT(BlueprintType)
+struct FCustomizableObjectEmptyPrimitive : public FCustomizableObjectPrimitive
+{
+	GENERATED_BODY()
+};
+
+
+USTRUCT(BlueprintType)
+struct FCustomizableObjectPlane : public FCustomizableObjectPrimitive
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Plane)
+	FVector3f Position = FVector3f::ZeroVector;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Plane)
+	FVector3f Normal = FVector3f::UpVector;
+};
+
+USTRUCT(BlueprintType)
+struct FCustomizableObjectSphere : public FCustomizableObjectPrimitive
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Sphere)
+	FVector3f Position = FVector3f::ZeroVector;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Sphere, meta = (ClampMin = "0.0"))
+	float Radius = 10.0f;
+};
+
+
+USTRUCT(BlueprintType)
+struct FCustomizableObjectBox : public FCustomizableObjectPrimitive
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Box)
+	FVector3f Position = FVector3f::ZeroVector;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Box)
+	FRotator3f Rotation = FRotator3f::ZeroRotator;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Box, meta = (ClampMin = "0.0"))
+	FVector3f Radius = { 10.0f, 10.0f, 10.0f };
+};
+
+
+USTRUCT(BlueprintType)
+struct FCustomizableObjectCapsule : public FCustomizableObjectPrimitive
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Capsule)
+	FVector3f Position = FVector3f::ZeroVector;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Capsule)
+	FRotator3f Rotation = FRotator3f::ZeroRotator;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Capsule, meta = (ClampMin = "0.0"))
+	float Radius = 10.0f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Capsule, meta = (ClampMin = "0.0"))
+	float HalfHeight = 10.0f;
+};
+
+
+
+USTRUCT(BlueprintType)
+struct FCustomizableObjectPrimitiveParameterValue
+{
+	GENERATED_BODY()
+
+	inline static const TInstancedStruct<FCustomizableObjectPrimitive> DEFAULT_PARAMETER_VALUE = {};
+
+	UPROPERTY(Category = CustomizableObjectPrimitiveParameterValue, VisibleAnywhere)
+	FString ParameterName;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Primitive, meta = (ExcludeBaseStruct, DisplayName = "Primitive Type"))
+	TInstancedStruct<FCustomizableObjectPrimitive> ParameterValue;
+
+	UPROPERTY(Category = CustomizableObjectPrimitiveParameterValue, VisibleAnywhere)
+	FGuid Id;
+
+	UPROPERTY(Category = CustomizableObjectPrimitiveParameterValue, VisibleAnywhere)
+	TArray<TInstancedStruct<FCustomizableObjectPrimitive>> ParameterRangeValues;
+};
+
+uint32 GetTypeHash(const FCustomizableObjectPrimitiveParameterValue& Key);
+
+

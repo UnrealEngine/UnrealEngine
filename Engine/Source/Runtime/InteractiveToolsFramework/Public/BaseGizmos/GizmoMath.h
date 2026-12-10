@@ -1,8 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
 #include "BaseGizmos/GizmoInterfaces.h"
+#include "CircleTypes.h"
 #include "CoreMinimal.h"
 #include "Math/MathFwd.h"
 #include "Math/Vector2D.h"
@@ -109,6 +111,17 @@ namespace GizmoMath
 		const FVector& QueryPoint, 
 		const FVector& CircleOrigin, const FVector& CircleNormal, float CircleRadius,
 		FVector& ClosestPointOut);
+
+	/**
+	 * Find the closest point to the given ray on the arc of InCircle spanning the angular range
+	 * [StartAngleRad, EndAngleRad], where angles are measured about the circle frame's Z axis from its X axis.
+	 * Pass a range of [0, 2*PI) for a full circle.
+	 * @return the closest point on the arc
+	 */
+	INTERACTIVETOOLSFRAMEWORK_API FVector ClosestPointOnArcToRay(
+		const UE::Geometry::FCircle3d& InCircle,
+		double StartAngleRad, double EndAngleRad,
+		const FRay& Ray);
 
 	/**
 	 * Construct two mutually-perpendicular unit vectors BasisAxis1Out and BasisAxis2Out

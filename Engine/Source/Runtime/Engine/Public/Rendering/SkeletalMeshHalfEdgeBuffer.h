@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -21,6 +22,9 @@ class FSkeletalMeshHalfEdgeBuffer : public FRenderResource
 {
 public:
 	void ENGINE_API Init(const FSkeletalMeshLODRenderData& InLodRenderData);
+
+	/** Init from externally built half edge data. */
+	void ENGINE_API Init(TResourceArray<int32>&& InVertexToEdge, TResourceArray<int32>&& InEdgeToTwinEdge);
 
 	struct FRHIInfo
 	{

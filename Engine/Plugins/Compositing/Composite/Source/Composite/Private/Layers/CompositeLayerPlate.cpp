@@ -1,12 +1,15 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Layers/CompositeLayerPlate.h"
 
 #include "Components/StaticMeshComponent.h"
 #include "CompositeActor.h"
 #include "CompositeAssetUserData.h"
+#include "CompositeMaterialOverrideAssetUserData.h"
 #include "CompositeCoreSettings.h"
 #include "CompositeCVarOverrideManager.h"
+#include "CompositeMediaProfileSource.h"
 #include "CompositeRenderTargetPool.h"
 #include "CompositeWorldSubsystem.h"
 #include "Engine/Texture2D.h"
@@ -19,9 +22,6 @@
 #include "Passes/CompositePassDistortion.h"
 #include "Passes/CompositePassTranslucency.h"
 #include "Passes/CompositePassTransform2D.h"
-#include "Profile/IMediaProfileManager.h"
-#include "Profile/MediaProfile.h"
-#include "Profile/MediaProfilePlaybackManager.h"
 #include "UObject/ConstructorHelpers.h"
 
 #if WITH_EDITOR
@@ -35,6 +35,10 @@
 
 const FLazyName UCompositeLayerPlate::CompositeTextureName = FLazyName(TEXT("CompositeTexture"));
 
+#if WITH_EDITOR
+UCompositeLayerPlate::FOnCompositeMeshesAdded UCompositeLayerPlate::OnCompositeMeshesAdded;
+#endif
+
 #define LOCTEXT_NAMESPACE "Composite"
 
 namespace UE
@@ -43,7 +47,7 @@ namespace UE
 	{
 		namespace Private
 		{
-			/** Set visibility on a primitive component, guarded to avoid unnecessary Modify() calls. */
+			/** Set visibility on a primitive component and ensure its render state reflects transacted values. */
 			static void SetCompositeMeshVisibility(UPrimitiveComponent& InPrimitive, bool bNewVisibility)
 			{
 				if (InPrimitive.GetVisibleFlag() != bNewVisibility)
@@ -51,10 +55,15 @@ namespace UE
 					InPrimitive.Modify();
 					InPrimitive.SetVisibility(bNewVisibility);
 				}
+				else
+				{
+					// Multi-user may deserialize bVisible directly without invoking SetVisibility and its render-state update.
+					InPrimitive.MarkRenderStateDirty();
+				}
 			}
 
 			/** Convenience function to handle state on removed composite meshes. Restores visibility when bInControlMeshVisibility is enabled. */
-			static void HandleRemovedCompositeMeshes(TConstArrayView<TSoftObjectPtr<AActor>> InPreEditMeshes, TConstArrayView<TSoftObjectPtr<AActor>> InPostEditMeshes, bool bInControlMeshVisibility)
+			static void HandleRemovedCompositeMeshes(TConstArrayView<TSoftObjectPtr<AActor>> InPreEditMeshes, TConstArrayView<TSoftObjectPtr<AActor>> InPostEditMeshes, bool bInControlMeshVisibility, const UCompositeLayerPlate* DepartingPlate)
 			{
 				for (const TSoftObjectPtr<AActor>& PreEditMesh : InPreEditMeshes)
 				{
@@ -65,13 +74,41 @@ namespace UE
 
 					if (!InPostEditMeshes.Contains(PreEditMesh))
 					{
+						// Resolve each callback owner's primitive selection once, not once per component.
+						TMap<const UCompositeLayerPlate*, TSet<UPrimitiveComponent*>> CallbackPrimitives;
 						for (UActorComponent* Component : PreEditMesh->GetComponents())
 						{
 							UPrimitiveComponent* PrimitiveComponent = Cast<UPrimitiveComponent>(Component);
 
 							if (IsValid(PrimitiveComponent))
 							{
-								PrimitiveComponent->RemoveUserDataOfClass(UCompositeAssetUserData::StaticClass());
+								if (const UCompositeAssetUserData* AssetUserData = PrimitiveComponent->GetAssetUserData<UCompositeAssetUserData>())
+								{
+									// Preserve another active owner's callback, but discard bindings to removed plates or meshes.
+									const UCompositeLayerPlate* CallbackPlate = Cast<UCompositeLayerPlate>(AssetUserData->OnPostEditChangeOwner.GetUObject());
+									bool bHasOtherOwner = false;
+									if (IsValid(CallbackPlate) && CallbackPlate != DepartingPlate)
+									{
+										const TSet<UPrimitiveComponent*>* OwnedPrimitives = CallbackPrimitives.Find(CallbackPlate);
+										if (!OwnedPrimitives)
+										{
+											TSet<UPrimitiveComponent*>& CachedPrimitives = CallbackPrimitives.Add(CallbackPlate);
+											const ACompositeActor* CallbackActor = CallbackPlate->GetTypedOuter<ACompositeActor>();
+											if (IsValid(CallbackActor) && CallbackPlate->GetIsEnabled() && CallbackActor->IsRendering()
+												&& CallbackActor->GetCompositeLayers().Contains(CallbackPlate))
+											{
+												CachedPrimitives.Append(CallbackPlate->GetPrimitivesForActor(PreEditMesh));
+											}
+											OwnedPrimitives = &CachedPrimitives;
+										}
+										bHasOtherOwner = OwnedPrimitives->Contains(PrimitiveComponent);
+									}
+									if (!bHasOtherOwner)
+									{
+										PrimitiveComponent->RemoveUserDataOfClass(UCompositeAssetUserData::StaticClass());
+									}
+								}
+								UCompositeMaterialOverrideAssetUserData::RestoreMaterials(*PrimitiveComponent, DepartingPlate);
 
 								if (bInControlMeshVisibility)
 								{
@@ -84,7 +121,7 @@ namespace UE
 			}
 
 			/** Convenience function to remove all composite asset user data from tracked mesh actors. */
-			static void RemoveCompositeAllAssetUserData(TConstArrayView<TSoftObjectPtr<AActor>> InMeshes)
+			static void RemoveCompositeAllAssetUserData(TConstArrayView<TSoftObjectPtr<AActor>> InMeshes, const TSet<UPrimitiveComponent*>* ExcludedPrimitives = nullptr)
 			{
 				for (const TSoftObjectPtr<AActor>& Mesh : InMeshes)
 				{
@@ -97,7 +134,7 @@ namespace UE
 					{
 						if (UPrimitiveComponent* PrimitiveComponent = Cast<UPrimitiveComponent>(Component))
 						{
-							if (IsValid(PrimitiveComponent))
+							if (IsValid(PrimitiveComponent) && (!ExcludedPrimitives || !ExcludedPrimitives->Contains(PrimitiveComponent)))
 							{
 								PrimitiveComponent->RemoveUserDataOfClass(UCompositeAssetUserData::StaticClass());
 							}
@@ -187,6 +224,10 @@ UCompositeLayerPlate::UCompositeLayerPlate(const FObjectInitializer& ObjectIniti
 	OverscanPass = CreateDefaultSubobject<UCompositePassTransform2D>(TEXT("CompositeOverscanPass"));
 	OverscanPass->ScaleMode = ECompositePassScaleMode::None;
 	OverscanPass->bRemoveOverscan = true;
+	// Overscan removal only zooms to crop the overscan border; it must NOT crop-to-frame. bCropToFrame now
+	// defaults to true (for the user-facing gizmo crop), and leaving it on here feathers the frame edge to
+	// transparent, showing a translucent rim on the overscan-removed image. Disable cropping on this pass.
+	OverscanPass->bCropToFrame = false;
 
 #if WITH_EDITOR
 	// If we are not the class default object...
@@ -204,13 +245,23 @@ UCompositeLayerPlate::~UCompositeLayerPlate() = default;
 void UCompositeLayerPlate::SetIsEnabled(bool bInEnabled)
 {
 	Super::SetIsEnabled(bInEnabled);
+	bLastObservedEnabled = bInEnabled;
 
 	PropagateStateChange(bInEnabled ? ECompositeStateChangeType::Activate : ECompositeStateChangeType::Deactivate, GetWorld());
 }
 
 void UCompositeLayerPlate::Tick(float DeltaTime)
 {
-	if (!IsRendering())
+	if (bLastObservedEnabled != GetIsEnabled())
+	{
+		bLastObservedEnabled = GetIsEnabled();
+		PropagateStateChange(IsRendering() ? ECompositeStateChangeType::Activate : ECompositeStateChangeType::Deactivate, GetWorld());
+	}
+
+	UpdatePrefilteredAlphaOverride();
+
+	const bool bIsRendering = IsRendering();
+	if (!bIsRendering)
 	{
 		return;
 	}
@@ -284,6 +335,7 @@ TStatId UCompositeLayerPlate::GetStatId() const
 void UCompositeLayerPlate::PostLoad()
 {
 	Super::PostLoad();
+	bLastObservedEnabled = GetIsEnabled();
 
 	if (!HasAnyFlags(RF_ClassDefaultObject))
 	{
@@ -294,6 +346,24 @@ void UCompositeLayerPlate::PostLoad()
 
 void UCompositeLayerPlate::OnRemoved(ACompositeActor* LastOwner)
 {
+	// BeginDestroy repeats OnRemoved for resource cleanup; never mutate scene objects during GC.
+	if (!HasAnyFlags(RF_BeginDestroyed))
+	{
+		for (const TSoftObjectPtr<AActor>& MeshActor : CompositeMeshes)
+		{
+			if (MeshActor.IsValid())
+			{
+				for (UActorComponent* Component : MeshActor->GetComponents())
+				{
+					if (UPrimitiveComponent* Primitive = Cast<UPrimitiveComponent>(Component); IsValid(Primitive))
+					{
+						UCompositeMaterialOverrideAssetUserData::RestoreMaterials(*Primitive, this);
+					}
+				}
+			}
+		}
+	}
+
 	FCompositeRenderTargetPool::Get().ReleaseTarget(MediaRenderTarget);
 	FCompositeRenderTargetPool::Get().ReleaseTarget(SceneRenderTarget);
 
@@ -330,33 +400,111 @@ const TArray<TSoftObjectPtr<AActor>> UCompositeLayerPlate::GetCompositeMeshes() 
 
 void UCompositeLayerPlate::SetCompositeMeshes(TArray<TSoftObjectPtr<AActor>> InCompositeMeshes)
 {
+#if WITH_EDITOR
+	const TArray<TSoftObjectPtr<AActor>> PreviousMeshes = CompositeMeshes;
+#endif
+
 	SpawnableBindings.CachePreEditState(CompositeMeshes);
 	SetCompositeMeshesInternal(MoveTemp(InCompositeMeshes));
 	SpawnableBindings.SyncOnPropertyChange(CompositeMeshes, GetWorld());
+
+#if WITH_EDITOR
+	TArray<TSoftObjectPtr<AActor>> AddedMeshes;
+	for (const TSoftObjectPtr<AActor>& Mesh : CompositeMeshes)
+	{
+		// Actors rejected as already in use were nulled by RefreshCompositeMeshActors.
+		if (!Mesh.IsNull() && !PreviousMeshes.Contains(Mesh))
+		{
+			AddedMeshes.AddUnique(Mesh);
+		}
+	}
+
+	if (!AddedMeshes.IsEmpty())
+	{
+		OnCompositeMeshesAdded.Broadcast(this, AddedMeshes);
+	}
+#endif
 }
 
 void UCompositeLayerPlate::SetCompositeMeshesInternal(TArray<TSoftObjectPtr<AActor>> InCompositeMeshes)
 {
-	// First, we untrack current meshes
-	UE::Composite::Private::HandleRemovedCompositeMeshes(CompositeMeshes, InCompositeMeshes, bControlMeshVisibility);
-
+	UnregisterCompositePrimitives(GetPrimitives());
+	const TArray<TSoftObjectPtr<AActor>> PreviousMeshes = MoveTemp(CompositeMeshes);
 	CompositeMeshes = MoveTemp(InCompositeMeshes);
+	RefreshCompositeMeshActors(PreviousMeshes);
+}
 
-	CompositeMeshPrimitives.Empty();
-	for (const TSoftObjectPtr<AActor>& Actor : CompositeMeshes)
+bool UCompositeLayerPlate::RefreshCompositeMeshActors(TConstArrayView<TSoftObjectPtr<AActor>> PreviousMeshes)
+{
+	bool bRejectedActor = false;
+	for (TSoftObjectPtr<AActor>& Actor : CompositeMeshes)
 	{
-		FCompositeMeshPrimitiveReference NewPrimitiveReference;
-		NewPrimitiveReference.CompositeMeshActor = Actor;
-
-		CompositeMeshPrimitives.Add(NewPrimitiveReference);
+		if (!Actor.IsNull() && IsCompositeMeshActorAlreadyInUse(Actor))
+		{
+			Actor.Reset();
+			bRejectedActor = true;
+		}
 	}
 
+	UE::Composite::Private::HandleRemovedCompositeMeshes(PreviousMeshes, CompositeMeshes, bControlMeshVisibility, this);
+	CompositeMeshPrimitives.RemoveAll([this](const FCompositeMeshPrimitiveReference& Item)
+	{
+		return !CompositeMeshes.Contains(Item.CompositeMeshActor);
+	});
+
+	for (const TSoftObjectPtr<AActor>& Actor : CompositeMeshes)
+	{
+		if (!UE::Composite::Private::FindPrimitiveReferences(CompositeMeshPrimitives, Actor))
+		{
+			FCompositeMeshPrimitiveReference& Reference = CompositeMeshPrimitives.AddDefaulted_GetRef();
+			Reference.CompositeMeshActor = Actor;
+		}
+	}
+
+	// Apply holdout changes immediately, including removals, without waiting for the next tick.
+	TryRegisterCompositePrimitives(GetPrimitives());
 	UpdateCompositeMeshes();
+
+	// A mesh added to an already-rendering plate may have been hidden by an inactive plate.
+	// Only show newly added meshes: editing the list is not an activation and must preserve retained visibility.
+	// Plates outside an actor keep release semantics.
+	const ACompositeActor* CompositeActor = GetTypedOuter<ACompositeActor>();
+	if (IsValid(CompositeActor) && CompositeActor->GetCompositeLayers().Contains(this))
+	{
+		if (!IsRendering())
+		{
+			PropagateStateChange(ECompositeStateChangeType::Deactivate, GetWorld());
+		}
+		else if (bControlMeshVisibility)
+		{
+			for (const TSoftObjectPtr<AActor>& MeshActor : CompositeMeshes)
+			{
+				if (!PreviousMeshes.Contains(MeshActor))
+				{
+					for (UPrimitiveComponent* Primitive : GetPrimitivesForActor(MeshActor))
+					{
+						UE::Composite::Private::SetCompositeMeshVisibility(*Primitive, true);
+					}
+				}
+			}
+		}
+	}
+
+	return bRejectedActor;
 }
 
 void UCompositeLayerPlate::SetPlateMode(ECompositePlateMode InPlateMode)
 {
 	PlateMode = InPlateMode;
+	UpdateCompositeMeshes();
+}
+
+void UCompositeLayerPlate::SetTexture(UTexture* InTexture)
+{
+	TryCloseMediaProfileSource();
+	Texture = InTexture;
+	TryOpenMediaProfileSource();
+	UpdateCompositeMeshes();
 }
 
 void UCompositeLayerPlate::SetIsHoldoutEnabled(bool bInIsHoldoutEnabled)
@@ -367,6 +515,7 @@ void UCompositeLayerPlate::SetIsHoldoutEnabled(bool bInIsHoldoutEnabled)
 	{
 		UnregisterCompositePrimitives(GetPrimitives());
 	}
+	UpdateCompositeMeshes();
 }
 
 void UCompositeLayerPlate::SetControlMeshVisibility(bool bInControlMeshVisibility)
@@ -380,6 +529,7 @@ void UCompositeLayerPlate::SetControlMeshVisibility(bool bInControlMeshVisibilit
 			UE::Composite::Private::SetCompositeMeshVisibility(*Primitive, true);
 		}
 	}
+	UpdateCompositeMeshes();
 }
 
 UTexture* UCompositeLayerPlate::GetCompositeTexture() const
@@ -451,62 +601,16 @@ void UCompositeLayerPlate::PostEditChangeProperty(FPropertyChangedEvent& Propert
 
 	const FName PropertyName = PropertyChangedEvent.GetMemberPropertyName();
 
-	if (PropertyName == GET_MEMBER_NAME_CHECKED(ThisClass, bIsEnabled))
+	if (PropertyName == GET_MEMBER_NAME_CHECKED(ThisClass, CompositeMeshes))
 	{
-		SetIsEnabled(bIsEnabled);
-	}
-	else if (PropertyName == GET_MEMBER_NAME_CHECKED(ThisClass, CompositeMeshes))
-	{
-		const bool bChangeWasRemoval = PropertyChangedEvent.ChangeType == EPropertyChangeType::ArrayRemove
-			|| PropertyChangedEvent.ChangeType == EPropertyChangeType::ArrayClear;
-
-		if (bChangeWasRemoval)
+		if (RefreshCompositeMeshActors(PreEditCompositeMeshes))
 		{
-			CompositeMeshPrimitives.RemoveAll([this](const FCompositeMeshPrimitiveReference& Item)
-			{
-				return !CompositeMeshes.Contains(Item.CompositeMeshActor);
-			});
-
-			UE::Composite::Private::HandleRemovedCompositeMeshes(PreEditCompositeMeshes, CompositeMeshes, bControlMeshVisibility);
-		}
-		else
-		{
-			if (PropertyChangedEvent.ChangeType == EPropertyChangeType::ArrayAdd ||
-				PropertyChangedEvent.ChangeType == EPropertyChangeType::ValueSet ||
-				PropertyChangedEvent.ChangeType == EPropertyChangeType::ResetToDefault)
-			{
-				const int32 AlteredIndex = PropertyChangedEvent.GetArrayIndex(PropertyName.ToString());
-				if (CompositeMeshes.IsValidIndex(AlteredIndex))
-				{
-					TSoftObjectPtr<AActor>& NewCompositeMesh = CompositeMeshes[AlteredIndex];
-
-					if (IsCompositeMeshActorAlreadyInUse(NewCompositeMesh))
-					{
-						FNotificationInfo NotifyInfo(LOCTEXT("CompositeMeshAlreadyInUse", "The composite mesh is already in use by another layer."));
-						NotifyInfo.ExpireDuration = 4.0f;
-						FSlateNotificationManager::Get().AddNotification(NotifyInfo)->SetCompletionState(SNotificationItem::CS_Fail);
-
-						NewCompositeMesh = nullptr;
-					}
-					else
-					{
-						FCompositeMeshPrimitiveReference* PrimitiveReference = UE::Composite::Private::FindPrimitiveReferences(CompositeMeshPrimitives, NewCompositeMesh);
-						if (!PrimitiveReference)
-						{
-							FCompositeMeshPrimitiveReference NewPrimitiveReference;
-							NewPrimitiveReference.CompositeMeshActor = NewCompositeMesh;
-							
-							CompositeMeshPrimitives.Add(NewPrimitiveReference);
-						}
-					}
-				}
-			}
+			FNotificationInfo NotifyInfo(LOCTEXT("CompositeMeshAlreadyInUse", "The composite mesh is already in use by another layer."));
+			NotifyInfo.ExpireDuration = 4.0f;
+			FSlateNotificationManager::Get().AddNotification(NotifyInfo)->SetCompletionState(SNotificationItem::CS_Fail);
 		}
 
 		SpawnableBindings.SyncOnPropertyChange(CompositeMeshes, GetWorld());
-
-		// Note: While relying on tick would yield the same result, we want to capture the holdout state change in transactions.
-		TryRegisterCompositePrimitives(GetPrimitives());
 
 		PreEditCompositeMeshes.Reset();
 	}
@@ -581,6 +685,20 @@ int32 UCompositeLayerPlate::FindLastValidPassIndex(TArrayView<const TObjectPtr<U
 	return LastValidPassIndex;
 }
 
+UE::CompositeCore::FResourceMetadata UCompositeLayerPlate::MakeTextureMetadata() const
+{
+	UE::CompositeCore::FResourceMetadata Metadata = {};
+	Metadata.bDistorted = true;
+	Metadata.DebugName = TEXT("CompositePlateTex");
+
+	if (IsValid(Texture))
+	{
+		Metadata.Filter = (Texture->Filter == TF_Nearest) ? SF_Point : SF_Bilinear;
+	}
+
+	return Metadata;
+}
+
 UE::CompositeCore::ResourceId UCompositeLayerPlate::AddPreprocessingPasses(
 	FCompositeTraversalContext& InContext,
 	FSceneRenderingBulkObjectAllocator& InFrameAllocator,
@@ -591,6 +709,7 @@ UE::CompositeCore::ResourceId UCompositeLayerPlate::AddPreprocessingPasses(
 ) const
 {
 	using namespace UE::CompositeCore;
+	check(InContext.bCollectPreprocessingPasses);
 
 	if (InPasses.IsEmpty())
 	{
@@ -629,15 +748,7 @@ UE::CompositeCore::ResourceId UCompositeLayerPlate::AddPreprocessingPasses(
 		{
 			if (PassIndex == LastValidPassIndex)
 			{
-				FResourceMetadata Metadata = {};
-				Metadata.bDistorted = true;
-				Metadata.DebugName = TEXT("CompositePlateTex");
-				if (IsValid(Texture))
-				{
-					Metadata.Filter = (Texture->Filter == TF_Nearest) ? SF_Point : SF_Bilinear;
-				}
-
-				OutputTextureId = InContext.FindOrCreateExternalTexture(GetRenderTargetFn(), Metadata);
+				OutputTextureId = InContext.FindOrCreateExternalTexture(GetRenderTargetFn(), MakeTextureMetadata());
 
 				PrepassProxy->DeclarePrimaryOutputOverride(OutputTextureId);
 			}
@@ -649,7 +760,7 @@ UE::CompositeCore::ResourceId UCompositeLayerPlate::AddPreprocessingPasses(
 	return OutputTextureId;
 }
 
-FCompositeCorePassProxy* UCompositeLayerPlate::GetProxy(const UE::CompositeCore::FPassInputDecl& /*InputDecl*/, FCompositeTraversalContext& InContext, FSceneRenderingBulkObjectAllocator& InFrameAllocator) const
+FCompositeCorePassProxy* UCompositeLayerPlate::GetProxy(const UE::CompositeCore::FPassInputDecl& InputDecl, FCompositeTraversalContext& InContext, FSceneRenderingBulkObjectAllocator& InFrameAllocator) const
 {
 	using namespace UE::CompositeCore;
 	using namespace UE::Composite::Private;
@@ -660,99 +771,113 @@ FCompositeCorePassProxy* UCompositeLayerPlate::GetProxy(const UE::CompositeCore:
 	if (IsValid(Texture))
 	{
 		// Register source texture into the frame work context (so that post-processing passes can refer to it).
-		FResourceMetadata Metadata = {};
-		Metadata.bDistorted = true;
-		Metadata.DebugName = TEXT("CompositePlateTex");
-		Metadata.Filter = (Texture->Filter == TF_Nearest) ? SF_Point : SF_Bilinear;
-
-		TextureId = InContext.FindOrCreateExternalTexture(Texture, Metadata);
+		TextureId = InContext.FindOrCreateExternalTexture(Texture, MakeTextureMetadata());
 		
 		const ResourceId OriginalTextureId = TextureId;
 		
 		const bool bImplicitOverscanRemoval = bRemoveOverscan && IsValid(OverscanPass) && OverscanPass->GetIsActive();
 
-		TGuardValue<bool> PreprocessingGuard(InContext.bIsPreprocessing, true);
-
-		if (bImplicitOverscanRemoval)
+		const TWeakObjectPtr<const UCompositeLayerBase> LayerKey(this);
+		if (InContext.bCollectPreprocessingPasses)
 		{
-			// Build combined media pass array: overscan (implicit) + user passes.
-			// Passes iterate backwards (highest index first), so overscan at the end executes first.
-			TArray<TObjectPtr<UCompositePassBase>> AllMediaPasses;
-			AllMediaPasses.Reserve(MediaPasses.Num() + 1);
-			AllMediaPasses.Append(MediaPasses);
-			AllMediaPasses.Add(OverscanPass);
+			TGuardValue<bool> PreprocessingGuard(InContext.bIsPreprocessing, true);
 
-			TextureId = AddPreprocessingPasses(InContext, InFrameAllocator, AllMediaPasses, TextureId, OriginalTextureId,
+			if (bImplicitOverscanRemoval)
+			{
+				// Build combined media pass array: overscan (implicit) + user passes.
+				// Passes iterate backwards (highest index first), so overscan at the end executes first.
+				TArray<TObjectPtr<UCompositePassBase>> AllMediaPasses;
+				AllMediaPasses.Reserve(MediaPasses.Num() + 1);
+				AllMediaPasses.Append(MediaPasses);
+				AllMediaPasses.Add(OverscanPass);
+
+				TextureId = AddPreprocessingPasses(InContext, InFrameAllocator, AllMediaPasses, TextureId, OriginalTextureId,
+					[this]() -> TObjectPtr<UTextureRenderTarget2D>
+					{
+						return GetOrCreateRenderTarget(MediaRenderTarget);
+					}
+				);
+			}
+			else
+			{
+				// Add media texture pre-processing passes
+				TextureId = AddPreprocessingPasses(InContext, InFrameAllocator, MediaPasses, TextureId, OriginalTextureId,
+					[this]() -> TObjectPtr<UTextureRenderTarget2D>
+					{
+						return GetOrCreateRenderTarget(MediaRenderTarget);
+					}
+				);
+			}
+
+			// Add scene-only passes. We ignore returned resource since we don't refer to it in post-processing.
+			AddPreprocessingPasses(InContext, InFrameAllocator, ScenePasses, TextureId, OriginalTextureId,
 				[this]() -> TObjectPtr<UTextureRenderTarget2D>
 				{
-					return GetOrCreateRenderTarget(MediaRenderTarget);
+					return GetOrCreateRenderTarget(SceneRenderTarget);
 				}
 			);
+
+			InContext.PreprocessedLayerOutputs.Add(LayerKey, TextureId);
 		}
 		else
 		{
-			// Add media texture pre-processing passes
-			TextureId = AddPreprocessingPasses(InContext, InFrameAllocator, MediaPasses, TextureId, OriginalTextureId,
-				[this]() -> TObjectPtr<UTextureRenderTarget2D>
-				{
-					return GetOrCreateRenderTarget(MediaRenderTarget);
-				}
-			);
-		}
-
-		// Add scene-only passes. We ignore returned resource since we don't refer to it in post-processing.
-		AddPreprocessingPasses(InContext, InFrameAllocator, ScenePasses, TextureId, OriginalTextureId,
-			[this]() -> TObjectPtr<UTextureRenderTarget2D>
+			const ResourceId* PreprocessedTextureId = InContext.PreprocessedLayerOutputs.Find(LayerKey);
+			if (ensureMsgf(PreprocessedTextureId != nullptr, TEXT("Missing pre-processing output from the initial layer registration.")))
 			{
-				return GetOrCreateRenderTarget(SceneRenderTarget);
+				TextureId = *PreprocessedTextureId;
 			}
-		);
+		}
 	}
 
-	const bool bActiveCompositeMeshes = GetValidPrimitivesNum() > 0;
-
-	FPassInputDecl PassInput;
-
-	if (bActiveCompositeMeshes)
+	// The plate's own chain does not depend on the layers below it, so additional post-processing locations
+	// (such as the screen-space reflection branch) reuse it instead of running its layer passes again.
+	const FPassInputDecl PassInput = GetSharedLayerPassChain(InContext, [this, TextureId, &InContext, &InFrameAllocator]()
 	{
-		switch (PlateMode)
+		FPassInputDecl ChainInput;
+
+		const bool bActiveCompositeMeshes = GetValidPrimitivesNum() > 0;
+		if (bActiveCompositeMeshes)
 		{
-		case ECompositePlateMode::Texture:
+			switch (PlateMode)
 			{
-				// For accurate blending through the holdout mask, the built-in custom render pass
-				// for composite meshes already unpremultiplies the alpha and makes it opaque.
-				// 
-				// We replicate this behavior here automatically with an additional alpha transform pass
-				// when composite meshes are in use, and the PlateMode is set to "Texture".
-				FTranslucencyPassProxy* AlphaPassProxy = InFrameAllocator.Create<FTranslucencyPassProxy>(FPassInputDeclArray{ MakeExternalInput(TextureId) });
-				AlphaPassProxy->PremultOp = ECompositeAlphaPremultiplication::Unpremultiply;
-				AlphaPassProxy->OverrideOutputAlpha = ECompositeAlphaOverride::One;
+			case ECompositePlateMode::Texture:
+				{
+					// For accurate blending through the holdout mask, the built-in custom render pass
+					// for composite meshes already unpremultiplies the alpha and makes it opaque.
+					//
+					// We replicate this behavior here automatically with an additional alpha transform pass
+					// when composite meshes are in use, and the PlateMode is set to "Texture".
+					FTranslucencyPassProxy* AlphaPassProxy = InFrameAllocator.Create<FTranslucencyPassProxy>(FPassInputDeclArray{ MakeExternalInput(TextureId) });
+					AlphaPassProxy->PremultOp = ECompositeAlphaPremultiplication::Unpremultiply;
+					AlphaPassProxy->OverrideOutputAlpha = ECompositeAlphaOverride::One;
 
-				PassInput = MakePassInput(AlphaPassProxy);
+					ChainInput = MakePassInput(AlphaPassProxy);
+				}
+				break;
+
+			case ECompositePlateMode::CompositeMesh:
+				// Prioritize the built-in custom render pass when enabled over TextureId
+				ChainInput = MakeExternalInput(ResourceId::BuiltInCRP);
+				break;
+
+			default:
+				checkNoEntry();
+				break;
 			}
-			break;
-		
-		case ECompositePlateMode::CompositeMesh:
-			// Prioritize the built-in custom render pass when enabled over TextureId
-			PassInput = MakeExternalInput(ResourceId::BuiltInCRP);
-			break;
-		
-		default:
-			checkNoEntry();
-			break;
 		}
-	}
-	else
-	{
-		PassInput = MakeExternalInput(TextureId);
-	}
+		else
+		{
+			ChainInput = MakeExternalInput(TextureId);
+		}
 
-	AddChildPasses(PassInput, InContext, InFrameAllocator, LayerPasses);
+		AddChildPasses(ChainInput, InContext, InFrameAllocator, LayerPasses);
+		return ChainInput;
+	});
 
 	FPassInputDeclArray Inputs;
 	Inputs.SetNum(FixedNumLayerInputs);
 	Inputs[0] = PassInput;
-	Inputs[1] = GetDefaultSecondInput(InContext);
+	Inputs[1] = InputDecl;
 
 	return InFrameAllocator.Create<FMergePassProxy>(MoveTemp(Inputs), GetMergeOperation(InContext), TEXT("Plate"), ELensDistortionHandling::Enabled, bUltimatteBlend);
 }
@@ -837,6 +962,11 @@ TArray<UPrimitiveComponent*> UCompositeLayerPlate::GetIncludedPrimitivesForActor
 
 void UCompositeLayerPlate::SetPrimitiveIncluded(UPrimitiveComponent* InPrimitive, bool bInIncluded)
 {
+	if (!IsValid(InPrimitive))
+	{
+		return;
+	}
+
 	AActor* PrimitiveOwner = InPrimitive->GetOwner();
 	if (!CompositeMeshes.Contains(PrimitiveOwner))
 	{
@@ -859,6 +989,7 @@ void UCompositeLayerPlate::SetPrimitiveIncluded(UPrimitiveComponent* InPrimitive
 	{
 		return;
 	}
+	const TArray<UPrimitiveComponent*> PreviousPrimitives = GetPrimitivesForActor(PrimitiveOwner);
 	
 	// If there are no included primitives in the list before adding the new primitive, we must unregister all the actor's valid primitives
 	if (bInIncluded && PrimitiveReference->CompositeMeshPrimitives.IsEmpty())
@@ -912,6 +1043,15 @@ void UCompositeLayerPlate::SetPrimitiveIncluded(UPrimitiveComponent* InPrimitive
 			AssetUserData->OnPostEditChangeOwner.BindUObject(this, &UCompositeLayerPlate::UpdatePrimitiveComponent);
 			Primitive->AddAssetUserData(AssetUserData);
 			UpdatePrimitiveComponent(*Primitive);
+		}
+	}
+
+	const TArray<UPrimitiveComponent*> CurrentPrimitives = GetPrimitivesForActor(PrimitiveOwner);
+	for (UPrimitiveComponent* PreviousPrimitive : PreviousPrimitives)
+	{
+		if (!CurrentPrimitives.Contains(PreviousPrimitive))
+		{
+			UCompositeMaterialOverrideAssetUserData::RestoreMaterials(*PreviousPrimitive, this);
 		}
 	}
 }
@@ -977,39 +1117,22 @@ int32 UCompositeLayerPlate::GetValidPassesNum(TArrayView<const TObjectPtr<UCompo
 	return Count;
 }
 
+void UCompositeLayerPlate::GetActiveMediaProfileTextures(TArray<UTexture*>& OutTextures) const
+{
+	if (Texture != nullptr)
+	{
+		OutTextures.Add(Texture);
+	}
+}
+
 void UCompositeLayerPlate::TryOpenMediaProfileSource()
 {
-	UMediaTexture* MediaTexture = Cast<UMediaTexture>(Texture);
-	if (!MediaTexture)
-	{
-		return;
-	}
-	
-	UMediaProfile* ActiveMediaProfile = IMediaProfileManager::Get().GetCurrentMediaProfile();
-	if (!ActiveMediaProfile)
-	{
-		return;
-	}
-	
-	int32 MediaSourceIndex = INDEX_NONE;
-	if (ActiveMediaProfile->GetPlaybackManager()->IsValidSourceMediaTexture(MediaTexture, MediaSourceIndex))
-	{
-		ActiveMediaProfile->GetPlaybackManager()->OpenSourceFromIndex(MediaSourceIndex, this);
-	}
+	UE::Composite::MediaProfileSource::RefreshOpenSources(this);
 }
 
 void UCompositeLayerPlate::TryCloseMediaProfileSource()
 {
-	UMediaProfile* ActiveMediaProfile = IMediaProfileManager::Get().GetCurrentMediaProfile();
-	if (!ActiveMediaProfile)
-	{
-		return;
-	}
-
-	UMediaProfilePlaybackManager::FCloseSourceArgs Args;
-	Args.Consumer = this;
-				
-	ActiveMediaProfile->GetPlaybackManager()->CloseSourcesForConsumer(Args);
+	UE::Composite::MediaProfileSource::TryClose(this);
 }
 
 bool UCompositeLayerPlate::IsRendering() const
@@ -1018,7 +1141,9 @@ bool UCompositeLayerPlate::IsRendering() const
 	{
 		const ACompositeActor* CompositeActor = GetTypedOuter<ACompositeActor>();
 
-		return IsValid(CompositeActor) && CompositeActor->IsRendering();
+		return IsValid(CompositeActor)
+			&& CompositeActor->GetCompositeLayers().Contains(this)
+			&& CompositeActor->IsRendering();
 	}
 
 	return false;
@@ -1082,6 +1207,39 @@ void UCompositeLayerPlate::OverrideTranslucencyConsoleVariables(bool bOverride) 
 	}
 }
 
+void UCompositeLayerPlate::OverridePrefilteredAlphaConsoleVariable(bool bOverride) const
+{
+	static TSet<const UCompositeLayerPlate*> ActiveOverrideLayers;
+	const TCHAR* CVarName = TEXT("r.TSR.PrefilteredAlpha");
+
+	if (bOverride)
+	{
+		if (ActiveOverrideLayers.IsEmpty())
+		{
+			FCompositeCVarOverrideManager::Get().Override(CVarName, 1);
+		}
+
+		ActiveOverrideLayers.Add(this);
+	}
+	else if (ActiveOverrideLayers.Remove(this) > 0 && ActiveOverrideLayers.IsEmpty())
+	{
+		FCompositeCVarOverrideManager::Get().Restore(CVarName);
+	}
+}
+
+void UCompositeLayerPlate::UpdatePrefilteredAlphaOverride() const
+{
+	const ACompositeActor* CompositeActor = GetTypedOuter<ACompositeActor>();
+
+	// Pre-keyed media and soft mattes need the same reconstruction as plates with a keyer pass.
+	const bool bNeedsOverride = bIsHoldoutEnabled
+		&& IsValid(CompositeActor)
+		&& CompositeActor->HasActorRegisteredAllComponents()
+		&& IsRendering()
+		&& !GetPrimitives().IsEmpty();
+	OverridePrefilteredAlphaConsoleVariable(bNeedsOverride);
+}
+
 bool UCompositeLayerPlate::HasAfterDOFTranslucentMaterial() const
 {
 	const TArray<UPrimitiveComponent*> Primitives = GetPrimitives();
@@ -1135,33 +1293,47 @@ void UCompositeLayerPlate::TryRegisterCompositePrimitives(const TArray<UPrimitiv
 		return;
 	}
 
-	if (bIsHoldoutEnabled)
+	for (UPrimitiveComponent* Primitive : InPrimitives)
 	{
-		for (UPrimitiveComponent* Primitive : InPrimitives)
+		if (Primitive && Primitive->bHoldout != bIsHoldoutEnabled)
 		{
-			if (Primitive && !Primitive->bHoldout)
-			{
-				Primitive->Modify();
-				Primitive->SetHoldout(true);
-			}
+			Primitive->Modify();
+			Primitive->SetHoldout(bIsHoldoutEnabled);
 		}
 	}
 
-	if (PlateMode == ECompositePlateMode::CompositeMesh)
+	UCompositeWorldSubsystem* Subsystem = UWorld::GetSubsystem<UCompositeWorldSubsystem>(SourceWorld ? SourceWorld : GetWorld());
+	if (Subsystem)
 	{
-		UCompositeWorldSubsystem* Subsystem = UWorld::GetSubsystem<UCompositeWorldSubsystem>(SourceWorld ? SourceWorld : GetWorld());
-		if (Subsystem)
+		if (PlateMode == ECompositePlateMode::CompositeMesh)
 		{
 			// Primitives to be marked as holdout and rendered in the built-in composite custom render pass.
 			Subsystem->RegisterPrimitives(InPrimitives, ECompositeCoreHoldoutManagement::None);
+		}
+		else
+		{
+			// An active plate taking over a mesh must remove a previous composite-mesh registration.
+			Subsystem->UnregisterPrimitives(InPrimitives, ECompositeCoreHoldoutManagement::None);
 		}
 	}
 }
 
 void UCompositeLayerPlate::UnregisterCompositePrimitives(const TArray<UPrimitiveComponent*>& InPrimitives, const UWorld* SourceWorld) const
 {	
-	// Explicitely disable holdout since the subsystem below is only used in ECompositePlateMode::CompositeMesh. 
-	for (UPrimitiveComponent* Primitive : InPrimitives)
+	// Property edits unregister the old list before updating it. An inactive plate must not clear another
+	// rendering Composite's holdout or custom-render-pass registration during that intermediate step.
+	// A rendering plate must still clear its own state, even if another actor also references the mesh.
+	const TSet<UPrimitiveComponent*> PrimitivesUsedByOtherActors = IsRendering()
+		? TSet<UPrimitiveComponent*>()
+		: GetPrimitivesUsedByOtherActors();
+	const TArray<UPrimitiveComponent*> PrimitivesToUnregister = InPrimitives.FilterByPredicate(
+		[&PrimitivesUsedByOtherActors](UPrimitiveComponent* Primitive)
+		{
+			return !PrimitivesUsedByOtherActors.Contains(Primitive);
+		});
+
+	// Explicitly disable holdout since the subsystem below is only used in ECompositePlateMode::CompositeMesh.
+	for (UPrimitiveComponent* Primitive : PrimitivesToUnregister)
 	{
 		if (Primitive && Primitive->bHoldout)
 		{
@@ -1174,12 +1346,14 @@ void UCompositeLayerPlate::UnregisterCompositePrimitives(const TArray<UPrimitive
 	UCompositeWorldSubsystem* Subsystem = UWorld::GetSubsystem<UCompositeWorldSubsystem>(SourceWorld ? SourceWorld : GetWorld());
 	if (IsValid(Subsystem))
 	{
-		Subsystem->UnregisterPrimitives(InPrimitives, ECompositeCoreHoldoutManagement::None);
+		Subsystem->UnregisterPrimitives(PrimitivesToUnregister, ECompositeCoreHoldoutManagement::None);
 	}
 }
 
 void UCompositeLayerPlate::UpdateCompositeMeshes(bool bRegisterOnly) const
 {
+	const bool bIsActivePlate = IsRendering();
+
 	for (const TSoftObjectPtr<AActor>& MeshActor : CompositeMeshes)
 	{
 		if (!MeshActor.IsValid())
@@ -1191,11 +1365,17 @@ void UCompositeLayerPlate::UpdateCompositeMeshes(bool bRegisterOnly) const
 		for (UPrimitiveComponent* PrimitiveComponent : Primitives)
 		{
 			// Track meshes so that we can update their material upon changes
-			if (!PrimitiveComponent->HasAssetUserDataOfClass(UCompositeAssetUserData::StaticClass()))
+			UCompositeAssetUserData* AssetUserData = PrimitiveComponent->GetAssetUserData<UCompositeAssetUserData>();
+			if (!AssetUserData)
 			{
-				UCompositeAssetUserData* AssetUserData = NewObject<UCompositeAssetUserData>(PrimitiveComponent);
-				AssetUserData->OnPostEditChangeOwner.BindUObject(this, &UCompositeLayerPlate::UpdatePrimitiveComponent);
+				AssetUserData = NewObject<UCompositeAssetUserData>(PrimitiveComponent);
 				PrimitiveComponent->AddAssetUserData(AssetUserData);
+			}
+
+			// Shared primitives retain their user data while an inactive plate releases them. Only the active owner may rebind it.
+			if (bIsActivePlate)
+			{
+				AssetUserData->OnPostEditChangeOwner.BindUObject(this, &UCompositeLayerPlate::UpdatePrimitiveComponent);
 			}
 
 			if (!bRegisterOnly)
@@ -1206,6 +1386,7 @@ void UCompositeLayerPlate::UpdateCompositeMeshes(bool bRegisterOnly) const
 	}
 
 	UpdateTranslucencyOverride();
+	UpdatePrefilteredAlphaOverride();
 }
 
 void UCompositeLayerPlate::UpdatePrimitiveComponent(UPrimitiveComponent& InPrimitiveComponent) const
@@ -1232,18 +1413,8 @@ void UCompositeLayerPlate::UpdatePrimitiveComponent(UPrimitiveComponent& InPrimi
 
 		if (bHasTextureParameter)
 		{
-			UMaterialInstanceDynamic* MID = Cast<UMaterialInstanceDynamic>(MaterialInterface);
-
-			if (!MID)
-			{
-				/**
-				* Note: Unfortunately, MIDs are the only currently viable approach to bind textures to composite meshes.
-				* Texture collection could provide a nice alternative, but are experimental, have limited support and do
-				* not provide the same world-unique instance functionality that MPCs do, which would cause dynamic
-				* bindings to dirty a texture collection asset.
-				*/
-				MID = InPrimitiveComponent.CreateAndSetMaterialInstanceDynamic(ElementIndex);
-			}
+			// Capture originals before binding the plate, including when no material was explicitly applied.
+			UMaterialInstanceDynamic* MID = UCompositeMaterialOverrideAssetUserData::GetOrCreateMaterialInstance(InPrimitiveComponent, ElementIndex);
 			
 			MID->SetScalarParameterValue(TEXT("UseCompositeProjection"), static_cast<float>(PlateMode == ECompositePlateMode::CompositeMesh));
 			MID->SetTextureParameterValue(TEXT("CompositeTexture"), GetCompositeTexture());
@@ -1253,7 +1424,7 @@ void UCompositeLayerPlate::UpdatePrimitiveComponent(UPrimitiveComponent& InPrimi
 	UpdateTranslucencyOverride();
 }
 
-void UCompositeLayerPlate::PropagateStateChange(ECompositeStateChangeType ChangeType, const UWorld* SourceWorld) const
+void UCompositeLayerPlate::PropagateStateChange(ECompositeStateChangeType ChangeType, const UWorld* SourceWorld)
 {
 	if (ChangeType == ECompositeStateChangeType::Activate && IsRendering())
 	{
@@ -1282,11 +1453,22 @@ void UCompositeLayerPlate::PropagateStateChange(ECompositeStateChangeType Change
 	{
 		if (!CompositeMeshes.IsEmpty())
 		{
-			UE::Composite::Private::RemoveCompositeAllAssetUserData(CompositeMeshes);
-
 			const TArray<UPrimitiveComponent*> Primitives = GetPrimitives();
 
-			UnregisterCompositePrimitives(Primitives, SourceWorld);
+			const TSet<UPrimitiveComponent*> PrimitivesUsedByOtherActors = GetPrimitivesUsedByOtherActors();
+			UE::Composite::Private::RemoveCompositeAllAssetUserData(CompositeMeshes, &PrimitivesUsedByOtherActors);
+			TArray<UPrimitiveComponent*> PrimitivesToUnregister;
+			PrimitivesToUnregister.Reserve(Primitives.Num());
+
+			for (UPrimitiveComponent* Primitive : Primitives)
+			{
+				if (!PrimitivesUsedByOtherActors.Contains(Primitive))
+				{
+					PrimitivesToUnregister.Add(Primitive);
+				}
+			}
+
+			UnregisterCompositePrimitives(PrimitivesToUnregister, SourceWorld);
 
 			if (bControlMeshVisibility)
 			{
@@ -1299,12 +1481,10 @@ void UCompositeLayerPlate::PropagateStateChange(ECompositeStateChangeType Change
 				}
 				else
 				{
-					TSet<UPrimitiveComponent*> UsedPrimitives = GetPrimitivesUsedByOtherActors();
-
 					for (UPrimitiveComponent* Primitive : Primitives)
 					{
 						// Only make a primitive invisible if it's not already used by another composite actor
-						if (!UsedPrimitives.Contains(Primitive))
+						if (!PrimitivesUsedByOtherActors.Contains(Primitive))
 						{
 							UE::Composite::Private::SetCompositeMeshVisibility(*Primitive, false);
 						}
@@ -1315,6 +1495,7 @@ void UCompositeLayerPlate::PropagateStateChange(ECompositeStateChangeType Change
 
 		constexpr bool bOverride = false;
 		OverrideTranslucencyConsoleVariables(bOverride);
+		OverridePrefilteredAlphaConsoleVariable(bOverride);
 	}
 }
 

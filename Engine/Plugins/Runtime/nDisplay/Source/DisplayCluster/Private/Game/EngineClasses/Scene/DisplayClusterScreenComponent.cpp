@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Components/DisplayClusterScreenComponent.h"
 
@@ -48,6 +49,14 @@ FVector2D UDisplayClusterScreenComponent::GetScreenSize() const
 
 void UDisplayClusterScreenComponent::SetScreenSize(const FVector2D& InSize)
 {
+#if WITH_EDITOR
+	// The root actor reapplies the configured size on every rebuild; record only real changes
+	if (GetScreenSize() != InSize || Size != InSize)
+	{
+		Modify();
+	}
+#endif
+
 	SetRelativeScale3D(FVector(1.f, InSize.X, InSize.Y));
 
 #if WITH_EDITOR

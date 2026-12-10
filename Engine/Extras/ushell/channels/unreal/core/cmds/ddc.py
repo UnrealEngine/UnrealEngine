@@ -1,4 +1,5 @@
 # Copyright Epic Games, Inc. All Rights Reserved.
+# Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 import sys
 import unrealcmd
@@ -58,7 +59,7 @@ class Auth(unrealcmd.Cmd):
             args = (*args, "--Mode=Query")
 
         if project := ue_context.get_project():
-            args = (*args, "--Project=" + str(project.get_path()))
+            args = (*args, "--Project=" + str(project.get_dir()))
 
         args = (*args, *self.args.extraargs)
 

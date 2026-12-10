@@ -1,17 +1,15 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "MuR/Cloth.h"
-
-#include "Serialization/MemoryReader.h"
-#include "Serialization/MemoryWriter.h"
-
+	
 
 namespace UE::Mutable::Private
 {
 	bool FCloth::operator==(const FCloth& Other) const
 	{
 		return 
-			ClothingAsset == Other.ClothingAsset &&
+			ClothingAssetId == Other.ClothingAssetId &&
 			Data == Other.Data && 
 			AssetLODIndex == Other.AssetLODIndex;
 	}
@@ -27,7 +25,7 @@ namespace UE::Mutable::Private
 	{
 		Ar << AssetLODIndex;
 		Ar << Data;
-		// Ar << PassthroughObject; // Serialized in the OP Args.
+		// Ar << ClothingAssetId; // Serialized in the OP Args.
 	}
 
 
@@ -40,7 +38,7 @@ namespace UE::Mutable::Private
 
 	bool FCloth::IsValid() const
 	{
-		return ClothingAsset.IsValid() && AssetLODIndex >= 0;
+		return (ClothingAssetId != PASSTHROUGH_ID_INVALID || ClothingAsset.IsValid()) && AssetLODIndex >= 0;
 	}
 }
 

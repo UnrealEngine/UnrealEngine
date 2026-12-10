@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Chaos/Deformable/GaussSeidelUnilateralTetConstraints.h"
 
@@ -9,8 +10,18 @@ FGaussSeidelUnilateralVolumeConstraints::FGaussSeidelUnilateralVolumeConstraints
 	const FSolverParticles& Particles,
 	TArray<TVector<int32, 4>>&& InConstraints,
 	TArray<FSolverReal> InStiffnessArray)
-	: Constraints(InConstraints)
-	, StiffnessArray(InStiffnessArray)
+	: FGaussSeidelUnilateralVolumeConstraints(
+		FSolverParticlesRange(Particles),
+		MoveTemp(InConstraints),
+		MoveTemp(InStiffnessArray))
+{}
+
+FGaussSeidelUnilateralVolumeConstraints::FGaussSeidelUnilateralVolumeConstraints(
+	const FSolverParticlesRange& Particles,
+	TArray<TVector<int32, 4>>&& InConstraints,
+	TArray<FSolverReal> InStiffnessArray)
+	: Constraints(MoveTemp(InConstraints))
+	, StiffnessArray(MoveTemp(InStiffnessArray))
 {
 	IncidentElements = Chaos::Utilities::ComputeIncidentElements(Constraints, &IncidentElementsLocal);
 	Volumes.SetNumUninitialized(Constraints.Num());
@@ -47,6 +58,11 @@ void FGaussSeidelUnilateralVolumeConstraints::AddEnergy(const FSolverParticles& 
 }
 
 void FGaussSeidelUnilateralVolumeConstraints::AddResidualAndHessian(const FSolverParticles& InParticles, const int32 ConstraintIndex, const int32 LocalIndex, const FSolverReal Dt, TVec3<FSolverReal>& ParticleResidual, Chaos::PMatrix<FSolverReal, 3, 3>& ParticleHessian) const
+{
+	AddResidualAndHessian(FSolverParticlesRange(InParticles), ConstraintIndex, LocalIndex, Dt, ParticleResidual, ParticleHessian);
+}
+
+void FGaussSeidelUnilateralVolumeConstraints::AddResidualAndHessian(const FSolverParticlesRange& InParticles, const int32 ConstraintIndex, const int32 LocalIndex, const FSolverReal Dt, TVec3<FSolverReal>& ParticleResidual, Chaos::PMatrix<FSolverReal, 3, 3>& ParticleHessian) const
 {
 	const TVec4<int32>& Constraint = Constraints[ConstraintIndex];
 	const int32 Index1 = Constraint[0];

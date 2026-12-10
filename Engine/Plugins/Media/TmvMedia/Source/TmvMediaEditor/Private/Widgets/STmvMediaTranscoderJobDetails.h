@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -84,6 +85,9 @@ private:
 	
 	/** Flag indicating the modified items events are coming from the detail panel itself and should be ignored. */
 	bool bIgnoreModifiedItemEvents = false;
+
+	/** True while the encoder options combo is set to mirror the selected job, which is not an edit. */
+	bool bIsMirroringEncoderOptions = false;
 	
 	/** Holds the "Job Settings" details view. */
 	TSharedPtr<IStructureDetailsView> JobDetailsView;

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 import { FunctionalTest, getRootDataClient, P4Client, P4Util, Stream } from '../framework'
 import * as system from '../system'
 
@@ -14,13 +15,14 @@ const streams: Stream[] = [
 const GATE_FILENAME = 'TestEdgeGate-gate'
 
 export class TestEdgeGate extends FunctionalTest {
-	gateClient: P4Client
+	gateClient!: P4Client
 
 	async setup() {
 		await this.p4.depot('stream', this.depotSpec())
 		await this.createStreamsAndWorkspaces(streams)
 	
-		this.gateClient = await getRootDataClient(this.p4, 'RoboMergeData_' + this.constructor.name)
+		this.gateClient = await getRootDataClient(this.p4, 'RoboMergeDataGates_' + this.constructor.name,
+			'//RoboMergeDataGates/Main', 'Main')
 
 		const mainClient = this.getClient('Main', 'testuser1')
 		await P4Util.addFileAndSubmit(mainClient, 'test.txt', 'Initial content')

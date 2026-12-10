@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -165,6 +166,14 @@ public:
 	virtual void DrawCanvasInEditor(class FCanvas& Canvas, class FSceneView& View, USkeletalMeshComponent* MeshComp, const UAnimSequenceBase* InAnimation, const FAnimNotifyEvent& NotifyEvent) const {}
 #endif	
 
+protected:
+	/**
+	 * Notify track of the motion warping window this modifier was created for.
+	 * INDEX_NONE matches windows with the same time range on any track. See UMotionWarpingComponent::ContainsModifier
+	 */
+	UPROPERTY()
+	int32 ModifierTrackIndex = INDEX_NONE;
+
 private:
 
 	friend UMotionWarpingComponent;
@@ -199,7 +208,9 @@ enum class EWarpTargetLocationOffsetDirection : uint8
 	/* LocationOffset.X translates the target transform along the vector from the target to the owning actor. */
 	VectorFromTargetToOwner,
 	/* LocationOffset moves the target transform in world space */
-	WorldSpace
+	WorldSpace,
+	/* LocationOffset.X translates the target transform along the vector from the target to the owning actor, projected onto global xy plane. */
+	VectorFromTargetToOwner2D
 };
 
 // URootMotionModifier_Warp
@@ -253,6 +264,10 @@ struct FMotionWarpingTarget
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Defaults")
 	TWeakObjectPtr<const AActor> AvatarActor;
 
+	/** If true, the target transform is resolved from Component/BoneName when the motion warping window becomes active, rather than when this target is registered. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Experimental)
+	bool bResolveAtWarpWindowStart = false;
+	
 	bool bCacheForwardOffset = false;
 	FVector CachedForwardOffset = FVector::ZeroVector;
 	FVector CachedRightOffset = FVector::ZeroVector;
@@ -267,11 +282,12 @@ struct FMotionWarpingTarget
 	FMotionWarpingTarget(const FName& InName, const FTransform& InTransform)
 		: Name(InName), Location(InTransform.GetLocation()), Rotation(InTransform.Rotator()), Component(nullptr), BoneName(NAME_None), bFollowComponent(false) {}
 
-	UE_API FMotionWarpingTarget(const FName& InName, const USceneComponent* InComp, FName InBoneName, bool bInbFollowComponent, EWarpTargetLocationOffsetDirection InLocationOffsetDirection = EWarpTargetLocationOffsetDirection::TargetsForwardVector, const AActor* InAvatarActor = nullptr, const FVector& InLocOffset = FVector::ZeroVector, const FRotator& InRotOffset = FRotator::ZeroRotator);
+	UE_API FMotionWarpingTarget(const FName& InName, const USceneComponent* InComp, FName InBoneName, bool bInbFollowComponent, EWarpTargetLocationOffsetDirection InLocationOffsetDirection = EWarpTargetLocationOffsetDirection::TargetsForwardVector, const AActor* InAvatarActor = nullptr, const FVector& InLocOffset = FVector::ZeroVector, const FRotator& InRotOffset = FRotator::ZeroRotator, bool bInbResolveAtWarpWindowStart = false);
 	
 	// @TODO: Deprecate this.
 	UE_API FMotionWarpingTarget(const FName& InName, const USceneComponent* InComp, FName InBoneName, bool bInbFollowComponent, const FVector& InLocOffset = FVector::ZeroVector, const FRotator& InRotOffset = FRotator::ZeroRotator);
 
+	UE_API FVector GetOffsetContextVector(const FTransform& InTransform) const;
 	UE_API FTransform GetTargetTrasform() const;
 	UE_API void CacheOffset(const FTransform& InTransform);
 	UE_API void RecalculateOffset(FTransform& InTransform) const;
@@ -283,13 +299,13 @@ struct FMotionWarpingTarget
 	inline bool operator==(const FMotionWarpingTarget& Other) const
 	{
 		return Other.Name == Name && Other.Location.Equals(Location) && Other.Rotation.Equals(Rotation) && Other.Component == Component && Other.BoneName == BoneName && Other.bFollowComponent == bFollowComponent && 
-			Other.LocationOffsetDirection == LocationOffsetDirection && Other.LocationOffset.Equals(LocationOffset) && Other.RotationOffset.Equals(RotationOffset) && Other.AvatarActor.Get() == AvatarActor.Get();
+			Other.LocationOffsetDirection == LocationOffsetDirection && Other.LocationOffset.Equals(LocationOffset) && Other.RotationOffset.Equals(RotationOffset) && Other.AvatarActor.Get() == AvatarActor.Get() && Other.bResolveAtWarpWindowStart == bResolveAtWarpWindowStart;
 	}
 
 	inline bool operator!=(const FMotionWarpingTarget& Other) const
 	{
 		return Other.Name != Name || !Other.Location.Equals(Location) || !Other.Rotation.Equals(Rotation) || Other.Component != Component || Other.BoneName != BoneName || Other.bFollowComponent != bFollowComponent || 
-			Other.LocationOffsetDirection != LocationOffsetDirection || !Other.LocationOffset.Equals(LocationOffset) || !Other.RotationOffset.Equals(RotationOffset) || Other.AvatarActor.Get() != AvatarActor.Get();
+			Other.LocationOffsetDirection != LocationOffsetDirection || !Other.LocationOffset.Equals(LocationOffset) || !Other.RotationOffset.Equals(RotationOffset) || Other.AvatarActor.Get() != AvatarActor.Get() || Other.bResolveAtWarpWindowStart != bResolveAtWarpWindowStart;
 	}
 
 	static UE_API FTransform GetTargetTransformFromComponent(const USceneComponent* Comp, const FName& BoneName);
@@ -335,8 +351,8 @@ enum class EWarpPointAnimProvider : uint8
 	/** Warp point defined by a 'hard-coded' transform  user can enter through the warping notify */
 	Static,
 
-	/** Warp point defined by a bone */
-	Bone
+	/** Warp point defined by a bone or socket on the mesh. A socket takes precedence over a bone of the same name. */
+	Bone UMETA(DisplayName = "Bone/Socket")
 };
 
 UCLASS(MinimalAPI, Abstract)
@@ -361,7 +377,7 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Config", meta = (EditCondition = "WarpPointAnimProvider == EWarpPointAnimProvider::Static"))
 	FTransform WarpPointAnimTransform = FTransform::Identity;
 
-	//@TODO: Hide from the UI when Target != Bone
+	/** Bone or socket whose animated transform is the warp point. Sockets are looked up on the mesh first, then on the skeleton. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Config", meta = (EditCondition = "WarpPointAnimProvider == EWarpPointAnimProvider::Bone"))
 	FName WarpPointAnimBoneName = NAME_None;
 
@@ -397,7 +413,20 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Config", meta = (EditCondition = "bWarpRotation"))
 	EMotionWarpRotationMethod RotationMethod = EMotionWarpRotationMethod::Slerp;
 
-	/** Should root motion after this notify state be subtracted from warp target transform. 
+	/** 
+	 * Easing function for injected rotation. 
+	 * Only relevant when the animation has no root rotation and the method is Slerp or SlerpWithClampedRate. 
+	 */
+	UE_EXPERIMENTAL(6.0, "Rotation easing is experimental and may change in a future release.")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Config", meta = (EditCondition = "bWarpRotation && RotationMethod!=EMotionWarpRotationMethod::ConstantRate && RotationMethod!=EMotionWarpRotationMethod::Scale"))
+	EAlphaBlendOption AddRotationEasingFunc = EAlphaBlendOption::Linear;
+
+	/** Custom curve used to ease injected rotation. Only relevant when AddRotationEasingFunc is set to Custom */
+	UE_EXPERIMENTAL(6.0, "Rotation easing is experimental and may change in a future release.")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Blend", meta = (EditCondition = "AddRotationEasingFunc==EAlphaBlendOption::Custom", EditConditionHides))
+	TObjectPtr<class UCurveFloat> AddRotationEasingCurve = nullptr;
+
+	/** Should root motion after this notify state be subtracted from warp target transform.
 	This means actor will arrive at warp target transform when the animation finishes, not when the notify ends */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Config")
 	bool bSubtractRemainingRootMotion = false;
@@ -442,6 +471,20 @@ public:
 
 	UE_API FQuat WarpRotation(const FTransform& RootMotionDelta, const FTransform& RootMotionTotal, float DeltaSeconds);
 
+private:
+
+	/** Fraction of the remaining rotation to apply this frame. Applies the optional ease-in/out when injecting rotation. */
+	float ComputeRotationWarpAlpha(float DeltaSeconds) const;
+
+	/** Scale method: scales the animation's own rotation to land on the target by the window's end. Returns the final local delta. */
+	FQuat ComputeScaledRotationDelta(const FTransform& RootMotionDelta, const FQuat& TotalRootMotionRotation, const FQuat& TargetRotation, float DeltaSeconds) const;
+
+	/** SlerpWithClampedRate: caps this frame's slerped rotation to WarpMaxRotationRate. */
+	FQuat ClampRotationToMaxRate(const FQuat& TotalRootMotionRotation, const FQuat& TargetRotation, const FQuat& SlerpedRotThisFrame, float DeltaSeconds) const;
+
+	/** ConstantRate: steps toward the target at a fixed WarpMaxRotationRate (ignores the slerp alpha). */
+	FQuat ComputeConstantRateRotation(const FQuat& TotalRootMotionRotation, const FQuat& TargetRotation, float DeltaSeconds) const;
+
 protected:
 
 	UPROPERTY()
@@ -450,6 +493,14 @@ protected:
 	UPROPERTY()
 	FTransform RootMotionRemainingAfterNotify = FTransform::Identity;
 
+	// If motion warping target is set to bResolveAtWarpWindowStart, this is a flag for the first frame of this warp window to cache the target transform
+	UPROPERTY(Transient)
+	bool bHasWindowStartWarpTargetTransform = false;
+	
+	// Cached transform of the target at the first frame of this warp window. Only cached if motion warping target is set to bResolveAtWarpWindowStart
+	UPROPERTY(Transient)
+	FTransform WindowStartWarpTargetTransform = FTransform::Identity;
+	
 	/** Cached of the offset from the warp target. Used to calculate the final target transform when a warp target is defined in the animation */
 	TOptional<FTransform> CachedOffsetFromWarpPoint;
 
@@ -469,6 +520,8 @@ struct FRootMotionModifier_WarpSwapState : public FRootMotionModifierSwapState
 	FQuat RotationOffset = FQuat::Identity;
 	bool bWarpingPaused = false;
 	bool bRootMotionPaused = false;
+	bool bHasWindowStartWarpTargetTransform = false;
+	FTransform WindowStartWarpTargetTransform = FTransform::Identity;
 };
 
 // URootMotionModifier_SimpleWarp. 
@@ -515,7 +568,8 @@ public:
 		UPARAM(DisplayName = "Animation") const UAnimSequenceBase* InAnimation,
 		UPARAM(DisplayName = "Start Time") float InStartTime,
 		UPARAM(DisplayName = "End Time") float InEndTime,
-		UPARAM(DisplayName = "Scale") FVector InScale = FVector(1.f));
+		UPARAM(DisplayName = "Scale") FVector InScale = FVector(1.f),
+		UPARAM(DisplayName = "Track Index") int32 InTrackIndex = -1);
 };
 
 // URootMotionModifier_Blueprintable

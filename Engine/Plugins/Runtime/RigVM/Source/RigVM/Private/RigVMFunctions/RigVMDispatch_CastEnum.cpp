@@ -1,4 +1,5 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "RigVMFunctions/RigVMDispatch_CastEnum.h"
 #include "RigVMCore/RigVMRegistry.h"
@@ -24,9 +25,21 @@ const TArray<FRigVMTemplateArgumentInfo>& FRigVMDispatch_CastEnumToInt::GetArgum
 	return CachedArgumentInfos;
 }
 
+namespace
+{
+	// True only for a single enum type, not TArray<Enum> (which also carries the enum as its type object). A type joins
+	// the single-enum category iff its CPPTypeObject is a UEnum and it is not an array (RigVMRegistry type registration),
+	// so test exactly that. A per-seed scan of the category would be O(N) per call and the registry calls the permutation
+	// override once per enum, which made filling these templates O(N^2) in the enum count at startup.
+	bool IsSingleEnumSeed(const TRigVMTypeIndex& InTypeIndex, FRigVMRegistryHandle& InRegistry)
+	{
+		return Cast<UEnum>(InRegistry->GetType_NoLock(InTypeIndex).CPPTypeObject) != nullptr && !InRegistry->IsArrayType_NoLock(InTypeIndex);
+	}
+}
+
 bool FRigVMDispatch_CastEnumToInt::GetPermutationsFromArgumentType(const FName& InArgumentName, const TRigVMTypeIndex& InTypeIndex, TArray<FRigVMTemplateTypeMap, TInlineAllocator<1>>& OutPermutations, FRigVMRegistryHandle& InRegistry) const
 {
-	if (InArgumentName == ValueName)
+	if (InArgumentName == ValueName && IsSingleEnumSeed(InTypeIndex, InRegistry))
 	{
 		OutPermutations.Add(
 	{
@@ -133,7 +146,7 @@ const TArray<FRigVMTemplateArgumentInfo>& FRigVMDispatch_CastIntToEnum::GetArgum
 
 bool FRigVMDispatch_CastIntToEnum::GetPermutationsFromArgumentType(const FName& InArgumentName, const TRigVMTypeIndex& InTypeIndex, TArray<FRigVMTemplateTypeMap, TInlineAllocator<1>>& OutPermutations, FRigVMRegistryHandle& InRegistry) const
 {
-	if (InArgumentName == ResultName)
+	if (InArgumentName == ResultName && IsSingleEnumSeed(InTypeIndex, InRegistry))
 	{
 		OutPermutations.Add(
 	{

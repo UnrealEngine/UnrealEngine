@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -69,12 +70,37 @@ namespace uba
 
 	////////////////////////////////////////////////////////////////////////////////////////////////////
 
-	bool IsMemoryHandle(const tchar* name);
-	bool IsFreeableMemoryHandle(const tchar* name);
-	void GetMappingHandleAndOffset(const tchar* str, u64& outHandle, u64& outOffset);
 	inline constexpr tchar MemoryHandleChar = '^';
 	inline constexpr tchar FreeableMemoryHandleChar = '>';
 	inline constexpr tchar WrittenMemoryHandleChar = ':';
+
+	// Inline and without libc string functions so the static detour stub can use them (it does not compile UbaSharedMemoryView.cpp)
+	inline bool IsMemoryHandle(const tchar* name)
+	{
+		return *name == MemoryHandleChar || *name == FreeableMemoryHandleChar;
+	}
+
+	inline bool IsFreeableMemoryHandle(const tchar* name)
+	{
+		return *name == FreeableMemoryHandleChar;
+	}
+
+	inline void GetMappingHandleAndOffset(const tchar* str, u64& outHandle, u64& outOffset)
+	{
+		const tchar* handleStr = str + 1;
+		const tchar* handleStrEnd = handleStr;
+		while (*handleStrEnd && *handleStrEnd != '-')
+			++handleStrEnd;
+		outHandle = StringToValueBase62(handleStr, u64(handleStrEnd - handleStr));
+		outOffset = 0;
+		if (*handleStrEnd != '-')
+			return;
+		const tchar* offsetStr = handleStrEnd + 1;
+		const tchar* offsetStrEnd = offsetStr;
+		while (*offsetStrEnd)
+			++offsetStrEnd;
+		outOffset = StringToValueBase62(offsetStr, u64(offsetStrEnd - offsetStr));
+	}
 
 	////////////////////////////////////////////////////////////////////////////////////////////////////
 }

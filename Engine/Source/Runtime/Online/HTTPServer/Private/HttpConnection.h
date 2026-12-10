@@ -1,7 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Containers/Deque.h"
 #include "HttpConnectionTypes.h"
 #include "HttpConnectionRequestReadContext.h"
 #include "HttpConnectionResponseWriteContext.h"
@@ -14,6 +16,7 @@
 class FSocket;
 class ISocketSubsystem;
 class FHttpRouter;
+struct FHttpConnectionLiveness;
 struct FHttpServerRequest;
 struct FHttpServerResponse;
 
@@ -86,7 +89,9 @@ private:
         ReadTimeout,
         WriteTimeout,
         WriteComplete,
-        DestroyRequest
+        DestroyRequest,
+        ClientDisconnect,
+        ClientClosed
     };
 
 private:
@@ -156,6 +161,29 @@ private:
 	void CompleteWrite();
 
 	/**
+	 * Determines whether the last accepted response, queued or in flight, still expects another response for the current request.
+	 *
+	 * @return true if a callback response can follow
+	 */
+	bool ExpectsAnotherResponse() const;
+
+	/**
+	 * Determines whether the last accepted response, queued or in flight, leaves a stream open for `SkipHeaderWrite` continuations of the current request.
+	 *
+	 * @return true if the last accepted response expects more writes and its inherited framing can include content
+	 */
+	bool IsStreamOpen() const;
+
+	bool LastAcceptedResponseHasAdditionalWrites() const;
+
+	/**
+	 * Determines whether a `SkipHeaderWrite` continuation would inherit bodyless framing from the last accepted response that writes headers, queued or in flight.
+	 *
+	 * @return true if the inherited framing cannot include content
+	 */
+	bool IsInheritedFramingBodyless() const;
+
+	/**
 	 * Closes and nullifies the underlying connection
 	 * @param DestroyReason The reason why the connection should be destroyed.
 	 */
@@ -186,6 +214,11 @@ private:
 	static bool ResolveKeepAlive(HttpVersion::EHttpServerHttpVersion HttpVersion, const TArray<FString>& ConnectionHeaders);
 
 	/**
+	 * Restricted to idle AwaitingRead connections and opted-in AwaitingProcessing connections because a half-close also discards an awaiting response.
+	 */
+	bool HasPeerClosed() const;
+
+	/**
 	 * Convert a connection destroy reason to a string.
 	 * @param DestroyReason The reason why the connection was destroyed.
 	 * @return				The output string.
@@ -208,6 +241,10 @@ private:
 		    	return TEXT("Write complete");
 		    case EConnectionDestroyReason::DestroyRequest:
 		    	return TEXT("Destroy connection request");
+		    case EConnectionDestroyReason::ClientDisconnect:
+		    	return TEXT("Client disconnect");
+		    case EConnectionDestroyReason::ClientClosed:
+		    	return TEXT("Client closed");
 			default:
 			{
 				checkNoEntry();
@@ -249,15 +286,31 @@ private:
 	uint32 LastRequestNumber = 0;
 
 	/**
-	 * Single-slot pending response captured by `OnProcessingComplete` while the connection is still draining
-	 * a previous write (state == `Writing`). `CompleteWrite` drains it once the in-flight response finishes;
-	 * a `checkf(!PendingResponse)` at the queue site enforces the two-deep `FHttpResultCallback` contract.
+	 * Responses accepted by `OnProcessingComplete` while the connection is still draining a previous write (state == `Writing`), in callback order. `CompleteWrite` drains one at a time.
 	 *
-	 * Silently dropped if the connection transitions to teardown before the drain runs: `bGracefulDestroyRequested`,
-	 * `!bKeepAlive`, or `HandleWriteError`. A `Verbose` log is emitted on the drop path so the disappearance is
-	 * traceable in production logs.
+	 * The queue has no limit because `FHttpResultCallback` does not bound cross-tick invocations, so its memory grows while a producer outruns a slow reader.
+	 * `CompleteWrite` also writes every queued response that the socket accepts at once in the same tick, so callback work for each tick has no limit either.
+	 * `Destroy` logs and releases responses lost to teardown.
 	 */
-	TUniquePtr<FHttpServerResponse> PendingResponse;
+	TDeque<TUniquePtr<FHttpServerResponse>> PendingResponses;
+
+	/** Whether the last queued response that writes headers is bodyless, unset until one is queued and again once the queue empties, so a continuation does not rescan the backlog for its inherited framing. */
+	TOptional<bool> PendingInheritedFramingBodyless;
+
+	/** Set while `CompleteWrite` drains `PendingResponses`, so a queued response that finishes inside `BeginWrite` returns to the drain loop instead of nesting another drain. */
+	bool bDrainingPendingResponses = false;
+
+	/** Set by every `CompleteWrite` that finds queued responses: the outermost call sets it to start the drain loop, and a nested call sets it to tell that loop the response in flight finished. */
+	bool bPendingResponseReady = false;
+
+	/** Reset in Destroy because observers must see teardown before the connection object is reclaimed. */
+	TSharedPtr<FHttpConnectionLiveness> ConnectionLiveness;
+
+	/** Resolved from the matched route at dispatch, so a parked request needs no route lookup on every tick. */
+	bool bDetectClientDisconnect = false;
+
+	/** Whether the request being answered is a HEAD request, whose BodyStream responses send their Content-Length but no body. */
+	bool bIsHeadRequest = false;
 
 	/** The duration (seconds) at which connections are forcefully timed out */
 	static constexpr float ConnectionTimeout = 5.0f;

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -66,6 +67,13 @@ public:
 public:
 
 	static UE_API const FName CurveEditorTabName;
+
+	/**
+	 * The FCurveEditorInitParams::HostIdentifier Sequencer gives every curve editor it creates.
+	 * Compare against FCurveEditor::GetHostIdentifier() to tell Sequencer's curve editor apart from the standalone ones
+	 * (Niagara, curve assets, ...) that globally registered curve editor extensions are also built for.
+	 */
+	static UE_API const FName CurveEditorHostIdentifier;
 
 private:
 	

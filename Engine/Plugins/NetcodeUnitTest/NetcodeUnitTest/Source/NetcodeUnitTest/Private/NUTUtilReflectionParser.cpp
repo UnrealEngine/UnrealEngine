@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "NUTUtilReflectionParser.h"
 
@@ -361,7 +362,7 @@ TValueOrError<TSharedPtr<FVMReflection>, FExpressionError> FVMReflectionParser::
 						{
 							const EObjectFlags ExcludeFlags = EObjectFlags::RF_ClassDefaultObject | EObjectFlags::RF_ArchetypeObject;
 
-							for (FThreadSafeObjectIterator It(FindClass, false, ExcludeFlags); It; ++It)
+							for (FThreadSafeObjectIterator It(FindClass, ExcludeFlags); It; ++It)
 							{
 								FString CurName = It->GetName();
 

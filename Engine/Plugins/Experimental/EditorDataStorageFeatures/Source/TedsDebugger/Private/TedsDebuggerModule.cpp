@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "TedsDebuggerModule.h"
 
@@ -60,12 +61,28 @@ TSharedRef<SDockTab> FTedsDebuggerModule::OpenTedsDebuggerTab(const FSpawnTabArg
 	.TabRole(ETabRole::MajorTab);
 
 	const TSharedRef<STedsDebugger> TedsDebuggerWidget = SNew(STedsDebugger, MajorTab, SpawnTabArgs.GetOwnerWindow());
-	
+
 	TedsDebuggerInstance = TedsDebuggerWidget;
 
 	MajorTab->SetContent(TedsDebuggerWidget);
-	
+
 	return MajorTab;
+}
+
+// Routes a row-handle navigation request to the first Query Editor tab's
+// breadcrumb-driven row inspector on the live STedsDebugger instance.
+// Safe to call when the debugger is not open (silently no-ops).
+void FTedsDebuggerModule::NavigateToRowHandle(RowHandle Row)
+{
+	FTedsDebuggerModule* Module = FModuleManager::GetModulePtr<FTedsDebuggerModule>(TEXT("TedsDebugger"));
+	if (!Module)
+	{
+		return;
+	}
+	if (TSharedPtr<STedsDebugger> Pinned = Module->TedsDebuggerInstance.Pin())
+	{
+		Pinned->NavigateToRowHandle(Row);
+	}
 }
 } // namespace UE::Editor::DataStorage::Debug
 

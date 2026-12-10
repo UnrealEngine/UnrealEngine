@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Layers/CompositeLayerMainRender.h"
 
@@ -12,7 +13,7 @@ UCompositeLayerMainRender::UCompositeLayerMainRender(const FObjectInitializer& O
 
 UCompositeLayerMainRender::~UCompositeLayerMainRender() = default;
 
-FCompositeCorePassProxy* UCompositeLayerMainRender::GetProxy(const UE::CompositeCore::FPassInputDecl& /*InputDecl*/, FCompositeTraversalContext& InContext, FSceneRenderingBulkObjectAllocator& InFrameAllocator) const
+FCompositeCorePassProxy* UCompositeLayerMainRender::GetProxy(const UE::CompositeCore::FPassInputDecl& InputDecl, FCompositeTraversalContext& InContext, FSceneRenderingBulkObjectAllocator& InFrameAllocator) const
 {
 	using namespace UE::CompositeCore;
 
@@ -28,7 +29,7 @@ FCompositeCorePassProxy* UCompositeLayerMainRender::GetProxy(const UE::Composite
 	AddChildPasses(PassInput, InContext, InFrameAllocator, LayerPasses);
 
 	Inputs[0] = PassInput;
-	Inputs[1] = GetDefaultSecondInput(InContext);
+	Inputs[1] = InputDecl;
 
 	InContext.bNeedsSceneTextures = true;
 	return InFrameAllocator.Create<FMergePassProxy>(MoveTemp(Inputs), GetMergeOperation(InContext), TEXT("MainRender"), ELensDistortionHandling::Enabled, bUltimatteBlend);

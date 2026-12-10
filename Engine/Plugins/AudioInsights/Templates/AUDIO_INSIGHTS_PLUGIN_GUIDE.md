@@ -1420,6 +1420,8 @@ In `ObjectDashboardViewFactory.cpp`, add an entry to the map returned by `Create
 
 ### Column with Icon
 
+Icon columns hold a fixed-size glyph, so they use a fixed pixel width (`FixedWidth`) rather than a proportional `FillWidth` that would stretch with the table. The existing dashboards use `30.0f` for icon columns (Sound Dashboard Mute/Solo/Plot, Submix Mute/Solo). When `FixedWidth` is set it overrides `FillWidth`, so leave `FillWidth` at `0.0f`.
+
 ```cpp
 {
 	FName("Active"),
@@ -1436,9 +1438,10 @@ In `ObjectDashboardViewFactory.cpp`, add an entry to the map returned by `Create
 				? "AudioInsights.Icon.Active"
 				: NAME_None;
 		},
-		false,         // bDefaultHidden
-		0.08f,         // FillWidth — narrow for icon columns
-		HAlign_Center  // Alignment
+		false,                    // bDefaultHidden
+		0.0f,                     // FillWidth - unused when FixedWidth is set
+		TOptional<float>(30.0f),  // FixedWidth - icon columns use a fixed pixel width, not proportional sizing
+		HAlign_Center             // Alignment
 	}
 }
 ```
@@ -1453,6 +1456,7 @@ struct FColumnData
 	TFunction<FName(const IDashboardDataViewEntry&)> GetIconName;         // Icon brush name (optional)
 	bool bDefaultHidden = false;                                          // Hidden by default
 	float FillWidth = 1.0f;                                               // Width proportion
+	TOptional<float> FixedWidth;                                          // Fixed pixel width (overrides FillWidth)
 	EHorizontalAlignment Alignment = HAlign_Left;                         // Cell alignment
 	TFunction<FLinearColor(const IDashboardDataViewEntry&)> GetIconColor; // Dynamic icon color (optional)
 	TFunction<FText(const IDashboardDataViewEntry&)> GetIconTooltip;      // Icon tooltip (optional)

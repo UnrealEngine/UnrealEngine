@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -69,6 +70,16 @@ protected:
 		const UMovieGraphPipeline* InPipeline,
 		const TPair<FMovieGraphRenderDataIdentifier, TUniquePtr<FImagePixelData>>& InRenderData,
 		const EImageFormat InImageFormat,
+		FMovieGraphResolveArgs& OutMergedFormatArgs,
+		FString& OutFrameTemplatedFileName) const;
+
+	/** Convenience function to create the output file name for a format not handled by ImageWriteQueue. */
+	UE_API FString CreateFileName(
+		UE::MovieGraph::FMovieGraphOutputMergerFrame* InRawFrameData,
+		const UMovieGraphImageSequenceOutputNode* InParentNode,
+		const UMovieGraphPipeline* InPipeline,
+		const TPair<FMovieGraphRenderDataIdentifier, TUniquePtr<FImagePixelData>>& InRenderData,
+		const FString& InExtension,
 		FMovieGraphResolveArgs& OutMergedFormatArgs,
 		FString& OutFrameTemplatedFileName) const;
 

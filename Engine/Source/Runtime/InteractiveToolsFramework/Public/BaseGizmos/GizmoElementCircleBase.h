@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -142,6 +143,36 @@ protected:
 	double PartialViewDependentMaxCosTol = 0.96f;
 
 protected:
+
+	// Describes the world-space region that a circle-based element treats as hittable: an annulus sector
+	// lying in the plane defined by WorldCenter and WorldNormal. A zero-width annulus (equal radii) describes
+	// a curve rather than an area, which is how the outline-only and torus cases are expressed.
+	struct FCircleHitRegion
+	{
+		FVector WorldCenter = FVector::ZeroVector;
+		FVector WorldNormal = FVector::UpVector;
+
+		// Angles within the region are measured from this axis, about WorldNormal.
+		FVector WorldBeginAxis = FVector::RightVector;
+
+		double MinWorldRadius = 0.0;
+		double MaxWorldRadius = 0.0;
+
+		// Angular extent of the region, starting from WorldBeginAxis. Only meaningful when bIsPartial is true.
+		double SweptAngleRad = UE_DOUBLE_TWO_PI;
+
+		bool bIsPartial = false;
+	};
+
+	// Builds the world-space hittable region for the given local radii, applying the same partial-arc
+	// resolution that the LineTrace implementations use so that the two agree on which points are hittable.
+	INTERACTIVETOOLSFRAMEWORK_API FCircleHitRegion MakeCircleHitRegion(
+		const UGizmoViewContext* ViewContext, const FLineTraceTraversalState& InLineTraceState,
+		double InLocalMinRadius, double InLocalMaxRadius);
+
+	// Returns the point within the given region that is closest to the ray. If the ray passes through the
+	// region, that intersection is returned; otherwise the nearest point on the region's boundary is returned.
+	INTERACTIVETOOLSFRAMEWORK_API static FVector GetClosestPointInCircleHitRegionToRay(const FCircleHitRegion& InRegion, const FRay& Ray);
 
 	// Returns the current radius based on the current interaction state.
 	INTERACTIVETOOLSFRAMEWORK_API double GetCurrentRadius() const;

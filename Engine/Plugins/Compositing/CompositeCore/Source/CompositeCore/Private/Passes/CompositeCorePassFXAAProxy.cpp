@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Passes/CompositeCorePassFXAAProxy.h"
 
@@ -40,7 +41,7 @@ namespace UE
 			{
 				RDG_EVENT_SCOPE_STAT(GraphBuilder, FCompositeCoreDisplayTransform, "CompositeCore.DisplayTransform");
 
-				FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(ViewInfo.FeatureLevel);
+				FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(ViewInfo.ShaderPlatform);
 
 				FScreenPassRenderTarget Output = OverrideOutput;
 

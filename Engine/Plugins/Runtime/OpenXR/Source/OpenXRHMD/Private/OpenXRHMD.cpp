@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "OpenXRHMD.h"
 
@@ -36,6 +37,7 @@
 #include "Slate/SlateViewportProvider.h"
 #include "StereoRenderUtils.h"
 #include "VariableRateShadingImageManager.h"
+#include "XRMathUtils.h"
 
 #if PLATFORM_ANDROID
 #include "Android/AndroidApplication.h"
@@ -194,6 +196,49 @@ static TAutoConsoleVariable<bool> CVarOpenXRSortFaceLockedLayersAboveOtherLayers
 
 namespace {
 	static TSet<XrViewConfigurationType> SupportedViewConfigurations{ XR_VIEW_CONFIGURATION_TYPE_PRIMARY_STEREO, XR_VIEW_CONFIGURATION_TYPE_PRIMARY_STEREO_WITH_FOVEATED_INSET };
+
+	[[nodiscard]] XrFovf ToXrFovf(const UE::XRMath::FFrustumTanBounds& TanBounds)
+	{
+		return XrFovf
+		{
+			FMath::Atan(TanBounds.Left),
+			FMath::Atan(TanBounds.Right),
+			FMath::Atan(TanBounds.Up),
+			FMath::Atan(TanBounds.Down)
+		};
+	}
+	
+	[[nodiscard]] FOpenXRHMD::FPipelinedFrameState::FMonoscopicViewInfo ComputeMonoscopicViewInfo(const FOpenXRHMD::FPipelinedFrameState& FrameState)
+	{
+		FOpenXRHMD::FPipelinedFrameState::FMonoscopicViewInfo Result;
+		const TConstArrayView<XrView> StereoViews(FrameState.Views.GetData(), FMath::Min(2, FrameState.Views.Num()));
+		if (StereoViews.IsEmpty())
+		{
+			return Result;
+		}
+
+		const bool bHasValidOrientation = (FrameState.ViewState.viewStateFlags & XR_VIEW_STATE_ORIENTATION_VALID_BIT) != 0;
+		const bool bHasValidPosition = (FrameState.ViewState.viewStateFlags & XR_VIEW_STATE_POSITION_VALID_BIT) != 0;
+
+		TArray<UE::XRMath::FEyeFrustum> Eyes;
+		Eyes.Reserve(StereoViews.Num());
+
+		for (const XrView& View : StereoViews)
+		{
+			UE::XRMath::FEyeFrustum& Eye = Eyes.AddDefaulted_GetRef();
+			Eye.Orientation = bHasValidOrientation ? ToFQuat(View.pose.orientation) : FQuat::Identity;
+			Eye.Position = bHasValidPosition ? ToFVector(View.pose.position) : FVector::ZeroVector;
+			Eye.TanLeft = FMath::Tan(View.fov.angleLeft);
+			Eye.TanRight = FMath::Tan(View.fov.angleRight);
+			Eye.TanUp = FMath::Tan(View.fov.angleUp);
+			Eye.TanDown = FMath::Tan(View.fov.angleDown);
+		}
+
+		const UE::XRMath::FMonoscopicView MonoView = UE::XRMath::ComputeMonoscopicView(Eyes);
+		Result.Pose = ToXrPose(MonoView.Pose);
+		Result.Fov = ToXrFovf(MonoView.TanBounds.bInitialized ? MonoView.TanBounds : UE::XRMath::GetLegacyCombinedTanBounds(Eyes));
+		return Result;
+	}
 
 	/** Helper function for acquiring the appropriate FSceneViewport */
 	FSceneViewport* FindSceneViewport()
@@ -674,17 +719,15 @@ void FOpenXRHMD::GetFieldOfView(float& OutHFOVInDegrees, float& OutVFOVInDegrees
 {
 	FPipelinedFrameStateAccessorReadOnly LockedPipelineState = GetPipelinedFrameStateForThread();
 	const FPipelinedFrameState& FrameState = LockedPipelineState.GetFrameState();
-
-	XrFovf UnifiedFov = { 0.0f };
-	for (const XrView& View : FrameState.Views)
+	if (FrameState.Views.IsEmpty())
 	{
-		UnifiedFov.angleLeft = FMath::Min(UnifiedFov.angleLeft, View.fov.angleLeft);
-		UnifiedFov.angleRight = FMath::Max(UnifiedFov.angleRight, View.fov.angleRight);
-		UnifiedFov.angleUp = FMath::Max(UnifiedFov.angleUp, View.fov.angleUp);
-		UnifiedFov.angleDown = FMath::Min(UnifiedFov.angleDown, View.fov.angleDown);
+		OutHFOVInDegrees = 0.0f;
+		OutVFOVInDegrees = 0.0f;
+		return;
 	}
-	OutHFOVInDegrees = FMath::RadiansToDegrees(UnifiedFov.angleRight - UnifiedFov.angleLeft);
-	OutVFOVInDegrees = FMath::RadiansToDegrees(UnifiedFov.angleUp - UnifiedFov.angleDown);
+	const FPipelinedFrameState::FMonoscopicViewInfo& MonoViewInfo = FrameState.CachedMonoscopicViewInfo;
+	OutHFOVInDegrees = FMath::RadiansToDegrees(MonoViewInfo.Fov.angleRight - MonoViewInfo.Fov.angleLeft);
+	OutVFOVInDegrees = FMath::RadiansToDegrees(MonoViewInfo.Fov.angleUp - MonoViewInfo.Fov.angleDown);
 }
 
 void FOpenXRHMD::GetFullFOVInformation(TArray<XrFovf>& FovInfos) const
@@ -1303,6 +1346,15 @@ bool FOpenXRHMD::GetRelativeEyePose(int32 InDeviceId, int32 InViewIndex, FQuat& 
 	FPipelinedFrameStateAccessorReadOnly LockedPipelineState = (const_cast<const FOpenXRHMD*>(this))->GetPipelinedFrameStateForThread();
 	const FPipelinedFrameState& FrameState = LockedPipelineState.GetFrameState();
 
+	if (InViewIndex == eSSE_MONOSCOPIC &&
+		(FrameState.ViewState.viewStateFlags & XR_VIEW_STATE_ORIENTATION_VALID_BIT) &&
+		(FrameState.ViewState.viewStateFlags & XR_VIEW_STATE_POSITION_VALID_BIT))
+	{
+		OutOrientation = ToFQuat(FrameState.CachedMonoscopicViewInfo.Pose.orientation);
+		OutPosition = ToFVector(FrameState.CachedMonoscopicViewInfo.Pose.position, GetWorldToMetersScale());
+		return true;
+	}
+
 	if (FrameState.ViewState.viewStateFlags & XR_VIEW_STATE_ORIENTATION_VALID_BIT &&
 		FrameState.ViewState.viewStateFlags & XR_VIEW_STATE_POSITION_VALID_BIT &&
 		FrameState.Views.IsValidIndex(InViewIndex))
@@ -1323,15 +1375,7 @@ FMatrix FOpenXRHMD::GetStereoProjectionMatrix(const int32 ViewIndex) const
 	XrFovf Fov = {};
 	if (ViewIndex == eSSE_MONOSCOPIC)
 	{
-		// The monoscopic projection matrix uses the combined field-of-view of both eyes
-		for (int32 Index = 0; Index < FrameState.Views.Num(); Index++)
-		{
-			const XrFovf& ViewFov = FrameState.Views[Index].fov;
-			Fov.angleUp = FMath::Max(Fov.angleUp, ViewFov.angleUp);
-			Fov.angleDown = FMath::Min(Fov.angleDown, ViewFov.angleDown);
-			Fov.angleLeft = FMath::Min(Fov.angleLeft, ViewFov.angleLeft);
-			Fov.angleRight = FMath::Max(Fov.angleRight, ViewFov.angleRight);
-		}
+		Fov = FrameState.CachedMonoscopicViewInfo.Fov;
 	}
 	else
 	{
@@ -2454,6 +2498,11 @@ void FOpenXRHMD::DestroySession()
 	// FlushRenderingCommands must be called outside of SessionLock since some rendering threads will also lock this mutex.
 	FlushRenderingCommands();
 
+	if (RenderBridge.IsValid())
+	{
+		RenderBridge->FlushRHISubmissionThread();
+	}
+
 	// Clear all the tracked devices
 	ResetTrackedDevices();
 
@@ -3297,10 +3346,17 @@ void FOpenXRHMD::SetupFrameLayers_GameThread()
 					} // OpenXR compliant layer support (16 layers).
 					else
 					{
-						if (Desc.HasShape<FQuadLayer>() || 
-							(Desc.HasShape<FCylinderLayer>() && bCylinderLayersSupported) ||
-							(Desc.HasShape<FEquirectLayer>() && bEquirectLayersSupported) ||
-							(Desc.HasShape<FCubemapLayer>() && bCubemapLayersSupported))
+						const bool bCustomLayerSupported = ExtensionPlugins.ContainsByPredicate(
+							[&Desc](IOpenXRExtensionPlugin* Plugin)
+							{
+								return Plugin && Plugin->IsCustomCompositionLayerSupported(Desc);
+							});
+
+						if (Desc.HasShape<FQuadLayer>()
+							|| (Desc.HasShape<FCylinderLayer>() && bCylinderLayersSupported)
+							|| (Desc.HasShape<FEquirectLayer>() && bEquirectLayersSupported)
+							|| (Desc.HasShape<FCubemapLayer>() && bCubemapLayersSupported)
+							|| bCustomLayerSupported)
 						{
 							SwapchainUpdates.Emplace(Desc);
 						}
@@ -3515,7 +3571,7 @@ void FOpenXRHMD::SetupFrameLayers_RenderThread(FRDGBuilder& GraphBuilder)
 		LayerCreationFlags |= IsExtensionEnabled(XR_KHR_COMPOSITION_LAYER_EQUIRECT2_EXTENSION_NAME) ? EOpenXRLayerCreationFlags::EquirectLayer2Supported : EOpenXRLayerCreationFlags::None;
 		LayerCreationFlags |= IsExtensionEnabled(XR_FB_COMPOSITION_LAYER_DEPTH_TEST_EXTENSION_NAME) ? EOpenXRLayerCreationFlags::DepthTestSupported : EOpenXRLayerCreationFlags::None;
 
-		TArray<FXrCompositionLayerUnion> Headers = Layer.CreateOpenXRLayer(InvTrackingToWorld, WorldToMeters, Space, LayerCreationFlags);
+		TArray<FXrCompositionLayerUnion> Headers = Layer.CreateOpenXRLayer(InvTrackingToWorld, WorldToMeters, Space, LayerCreationFlags, ExtensionPlugins);
 		Layer.ApplyCompositionDepthTestLayer(Headers, LayerCreationFlags, PipelinedLayerStateRendering.CompositionDepthTestLayers);
 
 		if (Layer.Desc.Priority >= ProjectionLayerPriority || (bUseLegacyFaceLockedLayersSorting && bIsFaceLocked))
@@ -3779,7 +3835,12 @@ FDefaultStereoLayers_LayerRenderParams FOpenXRHMD::CalculateEmulatedLayerRenderP
 
 void FOpenXRHMD::OnBeginRendering_RenderThread(FRDGBuilder& GraphBuilder, FSceneViewFamily& ViewFamily)
 {
-	ensure(IsInRenderingThread());
+	if (!ensure(IsInRenderingThread()))
+	{
+		UE_LOGF(LogHMD, Error, "%hs called from outside render thread", __FUNCTION__);
+		return;
+	}
+	
 	if (!RenderBridge)
 	{
 		// Frame submission is not necessary in a headless session.
@@ -3872,14 +3933,17 @@ void FOpenXRHMD::OnBeginRendering_RenderThread(FRDGBuilder& GraphBuilder, FScene
 
 		UE_LOGF(LogHMD, VeryVerbose, "%ls WF_%i EnqueueLambda OnBeginRendering_RHIThread", HMDThreadString(), PipelinedFrameStateRendering.WaitCount);
 		// For now, leaving swapchain acquisition outside of an RDG pass to make sure the swapchain is acquired early enough.
-		GraphBuilder.RHICmdList.EnqueueLambda([this, FrameState = PipelinedFrameStateRendering, ColorSwapchain, DepthSwapchain, MotionVectorSwapchain, MotionVectorDepthSwapchain, EmulationSwapchain](FRHICommandListImmediate& InRHICmdList)
-		{
-			IRHICommandContext* Context = &InRHICmdList.GetContext();
-			RenderBridge->RunOnRHISubmissionThread([this, FrameState = PipelinedFrameStateRendering, ColorSwapchain, DepthSwapchain, MotionVectorSwapchain, MotionVectorDepthSwapchain, EmulationSwapchain, Context]()
+		GraphBuilder.RHICmdList.EnqueueLambda(
+			[this, FrameState = PipelinedFrameStateRendering, ColorSwapchain, DepthSwapchain, MotionVectorSwapchain, MotionVectorDepthSwapchain, EmulationSwapchain]
+			(FRHICommandListImmediate& InRHICmdList)
 			{
-				OnBeginRendering_RHIThread(*Context, FrameState, ColorSwapchain, DepthSwapchain, MotionVectorSwapchain, MotionVectorDepthSwapchain, EmulationSwapchain);
+				IRHICommandContext* Context = &InRHICmdList.GetContext();
+				RenderBridge->RunOnRHISubmissionThread(
+					[this, FrameState, ColorSwapchain, DepthSwapchain, MotionVectorSwapchain, MotionVectorDepthSwapchain, EmulationSwapchain, Context]()
+					{
+						OnBeginRendering_RHIThread(*Context, FrameState, ColorSwapchain, DepthSwapchain, MotionVectorSwapchain, MotionVectorDepthSwapchain, EmulationSwapchain);
+					});
 			});
-		});
 	}
 }
 
@@ -3919,6 +3983,8 @@ void FOpenXRHMD::LocateViews(FPipelinedFrameState& PipelineState, bool ResizeVie
 	}
 	
 	XR_ENSURE(xrLocateViews(Session, &ViewInfo, &PipelineState.ViewState, PipelineState.Views.Num(), &ViewCount, PipelineState.Views.GetData()));
+
+	PipelineState.CachedMonoscopicViewInfo = ComputeMonoscopicViewInfo(PipelineState);
 }
 
 void FOpenXRHMD::OnLateUpdateApplied_RenderThread(FRDGBuilder& GraphBuilder, const FTransform& NewRelativeTransform)
@@ -4507,7 +4573,7 @@ void FOpenXRHMD::OnFinishRendering(IRHICommandContext* RHICmdContext)
 		// So we add underlays, then projection layers, then overlays. Underlays will appear below the projection layers, and overlays will appear above.
 		for (FXrCompositionLayerUnion& NativeUnderlay : PipelinedLayerStateRHI.NativeUnderlays)
 		{
-			Headers.Add(reinterpret_cast<XrCompositionLayerBaseHeader*>(&NativeUnderlay.Header));
+			Headers.Add(NativeUnderlay.GetHeader());
 		}
 
 		XrCompositionLayerProjection BackgroundLayer = {};
@@ -4586,7 +4652,7 @@ void FOpenXRHMD::OnFinishRendering(IRHICommandContext* RHICmdContext)
 
 		for (FXrCompositionLayerUnion& NativeOverlay : PipelinedLayerStateRHI.NativeOverlays)
 		{
-			Headers.Add(reinterpret_cast<XrCompositionLayerBaseHeader*>(&NativeOverlay.Header));
+			Headers.Add(NativeOverlay.GetHeader());
 		}
 
 		for (IOpenXRExtensionPlugin* Module : ExtensionPlugins)

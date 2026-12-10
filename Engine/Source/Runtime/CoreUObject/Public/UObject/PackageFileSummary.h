@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -217,6 +218,19 @@ public:
 #endif
 
 	/**
+	* Offset to a table describing locations of the components that comprise a package (optional)
+	*/
+	uint32 OffsetTableOffset;
+
+	/**
+	* Maximum representable value for OffsetTableOffset. The offset is packed into the high 24 bits
+	* of LegacyFileVersion (with the top bit reserved as the "packed" marker, leaving 23 bits), and
+	* the all-ones encoding is reserved to mean "no offset packed", so the offset must be strictly
+	* less than this.
+	*/
+	static constexpr uint32 OffsetTableOffsetMax = 0x007f'ffff;
+
+	/**
 	* Data about previous versions of this package
 	*/
 	TArray<FGenerationInfo> Generations;
@@ -349,6 +363,12 @@ public:
 	uint32 GetPackageFlags() const
 	{
 		return PackageFlags;
+	}
+
+	/** Indicates if there is an offset table in the package */
+	bool HasOffsetTable() const
+	{
+		return OffsetTableOffset > 0;
 	}
 
 	/** Set the summary package flags while stripping out temporary flags (i.e. NewlyCreated, IsSaving) */

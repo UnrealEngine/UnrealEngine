@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -86,6 +87,17 @@ public:
 	// returns true if nodes provided by this factory can be renamed
 	virtual bool SupportsRenaming() const { return false; }
 
+	// Returns meta data on the property of the permutations. Available in every build: operand validation needs the
+	// Singleton flag of hidden arguments to know whether the register is sliced, so an override that answers
+	// SingletonMetaName must not be WITH_EDITOR-only, or a cooked build would validate differently from the editor.
+	RIGVM_API virtual FString GetArgumentMetaData(const FName& InArgumentName, const FName& InMetaDataKey) const;
+
+	// Returns true if the factory provides metadata for a given argument
+	bool HasArgumentMetaData(const FName& InArgumentName, const FName& InMetaDataKey) const
+	{
+		return !GetArgumentMetaData(InArgumentName, InMetaDataKey).IsEmpty();
+	}
+
 #if WITH_EDITOR
 	
 	// returns the title of the node for a given type set.
@@ -98,7 +110,9 @@ public:
 	RIGVM_API virtual FText GetNodeTooltip(const FRigVMTemplateTypeMap& InTypes) const;
 
 	// returns the default value for an argument
-	RIGVM_API virtual FString GetArgumentDefaultValue(const FName& InArgumentName, TRigVMTypeIndex InTypeIndex) const;
+	// Locks and forwards to the _NoLock variant; final so overrides go on _NoLock (one lock acquisition).
+	RIGVM_API virtual FString GetArgumentDefaultValue(const FName& InArgumentName, TRigVMTypeIndex InTypeIndex) const final;
+	RIGVM_API virtual FString GetArgumentDefaultValue_NoLock(const FName& InArgumentName, TRigVMTypeIndex InTypeIndex, FRigVMRegistryHandle& InRegistry) const;
 
 	// returns the tooltip for an argument
 	virtual FText GetArgumentTooltip(const FName& InArgumentName, TRigVMTypeIndex InTypeIndex) const { return FText(); }
@@ -114,15 +128,6 @@ public:
 
 	// Returns the display name text for an argument 
 	RIGVM_API virtual FName GetDisplayNameForArgument(const FName& InArgumentName, const FRigVMTemplateTypeMap& InTypes) const;
-
-	// Returns meta data on the property of the permutations 
-	RIGVM_API virtual FString GetArgumentMetaData(const FName& InArgumentName, const FName& InMetaDataKey) const;
-
-	// Returns true if the factory provides metadata for a given argument
-	bool HasArgumentMetaData(const FName& InArgumentName, const FName& InMetaDataKey) const
-	{
-		return !GetArgumentMetaData(InArgumentName, InMetaDataKey).IsEmpty();
-	}
 
 	// Returns the category this factory is under
 	RIGVM_API virtual FString GetCategory() const;

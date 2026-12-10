@@ -77,6 +77,16 @@
     flex-direction: row;
     padding-bottom: 1rem !important;
   }
+
+  /* Vertically center the cells of a row that has no blockage/pause card, so the
+     branch name, status, actions and last-change column share a common center line.
+     A tall last-change cell (e.g. the editable CL plus stacked gate chips) otherwise
+     leaves the top-aligned cells floating above the centered name cell. Rows WITH an
+     info-block stay top-aligned -- the card's top-down flow reads correctly. */
+  .nrow:not(:has(.info-block)),
+  .erow:not(:has(.info-block)) {
+    align-items: center;
+  }
   
   .elist-row:not(:last-of-type),
   .erow:not(:last-of-type) {
@@ -94,6 +104,16 @@
     font-weight: 550;
     width: 100%;
     overflow: visible; /* Changed from auto to allow CL menu dropdowns to extend beyond cell */
+  }
+
+  /* When a namecell has no info-block (no pause / blockage / deferred card
+     stacked below the name) vertical-center its content so element-name and
+     depot path are anchored to the row's middle — lining up with the canvas
+     connector arrow which aims at the element-name's vertical center. When
+     an info-block IS present the cell is already tall enough that the natural
+     top-down flow reads correctly, so that case stays top-aligned. */
+  .namecell:not(:has(.info-block)) {
+    justify-content: center;
   }
   
   /* Status */
@@ -265,6 +285,14 @@
   .lastchangecell .last-good-cl {
     font-size: x-small;
     color: green;
+    display: block;
+    text-align: right;
+    margin-right: 0.5em;
+  }
+
+  .lastchangecell .temp-gate-cl {
+    font-size: x-small;
+    color: #b8860b;
     display: block;
     text-align: right;
     margin-right: 0.5em;

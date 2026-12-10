@@ -1,20 +1,11 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Animation/AnimNotifyStateMachineInspectionLibrary.h"
 #include "Animation/AnimNode_StateMachine.h"
 #include "Animation/ActiveStateMachineScope.h"
-#include "Containers/ArrayView.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(AnimNotifyStateMachineInspectionLibrary)
-
-namespace UE::Anim::Private
-{
-
-	// Returns the state machine entries recorded for a notify context. For contexts recorded from
-	// nesting deeper than the public stack's inline capacity this returns the full-depth entries the
-	// engine keeps privately; otherwise it returns a view of the public stack.
-	extern TConstArrayView<FEncounteredStateMachineStack::FStateMachineEntry> GetEffectiveStateStack(const FAnimNotifyStateMachineContext& Context);
-}
 
 bool UAnimNotifyStateMachineInspectionLibrary::IsStateMachineInEventContext(const FAnimNotifyEventReference& Reference, int32 StateMachineIndex)
 {
@@ -80,18 +71,12 @@ bool  UAnimNotifyStateMachineInspectionLibrary::IsTriggeredByState(const FAnimNo
 		const UE::Anim::FAnimNotifyStateMachineContext * StateMachineContext = EventReference.GetContextData<UE::Anim::FAnimNotifyStateMachineContext>();
 		if (StateMachineContext)
 		{
-			for (const FEncounteredStateMachineStack::FStateMachineEntry& Entry: UE::Anim::Private::GetEffectiveStateStack(*StateMachineContext))
+			for (const FEncounteredStateMachineStack::FStateMachineEntry& Entry: StateMachineContext->EncounteredStateMachines.StateStack)
 			{
 				const FAnimNode_StateMachine* StateMachineInstance = AnimInstance->GetStateMachineInstance(Entry.StateMachineIndex);
-				if (StateMachineInstance == nullptr)
+				if(StateMachineInstance->GetStateInfo(Entry.StateIndex).StateName == StateName)
 				{
-					continue;
-				}
-
-				const int32 NamedStateIndex = StateMachineInstance->GetStateIndex(StateName);
-				if (NamedStateIndex != INDEX_NONE && NamedStateIndex == Entry.StateIndex)
-				{
-					return true;
+					return true; 
 				}
 			}
 		}

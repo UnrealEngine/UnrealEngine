@@ -1,8 +1,13 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 
 #include "ObjectTools.h"
+#include "Algo/AnyOf.h"
 #include "Algo/RemoveIf.h"
+#include "CoreGlobals.h"
+#include "Misc/Optional.h"
+#include "Templates/UnrealTemplate.h"
 #include "Engine/World.h"
 #include "Engine/Level.h"
 #include "UObject/UnrealType.h"
@@ -134,7 +139,22 @@ static TAutoConsoleVariable<bool> CVarUseLegacyGetReferencersForDeletion(
 	TEXT("0: Use the most optimized version (default)\n")
 	TEXT("1: Use the slower legacy version (for debug/comparison)"),
 	ECVF_Default
-	);
+);
+
+static TAutoConsoleVariable<bool> CVarForceDeleteNullsSubobjectReferences(
+	TEXT("Editor.ForceDeleteNullsSubobjectReferences"),
+	true,
+	TEXT("Choose what a force delete does with a reference held outside of the deleted objects to one of their subobjects.\n\n")
+	TEXT("0: The reference makes the delete fail\n")
+	TEXT("1: The delete nulls the reference (default)"),
+	ECVF_Default
+);
+
+static TAutoConsoleVariable<bool> CVarUseSourceControlSaveOnDuplicate(
+	TEXT("Editor.UseSourceControlSaveOnDuplicate"),
+	true,
+	TEXT("Enables saving the asset to disk immediately when duplicating an asset with source control enabled.")
+);
 
 // This function should ONLY be needed by ConsolidateObjects and ForceDeleteObjects
 // Use anywhere else could be dangerous as this involves a map transition and GC
@@ -226,6 +246,12 @@ namespace ObjectTools
 	static FAutoConsoleVariableRef CVarMaxRecursionDepth(TEXT("ObjectTools.MaxRecursionDepth"),
 		MaxRecursionDepth,
 		TEXT("How many times to recurse to find the object to search for"));
+
+	static bool bConsolidateBlueprintClassesInOneBatch = true;
+	static FAutoConsoleVariableRef CVarConsolidateBlueprintClassesInOneBatch(TEXT("ObjectTools.ConsolidateBlueprintClassesInOneBatch"),
+		bConsolidateBlueprintClassesInOneBatch,
+		TEXT("Consolidating several Blueprints replaces instances of their classes in one reinstancer batch, which orders owners before "
+			 "the subobjects they instance. Off: one class at a time, in request order."));
 
 
 	/** Returns true if the specified object can be displayed in a content browser */
@@ -1003,10 +1029,38 @@ namespace ObjectTools
 		const FString& PkgName = MoveInfo.FullPackageName;
 		const FString& ObjName = MoveInfo.NewObjName;
 
-		// Make sure the referenced object is deselected before duplicating it.
-		GEditor->GetSelectedObjects()->Deselect( Object );
+		// Make sure the referenced object is deselected before duplicating it, and only reselect it afterwards if it was selected.
+		// Selecting an object nobody selected (e.g. a transient asset duplicated by a script) would leave an element handle
+		// in the global selection that outlives the object once it is garbage collected.
+		bool bWasSelected = false;
+		if (GEditor != nullptr)
+		{
+			USelection* SelectedObjects = GEditor->GetSelectedObjects();
+			bWasSelected = SelectedObjects->IsSelected(Object);
+			if (bWasSelected)
+			{
+				SelectedObjects->Deselect(Object);
+			}
+		}
+
+		// Keep a level copy out of any open transaction (a script's, for instance). Undo can't remove the new asset, it would only
+		// turn every copied object back into its freshly constructed state, leaving a persistent level without its model.
+		TOptional<TGuardValue<ITransaction*>> SuppressTransaction;
+		if (Object->IsA<UWorld>())
+		{
+			SuppressTransaction.Emplace(GUndo, nullptr);
+		}
 
 		UObject* DupObject = NULL;
+
+		// The source object must be fully loaded to realize latent thumbnail data
+		EnsureLoadingComplete(Object->GetOutermost());
+
+		TOptional<FObjectThumbnail> Thumbnail;
+		if (const FObjectThumbnail* SourceThumbnail = ThumbnailTools::GetThumbnailForObject(Object))
+		{
+			Thumbnail = *SourceThumbnail;
+		}
 
 		UPackage* ExistingPackage = FindPackage(NULL, *PkgName);
 		UObject* ExistingObject = ExistingPackage ? StaticFindObject(UObject::StaticClass(), ExistingPackage, *ObjName) : NULL;
@@ -1067,6 +1121,11 @@ namespace ObjectTools
 				DupObject->GetOutermost()->SetWorldTileInfo(MakeUnique<FWorldTileInfo>(*Object->GetOutermost()->GetWorldTileInfo()));
 			}
 
+			if (Thumbnail.IsSet())
+			{
+				ThumbnailTools::CacheThumbnail(DupObject->GetFullName(), &Thumbnail.GetValue(), DupObject->GetOutermost());
+			}
+
 			// Notify the asset registry
 			FAssetRegistryModule::AssetCreated(DupObject);
 
@@ -1086,7 +1145,10 @@ namespace ObjectTools
 			ReturnObject = DupObject;
 		}
 
-		GEditor->GetSelectedObjects()->Select( Object );
+		if (GEditor != nullptr && bWasSelected)
+		{
+			GEditor->GetSelectedObjects()->Select(Object);
+		}
 
 		// Replace all references
 		FArchiveReplaceObjectRef<UObject> ReplaceAr( DupObject, ReplacementMap, EArchiveReplaceObjectFlags::IgnoreOuterRef | EArchiveReplaceObjectFlags::IgnoreArchetypeRef );
@@ -1131,7 +1193,7 @@ namespace ObjectTools
 		}
 	};
 	
-	void ForceReplaceReferences(TArrayView<FReplaceRequest> Requests, TSet<UObject*>& ObjectsToReplaceWithin, FForceReplaceInfo& OutInfo, bool bWarnAboutRootSet = true)
+	void ForceReplaceReferences(TArrayView<FReplaceRequest> Requests, TSet<UObject*>& ObjectsToReplaceWithin, FForceReplaceInfo& OutInfo, bool bWarnAboutRootSet = true, bool bAllowSelfReference = false)
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(ObjectTools::ForceReplaceReferences);
 
@@ -1222,7 +1284,7 @@ namespace ObjectTools
 		//ResetLoaders(nullptr);
 
 		TMap<UObject*, int32> ObjToNumRefsMap;
-		if (!bOnlyNullingOut)
+		if (!bOnlyNullingOut && !bAllowSelfReference)
 		{
 			GWarn->StatusUpdate( 0, 0, NSLOCTEXT("UnrealEd", "ConsolidateAssetsUpdate_CheckAssetValidity", "Determining Validity of Assets...") );
 			for (FReplaceRequest Request : Requests)
@@ -1407,7 +1469,7 @@ namespace ObjectTools
 				if (CurObject && CurObject->IsValidLowLevel())
 				{
 					UBlueprint* BPObjectToUpdate = Cast<UBlueprint>(CurObject);
-					if (BPObjectToUpdate)
+					if (BPObjectToUpdate && BPObjectToUpdate->GeneratedClass)
 					{
 						FArchiveReplaceObjectAndStructPropertyRef<UObject> ReplaceInBPClassObject_Ar(BPObjectToUpdate->GeneratedClass, ReplacementMap, EArchiveReplaceObjectFlags::IncludeClassGeneratedByRef);
 						FArchiveReplaceObjectAndStructPropertyRef<UObject> ReplaceInBPClassDefaultObject_Ar(BPObjectToUpdate->GeneratedClass->GetDefaultObject(false), ReplacementMap, EArchiveReplaceObjectFlags::IncludeClassGeneratedByRef);
@@ -1476,10 +1538,10 @@ namespace ObjectTools
 		}
 	}
 
-	void ForceReplaceReferences( UObject* ObjectToReplaceWith, TArray<UObject*>& ObjectsToReplace, TSet<UObject*>& ObjectsToReplaceWithin, FForceReplaceInfo& OutInfo, bool bWarnAboutRootSet = true)
+	void ForceReplaceReferences( UObject* ObjectToReplaceWith, TArray<UObject*>& ObjectsToReplace, TSet<UObject*>& ObjectsToReplaceWithin, FForceReplaceInfo& OutInfo, bool bWarnAboutRootSet = true, bool bAllowSelfReference = false)
 	{
 		FReplaceRequest Request = {ObjectToReplaceWith, ObjectsToReplace};
-		ForceReplaceReferences(MakeArrayView(&Request, 1), ObjectsToReplaceWithin, OutInfo, bWarnAboutRootSet);
+		ForceReplaceReferences(MakeArrayView(&Request, 1), ObjectsToReplaceWithin, OutInfo, bWarnAboutRootSet, bAllowSelfReference);
 	}
 
 	/**
@@ -1516,7 +1578,7 @@ namespace ObjectTools
 		ForceReplaceReferences(Requests, ObjectsToReplaceWithin, ReplaceInfo, false);
 	}
 
-	FConsolidationResults ConsolidateObjects(TArrayView<FReplaceRequest> Requests, TSet<UObject*>& ObjectsToConsolidateWithin, TSet<UObject*>& ObjectsToNotConsolidateWithin, bool bShouldDeleteAfterConsolidate, bool bWarnAboutRootSet)
+	FConsolidationResults ConsolidateObjects(TArrayView<FReplaceRequest> Requests, TSet<UObject*>& ObjectsToConsolidateWithin, TSet<UObject*>& ObjectsToNotConsolidateWithin, bool bShouldDeleteAfterConsolidate, bool bWarnAboutRootSet, bool bAllowSelfReference)
 	{
 		for (FReplaceRequest Request : Requests)
 		{
@@ -1728,7 +1790,7 @@ namespace ObjectTools
 			}
 
 			
-			ForceReplaceReferences(Requests, ObjectsToConsolidateWithin, ReplaceInfo, bWarnAboutRootSet);
+			ForceReplaceReferences(Requests, ObjectsToConsolidateWithin, ReplaceInfo, bWarnAboutRootSet, bAllowSelfReference);
 
 			for (FReplaceRequest Request : Requests)
 			{
@@ -1755,8 +1817,9 @@ namespace ObjectTools
 						}
 					}
 					
+					// Same self-reference rule as the object pass: a copied class that names its own source class is meant to end up naming itself.
 					FForceReplaceInfo GeneratedClassReplaceInfo;
-					ForceReplaceReferences(ObjectToConsolidateTo_BP->GeneratedClass, ObjectsToConsolidate_BP, ObjectsToConsolidateWithin, GeneratedClassReplaceInfo, bWarnAboutRootSet);
+					ForceReplaceReferences(ObjectToConsolidateTo_BP->GeneratedClass, ObjectsToConsolidate_BP, ObjectsToConsolidateWithin, GeneratedClassReplaceInfo, bWarnAboutRootSet, bAllowSelfReference);
 
 					// Repair the references of GeneratedClass on the object being consolidated so they can be properly disposed of upon deletion.
 					for (int32 Index = 0, MaxIndex = ObjectsToConsolidate.Num(); Index < MaxIndex; ++Index)
@@ -1786,9 +1849,16 @@ namespace ObjectTools
 			UnconsolidatableObjects.Append( ReplaceInfo.UnreplaceableObjects );
 		}
 
+		TMap<UClass*, UClass*> OldToNewClassMap;
+		struct FConsolidatedBlueprintClasses
+		{
+			UBlueprint* Blueprint = nullptr;
+			UClass* GeneratedClass = nullptr;
+			UClass* SkeletonGeneratedClass = nullptr;
+		};
+		TArray<FConsolidatedBlueprintClasses> ConsolidatedBlueprints;
 		for (FReplaceRequest Request : Requests)
 		{
-			// See if this is a blueprint consolidate and replace instances of the generated class
 			UBlueprint* BlueprintToConsolidateTo = Cast<UBlueprint>(Request.New);
 			if (BlueprintToConsolidateTo && BlueprintToConsolidateTo->GeneratedClass)
 			{
@@ -1797,23 +1867,42 @@ namespace ObjectTools
 					UBlueprint* BlueprintToConsolidate = Cast<UBlueprint>(Old);
 					if (BlueprintToConsolidate && BlueprintToConsolidate->GeneratedClass)
 					{
-						// Replace all instances of objects based on the old blueprint's class with objects based on the new class,
-						// then repair the references on the object being consolidated so those objects can be properly disposed of upon deletion.
-						UClass* OldClass = BlueprintToConsolidate->GeneratedClass;
-						UClass* OldSkeletonClass = BlueprintToConsolidate->SkeletonGeneratedClass;
-
-						FReplaceInstancesOfClassParameters ReplaceInstanceParams;
-						ReplaceInstanceParams.ObjectsThatShouldUseOldStuff = &ObjectsToNotConsolidateWithin;
-						ReplaceInstanceParams.bPreserveRootComponent = true;
-						ReplaceInstanceParams.InstancesThatShouldUseOldClass = &ObjectsToNotConsolidateWithin;
-
-						FBlueprintCompileReinstancer::ReplaceInstancesOfClass(OldClass, BlueprintToConsolidateTo->GeneratedClass, ReplaceInstanceParams);
-						BlueprintToConsolidate->GeneratedClass = OldClass;
-						BlueprintToConsolidate->SkeletonGeneratedClass = OldSkeletonClass;
+						OldToNewClassMap.Add(BlueprintToConsolidate->GeneratedClass, BlueprintToConsolidateTo->GeneratedClass);
+						ConsolidatedBlueprints.Add({ BlueprintToConsolidate, BlueprintToConsolidate->GeneratedClass, BlueprintToConsolidate->SkeletonGeneratedClass });
 					}
 				}
 
 				bNeedsGarbageCollection = true;
+			}
+		}
+
+		if (OldToNewClassMap.Num() > 0)
+		{
+			FReplaceInstancesOfClassParameters ReplaceInstanceParams;
+			ReplaceInstanceParams.ObjectsThatShouldUseOldStuff = &ObjectsToNotConsolidateWithin;
+			ReplaceInstanceParams.bPreserveRootComponent = true;
+			ReplaceInstanceParams.InstancesThatShouldUseOldClass = &ObjectsToNotConsolidateWithin;
+
+			// When bConsolidateBlueprintClassesInOneBatch is set we reinstance in one batch, which handles subobject ordering. 
+			// This prevents a component from being reinstanced onto its old owning actor.
+			if (bConsolidateBlueprintClassesInOneBatch)
+			{
+				FBlueprintCompileReinstancer::BatchReplaceInstancesOfClass(OldToNewClassMap, ReplaceInstanceParams);
+			}
+			else
+			{
+				for (const TPair<UClass*, UClass*>& OldAndNewClass : OldToNewClassMap)
+				{
+					FBlueprintCompileReinstancer::ReplaceInstancesOfClass(OldAndNewClass.Key, OldAndNewClass.Value, ReplaceInstanceParams);
+				}
+			}
+
+			// The replacement also rewrote the consolidated Blueprints' own class pointers; restore them so their classes can be disposed
+			// of with them.
+			for (const FConsolidatedBlueprintClasses& Consolidated : ConsolidatedBlueprints)
+			{
+				Consolidated.Blueprint->GeneratedClass = Consolidated.GeneratedClass;
+				Consolidated.Blueprint->SkeletonGeneratedClass = Consolidated.SkeletonGeneratedClass;
 			}
 		}
 
@@ -3085,7 +3174,7 @@ namespace ObjectTools
 	
 	FDeleteItemsResult DeleteItems(const FDeleteItemsParameters& InOptions)
 	{
-		auto DeleteObjects = [&InOptions](TArray<UObject*> ObjectsToDelete, bool& bCancelled)
+		auto DeleteObjects = [&InOptions](TArray<UObject*> ObjectsToDelete, bool& bCancelled) -> TValueOrError<int32, EDeleteError>
 		{
 			const FScopedBusyCursor BusyCursor;
 
@@ -3117,13 +3206,13 @@ namespace ObjectTools
 			if (!CanDeleteResult.Get())
 			{
 				FMessageDialog::Open(EAppMsgType::Ok, NSLOCTEXT("UnrealEd", "CannotDelete", "Cannot currently delete selected objects. See log for details."));
-				return 0;
+				return MakeError(EDeleteError::CannotDelete);
 			}
 
 			// Make sure packages being saved are fully loaded.
 			if( !HandleFullyLoadingPackages( ObjectsToDelete, NSLOCTEXT("UnrealEd", "Delete", "Delete") ) )
 			{
-				return 0;
+				return MakeError(EDeleteError::FailedToLoadPackages);
 			}
 
 			FOnPreDestructiveAssetActionArgs PreDestructiveArgs(ObjectsToDelete, EDestructiveAssetActions::AssetDelete);
@@ -3132,7 +3221,7 @@ namespace ObjectTools
 			if (!PreDestructiveArgs.Result.bSuccess)
 			{
 				UE_LOGF(LogObjectTools, Warning, "%ls", *PreDestructiveArgs.Result.ErrorMessage);
-				return 0;
+				return MakeError(EDeleteError::PreDestructiveAssetActionsWithArgs);
 			}
 
 			// Load the asset registry module
@@ -3144,7 +3233,7 @@ namespace ObjectTools
 				FNotificationInfo Info( NSLOCTEXT("UnrealEd", "Warning_CantDeleteRebuildingAssetRegistry", "Unable To Delete While Discovering Assets") );
 				Info.ExpireDuration = 3.0f;
 				FSlateNotificationManager::Get().AddNotification(Info);
-				return 0;
+				return MakeError(EDeleteError::AssetLoadingInProgress);
 			}
 
 			if (ContainsWorldInUse(ObjectsToDelete))
@@ -3155,7 +3244,7 @@ namespace ObjectTools
 					NSLOCTEXT("UnrealEd", "DeleteFailedWorldInUseTitle", "Unable to delete level")
 				);
 
-				return 0;
+				return MakeError(EDeleteError::ContainsWorldInUse);
 			}
 
 			// let systems clean up any unnecessary references that they may have
@@ -3195,7 +3284,7 @@ namespace ObjectTools
 				/** Show the package dialog window as a modal window */
 				GEditor->EditorAddModalWindow( DeleteAssetsWindow );
 
-				return DeleteModel->GetDeletedObjectCount();
+				return MakeValue(DeleteModel->GetDeletedObjectCount());
 			}
 
 			bool bUserCanceled = false;
@@ -3216,7 +3305,7 @@ namespace ObjectTools
 			if ( bUserCanceled )
 			{
 				UE_LOGF(LogUObjectGlobals, Warning, "User canceled delete operation");
-				return 0;
+				return MakeError(EDeleteError::CancelledByUser);
 			}
 
 			if ( !DeleteModel->DoDelete() )
@@ -3227,13 +3316,15 @@ namespace ObjectTools
 				// when this fails?
 			}
 
-			return DeleteModel->GetDeletedObjectCount();
+			return MakeValue(DeleteModel->GetDeletedObjectCount());
 		};
 
 		bool bCancelled = false;
 		FDeleteItemsResult Result;
-		Result.ObjectsDeleted = DeleteObjects(InOptions.ObjectsToDelete, bCancelled);
-
+		const TValueOrError<int32, EDeleteError> NumDeletedOrError = DeleteObjects(InOptions.ObjectsToDelete, bCancelled);
+		Result.ObjectsDeleted = NumDeletedOrError.HasValue() ? NumDeletedOrError.GetValue() : 0;
+		Result.EarlyOutError = NumDeletedOrError.HasError() ? NumDeletedOrError.GetError() : TOptional<EDeleteError>();
+		
 		if (!bCancelled)
 		{
 			// Look for files on disk in case the folder contains things not tracked by the asset registry
@@ -3541,14 +3632,24 @@ namespace ObjectTools
 	 * Inspects all objects in memory and returns the set of all objects that transitively refer to the given InInterestSet
 	 * Objects in the original InInterestSet are included in the output ReferencingObjects set
 	 * Inner Objects that only have a path to the InterestSet through their outers are excluded.
+	 * When bIncludeSubobjectReferencers is set, the subobjects of InInterestSet and their referencers are included as well.
 	 */
-	static void RecursiveRetrieveReferencers(const TArray<UObject*>& InInterestSet, TSet<FWeakObjectPtr>& OutReferencingObjects)
+	static void RecursiveRetrieveReferencers(const TArray<UObject*>& InInterestSet, TSet<FWeakObjectPtr>& OutReferencingObjects, bool bIncludeSubobjectReferencers)
 	{
+		TArray<UObject*> InterestSetWithSubobjects = InInterestSet;
+		if (bIncludeSubobjectReferencers)
+		{
+			for (const UObject* Object : InInterestSet)
+			{
+				GetObjectsWithOuter(Object, InterestSetWithSubobjects, EGetObjectsFlags::IncludeNestedObjects);
+			}
+		}
+
 		if (!CVarUseLegacyGetReferencersForDeletion.GetValueOnAnyThread())
 		{
 			// Use the fast reference collector to recursively find referencers until no more are found
 			TSet<UObject*> InterestSet;
-			InterestSet.Append(InInterestSet);
+			InterestSet.Append(InterestSetWithSubobjects);
 
 			// Continue until we're not adding any more referencers to the set
 			for (int32 LastCount = 0; LastCount != InterestSet.Num(); )
@@ -3566,7 +3667,7 @@ namespace ObjectTools
 		{
 			const int32 ExpectedArraySize = 100;
 			const int32 ExpectedReferencesPerObject = 5;
-			TArray<UObject*> InterestSetAdditions(InInterestSet, FMath::Max(0, ExpectedArraySize - InInterestSet.Num()));
+			TArray<UObject*> InterestSetAdditions(InterestSetWithSubobjects, FMath::Max(0, ExpectedArraySize - InterestSetWithSubobjects.Num()));
 
 			TMap<UObject*, int32> References;
 			TArray<UObject*> InterestSet;
@@ -3618,6 +3719,90 @@ namespace ObjectTools
 		}
 	}
 
+	/**
+	 * Nulls the references that objects outside of the deleted set hold to subobjects of the objects being deleted.
+	 * DeleteSingleObject refuses to delete an object while any of its subobjects is externally referenced, but the reference
+	 * replacement done on InObjectsToReplace only clears references to the objects themselves. Only the external referencers
+	 * are rewritten: references internal to the deleted objects and the undo buffer are left untouched.
+	 */
+	static void NullExternalReferencesToSubobjects(const TArray<TWeakObjectPtr<UObject>>& InObjectsToDelete, const TArray<UObject*>& InObjectsToReplace)
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(ObjectTools::NullExternalReferencesToSubobjects);
+
+		TArray<UObject*> Subobjects;
+		TArray<UObject*> ObjectSubobjects;
+		for (const TWeakObjectPtr<UObject>& ObjectToDelete : InObjectsToDelete)
+		{
+			if (const UObject* Object = ObjectToDelete.Get())
+			{
+				ObjectSubobjects.Reset();
+				GetObjectsWithOuter(Object, ObjectSubobjects, EGetObjectsFlags::IncludeNestedObjects);
+
+				// DeleteSingleObject refuses an object whose subobject has a garbage collection keep flag, and a rooted subobject keeps
+				// its outer alive, so the references of such an object are left untouched
+				const bool bCannotBeDeleted = Algo::AnyOf(ObjectSubobjects, [](const UObject* Subobject)
+				{
+					// ForceReplaceReferences would silently remove rooted subobjects from the root set
+					return Subobject->IsRooted() ||
+						Subobject->HasAnyFlags(GARBAGE_COLLECTION_KEEPFLAGS) ||
+						Subobject->HasAnyInternalFlags(EInternalObjectFlags_GarbageCollectionKeepFlags);
+				});
+				if (bCannotBeDeleted)
+				{
+					continue;
+				}
+
+				Subobjects.Append(ObjectSubobjects);
+			}
+		}
+
+		if (Subobjects.IsEmpty())
+		{
+			return;
+		}
+
+		TSet<UObject*> ObjectsToIgnore;
+		const auto AddObjectAndInners = [&ObjectsToIgnore](UObject* Object)
+		{
+			ObjectsToIgnore.Add(Object);
+			ForEachObjectWithOuter(Object, [&ObjectsToIgnore](UObject* InnerObject)
+			{
+				ObjectsToIgnore.Add(InnerObject);
+			});
+		};
+
+		for (UObject* ObjectToReplace : InObjectsToReplace)
+		{
+			AddObjectAndInners(ObjectToReplace);
+		}
+
+		// User defined structs are deleted but were moved out of the objects to replace
+		for (const TWeakObjectPtr<UObject>& ObjectToDelete : InObjectsToDelete)
+		{
+			if (UObject* Object = ObjectToDelete.Get(); Object && !ObjectsToIgnore.Contains(Object))
+			{
+				AddObjectAndInners(Object);
+			}
+		}
+
+		// Undo-only references are handled by DeleteSingleObject resetting the transaction buffer, which must not be rewritten
+		if (UTransactor* Transactor = GEditor ? ToRawPtr(GEditor->Trans) : nullptr)
+		{
+			ObjectsToIgnore.Add(Transactor);
+		}
+
+		const TArray<UObject*> ExternalReferencers = FReferencerFinder::GetAllReferencers(Subobjects, &ObjectsToIgnore, EReferencerFinderFlags::SkipWeakReferences);
+		if (ExternalReferencers.IsEmpty())
+		{
+			return;
+		}
+
+		TSet<UObject*> ObjectsToReplaceWithin(ExternalReferencers);
+		FForceReplaceInfo ReplaceInfo;
+		const bool bWarnAboutRootSet = false;
+		ForceReplaceReferences(nullptr, Subobjects, ObjectsToReplaceWithin, ReplaceInfo, bWarnAboutRootSet);
+	}
+
 	int32 ForceDeleteObjects(const TArray< UObject* >& InObjectsToDelete, bool ShowConfirmation)
 	{
 		int32 NumDeletedObjects = 0;
@@ -3634,29 +3819,61 @@ namespace ObjectTools
 			return 0;
 		}
 
+		const bool bNullSubobjectReferences = CVarForceDeleteNullsSubobjectReferences.GetValueOnGameThread();
+
+		// Nulling the references to the subobjects of a level that a world still uses would break that world
+		if (bNullSubobjectReferences && GEditor != nullptr)
+		{
+			// The editor world is allowed: it is unloaded by transitioning to a new map before the delete
+			TArray<UObject*> ObjectsToCheckForWorldsInUse = ShownObjectsToDelete;
+			ObjectsToCheckForWorldsInUse.Remove(GEditor->GetEditorWorldContext().World());
+			if (ContainsWorldInUse(ObjectsToCheckForWorldsInUse))
+			{
+				UE_LOGF(LogObjectTools, Warning, "ForceDeleteObjects: unable to delete a level while it is open in a world. Remove it from that world first.");
+				FMessageDialog::Open(
+					EAppMsgType::Ok,
+					NSLOCTEXT("UnrealEd", "DeleteFailedWorldInUse", "Unable to delete level while it is open"),
+					NSLOCTEXT("UnrealEd", "DeleteFailedWorldInUseTitle", "Unable to delete level")
+				);
+				return 0;
+			}
+		}
+
 		// Confirm that the delete was intentional
 		if (ShowConfirmation && !ShowDeleteConfirmationDialog(ShownObjectsToDelete))
 		{
 			return 0;
 		}
 
-		// Recursively find all references to objects being deleted
+		// Recursively find all references to objects being deleted, and to their subobjects when those references get nulled
 		TSet<FWeakObjectPtr> ReferencingObjects;
-		RecursiveRetrieveReferencers(InObjectsToDelete, ReferencingObjects);
+		const bool bIncludeSubobjectReferencers = bNullSubobjectReferences;
+		RecursiveRetrieveReferencers(InObjectsToDelete, ReferencingObjects, bIncludeSubobjectReferencers);
 
 		// Attempt to close all editors referencing any of the deleted objects
 		bool bClosedAllEditors = true;
-		for (const FWeakObjectPtr& ObjectPtr : ReferencingObjects)
+		UAssetEditorSubsystem* AssetEditorSubsystem = GEditor != nullptr ? GEditor->GetEditorSubsystem<UAssetEditorSubsystem>() : nullptr;
+		if (AssetEditorSubsystem != nullptr)
 		{
-			UObject* Object = ObjectPtr.Get();
-			if (Object != nullptr && Object->IsAsset())
+			for (const FWeakObjectPtr& ObjectPtr : ReferencingObjects)
 			{
-				TArray<IAssetEditorInstance*> ObjectEditors = GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->FindEditorsForAssetAndSubObjects(Object);
-				for (IAssetEditorInstance* ObjectEditorInstance : ObjectEditors)
+				UObject* Object = ObjectPtr.Get();
+				if (Object != nullptr && Object->IsAsset())
 				{
-					if (!ObjectEditorInstance->CloseWindow(EAssetEditorCloseReason::AssetForceDeleted))
+					TArray<IAssetEditorInstance*> ObjectEditors = AssetEditorSubsystem->FindEditorsForAssetAndSubObjects(Object);
+					for (IAssetEditorInstance* ObjectEditorInstance : ObjectEditors)
 					{
-						bClosedAllEditors = false;
+						// Closing an editor also destroys the ones sharing its host, so an editor listed for
+						// this object may already have been brought down by an earlier one.
+						if (!AssetEditorSubsystem->GetAllOpenEditors().Contains(ObjectEditorInstance))
+						{
+							continue;
+						}
+
+						if (!ObjectEditorInstance->CloseWindow(EAssetEditorCloseReason::AssetForceDeleted))
+						{
+							bClosedAllEditors = false;
+						}
 					}
 				}
 			}
@@ -3701,14 +3918,20 @@ namespace ObjectTools
 		bool bMakeWritable = false;
 		bool bSilent = false;
 
-		// Clear audio components to allow previewed sounds to be consolidated
-		GEditor->ClearPreviewComponents();
+		if (GEditor != nullptr)
+		{
+			// Clear audio components to allow previewed sounds to be consolidated
+			GEditor->ClearPreviewComponents();
+		}
 
 		for ( TArray<UObject*>::TConstIterator ObjectItr(ShownObjectsToDelete); ObjectItr; ++ObjectItr )
 		{
 			UObject* CurrentObject = *ObjectItr;
 
-			GEditor->GetSelectedObjects()->Deselect( CurrentObject );
+			if (GEditor != nullptr)
+			{
+				GEditor->GetSelectedObjects()->Deselect(CurrentObject);
+			}
 
 			// Early exclusion for assets contained in read-only packages if the user chooses not to write enable them
 			if (!MakeReadOnlyPackageWritable(CurrentObject, bMakeWritable, bSilent))
@@ -3798,7 +4021,7 @@ namespace ObjectTools
 				if (IsValid(CurComponent))
 				{
 					// Deselect if active
-					USelection* SelectedComponents = GEditor->GetSelectedComponents();
+					USelection* SelectedComponents = GEditor ? GEditor->GetSelectedComponents() : nullptr;
 					if (SelectedComponents && CurComponent->IsSelected())
 					{
 						SelectedComponents->Deselect(CurComponent);
@@ -3819,7 +4042,8 @@ namespace ObjectTools
 		// Destroy all Actor instances
 		if ( ActorsToDelete.Num() > 0 )
 		{
-			ULayersSubsystem* Layers = GEditor->GetEditorSubsystem<ULayersSubsystem>();
+			// @todo subsystem  - without a Layer subsystem here, our content may not end up as expected?
+			ULayersSubsystem* Layers = GEditor ? GEditor->GetEditorSubsystem<ULayersSubsystem>() : nullptr;
 			for ( TArray<AActor*>::TConstIterator ActorItr( ActorsToDelete ); ActorItr; ++ActorItr )
 			{
 				AActor* CurActor = *ActorItr;
@@ -3827,17 +4051,23 @@ namespace ObjectTools
 				// Skip if already pending GC
 				if ( IsValid(CurActor) )
 				{
-					// Deselect if active
-					USelection* SelectedActors = GEditor->GetSelectedActors();
-					if ( SelectedActors && CurActor->IsSelected() )
+					if (GEditor != nullptr)
 					{
-						SelectedActors->Deselect( CurActor );
+						// Deselect if active
+						USelection* SelectedActors = GEditor->GetSelectedActors();
+						if (SelectedActors && CurActor->IsSelected())
+						{
+							SelectedActors->Deselect(CurActor);
 
-						bSelectionChanged = true;
+							bSelectionChanged = true;
+						}
 					}
 
+					if (Layers != nullptr)
+					{
+						Layers->DisassociateActorFromLayers(CurActor);
+					}
 					// Destroy the Actor instance. This is similar to edactDeleteSelected(), but we don't request user confirmation here.
-					Layers->DisassociateActorFromLayers( CurActor );
 					if( CurActor->GetWorld() )
 					{
 						CurActor->GetWorld()->EditorDestroyActor( CurActor, false );
@@ -3856,10 +4086,10 @@ namespace ObjectTools
 			}
 		}
 
-		GEditor->NoteSelectionChange();
-
-
+		if (GEditor != nullptr)
 		{
+			GEditor->NoteSelectionChange();
+
 			// If the current editor world is in this list, transition to a new map and reload the world to finish the delete
 			ReloadEditorWorldForReferenceReplacementIfNecessary(ObjectsToDelete);
 		}
@@ -3955,6 +4185,11 @@ namespace ObjectTools
 				{
 					FForceReplaceInfo ReplaceInfo;
 					ForceReplaceReferences(nullptr, ObjectsToReplace, ReplaceInfo, false);
+				}
+
+				if (bNullSubobjectReferences)
+				{
+					NullExternalReferencesToSubobjects(ObjectsToDelete, ObjectsToReplace);
 				}
 			}
 

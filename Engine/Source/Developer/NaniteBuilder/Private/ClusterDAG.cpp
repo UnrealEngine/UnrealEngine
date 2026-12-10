@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "ClusterDAG.h"
 #include "Async/Async.h"
@@ -531,6 +532,7 @@ static void ClusterizeCurves(
 void FClusterDAG::AddCurves(
 	const FConstMeshBuildVertexView& Verts,
 	TArrayView< const FCurveIndex > CurveIndexes,
+	TArrayView< const uint32 > CurveSkinningIndexes,
 	TArrayView< const int32 > MaterialIndexes,
 	const FBounds3f& VertexBounds,
 	const FVertexFormat& VertexFormat )
@@ -568,6 +570,7 @@ void FClusterDAG::AddCurves(
 			Clusters[ ClusterIndex ] = FCluster(
 				Verts,
 				CurveIndexes,
+				CurveSkinningIndexes,
 				MaterialIndexes,
 				VertexFormat,
 				ClusteredCurveRanges[Index].Begin, ClusteredCurveRanges[Index].End,
@@ -881,7 +884,7 @@ void FClusterDAG::GroupCurveClusters(TArrayView<const FClusterRef> LevelClusters
 	}
 }
 
-void FClusterDAG::GroupVoxelClusters( TArrayView< const FClusterRef > LevelClusters )
+void FClusterDAG::GroupVoxelClusters( TArrayView< FClusterRef > LevelClusters )
 {
 	if( LevelClusters.IsEmpty() )
 		return;

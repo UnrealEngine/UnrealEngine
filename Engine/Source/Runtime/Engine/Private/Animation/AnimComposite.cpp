@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 	AnimComposite.cpp: Composite classes that contains sequence for each section
@@ -9,6 +10,7 @@
 #include "Animation/AnimationPoseData.h"
 #include "EngineLogs.h"
 #include "Animation/AnimationSettings.h"
+#include "AnimationRuntime.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(AnimComposite)
 
@@ -100,7 +102,46 @@ bool UAnimComposite::HasRootMotion() const
 
 FTransform UAnimComposite::ExtractRootMotion(const FAnimExtractContext& ExtractionContext) const
 {
-	return ExtractRootMotionFromRange(ExtractionContext.CurrentTime, static_cast<double>(ExtractionContext.DeltaTimeRecord.Delta), ExtractionContext);
+	// DeltaTimeRecord.Delta is a delta from CurrentTime, as in UAnimSequence::ExtractRootMotion. Advance by it and wrap
+	// at the ends when looping, so that each extracted range stays within the track.
+	FRootMotionMovementParams RootMotionParams;
+
+	const float PlayLength = GetPlayLength();
+	const float DeltaTime = ExtractionContext.DeltaTimeRecord.Delta;
+
+	if (!FMath::IsFinite(ExtractionContext.CurrentTime) || !FMath::IsFinite(DeltaTime))
+	{
+		return RootMotionParams.GetRootMotionTransform();
+	}
+	if (PlayLength <= UE_SMALL_NUMBER || DeltaTime == 0.0f)
+	{
+		return RootMotionParams.GetRootMotionTransform();
+	}
+
+	const bool bPlayingBackwards = (DeltaTime < 0.f);
+	float PreviousPosition = ExtractionContext.bLooping ? FMath::Wrap(static_cast<float>(ExtractionContext.CurrentTime), 0.f, PlayLength) : ExtractionContext.CurrentTime;
+	float CurrentPosition = PreviousPosition;
+	float DesiredDeltaMove = DeltaTime;
+
+	do
+	{
+		// Disable looping here. Advance to the desired position, or to the start or end of the composite.
+		const ETypeAdvanceAnim AdvanceType = FAnimationRuntime::AdvanceTime(false, DesiredDeltaMove, CurrentPosition, PlayLength);
+
+		ExtractRootMotionFromTrack(AnimationTrack, PreviousPosition, CurrentPosition, ExtractionContext, RootMotionParams);
+
+		// If we hit the end of the composite and we can loop, continue from the other end
+		if ((AdvanceType != ETAA_Finished) || !ExtractionContext.bLooping)
+		{
+			break;
+		}
+
+		DesiredDeltaMove -= (CurrentPosition - PreviousPosition);
+		PreviousPosition = bPlayingBackwards ? PlayLength : 0.f;
+		CurrentPosition = PreviousPosition;
+	} while (DesiredDeltaMove != 0.0f);
+
+	return RootMotionParams.GetRootMotionTransform();
 }
 
 FTransform UAnimComposite::ExtractRootMotionFromRange(double StartTime, double EndTime, const FAnimExtractContext& ExtractionContext) const

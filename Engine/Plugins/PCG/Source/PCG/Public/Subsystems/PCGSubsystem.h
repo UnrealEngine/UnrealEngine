@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -223,6 +224,12 @@ public:
 	/** Marks execution sources dirty; on next tick they are refreshed via RefreshAllRuntimeGenExecutionSources with the union of all reasons queued since last tick.
 	 *  Defer variant for events that may fire many times in quick succession (e.g. viewport resize). */
 	PCG_API void DirtyRuntimeGenExecutionSources(EPCGChangeType ChangeType = EPCGChangeType::None, ERuntimeGenRefreshReason Reason = ERuntimeGenRefreshReason::UserRequested);
+
+	/** Pause the runtime gen scheduler, preventing new generation and ticking only to allow cleanup. Returns true if the pause was successful. */
+	PCG_API bool PauseRuntimeGeneration();
+
+	/** Release a pause request taken by a successful PauseRuntimeGeneration(). Runtime generation resumes after the final request is released. */
+	PCG_API void ResumeRuntimeGeneration();
 
 #if WITH_EDITOR
 	/** Refresh all components selected by the filter (runtime generated or otherwise). */

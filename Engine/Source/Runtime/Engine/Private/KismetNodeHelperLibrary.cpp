@@ -1,8 +1,14 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Kismet/KismetNodeHelperLibrary.h"
 #include "Misc/RuntimeErrors.h"
 #include "UObject/Class.h"
+
+#if WITH_EDITOR
+#include "Cooker/CookRand.h"
+#include "Math/RandomStream.h"
+#endif
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(KismetNodeHelperLibrary)
 
@@ -89,6 +95,12 @@ int32 UKismetNodeHelperLibrary::GetRandomUnmarkedBit(int32 Data, int32 StartIdx,
 	{
 		if (HasUnmarkedBit(Data, NumBits))
 		{
+#if WITH_EDITOR
+			const FRandomStream* CookStream = UE::Cook::GetThreadScopeRandomStream();
+			auto RandBitIndex = [CookStream, NumBits]() { return CookStream ? CookStream->RandRange(0, NumBits - 1) : FMath::RandRange(0, NumBits - 1); };
+#else
+			auto RandBitIndex = [NumBits]() { return FMath::RandRange(0, NumBits - 1); };
+#endif
 			int32 Idx;
 			if (StartIdx >= 0 && StartIdx < NumBits)
 			{
@@ -96,7 +108,7 @@ int32 UKismetNodeHelperLibrary::GetRandomUnmarkedBit(int32 Data, int32 StartIdx,
 			}
 			else
 			{
-				Idx = FMath::RandRange(0, NumBits-1);
+				Idx = RandBitIndex();
 			}
 
 			do 
@@ -107,7 +119,7 @@ int32 UKismetNodeHelperLibrary::GetRandomUnmarkedBit(int32 Data, int32 StartIdx,
 					return Idx;
 				}
 
-				Idx = FMath::RandRange(0, NumBits-1);
+				Idx = RandBitIndex();
 			}
 			while (1);
 		}

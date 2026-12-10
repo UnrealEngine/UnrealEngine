@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -16,6 +17,7 @@
 #include "MotionTrailTool.generated.h"
 
 class UInteractiveGizmoManager;
+class UInteractiveToolManager;
 class UTransformProxy;
 enum class EToolShutdownType : uint8;
 struct FKey;
@@ -178,8 +180,19 @@ public:
 
 	FTransform GizmoTransform = FTransform::Identity;
 	
-	UE::SequencerAnimTools::FTrailHierarchy* GetHierarchyForSequencer(ISequencer* Sequencer) const { return SequencerHierarchies[Sequencer]; }
+	/** @return the trail hierarchy for a level editor Sequencer, or nullptr when the tool has none for it. */
+	UE::SequencerAnimTools::FTrailHierarchy* GetHierarchyForSequencer(ISequencer* Sequencer) const
+	{
+		UE::SequencerAnimTools::FTrailHierarchy* const* Hierarchy = SequencerHierarchies.Find(Sequencer);
+		return Hierarchy ? *Hierarchy : nullptr;
+	}
 	const TArray<TSharedPtr<UE::SequencerAnimTools::FTrailHierarchy>>& GetHierarchies() const { return TrailHierarchies; }
+
+	/** @return the motion trail tool running in the level editor, or nullptr when trails are off. */
+	static UMotionTrailTool* GetActiveTool();
+
+	/** @return the level editor's interactive tool manager, or nullptr when there is no level editor. */
+	static UInteractiveToolManager* GetLevelEditorToolManager();
 
 	SEQUENCERANIMTOOLS_API void AddTrailHierarchy(TSharedPtr<UE::SequencerAnimTools::FTrailHierarchy> InHierarchy);
 

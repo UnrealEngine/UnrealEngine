@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "PoseSearch/AnimNode_MotionMatching.h"
 #include "Animation/AnimInertializationSyncScope.h"
@@ -35,12 +36,6 @@ namespace UE::Private
 		PoseSearchOnly = 2
 	};
 } // namespace UE::Private
-
-static bool GVarAnimNodeMotionMatchingDrawQuery = false;
-static FAutoConsoleVariableRef CVarAnimNodeMotionMatchingDrawQuery(TEXT("a.AnimNode.MotionMatching.DebugDrawQuery"), GVarAnimNodeMotionMatchingDrawQuery, TEXT("Draw input query"));
-
-static bool GVarAnimNodeMotionMatchingDrawCurResult = false;
-static FAutoConsoleVariableRef CVarAnimNodeMotionMatchingDrawCurResult(TEXT("a.AnimNode.MotionMatching.DebugDrawCurResult"), GVarAnimNodeMotionMatchingDrawCurResult, TEXT("Draw current result"));
 
 static bool GVarAnimNodeMotionMatchingDrawInfo = false;
 static FAutoConsoleVariableRef CVarAnimNodeMotionMatchingDrawInfo(TEXT("a.AnimNode.MotionMatching.DebugDrawInfo"), GVarAnimNodeMotionMatchingDrawInfo, TEXT("Draw info like current databases and asset"));
@@ -159,8 +154,10 @@ void FAnimNode_MotionMatching::UpdateAssetPlayer(const FAnimationUpdateContext& 
 		const UObject* AnimContext = Context.AnimInstanceProxy->GetAnimInstanceObject();
 		check(AnimContext);
 		// MotionMatchInteraction synchronizes and integrates MotionMatchingState.SearchResult internally, so there's no need to update it with the blendstack information
+		PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
 		UPoseSearchInteractionLibrary::MotionMatchInteraction(MotionMatchingState.SearchResult, Availabilities,
 			AnimContext, FName(), PoseHistory, bValidateResultAgainstAvailabilities, bKeepInteractionAlive, BlendTime, Context.GetDeltaTime());
+		PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 
 		// performing the regular single character motion matching search in case there's no MM interaction
 		if (!MotionMatchingState.SearchResult.bIsInteraction)
@@ -209,7 +206,9 @@ void FAnimNode_MotionMatching::UpdateAssetPlayer(const FAnimationUpdateContext& 
 				FSearchResults_Single SearchResults;
 				FPoseSearchContinuingProperties ContinuingProperties;
 				ContinuingProperties.InitFrom(MotionMatchingState.SearchResult, NextUpdateInterruptMode);
+				PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
 				UPoseSearchLibrary::MotionMatch(SearchContext, AssetsToSearch, ContinuingProperties, SearchResults);
+				PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 				SearchResult = SearchResults.GetBestResult();
 			}
 			else
@@ -230,7 +229,12 @@ void FAnimNode_MotionMatching::UpdateAssetPlayer(const FAnimationUpdateContext& 
 #endif // UE_POSE_SEARCH_TRACE_ENABLED
 			}
 
-			const float WantedPlayRate = CalculateWantedPlayRate(SearchResult, SearchContext, PoseSearchPlayRate, PoseHistory ? PoseHistory->GetTrajectorySpeedMultiplier() : 1.f, EventToSearch);
+			// Without a search there's no query to estimate the speed ratio from, so the previously calculated play rate is kept
+			float WantedPlayRate = MotionMatchingState.SearchResult.WantedPlayRate;
+			if (bSearch)
+			{
+				WantedPlayRate = CalculateWantedPlayRate(SearchResult, SearchContext, PoseSearchPlayRate, PoseHistory ? PoseHistory->GetTrajectorySpeedMultiplier() : 1.f, EventToSearch);
+			}
 			MotionMatchingState.SearchResult.InitFrom(SearchResult, WantedPlayRate);
 
 			if (const FPoseIndicesHistory* PoseIndicesHistory = PoseHistory->GetPoseIndicesHistory())

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "MuCOE/MutableMeshPreviewUtils.h"
 
@@ -12,6 +13,7 @@
 #include "MuR/Skeleton.h"
 #include "MuR/Mesh.h"
 #include "MuR/OpMeshFormat.h"
+#include "MuR/SkeletalMeshConversionUtils.h"
 #include "Engine/SkeletalMesh.h"
 #include "MuCO/CustomizableObject.h"
 #include "UObject/Package.h"
@@ -51,7 +53,7 @@ namespace MutableMeshPreviewUtils
 
 				// Contingency to avoid mismatches between the ideal semantic indices on the provided mutable mesh against the
 				// ones that should be .
-				int TextureSemanticIndices[UE::Mutable::Private::MeshBufferUtils::MaxTexCordChannelCount] = {-1,-1,-1,-1};
+				int TextureSemanticIndices[MAX_TEXCOORDS] = {-1,-1,-1,-1};
 				
 				// Vertex buffers
 				const int32 MutableMeshBuffersCount = OriginVertexBuffers.GetBufferCount();
@@ -383,27 +385,25 @@ namespace MutableMeshPreviewUtils
 			// Find how many bones the BoneMap could have
 			const int32 NumBonesInBoneMap = !InMutableMesh->GetBoneMap().IsEmpty() ? InMutableMesh->GetBoneMap().Num() : InMutableMesh->GetBonePoseCount();
 			
-			// Fill the BoneMap with zeros
-			TArray<FName> BoneMap;
-			BoneMap.Init(FName("Root"), FMath::Max(NumBonesInBoneMap, 1));
+			// Fill the BoneMap with the root bone
+			TArray<FBoneIndexType> BoneMap;
+			BoneMap.Init(0, FMath::Max(NumBonesInBoneMap, 1));
 
 			FSkeletalMeshLODRenderData& LODResource = OutSkeletalMesh->GetResourceForRendering()->LODRenderData[0];
-			
+
 			// Load buffer data found on the mutable model onto the out skeletal mesh
 			// It includes vertex and index buffers
-			const bool bWasSetupSuccessful = UnrealConversionUtils::SetupRenderSections(
+			const bool bWasSetupSuccessful = UE::Mutable::Private::SkeletalMeshConversionUtils::SetupRenderSections(
 				LODResource,
 				InMutableMesh,
-				OutSkeletalMesh->GetRefSkeleton(),
-				BoneMap,
-				0);
+				BoneMap);
 
 			if (!bWasSetupSuccessful)
 			{
 				return false;
 			}
 			
-			UnrealConversionUtils::CopyMutableVertexBuffers(
+			UE::Mutable::Private::SkeletalMeshConversionUtils::CopyMutableVertexBuffers(
 				LODResource,
 				InMutableMesh,
 				false); 
@@ -434,7 +434,7 @@ namespace MutableMeshPreviewUtils
 
 			// Copy index buffers or fail to generate the mesh
 			bool bMarkRenderStateDirty = false;
-			if (!UnrealConversionUtils::CopyMutableIndexBuffers(LODResource, InMutableMesh, bMarkRenderStateDirty))
+			if (!UE::Mutable::Private::SkeletalMeshConversionUtils::CopyMutableIndexBuffers(LODResource, InMutableMesh, bMarkRenderStateDirty))
 			{
 				return false;
 			}

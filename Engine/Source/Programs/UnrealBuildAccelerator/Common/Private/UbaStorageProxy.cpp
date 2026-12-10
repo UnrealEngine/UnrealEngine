@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "UbaStorageProxy.h"
 #include "UbaConfig.h"
@@ -7,6 +8,7 @@
 #include "UbaNetworkMessage.h"
 #include "UbaNetworkServer.h"
 #include "UbaStorageClient.h"
+#include "UbaStorageUtils.h"
 
 namespace uba
 {
@@ -15,17 +17,20 @@ namespace uba
 		SegmentMessage(StorageProxy& p, FileEntry& f, u8* readBuffer, u32 fi)
 		:	proxy(p)
 		,	file(f)
-		,	message(p.m_client, ServiceId, StorageMessageType_FetchSegment, writer)
 		,	reader(readBuffer, 0, SendMaxSize)
 		,	fetchIndex(fi)
 		{
-			writer.WriteU16(file.fetchId);
-			writer.WriteU32(fetchIndex + 1);
+			// Receive-only; the fetch requests go upstream as FetchSegments batches that reserve this message's id
+			message.InitReceive(p.m_client, reader, [](bool error, void* userData)
+				{
+					auto mif = (SegmentMessage*)userData;
+					mif->error = error;
+					mif->proxy.m_server.AddWork([mif](const WorkContext&) { mif->proxy.HandleFetchSegmentReceived(*mif); }, 1, TC("ProxyWaitMsg"), ColorWork);
+				}, this);
 		}
 
 		StorageProxy& proxy;
 		FileEntry& file;
-		StackBinaryWriter<16> writer;
 		NetworkMessage message;
 		BinaryReader reader;
 		struct DeferredResponse { u32 clientId; u16 fetchId; MessageInfo info; };
@@ -42,6 +47,7 @@ namespace uba
 			return;
 		const ConfigTable& table = *tablePtr;
 		table.GetValueAsBool(useLocalStorage, TC("UseLocalStorage"));
+		table.GetValueAsU32(fetchSegmentsBatchCount, TC("FetchSegmentsBatchCount"));
 	}
 
 	StorageProxy::StorageProxy(const StorageProxyCreateInfo& info)
@@ -53,6 +59,7 @@ namespace uba
 	,	m_name(info.name)
 	{
 		m_useLocalStorage = info.useLocalStorage;
+		m_fetchSegmentsBatchCount = info.fetchSegmentsBatchCount;
 
 		m_server.RegisterOnClientDisconnected(0, [this](const Guid& clientUid, u32 clientId)
 			{
@@ -136,6 +143,8 @@ namespace uba
 			return HandleFetchBegin(connectionInfo, workContext, messageInfo, reader, writer);
 		case StorageMessageType_FetchSegment:
 			return HandleFetchSegment(connectionInfo, workContext, messageInfo, reader, writer);
+		case StorageMessageType_FetchSegments:
+			return HandleFetchSegments(connectionInfo, messageInfo, reader, writer);
 		case StorageMessageType_FetchEnd:
 			return true;
 		default:
@@ -198,21 +207,25 @@ namespace uba
 		u32 clientId = connectionInfo.GetId();
 
 		SCOPED_FUTEX(file.lock, fileLock);
+
+		// Error state must be read inside lock since HandleFetchBeginReceived resets it after a failed fetch begin
+		auto sendResponse = [&]()
+			{
+				bool error = file.error;
+				bool serverFailed = file.serverFailed;
+				fileLock.Leave();
+				return SendFetchBeginResponse(clientId, file, writer, error, serverFailed);
+			};
+
 		if (file.memory || file.error)
-		{
-			fileLock.Leave();
-			return SendFetchBeginResponse(clientId, file, writer);
-		}
+			return sendResponse();
 
 		UBA_ASSERT(!file.memory);
 		if (!GetFileFromLocalStorage(clientId, casKey, file, fileLock))
 			return false;
 
 		if (file.memory || file.error)
-		{
-			fileLock.Leave();
-			return SendFetchBeginResponse(clientId, file, writer);
-		}
+			return sendResponse();
 
 		if (file.beginMessage == nullptr)
 		{
@@ -238,7 +251,7 @@ namespace uba
 					m->proxy.m_server.AddWork([m, error](const WorkContext&) { m->proxy.HandleFetchBeginReceived(*m, error); }, 1, TC("ProxyFetchBegin"), ColorWork);
 				}, file.beginMessage);
 
-			if (!res)
+			if (!res) // Done func is still called and HandleFetchBeginReceived cleans up begin message. It can't touch it until we leave file lock
 				return false;
 		}
 
@@ -253,6 +266,7 @@ namespace uba
 	{
 		auto& file = m.file;
 		u8* memory = nullptr;
+		bool serverFailed = false;
 		StringView hint(m.hint);
 
 		auto sendResponses = MakeGuard([&]()
@@ -265,6 +279,9 @@ namespace uba
 				if (!f)
 					return;
 				file.error = error;
+				file.serverFailed = serverFailed;
+				if (error)
+					m_client.TrackWorkEnd(file.trackId);
 				fileLock.Leave();
 
 				StackBinaryWriter<SendMaxSize> writer;
@@ -272,21 +289,35 @@ namespace uba
 				for (auto& deferredResponse : f->deferredResponses)
 				{
 					writer.Reset();
-					SendFetchBeginResponse(deferredResponse.clientId, file, writer, isFirst);
-					m_server.SendResponse(deferredResponse.info, writer.GetData(), u32(writer.GetPosition()));
+					if (SendFetchBeginResponse(deferredResponse.clientId, file, writer, error, serverFailed, isFirst))
+						m_server.SendResponse(deferredResponse.info, writer.GetData(), u32(writer.GetPosition()));
+					else // Same as returning false from HandleFetchBegin. An empty response would be read as a fetch id by the client
+						m_server.DisconnectClient(deferredResponse.clientId, TC("Proxy failed to fetch file from server"));
 					isFirst = false;
 				}
 				delete f;
+
+				// Don't let a failed fetch begin poison the entry. Clients fetching directly from server would retry
+				// on every request so let the next request go upstream again (no new begin can start while error is set)
+				if (error && !memory && !file.disallowed)
+				{
+					fileLock.Enter();
+					file.error = false;
+					file.serverFailed = false;
+				}
 			});
 
 
-		if (error || !m.message.ProcessAsyncResults(m.reader))
+		if (!error && !m.message.ProcessAsyncResults(m.reader))
+			error = true; // Must be flagged as error, otherwise waiting clients get a response for a file with no data
+		if (error)
 			return;
 
 		u16 fetchId = m.reader.ReadU16();
 		if (fetchId == 0)
 		{
 			error = true;
+			serverFailed = true;
 			m_logger.Error(TC("FetchBegin failed for cas file %s (%s)."), CasKeyString(file.casKey).str, hint.data);
 			return;
 		}
@@ -339,23 +370,31 @@ namespace uba
 		m_server.AddWork([f = &file, segmentCount, this](const WorkContext&)
 			{
 				SCOPED_WRITE_LOCK(m_largeFileLock, lock);
-				//TrackWorkScope tws(m_client, TC("SEGMENTS"));
 				auto& file = *f;
-				for (u32 i=0; i!=segmentCount; ++i)
+				// SendBatch round-robins connections per call and responses come back on the connection each
+				// batch arrived on. SendBatch completes every response message on failure, so
+				// HandleFetchSegmentReceived runs (with error) for each segment either way - no leaked
+				// messages, no special error path
+				NetworkMessage* responseMessages[256];
+				u32 batchSize = m_fetchSegmentsBatchCount;
+				if (!batchSize) // auto: two batches per upstream connection, same reasoning as SendBatchMessages
 				{
-					auto mif = file.segmentMessages[i];
-
-					bool res = mif->message.SendAsync(mif->reader, [](bool error, void* userData)
-						{
-							auto mif = (SegmentMessage*)userData;
-							mif->error = error;
-							mif->proxy.m_server.AddWork([mif](const WorkContext&) { mif->proxy.HandleFetchSegmentReceived(*mif); }, 1, TC("ProxyWaitMsg"), ColorWork);
-						}, mif);
-					if (!res)
-					{
-						// TODO: Don't leak mif
-						mif->error = true;
-					}
+					u32 batchesWanted = Max(1u, m_client.GetConnectionCount()) * 2;
+					batchSize = (segmentCount + batchesWanted - 1) / batchesWanted;
+				}
+				batchSize = Min(Max(1u, batchSize), u32(sizeof_array(responseMessages)));
+				u32 index = 0;
+				while (index != segmentCount)
+				{
+					u32 batchCount = Min(segmentCount - index, batchSize);
+					for (u32 i=0; i!=batchCount; ++i)
+						responseMessages[i] = &file.segmentMessages[index + i]->message;
+					StackBinaryWriter<1024> writer;
+					NetworkMessage batchMessage(m_client, ServiceId, StorageMessageType_FetchSegments, writer);
+					writer.WriteU16(file.fetchId);
+					writer.WriteU32(index + 1); // segment count is implicit; the rest of the message is the response ids
+					batchMessage.SendBatch(responseMessages, batchCount);
+					index += batchCount;
 				}
 			}, 1, TC("ProxySpawnMsg"), ColorWork);
 	}
@@ -398,6 +437,66 @@ namespace uba
 			segmentSize = file.size - offset;
 		writer.WriteBytes(file.memory + offset, segmentSize);
 		return UpdateFetch(fetch.clientId, fetchId, segmentSize);
+	}
+
+	bool StorageProxy::HandleFetchSegments(const ConnectionInfo& connectionInfo, MessageInfo& messageInfo, BinaryReader& reader, BinaryWriter& writer)
+	{
+		// Batched HandleFetchSegment. The first segment rides the batch message's own response; the payload
+		// holds the reserved response ids for the rest. Segments already in memory are answered immediately;
+		// segments still in flight from the server defer exactly like single fetches and are answered in
+		// HandleFetchSegmentReceived
+		u16 fetchId = reader.ReadU16();
+		u32 firstIndex = reader.ReadU32() - 1;
+		u32 count = 1 + u32(reader.GetLeft() / sizeof(u16));
+
+		SCOPED_READ_LOCK(m_activeFetchesLock, activeLock);
+		auto findIt = m_activeFetches.find(fetchId);
+		UBA_ASSERT(findIt != m_activeFetches.end());
+		ActiveFetch& fetch = findIt->second;
+		u32 clientId = fetch.clientId;
+		activeLock.Leave();
+
+		FileEntry& file = *fetch.file;
+		u32 connectionId = messageInfo.connectionId; // messageInfo is zeroed if the first segment defers; later segments must not read from it
+		u16 firstMessageId = messageInfo.messageId;
+		u8 messageType = messageInfo.type;
+		for (u32 i=0; i!=count; ++i)
+		{
+			u16 segmentMessageId = i ? reader.ReadU16() : firstMessageId;
+			u32 fetchIndex = firstIndex + i;
+			MessageInfo segmentInfo { connectionId, segmentMessageId, messageType };
+
+			SCOPED_FUTEX(file.lock, fileLock);
+			if (file.error)
+				return false;
+
+			if (!file.available)
+			{
+				if (auto mif = file.segmentMessages[fetchIndex])
+				{
+					UBA_ASSERT(clientId == connectionInfo.GetId());
+					mif->deferredResponses.push_back({clientId, fetchId, segmentInfo});
+					if (i == 0)
+						messageInfo = {}; // response comes from HandleFetchSegmentReceived instead
+					continue;
+				}
+			}
+			fileLock.Leave();
+
+			u64 headerSize = sizeof(u16) + Get7BitEncodedCount(file.size) + sizeof(u8);
+			u64 firstFetchSize = m_client.GetMessageMaxSize() - m_client.GetMessageReceiveHeaderSize() - headerSize;
+			u64 segmentSize = m_client.GetMessageMaxSize() - 5; // This is server response size - header.. TODO: Should be taken from server
+			u64 offset = firstFetchSize + segmentSize * fetchIndex;
+			if (offset + segmentSize > file.size)
+				segmentSize = file.size - offset;
+			if (!UpdateFetch(clientId, fetchId, segmentSize))
+				return false;
+			if (i == 0)
+				writer.WriteBytes(file.memory + offset, segmentSize); // rides the batch message's own response
+			else
+				m_server.SendResponse(connectionInfo, segmentMessageId, file.memory + offset, u32(segmentSize));
+		}
+		return true;
 	}
 
 	void StorageProxy::HandleFetchSegmentReceived(SegmentMessage& mif)
@@ -489,20 +588,23 @@ namespace uba
 		return true;
 	}
 
-	bool StorageProxy::SendFetchBeginResponse(u32 clientId, FileEntry& file, BinaryWriter& writer, bool writeData)
+	bool StorageProxy::SendFetchBeginResponse(u32 clientId, FileEntry& file, BinaryWriter& writer, bool error, bool serverFailed, bool writeData)
 	{
-		if (file.error)
+		if (error)
 		{
 			if (file.disallowed)
 			{
 				writer.WriteU16(FetchCasIdDisallowed);
 				return true;
 			}
-			else
+			// Server could not provide the file. Respond like server does. Returning false would disconnect client from
+			// proxy and it would then get this proxy again from the server and end up in a reconnect loop
+			if (serverFailed)
 			{
 				writer.WriteU16(0);
-				return false;
+				return true;
 			}
+			return false; // Proxy lost upstream connection. Client disconnects from proxy and retries
 		}
 		u16 fetchId = FetchCasIdDone;
 

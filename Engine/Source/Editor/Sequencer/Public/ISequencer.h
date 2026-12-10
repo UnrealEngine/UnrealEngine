@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -7,6 +8,7 @@
 #include "Containers/ArrayView.h"
 #include "Containers/UnrealString.h"
 #include "CoreMinimal.h"
+#include "Curves/KeyHandle.h"
 #include "Delegates/Delegate.h"
 #include "ViewRangeInterpolation.h"
 #include "Evaluation/MovieSceneSequenceTransform.h"
@@ -19,9 +21,11 @@
 #include "KeyParams.h"
 #include "KeyPropertyParams.h"
 #include "Math/Range.h"
+#include "Misc/CoreMiscDefines.h"
 #include "Misc/FrameRate.h"
 #include "Misc/Guid.h"
 #include "Misc/QualifiedFrameTime.h"
+#include "MovieSceneFwd.h"
 #include "MovieSceneBinding.h"
 #include "MovieSceneSequenceID.h"
 #include "Templates/SharedPointer.h"
@@ -49,6 +53,7 @@ class ISidebarDrawerContent;
 class ISequencerDecorationEditor;
 class ISequencerTrackEditor;
 class SWidget;
+struct FMovieSceneChannel;
 struct FMovieSceneChannelHandle;
 class UActorFactory;
 class UCameraComponent;
@@ -489,6 +494,17 @@ public:
 	/** Set the global time directly, without performing any auto-scroll, snapping or other adjustments to the supplied time  */
 	virtual void SetGlobalTime(FFrameTime Time, bool bEvaluate = true) = 0;
 
+	/**
+	 * Move the global time to NewTime and evaluate immediately using InStatus, without changing Sequencer's playback status.
+	 * Evaluates the range swept from the previous time, or only NewTime when bHasJumped is true. Lets callers drive
+	 * time-dependent tracks (e.g. audio) as though playing, without the viewport and frame-rate side effects of starting playback.
+	 * A playback status change made during the evaluation (e.g. by an event) is kept; otherwise the previous status is restored.
+	 * GetPlaybackStatus returns InStatus for the duration of the evaluation, including to OnGlobalTimeChanged listeners.
+	 * Intended for a Sequencer that is not itself playing. While Playing, the time controller reclaims the position on the
+	 * next tick, as with SetGlobalTime.
+	 */
+	virtual void EvaluateGlobalTime(FFrameTime NewTime, EMovieScenePlayerStatus::Type InStatus, bool bHasJumped) = 0;
+
 	/** Get the last evaluated time, which may be different form the current local time*/
 	virtual FFrameTime GetLastEvaluatedLocalTime() const = 0;
 
@@ -663,6 +679,10 @@ public:
 
 	/** Refresh the sequencer tree view */
 	virtual void RefreshTree() = 0;
+
+	/** Sorts every outliner node and its descendants by type and then by label, discarding custom orders, as the Sort All Nodes command does */
+	virtual void SortAllNodesAndDescendants() {}
+
 protected:
 	virtual void NotifyMovieSceneDataChangedInternal() = 0;
 
@@ -682,6 +702,12 @@ public:
 	/** Snaps to the closest available speed to the current one.
 	 * Useful when external systems update the available speeds so the current speed is no longer valid. */
 	virtual void SnapToClosestPlaybackSpeed() = 0;
+
+	/** Set the network mode this Sequencer emulates during playback, re-initializing and re-compiling so evaluation reads the correct client/server/all data. */
+	virtual void SetEmulatedNetworkMask(EMovieSceneServerClientMask InMask) {}
+
+	/** Get the network mode this Sequencer emulates during playback. */
+	virtual EMovieSceneServerClientMask GetEmulatedNetworkMask() const { return EMovieSceneServerClientMask::All; }
 
 	/** Get all the keys for the current sequencer selection */
 	virtual void GetKeysFromSelection(TUniquePtr<FSequencerKeyCollection>& KeyCollection, float DuplicateThresoldTime) = 0;
@@ -704,6 +730,9 @@ public:
 
 	/** Gets the currently selected folders. */
 	virtual void GetSelectedFolders(TArray<UMovieSceneFolder*>& OutSelectedFolders) = 0;
+
+	/** Gets the folders selected in the outliner, unlike GetSelectedFolders which also returns the parent folder of any selected item */
+	virtual void GetDirectlySelectedFolders(TArray<UMovieSceneFolder*>& OutSelectedFolders) = 0;
 
 	/** Gets the currently selected key areas. If bIncludeSelectedKeys is true it will include key areas for selected keys, if not will only include key areas for selected display nodes */
 	virtual void GetSelectedKeyAreas(TArray<const IKeyArea*>& OutSelectedKeyAreas, bool bIncludeSelectedKeys = true) = 0;
@@ -1030,6 +1059,40 @@ public:
 	/** Enables or disables the Sequencer simplified view */
 	virtual void EnableSimpleView(const bool bInEnable) = 0;
 
+	/** Calls InCallback for each key the simplified view moves: an active move-keys drag's keys, otherwise its key selection plus the Sequencer key selection */
+	virtual void ForEachSimpleViewMovingKey(TFunctionRef<void(UMovieSceneSection*, FMovieSceneChannel*, FKeyHandle)> InCallback) const {}
+
+	/**
+	 * Prevents ticking and evaluation without releasing bindings or pre-animated state. Game-thread calls must be paired.
+	 * The sequence is re-evaluated at its current time on the first tick after resuming, and playback continues from where it was held.
+	 *
+	 * Only ticking and evaluation are held. Ticking stops apart from editor-wide housekeeping, so edits and UI refreshes are also deferred until resuming.
+	 * Pre-animated state is still restored immediately by anything that restores it directly, such as closing the Sequencer,
+	 * changing its root sequence, saving the world, or starting PIE. Callers that need the world held must block those themselves.
+	 */
+	SEQUENCER_API void SuspendEvaluation();
+
+	/** Balances one SuspendEvaluation call without changing playback state or position. */
+	SEQUENCER_API void ResumeEvaluation();
+
+	/** Whether this Sequencer's own suspensions, or a global one it is not exempt from, currently block evaluation. */
+	SEQUENCER_API bool IsEvaluationSuspended() const;
+
+	/** Exempts this Sequencer from SuspendAllEvaluation. */
+	SEQUENCER_API void SetExemptFromGlobalEvaluationSuspension(bool bInExempt);
+
+	/**
+	 * Suspends every Sequencer, including ones created later, except those exempted, with the same limits as SuspendEvaluation.
+	 * Game-thread calls must be paired with ResumeAllEvaluation. Prefer UE::Sequencer::FScopedGlobalEvaluationSuspension.
+	 */
+	SEQUENCER_API static void SuspendAllEvaluation();
+
+	/** Balances one SuspendAllEvaluation call. */
+	SEQUENCER_API static void ResumeAllEvaluation();
+
+	/** Whether any SuspendAllEvaluation call is outstanding. */
+	SEQUENCER_API static bool IsGlobalEvaluationSuspended();
+
 protected:
 	FOnInitializeDetailsPanel InitializeDetailsPanelEvent;
 	FOnCameraAddedToSequencer CameraAddedToSequencer;
@@ -1038,5 +1101,37 @@ protected:
 	FOnGetPlaybackSpeeds GetPlaybackSpeeds;
 	FOnGetIsRecording GetIsRecording;
 	FOnGetCanRecord GetCanRecord;
+
+	/** Set while evaluation is suspended, so the implementation's first tick after resuming can re-anchor and re-evaluate */
+	bool bWasEvaluationSuspended = false;
+
+private:
+	/** Number of outstanding SuspendEvaluation calls on this Sequencer */
+	int32 EvaluationSuspendCount = 0;
+
+	/** Whether SuspendAllEvaluation leaves this Sequencer evaluating */
+	bool bExemptFromGlobalEvaluationSuspension = false;
 };
+
+namespace UE::Sequencer
+{
+
+/** Calls ISequencer::SuspendAllEvaluation on construction and ISequencer::ResumeAllEvaluation on destruction. */
+class [[nodiscard]] FScopedGlobalEvaluationSuspension
+{
+public:
+	FScopedGlobalEvaluationSuspension()
+	{
+		ISequencer::SuspendAllEvaluation();
+	}
+
+	~FScopedGlobalEvaluationSuspension()
+	{
+		ISequencer::ResumeAllEvaluation();
+	}
+
+	UE_NONCOPYABLE(FScopedGlobalEvaluationSuspension);
+};
+
+} // namespace UE::Sequencer
 

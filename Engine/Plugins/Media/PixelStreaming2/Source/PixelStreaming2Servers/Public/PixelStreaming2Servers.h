@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -102,6 +103,12 @@ namespace UE::PixelStreaming2Servers
 		 * @param OnNumStreamersReceived	Callback fired when the query for the number of streamers returns.
 		 */
 		virtual void GetNumStreamers(TFunction<void(uint16)> OnNumStreamersReceived) = 0;
+
+		/* Exempts an address from Origin/CORS filtering on the player endpoint. Default implementation does nothing. */
+		virtual void AddAllowedClientIP(const FString& InClientIP) {}
+
+		/* Drops an address added by AddAllowedClientIP. Default implementation does nothing. */
+		virtual void RemoveAllowedClientIP(const FString& InClientIP) {}
 
 	public:
 		// Delegate fired when the server is ready for connections, first parameter is a map of all supported endpoints and their urls.

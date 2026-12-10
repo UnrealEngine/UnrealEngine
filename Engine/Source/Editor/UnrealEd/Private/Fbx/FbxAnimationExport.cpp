@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
   Implementation of animation export related functionality from FbxExporter
@@ -487,34 +488,46 @@ FbxNode* FFbxExporter::ExportAnimSequence( const UAnimSequence* AnimSeq, const U
 					double LodScreenSize = (double)(10.0f / SkelMesh->GetLODInfo(CurrentLodIndex)->ScreenSize.Default);
 					FbxLodGroupAttribute->AddThreshold(LodScreenSize);
 				}
-				FbxNode* FbxActorLOD = CreateMesh(SkelMesh, *FbxLODNodeName, CurrentLodIndex, AnimSeq, OverrideMaterials);
-				if (FbxActorLOD)
+				FMeshDescription SourceMesh;
+				if (GetMeshDescriptionForLOD(SkelMesh, CurrentLodIndex, SourceMesh))
 				{
-					MeshRootNode->AddChild(FbxActorLOD);
-					if (SkeletonRootNode)
+					TArray<FVertexID> VertexList;
+
+					FbxNode* FbxActorLOD = CreateMesh(SkelMesh, *FbxLODNodeName, CurrentLodIndex, SourceMesh, VertexList, AnimSeq, OverrideMaterials);
+					if (FbxActorLOD)
 					{
-						// Bind the mesh to the skeleton
-						BindMeshToSkeleton(SkelMesh, FbxActorLOD, BoneNodes, CurrentLodIndex);
-						// Add the bind pose
-						CreateBindPose(FbxActorLOD);
+						MeshRootNode->AddChild(FbxActorLOD);
+						if (SkeletonRootNode)
+						{
+							// Bind the mesh to the skeleton
+							BindMeshToSkeleton(SourceMesh, VertexList, FbxActorLOD, BoneNodes);
+							// Add the bind pose
+							CreateBindPose(FbxActorLOD);
+						}
 					}
 				}
 			}
 		}
 		else
 		{
-			const int32 LodIndex = 0;
-			MeshRootNode = CreateMesh(SkelMesh, *MeshNodeName, LodIndex, AnimSeq, OverrideMaterials);
-			if (MeshRootNode)
+			constexpr int32 LODIndex = 0;
+			FMeshDescription SourceMesh;
+			if (GetMeshDescriptionForLOD(SkelMesh, LODIndex, SourceMesh))
 			{
-				TmpNodeNoTransform->AddChild(MeshRootNode);
-				if (SkeletonRootNode)
-				{
-					// Bind the mesh to the skeleton
-					BindMeshToSkeleton(SkelMesh, MeshRootNode, BoneNodes, LodIndex);
+				TArray<FVertexID> VertexList;
 
-					// Add the bind pose
-					CreateBindPose(MeshRootNode);
+				MeshRootNode = CreateMesh(SkelMesh, *MeshNodeName, LODIndex, SourceMesh, VertexList, AnimSeq, OverrideMaterials);
+				if (MeshRootNode)
+				{
+					TmpNodeNoTransform->AddChild(MeshRootNode);
+					if (SkeletonRootNode)
+					{
+						// Bind the mesh to the skeleton
+						BindMeshToSkeleton(SourceMesh, VertexList, MeshRootNode, BoneNodes);
+
+						// Add the bind pose
+						CreateBindPose(MeshRootNode);
+					}
 				}
 			}
 		}

@@ -80,6 +80,10 @@
 		{
 			"Name": "VPRoles",
 			"Enabled": true
+		},
+		{
+			"Name": "NNERuntimeORT",
+			"Enabled": true
 		}
 	]
 }

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -21,9 +22,11 @@
 #include "Engine/EngineTypes.h"
 #include "EditorUndoClient.h"
 #include "Filters/CurveEditorSmartReduceFilter.h"
+#include "ControlRigReduceKeysType.h"
 #include "ScopedTransaction.h"
 #include "IMovieSceneAnimMixerItemMenuProvider.h"
 
+struct FSequencerCreationOptions;
 class UTickableTransformConstraint;
 struct FAssetData;
 class FMenuBuilder;
@@ -109,6 +112,8 @@ using FControlRigSectionParamMap = TMap<UMovieSceneControlRigParameterSection*, 
 /**
  * Tools for animation tracks
  */
+class FSequencerSwitchBoundaryTracker;
+
 class FControlRigParameterTrackEditor : public FKeyframeTrackEditor<UMovieSceneControlRigParameterTrack>, public IMovieSceneToolsAnimationBakeHelper,
 	public FEditorUndoClient, public IMovieSceneAnimMixerItemMenuProvider
 {
@@ -171,6 +176,9 @@ public:
 	virtual void PostUndo(bool bSuccess) override;
 	virtual void PostRedo(bool bSuccess) override { PostUndo(bSuccess); }
 
+	// Drives the switch-boundary tracker's deferred (next-Tick) processing.
+	virtual void Tick(float DeltaTime) override;
+
 	//IMovieSceneAnimMixerItemMenuProvider Interface
 	virtual const UClass* GetHandledMixerItemClass() const override;
 	virtual void PopulateAddMixerItemMenu(FMenuBuilder& MenuBuilder, TArray<FGuid> ObjectBindings, UMovieSceneTrack* Track, TSharedPtr<ISequencer> Sequencer, int32 RowIndex) override;
@@ -179,6 +187,9 @@ public:
 
 	//function to set keys on controls
 	void SetKeysOnControls(const TMap<UControlRig*, TArray<FRigElementKey>>& Controls, EMovieSceneTransformChannel Channel);
+
+	/** Bake Inversion of Additive Control Rig to Rest Pose*/
+	void BakeInvertedPose(UControlRig* InControlRig, UMovieSceneControlRigParameterTrack* Track);
 	
 	/** Whether the selection is currently being changed by the track editor. */
 	bool IsDoingSelection() const { return bIsDoingSelection; }
@@ -186,7 +197,8 @@ public:
 private:
 
 	void ProcessKeyOperation(UObject* ObjectToKey, UMovieSceneControlRigParameterTrack* Track, TArrayView<const UE::Sequencer::FKeySectionOperation> SectionsToKey, ISequencer& InSequencer, FFrameNumber KeyTime, TArray<UE::Sequencer::FAddKeyResult>* OutResults);
-	UE::MovieScene::FControlRigParameterValues GetRecomposedControlValues(UMovieSceneControlRigParameterTrack* Track, UMovieSceneControlRigParameterSection* Section, FFrameNumber KeyTime);
+	/** Returns the rig's current control values, with the controls in ControlNamesToRecompose recomposed into Section's space at KeyTime. */
+	UE::MovieScene::FControlRigParameterValues GetRecomposedControlValues(UMovieSceneControlRigParameterTrack* Track, UMovieSceneControlRigParameterSection* Section, FFrameNumber KeyTime, const TSet<FName>& ControlNamesToRecompose);
 
 	void HandleAddTrackSubMenu(FMenuBuilder& MenuBuilder, TArray<FGuid> ObjectBindings, UMovieSceneTrack* Track, TFunction<UMovieSceneControlRigParameterTrack*(FGuid)> InTrackCreationCallback = nullptr);
 
@@ -241,6 +253,7 @@ private:
 	void HandleControlSelected(UControlRig* Subject, FRigControlElement* ControlElement, bool bSelected);
 	void HandleControlUndoBracket(UControlRig* Subject, bool bOpenUndoBracket);
 	void HandleOnPostConstructed(UControlRig* Subject, const FName& InEventName);
+	void HandleHierarchyModified_AnyThread(ERigHierarchyNotification InNotification, URigHierarchy* InHierarchy, const FRigNotificationSubject& InSubject);
 	void HandleOnControlRigBound(UControlRig* InControlRig);
 	void HandleOnObjectBoundToControlRig(UObject* InObject);
 
@@ -256,7 +269,7 @@ private:
 		UMovieSceneControlRigParameterSection* Section,
 		FMovieSceneControlRigSpaceChannel* Channel,
 		const TArray<FKeyAddOrDeleteEventItem>& DeletedItems) const;
-	static void HandleSpaceKeyMoved(
+	void HandleSpaceKeyMoved(
 		UMovieSceneControlRigParameterSection* Section,
 		FMovieSceneControlRigSpaceChannel* Channel,
 		const TArray<FKeyMoveEventItem>& MovedItems);
@@ -269,7 +282,7 @@ private:
 		IMovieSceneConstrainedSection* InSection,
 		const FMovieSceneConstraintChannel* InConstraintChannel,
 		const TArray<FKeyAddOrDeleteEventItem>& InDeletedItems) const;
-	static void HandleConstraintKeyMoved(
+	void HandleConstraintKeyMoved(
 		IMovieSceneConstrainedSection* InSection,
 		const FMovieSceneConstraintChannel* InConstraintChannel,
 		const TArray<FKeyMoveEventItem>& InMovedItems);
@@ -303,9 +316,6 @@ private:
 	
 	/** Bake To Control Rig Sub Menu*/
 	void BakeToControlRig(const FControlRigAssetStrongReference& InAssetReference, FGuid ObjectBinding,UObject* BoundObject, USkeletalMeshComponent* SkelMeshComp, USkeleton* Skeleton);
-
-	/** Bake Inersion of Additive Control Rig to Rest Pose*/
-	void BakeInvertedPose(UControlRig* InControlRig, UMovieSceneControlRigParameterTrack* Track);
 
 	/** Return true if the control rig is in layered mode */
 	bool IsLayered(UMovieSceneControlRigParameterTrack* Track) const;
@@ -407,15 +417,45 @@ public:
 
 	//** Function to load animation into a section, returns true if successful
 	static bool LoadAnimationIntoSection(const TSharedPtr<ISequencer>& InSequencer,  UAnimSequence* AnimSequence, USkeletalMeshComponent* SkelMeshComp,
-		FFrameNumber StartFrame, bool bReduceKeys, const FSmartReduceParams& ReduceParams, bool bResetControls,const TOptional<TRange<FFrameNumber>> &InFrameRamge,
+		FFrameNumber StartFrame, EControlRigReduceKeysType ReduceType, const FSmartReduceParams& ReduceParams, FFrameNumber BakeInterval, bool bResetControls,const TOptional<TRange<FFrameNumber>> &InFrameRamge,
 		bool bOntoSelectedControls, UMovieSceneControlRigParameterSection* ParamSection);
 
-	//** Function to smart reduce all keys on all constraints based on the parameters
-	static void SmartReduce(const TSharedPtr<ISequencer>& InSequencer, const FSmartReduceParams& InParams, UMovieSceneSection* InSection);
+	//** Loads an animation sequence into a Control Rig parameter section, additive-aware.
+	//** Absolute/Override sections forward straight to UMovieSceneControlRigParameterSection::LoadAnimSequenceIntoThisSection.
+	//** Additive sections bake the raw "total" values, then convert each baked key into a weighted additive delta via
+	//** track interrogation (the same math as ModifyOurGeneratedKeysByCurrentAndWeight) so the layer reproduces the
+	//** source animation. All anim-import call sites should route through this instead of calling
+	//** LoadAnimSequenceIntoThisSection directly.
+	//** InSequencer is optional: the modern (ECS) interrogation works without it; legacy-template projects need it for
+	//** the additive conversion and otherwise fall back to the plain bake.
+	static bool LoadAnimSequenceIntoSection(UMovieSceneControlRigParameterSection* ParamSection, UAnimSequence* AnimSequence,
+		const FFrameNumber& SequenceStart, UMovieScene* MovieScene, UObject* BoundObject,
+		const UMovieSceneControlRigParameterSection::FLoadAnimSequenceData& LoadData, EMovieSceneKeyInterpolation Interpolation,
+		const TSharedPtr<ISequencer>& InSequencer = nullptr);
+
+	//** Function to smart reduce all keys on all channels based on the parameters.
+	//** If InReduceRange is set, only keys within that range (section tick resolution) are reduced.
+	static void SmartReduce(const TSharedPtr<ISequencer>& InSequencer, const FSmartReduceParams& InParams, UMovieSceneSection* InSection, const TOptional<TRange<FFrameNumber>>& InReduceRange = TOptional<TRange<FFrameNumber>>());
+
+	//** Function to bake all keys on all channels at the given display-frame interval.
+	//** If InBakeRange is set, only channels with keys in that range are baked, and only over that range (section tick resolution).
+	static void BakeKeys(const TSharedPtr<ISequencer>& InSequencer, FFrameNumber BakeInterval, UMovieSceneSection* InSection, const TOptional<TRange<FFrameNumber>>& InBakeRange = TOptional<TRange<FFrameNumber>>());
+
+	//** Collect all key times across every channel of the section (section tick resolution).
+	static void GatherSectionKeyTimes(UMovieSceneSection* InSection, TSet<FFrameNumber>& OutKeyTimes);
+
+	//** Hull range of the section's key times, excluding any times present in ExcludeKeyTimes. Unset if no qualifying keys.
+	//** Used to limit reduce/bake to just the keys that were added by an animation import.
+	static TOptional<TRange<FFrameNumber>> GetAddedKeyRange(UMovieSceneSection* InSection, const TSet<FFrameNumber>& ExcludeKeyTimes);
 
 	/** Adds the constraint to sequencer and create the bindings if needed. Note that ControlRig Track auto-generation is disabled in this function. */
 	static void AddConstraintToSequencer(const TSharedPtr<ISequencer>& InSequencer, UTickableTransformConstraint* InConstraint,
 		const UConstraintCreationOptions* InSequencerOptions = nullptr);
+	
+	/** Adds the constraint to sequencer and create the bindings if needed. Note that ControlRig Track auto-generation is disabled in this function. */
+	static void AddConstraintToSequencer(
+		const TSharedPtr<ISequencer>& InSequencer, UTickableTransformConstraint* InConstraint, const FSequencerCreationOptions& InOptions
+		);
 
 	/** Whether or not the Control Element should also be selected if the parent is selected, e.g. channel, hosted channel etc*/
 	static bool ShouldBeSelected(URigHierarchy* Hierarchy, FRigControlElement* ParentElement, FRigControlElement* ChildElement); 
@@ -467,9 +507,6 @@ private:
 	/** Whether or not this rig will be used as an layered control rig */
 	bool bIsLayeredControlRig;
 
-	/** Whether or not we should check Skeleton when filtering*/
-	bool bFilterAssetBySkeleton;
-
 	/** Whether or not we should check for Animatable Controls when filtering*/
 	bool bFilterAssetByAnimatableControls;
 
@@ -487,6 +524,9 @@ private:
 	/** A counter for occurred control changes during a control undo bracket */
 	int32 ControlChangedDuringUndoBracket;
 
+	/** While set, HandleControlModified collects forced keys per rig and channel mask here instead of keying each control */
+	TOptional<TMap<TPair<UControlRig*, EControlRigContextChannelToKey>, TSet<FName>>> DeferredControlKeys;
+
 	/** Lock to avoid registering multiple transactions from different tracks at the same time */
 	static FCriticalSection ControlUndoTransactionMutex;
 
@@ -498,6 +538,9 @@ private:
 
 	/** Set of delegate handles we have added delegate's too, need to clear them*/
 	TSet<FDelegateHandle> ConstraintHandlesToClear;
+
+	/** Tracks space/constraint switch keys and their shared boundary keys, and detects edits to them. */
+	TSharedPtr<FSequencerSwitchBoundaryTracker> BoundaryTracker;
 
 	friend class FControlRigBlueprintActions;
 	friend class FControlRigAssetActions;

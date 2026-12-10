@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 #pragma once
 
 #include "Containers/Map.h"
@@ -68,7 +69,7 @@ struct FMetaSoundNodeHandle
 {
 	GENERATED_BODY()
 
-	UPROPERTY()
+	UPROPERTY(meta = (PythonReadWrite))
 	FGuid NodeID;
 
 public:
@@ -180,6 +181,12 @@ public:
 	
 	UE_DEPRECATED(5.4, "This version of AddNodeByClassName is deprecated. Use the one with a default MajorVersion of 1.")
 	UE_API UPARAM(DisplayName = "Node Handle") FMetaSoundNodeHandle AddNodeByClassName(const FMetasoundFrontendClassName& ClassName, int32 MajorVersion, EMetaSoundBuilderResult& OutResult);
+
+#if WITH_EDITOR
+	// AddNodeByClassName without the editor's Experimental/Hidden gate, for editor operations that place a class the
+	// user didn't name, such as converter insertion.
+	UE_API FMetaSoundNodeHandle AddNodeByClassNameUngated(const FMetasoundFrontendClassName& ClassName, EMetaSoundBuilderResult& OutResult, int32 MajorVersion = 1);
+#endif // WITH_EDITOR
 
 	// Adds transaction listener which allows objects to respond to when certain graph operations are applied from anywhere (adding or removing nodes, edges, pages, etc.)
 	// Currently there is no guarantee all transactions will be represented until the Controller API is fully deprecated! (ex. if a node or edge is added or removed via a
@@ -573,8 +580,8 @@ public:
 	// Copies a transient MetaSound with the provided builder options, copying the underlying MetaSound
 	// managed by this builder and registering it with the MetaSound Node Registry as a unique name.
 	// If 'Force Unique Class Name' is true, registers MetaSound as a new class in the registry, potentially
-	// invalidating existing references in other MetaSounds. Not permissible to overwrite MetaSound asset,
-	// only transient MetaSound (see EditorSubsystem for overwriting assets at edit time).
+	// invalidating existing references in other MetaSounds. Raises on an asset; edit those through
+	// MetaSoundEditorSubsystem.FindOrBeginBuilding.
 	UFUNCTION(BlueprintCallable, Category = "Audio|MetaSound|Builder", meta = (DisplayName = "Build And Overwrite MetaSound", AdvancedDisplay = "1"))
 	UE_API void BuildAndOverwriteMetaSound(UPARAM(DisplayName = "Existing MetaSound") TScriptInterface<IMetaSoundDocumentInterface> ExistingMetaSound, bool bForceUniqueClassName = false);
 
@@ -628,6 +635,9 @@ public:
 	UE_API void Initialize(TScriptInterface<IMetaSoundDocumentInterface>& DocInterface);
 	
 protected:
+	// Marks an asset document modified (dirty + undo). Skipped while configuring a template, which also runs on load and undo.
+	UE_API void ModifyDocumentAsset();
+
 	virtual void BuildAndOverwriteMetaSoundInternal(TScriptInterface<IMetaSoundDocumentInterface> ExistingMetaSound, bool bForceUniqueClassName) const PURE_VIRTUAL(UMetaSoundBuilderBase::BuildAndOverwriteMetaSoundInternal, ;);
 	UE_API virtual void InitDelegates(Metasound::Frontend::FDocumentModifyDelegates& OutDocumentDelegates);
 
@@ -712,6 +722,7 @@ protected:
 #endif // WITH_EDITORONLY_DATA
 
 private:
+	UE_API FMetaSoundNodeHandle AddNodeByClassNameInternal(const FMetasoundFrontendClassName& ClassName, EMetaSoundBuilderResult& OutResult, int32 MajorVersion, bool bEnforceOfferedGate);
 	UE_API void BuildInternal(TScriptInterface<IMetaSoundDocumentInterface> NewMetaSound, const FMetasoundFrontendClassName* InDocClassName) const;
 	UE_API void OnDependencyAdded(int32 Index);
 	UE_API void OnRemoveSwappingDependency(int32 Index, int32 LastIndex);

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "ChooserEditorWidgets.h"
 
@@ -11,6 +12,7 @@
 #include "ObjectChooserWidgetFactories.h"
 #include "ObjectChooser_Asset.h"
 #include "ObjectChooser_Class.h"
+#include "ObjectTools.h"
 #include "PropertyCustomizationHelpers.h"
 #include "SClassViewer.h"
 #include "ScopedTransaction.h"
@@ -31,24 +33,26 @@ namespace UE::ChooserEditor
 TSharedRef<SWidget> CreateAssetWidget(bool bReadOnly, UObject* TransactionObject, void* Value, UClass* ResultBaseClass, FChooserWidgetValueChanged ValueChanged)
 {
 	FAssetChooser* DIAsset = static_cast<FAssetChooser*>(Value);
+	TSharedRef<FString> CachedAssetPath = MakeShared<FString>(
+		DIAsset->Asset ? DIAsset->Asset.GetPath() : TEXT(""));
 
-	UObject* Asset = DIAsset->Asset;
-	
 	FAssetReferenceFilterContext AssetReferenceFilterContext;
 	AssetReferenceFilterContext.AddReferencingAssets({&TransactionObject, 1});
-	TSharedPtr<IAssetReferenceFilter> AssetReferenceFilter = GEditor ? GEditor->MakeAssetReferenceFilter(AssetReferenceFilterContext) : nullptr;	
-	
-	
+	TSharedPtr<IAssetReferenceFilter> AssetReferenceFilter = GEditor ? GEditor->MakeAssetReferenceFilter(AssetReferenceFilterContext) : nullptr;
+
+
 	return SNew(SObjectPropertyEntryBox)
 		.IsEnabled(!bReadOnly)
 		.AllowedClass(ResultBaseClass ? ResultBaseClass : UObject::StaticClass())
-		.ObjectPath_Lambda([DIAsset](){ return DIAsset->Asset ? DIAsset->Asset.GetPath() : "";})
+		.ObjectPath_Lambda([CachedAssetPath](){ return *CachedAssetPath; })
 		.bOnlyRecognizeOnDragEnter(true)
-		.OnObjectChanged_Lambda([TransactionObject, DIAsset, ValueChanged](const FAssetData& AssetData)
+		.OnObjectChanged_Lambda([TransactionObject, DIAsset, ValueChanged, CachedAssetPath](const FAssetData& AssetData)
 		{
 			const FScopedTransaction Transaction(LOCTEXT("Edit Asset", "Edit Asset"));
 			TransactionObject->Modify(true);
 			DIAsset->Asset = AssetData.GetAsset();
+			*CachedAssetPath = DIAsset->Asset ? DIAsset->Asset.GetPath() : TEXT("");
+			TransactionObject->PostEditChange();
 			ValueChanged.ExecuteIfBound();
 		})
 		.OnShouldFilterAsset_Lambda([AssetReferenceFilter](const FAssetData& AssetData)
@@ -60,24 +64,28 @@ TSharedRef<SWidget> CreateAssetWidget(bool bReadOnly, UObject* TransactionObject
 			return false;
 		});
 }
-	
+
 TSharedRef<SWidget> CreateSoftAssetWidget(bool bReadOnly, UObject* TransactionObject, void* Value, UClass* ResultBaseClass, FChooserWidgetValueChanged ValueChanged)
 {
 	FSoftAssetChooser* DIAsset = static_cast<FSoftAssetChooser*>(Value);
+	TSharedRef<FString> CachedAssetPath = MakeShared<FString>(
+		DIAsset->Asset.ToSoftObjectPath().ToString());
 
 	FAssetReferenceFilterContext AssetReferenceFilterContext;
 	AssetReferenceFilterContext.AddReferencingAssets({&TransactionObject, 1});
 	TSharedPtr<IAssetReferenceFilter> AssetReferenceFilter = GEditor ? GEditor->MakeAssetReferenceFilter(AssetReferenceFilterContext) : nullptr;
-	
+
 	return SNew(SObjectPropertyEntryBox)
 		.IsEnabled(!bReadOnly)
 		.AllowedClass(ResultBaseClass ? ResultBaseClass : UObject::StaticClass())
-		.ObjectPath_Lambda([DIAsset](){ return DIAsset->Asset.ToSoftObjectPath().ToString(); })
-		.OnObjectChanged_Lambda([TransactionObject, DIAsset, ValueChanged](const FAssetData& AssetData)
+		.ObjectPath_Lambda([CachedAssetPath](){ return *CachedAssetPath; })
+		.OnObjectChanged_Lambda([TransactionObject, DIAsset, ValueChanged, CachedAssetPath](const FAssetData& AssetData)
 		{
 			const FScopedTransaction Transaction(LOCTEXT("Edit Asset", "Edit Asset"));
 			TransactionObject->Modify(true);
 			DIAsset->Asset = AssetData.GetAsset();
+			*CachedAssetPath = DIAsset->Asset.ToSoftObjectPath().ToString();
+			TransactionObject->PostEditChange();
 			ValueChanged.ExecuteIfBound();
 		})
 		.OnShouldFilterAsset_Lambda([AssetReferenceFilter](const FAssetData& AssetData)
@@ -93,28 +101,30 @@ TSharedRef<SWidget> CreateSoftAssetWidget(bool bReadOnly, UObject* TransactionOb
 TSharedRef<SWidget> CreateClassWidget(bool bReadOnly, UObject* TransactionObject, void* Value, UClass* ResultBaseClass, FChooserWidgetValueChanged ValueChanged)
 {
 	FClassChooser* ClassChooser = static_cast<FClassChooser*>(Value);
-
-	UClass* Class = ClassChooser->Class;
-	
+	TSharedRef<TWeakObjectPtr<UClass>> CachedClass = MakeShared<TWeakObjectPtr<UClass>>(ClassChooser->Class);
 
 	return SNew(SClassPropertyEntryBox)
 			.IsEnabled(!bReadOnly)
 			.MetaClass(ResultBaseClass ? ResultBaseClass : UObject::StaticClass())
-			.SelectedClass_Lambda([ClassChooser]()
+			.SelectedClass_Lambda([CachedClass]()
 			{
-				return ClassChooser->Class;
+				return CachedClass->Get();
 			})
-			.OnSetClass_Lambda([TransactionObject, ClassChooser](const UClass* SelectedClass)
+			.OnSetClass_Lambda([TransactionObject, ClassChooser, CachedClass](const UClass* SelectedClass)
 			{
 				const FScopedTransaction Transaction(LOCTEXT("Edit Class", "Edit Class"));
 				TransactionObject->Modify(true);
 				ClassChooser->Class = const_cast<UClass*>(SelectedClass);
+				*CachedClass = const_cast<UClass*>(SelectedClass);
+				TransactionObject->PostEditChange();
 			});
 }
 
 TSharedRef<SWidget> CreateEvaluateChooserWidget(bool bReadOnly, UObject* TransactionObject, void* Value, UClass* ResultBaseClass, FChooserWidgetValueChanged ValueChanged)
 {
 	FEvaluateChooser* EvaluateChooser = static_cast<FEvaluateChooser*>(Value);
+	TSharedRef<FString> CachedChooserPath = MakeShared<FString>(
+		EvaluateChooser->Chooser ? EvaluateChooser->Chooser.GetPath() : TEXT(""));
 
 	FAssetReferenceFilterContext AssetReferenceFilterContext;
 	AssetReferenceFilterContext.AddReferencingAssets({&TransactionObject, 1});
@@ -124,7 +134,7 @@ TSharedRef<SWidget> CreateEvaluateChooserWidget(bool bReadOnly, UObject* Transac
 		.IsEnabled(!bReadOnly)
 		.AllowedClass(UChooserTable::StaticClass())
 		.bOnlyRecognizeOnDragEnter(true)
-		.ObjectPath_Lambda([EvaluateChooser](){ return EvaluateChooser->Chooser ? EvaluateChooser->Chooser.GetPath() : "";})
+		.ObjectPath_Lambda([CachedChooserPath](){ return *CachedChooserPath; })
 		.OnShouldFilterAsset_Lambda([ResultBaseClass, AssetReferenceFilter](const FAssetData& InAssetData)
 		{
 			if (AssetReferenceFilter.IsValid())
@@ -145,16 +155,18 @@ TSharedRef<SWidget> CreateEvaluateChooserWidget(bool bReadOnly, UObject* Transac
 		 		if (UChooserTable* Chooser = Cast<UChooserTable>(InAssetData.GetAsset()))
 		 		{
 		 			UChooserTable* ContextOwner = Chooser->GetRootChooser();
-		 			return !(ContextOwner->OutputObjectType && ContextOwner->OutputObjectType->IsChildOf(ResultBaseClass));
+		 			return !(ContextOwner->GetOutputObjectType() && ContextOwner->GetOutputObjectType()->IsChildOf(ResultBaseClass));
 		 		}
 		 	}
 			return true;
 		})
-		.OnObjectChanged_Lambda([TransactionObject, EvaluateChooser, ValueChanged](const FAssetData& AssetData)
+		.OnObjectChanged_Lambda([TransactionObject, EvaluateChooser, ValueChanged, CachedChooserPath](const FAssetData& AssetData)
 		{
 			const FScopedTransaction Transaction(LOCTEXT("Edit Chooser", "Edit Chooser"));
 			TransactionObject->Modify(true);
 			EvaluateChooser->Chooser = Cast<UChooserTable>(AssetData.GetAsset());
+			*CachedChooserPath = EvaluateChooser->Chooser ? EvaluateChooser->Chooser.GetPath() : TEXT("");
+			TransactionObject->PostEditChange();
 			ValueChanged.ExecuteIfBound();
 		});
 }
@@ -162,7 +174,8 @@ TSharedRef<SWidget> CreateEvaluateChooserWidget(bool bReadOnly, UObject* Transac
 TSharedRef<SWidget> CreateNestedChooserWidget(bool bReadOnly, UObject* TransactionObject, void* Value, UClass* ResultBaseClass, FChooserWidgetValueChanged ValueChanged, IChooserTableWidgetInterface* ChooserWidgetInterface)
 {
 	FNestedChooser* NestedChooser = static_cast<FNestedChooser*>(Value);
-	
+	TSharedRef<TWeakObjectPtr<UChooserTable>> CachedChooser = MakeShared<TWeakObjectPtr<UChooserTable>>(NestedChooser->Chooser);
+
 	TSharedRef<SComboButton> Button = SNew(SComboButton)
 			.ContentPadding(0)
 			.ButtonContent()
@@ -176,11 +189,11 @@ TSharedRef<SWidget> CreateNestedChooserWidget(bool bReadOnly, UObject* Transacti
 				[
 					SNew(STextBlock)
 					.Font(IDetailLayoutBuilder::GetDetailFont())
-					.Text_Lambda([NestedChooser]()
+					.Text_Lambda([CachedChooser]()
 					{
-						if (NestedChooser->Chooser)
+						if (CachedChooser->IsValid())
 						{
-							return FText::FromString(NestedChooser->Chooser->GetName());
+							return FText::FromString(CachedChooser->Get()->GetName());
 						}
 						else
 						{
@@ -192,7 +205,7 @@ TSharedRef<SWidget> CreateNestedChooserWidget(bool bReadOnly, UObject* Transacti
 			
 	Button->SetOnGetMenuContent(
 		FOnGetContent::CreateLambda(
-			[ Button, NestedChooser, TransactionObject]()
+			[Button, NestedChooser, TransactionObject, CachedChooser]()
             			{
 							FMenuBuilder MenuBuilder(true, nullptr);
                         
@@ -202,31 +215,33 @@ TSharedRef<SWidget> CreateNestedChooserWidget(bool bReadOnly, UObject* Transacti
 								LOCTEXT("None", "None"), 
 								LOCTEXT("NewNestedChooser_Tooltip", "Create a new Chooser Table embedded in this asset, and reference it"),
 								FSlateIcon(),
-								FUIAction(FExecuteAction::CreateLambda([Button, NestedChooser, TransactionObject]()
+								FUIAction(FExecuteAction::CreateLambda([Button, NestedChooser, TransactionObject, CachedChooser]()
 								{
 									const FScopedTransaction Transaction(LOCTEXT("Clear Nested Chooser", "Clear Nested Chooser"));
 									TransactionObject->Modify(true);
 									Button->SetIsOpen(false);
 									NestedChooser->Chooser = nullptr;
+									*CachedChooser = nullptr;
+									TransactionObject->PostEditChange();
 								})));
 								
                         		MenuBuilder.AddMenuEntry(
                         			LOCTEXT("New Nested Chooser", "New Nested Chooser"), 
                         			LOCTEXT("NewNestedChooser_Tooltip", "Create a new Chooser Table embedded in this asset, and reference it"),
                         			FSlateIcon(),
-                        			FUIAction(FExecuteAction::CreateLambda([Button, NestedChooser, TransactionObject]()
+                        			FUIAction(FExecuteAction::CreateLambda([Button, NestedChooser, TransactionObject, CachedChooser]()
                         			{
                         				Button->SetIsOpen(false);
                         				
 										TSharedRef<STextEntryPopup> TextEntry =
 											SNew(STextEntryPopup)
 											.Label(LOCTEXT("NewNestedChooserLabel", "New Chooser Name"))
-											.OnTextCommitted_Lambda([NestedChooser, TransactionObject](FText InText, ETextCommit::Type InCommitType)
+											.OnTextCommitted_Lambda([NestedChooser, TransactionObject, CachedChooser](FText InText, ETextCommit::Type InCommitType)
 											{
 												if (InCommitType == ETextCommit::OnEnter)
 												{
 													FSlateApplication::Get().DismissAllMenus();
-													FName NewChooserName = FName(InText.ToString());
+													FName NewChooserName = FName(ObjectTools::SanitizeObjectName(InText.ToString()));
 													UChooserTable* ParentChooser = Cast<UChooserTable>(TransactionObject);
 													UChooserTable* RootChooser = nullptr;
 
@@ -238,10 +253,11 @@ TSharedRef<SWidget> CreateNestedChooserWidget(bool bReadOnly, UObject* Transacti
 													UChooserTable* NewChooser = NewObject<UChooserTable>(TransactionObject, UChooserTable::StaticClass(), NewChooserName, RF_Transactional);
 												
 													const FScopedTransaction Transaction(LOCTEXT("Assign New Nested Chooser", "Assign New Nested Chooser"));
-												
+
 													TransactionObject->Modify();
 													NestedChooser->Chooser = NewChooser;
-													
+													*CachedChooser = NewChooser;
+
 													if (ParentChooser)
 													{
 														RootChooser = ParentChooser->GetRootChooser();
@@ -252,6 +268,7 @@ TSharedRef<SWidget> CreateNestedChooserWidget(bool bReadOnly, UObject* Transacti
 														NestedChooser->Chooser->RootChooser = RootChooser;
 														RootChooser->Modify();
 														RootChooser->AddNestedObject(NestedChooser->Chooser);
+														RootChooser->PostEditChange();
 
 														if (IAssetRegistry* AssetRegistry = IAssetRegistry::Get())
 														{
@@ -259,6 +276,8 @@ TSharedRef<SWidget> CreateNestedChooserWidget(bool bReadOnly, UObject* Transacti
 															AssetRegistry->AssetUpdateTags(RootChooser, EAssetRegistryTagsCaller::Fast);
 														}
 													}
+
+													TransactionObject->PostEditChange();
 												}
 											});
 							
@@ -274,7 +293,7 @@ TSharedRef<SWidget> CreateNestedChooserWidget(bool bReadOnly, UObject* Transacti
 								
 								MenuBuilder.AddSubMenu(LOCTEXT("Select Existing", "Select Existing"),
 									LOCTEXT("SelectExisting_Tooltip", "Select Existing Embedded UChooserTable from this asset"),
-									FNewMenuDelegate::CreateLambda([Button, NestedChooser, TransactionObject](FMenuBuilder& SubMenuBuilder)
+									FNewMenuDelegate::CreateLambda([Button, NestedChooser, TransactionObject, CachedChooser](FMenuBuilder& SubMenuBuilder)
 									{
 										SubMenuBuilder.BeginSection("Existing", LOCTEXT("Existing Choosers", "Existing Choosers"));
 
@@ -292,12 +311,14 @@ TSharedRef<SWidget> CreateNestedChooserWidget(bool bReadOnly, UObject* Transacti
 												   if (Chooser != RootTable)
 												   {
 													   SubMenuBuilder.AddMenuEntry( FText::FromString(Chooser->GetName()), LOCTEXT("AddExistingObjectTooltip", "Add a reference to this existing Chooser Table."), FSlateIcon(),
-														   FUIAction(FExecuteAction::CreateLambda([Chooser, Button, NestedChooser, TransactionObject]()
+														   FUIAction(FExecuteAction::CreateLambda([Chooser, Button, NestedChooser, TransactionObject, CachedChooser]()
 														   {
 															   const FScopedTransaction Transaction(LOCTEXT("Set Nested Chooser", "Set Nested Chooser"));
 															   TransactionObject->Modify(true);
 															   Button->SetIsOpen(false);
 															   NestedChooser->Chooser = Chooser;
+															   *CachedChooser = Chooser;
+															   TransactionObject->PostEditChange();
 														   })));
 												   }
 												}
@@ -323,13 +344,13 @@ TSharedRef<SWidget> CreateNestedChooserWidget(bool bReadOnly, UObject* Transacti
 		[
 			SNew(SButton)
 			.Text(LOCTEXT("Edit","Edit"))
-			.OnClicked_Lambda([NestedChooser, TransactionObject, ChooserWidgetInterface]()
+			.OnClicked_Lambda([CachedChooser, TransactionObject, ChooserWidgetInterface]()
 			{
-				if (NestedChooser->Chooser)
+				if (CachedChooser->IsValid())
 				{
 					if (ChooserWidgetInterface)
 					{
-						ChooserWidgetInterface->OpenObject(NestedChooser->Chooser);
+						ChooserWidgetInterface->OpenObject(CachedChooser->Get());
 					}
 					else
 					{
@@ -337,7 +358,7 @@ TSharedRef<SWidget> CreateNestedChooserWidget(bool bReadOnly, UObject* Transacti
 						IAssetEditorInstance* Editor = GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->FindEditorForAsset(RootChooser, false);
 						if (Editor)
 						{
-							Editor->FocusWindow(NestedChooser->Chooser);
+							Editor->FocusWindow(CachedChooser->Get());
 						}
 					}
 				}

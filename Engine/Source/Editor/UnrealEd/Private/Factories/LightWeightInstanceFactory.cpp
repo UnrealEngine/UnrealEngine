@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Factories/LightWeightInstanceFactory.h"
 #include "GameFramework/LightWeightInstanceManager.h"
@@ -92,7 +93,7 @@ bool UDEPRECATED_LightWeightInstanceFactory::ConfigureProperties()
 UObject* UDEPRECATED_LightWeightInstanceFactory::FactoryCreateNew(UClass* Class, UObject* InParent, FName Name, EObjectFlags Flags, UObject* Context, FFeedbackContext* Warn)
 {
 	UObject* LWIManager = nullptr;
-	if (ensure(SupportedClass == Class))
+	if (ensure(ParentClass && ParentClass->IsChildOf<ADEPRECATED_LightWeightInstanceManager>()) && ensure(SupportedClass == Class))
 	{
 		ensure(0 != (RF_Public & Flags));
 

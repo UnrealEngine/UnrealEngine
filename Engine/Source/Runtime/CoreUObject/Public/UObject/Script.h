@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 	Script.h: Blueprint bytecode execution engine.
@@ -461,6 +462,20 @@ public:
 	static COREUOBJECT_API void InstrumentScriptEvent(const FScriptInstrumentationSignal& Info);
 	static COREUOBJECT_API void SetScriptMaximumLoopIterations( const int32 MaximumLoopIterations );
 	static COREUOBJECT_API bool IsDebuggingEnabled();
+
+	// Depth of active FScopedClaimScriptException guards on this thread. A listener can defer to
+	// claims taken after its own scope started by comparing depths at each point.
+	static COREUOBJECT_API int32 GetScriptExceptionClaimDepth();
+};
+
+// RAII: increments FBlueprintCoreDelegates::GetScriptExceptionClaimDepth() for its lifetime.
+struct FScopedClaimScriptException
+{
+	COREUOBJECT_API FScopedClaimScriptException();
+	COREUOBJECT_API ~FScopedClaimScriptException();
+
+	FScopedClaimScriptException(const FScopedClaimScriptException&) = delete;
+	FScopedClaimScriptException& operator=(const FScopedClaimScriptException&) = delete;
 };
 
 #if DO_BLUEPRINT_GUARD
@@ -550,15 +565,35 @@ private:
 #endif // DO_BLUEPRINT_GUARD
 
 
-// Scoped struct to allow execution of script in editor, while resetting the runaway loop counts
+/** How UObject::GetFunctionCallspace overrides treat functions called while an FEditorScriptExecutionGuard is active. */
+enum class EEditorScriptExecutionGuardCallspacePolicy : uint8
+{
+	/** Guarded functions execute locally (legacy behavior). */
+	ForceLocal,
+	/**
+	 * Guarded FUNC_Net functions may use the object's normal callspace instead of being forced local.
+	 * Each GetFunctionCallspace override decides which objects this applies to; others stay local.
+	 */
+	AllowNetCallspace,
+};
+
+/**
+ * Scoped struct to allow execution of script in editor, while resetting the runaway loop counts.
+ * Optionally selects a callspace policy, which applies until the guard is destroyed or a nested guard selects another.
+ */
 struct FEditorScriptExecutionGuard
 {
 public:
 	COREUOBJECT_API FEditorScriptExecutionGuard();
+	COREUOBJECT_API explicit FEditorScriptExecutionGuard(EEditorScriptExecutionGuardCallspacePolicy InPolicy);
 	COREUOBJECT_API ~FEditorScriptExecutionGuard();
+
+	/** Returns the policy selected by the innermost active guard, or ForceLocal if no guard is active. */
+	COREUOBJECT_API static EEditorScriptExecutionGuardCallspacePolicy GetCurrentPolicy();
 
 private:
 	bool bOldGAllowScriptExecutionInEditor;
+	EEditorScriptExecutionGuardCallspacePolicy OldPolicy;
 };
 
 #if TOTAL_OVERHEAD_SCRIPT_STATS

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 using UnrealBuildTool;
 
@@ -9,16 +10,19 @@ public class UAFStateTreeTests : TestModuleRules
 		bAllowUETypesInNamespaces = true;
 		
 		PrivateIncludePaths.AddRange(
-			// Any private include paths
 			new string[] {
-			}	
+				System.IO.Path.Combine(PluginDirectory, "Source/UAFStateTree/Private"),
+			}
 		);
 		
 		PrivateDependencyModuleNames.AddRange(
-			// Any private dependencies to link against
 			new string[] {
-				"UAFStateTree"
-			}			
+				"UAF",
+				"UAFAnimGraph",
+				"UAFAnimNode",
+				"UAFStateTree",
+				"StateTreeModule"
+			}
 		);
 	}
 }

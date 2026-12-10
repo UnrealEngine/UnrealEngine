@@ -1,17 +1,25 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "AssetDefinitions/AssetDefinition_MetaHumanCollection.h"
 
 #include "MetaHumanInstance.h"
+#include "MetaHumanInstanceFactory.h"
 #include "MetaHumanCollection.h"
+#include "MetaHumanCollectionEditingSubsystem.h"
+#include "MetaHumanCharacterPaletteEditorLog.h"
 #include "PaletteEditor/MetaHumanCharacterPaletteAssetEditor.h"
 #include "MetaHumanCharacterPaletteEditorAnalytics.h"
 
-#include "AssetRegistry/AssetRegistryModule.h"
 #include "AssetToolsModule.h"
 #include "ContentBrowserMenuContexts.h"
 #include "ContentBrowserModule.h"
+#include "Framework/Notifications/NotificationManager.h"
 #include "IContentBrowserSingleton.h"
+#include "Logging/StructuredLog.h"
+#include "Misc/PackageName.h"
+#include "UObject/GCObjectScopeGuard.h"
+#include "Widgets/Notifications/SNotificationList.h"
 
 #define LOCTEXT_NAMESPACE "MetaHumanCharacterPaletteEditor"
 
@@ -65,33 +73,20 @@ void ExecuteNewInstance(const FToolMenuContext& InContext)
 	const FString DefaultSuffix = TEXT("_Instance");
 	TArray<UObject*> ObjectsToSync;
 
+	IAssetTools& AssetTools = FModuleManager::Get().LoadModuleChecked<FAssetToolsModule>("AssetTools").Get();
+	UMetaHumanInstanceFactory* Factory = NewObject<UMetaHumanInstanceFactory>();
+	FGCObjectScopeGuard FactoryGuard(Factory);
+
 	for (UMetaHumanCollection* Collection : Context->LoadSelectedObjects<UMetaHumanCollection>())
 	{
-		// Determine an appropriate name
 		FString Name;
 		FString PackageName;
-		// Create Unique asset name
+		AssetTools.CreateUniqueAssetName(Collection->GetOutermost()->GetName(), DefaultSuffix, PackageName, Name);
+
+		Factory->Collection = Collection;
+		if (UObject* Instance = AssetTools.CreateAsset(Name, FPackageName::GetLongPackagePath(PackageName), UMetaHumanInstance::StaticClass(), Factory))
 		{
-			FAssetToolsModule& AssetToolsModule = FModuleManager::Get().LoadModuleChecked<FAssetToolsModule>("AssetTools");
-			AssetToolsModule.Get().CreateUniqueAssetName(Collection->GetOutermost()->GetName(), DefaultSuffix, PackageName, Name);
-		}
-				
-		UPackage* Pkg = CreatePackage(*PackageName);
-		if (Pkg)
-		{
-			UMetaHumanInstance* Instance = NewObject<UMetaHumanInstance>(Pkg, FName(*Name), RF_Public | RF_Standalone);
-			
-			if (Instance)
-			{
-				Pkg->MarkPackageDirty();
-
-				Instance->SetMetaHumanCollection(Collection);
-				FAssetRegistryModule::AssetCreated(Instance);
-
-				UE::MetaHuman::Analytics::RecordCreateInstanceEvent(Collection, Instance);
-
-				ObjectsToSync.Add(Instance);
-			}
+			ObjectsToSync.Add(Instance);
 		}
 	}
 
@@ -109,9 +104,21 @@ void ExecuteUnpackAssets(const FToolMenuContext& InContext)
 	const UContentBrowserAssetContextMenuContext* Context = UContentBrowserAssetContextMenuContext::FindContextWithAssets(InContext);
 	check(Context);
 
+	UMetaHumanCollectionEditingSubsystem* EditingSubsystem = GEditor->GetEditorSubsystem<UMetaHumanCollectionEditingSubsystem>();
 	for (UMetaHumanCollection* Collection : Context->LoadSelectedObjects<UMetaHumanCollection>())
 	{
-		Collection->UnpackAssets();
+		// The subsystem refuses while the Collection's session, if any, has unapplied edits or is busy.
+		const TValueOrError<void, FText> Result = EditingSubsystem->TryUnpackCollection(Collection);
+		if (Result.HasError())
+		{
+			UE_LOGFMT(LogMetaHumanCharacterPaletteEditor, Warning, "Could not unpack Collection '{Collection}': {Reason}",
+				Collection->GetPathName(), Result.GetError().ToString());
+
+			FNotificationInfo Info(FText::Format(LOCTEXT("UnpackFailedNotification", "Could not unpack {0}"), FText::FromString(Collection->GetName())));
+			Info.SubText = Result.GetError();
+			Info.ExpireDuration = 8.0f;
+			FSlateNotificationManager::Get().AddNotification(Info);
+		}
 	}
 }
 

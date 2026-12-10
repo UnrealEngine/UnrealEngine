@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -122,7 +123,7 @@ private:
 	}
 
 	// Frees unused pages according to the current decommit mode
-	void DecommitUnusedPages();
+	AUTORTFM_OPEN void DecommitUnusedPages();
 
 	// VirtualMemory, NextUncommittedPage and RecentHighWaterMark must never be modified from the closed in AutoRTFM.
     FPlatformMemory::FPlatformVirtualMemoryBlock VirtualMemory;

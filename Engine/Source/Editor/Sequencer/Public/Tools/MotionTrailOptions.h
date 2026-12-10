@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 #include "CoreMinimal.h"
@@ -22,7 +23,9 @@ enum class EMotionTrailTrailStyle : uint8
 	Default = 0,
 	Dashed = 1,
 	Time = 2,
-	HeatMap = 3
+	HeatMap = 3,
+	/** Picked only through SetTrailStyle, which checks IsTrailStyleAvailable. */
+	TimePosing = 4 UMETA(Hidden)
 };
 
 UENUM(BlueprintType)
@@ -68,6 +71,8 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		, MarkColor(0.25f, 1.0f, 0.15f)
 		, CurrentFrameMarkColor(0.4f, 0.9f, 0.1f)
 		, MarkSize(5.0)
+		, CurrentFrameMarkSize(5.0)
+		, CurrentFrameMarkWidth(1.0)
 		, MaxNumberPinned(10)
 		, bLockMarksToFrames_DEPRECATED(true)
 		, SecondsPerMark_DEPRECATED(0.1)
@@ -163,6 +168,14 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	UPROPERTY(EditAnywhere, Config, Category = Marks, Meta = (ClampMin = "0.0"))
 	double MarkSize;
 
+	/** The size of the mark at the current frame */
+	UPROPERTY(EditAnywhere, Config, Category = Marks, Meta = (ClampMin = "0.0"))
+	double CurrentFrameMarkSize;
+
+	/** Width multiplier for the mark at the current frame, so it can be drawn thicker than the other marks */
+	UPROPERTY(EditAnywhere, Config, Category = Marks, Meta = (ClampMin = "0.0"))
+	double CurrentFrameMarkWidth;
+
 	/** Max number of pinned trails*/
 	UPROPERTY(EditAnywhere, Config, Category = AdvancedDisplay)
 	int32 MaxNumberPinned;
@@ -218,6 +231,13 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	UE_API TArray<TPair<FText, FText>>& GetTrailStyles();
 	UE_API void SetTrailStyle(int32 Index);
 	UE_API int32 GetTrailStyleIndex() const;
+
+	/** @return true if InStyle can be picked; TimePosing needs IsTrailStyleAvailableDelegate bound to say so. */
+	UE_API bool IsTrailStyleAvailable(EMotionTrailTrailStyle InStyle) const;
+
+	/** Bound by the module that provides a style's data (e.g. Time Posing) to report whether it is available. */
+	DECLARE_DELEGATE_RetVal_OneParam(bool, FIsTrailStyleAvailable, EMotionTrailTrailStyle);
+	FIsTrailStyleAvailable IsTrailStyleAvailableDelegate;
 
 	DECLARE_MULTICAST_DELEGATE_OneParam(FOnPinSelection, ETrailCategory);
 	FOnPinSelection OnPinSelection;

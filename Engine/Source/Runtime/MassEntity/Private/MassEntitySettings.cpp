@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "MassEntitySettings.h"
 #include "MassProcessingPhaseManager.h"
@@ -187,7 +188,7 @@ void UMassEntitySettings::AddToActiveProcessorsList(TSubclassOf<UMassProcessor> 
 		{
 			UE_VLOG_UELOG(this, LogMass, Log, TEXT("%s already in global processor list"), *ProcessorCDO->GetName());
 		}
-		else 
+		else
 		{
 			ensureMsgf(ProcessorCDO->ShouldAutoAddToGlobalList() == false, TEXT("%s missing from the global list while it's already marked to be auto-added"), *ProcessorCDO->GetName());
 			ProcessorCDOs.Add(ProcessorCDO);

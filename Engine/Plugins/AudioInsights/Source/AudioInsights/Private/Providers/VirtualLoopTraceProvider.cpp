@@ -1,11 +1,17 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 #include "Providers/VirtualLoopTraceProvider.h"
 
 #include "Async/ParallelFor.h"
 #include "AudioInsightsModule.h"
 #include "Cache/AudioInsightsCacheManager.h"
+#include "ProfilingDebugging/CpuProfilerTrace.h"
+#include "Queries/AudioInsightsMixQueryUtils.h"
+#include "Queries/AudioInsightsQueryUtils.h"
+#include "Queries/AudioInsightsVirtualLoopQueryUtils.h"
 #include "Trace/Analyzer.h"
 #include "TraceServices/Model/AnalysisSession.h"
+#include "UObject/SoftObjectPath.h"
 
 #if !WITH_EDITOR
 #include "Common/PagedArray.h"
@@ -13,9 +19,122 @@
 
 namespace UE::Audio::Insights
 {
+	namespace FVirtualLoopTraceProviderPrivate
+	{
+		// Same derivation as FSoundAssetDashboardEntry::GetDisplayName, so history and live results name a loop alike.
+		FString MakeVirtualLoopDisplayName(const FString& InName)
+		{
+			return FSoftObjectPath(InName).GetAssetName();
+		}
+
+		FAudioInsightsVirtualLoop MakeVirtualLoop(const FVirtualLoopDashboardEntry& InEntry, const FString& InDisplayName)
+		{
+			return FAudioInsightsVirtualLoop{
+				.PlayOrderId     = static_cast<int64>(InEntry.PlayOrder),
+				.DeviceId        = static_cast<int64>(InEntry.DeviceId),
+				.AssetPath       = InEntry.Name,
+				.DisplayName     = InDisplayName,
+				.TimeVirtualized = InEntry.TimeVirtualized,
+				.PlaybackTime    = InEntry.PlaybackTime,
+				.UpdateInterval  = InEntry.UpdateInterval,
+				.Location        = InEntry.Location,
+				.Rotation        = InEntry.Rotator };
+		}
+	} // namespace FVirtualLoopTraceProviderPrivate
+
 	FName FVirtualLoopTraceProvider::GetName_Static()
 	{
 		return "AudioVirtualLoopProvider";
+	}
+
+	TArray<FAudioInsightsVirtualLoop> FVirtualLoopTraceProvider::Find(const FAudioInsightsVirtualLoopFilter& InFilter) const
+	{
+		using namespace FVirtualLoopTraceProviderPrivate;
+		using namespace Queries;
+
+		TRACE_CPUPROFILER_EVENT_SCOPE(FVirtualLoopTraceProvider::Find);
+
+		TArray<FAudioInsightsVirtualLoop> VirtualLoops;
+
+		const FDeviceData* const DeviceData = FindDeviceData(*this, InFilter.DeviceId);
+		if (DeviceData == nullptr)
+		{
+			return VirtualLoops;
+		}
+
+		for (const auto& [PlayOrder, VirtualLoopEntry] : *DeviceData)
+		{
+			if (!VirtualLoopEntry.IsValid())
+			{
+				continue;
+			}
+
+			const FString DisplayName = MakeVirtualLoopDisplayName(VirtualLoopEntry->Name);
+
+			if (MatchesVirtualLoopFilter(InFilter, VirtualLoopEntry->Name, DisplayName, static_cast<int64>(PlayOrder)))
+			{
+				VirtualLoops.Add(MakeVirtualLoop(*VirtualLoopEntry, DisplayName));
+			}
+		}
+
+		return VirtualLoops;
+	}
+
+	TArray<FAudioInsightsHistorySeries> FVirtualLoopTraceProvider::GetHistory(const FAudioInsightsVirtualLoopFilter& InFilter, TConstArrayView<EAudioInsightsVirtualLoopParameter> InParameters, const double InStartTime, const double InEndTime) const
+	{
+		using namespace FVirtualLoopTraceProviderPrivate;
+		using namespace Queries;
+
+		TRACE_CPUPROFILER_EVENT_SCOPE(FVirtualLoopTraceProvider::GetHistory);
+
+		const FAudioInsightsCacheManager& CacheManager = FAudioInsightsModule::GetChecked().GetCacheManager();
+		FMixHistoryBuilder Builder(IsHistoryTruncated(CacheManager, InStartTime));
+
+		// Still-virtualized pings arrive once a second as virtualize messages; looking back two seconds also finds loops virtualized before the window
+		constexpr double AlivePingLookbackSeconds = 2.0;
+		const double ResolveStartTime = InStartTime - AlivePingLookbackSeconds;
+		const ::Audio::FDeviceId DeviceId = ResolveDeviceId(*this, InFilter.DeviceId);
+
+		CacheManager.IterateOverRange<FVirtualLoopVirtualizeMessage>(VirtualLoopMessageNames::Virtualize, ResolveStartTime, InEndTime, [DeviceId, &InFilter, &Builder](const FVirtualLoopVirtualizeMessage& InMessage)
+		{
+			if (InMessage.DeviceId != DeviceId || !Builder.MarkSeen(InMessage.PlayOrder))
+			{
+				return;
+			}
+
+			const FString DisplayName = MakeVirtualLoopDisplayName(InMessage.Name);
+
+			if (MatchesVirtualLoopFilter(InFilter, InMessage.Name, DisplayName, static_cast<int64>(InMessage.PlayOrder)))
+			{
+				Builder.AddEntry(InMessage.PlayOrder, InMessage.Name, DisplayName);
+			}
+		});
+
+		TArray<TMessageParameter<FVirtualLoopUpdateMessage>> UpdateParameters;
+		for (const EAudioInsightsVirtualLoopParameter Parameter : GetUniqueParameters(InParameters))
+		{
+			const FName ParameterName = GetParameterName(Parameter);
+
+			switch (Parameter)
+			{
+				case EAudioInsightsVirtualLoopParameter::TimeVirtualized:
+					UpdateParameters.Add({ .ParameterName = ParameterName, .GetValue = [](const FVirtualLoopUpdateMessage& InMessage) { return InMessage.TimeVirtualized; } });
+					break;
+
+				case EAudioInsightsVirtualLoopParameter::PlaybackTime:
+					UpdateParameters.Add({ .ParameterName = ParameterName, .GetValue = [](const FVirtualLoopUpdateMessage& InMessage) { return InMessage.PlaybackTime; } });
+					break;
+
+				case EAudioInsightsVirtualLoopParameter::UpdateInterval:
+					UpdateParameters.Add({ .ParameterName = ParameterName, .GetValue = [](const FVirtualLoopUpdateMessage& InMessage) { return InMessage.UpdateInterval; } });
+					break;
+			}
+		}
+
+		// Every parameter comes from the update message, so the window is read once for all of them
+		AddDeviceHistoryParameters<FVirtualLoopUpdateMessage>(CacheManager, VirtualLoopMessageNames::Update, DeviceId, UpdateParameters, InStartTime, InEndTime, Builder);
+
+		return Builder.Build();
 	}
 
 	void FVirtualLoopTraceProvider::OnTimingViewTimeMarkerChanged(double TimeMarker)

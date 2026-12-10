@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "RigVMFunctions/Math/RigVMFunction_MathQuaternion.h"
 #include "RigVMFunctions/Math/RigVMFunction_MathTransform.h"
@@ -144,6 +145,11 @@ FRigVMFunction_MathQuaternionInverse_Execute()
 FRigVMFunction_MathQuaternionSlerp_Execute()
 {
 	Result = FQuat::Slerp(A, B, T);
+}
+
+FRigVMFunction_MathQuaternionQInterpTo_Execute()
+{
+	Result = FMath::QInterpTo(A, B, DeltaTime, InterpolationSpeed);
 }
 
 FRigVMFunction_MathQuaternionEquals_Execute()

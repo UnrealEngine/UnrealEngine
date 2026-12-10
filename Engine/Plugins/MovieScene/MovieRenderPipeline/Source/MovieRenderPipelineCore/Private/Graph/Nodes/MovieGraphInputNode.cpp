@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Graph/Nodes/MovieGraphInputNode.h"
 
@@ -90,6 +91,23 @@ FString UMovieGraphInputNode::GetResolvedValueForOutputPin(const FName& InPinNam
 	}
 
 	return FString();
+}
+
+bool UMovieGraphInputNode::GetResolvedValueForOutputPin(const FName& InPinName, const FMovieGraphTraversalContext* InContext, TObjectPtr<UMovieGraphValueContainer>& OutValueContainer) const
+{
+	if (const UMovieGraphConfig* Graph = GetGraph())
+	{
+		for (UMovieGraphInput* Input : Graph->GetInputs())
+		{
+			if (Input && (FName(Input->GetMemberName()) == InPinName))
+			{
+				OutValueContainer = Input;
+				return true;
+			}
+		}
+	}
+
+	return false;
 }
 
 bool UMovieGraphInputNode::CanBeDisabled() const

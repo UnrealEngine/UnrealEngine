@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "RHIStrings.h"
 #include "Containers/BitArray.h"
@@ -238,6 +239,12 @@ FName ShaderPlatformToPlatformName(EShaderPlatform Platform)
 		}
 		else
 		{
+#if WITH_EDITOR
+			if (Platform < SP_NumPlatforms && FDataDrivenShaderPlatformInfo::IsValid(Platform) && FDataDrivenShaderPlatformInfo::GetIsPreviewPlatform(Platform))
+			{
+				return FDataDrivenShaderPlatformInfo::GetPlatformName(Platform);
+			}
+#endif
 			return NAME_None;
 		}
 	}
@@ -449,6 +456,7 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	RHI_RESOURCE_TYPE_DEF(RayTracingGeometry),
 	RHI_RESOURCE_TYPE_DEF(RayTracingScene),
+	RHI_RESOURCE_TYPE_DEF(RayTracingOpacityMicromapArray),
 	RHI_RESOURCE_TYPE_DEF(StagingBuffer),
 	RHI_RESOURCE_TYPE_DEF(CustomPresent),
 	RHI_RESOURCE_TYPE_DEF(ShaderLibrary),
@@ -732,6 +740,10 @@ const TCHAR* GetUniformBufferBaseTypeString(EUniformBufferBaseType BaseType)
 		return TEXT("UBMT_RESOURCE_COLLECTION");
 	case UBMT_DESCRIPTOR_RANGE:
 		return TEXT("UBMT_DESCRIPTOR_RANGE");
+	case UBMT_RDG_UNIFORM_BLOCK:
+		return TEXT("UBMT_RDG_UNIFORM_BLOCK");
+	case UBMT_UNIFORM_BLOCK:
+		return TEXT("UBMT_UNIFORM_BLOCK");
 	}
 	return TEXT("");
 }

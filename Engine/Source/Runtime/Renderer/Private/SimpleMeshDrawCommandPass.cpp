@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 	SimpleMeshDrawCommandPass.cpp: 
@@ -33,28 +34,26 @@ void FSimpleMeshDrawCommandPass::BuildRenderingCommands(FRDGBuilder& GraphBuilde
 	ApplyViewOverridesToMeshDrawCommands(View, VisibleMeshDrawCommands, DynamicMeshDrawCommandStorage, GraphicsMinimalPipelineStateSet, bNeedsInitialization);
 
 	VisibleMeshDrawCommands.Sort(FCompareFMeshDrawCommands());
-	if (GPUScene.IsEnabled())
+
+	int32 MaxInstances = 0;
+	int32 VisibleMeshDrawCommandsNum = 0;
+	int32 NewPassVisibleMeshDrawCommandsNum = 0;
+
+	// 1. Run draw command setup, but only the first time.
+	if (!bWasDrawCommandsSetup)
 	{
-		int32 MaxInstances = 0;
-		int32 VisibleMeshDrawCommandsNum = 0;
-		int32 NewPassVisibleMeshDrawCommandsNum = 0;
-
-		// 1. Run draw command setup, but only the first time.
-		if (!bWasDrawCommandsSetup)
-		{
-			InstanceCullingContext.SetupDrawCommands(VisibleMeshDrawCommands, true, &GPUScene.GetScene(), MaxInstances, VisibleMeshDrawCommandsNum, NewPassVisibleMeshDrawCommandsNum);
-			bWasDrawCommandsSetup = true;
-		}
-
-		// 2. Run finalize culling commands pass
-		check(View.bIsViewInfo);
-		const FViewInfo* ViewInfo = static_cast<const FViewInfo*>(&View);
-		InstanceCullingContext.SetDynamicPrimitiveInstanceOffsets(ViewInfo->DynamicPrimitiveCollector.GetInstanceSceneDataOffset(), ViewInfo->DynamicPrimitiveCollector.NumInstances());
-		InstanceCullingContext.BuildRenderingCommands(GraphBuilder, GPUScene, &OutInstanceCullingDrawParams);
-		
-		// Signal that scene primitives are supported, used for validation, the existence of a valid InstanceCullingResult is the required signal
-		bSupportsScenePrimitives = true;
+		InstanceCullingContext.SetupDrawCommands(VisibleMeshDrawCommands, true, &GPUScene.GetScene(), MaxInstances, VisibleMeshDrawCommandsNum, NewPassVisibleMeshDrawCommandsNum);
+		bWasDrawCommandsSetup = true;
 	}
+
+	// 2. Run finalize culling commands pass
+	check(View.bIsViewInfo);
+	const FViewInfo* ViewInfo = static_cast<const FViewInfo*>(&View);
+	InstanceCullingContext.SetDynamicPrimitiveInstanceOffsets(ViewInfo->DynamicPrimitiveCollector.GetInstanceSceneDataOffset(), ViewInfo->DynamicPrimitiveCollector.NumInstances());
+	InstanceCullingContext.BuildRenderingCommands(GraphBuilder, GPUScene, &OutInstanceCullingDrawParams);
+		
+	// Signal that scene primitives are supported, used for validation, the existence of a valid InstanceCullingResult is the required signal
+	bSupportsScenePrimitives = true;
 }
 
 void FSimpleMeshDrawCommandPass::BuildRenderingCommands(FRDGBuilder& GraphBuilder, const FSceneView& View, const FScene& Scene, FInstanceCullingDrawParams& OutInstanceCullingDrawParams)
@@ -80,15 +79,14 @@ void FSimpleMeshDrawCommandPass::SubmitDraw(FRHICommandList& RHICmdList, const F
 		else
 		{
 			FMeshDrawCommandSceneArgs SceneArgs;
+			const FMeshDrawCommandOverrideArgs OverrideArgs = GetMeshDrawCommandOverrideArgs(InstanceCullingDrawParams);
+			SceneArgs.PrimitiveIdsBuffer = OverrideArgs.InstanceBuffer;
 			if (InstanceCullingContext.bUsesUniformBufferView)
 			{
-				SceneArgs.BatchedPrimitiveSlot = InstanceCullingContext.InstanceCullingStaticSlot;
+				SceneArgs.BatchedPrimitiveDataSRV = OverrideArgs.BatchedPrimitiveDataSRV;
+				SceneArgs.BatchedInstanceDataSRV = OverrideArgs.BatchedInstanceDataSRV;
 			}
-			else
-			{
-				SceneArgs.PrimitiveIdsBuffer = GetMeshDrawCommandOverrideArgs(InstanceCullingDrawParams).InstanceBuffer;
-			}
-			SceneArgs.PrimitiveIdOffset = 0u;
+			
 			const uint32 PrimitiveIdBufferStride = FInstanceCullingContext::GetInstanceIdBufferStride(InstanceCullingContext.ShaderPlatform);
 
 			SubmitMeshDrawCommandsRange(VisibleMeshDrawCommands, GraphicsMinimalPipelineStateSet, SceneArgs, PrimitiveIdBufferStride, false, 0, VisibleMeshDrawCommands.Num(), InstanceFactor, RHICmdList);

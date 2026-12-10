@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "UbaObjectFileLLVMIR.h"
 #include "UbaBinaryReaderWriter.h"
@@ -883,14 +884,19 @@ namespace uba
 					continue;
 				if (linkage == 19) // LinkOnceODRLinkage
 				{
+					// Still tracked so defined-but-not-exported uses of the symbol are not counted as imports below,
+					// but must remain an export candidate: a dllimport'd template static data member (e.g.
+					// TBindingAutoRegistrar<T>::Registration) is only defined as linkonce_odr in its home module, and
+					// dependent binaries reference it solely through __imp_. The COFF path (ParseAllSymbols) exports
+					// all defined externals including COMDATs, so LTO objects must match or such symbols vanish from
+					// the import lib and the link fails with undefined __imp_ symbols.
 					recordsWithOds.insert(name);
-					continue;
 				}
 
-				// ExternalLinkage || DLLImportLinkage || DLLExportLinkage || LinkOnceODRAutoHideLinkage || WeakODRLinkage
+				// ExternalLinkage || DLLImportLinkage || DLLExportLinkage || LinkOnceODRAutoHideLinkage || WeakODRLinkage || LinkOnceODRLinkage
 				if (parseMode == ObjectFileParseMode_All)
 				{
-					isExported = linkage == 0 || linkage == 5 || linkage == 6 || linkage == 15 || linkage == 17;
+					isExported = linkage == 0 || linkage == 5 || linkage == 6 || linkage == 15 || linkage == 17 || linkage == 19;
 					if (dllStorage == DllStorage_Import)
 						isExported = false;
 				}

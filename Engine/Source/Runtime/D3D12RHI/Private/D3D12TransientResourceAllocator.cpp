@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "D3D12TransientResourceAllocator.h"
 #include "D3D12RHIPrivate.h"
@@ -78,7 +79,7 @@ FD3D12TransientHeap::FD3D12TransientHeap(const FInitializer& Initializer, FD3D12
 	}
 
 	Heap = new FD3D12Heap(Device, VisibleNodeMask);
-	Heap->SetHeap(D3DHeap, TEXT("TransientResourceAllocator Backing Heap"), true, true);
+	Heap->SetHeap(D3DHeap, TEXT("TransientResourceAllocator Backing Heap"), ED3D12HeapFlags::Default | ED3D12HeapFlags::ForceGetGPUAddress);
 	Heap->SetIsTransient(true);
 	Heap->BeginTrackingResidency(Desc.SizeInBytes);
 

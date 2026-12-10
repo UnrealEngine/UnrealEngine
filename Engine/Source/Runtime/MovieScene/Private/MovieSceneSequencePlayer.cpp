@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "MovieSceneSequencePlayer.h"
 #include "MovieScene.h"
@@ -118,7 +119,7 @@ FFrameTime FMovieSceneSequencePlaybackParams::GetPlaybackPosition(UMovieSceneSeq
 
 			if (MarkedIndex != INDEX_NONE)
 			{
-				PlaybackPosition = ConvertFrameTime(MovieScene->GetMarkedFrames()[MarkedIndex].FrameNumber, MovieScene->GetTickResolution(), MovieScene->GetDisplayRate());
+				PlaybackPosition = ConvertFrameTime(MovieScene->GetMarkedFrames()[MarkedIndex].GetStartFrame(), MovieScene->GetTickResolution(), MovieScene->GetDisplayRate());
 			}
 		}
 	}
@@ -157,7 +158,7 @@ FFrameTime FMovieSceneSequencePlaybackParams::GetPlaybackPosition(UMovieSceneSeq
 		
 		if (MarkedIndex != INDEX_NONE)
 		{
-			PlaybackPosition = ConvertFrameTime(MovieScene->GetMarkedFrames()[MarkedIndex].FrameNumber, TickResolution, DisplayRate);
+			PlaybackPosition = ConvertFrameTime(MovieScene->GetMarkedFrames()[MarkedIndex].GetStartFrame(), TickResolution, DisplayRate);
 		}
 	}
 	else if (PositionType == EMovieScenePositionType::Timecode)
@@ -224,6 +225,7 @@ void UMovieSceneSequencePlayer::GetLifetimeReplicatedProps(TArray<FLifetimePrope
 	Super::GetLifetimeReplicatedProps(OutLifetimeProps);
 
 	DOREPLIFETIME(UMovieSceneSequencePlayer, NetSyncProps);
+	DOREPLIFETIME(UMovieSceneSequencePlayer, NetSyncSequencePath);
 	DOREPLIFETIME(UMovieSceneSequencePlayer, bReversePlayback);
 	DOREPLIFETIME(UMovieSceneSequencePlayer, StartTime);
 	DOREPLIFETIME(UMovieSceneSequencePlayer, DurationFrames);
@@ -324,6 +326,8 @@ void UMovieSceneSequencePlayer::PlayInternal()
 	{
 		const FString SequenceName = GetSequenceName(true);
 		UE_LOGF(LogMovieScene, Verbose, "PlayInternal - %ls (current status: %ls)", *SequenceName, *UEnum::GetValueAsString(Status));
+
+		UnobservedServerSerialNumber.Reset();
 
 		// Set playback status to playing before any calls to update the position
 		Status = EMovieScenePlayerStatus::Playing;
@@ -444,7 +448,9 @@ void UMovieSceneSequencePlayer::StopAtCurrentTime()
 
 void UMovieSceneSequencePlayer::StopInternal(FFrameTime TimeToResetTo)
 {
-	if (Observer && !Observer->CanObserveSequence())
+	// A running player must always be able to stop, even if it became unobservable during playback,
+	// otherwise the state it changed (cinematic mode, camera, animated objects) is never restored.
+	if (Observer && !IsPlaying() && !IsPaused() && !Observer->CanObserveSequence())
 	{
 		return;
 	}
@@ -1070,6 +1076,10 @@ void UMovieSceneSequencePlayer::Initialize(UMovieSceneSequence* InSequence)
 	TimeController->Reset(GetCurrentTime());
 
 	// Update the sync properties on the server.
+	if (HasAuthority())
+	{
+		NetSyncSequencePath = FSoftObjectPath(Sequence);
+	}
 	UpdateNetworkSyncProperties();
 	// On the client, we also update LastKnownPosition. This is because our first PostNetReceive
 	// could be called with an incomplete set of replicated values in very rare cases... so for instance we might
@@ -1078,7 +1088,13 @@ void UMovieSceneSequencePlayer::Initialize(UMovieSceneSequence* InSequence)
 	// frame of the sequence, as initialized above (SetFrameRange). At this point, we would incorrectly assume that the server 
 	// jumped to frame 0 and we would do the same, when really the server hasn't moved and it's just that the correct
 	// LastKnownPosition value is coming in a later net packet.
-	NetSyncProps.LastKnownPosition = PlayPosition.GetCurrentPosition();
+	// That doesn't apply if NetSyncSequencePath already matches (e.g. a client joining mid-playback): the server writes it and
+	// LastKnownPosition in this same call, so they replicate together and the position we hold is the server's latest for this
+	// sequence. Keep it, or we would play from the start.
+	if (!HasAuthority() && NetSyncSequencePath != FSoftObjectPath(InSequence))
+	{
+		NetSyncProps.LastKnownPosition = PlayPosition.GetCurrentPosition();
+	}
 }
 
 void UMovieSceneSequencePlayer::Update(const float DeltaSeconds)
@@ -1091,6 +1107,24 @@ void UMovieSceneSequencePlayer::Update(const float DeltaSeconds)
 	}
 
 	UpdateNetworkSync();
+
+	// Observability can change mid-playback (e.g. a replicated instigator arriving before the server's stop),
+	// in which case every further update would be refused. Stop locally instead of freezing in place.
+	// A paused player is included: its state is still applied and network updates can no longer reach it.
+	// Never do this on the authority: its stop is multicast and would stop clients that can still observe.
+	if ((IsPlaying() || IsPaused()) && Observer && !HasAuthority() && !Observer->CanObserveSequence())
+	{
+		const FString SequenceName = GetSequenceName(true);
+		UE_LOGF(LogMovieScene, Warning, "Stopping sequence %ls because it became unobservable during playback.", *SequenceName);
+
+		// If the server is running this playback, its Playing status would restart us as soon as we become
+		// observable again, so sit the rest of it out.
+		if (NetSyncProps.LastKnownStatus != EMovieScenePlayerStatus::Stopped)
+		{
+			UnobservedServerSerialNumber = NetSyncProps.LastKnownSerialNumber;
+		}
+		StopInternal(PlayPosition.GetCurrentPosition());
+	}
 
 	if (TimeControllerState == ETimeControllerState::PreparingToPlay && TimeController->IsReadyToPlay())
 	{
@@ -1950,6 +1984,16 @@ void UMovieSceneSequencePlayer::PostNetReceive()
 				*UEnum::GetValueAsString(NetSyncProps.LastKnownStatus.GetValue()), *LexToString(NetSyncProps.LastKnownPosition));
 #endif
 		return;
+	}
+
+	if (UnobservedServerSerialNumber.IsSet())
+	{
+		if (NetSyncProps.LastKnownStatus != EMovieScenePlayerStatus::Stopped && NetSyncProps.LastKnownSerialNumber == UnobservedServerSerialNumber.GetValue())
+		{
+			UE_LOGF(LogMovieSceneRepl, Verbose, "Ignoring network update for sequence %ls: it was stopped locally after becoming unobservable during this playback.", *GetSequenceName(true));
+			return;
+		}
+		UnobservedServerSerialNumber.Reset();
 	}
 
 	const bool bHasStartedPlaying = NetSyncProps.LastKnownStatus == EMovieScenePlayerStatus::Playing && Status != EMovieScenePlayerStatus::Playing;

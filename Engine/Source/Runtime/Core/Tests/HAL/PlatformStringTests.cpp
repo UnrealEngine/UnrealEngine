@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #if WITH_TESTS
 
@@ -8,7 +9,7 @@
 
 #include "Tests/TestHarnessAdapter.h"
 
-TEST_CASE_NAMED(FHALPlatformStringTest, "System::Core::HAL::PlatformString", "[Core]")
+TEST_CASE_NAMED(FHALPlatformStringTest, "System::Core::HAL::PlatformString::Common", "[Core]")
 {
 	SECTION("Strupr TCHAR null-termination")
 	{

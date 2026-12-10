@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 using EpicGames.Core;
 using EpicGames.Horde;
@@ -19,6 +20,8 @@ namespace HordeAgent.Leases.Handlers
 		/// <inheritdoc/>
 		protected override async Task<LeaseResult> ExecuteAsync(ISession session, LeaseId leaseId, ConformTask conformTask, Tracer tracer, ILogger localLogger, CancellationToken cancellationToken)
 		{
+			using IDisposable? logIdScope = BeginLogIdScope(localLogger, conformTask.LogId);
+
 			await using IServerLogger serverLogger = session.HordeClient.CreateServerLogger(LogId.Parse(conformTask.LogId)).WithLocalLogger(localLogger);
 			
 			if (settings.CurrentValue.Mode == AgentMode.Workstation)

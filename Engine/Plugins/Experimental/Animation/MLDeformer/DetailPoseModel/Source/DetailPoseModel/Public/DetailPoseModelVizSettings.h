@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -23,8 +24,9 @@ public:
 	bool GetDrawDetailPose() const							{ return bDrawDetailPose; }
 	void SetDrawDetailPose(bool bDraw)						{ bDrawDetailPose = bDraw; }
 
-	static FName GetDetailPoseWeightPropertyName()			{ return GET_MEMBER_NAME_CHECKED(UDetailPoseModelVizSettings, DetailPoseWeight); }
-	static FName GetDrawDetailPosePropertyName()			{ return GET_MEMBER_NAME_CHECKED(UDetailPoseModelVizSettings, bDrawDetailPose); }
+	// These getters are defined in the cpp file on purpose, as inline definitions can cause unresolved symbols in monolithic builds.
+	static FName GetDetailPoseWeightPropertyName();
+	static FName GetDrawDetailPosePropertyName();
 
 private:
 	/** 

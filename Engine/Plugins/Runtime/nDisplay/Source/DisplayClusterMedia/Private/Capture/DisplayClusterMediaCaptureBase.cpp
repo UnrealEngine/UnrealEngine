@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Capture/DisplayClusterMediaCaptureBase.h"
 
@@ -16,6 +17,7 @@
 
 #include "RenderGraphBuilder.h"
 #include "RenderGraphUtils.h"
+#include "RenderingThread.h"
 #include "RHICommandList.h"
 #include "RHIUtilities.h"
 
@@ -137,6 +139,62 @@ void FDisplayClusterMediaCaptureBase::StopCapture()
 	}
 }
 
+void FDisplayClusterMediaCaptureBase::StopByRequest()
+{
+	if (!bStoppedByRequest)
+	{
+		UE_LOGF(LogDisplayClusterMedia, Log, "MediaCapture '%ls' stopped by request.", *GetMediaId());
+	}
+
+	bStoppedByRequest = true;
+
+	// The render thread reads MediaCapture while exporting; let queued exports finish before StopCapture() clears it
+	FlushRenderingCommands();
+	StopCapture();
+}
+
+void FDisplayClusterMediaCaptureBase::StartByRequest()
+{
+	if (bStoppedByRequest)
+	{
+		UE_LOGF(LogDisplayClusterMedia, Log, "MediaCapture '%ls' started by request.", *GetMediaId());
+	}
+
+	bStoppedByRequest = false;
+	if (!MediaCapture)
+	{
+		// StartCapture() adds render-thread callbacks; let the render thread finish the commands that broadcast them first
+		FlushRenderingCommands();
+		StartCapture();
+	}
+}
+
+EDisplayClusterMediaDeviceState FDisplayClusterMediaCaptureBase::GetDeviceState() const
+{
+	if (bStoppedByRequest)
+	{
+		return EDisplayClusterMediaDeviceState::StoppedByScript;
+	}
+
+	if (!MediaCapture)
+	{
+		return EDisplayClusterMediaDeviceState::Stopped;
+	}
+
+	switch (MediaCapture->GetState())
+	{
+	case EMediaCaptureState::Error:
+		return EDisplayClusterMediaDeviceState::Error;
+
+	case EMediaCaptureState::Capturing:
+	case EMediaCaptureState::Preparing:
+		return EDisplayClusterMediaDeviceState::Running;
+
+	default:
+		return EDisplayClusterMediaDeviceState::Stopped;
+	}
+}
+
 void FDisplayClusterMediaCaptureBase::ExportMediaData_RenderThread(FRDGBuilder& GraphBuilder, const FMediaOutputTextureInfo& TextureInfo)
 {
 	// Check if MediaCapture is available
@@ -167,12 +225,8 @@ void FDisplayClusterMediaCaptureBase::ExportMediaData_RenderThread(FRDGBuilder& 
 
 	bool bCaptureSucceeded = false;
 
-	// Is PQ-encoding required?
-	constexpr bool bConsideringLateOCIOEnabled = true;
-	const bool bLateOCIOWithPQTransfer = IsTransferPQ(bConsideringLateOCIOEnabled);
-
 	// When PQ encoding is required, we have to add a separate PQ-encoding pass
-	if (bLateOCIOWithPQTransfer)
+	if (ShouldEncodePQ_RenderThread())
 	{
 		// Allocate intermediate PQ texture of PF_A2B10G10R10 pixel format
 		FRDGTextureDesc TexturePQDesc = FRDGTextureDesc::Create2D(TextureInfo.Region.Size(), PF_A2B10G10R10, FClearValueBinding::Black, TexCreate_ShaderResource | TexCreate_RenderTargetable);
@@ -205,9 +259,22 @@ void FDisplayClusterMediaCaptureBase::ExportMediaData_RenderThread(FRDGBuilder& 
 		bCaptureSucceeded = MediaCapture->TryCaptureImmediate_RenderThread(GraphBuilder, TextureInfo.Texture, TextureInfo.Region);
 	}
 
-	if(!bCaptureSucceeded)
+	// Warn once per run of failures: a capture that failed to start keeps exporting (and failing) until its automatic restart
+	if (!bCaptureSucceeded)
 	{
-		UE_LOGF(LogDisplayClusterMedia, Warning, "MediaCapture '%ls': failed to capture resource", *GetMediaId());
+		if (!bCaptureFailureLogged_RenderThread)
+		{
+			UE_LOGF(LogDisplayClusterMedia, Warning, "MediaCapture '%ls': failed to capture resource", *GetMediaId());
+			bCaptureFailureLogged_RenderThread = true;
+		}
+		else
+		{
+			UE_LOGF(LogDisplayClusterMedia, Verbose, "MediaCapture '%ls': failed to capture resource", *GetMediaId());
+		}
+	}
+	else
+	{
+		bCaptureFailureLogged_RenderThread = false;
 	}
 }
 
@@ -241,7 +308,8 @@ bool FDisplayClusterMediaCaptureBase::IsValidRequestData(const FMediaOutputTextu
 
 void FDisplayClusterMediaCaptureBase::OnPostClusterTick()
 {
-	if (MediaCapture)
+	// A capture stopped by request stays stopped until StartByRequest
+	if (MediaCapture && !bStoppedByRequest)
 	{
 		EMediaCaptureState MediaCaptureState = MediaCapture->GetState();
 

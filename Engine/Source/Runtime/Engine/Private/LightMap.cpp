@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 	LightMap.cpp: Light-map implementation.
@@ -653,7 +654,10 @@ void FLightMapPendingTexture::FinishCacheTexture(UTexture2D* Texture)
 {
 	check(IsInGameThread()); // updating global variables needs to be done in main thread
 	check(Texture != nullptr);
-
+	
+	// @todo Oodle : I think this should be BlockOnAnyAsyncBuild
+	//	and the UpdateResource should be removed completely
+	//	though not sure why any blocking here is wanted/needed at all
 	Texture->FinishCachePlatformData();
 	Texture->UpdateResource();
 
@@ -666,6 +670,10 @@ void FLightMapPendingTexture::PostEncode(UTexture2D* Texture)
 {
 	check(IsInGameThread());
 	check(Texture != nullptr);
+
+	Texture->SetModernSettingsForNewOrChangedTexture();
+
+	// @todo Oodle : I think better & more standard to just do PostEditChange() ?
 	Texture->CachePlatformData(true, true);
 }
 

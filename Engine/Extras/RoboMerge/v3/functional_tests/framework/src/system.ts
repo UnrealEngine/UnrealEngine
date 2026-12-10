@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 import * as System from 'fs'
 
 export function mkdir(path: string) {
@@ -43,7 +44,7 @@ export function writeFile(path: string, content: string) {
 
 export function appendToFile(path: string, content: string) {
 	return new Promise<void>((done, fail) => {
-		System.appendFile(path, content, 'ascii', (err: Error) => {
+		System.appendFile(path, content, 'ascii', (err: NodeJS.ErrnoException | null) => {
 			if (err) {
 				fail(err)
 			}

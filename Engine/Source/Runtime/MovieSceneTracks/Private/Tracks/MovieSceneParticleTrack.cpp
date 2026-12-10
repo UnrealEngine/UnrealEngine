@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Tracks/MovieSceneParticleTrack.h"
 #include "Evaluation/MovieSceneParticleTemplate.h"
@@ -73,7 +74,7 @@ void UMovieSceneParticleTrack::AddNewSection( FFrameNumber SectionTime )
 	if ( MovieSceneHelpers::FindSectionAtTime( ParticleSections, SectionTime ) == nullptr )
 	{
 		UMovieSceneParticleSection* NewSection = Cast<UMovieSceneParticleSection>( CreateNewSection() );
-		ParticleSections.Add(NewSection);
+		UMovieSceneTrack::AddSection(*NewSection);
 	}
 }
 

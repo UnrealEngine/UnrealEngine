@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "StateTreeEditor.h"
 #include "AssetRegistry/AssetRegistryModule.h"
@@ -172,7 +173,7 @@ void FStateTreeEditor::InitEditor( const EToolkitMode::Type Mode, const TSharedP
 	CompilerResultsListing = MessageLogModule.GetLogListing(CompilerLogListingName);
 	CompilerResults = MessageLogModule.CreateLogListingWidget(CompilerResultsListing.ToSharedRef());
 
-	TSharedRef<FTabManager::FLayout> StandaloneDefaultLayout = FTabManager::NewLayout("Standalone_StateTree_Layout_v5")
+	TSharedRef<FTabManager::FLayout> StandaloneDefaultLayout = FTabManager::NewLayout("Standalone_StateTree_Layout_v7")
 	->AddArea
 	(
 		FTabManager::NewPrimaryArea()->SetOrientation(Orient_Vertical)
@@ -186,6 +187,7 @@ void FStateTreeEditor::InitEditor( const EToolkitMode::Type Mode, const TSharedP
 				->SetExtensionId(LayoutLeftStackId)
 				->AddTab(AssetDetailsTabId, ETabState::OpenedTab)
 				->AddTab(UE::StateTreeEditor::FWorkspaceTabHost::OutlinerTabId.Resolve(), ETabState::ClosedTab)
+				->AddTab(UE::StateTreeEditor::FWorkspaceTabHost::GraphViewTabID.Resolve(), ETabState::ClosedTab)
 				->AddTab(UE::StateTreeEditor::FWorkspaceTabHost::StatisticsTabId.Resolve(), ETabState::ClosedTab)
 				->SetForegroundTab(AssetDetailsTabId)
 			)
@@ -195,9 +197,13 @@ void FStateTreeEditor::InitEditor( const EToolkitMode::Type Mode, const TSharedP
 				->SetSizeCoefficient(0.5f)
 				->Split
 				(
-					FTabManager::NewStack()
+					FTabManager::NewSplitter()->SetOrientation(Orient_Horizontal)
 					->SetSizeCoefficient(0.75f)
-					->AddTab(StateTreeViewTabId, ETabState::OpenedTab)
+					->Split
+					(
+						FTabManager::NewStack()
+						->AddTab(StateTreeViewTabId, ETabState::OpenedTab)
+					)
 				)
 				->Split
 				(

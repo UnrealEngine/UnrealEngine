@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 
 #include "MeterAnalyzer.h"
@@ -52,8 +53,8 @@ namespace Audio
 				// Track how many samples clipped in this block
 				ClippingData.NumSamplesClipping++;
 
-				// Track the max clipping value in this block of audio
-				ClippingData.ClippingValue = FMath::Max(ClippingData.ClippingValue, InData[i]);
+				// Track the max clipping magnitude in this block of audio, so negative samples count too
+				ClippingData.ClippingValue = FMath::Max(ClippingData.ClippingValue, FMath::Abs(InData[i]));
 			}
 		}
 
@@ -66,52 +67,30 @@ namespace Audio
 		for (int32 ChannelIndex = 0; ChannelIndex < NumChannels; ChannelIndex++)
 		{
 			FEnvelopeData& EnvelopeData = EnvelopeDataPerChannel[ChannelIndex];
-			// Reset max envelope data. 
+			// Reset max envelope and peak data.
 			EnvelopeData.MaxEnvelopeValue = 0.f;
-			if (EnvelopeData.FramesUntilPeakReset < 1)
-			{
-				EnvelopeData.PeakValue = 0;
-			}
-
-			// Temp variables to hold onto prior frame's envelope info.
-			float PriorValue = EnvelopeData.PriorEnvelopeValue;
-			bool bPriorSlopeIsPositive = EnvelopeData.bPriorEnvelopeSlopeIsPositive;
+			EnvelopeData.MaxPeakValue = 0.f;
 
 			for (int32 SampleIndex = ChannelIndex; SampleIndex < NumSamples; SampleIndex += NumChannels)
 			{
+				const float EnvelopeValue = Envelope[SampleIndex];
+
 				// Get maximum value in envelope.
-				EnvelopeData.MaxEnvelopeValue = FMath::Max(Envelope[SampleIndex], EnvelopeData.MaxEnvelopeValue);
+				EnvelopeData.MaxEnvelopeValue = FMath::Max(EnvelopeValue, EnvelopeData.MaxEnvelopeValue);
 
-				// Positive if we're rising
-				bool bNewSlopeIsNegative = (Envelope[SampleIndex] - PriorValue) >= 0.0f;
-				bool bIsPeak = bNewSlopeIsNegative && bPriorSlopeIsPositive;
-
-				// Detect if the new peak envelope value is less than the previous peak envelope value (i.e. local maximum)
-				if (bIsPeak)
+				// Hold the peak for PeakHoldFrames, then restart from the current envelope value
+				if ((EnvelopeValue >= EnvelopeData.PeakValue) || (EnvelopeData.FramesPeakHeld >= PeakHoldFrames))
 				{
-					const int32 FrameIndex = SampleIndex / NumChannels;
-
-					// Check if the peak value is larger than the current peak value or if enough time has elapsed to store a new peak
-					if ((EnvelopeData.PeakValue < Envelope[SampleIndex]) || (FrameIndex > EnvelopeData.FramesUntilPeakReset))
-					{
-						EnvelopeData.PeakValue = Envelope[SampleIndex];
-						EnvelopeData.FramesUntilPeakReset = FrameIndex + PeakHoldFrames;
-					}
+					EnvelopeData.PeakValue = EnvelopeValue;
+					EnvelopeData.FramesPeakHeld = 0;
+				}
+				else
+				{
+					EnvelopeData.FramesPeakHeld++;
 				}
 
-				// Update the current peak envelope data to the new value
-				PriorValue = Envelope[SampleIndex];
-				bPriorSlopeIsPositive = !bNewSlopeIsNegative;
-			}
-
-			// Save for next call
-			EnvelopeData.PriorEnvelopeValue = PriorValue;
-			EnvelopeData.bPriorEnvelopeSlopeIsPositive = bPriorSlopeIsPositive;
-
-			if (EnvelopeData.FramesUntilPeakReset > 0)
-			{
-				// Decrement frame counters for next call.
-				EnvelopeData.FramesUntilPeakReset -= NumFrames;
+				// Report the block's highest held value, so the peak is never below the meter value
+				EnvelopeData.MaxPeakValue = FMath::Max(EnvelopeData.PeakValue, EnvelopeData.MaxPeakValue);
 			}
 		}
 
@@ -133,7 +112,7 @@ namespace Audio
 			const FEnvelopeData& EnvData = EnvelopeDataPerChannel[ChannelIndex];
 
 			Results.MeterValues.Add(EnvData.MaxEnvelopeValue);
-			Results.PeakValues.Add(EnvData.PeakValue);
+			Results.PeakValues.Add(EnvData.MaxPeakValue);
 		}
 
 		return Results;

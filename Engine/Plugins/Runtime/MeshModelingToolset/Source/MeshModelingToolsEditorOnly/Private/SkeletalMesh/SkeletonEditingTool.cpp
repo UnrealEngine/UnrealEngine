@@ -1,14 +1,17 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 
 #include "SkeletalMesh/SkeletonEditingTool.h"
 
+#include "Algo/Transform.h"
 #include "ContextObjectStore.h"
 #include "InteractiveToolManager.h"
 #include "ModelingToolTargetUtil.h"
 #include "SkeletalDebugRendering.h"
 #include "ToolTargetManager.h"
 #include "BaseBehaviors/SingleClickBehavior.h"
+#include "Animation/BoneReference.h"
 #include "Animation/Skeleton.h"
 #include "Engine/SkeletalMesh.h"
 #include "Components/SkeletalMeshComponent.h"
@@ -20,9 +23,10 @@
 #include "BaseGizmos/GizmoViewContext.h"
 #include "DynamicMesh/MeshNormals.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
+#include "Framework/Notifications/NotificationManager.h"
 #include "Preferences/PersonaOptions.h"
 #include "DynamicSubmesh3.h"
-#include "Selection/PolygonSelectionMechanic.h"
+#include "Selection/DynamicMeshElementSelectionMechanic.h"
 
 #include "SkeletalMesh/SkeletonTransformProxy.h"
 #include "SkeletalMesh/SReferenceSkeletonTree.h"
@@ -33,12 +37,51 @@
 #include "TargetInterfaces/SkeletonProvider.h"
 #include "TargetInterfaces/SkeletonCommitter.h"
 #include "TargetInterfaces/SkeletalMeshBackedTarget.h"
+#include "Widgets/Notifications/SNotificationList.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(SkeletonEditingTool)
 
 #define LOCTEXT_NAMESPACE "USkeletonEditingTool"
 
 IMPLEMENT_HIT_PROXY(HBoneHitProxy, HHitProxy)
+
+namespace SkeletonEditingToolLocals
+{
+
+static void GetSelectedMeshEdges(const FDynamicMesh3& InMesh, const UE::Geometry::FGeometrySelection& InSelection, TArray<int32>& OutEdgeIDs)
+{
+	using namespace UE::Geometry;
+
+	TSet<int32> EdgeIDs;
+	if (InSelection.TopologyType == EGeometryTopologyType::Polygroup)
+	{
+		constexpr bool bAutoBuild = true;
+		const FGroupTopology GroupTopology(&InMesh, bAutoBuild);
+		for (const uint64 Element : InSelection.Selection)
+		{
+			const int32 GroupEdgeID = static_cast<int32>(FGeoSelectionID(Element).TopologyID);
+			if (GroupTopology.Edges.IsValidIndex(GroupEdgeID))
+			{
+				EdgeIDs.Append(GroupTopology.GetGroupEdgeEdges(GroupEdgeID));
+			}
+		}
+	}
+	else
+	{
+		for (const uint64 Element : InSelection.Selection)
+		{
+			const FMeshTriEdgeID TriEdgeID(FGeoSelectionID(Element).GeometryID);
+			const int32 TriangleID = static_cast<int32>(TriEdgeID.TriangleID);
+			if (InMesh.IsTriangle(TriangleID) && TriEdgeID.TriEdgeIndex < 3)
+			{
+				EdgeIDs.Add(InMesh.GetTriEdge(TriangleID, static_cast<int32>(TriEdgeID.TriEdgeIndex)));
+			}
+		}
+	}
+	OutEdgeIDs = EdgeIDs.Array();
+}
+
+} // namespace SkeletonEditingToolLocals
 
 namespace SkeletonEditingTool
 {
@@ -97,10 +140,11 @@ void FSkeletonEditingToolCommands::RegisterCommands()
 	UI_COMMAND(AddSuffix, "Add Suffix", "Add a suffix to the selected bone(s) name(s).", EUserInterfaceActionType::Button, FInputChord());
 	
 	UI_COMMAND(CopyBones, "Copy Bone(s)", "Copy selected bone(s).", EUserInterfaceActionType::Button, FInputChord(EKeys::C, EModifierKey::Control));
+	UI_COMMAND(CopyBoneReferences, "Copy Bone Reference(s)", "Copy the bone reference(s) of selected bone(s), so they can be pasted on an array of bone references.\nExample: When copying bone_1 and bone_2, the clipboard will hold ((BoneName=\"bone_1\"),(BoneName=\"bone_2\")).", EUserInterfaceActionType::Button, FInputChord(EKeys::C, EModifierKey::Control | EModifierKey::Shift));
 	UI_COMMAND(PasteBonesLocal, "Paste Bone(s) Local", "Paste bone(s) using the local transform of the copied bones.", EUserInterfaceActionType::Button, FInputChord(EKeys::V, EModifierKey::Control));
 	UI_COMMAND(PasteBonesGlobal, "Paste Bone(s) Global", "Paste bone(s) using the global transform of the copied bones.", EUserInterfaceActionType::Button, FInputChord(EKeys::V, EModifierKey::Control | EModifierKey::Shift));
 	
-	UI_COMMAND(CopyBoneTransforms, "Copy Bone Transform(s)", "Copy selected bone(s) transforms.", EUserInterfaceActionType::Button, FInputChord(EKeys::C, EModifierKey::Control | EModifierKey::Shift));
+	UI_COMMAND(CopyBoneTransforms, "Copy Bone Transform(s)", "Copy selected bone(s) transforms.", EUserInterfaceActionType::Button, FInputChord(EKeys::C, EModifierKey::Control | EModifierKey::Alt));
 	UI_COMMAND(PasteBoneTransformsLocal, "Paste Bone Transform(s) Local", "Paste local bone transform(s) to the selected bones.", EUserInterfaceActionType::Button, FInputChord(EKeys::V, EModifierKey::Control | EModifierKey::Alt));
 	UI_COMMAND(PasteBoneTransformsGlobal, "Paste Bone Transform(s) Global", "Paste global bone transfrom(s) to the selected bones.", EUserInterfaceActionType::Button, FInputChord(EKeys::V, EModifierKey::Control | EModifierKey::Shift | EModifierKey::Alt));
 
@@ -233,13 +277,6 @@ void USkeletonEditingTool::SetupPreviewMesh()
 
 	const FComponentMaterialSet MaterialSet = UE::ToolTarget::GetMaterialSet(Target);
 	PreviewMesh->SetMaterials(MaterialSet.Materials);
-	
-	// configure secondary render material for selected triangles
-	UMaterialInterface* SelectionMaterial = ToolSetupUtil::GetSelectionMaterial(FLinearColor::Yellow, GetToolManager());
-	if (SelectionMaterial != nullptr)
-	{
-		PreviewMesh->SetSecondaryRenderMaterial(SelectionMaterial);
-	}
 
 	// FIXME: This setting really belongs on the underlying mesh.
 	UDynamicMeshComponent* DynamicMeshComponent = Cast<UDynamicMeshComponent>(PreviewMesh->GetRootComponent());
@@ -334,6 +371,10 @@ void USkeletonEditingTool::SetupGizmo(USceneComponent* InComponent)
 		GizmoWrapper->Component = InComponent;
 		GizmoWrapper->Initialize();
 	}
+	else
+	{
+		bShutdownForMissingGizmo = true;
+	}
 
 	// bind coordinate system change
 	IToolsContextQueriesAPI* ToolsContextQueries = GetToolManager()->GetPairedGizmoManager()->GetContextQueriesAPI();
@@ -368,6 +409,22 @@ void USkeletonEditingTool::SetupWatchers()
 		},
 		this->Selection
 	);
+
+	ComponentSelectionWatcher.Initialize(
+		[this]()
+		{
+			return Properties->bEnableComponentSelection;
+		},
+		[this](bool bInEnableComponentSelection)
+		{
+			if (ComponentSelectionMechanic)
+			{
+				ComponentSelectionMechanic->SetEnabled(bInEnableComponentSelection);
+			}
+			UpdateGizmo();
+		},
+		Properties->bEnableComponentSelection
+	);
 }
 
 void USkeletonEditingTool::SetupComponentsSelection()
@@ -378,61 +435,18 @@ void USkeletonEditingTool::SetupComponentsSelection()
 	{
 		return;
 	}
-	
-	// set up vertex selection mechanic
-	SelectionMechanic = NewObject<UPolygonSelectionMechanic>(this);
-	SelectionMechanic->Setup(this);
-	SelectionMechanic->SetIsEnabled(false);
-	// the property is disabled and managed thru customization
-	SetToolPropertySourceEnabled(SelectionMechanic->Properties, false);
-	SelectionMechanic->SetSelectionDragToolUpdateType(ESelectionDragToolUpdateType::OnRelease);
-	SelectionMechanic->Properties->bDisplayPolygroupReliantControls = false;
 
-	SelectionMechanic->Properties->bSelectVertices = false;
-	SelectionMechanic->Properties->bSelectEdges = false;
-	SelectionMechanic->Properties->bSelectFaces = true;
-	SelectionMechanic->SetShowSelectableCorners(true);
+	UDynamicMeshComponent* DynamicMeshComponent = Cast<UDynamicMeshComponent>(PreviewMesh->GetRootComponent());
+	if (!DynamicMeshComponent)
+	{
+		return;
+	}
 
-	// adjust selection rendering for this context
-	SelectionMechanic->PolyEdgesRenderer.PointColor = FLinearColor(0.78f, 0.f, 0.78f);
-	SelectionMechanic->PolyEdgesRenderer.PointSize = 5.0f;
-	SelectionMechanic->PolyEdgesRenderer.DepthBias = 0.01f;
-	
-	SelectionMechanic->HilightRenderer.PointColor = FLinearColor::Red;
-	SelectionMechanic->HilightRenderer.PointSize = 10.0f;
-	
-	SelectionMechanic->SelectionRenderer.LineThickness = 0.0f;
-	SelectionMechanic->SelectionRenderer.DepthBias = 0.01f;
-	SelectionMechanic->SelectionRenderer.PointColor = FLinearColor::Yellow;
-	SelectionMechanic->SelectionRenderer.PointSize = 5.0f;
-	SelectionMechanic->SetShowEdges(false);
-	
-	// initialize the polygon selection mechanic
-	PreviewMesh->ProcessMesh([this](const FDynamicMesh3& Mesh)
-	{
-		Topology = MakeUnique<FTriangleGroupTopology>(&Mesh, true);
-		SelectionMechanic->Initialize(&Mesh,
-			FTransform::Identity,
-			TargetWorld.Get(),
-			Topology.Get(),
-			[this]() { return PreviewMesh->GetSpatial(); });
-	});
-
-	// triangles rendering
-	PreviewMesh->EnableSecondaryTriangleBuffers([this](const FDynamicMesh3* Mesh, int32 TriangleID)
-	{
-		return	Properties->bEnableComponentSelection &&
-				SelectionMechanic->Properties->bSelectFaces &&
-				SelectionMechanic->GetActiveSelection().IsSelectedTriangle(Mesh, Topology.Get(), TriangleID);
-	});
-	SelectionMechanic->OnSelectionChanged.AddWeakLambda(this, [this]()
-	{
-		PreviewMesh->FastNotifySecondaryTrianglesChanged();
-	});
-	SelectionMechanic->OnFaceSelectionPreviewChanged.AddWeakLambda(this, [this]()
-	{
-		PreviewMesh->FastNotifySecondaryTrianglesChanged();
-	});
+	ComponentSelectionMechanic = NewObject<UDynamicMeshElementSelectionMechanic>(this);
+	ComponentSelectionMechanic->Setup(this);
+	ComponentSelectionMechanic->Initialize(DynamicMeshComponent->GetDynamicMesh(), TargetWorld.Get(), PreviewMesh->GetTransform());
+	ComponentSelectionMechanic->SetMeshComponent(DynamicMeshComponent);
+	ComponentSelectionMechanic->SetEnabled(Properties->bEnableComponentSelection);
 }
 
 void USkeletonEditingTool::UpdateGizmo() const
@@ -510,11 +524,10 @@ void USkeletonEditingTool::Shutdown(EToolShutdownType ShutdownType)
 	
 	Super::Shutdown(ShutdownType);
 
-	if (SelectionMechanic)
+	if (ComponentSelectionMechanic)
 	{
-		SelectionMechanic->Properties->SaveProperties(this);
-		SelectionMechanic->Shutdown();
-		SelectionMechanic = nullptr;
+		ComponentSelectionMechanic->Shutdown();
+		ComponentSelectionMechanic = nullptr;
 	}
 	
 	// remove preview mesh
@@ -563,6 +576,7 @@ void USkeletonEditingTool::RegisterActions(FInteractiveToolActionSet& InOutActio
 	RegisterParentAction(InOutActionSet, GetActionId());
 	RegisterUnParentAction(InOutActionSet, GetActionId());
 	RegisterCopyAction(InOutActionSet, GetActionId());
+	RegisterCopyBoneReferencesAction(InOutActionSet, GetActionId());
 	RegisterPasteBonesLocalAction(InOutActionSet, GetActionId());
 	RegisterPasteBonesGlobalAction(InOutActionSet, GetActionId());
 	RegisterDuplicateAction(InOutActionSet, GetActionId());
@@ -572,6 +586,8 @@ void USkeletonEditingTool::RegisterActions(FInteractiveToolActionSet& InOutActio
 	RegisterSelectComponentsAction(InOutActionSet, GetActionId());
 	RegisterSelectionFilterCyclingAction(InOutActionSet, GetActionId());
 	RegisterSnapAction(InOutActionSet, GetActionId());
+	RegisterSnapTranslationAction(InOutActionSet, GetActionId());
+	RegisterSnapOrientationAction(InOutActionSet, GetActionId());
 }
 
 namespace SkeletonEditingTool::Private
@@ -584,6 +600,7 @@ namespace SkeletonEditingTool::Private
 		constexpr const TCHAR* ParentBones                 = TEXT("ParentBones");
 		constexpr const TCHAR* UnparentBones               = TEXT("UnparentBones");
 		constexpr const TCHAR* CopyBones                   = TEXT("CopyBones");
+		constexpr const TCHAR* CopyBoneReferences          = TEXT("CopyBoneReferences");
 		constexpr const TCHAR* PasteBonesLocal             = TEXT("PasteBonesLocal");
 		constexpr const TCHAR* PasteBonesGlobal            = TEXT("PasteBonesGlobal");
 		constexpr const TCHAR* DuplicateBones              = TEXT("DuplicateBones");
@@ -593,12 +610,9 @@ namespace SkeletonEditingTool::Private
 		constexpr const TCHAR* SelectComponents            = TEXT("SelectComponents");
 		constexpr const TCHAR* ComponentCycling            = TEXT("ComponentCycling");
 		constexpr const TCHAR* SnapBone                    = TEXT("SnapBone");
+		constexpr const TCHAR* SnapBoneTranslation         = TEXT("SnapBoneTranslation");
+		constexpr const TCHAR* SnapBoneOrientation         = TEXT("SnapBoneOrientation");
 	}
-
-	constexpr const TCHAR* const HotkeyHintCommands[] = {
-		Commands::CreateNewBone, Commands::DeleteSelectedBones, Commands::SelectBones, Commands::UnparentBones,
-		Commands::CopyBones, Commands::PasteBonesLocal, Commands::PasteBonesGlobal, Commands::DuplicateBones,
-	};
 }
 
 void USkeletonEditingTool::RegisterCreateAction(FInteractiveToolActionSet& InOutActionSet, const int32 InActionId)
@@ -694,6 +708,32 @@ void USkeletonEditingTool::RegisterCopyAction(FInteractiveToolActionSet& InOutAc
 		});
 }
 
+void USkeletonEditingTool::RegisterCopyBoneReferencesAction(FInteractiveToolActionSet& InOutActionSet, const int32 InActionId)
+{
+	using namespace SkeletonEditingTool::Private;
+	InOutActionSet.RegisterAction(this, InActionId, Commands::CopyBoneReferences,
+		LOCTEXT("CopyBoneReferences", "Copy Bone Reference(s)"),
+		LOCTEXT("CopyBoneReferencesDesc", "Copy the bone reference(s) of selected bone(s), so they can be pasted on an array of bone references.\nExample: When copying bone_1 and bone_2, the clipboard will hold ((BoneName=\"bone_1\"),(BoneName=\"bone_2\"))."),
+		EModifierKey::Control | EModifierKey::Shift, EKeys::C,
+		[this]()
+		{
+			if (!Modifier ||
+				Selection.IsEmpty())
+			{
+				return;
+			}
+
+			TArray<FBoneReference> BoneReferences;
+			Algo::Transform(Selection, BoneReferences,
+				[](const FName& BoneName)
+				{
+					return FBoneReference(BoneName);
+				});
+
+			SkeletonClipboard::CopyBoneReferencesToClipboard(BoneReferences);
+		});
+}
+
 void USkeletonEditingTool::RegisterPasteBonesLocalAction(FInteractiveToolActionSet& InOutActionSet, const int32 InActionId)
 {
 	using namespace SkeletonEditingTool::Private;
@@ -764,7 +804,7 @@ void USkeletonEditingTool::RegisterCopyBoneTransformsAction(FInteractiveToolActi
 	InOutActionSet.RegisterAction(this, InActionId, Commands::CopyBoneTransforms,
 		LOCTEXT("CopyBoneTransforms", "Copy Bone Transforms(s)"),
 		LOCTEXT("CopyBonesTransformsDesc", "Copy Bone Transforms(s)"),
-		EModifierKey::Control | EModifierKey::Shift, EKeys::C,
+		EModifierKey::Control | EModifierKey::Alt, EKeys::C,
 		[this]()
 		{
 			if (!Modifier)
@@ -815,52 +855,36 @@ void USkeletonEditingTool::RegisterSelectComponentsAction(FInteractiveToolAction
 		[this]()
 		{
 			Properties->bEnableComponentSelection = !Properties->bEnableComponentSelection;
-			PreviewMesh->FastNotifySecondaryTrianglesChanged();
-			UpdateGizmo();
 		});
 }
 
 void USkeletonEditingTool::RegisterSelectionFilterCyclingAction(FInteractiveToolActionSet& InOutActionSet, const int32 InActionId)
 {
 	using namespace SkeletonEditingTool::Private;
-	auto UpdateSelect = [this](bool bSelectVertices, bool bSelectEdges, bool bSelectFaces)
-	{
-		const bool bChangingFace = SelectionMechanic->Properties->bSelectFaces != bSelectFaces;
-
-		SelectionMechanic->Properties->bSelectVertices = bSelectVertices;
-		SelectionMechanic->Properties->bSelectEdges = bSelectEdges;
-		SelectionMechanic->Properties->bSelectFaces = bSelectFaces;
-		SelectionMechanic->SetShowSelectableCorners(bSelectVertices);
-
-		if (bChangingFace)
-		{
-			PreviewMesh->FastNotifySecondaryTrianglesChanged();
-		}
-	};
-	
 	InOutActionSet.RegisterAction(this, InActionId,
 		Commands::ComponentCycling,
 		LOCTEXT("ComponentCycling", "Cycle Selection Filter"),
 		LOCTEXT("ComponentCyclingDesc", "Cycle between vertex, edge, face selection"),
 		EModifierKey::None, EKeys::Y,
-		[this, UpdateSelect]()
+		[this]()
 		{
-			if (SelectionMechanic->Properties->bSelectVertices)
+			using namespace UE::Geometry;
+
+			if (!ComponentSelectionMechanic)
 			{
-				return UpdateSelect(false, true, false);
-			}
-			
-			if (SelectionMechanic->Properties->bSelectEdges)
-			{
-				return UpdateSelect(false, false, true);
+				return;
 			}
 
-			if (SelectionMechanic->Properties->bSelectFaces)
+			EGeometryElementType NextElementType = EGeometryElementType::Vertex;
+			if (ComponentSelectionMechanic->GetElementType() == EGeometryElementType::Vertex)
 			{
-				return UpdateSelect(true, false, false);
+				NextElementType = EGeometryElementType::Edge;
 			}
-			
-			UpdateSelect(true, false, false);
+			else if (ComponentSelectionMechanic->GetElementType() == EGeometryElementType::Edge)
+			{
+				NextElementType = EGeometryElementType::Face;
+			}
+			ComponentSelectionMechanic->SetSelectionMode(ComponentSelectionMechanic->GetTopologyType(), NextElementType);
 		});
 }
 
@@ -869,13 +893,47 @@ void USkeletonEditingTool::RegisterSnapAction(FInteractiveToolActionSet& InOutAc
 	using namespace SkeletonEditingTool::Private;
 	InOutActionSet.RegisterAction(this, InActionId, Commands::SnapBone,
 		LOCTEXT("SnapBone", "Snap Bone"),
-		LOCTEXT("SnapBoneBonesDesc", "Snap Bone"),
+		LOCTEXT("SnapBoneBonesDesc", "Snap the bone to the selected components using the Snap Mode."),
 		EModifierKey::None, EKeys::V,
 		[this]()
 		{
 			if (Properties->bEnableComponentSelection)
 			{
-				SnapBoneToComponentSelection(Operation == EEditingOperation::Create);
+				SnapBoneToComponentSelection(Operation == EEditingOperation::Create, SnapMode);
+				UpdateGizmo();
+			}
+		});
+}
+
+void USkeletonEditingTool::RegisterSnapTranslationAction(FInteractiveToolActionSet& InOutActionSet, const int32 InActionId)
+{
+	using namespace SkeletonEditingTool::Private;
+	InOutActionSet.RegisterAction(this, InActionId, Commands::SnapBoneTranslation,
+		LOCTEXT("SnapBoneTranslation", "Snap Bone Translation"),
+		LOCTEXT("SnapBoneTranslationDesc", "Snap the bone location to the selected components, keeping its rotation."),
+		EModifierKey::Shift, EKeys::V,
+		[this]()
+		{
+			if (Properties->bEnableComponentSelection)
+			{
+				SnapBoneToComponentSelection(Operation == EEditingOperation::Create, ESkeletonSnapMode::Translation);
+				UpdateGizmo();
+			}
+		});
+}
+
+void USkeletonEditingTool::RegisterSnapOrientationAction(FInteractiveToolActionSet& InOutActionSet, const int32 InActionId)
+{
+	using namespace SkeletonEditingTool::Private;
+	InOutActionSet.RegisterAction(this, InActionId, Commands::SnapBoneOrientation,
+		LOCTEXT("SnapBoneOrientation", "Snap Bone Orientation"),
+		LOCTEXT("SnapBoneOrientationDesc", "Snap the bone rotation to the selected components, keeping its location."),
+		EModifierKey::Alt, EKeys::V,
+		[this]()
+		{
+			if (Properties->bEnableComponentSelection)
+			{
+				SnapBoneToComponentSelection(Operation == EEditingOperation::Create, ESkeletonSnapMode::Orientation);
 				UpdateGizmo();
 			}
 		});
@@ -953,35 +1011,31 @@ void USkeletonEditingTool::PerformPasteBoneTransformsAction(const bool bUsingGlo
 
 TArray<int32> USkeletonEditingTool::GetSelectedComponents() const
 {
-	TArray<int32> IDs;
+	using namespace UE::Geometry;
 
-	PreviewMesh->ProcessMesh([this, &IDs](const FDynamicMesh3& Mesh)
+	if (!ComponentSelectionMechanic)
 	{
-		const FGroupTopologySelection& TopologySelection = SelectionMechanic->GetActiveSelection();
-		if (SelectionMechanic->Properties->bSelectVertices)
+		return {};
+	}
+
+	switch (ComponentSelectionMechanic->GetElementType())
+	{
+	case EGeometryElementType::Vertex:
+		return ComponentSelectionMechanic->GetSelectedVertices();
+	case EGeometryElementType::Edge:
+	{
+		TArray<int32> EdgeIDs;
+		PreviewMesh->ProcessMesh([this, &EdgeIDs](const FDynamicMesh3& Mesh)
 		{
-			Algo::CopyIf(TopologySelection.SelectedCornerIDs, IDs, [&Mesh](int ID)
-			{
-				return Mesh.IsVertex(ID);	
-			});
-		}
-		else if (SelectionMechanic->Properties->bSelectEdges)
-		{
-			Algo::CopyIf(TopologySelection.SelectedEdgeIDs, IDs, [&Mesh](int ID)
-			{
-				return Mesh.IsEdge(ID);	
-			});
-		}
-		else if (SelectionMechanic->Properties->bSelectFaces)
-		{
-			Algo::CopyIf(TopologySelection.SelectedGroupIDs, IDs, [&Mesh](int ID)
-			{
-				return Mesh.IsTriangle(ID);	
-			});
-		}
-	});
-	
-	return MoveTemp(IDs);
+			SkeletonEditingToolLocals::GetSelectedMeshEdges(Mesh, ComponentSelectionMechanic->GetSelection(), EdgeIDs);
+		});
+		return EdgeIDs;
+	}
+	case EGeometryElementType::Face:
+		return ComponentSelectionMechanic->GetSelectedTriangles();
+	default:
+		return {};
+	}
 }
 
 void USkeletonEditingTool::CreateNewBone()
@@ -1084,7 +1138,7 @@ void USkeletonEditingTool::UnParentBones()
 	CancelChange();
 }
 
-void USkeletonEditingTool::SnapBoneToComponentSelection(const bool bCreate)
+void USkeletonEditingTool::SnapBoneToComponentSelection(const bool bCreate, const ESkeletonSnapMode InSnapMode)
 {
 	const TArray<int32> IDs = GetSelectedComponents();
 	if (IDs.IsEmpty())
@@ -1112,6 +1166,21 @@ void USkeletonEditingTool::SnapBoneToComponentSelection(const bool bCreate)
 	const int32 ParentBoneIndex = bCreate ? BoneIndex : RefSkeleton.GetRawParentIndex(BoneIndex);
 	
 	FTransform NewTransform = ComputeTransformFromComponents(IDs);
+	if (!bCreate)
+	{
+		// Snapping never changes the bone scale
+		FTransform CurrentGlobal = Modifier->GetTransform(BoneIndex, true);
+		if (InSnapMode != ESkeletonSnapMode::Orientation)
+		{
+			CurrentGlobal.SetLocation(NewTransform.GetLocation());
+		}
+		if (InSnapMode != ESkeletonSnapMode::Translation)
+		{
+			CurrentGlobal.SetRotation(NewTransform.GetRotation());
+		}
+		NewTransform = CurrentGlobal;
+	}
+
 	const FTransform& ParentGlobal = Modifier->GetTransform(ParentBoneIndex, true);
 	NewTransform = NewTransform.GetRelativeTransform(ParentGlobal);
 
@@ -1152,7 +1221,6 @@ void USkeletonEditingTool::SnapBoneToComponentSelection(const bool bCreate)
 	if (bSuccess)
 	{
 		Properties->Transform = NewTransform;
-		SelectionMechanic->ClearSelection();
 		UpdateGizmo();
 	}
 	else
@@ -1516,8 +1584,10 @@ namespace SkeletonEditingTool
 
 FTransform USkeletonEditingTool::ComputeTransformFromComponents(const TArray<int32>& InIDs) const
 {
+	using namespace UE::Geometry;
+
 	const int32 NumComponents = InIDs.Num();
-	if (NumComponents == 0)
+	if (NumComponents == 0 || !ComponentSelectionMechanic)
 	{
 		return FTransform::Identity;
 	}
@@ -1529,22 +1599,17 @@ FTransform USkeletonEditingTool::ComputeTransformFromComponents(const TArray<int
 	}
 
 	const SkeletonEditingTool::FTransformFromMesh TransformFromMesh(*Mesh);
-	if (SelectionMechanic->Properties->bSelectVertices)
+	switch (ComponentSelectionMechanic->GetElementType())
 	{
+	case EGeometryElementType::Vertex:
 		return TransformFromMesh.GetVerticesTransform(InIDs);
-	}
-	
-	if (SelectionMechanic->Properties->bSelectEdges)
-	{
+	case EGeometryElementType::Edge:
 		return TransformFromMesh.GetEdgesTransform(InIDs);
-	}
-	
-	if (SelectionMechanic->Properties->bSelectFaces)
-	{
+	case EGeometryElementType::Face:
 		return TransformFromMesh.GetFacesTransform(InIDs);
+	default:
+		return FTransform::Identity;
 	}
-
-	return FTransform::Identity;
 }
 
 void USkeletonEditingTool::OnClickPress(const FInputDeviceRay& InPressPos)
@@ -1721,6 +1786,8 @@ TSharedPtr<SWidget> USkeletonEditingTool::GetCustomSkeletonTreeWidget(TSharedPtr
 			return true;
 		});
 
+	SkeletonTreeDelegates.OnGetBoneIsWeighted.BindUObject(this, &USkeletonEditingTool::IsBoneWeighted);
+
 	SAssignNew(SkeletonTree, SReferenceSkeletonTree)
 		.Modifier(Modifier)
 		.Delegates(SkeletonTreeDelegates);
@@ -1734,6 +1801,11 @@ TSharedPtr<SWidget> USkeletonEditingTool::GetCustomSkeletonTreeWidget(TSharedPtr
 	SkeletonTree->GetNotifier()->HandleNotification(SelectedBones, ESkeletalMeshNotifyType::BonesSelected);		
 	
 	return SkeletonTree;
+}
+
+bool USkeletonEditingTool::IsBoneWeighted(const FName BoneName) const
+{
+	return EditorContext.IsValid() ? EditorContext->IsBoneWeighted(BoneName) : true;
 }
 
 EEditingOperation USkeletonEditingTool::GetOperation() const
@@ -1753,7 +1825,7 @@ void USkeletonEditingTool::SetOperation(const EEditingOperation InOperation, con
 
 bool USkeletonEditingTool::HasSelectedComponent() const
 {
-	return !SelectionMechanic->GetActiveSelection().IsEmpty();
+	return ComponentSelectionMechanic && ComponentSelectionMechanic->HasSelection();
 }
 
 bool USkeletonEditingTool::IsInputIsolationValidOnOutput() const
@@ -1766,12 +1838,9 @@ bool USkeletonEditingTool::IsInputSelectionValidOnOutput()
 	return true;
 }
 
-void USkeletonEditingTool::GetHotkeyHints(TArray<FHotkeyHint>& OutHints) const
+FName USkeletonEditingTool::GetHotkeyCommandContextName() const
 {
-	for (const TCHAR* CommandName : SkeletonEditingTool::Private::HotkeyHintCommands)
-	{
-		IHotkeyHintProvider::TryAppendCommandHint(OutHints, ActionCommandsContextName, CommandName);
-	}
+	return ActionCommandsContextName;
 }
 
 void USkeletonEditingTool::SelectBone(const FName& InBoneName)
@@ -1886,6 +1955,17 @@ void USkeletonEditingTool::OnTerminateDragSequence()
 {}
 void USkeletonEditingTool::OnTick(float DeltaTime)
 {
+	if (bShutdownForMissingGizmo)
+	{
+		bShutdownForMissingGizmo = false;
+		const FText Message = LOCTEXT("MissingTRSGizmo", "The Skeleton Editing tool requires the new TRS transform gizmo. Enable it in Editor Preferences.");
+		FNotificationInfo Notification(Message);
+		Notification.ExpireDuration = 5.0f;
+		FSlateNotificationManager::Get().AddNotification(Notification);
+		GetToolManager()->PostActiveToolShutdownRequest(this, EToolShutdownType::Cancel, true, Message);
+		return;
+	}
+
 	const FViewport* Viewport = GetToolManager()->GetContextQueriesAPI()->GetFocusedViewport();
 	bDeferUntilFocused = Viewport && !Viewport->HasFocus();
 	
@@ -1897,10 +1977,7 @@ void USkeletonEditingTool::OnTick(float DeltaTime)
 	
 	SelectionWatcher.CheckAndUpdate();
 	CoordinateSystemWatcher.CheckAndUpdate();
-
-	PreviewMesh->EnableWireframe(Properties->bEnableComponentSelection);
-	SelectionMechanic->SetIsEnabled(Properties->bEnableComponentSelection);
-	SelectionMechanic->Tick(DeltaTime);
+	ComponentSelectionWatcher.CheckAndUpdate();
 }
 
 FInputRayHit USkeletonEditingTool::CanBeginClickDragSequence(const FInputDeviceRay& InPressPos)
@@ -2075,9 +2152,9 @@ void USkeletonEditingTool::DrawHUD(FCanvas* Canvas, IToolsContextRenderAPI* Rend
 {
 	Super::DrawHUD(Canvas, RenderAPI);
 
-	if (SelectionMechanic && Properties->bEnableComponentSelection)
+	if (ComponentSelectionMechanic && Properties->bEnableComponentSelection)
 	{
-		SelectionMechanic->DrawHUD(Canvas, RenderAPI);
+		ComponentSelectionMechanic->DrawHUD(Canvas, RenderAPI);
 	}
 }
 
@@ -2147,52 +2224,19 @@ void USkeletonEditingTool::Render(IToolsContextRenderAPI* RenderAPI)
 		DrawConfig
 	);
 
-	if (SelectionMechanic && Properties->bEnableComponentSelection)
+	if (ComponentSelectionMechanic && Properties->bEnableComponentSelection)
 	{
-		SelectionMechanic->Render(RenderAPI);
+		ComponentSelectionMechanic->Render(RenderAPI);
 	}
-}
-
-void USkeletonEditingTool::OnPropertyModified(UObject* PropertySet, FProperty* Property)
-{
-	if (PropertySet == SelectionMechanic->Properties && Property)
-	{
-		if (Property->GetFName() == GET_MEMBER_NAME_CHECKED(UMeshTopologySelectionMechanicProperties, bSelectVertices))
-		{
-			if (SelectionMechanic->Properties->bSelectVertices)
-			{
-				SelectionMechanic->Properties->bSelectEdges = SelectionMechanic->Properties->bSelectFaces = false;
-			}
-		}
-		else if (Property->GetFName() == GET_MEMBER_NAME_CHECKED(UMeshTopologySelectionMechanicProperties, bSelectEdges))
-		{
-			if (SelectionMechanic->Properties->bSelectEdges)
-			{
-				SelectionMechanic->Properties->bSelectVertices = SelectionMechanic->Properties->bSelectFaces = false;
-			}
-		}
-		else if (Property->GetFName() == GET_MEMBER_NAME_CHECKED(UMeshTopologySelectionMechanicProperties, bSelectFaces))
-		{
-			if (SelectionMechanic->Properties->bSelectFaces)
-			{
-				SelectionMechanic->Properties->bSelectEdges = SelectionMechanic->Properties->bSelectVertices = false;
-			}
-		}
-		SelectionMechanic->SetShowSelectableCorners(SelectionMechanic->Properties->bSelectVertices);
-		PreviewMesh->FastNotifySecondaryTrianglesChanged();
-	}
-	Super::OnPropertyModified(PropertySet, Property);
 }
 
 FBox USkeletonEditingTool::GetWorldSpaceFocusBox()
 {
 	if (Properties->bEnableComponentSelection)
 	{
-		const FGroupTopologySelection& ActiveSelection = SelectionMechanic->GetActiveSelection();
-		if (!ActiveSelection.IsEmpty())
+		UE::Geometry::FAxisAlignedBox3d Bounds;
+		if (ComponentSelectionMechanic && ComponentSelectionMechanic->GetSelectionWorldBounds(Bounds))
 		{
-			static constexpr bool bWorld = true;
-			const FAxisAlignedBox3d Bounds = SelectionMechanic->GetSelectionBounds(bWorld);
 			return static_cast<FBox>(Bounds);
 		}
 	}

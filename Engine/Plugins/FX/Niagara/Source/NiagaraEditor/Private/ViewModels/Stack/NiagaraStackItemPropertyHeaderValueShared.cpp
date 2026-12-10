@@ -1,6 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "ViewModels/Stack/NiagaraStackItemPropertyHeaderValueShared.h"
+
+#include "NiagaraTrace.h"
+#include "ProfilingDebugging/CpuProfilerTrace.h"
 
 #include "ScopedTransaction.h"
 #include "UObject/EnumProperty.h"
@@ -17,6 +21,8 @@ FNiagaraStackItemPropertyHeaderValue::FNiagaraStackItemPropertyHeaderValue(UObje
 	, ValueMode(INiagaraStackItemHeaderValueHandler::EValueMode::EnumDropDown)
 	, Enum(InEnumProperty.GetEnum())
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(FNiagaraStackItemPropertyHeaderValue::FNiagaraStackItemPropertyHeaderValue, NiagaraChannel);
+
 	UpdateFromProperty(EnumProperty);
 }
 
@@ -29,6 +35,8 @@ FNiagaraStackItemPropertyHeaderValue::FNiagaraStackItemPropertyHeaderValue(UObje
 	, ValueMode(INiagaraStackItemHeaderValueHandler::EValueMode::BoolToggle)
 	, Enum(nullptr)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(FNiagaraStackItemPropertyHeaderValue::FNiagaraStackItemPropertyHeaderValue, NiagaraChannel);
+
 	UpdateFromProperty(BoolProperty);
 }
 
@@ -160,6 +168,8 @@ void FNiagaraStackItemPropertyHeaderValue::NotifyBoolValueChanged(bool bInValue)
 
 void FNiagaraStackItemPropertyHeaderValue::Refresh()
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(FNiagaraStackItemPropertyHeaderValue::Refresh, NiagaraChannel);
+
 	EnumValueCache.Reset();
 	BoolValueCache.Reset();
 }

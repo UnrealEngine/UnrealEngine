@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Graph/AnimNextGraphInstance.h"
 #include "Graph/AnimNextGraphInstance.h"
@@ -43,8 +44,11 @@ void FAnimNextGraphInstance::Release()
 #if WITH_EDITORONLY_DATA
 	if(const UUAFAnimGraph* Graph = GetAnimationGraph())
 	{
-		FScopeLock Lock(&Graph->GraphInstancesLock);
-		Graph->GraphInstances.Remove(this);
+		if (!IsEngineExitRequested())
+		{
+			FScopeLock Lock(&Graph->GraphInstancesLock);
+			Graph->GraphInstances.Remove(this);
+		}
 	}
 #endif
 
@@ -103,7 +107,7 @@ FAnimNextGraphInstance* FAnimNextGraphInstance::GetParentGraphInstance() const
 	}
 	else
 	{
-		return static_cast<FAnimNextGraphInstance*>(HostInstance.Pin().Get());
+		return static_cast<FAnimNextGraphInstance*>(HostInstance);
 	}
 }
 
@@ -216,12 +220,13 @@ void FAnimNextGraphInstance::AllocateVariablesInternal(const TSharedPtr<const UE
 
 	if (InParentGraphInstance.IsValid())
 	{
-		HostInstance = InParentGraphInstance;
-		RootGraphInstance = InParentGraphInstance.Pin()->GetRootGraphInstance();
+		const TSharedPtr<FAnimNextGraphInstance> ParentGraphInstance = InParentGraphInstance.Pin();
+		HostInstance = ParentGraphInstance.Get();
+		RootGraphInstance = ParentGraphInstance->GetRootGraphInstance();
 	}
 	else
 	{
-		HostInstance = ModuleInstance;
+		HostInstance = ModuleInstance.Pin().Get();
 		RootGraphInstance = this;
 	}
 

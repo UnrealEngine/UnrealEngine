@@ -4,7 +4,7 @@
             "Info": {
                 "ShaderResources": "shaders"
             },
-            "LibraryPath": "../../../../../Source/ThirdParty/USD/Mac/lib/libusd_glf.dylib",
+            "LibraryPath": "../../../../../Source/ThirdParty/USD/3.13/Mac/lib/libusd_glf.dylib",
             "Name": "glf",
             "ResourcePath": "resources",
             "Root": "..",

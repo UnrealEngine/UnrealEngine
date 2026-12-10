@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -38,6 +39,7 @@ public:
 #if WITH_EDITORONLY_DATA
 	UE_API virtual bool HasTrainingGroundTruth() const override;
 	UE_API virtual void SampleGroundTruthPositionsAtFrame(int32 FrameIndex, TArray<FVector3f>& OutPositions) override;
+	UE_DEPRECATED_OVERRIDE(5.5, "Please use SampleGroundTruthPositionAtFrame instead.")
 	UE_API virtual void SampleGroundTruthPositions(float SampleTime, TArray<FVector3f>& OutPositions) override;	// Deprecated in base class, will be removed soon.
 #endif
 #if WITH_EDITOR

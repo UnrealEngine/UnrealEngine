@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -20,13 +21,13 @@ class FEQSSceneProxy final : public FDebugRenderSceneProxy
 public:
 	AIMODULE_API virtual SIZE_T GetTypeHash() const override;
 
-	AIMODULE_API explicit FEQSSceneProxy(const UPrimitiveComponent& InComponent, const FString& ViewFlagName = TEXT("DebugAI"), const TArray<FSphere>& Spheres = TArray<FSphere>(), const TArray<FText3d>& Texts = TArray<FText3d>());
+	AIMODULE_API explicit FEQSSceneProxy(const UPrimitiveComponent& InComponent, const FString& ViewFlagName = TEXT("DebugAI"), const TArray<FSphere>& Spheres = TArray<FSphere>(), const TArray<FText3d>& Texts = TArray<FText3d>(), const TArray<FCoordinateSystem>& CoordinateSystems = TArray<FCoordinateSystem>());
 	
 	AIMODULE_API virtual FPrimitiveViewRelevance GetViewRelevance(const FSceneView* View) const override;
 
 #if  USE_EQS_DEBUGGER 
-	static AIMODULE_API void CollectEQSData(const UPrimitiveComponent* InComponent, const IEQSQueryResultSourceInterface* QueryDataSource, TArray<FSphere>& Spheres, TArray<FText3d>& Texts, TArray<EQSDebug::FDebugHelper>& DebugItems);
-	static AIMODULE_API void CollectEQSData(const FEnvQueryResult* ResultItems, const FEnvQueryInstance* QueryInstance, float HighlightRangePct, bool ShouldDrawFailedItems, TArray<FSphere>& Spheres, TArray<FText3d>& Texts, TArray<EQSDebug::FDebugHelper>& DebugItems);
+	static AIMODULE_API void CollectEQSData(const UPrimitiveComponent* InComponent, const IEQSQueryResultSourceInterface* QueryDataSource, TArray<FSphere>& Spheres, TArray<FText3d>& Texts, TArray<EQSDebug::FDebugHelper>& DebugItems, TArray<FCoordinateSystem>* OutCoordinateSystems = nullptr);
+	static AIMODULE_API void CollectEQSData(const FEnvQueryResult* ResultItems, const FEnvQueryInstance* QueryInstance, float HighlightRangePct, bool ShouldDrawFailedItems, TArray<FSphere>& Spheres, TArray<FText3d>& Texts, TArray<EQSDebug::FDebugHelper>& DebugItems, TArray<FCoordinateSystem>* OutCoordinateSystems = nullptr);
 #endif
 private:
 	FEnvQueryResult QueryResult;	
@@ -83,11 +84,12 @@ class UEQSRenderingComponent : public UDebugDrawComponent
 
 	FString DrawFlagName;
 	uint32 bDrawOnlyWhenSelected : 1;
+	uint32 bDrawItemOrientation : 1;
 
 	AIMODULE_API void ClearStoredDebugData();
-#if  USE_EQS_DEBUGGER || ENABLE_VISUAL_LOG
+#if USE_EQS_DEBUGGER || UE_DEBUG_RECORDING_USING_VLOG
 	AIMODULE_API void StoreDebugData(const EQSDebug::FQueryData& DebugData);
-#endif
+#endif // USE_EQS_DEBUGGER || UE_DEBUG_RECORDING_USING_VLOG
 
 protected:
 	AIMODULE_API virtual FBoxSphereBounds CalcBounds(const FTransform &LocalToWorld) const override;
@@ -101,4 +103,5 @@ protected:
 	//EQSDebug::FQueryData DebugData;
 	TArray<FDebugRenderSceneProxy::FSphere> DebugDataSolidSpheres;
 	TArray<FDebugRenderSceneProxy::FText3d> DebugDataTexts;
+	TArray<FDebugRenderSceneProxy::FCoordinateSystem> DebugDataCoordinateSystems;
 };

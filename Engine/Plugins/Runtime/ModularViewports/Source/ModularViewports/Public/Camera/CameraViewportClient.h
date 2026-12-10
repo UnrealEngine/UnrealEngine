@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -13,6 +14,7 @@
 
 class UCameraComponent;
 class FSceneViewFamilyContext;
+struct FSceneViewInitOptions;
 
 namespace UE
 {
@@ -68,6 +70,15 @@ namespace UE
 		// ~FViewportClient interface
 
 	protected:
+		/** Fills the scene view init options for this camera's view. Returns false if no valid view can be produced.
+		 *  Override (calling Super) to customize the FSceneView - for example OutInitOptions.HiddenPrimitives.Add(...) to
+		 *  cull specific primitives from this view. Mirrors ULocalPlayer::CalcSceneViewInitOptions, the equivalent seam
+		 *  on the player-driven view path. */
+		UE_API virtual bool CalcSceneViewInitOptions(FSceneViewInitOptions& OutInitOptions, const FViewport& Viewport) const;
+
+		/** Builds the view family (and its single FSceneView) for this camera, sourcing options from CalcSceneViewInitOptions. */
+		TUniquePtr<FSceneViewFamilyContext> BuildViewFamily(const FViewport& Viewport);
+
 		void SetTouchTraceChannel(ECollisionChannel InTouchTraceChannel)
 		{
 			TouchTraceChannel = InTouchTraceChannel;

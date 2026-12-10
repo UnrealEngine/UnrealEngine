@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 #pragma once
 
 #include "CoreTypes.h"
@@ -42,7 +43,7 @@ private:
 	void SetNumGlobalMorphTargets(int32 Num)		{ NumGlobalMorphTargets = Num; }
 
 private:
-	/** The number of morph targets the training process generated. This excludes the morph target that contains the means. */
+	/** The number of neural network output morph targets, excluding the mean and detail pose morphs. */
 	UPROPERTY()
 	int32 NumGlobalMorphTargets = 0;
 };

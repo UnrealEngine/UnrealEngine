@@ -1,10 +1,12 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
 #include "Kismet/BlueprintFunctionLibrary.h"
 #include "StructUtils/PropertyBag.h"
 #include "Templates/SubclassOf.h"
+#include "UObject/Interface.h"
 
 #include "MetaHumanPaletteItemKey.h"
 #include "MetaHumanPaletteItemPath.h"
@@ -49,6 +51,74 @@ public:
 	 */
 	UFUNCTION(BlueprintCallable, Category = "MetaHuman|Item", meta = (ScriptMethod))
 	static UE_API bool IsNull(const FMetaHumanPaletteItemKey& InKey);
+
+	/**
+	 * @brief Returns the asset this key references.
+	 *
+	 * This is the external Wardrobe Item if the key's references_external_wardrobe_item is true,
+	 * otherwise it's the item's Principal Asset. Returns a null reference for the null key.
+	 */
+	UFUNCTION(meta = (PythonCallable, ScriptMethod))
+	static UE_API FEditorOnlyAssetReference GetPrincipalAssetOrExternalWardrobeItem(const FMetaHumanPaletteItemKey& InKey);
+
+	/** Returns true if the keys reference the same item (A == B) */
+	UFUNCTION(meta = (PythonCallable, ScriptOperator = "=="))
+	static UE_API bool EqualEqual_ItemKeyItemKey(const FMetaHumanPaletteItemKey& A, const FMetaHumanPaletteItemKey& B);
+
+	/** Returns true if the keys reference different items (A != B) */
+	UFUNCTION(meta = (PythonCallable, ScriptOperator = "!="))
+	static UE_API bool NotEqual_ItemKeyItemKey(const FMetaHumanPaletteItemKey& A, const FMetaHumanPaletteItemKey& B);
+};
+
+
+/**
+ * @brief Exposes functions to operate on FEditorOnlyAssetReference.
+ *
+ * The referenced asset is an editor-only property, so it doesn't appear when the struct is
+ * printed. These functions are tagged with ScriptMethod so they can be called directly on the
+ * struct, e.g. wardrobe_item.get_editor_property("principal_asset").load_synchronous().
+ */
+UCLASS(MinimalAPI)
+class UEditorOnlyAssetReferenceBlueprintLibrary : public UBlueprintFunctionLibrary
+{
+	GENERATED_BODY()
+
+public:
+	/**
+	 * @brief Returns the path of the referenced asset. Available in all builds.
+	 */
+	UFUNCTION(meta = (PythonCallable, ScriptMethod))
+	static UE_API FSoftObjectPath ToSoftObjectPath(const FEditorOnlyAssetReference& InReference);
+
+	/**
+	 * @brief Returns the name of the referenced asset, without its package path.
+	 */
+	UFUNCTION(meta = (PythonCallable, ScriptMethod))
+	static UE_API FString GetAssetName(const FEditorOnlyAssetReference& InReference);
+
+	/**
+	 * @brief Returns true if the reference doesn't point to any asset.
+	 */
+	UFUNCTION(meta = (PythonCallable, ScriptMethod))
+	static UE_API bool IsNull(const FEditorOnlyAssetReference& InReference);
+
+	/** Returns true if the references point to the same asset (A == B) */
+	UFUNCTION(meta = (PythonCallable, ScriptOperator = "=="))
+	static UE_API bool EqualEqual_AssetReferenceAssetReference(const FEditorOnlyAssetReference& A, const FEditorOnlyAssetReference& B);
+
+	/** Returns true if the references point to different assets (A != B) */
+	UFUNCTION(meta = (PythonCallable, ScriptOperator = "!="))
+	static UE_API bool NotEqual_AssetReferenceAssetReference(const FEditorOnlyAssetReference& A, const FEditorOnlyAssetReference& B);
+
+#if WITH_EDITOR
+	/**
+	 * @brief Loads the referenced asset if needed and returns it.
+	 *
+	 * Returns None for a null reference. Raises a script error if a non-null reference can't be loaded.
+	 */
+	UFUNCTION(meta = (PythonCallable, ScriptMethod))
+	static UE_API UObject* LoadSynchronous(const FEditorOnlyAssetReference& InReference);
+#endif // WITH_EDITOR
 };
 
 
@@ -68,6 +138,14 @@ public:
 	 */
 	UFUNCTION(BlueprintCallable, Category = "MetaHuman|Item", meta = (NativeMakeFunc))
 	static UE_API FMetaHumanPaletteItemPath MakeItemPath(const FMetaHumanPaletteItemKey& InItemKey);
+
+	/** Returns true if the paths identify the same item (A == B) */
+	UFUNCTION(meta = (PythonCallable, ScriptOperator = "=="))
+	static UE_API bool EqualEqual_ItemPathItemPath(const FMetaHumanPaletteItemPath& A, const FMetaHumanPaletteItemPath& B);
+
+	/** Returns true if the paths identify different items (A != B) */
+	UFUNCTION(meta = (PythonCallable, ScriptOperator = "!="))
+	static UE_API bool NotEqual_ItemPathItemPath(const FMetaHumanPaletteItemPath& A, const FMetaHumanPaletteItemPath& B);
 };
 
 
@@ -90,6 +168,31 @@ enum class EMetaHumanCharacterInstanceParameterType : uint8
 	SoftObject	= (uint8) EPropertyBagPropertyType::SoftObject,
 };
 
+UINTERFACE(MinimalAPI, meta = (CannotImplementInterfaceInBlueprint))
+class UMetaHumanInstanceParameterEditRoute : public UInterface
+{
+	GENERATED_BODY()
+};
+
+/**
+ * Receives the edits made through FMetaHumanCharacterInstanceParameter structs that are bound to
+ * it, such as the parameters returned by an editing session handle.
+ */
+class IMetaHumanInstanceParameterEditRoute
+{
+	GENERATED_BODY()
+
+public:
+	/** Override the given parameter values for an item. Returns false, after reporting why, if the edit was refused. */
+	virtual bool SetInstanceParameterValues(const FMetaHumanPaletteItemPath& ItemPath, const FInstancedPropertyBag& Values) = 0;
+
+	/**
+	 * Gets the item's known parameter values, which must include ParameterName. Returns false, after
+	 * reporting why, if that parameter's value isn't known.
+	 */
+	virtual bool GetInstanceParameterValues(const FMetaHumanPaletteItemPath& ItemPath, FName ParameterName, FInstancedPropertyBag& OutValues) = 0;
+};
+
 /**
  * @brief Struct that represents a parameter of a particular item in a collection.
  *
@@ -98,6 +201,11 @@ enum class EMetaHumanCharacterInstanceParameterType : uint8
  *
  * Note that calling one of the Set functions automatically updates the parameter value for the
  * item it represents on the instance that was used when querying them.
+ *
+ * In the editor, get the parameters of an Instance asset, a Collection asset's default Instance or
+ * a session's staged Instance from the session handle's GetInstanceParameters (or a Collection
+ * handle's GetCommittedInstanceParameters), so that Set and Get functions use the session. Set
+ * functions refuse to edit those Instances directly.
  */
 USTRUCT(BlueprintType)
 struct FMetaHumanCharacterInstanceParameter
@@ -128,6 +236,13 @@ struct FMetaHumanCharacterInstanceParameter
 	/** Pointer back to the instance this parameter was queried from. */
 	UPROPERTY()
 	TWeakObjectPtr<UMetaHumanInstance> Instance;
+
+	/**
+	 * If set, Set functions send the new value to this IMetaHumanInstanceParameterEditRoute instead
+	 * of editing Instance directly. Editing session handles bind the parameters they return.
+	 */
+	UPROPERTY()
+	TWeakObjectPtr<UObject> EditRoute;
 };
 
 
@@ -239,6 +354,14 @@ public:
 
 	UFUNCTION(BlueprintCallable, Category = "MetaHuman|Pipeline", meta = (ScriptMethod))
 	static UE_API FMetaHumanPaletteItemKey GetSelectedItemKey(const FMetaHumanPipelineSlotSelection& InSlotSelection);
+
+	/** Returns true if the selections select the same item for the same slot (A == B) */
+	UFUNCTION(meta = (PythonCallable, ScriptOperator = "=="))
+	static UE_API bool EqualEqual_SlotSelectionSlotSelection(const FMetaHumanPipelineSlotSelection& A, const FMetaHumanPipelineSlotSelection& B);
+
+	/** Returns true if the selections differ in slot, parent path or selected item (A != B) */
+	UFUNCTION(meta = (PythonCallable, ScriptOperator = "!="))
+	static UE_API bool NotEqual_SlotSelectionSlotSelection(const FMetaHumanPipelineSlotSelection& A, const FMetaHumanPipelineSlotSelection& B);
 };
 
 
@@ -332,6 +455,9 @@ public:
 	 */
 	UFUNCTION(BlueprintCallable, Category = "MetaHuman|Instance", meta = (ScriptMethod = "GetInstanceParameters"))
 	static UE_API TArray<FMetaHumanCharacterInstanceParameter> GetInstanceParametersForItem(UMetaHumanInstance* InInstance, const FMetaHumanPaletteItemPath& ItemPath);
+
+	/** Returns a parameter struct, bound to InInstance, for each supported property in Parameters. */
+	static UE_API TArray<FMetaHumanCharacterInstanceParameter> MakeInstanceParameters(UMetaHumanInstance* InInstance, const FMetaHumanPaletteItemPath& ItemPath, const FInstancedPropertyBag& Parameters);
 
 	/**
 	 * Returns every item path on this instance that has any instance parameters defined.

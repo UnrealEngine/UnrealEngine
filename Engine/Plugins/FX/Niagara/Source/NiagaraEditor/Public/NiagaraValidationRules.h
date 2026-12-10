@@ -1,4 +1,5 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -17,6 +18,7 @@ class UNiagaraScript;
 class UNiagaraStackModuleItem;
 struct FNiagaraPlatformSetConflictInfo;
 class UNiagaraStackRendererItem;
+class UStaticMesh;
 
 namespace NiagaraValidation
 {
@@ -617,4 +619,33 @@ public:
 	ENiagaraValidationSeverity Severity = ENiagaraValidationSeverity::Error;
 
 	virtual void CheckValidity(const FNiagaraValidationContext& Context, TArray<FNiagaraValidationResult>& OutResults) const override;
+};
+
+/** Checks that all meshes used by emitters have nanite, collisions and shadows disabled */
+UCLASS(Category = "Validation", DisplayName = "FX Mesh Properties")
+class UNiagaraValidationRule_FXMeshProperties : public UNiagaraValidationRule
+{
+	GENERATED_BODY()
+
+public:
+	/** When set, flags FX meshes with Nanite enabled at this severity. Leave unset to disable the check. */
+	UPROPERTY(EditAnywhere, Category = Validation)
+	TOptional<ENiagaraValidationSeverity> NaniteSeverity;
+
+	/** When set, flags FX meshes with collision at this severity. Leave unset to disable the check. */
+	UPROPERTY(EditAnywhere, Category = Validation)
+	TOptional<ENiagaraValidationSeverity> CollisionSeverity;
+
+	/** When set, flags FX meshes with shadow-casting LOD sections at this severity. Leave unset to disable the check. */
+	UPROPERTY(EditAnywhere, Category = Validation)
+	TOptional<ENiagaraValidationSeverity> ShadowsSeverity;
+
+	virtual void CheckValidity(const FNiagaraValidationContext& Context, TArray<FNiagaraValidationResult>& OutResults) const override;
+
+private:
+	bool HasBodySetupCollision(const TNotNull<UStaticMesh*> InMesh) const;
+	
+	void AddDisableNaniteFix(FNiagaraValidationResult& InOutResult, TNotNull<UStaticMesh*> InMesh) const;
+	void AddRemoveCollisionFix(FNiagaraValidationResult& InOutResult, TNotNull<UStaticMesh*> InMesh) const;
+	void AddDisableShadowsFix(FNiagaraValidationResult& InOutResult, TNotNull<UStaticMesh*> InMesh) const;
 };

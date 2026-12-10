@@ -1,9 +1,11 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "RigVMModel/Nodes/RigVMUnitNode.h"
 
 #include "RigVMCore/RigVMStruct.h"
 #include "RigVMModel/RigVMControllerActions.h"
+#include "RigVMStringUtils.h"
 #include "RigVMUserWorkflowRegistry.h"
 #include "RigVMHost.h"
 #include "RigVMBlueprintLegacy.h"
@@ -422,7 +424,14 @@ FName URigVMUnitNode::GetDisplayNameForPin(const URigVMPin* InPin) const
 	if(const UScriptStruct* ScriptStruct = GetScriptStruct())
 	{
 		check(InPin);
-		
+
+		// an element has no property of its own - resolving its segment path lands back
+		// on the array property, which would label every element with the array's name
+		if(InPin->IsArrayElement())
+		{
+			return Super::GetDisplayNameForPin(InPin);
+		}
+
 		if(InPin->IsExecuteContext())
 		{
 			if(InPin->GetDirection() == ERigVMPinDirection::IO)
@@ -485,7 +494,7 @@ FString URigVMUnitNode::GetStructDefaultValue() const
 		FString PinDefaultValue = Pin->GetDefaultValue();
 		if (Pin->IsStringType())
 		{
-			PinDefaultValue = TEXT("\"") + PinDefaultValue + TEXT("\"");
+			PinDefaultValue = RigVMStringUtils::QuoteDefaultValue(PinDefaultValue);
 		}
 		else if (PinDefaultValue.IsEmpty() || PinDefaultValue == TEXT("()"))
 		{

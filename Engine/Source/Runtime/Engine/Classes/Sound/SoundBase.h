@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 #pragma once
 
 
@@ -197,7 +198,7 @@ public:
 	int32 MaxConcurrentPlayCount_DEPRECATED;
 #endif
 
-	/** Duration of sound in seconds. */
+	/** Duration of sound in seconds. An imported looping Sound Wave keeps its source length here. Sounds with no fixed length, such as looping cues and MetaSounds, store about 10000 (INDEFINITELY_LOOPING_DURATION). */
 	UPROPERTY(Category = "Info|Format", AssetRegistrySearchable, VisibleAnywhere, BlueprintReadOnly)
 	float Duration;
 
@@ -309,9 +310,7 @@ public:
 	 */
 	ENGINE_API virtual float GetMaxDistance() const;
 
-	/**
-	 * Returns the length of the sound
-	 */
+	/** Returns the most the sound can play for in seconds, or about INDEFINITELY_LOOPING_DURATION when it has no fixed length. IsLooping() checks for at least INDEFINITELY_LOOPING_DURATION. */
 	ENGINE_API virtual float GetDuration() const;
 
 	/** Returns whether or not this sound has a delay node, which means it's possible for the sound to not generate audio for a while. */

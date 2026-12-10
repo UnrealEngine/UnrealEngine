@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -39,8 +40,19 @@ public:
 	static NIAGARASHADER_API void AddUpdateMeshParticleInstancesPass(
 		FRDGBuilder& GraphBuilder,
 		FUpdateMeshParticleInstancesParams& Params,
-		ERHIFeatureLevel::Type FeatureLevel,
+		EShaderPlatform ShaderPlatform,
 		bool bPreciseMotionVectors
 	);
+
+	UE_DEPRECATED(5.9, "Use the EShaderPlatform overload instead.")
+	static void AddUpdateMeshParticleInstancesPass(
+		FRDGBuilder& GraphBuilder,
+		FUpdateMeshParticleInstancesParams& Params,
+		ERHIFeatureLevel::Type FeatureLevel,
+		bool bPreciseMotionVectors
+	)
+	{
+		AddUpdateMeshParticleInstancesPass(GraphBuilder, Params, GShaderPlatformForFeatureLevel[FeatureLevel], bPreciseMotionVectors);
+	}
 };
 

@@ -1,7 +1,12 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "StateTreeEditorData.h"
+#include "StateTreeBindingQuery.h"
+#include "PropertyBindingDataView.h"
+#include "PropertyBindingPath.h"
 #include "StateTree.h"
+#include "StateTreeState.h"
 #include "StateTreeConditionBase.h"
 #include "StateTreeConsiderationBase.h"
 #include "StateTreeDelegates.h"
@@ -11,12 +16,17 @@
 #include "StateTreeEditorSchema.h"
 #include "StateTreeEvaluatorBase.h"
 #include "StateTreeNodeClassCache.h"
+#include "StateTreeNodeRulesPrivate.h"
+#include "StateTreePropertyBindings.h"
 #include "StateTreePropertyFunctionBase.h"
 #include "StateTreePropertyHelpers.h"
 #include "StateTreeTaskBase.h"
 #include "Algo/LevenshteinDistance.h"
+#include "Blueprint/StateTreeEvaluatorBlueprintBase.h"
+#include "Blueprint/StateTreeTaskBlueprintBase.h"
 #include "Customizations/StateTreeBindingExtension.h"
 #include "Customizations/StateTreeEditorNodeUtils.h"
+#include "Kismet/KismetSystemLibrary.h"
 #include "Modules/ModuleManager.h"
 #include "UObject/UE5SpecialProjectStreamObjectVersion.h"
 
@@ -102,14 +112,6 @@ UStateTreeEditorData::UStateTreeEditorData()
 		return nullptr;
 	}
 	return Cast<UStateTreeEditorData>(StateTree->EditorData);
-}
-
-void UStateTreeEditorData::OnNodeAdded(FStateTreeEditorNode& EditorNode)
-{
-	if (UStateTree* StateTree = GetTypedOuter<UStateTree>())
-	{
-		UStateTreeEditingSubsystem::MarkAsModified(StateTree);
-	}
 }
 
 void UStateTreeEditorData::PostInitProperties()
@@ -288,7 +290,7 @@ void UStateTreeEditorData::PostEditChangeChainProperty(FPropertyChangedChainEven
 		{
 			if (MemberName == GET_MEMBER_NAME_CHECKED(UStateTreeEditorData, Evaluators))
 			{
-				const int32 ArrayIndex = PropertyChangedEvent.GetArrayIndex(MemberProperty->GetFName().ToString());
+				const int32 ArrayIndex = PropertyChangedEvent.GetArrayIndex(MemberProperty);
 				if (Evaluators.IsValidIndex(ArrayIndex))
 				{
 					const FGuid OldStructID = Evaluators[ArrayIndex].ID;
@@ -298,7 +300,7 @@ void UStateTreeEditorData::PostEditChangeChainProperty(FPropertyChangedChainEven
 			}
 			else if (MemberName == GET_MEMBER_NAME_CHECKED(UStateTreeEditorData, GlobalTasks))
 			{
-				const int32 ArrayIndex = PropertyChangedEvent.GetArrayIndex(MemberProperty->GetFName().ToString());
+				const int32 ArrayIndex = PropertyChangedEvent.GetArrayIndex(MemberProperty);
 				if (GlobalTasks.IsValidIndex(ArrayIndex))
 				{
 					const FGuid OldStructID = GlobalTasks[ArrayIndex].ID;
@@ -480,6 +482,337 @@ void UStateTreeEditorData::GetAccessibleStructsInExecutionPath(const TConstArray
 	}
 }
 
+UStateTreeState* UStateTreeEditorData::K2_AddSubTree(FName Name, EStateTreeStateType StateType)
+{
+	if (UE::StateTree::Editor::Private::RaiseScriptErrorIfStateTypeRefused(this, StateType))
+	{
+		return nullptr;
+	}
+
+	Modify();
+	return &AddSubTree(Name, StateType);
+}
+
+bool UStateTreeEditorData::K2_MoveSubTree(UStateTreeState* SubTree, int32 Index)
+{
+	using namespace UE::StateTree::Editor::Private;
+	const int32 CurrentIndex = FindStateIndexOrRaiseScriptError(SubTrees, SubTree, TEXT("subtree"), TEXT("move"), GetScriptErrorName(*this));
+	if (CurrentIndex == INDEX_NONE
+		|| RaiseScriptErrorIfMoveIndexInvalid(Index, SubTrees.Num(), TEXT("subtrees"), GetScriptErrorName(*this))
+		|| CurrentIndex == Index)
+	{
+		return false;
+	}
+
+	Modify();
+	SubTrees.RemoveAt(CurrentIndex);
+	SubTrees.Insert(SubTree, FMath::Clamp(Index, 0, SubTrees.Num()));
+	return true;
+}
+
+bool UStateTreeEditorData::K2_RemoveSubTree(UStateTreeState* StateTree)
+{
+	using namespace UE::StateTree::Editor::Private;
+	const int32 Index = FindStateIndexOrRaiseScriptError(SubTrees, StateTree, TEXT("subtree"), TEXT("remove"), GetScriptErrorName(*this));
+	if (Index == INDEX_NONE)
+	{
+		return false;
+	}
+
+	Modify();
+	SubTrees.RemoveAt(Index);
+	// Recorded so an undo restores the bindings into the removed states' nodes with them.
+	RemoveInvalidBindings();
+	return true;
+}
+
+FGuid UStateTreeEditorData::K2_AddBlueprintGlobalTask(TSubclassOf<UStateTreeTaskBlueprintBase> GlobalTask)
+{
+	if (UE::StateTree::Editor::Private::RaiseScriptErrorIfBlueprintNodeRefused(this, EStateTreeBindableStructSource::GlobalTask, GlobalTask))
+	{
+		return FGuid();
+	}
+
+	Modify();
+	FStateTreeEditorNode& EditorNode = GlobalTasks.AddDefaulted_GetRef();
+	FStateTreeBlueprintTaskWrapper TaskWrapper;
+	TaskWrapper.TaskClass = GlobalTask;
+	EditorNode.InitializeAs<FStateTreeBlueprintTaskWrapper>(this, MoveTemp(TaskWrapper));
+	return EditorNode.ID;
+}
+
+FGuid UStateTreeEditorData::K2_AddGlobalTask(UScriptStruct* GlobalTask)
+{
+	if (UE::StateTree::Editor::Private::RaiseScriptErrorIfNodeRefused(this, EStateTreeBindableStructSource::GlobalTask, GlobalTask))
+	{
+		return FGuid();
+	}
+
+	Modify();
+	FStateTreeEditorNode& EditorNode = GlobalTasks.AddDefaulted_GetRef();
+	EditorNode.InitializeAs(this, GlobalTask);
+	return EditorNode.ID;
+}
+
+FGuid UStateTreeEditorData::K2_AddBlueprintEvaluator(TSubclassOf<UStateTreeEvaluatorBlueprintBase> Evaluator)
+{
+	if (UE::StateTree::Editor::Private::RaiseScriptErrorIfBlueprintNodeRefused(this, EStateTreeBindableStructSource::Evaluator, Evaluator))
+	{
+		return FGuid();
+	}
+
+	Modify();
+	FStateTreeEditorNode& EditorNode = Evaluators.AddDefaulted_GetRef();
+	FStateTreeBlueprintEvaluatorWrapper EvaluatorWrapper;
+	EvaluatorWrapper.EvaluatorClass = Evaluator;
+	EditorNode.InitializeAs<FStateTreeBlueprintEvaluatorWrapper>(this, MoveTemp(EvaluatorWrapper));
+	return EditorNode.ID;
+}
+
+FGuid UStateTreeEditorData::K2_AddEvaluator(UScriptStruct* Evaluator)
+{
+	if (UE::StateTree::Editor::Private::RaiseScriptErrorIfNodeRefused(this, EStateTreeBindableStructSource::Evaluator, Evaluator))
+	{
+		return FGuid();
+	}
+
+	Modify();
+	FStateTreeEditorNode& EditorNode = Evaluators.AddDefaulted_GetRef();
+	EditorNode.InitializeAs(this, Evaluator);
+	return EditorNode.ID;
+}
+
+bool UStateTreeEditorData::K2_MoveEvaluator(FGuid Evaluator, int32 Index)
+{
+	using namespace UE::StateTree::Editor::Private;
+	const int32 CurrentIndex = FindNodeIndexOrRaiseScriptError(Evaluators, Evaluator, EStateTreeBindableStructSource::Evaluator, GetScriptErrorName(*this));
+	if (CurrentIndex == INDEX_NONE
+		|| RaiseScriptErrorIfMoveIndexInvalid(Index, Evaluators.Num(), TEXT("evaluators"), GetScriptErrorName(*this))
+		|| CurrentIndex == Index)
+	{
+		return false;
+	}
+
+	Modify();
+	FStateTreeEditorNode Node = MoveTemp(Evaluators[CurrentIndex]);
+	Evaluators.RemoveAt(CurrentIndex);
+	Evaluators.Insert(MoveTemp(Node), FMath::Clamp(Index, 0, Evaluators.Num()));
+	return true;
+}
+
+bool UStateTreeEditorData::K2_RemoveEvaluator(FGuid Evaluator)
+{
+	using namespace UE::StateTree::Editor::Private;
+	const int32 Index = FindNodeIndexOrRaiseScriptError(Evaluators, Evaluator, EStateTreeBindableStructSource::Evaluator, GetScriptErrorName(*this));
+	if (Index == INDEX_NONE)
+	{
+		return false;
+	}
+
+	Modify();
+	Evaluators.RemoveAt(Index);
+	// As when the editor deletes a node, recorded so an undo restores the bindings with the node.
+	RemoveInvalidBindings();
+	return true;
+}
+
+bool UStateTreeEditorData::K2_MoveGlobalTask(FGuid GlobalTask, int32 Index)
+{
+	using namespace UE::StateTree::Editor::Private;
+	const int32 CurrentIndex = FindNodeIndexOrRaiseScriptError(GlobalTasks, GlobalTask, EStateTreeBindableStructSource::GlobalTask, GetScriptErrorName(*this));
+	if (CurrentIndex == INDEX_NONE
+		|| RaiseScriptErrorIfMoveIndexInvalid(Index, GlobalTasks.Num(), TEXT("global tasks"), GetScriptErrorName(*this))
+		|| CurrentIndex == Index)
+	{
+		return false;
+	}
+
+	Modify();
+	FStateTreeEditorNode Node = MoveTemp(GlobalTasks[CurrentIndex]);
+	GlobalTasks.RemoveAt(CurrentIndex);
+	GlobalTasks.Insert(MoveTemp(Node), FMath::Clamp(Index, 0, GlobalTasks.Num()));
+	return true;
+}
+
+bool UStateTreeEditorData::K2_RemoveGlobalTask(FGuid GlobalTask)
+{
+	using namespace UE::StateTree::Editor::Private;
+	const int32 Index = FindNodeIndexOrRaiseScriptError(GlobalTasks, GlobalTask, EStateTreeBindableStructSource::GlobalTask, GetScriptErrorName(*this));
+	if (Index == INDEX_NONE)
+	{
+		return false;
+	}
+
+	Modify();
+	GlobalTasks.RemoveAt(Index);
+	// As when the editor deletes a node, recorded so an undo restores the bindings with the node.
+	RemoveInvalidBindings();
+	return true;
+}
+
+namespace UE::StateTree::Editor::Private
+{
+	FStateTreePropertyPathBinding MakeScriptBinding(
+		const FPropertyBindingPath& Target,
+		const FPropertyBindingPath& Source,
+		const TOptional<ETaskCompletionCondition> CompletionCondition)
+	{
+		// The shared service derives output direction from the target's usage.
+		FStateTreePropertyPathBinding Binding(Source, Target, false);
+		if (CompletionCondition.IsSet())
+		{
+			Binding.SetCompletionBinding(CompletionCondition.GetValue());
+		}
+
+		return Binding;
+	}
+
+	/** Script edits report refusal by raising, so a caller cannot miss it; the C++ service keeps returning the full result. */
+	static void RaiseScriptErrorOnFailure(const FStateTreeEditorResult& Result)
+	{
+		if (!Result.bSuccess)
+		{
+			UKismetSystemLibrary::RaiseScriptError(Result.ToString());
+		}
+	}
+
+	/** Script queries raise on an address that does not resolve, so a bad address is not mistaken for an empty answer. */
+	static bool RaiseScriptErrorIfUnresolved(const UStateTreeEditorData& EditorData, const FPropertyBindingPath& Path)
+	{
+		FPropertyBindingDataView DataView;
+		if (!EditorData.GetBindingDataViewByID(Path.GetStructID(), DataView))
+		{
+			RaiseScriptErrorOnFailure(FStateTreeEditorResult::MakeFailure(LOCTEXT("ScriptBindingOwnerMissing", "The binding owner does not exist in this asset.")));
+			return true;
+		}
+
+		TArray<FPropertyBindingPathIndirection> Indirections;
+		FString Error;
+		if (!Path.ResolveIndirectionsWithValue(DataView, Indirections, &Error))
+		{
+			RaiseScriptErrorOnFailure(FStateTreeEditorResult::MakeFailure(FText::AsCultureInvariant(Error)));
+			return true;
+		}
+
+		return false;
+	}
+
+	static FStateTreeEditorResult ResolveScriptBindingPath(const UStateTreeEditorData& EditorData, const FGuid OwnerID, const FString& Path, FPropertyBindingPath& OutPath)
+	{
+		OutPath = FPropertyBindingPath();
+		FPropertyBindingPath ResolvedPath(OwnerID);
+		if (!OwnerID.IsValid() || !ResolvedPath.FromString(Path))
+		{
+			return FStateTreeEditorResult::MakeFailure(FText::Format(
+				LOCTEXT("InvalidScriptBindingAddress", "Invalid binding address '{0}: {1}'."),
+				FText::FromString(OwnerID.ToString()), FText::FromString(Path)));
+		}
+
+		FPropertyBindingDataView DataView;
+		if (!EditorData.GetBindingDataViewByID(OwnerID, DataView))
+		{
+			return FStateTreeEditorResult::MakeFailure(LOCTEXT("ScriptBindingOwnerMissing", "The binding owner does not exist in this asset."));
+		}
+
+		FString Error;
+		if (!ResolvedPath.UpdateSegmentsFromValue(DataView, &Error))
+		{
+			return FStateTreeEditorResult::MakeFailure(FText::AsCultureInvariant(Error));
+		}
+
+		OutPath = MoveTemp(ResolvedPath);
+		return FStateTreeEditorResult::MakeSuccess();
+	}
+}
+
+TArray<FStateTreeBindingEndpoint> UStateTreeEditorData::GetBindableProperties(const FGuid OwnerID) const
+{
+	TArray<FStateTreeBindingEndpoint> Result;
+	if (UE::StateTree::Editor::Private::RaiseScriptErrorIfUnresolved(*this, FPropertyBindingPath(OwnerID)))
+	{
+		return Result;
+	}
+
+	for (const FPropertyBindingPath& Path : UE::StateTree::Editor::Bindings::GetBindableProperties(*this, OwnerID))
+	{
+		Result.Add(UE::StateTree::Editor::Bindings::MakeEndpoint(*this, Path));
+	}
+
+	return Result;
+}
+
+TArray<FStateTreeBindingEndpoint> UStateTreeEditorData::GetBindingOptions(const FPropertyBindingPath& Target, const bool bExactOnly, const TOptional<int32> MaxDepth) const
+{
+	if (UE::StateTree::Editor::Private::RaiseScriptErrorIfUnresolved(*this, Target))
+	{
+		return {};
+	}
+
+	return UE::StateTree::Editor::Bindings::GetBindingOptions(*this, Target, bExactOnly, MaxDepth);
+}
+
+FPropertyBindingPath UStateTreeEditorData::ResolveBindingPath(const FGuid OwnerID, const FString& Path) const
+{
+	FPropertyBindingPath ResolvedPath;
+	UE::StateTree::Editor::Private::RaiseScriptErrorOnFailure(UE::StateTree::Editor::Private::ResolveScriptBindingPath(*this, OwnerID, Path, ResolvedPath));
+	return ResolvedPath;
+}
+
+FStateTreeEditorResult UStateTreeEditorData::CanBind(
+	const FPropertyBindingPath& Target,
+	const FPropertyBindingPath& Source,
+	const TOptional<UE::StateTree::ETaskCompletionCondition> CompletionCondition) const
+{
+	return UE::StateTree::Editor::Bindings::CanBind(*this, UE::StateTree::Editor::Private::MakeScriptBinding(Target, Source, CompletionCondition));
+}
+
+FStateTreeBindingInfo UStateTreeEditorData::GetBinding(const FPropertyBindingPath& Target, bool& bOutFound) const
+{
+	bOutFound = false;
+	if (const FStateTreePropertyPathBinding* Binding = UE::StateTree::Editor::Bindings::FindBinding(*this, Target))
+	{
+		bOutFound = true;
+		return UE::StateTree::Editor::Bindings::MakeBindingInfo(*this, *Binding);
+	}
+
+	// Checked only when nothing is stored, so a stale binding whose target property was removed can still be read and cleared.
+	UE::StateTree::Editor::Private::RaiseScriptErrorIfUnresolved(*this, Target);
+	return {};
+}
+
+TArray<FStateTreeBindingInfo> UStateTreeEditorData::GetBindings(const UStateTreeState* State) const
+{
+	TArray<FStateTreeBindingInfo> Result;
+	for (const FStateTreePropertyPathBinding& Binding : UE::StateTree::Editor::Bindings::GetBindings(*this, State))
+	{
+		Result.Add(UE::StateTree::Editor::Bindings::MakeBindingInfo(*this, Binding));
+	}
+
+	return Result;
+}
+
+void UStateTreeEditorData::SetBinding(
+	const FPropertyBindingPath& Target,
+	const FPropertyBindingPath& Source,
+	const TOptional<UE::StateTree::ETaskCompletionCondition> CompletionCondition)
+{
+	UE::StateTree::Editor::Private::RaiseScriptErrorOnFailure(
+		UE::StateTree::Editor::Bindings::SetBinding(*this, UE::StateTree::Editor::Private::MakeScriptBinding(Target, Source, CompletionCondition)));
+}
+
+void UStateTreeEditorData::ClearBinding(const FPropertyBindingPath& Target)
+{
+	UE::StateTree::Editor::Private::RaiseScriptErrorOnFailure(UE::StateTree::Editor::Bindings::ClearBinding(*this, Target));
+}
+
+FPropertyBindingPath UStateTreeEditorData::PromoteToParameter(const FPropertyBindingPath& Target, const UStateTreeState* ParameterState, const FName ParameterName)
+{
+	const FGuid ParameterID = ParameterState ? ParameterState->Parameters.ID : RootParametersGuid;
+	FPropertyBindingPath ParameterPath;
+	UE::StateTree::Editor::Private::RaiseScriptErrorOnFailure(UE::StateTree::Editor::Bindings::PromoteToParameter(*this, Target, ParameterID, ParameterName, ParameterPath));
+	return ParameterPath;
+}
+
 UStateTreeEditorDataExtension* UStateTreeEditorData::K2_GetExtension(TSubclassOf<UStateTreeEditorDataExtension> InExtensionType)
 {
 	for (UStateTreeEditorDataExtension* Extension : Extensions)
@@ -652,6 +985,7 @@ void UStateTreeEditorData::CreateParametersForStruct(const FGuid StructID, TArra
 	{
 		if (State.Parameters.ID == StructID)
 		{
+			State.Modify();
 			UE::PropertyBinding::CreateUniquelyNamedPropertiesInPropertyBag(InOutCreationDescs,State.Parameters.Parameters);
 			UE::StateTree::Delegates::OnStateParametersChanged.Broadcast(*StateTree, State.ID);
 			UStateTreeEditingSubsystem::MarkAsModified(StateTree);
@@ -769,23 +1103,24 @@ void UStateTreeEditorData::GetAllStructValues(TMap<FGuid, const FStateTreeDataVi
 
 void UStateTreeEditorData::ReparentStates()
 {
-	VisitHierarchy([TreeData = this](UStateTreeState& State, UStateTreeState* ParentState) mutable 
-	{
-		UObject* ExpectedOuter = ParentState ? Cast<UObject>(ParentState) : Cast<UObject>(TreeData);
-		if (State.GetOuter() != ExpectedOuter)
+	VisitHierarchy([TreeData = this](UStateTreeState& State, UStateTreeState* ParentState) mutable
 		{
-			UE_LOGF(LogStateTreeEditor, Log, "%ls: Fixing outer on state %ls.", *TreeData->GetFullName(), *GetNameSafe(&State));
-			State.Rename(nullptr, ExpectedOuter, REN_DontCreateRedirectors | REN_DoNotDirty | REN_AllowPackageLinkerMismatch);
-		}
+			if (State.GetOuter() != TreeData)
+			{
+				// The outer of any editor object should be the EditorData.
+				//Otherwise, it will create an issue with the embedded state tree asset
+				UE_LOGF(LogStateTreeEditor, Log, "%ls: Fixing outer on state %ls.", *TreeData->GetFullName(), *GetNameSafe(&State));
+				State.Rename(nullptr, TreeData, REN_DontCreateRedirectors | REN_DoNotDirty | REN_AllowPackageLinkerMismatch);
+			}
 
-		if (State.Parent != ParentState)
-		{
-			UStateTreeEditingSubsystem::MarkAsModified(TreeData->GetTypedOuter<UStateTree>());
-			State.Parent = ParentState;
-		}
-		
-		return EStateTreeVisitor::Continue;
-	});
+			if (State.Parent != ParentState)
+			{
+				State.Parent = ParentState;
+				UStateTreeEditingSubsystem::MarkAsModified(TreeData->GetTypedOuter<UStateTree>());
+			}
+
+			return EStateTreeVisitor::Continue;
+		});
 }
 
 void UStateTreeEditorData::CreateRootProperties(TArrayView<UE::PropertyBinding::FPropertyCreationDescriptor> InOutCreationDescs)
@@ -1079,9 +1414,14 @@ void UStateTreeEditorData::DuplicateIDs()
 
 	// Visit and create new ids
 	{
-		auto AddId = [&OldToNewIDs](const FGuid& OldID, bool bTestIfContains)
+		auto AddId = [&OldToNewIDs](const FGuid& OldID, bool bTestIfContains, const FStateTreeBindableStructDesc* Desc = nullptr, const UStateTreeState* State = nullptr)
 		{
-			ensureAlwaysMsgf(bTestIfContains == false || !OldToNewIDs.Contains(OldID), TEXT("The id is duplicated and FixDuplicateIDs failed to fix it."));
+			ensureAlwaysMsgf(bTestIfContains == false || !OldToNewIDs.Contains(OldID),
+				TEXT("The id is duplicated and FixDuplicateIDs failed to fix it. ID=%s Desc='%s' Source=%d State='%s'"),
+				*OldID.ToString(),
+				Desc ? *Desc->ToString() : TEXT("<none>"),
+				Desc ? static_cast<int32>(Desc->DataSource) : -1,
+				*GetNameSafe(State));
 
 			if (OldID.IsValid())
 			{
@@ -1090,22 +1430,41 @@ void UStateTreeEditorData::DuplicateIDs()
 			}
 		};
 
-		VisitAllNodes([&AddId](const UStateTreeState* State, const FStateTreeBindableStructDesc& Desc, const FStateTreeDataView Value)
-			{
-				if (State)
-				{
-					AddId(State->ID, false);
-					AddId(State->GetEventID(), false);
-				}
+		// Event descriptor IDs are derived, so resolve them after we generate non-event new IDs
+		TArray<TPair<FGuid, FGuid>> DerivedEventIds;
 
-				// Schema should not be included in OldToNewIDs
-				if(Desc.DataSource != EStateTreeBindableStructSource::Context)
+		VisitHierarchy([&AddId, &DerivedEventIds](UStateTreeState& State, UStateTreeState* ParentState)
+			{
+				AddId(State.ID, false);
+				DerivedEventIds.AddUnique(TPair<FGuid, FGuid>(State.ID, State.GetEventID()));
+				for (const FStateTreeTransition& Transition : State.Transitions)
 				{
-					AddId(Desc.ID, true);
+					DerivedEventIds.AddUnique(TPair<FGuid, FGuid>(Transition.ID, Transition.GetEventID()));
 				}
 
 				return EStateTreeVisitor::Continue;
 			});
+
+		VisitAllNodes([&AddId, &DerivedEventIds](const UStateTreeState* State, const FStateTreeBindableStructDesc& Desc, const FStateTreeDataView Value)
+			{
+				// Schema should not be included in OldToNewIDs. State & transition events are processed above.
+				if(Desc.DataSource != EStateTreeBindableStructSource::Context
+					&& Desc.DataSource != EStateTreeBindableStructSource::StateEvent
+					&& Desc.DataSource != EStateTreeBindableStructSource::TransitionEvent)
+				{
+					AddId(Desc.ID, true, &Desc, State);
+				}
+
+				return EStateTreeVisitor::Continue;
+			});
+
+		for (const TPair<FGuid, FGuid>& OwnerAndEvent : DerivedEventIds)
+		{
+			if (const FGuid* NewOwnerID = OldToNewIDs.Find(OwnerAndEvent.Key))
+			{
+				OldToNewIDs.Add(OwnerAndEvent.Value, UE::StateTree::Editor::MakeEventID(*NewOwnerID));
+			}
+		}
 	}
 
 	// Remap ids properties to the new generated ids
@@ -1651,7 +2010,7 @@ EStateTreeVisitor UStateTreeEditorData::VisitHierarchy(TFunctionRef<EStateTreeVi
 			continue;
 		}
 
-		Stack.Add( FStatePair(nullptr, SubTree));
+		Stack.Add(FStatePair(nullptr, SubTree));
 
 		while (!Stack.IsEmpty() && bContinue)
 		{
@@ -1828,6 +2187,98 @@ EStateTreeVisitor UStateTreeEditorData::VisitAllNodes(TFunctionRef<EStateTreeVis
 	}
 
 	return EStateTreeVisitor::Continue;
+}
+
+FStateTreeEditorNode* UStateTreeEditorData::FindNode(FGuid ID)
+{
+	auto FindNodeArray = [&ID](TArrayView<FStateTreeEditorNode> List) -> FStateTreeEditorNode*
+		{
+			for (FStateTreeEditorNode& Node : List)
+			{
+				if (Node.ID == ID)
+				{
+					return &Node;
+				}
+			}
+			return nullptr;
+		};
+
+	FStateTreeEditorNode* Result = nullptr;
+
+	// Globals
+	Result = FindNodeArray(Evaluators);
+	if (Result != nullptr)
+	{
+		return Result;
+	}
+
+	Result = FindNodeArray(GlobalTasks);
+	if (Result != nullptr)
+	{
+		return Result;
+	}
+
+	// States
+	VisitHierarchy(
+		[&ID, &FindNodeArray, &Result]
+		(UStateTreeState& State, UStateTreeState* ParentState)->EStateTreeVisitor
+		{
+			Result = FindNodeArray(State.EnterConditions);
+			if (Result != nullptr)
+			{
+				return EStateTreeVisitor::Break;
+			}
+
+			Result = FindNodeArray(State.Considerations);
+			if (Result != nullptr)
+			{
+				return EStateTreeVisitor::Break;
+			}
+
+			Result = FindNodeArray(State.Tasks);
+			if (Result != nullptr)
+			{
+				return EStateTreeVisitor::Break;
+			}
+
+			if (State.SingleTask.ID == ID)
+			{
+				Result = &State.SingleTask;
+				return EStateTreeVisitor::Break;
+			}
+
+			for (FStateTreeTransition& Transition : State.Transitions)
+			{
+				Result = FindNodeArray(Transition.Conditions);
+				if (Result != nullptr)
+				{
+					return EStateTreeVisitor::Break;
+				}
+			}
+			return EStateTreeVisitor::Continue;
+		});
+
+	if (Result != nullptr)
+	{
+		return Result;
+	}
+
+	EditorBindings.VisitMutableBindings(
+		[&ID, &Result]
+		(FPropertyBindingBinding & Binding)->FPropertyBindingBindingCollection::EVisitResult
+		{
+			FStructView FunctionNodeView = Binding.GetMutablePropertyFunctionNode();
+			if (FStateTreeEditorNode* FunctionNode = FunctionNodeView.GetPtr<FStateTreeEditorNode>())
+			{
+				if (FunctionNode->ID == ID)
+				{
+					Result = FunctionNode;
+					return FPropertyBindingBindingCollection::EVisitResult::Break;
+				}
+			}
+			return FPropertyBindingBindingCollection::EVisitResult::Continue;
+		});
+	return Result;
 }
 
 #if WITH_STATETREE_TRACE_DEBUGGER

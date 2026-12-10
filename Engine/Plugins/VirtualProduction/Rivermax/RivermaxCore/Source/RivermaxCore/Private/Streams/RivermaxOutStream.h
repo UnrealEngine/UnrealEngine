@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -118,8 +119,8 @@ namespace UE::RivermaxCore::Private
 	class FRivermaxChunkCompletionTracker
 	{
 	public:
-		FRivermaxChunkCompletionTracker(const RIVERMAX_API_FUNCTION_LIST* InCachedAPI, bool bInIsActive)
-			: bIsActive(bInIsActive)
+		FRivermaxChunkCompletionTracker(const RIVERMAX_API_FUNCTION_LIST* InCachedAPI, bool bInIsTrackingEnabled)
+			: bIsTrackingEnabled(bInIsTrackingEnabled)
 			, CachedAPI(InCachedAPI)
 		{
 		}
@@ -145,6 +146,9 @@ namespace UE::RivermaxCore::Private
 		* first packet is supposed to be on the wire and all packets in the first chunk were actually on the wire.
 		*/
 		void PollAndReportCompletionOfTrackedChunks();
+
+		/** Aborts in-progress completion polling so teardown isn't blocked by a chunk that never completes. */
+		void Stop();
 
 	private:
 
@@ -176,8 +180,11 @@ namespace UE::RivermaxCore::Private
 		/** Timestamp of the last polled chunk. Used for making sure that chunks are completed in order. */
 		uint64 LastTimeStamp = 0;
 
-		/** Is chunk tracking active. */
-		bool bIsActive = false;
+		/** Is chunk tracking active. Fixed at construction from CVarRivermaxOutputTrackChunkCompletion. */
+		bool bIsTrackingEnabled = false;
+
+		/** Cleared by Stop() to break out of the completion-polling loop during teardown. */
+		std::atomic<bool> bIsPollingAllowed = true;
 
 		/**
 		* Chunk handle information to keep track of.
@@ -307,6 +314,7 @@ namespace UE::RivermaxCore::Private
 
 		//~ Begin IRivermaxOutputStream interface
 		virtual bool Initialize(const FRivermaxOutputOptions& Options, IRivermaxOutputStreamListener& InListener) override;
+		virtual void RequestStop() override;
 		virtual void Uninitialize() override;
 
 		virtual bool IsGPUDirectSupported() const override;
@@ -366,6 +374,9 @@ namespace UE::RivermaxCore::Private
 
 		/** Destroys rivermax stream. Will wait until it's ready to be destroyed */
 		virtual void DestroyStream();
+
+		/** Destroys a stream abandoned by a failed initialization, so its handle doesn't leak. */
+		void DestroyPartiallyCreatedStream(rmx_stream_id InStreamId);
 
 		/** When a frame has been sent (after frame interval), we update last presented frame tracking and optionally release it in the presentation queue */
 		virtual void CompleteCurrentFrame(bool bReleaseFrame);
@@ -474,11 +485,11 @@ namespace UE::RivermaxCore::Private
 		/** Current frame being sent */
 		TSharedPtr<FRivermaxOutputFrame> CurrentFrame;
 
-		/** 
-		* Frames reserved when Media Capture texture is about to be converted into Buffer to be sent.
-		* Key is frame counter
-		*/
+		/** Frames reserved for Media Capture frames being converted to be sent, keyed by frame identifier. */
 		mutable TMap<uint64, TSharedPtr<FRivermaxOutputFrame>> ReservedFrames;
+
+		/** Guards ReservedFrames and, for ANC, NextFrameToSend/FrameInfoToSend. */
+		mutable FCriticalSection ReservedFramesCS;
 
 		/** Thread scheduling frame output */
 		TUniquePtr<FRunnableThread> RivermaxThread;

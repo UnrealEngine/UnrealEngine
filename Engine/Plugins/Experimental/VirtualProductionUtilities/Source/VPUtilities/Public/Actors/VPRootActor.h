@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -90,6 +91,15 @@ class UVPWorldAssetUserData : public UAssetUserData
 	GENERATED_BODY()
 
 public:
+#if WITH_EDITORONLY_DATA
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	UPROPERTY()
+	TLazyObjectPtr<AVPRootActor> LastSelectedRootActor_DEPRECATED;
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+#endif
+
 	UPROPERTY(EditAnywhere, Category = "Virtual Production")
-	TLazyObjectPtr<AVPRootActor> LastSelectedRootActor;
+	TSoftObjectPtr<AVPRootActor> LastSelectedRootActorRef;
+
+	virtual void PostLoad() override;
 };

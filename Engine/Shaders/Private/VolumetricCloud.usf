@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /**
  * VolumetricCloud.usf: Render volumetric cloud on screen.    
@@ -1774,10 +1775,12 @@ RWTexture2D<float> OutCloudAlphaHoldout;
 [numthreads(THREADGROUP_SIZEX, THREADGROUP_SIZEY, 1)]
 void MainCS(uint2 DispatchThreadId : SV_DispatchThreadID)
 {
+	const uint2 PixelCoord = DispatchThreadId + uint2(OutputViewRect.xy);
+
 	BRANCH
-	if (all(DispatchThreadId < uint2(OutputViewRect.zw)))
+	if (all(PixelCoord < uint2(OutputViewRect.zw)))
 	{
-		float4 SvPosition = float4(DispatchThreadId.x + 0.5, DispatchThreadId.y + 0.5, 0.5, 1);
+		float4 SvPosition = float4(PixelCoord.x + 0.5, PixelCoord.y + 0.5, 0.5, 1);
 		float4 OutColor0;
 #if CLOUD_MIN_AND_MAX_DEPTH
 		float4 OutColor1;
@@ -1798,7 +1801,7 @@ void MainCS(uint2 DispatchThreadId : SV_DispatchThreadID)
 
 		if (TargetCubeFace >= 0)
 		{
-			uint3 CubemapCoord = uint3(DispatchThreadId, TargetCubeFace);
+			uint3 CubemapCoord = uint3(PixelCoord, TargetCubeFace);
 			if (bBlendCloudColor)
 			{
 				float4 CurColor0 = OutCloudColorCube[CubemapCoord];
@@ -1813,32 +1816,32 @@ void MainCS(uint2 DispatchThreadId : SV_DispatchThreadID)
 		{
 			if (bBlendCloudColor)
 			{
-				float4 CurColor0 = OutCloudColor0[DispatchThreadId];
-				OutCloudColor0[DispatchThreadId] = float4(CurColor0.rgb * OutColor0.a + OutColor0.rgb, CurColor0.a);
+				float4 CurColor0 = OutCloudColor0[PixelCoord];
+				OutCloudColor0[PixelCoord] = float4(CurColor0.rgb * OutColor0.a + OutColor0.rgb, CurColor0.a);
 				// No alpha holdout supported with blening.
 			}
 			else
 			{
-				OutCloudColor0[DispatchThreadId] = OutColor0;
+				OutCloudColor0[PixelCoord] = OutColor0;
 			#if SUPPORT_PRIMITIVE_ALPHA_HOLDOUT
 				if (View.bPrimitiveAlphaHoldoutEnabled)
 				{
 					if (IsVolumetricCloudHoldout(View.EnvironmentComponentsFlags) && bAccumulateAlphaHoldOut > 0)
 					{
-						OutCloudAlphaHoldout[DispatchThreadId] = OutHoldOutCoverage + OutAboveCloudHoldOut;
+						OutCloudAlphaHoldout[PixelCoord] = OutHoldOutCoverage + OutAboveCloudHoldOut;
 					}
 					else
 					{
-						OutCloudAlphaHoldout[DispatchThreadId] = OutAboveCloudHoldOut;
+						OutCloudAlphaHoldout[PixelCoord] = OutAboveCloudHoldOut;
 					}
 				}
 			#endif
 			}
 		}
 #if CLOUD_MIN_AND_MAX_DEPTH
-		OutCloudColor1[DispatchThreadId] = OutColor1;
+		OutCloudColor1[PixelCoord] = OutColor1;
 #endif
-		OutCloudDepth[DispatchThreadId] = OutDepth;
+		OutCloudDepth[PixelCoord] = OutDepth;
 	}
 }
 

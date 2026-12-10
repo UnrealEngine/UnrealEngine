@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Elements/PCGMeshPartitionWrite.h"
 
@@ -7,6 +8,7 @@
 #if WITH_EDITOR
 #include "Data/PCGPointData.h"
 #include "Elements/Metadata/PCGMetadataElementCommon.h"
+#include "GameFramework/Actor.h"
 #include "Helpers/PCGHelpers.h"
 #include "Helpers/PCGSettingsHelpers.h"
 #include "MeshPartition.h"
@@ -16,7 +18,7 @@
 #include "Metadata/Accessors/PCGAttributeAccessorHelpers.h"
 #include "Modifiers/MeshPartitionSimpleWriteModifier.h"
 #include "PCGContext.h"
-#include "PCGComponent.h"
+#include "PCGGraphExecutionStateInterface.h"
 #endif // WITH_EDITOR
 
 #define LOCTEXT_NAMESPACE "PCGMegaMeshWrite"
@@ -85,8 +87,8 @@ bool FPCGWriteElement::PrepareDataInternal(FPCGContext* InContext) const
 	}
 
 	const MeshPartition::UPCGWriteSettings* Settings = Context->GetInputSettings<MeshPartition::UPCGWriteSettings>();
-	UPCGComponent* PCGComponent = Cast<UPCGComponent>(Context->ExecutionSource.Get());
-	if (!ensure(Settings && PCGComponent)) 
+	IPCGGraphExecutionSource* ExecutionSource = Context->ExecutionSource.Get();
+	if (!ensure(Settings && ExecutionSource))
 	{ 
 		return true; 
 	}
@@ -100,7 +102,7 @@ bool FPCGWriteElement::PrepareDataInternal(FPCGContext* InContext) const
 	AMeshPartition* MegaMeshToUse = Settings->AffectedMegaMesh.Get();
 	if (!MegaMeshToUse)
 	{
-		MegaMeshToUse = UE::MeshPartition::Utils::FindClosestMegaMesh(*PCGComponent);
+		MegaMeshToUse = UE::MeshPartition::Utils::FindClosestMegaMesh(*ExecutionSource);
 	}
 
 	if (!MegaMeshToUse)
@@ -257,9 +259,8 @@ bool FPCGWriteElement::ExecuteInternal(FPCGContext* InContext) const
 		{
 			// We don't want to use grid bounds because we don't want to constrain sections to only editing within their own section. 
 
-			UPCGComponent* SourceComponent = Cast<UPCGComponent>(Context->ExecutionSource.Get());
-			UPCGComponent* OriginalComponent = SourceComponent ? SourceComponent->GetOriginalComponent() : nullptr;
-			AActor* Owner = OriginalComponent ? OriginalComponent->GetOwner() : nullptr;
+			IPCGGraphExecutionSource* OriginalSource = Context->ExecutionSource.IsValid() ? Context->ExecutionSource->GetExecutionState().GetOriginalSource() : nullptr;
+			AActor* Owner = OriginalSource ? OriginalSource->GetExecutionState().GetTypedTarget<AActor>() : nullptr;
 			if (Owner)
 			{
 				ConstraintBounds = PCGHelpers::GetActorBounds(Owner);

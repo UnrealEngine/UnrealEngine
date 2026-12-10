@@ -1,5 +1,34 @@
 # Release Notes
 
+## 2026-04-16
+
+* Expose server environment on /api/v1/server/info
+  Primarily to help the dashboard identify what environment it's connected to. (52725848)
+* Add agent/lease query and tool deployment methods to HordeHttpClient (52696550)
+* EpicGames.Perforce: Add the paths to the exception message in GetClientRelativePath when file is not under workspace root. (52687291)
+* EpicGames.Perforce: Add support for p4 sizes -C (expected file size in the workspace). (52674350)
+* Adding Frametime to KeyStats (52665038)
+* Adding frametime stat to key stats. (52665028)
+* Fix PerforceMaterializer exception when edge server switches with pending dirty files
+  The client name is persisted in the state file, which causes confusion when the edge server is changed. (52638254)
+* Log agent relay errors when allocating compute resources
+  Previously the error was only recorded in OpenTelemetry traces and returned to the HTTP caller, with no log entry. (52621551)
+* Include exception message in notification task error log (52621452)
+* Remove missing project from Horde.sln
+  The project reference was added in CL 52523832 but the corresponding .csproj file was never submitted to Perforce, breaking the solution build which is only built locally. (52621226)
+* Fix buffer overread crash in AgentManagedProcess compute channel
+  AppendToBuffer already advances _bufferLength, but GetString added lineLen
+  again — reading past valid data. Any line >256 bytes spanning two receive
+  chunks triggers ArgumentOutOfRangeException (256 is the allocation slack). (52605363)
+* Public variants of performance trends and structured analytics (52534025)
+* Adding in public variants of analytics plugins. (52523832)
+* Introducing public variant of Performance Trends and Structured Analytics. (52512026)
+* Removing old plugin references (52494739)
+* Render patch reports in Slack as tables (52477772)
+* Adding performance trends (52414647)
+* Updating reference to underyling StructuredAnalytics proj. (52408289)
+* Adding new plugin to be used for move operation. (52396958)
+
 ## 2026-03-23
 
 * EpicGames.OIDC: Prevent refresh token loss when process shuts down during token rotation (51945923)

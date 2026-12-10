@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "CoreMinimal.h"
 #include "AutoRTFM.h"
@@ -85,7 +86,7 @@ bool GLandscapeCollisionSkipDDC = true;
 // Callback to flag scene proxy as dirty when cvars changes
 static void OnCVarLandscapeShowCollisionMeshChanged(IConsoleVariable*)
 {
-	for (ULandscapeHeightfieldCollisionComponent* LandscapeHeightfieldCollisionComponent : TObjectRange<ULandscapeHeightfieldCollisionComponent>(RF_ClassDefaultObject | RF_ArchetypeObject, true, EInternalObjectFlags::Garbage))
+	for (ULandscapeHeightfieldCollisionComponent* LandscapeHeightfieldCollisionComponent : TObjectRange<ULandscapeHeightfieldCollisionComponent>(RF_ClassDefaultObject | RF_ArchetypeObject, EInternalObjectFlags::Garbage))
 	{
 		LandscapeHeightfieldCollisionComponent->MarkRenderStateDirty();
 	}
@@ -298,7 +299,7 @@ void ULandscapeHeightfieldCollisionComponent::OnUnregister()
 	HeightfieldGuid = FGuid();
 
 	{
-		FWriteScopeLock Lock(CachedHeightFieldSamplesLock);
+		UE::TWriteScopeLock Lock(CachedHeightFieldSamplesLock);
 		CachedHeightFieldSamples.Empty();
 	}
 
@@ -1615,7 +1616,7 @@ void ULandscapeHeightfieldCollisionComponent::BeginDestroy()
 		HeightfieldGuid = FGuid();
 
 		{
-			FWriteScopeLock Lock(CachedHeightFieldSamplesLock);
+			UE::TWriteScopeLock Lock(CachedHeightFieldSamplesLock);
 			CachedHeightFieldSamples.Empty();
 		}
 	}
@@ -1642,7 +1643,7 @@ bool ULandscapeHeightfieldCollisionComponent::RecreateCollision()
 		HeightfieldGuid = FGuid();
 
 		{
-			FWriteScopeLock Lock(CachedHeightFieldSamplesLock);
+			UE::TWriteScopeLock Lock(CachedHeightFieldSamplesLock);
 			CachedHeightFieldSamples.Empty();
 		}
 
@@ -1744,7 +1745,9 @@ void ULandscapeHeightfieldCollisionComponent::SnapFoliageInstances()
 
 void ULandscapeHeightfieldCollisionComponent::SnapFoliageInstances(ESnapFoliageInstancesFlags InFlags)
 {
-	check(EnumHasAnyOneFlag(InFlags, ESnapFoliageInstancesFlags::MarkedAreasOnly | ESnapFoliageInstancesFlags::ForceAll));
+	check((InFlags == ESnapFoliageInstancesFlags::None) 
+		|| EnumHasAnyOneFlag(InFlags, ESnapFoliageInstancesFlags::MarkedAreasOnly | ESnapFoliageInstancesFlags::ForceAll | ESnapFoliageInstancesFlags::ClearPendingBoxesOnly)); // check for exclusive flags
+
 	if (EnumHasAnyFlags(InFlags, ESnapFoliageInstancesFlags::MarkedAreasOnly))
 	{
 		for (const FBox& Box : DeferredSnapFoliageInstanceBoxes)
@@ -1756,6 +1759,10 @@ void ULandscapeHeightfieldCollisionComponent::SnapFoliageInstances(ESnapFoliageI
 	else if (EnumHasAnyFlags(InFlags, ESnapFoliageInstancesFlags::ForceAll))
 	{
 		SnapFoliageInstances(GetBounds().GetBox());
+		DeferredSnapFoliageInstanceBoxes.Empty();
+	}
+	else if (EnumHasAnyFlags(InFlags, ESnapFoliageInstancesFlags::ClearPendingBoxesOnly))
+	{
 		DeferredSnapFoliageInstanceBoxes.Empty();
 	}
 }
@@ -1987,7 +1994,7 @@ bool ULandscapeHeightfieldCollisionComponent::DoCustomNavigableGeometryExport(FN
 
 void ULandscapeHeightfieldCollisionComponent::GatherGeometrySlice(FNavigableGeometryExport& GeomExport, const FBox& SliceBox) const
 {
-	FReadScopeLock Lock(CachedHeightFieldSamplesLock);
+	UE::TReadScopeLock Lock(CachedHeightFieldSamplesLock);
 	
 	// note that this function can get called off game thread
 	if (CachedHeightFieldSamples.IsEmpty() == false)
@@ -2007,7 +2014,7 @@ ENavDataGatheringMode ULandscapeHeightfieldCollisionComponent::GetGeometryGather
 
 void ULandscapeHeightfieldCollisionComponent::PrepareGeometryExportSync()
 {
-	FWriteScopeLock Lock(CachedHeightFieldSamplesLock);
+	UE::TWriteScopeLock Lock(CachedHeightFieldSamplesLock);
 	
 	if(IsValidRef(HeightfieldRef) && HeightfieldRef->HeightfieldGeometry.GetReference() && CachedHeightFieldSamples.IsEmpty())
 	{
@@ -2706,7 +2713,7 @@ void ULandscapeHeightfieldCollisionComponent::GetResourceSizeEx(FResourceSizeEx&
 	}
 
 	{
-		FReadScopeLock Lock(CachedHeightFieldSamplesLock);
+		UE::TReadScopeLock Lock(CachedHeightFieldSamplesLock);
 		CachedHeightFieldSamples.GetResourceSizeEx(CumulativeResourceSize);
 	}
 }

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 import { setDefault, setDifference, setIntersection, setUnion } from '../common/helper';
 import { BranchSpec } from '../common/perforce';
@@ -10,16 +11,16 @@ type ConfigBlendMode = 'override' | 'accumulate'
 
 export class BranchGraph implements BranchGraphInterface {
 	// would ideally create branch list then assign it to a non-editable
-	branches: EditableBranch[]
+	branches!: EditableBranch[]
 
 // should have separate type for processed edge info, but this will do for now
-	edges: EdgeProperties[]
+	edges!: EdgeProperties[]
 
 
 	botname: string
 
-	filename: string
-	config: BotConfig
+	filename!: string
+	config!: BotConfig
 
 	disabled = new Set<string>()
 
@@ -87,6 +88,7 @@ if (botname === '__TEST__') {
 			['lastGoodCLPath', 'lastGoodCLPath', null],
 			['waitingForCISLink', 'waitingForCISLink', null],
 			['disallowSkip', 'disallowSkip', null],
+			['disallowShelfSubmit', 'disallowShelfSubmit', null],
 			['incognitoMode', 'incognitoMode', null],
 			['excludeAuthors', 'excludeAuthors', 'override'],
 			['excludeDescriptions', 'excludeDescriptions', 'override'],
@@ -104,6 +106,8 @@ if (botname === '__TEST__') {
 				for (const target of branch.flowsTo) {
 					const targetBranch = this.getBranch(target)
 					if (!targetBranch) {
+						if (this.disabled.has(target.toUpperCase()))
+							continue
 						// should have checked this already
 						throw new Error('unknown target branch!')
 					}
@@ -234,7 +238,6 @@ if (botname === '__TEST__') {
 			isDefaultBot: !!BranchGraph._getConfig(options.isDefaultBot, this.config.isDefaultBot),
 			emailOnBlockage: !!BranchGraph._getConfig(options.emailOnBlockage, this.config.emailOnBlockage),
 			flowsTo: options.flowsTo || [],
-			notify: (options.notify || []).concat(this.config.globalNotify),
 			forceFlowTo: [], // will compute
 			defaultFlow: options.defaultFlow || [],
 			macros: options.macros,
@@ -243,13 +246,13 @@ if (botname === '__TEST__') {
 			enabled: !options.disabled,
 			allowDeadend: !options.disallowDeadend,
 			changelistParser: BranchGraph._getConfig(options.changelistParser, this.config.changelistParser) || null,
-			resolver: options.resolver || null,
+			resolver: BranchGraph._getConfig(options.resolver, this.config.resolver) || null,
 			triager: options.triager || null,
 			nagSchedule: options.nagSchedule || null,
 			nagAcknowledgedSchedule: options.nagAcknowledgedSchedule || null,
 			nagAcknowledgedLeeway: options.nagAcknowledgedLeeway || null,
 			nagWhenBlocked: options.nagWhenBlocked || null,
-			visibility: options.visibility || this.config.visibility,
+			visibility: this.config.visibility,
 			get displayName() { return this.config.displayName || this.name },
 			get isMonitored() { return !!(this.bot && this.bot.isRunning) }
 		}
@@ -260,9 +263,6 @@ if (botname === '__TEST__') {
 		// non-enumerable properties so they don't get logged
 		Object.defineProperty(branch, 'bot', { enumerable: false, value: null, writable: true })
 		Object.defineProperty(branch, 'parent', { enumerable: false, value: this, writable: false })
-
-		// lower-case notify names so we can more easily check for uniqueness
-		branch.notify.map(str => { return str.toLowerCase() })
 
 		// compute root path if not specified
 		const streamResult = calculateStream(

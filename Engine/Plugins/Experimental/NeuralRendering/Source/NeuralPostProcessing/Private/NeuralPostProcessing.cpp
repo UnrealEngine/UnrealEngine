@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "NeuralPostProcessing.h"
 #include "Interfaces/IPluginManager.h"
@@ -441,7 +442,7 @@ static void	ApplyNeuralNetworks_RenderingThread(
 	RDG_EVENT_SCOPE_STAT(GraphBuilder, NeuralPostProcessing, "NeuralPostProcessing");
 
 	FIntPoint TextureSize = NeuralTexture->Desc.Extent;
-	FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(GMaxRHIFeatureLevel);
+	FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(GMaxRHIShaderPlatform);
 	float Scale = 1.0;
 
 	UE::NNE::FTensorShape InputShape = Model->GetResolvedInputTensorShape();

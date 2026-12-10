@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -153,6 +154,10 @@ typedef FWindowsPlatformTypes FPlatformTypes;
 // When using clang-cl we will pick up the ClangPlatform.h definition of this macro before this, so check first!
 #ifndef FUNCTION_NON_NULL_RETURN_START
 #define FUNCTION_NON_NULL_RETURN_START _Ret_notnull_				/* Indicate that the function never returns nullptr. */
+#endif
+
+#ifndef UE_RETURN_TRUE_IMPLIES_NON_NULL
+#define UE_RETURN_TRUE_IMPLIES_NON_NULL(Arg) _When_(return, _Post_satisfies_((Arg) != nullptr))	/* Indicate that a true return guarantees the argument is non-null */
 #endif
 
 #define DECLARE_UINT64(x)	x

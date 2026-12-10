@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 	UnrealType.h: Unreal engine base type definitions.
@@ -81,6 +82,7 @@ namespace UE::GC
 	class FPropertyStack;
 	class FSchemaBuilder;
 }
+enum class ECookLoadType : uint8;
 enum class EPropertyVisitorControlFlow : uint8;
 struct FPropertyVisitorPath;
 
@@ -158,13 +160,26 @@ enum class EPropertyPointerType
 	Container = 1, /** Property access through its owner container */
 };
 
+namespace UE::CoreUObject
+{
+	// Parses enum text, such as "ValueC" or "A | B" for a flags enum, into a value of Enum.
+	// Non-flag enums also accept the value as a number.
+	// Returns the text after the value, or logs a warning to ErrorText and returns nullptr if the text is not a value of Enum.
+	UE_INTERNAL UE_API const TCHAR* ParseEnumValueFromBuffer(UEnum* Enum, const TCHAR* PropertyClassName, const TCHAR* Buffer, int64& OutEnumValue, FOutputDevice* ErrorText);
+}
+
 namespace UE::CoreUObject::Private
 {
 	// Defined in EnumProperty.cpp and used by both FEnumProperty and FByteProperty.
-	// They don't have an API macro because they're not intended to be called outside of CoreUObject.
+	// ImportEnumFromBuffer does not have an API macro because it not intended to be called outside of CoreUObject.
 	const TCHAR* ImportEnumFromBuffer(UEnum* Enum, const FProperty* PropertyToSet, const FNumericProperty* UnderlyingProp, const TCHAR* PropertyClassName, const TCHAR* Buffer, void* ContainerOrPropertyPtr, EPropertyPointerType PropertyPointerType, FOutputDevice* ErrorText);
 
+	// ExportEnumToBuffer does not have an API macro because it not intended to be called outside of CoreUObject.
 	void ExportEnumToBuffer(const UEnum* Enum, const FProperty* Prop, const FNumericProperty* NumericProp, FString& ValueStr, const void* PropertyValueOrContainer, EPropertyPointerType PropertyPointerType, const void* DefaultValue, UObject* Parent, int32 PortFlags, UObject* ExportRootScope);
+
+	// Can be used to load a softptr during serialization for converting from soft to hard ptrs.
+	// Not guaranteed to return a usable object since this may need to invoke async loading and therefor resolve it later
+	UE_INTERNAL UE_API UObject* LoadObjectFromSoftObjectPtr(FSoftObjectPtr SoftObjectPtr, ECookLoadType CookLoadType, const TCHAR* Context, bool* bLazyResolve = nullptr);
 }
 
 //
@@ -1567,6 +1582,7 @@ public:
 		: Super(InOwner, InName)
 	{
 		this->SetElementSize(TTypeFundamentals::CPPSize);
+		this->PropertyFlags |= TTypeFundamentals::GetComputedFlagsPropertyFlags();
 	}
 	UE_DEPRECATED(5.8, "TProperty constructor with InObjectFlags is deprecated, remove that parameter.")
 	TProperty(FFieldVariant InOwner, const FName& InName, EObjectFlags InObjectFlags) : TProperty(InOwner, InName) {}
@@ -6969,33 +6985,81 @@ namespace EPropertyChangeType
 	inline const Type ResetToDefault    = 1 << 10;
 };
 
+// Keying array indices by their container name is ambiguous. This works arround that without breaking existing code
+// by allowing users who need unambiguity to include the type of container in adition to it's name.
+struct FPropertyChangeEventContainerKey
+{
+	// NOTE: This is the preferred constructor. You can provide either the container property, or it's inner property
+	COREUOBJECT_API FPropertyChangeEventContainerKey(const FProperty* Property);
+	COREUOBJECT_API FPropertyChangeEventContainerKey(const FString& ContainerName, const UE::FPropertyTypeName& ContainerType);
+
+	// NOTE: this constructor is for backwards compatibility. avoid using it if possible.
+	FPropertyChangeEventContainerKey(const TCHAR* InKey)
+		: Key(InKey)
+	{
+	}
+
+	// NOTE: this constructor is for backwards compatibility. avoid using it if possible.
+	FPropertyChangeEventContainerKey(const char* InKey)
+		: Key(InKey)
+	{
+	}
+
+	// NOTE: this constructor is for backwards compatibility. avoid using it if possible.
+	FPropertyChangeEventContainerKey(const FString& InKey)
+		: Key(InKey)
+	{}
+
+	// NOTE: this constructor is for backwards compatibility. avoid using it if possible.
+	FPropertyChangeEventContainerKey(FStringView InKey)
+		: Key(InKey)
+	{}
+
+
+	bool operator==(const FPropertyChangeEventContainerKey& Other) const = default;
+
+	COREUOBJECT_API FStringView GetContainerName() const;
+	COREUOBJECT_API FStringView GetContainerType() const;
+
+	bool operator==(const FString& Other) const
+	{
+		return Key == Other;
+	}
+
+	friend uint32 GetTypeHash(const FPropertyChangeEventContainerKey& ContainerKey)
+	{
+		return GetTypeHash(ContainerKey.Key);
+	}
+
+	FString Key;
+};
+
+
 /**
  * Structure for passing pre and post edit change events
  */
 struct FPropertyChangedEvent
 {
-	FPropertyChangedEvent(FProperty* InProperty, EPropertyChangeType::Type InChangeType = EPropertyChangeType::Unspecified, TArrayView<const UObject* const> InTopLevelObjects = TArrayView<const UObject* const>())
-		: Property(InProperty)
-		, MemberProperty(InProperty)
-		, ChangeType(InChangeType)
-		, ObjectIteratorIndex(INDEX_NONE)
-		, bFilterChangedInstances(false)
-		, TopLevelObjects(InTopLevelObjects)
-	{
-	}
+	COREUOBJECT_API FPropertyChangedEvent(FProperty* InProperty, EPropertyChangeType::Type InChangeType = EPropertyChangeType::Unspecified, TArrayView<const UObject* const> InTopLevelObjects = TArrayView<const UObject* const>());
 
-	void SetActiveMemberProperty( FProperty* InActiveMemberProperty )
+	COREUOBJECT_API void SetActiveMemberProperty( FProperty* InActiveMemberProperty );
+
+	/**
+	 * Saves off map of array indices per object being set.
+	 * @deprecated Use the TMap<FPropertyChangeEventContainerKey, int32> overload instead.
+	 */
+	template<typename = void> // template so the non-depricated method takes precidence when resolving ambiguity
+	UE_DEPRECATED(5.8, "Use the TMap<FPropertyChangeEventContainerKey, int32> overload instead.")
+	void SetArrayIndexPerObject(TArrayView<const TMap<FString, int32>> InArrayIndices)
 	{
-		MemberProperty = InActiveMemberProperty;
+		LegacyStringArrayIndices = InArrayIndices;
+		bLegacyStringIndices = true;
 	}
 
 	/**
 	 * Saves off map of array indices per object being set.
 	 */
-	void SetArrayIndexPerObject(TArrayView<const TMap<FString, int32>> InArrayIndices)
-	{
-		ArrayIndicesPerObject = InArrayIndices; 
-	}
+	COREUOBJECT_API void SetArrayIndexPerObject(TArrayView<const TMap<FPropertyChangeEventContainerKey, int32>> InArrayIndices);
 
 	/**
 	 * Specify the set of archetype instances that were modified by the property change.
@@ -7007,49 +7071,27 @@ struct FPropertyChangedEvent
 		InstancesChanged = Forward<T>(InInstancesChanged);
 	}
 
-	bool GetArrayIndicesPerObject(int32 InObjectIteratorIndex, TMap<FString, int32>& OutArrayIndicesPerObject) const
-	{
-		if (!(ArrayIndicesPerObject.IsValidIndex(InObjectIteratorIndex)))
-		{
-			return false;
-		}
+	UE_DEPRECATED(5.8, "Use the TMap<FPropertyChangeEventContainerKey, int32> overload instead.")
+	COREUOBJECT_API bool GetArrayIndicesPerObject(int32 InObjectIteratorIndex, TMap<FString, int32>& OutArrayIndicesPerObject) const;
 
-		OutArrayIndicesPerObject = ArrayIndicesPerObject[InObjectIteratorIndex];
-		return true;
-	}
-	
+	COREUOBJECT_API bool GetArrayIndicesPerObject(int32 InObjectIteratorIndex, TMap<FPropertyChangeEventContainerKey, int32>& OutArrayIndicesPerObject) const;
+
 	/**
 	 * Gets the Array Index of the "current object" based on a particular name
-	 * InName - Name of the property to find the array index for
+	 * Key - Name + type identifier of the property to find the array index for
 	 */
-	int32 GetArrayIndex(const FString& InName) const
-	{
-		//default to unknown index
-		int32 Retval = -1;
-		if (ArrayIndicesPerObject.IsValidIndex(ObjectIteratorIndex))
-		{
-			const int32* ValuePtr = ArrayIndicesPerObject[ObjectIteratorIndex].Find(InName);
-			if (ValuePtr)
-			{
-				Retval = *ValuePtr;
-			}
-		}
-		return Retval;
-	}
+	COREUOBJECT_API int32 GetArrayIndex(const FPropertyChangeEventContainerKey& Key) const;
 
 	/**
 	 * Test whether an archetype instance was modified.
 	 * InInstance - The instance we want to know the status.
 	 */
-	bool HasArchetypeInstanceChanged(UObject* InInstance) const
-	{
-		return !bFilterChangedInstances || InstancesChanged.Contains(InInstance);
-	}
+	COREUOBJECT_API bool HasArchetypeInstanceChanged(UObject* InInstance) const;
 
 	/**
 	 * @return The number of objects being edited during this change event
 	 */
-	int32 GetNumObjectsBeingEdited() const { return TopLevelObjects.Num(); }
+	COREUOBJECT_API int32 GetNumObjectsBeingEdited() const;
 
 	/**
 	 * Gets an object being edited by this change event.  Multiple objects could be edited at once
@@ -7057,23 +7099,17 @@ struct FPropertyChangedEvent
 	 * @param Index	The index of the object being edited. Assumes index is valid.  Call GetNumObjectsBeingEdited first to check if there are valid objects
 	 * @return The object being edited or nullptr if no object was found
 	 */
-	const UObject* GetObjectBeingEdited(int32 Index) const { return TopLevelObjects[Index]; }
+	COREUOBJECT_API const UObject* GetObjectBeingEdited(int32 Index) const;
 
 	/**
 	 * Simple utility to get the name of the property and takes care of the possible null property.
 	 */
-	FName GetPropertyName() const
-	{
-		return (Property != nullptr) ? Property->GetFName() : NAME_None;
-	}
+	COREUOBJECT_API FName GetPropertyName() const;
 
 	/**
 	 * Simple utility to get the name of the object's member property and takes care of the possible null property.
 	 */
-	FName GetMemberPropertyName() const
-	{
-		return (MemberProperty != nullptr) ? MemberProperty->GetFName() : NAME_None;
-	}
+	COREUOBJECT_API FName GetMemberPropertyName() const;
 
 	/**
 	 * The actual property that changed
@@ -7092,9 +7128,17 @@ struct FPropertyChangedEvent
 	// Used by the param system to say which object is receiving the event in the case of multi-select
 	int32 ObjectIteratorIndex;
 private:
-	//In the property window, multiple objects can be selected at once.  In the case of adding/inserting to an array, each object COULD have different indices for the new entries in the array
-	TArrayView<const TMap<FString, int32>> ArrayIndicesPerObject;
-	
+	// In the property window, multiple objects can be selected at once. In the case of adding/inserting
+	// to an array, each object COULD have different indices for the new entries in the array.
+	// Both views are shallow - the caller owns the backing storage and must keep it alive.
+	// bLegacyStringIndices selects the active union member.
+	union
+	{
+		TArrayView<const TMap<FPropertyChangeEventContainerKey, int32>> ArrayIndicesPerObject;
+		TArrayView<const TMap<FString, int32>> LegacyStringArrayIndices; // legacy data structure that can be removed once we kill the above depricated methods
+	};
+	bool bLegacyStringIndices;
+
 	//In the property window, multiple objects can be selected at once. In this case we want to know if an instance was updated for this operation (used in array/set/map context)
 	TSet<UObject*> InstancesChanged;
 

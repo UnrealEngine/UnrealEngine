@@ -1,6 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
-
-using System.IO;
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 namespace UnrealBuildTool.Rules
 {
@@ -18,6 +17,9 @@ namespace UnrealBuildTool.Rules
 				new string[]
 				{
 					"Core",
+					"CoreUObject",
+					"EditorSubsystem",
+					"ToolsetCore",
 					"SequencerWidgets"
 				}
 			);
@@ -35,7 +37,8 @@ namespace UnrealBuildTool.Rules
 					"InputCore",
 					"EditorFramework",
 					"UnrealEd",
-					"CoreUObject",
+					"AssetTools",
+					"AsyncFunctionResult",
 					"Engine",
 					"Slate",
 					"SlateCore",
@@ -53,6 +56,7 @@ namespace UnrealBuildTool.Rules
 					"RenderCore",
 					"RHI",
 					"Json",
+					"JsonUtilities",
 					"AssetDefinition",
 					"SkeletalMeshDescription",
 					"ApplicationCore",

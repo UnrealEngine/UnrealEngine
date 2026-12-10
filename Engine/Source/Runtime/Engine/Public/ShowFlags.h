@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 	ShowFlags.h: Show Flag Definitions.
@@ -399,6 +400,7 @@ private:
 		SetVisualizeHDR(false);
 		SetVisualizeSkyLightIlluminance(false);
 		SetVisualizeLocalFogVolumes(false);
+		SetVisualizeAmbientLightingVolumes(false);
 		SetVisualizeLocalExposure(false);
 		SetVisualizeShadingModels(false);
 		SetOverrideDiffuseAndSpecular(false);
@@ -451,6 +453,7 @@ private:
 		SetVisualizeGPUSkinCache(false);
 		SetVisualizeLWCComplexity(false);
 		SetVisualizeShadowCasters(false);
+		SetVisualizeFarShadowCasters(false);
 		SetStreamingBounds(false);
 		SetHISMCOcclusionBounds(false);
 		SetHISMCClusterTree(false);
@@ -520,10 +523,12 @@ private:
 		SetRayTracingDebug(false);
 		SetVisualizeSkyAtmosphere(false);
 		SetVisualizeLightFunctionAtlas(false);
+		SetVisualizeToonProfileAtlas(false);
 		SetVisualizeCalibrationColor(false);
 		SetVisualizeCalibrationGrayscale(false);
 		SetVisualizeCalibrationCustom(false);
 		SetVisualizePostProcessStack(false);
+		SetVisualizeStaticShadowSkeletalMeshes(false);
 		SetVirtualTexturePrimitives(false);
 		SetVisualizeInstanceOcclusionQueries(false);
 		SetVisualizeVolumetricCloudConservativeDensity(false);

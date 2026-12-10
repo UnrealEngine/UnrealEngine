@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 
 #include "CoreMinimal.h"
@@ -71,9 +72,7 @@
 #include "Animation/SkeletalMeshActor.h"
 #include "Editor/TransBuffer.h"
 #include "Components/ShapeComponent.h"
-#include "Particles/Emitter.h"
 #include "Components/SkeletalMeshComponent.h"
-#include "Particles/ParticleSystemComponent.h"
 #include "Engine/StaticMesh.h"
 #include "Sound/SoundWave.h"
 #include "GameFramework/Volume.h"
@@ -106,6 +105,7 @@
 #include "LevelUtils.h"
 #include "LevelEditorViewport.h"
 #include "Layers/LayersSubsystem.h"
+#include "Subsystems/MapCheckSubsystem.h"
 #include "ScopedTransaction.h"
 #include "SurfaceIterators.h"
 #include "LightMap.h"
@@ -1918,11 +1918,11 @@ void UEditorEngine::CheckForWorldGCLeaks( UWorld* NewWorld, UPackage* WorldPacka
 	{
 		UWorld* RemainingWorld = *It;
 		const bool bIsNewWorld = (NewWorld && RemainingWorld == NewWorld);
-		const bool bIsPersistantWorldType = (
+		const bool bIsPersistentWorldType = (
 			RemainingWorld->WorldType == EWorldType::Inactive) ||
 			(RemainingWorld->WorldType == EWorldType::EditorPreview) ||
 			(RemainingWorld->WorldType == EWorldType::GamePreview);
-		if(!bIsNewWorld && !bIsPersistantWorldType && !WorldHasValidContext(RemainingWorld))
+		if(!bIsNewWorld && !bIsPersistentWorldType && !WorldHasValidContext(RemainingWorld))
 		{
 			FReferenceChainSearch::FindAndPrintStaleReferencesToObject(RemainingWorld, EPrintStaleReferencesOptions::Error);
 			NumFailedToCleanup++;
@@ -2134,6 +2134,35 @@ bool UEditorEngine::ShouldAbortBecauseOfUnsavedWorld()
 					return true;
 				}
 			}
+		}
+	}
+	return false;
+}
+
+bool UEditorEngine::ShouldAbortBecauseOfUnsavedWorldToLoad(const FString& LongPackageName)
+{
+	UPackage* Package = FindPackage(nullptr, *LongPackageName);
+	if (!Package)
+	{
+		return false;
+	}
+
+	UWorld* World = UWorld::FindWorldInPackage(Package);
+	if (!World)
+	{
+		World = UWorld::FollowWorldRedirectorInPackage(Package);
+	}
+
+	// Map_Load only re-uses uninitialized worlds; any other world (e.g. a level asset created or loaded without being opened) is unloaded
+	// and reloaded from disk. Newly created and dirty packages can't be unloaded, so the load would fail on the world leak check.
+	if (World && World->HasEverBeenInitialized() && World != GetEditorWorldContext().World())
+	{
+		const UPackage* WorldPackage = World->GetPackage();
+		if (WorldPackage->HasAnyPackageFlags(PKG_NewlyCreated) || WorldPackage->IsDirty())
+		{
+			UE_LOGF(LogEditorServer, Warning, "Can't load map %ls: it is already loaded with unsaved changes.", *LongPackageName);
+			FMessageDialog::Open(EAppMsgType::Ok, FText::Format(NSLOCTEXT("UnrealEd", "MapLoadFailed_UnsavedWorldToLoad", "Can't load {0}: it is already loaded with unsaved changes. Save it first."), FText::FromString(LongPackageName)));
+			return true;
 		}
 	}
 	return false;
@@ -2413,6 +2442,12 @@ bool UEditorEngine::Map_Load(const TCHAR* Str, FOutputDevice& Ar)
 					FFormatNamedArguments Arguments;
 					Arguments.Add(TEXT("Reason"), NotMapReason);
 					FMessageDialog::Open(EAppMsgType::Ok, FText::Format(LOCTEXT("MapLoadFailed", "Failed to load map!\n{Reason}"), Arguments));
+					return false;
+				}
+
+				// FEditorFileUtils::LoadMap checks this before tearing down the current world, this covers direct MAP LOAD commands.
+				if (ShouldAbortBecauseOfUnsavedWorldToLoad(LongTempFname))
+				{
 					return false;
 				}
 
@@ -4007,6 +4042,16 @@ bool UEditorEngine::Map_Check( UWorld* InWorld, const TCHAR* Str, FOutputDevice&
 
 	Game_Map_Check(InWorld, Str, Ar, bCheckDeprecatedOnly);
 
+	UMapCheckSubsystem* MapCheckSubsystem = nullptr;
+	if (!bCheckDeprecatedOnly)
+	{
+		MapCheckSubsystem = GEditor->GetEditorSubsystem<UMapCheckSubsystem>();
+		if (MapCheckSubsystem)
+		{
+			MapCheckSubsystem->OnMapCheck.Broadcast(InWorld);
+		}
+	}
+
 	CheckTextureStreamingBuildValidity(InWorld);
 	if (InWorld->NumTextureStreamingUnbuiltComponents > 0 || InWorld->NumTextureStreamingDirtyResources > 0)
 	{
@@ -4119,6 +4164,11 @@ bool UEditorEngine::Map_Check( UWorld* InWorld, const TCHAR* Str, FOutputDevice&
 		}
 
 		Game_Map_Check_Actor(Str, Ar, bCheckDeprecatedOnly, Actor);
+
+		if (MapCheckSubsystem)
+		{
+			MapCheckSubsystem->OnMapCheckActor.Broadcast(Actor);
+		}
 	}
 
 	// Add a summary of the Map Check
@@ -4696,8 +4746,9 @@ bool UEditorEngine::Exec_Obj( const TCHAR* Str, FOutputDevice& Ar )
 		FString TempFname;
 		if( FParse::Value( Str, TEXT( "FILE=" ), TempFname ) && ParseObject<UPackage>( Str, TEXT( "Package=" ), Pkg, NULL ) )
 		{
-			// Allow commandlets proceed without testing if we need to check out on assumption that they know what they are doing.
-			if ( Pkg == nullptr || ( !IsRunningCommandlet() && ( GUnrealEd == nullptr || !GUnrealEd->CanSavePackage(Pkg ) ) ) )
+			// Allow commandlets proceed without testing if we need to check out on assumption that they know what they are doing
+			// (treat no GUnrealEd the same as a Commandlet)
+			if ( Pkg == nullptr || ( !IsRunningCommandlet() && GUnrealEd != nullptr && !GUnrealEd->CanSavePackage(Pkg ) ) )
 			{
 				return false;
 			}
@@ -4974,12 +5025,10 @@ void UEditorEngine::MoveViewportCamerasToActor(const TArray<AActor*>& Actors, co
 				RootActor->EditorGetUnderlyingActors(AlignActors);
 				for (AActor* AlignActor : AlignActors)
 				{
-					const bool bActorIsEmitter = (Cast<AEmitter>(AlignActor) != NULL);
-
-					if (bActorIsEmitter && bCustomCameraAlignEmitter)
+					FVector FocusExtentOverride;
+					if (GetActorFocusBoundsExtent.IsBound() && GetActorFocusBoundsExtent.Execute(AlignActor, FocusExtentOverride))
 					{
-						const FVector DefaultExtent(CustomCameraAlignEmitterDistance, CustomCameraAlignEmitterDistance, CustomCameraAlignEmitterDistance);
-						const FBox DefaultSizeBox(AlignActor->GetActorLocation() - DefaultExtent, AlignActor->GetActorLocation() + DefaultExtent);
+						const FBox DefaultSizeBox(AlignActor->GetActorLocation() - FocusExtentOverride, AlignActor->GetActorLocation() + FocusExtentOverride);
 						BoundingBox += DefaultSizeBox;
 					}
 					else if (USceneComponent* RootComponent = AlignActor->GetRootComponent())
@@ -5589,46 +5638,14 @@ void UEditorEngine::BroadcastPostUndoRedo(const FTransactionContext& UndoContext
 
 bool UEditorEngine::Exec_Particle(const TCHAR* Str, FOutputDevice& Ar)
 {
-	bool bHandled = false;
 	UE_LOGF(LogEditorServer, Log, "Exec Particle!");
 
-	// Store off the input string here, as it is adjusted by subsequent parsing commands...
-	const TCHAR* InputStr = Str;
-	if (FParse::Command(&Str,TEXT("RESET")))
-	{
-		TArray<AEmitter*> EmittersToReset;
-		if (FParse::Command(&Str,TEXT("SELECTED")))
-		{
-			// Reset any selected emitters in the level
-			for (FSelectionIterator It(GetSelectedActorIterator()) ; It ; ++It)
-			{
-				AActor* Actor = static_cast<AActor*>( *It );
-				checkSlow(Actor->IsA(AActor::StaticClass()));
-
-				AEmitter* Emitter = Cast<AEmitter>(Actor);
-				if (Emitter)
-				{
-					Emitter->ResetInLevel();
-				}
-			}
-		}
-		else if (FParse::Command(&Str,TEXT("ALL")))
-		{
-			// Reset ALL emitters in the level
-			for (TObjectIterator<AEmitter> It;It;++It)
-			{
-				AEmitter* Emitter = *It;
-				Emitter->ResetInLevel();
-			}
-		}
-	}
-
-	// Invoke any downstream handlers (like the Niagara editor plugin)
+	// Dispatch to downstream handlers (Cascade, Niagara, etc.) — the engine itself owns no particle command logic.
 	if (ExecParticleInvokedEvent.IsBound())
 	{
-		ExecParticleInvokedEvent.Broadcast(InputStr);
+		ExecParticleInvokedEvent.Broadcast(Str);
 	}
-	return bHandled;
+	return false;
 }
 
 

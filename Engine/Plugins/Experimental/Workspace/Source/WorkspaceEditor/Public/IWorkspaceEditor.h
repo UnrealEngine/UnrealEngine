@@ -1,9 +1,12 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
 #include "Tools/BaseAssetToolkit.h"
 #include "WorkflowOrientedApp/WorkflowTabManager.h"
+#include "StructUtils/InstancedStruct.h"
+#include "WorkspaceNavigation.h"
 
 #define UE_API WORKSPACEEDITOR_API
 
@@ -45,6 +48,25 @@ public:
 
 	// Open the supplied objects for editing within the workspace editor
 	virtual void OpenObjects(TConstArrayView<UObject*> InObjects, TOptional<FDocumentTracker::EOpenDocumentCause> OpenCauseOverride = TOptional<FDocumentTracker::EOpenDocumentCause>()) = 0;
+
+	// Open and focus the supplied object; the optional request carries type-specific focus detail
+	virtual void NavigateToObject(UObject* InObject, const TInstancedStruct<FWorkspaceNavigationRequest>& InRequest = TInstancedStruct<FWorkspaceNavigationRequest>()) = 0;
+
+	// Fires on every navigation, including one within the already-focused asset
+	DECLARE_MULTICAST_DELEGATE_TwoParams(FOnNavigateToObject, UObject* /*InObject*/, const TInstancedStruct<FWorkspaceNavigationRequest>& /*InRequest*/);
+	virtual FOnNavigateToObject& OnNavigateToObject() = 0;
+	
+
+	// Retrieve the currently pending navigation request (nullptr instanced struct if not set)
+	virtual const TInstancedStruct<FWorkspaceNavigationRequest>& GetPendingNavigationRequest() const = 0;
+
+	// Null unless a request is set and its type is or derives from T
+	template<typename T>
+	const T* GetPendingNavigation() const
+	{
+		return GetPendingNavigationRequest().GetPtr<T>();
+	}
+	virtual void ClearPendingNavigationRequest() = 0;
 
 	// Get the current set of opened (loaded) assets of the specified class
 	virtual void GetOpenedAssetsOfClass(TSubclassOf<UObject> InClass, TArray<UObject*>& OutObjects) const = 0;

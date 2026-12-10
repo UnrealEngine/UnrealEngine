@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "HeadMountedDisplayTypes.h"
 #include "RendererInterface.h"
@@ -34,6 +35,7 @@ void FHMDViewMesh::BuildMesh(const FVector2D Positions[], uint32 VertexCount, EH
 		.SetInitActionInitializer()
 		.DetermineInitialState();
 
+	check(NumIndices <= MAX_uint16);
 	const FRHIBufferCreateDesc IndexCreateDesc =
 		FRHIBufferCreateDesc::CreateIndex<uint16>(TEXT("FHMDViewMesh"), NumIndices)
 		.AddUsage(EBufferUsageFlags::Static)

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "ClothingAsset.h"
 #include "ClothingAssetCustomVersion.h"
@@ -533,7 +534,9 @@ bool UClothingAssetCommon::BindToSkeletalMesh(
 		{
 			LodDeprecated->ConditionalPostLoad();
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 			const int32 Idx = AddNewLod();
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			LodDeprecated->MigrateTo(LodData[Idx]);
 		}
 	}
@@ -655,12 +658,14 @@ bool UClothingAssetCommon::BindToSkeletalMesh(
 
 	// We have to copy the bone map to verify we don't exceed the maximum while adding the clothing bones
 	TArray<FBoneIndexType> TempBoneMap = OriginalSection.BoneMap;
+	TArray<FBoneIndexType> NewlyAddedBones;
 	for(FName& BoneName : UsedBoneNames)
 	{
 		const int32 BoneIndex = InSkelMesh->GetRefSkeleton().FindBoneIndex(BoneName);
 		if(BoneIndex != INDEX_NONE)
 		{
 			TempBoneMap.AddUnique(BoneIndex);
+			NewlyAddedBones.AddUnique(BoneIndex);
 		}
 	}
 	
@@ -700,6 +705,11 @@ bool UClothingAssetCommon::BindToSkeletalMesh(
 				SkelLod.RequiredBones.Add(BoneIndex);
 				SkelLod.ActiveBoneIndices.AddUnique(BoneIndex);
 			}
+		}
+		else if (NewlyAddedBones.Contains(BoneIndex) && !SkelLod.ActiveBoneIndices.Contains(BoneIndex))
+		{
+			bRequireBoneChange = true;
+			SkelLod.ActiveBoneIndices.AddUnique(BoneIndex);
 		}
 	}
 	if(bRequireBoneChange)
@@ -908,7 +918,9 @@ void UClothingAssetCommon::ApplyParameterMasks(bool bUpdateFixedVertData, bool b
 
 void UClothingAssetCommon::BuildLodTransitionData()
 {
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	const int32 NumLods = GetNumLods();
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	for(int32 LodIndex = 0; LodIndex < NumLods; ++LodIndex)
 	{
 		const bool bHasPrevLod = LodIndex > 0;
@@ -1158,7 +1170,9 @@ void UClothingAssetCommon::PostLoad()
 		{
 			LodDeprecated->ConditionalPostLoad();
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 			const int32 Idx = AddNewLod();
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			LodDeprecated->MigrateTo(LodData[Idx]);
 		}
 	}
@@ -1366,7 +1380,9 @@ void UClothingAssetCommon::PostLoad()
 	if (PhysicsObjectVersion < FPhysicsObjectVersion::ChaosClothFixLODTransitionMaps ||
 		FortniteMainBranchObjectVersion < FFortniteMainBranchObjectVersion::ChaosClothFixLODTransitionMaps)
 	{
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		BuildLodTransitionData();
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 #endif  // #if WITH_EDITORONLY_DATA
 }
@@ -1567,7 +1583,9 @@ void UClothingAssetCommon::PostUpdateAllAssets()
 	// Invalidate cached data if the configs have changed
 	if (bInvalidateCachedData)
 	{
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		InvalidateAllCachedData();
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 #endif
 }

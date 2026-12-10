@@ -1631,7 +1631,7 @@ namespace FramePro
 
 	FRAMEPRO_API void AddTimeSpan(const char* p_name, const char* p_file_and_line, int64 start_time, int64 end_time);
 
-	FRAMEPRO_API void AddTimeSpan(StringId name_id, const char* p_file_and_line, int64 start_time, int64 end_time);
+	AUTORTFM_OPEN FRAMEPRO_API void AddTimeSpan(StringId name_id, const char* p_file_and_line, int64 start_time, int64 end_time);
 
 	FRAMEPRO_API void AddTimeSpan(StringId name_id, const char* p_file_and_line, int64 start_time, int64 end_time, int thread_id, int core);
 
@@ -1687,9 +1687,9 @@ namespace FramePro
 
 	FRAMEPRO_API void SetThreadOrder(StringId thread_name);
 
-	FRAMEPRO_API StringId RegisterString(const char* p_str);
+	AUTORTFM_OPEN FRAMEPRO_API StringId RegisterString(const char* p_str);
 
-	FRAMEPRO_API StringId RegisterString(const wchar_t* p_str);
+	AUTORTFM_OPEN FRAMEPRO_API StringId RegisterString(const wchar_t* p_str);
 
 	FRAMEPRO_API void RegisterConnectionChangedCallback(ConnectionChangedCallback p_callback, void* p_context);
 

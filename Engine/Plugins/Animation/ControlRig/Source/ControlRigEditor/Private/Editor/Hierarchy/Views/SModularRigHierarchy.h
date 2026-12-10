@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -60,7 +61,7 @@ private:
 	TArray<TSharedPtr<FModularRigHierarchyTreeElement>> GetSelectedItems() const;
 
 	/** Return all selected keys */
-	TArray<FString> GetSelectedKeys() const;
+	TArray<FModularRigHierarchyTreeElementKey> GetSelectedKeys() const;
 
 	/** Create a new item */
 	void HandleNewItem();
@@ -99,17 +100,11 @@ private:
 	/** Returns true if any of the provided connector visiblity flags are set */
 	bool AreAnyConnectorVisibilityFlagsSet(const EModularRigHierarchyEditorConnectorVisibilityFlags ConnectorVisibilityFlags) const;
 
-	/** Resolve connector */
-	void HandleConnectorResolved(const FRigElementKey& InConnector, const TArray<FRigElementKey>& InTargets);
+	/** Shows or hides the column marking which modules run nativized C++, retaining the choice in the editor settings */
+	void ToggleNativizedColumnVisibility();
 
-	/** UnResolve connector */
-	void HandleConnectorDisconnect(const FRigElementKey& InConnector);
-
-	/** Set Selection Changed */
-	void HandleSelectionChanged(TSharedPtr<FModularRigHierarchyTreeElement> Selection, ESelectInfo::Type SelectInfo);
-
-	/** Returns true if a given connector should always be shown */
-	bool ShouldAlwaysShowConnector(const FName& InConnectorName) const;
+	/** Returns true if the nativized column is currently shown */
+	bool IsNativizedColumnVisible() const;
 
 	TSharedPtr< SWidget > CreateContextMenuWidget();
 
@@ -118,13 +113,6 @@ private:
 	virtual void PostRedo(bool bSuccess) override;
 	//~ End FSelfRegisteringEditorUndoClient interface
 	
-	// reply to a drag operation
-	FReply OnDragDetected(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent);
-
-	// reply to a drop operation on item
-	TOptional<EItemDropZone> OnCanAcceptDrop(const FDragDropEvent& DragDropEvent, EItemDropZone DropZone, TSharedPtr<FModularRigHierarchyTreeElement> TargetItem);
-	FReply OnAcceptDrop(const FDragDropEvent& DragDropEvent, EItemDropZone DropZone, TSharedPtr<FModularRigHierarchyTreeElement> TargetItem);
-
 	// SWidget Overrides
 	virtual FReply OnDrop(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent) override;
 
@@ -158,8 +146,6 @@ private:
 	FText FilterText;
 
 	TSharedPtr<SSearchBox> FilterBox;
-	bool bKeepCurrentEditedConnectors = false;
-	TSet<FName> CurrentlyEditedConnectors;
 
 	/** The name of this view to clearly identify it amongst other rig hierarchies in the control rig editor */
 	FName ViewName;

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "GameFramework/PlayerController.h"
 #include "Engine/GameInstance.h"
@@ -62,7 +63,6 @@
 #include "Engine/NetworkObjectList.h"
 #include "GameFramework/GameSession.h"
 #include "GameMapsSettings.h"
-#include "Particles/EmitterCameraLensEffectBase.h"
 #include "LevelUtils.h"
 #include "WorldPartition/WorldPartitionSubsystem.h"
 #include "PBDRigidsSolver.h"
@@ -145,6 +145,9 @@ namespace NetworkPhysicsCvars
 
 	int32 TickOffsetCorrectionTimeLimit = 5000;
 	FAutoConsoleVariableRef CVarTickOffsetCorrectionTimeLimit(TEXT("np2.TickOffsetCorrectionTimeLimit"), TickOffsetCorrectionTimeLimit, TEXT("Value in milliseconds. If the client gets out of sync with physics ticks and can't get in sync again for this amount of time, reset the offset."));
+
+	bool bEnableTickOffsetLogging = false;
+	FAutoConsoleVariableRef CVarEnableTickOffsetLogging(TEXT("np2.EnableTickOffsetLogging"), bEnableTickOffsetLogging, TEXT("Log tick offset sync state every update interval to diagnose offset drift after hitches or controller switches. Default: false"));
 
 	float TimeDilationAmount = 0.025f;
 	FAutoConsoleVariableRef CVarTimeDilationAmount(TEXT("np2.TimeDilationAmount"), TimeDilationAmount, TEXT("Server-side CVar, Disable TimeDilation by setting to 0 | Value is in percent where 0.01 = 1% dilation. Example: 1.0/0.01 = 100, meaning that over the time it usually takes to tick 100 physics steps we will tick 99 or 101 depending on if we dilate up or down."));
@@ -237,6 +240,8 @@ APlayerController::APlayerController(const FObjectInitializer& ObjectInitializer
 	bIsLocalPlayerController = false;
 	bDisableHaptics = false;
 	bShouldFlushInputWhenViewportFocusChanges = true;
+	bSuppressLegacyInputDelegates = false;
+	bForceSuppressionOfLegacyInputDelegates = false;
 
 	ClickEventKeys.Add(EKeys::LeftMouseButton);
 
@@ -882,7 +887,7 @@ void APlayerController::OnPossess(APawn* PawnToPossess)
 			UnPossess();
 		}
 
-		if (PawnToPossess->GetController() != NULL)
+		if (PawnToPossess->GetController() != NULL && PawnToPossess->GetController() != this)
 		{
 			PawnToPossess->GetController()->UnPossess();
 		}
@@ -1025,8 +1030,12 @@ void APlayerController::GetPlayerViewPoint( FVector& out_Location, FRotator& out
 			Super::GetPlayerViewPoint(out_Location,out_Rotation);
 		}
 
+		// DiagnosticCheckNaN is an empty function when ENABLE_NAN_DIAGNOSTIC is 0,
+		// but we check the macro here to skip the string operations also.
+#if ENABLE_NAN_DIAGNOSTIC
 		out_Location.DiagnosticCheckNaN(*FString::Printf(TEXT("APlayerController::GetPlayerViewPoint: out_Location, ViewTarget=%s"), *GetNameSafe(TheViewTarget)));
 		out_Rotation.DiagnosticCheckNaN(*FString::Printf(TEXT("APlayerController::GetPlayerViewPoint: out_Rotation, ViewTarget=%s"), *GetNameSafe(TheViewTarget)));
+#endif
 	}
 }
 
@@ -4921,14 +4930,6 @@ void APlayerController::ClientSpawnGenericCameraLensEffect_Implementation(TSubcl
 	}
 }
 
-void APlayerController::ClientSpawnCameraLensEffect_Implementation( TSubclassOf<AEmitterCameraLensEffectBase> LensEffectEmitterClass )
-{
-	if (PlayerCameraManager != NULL)
-	{
-		PlayerCameraManager->AddGenericCameraLensEffect(*LensEffectEmitterClass);
-	}
-}
-
 void APlayerController::ClientClearCameraLensEffects_Implementation()
 {
 	if (PlayerCameraManager != NULL)
@@ -5700,9 +5701,21 @@ void APlayerController::TickActor( float DeltaSeconds, ELevelTick TickType, FAct
 						TickOffsetSyncCountdown += DeltaSeconds;
 						UpdateServerAsyncPhysicsTickOffset();
 					}
+					else
+					{
+						UE_CLOGF(NetworkPhysicsCvars::bEnableTickOffsetLogging, LogPlayerController, Warning,
+							"[TickOffset] UpdateServerAsyncPhysicsTickOffset SKIPPED: Solver not using fixed dt. Controller=%ls",
+							*GetNameSafe(this));
+					}
 				}
 			}
 		}
+	}
+	else if (NetworkPhysicsCvars::bEnableTickOffsetLogging)
+	{
+		UE_LOGF(LogPlayerController, Warning,
+			"[TickOffset] UpdateServerAsyncPhysicsTickOffset NOT RUNNING: bIsClient=%d bEnablePhysicsPrediction=%d Role=%d Controller=%ls",
+			bIsClient, UPhysicsSettings::Get()->PhysicsPrediction.bEnablePhysicsPrediction, (int32)GetLocalRole(), *GetNameSafe(this));
 	}
 
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
@@ -6460,6 +6473,16 @@ void APlayerController::SetInputMode(const FInputModeDataBase& InData)
 		InData.ApplyInputMode( LocalPlayer->GetSlateOperations(), *GameViewportClient );
 		bShouldFlushInputWhenViewportFocusChanges = InData.ShouldFlushInputOnViewportFocus();
 
+		// Opt out of viewport-level ignore-input if the project wants Enhanced Input
+		// to keep receiving events under UI-only modes.
+		if (ShouldViewportContinueRoutingInputInUIOnlyMode())
+		{
+			GameViewportClient->SetIgnoreInput(false);
+		}
+
+		// Cache whether legacy delegate dispatch should be suppressed under this mode.
+		bSuppressLegacyInputDelegates = InData.ShouldSuppressLegacyInputDelegates();
+
 		// Keep track of the name of this input mode for debug purposes
 #if UE_ENABLE_DEBUG_DRAWING
 		CurrentInputModeDebugString = InData.GetDebugDisplayName();
@@ -6690,7 +6713,13 @@ void APlayerController::UpdateServerAsyncPhysicsTickOffset()
 	TickOffsetSyncCountdown = 0.0f;
 
 	FAsyncPhysicsTimestamp Timestamp = GetPhysicsTimestamp();
-	Timestamp.ServerFrame = bNetworkPhysicsTickOffsetAssigned ? Timestamp.ServerFrame : INDEX_NONE; // If offset is not yet assigned, set an invalid ServerFrame
+	Timestamp.ServerFrame = bNetworkPhysicsTickOffsetAssigned ? Timestamp.ServerFrame : INDEX_NONE;
+
+	UE_CLOGF(NetworkPhysicsCvars::bEnableTickOffsetLogging, LogPlayerController, Warning,
+		"[TickOffset] UpdateServerAsyncPhysicsTickOffset: bOffsetAssigned=%d LocalFrame=%d ServerFrame=%d Offset=%d Controller=%ls",
+		bNetworkPhysicsTickOffsetAssigned, Timestamp.LocalFrame, Timestamp.ServerFrame,
+		NetworkPhysicsTickOffset, *GetNameSafe(this));
+
 	ServerSendLatestAsyncPhysicsTimestamp(Timestamp);
 }
 
@@ -6732,6 +6761,12 @@ void APlayerController::ServerSendLatestAsyncPhysicsTimestamp_Implementation(FAs
 	const float TimestampTimeDiff = TimestampDiff * AsyncFixedTimeStepSize;
 	NetworkPhysicsTickOffsetDesyncAccumulatedTime = (TimestampDiff == 0) ? CurrentTime : NetworkPhysicsTickOffsetDesyncAccumulatedTime;
 
+	UE_CLOGF(NetworkPhysicsCvars::bEnableTickOffsetLogging, LogPlayerController, Warning,
+		"[TickOffset] ServerSendLatestAsyncPhysicsTimestamp: PredictedSF=%d ActualSF=%d DesyncFrames=%d DesyncMs=%.1f DesyncDuration=%.1fs OffsetAssigned=%d Controller=%ls",
+		PredictedServerFrame, ActualTimestamp.ServerFrame, TimestampDiff, TimestampTimeDiff * 1000.0f,
+		CurrentTime - NetworkPhysicsTickOffsetDesyncAccumulatedTime,
+		bNetworkPhysicsTickOffsetAssigned, *GetNameSafe(this));
+
 	// Send update to client if offset is not assigned or over correction limits
 	// Note that we are sending the current ServerFrame along with the frame buffer added, to the client.
 	if (!bNetworkPhysicsTickOffsetAssigned
@@ -6740,6 +6775,10 @@ void APlayerController::ServerSendLatestAsyncPhysicsTimestamp_Implementation(FAs
 	{
 		Timestamp.ServerFrame = ActualTimestamp.ServerFrame;
 		NetworkPhysicsTickOffsetDesyncAccumulatedTime = CurrentTime;
+
+		UE_CLOGF(NetworkPhysicsCvars::bEnableTickOffsetLogging, LogPlayerController, Warning,
+			"[TickOffset] ClientSetupNetworkPhysicsTimestamp FIRING: NewSF=%d LocalFrame=%d BufferTicks=%d Controller=%ls",
+			Timestamp.ServerFrame, Timestamp.LocalFrame, BufferTickSize, *GetNameSafe(this));
 
 #if DEBUG_NETWORK_PHYSICS
 		UE_LOGF(LogPlayerController, Log, "APlayerController::ServerSendLatestAsyncPhysicsTimestamp_Implementation. Sync physics tick with client. ClientFrame: %d, ServerFrame: %d, BufferSize: %d, PredictedFrame: %d)"
@@ -6781,7 +6820,17 @@ void APlayerController::ClientSetupNetworkPhysicsTimestamp_Implementation(FAsync
 
 	// Assign async physics tick offset
 	bNetworkPhysicsTickOffsetAssigned = true;
+	const int32 OldOffset = NetworkPhysicsTickOffset;
 	NetworkPhysicsTickOffset = Timestamp.ServerFrame - Timestamp.LocalFrame;
+	UWorld* World = GetWorld();
+	if (IsValid(World))
+	{
+		NetworkPhysicsTickOffsetLastAssignedTime = World->GetTimeSeconds();
+	}
+
+	UE_CLOGF(NetworkPhysicsCvars::bEnableTickOffsetLogging, LogPlayerController, Warning,
+		"[TickOffset] ClientSetupNetworkPhysicsTimestamp RECEIVED: LocalFrame=%d NewSF=%d NewOffset=%d OldOffset=%d Controller=%ls",
+		Timestamp.LocalFrame, Timestamp.ServerFrame, NetworkPhysicsTickOffset, OldOffset, *GetNameSafe(this));
 
 #if DEBUG_NETWORK_PHYSICS
 	UE_LOGF(LogPlayerController, Log, "APlayerController::ClientSetupNetworkPhysicsTimestamp_Implementation. ClientFrame: %d, ServerFrame: %d, NetworkPhysicsTickOffset: %d)"
@@ -6814,6 +6863,9 @@ ANoPawnPlayerController::ANoPawnPlayerController(const FObjectInitializer& Objec
 	SetRole(ROLE_Authority);
 
 	PrimaryActorTick.bCanEverTick = false;
+
+	// NoPawnPlayerControllers should never affect streaming volumes.
+	bIsUsingStreamingVolumes = false;
 
 	// This controller's updates don't need to be replicated to the client very frequently because
 	// it's only intended to be used by the server for replication, relevancy and establishing the

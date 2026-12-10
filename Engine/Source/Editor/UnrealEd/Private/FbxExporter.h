@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -402,6 +403,16 @@ private:
 	UNREALED_API void FillFbxCameraAttribute(FbxNode* ParentNode, FbxCamera* Camera, UCameraComponent *CameraComponent);
 
 	/**
+	 * Copies out a FMeshDescription object representing the skeletal mesh at the given LOD. If an editable mesh exists, 
+	 * it is used as-is. Otherwise, the intermediate render ("import") mesh is converted out to the FMeshDescription.
+	 * @param InSkeletalmesh The skeletal mesh asset to copy the mesh data from. 
+	 * @param InLODIndex The LOD index from which to copy the mesh.
+	 * @param OutMeshDescription The mesh description object to fill out with the relevant mesh data.
+	 * @return True if there was a non-empty mesh at the LOD index given. Otherwise false (even if the LOD index was out of bounds).
+	 */
+	bool GetMeshDescriptionForLOD(const USkeletalMesh* InSkeletalmesh, const int32 InLODIndex, FMeshDescription& OutMeshDescription);
+	
+	/**
 	 * Adds FBX skeleton nodes to the FbxScene based on the skeleton in the given USkeletalMesh, and fills
 	 * the given array with the nodes created
 	 */
@@ -412,15 +423,17 @@ private:
 	 * @param SkelMesh			The SkeletalMesh we are exporting
 	 * @param MeshName			The SkeletalMesh name
 	 * @param LODIndex			The mesh LOD index we are exporting
+	 * @param SourceMesh		The mesh description to operate on
+	 * @param OutVertexList		The list of vertices that got exported (can be less than the full mesh when cloth sections are omitted).
 	 * @param AnimSeq			If an AnimSeq is provided and are exporting MorphTarget, the MorphTarget animation will be exported as well.
 	 * @param OverrideMaterials Optional array of materials to be used instead of the skeletal mesh materials. Used for material overrides in skeletal mesh components.
 	 */
-	UNREALED_API FbxNode* CreateMesh(const USkeletalMesh* SkelMesh, const TCHAR* MeshName, int32 LODIndex, const UAnimSequence* AnimSeq = nullptr, const TArray<UMaterialInterface*>* OverrideMaterials = nullptr);
+	UNREALED_API FbxNode* CreateMesh(const USkeletalMesh* SkelMesh, const TCHAR* MeshName, int32 LODIndex, const FMeshDescription& SourceMesh, TArray<FVertexID>& OutVertexList, const UAnimSequence* AnimSeq = nullptr, const TArray<UMaterialInterface*>* OverrideMaterials = nullptr);
 
 	/**
 	 * Adds Fbx Clusters necessary to skin a skeletal mesh to the bones in the BoneNodes list
 	 */
-	UNREALED_API void BindMeshToSkeleton(const USkeletalMesh* SkelMesh, FbxNode* MeshRootNode, TArray<FbxNode*>& BoneNodes, int32 LODIndex);
+	UNREALED_API void BindMeshToSkeleton(const FMeshDescription& InSourceMesh, const TArray<FVertexID>& InVertexMapping, FbxNode* InMeshRootNode, TArray<FbxNode*>& InBoneNodes);
 
 	/**
 	 * Add a bind pose to the scene based on the FbxMesh and skinning settings of the given node
@@ -553,6 +566,7 @@ private:
 	 * Exports the profile_COMMON information for a material.
 	 */
 	UNREALED_API FbxSurfaceMaterial* ExportMaterial(UMaterialInterface* Material, const int32& MaterialIndex, const FFbxMaterialBakingMeshData& BakingMeshData);
+	UNREALED_API FbxSurfaceMaterial* ExportNamedMaterial(const FName MaterialName, UMaterialInterface* Material, const int32& MaterialIndex, const FFbxMaterialBakingMeshData& BakingMeshData);
 	
 	UNREALED_API FbxSurfaceMaterial* CreateDefaultMaterial();
 	

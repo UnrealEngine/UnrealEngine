@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "TakeRecorderSubsystemImplementation.h"
 
@@ -21,6 +22,10 @@
 #include "Widgets/Notifications/SNotificationList.h"
 #include "TakeRecorderNamingTokensData.h"
 #include "ITakeRecorderSourcesManager.h"
+#include "Misc/PackageName.h"
+#include "NamingTokenData.h"
+#include "Kismet/KismetSystemLibrary.h"
+#include "TakesCoreLog.h"
 
 #if WITH_EDITOR
 #include "Dialog/SMessageDialog.h"
@@ -143,6 +148,15 @@ void UTakeRecorderSubsystemImplementation::DeinitializeImplementation()
 
 void UTakeRecorderSubsystemImplementation::SetTargetSequence(const FTakeRecorderSequenceParameters& InData)
 {
+	{
+		const int32 NumTargets = (InData.BasePreset ? 1 : 0) + (InData.BaseSequence ? 1 : 0) + (InData.RecordIntoSequence ? 1 : 0) + (InData.SequenceToView ? 1 : 0);
+		if (NumTargets > 1)
+		{
+			// The fields are mutually exclusive; the first one in this order wins and the others are ignored, as before.
+			UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("SetTargetSequence: %d of BasePreset, BaseSequence, RecordIntoSequence and SequenceToView are set; only one is used (in that order of precedence)."), NumTargets));
+		}
+	}
+
 	TargetSequenceData = InData;
 
 	ITakeRecorderModule& TakeRecorderModule = ITakeRecorderModule::Get();
@@ -275,6 +289,11 @@ bool UTakeRecorderSubsystemImplementation::ReviewLastRecording()
 
 bool UTakeRecorderSubsystemImplementation::StartRecording(bool bOpenSequencer, bool bShowErrorMessage)
 {
+	if (!EnsureTargetSequence())
+	{
+		return false;
+	}
+
 	static bool bStartedRecording = false;
 
 	if (bStartedRecording || IsReviewing() /** Shouldn't be starting a recording if we are reviewing. */)
@@ -349,12 +368,27 @@ void UTakeRecorderSubsystemImplementation::StopRecording()
 	{
 		CurrentRecording->Stop();
 	}
+	else
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("StopRecording: no recording is in progress."));
+	}
 }
 
 void UTakeRecorderSubsystemImplementation::CancelRecording(bool bShowConfirmMessage)
 {
 	if (UTakeRecorder* CurrentRecording = UTakeRecorder::GetActiveRecorder())
 	{
+	#if WITH_EDITOR
+		// A script cannot answer the confirmation dialog, so from a script frame (Blueprint/Python) the request is refused
+		// outright rather than left dangling: raise, open nothing, cancel nothing. The panel's Cancel button has no frame.
+		// Without the editor there is no dialog, so bShowConfirmMessage is ignored and the recording is cancelled as before.
+		if (bShowConfirmMessage && FFrame::GetThreadLocalTopStackFrame() != nullptr)
+		{
+			UKismetSystemLibrary::RaiseScriptError(TEXT("CancelRecording: bShowConfirmMessage is true but a script cannot answer the confirmation dialog; nothing was cancelled. Pass false to cancel immediately."));
+			return;
+		}
+	#endif // WITH_EDITOR
+
 		auto DoCancel = [](const TWeakObjectPtr<UTakeRecorder>& WeakRecording)
 			{
 				if (WeakRecording.IsValid())
@@ -386,6 +420,10 @@ void UTakeRecorderSubsystemImplementation::CancelRecording(bool bShowConfirmMess
 			DoCancel(TWeakObjectPtr<UTakeRecorder>(CurrentRecording));
 		}
 	}
+	else
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("CancelRecording: no recording is in progress."));
+	}
 }
 
 void UTakeRecorderSubsystemImplementation::ResetToPendingTake()
@@ -406,6 +444,12 @@ void UTakeRecorderSubsystemImplementation::ResetToPendingTake()
 
 void UTakeRecorderSubsystemImplementation::ClearPendingTake()
 {
+	if (!bHasTargetSequenceBeenSet)
+	{
+		// Nothing pending to clear; do not create a pending take just to discard it.
+		return;
+	}
+
 	bRecordingUsingExistingSequence = false;
 	
 	if (IsReviewing())
@@ -448,6 +492,12 @@ UTakePreset* UTakeRecorderSubsystemImplementation::GetPendingTake() const
 
 void UTakeRecorderSubsystemImplementation::RevertChanges()
 {
+	if (!bHasTargetSequenceBeenSet)
+	{
+		// Nothing pending to revert; do not create a pending take just to reset it.
+		return;
+	}
+
 	UTakePreset* PresetOrigin = GetTakeMetaData()->GetPresetOrigin();
 
 #if WITH_EDITOR
@@ -466,6 +516,11 @@ bool UTakeRecorderSubsystemImplementation::IsRecordingUsingExistingSequence() co
 
 UTakeRecorderSource* UTakeRecorderSubsystemImplementation::AddSource(const TSubclassOf<UTakeRecorderSource> InSourceClass)
 {
+	if (!EnsureTargetSequence())
+	{
+		return nullptr;
+	}
+
 	UTakeRecorderSources* Sources = GetSources();
 
 	if (*InSourceClass && Sources)
@@ -502,10 +557,7 @@ void UTakeRecorderSubsystemImplementation::ClearSources()
 		FScopedTransaction Transaction(LOCTEXT("ClearSources_Transaction", "Clear Sources"));
 	#endif // WITH_EDITOR
 		Sources->Modify();
-		for (UTakeRecorderSource* Source : Sources->GetSourcesCopy())
-		{
-			Sources->RemoveSource(Source);
-		}
+		Sources->ClearSources();
 	}
 }
 
@@ -546,6 +598,11 @@ UTakeRecorderSource* UTakeRecorderSubsystemImplementation::GetSourceByClass(cons
 
 void UTakeRecorderSubsystemImplementation::AddSourceForActor(AActor* InActor, bool bReduceKeys, bool bShowProgress)
 {
+	if (!EnsureTargetSequence())
+	{
+		return;
+	}
+
 	if (UTakeRecorderSources* Sources = GetSources())
 	{
 		ITakeRecorderModule& TakeRecorderModule = ITakeRecorderModule::Get();
@@ -573,6 +630,17 @@ AActor* UTakeRecorderSubsystemImplementation::GetSourceActor(UTakeRecorderSource
 	return nullptr;
 }
 
+UTakeRecorderSource* UTakeRecorderSubsystemImplementation::FindSourceForActor(AActor* InActor) const
+{
+	if (!InActor)
+	{
+		return nullptr;
+	}
+
+	const ITakeRecorderModule::FSourceExtensionData& Extensions = ITakeRecorderModule::Get().GetSourcesExtensionData();
+	return Extensions.OnFindSourceForActor.IsBound() ? Extensions.OnFindSourceForActor.Execute(GetSources(), InActor) : nullptr;
+}
+
 ETakeRecorderState UTakeRecorderSubsystemImplementation::GetState() const
 {
 	if (const UTakeRecorder* Recorder = UTakeRecorder::GetActiveRecorder())
@@ -585,6 +653,11 @@ ETakeRecorderState UTakeRecorderSubsystemImplementation::GetState() const
 
 void UTakeRecorderSubsystemImplementation::SetTakeNumber(int32 InNewTakeNumber, bool bEmitChanged)
 {
+	if (!EnsureTargetSequence())
+	{
+		return;
+	}
+
 	if (TakeMetaData)
 	{
 	#if WITH_EDITOR
@@ -673,6 +746,11 @@ TArray<FAssetData> UTakeRecorderSubsystemImplementation::GetSlates(FName InPacka
 
 void UTakeRecorderSubsystemImplementation::SetSlateName(const FString& InSlateName, bool bEmitChanged)
 {
+	if (!EnsureTargetSequence())
+	{
+		return;
+	}
+
 	if (TakeMetaData && TakeMetaData->GetSlate() != InSlateName)
 	{
 	#if WITH_EDITOR
@@ -716,17 +794,22 @@ bool UTakeRecorderSubsystemImplementation::MarkFrame()
 		const FFrameRate DisplayRate = MovieScene->GetDisplayRate();
 		const FFrameRate TickResolution = MovieScene->GetTickResolution();
 
-		FMovieSceneMarkedFrame MarkedFrame;
+		FFrameNumber MarkFrameNumber;
 
 		const UTakeRecorderSources* Sources = ITakeRecorderSourcesManager::GetChecked().FindSources(LevelSequence);
 		if (Sources && Sources->GetSettings().bStartAtCurrentTimecode)
 		{
-			MarkedFrame.FrameNumber = FFrameRate::TransformTime(FFrameTime(FApp::GetTimecode().ToFrameNumber(DisplayRate)), DisplayRate, TickResolution).FloorToFrame();
+			const FFrameTime CurrentTimecodeTime = FFrameTime(FApp::GetTimecode().ToFrameNumber(DisplayRate));
+			const FFrameTime TransformedTime = FFrameRate::TransformTime(CurrentTimecodeTime, DisplayRate, TickResolution);
+			MarkFrameNumber = TransformedTime.FloorToFrame();
 		}
 		else
 		{
-			MarkedFrame.FrameNumber = ConvertFrameTime(ElapsedFrame, DisplayRate, TickResolution).CeilToFrame();
+			const FFrameTime ElapsedTime = ConvertFrameTime(ElapsedFrame, DisplayRate, TickResolution);
+			MarkFrameNumber = ElapsedTime.CeilToFrame();
 		}
+
+		const FMovieSceneMarkedFrame MarkedFrame(MarkFrameNumber);
 
 		const int32 MarkedFrameIndex = MovieScene->AddMarkedFrame(MarkedFrame);
 		UTakeRecorderBlueprintLibrary::OnTakeRecorderMarkedFrameAdded(MovieScene->GetMarkedFrames()[MarkedFrameIndex]);
@@ -763,19 +846,119 @@ void UTakeRecorderSubsystemImplementation::SetFrameRateFromTimecode()
 
 void UTakeRecorderSubsystemImplementation::ImportPreset(const FAssetData& InPreset)
 {
+	ImportPreset(CastChecked<UTakePreset>(InPreset.GetAsset()));
+}
+
+bool UTakeRecorderSubsystemImplementation::ImportPreset(UTakePreset* InPreset)
+{
+	if (!InPreset)
+	{
+		// Script-only sideband: callers without a script frame see only the return value.
+		UKismetSystemLibrary::RaiseScriptError(TEXT("ImportPreset: the preset is null."));
+		return false;
+	}
+
+	if (!InPreset->GetLevelSequence())
+	{
+		// UTakePreset::CopyFrom would replace the pending take with a blank sequence.
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("ImportPreset: '%s' has no level sequence to import."), *InPreset->GetPathName()));
+		return false;
+	}
+
+	if (!EnsureTargetSequence())
+	{
+		return false;
+	}
+
 	SuppliedLevelSequence = nullptr;
 	RecordIntoLevelSequence = nullptr;
 
-	UTakePreset* Take = CastChecked<UTakePreset>(InPreset.GetAsset());
 #if WITH_EDITOR
 	FScopedTransaction Transaction(LOCTEXT("ImportPreset_Transaction", "Import Take Preset"));
 #endif // WITH_EDITOR
 
 	TransientPreset->Modify();
-	TransientPreset->CopyFrom(Take);
+	TransientPreset->CopyFrom(InPreset);
 	TransientPreset->GetOutermost()->SetDirtyFlag(false);
 
-	GetTakeMetaData()->SetPresetOrigin(Take);
+	// The cached meta-data may still belong to the take that was being reviewed (locked), so re-cache before writing the origin.
+	CacheMetaData();
+	GetTakeMetaData()->SetPresetOrigin(InPreset);
+	return true;
+}
+
+UTakePreset* UTakeRecorderSubsystemImplementation::CreatePreset(const FString& InPackagePath)
+{
+	if (!EnsureTargetSequence())
+	{
+		return nullptr;
+	}
+
+	FText Reason;
+	if (!FPackageName::IsValidLongPackageName(InPackagePath, /*bIncludeReadOnlyRoots*/ false, &Reason))
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("CreatePreset: '%s' is not a valid package name: %s"), *InPackagePath, *Reason.ToString()));
+		return nullptr;
+	}
+
+#if WITH_EDITOR
+	FScopedTransaction Transaction(LOCTEXT("SaveAsPreset_Transaction", "Save As Preset"));
+#endif // WITH_EDITOR
+
+	const FString NewAssetName = FPackageName::GetLongPackageAssetName(InPackagePath);
+	UPackage* NewPackage = CreatePackage(*InPackagePath);
+
+	// Replacing an existing preset in place is supported. Replacing a loaded object of another class is a fatal error in
+	// NewObject, and shadowing an unloaded one would overwrite its file on the next save, so both are refused.
+	{
+		FString ExistingClassName;
+		if (const UObject* Loaded = FindObject<UObject>(NewPackage, *NewAssetName))
+		{
+			if (!Loaded->IsA<UTakePreset>())
+			{
+				ExistingClassName = Loaded->GetClass()->GetName();
+			}
+		}
+		else
+		{
+			const FAssetData OnDisk = IAssetRegistry::GetChecked().GetAssetByObjectPath(FSoftObjectPath(FTopLevelAssetPath(FName(*InPackagePath), FName(*NewAssetName))));
+			if (OnDisk.IsValid() && OnDisk.AssetClassPath != UTakePreset::StaticClass()->GetClassPathName())
+			{
+				ExistingClassName = OnDisk.AssetClassPath.GetAssetName().ToString();
+			}
+		}
+
+		if (!ExistingClassName.IsEmpty())
+		{
+			UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("CreatePreset: '%s' already exists and is a %s, not a Take Preset."), *InPackagePath, *ExistingClassName));
+			return nullptr;
+		}
+	}
+
+	UTakePreset* NewPreset = NewObject<UTakePreset>(NewPackage, *NewAssetName, RF_Public | RF_Standalone | RF_Transactional);
+
+	NewPreset->CopyFrom(TransientPreset);
+
+#if WITH_EDITOR
+	if (ULevelSequence* LevelSequence = NewPreset->GetLevelSequence())
+	{
+		// Ensure no take meta data is saved with this preset
+		LevelSequence->RemoveMetaData<UTakeMetaData>();
+	}
+#endif // WITH_EDITOR
+
+	NewPreset->MarkPackageDirty();
+	// Clear the dirty flag on the transient preset since its contents now live in an asset.
+	TransientPreset->GetOutermost()->SetDirtyFlag(false);
+	FAssetRegistryModule::AssetCreated(NewPreset);
+
+	// While reviewing, the cached meta-data is the recorded (locked) take's; it keeps its own origin and the asset is still returned.
+	if (UTakeMetaData* MetaData = GetTakeMetaData(); MetaData && !MetaData->IsLocked())
+	{
+		MetaData->SetPresetOrigin(NewPreset);
+	}
+
+	return NewPreset;
 }
 
 bool UTakeRecorderSubsystemImplementation::IsReviewing() const
@@ -889,6 +1072,56 @@ UTakeRecorderNamingTokensData* UTakeRecorderSubsystemImplementation::GetNamingTo
 	return NamingTokensData;
 }
 
+FString UTakeRecorderSubsystemImplementation::GetResolvedTakeAssetPath() const
+{
+	const UTakeMetaData* MetaData = GetTakeMetaData();
+	if (!MetaData)
+	{
+		return FString();
+	}
+
+	// Same format string and evaluation the recorder uses when it creates the destination asset.
+	const FString PathFormat = GetDefault<UTakeRecorderProjectSettings>()->Settings.GetTakeAssetPath();
+
+	FString ResolvedPath;
+	FText Error;
+	if (!MetaData->TryGenerateRootAssetPath(PathFormat, ResolvedPath, &Error))
+	{
+		UE_LOGF(LogTakesCore, Warning, "GetResolvedTakeAssetPath: %ls", *Error.ToString());
+		return FString();
+	}
+
+	return ResolvedPath;
+}
+
+void UTakeRecorderSubsystemImplementation::SetUserDefinedNamingToken(const FString& InTokenKey, const FText& InValue)
+{
+	if (InTokenKey.IsEmpty() || !UTakeRecorderNamingTokensData::CanTokenBeUserDefined(InTokenKey))
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("SetUserDefinedNamingToken: '%s' is not a valid user-defined token key."), *InTokenKey));
+		return;
+	}
+
+	// Same write the Take Recorder panel performs when a token value is typed in.
+	UTakeRecorderNamingTokensData* Data = GetNamingTokensData();
+	Data->Modify();
+	Data->UserDefinedTokens.FindOrAdd(FNamingTokenData(InTokenKey)) = InValue;
+	Data->VisibleUserTokens.Add(InTokenKey);
+}
+
+TMap<FString, FText> UTakeRecorderSubsystemImplementation::GetUserDefinedNamingTokens() const
+{
+	const TMap<FNamingTokenData, FText>& UserTokens = GetNamingTokensData()->UserDefinedTokens;
+
+	TMap<FString, FText> Result;
+	Result.Reserve(UserTokens.Num());
+	for (const TTuple<FNamingTokenData, FText>& UserToken : UserTokens)
+	{
+		Result.Add(UserToken.Key.TokenKey, UserToken.Value);
+	}
+	return Result;
+}
+
 bool UTakeRecorderSubsystemImplementation::HasPendingChanges() const
 {
 	const UMovieScene* MovieScene = GetLevelSequence() ? GetLevelSequence()->GetMovieScene() : nullptr;
@@ -913,6 +1146,23 @@ void UTakeRecorderSubsystemImplementation::SetPresetTargetRecordClass(const TSub
 UTakePreset* UTakeRecorderSubsystemImplementation::AllocateTransientPreset()
 {
 	return UTakePreset::AllocateTransientPreset(GetDefault<UTakeRecorderUserSettings>()->LastOpenedPreset.Get());
+}
+
+bool UTakeRecorderSubsystemImplementation::EnsureTargetSequence()
+{
+	// Only valid between InitializeImplementation and DeinitializeImplementation; after teardown there is no subsystem to
+	// set up, and the pending take may never have been allocated.
+	if (!OwningSubsystemWeakPtr.IsValid())
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("The Take Recorder subsystem has been shut down; the call was ignored."));
+		return false;
+	}
+
+	if (!bHasTargetSequenceBeenSet)
+	{
+		SetTargetSequence();
+	}
+	return true;
 }
 
 void UTakeRecorderSubsystemImplementation::CacheMetaData()
@@ -988,6 +1238,11 @@ void UTakeRecorderSubsystemImplementation::UpdateTransientDefaultSlateName()
 
 void UTakeRecorderSubsystemImplementation::SetFrameRateImpl(const FFrameRate& InFrameRate, bool bFromTimecode)
 {
+	if (!EnsureTargetSequence())
+	{
+		return;
+	}
+
 	if (TakeMetaData)
 	{
 		TakeMetaData->SetFrameRateFromTimecode(bFromTimecode);
@@ -1011,12 +1266,12 @@ void UTakeRecorderSubsystemImplementation::OnAssetRegistryFilesLoaded()
 
 void UTakeRecorderSubsystemImplementation::OnRecordingInitialized(UTakeRecorder* Recorder)
 {
-	if (!bHasTargetSequenceBeenSet)
+	// Bound only between Initialize and Deinitialize, so this cannot fail; kept symmetrical with the script entry points.
+	if (!EnsureTargetSequence())
 	{
-		// Not initialized, take recorder triggered outside of the subsystem.
-		SetTargetSequence();
+		return;
 	}
-	
+
 	// This needs to be stored with a strong ptr before our panels refresh, otherwise the weak sequencer ref will be lost during initialize.
 	RecordingLevelSequence = Recorder->GetSequence();
 	// Recache the meta-data here since we know that the sequence has probably changed as a result of the recording being started
@@ -1119,6 +1374,9 @@ void UTakeRecorderSubsystemImplementation::BindToNamingTokenEvents()
 #if WITH_EDITOR
 	if (GEngine && !GetNamingTokensData()->TakeRecorderNamingTokens.IsValid())
 	{
+		// UTakeRecorderNamingTokens lives in TakeRecorderNamingTokens, which this module only includes, so loading TakeRecorder doesn't load it.
+		// The editor loads every plugin module up front; hosts that load modules on demand (Unreal Console) need it loaded here or the lookup fails.
+		FModuleManager::Get().LoadModule(TEXT("TakeRecorderNamingTokens"));
 		GetNamingTokensData()->TakeRecorderNamingTokens = GEngine->GetEngineSubsystem<UNamingTokensEngineSubsystem>()->GetNamingTokens(ITakeRecorderNamingTokensModule::GetTakeRecorderNamespace());
 		if (ensure(GetNamingTokensData()->TakeRecorderNamingTokens.IsValid()))
 		{

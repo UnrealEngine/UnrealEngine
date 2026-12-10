@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -16,7 +17,9 @@ DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FOnItemExpansionChangedDynamic, UOb
  *
  * To make a widget usable as an entry in a TreeView, it must inherit from the IUserObjectListEntry interface.
  */
-UCLASS(MinimalAPI)
+UCLASS(MinimalAPI, meta = (
+	NavigationChildFocusPolicy = "Rows are virtualized entry widgets; focus tracks the keyboard selection and scrolls the selected row into view. Tree adds hierarchical traversal - collapsed branches are not in LinearizedItems and are unreachable by navigation until expanded."
+))
 class UTreeView : public UListView
 {
 	GENERATED_BODY()
@@ -77,10 +80,19 @@ protected:
 	TSharedPtr<STreeView<UObject*>> MyTreeView;
 
 private:
-	/** Called to get the list of children (if any) that correspond to the given item. Only called if the native C++ version of the event is not bound. */
+	/**
+	 * Called to get the list of children (if any) that correspond to the given item. Only called if the native C++ version of the event is not bound.
+	 * Navigation: supplies each item's children via OnGetChildrenInternal and so defines the navigable tree. Items it
+	 * reports as having children become Left/Right expand/collapse targets and gain navigable descendants once expanded. Not called at design time.
+	 */
 	UPROPERTY(EditAnywhere, Category = Events, meta = (IsBindableEvent, AllowPrivateAccess = true, DisplayName = "On Get Item Children"))
 	FOnGetItemChildrenDynamic BP_OnGetItemChildren;
 
+	/**
+	 * Fired whenever a row expands or collapses.
+	 * Navigation: broadcast (OnItemExpansionChangedInternal) whenever a row expands/collapses, including via Left/Right
+	 * navigation; observers can react but it does not itself alter focus.
+	 */
 	UPROPERTY(BlueprintAssignable, Category = Events, meta = (AllowPrivateAccess = true, DisplayName = "On Item Expansion Changed"))
 	FOnItemExpansionChangedDynamic BP_OnItemExpansionChanged;
 

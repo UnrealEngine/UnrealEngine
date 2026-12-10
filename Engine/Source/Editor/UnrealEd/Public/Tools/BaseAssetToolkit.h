@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 #include "CoreMinimal.h"
@@ -57,6 +58,7 @@ protected:
 	UNREALED_API virtual void RegisterToolbar();
 	UNREALED_API virtual AssetEditorViewportFactoryFunction GetViewportDelegate();
 	UNREALED_API virtual TSharedPtr<FEditorViewportClient> CreateEditorViewportClient() const;
+	UNREALED_API virtual TSharedPtr<class FEditorViewportTabContent> CreateEditorViewportTabContent() const;
 	UNREALED_API virtual TSharedRef<SDockTab> SpawnTab_Viewport(const FSpawnTabArgs& Args);
 	UNREALED_API virtual TSharedRef<SDockTab> SpawnTab_Details(const FSpawnTabArgs& Args);
 	UNREALED_API virtual TSharedRef<IDetailsView> CreateDetailsView();

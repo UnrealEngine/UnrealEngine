@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -27,6 +28,10 @@ public:
 	UE_API void ConsumeFrame(FTextureRHIRef Frame);
 
 	UE_API const FTextureResource* GetResource() const;
+
+	DECLARE_TS_MULTICAST_DELEGATE(FOnFrameReceived);
+	/** Broadcast from whichever thread delivered the frame, so handlers need to be thread-safe. */
+	FOnFrameReceived OnFrameReceived;
 
 protected:
 	// UObject overrides.

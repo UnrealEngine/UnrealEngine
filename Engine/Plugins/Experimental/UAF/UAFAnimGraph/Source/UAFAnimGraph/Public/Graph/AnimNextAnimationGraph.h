@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -52,6 +53,7 @@ namespace UE::UAF::UncookedOnly
 
 namespace UE::UAF::Editor
 {
+	class FUAFUserDefinedTypeChangeHelper;
 	class FModuleEditor;
 	class FVariableCustomization;
 }
@@ -134,6 +136,7 @@ private:
 	friend class UUAFAnimGraph_EditorData;
 	friend class UAnimNextVariableEntry;
 	friend struct UE::UAF::UncookedOnly::FUtils;
+	friend class UE::UAF::Editor::FUAFUserDefinedTypeChangeHelper;
 	friend class UE::UAF::Editor::FModuleEditor;
 	friend struct UE::UAF::FTestUtils;
 	friend FAnimNextGraphInstance;

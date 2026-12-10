@@ -1,4 +1,5 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "CompositeLayerSceneCaptureCustomization.h"
 
@@ -42,11 +43,12 @@ void FCompositeLayerSceneCaptureCustomization::CustomizeLayerDetails(IDetailLayo
 
 	AddDefaultLayerProperties(LayerCategory, HiddenProperties);
 
+	// Layer passes are managed by the main panel layer tree
+	HideLayerPasses(InDetailLayout);
+
 	if (Objects.Num() == 1 && Objects[0].IsValid())
 	{
 		UCompositeLayerSceneCapture* SceneCapture = Cast<UCompositeLayerSceneCapture>(Objects[0].Get());
-
-		AddPassesGroup(InDetailLayout, LayerCategory, SceneCapture);
 
 		IDetailGroup& ActorListGroup = LayerCategory.AddGroup("ActorContent", LOCTEXT("ActorListGroupName", "Scene Capture Content"), false, true);
 		FCompositeActorPickerListRef ActorListRef(SceneCapture, GET_MEMBER_NAME_CHECKED(UCompositeLayerSceneCapture, Actors), &SceneCapture->Actors, &SceneCapture->SpawnableBindings);
@@ -65,8 +67,6 @@ void FCompositeLayerSceneCaptureCustomization::CustomizeLayerDetails(IDetailLayo
 	}
 	else
 	{
-		AddPassesGroup(InDetailLayout, LayerCategory, /* InLayer */ nullptr);
-
 		// Can't display actor list if multiple layers are selected, so simply put a "Multiple Values" entry in the property list
 		LayerCategory.AddCustomRow(LOCTEXT("ActorListGroupName", "Scene Capture Content"))
 		.NameContent()

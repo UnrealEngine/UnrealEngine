@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -7,6 +8,7 @@
 #include "MassReplicationTypes.h"
 #include "MassSubsystemBase.h"
 #include "Mass/ExternalSubsystemTraits.h"
+#include "MassNetEntityProvider.h"
 #include "MassReplicationSubsystem.generated.h"
 
 #define UE_API MASSREPLICATION_API
@@ -93,13 +95,20 @@ namespace UE::MassReplication
  *  ClientReplicationInfo relate to all the player controllers that have a parent or child UNetConnection to a single Client machine (split screen etc).
  */
 UCLASS(MinimalAPI)
-class UMassReplicationSubsystem : public UMassSubsystemBase
+class UMassReplicationSubsystem : public UMassSubsystemBase, public IMassNetEntityProvider
 {
 	GENERATED_BODY()
 
 public:
 
 	UE_API UMassReplicationSubsystem();
+
+	//~ IMassNetEntityProvider
+	// legacy bubble path resolves NetID -> Entity via EntityInfoMap. Registered
+	// with UMassNetworkSubsystem in Initialize so UMassAgentSubsystem can route through the
+	// neutral coordinator instead of holding a direct UMassReplicationSubsystem dependency.
+	UE_API virtual FMassEntityHandle FindEntityByNetID(FMassNetworkID NetID) const override;
+	//~ End IMassNetEntityProvider
 
 	enum class EFindOrAddMassEntityInfo : uint8
 	{

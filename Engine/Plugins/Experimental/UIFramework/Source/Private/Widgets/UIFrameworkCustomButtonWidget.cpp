@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "UIFrameworkCustomButtonWidget.h"
 
@@ -7,6 +8,8 @@
 #include "Engine/AssetManager.h"
 #include "Engine/StreamableManager.h"
 #include "Widgets/Input/SButton.h"
+
+extern TAutoConsoleVariable<bool> CVarUIFrameworkButtonInputActionTouchBehavior;
 
 UUIFrameworkCustomButtonWidget::UUIFrameworkCustomButtonWidget()
 {
@@ -20,7 +23,14 @@ TSharedRef<SWidget> UUIFrameworkCustomButtonWidget::RebuildWidget()
 {
 	TSharedRef<SWidget> Widget = Super::RebuildWidget();
 
-	OnClicked.AddUniqueDynamic(this, &UUIFrameworkCustomButtonWidget::HandleButtonClick);
+	if (CVarUIFrameworkButtonInputActionTouchBehavior.GetValueOnGameThread())
+	{
+		OnTriggered.AddUniqueDynamic(this, &UUIFrameworkCustomButtonWidget::HandleButtonClick);
+	}
+	else
+	{
+		OnClicked.AddUniqueDynamic(this, &UUIFrameworkCustomButtonWidget::HandleButtonClick);
+	}
 	
 	OnHovered.AddUniqueDynamic(this, &UUIFrameworkCustomButtonWidget::HandleButtonHover);
 	OnUnhovered.AddUniqueDynamic(this, &UUIFrameworkCustomButtonWidget::HandleButtonUnhover);

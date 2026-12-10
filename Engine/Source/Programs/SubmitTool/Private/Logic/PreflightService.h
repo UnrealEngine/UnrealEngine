@@ -1,30 +1,20 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
 #include "CoreMinimal.h"
 #include "Containers/Ticker.h"
 #include "Logic/Services/Interfaces/IChangelistService.h"
+#include "Logic/Services/Interfaces/IPreflightService.h"
 #include "Logic/ProcessWrapper.h"
-#include "Logic/DialogFactory.h"
-#include "Parameters/SubmitToolParameters.h"
-#include "Models/PreflightData.h"
-#include "Logic/Services/Interfaces/ISubmitToolService.h"
+#include "Logic/Services/Interfaces/IDialogService.h"
 
 class FSubmitToolServiceProvider;
 class FModelInterface;
 class IHttpRequest;
 
-enum class EPreflightServiceState
-{
-	Idle,
-	WaitingForShelf,
-	StartPreflight,
-	Error,
-};
-
-
-class FPreflightService final : public ISubmitToolService
+class FPreflightService final : public IPreflightService
 {
 public:
 	FPreflightService() = delete;
@@ -34,53 +24,29 @@ public:
 		TWeakPtr<FSubmitToolServiceProvider> InServiceProvider);
 	~FPreflightService();
 
-	void RequestPreflight(const FString InTemplate = TEXT(""));
-	void FetchPreflightInfo(bool bRequeue = false, const FString& InOAuthToken = TEXT(""));
+	virtual void RequestPreflight(const FString InTemplate = TEXT("")) override;
+	virtual void FetchPreflightInfo(bool bRequeue = false, const FString& InOAuthToken = TEXT("")) override;
 
-	EPreflightServiceState GetState() const
-	{
-		return State;
-	}
-	bool IsRequestInProgress() const
-	{
-		return State != EPreflightServiceState::Idle;
-	}
-	const TUniquePtr<FPreflightList>& GetPreflightData() const
-	{
-		return HordePreflights;
-	}
-	const TMap<FString, FPreflightData>& GetUnlinkedPreflights() const
-	{
-		return UnlinkedHordePreflights;
-	}
-	const FString& GetHordeServerAddress() const
-	{
-		return Definition.HordeServerAddress;
-	}
-	const FString& GetDefaultPreflightTemplate() const
-	{
-		return Definition.DefaultPreflightTemplate;
-	}
-	bool GetIsHordeInformationReady() const
-	{
-		return bHordeInformationReady;
-	}
+	virtual EPreflightServiceState GetState() const override { return State; }
+	virtual bool IsRequestInProgress() const override { return State != EPreflightServiceState::Idle; }
+	virtual const TUniquePtr<FPreflightList>& GetPreflightData() const override { return HordePreflights; }
+	virtual const TMap<FString, FPreflightData>& GetUnlinkedPreflights() const override { return UnlinkedHordePreflights; }
+	virtual const FString& GetHordeServerAddress() const override { return Definition.HordeServerAddress; }
+	virtual const FString& GetDefaultPreflightTemplate() const override { return Definition.DefaultPreflightTemplate; }
+	virtual bool GetIsHordeInformationReady() const override { return bHordeInformationReady; }
 
-	TArray<const FPreflightData*> GetTaggedPreflights() const;
-	TMap<FString, FStringFormatArg> GetFormatParameters(const FString& InTemplate = FString());
-
-	bool SelectPreflightTemplate(FPreflightTemplateDefinition& OutTemplate) const;
-
-	FOnPreflightDataUpdated OnPreflightDataUpdated;
-	FSimpleMulticastDelegate OnHordeConnectionFailed;
+	virtual TArray<const FPreflightData*> GetTaggedPreflights() const override;
+	virtual TMap<FString, FStringFormatArg> GetFormatParameters(const FString& InTemplate = FString()) override;
+	virtual bool SelectPreflightTemplate(FPreflightTemplateDefinition& OutTemplate, bool bCheckShelveInstead = false) const override;
 
 private:
 	void QueueFetch(bool bRequeue, float InSeconds);
 
 	void Requeue();
 
-	void StartPreflight();
-	FString GetAdditionalTasksString(const FPreflightTemplateDefinition& InTemplate) const;
+	void StartPreflight(const FString& InTemplate);
+	FString GetAdditionalTasksString(const FPreflightTemplateDefinition& InTemplate, bool bCheckShelveInstead = false) const;
+	FString GetQueryParamsString(const FPreflightTemplateDefinition& InTemplate, bool bCheckShelveInstead = false) const;
 	void RefreshStreamName();
 
 	void FetchUnlinkedPreflight(const FString& InPreflightId, bool bRequeue, const FString& InOAuthToken);
@@ -97,7 +63,6 @@ private:
 	FModelInterface* ModelInterface;
 
 	// local data
-	bool bCheckShelveInstead = false;
 	bool bStopAskingTagUpdate = false;
 	bool bHordeInformationReady = false;
 	FDateTime LastRequest = FDateTime::MinValue();

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "DSP/FileEncoder.h"
 #include "DSP/Encoders/OggVorbisEncoder.h"
@@ -80,7 +81,7 @@ namespace Audio
 			return new FOggVorbisEncoder(QualityInfo, 4096);
 		}
 #endif
-#if PLATFORM_SUPPORTS_OPUS_CODEC 
+#if PLATFORM_SUPPORTS_OPUS_ENCODE
 		if (Extension.Equals(OpusExtension))
 		{
 			return new FOpusEncoder(QualityInfo, 4096);

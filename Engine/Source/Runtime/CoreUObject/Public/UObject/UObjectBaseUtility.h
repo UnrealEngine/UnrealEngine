@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 	UObjectBaseUtility.h: Unreal UObject functions that only depend on UObjectBase
@@ -434,7 +435,7 @@ public:
 	* @param ClusterRootOrObjectFromCluster Object that belongs to the cluster we want to add this object to.
 	* @param Add this object to the target cluster as a mutable object without adding this object's references.
 	*/
-	COREUOBJECT_API void AddToCluster(UObjectBaseUtility* ClusterRootOrObjectFromCluster, bool bAddAsMutableObject = false);
+	AUTORTFM_OPEN COREUOBJECT_API void AddToCluster(UObjectBaseUtility* ClusterRootOrObjectFromCluster, bool bAddAsMutableObject = false);
 
 public:
 	/**
@@ -1154,7 +1155,7 @@ public:
 		}
 	}
 
-	COREUOBJECT_API void ReportHitch();
+	AUTORTFM_OPEN COREUOBJECT_API void ReportHitch();
 };
 
 /** Declares a scope cycle counter for a specific object with a Name context */

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "UbaNetworkBackendQuic.h"
 #include "UbaPlatform.h"
@@ -425,6 +426,11 @@ namespace uba
 		if (m_listener != NULL)
 			m_msQuic->ListenerClose(m_listener);
 		m_listener = NULL;
+	}
+
+	void NetworkBackendQuic::StopListen(u16 port)
+	{
+		StopListen(); // Only one listener exists
 	}
 
 	QUIC_STATUS NetworkBackendQuic::ListenerCallback(HQUIC Listener, QUIC_LISTENER_EVENT* Event)

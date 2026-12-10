@@ -66,9 +66,19 @@ BuildShaderConductor()
     
     # Copy output into Engine/Binaries folder
     local DST_DIR="../../../../Binaries/ThirdParty/ShaderConductor/Linux/${ARCH}"
+
+    # Binaries from a failed or debug build must not keep the version of the binaries that they replace
+    rm -f "${DST_DIR}/ShaderConductorVersion.txt"
+
     cp -vf "./Lib/libdxcompiler.so" "${DST_DIR}/libdxcompiler.so"
     cp -vf "./Lib/libShaderConductor.so" "${DST_DIR}/libShaderConductor.so"
     cp -vf "./Bin/ShaderConductorCmd" "${DST_DIR}/ShaderConductorCmd"
+
+    # Write the version of the binaries. Only release binaries are versioned by their source, so that shaders compiled
+    # by debug binaries are not cached under the version of release binaries.
+    if [ "${FLAVOR}" != "Debug" ]; then
+        python3 "${SCRIPT_DIR}/WriteShaderConductorVersion.py" "${DST_DIR}"
+    fi
 
     popd
 }

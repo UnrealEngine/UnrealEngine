@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 	This is a binding/unbinding functions for custom instances, specially for Sequencer tracks
@@ -97,6 +98,7 @@ public:
 
 			{
 				InstanceClassType* SequencerInstance = NewObject<InstanceClassType>(InSkeletalMeshComponent, InstanceClassType::StaticClass());
+				InSkeletalMeshComponent->ClearAnimScriptInstance();
 				InSkeletalMeshComponent->AnimScriptInstance = SequencerInstance;
 				InSkeletalMeshComponent->AnimScriptInstance->InitializeAnimation();
 				bOutWasCreated = true;
@@ -214,6 +216,7 @@ public:
 						{
 							// clear before you remove
 							SequencerInterface->SetSourceAnimInstance(nullptr);
+							InSkeletalMeshComponent->ClearAnimScriptInstance();
 							InSkeletalMeshComponent->AnimScriptInstance = SourceAnimInstance;
 							bClearAnimScriptInstance = false;
 						}
@@ -241,6 +244,7 @@ public:
 					else if (SourceInstance)
 					{
 						SequencerInterface->SetSourceAnimInstance(nullptr);
+						InSkeletalMeshComponent->ClearAnimScriptInstance();
 						InSkeletalMeshComponent->AnimScriptInstance = SourceInstance;
 					}
 				}
@@ -256,6 +260,7 @@ public:
 				if (SourceInstance)
 				{
 					SequencerInterface->SetSourceAnimInstance(nullptr);
+					InSkeletalMeshComponent->ClearAnimScriptInstance();
 					InSkeletalMeshComponent->AnimScriptInstance = SourceInstance;
 					AnimInstance = SourceInstance;
 				}

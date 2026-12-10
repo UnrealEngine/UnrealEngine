@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -222,6 +223,10 @@ public:
 		EGeometryScriptOutcomePins& Outcome,
 		UGeometryScriptDebug* Debug = nullptr);
 
+	/**
+	 * Save a transient Texture, such as a texture bake result, as a new Texture2D asset at the AssetPathAndName location.
+	 * Note: To import an image file as an asset, use AssetImportTask instead.
+	 */
 	UFUNCTION(BlueprintCallable, Category = "GeometryScript|AssetManagement", meta = (HidePin = "Debug", ExpandEnumAsExecs = "Outcome"))
 	static UE_API UPARAM(DisplayName = "Texture 2D Asset") UTexture2D* 
 	CreateNewTexture2DAsset(

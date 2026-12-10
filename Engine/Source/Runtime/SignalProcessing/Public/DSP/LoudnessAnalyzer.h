@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -225,10 +226,14 @@ namespace Audio
 			 */
             UE_API const FLoudnessAnalyzerSettings& GetSettings() const;
 
+			/** Sets each interleaved channel's weight. Empty, or a count that doesn't match the audio, uses the mixer's channel order. */
+			UE_API void SetChannelWeights(TConstArrayView<float> InChannelWeights);
+
         private:
 			void InitializeChannelWeights(int32 InNumChannels);
 
             FAlignedFloatBuffer MonoBuffer;
+            TArray<float> RequestedChannelWeights;
             TArray<float> ChannelWeights;
             FLoudnessAnalyzer Analyzer;
     };

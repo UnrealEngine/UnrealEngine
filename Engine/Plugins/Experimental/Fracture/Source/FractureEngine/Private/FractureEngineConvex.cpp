@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "FractureEngineConvex.h"
 #include "Chaos/Convex.h"
@@ -331,7 +332,9 @@ namespace UE::FractureEngine::Convex
 			{
 				NewConvexVerts.Add((::Chaos::FVec3f)Mesh.GetVertex(VIdx));
 			}
+			PRAGMA_DISABLE_DEPRECATION_WARNINGS
 			*OutConvexHull = ::Chaos::FConvex(NewConvexVerts, InConvexHull->GetMargin(), ::Chaos::FConvexBuilder::EBuildMethod::Default);
+			PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		}
 		else if (Settings.SimplifyMethod == EConvexHullSimplifyMethod::AngleTolerance)
 		{
@@ -451,7 +454,9 @@ namespace UE::FractureEngine::Convex
 				}
 			}
 
+			PRAGMA_DISABLE_DEPRECATION_WARNINGS
 			*OutConvexHull = ::Chaos::FConvex(NewConvexVerts, InConvexHull->GetMargin(), ::Chaos::FConvexBuilder::EBuildMethod::Default);
+			PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		}
 
 		return true;

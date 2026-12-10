@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "VulkanContext.h"
 #include "VulkanCommandBuffer.h"
@@ -332,6 +333,12 @@ void FVulkanCommandListContext::ReleasePendingState()
 FVulkanCommandListContext::~FVulkanCommandListContext()
 {
 	ReleasePendingState();
+
+	// Only left over when the context was never finalized, so there is no payload to retire them with
+	for (auto& Pair : TransientUniformBlockDescriptors)
+	{
+		Device.GetDeferredDeletionQueue().EnqueueBindlessHandle(Pair.Value);
+	}
 }
 
 void FVulkanCommandListContext::FillDynamicRenderingInfo(const FRHIRenderPassInfo& InRenderPassInfo, FVulkanDynamicRenderingInfo& OutRenderingInfo)
@@ -683,10 +690,42 @@ void FVulkanCommandListContext::Finalize(TArray<FVulkanPayload*>& OutPayloads)
 		check(TypedDescriptorPoolSets.Num() == 0);
 	}
 
+	// The forced rebind below rewrites every slot that used a transient descriptor, so the ones written so far retire with the payload.
+	if (TransientUniformBlockDescriptors.Num())
+	{
+		TArray<FRHIDescriptorHandle> ValueArray;
+		TransientUniformBlockDescriptors.GenerateValueArray(ValueArray);
+		GetPayload(EPhase::Signal).TransientDescriptors.Append(MoveTemp(ValueArray));
+		TransientUniformBlockDescriptors.Reset();
+	}
+
+	// Holds unreferenced views that do not outlive the context. Descriptor state can survive this reset, so force the
+	// resource table walk to re-record the bindings and rewrite them at the current offsets.
+	ResetUniformBlockOffsets();
+	for (int32 Frequency = 0; Frequency < SF_NumStandardFrequencies; ++Frequency)
+	{
+		DirtyUniformBuffers[Frequency] = MAX_uint16;
+	}
+
 	FVulkanContextCommon::Finalize(OutPayloads);
 }
 
+FRHIDescriptorHandle FVulkanCommandListContext::AllocateTransientUniformBlockDescriptor(VkDeviceAddress Address, uint32 Size)
+{
+	const TTuple<VkDeviceAddress, uint32> Key(Address, Size);
+	if (FRHIDescriptorHandle* ExistingHandle = TransientUniformBlockDescriptors.Find(Key))
+	{
+		return *ExistingHandle;
+	}
 
+	FVulkanBindlessDescriptorManager* BindlessDescriptorManager = Device.GetBindlessDescriptorManager();
+	const FRHIDescriptorHandle DescriptorHandle = BindlessDescriptorManager->AllocateDescriptor(ERHIDescriptorType::CBV);
+
+	// Size is the uniform block bind size, see GetUniformBlockBindSize and ValidateUniformBlockBind.
+	BindlessDescriptorManager->UpdateDescriptor({}, DescriptorHandle, Address, Size, true);
+	TransientUniformBlockDescriptors.Add(Key, DescriptorHandle);
+	return DescriptorHandle;
+}
 
 void FVulkanCommandListContext::AcquirePoolSetContainer()
 {

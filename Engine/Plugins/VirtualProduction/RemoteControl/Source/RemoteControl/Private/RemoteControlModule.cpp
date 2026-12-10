@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "RemoteControlModule.h"
 
@@ -3130,14 +3131,14 @@ void FRemoteControlModule::TestOrFinalizeOngoingChange(bool bForceEndChange)
 					{
 						FPropertyChangedChainEvent ChainEvent(EditPropertyChain, PropertyEvent);
 
-						TArray<TMap<FString, int32>> ArrayIndicesPerObject;
+						TArray<TMap<FPropertyChangeEventContainerKey, int32>> ArrayIndicesPerObject;
 						{
-							TMap<FString, int32> ArrayIndices;
+							TMap<FPropertyChangeEventContainerKey, int32> ArrayIndices;
 							ArrayIndices.Reserve(ObjectReference.PropertyPathInfo.Segments.Num());
 
 							for (const FRCFieldPathSegment& Segment : ObjectReference.PropertyPathInfo.Segments)
 							{
-								ArrayIndices.Add(Segment.Name.ToString(), Segment.ArrayIndex);
+								ArrayIndices.Add(Segment.ResolvedData.Field, Segment.ArrayIndex);
 							}
 
 							ArrayIndicesPerObject.Add(MoveTemp(ArrayIndices));

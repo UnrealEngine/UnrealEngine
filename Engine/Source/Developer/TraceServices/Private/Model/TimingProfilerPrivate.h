@@ -1,17 +1,20 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
-#include "TraceServices/Model/TimingProfiler.h"
-#include "TraceServices/Containers/SlabAllocator.h"
+#include "Common/PagedArray.h"
 #include "Model/MonotonicTimeline.h"
 #include "Model/Tables.h"
+#include "TraceServices/Containers/SlabAllocator.h"
+#include "TraceServices/Model/TimingProfiler.h"
 
 namespace TraceServices
 {
 
 class FAnalysisSessionLock;
 class FStringStore;
+class FTimingProfilerAggregation;
 
 struct FGpuQueueData
 {
@@ -41,6 +44,7 @@ public:
 
 	// Timers
 
+	UE_DEPRECATED_OVERRIDE(5.8, "Use GetTimerReader() instead")
 	virtual void ReadTimers(TFunctionRef<void(const ITimingProfilerTimerReader&)> Callback) const override;
 	virtual const ITimingProfilerTimerReader& GetTimerReader() const override { return *this; }
 
@@ -67,6 +71,8 @@ public:
 
 	virtual bool HasVerseTiming() const override;
 	virtual bool GetVerseTimelineIndex(uint32& OutTimelineIndex) const override;
+	virtual uint64 GetVerseSamplePointCount() const override;
+	virtual void EnumerateVerseSamplePoints(double StartTime, double EndTime, EnumerateVerseSamplePointsCallback Callback) const override;
 
 	// CPU
 
@@ -75,7 +81,10 @@ public:
 
 	// Aggregation
 
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	virtual ITable<FTimingProfilerAggregatedStats>* CreateAggregation(const FCreateAggregationParams& Params) const override;
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	virtual TUniquePtr<ITimingProfilerAggregation> CreateTimerAggregation(const FCreateAggregationParams& Params) const override;
 	virtual ITimingProfilerButterfly* CreateButterfly(const FCreateButterflyParams& Params) const override;
 
 	// Misc
@@ -126,6 +135,7 @@ public:
 	// Verse
 
 	virtual IEditableTimeline<FTimingProfilerEvent>* GetVerseEditableTimeline() override;
+	virtual void AddVerseSamplePoint(const FVerseSamplePoint& SamplePoint) override;
 
 	// CPU
 
@@ -143,7 +153,8 @@ public:
 
 private:
 	FTimingProfilerTimer& AddTimerInternal(ETimingProfilerTimerType TimerType, FStringView Name, const TCHAR* File, uint32 Line);
-	ITable<FTimingProfilerAggregatedStats>* CreateAggregationInternal(TArray<const ITimingProfilerTimeline*>& IncludedTimelines, const FCreateAggregationParams& Params) const;
+	void GetIncludedTimelines(const FCreateAggregationParams& Params, TArray<const ITimingProfilerTimeline*>& OutIncludedTimelines) const;
+	TUniquePtr<FTimingProfilerAggregation> CreateAggregationInternal(TArray<const ITimingProfilerTimeline*>& IncludedTimelines, const FCreateAggregationParams& Params) const;
 	ITimingProfilerButterfly* CreateButterflyInternal(TArray<const ITimingProfilerTimeline*>& IncludedTimelines, const FCreateButterflyParams& Params) const;
 
 	struct FMetadata
@@ -174,6 +185,7 @@ private:
 	// Verse
 
 	static const uint32 VerseTimelineIndex = 2;
+	TPagedArray<FVerseSamplePoint> VerseSamplePoints;
 
 	// CPU
 

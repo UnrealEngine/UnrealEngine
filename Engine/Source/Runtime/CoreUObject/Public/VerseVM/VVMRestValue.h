@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -12,6 +13,8 @@ namespace Verse
 {
 struct FTrail;
 struct VFrame;
+
+AUTORTFM_DISABLE uint32 GetTypeHash(VRestValue RestValue);
 
 /// A Verse value "at rest" in a local variable, object field, array element, etc.
 ///
@@ -49,7 +52,7 @@ struct VRestValue
 		SetNonCellNorPlaceholderTransactionally(VValue::Root(SplitDepth));
 	}
 
-	void ResetTrailed(FAllocationContext Context, FTrail& Trail, uint16 SplitDepth)
+	AUTORTFM_DISABLE void ResetTrailed(FAllocationContext Context, FTrail& Trail, uint16 SplitDepth)
 	{
 		SetNonCellNorPlaceholderTrailed(Context, Trail, VValue::Root(SplitDepth));
 	}
@@ -75,7 +78,7 @@ struct VRestValue
 
 	void SetTransactionally(FAccessContext, VValue);
 
-	void SetTrailed(FAllocationContext, FTrail&, VValue);
+	AUTORTFM_DISABLE void SetTrailed(FAllocationContext, FTrail&, VValue);
 
 	constexpr void SetNonCellNorPlaceholder(VValue NewValue)
 	{
@@ -87,7 +90,7 @@ struct VRestValue
 		Value.SetNonCellNorPlaceholderTransactionally(NewValue);
 	}
 
-	void SetNonCellNorPlaceholderTrailed(FAllocationContext Context, FTrail& Trail, VValue NewValue)
+	AUTORTFM_DISABLE void SetNonCellNorPlaceholderTrailed(FAllocationContext Context, FTrail& Trail, VValue NewValue)
 	{
 		Value.SetNonCellNorPlaceholderTrailed(Context, Trail, NewValue);
 	}

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 	DeferredShadingCommon.usf: Common definitions for deferred shading.
@@ -204,6 +205,11 @@ float3 DecodeBaseColor(float3 BaseColor)
 float3 EncodeSubsurfaceColor(float3 SubsurfaceColor)
 {
 	return sqrt(saturate(SubsurfaceColor));
+}
+
+float3 DecodeSubsurfaceColor(float3 EncodedSubsurfaceColor)
+{
+	return Square(EncodedSubsurfaceColor);
 }
 
 // @param SubsurfaceProfile 0..1, SubsurfaceProfileId = int(x * 255)
@@ -588,6 +594,51 @@ float MobileDecodeColorChannel(float InPackedChannel, bool b10Bits)
 	}
 }
 
+struct FMobilePackedToonTangent
+{
+	float ABits;	// in [0,1] assuming 8 bits
+	float SBits;	// in [0,1] assuming 2 bits
+};
+FMobilePackedToonTangent MobilePackToonTangent(in float3 GBufferWorldTangent, in float4 OutGBufferA)
+{
+	FMobilePackedToonTangent PackedToonTangent;
+
+	// Pack the tangent relative to the normal local basis similarly to SubstratePackNormalAndTangent.
+	float3x3 Basis = GetTangentBasis(OctahedronToUnitVector(OutGBufferA.rg * 2.0 - 1.0));
+	float TX = dot(Basis[0], GBufferWorldTangent);
+	float TY = dot(Basis[1], GBufferWorldTangent);
+	float PseudoAngle = abs(TY) / (abs(TX) + abs(TY));
+	PackedToonTangent.ABits = PseudoAngle;
+	PackedToonTangent.SBits = float(((asuint(TX) >> 30) & 0x00000002u) | ((asuint(TY) >> 31) & 0x00000001u)) / 3.0f;
+
+	return PackedToonTangent;
+}
+float3 MobileUnPackToonTangent(in float3 GBufferWorldNormal, in FMobilePackedToonTangent PackedToonTangent)
+{
+	float3x3 Basis = GetTangentBasis(GBufferWorldNormal);
+
+	uint PackedXYBits = uint(PackedToonTangent.SBits * 3.0f);
+
+	float Y = PackedToonTangent.ABits;
+	float2 P = float2(1.0f - Y, Y);
+
+	// restore sign bits
+	P.x = asfloat(asuint(P.x) | ((PackedXYBits << 30) & 0x80000000u));
+	P.y = asfloat(asuint(P.y) | ((PackedXYBits << 31) & 0x80000000u));
+	P = normalize(P);
+
+	return Basis[0] * P.x + Basis[1] * P.y;
+}
+
+float MobileEncodeAnisotropy(float Anisotropy)
+{
+	return saturate(Anisotropy * (127.0f / 255.0f) + (128.0f / 255.0f));
+}
+float MobileDecodeAnisotropy(float EncodedAnisotropy)
+{
+	return EncodedAnisotropy * (255.0f / 127.0f) - (128.0f / 127.0f);
+}
+
 /** Mobile specific encoding of GBuffer data */
 void MobileEncodeGBuffer(
 	FGBufferData GBuffer,
@@ -638,6 +689,21 @@ void MobileEncodeGBuffer(
 		{
 			// encode Curvature into 5 bits and 3 bits for SubsurfaceProfile 
 			OutGBufferD.x = MobileEncodeIdAndColorChannel(GBuffer.CustomData.x, GBuffer.Curvature, false);
+		}
+		else if (GBuffer.ShadingModelID == SHADINGMODELID_SUBSTRATE_TOON)
+		{
+			// Anisotropy in place of GBufferAO, otherwise not allowed when allowing static lighting.
+		#if !ALLOW_STATIC_LIGHTING
+			OutGBufferC.a = MobileEncodeAnisotropy(GBuffer.Anisotropy);
+		#endif
+
+			// Similar to CalculateAnisotropyTangent, see AnisotropyPassShader.usf.
+			const float3 WorldBiTangent = cross(GBuffer.WorldNormal, GBuffer.WorldTangent);
+			GBuffer.WorldTangent = normalize(cross(WorldBiTangent, GBuffer.WorldNormal));
+
+			// Stores toon profile ID in CustomData.a and tangent in CustomData.rgb. 
+			// Thus, we will ignore toon UVs, ramp offset and shadow hashing textures on mobile then to maintain anisotropy.
+			OutGBufferD.rgb = GBuffer.WorldTangent * 0.5f + 0.5f;
 		}
 	#else
 		if (GBuffer.ShadingModelID == SHADINGMODELID_SUBSURFACE || 
@@ -699,10 +765,15 @@ void MobileEncodeGBuffer(
 		{
 			// This is the toon profile index.
 			OutGBufferC.a = GBuffer.CustomData.a;
-			// UVs are ignored and ramp offset or shadow hatching won't be used on mobile.
+			// UVs are ignored and ramp offset or shadow hatching won't be used on mobile when extended GBuffer is not available.
 
-			OutGBufferA.b = MobileEncodeIdAndColorChannel(GBuffer.ShadingModelID, 0, true);
-			// OutGBufferA.b and OutGBufferB.a could be used to store more data.
+			// Shading model ID and anisotropy.
+			OutGBufferA.b = MobileEncodeIdAndColorChannel(GBuffer.ShadingModelID, MobileEncodeAnisotropy(GBuffer.Anisotropy), true);
+
+			// Always store anisotropy as that can be key for some material sur as toon shaded hair.
+			FMobilePackedToonTangent PackedToonTangent = MobilePackToonTangent(GBuffer.WorldTangent, OutGBufferA);
+			OutGBufferB.a = PackedToonTangent.ABits; // 8 bits
+			OutGBufferA.a = PackedToonTangent.SBits; // 2 bits, override GBuffer.PerObjectGBufferData
 		}
 		else
 		{
@@ -757,6 +828,17 @@ FGBufferData MobileDecodeGBuffer(half4 InGBufferA, half4 InGBufferB, half4 InGBu
 		if (GBuffer.ShadingModelID == SHADINGMODELID_EYE)
 		{
 			GBuffer.Curvature = MobileDecodeColorChannel(InGBufferD.x, false); // Curvature
+		}
+		else if (GBuffer.ShadingModelID == SHADINGMODELID_SUBSTRATE_TOON)
+		{
+			// Shading model ID and anisotropy.
+		#if !ALLOW_STATIC_LIGHTING
+			GBuffer.Anisotropy = MobileDecodeAnisotropy(InGBufferC.a);
+		#endif
+
+			GBuffer.WorldTangent = normalize(GBuffer.CustomData.rgb * 2.0f - 1.0f);
+			// UVs are ignored and ramp offset or shadow hatching won't be used on mobile.
+			GBuffer.CustomData.rgb = 0.0f.xxx;
 		}
 	#else
 		GBuffer.ShadingModelID = MobileDecodeId(InGBufferA.b, true);
@@ -826,9 +908,16 @@ FGBufferData MobileDecodeGBuffer(half4 InGBufferA, half4 InGBufferB, half4 InGBu
 			// UVs are ignored and ramp offset or shadow hatching won't be used on mobile.
 			GBuffer.CustomData.rgb = 0.0f.xxx;
 
-			// OutGBufferA.b and OutGBufferB.a could be used to store more data.
+			// Shading model ID and anisotropy.
+			GBuffer.Anisotropy		= MobileDecodeAnisotropy(MobileDecodeColorChannel(InGBufferA.b, true));
 
-			GBuffer.GBufferAO = 1;	// no space for AO
+			FMobilePackedToonTangent PackedToonTangent;
+			PackedToonTangent.ABits = InGBufferB.a;
+			PackedToonTangent.SBits = InGBufferA.a;
+			GBuffer.WorldTangent = MobileUnPackToonTangent(GBuffer.WorldNormal, PackedToonTangent);
+
+			GBuffer.GBufferAO = 1;					// no space for AO
+			GBuffer.PerObjectGBufferData = 0.0f;	// no space for per object data, assuming no contact shadow and no dynamic shadow caster representation for simplicity.
 		}
 	#endif
 
@@ -1187,7 +1276,7 @@ FGBufferData DecodeGBufferData(
 
 float3 ExtractSubsurfaceColor(FGBufferData BufferData)
 {
-	return Square(BufferData.CustomData.rgb);
+	return DecodeSubsurfaceColor(BufferData.CustomData.rgb);
 }
 
 uint ExtractSubsurfaceProfileInt(float ProfileNormFloat)

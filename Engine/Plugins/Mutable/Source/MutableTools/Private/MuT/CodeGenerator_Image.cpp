@@ -1,6 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
-#include "ASTOpImageParameterConvert.h"
+#include "ASTOpImageToMutable.h"
+#include "ASTOpObjectLoad.h"
+#include "ASTOpSoftObjectConstant.h"
 #include "HAL/PlatformMath.h"
 #include "Misc/AssertionMacros.h"
 #include "MuR/Image.h"
@@ -21,7 +24,6 @@
 #include "MuT/ASTOpImageMipmap.h"
 #include "MuT/ASTOpImageLayer.h"
 #include "MuT/ASTOpImageLayerColor.h"
-#include "MuT/ASTOpImageMultiLayer.h"
 #include "MuT/ASTOpImageNormalComposite.h"
 #include "MuT/ASTOpImagePixelFormat.h"
 #include "MuT/ASTOpImageConform.h"
@@ -74,9 +76,13 @@
 #include "MuT/NodeImageLuminance.h"
 #include "MuT/NodeImageMaterialBreak.h"
 #include "MuT/NodeImageMipmap.h"
-#include "MuT/NodeImageMultiLayer.h"
 #include "MuT/NodeImageNormalComposite.h"
+#include "MuT/NodeImageObject.h"
 #include "MuT/NodeImageObjectParameter.h"
+#include "MuT/NodeImageObjectReference.h"
+#include "MuT/NodeImageObjectSwitch.h"
+#include "MuT/NodeImageObjectConditional.h"
+#include "MuT/NodeImageToMutable.h"
 #include "MuT/NodeImageConvert.h"
 #include "MuT/NodeImagePlainColor.h"
 #include "MuT/NodeImageProject.h"
@@ -106,14 +112,10 @@ namespace UE::Mutable::Private
 
 		// See if it was already generated
 		FGeneratedImageCacheKey key(Options,Untyped);
+		if (TOptional<FImageGenerationResult> Found = GeneratedImages.Find(key))
 		{
-			UE::TUniqueLock Lock(GeneratedImages.Mutex);
-			FGeneratedImagesMap::ValueType* CachedPtr = GeneratedImages.Map.Find(key);
-			if (CachedPtr)
-			{
-				Result = *CachedPtr;
-				return;
-			}
+			Result = *Found;
+			return;
 		}
 
 		const NodeImage* Node = Untyped.get();
@@ -139,8 +141,7 @@ namespace UE::Mutable::Private
 		case Node::EType::ImageConditional: GenerateImage_Conditional(Options, Result, static_cast<const NodeImageConditional*>(Node)); break;
 		case Node::EType::ImageFormat: GenerateImage_Format(Options, Result, static_cast<const NodeImageFormat*>(Node)); break;
 		case Node::EType::ImageConform: GenerateImage_Conform(Options, Result, static_cast<const NodeImageConform*>(Node)); break;
-		case Node::EType::ImageObjectParameter: GenerateImage_Parameter(Options, Result, static_cast<const NodeImageObjectParameter*>(Node)); break;
-		case Node::EType::ImageMultiLayer: GenerateImage_MultiLayer(Options, Result, static_cast<const NodeImageMultiLayer*>(Node)); break;
+		case Node::EType::ImageToMutable: GenerateImage_ToMutable(Options, Result, static_cast<const NodeImageToMutable*>(Node)); break;
 		case Node::EType::ImageInvert: GenerateImage_Invert(Options, Result, static_cast<const NodeImageInvert*>(Node)); break;
 		case Node::EType::ImageVariation: GenerateImage_Variation(Options, Result, static_cast<const NodeImageVariation*>(Node)); break;
 		case Node::EType::ImageNormalComposite: GenerateImage_NormalComposite(Options, Result, static_cast<const NodeImageNormalComposite*>(Node)); break;
@@ -153,10 +154,7 @@ namespace UE::Mutable::Private
 		}
 
 		// Cache the Result
-		{
-			UE::TUniqueLock Lock(GeneratedImages.Mutex);
-			GeneratedImages.Map.Add(key, Result);
-		}
+		Result = GeneratedImages.FindOrAdd(key, Result);
 	}
 
 
@@ -247,7 +245,7 @@ namespace UE::Mutable::Private
 		{
 			Ptr<ASTOpReferenceResource> ReferenceOp = new ASTOpReferenceResource();
 			ReferenceOp->Type = EOpType::IM_REFERENCE;
-			ReferenceOp->ID = pImage->PassthroughObject.GetId();
+			ReferenceOp->ID = pImage->PassthroughId;
 			ReferenceOp->bForceLoad = pImage->IsForceLoad();
 			ReferenceOp->SourceDataDescriptor = InNode->SourceDataDescriptor;
 
@@ -273,46 +271,161 @@ namespace UE::Mutable::Private
     }
 
 
-	void CodeGenerator::GenerateImage_Parameter(const FImageGenerationOptions& Options, FImageGenerationResult& Result, const NodeImageObjectParameter* Node )
-    {
-        Ptr<ASTOpParameter> op;
+	Ptr<ASTOp> CodeGenerator::GenerateImageObject(const FImageGenerationOptions& Options, const NodeImageObject* Node)
+	{
+		if (!Node)
+		{
+			return nullptr;
+		}
 
-		Ptr<ASTOpParameter>* Found = nullptr;
+		// Only the generic options reach the generated ops (switch variables, conditions)
+		FGeneratedCacheKey Key;
+		Key.Node = Node;
+		Key.Options = Options.GenericOptions;
+		if (TOptional<Ptr<ASTOp>> Found = GeneratedImageObjects.Find(Key))
+		{
+			return *Found;
+		}
+
+		Ptr<ASTOp> Result;
+		switch (Node->GetType()->Type)
+		{
+		case Node::EType::ImageObjectParameter:
+		{
+			Result = GenerateImageObject_Parameter(static_cast<const NodeImageObjectParameter*>(Node));
+			break;
+		}
+
+		case Node::EType::ImageObjectReference:
+		{
+			Result = GenerateImageObject_Reference(static_cast<const NodeImageObjectReference*>(Node));
+			break;
+		}
+
+		case Node::EType::ImageObjectSwitch:
+		{
+			Result = GenerateImageObject_Switch(Options, static_cast<const NodeImageObjectSwitch*>(Node));
+			break;
+		}
+
+		case Node::EType::ImageObjectConditional:
+		{
+			Result = GenerateImageObject_Conditional(Options, static_cast<const NodeImageObjectConditional*>(Node));
+			break;
+		}
+
+		default:
+		{
+			unimplemented();
+			break;
+		}
+		}
+
+		return GeneratedImageObjects.FindOrAdd(Key, Result);
+	}
+
+
+	Ptr<ASTOp> CodeGenerator::GenerateImageObject_Parameter(const NodeImageObjectParameter* Node)
+	{
+		Ptr<ASTOpParameter> ParameterOp;
 		{
 			UE::TUniqueLock Lock(FirstPass.ParameterNodes.Mutex);
-			Found = FirstPass.ParameterNodes.GenericParametersCache.Find(Node);
-			if (!Found)
+			if (Ptr<ASTOpParameter>* Found = FirstPass.ParameterNodes.GenericParametersCache.Find(Node))
 			{
-				op = new ASTOpParameter();
-				op->Type = EOpType::IM_PARAMETER;
-
-				op->Parameter.Name = Node->Name;
-				bool bParseOk = FGuid::Parse(Node->UID, op->Parameter.UID);
-				check(bParseOk);
-				op->Parameter.Type = EParameterType::Texture;
-				op->Parameter.DefaultValue.Set<FParamTextureType>(nullptr);
-
-				FirstPass.ParameterNodes.GenericParametersCache.Add(Node, op);
+				ParameterOp = *Found;
 			}
 			else
 			{
-				op = *Found;
+				ParameterOp = new ASTOpParameter();
+				ParameterOp->Type = EOpType::SO_PARAMETER;
+
+				ParameterOp->Parameter.Name = Node->Name;
+				const bool bParseOk = FGuid::Parse(Node->UID, ParameterOp->Parameter.UID);
+				check(bParseOk);
+				ParameterOp->Parameter.Type = EParameterType::Texture;
+				ParameterOp->Parameter.DefaultValue.Set<FParamSoftObjectType>(FParamSoftObjectType());
+
+				FirstPass.ParameterNodes.GenericParametersCache.Add(Node, ParameterOp);
 			}
 		}
 
-		if (!Found)
+		// The parameter is a soft object, so it has to be loaded before it can be used.
+		Ptr<ASTOpObjectLoad> LoadOp = new ASTOpObjectLoad();
+		LoadOp->SoftObject = ParameterOp;
+		return LoadOp;
+	}
+
+
+	Ptr<ASTOp> CodeGenerator::GenerateImageObject_Reference(const NodeImageObjectReference* Node)
+	{
+		Ptr<ASTOpSoftObjectConstant> ConstantOp = new ASTOpSoftObjectConstant();
+		ConstantOp->ObjectId = Node->ObjectId;
+
+		Ptr<ASTOpObjectLoad> LoadOp = new ASTOpObjectLoad();
+		LoadOp->SoftObject = ConstantOp;
+		return LoadOp;
+	}
+
+
+	Ptr<ASTOp> CodeGenerator::GenerateImageObject_Switch(const FImageGenerationOptions& Options, const NodeImageObjectSwitch* Node)
+	{
+		// Also without options: a switch selecting nothing is a null texture
+		Ptr<ASTOpSwitch> SwitchOp = new ASTOpSwitch();
+		SwitchOp->Type = EOpType::HO_SWITCH;
+
+		if (Node->Parameter)
 		{
-			// Generate the code for the ranges
-			for (int32 a = 0; a < Node->Ranges.Num(); ++a)
-			{
-				FRangeGenerationResult rangeResult;
-				GenerateRange(rangeResult, Options.GenericOptions, Node->Ranges[a]);
-				op->Ranges.Emplace(op.get(), rangeResult.sizeOp, rangeResult.rangeName, rangeResult.rangeUID);
-			}
+			FScalarGenerationResult ParameterResult;
+			GenerateScalar(ParameterResult, Options.GenericOptions, Node->Parameter.get());
+			SwitchOp->Variable = ParameterResult.op;
+		}
+		else
+		{
+			SwitchOp->Variable = GenerateMissingScalarCode(TEXT("Switch variable"), 0.0f, Node->GetMessageContext());
 		}
 
-		Result.op = op;
-		Result.Parameter = true;
+		for (int32 OptionIndex = 0; OptionIndex < Node->Options.Num(); ++OptionIndex)
+		{
+			const Ptr<ASTOp> OptionOp = GenerateImageObject(Options, Node->Options[OptionIndex].get());
+			SwitchOp->Cases.Emplace(OptionIndex, SwitchOp, OptionOp);
+		}
+
+		return SwitchOp;
+	}
+
+
+	Ptr<ASTOp> CodeGenerator::GenerateImageObject_Conditional(const FImageGenerationOptions& Options, const NodeImageObjectConditional* Node)
+	{
+		Ptr<ASTOpConditional> ConditionalOp = new ASTOpConditional();
+		ConditionalOp->type = EOpType::HO_CONDITIONAL;
+
+		if (Node->Condition)
+		{
+			FBoolGenerationResult ConditionResult;
+			GenerateBool(ConditionResult, Options.GenericOptions, Node->Condition);
+			ConditionalOp->condition = ConditionResult.op;
+		}
+		else
+		{
+			ConditionalOp->condition = GenerateMissingBoolCode(TEXT("Conditional condition"), true, Node->GetMessageContext());
+		}
+
+		ConditionalOp->yes = GenerateImageObject(Options, Node->True.get());
+		ConditionalOp->no = GenerateImageObject(Options, Node->False.get());
+
+		return ConditionalOp;
+	}
+
+
+	void CodeGenerator::GenerateImage_ToMutable(const FImageGenerationOptions& Options, FImageGenerationResult& Result, const NodeImageToMutable* Node)
+    {
+		// Unlike NodeImageConvert, the engine texture is handed over untouched instead of having its pixel data read.
+		Ptr<ASTOpImageToMutable> ToMutableOp = new ASTOpImageToMutable();
+		ToMutableOp->Object = GenerateImageObject(Options, Node->Object.get());
+		ToMutableOp->bAsPassthrough = true;
+
+		Result.op = ToMutableOp;
+		Result.Parameter = Node->Object && Node->Object->GetType()->IsA(NodeImageObjectParameter::GetStaticType());
 		Result.CanNormalLAEncode = EYesNoQuery::No;
     }
 
@@ -476,98 +589,6 @@ namespace UE::Mutable::Private
 
         Result.op = op;
 		Result.bCanMulticompose = bCanMulticompose;
-    }
-
-
-	void CodeGenerator::GenerateImage_MultiLayer(const FImageGenerationOptions& Options, FImageGenerationResult& Result, const NodeImageMultiLayer* Node)
-	{
-		MUTABLE_CPUPROFILER_SCOPE(NodeImageMultiLayer);
-
-
-		// Image not suitable for multicompose operations
-		Result.bCanMulticompose = false;
-
-        Ptr<ASTOpImageMultiLayer> op = new ASTOpImageMultiLayer();
-
-		op->blendType = Node->Type;
-
-        // Base image
-        Ptr<ASTOp> base;
-        if (Node->Base )
-        {
-			FImageGenerationResult BaseResult;
-			GenerateImage(Options, BaseResult, Node->Base);
-			base = BaseResult.op;
-			
-			Result.CanNormalLAEncode = BaseResult.CanNormalLAEncode; 
-		}
-        else
-        {
-            // This argument is required
-            base = GenerateMissingImageCode(TEXT("Image MultiLayer base"), EImageFormat::RGB_UByte, Node->GetMessageContext(), Options);
-        }
-
-		FImageDesc BaseDesc = base->GetImageDesc(true);
-
-		UE::Math::TIntVector2<int32> TargetSize = Options.RectSize;
-
-		// If no target size was specified in the generation options, get the base size to apply it to the mask and blend.
-		if (TargetSize == UE::Math::TIntVector2<int32>(0, 0))
-		{
-			TargetSize = UE::Math::TIntVector2<int32>(BaseDesc.m_size);
-		}
-
-		EImageFormat baseFormat = BaseDesc.m_format;
-        base = GenerateImageSize( base, TargetSize);
-        op->base = base;
-
-        // Mask of the effect
-        Ptr<ASTOp> mask;
-        if (Node->Mask )
-        {
-			FImageGenerationResult MaskResult;
-			GenerateImage(Options, MaskResult, Node->Mask);
-			mask = MaskResult.op;
-
-			mask = GenerateImageFormat( mask, EImageFormat::L_UByte );
-            mask = GenerateImageSize( mask, TargetSize);
-        }
-        op->mask = mask;
-
-        // Image to apply
-        Ptr<ASTOp> blended;
-        if (Node->Blended)
-        {
-			FImageGenerationResult BlendedResult;
-			GenerateImage(Options, BlendedResult, Node->Blended);
-			blended = BlendedResult.op;
-
-			if (BlendedResult.CanNormalLAEncode != Result.CanNormalLAEncode)
-			{
-				Result.CanNormalLAEncode = EYesNoQuery::Mixed;
-			}
-        }
-        else
-        {
-            // This argument is required
-            blended = GeneratePlainImageCode(FVector4f( 1,1,0,1 ), Options);
-        }
-        blended = GenerateImageFormat( blended, baseFormat );
-        blended = GenerateImageSize( blended, TargetSize);
-        op->blend = blended;
-
-        // Range of iteration
-        if (Node->Range )
-        {
-            FRangeGenerationResult rangeResult;
-            GenerateRange( rangeResult, Options.GenericOptions, Node->Range );
-
-            op->range.rangeSize = rangeResult.sizeOp;
-            op->range.rangeName = rangeResult.rangeName;
-            op->range.rangeUID = rangeResult.rangeUID;
-        }
-
-        Result.op = op;
     }
 
 
@@ -2135,7 +2156,7 @@ namespace UE::Mutable::Private
 	{
 
 		Ptr<ASTOpImageFromMaterialParameter> ImageOp = new ASTOpImageFromMaterialParameter();
-		ImageOp->MaterialParameter = InOptions.MaterialParameter;
+		ImageOp->MaterialObject = InOptions.MaterialObject;
 		ImageOp->ParameterKey = InNode->ImageParameterKey;
 
 		Result.op = ImageOp;
@@ -2162,17 +2183,13 @@ namespace UE::Mutable::Private
 	
 	void CodeGenerator::GenerateImage_ParameterConvert(const FImageGenerationOptions& InOptions, FImageGenerationResult& Result, const NodeImageConvert* InNode)
 	{
-		Ptr<ASTOpImageParameterConvert> ReferenceConvert = new ASTOpImageParameterConvert();
+		Ptr<ASTOpImageToMutable> ToMutableOp = new ASTOpImageToMutable();
+		ToMutableOp->Object = GenerateImageObject(InOptions, InNode->ImageParameter.get());
+		ToMutableOp->ImageDescriptor = InNode->ImageDescriptor;
 
-		FImageGenerationResult PassthroughImageResult;
-		GenerateImage(InOptions, PassthroughImageResult, InNode->ImageParameter);
-
-		ReferenceConvert->ImageParameter = PassthroughImageResult.op;
-		ReferenceConvert->ImageDescriptor = InNode->ImageDescriptor;
-		
-		Result.op = ReferenceConvert;
-		Result.Parameter = PassthroughImageResult.Parameter;
-		Result.CanNormalLAEncode = PassthroughImageResult.CanNormalLAEncode;
+		Result.op = ToMutableOp;
+		Result.Parameter = true;
+		Result.CanNormalLAEncode = EYesNoQuery::No;
 	}
 
 

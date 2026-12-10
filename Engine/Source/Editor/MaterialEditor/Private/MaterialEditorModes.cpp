@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "MaterialEditorModes.h"
 #include "Settings/EditorExperimentalSettings.h"
@@ -90,6 +91,10 @@ FMaterialEditorApplicationMode::FMaterialEditorApplicationMode(TSharedPtr<FMater
 	MyMaterialEditor = InMaterialEditor;
 	MaterialEditorTabFactories.RegisterFactory(InMaterialEditor->GraphEditorTabFactoryPtr.Pin().ToSharedRef());
 	TabLayout = FMaterialEditorApplicationModes::GetDefaultEditorLayout(InMaterialEditor);
+
+	LayoutExtender = MakeShared<FLayoutExtender>();
+	GetDefault<UMaterialEditorSettings>()->ExternalExtendLayoutForAsset(LayoutExtender.ToSharedRef(), *InMaterialEditor->Material);
+	TabLayout->ProcessExtensions(*LayoutExtender.Get());
 }
 
 void FMaterialEditorApplicationMode::RegisterTabFactories(TSharedPtr<FTabManager> InTabManager)

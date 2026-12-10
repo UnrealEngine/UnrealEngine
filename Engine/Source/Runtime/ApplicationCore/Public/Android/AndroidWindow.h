@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -12,6 +13,23 @@
 #include "Async/SharedMutex.h"
 #include "Async/Mutex.h"
 #include "Async/UniqueLock.h"
+#include "Math/IntRect.h"
+
+struct FAndroidRoundedCorner
+{
+	enum class ECornerPosition : uint8
+	{
+		TopLeft = 0,
+		TopRight = 1,
+		BottomRight = 2,
+		BottomLeft = 3,
+		Num = 4
+	};
+
+	FIntPoint Center = FIntPoint(0, 0);
+	int32 Radius = 0;
+	ECornerPosition Position = ECornerPosition::TopLeft;
+};
 
 /**
  * A platform specific implementation of FNativeWindow.
@@ -65,6 +83,8 @@ public:
 
 	static APPLICATIONCORE_API bool IsPortraitOrientation();
 	static APPLICATIONCORE_API FVector4 GetSafezone(bool bPortrait);
+
+	static APPLICATIONCORE_API void GetSafezoneInsets(TArray<FIntRect>& OutBounds, TArray<FAndroidRoundedCorner>& OutCorners, int32& OutDisplayWidth, int32& OutDisplayHeight);
 
 	// called by the Android event thread to initially set the current window dimensions.
 	static APPLICATIONCORE_API void SetWindowDimensions_EventThread(ANativeWindow* DimensionWindow);

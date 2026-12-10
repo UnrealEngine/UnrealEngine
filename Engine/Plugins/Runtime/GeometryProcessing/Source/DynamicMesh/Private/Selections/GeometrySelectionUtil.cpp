@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 
 #include "Selections/GeometrySelectionUtil.h"
@@ -13,6 +14,8 @@
 #include "Selections/MeshVertexSelection.h"
 #include "Algo/Find.h"
 #include "Selections/MeshFaceSelection.h"
+#include "Containers/Map.h"
+#include "Containers/Set.h"
 
 
 namespace GeometrySelectionUtilLocals
@@ -195,6 +198,64 @@ bool EnumerateVertexElementSelectionVertices(
 	return true;
 }
 
+// Polygroup selection IDs pair the topology ID with an arbitrary element ID, so membership has to be tested by topology ID.
+// Gathering the topology IDs once makes each test O(1), instead of the per-ID scan of the whole selection done by
+// FGeometrySelectionEditor::IsSelected (with topology ID filtering) and FindInSelectionByTopologyID.
+TSet<uint32> GetTopologyIDs(const UE::Geometry::FGeometrySelection& Selection)
+{
+	TSet<uint32> TopologyIDs;
+	TopologyIDs.Reserve(Selection.Num());
+	for (uint64 Item : Selection.Selection)
+	{
+		TopologyIDs.Add(UE::Geometry::FGeoSelectionID(Item).TopologyID);
+	}
+	return TopologyIDs;
+}
+
+// Same result and delta as FGeometrySelectionEditor::Select with topology ID filtering, which calls IsSelected and so scans the selection for every ID
+bool SelectWithTopologyIDFiltering(UE::Geometry::FGeometrySelection& Selection, const TArray<uint64>& IDs, UE::Geometry::FGeometrySelectionDelta& DeltaOut)
+{
+	TSet<uint32> SelectedTopologyIDs = GetTopologyIDs(Selection);
+	int32 NumAdded = 0;
+	for (uint64 ID : IDs)
+	{
+		bool bAlreadySelected = false;
+		SelectedTopologyIDs.Add(UE::Geometry::FGeoSelectionID(ID).TopologyID, &bAlreadySelected);
+		if (bAlreadySelected == false)
+		{
+			Selection.Selection.Add(ID);
+			DeltaOut.Added.Add(ID);
+			NumAdded++;
+		}
+	}
+	return (NumAdded > 0);
+}
+
+// Same result and delta as FGeometrySelectionEditor::Deselect with topology ID filtering, which calls RemoveFromSelection and so scans the selection for every ID
+bool DeselectWithTopologyIDFiltering(UE::Geometry::FGeometrySelection& Selection, const TArray<uint64>& IDs, UE::Geometry::FGeometrySelectionDelta& DeltaOut)
+{
+	// Keep the first selected ID per topology ID, matching the one FGeometrySelectionEditor::RemoveFromSelection would find and remove
+	TMap<uint32, uint64> SelectedIDPerTopologyID;
+	SelectedIDPerTopologyID.Reserve(Selection.Num());
+	for (uint64 SelectedID : Selection.Selection)
+	{
+		SelectedIDPerTopologyID.FindOrAdd(UE::Geometry::FGeoSelectionID(SelectedID).TopologyID, SelectedID);
+	}
+
+	int32 TotalRemoved = 0;
+	for (uint64 ID : IDs)
+	{
+		uint64 SelectedID = 0;
+		if (SelectedIDPerTopologyID.RemoveAndCopyValue(UE::Geometry::FGeoSelectionID(ID).TopologyID, SelectedID))
+		{
+			Selection.Selection.Remove(SelectedID);
+			DeltaOut.Removed.Add(ID);
+			TotalRemoved++;
+		}
+	}
+	return (TotalRemoved > 0);
+}
+
 }//end GeometrySelectionUtilLocals
 
 bool UE::Geometry::AreSelectionsIdentical(
@@ -213,14 +274,10 @@ bool UE::Geometry::AreSelectionsIdentical(
 	if (SelectionA.TopologyType == EGeometryTopologyType::Polygroup)
 	{
 		// for polygroup topology we may have stored an arbitrary geometry ID and so we cannot rely on TSet Contains
+		const TSet<uint32> TopologyIDsInB = GeometrySelectionUtilLocals::GetTopologyIDs(SelectionB);
 		for (uint64 ItemA : SelectionA.Selection)
 		{
-			uint32 TopologyID = FGeoSelectionID(ItemA).TopologyID;
-			const uint64* Found = Algo::FindByPredicate(SelectionB.Selection, [&](uint64 Item)
-			{
-				return FGeoSelectionID(Item).TopologyID == TopologyID;
-			});
-			if (Found == nullptr)
+			if (TopologyIDsInB.Contains(FGeoSelectionID(ItemA).TopologyID) == false)
 			{
 				return false;
 			}
@@ -458,19 +515,29 @@ bool UE::Geometry::UpdateSelectionWithNewElements(
 	FGeometrySelectionDelta LocalDelta;
 	FGeometrySelectionDelta& UseDelta = (Delta != nullptr) ? (*Delta) : LocalDelta;
 
+	// With topology ID filtering, FGeometrySelectionEditor::Select/Deselect scan the whole selection for every ID, which makes
+	// large batch edits O(N*M). Edit the target selection directly with the topology IDs gathered once instead.
+	const bool bEnableTopologyIDFiltering = Editor->GetIsTopologyIDFilteringEnabled();
+
 	if (ChangeType == EGeometrySelectionChangeType::Replace)
 	{
 		// [TODO] this could be optimized...
 		Editor->ClearSelection(UseDelta);
-		return Editor->Select(NewIDs, UseDelta);
+		return bEnableTopologyIDFiltering
+			? GeometrySelectionUtilLocals::SelectWithTopologyIDFiltering(*Editor->TargetSelection, NewIDs, UseDelta)
+			: Editor->Select(NewIDs, UseDelta);
 	}
 	else if (ChangeType == EGeometrySelectionChangeType::Add)
 	{
-		return Editor->Select(NewIDs, UseDelta);
+		return bEnableTopologyIDFiltering
+			? GeometrySelectionUtilLocals::SelectWithTopologyIDFiltering(*Editor->TargetSelection, NewIDs, UseDelta)
+			: Editor->Select(NewIDs, UseDelta);
 	}
 	else if (ChangeType == EGeometrySelectionChangeType::Remove)
 	{
-		return Editor->Deselect(NewIDs, UseDelta);
+		return bEnableTopologyIDFiltering
+			? GeometrySelectionUtilLocals::DeselectWithTopologyIDFiltering(*Editor->TargetSelection, NewIDs, UseDelta)
+			: Editor->Deselect(NewIDs, UseDelta);
 	}
 	else
 	{
@@ -2309,9 +2376,10 @@ bool UE::Geometry::MakeSelectAllConnectedSelection(
 		{
 			return false;
 		}
-		FGeometrySelectionEditor Editor;
-		Editor.Initialize(&AllConnectedSelection, true);
 		AllConnectedSelection = ReferenceSelection;
+		// Track visited topology IDs in a set rather than through FGeometrySelectionEditor, whose IsSelected and Select
+		// (with topology ID filtering) scan the growing selection for every neighbor, making the search O(N^2)
+		TSet<uint32> SelectedTopologyIDs = GeometrySelectionUtilLocals::GetTopologyIDs(ReferenceSelection);
 		TArray<uint64> Queue;
 		for (uint64 ID : ReferenceSelection.Selection)
 		{
@@ -2330,12 +2398,13 @@ bool UE::Geometry::MakeSelectAllConnectedSelection(
 				for ( int32 NbrCornerID : NbrCornerIDs )
 				{
 					FGeoSelectionID NbrCornerSelectionID( GroupTopology->Corners[NbrCornerID].VertexID, NbrCornerID );
-					if ( Editor.IsSelected(NbrCornerSelectionID.Encoded()) == false 
+					if ( SelectedTopologyIDs.Contains(NbrCornerSelectionID.TopologyID) == false
 						&& SelectionIDPredicate(NbrCornerSelectionID) 
 						&& IsConnectedPredicate(CurCornerSelectionID, NbrCornerSelectionID) )
 					{
 						Queue.Add(NbrCornerSelectionID.Encoded());
-						Editor.Select(NbrCornerSelectionID.Encoded());
+						SelectedTopologyIDs.Add(NbrCornerSelectionID.TopologyID);
+						AllConnectedSelection.Selection.Add(NbrCornerSelectionID.Encoded());
 					}
 				}
 			}
@@ -2353,12 +2422,13 @@ bool UE::Geometry::MakeSelectAllConnectedSelection(
 				{
 					FMeshTriEdgeID MeshEdgeID = Mesh.GetTriEdgeIDFromEdgeID(GroupTopology->Edges[NbrEdgeID].Span.Edges[0]);
 					FGeoSelectionID NbrEdgeSelectionID( MeshEdgeID.Encoded(), NbrEdgeID);
-					if ( Editor.IsSelected(NbrEdgeSelectionID.Encoded()) == false 
+					if ( SelectedTopologyIDs.Contains(NbrEdgeSelectionID.TopologyID) == false
 						&& SelectionIDPredicate(NbrEdgeSelectionID) 
 						&& IsConnectedPredicate(CurEdgeSelectionID, NbrEdgeSelectionID) )
 					{
 						Queue.Add(NbrEdgeSelectionID.Encoded());
-						Editor.Select(NbrEdgeSelectionID.Encoded());
+						SelectedTopologyIDs.Add(NbrEdgeSelectionID.TopologyID);
+						AllConnectedSelection.Selection.Add(NbrEdgeSelectionID.Encoded());
 					}
 				}
 			}
@@ -2374,12 +2444,13 @@ bool UE::Geometry::MakeSelectAllConnectedSelection(
 				{
 					const FGroupTopology::FGroup* NbrGroup = GroupTopology->FindGroupByID(NbrGroupID);
 					FGeoSelectionID NbrGroupSelectionID( NbrGroup->Triangles[0], NbrGroupID);
-					if ( Editor.IsSelected(NbrGroupSelectionID.Encoded()) == false 
+					if ( SelectedTopologyIDs.Contains(NbrGroupSelectionID.TopologyID) == false
 						&& SelectionIDPredicate(NbrGroupSelectionID) 
 						&& IsConnectedPredicate(CurGroupSelectionID, NbrGroupSelectionID) )
 					{
 						Queue.Add(NbrGroupSelectionID.Encoded());
-						Editor.Select(NbrGroupSelectionID.Encoded());
+						SelectedTopologyIDs.Add(NbrGroupSelectionID.TopologyID);
+						AllConnectedSelection.Selection.Add(NbrGroupSelectionID.Encoded());
 					}
 				}
 			}
@@ -2923,12 +2994,15 @@ bool UE::Geometry::CombineSelectionInPlace(
 	{
 		// for Polygroup selections, we cannot rely on TSet operations because we have set an arbitrary Triangle ID 
 		// as the 'geometry' key.
+		// Each mode gathers one selection's topology IDs once, rather than calling FindInSelectionByTopologyID per item, which scans the selection.
 		if (CombineMode == EGeometrySelectionCombineModes::Add)
 		{
+			TSet<uint32> TopologyIDsInA = GeometrySelectionUtilLocals::GetTopologyIDs(SelectionA);
 			for (uint64 ItemB : SelectionB.Selection)
 			{
-				uint64 FoundItemA;
-				if ( UE::Geometry::FindInSelectionByTopologyID(SelectionA, FGeoSelectionID(ItemB).TopologyID, FoundItemA) == false)
+				bool bAlreadyInA = false;
+				TopologyIDsInA.Add(FGeoSelectionID(ItemB).TopologyID, &bAlreadyInA);
+				if (bAlreadyInA == false)
 				{
 					SelectionA.Selection.Add(ItemB);
 				}
@@ -2938,10 +3012,18 @@ bool UE::Geometry::CombineSelectionInPlace(
 		{
 			if (SelectionB.IsEmpty() == false)
 			{
+				// Keep the first item of A per topology ID, matching the one FindInSelectionByTopologyID would find
+				TMap<uint32, uint64> ItemOfAPerTopologyID;
+				ItemOfAPerTopologyID.Reserve(SelectionA.Num());
+				for (uint64 ItemA : SelectionA.Selection)
+				{
+					ItemOfAPerTopologyID.FindOrAdd(FGeoSelectionID(ItemA).TopologyID, ItemA);
+				}
+
 				for (uint64 ItemB : SelectionB.Selection)
 				{
-					uint64 FoundItemA;
-					if (UE::Geometry::FindInSelectionByTopologyID(SelectionA, FGeoSelectionID(ItemB).TopologyID, FoundItemA))
+					uint64 FoundItemA = 0;
+					if (ItemOfAPerTopologyID.RemoveAndCopyValue(FGeoSelectionID(ItemB).TopologyID, FoundItemA))
 					{
 						SelectionA.Selection.Remove(FoundItemA);
 					}
@@ -2951,11 +3033,11 @@ bool UE::Geometry::CombineSelectionInPlace(
 		}
 		else if (CombineMode == EGeometrySelectionCombineModes::Intersection)
 		{
+			const TSet<uint32> TopologyIDsInB = GeometrySelectionUtilLocals::GetTopologyIDs(SelectionB);
 			TArray<uint64, TInlineAllocator<32>> ToRemove;
 			for (uint64 ItemA : SelectionA.Selection)
 			{
-				uint64 FoundItemB;
-				if (UE::Geometry::FindInSelectionByTopologyID(SelectionA, FGeoSelectionID(ItemA).TopologyID, FoundItemB) == false)
+				if (TopologyIDsInB.Contains(FGeoSelectionID(ItemA).TopologyID) == false)
 				{
 					ToRemove.Add(ItemA);
 				}
@@ -2974,6 +3056,83 @@ bool UE::Geometry::CombineSelectionInPlace(
 	}
 
 	return false;
+}
+
+
+
+bool UE::Geometry::MakeInvertedSelection(
+	const UE::Geometry::FDynamicMesh3& InMesh,
+	const FGroupTopology* InGroupTopology,
+	const FGeometrySelection& InReferenceSelection,
+	FGeometrySelection& OutInvertedSelection)
+{
+	OutInvertedSelection.Reset();
+	OutInvertedSelection.InitializeTypes(InReferenceSelection);
+
+	if (InReferenceSelection.TopologyType == EGeometryTopologyType::Polygroup)
+	{
+		// FGeometrySelectionEditor::IsSelected with topology ID filtering scans the whole reference selection per ID
+		const TSet<uint32> ReferenceTopologyIDs = GeometrySelectionUtilLocals::GetTopologyIDs(InReferenceSelection);
+		return MakeSelectAllSelection(InMesh, InGroupTopology,
+			[&ReferenceTopologyIDs](FGeoSelectionID InSelectionID)
+			{
+				return ReferenceTopologyIDs.Contains(InSelectionID.TopologyID) == false;
+			},
+			OutInvertedSelection);
+	}
+
+	const bool bEnableTopologyIDFiltering = InReferenceSelection.TopologyType == EGeometryTopologyType::Polygroup;
+	FGeometrySelectionEditor ReferenceEditor;
+	ReferenceEditor.Initialize(const_cast<FGeometrySelection*>(&InReferenceSelection), bEnableTopologyIDFiltering);
+
+	return MakeSelectAllSelection(InMesh, InGroupTopology,
+		[&ReferenceEditor](FGeoSelectionID InSelectionID)
+		{
+			return ReferenceEditor.IsSelected(InSelectionID.Encoded()) == false;
+		},
+		OutInvertedSelection);
+}
+
+bool UE::Geometry::MakeExpandedSelection(
+	const UE::Geometry::FDynamicMesh3& InMesh,
+	const FGroupTopology* InGroupTopology,
+	const FGeometrySelection& InReferenceSelection,
+	FGeometrySelection& OutExpandedSelection)
+{
+	OutExpandedSelection.Reset();
+	OutExpandedSelection.InitializeTypes(InReferenceSelection);
+
+	const bool bMadeBoundaryConnectedSelection = MakeBoundaryConnectedSelection(InMesh, InGroupTopology, InReferenceSelection,
+		[](FGeoSelectionID InSelectionID) { return true; },
+		OutExpandedSelection);
+	if (bMadeBoundaryConnectedSelection == false)
+	{
+		return false;
+	}
+
+	return CombineSelectionInPlace(OutExpandedSelection, InReferenceSelection, EGeometrySelectionCombineModes::Add);
+}
+
+bool UE::Geometry::MakeContractedSelection(
+	const UE::Geometry::FDynamicMesh3& InMesh,
+	const FGroupTopology* InGroupTopology,
+	const FGeometrySelection& InReferenceSelection,
+	FGeometrySelection& OutContractedSelection)
+{
+	FGeometrySelection BoundaryConnectedSelection;
+	BoundaryConnectedSelection.InitializeTypes(InReferenceSelection);
+
+	const bool bMadeBoundaryConnectedSelection = MakeBoundaryConnectedSelection(InMesh, InGroupTopology, InReferenceSelection,
+		[](FGeoSelectionID InSelectionID) { return true; },
+		BoundaryConnectedSelection);
+	if (bMadeBoundaryConnectedSelection == false)
+	{
+		return false;
+	}
+
+	OutContractedSelection = InReferenceSelection;
+	OutContractedSelection.SoftSelectedVertices.Reset();
+	return CombineSelectionInPlace(OutContractedSelection, BoundaryConnectedSelection, EGeometrySelectionCombineModes::Subtract);
 }
 
 

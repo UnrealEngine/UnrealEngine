@@ -1,9 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "SlateInspectorToolsetObserverManager.h"
 
-#include "SlateInspectorToolsetRefCache.h"
 #include "SlateInspectorToolsetSnapshotRenderer.h"
+#include "WHRefCache.h"
 
 FSlateInspectorToolsetObserverManager& FSlateInspectorToolsetObserverManager::Get()
 {
@@ -138,8 +139,7 @@ void FSlateInspectorToolsetObserverManager::Tick(float DeltaTime)
 		Observer.CachedSnapshotText = FSlateInspectorToolsetSnapshotRenderer::Render(
 			Root,
 			Observer.MaxDepth,
-			/* bIncludeSourceLocations */ false,
-			/* bResetCache */ false);
+			/* bIncludeSourceLocations */ false);
 	}
 
 	// Periodically purge expired refs.
@@ -147,6 +147,6 @@ void FSlateInspectorToolsetObserverManager::Tick(float DeltaTime)
 	if (TickCounter >= PurgeEveryNTicks)
 	{
 		TickCounter = 0;
-		FSlateInspectorToolsetRefCache::Get().PurgeExpired();
+		UE::WidgetHelper::FWidgetRefCache::Get().PurgeExpired();
 	}
 }

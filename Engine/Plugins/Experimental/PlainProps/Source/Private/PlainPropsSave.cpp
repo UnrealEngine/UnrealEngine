@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "PlainPropsSave.h"
 #include "PlainPropsBind.h"
@@ -148,7 +149,318 @@ using FInternalStructRangeSaver = TNonLeafRangeSaver<FBuiltStruct*, FBindId>;
 using FInternalStructRangeDeltaSaver = TNonLeafRangeSaver<FBuiltStruct*, FDefaultStruct>;
 
 //////////////////////////////////////////////////////////////////////////
+struct FNoDefaultsContext final : FSaveContext 
+{
+	static const void* GetDefault(FBindId Id) { return nullptr; }
+};
 
+struct FValidDefaultsContext final : FSaveContext 
+{
+	const void* GetDefault(FBindId Id) const { return Defaults->Find(Id); }
+};
+
+//////////////////////////////////////////////////////////////////////////
+
+struct FNoBaseline final : FBaseline
+{
+	static constexpr bool bValid = false;
+
+	FNoBaseline() : FBaseline(nullptr) {}
+};
+
+struct FSuperBaseline final : FBaseline
+{
+	static constexpr bool bValid = false;
+
+	explicit FSuperBaseline(FBaseline Base) : FBaseline(Base) {}
+};
+
+struct FValidBaseline final : FBaseline
+{
+	// code paths using this are guaranteed to be in a specialization case (FValidBaseline, FSuperBaseline or FNoBaseline)
+	static constexpr bool bValid = true;
+
+	explicit FValidBaseline(const void* Default) : FBaseline(Default) {}
+	explicit FValidBaseline(FBaseline Base) : FBaseline(Base) {}
+};
+
+//////////////////////////////////////////////////////////////////////////
+
+template<typename BaselineType, typename ContextType>
+const FStructDeclaration& SaveStructDelta(FMemberBuilder& Out, const void* Struct, BaselineType Base, FBindId Id, const ContextType& Ctx);
+
+template<typename BaselineType, typename ContextType>
+FBuiltStruct* SaveStructDelta(const void* Struct, BaselineType Base, FBindId Id, const ContextType& Ctx);
+
+template<typename ContextType>
+FBuiltStruct* SaveStructDeltaIfDiff(const void* Struct, FValidBaseline Base, FBindId Id, const ContextType& Ctx);
+
+//////////////////////////////////////////////////////////////////////////
+
+template<typename ContextType>
+const FStructDeclaration& SaveSuperStructDelta(FMemberBuilder& Out, const void* Struct, FNoBaseline Base, FBindId SuperId, const ContextType& Ctx)
+{
+	return SaveStructDelta(Out, Struct, Base, SuperId, Ctx);
+}
+
+template<typename BaselineType, typename ContextType>
+const FStructDeclaration& SaveSuperStructDelta(FMemberBuilder& Out, const void* Struct, BaselineType Base, FBindId SuperId, const ContextType& Ctx)
+{
+	FValidBaseline SuperBase = static_cast<FValidBaseline>(Base.Super());
+	check(SuperBase.Get());
+	return SaveStructDelta(Out, Struct, SuperBase, SuperId, Ctx);
+}
+
+//////////////////////////////////////////////////////////////////////////
+
+template<typename BaselineType, typename ContextType>
+void SaveCustom(ICustomBinding* Custom, FMemberBuilder& Out, const void* Struct, BaselineType Base, FBindId Id, const ContextType& Ctx)
+{
+	if constexpr (BaselineType::bValid)
+	{
+		if (Custom->DiffCustom(Struct, Base.Get(), Ctx))
+		{
+			Custom->SaveCustom(Out, Struct, Base, Ctx);
+		}
+	}
+	else if (const void* Default = Ctx.GetDefault(Id))
+	{
+		if (Custom->DiffCustom(Struct, Default, Ctx))
+		{
+			Custom->SaveCustom(Out, Struct, FValidBaseline(Default), Ctx);
+		}
+	}
+	else
+	{
+		Custom->SaveCustom(Out, Struct, FNoBaseline{}, Ctx);
+	}
+}
+
+//////////////////////////////////////////////////////////////////////////
+
+template<typename ContextType>
+void SaveCustomIfDiff(ICustomBinding* Custom, FMemberBuilder& Out, const void* Struct, FValidBaseline Base, FBindId Id, const ContextType& Ctx)
+{
+	if (Custom->DiffCustom(Struct, Base.Get(), Ctx))
+	{
+		Custom->SaveCustom(Out, Struct, Base, Ctx);
+	}
+}
+
+//////////////////////////////////////////////////////////////////////////
+
+template<EMemberPresence Occupancy, typename BaselineType, typename ContextType>
+void SaveLeafMember(FMemberBuilder& Out, const void* Struct, BaselineType Base, const void* Default, FMemberId Name, const ContextType& Ctx, FLeafMemberBinding Member)
+{
+	if constexpr (BaselineType::bValid && Occupancy == EMemberPresence::AllowSparse)
+	{
+		if (DiffLeaf(At(Struct, Member.Offset), At(Default, Member.Offset), Member.Leaf))
+		{
+			Out.AddLeaf(Name, ToUnpackedLeafType(Member.Leaf), Member.Enum, SaveLeaf(At(Struct, Member.Offset), Member.Leaf));
+		}
+	}
+	else
+	{
+		Out.AddLeaf(Name, ToUnpackedLeafType(Member.Leaf), Member.Enum, SaveLeaf(At(Struct, Member.Offset), Member.Leaf));
+	}
+}
+
+//////////////////////////////////////////////////////////////////////////
+
+static bool DiffItem(const uint8* A, const uint8* B, const FSaveContext& Ctx, FRangeMemberBinding Member);
+
+template<EMemberPresence Occupancy, typename BaselineType, typename ContextType>
+void SaveRangeMember(FMemberBuilder& Out, const void* Struct, BaselineType Base, const void* Default, FMemberId Name, const ContextType& Ctx, FRangeMemberBinding Member)
+{
+	if constexpr (BaselineType::bValid && Occupancy == EMemberPresence::AllowSparse)
+	{
+		const uint8* Range = At(Struct, Member.Offset);
+		if (DiffItem(Range, At(Default, Member.Offset), static_cast<const FSaveContext&>(Ctx), Member))
+		{
+			Out.AddRange(Name, {CreateRangeSchema(Ctx.Scratch, Member), SaveRange(Range, Member, Ctx)});
+		}
+	}
+	else
+	{
+		Out.AddRange(Name, { CreateRangeSchema(Ctx.Scratch, Member), SaveRange(At(Struct, Member.Offset), Member, Ctx) });
+	}
+}
+
+//////////////////////////////////////////////////////////////////////////
+template<EMemberPresence Occupancy, typename ContextType>
+void SaveStructMember(FMemberBuilder& Out, const void* Struct, FSuperBaseline, const void*, FMemberId Name, const ContextType& Ctx, FStructMemberBinding Member)
+{
+	SaveStructMember<Occupancy>(Out, Struct, FNoBaseline{}, nullptr, Name, Ctx, Member);
+}
+
+template<EMemberPresence Occupancy, typename ContextType>
+void SaveStructMember(FMemberBuilder& Out, const void* Struct, FNoBaseline, const void*, FMemberId Name, const ContextType& Ctx, FStructMemberBinding Member)
+{
+	if (const void* Default = Ctx.GetDefault(Member.Id))
+	{
+		FValidBaseline MemberBase(Default);
+		if constexpr (Occupancy == EMemberPresence::RequireAll)
+		{
+			Out.AddStruct(Name, Member.Id, SaveStructDelta(At(Struct, Member.Offset), MemberBase, Member.Id, Ctx));
+		}
+		else
+		{
+			if (FBuiltStruct* BuiltStruct = SaveStructDeltaIfDiff(At(Struct, Member.Offset), MemberBase, Member.Id, Ctx))
+			{
+				Out.AddStruct(Name, Member.Id, BuiltStruct);
+			}
+		}
+	}
+	else
+	{
+		Out.AddStruct(Name, Member.Id, SaveStructDelta(At(Struct, Member.Offset), FNoBaseline{}, Member.Id, Ctx));
+	}
+}
+
+template<EMemberPresence Occupancy, typename ContextType>
+void SaveStructMember(FMemberBuilder& Out, const void* Struct, FValidBaseline Base, const void* Default, FMemberId Name, const ContextType& Ctx, FStructMemberBinding Member)
+{
+	FValidBaseline MemberBase(At(Default, Member.Offset));
+	if constexpr (Occupancy == EMemberPresence::RequireAll)
+	{
+		Out.AddStruct(Name, Member.Id, SaveStructDelta(At(Struct, Member.Offset), MemberBase, Member.Id, Ctx));
+	}
+	else
+	{
+		if (FBuiltStruct* BuiltStruct = SaveStructDeltaIfDiff(At(Struct, Member.Offset), MemberBase, Member.Id, Ctx))
+		{
+			Out.AddStruct(Name, Member.Id, BuiltStruct);
+		}
+	}
+}
+
+//////////////////////////////////////////////////////////////////////////
+
+template<EMemberPresence Occupancy, typename BaselineType, typename ContextType>
+void SaveSchemaBoundStructDelta(FMemberBuilder& Out, const void* Struct, BaselineType Base, const FSchemaBinding& Schema, const FStructDeclaration& Declaration, const ContextType& Ctx)
+{
+	FMemberVisitor It(Schema);
+	if (Declaration.Super)
+	{
+		FBindId SuperId = It.GrabSuper();
+		check(LowerCast(SuperId) == Declaration.Super);
+
+		const FStructDeclaration& SuperDecl = SaveSuperStructDelta(Out, Struct, Base, SuperId, Ctx);
+		Out.BuildSuperStruct(Ctx.Scratch, SuperDecl, Ctx.Schemas.GetDebug());
+	}
+
+	const void* Default = Base.Get();
+
+	for (FMemberId Name : Declaration.GetMemberOrder())
+	{
+		switch (It.PeekKind())
+		{
+		case EMemberKind::Leaf:		SaveLeafMember<Occupancy>(Out, Struct, Base, Default, Name, Ctx, It.GrabLeaf());	 break;
+		case EMemberKind::Range:	SaveRangeMember<Occupancy>(Out, Struct, Base, Default, Name, Ctx, It.GrabRange());	 break;
+		case EMemberKind::Struct:	SaveStructMember<Occupancy>(Out, Struct, Base, Default, Name, Ctx, It.GrabStruct()); break;
+		}
+	}
+	checkSlow(!It.HasMore());
+}
+
+template<typename BaselineType, typename ContextType>
+const FStructDeclaration& SaveStructDelta(FMemberBuilder& Out, const void* Struct, BaselineType Base, FBindId Id, const ContextType& Ctx)
+{
+	const FStructDeclaration* Declaration = nullptr;
+	if (ICustomBinding* Custom = Ctx.Customs.FindStructToSave(Id, /* out */ Declaration))
+	{
+		if (Declaration->Occupancy == EMemberPresence::RequireAll)
+		{
+			Custom->SaveCustom(Out, Struct, Base, Ctx);
+		}
+		else
+		{
+			SaveCustom(Custom, Out, Struct, Base, Id, Ctx);
+		}
+	}
+	else
+	{
+		const FSchemaBinding& Schema = Ctx.Schemas.GetStruct(Id, /* out */ Declaration);
+		if (Declaration->Occupancy == EMemberPresence::RequireAll)
+		{
+			SaveSchemaBoundStructDelta<EMemberPresence::RequireAll>(Out, Struct, Base, Schema, *Declaration, Ctx);
+		}
+		else
+		{
+			SaveSchemaBoundStructDelta<EMemberPresence::AllowSparse>(Out, Struct, Base, Schema, *Declaration, Ctx);
+		}
+	}
+	return *Declaration;
+}
+
+template<typename BaselineType>
+const FStructDeclaration& SaveStructDelta(FMemberBuilder& Out, const void* Struct, BaselineType Baseline, FBindId Id, const FSaveContext& Ctx)
+{
+	static_assert(!std::is_same_v<BaselineType, FBaseline>, "Expecting specialized BaselineType");
+	if (Ctx.Defaults)
+	{
+		return SaveStructDelta(Out, Struct, Baseline, Id, static_cast<const FValidDefaultsContext&>(Ctx));
+	}
+	else
+	{
+		return SaveStructDelta(Out, Struct, Baseline, Id, static_cast<const FNoDefaultsContext&>(Ctx));
+	}
+}
+
+const FStructDeclaration& SaveStructDelta(FMemberBuilder& Out, const void* Struct, FBaseline Base, FBindId Id, const FSaveContext& Ctx)
+{
+	if (Base.Get())
+	{
+		return SaveStructDelta(Out, Struct, FValidBaseline{ Base }, Id, Ctx);
+	}
+	else if (Base.Super().Get())
+	{
+		return SaveStructDelta(Out, Struct, FSuperBaseline{ Base }, Id, Ctx);
+	}
+	else
+	{
+		return SaveStructDelta(Out, Struct, FNoBaseline{}, Id, Ctx);
+	}
+}
+
+template<typename BaselineType, typename ContextType>
+FBuiltStruct* SaveStructDelta(const void* Struct, BaselineType Base, FBindId Id, const ContextType& Ctx)
+{
+	FMemberBuilder Out;
+	const FStructDeclaration& Declaration = SaveStructDelta(Out, Struct, Base, Id, Ctx);
+	return Out.BuildAndReset(Ctx.Scratch, Declaration, Ctx.Schemas.GetDebug());
+}
+
+template<typename ContextType>
+FBuiltStruct* SaveStructDeltaIfDiff(const void* Struct, FValidBaseline Base, FBindId Id, const ContextType& Ctx)
+{
+	FMemberBuilder Out;
+	const FStructDeclaration* Declaration;
+	if (ICustomBinding* Custom = Ctx.Customs.FindStructToSave(Id, /* out */ Declaration))
+	{
+		SaveCustomIfDiff(Custom, Out, Struct, Base, Id, Ctx);
+	}
+	else
+	{
+		const FSchemaBinding& Schema = Ctx.Schemas.GetStruct(Id, /* out */ Declaration);
+		if (Declaration->Occupancy == EMemberPresence::RequireAll)
+		{
+			const void* Default = Base.Get();
+			check(Default);
+			if (DiffStructs(Struct, Default, Id, Ctx))
+			{
+				SaveSchemaBoundStructDelta<EMemberPresence::RequireAll>(Out, Struct, Base, Schema, *Declaration, Ctx);
+			}
+		}
+		else
+		{
+			SaveSchemaBoundStructDelta<EMemberPresence::AllowSparse>(Out, Struct, Base, Schema, *Declaration, Ctx);
+		}
+	}
+	return Out.IsEmpty() ? nullptr : Out.BuildAndReset(Ctx.Scratch, *Declaration, Ctx.Schemas.GetDebug());
+}
+
+//////////////////////////////////////////////////////////////////////////
 
 template<class SaverType, typename InnerContextType>
 [[nodiscard]] inline FBuiltRange* SaveRangeItems(FSaveRangeContext& ReadCtx, const IItemRangeBinding& Binding, const FSaveContext& OuterCtx, InnerContextType InnerCtx)
@@ -226,20 +538,26 @@ inline const FStructDeclaration& GetDeclaration(const FSaveContext& Ctx, FBindId
 	return Ctx.Schemas.GetDeclaration(BindId);
 }
 
-[[nodiscard]] static FBuiltRange* SaveStructRange(const void* Range, const IItemRangeBinding& ItemBinding, const FSaveContext& Ctx, FBindId Id)
+[[nodiscard]] static FBuiltRange* SaveStructRange(const void* Range, const IItemRangeBinding& ItemBinding, const FNoDefaultsContext& Ctx, FBindId Id)
 {
-	if (Ctx.Defaults && GetDeclaration(Ctx, Id).Occupancy == EMemberPresence::AllowSparse)
-	{
-		FDefaultStruct Default = { Id, Ctx.Defaults->Get(Id) };
-		return SaveNonLeafRange<FInternalStructRangeDeltaSaver>(Range, ItemBinding, Ctx, Default);
-	}
-	else
-	{
-		return SaveNonLeafRange<FInternalStructRangeSaver>(Range, ItemBinding, Ctx, Id);
-	}
+	return SaveNonLeafRange<FInternalStructRangeSaver>(Range, ItemBinding, Ctx, Id);
 }
 
-[[nodiscard]] FBuiltRange* SaveRange(const void* Range, FRangeMemberBinding Member, const FSaveContext& Ctx)
+[[nodiscard]] static FBuiltRange* SaveStructRange(const void* Range, const IItemRangeBinding& ItemBinding, const FValidDefaultsContext& Ctx, FBindId Id)
+{
+	if (GetDeclaration(Ctx, Id).Occupancy == EMemberPresence::AllowSparse)
+	{
+		if (const void* Struct = Ctx.Defaults->Find(Id))
+		{
+			FDefaultStruct Default = { Id, Struct };
+			return SaveNonLeafRange<FInternalStructRangeDeltaSaver>(Range, ItemBinding, Ctx, Default);
+		}
+	}
+	return SaveNonLeafRange<FInternalStructRangeSaver>(Range, ItemBinding, Ctx, Id);
+}
+
+template<typename ContextType>
+[[nodiscard]] FBuiltRange* SaveRange(const void* Range, FRangeMemberBinding Member, const ContextType& Ctx)
 {
 	FRangeBinding Binding = Member.RangeBindings[0];
 	FMemberBindType InnerType = Member.InnerTypes[0];
@@ -275,7 +593,7 @@ inline const FStructDeclaration& GetDeclaration(const FSaveContext& Ctx, FBindId
 
 [[nodiscard]] static FBuiltStruct* SaveRangeItem(const uint8* Struct, FDefaultStruct Default, const FSaveContext& Ctx)
 {
-	return SaveStructDelta(Struct, Default.Struct, Default.Id, Ctx);
+	return SaveStructDelta(Struct, FValidBaseline(Default.Struct), Default.Id, static_cast<const FValidDefaultsContext&>(Ctx));
 }
 
 [[nodiscard]] static FMemberType* CreateInnerRangeTypes(FScratchAllocator& Scratch, uint32 NumInnerTypes, const FMemberBindType* InnerTypes)
@@ -297,67 +615,6 @@ inline const FStructDeclaration& GetDeclaration(const FSaveContext& Ctx, FBindId
 {
 	FMemberType* InnerRangeTypes = CreateInnerRangeTypes(Scratch, Member.NumRanges, Member.InnerTypes);
 	return { FMemberType(Member.RangeBindings[0].GetSizeType()), ToMemberType(Member.InnerTypes[0]), Member.NumRanges, Member.InnermostId, InnerRangeTypes };
-}
-
-void SaveMember(FMemberBuilder& Out, const void* Struct, FMemberId Name, const FSaveContext& Ctx, FLeafMemberBinding Member)
-{
-	FUnpackedLeafType Type = ToUnpackedLeafType(Member.Leaf);
-	Out.AddLeaf(Name, Type, Member.Enum, SaveLeaf(At(Struct, Member.Offset), Member.Leaf));
-}
-
-void SaveMember(FMemberBuilder& Out, const void* Struct, FMemberId Name, const FSaveContext& Ctx, FRangeMemberBinding Member)
-{
-	Out.AddRange(Name, { CreateRangeSchema(Ctx.Scratch, Member), SaveRange(At(Struct, Member.Offset), Member, Ctx) });
-}
-
-void SaveMember(FMemberBuilder& Out, const void* Struct, FMemberId Name, const FSaveContext& Ctx, FStructMemberBinding Member)
-{
-	Out.AddStruct(Name, Member.Id, SaveStruct(At(Struct, Member.Offset), Member.Id, Ctx));
-}
-
-inline void SaveNamedMembers(FMemberBuilder& Out, const void* Struct, FMemberVisitor It, TConstArrayView<FMemberId> Names, const FSaveContext& Ctx)
-{
-	for (FMemberId Name : Names)
-	{
-		switch (It.PeekKind())
-		{
-			case EMemberKind::Leaf:		SaveMember(Out, Struct, Name, Ctx, It.GrabLeaf());		break;
-			case EMemberKind::Range:	SaveMember(Out, Struct, Name, Ctx, It.GrabRange());		break;
-			case EMemberKind::Struct:	SaveMember(Out, Struct, Name, Ctx, It.GrabStruct());	break;
-		}
-	}
-	checkSlow(!It.HasMore());
-}
-
-static const FStructDeclaration& SaveStruct(FMemberBuilder& Out, const void* Struct, FBindId Id, const FSaveContext& Ctx)
-{
-	const FStructDeclaration* Declaration = nullptr;
-	if (ICustomBinding* Custom = Ctx.Customs.FindStructToSave(Id, /* out */ Declaration))
-	{
-		Custom->SaveCustom(Out, Struct, nullptr, Ctx);
-	}
-	else
-	{
-		const FSchemaBinding& Schema = Ctx.Schemas.GetStruct(Id, /* out */ Declaration);
-
-		FMemberVisitor It(Schema);
-		if (Declaration->Super)
-		{
-			const FStructDeclaration& SuperDecl = SaveStruct(Out, Struct, It.GrabSuper(), Ctx);
-			Out.BuildSuperStruct(Ctx.Scratch, SuperDecl, Ctx.Schemas.GetDebug());
-			checkSlow(SuperDecl.Id == ToOptionalStruct(Declaration->Super));
-		}
-
-		SaveNamedMembers(Out, Struct, It, Declaration->GetMemberOrder(), Ctx);
-	}
-	return *Declaration;
-}
-
-FBuiltStruct* SaveStruct(const void* Struct, FBindId Id, const FSaveContext& Ctx)
-{
-	FMemberBuilder Out;
-	const FStructDeclaration& Declaration = SaveStruct(Out, Struct, Id, Ctx);
-	return Out.BuildAndReset(Ctx.Scratch, Declaration, Ctx.Schemas.GetDebug());
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
@@ -409,88 +666,42 @@ static bool DiffItem(const uint8* A, const uint8* B, const FSaveContext& Ctx, FB
 	return bOut;
 }
 
-////////////////////////////////////////////////////////////////////////////////////////////////
+//////////////////////////////////////////////////////////////////////////
+// Public API
 
-static void SaveMemberDelta(FMemberBuilder& Out, const void* Struct, const void* Default, FMemberId Name, const FSaveContext& Ctx, FLeafMemberBinding Member)
+void SaveMember(FMemberBuilder& Out, const void* Struct, FMemberId Name, const FSaveContext& Ctx, FLeafMemberBinding Member)
 {
-	if (DiffLeaf(At(Struct, Member.Offset), At(Default, Member.Offset), Member.Leaf))
-	{
-		SaveMember(Out, Struct, Name, Ctx, Member);
-	}
+	FUnpackedLeafType Type = ToUnpackedLeafType(Member.Leaf);
+	Out.AddLeaf(Name, Type, Member.Enum, SaveLeaf(At(Struct, Member.Offset), Member.Leaf));
 }
 
-static void SaveMemberDelta(FMemberBuilder& Out, const void* Struct, const void* Default, FMemberId Name, const FSaveContext& Ctx, FRangeMemberBinding Member)
+void SaveMember(FMemberBuilder& Out, const void* Struct, FMemberId Name, const FSaveContext& Ctx, FRangeMemberBinding Member)
 {
-	const uint8* Range = At(Struct, Member.Offset);
-	if (DiffItem(Range, At(Default, Member.Offset), Ctx, Member))
-	{
-		Out.AddRange(Name, { CreateRangeSchema(Ctx.Scratch, Member), SaveRange(Range, Member, Ctx) });
-	}
+	Out.AddRange(Name, { CreateRangeSchema(Ctx.Scratch, Member), SaveRange(At(Struct, Member.Offset), Member, Ctx) });
 }
 
-static void SaveMemberDelta(FMemberBuilder& Out, const void* Struct, const void* Default, FMemberId Name, const FSaveContext& Ctx, FStructMemberBinding Member)
+void SaveMember(FMemberBuilder& Out, const void* Struct, FMemberId Name, const FSaveContext& Ctx, FStructMemberBinding Member)
 {
-	if (FBuiltStruct* Delta = SaveStructDeltaIfDiff(At(Struct, Member.Offset), At(Default, Member.Offset), Member.Id, Ctx))
+	if (Ctx.Defaults)
 	{
-		Out.AddStruct(Name, Member.Id, Delta);
-	}
-}
-
-const FStructDeclaration& SaveStructDelta(FMemberBuilder& Out, const void* Struct, FBaseline Base, FBindId Id, const FSaveContext& Ctx);
-
-static void SaveSchemaBoundStructDelta(FMemberBuilder& Out, const void* Struct, FBaseline Base, const FSchemaBinding& Schema, const FStructDeclaration& Declaration, const FSaveContext& Ctx)
-{
-	FMemberVisitor It(Schema);
-	if (Declaration.Super)
-	{
-		FBindId SuperId = It.GrabSuper();
-		// A schema bound struct may have a custom bound super struct
-		check(LowerCast(SuperId) == Declaration.Super);
-		const FStructDeclaration& SuperDecl = SaveStructDelta(Out, Struct, Base.Super(), SuperId, Ctx);
-		Out.BuildSuperStruct(Ctx.Scratch, SuperDecl, Ctx.Schemas.GetDebug());
-	}
-
-	const void* Default = Base.Get();
-	if (Declaration.Occupancy == EMemberPresence::AllowSparse && Default)
-	{
-		for (FMemberId Name : Declaration.GetMemberOrder())
-		{
-			switch (It.PeekKind())
-			{
-				case EMemberKind::Leaf:		SaveMemberDelta(Out, Struct, Default, Name, Ctx, It.GrabLeaf());	break;
-				case EMemberKind::Range:	SaveMemberDelta(Out, Struct, Default, Name, Ctx, It.GrabRange());	break;
-				case EMemberKind::Struct:	SaveMemberDelta(Out, Struct, Default, Name, Ctx, It.GrabStruct());	break;
-			}
-		}
-		checkSlow(!It.HasMore());
+		SaveStructMember<EMemberPresence::RequireAll>(Out, Struct, FNoBaseline{}, nullptr, Name, static_cast<const FValidDefaultsContext&>(Ctx), Member);
 	}
 	else
 	{
-		SaveNamedMembers(Out, Struct, It, Declaration.GetMemberOrder(), Ctx);
+		SaveStructMember<EMemberPresence::RequireAll>(Out, Struct, FNoBaseline{}, nullptr, Name, static_cast<const FNoDefaultsContext&>(Ctx), Member);
 	}
 }
 
-const FStructDeclaration& SaveStructDelta(FMemberBuilder& Out, const void* Struct, FBaseline Base, FBindId Id, const FSaveContext& Ctx)
+FBuiltRange* SaveRange(const void* Range, FRangeMemberBinding Member, const FSaveContext& Ctx)
 {
-	const FStructDeclaration* Declaration = nullptr;
-	if (ICustomBinding* Custom = Ctx.Customs.FindStructToSave(Id, /* out */ Declaration))
+	if (Ctx.Defaults)
 	{
-		const void* Default = Base.Get();
-		if (!Default || Custom->DiffCustom(Struct, Default, Ctx))
-		{
-			Custom->SaveCustom(Out, Struct, Base, Ctx);
-			// Could type-check saved custom struct against declaration here,
-			// or add a type-checking BuildAndReset overload and call that.
-			// It's not important to type-check generate bindings.
-		}
+		return SaveRange(Range, Member, static_cast<const FValidDefaultsContext&>(Ctx));
 	}
 	else
 	{
-		const FSchemaBinding& Schema = Ctx.Schemas.GetStruct(Id, /* out */ Declaration);
-		SaveSchemaBoundStructDelta(Out, Struct, Base, Schema, *Declaration, Ctx);
+		return SaveRange(Range, Member, static_cast<const FNoDefaultsContext&>(Ctx));
 	}
-	
-	return *Declaration;
 }
 
 FBuiltStruct* SaveStructDelta(const void* Struct, FBaseline Base, FBindId Id, const FSaveContext& Ctx)
@@ -502,32 +713,46 @@ FBuiltStruct* SaveStructDelta(const void* Struct, FBaseline Base, FBindId Id, co
 
 FBuiltStruct* SaveStructDeltaIfDiff(const void* Struct, FBaseline Base, FBindId Id, const FSaveContext& Ctx)
 {
-	FMemberBuilder Out;
-	const void* Default = Base.Get();
-	const FStructDeclaration* Declaration;
-	if (ICustomBinding* Custom = Ctx.Customs.FindStructToSave(Id, /* out */ Declaration))
+	if (Base.Get())
 	{
-		if (!Default || Custom->DiffCustom(Struct, Default, Ctx))
+		if (Ctx.Defaults)
 		{
-			Custom->SaveCustom(Out, Struct, Base, Ctx);
+			return SaveStructDeltaIfDiff(Struct, FValidBaseline(Base), Id, static_cast<const FValidDefaultsContext&>(Ctx));
 		}
+		else
+		{
+			return SaveStructDeltaIfDiff(Struct, FValidBaseline(Base), Id, static_cast<const FNoDefaultsContext&>(Ctx));
+		}
+	}
+	else if (Ctx.Defaults)
+	{
+		if (const void* Default = Ctx.Defaults->Find(Id))
+		{
+			return SaveStructDeltaIfDiff(Struct, FValidBaseline(Default), Id, static_cast<const FValidDefaultsContext&>(Ctx));
+		}
+		else
+		{
+			return SaveStructDelta(Struct, FNoBaseline{}, Id, static_cast<const FValidDefaultsContext&>(Ctx));
+		}
+	}
+	return nullptr;
+}
+
+FBuiltStruct* SaveStruct(const void* Struct, FBindId Id, const FSaveContext& Ctx)
+{
+	if (Ctx.Defaults)
+	{
+		return SaveStructDelta(Struct, FNoBaseline{}, Id, static_cast<const FValidDefaultsContext&>(Ctx));
 	}
 	else
 	{
-		const FSchemaBinding& Schema = Ctx.Schemas.GetStruct(Id, /* out */ Declaration);
-		if (!Default || Declaration->Occupancy == EMemberPresence::AllowSparse || DiffStructs(Struct, Default, Id, Ctx))
-		{
-			SaveSchemaBoundStructDelta(Out, Struct, Base, Schema, *Declaration, Ctx);
-		}
+		return SaveStructDelta(Struct, FNoBaseline{}, Id, static_cast<const FNoDefaultsContext&>(Ctx));
 	}
-	
-	return Out.IsEmpty() ? nullptr : Out.BuildAndReset(Ctx.Scratch, *Declaration, Ctx.Schemas.GetDebug());
 }
 
 void SaveSuper(FMemberBuilder& Out, const void* Super, FBindId SuperId, const FSaveContext& Ctx)
 {
-	const FStructDeclaration& Declaration = SaveStruct(Out, Super, SuperId, Ctx);
-	Out.BuildSuperStruct(Ctx.Scratch, Declaration, Ctx.Schemas.GetDebug());
+	SaveSuperDelta(Out, Super, FBaseline(nullptr), SuperId, Ctx);
 }
 
 void SaveSuperDelta(FMemberBuilder& Out, const void* Super, FBaseline SuperBase, FBindId SuperId, const FSaveContext& Ctx)

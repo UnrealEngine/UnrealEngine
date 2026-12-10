@@ -1,4 +1,5 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Module/AnimNextModuleFactory.h"
 
@@ -38,7 +39,8 @@ UObject* UUAFSystemFactory::FactoryCreateNew(UClass* Class, UObject* InParent, F
 	NewModule->EditorData = EditorData;
 	EditorData->Initialize(/*bRecompileVM*/false);
 
-	UAnimNextEventGraphEntry* GraphEntry = EditorData->AddEventGraph(UUAFSystem_EditorData::DefaultEventGraphName, FRigUnit_AnimNextInitializeEvent::StaticStruct());
+	// Not transacted: a transaction left behind by asset creation lets Ctrl+Z remove the default graph from under its entry
+	UAnimNextEventGraphEntry* GraphEntry = EditorData->AddEventGraph(UUAFSystem_EditorData::DefaultEventGraphName, FRigUnit_AnimNextInitializeEvent::StaticStruct(), /*bSetupUndoRedo=*/false, /*bPrintPythonCommand=*/false);
 
 	URigVMController* Controller = EditorData->GetController(GraphEntry->Graph);
 	Controller->AddUnitNode(FRigUnit_AnimNextPrePhysicsEvent::StaticStruct(), FRigVMStruct::ExecuteName, FVector2D(0.0f, 200.0f), FString(), false);

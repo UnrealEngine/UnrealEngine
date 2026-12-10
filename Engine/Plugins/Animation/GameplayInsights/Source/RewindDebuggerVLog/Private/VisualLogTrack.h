@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 #pragma once
 
+#include "Containers/ObservableArray.h"
 #include "IRewindDebuggerTrackCreator.h"
 #include "RewindDebuggerTrack.h"
 #include "SEventTimelineView.h"
@@ -61,7 +63,8 @@ private:
 	FSlateIcon Icon;
 	FText TrackName;
 	TSharedPtr<SListView<TSharedPtr<FLogEntryItem>>> ListView;
-	TArray<TSharedPtr<FLogEntryItem>> LogEntries;
+	TSharedRef<UE::Slate::Containers::TObservableArray<TSharedPtr<FLogEntryItem>>> LogEntries = 
+		MakeShared<UE::Slate::Containers::TObservableArray<TSharedPtr<FLogEntryItem>>>();
 
 	double PreviousScrubTime = 0.0f;
 	

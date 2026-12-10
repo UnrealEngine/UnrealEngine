@@ -84,14 +84,34 @@ void CFG::ComputeStructuredOrder(Function* func, BasicBlock* root,
              spv::Capability::Shader) &&
          "This only works on structured control flow");
 
-  // Compute structured successors and do DFS.
-  ComputeStructuredSuccessors(func);
+// UE Change Begin: improve LoopUnroller performance
+  // Compute structured successors and do DFS. For an unscoped traversal (no
+  // |end|) the DFS visits every block, so precompute the whole function in one
+  // sweep. For a scoped traversal (e.g. a single loop) only the blocks between
+  // |root| and |end| are visited, so compute their successors on demand and
+  // memoize them in |block2structured_succs_|, avoiding a full-function pass.
   auto ignore_block = [](cbb_ptr) {};
   auto terminal = [end](cbb_ptr bb) { return bb == end; };
 
-  auto get_structured_successors = [this](const BasicBlock* b) {
-    return &(block2structured_succs_[b]);
-  };
+  std::function<const std::vector<BasicBlock*>*(const BasicBlock*)>
+      get_structured_successors;
+  if (end == nullptr) {
+    ComputeStructuredSuccessors(func);
+    get_structured_successors = [this](const BasicBlock* b) {
+      return &block2structured_succs_[b];
+    };
+  } else {
+    block2structured_succs_.clear();
+    get_structured_successors = [this](const BasicBlock* b) {
+      auto it = block2structured_succs_.find(b);
+      if (it == block2structured_succs_.end()) {
+        it = block2structured_succs_.emplace(b, ComputeStructuredSuccessors(b))
+                 .first;
+      }
+      return &it->second;
+    };
+  }
+// UE Change End: improve LoopUnroller performance
 
   // TODO(greg-lunarg): Get rid of const_cast by making moving const
   // out of the cfa.h prototypes and into the invoking code.
@@ -164,6 +184,29 @@ void CFG::ComputeStructuredSuccessors(Function* func) {
     });
   }
 }
+
+// UE Change Begin: improve LoopUnroller performance
+std::vector<BasicBlock*> CFG::ComputeStructuredSuccessors(const BasicBlock* bb) {
+  std::vector<BasicBlock*> succs;
+
+  // If header, make merge block first successor and continue block second
+  // successor if there is one.
+  uint32_t mbid = bb->MergeBlockIdIfAny();
+  if (mbid != 0) {
+    succs.push_back(block(mbid));
+    uint32_t cbid = bb->ContinueBlockIdIfAny();
+    if (cbid != 0) {
+      succs.push_back(block(cbid));
+    }
+  }
+
+  // Add true successors.
+  bb->ForEachSuccessorLabel(
+      [&succs, this](const uint32_t sbid) { succs.push_back(block(sbid)); });
+
+  return succs;
+}
+// UE Change End: improve LoopUnroller performance
 
 void CFG::ComputePostOrderTraversal(BasicBlock* bb,
                                     std::vector<BasicBlock*>* order,
@@ -254,12 +297,13 @@ BasicBlock* CFG::SplitLoopHeader(BasicBlock* bb) {
   }
 
   // Adjust the OpPhi instructions as needed.
-  bb->ForEachPhiInst([latch_block, bb, new_header, context](Instruction* phi) {
+  bool ok = bb->WhileEachPhiInst([latch_block, bb, new_header,
+                                  context](Instruction* phi) -> bool {
     std::vector<uint32_t> preheader_phi_ops;
     std::vector<Operand> header_phi_ops;
 
-    // Identify where the original inputs to original OpPhi belong: header or
-    // preheader.
+    // Identify where the original inputs to original OpPhi belong: header
+    // or preheader.
     for (uint32_t i = 0; i < phi->NumInOperands(); i += 2) {
       uint32_t def_id = phi->GetSingleWordInOperand(i);
       uint32_t branch_id = phi->GetSingleWordInOperand(i + 1);
@@ -272,21 +316,24 @@ BasicBlock* CFG::SplitLoopHeader(BasicBlock* bb) {
       }
     }
 
-    // Create a phi instruction if and only if the preheader_phi_ops has more
-    // than one pair.
+    // Create a phi instruction if and only if the preheader_phi_ops has
+    // more than one pair.
     if (preheader_phi_ops.size() > 2) {
       InstructionBuilder builder(
           context, &*bb->begin(),
           IRContext::kAnalysisDefUse | IRContext::kAnalysisInstrToBlockMapping);
 
       Instruction* new_phi = builder.AddPhi(phi->type_id(), preheader_phi_ops);
+      if (!new_phi) {
+        return false;
+      }
 
       // Add the OpPhi to the header bb.
       header_phi_ops.push_back({SPV_OPERAND_TYPE_ID, {new_phi->result_id()}});
       header_phi_ops.push_back({SPV_OPERAND_TYPE_ID, {bb->id()}});
     } else {
-      // An OpPhi with a single entry is just a copy.  In this case use the same
-      // instruction in the new header.
+      // An OpPhi with a single entry is just a copy.  In this case use the
+      // same instruction in the new header.
       header_phi_ops.push_back({SPV_OPERAND_TYPE_ID, {preheader_phi_ops[0]}});
       header_phi_ops.push_back({SPV_OPERAND_TYPE_ID, {bb->id()}});
     }
@@ -297,7 +344,12 @@ BasicBlock* CFG::SplitLoopHeader(BasicBlock* bb) {
     new_header->begin()->InsertBefore(std::move(phi_owner));
     context->set_instr_block(phi, new_header);
     context->AnalyzeUses(phi);
+    return true;
   });
+
+  if (!ok) {
+    return nullptr;
+  }
 
   // Add a branch to the new header.
   InstructionBuilder branch_builder(

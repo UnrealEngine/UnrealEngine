@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 #pragma once
 
 #include "CoreMinimal.h"
@@ -141,6 +142,10 @@ public:
 	LAYOUT_FIELD_INITIALIZED(bool, bPreshader2, false);
 	LAYOUT_FIELD_INITIALIZED(bool, bPreFixup, false);
 	LAYOUT_FIELD_INITIALIZED(uint16, Preshader2TemporarySize, 0);		// Number of extra temporary float4s required for Preshader2 evaluation
+
+	/** When true, FillUniformBuffer will round-trip half precision PreshaderBuffer floats through FFloat16 to emulate FP16 precision. */
+	LAYOUT_FIELD_INITIALIZED(bool, bQuantizePreshaderToHalf, false);
+
 	LAYOUT_FIELD(TMemoryImageArray<FScriptName>, Names);
 	LAYOUT_FIELD(TMemoryImageArray<uint8>, Data);
 };

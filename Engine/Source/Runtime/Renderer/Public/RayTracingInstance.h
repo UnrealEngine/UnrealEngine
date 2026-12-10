@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -54,16 +55,8 @@ struct FRayTracingInstance
 		}
 	}
 
-	/** Whether local bounds scale and center translation should be applied to the instance transform. */
-	bool bApplyLocalBoundsTransform = false;
-
-	/** Whether the instance is thin geometry (e.g., Hair strands)*/
-	bool bThinGeometry = false;
-
-	/** Mark InstanceMaskAndFlags dirty to be automatically updated in the renderer module (dirty by default).
-	* If caching is used, clean the dirty state by setting it to false so no duplicate update will be performed in the renderer module.
-	*/
-	bool bInstanceMaskAndFlagsDirty = true;
+	/** Whether the instance is hair strands. */
+	bool bIsHairStrands = false;
 
 	/** 
 	* Transforms count. When NumTransforms == 1 we create a single instance. 
@@ -121,16 +114,6 @@ struct FRayTracingInstance
 			return InstanceTransformsView;
 		}
 	}
-
-	//disable deprecation warnings for default constructors
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	FRayTracingInstance() = default;
-	FRayTracingInstance(const FRayTracingInstance&) = default;
-	FRayTracingInstance& operator=(const FRayTracingInstance&) = default;
-	FRayTracingInstance(FRayTracingInstance&&) = default;
-	FRayTracingInstance& operator=(FRayTracingInstance&&) = default;
-	~FRayTracingInstance() = default;
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 };
 
 struct FStaticRayTracingInstancesLOD

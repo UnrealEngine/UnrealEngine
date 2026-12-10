@@ -1,7 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Param/ParamType.h"
 
+#include "Engine/UserDefinedEnum.h"
+#include "StructUtils/UserDefinedStruct.h"
 #include "Misc/StringBuilder.h"
 #include "UObject/Class.h"
 #include "Templates/SubclassOf.h"
@@ -37,18 +40,19 @@ FRigVMTemplateArgumentType FAnimNextParamType::ToRigVMTemplateArgument() const
 		case EValueType::Text:
 			return FRigVMTemplateArgumentType(RigVMTypeUtils::FTextType);
 		case EValueType::Enum:
-			if(const UEnum* Enum = Cast<UEnum>(ValueTypeObject.Get()))
+			if(const UEnum* Enum = Cast<UEnum>(GetValueTypeObject()))
 			{
 				return FRigVMTemplateArgumentType(const_cast<UEnum*>(Enum));
 			}
+			break;
 		case EValueType::Struct:
-			if(const UScriptStruct* Struct = Cast<UScriptStruct>(ValueTypeObject.Get()))
+			if(const UScriptStruct* Struct = Cast<UScriptStruct>(GetValueTypeObject()))
 			{
 				return FRigVMTemplateArgumentType(const_cast<UScriptStruct*>(Struct));
 			}
 			break;
 		case EValueType::Object:
-			if(const UClass* Class = Cast<UClass>(ValueTypeObject.Get()))
+			if(const UClass* Class = Cast<UClass>(GetValueTypeObject()))
 			{
 				return FRigVMTemplateArgumentType(const_cast<UClass*>(Class));
 			}
@@ -56,7 +60,7 @@ FRigVMTemplateArgumentType FAnimNextParamType::ToRigVMTemplateArgument() const
 		case EValueType::SoftObject:
 			return FRigVMTemplateArgumentType();
 		case EValueType::Class:
-			if(const UClass* Class = Cast<UClass>(ValueTypeObject.Get()))
+			if(const UClass* Class = Cast<UClass>(GetValueTypeObject()))
 			{
 				return FRigVMTemplateArgumentType(const_cast<UClass*>(Class), RigVMTypeUtils::EClassArgType::AsClass);
 			}
@@ -291,12 +295,12 @@ bool FAnimNextParamType::IsValidObject() const
 		return false;
 	case EValueType::Enum:
 		{
-			const UObject* ResolvedObject = ValueTypeObject.Get();
+			const UObject* ResolvedObject = GetValueTypeObject();
 			return ResolvedObject && ResolvedObject->IsA(UEnum::StaticClass());
 		}
 	case EValueType::Struct:
 		{
-			const UObject* ResolvedObject = ValueTypeObject.Get();
+			const UObject* ResolvedObject = GetValueTypeObject();
 			return ResolvedObject && ResolvedObject->IsA(UScriptStruct::StaticClass());
 		}
 	case EValueType::Object:
@@ -304,7 +308,7 @@ bool FAnimNextParamType::IsValidObject() const
 	case EValueType::Class:
 	case EValueType::SoftClass:
 		{
-			const UObject* ResolvedObject = ValueTypeObject.Get();
+			const UObject* ResolvedObject = GetValueTypeObject();
 			return ResolvedObject && ResolvedObject->IsA(UClass::StaticClass());
 		}
 	case EValueType::UInt32:
@@ -357,13 +361,13 @@ size_t FAnimNextParamType::GetValueTypeSize() const
 		// TODO: seems to be no way to find the size of a UEnum?
 		return sizeof(uint8);
 	case EValueType::Struct:
-		if(const UScriptStruct* ScriptStruct = Cast<UScriptStruct>(ValueTypeObject.Get()))
+		if(const UScriptStruct* ScriptStruct = Cast<UScriptStruct>(GetValueTypeObject()))
 		{
 			return ScriptStruct->GetStructureSize();
 		}
 		else
 		{
-			checkf(false, TEXT("Error: FParameterType::GetValueTypeSize: Unknown Struct Type"));
+			UE_LOGF(LogAnimation, Warning, "FAnimNextParamType::GetValueTypeSize: unresolved struct type object");
 			return 0;
 		}
 	case EValueType::Object:
@@ -430,13 +434,13 @@ size_t FAnimNextParamType::GetValueTypeAlignment() const
 		// TODO: seems to be no way to find the alignment of a UEnum?
 		return alignof(uint8);
 	case EValueType::Struct:
-		if(const UScriptStruct* ScriptStruct = Cast<UScriptStruct>(ValueTypeObject.Get()))
+		if(const UScriptStruct* ScriptStruct = Cast<UScriptStruct>(GetValueTypeObject()))
 		{
 			return ScriptStruct->GetMinAlignment();
 		}
 		else
 		{
-			checkf(false, TEXT("Error: FParameterType::GetValueTypeAlignment: Unknown Struct Type"));
+			UE_LOGF(LogAnimation, Warning, "FAnimNextParamType::GetValueTypeAlignment: unresolved struct type object");
 			return 0;
 		}
 	case EValueType::Object:
@@ -496,7 +500,7 @@ void FAnimNextParamType::ToString(FStringBuilderBase& InStringBuilder) const
 			InStringBuilder.Append(TEXT("FText"));
 			break;
 		case EValueType::Enum:
-			if(const UEnum* Enum = Cast<UEnum>(ValueTypeObject.Get()))
+			if(const UEnum* Enum = Cast<UEnum>(GetValueTypeObject()))
 			{
 				InStringBuilder.Append(TEXT("E"));
 				InStringBuilder.Append(Enum->GetName());
@@ -507,7 +511,7 @@ void FAnimNextParamType::ToString(FStringBuilderBase& InStringBuilder) const
 			}
 			break;
 		case EValueType::Struct:
-			if(const UScriptStruct* Struct = Cast<UScriptStruct>(ValueTypeObject.Get()))
+			if(const UScriptStruct* Struct = Cast<UScriptStruct>(GetValueTypeObject()))
 			{
 				InStringBuilder.Append(TEXT("F"));
 				InStringBuilder.Append(Struct->GetName());
@@ -518,7 +522,7 @@ void FAnimNextParamType::ToString(FStringBuilderBase& InStringBuilder) const
 			}
 			break;
 		case EValueType::Object:
-			if(const UClass* Class = Cast<UClass>(ValueTypeObject.Get()))
+			if(const UClass* Class = Cast<UClass>(GetValueTypeObject()))
 			{
 				InStringBuilder.Append(TEXT("TObjectPtr<U"));
 				InStringBuilder.Append(Class->GetName());
@@ -530,7 +534,7 @@ void FAnimNextParamType::ToString(FStringBuilderBase& InStringBuilder) const
 			}
 			break;
 		case EValueType::SoftObject:
-			if(const UClass* Class = Cast<UClass>(ValueTypeObject.Get()))
+			if(const UClass* Class = Cast<UClass>(GetValueTypeObject()))
 			{
 				InStringBuilder.Append(TEXT("TSoftObjectPtr<U"));
 				InStringBuilder.Append(Class->GetName());
@@ -542,7 +546,7 @@ void FAnimNextParamType::ToString(FStringBuilderBase& InStringBuilder) const
 			}
 			break;
 		case EValueType::Class:
-			if(const UClass* Class = Cast<UClass>(ValueTypeObject.Get()))
+			if(const UClass* Class = Cast<UClass>(GetValueTypeObject()))
 			{
 				InStringBuilder.Append(TEXT("TSubClassOf<U"));
 				InStringBuilder.Append(Class->GetName());
@@ -554,7 +558,7 @@ void FAnimNextParamType::ToString(FStringBuilderBase& InStringBuilder) const
 			}
 			break;
 		case EValueType::SoftClass:
-			if(const UClass* Class = Cast<UClass>(ValueTypeObject.Get()))
+			if(const UClass* Class = Cast<UClass>(GetValueTypeObject()))
 			{
 				InStringBuilder.Append(TEXT("TSoftClassPtr<U"));
 				InStringBuilder.Append(Class->GetName());
@@ -716,6 +720,32 @@ bool FAnimNextParamType::IsObjectType() const
 {
 	switch (ValueType)
 	{
+	case EValueType::Object:
+	case EValueType::SoftObject:
+	case EValueType::Class:
+	case EValueType::SoftClass:
+		return true;
+	default:
+		return false;
+	}
+}
+
+bool FAnimNextParamType::IsUserDefinedStruct() const
+{
+	return ValueType == EValueType::Struct && Cast<UUserDefinedStruct>(GetValueTypeObject()) != nullptr;
+}
+
+bool FAnimNextParamType::IsUserDefinedEnum() const
+{
+	return ValueType == EValueType::Enum && Cast<UUserDefinedEnum>(GetValueTypeObject()) != nullptr;
+}
+
+bool FAnimNextParamType::RequiresTypeObject() const
+{
+	switch(ValueType)
+	{
+	case EValueType::Enum:
+	case EValueType::Struct:
 	case EValueType::Object:
 	case EValueType::SoftObject:
 	case EValueType::Class:

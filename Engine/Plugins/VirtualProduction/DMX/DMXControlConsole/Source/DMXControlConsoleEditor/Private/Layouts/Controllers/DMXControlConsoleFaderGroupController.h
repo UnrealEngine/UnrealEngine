@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -58,7 +59,7 @@ public:
 	void DeleteElementController(UDMXControlConsoleElementController* ElementController);
 
 	/** Sorts the array of Element Controllers by the starting address of their Elements */
-	void SortElementControllersByStartingAddress() const;
+	void SortElementControllersByStartingAddress();
 
 	/** Gets the array of Element Controllers for this Fader Group Controller */
 	TArray<UDMXControlConsoleElementController*> GetElementControllers() const { return ElementControllers; }

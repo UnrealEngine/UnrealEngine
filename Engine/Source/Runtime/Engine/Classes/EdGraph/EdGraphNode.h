@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -907,22 +908,25 @@ public:
 	// This function gets menu items that can be created using this node given the specified context
 	virtual void GetMenuEntries(struct FGraphContextMenuBuilder& ContextMenuBuilder) const {}
 
-	// create a name validator for this node
+	// Create a name validator for this node
 	virtual TSharedPtr<class INameValidatorInterface> MakeNameValidator() const { return NULL; }
 
-	// called when this node is being renamed after a successful name validation
+	// Called when this node is being renamed after a successful name validation
 	virtual void OnRenameNode(const FString& NewName) {}
 
-	// called to replace this nodes comment text
+	// Called to replace this nodes comment text
 	ENGINE_API virtual void OnUpdateCommentText( const FString& NewComment );
 
-	// returns true if this node supports comment bubbles
+	// Returns true if this node supports comment bubbles
 	virtual bool SupportsCommentBubble() const { return true; }
 
-	// called when the node's comment bubble is toggled
+	// Called when the node's comment bubble is toggled
 	virtual void OnCommentBubbleToggled( bool bInCommentBubbleVisible ) {}
 
-	// called when a pin is removed
+	// Called when the node's advanced view is toggled
+	ENGINE_API virtual void OnAdvancedViewToggled(bool bInAdvancedViewVisible);
+
+	// Called when a pin is removed
 	virtual void OnPinRemoved( UEdGraphPin* InRemovedPin ) {}
 
 	/** 

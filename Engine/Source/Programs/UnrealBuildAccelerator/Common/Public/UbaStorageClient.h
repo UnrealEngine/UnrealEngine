@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -10,6 +11,7 @@ namespace uba
 	class NetworkClient;
 
 	using StartProxyCallback = bool(void* userData, u16 port, const Guid& storageServerUid);
+	using StopProxyCallback = void(void* userData);
 	using GetProxyBackendCallback = NetworkBackend&(void* userData, const tchar* proxyHost);
 
 	struct StorageClientCreateInfo : StorageCreateInfo
@@ -30,10 +32,13 @@ namespace uba
 		bool resendCas = false; // Will try to send created file everytime even if the cas has been seen before
 		
 		u32 proxyConnectionCount = 4;
+		u32 fetchSegmentsBatchCount = 0; // 0 = auto (two segment fetch batches per connection), 1 = no batching, >1 = fixed segments per batch
 		GetProxyBackendCallback* getProxyBackendCallback = nullptr;
 		void* getProxyBackendUserData = nullptr;
 		StartProxyCallback* startProxyCallback = nullptr;
 		void* startProxyUserData = nullptr;
+		StopProxyCallback* stopProxyCallback = nullptr; // Called when client fails to talk to its own in-process proxy server
+		void* stopProxyUserData = nullptr;
 	};
 
 
@@ -46,7 +51,7 @@ namespace uba
 		bool Start();
 
 		bool IsUsingProxy();
-		void StopProxy();
+		virtual void StopProxy() override;
 
 		using DirVector = Vector<TString>;
 		bool PopulateCasFromDirs(const DirVector& directories, u32 workerCount, const Function<bool()>& shouldExit = {});
@@ -96,9 +101,12 @@ namespace uba
 		void* m_getProxyBackendUserData = nullptr;
 		StartProxyCallback* m_startProxyCallback = nullptr;
 		void* m_startProxyUserData = nullptr;
+		StopProxyCallback* m_stopProxyCallback = nullptr;
+		void* m_stopProxyUserData = nullptr;
 		u32 m_proxyConnectionCount;
 		u16 m_proxyPort = 0;
 		TString m_proxyAddress;
+		u32 m_fetchSegmentsBatchCount;
 	};
 
 }

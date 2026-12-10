@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 #pragma once
 
+#include "AssetRegistry/AssetData.h"
 #include "CoreMinimal.h"
 #include "UObject/Object.h"
 #include "ChooserPropertyAccess.h"
@@ -15,12 +17,22 @@ USTRUCT()
 struct FProxyStructOutput
 {
 	GENERATED_BODY()
-	
-	UPROPERTY(EditAnywhere, Category = "Data")
-	FChooserStructPropertyBinding Binding;
-	
+
+	// Pre-parameter binding: a raw property access chain, which can only ever name a blueprint property. Converted into OutputBinding on load.
+	UPROPERTY()
+	FChooserStructPropertyBinding Binding_DEPRECATED;
+
+	// Where Value is written. Held as a chooser parameter so that every registered FChooserParameterStructBase implementation is available here
+	UPROPERTY(EditAnywhere, NoClear, Meta = (ExcludeBaseStruct, BaseStruct = "/Script/Chooser.ChooserParameterStructBase"), Category = "Data")
+	FInstancedStruct OutputBinding;
+
 	UPROPERTY(EditAnywhere, NoClear, Category = "Data")
 	FInstancedStruct Value;
+
+#if WITH_EDITORONLY_DATA
+	// Moves a pre-parameter Binding into OutputBinding. Returns true if it converted anything.
+	UE_API bool ConvertDeprecatedBinding();
+#endif
 };
 
 USTRUCT()
@@ -44,12 +56,30 @@ struct FProxyEntry
 	UPROPERTY(EditAnywhere, NoClear, Category = "Data")
 	TArray<FProxyStructOutput> OutputStructData;
 
+	UPROPERTY(EditAnywhere, Category = "Data")
+	FString Comment;
+
 	UE_API const FGuid GetGuid() const;
 };
 
 #if WITH_EDITORONLY_DATA
 inline uint32 GetTypeHash(const FProxyEntry& Entry) { return GetTypeHash(Entry.GetGuid()); }
 #endif
+
+USTRUCT()
+struct FProxyTableGroup
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	FGuid GroupId;
+
+	UPROPERTY()
+	FString GroupName;
+
+	UPROPERTY()
+	TArray<FGuid> RowGuids;
+};
 
 DECLARE_MULTICAST_DELEGATE(FProxyTableChanged);
 
@@ -87,7 +117,7 @@ public:
 
 	UE_API FObjectChooserBase::EIteratorStatus FindProxyObjectMulti(const FGuid& Key, FChooserEvaluationContext &Context, FObjectChooserBase::FObjectChooserIteratorCallback Callback) const;
 	UE_API UObject* FindProxyObject(const FGuid& Key, FChooserEvaluationContext& Context) const;
-	void FindProxyObject(const FGuid& Key, FChooserEvaluationContext& Context, TSoftObjectPtr<UObject>& Result) const;
+	UE_API void FindProxyObject(const FGuid& Key, FChooserEvaluationContext& Context, TSoftObjectPtr<UObject>& Result) const;
 	FObjectChooserBase::EIteratorStatus FindProxyObjectMulti(const FGuid& Key, FChooserEvaluationContext& Context,
 	                                                         FObjectChooserBase::FObjectChooserSoftObjectIteratorCallback Callback) const;
 	UE_API FObjectChooserBase::EIteratorStatus IterateProxyObjects(const FGuid& Key, FChooserEvaluationContext& Context, FObjectChooserBase::FObjectChooserIteratorCallback Callback) const;
@@ -103,6 +133,17 @@ public:
 	
 	UPROPERTY(EditAnywhere, Category = "Inheritance")
 	TArray<TObjectPtr<UProxyTable>> InheritEntriesFrom;
+
+	UFUNCTION()
+	UE_API bool ResultAssetFilter(const FAssetData& AssetData);
+	
+	// Editor-only asset browser filters. The base struct lives in ProxyTableEditor (editor module),
+	// which is always loaded when this property is accessed.
+	UPROPERTY(EditAnywhere, Category = "Asset Browser Settings", Meta = (BaseStruct = "/Script/ProxyTableEditor.AssetBrowserFilterBase", ExcludeBaseStruct))
+	TArray<FInstancedStruct> AssetBrowserFilters;
+
+	UPROPERTY()
+	TArray<FProxyTableGroup> Groups;
 
 	UE_API virtual void PostTransacted(const FTransactionObjectEvent& TransactionEvent) override;
 private:

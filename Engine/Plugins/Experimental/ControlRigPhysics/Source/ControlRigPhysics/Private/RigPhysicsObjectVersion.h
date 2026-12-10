@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -18,6 +19,8 @@ struct FRigPhysicsObjectVersion
 		EvaluationIntervalReset,      // bResetFromEvaluationInterval + EvaluationIntervalThresholdForReset
 		BodyDampingScaleByInverseMass,// bScaleDampingByInverseMass added to FRigPhysicsDynamics
 		WorldCollisionExpiryFramesRemoved, // FRigPhysicsSolverSettings::WorldCollisionExpiryFrames removed
+		MotionScalingAndPerAxisClamps,     // VerticalMotionScale -> per-axis scale + space; per-axis FVector clamps; ExternalVelocitySpace
+		AngularClampsInDegrees,            // MaxAngularVelocity/Acceleration in FRigPhysicsSimulationSpaceMotion stored in deg/s, deg/s/s
 
 		// -----<new versions can be added above this line>-----
 		VersionPlusOne,

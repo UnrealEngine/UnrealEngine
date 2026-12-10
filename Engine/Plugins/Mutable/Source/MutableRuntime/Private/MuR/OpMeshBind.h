@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -924,17 +925,17 @@ namespace UE::Mutable::Private
 		FMemory::Memcpy(
 				UniqueVertexMapBuffer.GetBufferData(0), 
 				UniqueVertexMap.GetData(), 
-				UniqueVertexMapBuffer.GetDataSize());
+				UniqueVertexMapBuffer.GetBufferDataSize(0));
 
 		FMemory::Memcpy(
 				MeshLaplacianOffsetsBuffer.GetBufferData(0), 
 				VertexRingsOffsets.GetData(), 
-				MeshLaplacianOffsetsBuffer.GetDataSize());
+				MeshLaplacianOffsetsBuffer.GetBufferDataSize(0));
 
 		FMemory::Memcpy(
 				MeshLaplacianDataBuffer.GetBufferData(0), 
 				VertexRingsData.GetData(), 
-				MeshLaplacianDataBuffer.GetDataSize());
+				MeshLaplacianDataBuffer.GetBufferDataSize(0));
 
 		InOutMesh.AdditionalBuffers.Emplace(EMeshBufferType::UniqueVertexMap, MoveTemp(UniqueVertexMapBuffer));
 		InOutMesh.AdditionalBuffers.Emplace(EMeshBufferType::MeshLaplacianOffsets, MoveTemp(MeshLaplacianOffsetsBuffer));
@@ -1057,7 +1058,7 @@ namespace UE::Mutable::Private
 		// Early out if nothing will be modified and the vertices discarded. return null in this
 		// case indicating nothing has modified so the Base Mesh can be reused.
 		const bool bSkeletonModification = Result->GetSkeleton() && bReshapeSkeleton;
-		const bool bPhysicsModification = (Result->GetPhysicsBody() || Result->AdditionalPhysicsBodies.Num()) && bReshapePhysics;
+		const bool bPhysicsModification = Result->GetPhysicsBody() && bReshapePhysics;
 
 		if (!bReshapeVertices && !bSkeletonModification && !bPhysicsModification)
 		{
@@ -1125,25 +1126,12 @@ namespace UE::Mutable::Private
 		}
 
 		const FPhysicsBody* ResultPhysicsBody = Result->PhysicsBody.Get();
-		if (bReshapePhysics && Result->GetSkeleton() && (ResultPhysicsBody || Result->AdditionalPhysicsBodies.Num()))
+		if (bReshapePhysics && Result->GetSkeleton() && ResultPhysicsBody)
 		{
 			MUTABLE_CPUPROFILER_SCOPE(BindPhysicsBody);
 
-			// Gather bodies respecting order, first main physics body then additional bodies.
-			// Null entries are need to be able to maintain that order.  
-			TArray<const FPhysicsBody*> PhysicsBodiesToBind;
-			{
-				PhysicsBodiesToBind.Reserve(Result->AdditionalPhysicsBodies.Num() + 1);
-
-				PhysicsBodiesToBind.Add(ResultPhysicsBody);
-				for (const TManagedPtr<const FPhysicsBody>& Body : Result->AdditionalPhysicsBodies)
-				{
-					PhysicsBodiesToBind.Add(Body.Get());
-				}
-			}
-
-			TTuple<TArray<FReshapePointBindingData>, TArray<int32>, TArray<int32>> PhysicsBindingData = 
-					BindPhysicsBodies(PhysicsBodiesToBind, ShapeMeshTree, *Result, *Result->GetSkeleton(), PhysicsToDeform, bReshapePhysicsVolumesInvertSelection);
+			TTuple<TArray<FReshapePointBindingData>, TArray<int32>, TArray<int32>> PhysicsBindingData =
+					BindPhysicsBodies({ResultPhysicsBody}, ShapeMeshTree, *Result, *Result->GetSkeleton(), PhysicsToDeform, bReshapePhysicsVolumesInvertSelection);
 
 			const TArray<FReshapePointBindingData>& PhysicsBindDataArray = PhysicsBindingData.Get<0>();
 			const TArray<int32>& DeformedBodyIndices = PhysicsBindingData.Get<1>();

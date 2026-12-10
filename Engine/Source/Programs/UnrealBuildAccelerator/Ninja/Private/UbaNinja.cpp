@@ -1,5 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
+#include "UbaOrphanReaperPosix.h"
 #include "UbaNinjaParser.h"
 #include "UbaCacheClient.h"
 #include "UbaCacheServer.h"
@@ -73,7 +75,8 @@ namespace uba
 		logger.Info(TC("   -f <file>                   Specify input build file (default: build.ninja)"));
 		logger.Info(TC("   -targets=<target1,target2>  Build specific targets (comma separated)"));
 		logger.Info(TC("   -clean                      Delete all output files without building"));
-		logger.Info(TC("   -dry-run                    Parse and enqueue but don't execute processes"));
+		logger.Info(TC("   -dry-run, -n                Show needed work without executing processes"));
+		logger.Info(TC("   -d explain                  Explain why outputs are out of date"));
 		logger.Info(TC("   -rebuild                    Clean all outputs before building"));
 		logger.Info(TC("   -no-up-to-date              Skip the up-to-date check (enqueue every needed edge)"));
 		logger.Info(TC("   -v                          Verbose: print the fully-expanded command for each edge"));
@@ -131,7 +134,7 @@ namespace uba
 		#endif
 
 		#if !PLATFORM_WINDOWS
-		SetupOrphanReaper();
+		SetupOrphanReaper(true);
 		#endif
 
 		FilteredLogWriter logWriter(g_consoleLogWriter, LogEntryType_Info);
@@ -145,7 +148,8 @@ namespace uba
 		TString depsDumpFile;
 		TString timingsDumpFile;
 		bool rebuild = false;
-		bool checkUpToDate = false; // TEMPORARY: up-to-date check disabled
+		bool checkUpToDate = true;
+		bool explain = false;
 		bool verbose = false;
 		bool noShowIncludes = true;
 		bool toolCommands = false;
@@ -201,9 +205,15 @@ namespace uba
 			{
 				cleanOnly = true;
 			}
-			else if (TStrcmp(argStr, TC("-dry-run")) == 0)
+			else if (TStrcmp(argStr, TC("-dry-run")) == 0 || TStrcmp(argStr, TC("-n")) == 0)
 			{
 				dryRun = true;
+			}
+			else if (TStrcmp(argStr, TC("-d")) == 0)
+			{
+				if (i + 1 >= argc || TStrcmp(argv[++i], TC("explain")) != 0)
+					return PrintHelp(TC("-d requires 'explain'"));
+				explain = true;
 			}
 			else if (TStrcmp(argStr, TC("-rebuild")) == 0)
 			{
@@ -344,8 +354,16 @@ namespace uba
 				ninjaDir.EnsureEndsWithSlash();
 		}
 
+		// Ninja paths are rooted at cwd/-C even when -f names a nested manifest.
+		// Both the log reader and writer must use that same base.
+		StringBuffer<> buildWorkingDir;
+		if (!buildDir.empty())
+			buildWorkingDir.Append(buildDir);
+		else if (!GetCurrentDirectoryW(buildWorkingDir))
+			return logger.Error(TC("Failed to get current directory"));
+		buildWorkingDir.EnsureEndsWithSlash();
+
 		NinjaDepsLog depsLog;
-		depsLog.Init(StringView(ninjaDir.data, ninjaDir.count), GetTime());
 
 		StringBuffer<128> traceName(TCV("UbaNinja_"));
 		Guid guid;
@@ -427,7 +445,6 @@ namespace uba
 
 			if (ctx && ctx->depsLog && ctx->logger && ctx->workManager && handle.GetExitCode() == 0)
 			{
-				ctx->depsLog->RegisterOutputs(handle);
 				ctx->pendingRecords->fetch_add(1, std::memory_order_acq_rel);
 				ctx->workManager->AddWork([
 					logger     = ctx->logger,
@@ -442,6 +459,11 @@ namespace uba
 					depsLog->RecordResult(*logger, handle,
 						primaryOut.empty() ? nullptr : primaryOut.c_str(),
 						restat, cmdHash);
+					if (depsLog->HasErrors())
+					{
+						g_shouldExit = true;
+						g_processStateChanged.Set();
+					}
 					pending->fetch_sub(1, std::memory_order_acq_rel);
 				}, 1, TC("DepsRec"));
 			}
@@ -456,20 +478,6 @@ namespace uba
 				u32 taskId = 1234567;
 				trace.TaskBegin(taskId, TCV("Parse"), {}, ColorWork);
 				auto fail = [&](bool dummy = false) { parserSuccess = false; g_processStateChanged.Set(); return 0u; };
-
-				// Anchor for relative paths inside the ninja file: cwd-at-invocation
-				// (or `-C dir`), NOT the directory of the ninja file itself
-				// (Android: `-f out/combined.ninja` from android root).
-				StringBuffer<> buildWorkingDir;
-				if (!buildDir.empty())
-				{
-					buildWorkingDir.Append(buildDir);
-				}
-				else if (!GetCurrentDirectoryW(buildWorkingDir))
-				{
-					return fail(logger.Error(TC("Failed to get current directory")));
-				}
-				buildWorkingDir.EnsureEndsWithSlash();
 
 				MemoryBlock ninjaMemory(TC("NinjaParser"));
 				ninjaMemory.Init(2ull * 1024 * 1024 * 1024);
@@ -486,6 +494,7 @@ namespace uba
 						StringView(ninjaDir.data, ninjaDir.count),
 						StringView(buildWorkingDir.data, buildWorkingDir.count)))
 					{
+						depsLog.Init(buildWorkingDir, ninjaDir, buildStartTime);
 						logIndexLoaded.store(true, std::memory_order_release);
 					}
 					trace.TaskEnd(depsTaskId, true);
@@ -517,6 +526,8 @@ namespace uba
 				logIndexLoadThread.Wait();
 				u64 logIndexWaitTime = GetTime() - logIndexWaitStart;
 				bool logIndexLoadedFinal = logIndexLoaded.load(std::memory_order_acquire);
+				if (!logIndexLoadedFinal)
+					return fail();
 				logger.Detail(TC("LogIdxLoad: %s wait after parse (loaded=%u)"),
 					TimeToText(logIndexWaitTime).str, u32(logIndexLoadedFinal ? 1 : 0));
 
@@ -525,7 +536,8 @@ namespace uba
 				context.rebuild = rebuild;
 				context.cleanOnly = cleanOnly;
 				context.noShowIncludes = noShowIncludes;
-				context.checkUpToDate = checkUpToDate;
+				context.checkUpToDate = checkUpToDate && !toolCommands;
+				context.explain = explain;
 				context.verbose = verbose;
 				context.dryRun = dryRun;
 				context.yamlFile = yamlFile.empty() ? nullptr : yamlFile.c_str();
@@ -537,7 +549,6 @@ namespace uba
 				context.depsDumpFile = depsDumpFile.empty() ? nullptr : depsDumpFile.c_str();
 				context.maxEdges = maxEdges;
 				context.skipEdges = skipEdges;
-				context.depsLog = &depsLog;
 
 				u64 enqueueOnlyStart = GetTime();
 				if (!EnqueueCommands(context))
@@ -828,7 +839,7 @@ namespace uba
 		Atomic<u32> failedProcessCount = 0;
 		Atomic<bool> stopOnErrorTriggered = false;
 
-		scheduler.SetProcessFinishedCallback([&](const ProcessHandle& handle)
+		scheduler.SetProcessFinishedCallback([&](u32, const ProcessHandle& handle)
 			{
 				auto g = MakeGuard([](){ g_processStateChanged.Set(); });
 
@@ -904,7 +915,7 @@ namespace uba
 				logger.Info(TC(""));
 				logger.Info(TC("Dry-run mode: Would build %u processes"), queued);
 			}
-			return true;
+			return parserSuccess && !g_shouldExit;
 		}
 
 		u32 lastFinished = 0;
@@ -954,8 +965,9 @@ namespace uba
 
 		UBA_ASSERT(pendingRecords.load(std::memory_order_acquire) == 0);
 
-		if (!dryRun && !cleanOnly)
-			depsLog.Save(logger, StringView(ninjaDir.data, ninjaDir.count));
+		bool logSaved = true;
+		if (!dryRun && !cleanOnly && parserSuccess)
+			logSaved = depsLog.Save(logger, StringView(ninjaDir.data, ninjaDir.count));
 
 		if (!timingsDumpFile.empty() && !timingEntries.empty())
 		{
@@ -1007,11 +1019,11 @@ namespace uba
 				logger.Error(TC("Failed to create timings dump: %s"), timingsDumpFile.c_str());
 		}
 
-		u32 failed = failedProcessCount;
+		u32 failed = failedProcessCount + (parserSuccess ? 0u : 1u) + (logSaved ? 0u : 1u);
 		logger.Info(TC(""));
 		if (g_ctrlBreakPressed)
 			logger.Info(TC("Build cancelled! (Total processed: %u)"), finished);
-		else if (failed == 0)
+		else if (failed == 0 && !g_shouldExit)
 			logger.Info(TC("Build successful! (Total processed: %u in %s)"), finished, TimeToText(GetTime() - startTime, true).str);
 		else
 			logger.Info(TC("Build failed! (%u failed)"), failed);
@@ -1020,7 +1032,7 @@ namespace uba
 		cacheServer.RunMaintenance(false, true, []() { return false; });
 #endif
 
-		return failed == 0;
+		return failed == 0 && !g_shouldExit;
 	}
 }
 

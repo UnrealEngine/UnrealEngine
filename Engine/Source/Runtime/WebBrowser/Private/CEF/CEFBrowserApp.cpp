@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "CEF/CEFBrowserApp.h"
 #include "HAL/IConsoleManager.h"
@@ -80,6 +81,8 @@ void FCEFBrowserApp::OnBeforeCommandLineProcessing(const CefString& ProcessType,
 	CommandLine->AppendSwitch("disable-extensions");
 	CommandLine->AppendSwitch("disable-gpu-shader-disk-cache");
 	CommandLine->AppendSwitch("disable-sync");
+
+	CommandLine->AppendSwitch("disable-stack-profiler"); // Disable Chromium's stack sampler which is pointless for CEF, and causes random crashes during stack unwinding
 
 #if PLATFORM_MAC
 	CommandLine->AppendSwitch("use-mock-keychain"); // Disable the toolchain prompt on macOS.

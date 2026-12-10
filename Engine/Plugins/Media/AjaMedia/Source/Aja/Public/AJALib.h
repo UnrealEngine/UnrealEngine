@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -116,6 +117,12 @@ namespace AJA
 			bool bSupportPixelFormat8bitARGB;
 			bool bSupportPixelFormat10bitRGB;
 			bool bSupportPixelFormat10bitYCBCR;
+
+			/** One bit per zero-based SDI port that can carry native 10-bit RGB 4:4:4 over 3G (RGB frame buffer and dual-link widget). Independent of bSupportPixelFormat10bitRGB. */
+			uint32_t RGB444InputPortMask;
+			uint32_t RGB444OutputPortMask;
+			/** Whether the device can send RGB 4:4:4 as 3G Level A (Level B dual-link needs no conversion). */
+			bool bCanDoRGB444LevelA;
 
 			uint32_t NumberOfLtcInput;
 			uint32_t NumberOfLtcOutput;
@@ -475,6 +482,7 @@ namespace AJA
 				uint32_t bAutoDetectFormat : 1; // Whether to autodetect format on input.
 				uint32_t bDirectlyWriteAudio : 1; // Experimental mode to set audio from the audio thread directly.
 				uint32_t bStopOnTimeout : 1; // Stop input/output whenever we timeout while waiting for a vertical interrupt from the card.
+				uint32_t bRGB444Signal : 1; // The SDI signal is 10-bit RGB 4:4:4 through the dual-link widget. Requires PF_10BIT_RGB; PF_10BIT_RGB alone also means a YUV signal with key.
 			};
 			uint32_t Options;
 		};
@@ -597,4 +605,10 @@ namespace AJA
 	private:
 		Private::AutoDetectChannel* AutoChannel;
 	};
+
+	/** Whether a video format can carry 10-bit RGB 4:4:4 on the transport, before any device capability is checked. */
+	AJACORE_API bool IsRGB444VideoFormatSupported(FAJAVideoFormat InVideoFormat, ETransportType InTransportType);
+
+	/** Converts a format auto-detected on the first connector to the format of the whole transport. False when a YUV dual-link input detects a signal that isn't SMPTE 372. */
+	AJACORE_API bool ConvertDetectedFormatForTransport(ETransportType InTransportType, bool bIsRGB444Signal, FAJAVideoFormat& InOutVideoFormat);
 }

@@ -1,8 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "MuCOE/Nodes/CONodeSkeletalMeshTransformWithBone.h"
 
 #include "MuCOE/EdGraphSchema_CustomizableObject.h"
+#include "MuCO/CustomizableObjectCustomVersion.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(CONodeSkeletalMeshTransformWithBone)
 
@@ -17,7 +19,7 @@ FText UCONodeSkeletalMeshTransformWithBone::GetNodeTitle(ENodeTitleType::Type Ti
 
 FText UCONodeSkeletalMeshTransformWithBone::GetTooltipText() const
 {
-	return LOCTEXT("Transform_SkeletalMesh_In_Bone_Hierarchy_Modifier_Tooltip", "Applies a transform to the vertices of a Skeletal Mesh that are skinned to the target bone or its child bones");
+	return LOCTEXT("Transform_SkeletalMesh_In_Bone_Hierarchy_Modifier_Tooltip", "Applies a transform to the vertices of a Skeletal Mesh that are skinned to the target bone or its child bones, and optionally to the pose of those bones");
 }
 
 
@@ -38,5 +40,15 @@ void UCONodeSkeletalMeshTransformWithBone::AllocateDefaultPins(UCustomizableObje
 	Super::AllocateDefaultPins(RemapPins);
 }
 
+
+void UCONodeSkeletalMeshTransformWithBone::BackwardsCompatibleFixup(int32 CustomizableObjectCustomVersion)
+{
+	Super::BackwardsCompatibleFixup(CustomizableObjectCustomVersion);
+
+	if (CustomizableObjectCustomVersion == FCustomizableObjectCustomVersion::SkeletalMeshTransformWithBoneTransformsPose)
+	{
+		bTransformBonePose = false;
+	}
+}
 
 #undef LOCTEXT_NAMESPACE

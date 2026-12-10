@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 #include "ActiveSound.h"
 
 #include "Audio/AudioDebug.h"
@@ -145,7 +146,9 @@ FActiveSound::FActiveSound()
 	, bEnableSubmixSendRoutingOverride(false)
 	, bIsFirstAttenuationUpdate(true)
 	, bStartedWithinNonBinauralRadius(false)
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	, bModulationRoutingUpdated(false)
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	, bIsAttenuationSettingsOverridden(false)
 	, UserIndex(0)
 	, FadeOut(EFadeOut::None)
@@ -195,7 +198,9 @@ FActiveSound::FActiveSound()
 	OcclusionCheckInterval = AudioSettings->DefaultOcclusionCheckInterval.GetValue();
 }
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 FActiveSound::FActiveSound(const FActiveSound&) = default;
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 FActiveSound::~FActiveSound()
 {
@@ -629,7 +634,13 @@ void FActiveSound::ResetNewBusSends()
 void FActiveSound::SetNewModulationRouting(const FSoundModulationDefaultRoutingSettings& NewRouting)
 {
 	ModulationRouting = NewRouting;
-	bModulationRoutingUpdated = true;
+	for (const TPair<UPTRINT, FWaveInstance*>& Pair : WaveInstances)
+	{
+		if (FWaveInstance* WaveInstance = Pair.Value)
+		{
+			WaveInstance->SetHasModulationRoutingUpdate(true);
+		}
+	}
 }
 
 void FActiveSound::AddModulationRouting(const TSet<TObjectPtr<USoundModulatorBase>>& NewModulators, EModulationDestination Destination)
@@ -659,8 +670,14 @@ void FActiveSound::AddModulationRouting(const TSet<TObjectPtr<USoundModulatorBas
 			return;
 		}
 	}
-	
-	bModulationRoutingUpdated = true;
+
+	for (const TPair<UPTRINT, FWaveInstance*>& Pair : WaveInstances)
+	{
+		if (FWaveInstance* WaveInstance = Pair.Value)
+		{
+			WaveInstance->SetHasModulationRoutingUpdate(true);
+		}
+	}
 }
 
 void FActiveSound::RemoveModulationRouting(const TSet<TObjectPtr<USoundModulatorBase>>& NewModulators, EModulationDestination Destination)
@@ -687,7 +704,13 @@ void FActiveSound::RemoveModulationRouting(const TSet<TObjectPtr<USoundModulator
 		}
 	}
 
-	bModulationRoutingUpdated = true;
+	for (const TPair<UPTRINT, FWaveInstance*>& Pair : WaveInstances)
+	{
+		if (FWaveInstance* WaveInstance = Pair.Value)
+		{
+			WaveInstance->SetHasModulationRoutingUpdate(true);
+		}
+	}
 }
 
 TArray<TSet<TObjectPtr<USoundModulatorBase>>> FActiveSound::GetEffectiveVolumeModulators() const
@@ -1058,6 +1081,12 @@ void FActiveSound::CacheClosestListener() const
 
 void FActiveSound::UpdateWaveInstances(TArray<FWaveInstance*> &InWaveInstances, const float DeltaTime)
 {
+	const float VelocityDeltaTime = DeltaTime;
+	UpdateWaveInstances(InWaveInstances, DeltaTime, VelocityDeltaTime);
+}
+
+void FActiveSound::UpdateWaveInstances(TArray<FWaveInstance*> &InWaveInstances, const float DeltaTime, const float VelocityDeltaTime)
+{
 	// Reset whether or not the active sound is playing audio.
 	bIsPlayingAudio = false;
 
@@ -1166,9 +1195,9 @@ void FActiveSound::UpdateWaveInstances(TArray<FWaveInstance*> &InWaveInstances, 
 	}
 
 	// for velocity-based effects like doppler
-	if (DeltaTime > 0.f)
+	if (VelocityDeltaTime > 0.f)
 	{
-		ParseParams.Velocity = (ParseParams.Transform.GetTranslation() - LastLocation) / DeltaTime;
+		ParseParams.Velocity = (ParseParams.Transform.GetTranslation() - LastLocation) / VelocityDeltaTime;
 		LastLocation = ParseParams.Transform.GetTranslation();
 	}
 
@@ -1667,7 +1696,7 @@ void FActiveSound::CheckOcclusion(const FVector ListenerLocation, const FVector 
 		CurrentOcclusionVolumeAttenuation.Set(1.0f, InterpolationTime);
 	}
 
-	const float DeltaTime = FApp::GetDeltaTime();
+	const float DeltaTime = AudioDevice && AudioDevice->IsDeviceDeltaRenderedTime() ? AudioDevice->GetDeviceDeltaTime() : FApp::GetDeltaTime();
 	CurrentOcclusionFilterFrequency.Update(DeltaTime);
 	CurrentOcclusionVolumeAttenuation.Update(DeltaTime);
 }
@@ -1947,7 +1976,7 @@ void FActiveSound::UpdateFocusData(float DeltaTime, const FAttenuationListenerDa
 {
 	FAttenuationFocusData* FocusDataToUpdate = OutFocusData ? OutFocusData : &FocusData;
 
-	AudioDevice->GetAzimuth(ListenerData, FocusDataToUpdate->Azimuth, FocusDataToUpdate->AbsoluteAzimuth);
+	AudioDevice->GetListenerRelativeAngles(ListenerData, FocusDataToUpdate->Azimuth, FocusDataToUpdate->AbsoluteAzimuth);
 
 	FocusDataToUpdate->DistanceScale = 1.0f;
 	FocusDataToUpdate->PriorityScale = 1.0f;

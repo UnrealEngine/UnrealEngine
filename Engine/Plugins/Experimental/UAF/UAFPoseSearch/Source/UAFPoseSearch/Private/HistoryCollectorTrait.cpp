@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "HistoryCollectorTrait.h"
 #include "Animation/AnimNodeBase.h"
@@ -107,32 +108,17 @@ void FAnimNextHistoryCollectorPreEvaluateTask::Execute(UE::UAF::FEvaluationVM& V
 	using namespace UE::UAF;
 	using namespace UE::PoseSearch;
 
-	if (VM.GetActiveNamedSet())
+	if (EnumHasAnyFlags(VM.GetFlags(), EEvaluationFlags::Bones))
 	{
 		FPoseHistoryEvaluationHelper PoseHistoryEvalHelper;
 		PoseHistoryEvalHelper.PoseHistoryPtr = InstanceData->PoseHistoryPtr;
 		VM.PushValue(POSEHISTORY_STACK_NAME, MakeUnique<FPoseHistoryEvaluationHelper>(PoseHistoryEvalHelper));
-	}
-	else
-	{
-		if (EnumHasAnyFlags(VM.GetFlags(), EEvaluationFlags::Bones))
-		{
-			FPoseHistoryEvaluationHelper PoseHistoryEvalHelper;
-			PoseHistoryEvalHelper.PoseHistoryPtr = InstanceData->PoseHistoryPtr;
-			VM.PushValue(POSEHISTORY_STACK_NAME, MakeUnique<FPoseHistoryEvaluationHelper>(PoseHistoryEvalHelper));
-		}
 	}
 }
 
 void FAnimNextHistoryCollectorTask::Execute(UE::UAF::FEvaluationVM& VM) const
 {
 	using namespace UE::UAF;
-
-	if (VM.GetActiveNamedSet())
-	{
-		// TODO: Implement with new attribute runtime
-		return;
-	}
 
 	if (EnumHasAnyFlags(VM.GetFlags(), EEvaluationFlags::Bones))
 	{
@@ -144,6 +130,13 @@ void FAnimNextHistoryCollectorTask::Execute(UE::UAF::FEvaluationVM& VM) const
 			FMemMark Mark(FMemStack::Get());
 
 			const FLODPoseStack& Pose = (*Keyframe)->Pose;
+
+			const USkeleton* Skeleton = Pose.RefPose ? Pose.RefPose->Skeleton.Get() : nullptr;
+			if (Skeleton == nullptr)
+			{
+				return;
+			}
+
 			TArray<FBoneIndexType> BoneIndicesWithParents;
 
 			if (PoseCount != PoseHistory->GetMaxNumPoses() || SamplingInterval != PoseHistory->GetSamplingInterval())
@@ -154,9 +147,6 @@ void FAnimNextHistoryCollectorTask::Execute(UE::UAF::FEvaluationVM& VM) const
 
 			if (bCacheBones)
 			{
-				const USkeleton* Skeleton = Pose.RefPose->Skeleton.Get();
-				check(Skeleton);
-
 				BoneIndicesWithParents.Add(UE::PoseSearch::RootBoneIndexType);
 
 				for (const FBoneReference& CollectedBone : CollectedBones)

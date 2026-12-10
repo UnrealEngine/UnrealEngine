@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "GameplayProvider.h"
 
@@ -9,6 +10,8 @@
 #include "Styling/SlateIconFinder.h"
 
 FName FGameplayProvider::ProviderName("GameplayProvider");
+// UE59: from //UE6/Main 59008051, which also moves every reader to it; 5.9 keeps FGameplayProvider::ProviderName for them
+const FName IGameplayProvider::ProviderName("GameplayProvider");
 
 #define LOCTEXT_NAMESPACE "GameplayProvider"
 
@@ -410,8 +413,8 @@ const FClassInfo& FGameplayProvider::GetClassInfo(uint64 InClassId) const
 		return *ClassInfo;
 	}
 
-	static FText UnknownText(LOCTEXT("Unknown", "Unknown"));
-	static FClassInfo DefaultClassInfo = { 0, 0, *UnknownText.ToString(), *UnknownText.ToString() };
+	static const TCHAR* UnknownText = TEXT("Unknown");
+	static FClassInfo DefaultClassInfo = { 0, 0, UnknownText, UnknownText, UnknownText };
 	return DefaultClassInfo;
 }
 
@@ -426,7 +429,7 @@ const FClassInfo& FGameplayProvider::GetClassInfoFromObject(const uint64 InObjec
 	}
 
 	static FText UnknownText(LOCTEXT("Unknown", "Unknown"));
-	static FClassInfo DefaultClassInfo = { 0, 0, *UnknownText.ToString(), *UnknownText.ToString() };
+	static FClassInfo DefaultClassInfo = { 0, 0, *UnknownText.ToString(), *UnknownText.ToString(), *UnknownText.ToString() };
 	return DefaultClassInfo;
 }
 
@@ -466,7 +469,7 @@ const TCHAR* FGameplayProvider::GetPropertyName(uint32 InPropertyStringId) const
 	return *UnknownText.ToString();
 }
 
-void FGameplayProvider::AppendClass(uint64 InClassId, uint64 InSuperId, const TCHAR* InClassName, const TCHAR* InClassPathName)
+void FGameplayProvider::AppendClass(uint64 InClassId, uint64 InSuperId, const TCHAR* InClassName, const TCHAR* InClassPathName, const TCHAR* InClassDisplayName)
 {
 	EditAccessCheck();
 
@@ -476,12 +479,16 @@ void FGameplayProvider::AppendClass(uint64 InClassId, uint64 InSuperId, const TC
 	{
 		const TCHAR* NewClassName = Session.StoreString(InClassName);
 		const TCHAR* NewClassPathName = Session.StoreString(InClassPathName);
+		
+		// fallback to ClassName for DisplayName when empty
+		const TCHAR* NewClassDisplayName = InClassDisplayName && InClassDisplayName[0] ? Session.StoreString(InClassDisplayName) : NewClassName;
 
 		FClassInfo NewClassInfo;
 		NewClassInfo.Id = InClassId;
 		NewClassInfo.SuperId = InSuperId;
 		NewClassInfo.Name = NewClassName;
 		NewClassInfo.PathName = NewClassPathName;
+		NewClassInfo.DisplayName = NewClassDisplayName;
 
 		int32 NewClassInfoIndex = ClassInfos.Add(NewClassInfo);
 		ClassIdToIndexMap.Add(InClassId, NewClassInfoIndex);
@@ -547,7 +554,9 @@ void FGameplayProvider::AppendObjectLifetimeEnd(const RewindDebugger::FObjectId&
 
 	if (const uint64* FoundIndex = ActiveObjectRecordingLifetimes.Find(InObjectId))
 	{
-		if (ObjectRecordingLifetimes.GetEventEndTime(*FoundIndex) > InRecordingTime)
+		// TIntervalTimeline only tolerates one EndEvent call per Begin.
+		// The ObjectLifetimeEnd trace emitter has no dedup guard, so a duplicate End must not reach EndEvent again here.
+		if (ObjectRecordingLifetimes.GetEventEndTime(*FoundIndex) == std::numeric_limits<double>::infinity())
 		{
 			ObjectRecordingLifetimes.EndEvent(*FoundIndex, InRecordingTime);
 		}
@@ -641,6 +650,19 @@ uint64 FGameplayProvider::FindPossessingController(uint64 PawnId, double Time) c
 			return TraceServices::EEventEnumerate::Continue;
 		});
 	return ControllerId;
+}
+
+void FGameplayProvider::EnumeratePossessingControllers(const uint64 InPawnId, const double InStartTime, const double InEndTime, TFunctionRef<void(uint64 ControllerId)> Callback) const
+{
+	ReadAccessCheck();
+	PawnPossession.EnumerateEvents(InStartTime, InEndTime, [InPawnId, &Callback](double IntervalStart, double IntervalEnd, uint32 Depth, const FPawnPossessMessage& Message)
+		{
+			if (Message.PawnId == InPawnId)
+			{
+				Callback(Message.ControllerId);
+			}
+			return TraceServices::EEventEnumerate::Continue;
+		});
 }
 
 bool FGameplayProvider::GetObjectTransform(uint64 InObjectId, double InStartTime, double InEndTime, FTransform& OutTransform) const
@@ -803,10 +825,41 @@ void FGameplayProvider::AppendRecordingInfo(uint64 InWorldId, double InProfileTi
 		if (WorldInfos.IsValidIndex(*WorldIndex))
 		{
 			// We should put each world into its own timeline in the future, to support frame stepping in sync with server frames
-			if (WorldInfos[*WorldIndex].NetMode == FWorldInfo::ENetMode::Standalone
-				|| WorldInfos[*WorldIndex].NetMode == FWorldInfo::ENetMode::Client
-				|| (TargetType == EBuildTargetType::Server
-					&& WorldInfos[*WorldIndex].NetMode == FWorldInfo::ENetMode::DedicatedServer))
+
+			// Determine whether any PIE world is present in this session.
+			// WorldInfos is grow-only, so PIE world entries persist for the duration of the recording session once seen.
+			// This means the Editor world remains suppressed for the rest of a session that started during PIE, which is acceptable
+			// since recordings are typically scoped to a single context (editor-only or PIE, not both in sequence).
+			const bool bAnyPIEWorld = WorldInfos.ContainsByPredicate([](const FWorldInfo& W)
+			{
+				return W.Type == FWorldInfo::EType::PIE;
+			});
+
+			// All worlds share one frame timeline, and frame stepping relies on it holding a single ElapsedTime sequence.
+			// A Client world traced alongside a DedicatedServer world, as when PIE hosts the server in-process, keeps the server's frames out.
+			const bool bAnyClientWorld = WorldInfos.ContainsByPredicate([](const FWorldInfo& W)
+			{
+				return (W.Type == FWorldInfo::EType::PIE || W.Type == FWorldInfo::EType::Game) && W.NetMode == FWorldInfo::ENetMode::Client;
+			});
+
+			const FWorldInfo& WI = WorldInfos[*WorldIndex];
+			const bool bIsPIEOrGame = WI.Type == FWorldInfo::EType::PIE || WI.Type == FWorldInfo::EType::Game;
+			const bool bIsEditor    = WI.Type == FWorldInfo::EType::Editor;
+
+			// Accept PIE/Game worlds with appropriate net modes, and the Editor world when no PIE session is active.
+			// Note: ListenServer is intentionally excluded (pre-existing limitation).
+			// DedicatedServer worlds are accepted unless build-target info positively rules it out (TargetType == Client,
+			// which can never legitimately host a DedicatedServer-NetMode world) or a Client world is traced alongside it.
+			// Server is not required: TargetType can still be Unknown if Diagnostics.Session2 (an Important event sent
+			// once, at process boot) never reached this analysis session - e.g. attaching to an already-running
+			// server's trace stream well after boot - and PIE-hosted dedicated server instances report Editor, not Server.
+			const bool bShouldRecord =
+				   (bIsPIEOrGame && WI.NetMode == FWorldInfo::ENetMode::Standalone)
+				|| (bIsPIEOrGame && WI.NetMode == FWorldInfo::ENetMode::Client)
+				|| (bIsPIEOrGame && WI.NetMode == FWorldInfo::ENetMode::DedicatedServer && TargetType != EBuildTargetType::Client && !bAnyClientWorld)
+				|| (bIsEditor && !bAnyPIEWorld);
+
+			if (bShouldRecord)
 			{
 				FRecordingInfoMessage NewRecordingInfo;
 				NewRecordingInfo.WorldId = InWorldId;
@@ -814,9 +867,28 @@ void FGameplayProvider::AppendRecordingInfo(uint64 InWorldId, double InProfileTi
 				NewRecordingInfo.RecordingIndex = InRecordingIndex;
 				NewRecordingInfo.FrameIndex = InFrameIndex;
 				NewRecordingInfo.ElapsedTime = InElapsedTime;
+
+				TSharedRef<TraceServices::TPointTimeline<FRecordingInfoMessage>>* ExistingRecording = Recordings.Find(InRecordingIndex);
+
+				// A Client world created while recording, as with auto-record on PIE, starts ticking after the in-process server already wrote frames.
+				// Appended frames cannot be removed and the new world's ElapsedTime restarts near zero, so the timeline starts over.
+				if (ExistingRecording != nullptr && WI.NetMode == FWorldInfo::ENetMode::Client)
+				{
+					const uint64 ExistingEventCount = (*ExistingRecording)->GetEventCount();
+					const int32* LastWorldIndex = ExistingEventCount > 0
+						? WorldIdToIndexMap.Find((*ExistingRecording)->GetEvent(ExistingEventCount - 1).WorldId)
+						: nullptr;
+					if (LastWorldIndex != nullptr && WorldInfos[*LastWorldIndex].NetMode == FWorldInfo::ENetMode::DedicatedServer)
+					{
+						Recordings.Remove(InRecordingIndex);
+						ExistingRecording = nullptr;
+						RecordingDuration = 0.0;
+					}
+				}
+
 				RecordingDuration = FMath::Max(RecordingDuration, InElapsedTime);
 
-				if (TSharedRef<TraceServices::TPointTimeline<FRecordingInfoMessage>>* ExistingRecording = Recordings.Find(InRecordingIndex))
+				if (ExistingRecording != nullptr)
 				{
 					(*ExistingRecording)->AppendEvent(InProfileTime, NewRecordingInfo);
 				}

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "RigVMEditorRemoveUnusedMembers.h"
 
@@ -20,88 +21,6 @@ namespace UE::RigVMEditor::Private
 	FText GetDialogTitle<URigVMVariableNode>()
 	{
 		return LOCTEXT("RemoveUnusedVariablesDialogTitle", "Remove Unused Variables");
-	}
-
-	/** Removes disconnected function nodes */
-	template <>
-	void RemoveDisconnectedNodes<URigVMFunctionReferenceNode>(
-		URigVMController& Controller,
-		const TSharedRef<FRigVMEdGraphNodeRegistry>& EdGraphNodeRegistry,
-		const TArray<FName>& MemberNamesToRemove)
-	{
-		TArray<URigVMNode*> NodesToRemove;
-		Algo::TransformIf(EdGraphNodeRegistry->GetDisconnectedEdGrapNodes(), NodesToRemove,
-			[&MemberNamesToRemove](const TWeakObjectPtr<URigVMEdGraphNode>& WeakEdGraphNode)
-			{
-				URigVMFunctionReferenceNode* FunctionReferenceNode = WeakEdGraphNode.IsValid() ?
-					Cast<URigVMFunctionReferenceNode>(WeakEdGraphNode->GetModelNode())
-					: nullptr;
-
-				if (FunctionReferenceNode &&
-					MemberNamesToRemove.Contains(FunctionReferenceNode->GetFunctionIdentifier().GetFunctionFName()))
-				{
-					return true;
-				}
-
-				return false;
-			},
-			[](const TWeakObjectPtr<URigVMEdGraphNode>& WeakEdGraphNode)
-			{
-				URigVMFunctionReferenceNode* FunctionReferenceNode = WeakEdGraphNode.IsValid() ?
-					Cast<URigVMFunctionReferenceNode>(WeakEdGraphNode->GetModelNode())
-					: nullptr;
-
-				check(FunctionReferenceNode);
-				return FunctionReferenceNode;
-			});
-
-		if (!NodesToRemove.IsEmpty())
-		{
-			constexpr bool bSetupUndoRedo = true;
-			constexpr bool bPrintPythonCommand = false;
-			Controller.RemoveNodes(NodesToRemove, bSetupUndoRedo, bPrintPythonCommand);
-		}
-	}
-
-	/** Removes disconnected variable nodes */
-	template <>
-	void RemoveDisconnectedNodes<URigVMVariableNode>(
-		URigVMController& Controller,
-		const TSharedRef<FRigVMEdGraphNodeRegistry>& EdGraphNodeRegistry,
-		const TArray<FName>& MemberNamesToRemove)
-	{
-		TArray<URigVMNode*> NodesToRemove;
-		Algo::TransformIf(EdGraphNodeRegistry->GetDisconnectedEdGrapNodes(), NodesToRemove,
-			[&MemberNamesToRemove](const TWeakObjectPtr<URigVMEdGraphNode>& WeakEdGraphNode)
-			{
-				URigVMVariableNode* VariableNode = WeakEdGraphNode.IsValid() ?
-					Cast<URigVMVariableNode>(WeakEdGraphNode->GetModelNode())
-					: nullptr;
-
-				if (VariableNode &&
-					MemberNamesToRemove.Contains(VariableNode->GetVariableName()))
-				{
-					return true;
-				}
-
-				return false;
-			},
-			[](const TWeakObjectPtr<URigVMEdGraphNode>& WeakEdGraphNode)
-			{
-				URigVMVariableNode* VariableNode = WeakEdGraphNode.IsValid() ?
-					Cast<URigVMVariableNode>(WeakEdGraphNode->GetModelNode())
-					: nullptr;
-					
-				check(VariableNode);
-				return VariableNode;
-			});
-
-		if (!NodesToRemove.IsEmpty())
-		{
-			constexpr bool bSetupUndoRedo = true;
-			constexpr bool bPrintPythonCommand = false;
-			Controller.RemoveNodes(NodesToRemove, bSetupUndoRedo, bPrintPythonCommand);
-		}
 	}
 
 	/** Removes function members */
@@ -231,9 +150,7 @@ namespace UE::RigVMEditor::Private
 			}
 
 			const FRigVMGraphFunctionIdentifier FunctionIdentifier = Function->GetFunctionIdentifier();
-			const FSoftObjectPath& FunctionHostPath = Function->GetFunctionIdentifier().HostObject;
-			const UObject* RigVMBlueprintGeneratedClassObj = FunctionHostPath.TryLoad();
-			const IRigVMGraphFunctionHost* FunctionHost = Cast<const IRigVMGraphFunctionHost>(RigVMBlueprintGeneratedClassObj);
+			const IRigVMGraphFunctionHost* FunctionHost = FunctionIdentifier.ResolveHost(true);
 			const FRigVMGraphFunctionStore* FunctionStore = FunctionHost ? FunctionHost->GetRigVMGraphFunctionStore() : nullptr;
 
 			const bool bPublicFunction = FunctionStore && FunctionStore->IsFunctionPublic(FunctionIdentifier);
@@ -302,7 +219,18 @@ namespace UE::RigVMEditor::Private
 						return false;
 					});
 
-				return bConnectedInGraph;
+				if (bConnectedInGraph)
+				{
+					return true;
+				}
+
+				// A variable bound to a pin is injected into it, so it has no ed graph node
+				return InEdGraphNodeRegistry->GetInjectedModelNodes().ContainsByPredicate(
+					[&VariableDescription](const TWeakObjectPtr<URigVMNode>& WeakModelNode)
+					{
+						const URigVMVariableNode* VariableNode = Cast<URigVMVariableNode>(WeakModelNode.Get());
+						return VariableNode && VariableNode->GetVariableName() == VariableDescription.Name;
+					});
 			};
 
 		// As of 5.7, variables are not publicly accessible hence all are considered safe to remove

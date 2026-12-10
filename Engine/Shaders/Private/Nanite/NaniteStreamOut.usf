@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "/Engine/Shared/NaniteDefinitions.h"
 
@@ -9,9 +10,6 @@
 #define DEFINE_ITERATE_CLUSTER_SEGMENTS (1)
 
 #if NANITE_HIERARCHY_TRAVERSAL
-
-#	define NANITE_HIERARCHY_TRAVERSAL_TYPE (CULLING_TYPE)
-#	define GROUP_NODE_SIZE 3
 
 #	include "NaniteHierarchyTraversal.ush"
 
@@ -25,6 +23,7 @@
 #include "NaniteDataDecode.ush"
 #include "NaniteAttributeDecode.ush"
 #include "NaniteCulling.ush"
+#include "NaniteCullingQueue.ush"
 
 /*
 * 
@@ -158,7 +157,7 @@ struct FCandidateCluster
 	uint ClusterIndex;
 	uint PrimitiveId;
 	uint RequestIndex;
-	uint AssemblyTransformIndex;
+	uint HierarchyAssemblyTransformIndex;
 };
 
 uint4 PackCandidateClusterRT(uint ClusterIdx, FCandidateCluster CandidateCluster)
@@ -169,7 +168,7 @@ uint4 PackCandidateClusterRT(uint ClusterIdx, FCandidateCluster CandidateCluster
 	WriteBits(RawData, BitPos, CandidateCluster.ClusterIndex, NANITE_MAX_CLUSTERS_PER_PAGE_BITS);
 	WriteBits(RawData, BitPos, CandidateCluster.PrimitiveId, NANITE_MAX_INSTANCES_BITS); // TODO: Should be NANITE_MAX_PRIMITIVE_BITS
 	WriteBits(RawData, BitPos, CandidateCluster.RequestIndex, 20); // TODO: Enforce this limit this on CPU
-	WriteBits(RawData, BitPos, CandidateCluster.AssemblyTransformIndex, NANITE_ASSEMBLY_TRANSFORM_INDEX_BITS);
+	WriteBits(RawData, BitPos, CandidateCluster.HierarchyAssemblyTransformIndex, NANITE_ASSEMBLY_TRANSFORM_INDEX_BITS);
 	return RawData;
 }
 
@@ -182,7 +181,7 @@ FCandidateCluster UnpackCandidateClusterRT(uint4 RawData)
 	CandidateCluster.ClusterIndex = ReadBits(RawData, BitPos, NANITE_MAX_CLUSTERS_PER_PAGE_BITS);
 	CandidateCluster.PrimitiveId = ReadBits(RawData, BitPos, NANITE_MAX_INSTANCES_BITS);
 	CandidateCluster.RequestIndex = ReadBits(RawData, BitPos, 20); // TODO: Enforce this limit this on CPU
-	CandidateCluster.AssemblyTransformIndex = ReadBits(RawData, BitPos, NANITE_ASSEMBLY_TRANSFORM_INDEX_BITS);
+	CandidateCluster.HierarchyAssemblyTransformIndex = ReadBits(RawData, BitPos, NANITE_ASSEMBLY_TRANSFORM_INDEX_BITS);
 
 	return CandidateCluster;
 }
@@ -192,7 +191,7 @@ struct FCandidateNodeRT
 	uint NodeIndex;
 	uint PrimitiveId;
 	uint RequestIndex;
-	uint AssemblyTransformIndex;
+	uint HierarchyAssemblyTransformIndex;
 };
 
 uint4 PackCandidateNodeRT(FCandidateNodeRT Node)
@@ -204,7 +203,7 @@ uint4 PackCandidateNodeRT(FCandidateNodeRT Node)
 	WriteBits(RawData, BitPos, Node.NodeIndex, NANITE_MAX_NODES_PER_PRIMITIVE_BITS);
 	WriteBits(RawData, BitPos, Node.PrimitiveId, NANITE_MAX_INSTANCES_BITS); // TODO: Should be NANITE_MAX_PRIMITIVE_BITS
 	WriteBits(RawData, BitPos, Node.RequestIndex, 20); // TODO: Enforce this limit this on CPU
-	WriteBits(RawData, BitPos, Node.AssemblyTransformIndex, NANITE_ASSEMBLY_TRANSFORM_INDEX_BITS);
+	WriteBits(RawData, BitPos, Node.HierarchyAssemblyTransformIndex, NANITE_ASSEMBLY_TRANSFORM_INDEX_BITS);
 
 	checkSlow(RawData.x != 0xFFFFFFFFu && RawData.y != 0xFFFFFFFFu && RawData.z != 0xFFFFFFFFu);
 
@@ -219,7 +218,7 @@ FCandidateNodeRT UnpackCandidateNodeRT(uint4 RawData)
 	Node.NodeIndex = ReadBits(RawData, BitPos, NANITE_MAX_NODES_PER_PRIMITIVE_BITS);
 	Node.PrimitiveId = ReadBits(RawData, BitPos, NANITE_MAX_INSTANCES_BITS);
 	Node.RequestIndex = ReadBits(RawData, BitPos, 20); // TODO: Enforce this limit this on CPU
-	Node.AssemblyTransformIndex = ReadBits(RawData, BitPos, NANITE_ASSEMBLY_TRANSFORM_INDEX_BITS);
+	Node.HierarchyAssemblyTransformIndex = ReadBits(RawData, BitPos, NANITE_ASSEMBLY_TRANSFORM_INDEX_BITS);
 
 	return Node;
 }
@@ -233,21 +232,10 @@ FCandidateCluster LoadCandidateClusterRT(ByteAddressBuffer CandidateClusters, ui
 	return UnpackCandidateClusterRT(RawData);
 }
 
-void StorePackedCandidateClusterRT(RWByteAddressBuffer CandidateClusters, uint ClusterIndex, uint4 PackedCluster)
-{
-	CandidateClusters.Store3(ClusterIndex * GetCandidateClusterSizeRT(), PackedCluster.xyz);
-}
-
 void StoreCandidateClusterNoCheckRT(RWByteAddressBuffer CandidateClusters, uint ClusterIndex, FCandidateCluster CandidateCluster)
 {
 	uint4 RawData = PackCandidateClusterRT(ClusterIndex, CandidateCluster);
 	CandidateClusters.Store3(ClusterIndex * GetCandidateClusterSizeRT(), RawData.xyz);
-}
-
-void StoreCandidateClusterRT(RWByteAddressBuffer CandidateClusters, uint ClusterIndex, FCandidateCluster CandidateCluster)
-{
-	checkSlow(ClusterIndex < MaxCandidateClusters);
-	StoreCandidateClusterNoCheckRT(CandidateClusters, ClusterIndex, CandidateCluster);
 }
 
 uint4 LoadCandidateNodeDataRT(RWByteAddressBuffer InNodes, uint NodeIndex)
@@ -268,15 +256,9 @@ void StoreCandidateNodeRT(RWByteAddressBuffer InNodes, uint NodeIndex, FCandidat
 	StoreCandidateNodeDataRT(InNodes, NodeIndex, PackCandidateNodeRT(Node));
 }
 
-void ClearCandidateNodeRT(RWByteAddressBuffer InNodes, uint NodeIndex)
-{
-	checkSlow(NodeIndex < MaxNodes);
-	StoreCandidateNodeDataRT(InNodes, NodeIndex, 0xFFFFFFFFu);
-}
-
 bool IsAssemblyPartCluster(FCandidateCluster CandidateCluster)
 {
-	return IsValidAssemblyTransformIndex(CandidateCluster.AssemblyTransformIndex);
+	return IsValidHierarchyAssemblyTransformIndex(CandidateCluster.HierarchyAssemblyTransformIndex);
 }
 
 void WriteAuxiliaryData(FCandidateCluster CandidateCluster, uint TriangleIndex, uint AuxiliaryDataBufferOffset)
@@ -287,7 +269,7 @@ void WriteAuxiliaryData(FCandidateCluster CandidateCluster, uint TriangleIndex, 
 	AuxiliaryData |= TriangleIndex << (NANITE_MAX_GPU_PAGES_BITS + NANITE_MAX_CLUSTERS_PER_PAGE_BITS);
 
 #if NANITE_ASSEMBLY_DATA
-	AuxiliaryDataBufferRW.Store2(AuxiliaryDataBufferOffset * 8u, uint2(AuxiliaryData, CandidateCluster.AssemblyTransformIndex));
+	AuxiliaryDataBufferRW.Store2(AuxiliaryDataBufferOffset * 8u, uint2(AuxiliaryData, CandidateCluster.HierarchyAssemblyTransformIndex));
 #else
 	AuxiliaryDataBufferRW.Store(AuxiliaryDataBufferOffset * 4u, AuxiliaryData);
 #endif
@@ -370,7 +352,7 @@ void StreamOutClusterCommon(FCluster Cluster, FCandidateCluster CandidateCluster
 	{
 		// TODO: Support Nanite Skinning and recursive assemblies
 		FPrimitiveSceneData PrimitiveData = GetPrimitiveData(CandidateCluster.PrimitiveId);
-		AssemblyTransform = LoadNaniteHierarchyAssemblyTransform(PrimitiveData.NaniteAssemblyTransformOffset, CandidateCluster.AssemblyTransformIndex);
+		AssemblyTransform = LoadNaniteHierarchyAssemblyTransform(PrimitiveData.NaniteAssemblyTransformOffset, CandidateCluster.HierarchyAssemblyTransformIndex);
 	}
 
 	uint ClusterVertexOffset;
@@ -428,22 +410,22 @@ struct FNaniteTraversalStreamOutCallback
 
 	FPrimitiveSceneData PrimitiveData;
 
-	uint AssemblyTransformIndex;
+	uint HierarchyAssemblyTransformIndex;
 
-	void Init(uint InChildIndex, uint InLocalNodeIndex, uint GroupNodeFetchIndex)
+	void Init(uint NodeIndex)
 	{
-		const uint4 NodeData = GetGroupNodeData(GroupNodeFetchIndex);
+		const uint4 NodeData = LoadCandidateNodeDataRT(Nodes, NodeIndex);
 
 		CandidateNode = UnpackCandidateNodeRT(NodeData);
 
 		PrimitiveData = GetPrimitiveData(CandidateNode.PrimitiveId);
 
-		AssemblyTransformIndex = CandidateNode.AssemblyTransformIndex;
+		HierarchyAssemblyTransformIndex = CandidateNode.HierarchyAssemblyTransformIndex;
 	}
 
-	uint GetHierarchyNodeOffset()
+	uint GetHierarchyBaseOffset()
 	{
-		return ::GetHierarchyNodeOffset(PrimitiveData.NaniteHierarchyOffset, CandidateNode.NodeIndex);
+		return PrimitiveData.NaniteHierarchyOffset;
 	}
 
 	bool ShouldVisitChild(FHierarchyNodeSlice HierarchyNodeSlice, bool bInVisible)
@@ -453,33 +435,31 @@ struct FNaniteTraversalStreamOutCallback
 		BRANCH
 		if (bShouldVisitChild)
 		{
-			bShouldVisitChild = StreamOutCutError < HierarchyNodeSlice.MaxParentLODError;
-		}
-		
-		BRANCH
-		if (bShouldVisitChild)
-		{
 			BRANCH
 			if (IsValidHierarchyAssemblyTransformIndex(HierarchyNodeSlice.AssemblyTransformIndex))
-			{				
+			{
 				// TODO: Support Nanite Skinning
 				// TODO: Combine the matrices for recursive assemblies
 
-				AssemblyTransformIndex = HierarchyNodeSlice.AssemblyTransformIndex;
+				HierarchyAssemblyTransformIndex = HierarchyNodeSlice.AssemblyTransformIndex;
 			}
+
+			float ErrorScale = 1.0f;
+			BRANCH
+			if (IsValidHierarchyAssemblyTransformIndex(HierarchyAssemblyTransformIndex))
+			{
+				// MaxParentLODError is stored in the part's local space. Lift it into primitive space so it is comparable to the primitive-space StreamOutCutError.
+				ErrorScale = GetAssemblyLODErrorScale(PrimitiveData.NaniteAssemblyTransformOffset, HierarchyAssemblyTransformIndex);
+			}
+
+			bShouldVisitChild = StreamOutCutError < HierarchyNodeSlice.MaxParentLODError * ErrorScale;
 		}
 
 		return bShouldVisitChild;
 	}
 
-	void OnPreProcessNodeBatch(uint GroupIndex)
+	void RequestNodeStreaming(FHierarchyNodeSlice HierarchyNodeSlice)
 	{
-		// Nothing to do
-	}
-
-	void OnPostNodeVisit(FHierarchyNodeSlice HierarchyNodeSlice)
-	{
-		// Nothing to do
 	}
 
 	void StoreChildNode(uint StoreIndex, FHierarchyNodeSlice HierarchyNodeSlice)
@@ -488,75 +468,42 @@ struct FNaniteTraversalStreamOutCallback
 		Node.NodeIndex = HierarchyNodeSlice.ChildStartReference;
 		Node.PrimitiveId = CandidateNode.PrimitiveId;
 		Node.RequestIndex = CandidateNode.RequestIndex;
-		Node.AssemblyTransformIndex = AssemblyTransformIndex;
+		Node.HierarchyAssemblyTransformIndex = HierarchyAssemblyTransformIndex;
 
 		StoreCandidateNodeRT(Nodes, StoreIndex, Node);
 	}
 
-	void StoreCluster(uint StoreIndex, FHierarchyNodeSlice HierarchyNodeSlice, uint ClusterIndex)
+	void StoreCandidateRangeRecord(uint RecordIndex, FHierarchyNodeSlice HierarchyNodeSlice, uint ClusterIndex)
 	{
 		FCandidateCluster CandidateCluster;
 		CandidateCluster.PrimitiveId = CandidateNode.PrimitiveId;
 		CandidateCluster.RequestIndex = CandidateNode.RequestIndex;
 		CandidateCluster.PageIndex = HierarchyNodeSlice.ChildStartReference >> NANITE_MAX_CLUSTERS_PER_PAGE_BITS;
 		CandidateCluster.ClusterIndex = ClusterIndex;
-		CandidateCluster.AssemblyTransformIndex = AssemblyTransformIndex;
+		CandidateCluster.HierarchyAssemblyTransformIndex = HierarchyAssemblyTransformIndex;
 
-		StoreCandidateClusterNoCheckRT(CandidateClusters, StoreIndex, CandidateCluster);	//TODO: NoCheck to fix issue compilation issue with FXC
+		StoreCandidateClusterNoCheckRT(CandidateClusters, RecordIndex, CandidateCluster);	//TODO: NoCheck to fix issue compilation issue with FXC
 	}
 
-	uint4 LoadPackedCluster(uint CandidateIndex)
+	void ProcessCandidate(uint RecordIndex, uint ClusterOffset)
 	{
-		checkSlow(CandidateIndex < MaxCandidateClusters);
-		return uint4(CandidateClusters.Load3(CandidateIndex * GetCandidateClusterSizeRT()), 0u);
-	}
-
-	bool IsNodeDataReady(uint4 RawData)
-	{
-		return RawData.x != 0xFFFFFFFFu && RawData.y != 0xFFFFFFFFu && RawData.z != 0xFFFFFFFFu;
-	}
-
-	bool LoadCandidateNodeDataToGroup(uint NodeIndex, uint GroupIndex, bool bCheckIfReady = true)
-	{
-		uint4 NodeData = LoadCandidateNodeDataRT(Nodes, NodeIndex);
-
-		bool bNodeReady = IsNodeDataReady(NodeData);
-		if (!bCheckIfReady || bNodeReady)
-		{
-			SetGroupNodeData(GroupIndex, NodeData);
-		}
-
-		return bNodeReady;
-	}
-
-	void ClearCandidateNodeData(uint NodeIndex)
-	{
-		ClearCandidateNodeRT(Nodes, NodeIndex);
-	}
-
-	void AddToClusterBatch(uint BatchIndex, uint Num)
-	{
-		check(false);
-	}
-
-	void ClearClusterBatch(uint BatchIndex)
-	{
-		check(false);
-	}
-
-	uint LoadClusterBatch(uint BatchIndex)
-	{
-		check(false);
-		return 0;
-	}
-
-	void ProcessCluster(uint4 PackedCluster)
-	{
+		checkSlow(RecordIndex < MaxCandidateClusters);
+		const uint4 PackedCluster = uint4(CandidateClusters.Load3(RecordIndex * GetCandidateClusterSizeRT()), 0u);
 		FCandidateCluster CandidateCluster = UnpackCandidateClusterRT(PackedCluster);
+		CandidateCluster.ClusterIndex += ClusterOffset;
 
 		FCluster Cluster = GetCluster(CandidateCluster.PageIndex, CandidateCluster.ClusterIndex);
 
-		bool bSmallEnoughToDraw = StreamOutCutError > Cluster.LODError;
+		float ErrorScale = 1.0f;
+		BRANCH
+		if (IsAssemblyPartCluster(CandidateCluster))
+		{
+			// Cluster.LODError is stored in the part's local space. Lift it into primitive space so it is comparable to the primitive-space StreamOutCutError.
+			const FPrimitiveSceneData ClusterPrimitiveData = GetPrimitiveData(CandidateCluster.PrimitiveId);
+			ErrorScale = GetAssemblyLODErrorScale(ClusterPrimitiveData.NaniteAssemblyTransformOffset, CandidateCluster.HierarchyAssemblyTransformIndex);
+		}
+
+		bool bSmallEnoughToDraw = StreamOutCutError > Cluster.LODError * ErrorScale;
 		bool bVisible = bSmallEnoughToDraw || (Cluster.Flags & NANITE_CLUSTER_FLAG_STREAMING_LEAF);
 
 		BRANCH
@@ -570,7 +517,7 @@ struct FNaniteTraversalStreamOutCallback
 #if NANITE_STREAM_OUT_CACHE_CLUSTERS
 			uint OutputClusterIndex = 0;
 			WaveInterlockedAddScalar_(OutputClustersStateRW[0], 1, OutputClusterIndex);
-			StorePackedCandidateClusterRT(OutputClustersRW, OutputClusterIndex, PackedCluster);
+			StoreCandidateClusterNoCheckRT(OutputClustersRW, OutputClusterIndex, CandidateCluster);
 
 			const uint MeshClusterCountIndex = GetMeshClusterCountIndex(MeshDataOffset);
 			InterlockedAdd(MeshDataBuffer[MeshClusterCountIndex], 1);
@@ -595,13 +542,13 @@ struct FNaniteTraversalStreamOutCallback
 	}
 };
 
-[numthreads(NANITE_PERSISTENT_CLUSTER_CULLING_GROUP_SIZE, 1, 1)]
+[numthreads(NANITE_CULLING_GROUP_SIZE, 1, 1)]
 void NaniteStreamOutTraversalCS(uint GroupID : SV_GroupID, uint GroupIndex : SV_GroupIndex)
 {
 #if CULLING_TYPE == NANITE_CULLING_TYPE_NODES
-	NodeCull<FNaniteTraversalStreamOutCallback>(GroupID, GroupIndex, 0);
+	NodeCull<FNaniteTraversalStreamOutCallback>(GroupID, GroupIndex);
 #elif CULLING_TYPE == NANITE_CULLING_TYPE_CLUSTERS
-	ClusterCull<FNaniteTraversalStreamOutCallback>(GroupID, GroupIndex, 0);
+	ClusterCull<FNaniteTraversalStreamOutCallback>(GroupID, GroupIndex);
 #endif
 }
 
@@ -654,7 +601,6 @@ bool AllocateRangesCommon(FNaniteStreamOutRequest RequestData)
 	}
 }
 
-RWStructuredBuffer<FQueueState> QueueState;
 RWByteAddressBuffer Nodes;
 
 [numthreads(64, 1, 1)]
@@ -674,16 +620,18 @@ void InitQueue(uint GroupIndex : SV_GroupIndex, uint3 GroupId : SV_GroupID)
 		}
 #endif
 
-		uint NodeOffset = 0;
-		WaveInterlockedAddScalar_(QueueState[0].PassState[0].NodeWriteOffset, 1, NodeOffset);
-		WaveInterlockedAddScalar(QueueState[0].PassState[0].NodeCount, 1);
+		uint NodeOffset;
+		if (!AllocateCandidateNode<0u, 0u>(NodeOffset))
+		{
+			return;
+		}
 
 		{
 			FCandidateNodeRT Node;
 			Node.NodeIndex = 0;
 			Node.PrimitiveId = RequestData.PrimitiveId;
 			Node.RequestIndex = Index;
-			Node.AssemblyTransformIndex = NANITE_MAX_ASSEMBLY_TRANSFORMS;
+			Node.HierarchyAssemblyTransformIndex = NANITE_HIERARCHY_MAX_ASSEMBLY_TRANSFORMS;
 			StoreCandidateNodeRT(Nodes, NodeOffset, Node);
 		}
 	}

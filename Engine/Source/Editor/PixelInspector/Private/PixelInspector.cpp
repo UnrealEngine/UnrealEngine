@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "PixelInspector.h"
 #include "Modules/ModuleManager.h"
@@ -72,7 +73,8 @@ namespace PixelInspector
 		LastBufferIndex = 0;
 
 		OnLevelActorDeletedDelegateHandle = GEngine->OnLevelActorDeleted().AddRaw(this, &SPixelInspector::OnLevelActorDeleted);
-		OnEditorCloseHandle = GEditor->OnEditorClose().AddRaw(this, &SPixelInspector::ReleaseRessource);
+		OnEditorCloseHandle = GEditor->OnEditorClose().AddRaw(this, &SPixelInspector::ReleaseResources);
+		OnEditorPreExitHandle = FEditorDelegates::OnEditorPreExit.AddRaw(this, &SPixelInspector::ReleaseResources);
 
 		FLevelEditorModule& LevelEditor = FModuleManager::GetModuleChecked<FLevelEditorModule>(FName(TEXT("LevelEditor")));
 		OnRedrawViewportHandle = LevelEditor.OnRedrawLevelEditingViewports().AddRaw(this, &SPixelInspector::OnRedrawViewport);
@@ -84,7 +86,7 @@ namespace PixelInspector
 
 	SPixelInspector::~SPixelInspector()
 	{
-		ReleaseRessource();
+		ReleaseResources();
 	}
 	
 	void SPixelInspector::OnApplicationPreInputKeyDownListener(const FKeyEvent& InKeyEvent)
@@ -107,49 +109,34 @@ namespace PixelInspector
 		}
 	}
 	
-	void SPixelInspector::ReleaseRessource()
+	void SPixelInspector::ReleaseResources()
 	{
-		SetPixelInspectorState(false);
-
-		if (DisplayResult != nullptr)
+		if (bResourcesReleased)
 		{
-			DisplayResult->RemoveFromRoot();
-			DisplayResult->ClearFlags(RF_Standalone);
-			DisplayResult = nullptr;
+			return;
 		}
+		bResourcesReleased = true;
+		bIsPixelInspectorEnable = false;
 
-		ReleaseAllRequests();
+		GEngine->OnLevelActorDeleted().Remove(OnLevelActorDeletedDelegateHandle);
+		GEditor->OnEditorClose().Remove(OnEditorCloseHandle);
+		FEditorDelegates::OnEditorPreExit.Remove(OnEditorPreExitHandle);
 
-		if (OnLevelActorDeletedDelegateHandle.IsValid())
-		{
-			GEngine->OnLevelActorDeleted().Remove(OnLevelActorDeletedDelegateHandle);
-			OnLevelActorDeletedDelegateHandle = FDelegateHandle();
-		}
+		FLevelEditorModule& LevelEditor = FModuleManager::GetModuleChecked<FLevelEditorModule>(FName(TEXT("LevelEditor")));
+		LevelEditor.OnRedrawLevelEditingViewports().Remove(OnRedrawViewportHandle);
 
-		if (OnEditorCloseHandle.IsValid())
-		{
-			GEditor->OnEditorClose().Remove(OnEditorCloseHandle);
-			OnEditorCloseHandle = FDelegateHandle();
-		}
-
-		if (OnRedrawViewportHandle.IsValid())
-		{
-			FLevelEditorModule& LevelEditor = FModuleManager::GetModuleChecked<FLevelEditorModule>(FName(TEXT("LevelEditor")));
-			LevelEditor.OnRedrawLevelEditingViewports().Remove(OnRedrawViewportHandle);
-			OnRedrawViewportHandle = FDelegateHandle();
-		}
-
-		if (OnApplicationPreInputKeyDownListenerHandle.IsValid())
-		{
-			FSlateApplication::Get().OnApplicationPreInputKeyDownListener().Remove(OnApplicationPreInputKeyDownListenerHandle);
-			OnApplicationPreInputKeyDownListenerHandle = FDelegateHandle();
-		}
+		FSlateApplication::Get().OnApplicationPreInputKeyDownListener().Remove(OnApplicationPreInputKeyDownListenerHandle);
 
 		if (DisplayDetailsView.IsValid())
 		{
 			DisplayDetailsView->SetObject(nullptr);
-			DisplayDetailsView = nullptr;
 		}
+		ReleaseAllRequests();
+		AccumulationResult.Reset();
+		PixelInspectorSceneViewExtension.Reset();
+
+		ChildSlot.DetachWidget();
+		DisplayDetailsView.Reset();
 	}
 
 	void SPixelInspector::ReleaseAllRequests()
@@ -447,6 +434,11 @@ namespace PixelInspector
 
 	void SPixelInspector::SetPixelInspectorState(bool bInIsPixelInspectorEnabled)
 	{
+		if (bResourcesReleased)
+		{
+			return;
+		}
+
 		bIsPixelInspectorEnable = bInIsPixelInspectorEnabled;
 		if (bIsPixelInspectorEnable)
 		{
@@ -475,6 +467,11 @@ namespace PixelInspector
 	
 	void SPixelInspector::CreatePixelInspectorRequest(FVector2D InspectViewportUV, int32 viewportUniqueId, FSceneInterface *SceneInterface, bool bInGameViewMode, float InPreExposure)
 	{
+		if (bResourcesReleased)
+		{
+			return;
+		}
+
 		if (TickSinceLastCreateRequest < MINIMUM_TICK_BETWEEN_CREATE_REQUEST)
 			return;
 
@@ -681,6 +678,11 @@ namespace PixelInspector
 
 	void SPixelInspector::ReadBackRequestData()
 	{
+		if (bResourcesReleased)
+		{
+			return;
+		}
+
 		for (int RequestIndex = 0; RequestIndex < UE_ARRAY_COUNT(Requests); ++RequestIndex)
 		{
 			FPixelInspectorRequest& Request = Requests[RequestIndex];

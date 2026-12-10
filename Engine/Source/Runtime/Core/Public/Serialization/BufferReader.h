@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -103,10 +104,20 @@ public:
 	 * @param Size Size of Data
 	 * @param bInFreeOnClose If true, Data will be FMemory::Free'd when this archive is closed
 	 * @param bIsPersistent Uses this value for SetIsPersistent()
-	 * @param bInSHAVerifyOnClose It true, an async SHA verification will be done on the Data buffer (bInFreeOnClose will be passed on to the async task)
 	 */
 	FBufferReader( void* Data, int64 Size, bool bInFreeOnClose, bool bIsPersistent = false )
 		: FBufferReaderBase(Data, Size, bInFreeOnClose, bIsPersistent)
+	{
+	}
+
+	/**
+	 * Constructor variant that takes in const data and never assumes ownership (i.e. bInFreeOnClose=false)
+	 * 
+	 * @param Data Buffer to use as the source data to read from
+	 * @param Size Size of Data
+	 */
+	[[nodiscard]] explicit FBufferReader( const void* Data, int64 Size )
+		: FBufferReaderBase(const_cast<void*>(Data), Size, false, false)
 	{
 	}
 

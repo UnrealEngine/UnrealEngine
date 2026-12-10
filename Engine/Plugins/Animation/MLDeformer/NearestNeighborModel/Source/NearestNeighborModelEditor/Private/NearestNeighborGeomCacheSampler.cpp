@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "NearestNeighborGeomCacheSampler.h"
 
@@ -116,7 +117,7 @@ namespace UE::NearestNeighborModel
 	void FNearestNeighborGeomCacheSampler::SampleDualQuaternionDeltas(int32 InAnimFrameIndex)
 	{
 		USkeletalMesh* const SkeletalMesh = SkeletalMeshComponent.Get() ? SkeletalMeshComponent->GetSkeletalMeshAsset() : nullptr;
-		UGeometryCache* const GeometryCache = GeometryCacheComponent->GetGeometryCache();
+		UGeometryCache* const GeometryCache = GeometryCacheComponent.Get() ? GeometryCacheComponent->GetGeometryCache() : nullptr;
 		if (!SkeletalMeshComponent || !SkeletalMesh || !GeometryCacheComponent || !GeometryCache)
 		{
 			VertexDeltas.Reset(0);
@@ -138,6 +139,11 @@ namespace UE::NearestNeighborModel
 		}
 		const FSkeletalMeshLODRenderData& LODRenderData = RenderData->LODRenderData[LODIndex];
 		const FMeshDescription* MeshDescription = SkeletalMesh->GetMeshDescription(LODIndex);
+		if (!MeshDescription)
+		{
+			VertexDeltas.Reset(0);
+			return;
+		}
 		const FSkeletalMeshConstAttributes MeshAttributes(*MeshDescription);
 		const FSkeletalMeshAttributesShared::FSourceGeometryPartVertexOffsetAndCountConstRef PartOffsetAndCountRef = MeshAttributes.GetSourceGeometryPartVertexOffsetAndCounts();
 		

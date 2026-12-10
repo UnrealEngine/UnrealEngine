@@ -1,7 +1,11 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "AITestsCommon.h"
 #include "Engine/World.h"
+#include "EnvQueryItemType_SmartObject.h"
+#include "EnvironmentQuery/Items/EnvQueryItemType_Point.h"
+#include "SmartObjectBlueprintFunctionLibrary.h"
 #include "GameplayTagsManager.h"
 #include "SmartObjectComponent.h"
 #include "SmartObjectRequestTypes.h"
@@ -976,6 +980,87 @@ struct FInstanceTagsFilter : FSmartObjectTestBase
 	}
 };
 IMPLEMENT_AI_INSTANT_TEST(FInstanceTagsFilter, "System.AI.SmartObjects.Filter policy on InstanceTags");
+
+struct FEQSResultAsSmartObjectSlots : FSmartObjectTestBase
+{
+	static TSharedPtr<FEnvQueryResult> MakeResult(const TArray<FSmartObjectSlotEQSItem>& Items, const TSubclassOf<UEnvQueryItemType> ItemType)
+	{
+		TSharedPtr<FEnvQueryResult> Result = MakeShared<FEnvQueryResult>();
+		Result->ItemType = ItemType;
+		Result->RawData.SetNumZeroed(Items.Num() * sizeof(FSmartObjectSlotEQSItem));
+		for (int32 Index = 0; Index < Items.Num(); ++Index)
+		{
+			const int32 Offset = Index * sizeof(FSmartObjectSlotEQSItem);
+			UEnvQueryItemType_SmartObject::SetValue(Result->RawData.GetData() + Offset, Items[Index]);
+			Result->Items.Add(FEnvQueryItem(Offset));
+		}
+		Result->MarkAsFinishedWithoutIssues();
+		return Result;
+	}
+
+	virtual bool InstantTest() override
+	{
+		// The EQS Smart Objects generator emits one item per matching slot; take two real slots.
+		const FSmartObjectRequestResult Found = Subsystem->FindSmartObject(FSmartObjectRequest(FSmartObjectTest::QueryBounds, TestFilter));
+		TArray<FSmartObjectSlotHandle> Slots;
+		Subsystem->FindSlots(Found.SmartObjectHandle, TestFilter, Slots);
+		AITEST_TRUE("Two slots found", Found.IsValid() && Slots.Num() >= 2);
+		const TArray<FSmartObjectSlotEQSItem> Items = {
+			FSmartObjectSlotEQSItem(FVector(100.0, 0.0, 0.0), Found.SmartObjectHandle, Slots[0]),
+			FSmartObjectSlotEQSItem(FVector(0.0, 200.0, 0.0), Found.SmartObjectHandle, Slots[1]) };
+
+		USmartObjectTestQueryInstance* QueryInstance = NewObject<USmartObjectTestQueryInstance>(GetTransientPackage());
+		QueryInstance->SetResultForTesting(MakeResult(Items, UEnvQueryItemType_SmartObject::StaticClass()), EEnvQueryRunMode::AllMatching);
+		const TArray<FSmartObjectSlotEQSItem> AllSlots = USmartObjectBlueprintFunctionLibrary::GetEnvironmentQueryResultAsSmartObjectSlots(QueryInstance);
+		AITEST_TRUE("All matching: both slots with their handles and locations", AllSlots.Num() == 2
+			&& AllSlots[0].SlotHandle == Slots[0] && AllSlots[1].SlotHandle == Slots[1] && AllSlots[0].SmartObjectHandle == Found.SmartObjectHandle
+			&& AllSlots[1].SmartObjectHandle == Found.SmartObjectHandle
+			&& AllSlots[0].Location.Equals(FVector(100.0, 0.0, 0.0)) && AllSlots[1].Location.Equals(FVector(0.0, 200.0, 0.0)));
+		const FSmartObjectSlotEQSItem SameSlotElsewhere(FVector(5.0, 5.0, 5.0), Found.SmartObjectHandle, Slots[0]);
+		AITEST_TRUE("Items for the same slot are identical wherever found", FSmartObjectSlotEQSItem::StaticStruct()->CompareScriptStruct(&Items[0], &SameSlotElsewhere, 0));
+		AITEST_FALSE("Items for different slots are not", FSmartObjectSlotEQSItem::StaticStruct()->CompareScriptStruct(&Items[0], &Items[1], 0));
+
+		QueryInstance->SetResultForTesting(MakeResult(Items, UEnvQueryItemType_SmartObject::StaticClass()), EEnvQueryRunMode::SingleResult);
+		const TArray<FSmartObjectSlotEQSItem> SingleSlot = USmartObjectBlueprintFunctionLibrary::GetEnvironmentQueryResultAsSmartObjectSlots(QueryInstance);
+		AITEST_TRUE("Single result: the first slot only", SingleSlot.Num() == 1 && SingleSlot[0].SlotHandle == Slots[0]);
+
+		const UEnvQueryItemType_SmartObject* ItemTypeDefaults = GetDefault<UEnvQueryItemType_SmartObject>();
+		TArray<uint8> Raw;
+		Raw.SetNumZeroed(sizeof(FSmartObjectSlotEQSItem));
+		UEnvQueryItemType_SmartObject::SetValue(Raw.GetData(), Items[1]);
+		AITEST_TRUE("The item description names the slot", ItemTypeDefaults->GetDescription(Raw.GetData()).Contains(LexToString(Slots[1])));
+
+		TSharedPtr<FEnvQueryResult> Failed = MakeResult(Items, UEnvQueryItemType_SmartObject::StaticClass());
+		Failed->MarkAsFailed();
+		QueryInstance->SetResultForTesting(Failed, EEnvQueryRunMode::AllMatching);
+		AITEST_TRUE("A query that failed returns no slots", USmartObjectBlueprintFunctionLibrary::GetEnvironmentQueryResultAsSmartObjectSlots(QueryInstance).IsEmpty());
+
+		// Each raise below also logs the script call stack.
+#if DO_BLUEPRINT_GUARD
+		GetTestRunner().AddExpectedErrorPlain(TEXT("Script call stack"), EAutomationExpectedErrorFlags::Contains, 3);
+#endif
+		GetTestRunner().AddExpectedError(TEXT("not Smart Object slots"), EAutomationExpectedErrorFlags::Contains, 1);
+		QueryInstance->SetResultForTesting(MakeResult(Items, UEnvQueryItemType_Point::StaticClass()), EEnvQueryRunMode::AllMatching);
+		AITEST_TRUE("Points instead of slots raises", USmartObjectBlueprintFunctionLibrary::GetEnvironmentQueryResultAsSmartObjectSlots(QueryInstance).IsEmpty());
+
+		GetTestRunner().AddExpectedError(TEXT("has not finished yet"), EAutomationExpectedErrorFlags::Contains, 1);
+		QueryInstance->SetResultForTesting(nullptr, EEnvQueryRunMode::AllMatching);
+		AITEST_TRUE("A running query raises", USmartObjectBlueprintFunctionLibrary::GetEnvironmentQueryResultAsSmartObjectSlots(QueryInstance).IsEmpty());
+
+		GetTestRunner().AddExpectedError(TEXT("needs a query instance"), EAutomationExpectedErrorFlags::Contains, 1);
+		AITEST_TRUE("None raises", USmartObjectBlueprintFunctionLibrary::GetEnvironmentQueryResultAsSmartObjectSlots(nullptr).IsEmpty());
+
+#if WITH_METADATA
+		const UFunction* Function = USmartObjectBlueprintFunctionLibrary::StaticClass()->FindFunctionByName(TEXT("GetEnvironmentQueryResultAsSmartObjectSlots"));
+		AITEST_TRUE("The reader is script-only", Function && Function->HasMetaData(TEXT("PythonCallable")) && !Function->HasAnyFunctionFlags(FUNC_BlueprintCallable));
+		const UScriptStruct* ItemStruct = FSmartObjectSlotEQSItem::StaticStruct();
+		AITEST_TRUE("The slot item is a Python type with read-only fields", ItemStruct->HasMetaData(TEXT("PythonType")) && !ItemStruct->GetBoolMetaData(TEXT("BlueprintType"))
+			&& ItemStruct->FindPropertyByName(TEXT("SlotHandle")) && ItemStruct->FindPropertyByName(TEXT("SlotHandle"))->HasMetaData(TEXT("PythonReadOnly")));
+#endif // WITH_METADATA
+		return true;
+	}
+};
+IMPLEMENT_AI_INSTANT_TEST(FEQSResultAsSmartObjectSlots, "System.AI.SmartObjects.EQS result as slots");
 
 } // namespace FSmartObjectTest
 

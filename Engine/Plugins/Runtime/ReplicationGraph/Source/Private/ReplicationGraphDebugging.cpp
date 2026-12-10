@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "ReplicationGraph.h"
 
@@ -9,7 +10,10 @@
 #include "Engine/Engine.h"
 #include "DrawDebugHelpers.h"
 #include "EngineUtils.h"
+#include "Engine/ChildConnection.h"
 #include "Engine/NetConnection.h"
+#include "Kismet/KismetSystemLibrary.h"
+#include "Logging/LogScopedCategoryAndVerbosityOverride.h"
 
 /**
  *	
@@ -61,6 +65,13 @@ namespace RepGraphDebugging
 		}
 		return Graph;
 	}
+
+	// Console commands can run with no world, helper for commands that require a world to not crash.
+	static bool CheckWorldForRepGraphCommand(const UWorld* World, const TCHAR* CommandName)
+	{
+		UE_CLOGF(!World, LogReplicationGraph, Warning, "%ls requires a world, but none was provided.", CommandName);
+		return World != nullptr;
+	}
 }
 
 // ----------------------------------------------------------
@@ -87,7 +98,6 @@ UNetConnection* AReplicationGraphDebugActor::GetNetConnection() const
 void AReplicationGraphDebugActor::ServerStartDebugging_Implementation()
 {
 	UE_LOGF(LogReplicationGraph, Display, "ServerStartDebugging");
-	ConnectionManager->bEnableDebugging = true;
 
 	UReplicationGraphNode_GridSpatialization2D* GridNode =  nullptr;
 	for (UReplicationGraphNode* Node : ReplicationGraph->GlobalGraphNodes)
@@ -149,9 +159,14 @@ void AReplicationGraphDebugActor::ServerStartDebugging_Implementation()
 	}
 }
 
-FAutoConsoleCommandWithWorldAndArgs NetRepGraphDebugActorStart(TEXT("Net.RepGraph.Debug.Start"),TEXT(""),
+FAutoConsoleCommandWithWorldAndArgs NetRepGraphDebugActorStart(TEXT("Net.RepGraph.Debug.Start"),TEXT("Logs statistics for the first spatialization grid node once: dimensions, cell and leaf counts, unique actors, stream levels per cell."),
 	FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
 	{
+		if (!RepGraphDebugging::CheckWorldForRepGraphCommand(World, TEXT("Net.RepGraph.Debug.Start")))
+		{
+			return;
+		}
+
 		for (TActorIterator<AReplicationGraphDebugActor> It(World); It; ++It)
 		{
 			It->ServerStartDebugging();
@@ -264,6 +279,11 @@ void AReplicationGraphDebugActor::PrintCullDistances()
 FAutoConsoleCommandWithWorldAndArgs NetRepGraphPrintCullDistancesForConnectionCommand(TEXT("Net.RepGraph.PrintCullDistancesForConnection"),TEXT("Print the cull distances via the ReplicationDebugActor to add the connection cull distances."),
 	FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
 	{
+		if (!RepGraphDebugging::CheckWorldForRepGraphCommand(World, TEXT("Net.RepGraph.PrintCullDistancesForConnection")))
+		{
+			return;
+		}
+
 		for (TActorIterator<AReplicationGraphDebugActor> It(World); It; ++It)
 		{
 			It->ServerPrintCullDistances();
@@ -296,6 +316,7 @@ void AReplicationGraphDebugActor::ServerPrintAllActorInfo_Implementation(const F
 void AReplicationGraphDebugActor::PrintAllActorInfo(FString MatchString)
 {
 	auto Matches = [&MatchString](UObject* Obj) { return MatchString.IsEmpty() || Obj->GetPathName().Contains(MatchString); };
+	FLogScopedCategoryAndVerbosityOverride LogOverride(UE_LOG_CATEGORY_TO_FNAME(LogReplicationGraph), ELogVerbosity::Log);
 
 	GLog->Logf(TEXT("================================================================"));
 	GLog->Logf(TEXT("Printing All Actor Info. Replication Frame: %d. MatchString: %s"), ReplicationGraph->GetReplicationGraphFrame(), *MatchString);
@@ -366,6 +387,11 @@ void AReplicationGraphDebugActor::PrintAllActorInfo(FString MatchString)
 FAutoConsoleCommandWithWorldAndArgs NetRepGraphPrintAllActorInfoCmd(TEXT("Net.RepGraph.PrintAllActorInfo"),TEXT(""),
 	FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
 	{
+		if (!RepGraphDebugging::CheckWorldForRepGraphCommand(World, TEXT("Net.RepGraph.PrintAllActorInfo")))
+		{
+			return;
+		}
+
 		FString MatchString;
 		if (Args.Num() > 0)
 		{
@@ -473,9 +499,16 @@ void AReplicationGraphDebugActor::ClientCellInfo_Implementation(FVector CellLoca
 	UE_LOGF(LogReplicationGraph, Display, "NullActors: %d", NullActors);
 }
 
-FAutoConsoleCommandWithWorldAndArgs NetRepGraphCellInfo(TEXT("Net.RepGraph.Spatial.CellInfo"),TEXT(""),
+FAutoConsoleCommandWithWorldAndArgs NetRepGraphCellInfo(TEXT("Net.RepGraph.Spatial.CellInfo"),
+	TEXT("Draws the spatialization grid cell around each of the client's viewers, with a line to each actor in the cell. ")
+	TEXT("The drawing stays until FlushPersistentDebugLines. Run it on the server to draw for every client."),
 	FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
 	{
+		if (!RepGraphDebugging::CheckWorldForRepGraphCommand(World, TEXT("Net.RepGraph.Spatial.CellInfo")))
+		{
+			return;
+		}
+
 		for (TActorIterator<AReplicationGraphDebugActor> It(World); It; ++It)
 		{
 			It->ServerCellInfo();
@@ -523,6 +556,11 @@ FAutoConsoleCommandWithWorldAndArgs NetRepGraphSetClassCullDistance(TEXT("Net.Re
 		if (Args.Num() <= 1)
 		{
 			UE_LOGF(LogReplicationGraph, Display, "Usage: Net.RepGraph.SetClassCullDistance <Class> <Distance>");
+			return;
+		}
+
+		if (!RepGraphDebugging::CheckWorldForRepGraphCommand(World, TEXT("Net.RepGraph.SetClassCullDistance")))
+		{
 			return;
 		}
 
@@ -593,6 +631,11 @@ FAutoConsoleCommandWithWorldAndArgs NetRepGraphSetPeriodFrame(TEXT("Net.RepGraph
 			return;
 		}
 
+		if (!RepGraphDebugging::CheckWorldForRepGraphCommand(World, TEXT("Net.RepGraph.SetPeriodFrame")))
+		{
+			return;
+		}
+
 		UClass* Class = UClass::TryFindTypeSlow<UClass>(Args[0]);
 		if (Class == nullptr)
 		{
@@ -623,10 +666,18 @@ void AReplicationGraphDebugActor::ServerSetConditionalActorBreakpoint_Implementa
 	UE_LOGF(LogReplicationGraph, Display, "AReplicationGraphDebugActor::ServerSetConditionalActorBreakpoint set to %ls/%ls", *GetPathNameSafe(Actor), DebugActorConnectionPair.Connection.IsValid() ? *DebugActorConnectionPair.Connection->Describe() : TEXT("Null") );
 }
 
-FAutoConsoleCommandWithWorldAndArgs NetRepGraphSetDebugActorConnectionCmd(TEXT("Net.RepGraph.SetDebugActor"),TEXT("Set DebugActorConnectionPair on server, from client. Specify  "),
+FAutoConsoleCommandWithWorldAndArgs NetRepGraphSetDebugActorConnectionCmd(TEXT("Net.RepGraph.SetDebugActor"),
+	TEXT("Usage: Net.RepGraph.SetDebugActor <ClassSubstring>. Run it on a client. ")
+	TEXT("Picks the replicated actor nearest the client's view whose class, or a parent class, has ClassSubstring in its name. The server then logs that actor's replication to this client to LogReplicationGraph. ")
+	TEXT("No argument, or no match, clears. On a server, use UReplicationGraph::SetLoggedActor."),
 	FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
 	{
 		UE_LOGF(LogReplicationGraph, Display, "Usage: Net.RepGraph.SetDebugActor <Class>");
+
+		if (!RepGraphDebugging::CheckWorldForRepGraphCommand(World, TEXT("Net.RepGraph.SetDebugActor")))
+		{
+			return;
+		}
 
 		APlayerController* PC = GEngine->GetFirstLocalPlayerController(World);
 		if (!PC)
@@ -697,13 +748,59 @@ FAutoConsoleCommandWithWorldAndArgs NetRepGraphSetDebugActorConnectionCmd(TEXT("
 	})
 );
 
+void UReplicationGraph::SetLoggedActor(AActor* Actor, APlayerController* PlayerController)
+{
+	if (!Actor)
+	{
+		DebugActorConnectionPair = FActorConnectionPair();
+		UE_LOGF(LogReplicationGraph, Display, "UReplicationGraph::SetLoggedActor cleared");
+		return;
+	}
+
+	const ENetMode NetMode = Actor->GetNetMode();
+	if (!Actor->GetIsReplicated() || !Actor->HasAuthority() || NetMode == NM_Standalone || NetMode == NM_Client)
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("%s is not a replicated actor in a server world."), *Actor->GetPathName()));
+		return;
+	}
+
+	if (PlayerController && PlayerController->GetWorld() != Actor->GetWorld())
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("%s is not in the world of %s."), *PlayerController->GetPathName(), *Actor->GetPathName()));
+		return;
+	}
+
+	UNetConnection* Connection = (PlayerController && PlayerController->HasAuthority()) ? PlayerController->NetConnection.Get() : nullptr;
+	if (PlayerController && !Connection)
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("%s is not the server's controller of a remote player."), *PlayerController->GetPathName()));
+		return;
+	}
+
+	// The graph replicates to a split-screen guest through its parent connection.
+	if (UChildConnection* ChildConnection = Connection ? Connection->GetUChildConnection() : nullptr)
+	{
+		Connection = ChildConnection->Parent;
+	}
+
+	DebugActorConnectionPair = FActorConnectionPair(Actor, Connection);
+	UE_LOGF(LogReplicationGraph, Display, "UReplicationGraph::SetLoggedActor set to %ls/%ls", *Actor->GetPathName(), Connection ? *Connection->Describe() : TEXT("Null"));
+}
+
+AActor* UReplicationGraph::GetLoggedActor(APlayerController*& OutPlayerController)
+{
+	const UNetConnection* Connection = DebugActorConnectionPair.Connection.Get();
+	OutPlayerController = Connection ? Connection->PlayerController.Get() : nullptr;
+	return DebugActorConnectionPair.Actor.Get();
+}
+
 
 // --------------------------------------------------------------------------------------------------------------------------------------------
 // --------------------------------------------------------------------------------------------------------------------------------------------
 // --------------------------------------------------------------------------------------------------------------------------------------------
 
 #if !(UE_BUILD_SHIPPING)
-FAutoConsoleCommandWithWorldAndArgs NetRepGraphSetCellSize(TEXT("Net.RepGraph.Spatial.SetCellSize"), TEXT(""),
+FAutoConsoleCommandWithWorldAndArgs NetRepGraphSetCellSize(TEXT("Net.RepGraph.Spatial.SetCellSize"), TEXT("Sets the cell size of every GridSpatialization2D node. Usage: Net.RepGraph.Spatial.SetCellSize <Size>, Size > 0."),
 FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
 {
 	float NewGridSize = 0.f;
@@ -714,6 +811,7 @@ FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& 
 
 	if (NewGridSize <= 0.f)
 	{
+		UE_LOGF(LogReplicationGraph, Warning, "Net.RepGraph.Spatial.SetCellSize: expected a cell size > 0.");
 		return;
 	}
 
@@ -730,7 +828,8 @@ FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& 
 #endif
 
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
-FAutoConsoleCommandWithWorldAndArgs NetRepGraphForceRebuild(TEXT("Net.RepGraph.Spatial.ForceRebuild"),TEXT(""),
+FAutoConsoleCommandWithWorldAndArgs NetRepGraphForceRebuild(TEXT("Net.RepGraph.Spatial.ForceRebuild"),
+	TEXT("Rebuilds every spatialization grid on its next replication frame."),
 	FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
 	{
 		for (TObjectIterator<UReplicationGraphNode_GridSpatialization2D> It; It; ++It)
@@ -936,6 +1035,7 @@ void LogGraphHelper(FOutputDevice& Ar, const TArray< FString >& Args)
 
 FAutoConsoleCommand RepGraphPrintGraph(TEXT("Net.RepGraph.PrintGraph"), TEXT(""), FConsoleCommandWithArgsDelegate::CreateLambda([](const TArray< FString >& Args) 
 { 
+	FLogScopedCategoryAndVerbosityOverride LogOverride(UE_LOG_CATEGORY_TO_FNAME(LogReplicationGraph), ELogVerbosity::Log);
 	LogGraphHelper(*GLog, Args);
 	
 }));
@@ -1030,7 +1130,7 @@ void UReplicationGraph::LogConnectionGraphNodes(FReplicationGraphDebugInfo& Debu
 {
 	for (const UNetReplicationGraphConnection* ConnectionManager: Connections)
 	{
-		DebugInfo.Log(FString::Printf(TEXT("Connection: %s"), *ConnectionManager->NetConnection->GetPlayerOnlinePlatformName().ToString()));
+		DebugInfo.Log(FString::Printf(TEXT("Connection: %s %s"), *ConnectionManager->GetName(), *GetNameSafe(ConnectionManager->NetConnection)));
 
 		DebugInfo.PushIndent();
 		for (UReplicationGraphNode* Node : ConnectionManager->ConnectionGraphNodes)
@@ -1418,6 +1518,7 @@ TFunction<void()> LogPrioritizedListHelper(FOutputDevice& Ar, const TArray< FStr
 	DO_REPGRAPH_DETAILS(ConnectionManager->bEnableFullActorPrioritizationDetails = true);
 	Handle = ConnectionManager->OnPostReplicatePrioritizeLists.AddLambda([&Ar, bAutoUnregister](UNetReplicationGraphConnection* InConnectionManager, FPrioritizedRepList* List)
 	{
+		FLogScopedCategoryAndVerbosityOverride LogOverride(UE_LOG_CATEGORY_TO_FNAME(LogReplicationGraph), ELogVerbosity::Log);
 		PrintPrioritizedList(Ar, InConnectionManager, List);
 		if (bAutoUnregister)
 		{
@@ -1515,6 +1616,7 @@ FAutoConsoleCommand RepGraphPrintAllCmd(TEXT("Net.RepGraph.PrintAll"), TEXT(""),
 	DO_REPGRAPH_DETAILS(ConnectionManager->bEnableFullActorPrioritizationDetails = true);
 	*Handle = ConnectionManager->OnPostReplicatePrioritizeLists.AddLambda([Handle, FrameCountPtr, Graph](UNetReplicationGraphConnection* InConnectionManager, FPrioritizedRepList* List)
 	{
+		FLogScopedCategoryAndVerbosityOverride LogOverride(UE_LOG_CATEGORY_TO_FNAME(LogReplicationGraph), ELogVerbosity::Log);
 		GLog->Logf(TEXT(""));
 		GLog->Logf(TEXT("===================================================="));
 		GLog->Logf(TEXT("Replication Frame %d"), Graph->GetReplicationGraphFrame());
@@ -1547,7 +1649,8 @@ FAutoConsoleCommand RepDriverListsStatsCmd(TEXT("Net.RepGraph.Lists.Stats"), TEX
 	FActorRepListStatCollector StatCollector;
 	Graph->CollectRepListStats(StatCollector);
 
-	UE_LOGF(LogReplicationGraph, Display, "Printing ActorRepList stats of %ls", *Graph->GetName());
+	FLogScopedCategoryAndVerbosityOverride LogOverride(UE_LOG_CATEGORY_TO_FNAME(LogReplicationGraph), ELogVerbosity::Log);
+	GLog->Logf(TEXT("Printing ActorRepList stats of %s"), *Graph->GetName());
 	StatCollector.PrintCollectedData(*GLog);
 }));
 

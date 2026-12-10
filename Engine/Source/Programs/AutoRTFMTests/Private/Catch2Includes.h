@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -29,6 +30,7 @@ namespace Catch::Benchmark
 
     struct AUTORTFM_DISABLE Benchmark;
     struct AUTORTFM_DISABLE Chronometer;
+    struct AUTORTFM_DISABLE ExecutionPlan;
 
     namespace Detail { struct AUTORTFM_DISABLE BenchmarkFunction; }
 }
@@ -108,18 +110,14 @@ namespace AutoRTFMCatch2
 {
 
 // An AutoRTFM always-open wrapper around Catch::Section
-class Section {
+class AUTORTFM_OPEN Section {
 public:
-    UE_AUTORTFM_ALWAYS_OPEN
     Section(Catch::SectionInfo&& Info) : Inner(std::move(Info)) {}
 
-    UE_AUTORTFM_ALWAYS_OPEN
     Section(Catch::SourceLineInfo const& LineInfo, Catch::StringRef Name, const char* const = nullptr) : Inner(LineInfo, Name) {}
 
-    UE_AUTORTFM_ALWAYS_OPEN
     ~Section() = default;
 
-    UE_AUTORTFM_ALWAYS_OPEN
     explicit operator bool() const { return Inner.operator bool(); }
 
 private:

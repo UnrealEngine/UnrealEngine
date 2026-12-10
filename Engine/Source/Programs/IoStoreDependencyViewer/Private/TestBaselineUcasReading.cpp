@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "IoStoreDependencyViewer.h"
 #include "Misc/CommandLine.h"
@@ -347,7 +348,7 @@ namespace BaselineUcasTest
 					{
 						UE_LOGF(LogIoStoreDependencyViewer, Warning,
 							"Skipping misaligned FFilePackageStoreEntry at %p (expected %d-byte alignment) for package index %d",
-							EntryPtr, alignof(FFilePackageStoreEntry), PackageIndex);
+							EntryPtr, (int32)alignof(FFilePackageStoreEntry), PackageIndex);
 						continue;
 					}
 

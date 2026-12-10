@@ -1,11 +1,14 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "PhysicsEngine/PhysicalAnimationComponent.h"
 #include "Chaos/ImplicitFwd.h"
 #include "PrimitiveDrawingUtils.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Engine/SkeletalMesh.h"
+#include "Engine/World.h"
 #include "Physics/Experimental/PhysScene_Chaos.h"
+#include "Physics/PhysicsReplicationCache.h"
 #include "PhysicsEngine/PhysicsAsset.h"
 #include "PhysicsEngine/SkeletalBodySetup.h"
 #include "Chaos/ChaosConstraintSettings.h"
@@ -184,6 +187,13 @@ FTransform UPhysicalAnimationComponent::GetBodyTargetTransform(FName BodyName) c
 	{
 		for (int32 DataIdx = 0; DataIdx < DriveData.Num(); ++DataIdx)
 		{
+			if (DataIdx >= RuntimeInstanceData.Num())
+			{
+				// RuntimeInstanceData is sized to match DriveData inside UpdatePhysicsEngineImp.
+				// Between an ApplyPhysicalAnimationSettings* call and the next successful tick
+				// (or if UpdatePhysicsEngineImp early-outs) DriveData can be longer.
+				break;
+			}
 			const FPhysicalAnimationData& PhysAnimData = DriveData[DataIdx];
 			const FPhysicalAnimationInstanceData& InstanceData = RuntimeInstanceData[DataIdx];
 			if (BodyName == PhysAnimData.BodyName)
@@ -304,6 +314,12 @@ void UPhysicalAnimationComponent::UpdateTargetActors(ETeleportType TeleportType)
 			const TArrayView<const FTransform> BoneSpaceTransforms = SkeletalMeshComponent->GetBoneSpaceTransformsView();
 			for (int32 DataIdx = 0; DataIdx < DriveData.Num(); ++DataIdx)
 			{
+				if (DataIdx >= RuntimeInstanceData.Num())
+				{
+					// See note in GetBodyTargetTransform - RuntimeInstanceData can lag DriveData
+					// if UpdatePhysicsEngineImp hasn't run / aligned the sizes yet this tick.
+					break;
+				}
 				const FPhysicalAnimationData& PhysAnimData = DriveData[DataIdx];
 				FPhysicalAnimationInstanceData& InstanceData = RuntimeInstanceData[DataIdx];
 
@@ -325,6 +341,12 @@ void UPhysicalAnimationComponent::UpdateTargetActors(ETeleportType TeleportType)
 						if (TeleportType == ETeleportType::TeleportPhysics)
 						{
 							FPhysicsInterface::SetGlobalPose_AssumesLocked(TargetActor, TargetTM);
+
+							// Notify physics replication of the teleport. No-op on clients.
+							if (UWorld* World = GetWorld())
+							{
+								FPhysicsReplicationCache::RegisterTeleport(TargetActor, World->GetPhysicsScene());
+							}
 						}
 					}
 				}
@@ -396,19 +418,31 @@ void UPhysicalAnimationComponent::UpdatePhysicsEngine()
 
 void UPhysicalAnimationComponent::UpdatePhysicsEngineImp()
 {
-	bPhysicsEngineNeedsUpdating = false;
 	UPhysicsAsset* PhysAsset = SkeletalMeshComponent ? SkeletalMeshComponent->GetPhysicsAsset() : nullptr;
 	if(PhysAsset && SkeletalMeshComponent->GetSkeletalMeshAsset())
 	{
+		// Note we use GetEditableComponentSpaceTransforms because we need to update target actors
+		// in the midst of the various anim ticks, before buffers are flipped (which happens in the
+		// skeletal mesh component's post-physics tick)
+		const TArray<FTransform>& SpaceBases = SkeletalMeshComponent->GetEditableComponentSpaceTransforms();
+		if (SpaceBases.IsEmpty())
+		{
+			// See the matching early-out in UpdateTargetActors for the full explanation. IIf
+			// physics blending is toggled on mid-tick, this can end up running while the editable
+			// component-space transforms have been temporarily moved onto a parallel anim
+			// evaluation task, leaving SpaceBases empty. If this has happened, early-out and retry
+			// next tick - bPhysicsEngineNeedsUpdating stays set so we come back here.
+			return;
+		}
+
+		bPhysicsEngineNeedsUpdating = false;
+
 		//TODO: This is hacky and assumes constraints can only be added and not removed. True for now, but bad in general!
 		const int32 NumData = DriveData.Num();
 		const int32 NumInstances = RuntimeInstanceData.Num();
-		
+
 		RuntimeInstanceData.AddZeroed(NumData - NumInstances);
 
-		// Note we use GetEditableComponentSpaceTransforms because we need to update target actors in the midst of the 
-		// various anim ticks, before buffers are flipped (which happens in the skel mesh component's post-physics tick)
-		const TArray<FTransform>& SpaceBases = SkeletalMeshComponent->GetEditableComponentSpaceTransforms();
 		const FReferenceSkeleton& RefSkeleton = SkeletalMeshComponent->GetSkeletalMeshAsset()->GetRefSkeleton();
 
 		FPhysicsCommand::ExecuteWrite(SkeletalMeshComponent, [&]()
@@ -475,6 +509,12 @@ void UPhysicalAnimationComponent::UpdatePhysicsEngineImp()
 				}
 			}
 		});
+	}
+	else
+	{
+		// No usable physics/mesh asset - there's nothing we can do, so clear the flag rather
+		// than busy-retrying every tick. UpdatePhysicsEngine() will set it again when state changes.
+		bPhysicsEngineNeedsUpdating = false;
 	}
 }
 

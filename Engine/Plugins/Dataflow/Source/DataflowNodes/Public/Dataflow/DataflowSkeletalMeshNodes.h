@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once 
 
@@ -51,6 +52,12 @@ private :
 
 	/** Skeletal mesh to use to populate/draw scene elements */
 	const FReferenceSkeleton ReferenceSkeleton;
+
+	/**
+	 * Elements created for each bone (null if the bone could not be added), indexed by bone index.
+	 * Kept here since the render thread must not read DataflowElements, which the GT resets and refills on every debug draw update.
+	 */
+	TArray<TSharedPtr<FDataflowBaseElement>> BoneElements;
 		
 	/** Previous element selection */
 	TArray<bool> PreviousSelection;

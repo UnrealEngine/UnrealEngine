@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "SubmitToolApp.h"
 #include "CoreMinimal.h"
@@ -27,7 +28,11 @@
 #include "Parameters/SubmitToolParametersBuilder.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
 
-#include "Telemetry/TelemetryService.h"
+#include "Logic/Services/Interfaces/ITelemetryService.h"
+#include "Telemetry/NullTelemetry.h"
+#include "Telemetry/StandAloneTelemetry.h"
+#include "Telemetry/SubmitToolStudioTelemetry.h"
+#include "Internationalization/Regex.h"
 #include "Version/AppVersion.h"
 
 #include "Configuration/Configuration.h"
@@ -135,6 +140,31 @@ void FSlateUI::Build(FSubmitToolUserPrefs* UserPrefs, TSharedPtr<FSubmitToolOutp
 	}
 }
 
+static TSharedRef<ITelemetryService> CreateTelemetryService(const FTelemetryParameters& InParams, const FString& InStreamName)
+{
+	if (!InParams.RegexStreamAllowlist.IsEmpty())
+	{
+		FRegexPattern Pattern(InParams.RegexStreamAllowlist, ERegexPatternFlags::CaseInsensitive);
+		FRegexMatcher Matcher(Pattern, InStreamName);
+		if (!Matcher.FindNext())
+		{
+			return MakeShared<FNullTelemetry>();
+		}
+	}
+
+	if (InParams.Instance.Equals(TEXT("StandAlone"), ESearchCase::IgnoreCase) && !InParams.Url.IsEmpty())
+	{
+		return MakeShared<FStandAloneTelemetry>(InParams.Url, FGuid::NewGuid());
+	}
+
+	if (InParams.Instance.Equals(TEXT("StudioTelemetry"), ESearchCase::IgnoreCase))
+	{
+		return MakeShared<FSubmitToolStudioTelemetry>();
+	}
+
+	return MakeShared<FNullTelemetry>();
+}
+
 static void EngineLoop(FModelInterface* ModelInterface)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(EngineLoop);
@@ -158,7 +188,10 @@ static void EngineLoop(FModelInterface* ModelInterface)
 
 		if (IsEngineExitRequested())
 		{
-			FTelemetryService::Get()->Exit();
+			if (TSharedPtr<ITelemetryService> TelemetryService = ModelInterface->GetServiceProvider()->GetService<ITelemetryService>())
+			{
+				TelemetryService->Exit();
+			}
 			// Dispose here so SCCProvider has time to clean up
 			ModelInterface->Dispose();
 		}
@@ -201,6 +234,8 @@ int RunSubmitTool(const TCHAR* CommandLine)
 		LogSubmitToolP4Debug.SetVerbosity(ELogVerbosity::Fatal);
 		LogSubmitToolDebug.SetVerbosity(ELogVerbosity::Fatal);
 		LogSubmitTool.SetVerbosity(ELogVerbosity::Fatal);
+		LogValidators.SetVerbosity(ELogVerbosity::Fatal);
+		LogValidatorsResult.SetVerbosity(ELogVerbosity::Fatal);
 	}
 #endif // !UE_BUILD_SHIPPING
 
@@ -231,6 +266,7 @@ int RunSubmitTool(const TCHAR* CommandLine)
 	// initialize the configuration system
 	FConfiguration::Init();
 
+	TSharedPtr<ITelemetryService> TelemetryService;
 	// App Scope
 	{
 		UE_LOGF(LogSubmitTool, Log, "Version %ls", *FAppVersion::GetVersion());
@@ -276,10 +312,6 @@ int RunSubmitTool(const TCHAR* CommandLine)
 			USubmitToolRPCLibrary* RPCLibrary = NewObject<USubmitToolRPCLibrary>();
 			RPCLibrary->SetModelInterface(ModelInterface.Get());
 			RPCLibrary->RegisterLibraryRPCs();
-
-			LogSubmitToolP4Debug.SetVerbosity(ELogVerbosity::All);
-			LogSubmitToolDebug.SetVerbosity(ELogVerbosity::All);
-			LogSubmitTool.SetVerbosity(ELogVerbosity::All);
 		}
 #endif
 
@@ -287,16 +319,21 @@ int RunSubmitTool(const TCHAR* CommandLine)
 		// do this after initializing UI to give ISTSourceControlService time to populate GetCurrentStreamName
 
 		const FString StreamName = ModelInterface->GetServiceProvider()->GetService<ISTSourceControlService>()->GetCurrentStreamName();
-		FTelemetryService::Init(ModelInterface->GetParameters().Telemetry, StreamName);
-		FTelemetryService::Get()->Start(StreamName);
+		TelemetryService = CreateTelemetryService(ModelInterface->GetParameters().Telemetry, StreamName);
+		TelemetryService->Start(StreamName);
+		ModelInterface->GetServiceProvider()->RegisterService<ITelemetryService>(TelemetryService.ToSharedRef());
 
 		// Tick the application until shutdown
 		EngineLoop(ModelInterface.Get());
+	}
 
-		// ensure all the telemetry events are flushed before unloading modules
+	// Make sure Telemetry service is the last one to be destroyed to prevent destructor race conditions
+	if (TelemetryService != nullptr)
+	{
+		// Ensure all the telemetry events are flushed before unloading modules
 		TRACE_CPUPROFILER_EVENT_SCOPE(FlushTelemetry);
-		FTelemetryService::BlockFlush(5.f);
-		FTelemetryService::Shutdown();
+		TelemetryService->BlockFlush(5.f);
+		TelemetryService = nullptr;
 	}
 
 	TRACE_CPUPROFILER_EVENT_SCOPE(Shutdown);
@@ -320,11 +357,20 @@ UE::Tasks::TTask<TUniquePtr<FModelInterface>> SyncConfigAndInitializeModelInterf
 		TSharedPtr<ISTSourceControlService> SourceControlService = MakeShared<FSubmitToolPerforce>();
 		FSubmitToolParametersBuilder ParametersBuilder;
 		FGeneralParameters GeneralParameters = ParametersBuilder.ReadGeneralParametersFromLocalConfig();
+
+		TSharedPtr<TMap<FString, FSharedBuffer>> PrintedFiles = MakeShared<TMap<FString, FSharedBuffer>>();
+		UE::Tasks::TTask<bool> PrintTask;
+		if (GeneralParameters.PrintOnStartupPaths.Num() > 0)
+		{
+			TArray<FString> DepotPaths;
+			GeneralParameters.PrintOnStartupPaths.GetKeys(DepotPaths);
+
+			PrintTask = SourceControlService->DownloadFiles(MoveTemp(DepotPaths), PrintedFiles, true);
+		}
+
 		if(GeneralParameters.SyncOnStartupPaths.Num() > 0)
 		{
 			TRACE_CPUPROFILER_EVENT_SCOPE(FSubmitToolApp::SyncOnStartupFiles);
-			const FString Root = FConfiguration::Substitute(TEXT("$(root)"));
-
 			TArray<FString> Files;
 			Files.Reserve(GeneralParameters.SyncOnStartupPaths.Num());
 			for (const FString& Path : GeneralParameters.SyncOnStartupPaths)
@@ -332,7 +378,28 @@ UE::Tasks::TTask<TUniquePtr<FModelInterface>> SyncConfigAndInitializeModelInterf
 				Files.Add(FConfiguration::SubstituteAndNormalizeFilename(Path));
 			}
 
-			SourceControlService->RunSyncCommand(TEXT("sync"), MoveTemp(Files), true);
+			FSCCommandConfig AdditionalConfig;
+			AdditionalConfig.bSilentErrors = true;
+			SourceControlService->RunSyncCommand(TEXT("sync"), MoveTemp(Files), AdditionalConfig);
+		}
+
+		if (PrintTask.IsValid())
+		{
+			PrintTask.Wait(FTimespan::FromSeconds(5));
+			if (PrintTask.IsCompleted())
+			{
+				for (const TPair<FString, FSharedBuffer>& PrintedFile : *PrintedFiles)
+				{
+					if (GeneralParameters.PrintOnStartupPaths.Contains(PrintedFile.Key))
+					{
+						FString LocalPath = FConfiguration::Substitute(GeneralParameters.PrintOnStartupPaths[PrintedFile.Key]);
+						if (TUniquePtr<FArchive> File{ IFileManager::Get().CreateFileWriter(*LocalPath, FILEWRITE_EvenIfReadOnly) })
+						{
+							File->Serialize(const_cast<void*>(PrintedFile.Value.GetData()), PrintedFile.Value.GetSize());
+						}
+					}
+				}
+			}
 		}
 
 		TRACE_CPUPROFILER_EVENT_SCOPE(FSubmitToolApp::InitializeModelInterface);

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #define APSTUDIO_READONLY_SYMBOLS
 
@@ -12,16 +13,9 @@
 #define PREPROCESSOR_TO_STRING(x) PREPROCESSOR_TO_STRING_INNER(x)
 #define PREPROCESSOR_TO_STRING_INNER(x) #x
 
-#define PORTAL_VERSION_STRING \
-	VERSION_STRINGIFY(BUILDPATCHTOOL_MAJOR_VERSION) \
-	VERSION_TEXT(".") \
-	VERSION_STRINGIFY(BUILDPATCHTOOL_MINOR_VERSION) \
-	VERSION_TEXT(".") \
-	VERSION_STRINGIFY(BUILDPATCHTOOL_PATCH_VERSION) \
-	VERSION_TEXT("-") \
-	VERSION_STRINGIFY(PORTAL_CHANGELIST) \
-	VERSION_TEXT("+") \
-	PREPROCESSOR_TO_STRING(PORTAL_BRANCH_NAME)
+// BUILDPATCHTOOL_PRODUCT_VERSION_STRING is defined in BuildPatchToolVersion.h
+// (included above) and shared with the C++ console banner so the .exe
+// Properties "Product version" field and the runtime banner stay in sync.
 
 #ifdef PROJECT_PRODUCT_NAME
 #define BUILD_PROJECT_PRODUCT_NAME PREPROCESSOR_TO_STRING(PROJECT_PRODUCT_NAME)
@@ -29,10 +23,21 @@
 #define BUILD_PROJECT_PRODUCT_NAME PREPROCESSOR_TO_STRING(UE_APP_NAME)
 #endif
 
-#ifdef PROJECT_PRODUCT_IDENTIFIER
+// Override path for targets shipping under a different identity than UBT's .uproject autodetect.
+#ifdef BPT_PRODUCT_IDENTIFIER_OVERRIDE
+#define BUILD_PROJECT_PRODUCT_IDENTIFIER PREPROCESSOR_TO_STRING(BPT_PRODUCT_IDENTIFIER_OVERRIDE)
+#elif defined(PROJECT_PRODUCT_IDENTIFIER)
 #define BUILD_PROJECT_PRODUCT_IDENTIFIER PREPROCESSOR_TO_STRING(PROJECT_PRODUCT_IDENTIFIER)
 #else
 #define BUILD_PROJECT_PRODUCT_IDENTIFIER EPIC_PRODUCT_IDENTIFIER
+#endif
+
+// Override path for targets whose binary is renamed after build. UBT appends its
+// ORIGINAL_FILE_NAME to the rc rsp after GlobalDefinitions, so a target can't override it directly.
+#ifdef BPT_ORIGINAL_FILE_NAME_OVERRIDE
+#define BUILD_ORIGINAL_FILE_NAME PREPROCESSOR_TO_STRING(BPT_ORIGINAL_FILE_NAME_OVERRIDE)
+#else
+#define BUILD_ORIGINAL_FILE_NAME PREPROCESSOR_TO_STRING(ORIGINAL_FILE_NAME)
 #endif
 
 /////////////////////////////////////////////////////////////////////////////
@@ -60,10 +65,10 @@ BEGIN
 			VALUE "CompanyName", EPIC_COMPANY_NAME
 			VALUE "LegalCopyright", EPIC_COPYRIGHT_STRING
 			VALUE "ProductName", "Build Patch Tool"
-			VALUE "ProductVersion", PORTAL_VERSION_STRING
+			VALUE "ProductVersion", BUILDPATCHTOOL_PRODUCT_VERSION_STRING
 			VALUE "FileDescription", BUILD_PROJECT_PRODUCT_NAME
 			VALUE "InternalName", BUILD_PROJECT_PRODUCT_IDENTIFIER
-			VALUE "OriginalFilename", PREPROCESSOR_TO_STRING(ORIGINAL_FILE_NAME)
+			VALUE "OriginalFilename", BUILD_ORIGINAL_FILE_NAME
         END
     END
     BLOCK "VarFileInfo"

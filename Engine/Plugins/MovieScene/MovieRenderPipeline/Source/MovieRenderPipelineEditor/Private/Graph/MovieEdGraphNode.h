@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 #include "CoreTypes.h"
@@ -20,6 +21,19 @@ public:
 
 	void OnRuntimeNodeChanged(const UMovieGraphNode* InChangedNode);
 
+	/**
+	 * Updates this node's position, comment, comment bubble state, and enabled state to match the runtime node, which is the source of truth
+	 * for them. If bInMarkDirty is false, the change isn't transacted and doesn't dirty the package, which suits bringing the editor node back
+	 * in sync when the graph is opened.
+	 */
+	void SyncPresentationFromRuntimeNode(const bool bInMarkDirty);
+
+	/**
+	 * Determines if this node's position, comment, comment bubble state, and enabled state match the runtime node's. False if there is no
+	 * runtime node.
+	 */
+	bool IsPresentationInSyncWithRuntimeNode() const;
+
 	//~ Begin UEdGraphNode Interface
 	virtual void PostLoad() override;
 	virtual void ReconstructNode() override;
@@ -31,6 +45,7 @@ public:
 	virtual void OnCommentBubbleToggled(bool bInCommentBubbleVisible) override;
 	virtual void PrepareForCopying() override;
 	virtual void PostPasteNode() override;
+	virtual bool CanPasteHere(const UEdGraph* TargetGraph) const override;
 	virtual void GetNodeContextMenuActions(UToolMenu* Menu, UGraphNodeContextMenuContext* Context) const override;
 	//~ End UEdGraphNode Interface
 
@@ -59,21 +74,25 @@ protected:
 	void ReconstructPins();
 
 	/** Update the position of the underlying runtime node to match the editor node. */
-	void UpdatePosition() const;
+	void UpdatePosition();
 
 	/**
 	 * Update the comment bubble pin state on the underlying runtime node to match the editor node. Note that
 	 * comment bubble visibility state and comment text are handled by UEdGraphNode overrides.
 	 */
-	void UpdateCommentBubblePinned() const;
+	void UpdateCommentBubblePinned();
 
 	/**
 	 * Update the enable state of the underlying runtime node to match the editor node.
 	 */
-	void UpdateEnableState() const;
+	void UpdateEnableState();
 
 	/** Registers any delegates needed by the node. */
 	void RegisterDelegates();
+
+	void OnRuntimeNodePresentationChanged(const UMovieGraphNode* InChangedNode);
+
+	void CopyPresentationFromRuntimeNode();
 
 protected:
 	/** The runtime node that this editor node represents. */
@@ -89,6 +108,12 @@ protected:
 
 	/** Should we early out in ReconstructNode(), skipping restoring the connections to other nodes. Set during Copy/Paste. */
 	bool bDisableReconstructNode = false;
+
+	/**
+	 * Set while this node is pushing its own changes to the runtime node, so the runtime node's change notifications aren't synced back. Position
+	 * is pushed one axis at a time, so syncing back mid-push would revert the axis that hasn't been pushed yet.
+	 */
+	bool bIsUpdatingRuntimeNode = false;
 
 	/** The graph that this node originated from during a copy/paste operation. This value should never be used outside of copy/paste logic. */
 	UPROPERTY(SkipSerialization)

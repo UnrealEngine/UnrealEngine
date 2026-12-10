@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "RGBToYUVShader.h"
 #include "GlobalShader.h"
@@ -51,7 +52,7 @@ void FRGBToYUVShader::Dispatch(FRHICommandListImmediate& RHICmdList, const FRGBT
 	PassParametersY.OutputU = InParameters.DestPlaneU;
 	PassParametersY.OutputV = InParameters.DestPlaneV;
 
-	TShaderMapRef<FExtractI420CS> ComputeShaderY(GetGlobalShaderMap(GMaxRHIFeatureLevel));
+	TShaderMapRef<FExtractI420CS> ComputeShaderY(GetGlobalShaderMap(GMaxRHIShaderPlatform));
 	FComputeShaderUtils::Dispatch(RHICmdList, ComputeShaderY, PassParametersY,
 		FIntVector(FMath::DivideAndRoundUp(InParameters.DestPlaneYDimensions.X, NUM_THREADS_PER_GROUP_DIMENSION),
 			FMath::DivideAndRoundUp(InParameters.DestPlaneYDimensions.Y, NUM_THREADS_PER_GROUP_DIMENSION), 1));

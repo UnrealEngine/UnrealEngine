@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -19,7 +20,7 @@ class USettings : public UDeveloperSettings
 	GENERATED_BODY()
 
 public:
-	UE_API TSoftObjectPtr<MeshPartition::UMeshPartitionDefinition> GetDefaultDefinition() const { return DefaultDefinition; }
+	TSoftObjectPtr<MeshPartition::UMeshPartitionDefinition> GetDefaultDefinition() const { return DefaultDefinition; }
 
 protected:
 	UPROPERTY(EditAnywhere, config, Category = "Definition", meta = (ToolTip = "Default Definition that will be used when creating new mesh partition actors."))

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 #pragma once
 
 #include "uLang/Toolchain/ModularFeature.h"
@@ -32,7 +33,7 @@ class TApiLayerInjection : public TModularFeature<FeatureType>
 {
 public:
     /** @return True to halt the toolchain from continuing to build -- NOTE: could be ignored (depending on current build settings). */
-    virtual bool Ingest(InjectionArgsType... Args, const SBuildContext& BuildContext) = 0;
+    AUTORTFM_DISABLE virtual bool Ingest(InjectionArgsType... Args, const SBuildContext& BuildContext) = 0;
 };
 
 class IPreParseInjection         : public TApiLayerInjection<IPreParseInjection, const CUTF8StringView&>                                            { ULANG_FEATURE_ID_DECL(IPreParseInjection); };

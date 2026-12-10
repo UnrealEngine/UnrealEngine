@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -539,7 +540,7 @@ public:
 		{
 			if (Ar.IsLoading() || !bUseVertexCompactMap)
 			{
-				VertexBoneWeights.Serialize<false, false>(Ar);
+				VertexBoneWeights.template Serialize<false, false>(Ar);
 			}
 			else
 			{
@@ -555,7 +556,7 @@ public:
 					}
 				}
 
-				VertexBoneWeightsCompact.Serialize<false, false>(Ar);
+				VertexBoneWeightsCompact.template Serialize<false, false>(Ar);
 			}
 		}
 		else

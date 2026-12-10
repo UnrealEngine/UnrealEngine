@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -10,6 +11,9 @@
 #define PATH_TRACER_KERNEL_CAMERA 0   // Camera rays only
 #define PATH_TRACER_KERNEL_INNER  1   // Internal single-bounce
 #define PATH_TRACER_KERNEL_TAIL   2   // Internal tail bounces (from a fixed point up to the max)
+
+#define PATH_TRACER_DENOISER_ALBEDO_NORMAL 0  // OIDN style (used by reference mode)
+#define PATH_TRACER_DENOISER_GUIDE_BUFFERS 1  // DLSS-RR style (used by pt debug modes)
 
 // Constants for the 'Flags' field of FPathTracingLight
 #define PATHTRACER_FLAG_LIGHTING_CHANNEL_MASK				(7 << 0)	// Which lighting channel is this light assigned to?
@@ -46,6 +50,7 @@
 #define PATHTRACER_CONTRIBUTION_DIFFUSE                      2
 #define PATHTRACER_CONTRIBUTION_SPECULAR                     4
 #define PATHTRACER_CONTRIBUTION_VOLUME                       8
+#define PATHTRACER_CONTRIBUTION_ALL                          15
 
 // Constants for the path tracer light grid
 #define PATHTRACER_LIGHT_GRID_SINGULAR_MASK					0x80000000u

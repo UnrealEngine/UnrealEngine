@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 	ShaderLibraryInstance.cpp: 
@@ -287,6 +288,19 @@ bool FShaderLibraryInstance::TryInsertResource(FShaderMapResource_SharedCode* In
 	return true;
 }
 
+bool FShaderLibraryInstance::HasAnyShaderRHICreated() const
+{
+	FRWScopeLock Locker(const_cast<FRWLock&>(ResourceLock), SLT_ReadOnly);
+	for (const FShaderMapResource_SharedCode* Resource : Resources)
+	{
+		if (Resource && Resource->ContainsAtLeastOneRHIShaderCreated())
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
 bool FShaderLibraryInstance::TryRemoveResource(FShaderMapResource_SharedCode* Resource, bool bForceRemoval)
 {
 	if (Resource->GetNumRefs() == 0 || bForceRemoval)
@@ -397,11 +411,11 @@ void FShaderLibraryInstance::ResolvePackageShaderMap(int32 ShaderMapIndex, FCore
 	Library->ResolveShaderMap(ShaderMapIndex, IoChunkIdResolvedFunc);
 }
 
-void FShaderLibraryInstance::PreloadPackageShaderMap(int32 ShaderMapIndex, FCoreDelegates::FAttachShaderReadRequestFunc AttachShaderReadRequestFunc)
+TRefCountPtr<FShaderMapResource_SharedCode> FShaderLibraryInstance::PreloadPackageShaderMap(int32 ShaderMapIndex, FCoreDelegates::FAttachShaderReadRequestFunc AttachShaderReadRequestFunc)
 {
 	if (!IsShaderMapResourceResolved(ShaderMapIndex))
 	{
-		return;
+		return nullptr;
 	}
 
 	FRWScopeLock Locker(ResourceLock, SLT_Write);
@@ -415,21 +429,7 @@ void FShaderLibraryInstance::PreloadPackageShaderMap(int32 ShaderMapIndex, FCore
 		}
 		BeginInitResource(Resource);
 	}
-	Resource->AddRef();
-}
-
-void FShaderLibraryInstance::ReleasePreloadedPackageShaderMap(int32 ShaderMapIndex)
-{
-	FShaderMapResource_SharedCode* Resource = nullptr;
-	{
-		FRWScopeLock Locker(ResourceLock, SLT_Write);
-		Resource = Resources[ShaderMapIndex];
-	}
-
-	if (Resource)
-	{
-		Resource->Release();
-	}
+	return Resource;
 }
 
 bool FShaderLibraryInstance::HasContentFrom(const FString& ShaderCodeDir, FString const& InLibraryName) const

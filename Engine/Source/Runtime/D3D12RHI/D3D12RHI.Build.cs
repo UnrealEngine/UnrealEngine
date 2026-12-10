@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 using EpicGames.Core;
 using UnrealBuildTool;
@@ -48,6 +49,9 @@ public class D3D12RHI : ModuleRules
 			}
 
 			PublicDefinitions.Add("D3D12RHI_PLATFORM_HAS_CUSTOM_INTERFACE=0");
+
+			PrivateDependencyModuleNames.Add("ASDCore");
+			PublicDefinitions.Add("D3D12RHI_USE_ASD=1");
 
 			if (Target.WindowsPlatform.bPixProfilingEnabled &&
 				(Target.Configuration != UnrealTargetConfiguration.Shipping || Target.bAllowProfileGPUInShipping) &&

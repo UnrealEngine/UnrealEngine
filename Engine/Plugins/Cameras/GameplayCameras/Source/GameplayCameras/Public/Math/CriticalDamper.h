@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -37,8 +38,8 @@ struct FCriticalDamper
 {
 public:
 
-	FCriticalDamper();
-	FCriticalDamper(float InW0);
+	GAMEPLAYCAMERAS_API FCriticalDamper();
+	GAMEPLAYCAMERAS_API FCriticalDamper(float InW0);
 
 	/**
 	 * Resets the initial conditions (aka the previous frame's state) of the

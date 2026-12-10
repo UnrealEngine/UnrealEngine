@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -41,6 +42,15 @@ public:
 	
 	void Start(TSharedPtr<IMessageBus, ESPMode::ThreadSafe> InBus);
 	void Stop();
+
+	/** Whether messages are currently intercepted */
+	bool IsIntercepting() const
+	{
+		return bIsIntercepting;
+	}
+
+	/** Number of intercepted messages waiting for the other cluster nodes */
+	int32 GetQueuedMessageCount() const;
 	
 	void SyncMessages();
 	void HandleClusterEvent(const FDisplayClusterClusterEventJson& InEvent);
@@ -74,7 +84,7 @@ private:
 	IDisplayClusterClusterManager* ClusterManager;
 
 	/** Critical section for the intercepted messages. */
-	FCriticalSection ContextQueueCS;
+	mutable FCriticalSection ContextQueueCS;
 
 	/** Settings to be used for interception */
 	FMessageInterceptionSettings InterceptionSettings;

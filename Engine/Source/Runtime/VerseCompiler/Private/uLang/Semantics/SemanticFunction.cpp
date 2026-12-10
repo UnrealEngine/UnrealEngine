@@ -1,10 +1,11 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 // uLang Compiler Public API
 
 #include "uLang/Semantics/SemanticFunction.h"
 #include "uLang/Semantics/Definition.h"
 #include "uLang/Semantics/SemanticClass.h"
-#include "uLang/Semantics/SemanticInterface.h"
+#include "uLang/Semantics/Expression.h"
 #include "uLang/Semantics/SemanticProgram.h"
 #include "uLang/Semantics/TypeVariable.h"
 
@@ -67,19 +68,6 @@ uLang::TSPtr<uLang::CExprClassDefinition> CFunction::GetBodyClassDefinitionAst()
     return nullptr;
 }
 
-uLang::TSPtr<uLang::CExprInterfaceDefinition> CFunction::GetBodyInterfaceDefinitionAst() const
-{
-    ULANG_ASSERTF(!GetIrNode(true), "Called AST function on when IR available");
-    if (TSPtr<CExpressionBase> BodyAst = GetBodyAst())
-    {
-        if (BodyAst->GetNodeType() == EAstNodeType::Definition_Interface)
-        {
-            return Move(BodyAst.As<CExprInterfaceDefinition>());
-        }
-    }
-    return nullptr;
-}
-
 CExprClassDefinition* CFunction::GetBodyClassDefinitionIr() const
 {
     if (CExpressionBase* BodyIr = GetBodyIr())
@@ -87,18 +75,6 @@ CExprClassDefinition* CFunction::GetBodyClassDefinitionIr() const
         if (BodyIr->GetNodeType() == EAstNodeType::Definition_Class)
         {
             return static_cast<CExprClassDefinition*>(BodyIr);
-        }
-    }
-    return nullptr;
-}
-
-CExprInterfaceDefinition* CFunction::GetBodyInterfaceDefinitionIr() const
-{
-    if (CExpressionBase* BodyIr = GetBodyIr())
-    {
-        if (BodyIr->GetNodeType() == EAstNodeType::Definition_Interface)
-        {
-            return static_cast<CExprInterfaceDefinition*>(BodyIr);
         }
     }
     return nullptr;
@@ -116,7 +92,7 @@ TOptional<const CClass*> CFunction::GetMaybeClassScope() const
 
     if (ParentScope)
     {
-        MaybeClass = static_cast<const CClass*>(ParentScope);
+        MaybeClass = ParentScope->AsClass();
     }
 
     return MaybeClass;
@@ -133,11 +109,7 @@ TOptional<const CNominalType*> CFunction::GetMaybeContextType() const
     const CScope* ParentScope = GetParentScope();
     if (ParentScope->GetKind() == CScope::EKind::Class)
     {
-        return static_cast<const CClass*>(ParentScope);
-    }
-    else if (ParentScope->GetKind() == CScope::EKind::Interface)
-    {
-        return static_cast<const CInterface*>(ParentScope);
+        return ParentScope->AsClass();
     }
     else
     {

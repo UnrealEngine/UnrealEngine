@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "MetasoundDynamicGraphAlgo.h"
 
@@ -98,7 +99,7 @@ namespace Metasound
 				}
 
 				// Sort the entries by ordinal. Only update table entries in the given range. 
-				SortExecutionTable(TArrayView<const EntryType>(InOutTable.GetData() + StartTableIndex, EndTableIndex - StartTableIndex));
+				SortExecutionTable(TArrayView<EntryType>(InOutTable.GetData() + StartTableIndex, EndTableIndex - StartTableIndex));
 			}
 
 			template<typename EntryType, typename FunctionType>

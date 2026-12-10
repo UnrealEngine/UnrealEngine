@@ -1,8 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "UbaTest.h"
 #include "UbaDirectoryTableHolder.h"
 #include "UbaFileMapping.h"
+#include "UbaPathUtils.h"
 
 UBA_DEFINE_TEST_GROUP(DirectoryTable, 50)
 
@@ -81,6 +83,128 @@ namespace uba
 		DirTableOffset entryOffset;
 		CHECK_TRUE(dir.EntryExists(barFile, false, &entryOffset) == DirectoryTable::Exists_Yes);
 		CHECK_TRUE(!dir.GetAttributes(entryOffset));
+
+		return true;
+	}
+
+	// Every update of a directory appends a link to its chain in the table. A long session (the same files being re-registered over and over) can
+	// make the chain much longer than what PopulateDirectoryRecursive keeps in its inline buffer or its first heap buffer.
+	UBA_TEST(DirectoryTable, LongDirectoryChain)
+	{
+		DirectoryTableHolder holder(logger.m_writer, TC(""), false);
+		holder.SetTreatTempDirAsEmpty();
+		CHECK_TRUE(holder.RefreshDirectory(testRootDir.data, true));
+
+		StringBuffer<> fooFile;
+		CHECK_TRUE(CreateTestFile(fooFile, logger, testRootDir, TCV("foo.txt"), TCV("foo")));
+
+		// A link is only added when the file has changed (last write time) since it was last registered
+		#if !PLATFORM_WINDOWS
+		constexpr u32 chainLength = 2*1024*1024 + 4096; // Past the old fixed 1M entries fallback buffer
+		for (u32 i=0; i!=chainLength; ++i)
+		{
+			timespec times[2] = {{0, UTIME_OMIT}, {time_t(1000000000 + i/1000), long(i%1000)*1000000}};
+			CHECK_TRUE(utimensat(AT_FDCWD, fooFile.data, times, 0) == 0);
+			CHECK_TRUE(holder.RegisterNewFile(fooFile.data));
+		}
+		#else
+		return true;
+		#endif
+
+		MemoryBlock dirMem(TC("Mem"));
+		DirectoryTable dir(dirMem);
+		dir.Init(holder.GetDirectoryTableMemory(), 0, holder.GetDirectoryTableSize(nullptr).main);
+		CHECK_TRUE(dir.EntryExists(fooFile, true) == DirectoryTable::Exists_Yes);
+		return true;
+	}
+
+	UBA_TEST(DirectoryTable, FinalPathCasing)
+	{
+		if constexpr (!IsWindows || !CaseInsensitiveFs)
+			return true;
+
+		StringBuffer<> directory(testRootDir);
+		directory.Append(TCV("FinalPathCaseDir"));
+		CHECK_TRUE(CreateDirectoryW(directory.data));
+
+		StringBuffer<> file;
+		CHECK_TRUE(CreateTestFile(file, logger, directory, TCV("CaseSensitiveFinalPath.txt"), TCV("contents")));
+
+		const tchar* firstSlash = TStrchr(file.data + 3, PathSeparator);
+		CHECK_TRUE(firstSlash);
+		const tchar* secondSlash = TStrchr(firstSlash + 1, PathSeparator);
+		CHECK_TRUE(secondSlash);
+
+		DirectoryTableHolder holder(logger.m_writer, TC(""), false);
+		StringBuffer<> rootDirectory;
+		rootDirectory.Append(file.data, u64(firstSlash - file.data));
+		CHECK_TRUE(holder.RefreshDirectory(rootDirectory.data, true));
+
+		StringBuffer<> requestedPath(file);
+		requestedPath.MakeLower();
+		StringBuffer<> finalPath;
+		holder.m_directoryTable.GetFinalPath(finalPath, requestedPath.data);
+
+		StringBuffer<> canonicalPrefix;
+		canonicalPrefix.Append(requestedPath.data, u64(firstSlash - file.data));
+		canonicalPrefix.Append(firstSlash, u64(secondSlash - firstSlash));
+		CHECK_TRUE(finalPath.StartsWith(canonicalPrefix, false));
+		return true;
+	}
+
+	UBA_TEST(DirectoryTable, OverlayMutationOffsets)
+	{
+		DirectoryTableHolder holder(logger.m_writer, TC(""), false);
+		holder.SetTreatTempDirAsEmpty();
+		CHECK_TRUE(holder.RefreshDirectory(testRootDir.data, true));
+
+		DirectoryTableOverlay overlay;
+		holder.CreateOverlay(overlay);
+
+		MemoryBlock dirMem(TC("Mem"));
+		DirectoryTable dir(dirMem);
+		dir.Init(holder.GetDirectoryTableMemory(), 0, holder.GetDirectoryTableSize(nullptr).main);
+		dir.InitOverlay(overlay.memory, overlay.size);
+
+		StringBuffer<> file(testRootDir);
+		file.Append(TCV("offset.txt"));
+		StringKey fileKey = CaseInsensitiveFs ? ToStringKeyLower(file) : ToStringKey(file);
+
+		DirTableOffset createOffset;
+		{
+			OverlayEditScope scope(overlay);
+			CHECK_TRUE(holder.RegisterOverlayCreateOrWrite(scope, fileKey, file, 3, 100, DefaultAttributes(), {}, &createOffset));
+		}
+		CHECK_TRUE(IsValidEntry(createOffset));
+		CHECK_TRUE(!IsOverlayOffset(createOffset)); // Host responses carry raw overlay offsets.
+		dir.ParseDirectoryTable(holder.GetDirectoryTableSize(&overlay));
+		DirTableOffset parsedOffset;
+		CHECK_TRUE(dir.EntryExists(file, false, &parsedOffset) == DirectoryTable::Exists_Yes);
+		CHECK_TRUE(parsedOffset.internal == (createOffset.internal | OverlayTableFlag));
+
+		DirTableOffset rewriteOffset;
+		{
+			OverlayEditScope scope(overlay);
+			CHECK_TRUE(holder.RegisterOverlayCreateOrWrite(scope, fileKey, file, 0, 101, DefaultAttributes(), {}, &rewriteOffset));
+		}
+		CHECK_TRUE(rewriteOffset.internal > createOffset.internal);
+		dir.ParseDirectoryTable(holder.GetDirectoryTableSize(&overlay));
+		CHECK_TRUE(dir.EntryExists(file, false, &parsedOffset) == DirectoryTable::Exists_Yes);
+		CHECK_TRUE(parsedOffset.internal == (rewriteOffset.internal | OverlayTableFlag));
+		DirectoryTable::EntryInformation entryInfo;
+		dir.GetEntryInformation(entryInfo, parsedOffset);
+		CHECK_TRUE(entryInfo.size == 0);
+
+		DirTableOffset deleteOffset;
+		{
+			OverlayEditScope scope(overlay);
+			CHECK_TRUE(holder.RegisterOverlayDelete(scope, fileKey, file, &deleteOffset));
+		}
+		CHECK_TRUE(deleteOffset.internal > rewriteOffset.internal);
+		dir.ParseDirectoryTable(holder.GetDirectoryTableSize(&overlay));
+		CHECK_TRUE(dir.EntryExists(file, false, &parsedOffset) == DirectoryTable::Exists_Yes);
+		CHECK_TRUE(parsedOffset.internal == (deleteOffset.internal | OverlayTableFlag));
+		CHECK_TRUE(dir.GetAttributes(parsedOffset) == 0);
 
 		return true;
 	}
@@ -540,6 +664,52 @@ namespace uba
 		CHECK_TRUE(consumer.EntryExists(yDir, true) == DirectoryTable::Exists_Yes);
 		CHECK_TRUE(consumer.EntryExists(leafFile) == DirectoryTable::Exists_Yes);
 
+		return true;
+	}
+
+	UBA_TEST(DirectoryTable, ForcedEmptyMissIsUnknown)
+	{
+		#if PLATFORM_WINDOWS
+		// The forced empty temp directory only lists children registered after it was written. A reader that parsed it
+		// before a child was registered must report a miss under it as unknown so the lookup asks the session.
+		DirectoryTableHolder holder(logger.m_writer, TC(""), false);
+		holder.SetTreatTempDirAsEmpty();
+
+		tchar systemTemp[256];
+		CHECK_TRUE(GetEnvironmentVariableW(L"TEMP", systemTemp, 256));
+		StringBuffer<> tempDir;
+		CHECK_TRUE(FixPath(systemTemp, nullptr, 0, tempDir));
+
+		StringBuffer<MaxPath> childDir(tempDir);
+		childDir.EnsureEndsWithSlash().Append(TCV("UbaTestForcedEmpty"));
+		DeleteAllFiles(logger, childDir.data);
+		CHECK_TRUE(CreateDirectoryW(childDir.data));
+		auto deleteChildDir = MakeGuard([&]() { DeleteAllFiles(logger, childDir.data); });
+		StringBuffer<> childFile;
+		CHECK_TRUE(CreateTestFile(childFile, logger, childDir, TCV("input.txt"), TCV("in")));
+
+		// Temp is written on its own, as when a listing elsewhere in the tree reaches it first
+		StringBuffer<> tempLookup(tempDir);
+		tempLookup.MakeLower();
+		holder.WriteDirectoryEntries(ToStringKey(tempLookup), tempDir);
+
+		MemoryBlock dirMem(TC("Mem"));
+		DirectoryTable reader(dirMem);
+		reader.Init(holder.GetDirectoryTableMemory(), 0, holder.GetDirectoryTableSize(nullptr).main);
+		CHECK_TRUE(reader.EntryExists(childFile) == DirectoryTable::Exists_Maybe);
+
+		// The session's answer to the reader: list the file's directory, which also registers it under temp
+		StringBuffer<> childLookup(childDir);
+		childLookup.MakeLower();
+		holder.WriteDirectoryEntries(ToStringKey(childLookup), childDir);
+		reader.ParseDirectoryTable(holder.GetDirectoryTableSize(nullptr));
+		CHECK_TRUE(reader.EntryExists(childFile) == DirectoryTable::Exists_Yes);
+
+		// A miss directly in temp is still left to the session
+		StringBuffer<> missingFile(tempDir);
+		missingFile.EnsureEndsWithSlash().Append(TCV("UbaTestForcedEmptyMissing.txt"));
+		CHECK_TRUE(reader.EntryExists(missingFile) == DirectoryTable::Exists_Maybe);
+		#endif
 		return true;
 	}
 }

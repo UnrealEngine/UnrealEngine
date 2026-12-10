@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -6,21 +7,27 @@
 #include "Containers/UnrealString.h"
 #include "CoreTypes.h"
 #include "Delegates/Delegate.h"
+#include "HAL/CriticalSection.h"
 #include "HAL/PlatformCrt.h"
 #include "Math/IntPoint.h"
 #include "Math/MathFwd.h"
 #include "Math/Vector2D.h"
 #include "Math/Vector4.h"
+#include "Templates/FunctionFwd.h"
 #include "Templates/SharedPointer.h"
 #include "GenericPlatform/GenericApplicationMessageHandler.h"
 #include "GenericPlatform/GenericWindow.h"
 #include "GenericPlatform/GenericWindowDefinition.h"
 
+class FGameThreadInputEventConsumer;
 class FGenericAccessibleMessageHandler;
+class FMultiThreadedInputMessageHandler;
 class FSlateApplication;
 class IAnalyticsProvider;
 class ICursor;
+class IInputDevice;
 class IInputInterface;
+class IModularFeature;
 class ITextInputMethodSystem;
 
 /**
@@ -455,6 +462,54 @@ public:
 
 	TSharedRef< FGenericApplicationMessageHandler > GetMessageHandler() { return MessageHandler; }
 
+	/**
+	 * Creates the proxy input thread message handler and game thread consumer for input thread
+	 * events. Only enable them if the input thread is actually active.
+	 */
+	APPLICATIONCORE_API void InitializeInputProcessing();
+
+	/**
+	 * If true, set the app's message handler to the multithreaded input proxy handle.
+	 * If false, then set the app's message handler to the default.
+	 */
+	APPLICATIONCORE_API void SetInputProxyEnabled(bool bEnabled);
+
+	/**
+	 * Full teardown: removes the proxy (restoring the real handler), then unregisters + drops the
+	 * game-thread consumer. Idempotent. Used at application shutdown / platform-application swap —
+	 * runtime CVar toggles use SetInputProxyEnabled instead (which keeps the consumer). The caller
+	 * must ensure no off-game-thread poll is in flight (stop the input thread first). Game thread only.
+	 */
+	APPLICATIONCORE_API void ShutdownInputProcessing();
+
+	/**
+	 * Drain the PLATFORM-channel input queue (keyboard/mouse and any IInputDevice platform input),
+	 * dispatching each event into the real message handler. Called UNGUARDED at the pump-adjacent frame
+	 * edge so platform input reaches Slate regardless of modal/focus/debug state — matching the
+	 * input-thread-off baseline where keyboard/mouse dispatch synchronously during PumpMessages.
+	 *
+	 * No-op when threaded input is disabled (queue empty / no consumer registered).
+	 */
+	APPLICATIONCORE_API void ProcessPlatformInputEvents();
+
+	/**
+	 * Drain the GAME-channel input queue (gamepad/controller from IInputDevice::SendControllerEvents),
+	 * dispatching each event into the real message handler. Called INSIDE the PollGameDeviceState guard,
+	 * so gamepad input is suppressed during modal windows / when unfocused / at a breakpoint.
+	 *
+	 * No-op when threaded input is disabled (queue empty / no consumer registered).
+	 */
+	APPLICATIONCORE_API void ProcessGameInputEvents();
+
+	/**
+	 * Discard (drain without dispatching) the GAME-channel queue. Called at the drain site when gamepad
+	 * input is suppressed this frame, so the input thread's continued polling can't pile up a stale
+	 * backlog that bursts into Slate when the guard re-opens.
+	 *
+	 * No-op when threaded input is disabled.
+	 */
+	APPLICATIONCORE_API void DiscardGameInputEvents();
+
 #if WITH_ACCESSIBILITY
 	APPLICATIONCORE_API virtual void SetAccessibleMessageHandler(const TSharedRef<FGenericAccessibleMessageHandler>& InAccessibleMessageHandler);
 	APPLICATIONCORE_API TSharedRef<FGenericAccessibleMessageHandler> GetAccessibleMessageHandler() const;
@@ -544,7 +599,29 @@ public:
 
 	virtual void DestroyApplication() { }
 
-	virtual IInputInterface* GetInputInterface() { return nullptr; }	
+	virtual IInputInterface* GetInputInterface() { return nullptr; }
+
+	/**
+	 * Adds an externally-implemented input device (created from an IInputDeviceModule) to this application.
+	 * The base implementation stores the device in the thread-safe ExternalInputDevices array. Platforms that
+	 * route external devices through a dedicated input interface should override this to forward the device on.
+	 */
+	APPLICATIONCORE_API virtual void AddExternalInputDevice(TSharedPtr<IInputDevice> InputDevice);
+
+	/**
+	 * Invokes the given function for each currently-registered external input device. A snapshot of the device
+	 * list is taken under the ExternalInputDevices lock and the lock is released before Func is called, so Func
+	 * may safely call back into the input-device registry; a device registered during the traversal is simply
+	 * not visited until the next call.
+	 */
+	APPLICATIONCORE_API void ForEachInputDevice(TFunctionRef<void(const TSharedPtr<IInputDevice>&)> Func) const;
+
+	/**
+	 * Returns a thread-safe snapshot copy of the currently-registered external input devices. Prefer ForEachInputDevice
+	 * when you only need to iterate; this exists for callers (e.g. IInputInterface::GetAllInputDevices) that must return
+	 * an array. The snapshot is scope-local — see IInputInterface::GetAllInputDevices for lifetime caveats.
+	 */
+	APPLICATIONCORE_API TArray<TSharedPtr<IInputDevice>> GetExternalInputDevices() const;
 
 	/** Function to return the current implementation of the Text Input Method System */
 	virtual ITextInputMethodSystem *GetTextInputMethodSystem() { return NULL; }
@@ -574,11 +651,51 @@ protected:
 
 	TSharedRef< class FGenericApplicationMessageHandler > MessageHandler;
 
+	/**
+	 * Game-thread consumer for the GAME channel (gamepad/controller) when the input thread is enabled.
+	 * Drained inside the PollGameDeviceState guard. Coalesces oversampled analog axes.
+	 */
+	TSharedPtr<FGameThreadInputEventConsumer> GameThreadInputEventConsumer;
+
+	/**
+	 * Game-thread consumer for the PLATFORM channel (keyboard/mouse and IInputDevice platform input)
+	 * when the input thread is enabled. Drained unguarded at the pump-adjacent edge so it survives modal
+	 * windows. Does not coalesce (carries no absolute analog axis).
+	 */
+	TSharedPtr<FGameThreadInputEventConsumer> PlatformInputEventConsumer;
+
+	/**
+	 * The proxy message handler used when the input thread is enabled.
+	 */
+	TSharedPtr<FMultiThreadedInputMessageHandler> InputMessageHandlerProxy;
+
 #if WITH_ACCESSIBILITY
 	TSharedRef<FGenericAccessibleMessageHandler> AccessibleMessageHandler;
 #endif
 
-	
+	/**
+	 * Creates input devices for all currently-loaded IInputDeviceModule modular features and subscribes to
+	 * OnModularFeatureRegistered so that modules loaded later are picked up as well. Safe to call repeatedly;
+	 * the work is performed only on the first call. Platforms typically call this from PollGameDeviceState.
+	 */
+	APPLICATIONCORE_API void RegisterInputDeviceModules();
+
+	/** Callback invoked when a new modular feature is registered; creates an input device for IInputDeviceModule features. */
+	APPLICATIONCORE_API void OnInputDeviceModuleRegistered(const FName& Type, IModularFeature* ModularFeature);
+
+	/** Externally-implemented input devices created from IInputDeviceModule modular features. Guarded by ExternalInputDevicesLock. */
+	TArray<TSharedPtr<IInputDevice>> ExternalInputDevices;
+
+	/** Guards access to ExternalInputDevices. mutable so const accessors (e.g. ForEachInputDevice) can lock. */
+	mutable FCriticalSection ExternalInputDevicesLock;
+
+	/**
+	 * Whether RegisterInputDeviceModules has already loaded the external input device modules. RegisterInputDeviceModules
+	 * is game-thread-only (it asserts IsInGameThread()), so this is only ever touched from one thread and does not need
+	 * to be atomic. It exists purely to make the load run once per lifetime rather than every PollGameDeviceState frame.
+	 */
+	bool bHasLoadedInputPlugins = false;
+
 	/** Trigger the OnDisplayMetricsChanged event with the argument 'InMetrics' */
 	void BroadcastDisplayMetricsChanged( const FDisplayMetrics& InMetrics ){ OnDisplayMetricsChangedEvent.Broadcast( InMetrics ); }
 	

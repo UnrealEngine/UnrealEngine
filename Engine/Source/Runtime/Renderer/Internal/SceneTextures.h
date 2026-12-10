@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -152,6 +153,9 @@ struct FSceneTextures : public FMinimalSceneTextures
 
 	// Additional texture used by some debug view mode when enabled.
 	FRDGTextureRef DebugAux{};
+
+	// The quad overdraw debug views' data on platforms without 32-bit texture atomics (DebugViewModeUsesQuadOverdrawBuffer), instead of DebugAux.
+	FRDGBufferRef QuadOverdrawBuffer{};
 
 	// (Mobile Stereo) Textures containing motion vectors and depth for OpenXR frame synthesis, using Vulkan-NDC format rather than UE's encoded velocity format.
 	// The size of both textures is determined independently of the view family size, via IStereoRenderTargetManager::GetRecommendedMotionVectorTextureSize.

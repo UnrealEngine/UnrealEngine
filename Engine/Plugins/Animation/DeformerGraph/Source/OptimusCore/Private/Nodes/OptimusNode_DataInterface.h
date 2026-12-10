@@ -1,4 +1,5 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -75,15 +76,38 @@ protected:
 	void PostDuplicate(EDuplicateMode::Type DuplicateMode) override;
 	
 private:
-	void CreateShaderPinsFromDataInterface(const UOptimusComputeDataInterface *InDataInterface, bool bSupportUndo);
+	/**
+	 * Creates the pins of the data interface's shader functions: an output pin per read function, an input pin per write function.
+	 * @param InDataInterface The data interface whose pin definitions give the pins.
+	 * @param bSupportUndo Create the pins as an undoable edit, rather than directly (e.g. while loading).
+	 * @param bOnlyMissing Only create the pins the node does not have (e.g. after loading a node saved before the data interface
+	 *                     gained them), each where a new node has it.
+	 */
+	void CreateShaderPinsFromDataInterface(const UOptimusComputeDataInterface *InDataInterface, bool bSupportUndo, bool bOnlyMissing = false);
+
+	/**
+	 * Creates the pin a pin definition describes, typed from the shader function it reads or writes.
+	 * @param InDefinition The pin definition, from the data interface.
+	 * @param InReadFunctionMap The data interface's read functions by name: one makes an output pin.
+	 * @param InWriteFunctionMap The data interface's write functions by name: one makes an input pin.
+	 * @param bSupportUndo Create the pin as an undoable edit, rather than directly (e.g. while loading).
+	 * @param InBeforePin The pin to create the new pin before, null to add it after the others.
+	 */
 	void CreatePinFromDefinition(
 		const FOptimusCDIPinDefinition &InDefinition,
 		const TMap<FString, const FShaderFunctionDefinition *>& InReadFunctionMap,
 		const TMap<FString, const FShaderFunctionDefinition *>& InWriteFunctionMap,
-		bool bSupportUndo
+		bool bSupportUndo,
+		UOptimusNodePin* InBeforePin = nullptr
 		);
 
-	void CreatePropertyPinsFromDataInterface(const UOptimusComputeDataInterface *InDataInterface, bool bSupportUndo);
+	/**
+	 * Creates an input pin per property the data interface exposes, before the shader pins.
+	 * @param InDataInterface The data interface whose property pin definitions give the pins.
+	 * @param bSupportUndo Create the pins as an undoable edit, rather than directly (e.g. while loading).
+	 * @param bOnlyMissing Only create the pins the node does not have, after the property pins it has.
+	 */
+	void CreatePropertyPinsFromDataInterface(const UOptimusComputeDataInterface *InDataInterface, bool bSupportUndo, bool bOnlyMissing = false);
 	void CreateComponentPin();
 
 	/** Allows the node to initialize all the pins display names from the definitions */

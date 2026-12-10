@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "UObject/OverrideEventHelper.h"
 #include "UObject/OverridableManager.h"
@@ -17,7 +18,7 @@ namespace UE
 			for (const FPropertyVisitorInfo& Info : PropertyPath.GetPath())
 			{
 				FEditPropertyChain::AddTail(const_cast<FProperty*>(Info.Property));
-				ArrayIndicesPerObject[ObjectIteratorIndex].Add(Info.Property->GetName(), Info.Index);
+				ArrayIndicesPerObject[ObjectIteratorIndex].Add(Info.Property, Info.Index);
 			}
 			FPropertyChangedChainEvent::SetArrayIndexPerObject(ProxyChangeEvent::ArrayIndicesPerObject);
 		}
@@ -54,7 +55,7 @@ namespace UE
 			return Result;
 		}
 
-		TArray<TMap<FString, int32>> ArrayIndicesPerObject;
+		TArray<TMap<FPropertyChangeEventContainerKey, int32>> ArrayIndicesPerObject;
 	};
 
 	void SendOverrideAllObjectPropertiesEvent(TNotNull<UObject*> Object)

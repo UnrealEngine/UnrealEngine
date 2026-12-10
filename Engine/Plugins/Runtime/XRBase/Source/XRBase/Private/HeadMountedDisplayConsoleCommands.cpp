@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 //
 #include "HeadMountedDisplay.h"
 #include "Engine/Engine.h"
@@ -9,12 +10,14 @@
 #include "HeadMountedDisplayTypes.h"
 #include "ISpectatorScreenController.h"
 #include "IXRTrackingSystem.h"
-
-//#include "UObject/UObjectGlobals.h"
+#include "XRMathUtils.h"
 
 #if !UE_BUILD_SHIPPING
 #include "Debug/DebugDrawService.h"
 #include "DrawDebugHelpers.h"
+#include "Engine/Canvas.h"
+#include "SceneView.h"
+#include "StereoRendering.h"
 #endif
 
 #define LOCTEXT_NAMESPACE "HeadMountedDisplay"
@@ -51,8 +54,8 @@ static TAutoConsoleVariable<int32> CVarMobilePrimaryScalingMode(
 	TEXT("1 - Redirect primary scaling to the HMD runtime when it would otherwise be unsupported, and dynamic resolution is being used\n")
 	TEXT("2 - Redirect primary scaling to the HMD runtime when it would otherwise be unsupported (not recommended, use xr.SecondaryScreenPercentage.HMDRenderTarget for fixed percentages)\n"),
 	ECVF_Scalability | ECVF_Default);
-static FAutoConsoleVariableDeprecated CVarMobileDynamicResolution_Dep(TEXT("xr.MobileLDRDynamicResolution"), TEXT("xr.MobilePrimaryScalingMode"), TEXT("5.7"));
 
+static FAutoConsoleVariableDeprecated CVarMobileDynamicResolution_Dep(TEXT("xr.MobileLDRDynamicResolution"), TEXT("xr.MobilePrimaryScalingMode"), TEXT("5.7"));
 
 #if !UE_BUILD_SHIPPING
 static void DrawDebugTrackingSensorLocations(UCanvas* Canvas, APlayerController* PlayerController)
@@ -192,6 +195,313 @@ static FAutoConsoleCommand CShowTrackingSensorsCmd(
 	TEXT("vr.Debug.VisualizeTrackingSensors"),
 	*LOCTEXT("CVarText_ShowTrackingSensors", "Show or hide the location and coverage area of the tracking sensors\nUse 1, True, or Yes to enable, 0, False or No to disable.").ToString(),
 	FConsoleCommandWithWorldArgsAndOutputDeviceDelegate::CreateStatic(ShowTrackingSensors));
+
+static bool bDrawLeftEyeFrustum = true;
+static FAutoConsoleVariableRef CVarDrawLeftEyeFrustum(
+	TEXT("xr.DrawFrustum.LeftEye"),
+	bDrawLeftEyeFrustum,
+	TEXT("Whether xr.DrawFrustums draws the left eye frustum (green)."));
+
+static bool bDrawRightEyeFrustum = true;
+static FAutoConsoleVariableRef CVarDrawRightEyeFrustum(
+	TEXT("xr.DrawFrustum.RightEye"),
+	bDrawRightEyeFrustum,
+	TEXT("Whether xr.DrawFrustums draws the right eye frustum (blue)."));
+
+static bool bDrawMonoscopicFrustum = true;
+static FAutoConsoleVariableRef CVarDrawMonoscopicFrustum(
+	TEXT("xr.DrawFrustum.Monoscopic"),
+	bDrawMonoscopicFrustum,
+	TEXT("Whether xr.DrawFrustums draws the monoscopic frustum (red)."));
+
+static float ExtraEyeRotationDegrees = 0.0f;
+static FAutoConsoleVariableRef CVarExtraEyeRotation(
+	TEXT("xr.DrawFrustum.ExtraEyeRotation"),
+	ExtraEyeRotationDegrees,
+	TEXT("Extra outward yaw in degrees applied to each eye pose when drawing frustums, to simulate canted displays (left eye rotates left, right eye rotates right)."));
+
+static float ExtraEyeSeparation = 0.0f;
+static FAutoConsoleVariableRef CVarExtraEyeSeparation(
+	TEXT("xr.DrawFrustum.ExtraEyeSeparation"),
+	ExtraEyeSeparation,
+	TEXT("Extra outward sideways translation in cm applied to each eye pose when drawing frustums (left eye moves left, right eye moves right)."));
+
+static float FarPlaneDistance = 100.0f;
+static FAutoConsoleVariableRef CVarFarPlaneDistance(
+	TEXT("xr.DrawFrustum.FarPlaneDistance"),
+	FarPlaneDistance,
+	TEXT("Distance in Unreal units from the view origin to the far plane of the frustums drawn by xr.DrawFrustums."));
+
+namespace XRDebugDrawHelpers
+{
+	struct FDebugViewData
+	{
+		UE::XRMath::FFrustumTanBounds Bounds;
+		FTransform Transform;
+	};
+
+	static void DrawDebugGlyphs(const UWorld& World, const FVector& Origin, const FVector& RightDir, const FVector& UpDir, float CharHeight, const FString& Text, const FColor& Color)
+	{
+		static const FVector2D SegmentEnds[7][2] = {
+			{{0.0f, 1.0f}, {0.6f, 1.0f}},
+			{{0.6f, 1.0f}, {0.6f, 0.5f}},
+			{{0.6f, 0.5f}, {0.6f, 0.0f}},
+			{{0.0f, 0.0f}, {0.6f, 0.0f}},
+			{{0.0f, 0.5f}, {0.0f, 0.0f}},
+			{{0.0f, 1.0f}, {0.0f, 0.5f}},
+			{{0.0f, 0.5f}, {0.6f, 0.5f}},
+		};
+
+		float TextWidth = 0.0f;
+		for (const TCHAR Char : Text)
+		{
+			TextWidth += (Char == TEXT('.')) ? CharHeight * 0.4f : CharHeight * 0.8f;
+		}
+
+		const float Padding = CharHeight * 0.2f;
+		const FVector DepthOffset = FVector::CrossProduct(RightDir, UpDir) * (CharHeight * 0.1f);
+		const TArray<FVector> BackgroundVertices = {
+			Origin + RightDir * -Padding + UpDir * -Padding + DepthOffset,
+			Origin + RightDir * (TextWidth + Padding) + UpDir * -Padding + DepthOffset,
+			Origin + RightDir * (TextWidth + Padding) + UpDir * (CharHeight + Padding) + DepthOffset,
+			Origin + RightDir * -Padding + UpDir * (CharHeight + Padding) + DepthOffset,
+		};
+		static const TArray<int32> BackgroundIndices = {0, 1, 2, 0, 2, 3};
+		DrawDebugMesh(&World, BackgroundVertices, BackgroundIndices, FColor::Black, false, 0.0f);
+
+		FVector CharOrigin = Origin;
+		const FVector Advance = RightDir * CharHeight * 0.8f;
+		for (const TCHAR Char : Text)
+		{
+			uint8 SegmentMask = 0;
+			switch (Char)
+			{
+			case TEXT('0'): SegmentMask = 0b0111111; break;
+			case TEXT('1'): SegmentMask = 0b0000110; break;
+			case TEXT('2'): SegmentMask = 0b1011011; break;
+			case TEXT('3'): SegmentMask = 0b1001111; break;
+			case TEXT('4'): SegmentMask = 0b1100110; break;
+			case TEXT('5'): SegmentMask = 0b1101101; break;
+			case TEXT('6'): SegmentMask = 0b1111101; break;
+			case TEXT('7'): SegmentMask = 0b0000111; break;
+			case TEXT('8'): SegmentMask = 0b1111111; break;
+			case TEXT('9'): SegmentMask = 0b1101111; break;
+			case TEXT('-'): SegmentMask = 0b1000000; break;
+			case TEXT('.'):
+				DrawDebugLine(&World, CharOrigin + RightDir * (0.25f * CharHeight), CharOrigin + RightDir * (0.35f * CharHeight) + UpDir * (0.1f * CharHeight), Color, false, 0.0f);
+				CharOrigin += Advance * 0.5f;
+				continue;
+			default:
+				CharOrigin += Advance;
+				continue;
+			}
+
+			for (int32 SegmentIndex = 0; SegmentIndex < 7; ++SegmentIndex)
+			{
+				if (SegmentMask & (1 << SegmentIndex))
+				{
+					const FVector Start = CharOrigin + RightDir * (SegmentEnds[SegmentIndex][0].X * CharHeight) + UpDir * (SegmentEnds[SegmentIndex][0].Y * CharHeight);
+					const FVector End = CharOrigin + RightDir * (SegmentEnds[SegmentIndex][1].X * CharHeight) + UpDir * (SegmentEnds[SegmentIndex][1].Y * CharHeight);
+					DrawDebugLine(&World, Start, End, Color, false, 0.0f);
+				}
+			}
+			CharOrigin += Advance;
+		}
+	}
+
+	static void DrawDebugFrustum(const UWorld& World, const FTransform& ViewToWorld, const UE::XRMath::FFrustumTanBounds& Bounds, float Near, float Far, const FColor& Color, const FVector& CameraRightDir, const FVector& CameraUpDir, float LabelOffset = 5.0f)
+	{
+		TArray<FVector> Vertices = {
+			{Near, Bounds.Left * Near, Bounds.Up * Near},
+			{Near, Bounds.Right * Near, Bounds.Up * Near},
+			{Near, Bounds.Left * Near, Bounds.Down * Near},
+			{Near, Bounds.Right * Near, Bounds.Down * Near},
+			{Far, Bounds.Left * Far, Bounds.Up * Far},
+			{Far, Bounds.Right * Far, Bounds.Up * Far},
+			{Far, Bounds.Left * Far, Bounds.Down * Far},
+			{Far, Bounds.Right * Far, Bounds.Down * Far},
+		};
+
+		for (FVector& Vertex : Vertices)
+		{
+			Vertex = ViewToWorld.TransformPosition(Vertex);
+		}
+
+		for (int32 CornerIndex = 4; CornerIndex < Vertices.Num(); ++CornerIndex)
+		{
+			const FVector& Corner = Vertices[CornerIndex];
+			DrawDebugPoint(&World, Corner, 5.0f, Color, false, 0.0f);
+
+			const float RightSign = (CornerIndex == 5 || CornerIndex == 7) ? 1.0f : -1.0f;
+			const float UpSign = (CornerIndex == 4 || CornerIndex == 5) ? 1.0f : -1.0f;
+			const FVector LabelLocation = Corner + ViewToWorld.TransformVector(FVector(0.0f, RightSign * LabelOffset, UpSign * LabelOffset));
+
+			const FString CornerText = FString::Printf(TEXT("%.1f %.1f %.1f"), Corner.X, Corner.Y, Corner.Z);
+			const float CharHeight = Far * 0.025f;
+
+			FVector TextOrigin = LabelLocation;
+			if (RightSign < 0.0f)
+			{
+				TextOrigin -= CameraRightDir * (CornerText.Len() * CharHeight * 0.8f);
+			}
+			DrawDebugGlyphs(World, TextOrigin, CameraRightDir, CameraUpDir, CharHeight, CornerText, Color);
+		}
+
+		static const TArray<int32> Indices = {
+			// Near
+			0,1,3,
+			0,3,2,
+			// Left
+			4,0,2,
+			4,2,6,
+			// Up
+			4,5,1,
+			4,1,0,
+			// Right
+			5,1,3,
+			5,3,7,
+			// Down
+			6,7,3,
+			6,3,2,
+			// Far
+			4,5,7,
+			4,7,6
+		};
+
+		DrawDebugMesh(&World, Vertices, Indices, Color.WithAlpha(20), false, 0.0f);
+	}
+}
+
+static void DrawDebugFrustums(UCanvas* Canvas, APlayerController* PlayerController)
+{
+	using namespace XRDebugDrawHelpers;
+
+	if (!Canvas || !GEngine || !GEngine->XRSystem.IsValid() || !GEngine->StereoRenderingDevice.IsValid())
+	{
+		return;
+	}
+
+	const UWorld* World = PlayerController ? PlayerController->GetWorld() : GWorld;
+	if (!World)
+	{
+		return;
+	}
+
+	IXRTrackingSystem& XRSystem = *GEngine->XRSystem;
+
+	FQuat HmdOrientation;
+	FVector HmdPosition;
+	if (!XRSystem.GetCurrentPose(IXRTrackingSystem::HMDDeviceId, HmdOrientation, HmdPosition))
+	{
+		UE_LOG(LogHeadMountedDisplayCommand, Warning, TEXT("Unable to draw XR frustums. The HMD pose is unavailable."));
+		return;
+	}
+
+	const FTransform HmdToWorld = FTransform(HmdOrientation, HmdPosition) * XRSystem.GetTrackingToWorldTransform();
+
+	FVector CameraRightDir = HmdToWorld.GetUnitAxis(EAxis::Y);
+	FVector CameraUpDir = HmdToWorld.GetUnitAxis(EAxis::Z);
+	if (const FSceneView* View = Canvas->SceneView)
+	{
+		CameraRightDir = View->GetViewRight();
+		CameraUpDir = View->GetViewUp();
+	}
+
+	auto GetViewData = [&XRSystem, &HmdToWorld](const int32 ViewIndex) -> TOptional<FDebugViewData>
+	{
+		FDebugViewData Data;
+
+		FQuat ViewOrientation;
+		FVector ViewPosition;
+		if (!XRSystem.GetRelativeEyePose(IXRTrackingSystem::HMDDeviceId, ViewIndex, ViewOrientation, ViewPosition))
+		{
+			UE_LOG(LogHeadMountedDisplayCommand, Warning, TEXT("Unable to draw XR frustum. The eye pose for view %d is unavailable."), ViewIndex);
+			return NullOpt;
+		}
+
+		if (ViewIndex == eSSE_LEFT_EYE || ViewIndex == eSSE_RIGHT_EYE)
+		{
+			const float OutwardSign = (ViewIndex == eSSE_LEFT_EYE) ? -1.0f : 1.0f;
+			if (!FMath::IsNearlyZero(ExtraEyeRotationDegrees))
+			{
+				ViewOrientation = ViewOrientation * FQuat(FVector::UpVector, FMath::DegreesToRadians(OutwardSign * ExtraEyeRotationDegrees));
+			}
+			if (!FMath::IsNearlyZero(ExtraEyeSeparation))
+			{
+				ViewPosition += FVector::RightVector * (OutwardSign * ExtraEyeSeparation);
+			}
+		}
+
+		if (!UE::XRMath::GetTanBoundsFromProjectionMatrix(GEngine->StereoRenderingDevice->GetStereoProjectionMatrix(ViewIndex), Data.Bounds))
+		{
+			UE_LOG(LogHeadMountedDisplayCommand, Warning, TEXT("Unable to draw XR frustum. The projection matrix for view %d is invalid."), ViewIndex);
+			return NullOpt;
+		}
+
+		const FQuat ViewWorldOrientation = HmdToWorld.GetRotation() * ViewOrientation;
+		const FVector ViewWorldPosition = HmdToWorld.TransformPosition(ViewPosition);
+		Data.Transform = FTransform(ViewWorldOrientation, ViewWorldPosition);
+		return Data;
+	};
+
+	TOptional<FDebugViewData> Left;
+	if (bDrawLeftEyeFrustum || bDrawMonoscopicFrustum)
+	{
+		Left = GetViewData(eSSE_LEFT_EYE);
+	}
+	TOptional<FDebugViewData> Right;
+	if (bDrawRightEyeFrustum || bDrawMonoscopicFrustum)
+	{
+		Right = GetViewData(eSSE_RIGHT_EYE);
+	}
+
+	if (bDrawLeftEyeFrustum && Left)
+	{
+		DrawDebugFrustum(*World, Left->Transform, Left->Bounds, GNearClippingPlane, FarPlaneDistance, FColor::Green, CameraRightDir, CameraUpDir);
+	}
+	if (bDrawRightEyeFrustum && Right)
+	{
+		DrawDebugFrustum(*World, Right->Transform, Right->Bounds, GNearClippingPlane, FarPlaneDistance, FColor::Blue, CameraRightDir, CameraUpDir);
+	}
+	if (bDrawMonoscopicFrustum && Right && Left)
+	{
+		TArray<UE::XRMath::FEyeFrustum> Eyes;
+		Eyes.Reserve(2);
+		Eyes.Add(UE::XRMath::FEyeFrustum(Left->Transform.GetLocation(), Left->Transform.GetRotation(), Left->Bounds.Left, Left->Bounds.Right, Left->Bounds.Up, Left->Bounds.Down));
+		Eyes.Add(UE::XRMath::FEyeFrustum(Right->Transform.GetLocation(), Right->Transform.GetRotation(), Right->Bounds.Left, Right->Bounds.Right, Right->Bounds.Up, Right->Bounds.Down));
+		
+		UE::XRMath::FMonoscopicView MonoView = UE::XRMath::ComputeMonoscopicView(Eyes);
+
+		const FVector MonoForward = MonoView.Pose.GetUnitAxis(EAxis::X);
+		float EyeForwardOffset = 0.0f;
+		for (const UE::XRMath::FEyeFrustum& Eye : Eyes)
+		{
+			EyeForwardOffset = FMath::Max(EyeForwardOffset, FVector::DotProduct(Eye.Position - MonoView.Pose.GetLocation(), MonoForward));
+		}
+
+		DrawDebugFrustum(*World, MonoView.Pose, MonoView.TanBounds, GNearClippingPlane, FarPlaneDistance + EyeForwardOffset, FColor::Red, CameraRightDir, CameraUpDir, 20.0f);
+	}
+}
+
+static void DrawFrustums(const TArray<FString>& Args, UWorld* World, FOutputDevice& Ar)
+{
+	static FDelegateHandle Handle;
+	if (!Handle.IsValid())
+	{
+		Handle = UDebugDrawService::Register(TEXT("Game"), FDebugDrawDelegate::CreateStatic(DrawDebugFrustums));
+	}
+	else
+	{
+		UDebugDrawService::Unregister(Handle);
+		Handle.Reset();
+	}
+	Ar.Logf(TEXT("XR frustum drawing is %s"), Handle.IsValid() ? TEXT("enabled") : TEXT("disabled"));
+}
+
+static FAutoConsoleCommand CDrawFrustumsCmd(
+	TEXT("xr.DrawFrustums"),
+	TEXT("Toggles continuously drawing the frustums of the active XR system in world space; xr.DrawFrustum.* selects which."),
+	FConsoleCommandWithWorldArgsAndOutputDeviceDelegate::CreateStatic(DrawFrustums));
 #endif
 
 static void TrackingOrigin(const TArray<FString>& Args, UWorld* , FOutputDevice& Ar)

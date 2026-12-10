@@ -1,10 +1,12 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "MVVM/ViewModels/ChannelModel.h"
 
 #include "Channels/IMovieSceneChannelOverrideProvider.h"
 #include "Channels/MovieSceneChannel.h"
 #include "Channels/MovieSceneChannelHandle.h"
+#include "Channels/MovieSceneChannelProxy.h"
 #include "Channels/MovieSceneSectionChannelOverrideRegistry.h"
 #include "Channels/IMovieSceneChannelOwner.h"
 #include "CurveModel.h"
@@ -44,6 +46,7 @@
 #include "Styling/AppStyle.h"
 #include "Templates/TypeHash.h"
 #include "Templates/UnrealTemplate.h"
+#include "ToolableTimeline/ToolableTimelineUtils.h"
 #include "Types/SlateEnums.h"
 #include "Widgets/DeclarativeSyntaxSupport.h"
 #include "Widgets/SBoxPanel.h"
@@ -57,6 +60,64 @@ class SWidget;
 namespace UE::Sequencer
 {
 
+namespace Private
+{
+
+struct FInteractiveKeyEditHint
+{
+	/** The owning section's signature before each write of the edit that recorded this hint, oldest first */
+	TArray<FGuid, TInlineAllocator<4>> PreEditSignatures;
+
+	/** The owning section's signature that the edit produced */
+	FGuid PostEditSignature;
+
+	/** A handle through the proxy the channels resolve through. A rebuilt proxy relocates channels without a signature change, which invalidates them. */
+	FMovieSceneChannelHandle ChannelProxyHandle;
+
+	/** The channels whose key times that edit wrote */
+	TSet<const FMovieSceneChannel*> Channels;
+};
+
+static TMap<TWeakObjectPtr<UMovieSceneSection>, FInteractiveKeyEditHint> GInteractiveKeyEditHints;
+
+/** Caps how many writes one hint may span before falling back to a fresh hint */
+constexpr int32 MaxPreEditSignatures = 16;
+
+FInteractiveKeyEditHint& AddHint(UMovieSceneSection& InSection, const FGuid& InPreEditSignature)
+{
+	FInteractiveKeyEditHint& Hint = GInteractiveKeyEditHints.FindOrAdd(&InSection);
+
+	// A rebuilt proxy relocates channels, so a chain may only extend while the proxy is unchanged.
+	// The handle pins its weak proxy, so a dead proxy never matches a reallocation at its address.
+	FMovieSceneChannelProxy& ChannelProxy = InSection.GetChannelProxy();
+	const bool bSameChannelProxy = Hint.ChannelProxyHandle.GetChannelProxy() == &ChannelProxy;
+
+	if (bSameChannelProxy && Hint.PostEditSignature == InPreEditSignature && Hint.PreEditSignatures.Num() < MaxPreEditSignatures)
+	{
+		// This edit picks up where the recorded one ended, so extend it. A cache holding any
+		// signature of the chain rebuilds the union of the chain's channels, which covers
+		// everything written since that signature.
+		Hint.PreEditSignatures.Add(InPreEditSignature);
+	}
+	else
+	{
+		// Some other transition produced the recorded hint, so this edit starts a new one
+		Hint.PreEditSignatures.Reset();
+		Hint.Channels.Reset();
+		Hint.PreEditSignatures.Add(InPreEditSignature);
+	}
+
+	Hint.PostEditSignature = InSection.GetSignature();
+
+	// The proxy hides its shared-ownership semantics, so its identity is held through a channel
+	// handle instead. A proxy without entries yields a null handle, which no reader ever matches.
+	const TArrayView<const FMovieSceneChannelEntry> ProxyEntries = ChannelProxy.GetAllEntries();
+	Hint.ChannelProxyHandle = ProxyEntries.IsEmpty() ? FMovieSceneChannelHandle() : ChannelProxy.MakeHandle(ProxyEntries[0].GetChannelTypeName(), 0);
+
+	return Hint;
+}
+
+} // namespace Private
 
 struct FDynamicChannelMuteExtension : IDynamicExtension, IMutableExtension
 {
@@ -194,12 +255,12 @@ FMovieSceneChannel* FChannelModel::GetChannel() const
 
 UMovieSceneSection* FChannelModel::GetSection() const
 {
-	return KeyArea->GetOwningSection();
+	return KeyArea ? KeyArea->GetOwningSection() : nullptr;
 }
 
 UObject* FChannelModel::GetOwningObject() const
 {
-	return KeyArea->GetOwningObject();
+	return KeyArea ? KeyArea->GetOwningObject() : nullptr;
 }
 
 FOutlinerSizing FChannelModel::GetDesiredSizing() const
@@ -250,6 +311,95 @@ void FChannelModel::OnRecycle()
 	KeyArea = nullptr;
 }
 
+void FInteractiveKeyEditHintRecord::CaptureSection(UMovieSceneSection& InSection)
+{
+	const int32 NumStaged = StagedHints.Num();
+	FStagedHint& StagedHint = StagedHints.FindOrAdd(&InSection);
+	if (StagedHints.Num() > NumStaged)
+	{
+		StagedHint.PreEditSignature = InSection.GetSignature();
+	}
+}
+
+bool FInteractiveKeyEditHintRecord::AddChannelEdit(UMovieSceneSection& InSection, const FMovieSceneChannel& InChannel)
+{
+	// A switch key's write makes the boundary tracker rewrite companion channels the edit never
+	// names, and an uncaptured section has no pre-edit signature for a cache to honor
+	FStagedHint* const StagedHint = StagedHints.Find(&InSection);
+	if (!StagedHint || ToolableTimeline::Utils::IsSwitchChannel(&InSection, &InChannel))
+	{
+		Abort();
+		return false;
+	}
+
+	StagedHint->Channels.Add(&InChannel);
+	return true;
+}
+
+bool FInteractiveKeyEditHintRecord::AddChannelEdit(UMovieSceneSection* const InSection, const FMovieSceneChannel* const InChannel)
+{
+	if (!InSection || !InChannel)
+	{
+		Abort();
+		return false;
+	}
+
+	return AddChannelEdit(*InSection, *InChannel);
+}
+
+bool FInteractiveKeyEditHintRecord::AddChannelEdit(const FChannelModel& InChannel)
+{
+	// GetOwningSection and ResolveChannel read through the key area, which a recycled channel
+	// model has dropped, so that case has to be turned away first
+	const TSharedPtr<IKeyArea> ChannelKeyArea = InChannel.GetKeyArea();
+	if (!ChannelKeyArea.IsValid())
+	{
+		Abort();
+		return false;
+	}
+
+	return AddChannelEdit(ChannelKeyArea->GetOwningSection(), ChannelKeyArea->ResolveChannel());
+}
+
+void FInteractiveKeyEditHintRecord::Abort()
+{
+	for (const TPair<UMovieSceneSection*, FStagedHint>& StagedHint : StagedHints)
+	{
+		Private::GInteractiveKeyEditHints.Remove(StagedHint.Key);
+	}
+	StagedHints.Reset();
+
+	DiscardPublished();
+}
+
+void FInteractiveKeyEditHintRecord::DiscardPublished()
+{
+	for (const TWeakObjectPtr<UMovieSceneSection>& PublishedSection : PublishedSections)
+	{
+		Private::GInteractiveKeyEditHints.Remove(PublishedSection);
+	}
+	PublishedSections.Reset();
+}
+
+void FInteractiveKeyEditHintRecord::Reset()
+{
+	StagedHints.Reset();
+}
+
+void FInteractiveKeyEditHintRecord::Commit()
+{
+	for (const TPair<UMovieSceneSection*, FStagedHint>& StagedHint : StagedHints)
+	{
+		Private::FInteractiveKeyEditHint& Hint = Private::AddHint(*StagedHint.Key, StagedHint.Value.PreEditSignature);
+		Hint.Channels.Append(StagedHint.Value.Channels);
+
+		PublishedSections.Add(StagedHint.Key);
+	}
+
+	// Consume the staged hints so no raw pointers outlive the tick
+	StagedHints.Reset();
+}
+
 bool FChannelModel::UpdateCachedKeys(TSharedPtr<FCachedKeys>& OutCachedKeys) const
 {
 	struct FSequencerCachedKeys : FCachedKeys
@@ -262,13 +412,14 @@ bool FChannelModel::UpdateCachedKeys(TSharedPtr<FCachedKeys>& OutCachedKeys) con
 		bool Update(const FChannelModel* InChannel)
 		{
 			UMovieSceneSection* Section = InChannel->GetSection();
+			const TSharedPtr<IKeyArea> ChannelKeyArea = InChannel->GetKeyArea();
 
 			// Check both the section signature and the owning object signature.
 			// For decoration channels, the owning object (decoration) changes when
 			// keys are modified, but the host section's signature may not update
 			// since it's not in the decoration's outer chain.
 			FGuid OwnerSignature;
-			if (const TSharedPtr<IKeyArea>& ChannelKeyArea = InChannel->GetKeyArea())
+			if (ChannelKeyArea.IsValid())
 			{
 				if (const FMovieSceneChannelMetaData* MetaData = ChannelKeyArea->GetChannel().GetMetaData())
 				{
@@ -282,19 +433,46 @@ bool FChannelModel::UpdateCachedKeys(TSharedPtr<FCachedKeys>& OutCachedKeys) con
 				}
 			}
 
-			const bool bSectionChanged = !Section || !CachedSignature.IsValid() || Section->GetSignature() != CachedSignature;
+			const FGuid SectionSignature = Section ? Section->GetSignature() : FGuid();
+			const bool bSectionChanged = !Section || !CachedSignature.IsValid() || SectionSignature != CachedSignature;
 			const bool bOwnerChanged = OwnerSignature.IsValid() && OwnerSignature != CachedOwnerSignature;
 
+			bool bRefreshForSectionChange = bSectionChanged;
 			if (bSectionChanged || bOwnerChanged)
 			{
-				CachedSignature = Section && InChannel->GetKeyArea() && InChannel->GetKeyArea()->ResolveChannel() ? Section->GetSignature() : FGuid();
-				CachedOwnerSignature = OwnerSignature;
+				const FMovieSceneChannel* const ResolvedChannel = InChannel->GetChannel();
 
+				if (bSectionChanged && Section && CachedSignature.IsValid())
+				{
+					const Private::FInteractiveKeyEditHint* const Hint = Private::GInteractiveKeyEditHints.Find(Section);
+					if (ResolvedChannel && Hint
+						&& Hint->PostEditSignature == SectionSignature
+						&& Hint->PreEditSignatures.Contains(CachedSignature)
+						&& Hint->ChannelProxyHandle.GetChannelProxy() == &Section->GetChannelProxy())
+					{
+						// The signature change came from one interactive key-time edit, and this cache
+						// still holds the signature that edit started from. Only the channels named by
+						// that edit can have different key handles or times.
+						bRefreshForSectionChange = Hint->Channels.Contains(ResolvedChannel);
+					}
+				}
+
+				// An unresolvable channel reports no key info, so drop the signature rather than
+				// accept one for a cache that was filled from nothing
+				CachedSignature = Section && ResolvedChannel ? SectionSignature : FGuid();
+			}
+			if (bOwnerChanged)
+			{
+				CachedOwnerSignature = OwnerSignature;
+			}
+
+			if (bRefreshForSectionChange || bOwnerChanged)
+			{
 				KeyTimes.Reset();
 				KeyHandles.Reset();
 
 				TArray<FFrameNumber> KeyFrames;
-				InChannel->GetKeyArea()->GetKeyInfo(&KeyHandles, &KeyFrames);
+				ChannelKeyArea->GetKeyInfo(&KeyHandles, &KeyFrames);
 
 				KeyTimes.SetNumUninitialized(KeyFrames.Num());
 				for (int32 Index = 0; Index < KeyFrames.Num(); ++Index)
@@ -310,6 +488,16 @@ bool FChannelModel::UpdateCachedKeys(TSharedPtr<FCachedKeys>& OutCachedKeys) con
 		FGuid CachedSignature;
 		FGuid CachedOwnerSignature;
 	};
+
+	// A recycled model has dropped its key area and describes no key data anymore. Dropping the
+	// cache tells the renderer this entry needs rediscovery rather than an empty rebuild.
+	if (!KeyArea.IsValid())
+	{
+		const bool bHadCachedKeys = OutCachedKeys.IsValid();
+		OutCachedKeys = nullptr;
+
+		return bHadCachedKeys;
+	}
 
 	if (OutCachedKeys)
 	{
@@ -574,6 +762,9 @@ FViewModelVariantIterator FChannelGroupModel::GetTrackAreaModelList() const
 void FChannelGroupModel::OnRecycle()
 {
 	Channels.Empty();
+
+	// Consumers cache their key areas against this serial, so it has to move whenever the channel set does.
+	++ChannelsSerialNumber;
 }
 
 void FChannelGroupModel::CreateCurveModels(TArray<TUniquePtr<FCurveModel>>& OutCurveModels)

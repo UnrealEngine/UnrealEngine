@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -7,6 +8,7 @@
 #if TRACE_PRIVATE_MINIMAL_ENABLED
 
 #include "Writer.inl" // IWYU pragma: export
+#include "AutoRTFM/Defines.h"
 #include <utility>
 
 namespace UE {
@@ -22,11 +24,11 @@ class FLogScope
 
 public:
 	template <typename EventType>
-	static auto				Enter();
+	AUTORTFM_OPEN static auto				Enter();
 	template <typename EventType>
-	static auto				ScopedEnter();
+	AUTORTFM_OPEN static auto				ScopedEnter();
 	template <typename EventType>
-	static auto				ScopedStampedEnter();
+	AUTORTFM_OPEN static auto				ScopedStampedEnter();
 	void*					GetPointer() const			{ return Ptr; }
 	const FLogScope&		operator << (bool) const	{ return *this; }
 	constexpr explicit		operator bool () const		{ return true; }
@@ -35,15 +37,15 @@ public:
 	struct FFieldSet;
 
 protected:
-	void					Commit() const;
-	void					Commit(FWriteBuffer* __restrict LatestBuffer) const;
+	AUTORTFM_OPEN void					Commit() const;
+	AUTORTFM_OPEN void					Commit(FWriteBuffer* __restrict LatestBuffer) const;
 
 private:
 	template <uint32 Flags>
-	static auto				EnterImpl(uint32 Uid, uint32 Size);
-	template <class T> inline void	EnterPrelude(uint32 Size);
-	inline void				Enter(uint32 Uid, uint32 Size, bool bSetSerial = true);
-	inline void				EnterNoSync(uint32 Uid, uint32 Size);
+	AUTORTFM_OPEN static auto				EnterImpl(uint32 Uid, uint32 Size);
+	template <class T> AUTORTFM_OPEN inline void	EnterPrelude(uint32 Size);
+	AUTORTFM_OPEN inline void				Enter(uint32 Uid, uint32 Size, bool bSetSerial = true);
+	AUTORTFM_OPEN inline void				EnterNoSync(uint32 Uid, uint32 Size);
 	uint8*					Ptr;
 	FWriteBuffer*			Buffer;
 };
@@ -54,7 +56,7 @@ class TLogScope
 	: public FLogScope
 {
 public:
-	inline void				operator += (const FLogScope&) const;
+	AUTORTFM_OPEN inline void				operator += (const FLogScope&) const;
 };
 
 ////////////////////////////////////////////////////////////////////////////////

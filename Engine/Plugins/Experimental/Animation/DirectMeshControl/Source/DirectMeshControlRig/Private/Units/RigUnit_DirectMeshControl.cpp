@@ -1,55 +1,118 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Units/RigUnit_DirectMeshControl.h"
 
 #include "Units/Execution/RigUnit_DynamicHierarchy.h"
 #include "ControlRig.h"
 #include "ControlRigGizmoActor.h"
+#include "DirectMeshControlComponent.h"
 #include "DirectMeshControlProxyWrapper.h"
 #include "DirectMeshControlUtilities.h"
 #include "IControlRigObjectBinding.h"
-#include "MeshDescriptionToDynamicMesh.h"
 #include "OptimusDeformer.h"
 #include "OptimusDeformerInstance.h"
 #include "Engine/SkeletalMesh.h"
+#include "Materials/Material.h"
 #include "Materials/MaterialInstanceDynamic.h"
-#include "Polygroups/GroupSetAdapter.h"
-#include "Polygroups/PolygroupUtil.h"
-#include "Util/ColorConstants.h"
+#include "Materials/MaterialInterface.h"
+#include "UObject/ObjectKey.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(RigUnit_DirectMeshControl)
 
-namespace UE::DirectMeshControl::Private
+namespace UE::DMC
 {
-
-bool GetDynamicMesh(const USkeletalMesh* InSkeletalMesh, FDynamicMesh3& OutDynaMesh)
-{
-	if (!InSkeletalMesh)
+	USkeletalMeshComponent* FindSubAttachedComponent(const USceneComponent* Component, const FName SubComponentName)
 	{
-		return false;
+		if (Component && SubComponentName != NAME_None)
+		{
+			const TArray<TObjectPtr<USceneComponent>>& Children = Component->GetAttachChildren();
+			const int32 Found = Children.IndexOfByPredicate([SubComponentName](const TObjectPtr<USceneComponent>& Child)
+			{
+				const USkeletalMeshComponent* ChildSkeletalMeshComponent = Cast<USkeletalMeshComponent>(Child);
+				return ChildSkeletalMeshComponent && ChildSkeletalMeshComponent->GetFName() == SubComponentName;
+			});
+			if (Found != INDEX_NONE)
+			{
+				return Cast<USkeletalMeshComponent>(Children[Found]);
+			}
+			
+			for (const TObjectPtr<USceneComponent>& Child: Children)
+			{
+				if (USkeletalMeshComponent* ChildSub = FindSubAttachedComponent(Child.Get(), SubComponentName))
+				{
+					return ChildSub;
+				}
+			}
+		}
+		return nullptr;
 	}
 	
-	constexpr int32 LOD = 0;
-	FMeshDescription* MeshDescription = InSkeletalMesh->HasMeshDescription(LOD) ? InSkeletalMesh->GetMeshDescription(LOD) : nullptr;
-	if (!MeshDescription)
+	USkeletalMeshComponent* FindSubComponent(const USkeletalMeshComponent* SkeletalMeshComponent, const FName SubComponentName)
 	{
-		return false;
+		if (SkeletalMeshComponent && SubComponentName != NAME_None)
+		{
+			// look into owned components
+			if (const AActor* Actor = SkeletalMeshComponent->GetOwner())
+			{
+				const TInlineComponentArray<USkeletalMeshComponent*> OwnedComponents(Actor);
+				const int32 Found = OwnedComponents.IndexOfByPredicate([SubComponentName](const TObjectPtr<USceneComponent>& Child)
+				{
+					const USkeletalMeshComponent* ChildSkeletalMeshComponent = Cast<USkeletalMeshComponent>(Child);
+					return ChildSkeletalMeshComponent && ChildSkeletalMeshComponent->GetFName() == SubComponentName;
+				});
+				
+				if (Found != INDEX_NONE)
+				{
+					return Cast<USkeletalMeshComponent>(OwnedComponents[Found]);
+				}
+			}
+			
+			// look into attached components
+			return FindSubAttachedComponent(SkeletalMeshComponent, SubComponentName);
+		}
+		return nullptr;
 	}
-
-	FMeshDescriptionToDynamicMesh Converter;
-	Converter.bTransformVertexColorsLinearToSRGB = false;
-	Converter.bVIDsFromNonManifoldMeshDescriptionAttr = true;
-	constexpr bool bWantTangents = true;
-	Converter.Convert(MeshDescription, OutDynaMesh, bWantTangents);
-
-	return true;
-}
 	
+	/**
+	 * Forcing the mesh deformer on the source renders its materials missing the mesh deformer usage with the default material, unless the
+	 * editor sets the flag for the session, and in cooked builds unless the material is saved with it.
+	 */
+	void NotifyMissingMeshDeformerUsage(const USkeletalMeshComponent* InSourceComponent)
+	{
+		static TSet<FObjectKey> NotifiedMaterials;
+
+		TArray<FString> MaterialNames;
+		for (int32 MaterialIndex = 0; MaterialIndex < InSourceComponent->GetNumMaterials(); ++MaterialIndex)
+		{
+			const UMaterialInterface* Material = InSourceComponent->GetMaterial(MaterialIndex);
+			// the usage flag lives on the base material, which is what needs fixing
+			const UMaterial* BaseMaterial = Material ? Material->GetMaterial() : nullptr;
+			if (BaseMaterial && !BaseMaterial->bUsedAsSpecialEngineMaterial && !BaseMaterial->GetUsageByFlag(MATUSAGE_MeshDeformer))
+			{
+				bool bAlreadyNotified = false;
+				NotifiedMaterials.Add(FObjectKey(BaseMaterial), &bAlreadyNotified);
+				if (!bAlreadyNotified)
+				{
+					MaterialNames.AddUnique(FString::Printf(TEXT("%s (used by %s)"), *GetNameSafe(BaseMaterial), *Material->GetName()));
+				}
+			}
+		}
+
+		if (!MaterialNames.IsEmpty())
+		{
+			const USkeletalMesh* SkeletalMesh = InSourceComponent->GetSkeletalMeshAsset();
+			NotifyWarning(FText::Format(NSLOCTEXT("DirectMeshControl", "DirectMeshControl_MissingMeshDeformerUsage",
+				"'{0}': DMC requires a mesh deformer, but these materials are missing 'Used with Mesh Deformer' and will "
+				"render with the default material unless it is set and the material saved: {1}."),
+				FText::FromString(SkeletalMesh ? SkeletalMesh->GetName() : InSourceComponent->GetName()),
+				FText::FromString(FString::Join(MaterialNames, TEXT(", ")))));
+		}
+	}
 }
 
 FRigUnit_SetupShapeLibraryFromLayer_Execute()
 {
-	using namespace UE::DirectMeshControl::Private;
 	using namespace UE::Geometry;
 	
 	FString ErrorMessage;
@@ -78,44 +141,45 @@ FRigUnit_SetupShapeLibraryFromLayer_Execute()
 	}
 	
 	USkeletalMeshComponent* SkeletalMeshComponent = ExecuteContext.UnitContext.RequestDataSource<USkeletalMeshComponent>(UControlRig::OwnerComponent);
-	USkeletalMesh* SkeletalMesh = SkeletalMeshComponent ? SkeletalMeshComponent->GetSkeletalMeshAsset() : nullptr;
-
-	FDynamicMesh3 DynaMesh;
-	if (!GetDynamicMesh(SkeletalMesh, DynaMesh))
+	
+	if (USkeletalMeshComponent* SubSkeletalMeshComponent = UE::DMC::FindSubComponent(SkeletalMeshComponent, SubComponent))
 	{
-		return;
-	}
-
-	FDynamicMeshTriangleLabelAttribute* DMCLabelAttr = FindTriangleLabelLayerByName(DynaMesh, LayerName);
-	if (!DMCLabelAttr)
-	{
-		return;
+		SkeletalMeshComponent = SubSkeletalMeshComponent;
 	}
 	
-	FTriangleAttributeAdapter LabelAdapter(&DynaMesh, DMCLabelAttr);
+	USkeletalMesh* SkeletalMesh = SkeletalMeshComponent ? SkeletalMeshComponent->GetSkeletalMeshAsset() : nullptr;
+	if (!SkeletalMesh)
 	{
-		TSet<FName> UniqueNames;
-		for (const int32 TriID : DynaMesh.TriangleIndicesItr())
-		{
-			UniqueNames.Add(LabelAdapter.GetValue(TriID));
-		}
-		GroupNames = UniqueNames.Array();
+		return;
+	}	
+
+	const FGroupSubMeshes& GroupSubMeshes = UE::DMC::GetSubMeshes(SkeletalMesh, LayerName);
+	const TArray<TObjectPtr<USkeletalMesh>>& SubMeshes = GroupSubMeshes.GetSubSkeletalMeshes();	
+	if (SubMeshes.IsEmpty())
+	{
+		return;
 	}
 
+	GroupNames = GroupSubMeshes.GetGroupLabels();
 	if (!GroupNames.IsEmpty())
 	{
 		const FSoftObjectPath SkeletalMeshPath(SkeletalMesh);
 		FString LibraryName(SkeletalMeshPath.GetSubPathUtf8String());
 		LibraryName += LayerName.ToString();
-	
-		const FGroupSubMeshes& GroupSubMeshes = UE::DMC::GetSubMeshes(SkeletalMesh, &DynaMesh, LayerName);
-		const TArray<TObjectPtr<USkeletalMesh>>& SubMeshes = GroupSubMeshes.GetSubSkeletalMeshes();
 		
 		UControlRigShapeLibrary* ShapeLibrary = [SkeletalMesh, LayerName, &SubMeshes]()
 		{
 			if (UObjectBase* Found = FindObjectWithOuter(SkeletalMesh, UControlRigShapeLibrary::StaticClass(), LayerName))
 			{
 				UControlRigShapeLibrary* ShapeLibrary = static_cast<UControlRigShapeLibrary*>(Found);
+				
+				if (!ShapeLibrary->HasAnyFlags(RF_Transient))
+				{
+					// previous assets were missing the RF_Transient flag 
+					ShapeLibrary->SetFlags(RF_Transient);
+					(void)SkeletalMesh->MarkPackageDirty();
+				}
+				
 				auto ShouldReset = [ShapeLibrary, &SubMeshes]()
 				{
 					if (ShapeLibrary->Shapes.Num() != SubMeshes.Num())
@@ -142,7 +206,7 @@ FRigUnit_SetupShapeLibraryFromLayer_Execute()
 				return ShapeLibrary;
 			}
 			
-			return NewObject<UControlRigShapeLibrary>(SkeletalMesh, LayerName, RF_Public | RF_Standalone);
+			return NewObject<UControlRigShapeLibrary>(SkeletalMesh, LayerName, RF_Public | RF_Standalone | RF_Transient);
 		}();
 		
 		if (ShapeLibrary)
@@ -164,86 +228,97 @@ FRigUnit_SetupShapeLibraryFromLayer_Execute()
 					if (ensure(SubSkeletalMesh))
 					{
 						FControlRigShapeDefinition& ShapeDefinition = ShapeLibrary->Shapes.Emplace_GetRef();
-						ShapeDefinition.ShapeName = LabelAdapter.GetValueFromGroup(GroudID);
-						ShapeDefinition.ShapeProxy = NewObject<UDirectMeshControlProxy>(SubSkeletalMesh, NAME_None, RF_Public | RF_Standalone);
-						ShapeDefinition.PostSetupFunction = [](AControlRigShapeActor* InShape)
-						{
-							if (USkeletalMeshComponent* DMCComponent = InShape ? Cast<USkeletalMeshComponent>(InShape->ProxyComponent.Get()) : nullptr)
-							{
-								{
-									// FIXME culling
-									DMCComponent->bAllowCullDistanceVolume = false;
-									DMCComponent->bNeverDistanceCull = true;
-									DMCComponent->BoundsScale = 1000.0f;
-								}
-							
-								// prepare source skm
-								UControlRig* ControlRig = InShape->ControlRig.Get();
-								const TSharedPtr<IControlRigObjectBinding>& ObjectBinding = ControlRig ? ControlRig->GetObjectBinding() : nullptr;
-								USkeletalMeshComponent* BoundSkeletalMeshComponent =
-										ObjectBinding ? Cast<USkeletalMeshComponent>(ObjectBinding->GetBoundObject()) : nullptr;
-								if (BoundSkeletalMeshComponent)
-								{
-									BoundSkeletalMeshComponent->SetAlwaysUseMeshDeformer(true);
-									BoundSkeletalMeshComponent->SetForcedLOD(1);
-								}
-								
-								// add deformer
-								DMCComponent->SetMeshDeformer(UE::DMC::GetDeformer());
-								
-								// set binding explicitly
-								if (BoundSkeletalMeshComponent)
-								{
-									if (UOptimusDeformerInstanceSettings* Settings =
-										Cast<UOptimusDeformerInstanceSettings>(DMCComponent->GetMeshDeformerInstanceSettings()))
-									{
-										TWeakObjectPtr<USkeletalMeshComponent> WeakDMCComponent(DMCComponent);
-										TWeakObjectPtr<USkeletalMeshComponent> WeakBindingComponent(BoundSkeletalMeshComponent);
-										
-										Settings->ComponentResolver.BindWeakLambda(BoundSkeletalMeshComponent, [WeakDMCComponent, WeakBindingComponent](FName) -> UActorComponent*
-										{
-											// return the bound skeletal mesh component if valid 
-											if (USkeletalMeshComponent* BindingComponent = WeakBindingComponent.Get())
-											{
-												return BindingComponent;
-											}
-												
-											// look for the current one otherwise
-											if (USkeletalMeshComponent* DMCComponent = WeakDMCComponent.Get())
-											{
-												AActor* ParentActor = DMCComponent->GetAttachParentActor();
-												while (ParentActor)
-												{
-													TArray<USkeletalMeshComponent*> Components;
-													ParentActor->GetComponents(USkeletalMeshComponent::StaticClass(), Components);
-													if (!Components.IsEmpty())
-													{
-														return Components[0];
-													}
-													ParentActor = ParentActor->GetAttachParentActor();
-												}
-											}
-											
-											return nullptr;
-										});
-
-										if (UOptimusDeformerInstance* Instance = Cast<UOptimusDeformerInstance>(DMCComponent->GetMeshDeformerInstance()))
-										{
-											Instance->SetupFromDeformer(UE::DMC::GetDeformer());
-										}
-									}
-								}
-								
-								DMCComponent->SetUpdateAnimationInEditor(true);
-							}
-						};
+						ShapeDefinition.ShapeName = GroupNames[SubMeshIndex];
+						ShapeDefinition.ShapeProxy = NewObject<UDirectMeshControlProxy>(SubSkeletalMesh, NAME_None, RF_Public | RF_Standalone | RF_Transient);
 					}
 				}
-				
+
 				Algo::SortBy(ShapeLibrary->Shapes, [](const FControlRigShapeDefinition& ShapeDefinition)
 				{
 					return ShapeDefinition.ShapeName;
 				}, FNameLexicalLess());
+			}
+
+			for (FControlRigShapeDefinition& ShapeDefinition : ShapeLibrary->Shapes)
+			{
+				ShapeDefinition.PostSetupFunction = [SubComponentName = SubComponent](AControlRigShapeActor* InShape)
+				{
+					if (UDirectMeshControlComponent* DMCComponent = InShape ? Cast<UDirectMeshControlComponent>(InShape->ProxyComponent.Get()) : nullptr)
+					{
+						DMCComponent->bAllowCullDistanceVolume = false;
+						DMCComponent->bNeverDistanceCull = true;
+
+						// prepare source skm
+						UControlRig* ControlRig = InShape->ControlRig.Get();
+						const TSharedPtr<IControlRigObjectBinding>& ObjectBinding = ControlRig ? ControlRig->GetObjectBinding() : nullptr;
+						USkeletalMeshComponent* BindingComponent = ObjectBinding ? Cast<USkeletalMeshComponent>(ObjectBinding->GetBoundObject()) : nullptr;
+						if (USkeletalMeshComponent* SubBindingComponent = UE::DMC::FindSubComponent(BindingComponent, SubComponentName))
+						{
+							BindingComponent = SubBindingComponent;
+						}
+
+						if (BindingComponent)
+						{
+							const bool bWasUsingMeshDeformer = BindingComponent->GetAlwaysUseMeshDeformer();
+							BindingComponent->SetAlwaysUseMeshDeformer(true);
+							BindingComponent->SetForcedLOD(1);
+							if (!bWasUsingMeshDeformer)
+							{
+								UE::DMC::NotifyMissingMeshDeformerUsage(BindingComponent);
+							}
+						}
+
+						DMCComponent->SetSourceComponent(BindingComponent);
+
+						// add deformer
+						DMCComponent->SetMeshDeformer(UE::DMC::GetDeformer());
+
+						// set binding explicitly
+						if (BindingComponent)
+						{
+							if (UOptimusDeformerInstanceSettings* Settings =
+								Cast<UOptimusDeformerInstanceSettings>(DMCComponent->GetMeshDeformerInstanceSettings()))
+							{
+								TWeakObjectPtr<USkeletalMeshComponent> WeakDMCComponent(DMCComponent);
+								TWeakObjectPtr<USkeletalMeshComponent> WeakBindingComponent(BindingComponent);
+
+								Settings->ComponentResolver.BindWeakLambda(BindingComponent, [WeakDMCComponent, WeakBindingComponent](FName) -> UActorComponent*
+								{
+									// return the bound skeletal mesh component if valid
+									if (USkeletalMeshComponent* BindingComponent = WeakBindingComponent.Get())
+									{
+										return BindingComponent;
+									}
+
+									// look for the current one otherwise
+									if (USkeletalMeshComponent* DMCComponent = WeakDMCComponent.Get())
+									{
+										AActor* ParentActor = DMCComponent->GetAttachParentActor();
+										while (ParentActor)
+										{
+											TArray<USkeletalMeshComponent*> Components;
+											ParentActor->GetComponents(USkeletalMeshComponent::StaticClass(), Components);
+											if (!Components.IsEmpty())
+											{
+												return Components[0];
+											}
+											ParentActor = ParentActor->GetAttachParentActor();
+										}
+									}
+
+									return nullptr;
+								});
+
+								if (UOptimusDeformerInstance* Instance = Cast<UOptimusDeformerInstance>(DMCComponent->GetMeshDeformerInstance()))
+								{
+									Instance->SetupFromDeformer(UE::DMC::GetDeformer());
+								}
+							}
+						}
+
+						DMCComponent->SetUpdateAnimationInEditor(true);
+					}
+				};
 			}
 
 			constexpr bool bDoNotLogResults = false;

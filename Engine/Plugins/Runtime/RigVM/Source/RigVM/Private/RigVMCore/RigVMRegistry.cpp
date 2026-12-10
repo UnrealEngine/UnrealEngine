@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "RigVMCore/RigVMRegistry.h"
 #include "AssetRegistry/AssetData.h"
@@ -370,6 +371,8 @@ void FRigVMRegistry_NoLock::RebuildRegistry_NoLock()
 	Types.Reset();
 	TypeToIndex.Reset();
 	Functions.Empty();
+	DormantFunctions.Reset();
+	DormantFactoryStructs.Reset();
 	Templates.Empty();
 	DeprecatedTemplates.Empty();
 	Factories.Reset();
@@ -857,7 +860,8 @@ bool FRigVMRegistry_NoLock::RefreshFunctionsAndDispatches_NoLock()
 		return false;
 	}
 
-	// nothing to do for functions for now - they are registered by their static initialize
+	// Struct-based functions are re-established by the dormant-function revival path in
+	// OnPluginLoaded_NoLock (see DormantFunctions). Factory templates / permutations are primed below.
 
 	bool bRegistryChanged = false;
 
@@ -904,6 +908,20 @@ void FRigVMRegistry_NoLock::OnAssetRenamed_NoLock(const FAssetData& InAssetData,
 		const TRigVMTypeIndexTriple TypeIndices = *TypeIndicesPtr;
 		SoftObjectPathToTypeIndex.Remove(OldPath);
 		SoftObjectPathToTypeIndex.Add(InAssetData.ToSoftObjectPath()) = TypeIndices;
+
+		for (auto Iter = StaleTypeStringToSoftObjectPath.CreateIterator(); Iter; ++Iter)
+		{
+			if (Iter->Value == OldPath)
+			{
+				Iter.RemoveCurrent();
+			}
+		}
+
+		const TRigVMTypeIndex BaseTypeIndex = TypeIndices.Get<0>();
+		if (Types.IsValidIndex(BaseTypeIndex))
+		{
+			StaleTypeStringToSoftObjectPath.Add(Types[BaseTypeIndex].Type.CPPType) = InAssetData.ToSoftObjectPath();
+		}
 	}
 }
 
@@ -914,12 +932,155 @@ bool FRigVMRegistry_NoLock::OnAssetRemoved_NoLock(const FAssetData& InAssetData)
 
 bool FRigVMRegistry_NoLock::OnPluginLoaded_NoLock(IPlugin& InPlugin)
 {
+	const TArray<FString> ModulePrefixes = GetPluginModulePrefixes(InPlugin);
+
+	UE_LOGF(LogRigVM, Verbose, "OnPluginLoaded_NoLock: plugin='%ls' bIsGlobalRegistry=%d NumDormantFunctions=%d NumDormantFactories=%d",
+		*InPlugin.GetName(),
+		bIsGlobalRegistry ? 1 : 0,
+		DormantFunctions.Num(),
+		DormantFactoryStructs.Num());
+
 	// only update the functions / dispatches once the engine has initialized.
 	if(!bEverRefreshedDispatchFactoriesAfterEngineInit)
 	{
 		return false;
 	}
-	return RefreshFunctionsAndDispatches_NoLock();
+
+	// Revive functions stashed on unmount, but only while resident: the weak WeakStructPtr detects an unloaded
+	// module without dereferencing the freed Struct/FunctionPtr, so those are dropped and re-registered on reload.
+	bool bRevivedAny = false;
+	if(!DormantFunctions.IsEmpty())
+	{
+		TArray<FName> ToRevive;
+		TArray<FName> ToDrop;
+		ToRevive.Reserve(DormantFunctions.Num());
+		for(const TPair<FName, FDormantFunction>& Pair : DormantFunctions)
+		{
+			if(!Pair.Value.WeakStructPtr.IsValid())
+			{
+				// Module unloaded - cached pointers are stale, drop it.
+				ToDrop.Add(Pair.Key);
+				continue;
+			}
+			if(IsWithinPlugin(ModulePrefixes, Pair.Value.Function.Struct))
+			{
+				ToRevive.Add(Pair.Key);
+			}
+		}
+
+		for(const FName& Name : ToDrop)
+		{
+			DormantFunctions.Remove(Name);
+		}
+
+		for(const FName& Name : ToRevive)
+		{
+			FDormantFunction DormantEntry;
+			DormantFunctions.RemoveAndCopyValue(Name, DormantEntry);
+			FRigVMFunction& Dormant = DormantEntry.Function;
+
+			const int32 Index = Dormant.Index;
+			if(!Functions.IsValidIndex(Index))
+			{
+				UE_LOGF(LogRigVM, Warning, "OnPluginLoaded_NoLock: dormant entry name='%ls' has invalid Index=%d (Functions.Num=%d) - dropping",
+					*Name.ToString(),
+					Index,
+					Functions.Num());
+				continue;
+			}
+			if(Functions[Index].IsValid())
+			{
+				// Slot was repopulated by another path (e.g. static init re-fired). Honour that and drop our copy.
+				UE_LOGF(LogRigVM, Verbose, "OnPluginLoaded_NoLock: dormant entry name='%ls' already re-registered at idx=%d by another path - dropping dormant copy",
+					*Name.ToString(),
+					Index);
+				continue;
+			}
+
+			// Move the FRigVMFunction back into its original slot. The Index field is already correct.
+			Functions[Index] = MoveTemp(Dormant);
+			Functions[Index].OwnerRegistry = this;
+			FunctionNameToIndex.Add(Name, Index);
+			PreviousFunctionNameToIndex.Remove(Name);
+			bRevivedAny = true;
+
+			UE_LOGF(LogRigVM, Display, "OnPluginLoaded_NoLock: REVIVED name='%ls' struct='%ls' idx=%d FunctionPtr=%s",
+				*Name.ToString(),
+				Functions[Index].Struct ? *Functions[Index].Struct->GetPathName() : TEXT("<no-struct>"),
+				Index,
+				Functions[Index].FunctionPtr ? "valid" : "NULL");
+		}
+	}
+
+	// Revive any dormant dispatch factories whose UScriptStruct lives in this plugin's modules. The factory
+	// instance gets a brand-new address (RegisterFactory_NoLock allocates a fresh one); templates and
+	// permutation functions are recreated lazily by RefreshFunctionsAndDispatches_NoLock below — that
+	// cascade calls Register_NoLock, which reuses the original Functions[] slots via PreviousFunctionNameToIndex.
+	bool bRevivedAnyFactory = false;
+	if(!DormantFactoryStructs.IsEmpty())
+	{
+		TArray<FName> ToReviveFactories;
+		TArray<FName> ToDropFactories;
+		ToReviveFactories.Reserve(DormantFactoryStructs.Num());
+		for(const TPair<FName, TWeakObjectPtr<UScriptStruct>>& Pair : DormantFactoryStructs)
+		{
+			// Weak .Get() is null if the module unloaded - never derefs a dangling pointer.
+			UScriptStruct* DormantStruct = Pair.Value.Get();
+			if(DormantStruct == nullptr)
+			{
+				ToDropFactories.Add(Pair.Key);
+				continue;
+			}
+			if(IsWithinPlugin(ModulePrefixes, DormantStruct))
+			{
+				ToReviveFactories.Add(Pair.Key);
+			}
+		}
+
+		for(const FName& Name : ToDropFactories)
+		{
+			DormantFactoryStructs.Remove(Name);
+		}
+
+		for(const FName& Name : ToReviveFactories)
+		{
+			TWeakObjectPtr<UScriptStruct> WeakStruct;
+			DormantFactoryStructs.RemoveAndCopyValue(Name, WeakStruct);
+			UScriptStruct* DormantStruct = WeakStruct.Get();
+			if(DormantStruct == nullptr)
+			{
+				continue;
+			}
+
+			// RegisterFactory_NoLock allocates a new FRigVMDispatchFactory at a new address. The factory's
+			// template (and its permutation FRigVMFunctions) will be recreated lazily by the subsequent
+			// RefreshFunctionsAndDispatches_NoLock call; permutation registration goes through Register_NoLock
+			// which honors PreviousFunctionNameToIndex so the original Functions[] slot indices are preserved.
+			const FRigVMDispatchFactory* NewFactory = RegisterFactory_NoLock(DormantStruct);
+			if(NewFactory != nullptr)
+			{
+				bRevivedAnyFactory = true;
+				UE_LOGF(LogRigVM, Display, "OnPluginLoaded_NoLock: REVIVED FACTORY name='%ls' struct='%ls'",
+					*Name.ToString(),
+					*DormantStruct->GetPathName());
+			}
+			else
+			{
+				UE_LOGF(LogRigVM, Warning, "OnPluginLoaded_NoLock: factory revival via RegisterFactory_NoLock returned nullptr for name='%ls' struct='%ls' - dropping dormant entry",
+					*Name.ToString(),
+					*DormantStruct->GetPathName());
+			}
+		}
+	}
+
+	const bool bRefreshChanged = RefreshFunctionsAndDispatches_NoLock();
+	const bool bResult = bRevivedAny || bRevivedAnyFactory || bRefreshChanged;
+	UE_LOGF(LogRigVM, Verbose, "OnPluginLoaded_NoLock done: plugin='%ls' bRevivedAny=%d bRevivedAnyFactory=%d RefreshFunctionsAndDispatches_NoLock returned %d",
+		*InPlugin.GetName(),
+		bRevivedAny ? 1 : 0,
+		bRevivedAnyFactory ? 1 : 0,
+		bRefreshChanged ? 1 : 0);
+	return bResult;
 }
 
 TArray<FString> FRigVMRegistry_NoLock::GetPluginModulePrefixes(const IPlugin& InPlugin)
@@ -956,6 +1117,9 @@ bool FRigVMRegistry_NoLock::IsWithinPlugin(const TArray<FString>& InModulePrefix
 bool FRigVMRegistry_NoLock::OnPluginUnloaded_NoLock(IPlugin& InPlugin)
 {
 	const TArray<FString> ModulePrefixes = GetPluginModulePrefixes(InPlugin);
+	UE_LOGF(LogRigVM, Verbose, "OnPluginUnloaded_NoLock: plugin='%ls' bIsGlobalRegistry=%d",
+		*InPlugin.GetName(),
+		bIsGlobalRegistry ? 1 : 0);
 	return OnModulesUnloadedInternal(ModulePrefixes);
 }
 
@@ -996,6 +1160,11 @@ bool FRigVMRegistry_NoLock::OnModulesUnloadedInternal(const TArray<FString>& Mod
 	}
 
 	TRACE_CPUPROFILER_EVENT_SCOPE(FRigVMRegistry_NoLock::OnModulesUnloadedInternal);
+
+	UE_LOGF(LogRigVM, Verbose, "OnModulesUnloadedInternal: bIsGlobalRegistry=%d NumPrefixes=%d NumFunctionsInRegistry=%d",
+		bIsGlobalRegistry ? 1 : 0,
+		ModulePrefixes.Num(),
+		Functions.Num());
 
 	bool bRegistryChanged = false;
 	FCriticalSection ParallelForDataLock;
@@ -1164,6 +1333,95 @@ void FRigVMRegistry_NoLock::Reset_NoLock()
 	Factories.Reset();
 	FactoryNameToFactory.Reset();
 	FactoryStructToFactory.Reset();
+
+	// Clear nativized callable lookup so stale entries don't persist across editor sessions
+	NativizedCallableHashToFunctionIndex.Reset();
+}
+
+void FRigVMRegistry_NoLock::RegisterNativizedCallable_NoLock(uint32 InCallableHash, int32 InFunctionIndex)
+{
+	if (const int32* ExistingIndex = NativizedCallableHashToFunctionIndex.Find(InCallableHash))
+	{
+		// Same hash, same function — harmless duplicate registration, nothing to do
+		if (*ExistingIndex == InFunctionIndex)
+		{
+			return;
+		}
+
+		// Same hash, different function — conflict; warn but don't overwrite
+		UE_LOGF(LogRigVM, Warning,
+			"RegisterNativizedCallable: callable hash 0x%08X is already mapped to function index %d; "
+			"ignoring conflicting registration for function index %d.",
+			InCallableHash, *ExistingIndex, InFunctionIndex);
+		return;
+	}
+
+	NativizedCallableHashToFunctionIndex.Add(InCallableHash, InFunctionIndex);
+}
+
+const FRigVMFunction* FRigVMRegistry_NoLock::FindFunctionByCallableHash_NoLock(uint32 InCallableHash) const
+{
+	if (const int32* FunctionIndex = NativizedCallableHashToFunctionIndex.Find(InCallableHash))
+	{
+		if (Functions.IsValidIndex(*FunctionIndex))
+		{
+			return &Functions[*FunctionIndex];
+		}
+	}
+	return nullptr;
+}
+
+uint32 FRigVMRegistry_NoLock::GetNativizedCallableKey(const FString& InFunctionHeaderName, uint32 InFunctionHash)
+{
+	// Hashed from the string rather than an FName so the value survives a new session, matching how
+	// the generator derives the header hash half of a callable's file name.
+	return HashCombine(GetTypeHash(InFunctionHeaderName), InFunctionHash);
+}
+
+bool FRigVMRegistry_NoLock::IsNativizedCallableStruct(const UScriptStruct* InScriptStruct)
+{
+#if WITH_EDITOR
+	// GetMetaData returns an empty FString if the key is not present, so IsEmpty() safely
+	// indicates absence.
+	return InScriptStruct && !InScriptStruct->GetMetaData(NativizedCallableHashMetaName).IsEmpty();
+#else
+	return false;
+#endif
+}
+
+int32 FRigVMRegistry_NoLock::RegisterNativizedCallables_NoLock()
+{
+#if WITH_EDITOR
+	int32 Count = 0;
+
+	for (int32 FunctionIndex = 0; FunctionIndex < Functions.Num(); ++FunctionIndex)
+	{
+		const FRigVMFunction& Function = Functions[FunctionIndex];
+		if (!IsNativizedCallableStruct(Function.Struct))
+		{
+			continue;
+		}
+
+		const FString& HashStr = Function.Struct->GetMetaData(NativizedCallableHashMetaName);
+
+		const uint32 CallableHash = static_cast<uint32>(FCString::Strtoui64(*HashStr, nullptr, 10));
+		if (CallableHash == 0)
+		{
+			continue;
+		}
+
+		RegisterNativizedCallable_NoLock(CallableHash, FunctionIndex);
+		++Count;
+
+		UE_LOGF(LogRigVM, Display,
+			"RegisterNativizedCallables: '%ls' hash 0x%08X -> function index %d",
+			*Function.Name, CallableHash, FunctionIndex);
+	}
+
+	return Count;
+#else
+	return 0;
+#endif
 }
 
 TRigVMTypeIndex FRigVMRegistry_NoLock::FindOrAddType_NoLock(const FRigVMTemplateArgumentType& InType, bool bForce)
@@ -1231,9 +1489,17 @@ TRigVMTypeIndex FRigVMRegistry_NoLock::FindOrAddType_NoLock(const FRigVMTemplate
 				check(Types.IsValidIndex(ExistingIndices->Get<0>()));
 				check(Types.IsValidIndex(ExistingIndices->Get<1>()));
 				check(Types.IsValidIndex(ExistingIndices->Get<2>()));
-				Indices.Add(ExistingIndices->Get<0>());
-				Indices.Add(ExistingIndices->Get<1>());
-				Indices.Add(ExistingIndices->Get<2>());
+
+				// Reuse slots if unknown. Keeps global indices stable across a module unload->reload. Same if CPPType matches (default case). 
+				// Refuse if a known different type is found, so a moved/renamed user type can't steal another type's slot.
+				// This happens during user-defined type moves/renames (resolved in OnAssetRenamed_NoLock). Get<0> suffices: 1/2 are array forms.
+				const FTypeInfo& ExistingInfo = Types[ExistingIndices->Get<0>()];
+				if (ExistingInfo.IsUnknownType() || ExistingInfo.Type.CPPType == ElementType.CPPType)
+				{
+					Indices.Add(ExistingIndices->Get<0>());
+					Indices.Add(ExistingIndices->Get<1>());
+					Indices.Add(ExistingIndices->Get<2>());
+				}
 			}
 		}
 		
@@ -1843,24 +2109,30 @@ const FRigVMTemplateArgumentType& FRigVMRegistry_NoLock::FindTypeFromCPPType_NoL
 
 TRigVMTypeIndex FRigVMRegistry_NoLock::GetTypeIndexFromCPPType_NoLock(const FString& InCPPType) const
 {
-	TRigVMTypeIndex Result = INDEX_NONE;
-	if(!InCPPType.IsEmpty())
-	{
-		const FName CPPTypeName = *InCPPType;
+	return GetTypeIndexFromCPPType_NoLock(FName(*InCPPType));
+}
 
-		auto Predicate = [CPPTypeName](const FTypeInfo& Info) -> bool
+TRigVMTypeIndex FRigVMRegistry_NoLock::GetTypeIndexFromCPPType_NoLock(const FName& InCPPTypeName) const
+{
+	TRigVMTypeIndex Result = INDEX_NONE;
+	if(InCPPTypeName != NAME_None)
+	{
+		auto Predicate = [InCPPTypeName](const FTypeInfo& Info) -> bool
 		{
-			return Info.Type.CPPType == CPPTypeName;
+			return Info.Type.CPPType == InCPPTypeName;
 		};
 
 		Result = Types.IndexOfByPredicate(Predicate);
 
-		// in game / non-editor it's possible that a user defined struct or enum 
+		// in game / non-editor it's possible that a user defined struct or enum
 		// has not been registered. thus we'll try to find it and if not,
 		// we will call RefreshEngineTypes to bring things up to date here.
 		if (Result == INDEX_NONE)
 		{
-			const FName BaseCPPTypeName = RigVMTypeUtils::IsArrayType(InCPPType) ? *RigVMTypeUtils::BaseTypeFromArrayType(InCPPType) : *InCPPType;
+			// Only the cache-miss fallbacks below need the string form, so derive it here, not on the hot path.
+			const FString InCPPTypeString = InCPPTypeName.ToString();
+
+			const FName BaseCPPTypeName = RigVMTypeUtils::IsArrayType(InCPPTypeString) ? *RigVMTypeUtils::BaseTypeFromArrayType(InCPPTypeString) : InCPPTypeName;
 
 			for (TObjectIterator<UUserDefinedStruct> ScriptStructIt; ScriptStructIt; ++ScriptStructIt)
 			{
@@ -1895,6 +2167,35 @@ TRigVMTypeIndex FRigVMRegistry_NoLock::GetTypeIndexFromCPPType_NoLock(const FStr
 					}
 				}
 			}
+			if (Result == INDEX_NONE) // When UserDefined enums are renamed our types only save a stale string, search that
+			{
+				FRigVMPropertyDescription CPPTypeDesc;
+				CPPTypeDesc.CPPType = InCPPTypeString;
+				{
+					FString PeelView = InCPPTypeString;
+					while (RigVMTypeUtils::IsArrayType(PeelView))
+					{
+						// Don't add unique, intended to support nested TArrays
+						CPPTypeDesc.Containers.Add(EPinContainerType::Array);
+						PeelView = RigVMTypeUtils::BaseTypeFromArrayType(PeelView);
+					}
+				}
+				
+				// Note: TailCPP means no TArray<T> in type name
+				if (const FSoftObjectPath* OldObjectTypePath = StaleTypeStringToSoftObjectPath.Find(FName(*CPPTypeDesc.GetTailCPPType())))
+				{
+					if (const TRigVMTypeIndexTriple* SoftPathIndex = SoftObjectPathToTypeIndex.Find(*OldObjectTypePath))
+					{
+						switch (CPPTypeDesc.Containers.Num())
+						{
+							case 0: Result = SoftPathIndex->Get<0>(); break;
+							case 1: Result = SoftPathIndex->Get<1>(); break;
+							case 2: Result = SoftPathIndex->Get<2>(); break;
+							default: break; // unsupported array depth
+						}
+					}
+				}
+			}
 			if (Result == INDEX_NONE) // else a full scan
 			{
 				// we may need to update the types again to registry potentially
@@ -1907,7 +2208,7 @@ TRigVMTypeIndex FRigVMRegistry_NoLock::GetTypeIndexFromCPPType_NoLock(const FStr
 		// If not found, try to find a redirect
 		if (Result == INDEX_NONE)
 		{
-			const FString NewCPPType = RigVMTypeUtils::PostProcessCPPType(InCPPType);
+			const FString NewCPPType = RigVMTypeUtils::PostProcessCPPType(InCPPTypeName.ToString());
 			Result = Types.IndexOfByPredicate([NewCPPType](const FTypeInfo& Info) -> bool
 			{
 				return Info.Type.CPPType == *NewCPPType;
@@ -2197,6 +2498,16 @@ bool FRigVMRegistry_NoLock::IsAllowedType_NoLock(const UEnum* InEnum) const
 		return false;
 	}
 
+#if WITH_EDITORONLY_DATA
+	// A nativized enum stands in for a user defined enum asset that is already registered, so
+	// registering it too would offer generated internals as a pin type. Unlike a native struct,
+	// which needs an explicit AllowedStructs opt in, every UEnum is registered unless screened.
+	if(InEnum->HasMetaData(TEXT("RigVMNativized")))
+	{
+		return false;
+	}
+#endif
+
 	return !InEnum->HasAnyFlags(DisallowedFlags()) && InEnum->HasAllFlags(NeededFlags());
 }
 
@@ -2320,11 +2631,24 @@ void FRigVMRegistry_NoLock::Register_NoLock(const TCHAR* InName, FRigVMFunctionP
 
 	const FName FunctionName = InName;
 	int32 FunctionIndex = Functions.Num();
+	const bool bIsReRegistration = PreviousFunctionNameToIndex.Contains(FunctionName);
 	if (const int32* ExistingFunctionIndex = PreviousFunctionNameToIndex.Find(FunctionName))
 	{
 		check(Functions.IsValidIndex(*ExistingFunctionIndex));
 		FunctionIndex = *ExistingFunctionIndex;
 	}
+	// If this name was dormant (stashed by a prior RemoveFunction_NoLock), the fresh registration wins
+	// and the dormant copy is discarded. This matters in modular dev when a DLL reload re-runs static
+	// initializers — the new FunctionPtr address from the reloaded DLL must replace the stale dormant one.
+	const bool bWasDormant = DormantFunctions.Remove(FunctionName) > 0;
+	UE_LOGF(LogRigVM, Verbose, "Register_NoLock: name='%ls' struct='%ls' idx=%d bIsReRegistration=%d bWasDormant=%d bIsGlobalRegistry=%d FunctionPtr=%s",
+		InName,
+		*InStruct->GetPathName(),
+		FunctionIndex,
+		bIsReRegistration ? 1 : 0,
+		bWasDormant ? 1 : 0,
+		bIsGlobalRegistry ? 1 : 0,
+		InFunctionPtr ? "valid" : "NULL");
 
 	const FRigVMFunction Function(InName, InFunctionPtr, InStruct, FunctionIndex, InArguments);
 	check(Function.Index == FunctionIndex);
@@ -2399,6 +2723,8 @@ void FRigVMRegistry_NoLock::Register_NoLock(const TCHAR* InName, FRigVMFunctionP
 					}
 				}
 
+				check(Functions[Function.Index].PermutationIndex != INDEX_NONE);
+
 				if (!bWasMerged)
 				{
 					Template.Index = TemplateArray.Num();
@@ -2447,8 +2773,25 @@ bool FRigVMRegistry_NoLock::RemoveFunction_NoLock(int32 InFunctionIndex)
 	}
 	
 	const FName PermutationName = *Functions[InFunctionIndex].GetName();
+	const FString StructPath = Functions[InFunctionIndex].Struct ? Functions[InFunctionIndex].Struct->GetPathName() : TEXT("<no-struct>");
+	UE_LOGF(LogRigVM, Verbose, "RemoveFunction_NoLock: idx=%d name='%ls' struct='%ls' bIsGlobalRegistry=%d (stashing in DormantFunctions)",
+		InFunctionIndex,
+		*PermutationName.ToString(),
+		*StructPath,
+		bIsGlobalRegistry ? 1 : 0);
 	FunctionNameToIndex.Remove(PermutationName);
 	PreviousFunctionNameToIndex.FindOrAdd(PermutationName, INDEX_NONE) = InFunctionIndex;
+	// Stash the full FRigVMFunction so it can be revived on plugin remount (see OnPluginLoaded_NoLock).
+	// We only stash struct-based functions; dispatch-factory functions are tied to their factory's lifecycle
+	// and need a separate revival path (factories are removed via RemoveFactory_NoLock).
+	if(Functions[InFunctionIndex].Struct != nullptr && Functions[InFunctionIndex].Factory == nullptr)
+	{
+		// Capture the guard before the move so revival needn't touch the raw pointer.
+		FDormantFunction Dormant;
+		Dormant.WeakStructPtr = Functions[InFunctionIndex].Struct;
+		Dormant.Function = MoveTemp(Functions[InFunctionIndex]);
+		DormantFunctions.Add(PermutationName, MoveTemp(Dormant));
+	}
 	Functions[InFunctionIndex] = FRigVMFunction();
 
 	return true;
@@ -2465,6 +2808,11 @@ const FRigVMDispatchFactory* FRigVMRegistry_NoLock::RegisterFactory_NoLock(UScri
 	{
 		return *ExistingFactory;
 	}
+
+	// If this struct was dormant (stashed by a prior RemoveFactory_NoLock), drop the dormant entry now —
+	// the path below will create a fresh factory instance that supersedes it.
+	const FName FactoryName = FRigVMDispatchFactory::GetFactoryName(InFactoryStruct);
+	DormantFactoryStructs.Remove(FactoryName);
 
 #if WITH_EDITOR
 	if(InFactoryStruct->HasMetaData(TEXT("Abstract")))
@@ -2514,6 +2862,13 @@ bool FRigVMRegistry_NoLock::RemoveFactory_NoLock(UScriptStruct* InFactoryStruct)
 	}
 
 	const FName FactoryName = Factories[FactoryIndex]->GetFactoryName();
+	UE_LOGF(LogRigVM, Verbose, "RemoveFactory_NoLock: name='%ls' struct='%ls' bIsGlobalRegistry=%d (stashing UScriptStruct in DormantFactoryStructs)",
+		*FactoryName.ToString(),
+		*InFactoryStruct->GetPathName(),
+		bIsGlobalRegistry ? 1 : 0);
+	// Stash the struct weakly for revival on remount; a stale guard means the DLL unloaded, so it's dropped.
+	DormantFactoryStructs.Add(FactoryName, InFactoryStruct);
+
 	InFactoryStruct->DestroyStruct(Factories[FactoryIndex], 1);
 	FMemory::Free(Factories[FactoryIndex]);
 	
@@ -3117,13 +3472,15 @@ FRigVMRegistry_RWLock::FRigVMRegistry_RWLock(bool bInIsGlobalRegistry)
 void FRigVMRegistry_RWLock::Initialize_NoLock()
 {
 	FRigVMRegistry_NoLock::InitializeBaseTypes_NoLock();
-	
-	const FAssetRegistryModule& AssetRegistryModule = FModuleManager::LoadModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry"));
-	AssetRegistryModule.Get().OnAssetRemoved().AddRaw(this, &FRigVMRegistry_RWLock::OnAssetRemoved);
-	AssetRegistryModule.Get().OnAssetRenamed().AddRaw(this, &FRigVMRegistry_RWLock::OnAssetRenamed);
 
 	if (bIsGlobalRegistry)
 	{
+#if WITH_EDITOR
+		const FAssetRegistryModule& AssetRegistryModule = FModuleManager::LoadModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry"));
+		AssetRegistryModule.Get().OnAssetRemoved().AddRaw(this, &FRigVMRegistry_RWLock::OnAssetRemoved);
+		AssetRegistryModule.Get().OnAssetRenamed().AddRaw(this, &FRigVMRegistry_RWLock::OnAssetRenamed);
+#endif
+
 		IPluginManager::Get().OnNewPluginMounted().AddRaw(this, &FRigVMRegistry_RWLock::OnPluginLoaded);
 		IPluginManager::Get().OnPluginUnmounted().AddRaw(this, &FRigVMRegistry_RWLock::OnPluginUnloaded);
 		FModuleManager::Get().OnModulesUnloaded().AddRaw(this, &FRigVMRegistry_RWLock::OnModulesUnloaded);

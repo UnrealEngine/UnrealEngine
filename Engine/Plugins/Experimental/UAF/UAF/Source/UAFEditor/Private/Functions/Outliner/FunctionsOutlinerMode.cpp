@@ -1,9 +1,11 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "FunctionsOutlinerMode.h"
 
 #include "AnimNextRigVMAsset.h"
 #include "AnimNextRigVMAssetEditorData.h"
+#include "EditorUtils.h"
 #include "FunctionOutlinerEntry.h"
 #include "FunctionsOutlinerCollapsedGraphItem.h"
 #include "FunctionsOutlinerView.h"
@@ -396,14 +398,24 @@ void FFunctionsOutlinerMode::HandleItemSelection(const FSceneOutlinerItemSelecti
 				{
 					const URigVMLibraryNode* FunctionNode = FunctionItem->WeakLibraryNode.Get();
 					if (URigVMGraph* ContainedGraph = FunctionNode->GetContainedGraph())
-					{					
+					{
 						if (IRigVMClientHost* Host = FunctionNode->GetImplementingOuter<IRigVMClientHost>())
 						{
 							if (URigVMEdGraph* ContainedEdGraph = Cast<URigVMEdGraph>(Host->GetEditorObjectForRigVMGraph(ContainedGraph)))
-							{							
+							{
 								EntriesToShow.Add(ContainedEdGraph);
 							}
-						}						
+						}
+					}
+				}
+			}
+			else if (FOutlinerAssetItem* AssetItem = Item->CastTo<FOutlinerAssetItem>())
+			{
+				if (UUAFRigVMAsset* Asset = AssetItem->SoftAsset.Get())
+				{
+					if (UUAFRigVMAssetEditorData* EditorData = UncookedOnly::FUtils::GetEditorData<UUAFRigVMAssetEditorData>(Asset))
+					{
+						EntriesToShow.Add(EditorData);
 					}
 				}
 			}
@@ -563,29 +575,7 @@ bool FFunctionsOutlinerMode::OpenFunctionItem(const FSceneOutlinerTreeItemPtr It
 		{
 			if (FunctionItem->WeakLibraryNode.IsValid())
 			{
-				const URigVMLibraryNode* FunctionNode = FunctionItem->WeakLibraryNode.Get();
-				UUAFRigVMAsset* Asset = FunctionNode->GetTypedOuter<UUAFRigVMAsset>();
-				UUAFRigVMAssetEditorData* EditorData = UncookedOnly::FUtils::GetEditorData(Asset);
-
-				const FWorkspaceOutlinerItemExport RelativeAssetExport = DocumentExport.GetRelativeAssetExport(Asset);
-				const FWorkspaceOutlinerItemExport AssetExport = UncookedOnly::FUtils::MakeAssetReferenceExport(Asset, RelativeAssetExport);
-				if (AssetExport.GetFirstAssetPath().IsValid() && RelativeAssetExport != AssetExport)
-				{
-					WorkspaceEditor->OpenExports({UncookedOnly::FUtils::MakeFunctionExport(FunctionNode, AssetExport)}, OpenDocumentCause);
-					return true;
-				}
-
-				if (URigVMGraph* ContainedGraph = FunctionNode->GetContainedGraph())
-				{
-					if (IRigVMClientHost* Host = FunctionNode->GetImplementingOuter<IRigVMClientHost>())
-					{
-						if (URigVMEdGraph* ContainedEdGraph = Cast<URigVMEdGraph>(Host->GetEditorObjectForRigVMGraph(ContainedGraph)))
-						{
-							WorkspaceEditor->OpenObjects({ContainedEdGraph}, OpenDocumentCause);
-							return true;
-						}
-					}
-				}
+				return FUtils::OpenFunctionInWorkspace(WorkspaceEditor.ToSharedRef(), FunctionItem->WeakLibraryNode.Get(), OpenDocumentCause);
 			}
 		}
 		else if (FFunctionsOutlinerCollapsedGraphItem* CollapsedGraphItem = Item->CastTo<FFunctionsOutlinerCollapsedGraphItem>())

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -145,6 +146,17 @@ public:
 
 public:
 
+	/**
+	 * When enabled, the alpha channel of each Pin Color below is used as a wire thickness multiplier.
+	 * This lets you boost the contrast of specific wire types beyond what color alone allows.
+	 */
+	UPROPERTY(EditAnywhere, config, Category=PinColors)
+	bool bUsePinColorAlphaAsWireThickness;
+
+	/** Enable "Use Pin Color Alpha As Wire Thickness", only for the material graph editor. */
+	UPROPERTY(EditAnywhere, config, Category = PinColors)
+	bool bMaterialGraphAlphaAsWireThickness;
+
 	/** The default color is used only for types not specifically defined below.  Generally if it's seen, it means another type needs to be defined so that the wire in question can have an appropriate color. */
 	UPROPERTY(EditAnywhere, config, Category=PinColors)
 	FLinearColor DefaultPinTypeColor;
@@ -176,6 +188,10 @@ public:
 	/** Floating-point pin type color */
 	UPROPERTY(EditAnywhere, config, Category=PinColors)
 	FLinearColor FloatPinTypeColor;
+
+	/** Half-precision scalar pin color */
+	UPROPERTY(EditAnywhere, config, Category=PinColors)
+	FLinearColor HalfFloatPinTypeColor;
 
 	/** Double pin type color */
 	UPROPERTY(EditAnywhere, config, Category=PinColors)
@@ -229,6 +245,10 @@ public:
 	UPROPERTY(EditAnywhere, config, Category=PinColors)
 	FLinearColor VectorPinTypeColor;
 
+	/** Half-precision vector pin color */
+	UPROPERTY(EditAnywhere, config, Category=PinColors)
+	FLinearColor HalfVectorPinTypeColor;
+
 	/** Rotator pin type color */
 	UPROPERTY(EditAnywhere, config, Category=PinColors)
 	FLinearColor RotatorPinTypeColor;
@@ -240,6 +260,10 @@ public:
 	/** Index pin type color */
 	UPROPERTY(EditAnywhere, config, Category=PinColors)
 	FLinearColor IndexPinTypeColor;
+
+	/** Color of the type name label rendered alongside the pin name in the material graph's wire-hover tooltip. */
+	UPROPERTY(EditAnywhere, config, Category=PinColors)
+	FLinearColor MaterialTooltipTypeNameColor;
 
 public:
 

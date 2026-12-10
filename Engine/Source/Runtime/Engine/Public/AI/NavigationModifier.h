@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -7,6 +8,8 @@
 #include "AI/Navigation/NavLinkDefinition.h"
 #include "AI/Navigation/NavigationDataResolution.h"
 #include "AI/Navigation/NavigationTypes.h" //FNavDataPerInstanceTransformDelegate
+
+#include "NavigationModifier.generated.h"
 
 class UBrushComponent;
 class UPrimitiveComponent;
@@ -24,9 +27,10 @@ protected:
 	int32 bHasMetaAreas : 1;
 };
 
+UENUM()
 namespace ENavigationShapeType
 {
-	enum Type
+	enum Type : int
 	{
 		Unknown,
 		Cylinder,
@@ -38,9 +42,10 @@ namespace ENavigationShapeType
 
 ENGINE_API FString LexToString(ENavigationShapeType::Type Type);
 
+UENUM()
 namespace ENavigationAreaMode
 {
-	enum Type
+	enum Type : int
 	{
 		// apply area modifier on all voxels in bounds 
 		Apply,

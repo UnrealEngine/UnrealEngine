@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 using System.Text.Json.Serialization;
 using EpicGames.Core;
@@ -25,13 +26,6 @@ namespace EpicGames.UHT.Types
 		/// </summary>
 		[JsonIgnore]
 		public int ObjectTypeIndex { get; }
-
-		/// <summary>
-		/// The alternate object is used by the interface system where the native interface will
-		/// update this setting to point to the UInterface derived companion object.
-		/// </summary>
-		[JsonIgnore]
-		public UhtObject? AlternateObject { get; set; } = null;
 
 		/// <summary>
 		/// Linkable top-level objects per packages should be in a specific order to simplify codegen and runtime initialization

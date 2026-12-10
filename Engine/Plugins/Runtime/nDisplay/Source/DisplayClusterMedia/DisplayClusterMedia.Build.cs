@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 using UnrealBuildTool;
 
@@ -8,7 +9,10 @@ public class DisplayClusterMedia : ModuleRules
 	{
 		PublicDependencyModuleNames.AddRange(
 			new string[] {
+				"Core",
+				"CoreUObject",
 				"DisplayClusterConfiguration",
+				"Engine",
 				"Media",
 				"MediaAssets",
 				"MediaIOCore",
@@ -16,11 +20,8 @@ public class DisplayClusterMedia : ModuleRules
 
 		PrivateDependencyModuleNames.AddRange(
 			new string[] {
-				"Core",
-				"CoreUObject",
 				"DisplayCluster",
 				"DisplayClusterShaders",
-				"Engine",
 				"OpenColorIO",
 				"Renderer",
 				"RenderCore",

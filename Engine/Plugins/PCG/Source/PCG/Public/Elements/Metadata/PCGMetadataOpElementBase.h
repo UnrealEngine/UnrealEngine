@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -165,6 +166,10 @@ public:
 
 	virtual bool IsSupportedInputType(uint16 TypeId, uint32 InputIndex, bool& bHasSpecialRequirement) const { return false; }
 	virtual uint16 GetOutputType(uint16 InputTypeId) const { return InputTypeId; }
+
+	/** If true, the result for this output is packed into an array attribute whose element type is GetOutputType(). */
+	virtual bool IsOutputTypeArray(uint32 OutputIndex) const { return false; }
+
 	virtual FName GetOutputAttributeName(FName BaseName, uint32 Index) const { return BaseName; }
 
 	virtual bool HasDifferentOutputTypes() const { return false; }

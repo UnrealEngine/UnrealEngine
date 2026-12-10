@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /**
  * MaterialExpressionMaterialFunctionCall - an expression which allows a material to use a material function
@@ -93,6 +94,9 @@ class UMaterialExpressionMaterialFunctionCall : public UMaterialExpression
 	UPROPERTY()
 	TArray<struct FFunctionExpressionOutput> FunctionOutputs;
 
+	UPROPERTY()
+	bool bShowUnusedPins;
+
 	/** Used by material parameters to split references to separate instances. */
 	UPROPERTY(Transient)
 	struct FMaterialParameterInfo FunctionParameterInfo;
@@ -123,6 +127,7 @@ class UMaterialExpressionMaterialFunctionCall : public UMaterialExpression
 	ENGINE_API virtual void Build(MIR::FEmitter& Emitter) override;
 	ENGINE_API virtual int32 Compile(class FMaterialCompiler* Compiler, int32 OutputIndex) override;
 	ENGINE_API virtual void GetCaption(TArray<FString>& OutCaptions) const override;
+	UE_DEPRECATED_OVERRIDE(5.5, "Use FExpressionInputIterator instead or GetInput() directly.")
 	ENGINE_API virtual TArrayView<FExpressionInput*> GetInputsView() override;
 	ENGINE_API virtual FExpressionInput* GetInput(int32 InputIndex) override;
 	ENGINE_API virtual FName GetInputName(int32 InputIndex) const override;

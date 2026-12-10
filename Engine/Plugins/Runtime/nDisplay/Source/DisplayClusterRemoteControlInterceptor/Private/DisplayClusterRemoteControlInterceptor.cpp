@@ -1,7 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "DisplayClusterRemoteControlInterceptor.h"
 #include "DisplayClusterRemoteControlInterceptorLog.h"
+#include "DisplayClusterRemoteControlInterceptorSettings.h"
 
 #include "IDisplayCluster.h"
 #include "Cluster/DisplayClusterClusterEvent.h"
@@ -14,26 +16,16 @@
 #include "Misc/CoreDelegates.h"
 #include "Misc/CommandLine.h"
 
-// Data interception source
-static TAutoConsoleVariable<int32> CVarInterceptOnPrimaryOnly(
-	TEXT("nDisplay.RemoteControlInterceptor.PrimaryOnly"),
-	1,
-	TEXT("RemoteControl commands interception location\n")
-	TEXT("0 : All nodes\n")
-	TEXT("1 : Primary only\n")
-	,
-	ECVF_ReadOnly
-);
-
 // Magic numbers for now. Unfortunately there is no any ID management for binary events yet.
 // This will be refactored once we have some global events registry to prevent any ID conflicts.
 const int32 EventId_InterceptorQueue		= 0xaabb0704;
 
 FDisplayClusterRemoteControlInterceptor::FDisplayClusterRemoteControlInterceptor()
-	: bInterceptOnPrimaryOnly(CVarInterceptOnPrimaryOnly.GetValueOnGameThread() == 1)
-	, bForceApply(false)
+	: bInterceptOnPrimaryOnly(UDisplayClusterRemoteControlInterceptorSettings::GetEffectiveInterceptOnPrimaryOnly())
+	, bForceApply(UDisplayClusterRemoteControlInterceptorSettings::GetEffectiveForceApplyResponse())
 {
-	bForceApply = FParse::Param(FCommandLine::Get(), TEXT("ClusterForceApplyResponse"));
+	UE_LOGF(LogDisplayClusterRemoteControlInterceptor, Log, "Remote Control interception: primary only=%d, force apply=%d",
+		bInterceptOnPrimaryOnly ? 1 : 0, bForceApply ? 1 : 0);
 	
 	// Set up cluster events handler
 	EventsListener.BindRaw(this, &FDisplayClusterRemoteControlInterceptor::OnClusterEventBinaryHandler);
@@ -139,6 +131,16 @@ void FDisplayClusterRemoteControlInterceptor::OnClusterEventBinaryHandler(const 
 		FMemoryReader MemoryReader(Event.EventData);
 		MemoryReader << ReceivedInterceptQueueMap;
 
+		// The OnReplication_ handlers pass each command to every registered processor
+		bool bHasProcessor = false;
+		IModularFeatures& ModularFeatures = IModularFeatures::Get();
+		const FName ProcessorFeatureName = IRemoteControlInterceptionFeatureProcessor::GetName();
+		const int32 ProcessorsAmount = ModularFeatures.GetModularFeatureImplementationCount(ProcessorFeatureName);
+		for (int32 ProcessorIdx = 0; ProcessorIdx < ProcessorsAmount && !bHasProcessor; ++ProcessorIdx)
+		{
+			bHasProcessor = ModularFeatures.GetModularFeatureImplementation(ProcessorFeatureName, ProcessorIdx) != nullptr;
+		}
+
 		for (const TPair<FName, TMap<FString, TArray<uint8>>>& InterceptorTypeMapPair : ReceivedInterceptQueueMap)
 		{
 			const FName MetadataName = InterceptorTypeMapPair.Key;
@@ -147,7 +149,8 @@ void FDisplayClusterRemoteControlInterceptor::OnClusterEventBinaryHandler(const 
 			for (const TPair<FString, TArray<uint8>>& EventPayloadPair : EventPayloadMap)
 			{
 				const TArray<uint8>& EventPayload = EventPayloadPair.Value;
-				
+				bool bIsKnownCommand = true;
+
 				if (MetadataName == FRCIPropertiesMetadata::Name)
 				{
 					OnReplication_SetObjectProperties(EventPayload);
@@ -164,6 +167,15 @@ void FDisplayClusterRemoteControlInterceptor::OnClusterEventBinaryHandler(const 
 				{
 					OnReplication_SetPresetController(EventPayload);
 				}
+				else
+				{
+					bIsKnownCommand = false;
+				}
+
+				if (bIsKnownCommand && bHasProcessor)
+				{
+					++NumAppliedCommands;
+				}
 			}
 		}
 	}
@@ -175,6 +187,18 @@ void FDisplayClusterRemoteControlInterceptor::QueueInterceptEvent(const FName& I
 	
 	TMap<FName, TArray<uint8>>& InterceptorTypeMap = InterceptQueueMap.FindOrAdd(InterceptEventType);
 	InterceptorTypeMap.Add(InUniquePath, MoveTemp(InBuffer));
+	++NumInterceptedCommands;
+}
+
+int32 FDisplayClusterRemoteControlInterceptor::GetNumQueuedCommands() const
+{
+	int32 NumQueued = 0;
+	for (const TPair<FName, TMap<FName, TArray<uint8>>>& InterceptorTypeMapPair : InterceptQueueMap)
+	{
+		NumQueued += InterceptorTypeMapPair.Value.Num();
+	}
+
+	return NumQueued;
 }
 
 void FDisplayClusterRemoteControlInterceptor::OnReplication_SetObjectProperties(const TArray<uint8>& Buffer)
@@ -299,7 +323,18 @@ void FDisplayClusterRemoteControlInterceptor::SendReplicationQueue()
 	Event.EventData              = MoveTemp(Buffer);
 
 	// Emit cluster event (or not, it depends on the bInterceptOnPrimaryOnly value and the role of this cluster node)
-	IDisplayCluster::Get().GetClusterMgr()->EmitClusterEventBinary(Event, bInterceptOnPrimaryOnly);
+	IDisplayClusterClusterManager* const ClusterManager = IDisplayCluster::Get().GetClusterMgr();
+	ClusterManager->EmitClusterEventBinary(Event, bInterceptOnPrimaryOnly);
+
+	const int32 NumQueued = GetNumQueuedCommands();
+	if (bInterceptOnPrimaryOnly && !ClusterManager->IsPrimary())
+	{
+		NumDroppedCommands += NumQueued;
+	}
+	else
+	{
+		NumSentCommands += NumQueued;
+	}
 
 	InterceptQueueMap.Empty();
 }

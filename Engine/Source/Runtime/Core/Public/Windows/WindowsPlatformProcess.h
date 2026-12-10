@@ -1,10 +1,12 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
 #include "CoreTypes.h"
 #include "Delegates/Delegate.h"
 #include "GenericPlatform/GenericPlatformProcess.h"
+#include "Windows/WindowsDllAllocatorHook.h"
 #include "Windows/WindowsSystemIncludes.h"
 
 class FEvent;
@@ -134,6 +136,8 @@ public:
 	static CORE_API void* GetDllHandle( const TCHAR* Filename );
 	static CORE_API void FreeDllHandle( void* DllHandle );
 	static CORE_API void* GetDllExport( void* DllHandle, const TCHAR* ProcName );
+	static CORE_API int32 HookDllAllocators(void* DllHandle, FName Tag, FPlatformMemoryHooks& State);
+	static CORE_API int32 UnhookDllAllocators(void* DllHandle, FPlatformMemoryHooks& State);
 	static CORE_API void AddDllDirectory(const TCHAR* Directory);
 	static CORE_API void GetDllDirectories(TArray<FString>& OutDllDirectories);
 	static CORE_API void PushDllDirectory(const TCHAR* Directory);

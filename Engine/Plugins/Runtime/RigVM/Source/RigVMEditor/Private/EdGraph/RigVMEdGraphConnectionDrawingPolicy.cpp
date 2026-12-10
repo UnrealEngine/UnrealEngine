@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "EdGraph/RigVMEdGraphConnectionDrawingPolicy.h"
 #include "EdGraph/RigVMEdGraph.h"
@@ -6,7 +7,10 @@
 #include "RigVMHost.h"
 #include "RigVMEditorAsset.h"
 #include "RigVMBlueprintUtils.h"
+#include "RigVMSettings.h"
 #include "RigVMModel/RigVMController.h"
+#include "RigVMModel/RigVMClient.h"
+#include "RigVMModel/RigVMGraph.h"
 #include "Kismet2/BlueprintEditorUtils.h"
 
 void FRigVMEdGraphConnectionDrawingPolicy::SetIncompatiblePinDrawState(const TSharedPtr<SGraphPin>& StartPin, const TSet< TSharedRef<SWidget> >& VisiblePins)
@@ -45,6 +49,25 @@ void FRigVMEdGraphConnectionDrawingPolicy::ResetIncompatiblePinDrawState(const T
 		}
 	}
 	FKismetConnectionDrawingPolicy::ResetIncompatiblePinDrawState(VisiblePins);
+}
+
+void FRigVMEdGraphConnectionDrawingPolicy::Draw(TMap<TSharedRef<SWidget>, FArrangedWidget>& InPinGeometries, FArrangedChildren& ArrangedNodes)
+{
+	FKismetConnectionDrawingPolicy::Draw(InPinGeometries, ArrangedNodes);
+
+	// Direct reroute editing spawns a reroute node when a canvas double-click lands near a wire, using a
+	// wider search than SGraphPanel's own spline hit test. The panel suppresses its canvas double-click
+	// delegate inside the "close to spline" dead zone, which would swallow those near-miss clicks
+	const URigVMEdGraph* RigEdGraph = Cast<URigVMEdGraph>(GraphObj);
+	const URigVMGraph* RigGraph = RigEdGraph ? RigEdGraph->GetModel() : nullptr;
+	const IRigVMClientHost* ClientHost = RigGraph ? RigGraph->GetImplementingOuter<IRigVMClientHost>() : nullptr;
+	const UClass* SettingsClass = ClientHost ? ClientHost->GetRigVMEditorSettingsClass() : URigVMEditorSettings::StaticClass();
+	const bool bDirectRerouteNodeEditing = GetDefault<URigVMEditorSettings>(SettingsClass)->bDirectRerouteNodeEditing;
+
+	if (bDirectRerouteNodeEditing)
+	{
+		SplineOverlapResult.SetCloseToSpline(false);
+	}
 }
 
 void FRigVMEdGraphConnectionDrawingPolicy::BuildPinToPinWidgetMap(TMap<TSharedRef<SWidget>, FArrangedWidget>& InPinGeometries)

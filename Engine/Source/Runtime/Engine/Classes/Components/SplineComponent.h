@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -102,6 +103,39 @@ struct FSplineCurves
 	UPROPERTY(transient)
 	uint32 Version = 0xffffffff;
 
+	/**
+	 * Editor-only: stamps the pathname of the owning USplineComponent so validator logs in this
+	 * struct can identify the source asset. No-op outside editor. Investigation-only; remove
+	 * along with DebugOwnerName once the point-count-mismatch class of warnings is resolved.
+	 */
+	void SetDebugOwnerName(const FString& InName)
+	{
+#if WITH_EDITORONLY_DATA
+		DebugOwnerName = InName;
+#endif
+	}
+
+	/** Returns the stamped pathname; safe to call outside editor. */
+	const FString& GetDebugOwnerName() const
+	{
+#if WITH_EDITORONLY_DATA
+		return DebugOwnerName;
+#else
+		static const FString Empty;
+		return Empty;
+#endif
+	}
+
+	/** Returns owner name formatted for log lines; safe to call outside editor. */
+	const TCHAR* GetDebugOwnerNameForLog() const
+	{
+#if WITH_EDITORONLY_DATA
+		return DebugOwnerName.IsEmpty() ? TEXT("(unknown)") : *DebugOwnerName;
+#else
+		return TEXT("(non-editor)");
+#endif
+	}
+
 	bool operator==(const FSplineCurves& Other) const
 	{
 		return Position == Other.Position && Rotation == Other.Rotation && Scale == Other.Scale;
@@ -112,7 +146,13 @@ struct FSplineCurves
 		return !(*this == Other);
 	}
 
-	/** 
+	/** Returns true if Position, Rotation, and Scale have equal point counts. Logs warning on mismatch. */
+	ENGINE_API bool ValidateRotScale() const;
+
+	/** Returns true if Position input keys are strictly ascending. Logs warning on violation. */
+	ENGINE_API bool ValidateMonotonicity() const;
+
+	/**
 	 * Update the spline's internal data according to the passed-in params 
 	 * @param	bClosedLoop				Whether the spline is to be considered as a closed loop.
 	 * @param	bStationaryEndpoints	Whether the endpoints of the spline are considered stationary when traversing the spline at non-constant velocity.  Essentially this sets the endpoints' tangents to zero vectors.
@@ -128,6 +168,16 @@ struct FSplineCurves
 
 	/** Returns total length along this spline */
 	ENGINE_API float GetSplineLength() const;
+
+private:
+#if WITH_EDITORONLY_DATA
+	/**
+	 * Pathname of the owning USplineComponent, stamped at mutation / load time so validator logs
+	 * can identify the source asset. Not serialized. Investigation-only; remove once the
+	 * point-count-mismatch class of warnings is identified and resolved.
+	 */
+	FString DebugOwnerName;
+#endif
 };
 
 /** A single point in linear approximation of a spline */
@@ -359,7 +409,7 @@ public:
 	//~ Begin UObject Interface
 	ENGINE_API virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
 	ENGINE_API virtual void Serialize(FArchive& Ar) override;
-	ENGINE_API virtual void PostLoad() override;
+	ENGINE_API virtual void PostEditImport() override;
 	ENGINE_API virtual void OnRegister() override;
 	ENGINE_API virtual bool GetIgnoreBoundsForEditorFocus() const override;
 #if WITH_EDITOR
@@ -1079,10 +1129,28 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	UPROPERTY()
 	ELastAuthority LastAuthority = ELastAuthority::Unset;
-	
-	/** Checks for consistency between Spline and SplineCurves. */
-	ENGINE_API bool Validate() const;
-	
+
+	/** Validates that Position, Rotation, and Scale point counts agree in the authoritative data structure. */
+	ENGINE_API bool ValidateNumPoints() const;
+
+	/** Validates that input keys are strictly ascending in the authoritative data structure. */
+	bool ValidateMonotonicity() const;
+
+	/** Checks for consistency between Spline and SplineCurves representations. */
+	ENGINE_API bool ValidateConsistency() const;
+
+	/** Validates point counts, optionally validates consistency, and broadcasts OnSplineChanged. Call after any mutation. */
+	void PostSplineChanged();
+
+#if WITH_EDITOR
+	/**
+	 * Stamps the owning component's pathname onto SplineCurves and (if present) the FTangentSpline
+	 * backing Spline, so internal validator logs can identify the source asset. Investigation-only
+	 * for the FTangentSpline point-count-mismatch warnings seen during cook.
+	 */
+	void StampDebugOwnerName();
+#endif
+
 	/** Set the SplineCurves with the default shape i.e. a spline of two points (Used by default constructor) */
 	ENGINE_API void SetDefaultSpline();
 
@@ -1102,6 +1170,9 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	// AFunctionalSplineTestBase accesses private methods for functional testing.
 	friend class AFunctionalSplineTestBase;
+
+	// AFunctionalSplineTest_T3DImport access private data for t3d import testing.
+	friend class AFunctionalSplineTest_T3DImport;
 };
 
 /** Used to store spline data during RerunConstructionScripts */

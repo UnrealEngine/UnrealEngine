@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Tracks/MovieSceneMaterialTrack.h"
 #include "MovieScene.h"
@@ -50,6 +51,7 @@ UMovieSceneSection* UMovieSceneMaterialTrack::CreateNewSection()
 
 void UMovieSceneMaterialTrack::RemoveAllAnimationData()
 {
+	NotifyAllSectionsRemoved();
 	Sections.Empty();
 	SectionToKey = nullptr;
 }
@@ -157,7 +159,7 @@ void UMovieSceneMaterialTrack::AddScalarParameterKey(const FMaterialParameterInf
 		check(MovieScene);
 
 		NearestSection->SetRange(MovieScene->GetPlaybackRange());
-		Sections.Add(NearestSection);
+		UMovieSceneTrack::AddSection(*NearestSection);
 	}
 	if (NearestSection != nullptr && NearestSection->TryModify())
 	{
@@ -211,7 +213,7 @@ void UMovieSceneMaterialTrack::AddColorParameterKey(const FMaterialParameterInfo
 		check(MovieScene);
 
 		NearestSection->SetRange(MovieScene->GetPlaybackRange());
-		Sections.Add(NearestSection);
+		UMovieSceneTrack::AddSection(*NearestSection);
 	}
 	if (NearestSection != nullptr && NearestSection->TryModify())
 	{

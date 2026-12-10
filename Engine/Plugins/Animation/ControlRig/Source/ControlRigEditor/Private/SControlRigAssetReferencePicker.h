@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -28,8 +29,19 @@ class SControlRigAssetReferencePicker : public SCompoundWidget
 	
 	TSharedRef<ITableRow> GenerateRow(TSharedRef<FControlRigAssetSoftReference> Entry, const TSharedRef<STableViewBase>& OwnerTable);
 	static FText GetDisplayName(const FControlRigAssetSoftReference& Source);
+
+	/**
+	 * Returns the Content Browser's current top selection as a Control Rig reference, or an invalid
+	 * reference if nothing suitable is selected. Single source of truth for the "Use Selected"
+	 * buttons on both the graph pin and the details customization.
+	 */
+	static FControlRigAssetSoftReference GetContentBrowserSelectionAsReference();
 	void OnFilterTextChanged(const FText& InFilterText);
 	void RefreshFilteredEntries();
+
+	/** Re-applies the current filter and refreshes the list rows. Call after mutating the filter
+	 *  (e.g. toggling "Filter Asset By Skeleton") so the displayed assets update in place. */
+	void RefreshAssetList();
 	
 	TSharedPtr<SSearchBox> SearchBox;
 	TSharedPtr<SListView<TSharedRef<FControlRigAssetSoftReference>>> AssetList;

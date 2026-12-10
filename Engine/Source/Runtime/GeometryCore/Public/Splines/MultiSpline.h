@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -7,6 +8,7 @@
 #include "BoxTypes.h"
 #include "SplineTypeRegistry.h"
 #include "Spline.h"
+#include "Algo/Accumulate.h"
 
 namespace UE
 {
@@ -108,53 +110,175 @@ private:
 
     			Spline = FSplineTypeRegistry::CreateSpline(TypeId);
 
-    			ensureAlways(Spline);	// if this failed, most likely the spline type has not been registered.
+    			if (!Spline)
+    			{
+    				/**
+    				 * A null child spline means the serialized type id did not resolve to a registered
+    				 * factory, which only happens with corrupt or version-skewed data. The child payload
+    				 * has no length prefix, so the stream cannot be skipped to recover -- mark the archive
+    				 * errored and bail instead of dereferencing null, letting the async loader fail the
+    				 * package gracefully rather than crashing.
+    				 */
+    				UE_LOGF(LogSpline, Error, "TMultiSpline child spline failed to load: serialized type id 0x%08X did not resolve to a registered spline type (corrupt or version-skewed data). Marking archive errored.", TypeId);
+    				Ar.SetError();
+    				return false;
+    			}
 		    }
-		    
+
 		    Ar << *Spline;
-		    
+
 		    return true;
 		}
     	
-		float MapParameterToChildSpace(float ParentParameter, const FInterval1f& ParentSpace) const
+		// Linear map from parent-space to child-space: the mapped parent range <-> the open child range.
+		// Parent params outside the mapped range extrapolate linearly. Callers that need closed-child
+		// wrap semantics should use MapParameterToChildSpaceForEvaluation.
+		float MapParameterToChildSpace(float ParentParameter, const FInterval1f& OpenParentSpace) const
 		{
 			if (!Spline)
 			{
 				return 0.f;
 			}
 
-			if (FInterval1f ChildSpace = Spline->GetParameterSpace(); !ChildSpace.IsEmpty())
-			{
-				FInterval1f MappedParentRange = GetParentSpaceRange(ParentSpace);
-	
-				float T = MappedParentRange.GetUnclampedT(ParentParameter);
-				return ChildSpace.Interpolate(T);
-			}
-			else
+			const FInterval1f FullChildSpace = Spline->GetParameterSpace();
+			if (FullChildSpace.IsEmpty())
 			{
 				return 0.f;
 			}
+
+			const float ClosingLen = Algo::Accumulate(Spline->GetClosingSegmentParameterizations(), 0.0f);
+			const FInterval1f OpenChildSpace(FullChildSpace.Min, FullChildSpace.Max - ClosingLen);
+			const FInterval1f MappedParentRange = GetParentSpaceRange(OpenParentSpace);
+
+			const float T = MappedParentRange.GetUnclampedT(ParentParameter);
+			return OpenChildSpace.Interpolate(T);
 		}
-	
-		float MapParameterFromChildSpace(float ChildParameter, const FInterval1f& ParentSpace) const
+
+		// Evaluation-flavoured forward map. For parent params inside the mapped range -- or whenever
+		// the child is open (no closing segment) -- behaves identically to MapParameterToChildSpace.
+		// For parent params outside the mapped range on a closed child, routes through the child's
+		// closing segment via the parent's unmapped "gap" intervals.
+		float MapParameterToChildSpaceForEvaluation(float ParentParameter, const FInterval1f& ParentSpace, const FInterval1f& OpenParentSpace) const
 		{
 			if (!Spline)
 			{
 				return 0.f;
 			}
 
-			if (FInterval1f ChildSpace = Spline->GetParameterSpace(); !ChildSpace.IsEmpty())
-			{
-				FInterval1f MappedParentRange = GetParentSpaceRange(ParentSpace);
-	
-				float T = ChildSpace.GetUnclampedT(ChildParameter);
-				return MappedParentRange.Interpolate(T);
-			}
-			else
+			const FInterval1f FullChildSpace = Spline->GetParameterSpace();
+			if (FullChildSpace.IsEmpty())
 			{
 				return 0.f;
 			}
+
+			const float ClosingLen = Algo::Accumulate(Spline->GetClosingSegmentParameterizations(), 0.0f);
+			const FInterval1f MappedParentRange = GetParentSpaceRange(OpenParentSpace);
+
+			// Open child or parameter inside the mapped range -> linear map is what we want.
+			if (ClosingLen <= 0.f || MappedParentRange.Contains(ParentParameter))
+			{
+				return MapParameterToChildSpace(ParentParameter, OpenParentSpace);
+			}
+
+			// Closed child + parent parameter in the unmapped region -> route through the child's closing segment.
+			// Cut MappedParentRange out of ParentSpace to get 0-2 gap intervals,
+			// then GetT across their union and interpolate into the child's closing parameter space.
+			const FInterval1f OpenChildSpace(FullChildSpace.Min, FullChildSpace.Max - ClosingLen);
+			const FInterval1f ClosedChildSpace(OpenChildSpace.Max, OpenChildSpace.Max + ClosingLen);
+
+			auto RemoveInterval = [](FInterval1f A, FInterval1f B) -> TArray<FInterval1f, TInlineAllocator<2>>
+			{
+				TArray<FInterval1f, TInlineAllocator<2>> Result;
+				const float OverlapMin = FMath::Max(A.Min, B.Min);
+				const float OverlapMax = FMath::Min(A.Max, B.Max);
+				if (OverlapMin >= OverlapMax)
+				{
+					Result.Add(A);
+					return Result;
+				}
+				if (A.Min < OverlapMin)
+				{
+					Result.Add(FInterval1f(A.Min, OverlapMin));
+				}
+				if (OverlapMax < A.Max)
+				{
+					Result.Add(FInterval1f(OverlapMax, A.Max));
+				}
+				return Result;
+			};
+
+			const auto GapIntervals = RemoveInterval(ParentSpace, MappedParentRange);
+			TOptional<float> T;
+
+			if (GapIntervals.Num() == 2)
+			{
+				// RemoveInterval returns gaps ordered by position: GapIntervals[0] is before MappedParentRange,
+				// GapIntervals[1] is after. For a closed spline, the closing segment must flow continuously
+				// from the end of the mapped range (after gap) through the wrap point back to the start
+				// of the mapped range (before gap). Swap so the "after" gap comes first.
+				const FInterval1f& GapAfter  = GapIntervals[1]; // gap after MappedParentRange.Max
+				const FInterval1f& GapBefore = GapIntervals[0]; // gap before MappedParentRange.Min
+				const float L = GapAfter.Length() + GapBefore.Length();
+				if (L > 0.f)
+				{
+					bool bFound = false;
+					float Position = 0.f;
+
+					if (ParentParameter >= GapAfter.Min && ParentParameter <= GapAfter.Max)
+					{
+						Position = ParentParameter - GapAfter.Min;
+						bFound = true;
+					}
+					else if (ParentParameter >= GapBefore.Min && ParentParameter <= GapBefore.Max)
+					{
+						Position = GapAfter.Length() + (ParentParameter - GapBefore.Min);
+						bFound = true;
+					}
+
+					if (bFound)
+					{
+						T = Position / L;
+					}
+				}
+			}
+			else if (GapIntervals.Num() == 1)
+			{
+				T = GapIntervals[0].GetUnclampedT(ParentParameter);
+			}
+
+			if (T.IsSet())
+			{
+				return ClosedChildSpace.Interpolate(T.GetValue());
+			}
+
+			ensure(false);
+			return OpenChildSpace.Max; // fallback: no gap (fully mapped parent), return end of explicit range
 		}
+
+		// Linear inverse map: open child range <-> mapped parent range. Child params outside the open
+		// range extrapolate linearly. Authoring callers always feed params from the open portion of
+		// the child, so wrap-aware inverse semantics are not provided.
+		float MapParameterFromChildSpace(float ChildParameter, const FInterval1f& OpenParentSpace) const
+		{
+			if (!Spline)
+			{
+				return 0.f;
+			}
+
+			const FInterval1f FullChildSpace = Spline->GetParameterSpace();
+			if (FullChildSpace.IsEmpty())
+			{
+				return 0.f;
+			}
+
+			const float ClosingLen = Algo::Accumulate(Spline->GetClosingSegmentParameterizations(), 0.0f);
+			const FInterval1f OpenChildSpace(FullChildSpace.Min, FullChildSpace.Max - ClosingLen);
+			const FInterval1f MappedParentRange = GetParentSpaceRange(OpenParentSpace);
+
+			const float T = OpenChildSpace.GetUnclampedT(ChildParameter);
+			return MappedParentRange.Interpolate(T);
+		}
+
 
         FInterval1f GetParentSpaceRange(const FInterval1f& ParentSpace) const
         {
@@ -366,6 +490,24 @@ public:
     }
 
 	/**
+	 * Gets an attribute channel interface of the specified type
+	 * @param Name Name of the attribute channel
+	 * @return Pointer to the channel interface, or nullptr if not found
+	 */
+	ISplineInterface* GetUntypedAttributeChannel(FName Name) const
+	{
+		if (const FChildSpline* ExistingChannel = Children.Find(Name))
+		{
+			if (ExistingChannel->Spline.IsValid())
+			{
+				return ExistingChannel->Spline.Get();
+			}
+		}
+
+		return nullptr;
+	}
+
+	/**
 	 * Gets all attribute channel names present in this spline
 	 * @return Array of channel names
 	 */
@@ -386,17 +528,17 @@ public:
 	TArray<FName> GetAttributeChannelNamesOfType() const
 	{
 	    TArray<FName> ChannelNames;
-	    const FName TypeName = TSplineValueTypeTraits<AttrType>::Name;
-	    
+	    const FString TypeName = TSplineValueTypeTraits<AttrType>::Name;
+
 	    for (auto& Pair : Children)
 	    {
-	        if (Pair.Value.Spline.IsValid() && 
+	        if (Pair.Value.Spline.IsValid() &&
 	            Pair.Value.Spline->GetValueTypeName() == TypeName)
 	        {
 	            ChannelNames.Add(Pair.Key);
 	        }
 	    }
-	    
+
 	    return ChannelNames;
 	}
 
@@ -477,7 +619,24 @@ public:
 	}
 
     /**
-     * Maps a parameter from parent space to child space
+     * Partitions the primary spline's parameter space into its open and closing portions.
+     * First = open (anchor-indexed) portion; Second = closing portion (empty-length for open splines).
+     * Union reconstructs the full parameter space.
+     */
+    TPair<FInterval1f, FInterval1f> PartitionParentSpace() const
+    {
+        const FInterval1f FullSpace = GetSpline().GetParameterSpace();
+        const float ClosingLen = Algo::Accumulate(GetSpline().GetClosingSegmentParameterizations(), 0.0f);
+        const FInterval1f OpenSpace(FullSpace.Min, FullSpace.Max - ClosingLen);
+        const FInterval1f ClosedSpace(FullSpace.Max - ClosingLen, FullSpace.Max);
+        return TPair<FInterval1f, FInterval1f>(OpenSpace, ClosedSpace);
+    }
+
+    /**
+     * Linear map from parent space to child space. The mapped parent range <-> the open child range;
+     * parent params outside the mapped range extrapolate linearly. For evaluation semantics that
+     * route parent params in the unmapped wrap region through a closed child's closing segment,
+     * use MapParameterToChildSpaceForEvaluation.
      * @param Name Name of the child spline
      * @param Parameter Parameter in parent space
      * @return Parameter mapped to child space
@@ -486,14 +645,33 @@ public:
     {
         if (const FChildSpline* Child = Children.Find(Name))
         {
-            return Child->MapParameterToChildSpace(Parameter, GetSpline().GetParameterSpace());
+            return Child->MapParameterToChildSpace(Parameter, PartitionParentSpace().Key);
         }
 
         return 0.f;
     }
-    
+
     /**
-     * Maps a parameter from child space to parent space
+     * Evaluation-flavoured forward map. For parent params inside the mapped range -- or whenever
+     * the child is open -- identical to MapParameterToChildSpace. For parent params outside the
+     * mapped range on a closed child, routes through the closing segment via the parent's unmapped gap.
+     * @param Name Name of the child spline
+     * @param Parameter Parameter in parent space
+     * @return Parameter mapped to child space
+     */
+    float MapParameterToChildSpaceForEvaluation(FName Name, float Parameter) const
+    {
+        if (const FChildSpline* Child = Children.Find(Name))
+        {
+            return Child->MapParameterToChildSpaceForEvaluation(Parameter, GetSpline().GetParameterSpace(), PartitionParentSpace().Key);
+        }
+
+        return 0.f;
+    }
+
+    /**
+     * Linear inverse map from child space to parent space. Open child range <-> mapped parent range;
+     * child params outside the open range extrapolate linearly.
      * @param Name Name of the child spline
      * @param Parameter Parameter in child space
      * @return Parameter mapped to parent space
@@ -502,9 +680,9 @@ public:
     {
         if (const FChildSpline* Child = Children.Find(Name))
         {
-            return Child->MapParameterFromChildSpace(Parameter, GetSpline().GetParameterSpace());
+            return Child->MapParameterFromChildSpace(Parameter, PartitionParentSpace().Key);
         }
-        
+
         return 0.f;
     }
 
@@ -517,9 +695,9 @@ public:
     {
 		if (const FChildSpline* Child = Children.Find(Name))
 		{
-			return Child->GetParentSpaceRange(GetSpline().GetParameterSpace());
+			return Child->GetParentSpaceRange(PartitionParentSpace().Key);
 		}
-    
+
 		return FInterval1f::Empty();
     }
 
@@ -642,9 +820,10 @@ public:
             return AttrType();
         }
 
-        // Map parameter to child space
-        float ChildParameter = MapParameterToChildSpace(Name, Parameter);
-        
+        // Evaluation mapping: closed-child wrap routes parent params in the unmapped region through
+        // the closing segment. Open children collapse to a pure linear extrapolation.
+        float ChildParameter = MapParameterToChildSpaceForEvaluation(Name, Parameter);
+
         // Evaluate in child space
         return Channel->Evaluate(ChildParameter);
     }

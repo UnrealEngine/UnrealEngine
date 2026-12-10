@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -129,9 +130,13 @@ private:
 	};
 
 	bool GetAndValidateBindings(const FStateTreeBindableStructDesc& TargetStruct, FStateTreeDataView TargetValue, FValidatedPathBindings& OutValidatedBindings) const;
-	bool ValidateStructRef(const FStateTreeBindableStructDesc& SourceStruct, const FPropertyBindingPath& SourcePath,
-	const FStateTreeBindableStructDesc& TargetStruct, const FPropertyBindingPath& TargetPath) const;
+	bool ValidateStructRef(const FStateTreeBindableStructDesc& SourceStruct, const FPropertyBindingPath& SourcePath, const FStateTreeBindableStructDesc& TargetStruct, const FPropertyBindingPath& TargetPath) const;
 	bool ValidateBindingOnNode(const FStateTreeBindableStructDesc& TargetStruct, const FPropertyBindingPath& TargetPath) const;
+	/** Validate that properties that require special handling or bindings are properly set up. */
+	bool ValidateProperties(const FStateTreeBindableStructDesc& TargetStruct, FStateTreeDataView TargetValue, FValidatedPathBindings& ValidatedBindings) const;
+	using FValidatePropertyContainer = TArray<const FProperty*, TInlineAllocator<4>>;
+	/** Validate that properties in the input or context category are properly bound. */
+	bool ValidateProperties_InputOrContext(const FStateTreeBindableStructDesc& TargetStruct, FStateTreeDataView TargetValue, FValidatePropertyContainer Properties, FValidatedPathBindings& OutValidatedBindings) const;
 	bool CompileAndValidateNode(const UStateTreeState* SourceState, const FStateTreeBindableStructDesc& InstanceDesc, FStructView NodeView, const FStateTreeDataView InstanceData);
 
 	void InstantiateStructSubobjects(FStructView Struct);

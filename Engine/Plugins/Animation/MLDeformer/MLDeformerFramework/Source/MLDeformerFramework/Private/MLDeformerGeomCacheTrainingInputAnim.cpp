@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "MLDeformerGeomCacheTrainingInputAnim.h"
 
@@ -28,7 +29,7 @@ int32 FMLDeformerGeomCacheTrainingInputAnim::GetNumFramesToSample() const
 		int32 SafeStartFrame = FMath::Min<int32>(GetStartFrame(), GetEndFrame());
 		int32 SafeEndFrame = FMath::Max<int32>(GetStartFrame(), GetEndFrame());
 
-		if (SafeStartFrame >= GeomCache->GetEndFrame() - GeomCache->GetStartFrame())
+		if (SafeStartFrame >= NumAnimFrames)
 		{
 			return 0;
 		}

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -20,6 +21,13 @@ public:
 	/** Font filename stem (without extension) as found in the system Fonts directory, e.g. "consola" for Consolas. */
 	UPROPERTY(Config, EditAnywhere, Category="Terminal")
 	FString FontFamily = TEXT("CascadiaMono");
+
+	/** Extra fallback font filename stems (as found in the system Fonts directory) appended to the terminal's
+	 *  composite font, in order, for glyphs the primary font and the built-in symbol/CJK/Korean/emoji fallbacks
+	 *  lack. Use this to add coverage for scripts not handled out of the box (e.g. "arial" for Arabic/Hebrew,
+	 *  "tahoma" for Thai). The regional CJK font already adapts to the editor language automatically. */
+	UPROPERTY(Config, EditAnywhere, Category="Terminal")
+	TArray<FString> AdditionalFallbackFonts;
 
 	/** Font size in points. */
 	UPROPERTY(Config, EditAnywhere, Category="Terminal", meta=(ClampMin=6, ClampMax=72))

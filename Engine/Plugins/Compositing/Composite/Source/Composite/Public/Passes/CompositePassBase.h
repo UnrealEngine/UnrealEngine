@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -12,26 +13,82 @@
 
 #define UE_API COMPOSITE_API
 
+class UCompositeLayerBase;
+
 /** Context used while traversing passes and layers to collect frame proxies. */
 struct FCompositeTraversalContext
 {
 	/** Flag to indicate solo pass */
 	bool bIsSolo = false;
 
-	/** Flag to indicate first pass */
+	/**
+	 * Deprecated: true until a layer produces a render proxy for the current post-processing location.
+	 * Use GetProxy's InputDecl for the previous composite output instead.
+	 */
+	UE_DEPRECATED(5.9, "Use the InputDecl supplied to GetProxy instead of inferring the accumulated input from traversal state.")
 	bool bIsFirstPass = true;
 
 	/**
-	 * Flag to indicate that a layer is dependent on scene textures.
-	 * Work from scene-independent layers can be shared between post-processing locations.
+	 * Flag to indicate that a layer is dependent on scene textures or other per-location inputs (eye adaptation).
+	 * Scene-independent intermediate work can be shared between post-processing locations.
+	 * Final scene-color conversion imposes a separate sharing boundary, even without scene textures.
 	 */
 	bool bNeedsSceneTextures = false;
 
-	/** Flag to indicate that passes are being collected for preprocessing (before the main render). */
+	/** Set while traversing a pre-processing subgraph, whose passes run before the main render. */
 	bool bIsPreprocessing = false;
+
+	/** Depth preprocessing treats texels as data, not scene color. Only explicitly compatible passes may run. */
+	bool bIsDepthProcessing = false;
+
+	/** Numeric output precision for all passes in a depth stack (including intermediate textures). */
+	EPixelFormat DepthOutputFormat = PF_FloatRGBA;
+
+	/**
+	 * The Composite camera whose lens calibration drives preprocessing distortion (color and depth). Preprocessing runs
+	 * once per frame on whichever view renders first, so never substitute that viewport's camera.
+	 */
+	TOptional<uint32> SourceCameraActorId;
+
+	/**
+	 * Whether traversal builds pre-processing subgraphs, recorded into PreprocessingPasses below. Cleared by
+	 * ResetForAdditionalLocation since those passes only run once per frame; layers then reuse their cached
+	 * output from PreprocessedLayerOutputs instead.
+	 */
+	bool bCollectPreprocessingPasses = true;
+
+	/**
+	 * A post-processing pass writes an external target. Conservatively rebuild the full stack at each location:
+	 * other passes may read or overwrite that target, so neither cached reads nor skipped writes are safe.
+	 * Accumulates across the entire traversal and survives ResetForAdditionalLocation.
+	 */
+	bool bHasPostProcessingExternalWrites = false;
 
 	/** Array of passes applied at the start of rendering. */
 	TSortedMap<UE::CompositeCore::ResourceId, TArray<const FCompositeCorePassProxy*>> PreprocessingPasses;
+
+	/** Pre-processing output cached for plate layers with a valid texture during their collecting registration. */
+	TMap<TWeakObjectPtr<const UCompositeLayerBase>, UE::CompositeCore::ResourceId> PreprocessedLayerOutputs;
+
+	/**
+	 * Location-independent layer pass chains built during the collecting registration. Additional locations reuse
+	 * these proxies, so the per-frame output cache serves them instead of running the passes again.
+	 */
+	TMap<TWeakObjectPtr<const UCompositeLayerBase>, UE::CompositeCore::FPassInputDecl> SharedLayerPassOutputs;
+
+	/**
+	 * Resets the per-location flags before re-registering layers for an additional post-processing location.
+	 * Accumulated state (pre-processing passes, cached layer outputs, external textures) must survive re-registration.
+	 */
+	void ResetForAdditionalLocation()
+	{
+		// Maintain the deprecated helper's behavior for external layer subclasses.
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		bIsFirstPass = true;
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
+		bNeedsSceneTextures = false;
+		bCollectPreprocessingPasses = false;
+	}
 
 	/**
 	* Find or create an external texture resource.
@@ -66,9 +123,10 @@ public:
 
 #if WITH_EDITOR
 	UE_API virtual bool CanEditChange(const FProperty* InProperty) const;
+	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 #endif
 
-	/** Override to return a render-thread proxy for this pass. Proxy objects should be allocated from the provided allocator. Only called when GetIsActive() returns true. */
+	/** Override to return a render-thread proxy for this pass. InputDecl is the input image this ordinary pass transforms. Proxy objects should be allocated from the provided allocator. Only called when GetIsActive() returns true. */
 	UE_API virtual FCompositeCorePassProxy* GetProxy(const UE::CompositeCore::FPassInputDecl& InputDecl, FCompositeTraversalContext& InContext, FSceneRenderingBulkObjectAllocator& InFrameAllocator) const { return nullptr; }
 
 	/** Get the enabled state. */
@@ -81,6 +139,13 @@ public:
 
 	/** Returns true if the pass should participate in rendering this frame. Checked before GetProxy() is called. */
 	virtual bool GetIsActive() const { return GetIsEnabled(); }
+
+	/**
+	 * Opt in to depth mesh preprocessing. Implementations must preserve numeric depth channels and run before
+	 * scene rendering, without requiring a layer/Composite actor in their UObject outer chain.
+	 * This is a class capability, queried on the CDO by the editor and checked again during traversal.
+	 */
+	virtual bool SupportsDepthProcessing() const { return false; }
 
 #if WITH_EDITOR
 	/** Gets the display name of the pass */
@@ -128,4 +193,3 @@ protected:
 };
 
 #undef UE_API
-

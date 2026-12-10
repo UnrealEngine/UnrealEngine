@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -57,14 +58,30 @@ protected:
 	TArray<IMediaViewerLibrary::FGroupItem> Groups;
 	TSharedPtr<STreeView<IMediaViewerLibrary::FGroupItem>> TreeView;
 
+	/**
+	 * Regenerates the dynamic groups this widget shows.
+	 *
+	 * Filtered the same way the tree is, since regenerating a group adds and releases the library's items
+	 * on its behalf. The tree must not be what drives this: regenerating from its own repopulation is what
+	 * made each refresh ask for another one.
+	 *
+	 * @param bInExpandedOnly Skip the collapsed groups the tree can draw children under, which is what
+	 *        keeps a generator nobody is watching off the timer. A group with no children is polled
+	 *        whatever its row says, having no expander for the user to open.
+	 */
+	void UpdateDynamicGroups(bool bInExpandedOnly);
+
+	EActiveTimerReturnType PollDynamicGroups(double InCurrentTime, float InDeltaTime);
+
+	/** Picks up whatever changed while a group was collapsed and nothing was regenerating it. */
+	void OnGroupExpansionChanged(IMediaViewerLibrary::FGroupItem InItem, bool bInExpanded);
+
 	void UpdateGroups();
 
 	TSharedRef<class ITableRow> OnGenerateItemRow(IMediaViewerLibrary::FGroupItem InEntry, 
 		const TSharedRef<STableViewBase>& InOwningTable);
 
 	void OnGetChildren(IMediaViewerLibrary::FGroupItem InParent, TArray<IMediaViewerLibrary::FGroupItem>& OutChildren);
-
-	void OnGroupExpanded(IMediaViewerLibrary::FGroupItem InGroup, bool bExpanded);
 };
 
 } // UE::MediaViewer::Private

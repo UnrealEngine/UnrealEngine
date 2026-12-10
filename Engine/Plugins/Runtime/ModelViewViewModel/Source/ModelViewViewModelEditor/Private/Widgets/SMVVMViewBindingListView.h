@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -75,6 +76,7 @@ private:
 	virtual FReply OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent) override;
 
 	void ForceRefresh();
+	EActiveTimerReturnType RefreshAfterTransaction(double InCurrentTime, float InDeltaTime);
 	template<typename TEntryValueType>
 	void RegisterWrapperGraphModified(TEntryValueType* EntryValue, TSharedPtr<FBindingEntry> GroupEntry);
 	void HandleRefreshChildren(FObjectKey EntryKey);
@@ -87,6 +89,7 @@ private:
 	TArray<TSharedPtr<FBindingEntry>> FilteredRootGroups;
 	TWeakObjectPtr<UMVVMWidgetBlueprintExtension_View> MVVMExtension;
 	TWeakPtr<FWidgetBlueprintEditor> WeakBlueprintEditor;
+	TSharedPtr<FActiveTimerHandle> RefreshAfterTransactionHandle;
 	mutable bool bSelectionChangedGuard = false;
 	FText FilterText;
 	EFilterMode FilterMode = EFilterMode::All;

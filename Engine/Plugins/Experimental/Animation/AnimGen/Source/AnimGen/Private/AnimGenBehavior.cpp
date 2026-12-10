@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "AnimGenBehavior.h"
 #include "AnimDatabasePose.h"
@@ -38,7 +39,7 @@ void UAnimGenBehavior::DrawDebugControl_Implementation(
 	const int32 RangeLength,
 	const FLinearColor& IdentifierColor) const {}
 
-void UAnimGenBehavior::MakeControlSets_Implementation(TArray<FAnimGenControlSet>& OutControlSets, FAnimGenControlObject& InControlObject, const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& InFrameRanges) const
+void UAnimGenBehavior::MakeControlSets_Implementation(TArray<FAnimGenControlSet>& OutControlSets, const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& InFrameRanges) const
 {
 	UE_LOGFMT(LogAnimGen, Error, "MakeControlSets must be implemented by Behavior.");
 	OutControlSets.Empty();
@@ -49,9 +50,9 @@ FAnimGenControlSchemaElement UAnimGenBehavior_Uncontrolled::SpecifyControl_Imple
 	return UAnimGenControls::SpecifyNullControl(InControlSchema);
 }
 
-void UAnimGenBehavior_Uncontrolled::MakeControlSets_Implementation(TArray<FAnimGenControlSet>& OutControlSets, FAnimGenControlObject& InControlObject, const UAnimDatabase* InDatabase, const FAnimDatabaseFrameRanges& InFrameRanges) const
+void UAnimGenBehavior_Uncontrolled::MakeControlSets_Implementation(TArray<FAnimGenControlSet>& OutControlSets, const UAnimDatabase* InDatabase, const FAnimDatabaseFrameRanges& InFrameRanges) const
 {
-	OutControlSets.Add(UAnimGenControls::MakeNullControlSet(InControlObject, InFrameRanges));
+	OutControlSets.Add(UAnimGenControls::MakeNullControlSet(InFrameRanges));
 }
 
 FAnimGenControlSchemaElement UAnimGenBehavior_TrajectoryFollow::SpecifyControl_Implementation(FAnimGenControlSchema& InControlSchema) const
@@ -59,7 +60,7 @@ FAnimGenControlSchemaElement UAnimGenBehavior_TrajectoryFollow::SpecifyControl_I
 	return UAnimGenControls::SpecifyTrajectoryControl(InControlSchema, TrajectorySampleNum);
 }
 
-void UAnimGenBehavior_TrajectoryFollow::MakeControlSets_Implementation(TArray<FAnimGenControlSet>& OutControlSets, FAnimGenControlObject& InControlObject, const UAnimDatabase* InDatabase, const FAnimDatabaseFrameRanges& InFrameRanges) const
+void UAnimGenBehavior_TrajectoryFollow::MakeControlSets_Implementation(TArray<FAnimGenControlSet>& OutControlSets, const UAnimDatabase* InDatabase, const FAnimDatabaseFrameRanges& InFrameRanges) const
 {
 	// Trim TrajectoryFutureTime and TrajectoryPastTime from all anim sequences since we don't have those trajectories
 	const FAnimDatabaseFrameRanges TrimmedRanges = UAnimDatabaseFrameRangesLibrary::FrameRangesIntersection(
@@ -69,7 +70,7 @@ void UAnimGenBehavior_TrajectoryFollow::MakeControlSets_Implementation(TArray<FA
 			FMath::RoundToInt(TrajectoryPastTime * InDatabase->GetFrameRate().AsDecimal()),
 			FMath::RoundToInt(TrajectoryFutureTime * InDatabase->GetFrameRate().AsDecimal())));
 
-	OutControlSets.Add(UAnimGenControls::MakeTrajectoryControlSetFromDatabase(InControlObject, InDatabase, TrimmedRanges, TrajectorySampleNum, TrajectoryFutureTime, TrajectoryPastTime, TrajectoryForwardVector));
+	OutControlSets.Add(UAnimGenControls::MakeTrajectoryControlSetFromDatabase(InDatabase, TrimmedRanges, TrajectorySampleNum, TrajectoryFutureTime, TrajectoryPastTime, TrajectoryForwardVector));
 }
 
 void UAnimGenBehavior_TrajectoryFollow::DrawDebugControl_Implementation(
@@ -105,16 +106,16 @@ FAnimGenControlSchemaElement UAnimGenBehavior_VelocityFollow::SpecifyControl_Imp
 		});
 }
 
-void UAnimGenBehavior_VelocityFollow::MakeControlSets_Implementation(TArray<FAnimGenControlSet>& OutControlSets, FAnimGenControlObject& InControlObject, const UAnimDatabase* InDatabase, const FAnimDatabaseFrameRanges& InFrameRanges) const
+void UAnimGenBehavior_VelocityFollow::MakeControlSets_Implementation(TArray<FAnimGenControlSet>& OutControlSets, const UAnimDatabase* InDatabase, const FAnimDatabaseFrameRanges& InFrameRanges) const
 {
-	OutControlSets.Add(UAnimGenControls::MakeStructControlSetFromArrayViews(InControlObject,
+	OutControlSets.Add(UAnimGenControls::MakeStructControlSetFromArrayViews(
 		{
 			TEXT("LinearVelocity"),
 			TEXT("AngularVelocity"),
 		},
 		{
-			UAnimGenControls::MakeRootLinearVelocityControlSetFromDatabase(InControlObject, InDatabase, InFrameRanges),
-			UAnimGenControls::MakeRootAngularVelocityControlSetFromDatabase(InControlObject, InDatabase, InFrameRanges),
+			UAnimGenControls::MakeRootLinearVelocityControlSetFromDatabase(InDatabase, InFrameRanges),
+			UAnimGenControls::MakeRootAngularVelocityControlSetFromDatabase(InDatabase, InFrameRanges),
 		}));
 }
 
@@ -156,29 +157,29 @@ FAnimGenControlSchemaElement UAnimGenBehavior_MoveToTarget::SpecifyControl_Imple
 		});
 }
 
-void UAnimGenBehavior_MoveToTarget::MakeControlSets_Implementation(TArray<FAnimGenControlSet>& OutControlSets, FAnimGenControlObject& InControlObject, const UAnimDatabase* InDatabase, const FAnimDatabaseFrameRanges& InFrameRanges) const
+void UAnimGenBehavior_MoveToTarget::MakeControlSets_Implementation(TArray<FAnimGenControlSet>& OutControlSets, const UAnimDatabase* InDatabase, const FAnimDatabaseFrameRanges& InFrameRanges) const
 {
-	const FAnimGenControlSet LocationControlSet = UAnimGenControls::MakeRootLocationAtRangeEndControlSetFromDatabase(InControlObject, InDatabase, InFrameRanges);
-	const FAnimGenControlSet DirectionControlSet = UAnimGenControls::MakeRootDirectionAtRangeEndControlSetFromDatabase(InControlObject, InDatabase, InFrameRanges);
+	const FAnimGenControlSet LocationControlSet = UAnimGenControls::MakeRootLocationAtRangeEndControlSetFromDatabase(InDatabase, InFrameRanges);
+	const FAnimGenControlSet DirectionControlSet = UAnimGenControls::MakeRootDirectionAtRangeEndControlSetFromDatabase(InDatabase, InFrameRanges);
 
-	OutControlSets.Add(UAnimGenControls::MakeStructControlSetFromArrayViews(InControlObject,
+	OutControlSets.Add(UAnimGenControls::MakeStructControlSetFromArrayViews(
 		{
 			TEXT("Location"),
 			TEXT("Direction"),
 		},
 		{
 			LocationControlSet,
-			UAnimGenControls::MakeOptionalValidControlSet(InControlObject, DirectionControlSet),
+			UAnimGenControls::MakeOptionalValidControlSet(DirectionControlSet),
 		}));
 
-	OutControlSets.Add(UAnimGenControls::MakeStructControlSetFromArrayViews(InControlObject,
+	OutControlSets.Add(UAnimGenControls::MakeStructControlSetFromArrayViews(
 		{
 			TEXT("Location"),
 			TEXT("Direction"),
 		},
 		{
 			LocationControlSet,
-			UAnimGenControls::MakeOptionalNullControlSet(InControlObject, InFrameRanges),
+			UAnimGenControls::MakeOptionalNullControlSet(InFrameRanges),
 		}));
 }
 
@@ -237,7 +238,7 @@ FAnimGenControlSchemaElement UAnimGenBehavior_TrajectoryInteraction::SpecifyCont
 		});
 }
 
-void UAnimGenBehavior_TrajectoryInteraction::MakeControlSets_Implementation(TArray<FAnimGenControlSet>& OutControlSets, FAnimGenControlObject& InControlObject, const UAnimDatabase* InDatabase, const FAnimDatabaseFrameRanges& InFrameRanges) const
+void UAnimGenBehavior_TrajectoryInteraction::MakeControlSets_Implementation(TArray<FAnimGenControlSet>& OutControlSets, const UAnimDatabase* InDatabase, const FAnimDatabaseFrameRanges& InFrameRanges) const
 {
 	// Trim TrajectoryFutureTime and TrajectoryPastTime from all anim sequences since we don't have those trajectories
 	const FAnimDatabaseFrameRanges TrimmedRanges = UAnimDatabaseFrameRangesLibrary::FrameRangesIntersection(
@@ -258,27 +259,27 @@ void UAnimGenBehavior_TrajectoryInteraction::MakeControlSets_Implementation(TArr
 			UAnimDatabaseFrameAttributeLibrary::MakeBoneGlobalDirectionFrameAttribute(InDatabase, TrimmedRanges, InteractionBoneIndex, InteractionForwardVector),
 			UAnimDatabaseFrameAttributeLibrary::MakeBoneGlobalDirectionFrameAttribute(InDatabase, TrimmedRanges, InteractionBoneIndex, InteractionMirroredForwardVector));
 
-		InteractionFacingControlSet = UAnimGenControls::MakeDirectionControlSet(InControlObject, GlobalDirectionAttribute, UAnimDatabaseFrameAttributeLibrary::MakeRootTransformFrameAttribute(InDatabase, TrimmedRanges));
+		InteractionFacingControlSet = UAnimGenControls::MakeDirectionControlSet(GlobalDirectionAttribute, UAnimDatabaseFrameAttributeLibrary::MakeRootTransformFrameAttribute(InDatabase, TrimmedRanges));
 	}
 	else
 	{
-		InteractionFacingControlSet = UAnimGenControls::MakeBoneGlobalDirectionControlSetFromName(InControlObject, InDatabase, TrimmedRanges, InteractionBoneName, InteractionForwardVector);
+		InteractionFacingControlSet = UAnimGenControls::MakeBoneGlobalDirectionControlSetFromName(InDatabase, TrimmedRanges, InteractionBoneName, InteractionForwardVector);
 	}
 
-	OutControlSets.Add(UAnimGenControls::MakeStructControlSetFromArrayViews(InControlObject,
+	OutControlSets.Add(UAnimGenControls::MakeStructControlSetFromArrayViews(
 		{
 			TEXT("Trajectory"),
 			TEXT("Interaction")
 		},
 		{
-			UAnimGenControls::MakeTrajectoryControlSetFromDatabase(InControlObject, InDatabase, TrimmedRanges, TrajectorySampleNum, TrajectoryFutureTime, TrajectoryPastTime, TrajectoryForwardVector),
-			UAnimGenControls::MakeOptionalControlSet(InControlObject, UAnimGenControls::MakeStructControlSetFromArrayViews(InControlObject, 
+			UAnimGenControls::MakeTrajectoryControlSetFromDatabase(InDatabase, TrimmedRanges, TrajectorySampleNum, TrajectoryFutureTime, TrajectoryPastTime, TrajectoryForwardVector),
+			UAnimGenControls::MakeOptionalControlSet(UAnimGenControls::MakeStructControlSetFromArrayViews(
 					{
 						TEXT("Location"),
 						TEXT("Direction")
 					}, 
 					{
-						UAnimGenControls::MakeBoneGlobalLocationControlSetFromName(InControlObject, InDatabase, TrimmedRanges, InteractionBoneName),
+						UAnimGenControls::MakeBoneGlobalLocationControlSetFromName(InDatabase, TrimmedRanges, InteractionBoneName),
 						InteractionFacingControlSet,
 					}), 
 					UAnimDatabaseFrameAttributeLibrary::MakeBoolFrameAttributeFromActiveRanges(
@@ -352,7 +353,7 @@ FAnimGenControlSchemaElement UAnimGenBehavior_Tagged::SpecifyControl_Implementat
 		});
 }
 
-void UAnimGenBehavior_Tagged::MakeControlSets_Implementation(TArray<FAnimGenControlSet>& OutControlSets, FAnimGenControlObject& InControlObject, const UAnimDatabase* InDatabase, const FAnimDatabaseFrameRanges& InFrameRanges) const
+void UAnimGenBehavior_Tagged::MakeControlSets_Implementation(TArray<FAnimGenControlSet>& OutControlSets, const UAnimDatabase* InDatabase, const FAnimDatabaseFrameRanges& InFrameRanges) const
 {
 	const int32 TagNum = TagRanges.Num();
 
@@ -377,19 +378,19 @@ void UAnimGenBehavior_Tagged::MakeControlSets_Implementation(TArray<FAnimGenCont
 	TArray<FAnimGenControlSet> SubBehaviorControlSets;
 	if (Behavior)
 	{
-		Behavior->MakeControlSets(SubBehaviorControlSets, InControlObject, InDatabase, InFrameRanges);
+		Behavior->MakeControlSets(SubBehaviorControlSets, InDatabase, InFrameRanges);
 	}
 
 	for (const FAnimGenControlSet& ControlSet : SubBehaviorControlSets)
 	{
-		OutControlSets.Add(UAnimGenControls::MakeStructControlSetFromArrayViews(InControlObject,
+		OutControlSets.Add(UAnimGenControls::MakeStructControlSetFromArrayViews(
 			{
 				TEXT("Behavior"),
 				TEXT("Tags")
 			},
 			{
 				ControlSet,
-				UAnimGenControls::MakeNamedInclusiveDiscreteControlSetFromFrameRangesArrayViews(InControlObject, UAnimGenControls::ControlSetFrameRanges(ControlSet), TagNames, TagFrameRanges),
+				UAnimGenControls::MakeNamedInclusiveDiscreteControlSetFromFrameRangesArrayViews(UAnimGenControls::ControlSetFrameRanges(ControlSet), TagNames, TagFrameRanges),
 			}));
 	}
 }
@@ -450,20 +451,20 @@ FAnimGenControlSchemaElement UAnimGenBehavior_Optional::SpecifyControl_Implement
 		EncodingSize);
 }
 
-void UAnimGenBehavior_Optional::MakeControlSets_Implementation(TArray<FAnimGenControlSet>& OutControlSets, FAnimGenControlObject& InControlObject, const UAnimDatabase* InDatabase, const FAnimDatabaseFrameRanges& InFrameRanges) const
+void UAnimGenBehavior_Optional::MakeControlSets_Implementation(TArray<FAnimGenControlSet>& OutControlSets, const UAnimDatabase* InDatabase, const FAnimDatabaseFrameRanges& InFrameRanges) const
 {
 	TArray<FAnimGenControlSet> SubControlSets;
 	if (Behavior)
 	{
-		Behavior->MakeControlSets(SubControlSets, InControlObject, InDatabase, InFrameRanges);
+		Behavior->MakeControlSets(SubControlSets, InDatabase, InFrameRanges);
 	}
 
 	for (const FAnimGenControlSet& SubControlSet : SubControlSets)
 	{
-		OutControlSets.Add(UAnimGenControls::MakeOptionalValidControlSet(InControlObject, SubControlSet));
+		OutControlSets.Add(UAnimGenControls::MakeOptionalValidControlSet(SubControlSet));
 	}
 
-	OutControlSets.Add(UAnimGenControls::MakeOptionalNullControlSet(InControlObject, InFrameRanges));
+	OutControlSets.Add(UAnimGenControls::MakeOptionalNullControlSet(InFrameRanges));
 }
 
 void UAnimGenBehavior_Optional::DrawDebugControl_Implementation(
@@ -514,17 +515,17 @@ FAnimGenControlSchemaElement UAnimGenBehavior_Encoded::SpecifyControl_Implementa
 		ActivationFunction);
 }
 
-void UAnimGenBehavior_Encoded::MakeControlSets_Implementation(TArray<FAnimGenControlSet>& OutControlSets, FAnimGenControlObject& InControlObject, const UAnimDatabase* InDatabase, const FAnimDatabaseFrameRanges& InFrameRanges) const
+void UAnimGenBehavior_Encoded::MakeControlSets_Implementation(TArray<FAnimGenControlSet>& OutControlSets, const UAnimDatabase* InDatabase, const FAnimDatabaseFrameRanges& InFrameRanges) const
 {
 	TArray<FAnimGenControlSet> SubControlSets;
 	if (Behavior)
 	{
-		Behavior->MakeControlSets(SubControlSets, InControlObject, InDatabase, InFrameRanges);
+		Behavior->MakeControlSets(SubControlSets, InDatabase, InFrameRanges);
 	}
 
 	for (const FAnimGenControlSet& SubControlSet : SubControlSets)
 	{
-		OutControlSets.Add(UAnimGenControls::MakeEncodingControlSet(InControlObject, SubControlSet));
+		OutControlSets.Add(UAnimGenControls::MakeEncodingControlSet(SubControlSet));
 	}
 }
 
@@ -584,7 +585,7 @@ FAnimGenControlSchemaElement UAnimGenBehavior_Multi::SpecifyControl_Implementati
 	return UAnimGenControls::SpecifyExclusiveUnionControlFromArrayViews(InControlSchema, SubBehaviorNames, SubBehaviorElements);
 }
 
-void UAnimGenBehavior_Multi::MakeControlSets_Implementation(TArray<FAnimGenControlSet>& OutControlSets, FAnimGenControlObject& InControlObject, const UAnimDatabase* InDatabase, const FAnimDatabaseFrameRanges& InFrameRanges) const
+void UAnimGenBehavior_Multi::MakeControlSets_Implementation(TArray<FAnimGenControlSet>& OutControlSets, const UAnimDatabase* InDatabase, const FAnimDatabaseFrameRanges& InFrameRanges) const
 {
 	const int32 BehaviorNum = Behaviors.Num();
 
@@ -596,11 +597,11 @@ void UAnimGenBehavior_Multi::MakeControlSets_Implementation(TArray<FAnimGenContr
 				UAnimDatabaseFrameRangesLibrary::MakeFrameRangesFromFunction(InDatabase, InFrameRanges, Behaviors[BehaviorIdx].FrameRanges) : InFrameRanges;
 
 			TArray<FAnimGenControlSet> SubBehaviorControlSets;
-			Behaviors[BehaviorIdx].Behavior->MakeControlSets(SubBehaviorControlSets, InControlObject, InDatabase, BehaviorFramesRanges);
+			Behaviors[BehaviorIdx].Behavior->MakeControlSets(SubBehaviorControlSets, InDatabase, BehaviorFramesRanges);
 
 			for (const FAnimGenControlSet& ControlSet : SubBehaviorControlSets)
 			{
-				OutControlSets.Add(UAnimGenControls::MakeExclusiveUnionControlSet(InControlObject, Behaviors[BehaviorIdx].Name, UAnimGenControls::MakeEncodingControlSet(InControlObject, ControlSet)));
+				OutControlSets.Add(UAnimGenControls::MakeExclusiveUnionControlSet(Behaviors[BehaviorIdx].Name, UAnimGenControls::MakeEncodingControlSet(ControlSet)));
 			}
 		}
 	}
@@ -682,9 +683,10 @@ FAnimGenControlObjectElement UAnimGenBehaviorLibrary::MakeTrajectoryFollowBehavi
 	const int32 InTrajectorySampleNum,
 	const float InTrajectoryFutureTime,
 	const float InTrajectoryPastTime,
-	const FVector InTrajectoryForwardVector)
+	const FVector InTrajectoryForwardVector,
+	const bool bInTrajectoryExtrapolate)
 {
-	return UAnimGenControls::MakeTrajectoryControlFromTransformTrajectory(InControlObject, TransformTrajectory, RootBoneTransform, InTrajectorySampleNum, InTrajectoryFutureTime, InTrajectoryPastTime, InTrajectoryForwardVector);
+	return UAnimGenControls::MakeTrajectoryControlFromTransformTrajectory(InControlObject, TransformTrajectory, RootBoneTransform, InTrajectorySampleNum, InTrajectoryFutureTime, InTrajectoryPastTime, InTrajectoryForwardVector, bInTrajectoryExtrapolate);
 }
 
 FAnimGenControlObjectElement UAnimGenBehaviorLibrary::MakeMoveToTargetBehaviorControl(

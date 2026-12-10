@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "HairStrandsVisibility.h"
 #include "CoreMinimal.h"
@@ -216,9 +217,21 @@ enum EHairVisibilityRenderMode
 bool IsHairVisibilityComputeRasterEnabled();
 bool IsHairVisibilityComputeRasterForwardEnabled(EShaderPlatform InPlatform);
 
+// The PPLL and compute raster visibility paths do 32-bit atomics on textures (Interlocked* on a RWTexture). A platform
+// without them (FDataDrivenShaderPlatformInfo bSupportsTextureAtomics=false) compiles none of their shaders and draws
+// strands with the MSAA visibility path, whatever the cvars ask for.
+static bool IsHairVisibilityTextureAtomicsSupported(EShaderPlatform InPlatform)
+{
+	return FDataDrivenShaderPlatformInfo::GetSupportsTextureAtomics(InPlatform);
+}
+
 inline EHairVisibilityRenderMode GetHairVisibilityRenderMode(EShaderPlatform InPlatform)
 {
-	if (GHairVisibilityPPLL > 0)
+	if (!IsHairVisibilityTextureAtomicsSupported(InPlatform))
+	{
+		return HairVisibilityRenderMode_MSAA_Visibility;
+	}
+	else if (GHairVisibilityPPLL > 0)
 	{
 		return HairVisibilityRenderMode_PPLL;
 	}
@@ -273,6 +286,11 @@ static uint32 GetMaxSamplePerPixel(EShaderPlatform InPlatform)
 				return 1;
 			}
 			#else
+			// The web platform takes 1 or 4 samples per texture only
+			if (IsWebGPUShaderPlatform(InPlatform))
+			{
+				return GHairVisibilityMSAA_MaxSamplePerPixel <= 1 ? 1 : 4;
+			}
 			if (GHairVisibilityMSAA_MaxSamplePerPixel <= 1)
 			{
 				return 1;
@@ -314,6 +332,13 @@ static uint32 GetMaxSamplePerPixel(EShaderPlatform InPlatform)
 		}
 	}
 	return 1;
+}
+
+// Format of the MSAA visibility ID (control point ID and material ID). The web platform cannot multisample 32-bit integer
+// formats, so the ID is stored in two 16-bit channels there (FHairVisIdTexel in HairStrandsVisibilityCommon.ush)
+static EPixelFormat GetHairVisibilityIdFormat(EShaderPlatform InPlatform)
+{
+	return IsWebGPUShaderPlatform(InPlatform) ? PF_R16G16_UINT : PF_R32_UINT;
 }
 
 inline uint32 GetMeanSamplePerPixel(EShaderPlatform InPlatform)
@@ -1528,7 +1553,7 @@ public:
 		// Disable PPLL rendering for non-PC platform
 		if (RenderMode == HairVisibilityRenderMode_PPLL)
 		{
-			return IsCompatibleWithHairStrands(Parameters.Platform, Parameters.MaterialParameters) && IsPCPlatform(Parameters.Platform) && !IsMobilePlatform(Parameters.Platform);
+			return IsCompatibleWithHairStrands(Parameters.Platform, Parameters.MaterialParameters) && IsPCPlatform(Parameters.Platform) && !IsMobilePlatform(Parameters.Platform) && IsHairVisibilityTextureAtomicsSupported(Parameters.Platform);
 		}
 		else
 		{
@@ -1544,7 +1569,7 @@ public:
 
 		if (RenderMode == HairVisibilityRenderMode_MSAA_Visibility)
 		{
-			OutEnvironment.SetRenderTargetOutputFormat(0, PF_R32_UINT);
+			OutEnvironment.SetRenderTargetOutputFormat(0, GetHairVisibilityIdFormat(Parameters.Platform));
 		}
 		else if (RenderMode == HairVisibilityRenderMode_Transmittance)
 		{
@@ -1849,7 +1874,7 @@ void FHairVisibilityProcessor::AddPSOInitializer(
 		const uint32 MSAASampleCount = GetMaxSamplePerPixel(GetFeatureLevelShaderPlatform(FeatureLevel));
 		RenderTargetsInfo.NumSamples = MSAASampleCount;
 
-		AddRenderTargetInfo(PF_R32_UINT, TexCreate_NoFastClear | TexCreate_RenderTargetable | TexCreate_ShaderResource, RenderTargetsInfo);
+		AddRenderTargetInfo(GetHairVisibilityIdFormat(GetFeatureLevelShaderPlatform(FeatureLevel)), TexCreate_NoFastClear | TexCreate_RenderTargetable | TexCreate_ShaderResource, RenderTargetsInfo);
 		SetupDepthStencilInfo(PF_D24, SceneTexturesConfig.DepthCreateFlags, ERenderTargetLoadAction::ELoad,
 			ERenderTargetLoadAction::ENoAction, FExclusiveDepthStencil::DepthWrite_StencilNop, RenderTargetsInfo);
 	}
@@ -1968,6 +1993,15 @@ static void AddClearGraphicPass(
 	}
 	else if (OutTarget->Desc.Format == PF_R32G32_UINT)
 	{
+		PermutationVector.Set<FClearUIntGraphicPS::FOutputFormat>(1);
+	}
+	else if (OutTarget->Desc.Format == PF_R16G16_UINT)
+	{
+		// The web platform's visibility ID (GetHairVisibilityIdFormat): each 16-bit channel takes one half of the value. The
+		// two-channel output writes the same value to both, so only values whose halves match are representable
+		const uint32 Low = ClearValue & 0xFFFF;
+		check(Low == (ClearValue >> 16));
+		Parameters->uClearValue = Low;
 		PermutationVector.Set<FClearUIntGraphicPS::FOutputFormat>(1);
 	}
 	else
@@ -2547,7 +2581,7 @@ static void AddHairVisibilityMSAAPass(
 	const uint32 MSAASampleCount = GetMaxSamplePerPixel(ViewInfo->GetShaderPlatform());
 	{
 		{
-			FRDGTextureDesc Desc = FRDGTextureDesc::Create2D(Resolution, PF_R32_UINT, FClearValueBinding(EClearBinding::ENoneBound), TexCreate_NoFastClear | TexCreate_RenderTargetable | TexCreate_ShaderResource, 1, MSAASampleCount);
+			FRDGTextureDesc Desc = FRDGTextureDesc::Create2D(Resolution, GetHairVisibilityIdFormat(ViewInfo->GetShaderPlatform()), FClearValueBinding(EClearBinding::ENoneBound), TexCreate_NoFastClear | TexCreate_RenderTargetable | TexCreate_ShaderResource, 1, MSAASampleCount);
 			OutVisibilityIdTexture = GraphBuilder.CreateTexture(Desc, TEXT("Hair.VisibilityIDTexture"));
 		}
 
@@ -3255,7 +3289,7 @@ class FVisiblityRasterComputePrepareDepthGridCS : public FGlobalShader
 	END_SHADER_PARAMETER_STRUCT()
 
 public:
-	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters) { return IsHairStrandsSupported(EHairStrandsShaderType::Strands, Parameters.Platform); }
+	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters) { return IsHairStrandsSupported(EHairStrandsShaderType::Strands, Parameters.Platform) && IsHairVisibilityTextureAtomicsSupported(Parameters.Platform); }
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
 	{
 		FGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
@@ -3399,7 +3433,7 @@ class FVisiblityRasterComputeBinningCS : public FGlobalShader
 	END_SHADER_PARAMETER_STRUCT()
 
 public:
-	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters) { return IsHairStrandsSupported(EHairStrandsShaderType::Strands, Parameters.Platform); }
+	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters) { return IsHairStrandsSupported(EHairStrandsShaderType::Strands, Parameters.Platform) && IsHairVisibilityTextureAtomicsSupported(Parameters.Platform); }
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
 	{
 		FGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
@@ -3468,7 +3502,7 @@ class FVisiblityRasterComputeRasterizeCS : public FGlobalShader
 	END_SHADER_PARAMETER_STRUCT()
 
 public:
-	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters) { return IsHairStrandsSupported(EHairStrandsShaderType::Strands, Parameters.Platform); }
+	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters) { return IsHairStrandsSupported(EHairStrandsShaderType::Strands, Parameters.Platform) && IsHairVisibilityTextureAtomicsSupported(Parameters.Platform); }
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
 	{
 		FGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
@@ -3506,7 +3540,7 @@ class FVisiblityRasterComputeRasterizeMultiSampleCS : public FGlobalShader
 		END_SHADER_PARAMETER_STRUCT()
 
 public:
-	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters) { return IsHairStrandsSupported(EHairStrandsShaderType::Strands, Parameters.Platform); }
+	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters) { return IsHairStrandsSupported(EHairStrandsShaderType::Strands, Parameters.Platform) && IsHairVisibilityTextureAtomicsSupported(Parameters.Platform); }
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
 	{
 		FGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
@@ -3604,7 +3638,7 @@ class FVisiblityRasterHWPS : public FGlobalShader
 	END_SHADER_PARAMETER_STRUCT()
 
 public:
-	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters) { return IsHairStrandsSupported(EHairStrandsShaderType::Strands, Parameters.Platform); }
+	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters) { return IsHairStrandsSupported(EHairStrandsShaderType::Strands, Parameters.Platform) && IsHairVisibilityTextureAtomicsSupported(Parameters.Platform); }
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
 	{
 		FGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
@@ -3647,7 +3681,7 @@ class FVisiblityRasterComputeNaiveCS : public FGlobalShader
 	END_SHADER_PARAMETER_STRUCT()
 
 public:
-	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters) { return IsHairStrandsSupported(EHairStrandsShaderType::Strands, Parameters.Platform); }
+	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters) { return IsHairStrandsSupported(EHairStrandsShaderType::Strands, Parameters.Platform) && IsHairVisibilityTextureAtomicsSupported(Parameters.Platform); }
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
 	{
 		FGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);

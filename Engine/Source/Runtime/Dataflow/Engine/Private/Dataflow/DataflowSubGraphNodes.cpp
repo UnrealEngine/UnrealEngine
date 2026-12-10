@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Dataflow/DataflowSubGraphNodes.h"
 
@@ -369,12 +370,7 @@ FDataflowCallSubGraphNode::FDataflowCallSubGraphNode(const UE::Dataflow::FNodePa
 
 FDataflowCallSubGraphNode::~FDataflowCallSubGraphNode()
 {
-	UDataflowSubGraph* SubGraph = nullptr;
-	if (TStrongObjectPtr<UDataflow> DataflowAsset = DataflowAssetWeakPtr.Pin())
-	{
-		SubGraph = DataflowAsset->FindSubGraphByGuid(SubGraphGuid);
-	}
-	UnregisterHandlers(SubGraph);
+	UnregisterHandlers();
 }
 
 void FDataflowCallSubGraphNode::RegisterHandlers(UDataflowSubGraph* SubGraph)
@@ -384,21 +380,31 @@ void FDataflowCallSubGraphNode::RegisterHandlers(UDataflowSubGraph* SubGraph)
 		if (SubGraph)
 		{
 			OnGraphChangedHandle = SubGraph->AddOnGraphChangedHandler(FOnGraphChanged::FDelegate::CreateRaw(this, &FDataflowCallSubGraphNode::OnSubGraphChanged));
+			RegisteredSubGraphWeakPtr = SubGraph;
 		}
 
 		FDataflowSubGraphDelegates::OnSubGraphLoaded.AddRaw(this, &FDataflowCallSubGraphNode::OnSubGraphLoaded);
 		FDataflowAssetDelegates::OnSubGraphsChanged.AddRaw(this, &FDataflowCallSubGraphNode::OnSomeSubGraphsChanged);
+		bHandlersRegistered = true;
 	}
 }
 
-void FDataflowCallSubGraphNode::UnregisterHandlers(UDataflowSubGraph* SubGraph)
+void FDataflowCallSubGraphNode::UnregisterHandlers()
 {
-	FDataflowAssetDelegates::OnSubGraphsChanged.RemoveAll(this);
-	FDataflowSubGraphDelegates::OnSubGraphLoaded.RemoveAll(this);
-
-	if (SubGraph)
+	if (bHandlersRegistered)
 	{
-		SubGraph->RemoveOnGraphChangedHandler(OnGraphChangedHandle);
+		FDataflowAssetDelegates::OnSubGraphsChanged.RemoveAll(this);
+		FDataflowSubGraphDelegates::OnSubGraphLoaded.RemoveAll(this);
+
+		// a guid lookup misses once undo has restored a sub-graph list that no longer holds ours,
+		// which would strand this raw handler on a sub-graph that is still alive
+		if (UDataflowSubGraph* RegisteredSubGraph = RegisteredSubGraphWeakPtr.Get())
+		{
+			RegisteredSubGraph->RemoveOnGraphChangedHandler(OnGraphChangedHandle);
+		}
+		RegisteredSubGraphWeakPtr.Reset();
+		OnGraphChangedHandle.Reset();
+		bHandlersRegistered = false;
 	}
 }
 
@@ -410,16 +416,41 @@ void FDataflowCallSubGraphNode::PostSerialize(const FArchive& Ar)
 	}
 }
 
+void FDataflowCallSubGraphNode::PostLoad()
+{
+	if (!bHandlersRegistered)
+	{
+		if (TStrongObjectPtr<UDataflow> DataflowAsset = DataflowAssetWeakPtr.Pin())
+		{
+			UDataflowSubGraph* SubGraph = DataflowAsset->FindSubGraphByGuid(SubGraphGuid);
+			RegisterHandlers(SubGraph);
+			if (SubGraph && SubGraph->IsLoaded())
+			{
+				OnSubGraphLoaded(*SubGraph);  // The subgraph load broadcast happened before the handlers were bound
+			}
+		}
+	}
+}
+
 void FDataflowCallSubGraphNode::SetSubGraphGuid(const FGuid& InSubGraphGuid)
 {
 	if (TStrongObjectPtr<UDataflow> DataflowAsset = DataflowAssetWeakPtr.Pin())
 	{
-		UnregisterHandlers(DataflowAsset->FindSubGraphByGuid(SubGraphGuid));
+		// The handlers bind global delegates, which is only safe on the game thread.
+		// A node loaded on a worker thread binds them from PostLoad instead.
+		const bool bBindHandlers = IsInGameThread();
+		if (bBindHandlers)
+		{
+			UnregisterHandlers();
+		}
 
 		SubGraphGuid = InSubGraphGuid;
 
 		UDataflowSubGraph* NewSubGraph = DataflowAsset->FindSubGraphByGuid(SubGraphGuid);
-		RegisterHandlers(NewSubGraph);
+		if (bBindHandlers)
+		{
+			RegisterHandlers(NewSubGraph);
+		}
 		SubGraphName = NewSubGraph? NewSubGraph->GetFName(): NAME_None;
 
 		SyncInputsPropertyBagWithSubGraph();
@@ -442,6 +473,19 @@ void FDataflowCallSubGraphNode::RefreshSubGraphName()
 bool FDataflowCallSubGraphNode::IsValid() const
 {
 	return SubGraphGuid.IsValid();
+}
+
+bool FDataflowCallSubGraphNode::IsInOwningGraph() const
+{
+	// False when a graph reload replaced this node with a new instance of the same Guid
+	if (TStrongObjectPtr<UDataflow> DataflowAsset = DataflowAssetWeakPtr.Pin())
+	{
+		if (const TSharedPtr<const UE::Dataflow::FGraph, ESPMode::ThreadSafe> DataflowGraph = DataflowAsset->GetDataflow())
+		{
+			return DataflowGraph->FindBaseNode(GetGuid()).Get() == this;
+		}
+	}
+	return false;
 }
 
 void FDataflowCallSubGraphNode::OnSubGraphChanged(const struct FEdGraphEditAction& InAction)
@@ -467,19 +511,22 @@ void FDataflowCallSubGraphNode::OnSubGraphChanged(const struct FEdGraphEditActio
 			}
 		}
 	}
-	if (bInputsChanged)
+	if ((bInputsChanged || bOutputsChanged) && IsInOwningGraph())
 	{
-		SyncInputsPropertyBagWithSubGraph();
-	}
-	if (bOutputsChanged)
-	{
-		SyncOutputsPropertyBagWithSubGraph();
+		if (bInputsChanged)
+		{
+			SyncInputsPropertyBagWithSubGraph();
+		}
+		if (bOutputsChanged)
+		{
+			SyncOutputsPropertyBagWithSubGraph();
+		}
 	}
 }
 
 void FDataflowCallSubGraphNode::OnSomeSubGraphsChanged(const UDataflow* InDataflowAsset, const FGuid& InSubGraphGuid, UE::Dataflow::ESubGraphChangedReason InReason)
 {
-	if (InSubGraphGuid == SubGraphGuid && InDataflowAsset == DataflowAssetWeakPtr)
+	if (InSubGraphGuid == SubGraphGuid && InDataflowAsset == DataflowAssetWeakPtr && IsInOwningGraph())
 	{
 		switch (InReason)
 		{
@@ -508,7 +555,7 @@ void FDataflowCallSubGraphNode::OnSubGraphLoaded(const UDataflowSubGraph& InSubG
 {
 	if (InSubGraph.GetOuter() == DataflowAssetWeakPtr.Get())
 	{
-		if (InSubGraph.GetSubGraphGuid() == SubGraphGuid)
+		if (InSubGraph.GetSubGraphGuid() == SubGraphGuid && IsInOwningGraph())
 		{
 			SetSubGraphGuid(SubGraphGuid);
 		}

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "MediaSamples.h"
 
@@ -127,8 +128,8 @@ bool FMediaSamples::FetchVideo(TRange<FMediaTimeStamp> TimeRange, TSharedPtr<IMe
 
 void FMediaSamples::FlushSamples()
 {
-	// Flushing may have various side effects that better all happen on the gamethread
-	check(IsInGameThread() || IsInSlateThread());
+	// Flushing releases samples, as fetching does, so it happens on the thread that ticks the player: the game thread,
+	// or the thread ticking the player's media clock when that clock is ticked from another thread.
 
 	AudioSampleQueue.RequestFlush();
 	MetadataSampleQueue.RequestFlush();

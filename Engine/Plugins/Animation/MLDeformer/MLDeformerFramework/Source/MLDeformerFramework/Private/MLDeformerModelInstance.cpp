@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "MLDeformerModelInstance.h"
 #include "MLDeformerModel.h"
@@ -52,6 +53,8 @@ namespace
 
 void UMLDeformerModelInstance::DrawDebugInputPoses()
 {
+	UpdateBoneMappingIfNeeded();
+
 	// If we use a leader component, we have to get the transforms from that component.
 	USkeletalMeshComponent* FinalSkelMeshComponent = GetFinalSkeletalMeshComponent();
 	const UWorld* World = GetWorld();
@@ -223,6 +226,7 @@ void UMLDeformerModelInstance::Init(USkeletalMeshComponent* SkelMeshComponent)
 	if (SkelMeshComponent == nullptr)
 	{
 		AssetBonesToSkelMeshMappings.Empty();
+		MappedBaseSkinnedAsset.Reset();
 
 		UMLDeformerAsset* Asset = GetModel()->GetDeformerAsset();
 		if (Asset && Asset->GetModel()->GetInputInfo())
@@ -243,20 +247,7 @@ void UMLDeformerModelInstance::Init(USkeletalMeshComponent* SkelMeshComponent)
 		USkeletalMesh* SkelMesh = SkelMeshComponent->GetSkeletalMeshAsset();
 		if (SkelMesh)
 		{
-			// Init the bone mapping table.
-			const UMLDeformerInputInfo* InputInfo = Model->GetInputInfo();
-			const int32 NumAssetBones = InputInfo->GetNumBones();
-			AssetBonesToSkelMeshMappings.Reset();
-			AssetBonesToSkelMeshMappings.AddUninitialized(NumAssetBones);
-			TrainingBoneTransforms.SetNumUninitialized(NumAssetBones);
-
-			// For each bone in the deformer asset, find the matching bone index inside the skeletal mesh component.
-			for (int32 Index = 0; Index < NumAssetBones; ++Index)
-			{
-				const FName BoneName = InputInfo->GetBoneName(Index);
-				const int32 SkelMeshBoneIndex = SkeletalMeshComponent->GetBaseComponent()->GetBoneIndex(BoneName);
-				AssetBonesToSkelMeshMappings[Index] = SkelMeshBoneIndex;
-			}
+			UpdateBoneMapping();
 		}
 	}
 
@@ -264,9 +255,112 @@ void UMLDeformerModelInstance::Init(USkeletalMeshComponent* SkelMeshComponent)
 	UpdateCompatibilityStatus();
 }
 
-void UMLDeformerModelInstance::UpdateCompatibilityStatus()
+void UMLDeformerModelInstance::UpdateBoneMapping()
 {
-	bIsCompatible = SkeletalMeshComponent && SkeletalMeshComponent->GetSkeletalMeshAsset() && CheckCompatibility(SkeletalMeshComponent.Get(), true).IsEmpty();
+	MappedBaseSkinnedAsset.Reset();
+
+	const USkeletalMeshComponent* MeshComponent = GetBoneMappingSourceComponent();
+	if (!MeshComponent || !Model)
+	{
+		return;
+	}
+
+	const UMLDeformerInputInfo* InputInfo = Model->GetInputInfo();
+	if (!InputInfo)
+	{
+		return;
+	}
+
+	const USkinnedMeshComponent* BaseComponent = MeshComponent->GetBaseComponent();
+	if (!BaseComponent)
+	{
+		return;
+	}
+
+	const int32 NumAssetBones = InputInfo->GetNumBones();
+	AssetBonesToSkelMeshMappings.Reset();
+	AssetBonesToSkelMeshMappings.AddUninitialized(NumAssetBones);
+	TrainingBoneTransforms.SetNumUninitialized(NumAssetBones);
+
+	// Bones that are missing on the base component are never updated, so they keep feeding the reference pose of the deformed mesh.
+	const USkinnedAsset* MeshAsset = MeshComponent->GetSkinnedAsset();
+	const FReferenceSkeleton* MeshRefSkeleton = MeshAsset ? &MeshAsset->GetRefSkeleton() : nullptr;
+
+	// A leader without a skinned asset maps every bone to INDEX_NONE, which doesn't mean the bones are missing.
+	const USkinnedAsset* BaseSkinnedAsset = BaseComponent->GetSkinnedAsset();
+
+	// For each bone in the deformer asset, find the matching bone index inside the base (leader) component.
+	for (int32 Index = 0; Index < NumAssetBones; ++Index)
+	{
+		const FName BoneName = InputInfo->GetBoneName(Index);
+		AssetBonesToSkelMeshMappings[Index] = BaseComponent->GetBoneIndex(BoneName);
+
+		TrainingBoneTransforms[Index] = FTransform::Identity;
+		if (MeshRefSkeleton)
+		{
+			const int32 MeshBoneIndex = MeshRefSkeleton->FindBoneIndex(BoneName);
+			if (MeshBoneIndex != INDEX_NONE)
+			{
+				TrainingBoneTransforms[Index] = MeshRefSkeleton->GetRefBonePose()[MeshBoneIndex];
+			}
+		}
+
+		if (BaseSkinnedAsset && AssetBonesToSkelMeshMappings[Index] == INDEX_NONE)
+		{
+			UE_LOGF(LogMLDeformer, Warning, "ML Deformer input bone '%ls' is missing on component '%ls', its reference pose is used as input instead.", *BoneName.ToString(), *BaseComponent->GetName());
+		}
+	}
+
+	MappedBaseSkinnedAsset = BaseSkinnedAsset;
+}
+
+USkeletalMeshComponent* UMLDeformerModelInstance::GetBoneMappingSourceComponent() const
+{
+	// Instances created outside an ML Deformer component, such as by training models, have no debug actor to sample from.
+	if (!GetMLDeformerComponent())
+	{
+		return SkeletalMeshComponent.Get();
+	}
+
+	return GetFinalSkeletalMeshComponent();
+}
+
+void UMLDeformerModelInstance::UpdateBoneMappingIfNeeded()
+{
+	if (AssetBonesToSkelMeshMappings.IsEmpty())
+	{
+		return;
+	}
+
+	const USkeletalMeshComponent* MeshComponent = GetBoneMappingSourceComponent();
+	if (!MeshComponent)
+	{
+		return;
+	}
+
+	const USkinnedMeshComponent* BaseComponent = MeshComponent->GetBaseComponent();
+	if (!BaseComponent)
+	{
+		return;
+	}
+
+	// The leader pose can be assigned after Init, for example by a Blueprint construction script in editor worlds.
+	if (MappedBaseSkinnedAsset != BaseComponent->GetSkinnedAsset())
+	{
+		UpdateBoneMapping();
+	}
+}
+
+void UMLDeformerModelInstance::UpdateCompatibilityStatus(bool bLogIssues)
+{
+	bIsCompatible = false;
+	ErrorText.Reset();
+	USkeletalMeshComponent* MeshComponent = SkeletalMeshComponent.Get();
+	if (!Model || !Model->GetInputInfo() || !MeshComponent || !MeshComponent->GetSkeletalMeshAsset())
+	{
+		return;
+	}
+	bIsCompatible = CheckCompatibility(MeshComponent, bLogIssues).IsEmpty();
 }
 
 FString UMLDeformerModelInstance::CheckCompatibility(USkeletalMeshComponent* InSkelMeshComponent, bool bLogIssues)
@@ -320,6 +414,8 @@ USkeletalMeshComponent* UMLDeformerModelInstance::GetFinalSkeletalMeshComponent(
 
 void UMLDeformerModelInstance::UpdateBoneTransforms()
 {
+	UpdateBoneMappingIfNeeded();
+
 	// If we use a leader component, we have to get the transforms from that component.
 	USkeletalMeshComponent* FinalSkelMeshComponent = GetFinalSkeletalMeshComponent();
 	const USkinnedMeshComponent* LeaderPoseComponent = FinalSkelMeshComponent->LeaderPoseComponent.Get();
@@ -468,12 +564,16 @@ bool UMLDeformerModelInstance::IsValidForDataProvider() const
 
 bool UMLDeformerModelInstance::HasValidTransforms() const
 {
-	if (!SkeletalMeshComponent)
+	if (!SkeletalMeshComponent || !Model)
 	{
 		return false;
 	}
 
 	USkeletalMeshComponent* FinalSkeletalMeshComponent = GetFinalSkeletalMeshComponent();
+	if (!FinalSkeletalMeshComponent)
+	{
+		return false;
+	}
 	const USkinnedMeshComponent* LeaderPoseComponent = FinalSkeletalMeshComponent->LeaderPoseComponent.Get();
 	if (LeaderPoseComponent)
 	{

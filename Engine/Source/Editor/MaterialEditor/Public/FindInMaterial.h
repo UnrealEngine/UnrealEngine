@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -13,6 +14,19 @@
 #include "Widgets/Views/STableViewBase.h"
 #include "Widgets/Views/STableRow.h"
 #include "Widgets/Views/STreeView.h"
+
+class UMaterialExpression;
+class UMaterialFunctionInterface;
+enum class EFindInMaterialSearchMode : uint8
+{
+	// Current material graph only
+	Local,
+	// Current material + material Functions graphs (recursive)
+	IncludeFunctions,
+};
+
+/** Tab ID for the standalone "Find in Materials" global search window */
+extern MATERIALEDITOR_API const FName FindInAllMaterialsTabId;
 
 /** Item that matched the search results */
 class FFindInMaterialResult
@@ -29,6 +43,9 @@ public:
 
 	/** Create a listing for a node result */
 	FFindInMaterialResult(const FString& InValue, TSharedPtr<FFindInMaterialResult>& InParent, UEdGraphNode* InNode);
+
+	/** Create a listing for a cross-asset expression result (Functions and Global modes) */
+	FFindInMaterialResult(const FString& InValue, TSharedPtr<FFindInMaterialResult>& InParent, UMaterialExpression* InExpression, UMaterialFunctionInterface* InOwnerFunction, const FSoftObjectPath& InOwnerAsset);
 
 	/** Called when user clicks on the search item */
 	FReply OnClick(TWeakPtr<class FMaterialEditor> MaterialEditor);
@@ -55,10 +72,10 @@ public:
 	FString Value;
 
 	/*The graph may have multiple instances of whatever we are looking for, this tells us which instance # we refer to*/
-	int	DuplicationIndex;
+	int	DuplicationIndex = 0;
 
 	/*The class this item refers to */
-	UClass* Class;
+	UClass* Class = nullptr;
 
 	/** The pin that this search result refers to */
 	FEdGraphPinReference Pin;
@@ -71,10 +88,19 @@ public:
 
 	/** Boolean for marking that the result was found embedded in another node e.g. cascading MFs*/
 	bool bEmbeddedViaNode = false;
+
+	/** Asset path that owns this result, empty for local material. */
+	FSoftObjectPath OwnerAsset;
+
+	/** Expression to navigate to, when global / inside function. */
+	TWeakObjectPtr<UMaterialExpression> MatchedExpression;
+
+	/** Owning function if applicable. */
+	TWeakObjectPtr<UMaterialFunctionInterface> OwnerFunction;
 };
 
 
-/** Widget for searching for items that are part of a UEdGraph */
+/** Widget for searching for items that are part of the current material graph / it's called functions */
 class SFindInMaterial : public SCompoundWidget
 {
 public:
@@ -88,6 +114,9 @@ public:
 
 	/** Clears out the existing search items and repopulates the list with these nodes */
 	void PopulateSearchItems(const TArray<UEdGraphNode*>& Nodes);
+
+	/** Sets the search mode and re-runs the current search if one is active */
+	void SetSearchMode(EFindInMaterialSearchMode InMode);
 
 protected:
 	typedef TSharedPtr<FFindInMaterialResult> FSearchResult;
@@ -120,8 +149,8 @@ protected:
 	/** Find any results that contain all of the tokens in provided graph and subgraphs */
 	void MatchTokensInGraph(const UEdGraph* Graph, const TArray<FString>& Tokens);
 
-	/** Determines if a string matches the search tokens */
-	static bool StringMatchesSearchTokens(const TArray<FString>& Tokens, const FString& ComparisonString);
+	/** Find any results that contain all of the tokens in this graph and all the referenced function graphs. */
+	void MatchTokensWithFunctions(const TArray<FString>& Tokens);
 
 protected:
 	/** Pointer back to the Material editor that owns us */
@@ -144,4 +173,62 @@ protected:
 
 	/** The string to search for */
 	FString	SearchValue;
+
+	/** Current search scope */
+	EFindInMaterialSearchMode SearchMode = EFindInMaterialSearchMode::Local;
+};
+
+
+/** Nomad tab for "Find in Materials", can search globally across all materials graphs. */
+class SFindInAllMaterials : public SCompoundWidget
+{
+public:
+	SLATE_BEGIN_ARGS(SFindInAllMaterials) {}
+	SLATE_END_ARGS()
+
+	void Construct(const FArguments& InArgs);
+
+	/** Focuses the search box */
+	void FocusForUse();
+
+	/** Pre-populates the search box with the given text (does not run the search) */
+	void SetSearchText(const FString& InText);
+
+protected:
+	using FSearchResult = TSharedPtr<FFindInMaterialResult>;
+	using STreeViewType = STreeView<FSearchResult>;
+
+	void OnSearchTextChanged(const FText& Text);
+	void OnSearchTextCommitted(const FText& Text, ETextCommit::Type CommitType);
+	void OnGetChildren(FSearchResult InItem, TArray<FSearchResult>& OutChildren);
+	void OnTreeSelectionChanged(FSearchResult Item, ESelectInfo::Type SelectInfo);
+	void OnTreeSelectionDoubleClick(FSearchResult Item);
+	TSharedRef<ITableRow> OnGenerateRow(FSearchResult InItem, const TSharedRef<STableViewBase>& OwnerTable);
+
+	void InitiateSearch();
+	void PerformSearch(const TArray<FString>& Tokens);
+	EActiveTimerReturnType TickSearch(double CurrentTime, float DeltaTime, int32 Generation);
+	void CancelPendingSearch();
+
+	TSharedPtr<SSearchBox> SearchTextField;
+	TSharedPtr<STreeViewType> TreeView;
+
+	TArray<FSearchResult> ItemsFound;
+	FSearchResult RootSearchResult;
+	FText HighlightText;
+
+	FString SearchValue;
+	FString NameWildcard;
+
+	TSharedPtr<struct FStreamableHandle> ActiveLoadHandle;
+	TArray<FString> PendingSearchTokens;
+	TArray<FSoftObjectPath> UnprocessedAssetPaths;
+
+	int32 NumAssetsProcessed = 0;
+	int32 TotalAssetsToSearch = 0;
+	int32 SearchGeneration = 0;
+
+	bool bIncludeMaterials = true;
+	bool bIncludeFunctions = true;
+	bool bIsSearchPending = false;
 };

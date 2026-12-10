@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -37,6 +38,7 @@ private:
 	const FSceneView* ViewIfDynamicMeshCommand;
 	ERHIFeatureLevel::Type FeatureLevel;
 	ERayTracingType RayTracingType;
+	bool bSimplifiedMaterialMode;
 
 	bool Process(
 		const FMeshBatch& RESTRICT MeshBatch,
@@ -60,7 +62,7 @@ private:
 
 		FRayTracingMeshCommand SharedCommand;
 
-		SetupRayTracingMeshCommandMaskAndStatus(SharedCommand, MeshBatch, PrimitiveSceneProxy, MaterialResource, RayTracingType);
+		SetupRayTracingMeshCommand(SharedCommand, MeshBatch, MaterialResource);
 
 		if (GRHISupportsRayTracingShaders)
 		{
@@ -95,7 +97,7 @@ private:
 				RayTracingMeshCommand.bCanBeCached = !RayTracingMeshCommand.HasGlobalUniformBufferBindings();
 
 				RayTracingMeshCommand.GeometrySegmentIndex = uint32(MeshBatch.SegmentIndex) + BatchElementIndex;
-				RayTracingMeshCommand.bIsTranslucent = MeshBatch.IsTranslucent(MaterialResource.GetFeatureLevel());
+
 				CommandContext->FinalizeCommand(RayTracingMeshCommand);
 			}
 		}
@@ -125,7 +127,7 @@ class FHiddenMaterialHitGroup : public FGlobalShader
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
-		return ShouldCompileRayTracingShadersForProject(Parameters.Platform);
+		return ShouldCompileRayTracingShadersForProject(Parameters.Platform, /*bSupportsSimplifiedMaterial*/ true);
 	}
 
 	static ERayTracingPayloadType GetRayTracingPayloadType(const int32 PermutationId)
@@ -148,7 +150,7 @@ class FOpaqueShadowHitGroup : public FGlobalShader
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
-		return ShouldCompileRayTracingShadersForProject(Parameters.Platform);
+		return ShouldCompileRayTracingShadersForProject(Parameters.Platform, /*bSupportsSimplifiedMaterial*/ true);
 	}
 
 	static ERayTracingPayloadType GetRayTracingPayloadType(const int32 PermutationId)

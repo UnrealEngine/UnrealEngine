@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "HttpManager.h"
 #include "HttpModule.h"
@@ -47,10 +48,17 @@ TAutoConsoleVariable<FString> CVarHttpUrlPatternsToMockResponse(
 	ECVF_SaveForNextBoot
 );
 
-TAutoConsoleVariable<bool> CVarHttpRemoveRequestUsingHttpThreadPolicyOnHttpThread(
-	TEXT("http.RemoveRequestUsingHttpThreadPolicyOnHttpThread"),
-	true,
-	TEXT("When enabled, if http request use CompleteOnHttpThread, once complete it will be removed from http manager on http thread"),
+TAutoConsoleVariable<bool> CVarHttpReturnResponseOnError(
+	TEXT("http.ReturnResponseOnError"),
+	false,
+	TEXT("When enabled, all http requests that fail with no response (connection error, cancelled, etc.) return a constructed response with response code 0 instead of nullptr"),
+	ECVF_SaveForNextBoot
+);
+
+TAutoConsoleVariable<FString> CVarHttpUrlPatternsToReturnResponseOnError(
+	TEXT("http.UrlPatternsToReturnResponseOnError"),
+	TEXT(""),
+	TEXT("List of url patterns that when a request fails with no response (connection error, cancelled, etc.), return a constructed response with response code 0 instead of nullptr: \"epicgames.com unrealengine.com ...\""),
 	ECVF_SaveForNextBoot
 );
 
@@ -58,12 +66,6 @@ TAutoConsoleVariable<bool> CVarHttpSkipShutdownFlush(
 	TEXT("http.SkipShutdownFlush"),
 	false,
 	TEXT("When enabled, shutdown does not call flush to avoid waiting past allowed shutdown timing")
-);
-
-TAutoConsoleVariable<bool> CVarHttpFlushTriggerFatalLogDuringCompleteDelegateEnabled(
-	TEXT("http.FlushTriggerFatalLogDuringCompleteDelegateEnabled"),
-	true,
-	TEXT("When enabled, trigger fatal log if flush during http complete delegate")
 );
 
 // FHttpManager
@@ -147,6 +149,9 @@ void FHttpManager::Initialize()
 
 	UpdateUrlPatternsToMockResponse(CVarHttpUrlPatternsToMockResponse.AsVariable());
 	CVarHttpUrlPatternsToMockResponse.AsVariable()->OnChangedDelegate().AddRaw(this, &FHttpManager::UpdateUrlPatternsToMockResponse);
+
+	UpdateUrlPatternsToReturnResponseOnError(CVarHttpUrlPatternsToReturnResponseOnError.AsVariable());
+	CVarHttpUrlPatternsToReturnResponseOnError.AsVariable()->OnChangedDelegate().AddRaw(this, &FHttpManager::UpdateUrlPatternsToReturnResponseOnError);
 }
 
 void FHttpManager::Shutdown()
@@ -154,6 +159,7 @@ void FHttpManager::Shutdown()
 	CVarHttpUrlPatternsToInspect.AsVariable()->OnChangedDelegate().Clear();
 	CVarHttpUrlPatternsToDisableFailedLog.AsVariable()->OnChangedDelegate().Clear();
 	CVarHttpUrlPatternsToMockResponse.AsVariable()->OnChangedDelegate().Clear();
+	CVarHttpUrlPatternsToReturnResponseOnError.AsVariable()->OnChangedDelegate().Clear();
 
 	{
 		FScopeLock ScopeLock(&RequestLock);
@@ -367,7 +373,7 @@ void FHttpManager::Flush(EHttpFlushReason FlushReason)
 
 	if (IsCurrentThreadCompletingRequest())
 	{
-		UE_CLOGFMT(CVarHttpFlushTriggerFatalLogDuringCompleteDelegateEnabled.GetValueOnAnyThread(), LogHttp, Fatal, "It's not supported to call Flush during http request complete delegate!");
+		UE_LOGFMT(LogHttp, Fatal, "It's not supported to call Flush during http request complete delegate!");
 		return;
 	}
 
@@ -528,14 +534,13 @@ bool FHttpManager::Tick(float DeltaSeconds)
 		{
 			FHttpRequestRef CompletedRequestRef = CompletedRequest->AsShared();
 
-			if (!CVarHttpRemoveRequestUsingHttpThreadPolicyOnHttpThread.GetValueOnAnyThread() || CompletedRequest->GetDelegateThreadPolicy() == EHttpRequestDelegateThreadPolicy::CompleteOnGameThread)
-			{
-				FScopeLock ScopeLock(&RequestLock);
-				Requests.Remove(CompletedRequestRef);
-			}
-
 			if (CompletedRequest->GetDelegateThreadPolicy() == EHttpRequestDelegateThreadPolicy::CompleteOnGameThread)
 			{
+				{
+					FScopeLock ScopeLock(&RequestLock);
+					Requests.Remove(CompletedRequestRef);
+				}
+
 				MarkCurrentThreadCompletingRequest(true);
 				CompletedRequest->FinishRequest();
 				// Can't move BroadcastHttpRequestCompleted to CompletedRequest->FinishRequest because 
@@ -577,6 +582,7 @@ void FHttpManager::AddRequest(const FHttpRequestRef& Request)
 
 	QUICK_SCOPE_CYCLE_COUNTER(STAT_FHttpManager_RequestAddedDelegate);
 	RequestAddedDelegate.ExecuteIfBound(Request);
+	RequestAddedMulticastDelegate.Broadcast(Request);
 }
 
 void FHttpManager::RemoveRequest(const FHttpRequestRef& Request)
@@ -678,8 +684,9 @@ void FHttpManager::BroadcastHttpRequestCompleted(const FHttpRequestRef& Request)
 			HttpStats.HttpDurationMsAvg = 0;
 		}
 	}
-		
+
 	RequestCompletedDelegate.ExecuteIfBound(Request);
+	RequestCompletedMulticastDelegate.Broadcast(Request);
 }
 
 FHttpThreadBase* FHttpManager::GetThread()
@@ -854,6 +861,33 @@ TOptional<FHttpManager::FMockResponse> FHttpManager::GetMockResponse(FStringView
 	}
 
 	return Result;
+}
+
+void FHttpManager::UpdateUrlPatternsToReturnResponseOnError(IConsoleVariable* CVar)
+{
+	const FScopeLock CacheLock(&UrlPatternsToReturnResponseOnErrorCriticalSection);
+	const FString PatternsStr = CVar->AsVariable()->GetString();
+	TArray<FString> Patterns;
+	PatternsStr.ParseIntoArray(Patterns, TEXT(" "));
+	UrlPatternsToReturnResponseOnError = MoveTemp(Patterns);
+}
+
+bool FHttpManager::ShouldReturnResponseOnError(FStringView Url) const
+{
+	if (CVarHttpReturnResponseOnError.GetValueOnAnyThread())
+	{
+		return true;
+	}
+
+	const FScopeLock CacheLock(&UrlPatternsToReturnResponseOnErrorCriticalSection);
+	for (const FString& Pattern : UrlPatternsToReturnResponseOnError)
+	{
+		if (!Pattern.IsEmpty() && Url.Contains(Pattern))
+		{
+			return true;
+		}
+	}
+	return false;
 }
 
 void FHttpManager::MarkCurrentThreadCompletingRequest(bool bCompleting)

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=======================================================================================
 	ShaderCodeArchiveInternal.h: Shared types and helpers for the shader code library
@@ -11,6 +12,8 @@
 #include "Hash/ShaderHash.h"
 #include "IO/IoChunkId.h"
 #include "UObject/NameTypes.h"
+#include "RHIShaderPlatform.h"
+#include "DataDrivenShaderPlatformInfo.h"
 
 namespace ShaderCodeArchive
 {
@@ -38,6 +41,14 @@ namespace ShaderCodeArchive
 		ShaderHash,
 	};
 	
+	inline FIoChunkId GetCanonicalTableChunkId(FName PlatformName)
+	{
+		FString Name = FString::Printf(TEXT("MaterializationCanonical-%s"), *PlatformName.ToString());
+		Name.ToLowerInline();
+		uint64 Hash = FShaderHash::HashBuffer(reinterpret_cast<const char*>(*Name), Name.Len() * sizeof(TCHAR)).Hash;
+		return CreateIoChunkId(Hash, 0, EIoChunkType::ShaderCodeLibrary);
+	}
+
 	inline FIoChunkId GetShaderCodeArchiveChunkId(const FString& LibraryName, FName FormatName)
 	{
 		FString Name = FString::Printf(TEXT("%s-%s"), *LibraryName, *FormatName.ToString());
@@ -65,5 +76,17 @@ namespace ShaderCodeArchive
 		FMemory::Memcpy(Input + 12, LibraryChunkId.GetData(), 12);
 		const uint64 Hash = FShaderHash::HashBuffer(Input, sizeof(Input)).Hash;
 		return CreateIoChunkId(Hash, 0, EIoChunkType::ShaderCode);
+	}
+
+	/**
+	 * The chunk of a library's cold group table, which IoStoreShaderLibraryProcessor writes beside the library header when
+	 * -ShaderColdContainer moved the code of the groups its hot list never uses to another container: uint32 ColdGroupTableMagic,
+	 * uint32 the number of groups, then one bit per group (uint32 words, bit g % 32 of word g / 32 set = cold).
+	 */
+	static constexpr uint32 ColdGroupTableMagic = 0x444c4f43;	// "COLD"
+	inline FIoChunkId GetColdGroupTableChunkId(const FIoChunkId& LibraryChunkId)
+	{
+		static constexpr uint8 Name[16] = { 'S', 'h', 'a', 'd', 'e', 'r', 'C', 'o', 'l', 'd', 'G', 'r', 'o', 'u', 'p', 's' };
+		return GetLibraryScopedShaderGroupChunkId(GetShaderCodeChunkId(Name), LibraryChunkId);
 	}
 } // namespace ShaderCodeArchive

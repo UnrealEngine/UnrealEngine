@@ -1,4 +1,5 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -21,13 +22,12 @@ struct FVirtualValueBundle_SystemOutput : public IVirtualValueBundle
 private:
 	// IVirtualValueBundle interface
 	virtual const FAnimNextGraphLODPose* GetLODPose() const override;
-	virtual const FValueBundleHeap* GetValueBundle() const override;
+	virtual const FPoseValueBundleSnapshot* GetValueBundleSnapshot() const override;
 
 	// Read the output value bundle of the system
 	void ReadSystemOutput() const;
 
 	mutable FAnimNextGraphLODPose CachedPose;
-	mutable FValueBundleHeap CachedValueBundle;
 	FUAFWeakSystemReference SystemReference;
 	mutable uint32 SerialNumber = 0;
 };

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Retargeter/IKRetargetProfile.h"
 
@@ -81,19 +82,11 @@ UIKRetargetOpControllerBase* FRetargetOpProfile::CreateControllerIfNeeded(UObjec
 	{
 		return nullptr;
 	}
-	
-	if (!Controller.IsValid())
-	{
-		FIKRetargetOpSettingsBase* OpSettings = SettingsToApply.GetMutablePtr<FIKRetargetOpSettingsBase>();
-		const UClass* ClassType = OpSettings->GetControllerType();
-		if (ensure(ClassType && ClassType->IsChildOf(UIKRetargetOpControllerBase::StaticClass())))
-		{
-			Controller = TStrongObjectPtr(NewObject<UIKRetargetOpControllerBase>(Outer, ClassType));
-			Controller->OpSettingsToControl = OpSettings;
-		}
-	}
-	
-	return Controller.Get();
+
+	// the settings' own controller is never copied with them, and they tell it when they are destroyed, so a controller of a profile that is
+	// gone (from Python the profile is a copy freed when the call returns) refuses instead of touching freed memory
+	FIKRetargetOpSettingsBase* OpSettings = SettingsToApply.GetMutablePtr<FIKRetargetOpSettingsBase>();
+	return OpSettings ? OpSettings->GetController(Outer) : nullptr;
 }
 
 void FRetargetProfile::FillProfileWithAssetSettings(const UIKRetargeter* InAsset)

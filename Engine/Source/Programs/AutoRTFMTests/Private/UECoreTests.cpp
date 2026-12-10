@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "AutoRTFM.h"
 #include "AutoRTFM/Testing.h"
@@ -22,6 +23,8 @@
 #include "Logging/StructuredLog.h"
 #include "Logging/StructuredLogFormat.h"
 #include "Memory/VirtualStackAllocator.h"
+#include "Misc/ConfigCacheIni.h"
+#include "Misc/StringBuilder.h"
 #include "Modules/ModuleManager.h"
 #include "Serialization/ArchiveObjectCrc32.h"
 #include "Serialization/CustomVersion.h"
@@ -2123,14 +2126,18 @@ TEST_CASE("UECore.FInlineLogTemplate")
 	{
 		AutoRTFM::Testing::Commit([&]
 		{
-			UE::FInlineLogTemplate LogTempl(FText::FromString("Cat"));
+			FText FormatText = FText::FromString("Cat");
+			TUtf8StringBuilder<16> Format(InPlace, FormatText.ToString());
+			UE::FInlineLogTemplate LogTempl(FormatText, *Format);
 		});
 	}
 	SECTION("Abort")
 	{
 		AutoRTFM::Testing::Abort([&]
 		{
-			UE::FInlineLogTemplate LogTempl(FText::FromString("Dog"));
+			FText FormatText = FText::FromString("Dog");
+			TUtf8StringBuilder<16> Format(InPlace, FormatText.ToString());
+			UE::FInlineLogTemplate LogTempl(FormatText, *Format);
 			AutoRTFM::AbortTransaction();
 		});
 	}
@@ -2590,5 +2597,51 @@ TEST_CASE("UECore.LowLevelMemTracker.Scopes")
 			Allocation2.Reset(static_cast<int32*>(FMemory::Malloc(DeltaSize, alignof(int32))));
 			RequireEndSize(0);
 		}
+	}
+}
+
+TEST_CASE("UECore.ConfigCacheIni")
+{
+	SECTION("GetString In Transaction")
+	{
+		AutoRTFM::Testing::Commit([&]
+		{
+			FString CutdownPaths;
+			REQUIRE(GConfig->GetString(TEXT("Core.System"), TEXT("CutdownPaths"), CutdownPaths, GEngineIni));
+		});
+	}
+
+	SECTION("GetString In Open In Transaction")
+	{
+		AutoRTFM::Testing::Commit([&]
+		{
+			FString CutdownPaths;
+			REQUIRE(GConfig->GetString(TEXT("Core.System"), TEXT("CutdownPaths"), CutdownPaths, GEngineIni));
+
+			AutoRTFM::Open([&]
+			{
+				FString CutdownPathsFromOpen;
+				REQUIRE(GConfig->GetString(TEXT("Core.System"), TEXT("CutdownPaths"), CutdownPathsFromOpen, GEngineIni));
+
+				REQUIRE(CutdownPaths == CutdownPathsFromOpen);
+			});
+		});
+	}
+
+	SECTION("Abort In TSOnConfigValueRead")
+	{
+		FDelegateHandle Handle = FCoreDelegates::TSOnConfigValueRead().AddLambda([] AUTORTFM_ENABLE (const TCHAR*, const TCHAR*, const TCHAR*) { AutoRTFM::AbortTransaction(); });
+
+		AutoRTFM::Testing::Abort([&]
+		{
+			FString CutdownPaths;
+			REQUIRE(GConfig->GetString(TEXT("Core.System"), TEXT("CutdownPaths"), CutdownPaths, GEngineIni));
+		});
+
+		FCoreDelegates::TSOnConfigValueRead().Remove(Handle);
+
+		// Just check afterwards that the config system is still reachable like we expect.
+		FString CutdownPaths;
+		REQUIRE(GConfig->GetString(TEXT("Core.System"), TEXT("CutdownPaths"), CutdownPaths, GEngineIni));
 	}
 }

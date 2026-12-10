@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "MetaHumanCharacterEditorTextureMaterialOverrideTool.h"
 #include "MetaHumanCharacterEditorActor.h"
@@ -164,12 +165,20 @@ void UMetaHumanCharacterEditorTextureMaterialOverrideTool::Shutdown(EToolShutdow
 
 	// Reset show teeth expression on tool shutdown
 	Character->HeadModelSettings.Teeth.EnableShowTeethExpression = false;
-	UMetaHumanCharacterEditorSubsystem::Get()->ApplyHeadModelSettings(Character, Character->HeadModelSettings);
+
+	// The subsystem is already gone when the tool is shut down at editor exit
+	UMetaHumanCharacterEditorSubsystem* Subsystem = UMetaHumanCharacterEditorSubsystem::Get();
+	if (!Subsystem)
+	{
+		return;
+	}
+
+	Subsystem->ApplyHeadModelSettings(Character, Character->HeadModelSettings);
 
 	// Commit final state
 	FMetaHumanCharacterSkinSettings CurrentSkinSettings = Character->SkinSettings;
 	ToolProperties->CopyTo(CurrentSkinSettings);
-	UMetaHumanCharacterEditorSubsystem::Get()->CommitSkinSettings(Character, CurrentSkinSettings);
+	Subsystem->CommitSkinSettings(Character, CurrentSkinSettings);
 }
 
 void UMetaHumanCharacterEditorTextureMaterialOverrideTool::UpdateTextureMaterialOverrideState() const

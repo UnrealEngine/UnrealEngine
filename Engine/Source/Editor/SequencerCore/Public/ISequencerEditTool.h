@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -50,6 +51,9 @@ public:
 	 * @param VirtualTrackArea	A virtual track area that can be used for pixel->time conversions and hittesting
 	 */
 	virtual void OnEndDrag( const FPointerEvent& MouseEvent, FVector2D LocalMousePos, const FVirtualTrackArea& VirtualTrackArea) = 0;
+
+	/** Called instead of OnEndDrag for a drag abandoned by mouse capture loss or focus loss */
+	virtual void OnDragAbandoned() {}
 
 	/** Request the cursor for this drag operation */
 	virtual FCursorReply GetCursor() const = 0;

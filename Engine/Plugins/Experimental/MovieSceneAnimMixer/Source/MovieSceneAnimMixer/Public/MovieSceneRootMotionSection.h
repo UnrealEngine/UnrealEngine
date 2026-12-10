@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -9,6 +10,8 @@
 #include "MovieSceneSection.h"
 #include "MovieSceneAnimationMixerTrack.h"
 #include "MovieSceneRootMotionSection.generated.h"
+
+namespace UE::MovieScene::AnimMixerBakeEvaluation { class FBakeSession; }
 
 struct FMovieSceneSequenceTransform;
 
@@ -99,6 +102,9 @@ public:
 	/** Get the accumulated offset at a given time (world space) */
 	MOVIESCENEANIMMIXER_API FTransform GetAccumulatedOffsetAt(FFrameTime Time) const;
 
+	/** The cache entry in effect at a given time, the latest one starting at or before it, or nullptr before the first. */
+	MOVIESCENEANIMMIXER_API const FRootMotionAccumulatedOffset* FindAccumulatedOffsetEntryAt(FFrameTime Time) const;
+
 	/** Section-filtered accumulated offset lookup. bAllowCrossSection lets the
 	 *  query see entries owned by other sections that fall before this section's
 	 *  start, for AccumulatedOffset-style chaining. */
@@ -117,10 +123,9 @@ private:
 	FTransform FindAccumulatedOffsetForSection(FFrameTime Time, UMovieSceneSection* Section, bool bAnimSpace, bool bAllowCrossSection) const;
 
 public:
-	/** Rebuild the accumulated offset cache using isolated bake evaluations.*/
-	MOVIESCENEANIMMIXER_API void RebuildAccumulatedOffsetCache(
-		class UMovieSceneEntitySystemLinker* Linker,
-		UE::MovieScene::FInstanceHandle InstanceHandle,
+	// Takes its samples through Session, so the track can share one with its own rebuild.
+	void RebuildAccumulatedOffsetCache(
+		UE::MovieScene::AnimMixerBakeEvaluation::FBakeSession& Session,
 		class UMovieSceneAnimationMixerTrack* MixerTrack);
 
 	void InvalidateAccumulatedOffsetCache() { bAccumulatedOffsetCacheDirty = true; }
@@ -133,6 +138,10 @@ public:
 		const FMovieSceneSequenceTransform& Transform,
 		FFrameTime ApproximateBoundary,
 		float Duration);
+
+	/** The ticks at which Section's animation wraps into its next loop, in order. Each is where the cache starts a
+	 *  loop anchor; the anchor is built from the offset one tick earlier. Empty when the section does not loop. */
+	static MOVIESCENEANIMMIXER_API TArray<FFrameNumber> GetLoopTransitionTicks(const UMovieSceneSection* Section);
 
 public:
 

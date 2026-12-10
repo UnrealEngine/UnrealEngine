@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -515,8 +516,11 @@ public:
 
 	/**
 	 * Basic initialization of the platform agnostic layer of the audio system
+	 *
+	 * @param InRenderMode The requested render mode. If the platform renders non-realtime, a Realtime request becomes
+	 *                     NonRealtime; if it renders realtime, any other request falls back to Realtime. See GetRenderMode().
 	 */
-	ENGINE_API bool Init(Audio::FDeviceId InDeviceID, int32 InMaxSources, int32 BufferSizeOverride = INDEX_NONE, int32 NumBuffersOverride = INDEX_NONE);
+	ENGINE_API bool Init(Audio::FDeviceId InDeviceID, int32 InMaxSources, int32 BufferSizeOverride = INDEX_NONE, int32 NumBuffersOverride = INDEX_NONE, Audio::EDeviceRenderMode InRenderMode = Audio::EDeviceRenderMode::Realtime);
 
 	/**
 	 * Called after FAudioDevice creation and init
@@ -974,6 +978,9 @@ public:
 	/** Unregisters the sound submix */
 	virtual void UnregisterSoundSubmix(const USoundSubmixBase* SoundSubmix, const bool bReparentChildren) {}
 
+	/** Whether the device runs an instance of SoundSubmix. Registration is queued for the audio thread, so a submix registered this frame may not be running yet. */
+	virtual bool IsSubmixRunning(const USoundSubmixBase* SoundSubmix) const { return true; }
+
 	ENGINE_API virtual USoundSubmix& GetMainSubmixObject() const;
 
 	UE_DEPRECATED(5.4, "Use RegisterSubmixBufferListener version that requires a shared reference to a listener and provide explicit reference to a submix: use GetMainSubmixObject to register with the Main Output Submix (rather than nullptr for safety), and instantiate buffer listener via the shared pointer API.")
@@ -1242,11 +1249,24 @@ public:
 
 	ENGINE_API void SetDeviceMuted(bool bMuted);
 
-	/** Returns the azimuth angle of the sound relative to the sound's nearest listener. Used for 3d audio calculations. */
-	ENGINE_API void GetAzimuth(const FAttenuationListenerData& OutListenerData, float& OutAzimuth, float& AbsoluteAzimuth) const;
+	/**
+	 * Returns the direction of the sound relative to the sound's nearest listener, as two angles in degrees.
+	 * A sound at the listener's position has no direction, and is treated as straight ahead (0 for both).
+	 * @param OutAngleFromForward The angle between the listener's forward axis and the direction to the sound, from 0 to 180.
+	 *                            Elevation counts: 0 is straight ahead, 90 is directly to either side or straight up or down, and 180 is directly behind.
+	 *                            Used for focus.
+	 * @param OutAzimuth The horizontal bearing of the sound, from 0 up to but not including 360, clockwise from the listener's forward axis:
+	 *                   0 is front, 90 is right, 180 is behind, and 270 is left. Elevation is ignored, so a sound directly above or below reports 0.
+	 *                   Used for 3d audio calculations such as panning.
+	 */
+	ENGINE_API void GetListenerRelativeAngles(const FAttenuationListenerData& ListenerData, float& OutAngleFromForward, float& OutAzimuth) const;
 
-	/** Returns the focus factor of a sound based on its position and listener data. */
-	ENGINE_API float GetFocusFactor(const float Azimuth, const FSoundAttenuationSettings& AttenuationSettings) const;
+	/** Returns the angle from the forward axis and the azimuth of the sound relative to the sound's nearest listener. */
+	UE_DEPRECATED(5.9, "Use GetListenerRelativeAngles. The first output was named Azimuth but is the angle from the listener's forward axis (0 to 180), and the second was named AbsoluteAzimuth but is the azimuth (0 to 360).")
+	ENGINE_API void GetAzimuth(const FAttenuationListenerData& ListenerData, float& OutAngleFromForward, float& OutAzimuth) const;
+
+	/** Returns the focus factor of a sound based on its position and listener data. AngleFromForward is in degrees, from 0 to 180. */
+	ENGINE_API float GetFocusFactor(const float AngleFromForward, const FSoundAttenuationSettings& AttenuationSettings) const;
 
 	/** Gets the max distance and focus factor of a sound. */
 	ENGINE_API void GetMaxDistanceAndFocusFactor(USoundBase* Sound, const UWorld* World, const FVector& Location, const FSoundAttenuationSettings* AttenuationSettingsToApply, float& OutMaxDistance, float& OutFocusFactor);
@@ -1380,6 +1400,12 @@ public:
 	virtual bool IsNonRealtime() const
 	{
 		return false;
+	}
+
+	/** Returns how this device renders, as settled at Init. Never Realtime when IsNonRealtime() is true. */
+	Audio::EDeviceRenderMode GetRenderMode() const
+	{
+		return RenderMode;
 	}
 
 	/** Updates the source effect chain. Only implemented in audio mixer. */
@@ -1736,6 +1762,15 @@ public:
 		return ObjectPtrDecay(SoundMixModifiers);
 	}
 
+	/**
+	 * Overrides from SetSoundMixClassOverride, by Sound Mix and then Sound Class.
+	 * Kept until cleared or the mix or class is destroyed, whether or not the mix is applied.
+	 */
+	const TMap<USoundMix*, FSoundMixClassOverrideMap>& GetSoundMixClassEffectOverrides() const
+	{
+		return SoundMixClassEffectOverrides;
+	}
+
 	const TArray<USoundMix*>& GetPrevPassiveSoundMixModifiers() const
 	{
 		return ObjectPtrDecay(PrevPassiveSoundMixModifiers);
@@ -1833,6 +1868,16 @@ public:
 	/** Returns the game's delta time */
 	ENGINE_API float GetGameDeltaTime() const;
 
+	/**
+	 * Returns whether this update's delta time is the audio the device rendered since its previous update, rather than
+	 * the engine's frame time. True for Deterministic devices when no audio thread runs, unless
+	 * au.Deterministic.DeltaFromRenderedTime is 0.
+	 */
+	bool IsDeviceDeltaRenderedTime() const
+	{
+		return bDeviceDeltaIsRenderedTime;
+	}
+
 	/** Returns if the specific listener is using an attenuation override position. */
 	ENGINE_API bool IsUsingListenerAttenuationOverride(int32 ListenerIndex) const;
 
@@ -1850,6 +1895,12 @@ public:
 	}
 
 private:
+	/** On a Deterministic device, replaces the delta UpdateDeviceDeltaTime set with the audio rendered since the previous update. */
+	void UpdateRenderedTimeDeltaTime();
+
+	/** The delta time that sound state advances by in this update, where it otherwise follows the game's delta time. */
+	float GetSoundUpdateDeltaTime() const;
+
 	/** Processes the set of pending sounds that need to be stopped */
 	void ProcessingPendingActiveSoundStops(bool bForceDelete = false);
 
@@ -1898,7 +1949,7 @@ public:
 	float GetTransientPrimaryVolume() const { check(IsInAudioThread()); return TransientPrimaryVolume; }
 	ENGINE_API void SetTransientPrimaryVolume(float TransientPrimaryVolume);
 
-	/** Returns the volume that combines transient master volume and the FApp::GetVolumeMultiplier() value */
+	/** Returns the volume that combines transient master volume and the FApp::GetVolumeMultiplier() value (non-realtime devices ignore the latter; see au.NonRealtime.IgnoreAppVolume) */
 	float GetPrimaryVolume() const { return PrimaryVolume; }
 
 	ENGINE_API FSoundSource* GetSoundSource(FWaveInstance* WaveInstance) const;
@@ -2074,8 +2125,11 @@ private:
 	/** transient master volume multiplier that can be modified at runtime without affecting user settings automatically reset to 1.0 on level change */
 	float TransientPrimaryVolume;
 
-	/** The master volume of the game combines the FApp::GetVolumeMultipler() value and the TransientPrimaryVolume. */
+	/** The master volume of the game combines the FApp::GetVolumeMultipler() value and the TransientPrimaryVolume. Non-realtime devices ignore the former; see au.NonRealtime.IgnoreAppVolume. */
 	float PrimaryVolume;
+
+	/** How this device renders. Set at Init. */
+	Audio::EDeviceRenderMode RenderMode = Audio::EDeviceRenderMode::Realtime;
 
 	/** Global dynamic pitch scale parameter */
 	FDynamicParameter GlobalPitchScale;
@@ -2242,6 +2296,15 @@ private:
 
 	/** Whether or not we force the use of attenuation for non-game worlds (as by default we only care about game worlds) */
 	uint8 bUseAttenuationForNonGameWorlds:1;
+
+	/** See IsDeviceDeltaRenderedTime(). Audio thread owned. */
+	bool bDeviceDeltaIsRenderedTime = false;
+
+	/** The audio clock at the previous update. Audio thread owned. */
+	double AudioClockAtLastUpdate = 0.0;
+
+	/** The audio clock when virtual loops were last updated, by the device update or a listener change. Audio thread owned. */
+	double AudioClockAtLastVirtualLoopUpdate = 0.0;
 
 	/** The audio thread update delta time for this audio thread update tick. */
 

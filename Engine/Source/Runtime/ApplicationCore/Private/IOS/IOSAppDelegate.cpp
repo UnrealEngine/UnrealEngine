@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "IOS/IOSAppDelegate.h"
 #include "Apple/AppleStringUtils.h"
@@ -102,7 +103,21 @@ bool GIOSDelayRotationUntilPresent = 1;
 FAutoConsoleVariableRef CVarDelayRotationUntilPresent(
 		TEXT("ios.DelayRotationUntilPresent"),
 		GIOSDelayRotationUntilPresent,
-		TEXT("Whether to delay device rotation handling until we have a frame available at the new orientation (default=1).\n"),
+		TEXT("Whether to keep a picture of the last presented frame in front of the view while it changes size or orientation, until a frame at the new size has been presented (default=1).\n"),
+		ECVF_Default);
+
+static FString GIOSKnownScreenOrientations;
+static FAutoConsoleVariableRef CVarIOSKnownScreenOrientations(
+		TEXT("ios.KnownScreenOrientations"),
+		GIOSKnownScreenOrientations,
+		TEXT("Screens on which UIKit rotates a resizable scene regardless of the supported orientations, so a full screen app (bEnableSplitView clear) holds the orientation with the interface orientation lock, with the quarter turns between the device orientation and the interface orientation UIKit chooses there. Semicolon separated NativeWidthxNativeHeight:QuarterTurns:HoldOrientation entries, set by the device profile; other screens are learned at runtime for the rest of the session.\n"),
+		ECVF_Default);
+
+static float GIOSInterfaceOrientationRelockDelay = 1.0f;
+static FAutoConsoleVariableRef CVarInterfaceOrientationRelockDelay(
+		TEXT("ios.InterfaceOrientationRelockDelay"),
+		GIOSInterfaceOrientationRelockDelay,
+		TEXT("Seconds the interface orientation lock stays released for a 180 degree flip before it is re-engaged when UIKit did not rotate the scene (default=1.0).\n"),
 		ECVF_Default);
 
 #if !UE_BUILD_SHIPPING
@@ -243,8 +258,31 @@ bool FIOSCoreDelegates::PassesPushNotificationFilters(NSDictionary* Payload)
 @end
 
 @interface IOSAppDelegate()
+#if !PLATFORM_TVOS && !PLATFORM_VISIONOS
+{
+	// Geometry the engine was last brought in line with, so layout passes that change nothing are ignored
+	UIScreen* LastSceneScreen;
+	CGSize LastSceneSize;
+	// Allowed orientation set last requested from UIKit because the scene sat outside it
+	UIInterfaceOrientationMask LastRequestedOrientationMask;
+	// True while the lock is withdrawn for a flip, until the scene lands or the re-lock timer fires
+	bool bInterfaceOrientationLockReleased;
+	NSTimer* InterfaceOrientationRelockTimer;
+	// Set when the allowed set changes, so the rotation UIKit makes to comply is not mistaken for a pose-driven one
+	bool bMaskDrivenRotationPending;
+}
+#endif
 
 // move private things from header to here
+#if !PLATFORM_TVOS && !PLATFORM_VISIONOS
+- (void)RequestAllowedInterfaceOrientationIfNeeded;
+- (void)AllowedInterfaceOrientationsDidChange;
+- (void)LearnScreenOrientationOffset:(bool)bPoseDriven;
+- (void)InterfaceOrientationDidSettle;
+- (void)ConsiderInterfaceOrientationFlip;
+- (void)RelockInterfaceOrientation;
+- (void)UpdateInterfaceOrientationLock;
+#endif
 
 @end
 
@@ -304,6 +342,45 @@ static IOSAppDelegate* CachedDelegate = nil;
 	return CachedDelegate;
 }
 
+#if !PLATFORM_VISIONOS
++ (UIScreen*)GetScreen
+{
+	ensureMsgf([NSThread isMainThread], TEXT("GetScreen reads the window scene, which belongs to the main thread"));
+
+	// The window follows its scene between screens (iPhone Duo panels, external displays); the main screen only stands in
+	// before the window exists
+	UIScreen* Screen = CachedDelegate.Window.windowScene.screen;
+	return Screen != nil ? Screen : [UIScreen mainScreen];
+}
+#endif
+
+- (void)CacheScreenProperties
+{
+	ensureMsgf([NSThread isMainThread], TEXT("CacheScreenProperties reads the screen, which belongs to the main thread"));
+
+#if PLATFORM_VISIONOS
+	self.ScreenScale = 1.0f;
+	self.NativeScale = 1.0f;
+	self.ScreenNativeSize = CGSizeZero;
+	self.ScreenMaxRefreshRate = 60;
+#else
+	UIScreen* Screen = [IOSAppDelegate GetScreen];
+	self.ScreenScale = (float)Screen.scale;
+	self.NativeScale = (float)Screen.nativeScale;
+	self.ScreenNativeSize = Screen.nativeBounds.size;
+	self.ScreenMaxRefreshRate = (int)Screen.maximumFramesPerSecond;
+#endif
+}
+
++ (bool)SceneRequiresFullScreen
+{
+	// Taken from the bundle rather than the config system: UBT writes the key from bEnableSplitView and the scene delegate
+	// needs the answer on the main thread before any .ini is loaded. It is a UE key: UIRequiresFullScreen itself is ignored
+	// from iOS 27 and draws a system warning.
+	static const bool bRequiresFullScreen = [[[NSBundle mainBundle] objectForInfoDictionaryKey:@"UERequiresFullScreen"] boolValue];
+	return bRequiresFullScreen;
+}
+
 -(id)init
 {
 #if UE_USE_SWIFT_UI_MAIN
@@ -318,6 +395,9 @@ static IOSAppDelegate* CachedDelegate = nil;
 	self = [super init];
 	CachedDelegate = self;
 	memset(GEnabledAudioFeatures, 0, sizeof(GEnabledAudioFeatures));
+
+	// The main screen stands in until a window exists, so the game thread never finds the cache empty
+	[self CacheScreenProperties];
 	return self;
 }
 
@@ -395,14 +475,9 @@ static IOSAppDelegate* CachedDelegate = nil;
 	self.bEngineInit = true;
 
 #if !PLATFORM_TVOS && !PLATFORM_VISIONOS
-	// Ask iOS to re-evaluate allowed orientations if we change the ios.DelayRotationUntilPresent
-	CVarDelayRotationUntilPresent->OnChangedDelegate().AddLambda([](IConsoleVariable* Variable)
-	{
-		[IOSAppDelegate UpdateSupportedInterfaceOrientations];
-	});
-	
 	dispatch_async(dispatch_get_main_queue(), ^{
 		[[IOSAppDelegate GetDelegate].IOSController setNeedsUpdateOfScreenEdgesDeferringSystemGestures];
+		[[IOSAppDelegate GetDelegate].IOSController setNeedsUpdateOfHomeIndicatorAutoHidden];
 	});
 #endif
 
@@ -1007,14 +1082,8 @@ static IOSAppDelegate* CachedDelegate = nil;
 
 - (void)LoadScreenResolutionModifiers
 {
-#if PLATFORM_VISIONOS
-	self.ScreenScale = 1.0f;
-	self.NativeScale = 1.0f;
-#else
-	// cache these UI thread sensitive vars for later use
-	self.ScreenScale = (float)[[UIScreen mainScreen] scale];
-	self.NativeScale = (float)[[UIScreen mainScreen] nativeScale];
-#endif
+	// Runs on the game thread, so nothing is read from UIScreen here: CacheScreenProperties keeps ScreenScale and NativeScale
+	// current from the main thread
 
 	// need to cache the MobileContentScaleFactor for framebuffer creation.
 	static IConsoleVariable* CVarScale = IConsoleManager::Get().FindConsoleVariable(TEXT("r.MobileContentScaleFactor"));
@@ -1184,10 +1253,13 @@ static FAutoConsoleVariableRef CVarGEnableThermalsReport(
 #if PLATFORM_TVOS
 	self.bDeviceInPortraitMode = false;
 #else
-	// use the status bar orientation to properly determine landscape vs portrait
-	self.InterfaceOrientation = [self.Window.windowScene interfaceOrientation];
-	self.bDeviceInPortraitMode = UIInterfaceOrientationIsPortrait(self.InterfaceOrientation);
-	printf("========= This app is in %s mode\n", self.bDeviceInPortraitMode ? "PORTRAIT" : "LANDSCAPE");
+	// UIKit connects the scene after this returns, so the window only exists here if an embedding host created it.
+	// Otherwise IOSSceneDelegate seeds the orientation in scene:willConnectToSession:options:.
+	if (self.Window != nil)
+	{
+		self.InterfaceOrientation = [self.Window.windowScene interfaceOrientation];
+		self.bDeviceInPortraitMode = UIInterfaceOrientationIsPortrait(self.InterfaceOrientation);
+	}
 
 #if !PLATFORM_VISIONOS
 	// Register for device orientation changes
@@ -1206,44 +1278,9 @@ static FAutoConsoleVariableRef CVarGEnableThermalsReport(
 	self.savedOpenUrlParameters = [[NSMutableArray alloc] init];
 	self.PeakMemoryTimer = [NSTimer scheduledTimerWithTimeInterval:0.1f target:self selector:@selector(RecordPeakMemory) userInfo:nil repeats:YES];
 
-#if !BUILD_EMBEDDED_APP
-#if !UE_IOS_SCENE_LIFECYCLE
-    // Legacy UIApplicationDelegate path: the app delegate owns the window and starts the game
-    // thread here. In scene mode, IOSSceneDelegate.scene:willConnectToSession:options: takes
-    // over this work because the UIWindow must be initialized against a UIWindowScene.
+	// The window, splash screen and game thread are created by IOSSceneDelegate once UIKit connects the scene,
+	// since the UIWindow must be initialized against a UIWindowScene.
 
-#if PLATFORM_VISIONOS
-    CGRect MainFrame = CGRectMake(0, 0, 1000, 1000);
-#else
-	CGRect MainFrame = [[UIScreen mainScreen] bounds];
-#endif
-    self.Window = [[UIWindow alloc] initWithFrame:MainFrame];
-
-    [self.Window makeKeyAndVisible];
-
-    FAppEntry::PreInit(self, application);
-
-#if !PLATFORM_VISIONOS
-    UIStoryboard *storyboard = [UIStoryboard storyboardWithName:@"LaunchScreen" bundle:nil];
-    if (storyboard != nil)
-    {
-        self.viewController = [storyboard instantiateViewControllerWithIdentifier:@"LaunchScreen"];
-        self.viewController.view.tag = 200;
-        [self.Window addSubview: self.viewController.view];
-        GShowSplashScreen = true;
-    }
-#else
-	GShowSplashScreen = false;
-#endif
-
-    timer = [NSTimer scheduledTimerWithTimeInterval: 0.05f target:self selector:@selector(timerForSplashScreen) userInfo:nil repeats:YES];
-
-	[self StartGameThread];
-
-	self.CommandLineParseTimer = [NSTimer scheduledTimerWithTimeInterval:0.01f target:self selector:@selector(NoUrlCommandLine) userInfo:nil repeats:NO];
-#endif // !UE_IOS_SCENE_LIFECYCLE
-#endif // !BUILD_EMBEDDED_APP
-	
 #if !PLATFORM_TVOS && !PLATFORM_VISIONOS
 	UNUserNotificationCenter *Center = [UNUserNotificationCenter currentNotificationCenter];
 	Center.delegate = self;
@@ -1327,13 +1364,6 @@ static FAutoConsoleVariableRef CVarGEnableThermalsReport(
 	}
 	return NO;
 }
-
-#if !UE_IOS_SCENE_LIFECYCLE
--(BOOL)application:(UIApplication*)application continueUserActivity:(NSUserActivity*)userActivity restorationHandler:(void(^)(NSArray<id<UIUserActivityRestoring>>* _Nullable)) restorationHandler
-{
-	return [self handleContinueUserActivity:userActivity];
-}
-#endif
 #endif // WITH_IOS_UNIVERSAL_LINKS
 
 #if !PLATFORM_TVOS
@@ -1549,131 +1579,372 @@ static FAutoConsoleVariableRef CVarGEnableThermalsReport(
 }
 
 - (void) didRotate:(NSNotification *)notification
-{   
+{
 #if !PLATFORM_TVOS && !PLATFORM_VISIONOS
-	// get the interface orientation
-	
-	if(GIsSuspended)
+	// Reached from the game thread when Blueprint changes the allowed orientations; the scene is main thread only
+	if (![NSThread isMainThread])
+	{
+		dispatch_async(dispatch_get_main_queue(), ^{ [self SyncToSceneGeometry]; });
+		return;
+	}
+	[self SyncToSceneGeometry];
+	[self ConsiderInterfaceOrientationFlip];
+#endif
+}
+
+#if !PLATFORM_TVOS && !PLATFORM_VISIONOS
+- (bool)SyncToSceneGeometry
+{
+	if (GIsSuspended || !self.bPlatformInit)
+	{
+#if IOS_ROTATION_DEBUG_LOGGING
+		FPlatformMisc::LowLevelOutputDebugStringf(TEXT("[rotation] SyncToSceneGeometry ignored: suspended=%d platforminit=%d\n"), GIsSuspended, self.bPlatformInit);
+#endif
+		return false;
+	}
+
+	UIWindowScene* WindowScene = self.Window.windowScene;
+	FIOSView* View = self.IOSView;
+	if (WindowScene == nil || View == nil)
+	{
+		return false;
+	}
+
+	// The scene, not the device sensor, decides what shape the app is: the iPhone Duo inner panel maps device orientations
+	// a quarter turn from the chassis, and a scene can change size without any rotation (fold, unfold, Split View, external
+	// display), so everything is read back from UIKit
+	const UIInterfaceOrientation NewOrientation = [WindowScene interfaceOrientation];
+	const CGSize NewSize = View.bounds.size;
+	UIScreen* NewScreen = [IOSAppDelegate GetScreen];
+
+	// The first sync adopts the geometry the view was created with; PlatformInit has already sized the engine to it
+	const bool bFirstSync = LastSceneScreen == nil;
+	const bool bScreenChanged = !bFirstSync && (NewScreen != LastSceneScreen || (float)NewScreen.nativeScale != self.NativeScale);
+	const bool bSizeChanged = !bFirstSync && !CGSizeEqualToSize(NewSize, LastSceneSize);
+	const bool bOrientationChanged = NewOrientation != self.InterfaceOrientation;
+	LastSceneScreen = NewScreen;
+	LastSceneSize = NewSize;
+
+	if (bFirstSync && !bOrientationChanged)
+	{
+		// The orientation seeded at scene connect is the one UIKit chose for the launch pose: remember the pose and engage the lock
+		[self InterfaceOrientationDidSettle];
+	}
+
+	if (!bScreenChanged && !bSizeChanged && !bOrientationChanged)
+	{
+		return false;
+	}
+
+#if IOS_ROTATION_DEBUG_LOGGING
+	FPlatformMisc::LowLevelOutputDebugStringf(TEXT("[rotation] SyncToSceneGeometry orientation %d -> %d, size %.0fx%.0f, screen changed %d (native %.0fx%.0f, scale %.2f)\n"),
+		(int)self.InterfaceOrientation, (int)NewOrientation, NewSize.width, NewSize.height, bScreenChanged,
+		NewScreen.nativeBounds.size.width, NewScreen.nativeBounds.size.height, NewScreen.nativeScale);
+#endif
+
+	if (bScreenChanged)
+	{
+		// Fold, unfold and external displays can change the backing scale that feeds the content scale factor and DPI
+		[self CacheScreenProperties];
+		[self ApplyFullScreenSizeRestrictions];
+
+		// The resize queued below reads the view's size at its content scale, and RebuildDisplayMetrics only recalculates the
+		// scale after that read; doing it here puts the new scale on the main queue first
+		const FPlatformRect ScreenRect = FIOSWindow::GetScreenRect();
+		[View CalculateContentScaleFactor:ScreenRect.Right ScreenHeight:ScreenRect.Bottom];
+	}
+
+	self.InterfaceOrientation = NewOrientation;
+	self.bDeviceInPortraitMode = UIInterfaceOrientationIsPortrait(NewOrientation);
+	if (bOrientationChanged)
+	{
+		// UIKit has just chosen this orientation. The choice reflects the pose unless it complies with a new allowed set or
+		// comes with a move to another screen, where a held scene keeps its orientation whatever the pose.
+		[self LearnScreenOrientationOffset:!bMaskDrivenRotationPending && !bScreenChanged];
+		[self InterfaceOrientationDidSettle];
+	}
+	else if (bScreenChanged)
+	{
+		// Whether the orientation is held depends on the screen, and UIKit keeps the answer it had for the previous one
+		[self UpdateInterfaceOrientationLock];
+	}
+	[self RequestAllowedInterfaceOrientationIfNeeded];
+
+	FIOSApplication* Application = self.IOSApplication;
+	FFunctionGraphTask::CreateAndDispatchWhenReady([NewOrientation, Application]()
+	{
+		Application->OrientationChanged(NewOrientation);
+	}, TStatId(), NULL, ENamedThreads::GameThread);
+	return true;
+}
+
+- (void)RequestAllowedInterfaceOrientationIfNeeded
+{
+	// A resizable scene can be put in an orientation outside the allowed set regardless of the supported mask (seen on
+	// iPhone Duo); ask UIKit for one we support, once per unwanted orientation
+	const UIInterfaceOrientationMask AllowedMask = [self.IOSController supportedInterfaceOrientations_Internal];
+	const UIInterfaceOrientationMask CurrentMask = [IOSAppDelegate GetMaskFromUIInterfaceOrientation:self.InterfaceOrientation];
+	if (AllowedMask == 0 || (CurrentMask & AllowedMask) != 0)
+	{
+		LastRequestedOrientationMask = 0;
+		return;
+	}
+	if (LastRequestedOrientationMask == AllowedMask)
 	{
 		return;
 	}
+	LastRequestedOrientationMask = AllowedMask;
 
-	if(!self.bPlatformInit)
+	UIWindowSceneGeometryPreferencesIOS* Preferences = [[[UIWindowSceneGeometryPreferencesIOS alloc] initWithInterfaceOrientations:AllowedMask] autorelease];
+	[self.Window.windowScene requestGeometryUpdateWithPreferences:Preferences errorHandler:^(NSError* Error)
 	{
-#if IOS_ROTATION_DEBUG_LOGGING
-		FPlatformMisc::LowLevelOutputDebugStringf(TEXT("[rotation] didRotate ignoring call before bPlatformInit self.InterfaceOrientation=%d windowScene=%d device=%d\n"), self.InterfaceOrientation, (int)[self.Window.windowScene interfaceOrientation], (int)[UIDevice currentDevice].orientation);
-#endif
+		// Expected on iPhone Duo, whose windowing mode refuses programmatic orientation changes; the lock covers it instead
+		UE_LOGF(LogIOS, Log, "Request to rotate the scene to orientation mask %d was refused: %ls", (int)AllowedMask, *FString([Error localizedDescription]));
+	}];
+}
+
+- (void)AllowedInterfaceOrientationsDidChange
+{
+	// Only a scene left outside the new set rotates to comply; flagging any other change would leave the flag up and
+	// discount the next pose-driven rotation
+	const UIInterfaceOrientationMask AllowedMask = [self.IOSController supportedInterfaceOrientations_Internal];
+	const UIInterfaceOrientationMask CurrentMask = [IOSAppDelegate GetMaskFromUIInterfaceOrientation:self.InterfaceOrientation];
+	if (AllowedMask != 0 && (CurrentMask & AllowedMask) == 0)
+	{
+		bMaskDrivenRotationPending = true;
+	}
+
+	// From iOS 16 UIKit rotates to a supported orientation by itself; this covers a resizable scene it leaves where it is
+	[self RequestAllowedInterfaceOrientationIfNeeded];
+}
+
+static bool IsSingleAspectOrientationMask(UIInterfaceOrientationMask Mask)
+{
+	const UIInterfaceOrientationMask PortraitMask = UIInterfaceOrientationMaskPortrait | UIInterfaceOrientationMaskPortraitUpsideDown;
+	return Mask != 0 && ((Mask & ~UIInterfaceOrientationMaskLandscape) == 0 || (Mask & ~PortraitMask) == 0);
+}
+
+// Interface and device orientations as steps around the same clockwise cycle, numbered so that a conventionally mounted
+// screen (landscape is swapped between the two enums) has an offset of 0 between them. The iPhone Duo inner panel sits a
+// quarter turn from the chassis, which shows up as an offset of 1; it is learned per screen from UIKit's own choices.
+static int32 GetInterfaceOrientationIndex(UIInterfaceOrientation Orientation)
+{
+	switch (Orientation)
+	{
+		case UIInterfaceOrientationPortrait: return 0;
+		case UIInterfaceOrientationLandscapeLeft: return 1;
+		case UIInterfaceOrientationPortraitUpsideDown: return 2;
+		case UIInterfaceOrientationLandscapeRight: return 3;
+		default: return INDEX_NONE;
+	}
+}
+
+static int32 GetDeviceOrientationIndex(UIDeviceOrientation Orientation)
+{
+	switch (Orientation)
+	{
+		case UIDeviceOrientationPortrait: return 0;
+		case UIDeviceOrientationLandscapeRight: return 1;
+		case UIDeviceOrientationPortraitUpsideDown: return 2;
+		case UIDeviceOrientationLandscapeLeft: return 3;
+		default: return INDEX_NONE;
+	}
+}
+
+static UIInterfaceOrientation GetOppositeInterfaceOrientation(UIInterfaceOrientation Orientation)
+{
+	switch (Orientation)
+	{
+		case UIInterfaceOrientationPortrait: return UIInterfaceOrientationPortraitUpsideDown;
+		case UIInterfaceOrientationPortraitUpsideDown: return UIInterfaceOrientationPortrait;
+		case UIInterfaceOrientationLandscapeLeft: return UIInterfaceOrientationLandscapeRight;
+		case UIInterfaceOrientationLandscapeRight: return UIInterfaceOrientationLandscapeLeft;
+		default: return UIInterfaceOrientationUnknown;
+	}
+}
+
+static FIntPoint GetScreenKey(UIScreen* Screen)
+{
+	const CGSize NativeSize = Screen.nativeBounds.size;
+	return FIntPoint(FMath::RoundToInt32(NativeSize.width), FMath::RoundToInt32(NativeSize.height));
+}
+
+// What is known about a screen: whether UIKit rotates scenes on it regardless of the supported set, so the orientation has
+// to be held with the lock, and the quarter turns between the device orientation and the interface orientation it chooses
+struct FScreenOrientationRecord
+{
+	int32 QuarterTurns = 0;
+	bool bHoldOrientation = false;
+};
+
+// Seeded from ios.KnownScreenOrientations, then updated with what this session learns, keyed by native size
+static TMap<FIntPoint, FScreenOrientationRecord> GScreenOrientationRecords;
+static bool GScreenOrientationRecordsLoaded = false;
+
+static void LoadScreenOrientationRecords()
+{
+	if (GScreenOrientationRecordsLoaded)
+	{
 		return;
 	}
+	GScreenOrientationRecordsLoaded = true;
 
-#if IOS_ROTATION_DEBUG_LOGGING
-	FPlatformMisc::LowLevelOutputDebugStringf(TEXT("[rotation] didRotate self.InterfaceOrientation=%d windowScene=%d device=%d\n"), self.InterfaceOrientation, (int)[self.Window.windowScene interfaceOrientation], (int)[UIDevice currentDevice].orientation);
-#endif
-
-	UIInterfaceOrientationMask PotentialMask;
-	UIInterfaceOrientation NewOrientation = self.InterfaceOrientation;
-	bool bForceUpdate = false;
-	if (GIOSDelayRotationUntilPresent)
+	// Device profile console variables are applied before PlatformInit, so the seed is complete by the first lookup
+	TArray<FString> KnownScreens;
+	GIOSKnownScreenOrientations.ParseIntoArray(KnownScreens, TEXT(";"));
+	for (const FString& KnownScreen : KnownScreens)
 	{
-		// Force a refresh if the current and cached orientations are not the same. This can happen at startup.
-		bForceUpdate = [self.Window.windowScene interfaceOrientation] != self.InterfaceOrientation;
-
-		UIInterfaceOrientationMask AllowedMask = [self.IOSController supportedInterfaceOrientations_Internal];
-
-		// See if we support the current device orientation
-		UIInterfaceOrientation PotentialOrientation = [IOSAppDelegate GetUIInterfaceOrientationFromUIDeviceOrientation: [UIDevice currentDevice].orientation];	
-		PotentialMask = [IOSAppDelegate GetMaskFromUIInterfaceOrientation: PotentialOrientation];
-		if (PotentialOrientation != UIInterfaceOrientationUnknown && (PotentialMask & AllowedMask) != 0)
+		TArray<FString> Fields;
+		FString Width, Height;
+		if (KnownScreen.ParseIntoArray(Fields, TEXT(":")) == 3 && Fields[0].TrimStartAndEnd().Split(TEXT("x"), &Width, &Height))
 		{
-#if IOS_ROTATION_DEBUG_LOGGING
-			FPlatformMisc::LowLevelOutputDebugStringf(TEXT("[rotation] didRotate: using device orientation\n"));
-#endif
-			NewOrientation = PotentialOrientation;
-		}
-		else
-		{
-			// If not, check if we support the current windowScene interfaceOrientation. It could have been programmatically set.
-			PotentialOrientation = [self.Window.windowScene interfaceOrientation];
-			PotentialMask = [IOSAppDelegate GetMaskFromUIInterfaceOrientation: PotentialOrientation];
-			if ((PotentialMask & AllowedMask) != 0)
-			{
-				NewOrientation = PotentialOrientation;
-#if IOS_ROTATION_DEBUG_LOGGING
-				FPlatformMisc::LowLevelOutputDebugStringf(TEXT("[rotation] didRotate: using windowScene interfaceOrientation\n"));
-#endif
-			}
-			else
-			{			
-				// Force rotation to the first allowed orientation
-				if ((AllowedMask & UIInterfaceOrientationMaskLandscape) == UIInterfaceOrientationMaskLandscape)
-				{
-					FString PreferredLandscapeOrientation;
-					GConfig->GetString(TEXT("/Script/IOSRuntimeSettings.IOSRuntimeSettings"), TEXT("PreferredLandscapeOrientation"), PreferredLandscapeOrientation, GEngineIni);
-					
-					// Preferred default is LandscapeRight as per 
-					if (PreferredLandscapeOrientation.Equals("LandscapeLeft"))
-					{
-						NewOrientation =  UIInterfaceOrientationLandscapeLeft;
-						PotentialMask = UIInterfaceOrientationMaskLandscapeLeft;
-					}
-					else
-					{
-						NewOrientation =  UIInterfaceOrientationLandscapeRight;
-						PotentialMask = UIInterfaceOrientationMaskLandscapeRight;
-					}
-				}
-				else if (AllowedMask & UIInterfaceOrientationMaskLandscapeRight)
-				{
-					NewOrientation =  UIInterfaceOrientationLandscapeRight;
-					PotentialMask = UIInterfaceOrientationMaskLandscapeRight;
-				}
-				else if (AllowedMask & UIInterfaceOrientationMaskLandscapeLeft)
-				{
-					NewOrientation =  UIInterfaceOrientationLandscapeLeft;
-					PotentialMask = UIInterfaceOrientationMaskLandscapeLeft;
-				}
-				else if (AllowedMask & UIInterfaceOrientationMaskPortrait)
-				{
-					NewOrientation = UIInterfaceOrientationPortrait;
-					PotentialMask = UIInterfaceOrientationMaskPortrait;
-				}
-				else if (AllowedMask & UIInterfaceOrientationMaskPortraitUpsideDown)
-				{
-					NewOrientation = UIInterfaceOrientationPortraitUpsideDown;
-					PotentialMask = UIInterfaceOrientationMaskPortraitUpsideDown;
-				}
-#if IOS_ROTATION_DEBUG_LOGGING
-				FPlatformMisc::LowLevelOutputDebugStringf(TEXT("[rotation] didRotate: using first allowed orientation %d mask %d (AllowedMask was %d)\n"), NewOrientation, PotentialMask, AllowedMask);
-#endif
-			}
+			FScreenOrientationRecord Record;
+			Record.QuarterTurns = FCString::Atoi(*Fields[1]);
+			Record.bHoldOrientation = FCString::Atoi(*Fields[2]) != 0;
+			GScreenOrientationRecords.Add(FIntPoint(FCString::Atoi(*Width), FCString::Atoi(*Height)), Record);
 		}
 	}
-	else
+}
+
+static FScreenOrientationRecord GetScreenOrientationRecord(UIScreen* Screen)
+{
+	LoadScreenOrientationRecords();
+	return GScreenOrientationRecords.FindRef(GetScreenKey(Screen));
+}
+
+- (bool)ShouldLockInterfaceOrientation
+{
+	if (![IOSAppDelegate SceneRequiresFullScreen] || bInterfaceOrientationLockReleased || self.InterfaceOrientation == UIInterfaceOrientationUnknown || !self.bPlatformInit)
 	{
-		NewOrientation = [self.Window.windowScene interfaceOrientation];
+		return false;
 	}
-
-	if (self.InterfaceOrientation != NewOrientation || bForceUpdate)
+	// Screens that honour the supported set are left to UIKit, which keeps their native rotation behaviour
+	if (!GetScreenOrientationRecord([IOSAppDelegate GetScreen]).bHoldOrientation)
 	{
-		static int32 Count=0;
-		int LocalCount = ++Count;
-#if IOS_ROTATION_DEBUG_LOGGING
-		FPlatformMisc::LowLevelOutputDebugStringf(TEXT("[rotation] didRotate: rotating to new orientation %d, count %d\n"), (int32)NewOrientation, LocalCount);
-#endif
+		return false;
+	}
+	const UIInterfaceOrientationMask AllowedMask = [self.IOSController supportedInterfaceOrientations_Internal];
+	const UIInterfaceOrientationMask CurrentMask = [IOSAppDelegate GetMaskFromUIInterfaceOrientation:self.InterfaceOrientation];
+	return IsSingleAspectOrientationMask(AllowedMask) && (CurrentMask & AllowedMask) != 0;
+}
 
-		self.InterfaceOrientation = NewOrientation;
-		FIOSApplication* Application = self.IOSApplication;
-		
-		FFunctionGraphTask::CreateAndDispatchWhenReady([NewOrientation, Application, LocalCount]()
-		{
-#if IOS_ROTATION_DEBUG_LOGGING
-			FPlatformMisc::LowLevelOutputDebugStringf(TEXT("[rotation] didRotate: calling OrientationChanged(%d) from GT, count %d"), (int32)NewOrientation, LocalCount);
-#endif
-			Application->OrientationChanged(NewOrientation);
-		}, TStatId(), NULL, ENamedThreads::GameThread);
+- (void)UpdateInterfaceOrientationLock
+{
+#if defined(__IPHONE_26_0) && __IPHONE_OS_VERSION_MAX_ALLOWED >= __IPHONE_26_0
+	if (@available(iOS 26.0, *))
+	{
+		[self.IOSController setNeedsUpdateOfPrefersInterfaceOrientationLocked];
 	}
 #endif
 }
+
+- (void)LearnScreenOrientationOffset:(bool)bPoseDriven
+{
+	UIScreen* Screen = [IOSAppDelegate GetScreen];
+	FScreenOrientationRecord Record = GetScreenOrientationRecord(Screen);
+	bool bChanged = false;
+
+	const UIInterfaceOrientationMask AllowedMask = [self.IOSController supportedInterfaceOrientations_Internal];
+	const UIInterfaceOrientationMask CurrentMask = [IOSAppDelegate GetMaskFromUIInterfaceOrientation:self.InterfaceOrientation];
+	if (!Record.bHoldOrientation && IsSingleAspectOrientationMask(AllowedMask) && (CurrentMask & AllowedMask) == 0)
+	{
+		// UIKit rotated the scene outside the supported set, so on this screen the orientation has to be held
+		Record.bHoldOrientation = true;
+		bChanged = true;
+	}
+
+	const int32 InterfaceIndex = GetInterfaceOrientationIndex(self.InterfaceOrientation);
+	const int32 DeviceIndex = GetDeviceOrientationIndex([UIDevice currentDevice].orientation);
+	if (bPoseDriven && InterfaceIndex != INDEX_NONE && DeviceIndex != INDEX_NONE)
+	{
+		const int32 QuarterTurns = (InterfaceIndex - DeviceIndex + 4) % 4;
+		bChanged |= QuarterTurns != Record.QuarterTurns;
+		Record.QuarterTurns = QuarterTurns;
+	}
+
+	if (bChanged)
+	{
+		const FIntPoint Key = GetScreenKey(Screen);
+		GScreenOrientationRecords.Add(Key, Record);
+#if IOS_ROTATION_DEBUG_LOGGING
+		FPlatformMisc::LowLevelOutputDebugStringf(TEXT("[rotation] screen %dx%d: hold orientation %d, quarter turns %d (device %d, interface %d)\n"), Key.X, Key.Y, Record.bHoldOrientation, Record.QuarterTurns, (int)[UIDevice currentDevice].orientation, (int)self.InterfaceOrientation);
+#endif
+	}
+}
+
+- (void)InterfaceOrientationDidSettle
+{
+	[InterfaceOrientationRelockTimer invalidate];
+	InterfaceOrientationRelockTimer = nil;
+	bInterfaceOrientationLockReleased = false;
+	bMaskDrivenRotationPending = false;
+	[self UpdateInterfaceOrientationLock];
+}
+
+- (void)ConsiderInterfaceOrientationFlip
+{
+	// A held scene never turns by itself, so a 180 degree turn of the device from the pose that goes with the current
+	// orientation (the one move that stays within a single-aspect set) withdraws the lock long enough for UIKit to turn it
+	if (![self ShouldLockInterfaceOrientation])
+	{
+		return;
+	}
+	const int32 InterfaceIndex = GetInterfaceOrientationIndex(self.InterfaceOrientation);
+	const int32 DeviceIndex = GetDeviceOrientationIndex([UIDevice currentDevice].orientation);
+	if (InterfaceIndex == INDEX_NONE || DeviceIndex == INDEX_NONE)
+	{
+		return;
+	}
+	// UIKit ignores the supported set on this screen, so with the lock withdrawn it would turn the scene to the opposite
+	// orientation even when only the current one is allowed, leaving it outside the set with no way back
+	const UIInterfaceOrientationMask AllowedMask = [self.IOSController supportedInterfaceOrientations_Internal];
+	if (([IOSAppDelegate GetMaskFromUIInterfaceOrientation:GetOppositeInterfaceOrientation(self.InterfaceOrientation)] & AllowedMask) == 0)
+	{
+		return;
+	}
+	const int32 Offset = GetScreenOrientationRecord([IOSAppDelegate GetScreen]).QuarterTurns;
+	const int32 BaselineDeviceIndex = (InterfaceIndex - Offset + 4) % 4;
+	if (DeviceIndex != (BaselineDeviceIndex + 2) % 4)
+	{
+		return;
+	}
+
+#if IOS_ROTATION_DEBUG_LOGGING
+	FPlatformMisc::LowLevelOutputDebugStringf(TEXT("[rotation] releasing the interface orientation lock for a flip: device %d, interface %d, screen offset %d\n"), (int)[UIDevice currentDevice].orientation, (int)self.InterfaceOrientation, Offset);
+#endif
+	bInterfaceOrientationLockReleased = true;
+	[self UpdateInterfaceOrientationLock];
+	[self.IOSController setNeedsUpdateOfSupportedInterfaceOrientations];
+	InterfaceOrientationRelockTimer = [NSTimer scheduledTimerWithTimeInterval:GIOSInterfaceOrientationRelockDelay target:self selector:@selector(RelockInterfaceOrientation) userInfo:nil repeats:NO];
+}
+
+- (void)RelockInterfaceOrientation
+{
+	// UIKit left the scene where it was; hold it again without drawing any conclusion about the pose
+	InterfaceOrientationRelockTimer = nil;
+	[self InterfaceOrientationDidSettle];
+}
+
+- (void)ApplyFullScreenSizeRestrictions
+{
+	if (![IOSAppDelegate SceneRequiresFullScreen])
+	{
+		return;
+	}
+
+	// nil where the platform does not resize scenes. The minimum only discourages sharing the display and does not stop
+	// rotation, so both dimensions are pinned to the screen's short side rather than to one orientation.
+	UIWindowScene* WindowScene = self.Window.windowScene;
+	UISceneSizeRestrictions* Restrictions = WindowScene.sizeRestrictions;
+	if (Restrictions == nil)
+	{
+		return;
+	}
+	const CGSize ScreenSize = WindowScene.screen.bounds.size;
+	const CGFloat ShortSide = FMath::Min(ScreenSize.width, ScreenSize.height);
+	Restrictions.minimumSize = CGSizeMake(ShortSide, ShortSide);
+}
+#endif
 
 - (BOOL)handleOpenURL:(NSURL *)url sourceApplication:(NSString *)sourceApplication annotation:(id)annotation
 {
@@ -1728,13 +1999,6 @@ static FAutoConsoleVariableRef CVarGEnableThermalsReport(
 
 	return YES;
 }
-
-#if !UE_IOS_SCENE_LIFECYCLE
-- (BOOL)application:(UIApplication *)application openURL:(NSURL *)url sourceApplication:(NSString *)sourceApplication annotation:(id)annotation
-{
-	return [self handleOpenURL:url sourceApplication:sourceApplication annotation:annotation];
-}
-#endif
 
 - (void)handleWillResignActive
 {
@@ -1825,13 +2089,6 @@ static FAutoConsoleVariableRef CVarGEnableThermalsReport(
 	[[UIApplication sharedApplication] endBackgroundTask: BackgroundTaskId];
 }
 
-#if !UE_IOS_SCENE_LIFECYCLE
-- (void)applicationWillResignActive:(UIApplication *)application
-{
-	[self handleWillResignActive];
-}
-#endif
-
 - (void)handleDidEnterBackground
 {
 	/*
@@ -1875,13 +2132,6 @@ static FAutoConsoleVariableRef CVarGEnableThermalsReport(
 	}];
 }
 
-#if !UE_IOS_SCENE_LIFECYCLE
-- (void)applicationDidEnterBackground:(UIApplication *)application
-{
-	[self handleDidEnterBackground];
-}
-#endif
-
 - (void)handleWillEnterForeground
 {
 	FBackgroundURLSessionHandler::HandleWillEnterForeground();
@@ -1901,13 +2151,6 @@ static FAutoConsoleVariableRef CVarGEnableThermalsReport(
 		return true;
 	}];
 }
-
-#if !UE_IOS_SCENE_LIFECYCLE
-- (void)applicationWillEnterForeground:(UIApplication *)application
-{
-	[self handleWillEnterForeground];
-}
-#endif
 
 extern double GCStartTime;
 - (void)handleDidBecomeActive
@@ -1970,13 +2213,6 @@ extern double GCStartTime;
 		}
     }
 }
-
-#if !UE_IOS_SCENE_LIFECYCLE
-- (void)applicationDidBecomeActive:(UIApplication *)application
-{
-	[self handleDidBecomeActive];
-}
-#endif
 
 - (void)applicationWillTerminate:(UIApplication *)application
 {
@@ -2148,18 +2384,16 @@ extern double GCStartTime;
 {
 	dispatch_async(dispatch_get_main_queue(),
 	^{
-		if (@available(iOS 16.0, visionOS 1.0, *))
+		[[IOSAppDelegate GetDelegate].IOSController setNeedsUpdateOfSupportedInterfaceOrientations];
+
+#if defined(__IPHONE_26_0) && __IPHONE_OS_VERSION_MAX_ALLOWED >= __IPHONE_26_0
+		if (@available(iOS 26.0, *))
 		{
-			[[IOSAppDelegate GetDelegate].IOSController setNeedsUpdateOfSupportedInterfaceOrientations];
+			[[IOSAppDelegate GetDelegate].IOSController setNeedsUpdateOfPrefersInterfaceOrientationLocked];
 		}
-		else
-		{
-// Deprecated iOS16 - suppress warning if deployment target	>= iOS16
-#pragma clang diagnostic push
-#pragma clang diagnostic ignored "-Wdeprecated-declarations"
-			[UIViewController attemptRotationToDeviceOrientation];
-#pragma clang diagnostic pop
-		}
+#endif
+
+		[[IOSAppDelegate GetDelegate] AllowedInterfaceOrientationsDidChange];
 	});
 }
 

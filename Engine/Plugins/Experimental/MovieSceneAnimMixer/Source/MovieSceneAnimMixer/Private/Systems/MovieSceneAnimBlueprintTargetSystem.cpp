@@ -1,4 +1,5 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Systems/MovieSceneAnimBlueprintTargetSystem.h"
 
@@ -18,6 +19,11 @@
 
 #include "Systems/MovieSceneAnimMixerSystem.h"
 #include "Systems/MovieSceneMixedSkeletalAnimationSystem.h"
+
+FMovieSceneAnimBlueprintTarget::FMovieSceneAnimBlueprintTarget(FName InBlueprintNodeName)
+	: BlueprintNodeName(InBlueprintNodeName)
+{
+}
 
 namespace UE::MovieScene
 {
@@ -121,7 +127,8 @@ namespace UE::MovieScene
 			FMovieSceneEntityID EntityID,
 			FObjectComponent MeshComponent,
 			const TInstancedStruct<FMovieSceneMixedAnimationTarget>& Target,
-			TSharedPtr<FAnimNextEvaluationTask> MixerTask
+			TSharedPtr<FAnimNextEvaluationTask> MixerTask,
+			const UE::MovieScene::FAnimMixerNodeDescPtr& MixerNodeDesc
 		) const
 		{
 			// Invalid or incompatible target, return.
@@ -157,6 +164,7 @@ namespace UE::MovieScene
 			if (MixerSubsystem)
 			{
 				MixerSubsystem->RegisterEvalTask(BlueprintNodeName, MixerTask);
+				MixerSubsystem->RegisterNodeDesc(BlueprintNodeName, MixerNodeDesc);
 
 				MixerSubsystem->StagePendingNotifyBatches(BlueprintNodeName,
 					UMovieSceneAnimMixerSystem::ConsumeMixerNotifyBatches(Linker, SkeletalMeshComponent, Target));
@@ -211,6 +219,7 @@ void UMovieSceneAnimBlueprintTargetSystem::OnSchedulePersistentTasks(UE::MovieSc
 		.Read(AnimMixerComponents->MeshComponent)
 		.Read(AnimMixerComponents->Target)
 		.Read(AnimMixerComponents->MixerTask)
+		.Read(AnimMixerComponents->MixerNodeDesc)
 		.SetParams(Params)
 		.Schedule_PerEntity<FEvaluateAndApplyAnimationTasksAnimBP>(&Linker->EntityManager, TaskScheduler, Linker);
 }

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -88,7 +89,7 @@ namespace Metasound
 			virtual FVariableHandle FindVariableContainingNode(const FGuid& InNodeID) override;
 			virtual FConstVariableHandle FindVariableContainingNode(const FGuid& InNodeID) const override;
 
-			UE_DEPRECATED(5.8, "Use the MetaSound Builder API")
+			UE_DEPRECATED_OVERRIDE(5.8, "Use the MetaSound Builder API")
 			virtual bool RemoveVariable(const FGuid& InVariableID) override;
 
 			virtual TArray<FVariableHandle> GetVariables() override;

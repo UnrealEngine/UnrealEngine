@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
@@ -845,7 +846,8 @@ namespace HordeServer.Jobs
 
 		readonly IMongoCollection<JobDocument> _jobs;
 
-		[SuppressMessage("CodeQuality", "IDE0052:Remove unread private members")]
+		readonly MongoIndex<JobDocument> _streamThenCreationTimeIndex;
+		readonly MongoIndex<JobDocument> _streamThenUpdateTimeIndex;
 		readonly MongoIndex<JobDocument> _streamThenTemplateThenCreationTimeIndex;
 		readonly MongoIndex<JobDocument> _startedByBisectTaskIdIndex;
 		readonly ITelemetryWriter _telemetryWriter;
@@ -874,7 +876,8 @@ namespace HordeServer.Jobs
 			_auditLog = auditLog;
 
 			List<MongoIndex<JobDocument>> indexes = new List<MongoIndex<JobDocument>>();
-			indexes.Add(keys => keys.Ascending(x => x.StreamId).Descending(x => x.CreateTimeUtc));
+			indexes.Add(_streamThenCreationTimeIndex = MongoIndex.Create<JobDocument>(keys => keys.Ascending(x => x.StreamId).Descending(x => x.CreateTimeUtc)));
+			indexes.Add(_streamThenUpdateTimeIndex = MongoIndex.Create<JobDocument>(keys => keys.Ascending(x => x.StreamId).Descending(x => x.UpdateTimeUtc)));
 			indexes.Add(_streamThenTemplateThenCreationTimeIndex = MongoIndex.Create<JobDocument>(keys => keys.Ascending(x => x.StreamId).Ascending(x => x.TemplateId).Descending(x => x.CreateTimeUtc)));
 			indexes.Add(MongoIndex.Create<JobDocument>(keys => keys.Ascending(x => x.StreamId).Ascending(x => x.TemplateId).Descending(x => x.CommitOrder)));
 			indexes.Add(keys => keys.Ascending(x => x.CommitOrder));
@@ -1286,7 +1289,32 @@ namespace HordeServer.Jobs
 			span.SetAttribute("Index", index);
 			span.SetAttribute("Count", count);
 
-			// This find call uses an index hint. Modifying the parameter passed to FindAsync can affect execution time a lot as the query planner is forced to use the specified index.
+			// With $in on TemplateId, the 3-key (StreamId, TemplateId, CreateTimeUtc desc) index returns
+			// matches grouped by TemplateId rather than in CreateTimeUtc order, forcing a blocking
+			// in-memory sort. Hint the 2-key (StreamId, CreateTimeUtc desc) index instead so the scan
+			// emits results already sorted and stops at the limit. Single-template equality has no such
+			// gap and uses the 3-key index for both filter and sort.
+			//
+			// When the caller provides a ModifiedAfter filter (dashboard polling for recent changes),
+			// none of the CreateTimeUtc-keyed indexes are selective: the planner walks the entire
+			// StreamId range and rejects ~all docs via the UpdateTimeUtc residual. The
+			// (StreamId asc, UpdateTimeUtc desc) index seeks straight to the recently-updated tail
+			// (equality on StreamId + range on UpdateTimeUtc), and the in-memory sort to
+			// CreateTimeUtc desc on the small post-filter set is negligible.
+			string indexHint;
+			if (modifiedAfter != null)
+			{
+				indexHint = _streamThenUpdateTimeIndex.Name;
+			}
+			else if (templates.Length == 1)
+			{
+				indexHint = _streamThenTemplateThenCreationTimeIndex.Name;
+			}
+			else
+			{
+				indexHint = _streamThenCreationTimeIndex.Name;
+			}
+			span.SetAttribute("IndexHint", indexHint);
 			return await FindInternalAsync(
 				new FindJobOptions(
 					StreamId: streamId,
@@ -1297,6 +1325,7 @@ namespace HordeServer.Jobs
 				index: index,
 				count: count,
 				consistentRead: consistentRead,
+				indexHint: indexHint,
 				cancellationToken: cancellationToken);
 		}
 

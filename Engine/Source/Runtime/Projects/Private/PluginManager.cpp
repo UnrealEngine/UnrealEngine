@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "PluginManager.h"
 #include "ICoreUObjectPluginManager.h"
@@ -62,6 +63,40 @@ void CheckForDeprecatedPlugin(FPlugin& Plugin)
 		UE_LOGF(LogPluginManager, Display, "The Plugin %ls has been marked deprecated for %ls and will be removed soon. Please update your dependencies.", *Plugin.GetName(), *DeprecatedEngineVersion);
 	}
 }
+
+#if READ_TARGET_ENABLED_PLUGINS_FROM_RECEIPT || defined(UBT_TARGET_IGNORED_PLUGIN_DEPENDENCIES)
+#if READ_TARGET_ENABLED_PLUGINS_FROM_RECEIPT
+// UE 5.9: the pairs read from the target receipt's "IgnoredPluginDependency" properties
+TArray<FString>& ReceiptIgnoredPluginDependencies()
+{
+	static TArray<FString> Pairs;
+	return Pairs;
+}
+#endif
+
+// UE 5.9: whether UBT dropped PluginName's dependency on ReferencedName for this target (TargetRules.ShouldIgnorePluginDependency,
+// compiled in by Projects.Build.cs as "Plugin:Referenced" pairs, or read from the receipt; empty for stock targets)
+bool IsPluginDependencyIgnoredByTarget(FStringView PluginName, FStringView ReferencedName)
+{
+#if READ_TARGET_ENABLED_PLUGINS_FROM_RECEIPT
+	for (const FString& PairString : ReceiptIgnoredPluginDependencies())
+	{
+		const FStringView Pair(PairString);
+#else
+	for (const FStringView& Pair : std::initializer_list<FStringView>{UBT_TARGET_IGNORED_PLUGIN_DEPENDENCIES})
+	{
+#endif
+		int32 Colon = INDEX_NONE;
+		if (Pair.FindChar(TEXT(':'), Colon)
+			&& Pair.Left(Colon).Equals(PluginName, ESearchCase::IgnoreCase)
+			&& Pair.RightChop(Colon + 1).Equals(ReferencedName, ESearchCase::IgnoreCase))
+		{
+			return true;
+		}
+	}
+	return false;
+}
+#endif
 
 TArray<FString> GetPluginPathsByEnv( const TCHAR* EnvVariable )
 {
@@ -1428,6 +1463,13 @@ static TUniquePtr<FTargetReceipt> FindMatchingTargetFile (const FString& Receipt
 }
 #endif // READ_TARGET_ENABLED_PLUGINS_FROM_RECEIPT
 
+#if !UE_BUILD_SHIPPING && !READ_TARGET_ENABLED_PLUGINS_FROM_RECEIPT
+// Outside any function: a project build can list thousands of plugins, and as an initializer list inside
+// FindCompileTimePlugins they make the function too large for MSVC to optimize (C4883). The leading null keeps the
+// array well-formed when the list is empty.
+static const TCHAR* const GTargetBuildPlugins[] = { nullptr, UBT_TARGET_BUILD_PLUGINS };
+#endif
+
 void FPluginManager::FindCompileTimePlugins(FPluginDiscoveryContext& Context)
 {
 #if !UE_BUILD_SHIPPING
@@ -1444,6 +1486,13 @@ void FPluginManager::FindCompileTimePlugins(FPluginDiscoveryContext& Context)
 				if (Receipt.IsValid())
 				{
 					Context.AllowedOptionalDependencies.Append(Receipt->BuildPlugins);
+					for (const FReceiptProperty& Property : Receipt->AdditionalProperties)
+					{
+						if (Property.Name == TEXT("IgnoredPluginDependency")) // UE 5.9
+						{
+							UE::PluginManager::Private::ReceiptIgnoredPluginDependencies().Add(Property.Value);
+						}
+					}
 					return true;
 				}
 				return false;
@@ -1459,7 +1508,11 @@ void FPluginManager::FindCompileTimePlugins(FPluginDiscoveryContext& Context)
 	{
 		// Configure the plugins that were enabled from the target file using defines
 		SCOPED_BOOT_TIMING("ReadTargetBuildPlugins");
-		Context.AllowedOptionalDependencies.Append({ UBT_TARGET_BUILD_PLUGINS });
+		Context.AllowedOptionalDependencies.Reserve(UE_ARRAY_COUNT(GTargetBuildPlugins) - 1);
+		for (int32 Index = 1; Index < UE_ARRAY_COUNT(GTargetBuildPlugins); ++Index)
+		{
+			Context.AllowedOptionalDependencies.Add(GTargetBuildPlugins[Index]);
+		}
 	}
 #endif // READ_TARGET_ENABLED_PLUGINS_FROM_RECEIPT
 #endif
@@ -2390,7 +2443,29 @@ bool FPluginManager::ConfigureEnabledPluginForTarget(const FPluginReferenceDescr
 
 	// Set of plugin names we've added to the queue for processing, and the plugin that referenced
 	// them, so we can display the chain of references if necessary for diagnostics
-	TMap<FString, const FPluginReferenceDescriptor*> SeenPlugins;
+
+	/**
+	 * Item for use in SeenPlugins. The objective is to keep track of the highest requirement of a plugin,
+	 * and revisit if it just upgraded from optional to non-optional. This avoids incorrectly skipping a
+	 * plugin if it is first seen as an optional dependency but later appears as a non-optional.
+	 */
+	struct FSeenPluginItem
+	{
+		/** Pointer to the referencer plugin */
+		const FPluginReferenceDescriptor* Reference;
+
+		/** Whether this plugin dependency is optional or not. We keep track of it to detect upgrade from optional to non-optional */
+		bool bOptionalSoFar;
+
+		FSeenPluginItem() = delete;
+
+		FSeenPluginItem(const FPluginReferenceDescriptor* InReference, bool bInOptional)
+			: Reference(InReference)
+			, bOptionalSoFar(bInOptional)
+		{}
+	};
+
+	TMap<FString, FSeenPluginItem> SeenPlugins;
 
 	// Queue of plugin references to consider
 	TArray<const FPluginReferenceDescriptor*> NewPluginQueue;
@@ -2400,13 +2475,13 @@ bool FPluginManager::ConfigureEnabledPluginForTarget(const FPluginReferenceDescr
 		{
 			while (Reference)
 			{
-				const FPluginReferenceDescriptor** Next = SeenPlugins.Find(Reference->Name);
-				// SeenPlugins[FIrstReference] == FirstReference, so stop when we reach that cycle. No other cycles are possible.
-				if (!Next || Reference == *Next)
+				const FSeenPluginItem* Next = SeenPlugins.Find(Reference->Name);
+				// SeenPlugins[FirstReference] == FirstReference, so stop when we reach that cycle. No other cycles are possible.
+				if (!Next || Reference == Next->Reference) 
 				{
 					break;
 				}
-				Reference = *Next;
+				Reference = Next->Reference;
 				// The reference chain should not include the input Reference, so add at the end of loop rather than the beginning
 				OutResultInfo.ReferenceChain.Add(Reference);
 			}
@@ -2416,7 +2491,8 @@ bool FPluginManager::ConfigureEnabledPluginForTarget(const FPluginReferenceDescr
 
 	// Loop through the queue of plugin references that need to be enabled, queuing more items as we go
 	NewPluginQueue.Add(&FirstReference);
-	SeenPlugins.Add(FirstReference.Name, &FirstReference);
+	SeenPlugins.Add(FirstReference.Name, FSeenPluginItem(&FirstReference, FirstReference.bOptional));
+
 	for (int32 Idx = 0; Idx < NewPluginQueue.Num(); Idx++)
 	{
 		const FPluginReferenceDescriptor& Reference = *NewPluginQueue[Idx];
@@ -2551,14 +2627,36 @@ bool FPluginManager::ConfigureEnabledPluginForTarget(const FPluginReferenceDescr
 		// Add references to all its dependencies
 		for (const FPluginReferenceDescriptor& NextReference : Plugin.Descriptor.Plugins)
 		{
+#if READ_TARGET_ENABLED_PLUGINS_FROM_RECEIPT || defined(UBT_TARGET_IGNORED_PLUGIN_DEPENDENCIES)
+			// UE 5.9: a dependency the target's ShouldIgnorePluginDependency dropped in UBT was not built; do not enable it here
+			if (UE::PluginManager::Private::IsPluginDependencyIgnoredByTarget(Plugin.GetName(), NextReference.Name))
+			{
+				UE_LOGF(LogPluginManager, Log, "Ignoring dependency on plugin '%ls' from plugin '%ls': the target ignores it", *NextReference.Name, *Plugin.GetName());
+				continue;
+			}
+#endif
+
 			const TSharedRef<FPlugin>* NextPluginPtr = DiscoveredPluginMapUtils::FindPluginInMap(AllPlugins, NextReference.Name);
 			bool bIsNewlySeen = false;
-			const FPluginReferenceDescriptor*& SeenReferencer = SeenPlugins.FindOrAdd(NextReference.Name, nullptr);
-			if (!SeenReferencer)
+			FSeenPluginItem& SeenReferencer = SeenPlugins.FindOrAdd(NextReference.Name, FSeenPluginItem(nullptr, NextReference.bOptional));
+
+			if (!SeenReferencer.Reference)
 			{
 				bIsNewlySeen = true;
-				SeenReferencer = &Reference;
+				SeenReferencer.Reference = &Reference;
 			}
+
+			// If it was optional, replace the optional flag with the new one. Otherwise never downgrade from non-optional.
+
+			const bool bWasOptional = SeenReferencer.bOptionalSoFar;
+
+			if (bWasOptional)
+			{
+				SeenReferencer.bOptionalSoFar = NextReference.bOptional;
+			}
+
+			const bool bUpgradedFromOptional = bWasOptional && !SeenReferencer.bOptionalSoFar;
+
 
 			if (NextPluginPtr != nullptr && NextPluginPtr->Get().Descriptor.bIsSealed)
 			{
@@ -2572,8 +2670,8 @@ bool FPluginManager::ConfigureEnabledPluginForTarget(const FPluginReferenceDescr
 			{
 				OutResultInfo = FConfigurePluginResultInfo(EConfigurePluginResultCode::DisallowedDependency, &NextReference);
 				// If the dependency was previously referenced by another plugin, overwrite that other plugin with the current Plugin,
-				// so that the caller will see the reference chain that has the DisallowedDependencye
-				SeenReferencer = &Reference;
+				// so that the caller will see the reference chain that has the DisallowedDependency
+				SeenReferencer.Reference = &Reference;
 				SetReferenceChain(&NextReference);
 				return false;
 			}
@@ -2587,7 +2685,9 @@ bool FPluginManager::ConfigureEnabledPluginForTarget(const FPluginReferenceDescr
 			}
 #endif
 
-			if (!EnabledPlugins.Contains(NextReference.Name) && bIsNewlySeen)
+			// If it is either newly seen or already seen but just upgraded from optional to non-optional, and not already enabled, 
+			// add it to the breadth first search (BFS) queue.
+			if ((bIsNewlySeen || bUpgradedFromOptional) && !EnabledPlugins.Contains(NextReference.Name))
 			{
 				NewPluginQueue.Add(&NextReference);
 			}
@@ -3113,6 +3213,58 @@ bool FPluginManager::CanEnablePluginInCurrentTarget(const FStringView Name)
 	}
 	return false;
 }
+
+bool FPluginManager::EnableSingleDiscoveredCodePlugin(const FString& PluginName)
+{
+	TSharedPtr<FPlugin> Plugin = FindPluginInstance(PluginName);
+	if (!Plugin.IsValid())
+	{
+		UE_LOGF(LogPluginManager, Error, "Cannot enable plugin '%ls' as it was not discovered.", *PluginName);
+		return false;
+	}
+
+	// since we don't mount the plugin and add the mount-point, 
+	// enabled here would leave it visible to IsEnabled() queries with no way to resolve its asset paths.
+	if (Plugin->CanContainContent() || Plugin->CanContainVerse())
+	{
+		UE_LOGF(LogPluginManager, Error, "Cannot enable plugin '%ls' as it can contain content or Verse, which FPluginManager::EnableSingleDiscoveredCodePlugin() does not mount. Call MountExplicitlyLoadedPlugin instead (requires \"ExplicitlyLoaded\": true in the .uplugin).", *PluginName);
+		return false;
+	}
+
+	// only support code plugins in this flow
+	if (Plugin->Descriptor.Modules.Num() == 0)
+	{
+		UE_LOGF(LogPluginManager, Error, "Cannot enable plugin '%ls' as it declares no modules.", *PluginName);
+		return false;
+	}
+
+	// can't enable if the platform disallows it
+	if (FPlatformMisc::ShouldDisablePluginAtRuntime(Plugin->Name))
+	{
+		UE_LOGF(LogPluginManager, Error, "Cannot enable plugin '%ls' as the platform disabled it.", *PluginName);
+		return false;
+	}
+
+	// don't enable if incompatible, matching the call in MarkEnabledPlugins
+#if !IS_MONOLITHIC && !UE_MERGED_MODULES
+	if (!IsPluginCompatible(*Plugin))
+	{
+		UE_LOGF(LogPluginManager, Error, "Cannot enable plugin '%ls' as it is not compatible with this engine version.", *PluginName);
+		return false;
+	}
+#endif
+
+	// mark the plugin enabled (not mounted)
+	Plugin->bEnabled = true;
+	PluginsEnabledForTarget.Add(Plugin->GetName());
+
+	// register the binaries directory so LoadModule can resolve the plugin's DLL in modular builds.
+	const FString PluginBinariesPath = FPaths::Combine(*FPaths::GetPath(Plugin->FileName), TEXT("Binaries"), FPlatformProcess::GetBinariesSubdirectory());
+	FModuleManager::Get().AddBinariesDirectory(*PluginBinariesPath, Plugin->GetLoadedFrom() == EPluginLoadedFrom::Project);
+
+	return true;
+}
+
 
 TArray<TSharedRef<IPlugin>> FPluginManager::GetEnabledPlugins()
 {

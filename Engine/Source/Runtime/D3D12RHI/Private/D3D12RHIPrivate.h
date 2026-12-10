@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 	D3D12RHIPrivate.h: Private D3D RHI definitions.
@@ -45,7 +46,7 @@
 #include "D3D12State.h"
 #include "D3D12Resources.h"
 #include "D3D12RootSignature.h"
-#include "D3D12Shader.h"
+#include "D3D12Shaders.h"
 #include "D3D12View.h"
 #include "D3D12CommandList.h"
 #include "D3D12Texture.h"
@@ -153,6 +154,9 @@ extern FD3D12WorkaroundFlags GD3D12WorkaroundFlags;
 struct AGSContext;
 
 struct INTCExtensionContext;
+
+// Forward declare ASDCore's PSDB registration wrapper. Full definition in ASDPSDBRegistration.h
+namespace ASDCore { class FShaderCacheRegistration; }
 
 /** The interface which is implemented by the dynamically bound RHI. */
 class FD3D12DynamicRHI : public ID3D12PlatformDynamicRHI
@@ -291,6 +295,7 @@ public:
 	virtual void PostInit() override;
 	virtual void Shutdown() override;
 	virtual const TCHAR* GetName() override { return TEXT("D3D12"); }
+	virtual void RHIGetDeviceAnalytics(FRHIDeviceAnalytics& OutDeviceAnalytics) const override;
 
 	template<typename TRHIType, typename TReturnType = typename TD3D12ResourceTraits<TRHIType>::TConcreteType>
 	static FORCEINLINE TReturnType* ResourceCast(TRHIType* Resource)
@@ -488,6 +493,11 @@ public:
 	virtual FRayTracingAccelerationStructureSize RHICalcRayTracingGeometrySize(const FRayTracingGeometryInitializer& Initializer) final override;
 	virtual FRayTracingClusterOperationSize RHICalcRayTracingClusterOperationSize(const FRayTracingClusterOperationInitializer& Initializer) final override;
 
+#if D3D12RHI_SUPPORTS_OPACITY_MICROMAPS
+	virtual FRHIOpacityMicromapArraySize RHICalcOpacityMicromapArraySize(const FRHIOpacityMicromapArrayDesc& Initializer) final override;
+	virtual FOpacityMicromapArrayRHIRef RHICreateOpacityMicromapArray(FRHICommandListBase& RHICmdList, const FRHIOpacityMicromapArrayDesc& Initializer) final override;
+#endif
+
 	virtual FRayTracingAccelerationStructureOfflineMetadata RHIGetRayTracingGeometryOfflineMetadata(const FRayTracingGeometryOfflineDataHeader& OfflineDataHeader) final override;
 
 	virtual FRayTracingGeometryRHIRef RHICreateRayTracingGeometry(FRHICommandListBase& RHICmdList, const FRayTracingGeometryInitializer& Initializer) final override;
@@ -552,6 +562,8 @@ public:
 
 	INTCExtensionContext* GetIntelExtensionContext() { return IntelExtensionContext; }
 
+	ASDCore::FShaderCacheRegistration* GetOrCreateASDShaderCacheRegistration();
+
 protected:
 
 	TSharedPtr<FD3D12Adapter> ChosenAdapter;
@@ -579,6 +591,8 @@ protected:
 	bool bNvAPIInitialized = false;
 
 	INTCExtensionContext* IntelExtensionContext = nullptr;
+
+	ASDCore::FShaderCacheRegistration* ASDShaderCacheRegistration = nullptr;
 
 #if WITH_NVAPI_RAYTRACING_VALIDATION
 	void* RayTracingValidationCallbackHandle = nullptr;

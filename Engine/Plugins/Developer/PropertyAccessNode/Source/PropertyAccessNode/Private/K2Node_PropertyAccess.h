@@ -1,8 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
 #include "K2Node.h"
+#include "K2Node_ReferenceIdentityInterface.h"
 #include "IClassVariableCreator.h"
 #include "EdGraph/EdGraphPin.h"
 
@@ -12,7 +14,7 @@
 struct FSearchTagDataPair;
 
 UCLASS(MinimalAPI)
-class UK2Node_PropertyAccess : public UK2Node, public IClassVariableCreator
+class UK2Node_PropertyAccess : public UK2Node, public IClassVariableCreator, public IK2Node_ReferenceIdentityInterface
 {
 public:
 	GENERATED_BODY()
@@ -56,6 +58,15 @@ public:
 	
 	/** Get the description of the context that this access was assigned during compilation. This can be empty. */
 	const FText& GetCompiledContextDesc() const { return CompiledContextDesc; }
+
+	// IK2Node_ReferenceIdentityInterface: "PropertyAccess|<Path>[@<ContextId>]"
+	virtual FString GetReferenceFamilyWord() const override;
+	virtual bool HasReferenceValue() const override;
+	virtual FString GetReferenceValue() const override;
+	virtual FString ResolveReferenceValue(const FString& Value, IK2Node_ReferenceIdentityInterface* NodeToConfigure, FString& OutError) const override;
+
+private:
+	friend class FAnimGraphEditorUtils;
 
 private:
 	/** Path that this access exposes */

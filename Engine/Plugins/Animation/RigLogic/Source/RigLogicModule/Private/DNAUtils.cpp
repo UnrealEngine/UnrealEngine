@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "DNAUtils.h"
 
@@ -32,8 +33,8 @@ dna::DataLayer CalculateDNADataLayerBitmask(EDNADataLayer Layer)
 // is actually being built with, and is what we cache on the reader so that
 // later cook-time comparisons can ask "did the host build this differently than
 // the cook target wants?" without going through TPerPlatformProperty::GetValue()
-// (which reads UObject::OnGetPreviewPlatform -- an FNotThreadSafeDelegate that
-// the cook server may rebind on another thread during InitializeSession).
+// (which resolves against the current preview platform rather than the host
+// platform used to build the reader).
 FDNAConfig ResolveDNAConfigForHost(const FDNAConfig& InConfig)
 {
 	FDNAConfig Out = InConfig;
@@ -50,8 +51,8 @@ FDNAConfig ResolveDNAConfigForHost(const FDNAConfig& InConfig)
 }
 
 // Note: callers should pass an already-resolved FDNAConfig (see ResolveDNAConfigForHost).
-// We deliberately use GetDefault() here -- not GetValue() -- to avoid touching the
-// racy OnGetPreviewPlatform delegate.
+// We deliberately use GetDefault() here -- not GetValue() -- to preserve the resolved
+// host values instead of applying the current preview platform's overrides.
 dna::Configuration GetDNAConfiguration(const FDNAConfig& DNAConfig)
 {
 	dna::Configuration OutConfig;

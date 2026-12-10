@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "AnimNextModuleTrack.h"
 
@@ -10,16 +11,21 @@
 #include "AnimNextProvider.h"
 #include "Common/ProviderLock.h"
 #include "Editor.h"
+#include "EditorModeManager.h"
 #include "IGameplayProvider.h"
 #include "IRewindDebugger.h"
+#include "IWorkspaceEditor.h"
+#include "IWorkspaceEditorModule.h"
 #include "Modules/ModuleManager.h"
 #include "ObjectAsTraceIdProxyArchiveReader.h"
 #include "PropertyEditorModule.h"
 #include "UAFAssetInstance.h"
 #include "Serialization/MemoryReader.h"
 #include "StructUtils/PropertyBag.h"
-#include "Subsystems/AssetEditorSubsystem.h"
 #include "TraceServices/Model/Frames.h"
+#include "UObject/SoftObjectPath.h"
+#include "Workspace/AnimNextWorkspaceEditorMode.h"
+#include "Workspace/AnimNextWorkspaceFactory.h"
 
 #define LOCTEXT_NAMESPACE "AnimNextModuleTrack"
 
@@ -226,6 +232,7 @@ bool FAnimNextModuleTrack::HandleDoubleClickInternal()
 	if (const TraceServices::IAnalysisSession* AnalysisSession = RewindDebugger->GetAnalysisSession())
 	{
 		FString AssetPath;
+		uint64 OuterObjectId = 0;
 		{
 			const IGameplayProvider* GameplayProvider = AnalysisSession->ReadProvider<IGameplayProvider>("GameplayProvider");
 			const FUAFProvider* AnimNextProvider = IRewindDebugger::Instance()->GetAnalysisSession()->ReadProvider<FUAFProvider>("UAFProvider");
@@ -233,6 +240,8 @@ bool FAnimNextModuleTrack::HandleDoubleClickInternal()
 			TraceServices::FProviderReadScopeLock AnimNextProviderReadScope(*AnimNextProvider);
 			if (const FDataInterfaceData* ModuleData = AnimNextProvider->GetDataInterfaceData(InstanceId))
 			{
+				OuterObjectId = ModuleData->OuterObjectId;
+
 				TraceServices::FProviderReadScopeLock GameplayProviderReadScope(*GameplayProvider);
 				const FObjectInfo& AssetInfo = GameplayProvider->GetObjectInfo(ModuleData->AssetId);
 				if (!EnumHasAnyFlags(AssetInfo.Flags, EObjectInfoFlags::TransientObject))
@@ -242,11 +251,29 @@ bool FAnimNextModuleTrack::HandleDoubleClickInternal()
 			}
 		}
 
-		if (!AssetPath.IsEmpty())
+		if (AssetPath.IsEmpty())
 		{
-			GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->OpenEditorForAsset(AssetPath);
-			return true;
+			return false;
 		}
+
+		UObject* Asset = FSoftObjectPath(AssetPath).TryLoad();
+		if (Asset == nullptr)
+		{
+			return false;
+		}
+
+		// Opened the same way the UAF asset definitions open their assets, but directly so the workspace it lands in is
+		// known and can be pointed at the component this instance was traced from
+		Workspace::IWorkspaceEditorModule& WorkspaceEditorModule = FModuleManager::LoadModuleChecked<Workspace::IWorkspaceEditorModule>("WorkspaceEditor");
+		if (Workspace::IWorkspaceEditor* WorkspaceEditor = WorkspaceEditorModule.OpenWorkspaceForObject(Asset, Workspace::EOpenWorkspaceMethod::Default, UAnimNextWorkspaceFactory::StaticClass()))
+		{
+			if (UAnimNextWorkspaceEditorMode* EditorMode = Cast<UAnimNextWorkspaceEditorMode>(WorkspaceEditor->GetEditorModeManager().GetActiveScriptableMode(UAnimNextWorkspaceEditorMode::EM_AnimNextWorkspace)))
+			{
+				EditorMode->SetDebugObjectByTraceId(OuterObjectId);
+			}
+		}
+
+		return true;
 	}
 	return false;
 }

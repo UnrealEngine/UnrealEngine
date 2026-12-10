@@ -1,9 +1,11 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "AnimNode_SequencerMixerTarget.h"
 
+#include "AnimMixerStandaloneEvaluation.h"
 #include "AnimSubsystem_SequencerMixer.h"
-#include "DataRegistryTypes.h"
+#include "UAFDataRegistryTypes.h"
 #include "GenerationTools.h"
 #include "Animation/AnimInstanceProxy.h"
 #include "EvaluationVM/EvaluationVM.h"
@@ -61,19 +63,47 @@ void FAnimNode_SequencerMixerTarget::ApplySequencerMixedPose(FPoseContext& Outpu
 	const FAnimSubsystem_SequencerMixer& MixerSubsystem = AnimInstance->GetSubsystem<FAnimSubsystem_SequencerMixer>();
 	
 	const TSharedPtr<FAnimNextEvaluationTask>* MixerTask = MixerSubsystem.GetEvalTask(InTargetName);
-	if (!MixerTask || !MixerTask->IsValid())
+	const UE::MovieScene::FAnimMixerNodeDescPtr* MixerNodeDesc = MixerSubsystem.GetNodeDesc(InTargetName);
+
+	const bool bHasTask = MixerTask && MixerTask->IsValid();
+	const bool bHasNodeDesc = MixerNodeDesc && MixerNodeDesc->IsValid();
+	if (!bHasTask && !bHasNodeDesc)
 	{
 		return;
 	}
 
 	USkeletalMeshComponent* SkeletalMeshComponent = AnimInstance->GetSkelMeshComponent();
-	
+
 	if (!SkeletalMeshComponent)
 	{
 		return;
 	}
-	
+
 	int32 LODLevel = Output.AnimInstanceProxy->GetLODLevel();
+
+	// Run the node tree instead of the evaluation program when the mixer published one, layering it
+	// over whatever the graph has produced so far.
+	if (bHasNodeDesc)
+	{
+		FAnimSubsystem_SequencerMixer* MutableSubsystem =
+			AnimInstance->FindSubsystem<FAnimSubsystem_SequencerMixer>();
+		if (MutableSubsystem
+			&& UE::MovieScene::EvaluateMixerOverPoseContext(
+				MutableSubsystem->GetNodeEvaluator(InTargetName),
+				*MixerNodeDesc,
+				SkeletalMeshComponent,
+				LODLevel,
+				Output.AnimInstanceProxy->GetDeltaSeconds(),
+				Output))
+		{
+			return;
+		}
+	}
+
+	if (!bHasTask)
+	{
+		return;
+	}
 
 	using namespace UE::UAF;
 	

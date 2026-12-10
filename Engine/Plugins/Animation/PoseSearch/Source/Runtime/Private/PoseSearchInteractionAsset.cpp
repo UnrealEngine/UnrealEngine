@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "PoseSearch/PoseSearchInteractionAsset.h"
 #include "Animation/AnimSequence.h"
@@ -29,37 +30,41 @@ static FVector FindReferencePosition(const TArrayView<const FTransform> Transfor
 	return PositionsSum;
 }
 
-// creates a reference frame orientation given an array of Transforms and an array of those transforms sorted by weight.
+// creates a reference frame orientation given an array of Transforms and an array of indices into it sorted by
+// ascending WarpingWeightRotation, so index 0 is the least weighted item and index Num - 1 the most weighted one.
 static FQuat FindReferenceOrientation(const TArrayView<const FTransform> Transforms, const TArrayView<int32> SortedByWarpingWeightRotationItemIndex, const TArrayView<float> NormalizedWarpingWeightRotation)
 {
 	const int32 Num = Transforms.Num();
 
-	check(Num > 0 && Num == SortedByWarpingWeightRotationItemIndex.Num() && Num == NormalizedWarpingWeightRotation.Num());
-
-	// as convention we perform a weighted sum of all the most weighted transforms translations excluding the last one.
-	// the idea is to create an "heavy" point we can aim at to create the reference system orientation, supposing that this 
-	// would be a "more stable" one, since in the scene you'd align your character towards something that is allow to move the least. 
-	FVector WeightedItemPositionSum = FVector::ZeroVector;
-	float CurrentWeightSum = 0.f;
-
-	for (int32 ItemIndex = 0; ItemIndex < Num-1; ++ItemIndex)
+	check(Num == SortedByWarpingWeightRotationItemIndex.Num() && Num == NormalizedWarpingWeightRotation.Num());
+	if (ensure(Num > 1))
 	{
-		const float CurrentWeight = NormalizedWarpingWeightRotation[SortedByWarpingWeightRotationItemIndex[ItemIndex]];
-		const FVector& ItemPosition = Transforms[SortedByWarpingWeightRotationItemIndex[ItemIndex]].GetTranslation();
+		// as convention we perform a weighted sum of all the most weighted transforms translations excluding the least weighted one.
+		// the idea is to create an "heavy" point we can aim at to create the reference system orientation, supposing that this
+		// would be a "more stable" one, since in the scene you'd align your character towards something that is allow to move the least.
+		FVector WeightedItemPositionSum = FVector::ZeroVector;
+		float CurrentWeightSum = 0.f;
 
-		WeightedItemPositionSum += ItemPosition * CurrentWeight;
-		CurrentWeightSum += CurrentWeight;
-	}
-
-	if (ensure(CurrentWeightSum > UE_SMALL_NUMBER))
-	{
-		const FVector HeavyItemsPositionAverage = WeightedItemPositionSum / CurrentWeightSum;
-		const FVector& LightItemPosition = Transforms[SortedByWarpingWeightRotationItemIndex[Num - 1]].GetTranslation();
-		FVector DeltaPosition = HeavyItemsPositionAverage - LightItemPosition;
-
-		if (!DeltaPosition.IsNearlyZero())
+		for (int32 ItemIndex = 1; ItemIndex < Num; ++ItemIndex)
 		{
-			return DeltaPosition.ToOrientationQuat();
+			const float CurrentWeight = NormalizedWarpingWeightRotation[SortedByWarpingWeightRotationItemIndex[ItemIndex]];
+			const FVector& ItemPosition = Transforms[SortedByWarpingWeightRotationItemIndex[ItemIndex]].GetTranslation();
+
+			WeightedItemPositionSum += ItemPosition * CurrentWeight;
+			CurrentWeightSum += CurrentWeight;
+		}
+
+		// the normalized weights sum to one and the excluded one is the smallest, so this can only fail on negative weights
+		if (ensure(CurrentWeightSum > UE_SMALL_NUMBER))
+		{
+			const FVector HeavyItemsPositionAverage = WeightedItemPositionSum / CurrentWeightSum;
+			const FVector& LightItemPosition = Transforms[SortedByWarpingWeightRotationItemIndex[0]].GetTranslation();
+			FVector DeltaPosition = HeavyItemsPositionAverage - LightItemPosition;
+
+			if (!DeltaPosition.IsNearlyZero())
+			{
+				return DeltaPosition.ToOrientationQuat();
+			}
 		}
 	}
 
@@ -135,20 +140,23 @@ bool CalculateFullAlignedActorRootBoneTransform(const FTransform& ActorRootBoneT
 		OutFullAlignedActorRootBoneTransform.SetScale3D(ActorRootBoneTransform.GetScale3D());
 		
 #if ENABLE_ANIM_DEBUG && WITH_EDITOR
-		const FVector AssetRootBonePosition = AssetRootBoneTransform.GetLocation();
+		if (DebugWorld)
+		{
+			const FVector AssetRootBonePosition = AssetRootBoneTransform.GetLocation();
 
-		DrawDebugLine(DebugWorld, ActorsReferencePosition, ActorRootBonePosition, FColorList::Blue, false, 0.f, SDPG_Foreground, 0.f);
-		// line connecting the actor world position and where the reference system world position should be according to the asset
-		DrawDebugLine(DebugWorld, ActorsReferencePositionFromAsset, ActorRootBonePosition, FColorList::Red, false, 0.f, SDPG_Foreground, 0.f);
-		const FVector ReconstructedForDebugYaw = (DeltaRotationYaw * DeltaRotationPitch).RotateVector(ActorsReferenceDisplacementFromAsset) + ActorRootBonePosition;
-		DrawDebugCircle(DebugWorld, FMatrix(FVector::ZAxisVector, FVector::XAxisVector, FVector::YAxisVector, ReconstructedForDebugYaw), 5.f, 16, FColorList::Red, false, 0.f, SDPG_Foreground, 0.f, false);
+			DrawDebugLine(DebugWorld, ActorsReferencePosition, ActorRootBonePosition, FColorList::Blue, false, 0.f, SDPG_Foreground, 0.f);
+			// line connecting the actor world position and where the reference system world position should be according to the asset
+			DrawDebugLine(DebugWorld, ActorsReferencePositionFromAsset, ActorRootBonePosition, FColorList::Red, false, 0.f, SDPG_Foreground, 0.f);
+			const FVector ReconstructedForDebugYaw = (DeltaRotationYaw * DeltaRotationPitch).RotateVector(ActorsReferenceDisplacementFromAsset) + ActorRootBonePosition;
+			DrawDebugCircle(DebugWorld, FMatrix(FVector::ZAxisVector, FVector::XAxisVector, FVector::YAxisVector, ReconstructedForDebugYaw), 5.f, 16, FColorList::Red, false, 0.f, SDPG_Foreground, 0.f, false);
 
-		// asset actor drawing 
-		DrawDebugCircle(DebugWorld, FMatrix(FVector::ZAxisVector, FVector::XAxisVector, FVector::YAxisVector, AssetRootBonePosition), 5.f, 16, FColorList::Green, false, 0.f, SDPG_Foreground, 0.f, false);
-		DrawDebugLine(DebugWorld, AssetRootBonePosition, AssetRootBonePosition + AssetRootBoneTransform.GetRotation().RotateVector(FVector::XAxisVector) * 10, FColorList::Green, false, 0.f, SDPG_Foreground, 0.f);
-		
-		DrawDebugCircle(DebugWorld, FMatrix(FVector::ZAxisVector, FVector::XAxisVector, FVector::YAxisVector, ActorRootBonePosition), 5.f, 16, FColorList::Green, false, 0.f, SDPG_Foreground, 0.f, false);
-		DrawDebugLine(DebugWorld, ActorRootBonePosition, ActorRootBonePosition + ActorRootBoneTransform.GetRotation().RotateVector(FVector::XAxisVector) * 10, FColorList::Green, false, 0.f, SDPG_Foreground, 0.f);
+			// asset actor drawing 
+			DrawDebugCircle(DebugWorld, FMatrix(FVector::ZAxisVector, FVector::XAxisVector, FVector::YAxisVector, AssetRootBonePosition), 5.f, 16, FColorList::Green, false, 0.f, SDPG_Foreground, 0.f, false);
+			DrawDebugLine(DebugWorld, AssetRootBonePosition, AssetRootBonePosition + AssetRootBoneTransform.GetRotation().RotateVector(FVector::XAxisVector) * 10, FColorList::Green, false, 0.f, SDPG_Foreground, 0.f);
+
+			DrawDebugCircle(DebugWorld, FMatrix(FVector::ZAxisVector, FVector::XAxisVector, FVector::YAxisVector, ActorRootBonePosition), 5.f, 16, FColorList::Green, false, 0.f, SDPG_Foreground, 0.f, false);
+			DrawDebugLine(DebugWorld, ActorRootBonePosition, ActorRootBonePosition + ActorRootBoneTransform.GetRotation().RotateVector(FVector::XAxisVector) * 10, FColorList::Green, false, 0.f, SDPG_Foreground, 0.f);
+		}
 #endif // ENABLE_ANIM_DEBUG && WITH_EDITOR
 
 		return true;
@@ -480,8 +488,11 @@ void UPoseSearchInteractionAsset::CalculateWarpTransforms(float Time, float Time
 					const FVector ActorsReferencePositionWithoutItemIndex = FindReferencePosition(AdjustedActorRootBoneTransforms, NormalizedWarpingWeightTranslationWithoutItemIndex);
 
 #if ENABLE_ANIM_DEBUG && WITH_EDITOR
-					DrawDebugCircle(DebugWorld, FMatrix(FVector::ZAxisVector, FVector::XAxisVector, FVector::YAxisVector, AssetReferencePositionWithoutItemIndex), 11.f, 16, FColorList::Black, false, 0.f, SDPG_Foreground, 0.f, false);
-					DrawDebugCircle(DebugWorld, FMatrix(FVector::ZAxisVector, FVector::XAxisVector, FVector::YAxisVector, ActorsReferencePositionWithoutItemIndex), 13.f, 16, FColorList::Grey, false, 0.f, SDPG_Foreground, 0.f, false);
+					if (DebugWorld)
+					{
+						DrawDebugCircle(DebugWorld, FMatrix(FVector::ZAxisVector, FVector::XAxisVector, FVector::YAxisVector, AssetReferencePositionWithoutItemIndex), 11.f, 16, FColorList::Black, false, 0.f, SDPG_Foreground, 0.f, false);
+						DrawDebugCircle(DebugWorld, FMatrix(FVector::ZAxisVector, FVector::XAxisVector, FVector::YAxisVector, ActorsReferencePositionWithoutItemIndex), 13.f, 16, FColorList::Grey, false, 0.f, SDPG_Foreground, 0.f, false);
+					}
 #endif // ENABLE_ANIM_DEBUG && WITH_EDITOR
 
 					if (CalculateFullAlignedActorRootBoneTransform(AdjustedActorRootBoneTransforms[ItemIndex], AssetRootBoneTransforms[ItemIndex],
@@ -497,8 +508,11 @@ void UPoseSearchInteractionAsset::CalculateWarpTransforms(float Time, float Time
 			}
 
 #if ENABLE_ANIM_DEBUG && WITH_EDITOR
-			DrawDebugCircle(DebugWorld, FMatrix(FVector::ZAxisVector, FVector::XAxisVector, FVector::YAxisVector, AssetReferencePosition), 7.f, 16, FColorList::Blue, false, 0.f, SDPG_Foreground, 0.f, false);
-			DrawDebugCircle(DebugWorld, FMatrix(FVector::ZAxisVector, FVector::XAxisVector, FVector::YAxisVector, ActorsReferencePosition), 9.f, 16, FColorList::Green, false, 0.f, SDPG_Foreground, 0.f, false);
+			if (DebugWorld)
+			{
+				DrawDebugCircle(DebugWorld, FMatrix(FVector::ZAxisVector, FVector::XAxisVector, FVector::YAxisVector, AssetReferencePosition), 7.f, 16, FColorList::Blue, false, 0.f, SDPG_Foreground, 0.f, false);
+				DrawDebugCircle(DebugWorld, FMatrix(FVector::ZAxisVector, FVector::XAxisVector, FVector::YAxisVector, ActorsReferencePosition), 9.f, 16, FColorList::Green, false, 0.f, SDPG_Foreground, 0.f, false);
+			}
 #endif // ENABLE_ANIM_DEBUG && WITH_EDITOR
 		}
 
@@ -587,11 +601,14 @@ void UPoseSearchInteractionAsset::CalculateWarpTransforms(float Time, float Time
 			}
 
 #if ENABLE_ANIM_DEBUG && WITH_EDITOR
-			DrawDebugCircle(DebugWorld, FMatrix(FVector::ZAxisVector, FVector::XAxisVector, FVector::YAxisVector, AssetReferencePosition), 7.f, 16, FColorList::Blue, false, 0.f, SDPG_Foreground, 0.f, false);
-			DrawDebugCircle(DebugWorld, FMatrix(FVector::ZAxisVector, FVector::XAxisVector, FVector::YAxisVector, ActorsReferencePosition), 9.f, 16, FColorList::Green, false, 0.f, SDPG_Foreground, 0.f, false);
+			if (DebugWorld)
+			{
+				DrawDebugCircle(DebugWorld, FMatrix(FVector::ZAxisVector, FVector::XAxisVector, FVector::YAxisVector, AssetReferencePosition), 7.f, 16, FColorList::Blue, false, 0.f, SDPG_Foreground, 0.f, false);
+				DrawDebugCircle(DebugWorld, FMatrix(FVector::ZAxisVector, FVector::XAxisVector, FVector::YAxisVector, ActorsReferencePosition), 9.f, 16, FColorList::Green, false, 0.f, SDPG_Foreground, 0.f, false);
 
-			DrawDebugLine(DebugWorld, AssetReferencePosition, AssetReferencePosition + AssetReferenceOrientation.RotateVector(FVector::XAxisVector) * 10.f, FColorList::Blue, false, 0.f, SDPG_Foreground, 0.f);
-			DrawDebugLine(DebugWorld, ActorsReferencePosition, ActorsReferencePosition + ActorsReferenceOrientation.RotateVector(FVector::XAxisVector) * 10.f, FColorList::Green, false, 0.f, SDPG_Foreground, 0.f);
+				DrawDebugLine(DebugWorld, AssetReferencePosition, AssetReferencePosition + AssetReferenceOrientation.RotateVector(FVector::XAxisVector) * 10.f, FColorList::Blue, false, 0.f, SDPG_Foreground, 0.f);
+				DrawDebugLine(DebugWorld, ActorsReferencePosition, ActorsReferencePosition + ActorsReferenceOrientation.RotateVector(FVector::XAxisVector) * 10.f, FColorList::Green, false, 0.f, SDPG_Foreground, 0.f);
+			}
 #endif // ENABLE_ANIM_DEBUG && WITH_EDITOR
 		}
 

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "WaterInfoTextureRendering.h"
 #include "UnrealClient.h"
@@ -526,7 +527,7 @@ bool FWaterInfoTextureDepthPassMeshProcessor::Process(
 	ShaderElementData.InitializeMeshMaterialData(ViewIfDynamicMeshCommand, PrimitiveSceneProxy, MeshBatch, StaticMeshId, true);
 
 	const bool bIsMasked = IsMaskedBlendMode(MaterialResource);
-	FMeshDrawCommandSortKey SortKey = CalculateDepthPassMeshStaticSortKey(bIsMasked, DepthPassShaders.VertexShader.GetShader(), DepthPassShaders.PixelShader.GetShader());
+	FMeshDrawCommandSortKey SortKey = CalculateDepthPassMeshStaticSortKey(bIsMasked, DepthPassShaders.VertexShader, DepthPassShaders.PixelShader);
 
 	BuildMeshDrawCommands(
 		MeshBatch,
@@ -729,22 +730,12 @@ static void AddWaterInfoTextureDraws(const FScene* Scene, const TArrayView<FWate
 							if (StaticMeshCommandInfoIndex >= 0)
 							{
 								const FCachedMeshDrawCommandInfo& CachedMeshDrawCommand = PrimitiveSceneInfo->StaticMeshCommandInfos[StaticMeshCommandInfoIndex];
-								const FCachedPassMeshDrawList& SceneDrawList = Scene->CachedDrawLists[Draws.MeshPass];
-
-								const FMeshDrawCommand* MeshDrawCommand = nullptr;
-								if (CachedMeshDrawCommand.StateBucketId >= 0)
-								{
-									MeshDrawCommand = &Scene->CachedMeshDrawCommandStateBuckets[Draws.MeshPass].GetByElementId(CachedMeshDrawCommand.StateBucketId).Key;
-								}
-								else
-								{
-									MeshDrawCommand = &SceneDrawList.MeshDrawCommands[CachedMeshDrawCommand.CommandIndex];
-								}
+								const FMeshDrawCommand& MeshDrawCommand = Scene->CachedMeshDrawCommandStateBuckets[Draws.MeshPass].GetByElementId(CachedMeshDrawCommand.StateBucketId).Key;
 
 								const uint32* InstanceRunArray = nullptr;
 								uint32 NumInstanceRuns = 0;
 
-								if (MeshDrawCommand->NumInstances > 1 && Draws.PrimitiveInstanceIndex >= 0)
+								if (MeshDrawCommand.NumInstances > 1 && Draws.PrimitiveInstanceIndex >= 0)
 								{
 									// Render only a single specified instance, by specifying an inclusive [x;x] range
 
@@ -759,7 +750,7 @@ static void AddWaterInfoTextureDraws(const FScene* Scene, const TArrayView<FWate
 								FVisibleMeshDrawCommand NewVisibleMeshDrawCommand;
 
 								NewVisibleMeshDrawCommand.Setup(
-									MeshDrawCommand,
+									&MeshDrawCommand,
 									IdInfo,
 									CachedMeshDrawCommand.StateBucketId,
 									CachedMeshDrawCommand.MeshFillMode,
@@ -873,7 +864,7 @@ void RenderWaterInfoTexture(
 			FRDGTextureDesc MergedTextureDesc = FRDGTextureDesc::Create2D(TextureSize, OutputTexture->Desc.Format, FClearValueBinding::Black, TexCreate_RenderTargetable | TexCreate_ShaderResource);
 			FRDGTexture* MergedTexture = GraphBuilder.CreateTexture(MergedTextureDesc, TEXT("WaterInfo.MergedTexture"));
 
-			FGlobalShaderMap* ShaderMap = GetGlobalShaderMap(WaterView.GetFeatureLevel());
+			FGlobalShaderMap* ShaderMap = GetGlobalShaderMap(WaterView.GetShaderPlatform());
 
 			TStaticArray<FWaterInfoTextureDraws, static_cast<int32>(EWaterInfoTextureMeshPass::Num)> PassDraws;
 			PassDraws[static_cast<int32>(EWaterInfoTextureMeshPass::TerrainDepth)] =			FWaterInfoTextureDraws(EMeshPass::WaterInfoTextureDepthPass, &RenderingParams.TerrainComponentIds, 0);
@@ -885,21 +876,17 @@ void RenderWaterInfoTexture(
 			// Build rendering commands or prepare primitive ID buffer for the mesh draw commands
 			for (int32 PassIdx = 0; PassIdx < 3; ++PassIdx)
 			{
-				if (Scene->GPUScene.IsEnabled())
-				{
-					int32 MaxInstances = 0;
-					int32 VisibleMeshDrawCommandsNum = 0;
-					int32 NewPassVisibleMeshDrawCommandsNum = 0;
+				int32 MaxInstances = 0;
+				int32 VisibleMeshDrawCommandsNum = 0;
+				int32 NewPassVisibleMeshDrawCommandsNum = 0;
 
-					PassDraws[PassIdx].InstanceCullingContext = GraphBuilder.AllocObject<FInstanceCullingContext>(TEXT("WaterInfoTexture"), WaterView.GetShaderPlatform(), nullptr, TArrayView<const int32>(&WaterView.SceneRendererPrimaryViewId, 1), nullptr);
+				PassDraws[PassIdx].InstanceCullingContext = GraphBuilder.AllocObject<FInstanceCullingContext>(TEXT("WaterInfoTexture"), WaterView.GetShaderPlatform(), nullptr, TArrayView<const int32>(&WaterView.SceneRendererPrimaryViewId, 1), nullptr);
 
-					PassDraws[PassIdx].InstanceCullingContext->SetupDrawCommands(PassDraws[PassIdx].VisibleMeshCommands, false, Scene, MaxInstances, VisibleMeshDrawCommandsNum, NewPassVisibleMeshDrawCommandsNum);
-					// Not supposed to do any compaction here.
-					ensure(VisibleMeshDrawCommandsNum == PassDraws[PassIdx].VisibleMeshCommands.Num());
+				PassDraws[PassIdx].InstanceCullingContext->SetupDrawCommands(PassDraws[PassIdx].VisibleMeshCommands, false, Scene, MaxInstances, VisibleMeshDrawCommandsNum, NewPassVisibleMeshDrawCommandsNum);
+				// Not supposed to do any compaction here.
+				ensure(VisibleMeshDrawCommandsNum == PassDraws[PassIdx].VisibleMeshCommands.Num());
 
-					PassDraws[PassIdx].InstanceCullingContext->BuildRenderingCommands(GraphBuilder, Scene->GPUScene, WaterView.DynamicPrimitiveCollector.GetInstanceSceneDataOffset(), WaterView.DynamicPrimitiveCollector.NumInstances(), PassDraws[PassIdx].InstanceCullingResult);
-				}
-
+				PassDraws[PassIdx].InstanceCullingContext->BuildRenderingCommands(GraphBuilder, Scene->GPUScene, WaterView.DynamicPrimitiveCollector.GetInstanceSceneDataOffset(), WaterView.DynamicPrimitiveCollector.NumInstances(), PassDraws[PassIdx].InstanceCullingResult);
 				PassDraws[PassIdx].InstanceCullingResult.Parameters.Scene = SceneRenderer.GetSceneUniforms().GetBuffer(GraphBuilder);
 			}
 
@@ -928,15 +915,7 @@ void RenderWaterInfoTexture(
 
 							RHICmdList.SetViewport(Viewport.Min.X, Viewport.Min.Y, 0.0f, Viewport.Max.X, Viewport.Max.Y, 1.0f);
 							FGraphicsMinimalPipelineStateSet PipelineStateSet;
-							if (Scene->GPUScene.IsEnabled())
-							{
-								InstanceCullingContext->SubmitDrawCommands(MeshDrawCmds, PipelineStateSet, GetMeshDrawCommandOverrideArgs(PassParameters->InstanceCullingDrawParams), 0, MeshDrawCmds.Num(), 1, RHICmdList);
-							}
-							else
-							{
-								FMeshDrawCommandSceneArgs SceneArgs;
-								SubmitMeshDrawCommandsRange(MeshDrawCmds, PipelineStateSet, SceneArgs, FInstanceCullingContext::GetInstanceIdBufferStride(Scene->GetShaderPlatform()), false, 0, MeshDrawCmds.Num(), 1, RHICmdList);
-							}
+							InstanceCullingContext->SubmitDrawCommands(MeshDrawCmds, PipelineStateSet, GetMeshDrawCommandOverrideArgs(PassParameters->InstanceCullingDrawParams), 0, MeshDrawCmds.Num(), 1, RHICmdList);
 						});
 				}
 				else if (PassType == EWaterInfoTextureMeshPass::WaterBody)
@@ -958,15 +937,7 @@ void RenderWaterInfoTexture(
 
 							RHICmdList.SetViewport(Viewport.Min.X, Viewport.Min.Y, 0.0f, Viewport.Max.X, Viewport.Max.Y, 1.0f);
 							FGraphicsMinimalPipelineStateSet PipelineStateSet;
-							if (Scene->GPUScene.IsEnabled())
-							{
-								InstanceCullingContext->SubmitDrawCommands(MeshDrawCmds, PipelineStateSet, GetMeshDrawCommandOverrideArgs(PassParameters->InstanceCullingDrawParams), 0, MeshDrawCmds.Num(), 1, RHICmdList);
-							}
-							else
-							{
-								FMeshDrawCommandSceneArgs SceneArgs;
-								SubmitMeshDrawCommandsRange(MeshDrawCmds, PipelineStateSet, SceneArgs, FInstanceCullingContext::GetInstanceIdBufferStride(Scene->GetShaderPlatform()), false, 0, MeshDrawCmds.Num(), 1, RHICmdList);
-							}
+							InstanceCullingContext->SubmitDrawCommands(MeshDrawCmds, PipelineStateSet, GetMeshDrawCommandOverrideArgs(PassParameters->InstanceCullingDrawParams), 0, MeshDrawCmds.Num(), 1, RHICmdList);
 						});
 				}
 				

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 #include "Chaos/Collision/PBDCollisionContainerSolverSimd.h"
 
 #include "Chaos/Collision/CollisionApplyType.h"
@@ -586,10 +587,22 @@ namespace Chaos
 				return;
 			}
 
+			// This solver works on SIMD rows (SimdData.SimdSolvers, up to 4 constraints per row), not on constraints. The
+			// un-ranged overload passes the rows [0, SimdSolvers.Num()), but FPBDConstraintGroupSolver::DispatchApplyConstraints
+			// (parallel solve) passes the constraints [0, GetNumConstraints()), which is more than the number of rows as soon as
+			// more than one lane is used. Partitioning is not supported (SupportsPartitioning() is false), so, as in GatherInput
+			// and ScatterOutput, the range that starts at 0 solves every row and any other range does nothing. A solver with no
+			// rows (a group with joints but no awake collisions) has nothing to do.
+			const int32 NumRows = SimdData.SimdSolvers.Num();
+			if ((BeginIndex != 0) || (NumRows == 0))
+			{
+				return;
+			}
+
 			const FPBDCollisionSolverSettings& SolverSettings = ConstraintContainer.GetSolverSettings();
 			const FSolverReal Dt = FSolverReal(InDt);
 
-			UpdatePositionShockPropagation(It, NumIts, BeginIndex, EndIndex, SolverSettings);
+			UpdatePositionShockPropagation(It, NumIts, 0, NumRows, SolverSettings);
 
 			// We run collision detection here under two conditions (normally it is run after Integration and before the constraint solver phase):
 			// 1) When deferring collision detection until the solver phase for better joint-collision behaviour (RBAN). In this case, we only do this on the first iteration.
@@ -597,7 +610,7 @@ namespace Chaos
 			const bool bRunDeferredCollisionDetection = (It == 0) && ConstraintContainer.GetDetectorSettings().bDeferNarrowPhase;
 			if (bRunDeferredCollisionDetection || bPerIterationCollisionDetection)
 			{
-				UpdateCollisions(Dt, BeginIndex, EndIndex);
+				UpdateCollisions(Dt, 0, NumRows);
 			}
 
 			// Only apply friction for the last few (tunable) iterations
@@ -605,22 +618,30 @@ namespace Chaos
 			const bool bApplyStaticFriction = (It >= (NumIts - SolverSettings.NumPositionFrictionIterations));
 			const FSolverReal MaxPushOut = (SolverSettings.MaxPushOutVelocity > 0) ? (FSolverReal(SolverSettings.MaxPushOutVelocity) * Dt) / FSolverReal(NumIts) : FSolverReal(0);
 
+			// Each row addresses the shared manifold point buffer with an absolute index (ManifoldPointBeginIndex, set in
+			// CreateSolvers) and owns up to MaxManifoldPoints entries, so the solvers need the whole buffer, as GatherInput,
+			// ScatterOutput and ApplyShockPropagation already pass it. A view with one element per row is too short as soon as
+			// any constraint has more than one manifold point (a box resting on a box has four).
+			const TArrayView<TPBDCollisionSolverSimd<4>> Solvers = MakeArrayView(SimdData.SimdSolvers);
+			const TArrayView<TPBDCollisionSolverManifoldPointsSimd<4>> ManifoldPoints = MakeArrayView(SimdData.SimdManifoldPoints);
+			const TArrayView<TSolverBodyPtrPairSimd<4>> SolverBodies = MakeArrayView(SimdData.SimdSolverBodies);
+
 			// Apply the position correction
 			if (bApplyStaticFriction)
 			{
 				Private::FPBDCollisionSolverHelperSimd::SolvePositionWithFriction(
-					MakeArrayView(&SimdData.SimdSolvers[BeginIndex], EndIndex - BeginIndex),
-					MakeArrayView(&SimdData.SimdManifoldPoints[BeginIndex], EndIndex - BeginIndex),
-					MakeArrayView(&SimdData.SimdSolverBodies[BeginIndex], EndIndex - BeginIndex),
+					Solvers,
+					ManifoldPoints,
+					SolverBodies,
 					Dt,
 					MaxPushOut);
 			}
 			else
 			{
 				Private::FPBDCollisionSolverHelperSimd::SolvePositionNoFriction(
-					MakeArrayView(&SimdData.SimdSolvers[BeginIndex], EndIndex - BeginIndex),
-					MakeArrayView(&SimdData.SimdManifoldPoints[BeginIndex], EndIndex - BeginIndex),
-					MakeArrayView(&SimdData.SimdSolverBodies[BeginIndex], EndIndex - BeginIndex),
+					Solvers,
+					ManifoldPoints,
+					SolverBodies,
 					Dt,
 					MaxPushOut);
 			}
@@ -639,27 +660,38 @@ namespace Chaos
 				return;
 			}
 
+			// SIMD rows, not constraint indices, and the whole manifold point buffer: see ApplyPositionConstraints
+			const int32 NumRows = SimdData.SimdSolvers.Num();
+			if ((BeginIndex != 0) || (NumRows == 0))
+			{
+				return;
+			}
+
 			const FPBDCollisionSolverSettings& SolverSettings = ConstraintContainer.GetSolverSettings();
 
-			UpdateVelocityShockPropagation(It, NumIts, BeginIndex, EndIndex, SolverSettings);
+			UpdateVelocityShockPropagation(It, NumIts, 0, NumRows, SolverSettings);
 
 			const FSolverReal Dt = FSolverReal(InDt);
 			const bool bApplyDynamicFriction = (It >= NumIts - SolverSettings.NumVelocityFrictionIterations);
 
+			const TArrayView<TPBDCollisionSolverSimd<4>> Solvers = MakeArrayView(SimdData.SimdSolvers);
+			const TArrayView<TPBDCollisionSolverManifoldPointsSimd<4>> ManifoldPoints = MakeArrayView(SimdData.SimdManifoldPoints);
+			const TArrayView<TSolverBodyPtrPairSimd<4>> SolverBodies = MakeArrayView(SimdData.SimdSolverBodies);
+
 			if (bApplyDynamicFriction)
 			{
 				Private::FPBDCollisionSolverHelperSimd::SolveVelocityWithFriction(
-					MakeArrayView(&SimdData.SimdSolvers[BeginIndex], EndIndex - BeginIndex),
-					MakeArrayView(&SimdData.SimdManifoldPoints[BeginIndex], EndIndex - BeginIndex),
-					MakeArrayView(&SimdData.SimdSolverBodies[BeginIndex], EndIndex - BeginIndex),
+					Solvers,
+					ManifoldPoints,
+					SolverBodies,
 					Dt);
 			}
 			else
 			{
 				Private::FPBDCollisionSolverHelperSimd::SolveVelocityNoFriction(
-					MakeArrayView(&SimdData.SimdSolvers[BeginIndex], EndIndex - BeginIndex),
-					MakeArrayView(&SimdData.SimdManifoldPoints[BeginIndex], EndIndex - BeginIndex),
-					MakeArrayView(&SimdData.SimdSolverBodies[BeginIndex], EndIndex - BeginIndex),
+					Solvers,
+					ManifoldPoints,
+					SolverBodies,
 					Dt);
 			}
 		}

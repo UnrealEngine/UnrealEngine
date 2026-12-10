@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 	MaterialGraphNode.cpp
@@ -56,6 +57,7 @@
 #include "Subsystems/AssetEditorSubsystem.h"
 #include "MaterialEditor/MaterialNodes/SGraphNodeMaterialBase.h"
 #include "SourceCodeNavigation.h"
+#include "EdGraph/EdGraphPin.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MaterialGraphNode)
 
@@ -71,6 +73,7 @@ UMaterialGraphNode::UMaterialGraphNode(const FObjectInitializer& ObjectInitializ
 	, bPreviewNeedsUpdate(false)
 	, bIsErrorExpression(false)
 	, bIsPreviewExpression(false)
+	, PreviewOutputIndex(0)
 {
 }
 
@@ -83,6 +86,23 @@ void UMaterialGraphNode::PostCopyNode()
 FMaterialRenderProxy* UMaterialGraphNode::GetExpressionPreview()
 {
 	return MaterialExpression ? FMaterialEditorUtilities::GetExpressionPreview(GetGraph(), MaterialExpression) : nullptr;
+}
+
+int32 UMaterialGraphNode::GetPreviewSourceIndex() const
+{
+	int32 NonExecOutputCount = 0;
+	for (const UEdGraphPin* Pin : Pins)
+	{
+		if (Pin && Pin->Direction == EGPD_Output && Pin->PinType.PinCategory != UMaterialGraphSchema::PC_Exec)
+		{
+			if (NonExecOutputCount == PreviewOutputIndex)
+			{
+				return Pin->SourceIndex;
+			}
+			++NonExecOutputCount;
+		}
+	}
+	return 0;
 }
 
 void UMaterialGraphNode::RecreateAndLinkNode()
@@ -227,6 +247,30 @@ FText UMaterialGraphNode::GetNodeTitle(ENodeTitleType::Type TitleType) const
 			NodeTitle.AppendLine(LOCTEXT("PreviewExpression", "Previewing"));
 		}
 
+		// When previewing a non-default output, show which one in the title
+		if (PreviewOutputIndex > 0)
+		{
+			int32 NonExecOutputCount = 0;
+			UEdGraphPin* PreviewPin = nullptr;
+			for (UEdGraphPin* Pin : Pins)
+			{
+				if (Pin && Pin->Direction == EGPD_Output && Pin->PinType.PinCategory != UMaterialGraphSchema::PC_Exec)
+				{
+					if (NonExecOutputCount == PreviewOutputIndex)
+					{
+						PreviewPin = Pin;
+					}
+					++NonExecOutputCount;
+				}
+			}
+
+			if (PreviewPin)
+			{
+				const FText PinLabel = PreviewPin->PinName.IsNone() ? FText::AsNumber(PreviewOutputIndex) : FText::FromName(PreviewPin->PinName);
+				NodeTitle.AppendLine(FText::Format(LOCTEXT("PreviewOutputTitle", "Output: {0}"), PinLabel));
+			}
+		}
+
 		return NodeTitle.ToText();
 	}
 }
@@ -304,6 +348,12 @@ FLinearColor UMaterialGraphNode::GetNodeTitleColor() const
 		
 		return FLinearColor::Black;
 	}
+	else if (MaterialExpression->IsA<UMaterialExpressionSubstrateBSDF>() 
+		|| MaterialExpression->IsA<UMaterialExpressionSubstrateUtilityBase>())
+	{
+		// Substrate expressions tested before Parameters below, because we still want the substrate Toon BSDF node to retain its look even if its ToonProfile is a named parameter.
+		return FColor(181, 29, 230);
+	}
 	else if (UMaterial::IsParameter(MaterialExpression))
 	{
 		if (Material->HasDuplicateParameters(MaterialExpression))
@@ -325,11 +375,6 @@ FLinearColor UMaterialGraphNode::GetNodeTitleColor() const
 		{
 			return FColor( 0, 128, 128 );
 		}
-	}
-	else if (MaterialExpression->IsA<UMaterialExpressionSubstrateBSDF>() 
-		|| MaterialExpression->IsA<UMaterialExpressionSubstrateUtilityBase>())
-	{
-		return FColor(181, 29, 230);
 	}
 
 	// Assume that most material expressions act like pure functions and don't affect anything else
@@ -380,21 +425,7 @@ void UMaterialGraphNode::GetNodeContextMenuActions(UToolMenu* Menu, UGraphNodeCo
 		{
 			if (MaterialExpression->IsA(UMaterialExpressionTextureBase::StaticClass()) || MaterialExpression->IsA(UMaterialExpressionSparseVolumeTextureBase::StaticClass()))
 			{
-				{
-					NodeSection.AddMenuEntry(FMaterialEditorCommands::Get().UseCurrentTexture);
-				}
-
-				// Add a 'Convert To Texture' option for convertible types
-				{
-					if ( (MaterialExpression->IsA(UMaterialExpressionTextureSample::StaticClass()) || MaterialExpression->IsA(UMaterialExpressionSparseVolumeTextureSample::StaticClass())) && !MaterialExpression->HasAParameterName())
-					{
-						NodeSection.AddMenuEntry(FMaterialEditorCommands::Get().ConvertToTextureObjects);
-					}
-					else if ( MaterialExpression->IsA(UMaterialExpressionTextureObject::StaticClass()) || MaterialExpression->IsA(UMaterialExpressionSparseVolumeTextureObject::StaticClass()) )
-					{
-						NodeSection.AddMenuEntry(FMaterialEditorCommands::Get().ConvertToTextureSamples);
-					}
-				}
+				NodeSection.AddMenuEntry(FMaterialEditorCommands::Get().UseCurrentTexture);
 			}
 
 			// Add a 'Convert to Local Variables' option to reroute nodes
@@ -418,36 +449,53 @@ void UMaterialGraphNode::GetNodeContextMenuActions(UToolMenu* Menu, UGraphNodeCo
 				NodeSection.AddMenuEntry(FMaterialEditorCommands::Get().ConvertNamedRerouteToReroute);
 			}
 
-			// Add a 'Convert To Parameter' option for convertible types
-			if (MaterialExpression->IsA(UMaterialExpressionConstant::StaticClass())
-				|| MaterialExpression->IsA(UMaterialExpressionConstant2Vector::StaticClass())
-				|| MaterialExpression->IsA(UMaterialExpressionConstant3Vector::StaticClass())
-				|| MaterialExpression->IsA(UMaterialExpressionConstant4Vector::StaticClass())
-				|| (MaterialExpression->IsA(UMaterialExpressionTextureSample::StaticClass()) && !MaterialExpression->HasAParameterName())
-				|| (MaterialExpression->IsA(UMaterialExpressionRuntimeVirtualTextureSample::StaticClass()) && !MaterialExpression->HasAParameterName())
-				|| (MaterialExpression->IsA(UMaterialExpressionSparseVolumeTextureSample::StaticClass()) && !MaterialExpression->HasAParameterName())
-				|| MaterialExpression->IsA(UMaterialExpressionTextureObject::StaticClass())
-				|| MaterialExpression->IsA(UMaterialExpressionSparseVolumeTextureObject::StaticClass())
-				|| MaterialExpression->IsA(UMaterialExpressionComponentMask::StaticClass()))
+			// Find all the available options for selected nodes
+			TSet<UObject*> ConvertSelection = FMaterialEditorUtilities::GetSelectedNodes(MaterialGraph);
+			if (ConvertSelection.IsEmpty())
 			{
-				{
-					NodeSection.AddMenuEntry(FMaterialEditorCommands::Get().ConvertObjects);
-				}
+				ConvertSelection.Add(const_cast<UMaterialGraphNode*>(this));
 			}
 
-			// Constants cannot be converted back to a CurveAtlasRowParameter
-			const bool bIsAStandardScalarParam = MaterialExpression->IsA(UMaterialExpressionScalarParameter::StaticClass())
-											     && !MaterialExpression->IsA(UMaterialExpressionCurveAtlasRowParameter::StaticClass());
-
-			// Add a 'Convert To Constant' option for convertible types
-			if (bIsAStandardScalarParam
-				|| MaterialExpression->IsA(UMaterialExpressionVectorParameter::StaticClass())
-				|| MaterialExpression->IsA(UMaterialExpressionTextureObjectParameter::StaticClass())
-				|| MaterialExpression->IsA(UMaterialExpressionSparseVolumeTextureObjectParameter::StaticClass()))
+			bool bAnyToParameter = false;
+			bool bAnyToConstant = false;
+			bool bAnyToFunctionInput = false;
+			bool bAnyToTextureObject = false;
+			bool bAnyToTextureSample = false;
+			for (UObject* SelObj : ConvertSelection)
 			{
+				const UMaterialGraphNode* SelGraphNode = Cast<UMaterialGraphNode>(SelObj);
+				if (!SelGraphNode)
 				{
-					NodeSection.AddMenuEntry(FMaterialEditorCommands::Get().ConvertToConstant);
+					continue;
 				}
+				const UMaterialExpression* Expr = SelGraphNode->MaterialExpression;
+				bAnyToParameter     |= FMaterialEditorUtilities::CanConvertExpression(Expr, EMaterialEditorConvertTarget::ToParameter);
+				bAnyToConstant      |= FMaterialEditorUtilities::CanConvertExpression(Expr, EMaterialEditorConvertTarget::ToConstant);
+				bAnyToFunctionInput |= FMaterialEditorUtilities::CanConvertExpression(Expr, EMaterialEditorConvertTarget::ToFunctionInput);
+				bAnyToTextureObject |= FMaterialEditorUtilities::CanConvertExpression(Expr, EMaterialEditorConvertTarget::ToTextureObject);
+				bAnyToTextureSample |= FMaterialEditorUtilities::CanConvertExpression(Expr, EMaterialEditorConvertTarget::ToTextureSample);
+			}
+
+			if (bAnyToParameter)
+			{
+				NodeSection.AddMenuEntry(FMaterialEditorCommands::Get().ConvertObjects);
+			}
+			if (bAnyToConstant)
+			{
+				NodeSection.AddMenuEntry(FMaterialEditorCommands::Get().ConvertToConstant);
+			}
+			// 'Convert to Function Input' is only meaningful when editing a material function.
+			if (bAnyToFunctionInput && MaterialGraph->MaterialFunction)
+			{
+				NodeSection.AddMenuEntry(FMaterialEditorCommands::Get().ConvertToFunctionInput);
+			}
+			if (bAnyToTextureObject)
+			{
+				NodeSection.AddMenuEntry(FMaterialEditorCommands::Get().ConvertToTextureObjects);
+			}
+			if (bAnyToTextureSample)
+			{
+				NodeSection.AddMenuEntry(FMaterialEditorCommands::Get().ConvertToTextureSamples);
 			}
 
 			// Add 'Promote to Double' option for float types
@@ -487,6 +535,80 @@ void UMaterialGraphNode::GetNodeContextMenuActions(UToolMenu* Menu, UGraphNodeCo
 				else
 				{
 					NodeSection.AddMenuEntry(FMaterialEditorCommands::Get().EnableRealtimePreviewNode);
+				}
+
+				// Add 'Preview Output' submenu when node has multiple non-exec outputs
+				{
+					int32 NonExecOutputCount = 0;
+					for (const UEdGraphPin* Pin : Pins)
+					{
+						if (Pin && Pin->Direction == EGPD_Output && Pin->PinType.PinCategory != UMaterialGraphSchema::PC_Exec)
+						{
+							++NonExecOutputCount;
+						}
+					}
+
+					if (NonExecOutputCount > 1)
+					{
+						TWeakObjectPtr<UMaterialGraphNode> WeakNode(const_cast<UMaterialGraphNode*>(this));
+						NodeSection.AddSubMenu(
+							"PreviewOutput",
+							LOCTEXT("PreviewOutputSubMenu", "Preview Output"),
+							LOCTEXT("PreviewOutputSubMenuTooltip", "Select which output to display in the node preview"),
+							FNewToolMenuDelegate::CreateLambda([WeakNode](UToolMenu* SubMenu)
+							{
+								if (!WeakNode.IsValid())
+								{
+									return;
+								}
+								UMaterialGraphNode* Node = WeakNode.Get();
+								FToolMenuSection& OutputSection = SubMenu->AddSection("PreviewOutputSection", LOCTEXT("PreviewOutputSectionLabel", "Output"));
+
+								int32 OutputPinIndex = 0;
+								for (UEdGraphPin* Pin : Node->Pins)
+								{
+									if (!Pin || Pin->Direction != EGPD_Output || Pin->PinType.PinCategory == UMaterialGraphSchema::PC_Exec)
+									{
+										continue;
+									}
+
+									const int32 CapturedIndex = OutputPinIndex;
+									const FText PinLabel = Pin->PinName.IsNone() ? FText::AsNumber(CapturedIndex) : FText::FromName(Pin->PinName);
+
+									OutputSection.AddMenuEntry(
+										FName(*FString::Printf(TEXT("PreviewOutput_%d"), CapturedIndex)),
+										PinLabel,
+										FText::GetEmpty(),
+										FSlateIcon(),
+										FUIAction(
+											FExecuteAction::CreateLambda([WeakNode, CapturedIndex]()
+											{
+												if (WeakNode.IsValid())
+												{
+													WeakNode->PreviewOutputIndex = CapturedIndex;
+													if (WeakNode->MaterialExpression)
+													{
+														WeakNode->MaterialExpression->bNeedToUpdatePreview = true;
+													}
+													WeakNode->InvalidatePreviewMaterialDelegate.ExecuteIfBound();
+													GetDefault<UMaterialGraphSchema>()->ForceVisualizationCacheClear();
+													if (WeakNode->bIsPreviewExpression)
+													{
+														FMaterialEditorUtilities::UpdateMaterialAfterGraphChange(WeakNode->GetGraph());
+													}
+												}
+											}),
+											FCanExecuteAction(),
+											FIsActionChecked::CreateLambda([WeakNode, CapturedIndex]() { return WeakNode.IsValid() && WeakNode->PreviewOutputIndex == CapturedIndex; })
+										),
+										EUserInterfaceActionType::RadioButton
+									);
+
+									++OutputPinIndex;
+								}
+							})
+						);
+					}
 				}
 			}
 		}

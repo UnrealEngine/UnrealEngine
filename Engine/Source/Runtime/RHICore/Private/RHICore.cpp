@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "RHICore.h"
 #include "DataDrivenShaderPlatformInfo.h"
@@ -77,13 +78,9 @@ bool AreRayTracingShadersEnabled()
 			FString ModeString;
 			GConfig->GetString(FPlatformProperties::GetRuntimeSettingsClassName(), TEXT("RayTracingMode"), ModeString, GEngineIni);
 
-			if (ModeString.Equals(TEXT("Inline"), ESearchCase::IgnoreCase))
+			if (ModeString.Equals(TEXT("Inline"), ESearchCase::IgnoreCase) || ModeString.Equals(TEXT("Disabled"), ESearchCase::IgnoreCase))
 			{
 				bEnableRayTracingShaders = false;
-			}
-			else if (ModeString.Equals(TEXT("Full"), ESearchCase::IgnoreCase))
-			{
-				bEnableRayTracingShaders = true;
 			}
 		}
 

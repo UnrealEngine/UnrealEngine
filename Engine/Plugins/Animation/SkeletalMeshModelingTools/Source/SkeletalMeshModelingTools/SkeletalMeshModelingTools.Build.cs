@@ -1,4 +1,5 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 using UnrealBuildTool;
 
@@ -9,6 +10,7 @@ public class SkeletalMeshModelingTools : ModuleRules
 		PrivateDependencyModuleNames.AddRange(
 			new string[]
 			{
+				"AssetTools",
 				"CommonMenuExtensions",
 				"ContentBrowser",
 				"Core",
@@ -16,6 +18,7 @@ public class SkeletalMeshModelingTools : ModuleRules
 				"DetailCustomizations",
 				"EditorFramework",
 				"EditorInteractiveToolsFramework",
+				"EditorSubsystem",
 				"Engine",
 				"InputCore",
 				"InteractiveToolsFramework",
@@ -28,6 +31,7 @@ public class SkeletalMeshModelingTools : ModuleRules
 				"Slate",
 				"SlateCore",
 				"ToolMenus",
+				"ToolsetCore",
 				"ToolWidgets",
 				"UnrealEd",
 				"StatusBar",
@@ -51,6 +55,7 @@ public class SkeletalMeshModelingTools : ModuleRules
 				"DynamicMesh", 
 				"MeshModelingToolsEditorOnlyExp",
 				"MeshModelingToolsExp",
+				"ModelingEditorUI",
 				"GeometryScriptingEditor",
 				"Projects"
 			}

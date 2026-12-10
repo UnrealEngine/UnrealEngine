@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 
 #pragma once
@@ -6,6 +7,8 @@
 #include "CoreMinimal.h"
 #include "Rendering/NaniteResources.h"
 #include "NaniteSceneProxy.h"
+#include "CurveSkinningSceneExtensionProxy.h"
+#include "CurveSkinning/CurveSkinningSceneExtensionInterface.h"
 
 #define UE_API HAIRSTRANDSCORE_API
 
@@ -42,9 +45,16 @@ public:
 	Nanite::FResources* GetResources();
 	const Nanite::FMaterialAudit* GetMaterialAudit() const;
 
+	// Curve skinning data
+	const FCurveSkinningData* GetGuideData() const
+	{
+		return GuideData.IsValid() ? &GuideData : nullptr;
+	}
+
 private:
 	TPimplPtr<Nanite::FResources> NaniteResourcesPtr;
 	TUniquePtr<Nanite::FMaterialAudit> NaniteMaterials;
+	FCurveSkinningData GuideData;
 
 	#if WITH_EDITORONLY_DATA
 	/** The derived data key associated with this render data. */
@@ -111,6 +121,8 @@ protected:
 
 	uint32 NaniteResourceID = INDEX_NONE;
 	uint32 NaniteHierarchyOffset = INDEX_NONE;
+
+	FCurveSkinningHandle CurveSkinningHandle;
 };
 
 } // namespace Nanite

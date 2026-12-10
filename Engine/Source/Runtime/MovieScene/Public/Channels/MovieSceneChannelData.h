@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -18,6 +19,7 @@
 #include "UObject/ObjectMacros.h"
 #include "IMovieSceneRetimingInterface.h"
 #include "Algo/RemoveIf.h"
+#include "Algo/Sort.h"
 
 #include "MovieSceneChannelData.generated.h"
 
@@ -29,6 +31,17 @@ namespace UE::MovieScene
 	template<typename ValueType>
 	void OnRemapChannelKeyTime(const FMovieSceneChannel* Channel, const IRetimingInterface& Retimer, FFrameNumber PreviousTime, FFrameNumber CurrentTime, ValueType& InOutValue)
 	{}
+
+	/**
+	 * Whether a key handle was allocated after First and before Last, where First was allocated before Last.
+	 * Handles come from a global counter that may wrap around while cooking, so Last can compare below First.
+	 */
+	inline bool IsKeyHandleAllocatedBetween(FKeyHandle Handle, FKeyHandle First, FKeyHandle Last)
+	{
+		return First < Last
+			? (First < Handle && Handle < Last)
+			: (First < Handle || Handle < Last);
+	}
 }
 
 /** A map of key handles that is copyable, but does not copy data on copy */
@@ -454,24 +467,60 @@ struct TMovieSceneChannelData : FMovieSceneChannelData
 				Indices.Add(Index);
 			}
 
+			// Break ties on the old index so that keys remapped onto the same time keep their previous order.
+			// Algo::StableSort would give the same order, but its in-place merge can do quadratic moves on large channels.
 			Algo::Sort(Indices, [this](int32 A, int32 B){
-				return (*Times)[A] < (*Times)[B];
+				const FFrameNumber TimeA = (*Times)[A];
+				const FFrameNumber TimeB = (*Times)[B];
+				return TimeA < TimeB || (TimeA == TimeB && A < B);
 			});
 
-			for (int32 Index = 0; Index < Num; ++Index)
+			// Indices[NewIndex] is now the old index of the key that belongs at NewIndex
+			if (KeyHandles)
 			{
-				KeyHandles->MoveHandle(Index, Indices[Index]);
+				// Handles are allocated on demand, so the table can have gaps that a per-index move would not shift.
+				// The table has no lookup that leaves a gap empty, so any handle allocated between these two markers was only made to read its slot and is dropped to keep the gap.
+				const FKeyHandle FirstTemporaryHandle;
+				TArray<FKeyHandle, TInlineAllocator<128>> OldHandles;
+				OldHandles.Reserve(Num);
+				for (int32 Index = 0; Index < Num; ++Index)
+				{
+					OldHandles.Add(KeyHandles->FindOrAddKeyHandle(Index));
+				}
+				const FKeyHandle LastTemporaryHandle;
+
+				// Reset would keep the storage that the temporary handles grew to the key count, so replace the table to free it
+				*KeyHandles = FKeyHandleLookupTable();
+				for (int32 NewIndex = 0; NewIndex < Num; ++NewIndex)
+				{
+					const FKeyHandle OldHandle = OldHandles[Indices[NewIndex]];
+					if (!UE::MovieScene::IsKeyHandleAllocatedBetween(OldHandle, FirstTemporaryHandle, LastTemporaryHandle))
+					{
+						// ReplaceHandle ignores an empty slot and the table cannot insert a given handle, so fill the slot with a placeholder first.
+						// NewIndex only grows, so AllocateHandle never relocates the handles already placed.
+						KeyHandles->AllocateHandle(NewIndex);
+						KeyHandles->ReplaceHandle(NewIndex, OldHandle);
+					}
+				}
+			}
+
+			// The swap loop sends the key at Index to DestIndices[Index], so it needs the inverse of Indices
+			TArray<int32, TInlineAllocator<128>> DestIndices;
+			DestIndices.SetNumUninitialized(Num);
+			for (int32 NewIndex = 0; NewIndex < Num; ++NewIndex)
+			{
+				DestIndices[Indices[NewIndex]] = NewIndex;
 			}
 
 			// Move all the keys by repeatedly swapping until we get the correct index
 			for (int32 Index = 0; Index < Num; ++Index)
 			{
-				while (Indices[Index] != Index)
+				while (DestIndices[Index] != Index)
 				{
-					const int32 DestIndex = Indices[Index];
+					const int32 DestIndex = DestIndices[Index];
 					Swap((*Times)[Index], (*Times)[DestIndex]);
 					Swap((*Values)[Index], (*Values)[DestIndex]);
-					Swap(Indices[Index], Indices[DestIndex]);
+					Swap(DestIndices[Index], DestIndices[DestIndex]);
 				}
 			}
 		}

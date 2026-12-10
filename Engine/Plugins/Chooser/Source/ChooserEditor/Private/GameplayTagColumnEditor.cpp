@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "GameplayTagColumnEditor.h"
 
@@ -7,6 +8,7 @@
 #include "SPropertyAccessChainWidget.h"
 #include "GameplayTagColumn.h"
 #include "ObjectChooserWidgetFactories.h"
+#include "ScopedTransaction.h"
 #include "SGameplayTagWidget.h"
 #include "SSimpleComboButton.h"
 #include "GraphEditorSettings.h"
@@ -69,12 +71,15 @@ TSharedRef<SWidget> CreateGameplayTagColumnWidget(UChooserTable* Chooser, FChoos
 				return FGameplayTagContainer::EmptyContainer;
 			}
 		})
-		.OnTagContainerChanged_Lambda([GameplayTagColumn, Row](const FGameplayTagContainer& UpdatedTags)
+		.OnTagContainerChanged_Lambda([Chooser, GameplayTagColumn, Row](const FGameplayTagContainer& UpdatedTags)
 		{
+			const FScopedTransaction Transaction(LOCTEXT("Edit Gameplay Tag", "Edit Gameplay Tag"));
+			Chooser->Modify(true);
 			if (GameplayTagColumn->RowValues.IsValidIndex(Row))
 			{
 				GameplayTagColumn->RowValues[Row] = UpdatedTags;
 			}
+			Chooser->PostEditChange();
 		}
 	);
 }
@@ -112,12 +117,15 @@ TSharedRef<SWidget> CreateOutputGameplayTagColumnWidget(UChooserTable* Chooser, 
 				return FGameplayTagContainer::EmptyContainer;
 			}
 		})
-		.OnTagContainerChanged_Lambda([OutputGameplayTagColumn, Row](const FGameplayTagContainer& UpdatedTags)
+		.OnTagContainerChanged_Lambda([Chooser, OutputGameplayTagColumn, Row](const FGameplayTagContainer& UpdatedTags)
 		{
+			const FScopedTransaction Transaction(LOCTEXT("Edit Output Gameplay Tag", "Edit Output Gameplay Tag"));
+			Chooser->Modify(true);
 			if (OutputGameplayTagColumn->RowValues.IsValidIndex(Row))
 			{
 				OutputGameplayTagColumn->RowValues[Row] = UpdatedTags;
 			}
+			Chooser->PostEditChange();
 		}
 	);
 }

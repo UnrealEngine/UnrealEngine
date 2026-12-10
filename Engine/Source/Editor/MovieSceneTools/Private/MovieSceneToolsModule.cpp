@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "MovieSceneToolsModule.h"
 
@@ -45,8 +46,6 @@
 #include "TrackEditors/SubTrackEditor.h"
 #include "TrackEditors/AudioTrackEditor.h"
 #include "TrackEditors/SkeletalAnimationTrackEditor.h"
-#include "TrackEditors/ParticleTrackEditor.h"
-#include "TrackEditors/ParticleParameterTrackEditor.h"
 #include "TrackEditors/AttachTrackEditor.h"
 #include "TrackEditors/EventTrackEditor.h"
 #include "TrackEditors/PathTrackEditor.h"
@@ -189,7 +188,11 @@ void FSkeletalAnimationRootMotionOffsetProvider::UpdateRootMotionOffset(UMovieSc
 	}
 }
 
-TAutoConsoleVariable<bool> CVarDuplicateLinkedAnimSequence(TEXT("Sequencer.DuplicateLinkedAnimSequence"), false, TEXT("When true when we duplicate a level sequence that has a linked anim sequence it will duplicate and link the anim sequencel, if false we leave any link alone."));
+static TAutoConsoleVariable<bool> CVarDuplicateLinkedAnimSequence(TEXT("Sequencer.DuplicateLinkedAnimSequence")
+	, /*DefaultValue=*/false
+	, TEXT("When true, duplicating a level sequence that has linked anim sequences also duplicates those "
+		"anim sequences and links the copies. When false (default), the duplicated level sequence's links are "
+		"removed, so the duplicate can never re-export the original's anim sequences."));
 
 
 void FMovieSceneToolsModule::StartupModule()
@@ -234,8 +237,6 @@ void FMovieSceneToolsModule::StartupModule()
 		AttachTrackCreateEditorHandle = SequencerModule.RegisterTrackEditor( FOnCreateTrackEditor::CreateStatic( &F3DAttachTrackEditor::CreateTrackEditor ) );
 		AudioTrackCreateEditorHandle = SequencerModule.RegisterTrackEditor( FOnCreateTrackEditor::CreateStatic( &FAudioTrackEditor::CreateTrackEditor ) );
 		EventTrackCreateEditorHandle = SequencerModule.RegisterTrackEditor( FOnCreateTrackEditor::CreateStatic( &FEventTrackEditor::CreateTrackEditor ) );
-		ParticleTrackCreateEditorHandle = SequencerModule.RegisterTrackEditor( FOnCreateTrackEditor::CreateStatic( &FParticleTrackEditor::CreateTrackEditor ) );
-		ParticleParameterTrackCreateEditorHandle = SequencerModule.RegisterTrackEditor( FOnCreateTrackEditor::CreateStatic( &FParticleParameterTrackEditor::CreateTrackEditor ) );
 		PathTrackCreateEditorHandle = SequencerModule.RegisterTrackEditor( FOnCreateTrackEditor::CreateStatic( &F3DPathTrackEditor::CreateTrackEditor ) );
 		CameraCutTrackCreateEditorHandle = SequencerModule.RegisterTrackEditor( FOnCreateTrackEditor::CreateStatic( &FCameraCutTrackEditor::CreateTrackEditor ) );
 		CinematicShotTrackCreateEditorHandle = SequencerModule.RegisterTrackEditor( FOnCreateTrackEditor::CreateStatic( &FCinematicShotTrackEditor::CreateTrackEditor ) );
@@ -425,8 +426,6 @@ void FMovieSceneToolsModule::ShutdownModule()
 	SequencerModule.UnRegisterTrackEditor( AttachTrackCreateEditorHandle );
 	SequencerModule.UnRegisterTrackEditor( AudioTrackCreateEditorHandle );
 	SequencerModule.UnRegisterTrackEditor( EventTrackCreateEditorHandle );
-	SequencerModule.UnRegisterTrackEditor( ParticleTrackCreateEditorHandle );
-	SequencerModule.UnRegisterTrackEditor( ParticleParameterTrackCreateEditorHandle );
 	SequencerModule.UnRegisterTrackEditor( PathTrackCreateEditorHandle );
 	SequencerModule.UnRegisterTrackEditor( CameraCutTrackCreateEditorHandle );
 	SequencerModule.UnRegisterTrackEditor( CinematicShotTrackCreateEditorHandle );
@@ -500,50 +499,101 @@ void FMovieSceneToolsModule::RemoveForCookEventSection(UMovieSceneEventSectionBa
 	}
 }
 
-//When we duplicate a ULevelSequence we check to see if there are any linked UAnimSequences in the asset user data,
-//if so we either make a copy of the anim sequence, or leave it alone since a rename can also be a duplicate, the user will need to clean up this link later.
+// Duplicates the anim sequence a link item points at, next to the original, and gives the copy a back-link to
+// LevelSequence. The copy's duplicated back-link cleared itself in UAnimSequenceLevelSequenceLink::PostDuplicate, and
+// older assets may have no back-link at all. A back-link names a single binding, so when several items share one anim
+// the copy keeps the binding the original's back-link named and falls back to this item's. Returns null when the anim
+// could not be resolved or duplicated.
+static UAnimSequence* DuplicateLinkedAnimSequence(ULevelSequence* const LevelSequence, FLevelSequenceAnimSequenceLinkItem& Item)
+{
+	UAnimSequence* const OriginalAnimSequence = Item.ResolveAnimSequence();
+	if (!OriginalAnimSequence)
+	{
+		return nullptr;
+	}
+
+	TArray<UAnimSequence*> AnimSequencesToDuplicate;
+	AnimSequencesToDuplicate.Add(OriginalAnimSequence);
+
+	EditorAnimUtils::FNameDuplicationRule NameRule;
+	NameRule.FolderPath = FPackageName::GetLongPackagePath(OriginalAnimSequence->GetPathName()) / TEXT("");
+
+	const TMap<UAnimSequence*, UAnimSequence*> DuplicatedAnimAssets =
+		EditorAnimUtils::DuplicateAssets<UAnimSequence>(AnimSequencesToDuplicate, OriginalAnimSequence->GetPackage(), &NameRule);
+	UAnimSequence* const DuplicateAnimSequence = DuplicatedAnimAssets.FindRef(OriginalAnimSequence);
+	IInterface_AssetUserData* const DuplicateUserData = Cast<IInterface_AssetUserData>(DuplicateAnimSequence);
+	if (!DuplicateUserData)
+	{
+		return nullptr;
+	}
+
+	UAnimSequenceLevelSequenceLink* BackLink = DuplicateUserData->GetAssetUserData<UAnimSequenceLevelSequenceLink>();
+	if (!BackLink)
+	{
+		BackLink = NewObject<UAnimSequenceLevelSequenceLink>(DuplicateAnimSequence, NAME_None, RF_Public | RF_Transactional);
+		DuplicateUserData->AddAssetUserData(BackLink);
+	}
+	BackLink->SetLevelSequence(LevelSequence);
+
+	const UAnimSequenceLevelSequenceLink* const OriginalBackLink = Cast<IInterface_AssetUserData>(OriginalAnimSequence)->GetAssetUserData<UAnimSequenceLevelSequenceLink>();
+	BackLink->SkelTrackGuid = OriginalBackLink && OriginalBackLink->SkelTrackGuid.IsValid() ? OriginalBackLink->SkelTrackGuid : Item.SkelTrackGuid;
+
+	return DuplicateAnimSequence;
+}
+
+// A duplicated ULevelSequence must not share linked anim sequences with its original: a shared link means saving
+// either sequence re-exports over the same assets and steals their back-links. By default the duplicate's links are
+// removed. With Sequencer.DuplicateLinkedAnimSequence on, the linked anim sequences are duplicated instead - once per
+// unique asset - and the duplicate sequence's links repoint at the copies. An item whose anim could not be duplicated
+// is dropped rather than left pointing into the original's assets.
+// Renames never come through here: they do not duplicate, and the rename fixup rewrites the soft back-link paths.
 void FMovieSceneToolsModule::PostDuplicateEvent(ULevelSequence* LevelSequence)
 {
-	if (LevelSequence && LevelSequence->GetClass()->ImplementsInterface(UInterface_AssetUserData::StaticClass()))
+	IInterface_AssetUserData* const AssetUserDataInterface = Cast<IInterface_AssetUserData>(LevelSequence);
+	if (!LevelSequence || !AssetUserDataInterface)
 	{
-		if (IInterface_AssetUserData* AssetUserDataInterface = Cast< IInterface_AssetUserData >(LevelSequence))
+		return;
+	}
+
+	ULevelSequenceAnimSequenceLink* const LevelAnimLink = AssetUserDataInterface->GetAssetUserData<ULevelSequenceAnimSequenceLink>();
+	if (!LevelAnimLink)
+	{
+		return;
+	}
+
+	if (CVarDuplicateLinkedAnimSequence.GetValueOnGameThread())
+	{
+		// One duplicate per unique anim sequence, shared by every link item that referenced it
+		TMap<FSoftObjectPath, UAnimSequence*> DuplicateByOriginal;
+		for (FLevelSequenceAnimSequenceLinkItem& Item : LevelAnimLink->AnimSequenceLinks)
 		{
-			ULevelSequenceAnimSequenceLink* LevelAnimLink = AssetUserDataInterface->GetAssetUserData< ULevelSequenceAnimSequenceLink >();
-			if (LevelAnimLink)
+			UAnimSequence* DuplicateAnimSequence = nullptr;
+			if (UAnimSequence* const* const ExistingDuplicate = DuplicateByOriginal.Find(Item.PathToAnimSequence))
 			{
-				const bool bDuplicateAnimSequence = CVarDuplicateLinkedAnimSequence.GetValueOnGameThread();
-				if (bDuplicateAnimSequence)
-				{
-					for (FLevelSequenceAnimSequenceLinkItem& Item : LevelAnimLink->AnimSequenceLinks)
-					{
-						if (UAnimSequence* AnimSequence = Item.ResolveAnimSequence())
-						{
-							TArray<UAnimSequence*> AnimSequencesToDuplicate;
-							AnimSequencesToDuplicate.Add(AnimSequence);
-							UPackage* DestinationPackage = AnimSequence->GetPackage();
-							EditorAnimUtils::FNameDuplicationRule NameRule;
-							NameRule.FolderPath = FPackageName::GetLongPackagePath(AnimSequence->GetPathName()) / TEXT("");
-							TMap<UAnimSequence*, UAnimSequence*> DuplicatedAnimAssets = EditorAnimUtils::DuplicateAssets<UAnimSequence>(AnimSequencesToDuplicate, DestinationPackage, &NameRule);
-							for (TPair<UAnimSequence*, UAnimSequence*>& Duplicates : DuplicatedAnimAssets)
-							{
-								if (UAnimSequence* NewAnimSequence = Duplicates.Value)
-								{
-									Item.PathToAnimSequence = FSoftObjectPath(NewAnimSequence);
-									if (IInterface_AssetUserData* AnimAssetUserData = Cast< IInterface_AssetUserData >(NewAnimSequence))
-									{
-										UAnimSequenceLevelSequenceLink* AnimLevelLink = AnimAssetUserData->GetAssetUserData< UAnimSequenceLevelSequenceLink >();
-										if (AnimLevelLink)
-										{
-											AnimLevelLink->SetLevelSequence(LevelSequence);
-										}
-									}
-								}
-							}
-						}
-					}
-				}
+				DuplicateAnimSequence = *ExistingDuplicate;
 			}
+			else
+			{
+				DuplicateAnimSequence = DuplicateLinkedAnimSequence(LevelSequence, Item);
+				DuplicateByOriginal.Add(Item.PathToAnimSequence, DuplicateAnimSequence);
+			}
+
+			Item.PathToAnimSequence = DuplicateAnimSequence ? FSoftObjectPath(DuplicateAnimSequence) : FSoftObjectPath();
 		}
+
+		LevelAnimLink->AnimSequenceLinks.RemoveAll([](const FLevelSequenceAnimSequenceLinkItem& Item)
+		{
+			return Item.PathToAnimSequence.IsNull();
+		});
+	}
+	else
+	{
+		LevelAnimLink->AnimSequenceLinks.Empty();
+	}
+
+	if (LevelAnimLink->AnimSequenceLinks.IsEmpty())
+	{
+		AssetUserDataInterface->RemoveUserDataOfClass(ULevelSequenceAnimSequenceLink::StaticClass());
 	}
 }
 

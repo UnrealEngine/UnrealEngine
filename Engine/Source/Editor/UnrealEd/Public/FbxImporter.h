@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -498,6 +499,7 @@ public:
 	static UNREALED_API FColor ConvertColor(FbxDouble3 Color);
 
 	static UNREALED_API FbxVector4 ConvertToFbxPos(FVector Vector);
+	static UNREALED_API FbxVector4 ConvertToFbxPos(FVector3f Vector);
 	static UNREALED_API FbxVector4 ConvertToFbxRot(FVector Vector);
 	static UNREALED_API FbxVector4 ConvertToFbxScale(FVector Vector);
 	

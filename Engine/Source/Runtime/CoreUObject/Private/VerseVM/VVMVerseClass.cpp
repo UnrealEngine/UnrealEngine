@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "VerseVM/VVMVerseClass.h"
 #include "AutoRTFM.h"
@@ -19,10 +20,12 @@
 #include "VerseVM/VVMNames.h"
 #include "VerseVM/VVMPackageName.h"
 #include "VerseVM/VVMRuntimeError.h"
+#include "VerseVM/VVMUHTNativeLoader.h"
 #include "VerseVM/VVMVerse.h"
 #include "VerseVM/VVMVerseClassFlags.h"
 #include "VerseVM/VVMVerseFunction.h"
 #include "VerseVM/VVMVerseStruct.h"
+#include "VerseVM/VVMVerseSubobjectBase.h"
 
 #if WITH_EDITOR
 #include "Interfaces/ITargetPlatform.h"
@@ -196,19 +199,17 @@ void UVerseClass::Link(FArchive& Ar, bool bRelinkExistingProperties)
 #endif
 	}
 
+	// For BPVM, we need to set function pointers if not UHT verse native type or we are loading.
+	// For VVM, we only need to do this with UHT verse native types when loading.
 #if WITH_VERSE_BPVM
-	if (!IsUHTNative())
+	if (!IsUHTNative() || Ar.IsLoading())
 	{
-		// Connect native function thunks
-		for (const FNativeFunctionLookup& NativeFunctionLookup : NativeFunctionLookupTable)
-		{
-			UFunction* Function = FindFunctionByName(NativeFunctionLookup.Name);
-			if (ensureMsgf(Function, TEXT("The function: %s could not be found, even though it should have been available!"), *NativeFunctionLookup.Name.ToString()))
-			{
-				Function->SetNativeFunc(NativeFunctionLookup.Pointer);
-				Function->FunctionFlags |= FUNC_Native;
-			}
-		}
+		SetNativeFunctionPointers();
+	}
+#elif WITH_VERSE_VM
+	if (IsUHTNative() && Ar.IsLoading())
+	{
+		SetNativeFunctionPointers();
 	}
 #endif
 
@@ -282,6 +283,22 @@ void UVerseClass::Link(FArchive& Ar, bool bRelinkExistingProperties)
 	}
 }
 
+void UVerseClass::Serialize(FArchive& Ar)
+{
+	using namespace UE::CoreUObject::Private;
+
+	if (IsUHTNativeLoad(this, Ar))
+	{
+		FSetUHTNativeLoadSerializeContext SetSerializeContext(this);
+		Super::Serialize(Ar);
+		ClassFlags |= CLASS_Native;
+	}
+	else
+	{
+		Super::Serialize(Ar);
+	}
+}
+
 void UVerseClass::PreloadChildren(FArchive& Ar)
 {
 #if WITH_VERSE_BPVM
@@ -296,6 +313,20 @@ void UVerseClass::PreloadChildren(FArchive& Ar)
 		}
 	}
 #endif
+}
+
+void UVerseClass::SetNativeFunctionPointers()
+{
+	// Connect native function thunks
+	for (const FNativeFunctionLookup& NativeFunctionLookup : NativeFunctionLookupTable)
+	{
+		UFunction* Function = FindFunctionByName(NativeFunctionLookup.Name);
+		if (ensureMsgf(Function, TEXT("The function: %s could not be found, even though it should have been available!"), *NativeFunctionLookup.Name.ToString()))
+		{
+			Function->SetNativeFunc(NativeFunctionLookup.Pointer);
+			Function->FunctionFlags |= FUNC_Native;
+		}
+	}
 }
 
 FString UVerseClass::GetAuthoredNameForField(const FField* Field) const
@@ -471,6 +502,22 @@ void UVerseClass::PostLoadInstance(UObject* InObj)
 #endif
 	AddSessionVars(InObj);
 }
+
+#if WITH_VERSE_BPVM
+void UVerseClass::PostLoad()
+{
+	Super::PostLoad();
+
+	if (!PersistentVars.IsEmpty())
+	{
+		// Players may have already been in the session before this module loaded.  Ensure that they get paired.
+		if (Verse::IEngineEnvironment* Environment = Verse::VerseVM::GetEngineEnvironment())
+		{
+			Environment->GetPersistence()->OnPersistentMapsPairable().Broadcast();
+		}
+	}
+}
+#endif
 
 void UVerseClass::SetupObjectInitializer(FObjectInitializer& ObjectInitializer) const
 {
@@ -677,8 +724,8 @@ static void MaybeSetHasTransientSubobjectsTrait(UObject* CDO, const FProperty* P
 
 struct FInitializedPropertyVisitor
 {
-	// Keep track of visited property-owner pairs to avoid referencing cycles.
-	TSet<TTuple<const FProperty*, void*>> VisitedPropOwners;
+	// Keep track of visited property values to avoid referencing cycles.
+	TSet<void*> VisitedPropValues;
 	const UObject* CDO;
 
 	FInitializedPropertyVisitor(const UObject* InCDO)
@@ -692,9 +739,8 @@ struct FInitializedPropertyVisitor
 		const FPropertyVisitorData& Data = Context.Data;
 		const FProperty* Property = PropertyPath.Top().Property;
 		void* Owner = Data.ParentStructData;
-		TTuple<const FProperty*, void*> PropOwner(Property, Owner);
 
-		if (!Property || VisitedPropOwners.Contains(PropOwner))
+		if (!Property || VisitedPropValues.Contains(Data.PropertyData))
 		{
 			return EPropertyVisitorControlFlow::StepOver;
 		}
@@ -731,7 +777,7 @@ struct FInitializedPropertyVisitor
 			UE::FInitializedPropertyValueState(OwnerType, Owner).Set(Property);
 		}
 
-		VisitedPropOwners.Add(PropOwner);
+		VisitedPropValues.Add(Data.PropertyData);
 
 		if (bIsInCDO && bIsCreatedByCDO)
 		{
@@ -1385,7 +1431,8 @@ void UVerseClass::PrePopulateVerseFields(UObject* CDO)
 	for (FProperty* Property = RefLink; Property; Property = Property->NextRef)
 	{
 		FProperty* FieldProperty = nullptr;
-		if (UVerseClass* VerseClass = Property->GetOwner<UVerseClass>())
+		UVerseClass* VerseClass = Property->GetOwner<UVerseClass>();
+		if (VerseClass)
 		{
 			if (TFieldPath<FProperty>* Value = VerseClass->VerseFields.Find(Property))
 			{
@@ -1462,6 +1509,14 @@ void UVerseClass::PrePopulateVerseFields(UObject* CDO)
 							// Inserting at 0 because the RefLink are in reverse order of declaration.
 							ArrayHelper.InsertValues(0);
 							InnerObjectProperty->SetObjectPropertyValue(ArrayHelper.GetRawPtr(0), Object);
+
+							if (const FVersePropertyMetadata* Meta = VerseClass->PropertyMetadata.Find(Property))
+							{
+								if (UBaseVerseSubobject* SubObj = Cast<UBaseVerseSubobject>(Object))
+								{
+									UE::AccessSpecifier::SetOwningFieldAccessSpecifier(SubObj, Meta->AccessSpecifier);
+								}
+							}
 						}
 						else
 						{
@@ -1656,9 +1711,14 @@ FVerseFunctionDescriptor UVerseClass::FindVerseFunctionByDisplayName(const FStri
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 void UVerseClass::SetShape(Verse::FAllocationContext Context, Verse::VShape* InShape)
 {
-	V_DIE_UNLESS(Shape.CanDefQuickly());
 	if (GUObjectArray.IsDisregardForGC(this))
 	{
+		if (!Shape.CanDefQuickly())
+		{
+			V_DIE_UNLESS(IsUHTNative());
+			Verse::VShape& PriorShape = Shape.Get(Context).StaticCast<Verse::VShape>();
+			PriorShape.ReleaseRef();
+		}
 		InShape->AddRef(Context);
 	}
 	Shape.Set(Context, *InShape);
@@ -1959,6 +2019,7 @@ UVerseClass::FStaleClassInfo UVerseClass::ResetUHTNative()
 
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 	Shape.Reset(0);
+	Class.Reset();
 #endif
 
 	FStaleClassInfo StaleState;

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "AnimNextAnimationGraphMenuExtensions.h"
 
@@ -371,7 +372,7 @@ void FAnimationGraphMenuExtensions::RegisterMenus()
 						FRigVMTrait_AnimNextPublicVariables NewTrait;
 						UUAFSharedVariables* Asset = CastChecked<UUAFSharedVariables>(InAssetData.GetAsset());
 						NewTrait.InternalAsset = Asset;
-						const FInstancedPropertyBag& VariableDefaults = Asset->GetVariableDefaults();
+						const FInstancedPropertyBag& VariableDefaults = Asset->GetInternalVariableDefaults();
 						if (VariableDefaults.GetPropertyBagStruct())
 						{
 							TConstArrayView<FPropertyBagPropertyDesc> Descs = VariableDefaults.GetPropertyBagStruct()->GetPropertyDescs();

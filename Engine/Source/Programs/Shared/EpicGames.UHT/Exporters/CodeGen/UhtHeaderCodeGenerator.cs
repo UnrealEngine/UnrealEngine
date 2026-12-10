@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 using System;
 using System.Collections.Generic;
@@ -228,7 +229,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 			builder.Append(' ');
 			if (!isDeclaration && outerClass != null)
 			{
-				builder.AppendClassSourceNameOrInterfaceName(outerClass).Append("::");
+				builder.Append(outerClass.SelfOrNativeInterface.FullyQualifiedSourceName).Append("::");
 			}
 
 			if (alternateFunctionName != null)
@@ -462,65 +463,6 @@ namespace EpicGames.UHT.Exporters.CodeGen
 
 			builder.Append(')');
 			return builder;
-		}
-
-		protected static bool IsRpcFunction(UhtFunction function)
-		{
-			return
-				function.FunctionFlags.HasAnyFlags(EFunctionFlags.Native) &&
-				!function.FunctionExportFlags.HasAnyFlags(UhtFunctionExportFlags.CustomThunk);
-		}
-
-		protected static bool IsCallbackFunction(UhtFunction function)
-		{
-			return function.FunctionFlags.HasAnyFlags(EFunctionFlags.Event) && function.SuperFunction == null;
-		}
-
-		/// <summary>
-		/// Determines whether the glue version of the specified native function should be exported.
-		/// </summary>
-		/// <param name="function">The function to check</param>
-		/// <returns>True if the glue version of the function should be exported.</returns>
-		protected static bool ShouldExportFunction(UhtFunction function)
-		{
-			// Always create a stub for verse native callables
-			if (function.FunctionExportFlags.HasAnyFlags(UhtFunctionExportFlags.VerseNativeCallable))
-			{
-				return true;
-			}
-
-			// export any script stubs for native functions declared in interface classes
-			bool isBlueprintNativeEvent = function.FunctionFlags.HasAllFlags(EFunctionFlags.BlueprintEvent | EFunctionFlags.Native);
-			if (!isBlueprintNativeEvent)
-			{
-				if (function.Outer != null)
-				{
-					if (function.Outer is UhtClass classObj)
-					{
-						if (classObj.ClassFlags.HasAnyFlags(EClassFlags.Interface))
-						{
-							return true;
-						}
-					}
-				}
-			}
-
-			// always export if the function is static
-			if (function.FunctionFlags.HasAnyFlags(EFunctionFlags.Static))
-			{
-				return true;
-			}
-
-			// don't export the function if this is not the original declaration and there is
-			// at least one parent version of the function that is declared native
-			for (UhtFunction? parentFunction = function.SuperFunction; parentFunction != null; parentFunction = parentFunction.SuperFunction)
-			{
-				if (parentFunction.FunctionFlags.HasAnyFlags(EFunctionFlags.Native))
-				{
-					return false;
-				}
-			}
-			return true;
 		}
 
 		/// <summary>
@@ -791,7 +733,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 
 			if (classObj != null)
 			{
-				builder.AppendClassSourceNameOrInterfaceName(classObj).Append(classNameSuffix).Append("::");
+				builder.Append(classObj.SelfOrNativeInterface.FullyQualifiedSourceName).Append(classNameSuffix).Append("::");
 			}
 			builder.Append(function.SourceName).Append("(V_EXEC_CONTEXT_PARAM");
 			foreach (UhtType type in function.ParameterProperties.Span)

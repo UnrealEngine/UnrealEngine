@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "EditorAnimUtils.h"
 #include "Modules/ModuleManager.h"
@@ -495,9 +496,12 @@ namespace EditorAnimUtils
 
 	void GetAllAnimationSequencesReferredInBlueprint(UAnimBlueprint* AnimBlueprint, TArray<UAnimationAsset*>& AnimationAssets)
 	{
-		UObject* DefaultObject = AnimBlueprint->GetAnimBlueprintGeneratedClass()->GetDefaultObject();
-		FFindAnimAssetRefs AnimRefFinderObject(DefaultObject, AnimationAssets);
-		
+		// the generated class is null when the blueprint failed to load or compile (ie, its parent class is missing)
+		if (UAnimBlueprintGeneratedClass* GeneratedClass = AnimBlueprint->GetAnimBlueprintGeneratedClass())
+		{
+			FFindAnimAssetRefs AnimRefFinderObject(GeneratedClass->GetDefaultObject(), AnimationAssets);
+		}
+
 		// For assets referenced in the event graph (either pin default values or variable-get nodes)
 		// we need to serialize the nodes in that graph
 		for(UEdGraph* GraphPage : AnimBlueprint->UbergraphPages)
@@ -528,9 +532,11 @@ namespace EditorAnimUtils
 
 	void ReplaceReferredAnimationsInBlueprint(UAnimBlueprint* AnimBlueprint, const TMap<UAnimationAsset*, UAnimationAsset*>& AnimAssetReplacementMap)
 	{
-		UObject* DefaultObject = AnimBlueprint->GetAnimBlueprintGeneratedClass()->GetDefaultObject();
-
-		FArchiveReplaceObjectRef<UAnimationAsset> ReplaceAr(DefaultObject, AnimAssetReplacementMap);
+		// the generated class is null when the blueprint failed to load or compile (ie, its parent class is missing)
+		if (UAnimBlueprintGeneratedClass* GeneratedClass = AnimBlueprint->GetAnimBlueprintGeneratedClass())
+		{
+			FArchiveReplaceObjectRef<UAnimationAsset> ReplaceAr(GeneratedClass->GetDefaultObject(), AnimAssetReplacementMap);
+		}
 		FArchiveReplaceObjectRef<UAnimationAsset> ReplaceAr2(AnimBlueprint, AnimAssetReplacementMap);
 
 		// Replace event graph references

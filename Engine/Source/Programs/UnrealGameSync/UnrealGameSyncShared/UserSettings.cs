@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 using System;
 using System.Collections.Generic;
@@ -630,6 +631,7 @@ namespace UnrealGameSync
 		public bool AnnotateRobmergeChanges { get; set; }
 		public bool ShowLocalTimes { get; set; }
 		public bool KeepInTray { get; set; }
+		public bool FilterProjectsByWorkspace { get; set; }
 		public HashSet<Guid> EnabledTools { get; init; } = new HashSet<Guid>();
 		public int FilterIndex { get; set; }
 		public UserSelectedProjectSettings? LastProject { get; set; }
@@ -789,6 +791,7 @@ namespace UnrealGameSync
 			AnnotateRobmergeChanges = _configFile.GetValue("General.AnnotateRobomerge", true);
 			ShowLocalTimes = _configFile.GetValue("General.ShowLocalTimes", false);
 			KeepInTray = _configFile.GetValue("General.KeepInTray", true);
+			FilterProjectsByWorkspace = _configFile.GetValue("General.FilterProjectsByWorkspace", true);
 
 			string themeName = _configFile.GetValue("General.Theme", ApplicationTheme.DefaultThemeId);
 			Theme = ApplicationTheme.LoadThemeFromConfig(themeName, _configFile);
@@ -1224,6 +1227,7 @@ namespace UnrealGameSync
 			}
 			generalSection.SetValues("OpenProjects", OpenProjects.Select(x => x.ToConfigEntry()).ToArray());
 			generalSection.SetValue("KeepInTray", KeepInTray);
+			generalSection.SetValue("FilterProjectsByWorkspace", FilterProjectsByWorkspace);
 			generalSection.SetValues("EnabledTools", EnabledTools.ToArray());
 			generalSection.SetValue("FilterIndex", FilterIndex);
 			generalSection.SetValues("RecentProjects", RecentProjects.Select(x => x.ToConfigEntry()).ToArray());

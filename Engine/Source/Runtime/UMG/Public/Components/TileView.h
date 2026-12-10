@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -11,7 +12,11 @@
  *
  * To make a widget usable as an entry in a TileView, it must inherit from the IUserObjectListEntry interface.
  */
-UCLASS(MinimalAPI)
+UCLASS(MinimalAPI, meta = (
+	NavigationChildFocusPolicy = "2D grid of uniformly-sized entry widgets. Directional nav selects the neighbouring tile and scrolls it into view (ScrollIntoView centers/aligns by line); NumItemsPerLine is computed from panel size / tile size, so the column count that nav traverses is layout-dependent.",
+	NavigationRelatedProperties = "TileAlignment, bWrapHorizontalNavigation",
+	NavigationNotes = "bWrapHorizontalNavigation=false plus an Escape default rule means Left/Right at a line edge does nothing visible unless a sibling exists to escape to (feels like a dead key); NumItemsPerLine depends on measured panel geometry and before first layout (or zero size) falls back to 1, so early/headless navigation collapses the grid to a single column; wrap only applies to the intra-line axis."
+))
 class UTileView : public UListView
 {
 	GENERATED_BODY()
@@ -95,11 +100,18 @@ protected:
 	UPROPERTY(EditAnywhere, Category = ListEntries)
 	float EntryWidth = 128.f;
 
-	/** The method by which to align the tile entries in the available space for the tile view */
+	/**
+	 * The method by which to align the tile entries in the available space for the tile view.
+	 * LeftAligned/RightAligned/CenterAligned make IsAligned() true (fixed columns); EvenlyDistributed
+	 * spreads tiles
+	 */
 	UPROPERTY(EditAnywhere, Category = ListEntries)
 	EListItemAlignment TileAlignment;
 
-	/** True to allow left/right navigation to wrap back to the tile on the opposite edge */
+	/**
+	 * True to allow left/right navigation to wrap back to the tile on the opposite edge.
+	 * When false, navigation stops at the line boundary (only escapes via the parent rule).
+	 */
 	UPROPERTY(EditAnywhere, Category = Navigation)
 	bool bWrapHorizontalNavigation = false;
 

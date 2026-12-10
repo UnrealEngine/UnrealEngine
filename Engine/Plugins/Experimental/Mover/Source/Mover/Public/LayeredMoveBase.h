@@ -1,4 +1,5 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -19,7 +20,6 @@
 #define USING_PARAMS(ActivationParamsClass) using ActivationParamsType = ActivationParamsClass;
 #define USING_MOVE_DATA(MoveDataClass) using MoveDataType = MoveDataClass;
 
-class UMovementMixer;
 struct FMoverTickStartData;
 struct FMoverTimeStep;
 class UMoverBlackboard;
@@ -90,6 +90,9 @@ struct FLayeredMoveInstancedData
 
 	/** Is this move considered to "have" a given gameplay tag? */
 	virtual bool HasGameplayTag(FGameplayTag TagToFind, bool bExactMatch) const { return false; }
+
+	/** Adds all gameplay tags this move is considered to "have" to InOutTags. Should agree with HasGameplayTag. */
+	virtual void GetGameplayTags(FGameplayTagContainer& InOutTags) const {}
 	
 	double GetStartSimTimeMs() const { return StartSimTimeMs; }
 
@@ -272,13 +275,26 @@ struct FLayeredMoveInstance
 	UE_API FLayeredMoveInstance();
 	UE_API FLayeredMoveInstance(const FLayeredMoveInstance& OtherLayeredMoveInstance);
 	UE_API FLayeredMoveInstance(const TSharedRef<FLayeredMoveInstancedData>& InMoveData, ULayeredMoveLogic* InMoveLogic = nullptr);
+
+	/** Creates an instance identified only by its logic class. The logic object is bound later, by ResolveMissingLogicObjects. */
+	UE_API FLayeredMoveInstance(const TSharedRef<FLayeredMoveInstancedData>& InMoveData, TSubclassOf<ULayeredMoveLogic> InMoveLogicClass);
 	
 	/** TArray::FindByKey() enablers */
-	bool operator==(const TSubclassOf<ULayeredMoveLogic>& LogicClass) const { return MoveLogic && MoveLogic->IsA(LogicClass); }
+	bool operator==(const TSubclassOf<ULayeredMoveLogic>& LogicClass) const
+	{
+		const UClass* MoveLogicClass = GetLogicClass();
+		return MoveLogicClass && MoveLogicClass->IsChildOf(LogicClass);
+	}
 	bool operator==(const UScriptStruct* MoveDataType) const { return InstanceMoveData->GetScriptStruct()->IsChildOf(MoveDataType); }
 
-	bool HasLogic() const { return MoveLogic != nullptr; }
-	const UClass* GetLogicClass() const { return MoveLogic->GetClass(); }
+	/** Returns true if a logic object is bound. An instance can know its logic class before then; see GetLogicClass. */
+	bool HasLogicObject() const { return MoveLogic != nullptr; }
+
+	UE_DEPRECATED(6.0, "Use HasLogicObject. An instance can know its logic class before a logic object is bound; see GetLogicClass.")
+	bool HasLogic() const { return HasLogicObject(); }
+
+	/** The class of the bound logic, or the class this instance will be bound to if no logic is bound yet */
+	const UClass* GetLogicClass() const { return MoveLogic ? MoveLogic->GetClass() : MoveLogicClassType.Get(); }
 	
 	UE_API void StartMove(const FMoverTimeStep& TimeStep, UMoverBlackboard* SimBlackboard) const;
 	UE_API bool GenerateMove(const FMoverTickStartData& StartState, const FMoverTimeStep& TimeStep, UMoverBlackboard* SimBlackboard, FProposedMove& OutProposedMove) const;
@@ -290,41 +306,49 @@ struct FLayeredMoveInstance
 	UE_API bool GenerateMove_Async(const FMoverTickStartData& StartState, const FMoverTimeStep& TimeStep, UMoverBlackboard* SimBlackboard, FProposedMove& OutProposedMove) const;
 	UE_API void EndMove_Async(UMoverBlackboard* SimBlackboard, const FMoverTime& SimTime) const;
 
-	/** Returns the logic object; used by GenerateActiveMoves_Async to filter by SupportsAsync() */
-	ULayeredMoveLogic* GetLogic() const { return MoveLogic.Get(); }
+	/** Returns the bound logic object, or null if none is bound yet */
+	ULayeredMoveLogic* GetLogicObject() const { return MoveLogic.Get(); }
+
+	UE_DEPRECATED(6.0, "Use GetLogicObject. It returns null until a logic object is bound; see GetLogicClass.")
+	ULayeredMoveLogic* GetLogic() const { return GetLogicObject(); }
 
 	UE_API const FLayeredMoveFinishVelocitySettings& GetFinishVelocitySettings() const;
 	UE_API EMoveMixMode GetMixMode() const;
-	uint8 GetPriority() const { return MoveLogic->GetPriority(); }
+	uint8 GetPriority() const { return MoveLogic ? MoveLogic->GetPriority() : 0; }
 	double GetStartingTimeMs() const { return InstanceMoveData->GetStartSimTimeMs(); }
 	bool HasGameplayTag(FGameplayTag TagToFind, bool bExactMatch) const { return InstanceMoveData->HasGameplayTag(TagToFind, bExactMatch); }
+	void GetGameplayTags(FGameplayTagContainer& InOutTags) const { InstanceMoveData->GetGameplayTags(InOutTags); }
 
 	UE_API FLayeredMoveInstance Clone() const;
 	UScriptStruct* GetDataStructType() const { return InstanceMoveData->GetScriptStruct(); }
 	const FLayeredMoveInstancedData* GetMoveData() const { return InstanceMoveData.Get(); }
-	void AddReferencedObjects(FReferenceCollector& Collector) const { InstanceMoveData->AddReferencedObjects(Collector); } 
+	/** Reports the logic object, logic class and instance data to GC, so logic stays alive while any GC-visible state uses it */
+	UE_API void AddReferencedObjects(FReferenceCollector& Collector);
 
 	UE_API void NetSerialize(FArchive& Ar);
 
 	UE_API const UClass* GetSerializedMoveLogicClass() const;
 
 	/**
-	 * This function populates the MoveLogic reference of ActiveMoves that don't have any logic classes. This is necessary as
-	 * active move data received from NetSerialize doesn't necessarily have the Logic class it was activated with.
+	 * This function binds the MoveLogic reference of an instance that has no logic object, using its MoveLogicClassType.
+	 * Returns true if the instance has logic afterwards. This is necessary as active move data received from NetSerialize
+	 * doesn't necessarily have the Logic class it was activated with. Instances queued by logic class are bound the same way,
+	 * once they reach the simulation.
 	 * Note: Currently we are NetSerializing the MoveLogic class so that we can then populate Logic from using the registered move array
-	 * on the MoverComponent but eventually we should use a ID mapping or something better to avoid serializing the MoveLogic class.
+	 * on the simulation but eventually we should use a ID mapping or something better to avoid serializing the MoveLogic class.
 	 */
-	UE_API bool PopulateMissingActiveMoveLogic(const TArray<TObjectPtr<ULayeredMoveLogic>>& RegisteredMoves);
+	UE_API bool ResolveMissingLogicObjects(const TArray<TObjectPtr<ULayeredMoveLogic>>& RegisteredMoves);
 	
 private:
 	TSharedPtr<FLayeredMoveInstancedData> InstanceMoveData;
 	
 	/**
-	 * Is used in PopulateMissingActiveMoveLogic to help populate logic classes in active moves that were NetSerialized since MoveLogic isn't NetSerialized
+	 * Is used in ResolveMissingLogicObjects to help populate logic classes in active moves that were NetSerialized since MoveLogic isn't NetSerialized,
+	 * and in moves that were queued by logic class
 	 * TODO: Eventually replace this with some ID/Mapping system so we can NetSerialize that instead of a full UClass
 	 */
 	UPROPERTY(Transient)
-	TSubclassOf<ULayeredMoveLogic> MoveLogicClassType;
+	TObjectPtr<UClass> MoveLogicClassType;
 	
 	//@todo DanH: This exists on the PT for the chaos mover - can/should this still be a UProperty TObjectPtr?
 	UPROPERTY(Transient)

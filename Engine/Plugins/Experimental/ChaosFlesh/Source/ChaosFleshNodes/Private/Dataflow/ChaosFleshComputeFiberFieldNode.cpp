@@ -1,12 +1,15 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Dataflow/ChaosFleshComputeFiberFieldNode.h"
 
 #include "Chaos/Math/Poisson.h"
 #include "ChaosFlesh/ChaosFlesh.h"
+#include "ChaosFlesh/TetAndSurfaceBindings.h"
 #include "ChaosFlesh/TetrahedralCollection.h"
 #include "GeometryCollection/Facades/CollectionMeshFacade.h"
 #include "GeometryCollection/Facades/CollectionMuscleActivationFacade.h"
+#include "GeometryCollection/Facades/CollectionTetrahedralBindingsFacade.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(ChaosFleshComputeFiberFieldNode)
 
@@ -303,118 +306,153 @@ FComputeFiberFieldNode::GetNonZeroIndices(const TArray<uint8>& Map) const
 	return Indices;
 }
 
+// Resolves the origin/insertion vertex index arrays either from the node inputs or from named collection attributes.
+// Returns false (after reporting an error/warning) if they cannot be resolved.
+bool FComputeFiberStreamlineNode::ResolveOriginInsertionIndices(UE::Dataflow::FContext& Context, const FDataflowOutput* Out,
+	const FManagedArrayCollection& InCollection, TArray<int32>& OutOrigin, TArray<int32>& OutInsertion) const
+{
+	OutOrigin = GetValue<TArray<int32>>(Context, &OriginIndices);
+	OutInsertion = GetValue<TArray<int32>>(Context, &InsertionIndices);
+
+	// Pull Origin & Insertion data out of the geometry collection when not provided directly via the inputs.
+	const TManagedArray<int32>* Origin = nullptr;
+	const TManagedArray<int32>* Insertion = nullptr;
+	if (OutOrigin.IsEmpty() || OutInsertion.IsEmpty())
+	{
+		if (OriginInsertionGroupName.IsEmpty())
+		{
+			Context.Error(LOCTEXT("OriginInsertionGroupEmpty", "Attr 'OriginInsertionGroupName' cannot be empty."), this, Out);
+			return false;
+		}
+		if (OutOrigin.IsEmpty())
+		{
+			if (OriginVertexFieldName.IsEmpty())
+			{
+				Context.Error(LOCTEXT("OriginVertexFieldEmpty", "Attr 'OriginVertexFieldName' cannot be empty."), this, Out);
+				return false;
+			}
+			Origin = InCollection.FindAttribute<int32>(FName(OriginVertexFieldName), FName(OriginInsertionGroupName));
+			if (!Origin)
+			{
+				const FText ErrorMessage = FText::Format(
+					LOCTEXT("NullOrigin", "Failed to find geometry collection attr '{0}' in group '{1}'"),
+					FText::FromString(OriginVertexFieldName),
+					FText::FromString(OriginInsertionGroupName));
+				Context.Error(ErrorMessage, this, Out);
+				return false;
+			}
+		}
+		if (OutInsertion.IsEmpty())
+		{
+			if (InsertionVertexFieldName.IsEmpty())
+			{
+				Context.Error(LOCTEXT("InsertionVertexFieldNameEmpty", "Attr 'InsertionVertexFieldName' cannot be empty."), this, Out);
+				return false;
+			}
+			Insertion = InCollection.FindAttributeTyped<int32>(FName(InsertionVertexFieldName), FName(OriginInsertionGroupName));
+			if (!Insertion)
+			{
+				const FText ErrorMessage = FText::Format(
+					LOCTEXT("NullInsertion", "Failed to find geometry collection attr '{0}' in group '{1}'"),
+					FText::FromString(InsertionVertexFieldName),
+					FText::FromString(OriginInsertionGroupName));
+				Context.Error(ErrorMessage, this, Out);
+				return false;
+			}
+		}
+	}
+
+	if (Origin)
+	{
+		OutOrigin = Origin->GetConstArray();
+	}
+	if (Insertion)
+	{
+		OutInsertion = Insertion->GetConstArray();
+	}
+	if (OutOrigin.Num() == 0 || OutInsertion.Num() == 0)
+	{
+		Context.Warning(LOCTEXT("ZeroIndices", "Origin or Insertion array empty, no fiber to compute"), this, Out);
+		return false;
+	}
+	return true;
+}
+
 void FComputeFiberStreamlineNode::Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const
 {
 	if (Out->IsA(&Collection))
 	{
-		SafeForwardInput(Context, &Collection, &Collection);
+		// Build the fiber streamlines and persist them (plus their tetrahedral bindings) into the output collection.
+		FManagedArrayCollection InCollection = GetValue<FManagedArrayCollection>(Context, &Collection);
+		TArray<int32> InOriginIndices, InInsertionIndices;
+		if (!ResolveOriginInsertionIndices(Context, Out, InCollection, InOriginIndices, InInsertionIndices))
+		{
+			SetValue(Context, MoveTemp(InCollection), &Collection);
+			return;
+		}
+
+		GeometryCollection::Facades::FMuscleActivationFacade MuscleActivation(InCollection);
+		MuscleActivation.BuildStreamlines(InOriginIndices, InInsertionIndices, NumLinesMultiplier, MaxStreamlineIterations, MaxPointsPerLine);
+
+		// Embed each rest-space streamline point in the tetrahedral simulation mesh so it can be re-evaluated against the deformed pose at runtime.
+		const TManagedArray<FVector3f>* SimVertex = InCollection.FindAttribute<FVector3f>("Vertex", FGeometryCollection::VerticesGroup);
+		const TManagedArray<FIntVector4>* Tetrahedron = InCollection.FindAttribute<FIntVector4>("Tetrahedron", "Tetrahedral");
+		const TArray<FVector3f> StreamlinePoints = MuscleActivation.GetAllStreamlinePoints();
+		if (SimVertex && Tetrahedron && StreamlinePoints.Num() > 0)
+		{
+			ChaosFlesh::FTetSurfaceBindingsParams BindParams;
+			BindParams.SimVertices = SimVertex->GetConstArray();
+			BindParams.Tetrahedra = Tetrahedron->GetConstArray();
+			BindParams.RenderVertices = StreamlinePoints;
+			BindParams.bDoSurfaceProjection = false; // Streamline points lie inside the tet mesh; no surface fallback needed.
+			BindParams.bDoOrphanReparenting = true;
+
+			ChaosFlesh::FTetSurfaceBindingsResult BindResult;
+			ChaosFlesh::GenerateTetAndSurfaceBindings(BindParams, BindResult);
+
+			GeometryCollection::Facades::FTetrahedralBindings TetBindings(InCollection);
+			TetBindings.DefineSchema();
+			const FName& MuscleStreamlineMeshId = GeometryCollection::Facades::FMuscleActivationFacade::StreamlineBindingsMeshId;
+			if (TetBindings.ContainsBindingsGroup(/*TetMeshIdx = */ 0, MuscleStreamlineMeshId, /*LOD = */ 0))
+			{
+				// Make re-authoring idempotent.
+				TetBindings.RemoveBindingsGroup(/*TetMeshIdx = */ 0, MuscleStreamlineMeshId, /*LOD = */ 0);
+			}
+			TetBindings.AddBindingsGroup(/*TetMeshIdx = */ 0, MuscleStreamlineMeshId, /*LOD = */ 0);
+			TetBindings.SetBindingsData(BindResult.Parents, BindResult.Weights, BindResult.Offsets, BindResult.Masks);
+
+			if (BindResult.NumOrphans > 0)
+			{
+				Context.Warning(FText::Format(LOCTEXT("StreamlineOrphans", "{0} streamline points could not be bound to a tetrahedron."), BindResult.NumOrphans), this, Out);
+			}
+		}
+
+		SetValue(Context, MoveTemp(InCollection), &Collection);
 	}
 	else if (Out->IsA(&VectorField))
 	{
-		//
-		// Gather inputs
-		//
-
+		// Visualization output: rebuild the streamlines locally and emit them as a vector field.
 		const FManagedArrayCollection& InCollection = GetValue<FManagedArrayCollection>(Context, &Collection);
 		FFieldCollection OutVectorField;
-		TArray<int32> InOriginIndices = GetValue<TArray<int32>>(Context, &OriginIndices);
-		TArray<int32> InInsertionIndices = GetValue<TArray<int32>>(Context, &InsertionIndices);
-
-		//
-		// Pull Origin & Insertion data out of the geometry collection.  We may want other ways of specifying
-		// these via an input on the node...
-		//
-
-		// Origin & Insertion
-		const TManagedArray<int32>* Origin = nullptr;
-		const TManagedArray<int32>* Insertion = nullptr;
-		if (InOriginIndices.IsEmpty() || InInsertionIndices.IsEmpty())
+		TArray<int32> InOriginIndices, InInsertionIndices;
+		if (!ResolveOriginInsertionIndices(Context, Out, InCollection, InOriginIndices, InInsertionIndices))
 		{
-			// Origin & Insertion group
-			if (OriginInsertionGroupName.IsEmpty())
-			{
-				Context.Error(LOCTEXT("OriginInsertionGroupEmpty", "Attr 'OriginInsertionGroupName' cannot be empty."), this, Out);
-				SetValue(Context, MoveTemp(OutVectorField), &VectorField);
-				return;
-			}
-
-			// Origin vertices
-			if (InOriginIndices.IsEmpty())
-			{
-				if (OriginVertexFieldName.IsEmpty())
-				{
-					Context.Error(LOCTEXT("OriginVertexFieldEmpty", "Attr 'OriginVertexFieldName' cannot be empty."), this, Out);
-					SetValue(Context, MoveTemp(OutVectorField), &VectorField);
-					return;
-				}
-				Origin = InCollection.FindAttribute<int32>(FName(OriginVertexFieldName), FName(OriginInsertionGroupName));
-				if (!Origin)
-				{
-					const FText ErrorMessage = FText::Format(
-						LOCTEXT("NullOrigin", "Failed to find geometry collection attr '{0}' in group '{1}'"),
-						FText::FromString(OriginVertexFieldName),
-						FText::FromString(OriginInsertionGroupName));
-					Context.Error(ErrorMessage, this, Out);
-					SetValue(Context, MoveTemp(OutVectorField), &VectorField);
-					return;
-				}
-			}
-
-			// Insertion vertices
-			if (InInsertionIndices.IsEmpty())
-			{
-				if (InsertionVertexFieldName.IsEmpty())
-				{
-					Context.Error(LOCTEXT("InsertionVertexFieldNameEmpty", "Attr 'InsertionVertexFieldName' cannot be empty."), this, Out);
-					SetValue(Context, MoveTemp(OutVectorField), &VectorField);
-					return;
-				}
-				Insertion = InCollection.FindAttributeTyped<int32>(FName(InsertionVertexFieldName), FName(OriginInsertionGroupName));
-				if (!Insertion)
-				{
-					const FText ErrorMessage = FText::Format(
-						LOCTEXT("NullOrigin", "Failed to find geometry collection attr '{0}' in group '{1}'"),
-						FText::FromString(InsertionVertexFieldName),
-						FText::FromString(OriginInsertionGroupName));
-					Context.Error(ErrorMessage, this, Out);
-					SetValue(Context, MoveTemp(OutVectorField), &VectorField);
-					return;
-				}
-			}
-		}
-
-		InOriginIndices = Origin ? Origin->GetConstArray() : InOriginIndices;
-		InInsertionIndices = Insertion ? Insertion->GetConstArray() : InInsertionIndices;
-		if (InOriginIndices.Num() == 0 || InInsertionIndices.Num() == 0)
-		{
-			Context.Warning(LOCTEXT("ZeroIndices", "Origin or Insertion array empty, no fiber to compute"), this, Out);
 			SetValue(Context, MoveTemp(OutVectorField), &VectorField);
 			return;
 		}
-		//
-		// Compute muscle fiber streamlines
-		// Save streamlines to muscle group
-		//
+
 		GeometryCollection::Facades::FMuscleActivationFacade MuscleActivation(InCollection);
+		const TArray<GeometryCollection::Facades::FMuscleStreamlineData> Streamlines =
+			MuscleActivation.BuildStreamlines(InOriginIndices, InInsertionIndices, NumLinesMultiplier, MaxStreamlineIterations, MaxPointsPerLine);
 
-		TArray<TArray<TArray<FVector3f>>> Streamlines = MuscleActivation.BuildStreamlines(Origin ? Origin->GetConstArray() : InOriginIndices,
-			Insertion ? Insertion->GetConstArray() : InInsertionIndices, NumLinesMultiplier, MaxStreamlineIterations, MaxPointsPerLine);
-
-		//Render streamlines
-		for (int32 i = 0; i < Streamlines.Num(); ++i)
+		for (const GeometryCollection::Facades::FMuscleStreamlineData& Streamline : Streamlines)
 		{
-			for (int32 j = 0; j < Streamlines[i].Num(); ++j)
+			for (int32 k = 1; k < Streamline.Points.Num(); ++k)
 			{
-				for (int32 k = 1; k < Streamlines[i][j].Num(); ++k)
-				{
-					OutVectorField.AddVectorToField(Streamlines[i][j][k - 1], Streamlines[i][j][k]);
-				}
+				OutVectorField.AddVectorToField(Streamline.Points[k - 1], Streamline.Points[k]);
 			}
 		}
 
-		//
-		// Set output(s)
-		//
 		SetValue(Context, MoveTemp(OutVectorField), &VectorField);
 	}
 }

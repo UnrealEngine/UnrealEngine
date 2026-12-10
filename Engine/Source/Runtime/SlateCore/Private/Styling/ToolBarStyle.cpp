@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Styling/ToolBarStyle.h"
 #include "Brushes/SlateNoResource.h"
@@ -85,6 +86,7 @@ void FToolBarStyle::GetResources(TArray<const FSlateBrush*>& OutBrushes) const
 	LabelStyle.GetResources(OutBrushes);
 	EditableTextStyle.GetResources(OutBrushes);
 	ToggleButton.GetResources(OutBrushes);
+	ComboButtonStyle.GetResources(OutBrushes);
 	SettingsComboButton.GetResources(OutBrushes);
 	SettingsToggleButton.GetResources(OutBrushes);
 	SettingsButtonStyle.GetResources(OutBrushes);

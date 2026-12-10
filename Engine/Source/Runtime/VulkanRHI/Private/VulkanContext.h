@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 	VulkanContext.h: Class to generate Vulkan command buffers from RHI CommandLists
@@ -253,7 +254,7 @@ public:
 
 	static inline FVulkanCommandListContext& Get(FRHICommandListBase& RHICmdList)
 	{
-		return static_cast<FVulkanCommandListContext&>(RHICmdList.GetContext().GetLowestLevelContext());
+		return static_cast<FVulkanCommandListContext&>(RHICmdList.GetComputeContext().GetLowestLevelContext());
 	}
 
 	inline bool IsImmediate() const
@@ -277,7 +278,7 @@ public:
 	virtual void RHISetGraphicsPipelineState(FRHIGraphicsPipelineState* GraphicsState, uint32 StencilRef, bool bApplyAdditionalState) final override;
 	virtual void RHISetStaticUniformBuffers(const FUniformBufferStaticBindings& InUniformBuffers) final override;
 	virtual void RHISetStaticUniformBuffer(FUniformBufferStaticSlot Slot, FRHIUniformBuffer* Buffer) final override;
-	virtual void RHISetUniformBufferDynamicOffset(FUniformBufferStaticSlot Slot, uint32 InOffset) final override;
+	virtual void RHISetUniformBlockOffset(FRHIShaderResourceView* SRV, uint32 Offset) final override;
 	virtual void RHISetShaderParameters(FRHIGraphicsShader* Shader, TConstArrayView<uint8> InParametersData, TConstArrayView<FRHIShaderParameter> InParameters, TConstArrayView<FRHIShaderParameterResource> InResourceParameters, TConstArrayView<FRHIShaderParameterResource> InBindlessParameters) final override;
 	virtual void RHISetShaderParameters(FRHIComputeShader* Shader, TConstArrayView<uint8> InParametersData, TConstArrayView<FRHIShaderParameter> InParameters, TConstArrayView<FRHIShaderParameterResource> InResourceParameters, TConstArrayView<FRHIShaderParameterResource> InBindlessParameters) final override;
 	virtual void RHISetStencilRef(uint32 StencilRef) final override;
@@ -429,6 +430,41 @@ public:
 
 	// Bit array to track which uniform buffers have changed since the last draw call.
 	uint16 DirtyUniformBuffers[SF_NumStandardFrequencies] = {};
+
+	// Offsets set by RHISetUniformBlockOffset and applied at draw/dispatch time. Context state rather than pipeline
+	// state, so they survive a PSO swap. Only appended to between context finalizes, keeping StagedIndex valid.
+	struct FPendingUniformBlockOffset
+	{
+		FRHIShaderResourceView* SRV;
+		uint32                  Offset;
+	};
+	TArray<FPendingUniformBlockOffset, TInlineAllocator<8>> PendingUniformBlockOffsets;
+
+	// Bindless descriptors that only live as long as the current recording, such as uniform block bindings. Freed by interrupt thread.
+	TMap<TTuple<VkDeviceAddress, uint32>, FRHIDescriptorHandle> TransientUniformBlockDescriptors;
+	FRHIDescriptorHandle AllocateTransientUniformBlockDescriptor(VkDeviceAddress Address, uint32 Size);
+
+	// A graphics context issues both draws and dispatches, so each consumer keeps its own dirty flag.
+	enum class EUniformBlockConsumer : uint8
+	{
+		Draw = 0,
+		Dispatch = 1
+	};
+	bool bUniformBlockOffsetsDirty[2] = {};
+
+	int32 FindOrAddPendingUniformBlockOffset(FRHIShaderResourceView* SRV);
+
+	inline uint32 GetPendingUniformBlockOffset(int32 StagedIndex) const
+	{
+		return PendingUniformBlockOffsets[StagedIndex].Offset;
+	}
+
+	inline void ResetUniformBlockOffsets()
+	{
+		PendingUniformBlockOffsets.Reset();
+		bUniformBlockOffsetsDirty[0] = false;
+		bUniformBlockOffsetsDirty[1] = false;
+	}
 
 	void InternalClearMRT(FVulkanCommandBuffer& CommandBuffer, bool bClearColor, int32 NumClearColors, const FLinearColor* ColorArray, bool bClearDepth, float Depth, bool bClearStencil, uint32 Stencil);
 

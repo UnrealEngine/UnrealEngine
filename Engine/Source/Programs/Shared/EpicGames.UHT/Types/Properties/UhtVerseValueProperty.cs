@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 using System.Diagnostics.CodeAnalysis;
 using System.Text;
@@ -24,10 +25,10 @@ namespace EpicGames.UHT.Types
 		protected override string CppTypeText => "FVerseValue";
 
 		/// <inheritdoc/>
-		protected override string PGetMacroText => "PROPERTY";
+		protected override string PGetMacroText => "VERSEVALUE";
 
 		/// <inheritdoc/>
-		protected override UhtPGetArgumentType PGetTypeArgument => UhtPGetArgumentType.EngineClass;
+		protected override UhtPGetArgumentType PGetTypeArgument => UhtPGetArgumentType.None;
 
 		/// <inheritdoc/>
 		protected override string CodeGenParamsStruct => "FVerseValuePropertyParams";
@@ -63,6 +64,22 @@ namespace EpicGames.UHT.Types
 		}
 
 		/// <inheritdoc/>
+		public override StringBuilder AppendText(StringBuilder builder, UhtPropertyTextType textType, bool isTemplateArgument)
+		{
+			switch (textType)
+			{
+				case UhtPropertyTextType.VerseMangledType:
+					builder.Append("any");
+					break;
+
+				default:
+					base.AppendText(builder, textType, isTemplateArgument);
+					break;
+			}
+			return builder;
+		}
+
+		/// <inheritdoc/>
 		public override StringBuilder AppendNullConstructorArg(StringBuilder builder, bool isInitializer)
 		{
 			builder.AppendPropertyText(this, UhtPropertyTextType.Construction).Append("()");
@@ -79,6 +96,13 @@ namespace EpicGames.UHT.Types
 		public override bool IsSameType(UhtProperty other)
 		{
 			return other is UhtVerseValueProperty;
+		}
+
+		/// <inheritdoc/>
+		public override void CollectHeaders(UhtHeaders headers, UhtPropertyHeaderMode mode)
+		{
+			base.CollectHeaders(headers, mode);
+			headers.VerseValueProperty = true;
 		}
 
 		[UhtPropertyType(Keyword = "FVerseValue", Options = UhtPropertyTypeOptions.Simple | UhtPropertyTypeOptions.Immediate)]

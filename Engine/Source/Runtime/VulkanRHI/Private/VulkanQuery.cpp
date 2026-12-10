@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 	VulkanQuery.cpp: Vulkan query RHI implementation.
@@ -234,7 +235,8 @@ FVulkanRenderQuery::FVulkanRenderQuery(ERenderQueryType InType)
 
 FVulkanRenderQuery::~FVulkanRenderQuery()
 {
-	check(!SyncPoint.IsValid() || SyncPoint->IsComplete());
+	// NOTE: SyncPoint may still be pending here: query pools hold a reference until the result is written, but release it
+	// before the sync point is signaled (possibly from a later payload), so the query can be deleted in between.	
 	DEC_DWORD_STAT(STAT_VulkanNumQueries);
 }
 

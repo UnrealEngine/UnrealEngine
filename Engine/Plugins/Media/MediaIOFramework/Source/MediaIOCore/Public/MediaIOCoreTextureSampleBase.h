@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -210,6 +211,12 @@ public:
 	UE_API void SetColorConversionSettings(TSharedPtr<struct FOpenColorIOColorConversionSettings> InColorConversionSettings);
 
 	/**
+	 * Set the OCIO settings used for color conversion, with their render resources already cached on the game thread. Lets a
+	 * sample made on another thread be rendered with them as soon as it is queued.
+	 */
+	UE_API void SetColorConversionSettings(TSharedPtr<struct FOpenColorIOColorConversionSettings> InColorConversionSettings, TSharedPtr<struct FOpenColorIORenderPassResources> InCachedResources);
+
+	/**
 	 * Request an uninitialized sample buffer.
 	 * Should be used when the buffer could be filled by something else.
 	 * SetProperties should still be called after.
@@ -328,6 +335,17 @@ public:
 		return true;
 	}
 
+	virtual bool GetFullRange() const override
+	{
+		return bFullRange;
+	}
+
+	/** Marks an RGB sample as full range (codes 0-1023) rather than SMPTE levels. Reset when the sample returns to its pool. */
+	void SetFullRange(bool bInFullRange)
+	{
+		bFullRange = bInFullRange;
+	}
+
 	UE_API virtual bool IsOutputSrgb() const override;
 
 	UE_API virtual bool HasEncodingOverride() const;
@@ -428,6 +446,7 @@ protected:
 		CachedOCIOResources.Reset();
 		Texture.SafeRelease();
 		OriginalSample.Reset();
+		bFullRange = false;
 	}
 
 	/**
@@ -491,6 +510,9 @@ private:
 
 	/** Time offset evaluated on game thread for JITR */
 	double EvaluationOffsetInSeconds = 0;
+
+	/** Whether an RGB sample uses full range (codes 0-1023) rather than SMPTE levels. */
+	bool bFullRange = false;
 
 private:
 	/** Manual source color space & encoding overrides. */

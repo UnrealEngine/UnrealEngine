@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Unix/UnixSignalHeartBeat.h"
 #include "Unix/UnixPlatformRealTimeSignals.h"
@@ -180,11 +181,11 @@ void FUnixSignalGameHitchHeartBeat::FrameStart(bool bSkipThisFrame)
 #if USE_HITCH_DETECTION
 	check(IsInGameThread());
 
-	UE_LOGF(LogUnixHeartBeat, VeryVerbose, "bDisabled:%ls SuspendCount:%d bTimerCreated:%ls TimerId:%d timer:%d",
+	UE_LOGF(LogUnixHeartBeat, VeryVerbose, "bDisabled:%ls SuspendCount:%d bTimerCreated:%ls TimerId:%" UINT64_FMT " timer:%ld",
 		bDisabled ? TEXT("true") : TEXT("false"), 
 		SuspendCount, 
 		bTimerCreated ? TEXT("true") : TEXT("false"),
-		TimerId, 
+		(uint64)TimerId, 
 		bTimerCreated ? TimerGetTime(TimerId).tv_nsec : 0);
 
 	if (!bDisabled && SuspendCount == 0 && bTimerCreated)

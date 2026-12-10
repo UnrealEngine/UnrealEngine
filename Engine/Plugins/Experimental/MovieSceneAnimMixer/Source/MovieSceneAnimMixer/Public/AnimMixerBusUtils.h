@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -31,7 +32,7 @@ struct MOVIESCENEANIMMIXER_API FBusDependencyGraph
 	bool IsReachable(FName StartBus, FName TargetBus) const;
 };
 
-struct MOVIESCENEANIMMIXER_API FAnimMixerBusValidationResult
+struct FAnimMixerBusValidationResult
 {
 	TArray<FString> Errors;
 	TArray<FString> Warnings;

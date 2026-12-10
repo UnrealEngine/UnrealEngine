@@ -1,7 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 
 #include "SAdvancedCopyReportDialog.h"
+#include "Algo/Sort.h"
 #include "Modules/ModuleManager.h"
 #include "Widgets/SWindow.h"
 #include "Layout/WidgetPath.h"
@@ -215,6 +217,22 @@ void SAdvancedCopyReportDialog::Construct( const FArguments& InArgs, const FAdva
 				]
 			]
 
+			+ SVerticalBox::Slot()
+			.AutoHeight()
+			.Padding(0, 4)
+			[
+				SNew(SCheckBox)
+				.ToolTipText(LOCTEXT("CopySelectionUnfilteredTooltip", "Copy every selected asset type. By default levels, Engine content and content of non-project plugins are left out of the selection and not gathered as dependencies; when on they copy too, and the selection's own plugin counts as project content. Toggling this rebuilds the destination map."))
+				.Type(ESlateCheckBoxType::CheckBox)
+				.IsChecked(this, &SAdvancedCopyReportDialog::IsCopyingSelectionUnfiltered)
+				.OnCheckStateChanged(this, &SAdvancedCopyReportDialog::ToggleCopyingSelectionUnfiltered)
+				.Padding(4.f)
+				[
+					SNew(STextBlock)
+					.Text(LOCTEXT("CopySelectionUnfiltered", "Copy All Asset Types (Including Levels)"))
+				]
+			]
+
 			// Find...
 			+ SVerticalBox::Slot()
 			.AutoHeight()
@@ -318,6 +336,19 @@ void SAdvancedCopyReportDialog::ToggleGeneratingDependencies(ECheckBoxState NewS
 	AssetTools.InitAdvancedCopyFromCopyParams(CurrentCopyParams);
 }
 
+ECheckBoxState SAdvancedCopyReportDialog::IsCopyingSelectionUnfiltered() const
+{
+	return CurrentCopyParams.bCopySelectionUnfiltered ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
+}
+
+void SAdvancedCopyReportDialog::ToggleCopyingSelectionUnfiltered(ECheckBoxState NewState)
+{
+	CurrentCopyParams.bCopySelectionUnfiltered = NewState == ECheckBoxState::Checked;
+	CloseDialog();
+	IAssetTools& AssetTools = IAssetTools::Get();
+	AssetTools.InitAdvancedCopyFromCopyParams(CurrentCopyParams);
+}
+
 void SAdvancedCopyReportDialog::OpenPackageReportDialog(const FAdvancedCopyParams& InParams, const FString& Destination, const TArray<TMap<FString, FString>>& InDestinationMap, const TArray<TMap<FName, FName>>& DependencyMap, const SAdvancedCopyReportDialog::FOnReportConfirmed& InOnReportConfirmed)
 {
 	TSharedRef<SWindow> ReportWindow = SNew(SWindow)
@@ -362,20 +393,67 @@ void SAdvancedCopyReportDialog::GetChildrenForTree( TSharedPtr<FAdvancedCopyRepo
 
 void SAdvancedCopyReportDialog::ConstructNodeTree(const TArray<TMap<FString, FString>>& DestinationMap, const TArray<TMap<FName, FName>>& DependencyMap)
 {
+	// AddPackage attaches a dependency under its parent only if the parent is already in the tree, and
+	// TMap order is not insertion order. Sorting by tree path (root/.../parent/source) puts every parent
+	// before its children. An entry whose parent is not in this map, or which sits on a cycle, is a root.
+	struct FEntry
+	{
+		const TPair<FString, FString>* Package = nullptr;
+		FName DependencyOf;
+		FString TreePath;
+	};
+	TArray<FEntry> Entries;
+	TMap<FName, int32> EntryIndexBySource;
+
 	for (int32 MapIndex = 0; MapIndex < DestinationMap.Num(); MapIndex++)
 	{
-		TMap<FString, FString> SingleDestinationMap = DestinationMap[MapIndex];
-		TMap<FName, FName> SingleDependencyMap = DependencyMap[MapIndex];
-		for (auto PackageIt = SingleDestinationMap.CreateConstIterator(); PackageIt; ++PackageIt)
+		const TMap<FString, FString>& SingleDestinationMap = DestinationMap[MapIndex];
+		const TMap<FName, FName>& SingleDependencyMap = DependencyMap[MapIndex];
+
+		Entries.Reset(SingleDestinationMap.Num());
+		EntryIndexBySource.Reset();
+		for (const TPair<FString, FString>& Package : SingleDestinationMap)
 		{
-			FString SourceString = *PackageIt.Key();
-			const FName* DependencyOfPtr = SingleDependencyMap.Find(FName(*SourceString));
-			FString DependencyOf = FString();
-			if (DependencyOfPtr)
+			const FName Source(*Package.Key);
+			FEntry& Entry = Entries.AddDefaulted_GetRef();
+			Entry.Package = &Package;
+			if (const FName* DependencyOf = SingleDependencyMap.Find(Source))
 			{
-				DependencyOf = DependencyOfPtr->ToString();
+				Entry.DependencyOf = *DependencyOf;
 			}
-			PackageReportRootNode.AddPackage(SourceString, *PackageIt.Value(), DependencyOf);
+			EntryIndexBySource.Add(Source, Entries.Num() - 1);
+		}
+
+		// Every dangling parent first: an ancestor walk below can reach an entry this loop has not visited yet.
+		for (FEntry& Entry : Entries)
+		{
+			if (!Entry.DependencyOf.IsNone() && !EntryIndexBySource.Contains(Entry.DependencyOf))
+			{
+				Entry.DependencyOf = NAME_None;
+			}
+		}
+		for (FEntry& Entry : Entries)
+		{
+			Entry.TreePath = Entry.Package->Key;
+			int32 NumAncestors = 0;
+			for (const FEntry* Parent = &Entry; !Parent->DependencyOf.IsNone(); ++NumAncestors)
+			{
+				if (NumAncestors == Entries.Num())
+				{
+					// More ancestors than entries: a cycle. Show the entry as a root.
+					Entry.DependencyOf = NAME_None;
+					Entry.TreePath = Entry.Package->Key;
+					break;
+				}
+				Parent = &Entries[EntryIndexBySource.FindChecked(Parent->DependencyOf)];
+				Entry.TreePath = Parent->Package->Key / Entry.TreePath;
+			}
+		}
+
+		Algo::SortBy(Entries, &FEntry::TreePath);
+		for (const FEntry& Entry : Entries)
+		{
+			PackageReportRootNode.AddPackage(Entry.Package->Key, Entry.Package->Value, Entry.DependencyOf.IsNone() ? FString() : Entry.DependencyOf.ToString());
 		}
 	}
 }

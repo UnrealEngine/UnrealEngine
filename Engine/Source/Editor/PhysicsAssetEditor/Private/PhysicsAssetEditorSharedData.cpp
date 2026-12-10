@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "PhysicsAssetEditorSharedData.h"
 #include "Animation/MirrorDataTable.h"
@@ -288,7 +289,12 @@ FPhysicsAssetEditorSharedData::FPhysicsAssetEditorSharedData()
 
 FPhysicsAssetEditorSharedData::~FPhysicsAssetEditorSharedData()
 {
-
+	// Clean up any pending deferred refresh ticker
+	if (DeferredRefreshTickerHandle.IsValid())
+	{
+		FTSTicker::GetCoreTicker().RemoveTicker(DeferredRefreshTickerHandle);
+		DeferredRefreshTickerHandle.Reset();
+	}
 }
 
 void FPhysicsAssetEditorSharedData::Initialize(const TSharedRef<IPersonaPreviewScene>& InPreviewScene)
@@ -1007,6 +1013,41 @@ void FPhysicsAssetEditorSharedData::RefreshPhysicsAssetChange(const UPhysicsAsse
 		EnableSimulation(false);
 
 		InitializeOverlappingBodyPairs();
+	}
+}
+
+void FPhysicsAssetEditorSharedData::RequestDeferredRefreshPhysicsAsset()
+{
+	if (!bDeferredPhysicsAssetRefreshPending)
+	{
+		bDeferredPhysicsAssetRefreshPending = true;
+
+		// Register a one-shot ticker to flush on the next tick. This coalesces all property change 
+		// callbacks that fire within the same frame (e.g. multi-object editing in the Details panel)
+		// into a single RefreshPhysicsAssetChange call.
+		DeferredRefreshTickerHandle = FTSTicker::GetCoreTicker().AddTicker(
+			FTickerDelegate::CreateLambda([this](float DeltaTime)
+			{
+				FlushDeferredRefreshPhysicsAsset();
+				return false; // One-shot: don't tick again
+			})
+		);
+	}
+}
+
+void FPhysicsAssetEditorSharedData::FlushDeferredRefreshPhysicsAsset()
+{
+	if (bDeferredPhysicsAssetRefreshPending)
+	{
+		bDeferredPhysicsAssetRefreshPending = false;
+
+		if (DeferredRefreshTickerHandle.IsValid())
+		{
+			FTSTicker::GetCoreTicker().RemoveTicker(DeferredRefreshTickerHandle);
+			DeferredRefreshTickerHandle.Reset();
+		}
+
+		RefreshPhysicsAssetChange(PhysicsAsset, false);
 	}
 }
 

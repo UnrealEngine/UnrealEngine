@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 #include "Views/SoundDashboardViewFactory.h"
 
 #include "Algo/Accumulate.h"
@@ -172,6 +173,30 @@ namespace UE::Audio::Insights
 			}
 
 			return false;
+		}
+
+		ESoundDashboardFilterFlags GetFilterFlagForEntryType(ESoundDashboardEntryType InEntryType)
+		{
+			switch (InEntryType)
+			{
+				case ESoundDashboardEntryType::MetaSound:
+					return ESoundDashboardFilterFlags::MetaSound;
+
+				case ESoundDashboardEntryType::SoundCue:
+					return ESoundDashboardFilterFlags::SoundCue;
+
+				case ESoundDashboardEntryType::ProceduralSource:
+					return ESoundDashboardFilterFlags::ProceduralSource;
+
+				case ESoundDashboardEntryType::SoundWave:
+					return ESoundDashboardFilterFlags::SoundWave;
+
+				case ESoundDashboardEntryType::SoundCueTemplate:
+					return ESoundDashboardFilterFlags::SoundCueTemplate;
+
+				default:
+					return ESoundDashboardFilterFlags::None;
+			}
 		}
 
 		bool HasPinEntryType(const IDashboardDataTreeViewEntry& InEntry, const FSoundDashboardEntry::EPinnedEntryType PinnedEntryType)
@@ -867,14 +892,14 @@ namespace UE::Audio::Insights
 					FSlateStyle::Get().CreateToggleButtonContent("AudioInsights.Icon.SoundDashboard.Solo", "SmallButtonText", SoloColorFunc, SoloTextFunc)
 				]
 			]
-			// Clear Mutes/Solos button
+			// Clear All Sound Mutes/Solos button
 			+ SHorizontalBox::Slot()
 			.AutoWidth()
 			.Padding(8.0f, 6.0f)
 			[
 				SNew(SButton)
 				.ButtonStyle(&FAppStyle::Get().GetWidgetStyle<FButtonStyle>("SimpleButton"))
-				.ToolTipText(LOCTEXT("SoundsDashboard_ClearMutesAndSolosTooltipText", "Clears all assigned mute/solo states."))
+				.ToolTipText(LOCTEXT("SoundsDashboard_ClearMutesAndSolosTooltipText", "Clears all assigned sound mute/solo states."))
 				.OnClicked_Lambda([this]()
 				{
 					ClearMutesAndSolos();
@@ -884,7 +909,7 @@ namespace UE::Audio::Insights
 					return FReply::Handled();
 				})
 				[
-					FSlateStyle::Get().FSlateStyle::Get().CreateButtonContentWidget("AudioInsights.Icon.SoundDashboard.Reset", LOCTEXT("SoundsDashboard_ClearMutesAndSolosButtonText", "Clear All Mutes/Solos"), "SmallButtonText")
+					FSlateStyle::Get().FSlateStyle::Get().CreateButtonContentWidget("AudioInsights.Icon.SoundDashboard.Reset", LOCTEXT("SoundsDashboard_ClearMutesAndSolosButtonText", "Clear All Sound Mutes/Solos"), "SmallButtonText")
 				]
 			];
 	}
@@ -977,7 +1002,14 @@ namespace UE::Audio::Insights
 				};
 
 				SelectedFilterFlags = GetActiveFilterFlags();
+				
+				const bool bWasPinnedFilterEnabled = bIsPinnedCategoryFilterEnabled;
 				bIsPinnedCategoryFilterEnabled = EnumHasAnyFlags(SelectedFilterFlags, ESoundDashboardFilterFlags::Pinned);
+
+				if (bWasPinnedFilterEnabled != bIsPinnedCategoryFilterEnabled)
+				{
+					SyncPinnedOriginalPlotStates();
+				}
 
 				UpdateFilterReason = EProcessReason::FilterUpdated;
 			});
@@ -1404,28 +1436,9 @@ namespace UE::Audio::Insights
 			}
 
 			FSoundDashboardEntry& SoundCategoryEntry = FSoundDashboardViewFactoryPrivate::CastEntry(InEntry);
-			bool bEntryTypePassesFilter = false;
 
-			switch (SoundCategoryEntry.EntryType)
-			{
-				case ESoundDashboardEntryType::MetaSound:
-					bEntryTypePassesFilter = EnumHasAnyFlags(SelectedFilterFlags, ESoundDashboardFilterFlags::MetaSound);
-					break;
-				case ESoundDashboardEntryType::SoundCue:
-					bEntryTypePassesFilter = EnumHasAnyFlags(SelectedFilterFlags, ESoundDashboardFilterFlags::SoundCue);
-					break;
-				case ESoundDashboardEntryType::ProceduralSource:
-					bEntryTypePassesFilter = EnumHasAnyFlags(SelectedFilterFlags, ESoundDashboardFilterFlags::ProceduralSource);
-					break;
-				case ESoundDashboardEntryType::SoundWave:
-					bEntryTypePassesFilter = EnumHasAnyFlags(SelectedFilterFlags, ESoundDashboardFilterFlags::SoundWave);
-					break;
-				case ESoundDashboardEntryType::SoundCueTemplate:
-					bEntryTypePassesFilter = EnumHasAnyFlags(SelectedFilterFlags, ESoundDashboardFilterFlags::SoundCueTemplate);
-					break;
-				default:
-					break;
-			}
+			const ESoundDashboardFilterFlags EntryFilterFlag = FSoundDashboardViewFactoryPrivate::GetFilterFlagForEntryType(SoundCategoryEntry.EntryType);
+			const bool bEntryTypePassesFilter = EntryFilterFlag != ESoundDashboardFilterFlags::None && EnumHasAnyFlags(SelectedFilterFlags, EntryFilterFlag);
 
 			if (!bEntryTypePassesFilter)
 			{
@@ -2965,7 +2978,7 @@ namespace UE::Audio::Insights
 
 	void FSoundDashboardViewFactory::OnTimingViewTimeMarkerChanged(double InTimeMarker)
 	{
-		OnUpdatePlotVisibility.Broadcast(DataViewEntries);
+		OnUpdatePlotVisibility.Broadcast(GetEntriesForPlotData());
 	}
 
 	void FSoundDashboardViewFactory::HandleOnTimeControlMethodReset()
@@ -2996,6 +3009,11 @@ namespace UE::Audio::Insights
 
 	void FSoundDashboardViewFactory::ResetPlots()
 	{
+		if (PinnedItemEntries.IsValid())
+		{
+			SetShowPlotRecursive(PinnedItemEntries->GetPinnedSectionEntry(), false);
+		}
+
 		for (const TSharedPtr<IDashboardDataTreeViewEntry>& Entry : DataViewEntries)
 		{
 			SetShowPlotRecursive(Entry, false);
@@ -3004,14 +3022,79 @@ namespace UE::Audio::Insights
 		BroadcastPlotUpdate();
 	}
 
-	void FSoundDashboardViewFactory::BroadcastPlotUpdate()
+	TArray<TSharedPtr<IDashboardDataTreeViewEntry>> FSoundDashboardViewFactory::GetEntriesForPlotData() const
 	{
-		if (FilteredEntriesListView.IsValid())
+		using namespace FSoundDashboardViewFactoryPrivate;
+
+		if (!PinnedItemEntries.IsValid() || !bIsPinnedCategoryFilterEnabled || SelectedFilterFlags == AllFilterFlags)
 		{
-			OnProcessPlotData.Broadcast(DataViewEntries, FilteredEntriesListView->GetSelectedItems(), true /*bForceUpdate*/);
+			return DataViewEntries;
 		}
 
-		OnUpdatePlotVisibility.Broadcast(DataViewEntries);
+		TArray<TSharedPtr<IDashboardDataTreeViewEntry>> PlotEntries = DataViewEntries;
+
+		for (const TSharedPtr<FPinnedSoundEntryWrapper>& CategoryWrapper : PinnedItemEntries->PinnedWrapperChildren)
+		{
+			if (!CategoryWrapper.IsValid())
+			{
+				continue;
+			}
+
+			const FSoundDashboardEntry& PinnedCategoryEntry  = CastEntry(*CategoryWrapper->GetPinnedSectionEntry());
+			const ESoundDashboardFilterFlags EntryFilterFlag = GetFilterFlagForEntryType(PinnedCategoryEntry.EntryType);
+			
+			const bool bEntryTypePassesFilter = EntryFilterFlag != ESoundDashboardFilterFlags::None && EnumHasAnyFlags(SelectedFilterFlags, EntryFilterFlag);
+
+			if (bEntryTypePassesFilter)
+			{
+				continue;
+			}
+
+			// In ActiveSounds/FlatList modes, this wrapper is the individual entry (not a category).
+			// Add its original directly so CollectDataRecursive can reach it and its children.
+			if (!IsCategoryItem(*CategoryWrapper->GetPinnedSectionEntry()))
+			{
+				const TSharedPtr<IDashboardDataTreeViewEntry> OriginalEntry = CategoryWrapper->GetOriginalDataEntry();
+				if (OriginalEntry.IsValid() && CastEntry(*OriginalEntry).bIsPlotActive)
+				{
+					PlotEntries.Emplace(OriginalEntry);
+				}
+			}
+
+			for (const TSharedPtr<FPinnedSoundEntryWrapper>& EntryWrapper : CategoryWrapper->PinnedWrapperChildren)
+			{
+				if (!EntryWrapper.IsValid())
+				{
+					continue;
+				}
+
+				const TSharedPtr<IDashboardDataTreeViewEntry> OriginalEntry = EntryWrapper->GetOriginalDataEntry();
+				if (!OriginalEntry.IsValid())
+				{
+					continue;
+				}
+
+				const FSoundDashboardEntry& OriginalSoundEntry = CastEntry(*OriginalEntry);
+				if (OriginalSoundEntry.bIsPlotActive)
+				{
+					PlotEntries.Emplace(OriginalEntry);
+				}
+			}
+		}
+
+		return PlotEntries;
+	}
+
+	void FSoundDashboardViewFactory::BroadcastPlotUpdate()
+	{
+		const TArray<TSharedPtr<IDashboardDataTreeViewEntry>> PlotEntries = GetEntriesForPlotData();
+
+		if (FilteredEntriesListView.IsValid())
+		{
+			OnProcessPlotData.Broadcast(PlotEntries, FilteredEntriesListView->GetSelectedItems(), true /*bForceUpdate*/);
+		}
+
+		OnUpdatePlotVisibility.Broadcast(PlotEntries);
 	}
 
 	TSharedRef<SWidget> FSoundDashboardViewFactory::MakeShowPlotWidget()
@@ -3182,6 +3265,11 @@ namespace UE::Audio::Insights
 		}
 
 		BroadcastPlotUpdate();
+
+		if (bShowPlot)
+		{
+			OnUserActivatedPlot.Broadcast();
+		}
 	}
 
 	void FSoundDashboardViewFactory::SetShowPlotRecursive(const TSharedPtr<IDashboardDataTreeViewEntry>& Entry, const bool bShowPlot)
@@ -3312,24 +3400,21 @@ namespace UE::Audio::Insights
 
 	void FSoundDashboardViewFactory::ProcessPlotData()
 	{
-#if WITH_EDITOR
+		const TArray<TSharedPtr<IDashboardDataTreeViewEntry>> PlotEntries = GetEntriesForPlotData();
+
 		if (FilteredEntriesListView.IsValid())
 		{
-			OnProcessPlotData.Broadcast(DataViewEntries, FilteredEntriesListView->GetSelectedItems(), false /*bForceUpdate*/);
+			OnProcessPlotData.Broadcast(PlotEntries, FilteredEntriesListView->GetSelectedItems(), false /*bForceUpdate*/);
 		}
-#else
-		if (FilteredEntriesListView.IsValid())
-		{
-			OnProcessPlotData.Broadcast(DataViewEntries, FilteredEntriesListView->GetSelectedItems(), false /*bForceUpdate*/);
-		}
+#if !WITH_EDITOR
 		else
 		{
 			// In standalone, we still want to process entries as the trace file loads in
 			// Send an empty array for selected items and broadcast the data
 			const TArray<TSharedPtr<IDashboardDataTreeViewEntry>> EmptySelectedEntriesContainer;
-			OnProcessPlotData.Broadcast(DataViewEntries, EmptySelectedEntriesContainer, false /*bForceUpdate*/);
+			OnProcessPlotData.Broadcast(PlotEntries, EmptySelectedEntriesContainer, false /*bForceUpdate*/);
 		}
-#endif // WITH_EDITOR
+#endif // !WITH_EDITOR
 	}
 
 	TMap<FName, FSoundPlotsWidgetView::FPlotColumnInfo> FSoundDashboardViewFactory::GetPlotColumnInfo()
@@ -3917,6 +4002,60 @@ namespace UE::Audio::Insights
 		else
 		{
 			PinnedItemEntries->UpdateParams();
+		}
+	}
+
+	void FSoundDashboardViewFactory::SyncPinnedOriginalPlotStates()
+	{
+		using namespace FSoundDashboardViewFactoryPrivate;
+
+		if (!PinnedItemEntries.IsValid())
+		{
+			return;
+		}
+
+		auto SyncWrapper = [bRestoreFromPinnedCopy = bIsPinnedCategoryFilterEnabled](const TSharedPtr<FPinnedSoundEntryWrapper>& InWrapper)
+		{
+			const TSharedPtr<IDashboardDataTreeViewEntry> OriginalEntry = InWrapper->GetOriginalDataEntry();
+			if (!OriginalEntry.IsValid())
+			{
+				return;
+			}
+
+			FSoundDashboardEntry& OriginalSoundEntry = CastEntry(*OriginalEntry);
+			if (bRestoreFromPinnedCopy)
+			{
+				OriginalSoundEntry.bIsPlotActive = CastEntry(*InWrapper->GetPinnedSectionEntry()).bIsPlotActive;
+			}
+			else
+			{
+				OriginalSoundEntry.bIsPlotActive = false;
+			}
+		};
+
+		for (const TSharedPtr<FPinnedSoundEntryWrapper>& CategoryWrapper : PinnedItemEntries->PinnedWrapperChildren)
+		{
+			if (!CategoryWrapper.IsValid())
+			{
+				continue;
+			}
+
+			if (!IsCategoryItem(*CategoryWrapper->GetPinnedSectionEntry()))
+			{
+				SyncWrapper(CategoryWrapper);
+
+				continue;
+			}
+
+			for (const TSharedPtr<FPinnedSoundEntryWrapper>& EntryWrapper : CategoryWrapper->PinnedWrapperChildren)
+			{
+				if (!EntryWrapper.IsValid())
+				{
+					continue;
+				}
+
+				SyncWrapper(EntryWrapper);
+			}
 		}
 	}
 

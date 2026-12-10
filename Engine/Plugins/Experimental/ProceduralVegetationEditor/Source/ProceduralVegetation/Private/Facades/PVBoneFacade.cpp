@@ -1,4 +1,5 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Facades/PVBoneFacade.h"
 #include "ProceduralVegetationModule.h"
@@ -288,7 +289,7 @@ namespace PV::Facades
 			check(Positions.Num() > 0 && Positions.Num() >= RootPointIndex);
 			const FVector RootPointPosition = FVector(Positions[RootPointIndex]);
 			const int32 TrunkBoneIndex = CurrentBoneIndex;
-			FBoneNode TrunkBoneNode{ "Root", TrunkBoneIndex, RootBoneIndex, RootPointIndex, TrunkIndex, 1.0, FTransform{RootPointPosition}};
+			FBoneNode TrunkBoneNode{ "Root", TrunkBoneIndex, RootBoneIndex, RootPointIndex, TrunkIndex, 1.0, FTransform{RootPointPosition}, RootPointPosition};
 			CurrentBoneIndex++;
 			Bones.Emplace(MoveTemp(TrunkBoneNode));
 

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "EnvironmentQuery/EnvQueryTypes.h"
 #include "UObject/Package.h"
@@ -54,6 +55,22 @@ FVector FEnvQueryResult::GetItemAsLocation(int32 Index) const
 	return FVector::ZeroVector;
 }
 
+FTransform FEnvQueryResult::GetItemAsTransform(int32 Index) const
+{
+	if (Items.IsValidIndex(Index) &&
+		(ItemType.Get() != nullptr) &&
+		ItemType->IsChildOf(UEnvQueryItemType_VectorBase::StaticClass()))
+	{
+		UEnvQueryItemType_VectorBase* DefTypeOb = ItemType->GetDefaultObject<UEnvQueryItemType_VectorBase>();
+		check(DefTypeOb != nullptr);
+		const FVector ItemLocation = DefTypeOb->GetItemLocation(RawData.GetData() + Items[Index].DataOffset);
+		const FRotator ItemRotation = DefTypeOb->GetItemRotation(RawData.GetData() + Items[Index].DataOffset);
+		return FTransform(ItemRotation, ItemLocation);
+	}
+
+	return FTransform::Identity;
+}
+
 void FEnvQueryResult::GetAllAsActors(TArray<AActor*>& OutActors) const
 {
 	if ((ItemType.Get() != nullptr) &&
@@ -86,6 +103,26 @@ void FEnvQueryResult::GetAllAsLocations(TArray<FVector>& OutLocations) const
 		for (const FEnvQueryItem& Item : Items)
 		{
 			OutLocations.Add(DefTypeOb->GetItemLocation(RawData.GetData() + Item.DataOffset));
+		}
+	}
+}
+
+void FEnvQueryResult::GetAllAsTransforms(TArray<FTransform>& OutTransforms) const
+{
+	if ((ItemType.Get() != nullptr) &&
+		ItemType->IsChildOf(UEnvQueryItemType_VectorBase::StaticClass()) &&
+		(Items.Num() > 0))
+	{
+		UEnvQueryItemType_VectorBase* DefTypeOb = ItemType->GetDefaultObject<UEnvQueryItemType_VectorBase>();
+		check(DefTypeOb != nullptr);
+
+		OutTransforms.Reserve(OutTransforms.Num() + Items.Num());
+
+		for (const FEnvQueryItem& Item : Items)
+		{
+			const FVector ItemLocation = DefTypeOb->GetItemLocation(RawData.GetData() + Item.DataOffset);
+			const FRotator ItemRotation = DefTypeOb->GetItemRotation(RawData.GetData() + Item.DataOffset);
+			OutTransforms.Add(FTransform(ItemRotation, ItemLocation));
 		}
 	}
 }
@@ -296,48 +333,62 @@ namespace FEQSHelpers
 			return nullptr;
 		}
 
-		if (NavDataOverrideContext)
+		if (const ANavigationData* NavDataOverride = FindNavigationDataOverride(*NavSys, QueryInstance, NavDataOverrideContext))
 		{
-			TArray<AActor*> NavDataCandidateActors;
-			if (QueryInstance.PrepareContext(NavDataOverrideContext, NavDataCandidateActors))
+			return NavDataOverride;
+		}
+
+		return FindNavigationDataForObject(*NavSys, QueryInstance.Owner.IsValid() ? QueryInstance.Owner.Get() : nullptr);
+	}
+
+	const ANavigationData* FindNavigationDataOverride(const UNavigationSystemV1& NavSys, FEnvQueryInstance& QueryInstance, TSubclassOf<UEnvQueryContext> NavDataOverrideContext)
+	{
+		if (!NavDataOverrideContext)
+		{
+			return nullptr;
+		}
+
+		TArray<AActor*> NavDataCandidateActors;
+		if (QueryInstance.PrepareContext(NavDataOverrideContext, NavDataCandidateActors))
+		{
+			for (const AActor* NavDataCandidateActor : NavDataCandidateActors)
 			{
-				for (const AActor* NavDataCandidateActor : NavDataCandidateActors)
+				if (const ANavigationData* NavDataCandidate = Cast<ANavigationData>(NavDataCandidateActor))
 				{
-					if (const ANavigationData* NavDataCandidate = Cast<ANavigationData>(NavDataCandidateActor))
+					// NavigationData found, we can stop here
+					return NavDataCandidate;
+				}
+
+				// Check if this actor use a NavData that could be used
+				if (const INavAgentInterface* NavAgent = Cast<INavAgentInterface>(QueryInstance.Owner.Get()))
+				{
+					const FNavAgentProperties& NavAgentProps = NavAgent->GetNavAgentPropertiesRef();
+					if (NavAgentProps.IsValid() || NavAgentProps.PreferredNavData.IsValid())	// test that to avoid GetNavDataForProps warning
 					{
-						// NavigationData found, we can stop here
-						return NavDataCandidate;
-					}
-					if (NavSys)
-					{
-						// Check if this actor use a NavData that could be used
-						if (const INavAgentInterface* NavAgent = Cast<INavAgentInterface>(QueryInstance.Owner.Get()))
+						if (const ANavigationData* AgentNavData = NavSys.GetNavDataForProps(NavAgent->GetNavAgentPropertiesRef()))
 						{
-							const FNavAgentProperties& NavAgentProps = NavAgent->GetNavAgentPropertiesRef();
-							if (NavAgentProps.IsValid() || NavAgentProps.PreferredNavData.IsValid())	// test that to avoid GetNavDataForProps warning
-							{
-								if (const ANavigationData* AgentNavData = NavSys->GetNavDataForProps(NavAgent->GetNavAgentPropertiesRef()))
-								{
-									return AgentNavData;
-								}
-							}
+							return AgentNavData;
 						}
 					}
 				}
 			}
 		}
 
-		// try to match navigation agent for querier
-		if (const INavAgentInterface* NavAgent = QueryInstance.Owner.IsValid() ? Cast<INavAgentInterface>(QueryInstance.Owner.Get()) : nullptr)
+		return nullptr;
+	}
+
+	const ANavigationData* FindNavigationDataForObject(const UNavigationSystemV1& NavSys, const UObject* Object)
+	{
+		if (const INavAgentInterface* NavAgent = Cast<INavAgentInterface>(Object))
 		{
 			const FNavAgentProperties& NavAgentProps = NavAgent->GetNavAgentPropertiesRef();
 			if (NavAgentProps.IsValid() || NavAgentProps.PreferredNavData.IsValid())
 			{
-				return NavSys->GetNavDataForProps(NavAgentProps, NavAgent->GetNavAgentLocation());
+				return NavSys.GetNavDataForProps(NavAgentProps, NavAgent->GetNavAgentLocation());
 			}
 		}
 
-		return NavSys->GetDefaultNavDataInstance();
+		return NavSys.GetDefaultNavDataInstance();
 	}
 }
 
@@ -505,7 +556,8 @@ void FEQSParametrizedQueryExecutionRequest::PostEditChangeProperty(UObject& Owne
 	}
 	else if (PropertyChangedEvent.Property->GetFName() == GET_MEMBER_NAME_CHECKED(FAIDynamicParam, bAllowBBKey))
 	{
-		const int32 ChangedIndex = PropertyChangedEvent.GetArrayIndex(GET_MEMBER_NAME_CHECKED(FEQSParametrizedQueryExecutionRequest, QueryConfig).ToString());
+		static const FProperty* QueryConfigProperty = FEQSParametrizedQueryExecutionRequest::StaticStruct()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(FEQSParametrizedQueryExecutionRequest, QueryConfig));
+		const int32 ChangedIndex = PropertyChangedEvent.GetArrayIndex(QueryConfigProperty);
 		if (QueryConfig.IsValidIndex(ChangedIndex))
 		{
 			if (!QueryConfig[ChangedIndex].bAllowBBKey)

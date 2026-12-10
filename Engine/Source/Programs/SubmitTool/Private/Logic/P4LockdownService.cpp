@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "P4LockdownService.h"
 #include "CommandLine/CmdLineParameters.h"
@@ -39,6 +40,7 @@ void FP4LockdownService::DownloadAllowListData()
 			DepotPaths.Add(Pair.Value);
 		}
 
+		DownloadedFiles = MakeShared<TMap<FString, FSharedBuffer>>();
 		DownloadTask = ServiceProvider.Pin()->GetService<ISTSourceControlService>()->DownloadFiles(MoveTemp(DepotPaths), DownloadedFiles, true);
 	}
 }
@@ -74,9 +76,9 @@ bool FP4LockdownService::WaitForAllowListData()
 			bool bSuccess = false;
 			for (const TPair<FString, FString>& Pair : InPaths)
 			{
-				if (DownloadedFiles.Contains(Pair.Value))
+				if (DownloadedFiles != nullptr && DownloadedFiles->Contains(Pair.Value))
 				{
-					FSharedBuffer FileBuffer = DownloadedFiles[Pair.Value];
+					FSharedBuffer FileBuffer = (*DownloadedFiles)[Pair.Value];
 					const FString Path = GetFilePath(Pair.Key);
 					if (TUniquePtr<FArchive> File{ IFileManager::Get().CreateFileWriter(*Path, FILEWRITE_EvenIfReadOnly) })
 					{

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -51,7 +52,7 @@ namespace Chaos::SpatialPartition::AabbTreeAlgorithm
 		int32 AllocateNode();
 		int32 BuildLeaf(const TArrayView<const FAabbTreeLeafElement>& Elements, const int32 NodeIndex);
 
-		void AddNewWorkload(const TArrayView<const FAabbTreeLeafElement>& Elements, const int32 NodeIndex, const int32 Depth);
+		void AddNewWorkload(const TArrayView<FAabbTreeLeafElement>& Elements, const int32 NodeIndex, const int32 Depth);
 		void SplitWorkload(const FWorkload& ParentWorkload, const int32 SplitIndex);
 
 		void Initialize(FWorkload& Workload);
@@ -137,7 +138,7 @@ namespace Chaos::SpatialPartition::AabbTreeAlgorithm
 
 		struct FWorkload
 		{
-			TArrayView<const FAabbTreeLeafElement> Elements;
+			TArrayView<FAabbTreeLeafElement> Elements;
 			int32 NodeIndex = INDEX_NONE;
 			int32 Depth = 0;
 			EState State = EState::Setup;

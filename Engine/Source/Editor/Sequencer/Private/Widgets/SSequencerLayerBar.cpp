@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Widgets/SSequencerLayerBar.h"
 
@@ -36,7 +37,7 @@ namespace UE
 namespace Sequencer
 {
 
-/** A hotspot representing a section */
+/** A hotspot representing a layer bar */
 struct FLayerBarHotspot
 	: ITrackAreaHotspot
 	, IMouseHandlerHotspot
@@ -54,8 +55,13 @@ struct FLayerBarHotspot
 	}
 	TOptional<FFrameNumber> GetTime() const override
 	{
-		return LayerBar->ComputeRange().GetLowerBoundValue();
+		const TRange<FFrameNumber> Range = LayerBar->ComputeRange();
+		if (Range.GetLowerBound().IsOpen())
+		{
+			return TOptional<FFrameNumber>();
+		}
 
+		return Range.GetLowerBoundValue();
 	}
 	TOptional<FFrameTime> GetOffsetTime() const override
 	{
@@ -63,7 +69,11 @@ struct FLayerBarHotspot
 	}
 	TSharedPtr<ISequencerEditToolDragOperation> InitiateDrag(const FPointerEvent& MouseEvent) override
 	{
-		TSharedPtr<FSequencer> Sequencer = WeakSequencer.Pin();
+		const TSharedPtr<FSequencer> Sequencer = WeakSequencer.Pin();
+		if (!Sequencer.IsValid())
+		{
+			return nullptr;
+		}
 
 		FSequencerSelection& Selection = Sequencer->GetSelection();
 
@@ -76,7 +86,7 @@ struct FLayerBarHotspot
 
 		if (!MouseEvent.IsShiftDown())
 		{
-			return MakeShareable( new FMoveKeysAndSections( *Sequencer, ESequencerMoveOperationType::MoveSections | ESequencerMoveOperationType::MoveKeys) );
+			return MakeShared<FMoveKeysAndSections>(*Sequencer, ESequencerMoveOperationType::MoveSections | ESequencerMoveOperationType::MoveKeys);
 		}
 
 		return nullptr;
@@ -97,7 +107,7 @@ struct FLayerBarHotspot
 	TWeakPtr<FSequencer> WeakSequencer;
 };
 
-/** A hotspot representing a section */
+/** A hotspot representing a layer bar stretch handle */
 struct FLayerBarStretchHotspot
 	: ITrackAreaHotspot
 	, IMouseHandlerHotspot
@@ -116,9 +126,14 @@ struct FLayerBarStretchHotspot
 	}
 	TOptional<FFrameNumber> GetTime() const override
 	{
-		TRange<FFrameNumber> Range = LayerBar->ComputeRange();
-		return StretchConstraint == EStretchConstraint::AnchorToStart ? Range.GetUpperBoundValue() : Range.GetLowerBoundValue();
+		const TRange<FFrameNumber> Range = LayerBar->ComputeRange();
+		const TRangeBound<FFrameNumber> Bound = StretchConstraint == EStretchConstraint::AnchorToStart ? Range.GetUpperBound() : Range.GetLowerBound();
+		if (Bound.IsOpen())
+		{
+			return TOptional<FFrameNumber>();
+		}
 
+		return Bound.GetValue();
 	}
 	TOptional<FFrameTime> GetOffsetTime() const override
 	{
@@ -126,7 +141,12 @@ struct FLayerBarStretchHotspot
 	}
 	TSharedPtr<ISequencerEditToolDragOperation> InitiateDrag(const FPointerEvent& MouseEvent) override
 	{
-		TSharedPtr<FSequencer> Sequencer = WeakSequencer.Pin();
+		const TSharedPtr<FSequencer> Sequencer = WeakSequencer.Pin();
+		if (!Sequencer.IsValid())
+		{
+			return nullptr;
+		}
+
 		FSequencerSelection& Selection = Sequencer->GetSelection();
 
 		if (!Selection.TrackArea.IsSelected(LayerBar))
@@ -136,7 +156,14 @@ struct FLayerBarStretchHotspot
 			Selection.TrackArea.Select(LayerBar);
 		}
 
-		return MakeShared<FEditToolDragOperation_Stretch>(Sequencer.Get(), StretchConstraint, GetTime().GetValue());
+		const TOptional<FFrameNumber> DragStartTime = GetTime();
+		if (!DragStartTime.IsSet())
+		{
+			// An open bound has no edge to stretch, and the bar is already selected either way
+			return nullptr;
+		}
+
+		return MakeShared<FEditToolDragOperation_Stretch>(*Sequencer, StretchConstraint, DragStartTime.GetValue());
 	}
 	bool PopulateContextMenu(FMenuBuilder& MenuBuilder, TSharedPtr<FExtender> MenuExtender, FFrameTime MouseDownTime) override
 	{
@@ -194,14 +221,13 @@ public:
 			return;
 		}
 
-		TSharedPtr<SSequencerLayerBar> LayerBarWidget = WeakParent.Pin();
-		TSharedPtr<FSequencer> Sequencer = LayerBarWidget->GetSequencer();
-		if (LayerBarWidget)
+		if (const TSharedPtr<SSequencerLayerBar> LayerBarWidget = WeakParent.Pin())
 		{
-			TSharedPtr<FLayerBarModel> LayerBar  = LayerBarWidget->GetLayerBarModel();
-			if (LayerBar)
+			const TSharedPtr<FLayerBarModel> LayerBar = LayerBarWidget->GetLayerBarModel();
+			const TSharedPtr<FTrackAreaViewModel> TrackArea = WeakTrackArea.Pin();
+			if (LayerBar.IsValid() && TrackArea.IsValid())
 			{
-				TSharedPtr<FTrackAreaViewModel> TrackArea = WeakTrackArea.Pin();
+				const TSharedPtr<FSequencer> Sequencer = LayerBarWidget->GetSequencer();
 				TrackArea->AddHotspot(MakeShared<FLayerBarStretchHotspot>(LayerBar, HandleType, Sequencer));
 			}
 		}
@@ -211,11 +237,8 @@ public:
 
 	void OnMouseLeave(const FPointerEvent& MouseEvent) override
 	{
-		TSharedPtr<SSequencerLayerBar> LayerBarWidget = WeakParent.Pin();
-		TSharedPtr<FLayerBarModel> LayerBar  = LayerBarWidget->GetLayerBarModel();
-		if (LayerBarWidget)
+		if (const TSharedPtr<FTrackAreaViewModel> TrackArea = WeakTrackArea.Pin())
 		{
-			TSharedPtr<FTrackAreaViewModel> TrackArea = WeakTrackArea.Pin();
 			TrackArea->RemoveHotspot(FLayerBarStretchHotspot::ID);
 		}
 
@@ -234,11 +257,7 @@ void SSequencerLayerBar::Construct(const FArguments& InArgs, TWeakPtr<STrackArea
 	WeakTrackArea  = InWeakTrackArea;
 	OverlayText    = InArgs._OverlayText;
 
-	TSharedPtr<STrackAreaView> TrackArea = WeakTrackArea.Pin();
-
-	ChildSlot
-	[
-		SNew(SOverlay)
+	const TSharedRef<SOverlay> Overlay = SNew(SOverlay)
 
 		// Overlay text (always present, visible when text is non-empty)
 		+ SOverlay::Slot()
@@ -252,41 +271,58 @@ void SSequencerLayerBar::Construct(const FArguments& InArgs, TWeakPtr<STrackArea
 			.ColorAndOpacity(FLinearColor::White)
 			.ShadowOffset(FVector2D(1.f, 1.f))
 			.ShadowColorAndOpacity(FLinearColor(0.f, 0.f, 0.f, 0.5f))
+		];
+
+	ChildSlot
+	[
+		Overlay
+	];
+
+	// The stretch handles need the track area, the text overlay above does not
+	const TSharedPtr<STrackAreaView> TrackArea = WeakTrackArea.Pin();
+	if (!ensure(TrackArea.IsValid()))
+	{
+		return;
+	}
+
+	const TSharedPtr<FTrackAreaViewModel> TrackAreaViewModel = TrackArea->GetViewModel();
+	if (!TrackAreaViewModel.IsValid())
+	{
+		return;
+	}
+
+	// Stretch handles (visible on hover)
+	Overlay->AddSlot()
+	[
+		SNew(SHorizontalBox)
+		.Visibility(this, &SSequencerLayerBar::GetHandleVisibility)
+
+		+ SHorizontalBox::Slot()
+		.Padding(FMargin(1.f, 2.f))
+		.AutoWidth()
+		[
+			SNew(SBox)
+			.WidthOverride(8.f)
+			[
+				SNew(SSequencerLayerBarHandle, TrackAreaViewModel, SharedThis(this), EStretchConstraint::AnchorToEnd)
+				.BackgroundBrush(FAppStyle::Get().GetBrush("Sequencer.LayerBar.HandleLeft"))
+			]
 		]
 
-		// Stretch handles (visible on hover)
-		+ SOverlay::Slot()
+		+ SHorizontalBox::Slot()
 		[
-			SNew(SHorizontalBox)
-			.Visibility(this, &SSequencerLayerBar::GetHandleVisibility)
+			SNew(SSpacer)
+		]
 
-			+ SHorizontalBox::Slot()
-			.Padding(FMargin(1.f, 2.f))
-			.AutoWidth()
+		+ SHorizontalBox::Slot()
+		.Padding(FMargin(1.f, 2.f))
+		.AutoWidth()
+		[
+			SNew(SBox)
+			.WidthOverride(8.f)
 			[
-				SNew(SBox)
-				.WidthOverride(8.f)
-				[
-					SNew(SSequencerLayerBarHandle, TrackArea->GetViewModel(), SharedThis(this), EStretchConstraint::AnchorToEnd)
-					.BackgroundBrush(FAppStyle::Get().GetBrush("Sequencer.LayerBar.HandleLeft"))
-				]
-			]
-
-			+ SHorizontalBox::Slot()
-			[
-				SNew(SSpacer)
-			]
-
-			+ SHorizontalBox::Slot()
-			.Padding(FMargin(1.f, 2.f))
-			.AutoWidth()
-			[
-				SNew(SBox)
-				.WidthOverride(8.f)
-				[
-					SNew(SSequencerLayerBarHandle, TrackArea->GetViewModel(), SharedThis(this), EStretchConstraint::AnchorToStart)
-					.BackgroundBrush(FAppStyle::Get().GetBrush("Sequencer.LayerBar.HandleRight"))
-				]
+				SNew(SSequencerLayerBarHandle, TrackAreaViewModel, SharedThis(this), EStretchConstraint::AnchorToStart)
+				.BackgroundBrush(FAppStyle::Get().GetBrush("Sequencer.LayerBar.HandleRight"))
 			]
 		]
 	];
@@ -351,39 +387,41 @@ int32 SSequencerLayerBar::OnPaint(const FPaintArgs& Args, const FGeometry& Allot
 	);
 	++LayerId;
 
-	TSharedPtr<FSequencer>		Sequencer		 = GetSequencer();
-	FSequencerSelection&        Selection        = Sequencer->GetSelection();
-	FSequencerSelectionPreview& SelectionPreview = Sequencer->GetSelectionPreview();
-
-	ESelectionPreviewState SelectionPreviewState = SelectionPreview.GetSelectionState(WeakLayerBar);
-
-	const bool bIsPreviewUnselected = SelectionPreviewState == ESelectionPreviewState::NotSelected;
-	const bool bIsUnSelected        = SelectionPreviewState == ESelectionPreviewState::Undefined && !Selection.TrackArea.IsSelected(WeakLayerBar);
-
-	if (!bIsPreviewUnselected && !bIsUnSelected)
+	if (const TSharedPtr<FSequencer> Sequencer = GetSequencer())
 	{
-		FLinearColor SelectionColor = FAppStyle::GetSlateColor(SequencerSectionConstants::SelectionColorName).GetColor(FWidgetStyle());
+		FSequencerSelection&        Selection        = Sequencer->GetSelection();
+		FSequencerSelectionPreview& SelectionPreview = Sequencer->GetSelectionPreview();
 
-		// Use a muted selection color for selection previews
-		if (SelectionPreviewState == ESelectionPreviewState::Selected)
+		ESelectionPreviewState SelectionPreviewState = SelectionPreview.GetSelectionState(WeakLayerBar);
+
+		const bool bIsPreviewUnselected = SelectionPreviewState == ESelectionPreviewState::NotSelected;
+		const bool bIsUnSelected        = SelectionPreviewState == ESelectionPreviewState::Undefined && !Selection.TrackArea.IsSelected(WeakLayerBar);
+
+		if (!bIsPreviewUnselected && !bIsUnSelected)
 		{
-			SelectionColor = SelectionColor.LinearRGBToHSV();
-			SelectionColor.R += 0.1f; // +10% hue
-			SelectionColor.G = 0.6f; // 60% saturation
+			FLinearColor SelectionColor = FAppStyle::GetSlateColor(SequencerSectionConstants::SelectionColorName).GetColor(FWidgetStyle());
 
-			SelectionColor = SelectionColor.HSVToLinearRGB();
+			// Use a muted selection color for selection previews
+			if (SelectionPreviewState == ESelectionPreviewState::Selected)
+			{
+				SelectionColor = SelectionColor.LinearRGBToHSV();
+				SelectionColor.R += 0.1f; // +10% hue
+				SelectionColor.G = 0.6f; // 60% saturation
+
+				SelectionColor = SelectionColor.HSVToLinearRGB();
+			}
+
+			// Draw a selection highlight
+			FSlateDrawElement::MakeBox(
+				OutDrawElements,
+				LayerId,
+				AllottedGeometry.ToPaintGeometry(FVector2f(AllottedGeometry.GetLocalSize().X - 2.f, TotalNodeHeight-3.f), FSlateLayoutTransform(FVector2f(1.f, 1.f))),
+				SelectedSectionOverlay,
+				DrawEffects,
+				SelectionColor.CopyWithNewOpacity(0.8f)
+			);
+			++LayerId;
 		}
-
-		// Draw a selection highlight
-		FSlateDrawElement::MakeBox(
-			OutDrawElements,
-			LayerId,
-			AllottedGeometry.ToPaintGeometry(FVector2f(AllottedGeometry.GetLocalSize().X - 2.f, TotalNodeHeight-3.f), FSlateLayoutTransform(FVector2f(1.f, 1.f))),
-			SelectedSectionOverlay,
-			DrawEffects,
-			SelectionColor.CopyWithNewOpacity(0.8f)
-		);
-		++LayerId;
 	}
 
 	return SCompoundWidget::OnPaint(Args, AllottedGeometry.MakeChild(FVector2f(AllottedGeometry.GetLocalSize().X, TotalNodeHeight), FSlateLayoutTransform()), MyCullingRect, OutDrawElements, LayerId, InWidgetStyle, bParentEnabled);
@@ -402,12 +440,15 @@ void SSequencerLayerBar::OnMouseEnter(const FGeometry& MyGeometry, const FPointe
 		return;
 	}
 
-	TSharedPtr<FLayerBarModel> LayerBar = WeakLayerBar.Pin();
-	if (LayerBar)
+	const TSharedPtr<FLayerBarModel> LayerBar = WeakLayerBar.Pin();
+	const TSharedPtr<STrackAreaView> TrackAreaView = WeakTrackArea.Pin();
+	if (LayerBar.IsValid() && TrackAreaView.IsValid())
 	{
-		TSharedPtr<FSequencer> Sequencer = GetSequencer();
-		TSharedPtr<FTrackAreaViewModel> TrackArea = WeakTrackArea.Pin()->GetViewModel();
-		TrackArea->AddHotspot(MakeShared<FLayerBarHotspot>(LayerBar, Sequencer));
+		if (const TSharedPtr<FTrackAreaViewModel> TrackArea = TrackAreaView->GetViewModel())
+		{
+			TSharedPtr<FSequencer> Sequencer = GetSequencer();
+			TrackArea->AddHotspot(MakeShared<FLayerBarHotspot>(LayerBar, Sequencer));
+		}
 	}
 
 	SCompoundWidget::OnMouseEnter(MyGeometry, MouseEvent);
@@ -420,11 +461,12 @@ FReply SSequencerLayerBar::OnMouseButtonUp(const FGeometry& MyGeometry, const FP
 
 void SSequencerLayerBar::OnMouseLeave(const FPointerEvent& MouseEvent)
 {
-	TSharedPtr<FLayerBarModel> LayerBar = WeakLayerBar.Pin();
-	if (LayerBar)
+	if (const TSharedPtr<STrackAreaView> TrackAreaView = WeakTrackArea.Pin())
 	{
-		TSharedPtr<FTrackAreaViewModel> TrackArea = WeakTrackArea.Pin()->GetViewModel();
-		TrackArea->RemoveHotspot(FLayerBarHotspot::ID);
+		if (const TSharedPtr<FTrackAreaViewModel> TrackArea = TrackAreaView->GetViewModel())
+		{
+			TrackArea->RemoveHotspot(FLayerBarHotspot::ID);
+		}
 	}
 
 	SCompoundWidget::OnMouseLeave(MouseEvent);

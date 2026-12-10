@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Module/SystemReference.h"
 
@@ -6,13 +7,20 @@
 #include "AnimNextPool.h"
 #include "AnimNextPoolHandle.h"
 #include "AnimNextRigVMAsset.h"
+#include "AutoRTFM.h"
+#include "UAFDataRegistry.h"
 #include "Engine/World.h"
 #include "Factory/SystemFactory.h"
 #include "Factory/UAFSystemFactoryParams.h"
+#include "HAL/IConsoleManager.h"
 #include "Logging/StructuredLog.h"
 #include "Misc/CoreDelegates.h"
+#include "RigVMCore/RigVM.h"
+#include "Graph/UAFSystemOutputComponent.h"
+#include "Module/AnimNextModule.h"
 #include "Module/AnimNextModuleInstance.h"
 #include "Module/ModuleTaskContext.h"
+#include "Module/ModuleTickFunction.h"
 #include "Module/SystemDependency.h"
 #include "Module/UAFWeakSystemReference.h"
 #include "Containers/MpscQueue.h"
@@ -79,18 +87,109 @@ namespace UE::UAF::Private
 		return *GPool;
 	}
 
+	// Null when the UAF module hasn't started: its binary can be loaded without it, e.g. by the plugin manager preloading every
+	// plugin module's binary from paks, which registers UUAFEngineSubsystem while the module's StartupModule never runs
+	static void FlushPendingActionsIfPoolExists()
+	{
+		if (GPool)
+		{
+			GPool->FlushPendingActions();
+		}
+	}
+
+#if !UE_BUILD_SHIPPING
+	static bool GValidateInboundTickPrerequisites = false;
+	static FAutoConsoleVariableRef CVarValidateInboundTickPrerequisites(
+		TEXT("UAF.ValidateInboundTickPrerequisites"),
+		GValidateInboundTickPrerequisites,
+		TEXT("Diagnostic. When a system instance is released, verify that no other live system still lists one of its tick functions as a tick prerequisite.\n")
+		TEXT("Such an edge dangles once the instance is freed, and crashes later in FTickFunction::QueueTickFunction. O(live systems) per release."));
+#endif
+
 	static FDelegateHandle GSystemPoolPreExitHandle;
 
 	static void SystemPoolOnPreExit()
 	{
 		GetPool().FlushPendingActions();
 
-		FCoreDelegates::OnEnginePreExit.Remove(GSystemPoolPreExitHandle);
+		FCoreDelegates::OnPreExit.Remove(GSystemPoolPreExitHandle);
+		GSystemPoolPreExitHandle.Reset();
 	}
 }
 
 namespace UE::UAF
 {
+
+#if !UE_BUILD_SHIPPING
+void ValidateNoInboundTickPrerequisites(FAnimNextModuleInstance& InInstance)
+{
+	check(IsInGameThread());
+
+	if (!Private::GValidateInboundTickPrerequisites)
+	{
+		return;
+	}
+
+	const TArrayView<FModuleEventTickFunction> DyingTickFunctions = InInstance.GetTickFunctions();
+	if (DyingTickFunctions.IsEmpty())
+	{
+		return;
+	}
+
+	// Read lock only - we are called before the release is enqueued, so the pool's write lock is not held here.
+	UE::TReadScopeLock InstancesLockScope(Private::GetPool().SystemInstancesLock);
+
+	int32 NumDanglingEdges = 0;
+	FString FirstOffender;
+
+	for (FAnimNextModuleInstance& OtherInstance : Private::GetPool().SystemInstances)
+	{
+		if (&OtherInstance == &InInstance)
+		{
+			continue;
+		}
+
+		for (FModuleEventTickFunction& OtherTickFunction : OtherInstance.GetTickFunctions())
+		{
+			for (const FTickPrerequisite& Prerequisite : OtherTickFunction.GetPrerequisites())
+			{
+				for (FModuleEventTickFunction& DyingTickFunction : DyingTickFunctions)
+				{
+					if (Prerequisite.PrerequisiteTickFunction != &DyingTickFunction)
+					{
+						continue;
+					}
+
+					const FString Description = FString::Printf(
+						TEXT("'%s' event of system '%s' (object '%s') -> '%s' event of the system being released, '%s' (object '%s')"),
+						*OtherTickFunction.Event.GetEventName().ToString(),
+						*OtherInstance.GetAssetName().ToString(),
+						*GetNameSafe(OtherInstance.GetObject()),
+						*DyingTickFunction.Event.GetEventName().ToString(),
+						*InInstance.GetAssetName().ToString(),
+						*GetNameSafe(InInstance.GetObject()));
+
+					UE_LOGFMT(LogAnimation, Error, "ValidateNoInboundTickPrerequisites: dangling tick prerequisite {Edge}", Description);
+
+					if (NumDanglingEdges++ == 0)
+					{
+						FirstOffender = Description;
+					}
+				}
+			}
+		}
+	}
+
+	// One ensure per release regardless of how many edges leaked, so a systemic leak does not drown the log. The
+	// individual edges are logged above.
+	ensureAlwaysMsgf(NumDanglingEdges == 0,
+		TEXT("UAF: releasing a system instance while %d tick prerequisite edge(s) still point at its tick functions. First: %s. ")
+		TEXT("This memory is about to be freed, and FTickFunction::Prerequisites only validates the owning UObject - which outlives the ")
+		TEXT("instance - so the edge will be dereferenced on a later frame. Whoever added the dependency must remove it before the ")
+		TEXT("prerequisite system is destroyed."),
+		NumDanglingEdges, *FirstOffender);
+}
+#endif
 
 struct FCustomSystemDeleter
 {
@@ -106,7 +205,26 @@ struct FCustomSystemDeleter
 		if (InInstance)
 		{
 			check(InInstance == &Private::GetPool().SystemInstances.Get(Handle));
-#if WITH_EDITOR 
+#if UE_ENABLE_DEBUG_DRAWING
+			// Unregister any debug-draw primitive synchronously. Releasing the handle only enqueues a deferred pool
+			// release below, and the FDebugDraw is not torn down until that runs - but the render scene that owns the
+			// primitive may be destroyed first (e.g. on PIE stop). Mirrors FSystemReference::Reset(); idempotent, so a
+			// no-op when Reset() already removed it.
+			InInstance->RemoveDebugDrawPrimitive();
+#endif
+			
+			// Remove all tick dependencies immediately, as once the handle has been invalidated there is no way for external systems to remove their dependencies
+			InInstance->RemoveAllTickDependencies();
+
+#if !UE_BUILD_SHIPPING
+			// Anything still pointing at our tick functions after the above is an edge that nothing owns the removal of.
+			// Reported here rather than in ResetBindingsAndInstanceData: the destructor runs from the deferred pool flush,
+			// under the pool's write lock and with none of the guilty call stack left, whereas this runs synchronously
+			// from whatever released the handle.
+			ValidateNoInboundTickPrerequisites(*InInstance);
+#endif
+
+#if WITH_EDITOR
 			InInstance->bHasBeenQueuedForRelease = true;
 #endif // WITH_EDITOR
 
@@ -127,7 +245,7 @@ FSystemReference::FSystemReference(FAnimNextModuleInstance& InInstance)
 {
 }
 
-FSystemReference::FSystemReference(TConstStructView<FUAFSystemFactoryAsset> AssetData, UObject* InObject, EAnimNextModuleInitMethod InitMethod)
+FSystemReference::FSystemReference(TConstStructView<FUAFSystemFactoryAsset> AssetData, UObject* InObject, EAnimNextModuleInitMethod InitMethod, TSharedPtr<UE::UAF::FUAFInputVariableContext> InInputVariableContext)
 {
 	check(IsInGameThread() || IsInParallelGameThread());
 	{
@@ -135,9 +253,12 @@ FSystemReference::FSystemReference(TConstStructView<FUAFSystemFactoryAsset> Asse
 
 		check(AssetData.Get().Validate());
 
+		// The host owns the input variable context; the module never creates it lazily.
+		check(InInputVariableContext.IsValid());
+
 		FUAFSystemFactoryParams FactoryParams;
 		const UUAFSystem* System = nullptr;
-		
+
 		// Special case for system assets, no need to create a new system
 		if (AssetData.GetScriptStruct()->IsChildOf<FUAFSystemFactoryAsset_System>())
 		{
@@ -162,6 +283,7 @@ FSystemReference::FSystemReference(TConstStructView<FUAFSystemFactoryAsset> Asse
 			Instance = &Private::GetPool().SystemInstances.Get(Handle);
 		}
 		Ptr = TSharedPtr<FAnimNextModuleInstance>(Instance, FCustomSystemDeleter(Handle));
+		Instance->InputVariableContext = MoveTemp(InInputVariableContext);
 		Instance->Initialize(FactoryParams);
 	}
 }
@@ -182,14 +304,24 @@ void FSystemReference::Init()
 	checkf(Private::GPool == nullptr, TEXT("UAF: System pool has already been created"));
 	Private::GPool = new Private::FSystemPool();
 
-	Private::GSystemPoolPreExitHandle = FCoreDelegates::OnEnginePreExit.AddStatic(&Private::SystemPoolOnPreExit);
+	Private::GSystemPoolPreExitHandle = FCoreDelegates::OnPreExit.AddStatic(&Private::SystemPoolOnPreExit);
 }
 
 void FSystemReference::Destroy()
 {
 	checkf(Private::GPool != nullptr, TEXT("UAF: System pool has already been destroyed"));
-	checkf(Private::GPool->PendingActions.IsEmpty(), TEXT("UAF: System pool has pending actions that were added after Engine PreExit"));
-	checkf(Private::GPool->PendingDeletes.IsEmpty(), TEXT("UAF: System pool has pending deletes that were added after Engine PreExit"));
+
+	// The pre-exit handler normally runs first and removes itself, but shut down cleanly if we get here before it.
+	if (Private::GSystemPoolPreExitHandle.IsValid())
+	{
+		FCoreDelegates::OnPreExit.Remove(Private::GSystemPoolPreExitHandle);
+		Private::GSystemPoolPreExitHandle.Reset();
+
+		Private::GPool->FlushPendingActions();
+	}
+
+	checkf(Private::GPool->PendingActions.IsEmpty(), TEXT("UAF: System pool has pending actions that were added after PreExit"));
+	checkf(Private::GPool->PendingDeletes.IsEmpty(), TEXT("UAF: System pool has pending deletes that were added after PreExit"));
 	checkf(Private::GPool->SystemInstances.Num() == 0, TEXT("UAF: System pool is being destroyed with %d allocated entries"), Private::GPool->SystemInstances.Num());
 
 	delete Private::GPool;
@@ -204,7 +336,7 @@ void FSystemReference::Reset()
 	{
 #if UE_ENABLE_DEBUG_DRAWING
 		// Remove debug drawing immediately as the renderer will need to know about this before EOF
-		Ptr->DebugDraw->RemovePrimitive();
+		Ptr->RemoveDebugDrawPrimitive();
 #endif
 
 		// Remove all tick dependencies immediately, as once the handle has been invalidated there is no way for external systems to remove their dependencies
@@ -216,6 +348,28 @@ void FSystemReference::Reset()
 bool FSystemReference::IsValid() const
 {
 	return Ptr.IsValid();
+}
+
+void FSystemReference::BindOutputToAdapter(UE::UAF::ISystemOutputAdapter& InAdapter) const
+{
+	check(IsInGameThread());
+	if (!IsValid())
+	{
+		return;
+	}
+
+	Ptr->GetOrAddComponent<FUAFSystemOutputComponent>().BindSystemOutputAdapter(InAdapter);
+}
+
+void FSystemReference::BindClockToProvider(const UE::UAF::IClockProvider& InProvider) const
+{
+	check(IsInGameThread());
+	if (!IsValid())
+	{
+		return;
+	}
+
+	Ptr->ClockProvider = &InProvider;
 }
 
 const UUAFSystem* FSystemReference::GetSystem() const
@@ -449,35 +603,65 @@ void FSystemReference::RemoveSystemEventDependency(FName InSystemEventName, FUAF
 	RemoveDependency(OtherInstance->GetObject(), *TickFunction, InSystemEventName, InDependency);
 }
 
-EPropertyBagResult FSystemReference::SetVariable(const FAnimNextVariableReference& InVariable, const FAnimNextParamType& InType, TConstArrayView<uint8> InData) const
+EPropertyBagResult FSystemReference::SetVariable(const FUAFInputVariableReference& InVariable, const FAnimNextParamType& InType, TConstArrayView<uint8> InData) const
 {
 	using namespace UE::UAF;
 	if (IsValid())
 	{
-		return Ptr->SetProxyVariable(InVariable, InType, InData);
-	}
-	return EPropertyBagResult::PropertyNotFound;
-}
-		
-EPropertyBagResult FSystemReference::WriteVariable(const FAnimNextVariableReference& InVariable, const FAnimNextParamType& InType, TFunctionRef<void(TArrayView<uint8>)> InFunction) const
-{
-	using namespace UE::UAF;
-	if (IsValid())
-	{
-		return Ptr->WriteProxyVariable(InVariable, InType, InFunction);
+		return Ptr->SetInputVariable(InVariable, InType, InData);
 	}
 	return EPropertyBagResult::PropertyNotFound;
 }
 
-EPropertyBagResult FSystemReference::ReadVariable(const FAnimNextVariableReference& InVariable, const FAnimNextParamType& InType, TFunctionRef<void(TConstArrayView<uint8>)> InFunction) const
+EPropertyBagResult FSystemReference::WriteVariable(const FUAFInputVariableReference& InVariable, const FAnimNextParamType& InType, TFunctionRef<void(TArrayView<uint8>)> InFunction) const
+{
+	using namespace UE::UAF;
+	if (IsValid())
+	{
+		return Ptr->WriteInputVariable(InVariable, InType, InFunction);
+	}
+	return EPropertyBagResult::PropertyNotFound;
+}
+
+EPropertyBagResult FSystemReference::ReadVariable(const FUAFInputVariableReference& InVariable, const FAnimNextParamType& InType, TFunctionRef<void(TConstArrayView<uint8>)> InFunction) const
 {
 	if (IsValid())
 	{
-		return Ptr->ReadVariableFromExternal(InVariable, InType, InFunction);
+		return Ptr->ReadInputVariable(InVariable, InType, InFunction);
 	}
 	return EPropertyBagResult::PropertyNotFound;
 }
 	
+EPropertyBagResult FSystemReference::ReadVariable(
+	const FUAFOutputVariableReference& InVariable,
+	const FAnimNextParamType& InType,
+	TFunctionRef<void(TConstArrayView<uint8>)> InFunction) const
+{
+	if (IsValid())
+	{
+		return Ptr->ReadOutputVariable(InVariable, InType, InFunction);
+	}
+	return EPropertyBagResult::PropertyNotFound;
+}
+
+EPropertyBagResult FSystemReference::DebugReadInternalVariable(const FAnimNextVariableReference& InVariable, const FAnimNextParamType& InType, TFunctionRef<void(TConstArrayView<uint8>)> InFunction) const
+{
+	if (IsValid())
+	{
+		return Ptr->DebugReadInternalVariable(InVariable, InType, InFunction);
+	}
+	return EPropertyBagResult::PropertyNotFound;
+}
+
+EPropertyBagResult FSystemReference::DebugWriteInternalVariable(const FAnimNextVariableReference& InVariable, const FAnimNextParamType& InType, TFunctionRef<void(TArrayView<uint8>)> InFunction) const
+{
+	if (IsValid())
+	{
+		return Ptr->DebugWriteInternalVariable(InVariable, InType, InFunction);
+	}
+	return EPropertyBagResult::PropertyNotFound;
+}
+
 void FSystemReference::RunEvent(FName InEventName, float InDeltaTime) const
 {
 	using namespace UE::UAF;
@@ -498,9 +682,92 @@ void FSystemReference::RunEvent(FName InEventName, float InDeltaTime) const
 	TickFunction->Run(InDeltaTime);
 }
 
+bool FSystemReference::RunEventByName_ThreadUnsafe(FName InEventName, float InDeltaTime) const
+{
+	return RunEventByName_Internal(InEventName, InDeltaTime, nullptr);
+}
+
+bool FSystemReference::RunEventByName_ThreadUnsafe(FName InEventName, float InDeltaTime, const FInstancedPropertyBag& InArguments) const
+{
+	return RunEventByName_Internal(InEventName, InDeltaTime, &InArguments);
+}
+
+bool FSystemReference::RunEventByName_Internal(FName InEventName, float InDeltaTime, const FInstancedPropertyBag* InArguments) const
+{
+	using namespace UE::UAF;
+	if (!IsValid())
+	{
+		UE_LOGFMT(LogAnimation, Warning, "RunEventByName_ThreadUnsafe: Invalid system handle");
+		return false;
+	}
+
+	if (Ptr->InitState < FAnimNextModuleInstance::EInitState::FirstUpdate)
+	{
+		return false;
+	}
+
+	const UUAFSystem* System = Ptr->GetSystem();
+	const URigVM* VM = System != nullptr ? System->GetRigVM() : nullptr;
+	if (VM == nullptr || !VM->ContainsEntry(InEventName))
+	{
+		UE_LOGFMT(LogAnimation, Warning, "RunEventByName_ThreadUnsafe: Could not find event '{EventName}' in module '{ModuleName}'", InEventName, Ptr->GetAssetName());
+		return false;
+	}
+
+	// The caller supplies the clock delta time. The stored clock is left as is so that the frame's events, such as pre and post
+	// physics, do not observe a different clock should time scaling change mid tick.
+	Ptr->ApplyPendingTransforms();
+	Ptr->RunScriptEventByName(InEventName, InDeltaTime, InArguments);
+	return true;
+}
+
 #if WITH_EDITOR
+namespace Private
+{
+	// Game thread only, like RunInitialTickInEditor.
+	static int32 GInitialTickInEditorSuppressCount = 0;
+	// Systems whose initial tick was skipped while suppressed; they get it when the last suppression lifts.
+	static TArray<TWeakPtr<FAnimNextModuleInstance>> GInitialTicksDeferredInEditor;
+}
+
+void FSystemReference::SuppressInitialTickInEditor(bool bInSuppress)
+{
+	check(IsInGameThread());
+	Private::GInitialTickInEditorSuppressCount += bInSuppress ? 1 : -1;
+	ensure(Private::GInitialTickInEditorSuppressCount >= 0);
+	if (Private::GInitialTickInEditorSuppressCount > 0)
+	{
+		return;
+	}
+
+	// The suppression is over: systems registered meanwhile (the reinstanced copied actors) get the initial tick they skipped, so
+	// they show a pose in editor worlds that do not tick.
+	TArray<TWeakPtr<FAnimNextModuleInstance>> Deferred = MoveTemp(Private::GInitialTicksDeferredInEditor);
+	for (const TWeakPtr<FAnimNextModuleInstance>& WeakInstance : Deferred)
+	{
+		if (TSharedPtr<FAnimNextModuleInstance> Instance = WeakInstance.Pin())
+		{
+			if (Instance->GetWorldType() == EWorldType::Editor || Instance->GetWorldType() == EWorldType::EditorPreview)
+			{
+				FModuleEventTickFunction::InitializeAndRunModule(*Instance);
+			}
+		}
+	}
+}
+
 void FSystemReference::RunInitialTickInEditor() const
 {
+	if (Private::GInitialTickInEditorSuppressCount > 0)
+	{
+		// Advanced Copy suppresses the tick for the whole copy: a copied actor is reinstanced while its system still calls into the
+		// source asset's classes. Remember the system; it is ticked when the copy completes.
+		if (IsValid())
+		{
+			Private::GInitialTicksDeferredInEditor.Add(Ptr);
+		}
+		return;
+	}
+
 	if (IsValid())
 	{
 		// In editor worlds we run a linearized 'initial tick' to ensure we generate an initial output pose, as these worlds dont always tick
@@ -511,7 +778,18 @@ void FSystemReference::RunInitialTickInEditor() const
 		}
 	}
 }
-#endif
+#endif // WITH_EDITOR
+
+#if UAF_VARIABLE_OVERRIDES_ENABLED
+EPropertyBagResult FSystemReference::DebugGetVariableAnyScope(const FAnimNextVariableReference& InVariable, const FAnimNextParamType& InType, TArrayView<uint8> OutValue) const
+{
+	if (IsValid())
+	{
+		return Ptr->GetVariable(InVariable, InType, OutValue);
+	}
+	return EPropertyBagResult::PropertyNotFound;
+}
+#endif // UAF_VARIABLE_OVERRIDES_ENABLED
 
 bool FSystemReference::ReadComponent(UScriptStruct* InComponentType, TFunctionRef<void(FConstStructView InComponentStruct)> InFunction) const
 {
@@ -522,6 +800,32 @@ bool FSystemReference::ReadComponent(UScriptStruct* InComponentType, TFunctionRe
 	return false;
 }
 
+void FSystemReference::SetMeshTransform(const FTransform& InMeshTransform) const
+{
+	if (IsValid())
+	{
+		// Store on commit so a transaction never holds the pending value's lock
+		const TSharedPtr<FAnimNextModuleInstance> Instance = Ptr;
+		UE_AUTORTFM_ONCOMMIT(Instance, InMeshTransform)
+		{
+			Instance->SetPendingMeshTransform(InMeshTransform);
+		};
+	}
+}
+
+void FSystemReference::SetHostTransform(const FTransform& InHostTransform) const
+{
+	if (IsValid())
+	{
+		// Store on commit so a transaction never holds the pending value's lock
+		const TSharedPtr<FAnimNextModuleInstance> Instance = Ptr;
+		UE_AUTORTFM_ONCOMMIT(Instance, InHostTransform)
+		{
+			Instance->SetPendingHostTransform(InHostTransform);
+		};
+	}
+}
+
 } //end namespace UE::UAF
 
 UUAFEngineSubsystem::UUAFEngineSubsystem()
@@ -530,20 +834,28 @@ UUAFEngineSubsystem::UUAFEngineSubsystem()
 	{
 #if WITH_EDITOR
 		OnCompileJobFinishedHandle = UUAFRigVMAsset::OnCompileJobFinished().AddUObject(this, &UUAFEngineSubsystem::OnCompileJobFinished);
+
+		// The engine starts a frame before any world ticks, so no other thread reads the reference poses.
+		// A world tick callback is not safe for the update, because a world can tick inside the tick of another world.
+		// For example, a UMG viewport widget ticks its preview world while the systems of the outer world can still read the poses.
+		OnBeginFrameHandle = FCoreDelegates::OnBeginFrame.AddLambda([]()
+		{
+			UE::UAF::FDataRegistry::Get()->UpdateReferencePosesOfChangedSkeletons();
+		});
 #endif
 
 		OnPreGarbageCollectHandle = FCoreUObjectDelegates::GetPreGarbageCollectDelegate().AddLambda([]()
 		{
 			// Ensure we flush any pending releases before we perform GC, as we could
 			// end up with spurious references to already-released systems
-			UE::UAF::Private::GetPool().FlushPendingActions();
+			UE::UAF::Private::FlushPendingActionsIfPoolExists();
 		});
 
 		OnWorldPreActorTickHandle = FWorldDelegates::OnWorldPreActorTick.AddLambda([this](UWorld* InWorld, ELevelTick InTickType, float InDeltaSeconds)
 		{
 			if (InTickType == LEVELTICK_All || InTickType == LEVELTICK_ViewportsOnly)
 			{
-				UE::UAF::Private::GetPool().FlushPendingActions();
+				UE::UAF::Private::FlushPendingActionsIfPoolExists();
 			}
 		});
 	}
@@ -557,6 +869,7 @@ void UUAFEngineSubsystem::BeginDestroy()
 	{
 #if WITH_EDITOR
 		UUAFRigVMAsset::OnCompileJobFinished().Remove(OnCompileJobFinishedHandle);
+		FCoreDelegates::OnBeginFrame.Remove(OnBeginFrameHandle);
 #endif
 
 		FCoreUObjectDelegates::GetPreGarbageCollectDelegate().Remove(OnPreGarbageCollectHandle);

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 using System;
 using System.Collections.Generic;
@@ -372,10 +373,16 @@ public class ScyllaBlobIndex : IBlobIndex
 		bool noReferencesFound = true;
 
 		IEnumerable<ScyllaBlobIncomingReference>? references = null;
-		const int MaxRetryAttempts = 3;
+		const int MaxRetryAttempts = 10;
 		Exception? timeoutException = null;
+		int delaySeconds = 2;
 		for (int i = 0; i < MaxRetryAttempts; i++)
 		{
+			if (cancellationToken.IsCancellationRequested)
+			{
+				yield break;
+			}
+
 			try
 			{
 				timeoutException = null;
@@ -385,8 +392,9 @@ public class ScyllaBlobIndex : IBlobIndex
 			}
 			catch (ReadTimeoutException e)
 			{
-				// wait 2 seconds and try again as the Db is under heavy load right now
-				await Task.Delay(TimeSpan.FromSeconds(2), cancellationToken);
+				// wait delay seconds and try again as the Db is under heavy load right now
+				await Task.Delay(TimeSpan.FromSeconds(delaySeconds), cancellationToken);
+				delaySeconds *= 2; // increase back of time to ease load
 				timeoutException = e;
 			}
 			catch (QueryExecutionException e)
@@ -395,9 +403,14 @@ public class ScyllaBlobIndex : IBlobIndex
 			}
 		}
 
+		if (cancellationToken.IsCancellationRequested)
+		{
+			yield break;
+		}
+
 		if (timeoutException != null)
 		{
-			throw new RemoteServiceException("Error communicating with Scylla", timeoutException);
+			throw new RemoteServiceException($"Error communicating with Scylla after {MaxRetryAttempts} attempts", timeoutException);
 		}
 
 		if (references == null)
@@ -667,6 +680,8 @@ public class ScyllaBlobIndex : IBlobIndex
 #pragma warning restore CA1508
 		};
 	}
+
+	public bool SupportsBlobReferenceTracking { get; } = true;
 }
 
 [Cassandra.Mapping.Attributes.Table("blob_index")]

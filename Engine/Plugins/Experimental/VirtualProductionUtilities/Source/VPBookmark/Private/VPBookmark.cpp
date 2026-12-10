@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "VPBookmark.h"
 #include "IVPBookmarkProvider.h"
@@ -26,7 +27,7 @@ void UVPBookmark::SetActive(bool bInActive)
 	if (bIsActive != bInActive)
 	{
 		bIsActive = bInActive;
-		if (AActor* OwnedActorPtr = OwnedActor.Get())
+		if (AActor* OwnedActorPtr = OwnedActorRef.Get())
 		{
 			if (OwnedActorPtr->GetClass()->ImplementsInterface(UVPBookmarkProvider::StaticClass()))
 			{
@@ -54,7 +55,7 @@ int32 UVPBookmark::GetBookmarkIndex() const
 
 AActor* UVPBookmark::GetAssociatedBookmarkActor() const
 {
-	return OwnedActor.Get();
+	return OwnedActorRef.Get();
 }
 
 
@@ -77,10 +78,9 @@ void UVPBookmark::PostInitProperties()
 		if (GEngine)
 		{
 			// Ask the engine when the actor is loaded or destroyed
-			if (!OwnedActor.IsValid())
+			if (!OwnedActorRef.IsValid())
 			{
 				OnLevelActorAddedHandle = GEngine->OnLevelActorAdded().AddUObject(this, &UVPBookmark::OnLevelActorAdded);
-
 			}
 			OnLevelActorDeletedHandle = GEngine->OnLevelActorDeleted().AddUObject(this, &UVPBookmark::OnLevelActorDeleted);
 		}
@@ -97,11 +97,31 @@ void UVPBookmark::PostLoad()
 
 	if (!HasAnyFlags(RF_ClassDefaultObject))
 	{
-		// Is there an actor attached to the bookmark, if not remove it (note that it can live in a sub level and may not be loaded yet)
-		if (OwnedActor.IsNull())
+#if WITH_EDITORONLY_DATA
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		// Migrate the deprecated TLazyObjectPtr GUID to the new TSoftObjectPtr before
+		// validating if we should remove the bookmark
+		if (OwnedActorRef.IsNull() && OwnedActor_DEPRECATED.GetUniqueID().IsValid())
+		{
+			const FSoftObjectPath MigratedPath = OwnedActor_DEPRECATED.ToSoftObjectPath();
+			if (!MigratedPath.IsNull())
+			{
+				OwnedActorRef = MigratedPath;
+				OwnedActor_DEPRECATED.Reset();
+			}
+		}
+
+		if (OwnedActorRef.IsNull() && !OwnedActor_DEPRECATED.GetUniqueID().IsValid())
 		{
 			RemoveBookmark();
 		}
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
+#else
+		if (OwnedActorRef.IsNull())
+		{
+			RemoveBookmark();
+		}
+#endif
 	}
 }
 
@@ -131,7 +151,7 @@ void UVPBookmark::OnCleared()
 	{
 		SetActive(false);
 	}
-	if (AActor* OwnedActorPtr = OwnedActor.Get())
+	if (AActor* OwnedActorPtr = OwnedActorRef.Get())
 	{
 		if (!OwnedActorPtr->IsPendingKillPending() && !OwnedActorPtr->HasAnyFlags(RF_BeginDestroyed | RF_FinishDestroyed))
 		{
@@ -190,7 +210,7 @@ void UVPBookmark::RemoveBookmark()
 void UVPBookmark::OnLevelActorAdded(AActor* NewActor)
 {
 #if WITH_EDITOR
-	if (NewActor == OwnedActor.Get())
+	if (NewActor == OwnedActorRef.Get())
 	{
 		BookmarkChanged(NewActor);
 
@@ -205,7 +225,7 @@ void UVPBookmark::OnLevelActorAdded(AActor* NewActor)
 void UVPBookmark::OnLevelActorDeleted(AActor* DeletedActor)
 {
 #if WITH_EDITOR
-	if (DeletedActor == OwnedActor.Get())
+	if (DeletedActor == OwnedActorRef.Get())
 	{
 		RemoveBookmark();
 

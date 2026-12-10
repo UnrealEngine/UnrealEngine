@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 	UObjectBase.cpp: Unreal UObject base class
@@ -6,6 +7,7 @@
 
 #include "UObject/UObjectBase.h"
 #include "AutoRTFM.h"
+#include "Misc/AssetRegistryInterface.h"
 #include "Misc/MessageDialog.h"
 #include "Misc/ConfigCacheIni.h"
 #include "HAL/IConsoleManager.h"
@@ -30,6 +32,10 @@
 #include "UObject/LinkerLoad.h"
 #include "UObject/Reload.h"
 #include "Misc/CommandLine.h"
+#include "Misc/DelayedAutoRegister.h"
+#include "Misc/ScopeLock.h"
+#include <atomic>
+#include "Misc/PackageName.h"
 #include "Interfaces/IPluginManager.h"
 #include "Serialization/LoadTimeTrace.h"
 
@@ -73,21 +79,11 @@ struct FPendingRegistrantInfo
 	const TCHAR*	Name;
 	const TCHAR*	PackageName;
 	class UClass*  (*StaticClassFn)();
-#if UE_WITH_REMOTE_OBJECT_HANDLE
-	const FRemoteObjectId RemoteId;
-#endif // UE_WITH_REMOTE_OBJECT_HANDLE
 	FPendingRegistrantInfo() = default;
-	FPendingRegistrantInfo(class UClass* (*InStaticClassFn)(), const TCHAR* InName, const TCHAR* InPackageName
-#if UE_WITH_REMOTE_OBJECT_HANDLE
-		, const FRemoteObjectId InRemoteId
-#endif
-		)
+	FPendingRegistrantInfo(class UClass* (*InStaticClassFn)(), const TCHAR* InName, const TCHAR* InPackageName)
 		: Name(InName)
 		, PackageName(InPackageName)
 		, StaticClassFn(InStaticClassFn)
-#if UE_WITH_REMOTE_OBJECT_HANDLE
-		, RemoteId(InRemoteId)
-#endif
 	{}
 	static TStripedMap<4, UObjectBase*, FPendingRegistrantInfo>& GetMap()
 	{
@@ -96,6 +92,42 @@ struct FPendingRegistrantInfo
 	}
 };
 
+
+// When false, ProcessNewlyLoadedUObjects skips proactive CDO construction. UClasses are still
+// fully registered; CDOs get built lazily on first GetDefault<T>() call. Defaults to true to
+// preserve standard engine behavior.
+static bool GPreCreateCompiledInClassDefaultObjects = true;
+void SetPreCreateCompiledInClassDefaultObjects(bool bPreCreate)
+{
+	// not a supported mode, as it will need to be tested, if ever used
+#if UE_WITH_CONSTINIT_UOBJECT
+	checkf(bPreCreate == true, TEXT("Currently, disabling PreCreateCompiledInClassDefaultObjects is not supported when UE_WITH_CONSTINIT_UOBJECT is set. If this is needed, update CompiledInUObjectInit.cpp / ProcessNewlyLoadedUObjects() to skip over CDO creation, pass the SkippedCDO flag to CompiledInUObjectsRegisteredDelegate, and test. You could extern bool GPreCreateCompiledInClassDefaultObjects in that file (and remove static from it above)"));
+#endif
+	GPreCreateCompiledInClassDefaultObjects = bPreCreate;
+}
+
+bool GetPreCreateCompiledInClassDefaultObjects()
+{
+	return GPreCreateCompiledInClassDefaultObjects;
+}
+
+#if UE_WITH_DELAY_REGISTERED_MODULES
+namespace UE::CoreUObject::Private
+{
+	/** Linked module to the linked modules it links against directly; empty when nothing is delayed */
+	static TMap<FName, TArray<FName>> GLinkedModuleDependencies;
+}
+#endif
+
+void SetDelayCompiledInTypesOfUnloadedModules(TMap<FName, TArray<FName>>&& LinkedModuleDependencies)
+{
+#if UE_WITH_DELAY_REGISTERED_MODULES
+	checkf(!UObjectInitialized(), TEXT("Delaying compiled-in types has to be set up before CoreUObject starts"));
+	UE::CoreUObject::Private::GLinkedModuleDependencies = MoveTemp(LinkedModuleDependencies);
+#else
+	checkf(LinkedModuleDependencies.IsEmpty(), TEXT("Delaying compiled-in types is not supported in this build (UE_WITH_DELAY_REGISTERED_MODULES)"));
+#endif
+}
 
 #if !UE_WITH_CONSTINIT_UOBJECT
 /** Objects to automatically register once the object system is ready.					*/
@@ -111,15 +143,6 @@ struct FPendingRegistrant
 static FPendingRegistrant* GFirstPendingRegistrant = NULL;
 static FPendingRegistrant* GLastPendingRegistrant = NULL;
 #endif // !UE_WITH_CONSTINIT_UOBJECT
-
-#if USE_PER_MODULE_UOBJECT_BOOTSTRAP
-static TMap<FName, TArray<FPendingRegistrant*>>& GetPerModuleBootstrapMap()
-{
-	static TMap<FName, TArray<FPendingRegistrant*>> PendingRegistrantInfo;
-	return PendingRegistrantInfo;
-}
-
-#endif
 
 /** Must be called before modules will unload that contains UObject classes */
 static void RemoveCompiledInUObjects(TConstArrayView<FName> InModuleNames);
@@ -202,11 +225,7 @@ UObjectBase::~UObjectBase()
  *
  * @param UClassStaticClass Now that it is known, fill in ClassPrivate.  This is usually UClass::StaticClass.
  */
-void UObjectBase::DeferredRegister(UClass *UClassStaticClass, const TCHAR* PackageName, const TCHAR* InName
-#if UE_WITH_REMOTE_OBJECT_HANDLE
-	, FRemoteObjectId RemoteId
-#endif
-)
+void UObjectBase::DeferredRegister(UClass *UClassStaticClass, const TCHAR* PackageName, const TCHAR* InName)
 {
 	check(UObjectInitialized());
 	// Set object properties.
@@ -219,10 +238,10 @@ void UObjectBase::DeferredRegister(UClass *UClassStaticClass, const TCHAR* Packa
 	check(!ClassPrivate);
 	ClassPrivate = UClassStaticClass;
 
-	// Add to the global object table.
+	// Add to the global object table. The remote id was already assigned to this object in Register().
 	AddObject(FName(InName), EInternalObjectFlags::None
 #if UE_WITH_REMOTE_OBJECT_HANDLE
-		, /*IndernalIndex = */ -1, /*SerialNumber = */ 0, RemoteId
+		, /*InInternalIndex = */ -1, /*InSerialNumber = */ 0, GetRemoteId()
 #endif
 	);
 
@@ -232,8 +251,8 @@ void UObjectBase::DeferredRegister(UClass *UClassStaticClass, const TCHAR* Packa
 	ObjectItem->ClearFlags(EInternalObjectFlags::PendingConstruction);
 
 #if UE_WITH_REMOTE_OBJECT_HANDLE
-	checkf(ObjectItem->GetRemoteId().IsValid() && (!RemoteId.IsValid() || RemoteId == ObjectItem->GetRemoteId()), TEXT("Native object %s %s has an unexpected RemoteId:%s (expected:%s)"),
-		*GetClass()->GetName(), *GetFName().ToString(), *ObjectItem->GetRemoteId().ToString(), *RemoteId.ToString());
+	checkf(GetRemoteId().IsValid(), TEXT("Native object %s %s has an invalid RemoteId"),
+		*GetClass()->GetName(), *GetFName().ToString());
 #endif
 
 	// Make sure that objects disregarded for GC are part of root set.
@@ -247,7 +266,6 @@ void UObjectBase::DeferredRegister(UClass *UClassStaticClass, const TCHAR* Packa
  *
  * @param Name name to assign to this uobject
  */
-UE_AUTORTFM_ALWAYS_OPEN
 void UObjectBase::AddObject(FName InName, EInternalObjectFlags InSetInternalFlags, int32 InInternalIndex, int32 InSerialNumber, FRemoteObjectId InRemoteId)
 {
 	new (&NamePrivate) FNameAndObjectHashIndex(InName); // Overwrite potentially compiled-in string
@@ -485,83 +503,6 @@ bool UObjectBase::IsValidLowLevelFast(bool bRecursive /*= true*/) const
 	return true;
 }
 
-#if USE_PER_MODULE_UOBJECT_BOOTSTRAP
-static void UObjectReleaseModuleRegistrants(FName Module)
-{
-	TMap<FName, TArray<FPendingRegistrant*>>& PerModuleMap = GetPerModuleBootstrapMap();
-
-	FName Package = IPluginManager::Get().PackageNameFromModuleName(Module);
-
-	FName ScriptName = *(FString("/Script/") + Package.ToString());
-
-	TArray<FPendingRegistrant*>* Array = PerModuleMap.Find(ScriptName);
-	if (Array)
-	{
-		SCOPED_BOOT_TIMING("UObjectReleaseModuleRegistrants");
-		for (FPendingRegistrant* PendingRegistration : *Array)
-		{
-			if (GLastPendingRegistrant)
-			{
-				GLastPendingRegistrant->NextAutoRegister = PendingRegistration;
-			}
-			else
-			{
-				check(!GFirstPendingRegistrant);
-				GFirstPendingRegistrant = PendingRegistration;
-			}
-			GLastPendingRegistrant = PendingRegistration;
-		}
-		UE_LOGF(LogUObjectBootstrap, Verbose, "UObjectReleaseModuleRegistrants %d items in %ls", Array->Num(), *ScriptName.ToString());
-		PerModuleMap.Remove(ScriptName);
-	}
-	else
-	{
-		UE_LOGF(LogUObjectBootstrap, Verbose, "UObjectReleaseModuleRegistrants no items in %ls", *ScriptName.ToString());
-	}
-}
-
-void UObjectReleaseAllModuleRegistrants()
-{
-	SCOPED_BOOT_TIMING("UObjectReleaseAllModuleRegistrants");
-	TMap<FName, TArray<FPendingRegistrant*>>& PerModuleMap = GetPerModuleBootstrapMap();
-	for (auto& Pair : PerModuleMap)
-	{
-		for (FPendingRegistrant* PendingRegistration : Pair.Value)
-		{
-			if (GLastPendingRegistrant)
-			{
-				GLastPendingRegistrant->NextAutoRegister = PendingRegistration;
-			}
-			else
-			{
-				check(!GFirstPendingRegistrant);
-				GFirstPendingRegistrant = PendingRegistration;
-			}
-			GLastPendingRegistrant = PendingRegistration;
-		}
-		UE_LOGF(LogUObjectBootstrap, Verbose, "UObjectReleaseAllModuleRegistrants %d items in %ls", Pair.Value.Num(), *Pair.Key.ToString());
-	}
-	PerModuleMap.Empty();
-	ProcessNewlyLoadedUObjects();
-}
-
-static void DumpPendingUObjectModules(const TArray<FString>& Args)
-{
-	TMap<FName, TArray<FPendingRegistrant*>>& PerModuleMap = GetPerModuleBootstrapMap();
-	for (auto& Pair : PerModuleMap)
-	{
-		UE_LOGF(LogUObjectBootstrap, Display, "Not yet loaded: %d items in %ls", Pair.Value.Num(), *Pair.Key.ToString());
-	}
-}
-
-static FAutoConsoleCommand DumpPendingUObjectModulesCmd(
-	TEXT("DumpPendingUObjectModules"),
-	TEXT("When doing per-module UObject bootstrapping, show the modules that are not yet loaded."),
-	FConsoleCommandWithArgsDelegate::CreateStatic(&DumpPendingUObjectModules)
-);
-
-#endif
-
 #if !UE_WITH_CONSTINIT_UOBJECT
 void UObjectBase::Register(class UClass* (*StaticClassFn)(), const TCHAR* PackageName, const TCHAR* InName)
 {
@@ -569,52 +510,26 @@ void UObjectBase::Register(class UClass* (*StaticClassFn)(), const TCHAR* Packag
 	LLM_SCOPE_BYTAG(UObject_UObjectBase);
 	TStripedMap<4, UObjectBase*, FPendingRegistrantInfo>& PendingRegistrants = FPendingRegistrantInfo::GetMap();
 
-	FPendingRegistrant* PendingRegistration = new FPendingRegistrant(this);
-	PendingRegistrants.Add(this, FPendingRegistrantInfo(StaticClassFn, InName, PackageName
 #if UE_WITH_REMOTE_OBJECT_HANDLE
-		, FRemoteObjectId::Generate(this, InName, PackageName)
+	// Assign the remote id directly to the object so it owns its id even before being added to GUObjectArray.
+	SetRemoteId(FRemoteObjectId::Generate(this, InName, PackageName));
 #endif
-	));
 
-#if USE_PER_MODULE_UOBJECT_BOOTSTRAP
-	if (FName(PackageName) != FName("/Script/CoreUObject"))
+	FPendingRegistrant* PendingRegistration = new FPendingRegistrant(this);
+	PendingRegistrants.Add(this, FPendingRegistrantInfo(StaticClassFn, InName, PackageName));
+
+	if (GLastPendingRegistrant)
 	{
-		TMap<FName, TArray<FPendingRegistrant*>>& PerModuleMap = GetPerModuleBootstrapMap();
-
-		PerModuleMap.FindOrAdd(FName(PackageName)).Add(PendingRegistration);
+		GLastPendingRegistrant->NextAutoRegister = PendingRegistration;
 	}
 	else
-#endif
 	{
-		if (GLastPendingRegistrant)
-		{
-			GLastPendingRegistrant->NextAutoRegister = PendingRegistration;
-		}
-		else
-		{
-			check(!GFirstPendingRegistrant);
-			GFirstPendingRegistrant = PendingRegistration;
-		}
-		GLastPendingRegistrant = PendingRegistration;
+		check(!GFirstPendingRegistrant);
+		GFirstPendingRegistrant = PendingRegistration;
 	}
+	GLastPendingRegistrant = PendingRegistration;
 }
 #endif // !UE_WITH_CONSTINIT_UOBJECT
-
-#if UE_WITH_REMOTE_OBJECT_HANDLE
-FRemoteObjectId UObjectBase::GetPendingRegistrantRemoteId() const
-{
-	FRemoteObjectId RemoteId;
-	TStripedMap<4, UObjectBase*, FPendingRegistrantInfo>& PendingRegistrants = FPendingRegistrantInfo::GetMap();
-	bool bFound = PendingRegistrants.FindAndApply(this,
-		[&RemoteId](const FPendingRegistrantInfo& Info)
-		{
-			RemoteId = Info.RemoteId;
-		}
-	);
-	check(bFound);
-	return RemoteId;
-}
-#endif
 
 #if !UE_WITH_CONSTINIT_UOBJECT
 /**
@@ -671,32 +586,114 @@ void UObjectForceRegistration(UObjectBase* Object, bool bCheckForModuleRelease)
 	const TCHAR* Name;
 	const TCHAR* PackageName;
 	UClass* StaticClass;
-#if UE_WITH_REMOTE_OBJECT_HANDLE
-	FRemoteObjectId RemoteId;
-#endif
 	if (PendingRegistrants.RemoveIf(Object,
 		[&](FPendingRegistrantInfo& Info)
 		{
 			PackageName = Info.PackageName;
 			Name = Info.Name;
 			StaticClass = Info.StaticClassFn();
-#if UE_WITH_REMOTE_OBJECT_HANDLE
-			RemoteId = Info.RemoteId;
-#endif
 			return true;
 		}))
 	{
-#if USE_PER_MODULE_UOBJECT_BOOTSTRAP
-		if (bCheckForModuleRelease)
+		Object->DeferredRegister(StaticClass, PackageName, Name);
+	}
+}
+
+namespace UE::CoreUObject::Private
+{
+	/** The denied types used at run time (ReportDeniedTypeUsed); function-local, so a report during static initialization is safe */
+	struct FDeniedTypesUsed
+	{
+		FCriticalSection Lock;
+		TArray<FString> Names;
+		TSet<UObjectBase*> Objects;
+		/** Whether Objects has an entry, read without the lock by ReportDeniedTypeInstantiated, which every default object calls */
+		std::atomic<bool> bAnyObjects = false;
+		bool bStartupChecked = false;
+	};
+
+	static FDeniedTypesUsed& GetDeniedTypesUsed()
+	{
+		static FDeniedTypesUsed DeniedTypesUsed;
+		return DeniedTypesUsed;
+	}
+
+	static void FatalDeniedTypesUsed(const FDeniedTypesUsed& DeniedTypesUsed)
+	{
+		UE_LOG(LogUObjectBase, Fatal, TEXT("UHT type deny list: %d denied type(s) are used at run time: %s. Remove them from the target's UHTTypeDenyListFile."),
+			DeniedTypesUsed.Names.Num(), *FString::Join(DeniedTypesUsed.Names, TEXT(" ")));
+	}
+
+	/** The start-up check: stop if a denied type was used before it, naming all of them. Runs once; later reports stop at once. */
+	static void RunDeniedTypesUsedCheck()
+	{
+		FDeniedTypesUsed& DeniedTypesUsed = GetDeniedTypesUsed();
+		FScopeLock Lock(&DeniedTypesUsed.Lock);
+		if (DeniedTypesUsed.bStartupChecked)
 		{
-			UObjectReleaseModuleRegistrants(FName(PackageName));
+			return;
 		}
+		DeniedTypesUsed.bStartupChecked = true;
+		if (DeniedTypesUsed.Names.Num() > 0)
+		{
+			FatalDeniedTypesUsed(DeniedTypesUsed);
+		}
+	}
+
+	// Registered during static initialization; ReportDeniedTypeUsed never touches a delegate. FEngineLoop runs EndOfEngineInit; a
+	// host that skips it and runs PostEngineInit instead (the Unreal Console host) checks there. Both sides read and write
+	// bStartupChecked under the lock, so a report that races the check is caught by one of them.
+	static FDelayedAutoRegisterHelper GDeniedTypesUsedCheck(EDelayedRegisterRunPhase::EndOfEngineInit, []() { RunDeniedTypesUsedCheck(); });
+	static FDelayedAutoRegisterHelper GDeniedTypesUsedPostInitCheck(EDelayedRegisterRunPhase::PostEngineInit, []() { RunDeniedTypesUsedCheck(); });
+
+	// A commandlet never reaches the end of engine initialization: it checks once its object system is up, which also catches a
+	// type used during static initialization, before the commandlet switch was known
+	static FDelayedAutoRegisterHelper GDeniedTypesUsedCommandletCheck(EDelayedRegisterRunPhase::ObjectSystemReady, []()
+	{
+		if (IsRunningCommandlet())
+		{
+			RunDeniedTypesUsedCheck();
+		}
+	});
+}
+
+void ReportDeniedTypeUsed(UObjectBase* Object, const TCHAR* TypeName)
+{
+	using namespace UE::CoreUObject::Private;
+	UE_LOG(LogUObjectBase, Error, TEXT("UHT type deny list: %s is used at run time but has no compiled-in registration; remove it from the target's UHTTypeDenyListFile"), TypeName);
+#if NO_LOGGING
+	// The targets that use a deny list are usually Shipping ones without logging: say it on the debug output instead
+	FPlatformMisc::LowLevelOutputDebugStringf(TEXT("UHT type deny list: %s is used at run time but has no compiled-in registration\n"), TypeName);
 #endif
-		Object->DeferredRegister(StaticClass, PackageName, Name
-#if UE_WITH_REMOTE_OBJECT_HANDLE
-			, RemoteId
-#endif
-		);
+	{
+		FDeniedTypesUsed& DeniedTypesUsed = GetDeniedTypesUsed();
+		FScopeLock Lock(&DeniedTypesUsed.Lock);
+		DeniedTypesUsed.Names.AddUnique(TypeName);
+		DeniedTypesUsed.Objects.Add(Object);
+		DeniedTypesUsed.bAnyObjects = true;
+		// After the start-up check (or a commandlet's check) has run, nothing later would report this type: stop now
+		if (DeniedTypesUsed.bStartupChecked)
+		{
+			FatalDeniedTypesUsed(DeniedTypesUsed);
+		}
+	}
+	// Nothing is registered here: StaticClass(), Cast and IsA may run inside a UObject hash iteration. A use that creates an object
+	// of the class stops at once (ReportDeniedTypeInstantiated, from UClass::CreateDefaultObject)
+}
+
+void ReportDeniedTypeInstantiated(UObjectBase* Object)
+{
+	using namespace UE::CoreUObject::Private;
+	FDeniedTypesUsed& DeniedTypesUsed = GetDeniedTypesUsed();
+	if (!DeniedTypesUsed.bAnyObjects)
+	{
+		return;
+	}
+	FScopeLock Lock(&DeniedTypesUsed.Lock);
+	// A denied class has no properties and no garbage collection schema, so an object of it cannot live until the start-up check
+	if (DeniedTypesUsed.Objects.Contains(Object))
+	{
+		FatalDeniedTypesUsed(DeniedTypesUsed);
 	}
 }
 
@@ -813,6 +810,197 @@ void RegisterCompiledInInfo(const TCHAR* PackageName, const FClassRegisterCompil
 	}
 }
 
+#if UE_WITH_DELAY_REGISTERED_MODULES
+void UClassRegisterAllCompiledInClasses();
+
+namespace UE::CoreUObject::Private
+{
+	/** Linked modules whose types are registered, or will be on the next processing pass */
+	static TSet<FName> GModulesWithRegisteredTypes;
+
+	/** Whether ProcessNewlyLoadedUObjects has run a processing pass, which the module manager allows once the engine is ready */
+	static bool GHasProcessedNewlyLoadedUObjects = false;
+
+	bool IsDelayingCompiledInTypes()
+	{
+		return !GLinkedModuleDependencies.IsEmpty();
+	}
+
+	static bool ReleaseDelayedCompiledInTypes(FName ModuleName)
+	{
+		bool bReleased = FClassDeferredRegistry::Get().ReleaseDelayedRegistrations(ModuleName);
+		bReleased |= FStructDeferredRegistry::Get().ReleaseDelayedRegistrations(ModuleName);
+		bReleased |= FEnumDeferredRegistry::Get().ReleaseDelayedRegistrations(ModuleName);
+		return bReleased;
+	}
+
+	/**
+	 * The module whose code defines the compiled-in types of a package: /Script/<Module>, or the Verse native interface
+	 * package /<Mount>/_Verse/VNI/<Module>. NAME_None for any other package.
+	 */
+	static FName GetModuleOfCompiledInPackage(FStringView PackageName)
+	{
+		const FStringView ScriptPrefix = TEXTVIEW("/Script/");
+		if (PackageName.StartsWith(ScriptPrefix))
+		{
+			return FName(PackageName.RightChop(ScriptPrefix.Len()));
+		}
+		const FStringView VerseNativeInterfaceDirectory = TEXTVIEW("/_Verse/VNI/");
+		const int32 VerseNativeInterfaceIndex = PackageName.Find(VerseNativeInterfaceDirectory);
+		if (VerseNativeInterfaceIndex != INDEX_NONE)
+		{
+			return FName(PackageName.RightChop(VerseNativeInterfaceIndex + VerseNativeInterfaceDirectory.Len()));
+		}
+		return NAME_None;
+	}
+
+	bool IsCompiledInPackageOfLinkedModule(FStringView PackageName)
+	{
+		return IsDelayingCompiledInTypes() && GLinkedModuleDependencies.Contains(GetModuleOfCompiledInPackage(PackageName));
+	}
+
+	bool IsAllocatedClassOfDelayedModule(const UClass* Class)
+	{
+		if (!IsDelayingCompiledInTypes() || !Class->HasAnyClassFlags(CLASS_Native) || Class->HasAnyClassFlags(CLASS_Constructed))
+		{
+			return false;
+		}
+		const FName ModuleName = GetModuleOfCompiledInPackage(FNameBuilder(Class->GetOutermost()->GetFName()));
+		return GLinkedModuleDependencies.Contains(ModuleName) && !GModulesWithRegisteredTypes.Contains(ModuleName);
+	}
+
+	/**
+	 * Lets the types of ModuleName and of every linked module it reaches through link dependencies register. Returns
+	 * whether any delayed registration was made pending again.
+	 */
+	static bool RegisterTypesOfModuleAndDependencies(FName ModuleName)
+	{
+		if (!GLinkedModuleDependencies.Contains(ModuleName))
+		{
+			return false;
+		}
+
+		bool bReleased = false;
+		TArray<FName, TInlineAllocator<64>> ModulesToVisit;
+		ModulesToVisit.Add(ModuleName);
+		while (!ModulesToVisit.IsEmpty())
+		{
+			const FName Module = ModulesToVisit.Pop(EAllowShrinking::No);
+			bool bAlreadyRegistered = false;
+			GModulesWithRegisteredTypes.Add(Module, &bAlreadyRegistered);
+			if (bAlreadyRegistered)
+			{
+				continue;
+			}
+			bReleased |= ReleaseDelayedCompiledInTypes(Module);
+			if (const TArray<FName>* Dependencies = GLinkedModuleDependencies.Find(Module))
+			{
+				ModulesToVisit.Append(*Dependencies);
+			}
+		}
+		return bReleased;
+	}
+
+	static void DelayCompiledInTypesOfUnloadedModules()
+	{
+		if (!IsDelayingCompiledInTypes())
+		{
+			return;
+		}
+
+		// Modules that loaded before delaying started never came through ProcessNewlyLoadedUObjects with it on. Every
+		// later load does, so this is only needed once.
+		static bool bRegisteredTypesOfModulesLoadedEarlier = false;
+		if (!bRegisteredTypesOfModulesLoadedEarlier)
+		{
+			bRegisteredTypesOfModulesLoadedEarlier = true;
+			const FModuleManager& ModuleManager = FModuleManager::Get();
+			for (const TPair<FName, TArray<FName>>& Pair : GLinkedModuleDependencies)
+			{
+				if (!GModulesWithRegisteredTypes.Contains(Pair.Key) && ModuleManager.IsModuleLoaded(Pair.Key))
+				{
+					RegisterTypesOfModuleAndDependencies(Pair.Key);
+				}
+			}
+		}
+
+		// Registrations are delayed under their module, so all of a module's packages are registered together. A
+		// package's registrations are added together, so remembering the previous answer skips most lookups.
+		const TCHAR* LastPackageName = nullptr;
+		FName LastDelayedModuleName;
+		auto GetDelayedModuleName = [&LastPackageName, &LastDelayedModuleName](const TCHAR* PackageName) -> FName
+		{
+			if (PackageName != LastPackageName)
+			{
+				LastPackageName = PackageName;
+				LastDelayedModuleName = NAME_None;
+
+				const FName ModuleName = GetModuleOfCompiledInPackage(PackageName);
+				if (!ModuleName.IsNone() && GLinkedModuleDependencies.Contains(ModuleName) && !GModulesWithRegisteredTypes.Contains(ModuleName))
+				{
+					LastDelayedModuleName = ModuleName;
+				}
+			}
+			return LastDelayedModuleName;
+		};
+
+		FClassDeferredRegistry::Get().DelayPendingRegistrations(GetDelayedModuleName);
+		FStructDeferredRegistry::Get().DelayPendingRegistrations(GetDelayedModuleName);
+		FEnumDeferredRegistry::Get().DelayPendingRegistrations(GetDelayedModuleName);
+	}
+
+	/**
+	 * A delayed type can still get built: in a monolithic build, the static initialization of a module that never
+	 * starts still runs, and can reach its own types. Register its whole module so none of it stays half-registered.
+	 * Returns whether any module was released.
+	 */
+	static bool ReleaseDelayedModulesWithConstructedTypes()
+	{
+		if (!IsDelayingCompiledInTypes())
+		{
+			return false;
+		}
+
+		TSet<FName> ModuleNames;
+		FClassDeferredRegistry::Get().GetDelayedKeysWithConstructedTypes(ModuleNames);
+		FStructDeferredRegistry::Get().GetDelayedKeysWithConstructedTypes(ModuleNames);
+		FEnumDeferredRegistry::Get().GetDelayedKeysWithConstructedTypes(ModuleNames);
+		for (FName ModuleName : ModuleNames)
+		{
+			UE_LOGF(LogUObjectBase, Log, "A delayed type of module %ls was constructed; registering the module's types", *ModuleName.ToString());
+			RegisterTypesOfModuleAndDependencies(ModuleName);
+		}
+		return ModuleNames.Num() > 0;
+	}
+
+	bool RegisterDelayedCompiledInTypes(FName PackageName)
+	{
+		const FName ModuleName = GetModuleOfCompiledInPackage(FNameBuilder(PackageName));
+		// The linked modules are fixed before CoreUObject starts, so this lookup is safe from any thread
+		if (!GLinkedModuleDependencies.Contains(ModuleName))
+		{
+			return false;
+		}
+		// Everything else here, and the processing pass, is game thread only. Code that names a type can only reach the types
+		// of modules it links against, which are registered by the time it runs, so this means a type was reached by name
+		// from another thread.
+		checkf(IsInGameThread(), TEXT("Delayed compiled-in types of %s were reached off the game thread"), *ModuleName.ToString());
+		if (GModulesWithRegisteredTypes.Contains(ModuleName) || !RegisterTypesOfModuleAndDependencies(ModuleName))
+		{
+			return false;
+		}
+		if (!GHasProcessedNewlyLoadedUObjects)
+		{
+			// Too early for a processing pass: as for a module loading now, only the inner registration runs
+			UClassRegisterAllCompiledInClasses();
+			return false;
+		}
+		ProcessNewlyLoadedUObjects();
+		return true;
+	}
+}
+#endif // UE_WITH_DELAY_REGISTERED_MODULES
+
 /** Register all loaded classes */
 void UClassRegisterAllCompiledInClasses()
 {
@@ -826,6 +1014,9 @@ void UClassRegisterAllCompiledInClasses()
 	FClassDeferredRegistry& Registry = FClassDeferredRegistry::Get();
 
 	Registry.ProcessChangedObjects();
+#if UE_WITH_DELAY_REGISTERED_MODULES
+	UE::CoreUObject::Private::DelayCompiledInTypesOfUnloadedModules();
+#endif
 
 	for (const FClassDeferredRegistry::FRegistrant& Registrant : Registry.GetRegistrations())
 	{
@@ -879,11 +1070,9 @@ void UClassReplaceReloadClasses()
 /**
  * Load any outstanding compiled in default properties
  */
-static void UObjectLoadAllCompiledInDefaultProperties(TArray<UClass*>& OutAllNewClasses)
+static void UObjectLoadAllCompiledInDefaultProperties(FName InModuleName, TArray<UClass*>& OutAllNewClasses)
 {
 	TRACE_LOADTIME_REQUEST_GROUP_SCOPE(TEXT("UObjectLoadAllCompiledInDefaultProperties"));
-
-	static FName LongEnginePackageName("/Script/Engine");
 
 	FClassDeferredRegistry& ClassRegistry = FClassDeferredRegistry::Get();
 
@@ -903,7 +1092,7 @@ static void UObjectLoadAllCompiledInDefaultProperties(TArray<UClass*>& OutAllNew
 					{
 						NewClassesInCoreUObject.Add(&Class);
 					}
-					else if (Class.GetOutermost()->GetFName() == LongEnginePackageName)
+					else if (Class.GetOutermost()->GetFName() == NAME_EnginePackage)
 					{
 						NewClassesInEngine.Add(&Class);
 					}
@@ -977,40 +1166,47 @@ static void UObjectLoadAllCompiledInDefaultProperties(TArray<UClass*>& OutAllNew
 			NotifyClassFinishedRegistrationEvents(NewClasses);
 		}
 
+		FCoreUObjectDelegates::CompiledInUObjectsRegisteredDelegate.Broadcast(InModuleName, ECompiledInUObjectsRegisteredStatus::PreCDO);
+
+		// When pre-creation is disabled, skip the CDO creation for all new classes. UClasses are
+		// already fully registered above; CDOs will be created lazily on first GetDefault<>().
+		if (GPreCreateCompiledInClassDefaultObjects)
 		{
-			SCOPED_BOOT_TIMING("CoreUObject Classes");
-			for (UClass* Class : NewClassesInCoreUObject) // we do these first because we assume these never trigger loads
 			{
-				UE_LOGF(LogUObjectBootstrap, Verbose, "GetDefaultObject Begin %ls %ls", *Class->GetOutermost()->GetName(), *Class->GetName());
-				Class->GetDefaultObject();
+				SCOPED_BOOT_TIMING("CoreUObject Classes");
+				for (UClass* Class : NewClassesInCoreUObject) // we do these first because we assume these never trigger loads
+				{
+					UE_LOGF(LogUObjectBootstrap, Verbose, "GetDefaultObject Begin %ls %ls", *Class->GetOutermost()->GetName(), *Class->GetName());
+					Class->GetDefaultObject();
 #if UE_WITH_IMMUTABLE_CDO
-				Class->GetImmutableDefaultObject();
+					Class->GetImmutableDefaultObject();
 #endif
-				UE_LOGF(LogUObjectBootstrap, Verbose, "GetDefaultObject End %ls %ls", *Class->GetOutermost()->GetName(), *Class->GetName());
+					UE_LOGF(LogUObjectBootstrap, Verbose, "GetDefaultObject End %ls %ls", *Class->GetOutermost()->GetName(), *Class->GetName());
+				}
 			}
-		}
-		{
-			SCOPED_BOOT_TIMING("Engine Classes");
-			for (UClass* Class : NewClassesInEngine) // we do these second because we want to bring the engine up before the game
 			{
-				UE_LOGF(LogUObjectBootstrap, Verbose, "GetDefaultObject Begin %ls %ls", *Class->GetOutermost()->GetName(), *Class->GetName());
-				Class->GetDefaultObject();
+				SCOPED_BOOT_TIMING("Engine Classes");
+				for (UClass* Class : NewClassesInEngine) // we do these second because we want to bring the engine up before the game
+				{
+					UE_LOGF(LogUObjectBootstrap, Verbose, "GetDefaultObject Begin %ls %ls", *Class->GetOutermost()->GetName(), *Class->GetName());
+					Class->GetDefaultObject();
 #if UE_WITH_IMMUTABLE_CDO
-				Class->GetImmutableDefaultObject();
+					Class->GetImmutableDefaultObject();
 #endif
-				UE_LOGF(LogUObjectBootstrap, Verbose, "GetDefaultObject End %ls %ls", *Class->GetOutermost()->GetName(), *Class->GetName());
+					UE_LOGF(LogUObjectBootstrap, Verbose, "GetDefaultObject End %ls %ls", *Class->GetOutermost()->GetName(), *Class->GetName());
+				}
 			}
-		}
-		{
-			SCOPED_BOOT_TIMING("Other Classes");
-			for (UClass* Class : NewClasses)
 			{
-				UE_LOGF(LogUObjectBootstrap, Verbose, "GetDefaultObject Begin %ls %ls", *Class->GetOutermost()->GetName(), *Class->GetName());
-				Class->GetDefaultObject();
+				SCOPED_BOOT_TIMING("Other Classes");
+				for (UClass* Class : NewClasses)
+				{
+					UE_LOGF(LogUObjectBootstrap, Verbose, "GetDefaultObject Begin %ls %ls", *Class->GetOutermost()->GetName(), *Class->GetName());
+					Class->GetDefaultObject();
 #if UE_WITH_IMMUTABLE_CDO
-				Class->GetImmutableDefaultObject();
+					Class->GetImmutableDefaultObject();
 #endif
-				UE_LOGF(LogUObjectBootstrap, Verbose, "GetDefaultObject End %ls %ls", *Class->GetOutermost()->GetName(), *Class->GetName());
+					UE_LOGF(LogUObjectBootstrap, Verbose, "GetDefaultObject End %ls %ls", *Class->GetOutermost()->GetName(), *Class->GetName());
+				}
 			}
 		}
 		FFeedbackContext& ErrorsFC = UClass::GetDefaultPropertiesFeedbackContext();
@@ -1073,10 +1269,11 @@ void RegisterModularObjectsProcessing()
 void ProcessNewlyLoadedUObjects(FName InModuleName, bool bCanProcessNewlyLoadedObjects)
 {
 	SCOPED_BOOT_TIMING("ProcessNewlyLoadedUObjects");
-#if USE_PER_MODULE_UOBJECT_BOOTSTRAP
-	if (InModuleName != NAME_None)
+#if UE_WITH_DELAY_REGISTERED_MODULES
+	if (!InModuleName.IsNone() && UE::CoreUObject::Private::RegisterTypesOfModuleAndDependencies(InModuleName) && !bCanProcessNewlyLoadedObjects)
 	{
-		UObjectReleaseModuleRegistrants(InModuleName);
+		// Before the first processing pass every class has its inner registration, which the module's startup may rely on
+		UClassRegisterAllCompiledInClasses();
 	}
 #endif
 	if (!bCanProcessNewlyLoadedObjects)
@@ -1084,6 +1281,9 @@ void ProcessNewlyLoadedUObjects(FName InModuleName, bool bCanProcessNewlyLoadedO
 		FCoreUObjectDelegates::CompiledInUObjectsRegisteredDelegate.Broadcast(InModuleName, ECompiledInUObjectsRegisteredStatus::Delayed);
 		return;
 	}
+#if UE_WITH_DELAY_REGISTERED_MODULES
+	UE::CoreUObject::Private::GHasProcessedNewlyLoadedUObjects = true;
+#endif
 	LLM_SCOPE(ELLMTag::UObject);
 	LLM_SCOPE_BYTAG(UObject_UObjectBase);
 	DECLARE_SCOPE_CYCLE_COUNTER(TEXT("ProcessNewlyLoadedUObjects"), STAT_ProcessNewlyLoadedUObjects, STATGROUP_ObjectVerbose);
@@ -1098,6 +1298,10 @@ void ProcessNewlyLoadedUObjects(FName InModuleName, bool bCanProcessNewlyLoadedO
 	StructRegistry.ProcessChangedObjects();
 	EnumRegistry.ProcessChangedObjects();
 
+#if UE_WITH_DELAY_REGISTERED_MODULES
+	// Delayed types can be built between passes too (a module's startup, or a registration broadcast's listeners)
+	UE::CoreUObject::Private::ReleaseDelayedModulesWithConstructedTypes();
+#endif
 	UClassRegisterAllCompiledInClasses();
 
 	bool bNewUObjects = false;
@@ -1106,7 +1310,12 @@ void ProcessNewlyLoadedUObjects(FName InModuleName, bool bCanProcessNewlyLoadedO
 		ClassRegistry.HasPendingRegistrations() ||
 		StructRegistry.HasPendingRegistrations() ||
 		EnumRegistry.HasPendingRegistrations() ||
-		PartialRegistry.HasPendingRegistrations())
+		PartialRegistry.HasPendingRegistrations()
+#if UE_WITH_DELAY_REGISTERED_MODULES
+		// Checked last: when nothing else is pending, a delayed type built during this pass releases its module
+		|| UE::CoreUObject::Private::ReleaseDelayedModulesWithConstructedTypes()
+#endif
+		)
 	{
 		if (bNewUObjects)
 		{
@@ -1131,12 +1340,11 @@ void ProcessNewlyLoadedUObjects(FName InModuleName, bool bCanProcessNewlyLoadedO
 		UObjectProcessRegistrants();
 		UObjectLoadAllCompiledInStructs();
 
-		FCoreUObjectDelegates::CompiledInUObjectsRegisteredDelegate.Broadcast(InModuleName, ECompiledInUObjectsRegisteredStatus::PreCDO);
-
-		UObjectLoadAllCompiledInDefaultProperties(AllNewClasses);
+		UObjectLoadAllCompiledInDefaultProperties(InModuleName, AllNewClasses);
 	}
 
-	FCoreUObjectDelegates::CompiledInUObjectsRegisteredDelegate.Broadcast(InModuleName, ECompiledInUObjectsRegisteredStatus::PostCDO);
+	ECompiledInUObjectsRegisteredStatus Status = GPreCreateCompiledInClassDefaultObjects ? ECompiledInUObjectsRegisteredStatus::PostCDO : ECompiledInUObjectsRegisteredStatus::SkippedCDO;
+	FCoreUObjectDelegates::CompiledInUObjectsRegisteredDelegate.Broadcast(InModuleName, Status);
 
 #if WITH_RELOAD
 	IReload* Reload = GetActiveReloadInterface();

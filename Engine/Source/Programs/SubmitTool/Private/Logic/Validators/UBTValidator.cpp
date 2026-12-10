@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "UBTValidator.h"
 
@@ -137,15 +138,11 @@ bool FUBTValidator::Validate(const FString& InCLDescription, const TArray<FSCFil
 					UE_LOGF(LogSubmitTool, Warning, "More than one uprojects found for Program %ls, using the first one of:\n%ls", *ProgramFileList.Key, *FString::Join(ProgramProjectFiles, TEXT("\n")));
 				}
 
-				for (const FString& Project : ProgramProjectFiles)
-				{
-					TargetStr = FString::Printf(TEXT("%s %s\"%s\""),
-						*TargetStr,
-						*TypedDefinition->ProjectArgument,
-						*Project);
-
-					break;
-				}
+				const FString& Project = *(ProgramProjectFiles.CreateIterator());
+				TargetStr = FString::Printf(TEXT("%s %s\"%s\""),
+					*TargetStr,
+					*TypedDefinition->ProjectArgument,
+					*Project);
 			}
 
 			TargetStr = FString::Printf(TEXT("%s %s\"%s\""),

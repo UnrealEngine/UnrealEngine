@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -6,6 +7,7 @@
 #include "DSP/RuntimeResampler.h"
 #include "MetasoundGenerator.h"
 #include "Sound/SoundGenerator.h"
+#include "SubsonicGeneratorSourceParameterStore.h"
 
 #include <atomic>
 
@@ -39,13 +41,22 @@ namespace UE::Subsonic
 		virtual bool IsFinished() const override;
 		//~ End ISoundGenerator
 
-		// Audio render thread: apply named parameters from the store. Built-in parameters are
-		// handled by dedicated DSP handlers, unless the MetasoundGenerator provides a matching input.
-		void ApplyParameters(const FSubsonicParameterStore& Store);
+		// Audio render thread: apply named parameters from the store to the built-in DSP
+		// handlers (Volume, PitchShift, HighpassCutoff, LowpassCutoff, FadeOutTime). Names
+		// the graph already exposes are filtered out upstream by FInstanceSources::ApplyParameters,
+		// so this method only ever sees DSP entries.
+		void ApplyParameters(const FGeneratorSourceParameterStore& Store);
+
+		// Game thread: returns true when the inner MetaSound graph exposes an input vertex with
+		// the given (unsanitized) name. Used by the subscriber's bag-split logic to decide
+		// whether a built-in DSP name should route to the DSP handler or be forwarded as a
+		// graph input via the parameter transmitter. Always false on the wave path or when the
+		// graph isn't ready yet.
+		bool HasGraphInput(FName Name) const;
 
 		// Associate a GeneratorSource with this generator, so the generator can be in charge of source state
 		//  (play, stop, pause, etc.)
-		void SetSource(Audio::IAudioMixerGeneratorSource* InSource);
+		void SetSource(TWeakPtr<Audio::IAudioMixerGeneratorSource> InSource);
 
 		// Start playback via the associated GeneratorSource.
 		void Play();
@@ -53,22 +64,13 @@ namespace UE::Subsonic
 		// Stop playback. If FadeOutTime > 0, begins a fade; otherwise calls Source->Stop() immediately.
 		void Stop();
 
-		// Game thread: returns the bare source pointer. Null means the generator is done
-		//  and the subscriber can safely destroy the source.
-		Audio::IAudioMixerGeneratorSource* GetSource() const;
+		// Game thread: returns the source weak ptr. An invalid (expired or never-set) weak ptr
+		// means the generator is done and the subscriber can safely destroy the source.
+		TWeakPtr<Audio::IAudioMixerGeneratorSource> GetSource() const;
 
 	private:
 		using FBuiltInParamHandler = void (FSubsonicGenerator::*)(float);
 		static const TMap<FName, FBuiltInParamHandler>& GetBuiltInParams();
-
-		// Attempts to extract a float from a property bag descriptor (handles float and double types).
-		static bool TryGetFloat(const FSubsonicParameterStore& Store, const FPropertyBagPropertyDesc& Desc, float& OutValue);
-
-		// Returns true if the pinned MetaSound generator has an input with the given name.
-		bool HasMetaSoundInput(FName Name) const;
-
-		// Forwards a non-float parameter to the pinned MetaSound generator.
-		void ForwardToMetaSound(Metasound::FMetasoundGenerator& MSGen, const FSubsonicParameterStore& Store, const FPropertyBagPropertyDesc& Desc);
 
 		// Built-in parameter handlers.
 		void SetVolume(float dB);
@@ -94,7 +96,7 @@ namespace UE::Subsonic
 
 		// Holds the most recent SetParameters payload when the MetaSound graph is not yet ready.
 		// Applied and cleared once bGraphReady becomes true. Last-writer-wins.
-		TSharedPtr<FSubsonicParameterStore> DeferredParams;
+		TSharedPtr<FGeneratorSourceParameterStore> DeferredParams;
 
 		// Current volume as linear gain. Updated from the "Volume" parameter (interpreted as dB).
 		// 0 dB = 1.0 linear (unity gain). Render thread only.
@@ -120,7 +122,7 @@ namespace UE::Subsonic
 
 		// Non-owning pointer to the associated GeneratorSource. Set on the game thread
 		//  at creation, nulled on the render thread when the generator is done.
-		Audio::IAudioMixerGeneratorSource* Source = nullptr;
+		TWeakPtr<Audio::IAudioMixerGeneratorSource> Source;
 	};
 
 } // namespace UE::Subsonic

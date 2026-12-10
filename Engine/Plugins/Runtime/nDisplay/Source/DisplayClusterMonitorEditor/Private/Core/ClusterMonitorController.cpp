@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Core/ClusterMonitorController.h"
 
@@ -18,14 +19,19 @@ FClusterMonitorController::FClusterMonitorController()
 
 bool FClusterMonitorController::StartCommunication()
 {
-	// Subsribe for endpoints discovery events
-	Messenger->OnEndpointJoined.AddRaw(this,  &FClusterMonitorController::OnEndpointJoined);
-	Messenger->OnEndpointLeft.AddRaw(this,    &FClusterMonitorController::OnEndpointLeft);
-	Messenger->OnEndpointTimeout.AddRaw(this, &FClusterMonitorController::OnEndpointTimeout);
+	bRestartPending = false;
 
-	// Subsribe for monitor events
-	Messenger->OnMessage<FDCMMessage_NodeObservablesResponse>().AddSP(this, &FClusterMonitorController::OnObservablesInfoResponse);
-	Messenger->OnMessage<FDCMMessage_NodeObservablesNotification>().AddSP(this, &FClusterMonitorController::OnObservablesInfoNotification);
+	// Already started (the panel and the script API share this controller)
+	if (Messenger->IsRunning())
+	{
+		return true;
+	}
+
+	// Forget what was discovered before communication stopped: nodes may have left meanwhile, and the
+	// nodes' answers to the new discovery only report observables as joined if they are unknown
+	ResetDiscoveredState(false);
+
+	SubscribeToMessenger();
 
 	// Start messenger as a monitor
 	const FString MessengerName = TEXT("DCMonitor");
@@ -34,14 +40,50 @@ bool FClusterMonitorController::StartCommunication()
 	UE_LOGF(LogClusterMonitorEditor, Log, "Cluster monitor messenger '%ls' %ls",
 		*MessengerName, bStarted ? TEXT("has started") : TEXT("could not start"));
 
+	// Don't keep the subscriptions of a failed start, so the next start doesn't add them twice
+	if (!bStarted)
+	{
+		UnsubscribeFromMessenger();
+	}
+
 	return bStarted;
 }
 
 void FClusterMonitorController::StopCommunication()
 {
+	bRestartPending = false;
+	StopCommunicationInternal();
+}
+
+bool FClusterMonitorController::IsCommunicating() const
+{
+	return Messenger->IsRunning() || bRestartPending;
+}
+
+void FClusterMonitorController::StopCommunicationInternal()
+{
 	// Stop messenger
 	Messenger->Stop();
 
+	UnsubscribeFromMessenger();
+
+	UE_LOGF(LogClusterMonitorEditor, Log, "Cluster monitor messenger has stopped");
+}
+
+void FClusterMonitorController::SubscribeToMessenger()
+{
+	// Subsribe for endpoints discovery events
+	Messenger->OnEndpointJoined.AddRaw(this,  &FClusterMonitorController::OnEndpointJoined);
+	Messenger->OnEndpointLeft.AddRaw(this,    &FClusterMonitorController::OnEndpointLeft);
+	Messenger->OnEndpointTimeout.AddRaw(this, &FClusterMonitorController::OnEndpointTimeout);
+
+	// Subsribe for monitor events
+	Messenger->OnMessage<FDCMMessage_NodeObservablesResponse>().AddSP(this, &FClusterMonitorController::OnObservablesInfoResponse);
+	Messenger->OnMessage<FDCMMessage_NodeObservablesNotification>().AddSP(this, &FClusterMonitorController::OnObservablesInfoNotification);
+}
+
+void FClusterMonitorController::UnsubscribeFromMessenger()
+{
 	// Unsubscribe from endpoint discovery events
 	Messenger->OnEndpointJoined.RemoveAll(this);
 	Messenger->OnEndpointLeft.RemoveAll(this);
@@ -50,8 +92,6 @@ void FClusterMonitorController::StopCommunication()
 	// Unsubscribe from monitor events
 	Messenger->OnMessage<FDCMMessage_NodeObservablesResponse>().RemoveAll(this);
 	Messenger->OnMessage<FDCMMessage_NodeObservablesNotification>().RemoveAll(this);
-
-	UE_LOGF(LogClusterMonitorEditor, Log, "Cluster monitor messenger has stopped");
 }
 
 TSharedPtr<IClusterObservable> FClusterMonitorController::GetObservable(const FGuid& InObservableGuid) const
@@ -71,6 +111,20 @@ int32 FClusterMonitorController::GetObservablesNum() const
 	return Observables.Num();
 }
 
+TArray<TSharedRef<IClusterObservable>> FClusterMonitorController::GetObservables() const
+{
+	TArray<TSharedRef<IClusterObservable>> Result;
+	Observables.GenerateValueArray(Result);
+	return Result;
+}
+
+TArray<TSharedRef<IClusterResidence>> FClusterMonitorController::GetResidences() const
+{
+	TArray<TSharedRef<IClusterResidence>> Result;
+	Residences.GenerateValueArray(Result);
+	return Result;
+}
+
 int32 FClusterMonitorController::GetActiveSessionsNum() const
 {
 	return ActiveSessions.Num();
@@ -86,23 +140,12 @@ void FClusterMonitorController::Rescan()
 	// Stop all active sessions
 	RequestAllSessionsStop();
 
-	// Stop messaging
-	StopCommunication();
+	// Stop messaging. The restart below is cancelled if StopCommunication() is called in the meantime.
+	StopCommunicationInternal();
+	bRestartPending = true;
 
-	// Remove all observables
-	TSet<FGuid> ObservableIds;
-	Observables.GetKeys(ObservableIds);
-	for (const FGuid& ObservableId : ObservableIds)
-	{
-		RemoveObservable(ObservableId);
-	}
-
-	// Reset internal data
-	Clusters.Empty();
-	Residences.Empty();
-	ObservableIds.Empty();
-	ActiveSessions.Empty();
-	UnresponsiveObservables.Empty();
+	// Remove all observables and notify the listeners
+	ResetDiscoveredState(true);
 
 	// Start messaging and discovery again after a small delay.
 	// The delay is required to let Slate tick, and therefore
@@ -112,7 +155,7 @@ void FClusterMonitorController::Rescan()
 		FTickerDelegate::CreateLambda([This = AsShared().ToWeakPtr()](float)
 			{
 				TSharedPtr<FClusterMonitorController> PinnedThis = This.Pin();
-				if (PinnedThis.IsValid())
+				if (PinnedThis.IsValid() && PinnedThis->bRestartPending)
 				{
 					PinnedThis->StartCommunication();
 				}
@@ -120,6 +163,30 @@ void FClusterMonitorController::Rescan()
 				return false;
 			}),
 		RestartCommunicationDelay);
+}
+
+void FClusterMonitorController::ResetDiscoveredState(bool bNotifyListeners)
+{
+	TSet<FGuid> ObservableIds;
+	Observables.GetKeys(ObservableIds);
+	for (const FGuid& ObservableId : ObservableIds)
+	{
+		if (bNotifyListeners)
+		{
+			RemoveObservable(ObservableId);
+		}
+		else if (const TSharedRef<IClusterObservable>* Observable = Observables.Find(ObservableId))
+		{
+			(*Observable)->StopSession();
+		}
+	}
+
+	// Reset internal data
+	Clusters.Empty();
+	Residences.Empty();
+	Observables.Empty();
+	ActiveSessions.Empty();
+	UnresponsiveObservables.Empty();
 }
 
 void FClusterMonitorController::ClearUnresponsiveEndpoints()
@@ -134,6 +201,57 @@ void FClusterMonitorController::ClearUnresponsiveEndpoints()
 		Observables.Remove(It.Key());
 		OnObservableLeft().Broadcast(It.Value(), TEXT("CleanUnresponsiveRequest"));
 		It.RemoveCurrent();
+	}
+}
+
+void FClusterMonitorController::ExecuteConsoleCommand(const FString& ExecutorName, const FString& Command, const TArray<FGuid>& ResidenceIds)
+{
+	FDCMMessage_ExecuteConsoleCommand Message
+	{
+		.ExecutorName = ExecutorName,
+		.Command      = Command,
+	};
+
+	// Send to all providers
+	if (ResidenceIds.IsEmpty())
+	{
+		Messenger->SendToRoles({ EDCMessengerRole::ObservablesProvider }, MoveTemp(Message));
+		return;
+	}
+
+	// Send to the providers of the requested residences only
+	TArray<FMessageAddress> Recipients;
+	for (const FDCEndpoint& Endpoint : Messenger->GetDiscoveredEndpoints())
+	{
+		if (Endpoint.Endpoint.Roles.Contains(EDCMessengerRole::ObservablesProvider) && ResidenceIds.Contains(Endpoint.Residence.NodeId))
+		{
+			Recipients.Add(Endpoint.Address);
+		}
+	}
+
+	Messenger->Send(Recipients, MoveTemp(Message));
+}
+
+void FClusterMonitorController::BroadcastCurrentState()
+{
+	for (const TSharedRef<IClusterObservable>& Observable : GetObservables())
+	{
+		ObservableJoinedEvent.Broadcast(Observable);
+	}
+
+	TArray<TSharedRef<IClusterObservable>> Unresponsive;
+	UnresponsiveObservables.GenerateValueArray(Unresponsive);
+	for (const TSharedRef<IClusterObservable>& Observable : Unresponsive)
+	{
+		ObservableTimeoutEvent.Broadcast(Observable);
+	}
+
+	TArray<TSharedRef<IClusterObservable>> Sessions;
+	ActiveSessions.GenerateValueArray(Sessions);
+	for (const TSharedRef<IClusterObservable>& Observable : Sessions)
+	{
+		SessionStartRequestedEvent.Broadcast(Observable);
+		SessionStartedEvent.Broadcast(Observable);
 	}
 }
 

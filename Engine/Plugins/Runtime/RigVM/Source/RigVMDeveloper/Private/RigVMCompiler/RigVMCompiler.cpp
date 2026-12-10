@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "RigVMCompiler/RigVMCompiler.h"
 #include "RigVMModel/RigVMController.h"
@@ -15,12 +16,28 @@
 #include "RigVMCore/RigVMGraphFunctionDefinition.h"
 #include "ProfilingDebugging/ScopedTimers.h"
 #include "RigVMModel/RigVMClient.h"
+#include "RigVMHost.h"
 #include "RigVMFunctions/RigVMDispatch_Array.h"
 #include "RigVMFunctions/Execution/RigVMFunction_BreakLoop.h" // FRigVMFunction_BreakFromLoop — used for Break node detection in TraverseCallExtern
 #include "RigVMFunctions/Execution/RigVMFunction_ContinueLoop.h" // FRigVMFunction_ContinueLoop — used for Continue node detection in TraverseCallExtern
 #include "Algo/Sort.h"
+#include "Misc/ScopeExit.h"
 #include "String/Join.h"
+#include "RigVMCompiler/RigVMCodeConverter.h"
 #include "RigVMDeveloperTypeUtils.h"
+#include "RigVMCore/RigVMRegistry.h"
+#include "UObject/ObjectKey.h"
+#include "UObject/UObjectGlobals.h"
+#include "UObject/UnrealType.h"
+#include "Misc/Crc.h"
+#include "RigVMModel/RigVMPin.h"
+#include "Engine/UserDefinedEnum.h"
+#include "StructUtils/UserDefinedStruct.h"
+#include "RigVMModel/RigVMLink.h"
+#include "RigVMModel/Nodes/RigVMCollapseNode.h"
+#include "RigVMModel/Nodes/RigVMFunctionReferenceNode.h"
+#include "RigVMModel/Nodes/RigVMTemplateNode.h"
+#include <atomic>
 
 #if WITH_EDITOR
 #include "Widgets/Notifications/SNotificationList.h"
@@ -81,6 +98,998 @@ FAutoConsoleVariable CVarRigVMWarnAboutDuplicateEvents(
 	TEXT("Enable output of warnings when compiling event nodes that are duplicated.")
 );
 
+TAutoConsoleVariable<bool> CVarRigVMReturnNodeExitsFunction(
+	TEXT("RigVM.Compiler.ReturnNodeExitsFunction"),
+	false,
+	TEXT("When true, reaching a mutable function's Return node exits the function, so nodes after it (such as the remaining pins of a Sequence) are skipped. When false, the Return node only collects the outputs and execution continues. Requires the functions to be recompiled.")
+);
+
+// Cook-only dedupe of function compiles within one top-level Compile(). A function reached through several reference
+// paths is compiled once and each repeat is replaced by restoring the compilation data that the first compile left in
+// every function store entry it wrote. Only compiles without messages, persisted-data fallbacks, package loads or
+// nested rig compiles are recorded, and a registry change invalidates them.
+namespace UE::RigVM::Private::CookFunctionCompileDedupe
+{
+	// Where the external variables passed to CompileFunction come from. Part of the key, so a function compiled
+	// against its own variables never replays a compile against a referencing graph's variables, even when the
+	// two lists have the same signature.
+	enum class EVariableSource : uint8
+	{
+		Unspecified,
+		FunctionVariables,
+		CallerVariables,
+		RemappedCallerVariables,
+	};
+
+	// Set around a CompileFunction call by its call site, consumed on entry.
+	static thread_local EVariableSource GNextVariableSource = EVariableSource::Unspecified;
+
+	struct FSettingsKey
+	{
+		uint32 Flags = 0;
+		FObjectKey ExecuteContextStruct;
+
+		bool operator==(const FSettingsKey& InOther) const
+		{
+			return Flags == InOther.Flags && ExecuteContextStruct == InOther.ExecuteContextStruct;
+		}
+	};
+
+	// Returns false for settings that carry per-session object lists, which are never deduped.
+	// SurpressInfoMessages is left out: it only gates Info log lines.
+	static bool MakeSettingsKey(const FRigVMCompileSettings& InSettings, FSettingsKey& OutKey)
+	{
+		if (!InSettings.ASTSettings.LinksToSkip.IsEmpty() || !InSettings.ASTSettings.InteractiveNodes.IsEmpty())
+		{
+			return false;
+		}
+
+		const bool Bits[] =
+		{
+			InSettings.SurpressWarnings,
+			InSettings.SurpressErrors,
+			InSettings.EnablePinWatches,
+			InSettings.IsPreprocessorPhase,
+			InSettings.SetupNodeInstructionIndex,
+			InSettings.ASTErrorsAsNotifications,
+			InSettings.bWarnAboutDeprecatedNodes,
+			InSettings.bWarnAboutDuplicateEvents,
+			InSettings.bCompileAllPublicFunctionsToCallables,
+			InSettings.ASTSettings.bFoldAssignments,
+			InSettings.ASTSettings.bFoldSubPinCopies,
+			InSettings.ASTSettings.bFoldLiterals,
+			InSettings.ASTSettings.bSetupTraits,
+			CVarRigVMWarnAboutDeprecatedNodes->GetBool(),
+			CVarRigVMWarnAboutDuplicateEvents->GetBool(),
+			CVarRigVMCompileFunctionsToCallables->GetBool(),
+			CVarRigVMAllowCallableFallbackToInlining->GetBool(),
+		};
+
+		static_assert(UE_ARRAY_COUNT(Bits) <= 32, "Settings flags must fit into FSettingsKey::Flags.");
+		uint32 Flags = 0;
+		uint32 FlagBit = 1;
+		for (const bool bBit : Bits)
+		{
+			if (bBit)
+			{
+				Flags |= FlagBit;
+			}
+			FlagBit <<= 1;
+		}
+
+		OutKey.Flags = Flags;
+		OutKey.ExecuteContextStruct = FObjectKey(InSettings.ASTSettings.ExecuteContextStruct.Get());
+		return true;
+	}
+
+	struct FVariableSignature
+	{
+		FGuid Guid;
+		FName Name;
+		FName BaseCPPType;
+		FObjectKey CPPTypeObject;
+		bool bIsArray = false;
+		bool bIsPublic = false;
+		bool bIsReadOnly = false;
+
+		explicit FVariableSignature(const FRigVMExternalVariable& InVariable)
+			: Guid(InVariable.GetGuid())
+			, Name(InVariable.GetName())
+			, BaseCPPType(InVariable.GetBaseCPPType())
+			, CPPTypeObject(InVariable.GetCPPTypeObject())
+			, bIsArray(InVariable.IsArray())
+			, bIsPublic(InVariable.IsPublic())
+			, bIsReadOnly(InVariable.IsReadOnly())
+		{
+		}
+
+		bool operator==(const FVariableSignature& InOther) const
+		{
+			return Guid == InOther.Guid
+				&& Name == InOther.Name
+				&& BaseCPPType == InOther.BaseCPPType
+				&& CPPTypeObject == InOther.CPPTypeObject
+				&& bIsArray == InOther.bIsArray
+				&& bIsPublic == InOther.bIsPublic
+				&& bIsReadOnly == InOther.bIsReadOnly;
+		}
+	};
+
+	// A compilation data slot written by CompileFunction, and the library node whose compile wrote it.
+	struct FWrittenSlot
+	{
+		FRigVMFunctionCompilationData* Slot = nullptr;
+		FObjectKey LibraryNode;
+	};
+
+	struct FKey
+	{
+		FObjectKey LibraryNode;
+		FObjectKey LibraryController;
+		const FRigVMFunctionCompilationData* OutputSlot = nullptr;
+		EVariableSource VariableSource = EVariableSource::Unspecified;
+		bool bAllowNativization = false;
+		uint32 RegistryChangeSerial = 0;
+		FSettingsKey Settings;
+		TArray<FVariableSignature> Variables;
+
+		bool operator==(const FKey& InOther) const
+		{
+			return LibraryNode == InOther.LibraryNode
+				&& LibraryController == InOther.LibraryController
+				&& OutputSlot == InOther.OutputSlot
+				&& VariableSource == InOther.VariableSource
+				&& bAllowNativization == InOther.bAllowNativization
+				&& RegistryChangeSerial == InOther.RegistryChangeSerial
+				&& Settings == InOther.Settings
+				&& Variables == InOther.Variables;
+		}
+	};
+
+	// A function store entry written during a recorded call, with its compilation data at the end of the call.
+	struct FRecordedSlot
+	{
+		FWrittenSlot WrittenSlot;
+		FRigVMFunctionCompilationData CompilationData;
+	};
+
+	struct FRecordedFunctionCompile
+	{
+		FKey Key;
+
+		// The function's own compilation data as returned to the caller (before the caller patches shared operands).
+		FRigVMFunctionCompilationData CompilationData;
+
+		// Every function store entry written while compiling the function and its dependencies.
+		TArray<FRecordedSlot> FinalSlots;
+	};
+
+	struct FSession
+	{
+		const FRigVMExtendedExecuteContext* Context = nullptr;
+		TArray<FRecordedFunctionCompile> RecordedCompiles;
+
+		// Append-only log of compilation data slots written by CompileFunction during this session.
+		TArray<FWrittenSlot> WrittenSlots;
+
+		// Counts function compiles that failed or fell back to persisted data. Their slot writes are not logged.
+		int32 NumUnrecordableEvents = 0;
+
+		int32 FindIndex(const FKey& InKey) const
+		{
+			return RecordedCompiles.IndexOfByPredicate([&InKey](const FRecordedFunctionCompile& InRecorded)
+			{
+				return InRecorded.Key == InKey;
+			});
+		}
+	};
+
+	static FSession* GActiveSession = nullptr;
+	static std::atomic<uint32> GRegistryChangeSerial{0};
+
+	// Bumped by every finished package load and every newly opened session.
+	static std::atomic<uint32> GLoadOrCompileEpoch{0};
+
+	static FDelegateHandle GRegistryChangedHandle;
+	static FDelegateHandle GEndLoadPackageHandle;
+
+	static void BindDelegatesOnce()
+	{
+		if (GRegistryChangedHandle.IsValid())
+		{
+			return;
+		}
+		GRegistryChangedHandle = FRigVMRegistry::Get().OnRigVMRegistryChanged().AddLambda([]()
+		{
+			++GRegistryChangeSerial;
+		});
+		GEndLoadPackageHandle = FCoreUObjectDelegates::OnEndLoadPackage.AddLambda([](const FEndLoadPackageContext&)
+		{
+			++GLoadOrCompileEpoch;
+		});
+	}
+
+	static void UnbindDelegates()
+	{
+		if (GRegistryChangedHandle.IsValid())
+		{
+			FRigVMRegistry::Get().OnRigVMRegistryChanged().Remove(GRegistryChangedHandle);
+			GRegistryChangedHandle.Reset();
+		}
+		if (GEndLoadPackageHandle.IsValid())
+		{
+			FCoreUObjectDelegates::OnEndLoadPackage.Remove(GEndLoadPackageHandle);
+			GEndLoadPackageHandle.Reset();
+		}
+	}
+
+	static FSession* FindSession(const FRigVMExtendedExecuteContext& InContext)
+	{
+		if (GActiveSession && GActiveSession->Context == &InContext && IsInGameThread())
+		{
+			return GActiveSession;
+		}
+		return nullptr;
+	}
+
+	static void MarkUnrecordable(const FRigVMExtendedExecuteContext& InContext)
+	{
+		if (FSession* Session = FindSession(InContext))
+		{
+			Session->NumUnrecordableEvents++;
+		}
+	}
+
+	// Opens a session for a top-level Compile(). Nested function compiles and the nativization pass share the
+	// execute context of their top-level compile and reuse its session; a compile of another rig triggered from
+	// inside (e.g. by a load) uses a different context and gets its own.
+	class FSessionScope
+	{
+	public:
+		UE_NONCOPYABLE(FSessionScope);
+
+		explicit FSessionScope(const FRigVMExtendedExecuteContext& InContext)
+		{
+			// Only the cook discards persisted compilation data per reference, so only it recompiles a function repeatedly.
+			if (!IsRunningCookCommandlet() || !IsInGameThread())
+			{
+				return;
+			}
+			if (GActiveSession && GActiveSession->Context == &InContext)
+			{
+				return;
+			}
+
+			BindDelegatesOnce();
+
+			++GLoadOrCompileEpoch;
+			OwnedSession.Context = &InContext;
+			PreviousSession = GActiveSession;
+			GActiveSession = &OwnedSession;
+			bOwnsSession = true;
+		}
+
+		~FSessionScope()
+		{
+			if (bOwnsSession)
+			{
+				GActiveSession = PreviousSession;
+			}
+		}
+
+	private:
+		FSession OwnedSession;
+		FSession* PreviousSession = nullptr;
+		bool bOwnsSession = false;
+	};
+
+	static TArray<FVariableSignature> MakeVariableSignatures(const TArray<FRigVMExternalVariable>& InVariables)
+	{
+		TArray<FVariableSignature> Signatures;
+		Signatures.Reserve(InVariables.Num());
+		for (const FRigVMExternalVariable& Variable : InVariables)
+		{
+			Signatures.Emplace(Variable);
+		}
+		return Signatures;
+	}
+}
+
+// The function store entry that UpdateFunctionStoreAfterCompile writes for a library node.
+static FRigVMGraphFunctionData* FindFunctionStoreData(const URigVMLibraryNode* InLibraryNode)
+{
+	if (IRigVMClientHost* ClientHost = InLibraryNode->GetImplementingOuter<IRigVMClientHost>())
+	{
+		if (TScriptInterface<IRigVMGraphFunctionHost> FunctionHost = ClientHost->GetRigVMGraphFunctionHost())
+		{
+			if (FRigVMGraphFunctionStore* Store = FunctionHost->GetRigVMGraphFunctionStore())
+			{
+				return Store->FindFunction(InLibraryNode->GetFunctionIdentifier());
+			}
+		}
+	}
+	return nullptr;
+}
+
+// Update the compilation data of this library, and outside the cook the hashes of the compilation data of its
+// dependencies used for this compilation. Returns false, leaving the store untouched, if the compilation data is not
+// the library's own store entry.
+static bool UpdateFunctionStoreAfterCompile(const URigVMLibraryNode* InLibraryNode, const FRigVMFunctionCompilationData& InCompilationData,
+	UE::RigVM::Private::CookFunctionCompileDedupe::FSession* InDedupeSession)
+{
+	if (IRigVMClientHost* ClientHost = InLibraryNode->GetImplementingOuter<IRigVMClientHost>())
+	{
+		if (TScriptInterface<IRigVMGraphFunctionHost> FunctionHost = ClientHost->GetRigVMGraphFunctionHost())
+		{
+			if (FRigVMGraphFunctionStore* Store = FunctionHost->GetRigVMGraphFunctionStore())
+			{
+				const FRigVMGraphFunctionIdentifier Identifier = InLibraryNode->GetFunctionIdentifier();
+				FRigVMGraphFunctionData* Data = Store->FindFunction(Identifier);
+
+				// During a cook, Compile gives a function referenced from another package compile-owned storage so that
+				// the referencing rig's variable remapping does not end up in the defining library's store and cooked
+				// bytes; a compile whose target is not the store's own entry therefore leaves the store untouched.
+				if (Data && &InCompilationData != &Data->CompilationData)
+				{
+					return false;
+				}
+
+				if (Data)
+				{
+					// The dependency hashes only drive the editor's persisted-data-is-current check. During a cook the
+					// value read here follows load order, so refreshing them would only write order-dependent bytes.
+					if (!IsRunningCookCommandlet())
+					{
+						for(TPair<FRigVMGraphFunctionIdentifier, uint32>& Pair : Data->Header.Dependencies)
+						{
+							if (IRigVMGraphFunctionHost* ReferencedFunctionHost = Pair.Key.ResolveHost(false))
+							{
+								if (FRigVMGraphFunctionData* ReferencedData = ReferencedFunctionHost->GetRigVMGraphFunctionStore()->FindFunction(Pair.Key))
+								{
+									Pair.Value = ReferencedData->CompilationData.Hash;
+								}
+							}
+						}
+					}
+
+					if (InDedupeSession)
+					{
+						InDedupeSession->WrittenSlots.Add({&Data->CompilationData, FObjectKey(InLibraryNode)});
+					}
+				}
+
+				Store->UpdateFunctionCompilationData(Identifier, InCompilationData);
+			}
+		}
+	}
+	return true;
+}
+
+// Content fingerprint of library function graphs, shared by the validate memo below and the inline cache in
+// RigVMAST.cpp. It covers the raw serialized pin data, nodes, links and local variables of the graph and of its
+// collapse graphs, and only the header hash of referenced functions.
+namespace UE::RigVM::Private::CookGraphFingerprint
+{
+	// Pin members read through reflection: the raw serialized values, without the default value / type caches that
+	// every compile invalidates.
+	struct FPinFieldAccess
+	{
+		const FStrProperty* CPPType = nullptr;
+		const FStrProperty* DefaultValue = nullptr;
+		const FObjectPropertyBase* CPPTypeObject = nullptr;
+		const FObjectPropertyBase* DefaultValueObject = nullptr;
+		TArray<const FProperty*> HashableFlags;
+
+		FPinFieldAccess()
+		{
+			const UClass* PinClass = URigVMPin::StaticClass();
+			CPPType = FindFProperty<FStrProperty>(PinClass, "CPPType");
+			DefaultValue = FindFProperty<FStrProperty>(PinClass, "DefaultValue");
+			CPPTypeObject = FindFProperty<FObjectPropertyBase>(PinClass, "CPPTypeObject");
+			DefaultValueObject = FindFProperty<FObjectPropertyBase>(PinClass, "DefaultValueObject");
+
+			static const ANSICHAR* const FlagNames[] =
+			{
+				"bIsConstant",
+				"bIsInputVariable",
+				"bIsDynamicArray",
+				"bIsLazy",
+				"DefaultValueType",
+			};
+			for (const ANSICHAR* FlagName : FlagNames)
+			{
+				const FProperty* Property = FindFProperty<FProperty>(PinClass, FlagName);
+				if (Property && Property->HasAllPropertyFlags(CPF_HasGetValueTypeHash))
+				{
+					HashableFlags.Add(Property);
+				}
+			}
+		}
+
+		bool IsValid() const
+		{
+			return CPPType && DefaultValue && CPPTypeObject && DefaultValueObject;
+		}
+	};
+
+	static const FPinFieldAccess& GetPinFieldAccess()
+	{
+		static const FPinFieldAccess Access;
+		return Access;
+	}
+
+	static uint32 HashString(const FString& InString, uint32 InHash)
+	{
+		// Case-sensitive, unlike GetTypeHash(FString).
+		return FCrc::StrCrc32(*InString, InHash);
+	}
+
+	static uint32 HashGraph(const FPinFieldAccess& InAccess, const URigVMGraph* InGraph, uint32 InHash);
+	static uint32 HashNode(const FPinFieldAccess& InAccess, const URigVMNode* InNode, uint32 InHash);
+
+	static uint32 HashPin(const FPinFieldAccess& InAccess, const URigVMPin* InPin, uint32 InHash)
+	{
+		uint32 Hash = HashCombineFast(InHash, PointerHash(InPin));
+		Hash = HashCombineFast(Hash, GetTypeHash(InPin->GetFName()));
+		Hash = HashCombineFast(Hash, GetTypeHash(static_cast<uint8>(InPin->GetDirection())));
+		Hash = HashString(*InAccess.CPPType->ContainerPtrToValuePtr<FString>(InPin), Hash);
+		Hash = HashString(*InAccess.DefaultValue->ContainerPtrToValuePtr<FString>(InPin), Hash);
+		Hash = HashCombineFast(Hash, PointerHash(InAccess.CPPTypeObject->GetObjectPropertyValue_InContainer(InPin)));
+		Hash = HashCombineFast(Hash, PointerHash(InAccess.DefaultValueObject->GetObjectPropertyValue_InContainer(InPin)));
+		for (const FProperty* Flag : InAccess.HashableFlags)
+		{
+			Hash = HashCombineFast(Hash, Flag->GetValueTypeHash(Flag->ContainerPtrToValuePtr<void>(InPin)));
+		}
+		Hash = HashCombineFast(Hash, GetTypeHash(InPin->GetLinks().Num()));
+
+		for (const URigVMInjectionInfo* InjectionInfo : InPin->GetInjectedNodes())
+		{
+			Hash = HashCombineFast(Hash, PointerHash(InjectionInfo));
+			if (InjectionInfo)
+			{
+				Hash = HashCombineFast(Hash, GetTypeHash(InjectionInfo->bInjectedAsInput));
+				Hash = HashNode(InAccess, InjectionInfo->Node, Hash);
+			}
+		}
+
+		const TArray<URigVMPin*>& SubPins = InPin->GetSubPins();
+		Hash = HashCombineFast(Hash, GetTypeHash(SubPins.Num()));
+		for (const URigVMPin* SubPin : SubPins)
+		{
+			Hash = HashPin(InAccess, SubPin, Hash);
+		}
+		return Hash;
+	}
+
+	static uint32 HashNode(const FPinFieldAccess& InAccess, const URigVMNode* InNode, uint32 InHash)
+	{
+		uint32 Hash = HashCombineFast(InHash, PointerHash(InNode));
+		if (InNode == nullptr)
+		{
+			return Hash;
+		}
+
+		Hash = HashCombineFast(Hash, PointerHash(InNode->GetClass()));
+		Hash = HashCombineFast(Hash, GetTypeHash(InNode->GetFName()));
+
+		const TArray<URigVMPin*>& Pins = InNode->GetPins();
+		Hash = HashCombineFast(Hash, GetTypeHash(Pins.Num()));
+		for (const URigVMPin* Pin : Pins)
+		{
+			Hash = HashPin(InAccess, Pin, Hash);
+		}
+
+		if (const URigVMTemplateNode* TemplateNode = Cast<URigVMTemplateNode>(InNode))
+		{
+			Hash = HashCombineFast(Hash, PointerHash(TemplateNode->GetResolvedFunction()));
+		}
+
+		// Only the reference itself is hashed; the referenced function's content is represented by its header hash.
+		if (const URigVMFunctionReferenceNode* ReferenceNode = Cast<URigVMFunctionReferenceNode>(InNode))
+		{
+			Hash = HashString(ReferenceNode->GetReferencedFunctionHeader().GetHash(), Hash);
+			for (const TPair<FName, FName>& VariablePair : ReferenceNode->GetVariableMap())
+			{
+				Hash = HashCombineFast(Hash, GetTypeHash(VariablePair.Key));
+				Hash = HashCombineFast(Hash, GetTypeHash(VariablePair.Value));
+			}
+		}
+		else if (const URigVMCollapseNode* CollapseNode = Cast<URigVMCollapseNode>(InNode))
+		{
+			Hash = HashGraph(InAccess, CollapseNode->GetContainedGraph(), Hash);
+		}
+		return Hash;
+	}
+
+	static uint32 HashGraph(const FPinFieldAccess& InAccess, const URigVMGraph* InGraph, uint32 InHash)
+	{
+		uint32 Hash = HashCombineFast(InHash, PointerHash(InGraph));
+		if (InGraph == nullptr)
+		{
+			return Hash;
+		}
+
+		const TArray<URigVMNode*>& Nodes = InGraph->GetNodes();
+		Hash = HashCombineFast(Hash, GetTypeHash(Nodes.Num()));
+		for (const URigVMNode* Node : Nodes)
+		{
+			Hash = HashNode(InAccess, Node, Hash);
+		}
+
+		const TArray<URigVMLink*>& Links = InGraph->GetLinks();
+		Hash = HashCombineFast(Hash, GetTypeHash(Links.Num()));
+		for (const URigVMLink* Link : Links)
+		{
+			Hash = HashCombineFast(Hash, PointerHash(Link ? Link->GetSourcePin() : nullptr));
+			Hash = HashCombineFast(Hash, PointerHash(Link ? Link->GetTargetPin() : nullptr));
+		}
+
+		for (const FRigVMGraphVariableDescription& Variable : InGraph->GetLocalVariables(true))
+		{
+			Hash = HashCombineFast(Hash, GetTypeHash(Variable.Name));
+			Hash = HashString(Variable.CPPType, Hash);
+			Hash = HashCombineFast(Hash, PointerHash(Variable.CPPTypeObject.Get()));
+			Hash = HashString(Variable.DefaultValue, Hash);
+		}
+		return Hash;
+	}
+
+	// Content fingerprint of a library node: its interface pins and everything inside its graph.
+	static uint32 ComputeFingerprint(const URigVMLibraryNode* InLibraryNode)
+	{
+		const FPinFieldAccess& Access = GetPinFieldAccess();
+		const uint32 Hash = HashNode(Access, InLibraryNode, 0);
+
+		// HashNode already covers the contained graph of collapse nodes.
+		if (InLibraryNode->IsA<URigVMCollapseNode>())
+		{
+			return Hash;
+		}
+		return HashGraph(Access, InLibraryNode->GetContainedGraph(), Hash);
+	}
+}
+
+namespace UE::RigVM::Private::CookFunctionCompileDedupe
+{
+	// Collects the end-of-call state of every function store entry written since InFirstWrittenSlot. Returns false if
+	// a written slot is not the store entry of its library node, since such a call could never be replayed.
+	static bool MakeRecordedSlots(const FSession& InSession, int32 InFirstWrittenSlot, TArray<FRecordedSlot>& OutSlots)
+	{
+		TSet<const FRigVMFunctionCompilationData*> SeenSlots;
+		for (int32 SlotIndex = InFirstWrittenSlot; SlotIndex < InSession.WrittenSlots.Num(); SlotIndex++)
+		{
+			const FWrittenSlot& WrittenSlot = InSession.WrittenSlots[SlotIndex];
+			bool bAlreadySeen = false;
+			SeenSlots.Add(WrittenSlot.Slot, &bAlreadySeen);
+			if (bAlreadySeen)
+			{
+				continue;
+			}
+
+			const URigVMLibraryNode* SlotLibraryNode = Cast<URigVMLibraryNode>(WrittenSlot.LibraryNode.ResolveObjectPtr());
+			const FRigVMGraphFunctionData* Data = SlotLibraryNode ? FindFunctionStoreData(SlotLibraryNode) : nullptr;
+			if (Data == nullptr || &Data->CompilationData != WrittenSlot.Slot)
+			{
+				return false;
+			}
+
+			FRecordedSlot& RecordedSlot = OutSlots.AddDefaulted_GetRef();
+			RecordedSlot.WrittenSlot = WrittenSlot;
+			RecordedSlot.CompilationData = Data->CompilationData;
+		}
+		return true;
+	}
+
+	// Replay only if every recorded store entry still resolves as recorded.
+	static bool ResolveReplayTargets(const FRecordedFunctionCompile& InRecorded, const URigVMLibraryNode* InLibraryNode,
+		const TSet<const URigVMLibraryNode*>& InFunctionCompilationStack, TArray<FRigVMGraphFunctionData*, TInlineAllocator<16>>& OutData)
+	{
+		OutData.Reset(InRecorded.FinalSlots.Num());
+		for (const FRecordedSlot& RecordedSlot : InRecorded.FinalSlots)
+		{
+			const URigVMLibraryNode* SlotLibraryNode = Cast<URigVMLibraryNode>(RecordedSlot.WrittenSlot.LibraryNode.ResolveObjectPtr());
+
+			// A fresh compile would be refused by the recursion guard.
+			if (SlotLibraryNode != InLibraryNode && InFunctionCompilationStack.Contains(SlotLibraryNode))
+			{
+				return false;
+			}
+
+			FRigVMGraphFunctionData* Data = SlotLibraryNode ? FindFunctionStoreData(SlotLibraryNode) : nullptr;
+			if (Data == nullptr || &Data->CompilationData != RecordedSlot.WrittenSlot.Slot)
+			{
+				return false;
+			}
+			OutData.Add(Data);
+		}
+		return true;
+	}
+
+	// Requires ResolveReplayTargets() to have passed. Leaves every entry the recorded call wrote as that call left
+	// it, then runs the same store update a fresh compile ends with.
+	static void Replay(const FRecordedFunctionCompile& InRecorded, TConstArrayView<FRigVMGraphFunctionData*> InData, FSession& InSession,
+		const URigVMLibraryNode* InLibraryNode, FRigVMFunctionCompilationData* OutFunctionCompilationData)
+	{
+		check(InData.Num() == InRecorded.FinalSlots.Num());
+		for (int32 SlotIndex = 0; SlotIndex < InRecorded.FinalSlots.Num(); SlotIndex++)
+		{
+			const FRecordedSlot& RecordedSlot = InRecorded.FinalSlots[SlotIndex];
+			FRigVMGraphFunctionData* Data = InData[SlotIndex];
+			Data->CompilationData = RecordedSlot.CompilationData;
+			InSession.WrittenSlots.Add(RecordedSlot.WrittenSlot);
+		}
+
+		*OutFunctionCompilationData = InRecorded.CompilationData;
+		InSession.WrittenSlots.Add({OutFunctionCompilationData, FObjectKey(InLibraryNode)});
+		UpdateFunctionStoreAfterCompile(InLibraryNode, *OutFunctionCompilationData, &InSession);
+	}
+}
+
+// Cook-only memo of the graph-intrinsic validation checks of library function graphs. When the same unchanged graph
+// (content fingerprint plus the inputs it does not cover) already validated without any message under the same key,
+// those checks and their no-op fix-ups are skipped. The checks that depend on the compiling rig always run.
+namespace UE::RigVM::Private::CookValidateMemo
+{
+	namespace GraphFingerprint = UE::RigVM::Private::CookGraphFingerprint;
+
+	// One entry per library node, so this only guards against unbounded growth over a very long cook.
+	static constexpr int32 MaxEntries = 1 << 16;
+
+	struct FKey
+	{
+		FObjectKey LibraryNode;
+		FObjectKey Controller;
+		FObjectKey ExecuteContextStruct;
+		uint32 RegistryChangeSerial = 0;
+		uint32 SettingsFlags = 0;
+		uint32 Fingerprint = 0;
+		uint32 ExtrasDigest = 0;
+
+		bool operator==(const FKey& InOther) const
+		{
+			return LibraryNode == InOther.LibraryNode
+				&& Controller == InOther.Controller
+				&& ExecuteContextStruct == InOther.ExecuteContextStruct
+				&& RegistryChangeSerial == InOther.RegistryChangeSerial
+				&& SettingsFlags == InOther.SettingsFlags
+				&& Fingerprint == InOther.Fingerprint
+				&& ExtrasDigest == InOther.ExtrasDigest;
+		}
+	};
+
+	struct FState
+	{
+		TMap<FObjectKey, FKey> CleanValidations;
+	};
+
+	static FState& GetState()
+	{
+		static FState* State = new FState();
+		return *State;
+	}
+
+	static std::atomic<uint32> GRegistryChangeSerial{0};
+
+	static void PurgeAfterGarbageCollect()
+	{
+		FState& State = GetState();
+		for (TMap<FObjectKey, FKey>::TIterator It = State.CleanValidations.CreateIterator(); It; ++It)
+		{
+			if (It.Value().LibraryNode.ResolveObjectPtr() == nullptr || It.Value().Controller.ResolveObjectPtr() == nullptr)
+			{
+				It.RemoveCurrent();
+			}
+		}
+	}
+
+	static FDelegateHandle GRegistryChangedHandle;
+	static FDelegateHandle GPostGarbageCollectHandle;
+
+	static void BindOnce()
+	{
+		if (GRegistryChangedHandle.IsValid())
+		{
+			return;
+		}
+		GRegistryChangedHandle = FRigVMRegistry::Get().OnRigVMRegistryChanged().AddLambda([]()
+		{
+			++GRegistryChangeSerial;
+		});
+		GPostGarbageCollectHandle = FCoreUObjectDelegates::GetPostGarbageCollect().AddStatic(&PurgeAfterGarbageCollect);
+	}
+
+	static void UnbindDelegates()
+	{
+		if (GRegistryChangedHandle.IsValid())
+		{
+			FRigVMRegistry::Get().OnRigVMRegistryChanged().Remove(GRegistryChangedHandle);
+			GRegistryChangedHandle.Reset();
+		}
+		if (GPostGarbageCollectHandle.IsValid())
+		{
+			FCoreUObjectDelegates::GetPostGarbageCollect().Remove(GPostGarbageCollectHandle);
+			GPostGarbageCollectHandle.Reset();
+		}
+	}
+
+	// Validation inputs the content fingerprint does not cover. Returns false for a graph whose validation depends on
+	// what is loaded (a local variable whose type object is still missing), which is never recorded.
+	static bool ComputeValidationExtras(const URigVMLibraryNode* InLibraryNode, uint32& OutDigest)
+	{
+		uint32 Digest = 0;
+		TArray<const URigVMGraph*, TInlineAllocator<8>> Graphs;
+		Graphs.Add(InLibraryNode->GetContainedGraph());
+		for (int32 GraphIndex = 0; GraphIndex < Graphs.Num(); GraphIndex++)
+		{
+			const URigVMGraph* Graph = Graphs[GraphIndex];
+			if (Graph == nullptr)
+			{
+				return false;
+			}
+
+			for (const FRigVMGraphVariableDescription& Variable : Graph->GetLocalVariables(false))
+			{
+				if (Variable.CPPTypeObject == nullptr && RigVMTypeUtils::RequiresCPPTypeObject(Variable.CPPType))
+				{
+					return false;
+				}
+			}
+
+			for (const URigVMNode* Node : Graph->GetNodes())
+			{
+				Digest = HashCombineFast(Digest, GetTypeHash(IsValid(Node)));
+				if (Node == nullptr)
+				{
+					continue;
+				}
+				Digest = HashCombineFast(Digest, GetTypeHash(Node->HasOrphanedPins()));
+
+				if (const URigVMFunctionReferenceNode* ReferenceNode = Cast<URigVMFunctionReferenceNode>(Node))
+				{
+					Digest = HashCombineFast(Digest, GetTypeHash(ReferenceNode->GetReferencedFunctionHeader().IsMutable()));
+				}
+				else if (const URigVMCollapseNode* CollapseNode = Cast<URigVMCollapseNode>(Node))
+				{
+					Graphs.AddUnique(CollapseNode->GetContainedGraph());
+				}
+			}
+		}
+		OutDigest = Digest;
+		return true;
+	}
+
+	static bool ComputeGraphState(const URigVMLibraryNode* InLibraryNode, uint32& OutFingerprint, uint32& OutExtrasDigest)
+	{
+		OutFingerprint = GraphFingerprint::ComputeFingerprint(InLibraryNode);
+		return ComputeValidationExtras(InLibraryNode, OutExtrasDigest);
+	}
+
+	// The fingerprint of a library function graph right after it was validated, for the AST built next.
+	struct FFingerprintHandoff
+	{
+		FObjectKey LibraryNode;
+		uint32 RegistryChangeSerial = 0;
+		uint32 Fingerprint = 0;
+		bool bValid = false;
+	};
+
+	static FFingerprintHandoff GFingerprintHandoff;
+
+	// Per-compile state of the memo around the validation loop of one Compile().
+	class FValidation
+	{
+	public:
+		UE_NONCOPYABLE(FValidation);
+
+		FValidation(const FRigVMCompileSettings& InSettings, const TArray<URigVMGraph*>& InGraphs,
+			const URigVMLibraryNode* InCompilingFunctionNode, const URigVMController* InController)
+		{
+			if (!IsRunningCookCommandlet() || !IsInGameThread() || !GraphFingerprint::GetPinFieldAccess().IsValid())
+			{
+				return;
+			}
+			if (InCompilingFunctionNode == nullptr || InController == nullptr || InGraphs.Num() != 1
+				|| InGraphs[0] != InCompilingFunctionNode->GetContainedGraph())
+			{
+				return;
+			}
+
+			BindOnce();
+			bActive = true;
+			LibraryNode = InCompilingFunctionNode;
+			Key.LibraryNode = FObjectKey(InCompilingFunctionNode);
+			Key.Controller = FObjectKey(InController);
+			Key.ExecuteContextStruct = FObjectKey(InSettings.GetExecuteContextStruct());
+			Key.RegistryChangeSerial = GRegistryChangeSerial.load();
+			Key.SettingsFlags = ((InSettings.bWarnAboutDuplicateEvents || CVarRigVMWarnAboutDuplicateEvents->GetBool()) ? 1u : 0u)
+				| ((InSettings.bWarnAboutDeprecatedNodes || CVarRigVMWarnAboutDeprecatedNodes->GetBool()) ? 2u : 0u);
+
+			FState& State = GetState();
+			if (const FKey* Recorded = State.CleanValidations.Find(Key.LibraryNode))
+			{
+				FKey Current = Key;
+				if (ComputeGraphState(LibraryNode, Current.Fingerprint, Current.ExtrasDigest)
+					&& Current == *Recorded
+					&& GRegistryChangeSerial.load() == Key.RegistryChangeSerial)
+				{
+					Key = Current;
+					bHit = true;
+					SetHandoff(Key.Fingerprint);
+				}
+			}
+		}
+
+		bool ShouldSkipGraphIntrinsicChecks() const
+		{
+			return bHit;
+		}
+
+		// Counts every message the validation loop reports; only validations without any are recorded.
+		void BeginCountingReports(FRigVMParserASTSettings& InOutASTSettings)
+		{
+			if (!bActive)
+			{
+				return;
+			}
+
+			ForwardDelegate = InOutASTSettings.ReportDelegate;
+			NumReports = MakeShared<int32>(0);
+			InOutASTSettings.ReportDelegate = FRigVMReportDelegate::CreateLambda(
+				[Counter = NumReports, Forward = ForwardDelegate](EMessageSeverity::Type InSeverity, UObject* InSubject, const FString& InMessage)
+				{
+					++(*Counter);
+					if (Forward.IsBound())
+					{
+						Forward.Execute(InSeverity, InSubject, InMessage);
+					}
+					else
+					{
+						// Unbound settings report through the default handling.
+						FRigVMParserASTSettings().Report(InSeverity, InSubject, InMessage);
+					}
+				});
+		}
+
+		// Call right after the validation loop. Restores the report delegate, then records a clean validation.
+		void Finish(FRigVMParserASTSettings& InOutASTSettings, bool bInEncounteredGraphError)
+		{
+			if (!bActive)
+			{
+				return;
+			}
+			InOutASTSettings.ReportDelegate = ForwardDelegate;
+			ForwardDelegate.Unbind();
+
+			if (ShouldSkipGraphIntrinsicChecks())
+			{
+				return;
+			}
+
+			uint32 PostFingerprint = 0;
+			uint32 PostExtrasDigest = 0;
+			const bool bStateKnown = ComputeGraphState(LibraryNode, PostFingerprint, PostExtrasDigest);
+			const bool bRegistryUnchanged = GRegistryChangeSerial.load() == Key.RegistryChangeSerial;
+			if (bStateKnown && bRegistryUnchanged)
+			{
+				SetHandoff(PostFingerprint);
+			}
+
+			if (*NumReports == 0 && !bInEncounteredGraphError && bStateKnown && bRegistryUnchanged)
+			{
+				FState& State = GetState();
+				if (State.CleanValidations.Num() >= MaxEntries)
+				{
+					State.CleanValidations.Reset();
+				}
+				FKey RecordedKey = Key;
+				RecordedKey.Fingerprint = PostFingerprint;
+				RecordedKey.ExtrasDigest = PostExtrasDigest;
+				State.CleanValidations.Add(RecordedKey.LibraryNode, RecordedKey);
+			}
+		}
+
+		const FFingerprintHandoff& GetHandoff() const
+		{
+			return Handoff;
+		}
+
+	private:
+		void SetHandoff(uint32 InFingerprint)
+		{
+			Handoff.LibraryNode = Key.LibraryNode;
+			Handoff.RegistryChangeSerial = Key.RegistryChangeSerial;
+			Handoff.Fingerprint = InFingerprint;
+			Handoff.bValid = true;
+		}
+
+		const URigVMLibraryNode* LibraryNode = nullptr;
+		FKey Key;
+		FFingerprintHandoff Handoff;
+		FRigVMReportDelegate ForwardDelegate;
+		TSharedPtr<int32> NumReports;
+		bool bActive = false;
+		bool bHit = false;
+	};
+
+	// Publishes the fingerprint a validation left behind while the AST for the same graph is built.
+	class FScopedFingerprintHandoff
+	{
+	public:
+		UE_NONCOPYABLE(FScopedFingerprintHandoff);
+
+		explicit FScopedFingerprintHandoff(const FValidation& InValidation)
+		{
+			if (IsInGameThread())
+			{
+				bOwnsHandoff = true;
+				PreviousHandoff = GFingerprintHandoff;
+				GFingerprintHandoff = InValidation.GetHandoff();
+			}
+		}
+
+		~FScopedFingerprintHandoff()
+		{
+			if (bOwnsHandoff)
+			{
+				GFingerprintHandoff = PreviousHandoff;
+			}
+		}
+
+	private:
+		FFingerprintHandoff PreviousHandoff;
+		bool bOwnsHandoff = false;
+	};
+}
+
+// Used by the inline cache in RigVMAST.cpp, which shares the content fingerprint and registry serial of the caches above.
+namespace UE::RigVM::Private::CookGraphFingerprint
+{
+	uint32 GetRegistryChangeSerial()
+	{
+		CookValidateMemo::BindOnce();
+		return CookValidateMemo::GRegistryChangeSerial.load();
+	}
+
+	bool ComputeLibraryNodeFingerprint(const URigVMLibraryNode* InLibraryNode, uint32& OutFingerprint)
+	{
+		if (InLibraryNode == nullptr || !GetPinFieldAccess().IsValid())
+		{
+			return false;
+		}
+		OutFingerprint = ComputeFingerprint(InLibraryNode);
+		return true;
+	}
+
+	bool FindHandedOffFingerprint(const URigVMLibraryNode* InLibraryNode, uint32 InRegistryChangeSerial, uint32& OutFingerprint)
+	{
+		const CookValidateMemo::FFingerprintHandoff& Handoff = CookValidateMemo::GFingerprintHandoff;
+		if (!IsInGameThread() || !Handoff.bValid || Handoff.LibraryNode != FObjectKey(InLibraryNode)
+			|| Handoff.RegistryChangeSerial != InRegistryChangeSerial)
+		{
+			return false;
+		}
+		OutFingerprint = Handoff.Fingerprint;
+		return true;
+	}
+}
+
+namespace UE::RigVM::Private
+{
+	namespace CookInlineCache
+	{
+		// Implemented in RigVMAST.cpp.
+		void UnbindDelegates();
+	}
+
+	// Removes the engine delegates the cook compile caches bind lazily. Called on module shutdown.
+	void UnbindCookCompileDelegates()
+	{
+		CookFunctionCompileDedupe::UnbindDelegates();
+		CookValidateMemo::UnbindDelegates();
+		CookInlineCache::UnbindDelegates();
+	}
+}
+
 FRigVMCompileSettings::FRigVMCompileSettings()
 	: SurpressInfoMessages(true)
 	, SurpressWarnings(false)
@@ -92,6 +1101,7 @@ FRigVMCompileSettings::FRigVMCompileSettings()
 	, ASTErrorsAsNotifications(false)
 	, bWarnAboutDeprecatedNodes(false)
 	, bWarnAboutDuplicateEvents(false)
+	, bCompileAllPublicFunctionsToCallables(false)
 {
 }
 
@@ -287,12 +1297,20 @@ int32 FRigVMCompilerWorkData::FindOrAddPropertyPath(const FRigVMOperand& InOpera
 	TArray<FRigVMPropertyPathDescription>& Descriptions = PropertyPathDescriptions.FindOrAdd(InOperand.GetMemoryType());
 	for(int32 Index = 0; Index < Descriptions.Num(); Index++)
 	{
-		const FRigVMPropertyPathDescription& Description = Descriptions[Index]; 
-		if(Description.HeadCPPType == InHeadCPPType && Description.SegmentPath == InSegmentPath)
+		// Dedup key must include PropertyIndex: a path descriptor identifies a sub-field of
+		// a *specific* property, so two different properties of the same type sharing the
+		// same SegmentPath resolve to different memory at runtime. Matching on only
+		// (HeadCPPType, SegmentPath) cross-aliases them and silently binds bytecode operands
+		// for property B to the path object of property A.
+		const FRigVMPropertyPathDescription& Description = Descriptions[Index];
+		if(Description.PropertyIndex == InOperand.GetRegisterIndex() &&
+				Description.HeadCPPType == InHeadCPPType &&
+				Description.SegmentPath == InSegmentPath)
 		{
 			return Index;
 		}
 	}
+	
 	const int32 Index = Descriptions.Add(FRigVMPropertyPathDescription(InOperand.GetRegisterIndex(), InHeadCPPType, InSegmentPath));
 	check(Descriptions.Last().IsValid());
 	return Index;
@@ -630,7 +1648,7 @@ bool FRigVMCompilerWorkData::AddPropertiesForFunction(
 											"(Func='%ls')",
 											*MappedName->ToString(),
 											*RemappedPath,
-											*InHeader.LibraryPointer.GetLibraryNodePath());
+											*InHeader.LibraryPointer.GetLibraryNodePathString());
 										bRemapPathUnsupported = true;
 									}
 									else
@@ -674,7 +1692,7 @@ bool FRigVMCompilerWorkData::AddPropertiesForFunction(
 										*LookupName.ToString(),
 										*FunctionSideCPPType,
 										*ParentVMCPPType,
-										*InHeader.LibraryPointer.GetLibraryNodePath());
+										*InHeader.LibraryPointer.GetLibraryNodePathString());
 									FillPlaceholderDescription();
 								}
 							}
@@ -690,7 +1708,7 @@ bool FRigVMCompilerWorkData::AddPropertiesForFunction(
 									*MappedName->ToString(),
 									*LookupName.ToString(),
 									VM->GetExternalVariableDefs().Num(),
-									*InHeader.LibraryPointer.GetLibraryNodePath());
+									*InHeader.LibraryPointer.GetLibraryNodePathString());
 								FillPlaceholderDescription();
 							}
 						}
@@ -706,7 +1724,7 @@ bool FRigVMCompilerWorkData::AddPropertiesForFunction(
 								"variable name; compiled function data is stale. Falling back to the "
 								"parent VM's variable at the same index. (Func='%ls')",
 								PropertyIndex,
-								*InHeader.LibraryPointer.GetLibraryNodePath());
+								*InHeader.LibraryPointer.GetLibraryNodePathString());
 
 							if (VM->GetExternalVariableDefs().IsValidIndex(PropertyIndex))
 							{
@@ -718,7 +1736,7 @@ bool FRigVMCompilerWorkData::AddPropertiesForFunction(
 									"...and the index is out of range in the parent VM (%d external "
 									"variables). (Func='%ls')",
 									VM->GetExternalVariableDefs().Num(),
-									*InHeader.LibraryPointer.GetLibraryNodePath());
+									*InHeader.LibraryPointer.GetLibraryNodePathString());
 								FillPlaceholderDescription();
 							}
 						}
@@ -769,7 +1787,7 @@ bool FRigVMCompilerWorkData::AddPropertiesForFunction(
 						IndexStrings.Remove(FString());
 						CustomDescription = *Description;
 						CustomDescription.DefaultValue = FString::Printf(TEXT("(%s)"), *FString::Join(IndexStrings, TEXT(",")));
-						FString NewName = FString::Printf(TEXT("Hash%lu_%s"), InHash, *CustomDescription.Name.ToString().RightChop(FunctionLibraryPrefix.Len()));
+						FString NewName = FString::Printf(TEXT("Hash%u_%s"), InHash, *CustomDescription.Name.ToString().RightChop(FunctionLibraryPrefix.Len()));
 						FRigVMPropertyDescription::SanitizeName(NewName);
 						CustomDescription.Name = *NewName;
 
@@ -814,7 +1832,7 @@ bool FRigVMCompilerWorkData::AddPropertiesForFunction(
 					const bool bIsTrait = ScriptStruct && ScriptStruct->IsChildOf(FRigVMTrait::StaticStruct());
 					if (NewName.StartsWith(FunctionLibraryPrefix) || bIsExecuteState || bIsTrait)
 					{
-						NewName = FString::Printf(TEXT("Hash%lu_%s"), InHash, *NewName.RightChop(FunctionLibraryPrefix.Len()));
+						NewName = FString::Printf(TEXT("Hash%u_%s"), InHash, *NewName.RightChop(FunctionLibraryPrefix.Len()));
 						FRigVMPropertyDescription::SanitizeName(NewName);
 					}
 
@@ -914,7 +1932,7 @@ bool FRigVMCompilerWorkData::RemapInstructionAt(
 	const FRigVMFunctionCompilationData* InCompilationData,
 	FRigVMByteCode& InNewByteCode,
 	const FRigVMInstructionArray& InNewInstructions,
-	const URigVMFunctionReferenceNode* InFunctionReferenceNode,
+	const FRigVMCallstack& InFunctionReferenceCallstack,
 	const TFunction<int32(const int32&)>& InRemapInstructionIndex,
 	const TFunction<FRigVMOperand(const FRigVMOperand&)>& InRemapOperand,
 	const TFunction<int32(const int32&)>& InRemapBranchIndex,
@@ -981,19 +1999,23 @@ bool FRigVMCompilerWorkData::RemapInstructionAt(
 			if (Callstack->Num() > 1)
 			{
 				FRigVMCallstack InstructionCallstack;
-				InstructionCallstack.Stack = *Callstack;
-				if (InFunctionReferenceNode)
+				if (InFunctionReferenceCallstack.Num() > 0)
 				{
-					InstructionCallstack.Stack[0] = TWeakObjectPtr<UObject>(const_cast<URigVMFunctionReferenceNode*>(InFunctionReferenceNode));
+					InstructionCallstack = InFunctionReferenceCallstack;
+					InstructionCallstack.Stack.Append(&(*Callstack)[1], Callstack->Num() - 1);
+				}
+				else
+				{
+					InstructionCallstack.Stack = *Callstack;
 				}
 				InNewByteCode.SetSubject(NewInstruction.Index, InstructionCallstack.GetCallPath(), InstructionCallstack.GetStack());
 			}
 		}
 
 		// also store the instruction for the subject so that profiling can determine the cost of functions.
-		if (InFunctionReferenceNode)
+		if (const UObject* FunctionReferenceNode = InFunctionReferenceCallstack.Last())
 		{
-			InNewByteCode.AddInstructionForSubject(const_cast<URigVMFunctionReferenceNode*>(InFunctionReferenceNode), NewInstruction.Index);
+			InNewByteCode.AddInstructionForSubject(const_cast<UObject*>(FunctionReferenceNode), NewInstruction.Index);
 		}
 	}
 
@@ -1096,11 +2118,14 @@ bool URigVMCompiler::Compile(const FRigVMCompileSettings& InSettings, TArray<URi
 	const TArray<FRigVMExternalVariable>& InExternalVariables, TMap<FString, FRigVMOperand>* OutOperands,
 	TSharedPtr<FRigVMParserAST> InAST, FRigVMFunctionCompilationData* OutFunctionCompilationData)
 {
+	const UE::RigVM::Private::CookFunctionCompileDedupe::FSessionScope FunctionCompileDedupeScope(OutVMContext);
+
 	FRigVMCompilerWorkData WorkData;
 	WorkData.Compiler = this;
 	WorkData.Settings = InSettings;
 	WorkData.Graphs = InGraphs;
 	WorkData.FunctionCompilationData = OutFunctionCompilationData;
+	WorkData.bAllowNativization = bPendingNativization;
 
 	FRigVMCompileSettings& Settings = WorkData.Settings;
 	
@@ -1123,6 +2148,16 @@ bool URigVMCompiler::Compile(const FRigVMCompileSettings& InSettings, TArray<URi
 	{
 		WorkData.ReportError(TEXT("Compiler settings don't provide the ExecuteContext to use. Cannot compile."));
 		return false;;
+	}
+
+	// Compiling mid-remap would bake half-mutated function identities into the VM.
+	if (IRigVMClientHost* ClientHost = InGraphs[0]->GetImplementingOuter<IRigVMClientHost>())
+	{
+		if (FRigVMClient* Client = ClientHost->GetRigVMClient())
+		{
+			ensureMsgf(!Client->IsRemappingFunctionIdentifiers(),
+				TEXT("Compiling '%s' while a function identifier remap is in progress."), *InGraphs[0]->GetPathName());
+		}
 	}
 
 	// also during traverse - find all known execute contexts
@@ -1184,9 +2219,30 @@ bool URigVMCompiler::Compile(const FRigVMCompileSettings& InSettings, TArray<URi
 
 	TMap<FString, FCompiledFunctionData> CurrentCompiledFunctions;
 
+	// CompileFunction compiles a function's own contained graph through a nested Compile, which inherits the root
+	// package that decides whose function store the cook may write to. Any other Compile entered while a function is
+	// being compiled - a load-triggered recompile of another asset - is a root compile of its own: it must neither
+	// inherit that package nor see that function as the one being compiled.
+	const bool bIsNestedFunctionCompile = CurrentlyCompilingFunctionNode != nullptr && InGraphs.Num() == 1 && InGraphs[0] == CurrentlyCompilingFunctionNode->GetContainedGraph();
+	const bool bIsRootCompile = !bIsNestedFunctionCompile;
+	TGuardValue<const UPackage*> RootCompilePackageGuard(RootCompilePackage, bIsRootCompile ? InGraphs[0]->GetPackage() : RootCompilePackage);
+	TGuardValue<const URigVMLibraryNode*> CompilingFunctionNodeGuard(CurrentlyCompilingFunctionNode, bIsRootCompile ? nullptr : CurrentlyCompilingFunctionNode);
+
+	// The compile-owned function data, and the compiled-function records pointing into it, live until the outermost
+	// compile returns: a root compile entered from inside another compile must not free what that compile still uses.
+	++CompileDepth;
+	ON_SCOPE_EXIT
+	{
+		if (--CompileDepth == 0)
+		{
+			CompiledFunctions.Reset();
+			CookOwnedFunctionData.Reset();
+		}
+	};
+
 #if WITH_EDITOR
 	// During cooking, compile all public functions
-	if (IsRunningCookCommandlet())
+	if (IsRunningCookCommandlet() || Settings.bCompileAllPublicFunctionsToCallables)
 	{
 		if (!CurrentlyCompilingFunctionNode)
 		{
@@ -1200,7 +2256,36 @@ bool URigVMCompiler::Compile(const FRigVMCompileSettings& InSettings, TArray<URi
 						if (FRigVMGraphFunctionData* FunctionData = LibraryNode->GetFunctionHeader().GetFunctionData())
 						{
 							TArray<FRigVMExternalVariable> FunctionVariables = LibraryNode->GetExternalVariables();
-							CompileFunction(WorkData.Settings, LibraryNode, InController, FunctionVariables, &FunctionData->CompilationData, OutVMContext);
+							TGuardValue<UE::RigVM::Private::CookFunctionCompileDedupe::EVariableSource> VariableSourceGuard(
+								UE::RigVM::Private::CookFunctionCompileDedupe::GNextVariableSource,
+								UE::RigVM::Private::CookFunctionCompileDedupe::EVariableSource::FunctionVariables);
+							const bool bFunctionCompiled = CompileFunction(WorkData.Settings, LibraryNode, InController, FunctionVariables, &FunctionData->CompilationData, OutVMContext);
+							if (!bFunctionCompiled)
+							{
+								UE::RigVM::Private::CookFunctionCompileDedupe::MarkUnrecordable(OutVMContext);
+							}
+
+							// CompileFunction has early returns that report nothing, and a function
+							// nobody references has no node to report against later, so without this
+							// it would go missing from the nativized output on a successful compile.
+							// Cooking tolerated a failure here before and still does.
+							if (!bFunctionCompiled && Settings.bCompileAllPublicFunctionsToCallables)
+							{
+								static const FString FunctionCompileErrorMessage =
+									TEXT("Public function @@ is owned by this asset but could not be compiled.");
+								Settings.ASTSettings.Report(EMessageSeverity::Error, LibraryNode, FunctionCompileErrorMessage);
+								bEncounteredGraphError = true;
+							}
+
+							// Cooking must not keep these: an entry here skips the path below, which is
+							// where shared argument operands are patched and a same-package reference
+							// picks up the caller's external variables.
+							if (Settings.bCompileAllPublicFunctionsToCallables && FunctionData->CompilationData.IsValid())
+							{
+								const FRigVMGraphFunctionHeader& Header = LibraryNode->GetFunctionHeader();
+								CurrentCompiledFunctions.FindOrAdd(Header.GetHash(),
+									{nullptr, &FunctionData->CompilationData, Header});
+							}
 						}
 					}
 				}
@@ -1231,13 +2316,55 @@ bool URigVMCompiler::Compile(const FRigVMCompileSettings& InSettings, TArray<URi
 				{
 					if (FRigVMGraphFunctionData* FunctionData = ReferenceNode->GetReferencedFunctionHeader().GetFunctionData())
 					{
+						// Cooked output must be deterministic: whether a referenced function's PERSISTED
+						// compilation data is used or the function is recompiled in-session depends on load
+						// order (the dependency-hash check below goes dirty whenever a dependency was already
+						// recompiled in memory), and persisted data authored in a different editor session does
+						// not byte-match an in-cook recompile. Mixing the two sources made the FunctionHash
+						// values serialized into cooked rig bytecode vary run to run. During cook, always
+						// recompile so every value comes from one deterministic source; the editor keeps the
+						// persisted fast-path for iteration speed.
+						// Recompiling is not always possible, and the persisted data is the only other copy:
+						// the defining library node may not resolve (definition outside the cooked content set,
+						// orphaned function, nativized-only callable) and the recompile itself can fail on content
+						// whose function graph no longer compiles. Keep a copy so such a function falls back to
+						// its persisted instructions instead of being left empty and failing the cook. Nothing
+						// about those functions can be recompiled in any run, so persisted data is a single
+						// deterministic source for them anyway.
+						FRigVMFunctionCompilationData PersistedCompilationData;
+						FRigVMGraphFunctionData* CompileTarget = FunctionData;
+						if (IsRunningCookCommandlet())
+						{
+							PersistedCompilationData = FunctionData->CompilationData;
+
+							// Only discard the persisted data once there is something to recompile from. The
+							// recompile below resolves the same - by then loaded - library node again.
+							if (const URigVMLibraryNode* DefiningLibraryNode = FunctionData->Header.LibraryPointer.ResolveLibraryNode<URigVMLibraryNode>(true))
+							{
+								// A function defined in another package is compiled into a copy owned by this
+								// compile, which starts out empty. Compiling it into the defining package's function
+								// store, as the editor does, would leave that library holding whichever referencing
+								// rig compiled the function last on this cook worker - each with its own variable
+								// remapping - and that is what the library's own cook would then serialize.
+								if (RootCompilePackage && DefiningLibraryNode->GetPackage() != RootCompilePackage)
+								{
+									CookOwnedFunctionData.Add(new FRigVMGraphFunctionData(FunctionData->Header));
+									CompileTarget = &CookOwnedFunctionData.Last();
+								}
+								else
+								{
+									FunctionData->ClearCompilationData();
+								}
+							}
+						}
+
 						// Clear compilation data if compiled with outdated dependency data
-						if (FunctionData->CompilationData.IsValid())
+						if (CompileTarget->CompilationData.IsValid())
 						{
 							for (const TPair<FRigVMGraphFunctionIdentifier, uint32>& Pair : FunctionData->Header.Dependencies)
 							{
 								bool bDirty = true;
-								if (IRigVMGraphFunctionHost* HostObj = Cast<IRigVMGraphFunctionHost>(Pair.Key.HostObject.ResolveObject()))
+								if (IRigVMGraphFunctionHost* HostObj = Pair.Key.ResolveHost(true))
 								{
 									if (FRigVMGraphFunctionData* DependencyData = HostObj->GetRigVMGraphFunctionStore()->FindFunction(Pair.Key))
 									{
@@ -1246,18 +2373,18 @@ bool URigVMCompiler::Compile(const FRigVMCompileSettings& InSettings, TArray<URi
 								}
 								if (bDirty)
 								{
-									FunctionData->ClearCompilationData();
+									CompileTarget->ClearCompilationData();
 									break;
 								}
 							}
 						}
 						
-						if (const FRigVMFunctionCompilationData* CompilationData = &FunctionData->CompilationData)
+						if (const FRigVMFunctionCompilationData* CompilationData = &CompileTarget->CompilationData)
 						{
 							bool bSuccessfullCompilation = false;
 							if (!CompilationData->IsValid() || CompilationData->RequiresRecompilation())
 							{
-								if (URigVMLibraryNode* LibraryNode = Cast<URigVMLibraryNode>(FunctionData->Header.LibraryPointer.GetNodeSoftPath().TryLoad()))
+								if (URigVMLibraryNode* LibraryNode = FunctionData->Header.LibraryPointer.ResolveLibraryNode<URigVMLibraryNode>(true))
 								{
 									IRigVMClientHost* ClientHost = LibraryNode->GetImplementingOuter<IRigVMClientHost>();
 									URigVMController* FunctionController = ClientHost->GetRigVMClient()->GetOrCreateController(LibraryNode->GetLibrary());
@@ -1285,9 +2412,18 @@ bool URigVMCompiler::Compile(const FRigVMCompileSettings& InSettings, TArray<URi
 													}
 												);
 
-												if(OuterExternalVariable)
+												// A retype reaches the asset's graphs one at a time, and a compile in between
+												// can see the outer variable and the function disagree.
+												if(OuterExternalVariable && !FRigVMRegistry::Get().CanMatchTypes(OuterExternalVariable->GetTypeIndex(), FunctionExternalVariable.GetTypeIndex(), true))
 												{
-													check(FRigVMRegistry::Get().CanMatchTypes(OuterExternalVariable->GetTypeIndex(), FunctionExternalVariable.GetTypeIndex(), true));
+													const FString VariableTypeErrorMessage =
+														FString::Printf(TEXT("The function's variable '%s' is remapped on function reference @@ to '%s', which has a different type."),
+														*FunctionExternalVariable.GetName().ToString(), *OuterVariableName.ToString());
+													Settings.ASTSettings.Report(EMessageSeverity::Error, ReferenceNode, VariableTypeErrorMessage);
+													bEncounteredGraphError = true;
+												}
+												else if(OuterExternalVariable)
+												{
 													FunctionExternalVariable.SetProperty(OuterExternalVariable->GetProperty());
 													FunctionExternalVariable.SetMemory(const_cast<uint8*>(OuterExternalVariable->GetMemory()));
 												}
@@ -1301,25 +2437,63 @@ bool URigVMCompiler::Compile(const FRigVMCompileSettings& InSettings, TArray<URi
 										FunctionVariables = InExternalVariables;
 									}
 
-									bSuccessfullCompilation = CompileFunction(WorkData.Settings, LibraryNode, FunctionController, FunctionVariables, &FunctionData->CompilationData, OutVMContext);
+									namespace Dedupe = UE::RigVM::Private::CookFunctionCompileDedupe;
+									TGuardValue<Dedupe::EVariableSource> VariableSourceGuard(Dedupe::GNextVariableSource,
+										ReferenceNode->RequiresVariableRemapping() ? Dedupe::EVariableSource::RemappedCallerVariables : Dedupe::EVariableSource::CallerVariables);
+									bSuccessfullCompilation = CompileFunction(WorkData.Settings, LibraryNode, FunctionController, FunctionVariables, &CompileTarget->CompilationData, OutVMContext);
 								}
 								else
+								{
+									// There is nothing to recompile from. A function left without instructions is
+									// reported after the fall-back below, so the only case to report here is data
+									// that is valid but flagged for recompilation - which that check cannot tell
+									// apart from data that never needed recompiling.
+									if (CompilationData->IsValid())
+									{
+										static const FString UnresolvedFunctionErrorMessage = TEXT("Public function @@ requires recompilation, but its definition could not be resolved.");
+										Settings.ASTSettings.Report(EMessageSeverity::Error, ReferenceNode, UnresolvedFunctionErrorMessage);
+										bEncounteredGraphError = true;
+									}
+								}
+							}
+
+							// The cook-time recompile above produced nothing: fall back to the persisted
+							// instructions we set aside rather than cooking an empty function. This also restores
+							// CompilationData::Hash, which the nativized-callable lookup below reads. The persisted
+							// data may have been compiled against older dependencies, but no recompile is available
+							// to replace it, so the alternative is failing the cook on content that ships today.
+							if (!bSuccessfullCompilation)
+							{
+								UE::RigVM::Private::CookFunctionCompileDedupe::MarkUnrecordable(OutVMContext);
+							}
+
+							if (!bSuccessfullCompilation && !CompilationData->IsValid() && PersistedCompilationData.IsValid())
+							{
+								CompileTarget->CompilationData = PersistedCompilationData;
+
+								UE_LOGF(LogRigVM, Display,
+									"Could not recompile rig function '%ls' referenced by '%ls' during cook - using its persisted compilation data instead.",
+									*FunctionData->Header.Name.ToString(),
+									*ReferenceNode->GetNodePath());
+							}
+
+							if (bSuccessfullCompilation || CompilationData->IsValid())
+							{
+								CompileTarget->PatchSharedArgumentOperandsIfRequired();
+								CurrentCompiledFunctions.Add(FunctionHash, {ReferenceNode, CompilationData, ReferenceNode->GetReferencedFunctionHeader()});
+							}
+							else
+							{
+								// If a nativized function is registered for this hash, the missing
+								// instructions are expected — the compiler will substitute CallExtern.
+								if (!FRigVMRegistry::Get().FindFunctionByCallableHash(
+									FRigVMRegistry_NoLock::GetNativizedCallableKey(
+										ReferenceNode->GetReferencedFunctionHeader().GetHash(), CompilationData->Hash)))
 								{
 									static const FString FunctionCompilationErrorMessage = TEXT("Compilation data for public function @@ has no instructions.");
 									Settings.ASTSettings.Report(EMessageSeverity::Error, ReferenceNode, FunctionCompilationErrorMessage);
 									bEncounteredGraphError = true;
 								}
-							}
-							if (bSuccessfullCompilation || CompilationData->IsValid())
-							{
-								FunctionData->PatchSharedArgumentOperandsIfRequired();
-								CurrentCompiledFunctions.Add(FunctionHash, {ReferenceNode, CompilationData});
-							}
-							else
-							{
-								static const FString FunctionCompilationErrorMessage = TEXT("Compilation data for public function @@ has no instructions.");
-								Settings.ASTSettings.Report(EMessageSeverity::Error, ReferenceNode, FunctionCompilationErrorMessage);
-								bEncounteredGraphError = true;
 							}
 						}
 						else
@@ -1331,6 +2505,46 @@ bool URigVMCompiler::Compile(const FRigVMCompileSettings& InSettings, TArray<URi
 					}
 					else
 					{
+						// The error below only carries the node ("@@"); log full resolution context so a
+						// cook-time failure is self-explanatory. Failure path only, so not log spam.
+						{
+							const FRigVMGraphFunctionHeader& FailedHeader = ReferenceNode->GetReferencedFunctionHeader();
+							const FRigVMGraphFunctionIdentifier& FailedId = FailedHeader.LibraryPointer;
+							const bool bHostLoaded = (FailedId.ResolveHost(false) != nullptr);
+							IRigVMGraphFunctionHost* ResolvedHost = FailedId.ResolveHost(true);
+							const bool bHostExists = (ResolvedHost != nullptr);
+							bool bFunctionPresentInHostByName = false;
+							if (ResolvedHost)
+							{
+								if (FRigVMGraphFunctionStore* HostStore = ResolvedHost->GetRigVMGraphFunctionStore())
+								{
+									bFunctionPresentInHostByName = (HostStore->FindFunctionByName(FailedHeader.Name) != nullptr);
+								}
+							}
+
+							const TCHAR* Diagnosis =
+								!bHostExists ? TEXT("host could not be resolved/loaded (missing dependency or load-order issue)") :
+								!bHostLoaded ? TEXT("host exists on disk but was not loaded at resolution time (cook load-order issue)") :
+								bFunctionPresentInHostByName ? TEXT("host has a function with this name but under a different identity (Guid/path mismatch)") :
+								TEXT("host is loaded but does not contain this function");
+
+							UE_LOGF(LogRigVM, Error,
+								"Could not find graph function data for function reference '%ls' (function '%ls'). "
+								"Likely cause: %ls. "
+								"Identity Guid=%ls (valid=%s). Host='%ls' (loaded=%s, exists=%s). LibraryNode='%ls'. "
+								"FunctionPresentInHostByName=%s. DeterministicIdentitySource='%ls'.",
+								*ReferenceNode->GetNodePath(),
+								*FailedHeader.Name.ToString(),
+								Diagnosis,
+								*FailedId.GetGuid().ToString(),
+								FailedId.GetGuid().IsValid() ? "true" : "false",
+								*FailedId.GetHostPath().ToString(),
+								bHostLoaded ? "true" : "false",
+								bHostExists ? "true" : "false",
+								*FailedId.GetLibraryNodePathString(),
+								bFunctionPresentInHostByName ? "true" : "false",
+								*FailedId.GetDeterministicGuidSourceString());
+						}
 						static const FString FunctionCompilationErrorMessage = TEXT("Could not find graph function data for node @@.");
 						Settings.ASTSettings.Report(EMessageSeverity::Error, ReferenceNode, FunctionCompilationErrorMessage);
 						bEncounteredGraphError = true;
@@ -1371,6 +2585,13 @@ bool URigVMCompiler::Compile(const FRigVMCompileSettings& InSettings, TArray<URi
 	bool bSendMissingPluginNotification = false;
 
 	TSet<FName> FoundEvents;
+
+	// A library function graph that already validated clean in this process, unchanged, only needs the checks that
+	// depend on the rig compiling it (function references, variable nodes); see CookValidateMemo.
+	UE::RigVM::Private::CookValidateMemo::FValidation ValidateMemo(Settings, InGraphs, CurrentlyCompilingFunctionNode, InController);
+	const bool bSkipGraphIntrinsicChecks = ValidateMemo.ShouldSkipGraphIntrinsicChecks();
+	ValidateMemo.BeginCountingReports(Settings.ASTSettings);
+
 	for(int32 GraphIndex=0; GraphIndex<VisitedGraphs.Num(); GraphIndex++)
 	{
 		URigVMGraph* VisitedGraph = VisitedGraphs[GraphIndex];
@@ -1379,7 +2600,10 @@ bool URigVMCompiler::Compile(const FRigVMCompileSettings& InSettings, TArray<URi
 		{
 			// make sure variables are up to date before validating other things.
 			// that is, make sure their cpp type and type object agree with each other
-			VisitedGraphController->EnsureLocalVariableValidity();
+			if (!bSkipGraphIntrinsicChecks)
+			{
+				VisitedGraphController->EnsureLocalVariableValidity();
+			}
 		}
 		
 		for(URigVMNode* ModelNode : VisitedGraph->GetNodes())
@@ -1390,77 +2614,80 @@ bool URigVMCompiler::Compile(const FRigVMCompileSettings& InSettings, TArray<URi
 				return false;
 			}
 
-			// make sure pins are up to date before validating other things.
-			// that is, make sure their cpp type and type object agree with each other
-			for(URigVMPin* Pin : ModelNode->Pins)
+			if (!bSkipGraphIntrinsicChecks)
 			{
-				if(!URigVMController::EnsurePinValidity(Pin, true))
+				// make sure pins are up to date before validating other things.
+				// that is, make sure their cpp type and type object agree with each other
+				for(URigVMPin* Pin : ModelNode->Pins)
 				{
-					static const FString InvalidPinEncountered = TEXT("Pin @@ is not valid - potentially using an invalid type?");
-					Settings.ASTSettings.Report(EMessageSeverity::Error, Pin, InvalidPinEncountered);
-
-					if (!bSendMissingPluginNotification)
+					if(!URigVMController::EnsurePinValidity(Pin, true))
 					{
-						bSendMissingPluginNotification = true;
+						static const FString InvalidPinEncountered = TEXT("Pin @@ is not valid - potentially using an invalid type?");
+						Settings.ASTSettings.Report(EMessageSeverity::Error, Pin, InvalidPinEncountered);
 
-						const FString Message = FString::Printf(TEXT("%s seems to require a missing a plugin."), *Pin->GetPackage()->GetPathName());
-						UE_LOGF(LogRigVMDeveloper, Error, "%ls", *Message);
-
-						FNotificationInfo Info(FText::FromString(Message));
-						Info.bUseSuccessFailIcons = true;
-						Info.Image = FAppStyle::GetBrush(TEXT("MessageLog.Error"));
-						Info.bFireAndForget = true;
-						Info.bUseThrobber = true;
-						Info.FadeOutDuration = 1.f;
-						Info.ExpireDuration = 5.f;
-	
-						TSharedPtr<SNotificationItem> NotificationPtr = FSlateNotificationManager::Get().AddNotification(Info);
-						if (NotificationPtr)
+						if (!bSendMissingPluginNotification)
 						{
-							NotificationPtr->SetCompletionState(SNotificationItem::CS_Fail);
+							bSendMissingPluginNotification = true;
+
+							const FString Message = FString::Printf(TEXT("%s seems to require a missing a plugin."), *Pin->GetPackage()->GetPathName());
+							UE_LOGF(LogRigVMDeveloper, Error, "%ls", *Message);
+
+							FNotificationInfo Info(FText::FromString(Message));
+							Info.bUseSuccessFailIcons = true;
+							Info.Image = FAppStyle::GetBrush(TEXT("MessageLog.Error"));
+							Info.bFireAndForget = true;
+							Info.bUseThrobber = true;
+							Info.FadeOutDuration = 1.f;
+							Info.ExpireDuration = 5.f;
+	
+							TSharedPtr<SNotificationItem> NotificationPtr = FSlateNotificationManager::Get().AddNotification(Info);
+							if (NotificationPtr)
+							{
+								NotificationPtr->SetCompletionState(SNotificationItem::CS_Fail);
+							}
 						}
+						return false;
 					}
-					return false;
 				}
-			}
 
-			if((Settings.bWarnAboutDuplicateEvents || CVarRigVMWarnAboutDuplicateEvents->GetBool()) && ModelNode->IsEvent())
-			{
-				if (FoundEvents.Contains(ModelNode->GetEventName()))
+				if((Settings.bWarnAboutDuplicateEvents || CVarRigVMWarnAboutDuplicateEvents->GetBool()) && ModelNode->IsEvent())
 				{
-					static const FString LinkedMessage = TEXT("Duplicate event node @@ found.");
-					Settings.ASTSettings.Report(EMessageSeverity::Warning, ModelNode, LinkedMessage);
+					if (FoundEvents.Contains(ModelNode->GetEventName()))
+					{
+						static const FString LinkedMessage = TEXT("Duplicate event node @@ found.");
+						Settings.ASTSettings.Report(EMessageSeverity::Warning, ModelNode, LinkedMessage);
+					}
+
+					FoundEvents.Add(ModelNode->GetEventName());
 				}
 
-				FoundEvents.Add(ModelNode->GetEventName());
-			}
+				if(ModelNode->IsA<UDEPRECATED_RigVMBranchNode>())
+				{
+					static const FString LinkedMessage = TEXT("Node @@ is a deprecated branch node. Cannot compile.");
+					Settings.ASTSettings.Report(EMessageSeverity::Error, ModelNode, LinkedMessage);
+					bEncounteredGraphError = true;
+				}
 
-			if(ModelNode->IsA<UDEPRECATED_RigVMBranchNode>())
-			{
-				static const FString LinkedMessage = TEXT("Node @@ is a deprecated branch node. Cannot compile.");
-				Settings.ASTSettings.Report(EMessageSeverity::Error, ModelNode, LinkedMessage);
-				bEncounteredGraphError = true;
-			}
+				if(ModelNode->IsA<UDEPRECATED_RigVMIfNode>())
+				{
+					static const FString LinkedMessage = TEXT("Node @@ is a deprecated if node. Cannot compile.");
+					Settings.ASTSettings.Report(EMessageSeverity::Error, ModelNode, LinkedMessage);
+					bEncounteredGraphError = true;
+				}
 
-			if(ModelNode->IsA<UDEPRECATED_RigVMIfNode>())
-			{
-				static const FString LinkedMessage = TEXT("Node @@ is a deprecated if node. Cannot compile.");
-				Settings.ASTSettings.Report(EMessageSeverity::Error, ModelNode, LinkedMessage);
-				bEncounteredGraphError = true;
-			}
+				if(ModelNode->IsA<UDEPRECATED_RigVMSelectNode>())
+				{
+					static const FString LinkedMessage = TEXT("Node @@ is a deprecated select node. Cannot compile.");
+					Settings.ASTSettings.Report(EMessageSeverity::Error, ModelNode, LinkedMessage);
+					bEncounteredGraphError = true;
+				}
 
-			if(ModelNode->IsA<UDEPRECATED_RigVMSelectNode>())
-			{
-				static const FString LinkedMessage = TEXT("Node @@ is a deprecated select node. Cannot compile.");
-				Settings.ASTSettings.Report(EMessageSeverity::Error, ModelNode, LinkedMessage);
-				bEncounteredGraphError = true;
-			}
-
-			if(ModelNode->IsA<UDEPRECATED_RigVMArrayNode>())
-			{
-				static const FString LinkedMessage = TEXT("Node @@ is a deprecated array node. Cannot compile.");
-				Settings.ASTSettings.Report(EMessageSeverity::Error, ModelNode, LinkedMessage);
-				bEncounteredGraphError = true;
+				if(ModelNode->IsA<UDEPRECATED_RigVMArrayNode>())
+				{
+					static const FString LinkedMessage = TEXT("Node @@ is a deprecated array node. Cannot compile.");
+					Settings.ASTSettings.Report(EMessageSeverity::Error, ModelNode, LinkedMessage);
+					bEncounteredGraphError = true;
+				}
 			}
 
 			if(!VisitedGraphController->RemoveUnusedOrphanedPins(ModelNode))
@@ -1552,6 +2779,34 @@ bool URigVMCompiler::Compile(const FRigVMCompileSettings& InSettings, TArray<URi
 								bEncounteredGraphError = true;
 							}
 						}
+
+						// The nodes inside a referenced function are compiled into this VM, but this loop only
+						// walks this asset's own graphs - VisitedGraphs descends into collapse nodes, not into
+						// referenced functions - so the per node execute context check further below never sees
+						// them. The reference is where they have to be checked, and its compilation data names
+						// exactly the functions its byte code will call. Without this a function carrying nodes
+						// authored against another execute context compiles clean and asserts the moment the VM
+						// runs one of them, since it hands them this VM's context to reinterpret as their own.
+						for (const FName& CompiledFunctionName : CompiledData->CompilationData->FunctionNames)
+						{
+							const FRigVMFunction* CompiledFunction = Registry.FindFunction(*CompiledFunctionName.ToString());
+							if (CompiledFunction == nullptr)
+							{
+								continue;
+							}
+
+							if (!CompiledFunction->SupportsExecuteContextStruct(Settings.GetExecuteContextStruct()))
+							{
+								static constexpr TCHAR IncompatibleExecuteContextFormat[] =
+									TEXT("Function referenced in @@ contains '%s', whose ExecuteContext '%s' is not compatible with '%s' provided by the compiler settings.");
+								Settings.ASTSettings.Report(EMessageSeverity::Error, ModelNode, FString::Printf(
+									IncompatibleExecuteContextFormat,
+									*CompiledFunction->GetName(),
+									*CompiledFunction->GetExecuteContextStruct()->GetStructCPPName(),
+									*Settings.GetExecuteContextStruct()->GetStructCPPName()));
+								bEncounteredGraphError = true;
+							}
+						}
 					}
 					else
 					{
@@ -1562,17 +2817,20 @@ bool URigVMCompiler::Compile(const FRigVMCompileSettings& InSettings, TArray<URi
 				}
 			}
 
-			if(ModelNode->IsA<URigVMFunctionInterfaceNode>())
+			if (!bSkipGraphIntrinsicChecks)
 			{
-				for(URigVMPin* ExecutePin : ModelNode->Pins)
+				if(ModelNode->IsA<URigVMFunctionInterfaceNode>())
 				{
-					if(ExecutePin->IsExecuteContext())
+					for(URigVMPin* ExecutePin : ModelNode->Pins)
 					{
-						if(ExecutePin->GetLinks().Num() == 0)
+						if(ExecutePin->IsExecuteContext())
 						{
-							static const FString UnlinkedExecuteMessage = TEXT("Node @@ has an unconnected Execute pin. The function might cause unexpected behavior.");
-							Settings.ASTSettings.Report(EMessageSeverity::Error, ModelNode, UnlinkedExecuteMessage);
-							bEncounteredGraphError = true;
+							if(ExecutePin->GetLinks().Num() == 0)
+							{
+								static const FString UnlinkedExecuteMessage = TEXT("Node @@ has an unconnected Execute pin. The function might cause unexpected behavior.");
+								Settings.ASTSettings.Report(EMessageSeverity::Error, ModelNode, UnlinkedExecuteMessage);
+								bEncounteredGraphError = true;
+							}
 						}
 					}
 				}
@@ -1586,22 +2844,25 @@ bool URigVMCompiler::Compile(const FRigVMCompileSettings& InSettings, TArray<URi
 				}
 			}
 
-			// Validate that ExternalVariable (InputVariable) pins on unit nodes are bound.
-			// These pins are mutable references to caller-owned data — if neither a link
-			// nor a variable binding provides the reference, the node cannot execute correctly.
-			if(URigVMUnitNode* UnitNode = Cast<URigVMUnitNode>(ModelNode))
+			if (!bSkipGraphIntrinsicChecks)
 			{
-				for(URigVMPin* Pin : UnitNode->GetPins())
+				// Validate that ExternalVariable (InputVariable) pins on unit nodes are bound.
+				// These pins are mutable references to caller-owned data — if neither a link
+				// nor a variable binding provides the reference, the node cannot execute correctly.
+				if(URigVMUnitNode* UnitNode = Cast<URigVMUnitNode>(ModelNode))
 				{
-					if(Pin->IsDefinedAsInputVariable())
+					for(URigVMPin* Pin : UnitNode->GetPins())
 					{
-						const bool bHasLink = Pin->GetSourceLinks().Num() > 0;
-						const bool bHasBinding = Pin->IsBoundToVariable();
-						if(!bHasLink && !bHasBinding)
+						if(Pin->IsDefinedAsInputVariable())
 						{
-							static const FString UnboundInputVariableMessage = TEXT("Node @@ has an ExternalVariable pin that is not linked or bound to a variable. ExternalVariable pins must be resolved at runtime by the caller.");
-							Settings.ASTSettings.Report(EMessageSeverity::Error, ModelNode, UnboundInputVariableMessage);
-							bEncounteredGraphError = true;
+							const bool bHasLink = Pin->GetSourceLinks().Num() > 0;
+							const bool bHasBinding = Pin->IsBoundToVariable();
+							if(!bHasLink && !bHasBinding)
+							{
+								static const FString UnboundInputVariableMessage = TEXT("Node @@ has an ExternalVariable pin that is not linked or bound to a variable. ExternalVariable pins must be resolved at runtime by the caller.");
+								Settings.ASTSettings.Report(EMessageSeverity::Error, ModelNode, UnboundInputVariableMessage);
+								bEncounteredGraphError = true;
+							}
 						}
 					}
 				}
@@ -1698,292 +2959,303 @@ bool URigVMCompiler::Compile(const FRigVMCompileSettings& InSettings, TArray<URi
 				}
 			}
 
-			if(URigVMUnitNode* UnitNode = Cast<URigVMUnitNode>(ModelNode))
+			if (!bSkipGraphIntrinsicChecks)
 			{
-				if (!UnitNode->HasWildCardPin())
+				if(URigVMDispatchNode* DispatchNode = Cast<URigVMDispatchNode>(ModelNode))
 				{
-					UScriptStruct* ScriptStruct = UnitNode->GetScriptStruct(); 
-					if(ScriptStruct == nullptr)
-					{
-						VisitedGraphController->FullyResolveTemplateNode(UnitNode, INDEX_NONE, false);
-					}
+					// The load patch covers assets; a node resolved in session goes through here as well.
+					(void)VisitedGraphController->ResolveDispatchNodeFromPins(DispatchNode);
+				}
 
-					if (UnitNode->GetScriptStruct() == nullptr || UnitNode->ResolvedFunctionName.IsEmpty())
+				if(URigVMUnitNode* UnitNode = Cast<URigVMUnitNode>(ModelNode))
+				{
+					if (!UnitNode->HasWildCardPin())
 					{
-						static const FString UnresolvedUnitNodeMessage = TEXT("Node @@ could not be resolved.");
-						Settings.ASTSettings.Report(EMessageSeverity::Error, ModelNode, UnresolvedUnitNodeMessage);
-						bEncounteredGraphError = true;
-					}
-
-					// Make sure all the pins exist in the node
-					ScriptStruct = UnitNode->GetScriptStruct();
-					if (ScriptStruct)
-					{
-						for (TFieldIterator<FProperty> It(ScriptStruct, EFieldIterationFlags::None); It; ++It)
+						UScriptStruct* ScriptStruct = UnitNode->GetScriptStruct(); 
+						if(ScriptStruct == nullptr)
 						{
-							const FRigVMTemplateArgument ExpectedArgument = FRigVMTemplateArgument::Make(*It);
-							if (URigVMPin* Pin = UnitNode->FindPin(ExpectedArgument.Name.ToString()))
+							VisitedGraphController->FullyResolveTemplateNode(UnitNode, INDEX_NONE, false);
+						}
+
+						if (UnitNode->GetScriptStruct() == nullptr || UnitNode->ResolvedFunctionName.IsEmpty())
+						{
+							static const FString UnresolvedUnitNodeMessage = TEXT("Node @@ could not be resolved.");
+							Settings.ASTSettings.Report(EMessageSeverity::Error, ModelNode, UnresolvedUnitNodeMessage);
+							bEncounteredGraphError = true;
+						}
+
+						// Make sure all the pins exist in the node
+						ScriptStruct = UnitNode->GetScriptStruct();
+						if (ScriptStruct)
+						{
+							for (TFieldIterator<FProperty> It(ScriptStruct, EFieldIterationFlags::None); It; ++It)
 							{
-								if (Pin->GetTypeIndex() != ExpectedArgument.GetTypeIndex(0))
+								const FRigVMTemplateArgument ExpectedArgument = FRigVMTemplateArgument::Make(*It);
+								if (URigVMPin* Pin = UnitNode->FindPin(ExpectedArgument.Name.ToString()))
+								{
+									if (Pin->GetTypeIndex() != ExpectedArgument.GetTypeIndex(0))
+									{
+										FString MissingPinMessage = FString::Printf(TEXT("[%s] Could not find pin %s of type %s in Node @@."), *ModelNode->GetPackage()->GetPathName(), *ExpectedArgument.Name.ToString(), *Registry.GetType(ExpectedArgument.GetTypeIndex(0)).CPPType.ToString());
+										Settings.ASTSettings.Report(EMessageSeverity::Error, ModelNode, MissingPinMessage);
+										bEncounteredGraphError = true;
+									}
+								}
+								else
 								{
 									FString MissingPinMessage = FString::Printf(TEXT("[%s] Could not find pin %s of type %s in Node @@."), *ModelNode->GetPackage()->GetPathName(), *ExpectedArgument.Name.ToString(), *Registry.GetType(ExpectedArgument.GetTypeIndex(0)).CPPType.ToString());
 									Settings.ASTSettings.Report(EMessageSeverity::Error, ModelNode, MissingPinMessage);
 									bEncounteredGraphError = true;
 								}
 							}
-							else
-							{
-								FString MissingPinMessage = FString::Printf(TEXT("[%s] Could not find pin %s of type %s in Node @@."), *ModelNode->GetPackage()->GetPathName(), *ExpectedArgument.Name.ToString(), *Registry.GetType(ExpectedArgument.GetTypeIndex(0)).CPPType.ToString());
-								Settings.ASTSettings.Report(EMessageSeverity::Error, ModelNode, MissingPinMessage);
-								bEncounteredGraphError = true;
-							}
 						}
+					}
+
+					if((Settings.bWarnAboutDeprecatedNodes || CVarRigVMWarnAboutDeprecatedNodes->GetBool()) && UnitNode->IsOutDated())
+					{
+						static const FString LinkedMessage = FString::Printf(TEXT("[%s] Node @@ is outdated."), *ModelNode->GetPackage()->GetPathName());
+						Settings.ASTSettings.Report(EMessageSeverity::Warning, ModelNode, LinkedMessage);
 					}
 				}
 
-				if((Settings.bWarnAboutDeprecatedNodes || CVarRigVMWarnAboutDeprecatedNodes->GetBool()) && UnitNode->IsOutDated())
+				// Pure function validation
+				if (URigVMCollapseNode* OwningFunction = Cast<URigVMCollapseNode>(ModelNode->FindFunctionForNode()))
 				{
-					static const FString LinkedMessage = FString::Printf(TEXT("[%s] Node @@ is outdated."), *ModelNode->GetPackage()->GetPathName());
-					Settings.ASTSettings.Report(EMessageSeverity::Warning, ModelNode, LinkedMessage);
-				}
-			}
-
-			// Pure function validation
-			if (URigVMCollapseNode* OwningFunction = Cast<URigVMCollapseNode>(ModelNode->FindFunctionForNode()))
-			{
-				if (OwningFunction->IsPure())
-				{
-					if (!ModelNode->IsA<URigVMFunctionInterfaceNode>())
+					if (OwningFunction->IsPure())
 					{
-						// Reject mutable nodes without Pure metadata
-						// Mutable nodes have execute pins and modify the execution context.
-						// They need explicit Pure metadata to be allowed in pure functions.
-						// Note: Varying/Constant metadata is about whether the output will change on each call,
-						// not about side effects, so it is not relevant here.
-						if (ModelNode->IsMutable() && !ModelNode->IsPure())
+						if (!ModelNode->IsA<URigVMFunctionInterfaceNode>())
 						{
-							static const FString PureViolationMessage = TEXT("Mutable node @@ cannot be used in pure function. Mutable nodes must have 'Pure' metadata to be allowed in pure functions.");
-							Settings.ASTSettings.Report(EMessageSeverity::Error, ModelNode, PureViolationMessage);
-							bEncounteredGraphError = true;
-						}
-
-						// Reject calls to mutable (non-pure) functions
-						if (const URigVMFunctionReferenceNode* FuncRefNode = Cast<URigVMFunctionReferenceNode>(ModelNode))
-						{
-							if (FuncRefNode->GetReferencedFunctionHeader().IsMutable())
+							// Reject mutable nodes without Pure metadata
+							// Mutable nodes have execute pins and modify the execution context.
+							// They need explicit Pure metadata to be allowed in pure functions.
+							// Note: Varying/Constant metadata is about whether the output will change on each call,
+							// not about side effects, so it is not relevant here.
+							if (ModelNode->IsMutable() && !ModelNode->IsPure())
 							{
-								static const FString MutableCallMessage = TEXT("Pure function cannot call mutable function @@.");
-								Settings.ASTSettings.Report(EMessageSeverity::Error, ModelNode, MutableCallMessage);
+								static const FString PureViolationMessage = TEXT("Mutable node @@ cannot be used in pure function. Mutable nodes must have 'Pure' metadata to be allowed in pure functions.");
+								Settings.ASTSettings.Report(EMessageSeverity::Error, ModelNode, PureViolationMessage);
 								bEncounteredGraphError = true;
 							}
-						}
 
-						// Reject setting non-local variables (only local variable setters allowed)
-						if (const URigVMVariableNode* VarNode = Cast<URigVMVariableNode>(ModelNode))
-						{
-							if (!VarNode->IsGetter() && !VarNode->IsLocalVariable())
+							// Reject calls to mutable (non-pure) functions
+							if (const URigVMFunctionReferenceNode* FuncRefNode = Cast<URigVMFunctionReferenceNode>(ModelNode))
 							{
-								static const FString NonLocalVarMessage = TEXT("Pure function cannot set non-local variable @@.");
-								Settings.ASTSettings.Report(EMessageSeverity::Error, ModelNode, NonLocalVarMessage);
-								bEncounteredGraphError = true;
-							}
-						}
-
-						// Reject non-local sources connected to non-constant IO pins.
-						// Only local variable getters can connect to IO pins in pure functions.
-						if (!ModelNode->IsA<URigVMRerouteNode>())
-						{
-							for (const URigVMPin* Pin : ModelNode->GetPins())
-							{
-								if (Pin->GetDirection() != ERigVMPinDirection::IO || Pin->IsDefinedAsConstant())
+								if (FuncRefNode->GetReferencedFunctionHeader().IsMutable())
 								{
-									continue;
+									static const FString MutableCallMessage = TEXT("Pure function cannot call mutable function @@.");
+									Settings.ASTSettings.Report(EMessageSeverity::Error, ModelNode, MutableCallMessage);
+									bEncounteredGraphError = true;
 								}
+							}
 
-								for (URigVMPin* SourcePin : Pin->GetLinkedSourcePins())
+							// Reject setting non-local variables (only local variable setters allowed)
+							if (const URigVMVariableNode* VarNode = Cast<URigVMVariableNode>(ModelNode))
+							{
+								if (!VarNode->IsGetter() && !VarNode->IsLocalVariable())
 								{
-									while (SourcePin && SourcePin->GetNode()->IsA<URigVMRerouteNode>())
-									{
-										TArray<URigVMPin*> SourcePins = Cast<URigVMRerouteNode>(SourcePin->GetNode())->FindPin(URigVMRerouteNode::ValueName)->GetLinkedSourcePins();
-										if (SourcePins.Num() == 1)
-										{
-											SourcePin = SourcePins[0];
-										}
-										else
-										{
-											SourcePin = nullptr;
-										}
-									}
-								
-									if (!SourcePin)
-									{
-										continue;
-									}
-								
-									if (SourcePin->IsExecuteContext())
+									static const FString NonLocalVarMessage = TEXT("Pure function cannot set non-local variable @@.");
+									Settings.ASTSettings.Report(EMessageSeverity::Error, ModelNode, NonLocalVarMessage);
+									bEncounteredGraphError = true;
+								}
+							}
+
+							// Reject non-local sources connected to writable IO pins.
+							// Only local variable getters can connect to them in pure functions.
+							if (!ModelNode->IsA<URigVMRerouteNode>())
+							{
+								for (const URigVMPin* Pin : ModelNode->GetPins())
+								{
+									if (Pin->GetDirection() != ERigVMPinDirection::IO || !Pin->IsWritableReference())
 									{
 										continue;
 									}
 
-									// Local variable getters are allowed, otherwise reject
-									bool bIsAllowed = true;
-									if (const URigVMVariableNode* SourceVarNode = Cast<URigVMVariableNode>(SourcePin->GetNode()))
+									for (URigVMPin* SourcePin : Pin->GetLinkedSourcePins())
 									{
-										if (!SourceVarNode->IsLocalVariable())
+										while (SourcePin && SourcePin->GetNode()->IsA<URigVMRerouteNode>())
+										{
+											TArray<URigVMPin*> SourcePins = Cast<URigVMRerouteNode>(SourcePin->GetNode())->FindPin(URigVMRerouteNode::ValueName)->GetLinkedSourcePins();
+											if (SourcePins.Num() == 1)
+											{
+												SourcePin = SourcePins[0];
+											}
+											else
+											{
+												SourcePin = nullptr;
+											}
+										}
+								
+										if (!SourcePin)
+										{
+											continue;
+										}
+								
+										if (SourcePin->IsExecuteContext())
+										{
+											continue;
+										}
+
+										// Local variable getters are allowed, otherwise reject
+										bool bIsAllowed = true;
+										if (const URigVMVariableNode* SourceVarNode = Cast<URigVMVariableNode>(SourcePin->GetNode()))
+										{
+											if (!SourceVarNode->IsLocalVariable())
+											{
+												bIsAllowed = false;
+											}
+										}
+								
+										// No connections from entry node
+										if (SourcePin->GetNode()->IsA<URigVMFunctionEntryNode>())
 										{
 											bIsAllowed = false;
 										}
-									}
-								
-									// No connections from entry node
-									if (SourcePin->GetNode()->IsA<URigVMFunctionEntryNode>())
-									{
-										bIsAllowed = false;
-									}
 
-									if (!bIsAllowed)
-									{
-										const FString IOPinMessage = FString::Printf(
-											TEXT("Only local variables can connect to IO pin '%s' in pure function %s. Non-local data cannot be modified."),
-											*Pin->GetPinPath(), *OwningFunction->GetName());
-										Settings.ASTSettings.Report(EMessageSeverity::Error, ModelNode, IOPinMessage);
-										bEncounteredGraphError = true;
+										if (!bIsAllowed)
+										{
+											const FString IOPinMessage = FString::Printf(
+												TEXT("Only local variables can connect to IO pin '%s' in pure function %s. Non-local data cannot be modified."),
+												*Pin->GetPinPath(), *OwningFunction->GetName());
+											Settings.ASTSettings.Report(EMessageSeverity::Error, ModelNode, IOPinMessage);
+											bEncounteredGraphError = true;
+										}
 									}
 								}
 							}
 						}
 					}
 				}
-			}
 
-			auto ReportIncompatibleExecuteContextString = [&] (const FString InExecuteContextName)
-			{
-				static constexpr TCHAR Format[] = TEXT("ExecuteContext '%s' on node '%s' is not compatible with '%s' provided by the compiler settings."); 
-				WorkData.ReportErrorf(
-					Format,
-					*InExecuteContextName,
-					*ModelNode->GetNodePath(),
-					*Settings.GetExecuteContextStruct()->GetStructCPPName());
-				bEncounteredGraphError = true;
-			};
-
-			auto ReportIncompatibleExecuteContext = [&] (const UScriptStruct* InExecuteContext)
-			{
-				ReportIncompatibleExecuteContextString(InExecuteContext->GetStructCPPName());
-			};
-
-			FString ExecuteContextMetaData;
-			if(const URigVMUnitNode* UnitNode = Cast<URigVMUnitNode>(ModelNode))
-			{
-				if(UScriptStruct* Struct = UnitNode->GetScriptStruct())
+				auto ReportIncompatibleExecuteContextString = [&] (const FString InExecuteContextName)
 				{
-					if(Struct->GetStringMetaDataHierarchical(FRigVMStruct::ExecuteContextName, &ExecuteContextMetaData))
-					{
-						if(!ValidExecuteContextStructNames.Contains(ExecuteContextMetaData))
-						{
-							ReportIncompatibleExecuteContextString(ExecuteContextMetaData);
-						}
-					}
-				}
-			}
-
-			if(const URigVMDispatchNode* DispatchNode = Cast<URigVMDispatchNode>(ModelNode))
-			{
-				if(const FRigVMDispatchFactory* Factory = DispatchNode->GetFactory())
-				{
-					if(!ValidExecuteContextStructs.Contains(Factory->GetExecuteContextStruct()))
-					{
-						ReportIncompatibleExecuteContext(Factory->GetExecuteContextStruct());
-					}
-				}
-			}
-			else if(const URigVMTemplateNode* TemplateNode = Cast<URigVMTemplateNode>(ModelNode))
-			{
-				if(const FRigVMFunction* ResolvedFunction = TemplateNode->GetResolvedFunction())
-				{
-					if(UScriptStruct* RigVMStruct = ResolvedFunction->Struct)
-					{
-						for (TFieldIterator<FProperty> It(RigVMStruct, EFieldIterationFlags::IncludeAll); It; ++It)
-						{
-							const FProperty* Property = *It;
-							if(const FArrayProperty* ArrayProperty = CastField<FArrayProperty>(Property))
-							{
-								Property = ArrayProperty->Inner;
-							}
-							
-							if(const FStructProperty* StructProperty = CastField<FStructProperty>(Property))
-							{
-								if(StructProperty->Struct->IsChildOf(FRigVMExecutePin::StaticStruct()))
-								{
-									if(!ValidExecuteContextStructs.Contains(StructProperty->Struct))
-									{
-										ReportIncompatibleExecuteContext(StructProperty->Struct);
-									}
-								}
-							}
-						}
-					}
-				}
-				
-				if(const FRigVMTemplate* Template = TemplateNode->GetTemplate())
-				{
-					const FRigVMDispatchContext DispatchContext;
-					for(int32 Index = 0; Index < Template->NumExecuteArguments(DispatchContext); Index++)
-					{
-						if(const FRigVMExecuteArgument* Argument = Template->GetExecuteArgument(Index, DispatchContext))
-						{
-							if(Registry.IsExecuteType(Argument->TypeIndex))
-							{
-								const FRigVMTemplateArgumentType& Type = Registry.GetType(Argument->TypeIndex);
-								if(UScriptStruct* ExecuteContextStruct = Cast<UScriptStruct>(Type.CPPTypeObject))
-								{
-									if(!ValidExecuteContextStructs.Contains(ExecuteContextStruct))
-									{
-										ReportIncompatibleExecuteContext(ExecuteContextStruct);
-									}
-								}
-							}
-						}
-					}
-				}
-			}
-
-			if(ModelNode->IsA<URigVMUnitNode>() || ModelNode->IsA<URigVMDispatchNode>())
-			{
-				// Maximum number of operands is 65535
-				int32 NumOperands = 0;
-				for (URigVMPin* Pin : ModelNode->GetPins())
-				{
-					if (Pin->IsExecuteContext())
-					{
-						continue;
-					}
-					
-					if (Pin->IsFixedSizeArray())
-					{
-						NumOperands += Pin->GetSubPins().Num();
-					}
-
-					NumOperands++;
-				}
-
-				if (NumOperands > 65535)
-				{
-					FString Format = FString::Printf(TEXT("Maximum number of operands for node @@ is 65535. Number of operands provided %d."), NumOperands);
-					Settings.ASTSettings.Report(EMessageSeverity::Error, ModelNode, Format);
+					static constexpr TCHAR Format[] = TEXT("ExecuteContext '%s' on node '%s' is not compatible with '%s' provided by the compiler settings."); 
+					WorkData.ReportErrorf(
+						Format,
+						*InExecuteContextName,
+						*ModelNode->GetNodePath(),
+						*Settings.GetExecuteContextStruct()->GetStructCPPName());
 					bEncounteredGraphError = true;
-				}
-			}
+				};
 
-			for(URigVMPin* Pin : ModelNode->Pins)
-			{
-				if(!URigVMController::EnsurePinValidity(Pin, true))
+				auto ReportIncompatibleExecuteContext = [&] (const UScriptStruct* InExecuteContext)
 				{
-					return false;
+					ReportIncompatibleExecuteContextString(InExecuteContext->GetStructCPPName());
+				};
+
+				FString ExecuteContextMetaData;
+				if(const URigVMUnitNode* UnitNode = Cast<URigVMUnitNode>(ModelNode))
+				{
+					if(UScriptStruct* Struct = UnitNode->GetScriptStruct())
+					{
+						if(Struct->GetStringMetaDataHierarchical(FRigVMStruct::ExecuteContextName, &ExecuteContextMetaData))
+						{
+							if(!ValidExecuteContextStructNames.Contains(ExecuteContextMetaData))
+							{
+								ReportIncompatibleExecuteContextString(ExecuteContextMetaData);
+							}
+						}
+					}
+				}
+
+				if(const URigVMDispatchNode* DispatchNode = Cast<URigVMDispatchNode>(ModelNode))
+				{
+					if(const FRigVMDispatchFactory* Factory = DispatchNode->GetFactory())
+					{
+						if(!ValidExecuteContextStructs.Contains(Factory->GetExecuteContextStruct()))
+						{
+							ReportIncompatibleExecuteContext(Factory->GetExecuteContextStruct());
+						}
+					}
+				}
+				else if(const URigVMTemplateNode* TemplateNode = Cast<URigVMTemplateNode>(ModelNode))
+				{
+					if(const FRigVMFunction* ResolvedFunction = TemplateNode->GetResolvedFunction())
+					{
+						if(UScriptStruct* RigVMStruct = ResolvedFunction->Struct)
+						{
+							for (TFieldIterator<FProperty> It(RigVMStruct, EFieldIterationFlags::IncludeAll); It; ++It)
+							{
+								const FProperty* Property = *It;
+								if(const FArrayProperty* ArrayProperty = CastField<FArrayProperty>(Property))
+								{
+									Property = ArrayProperty->Inner;
+								}
+							
+								if(const FStructProperty* StructProperty = CastField<FStructProperty>(Property))
+								{
+									if(StructProperty->Struct->IsChildOf(FRigVMExecutePin::StaticStruct()))
+									{
+										if(!ValidExecuteContextStructs.Contains(StructProperty->Struct))
+										{
+											ReportIncompatibleExecuteContext(StructProperty->Struct);
+										}
+									}
+								}
+							}
+						}
+					}
+				
+					if(const FRigVMTemplate* Template = TemplateNode->GetTemplate())
+					{
+						const FRigVMDispatchContext DispatchContext;
+						for(int32 Index = 0; Index < Template->NumExecuteArguments(DispatchContext); Index++)
+						{
+							if(const FRigVMExecuteArgument* Argument = Template->GetExecuteArgument(Index, DispatchContext))
+							{
+								if(Registry.IsExecuteType(Argument->TypeIndex))
+								{
+									const FRigVMTemplateArgumentType& Type = Registry.GetType(Argument->TypeIndex);
+									if(UScriptStruct* ExecuteContextStruct = Cast<UScriptStruct>(Type.CPPTypeObject))
+									{
+										if(!ValidExecuteContextStructs.Contains(ExecuteContextStruct))
+										{
+											ReportIncompatibleExecuteContext(ExecuteContextStruct);
+										}
+									}
+								}
+							}
+						}
+					}
+				}
+
+				if(ModelNode->IsA<URigVMUnitNode>() || ModelNode->IsA<URigVMDispatchNode>())
+				{
+					// Maximum number of operands is 65535
+					int32 NumOperands = 0;
+					for (URigVMPin* Pin : ModelNode->GetPins())
+					{
+						if (Pin->IsExecuteContext())
+						{
+							continue;
+						}
+					
+						if (Pin->IsFixedSizeArray())
+						{
+							NumOperands += Pin->GetSubPins().Num();
+						}
+
+						NumOperands++;
+					}
+
+					if (NumOperands > 65535)
+					{
+						FString Format = FString::Printf(TEXT("Maximum number of operands for node @@ is 65535. Number of operands provided %d."), NumOperands);
+						Settings.ASTSettings.Report(EMessageSeverity::Error, ModelNode, Format);
+						bEncounteredGraphError = true;
+					}
+				}
+
+				for(URigVMPin* Pin : ModelNode->Pins)
+				{
+					if(!URigVMController::EnsurePinValidity(Pin, true))
+					{
+						return false;
+					}
 				}
 			}
 		}
 	}
+
+	ValidateMemo.Finish(Settings.ASTSettings, bEncounteredGraphError);
 
 	// If compiling a function, check if all mutable paths lead to a return node
 	// - Return node path should go through the completed pins of control flow nodes
@@ -2083,6 +3355,27 @@ bool URigVMCompiler::Compile(const FRigVMCompileSettings& InSettings, TArray<URi
 	WorkData.AST = InAST;
 	if (!WorkData.AST.IsValid())
 	{
+#if WITH_EDITOR
+		// Lets the AST's inline cache reuse the fingerprint taken right after validation instead of recomputing it.
+		const UE::RigVM::Private::CookValidateMemo::FScopedFingerprintHandoff FingerprintHandoff(ValidateMemo);
+#endif
+		// Function references resolve to the compilation data this compile produced for them - during a cook that is
+		// compile-owned storage - rather than to whatever the defining store happens to hold at this moment.
+		TMap<FString, const FRigVMFunctionCompilationData*> CompiledFunctionDataByHash;
+		for (const TPair<FString, FCompiledFunctionData>& Pair : CurrentCompiledFunctions)
+		{
+			CompiledFunctionDataByHash.Add(Pair.Key, Pair.Value.CompilationData);
+		}
+		Settings.ASTSettings.ResolveFunctionCompilationData = [CompiledFunctionDataByHash](const URigVMFunctionReferenceNode* InReferenceNode) -> const FRigVMFunctionCompilationData*
+		{
+			if (const FRigVMFunctionCompilationData* const* Found = CompiledFunctionDataByHash.Find(InReferenceNode->GetReferencedFunctionHeader().GetHash()))
+			{
+				return *Found;
+			}
+			const FRigVMGraphFunctionData* FunctionData = InReferenceNode->GetReferencedFunctionData();
+			return FunctionData ? &FunctionData->CompilationData : nullptr;
+		};
+
 		WorkData.OverrideReportDelegate(bEncounteredASTError, bSurpressedASTError);
 		WorkData.AST = MakeShared<FRigVMParserAST>(InGraphs, InController, Settings.ASTSettings, InExternalVariables);
 		WorkData.RemoveOverrideReportDelegate();
@@ -2151,7 +3444,7 @@ bool URigVMCompiler::Compile(const FRigVMCompileSettings& InSettings, TArray<URi
 
 		if (CVarRigVMCompileFunctionsToCallables->GetBool())
 		{
-			const FRigVMGraphFunctionHeader& Header = Pair.Value.FunctionReferenceNode->GetReferencedFunctionHeader();
+			const FRigVMGraphFunctionHeader& Header = Pair.Value.Header;
 
 			// convert this function to a callable
 			FRigVMCallableInfo Callable;
@@ -2170,7 +3463,7 @@ bool URigVMCompiler::Compile(const FRigVMCompileSettings& InSettings, TArray<URi
 				}
 				
 				FRigVMCallableArgument CallableArgument;
-				CallableArgument.Name = FunctionArgument.Name;
+				CallableArgument.Name = FRigVMPropertyDescription::SanitizeName(FunctionArgument.Name);
 				CallableArgument.TypeString = FunctionArgument.CPPType.ToString();
 
 				// look for the argument in the function's operands
@@ -2213,11 +3506,8 @@ bool URigVMCompiler::Compile(const FRigVMCompileSettings& InSettings, TArray<URi
 			// compile the callable of the top level function
 			if (bAllArgumentsValid)
 			{
-				if (!Pair.Value.FunctionReferenceNode)
-				{
-					return false;
-				}
-
+				// A null reference node is expected for a public function the asset owns: nothing
+				// references it, so there is no remapping to do and its own variables are correct.
 				if (!CompileCallable(WorkData, OutVM, OutVMContext, &Callable, Header, Pair.Value.CompilationData, Pair.Value.FunctionReferenceNode))
 				{
 					return false;
@@ -2420,11 +3710,143 @@ bool URigVMCompiler::Compile(const FRigVMCompileSettings& InSettings, TArray<URi
 		const int32 InstructionsToJump = WorkData.VM->GetByteCode().GetNumInstructions() - JumpToEndOfBlocksExternInstruction;
 		WorkData.VM->GetByteCode().GetOpAt<FRigVMJumpOp>(JumpToEndOfBlocksExternByte).InstructionIndex = InstructionsToJump;
 	}
+
+	// Land one past the function body. The jump is relative, so it stays valid when the
+	// body is inlined into a caller or turned into a callable, which stops past its last instruction.
+	for (const FRigVMCompilerWorkData::FPendingLoopJump& PendingJump : WorkData.PendingReturnJumps)
+	{
+		WorkData.VM->GetByteCode().GetOpAt<FRigVMJumpOp>(PendingJump.ByteOffset).InstructionIndex =
+			WorkData.VM->GetByteCode().GetNumInstructions() - PendingJump.InstructionIndex;
+	}
+	WorkData.PendingReturnJumps.Reset();
 	
 	if (!CurrentlyCompilingFunctionNode)
 	{
 		WorkData.VM->GetByteCode().AlignByteCode();
 		WorkData.VM->GetByteCode().Shrink();
+	}
+
+	// Dedup property path descriptions across the whole emitted bytecode, then rewrite
+	// operand register offsets through the remap.
+	//
+	// FRigVMCompilerWorkData::FindOrAddPropertyPath dedups incrementally during emission
+	// using the full (PropertyIndex, HeadCPPType, SegmentPath) key, so within a single
+	// compile the table should already be unique. This pass is a final safety net: it
+	// guarantees the serialized table contains no duplicates regardless of which emission
+	// path produced it, and surfaces (by collapsing) any duplicates that slipped through
+	// (e.g. from a future code path that adds descriptors outside FindOrAddPropertyPath).
+	//
+	// Runs *after* bytecode alignment/shrink so byte offsets are stable, and *before* the
+	// path tables are copied into memory storage (line below) and the function compilation
+	// data (further down) — so both consumers see the deduped table.
+	{
+		FRigVMByteCode& ByteCode = WorkData.VM->GetByteCode();
+		const FRigVMInstructionArray Instructions = ByteCode.GetInstructions();
+
+		for (ERigVMMemoryType MemoryType : MemoryTypes)
+		{
+			TArray<FRigVMPropertyPathDescription>* Descriptions = WorkData.PropertyPathDescriptions.Find(MemoryType);
+			if (Descriptions == nullptr || Descriptions->Num() == 0)
+			{
+				continue;
+			}
+
+			// Build a remap from old-index -> new-index. Key is the full descriptor identity
+			// (PropertyIndex, HeadCPPType, SegmentPath) — TTuple provides GetTypeHash + operator==
+			// over its members, so no local struct with a friend declaration is needed.
+			using FPathKey = TTuple<int32, FString, FString>;
+
+			TArray<FRigVMPropertyPathDescription> Deduped;
+			Deduped.Reserve(Descriptions->Num());
+			TArray<int32> OldToNew;
+			OldToNew.SetNumUninitialized(Descriptions->Num());
+			TMap<FPathKey, int32> KeyToNewIndex;
+			KeyToNewIndex.Reserve(Descriptions->Num());
+
+			for (int32 OldIndex = 0; OldIndex < Descriptions->Num(); ++OldIndex)
+			{
+				const FRigVMPropertyPathDescription& Desc = (*Descriptions)[OldIndex];
+				const FPathKey Key(Desc.PropertyIndex, Desc.HeadCPPType, Desc.SegmentPath);
+				if (const int32* ExistingNew = KeyToNewIndex.Find(Key))
+				{
+					OldToNew[OldIndex] = *ExistingNew;
+				}
+				else
+				{
+					const int32 NewIndex = Deduped.Add(Desc);
+					KeyToNewIndex.Add(Key, NewIndex);
+					OldToNew[OldIndex] = NewIndex;
+				}
+			}
+
+			if (Deduped.Num() == Descriptions->Num())
+			{
+				// No duplicates — skip the bytecode rewrite entirely.
+				continue;
+			}
+
+			// Rewrite every bytecode operand of this memory type whose RegisterOffset is in range.
+			// GetOperandsForOp returns a view into the live bytecode buffer for every op code,
+			// so a const_cast is the standard mutate-in-place pattern (see
+			// FRigVMByteCode::GetInputOperands which does the same).
+			for (int32 InstructionIndex = 0; InstructionIndex < Instructions.Num(); ++InstructionIndex)
+			{
+				const FRigVMOperandArray ConstOperands = ByteCode.GetOperandsForOp(Instructions[InstructionIndex]);
+				FRigVMOperand* MutableOperands = const_cast<FRigVMOperand*>(ConstOperands.GetData());
+				for (int32 OperandIndex = 0; OperandIndex < ConstOperands.Num(); ++OperandIndex)
+				{
+					FRigVMOperand& Operand = MutableOperands[OperandIndex];
+					if (Operand.GetMemoryType() != MemoryType)
+					{
+						continue;
+					}
+					const int32 OldOffset = Operand.GetRegisterOffset();
+					if (OldOffset == INDEX_NONE || !OldToNew.IsValidIndex(OldOffset))
+					{
+						continue;
+					}
+					const int32 NewOffset = OldToNew[OldOffset];
+					if (NewOffset != OldOffset)
+					{
+						Operand = FRigVMOperand(Operand.GetMemoryType(), Operand.GetRegisterIndex(), NewOffset);
+					}
+				}
+			}
+
+#if WITH_EDITOR
+			// Also rewrite the editor-only per-instruction input/output caches, which store
+			// operands as separate copies rather than views into the bytecode buffer.
+			for (int32 InstructionIndex = 0; InstructionIndex < Instructions.Num(); ++InstructionIndex)
+			{
+				auto RewriteCache = [&](FRigVMOperandArray Cache)
+				{
+					FRigVMOperand* MutableCache = const_cast<FRigVMOperand*>(Cache.GetData());
+					for (int32 OperandIndex = 0; OperandIndex < Cache.Num(); ++OperandIndex)
+					{
+						FRigVMOperand& Operand = MutableCache[OperandIndex];
+						if (Operand.GetMemoryType() != MemoryType)
+						{
+							continue;
+						}
+						const int32 OldOffset = Operand.GetRegisterOffset();
+						if (OldOffset == INDEX_NONE || !OldToNew.IsValidIndex(OldOffset))
+						{
+							continue;
+						}
+						const int32 NewOffset = OldToNew[OldOffset];
+						if (NewOffset != OldOffset)
+						{
+							Operand = FRigVMOperand(Operand.GetMemoryType(), Operand.GetRegisterIndex(), NewOffset);
+						}
+					}
+				};
+				RewriteCache(ByteCode.GetInputOperands(InstructionIndex));
+				RewriteCache(ByteCode.GetOutputOperands(InstructionIndex));
+			}
+#endif
+
+			*Descriptions = MoveTemp(Deduped);
+		}
 	}
 
 	// now that we have determined the needed memory, let's
@@ -2563,6 +3985,27 @@ bool URigVMCompiler::Compile(const FRigVMCompileSettings& InSettings, TArray<URi
 			}
 		}
 
+		// Operands carries a Variable:: entry per external variable the compiling context supplied.
+		// Narrow to the registers the bytecode actually reads, the same set
+		// ExternalRegisterIndexToVariable above is already narrowed to.
+		{
+			static const FString VariablePrefix = TEXT("Variable::");
+			TArray<FString> UnusedVariableKeys;
+			for (const TPair<FString, FRigVMOperand>& Pair : OutFunctionCompilationData->Operands)
+			{
+				if (Pair.Value.GetMemoryType() == ERigVMMemoryType::External &&
+					Pair.Key.StartsWith(VariablePrefix) &&
+					!UsedExternalVariableRegisters.Contains(Pair.Value.GetRegisterIndex()))
+				{
+					UnusedVariableKeys.Add(Pair.Key);
+				}
+			}
+			for (const FString& Key : UnusedVariableKeys)
+			{
+				OutFunctionCompilationData->Operands.Remove(Key);
+			}
+		}
+
 		OutFunctionCompilationData->Hash = GetTypeHash(*OutFunctionCompilationData);
 	}
 
@@ -2575,8 +4018,47 @@ bool URigVMCompiler::Compile(const FRigVMCompileSettings& InSettings, TArray<URi
 	// make sure all functions are known and resolved now.
 	WorkData.VM->ResolveFunctionsIfRequired();
 	
+	// This block only runs for top-level compilation, not during function
+	// compilation. CurrentlyCompilingFunctionNode is set by CompileFunction
+	// via TGuardValue, ensuring function compilation never triggers pass 2
+	// and always produces canonical bytecode with stable hashes.
 	if (!CurrentlyCompilingFunctionNode)
 	{
+		// After pass 1: if we found any nativizable callables and haven't
+		// already done pass 2, recompile with substitution enabled.
+		// This block is skipped during function compilation because
+		// CurrentlyCompilingFunctionNode is non-null, guaranteeing that
+		// function compilation data never contains nativized CallExtern ops.
+		if (!WorkData.NativizableCallables.IsEmpty() && !WorkData.bAllowNativization)
+		{
+			UE_LOGF(LogRigVM, Display, "Found %d nativizable callable(s). Recompiling with nativization enabled (pass 2).",
+				WorkData.NativizableCallables.Num());
+
+			// Store the canonical hash (from pass 1, no nativization) before
+			// resetting. This is used for nativized asset lookup.
+			const uint32 CanonicalHash = WorkData.VM->ComputeVMHash();
+
+			// Reset the VM and recompile with nativization allowed.
+			OutVM->Reset(OutVMContext);
+
+			// bPendingNativization is a compiler member flag that carries over
+			// to the recursive Compile call, setting bAllowNativization = true
+			// on the new WorkData. This triggers actual substitution in
+			// TraverseInlineFunction for the collected nativizable callables.
+			bPendingNativization = true;
+			const bool bResult = Compile(InSettings, InGraphs, InController, OutVM, OutVMContext,
+				InExternalVariables, OutOperands, InAST, OutFunctionCompilationData);
+			bPendingNativization = false;
+
+			// Restore the canonical hash on the VM so nativized asset lookup
+			// can match against the un-nativized compilation state.
+			if (bResult)
+			{
+				OutVM->SetCanonicalVMHash(CanonicalHash);
+			}
+			return bResult;
+		}
+
 		CompileTimer.Stop();
 
 		WorkData.VM->SetVMHash(WorkData.VM->ComputeVMHash());
@@ -2588,6 +4070,12 @@ bool URigVMCompiler::Compile(const FRigVMCompileSettings& InSettings, TArray<URi
 
 bool URigVMCompiler::CompileFunction(const FRigVMCompileSettings& InSettings, const URigVMLibraryNode* InLibraryNode, URigVMController* InController, const TArray<FRigVMExternalVariable>& InExternalVariables, FRigVMFunctionCompilationData* OutFunctionCompilationData, FRigVMExtendedExecuteContext& OutVMContext)
 {
+	// Consumed on entry, so nested compiles only see the source their own call site sets.
+	const UE::RigVM::Private::CookFunctionCompileDedupe::EVariableSource VariableSource = UE::RigVM::Private::CookFunctionCompileDedupe::GNextVariableSource;
+	TGuardValue<UE::RigVM::Private::CookFunctionCompileDedupe::EVariableSource> VariableSourceReset(
+		UE::RigVM::Private::CookFunctionCompileDedupe::GNextVariableSource,
+		UE::RigVM::Private::CookFunctionCompileDedupe::EVariableSource::Unspecified);
+
 	if (FunctionCompilationStack.Contains(InLibraryNode))
 	{
 		return false;
@@ -2609,6 +4097,67 @@ bool URigVMCompiler::CompileFunction(const FRigVMCompileSettings& InSettings, co
 	{
 		return false;
 	}
+
+	namespace Dedupe = UE::RigVM::Private::CookFunctionCompileDedupe;
+	Dedupe::FSession* DedupeSession = Dedupe::FindSession(OutVMContext);
+	Dedupe::FKey DedupeKey;
+	const bool bDedupeKeyable = DedupeSession && Dedupe::MakeSettingsKey(InSettings, DedupeKey.Settings);
+	const uint32 DedupeRegistryChangeSerial = Dedupe::GRegistryChangeSerial.load();
+	if (bDedupeKeyable)
+	{
+		DedupeKey.LibraryNode = FObjectKey(InLibraryNode);
+		DedupeKey.LibraryController = FObjectKey(LibraryController);
+		DedupeKey.OutputSlot = OutFunctionCompilationData;
+		DedupeKey.VariableSource = VariableSource;
+		DedupeKey.bAllowNativization = bPendingNativization;
+		DedupeKey.RegistryChangeSerial = DedupeRegistryChangeSerial;
+		DedupeKey.Variables = Dedupe::MakeVariableSignatures(InExternalVariables);
+
+		const int32 RecordedIndex = DedupeSession->FindIndex(DedupeKey);
+
+		// A recompile writes the store entries the function stores resolve to now. If a store was replaced since the
+		// recorded compile (e.g. its host was reinstanced by a load) or a dependency resolves differently, compile
+		// for real.
+		TArray<FRigVMGraphFunctionData*, TInlineAllocator<16>> ReplayTargets;
+		if (RecordedIndex != INDEX_NONE && Dedupe::ResolveReplayTargets(DedupeSession->RecordedCompiles[RecordedIndex], InLibraryNode, FunctionCompilationStack, ReplayTargets))
+		{
+			Dedupe::Replay(DedupeSession->RecordedCompiles[RecordedIndex], ReplayTargets, *DedupeSession, InLibraryNode, OutFunctionCompilationData);
+			return true;
+		}
+	}
+
+	const int32 DedupeFirstWrittenSlot = DedupeSession ? DedupeSession->WrittenSlots.Num() : 0;
+	const int32 DedupeFirstUnrecordableEvent = DedupeSession ? DedupeSession->NumUnrecordableEvents : 0;
+	const uint32 DedupeLoadOrCompileEpoch = Dedupe::GLoadOrCompileEpoch.load();
+
+	// Counts warnings and errors reported by this compile (including nested function compiles) so that only clean
+	// compiles are recorded. The counter is shared because the AST keeps a copy of the settings.
+	TSharedPtr<int32> NumReportedWarningsOrErrors;
+	TOptional<FRigVMCompileSettings> DedupeCountingSettings;
+	if (DedupeSession)
+	{
+		NumReportedWarningsOrErrors = MakeShared<int32>(0);
+		DedupeCountingSettings.Emplace(InSettings);
+		DedupeCountingSettings->ASTSettings.ReportDelegate = FRigVMReportDelegate::CreateLambda(
+			[NumReportedWarningsOrErrors, ForwardDelegate = InSettings.ASTSettings.ReportDelegate](EMessageSeverity::Type InSeverity, UObject* InSubject, const FString& InMessage)
+			{
+				if (InSeverity <= EMessageSeverity::Warning)
+				{
+					++(*NumReportedWarningsOrErrors);
+				}
+
+				if (ForwardDelegate.IsBound())
+				{
+					ForwardDelegate.Execute(InSeverity, InSubject, InMessage);
+				}
+				else
+				{
+					// Unbound settings report through the default handling.
+					FRigVMParserASTSettings().Report(InSeverity, InSubject, InMessage);
+				}
+			});
+	}
+	const FRigVMCompileSettings& FunctionCompileSettings = DedupeCountingSettings.IsSet() ? DedupeCountingSettings.GetValue() : InSettings;
 
 	OutFunctionCompilationData->Hash = 0;
 	OutFunctionCompilationData->ByteCode.Reset();
@@ -2641,7 +4190,7 @@ bool URigVMCompiler::CompileFunction(const FRigVMCompileSettings& InSettings, co
 	}
 
 	URigVM* TempVM = NewObject<URigVM>(InLibraryNode->GetContainedGraph(), TEXT("CompilerTemp_VM"));
-	const bool bSuccess = Compile(InSettings, {InLibraryNode->GetContainedGraph()}, LibraryController, TempVM, OutVMContext, FunctionExternalVariables, &Operands, nullptr, OutFunctionCompilationData);
+	const bool bSuccess = Compile(FunctionCompileSettings, {InLibraryNode->GetContainedGraph()}, LibraryController, TempVM, OutVMContext, FunctionExternalVariables, &Operands, nullptr, OutFunctionCompilationData);
 	TempVM->ClearMemory(OutVMContext);
 	TempVM->Rename(nullptr, GetTransientPackage(), REN_DoNotDirty | REN_DontCreateRedirectors | REN_NonTransactional);
 	TempVM->MarkAsGarbage();
@@ -2649,29 +4198,30 @@ bool URigVMCompiler::CompileFunction(const FRigVMCompileSettings& InSettings, co
 	CompileTimer.Stop();
 	InSettings.ReportInfof(TEXT("Compiled Function %s in %fms"), *InLibraryNode->GetName(), CompilationTime*1000);
 
-	// Update the compilation data of this library, and the hashes of the compilation data of its dependencies used for this compilation
-	if (IRigVMClientHost* ClientHost = InLibraryNode->GetImplementingOuter<IRigVMClientHost>())
+	// Compile-owned storage is never a replay target, and only the Compile that created it reads it.
+	if (!UpdateFunctionStoreAfterCompile(InLibraryNode, *OutFunctionCompilationData, DedupeSession))
 	{
-		if (TScriptInterface<IRigVMGraphFunctionHost> FunctionHost = ClientHost->GetRigVMGraphFunctionHost())
+		return bSuccess;
+	}
+
+	if (DedupeSession)
+	{
+		DedupeSession->WrittenSlots.Add({OutFunctionCompilationData, FObjectKey(InLibraryNode)});
+
+		const bool bRecordable = bDedupeKeyable
+			&& bSuccess
+			&& *NumReportedWarningsOrErrors == 0
+			&& !OutFunctionCompilationData->RequiresRecompilation()
+			&& DedupeSession->NumUnrecordableEvents == DedupeFirstUnrecordableEvent
+			&& Dedupe::GLoadOrCompileEpoch.load() == DedupeLoadOrCompileEpoch
+			&& Dedupe::GRegistryChangeSerial.load() == DedupeRegistryChangeSerial;
+		TArray<Dedupe::FRecordedSlot> FinalSlots;
+		if (bRecordable && Dedupe::MakeRecordedSlots(*DedupeSession, DedupeFirstWrittenSlot, FinalSlots))
 		{
-			if (FRigVMGraphFunctionStore* Store = FunctionHost->GetRigVMGraphFunctionStore())
-			{
-				if (FRigVMGraphFunctionData* Data = Store->FindFunction(InLibraryNode->GetFunctionIdentifier()))
-				{
-					for(TPair<FRigVMGraphFunctionIdentifier, uint32>& Pair : Data->Header.Dependencies)
-					{
-						if (IRigVMGraphFunctionHost* ReferencedFunctionHost = Cast<IRigVMGraphFunctionHost>(Pair.Key.HostObject.ResolveObject()))
-						{
-							if (FRigVMGraphFunctionData* ReferencedData = ReferencedFunctionHost->GetRigVMGraphFunctionStore()->FindFunction(Pair.Key))
-							{
-								Pair.Value = ReferencedData->CompilationData.Hash;
-							}
-						}
-					}
-				}
-		
-				Store->UpdateFunctionCompilationData(InLibraryNode->GetFunctionIdentifier(), *OutFunctionCompilationData);
-			}
+			Dedupe::FRecordedFunctionCompile& Recorded = DedupeSession->RecordedCompiles.AddDefaulted_GetRef();
+			Recorded.Key = MoveTemp(DedupeKey);
+			Recorded.CompilationData = *OutFunctionCompilationData;
+			Recorded.FinalSlots = MoveTemp(FinalSlots);
 		}
 	}
 
@@ -2737,7 +4287,7 @@ bool URigVMCompiler::CompileCallable(FRigVMCompilerWorkData& WorkData, URigVM* O
 		const FRigVMOperand* ExistingOperandNoOffset = OperandMap.Find(OperandNoOffset);
 		if (!ExistingOperandNoOffset)
 		{
-			checkf(false, TEXT("Missing remapped operand for callable '%s'"), *InHeader.LibraryPointer.GetLibraryNodePath());
+			checkf(false, TEXT("Missing remapped operand for callable '%s'"), *InHeader.LibraryPointer.GetLibraryNodePathString());
 			return FRigVMOperand();
 		}
 
@@ -2756,7 +4306,7 @@ bool URigVMCompiler::CompileCallable(FRigVMCompilerWorkData& WorkData, URigVM* O
 			const FRigVMOperand* ExistingOperandJustOffset = OperandMap.Find(OperandJustOffset);
 			if (!ExistingOperandJustOffset)
 			{
-				checkf(false, TEXT("Missing remapped register offset for callable '%s'"), *InHeader.LibraryPointer.GetLibraryNodePath());
+				checkf(false, TEXT("Missing remapped register offset for callable '%s'"), *InHeader.LibraryPointer.GetLibraryNodePathString());
 				return FRigVMOperand();
 			}
 			NewOperand.RegisterOffset = ExistingOperandJustOffset->RegisterOffset;
@@ -2779,7 +4329,18 @@ bool URigVMCompiler::CompileCallable(FRigVMCompilerWorkData& WorkData, URigVM* O
 
     	const FRigVMPropertyDescription& InterfaceDescription = WorkData.PropertyDescriptions[ERigVMMemoryType::Work][Argument.InterfaceOperand.GetRegisterIndex()];
     	check(InterfaceDescription.CPPTypeObject != FRigVMForwardedMemoryHandle::StaticStruct());
-    	check(InterfaceDescription.CPPType == Argument.TypeString);
+
+    	// A user-defined type name embeds its asset path, so a rename or copy can leave a cached TypeString behind the interface
+    	// property rebuilt from the type object. The property is what the VM uses: reconcile to it for those types. Any other
+    	// mismatch (float against double, a different struct) is a compiler fault and stays visible.
+    	if (InterfaceDescription.CPPType != Argument.TypeString)
+    	{
+    		const bool bUserDefinedType = InterfaceDescription.CPPTypeObject != nullptr
+    			&& (InterfaceDescription.CPPTypeObject->IsA<UUserDefinedEnum>() || InterfaceDescription.CPPTypeObject->IsA<UUserDefinedStruct>());
+    		ensureMsgf(bUserDefinedType, TEXT("Forwarded argument '%s': cached type '%s' does not match its interface property type '%s'."),
+    			*Argument.Name.ToString(), *Argument.TypeString, *InterfaceDescription.CPPType);
+    		Argument.TypeString = InterfaceDescription.CPPType;
+    	}
 
     	static const FString ForwardedHandleSuffix = TEXT("_ForwardedHandle");
     	const FString ForwardedNewName = InterfaceDescription.Name.ToString() + ForwardedHandleSuffix;
@@ -2865,11 +4426,11 @@ bool URigVMCompiler::CompileCallable(FRigVMCompilerWorkData& WorkData, URigVM* O
 		{
 			if (!WorkData.RemapInstructionAt(
 				FunctionInstructions[OldInstructionIndex],
-				InHeader.LibraryPointer.GetLibraryNodePath(),
+				InHeader.LibraryPointer.GetLibraryNodePathString(),
 				InFunctionCompilationData,
 				ByteCode,
 				Instructions,
-				nullptr,
+				FRigVMCallstack(),
 				RemapInstructionIndex,
 				RemapOperandForByteCode,
 				RemapBranchInfoIndex,
@@ -3213,6 +4774,9 @@ bool URigVMCompiler::TraverseEntry(const FRigVMEntryExprAST* InExpr, FRigVMCompi
 			{
 				return false;
 			}
+
+			// Build trait list data as entries may support traits (events)
+			BuildTraitListLiteralForNode(UnitNode, InExpr, WorkData);
 		}
 		else
 		{
@@ -3222,7 +4786,9 @@ bool URigVMCompiler::TraverseEntry(const FRigVMEntryExprAST* InExpr, FRigVMCompi
 				if (ChildExpr->IsA(FRigVMExprAST::EType::Var))
 				{
 					const FRigVMVarExprAST* SourceVarExpr = GetSourceVarExpr(ChildExpr);
-					if(!SourceVarExpr->IsExecuteContext())
+					if(!SourceVarExpr->IsExecuteContext()
+						&& !SourceVarExpr->GetPin()->IsTraitPin()
+						&& !SourceVarExpr->GetPin()->IsProgrammaticPin())
 					{
 						Operands.Add(WorkData.ExprToOperand.FindChecked(SourceVarExpr));
 					}
@@ -3230,6 +4796,23 @@ bool URigVMCompiler::TraverseEntry(const FRigVMEntryExprAST* InExpr, FRigVMCompi
 				else
 				{
 					break;
+				}
+			}
+
+			// Setup the trait list for the context (Similar to TraverseCallExtern
+			const bool bSetupTraits = WorkData.Settings.ASTSettings.bSetupTraits;
+			const FRigVMCallstack EntryCallstack = InExpr->GetProxy().GetCallstack();
+			int32 TraitSetupIndex = INDEX_NONE;
+			if (bSetupTraits)
+			{
+				if (const FRigVMOperand* TraitListOperand = WorkData.TraitListLiterals.Find(UnitNode))
+				{
+					if (WorkData.Settings.SetupNodeInstructionIndex)
+					{
+						WorkData.VM->GetByteCode().SetSubject(WorkData.VM->GetByteCode().GetNumInstructions(), EntryCallstack.GetCallPath(), EntryCallstack.GetStack());
+					}
+					WorkData.VM->GetByteCode().AddSetupTraitsOp(*TraitListOperand);
+					TraitSetupIndex = WorkData.VM->GetByteCode().GetNumInstructions() - 1;
 				}
 			}
 
@@ -3248,8 +4831,11 @@ bool URigVMCompiler::TraverseEntry(const FRigVMEntryExprAST* InExpr, FRigVMCompi
 			}
 #endif
 			WorkData.VM->GetByteCode().AddExecuteOp(FunctionIndex, Operands, 0, 0);
-		
-			int32 EntryInstructionIndex = WorkData.VM->GetByteCode().GetNumInstructions() - 1;
+
+			int32 EntryInstructionIndex = TraitSetupIndex == INDEX_NONE
+				? WorkData.VM->GetByteCode().GetNumInstructions() - 1
+				: TraitSetupIndex;
+
 			FName Entryname = UnitNode->GetEventName();
 
 			if (WorkData.VM->GetByteCode().FindEntryIndex(Entryname) == INDEX_NONE)
@@ -3262,8 +4848,20 @@ bool URigVMCompiler::TraverseEntry(const FRigVMEntryExprAST* InExpr, FRigVMCompi
 
 			if (WorkData.Settings.SetupNodeInstructionIndex)
 			{
-				const FRigVMCallstack Callstack = InExpr->GetProxy().GetCallstack();
-				WorkData.VM->GetByteCode().SetSubject(EntryInstructionIndex, Callstack.GetCallPath(), Callstack.GetStack());
+				WorkData.VM->GetByteCode().SetSubject(EntryInstructionIndex, EntryCallstack.GetCallPath(), EntryCallstack.GetStack());
+			}
+
+			// Cleanup pass: empty-list SetupTraits after the event's Execute so subsequent instructions don't observe this event's traits.
+			if (bSetupTraits && WorkData.TraitListLiterals.Find(UnitNode) != nullptr)
+			{
+				if (const FRigVMOperand* EmptyTraitListOperand = WorkData.TraitListLiterals.Find(nullptr))
+				{
+					if (WorkData.Settings.SetupNodeInstructionIndex)
+					{
+						WorkData.VM->GetByteCode().SetSubject(WorkData.VM->GetByteCode().GetNumInstructions(), EntryCallstack.GetCallPath(), EntryCallstack.GetStack());
+					}
+					WorkData.VM->GetByteCode().AddSetupTraitsOp(*EmptyTraitListOperand);
+				}
 			}
 		}
 	}
@@ -3581,58 +5179,8 @@ bool URigVMCompiler::TraverseCallExtern(const FRigVMCallExternExprAST* InExpr, F
 
 		WorkData.SetupPropertyPathsForFoldedCopies(InExpr);
 
-		if(WorkData.Settings.ASTSettings.bSetupTraits)
-		{
-			const TArray<URigVMPin*> TraitPins = Node->GetTraitPins(); 
-			if(!TraitPins.IsEmpty())
-			{
-				// also take care of the empty trait list
-				if(!WorkData.TraitListLiterals.Contains(nullptr))
-				{
-					const FName Name = WorkData.GetUniquePropertyName(ERigVMMemoryType::Literal, TEXT("EmptyTraitList"));
-					const FRigVMOperand& ListOperand = WorkData.AddProperty(ERigVMMemoryType::Literal, Name, RigVMTypeUtils::ArrayTypeFromBaseType(RigVMTypeUtils::Int32Type), nullptr, TEXT("()"));
-					WorkData.TraitListLiterals.Add(nullptr, ListOperand);
-				}
-
-				if(!WorkData.TraitListLiterals.Contains(Node))
-				{
-					TArray<FString> DefaultValues;
-					for(const URigVMPin* TraitPin : TraitPins)
-					{
-						auto AddPinRegister = [this, &DefaultValues, &WorkData](const FRigVMVarExprAST* InPinExpr)
-						{
-							const FRigVMOperand TraitOperand = FindOrAddRegister(InPinExpr, WorkData);
-							check(TraitOperand.GetMemoryType() == ERigVMMemoryType::Work);
-							DefaultValues.Add(FString::FromInt(TraitOperand.GetRegisterIndex()));
-						};
-
-						if(const FRigVMVarExprAST* TraitPinExpr = InExpr->FindVarWithPinName(TraitPin->GetFName()))
-						{
-							// Add programmatic pin expressions first. This is done to allow memory handles to be built at runtime and passed to their
-							// respective 'owning' traits
-							const TArray<URigVMPin*> ProgrammaticPins = TraitPin->GetProgrammaticSubPins(); 
-							for(URigVMPin* ProgrammaticPin : ProgrammaticPins)
-							{
-								if(const FRigVMVarExprAST* ProgrammaticPinExpr = InExpr->FindVarWithPinName(*ProgrammaticPin->GetPinPath()))
-								{
-									AddPinRegister(ProgrammaticPinExpr);
-								}
-							}
-
-							AddPinRegister(TraitPinExpr);
-						}
-					}
-
-					if(!DefaultValues.IsEmpty())
-					{
-						const FName Name = WorkData.GetUniquePropertyName(ERigVMMemoryType::Literal, TEXT("TraitList"));
-						const FString DefaultValue = FString::Printf(TEXT("(%s)"), *FString::Join(DefaultValues, TEXT(",")));
-						const FRigVMOperand& ListOperand = WorkData.AddProperty(ERigVMMemoryType::Literal, Name, RigVMTypeUtils::ArrayTypeFromBaseType(RigVMTypeUtils::Int32Type), nullptr, DefaultValue);
-						WorkData.TraitListLiterals.Add(Node, ListOperand);
-					}
-				}
-			}
-		}
+		// Build trait list data as extern calls may support traits
+		BuildTraitListLiteralForNode(Node, InExpr, WorkData);
 	}
 	else
 	{
@@ -3651,7 +5199,19 @@ bool URigVMCompiler::TraverseCallExtern(const FRigVMCallExternExprAST* InExpr, F
 			Function = DispatchNode->GetResolvedFunction();
 		}
 
-		checkf(Function, TEXT("Could not find function for node %s in package %s"), *Node->GetPathName(), *GetPackage()->GetPathName());
+		// A moved/renamed user-defined type leaves a node's path-derived token stale so no permutation
+		// resolves; fail the compile gracefully instead of asserting (backstop to the on-load reconcile).
+		if (Function == nullptr)
+		{
+			// Name the signature that failed to resolve: it is the only way to tell a stale type token from a missing permutation.
+			const FString ResolvedName = DispatchNode != nullptr ? DispatchNode->ResolvedFunctionName
+				: (UnitNode != nullptr && UnitNode->GetScriptStruct() != nullptr
+					? UnitNode->GetScriptStruct()->GetName() + TEXT("::") + UnitNode->GetMethodName().ToString()
+					: FString(TEXT("<unit node without a loaded struct>")));
+			WorkData.ReportErrorf(TEXT("Could not find function for node %s in package %s (resolved function '%s'; a referenced user-defined type may be unresolved after a move/rename)."),
+				*Node->GetPathName(), *GetPackage()->GetPathName(), *ResolvedName);
+			return false;
+		}
 
 		FRigVMOperand CountOperand;
 		FRigVMOperand IndexOperand;
@@ -4143,6 +5703,224 @@ bool URigVMCompiler::TraverseCallExtern(const FRigVMCallExternExprAST* InExpr, F
 	return true;
 }
 
+/**
+ * Emits a CallExtern (Execute) op for a nativized callable function.
+ *
+ * When the registry contains a native FRigVMFunction registered against a
+ * callable's content hash, this method substitutes the normal InvokeCallable /
+ * inline bytecode path with a direct native function call. The emitted bytecode
+ * is identical to what TraverseCallExtern produces for a regular RigUnit.
+ *
+ * Operands are built by matching the nativized function's argument names to
+ * the inline expression's child pin names — the same mapping that
+ * TraverseCallableFunction uses for InvokeCallable operands.
+ *
+ * @param InExpr      The inline function expression from the AST.
+ * @param InFunction  The nativized FRigVMFunction (with valid FunctionPtr).
+ * @param WorkData    Compiler work data containing memory layout and bytecode.
+ * @return true on success; false if a child traversal or operand lookup fails.
+ */
+bool URigVMCompiler::TraverseNativizedCallableFunction(const FRigVMInlineFunctionExprAST* InExpr, const FRigVMFunction* InFunction, FRigVMCompilerWorkData& WorkData)
+{
+	check(InFunction && InFunction->IsValid());
+
+	const FRigVMCallstack Callstack = InExpr->GetProxy().GetCallstack();
+
+	if (WorkData.CompilerPhase == ERigVMCompilerPhase_SetupMemory)
+	{
+		// Traverse children to allocate registers for pins on the inline function.
+		if (!TraverseChildren(InExpr, WorkData))
+		{
+			return false;
+		}
+
+		// Allocate work memory for nativized function arguments that don't have
+		// matching pins on the inline function (e.g. the hidden Work member).
+		const TArray<FRigVMFunctionArgument>& Arguments = InFunction->GetArguments();
+		for (const FRigVMFunctionArgument& Argument : Arguments)
+		{
+			// Skip arguments that have a matching expression on the inline function.
+			if (InExpr->FindExprWithPinName(Argument.Name))
+			{
+				continue;
+			}
+			
+			// Also try sanitized name match.
+			bool bFoundSanitized = false;
+			for (int32 ChildIndex = 0; ChildIndex < InExpr->NumChildren(); ChildIndex++)
+			{
+				const FName PinName = InExpr->GetPinNameForChildIndex(ChildIndex);
+				if (FRigVMCodeConverter::SanitizeName(PinName.ToString()) == Argument.Name)
+				{
+					bFoundSanitized = true;
+					break;
+				}
+			}
+			if (bFoundSanitized)
+			{
+				continue;
+			}
+
+			// This argument has no pin on the inline function — allocate work memory for it.
+			// Find the property on the nativized struct to get the correct type info.
+			if (!InFunction->Struct)
+			{
+				continue;
+			}
+			const FProperty* ArgProperty = InFunction->Struct->FindPropertyByName(FName(Argument.Name));
+			if (!ArgProperty)
+			{
+				continue;
+			}
+
+			const uint32 CallPathHash = GetTypeHash(Callstack.GetCallPath());                                                                                                
+			FString RegisterName = FString::Printf(TEXT("Nativized_%s_%s_%u"),
+				*InFunction->GetName(), Argument.Name, CallPathHash);
+			FRigVMPropertyDescription::SanitizeName(RegisterName);
+
+			FString ExtendedType;
+			const FString CPPType = ArgProperty->GetCPPType(&ExtendedType) + ExtendedType;
+			const FString ArrayCPPType = RigVMTypeUtils::ArrayTypeFromBaseType(CPPType);
+			UObject* CPPTypeObject = nullptr;
+			if (const FStructProperty* StructProperty = CastField<FStructProperty>(ArgProperty))
+			{
+				CPPTypeObject = StructProperty->Struct;
+			}
+
+			const FRigVMOperand Operand = WorkData.FindOrAddProperty(ERigVMMemoryType::Work, *RegisterName, ArrayCPPType, CPPTypeObject, FString(), true);
+			WorkData.PinPathToOperand->FindOrAdd(RegisterName) = Operand;
+		}
+	}
+	else
+	{
+		// BuildInstructions phase: traverse children, build operands, emit CallExtern.
+		if (!TraverseChildren(InExpr, WorkData))
+		{
+			return false;
+		}
+
+		// Build operands by iterating function arguments and finding the
+		// matching child expression by name — same pattern as TraverseCallExtern.
+		const TArray<FRigVMFunctionArgument>& Arguments = InFunction->GetArguments();
+		TArray<FRigVMOperand> Operands;
+
+#if WITH_EDITOR
+		TArray<FRigVMOperand> InputOperands, OutputOperands;
+#endif
+
+		for (const FRigVMFunctionArgument& Argument : Arguments)
+		{
+			const FRigVMExprAST* ChildExpr = InExpr->FindExprWithPinName(Argument.Name);
+			if (!ChildExpr)
+			{
+				// Argument name may have been sanitized (e.g. "Backwards?" -> "Backwards").
+				// Fall back to matching by sanitized pin name.
+				for (int32 ChildIndex = 0; ChildIndex < InExpr->NumChildren(); ChildIndex++)
+				{
+					const FName PinName = InExpr->GetPinNameForChildIndex(ChildIndex);
+					if (FRigVMCodeConverter::SanitizeName(PinName.ToString()) == Argument.Name)
+					{
+						ChildExpr = InExpr->ChildAt(ChildIndex);
+						break;
+					}
+				}
+			}
+			if (!ChildExpr)
+			{
+				// Argument has no matching pin — look up the work register allocated
+				// during SetupMemory (e.g. for the hidden Work member).
+				const uint32 CallPathHash = GetTypeHash(Callstack.GetCallPath());
+				FString RegisterName = FString::Printf(TEXT("Nativized_%s_%s_%u"),
+					*InFunction->GetName(), Argument.Name, CallPathHash);
+				FRigVMPropertyDescription::SanitizeName(RegisterName);
+				const FRigVMOperand* AllocatedOperand = WorkData.PinPathToOperand->Find(*RegisterName);
+				if (AllocatedOperand)
+				{
+					Operands.Add(*AllocatedOperand);
+#if WITH_EDITOR
+					if (Argument.Direction == ERigVMFunctionArgumentDirection::Input)
+					{
+						InputOperands.Add(*AllocatedOperand);
+					}
+					if (Argument.Direction == ERigVMFunctionArgumentDirection::Output)
+					{
+						OutputOperands.Add(*AllocatedOperand);
+					}
+#endif
+					continue;
+				}
+
+				UE_LOGF(LogRigVM, Warning,
+					"TraverseNativizedCallableFunction: cannot find expression or allocated register for argument '%ls' on nativized function '%ls'. Falling back to inline path.",
+					Argument.Name, *InFunction->GetName());
+				return false;
+			}
+
+			const FRigVMVarExprAST* SourceVarExpr = nullptr;
+			if (ChildExpr->GetType() == FRigVMExprAST::EType::CachedValue)
+			{
+				SourceVarExpr = GetSourceVarExpr(ChildExpr->To<FRigVMCachedValueExprAST>()->GetVarExpr());
+			}
+			else if (ChildExpr->IsA(FRigVMExprAST::EType::Var))
+			{
+				SourceVarExpr = GetSourceVarExpr(ChildExpr->To<FRigVMVarExprAST>());
+			}
+			else
+			{
+				return false;
+			}
+
+			if (!WorkData.ExprToOperand.Contains(SourceVarExpr))
+			{
+				// Expression not mapped to an operand (e.g. execute context on
+				// inline functions). Fall back to the inline path.
+				UE_LOGF(LogRigVM, Warning,
+					"TraverseNativizedCallableFunction: argument '%ls' expression not in ExprToOperand for nativized function '%ls'. Falling back to inline path.",
+					Argument.Name, *InFunction->GetName());
+				return false;
+			}
+
+			Operands.Add(WorkData.ExprToOperand.FindChecked(SourceVarExpr));
+
+#if WITH_EDITOR
+			if (Argument.Direction == ERigVMFunctionArgumentDirection::Input)
+			{
+				InputOperands.Add(Operands.Last());
+			}
+			if (Argument.Direction == ERigVMFunctionArgumentDirection::Output)
+			{
+				OutputOperands.Add(Operands.Last());
+			}
+#endif
+		}
+
+		// Register the nativized function in the VM's function table and emit Execute.
+		const int32 FunctionIndex = WorkData.VM->AddRigVMFunction(InFunction->GetName());
+		check(FunctionIndex != INDEX_NONE);
+
+		const int32 CallExternByteIndex = WorkData.VM->GetByteCode().AddExecuteOp(
+			FunctionIndex, Operands, /*StartPredicateIndex=*/ INDEX_NONE, /*PredicateCount=*/ 0);
+		const int32 CallExternInstructionIndex = WorkData.VM->GetByteCode().GetNumInstructions() - 1;
+
+#if WITH_EDITOR
+		const FRigVMInstruction CallExternInstruction(
+			ERigVMOpCode::Execute, CallExternInstructionIndex, CallExternByteIndex);
+		WorkData.VM->GetByteCode().SetOperandsForInstruction(
+			CallExternInstruction,
+			FRigVMOperandArray(InputOperands.GetData(), InputOperands.Num()),
+			FRigVMOperandArray(OutputOperands.GetData(), OutputOperands.Num()));
+#endif
+
+		if (WorkData.Settings.SetupNodeInstructionIndex)
+		{
+			WorkData.VM->GetByteCode().SetSubject(
+				CallExternInstructionIndex, Callstack.GetCallPath(), Callstack.GetStack());
+		}
+	}
+
+	return true;
+}
+
 bool URigVMCompiler::TraverseInlineFunction(const FRigVMInlineFunctionExprAST* InExpr, FRigVMCompilerWorkData& WorkData)
 {
 	URigVMNode* Node = InExpr->GetNode();
@@ -4158,6 +5936,112 @@ bool URigVMCompiler::TraverseInlineFunction(const FRigVMInlineFunctionExprAST* I
 	if (!CompiledFunctions.Contains(FunctionHash))
 	{
 		return true;
+	}
+
+	// ---------------------------------------------------------------------------------
+	// Nativized callable substitution (two-pass design).
+	//
+	// Compilation uses two passes to ensure function compilation data always
+	// contains canonical bytecode (no nativized CallExtern substitutions):
+	//
+	// Pass 1 (bAllowNativization == false):
+	//   All functions are compiled canonically. For each callable whose hash
+	//   matches a registered nativized function, we collect it in
+	//   WorkData.NativizableCallables but do NOT substitute. This preserves
+	//   canonical hashes for all function compilation data.
+	//   Cost: one hash lookup per callable — negligible.
+	//
+	// Pass 2 (bAllowNativization == true):
+	//   Only runs if pass 1 found any nativizable callables. The top-level
+	//   bytecode is recompiled with substitution enabled. CallExtern ops
+	//   replace InvokeCallable for matched functions. Inner callables covered
+	//   by an outer nativized function are not individually substituted.
+	//
+	// Function compilation (CompileFunction) always runs with
+	// bAllowNativization == false because:
+	//   1. CompileFunction calls Compile() internally.
+	//   2. bPendingNativization (which sets bAllowNativization) is only set
+	//      between pass 1 and pass 2 of a top-level Compile.
+	//   3. The pass 2 trigger is guarded by !CurrentlyCompilingFunctionNode,
+	//      which is set during CompileFunction (via TGuardValue).
+	// This guarantees function compilation data never contains nativized
+	// substitutions, so function hashes are always canonical and stable.
+	// ---------------------------------------------------------------------------------
+	if(CVarRigVMEnableNativizedVMs->GetInt() > 0)
+	{
+		// Lazily register nativized callables on first compilation attempt.
+		// Scans all registered functions for NativizedCallableHash USTRUCT metadata.
+		// NOTE: This is process-global and never resets. Modules loaded after the first
+		// compilation will not have their nativized callables registered. This is acceptable
+		// because nativized modules are expected to be loaded at startup before any rig
+		// compilation occurs.
+		static bool bNativizedCallablesRegistered = false;
+		if (!bNativizedCallablesRegistered)
+		{
+			FRigVMRegistry::Get().RegisterNativizedCallables();
+			bNativizedCallablesRegistered = true;
+		}
+
+		const FCompiledFunctionData& CompiledFunction = CompiledFunctions.FindChecked(FunctionHash);
+		const uint32 CallableHash = FRigVMRegistry_NoLock::GetNativizedCallableKey(
+			CompiledFunction.Header.GetHash(), CompiledFunction.CompilationData->Hash);
+		if (const FRigVMFunction* NativizedFn = FRigVMRegistry::Get().FindFunctionByCallableHash(CallableHash))
+		{
+			if (WorkData.bAllowNativization)
+			{
+				// Pass 2. The SetupMemory and BuildInstructions phases MUST agree on
+				// whether this callsite is nativized: the nativized SetupMemory branch
+				// never calls AddPropertiesForFunction, so OperandMapPerFunction has no
+				// entry for this callsite. If BuildInstructions then fell back to inline
+				// lowering, its FindChecked(UniqueHashForReferenceNode) would crash.
+				//
+				// We therefore drive both phases from a single decision recorded in
+				// SetupMemory (WorkData.NativizedCallsites):
+				//   - SetupMemory: attempt substitution. On success, record the callsite.
+				//     On failure, fall through to inline (which re-runs AddPropertiesForFunction,
+				//     so the callsite stays fully on the inline path — consistent and safe).
+				//   - BuildInstructions: only attempt substitution if SetupMemory recorded
+				//     this callsite. If it was recorded but substitution now fails, that is a
+				//     hard error — falling back to inline here would crash on the missing
+				//     OperandMapPerFunction entry.
+				const uint32 NativizedCallsiteHash = GetTypeHash(FunctionReferenceNode->GetPathName());
+
+				if (WorkData.CompilerPhase == ERigVMCompilerPhase_SetupMemory)
+				{
+					if (TraverseNativizedCallableFunction(InExpr, NativizedFn, WorkData))
+					{
+						WorkData.NativizedCallsites.Add(NativizedCallsiteHash);
+						return true;
+					}
+					// Substitution not possible — leave the callsite off NativizedCallsites
+					// and fall through to the normal inline path in both phases.
+				}
+				else if (WorkData.NativizedCallsites.Contains(NativizedCallsiteHash))
+				{
+					// BuildInstructions for a callsite SetupMemory committed to nativizing.
+					if (TraverseNativizedCallableFunction(InExpr, NativizedFn, WorkData))
+					{
+						return true;
+					}
+
+					// SetupMemory nativized this callsite (so AddPropertiesForFunction was
+					// skipped) but BuildInstructions could not — there is no valid inline
+					// path to fall back to. Fail the compile rather than crash in FindChecked.
+					UE_LOGF(LogRigVMDeveloper, Error,
+						"Nativized callable substitution for function '%ls' succeeded during memory setup but failed during instruction build; cannot fall back to inlining. In package %ls.",
+						*FunctionReferenceNode->GetReferencedFunctionHeader().LibraryPointer.GetLibraryNodePathString(),
+						*GetPackage()->GetPathName());
+					return false;
+				}
+				// Not a nativized callsite (SetupMemory chose inline) — fall through to inline.
+			}
+			else
+			{
+				// Pass 1: record that this callable can be nativized, but don't
+				// substitute — we need canonical bytecode for stable hashes.
+				WorkData.NativizableCallables.Add(CallableHash, NativizedFn);
+			}
+		}
 	}
 
 	// if we are considering callables, and we've seen this function before, let's take a shortcut.
@@ -4177,7 +6061,7 @@ bool URigVMCompiler::TraverseInlineFunction(const FRigVMInlineFunctionExprAST* I
 		{
 			UE_LOGF(LogRigVMDeveloper, Error,
 				"Callable lowering could not be performed for function '%ls' and fallback to function-reference inlining is disabled (RigVM.Compiler.AllowCallableFallbackToInlining=0).",
-				*FunctionReferenceNode->GetReferencedFunctionHeader().LibraryPointer.GetLibraryNodePath());
+				*FunctionReferenceNode->GetReferencedFunctionHeader().LibraryPointer.GetLibraryNodePathString());
 			return false;
 		}
 	}
@@ -4187,7 +6071,7 @@ bool URigVMCompiler::TraverseInlineFunction(const FRigVMInlineFunctionExprAST* I
 	const uint32 UniqueHashForReferenceNode = GetTypeHash(FunctionReferenceNode->GetPathName());
 
 	// Bytecode to be inlined should never be aligned
-	checkf(!FunctionByteCode.bByteCodeIsAligned, TEXT("Trying to inline aligned function bytecode %s in package %s"), *FunctionReferenceNode->GetFunctionIdentifier().GetLibraryNodePath(), *GetPackage()->GetPathName());
+	checkf(!FunctionByteCode.bByteCodeIsAligned, TEXT("Trying to inline aligned function bytecode %s in package %s"), *FunctionReferenceNode->GetFunctionIdentifier().GetLibraryNodePathString(), *GetPackage()->GetPathName());
 
 	FRigVMByteCode& ByteCode = WorkData.VM->GetByteCode();
 	
@@ -4201,7 +6085,7 @@ bool URigVMCompiler::TraverseInlineFunction(const FRigVMInlineFunctionExprAST* I
 		if (!ensure(NewCallable != nullptr))
 		{
 			UE_LOGF(LogRigVMDeveloper, Error, "'%ls': Unexpected missing callable '%ls' when inlining function '%ls'.",
-				*GetPackage()->GetPathName(), *OldCallable->Name.ToString(), *Header.LibraryPointer.GetLibraryNodePath());
+				*GetPackage()->GetPathName(), *OldCallable->Name.ToString(), *Header.LibraryPointer.GetLibraryNodePathString());
 			return false;
 		}
 		FirstFunctionInstructionIndex = OldCallable->LastInstruction + 1;
@@ -4302,7 +6186,7 @@ bool URigVMCompiler::TraverseInlineFunction(const FRigVMInlineFunctionExprAST* I
 			{
 				break;
 			}
-			checkf(SourceVarExpr, TEXT("Hit nullptr SourceVarExpr, function %s in package %s"), *FunctionReferenceNode->GetFunctionIdentifier().GetLibraryNodePath(), *GetPackage()->GetPathName());
+			checkf(SourceVarExpr, TEXT("Hit nullptr SourceVarExpr, function %s in package %s"), *FunctionReferenceNode->GetFunctionIdentifier().GetLibraryNodePathString(), *GetPackage()->GetPathName());
 			
 			if(SourceVarExpr->IsExecuteContext())
 			{
@@ -4314,11 +6198,11 @@ bool URigVMCompiler::TraverseInlineFunction(const FRigVMInlineFunctionExprAST* I
 
 			if ( const FString* SegmentPath = InExpr->SegmentPathForChild.Find(Pin->GetPinIndex()))
 			{
-				checkf(!SegmentPath->IsEmpty(), TEXT("Hit empty segment path, function %s in package %s"), *FunctionReferenceNode->GetFunctionIdentifier().GetLibraryNodePath(), *GetPackage()->GetPathName());
+				checkf(!SegmentPath->IsEmpty(), TEXT("Hit empty segment path, function %s in package %s"), *FunctionReferenceNode->GetFunctionIdentifier().GetLibraryNodePathString(), *GetPackage()->GetPathName());
 				
 				const FString HeadCPPType = SourceVarExpr->GetPin()->GetCPPType();
 				const int32 RegisterOffsetIndex = WorkData.FindOrAddPropertyPath(InterfaceOperands.Last(), HeadCPPType, *SegmentPath);
-				checkf(RegisterOffsetIndex != INDEX_NONE, TEXT("Hit invalid register offset, function %s in package %s"), *FunctionReferenceNode->GetFunctionIdentifier().GetLibraryNodePath(), *GetPackage()->GetPathName());
+				checkf(RegisterOffsetIndex != INDEX_NONE, TEXT("Hit invalid register offset, function %s in package %s"), *FunctionReferenceNode->GetFunctionIdentifier().GetLibraryNodePathString(), *GetPackage()->GetPathName());
 				InterfaceOperands.Last().RegisterOffset = static_cast<uint16>(RegisterOffsetIndex);
 			}
 		}
@@ -4341,7 +6225,7 @@ bool URigVMCompiler::TraverseInlineFunction(const FRigVMInlineFunctionExprAST* I
 				else
 				{
 					FRigVMGraphFunctionIdentifier LibraryPointer = FunctionReferenceNode->GetFunctionIdentifier();
-					const FString& LibraryPackagePath = LibraryPointer.GetNodeSoftPath().GetLongPackageName();
+					const FString LibraryPackagePath = LibraryPointer.GetLibraryNodePackagePath();
 					ensureMsgf(!FunctionReferenceNode->RequiresVariableRemapping(),
 						TEXT("Could not find variable %s in function reference %s variable map, in package %s\n. Library package is %s\n"),
 						*InnerVariableName.ToString(),
@@ -4385,7 +6269,7 @@ bool URigVMCompiler::TraverseInlineFunction(const FRigVMInlineFunctionExprAST* I
 					// Operand is internal
 					// Replace with added Operand
 					const FRigVMCompilerWorkData::FFunctionRegisterData Data = {UniqueHashForReferenceNode, NewOperand.GetMemoryType(), NewOperand.GetRegisterIndex()};
-					checkf(WorkData.FunctionRegisterToOperand.Contains(Data), TEXT("hit a missing function operand, function %s in package %s"), *FunctionReferenceNode->GetFunctionIdentifier().GetLibraryNodePath(), *GetPackage()->GetPathName());
+					checkf(WorkData.FunctionRegisterToOperand.Contains(Data), TEXT("hit a missing function operand, function %s in package %s"), *FunctionReferenceNode->GetFunctionIdentifier().GetLibraryNodePathString(), *GetPackage()->GetPathName());
 					FRigVMOperand RemappedOperand = WorkData.FunctionRegisterToOperand.FindChecked(Data);
 					NewOperand.MemoryType = RemappedOperand.MemoryType;
 					NewOperand.RegisterIndex = RemappedOperand.RegisterIndex;
@@ -4455,11 +6339,11 @@ bool URigVMCompiler::TraverseInlineFunction(const FRigVMInlineFunctionExprAST* I
 		{
 			WorkData.RemapInstructionAt(
 				FunctionInstructions[FunctionInstructionIndex],
-				FunctionReferenceNode->GetFunctionIdentifier().GetLibraryNodePath(),
+				FunctionReferenceNode->GetFunctionIdentifier().GetLibraryNodePathString(),
 				FunctionCompilationData,
 				ByteCode,
 				Instructions,
-				FunctionReferenceNode,
+				FuncRefCallstack,
 				RemapInstructionIndex,
 				RemapOperand,
 				RemapBranchIndex,
@@ -4576,8 +6460,9 @@ bool URigVMCompiler::TraverseCallableFunction(const FRigVMInlineFunctionExprAST*
 			
 			const FName PinName = InExpr->GetPinNameForChildIndex(ChildIndex);
 			check(!PinName.IsNone());
+			const FName SanitizedName = FRigVMPropertyDescription::SanitizeName(PinName);
 
-			const int32 ArgumentIndex = Callable->GetArgumentIndex(PinName);
+			const int32 ArgumentIndex = Callable->GetArgumentIndex(SanitizedName);
 			if (!Callable->Arguments.IsValidIndex(ArgumentIndex))
 			{
 				// Mirror of the callable-conversion skip above: an auto-promoted input-
@@ -4684,11 +6569,11 @@ bool URigVMCompiler::TraverseNoOp(const FRigVMNoOpExprAST* InExpr, FRigVMCompile
 					FString RegisterNameString;
 					if (VariableNode->IsLocalVariable())
 					{
-						RegisterNameString = FString::Printf(TEXT("LocalVariableDefault::%s|%s|%lu::Const"), *VariableNode->GetGraph()->GetGraphName(), *VariableName.ToString(), (unsigned long)DefaultValueHash);
+						RegisterNameString = FString::Printf(TEXT("LocalVariableDefault::%s|%s|%u::Const"), *VariableNode->GetGraph()->GetGraphName(), *VariableName.ToString(), DefaultValueHash);
 					}
 					else
 					{
-						RegisterNameString = FString::Printf(TEXT("VariableDefault::%s|%lu::Const"), *VariableName.ToString(), (unsigned long)DefaultValueHash);
+						RegisterNameString = FString::Printf(TEXT("VariableDefault::%s|%u::Const"), *VariableName.ToString(), DefaultValueHash);
 					}
 					const FName RegisterName = FRigVMPropertyDescription::SanitizeName(*RegisterNameString, false);
 
@@ -4747,7 +6632,36 @@ bool URigVMCompiler::TraverseNoOp(const FRigVMNoOpExprAST* InExpr, FRigVMCompile
 			}
 		}
 	}
-	return TraverseChildren(InExpr, WorkData);
+
+	if (!TraverseChildren(InExpr, WorkData))
+	{
+		return false;
+	}
+
+	// The AST only keeps the function's own mutable Return node when it is meant to exit the function
+	// (see FRigVMParserAST::FoldNoOps), so no cvar check is needed here.
+	const URigVMFunctionReturnNode* ReturnNode = Cast<URigVMFunctionReturnNode>(InExpr->GetNode());
+	if (ReturnNode &&
+		ReturnNode->IsMutable() &&
+		CurrentlyCompilingFunctionNode &&
+		ReturnNode->GetTypedOuter<URigVMLibraryNode>() == CurrentlyCompilingFunctionNode &&
+		WorkData.CompilerPhase == ERigVMCompilerPhase_BuildInstructions)
+	{
+		// Unwind the loop slices entered on the way here, as the EndBlock ops of the loops are skipped.
+		for (const FRigVMCallExternExprAST* LoopExpr = FindEnclosingSlicedLoopExpr(InExpr);
+			LoopExpr != nullptr;
+			LoopExpr = FindEnclosingSlicedLoopExpr(LoopExpr))
+		{
+			WorkData.VM->GetByteCode().AddEndBlockOp();
+		}
+
+		FRigVMCompilerWorkData::FPendingLoopJump PendingJump;
+		PendingJump.ByteOffset = WorkData.VM->GetByteCode().AddJumpOp(ERigVMOpCode::JumpForward, INDEX_NONE);
+		PendingJump.InstructionIndex = WorkData.VM->GetByteCode().GetNumInstructions() - 1;
+		WorkData.PendingReturnJumps.Add(PendingJump);
+	}
+
+	return true;
 }
 
 bool URigVMCompiler::TraverseVar(const FRigVMVarExprAST* InExpr, FRigVMCompilerWorkData& WorkData)
@@ -4823,6 +6737,15 @@ bool URigVMCompiler::TraverseAssign(const FRigVMAssignExprAST* InExpr, FRigVMCom
 				if (Node->IsA<URigVMFunctionEntryNode>() && Pin->GetRootPin()->IsDefinedAsInputVariable())
 				{
 					// the expression on the link equals the pin on the entry node or is a sub-pin thereof
+					if (InExpr->GetSourcePin() == VarExpr->GetPin() || InExpr->GetSourcePin()->IsInOuter(VarExpr->GetPin()))
+					{
+						SourceExpr = VarExpr;
+						break;
+					}
+				}
+				if (Node->IsA<URigVMUnitNode>() && Node->IsEvent())
+				{
+					// Similar to functions above, events support var pins
 					if (InExpr->GetSourcePin() == VarExpr->GetPin() || InExpr->GetSourcePin()->IsInOuter(VarExpr->GetPin()))
 					{
 						SourceExpr = VarExpr;
@@ -5621,6 +7544,59 @@ int32 URigVMCompiler::GetElementSizeFromCPPType(const FString& InCPPType, UScrip
 	return 0;
 }
 
+void URigVMCompiler::BuildTraitListLiteralForNode(URigVMNode* InNode, const FRigVMNodeExprAST* InNodeExpr, FRigVMCompilerWorkData& WorkData)
+{
+	if(WorkData.Settings.ASTSettings.bSetupTraits)
+	{
+		const TArray<URigVMPin*> TraitPins = InNode->GetTraitPins();
+		if(!TraitPins.IsEmpty())
+		{
+			// also take care of the empty trait list
+			if(!WorkData.TraitListLiterals.Contains(nullptr))
+			{
+				const FName Name = WorkData.GetUniquePropertyName(ERigVMMemoryType::Literal, TEXT("EmptyTraitList"));
+				const FRigVMOperand& ListOperand = WorkData.AddProperty(ERigVMMemoryType::Literal, Name, RigVMTypeUtils::ArrayTypeFromBaseType(RigVMTypeUtils::Int32Type), nullptr, TEXT("()"));
+				WorkData.TraitListLiterals.Add(nullptr, ListOperand);
+			}
+			if(!WorkData.TraitListLiterals.Contains(InNode))
+			{
+				TArray<FString> DefaultValues;
+				for(const URigVMPin* TraitPin : TraitPins)
+				{
+					auto AddPinRegister = [this, &DefaultValues, &WorkData](const FRigVMVarExprAST* InPinExpr)
+					{
+						const FRigVMOperand TraitOperand = FindOrAddRegister(InPinExpr, WorkData);
+						check(TraitOperand.GetMemoryType() == ERigVMMemoryType::Work);
+						DefaultValues.Add(FString::FromInt(TraitOperand.GetRegisterIndex()));
+					};
+					if(const FRigVMVarExprAST* TraitPinExpr = InNodeExpr->FindVarWithPinName(TraitPin->GetFName()))
+					{
+						// Add programmatic pin expressions first. This is done to allow memory handles to be built at runtime and passed to their
+						// respective 'owning' traits
+						const TArray<URigVMPin*> ProgrammaticPins = TraitPin->GetProgrammaticSubPins(); 
+						for(URigVMPin* ProgrammaticPin : ProgrammaticPins)
+						{
+							if(const FRigVMVarExprAST* ProgrammaticPinExpr = InNodeExpr->FindVarWithPinName(*ProgrammaticPin->GetPinPath()))
+							{
+								AddPinRegister(ProgrammaticPinExpr);
+							}
+						}
+
+						AddPinRegister(TraitPinExpr);
+					}
+				}
+				if(!DefaultValues.IsEmpty())
+				{
+					const FName Name = WorkData.GetUniquePropertyName(ERigVMMemoryType::Literal, TEXT("TraitList"));
+					const FString DefaultValue = FString::Printf(TEXT("(%s)"), *FString::Join(DefaultValues, TEXT(",")));
+					const FRigVMOperand& ListOperand = WorkData.AddProperty(ERigVMMemoryType::Literal, Name, RigVMTypeUtils::ArrayTypeFromBaseType(RigVMTypeUtils::Int32Type), nullptr, DefaultValue);
+					WorkData.TraitListLiterals.Add(InNode, ListOperand);
+				}
+			}
+		}
+	}
+}
+
 FRigVMOperand URigVMCompiler::FindOrAddRegister(const FRigVMVarExprAST* InVarExpr, FRigVMCompilerWorkData& WorkData)
 {
 	InVarExpr = GetSourceVarExpr(InVarExpr);
@@ -5832,7 +7808,19 @@ FRigVMOperand URigVMCompiler::FindOrAddRegister(const FRigVMVarExprAST* InVarExp
 		const bool bIsInteractiveLiteral = bIsLiteral
 			&& !WorkData.Settings.ASTSettings.InteractiveNodes.IsEmpty()
 			&& WorkData.Settings.ASTSettings.InteractiveNodes.Contains(FObjectKey(Pin->GetNode()));
-		const bool bMakeUniqueProperty = (MemoryType == ERigVMMemoryType::Work) || bIsInteractiveLiteral;
+		// An Enum node's output literal must never be shared with other int32 literals.
+		// Its value is user-selected per node, so value-based folding with another node's
+		// int32 default (e.g. an At.Index=0 or a ForLoopCount.Count=0 elsewhere in the rig)
+		// would alias the enum's register onto unrelated reads and make those reads track
+		// the enum's selected value. Only the Output pin (EnumIndex) is at risk. The
+		// Visible input pin (EnumValue) has the enum type, not int32, so it hashes into
+		// a different bucket and can't collide.
+		const bool bIsEnumNodeLiteralOutput = bIsLiteral
+			&& Pin->GetDirection() == ERigVMPinDirection::Output
+			&& Pin->GetNode()->IsA<URigVMEnumNode>();
+		const bool bMakeUniqueProperty = (MemoryType == ERigVMMemoryType::Work)
+			|| bIsInteractiveLiteral
+			|| bIsEnumNodeLiteralOutput;
 		Operand = WorkData.FindOrAddProperty(MemoryType, RegisterName, CPPType, Pin->GetCPPTypeObject(), JoinedDefaultValue, bMakeUniqueProperty);
 
 		// Record the index so FindOrAddProperty's sharing scan skips it for non-interactive

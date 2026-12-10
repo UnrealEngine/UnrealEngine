@@ -1,8 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Math/MathFwd.h"
 #include "UAFAssetInstance.h"
 #include "UAFAssetInstanceComponent.h"
 #include "UAFModuleInstanceComponent.generated.h"
@@ -43,6 +45,13 @@ struct FUAFModuleInstanceComponent : public FUAFAssetInstanceComponent
 
 	// Called at end of system execution each frame
 	virtual void OnEndExecution(float InDeltaTime) {}
+
+protected:
+	// Set the world transform of the mesh the system animates. Applies before the graph runs this event if called from OnBeginExecution.
+	UE_API void PushMeshTransform(const FTransform& InMeshTransform);
+
+	// Set the world transform of the system's host. Applies before the graph runs this event if called from OnBeginExecution.
+	UE_API void PushHostTransform(const FTransform& InHostTransform);
 
 private:
 	friend struct FAnimNextModuleInstance;

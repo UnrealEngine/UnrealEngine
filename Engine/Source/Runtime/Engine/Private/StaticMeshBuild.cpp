@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 	StaticMeshBuild.cpp: Static mesh building.
@@ -400,17 +401,17 @@ void UStaticMesh::BatchBuild(const TArray<UStaticMesh*>& InStaticMeshes, bool bI
 
 #if WITH_EDITOR
 
-extern const FString& GetStaticMeshDerivedDataVersion();
 void UStaticMesh::BeginBuildInternal(FStaticMeshBuildContext* Context)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(UStaticMesh::PreBuildInternal);
 	check(AsyncTask == nullptr);
 
-	// Make sure every static FString's are built and cached on the main thread
-	// before trying to access it from multiple threads
-	GetStaticMeshDerivedDataVersion();
-
 	PreMeshBuild.Broadcast(this);
+
+	// Regenerating UVs for lightmaps, use the latest version. The lightmap UV version feeds the
+	// derived data key, so set it here on the game thread before the build starts rather than on
+	// the build worker: no key input may change once CacheDerivedData has begun.
+	SetLightmapUVVersion((int32)ELightmapUVVersion::Latest);
 
 	if (!HasCachedNaniteAssemblyReferences())
 	{
@@ -491,9 +492,6 @@ bool UStaticMesh::ExecuteBuildInternal(const FBuildParameters& BuildParameters)
 
 	// Remember the derived data key of our current render data if any.
 	FString ExistingDerivedDataKey = GetRenderData() ? GetRenderData()->DerivedDataKey : TEXT("");
-
-	// Regenerating UVs for lightmaps, use the latest version
-	SetLightmapUVVersion((int32)ELightmapUVVersion::Latest);
 
 	// Free existing render data and recache.
 	CacheDerivedData();
@@ -643,8 +641,18 @@ bool UStaticMesh::ExecuteBuildInternal(const FBuildParameters& BuildParameters)
 			}
 		}
 
-		// Force the static mesh to re-export next time lighting is built
-		SetLightingGuid();
+		ensureMsgf(ComputeDeterministicLightingGuid(),
+			TEXT("ComputeDeterministicLightingGuid failed for %s immediately after render data build (missing RenderData or empty DerivedDataKey); LightingGuid may be stale/non-deterministic."),
+			*GetPathName());
+	}
+	else
+	{
+		// Render data was a cache hit (no geometry rebuild), but a change that feeds the lighting guid yet not the
+		// derived data key - LightMapResolution, LightMapCoordinateIndex, or a section's Cast Shadow flag - may
+		// still have occurred. Recompute here, on the build path where the render data is already in hand, so that
+		// callers (PostEditChangeProperty, PostDuplicate) do not have to recompute it themselves and force a
+		// blocking wait on the async build to keep the guid current (which hangs the editor during interactive edits).
+		ComputeDeterministicLightingGuid();
 	}
 
 	return bHasRenderDataChanged;

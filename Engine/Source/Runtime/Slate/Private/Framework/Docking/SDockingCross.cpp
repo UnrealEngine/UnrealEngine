@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Framework/Docking/SDockingCross.h"
 #include "Rendering/DrawElements.h"
@@ -150,13 +151,13 @@ FVector2D SDockingCross::ComputeDesiredSize( float ) const
 	return FVector2D( 16, 16 );
 }
 
-static FDockingDragOperation::FDockTarget GetDropTarget( const TSharedPtr<SDockingNode>& OwnerNode, const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent )
+bool SDockingCross::ComputeDropZone( const FGeometry& InGeometry, const FDragDropEvent& DragDropEvent, SDockingNode::RelativeDirection& OutDirection )
 {
 	using namespace DockingConstants;
 
-	const FVector2D LocalMousePos = MyGeometry.AbsoluteToLocal(DragDropEvent.GetScreenSpacePosition());
+	const FVector2D LocalMousePos = InGeometry.AbsoluteToLocal(DragDropEvent.GetScreenSpacePosition());
 	// Noramlize per axis; the section boundaries become orthogonal lines. Slopes are 1 and -1!
-	const FVector2D NormalizedMousePos = FVector2D(LocalMousePos.X / MyGeometry.Size.X, LocalMousePos.Y/MyGeometry.Size.Y);
+	const FVector2D NormalizedMousePos = FVector2D(LocalMousePos.X / InGeometry.Size.X, LocalMousePos.Y/InGeometry.Size.Y);
 	const float MouseSlope = NormalizedMousePos.Y / NormalizedMousePos.X;
 
 	const float DistanceAlongSlopeOne = FVector2D::DotProduct(NormalizedMousePos, FVector2D::UnitVector);
@@ -176,53 +177,47 @@ static FDockingDragOperation::FDockTarget GetDropTarget( const TSharedPtr<SDocki
 	//       |        \.
 	//       v         \ slope = 1			
 
-	const FVector2D DeadZoneCenter = FVector2D(0.5f, 0.5f);
-	const float DeadZoneRadius = 0.75f;
-	const bool bInDeadZone = (NormalizedMousePos - DeadZoneCenter).SizeSquared() < (DeadZoneRadius*DeadZoneRadius);
-	
 	struct 
 	{ 
-		bool operator()( const FVector2D& InLocalMousePos, const FGeometry& InGeometry ) const
+		bool operator()( const FVector2D& InLocalMousePos, const FGeometry& InZoneGeometry ) const
 		{
 			// Dock Zones can be as large as they want, but should never get smaller than 5 slate units.
-			const float DockZoneSizeX = FMath::Clamp( InGeometry.GetLocalSize().X * ZoneFraction, MinZoneSize, MaxZoneSize );
-			const float DockZoneSizeY = FMath::Clamp( InGeometry.GetLocalSize().Y * ZoneFraction, MinZoneSize, MaxZoneSize );
+			const float DockZoneSizeX = FMath::Clamp( InZoneGeometry.GetLocalSize().X * ZoneFraction, MinZoneSize, MaxZoneSize );
+			const float DockZoneSizeY = FMath::Clamp( InZoneGeometry.GetLocalSize().Y * ZoneFraction, MinZoneSize, MaxZoneSize );
 
 			return
 				InLocalMousePos.X < DockZoneSizeX ||
-				InLocalMousePos.X > (InGeometry.Size.X - DockZoneSizeX) ||
+				InLocalMousePos.X > (InZoneGeometry.Size.X - DockZoneSizeX) ||
 				InLocalMousePos.Y < DockZoneSizeY ||
-				InLocalMousePos.Y > (InGeometry.Size.Y - DockZoneSizeY);
+				InLocalMousePos.Y > (InZoneGeometry.Size.Y - DockZoneSizeY);
 		} 
 	} IsInDockZone;
 
-	const bool bIsInDockZone = IsInDockZone(LocalMousePos, MyGeometry);
-	if ( !bIsInDockZone )
+	if ( !IsInDockZone(LocalMousePos, InGeometry) )
 	{
-		return FDockingDragOperation::FDockTarget();
+		return false;
 	}
 	else if (MouseSlope > 1.0f)
 	{
-		if (DistanceAlongSlopeOne > 1.0f)
-		{
-			return FDockingDragOperation::FDockTarget( OwnerNode, SDockingNode::Below );
-		}
-		else
-		{
-			return FDockingDragOperation::FDockTarget( OwnerNode, SDockingNode::LeftOf ); 
-		}
+		OutDirection = (DistanceAlongSlopeOne > 1.0f) ? SDockingNode::Below : SDockingNode::LeftOf;
 	}
 	else
 	{
-		if (DistanceAlongSlopeOne > 1.0f)
-		{
-			return FDockingDragOperation::FDockTarget( OwnerNode, SDockingNode::RightOf ); 
-		}
-		else
-		{
-			return FDockingDragOperation::FDockTarget( OwnerNode, SDockingNode::Above ); 
-		}
+		OutDirection = (DistanceAlongSlopeOne > 1.0f) ? SDockingNode::RightOf : SDockingNode::Above;
 	}
+
+	return true;
+}
+
+static FDockingDragOperation::FDockTarget GetDropTarget( const TSharedPtr<SDockingNode>& OwnerNode, const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent )
+{
+	SDockingNode::RelativeDirection DockDirection = SDockingNode::Center;
+	if ( SDockingCross::ComputeDropZone(MyGeometry, DragDropEvent, DockDirection) )
+	{
+		return FDockingDragOperation::FDockTarget( OwnerNode, DockDirection );
+	}
+
+	return FDockingDragOperation::FDockTarget();
 }
 
 void SDockingCross::OnDragLeave( const FDragDropEvent& DragDropEvent )

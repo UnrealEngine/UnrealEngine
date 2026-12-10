@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "PCGTextureDataInterface.h"
 
@@ -227,6 +228,7 @@ void UPCGTextureDataProvider::Reset()
 	TextureInfos.Empty();
 	bInitializeFromDataCollection = false;
 	bSingleData = false;
+	bHasInputData = true;
 }
 
 bool UPCGTextureDataProvider::PrepareForExecute_GameThread(UPCGDataBinding* InBinding)
@@ -275,6 +277,12 @@ void UPCGTextureDataProvider::BuildInfosFromDataCollection(UPCGDataBinding* InBi
 	const TArray<FPCGTaggedData> InputTaggedData = InBinding->GetInputDataCollection().GetInputsByPin(GetDownstreamInputPinLabelAliases()[0]);
 	const int32 SRVCapacity = bSingleData ? 1 : PCGTextureDataInterfaceConstants::MAX_NUM_SRV_BINDINGS;
 	bool bWarnedOverflow = false;
+
+	if (InputTaggedData.IsEmpty())
+	{
+		bHasInputData = false;
+		UE_LOGF(LogPCG, Verbose, "UPCGTextureDataProvider::BuildInfosFromDataCollection: No texture data found on pin '%ls' - upstream node may not have produced output.", *GetDownstreamInputPinLabelAliases()[0].ToString());
+	}
 
 	for (int I = 0; I < InputTaggedData.Num(); ++I)
 	{
@@ -497,7 +505,7 @@ void FPCGTextureDataProviderProxy::CreateTextures(FRDGBuilder& GraphBuilder)
 			Texture = GraphBuilder.CreateTexture(
 				FRDGTextureDesc::Create2D(
 					BindingInfos[BindingIndex].Size,
-					BindingInfos[BindingIndex].Format,
+					PCGComputeHelpers::GetUAVCompatibleOutputFormat(BindingInfos[BindingIndex].Format),
 					FClearValueBinding::Black,
 					ETextureCreateFlags::ShaderResource | ETextureCreateFlags::UAV),
 				TEXT("PCGTextureDI_UAV"));

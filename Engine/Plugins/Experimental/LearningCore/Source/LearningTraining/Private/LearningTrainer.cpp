@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "LearningTrainer.h"
 
@@ -259,6 +260,63 @@ namespace UE::Learning::Trainer
 			break;
 		}
 
+		case Observation::EType::OrInclusiveCrossAttention:
+		{
+			const Observation::FSchemaOrInclusiveCrossAttentionParameters Parameters = ObservationSchema.GetOrInclusiveCrossAttention(ObservationSchemaElement);
+
+			Object->SetStringField(TEXT("Type"), TEXT("OrInclusiveCrossAttention"));
+			Object->SetNumberField(TEXT("AttentionEncodingSize"), Parameters.AttentionEncodingSize);
+			Object->SetNumberField(TEXT("AttentionHeadNum"), Parameters.AttentionHeadNum);
+			Object->SetNumberField(TEXT("ValueEncodingSize"), Parameters.ValueEncodingSize);
+
+			TSharedPtr<FJsonObject> SubObject = MakeShared<FJsonObject>();
+			for (int32 SubElementIdx = 0; SubElementIdx < Parameters.Elements.Num(); SubElementIdx++)
+			{
+				TSharedPtr<FJsonObject> SubElement = ConvertObservationSchemaToJSON(ObservationSchema, Parameters.Elements[SubElementIdx]);
+				SubElement->SetNumberField(TEXT("Index"), SubElementIdx);
+				SubObject->SetObjectField(Parameters.ElementNames[SubElementIdx].ToString(), SubElement);
+			}
+
+			Object->SetObjectField(TEXT("Elements"), SubObject);
+			Object->SetObjectField(TEXT("QueryElement"), ConvertObservationSchemaToJSON(ObservationSchema, Parameters.QueryElement));
+			break;
+		}
+
+		case Observation::EType::SetCrossAttention:
+		{
+			const Observation::FSchemaSetCrossAttentionParameters Parameters = ObservationSchema.GetSetCrossAttention(ObservationSchemaElement);
+
+			Object->SetStringField(TEXT("Type"), TEXT("SetCrossAttention"));
+			Object->SetNumberField(TEXT("MaxNum"), Parameters.MaxNum);
+			Object->SetNumberField(TEXT("AttentionEncodingSize"), Parameters.AttentionEncodingSize);
+			Object->SetNumberField(TEXT("AttentionHeadNum"), Parameters.AttentionHeadNum);
+			Object->SetNumberField(TEXT("ValueEncodingSize"), Parameters.ValueEncodingSize);
+			Object->SetObjectField(TEXT("Element"), ConvertObservationSchemaToJSON(ObservationSchema, Parameters.Element));
+			Object->SetObjectField(TEXT("QueryElement"), ConvertObservationSchemaToJSON(ObservationSchema, Parameters.QueryElement));
+			break;
+		}
+
+		case Observation::EType::SetPool:
+		{
+			const Observation::FSchemaSetPoolParameters Parameters = ObservationSchema.GetSetPool(ObservationSchemaElement);
+
+			Object->SetStringField(TEXT("Type"), TEXT("SetPool"));
+			Object->SetNumberField(TEXT("MaxNum"), Parameters.MaxNum);
+
+			switch (Parameters.PoolingMethod)
+			{
+			case Observation::ESetPoolingMethod::Max: Object->SetStringField(TEXT("PoolingMethod"), TEXT("Max")); break;
+			case Observation::ESetPoolingMethod::Mean: Object->SetStringField(TEXT("PoolingMethod"), TEXT("Mean")); break;
+			case Observation::ESetPoolingMethod::Sum: Object->SetStringField(TEXT("PoolingMethod"), TEXT("Sum")); break;
+			case Observation::ESetPoolingMethod::Min: Object->SetStringField(TEXT("PoolingMethod"), TEXT("Min")); break;
+			case Observation::ESetPoolingMethod::LogSumExp: Object->SetStringField(TEXT("PoolingMethod"), TEXT("LogSumExp")); break;
+			default: checkNoEntry(); break;
+			}
+
+			Object->SetObjectField(TEXT("Element"), ConvertObservationSchemaToJSON(ObservationSchema, Parameters.Element));
+			break;
+		}
+
 		case Observation::EType::Encoding:
 		{
 			const Observation::FSchemaEncodingParameters Parameters = ObservationSchema.GetEncoding(ObservationSchemaElement);
@@ -508,8 +566,7 @@ namespace UE::Learning::Trainer
 
 	bool IsObservationSchemaSubsetCompatible(const TSharedRef<FJsonObject> Object, const Observation::FSchema& ObservationSchema, const Observation::FSchemaElement& ObservationSchemaElement)
 	{
-		if (Object->GetNumberField(TEXT("VectorSize")) < ObservationSchema.GetObservationVectorSize(ObservationSchemaElement) ||
-			Object->GetNumberField(TEXT("EncodedSize")) < ObservationSchema.GetEncodedVectorSize(ObservationSchemaElement))
+		if (Object->GetNumberField(TEXT("VectorSize")) < ObservationSchema.GetObservationVectorSize(ObservationSchemaElement))
 		{
 			return false;
 		}
@@ -716,8 +773,73 @@ namespace UE::Learning::Trainer
 		case Observation::EType::Set:
 		{
 			const Observation::FSchemaSetParameters Parameters = ObservationSchema.GetSet(ObservationSchemaElement);
+			const FString RecordedType = Object->GetStringField(TEXT("Type"));
 
-			if (Object->GetStringField(TEXT("Type")) != TEXT("Set") ||
+			// Set and SetPool share identical observation vector layouts
+			if ((RecordedType != TEXT("Set") && RecordedType != TEXT("SetPool")) ||
+				Object->GetNumberField(TEXT("MaxNum")) != Parameters.MaxNum)
+			{
+				return false;
+			}
+
+			return IsObservationSchemaSubsetCompatible(Object->GetObjectField(TEXT("Element")).ToSharedRef(), ObservationSchema, Parameters.Element);
+		}
+
+		case Observation::EType::OrInclusiveCrossAttention:
+		{
+			const Observation::FSchemaOrInclusiveCrossAttentionParameters Parameters = ObservationSchema.GetOrInclusiveCrossAttention(ObservationSchemaElement);
+
+			if (Object->GetStringField(TEXT("Type")) != TEXT("OrInclusiveCrossAttention"))
+			{
+				return false;
+			}
+
+			TSharedPtr<FJsonObject> SubObject = Object->GetObjectField(TEXT("Elements"));
+			for (int32 SubElementIdx = 0; SubElementIdx < Parameters.Elements.Num(); SubElementIdx++)
+			{
+				TSharedPtr<FJsonObject> SubElement = SubObject->GetObjectField(Parameters.ElementNames[SubElementIdx].ToString());
+				if (SubElement.IsValid())
+				{
+					bool bResult = IsObservationSchemaSubsetCompatible(SubElement.ToSharedRef(), ObservationSchema, Parameters.Elements[SubElementIdx]);
+					if (!bResult)
+					{
+						return false;
+					}
+				}
+				else
+				{
+					return false;
+				}
+			}
+
+			return IsObservationSchemaSubsetCompatible(Object->GetObjectField(TEXT("QueryElement")).ToSharedRef(), ObservationSchema, Parameters.QueryElement);
+		}
+
+		case Observation::EType::SetCrossAttention:
+		{
+			const Observation::FSchemaSetCrossAttentionParameters Parameters = ObservationSchema.GetSetCrossAttention(ObservationSchemaElement);
+
+			if (Object->GetStringField(TEXT("Type")) != TEXT("SetCrossAttention") ||
+				Object->GetNumberField(TEXT("MaxNum")) != Parameters.MaxNum)
+			{
+				return false;
+			}
+
+			if (!IsObservationSchemaSubsetCompatible(Object->GetObjectField(TEXT("Element")).ToSharedRef(), ObservationSchema, Parameters.Element))
+			{
+				return false;
+			}
+
+			return IsObservationSchemaSubsetCompatible(Object->GetObjectField(TEXT("QueryElement")).ToSharedRef(), ObservationSchema, Parameters.QueryElement);
+		}
+
+		case Observation::EType::SetPool:
+		{
+			const Observation::FSchemaSetPoolParameters Parameters = ObservationSchema.GetSetPool(ObservationSchemaElement);
+			const FString RecordedType = Object->GetStringField(TEXT("Type"));
+
+			// Set and SetPool share identical observation vector layouts
+			if ((RecordedType != TEXT("Set") && RecordedType != TEXT("SetPool")) ||
 				Object->GetNumberField(TEXT("MaxNum")) != Parameters.MaxNum)
 			{
 				return false;
@@ -1041,14 +1163,102 @@ namespace UE::Learning::Trainer
 
 			return;
 		}
-		else if (Object->GetStringField(TEXT("Type")) == TEXT("Set"))
+		else if (Object->GetStringField(TEXT("Type")) == TEXT("Set") || Object->GetStringField(TEXT("Type")) == TEXT("SetPool"))
 		{
-			const Observation::FSchemaSetParameters Parameters = ObservationSchema.GetSet(ObservationSchemaElement);
+			// Set and SetPool share identical observation vector layouts
+			int32 MaxNum;
+			Observation::FSchemaElement ChildElement;
+
+			if (ObservationSchema.GetType(ObservationSchemaElement) == Observation::EType::Set)
+			{
+				const Observation::FSchemaSetParameters Parameters = ObservationSchema.GetSet(ObservationSchemaElement);
+				MaxNum = Parameters.MaxNum;
+				ChildElement = Parameters.Element;
+			}
+			else
+			{
+				const Observation::FSchemaSetPoolParameters Parameters = ObservationSchema.GetSetPool(ObservationSchemaElement);
+				MaxNum = Parameters.MaxNum;
+				ChildElement = Parameters.Element;
+			}
+
+			for (int i = 0; i < MaxNum; i++)
+			{
+				ComputeObservationSchemaSubsetIndices(NextIndex, Indices, Object->GetObjectField(TEXT("Element")).ToSharedRef(), ObservationSchema, ChildElement);
+			}
+
+			for (int i = 0; i < MaxNum; i++)
+			{
+				Indices.Add(NextIndex);
+				NextIndex++;
+			}
+
+			return;
+		}
+		else if (Object->GetStringField(TEXT("Type")) == TEXT("OrInclusiveCrossAttention"))
+		{
+			const Observation::FSchemaOrInclusiveCrossAttentionParameters Parameters = ObservationSchema.GetOrInclusiveCrossAttention(ObservationSchemaElement);
+
+			TSharedPtr<FJsonObject> SubObject = Object->GetObjectField(TEXT("Elements"));
+			TArray<FJsonObject::FStringType> ElementNames;
+			SubObject->Values.GetKeys(ElementNames);
+
+			TArray<bool> SourceElementMatched;
+			SourceElementMatched.SetNumZeroed(ElementNames.Num());
+
+			for (int32 SourceIdx = 0; SourceIdx < ElementNames.Num(); SourceIdx++)
+			{
+				TSharedPtr<FJsonObject> SubElement = SubObject->GetObjectField(ElementNames[SourceIdx]);
+
+				bool bFound = false;
+				for (int32 ElementIdx = 0; ElementIdx < Parameters.ElementNames.Num(); ElementIdx++)
+				{
+					if (ElementNames[SourceIdx] == Parameters.ElementNames[ElementIdx])
+					{
+						bFound = true;
+						ComputeObservationSchemaSubsetIndices(NextIndex, Indices, SubElement.ToSharedRef(), ObservationSchema, Parameters.Elements[ElementIdx]);
+						break;
+					}
+				}
+
+				SourceElementMatched[SourceIdx] = bFound;
+
+				if (!bFound)
+				{
+					int32 VectorSize = SubElement->GetNumberField(TEXT("VectorSize"));
+					NextIndex += VectorSize;
+				}
+			}
+
+			for (int32 SourceIdx = 0; SourceIdx < ElementNames.Num(); SourceIdx++)
+			{
+				if (SourceElementMatched[SourceIdx])
+				{
+					Indices.Add(NextIndex);
+				}
+				NextIndex++;
+			}
+
+			ComputeObservationSchemaSubsetIndices(NextIndex, Indices, Object->GetObjectField(TEXT("QueryElement")).ToSharedRef(), ObservationSchema, Parameters.QueryElement);
+
+			return;
+		}
+		else if (Object->GetStringField(TEXT("Type")) == TEXT("SetCrossAttention"))
+		{
+			const Observation::FSchemaSetCrossAttentionParameters Parameters = ObservationSchema.GetSetCrossAttention(ObservationSchemaElement);
 
 			for (int i = 0; i < Parameters.MaxNum; i++)
 			{
 				ComputeObservationSchemaSubsetIndices(NextIndex, Indices, Object->GetObjectField(TEXT("Element")).ToSharedRef(), ObservationSchema, Parameters.Element);
 			}
+
+			for (int i = 0; i < Parameters.MaxNum; i++)
+			{
+				Indices.Add(NextIndex);
+				NextIndex++;
+			}
+
+			ComputeObservationSchemaSubsetIndices(NextIndex, Indices, Object->GetObjectField(TEXT("QueryElement")).ToSharedRef(), ObservationSchema, Parameters.QueryElement);
 
 			return;
 		}

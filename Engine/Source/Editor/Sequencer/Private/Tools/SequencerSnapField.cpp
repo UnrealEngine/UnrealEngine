@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Tools/SequencerSnapField.h"
 #include "Containers/PagedArray.h"
@@ -156,19 +157,23 @@ void FSequencerSnapField::Initialize(const FSequencer& InSequencer, UE::Sequence
 		Visitor.Snaps.Emplace(FSnapPoint{ FSnapPoint::InOutRange, UE::MovieScene::DiscreteExclusiveUpper(SelectionRange) - 1});
 	}
 
-	if (InSequencer.GetSequencerSettings()->GetShowMarkedFrames())
+	if (InSequencer.GetSequencerSettings()->GetMarkedFrameDisplayMode() != EMarkedFrameDisplayMode::Hidden)
 	{
-		// Add in the marked frames
-		for (const FMovieSceneMarkedFrame& MarkedFrame : InSequencer.GetFocusedMovieSceneSequence()->GetMovieScene()->GetMarkedFrames())
+		const auto AddMarkSnaps = [&Visitor](const TArray<FMovieSceneMarkedFrame>& InMarkedFrames)
 		{
-			Visitor.Snaps.Emplace( FSnapPoint{ FSnapPoint::Mark, MarkedFrame.FrameNumber } );
-		}
+			for (const FMovieSceneMarkedFrame& MarkedFrame : InMarkedFrames)
+			{
+				Visitor.Snaps.Emplace(FSnapPoint{ FSnapPoint::Mark, MarkedFrame.GetStartFrame() });
+				if (MarkedFrame.IsRange())
+				{
+					Visitor.Snaps.Emplace(FSnapPoint{ FSnapPoint::Mark, MarkedFrame.GetEndFrame() });
+				}
+			}
+		};
 
-		// Add in the global marked frames
-		for (const FMovieSceneMarkedFrame& MarkedFrame : InSequencer.GetGlobalMarkedFrames())
-		{
-			Visitor.Snaps.Emplace(FSnapPoint{ FSnapPoint::Mark, MarkedFrame.FrameNumber });
-		}
+		// Add in the focused scene's marked frames, then the global marked frames
+		AddMarkSnaps(InSequencer.GetFocusedMovieSceneSequence()->GetMovieScene()->GetMarkedFrames());
+		AddMarkSnaps(InSequencer.GetGlobalMarkedFrames());
 	}
 
 	// Copy the paged array to our linear array ready for final sorting

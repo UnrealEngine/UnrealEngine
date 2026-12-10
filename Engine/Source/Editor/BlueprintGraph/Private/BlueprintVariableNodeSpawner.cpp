@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "BlueprintVariableNodeSpawner.h"
 
@@ -60,8 +61,8 @@ UBlueprintVariableNodeSpawner* UBlueprintVariableNodeSpawner::CreateFromMemberOr
 	//--------------------------------------
 
 	FBlueprintActionUiSpec& MenuSignature = NodeSpawner->DefaultMenuSignature;
-	FString const VarSubCategory = FObjectEditorUtils::GetCategory(VarProperty);
-	MenuSignature.Category = FEditorCategoryUtils::BuildCategoryString(FCommonEditorCategory::Variables, FText::FromString(VarSubCategory));
+	FText const VarSubCategory = FObjectEditorUtils::GetCategoryText(VarProperty);
+	MenuSignature.Category = FEditorCategoryUtils::BuildCategoryString(FCommonEditorCategory::Variables, VarSubCategory);
 
 	FText const VarName = NodeSpawner->GetVariableName();
 	// @TODO: NodeClass could be modified post Create()
@@ -224,7 +225,7 @@ FBlueprintActionUiSpec UBlueprintVariableNodeSpawner::GetUiSpec(FBlueprintAction
 		if (VariableClass && (!TargetClass || !TargetClass->IsChildOf(VariableClass)))
 		{
 			MenuSignature.Category = FEditorCategoryUtils::BuildCategoryString(FCommonEditorCategory::Class,
-				FText::FromString(VariableClass->GetDisplayNameText().ToString()));
+				VariableClass->GetDisplayNameText());
 		}
 	}
 	DynamicUiSignatureGetter.ExecuteIfBound(Context, Bindings, &MenuSignature);

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 
 #include "K2Node_VariableGet.h"
@@ -130,8 +131,15 @@ UK2Node_VariableGet::UK2Node_VariableGet(const FObjectInitializer& ObjectInitial
 
 void UK2Node_VariableGet::SetPurity(bool bNewPurity)
 {
-	const UEdGraphSchema_K2* K2Schema = CastChecked<UEdGraphSchema_K2>(GetSchema());
-	const UEdGraphPin* ValuePin = GetValuePin();
+	// UE 5.9: SetPurity is BlueprintCallable (55334602), so a script may call it on a node that is not in a
+	// K2 graph or has lost its value pin; refuse those instead of asserting or dereferencing null
+	const UEdGraphSchema_K2* K2Schema = GetGraph() ? Cast<UEdGraphSchema_K2>(GetSchema()) : nullptr;
+	const UEdGraphPin* ValuePin = K2Schema ? GetValuePin() : nullptr;
+	if (!ValuePin)
+	{
+		FFrame::KismetExecutionMessage(TEXT("SetPurity: the node is not in a Blueprint graph or has no value pin"), ELogVerbosity::Error);
+		return;
+	}
 	const EGetNodeVariation SupportedVariation = K2Node_VariableGetImpl::GetNodeVariation(ValuePin->PinType);
 	const EGetNodeVariation DesiredVariation = bNewPurity ? EGetNodeVariation::Pure : SupportedVariation;
 

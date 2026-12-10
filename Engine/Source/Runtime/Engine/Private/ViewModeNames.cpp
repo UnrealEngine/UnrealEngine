@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Styling/AppStyle.h"
 #include "Engine/EngineBaseTypes.h"
@@ -192,6 +193,10 @@ TArray<FText> FillViewModeDisplayNames()
 		else if (ViewModeIndex == VMI_ShadowCasters)
 		{
 			ViewModeDisplayNames.Emplace(LOCTEXT("UViewModeUtils_VMI_ShadowCasters", "VSM Shadow Casters"));
+		}
+		else if (ViewModeIndex == VMI_FarShadowCasters)
+		{
+			ViewModeDisplayNames.Emplace(LOCTEXT("UViewModeUtils_VMI_FarShadowCasters", "Far Shadow Casters"));
 		}
 
 		else if (ViewModeIndex == VMI_VisualizeActorColoration)
@@ -394,6 +399,7 @@ FName GetViewModeIconName(const EViewModeIndex InViewMode)
 		break;
 	case VMI_VisualizeVirtualShadowMap:
 	case VMI_ShadowCasters:
+	case VMI_FarShadowCasters:
 		Icon = VisualizeVirtualShadowMapIcon;
 		break;
 	case VMI_VisualizeGPUSkinCache:

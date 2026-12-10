@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "AssetHotfixRegistry.h"
 
@@ -29,7 +30,14 @@ TArray<FName> FAssetHotfixRegistry::ParseAndStoreHotfixEntries(FName SourceTag, 
 		if (!DataLine.IsEmpty())
 		{
 			TArray<FString> Tokens;
-			DataLine.ParseIntoArray(Tokens, TEXT(";"));
+			if (UOnlineHotfixManager::CVarHotfixManagerSupportEmptyValues.GetValueOnAnyThread())
+			{
+				DataLine.ParseIntoArray(Tokens, TEXT(";"), false /* Don't cull empty tokens, to support clearing a cell */);
+			}
+			else
+			{
+				DataLine.ParseIntoArray(Tokens, TEXT(";"));
+			}
 			if (Tokens.Num() == 3 || Tokens.Num() == 5)
 			{
 				const int64 HotfixTypeInt = EnumPtr->GetValueByNameString(Tokens[1]);

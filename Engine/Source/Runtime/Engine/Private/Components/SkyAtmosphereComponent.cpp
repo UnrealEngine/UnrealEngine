@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Components/SkyAtmosphereComponent.h"
 
@@ -7,6 +8,7 @@
 #include "Engine/MapBuildDataRegistry.h"
 #include "Engine/Level.h"
 #include "Engine/Texture2D.h"
+#include "TextureResource.h"
 #include "Engine/World.h"
 #include "Logging/MessageLog.h"
 #include "Misc/MapErrors.h"
@@ -36,6 +38,12 @@ constexpr bool UseSkyAtmosphereStateStream = true;
 #endif
 
 DEFINE_LOG_CATEGORY(LogSkyAtmosphereComponent)
+
+static TAutoConsoleVariable<int32> CVarSkyAtmosphereUseCookedLUTs(
+	TEXT("r.SkyAtmosphere.UseCookedLUTs"), 0,
+	TEXT("1: a sky atmosphere given cooked transmittance and multi-scattering LUTs (USkyAtmosphereComponent::SetCookedLUTs) samples ")
+	TEXT("them and never computes its own. 0 (default): they are ignored. Read when the component's render state is created."),
+	ECVF_Default);
 
 
 /*=============================================================================
@@ -611,6 +619,36 @@ FSkyAtmosphereSceneProxy::FSkyAtmosphereSceneProxy(const USkyAtmosphereComponent
 	TraceSampleCountScale = InComponent->TraceSampleCountScale;
 
 	InComponent->GetOverrideLightStatus(OverrideAtmosphericLight, OverrideAtmosphericLightDirection);
+
+	// The cooked LUTs (USkyAtmosphereComponent::SetCookedLUTs): both or neither. The proxy holds the textures, not their
+	// resources: GetCookedLUTs reads the current resources on the rendering thread.
+	if (CVarSkyAtmosphereUseCookedLUTs.GetValueOnAnyThread() > 0 && InComponent->CookedTransmittanceLut && InComponent->CookedMultiScatteredLuminanceLut)
+	{
+		CookedTransmittanceLut.Reset(InComponent->CookedTransmittanceLut);
+		CookedMultiScatteredLuminanceLut.Reset(InComponent->CookedMultiScatteredLuminanceLut);
+	}
+}
+
+bool FSkyAtmosphereSceneProxy::GetCookedLUTs(const FTexture*& OutTransmittanceLut, const FTexture*& OutMultiScatteredLuminanceLut) const
+{
+	check(IsInParallelRenderingThread());
+	OutTransmittanceLut = CookedTransmittanceLut ? CookedTransmittanceLut->GetResource() : nullptr;
+	OutMultiScatteredLuminanceLut = CookedMultiScatteredLuminanceLut ? CookedMultiScatteredLuminanceLut->GetResource() : nullptr;
+	if (OutTransmittanceLut && OutTransmittanceLut->TextureRHI && OutMultiScatteredLuminanceLut && OutMultiScatteredLuminanceLut->TextureRHI)
+	{
+		return true;
+	}
+	OutTransmittanceLut = nullptr;
+	OutMultiScatteredLuminanceLut = nullptr;
+	return false;
+}
+
+void USkyAtmosphereComponent::SetCookedLUTs(UTexture2D* InTransmittanceLut, UTexture2D* InMultiScatteredLuminanceLut)
+{
+	CookedTransmittanceLut = InTransmittanceLut;
+	CookedMultiScatteredLuminanceLut = InMultiScatteredLuminanceLut;
+	// A new proxy takes the new textures; the current one holds its own until it is destroyed
+	MarkRenderStateDirty();
 }
 
 FSkyAtmosphereSceneProxy::FSkyAtmosphereSceneProxy(const FSkyAtmosphereDynamicState& Ds)

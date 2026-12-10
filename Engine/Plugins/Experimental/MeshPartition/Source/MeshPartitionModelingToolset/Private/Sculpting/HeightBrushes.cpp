@@ -1,4 +1,5 @@
-// Copyright Epic Games, Inc. All Rights Reserved. 
+// Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Sculpting/HeightBrushes.h"
 
@@ -136,7 +137,6 @@ namespace HeightBrushesLocals
 
 	void ApplySmoothStamp(
 		TFunctionRef<FVector3d(const FVector3d& OrigPos)> GetMoveDirection,
-		bool bUseCotanCentroid,
 		double BrushSpeedTuning,
 		int32 NumIters,
 		const FMeshSculptFallofFunc& FalloffWrapper,
@@ -147,15 +147,7 @@ namespace HeightBrushesLocals
 		[&](int32 Iter, FVector3d OrigPos, int32 VID, TFunctionRef<FVector3d(int32)> GetVertexFn)->FVector3d
 		{
 			double Falloff = EvaluateFalloff(FalloffWrapper, Stamp, OrigPos);
-			FVector3d SmoothedPos = OrigPos;
-			if (bUseCotanCentroid)
-			{
-				SmoothedPos = UE::Geometry::FMeshWeights::CotanCentroidSafe(*Mesh, VID, GetVertexFn, 10.0);
-			}
-			else
-			{
-				SmoothedPos = UE::Geometry::FMeshWeights::UniformCentroid(*Mesh, VID, GetVertexFn);
-			}
+			FVector3d SmoothedPos = UE::Geometry::FMeshWeights::CotanCentroidSafe(*Mesh, VID, GetVertexFn, 10.0);
 			FVector3d TargetLocation = UE::Geometry::Lerp(OrigPos, SmoothedPos, Falloff * Stamp.Power);
 			return OrigPos + (TargetLocation - OrigPos).ProjectOnToNormal(GetMoveDirection(OrigPos));
 		});
@@ -305,7 +297,6 @@ void UE::Geometry::FHeightSmoothBrushOp::ApplyStamp(const FDynamicMesh3* Mesh,
 			{
 				return GetSphereMoveVector(SphereCenter, OrigPos, FallbackMoveVector);
 			},
-			GetPropertySetAs<UBaseSmoothBrushOpProps>()->GetPreserveUVFlow(),
 			BrushSpeedTuning, GetPropertySetAs<UBaseSmoothBrushOpProps>()->GetIterations(), GetFalloff(),
 			Mesh, Stamp, Vertices, NewPositionsOut);
 		return;
@@ -319,7 +310,6 @@ void UE::Geometry::FHeightSmoothBrushOp::ApplyStamp(const FDynamicMesh3* Mesh,
 	ApplySmoothStamp(
 		// Only move along the plane Z
 		[&MoveDirection](const FVector3d& OrigPos) { return MoveDirection; },
-		GetPropertySetAs<UBaseSmoothBrushOpProps>()->GetPreserveUVFlow(),
 		BrushSpeedTuning, GetPropertySetAs<UBaseSmoothBrushOpProps>()->GetIterations(), GetFalloff(),
 		Mesh, Stamp, Vertices, NewPositionsOut);
 }

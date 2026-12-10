@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -14,7 +15,7 @@ enum class EMovieSceneChannelProxyType : uint8;
 /**
  * Defines the type of property scaling for a template sequence.
  */
-UENUM()
+UENUM(meta = (PythonType))
 enum class ETemplateSectionPropertyScaleType
 {
 	/** Scales a float property */
@@ -28,20 +29,24 @@ enum class ETemplateSectionPropertyScaleType
 /**
  * Defines a property scaling for a template sequence.
  */
-USTRUCT()
+USTRUCT(meta = (PythonType))
 struct FTemplateSectionPropertyScale
 {
 	GENERATED_BODY()
 
-	UPROPERTY()
+	/** The object binding in the child sequence that owns the scaled property */
+	UPROPERTY(meta = (PythonReadOnly))
 	FGuid ObjectBinding;
 
-	UPROPERTY()
+	/** The animated property to scale */
+	UPROPERTY(meta = (PythonReadOnly))
 	FMovieScenePropertyBinding PropertyBinding;
 
-	UPROPERTY()
+	/** Which part of the property the multiplier applies to */
+	UPROPERTY(meta = (PythonReadOnly))
 	ETemplateSectionPropertyScaleType PropertyScaleType= ETemplateSectionPropertyScaleType::FloatProperty;
 
+	/** The multiplier channel, which scripting reaches through the section's channel proxy */
 	UPROPERTY()
 	FMovieSceneFloatChannel FloatChannel;
 };

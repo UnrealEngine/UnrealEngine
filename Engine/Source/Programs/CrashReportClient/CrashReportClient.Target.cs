@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 using UnrealBuildTool;
 using System.Collections.Generic;
@@ -54,9 +55,6 @@ public class CrashReportClientTarget : TargetRules
 		bHasExports = false;
 
 		bUseChecksInShipping = true;
-
-		// Epic Games Launcher needs to run on OS X 10.9, so CrashReportClient needs this as well
-		bEnableOSX109Support = true;
 
 		// Need to disable the bundled version of dbghelp so that CrashDebugHelper can load dbgeng.dll.
 		WindowsPlatform.bUseBundledDbgHelp = false;

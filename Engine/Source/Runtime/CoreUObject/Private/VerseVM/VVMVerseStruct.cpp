@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "VerseVM/VVMVerseStruct.h"
 
@@ -9,6 +10,7 @@
 #include "VerseVM/VVMClass.h"
 #include "VerseVM/VVMEngineEnvironment.h"
 #include "VerseVM/VVMExecutionContext.h"
+#include "VerseVM/VVMUHTNativeLoader.h"
 #include "VerseVM/VVMVerse.h"
 #include "VerseVM/VVMVerseClass.h"
 
@@ -51,21 +53,17 @@ UVerseStruct::UVerseStruct(const FObjectInitializer& ObjectInitializer)
 
 void UVerseStruct::Serialize(FArchive& Ar)
 {
-	// If this is a UHT VNI objects, we want to track the cooking state and don't perform any serialization.
-	//
-	// In the long term, we want UHT generated VNI types excluded from cooked builds.
-	bool bIsNativeCooked = IsUHTNative() && Ar.IsCooking();
-	Ar << bIsNativeCooked;
-	if (!bIsNativeCooked)
+	using namespace UE::CoreUObject::Private;
+
+	if (IsUHTNativeLoad(this, Ar))
 	{
+		FSetUHTNativeLoadSerializeContext SetSerializeContext(this);
 		Super::Serialize(Ar);
+		EnumAddFlags(StructFlags, EStructFlags(STRUCT_Native));
 	}
 	else
 	{
-		// This check is used to ensure that we aren't loading native classes from a cook.
-		// It has been verified that that it isn't triggering during a cook from a cooked UEFN
-		// build.  Leaving commented out just in case there are some unexpected edge cases.
-		// check(!Ar.IsLoading());
+		Super::Serialize(Ar);
 	}
 }
 
@@ -205,6 +203,7 @@ void UVerseStruct::InvokeDefaultFactoryFunction(uint8* InStructData) const
 void UVerseStruct::ResetUHTNative()
 {
 	Shape.Reset(0);
+	Class.Reset();
 }
 
 void UVerseStruct::SetShape(Verse::FAllocationContext Context, Verse::VShape* InShape)

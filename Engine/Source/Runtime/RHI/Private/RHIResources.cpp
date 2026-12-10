@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "RHIResources.h"
 #include "Containers/ConsumeAllMpmcQueue.h"
@@ -472,11 +473,6 @@ FRHIUniformBuffer::~FRHIUniformBuffer()
 }
 
 static bool GRHIUniformBufferContentMapEnable = false;
-static FAutoConsoleVariableRef CVarRHIUniformBufferContentMapEnable(
-	TEXT("r.RHI.UniformBufferContentMap.Enable"),
-	GRHIUniformBufferContentMapEnable,
-	TEXT("When true, a copy of each FUniformBuffer content is maintained and updated on CPU inside FRHIUniformBufferContentMap."),
-	ECVF_ReadOnly);
 
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
 namespace UE::RHI::UniformBufferContentMap
@@ -522,8 +518,31 @@ namespace UE::RHI::UniformBufferContentMap
 		}
 		return nullptr;
 	}
+
+	void Clear()
+	{
+		FScopeLock ScopeLock(&CriticalSection);
+		UniformBufferContentMap.Empty();
+	}
+}
+
+static void OnUniformBufferContentMapEnableChanged(IConsoleVariable* Variable)
+{
+	if (!Variable->GetBool())
+	{
+		UE::RHI::UniformBufferContentMap::Clear();
+	}
 }
 #endif
+
+static FAutoConsoleVariableRef CVarRHIUniformBufferContentMapEnable(
+	TEXT("r.RHI.UniformBufferContentMap.Enable"),
+	GRHIUniformBufferContentMapEnable,
+	TEXT("When true, a copy of each FUniformBuffer content is maintained and updated on CPU inside FRHIUniformBufferContentMap."),
+#if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
+	FConsoleVariableDelegate::CreateStatic(&OnUniformBufferContentMapEnableChanged),
+#endif
+	ECVF_Default);
 
 void FRHIRayTracingScene::SetReferencedResources(TConstArrayView<FRHIRayTracingGeometry*> InReferencedGeometries, TConstArrayView<FRHIBuffer*> InReferencedBuffers)
 {
@@ -540,6 +559,14 @@ void FRHIRayTracingScene::SetReferencedResources(TConstArrayView<FRHIRayTracingG
 	{
 		ReferencedBuffers.Add(ReferencedBuffer);
 	}
+
+#if ENABLE_RHI_VALIDATION
+	bContainsOpacityMicromaps = InReferencedGeometries.ContainsByPredicate(
+		[](const FRHIRayTracingGeometry* ReferencedGeometry)
+		{
+			return ReferencedGeometry != nullptr && !ReferencedGeometry->GetInitializer().SegmentsOpacityMicromaps.IsEmpty();
+		});
+#endif
 }
 
 uint32 FRayTracingPipelineStateInitializer::GetMaxLocalBindingDataSize() const

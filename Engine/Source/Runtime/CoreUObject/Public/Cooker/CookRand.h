@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -70,6 +71,13 @@ public:
 private:
 	FRandomStream RandomStreamVar;
 };
+
+/**
+ * Returns the FRandomStream of the FCookRand in scope on this thread, or null if none is in scope. The returned
+ * pointer stays valid for as long as that scope is active, because the thread-local global holds a reference to the
+ * in-scope FCookRand for that duration.
+ */
+COREUOBJECT_API const FRandomStream* GetThreadScopeRandomStream();
 
 enum class ECookRandScope
 {

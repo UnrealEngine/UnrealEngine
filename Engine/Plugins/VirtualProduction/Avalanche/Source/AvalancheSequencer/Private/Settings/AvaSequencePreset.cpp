@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Settings/AvaSequencePreset.h"
 #include "AvaSequence.h"
@@ -69,7 +70,9 @@ void FAvaSequencePreset::ApplyPreset(UAvaSequence* InSequence) const
 			FMovieSceneMarkedFrame MarkedFrame;
 
 			MarkedFrame.Label = MarkSetting.Label;
-			MarkedFrame.FrameNumber = FFrameRate::TransformTime(FFrameTime(MarkSetting.FrameNumber), DisplayRate, TickResolution).FloorToFrame();
+
+			const FFrameTime FrameTime = FFrameRate::TransformTime(FFrameTime(MarkSetting.FrameNumber), DisplayRate, TickResolution);
+			MarkedFrame.SetRangeStartAndEnd(FrameTime.FloorToFrame());
 
 			MovieScene->AddMarkedFrame(MarkedFrame);
 		}

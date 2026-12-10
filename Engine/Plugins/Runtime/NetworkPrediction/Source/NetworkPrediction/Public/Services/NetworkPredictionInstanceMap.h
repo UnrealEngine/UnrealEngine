@@ -1,8 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 #include "Containers/SparseArray.h"
 #include "NetworkPredictionID.h"
+#include "Templates/UniqueObj.h"
 
 // Generic associative container for instance data keyed off of the FNetworkPredictionID
 // SortedMap + SparseArray provides:
@@ -120,6 +122,15 @@ struct TStableInstanceMap
 	{
 		npCheckSlow(Data.IsValidIndex(idx));
 		return Data[idx].Get();
+	}
+
+	template<typename FuncType>
+	void ForEach(FuncType&& Func) const
+	{
+		for (const TUniqueObj<T>& Item : Data)
+		{
+			Func(Item.Get());
+		}
 	}
 
 private:

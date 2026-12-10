@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "../Common.ush"
 #include "LumenMaterial.ush"
@@ -74,6 +75,14 @@ float2 MaxScreenFractionForAO;
 float MaxScreenFractionForGI;
 float MaxRayIntensity;
 
+float SliceCount;
+float StepsPerSliceForAO;
+float StepsPerSliceForGI;
+
+float4 ScreenPosToDepthUVScaleBias;
+float4 DepthUVToViewSpaceScaleBias;
+float4 DepthUVToScreenUVScaleBias;
+
 float3 SampleSceneColor(float3 HitUVz)
 {
 	float3 Lighting = 0;
@@ -128,40 +137,140 @@ float3 SampleSceneColor(float3 HitUVz)
 	return Lighting;
 }
 
-float SampleSceneDepth(float2 ScreenUV)
+float SampleSceneDepth(float2 DepthUV)
 {
 #if HORIZON_SEARCH_USE_HZB
-	float2 HZBUV = (ScreenUV - HZBUVToScreenUVScaleBias.zw) / HZBUVToScreenUVScaleBias.xy;
-	float DeviceHZB = FurthestHZBTexture.SampleLevel(GlobalPointClampedSampler, HZBUV, 0.0).x;
+	float DeviceHZB = FurthestHZBTexture.SampleLevel(GlobalPointClampedSampler, DepthUV, 0.0).x;
 	return ConvertFromDeviceZ(DeviceHZB);
 #else
-	return CalcSceneDepth(ScreenUV);
+	return CalcSceneDepth(DepthUV);
 #endif
+}
+
+struct FSliceState
+{
+	// Invariants
+	float2 ScreenPos;
+	float2 SliceDirection;
+	float2 StepFractionToStepRadius;
+	float StepsPerSlice;
+	float Random;
+
+	// Variants
+	float StepIndex;
+
+	// Derived
+	float FadeForGI;
+	float2 SampleDepthUV[2];
+	float SampleDepth[2];
+	bool bSampleValid[2];
+};
+
+void SliceComputeDerivedState(inout FSliceState Slice)
+{
+	float StepFraction = Slice.StepIndex + Slice.Random;
+	// More samples near the start, scale to sample radius as a fraction of the viewport
+	float2 StepRadius = StepFraction * StepFraction * Slice.StepFractionToStepRadius;
+
+	float FadeMulForGI = 5.0 / MaxScreenFractionForGI;
+	float FadeAddForGI = -4.0;
+	Slice.FadeForGI = 1.0 - saturate(StepRadius.x * FadeMulForGI + FadeAddForGI);
+
+	// Offset by a texel to avoid self-occlusion (only happens with HZB disabled), transform to screen space 
+	float2 SampleOffset = 2.0 * (StepRadius + View.ViewSizeAndInvSize.zw) * Slice.SliceDirection;
+
+	float2 SampleScreenPos0 = Slice.ScreenPos + SampleOffset;
+	float2 SampleScreenPos1 = Slice.ScreenPos - SampleOffset;
+
+	Slice.SampleDepthUV[0] = SampleScreenPos0 * ScreenPosToDepthUVScaleBias.xy + ScreenPosToDepthUVScaleBias.wz;
+	Slice.SampleDepth[0] = SampleSceneDepth(Slice.SampleDepthUV[0]);
+	Slice.SampleDepthUV[1] = SampleScreenPos1 * ScreenPosToDepthUVScaleBias.xy + ScreenPosToDepthUVScaleBias.wz;
+	Slice.SampleDepth[1] = SampleSceneDepth(Slice.SampleDepthUV[1]);
+
+	Slice.bSampleValid[0] = all(abs(SampleScreenPos0) < 1.0);
+	Slice.bSampleValid[1] = all(abs(SampleScreenPos1) < 1.0);
+}
+
+FSliceState SliceInitState(float2 ScreenPos, float2 SliceDirection, float StepsPerSlice, float Random)
+{
+	FSliceState Out;
+	Out.ScreenPos = ScreenPos;
+	Out.SliceDirection = SliceDirection;
+	Out.StepFractionToStepRadius = MaxScreenFractionForAO / (StepsPerSliceForAO * StepsPerSliceForAO);
+	Out.StepsPerSlice = StepsPerSlice;
+	Out.Random = Random;
+	Out.StepIndex = 0;
+
+	SliceComputeDerivedState(Out);
+	return Out;
+}
+
+bool SliceShouldUpdateAO(FSliceState Slice)
+{
+#if SHORT_RANGE_GI
+	// When calculating GI we will take extra samples to reach the GI distance, skip calculating AO for these samples
+	return Slice.StepIndex < StepsPerSliceForAO;
+#else
+	return true;
+#endif
+}
+
+bool SliceSampleValid(FSliceState Slice, uint DirectionIndex)
+{
+	return Slice.bSampleValid[DirectionIndex];
+}
+
+bool SliceHasWork(FSliceState Slice)
+{
+	return Slice.StepIndex < Slice.StepsPerSlice;
+}
+
+void SliceAdvanceStep(inout FSliceState Slice)
+{
+	++Slice.StepIndex;
+
+	if (SliceHasWork(Slice))
+	{
+		SliceComputeDerivedState(Slice);
+	}
+}
+
+float3 DepthUVToViewPos(float2 DepthUV, float SceneDepth)
+{
+	float2 ProjViewPos = DepthUV * DepthUVToViewSpaceScaleBias.xy + DepthUVToViewSpaceScaleBias.zw;
+	return float3(GetScreenPositionForProjectionType(ProjViewPos, SceneDepth), SceneDepth);
+}
+
+float3 GetSampleViewPosition(FSliceState Slice, uint DirectionIndex)
+{
+	return DepthUVToViewPos(Slice.SampleDepthUV[DirectionIndex], Slice.SampleDepth[DirectionIndex]);
+}
+
+float2 GetSampleScreenUV(FSliceState Slice, uint DirectionIndex)
+{
+	return Slice.SampleDepthUV[DirectionIndex] * DepthUVToScreenUVScaleBias.xy + DepthUVToScreenUVScaleBias.zw;
 }
 
 void UpdateOccludedBitmaskForStep(
 	inout FShaderPrintContext Context, 
-	float2 SampleScreenPos, 
+	FSliceState Slice, 
 	float3 ViewSpacePosition, 
 	float3 ViewVector, 
 	float3 ViewNormal, 
 	float SampleThickness, 
-	float InvForegroundDistance, 
-	float SamplingDirection, 
+	float InvForegroundDistance,  
 	float NormalAngle, 
-	bool bUpdateAO,
-	float FadeForGI,
+	uint DirectionIndex,
 	inout uint OccludedBitmask, 
 	inout uint OccludedBitmaskForGI,
 	inout float3 Lighting)
 {
-	float2 SampleScreenPosUV = SampleScreenPos * View.ScreenPositionScaleBias.xy + View.ScreenPositionScaleBias.wz;
-	float SampleDepth = SampleSceneDepth(SampleScreenPosUV);
-	float3 SampleViewPos = ScreenToViewPos(SampleScreenPosUV, SampleDepth);
+	float3 SampleViewPos = GetSampleViewPosition(Slice, DirectionIndex);
     float3 SampleDelta = SampleViewPos - ViewSpacePosition; 
     float3 SampleDeltaBackface = SampleDelta - ViewVector * SampleThickness;
 	float3 ToSample = normalize(SampleDelta);
 
+	float SamplingDirection = DirectionIndex == 0 ? 1.0 : -1.0;
 	float2 HorizonAngles = acosFast(float2(dot(ToSample, ViewVector), dot(normalize(SampleDeltaBackface), ViewVector)));
 	HorizonAngles = saturate((SamplingDirection * -HorizonAngles + NormalAngle + .5f * PI) / PI);
 	HorizonAngles = select(SamplingDirection > 0, HorizonAngles.yx, HorizonAngles.xy);
@@ -174,33 +283,34 @@ void UpdateOccludedBitmaskForStep(
 		// Fade out lighting from samples that are in front of the search area
 		* (1.0f - saturate(abs(SampleDelta.z) * InvForegroundDistance * 2.0f - 1.0f));
 
-	if (LightingVisibility > 0.0f)
+	if (SliceSampleValid(Slice, DirectionIndex) && LightingVisibility > 0.0f)
 	{
+		float2 SampleScreenUV = GetSampleScreenUV(Slice, DirectionIndex);
 		float3 SampleViewNormal = ViewNormal;
 
-		#if SUBSTRATE_GBUFFER_FORMAT==1
-		const uint2 PixelPos = SampleScreenPosUV.xy * View.BufferSizeAndInvSize.xy - View.ViewRectMin.xy;
+	#if SUBSTRATE_GBUFFER_FORMAT == 1
+		const uint2 PixelPos = SampleScreenUV * View.BufferSizeAndInvSize.xy - View.ViewRectMin.xy;
 		float3 SampleWorldNormal = SubstrateUnpackTopLayerData(Substrate.TopLayerTexture.Load(uint3(PixelPos, 0))).WorldNormal;
-		#elif SUBSTRATE_GBUFFER_FORMAT==0 || SUBSTRATE_ENABLED==0
-		float3 SampleWorldNormal = DecodeNormal(Texture2DSampleLevel(GBufferATexture, GlobalPointClampedSampler, SampleScreenPosUV, 0).xyz);
-		#endif
+	#elif SUBSTRATE_GBUFFER_FORMAT == 0 || SUBSTRATE_ENABLED == 0
+		float3 SampleWorldNormal = DecodeNormal(Texture2DSampleLevel(GBufferATexture, GlobalPointClampedSampler, SampleScreenUV, 0).xyz);
+	#endif
 		SampleViewNormal = mul(float4(SampleWorldNormal, 0), View.TranslatedWorldToView).xyz;  
 
 		float NormalCos = saturate(dot(SampleViewNormal, -ToSample));
 		
 		if (NormalCos > 0.0f)
 		{
-			float3 SceneColor = SampleSceneColor(float3(SampleScreenPosUV, ConvertToDeviceZ(SampleDepth)));
-			Lighting += SceneColor * (NormalCos * LightingVisibility * FadeForGI);
+			float3 SceneColor = SampleSceneColor(float3(SampleScreenUV, ConvertToDeviceZ(Slice.SampleDepth[DirectionIndex])));
+			Lighting += SceneColor * (NormalCos * LightingVisibility * Slice.FadeForGI);
 		}
 	}
 
-	OccludedBitmaskForGI |= StepOccludedBitmask;
+	OccludedBitmaskForGI |= SliceSampleValid(Slice, DirectionIndex) ? StepOccludedBitmask : 0;
 #endif
 
-	if (bUpdateAO)
+	if (SliceShouldUpdateAO(Slice))
 	{
-		OccludedBitmask |= StepOccludedBitmask;
+		OccludedBitmask |= SliceSampleValid(Slice, DirectionIndex) ? StepOccludedBitmask : 0;
 	}
 }
 
@@ -209,30 +319,27 @@ float ForegroundSampleRejectPower;
 
 void UpdateOccludedHorizonForStep(
 	inout FShaderPrintContext Context, 
-	float2 SampleScreenPos, 
+	FSliceState Slice, 
 	float3 ViewSpacePosition, 
 	float3 ViewVector, 
 	float3 ViewNormal, 
 	float InvForegroundDistance, 
 	float LowHorizonCos, 
-	bool bUpdateAO,
-	float FadeForGI,
+	uint DirectionIndex,
 	inout float HorizonCos, 
 	inout float HorizonCosForGI, 
 	inout float3 Lighting)
 {
-	float2 SampleScreenPosUV = SampleScreenPos * View.ScreenPositionScaleBias.xy + View.ScreenPositionScaleBias.wz;
-	float SampleDepth = SampleSceneDepth(SampleScreenPosUV);
-	float3 SampleViewPos = ScreenToViewPos(SampleScreenPosUV, SampleDepth);
+	float3 SampleViewPos = GetSampleViewPosition(Slice, DirectionIndex);
     float3 SampleDelta = SampleViewPos - ViewSpacePosition; 
+    
+	float SampleDist = length(SampleDelta);
+	float3 ToSample = SampleDelta / SampleDist;
 
-    float SampleDist = length(SampleDelta);
-    float3 ToSample = SampleDelta / SampleDist;
-
-    float NewHorizonCos = dot(ToSample, ViewVector);
+    float NewHorizonCos = dot(SampleDelta, ViewVector) / SampleDist;
 
 #if SHORT_RANGE_GI
-	if (NewHorizonCos > HorizonCosForGI)
+	if (SliceSampleValid(Slice, DirectionIndex) && NewHorizonCos > HorizonCosForGI)
 	{
 		float2 HorizonAngles = acosFast(float2(NewHorizonCos, HorizonCosForGI));
 		float LightingVisibility = abs(HorizonAngles.x - HorizonAngles.y) / PI 
@@ -242,40 +349,37 @@ void UpdateOccludedHorizonForStep(
 
 		if (LightingVisibility > 0.0f)
 		{
+			float2 SampleScreenUV = GetSampleScreenUV(Slice, DirectionIndex);
 			float3 SampleViewNormal = ViewNormal;
 
-			#if SUBSTRATE_GBUFFER_FORMAT==1
-			const uint2 PixelPos = SampleScreenPosUV.xy * View.BufferSizeAndInvSize.xy - View.ViewRectMin.xy;
+		#if SUBSTRATE_GBUFFER_FORMAT == 1
+			const uint2 PixelPos = SampleScreenUV * View.BufferSizeAndInvSize.xy - View.ViewRectMin.xy;
 			float3 SampleWorldNormal = SubstrateUnpackTopLayerData(Substrate.TopLayerTexture.Load(uint3(PixelPos, 0))).WorldNormal;
-			#elif SUBSTRATE_GBUFFER_FORMAT==0 || SUBSTRATE_ENABLED==0
-			float3 SampleWorldNormal = DecodeNormal(Texture2DSampleLevel(GBufferATexture, GlobalPointClampedSampler, SampleScreenPosUV, 0).xyz);
-			#endif
+		#elif SUBSTRATE_GBUFFER_FORMAT == 0 || SUBSTRATE_ENABLED == 0
+			float3 SampleWorldNormal = DecodeNormal(Texture2DSampleLevel(GBufferATexture, GlobalPointClampedSampler, SampleScreenUV, 0).xyz);
+		#endif
 			SampleViewNormal = mul(float4(SampleWorldNormal, 0), View.TranslatedWorldToView).xyz;  
 
 			float NormalCos = saturate(dot(SampleViewNormal, -ToSample));
 		
 			if (NormalCos > 0.0f)
 			{
-				float3 SceneColor = SampleSceneColor(float3(SampleScreenPosUV, ConvertToDeviceZ(SampleDepth)));
-				Lighting += SceneColor * (NormalCos * LightingVisibility * FadeForGI);
+				float3 SceneColor = SampleSceneColor(float3(SampleScreenUV, ConvertToDeviceZ(Slice.SampleDepth[DirectionIndex])));
+				Lighting += SceneColor * (NormalCos * LightingVisibility * Slice.FadeForGI);
 			}
 		}
 	}
 
-	HorizonCosForGI = max(HorizonCosForGI, NewHorizonCos);	
+	HorizonCosForGI = SliceSampleValid(Slice, DirectionIndex) ? max(HorizonCosForGI, NewHorizonCos) : HorizonCosForGI;	
 #endif
-	
-	if (bUpdateAO)
+
+	if (SliceShouldUpdateAO(Slice))
 	{
 		// Fade out occlusion from samples that are in front of the search area
 		NewHorizonCos = lerp(NewHorizonCos, LowHorizonCos, saturate(pow(abs(SampleDelta.z) * InvForegroundDistance, ForegroundSampleRejectPower)));
-		HorizonCos = max(HorizonCos, NewHorizonCos);
+		HorizonCos = SliceSampleValid(Slice, DirectionIndex) ? max(HorizonCos, NewHorizonCos) : HorizonCos;
 	}
 }
-
-float SliceCount;
-float StepsPerSliceForAO;
-float StepsPerSliceForGI;
 
 void CalculateAOHorizonSearch( 
 	FLumenMaterialCoord Coord, 
@@ -308,40 +412,43 @@ void CalculateAOHorizonSearch(
 	Newline(Context);
 #endif
 
-	float2 UniformRandom = BlueNoiseVec2(Coord.SvPosition, ScreenProbeGatherStateFrameIndex);
-	float2 ViewportUVToBufferUVScale = View.ViewSizeAndInvSize.xy * View.BufferSizeAndInvSize.zw;
+	float2 UniformRandom = BlueNoiseVec2(Coord.DownsampledCoord.xy, ScreenProbeGatherStateFrameIndex);
 	
 	float Visibility = 0;
+	float Correction = 0;
     float3 ViewBentNormal = 0;
 	float3 Lighting = 0;
-	float Correction = 0;
 
-	float EffectiveSliceCount = SliceCount;
+	float EffectiveSliceCount = HORIZON_SEARCH_SINGLE_SLICE ? 1 : SliceCount;
 
 	// "Algorithm 1" in "Practical Real-Time Strategies for Accurate Indirect Occlusion"
     for (float SliceIndex = 0; SliceIndex < EffectiveSliceCount; SliceIndex++)
     {
         float SliceFraction = (SliceIndex + UniformRandom.x) / EffectiveSliceCount;
         float Phi = SliceFraction * PI;
-        float CosPhi = cos(Phi);
-        float SinPhi = sin(Phi);
+        float SinPhi, CosPhi;
+		sincos(Phi, SinPhi, CosPhi);
 		float3 SliceDirection = float3(CosPhi, SinPhi, 0);
-			
+		
+		float StepsPerSlice = SHORT_RANGE_GI ? StepsPerSliceForGI : StepsPerSliceForAO;
+
+		FSliceState Slice = SliceInitState(ScreenPos, SliceDirection.xy, StepsPerSlice, UniformRandom.y);
+
         float3 OrthogonalSliceDirection = SliceDirection - dot(SliceDirection, ViewVector) * ViewVector;
-        float3 AxisVector = normalize( cross(OrthogonalSliceDirection, ViewVector) );
+        float3 AxisVector = normalize(cross(SliceDirection, ViewVector));
         float3 ProjectedNormal = ViewNormal - AxisVector * dot(ViewNormal, AxisVector);
         float SignNorm = sign(dot(OrthogonalSliceDirection, ProjectedNormal));
         float ProjectedNormalLength = length(ProjectedNormal);
-        float CosNormal = (float)saturate(dot(ProjectedNormal, ViewVector) / ProjectedNormalLength);
+        float CosNormal = saturate(dot(ProjectedNormal, ViewVector) / ProjectedNormalLength);
         float NormalAngle = SignNorm * acosFast(CosNormal);
-		float SinNormal = sin(NormalAngle);
+		float SinNormal = SignNorm * sqrt(1.0 - CosNormal * CosNormal);
 
-		float StepsPerSlice = SHORT_RANGE_GI ? StepsPerSliceForGI : StepsPerSliceForAO;
-		float FadeMulForGI = 5.0f / MaxScreenFractionForGI;
-		float FadeAddForGI = -4.0f;
+		// Correction factor for integrating the projected normal over the hemisphere
+		// Without this, surfaces at a grazing angle to the view cannot reach full unocclusion, and final Visibility can be > 1 with SliceCount==1, which gets clamped, causing darkening
+		Correction += (HORIZON_SEARCH_SINGLE_SLICE ? 1.0 : ProjectedNormalLength) * (NormalAngle * SinNormal + CosNormal);
 
-		float LowHorizonCos0  = cos(NormalAngle + .5f * PI);
-        float LowHorizonCos1  = cos(NormalAngle - .5f * PI);
+		float LowHorizonCos0 = -SinNormal; // cos(NormalAngle + 0.5 * PI)
+        float LowHorizonCos1 = SinNormal; // cos(NormalAngle - 0.5 * PI)
 
         float HorizonCos0 = LowHorizonCos0; 
         float HorizonCos1 = LowHorizonCos1; 
@@ -350,40 +457,17 @@ void CalculateAOHorizonSearch(
 		uint OccludedBitmask = 0;
 		uint OccludedBitmaskForGI = 0;
 
-        for (float StepIndex = 0; StepIndex < StepsPerSlice; StepIndex++)
+        while (SliceHasWork(Slice))
         {
-			float StepFraction = (StepIndex + UniformRandom.y) / StepsPerSliceForAO; 
+		#if HORIZON_SEARCH_VISIBILITY_BITMASK
+			UpdateOccludedBitmaskForStep(Context, Slice, ViewSpacePosition, ViewVector, ViewNormal, SampleThickness, InvForegroundDistance, NormalAngle, 0, OccludedBitmask, OccludedBitmaskForGI, Lighting);
+			UpdateOccludedBitmaskForStep(Context, Slice, ViewSpacePosition, ViewVector, ViewNormal, SampleThickness, InvForegroundDistance, NormalAngle, 1, OccludedBitmask, OccludedBitmaskForGI, Lighting);
+		#else
+			UpdateOccludedHorizonForStep(Context, Slice, ViewSpacePosition, ViewVector, ViewNormal, InvForegroundDistance, LowHorizonCos0, 0, HorizonCos0, HorizonCos0ForGI, Lighting);
+			UpdateOccludedHorizonForStep(Context, Slice, ViewSpacePosition, ViewVector, ViewNormal, InvForegroundDistance, LowHorizonCos1, 1, HorizonCos1, HorizonCos1ForGI, Lighting);
+		#endif
 
-			// More samples near the start, scale to sample radius as a fraction of the viewport
-            float2 StepRadius = StepFraction * StepFraction * MaxScreenFractionForAO;
-
-			// When calculating GI we will take extra samples to reach the GI distance, skip calculating AO for these samples
-			bool bUpdateAO = SHORT_RANGE_GI ? StepIndex < StepsPerSliceForAO : true;
-			// Offset by a texel to avoid self-occlusion (only happens with HZB disabled), transform to screen space 
-            float2 SampleOffset = 2.0f * (StepRadius + View.ViewSizeAndInvSize.zw) * SliceDirection.xy;
-
-			float2 SampleScreenPos0 = ScreenPos + SampleOffset;
-			float FadeForGI = 1.0f - saturate(StepRadius.x * FadeMulForGI + FadeAddForGI);
-
-			if (all(SampleScreenPos0 > -1) && all(SampleScreenPos0 < 1))
-			{
-				#if HORIZON_SEARCH_VISIBILITY_BITMASK
-					UpdateOccludedBitmaskForStep(Context, SampleScreenPos0, ViewSpacePosition, ViewVector, ViewNormal, SampleThickness, InvForegroundDistance, 1.0f, NormalAngle, bUpdateAO, FadeForGI, OccludedBitmask, OccludedBitmaskForGI, Lighting);
-				#else
-					UpdateOccludedHorizonForStep(Context, SampleScreenPos0, ViewSpacePosition, ViewVector, ViewNormal, InvForegroundDistance, LowHorizonCos0, bUpdateAO, FadeForGI, HorizonCos0, HorizonCos0ForGI, Lighting);
-				#endif
-			}
-
-			float2 SampleScreenPos1 = ScreenPos - SampleOffset;
-
-			if (all(SampleScreenPos1 > -1) && all(SampleScreenPos1 < 1))
-			{
-				#if HORIZON_SEARCH_VISIBILITY_BITMASK
-					UpdateOccludedBitmaskForStep(Context, SampleScreenPos1, ViewSpacePosition, ViewVector, ViewNormal, SampleThickness, InvForegroundDistance, -1.0f, NormalAngle, bUpdateAO, FadeForGI, OccludedBitmask, OccludedBitmaskForGI, Lighting);
-				#else
-					UpdateOccludedHorizonForStep(Context, SampleScreenPos1, ViewSpacePosition, ViewVector, ViewNormal, InvForegroundDistance, LowHorizonCos1, bUpdateAO, FadeForGI, HorizonCos1, HorizonCos1ForGI, Lighting);
-				#endif
-			}
+			SliceAdvanceStep(Slice);
         }
 
 		float SliceVisibility;
@@ -401,7 +485,7 @@ void CalculateAOHorizonSearch(
 			// Analytical integral of the cosine weighted visibility between horizon angles
 			float IntegralArc0 = (CosNormal + 2 * H0 * SinNormal - cos(2 * H0 - NormalAngle)) / 4.0f;
 			float IntegralArc1 = (CosNormal + 2 * H1 * SinNormal - cos(2 * H1 - NormalAngle)) / 4.0f;
-			SliceVisibility = ProjectedNormalLength * (IntegralArc0 + IntegralArc1);
+			SliceVisibility = (HORIZON_SEARCH_SINGLE_SLICE ? 1.0 : ProjectedNormalLength) * (IntegralArc0 + IntegralArc1);
 
 			#if OUTPUT_BENT_NORMAL
 				// "Algorithm 2" in "Practical Real-Time Strategies for Accurate Indirect Occlusion"
@@ -414,9 +498,6 @@ void CalculateAOHorizonSearch(
 		#endif
 
 		Visibility += SliceVisibility;
-		// Correction factor for integrating the projected normal over the hemisphere
-		// Without this, surfaces at a grazing angle to the view cannot reach full unocclusion, and final Visibility can be > 1 with SliceCount==1, which gets clamped, causing darkening
-		Correction += ProjectedNormalLength * (NormalAngle * SinNormal + CosNormal);
     }
 
 	#if HORIZON_SEARCH_VISIBILITY_BITMASK
@@ -640,7 +721,7 @@ Texture2D<UNORM float3> DownsampledWorldNormal;
 uint2 ShortRangeAOViewMin;
 uint2 ShortRangeAOViewSize;
 
-[numthreads(THREADGROUP_SIZE, THREADGROUP_SIZE, 1)]
+[numthreads(THREADGROUP_SIZE_X, THREADGROUP_SIZE_Y, 1)]
 void ScreenSpaceShortRangeAOCS(
 	uint2 GroupId : SV_GroupID,
 	uint2 DispatchThreadId : SV_DispatchThreadID,

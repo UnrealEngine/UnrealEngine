@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 #include "MetasoundPinAudioInspector.h"
 
 #include "AudioBusSubsystem.h"
@@ -69,10 +70,12 @@ namespace Metasound::Editor
 		{
 			if (FGraphConnectionManager* ConnectionManager = GetConnectionManager())
 			{
-				const Frontend::FConstOutputHandle OutputHandle = FGraphBuilder::FindReroutedConstOutputHandleFromPin(GraphPinObj);
-				const FGuid NodeID = OutputHandle->GetOwningNodeID();
-				const FName OutputName = OutputHandle->GetName();
-				AnalyzerInstanceID = ConnectionManager->AddAudioBusWriter(NodeID, OutputName, AudioDeviceId, Oscilloscope->GetAudioBus());
+				const FMetaSoundFrontendDocumentBuilder& Builder = FGraphBuilder::GetBuilderFromPinChecked(*GraphPinObj).GetConstBuilder();
+				const FMetasoundFrontendNode* OutputNode = nullptr;
+				if (const FMetasoundFrontendVertex* OutputVertex = FGraphBuilder::FindReroutedOutputVertex(Builder, GraphPinObj, &OutputNode); OutputVertex && OutputNode)
+				{
+					AnalyzerInstanceID = ConnectionManager->AddAudioBusWriter(OutputNode->GetID(), OutputVertex->Name, AudioDeviceId, Oscilloscope->GetAudioBus());
+				}
 			}
 		}
 	}

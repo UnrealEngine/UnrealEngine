@@ -58,6 +58,12 @@ set(SPIRV_TOOLS_OPT_SOURCES
   eliminate_dead_output_stores_pass.h
   empty_pass.h
   feature_manager.h
+# UE Change Begin: Fix invalid OpPhi of OpTypeImage
+  fix_image_phi.h
+# UE Change End: Fix invalid OpPhi of OpTypeImage
+# UE Change Begin: Fix invalid OpStore to an object of type OpTypeImage
+  fix_image_texel_pointer.h
+# UE Change End: Fix invalid OpStore to an object of type OpTypeImage
   fix_storage_class.h
   flatten_decoration_pass.h
   fold.h
@@ -70,6 +76,7 @@ set(SPIRV_TOOLS_OPT_SOURCES
   fused_multiply_add_pass.h
 # UE Change End: Implement a fused-multiply-add pass to reduce the
 # possibility of re-association.
+  graph.h
   graphics_robust_access_pass.h
   if_conversion.h
   inline_exhaustive_pass.h
@@ -85,6 +92,7 @@ set(SPIRV_TOOLS_OPT_SOURCES
   ir_context.h
   ir_loader.h
   licm_pass.h
+  legalize_multidim_array_pass.h
   liveness.h
   local_access_chain_convert_pass.h
   local_redundancy_elimination.h
@@ -116,6 +124,9 @@ set(SPIRV_TOOLS_OPT_SOURCES
 # UE Change Begin: Convert-Composite-To-Op-Access-Chain-Pass
   convert_composite_to_op_access_chain.h
 # UE Change End: Convert-Composite-To-Op-Access-Chain-Pass
+# UE Change Begin: Store a null value into every fragment output the shader declares but never writes
+  patch_missing_fragment_outputs_pass.h
+# UE Change End
   reduce_load_size.h
   redundancy_elimination.h
   reflect.h
@@ -197,6 +208,12 @@ set(SPIRV_TOOLS_OPT_SOURCES
   eliminate_dead_members_pass.cpp
   eliminate_dead_output_stores_pass.cpp
   feature_manager.cpp
+# UE Change Begin: Fix invalid OpPhi of OpTypeImage
+  fix_image_phi.cpp
+# UE Change End: Fix invalid OpPhi of OpTypeImage
+# UE Change Begin: Fix invalid OpStore to an object of type OpTypeImage
+  fix_image_texel_pointer.cpp
+# UE Change End: Fix invalid OpStore to an object of type OpTypeImage
   fix_storage_class.cpp
   flatten_decoration_pass.cpp
   fold.cpp
@@ -209,6 +226,7 @@ set(SPIRV_TOOLS_OPT_SOURCES
   fused_multiply_add_pass.cpp
 # UE Change End: Implement a fused-multiply-add pass to reduce the
 # possibility of re-association.
+  graph.cpp
   graphics_robust_access_pass.cpp
   if_conversion.cpp
   inline_exhaustive_pass.cpp
@@ -223,6 +241,7 @@ set(SPIRV_TOOLS_OPT_SOURCES
   ir_context.cpp
   ir_loader.cpp
   licm_pass.cpp
+  legalize_multidim_array_pass.cpp
   liveness.cpp
   local_access_chain_convert_pass.cpp
   local_redundancy_elimination.cpp
@@ -253,6 +272,9 @@ set(SPIRV_TOOLS_OPT_SOURCES
 # UE Change Begin: Convert-Composite-To-Op-Access-Chain-Pass
   convert_composite_to_op_access_chain.cpp
 # UE Change End: Convert-Composite-To-Op-Access-Chain-Pass
+# UE Change Begin: Store a null value into every fragment output the shader declares but never writes
+  patch_missing_fragment_outputs_pass.cpp
+# UE Change End
   reduce_load_size.cpp
   redundancy_elimination.cpp
   register_pressure.cpp
@@ -289,20 +311,15 @@ set(SPIRV_TOOLS_OPT_SOURCES
   wrap_opkill.cpp
 )
 
-if(MSVC AND (NOT ("${CMAKE_CXX_COMPILER_ID}" MATCHES "Clang")))
-  # Enable parallel builds across four cores for this lib
-  add_definitions(/MP4)
-endif()
-
 spvtools_pch(SPIRV_TOOLS_OPT_SOURCES pch_source_opt)
 
-if (SPIRV_TOOLS_USE_MIMALLOC AND NOT SPIRV_TOOLS_BUILD_STATIC)
+if (SPIRV_TOOLS_USE_MIMALLOC AND (NOT SPIRV_TOOLS_BUILD_STATIC OR SPIRV_TOOLS_USE_MIMALLOC_IN_STATIC_BUILD))
   list(APPEND SPIRV_TOOLS_OPT_SOURCES ${spirv-tools_SOURCE_DIR}/source/mimalloc.cpp)
 endif()
 
 add_library(SPIRV-Tools-opt ${SPIRV_TOOLS_LIBRARY_TYPE} ${SPIRV_TOOLS_OPT_SOURCES})
 
-if (SPIRV_TOOLS_USE_MIMALLOC AND NOT SPIRV_TOOLS_BUILD_STATIC)
+if (SPIRV_TOOLS_USE_MIMALLOC AND (NOT SPIRV_TOOLS_BUILD_STATIC OR SPIRV_TOOLS_USE_MIMALLOC_IN_STATIC_BUILD))
   target_link_libraries(SPIRV-Tools-opt PRIVATE mimalloc-static)
 endif()
 
@@ -324,7 +341,7 @@ spvtools_check_symbol_exports(SPIRV-Tools-opt)
 if(ENABLE_SPIRV_TOOLS_INSTALL)
   set(SPIRV-Tools-opt-InstallTargets SPIRV-Tools-opt)
 
-  if (SPIRV_TOOLS_USE_MIMALLOC AND NOT SPIRV_TOOLS_BUILD_STATIC)
+  if (SPIRV_TOOLS_USE_MIMALLOC AND (NOT SPIRV_TOOLS_BUILD_STATIC OR SPIRV_TOOLS_USE_MIMALLOC_IN_STATIC_BUILD))
     list(APPEND SPIRV-Tools-opt-InstallTargets mimalloc-static)
   endif()
 

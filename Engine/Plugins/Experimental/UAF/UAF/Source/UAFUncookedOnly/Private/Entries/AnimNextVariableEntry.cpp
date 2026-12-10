@@ -1,11 +1,14 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Entries/AnimNextVariableEntry.h"
 
 #include "AnimNextRigVMAssetEditorData.h"
 #include "UncookedOnlyUtils.h"
 #include "Logging/StructuredLog.h"
+#include "Misc/StringBuilder.h"
 #include "Module/AnimNextModule.h"
+#include "UObject/FortniteReleaseBranchCustomObjectVersion.h"
 #include "Variables/AnimNextUniversalObjectLocatorBindingData.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(AnimNextVariableEntry)
@@ -27,21 +30,43 @@ FName UAnimNextVariableEntry::GetExportName() const
 	return GetVariableName();
 }
 
-EAnimNextExportAccessSpecifier UAnimNextVariableEntry::GetExportAccessSpecifier() const
+EUAFVariableScope UAnimNextVariableEntry::GetVariableScope() const
 {
-	return Access;
+	return Scope;
 }
 
-void UAnimNextVariableEntry::SetExportAccessSpecifier(EAnimNextExportAccessSpecifier InAccessSpecifier, bool bSetupUndoRedo)
+bool UAnimNextVariableEntry::SetVariableScope(EUAFVariableScope InScope, bool bSetupUndoRedo)
 {
+	using namespace UE::UAF::UncookedOnly;
+
+	if(Scope == InScope)
+	{
+		return true;
+	}
+
+	if(Binding.BindingData.IsValid() && InScope != EUAFVariableScope::Input)
+	{
+		UE_LOGFMT(LogAnimation, Warning, "UAnimNextVariableEntry::SetVariableScope: variable '{0}' has a binding and can only be Input scope; clear the binding before changing scope.", ParameterName);
+		return false;
+	}
+
+	const UUAFRigVMAssetEditorData* EditorData = GetTypedOuter<UUAFRigVMAssetEditorData>();
+	if(EditorData == nullptr || !EditorData->CanDeclareVariableScope(InScope))
+	{
+		UE_LOGFMT(LogAnimation, Warning, "UAnimNextVariableEntry::SetVariableScope: Scope '{0}' is not allowed on asset type '{1}' (variable '{2}')",
+			UEnum::GetValueAsString(InScope), EditorData ? EditorData->GetOuter()->GetClass()->GetName() : FString(TEXT("unknown")), ParameterName);
+		return false;
+	}
+
 	if(bSetupUndoRedo)
 	{
 		Modify();
-	};
+	}
 
-	Access = InAccessSpecifier;
+	Scope = InScope;
 
 	BroadcastModified(EAnimNextEditorDataNotifType::EntryAccessSpecifierChanged);
+	return true;
 }
 
 FAnimNextParamType UAnimNextVariableEntry::GetType() const
@@ -171,6 +196,13 @@ void UAnimNextVariableEntry::SetBindingType(UScriptStruct* InBindingTypeStruct, 
 {
 	check(InBindingTypeStruct == nullptr || InBindingTypeStruct->IsChildOf(FAnimNextVariableBindingData::StaticStruct()));
 
+	// A binding may only exist on an Input-scope variable (a bound variable is an external input).
+	if(InBindingTypeStruct != nullptr && Scope != EUAFVariableScope::Input)
+	{
+		UE_LOGFMT(LogAnimation, Warning, "UAnimNextVariableEntry::SetBindingType: variable '{0}' must be Input scope before it can be bound.", ParameterName);
+		return;
+	}
+
 	if(bSetupUndoRedo)
 	{
 		Modify();
@@ -190,6 +222,13 @@ void UAnimNextVariableEntry::SetBindingType(UScriptStruct* InBindingTypeStruct, 
 
 void UAnimNextVariableEntry::SetBinding(TInstancedStruct<FAnimNextVariableBindingData>&& InBinding, bool bSetupUndoRedo)
 {
+	// A binding may only exist on an Input-scope variable (a bound variable is an external input).
+	if(InBinding.IsValid() && Scope != EUAFVariableScope::Input)
+	{
+		UE_LOGFMT(LogAnimation, Error, "UAnimNextVariableEntry::SetBinding: variable '{0}' must be Input scope before it can be bound.", ParameterName);
+		return;
+	}
+
 	if(bSetupUndoRedo)
 	{
 		Modify();
@@ -247,6 +286,7 @@ void UAnimNextVariableEntry::Serialize(FArchive& Ar)
 {
 	Super::Serialize(Ar);
 	Ar.UsingCustomVersion(FFortniteMainBranchObjectVersion::GUID);
+	Ar.UsingCustomVersion(FFortniteReleaseBranchCustomObjectVersion::GUID);
 
 	if (Ar.IsLoading())
 	{
@@ -269,16 +309,45 @@ void UAnimNextVariableEntry::Serialize(FArchive& Ar)
 			}
 		}
 
-		if (GetLinkerCustomVersion(FFortniteMainBranchObjectVersion::GUID) < FFortniteMainBranchObjectVersion::UAFVariablesGuid)
+		if (!Ar.IsTransacting() && GetLinkerCustomVersion(FFortniteMainBranchObjectVersion::GUID) < FFortniteMainBranchObjectVersion::UAFVariablesGuid)
 		{
-			Guid = FGuid::NewGuid();
+			// Seeded from the entry path: the Guid becomes the compiled variable bag property ID, and a random
+			// value would change the asset's saved bytes on every load until it is resaved.
+			Guid = FGuid::NewDeterministicGuid(WriteToString<256>(GetPathName(), TEXTVIEW("|UAFVariableGuid")));
+		}
+
+		// Older assets stored bindings on any scope: a real binding promotes the variable to
+		// Input; an empty placeholder drops.
+		if (Ar.CustomVer(FFortniteReleaseBranchCustomObjectVersion::GUID) < FFortniteReleaseBranchCustomObjectVersion::UAFVariableScopeAdded)
+		{
+			UUAFRigVMAssetEditorData* EditorData = GetTypedOuter<UUAFRigVMAssetEditorData>();
+			const bool bCanDeclareInput = EditorData->CanDeclareVariableScope(EUAFVariableScope::Input);
+
+			if (!Binding.IsValid())
+			{
+				Binding.BindingData.Reset();
+			}
+			else if (bCanDeclareInput)
+			{
+				Scope = EUAFVariableScope::Input;
+			}
+			else
+			{
+				UE_LOGFMT(LogAnimation, Warning, "Variable '{0}' on asset type '{1}' has a binding, but this asset type cannot declare Input-scope variables. The asset will not compile until the binding is cleared or the variable is moved to an asset that supports Input variables.",
+					GetVariableName(), EditorData->GetClass()->GetName());
+			}
 		}
 	}
 }
 
-void UAnimNextVariableEntry::PostLoad()
+void UAnimNextVariableEntry::PostDuplicate(bool bDuplicateForPIE)
 {
-	Super::PostLoad();
+	Super::PostDuplicate(bDuplicateForPIE);
+
+	if (!bDuplicateForPIE)
+	{
+		Guid = FGuid::NewGuid();
+	}
 }
 
 #if WITH_EDITOR
@@ -288,6 +357,15 @@ void UAnimNextVariableEntry::PostEditChangeProperty(FPropertyChangedEvent& Prope
 	if(PropertyChangedEvent.Property && PropertyChangedEvent.Property->GetName() == GET_MEMBER_NAME_CHECKED(UAnimNextVariableEntry, Type))
 	{
 		SetType(Type);
+	}
+	else if(PropertyChangedEvent.Property && PropertyChangedEvent.Property->GetName() == GET_MEMBER_NAME_CHECKED(UAnimNextVariableEntry, Scope))
+	{
+		// Authored state stands as edited - an illegal scope is reported at compile, never rewritten here.
+		BroadcastModified(EAnimNextEditorDataNotifType::EntryAccessSpecifierChanged);
+	}
+	else if(PropertyChangedEvent.Property && PropertyChangedEvent.MemberProperty && PropertyChangedEvent.MemberProperty->GetName() == GET_MEMBER_NAME_CHECKED(UAnimNextVariableEntry, Binding))
+	{
+		BroadcastModified(EAnimNextEditorDataNotifType::VariableBindingChanged);
 	}
 	else
 	{

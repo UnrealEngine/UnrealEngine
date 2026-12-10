@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "EaseCurveTangents.h"
 #include "Internationalization/Text.h"
@@ -62,6 +63,16 @@ bool FEaseCurveTangents::IsNearlyEqual(const FEaseCurveTangents& InOther, const 
 		&& FMath::IsNearlyEqual(StartWeight, InOther.StartWeight, InErrorTolerance)
 		&& FMath::IsNearlyEqual(End, InOther.End, InErrorTolerance)
 		&& FMath::IsNearlyEqual(EndWeight, InOther.EndWeight, InErrorTolerance);
+}
+
+bool FEaseCurveTangents::IsFinite(const double InValue)
+{
+	return FMath::IsFinite(InValue) && FMath::Abs(InValue) <= static_cast<double>(TNumericLimits<float>::Max());
+}
+
+bool FEaseCurveTangents::IsFinite() const
+{
+	return IsFinite(Start) && IsFinite(StartWeight) && IsFinite(End) && IsFinite(EndWeight);
 }
 
 FText FEaseCurveTangents::ToDisplayText() const

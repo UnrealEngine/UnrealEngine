@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Cloner/Layouts/CEClonerMeshLayout.h"
 
@@ -118,7 +119,7 @@ void UCEClonerMeshLayout::OnLayoutParametersChanged(UCEClonerComponent* InCompon
 	AActor* SampleActor = SampleActorWeak.Get();
 	if (SampleActor && SampleActor->GetRootComponent())
 	{
-		ActorMeshDI->SourceActor = SampleActor;
+		ActorMeshDI->SourceActorRef = SampleActor;
 		SampleActor->OnDestroyed.AddUniqueDynamic(this, &UCEClonerMeshLayout::OnSampleActorDestroyed);
 		SceneComponentWeak = SampleActor->GetRootComponent();
 	}

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 #pragma once
 
 #include "AudioDefines.h"
@@ -6,21 +7,23 @@
 #include "NativeGameplayTags.h"
 #include "StructUtils/InstancedStruct.h"
 #include "StructUtils/PropertyBag.h"
+#include "StructUtils/StructView.h"
 #include "SubsonicBindingUtils.h"
+#include "SubsonicExecutor.h"
 #include "SubsonicHandles.h"
+#include "SubsonicParameterStore.h"
+#include "UObject/Interface.h"
 #include "UObject/NameTypes.h"
 
 #include "SubsonicEventCollection.generated.h"
-
-// Forward Declarations
-class FProperty;
 
 #define UE_API SUBSONICCORE_API
 
 namespace UE::Subsonic::Core
 {
 	// Forward Declarations
-	struct FSubsonicExecutor;
+	struct FSubsonicEventCollectionDefinition;
+	class USubsonicEventCollectionCore;
 
 	UE_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(TAG_SubsonicCore)
 	UE_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(TAG_SubsonicCore_Event_Play)
@@ -31,6 +34,11 @@ namespace UE::Subsonic::Core
 	{
 		GENERATED_BODY()
 
+		// Action-relative, dot-qualified property paths bound to the owning parameter.
+		// Each FName is a path produced by BindingUtils::MakePathName (e.g.,
+		// "Volume", "Context.Sound", "Context.SourceParameters.Volume"). Path-based
+		// keying avoids collisions when a leaf name appears at multiple nesting depths
+		// (e.g., top-level "Sound" vs. a "Sound" graph input inside a property bag).
 		UPROPERTY()
 		TArray<FName> Properties;
 	};
@@ -42,8 +50,9 @@ namespace UE::Subsonic::Core
 
 		virtual ~FSubsonicEventActionBase() = default;
 
-#if WITH_EDITOR
 		UE_INTERNAL UE_API const TMap<FName, FSubsonicEventActionBoundProperties>& GetBindings() const;
+
+#if WITH_EDITOR
 		UE_INTERNAL UE_API static FName GetBindingsParameterName();
 
 		// Computes a reasonable default base identifiable name from the provided owning event handle.
@@ -61,31 +70,166 @@ namespace UE::Subsonic::Core
 		// Called by InitializeDefaultActionName with the computed base name.
 		// Base implementation sets the first FNameProperty named "Name" to BaseName via reflection.
 		UE_API virtual void InitializeDefaultName(const UScriptStruct* ActionStruct, FName BaseName);
+
+		// Per-action load-time fixup hook. Invoked from USubsonicEventCollection::PostLoad once
+		// the collection definition has been registered. Override on action subclasses to rebuild
+		// transient editor-only state derived from referenced assets (e.g. parameter interface
+		// metadata sourced from a USoundWave field). Base implementation is a no-op.
+		virtual void OnPostLoad() { }
 #endif // WITH_EDITOR
 
 	public:
-#if WITH_EDITOR
-		// Returns the parameter name that the given action property is currently bound to, or NAME_None if unbound.
-		UE_API FName GetBoundParameterForProperty(FName PropertyName) const;
+		// Returns the parameter name that the given action property path is currently bound to,
+		// or NAME_None if unbound. PropertyPath is an action-relative, dot-qualified FName
+		// produced by BindingUtils::MakePathName (e.g., "Context.Sound").
+		UE_API FName GetBoundParameterForProperty(FName PropertyPath) const;
 
-		// Binds an action property to a named parameter, replacing any previous binding for that property.
-		UE_API void AddPropertyBinding(FName ParameterName, FName PropertyName);
+#if WITH_EDITOR
+		// Binds an action property to a named parameter, replacing any previous binding for that
+		// property path. PropertyPath is action-relative and dot-qualified (see GetBoundParameterForProperty).
+		UE_API void AddPropertyBinding(FName ParameterName, FName PropertyPath);
 
 		// Removes all property bindings associated with the parameter of the given name.
 		// Returns true if binding was found and removed, false if not.
 		UE_API bool RemoveAllPropertyBindingsToParameter(FName ParameterName);
 
-		// Removes any binding for the given action property.
-		UE_API void RemovePropertyBinding(FName PropertyName);
+		// Removes any binding for the given action property path.
+		UE_API void RemovePropertyBinding(FName PropertyPath);
 #endif // WITH_EDITOR
 
 	protected:
-		virtual void Execute(const FSubsonicExecutor& InExecutor, const FActionHandle& InHandle) const { }
+		virtual void Execute(const FSubsonicExecutor& InExecutor, const FActionHandle& InHandle, const FExecutorContext& InContext) const { }
 
-#if WITH_EDITORONLY_DATA
+		// Gets pointer to a named parameter of the requested DataType for the action currently executing.
+		// Returns nullptr and ensures if no compatible parameter is found anywhere. Type compatibility
+		// matches BindingUtils::ArePropertiesBindingCompatible.
+		template <typename DataType>
+		const DataType* GetParameter(const FExecutorContext& InContext, FName PropertyName) const
+		{
+			const DataType* ParameterValue = nullptr;
+
+			// Map the action's PropertyName to its bound Subsonic parameter name (if any). Without
+			// a binding, store entries are not consulted at all -- the action's UPROPERTY value
+			// is authoritative.
+			const FName BoundParamName = GetBoundParameterForProperty(PropertyName);
+			if (!BoundParamName.IsNone())
+			{
+				for (const FSubsonicParameterStore* Store : InContext.ParameterStores)
+				{
+					if (Store)
+					{
+						const FPropertyBagPropertyDesc* Desc = Store->FindPropertyDescByName(BoundParamName);
+						if (Desc && Desc->CachedProperty
+							&& BindingUtils::IsPropertyCompatibleWithType<DataType>(Desc->CachedProperty))
+						{
+							const FConstStructView BagView = Store->GetConstParameters().GetValue();
+							ParameterValue = Desc->CachedProperty->ContainerPtrToValuePtr<const DataType>(BagView.GetMemory());
+							break;
+						}
+					}
+				}
+			}
+
+			if (!ParameterValue && InContext.ActionScriptStruct)
+			{
+				const BindingUtils::FResolvedActionProperty Resolved = BindingUtils::ResolvePropertyByPath(this, InContext.ActionScriptStruct, PropertyName);
+
+				if (Resolved.Property && BindingUtils::IsPropertyCompatibleWithType<DataType>(Resolved.Property))
+				{
+					ParameterValue = static_cast<const DataType*>(Resolved.ValueAddress);
+				}
+			}
+
+			ensureAlwaysMsgf(ParameterValue, TEXT("No parameter '%s' of compatible type found on action"), *PropertyName.ToString());
+			return ParameterValue;
+		}
+
+		// Returns a value copy of the parameter at PropertyName, with all applicable sub-bound data applied.
+		template <typename DataType>
+		DataType ResolveParameter(const FExecutorContext& InContext, FName PropertyName) const
+		{
+			DataType Result { };
+
+			if (const DataType* Source = GetParameter<DataType>(InContext, PropertyName))
+			{
+				Result = *Source;
+			}
+
+			if constexpr (requires { DataType::StaticStruct(); })
+			{
+				// Overlay any inner bindings whose target path is nested under PropertyName
+				// (e.g. "Context.SourceParameters.Volume" while resolving "Context.SourceParameters").
+				// The stored binding paths are action-relative, but resolution here happens against
+				// &Result (a DataType copy whose root corresponds to PropertyName on the action);
+				// strip the "PropertyName." prefix from each binding path so the remainder is the
+				// path relative to DataType, then resolve unambiguously via ResolvePropertyByPath.
+				// Bindings outside the prefix target sibling fields and don't apply to this copy.
+				TStringBuilder<256> PrefixBuilder;
+				PropertyName.ToString(PrefixBuilder);
+				PrefixBuilder.AppendChar(TEXT('.'));
+				const FStringView Prefix(PrefixBuilder);
+
+				const FName TopLevelBoundParam = GetBoundParameterForProperty(PropertyName);
+				for (const TPair<FName, FSubsonicEventActionBoundProperties>& BindingPair : Bindings)
+				{
+					const FName ParamName = BindingPair.Key;
+					if (ParamName == TopLevelBoundParam)
+					{
+						continue; // already applied by the GetParameter step above
+					}
+
+					for (const FName& BoundPropPath : BindingPair.Value.Properties)
+					{
+						TStringBuilder<256> PathBuilder;
+						BoundPropPath.ToString(PathBuilder);
+						const FStringView PathView(PathBuilder);
+						if (!PathView.StartsWith(Prefix))
+						{
+							continue; // binding targets a sibling field; not relevant to this DataType
+						}
+
+						const FName SubPath(PathView.RightChop(Prefix.Len()));
+						const BindingUtils::FResolvedActionProperty SubResolved = BindingUtils::ResolvePropertyByPath(&Result, DataType::StaticStruct(), SubPath);
+						if (!SubResolved.Property || !SubResolved.ValueAddress)
+						{
+							continue;
+						}
+
+						for (const FSubsonicParameterStore* Store : InContext.ParameterStores)
+						{
+							if (Store)
+							{
+								if (const FPropertyBagPropertyDesc* Desc = Store->FindPropertyDescByName(ParamName); Desc && Desc->CachedProperty)
+								{
+									if (BindingUtils::ArePropertiesBindingCompatible(Desc->CachedProperty, SubResolved.Property))
+									{
+										const FConstStructView BagView = Store->GetConstParameters().GetValue();
+										const void* SrcAddr = Desc->CachedProperty->ContainerPtrToValuePtr<const void>(BagView.GetMemory());
+										// CopyCompatibleValue handles float<->double conversion in addition
+										// to exact-type copy. CopyCompleteValue is a strict memcpy and would
+										// corrupt cross-width pairs (e.g. a double-typed bag entry overlaid
+										// onto a float action field, common when Blueprint's MakeLiteralDouble
+										// authored the bag entry).
+										BindingUtils::CopyCompatibleValue(Desc->CachedProperty, SrcAddr, SubResolved.Property, const_cast<void*>(SubResolved.ValueAddress));
+										break;
+									}
+								}
+							}
+						}
+					}
+				}
+			}
+
+			return Result;
+		}
+
+		// Map of Subsonic parameter name -> action property path(s) bound to it. Each path is
+		// an action-relative, dot-qualified FName produced by BindingUtils::MakePathName (e.g.,
+		// "Context.Sound" for a nested field, "Volume" for a top-level UPROPERTY). Consulted
+		// by GetBoundParameterForProperty to determine if store entrie(s) exist that override
+		// the action's own field.
 		UPROPERTY()
 		TMap<FName, FSubsonicEventActionBoundProperties> Bindings;
-#endif // WITH_EDITORONLY_DATA
 
 		friend struct FSubsonicEvent;
 	};
@@ -126,9 +270,7 @@ namespace UE::Subsonic::Core
 
 		UE_API const TArray<FSubsonicEventActionDefinition>& GetActionCollection() const;
 
-#if WITH_EDITORONLY_DATA
-		UE_API const FInstancedPropertyBag& GetParameters() const;
-#endif // WITH_EDITORONLY_DATA
+		UE_API const FSubsonicParameterStore& GetParameters() const;
 
 #if WITH_EDITOR
 		UE_API bool GetAutoAudition() const;
@@ -147,14 +289,14 @@ namespace UE::Subsonic::Core
 		friend struct FSubsonicExecutor;
 
 #if WITH_EDITOR
-		UE_INTERNAL void BindParameter(const FInstancedPropertyBag& InSourceParameters, FName Name);
+		UE_INTERNAL void BindParameter(const FSubsonicParameterStore& InSourceParameters, FName Name);
 		UE_INTERNAL void UnbindParameter(FName Name);
 #endif // WITH_EDITOR
 
 	private:
 		// Called by executor, iterates through all actions on the given event definition.
 		// Asserts if the provided executor and handle have mismatched collection contexts.
-		UE_INTERNAL void Execute(const FSubsonicExecutor& InExecutor, const FEventHandle& InHandle) const;
+		UE_INTERNAL void Execute(const FSubsonicExecutor& InExecutor, const FEventHandle& InHandle, const FSubsonicParameterStore& InParameters) const;
 
 		UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Event", meta = (AllowPrivateAccess))
 		bool bIsPublic = true;
@@ -163,15 +305,31 @@ namespace UE::Subsonic::Core
 		// If true, execute this event as soon as an audition executor is created.
 		UPROPERTY(EditAnywhere, Transient, Category = "Event", meta = (EditCondition = bIsPublic))
 		bool bAutoAudition = false;
+#endif // WITH_EDITORONLY_DATA
 
 		UPROPERTY(EditAnywhere, Category = "Event")
-		FInstancedPropertyBag Parameters;
-#endif // WITH_EDITORONLY_DATA
+		FSubsonicParameterStore Parameters;
 
 		UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Actions", meta = (AllowPrivateAccess))
 		TArray<FSubsonicEventActionDefinition> ActionCollection;
 	};
 
+	// Core implementation of collection split out to support non-UObject
+	// interface implementation of collection references without GC-managed
+	// lifetime.
+	UINTERFACE(MinimalAPI, NotBlueprintType, meta = (CannotImplementInterfaceInBlueprint))
+	class USubsonicEventCollectionCore : public UInterface
+	{
+		GENERATED_BODY()
+
+	};
+
+	class ISubsonicEventCollectionCore : public IInterface
+	{
+		GENERATED_BODY()
+
+		UE_API virtual const FSubsonicEventCollectionDefinition& GetDefinition() const = 0;
+	};
 
 	USTRUCT(MinimalAPI, BlueprintType)
 	struct FSubsonicEventCollectionDefinition final
@@ -205,7 +363,7 @@ namespace UE::Subsonic::Core
 #endif // WITH_EDITOR
 
 		// Assigns a universal CollectionId to the given collection.
-		UE_API UE_INTERNAL void AssignId();
+		UE_INTERNAL UE_API void AssignId();
 
 #if WITH_EDITOR
 		// Clears all actions under the given event
@@ -254,16 +412,19 @@ namespace UE::Subsonic::Core
 #if WITH_EDITOR
 		UE_API static FName GetEventsPropertyName();
 		UE_API static FName GetParametersPropertyName();
+
+		// Mutable accessor for editor-side bulk operations that need to walk every action across
+		// every event (e.g. seeding default SourceParameter signatures on newly added Play actions).
+		// Gated to editor so cooked content can't reach through it.
+		UE_INTERNAL UE_API TMap<FGameplayTag, FSubsonicEvent>& GetMutableEvents();
 #endif // WITH_EDITOR
 
-#if WITH_EDITORONLY_DATA
-		UE_API const FInstancedPropertyBag& GetParameters() const;
-#endif // WITH_EDITORONLY_DATA
+		UE_API const FSubsonicParameterStore& GetParameters() const;
 
 		UE_API bool IsValid() const;
 
 		// Register's the given collection with the SubsonicEventRegistry.
-		UE_API UE_INTERNAL void Register(const Core::FCollectionHandle& InHandle, Audio::FDeviceId InDeviceId);
+		UE_INTERNAL UE_API void Register(const Core::FCollectionHandle& InHandle, Audio::FDeviceId InDeviceId);
 
 #if WITH_EDITOR
 		// Removes action at given handle and returns if successful.
@@ -283,7 +444,7 @@ namespace UE::Subsonic::Core
 #endif // WITH_EDITOR
 
 		// Unregisters collection, leaving it in clear, invalid state.
-		UE_API UE_INTERNAL void Unregister();
+		UE_INTERNAL UE_API void Unregister();
 
 	private:
 #if WITH_EDITOR
@@ -311,10 +472,8 @@ namespace UE::Subsonic::Core
 		UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Events", meta = (AllowPrivateAccess))
 		TMap<FGameplayTag, FSubsonicEvent> Events;
 
-#if WITH_EDITORONLY_DATA
 		UPROPERTY(EditAnywhere, Category = "Parameters")
-		FInstancedPropertyBag Parameters;
-#endif // WITH_EDITORONLY_DATA
+		FSubsonicParameterStore Parameters;
 	};
 
 } // namespace UE::Subsonic::Core

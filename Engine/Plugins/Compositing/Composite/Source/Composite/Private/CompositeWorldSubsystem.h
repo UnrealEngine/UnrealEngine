@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -7,6 +8,7 @@
 #include "CompositeWorldSubsystem.generated.h"
 
 class ACompositeActor;
+class UCompositeDepthMeshComponent;
 class SNotificationItem;
 
 /**
@@ -33,6 +35,11 @@ public:
 	/** Get all registered composite actors. */
 	const TSet<TWeakObjectPtr<ACompositeActor>>& GetActors() const;
 
+	/** Depth consumers are registered independently of plate layers and inherit the active Composite's camera. */
+	void RegisterDepthMesh(UCompositeDepthMeshComponent* InComponent);
+	void UnregisterDepthMesh(UCompositeDepthMeshComponent* InComponent);
+	const TSet<TWeakObjectPtr<UCompositeDepthMeshComponent>>& GetDepthMeshes() const { return DepthMeshes; }
+
 	/** Whether the recommended project settings for Composite actors are set (auto exposure off, screen percentage manual @ 100). */
 	static bool IsCompositeActorSettingsValid();
 
@@ -50,6 +57,7 @@ private:
 
 	/** List of registered actors. */
 	TSet<TWeakObjectPtr<ACompositeActor>> CompositeActors;
+	TSet<TWeakObjectPtr<UCompositeDepthMeshComponent>> DepthMeshes;
 
 	/** Event delegate for a device VP role change. */
 	FDelegateHandle RolesChangedDelegateHandle;

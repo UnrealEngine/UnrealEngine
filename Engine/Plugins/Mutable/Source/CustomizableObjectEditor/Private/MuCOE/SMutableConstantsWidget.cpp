@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "MuCOE/SMutableConstantsWidget.h"
 
@@ -196,7 +197,7 @@ public:
 		FString UiString = MainString + "\"" + GlimpseConstantText;
 		if (ConstantStringText.Len() > GlimpseConstantText.Len())
 		{
-			// Shortening occured, adding "..." to show it to the user
+			// Shortening occurred, adding "..." to show it to the user
 			UiString.Append("...");
 		}
 		UiString.Append("\"");
@@ -337,11 +338,12 @@ public:
 		if (RowElement)
 		{
 			UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FMaterial> MutableMaterial = RowElement->MutableMaterial;
-			if (MutableMaterial && MutableMaterial->PassthroughObject.IsResolved())
+			if (MutableMaterial && MutableMaterial->PassthroughObject.IsValid() && MutableMaterial->PassthroughObject.IsCompleted())
 			{
-				const UMaterialInterface* Material = MutableMaterial->PassthroughObject.Get();
-				check(Material);
-				GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->OpenEditorForAsset(Material);
+				if (const TStrongObjectPtr<UMaterialInterface> Material = UE::Mutable::Private::GetPassthroughObject(MutableMaterial->PassthroughObject); Material.IsValid())
+				{
+					GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->OpenEditorForAsset(Material.Get());
+				}
 			}
 		}
 	}
@@ -368,9 +370,10 @@ public:
 		if (ColumnName == MaterialConstantTitles::Material)
 		{
 			// Try to get the actual object and if null then display the ID as fallback
-			if (MutableMaterial->PassthroughObject.IsResolved())
+			// The load task is only requested at run-time, so constants in the compiled model usually have none.
+			if (MutableMaterial->PassthroughObject.IsValid() && MutableMaterial->PassthroughObject.IsCompleted())
 			{
-				if (const UMaterialInterface* Material = MutableMaterial->PassthroughObject.Get())
+				if (const TStrongObjectPtr<UMaterialInterface> Material = UE::Mutable::Private::GetPassthroughObject(MutableMaterial->PassthroughObject); Material.IsValid())
 				{
 					return SNew(SHyperlink)
 						.Style(FAppStyle::Get(), TEXT("NavigationHyperlink"))
@@ -381,8 +384,8 @@ public:
 			else
 			{
 				FText MaterialIDText;
-				
-				UE::Mutable::Private::PASSTHROUGH_ID PassthroughMaterialID = MutableMaterial->PassthroughObject.GetId();
+
+				UE::Mutable::Private::PASSTHROUGH_ID PassthroughMaterialID = MutableMaterial->PassthroughId;
 				if (PassthroughMaterialID != UE::Mutable::Private::PASSTHROUGH_ID_INVALID)
 				{
 					MaterialIDText = FText::AsNumber(PassthroughMaterialID);
@@ -1587,7 +1590,7 @@ void SMutableConstantsWidget::LoadConstantMeshes()
 	{
 		TSharedPtr< FMutableConstantMeshElement> ConstantMeshElement = MakeShared<FMutableConstantMeshElement>();
 
-		MutableModel->GetConstant(MeshIndex, INDEX_NONE, {}, ConstantMeshElement->MeshPtr, UE::Mutable::Private::EMeshContentFlags::AllFlags,
+		MutableModel->GetConstant(MeshIndex, INDEX_NONE, UE::Mutable::Private::PASSTHROUGH_ID_INVALID, {}, ConstantMeshElement->MeshPtr, UE::Mutable::Private::EMeshContentFlags::AllFlags,
 		[this, ModelReader](int32 RomIndex)
 		{
 			return MutableModel->RomManager.GetRom<UE::Mutable::Private::FMesh>(RomIndex, ModelReader).GetResult();
@@ -1596,7 +1599,13 @@ void SMutableConstantsWidget::LoadConstantMeshes()
 		{
 			return UE::Mutable::Private::MakeManaged<UE::Mutable::Private::FMesh>();
 		});
-		
+
+		// Null when a rom failed to load. The rows dereference the mesh, so list it as empty.
+		if (!ConstantMeshElement->MeshPtr)
+		{
+			ConstantMeshElement->MeshPtr = UE::Mutable::Private::MakeManaged<UE::Mutable::Private::FMesh>();
+		}
+
 		ConstantMeshElement->IndexOnSourceVector = MeshIndex;
 
 		// Actual core disk size would be:

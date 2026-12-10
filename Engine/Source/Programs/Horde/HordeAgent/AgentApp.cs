@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
@@ -242,21 +243,31 @@ namespace HordeAgent
 			return await CommandHost.RunAsync(arguments, serviceProvider, typeof(Commands.Service.RunCommand));
 		}
 
+		[SuppressMessage("Reliability", "CA2000:Dispose objects before losing scope", Justification = "Ownership of the platform metrics instance is transferred to CachingSystemMetrics, which disposes it")]
 		static ISystemMetrics CreateSystemMetrics(DirectoryReference workingDir, ILogger logger)
 		{
 			try
 			{
+				ISystemMetrics? inner = null;
 				if (RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
 				{
-					return new WindowsSystemMetrics(workingDir);
+					inner = new WindowsSystemMetrics(workingDir);
 				}
-				if (RuntimeInformation.IsOSPlatform(OSPlatform.Linux))
+				else if (RuntimeInformation.IsOSPlatform(OSPlatform.Linux))
 				{
-					return new LinuxSystemMetrics(workingDir);
+					inner = new LinuxSystemMetrics(workingDir);
 				}
-				if (RuntimeInformation.IsOSPlatform(OSPlatform.OSX))
+				else if (RuntimeInformation.IsOSPlatform(OSPlatform.OSX))
 				{
-					return new MacSystemMetrics(workingDir);
+					inner = new MacSystemMetrics(workingDir);
+				}
+
+				// Wrap the platform implementation so disk reads are sampled on a background thread and can
+				// never block a hot path on an unresponsive working drive. The null-object fallback below has
+				// no blocking reads, so it's left unwrapped.
+				if (inner != null)
+				{
+					return new CachingSystemMetrics(inner, logger);
 				}
 			}
 			catch (Exception e)

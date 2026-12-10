@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -166,7 +167,9 @@ namespace UE::AnimDatabase
 		UE_API int32 GetFrameNum() const;
 		UE_API int32 GetBoneNum() const;
 
+		UE_API FPoseGlobalBoneDataConstView ConstView() const;
 		UE_API FPoseGlobalBoneDataView Slice(const int32 FrameStart, const int32 FrameNum) const;
+		UE_API FPoseGlobalBoneDataConstView ConstSlice(const int32 FrameStart, const int32 FrameNum) const;
 
 		TLearningArrayView<2, FVector> BoneLocations;
 		TLearningArrayView<2, FQuat4f> BoneRotations;
@@ -217,6 +220,8 @@ namespace UE::AnimDatabase
 		UE_API int32 GetAttributeSize(const int32 AttributeIdx) const;
 		UE_API bool GetAttributeActive(const int32 FrameIdx, const int32 AttributeIdx) const;
 
+		UE_API int32 FindAttribute(const FName AttributeName) const;
+
 		UE_API bool GetBool(const int32 FrameIdx, const int32 AttributeIdx) const;
 		UE_API float GetFloat(const int32 FrameIdx, const int32 AttributeIdx) const;
 		UE_API float GetAngle(const int32 FrameIdx, const int32 AttributeIdx) const;
@@ -253,6 +258,8 @@ namespace UE::AnimDatabase
 		UE_API int32 GetAttributeOffset(const int32 AttributeIdx) const;
 		UE_API int32 GetAttributeSize(const int32 AttributeIdx) const;
 		UE_API bool GetAttributeActive(const int32 FrameIdx, const int32 AttributeIdx) const;
+
+		UE_API int32 FindAttribute(const FName AttributeName) const;
 
 		UE_API bool GetBool(const int32 FrameIdx, const int32 AttributeIdx) const;
 		UE_API float GetFloat(const int32 FrameIdx, const int32 AttributeIdx) const;
@@ -311,6 +318,8 @@ namespace UE::AnimDatabase
 		UE_API int32 GetAttributeOffset(const int32 AttributeIdx) const;
 		UE_API int32 GetAttributeSize(const int32 AttributeIdx) const;
 		UE_API bool GetAttributeActive(const int32 FrameIdx, const int32 AttributeIdx) const;
+
+		UE_API int32 FindAttribute(const FName AttributeName) const;
 
 		UE_API bool GetBool(const int32 FrameIdx, const int32 AttributeIdx) const;
 		UE_API float GetFloat(const int32 FrameIdx, const int32 AttributeIdx) const;
@@ -417,6 +426,9 @@ namespace UE::AnimDatabase
 
 		/** Copy one pose to another */
 		UE_API void Copy(const FPoseDataView& OutPoseData, const FPoseDataConstView& InPoseData);
+
+		/** Copy global pose data */
+		UE_API void Copy(const FPoseGlobalBoneDataView& OutPoseGlobalBoneData, const FPoseGlobalBoneDataConstView& InPoseGlobalBoneData);
 
 		/**
 		 * Compute Forward Kinematics on a subset of bones to produce global transforms from local transforms.
@@ -645,11 +657,25 @@ namespace UE::AnimDatabase
 
 		/** Makes the provided pose data loop seamlessly */
 		UE_API void MakeLooped(
-			const FPoseDataView& InOutPoseData, 
+			const FPoseDataView& InOutPoseData,
 			const FFrameRate FrameRate,
 			const float StartEndRatio,
 			const float BlendInTime,
 			const float BlendOutTime);
+
+		/**
+		 * Adds a decaying offset to the provided pose data so that it hits the given single-frame target pose at either the start or the end of the
+		 * range. When bBlendToEnd is true the offset is applied at the last frame and decays towards the start over BlendTime; when false the offset is
+		 * applied at the first frame and decays towards the end. The TargetLocalBoneData must contain the same number of bones as InOutPoseData, and both
+		 * the target local bone data and target root data must contain at least one frame (the first frame is used as the target).
+		 */
+		UE_API void BlendToPose(
+			const FPoseDataView& InOutPoseData,
+			const FPoseLocalBoneDataConstView& TargetLocalBoneData,
+			const FPoseRootDataConstView& TargetRootData,
+			const FFrameRate FrameRate,
+			const float BlendTime,
+			const bool bBlendToEnd);
 
 		/** Replaces the given bones in the data in the middle with an interpolation between the first and last frames */
 		UE_API void PatchInterpolate(const FPoseDataView& InOutPoseData, const FFrameRate FrameRate, const bool bApplyToRoot, const UE::Learning::FIndexSet Bones);
@@ -772,7 +798,8 @@ namespace UE::AnimDatabase
 			const FPoseLocalBoneDataView& InOutPose,
 			const FPoseLocalBoneDataConstView& InTargetPose,
 			const float DeltaTime,
-			const float PoseSmoothingTime = 0.2f);
+			const float PoseSmoothingTime = 0.2f,
+			const float VelocitySmoothingTime = 0.05f);
 
 		/** Update pose data in-place using an adaptive mix of integrating the velocity and the next target pose based on the absolute velocity magnitude */
 		UE_API void DampInplaceUsingAdaptiveVelocityIntegrationMix(
@@ -781,6 +808,7 @@ namespace UE::AnimDatabase
 			const float DeltaTime,
 			const float MinPoseSmoothingTime = 0.0f,
 			const float MaxPoseSmoothingTime = 0.25f,
+			const float VelocitySmoothingTime = 0.05f,
 			const float LinearVelocitySmoothingThreshold = 5.0f,
 			const float AngularVelocitySmoothingThreshold = UE_PI / 8.0f,
 			const float ScalarVelocitySmoothingThreshold = 0.5f);
@@ -791,6 +819,7 @@ namespace UE::AnimDatabase
 			const float DeltaTime,
 			const float MinPoseSmoothingTime = 0.0f,
 			const float MaxPoseSmoothingTime = 0.25f,
+			const float VelocitySmoothingTime = 0.05f,
 			const float LinearVelocitySmoothingThreshold = 5.0f,
 			const float AngularVelocitySmoothingThreshold = UE_PI / 8.0f,
 			const float ScalarVelocitySmoothingThreshold = 0.5f);
@@ -802,15 +831,37 @@ namespace UE::AnimDatabase
 			const float DeltaTime,
 			const float SmoothingTime);
 
+		/** Removes Foot sliding */
+		UE_API void RemoveFootSliding(
+			const FPoseLocalBoneDataView& InOutPoseLocalBoneData,
+			const FPoseGlobalBoneDataView& InOutPoseGlobalBoneData,
+			const FPoseRootDataConstView& InPoseRootData,
+			const FPoseAttributeDataConstView& InPoseAttributeData,
+			const TArrayView<const FName> ContactAttributeNames,
+			const TArrayView<const int32> InBoneParents,
+			const TArrayView<const int32> PelvisBoneIndices,
+			const TArrayView<const int32> HipBoneIndices,
+			const TArrayView<const int32> KneeBoneIndices,
+			const TArrayView<const int32> AnkleBoneIndices,
+			const TArrayView<const int32> ToeBoneIndices,
+			const TArrayView<const FVector3f> KneeSideVectors,
+			const TArrayView<const FVector3f> ToeForwardVectors,
+			const float MinToeHeight = 0.0f,
+			const float MinAnkleHeight = 7.0f,
+			const float ToeLength = 5.0f,
+			const float HyperExtensionLimit = 0.5f,
+			const int32 Iterations = 10000,
+			const float Stiffness = 0.25f);
+
 		/** Helper functions for performing contact pinning */
 		namespace ContactPinning
 		{
 			/** Const View of Contact States */
 			struct FContactStateConstView
 			{
-				UE_API int32 GetFrameNum() const { return Locked.Num<0>(); }
-				UE_API int32 GetBoneNum() const { return Locked.Num<1>(); }
-				UE_API FContactStateConstView Slice(const int32 FrameStart, const int32 FrameNum) const;
+				int32 GetFrameNum() const { return Locked.Num<0>(); }
+				int32 GetBoneNum() const { return Locked.Num<1>(); }
+				FContactStateConstView Slice(const int32 FrameStart, const int32 FrameNum) const;
 
 				TLearningArrayView<2, const bool> Locked;
 				TLearningArrayView<2, const float> TimeSinceTransition;
@@ -824,9 +875,9 @@ namespace UE::AnimDatabase
 			/** Non-Const View of Contact States */
 			struct FContactStateView
 			{
-				UE_API int32 GetFrameNum() const { return Locked.Num<0>(); }
-				UE_API int32 GetBoneNum() const { return Locked.Num<1>(); }
-				UE_API FContactStateView Slice(const int32 FrameStart, const int32 FrameNum) const;
+				int32 GetFrameNum() const { return Locked.Num<0>(); }
+				int32 GetBoneNum() const { return Locked.Num<1>(); }
+				FContactStateView Slice(const int32 FrameStart, const int32 FrameNum) const;
 
 				TLearningArrayView<2, bool> Locked;
 				TLearningArrayView<2, float> TimeSinceTransition;
@@ -840,8 +891,8 @@ namespace UE::AnimDatabase
 			/** Contact State data */
 			struct FContactState
 			{
-				UE_API int32 GetFrameNum() const { return Locked.Num<0>(); }
-				UE_API int32 GetBoneNum() const { return Locked.Num<1>(); }
+				int32 GetFrameNum() const { return Locked.Num<0>(); }
+				int32 GetBoneNum() const { return Locked.Num<1>(); }
 				UE_API void Resize(const int32 FrameNum, const int32 BoneNum);
 				UE_API bool IsEmpty() const;
 				UE_API void Empty();

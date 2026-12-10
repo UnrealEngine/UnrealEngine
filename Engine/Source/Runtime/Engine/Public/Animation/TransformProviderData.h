@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -14,6 +15,7 @@ class FInstancedSkinningSceneExtensionProxy;
 class FSceneInterface;
 class FRHICommandListBase;
 class ITargetPlatform;
+class USkinnedAsset;
 
 class FTransformProviderRenderProxy
 {
@@ -53,7 +55,7 @@ public:
 		return InvalidID;
 	}
 
-	virtual uint32 GetUniqueAnimationCount() const
+	virtual uint32 GetUniqueAnimationCount(const USkinnedAsset* SkinnedAsset) const
 	{
 		return 1u;
 	}
@@ -69,6 +71,15 @@ public:
 	}
 
 	virtual bool GetAnimationBounds(uint32 AnimationIndex, FRenderBounds& OutBounds) const
+	{
+		return false;
+	}
+
+	/**
+	 * Returns true when the provider writes instance local bounds from the GPU. Per-instance bounds storage
+	 * must then be allocated even if no CPU bounds are available yet.
+	 */
+	virtual bool HasDynamicInstanceBounds() const
 	{
 		return false;
 	}

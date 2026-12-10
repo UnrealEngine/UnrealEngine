@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "InstancedSkinnedMeshSceneProxyDesc.h"
 #include "Components/InstancedSkinnedMeshComponent.h"
@@ -6,6 +7,9 @@
 #include "InstancedSkinnedMeshSceneProxy.h"
 #include "Rendering/NaniteResourcesHelper.h"
 #include "Rendering/SkeletalMeshRenderData.h"
+#if ENABLE_MESH_COMPONENT_DEBUG_RENDERING
+#include "PhysicsEngine/BodySetup.h"
+#endif
 
 FSkeletalMeshObject* FInstancedSkinnedMeshSceneProxyDesc::CreateMeshObject(const FInstancedSkinnedMeshSceneProxyDesc& InMeshDesc, FSkeletalMeshRenderData* InRenderData, ERHIFeatureLevel::Type InFeatureLevel)
 {
@@ -87,4 +91,17 @@ void FInstancedSkinnedMeshSceneProxyDesc::InitializeFromInstancedSkinnedMeshComp
 
 	bUseGpuLodSelection = InComponent->bUseGpuLodSelection;
 	bForceAnimateSockets = InComponent->bForceAnimateSockets;
+
+#if ENABLE_MESH_COMPONENT_DEBUG_RENDERING
+	DebugDrawCollisionGeometry = InComponent->GetDebugDrawCollisionGeometry();	
+	if (DebugDrawCollisionGeometry.IsValid() && DebugDrawCollisionGeometry->GetElementCount() > 0)
+	{
+		CollisionTraceFlag = const_cast<UInstancedSkinnedMeshComponent*>(InComponent)->GetBodySetup()->GetCollisionTraceFlag();
+		CollisionResponseToChannels = InComponent->BodyInstance.GetResponseToChannels();
+	}
+	else
+	{
+		DebugDrawCollisionGeometry.Reset();
+	}
+#endif
 }

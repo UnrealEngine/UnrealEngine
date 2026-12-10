@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -9,7 +10,7 @@
 
 #include "NiagaraStatelessDistribution.generated.h"
 
-UENUM()
+UENUM(meta = (PythonType))
 enum class ENiagaraDistributionMode : uint8
 {
 	Array,
@@ -24,7 +25,7 @@ enum class ENiagaraDistributionMode : uint8
 	ColorGradient,
 };
 
-UENUM()
+UENUM(meta = (PythonType))
 enum class ENiagaraDistributionInterpolationMode : uint8
 {
 	// Values sampled will be linearly interpolated
@@ -33,7 +34,7 @@ enum class ENiagaraDistributionInterpolationMode : uint8
 	None,
 };
 
-UENUM()
+UENUM(meta = (PythonType))
 enum class ENiagaraDistributionAddressMode : uint8
 {
 	// Index will be clamped, i.e. Clamp(Index, 0, Num)
@@ -262,7 +263,7 @@ struct FNiagaraDistributionRangeVector2 : public FNiagaraDistributionBase
 #if WITH_EDITORONLY_DATA
 	virtual bool AllowDistributionMode(ENiagaraDistributionMode InMode, const FProperty* Property) const override { return InternalAllowRangeDistribution(InMode, Property); }
 	virtual int32 GetBaseNumberOfChannels() const override { return 2; }
-	virtual void UpdateValuesFromDistribution() override;
+	NIAGARA_API virtual void UpdateValuesFromDistribution() override;
 	virtual FNiagaraTypeDefinition GetBindingTypeDef() const { return FNiagaraTypeDefinition::GetVec2Def(); }
 #endif
 	bool SerializeFromMismatchedTag(const struct FPropertyTag& Tag, FStructuredArchive::FSlot Slot);
@@ -285,12 +286,13 @@ struct FNiagaraDistributionRangeVector3 : public FNiagaraDistributionBase
 	FVector3f Max = GetDefaultValue();
 
 	NIAGARA_API void InitConstant(const FVector3f& Value);
+	NIAGARA_API void InitRange(const FVector3f& MinValue, const FVector3f& MaxValue);
 	NIAGARA_API FNiagaraStatelessRangeVector3 CalculateRange(const FVector3f& Default = GetDefaultValue()) const;
 
 #if WITH_EDITORONLY_DATA
 	virtual bool AllowDistributionMode(ENiagaraDistributionMode InMode, const FProperty* Property) const override { return InternalAllowRangeDistribution(InMode, Property); }
 	virtual int32 GetBaseNumberOfChannels() const override { return 3; }
-	virtual void UpdateValuesFromDistribution() override;
+	NIAGARA_API virtual void UpdateValuesFromDistribution() override;
 	virtual FNiagaraTypeDefinition GetBindingTypeDef() const { return FNiagaraTypeDefinition::GetVec3Def(); }
 #endif
 	bool SerializeFromMismatchedTag(const struct FPropertyTag& Tag, FStructuredArchive::FSlot Slot);
@@ -319,7 +321,7 @@ struct FNiagaraDistributionRangeColor : public FNiagaraDistributionBase
 	virtual bool AllowDistributionMode(ENiagaraDistributionMode InMode, const FProperty* Property) const override { return InternalAllowRangeDistribution(InMode, Property); }
 	virtual bool DisplayAsColor() const { return true; }
 	virtual int32 GetBaseNumberOfChannels() const override { return 4; }
-	virtual void UpdateValuesFromDistribution() override;
+	NIAGARA_API virtual void UpdateValuesFromDistribution() override;
 	virtual FNiagaraTypeDefinition GetBindingTypeDef() const { return FNiagaraTypeDefinition::GetColorDef(); }
 #endif
 };
@@ -344,7 +346,7 @@ struct FNiagaraDistributionRangeRotator : public FNiagaraDistributionBase
 #if WITH_EDITORONLY_DATA
 	virtual bool AllowDistributionMode(ENiagaraDistributionMode InMode, const FProperty* Property) const override { return InternalAllowRangeDistribution(InMode, Property); }
 	virtual int32 GetBaseNumberOfChannels() const override { return 3; }
-	virtual void UpdateValuesFromDistribution() override;
+	NIAGARA_API virtual void UpdateValuesFromDistribution() override;
 	virtual FNiagaraTypeDefinition GetBindingTypeDef() const { return FNiagaraTypeDefinition::GetQuatDef(); }
 #endif
 	bool SerializeFromMismatchedTag(const struct FPropertyTag& Tag, FStructuredArchive::FSlot Slot);

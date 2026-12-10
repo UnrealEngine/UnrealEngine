@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -24,6 +25,15 @@ class UStaticMesh;
 
 DECLARE_EVENT(UDataflowSimulationSceneDescription, FDataflowSimulationSceneDescriptionChanged)
 
+/** What the simulation viewport is currently displaying, set by the last user action. */
+enum class EDataflowPreviewMode : uint8
+{
+	Animation,			// Animated pose only; no cache playback active.
+	CachePlayback,		// Replaying the recorded cache (timeline scrub / cache transport / async recording).
+	LiveSimulation,		// Running the live solver (start / step / stop).
+	Recording			// Synchronous recording: live solver running while writing into the cache.
+};
+
 UCLASS(MinimalAPI)
 class UDataflowSimulationSettings : public UDataflowEditorSettings
 {
@@ -41,6 +51,12 @@ public:
 
 	UPROPERTY()
 	bool bIsGeometryCacheOutputSupported = false;
+
+	UPROPERTY()
+	bool bIsStopCacheOnNonFiniteSupported = false;
+
+	UPROPERTY()
+	bool bIsRestartSimulationSupported = true;
 };
 
 UCLASS(MinimalAPI)
@@ -131,8 +147,8 @@ private:
 	void RegisterOnBlueprintCompiledDelegate();
 	void UnregisterOnBlueprintCompiledDelegate();
 
-	/** Simulation scene linked to that descriptor */
-	class FDataflowSimulationScene* SimulationScene;
+	/** Simulation scene linked to that descriptor. Null once that scene has been destroyed, since this object can outlive it in the transaction buffer. */
+	class FDataflowSimulationScene* SimulationScene = nullptr;
 
 	/** Render geometry positions from interpolation */
 	TArray<TArray<FVector3f>> RenderPositions;
@@ -241,8 +257,17 @@ public:
 	/** Check if the simulation is locked or not */
 	bool IsSimulationLocked() const  {return bIsSimulationLocked;}
 
+	/** Check if a cache is currently being recorded (live simulation writing into the cache). */
+	bool IsRecordingCache() const { return bIsRecordingCache; }
+
+	/** What the viewport is currently displaying, set by the last user action (drives the viewport mode indicator). */
+	EDataflowPreviewMode GetPreviewMode() const { return PreviewMode; }
+
+	/** Set the current preview mode (called from the live-sim, scrub, and record actions). */
+	void SetPreviewMode(EDataflowPreviewMode InPreviewMode) { PreviewMode = InPreviewMode; }
+
 	/** Set the locked simulation flag */
-	void SetSimulationLocked(const bool bSimulationLocked, const bool bIsPlaying);
+	void SetSimulationLocked(const bool bSimulationLocked);
 
 	DECLARE_MULTICAST_DELEGATE_OneParam(FOnTimeRangeUpdated, const FDataflowSimulationScene&);
 	FOnTimeRangeUpdated OnTimeRangeUpdated;
@@ -263,6 +288,9 @@ private:
 	void WritePreviewPropertiesToDataflowOwner() const;
 
 	void UpdateTimelinedataFromAnimations();
+
+	/** Recompute NumFrames from TimeRange. */
+	void RecomputeNumFrames();
 
 	/** Recompute NumFrames from TimeRange and broadcast OnTimeRangeUpdated. */
 	void BroadcastTimeRangeUpdated();
@@ -309,6 +337,9 @@ private:
 
 	/** Boolean to check if the simulation is locked onto the timeline */
 	bool bIsSimulationLocked = false;
+
+	/** What the viewport is currently displaying, set by the last user action (live sim / scrub / record). */
+	EDataflowPreviewMode PreviewMode = EDataflowPreviewMode::Animation;
 };
 
 

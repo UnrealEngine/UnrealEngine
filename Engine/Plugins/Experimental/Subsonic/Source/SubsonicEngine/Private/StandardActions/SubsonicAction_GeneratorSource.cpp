@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "StandardActions/SubsonicAction_GeneratorSource.h"
 
@@ -6,23 +7,38 @@
 #include "StandardEventSubscribers/SubsonicGeneratorSourceSubscriber.h"
 #include "SubsonicDeviceUtils.h"
 #include "SubsonicExecutor.h"
+#include "SubsonicGeneratorSourceParameterStore.h"
 #include "SubsonicHandles.h"
 #include "SubsonicParameterStore.h"
 
 namespace UE::Subsonic
 {
-	void FSubsonicEventAction_GeneratorSourcePlay::Execute(const Core::FSubsonicExecutor& InExecutor, const Core::FActionHandle& InHandle) const
+	void FSubsonicEventAction_GeneratorSourcePlay::Execute(const Core::FSubsonicExecutor& InExecutor, const Core::FActionHandle& InHandle, const Core::FExecutorContext& InContext) const
 	{
 		using namespace UE::Subsonic::Core;
 
-		if (Sound == nullptr)
+		static const FName SoundPropName = BindingUtils::MakePathName(
+		{
+			GET_MEMBER_NAME_CHECKED(FSubsonicEventAction_GeneratorSourcePlay, Context),
+			GET_MEMBER_NAME_CHECKED(FGeneratorSourceContext, Sound)
+		});
+
+		const TObjectPtr<USoundWave>* Sound = GetParameter<TObjectPtr<USoundWave>>(InContext, SoundPropName);
+		if (!Sound || !*Sound)
 		{
 			return;
 		}
 
-		// Merge authored params (lowest priority) with trigger-time params from the executor.
-		FSubsonicParameterStore MergedParams = Parameters;
-		MergedParams.MergeFrom(InExecutor.GetParameters());
+		static const FName SourceParamsName = BindingUtils::MakePathName(
+		{
+			GET_MEMBER_NAME_CHECKED(FSubsonicEventAction_GeneratorSourcePlay, Context),
+			GET_MEMBER_NAME_CHECKED(FGeneratorSourceContext, SourceParameters)
+		});
+
+		// ResolveParameter (vs GetParameter) overlays any per-bag-entry bindings inside
+		// SourceParameters with their store values, so individually-bound parameters
+		// inside the bag reach PlaySound correctly.
+		const FGeneratorSourceParameterStore SourceParameters = ResolveParameter<FGeneratorSourceParameterStore>(InContext, SourceParamsName);
 
 		const FExecutorScopeKey ScopeKey(InExecutor);
 		if (USubsonicGeneratorSourceSubscriber* GeneratorSourceSubscriber = FindDeviceSubsystem<USubsonicGeneratorSourceSubscriber>(ScopeKey))
@@ -30,11 +46,11 @@ namespace UE::Subsonic
 			switch (Scope)
 			{
 			case ESubsonicExecutionScope::Global:
-				GeneratorSourceSubscriber->PlaySound(Name, *Sound, MergedParams);
+				GeneratorSourceSubscriber->PlaySound(Name, **Sound, SourceParameters);
 				break;
 
 			case ESubsonicExecutionScope::Executor:
-				GeneratorSourceSubscriber->PlaySound(ScopeKey, Name, *Sound, MergedParams);
+				GeneratorSourceSubscriber->PlaySound(ScopeKey, Name, **Sound, SourceParameters);
 				break;
 
 			default:
@@ -53,9 +69,21 @@ namespace UE::Subsonic
 
 		return Super::GetDisplayInfo();
 	}
+
+	void FSubsonicEventAction_GeneratorSourcePlay::OnPostLoad()
+	{
+		// Have to initialize parameters to ensure subsequent call to rebuild is acting with up-to-date sound instance.
+		if (Context.Sound)
+		{
+			Context.Sound->InitResources();
+		}
+
+		Context.RepopulateInterfaceParameterMetadata();
+		Context.RemoveStaleParameters();
+	}
 #endif // WITH_EDITOR
 
-	void FSubsonicEventAction_GeneratorSourceStop::Execute(const Core::FSubsonicExecutor& InExecutor, const Core::FActionHandle& InHandle) const
+	void FSubsonicEventAction_GeneratorSourceStop::Execute(const Core::FSubsonicExecutor& InExecutor, const Core::FActionHandle& InHandle, const Core::FExecutorContext& InContext) const
 	{
 		using namespace UE::Subsonic::Core;
 

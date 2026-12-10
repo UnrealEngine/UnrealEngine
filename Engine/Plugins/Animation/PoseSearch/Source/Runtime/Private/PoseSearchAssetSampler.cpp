@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "PoseSearch/PoseSearchAssetSampler.h"
 #include "Animation/AnimComposite.h"
@@ -115,41 +116,40 @@ static FTransform ExtractBlendSpaceRootMotion(float StartTime, float DeltaTime, 
 	FRootMotionMovementParams RootMotionParams;
 
 	// looking for conditions that will calculate an FTransform::Identity to early out
-	const bool bIsTrivial = FMath::IsNearlyZero(DeltaTime) || CachedPlayLength < UE_SMALL_NUMBER || AccumulatedRootTransform.Num() <= 1;
-	if (!bIsTrivial)
+	if (!FMath::IsFinite(StartTime) || !FMath::IsFinite(DeltaTime))
 	{
-		bool const bPlayingBackwards = (DeltaTime < 0.f);
-
-		float PreviousPosition = StartTime;
-		float CurrentPosition = StartTime;
-		float DesiredDeltaMove = DeltaTime;
-
-		do
-		{
-			// Disable looping here. Advance to desired position, or beginning / end of animation 
-			const ETypeAdvanceAnim AdvanceType = FAnimationRuntime::AdvanceTime(false, DesiredDeltaMove, CurrentPosition, CachedPlayLength);
-
-			// Verify position assumptions
-			//ensureMsgf(bPlayingBackwards ? (CurrentPosition <= PreviousPosition) : (CurrentPosition >= PreviousPosition), TEXT("in Animation %s(Skeleton %s) : bPlayingBackwards(%d), PreviousPosition(%0.2f), Current Position(%0.2f)"),
-			//	*GetName(), *GetNameSafe(GetSkeleton()), bPlayingBackwards, PreviousPosition, CurrentPosition);
-
-			RootMotionParams.Accumulate(ExtractBlendSpaceRootMotionFromRange(PreviousPosition, CurrentPosition, AccumulatedRootTransform, RootTransformSamplingRate));
-
-			// If we've hit the end of the animation, and we're allowed to loop, keep going.
-			if ((AdvanceType == ETAA_Finished) && bAllowLooping)
-			{
-				const float ActualDeltaMove = (CurrentPosition - PreviousPosition);
-				DesiredDeltaMove -= ActualDeltaMove;
-
-				PreviousPosition = bPlayingBackwards ? CachedPlayLength : 0.f;
-				CurrentPosition = PreviousPosition;
-			}
-			else
-			{
-				break;
-			}
-		} while (true);
+		return RootMotionParams.GetRootMotionTransform();
 	}
+	if (FMath::IsNearlyZero(DeltaTime) || CachedPlayLength < UE_SMALL_NUMBER || AccumulatedRootTransform.Num() <= 1)
+	{
+		return RootMotionParams.GetRootMotionTransform();
+	}
+
+	const bool bPlayingBackwards = (DeltaTime < 0.f);
+	float PreviousPosition = bAllowLooping ? FMath::Wrap(StartTime, 0.f, CachedPlayLength) : StartTime;
+	float CurrentPosition = PreviousPosition;
+	float DesiredDeltaMove = DeltaTime;
+	do
+	{
+		// Disable looping here. Advance to desired position, or beginning / end of animation 
+		const ETypeAdvanceAnim AdvanceType = FAnimationRuntime::AdvanceTime(false, DesiredDeltaMove, CurrentPosition, CachedPlayLength);
+
+		// Verify position assumptions
+		//ensureMsgf(bPlayingBackwards ? (CurrentPosition <= PreviousPosition) : (CurrentPosition >= PreviousPosition), TEXT("in Animation %s(Skeleton %s) : bPlayingBackwards(%d), PreviousPosition(%0.2f), Current Position(%0.2f)"),
+		//	*GetName(), *GetNameSafe(GetSkeleton()), bPlayingBackwards, PreviousPosition, CurrentPosition);
+
+		RootMotionParams.Accumulate(ExtractBlendSpaceRootMotionFromRange(PreviousPosition, CurrentPosition, AccumulatedRootTransform, RootTransformSamplingRate));
+
+		// If we've hit the end of the animation, and we're allowed to loop, keep going.
+		if ((AdvanceType != ETAA_Finished) || !bAllowLooping)
+		{
+			break;
+		}
+
+		DesiredDeltaMove -= (CurrentPosition - PreviousPosition);
+		PreviousPosition = bPlayingBackwards ? CachedPlayLength : 0.f;
+		CurrentPosition = PreviousPosition;
+	} while (DesiredDeltaMove != 0.0f);
 
 	return RootMotionParams.GetRootMotionTransform();
 }
@@ -255,7 +255,11 @@ FAnimationAssetSampler::~FAnimationAssetSampler() = default;
 void FAnimationAssetSampler::Init(const UAnimationAsset* InAnimationAsset, const FTransform& InRootTransformOrigin, const FVector& InBlendParameters, int32 InRootTransformSamplingRate, bool bPreProcessRootTransform, bool bInEnforceCompressedDataSampling)
 {
 	check(!InAnimationAsset || (InAnimationAsset->GetPackage() && !InAnimationAsset->HasAnyFlags(RF_MirroredGarbage)));
-	
+	if (InAnimationAsset && !IsSupportedAnimationAsset(InAnimationAsset))
+	{
+		UE_LOGF(LogPoseSearch, Error, "FAnimationAssetSampler::Init: '%ls' of class %ls is not a supported animation asset. Only UAnimSequenceBase and UBlendSpace assets can be sampled", *InAnimationAsset->GetName(), *InAnimationAsset->GetClass()->GetName());
+	}
+
 	AnimationAssetPtr = InAnimationAsset;
 	RootTransformOrigin = InRootTransformOrigin;
 	BlendParameters = InBlendParameters;
@@ -326,6 +330,11 @@ float FAnimationAssetSampler::WrapOrClampTime(float Time, float PlayLength, bool
 	}
 		
 	return FMath::Clamp(Time, 0.f, PlayLength);
+}
+
+bool FAnimationAssetSampler::IsSupportedAnimationAsset(const UAnimationAsset* AnimAsset)
+{
+	return AnimAsset && (AnimAsset->IsA<UAnimSequenceBase>() || AnimAsset->IsA<UBlendSpace>());
 }
 
 const UAnimationAsset* FAnimationAssetSampler::GetAsset() const
@@ -667,37 +676,27 @@ void FAnimationAssetSampler::Process()
 	}
 }
 
-void FAnimationAssetSampler::ExtractAnimNotifyContext(float Time, FAnimNotifyContext& PreAllocatedNotifyContext) const
+void FAnimationAssetSampler::ExtractAnimNotifyContext(float Time, FAnimNotifyContext& PreAllocatedNotifyContext, float Interval) const
 {
-	float SampleTime = Time;
-
 	// resetting PreAllocatedNotifyContext without losing ActiveNotifies allocation 
 	PreAllocatedNotifyContext.TickRecord = nullptr;
 	PreAllocatedNotifyContext.ActiveNotifies.Reset();
 
+	const UAnimSequenceBase* SequenceBase = nullptr;
+	float SampleTime = Time;
 	if (const UBlendSpace* BlendSpace = Cast<UBlendSpace>(AnimationAssetPtr.Get()))
 	{
 		if (BlendSpace->NotifyTriggerMode == ENotifyTriggerMode::HighestWeightedAnimation)
 		{
-			// Set up blend samples
 			TArray<FBlendSampleData> BlendSamples;
 			int32 TriangulationIndex = 0;
 			if (BlendSpace->GetSamplesFromBlendInput(BlendParameters, BlendSamples, TriangulationIndex, true))
 			{
-				// Find highest weighted
-				const int32 HighestWeightIndex = GetHighestWeightSample(BlendSamples);
-				const FBlendSampleData& BlendSample = BlendSamples[HighestWeightIndex];
-				if (BlendSample.Animation)
+				// notifies come from the highest weighted sample, with Time rescaled into the sample time space
+				SequenceBase = BlendSamples[GetHighestWeightSample(BlendSamples)].Animation;
+				if (SequenceBase && CachedPlayLength > UE_KINDA_SMALL_NUMBER)
 				{
-					// getting pose search notifies in an interval of size ExtractionInterval, centered on Time
-					if (CachedPlayLength > UE_KINDA_SMALL_NUMBER)
-					{
-						SampleTime = Time * (BlendSample.Animation->GetPlayLength() / CachedPlayLength);
-					}
-
-					// Get notifies for highest weighted
-					const float ExtractionStartTime = FMath::Min(SampleTime, BlendSample.Animation->GetPlayLength()) - (ExtractionInterval * 0.5f);
-					BlendSample.Animation->GetAnimNotifies(ExtractionStartTime, ExtractionInterval, PreAllocatedNotifyContext);
+					SampleTime = Time * (SequenceBase->GetPlayLength() / CachedPlayLength);
 				}
 			}
 		}
@@ -706,15 +705,26 @@ void FAnimationAssetSampler::ExtractAnimNotifyContext(float Time, FAnimNotifyCon
 			UE_LOGF(LogPoseSearch, Error, "FAnimationAssetSampler::ExtractAnimNotifyContext: Unsupported BlendSpace NotifyTriggerMode for '%ls'", *BlendSpace->GetName());
 		}
 	}
-	else if (const UAnimSequenceBase* SequenceBase = Cast<UAnimSequenceBase>(AnimationAssetPtr.Get()))
-	{
-		// getting pose search notifies in an interval of size ExtractionInterval, centered on Time
-		const float ExtractionStartTime = FMath::Min(Time, SequenceBase->GetPlayLength()) - (ExtractionInterval * 0.5f);
-		SequenceBase->GetAnimNotifies(ExtractionStartTime, ExtractionInterval, PreAllocatedNotifyContext);
-	}
 	else
 	{
-		checkNoEntry();
+		// null for unsupported asset classes (UPoseAsset for instance), already reported by Init: they carry no notifies
+		SequenceBase = Cast<UAnimSequenceBase>(AnimationAssetPtr.Get());
+	}
+
+	if (SequenceBase)
+	{
+		const float StartTime = FMath::Min(SampleTime, SequenceBase->GetPlayLength()) - (Interval * 0.5f);
+		const UAnimComposite* Composite = Cast<UAnimComposite>(SequenceBase);
+		if (Composite && !Composite->Notifies.IsEmpty())
+		{
+			// notifies authored on the composite own it, so the segments ones are skipped (UAnimComposite::GetAnimNotifiesFromDeltaPositions
+			// would gather them as well). End time clamped as UAnimSequenceBase::GetAnimNotifies does
+			Composite->UAnimSequenceBase::GetAnimNotifiesFromDeltaPositions(StartTime, FMath::Clamp(StartTime + Interval, 0.f, Composite->GetPlayLength()), PreAllocatedNotifyContext);
+		}
+		else
+		{
+			SequenceBase->GetAnimNotifies(StartTime, Interval, PreAllocatedNotifyContext);
+		}
 	}
 }
 

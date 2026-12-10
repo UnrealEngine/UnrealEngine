@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "ImgMediaScheduler.h"
 
@@ -41,13 +42,7 @@ void FImgMediaScheduler::Initialize()
 		return; // already initialized
 	}
 
-	int32 NumWorkers = GetDefault<UImgMediaSettings>()->CacheThreads;
-
-	if (NumWorkers <= 0)
-	{
-		NumWorkers = FPlatformMisc::NumberOfWorkerThreadsToSpawn();
-	}
-
+	int32 NumWorkers = GetTargetNumWorkers();
 	uint32 StackSize = GetWorkerStackSize();
 
 	// create worker threads
@@ -77,6 +72,14 @@ uint32 FImgMediaScheduler::GetWorkerStackSize()
 }
 
 
+int32 FImgMediaScheduler::GetTargetNumWorkers() const
+{
+	const int32 NumWorkers = GetDefault<UImgMediaSettings>()->CacheThreads;
+
+	return (NumWorkers > 0) ? NumWorkers : FPlatformMisc::NumberOfWorkerThreadsToSpawn();
+}
+
+
 void FImgMediaScheduler::CreateWorker(uint32 StackSize)
 {
 	FImgMediaSchedulerThread* Thread = new FImgMediaSchedulerThread(*this, StackSize, TPri_Normal);
@@ -94,22 +97,36 @@ void FImgMediaScheduler::RegisterLoader(const TSharedRef<FImgMediaLoader, ESPMod
 
 void FImgMediaScheduler::Shutdown()
 {
-	FScopeLock Lock(&CriticalSection);
+	TArray<FImgMediaSchedulerThread*> ThreadsToDelete;
+	{
+		FScopeLock Lock(&CriticalSection);
 
 #if WITH_EDITOR
-	UImgMediaSettings::OnSettingsChanged().Remove(UpdateSettingsHandle);
+		UImgMediaSettings::OnSettingsChanged().Remove(UpdateSettingsHandle);
 #endif
 
-	// destroy worker threads
-	for (FImgMediaSchedulerThread* Thread : AllThreads)
+		for (FImgMediaSchedulerThread* Thread : AllThreads)
+		{
+			Thread->RequestStop();
+		}
+
+		ThreadsToDelete = MoveTemp(AllThreads);
+		AvailableThreads.Empty();
+
+#if WITH_EDITOR
+		ThreadsToDelete.Append(RetiredThreads);
+		RetiredThreads.Empty();
+#endif
+
+		LoaderRoundRobin = INDEX_NONE;
+	}
+
+	// Outside the lock: each destructor waits for its worker to finish the job it is on, and the worker
+	// then needs the lock once more in GetWorkOrReturnToPool to see that it has been stopped.
+	for (FImgMediaSchedulerThread* Thread : ThreadsToDelete)
 	{
 		delete Thread;
 	}
-
-	AllThreads.Empty();
-	AvailableThreads.Empty();
-
-	LoaderRoundRobin = INDEX_NONE;
 }
 
 
@@ -146,6 +163,10 @@ void FImgMediaScheduler::RemoveLoader(int32 LoaderIndex)
 
 void FImgMediaScheduler::TickInput(FTimespan DeltaTime, FTimespan Timecode)
 {
+#if WITH_EDITOR
+	DeleteRetiredThreads();
+#endif
+
 	FScopeLock Lock(&CriticalSection);
 
 	while (AvailableThreads.Num() > 0)
@@ -170,11 +191,16 @@ void FImgMediaScheduler::TickInput(FTimespan DeltaTime, FTimespan Timecode)
 
 IQueuedWork* FImgMediaScheduler::GetWorkOrReturnToPool(FImgMediaSchedulerThread* Thread)
 {
-#if WITH_EDITOR
-	bool DeleteThread = false;
-#endif
 	{
 		FScopeLock Lock(&CriticalSection);
+
+		// A stopping worker gets no more work and must not re-enter the pool: it is about to exit and
+		// be deleted, either because it was retired or because the scheduler is shutting down. Checked
+		// under the lock because Shutdown() stops workers and empties the pool under that same lock.
+		if ((Thread != nullptr) && Thread->IsStopping())
+		{
+			return nullptr;
+		}
 
 		if ((Thread == nullptr) || FPlatformProcess::SupportsMultithreading())
 		{
@@ -210,16 +236,13 @@ IQueuedWork* FImgMediaScheduler::GetWorkOrReturnToPool(FImgMediaSchedulerThread*
 		if (Thread != nullptr)
 		{
 #if WITH_EDITOR
-			// If there are too many workers then delete this one.
-			int32 NumWorkers = GetDefault<UImgMediaSettings>()->CacheThreads;
-			if (NumWorkers <= 0)
-			{
-				NumWorkers = FPlatformMisc::NumberOfWorkerThreadsToSpawn();
-			}
-			if (NumWorkers < AllThreads.Num())
+			// If there are too many workers then retire this one. It cannot be deleted here: this
+			// runs on the worker's own thread, and the destructor waits for that thread to exit.
+			if (GetTargetNumWorkers() < AllThreads.Num())
 			{
 				AllThreads.Remove(Thread);
-				DeleteThread = true;
+				Thread->RequestStop();
+				RetiredThreads.Add(Thread);
 			}
 			else
 			{
@@ -231,15 +254,8 @@ IQueuedWork* FImgMediaScheduler::GetWorkOrReturnToPool(FImgMediaSchedulerThread*
 		}
 	}
 
-#if WITH_EDITOR
-	if (DeleteThread)
-	{
-		delete Thread;
-	}
-#endif
-
 	return nullptr;
-	}
+}
 
 
 #if WITH_EDITOR
@@ -248,13 +264,30 @@ void FImgMediaScheduler::UpdateSettings(const UImgMediaSettings* Settings)
 {
 	FScopeLock Lock(&CriticalSection);
 
-	// Create more workers if needed.
+	// Create more workers if needed. Surplus workers retire themselves, see GetWorkOrReturnToPool.
+	const int32 NumWorkers = GetTargetNumWorkers();
 	uint32 StackSize = GetWorkerStackSize();
-	while (Settings->CacheThreads > AllThreads.Num())
+	while (NumWorkers > AllThreads.Num())
 	{
 		CreateWorker(StackSize);
 	}
+}
 
+
+void FImgMediaScheduler::DeleteRetiredThreads()
+{
+	TArray<FImgMediaSchedulerThread*> ThreadsToDelete;
+	{
+		FScopeLock Lock(&CriticalSection);
+		ThreadsToDelete = MoveTemp(RetiredThreads);
+	}
+
+	// Outside the lock: each destructor waits for its thread to exit, which it does straight after
+	// the GetWorkOrReturnToPool call that retired it, without needing the lock again.
+	for (FImgMediaSchedulerThread* Thread : ThreadsToDelete)
+	{
+		delete Thread;
+	}
 }
 
 #endif

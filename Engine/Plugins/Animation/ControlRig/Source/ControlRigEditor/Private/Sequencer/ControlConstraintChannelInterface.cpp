@@ -1,4 +1,5 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "ControlConstraintChannelInterface.h"
 
@@ -204,6 +205,10 @@ bool FControlConstraintChannelInterface::SmartConstraintKey(
 				}
 			}
 			
+			// Tangent Compensation: capture the OLD parent world transform (ChildWorld * ChildLocal.Inverse()) NOW, before the Evaluator runs or the constraint activates.
+			const FTransform OldParentToWorld =
+				ControlHandle->GetLocalTransform().Inverse() * ControlHandle->GetGlobalTransform();
+
 			// store child and space transforms for these frames
 			FCompensationEvaluator Evaluator(InConstraint);
 			Evaluator.ComputeLocalTransforms(ControlRig->GetWorld(), EvalParams);
@@ -211,9 +216,12 @@ bool FControlConstraintChannelInterface::SmartConstraintKey(
 
 			const bool bUpdateDefault = bNeedsCompensation && ChildLocals.IsEmpty() && bInfiniteInput;
 			
-			// store tangents at this time
-			TArray<FMovieSceneTangentData> Tangents;
-			int32 ChannelIndex = 0, NumChannels = 0;
+			// Tangent Compensation: capture per-frame tangents at EVERY frame in FramesToCompensate BEFORE modifying the section; TimeIndexInFrames marks where *Time lives.
+			TArray<TArray<FMovieSceneConstraintTangentCacheEntry>> TangentsPerFrame;
+			int32 ChannelIndex       = 0;
+			int32 NumChannels        = 0;
+			int32 TimeIndexInFrames  = INDEX_NONE;
+			ERigControlType ControlType = ERigControlType::Bool;  // sentinel; overwritten below if ControlElement is valid
 
 			FChannelMapInfo* pChannelIndex = nullptr;
 			FRigControlElement* ControlElement = nullptr;
@@ -222,11 +230,21 @@ bool FControlConstraintChannelInterface::SmartConstraintKey(
 			if (pChannelIndex && ControlElement)
 			{
 				// get the number of float channels to treat
-				NumChannels = FControlRigSpaceChannelHelpers::GetNumFloatChannels(ControlElement->Settings.ControlType);
+				const FControlSettingsTopology& ControlElementSettings = ControlRig->GetHierarchy()->GetControlSettingsTopology(ControlElement);
+				ControlType = ControlElementSettings.ControlType;
+				NumChannels = FControlRigSpaceChannelHelpers::GetNumFloatChannels(ControlType);
 				if (bNeedsCompensation && !bInfiniteInput && NumChannels > 0)
 				{
 					ChannelIndex = pChannelIndex->ChannelIndex;
-					EvaluateTangentAtThisTime<FMovieSceneFloatChannel>(ChannelIndex, NumChannels, TransformSection, *Time, Tangents);
+					TangentsPerFrame.SetNum(FramesToCompensate.Num());
+					for (int32 FrameIdx = 0; FrameIdx < FramesToCompensate.Num(); ++FrameIdx)
+					{
+						EvaluateTangentAtThisTime<FMovieSceneFloatChannel>(ChannelIndex, NumChannels, TransformSection, FramesToCompensate[FrameIdx], TangentsPerFrame[FrameIdx]);
+						if (FramesToCompensate[FrameIdx] == *Time)
+						{
+							TimeIndexInFrames = FrameIdx;
+						}
+					}
 				}
 			}
 		
@@ -240,10 +258,12 @@ bool FControlConstraintChannelInterface::SmartConstraintKey(
 				ControlHandle->AddTransformKeys({ TimeMinusOne },
 					{ ChildLocals[0] }, ChannelsToKey, TickResolution, ConstraintSection, true);
 
-				// set tangents at Time-1
-				if (NumChannels > 0) //-V547
+				// set tangents at Time-1, using the cache captured at *Time (Time-1 lives in the
+				// OLD parent space and the *Time tangent represents the world-tangent we want
+				// to preserve through the switch).
+				if (NumChannels > 0 && TangentsPerFrame.IsValidIndex(TimeIndexInFrames)) //-V547
 				{
-					SetTangentsAtThisTime<FMovieSceneFloatChannel>(ChannelIndex, NumChannels, TransformSection, TimeMinusOne, Tangents);
+					SetTangentsAtThisTime<FMovieSceneFloatChannel>(ChannelIndex, NumChannels, TransformSection, TimeMinusOne, TangentsPerFrame[TimeIndexInFrames]);
 				}
 			}
 
@@ -301,9 +321,46 @@ bool FControlConstraintChannelInterface::SmartConstraintKey(
 				}
 
 				// set tangents at Time
+				if (bNeedsCompensation && !bInfiniteInput && NumChannels > 0 && TangentsPerFrame.IsValidIndex(TimeIndexInFrames))
+				{
+					SetTangentsAtThisTime<FMovieSceneFloatChannel>(ChannelIndex, NumChannels, TransformSection, *Time, TangentsPerFrame[TimeIndexInFrames]);
+				}
+
+				// Tangent Compensation: re-route the captured tangents old->world->new parent PER FRAME (both parents may animate over FramesToCompensate); gated per axis-group on the control type.
 				if (bNeedsCompensation && !bInfiniteInput && NumChannels > 0)
 				{
-					SetTangentsAtThisTime<FMovieSceneFloatChannel>(ChannelIndex, NumChannels, TransformSection, *Time, Tangents);
+					const int32 TranslationOffset = FControlRigSpaceChannelHelpers::GetTranslationChannelOffset(ControlType);
+					const int32 RotationOffset    = FControlRigSpaceChannelHelpers::GetRotationChannelOffset(ControlType);
+
+					for (int32 FrameIdx = 0; FrameIdx < FramesToCompensate.Num(); ++FrameIdx)
+					{
+						// Evaluator arrays are NumFrames+1 (index 0 = FramesToCompensate[0]-1), so this frame is at EvalIdx.
+						const int32 EvalIdx = FrameIdx + 1;
+						const FTransform FrameOldParent = Evaluator.OldParentGlobals.IsValidIndex(EvalIdx) ? Evaluator.OldParentGlobals[EvalIdx] : OldParentToWorld;
+						const FTransform FrameNewParent = Evaluator.SpaceGlobals.IsValidIndex(EvalIdx) ? Evaluator.SpaceGlobals[EvalIdx] : InConstraint->GetParentGlobalTransform();
+
+						const FFrameNumber SingleFrame[1] = { FramesToCompensate[FrameIdx] };
+						const TArray<FMovieSceneConstraintTangentCacheEntry> SingleCache[1] = { TangentsPerFrame[FrameIdx] };
+						const TArrayView<const FFrameNumber> FrameView(SingleFrame, 1);
+						const TArrayView<const TArray<FMovieSceneConstraintTangentCacheEntry>> CacheView(SingleCache, 1);
+
+						if (TranslationOffset != INDEX_NONE)
+						{
+							UE::MovieScene::TangentCompensation::CompensateTranslationTangents<FMovieSceneFloatChannel>(
+								TransformSection, ChannelIndex + TranslationOffset, FrameView, CacheView, FrameOldParent, FrameNewParent);
+						}
+						if (RotationOffset != INDEX_NONE)
+						{
+							UE::MovieScene::TangentCompensation::CompensateRotationTangents<FMovieSceneFloatChannel>(
+								TransformSection, ChannelIndex + RotationOffset, RotationOffset, FrameView, CacheView, FrameOldParent, FrameNewParent);
+						}
+					}
+
+					// Per-frame calls leave CompensateRotationTangents' internal winding dead, so wind + AutoSetTangents once over the range (includes the Time-1 key).
+					if (RotationOffset != INDEX_NONE && !FramesToCompensate.IsEmpty())
+					{
+						TransformSection->FixRotationWinding(ControlName, FMath::Min(FramesToCompensate[0], *Time - 1), FramesToCompensate.Last());
+					}
 				}
 			}
 

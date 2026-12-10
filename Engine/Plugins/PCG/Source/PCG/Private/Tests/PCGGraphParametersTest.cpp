@@ -1,10 +1,13 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #if WITH_EDITOR
 
 #include "Tests/PCGTestsCommon.h"
 
 #include "PCGGraph.h"
+#include "Helpers/PCGGraphParametersHelpers.h"
+
 #include "StructUtils/PropertyBag.h"
 #include "StructUtils/StructView.h"
 
@@ -20,7 +23,9 @@ IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(FPCGGraphRenameUserParametersPropagates,
 IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(FPCGGraphChangeTypeUserParametersPropagates, FPCGTestBaseClass, "Plugins.PCG.Graph.ChangeTypeUserParameterPropagates", PCGTestsCommon::TestFlags)
 IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(FPCGGraphRemovingGraphCleansUserParameters, FPCGTestBaseClass, "Plugins.PCG.Graph.RemovingGraphCleansUserParameters", PCGTestsCommon::TestFlags)
 IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(FPCGGraphSetGraphUpdatesUserParameters, FPCGTestBaseClass, "Plugins.PCG.Graph.SetGraphCleansUserParameters", PCGTestsCommon::TestFlags)
+IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(FPCGGraphParametersHelpersIsOverridden, FPCGTestBaseClass, "Plugins.PCG.Graph.ParametersHelpers.IsOverridden", PCGTestsCommon::TestFlags)
 IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(FPCGGraphSetValueUserParametersPropagates, FPCGTestBaseClass, "Plugins.PCG.Graph.SetValueUserParametersPropagates", PCGTestsCommon::TestFlags)
+IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(FPCGGraphParametersHelpersNullGraph, FPCGTestBaseClass, "Plugins.PCG.Graph.ParametersHelpers.NullGraph", PCGTestsCommon::TestFlags)
 
 #define PCG_FMT(Text, ...) FString::Printf(TEXT(Text), __VA_ARGS__)
 
@@ -405,6 +410,40 @@ bool FPCGGraphSetGraphUpdatesUserParameters::RunTest(const FString& Parameters)
 	return true;
 }
 
+bool FPCGGraphParametersHelpersIsOverridden::RunTest(const FString& Parameters)
+{
+	UPCGGraph* Graph = NewObject<UPCGGraph>();
+	UPCGGraphInstance* GraphInstance = NewObject<UPCGGraphInstance>();
+
+	GraphInstance->SetGraph(Graph);
+
+	const FName MyPropertyName = TEXT("MyProperty");
+
+	Graph->UpdateUserParametersStruct([MyPropertyName](FInstancedPropertyBag& UserParameters)
+	{
+		UserParameters.AddProperty(MyPropertyName, EPropertyBagPropertyType::Double, nullptr);
+	});
+
+	const FPropertyBagPropertyDesc* PropertyDesc = GraphInstance->GetUserParametersStruct()->FindPropertyDescByName(MyPropertyName);
+	UTEST_NOT_NULL("Property exists on GraphInstance", PropertyDesc);
+	if (PropertyDesc == nullptr)
+	{
+		return false;
+	}
+
+	UTEST_FALSE("Graph parameter is not overridden", UPCGGraphParametersHelpers::IsOverridden(Graph, MyPropertyName));
+	UTEST_FALSE("GraphInstance parameter is not overridden by default", UPCGGraphParametersHelpers::IsOverridden(GraphInstance, MyPropertyName));
+	UTEST_FALSE("Missing parameter is not overridden", UPCGGraphParametersHelpers::IsOverridden(GraphInstance, TEXT("Missing")));
+
+	GraphInstance->UpdatePropertyOverride(PropertyDesc->CachedProperty, /*bMarkAsOverridden=*/true);
+	UTEST_TRUE("GraphInstance parameter is overridden after marking it", UPCGGraphParametersHelpers::IsOverridden(GraphInstance, MyPropertyName));
+
+	GraphInstance->UpdatePropertyOverride(PropertyDesc->CachedProperty, /*bMarkAsOverridden=*/false);
+	UTEST_FALSE("GraphInstance parameter is not overridden after reset", UPCGGraphParametersHelpers::IsOverridden(GraphInstance, MyPropertyName));
+
+	return true;
+}
+
 bool FPCGGraphSetValueUserParametersPropagates::RunTest(const FString& Parameters)
 {
 	UPCGGraph* Graph = NewObject<UPCGGraph>();
@@ -448,6 +487,21 @@ bool FPCGGraphSetValueUserParametersPropagates::RunTest(const FString& Parameter
 
 	if (!Verification(GraphInstance, TEXT("GraphInstance"))) { return false; }
 	if (!Verification(GraphInstanceChild, TEXT("GraphInstanceChild"))) { return false; }
+
+	return true;
+}
+
+bool FPCGGraphParametersHelpersNullGraph::RunTest(const FString& Parameters)
+{
+	AddExpectedError(TEXT("Invalid graph interface."), EAutomationExpectedErrorFlags::Contains, /*Occurrences=*/3, /*bIsRegex=*/false);
+	AddExpectedError(TEXT("does not exist."), EAutomationExpectedErrorFlags::Contains, /*Occurrences=*/1, /*bIsRegex=*/false);
+
+	UTEST_EQUAL("Null graph float getter returns default", UPCGGraphParametersHelpers::GetFloatParameter(nullptr, TEXT("Missing")), 0.0f);
+	UTEST_EQUAL("Null graph vector getter returns default", UPCGGraphParametersHelpers::GetVectorParameter(nullptr, TEXT("Missing")), FVector::ZeroVector);
+	UPCGGraphParametersHelpers::SetFloatParameter(nullptr, TEXT("Missing"), 1.0f);
+
+	UPCGGraph* Graph = NewObject<UPCGGraph>();
+	UTEST_EQUAL("Missing parameter on valid graph returns default", UPCGGraphParametersHelpers::GetFloatParameter(Graph, TEXT("Missing")), 0.0f);
 
 	return true;
 }

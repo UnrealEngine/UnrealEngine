@@ -1,10 +1,11 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "WorldPartition/WorldPartitionHLODsBuilder.h"
 
 #include "CoreMinimal.h"
-#include "DiffUtils.h"
 #include "HAL/FileManager.h"
+#include "HAL/IConsoleManager.h"
 #include "Logging/LogMacros.h"
 #include "Misc/CommandLine.h"
 #include "Misc/ConfigCacheIni.h"
@@ -64,6 +65,18 @@ DEFINE_LOG_CATEGORY_STATIC(LogWorldPartitionHLODsBuilder, Log, All);
 static const FString DistributedBuildWorkingDirName = TEXT("HLODTemp");
 static const FString DistributedBuildManifestName = TEXT("HLODBuildManifest.ini");
 static const FString BuildProductsFileName = TEXT("BuildProducts.txt");
+static const FString WorkingDirFileManifestName = TEXT("HLODWorkingDirFileManifest.txt");
+
+// Temporary mitigation for distributed HLOD builds running against stale agent workspaces. When a parent HLOD's
+// persisted child list references a child HLOD that no longer exists in the world partition, the Build step drops
+// the dangling reference and rebuilds the parent from its remaining children instead of failing the whole build.
+// Set to 0 to restore strict validation once the build agents have been conformed.
+static int32 GHLODBuildTolerateDanglingChildren = 1;
+static FAutoConsoleVariableRef CVarHLODBuildTolerateDanglingChildren(
+	TEXT("r.HLOD.Build.TolerateDanglingChildren"),
+	GHLODBuildTolerateDanglingChildren,
+	TEXT("When enabled (default), the distributed HLOD Build step ignores references to child HLODs no longer present in the world partition (rebuilding the parent without them) instead of failing validation. Children known to the world partition but out of order remain a fatal error."),
+	ECVF_Default);
 
 FString GetHLODBuilderFolderName(uint32 BuilderIndex) { return FString::Printf(TEXT("HLODBuilder%d"), BuilderIndex); }
 FString GetToSubmitFolderName() { return TEXT("ToSubmit"); }
@@ -662,7 +675,7 @@ bool UWorldPartitionHLODsBuilder::SetupHLODActors()
 
 				for (int32 Idx = 0; Idx < BuilderCount; Idx++)
 				{
-					if (!CopyFilesToWorkingDir(GetHLODBuilderFolderName(Idx), BuildersFilesPerWorld[WorldIndex][Idx], WorkingDir, BuildProducts))
+					if (!CopyFilesToWorkingDir(GetHLODBuilderFolderName(Idx), BuildersFilesPerWorld[WorldIndex][Idx], WorkingDir, BuildProducts, /*bWriteFileManifest=*/true))
 					{
 						return false;
 					}
@@ -1386,10 +1399,23 @@ bool UWorldPartitionHLODsBuilder::ValidateWorkload(const FHLODWorkload& Workload
 			{
 				const FHLODActorDesc* HLODActorDesc = static_cast<const FHLODActorDesc*>(bUsingUnsavedHLODActor ? UnsavedHLODActorDesc.Get() : ActorDescInstance->GetActorDesc());
 
+				// A child that is missing from the workload AND no longer known to the world partition is a stale/dangling
+				// reference (a child actor that was deleted or superseded but still listed in this parent's persisted desc).
+				// It cannot be a real ordering dependency, so when toleration is enabled we drop the reference and let the
+				// parent rebuild from its remaining children instead of failing the whole distributed build. A child that IS
+				// known but out of order stays fatal, as that indicates a genuine workload partitioning problem.
+				const bool bTolerateDangling = GHLODBuildTolerateDanglingChildren != 0;
+
 				for (const FGuid& ChildHLODActorGuid : HLODActorDesc->GetChildHLODActors())
 				{
 					if (!ProcessedHLOD.Contains(ChildHLODActorGuid))
 					{
+						if (bTolerateDangling && !CurrentWorldPartition->GetActorDescInstance(ChildHLODActorGuid))
+						{
+							UE_LOGF(LogWorldPartitionHLODsBuilder, Warning, "HLOD actor (\"%ls\") references child (\"%ls\") that no longer exists in the world partition; rebuilding without it.", *HLODActorGuid.ToString(), *ChildHLODActorGuid.ToString());
+							continue;
+						}
+
 						UE_LOGF(LogWorldPartitionHLODsBuilder, Error, "Child HLOD actor (\"%ls\") missing or out of order in HLOD workload, exiting...", *ChildHLODActorGuid.ToString());
 						return false;
 					}
@@ -1402,6 +1428,12 @@ bool UWorldPartitionHLODsBuilder::ValidateWorkload(const FHLODWorkload& Workload
 					{
 						if (!ProcessedHLOD.Contains(ExternalChildHLODActorGuid))
 						{
+							if (bTolerateDangling && !CurrentWorldPartition->GetActorDescInstance(ExternalChildHLODActorGuid))
+							{
+								UE_LOGF(LogWorldPartitionHLODsBuilder, Warning, "HLOD actor (\"%ls\") references external child (\"%ls\") that no longer exists in the world partition; rebuilding without it.", *HLODActorGuid.ToString(), *ExternalChildHLODActorGuid.ToString());
+								continue;
+							}
+
 							UE_LOGF(LogWorldPartitionHLODsBuilder, Error, "External child HLOD actor (\"%ls\") missing or out of order in HLOD workload, exiting...", *ExternalChildHLODActorGuid.ToString());
 							return false;
 						}
@@ -1533,19 +1565,23 @@ const FName FileAction_Add(TEXT("Add"));
 const FName FileAction_Edit(TEXT("Edit"));
 const FName FileAction_Delete(TEXT("Delete"));
 
-bool UWorldPartitionHLODsBuilder::CopyFilesToWorkingDir(const FString& TargetDir, const FBuilderModifiedFiles& Files, const FString& WorkingDir, TArray<FString>& BuildProducts)
+bool UWorldPartitionHLODsBuilder::CopyFilesToWorkingDir(const FString& TargetDir, const FBuilderModifiedFiles& Files, const FString& WorkingDir, TArray<FString>& BuildProducts, bool bWriteFileManifest)
 {
 	const FString AbsoluteTargetDir = WorkingDir / TargetDir / TEXT("");
 	const FString BaseDir = GetDistributedBuildBaseDir();
 
 	bool bSuccess = true;
+	TArray<FString> StagedRelativeFiles;
 
 	auto CopyFileToWorkingDir = [&](const FString& SourceFilename, const FName FileAction)
 	{
 		FString SourceFilenameRelativeToProject = SourceFilename;
 		FPaths::MakePathRelativeTo(SourceFilenameRelativeToProject, *FPaths::ProjectDir());
 
-		FString TargetFilename = AbsoluteTargetDir / FileAction.ToString() / SourceFilenameRelativeToProject;
+		const FString RelativeToTargetDir = FileAction.ToString() / SourceFilenameRelativeToProject;
+		StagedRelativeFiles.Add(RelativeToTargetDir);
+
+		FString TargetFilename = AbsoluteTargetDir / RelativeToTargetDir;
 
 		// Store path relative to HLODTemp base directory for portability
 		FString RelativeTargetFilename = TargetFilename;
@@ -1583,6 +1619,22 @@ bool UWorldPartitionHLODsBuilder::CopyFilesToWorkingDir(const FString& TargetDir
 	if (!bSuccess)
 	{
 		return false;
+	}
+
+	// Record exactly which files were staged into this folder, so the consuming step can reconcile against it and
+	// ignore strays left by a previous job on a reused agent.
+	if (bWriteFileManifest)
+	{
+		const FString FileManifestFilename = AbsoluteTargetDir / WorkingDirFileManifestName;
+		if (!FFileHelper::SaveStringArrayToFile(StagedRelativeFiles, *FileManifestFilename))
+		{
+			UE_LOGF(LogWorldPartitionHLODsBuilder, Error, "Failed to write working dir file manifest \"%ls\"", *FileManifestFilename);
+			return false;
+		}
+
+		FString RelativeFileManifestFilename = FileManifestFilename;
+		FPaths::MakePathRelativeTo(RelativeFileManifestFilename, *BaseDir);
+		BuildProducts.Add(RelativeFileManifestFilename);
 	}
 
 	// Revert any file changes
@@ -1632,6 +1684,29 @@ bool UWorldPartitionHLODsBuilder::CopyFilesFromWorkingDir(const FString& SourceD
 	TArray<FString> Files;
 	IFileManager::Get().FindFilesRecursive(Files, *AbsoluteSourceDir, TEXT("*.*"), true, false);
 
+	// Load the manifest of files the Setup step staged into this folder. Any file present that isn't listed is a
+	// stray left by a previous job on a reused agent; it gets removed below rather than checked out, which would
+	// otherwise collide with the builder that legitimately owns that package this run. If the manifest is absent
+	// (e.g. the ToSubmit folder, which isn't reconciled), fall back to processing every file as before.
+	TSet<FString> StagedRelativeFiles;
+	bool bHasFileManifest = false;
+	{
+		TArray<FString> ManifestEntries;
+		if (FFileHelper::LoadFileToStringArray(ManifestEntries, *(AbsoluteSourceDir / WorkingDirFileManifestName)))
+		{
+			bHasFileManifest = true;
+			for (FString& Entry : ManifestEntries)
+			{
+				Entry.ReplaceInline(TEXT("\\"), TEXT("/"));
+				Entry.TrimStartAndEndInline();
+				if (!Entry.IsEmpty())
+				{
+					StagedRelativeFiles.Add(Entry);
+				}
+			}
+		}
+	}
+
 	TMap<FString, FString>	FilesToAdd;
 	TMap<FString, FString>	FilesToEdit;
 	TArray<FString>			FilesToDelete;
@@ -1642,6 +1717,24 @@ bool UWorldPartitionHLODsBuilder::CopyFilesFromWorkingDir(const FString& SourceD
 	{
 		FString PathRelativeToWorkingDir = File;
 		FPaths::MakePathRelativeTo(PathRelativeToWorkingDir, *AbsoluteSourceDir);
+
+		// The manifest file itself isn't a staged package - never process or remove it.
+		FString NormalizedRelative = PathRelativeToWorkingDir;
+		NormalizedRelative.ReplaceInline(TEXT("\\"), TEXT("/"));
+		if (NormalizedRelative == WorkingDirFileManifestName)
+		{
+			continue;
+		}
+
+		// Reconcile against the manifest: remove any file the Setup step did not stage this run.
+		if (bHasFileManifest && !StagedRelativeFiles.Contains(NormalizedRelative))
+		{
+			UE_LOGF(LogWorldPartitionHLODsBuilder, Warning, "Removing stray working dir file not staged by this run's setup: \"%ls\"", *File);
+			const bool bRequireExists = false;
+			const bool bEvenIfReadOnly = true;
+			IFileManager::Get().Delete(*File, bRequireExists, bEvenIfReadOnly);
+			continue;
+		}
 
 		FString FileActionString;
 		const int32 SlashIndex = PathRelativeToWorkingDir.Find(TEXT("/"));
@@ -1900,7 +1993,20 @@ EHLODRebuildPolicyDecision UWorldPartitionHLODsBuilder::EvaluateHLODBuildConditi
 
 		const FPackagePath TempPackagePath = FPackagePath::FromLocalPath(LocalFilePathParent);
 		const FPackagePath AssetPath = FPackagePath::FromLocalPath(LocalFilePathCurrent);
-		if (UPackage* TempPackage = DiffUtils::LoadPackageForDiff(TempPackagePath, AssetPath))
+
+		auto LoadParentBranchPackage = [&TempPackagePath, &AssetPath]() -> UPackage*
+		{
+			FLinkerInstancingContext Context;
+			if (!AssetPath.GetLocalFullPath().IsEmpty())
+			{
+				Context.AddTag(ULevel::DontLoadExternalObjectsTag);
+				Context.AddPackageMapping(AssetPath.GetPackageFName(), TempPackagePath.GetPackageFName());
+			}
+
+			return LoadPackage(nullptr, *TempPackagePath.GetPackageName(), LOAD_ForDiff | LOAD_DisableCompileOnLoad, nullptr, &Context);
+		};
+
+		if (UPackage* TempPackage = LoadParentBranchPackage())
 		{
 			// Grab the old asset from that old package
 			const AWorldPartitionHLOD* FoundActor = nullptr;

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #if USE_USD_SDK
 
@@ -26,66 +27,10 @@
 #include "Nodes/InterchangeBaseNodeContainer.h"
 
 #include "Misc/Paths.h"
-#include "Misc/ScopeLock.h"
-
-#include "UObject/ObjectKey.h"
 
 namespace UE::MaterialXSchemaHandler::Private
 {
 	using namespace UE::Interchange::USD;
-
-	// Prefix for the asset-node UIDs we create for MaterialX shader graphs. This normally lives
-	// alongside the other UID prefixes in InterchangeUsdDefinitions.h, but it's defined here
-	// instead: adding it to that shared public header would be an ABI-breaking change for a patch
-	// release, and it is only ever used in this file.
-	const FString ShadersPrefix = TEXT("\\Shaders\\");
-
-	// Per-translation map of "MaterialX material prim name -> the UID we rebound that material's
-	// translated shader graph node to". This used to be a TMap member on FMaterialXSchemaHandler,
-	// but a patch release can't add a data member without changing the class layout (an ABI
-	// break), so the state lives here instead.
-	//
-	// It's keyed by the UInterchangeUsdContext, whose lifetime matches a single translation (one
-	// context, and one freshly-spawned handler, per Translate call), so this has exactly the same
-	// per-translation scope the member had. Using FObjectKey means a destroyed context can't be
-	// confused with a later one that happens to reuse its address, and we drop dead entries on
-	// write so the table can't grow without bound. The lock guards concurrent translations, which
-	// each run on their own thread and would otherwise race on the shared table (the member was
-	// implicitly per-instance, so this preserves that safety).
-	FCriticalSection GMaterialXRemapLock;
-	TMap<FObjectKey, TMap<FString, FString>> GMaterialXRemapByContext;
-
-	// Returns the remapped UID previously recorded for MaterialPrimName in this translation, or an
-	// empty string if there isn't one (recorded UIDs are never empty, so empty means "not found").
-	FString FindRemappedMaterialUid(const UInterchangeUsdContext& UsdContext, const FString& MaterialPrimName)
-	{
-		FScopeLock Lock(&GMaterialXRemapLock);
-		if (const TMap<FString, FString>* ContextMap = GMaterialXRemapByContext.Find(FObjectKey(&UsdContext)))
-		{
-			if (const FString* RemappedUid = ContextMap->Find(MaterialPrimName))
-			{
-				return *RemappedUid;
-			}
-		}
-		return {};
-	}
-
-	void AddRemappedMaterialUid(const UInterchangeUsdContext& UsdContext, const FString& MaterialPrimName, const FString& RemappedUid)
-	{
-		FScopeLock Lock(&GMaterialXRemapLock);
-
-		// Drop entries whose context has since been garbage collected, so the table doesn't grow
-		// unbounded across a long editor session.
-		for (auto It = GMaterialXRemapByContext.CreateIterator(); It; ++It)
-		{
-			if (It.Key().ResolveObjectPtr() == nullptr)
-			{
-				It.RemoveCurrent();
-			}
-		}
-
-		GMaterialXRemapByContext.FindOrAdd(FObjectKey(&UsdContext)).Add(MaterialPrimName, RemappedUid);
-	}
 
 	// Returns the UID of the material translated node that was generated from the MaterialX translation of a particular
 	// material prim.
@@ -130,7 +75,7 @@ namespace UE::MaterialXSchemaHandler::Private
 		return Result;
 	}
 
-	// Uses a couple of tricks to produce a node uid that works for the cloned textures.
+	// Uses a couple of hacks to produce a node uid that works for the cloned textures.
 	//
 	// We have to go through UsdContext.MakeAssetNodeUid() somehow to let pregen determine
 	// the uid. However, we have no "texture prim", so we must use the material prim instead.
@@ -239,7 +184,7 @@ namespace UE::MaterialXSchemaHandler::Private
 		}
 		else if (bIsTextureNode)
 		{
-			// Annoyingly we need to do some workaround for the texture node clone uids, mainly due
+			// Annoyingly we need to do some hacky work for the texture node clone uids, mainly due
 			// to how there's no "prim" for them that we just call UsdContext.MakeAssetNodeUid() on
 			NewUid = CreateCloneTextureShaderUid(UsdContext, MaterialPrim, CurrentOldUid);
 		}
@@ -549,14 +494,18 @@ namespace UE::Interchange::USD
 			return false;
 		}
 
-		// Find the MaterialX-translated source shader graph node for this material. The remap
-		// table is consulted first for two reasons: it's faster than GetMaterialXMaterialUid's
+		// Find the MaterialX-translated source shader graph node for this material. The map
+		// is consulted first for two reasons: it's faster than GetMaterialXMaterialUid's
 		// container scan, and more importantly a previous OnTranslate call may have
 		// already rebound the node to a different UID, in which case the prim-name-based
 		// container scan wouldn't find it any more
 		const FString MaterialPrimName = Prim.GetName().ToString();
-		FString SourceUid = FindRemappedMaterialUid(UsdContext, MaterialPrimName);
-		if (SourceUid.IsEmpty())
+		FString SourceUid;
+		if (const FString* MappedUid = MaterialPrimNameToRemappedUid.Find(MaterialPrimName))
+		{
+			SourceUid = *MappedUid;
+		}
+		else
 		{
 			SourceUid = GetMaterialXMaterialUid(MaterialPrimName, *NodeContainer);
 		}
@@ -586,9 +535,9 @@ namespace UE::Interchange::USD
 			// uses this to determine where each asset should go
 			StampPrimPathOnDescendantTextures(*NodeContainer, *SourceMaterial, PrimPathString);
 
-			// Note how we only add the original material to the remap table: This ensures all of our
-			// duplicates originate from the same subtree of nodes
-			AddRemappedMaterialUid(UsdContext, MaterialPrimName, TargetUid);
+			// Note how we only add the original material to this map: This ensures all of our duplicates
+			// originate from the same subtree of nodes
+			MaterialPrimNameToRemappedUid.Add(MaterialPrimName, TargetUid);
 			FinalUid = TargetUid;
 		}
 		else

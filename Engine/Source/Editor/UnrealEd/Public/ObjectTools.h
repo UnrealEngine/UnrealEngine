@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 	ObjectTools.h: Object-related utilities
@@ -216,6 +217,8 @@ namespace ObjectTools
 	 * @param	ObjectToConsolidateTo	Object to which all references of the "objects to consolidate" will instead refer to after this operation completes
 	 * @param	ObjectsToConsolidate	Objects which all references of which will be replaced with references to the "object to consolidate to"; each will also be deleted
 	 * @param	Requests				Batch of consolidations. All objects consilidated to, i.e. FReplaceRequest::New, must be non-null.
+	 * @param	bAllowSelfReference		Replace an old object even when the new object references it (the new object is a copy of it and
+	 *								should end up referring to itself). Off, such an old object is reported as unreplaceable.
 	 *
 	 * @note	This function performs NO type checking, by design. It is potentially dangerous to replace references of one type with another, so utilize caution.
 	 * @note	The "objects to consolidate" are DELETED by this function.
@@ -224,7 +227,7 @@ namespace ObjectTools
 	 */
 	UNREALED_API FConsolidationResults ConsolidateObjects(UObject* ObjectToConsolidateTo, TArray<UObject*>& ObjectsToConsolidate, bool bShowDeleteConfirmation = true );
 	UNREALED_API FConsolidationResults ConsolidateObjects(UObject* ObjectToConsolidateTo, TArray<UObject*>& ObjectsToConsolidate, TSet<UObject*>& ObjectsToConsolidateWithin, TSet<UObject*>& ObjectsToNotConsolidateWithin, bool bShouldDeleteAfterConsolidate, bool bWarnAboutRootSet = true);
-	UNREALED_API FConsolidationResults ConsolidateObjects(TArrayView<FReplaceRequest> Requests, TSet<UObject*>& ObjectsToConsolidateWithin, TSet<UObject*>& ObjectsToNotConsolidateWithin, bool bShouldDeleteAfterConsolidate, bool bWarnAboutRootSet = true);
+	UNREALED_API FConsolidationResults ConsolidateObjects(TArrayView<FReplaceRequest> Requests, TSet<UObject*>& ObjectsToConsolidateWithin, TSet<UObject*>& ObjectsToNotConsolidateWithin, bool bShouldDeleteAfterConsolidate, bool bWarnAboutRootSet = true, bool bAllowSelfReference = false);
 
 	
 	UNREALED_API void CompileBlueprintsAfterRefUpdate(const TArray<UObject*>& ObjectsConsolidatedWithin);
@@ -330,10 +333,30 @@ namespace ObjectTools
 		EAllowCancelDuringDelete AllowCancelDuringDelete = EAllowCancelDuringDelete::AllowCancel;
 	};
 
+	/** Describes a reason why DeleteItems might have failed early before performing any delete operation. */
+	enum class EDeleteError : uint8
+	{
+		/** FEditorDelegates::OnAssetsCanDelete rejected the delete. */
+		CannotDelete,
+		/** HandleFullyLoadingPackages failed. */
+		FailedToLoadPackages,
+		/** FEditorDelegates::OnPreDestructiveAssetActionWithArgs rejected the delete. */
+		PreDestructiveAssetActionsWithArgs,
+		/** Cannot delete anything if we're still building the asset registry. */
+		AssetLoadingInProgress,
+		/** One of the assets contained a world that is in use. You cannot delete worlds that are in use. */
+		ContainsWorldInUse,
+		/** User cancelled the action. Only applicable if AllowCancelDuringDelete == EAllowCancelDuringDelete::AllowCancel.  */
+		CancelledByUser
+	};
+
 	struct FDeleteItemsResult
 	{
 		int32 ObjectsDeleted = 0;
 		int32 FoldersDeleted = 0;
+		
+		/** Set if the delete operation was aborted due to a failing pre-check. */
+		TOptional<EDeleteError> EarlyOutError;
 	};
 	/** 
 	 * Deletes items provided (objects, folders)

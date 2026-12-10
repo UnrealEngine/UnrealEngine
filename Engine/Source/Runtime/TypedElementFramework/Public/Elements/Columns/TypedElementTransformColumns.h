@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -24,9 +25,8 @@ struct FTypedElementLocalTransformColumn final : public FEditorDataStorageColumn
 	FTransform Transform { NoInit };
 };
 
-UE_EXPERIMENTAL(5.8, "This tag might change.")
 USTRUCT(meta = (DisplayName = "Lock Transform"))
-struct FTypedElementLockTransformTag final : public FEditorDataStorageTag
+struct UE_EXPERIMENTAL(5.8, "This tag might change.") FTypedElementLockTransformTag final : public FEditorDataStorageTag
 {
 	GENERATED_BODY()
 };

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 using System;
 using System.Collections.Generic;
@@ -1237,5 +1238,168 @@ namespace EpicGames.Horde.Jobs.TestData
 		/// The error fingerprint from the event stream
 		/// </summary>
 		public string? ErrorFingerprint { get; set; }
+	}
+
+	/// <summary>
+	/// Response object for a test issue
+	/// </summary>
+	public class GetTestIssuesResponse
+	{
+		/// <summary>
+		/// The unique id of the test issue
+		/// </summary>
+		public string Id { get; set; } = String.Empty;
+
+		/// <summary>
+		/// The error fingerprints associated with test issue
+		/// </summary>
+		public string[] ErrorFingerprints { get; set; } = [];
+
+		/// <summary>
+		/// The summary associated with the test issue
+		/// </summary>
+		public string? Summary { get; set; }
+
+		/// <summary>
+		/// Additional notes associated with the test issue
+		/// </summary>
+		public string? Notes { get; set; }
+
+		/// <summary>
+		/// The date at which the test issue was acknowledge
+		/// </summary>
+		public DateTime StartDate { get; set; }
+
+		/// <summary>
+		/// The job issue ids that are associated with the test issue
+		/// </summary>
+		public int[]? JobIssueIds { get; set; }
+
+		/// <summary>
+		/// The external issue key associated with the test issue
+		/// </summary>
+		public string? ExternalIssueKey { get; set; }
+
+		/// <summary>
+		/// The phases that reproduced the test issue
+		/// </summary>
+		public List<IssuePhaseOccurenceEntry> Phases { get; set; } = [];
+	}
+
+	/// <summary>
+	/// An issue occurence entry for test phase
+	/// </summary>
+	public class IssuePhaseOccurenceEntry
+	{
+		/// <summary>
+		/// The related test id
+		/// </summary>
+		public string TestId { get; set; } = String.Empty;
+
+		/// <summary>
+		/// The related phase id
+		/// </summary>
+		public string PhaseId { get; set; } = String.Empty;
+	}
+
+	/// <summary>
+	/// Latest phase state
+	/// </summary>
+	public class GetTestPhaseLatestStateEntry
+	{
+		/// <summary>
+		/// The stream id that the state assosiates with
+		/// </summary>
+		public string StreamId { get; set; } = String.Empty;
+
+		/// <summary>
+		/// Phase outcome
+		/// </summary>
+		public TestPhaseOutcome Outcome { get; set; }
+
+		/// <summary>
+		/// Phase error fingerprint
+		/// </summary>
+		public string? ErrorFingerprint { get; set; } = String.Empty;
+
+		/// <summary>
+		/// The commit id associated with the phase session
+		/// </summary>
+		public string CommitId { get; set; } = String.Empty;
+	}
+
+	/// <summary>
+	/// The states of the chain
+	/// </summary>
+	public class GetStreamPhaseLatestStateChainResponse
+	{
+		/// <summary>
+		/// The stream id that the chain assosiates with
+		/// </summary>
+		public string StreamId { get; set; } = String.Empty;
+
+		/// <summary>
+		/// The phase id that the chain associates with
+		/// </summary>
+		public string PhaseId { get; set; } = String.Empty;
+
+		/// <summary>
+		/// The meta id that the state assosiates with
+		/// </summary>
+		public string MetaId { get; set; } = String.Empty;
+
+		/// <summary>
+		/// Cross-stream merge chain with phase outcome per stream.
+		/// Entries are pre-ordered by RoboMerge merge flow (oldest release at [0], Main at [N-1]).
+		/// If no merge information is available, only the current stream state is available.
+		/// </summary>
+		public List<GetTestPhaseLatestStateEntry> Chain { get; set; } = [];
+	}
+
+	/// <summary>
+	/// Patch Request for test issue
+	/// </summary>
+	public class PatchTestIssueRequest
+	{
+		/// <summary>
+		/// List of error fingerprints to associate with the test issue
+		/// </summary>
+		public string[]? ErrorFingerprints { get; set; }
+
+		/// <summary>
+		/// The summary associated with the test issue
+		/// </summary>
+		public string? Summary { get; set; }
+
+		/// <summary>
+		/// The notes associated with the test issue
+		/// </summary>
+		public string? Notes { get; set; }
+
+		/// <summary>
+		/// The external issue key associated with the test issue
+		/// </summary>
+		public string? ExternalIssueKey { get; set; }
+
+		/// <summary>
+		/// List of error fingerprints to associate with the test issue
+		/// </summary>
+		public int[]? JobIssueIds { get; set; }
+
+		/// <summary>
+		/// The list of issue occurence in phases
+		/// </summary>
+		public IssuePhaseOccurenceEntry[]? Phases { get; set; }
+	}
+
+	/// <summary>
+	/// A put test issue reponse
+	/// </summary>
+	public class PatchTestIssueResponse
+	{
+		/// <summary>
+		/// The id of the test issue
+		/// </summary>
+		public string? IssueId { get; set; }
 	}
 }

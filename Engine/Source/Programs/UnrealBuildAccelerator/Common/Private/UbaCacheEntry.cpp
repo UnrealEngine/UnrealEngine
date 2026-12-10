@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "UbaCacheEntry.h"
 #include "UbaCompactTables.h"
@@ -23,6 +24,7 @@ namespace uba
 		if (toDisk)
 		{
 			size += Get7BitEncodedCount(entry.creationTime) + Get7BitEncodedCount(entry.lastUsedTime);
+			size += Get7BitEncodedCount(entry.inputCasRefs.size()) + entry.inputCasRefs.size();
 			if (clientVersion >= 5 && entry.logLinesType == LogLinesType_Owned)
 				size += Get7BitEncodedCount(entry.logLines.size()) + entry.logLines.size();
 		}
@@ -50,8 +52,6 @@ namespace uba
 		u64 size = GetSharedSize();
 		for (auto& entry : entries)
 			size += GetEntrySize(entry, clientVersion, toDisk);
-		if (toDisk)
-			size += sizeof(u32) + inputsThatAreOutputs.size()*sizeof(u32);
 		return size;
 	}
 
@@ -67,7 +67,8 @@ namespace uba
 			Vector<u8> flattenInputs;
 			for (auto& entry : entries)
 			{
-				Flatten(flattenInputs, entry);
+				if (!Flatten(flattenInputs, entry))
+					continue; // corrupt ranges; a shrunk input list could turn a miss into a false hit - don't serve the entry (maintenance drops it)
 				auto& inputs = flattenInputs;
 				auto& outputs = entry.outputCasKeyOffsets;
 
@@ -137,9 +138,13 @@ namespace uba
 			writer.Write7BitEncoded(outputs.size());
 			writer.WriteBytes(outputs.data(), outputs.size());
 
-			// Log lines are not included in network data.
+			// Input cas refs and log lines are not included in network data.
 			if (toDisk)
 			{
+				auto& inputCasRefs = entry.inputCasRefs;
+				writer.Write7BitEncoded(inputCasRefs.size());
+				writer.WriteBytes(inputCasRefs.data(), inputCasRefs.size());
+
 				writer.WriteByte(entry.logLinesType);
 				if (entry.logLinesType == LogLinesType_Owned)
 				{
@@ -155,16 +160,10 @@ namespace uba
 			++entryCount;
 		}
 
-		if (toDisk)
-		{
-			writer.WriteU32(u32(inputsThatAreOutputs.size()));
-			for (u32 offset : inputsThatAreOutputs)
-				writer.WriteU32(offset);
-		}
 		return true;
 	}
 
-	bool CacheEntries::ReadFromDisk(Logger& logger, BinaryReader& reader, u32 databaseVersion, StorageImpl& storage, CompactCasKeyTable& table)
+	bool CacheEntries::ReadFromDisk(Logger& logger, BinaryReader& reader, u32 databaseVersion)
 	{
 		if (databaseVersion == 3)
 		{
@@ -226,6 +225,13 @@ namespace uba
 			entry.outputCasKeyOffsets.resize(outputSize);
 			reader.ReadBytes(entry.outputCasKeyOffsets.data(), outputSize);
 
+			if (databaseVersion >= 10)
+			{
+				u64 inputCasRefsSize = reader.Read7BitEncoded();
+				entry.inputCasRefs.resize(inputCasRefsSize);
+				reader.ReadBytes(entry.inputCasRefs.data(), inputCasRefsSize);
+			}
+
 			if (databaseVersion >= 6)
 			{
 				entry.logLinesType = LogLinesType(reader.ReadByte());
@@ -239,22 +245,17 @@ namespace uba
 
 		}
 
-		if (databaseVersion < 8)
+		if (databaseVersion == 7)
+			reader.ReadBool();
+
+		if (databaseVersion >= 8 && databaseVersion < 10)
 		{
-			if (databaseVersion == 7)
-				reader.ReadBool();
-			PopulateInputsThatAreOutputs(sharedInputCasKeyOffsets, storage, table);
-			for (auto& entry : entries)
-				PopulateInputsThatAreOutputs(entry.extraInputCasKeyOffsets, storage, table);
+			u32 count = reader.ReadU32(); // Discarded inputsThatAreOutputs, replaced by per-entry inputCasRefs
+			reader.Skip(count * sizeof(u32));
 		}
 
-		if (databaseVersion >= 8)
-		{
-			u32 count = reader.ReadU32();
-			inputsThatAreOutputs.reserve(count);
-			while (count--)
-				inputsThatAreOutputs.insert(reader.ReadU32());
-		}
+		// Pre-v10 entries keep an empty input ref ledger. That is safe - refs are release-symmetry bookkeeping
+		// and inputs never need the cas content; entries stored from now on record their refs
 
 		return true;
 	}
@@ -262,12 +263,13 @@ namespace uba
 	template<typename Container>
 	void CacheEntries::BuildInputsT(CacheEntry& entry, const Container& sortedInputs, bool populateShared, Vector<u8>& temp)
 	{
-		StackBinaryWriter<256*1024> rangeWriter;
+		StackBinaryWriterWithOverflow<256*1024> rangeWriter((sortedInputs.size() + 1) * 2 * 5);
 
 		auto g = MakeGuard([&]()
 			{
-				entry.sharedInputCasKeyOffsetRanges.resize(rangeWriter.GetPosition());
-				memcpy(entry.sharedInputCasKeyOffsetRanges.data(), rangeWriter.GetData(), rangeWriter.GetPosition());
+				u64 size = rangeWriter.GetPosition();
+				entry.sharedInputCasKeyOffsetRanges.resize_discard(size);
+				memcpy(entry.sharedInputCasKeyOffsetRanges.data(), rangeWriter.GetData(), size);
 			});
 
 		auto writeRange = [&](u64 begin, u64 end) { rangeWriter.Write7BitEncoded(begin); rangeWriter.Write7BitEncoded(end); };
@@ -277,7 +279,7 @@ namespace uba
 			u64 bytes = 0;
 			for (u32 i : sortedInputs)
 				bytes += Get7BitEncodedCount(i);
-			sharedInputCasKeyOffsets.resize(bytes);
+			sharedInputCasKeyOffsets.resize_discard(bytes);
 			BinaryWriter writer(sharedInputCasKeyOffsets.data(), 0, sharedInputCasKeyOffsets.size());
 			for (u32 i : sortedInputs)
 				writer.Write7BitEncoded(i);
@@ -411,19 +413,21 @@ namespace uba
 			}
 		}
 
-		entry.extraInputCasKeyOffsets.resize(extraWriter.GetPosition());
-		memcpy(entry.extraInputCasKeyOffsets.data(), extraWriter.GetData(), extraWriter.GetPosition());
+		u64 size = extraWriter.GetPosition();
+		entry.extraInputCasKeyOffsets.resize_discard(size);
+		memcpy(entry.extraInputCasKeyOffsets.data(), extraWriter.GetData(), size);
 	}
 
 	template<typename Container>
 	void CacheEntries::BuildRangesFromExcludedT(CacheEntry& entry, const Container& sortedExcludedInputs)
 	{
-		StackBinaryWriter<256*1024> rangeWriter;
+		StackBinaryWriterWithOverflow<256*1024> rangeWriter((sortedExcludedInputs.size() + 2) * 2 * 5);
 
 		auto g = MakeGuard([&]()
 			{
-				entry.sharedInputCasKeyOffsetRanges.resize(rangeWriter.GetPosition());
-				memcpy(entry.sharedInputCasKeyOffsetRanges.data(), rangeWriter.GetData(), rangeWriter.GetPosition());
+				u64 size = rangeWriter.GetPosition();
+				entry.sharedInputCasKeyOffsetRanges.resize_discard(size);
+				memcpy(entry.sharedInputCasKeyOffsetRanges.data(), rangeWriter.GetData(), size);
 			});
 
 		auto writeRange = [&](u64 begin, u64 end) { rangeWriter.Write7BitEncoded(begin); rangeWriter.Write7BitEncoded(end); };
@@ -506,17 +510,10 @@ namespace uba
 		BuildInputsT(entry, inputs, sharedInputCasKeyOffsets.empty(), temp);
 	}
 
-	void CacheEntries::UpdateEntries(Logger& logger, const HashMap2<u32, u32>& oldToNewCasKeyOffset, Vector<u32>& temp, Vector<u8>& temp2, Vector<u8>& temp3)
+	void CacheEntries::UpdateEntries(Logger& logger, const HashMap2<u32, u32>& oldToNewCasKeyOffset, Vector<u32>& temp, Vector<u8>& temp2, Vector<u8>& temp3, const Function<void(const CacheEntry&)>& onCorrupt)
 	{
 		if (entries.empty())
 			return;
-
-		UnorderedSet<u32> itao(inputsThatAreOutputs.size());
-		for (u32 offset : inputsThatAreOutputs)
-			if (auto o = oldToNewCasKeyOffset.Find(offset))
-				itao.insert(*o);
-		inputsThatAreOutputs.swap(itao);
-
 
 		auto convertOffsets = [&](Vector<u8>& offsets)
 			{
@@ -534,19 +531,22 @@ namespace uba
 
 				std::sort(temp.begin(), temp.end());
 
-				offsets.resize(newOffsetsSize);
+				offsets.resize_discard(newOffsetsSize);
 				BinaryWriter writer(offsets.data(), 0, newOffsetsSize);
 				for (u32 offset : temp)
 					writer.Write7BitEncoded(offset);
 			};
 
 		for (auto& entry : entries)
+		{
 			convertOffsets(entry.outputCasKeyOffsets);
+			convertOffsets(entry.inputCasRefs);
+		}
 
 		auto writePrimaryRange = [&](CacheEntry& entry, u64 newSize)
 			{
 				u64 rangeSize = 1 + Get7BitEncodedCount(newSize);
-				entry.sharedInputCasKeyOffsetRanges.resize(rangeSize);
+				entry.sharedInputCasKeyOffsetRanges.resize_discard(rangeSize);
 				BinaryWriter rangeWriter(entry.sharedInputCasKeyOffsetRanges.data(), 0, rangeSize);
 				rangeWriter.Write7BitEncoded(0);
 				rangeWriter.Write7BitEncoded(newSize);
@@ -560,14 +560,26 @@ namespace uba
 			oldShared = sharedInputCasKeyOffsets;
 
 			bool isFirst = true;
-			for (auto& entry : entries)
+			for (auto entryIt = entries.begin(); entryIt != entries.end();)
 			{
+				auto& entry = *entryIt;
+
+				// Flatten entry into temp. Corrupt ranges: rebuilding from the shrunk result would leave the entry
+				// with fewer input checks than intended (false hits) - drop it instead after returning owned refs
+				if (!Flatten(temp, entry, oldShared))
+				{
+					logger.Warning(TC("Dropped cache entry %u with corrupt shared ranges during table update"), entry.id);
+					if (onCorrupt)
+						onCorrupt(entry);
+					if (entry.id == primaryId)
+						primaryId = ~0u;
+					entryIt = entries.erase(entryIt);
+					continue;
+				}
+
 				if (isFirst)
 				{
 					primaryId = entry.id;
-
-					// Flatten first entry into temp
-					Flatten(temp, entry, oldShared);
 
 					// Update temp with new offsets
 					u64 newSize = 0;
@@ -582,20 +594,19 @@ namespace uba
 					std::sort(temp.begin(), temp.end());
 
 					// Write new shared
-					sharedInputCasKeyOffsets.resize(newSize);
+					sharedInputCasKeyOffsets.resize_discard(newSize);
 					BinaryWriter writer(sharedInputCasKeyOffsets.data(), 0, newSize);
 					for (auto& offset : temp)
 						writer.Write7BitEncoded(offset);
 
 					// Clear extra and set entire shared to range
-					entry.extraInputCasKeyOffsets.clear();
+					entry.extraInputCasKeyOffsets.resize_discard(0);
 					writePrimaryRange(entry, newSize);
 					isFirst = false;
 				}
 				else
 				{
-					// Flatten using old shared and rebuild it with new shared
-					Flatten(temp, entry, oldShared);
+					// Rebuild flattened inputs with new shared
 					for (auto& offset : temp)
 						if (auto o = oldToNewCasKeyOffset.Find(offset))
 							offset = *o;
@@ -603,10 +614,9 @@ namespace uba
 					// Sort temp now when it likely is out of order
 					std::sort(temp.begin(), temp.end());
 
-					entry.extraInputCasKeyOffsets.clear();
-					entry.sharedInputCasKeyOffsetRanges.clear();
 					BuildInputsT(entry, temp, false, temp3);
 				}
+				++entryIt;
 			}
 		}
 		else
@@ -619,8 +629,10 @@ namespace uba
 			convertOffsets(sharedInputCasKeyOffsets);
 
 
-			for (auto& entry : entries)
+			for (auto entryIt = entries.begin(); entryIt != entries.end();)
 			{
+				auto& entry = *entryIt;
+
 				// Collect all inputs that are removed from the shared inputs
 
 				auto collectInputs = [&](Vector<u32>& out, u32 rangeBegin, u32 rangeEnd)
@@ -638,18 +650,38 @@ namespace uba
 				temp.clear();
 				auto& excludedOffsets = temp;
 
+				// Ranges must be ordered and inside the old shared vector. A corrupt entry is dropped rather than
+				// rebuilt with fewer input checks than intended (false hits), after returning owned refs
+				bool corrupt = false;
 				BinaryReader rangeReader(entry.sharedInputCasKeyOffsetRanges);
-				u32 lastEnd = 0;
+				u64 lastEnd = 0;
 				while (rangeReader.GetLeft())
 				{
-					u32 begin = u32(rangeReader.Read7BitEncoded());
-					collectInputs(excludedOffsets, lastEnd, begin);
-					lastEnd = u32(rangeReader.Read7BitEncoded());
+					u64 begin, end;
+					if (!rangeReader.TryRead7BitEncoded(begin) || begin < lastEnd || begin > oldShared.size() ||
+						!rangeReader.TryRead7BitEncoded(end) || end < begin || end > oldShared.size())
+					{
+						corrupt = true;
+						break;
+					}
+					collectInputs(excludedOffsets, u32(lastEnd), u32(begin));
+					lastEnd = end;
 				}
-				collectInputs(excludedOffsets, lastEnd, u32(oldShared.size()));
+				if (corrupt)
+				{
+					logger.Warning(TC("Dropped cache entry %u with corrupt shared ranges during table update"), entry.id);
+					if (onCorrupt)
+						onCorrupt(entry);
+					if (entry.id == primaryId)
+						primaryId = ~0u;
+					entryIt = entries.erase(entryIt);
+					continue;
+				}
+				collectInputs(excludedOffsets, u32(lastEnd), u32(oldShared.size()));
 
 				if (excludedOffsets.empty() && entry.extraInputCasKeyOffsets.empty())
 				{
+					entry.extraInputCasKeyOffsets.resize_discard(0);
 					writePrimaryRange(entry, sharedInputCasKeyOffsets.size());
 				}
 				else
@@ -663,6 +695,7 @@ namespace uba
 					// Create new extras
 					convertOffsets(entry.extraInputCasKeyOffsets);
 				}
+				++entryIt;
 			}
 		}
 	}
@@ -693,6 +726,8 @@ namespace uba
 				++rangeCount;
 				u64 begin = rangeReader.Read7BitEncoded();
 				u64 end = rangeReader.Read7BitEncoded();
+				if (begin > end || end > sharedInputCasKeyOffsets.size())
+					return false;
 				BinaryReader sharedReader(sharedInputCasKeyOffsets.data(), begin, end);
 				while (sharedReader.GetLeft())
 				{
@@ -721,42 +756,25 @@ namespace uba
 		return true;
 	}
 
-	void CacheEntries::PopulateInputsThatAreOutputs(const Vector<u8>& inputData, StorageImpl& storage, CompactCasKeyTable& table)
+	bool CacheEntries::Flatten(Vector<u8>& out, const CacheEntry& entry)
 	{
-		// one entry that is ~0u is equal to test all inputs
-		if (inputsThatAreOutputs.size() == 1 && *inputsThatAreOutputs.begin() == ~0u)
-			return;
+		u64 sharedSize = sharedInputCasKeyOffsets.size();
+		bool valid = true;
 
-		u32 insertCount = 0;
-		BinaryReader inputReader(inputData);
-		while (inputReader.GetLeft())
-		{
-			u32 casKeyOffset = u32(inputReader.Read7BitEncoded());
-			CasKey casKey;
-			table.GetKey(casKey, casKeyOffset);
-			if (storage.HasBeenSeen(casKey))
-				if (inputsThatAreOutputs.insert(casKeyOffset).second)
-					++insertCount;
-		}
-
-		// If there are lots of inputs that are outputs this is most likely a link step and we switch to always check inputs
-		if (insertCount > 5)
-		{
-			inputsThatAreOutputs.clear();
-			inputsThatAreOutputs.insert(~0u);
-		}
-	}
-
-	void CacheEntries::Flatten(Vector<u8>& out, const CacheEntry& entry)
-	{
 		u64 size = entry.extraInputCasKeyOffsets.size();
 		{
 			BinaryReader rangeReader(entry.sharedInputCasKeyOffsetRanges);
+			u64 previousEnd = 0;
 			while (rangeReader.GetLeft())
 			{
-				u64 begin = rangeReader.Read7BitEncoded();
-				u64 end = rangeReader.Read7BitEncoded();
+				u64 begin, end;
+				if (!rangeReader.TryRead7BitEncoded(begin) || !rangeReader.TryRead7BitEncoded(end) || begin < previousEnd || begin > end || end > sharedSize)
+				{
+					valid = false;
+					continue;
+				}
 				size += end - begin;
+				previousEnd = end;
 			}
 		}
 
@@ -780,10 +798,12 @@ namespace uba
 			};
 
 		BinaryReader rangeReader(entry.sharedInputCasKeyOffsetRanges);
+		u64 previousEnd = 0;
 		while (rangeReader.GetLeft())
 		{
-			u64 begin = rangeReader.Read7BitEncoded();
-			u64 end = rangeReader.Read7BitEncoded();
+			u64 begin, end;
+			if (!rangeReader.TryRead7BitEncoded(begin) || !rangeReader.TryRead7BitEncoded(end) || begin < previousEnd || begin > end || end > sharedSize)
+				continue;
 			BinaryReader inputReader(sharedInputCasKeyOffsets.data(), begin, end);
 			while (inputReader.GetLeft())
 			{
@@ -791,13 +811,16 @@ namespace uba
 				writeExtra(offset);
 				writer.Write7BitEncoded(offset);
 			}
+			previousEnd = end;
 		}
 
 		writeExtra(~0u);
+		return valid;
 	}
 
-	void CacheEntries::Flatten(Vector<u32>& out, const CacheEntry& entry, const Vector<u8>& sharedOffsets)
+	bool CacheEntries::Flatten(Vector<u32>& out, const CacheEntry& entry, const Vector<u8>& sharedOffsets)
 	{
+		bool valid = true;
 		out.clear();
 
 		BinaryReader extraReader(entry.extraInputCasKeyOffsets);
@@ -817,10 +840,15 @@ namespace uba
 			};
 
 		BinaryReader rangeReader(entry.sharedInputCasKeyOffsetRanges.data(), 0, entry.sharedInputCasKeyOffsetRanges.size());
+		u64 previousEnd = 0;
 		while (rangeReader.GetLeft())
 		{
-			u64 begin = rangeReader.Read7BitEncoded();
-			u64 end = rangeReader.Read7BitEncoded();
+			u64 begin, end;
+			if (!rangeReader.TryRead7BitEncoded(begin) || !rangeReader.TryRead7BitEncoded(end) || begin < previousEnd || begin > end || end > sharedOffsets.size()) // corrupt persisted range; skipped for memory safety, caller must not match against the shrunk result
+			{
+				valid = false;
+				continue;
+			}
 			BinaryReader inputReader(sharedOffsets.data(), begin, end);
 			while (inputReader.GetLeft())
 			{
@@ -828,8 +856,10 @@ namespace uba
 				writeExtra(offset);
 				out.push_back(offset);
 			}
+			previousEnd = end;
 		}
 
 		writeExtra(~0u);
+		return valid;
 	}
 }

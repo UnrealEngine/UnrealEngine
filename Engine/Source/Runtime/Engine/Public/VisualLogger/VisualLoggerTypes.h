@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 #pragma once
 
 #if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_8
@@ -81,6 +82,7 @@ enum class EVisualLoggerShapeElement : uint8
 	Circle,
 	WireCircle,
 	CoordinateSystem,
+	WorldText, // world-anchored text label; serialized as a single Point + Description.
 	// note that in order to remain backward compatibility in terms of log
 	// serialization new enum values need to be added at the end
 };
@@ -155,18 +157,8 @@ struct FVisualLogStatusCategory
 
 struct FVisualLogShapeElement
 {
-	FVisualLogShapeElement(FVisualLogShapeElement&& Other)
-		:	Description(MoveTemp(Other.Description)),
-			Category(Other.Category),
-			Verbosity(Other.Verbosity),
-			Points(MoveTemp(Other.Points)),
-			TransformationMatrix(Other.TransformationMatrix),
-			UniqueId(Other.UniqueId),
-			Type(Other.Type),
-			Thickness(Other.Thickness)
-	{
-	}
-
+	FVisualLogShapeElement(FVisualLogShapeElement&& Other) = default;
+	FVisualLogShapeElement& operator=(FVisualLogShapeElement&& Other) = default;
 	FVisualLogShapeElement(const FVisualLogShapeElement& Other) = default;
 	FVisualLogShapeElement& operator=(const FVisualLogShapeElement& Other) = default;
 
@@ -180,7 +172,7 @@ struct FVisualLogShapeElement
 	FMatrix TransformationMatrix = FMatrix::Identity;
 	int32 UniqueId = INDEX_NONE;
 	EVisualLoggerShapeElement Type = EVisualLoggerShapeElement::Invalid;
-	uint8 Color = 0xff;
+	FColor Color = FColor::White;
 	union
 	{
 		uint16 Thickness = 0;
@@ -259,6 +251,8 @@ struct FVisualLogEntry final
 	ENGINE_API void AddPath(const TArray<FVector>& Points, const FName& CategoryName, ELogVerbosity::Type Verbosity, const FColor& Color = FColor::White, const FString& Description = TEXT(""), uint16 Thickness = 0);
 	// location
 	ENGINE_API void AddLocation(const FVector& Point, const FName& CategoryName, ELogVerbosity::Type Verbosity, const FColor& Color = FColor::White, const FString& Description = TEXT(""), uint16 Thickness = 0);	// location
+	// world-anchored text
+	ENGINE_API void AddWorldText(const FVector& WorldLocation, const FName& CategoryName, ELogVerbosity::Type Verbosity, const FColor& Color, const FString& Description);
 	// sphere
 	ENGINE_API void AddSphere(const FVector& Center, float Radius, const FName& CategoryName, ELogVerbosity::Type Verbosity, const FColor& Color = FColor::White, const FString& Description = TEXT(""), bool bInUseWires = false);
 	// segment
@@ -491,7 +485,7 @@ FVisualLogShapeElement::FVisualLogShapeElement(const FString& InDescription, con
 inline
 void FVisualLogShapeElement::SetColor(const FColor& InColor)
 {
-	Color = (uint8)(((InColor.DWColor() >> 30) << 6)	| (((InColor.DWColor() & 0x00ff0000) >> 22) << 4)	| (((InColor.DWColor() & 0x0000ff00) >> 14) << 2)	| ((InColor.DWColor() & 0x000000ff) >> 6));
+	Color = InColor;
 }
 
 inline
@@ -509,9 +503,7 @@ void FVisualLogShapeElement::SetType(EVisualLoggerShapeElement InType)
 inline
 FColor FVisualLogShapeElement::GetFColor() const
 {
-	FColor RetColor(((Color & 0xc0) << 24) | ((Color & 0x30) << 18) | ((Color & 0x0c) << 12) | ((Color & 0x03) << 6));
-	RetColor.A = (RetColor.A * 255) / 192; // convert alpha to 0-255 range
-	return RetColor;
+	return Color;
 }
 
 inline

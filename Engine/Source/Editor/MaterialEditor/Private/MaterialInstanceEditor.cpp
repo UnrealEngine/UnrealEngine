@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "MaterialInstanceEditor.h"
 
@@ -29,6 +30,7 @@
 #include "Materials/MaterialExpressionTextureSampleParameter.h"
 #include "Materials/MaterialExpressionRuntimeVirtualTextureSampleParameter.h"
 #include "Materials/MaterialExpressionSparseVolumeTextureSample.h"
+#include "Materials/MaterialExpressionSubstrate.h"
 
 #include "MaterialEditor.h"
 #include "MaterialEditorActions.h"
@@ -36,6 +38,7 @@
 #include "MaterialEditor/DEditorTextureParameterValue.h"
 #include "MaterialEditor/DEditorRuntimeVirtualTextureParameterValue.h"
 #include "MaterialEditor/DEditorSparseVolumeTextureParameterValue.h"
+#include "MaterialEditor/DEditorToonProfileParameterValue.h"
 #include "MaterialEditor/DEditorStaticSwitchParameterValue.h"
 #include "MaterialEditor/MaterialEditorInstanceConstant.h"
 
@@ -340,30 +343,13 @@ void FMaterialInstanceEditor::InitEditorForMaterialFunction(UMaterialFunctionIns
 	}
 
 	// Set expressions to be used with preview material
-	bool bSetPreviewExpression = false;
-	UMaterialExpressionFunctionOutput* FirstOutput = NULL;
-	for (int32 ExpressionIndex = FunctionMaterialProxy->GetExpressions().Num() - 1; ExpressionIndex >= 0; --ExpressionIndex)
+	TConstArrayView<TObjectPtr<UMaterialExpression>> ProxyExpressions = FunctionMaterialProxy->GetExpressions();
+	FMaterialEditorUtilities::SetupMFExpressionsForPreview(ProxyExpressions, FunctionMaterialProxy);
+	UMaterialExpressionFunctionOutput* PreviewOutput = FMaterialEditorUtilities::GetCurrentMFPreviewOutput(ProxyExpressions);
+
+	if (PreviewOutput)
 	{
-		UMaterialExpression* Expression = FunctionMaterialProxy->GetExpressions()[ExpressionIndex];
-		check(Expression);
-
-		Expression->Function = NULL;
-		Expression->Material = FunctionMaterialProxy;
-
-		if (UMaterialExpressionFunctionOutput* FunctionOutput = Cast<UMaterialExpressionFunctionOutput>(Expression))
-		{
-			FirstOutput = FunctionOutput;
-			if (FunctionOutput->bLastPreviewed)
-			{
-				bSetPreviewExpression = true;
-				FunctionOutput->ConnectToPreviewMaterial(FunctionMaterialProxy, 0);
-			}
-		}
-	}
-
-	if (!bSetPreviewExpression && FirstOutput)
-	{
-		FirstOutput->ConnectToPreviewMaterial(FunctionMaterialProxy, 0);
+		PreviewOutput->ConnectToPreviewMaterial(FunctionMaterialProxy, 0);
 	}
 
 	{
@@ -556,6 +542,7 @@ void FMaterialInstanceEditor::ReInitMaterialFunctionProxies()
 		TArray<FTextureCollectionParameterValue> TextureCollectionParameterValues = FunctionInstanceProxy->TextureCollectionParameterValues;
 		TArray<FRuntimeVirtualTextureParameterValue> RuntimeVirtualTextureParameterValues = FunctionInstanceProxy->RuntimeVirtualTextureParameterValues;
 		TArray<FSparseVolumeTextureParameterValue> SparseVolumeTextureParameterValues = FunctionInstanceProxy->SparseVolumeTextureParameterValues;
+		TArray<FToonProfileParameterValue> ToonProfileParameterValues = FunctionInstanceProxy->ToonProfileParameterValues;
 		TArray<FFontParameterValue> FontParameterValues = FunctionInstanceProxy->FontParameterValues;
 
 		const FStaticParameterSet& OldStaticParameters = FunctionInstanceProxy->GetStaticParameters();
@@ -652,6 +639,18 @@ void FMaterialInstanceEditor::ReInitMaterialFunctionProxies()
 			{
 				FunctionInstanceProxy->SparseVolumeTextureParameterValues.Add(SparseVolumeTextureParameter);
 				FunctionInstanceProxy->SparseVolumeTextureParameterValues.Last().ParameterInfo = OutParameterInfo[Index];
+			}
+		}
+
+		FunctionInstanceProxy->GetAllToonProfileParameterInfo(OutParameterInfo, Guids);
+		FunctionInstanceProxy->ToonProfileParameterValues.Empty();
+		for (FToonProfileParameterValue& ToonProfileParameter : ToonProfileParameterValues)
+		{
+			int32 Index = Guids.Find(ToonProfileParameter.ExpressionGUID);
+			if (Index != INDEX_NONE)
+			{
+				FunctionInstanceProxy->ToonProfileParameterValues.Add(ToonProfileParameter);
+				FunctionInstanceProxy->ToonProfileParameterValues.Last().ParameterInfo = OutParameterInfo[Index];
 			}
 		}
 
@@ -1250,7 +1249,8 @@ void FMaterialInstanceEditor::NotifyPostChange( const FPropertyChangedEvent& Pro
 	if (PropertyClass && 
 	   (PropertyClass == UDEditorTextureParameterValue::StaticClass() ||
 		PropertyClass == UDEditorRuntimeVirtualTextureParameterValue::StaticClass()||
-		PropertyClass == UDEditorSparseVolumeTextureParameterValue::StaticClass()))
+		PropertyClass == UDEditorSparseVolumeTextureParameterValue::StaticClass()||
+		PropertyClass == UDEditorToonProfileParameterValue::StaticClass()))
 	{
 		RefreshOnScreenTextureWarnings();
 	}
@@ -1554,6 +1554,29 @@ void FMaterialInstanceEditor::RefreshOnScreenTextureWarnings()
 							if (!Expression)
 							{
 								const FText ExpressionNameText = FText::Format(LOCTEXT("MissingSVTExpression", "Warning: Sparse Volume Texture Expression {0} not found."), FText::FromName(SparseVolumeTextureParameterValue->ParameterInfo.Name));
+								OnScreenMessages.Emplace(FLinearColor(1, 1, 0), ExpressionNameText.ToString());
+							}
+						}
+					}
+
+					UDEditorToonProfileParameterValue * ToonProfileParameterValue = Cast<UDEditorToonProfileParameterValue>(Group.Parameters[ParameterIndex]);
+					if (ToonProfileParameterValue && ToonProfileParameterValue->ExpressionId.IsValid())
+					{
+						UToonProfile* ToonProfile = NULL;
+						MaterialEditorInstance->SourceInstance->GetToonProfileParameterValue(ToonProfileParameterValue->ParameterInfo, ToonProfile);
+						if (ToonProfile)
+						{
+							UMaterialExpressionSubstrateToonProfileParameter* Expression = nullptr;
+
+							TObjectPtr<UMaterialExpression>* MapExpression = MaterialGuids.Find(ToonProfileParameterValue->ExpressionId);
+							if (MapExpression)
+							{
+								Expression = Cast<UMaterialExpressionSubstrateToonProfileParameter>(*MapExpression);
+							}
+
+							if (!Expression)
+							{
+								const FText ExpressionNameText = FText::Format(LOCTEXT("MissingToonProfileExpression", "Warning: Toon Profile Expression {0} not found."), FText::FromName(ToonProfileParameterValue->ParameterInfo.Name));
 								OnScreenMessages.Emplace(FLinearColor(1, 1, 0), ExpressionNameText.ToString());
 							}
 						}

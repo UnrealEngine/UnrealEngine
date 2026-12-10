@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -146,6 +147,14 @@ public:
 	 * Commits the cached mesh description to bulk data
 	 */
 	ENGINE_API void CommitMeshDescription(bool bUseHashAsGuid);
+
+	/**
+	 * Populates CacheMeshDescriptionTrianglesCount/CacheMeshDescriptionVerticesCount if they have
+	 * not been computed yet (legacy assets serialized before the counts existed). Must be called
+	 * before derived data key computation so reduction decisions consuming the counts are
+	 * deterministic; the build itself must not populate them.
+	 */
+	ENGINE_API void EnsureMeshDescriptionCountCache();
 
 	/**
 	 * Clears the cached mesh description

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -23,6 +24,12 @@ struct FMovieSceneObjectPathChannelKeyValue
 
 	/** Construction from an object pointer */
 	MOVIESCENE_API FMovieSceneObjectPathChannelKeyValue(UObject* InObject);
+
+	/**
+	 * Construction from a soft object path. Preserves the reference even when the target asset is not
+	 * currently loaded, which a raw object pointer cannot (it would be null until the asset loads).
+	 */
+	MOVIESCENE_API FMovieSceneObjectPathChannelKeyValue(const FSoftObjectPath& InSoftPath);
 
 	/**
 	 * Assignment from a raw object pointer

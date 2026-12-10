@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "AnimNode_RigidBodyWithControl.h"
 
@@ -1259,17 +1260,37 @@ void FAnimNode_RigidBodyWithControl::TransformConstraintsToMatchSkeletalMesh(
 				const FName ChildBoneName = ConstraintInstance->ConstraintBone1;
 				const FName ParentBoneName = ConstraintInstance->ConstraintBone2;
 
-				// This function might be overkill, but it handles the case that there are sketal
+				// This function might be overkill, but it handles the case that there are skeletal
 				// bones missing in the physics hierarchy.
+				bool bCurrentSuccess = false;
 				const FTransform CurrentChildRelParentTM = CalculateRelativeBoneTransform(
-					ChildBoneName, ParentBoneName, SkeletalMeshReferenceSkeleton);
+					ChildBoneName, ParentBoneName, SkeletalMeshReferenceSkeleton, &bCurrentSuccess);
+				if (!bCurrentSuccess)
+				{
+					UE_LOGFMT(LogPhysicsControl, Verbose,
+						"Skipping constraint {0} - {1}: bone not found in skeletal mesh \"{2}\".",
+						ChildBoneName.ToString(), ParentBoneName.ToString(),
+						SkeletalMeshAsset->GetName());
+					continue;
+				}
 
 				FTransform AuthoredCurrentRefFrame;
 				if (bAuthoredTransformRequired)
 				{
+					const FReferenceSkeleton& AuthoredReferenceSkeleton =
+						PhysicsAssetAuthoredSkeletalMesh->GetRefSkeleton();
+
+					bool bAuthoredSuccess = false;
 					const FTransform OriginalChildRelParentTM = CalculateRelativeBoneTransform(
-						ChildBoneName, ParentBoneName, 
-						PhysicsAssetAuthoredSkeletalMesh->GetRefSkeleton());
+						ChildBoneName, ParentBoneName, AuthoredReferenceSkeleton, &bAuthoredSuccess);
+					if (!bAuthoredSuccess)
+					{
+						UE_LOGFMT(LogPhysicsControl, Verbose,
+							"Skipping constraint {0} - {1}: bone not found in authored skeletal mesh \"{2}\".",
+							ChildBoneName.ToString(), ParentBoneName.ToString(),
+							PhysicsAssetAuthoredSkeletalMesh->GetName());
+						continue;
+					}
 
 					// Find the transform that maps the parent-bone-relative-to-the-child-bone transform
 					// in the original skeleton to the parent-bone-relative-to-the-child-bone transform

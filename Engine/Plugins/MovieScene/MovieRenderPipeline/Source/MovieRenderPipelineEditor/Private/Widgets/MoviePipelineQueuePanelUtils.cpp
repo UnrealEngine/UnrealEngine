@@ -1,10 +1,14 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "MoviePipelineQueuePanelUtils.h"
 
 #include "Editor.h"
+#include "Engine/Engine.h"
+#include "Engine/World.h"
 #include "Graph/MovieGraphConfig.h"
 #include "Graph/MovieGraphConfigFactory.h"
+#include "LevelSequence.h"
 #include "MoviePipelineQueue.h"
 #include "MoviePipelineQueueSubsystem.h"
 #include "MovieRenderPipelineSettings.h"
@@ -14,15 +18,84 @@
 
 #include "AssetRegistry/AssetData.h"
 #include "AssetRegistry/AssetRegistryModule.h"
+#include "AssetRegistry/IAssetRegistry.h"
 #include "AssetToolsModule.h"
 #include "FileHelpers.h"
 #include "Misc/FileHelper.h"
+#include "Misc/MessageDialog.h"
 #include "Misc/PackageName.h"
+#include "UObject/Package.h"
+#include "UObject/SoftObjectPath.h"
 
 #define LOCTEXT_NAMESPACE "MoviePipelineQueuePanelUtils"
 
 namespace UE::MovieRenderPipelineEditor::Private
 {
+	bool CanOpenMap(const FSoftObjectPath& MapPath)
+	{
+		const UMoviePipelineQueueSubsystem* Subsystem = GEditor->GetEditorSubsystem<UMoviePipelineQueueSubsystem>();
+		check(Subsystem);
+
+		IAssetRegistry& AssetRegistry = FAssetRegistryModule::GetRegistry();
+		return !Subsystem->IsRendering() && !GEditor->PlayWorld
+			&& AssetRegistry.GetAssetByObjectPath(AssetRegistry.GetRedirectedObjectPath(MapPath)).IsInstanceOf(UWorld::StaticClass());
+	}
+
+	bool OpenMap(FSoftObjectPath MapPath)
+	{
+		if (!CanOpenMap(MapPath))
+		{
+			return false;
+		}
+
+		MapPath = FAssetRegistryModule::GetRegistry().GetRedirectedObjectPath(MapPath);
+
+		const UWorld* CurrentWorld = GEditor->GetEditorWorldContext().World();
+		if (CurrentWorld && CurrentWorld->GetPackage()->GetName() == MapPath.GetLongPackageName())
+		{
+			return true;
+		}
+
+		FString MapFilename;
+		if (!FPackageName::DoesPackageExist(MapPath.GetLongPackageName(), &MapFilename))
+		{
+			FMessageDialog::Open(EAppMsgType::Ok, FText::Format(
+				LOCTEXT("MapPackageMissing", "The map '{0}' could not be found on disk. Save the map or choose another map for this job."),
+				FText::FromString(MapPath.ToString())));
+			return false;
+		}
+
+		constexpr bool bPromptUserToSave = true;
+		constexpr bool bSaveMapPackages = true;
+		constexpr bool bSaveContentPackages = true;
+		if (!FEditorFileUtils::SaveDirtyPackages(bPromptUserToSave, bSaveMapPackages, bSaveContentPackages))
+		{
+			return false;
+		}
+
+		return FEditorFileUtils::LoadMap(MapFilename);
+	}
+
+	bool CanOpenSequence(const FSoftObjectPath& SequencePath)
+	{
+		IAssetRegistry& AssetRegistry = FAssetRegistryModule::GetRegistry();
+		return AssetRegistry.GetAssetByObjectPath(AssetRegistry.GetRedirectedObjectPath(SequencePath)).IsInstanceOf(ULevelSequence::StaticClass());
+	}
+
+	void OpenSequence(FSoftObjectPath SequencePath)
+	{
+		if (ULevelSequence* Sequence = Cast<ULevelSequence>(SequencePath.TryLoad()))
+		{
+			GEditor->EditObject(Sequence);
+		}
+		else
+		{
+			FMessageDialog::Open(EAppMsgType::Ok, FText::Format(
+				LOCTEXT("SequenceLoadFailed", "The level sequence '{0}' could not be loaded. Choose another sequence for this job."),
+				FText::FromString(SequencePath.ToString())));
+		}
+	}
+
 	UMovieGraphConfig* GenerateNewShotSubgraph(const UMoviePipelineExecutorJob* InJob, UMoviePipelineExecutorShot* InShot)
 	{
 		UMovieGraphConfigFactory* GraphFactory = NewObject<UMovieGraphConfigFactory>();

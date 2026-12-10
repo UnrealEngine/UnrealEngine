@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "NiagaraDataInterfaceSkeletalMesh.h"
 #include "Components/SkeletalMeshComponent.h"
@@ -253,7 +254,7 @@ void UNiagaraDataInterfaceSkeletalMesh::BindVertexSamplingFunction(const FVMExte
 	else if (BindingInfo.Name == FSkeletalMeshInterfaceHelper::GetVertexColorName)
 	{
 		check(BindingInfo.GetNumInputs() == 2 && BindingInfo.GetNumOutputs() == 4);
-		if (InstanceData->HasColorData())
+		if (InstanceData->HasCpuAccessibleColorData())
 		{
 			NDI_FUNC_BINDER(UNiagaraDataInterfaceSkeletalMesh, GetVertexColor)::Bind(this, OutFunc);
 		}
@@ -615,10 +616,9 @@ void UNiagaraDataInterfaceSkeletalMesh::GetVertexColor(FVectorVMExternalFunction
 
 	FNDIOutputParam<FLinearColor> OutColor(Context);
 
-	if ( const FSkeletalMeshLODRenderData* LODData = InstData->CachedLODData )
+	if ( const FSkeletalMeshLODRenderData* LODData = InstData->HasCpuAccessibleColorData() ? InstData->CachedLODData.GetReference() : nullptr )
 	{
 		const FColorVertexBuffer& Colors = LODData->StaticVertexBuffers.ColorVertexBuffer;
-		checkfSlow(Colors.GetNumVertices() != 0, TEXT("Trying to access vertex colors from mesh without any."));
 
 		const FMultiSizeIndexContainer& Indices = LODData->MultiSizeIndexContainer;
 		const FRawStaticIndexBuffer16or32Interface* IndexBuffer = Indices.GetIndexBuffer();
@@ -628,7 +628,7 @@ void UNiagaraDataInterfaceSkeletalMesh::GetVertexColor(FVectorVMExternalFunction
 			for (int32 i = 0; i < Context.GetNumInstances(); ++i)
 			{
 				int32 Vertex = VertParam.GetAndAdvance();
-				Vertex = FMath::Clamp(VertMax, 0, Vertex);
+				Vertex = FMath::Clamp(Vertex, 0, VertMax);
 
 				OutColor.SetAndAdvance(Colors.VertexColor(Vertex).ReinterpretAsLinear());
 			}

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 // Copyright (C) Microsoft. All rights reserved.
 
 /*=============================================================================
@@ -37,6 +38,8 @@ DECLARE_DWORD_COUNTER_STAT(TEXT("Num Dispatches"), STAT_GPUSkinCache_NumDispatch
 DECLARE_DWORD_COUNTER_STAT(TEXT("Num Buffers"), STAT_GPUSkinCache_NumBuffers, STATGROUP_GPUSkinCache);
 DECLARE_DWORD_COUNTER_STAT(TEXT("Num RayTracing Dispatches"), STAT_GPUSkinCache_NumRayTracingDispatches, STATGROUP_GPUSkinCache);
 DECLARE_DWORD_COUNTER_STAT(TEXT("Num RayTracing Buffers"), STAT_GPUSkinCache_NumRayTracingBuffers, STATGROUP_GPUSkinCache);
+DECLARE_DWORD_COUNTER_STAT(TEXT("Num RecomputeTangents Scatter Sections"),     STAT_GPUSkinCache_NumRecomputeTangentsScatter,     STATGROUP_GPUSkinCache);
+DECLARE_DWORD_COUNTER_STAT(TEXT("Num RecomputeTangents HalfEdgeGather Sections"), STAT_GPUSkinCache_NumRecomputeTangentsHalfEdgeGather, STATGROUP_GPUSkinCache);
 DEFINE_STAT(STAT_GPUSkinCache_TotalNumChunks);
 DEFINE_STAT(STAT_GPUSkinCache_TotalNumVertices);
 DEFINE_STAT(STAT_GPUSkinCache_TotalMemUsed);
@@ -180,6 +183,17 @@ static FAutoConsoleVariableRef CVarRecomputeTangentsParallelDispatch(
 	TEXT("This option enables parallel dispatches for recompute tangents.\n")
 	TEXT(" 0: off (default), triangle pass is interleaved with vertex pass, requires resource barriers in between. \n")
 	TEXT(" 1: on, batch triangle passes together, resource barrier, followed by vertex passes together, cost more memory. \n"),
+	ECVF_RenderThreadSafe
+);
+
+int32 GRecomputeTangentsMethod = 1;
+static FAutoConsoleVariableRef CVarRecomputeTangentsMethod(
+	TEXT("r.SkinCache.RecomputeTangents.Method"),
+	GRecomputeTangentsMethod,
+	TEXT("Algorithm used for the recompute-tangents passes when GPU skin cache runs them.\n")
+	TEXT(" 0: Scatter. Per-triangle pass scatters via integer atomics into an accumulator buffer; per-vertex pass resolves to final tangents.\n")
+	TEXT(" 1: HalfEdgeGather (default). Single per-vertex pass that walks the 1-ring of triangles using the asset's half-edge buffer.\n")
+	TEXT("    No atomics, no accumulator. Eligibility is evaluated per skin-cache entry (per LOD): if the source skeletal mesh's HalfEdgeBuffer is not ready for rendering (asset has bBuildHalfEdgeBuffers disabled, or the buffer hasn't streamed in), the entire entry silently falls back to scatter.\n"),
 	ECVF_RenderThreadSafe
 );
 
@@ -553,14 +567,19 @@ public:
 
 	struct FRecomputeTangentSection
 	{
-		// The section participates in the recompute-tangents passes (per-triangle scatter + per-vertex resolve).
+		// The section participates in the recompute-tangents passes.
 		uint32 bEnable                  : 1  = 0;
 		// The section blends the recomputed tangent with the originally-skinned tangent using a vertex-color mask channel.
 		// When set, the skinned tangent is preserved in a separate IntermediateTangents buffer so the vertex pass can lerp.
 		// When clear (channel == None), the recompute pass overwrites the tangent buffer directly.
 		uint32 bBlendUsingVertexColor   : 1  = 0;
-		// Offset into the shared IntermediateAccumulatedTangents (atomic int) scratch buffer for this section's vertices.
-		uint32 IntermediateBufferOffset : 30 = 0;
+		// When set, this section uses the single-pass half-edge gather kernel (FRecomputeTangentsHalfEdgeGatherCS)
+		// and does NOT need a slot in the IntermediateAccumulatedTangents buffer.
+		// When clear, the section uses the scatter path (per-triangle atomic + per-vertex resolve).
+		uint32 bUseHalfEdgeGather       : 1  = 0;
+		// Offset into the shared IntermediateAccumulatedTangents (atomic int) scratch buffer.
+		// Only meaningful when !bUseHalfEdgeGather (the gather kernel never touches the accumulator).
+		uint32 IntermediateBufferOffset : 29 = 0;
 	};
 
 	struct FSectionDispatchData
@@ -1031,7 +1050,7 @@ private:
 		PassParameters.OutBoundsBufferUAV = MeshBoundsBuffer.UAV;
 		PassParameters.MaxNumToClear = GetNumSlotsAllocated();
 
-		auto ComputeShader = GetGlobalShaderMap(GMaxRHIFeatureLevel)->GetShader<FInitDynamicMeshBoundsCS>();
+		auto ComputeShader = GetGlobalShaderMap(GMaxRHIShaderPlatform)->GetShader<FInitDynamicMeshBoundsCS>();
 		FComputeShaderUtils::Dispatch(
 			RHICmdList,
 			ComputeShader,
@@ -1213,6 +1232,65 @@ public:
 
 IMPLEMENT_GLOBAL_SHADER(FRecomputeTangentsPerVertexCS, "/Engine/Private/RecomputeTangentsPerVertexPass.usf", "MainCS", SF_Compute);
 
+// Single-pass per-vertex gather kernel. Walks the 1-ring of triangles around each vertex via the cooked
+// half-edge connectivity buffers and writes the final recomputed tangent directly to TangentBuffer.
+// Replaces the scatter triangle + vertex pair when r.SkinCache.RecomputeTangents.Method=1 and the asset
+// has bBuildHalfEdgeBuffers enabled.
+class FRecomputeTangentsHalfEdgeGatherCS : public FGlobalShader
+{
+public:
+	DECLARE_GLOBAL_SHADER(FRecomputeTangentsHalfEdgeGatherCS);
+	SHADER_USE_PARAMETER_STRUCT(FRecomputeTangentsHalfEdgeGatherCS, FGlobalShader);
+
+	class FBlendUsingVertexColorDim : SHADER_PERMUTATION_BOOL("BLEND_USING_VERTEX_COLOR");
+	class FFullPrecisionUVDim       : SHADER_PERMUTATION_BOOL("FULL_PRECISION_UV");
+
+	using FPermutationDomain = TShaderPermutationDomain<FBlendUsingVertexColorDim, FFullPrecisionUVDim>;
+
+	static const uint32 ThreadGroupSizeX = 64;
+
+	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
+	{
+		return IsGPUSkinCacheAvailable(Parameters.Platform);
+	}
+
+	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
+	{
+		FGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
+		OutEnvironment.SetDefine(TEXT("THREADGROUP_SIZEX"), ThreadGroupSizeX);
+		OutEnvironment.SetDefine(TEXT("GPUSKIN_RWBUFFER_OFFSET_TANGENT_X"), FGPUSkinCache::RWTangentXOffsetInFloats);
+		OutEnvironment.SetDefine(TEXT("GPUSKIN_RWBUFFER_OFFSET_TANGENT_Z"), FGPUSkinCache::RWTangentZOffsetInFloats);
+	}
+
+	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
+		SHADER_PARAMETER(uint32, NumVertices)
+		SHADER_PARAMETER(uint32, InputStreamStart)
+		SHADER_PARAMETER(uint32, OutputStreamStart)
+		SHADER_PARAMETER(uint32, NumTexCoords)
+		SHADER_PARAMETER(uint32, IndexBufferOffset)
+		SHADER_PARAMETER(uint32, SectionTriangleBegin)
+		SHADER_PARAMETER(uint32, SectionTriangleEnd)
+		SHADER_PARAMETER(uint32, VertexColorChannel)
+
+		SHADER_PARAMETER_SRV(Buffer<uint>,             IndexBuffer)
+		SHADER_PARAMETER_SRV(Buffer<float2>,           UVsInputBuffer)
+		SHADER_PARAMETER_SRV(Buffer<float>,            GPUPositionCacheBuffer)
+		// Source (rest-pose) tangents from the vertex factory. We only sample the orientation sign,
+		// which is invariant under linear skinning, so reading the pre-skin tangents avoids the
+		// same-buffer-as-SRV-and-UAV hazard that would otherwise hit in the no-blend case where
+		// GetActiveTangentRWBuffer == TangentBufferUAV.
+		SHADER_PARAMETER_SRV(Buffer<SNORM float4>,     SourceTangentBuffer)
+		SHADER_PARAMETER_SRV(StructuredBuffer<int>,    VertexToEdgeBuffer)
+		SHADER_PARAMETER_SRV(StructuredBuffer<int>,    EdgeToTwinEdgeBuffer)
+
+		SHADER_PARAMETER_SRV(Buffer<float4>,           TangentInputBuffer)
+		SHADER_PARAMETER_SRV(Buffer<float4>,           ColorInputBuffer)
+		SHADER_PARAMETER_UAV(RWBuffer<>,               TangentBufferUAV)
+	END_SHADER_PARAMETER_STRUCT()
+};
+
+IMPLEMENT_GLOBAL_SHADER(FRecomputeTangentsHalfEdgeGatherCS, "/Engine/Private/RecomputeTangentsHalfEdgeGatherPass.usf", "MainCS", SF_Compute);
+
 void FGPUSkinCache::DispatchUpdateSkinTangentsVertexPass(FRHICommandList& RHICmdList, FGPUSkinCacheEntry* Entry, int32 SectionIndex, FSkinCacheRWBuffer*& StagingBuffer)
 {
 	FGPUSkinCacheEntry::FSectionDispatchData& DispatchData = Entry->DispatchData[SectionIndex];
@@ -1239,7 +1317,8 @@ void FGPUSkinCache::DispatchUpdateSkinTangentsVertexPass(FRHICommandList& RHICmd
 	FRecomputeTangentsPerVertexCS::FPermutationDomain PermutationVector;
 	PermutationVector.Set<FRecomputeTangentsPerVertexCS::FBlendUsingVertexColorDim>(DispatchData.Section->RecomputeTangentsVertexMaskChannel != ESkinVertexColorChannel::None);
 
-	FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(GetFeatureLevel());
+	//ue-todo: Refactor to use EShaderPlatform directly instead of converting from FeatureLevel
+	FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(GShaderPlatformForFeatureLevel[GetFeatureLevel()]);
 	TShaderMapRef<FRecomputeTangentsPerVertexCS> ComputeShader(GlobalShaderMap, PermutationVector);
 	SetComputePipelineState(RHICmdList, ComputeShader.GetComputeShader());
 
@@ -1304,7 +1383,8 @@ void FGPUSkinCache::DispatchUpdateSkinTangentsTrianglePass(FRHICommandList& RHIC
 		}, ERHITransitionCreateFlags::AllowDecayPipelines);
 	}
 
-	FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(GetFeatureLevel());
+	//ue-todo: Refactor to use EShaderPlatform directly instead of converting from FeatureLevel
+	FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(GShaderPlatformForFeatureLevel[GetFeatureLevel()]);
 
 	const bool bFullPrecisionUV = LodData.StaticVertexBuffers.StaticMeshVertexBuffer.GetUseFullPrecisionUVs();
 	const bool bUseDuplicatedVertices = GUseDuplicatedVerticesForRecomputeTangents && LodData.RenderSections[SectionIndex].DuplicatedVerticesBuffer.DuplicatedVerticesIndexBuffer.VertexBufferSRV;
@@ -1337,6 +1417,7 @@ void FGPUSkinCache::DispatchUpdateSkinTangentsTrianglePass(FRHICommandList& RHIC
 	}
 
 	INC_DWORD_STAT_BY(STAT_GPUSkinCache_NumTrianglesForRecomputeTangents, DispatchData.RecomputeTangents.NumTriangles);
+	INC_DWORD_STAT(STAT_GPUSkinCache_NumRecomputeTangentsScatter);
 
 	FRHIComputeShader* ShaderRHI = ComputeShader.GetComputeShader();
 	SetComputePipelineState(RHICmdList, ComputeShader.GetComputeShader());
@@ -1362,6 +1443,86 @@ void FGPUSkinCache::DispatchUpdateSkinTangentsTrianglePass(FRHICommandList& RHIC
 
 	SetShaderParameters(RHICmdList, ComputeShader, ComputeShader.GetComputeShader(), Parameters);
 	DispatchComputeShader(RHICmdList, ComputeShader.GetShader(), FMath::DivideAndRoundUp(DispatchData.RecomputeTangents.NumTriangles, FRecomputeTangentsPerTriangleCS::ThreadGroupSizeX), 1, 1);
+	UnsetShaderUAVs(RHICmdList, ComputeShader, ComputeShader.GetComputeShader());
+}
+
+void FGPUSkinCache::DispatchUpdateSkinTangentsHalfEdgeGatherPass(FRHICommandList& RHICmdList, FGPUSkinCacheEntry* Entry, int32 SectionIndex)
+{
+	FGPUSkinCacheEntry::FSectionDispatchData& DispatchData = Entry->DispatchData[SectionIndex];
+
+	const int32 LODIndex = Entry->LOD;
+	FSkeletalMeshRenderData& SkelMeshRenderData = Entry->GPUSkin->GetSkeletalMeshRenderData();
+	FSkeletalMeshLODRenderData& LodData = SkelMeshRenderData.LODRenderData[LODIndex];
+
+	SCOPED_CONDITIONAL_DRAW_EVENTF(RHICmdList, SkinTangents_HalfEdgeGather, GetEmitDrawEvents(), TEXT("%sTangentsGather Mesh=%s, LOD=%d, Chunk=%d, InputStreamStart=%d, OutputStreamStart=%d, Vert=%d")
+		, RHI_BREADCRUMB_FORCE_STRING_LITERAL(Entry->Mode == EGPUSkinCacheEntryMode::RayTracing ? TEXT("[RT]") : TEXT(""))
+		, GetSkeletalMeshObjectDebugName(Entry->GPUSkin)
+		, Entry->LOD
+		, SectionIndex
+		, DispatchData.InputStreamStart
+		, DispatchData.OutputStreamStart
+		, DispatchData.NumVertices
+	);
+
+	INC_DWORD_STAT_BY(STAT_GPUSkinCache_NumTrianglesForRecomputeTangents, DispatchData.RecomputeTangents.NumTriangles);
+	INC_DWORD_STAT(STAT_GPUSkinCache_NumRecomputeTangentsHalfEdgeGather);
+
+	// Inner transition: ensure TangentBuffer is in UAVCompute state for our write.
+	//
+	// Possible incoming states:
+	//   - Parallel mode: batch transition already flipped it to UAVCompute (gather's TangentBuffer is added
+	//     to the TangentBuffers list before the SRV→UAV transition fires). This call is a state-aware no-op
+	//     (UpdateAccessState transitions UAV→UAV, RHI usually elides).
+	//   - Serial mode + pure-gather entry: never touched by RecomputeTangents.Read, still UAV from skinning.
+	//   - Serial mode + mixed entry: a scatter section's vertex pass (which runs before any gather kernel
+	//     in our reordered loop) has already done the SRV→UAV flip. UAV→UAV no-op.
+	//   - Serial mode + no-blend scatter sibling alone in entry: not possible — we only run for the current
+	//     section, which is gather, and scatter siblings completed in the first loop.
+	//
+	// In every reachable case this is at worst a state-aware no-op. Kept explicit as defence-in-depth.
+	RHICmdList.Transition({
+		DispatchData.GetTangentRWBuffer()->UpdateAccessState(ERHIAccess::UAVCompute)
+	}, ERHITransitionCreateFlags::AllowDecayPipelines);
+
+	const bool bFullPrecisionUV = LodData.StaticVertexBuffers.StaticMeshVertexBuffer.GetUseFullPrecisionUVs();
+	const bool bBlend = (DispatchData.Section->RecomputeTangentsVertexMaskChannel != ESkinVertexColorChannel::None);
+
+	FRecomputeTangentsHalfEdgeGatherCS::FPermutationDomain PermutationVector;
+	PermutationVector.Set<FRecomputeTangentsHalfEdgeGatherCS::FBlendUsingVertexColorDim>(bBlend);
+	PermutationVector.Set<FRecomputeTangentsHalfEdgeGatherCS::FFullPrecisionUVDim>(bFullPrecisionUV);
+
+	FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(GShaderPlatformForFeatureLevel[GetFeatureLevel()]);
+	TShaderMapRef<FRecomputeTangentsHalfEdgeGatherCS> ComputeShader(GlobalShaderMap, PermutationVector);
+	SetComputePipelineState(RHICmdList, ComputeShader.GetComputeShader());
+
+	FRecomputeTangentsHalfEdgeGatherCS::FParameters Parameters;
+	Parameters.NumVertices             = DispatchData.NumVertices;
+	Parameters.InputStreamStart        = DispatchData.InputStreamStart;
+	Parameters.OutputStreamStart       = DispatchData.OutputStreamStart;
+	Parameters.NumTexCoords            = DispatchData.NumTexCoords;
+	Parameters.IndexBufferOffset       = DispatchData.RecomputeTangents.IndexBufferOffsetValue;
+	Parameters.SectionTriangleBegin    = DispatchData.RecomputeTangents.IndexBufferOffsetValue / 3u;
+	Parameters.SectionTriangleEnd      = Parameters.SectionTriangleBegin + DispatchData.RecomputeTangents.NumTriangles;
+	Parameters.VertexColorChannel      = uint32(DispatchData.Section->RecomputeTangentsVertexMaskChannel);
+
+	Parameters.IndexBuffer             = DispatchData.RecomputeTangents.IndexBuffer;
+	Parameters.UVsInputBuffer          = DispatchData.UVsBufferSRV;
+	Parameters.GPUPositionCacheBuffer  = DispatchData.GetPositionRWBuffer()->Buffer.SRV;
+	Parameters.SourceTangentBuffer     = DispatchData.TangentBufferSRV;
+	Parameters.VertexToEdgeBuffer      = LodData.HalfEdgeBuffer.GetVertexToEdgeBufferSRV();
+	Parameters.EdgeToTwinEdgeBuffer    = LodData.HalfEdgeBuffer.GetEdgeToTwinEdgeBufferSRV();
+
+	// Blend buffers are only sampled when the FBlendUsingVertexColorDim permutation is set, but keep the bindings
+	// safe regardless (the shader leaves them unread under the #if BLEND_USING_VERTEX_COLOR guard).
+	Parameters.TangentInputBuffer      = DispatchData.RecomputeTangents.IntermediateTangentBuffer
+											? DispatchData.RecomputeTangents.IntermediateTangentBuffer->Buffer.SRV
+											: nullptr;
+	Parameters.ColorInputBuffer        = DispatchData.ColorBufferSRV;
+	Parameters.TangentBufferUAV        = DispatchData.GetTangentRWBuffer()->Buffer.UAV;
+
+	SetShaderParameters(RHICmdList, ComputeShader, ComputeShader.GetComputeShader(), Parameters);
+	DispatchComputeShader(RHICmdList, ComputeShader.GetShader(),
+		FMath::DivideAndRoundUp(DispatchData.NumVertices, FRecomputeTangentsHalfEdgeGatherCS::ThreadGroupSizeX), 1, 1);
 	UnsetShaderUAVs(RHICmdList, ComputeShader, ComputeShader.GetComputeShader());
 }
 
@@ -1686,15 +1847,21 @@ void FGPUSkinCache::DispatchPassSetup(FTaskData& TaskData)
 			{
 				DispatchData.DispatchFlags |= EGPUSkinCacheDispatchFlags::RecomputeTangents;
 
-				DispatchData.RecomputeTangents.IntermediateAccumulatedTangentBuffer = DispatchData.PositionTracker.GetIntermediateAccumulatedTangentBuffer();
-				check(DispatchData.RecomputeTangents.IntermediateAccumulatedTangentBuffer);
+				// Accumulator buffer is only used by the scatter path. Gather sections don't touch it.
+				if (!DispatchData.RecomputeTangents.Section.bUseHalfEdgeGather)
+				{
+					DispatchData.RecomputeTangents.IntermediateAccumulatedTangentBuffer = DispatchData.PositionTracker.GetIntermediateAccumulatedTangentBuffer();
+					check(DispatchData.RecomputeTangents.IntermediateAccumulatedTangentBuffer);
+
+					if (GRecomputeTangentsParallelDispatch)
+					{
+						TaskData.Transitions.RecomputeTangents.Write.Add(DispatchData.GetIntermediateAccumulatedTangentBuffer());
+					}
+				}
 
 				// The IntermediateTangents (skinned-tangent copy) buffer only exists when at least one section in the
 				// entry uses vertex-color blending, but it's allocated entry-wide. Only wire it up for sections that
 				// actually blend; sections without blending let skinning write straight to the final TangentBuffer.
-				//
-				// In both cases, the triangle pass reads the post-skinning tangents (via GetActiveTangentRWBuffer)
-				// to obtain the original tangent-basis orientation sign. That buffer must be transitioned to SRV.
 				if (DispatchData.RecomputeTangents.Section.bBlendUsingVertexColor)
 				{
 					DispatchData.RecomputeTangents.IntermediateTangentBuffer = DispatchData.PositionTracker.GetIntermediateTangentBuffer();
@@ -1703,19 +1870,20 @@ void FGPUSkinCache::DispatchPassSetup(FTaskData& TaskData)
 					TaskData.Transitions.Skinning.Write.Emplace(DispatchData.RecomputeTangents.IntermediateTangentBuffer);
 					TaskData.Transitions.RecomputeTangents.Read.Emplace(DispatchData.RecomputeTangents.IntermediateTangentBuffer);
 				}
-				else
+				else if (!DispatchData.RecomputeTangents.Section.bUseHalfEdgeGather)
 				{
-					// Skinning wrote into the final TangentBuffer; the triangle pass reads it as SRV, then the parallel
-					// dispatcher transitions it back to UAV (via TangentBuffers) for the vertex pass to overwrite.
+					// Scatter no-blend: skinning wrote post-skin tangents into TangentBuffer and the triangle pass needs
+					// to read them as SRV (for the original orientation sign). Then the vertex pass writes the final
+					// tangents back to TangentBuffer (handled by the parallel dispatcher's TangentBuffers UAV transition).
+					//
+					// Gather no-blend: this same hazard would force binding TangentBuffer as both SRV (orientation read)
+					// and UAV (final write) on the same dispatch, which is invalid. The gather kernel sidesteps it by
+					// reading the orientation sign from SourceTangentBuffer (the static vertex-factory tangent SRV),
+					// which is invariant under linear skinning. So no extra transition for TangentBuffer is needed here.
 					TaskData.Transitions.RecomputeTangents.Read.Emplace(DispatchData.TangentBuffer);
 				}
 
 				TaskData.Transitions.RecomputeTangents.Read.Emplace(DispatchData.PositionBuffer);
-
-				if (GRecomputeTangentsParallelDispatch)
-				{
-					TaskData.Transitions.RecomputeTangents.Write.Add(DispatchData.GetIntermediateAccumulatedTangentBuffer());
-				}
 
 				TaskData.TangentDispatches.Emplace(DispatchItem);
 			}
@@ -1773,6 +1941,7 @@ void FGPUSkinCache::DispatchPassExecute(FTaskData& TaskData)
 	const int32 BatchCount = BatchDispatches.Num();
 	INC_DWORD_STAT_BY(STAT_GPUSkinCache_TotalNumChunks, BatchCount);
 	FRHICommandList& RHICmdList = *TaskData.RHICmdList;
+	RHI_BREADCRUMB_EVENT_STAT(RHICmdList, GPUSkinCache, "GPUSkinCache");
 
 	bool bCapture = BatchCount > 0 && GNumDispatchesToCapture > 0;
 	RenderCaptureInterface::FScopedCapture RenderCapture(bCapture, &RHICmdList);
@@ -1841,7 +2010,8 @@ void FGPUSkinCache::DispatchPassExecute(FTaskData& TaskData)
 		TRACE_CPUPROFILER_EVENT_SCOPE(GPUSkinCache_UpdateSkinningBatches);
 		SCOPED_DRAW_EVENT(RHICmdList, GPUSkinCache_UpdateSkinningBatches);
 
-		auto* GlobalShaderMap = GetGlobalShaderMap(GetFeatureLevel());
+		//ue-todo: Refactor to use EShaderPlatform directly instead of converting from FeatureLevel
+		auto* GlobalShaderMap = GetGlobalShaderMap(GShaderPlatformForFeatureLevel[GetFeatureLevel()]);
 
 		int32 LastShaderIndex = -1;
 		TShaderRef<FGPUSkinCacheCS> Shader;
@@ -1970,8 +2140,19 @@ void FGPUSkinCache::DispatchPassExecute(FTaskData& TaskData)
 				TangentBuffers.Reserve(TaskData.TangentDispatches.Num());
 			}
 
+			// First loop: scatter triangle passes (and, in serial mode, their interleaved vertex passes).
+			// Gather kernels are deferred to the second loop — they write TangentBuffer as UAV, and in mixed
+			// entries other sections may have just read it as SRV; running gather inside this loop would
+			// require an inner UAV transition that fights the scatter triangle pass's expected SRV state.
 			for (const FDispatchEntry& DispatchItem : TaskData.TangentDispatches)
 			{
+				const auto& SectionState = DispatchItem.SkinCacheEntry->DispatchData[DispatchItem.Section].RecomputeTangents.Section;
+
+				if (SectionState.bUseHalfEdgeGather)
+				{
+					continue;
+				}
+
 				DispatchUpdateSkinTangentsTrianglePass(RHICmdList, DispatchItem.SkinCacheEntry, DispatchItem.Section, StagingBuffer);
 
 				if (GRecomputeTangentsParallelDispatch)
@@ -1984,19 +2165,51 @@ void FGPUSkinCache::DispatchPassExecute(FTaskData& TaskData)
 				}
 			}
 
+			// Gather sections also write TangentBuffer UAV, so include them in the overlap region.
+			// Add them to TangentBuffers list (in parallel mode) so the SRV→UAV transition covers them too.
 			if (GRecomputeTangentsParallelDispatch)
 			{
+				for (const FDispatchEntry& DispatchItem : TaskData.TangentDispatches)
+				{
+					if (DispatchItem.SkinCacheEntry->DispatchData[DispatchItem.Section].RecomputeTangents.Section.bUseHalfEdgeGather)
+					{
+						TangentBuffers.Add(DispatchItem.SkinCacheEntry->DispatchData[DispatchItem.Section].GetTangentRWBuffer());
+					}
+				}
+
 				TArray<FRHIUnorderedAccessView*> TangentBuffersToOverlap;
 				TransitionBuffers(RHICmdList, TaskData.Transitions.RecomputeTangents.Write, ERHIAccess::UAVCompute);
 				TransitionBufferUAVs(RHICmdList, TangentBuffers, TangentBuffersToOverlap);
 				RHICmdList.BeginUAVOverlap(TangentBuffersToOverlap);
 
+				// Second loop: scatter vertex passes and gather kernels run in the same UAV-overlap region.
+				// Both write TangentBuffer at disjoint vertex ranges, so overlap is safe.
 				for (const FDispatchEntry& DispatchItem : TaskData.TangentDispatches)
 				{
-					DispatchUpdateSkinTangentsVertexPass(RHICmdList, DispatchItem.SkinCacheEntry, DispatchItem.Section, StagingBuffer);
+					if (DispatchItem.SkinCacheEntry->DispatchData[DispatchItem.Section].RecomputeTangents.Section.bUseHalfEdgeGather)
+					{
+						DispatchUpdateSkinTangentsHalfEdgeGatherPass(RHICmdList, DispatchItem.SkinCacheEntry, DispatchItem.Section);
+					}
+					else
+					{
+						DispatchUpdateSkinTangentsVertexPass(RHICmdList, DispatchItem.SkinCacheEntry, DispatchItem.Section, StagingBuffer);
+					}
 				}
 
 				RHICmdList.EndUAVOverlap(TangentBuffersToOverlap);
+			}
+			else
+			{
+				// Serial mode: scatter sections already did their vertex pass in the first loop.
+				// Gather sections still need to run. Each gather kernel handles its own SRV→UAV
+				// inner transition for TangentBuffer.
+				for (const FDispatchEntry& DispatchItem : TaskData.TangentDispatches)
+				{
+					if (DispatchItem.SkinCacheEntry->DispatchData[DispatchItem.Section].RecomputeTangents.Section.bUseHalfEdgeGather)
+					{
+						DispatchUpdateSkinTangentsHalfEdgeGatherPass(RHICmdList, DispatchItem.SkinCacheEntry, DispatchItem.Section);
+					}
+				}
 			}
 		}
 
@@ -2084,6 +2297,12 @@ void FGPUSkinCache::ProcessEntry(FRHICommandList& RHICmdList, const FProcessEntr
 			const int32 SkinCacheRecomputeTangents = GetGPUSkinCacheRecomputeTangentsMode(FeatureLevel);
 			if (SkinCacheRecomputeTangents > 0)
 			{
+				// Gather mode is evaluated once per entry (per LOD), not per section. If this LOD's half-edge
+				// buffer is missing (asset has bBuildHalfEdgeBuffers off) or not yet streamed in, every
+				// section in the entry falls back to scatter — the kernel choice is uniform within an entry.
+				const bool bHalfEdgeGatherEligible =
+					GRecomputeTangentsMethod == 1 && LodData.HalfEdgeBuffer.IsReadyForRendering();
+
 				RecomputeTangentSections.Reserve(LodData.RenderSections.Num());
 
 				for (int32 Index = 0; Index < LodData.RenderSections.Num(); ++Index)
@@ -2094,11 +2313,21 @@ void FGPUSkinCache::ProcessEntry(FRHICommandList& RHICmdList, const FProcessEntr
 					if (LodData.MultiSizeIndexContainer.GetIndexBuffer() && (SkinCacheRecomputeTangents == 1 || RenderSection.bRecomputeTangent))
 					{
 						RecomputeTangentSection.bEnable = true;
-						RecomputeTangentSection.IntermediateBufferOffset = IntermediateAccumulatedTangentBufferSize;
-						IntermediateAccumulatedTangentBufferSize += RenderSection.GetNumVertices();
+						RecomputeTangentSection.bUseHalfEdgeGather = bHalfEdgeGatherEligible;
 
-						// The IntermediateTangents (skinned-tangent copy) buffer is only needed when the per-vertex pass
-						// has to blend the recomputed tangent with the original skinned tangent via a vertex-color mask.
+						if (!RecomputeTangentSection.bUseHalfEdgeGather)
+						{
+							// Scatter path needs a slot in the shared int-atomic accumulator buffer.
+							// The gather path walks connectivity per-vertex and accumulates locally — no accumulator slot needed.
+							RecomputeTangentSection.IntermediateBufferOffset = IntermediateAccumulatedTangentBufferSize;
+							IntermediateAccumulatedTangentBufferSize += RenderSection.GetNumVertices();
+						}
+						// else: leave IntermediateBufferOffset at its zero-default. It is never read by the gather kernel.
+						// A genuine scatter section at offset 0 is fine; aliasing only matters if anyone reads it on gather sections.
+
+						// The IntermediateTangents (skinned-tangent copy) buffer is only needed when the recompute pass
+						// has to blend its result with the original skinned tangent via a vertex-color mask channel.
+						// This gating is independent of which kernel (scatter vs gather) does the recompute.
 						if (RenderSection.RecomputeTangentsVertexMaskChannel < ESkinVertexColorChannel::None)
 						{
 							BufferBits |= EGPUSkinCacheBufferBits::IntermediateTangents;
@@ -2118,10 +2347,6 @@ void FGPUSkinCache::ProcessEntry(FRHICommandList& RHICmdList, const FProcessEntr
 	// Try to allocate a new entry
 	if (!InOutEntry)
 	{
-		// If we're allocating the IntermediateTangents (skinned-tangent copy) buffer, we must also be allocating
-		// the accumulator buffer — the blend path is a strict superset of the plain recompute path.
-		check(!EnumHasAnyFlags(BufferBits, EGPUSkinCacheBufferBits::IntermediateTangents) || IntermediateAccumulatedTangentBufferSize > 0);
-
 		FRWBuffersAllocationInitializer Initializer
 		{
 			  .BufferBits = BufferBits

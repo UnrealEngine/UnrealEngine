@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "RigUnit_DrawDebugLibrary.h"
 
@@ -192,6 +193,11 @@ FRigUnit_DrawDebugDecagon_Execute()
 FRigUnit_DrawDebugRegularPolygon_Execute()
 {
 	UDrawDebugLibrary::DrawDebugRegularPolygon(Drawer, Location, Rotation, LineStyle, bDepthTest, Radius, Sides);
+}
+
+FRigUnit_DrawDebugFoot_Execute()
+{
+	UDrawDebugLibrary::DrawDebugFoot(Drawer, Location, Rotation, LineStyle, bDepthTest, Scale, bMirror);
 }
 
 FRigUnit_DrawDebugCheckMark_Execute()
@@ -391,7 +397,7 @@ FRigUnit_DrawDebugTrajectory_Execute()
 
 FRigUnit_DrawDebugTransformTrajectory_Execute()
 {
-	UDrawDebugLibrary::DrawDebugTransformTrajectory(Drawer, TransformTrajectory, LineStyle, bDepthTest, Radius, VerticalOffset);
+	UDrawDebugLibrary::DrawDebugTransformTrajectory(Drawer, TransformTrajectory, LineStyle, bDepthTest, Radius, VerticalOffset, bDrawTimes);
 }
 
 FRigUnit_DrawDebugMoverOrientation_Execute()
@@ -417,6 +423,16 @@ FRigUnit_DrawDebugBone_Execute()
 FRigUnit_DrawDebugBoneLink_Execute()
 {
 	UDrawDebugLibrary::DrawDebugBoneLink(Drawer, ChildLocation, ParentLocation, ParentRotation, Color, bDepthTest, Radius);
+}
+
+FRigUnit_DrawDebugSwingLimit_Execute()
+{
+	UDrawDebugLibrary::DrawDebugSwingLimit(Drawer, Location, Rotation, AngleLimit0, AngleLimit1, OffsetAngle0, OffsetAngle1, LimitOrientation, LineStyle, bDepthTest, Length, Segments, SpokeNum);
+}
+
+FRigUnit_DrawDebugTwistLimit_Execute()
+{
+	UDrawDebugLibrary::DrawDebugTwistLimit(Drawer, Location, Rotation, MinAngle, MaxAngle, LineStyle, bDepthTest, Radius, Segments, Settings);
 }
 
 FRigUnit_DrawDebugSkeletonFromSkinnedMeshComponent_Execute()

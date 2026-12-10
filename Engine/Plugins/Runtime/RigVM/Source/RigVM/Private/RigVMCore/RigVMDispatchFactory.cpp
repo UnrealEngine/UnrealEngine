@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "RigVMCore/RigVMDispatchFactory.h"
 #include "RigVMCore/RigVMRegistry.h"
@@ -30,6 +31,16 @@ FName FRigVMDispatchFactory::GetFactoryName(const UScriptStruct* InFactoryStruct
 	return *(DispatchPrefix + InFactoryStruct->GetName());
 }
 
+FString FRigVMDispatchFactory::GetArgumentMetaData(const FName& InArgumentName, const FName& InMetaDataKey) const
+{
+	if(InArgumentName == FRigVMStruct::ControlFlowBlockToRunName &&
+		InMetaDataKey == FRigVMStruct::SingletonMetaName)
+	{
+		return TrueString;
+	}
+	return FString();
+}
+
 #if WITH_EDITOR
 
 FName FRigVMDispatchFactory::GetNextAggregateName(const FName& InLastAggregatePinName) const
@@ -44,16 +55,6 @@ FName FRigVMDispatchFactory::GetDisplayNameForArgument(const FName& InArgumentNa
 		return FRigVMStruct::ExecuteName;
 	}
 	return NAME_None;
-}
-
-FString FRigVMDispatchFactory::GetArgumentMetaData(const FName& InArgumentName, const FName& InMetaDataKey) const
-{
-	if(InArgumentName == FRigVMStruct::ControlFlowBlockToRunName &&
-		InMetaDataKey == FRigVMStruct::SingletonMetaName)
-	{
-		return TrueString;
-	}
-	return FString();
 }
 
 FLinearColor FRigVMDispatchFactory::GetNodeColor() const
@@ -76,6 +77,12 @@ FText FRigVMDispatchFactory::GetNodeTooltip(const FRigVMTemplateTypeMap& InTypes
 
 FString FRigVMDispatchFactory::GetArgumentDefaultValue(const FName& InArgumentName, TRigVMTypeIndex InTypeIndex) const
 {
+	FRigVMRegistry_RWLock::FConditionalReadScopeLock Lock(FRigVMRegistry_RWLock::Get());
+	return GetArgumentDefaultValue_NoLock(InArgumentName, InTypeIndex, Lock);
+}
+
+FString FRigVMDispatchFactory::GetArgumentDefaultValue_NoLock(const FName& InArgumentName, TRigVMTypeIndex InTypeIndex, FRigVMRegistryHandle& InRegistry) const
+{
 	if(InTypeIndex == RigVMTypeUtils::TypeIndex::Bool)
 	{
 		static const FString FalseString = TEXT("False");
@@ -96,48 +103,48 @@ FString FRigVMDispatchFactory::GetArgumentDefaultValue(const FName& InArgumentNa
 		return FName(NAME_None).ToString();
 	}
 
-	FRigVMRegistry_RWLock::FConditionalReadScopeLock Lock(FRigVMRegistry_RWLock::Get());
-	FRigVMRegistry_NoLock& Registry = Lock.GetRegistry();
-	if(Registry.IsArrayType_NoLock(InTypeIndex))
+	FRigVMRegistry_NoLock* Registry = InRegistry.GetRegistry();
+	check(Registry);
+	if(Registry->IsArrayType_NoLock(InTypeIndex))
 	{
 		static const FString EmptyArrayString = TEXT("()");
 		return EmptyArrayString;
 	}
 	
-	if (Registry.IsGlobalRegistry())
+	if (Registry->IsGlobalRegistry())
 	{
 		// GetTypeIndex_NoLock checks are expensive, so we can use a cached type index for the global registry here
-		static const TRigVMTypeIndex GlobalVector2DIndex = Registry.GetTypeIndex_NoLock<FVector2D>();
+		static const TRigVMTypeIndex GlobalVector2DIndex = Registry->GetTypeIndex_NoLock<FVector2D>();
 		if(InTypeIndex == GlobalVector2DIndex)
 		{
 			static FString DefaultValueString = GetDefaultValueForStruct(FVector2D::ZeroVector);
 			return DefaultValueString;
 		}
-		static const TRigVMTypeIndex GlobalVectorIndex = Registry.GetTypeIndex_NoLock<FVector>();
+		static const TRigVMTypeIndex GlobalVectorIndex = Registry->GetTypeIndex_NoLock<FVector>();
 		if(InTypeIndex == GlobalVectorIndex)
 		{
 			static FString DefaultValueString = GetDefaultValueForStruct(FVector::ZeroVector); 
 			return DefaultValueString;
 		}
-		static const TRigVMTypeIndex GlobalRotatorIndex = Registry.GetTypeIndex_NoLock<FRotator>();
+		static const TRigVMTypeIndex GlobalRotatorIndex = Registry->GetTypeIndex_NoLock<FRotator>();
 		if(InTypeIndex == GlobalRotatorIndex)
 		{
 			static FString DefaultValueString = GetDefaultValueForStruct(FRotator::ZeroRotator); 
 			return DefaultValueString;
 		}
-		static const TRigVMTypeIndex GlobalQuatIndex = Registry.GetTypeIndex_NoLock<FQuat>();
+		static const TRigVMTypeIndex GlobalQuatIndex = Registry->GetTypeIndex_NoLock<FQuat>();
 		if(InTypeIndex == GlobalQuatIndex)
 		{
 			static FString DefaultValueString = GetDefaultValueForStruct(FQuat::Identity); 
 			return DefaultValueString;
 		}
-		static const TRigVMTypeIndex GlobalTransformIndex = Registry.GetTypeIndex_NoLock<FTransform>();
+		static const TRigVMTypeIndex GlobalTransformIndex = Registry->GetTypeIndex_NoLock<FTransform>();
 		if(InTypeIndex == GlobalTransformIndex)
 		{
 			static FString DefaultValueString = GetDefaultValueForStruct(FTransform::Identity); 
 			return DefaultValueString;
 		}
-		static const TRigVMTypeIndex GlobalLinearColorIndex = Registry.GetTypeIndex_NoLock<FLinearColor>();
+		static const TRigVMTypeIndex GlobalLinearColorIndex = Registry->GetTypeIndex_NoLock<FLinearColor>();
 		if(InTypeIndex == GlobalLinearColorIndex)
 		{
 			static FString DefaultValueString = GetDefaultValueForStruct(FLinearColor::White); 
@@ -146,32 +153,32 @@ FString FRigVMDispatchFactory::GetArgumentDefaultValue(const FName& InArgumentNa
 	}
 	else
 	{
-		if(InTypeIndex == Registry.GetTypeIndex_NoLock<FVector2D>())
+		if(InTypeIndex == Registry->GetTypeIndex_NoLock<FVector2D>())
 		{
 			static FString DefaultValueString = GetDefaultValueForStruct(FVector2D::ZeroVector);
 			return DefaultValueString;
 		}
-		if(InTypeIndex == Registry.GetTypeIndex_NoLock<FVector>())
+		if(InTypeIndex == Registry->GetTypeIndex_NoLock<FVector>())
 		{
 			static FString DefaultValueString = GetDefaultValueForStruct(FVector::ZeroVector); 
 			return DefaultValueString;
 		}
-		if(InTypeIndex == Registry.GetTypeIndex_NoLock<FRotator>())
+		if(InTypeIndex == Registry->GetTypeIndex_NoLock<FRotator>())
 		{
 			static FString DefaultValueString = GetDefaultValueForStruct(FRotator::ZeroRotator); 
 			return DefaultValueString;
 		}
-		if(InTypeIndex == Registry.GetTypeIndex_NoLock<FQuat>())
+		if(InTypeIndex == Registry->GetTypeIndex_NoLock<FQuat>())
 		{
 			static FString DefaultValueString = GetDefaultValueForStruct(FQuat::Identity); 
 			return DefaultValueString;
 		}
-		if(InTypeIndex == Registry.GetTypeIndex_NoLock<FTransform>())
+		if(InTypeIndex == Registry->GetTypeIndex_NoLock<FTransform>())
 		{
 			static FString DefaultValueString = GetDefaultValueForStruct(FTransform::Identity); 
 			return DefaultValueString;
 		}
-		if(InTypeIndex == Registry.GetTypeIndex_NoLock<FLinearColor>())
+		if(InTypeIndex == Registry->GetTypeIndex_NoLock<FLinearColor>())
 		{
 			static FString DefaultValueString = GetDefaultValueForStruct(FLinearColor::White); 
 			return DefaultValueString;
@@ -215,8 +222,14 @@ bool FRigVMDispatchFactory::IsLazyInputArgument(const FName& InArgumentName) con
 
 FName FRigVMDispatchFactory::GetArgumentNameForOperandIndex(int32 InOperandIndex, int32 InTotalOperands, FRigVMRegistryHandle& InRegistry) const
 {
-	check(GetArgumentInfos(InRegistry).Num() == InTotalOperands);
-	return GetArgumentInfos(InRegistry)[InOperandIndex].Name;
+	// NAME_None, not an assert: the operand count comes from bytecode and URigVM::ValidateOperandTypes_NoLock reports a
+	// mismatch. Every override keeps the same contract.
+	const TArray<FRigVMTemplateArgumentInfo>& ArgumentInfos = GetArgumentInfos(InRegistry);
+	if(ArgumentInfos.Num() != InTotalOperands || !ArgumentInfos.IsValidIndex(InOperandIndex))
+	{
+		return NAME_None;
+	}
+	return ArgumentInfos[InOperandIndex].Name;
 }
 
 #if WITH_EDITORONLY_DATA

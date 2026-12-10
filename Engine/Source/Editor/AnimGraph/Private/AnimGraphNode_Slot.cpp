@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "AnimGraphNode_Slot.h"
 #include "IAnimGraph_SequencerMixerTargetConnector.h"
@@ -72,7 +73,7 @@ FString UAnimGraphNode_Slot::GetNodeCategory() const
 void UAnimGraphNode_Slot::BakeDataDuringCompilation(class FCompilerResultsLog& MessageLog)
 {
 	UAnimBlueprint* AnimBlueprint = GetAnimBlueprint();
-	if (!GIsCookerLoadingPackage && !IsRunningCookCommandlet() && AnimBlueprint->TargetSkeleton) // Don't modify skeleton during cook
+	if (!UE::GetIsCookerLoadingPackage() && !IsRunningCookCommandlet() && AnimBlueprint->TargetSkeleton) // Don't modify skeleton during cook
 	{
 		AnimBlueprint->TargetSkeleton->RegisterSlotNode(Node.SlotName);
 	}

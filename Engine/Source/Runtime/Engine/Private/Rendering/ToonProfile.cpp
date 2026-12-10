@@ -1,8 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Engine/ToonProfile.h"
 #include "ToonProfileDefinitions.h"
 #include "Engine/Texture2D.h"
+#include "Engine/TextureCube.h"
 #include "DataDrivenShaderPlatformInfo.h"
 #include "Math/Float16.h"
 #include "Rendering/BurleyNormalizedSSS.h"
@@ -84,6 +86,9 @@ public:
 		SHADER_PARAMETER(float, SpecularIndirectScale)
 		SHADER_PARAMETER(float, bDiffuseRampIncludeShadow)
 		SHADER_PARAMETER(float, SpecularIndirectRampRepetition)
+		SHADER_PARAMETER(float, SpecularIndirectReflectionTextureAdditive)
+		SHADER_PARAMETER(FLinearColor, SpecularIndirectReflectionTextureColor)
+		SHADER_PARAMETER(uint32, SpecularIndirectReflectionMode)
 
 		SHADER_PARAMETER(float, ToonProfileShadowExtinctionCoefficientInInvCentimeter)
 
@@ -97,6 +102,12 @@ public:
 
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, ShadowHatchingPatternTexture)
 		SHADER_PARAMETER_SAMPLER(SamplerState, ShadowHatchingPatternTextureSampler)
+
+		SHADER_PARAMETER_RDG_TEXTURE(TextureCube, SpecularIndirectReflectionCubemapTexture)
+		SHADER_PARAMETER_SAMPLER(SamplerState, SpecularIndirectReflectionCubemapTextureSampler)
+
+		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, SpecularIndirectReflection2DTexture)
+		SHADER_PARAMETER_SAMPLER(SamplerState, SpecularIndirectReflection2DTextureSampler)
 
 		SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer, DiffuseRampBufferSRV)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer, SpecularRampBufferSRV)
@@ -160,8 +171,8 @@ public:
 	// @param InProfile must not be 0, game thread pointer, do not dereference, only for comparison
 	void UpdateProfile(FToonProfileIdQuery ToonProfileIdQuery, const FToonProfileStruct Settings);
 
-	// return the parameter name for a given profile
-	FName GetParameterName(const UToonProfile* InProfile) const;
+	// @param Data receives the visualisation data, useful for debugging and testing.
+	void FillUpVisualizationData(ToonProfile::FToonProfileAtlasVisualizationData& Data);
 
 	// @return can be nullptr if there is no ToonProfile
 	IPooledRenderTarget* GetAtlasTexture(FRDGBuilder& GraphBuilder, EShaderPlatform ShaderPlatform);
@@ -177,19 +188,26 @@ public:
 	// @return INDEX_NONE if not found
 	FToonProfileIdQuery FindAllocationId(const UToonProfile* InProfile) const;
 
+	uint32 GetToonProfileCountUpdateThisFrame() const { return ToonProfileCountUpdateThisFrame; }
 private:
 
 	struct FToonProfileEntry
 	{
 		FToonProfileStruct Settings;
-		const UToonProfile* Profile = nullptr; // Game thread pointer! Do not dereference, only for comparison.
-		FName ParameterName;
+		const UToonProfile* ProfileGT = nullptr; // Game thread pointer! Do not dereference, only for comparison.
+	#if WITH_EDITOR
+		FString DebugAssetName; // A copy of the asset name because Profile cannot be accessed from render thread later.
+	#endif
+		bool bRequestAtlasUpdateOnGPU = true;
 		FIntPoint DiffuseRampOffsetTextureCachedResolution = FIntPoint::ZeroValue;
 		FIntPoint SpecularRampOffsetTextureCachedResolution = FIntPoint::ZeroValue;
 		FIntPoint ShadowHatchingPatternTextureCachedResolution = FIntPoint::ZeroValue;
+		FIntPoint SpecularIndirectReflectionCubemapTextureCachedResolution = FIntPoint::ZeroValue;
+		FIntPoint SpecularIndirectReflection2DTextureCachedResolution = FIntPoint::ZeroValue;
 	};
 	TArray<FToonProfileEntry> ToonProfileEntries;
 	const FTextureReference* Texture = nullptr;
+	uint32 ToonProfileCountUpdateThisFrame = 0;
 };
 
 // Global resources - lives on the render thread
@@ -205,7 +223,10 @@ FToonProfileTextureManager::FToonProfileTextureManager()
 	// add element 0, it is used as default profile
 	FToonProfileEntry& Entry = ToonProfileEntries.AddDefaulted_GetRef();
 	Entry.Settings = FToonProfileStruct();
-	Entry.Profile = nullptr;
+	Entry.ProfileGT = nullptr;
+#if WITH_EDITOR
+	Entry.DebugAssetName = TEXT("DefaultProfile");
+#endif
 }
 
 FToonProfileTextureManager::~FToonProfileTextureManager()
@@ -236,14 +257,16 @@ int32 FToonProfileTextureManager::AddProfile(const UToonProfile* InProfile, cons
 	{
 		for (int32 i = 1; i < ToonProfileEntries.Num(); ++i)
 		{
-			if (ToonProfileEntries[i].Profile == nullptr)
+			if (ToonProfileEntries[i].ProfileGT == nullptr)
 			{
 				ToonProfileIdQuery.bFound = true;
 				ToonProfileIdQuery.AllocationId = i;
 
 				FToonProfileEntry& Entry= ToonProfileEntries[ToonProfileIdQuery.AllocationId];
-				Entry.Profile 		= InProfile;
-				Entry.ParameterName = FName(TEXT("__ToonProfile") + Guid.ToString());
+				Entry.ProfileGT			= InProfile;
+			#if WITH_EDITOR
+				Entry.DebugAssetName	= InProfile->GetName();
+			#endif
 				break;
 			}
 		}
@@ -254,8 +277,10 @@ int32 FToonProfileTextureManager::AddProfile(const UToonProfile* InProfile, cons
 			ToonProfileIdQuery.AllocationId = ToonProfileEntries.Num();
 
 			FToonProfileEntry& Entry= ToonProfileEntries.AddDefaulted_GetRef();
-			Entry.Profile 		= InProfile;
-			Entry.ParameterName = FName(TEXT("__ToonProfile") + Guid.ToString());
+			Entry.ProfileGT			= InProfile;
+		#if WITH_EDITOR
+			Entry.DebugAssetName	= InProfile->GetName();
+		#endif
 		}
 	}
 
@@ -272,12 +297,18 @@ void FToonProfileTextureManager::RemoveProfile(const UToonProfile* InProfile)
 	{
 		// >0 as 0 is used as default profile which should never be removed
 		check(ToonProfileIdQuery.AllocationId > 0);
-		check(ToonProfileEntries[ToonProfileIdQuery.AllocationId].Profile == InProfile);
+		check(ToonProfileEntries[ToonProfileIdQuery.AllocationId].ProfileGT == InProfile);
 
 		// make it available for reuse
-		ToonProfileEntries[ToonProfileIdQuery.AllocationId].Profile = nullptr;
+		ToonProfileEntries[ToonProfileIdQuery.AllocationId].ProfileGT = nullptr;
 		ToonProfileEntries[ToonProfileIdQuery.AllocationId].Settings.Invalidate();
-		ToonProfileEntries[ToonProfileIdQuery.AllocationId].ParameterName = FName();
+
+		// Re-render the freed slice so it reflects the default (invalidated) settings.
+		ToonProfileEntries[ToonProfileIdQuery.AllocationId].bRequestAtlasUpdateOnGPU = true;
+
+	#if WITH_EDITOR
+		ToonProfileEntries[ToonProfileIdQuery.AllocationId].DebugAssetName = TEXT("Deleted");
+	#endif
 	}
 }
 
@@ -294,19 +325,27 @@ void FToonProfileTextureManager::UpdateProfile(FToonProfileIdQuery ToonProfileId
 	{
 		check(ToonProfileIdQuery.AllocationId < uint32(ToonProfileEntries.Num()));
 		ToonProfileEntries[ToonProfileIdQuery.AllocationId].Settings = Settings;
-		GToonProfileTextureAtlas.SafeRelease();
+		// Only this profile's slice needs to be re-rendered; the atlas itself is kept so the other slices are preserved.
+		ToonProfileEntries[ToonProfileIdQuery.AllocationId].bRequestAtlasUpdateOnGPU = true;
 	}
 }
 
-FName FToonProfileTextureManager::GetParameterName(const UToonProfile* InProfile) const
+void FToonProfileTextureManager::FillUpVisualizationData(ToonProfile::FToonProfileAtlasVisualizationData& Data)
 {
-	FToonProfileIdQuery ToonProfileIdQuery = FindAllocationId(InProfile);
-	if (ToonProfileIdQuery.bFound)
+	Data.ToonProfileEntries.Reserve(ToonProfileEntries.Num());
+	
+	uint32 SliceIndex = 0;
+	for (const FToonProfileEntry& Entry : ToonProfileEntries)
 	{
-		// make it available for reuse
-		return ToonProfileEntries[ToonProfileIdQuery.AllocationId].ParameterName;
+		ToonProfile::FToonProfileAtlasVisualizationData::FToonProfileAtlasEntry& NewEntry = Data.ToonProfileEntries.AddDefaulted_GetRef();
+
+	#if WITH_EDITOR
+		NewEntry.AssetName = Entry.DebugAssetName;
+	#endif
+		NewEntry.SliceIndex = SliceIndex;
+
+		SliceIndex++;
 	}
-	return FName();
 }
 
 IPooledRenderTarget* FToonProfileTextureManager::GetAtlasTexture()
@@ -320,6 +359,7 @@ IPooledRenderTarget* FToonProfileTextureManager::GetAtlasTexture(FRDGBuilder& Gr
 	{
 		return nullptr;
 	}
+	ToonProfileCountUpdateThisFrame = 0;
 
 	const uint32 ToonProfileCount = ToonProfileEntries.Num();
 	check(ToonProfileCount);
@@ -327,7 +367,18 @@ IPooledRenderTarget* FToonProfileTextureManager::GetAtlasTexture(FRDGBuilder& Gr
 	// Force update if cvars have changed.
 	bool bForceUpdate = ForceUpdateToonProfile();
 
-	// Force update if a texture has been streamed in and thus has changed. That is done by tracking change in resolution.
+	// A cvar/resolution-format change forces a full rebuild.
+	if (bForceUpdate)
+	{
+		GToonProfileTextureAtlas.SafeRelease();
+	}
+
+	// Reallocate the atlas only when it does not have enough slices for all profiles.
+	const uint32 CurrentAtlasSliceCount = GToonProfileTextureAtlas ? GToonProfileTextureAtlas->GetDesc().ArraySize : 0u;
+	const bool bNeedsAllocation = (GToonProfileTextureAtlas == nullptr) || (CurrentAtlasSliceCount < ToonProfileCount);
+
+	// Parse all profiles: mark a slice for re-render if one of its textures has streamed in (tracked via resolution change), and accumulate whether any slice needs rendering this frame.
+	bool bAnyProfileRequestAtlasUpdateOnGPU = bNeedsAllocation;
 	for (uint32 LayerIt = 0; LayerIt < ToonProfileCount; ++LayerIt)
 	{
 		FToonProfileEntry& Entry = ToonProfileEntries[LayerIt];
@@ -340,22 +391,20 @@ IPooledRenderTarget* FToonProfileTextureManager::GetAtlasTexture(FRDGBuilder& Gr
 			if (TextureSizeX != CachedResolution.X || TextureSizeY != CachedResolution.Y)
 			{
 				CachedResolution = FIntPoint(TextureSizeX, TextureSizeY);
-				bForceUpdate = true;
+				Entry.bRequestAtlasUpdateOnGPU = true; // only this profile's slice is affected
 			}
 		};
 
-		CheckIfTextureHasStreamedIn(Data.DiffuseRampOffsetTexture		? Data.DiffuseRampOffsetTexture->GetResource()		: nullptr, Entry.DiffuseRampOffsetTextureCachedResolution);
-		CheckIfTextureHasStreamedIn(Data.SpecularRampOffsetTexture		? Data.SpecularRampOffsetTexture->GetResource()		: nullptr, Entry.SpecularRampOffsetTextureCachedResolution);
-		CheckIfTextureHasStreamedIn(Data.ShadowHatchingPatternTexture	? Data.ShadowHatchingPatternTexture->GetResource()	: nullptr, Entry.ShadowHatchingPatternTextureCachedResolution);
+		CheckIfTextureHasStreamedIn(Data.DiffuseRampOffsetTexture					? Data.DiffuseRampOffsetTexture->GetResource()						: nullptr, Entry.DiffuseRampOffsetTextureCachedResolution);
+		CheckIfTextureHasStreamedIn(Data.SpecularRampOffsetTexture					? Data.SpecularRampOffsetTexture->GetResource()						: nullptr, Entry.SpecularRampOffsetTextureCachedResolution);
+		CheckIfTextureHasStreamedIn(Data.ShadowHatchingPatternTexture				? Data.ShadowHatchingPatternTexture->GetResource()					: nullptr, Entry.ShadowHatchingPatternTextureCachedResolution);
+		CheckIfTextureHasStreamedIn(Data.SpecularIndirectReflectionCubemapTexture	? Data.SpecularIndirectReflectionCubemapTexture->GetResource()		: nullptr, Entry.SpecularIndirectReflectionCubemapTextureCachedResolution);
+		CheckIfTextureHasStreamedIn(Data.SpecularIndirectReflection2DTexture		? Data.SpecularIndirectReflection2DTexture->GetResource()			: nullptr, Entry.SpecularIndirectReflection2DTextureCachedResolution);
+
+		bAnyProfileRequestAtlasUpdateOnGPU |= Entry.bRequestAtlasUpdateOnGPU;
 	}
 
-	if (bForceUpdate)
-	{
-		GToonProfileTextureAtlas.SafeRelease();
-		GToonProfileTextureAtlas = nullptr;
-	}
-
-	if (GToonProfileTextureAtlas == nullptr)
+	if (bAnyProfileRequestAtlasUpdateOnGPU)
 	{
 		FRHICommandListImmediate& RHICmdList = GraphBuilder.RHICmdList;
 
@@ -367,11 +416,15 @@ IPooledRenderTarget* FToonProfileTextureManager::GetAtlasTexture(FRDGBuilder& Gr
 		const uint32 ResolutionX = ToonProfileResolution;
 		const uint32 ResolutionY = TOON_PROFILE_TEXTURES_Y + TOON_PROFILE_TEXTURE_COUNT * ToonProfileResolution; // row for ramps, parameters and textures.
 
-		// 1. Create atlas texture
+		// 1. Create atlas texture (only when it needs (re)allocation; otherwise keep the existing one so non-dirty slices are preserved)
 		const FIntPoint ToonProfileResolution2D = FIntPoint(ToonProfileResolution, ResolutionY);
 		const EPixelFormat Format = PF_FloatRGBA;
-		FPooledRenderTargetDesc Desc(FPooledRenderTargetDesc::Create2DArrayDesc(ToonProfileResolution2D, Format, FClearValueBinding::None, TexCreate_None, TexCreate_UAV | TexCreate_ShaderResource, false, ToonProfileCount));
-		GRenderTargetPool.FindFreeElement(RHICmdList, Desc, GToonProfileTextureAtlas, TEXT("ToonProfileTexture"));
+		if (bNeedsAllocation)
+		{
+			// FindFreeElement replaces the old (too-small) target because the desc's ArraySize differs, so no explicit SafeRelease is needed.
+			FPooledRenderTargetDesc Desc(FPooledRenderTargetDesc::Create2DArrayDesc(ToonProfileResolution2D, Format, FClearValueBinding::None, TexCreate_None, TexCreate_UAV | TexCreate_ShaderResource, false, ToonProfileCount));
+			GRenderTargetPool.FindFreeElement(RHICmdList, Desc, GToonProfileTextureAtlas, TEXT("ToonProfileTexture"));
+		}
 		const auto GlobalShaderMap = GetGlobalShaderMap(ShaderPlatform);
 		FRDGTextureRef ToonProfileTexture = GraphBuilder.RegisterExternalTexture(GToonProfileTextureAtlas, TEXT("ToonProfileTexture"));
 		
@@ -385,22 +438,62 @@ IPooledRenderTarget* FToonProfileTextureManager::GetAtlasTexture(FRDGBuilder& Gr
 		FRDGTextureUAVRef ToonProfileUAVSkipBarrier = GraphBuilder.CreateUAV(ToonProfileTexture, ERDGUnorderedAccessViewFlags::SkipBarrier);
 		for (uint32 LayerIt = 0; LayerIt < ToonProfileCount; ++LayerIt)
 		{
-			const FToonProfileStruct& Data = ToonProfileEntries[LayerIt].Settings;
+			FToonProfileEntry& Entry = ToonProfileEntries[LayerIt];
+
+			// On a partial update, only re-render slices that are pending; leave the others' data untouched.
+			const bool bRenderThisProfile = bNeedsAllocation || Entry.bRequestAtlasUpdateOnGPU;
+			if (!bRenderThisProfile)
+			{
+				continue;
+			}
+
+			const FToonProfileStruct& Data = Entry.Settings;
 
 			FTextureResource* DiffuseRampOffsetTextureResource = Data.DiffuseRampOffsetTexture ? Data.DiffuseRampOffsetTexture->GetResource() : nullptr;
-			FRHITexture* DiffuseRampOffsetTexture2DRHI = DiffuseRampOffsetTextureResource ? DiffuseRampOffsetTextureResource->GetTexture2DRHI() : nullptr;
+			FRHITexture* DiffuseRampOffsetTexture2DRHI = nullptr;
+			if (DiffuseRampOffsetTextureResource)
+			{
+				DiffuseRampOffsetTexture2DRHI = DiffuseRampOffsetTextureResource->GetTexture2DRHI();
+			}
 			bool bHasDiffuseRampOffsetTexture = DiffuseRampOffsetTexture2DRHI != nullptr;
 			DiffuseRampOffsetTexture2DRHI = DiffuseRampOffsetTexture2DRHI ? DiffuseRampOffsetTexture2DRHI : GBlackTexture->TextureRHI->GetTexture2D();
 
 			FTextureResource* SpecularRampOffsetTextureResource = Data.SpecularRampOffsetTexture ? Data.SpecularRampOffsetTexture->GetResource() : nullptr;
-			FRHITexture* SpecularRampOffsetTexture2DRHI = SpecularRampOffsetTextureResource ? SpecularRampOffsetTextureResource->GetTexture2DRHI() : nullptr;
+			FRHITexture* SpecularRampOffsetTexture2DRHI = nullptr;
+			if (SpecularRampOffsetTextureResource)
+			{
+				SpecularRampOffsetTexture2DRHI = SpecularRampOffsetTextureResource->GetTexture2DRHI();
+			}
 			bool bHasSpecularRampOffsetTexture = SpecularRampOffsetTexture2DRHI != nullptr;
 			SpecularRampOffsetTexture2DRHI = SpecularRampOffsetTexture2DRHI ? SpecularRampOffsetTexture2DRHI : GBlackTexture->TextureRHI->GetTexture2D();
 
 			FTextureResource* ShadowHatchingPatternTextureResource = Data.ShadowHatchingPatternTexture ? Data.ShadowHatchingPatternTexture->GetResource() : nullptr;
-			FRHITexture* ShadowHatchingPatternTexture2DRHI = ShadowHatchingPatternTextureResource ? ShadowHatchingPatternTextureResource->GetTexture2DRHI() : nullptr;
+			FRHITexture* ShadowHatchingPatternTexture2DRHI = nullptr;
+			if (ShadowHatchingPatternTextureResource)
+			{
+				ShadowHatchingPatternTexture2DRHI = ShadowHatchingPatternTextureResource->GetTexture2DRHI();
+			}
 			bool bHasShadowHatchingPatternTexture = ShadowHatchingPatternTexture2DRHI != nullptr;
 			ShadowHatchingPatternTexture2DRHI = ShadowHatchingPatternTexture2DRHI ? ShadowHatchingPatternTexture2DRHI : GBlackTexture->TextureRHI->GetTexture2D();
+
+			FTextureResource* SpecularIndirectReflectionCubemapTextureResource = Data.SpecularIndirectReflectionCubemapTexture ? Data.SpecularIndirectReflectionCubemapTexture->GetResource() : nullptr;
+			FRHITexture* SpecularIndirectReflectionCubemapTextureRHI = nullptr;
+			if (SpecularIndirectReflectionCubemapTextureResource)
+			{
+				SpecularIndirectReflectionCubemapTextureRHI = SpecularIndirectReflectionCubemapTextureResource->GetTextureRHI();
+			}
+			bool bHasSpecularIndirectReflectionCubemapTexture = SpecularIndirectReflectionCubemapTextureRHI != nullptr;
+			SpecularIndirectReflectionCubemapTextureRHI = SpecularIndirectReflectionCubemapTextureRHI ? SpecularIndirectReflectionCubemapTextureRHI : GWhiteTextureCube->TextureRHI->GetTextureCube();
+
+			// Cube texture is prioritised over 2D.
+			FTextureResource* SpecularIndirectReflection2DTextureResource = !bHasSpecularIndirectReflectionCubemapTexture && Data.SpecularIndirectReflection2DTexture ? Data.SpecularIndirectReflection2DTexture->GetResource() : nullptr;
+			FRHITexture* SpecularIndirectReflection2DTextureRHI = nullptr;
+			if (SpecularIndirectReflection2DTextureResource)
+			{
+				SpecularIndirectReflection2DTextureRHI = SpecularIndirectReflection2DTextureResource->GetTexture2DRHI();
+			}
+			bool bHasSpecularIndirectReflection2DTexture = SpecularIndirectReflection2DTextureRHI != nullptr;
+			SpecularIndirectReflection2DTextureRHI = SpecularIndirectReflection2DTextureRHI ? SpecularIndirectReflection2DTextureRHI : GWhiteTexture->TextureRHI->GetTexture2D();
 			
 			FToonProfileUpdateAtlasTileCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FToonProfileUpdateAtlasTileCS::FParameters>();
 			PassParameters->ToonProfileTexture = ToonProfileUAVSkipBarrier;
@@ -418,6 +511,28 @@ IPooledRenderTarget* FToonProfileTextureManager::GetAtlasTexture(FRDGBuilder& Gr
 			PassParameters->SpecularIndirectScale = Data.SpecularIndirectScale;
 			PassParameters->bDiffuseRampIncludeShadow = Data.bDiffuseRampIncludeShadow ? 1.0f : 0.0f;
 			PassParameters->SpecularIndirectRampRepetition = Data.SpecularIndirectRampRepetition;
+
+			PassParameters->SpecularIndirectReflectionTextureAdditive = Data.SpecularIndirectReflectionTextureAdditive;
+			PassParameters->SpecularIndirectReflectionTextureColor = Data.SpecularIndirectReflectionTextureColor;
+			PassParameters->SpecularIndirectReflectionMode = TOON_PROFILE_INDREFLECTION_MODE_DISABLED;
+			if(bHasSpecularIndirectReflectionCubemapTexture || bHasSpecularIndirectReflection2DTexture)
+			{
+				if (bHasSpecularIndirectReflectionCubemapTexture)
+				{
+					if(Data.SpecularIndirectReflectionCubemapTextureMode == EToonProfileSpecularIndirectReflectionCubemapTextureMode::World)
+					{
+						PassParameters->SpecularIndirectReflectionMode = TOON_PROFILE_INDREFLECTION_MODE_OCTWORLD;
+					}
+					else
+					{
+						PassParameters->SpecularIndirectReflectionMode = TOON_PROFILE_INDREFLECTION_MODE_OCTVIEW;
+					}
+				}
+				else
+				{
+					PassParameters->SpecularIndirectReflectionMode = TOON_PROFILE_INDREFLECTION_MODE_2DVIEW;
+				}
+			}
 
 			auto CreateBufferFromColorCurve = [&](const FRuntimeCurveLinearColor& ColorCurve)
 			{
@@ -476,14 +591,26 @@ IPooledRenderTarget* FToonProfileTextureManager::GetAtlasTexture(FRDGBuilder& Gr
 			FRDGBufferRef ShadowRampBuffer = CreateBufferFromFloatCurve(Data.ShadowHatchingPatternDistributionRamp);
 			PassParameters->ShadowRampBufferSRV = GraphBuilder.CreateSRV(ShadowRampBuffer, Format);
 
-			PassParameters->DiffuseRampOffsetTexture = GraphBuilder.RegisterExternalTexture(CreateRenderTarget(DiffuseRampOffsetTexture2DRHI, TEXT("DiffuseRampOffsetTexture")));
+			// Helper to select SkipTracking or not based on if it's a immutable global render resource. We don't want to let RegisterExternalTexture transition the resource.
+			const auto SelectTextureFlag = [](bool bUserTexture)
+			{
+				return bUserTexture ? ERDGTextureFlags::None : ERDGTextureFlags::SkipTracking;
+			};
+
+			PassParameters->DiffuseRampOffsetTexture = GraphBuilder.RegisterExternalTexture(CreateRenderTarget(DiffuseRampOffsetTexture2DRHI, TEXT("DiffuseRampOffsetTexture")), SelectTextureFlag(bHasDiffuseRampOffsetTexture));
 			PassParameters->DiffuseRampOffsetTextureSampler = TStaticSamplerState<SF_Trilinear, AM_Wrap, AM_Wrap>::GetRHI();
 
-			PassParameters->SpecularRampOffsetTexture = GraphBuilder.RegisterExternalTexture(CreateRenderTarget(SpecularRampOffsetTexture2DRHI, TEXT("SpecularRampOffsetTexture")));
+			PassParameters->SpecularRampOffsetTexture = GraphBuilder.RegisterExternalTexture(CreateRenderTarget(SpecularRampOffsetTexture2DRHI, TEXT("SpecularRampOffsetTexture")), SelectTextureFlag(bHasSpecularRampOffsetTexture));
 			PassParameters->SpecularRampOffsetTextureSampler = TStaticSamplerState<SF_Trilinear, AM_Wrap, AM_Wrap>::GetRHI();
 
-			PassParameters->ShadowHatchingPatternTexture = GraphBuilder.RegisterExternalTexture(CreateRenderTarget(ShadowHatchingPatternTexture2DRHI, TEXT("ShadowHatchingPattern")));
+			PassParameters->ShadowHatchingPatternTexture = GraphBuilder.RegisterExternalTexture(CreateRenderTarget(ShadowHatchingPatternTexture2DRHI, TEXT("ShadowHatchingPattern")), SelectTextureFlag(bHasShadowHatchingPatternTexture));
 			PassParameters->ShadowHatchingPatternTextureSampler = TStaticSamplerState<SF_Trilinear, AM_Wrap, AM_Wrap>::GetRHI();
+
+			PassParameters->SpecularIndirectReflectionCubemapTexture = GraphBuilder.RegisterExternalTexture(CreateRenderTarget(SpecularIndirectReflectionCubemapTextureRHI, TEXT("SpecularIndirectReflectionCubemap")), SelectTextureFlag(bHasSpecularIndirectReflectionCubemapTexture));
+			PassParameters->SpecularIndirectReflectionCubemapTextureSampler = TStaticSamplerState<SF_Trilinear, AM_Wrap, AM_Wrap>::GetRHI();
+
+			PassParameters->SpecularIndirectReflection2DTexture = GraphBuilder.RegisterExternalTexture(CreateRenderTarget(SpecularIndirectReflection2DTextureRHI, TEXT("SpecularIndirectReflection2DTexture")), SelectTextureFlag(bHasSpecularIndirectReflection2DTexture));
+			PassParameters->SpecularIndirectReflection2DTextureSampler = TStaticSamplerState<SF_Trilinear, AM_Clamp, AM_Clamp>::GetRHI();
 
 			FToonProfileUpdateAtlasTileCS::FPermutationDomain PermutationVector;
 			TShaderMapRef<FToonProfileUpdateAtlasTileCS> Shader(GlobalShaderMap, PermutationVector);
@@ -496,6 +623,12 @@ IPooledRenderTarget* FToonProfileTextureManager::GetAtlasTexture(FRDGBuilder& Gr
 					FMath::DivideAndRoundUp(PassParameters->ToonProfileTextureResolution.Y, FToonProfileUpdateAtlasTileCS::GetThreadGroupSize()), 
 					1)
 			);
+
+			// This profile update request has been processed.
+			Entry.bRequestAtlasUpdateOnGPU = false;
+
+			// Account for this frame update count for debug.
+			ToonProfileCountUpdateThisFrame++;
 		}
 
 		// Transit texture to SRV for letting the non-RDG resource to be bound later by the various passes
@@ -518,7 +651,7 @@ FToonProfileIdQuery FToonProfileTextureManager::FindAllocationId(const UToonProf
 	// we start at 1 because [0] is the default profile and always [0].Profile = 0 so we don't need to iterate that one
 	for (int32 i = 1; i < ToonProfileEntries.Num(); ++i)
 	{
-		if (ToonProfileEntries[i].Profile == InProfile)
+		if (ToonProfileEntries[i].ProfileGT == InProfile)
 		{
 			ToonProfileIdQuery.bFound = true;
 			ToonProfileIdQuery.AllocationId = i;
@@ -580,6 +713,12 @@ FToonProfileStruct::FToonProfileStruct()
 	SpecularIndirectScale = 1.0f;
 	SpecularIndirectRampRepetition = 0.0f;
 
+	SpecularIndirectReflectionCubemapTexture = nullptr;
+	SpecularIndirectReflectionCubemapTextureMode = EToonProfileSpecularIndirectReflectionCubemapTextureMode::World;
+	SpecularIndirectReflection2DTexture = nullptr;
+	SpecularIndirectReflectionTextureAdditive = 0.0f;
+	SpecularIndirectReflectionTextureColor = FLinearColor::White;
+
 	bDiffuseRampIncludeShadow = 0;
 
 	AddPointToFloatCurve(ShadowHatchingPatternDistributionRamp, 0.00, 0.0);
@@ -603,10 +742,67 @@ void UToonProfile::BeginDestroy()
 		GToonProfileTextureManager.RemoveProfile(Ref);
 	});
 
+#if WITH_EDITOR
+	RemoveCurveDelegateHandle();
+#endif
+
 	Super::BeginDestroy();
 }
 
 #if WITH_EDITOR
+
+void UToonProfile::RemoveCurveDelegateHandle()
+{
+	auto RemoveDelegateHandle = [](FCurveBinding& CurveBinding, UCurveBase* Curve)
+	{
+		if (CurveBinding.OnUpdateCurveDelegateHandle.IsValid())
+		{
+			if (CurveBinding.Curve.IsValid())
+			{
+				CurveBinding.Curve->OnUpdateCurve.Remove(CurveBinding.OnUpdateCurveDelegateHandle);
+			}
+			CurveBinding.Curve = nullptr;
+			CurveBinding.OnUpdateCurveDelegateHandle.Reset();
+		}
+	};
+
+	RemoveDelegateHandle(DiffuseRampCurveBinding,			Settings.DiffuseRamp.ExternalCurve);
+	RemoveDelegateHandle(SpecularRampCurveBinding,			Settings.SpecularRamp.ExternalCurve);
+	RemoveDelegateHandle(ShadowHatchingRampCurveBinding,	Settings.ShadowHatchingPatternDistributionRamp.ExternalCurve);
+	RemoveDelegateHandle(SpecularIndirectRampCurveBinding,	Settings.SpecularIndirectRamp.ExternalCurve);
+}
+
+void UToonProfile::UpdateCurveDelegateHandle()
+{
+	RemoveCurveDelegateHandle();
+
+	auto AddDelegateHandle = [this](FCurveBinding& CurveBinding, UCurveBase* Curve)
+	{
+		if (Curve)
+		{
+			CurveBinding.Curve = Curve;
+			CurveBinding.OnUpdateCurveDelegateHandle = Curve->OnUpdateCurve.AddWeakLambda(this,
+				[this](UCurveBase* Curve, EPropertyChangeType::Type ChangeType)
+				{
+					const UToonProfile* LocalProfile = this;
+					const FToonProfileStruct& LocalSettings = LocalProfile->Settings;
+					GetRendererModule().InvalidatePathTracedOutput();
+					ENQUEUE_RENDER_COMMAND(UpdateToonProfile)(
+					[LocalSettings, LocalProfile](FRHICommandListImmediate& RHICmdList)
+					{
+						GToonProfileTextureManager.UpdateProfile(LocalProfile, LocalSettings);
+					});
+				}
+			);
+		}
+	};
+
+	AddDelegateHandle(DiffuseRampCurveBinding,			Settings.DiffuseRamp.ExternalCurve);
+	AddDelegateHandle(SpecularRampCurveBinding,			Settings.SpecularRamp.ExternalCurve);
+	AddDelegateHandle(ShadowHatchingRampCurveBinding,	Settings.ShadowHatchingPatternDistributionRamp.ExternalCurve);
+	AddDelegateHandle(SpecularIndirectRampCurveBinding,	Settings.SpecularIndirectRamp.ExternalCurve);
+}
+
 void UToonProfile::PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent)
 {
 	Super::PostEditChangeProperty(PropertyChangedEvent);
@@ -621,6 +817,14 @@ void UToonProfile::PostEditChangeProperty(struct FPropertyChangedEvent& Property
 		// any changes to the setting require an update of the texture
 		GToonProfileTextureManager.UpdateProfile(LocalProfile, LocalSettings);
 	});
+
+	// We also need to register events when an external curve is updated.
+	if(PropertyChangedEvent.GetMemberPropertyName() == GET_MEMBER_NAME_STRING_CHECKED(UToonProfile, Settings)
+		&& PropertyChangedEvent.Property != nullptr
+		&& PropertyChangedEvent.Property->GetFName() == GET_MEMBER_NAME_CHECKED(FRuntimeCurveLinearColor, ExternalCurve)) // This check works for FRuntimeCurveLinearColor and FRuntimeFloatCurve since both structure uses the same name.
+	{
+		UpdateCurveDelegateHandle();
+	}
 }
 
 bool UToonProfile::CanEditChange(const FProperty* InProperty) const
@@ -646,9 +850,25 @@ bool UToonProfile::CanEditChange(const FProperty* InProperty) const
 	}
 	
 	if (PropertyName == GET_MEMBER_NAME_STRING_CHECKED(FToonProfileStruct, SpecularIndirectRamp)
-		|| PropertyName == GET_MEMBER_NAME_STRING_CHECKED(FToonProfileStruct, SpecularIndirectRampRepetition))
+		|| PropertyName == GET_MEMBER_NAME_STRING_CHECKED(FToonProfileStruct, SpecularIndirectRampRepetition)
+		|| PropertyName == GET_MEMBER_NAME_STRING_CHECKED(FToonProfileStruct, SpecularIndirectReflectionCubemapTextureMode)
+		|| PropertyName == GET_MEMBER_NAME_STRING_CHECKED(FToonProfileStruct, SpecularIndirectReflectionCubemapTexture)
+		|| PropertyName == GET_MEMBER_NAME_STRING_CHECKED(FToonProfileStruct, SpecularIndirectReflection2DTexture)
+		|| PropertyName == GET_MEMBER_NAME_STRING_CHECKED(FToonProfileStruct, SpecularIndirectReflectionTextureAdditive)
+		|| PropertyName == GET_MEMBER_NAME_STRING_CHECKED(FToonProfileStruct, SpecularIndirectReflectionTextureColor))
 	{
-		static IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(TEXT("r.Substrate.Experimental.ToonReflectionQuantizationEnabled"));
+		if (PropertyName == GET_MEMBER_NAME_STRING_CHECKED(FToonProfileStruct, SpecularIndirectReflection2DTexture))
+		{
+			// Cube texture is prioritised over 2D.
+			return Settings.SpecularIndirectReflectionCubemapTexture == nullptr;
+		}
+
+		if (PropertyName == GET_MEMBER_NAME_STRING_CHECKED(FToonProfileStruct, SpecularIndirectReflectionCubemapTextureMode))
+		{
+			return Settings.SpecularIndirectReflectionCubemapTexture != nullptr;
+		}
+
+		static IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(TEXT("r.Substrate.Experimental.ToonGIReflection"));
 		return CVar && CVar->GetInt() > 0;
 	}
 
@@ -656,12 +876,25 @@ bool UToonProfile::CanEditChange(const FProperty* InProperty) const
 }
 #endif // WITH_EDITOR
 
+void UToonProfile::PostLoad()
+{
+	Super::PostLoad();
+
+#if WITH_EDITOR
+	UpdateCurveDelegateHandle();
+#endif
+}
+
 void UToonProfile::PostDuplicate(EDuplicateMode::Type DuplicateMode)
 {
 	Super::PostDuplicate(DuplicateMode);
 
 	// When a Toon Profile asset is duplicated/copied pasted (e.g. from the asset browser), we want the guid to be regenerated.
 	Guid = FGuid::NewGuid();
+
+#if WITH_EDITOR
+	UpdateCurveDelegateHandle();
+#endif
 }
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////
@@ -669,11 +902,6 @@ void UToonProfile::PostDuplicate(EDuplicateMode::Type DuplicateMode)
 
 namespace ToonProfile
 {
-	FName GetToonProfileParameterName(const UToonProfile* In)
-	{
-		return GToonProfileTextureManager.GetParameterName(In);
-	}
-
 	float GetToonProfileId(const UToonProfile* In)
 	{
 		// No profile specified means we use the default one (constant one)
@@ -706,14 +934,16 @@ namespace ToonProfile
 		GToonProfileTextureManager.GetAtlasTexture(GraphBuilder, ShaderPlatform);
 	}
 
-	
-	static FName CreateToonProfileParameterName(const FGuid& InGuid)
+	FToonProfileAtlasVisualizationData GetToonProfileAtlasVisualizationData()
 	{
-		return FName(TEXT("__ToonProfile") + InGuid.ToString());
+		FToonProfileAtlasVisualizationData Data;
+
+		Data.ToonProfileAtlasTexture = GToonProfileTextureAtlas;
+		Data.ToonProfileCountUpdateThisFrame = GToonProfileTextureManager.GetToonProfileCountUpdateThisFrame();
+
+		GToonProfileTextureManager.FillUpVisualizationData(Data);
+
+		return Data;
 	}
 
-	FName CreateToonProfileParameterName(UToonProfile* InProfile)
-	{
-		return InProfile ? CreateToonProfileParameterName(InProfile->Guid) : FName();
-	}
 } // namespace ToonProfile

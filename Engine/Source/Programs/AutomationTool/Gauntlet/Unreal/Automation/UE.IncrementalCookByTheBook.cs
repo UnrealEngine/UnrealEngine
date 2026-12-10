@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 using System.IO;
 using System.Linq;
@@ -16,8 +17,11 @@ namespace UE
 
 		public IncrementalCookByTheBook(UnrealTestContext InContext) : base(InContext)
 		{
-			IsZenStoreUsed = true;
-			BaseEditorCommandLine += $" -cookincremental -userdir={Context.Options.ProjectPath.Directory.FullName} -CookIncrementalAllowAllClasses -CookIncrementallyModifiedDiagnostics";
+			CookRuns = [
+				new CookRunConfig { IsZenStoreUsed = true, IsIncrementalCook = true },
+				new CookRunConfig { IsZenStoreUsed = true, IsIncrementalCook = true }
+			];
+			BaseEditorCommandLine += $" -userdir={Context.Options.ProjectPath.Directory.FullName} -CookIncrementalAllowAllClasses -CookIncrementallyModifiedDiagnostics";
 		}
 
 		public override UnrealTestConfiguration GetConfiguration()
@@ -35,7 +39,7 @@ namespace UE
 
 			base.TickTest();
 
-			if (!IsEditorRestarted && Checker.HasValidated(ClientStartedKey))
+			if (CookRunIndex == 0 && Checker.HasValidated(ClientStartedKey))
 			{
 				RestartEditorRole();
 			}
@@ -48,7 +52,7 @@ namespace UE
 			ClientLogParser = new UnrealLogStreamParser();
 			Checker.AddValidation(ClientStartedKey, IsClientStarted);
 
-			if (!IsEditorRestarted)
+			if (CookRunIndex == 0)
 			{
 				Checker.AddValidation("Full cook is detected", IsFullCook);
 				Checker.AddValidation("Cooked Packages number greater then 0", AreCookedPackages);

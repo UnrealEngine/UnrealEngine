@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "UserDefinedStructureEditor.h"
 
@@ -1019,7 +1020,7 @@ public:
 	FText OnGetMetaData(const FName Key) const
 	{
 		const TSharedPtr<FUserDefinedStructureDetails> Details = StructureDetails.Pin();
-		if (!Details)
+		if (!Details || !Details->FindStructureFieldByGuid(FieldGuid))
 		{
 			return FText();
 		}

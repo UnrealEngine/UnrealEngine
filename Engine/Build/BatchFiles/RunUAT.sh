@@ -1,6 +1,7 @@
 #!/bin/bash
 ## Unreal Engine AutomationTool setup script	
 ## Copyright Epic Games, Inc. All Rights Reserved.
+## Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 ##
 ## This script is expecting to exist in the Engine/Build/BatchFiles directory.  It will not work
 ## correctly if you copy it to a different location and run it.
@@ -91,7 +92,7 @@ fi
 
 if [ "$UATCompileArg" = "-compile" ]; then
   # see if the .csproj exists to be compiled
-	if [ ! -f Source/Programs/AutomationTool/AutomationTool.csproj ]; then
+	if [ ! -f Source/Programs/AutomationTool/AutomationTool/AutomationTool.csproj ]; then
 		echo No project to compile, attempting to use precompiled AutomationTool
 		UATCompileArg=
 	else

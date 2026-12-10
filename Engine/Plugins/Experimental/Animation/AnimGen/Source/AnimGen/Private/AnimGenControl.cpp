@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "AnimGenControl.h"
 
@@ -22,6 +23,7 @@
 #include "UObject/Package.h"
 #include "Animation/TrajectoryTypes.h"
 #include "Async/ParallelFor.h"
+#include "Misc/ScopeExit.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(AnimGenControl)
 
@@ -420,6 +422,36 @@ namespace UE::AnimGen::Control::Private
 		}
 		}
 	}
+
+	/**
+	 * Minimum number of frames given to each slice when making the controls of a control set in parallel. Since every frame of a control set has its
+	 * own control object the controls of different frames can be made independently, and so in parallel.
+	 */
+	static constexpr int32 ControlSetFrameSliceNum = 128;
+
+	/**
+	 * Allocates a control set for the given frame ranges. This creates an empty control object for each frame in those ranges, into which that
+	 * frame's control can then be made, as well as space for the control element of each of those frames.
+	 */
+	static inline FAnimGenControlSet MakeControlSetFromFrameRangeSet(const Learning::FFrameRangeSet& FrameRangeSet)
+	{
+		const int32 FrameNum = FrameRangeSet.GetTotalFrameNum();
+
+		FAnimGenControlSet ControlSet = UAnimGenControls::MakeEmptyControlSet();
+		ControlSet.Data->FrameRangeSet = FrameRangeSet;
+		ControlSet.Data->ControlElements.SetNumUninitialized(FrameNum);
+		ControlSet.Data->ControlObjects.SetNum(FrameNum);
+
+		Learning::SlicedParallelFor(FrameNum, ControlSetFrameSliceNum, [&ControlSet](const int32 SliceStart, const int32 SliceLength)
+		{
+			for (int32 FrameIdx = SliceStart; FrameIdx < SliceStart + SliceLength; FrameIdx++)
+			{
+				ControlSet.Data->ControlObjects[FrameIdx] = UAnimGenControls::MakeControlObject();
+			}
+		});
+
+		return ControlSet;
+	}
 }
 
 bool FAnimGenControlSchema::IsValid() const
@@ -602,9 +634,14 @@ uint32 GetTypeHash(const FAnimGenControlObjectElement& Element)
 	return GetTypeHash(Element.ObjectElement);
 }
 
-TArrayView<const FAnimGenControlObjectElement> FAnimGenControlSet::GetControls() const
+TArrayView<const FAnimGenControlObject> FAnimGenControlSet::GetControlObjects() const
 {
-	return Data->Controls;
+	return Data->ControlObjects;
+}
+
+TArrayView<const FAnimGenControlObjectElement> FAnimGenControlSet::GetControlElements() const
+{
+	return Data->ControlElements;
 }
 
 bool FAnimGenControlSet::IsValid() const
@@ -698,6 +735,108 @@ bool UAnimGenControls::ValidateControlObjectMatchesSchema(
 			SchemaElement.SchemaElement,
 			Object.ObservationObject->Object,
 			ObjectElement.ObjectElement);
+	}
+}
+
+FAnimGenControlSchemaElement UAnimGenControls::CopyControlSchemaElement(
+	FAnimGenControlSchema& Schema,
+	const FAnimGenControlSchema& SourceSchema,
+	const FAnimGenControlSchemaElement SourceElement)
+{
+	if (!Schema.IsValid())
+	{
+		UE_ANIMGEN_LOG_ONCE(LogAnimGen, Error, "CopyControlSchemaElement: Invalid Control Schema.");
+		return FAnimGenControlSchemaElement();
+	}
+
+	if (!SourceSchema.IsValid())
+	{
+		UE_ANIMGEN_LOG_ONCE(LogAnimGen, Error, "CopyControlSchemaElement: Invalid Source Control Schema.");
+		return FAnimGenControlSchemaElement();
+	}
+
+	if (Schema.ObservationSchema == SourceSchema.ObservationSchema)
+	{
+		UE_ANIMGEN_LOG_ONCE(LogAnimGen, Error, "CopyControlSchemaElement: Source Control Schema must be different to the Control Schema being copied into.");
+		return FAnimGenControlSchemaElement();
+	}
+
+	{
+		UE::AnimGen::FSpinLockScope SourceSchemaLock(SourceSchema.ObservationSchema->Lock);
+
+		// We never wait on the destination while holding the source, as a concurrent copy in the opposite direction would then deadlock
+		if (!Schema.ObservationSchema->Lock.TryLock())
+		{
+			UE_ANIMGEN_LOG_ONCE(LogAnimGen, Error, "CopyControlSchemaElement: Could not lock the Control Schema being copied into as it is in use on another thread.");
+			return FAnimGenControlSchemaElement();
+		}
+
+		ON_SCOPE_EXIT
+		{
+			Schema.ObservationSchema->Lock.Unlock();
+		};
+
+		if (!SourceSchema.ObservationSchema->Schema.IsValid(SourceElement.SchemaElement))
+		{
+			UE_ANIMGEN_LOG_ONCE(LogAnimGen, Error, "CopyControlSchemaElement: Invalid Source Control Schema Element.");
+			return FAnimGenControlSchemaElement();
+		}
+
+		return { UE::Learning::Observation::CopySchemaElement(
+			Schema.ObservationSchema->Schema,
+			SourceSchema.ObservationSchema->Schema,
+			SourceElement.SchemaElement) };
+	}
+}
+
+FAnimGenControlObjectElement UAnimGenControls::CopyControlObjectElement(
+	FAnimGenControlObject& Object,
+	const FAnimGenControlObject& SourceObject,
+	const FAnimGenControlObjectElement SourceElement)
+{
+	if (!Object.IsValid())
+	{
+		UE_ANIMGEN_LOG_ONCE(LogAnimGen, Error, "CopyControlObjectElement: Invalid Control Object.");
+		return FAnimGenControlObjectElement();
+	}
+
+	if (!SourceObject.IsValid())
+	{
+		UE_ANIMGEN_LOG_ONCE(LogAnimGen, Error, "CopyControlObjectElement: Invalid Source Control Object.");
+		return FAnimGenControlObjectElement();
+	}
+
+	if (Object.ObservationObject == SourceObject.ObservationObject)
+	{
+		UE_ANIMGEN_LOG_ONCE(LogAnimGen, Error, "CopyControlObjectElement: Source Control Object must be different to the Control Object being copied into.");
+		return FAnimGenControlObjectElement();
+	}
+
+	{
+		UE::AnimGen::FSpinLockScope SourceObjectLock(SourceObject.ObservationObject->Lock);
+
+		// We never wait on the destination while holding the source, as a concurrent copy in the opposite direction would then deadlock
+		if (!Object.ObservationObject->Lock.TryLock())
+		{
+			UE_ANIMGEN_LOG_ONCE(LogAnimGen, Error, "CopyControlObjectElement: Could not lock the Control Object being copied into as it is in use on another thread.");
+			return FAnimGenControlObjectElement();
+		}
+
+		ON_SCOPE_EXIT
+		{
+			Object.ObservationObject->Lock.Unlock();
+		};
+
+		if (!SourceObject.ObservationObject->Object.IsValid(SourceElement.ObjectElement))
+		{
+			UE_ANIMGEN_LOG_ONCE(LogAnimGen, Error, "CopyControlObjectElement: Invalid Source Control Object Element.");
+			return FAnimGenControlObjectElement();
+		}
+
+		return { UE::Learning::Observation::CopyObjectElement(
+			Object.ObservationObject->Object,
+			SourceObject.ObservationObject->Object,
+			SourceElement.ObjectElement) };
 	}
 }
 
@@ -2399,7 +2538,7 @@ FAnimGenControlObjectElement UAnimGenControls::MakeLocationTrajectoryControlFrom
 	return MakeLocationsStaticArrayControlFromArrayView(Object, Locations, RelativeTransform, Tag);
 }
 
-FAnimGenControlObjectElement UAnimGenControls::MakeTrajectoryControlFromTransformTrajectory(FAnimGenControlObject& Object, const FTransformTrajectory& TransformTrajectory, const FTransform& RelativeTransform, const int32 SampleNum, const float FutureTime, const float PastTime, const FVector ForwardVector, const FName Tag)
+FAnimGenControlObjectElement UAnimGenControls::MakeTrajectoryControlFromTransformTrajectory(FAnimGenControlObject& Object, const FTransformTrajectory& TransformTrajectory, const FTransform& RelativeTransform, const int32 SampleNum, const float FutureTime, const float PastTime, const FVector ForwardVector, const bool bExtrapolate, const FName Tag)
 {
 	if (SampleNum < 0)
 	{
@@ -2415,7 +2554,7 @@ FAnimGenControlObjectElement UAnimGenControls::MakeTrajectoryControlFromTransfor
 	for (int32 SampleIdx = 0; SampleIdx < SampleNum; SampleIdx++)
 	{
 		const float Time = (FutureTime + PastTime) * ((float)(SampleIdx) / FMath::Max(SampleNum - 1, 1)) - PastTime;
-		FTransformTrajectorySample Sample = TransformTrajectory.GetSampleAtTime(Time);
+		FTransformTrajectorySample Sample = TransformTrajectory.GetSampleAtTime(Time, bExtrapolate);
 		Locations[SampleIdx] = Sample.Position;
 		Directions[SampleIdx] = Sample.Facing.RotateVector(ForwardVector);
 	}
@@ -4948,7 +5087,7 @@ FAnimGenControlSet UAnimGenControls::MakeEmptyControlSet()
 	return ControlSet;
 }
 
-FAnimGenControlSet UAnimGenControls::MakeNullControlSet(FAnimGenControlObject& Object, const FAnimDatabaseFrameRanges& ControlSetTag, const FName Tag)
+FAnimGenControlSet UAnimGenControls::MakeNullControlSet(const FAnimDatabaseFrameRanges& ControlSetTag, const FName Tag)
 {
 	if (!ControlSetTag.IsValid())
 	{
@@ -4958,19 +5097,20 @@ FAnimGenControlSet UAnimGenControls::MakeNullControlSet(FAnimGenControlObject& O
 
 	const int32 FrameNum = ControlSetTag.FrameRangeSet->GetTotalFrameNum();
 
-	FAnimGenControlSet ControlSet = MakeEmptyControlSet();
-	ControlSet.Data->Controls.SetNumUninitialized(FrameNum);
-	ControlSet.Data->FrameRangeSet = *ControlSetTag.FrameRangeSet;
+	FAnimGenControlSet ControlSet = UE::AnimGen::Control::Private::MakeControlSetFromFrameRangeSet(*ControlSetTag.FrameRangeSet);
 
-	for (int32 FrameIdx = 0; FrameIdx < FrameNum; FrameIdx++)
+	UE::Learning::SlicedParallelFor(FrameNum, UE::AnimGen::Control::Private::ControlSetFrameSliceNum, [&](const int32 SliceStart, const int32 SliceLength)
 	{
-		ControlSet.Data->Controls[FrameIdx] = MakeNullControl(Object, Tag);
-	}
+		for (int32 FrameIdx = SliceStart; FrameIdx < SliceStart + SliceLength; FrameIdx++)
+		{
+			ControlSet.Data->ControlElements[FrameIdx] = MakeNullControl(ControlSet.Data->ControlObjects[FrameIdx], Tag);
+		}
+	});
 
 	return ControlSet;
 }
 
-FAnimGenControlSet UAnimGenControls::MakeBoolControlSet(FAnimGenControlObject& Object, const FAnimDatabaseFrameAttribute& BoolFrameAttribute, const FName Tag)
+FAnimGenControlSet UAnimGenControls::MakeBoolControlSet(const FAnimDatabaseFrameAttribute& BoolFrameAttribute, const FName Tag)
 {
 	if (!BoolFrameAttribute.IsValid())
 	{
@@ -4980,19 +5120,20 @@ FAnimGenControlSet UAnimGenControls::MakeBoolControlSet(FAnimGenControlObject& O
 
 	const int32 FrameNum = BoolFrameAttribute.FrameAttribute->FrameRangeSet.GetTotalFrameNum();
 
-	FAnimGenControlSet ControlSet = MakeEmptyControlSet();
-	ControlSet.Data->Controls.SetNumUninitialized(FrameNum);
-	ControlSet.Data->FrameRangeSet = BoolFrameAttribute.FrameAttribute->FrameRangeSet;
+	FAnimGenControlSet ControlSet = UE::AnimGen::Control::Private::MakeControlSetFromFrameRangeSet(BoolFrameAttribute.FrameAttribute->FrameRangeSet);
 
-	for (int32 FrameIdx = 0; FrameIdx < FrameNum; FrameIdx++)
+	UE::Learning::SlicedParallelFor(FrameNum, UE::AnimGen::Control::Private::ControlSetFrameSliceNum, [&](const int32 SliceStart, const int32 SliceLength)
 	{
-		ControlSet.Data->Controls[FrameIdx] = MakeBoolControl(Object, BoolFrameAttribute.GetAsBool(FrameIdx), Tag);
-	}
+		for (int32 FrameIdx = SliceStart; FrameIdx < SliceStart + SliceLength; FrameIdx++)
+		{
+			ControlSet.Data->ControlElements[FrameIdx] = MakeBoolControl(ControlSet.Data->ControlObjects[FrameIdx], BoolFrameAttribute.GetAsBool(FrameIdx), Tag);
+		}
+	});
 
 	return ControlSet;
 }
 
-FAnimGenControlSet UAnimGenControls::MakeFloatControlSet(FAnimGenControlObject& Object, const FAnimDatabaseFrameAttribute& FloatFrameAttribute, const FName Tag)
+FAnimGenControlSet UAnimGenControls::MakeFloatControlSet(const FAnimDatabaseFrameAttribute& FloatFrameAttribute, const FName Tag)
 {
 	if (!FloatFrameAttribute.IsValid())
 	{
@@ -5002,19 +5143,20 @@ FAnimGenControlSet UAnimGenControls::MakeFloatControlSet(FAnimGenControlObject& 
 
 	const int32 FrameNum = FloatFrameAttribute.FrameAttribute->FrameRangeSet.GetTotalFrameNum();
 
-	FAnimGenControlSet ControlSet = MakeEmptyControlSet();
-	ControlSet.Data->Controls.SetNumUninitialized(FrameNum);
-	ControlSet.Data->FrameRangeSet = FloatFrameAttribute.FrameAttribute->FrameRangeSet;
+	FAnimGenControlSet ControlSet = UE::AnimGen::Control::Private::MakeControlSetFromFrameRangeSet(FloatFrameAttribute.FrameAttribute->FrameRangeSet);
 
-	for (int32 FrameIdx = 0; FrameIdx < FrameNum; FrameIdx++)
+	UE::Learning::SlicedParallelFor(FrameNum, UE::AnimGen::Control::Private::ControlSetFrameSliceNum, [&](const int32 SliceStart, const int32 SliceLength)
 	{
-		ControlSet.Data->Controls[FrameIdx] = MakeFloatControl(Object, FloatFrameAttribute.GetAsFloat(FrameIdx), Tag);
-	}
+		for (int32 FrameIdx = SliceStart; FrameIdx < SliceStart + SliceLength; FrameIdx++)
+		{
+			ControlSet.Data->ControlElements[FrameIdx] = MakeFloatControl(ControlSet.Data->ControlObjects[FrameIdx], FloatFrameAttribute.GetAsFloat(FrameIdx), Tag);
+		}
+	});
 
 	return ControlSet;
 }
 
-FAnimGenControlSet UAnimGenControls::MakeLocationControlSet(FAnimGenControlObject& Object, const FAnimDatabaseFrameAttribute& LocationFrameAttribute, const FAnimDatabaseFrameAttribute& RelativeTransformFrameAttribute, const FName Tag)
+FAnimGenControlSet UAnimGenControls::MakeLocationControlSet(const FAnimDatabaseFrameAttribute& LocationFrameAttribute, const FAnimDatabaseFrameAttribute& RelativeTransformFrameAttribute, const FName Tag)
 {
 	if (!LocationFrameAttribute.IsValid() || !RelativeTransformFrameAttribute.IsValid())
 	{
@@ -5030,23 +5172,24 @@ FAnimGenControlSet UAnimGenControls::MakeLocationControlSet(FAnimGenControlObjec
 
 	const int32 FrameNum = LocationFrameAttribute.FrameAttribute->FrameRangeSet.GetTotalFrameNum();
 
-	FAnimGenControlSet ControlSet = MakeEmptyControlSet();
-	ControlSet.Data->Controls.SetNumUninitialized(FrameNum);
-	ControlSet.Data->FrameRangeSet = LocationFrameAttribute.FrameAttribute->FrameRangeSet;
+	FAnimGenControlSet ControlSet = UE::AnimGen::Control::Private::MakeControlSetFromFrameRangeSet(LocationFrameAttribute.FrameAttribute->FrameRangeSet);
 
-	for (int32 FrameIdx = 0; FrameIdx < FrameNum; FrameIdx++)
+	UE::Learning::SlicedParallelFor(FrameNum, UE::AnimGen::Control::Private::ControlSetFrameSliceNum, [&](const int32 SliceStart, const int32 SliceLength)
 	{
-		ControlSet.Data->Controls[FrameIdx] = MakeLocationControl(
-			Object,
-			LocationFrameAttribute.GetAsLocationDouble(FrameIdx),
-			RelativeTransformFrameAttribute.GetAsTransformDouble(FrameIdx),
-			Tag);
-	}
+		for (int32 FrameIdx = SliceStart; FrameIdx < SliceStart + SliceLength; FrameIdx++)
+		{
+			ControlSet.Data->ControlElements[FrameIdx] = MakeLocationControl(
+				ControlSet.Data->ControlObjects[FrameIdx],
+				LocationFrameAttribute.GetAsLocationDouble(FrameIdx),
+				RelativeTransformFrameAttribute.GetAsTransformDouble(FrameIdx),
+				Tag);
+		}
+	});
 
 	return ControlSet;
 }
 
-FAnimGenControlSet UAnimGenControls::MakeRotationControlSet(FAnimGenControlObject& Object, const FAnimDatabaseFrameAttribute& RotationFrameAttribute, const FAnimDatabaseFrameAttribute& RelativeTransformFrameAttribute, const FName Tag)
+FAnimGenControlSet UAnimGenControls::MakeRotationControlSet(const FAnimDatabaseFrameAttribute& RotationFrameAttribute, const FAnimDatabaseFrameAttribute& RelativeTransformFrameAttribute, const FName Tag)
 {
 	if (!RotationFrameAttribute.IsValid() || !RelativeTransformFrameAttribute.IsValid())
 	{
@@ -5062,23 +5205,24 @@ FAnimGenControlSet UAnimGenControls::MakeRotationControlSet(FAnimGenControlObjec
 
 	const int32 FrameNum = RotationFrameAttribute.FrameAttribute->FrameRangeSet.GetTotalFrameNum();
 
-	FAnimGenControlSet ControlSet = MakeEmptyControlSet();
-	ControlSet.Data->Controls.SetNumUninitialized(FrameNum);
-	ControlSet.Data->FrameRangeSet = RotationFrameAttribute.FrameAttribute->FrameRangeSet;
+	FAnimGenControlSet ControlSet = UE::AnimGen::Control::Private::MakeControlSetFromFrameRangeSet(RotationFrameAttribute.FrameAttribute->FrameRangeSet);
 
-	for (int32 FrameIdx = 0; FrameIdx < FrameNum; FrameIdx++)
+	UE::Learning::SlicedParallelFor(FrameNum, UE::AnimGen::Control::Private::ControlSetFrameSliceNum, [&](const int32 SliceStart, const int32 SliceLength)
 	{
-		ControlSet.Data->Controls[FrameIdx] = MakeRotationControlFromQuat(
-			Object,
-			RotationFrameAttribute.GetAsRotationDouble(FrameIdx),
-			RelativeTransformFrameAttribute.GetAsTransformDouble(FrameIdx).GetRotation(),
-			Tag);
-	}
+		for (int32 FrameIdx = SliceStart; FrameIdx < SliceStart + SliceLength; FrameIdx++)
+		{
+			ControlSet.Data->ControlElements[FrameIdx] = MakeRotationControlFromQuat(
+				ControlSet.Data->ControlObjects[FrameIdx],
+				RotationFrameAttribute.GetAsRotationDouble(FrameIdx),
+				RelativeTransformFrameAttribute.GetAsTransformDouble(FrameIdx).GetRotation(),
+				Tag);
+		}
+	});
 
 	return ControlSet;
 }
 
-FAnimGenControlSet UAnimGenControls::MakeLinearVelocityControlSet(FAnimGenControlObject& Object, const FAnimDatabaseFrameAttribute& LinearVelocityFrameAttribute, const FAnimDatabaseFrameAttribute& RelativeTransformFrameAttribute, const FName Tag)
+FAnimGenControlSet UAnimGenControls::MakeLinearVelocityControlSet(const FAnimDatabaseFrameAttribute& LinearVelocityFrameAttribute, const FAnimDatabaseFrameAttribute& RelativeTransformFrameAttribute, const FName Tag)
 {
 	if (!LinearVelocityFrameAttribute.IsValid() || !RelativeTransformFrameAttribute.IsValid())
 	{
@@ -5094,23 +5238,24 @@ FAnimGenControlSet UAnimGenControls::MakeLinearVelocityControlSet(FAnimGenContro
 
 	const int32 FrameNum = LinearVelocityFrameAttribute.FrameAttribute->FrameRangeSet.GetTotalFrameNum();
 
-	FAnimGenControlSet ControlSet = MakeEmptyControlSet();
-	ControlSet.Data->Controls.SetNumUninitialized(FrameNum);
-	ControlSet.Data->FrameRangeSet = LinearVelocityFrameAttribute.FrameAttribute->FrameRangeSet;
+	FAnimGenControlSet ControlSet = UE::AnimGen::Control::Private::MakeControlSetFromFrameRangeSet(LinearVelocityFrameAttribute.FrameAttribute->FrameRangeSet);
 
-	for (int32 FrameIdx = 0; FrameIdx < FrameNum; FrameIdx++)
+	UE::Learning::SlicedParallelFor(FrameNum, UE::AnimGen::Control::Private::ControlSetFrameSliceNum, [&](const int32 SliceStart, const int32 SliceLength)
 	{
-		ControlSet.Data->Controls[FrameIdx] = MakeLinearVelocityControl(
-			Object, 
-			LinearVelocityFrameAttribute.GetAsVelocityDouble(FrameIdx),
-			RelativeTransformFrameAttribute.GetAsTransformDouble(FrameIdx),
-			Tag);
-	}
+		for (int32 FrameIdx = SliceStart; FrameIdx < SliceStart + SliceLength; FrameIdx++)
+		{
+			ControlSet.Data->ControlElements[FrameIdx] = MakeLinearVelocityControl(
+				ControlSet.Data->ControlObjects[FrameIdx], 
+				LinearVelocityFrameAttribute.GetAsVelocityDouble(FrameIdx),
+				RelativeTransformFrameAttribute.GetAsTransformDouble(FrameIdx),
+				Tag);
+		}
+	});
 
 	return ControlSet;
 }
 
-FAnimGenControlSet UAnimGenControls::MakeAngularVelocityControlSet(FAnimGenControlObject& Object, const FAnimDatabaseFrameAttribute& AngularVelocityFrameAttribute, const FAnimDatabaseFrameAttribute& RelativeTransformFrameAttribute, const FName Tag)
+FAnimGenControlSet UAnimGenControls::MakeAngularVelocityControlSet(const FAnimDatabaseFrameAttribute& AngularVelocityFrameAttribute, const FAnimDatabaseFrameAttribute& RelativeTransformFrameAttribute, const FName Tag)
 {
 	if (!AngularVelocityFrameAttribute.IsValid() || !RelativeTransformFrameAttribute.IsValid())
 	{
@@ -5126,23 +5271,24 @@ FAnimGenControlSet UAnimGenControls::MakeAngularVelocityControlSet(FAnimGenContr
 
 	const int32 FrameNum = AngularVelocityFrameAttribute.FrameAttribute->FrameRangeSet.GetTotalFrameNum();
 
-	FAnimGenControlSet ControlSet = MakeEmptyControlSet();
-	ControlSet.Data->Controls.SetNumUninitialized(FrameNum);
-	ControlSet.Data->FrameRangeSet = AngularVelocityFrameAttribute.FrameAttribute->FrameRangeSet;
+	FAnimGenControlSet ControlSet = UE::AnimGen::Control::Private::MakeControlSetFromFrameRangeSet(AngularVelocityFrameAttribute.FrameAttribute->FrameRangeSet);
 
-	for (int32 FrameIdx = 0; FrameIdx < FrameNum; FrameIdx++)
+	UE::Learning::SlicedParallelFor(FrameNum, UE::AnimGen::Control::Private::ControlSetFrameSliceNum, [&](const int32 SliceStart, const int32 SliceLength)
 	{
-		ControlSet.Data->Controls[FrameIdx] = MakeAngularVelocityControl(
-			Object,
-			FMath::RadiansToDegrees(AngularVelocityFrameAttribute.GetAsVelocityDouble(FrameIdx)),
-			RelativeTransformFrameAttribute.GetAsTransformDouble(FrameIdx),
-			Tag);
-	}
+		for (int32 FrameIdx = SliceStart; FrameIdx < SliceStart + SliceLength; FrameIdx++)
+		{
+			ControlSet.Data->ControlElements[FrameIdx] = MakeAngularVelocityControl(
+				ControlSet.Data->ControlObjects[FrameIdx],
+				FMath::RadiansToDegrees(AngularVelocityFrameAttribute.GetAsVelocityDouble(FrameIdx)),
+				RelativeTransformFrameAttribute.GetAsTransformDouble(FrameIdx),
+				Tag);
+		}
+	});
 
 	return ControlSet;
 }
 
-FAnimGenControlSet UAnimGenControls::MakeDirectionControlSet(FAnimGenControlObject& Object, const FAnimDatabaseFrameAttribute& DirectionFrameAttribute, const FAnimDatabaseFrameAttribute& RelativeTransformFrameAttribute, const FName Tag)
+FAnimGenControlSet UAnimGenControls::MakeDirectionControlSet(const FAnimDatabaseFrameAttribute& DirectionFrameAttribute, const FAnimDatabaseFrameAttribute& RelativeTransformFrameAttribute, const FName Tag)
 {
 	if (!DirectionFrameAttribute.IsValid() || !RelativeTransformFrameAttribute.IsValid())
 	{
@@ -5158,23 +5304,24 @@ FAnimGenControlSet UAnimGenControls::MakeDirectionControlSet(FAnimGenControlObje
 
 	const int32 FrameNum = DirectionFrameAttribute.FrameAttribute->FrameRangeSet.GetTotalFrameNum();
 
-	FAnimGenControlSet ControlSet = MakeEmptyControlSet();
-	ControlSet.Data->Controls.SetNumUninitialized(FrameNum);
-	ControlSet.Data->FrameRangeSet = DirectionFrameAttribute.FrameAttribute->FrameRangeSet;
+	FAnimGenControlSet ControlSet = UE::AnimGen::Control::Private::MakeControlSetFromFrameRangeSet(DirectionFrameAttribute.FrameAttribute->FrameRangeSet);
 
-	for (int32 FrameIdx = 0; FrameIdx < FrameNum; FrameIdx++)
+	UE::Learning::SlicedParallelFor(FrameNum, UE::AnimGen::Control::Private::ControlSetFrameSliceNum, [&](const int32 SliceStart, const int32 SliceLength)
 	{
-		ControlSet.Data->Controls[FrameIdx] = MakeDirectionControl(
-			Object,
-			DirectionFrameAttribute.GetAsDirectionDouble(FrameIdx),
-			RelativeTransformFrameAttribute.GetAsTransformDouble(FrameIdx),
-			Tag);
-	}
+		for (int32 FrameIdx = SliceStart; FrameIdx < SliceStart + SliceLength; FrameIdx++)
+		{
+			ControlSet.Data->ControlElements[FrameIdx] = MakeDirectionControl(
+				ControlSet.Data->ControlObjects[FrameIdx],
+				DirectionFrameAttribute.GetAsDirectionDouble(FrameIdx),
+				RelativeTransformFrameAttribute.GetAsTransformDouble(FrameIdx),
+				Tag);
+		}
+	});
 
 	return ControlSet;
 }
 
-FAnimGenControlSet UAnimGenControls::MakeTimeControlSet(FAnimGenControlObject& Object, const FAnimDatabaseFrameAttribute& TimeFrameAttribute, const FAnimDatabaseFrameAttribute& RelativeTimeFrameAttribute, const FName Tag)
+FAnimGenControlSet UAnimGenControls::MakeTimeControlSet(const FAnimDatabaseFrameAttribute& TimeFrameAttribute, const FAnimDatabaseFrameAttribute& RelativeTimeFrameAttribute, const FName Tag)
 {
 	if (!TimeFrameAttribute.IsValid() || !RelativeTimeFrameAttribute.IsValid())
 	{
@@ -5190,23 +5337,24 @@ FAnimGenControlSet UAnimGenControls::MakeTimeControlSet(FAnimGenControlObject& O
 
 	const int32 FrameNum = TimeFrameAttribute.FrameAttribute->FrameRangeSet.GetTotalFrameNum();
 
-	FAnimGenControlSet ControlSet = MakeEmptyControlSet();
-	ControlSet.Data->Controls.SetNumUninitialized(FrameNum);
-	ControlSet.Data->FrameRangeSet = TimeFrameAttribute.FrameAttribute->FrameRangeSet;
+	FAnimGenControlSet ControlSet = UE::AnimGen::Control::Private::MakeControlSetFromFrameRangeSet(TimeFrameAttribute.FrameAttribute->FrameRangeSet);
 
-	for (int32 FrameIdx = 0; FrameIdx < FrameNum; FrameIdx++)
+	UE::Learning::SlicedParallelFor(FrameNum, UE::AnimGen::Control::Private::ControlSetFrameSliceNum, [&](const int32 SliceStart, const int32 SliceLength)
 	{
-		ControlSet.Data->Controls[FrameIdx] = MakeTimeControl(
-			Object,
-			TimeFrameAttribute.GetAsFloat(FrameIdx),
-			RelativeTimeFrameAttribute.GetAsFloat(FrameIdx),
-			Tag);
-	}
+		for (int32 FrameIdx = SliceStart; FrameIdx < SliceStart + SliceLength; FrameIdx++)
+		{
+			ControlSet.Data->ControlElements[FrameIdx] = MakeTimeControl(
+				ControlSet.Data->ControlObjects[FrameIdx],
+				TimeFrameAttribute.GetAsFloat(FrameIdx),
+				RelativeTimeFrameAttribute.GetAsFloat(FrameIdx),
+				Tag);
+		}
+	});
 
 	return ControlSet;
 }
 
-FAnimGenControlSet UAnimGenControls::MakeExclusiveDiscreteControlSetFromConstant(FAnimGenControlObject& Object, const FAnimDatabaseFrameRanges& ControlSetTag, const int32 DiscreteIndex, const int32 Size, const FName Tag)
+FAnimGenControlSet UAnimGenControls::MakeExclusiveDiscreteControlSetFromConstant(const FAnimDatabaseFrameRanges& ControlSetTag, const int32 DiscreteIndex, const int32 Size, const FName Tag)
 {
 	if (!ControlSetTag.IsValid())
 	{
@@ -5216,24 +5364,25 @@ FAnimGenControlSet UAnimGenControls::MakeExclusiveDiscreteControlSetFromConstant
 
 	const int32 FrameNum = ControlSetTag.FrameRangeSet->GetTotalFrameNum();
 
-	FAnimGenControlSet ControlSet = MakeEmptyControlSet();
-	ControlSet.Data->Controls.SetNumUninitialized(FrameNum);
-	ControlSet.Data->FrameRangeSet = *ControlSetTag.FrameRangeSet;
+	FAnimGenControlSet ControlSet = UE::AnimGen::Control::Private::MakeControlSetFromFrameRangeSet(*ControlSetTag.FrameRangeSet);
 
-	for (int32 FrameIdx = 0; FrameIdx < FrameNum; FrameIdx++)
+	UE::Learning::SlicedParallelFor(FrameNum, UE::AnimGen::Control::Private::ControlSetFrameSliceNum, [&](const int32 SliceStart, const int32 SliceLength)
 	{
-		ControlSet.Data->Controls[FrameIdx] = MakeExclusiveDiscreteControl(Object, DiscreteIndex, Tag);
-	}
+		for (int32 FrameIdx = SliceStart; FrameIdx < SliceStart + SliceLength; FrameIdx++)
+		{
+			ControlSet.Data->ControlElements[FrameIdx] = MakeExclusiveDiscreteControl(ControlSet.Data->ControlObjects[FrameIdx], DiscreteIndex, Tag);
+		}
+	});
 
 	return ControlSet;
 }
 
-FAnimGenControlSet UAnimGenControls::MakeTrajectoryControlSet(FAnimGenControlObject& Object, const TArray<FAnimDatabaseFrameAttribute>& LocationFrameAttributes, const TArray<FAnimDatabaseFrameAttribute>& DirectionFrameAttributes, const FAnimDatabaseFrameAttribute& RelativeTransformFrameAttribute, const FName Tag)
+FAnimGenControlSet UAnimGenControls::MakeTrajectoryControlSet(const TArray<FAnimDatabaseFrameAttribute>& LocationFrameAttributes, const TArray<FAnimDatabaseFrameAttribute>& DirectionFrameAttributes, const FAnimDatabaseFrameAttribute& RelativeTransformFrameAttribute, const FName Tag)
 {
-	return MakeTrajectoryControlSetFromArrayViews(Object, LocationFrameAttributes, DirectionFrameAttributes, RelativeTransformFrameAttribute, Tag);
+	return MakeTrajectoryControlSetFromArrayViews(LocationFrameAttributes, DirectionFrameAttributes, RelativeTransformFrameAttribute, Tag);
 }
 
-FAnimGenControlSet UAnimGenControls::MakeTrajectoryControlSetFromArrayViews(FAnimGenControlObject& Object, const TArrayView<const FAnimDatabaseFrameAttribute> LocationFrameAttributes, const TArrayView<const FAnimDatabaseFrameAttribute> DirectionFrameAttributes, const FAnimDatabaseFrameAttribute& RelativeTransformFrameAttribute, const FName Tag)
+FAnimGenControlSet UAnimGenControls::MakeTrajectoryControlSetFromArrayViews(const TArrayView<const FAnimDatabaseFrameAttribute> LocationFrameAttributes, const TArrayView<const FAnimDatabaseFrameAttribute> DirectionFrameAttributes, const FAnimDatabaseFrameAttribute& RelativeTransformFrameAttribute, const FName Tag)
 {
 	if (!RelativeTransformFrameAttribute.IsValid())
 	{
@@ -5273,40 +5422,41 @@ FAnimGenControlSet UAnimGenControls::MakeTrajectoryControlSetFromArrayViews(FAni
 
 	const int32 FrameNum = RelativeTransformFrameAttribute.FrameAttribute->FrameRangeSet.GetTotalFrameNum();
 
-	FAnimGenControlSet ControlSet = MakeEmptyControlSet();
-	ControlSet.Data->Controls.SetNumUninitialized(FrameNum);
-	ControlSet.Data->FrameRangeSet = RelativeTransformFrameAttribute.FrameAttribute->FrameRangeSet;
+	FAnimGenControlSet ControlSet = UE::AnimGen::Control::Private::MakeControlSetFromFrameRangeSet(RelativeTransformFrameAttribute.FrameAttribute->FrameRangeSet);
 
-	TArray<FVector, TInlineAllocator<32>> Locations;
-	TArray<FVector, TInlineAllocator<32>> Directions;
-	Locations.SetNumUninitialized(FrameAttributeNum);
-	Directions.SetNumUninitialized(FrameAttributeNum);
-
-	for (int32 FrameIdx = 0; FrameIdx < FrameNum; FrameIdx++)
+	UE::Learning::SlicedParallelFor(FrameNum, UE::AnimGen::Control::Private::ControlSetFrameSliceNum, [&](const int32 SliceStart, const int32 SliceLength)
 	{
-		for (int32 FrameAttributeIdx = 0; FrameAttributeIdx < FrameAttributeNum; FrameAttributeIdx++)
-		{
-			Locations[FrameAttributeIdx] = LocationFrameAttributes[FrameAttributeIdx].GetAsLocationDouble(FrameIdx);
-			Directions[FrameAttributeIdx] = DirectionFrameAttributes[FrameAttributeIdx].GetAsDirectionDouble(FrameIdx);
-		}
+		TArray<FVector, TInlineAllocator<32>> Locations;
+		TArray<FVector, TInlineAllocator<32>> Directions;
+		Locations.SetNumUninitialized(FrameAttributeNum);
+		Directions.SetNumUninitialized(FrameAttributeNum);
 
-		ControlSet.Data->Controls[FrameIdx] = MakeTrajectoryControlFromArrayViews(
-			Object,
-			Locations,
-			Directions,
-			RelativeTransformFrameAttribute.GetAsTransformDouble(FrameIdx),
-			Tag);
-	}
+		for (int32 FrameIdx = SliceStart; FrameIdx < SliceStart + SliceLength; FrameIdx++)
+		{
+			for (int32 FrameAttributeIdx = 0; FrameAttributeIdx < FrameAttributeNum; FrameAttributeIdx++)
+			{
+				Locations[FrameAttributeIdx] = LocationFrameAttributes[FrameAttributeIdx].GetAsLocationDouble(FrameIdx);
+				Directions[FrameAttributeIdx] = DirectionFrameAttributes[FrameAttributeIdx].GetAsDirectionDouble(FrameIdx);
+			}
+
+			ControlSet.Data->ControlElements[FrameIdx] = MakeTrajectoryControlFromArrayViews(
+				ControlSet.Data->ControlObjects[FrameIdx],
+				Locations,
+				Directions,
+				RelativeTransformFrameAttribute.GetAsTransformDouble(FrameIdx),
+				Tag);
+		}
+	});
 
 	return ControlSet;
 }
 
-FAnimGenControlSet UAnimGenControls::MakeLocationTrajectoryControlSet(FAnimGenControlObject& Object, const TArray<FAnimDatabaseFrameAttribute>& LocationFrameAttributes, const FAnimDatabaseFrameAttribute& RelativeTransformFrameAttribute, const FName Tag)
+FAnimGenControlSet UAnimGenControls::MakeLocationTrajectoryControlSet(const TArray<FAnimDatabaseFrameAttribute>& LocationFrameAttributes, const FAnimDatabaseFrameAttribute& RelativeTransformFrameAttribute, const FName Tag)
 {
-	return MakeLocationTrajectoryControlSetFromArrayView(Object, LocationFrameAttributes, RelativeTransformFrameAttribute, Tag);
+	return MakeLocationTrajectoryControlSetFromArrayView(LocationFrameAttributes, RelativeTransformFrameAttribute, Tag);
 }
 
-FAnimGenControlSet UAnimGenControls::MakeLocationTrajectoryControlSetFromArrayView(FAnimGenControlObject& Object, const TArrayView<const FAnimDatabaseFrameAttribute> LocationFrameAttributes, const FAnimDatabaseFrameAttribute& RelativeTransformFrameAttribute, const FName Tag)
+FAnimGenControlSet UAnimGenControls::MakeLocationTrajectoryControlSetFromArrayView(const TArrayView<const FAnimDatabaseFrameAttribute> LocationFrameAttributes, const FAnimDatabaseFrameAttribute& RelativeTransformFrameAttribute, const FName Tag)
 {
 	if (!RelativeTransformFrameAttribute.IsValid())
 	{
@@ -5339,38 +5489,37 @@ FAnimGenControlSet UAnimGenControls::MakeLocationTrajectoryControlSetFromArrayVi
 
 	const int32 FrameNum = RelativeTransformFrameAttribute.FrameAttribute->FrameRangeSet.GetTotalFrameNum();
 
-	FAnimGenControlSet ControlSet = MakeEmptyControlSet();
-	ControlSet.Data->Controls.SetNumUninitialized(FrameNum);
-	ControlSet.Data->FrameRangeSet = RelativeTransformFrameAttribute.FrameAttribute->FrameRangeSet;
+	FAnimGenControlSet ControlSet = UE::AnimGen::Control::Private::MakeControlSetFromFrameRangeSet(RelativeTransformFrameAttribute.FrameAttribute->FrameRangeSet);
 
-	TArray<FVector, TInlineAllocator<32>> Locations;
-	TArray<FVector, TInlineAllocator<32>> Directions;
-	Locations.SetNumUninitialized(FrameAttributeNum);
-	Directions.SetNumUninitialized(FrameAttributeNum);
-
-	for (int32 FrameIdx = 0; FrameIdx < FrameNum; FrameIdx++)
+	UE::Learning::SlicedParallelFor(FrameNum, UE::AnimGen::Control::Private::ControlSetFrameSliceNum, [&](const int32 SliceStart, const int32 SliceLength)
 	{
-		for (int32 FrameAttributeIdx = 0; FrameAttributeIdx < FrameAttributeNum; FrameAttributeIdx++)
-		{
-			Locations[FrameAttributeIdx] = LocationFrameAttributes[FrameAttributeIdx].GetAsLocationDouble(FrameIdx);
-		}
+		TArray<FVector, TInlineAllocator<32>> Locations;
+		Locations.SetNumUninitialized(FrameAttributeNum);
 
-		ControlSet.Data->Controls[FrameIdx] = MakeLocationTrajectoryControlFromArrayViews(
-			Object,
-			Locations,
-			RelativeTransformFrameAttribute.GetAsTransformDouble(FrameIdx),
-			Tag);
-	}
+		for (int32 FrameIdx = SliceStart; FrameIdx < SliceStart + SliceLength; FrameIdx++)
+		{
+			for (int32 FrameAttributeIdx = 0; FrameAttributeIdx < FrameAttributeNum; FrameAttributeIdx++)
+			{
+				Locations[FrameAttributeIdx] = LocationFrameAttributes[FrameAttributeIdx].GetAsLocationDouble(FrameIdx);
+			}
+
+			ControlSet.Data->ControlElements[FrameIdx] = MakeLocationTrajectoryControlFromArrayViews(
+				ControlSet.Data->ControlObjects[FrameIdx],
+				Locations,
+				RelativeTransformFrameAttribute.GetAsTransformDouble(FrameIdx),
+				Tag);
+		}
+	});
 
 	return ControlSet;
 }
 
-FAnimGenControlSet UAnimGenControls::MakePoseControlSet(FAnimGenControlObject& Object, const TArray<FAnimDatabaseFrameAttribute>& LocationFrameAttributes, const TArray<FAnimDatabaseFrameAttribute>& LinearVelocityFrameAttributes, const FAnimDatabaseFrameAttribute& RelativeTransformFrameAttribute, const FName Tag)
+FAnimGenControlSet UAnimGenControls::MakePoseControlSet(const TArray<FAnimDatabaseFrameAttribute>& LocationFrameAttributes, const TArray<FAnimDatabaseFrameAttribute>& LinearVelocityFrameAttributes, const FAnimDatabaseFrameAttribute& RelativeTransformFrameAttribute, const FName Tag)
 {
-	return MakePoseControlSetFromArrayViews(Object, LocationFrameAttributes, LinearVelocityFrameAttributes, RelativeTransformFrameAttribute, Tag);
+	return MakePoseControlSetFromArrayViews(LocationFrameAttributes, LinearVelocityFrameAttributes, RelativeTransformFrameAttribute, Tag);
 }
 
-FAnimGenControlSet UAnimGenControls::MakePoseControlSetFromArrayViews(FAnimGenControlObject& Object, const TArrayView<const FAnimDatabaseFrameAttribute> LocationFrameAttributes, const TArrayView<const FAnimDatabaseFrameAttribute> LinearVelocityFrameAttributes, const FAnimDatabaseFrameAttribute& RelativeTransformFrameAttribute, const FName Tag)
+FAnimGenControlSet UAnimGenControls::MakePoseControlSetFromArrayViews(const TArrayView<const FAnimDatabaseFrameAttribute> LocationFrameAttributes, const TArrayView<const FAnimDatabaseFrameAttribute> LinearVelocityFrameAttributes, const FAnimDatabaseFrameAttribute& RelativeTransformFrameAttribute, const FName Tag)
 {
 	if (!RelativeTransformFrameAttribute.IsValid())
 	{
@@ -5410,35 +5559,36 @@ FAnimGenControlSet UAnimGenControls::MakePoseControlSetFromArrayViews(FAnimGenCo
 
 	const int32 FrameNum = RelativeTransformFrameAttribute.FrameAttribute->FrameRangeSet.GetTotalFrameNum();
 
-	FAnimGenControlSet ControlSet = MakeEmptyControlSet();
-	ControlSet.Data->Controls.SetNumUninitialized(FrameNum);
-	ControlSet.Data->FrameRangeSet = RelativeTransformFrameAttribute.FrameAttribute->FrameRangeSet;
+	FAnimGenControlSet ControlSet = UE::AnimGen::Control::Private::MakeControlSetFromFrameRangeSet(RelativeTransformFrameAttribute.FrameAttribute->FrameRangeSet);
 
-	TArray<FVector, TInlineAllocator<32>> Locations;
-	TArray<FVector, TInlineAllocator<32>> LinearVelocities;
-	Locations.SetNumUninitialized(FrameAttributeNum);
-	LinearVelocities.SetNumUninitialized(FrameAttributeNum);
-
-	for (int32 FrameIdx = 0; FrameIdx < FrameNum; FrameIdx++)
+	UE::Learning::SlicedParallelFor(FrameNum, UE::AnimGen::Control::Private::ControlSetFrameSliceNum, [&](const int32 SliceStart, const int32 SliceLength)
 	{
-		for (int32 FrameAttributeIdx = 0; FrameAttributeIdx < FrameAttributeNum; FrameAttributeIdx++)
-		{
-			Locations[FrameAttributeIdx] = LocationFrameAttributes[FrameAttributeIdx].GetAsLocationDouble(FrameIdx);
-			LinearVelocities[FrameAttributeIdx] = LinearVelocityFrameAttributes[FrameAttributeIdx].GetAsVelocityDouble(FrameIdx);
-		}
+		TArray<FVector, TInlineAllocator<32>> Locations;
+		TArray<FVector, TInlineAllocator<32>> LinearVelocities;
+		Locations.SetNumUninitialized(FrameAttributeNum);
+		LinearVelocities.SetNumUninitialized(FrameAttributeNum);
 
-		ControlSet.Data->Controls[FrameIdx] = MakePoseControlFromArrayViews(
-			Object,
-			Locations,
-			LinearVelocities,
-			RelativeTransformFrameAttribute.GetAsTransformDouble(FrameIdx),
-			Tag);
-	}
+		for (int32 FrameIdx = SliceStart; FrameIdx < SliceStart + SliceLength; FrameIdx++)
+		{
+			for (int32 FrameAttributeIdx = 0; FrameAttributeIdx < FrameAttributeNum; FrameAttributeIdx++)
+			{
+				Locations[FrameAttributeIdx] = LocationFrameAttributes[FrameAttributeIdx].GetAsLocationDouble(FrameIdx);
+				LinearVelocities[FrameAttributeIdx] = LinearVelocityFrameAttributes[FrameAttributeIdx].GetAsVelocityDouble(FrameIdx);
+			}
+
+			ControlSet.Data->ControlElements[FrameIdx] = MakePoseControlFromArrayViews(
+				ControlSet.Data->ControlObjects[FrameIdx],
+				Locations,
+				LinearVelocities,
+				RelativeTransformFrameAttribute.GetAsTransformDouble(FrameIdx),
+				Tag);
+		}
+	});
 
 	return ControlSet;
 }
 
-FAnimGenControlSet UAnimGenControls::MakeStructControlSet(FAnimGenControlObject& Object, const TMap<FName, FAnimGenControlSet>& Elements, const FName Tag)
+FAnimGenControlSet UAnimGenControls::MakeStructControlSet(const TMap<FName, FAnimGenControlSet>& Elements, const FName Tag)
 {
 	const int32 ElementNum = Elements.Num();
 
@@ -5449,9 +5599,7 @@ FAnimGenControlSet UAnimGenControls::MakeStructControlSet(FAnimGenControlObject&
 	}
 
 	TArray<FName, TInlineAllocator<32>> Keys;
-	TArray<FAnimGenControlObjectElement, TInlineAllocator<32>> Values;
 	Elements.GetKeys(Keys);
-	Values.SetNum(Keys.Num());
 
 	for (const TPair<FName, FAnimGenControlSet>& Element : Elements)
 	{
@@ -5470,29 +5618,38 @@ FAnimGenControlSet UAnimGenControls::MakeStructControlSet(FAnimGenControlObject&
 
 	const int32 FrameNum = Elements.begin()->Value.Data->FrameRangeSet.GetTotalFrameNum();
 
-	FAnimGenControlSet ControlSet = MakeEmptyControlSet();
-	ControlSet.Data->Controls.SetNumUninitialized(FrameNum);
-	ControlSet.Data->FrameRangeSet = Elements.begin()->Value.Data->FrameRangeSet;
+	FAnimGenControlSet ControlSet = UE::AnimGen::Control::Private::MakeControlSetFromFrameRangeSet(Elements.begin()->Value.Data->FrameRangeSet);
 
-	for (int32 FrameIdx = 0; FrameIdx < FrameNum; FrameIdx++)
+	UE::Learning::SlicedParallelFor(FrameNum, UE::AnimGen::Control::Private::ControlSetFrameSliceNum, [&](const int32 SliceStart, const int32 SliceLength)
 	{
-		for (int32 KeyIdx = 0; KeyIdx < Keys.Num(); KeyIdx++)
-		{
-			Values[KeyIdx] = Elements[Keys[KeyIdx]].Data->Controls[FrameIdx];
-		}
+		TArray<FAnimGenControlObjectElement, TInlineAllocator<32>> Values;
+		Values.SetNum(Keys.Num());
 
-		ControlSet.Data->Controls[FrameIdx] = MakeStructControlFromArrayViews(Object, Keys, Values, Tag);
-	}
+		for (int32 FrameIdx = SliceStart; FrameIdx < SliceStart + SliceLength; FrameIdx++)
+		{
+			for (int32 KeyIdx = 0; KeyIdx < Keys.Num(); KeyIdx++)
+			{
+				// The controls of the given control sets live in their own control objects, so copy them into this control set's object for this frame
+
+				Values[KeyIdx] = CopyControlObjectElement(
+					ControlSet.Data->ControlObjects[FrameIdx],
+					Elements[Keys[KeyIdx]].Data->ControlObjects[FrameIdx],
+					Elements[Keys[KeyIdx]].Data->ControlElements[FrameIdx]);
+			}
+
+			ControlSet.Data->ControlElements[FrameIdx] = MakeStructControlFromArrayViews(ControlSet.Data->ControlObjects[FrameIdx], Keys, Values, Tag);
+		}
+	});
 
 	return ControlSet;
 }
 
-FAnimGenControlSet UAnimGenControls::MakeStructControlSetFromArrays(FAnimGenControlObject& Object, const TArray<FName>& ElementNames, TArray<FAnimGenControlSet>& Elements, const FName Tag)
+FAnimGenControlSet UAnimGenControls::MakeStructControlSetFromArrays(const TArray<FName>& ElementNames, TArray<FAnimGenControlSet>& Elements, const FName Tag)
 {
-	return MakeStructControlSetFromArrayViews(Object, ElementNames, Elements, Tag);
+	return MakeStructControlSetFromArrayViews(ElementNames, Elements, Tag);
 }
 
-FAnimGenControlSet UAnimGenControls::MakeStructControlSetFromArrayViews(FAnimGenControlObject& Object, const TArrayView<const FName> ElementNames, TArrayView<const FAnimGenControlSet> Elements, const FName Tag)
+FAnimGenControlSet UAnimGenControls::MakeStructControlSetFromArrayViews(const TArrayView<const FName> ElementNames, TArrayView<const FAnimGenControlSet> Elements, const FName Tag)
 {
 	if (Elements.Num() == 0)
 	{
@@ -5505,9 +5662,6 @@ FAnimGenControlSet UAnimGenControls::MakeStructControlSetFromArrayViews(FAnimGen
 		UE_LOGFMT(LogAnimGen, Error, "MakeStructControlSetFromArrayViews: Element names and Element Counts don't match. Got {ElementNamesNum} and {ElementsNum}", ElementNames.Num(), Elements.Num());
 		return FAnimGenControlSet();
 	}
-
-	TArray<FAnimGenControlObjectElement, TInlineAllocator<32>> Values;
-	Values.SetNum(Elements.Num());
 
 	for (const FAnimGenControlSet& Element : Elements)
 	{
@@ -5526,24 +5680,33 @@ FAnimGenControlSet UAnimGenControls::MakeStructControlSetFromArrayViews(FAnimGen
 
 	const int32 FrameNum = Elements.begin()->Data->FrameRangeSet.GetTotalFrameNum();
 
-	FAnimGenControlSet ControlSet = MakeEmptyControlSet();
-	ControlSet.Data->Controls.SetNumUninitialized(FrameNum);
-	ControlSet.Data->FrameRangeSet = Elements.begin()->Data->FrameRangeSet;
+	FAnimGenControlSet ControlSet = UE::AnimGen::Control::Private::MakeControlSetFromFrameRangeSet(Elements.begin()->Data->FrameRangeSet);
 
-	for (int32 FrameIdx = 0; FrameIdx < FrameNum; FrameIdx++)
+	UE::Learning::SlicedParallelFor(FrameNum, UE::AnimGen::Control::Private::ControlSetFrameSliceNum, [&](const int32 SliceStart, const int32 SliceLength)
 	{
-		for (int32 ElementIdx = 0; ElementIdx < Elements.Num(); ElementIdx++)
-		{
-			Values[ElementIdx] = Elements[ElementIdx].Data->Controls[FrameIdx];
-		}
+		TArray<FAnimGenControlObjectElement, TInlineAllocator<32>> Values;
+		Values.SetNum(Elements.Num());
 
-		ControlSet.Data->Controls[FrameIdx] = MakeStructControlFromArrayViews(Object, ElementNames, Values, Tag);
-	}
+		for (int32 FrameIdx = SliceStart; FrameIdx < SliceStart + SliceLength; FrameIdx++)
+		{
+			for (int32 ElementIdx = 0; ElementIdx < Elements.Num(); ElementIdx++)
+			{
+				// The controls of the given control sets live in their own control objects, so copy them into this control set's object for this frame
+
+				Values[ElementIdx] = CopyControlObjectElement(
+					ControlSet.Data->ControlObjects[FrameIdx],
+					Elements[ElementIdx].Data->ControlObjects[FrameIdx],
+					Elements[ElementIdx].Data->ControlElements[FrameIdx]);
+			}
+
+			ControlSet.Data->ControlElements[FrameIdx] = MakeStructControlFromArrayViews(ControlSet.Data->ControlObjects[FrameIdx], ElementNames, Values, Tag);
+		}
+	});
 
 	return ControlSet;
 }
 
-FAnimGenControlSet UAnimGenControls::MakeExclusiveUnionControlSet(FAnimGenControlObject& Object, const FName ElementName, const FAnimGenControlSet& Element, const FName Tag)
+FAnimGenControlSet UAnimGenControls::MakeExclusiveUnionControlSet(const FName ElementName, const FAnimGenControlSet& Element, const FName Tag)
 {
 	if (!Element.IsValid())
 	{
@@ -5553,19 +5716,27 @@ FAnimGenControlSet UAnimGenControls::MakeExclusiveUnionControlSet(FAnimGenContro
 
 	const int32 FrameNum = Element.Data->FrameRangeSet.GetTotalFrameNum();
 
-	FAnimGenControlSet ControlSet = MakeEmptyControlSet();
-	ControlSet.Data->Controls.SetNumUninitialized(FrameNum);
-	ControlSet.Data->FrameRangeSet = Element.Data->FrameRangeSet;
+	FAnimGenControlSet ControlSet = UE::AnimGen::Control::Private::MakeControlSetFromFrameRangeSet(Element.Data->FrameRangeSet);
 
-	for (int32 FrameIdx = 0; FrameIdx < FrameNum; FrameIdx++)
+	UE::Learning::SlicedParallelFor(FrameNum, UE::AnimGen::Control::Private::ControlSetFrameSliceNum, [&](const int32 SliceStart, const int32 SliceLength)
 	{
-		ControlSet.Data->Controls[FrameIdx] = MakeExclusiveUnionControl(Object, ElementName, Element.Data->Controls[FrameIdx], Tag);
-	}
+		for (int32 FrameIdx = SliceStart; FrameIdx < SliceStart + SliceLength; FrameIdx++)
+		{
+			// The control of the given control set lives in its own control object, so copy it into this control set's object for this frame
+
+			const FAnimGenControlObjectElement ElementControl = CopyControlObjectElement(
+				ControlSet.Data->ControlObjects[FrameIdx],
+				Element.Data->ControlObjects[FrameIdx],
+				Element.Data->ControlElements[FrameIdx]);
+
+			ControlSet.Data->ControlElements[FrameIdx] = MakeExclusiveUnionControl(ControlSet.Data->ControlObjects[FrameIdx], ElementName, ElementControl, Tag);
+		}
+	});
 
 	return ControlSet;
 }
 
-FAnimGenControlSet UAnimGenControls::MakeEmptyInclusiveUnionControlSet(FAnimGenControlObject& Object, const FAnimDatabaseFrameRanges& ControlSetTag, const FName Tag)
+FAnimGenControlSet UAnimGenControls::MakeEmptyInclusiveUnionControlSet(const FAnimDatabaseFrameRanges& ControlSetTag, const FName Tag)
 {
 	if (!ControlSetTag.IsValid())
 	{
@@ -5575,19 +5746,20 @@ FAnimGenControlSet UAnimGenControls::MakeEmptyInclusiveUnionControlSet(FAnimGenC
 
 	const int32 FrameNum = ControlSetTag.FrameRangeSet->GetTotalFrameNum();
 
-	FAnimGenControlSet ControlSet = MakeEmptyControlSet();
-	ControlSet.Data->Controls.SetNumUninitialized(FrameNum);
-	ControlSet.Data->FrameRangeSet = *ControlSetTag.FrameRangeSet;
+	FAnimGenControlSet ControlSet = UE::AnimGen::Control::Private::MakeControlSetFromFrameRangeSet(*ControlSetTag.FrameRangeSet);
 
-	for (int32 FrameIdx = 0; FrameIdx < FrameNum; FrameIdx++)
+	UE::Learning::SlicedParallelFor(FrameNum, UE::AnimGen::Control::Private::ControlSetFrameSliceNum, [&](const int32 SliceStart, const int32 SliceLength)
 	{
-		ControlSet.Data->Controls[FrameIdx] = MakeInclusiveUnionControlFromArrayViews(Object, {}, {}, Tag);
-	}
+		for (int32 FrameIdx = SliceStart; FrameIdx < SliceStart + SliceLength; FrameIdx++)
+		{
+			ControlSet.Data->ControlElements[FrameIdx] = MakeInclusiveUnionControlFromArrayViews(ControlSet.Data->ControlObjects[FrameIdx], {}, {}, Tag);
+		}
+	});
 
 	return ControlSet;
 }
 
-FAnimGenControlSet UAnimGenControls::MakeInclusiveUnionControlSet(FAnimGenControlObject& Object, const TMap<FName, FAnimGenControlSet>& Elements, const FName Tag)
+FAnimGenControlSet UAnimGenControls::MakeInclusiveUnionControlSet(const TMap<FName, FAnimGenControlSet>& Elements, const FName Tag)
 {
 	if (Elements.Num() == 0)
 	{
@@ -5596,9 +5768,7 @@ FAnimGenControlSet UAnimGenControls::MakeInclusiveUnionControlSet(FAnimGenContro
 	}
 
 	TArray<FName, TInlineAllocator<32>> Keys;
-	TArray<FAnimGenControlObjectElement, TInlineAllocator<32>> Values;
 	Elements.GetKeys(Keys);
-	Values.SetNum(Keys.Num());
 
 	for (const TPair<FName, FAnimGenControlSet>& Element : Elements)
 	{
@@ -5617,24 +5787,33 @@ FAnimGenControlSet UAnimGenControls::MakeInclusiveUnionControlSet(FAnimGenContro
 
 	const int32 FrameNum = Elements.begin()->Value.Data->FrameRangeSet.GetTotalFrameNum();
 
-	FAnimGenControlSet ControlSet = MakeEmptyControlSet();
-	ControlSet.Data->Controls.SetNumUninitialized(FrameNum);
-	ControlSet.Data->FrameRangeSet = Elements.begin()->Value.Data->FrameRangeSet;
+	FAnimGenControlSet ControlSet = UE::AnimGen::Control::Private::MakeControlSetFromFrameRangeSet(Elements.begin()->Value.Data->FrameRangeSet);
 
-	for (int32 FrameIdx = 0; FrameIdx < FrameNum; FrameIdx++)
+	UE::Learning::SlicedParallelFor(FrameNum, UE::AnimGen::Control::Private::ControlSetFrameSliceNum, [&](const int32 SliceStart, const int32 SliceLength)
 	{
-		for (int32 KeyIdx = 0; KeyIdx < Keys.Num(); KeyIdx++)
-		{
-			Values[KeyIdx] = Elements[Keys[KeyIdx]].Data->Controls[FrameIdx];
-		}
+		TArray<FAnimGenControlObjectElement, TInlineAllocator<32>> Values;
+		Values.SetNum(Keys.Num());
 
-		ControlSet.Data->Controls[FrameIdx] = MakeInclusiveUnionControlFromArrayViews(Object, Keys, Values, Tag);
-	}
+		for (int32 FrameIdx = SliceStart; FrameIdx < SliceStart + SliceLength; FrameIdx++)
+		{
+			for (int32 KeyIdx = 0; KeyIdx < Keys.Num(); KeyIdx++)
+			{
+				// The controls of the given control sets live in their own control objects, so copy them into this control set's object for this frame
+
+				Values[KeyIdx] = CopyControlObjectElement(
+					ControlSet.Data->ControlObjects[FrameIdx],
+					Elements[Keys[KeyIdx]].Data->ControlObjects[FrameIdx],
+					Elements[Keys[KeyIdx]].Data->ControlElements[FrameIdx]);
+			}
+
+			ControlSet.Data->ControlElements[FrameIdx] = MakeInclusiveUnionControlFromArrayViews(ControlSet.Data->ControlObjects[FrameIdx], Keys, Values, Tag);
+		}
+	});
 
 	return ControlSet;
 }
 
-FAnimGenControlSet UAnimGenControls::MakeOptionalNullControlSet(FAnimGenControlObject& Object, const FAnimDatabaseFrameRanges& ControlSetTag, const FName Tag)
+FAnimGenControlSet UAnimGenControls::MakeOptionalNullControlSet(const FAnimDatabaseFrameRanges& ControlSetTag, const FName Tag)
 {
 	if (!ControlSetTag.IsValid())
 	{
@@ -5644,19 +5823,20 @@ FAnimGenControlSet UAnimGenControls::MakeOptionalNullControlSet(FAnimGenControlO
 
 	const int32 FrameNum = ControlSetTag.FrameRangeSet->GetTotalFrameNum();
 
-	FAnimGenControlSet ControlSet = MakeEmptyControlSet();
-	ControlSet.Data->Controls.SetNumUninitialized(FrameNum);
-	ControlSet.Data->FrameRangeSet = *ControlSetTag.FrameRangeSet;
+	FAnimGenControlSet ControlSet = UE::AnimGen::Control::Private::MakeControlSetFromFrameRangeSet(*ControlSetTag.FrameRangeSet);
 
-	for (int32 FrameIdx = 0; FrameIdx < FrameNum; FrameIdx++)
+	UE::Learning::SlicedParallelFor(FrameNum, UE::AnimGen::Control::Private::ControlSetFrameSliceNum, [&](const int32 SliceStart, const int32 SliceLength)
 	{
-		ControlSet.Data->Controls[FrameIdx] = MakeOptionalNullControl(Object, Tag);
-	}
+		for (int32 FrameIdx = SliceStart; FrameIdx < SliceStart + SliceLength; FrameIdx++)
+		{
+			ControlSet.Data->ControlElements[FrameIdx] = MakeOptionalNullControl(ControlSet.Data->ControlObjects[FrameIdx], Tag);
+		}
+	});
 
 	return ControlSet;
 }
 
-FAnimGenControlSet UAnimGenControls::MakeOptionalValidControlSet(FAnimGenControlObject& Object, const FAnimGenControlSet& InControlSet, const FName Tag)
+FAnimGenControlSet UAnimGenControls::MakeOptionalValidControlSet(const FAnimGenControlSet& InControlSet, const FName Tag)
 {
 	if (!InControlSet.IsValid())
 	{
@@ -5666,19 +5846,27 @@ FAnimGenControlSet UAnimGenControls::MakeOptionalValidControlSet(FAnimGenControl
 
 	const int32 FrameNum = InControlSet.Data->FrameRangeSet.GetTotalFrameNum();
 
-	FAnimGenControlSet ControlSet = MakeEmptyControlSet();
-	ControlSet.Data->Controls.SetNumUninitialized(FrameNum);
-	ControlSet.Data->FrameRangeSet = InControlSet.Data->FrameRangeSet;
+	FAnimGenControlSet ControlSet = UE::AnimGen::Control::Private::MakeControlSetFromFrameRangeSet(InControlSet.Data->FrameRangeSet);
 
-	for (int32 FrameIdx = 0; FrameIdx < FrameNum; FrameIdx++)
+	UE::Learning::SlicedParallelFor(FrameNum, UE::AnimGen::Control::Private::ControlSetFrameSliceNum, [&](const int32 SliceStart, const int32 SliceLength)
 	{
-		ControlSet.Data->Controls[FrameIdx] = MakeOptionalValidControl(Object, InControlSet.Data->Controls[FrameIdx], Tag);
-	}
+		for (int32 FrameIdx = SliceStart; FrameIdx < SliceStart + SliceLength; FrameIdx++)
+		{
+			// The control of the given control set lives in its own control object, so copy it into this control set's object for this frame
+
+			const FAnimGenControlObjectElement ElementControl = CopyControlObjectElement(
+				ControlSet.Data->ControlObjects[FrameIdx],
+				InControlSet.Data->ControlObjects[FrameIdx],
+				InControlSet.Data->ControlElements[FrameIdx]);
+
+			ControlSet.Data->ControlElements[FrameIdx] = MakeOptionalValidControl(ControlSet.Data->ControlObjects[FrameIdx], ElementControl, Tag);
+		}
+	});
 
 	return ControlSet;
 }
 
-FAnimGenControlSet UAnimGenControls::MakeOptionalControlSet(FAnimGenControlObject& Object, const FAnimGenControlSet& InControlSet, const FAnimDatabaseFrameAttribute& ValidFrameAttribute, const FName Tag)
+FAnimGenControlSet UAnimGenControls::MakeOptionalControlSet(const FAnimGenControlSet& InControlSet, const FAnimDatabaseFrameAttribute& ValidFrameAttribute, const FName Tag)
 {
 	if (!InControlSet.IsValid())
 	{
@@ -5706,26 +5894,34 @@ FAnimGenControlSet UAnimGenControls::MakeOptionalControlSet(FAnimGenControlObjec
 		return FAnimGenControlSet();
 	}
 
-	FAnimGenControlSet ControlSet = MakeEmptyControlSet();
-	ControlSet.Data->Controls.SetNumUninitialized(FrameNum);
-	ControlSet.Data->FrameRangeSet = InControlSet.Data->FrameRangeSet;
+	FAnimGenControlSet ControlSet = UE::AnimGen::Control::Private::MakeControlSetFromFrameRangeSet(InControlSet.Data->FrameRangeSet);
 
-	for (int32 FrameIdx = 0; FrameIdx < FrameNum; FrameIdx++)
+	UE::Learning::SlicedParallelFor(FrameNum, UE::AnimGen::Control::Private::ControlSetFrameSliceNum, [&](const int32 SliceStart, const int32 SliceLength)
 	{
-		if (ValidFrameAttribute.GetAsBool(FrameIdx))
+		for (int32 FrameIdx = SliceStart; FrameIdx < SliceStart + SliceLength; FrameIdx++)
 		{
-			ControlSet.Data->Controls[FrameIdx] = MakeOptionalValidControl(Object, InControlSet.Data->Controls[FrameIdx], Tag);
+			if (ValidFrameAttribute.GetAsBool(FrameIdx))
+			{
+				// The control of the given control set lives in its own control object, so copy it into this control set's object for this frame
+
+				const FAnimGenControlObjectElement ElementControl = CopyControlObjectElement(
+					ControlSet.Data->ControlObjects[FrameIdx],
+					InControlSet.Data->ControlObjects[FrameIdx],
+					InControlSet.Data->ControlElements[FrameIdx]);
+
+				ControlSet.Data->ControlElements[FrameIdx] = MakeOptionalValidControl(ControlSet.Data->ControlObjects[FrameIdx], ElementControl, Tag);
+			}
+			else
+			{
+				ControlSet.Data->ControlElements[FrameIdx] = MakeOptionalNullControl(ControlSet.Data->ControlObjects[FrameIdx], Tag);
+			}
 		}
-		else
-		{
-			ControlSet.Data->Controls[FrameIdx] = MakeOptionalNullControl(Object, Tag);
-		}
-	}
+	});
 
 	return ControlSet;
 }
 
-FAnimGenControlSet UAnimGenControls::MakeEnumControlSet(FAnimGenControlObject& Object, const UEnum* Enum, const uint8 EnumValue, const FAnimDatabaseFrameRanges& ControlSetTag, const FName Tag)
+FAnimGenControlSet UAnimGenControls::MakeEnumControlSet(const UEnum* Enum, const uint8 EnumValue, const FAnimDatabaseFrameRanges& ControlSetTag, const FName Tag)
 {
 	if (!ControlSetTag.IsValid())
 	{
@@ -5735,19 +5931,20 @@ FAnimGenControlSet UAnimGenControls::MakeEnumControlSet(FAnimGenControlObject& O
 
 	const int32 FrameNum = ControlSetTag.FrameRangeSet->GetTotalFrameNum();
 
-	FAnimGenControlSet ControlSet = MakeEmptyControlSet();
-	ControlSet.Data->Controls.SetNumUninitialized(FrameNum);
-	ControlSet.Data->FrameRangeSet = *ControlSetTag.FrameRangeSet;
+	FAnimGenControlSet ControlSet = UE::AnimGen::Control::Private::MakeControlSetFromFrameRangeSet(*ControlSetTag.FrameRangeSet);
 
-	for (int32 FrameIdx = 0; FrameIdx < FrameNum; FrameIdx++)
+	UE::Learning::SlicedParallelFor(FrameNum, UE::AnimGen::Control::Private::ControlSetFrameSliceNum, [&](const int32 SliceStart, const int32 SliceLength)
 	{
-		ControlSet.Data->Controls[FrameIdx] = MakeEnumControl(Object, Enum, EnumValue, Tag);
-	}
+		for (int32 FrameIdx = SliceStart; FrameIdx < SliceStart + SliceLength; FrameIdx++)
+		{
+			ControlSet.Data->ControlElements[FrameIdx] = MakeEnumControl(ControlSet.Data->ControlObjects[FrameIdx], Enum, EnumValue, Tag);
+		}
+	});
 
 	return ControlSet;
 }
 
-FAnimGenControlSet UAnimGenControls::MakeEventControlSet(FAnimGenControlObject& Object, const FAnimDatabaseFrameAttribute& EventFrameAttribute, const FName Tag)
+FAnimGenControlSet UAnimGenControls::MakeEventControlSet(const FAnimDatabaseFrameAttribute& EventFrameAttribute, const FName Tag)
 {
 	if (!EventFrameAttribute.IsValid())
 	{
@@ -5757,37 +5954,35 @@ FAnimGenControlSet UAnimGenControls::MakeEventControlSet(FAnimGenControlObject& 
 
 	const int32 FrameNum = EventFrameAttribute.FrameAttribute->FrameRangeSet.GetTotalFrameNum();
 
-	FAnimGenControlSet ControlSet = MakeEmptyControlSet();
-	ControlSet.Data->Controls.SetNumUninitialized(FrameNum);
-	ControlSet.Data->FrameRangeSet = EventFrameAttribute.FrameAttribute->FrameRangeSet;
+	FAnimGenControlSet ControlSet = UE::AnimGen::Control::Private::MakeControlSetFromFrameRangeSet(EventFrameAttribute.FrameAttribute->FrameRangeSet);
 
-	for (int32 FrameIdx = 0; FrameIdx < FrameNum; FrameIdx++)
+	UE::Learning::SlicedParallelFor(FrameNum, UE::AnimGen::Control::Private::ControlSetFrameSliceNum, [&](const int32 SliceStart, const int32 SliceLength)
 	{
-		bool bTimeUntilEventKnown = false;
-		float TimeUntilEvent = UE_MAX_FLT;
-		EventFrameAttribute.GetAsEvent(bTimeUntilEventKnown, TimeUntilEvent, FrameIdx);
+		for (int32 FrameIdx = SliceStart; FrameIdx < SliceStart + SliceLength; FrameIdx++)
+		{
+			bool bTimeUntilEventKnown = false;
+			float TimeUntilEvent = UE_MAX_FLT;
+			EventFrameAttribute.GetAsEvent(bTimeUntilEventKnown, TimeUntilEvent, FrameIdx);
 
-		ControlSet.Data->Controls[FrameIdx] = MakeEventControl(Object, bTimeUntilEventKnown, TimeUntilEvent, Tag);
-	}
+			ControlSet.Data->ControlElements[FrameIdx] = MakeEventControl(ControlSet.Data->ControlObjects[FrameIdx], bTimeUntilEventKnown, TimeUntilEvent, Tag);
+		}
+	});
 
 	return ControlSet;
 }
 
-FAnimGenControlSet UAnimGenControls::MakeSetControlSetFromArray(FAnimGenControlObject& Object, const TArray<FAnimGenControlSet>& Elements, const TArray<FAnimDatabaseFrameAttribute>& ElementMasks, const FName Tag)
+FAnimGenControlSet UAnimGenControls::MakeSetControlSetFromArray(const TArray<FAnimGenControlSet>& Elements, const TArray<FAnimDatabaseFrameAttribute>& ElementMasks, const FName Tag)
 {
-	return MakeSetControlSetFromArrayView(Object, Elements, ElementMasks, Tag);
+	return MakeSetControlSetFromArrayView(Elements, ElementMasks, Tag);
 }
 
-FAnimGenControlSet UAnimGenControls::MakeSetControlSetFromArrayView(FAnimGenControlObject& Object, const TArrayView<const FAnimGenControlSet> Elements, const TArrayView<const FAnimDatabaseFrameAttribute> ElementMasks, const FName Tag)
+FAnimGenControlSet UAnimGenControls::MakeSetControlSetFromArrayView(const TArrayView<const FAnimGenControlSet> Elements, const TArrayView<const FAnimDatabaseFrameAttribute> ElementMasks, const FName Tag)
 {
 	if (Elements.Num() == 0)
 	{
 		UE_LOGFMT(LogAnimGen, Error, "MakeSetControlSetFromArrayView: Empty Set.");
 		return FAnimGenControlSet();
 	}
-
-	TArray<FAnimGenControlObjectElement, TInlineAllocator<32>> SetControls;
-	SetControls.Reserve(Elements.Num());
 
 	const int32 ElementNum = Elements.Num();
 
@@ -5829,35 +6024,36 @@ FAnimGenControlSet UAnimGenControls::MakeSetControlSetFromArrayView(FAnimGenCont
 
 	const int32 FrameNum = Elements.begin()->Data->FrameRangeSet.GetTotalFrameNum();
 
-	FAnimGenControlSet ControlSet = MakeEmptyControlSet();
-	ControlSet.Data->Controls.SetNumUninitialized(FrameNum);
-	ControlSet.Data->FrameRangeSet = Elements.begin()->Data->FrameRangeSet;
+	FAnimGenControlSet ControlSet = UE::AnimGen::Control::Private::MakeControlSetFromFrameRangeSet(Elements.begin()->Data->FrameRangeSet);
 
-	for (int32 FrameIdx = 0; FrameIdx < FrameNum; FrameIdx++)
+	UE::Learning::SlicedParallelFor(FrameNum, UE::AnimGen::Control::Private::ControlSetFrameSliceNum, [&](const int32 SliceStart, const int32 SliceLength)
 	{
-		SetControls.Reset();
-		for (int32 ElementIdx = 0; ElementIdx < Elements.Num(); ElementIdx++)
-		{
-			if (ElementIdx < ElementMasks.Num())
-			{
-				if (ElementMasks[ElementIdx].GetAsBool(FrameIdx))
-				{
-					SetControls.Add(Elements[ElementIdx].Data->Controls[FrameIdx]);
-				}
-			}
-			else
-			{
-				SetControls.Add(Elements[ElementIdx].Data->Controls[FrameIdx]);
-			}
-		}
+		TArray<FAnimGenControlObjectElement, TInlineAllocator<32>> SetControls;
+		SetControls.Reserve(Elements.Num());
 
-		ControlSet.Data->Controls[FrameIdx] = MakeSetControlFromArrayView(Object, SetControls, Tag);
-	}
+		for (int32 FrameIdx = SliceStart; FrameIdx < SliceStart + SliceLength; FrameIdx++)
+		{
+			SetControls.Reset();
+			for (int32 ElementIdx = 0; ElementIdx < Elements.Num(); ElementIdx++)
+			{
+				if (ElementIdx < ElementMasks.Num() && !ElementMasks[ElementIdx].GetAsBool(FrameIdx)) { continue; }
+
+				// The controls of the given control sets live in their own control objects, so copy them into this control set's object for this frame
+
+				SetControls.Add(CopyControlObjectElement(
+					ControlSet.Data->ControlObjects[FrameIdx],
+					Elements[ElementIdx].Data->ControlObjects[FrameIdx],
+					Elements[ElementIdx].Data->ControlElements[FrameIdx]));
+			}
+
+			ControlSet.Data->ControlElements[FrameIdx] = MakeSetControlFromArrayView(ControlSet.Data->ControlObjects[FrameIdx], SetControls, Tag);
+		}
+	});
 
 	return ControlSet;
 }
 
-FAnimGenControlSet UAnimGenControls::MakeEncodingControlSet(FAnimGenControlObject& Object, const FAnimGenControlSet& Element, const FName Tag)
+FAnimGenControlSet UAnimGenControls::MakeEncodingControlSet(const FAnimGenControlSet& Element, const FName Tag)
 {
 	if (!Element.IsValid())
 	{
@@ -5867,19 +6063,27 @@ FAnimGenControlSet UAnimGenControls::MakeEncodingControlSet(FAnimGenControlObjec
 
 	const int32 FrameNum = Element.Data->FrameRangeSet.GetTotalFrameNum();
 
-	FAnimGenControlSet ControlSet = MakeEmptyControlSet();
-	ControlSet.Data->Controls.SetNumUninitialized(FrameNum);
-	ControlSet.Data->FrameRangeSet = Element.Data->FrameRangeSet;
+	FAnimGenControlSet ControlSet = UE::AnimGen::Control::Private::MakeControlSetFromFrameRangeSet(Element.Data->FrameRangeSet);
 
-	for (int32 FrameIdx = 0; FrameIdx < FrameNum; FrameIdx++)
+	UE::Learning::SlicedParallelFor(FrameNum, UE::AnimGen::Control::Private::ControlSetFrameSliceNum, [&](const int32 SliceStart, const int32 SliceLength)
 	{
-		ControlSet.Data->Controls[FrameIdx] = MakeEncodingControl(Object,Element.Data->Controls[FrameIdx], Tag);
-	}
+		for (int32 FrameIdx = SliceStart; FrameIdx < SliceStart + SliceLength; FrameIdx++)
+		{
+			// The control of the given control set lives in its own control object, so copy it into this control set's object for this frame
+
+			const FAnimGenControlObjectElement ElementControl = CopyControlObjectElement(
+				ControlSet.Data->ControlObjects[FrameIdx],
+				Element.Data->ControlObjects[FrameIdx],
+				Element.Data->ControlElements[FrameIdx]);
+
+			ControlSet.Data->ControlElements[FrameIdx] = MakeEncodingControl(ControlSet.Data->ControlObjects[FrameIdx], ElementControl, Tag);
+		}
+	});
 
 	return ControlSet;
 }
 
-FAnimGenControlSet UAnimGenControls::MakeNamedInclusiveDiscreteControlSetFromFrameRanges(FAnimGenControlObject& Object, const FAnimDatabaseFrameRanges& FrameRanges, const TMap<FName, FAnimDatabaseFrameRanges>& ElementMap, const FName Tag)
+FAnimGenControlSet UAnimGenControls::MakeNamedInclusiveDiscreteControlSetFromFrameRanges(const FAnimDatabaseFrameRanges& FrameRanges, const TMap<FName, FAnimDatabaseFrameRanges>& ElementMap, const FName Tag)
 {
 	TArray<FName, TInlineAllocator<16>> ElementNames;
 	TArray<FAnimDatabaseFrameRanges, TInlineAllocator<16>> ElementFrameRanges;
@@ -5888,10 +6092,10 @@ FAnimGenControlSet UAnimGenControls::MakeNamedInclusiveDiscreteControlSetFromFra
 		ElementNames.Add(Element.Key);
 		ElementFrameRanges.Add(Element.Value);
 	}
-	return MakeNamedInclusiveDiscreteControlSetFromFrameRangesArrayViews(Object, FrameRanges, ElementNames, ElementFrameRanges, Tag);
+	return MakeNamedInclusiveDiscreteControlSetFromFrameRangesArrayViews(FrameRanges, ElementNames, ElementFrameRanges, Tag);
 }
 
-FAnimGenControlSet UAnimGenControls::MakeNamedInclusiveDiscreteControlSetFromFrameRangesArrayViews(FAnimGenControlObject& Object, const FAnimDatabaseFrameRanges& FrameRanges, const TArrayView<const FName> ElementNames, const TArrayView<const FAnimDatabaseFrameRanges> ElementFrameRanges, const FName Tag)
+FAnimGenControlSet UAnimGenControls::MakeNamedInclusiveDiscreteControlSetFromFrameRangesArrayViews(const FAnimDatabaseFrameRanges& FrameRanges, const TArrayView<const FName> ElementNames, const TArrayView<const FAnimDatabaseFrameRanges> ElementFrameRanges, const FName Tag)
 {
 	if (!FrameRanges.IsValid())
 	{
@@ -5924,35 +6128,36 @@ FAnimGenControlSet UAnimGenControls::MakeNamedInclusiveDiscreteControlSetFromFra
 		}
 	}
 
-	FAnimGenControlSet ControlSet = MakeEmptyControlSet();
-	ControlSet.Data->Controls.SetNumUninitialized(FrameNum);
-	ControlSet.Data->FrameRangeSet = *FrameRanges.FrameRangeSet;
+	FAnimGenControlSet ControlSet = UE::AnimGen::Control::Private::MakeControlSetFromFrameRangeSet(*FrameRanges.FrameRangeSet);
 
 	TArray<FAnimDatabaseFrameAttribute> ElementAttributes;
 	ElementAttributes.SetNum(ElementNum);
 	UAnimDatabaseFrameAttributeLibrary::MakeBoolFrameAttributesFromActiveRangesArrayViews(ElementAttributes, ElementFrameRanges, FrameRanges);
 
-	TArray<FName, TInlineAllocator<32>> Names;
-	Names.Reserve(ElementNum);
-
-	for (int32 FrameIdx = 0; FrameIdx < FrameNum; FrameIdx++)
+	UE::Learning::SlicedParallelFor(FrameNum, UE::AnimGen::Control::Private::ControlSetFrameSliceNum, [&](const int32 SliceStart, const int32 SliceLength)
 	{
-		Names.Reset();
-		for (int32 ElementIdx = 0; ElementIdx < ElementNum; ElementIdx++)
-		{
-			if (ElementAttributes[ElementIdx].GetAsBool(FrameIdx))
-			{
-				Names.Add(ElementNames[ElementIdx]);
-			}
-		}
+		TArray<FName, TInlineAllocator<32>> Names;
+		Names.Reserve(ElementNum);
 
-		ControlSet.Data->Controls[FrameIdx] = MakeNamedInclusiveDiscreteControlFromArrayView(Object, Names, Tag);
-	}
+		for (int32 FrameIdx = SliceStart; FrameIdx < SliceStart + SliceLength; FrameIdx++)
+		{
+			Names.Reset();
+			for (int32 ElementIdx = 0; ElementIdx < ElementNum; ElementIdx++)
+			{
+				if (ElementAttributes[ElementIdx].GetAsBool(FrameIdx))
+				{
+					Names.Add(ElementNames[ElementIdx]);
+				}
+			}
+
+			ControlSet.Data->ControlElements[FrameIdx] = MakeNamedInclusiveDiscreteControlFromArrayView(ControlSet.Data->ControlObjects[FrameIdx], Names, Tag);
+		}
+	});
 
 	return ControlSet;
 }
 
-FAnimGenControlSet UAnimGenControls::MakeNamedInclusiveDiscreteControlSetFromAnimNotifyStates(FAnimGenControlObject& Object, const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const TMap<FName, TSubclassOf<UAnimNotifyState>>& AnimNotifyStateMap, const FName Tag)
+FAnimGenControlSet UAnimGenControls::MakeNamedInclusiveDiscreteControlSetFromAnimNotifyStates(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const TMap<FName, TSubclassOf<UAnimNotifyState>>& AnimNotifyStateMap, const FName Tag)
 {
 	TArray<FName, TInlineAllocator<16>> ElementNames;
 	TArray<TSubclassOf<UAnimNotifyState>, TInlineAllocator<16>> ElementAnimNotifyStates;
@@ -5961,10 +6166,10 @@ FAnimGenControlSet UAnimGenControls::MakeNamedInclusiveDiscreteControlSetFromAni
 		ElementNames.Add(Element.Key);
 		ElementAnimNotifyStates.Add(Element.Value);
 	}
-	return MakeNamedInclusiveDiscreteControlSetFromAnimNotifyStatesArrayViews(Object, Database, FrameRanges, ElementNames, ElementAnimNotifyStates, Tag);
+	return MakeNamedInclusiveDiscreteControlSetFromAnimNotifyStatesArrayViews(Database, FrameRanges, ElementNames, ElementAnimNotifyStates, Tag);
 }
 
-FAnimGenControlSet UAnimGenControls::MakeNamedInclusiveDiscreteControlSetFromAnimNotifyStatesArrayViews(FAnimGenControlObject& Object, const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const TArrayView<const FName> ElementNames, const TArrayView<const TSubclassOf<UAnimNotifyState>> ElementAnimNotifyStates, const FName Tag)
+FAnimGenControlSet UAnimGenControls::MakeNamedInclusiveDiscreteControlSetFromAnimNotifyStatesArrayViews(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const TArrayView<const FName> ElementNames, const TArrayView<const TSubclassOf<UAnimNotifyState>> ElementAnimNotifyStates, const FName Tag)
 {
 	const int32 ElementNum = ElementAnimNotifyStates.Num();
 	TArray<FAnimDatabaseFrameRanges, TInlineAllocator<16>> ElementFrameRanges;
@@ -5972,10 +6177,10 @@ FAnimGenControlSet UAnimGenControls::MakeNamedInclusiveDiscreteControlSetFromAni
 	{
 		ElementFrameRanges.Add(UAnimDatabaseFrameRangesLibrary::MakeFrameRangesFromAnimNotifyState(Database, FrameRanges, ElementAnimNotifyStates[ElementIdx]));
 	}
-	return MakeNamedInclusiveDiscreteControlSetFromFrameRangesArrayViews(Object, FrameRanges, ElementNames, ElementFrameRanges, Tag);
+	return MakeNamedInclusiveDiscreteControlSetFromFrameRangesArrayViews(FrameRanges, ElementNames, ElementFrameRanges, Tag);
 }
 
-FAnimGenControlSet UAnimGenControls::MakeNamedExclusiveDiscreteControlSetFromFrameRanges(FAnimGenControlObject& Object, const FAnimDatabaseFrameRanges& FrameRanges, const TMap<FName, FAnimDatabaseFrameRanges>& ElementMap, const FName DefaultElementName, const FName Tag)
+FAnimGenControlSet UAnimGenControls::MakeNamedExclusiveDiscreteControlSetFromFrameRanges(const FAnimDatabaseFrameRanges& FrameRanges, const TMap<FName, FAnimDatabaseFrameRanges>& ElementMap, const FName DefaultElementName, const FName Tag)
 {
 	TArray<FName, TInlineAllocator<16>> ElementNames;
 	TArray<FAnimDatabaseFrameRanges, TInlineAllocator<16>> ElementFrameRanges;
@@ -5984,10 +6189,10 @@ FAnimGenControlSet UAnimGenControls::MakeNamedExclusiveDiscreteControlSetFromFra
 		ElementNames.Add(Element.Key);
 		ElementFrameRanges.Add(Element.Value);
 	}
-	return MakeNamedExclusiveDiscreteControlSetFromFrameRangesArrayViews(Object, FrameRanges, ElementNames, ElementFrameRanges, DefaultElementName, Tag);
+	return MakeNamedExclusiveDiscreteControlSetFromFrameRangesArrayViews(FrameRanges, ElementNames, ElementFrameRanges, DefaultElementName, Tag);
 }
 
-FAnimGenControlSet UAnimGenControls::MakeNamedExclusiveDiscreteControlSetFromFrameRangesArrayViews(FAnimGenControlObject& Object, const FAnimDatabaseFrameRanges& FrameRanges, const TArrayView<const FName> ElementNames, const TArrayView<const FAnimDatabaseFrameRanges> ElementFrameRanges, const FName DefaultElementName, const FName Tag)
+FAnimGenControlSet UAnimGenControls::MakeNamedExclusiveDiscreteControlSetFromFrameRangesArrayViews(const FAnimDatabaseFrameRanges& FrameRanges, const TArrayView<const FName> ElementNames, const TArrayView<const FAnimDatabaseFrameRanges> ElementFrameRanges, const FName DefaultElementName, const FName Tag)
 {
 	if (!FrameRanges.IsValid())
 	{
@@ -6020,35 +6225,36 @@ FAnimGenControlSet UAnimGenControls::MakeNamedExclusiveDiscreteControlSetFromFra
 		}
 	}
 
-	FAnimGenControlSet ControlSet = MakeEmptyControlSet();
-	ControlSet.Data->Controls.SetNumUninitialized(FrameNum);
-	ControlSet.Data->FrameRangeSet = *FrameRanges.FrameRangeSet;
+	FAnimGenControlSet ControlSet = UE::AnimGen::Control::Private::MakeControlSetFromFrameRangeSet(*FrameRanges.FrameRangeSet);
 
 	TArray<FAnimDatabaseFrameAttribute> ElementAttributes;
 	ElementAttributes.SetNum(ElementNum);
 	UAnimDatabaseFrameAttributeLibrary::MakeBoolFrameAttributesFromActiveRangesArrayViews(ElementAttributes, ElementFrameRanges, FrameRanges);
 
-	for (int32 FrameIdx = 0; FrameIdx < FrameNum; FrameIdx++)
+	UE::Learning::SlicedParallelFor(FrameNum, UE::AnimGen::Control::Private::ControlSetFrameSliceNum, [&](const int32 SliceStart, const int32 SliceLength)
 	{
-		bool bElementFound = false;
-		FName ElementName = NAME_None;
-		for (int32 ElementIdx = 0; ElementIdx < ElementNum; ElementIdx++)
+		for (int32 FrameIdx = SliceStart; FrameIdx < SliceStart + SliceLength; FrameIdx++)
 		{
-			if (ElementAttributes[ElementIdx].GetAsBool(FrameIdx))
+			bool bElementFound = false;
+			FName ElementName = NAME_None;
+			for (int32 ElementIdx = 0; ElementIdx < ElementNum; ElementIdx++)
 			{
-				bElementFound = true;
-				ElementName = ElementNames[ElementIdx];
-				break;
+				if (ElementAttributes[ElementIdx].GetAsBool(FrameIdx))
+				{
+					bElementFound = true;
+					ElementName = ElementNames[ElementIdx];
+					break;
+				}
 			}
-		}
 
-		ControlSet.Data->Controls[FrameIdx] = MakeNamedExclusiveDiscreteControl(Object, bElementFound ? ElementName : DefaultElementName, Tag);
-	}
+			ControlSet.Data->ControlElements[FrameIdx] = MakeNamedExclusiveDiscreteControl(ControlSet.Data->ControlObjects[FrameIdx], bElementFound ? ElementName : DefaultElementName, Tag);
+		}
+	});
 
 	return ControlSet;
 }
 
-FAnimGenControlSet UAnimGenControls::MakeNamedExclusiveDiscreteControlSetFromAnimNotifyStates(FAnimGenControlObject& Object, const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const TMap<FName, TSubclassOf<UAnimNotifyState>>& AnimNotifyStateMap, const FName DefaultElementName, const FName Tag)
+FAnimGenControlSet UAnimGenControls::MakeNamedExclusiveDiscreteControlSetFromAnimNotifyStates(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const TMap<FName, TSubclassOf<UAnimNotifyState>>& AnimNotifyStateMap, const FName DefaultElementName, const FName Tag)
 {
 	TArray<FName, TInlineAllocator<16>> ElementNames;
 	TArray<TSubclassOf<UAnimNotifyState>, TInlineAllocator<16>> ElementAnimNotifyStates;
@@ -6057,10 +6263,10 @@ FAnimGenControlSet UAnimGenControls::MakeNamedExclusiveDiscreteControlSetFromAni
 		ElementNames.Add(Element.Key);
 		ElementAnimNotifyStates.Add(Element.Value);
 	}
-	return MakeNamedExclusiveDiscreteControlSetFromAnimNotifyStatesArrayViews(Object, Database, FrameRanges, ElementNames, ElementAnimNotifyStates, DefaultElementName, Tag);
+	return MakeNamedExclusiveDiscreteControlSetFromAnimNotifyStatesArrayViews(Database, FrameRanges, ElementNames, ElementAnimNotifyStates, DefaultElementName, Tag);
 }
 
-FAnimGenControlSet UAnimGenControls::MakeNamedExclusiveDiscreteControlSetFromAnimNotifyStatesArrayViews(FAnimGenControlObject& Object, const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const TArrayView<const FName> ElementNames, const TArrayView<const TSubclassOf<UAnimNotifyState>> ElementAnimNotifyStates, const FName DefaultElementName, const FName Tag)
+FAnimGenControlSet UAnimGenControls::MakeNamedExclusiveDiscreteControlSetFromAnimNotifyStatesArrayViews(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const TArrayView<const FName> ElementNames, const TArrayView<const TSubclassOf<UAnimNotifyState>> ElementAnimNotifyStates, const FName DefaultElementName, const FName Tag)
 {
 	const int32 ElementNum = ElementAnimNotifyStates.Num();
 	TArray<FAnimDatabaseFrameRanges, TInlineAllocator<16>> ElementFrameRanges;
@@ -6068,10 +6274,10 @@ FAnimGenControlSet UAnimGenControls::MakeNamedExclusiveDiscreteControlSetFromAni
 	{
 		ElementFrameRanges.Add(UAnimDatabaseFrameRangesLibrary::MakeFrameRangesFromAnimNotifyState(Database, FrameRanges, ElementAnimNotifyStates[ElementIdx]));
 	}
-	return MakeNamedExclusiveDiscreteControlSetFromFrameRangesArrayViews(Object, FrameRanges, ElementNames, ElementFrameRanges, DefaultElementName, Tag);
+	return MakeNamedExclusiveDiscreteControlSetFromFrameRangesArrayViews(FrameRanges, ElementNames, ElementFrameRanges, DefaultElementName, Tag);
 }
 
-FAnimGenControlSet UAnimGenControls::MakeNamedSparseControlSetFromFrameRanges(FAnimGenControlObject& Object, const FAnimDatabaseFrameRanges& FrameRanges, const TMap<FName, FAnimDatabaseFrameAttribute>& ElementMap, const FName Tag)
+FAnimGenControlSet UAnimGenControls::MakeNamedSparseControlSetFromFrameRanges(const FAnimDatabaseFrameRanges& FrameRanges, const TMap<FName, FAnimDatabaseFrameAttribute>& ElementMap, const FName Tag)
 {
 	TArray<FName, TInlineAllocator<16>> ElementNames;
 	TArray<FAnimDatabaseFrameAttribute, TInlineAllocator<16>> ElementAttributes;
@@ -6081,18 +6287,16 @@ FAnimGenControlSet UAnimGenControls::MakeNamedSparseControlSetFromFrameRanges(FA
 		ElementAttributes.Add(Element.Value);
 	}
 
-	return MakeNamedSparseControlSetFromFrameRangesArrayViews(Object, FrameRanges, ElementNames, ElementAttributes, Tag);
+	return MakeNamedSparseControlSetFromFrameRangesArrayViews(FrameRanges, ElementNames, ElementAttributes, Tag);
 }
 
-FAnimGenControlSet UAnimGenControls::MakeNamedSparseControlSetFromFrameRangesArrayViews(FAnimGenControlObject& Object, const FAnimDatabaseFrameRanges& FrameRanges, const TArrayView<const FName> ElementNames, const TArrayView<const FAnimDatabaseFrameAttribute> ElementFrameValues, const FName Tag)
+FAnimGenControlSet UAnimGenControls::MakeNamedSparseControlSetFromFrameRangesArrayViews(const FAnimDatabaseFrameRanges& FrameRanges, const TArrayView<const FName> ElementNames, const TArrayView<const FAnimDatabaseFrameAttribute> ElementFrameValues, const FName Tag)
 {
 	if (!FrameRanges.IsValid())
 	{
 		UE_LOGFMT(LogAnimGen, Error, "MakeNamedSparseControlSetFromFrameRangesArrayViews: Invalid Frame Ranges.");
 		return FAnimGenControlSet();
 	}
-
-	const int32 FrameNum = FrameRanges.FrameRangeSet->GetTotalFrameNum();
 
 	if (ElementNames.Num() != ElementFrameValues.Num())
 	{
@@ -6124,14 +6328,10 @@ FAnimGenControlSet UAnimGenControls::MakeNamedSparseControlSetFromFrameRangesArr
 		}
 	}
 
-	FAnimGenControlSet ControlSet = MakeEmptyControlSet();
-	ControlSet.Data->Controls.SetNumUninitialized(FrameNum);
-	ControlSet.Data->FrameRangeSet = *FrameRanges.FrameRangeSet;
+	FAnimGenControlSet ControlSet = UE::AnimGen::Control::Private::MakeControlSetFromFrameRangeSet(*FrameRanges.FrameRangeSet);
 
-	TArray<FName, TInlineAllocator<32>> Names;
-	TArray<float, TInlineAllocator<32>> Values;
-	Names.Reserve(ElementNum);
-	Values.Reserve(ElementNum);
+	// Here the controls of each frame are found by looking up that frame in the frame ranges of every element, which means we need the sequence and
+	// frame each control belongs to rather than just the flat frame index. We therefore loop over the ranges and go over the frames of each in parallel.
 
 	const int32 EntryNum = FrameRanges.FrameRangeSet->GetEntryNum();
 
@@ -6147,116 +6347,124 @@ FAnimGenControlSet UAnimGenControls::MakeNamedSparseControlSetFromFrameRangesArr
 			const int32 RangeFrameNum = FrameRanges.FrameRangeSet->GetEntryRangeLength(EntryIdx, RangeIdx);
 			const int32 RangeOffset = FrameRanges.FrameRangeSet->GetEntryRangeOffset(EntryIdx, RangeIdx);
 
-			for (int32 RangeFrameIdx = 0; RangeFrameIdx < RangeFrameNum; RangeFrameIdx++)
+			UE::Learning::SlicedParallelFor(RangeFrameNum, UE::AnimGen::Control::Private::ControlSetFrameSliceNum, [&](const int32 SliceStart, const int32 SliceLength)
 			{
-				Names.Reset();
-				Values.Reset();
-				for (int32 ElementIdx = 0; ElementIdx < ElementNum; ElementIdx++)
+				TArray<FName, TInlineAllocator<32>> Names;
+				TArray<float, TInlineAllocator<32>> Values;
+				Names.Reserve(ElementNum);
+				Values.Reserve(ElementNum);
+
+				for (int32 RangeFrameIdx = SliceStart; RangeFrameIdx < SliceStart + SliceLength; RangeFrameIdx++)
 				{
-					int32 ElementEntryIdx = INDEX_NONE, ElementRangeIdx = INDEX_NONE, ElementRangeFrame = INDEX_NONE;
-					if (ElementFrameValues[ElementIdx].FrameAttribute->FrameRangeSet.Find(ElementEntryIdx, ElementRangeIdx, ElementRangeFrame, SequenceIdx, RangeStart + RangeFrameIdx))
+					Names.Reset();
+					Values.Reset();
+					for (int32 ElementIdx = 0; ElementIdx < ElementNum; ElementIdx++)
 					{
-						const int32 ElementFrame = ElementFrameValues[ElementIdx].FrameAttribute->FrameRangeSet.GetEntryRangeOffset(ElementEntryIdx, ElementRangeIdx) + ElementRangeFrame;
+						int32 ElementEntryIdx = INDEX_NONE, ElementRangeIdx = INDEX_NONE, ElementRangeFrame = INDEX_NONE;
+						if (ElementFrameValues[ElementIdx].FrameAttribute->FrameRangeSet.Find(ElementEntryIdx, ElementRangeIdx, ElementRangeFrame, SequenceIdx, RangeStart + RangeFrameIdx))
+						{
+							const int32 ElementFrame = ElementFrameValues[ElementIdx].FrameAttribute->FrameRangeSet.GetEntryRangeOffset(ElementEntryIdx, ElementRangeIdx) + ElementRangeFrame;
 
-						Names.Add(ElementNames[ElementIdx]);
-						Values.Add(ElementFrameValues[ElementIdx].GetAsFloat(ElementFrame));
+							Names.Add(ElementNames[ElementIdx]);
+							Values.Add(ElementFrameValues[ElementIdx].GetAsFloat(ElementFrame));
+						}
 					}
-				}
 
-				ControlSet.Data->Controls[RangeOffset + RangeFrameIdx] = MakeNamedSparseControlFromArrayView(Object, Names, Values, Tag);
-			}
+					ControlSet.Data->ControlElements[RangeOffset + RangeFrameIdx] = MakeNamedSparseControlFromArrayView(ControlSet.Data->ControlObjects[RangeOffset + RangeFrameIdx], Names, Values, Tag);
+				}
+			});
 		}
 	}
 
 	return ControlSet;
 }
 
-FAnimGenControlSet UAnimGenControls::MakeRootLinearVelocityControlSetFromDatabase(UPARAM(ref) FAnimGenControlObject& Object, const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const FName Tag)
+FAnimGenControlSet UAnimGenControls::MakeRootLinearVelocityControlSetFromDatabase(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const FName Tag)
 {
-	return MakeLinearVelocityControlSet(Object,
+	return MakeLinearVelocityControlSet(
 		UAnimDatabaseFrameAttributeLibrary::MakeRootLinearVelocityFrameAttribute(Database, FrameRanges),
 		UAnimDatabaseFrameAttributeLibrary::MakeRootTransformFrameAttribute(Database, FrameRanges),
 		Tag);
 }
 
-FAnimGenControlSet UAnimGenControls::MakeRootAngularVelocityControlSetFromDatabase(UPARAM(ref) FAnimGenControlObject& Object, const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const FName Tag)
+FAnimGenControlSet UAnimGenControls::MakeRootAngularVelocityControlSetFromDatabase(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const FName Tag)
 {
-	return MakeAngularVelocityControlSet(Object,
+	return MakeAngularVelocityControlSet(
 		UAnimDatabaseFrameAttributeLibrary::MakeRootAngularVelocityFrameAttribute(Database, FrameRanges),
 		UAnimDatabaseFrameAttributeLibrary::MakeRootTransformFrameAttribute(Database, FrameRanges),
 		Tag);
 }
 
-FAnimGenControlSet UAnimGenControls::MakeFutureRootLinearVelocityControlSetFromDatabase(FAnimGenControlObject& Object, const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const float FutureTime, const FName Tag)
+FAnimGenControlSet UAnimGenControls::MakeFutureRootLinearVelocityControlSetFromDatabase(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const float FutureTime, const FName Tag)
 {
-	return MakeLinearVelocityControlSet(Object,
+	return MakeLinearVelocityControlSet(
 		UAnimDatabaseFrameAttributeLibrary::MakeRootLinearVelocityFrameAttribute(Database, FrameRanges, FutureTime),
 		UAnimDatabaseFrameAttributeLibrary::MakeRootTransformFrameAttribute(Database, FrameRanges),
 		Tag);
 }
 
-FAnimGenControlSet UAnimGenControls::MakeFutureRootDirectionControlSetFromDatabase(FAnimGenControlObject& Object, const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const float FutureTime, const FVector ForwardVector, const FName Tag)
+FAnimGenControlSet UAnimGenControls::MakeFutureRootDirectionControlSetFromDatabase(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const float FutureTime, const FVector ForwardVector, const FName Tag)
 {
-	return MakeDirectionControlSet(Object,
+	return MakeDirectionControlSet(
 		UAnimDatabaseFrameAttributeLibrary::MakeRootDirectionFrameAttribute(Database, FrameRanges, FutureTime, ForwardVector),
 		UAnimDatabaseFrameAttributeLibrary::MakeRootTransformFrameAttribute(Database, FrameRanges),
 		Tag);
 }
 
-FAnimGenControlSet UAnimGenControls::MakeRootLocationAtRangeEndControlSetFromDatabase(FAnimGenControlObject& Object, const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const FName Tag)
+FAnimGenControlSet UAnimGenControls::MakeRootLocationAtRangeEndControlSetFromDatabase(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const FName Tag)
 {
-	return MakeLocationControlSet(Object,
+	return MakeLocationControlSet(
 		UAnimDatabaseFrameAttributeLibrary::MakeRootLocationAtRangeEndFrameAttribute(Database, FrameRanges),
 		UAnimDatabaseFrameAttributeLibrary::MakeRootTransformFrameAttribute(Database, FrameRanges),
 		Tag);
 }
 
-FAnimGenControlSet UAnimGenControls::MakeRootDirectionAtRangeEndControlSetFromDatabase(FAnimGenControlObject& Object, const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const FVector ForwardVector, const FName Tag)
+FAnimGenControlSet UAnimGenControls::MakeRootDirectionAtRangeEndControlSetFromDatabase(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const FVector ForwardVector, const FName Tag)
 {
-	return MakeDirectionControlSet(Object,
+	return MakeDirectionControlSet(
 		UAnimDatabaseFrameAttributeLibrary::MakeRootDirectionAtRangeEndFrameAttribute(Database, FrameRanges, ForwardVector),
 		UAnimDatabaseFrameAttributeLibrary::MakeRootTransformFrameAttribute(Database, FrameRanges),
 		Tag);
 }
 
-FAnimGenControlSet UAnimGenControls::MakeTrajectoryControlSetFromDatabase(FAnimGenControlObject& Object, const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const int32 SampleNum, const float FutureTime, const float PastTime, const FVector ForwardVector, const FName Tag)
+FAnimGenControlSet UAnimGenControls::MakeTrajectoryControlSetFromDatabase(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const int32 SampleNum, const float FutureTime, const float PastTime, const FVector ForwardVector, const FName Tag)
 {
 	TArray<FAnimDatabaseFrameAttribute> TrajectoryLocations;
 	TArray<FAnimDatabaseFrameAttribute> TrajectoryDirections;
 	UAnimDatabaseFrameAttributeLibrary::MakeTrajectoryFrameAttribute(TrajectoryLocations, TrajectoryDirections, Database, FrameRanges, SampleNum, FutureTime, PastTime, ForwardVector);
 
-	return MakeTrajectoryControlSet(Object, 
+	return MakeTrajectoryControlSet(
 		TrajectoryLocations, 
 		TrajectoryDirections, 
 		UAnimDatabaseFrameAttributeLibrary::MakeRootTransformFrameAttribute(Database, FrameRanges),
 		Tag);
 }
 
-FAnimGenControlSet UAnimGenControls::MakeLookAtTrajectoryControlSetFromDatabase(FAnimGenControlObject& Object, const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const int32 LookAtBoneIndex, const int32 SampleNum, const float FutureTime, const float PastTime, const FVector LocalDirection, const float DirectionSmoothingAmount, const FName Tag)
+FAnimGenControlSet UAnimGenControls::MakeLookAtTrajectoryControlSetFromDatabase(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const int32 LookAtBoneIndex, const int32 SampleNum, const float FutureTime, const float PastTime, const FVector LocalDirection, const float DirectionSmoothingAmount, const FName Tag)
 {
 	TArray<FAnimDatabaseFrameAttribute> TrajectoryLocations;
 	TArray<FAnimDatabaseFrameAttribute> TrajectoryDirections;
 	UAnimDatabaseFrameAttributeLibrary::MakeLookAtTrajectoryFrameAttribute(TrajectoryLocations, TrajectoryDirections, Database, FrameRanges, LookAtBoneIndex, SampleNum, FutureTime, PastTime, LocalDirection, DirectionSmoothingAmount);
 
-	return MakeTrajectoryControlSet(Object,
+	return MakeTrajectoryControlSet(
 		TrajectoryLocations,
 		TrajectoryDirections,
 		UAnimDatabaseFrameAttributeLibrary::MakeRootTransformFrameAttribute(Database, FrameRanges),
 		Tag);
 }
 
-FAnimGenControlSet UAnimGenControls::MakeLocationTrajectoryControlSetFromDatabase(FAnimGenControlObject& Object, const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const int32 SampleNum, const float FutureTime, const float PastTime, const FName Tag)
+FAnimGenControlSet UAnimGenControls::MakeLocationTrajectoryControlSetFromDatabase(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const int32 SampleNum, const float FutureTime, const float PastTime, const FName Tag)
 {
 	TArray<FAnimDatabaseFrameAttribute> TrajectoryLocations;
 	UAnimDatabaseFrameAttributeLibrary::MakeLocationTrajectoryFrameAttribute(TrajectoryLocations, Database, FrameRanges, SampleNum, FutureTime, PastTime);
 
-	return MakeLocationTrajectoryControlSet(Object,
+	return MakeLocationTrajectoryControlSet(
 		TrajectoryLocations,
 		UAnimDatabaseFrameAttributeLibrary::MakeRootTransformFrameAttribute(Database, FrameRanges),
 		Tag);
 }
 
-FAnimGenControlSet UAnimGenControls::MakeBoolControlSetFromConstant(FAnimGenControlObject& Object, const FAnimDatabaseFrameRanges& FrameRanges, const bool bValue, const FName Tag)
+FAnimGenControlSet UAnimGenControls::MakeBoolControlSetFromConstant(const FAnimDatabaseFrameRanges& FrameRanges, const bool bValue, const FName Tag)
 {
 	if (!FrameRanges.IsValid())
 	{
@@ -6266,96 +6474,97 @@ FAnimGenControlSet UAnimGenControls::MakeBoolControlSetFromConstant(FAnimGenCont
 
 	const int32 FrameNum = FrameRanges.FrameRangeSet->GetTotalFrameNum();
 
-	FAnimGenControlSet ControlSet = MakeEmptyControlSet();
-	ControlSet.Data->Controls.SetNumUninitialized(FrameNum);
-	ControlSet.Data->FrameRangeSet = *FrameRanges.FrameRangeSet;
+	FAnimGenControlSet ControlSet = UE::AnimGen::Control::Private::MakeControlSetFromFrameRangeSet(*FrameRanges.FrameRangeSet);
 
-	for (int32 FrameIdx = 0; FrameIdx < FrameNum; FrameIdx++)
+	UE::Learning::SlicedParallelFor(FrameNum, UE::AnimGen::Control::Private::ControlSetFrameSliceNum, [&](const int32 SliceStart, const int32 SliceLength)
 	{
-		ControlSet.Data->Controls[FrameIdx] = MakeBoolControl(Object, bValue, Tag);
-	}
+		for (int32 FrameIdx = SliceStart; FrameIdx < SliceStart + SliceLength; FrameIdx++)
+		{
+			ControlSet.Data->ControlElements[FrameIdx] = MakeBoolControl(ControlSet.Data->ControlObjects[FrameIdx], bValue, Tag);
+		}
+	});
 
 	return ControlSet;
 }
 
-FAnimGenControlSet UAnimGenControls::MakeBoolControlSetFromMirrored(FAnimGenControlObject& Object, const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const FName Tag)
+FAnimGenControlSet UAnimGenControls::MakeBoolControlSetFromMirrored(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const FName Tag)
 {
-	return MakeBoolControlSet(Object, UAnimDatabaseFrameAttributeLibrary::MakeBoolFrameAttributeFromMirrored(Database, FrameRanges), Tag);
+	return MakeBoolControlSet(UAnimDatabaseFrameAttributeLibrary::MakeBoolFrameAttributeFromMirrored(Database, FrameRanges), Tag);
 }
 
-FAnimGenControlSet UAnimGenControls::MakeBoolControlSetFromNotMirrored(FAnimGenControlObject& Object, const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const FName Tag)
+FAnimGenControlSet UAnimGenControls::MakeBoolControlSetFromNotMirrored(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const FName Tag)
 {
-	return MakeBoolControlSet(Object, UAnimDatabaseFrameAttributeLibrary::MakeBoolFrameAttributeFromNotMirrored(Database, FrameRanges), Tag);
+	return MakeBoolControlSet(UAnimDatabaseFrameAttributeLibrary::MakeBoolFrameAttributeFromNotMirrored(Database, FrameRanges), Tag);
 }
 
-FAnimGenControlSet UAnimGenControls::MakeBoolControlSetFromActiveRanges(FAnimGenControlObject& Object, const FAnimDatabaseFrameRanges& Active, const FAnimDatabaseFrameRanges& FrameRanges, const FName Tag)
+FAnimGenControlSet UAnimGenControls::MakeBoolControlSetFromActiveRanges(const FAnimDatabaseFrameRanges& Active, const FAnimDatabaseFrameRanges& FrameRanges, const FName Tag)
 {
-	return MakeBoolControlSet(Object, UAnimDatabaseFrameAttributeLibrary::MakeBoolFrameAttributeFromActiveRanges(Active, FrameRanges), Tag);
+	return MakeBoolControlSet(UAnimDatabaseFrameAttributeLibrary::MakeBoolFrameAttributeFromActiveRanges(Active, FrameRanges), Tag);
 }
 
-FAnimGenControlSet UAnimGenControls::MakeBoolControlSetFromAnimNotifyState(FAnimGenControlObject& Object, const UAnimDatabase* Database, const TSubclassOf<UAnimNotifyState> AnimNotifyState, const FAnimDatabaseFrameRanges& FrameRanges, const FName Tag)
+FAnimGenControlSet UAnimGenControls::MakeBoolControlSetFromAnimNotifyState(const UAnimDatabase* Database, const TSubclassOf<UAnimNotifyState> AnimNotifyState, const FAnimDatabaseFrameRanges& FrameRanges, const FName Tag)
 {
-	return MakeBoolControlSetFromActiveRanges(Object, UAnimDatabaseFrameRangesLibrary::MakeFrameRangesFromAnimNotifyState(Database, FrameRanges, AnimNotifyState), FrameRanges, Tag);
+	return MakeBoolControlSetFromActiveRanges(UAnimDatabaseFrameRangesLibrary::MakeFrameRangesFromAnimNotifyState(Database, FrameRanges, AnimNotifyState), FrameRanges, Tag);
 }
 
-FAnimGenControlSet UAnimGenControls::MakeBoneGlobalLocationControlSet(FAnimGenControlObject& Object, const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const int32 BoneIndex, const FName Tag)
+FAnimGenControlSet UAnimGenControls::MakeBoneGlobalLocationControlSet(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const int32 BoneIndex, const FName Tag)
 {
-	return MakeLocationControlSet(Object,
+	return MakeLocationControlSet(
 		UAnimDatabaseFrameAttributeLibrary::MakeBoneGlobalLocationFrameAttribute(Database, FrameRanges, BoneIndex),
 		UAnimDatabaseFrameAttributeLibrary::MakeRootTransformFrameAttribute(Database, FrameRanges),
 		Tag);
 }
 
-FAnimGenControlSet UAnimGenControls::MakeBoneGlobalLocationControlSetFromName(FAnimGenControlObject& Object, const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const FName BoneName, const FName Tag)
+FAnimGenControlSet UAnimGenControls::MakeBoneGlobalLocationControlSetFromName(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const FName BoneName, const FName Tag)
 {
-	return MakeBoneGlobalLocationControlSet(Object, Database, FrameRanges, Database->FindBoneIndex(BoneName), Tag);
+	return MakeBoneGlobalLocationControlSet(Database, FrameRanges, Database->FindBoneIndex(BoneName), Tag);
 }
 
-FAnimGenControlSet UAnimGenControls::MakeBoneGlobalLocationAtNearestFramesControlSetFromDatabase(FAnimGenControlObject& Object, const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const int32 BoneIndex, const FAnimDatabaseFrames& Frames, const FName Tag)
+FAnimGenControlSet UAnimGenControls::MakeBoneGlobalLocationAtNearestFramesControlSetFromDatabase(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const int32 BoneIndex, const FAnimDatabaseFrames& Frames, const FName Tag)
 {
-	return MakeLocationControlSet(Object,
+	return MakeLocationControlSet(
 		UAnimDatabaseFrameAttributeLibrary::MakeBoneGlobalLocationAtNearestFramesFrameAttribute(Database, FrameRanges, BoneIndex, Frames),
 		UAnimDatabaseFrameAttributeLibrary::MakeRootTransformFrameAttribute(Database, FrameRanges),
 		Tag);
 }
 
-FAnimGenControlSet UAnimGenControls::MakeBoneGlobalLocationAtNearestFramesControlSetFromDatabaseBoneName(FAnimGenControlObject& Object, const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const FName BoneName, const FAnimDatabaseFrames& Frames, const FName Tag)
+FAnimGenControlSet UAnimGenControls::MakeBoneGlobalLocationAtNearestFramesControlSetFromDatabaseBoneName(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const FName BoneName, const FAnimDatabaseFrames& Frames, const FName Tag)
 {
-	return MakeBoneGlobalLocationAtNearestFramesControlSetFromDatabase(Object, Database, FrameRanges, Database->FindBoneIndex(BoneName), Frames, Tag);
+	return MakeBoneGlobalLocationAtNearestFramesControlSetFromDatabase(Database, FrameRanges, Database->FindBoneIndex(BoneName), Frames, Tag);
 }
 
-FAnimGenControlSet UAnimGenControls::MakeBoneGlobalDirectionAtNearestFramesControlSetFromDatabase(FAnimGenControlObject& Object, const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const int32 BoneIndex, const FAnimDatabaseFrames& Frames, const FVector LocalDirection, const FName Tag)
+FAnimGenControlSet UAnimGenControls::MakeBoneGlobalDirectionAtNearestFramesControlSetFromDatabase(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const int32 BoneIndex, const FAnimDatabaseFrames& Frames, const FVector LocalDirection, const FName Tag)
 {
-	return MakeDirectionControlSet(Object,
+	return MakeDirectionControlSet(
 		UAnimDatabaseFrameAttributeLibrary::MakeBoneGlobalDirectionAtNearestFramesFrameAttribute(Database, FrameRanges, BoneIndex, Frames, LocalDirection),
 		UAnimDatabaseFrameAttributeLibrary::MakeRootTransformFrameAttribute(Database, FrameRanges),
 		Tag);
 }
 
-FAnimGenControlSet UAnimGenControls::MakeBoneGlobalDirectionAtNearestFramesControlSetFromDatabaseBoneName(FAnimGenControlObject& Object, const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const FName BoneName, const FAnimDatabaseFrames& Frames, const FVector LocalDirection, const FName Tag)
+FAnimGenControlSet UAnimGenControls::MakeBoneGlobalDirectionAtNearestFramesControlSetFromDatabaseBoneName(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const FName BoneName, const FAnimDatabaseFrames& Frames, const FVector LocalDirection, const FName Tag)
 {
-	return MakeBoneGlobalDirectionAtNearestFramesControlSetFromDatabase(Object, Database, FrameRanges, Database->FindBoneIndex(BoneName), Frames, LocalDirection, Tag);
+	return MakeBoneGlobalDirectionAtNearestFramesControlSetFromDatabase(Database, FrameRanges, Database->FindBoneIndex(BoneName), Frames, LocalDirection, Tag);
 }
 
-FAnimGenControlSet UAnimGenControls::MakeBoneGlobalDirectionControlSet(FAnimGenControlObject& Object, const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const int32 BoneIndex, const FVector ForwardVector, const FName Tag)
+FAnimGenControlSet UAnimGenControls::MakeBoneGlobalDirectionControlSet(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const int32 BoneIndex, const FVector ForwardVector, const FName Tag)
 {
-	return MakeDirectionControlSet(Object,
+	return MakeDirectionControlSet(
 		UAnimDatabaseFrameAttributeLibrary::MakeBoneGlobalDirectionFrameAttribute(Database, FrameRanges, BoneIndex, ForwardVector, 0.0f),
 		UAnimDatabaseFrameAttributeLibrary::MakeRootTransformFrameAttribute(Database, FrameRanges),
 		Tag);
 }
 
-FAnimGenControlSet UAnimGenControls::MakeBoneGlobalDirectionControlSetFromName(FAnimGenControlObject& Object, const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const FName BoneName, const FVector ForwardVector, const FName Tag)
+FAnimGenControlSet UAnimGenControls::MakeBoneGlobalDirectionControlSetFromName(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const FName BoneName, const FVector ForwardVector, const FName Tag)
 {
-	return MakeBoneGlobalDirectionControlSet(Object, Database, FrameRanges, Database->FindBoneIndex(BoneName), ForwardVector, Tag);
+	return MakeBoneGlobalDirectionControlSet(Database, FrameRanges, Database->FindBoneIndex(BoneName), ForwardVector, Tag);
 }
 
-FAnimGenControlSet UAnimGenControls::MakePoseControlSetFromDatabase(FAnimGenControlObject& Object, const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const TArray<int32>& BoneIndices, const FName Tag)
+FAnimGenControlSet UAnimGenControls::MakePoseControlSetFromDatabase(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const TArray<int32>& BoneIndices, const FName Tag)
 {
-	return MakePoseControlSetFromDatabaseArrayView(Object, Database, FrameRanges, BoneIndices, Tag);
+	return MakePoseControlSetFromDatabaseArrayView(Database, FrameRanges, BoneIndices, Tag);
 }
 
-FAnimGenControlSet UAnimGenControls::MakePoseControlSetFromDatabaseArrayView(FAnimGenControlObject& Object, const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const TArrayView<const int32> BoneIndices, const FName Tag)
+FAnimGenControlSet UAnimGenControls::MakePoseControlSetFromDatabaseArrayView(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const TArrayView<const int32> BoneIndices, const FName Tag)
 {
 	TArray<FAnimDatabaseFrameAttribute, TInlineAllocator<8>> BoneLocationAttributes;
 	TArray<FAnimDatabaseFrameAttribute, TInlineAllocator<8>> BoneVelocityAttributes;
@@ -6369,16 +6578,15 @@ FAnimGenControlSet UAnimGenControls::MakePoseControlSetFromDatabaseArrayView(FAn
 		BoneIndices, {}, {},
 		BoneIndices, {}, {});
 
-	return MakePoseControlSetFromArrayViews(Object,
+	return MakePoseControlSetFromArrayViews(
 		BoneLocationAttributes,
 		BoneVelocityAttributes,
 		UAnimDatabaseFrameAttributeLibrary::MakeRootTransformFrameAttribute(Database, FrameRanges), Tag);
 }
 
-FAnimGenControlSet UAnimGenControls::MakeTimeUntilNearestAnimNotifyControlSet(FAnimGenControlObject& Object, const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, TSubclassOf<UAnimNotify> AnimNotifyClass, const FName Tag)
+FAnimGenControlSet UAnimGenControls::MakeTimeUntilNearestAnimNotifyControlSet(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, TSubclassOf<UAnimNotify> AnimNotifyClass, const FName Tag)
 {
 	return MakeTimeControlSet(
-		Object,
 		UAnimDatabaseFrameAttributeLibrary::MakeFloatFrameAttributeFromNearestFrameSequenceTimes(
 			FrameRanges, UAnimDatabaseFramesLibrary::MakeFramesFromAnimNotify(Database, FrameRanges, AnimNotifyClass), Database->GetFrameRate()),
 		UAnimDatabaseFrameAttributeLibrary::MakeFloatFrameAttributeFromSequenceTimes(FrameRanges, Database->GetFrameRate()),

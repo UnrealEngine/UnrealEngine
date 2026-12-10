@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "OutputHandler.h"
 #include "Utilities/Utilities.h"
@@ -139,6 +140,7 @@ namespace Electra
 
 
 	FOutputHandlerAudio::FOutputHandlerAudio()
+		: IOutputHandlerBase(EType::Audio)
 	{
 		AudioVars = MakePimpl<FAudioVars>();
 	}
@@ -186,6 +188,11 @@ namespace Electra
 		bSendOutput = false;
 	}
 
+	void FOutputHandlerAudio::SetProtectionLevel(EProtectionLevel InProtectionLevel)
+	{
+		ProtectionLevel = InProtectionLevel;
+	}
+
 	void FOutputHandlerAudio::Flush()
 	{
 		// Anything not sent yet we unbind our release notification callback and just drop here.
@@ -210,6 +217,9 @@ namespace Electra
 			while(MediaSamples->FetchAudio(AllTime, FlushSample))
 			{ }
 		}
+		
+		// Reset the loop tracker.
+		LoopTracker.Reset();
 
 		// Anything that has not been returned by now we drop from the sample info stats.
 		EnqueuedSampleInfosLock.Lock();
@@ -242,6 +252,7 @@ namespace Electra
 		{
 			return false;
 		}
+		LoopTracker.UpdateCommittedLoopSample(MediaSamples, HandlerType);
 		bool bCanRcv = true;
 		PendingOutputSamplesLock.Lock();
 		int32 NumPendingOutputSamples = PendingOutputSamples.Num();
@@ -334,13 +345,26 @@ namespace Electra
 				FPendingSample ps = PendingOutputSamples[0];
 				PendingOutputSamples.RemoveAt(0);
 				PendingOutputSamplesLock.Unlock();
+
+				// Set output protection type.
+				ps.Sample->SetOutputProtection(ProtectionLevel != EProtectionLevel::Off ? EMediaAudioSampleOutputProtection::Silence : EMediaAudioSampleOutputProtection::None);
+
 				if (!ps.SampleInfo.bIsDummy)
 				{
+					TrackNextLoopSample(ps.Sample);
 					MediaSamples->AddAudio(ps.Sample.ToSharedRef());
 				}
 				ps.Sample.Reset();
 			}
 		}
+	}
+
+	void FOutputHandlerAudio::TrackNextLoopSample(FElectraAudioSamplePtr InNextSample)
+	{
+		FLoopTrackedSample ts;
+		ts.Timestamp = InNextSample->GetTime();
+		ts.AddedAt = FPlatformTime::Seconds();
+		LoopTracker.TrackNextLoopSample(ts);
 	}
 
 	void FOutputHandlerAudio::ReleaseSampleToPool(FElectraAudioSample* InAudioSampleToReturn, uint64 InSampleID)
@@ -349,11 +373,13 @@ namespace Electra
 
 		// Remove the sample stats.
 		FEnqueuedSampleInfo si;
+		TOptional<FMediaTimeStamp> SampleTime;
 		EnqueuedSampleInfosLock.Lock();
 		for(int32 i=0, iMax=EnqueuedSampleInfos.Num(); i<iMax; ++i)
 		{
 			if (EnqueuedSampleInfos[i].SampleID == InSampleID)
 			{
+				SampleTime = EnqueuedSampleInfos[i].Timestamp;
 				RenderTime.SetFromTimespan(EnqueuedSampleInfos[i].Timestamp.GetTime(), EnqueuedSampleInfos[i].Timestamp.GetIndexValue());
 				EnqueuedSampleDuration -= EnqueuedSampleInfos[i].Duration;
 				EnqueuedSampleInfos.RemoveAt(i);
@@ -365,6 +391,11 @@ namespace Electra
 		if (Clock && RenderTime.IsValid())
 		{
 			Clock->SetCurrentTime(IMediaRenderClock::ERendererType::Audio, RenderTime);
+		}
+
+		if (SampleTime.IsSet())
+		{
+			LoopTracker.UpdateCommittedLoopSample(SampleTime.GetValue(), true);
 		}
 
 		// Send any new pending samples, "pumping" the output as much as possible to avoid

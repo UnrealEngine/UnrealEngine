@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "MetaHumanMovieSceneMediaTrack.h"
 #include "MetaHumanMovieSceneMediaSection.h"
@@ -33,7 +34,7 @@ UMovieSceneSection* UMetaHumanMovieSceneMediaTrack::AddNewMediaSourceOnRow(UMedi
 	NewSection->InitialPlacementOnRow(GetAllSections(), Time, DurationToUse.FrameNumber.Value, RowIndex);
 	NewSection->SetMediaSource(&MediaSource);
 
-	AddSection(*NewSection);
+	UMovieSceneTrack::AddSection(*NewSection);
 
 	NewSection->AddChannelToMovieSceneSection();
 	NewSection->ClearFlags(RF_Transactional);
@@ -51,7 +52,7 @@ void UMetaHumanMovieSceneMediaTrack::RemoveAllAnimationData()
 	const TArray<UMovieSceneSection*> Sections = GetAllSections();
 	for (UMovieSceneSection* Section : Sections)
 	{
-		RemoveSection(*Section);
+		UMovieSceneTrack::RemoveSection(*Section);
 	}
 }
 

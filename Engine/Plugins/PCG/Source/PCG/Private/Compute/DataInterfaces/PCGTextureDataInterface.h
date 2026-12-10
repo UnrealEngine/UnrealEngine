@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -78,6 +79,7 @@ public:
 
 	//~ Begin UPCGComputeDataProvider Interface
 	virtual bool PrepareForExecute_GameThread(UPCGDataBinding* InBinding) override;
+	virtual bool ShouldExecute(const UPCGDataBinding* InBinding) const override { return bHasInputData; }
 	//~ End UPCGComputeDataProvider Interface
 
 	const TArray<FPCGTextureBindingInfo>& GetBindingInfos() const { return BindingInfos; }
@@ -93,6 +95,7 @@ public:
 	TArray<FPCGTextureInfo> TextureInfos;
 	bool bInitializeFromDataCollection = false;
 	bool bSingleData = false;
+	bool bHasInputData = true;
 };
 
 class FPCGTextureDataProviderProxy : public FComputeDataProviderRenderProxy

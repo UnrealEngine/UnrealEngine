@@ -1,10 +1,13 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
 #include "CoreTypes.h"
 #include "Misc/AssertionMacros.h"
+#include "Math/UnrealMathUtility.h"
 #include "Misc/App.h"
+#include "Templates/AlignmentTemplates.h"
 #include "RHIDefinitions.h"
 #include "RHIResources.h"
 #include "RHIResourceCollection.h"
@@ -12,6 +15,36 @@
 
 namespace UE::RHI::Private
 {
+
+/** Size in bytes to bind for a uniform block view. Views smaller than the max range (fixed-size blocks) bind their whole size. */
+inline uint32 GetUniformBlockBindSize(uint64 ViewSizeInBytes)
+{
+	return uint32(FMath::Min<uint64>(ViewSizeInBytes, PLATFORM_MAX_UNIFORM_BUFFER_RANGE));
+}
+
+inline uint32 GetUniformBlockBindSize(const FRHIShaderResourceView& SRV)
+{
+	return GetUniformBlockBindSize(SRV.GetDesc().Buffer.SRV.GetViewInfo(SRV.GetBuffer()).SizeInBytes);
+}
+
+inline void ValidateUniformBlockBind(const FRHIShaderResourceView& SRV, uint64 ViewBase, uint32 DynamicOffset, uint64 OffsetAlignment)
+{
+#if DO_CHECK
+	FRHIBuffer* Buffer = SRV.GetBuffer();
+	checkf(EnumHasAnyFlags(Buffer->GetUsage(), EBufferUsageFlags::UniformBuffer)
+		, TEXT("Buffer '%s' is bound as a uniform block but was not created with EBufferUsageFlags::UniformBuffer.")
+		, *Buffer->GetName().ToString());
+
+	const uint64 ViewSize = SRV.GetDesc().Buffer.SRV.GetViewInfo(Buffer).SizeInBytes;
+	const uint32 BindSize = GetUniformBlockBindSize(ViewSize);
+
+	checkf(IsAligned(ViewBase, OffsetAlignment), TEXT("Uniform block view base %llu is not aligned to %llu."), ViewBase, OffsetAlignment);
+	checkf(IsAligned(DynamicOffset, OffsetAlignment), TEXT("Uniform block dynamic offset %u is not aligned to %llu."), DynamicOffset, OffsetAlignment);
+	checkf(uint64(DynamicOffset) + BindSize <= ViewSize
+		, TEXT("Uniform block view for '%s' is %llu bytes, too small to bind %u bytes at dynamic offset %u. A uniform block view must leave min(view size, PLATFORM_MAX_UNIFORM_BUFFER_RANGE) addressable past the highest offset it is bound at.")
+		, *Buffer->GetName().ToString(), ViewSize, BindSize, DynamicOffset);
+#endif
+}
 
 template<typename TResourceType> struct TResourceTypeStr {};
 template<> struct TResourceTypeStr<FRHISamplerState> { static constexpr TCHAR String[] = TEXT("Sampler State"); };
@@ -47,6 +80,32 @@ inline void EnumerateUniformBufferResources(const FRHIUniformBuffer* RESTRICT Bu
 			       );
 
 			Callback(Resource, BindIndex);
+
+			ResourceInfo = *ResourceInfos++;
+		} while (FRHIResourceTableEntry::GetUniformBufferIndex(ResourceInfo) == BufferIndex);
+	}
+}
+
+template<typename TCallback>
+inline void EnumerateUniformBlocks(const FRHIUniformBuffer* RESTRICT Buffer, int32 BufferIndex, const uint32* RESTRICT ResourceMap, TCallback && Callback)
+{
+	const TRefCountPtr<FRHIResource>* RESTRICT Resources = Buffer->GetResourceTable().GetData();
+
+	uint32 BufferOffset = ResourceMap[BufferIndex];
+	if (BufferOffset > 0)
+	{
+		const uint32* RESTRICT ResourceInfos = &ResourceMap[BufferOffset];
+		uint32 ResourceInfo = *ResourceInfos++;
+		do
+		{
+			checkSlow(FRHIResourceTableEntry::GetUniformBufferIndex(ResourceInfo) == BufferIndex);
+
+			const uint16 ResourceIndex = FRHIResourceTableEntry::GetResourceIndex(ResourceInfo);
+			const uint8  BindIndex = FRHIResourceTableEntry::GetBindIndex(ResourceInfo);
+
+			FRHIShaderResourceView* SRV = static_cast<FRHIShaderResourceView*>(Resources[ResourceIndex].GetReference());
+
+			Callback(SRV, BindIndex);
 
 			ResourceInfo = *ResourceInfos++;
 		} while (FRHIResourceTableEntry::GetUniformBufferIndex(ResourceInfo) == BufferIndex);
@@ -256,6 +315,16 @@ void SetUniformBufferResourcesFromTables(TBinder && Binder, FRHIShader const& Sh
 				}
 				#endif
 				Binder.SetUAV(UAV, Index);
+			});
+
+		// Uniform Block bindings (UBO)
+		EnumerateUniformBlocks(Buffer, BufferIndex, SRT.UniformBlockMap.GetData(),
+			[&](FRHIShaderResourceView* SRV, uint8 BindIndex)
+			{
+				if constexpr (requires { Binder.SetUniformBlock(SRV, BindIndex); })
+				{
+					Binder.SetUniformBlock(SRV, BindIndex);
+				}
 			});
 	}
 

@@ -1,7 +1,10 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
  
 #include "Helpers/PVExportHelper.h"
  
+#include "Algo/BinarySearch.h"
+#include "AssetViewUtils.h"
 #include "DynamicWindImportData.h"
 #include "DynamicWindSkeletalData.h"
 #include "Editor.h"
@@ -10,6 +13,13 @@
 #include "IAssetTools.h"
 #include "MeshDescriptionToDynamicMesh.h"
 #include "ObjectTools.h"
+#include "PCGCommon.h"
+#include "PCGData.h"
+#include "PCGDefaultExecutionSource.h"
+#include "PCGGraph.h"
+#include "PCGGraphExecutionInspection.h"
+#include "PCGNode.h"
+#include "PCGPin.h"
 #include "PackageTools.h"
 #include "PlanarCut.h"
 #include "ProceduralVegetation.h"
@@ -28,6 +38,10 @@
  
 #include "AssetRegistry/AssetData.h"
 #include "AssetRegistry/IAssetRegistry.h"
+
+#include "Containers/Map.h"
+
+#include "DataTypes/PVMeshData.h"
  
 #include "ConversionUtils/SceneComponentToDynamicMesh.h"
  
@@ -50,12 +64,19 @@
 #include "GeometryScript/GeometryScriptTypes.h"
 #include "GeometryScript/MeshAssetFunctions.h"
 #include "GeometryScript/MeshBoneWeightFunctions.h"
+#include "Graph/PCGStackContext.h"
 #include "Helpers/PVAnalyticsHelper.h"
+#include "Helpers/PVAttributesHelper.h"
  
 #include "Helpers/PVUtilities.h"
  
 #include "HAL/FileManager.h"
+#include "HAL/PlatformTLS.h"
+#include "Misc/NamePermissionList.h"
+#include "Misc/OutputDeviceRedirector.h"
+#include "Misc/PackageName.h"
 #include "Misc/Paths.h"
+#include "Nodes/PVExportSettings.h"
 #include "PhysicsEngine/ConstraintUtils.h"
 #include "PhysicsEngine/PhysicsAsset.h"
 #include "PhysicsEngine/PhysicsConstraintTemplate.h"
@@ -65,7 +86,10 @@
  
 #include "Subsystems/AssetEditorSubsystem.h"
 
+#include "UObject/NameTypes.h"
 #include "UObject/Package.h"
+#include "UObject/UObjectGlobals.h"
+#include "Utils/PVAttributes.h"
  
 #define LOCTEXT_NAMESPACE "PVExportHelper"
  
@@ -1344,10 +1368,147 @@ namespace PV::Export::Internal
  
 		Facades::FBranchFacade BranchFacade(Collection);
  
-		for (const auto& Bone : Bones)
+		const PV::FPointEffectiveRadiusAttributeConstView EffectiveRadius = PV::FPointEffectiveRadiusAttribute::FindAttribute(Collection);
+		const PV::FBranchRootEffectiveRadiusAttributeConstView BranchRootEffectiveRadius = PV::FBranchRootEffectiveRadiusAttribute::FindAttribute(Collection);
+		const PV::FPointScaleAttributeConstView PointScale = PV::FPointScaleAttribute::GetAttribute(Collection);
+		const PV::FPointLengthFromRootAttributeConstView LengthFromRoot = PV::FPointLengthFromRootAttribute::GetAttribute(Collection);
+		const auto BranchPointsAttribute = PV::FBranchPointsAttribute::GetAttribute(Collection);
+		const auto BranchParentNumberAttribute = PV::FBranchParentNumberAttribute::GetAttribute(Collection);
+		bool bLoggedRadiusFallback = false;
+
+		auto ResolveBranchRootRadiusM = [&BranchRootEffectiveRadius, &PointScale, &BranchPointsAttribute, &BranchParentNumberAttribute](const int32 BranchIndex)
 		{
-			int32 SimulationGroupIndex = BranchFacade.GetBranchSimulationGroupIndex(Bone.BranchIndex);
-			OutImportData.Joints.Add({Bone.BoneName, SimulationGroupIndex});
+			if (BranchRootEffectiveRadius.IsValidIndex(BranchIndex) && BranchRootEffectiveRadius[BranchIndex] > 0.0f)
+			{
+				return BranchRootEffectiveRadius[BranchIndex] * 0.01f;
+			}
+
+			return PV::AttributesHelper::GetBranchPointScale(
+				PointScale, BranchPointsAttribute, BranchParentNumberAttribute, BranchIndex, 0) * 0.01f;
+		};
+
+		auto ResolveAuthoredRadiusM = [&EffectiveRadius, &PointScale](const int32 PointIndex)
+		{
+			const float EffectiveCm = EffectiveRadius.IsValidIndex(PointIndex) ? EffectiveRadius[PointIndex] : 0.0f;
+			const float ScaleCm = PointScale.IsValidIndex(PointIndex) ? PointScale[PointIndex] : 0.0f;
+			return (EffectiveCm > 0.0f ? EffectiveCm : ScaleCm) * 0.01f;
+		};
+
+		auto ResolveSegmentRadiusM = [&BranchFacade, &ResolveBranchRootRadiusM, &ResolveAuthoredRadiusM](const int32 BranchIndex, const int32 PointIndex)
+		{
+			const TArray<int32>& BranchPointIndices = BranchFacade.GetPoints(BranchIndex);
+
+			if (!BranchFacade.IsTrunk(BranchIndex) && !BranchPointIndices.IsEmpty() && BranchPointIndices[0] == PointIndex)
+			{
+				return ResolveBranchRootRadiusM(BranchIndex);
+			}
+
+			return ResolveAuthoredRadiusM(PointIndex);
+		};
+
+		OutImportData.Joints.Reserve(OutImportData.Joints.Num() + Bones.Num());
+
+		for (const PV::Facades::FBoneNode& Bone : Bones)
+		{
+			if (Bone.BranchIndex == INDEX_NONE)
+			{
+				continue;
+			}
+
+			FDynamicWindJointImportData Joint;
+			Joint.JointName = Bone.BoneName;
+			Joint.SimulationGroupIndex = BranchFacade.GetBranchSimulationGroupIndex(Bone.BranchIndex);
+
+			const int32 ParentBoneIndex = Bone.ParentBoneIndex;
+			const PV::Facades::FBoneNode* ParentBone = Bones.IsValidIndex(ParentBoneIndex) ? &Bones[ParentBoneIndex] : nullptr;
+			const bool bParentInSameBranch = ParentBone != nullptr
+				&& ParentBone->BranchIndex == Bone.BranchIndex
+				&& ParentBone->PointIndex != INDEX_NONE
+				&& LengthFromRoot.IsValidIndex(ParentBone->PointIndex);
+			int32 StartPointIndex = bParentInSameBranch ? ParentBone->PointIndex : Bone.PointIndex;
+			int32 EndPointIndex = bParentInSameBranch ? Bone.PointIndex : INDEX_NONE;
+
+			if (!bParentInSameBranch && Bone.PointIndex != INDEX_NONE && LengthFromRoot.IsValidIndex(Bone.PointIndex))
+			{
+				float NearestDelta = TNumericLimits<float>::Max();
+
+				for (const int32 CandidatePointIndex : BranchFacade.GetPoints(Bone.BranchIndex))
+				{
+					if (CandidatePointIndex != Bone.PointIndex && LengthFromRoot.IsValidIndex(CandidatePointIndex))
+					{
+						const float Delta = LengthFromRoot[CandidatePointIndex] - LengthFromRoot[Bone.PointIndex];
+
+						if (Delta > 0.0f && Delta < NearestDelta)
+						{
+							NearestDelta = Delta;
+							EndPointIndex = CandidatePointIndex;
+						}
+					}
+				}
+			}
+
+			const bool bBranchRoot = StartPointIndex != INDEX_NONE && !bParentInSameBranch && ParentBone != nullptr;
+			const bool bParentHasBranch = ParentBone != nullptr && ParentBone->BranchIndex != INDEX_NONE;
+			float StartRadiusM = 0.0f;
+			float EndRadiusM = 0.0f;
+
+			if (StartPointIndex != INDEX_NONE && EndPointIndex != INDEX_NONE)
+			{
+				const float AuthoredSpanM = FMath::Max(LengthFromRoot[EndPointIndex] - LengthFromRoot[StartPointIndex], 0.0f);
+				const float BindSpanM = bBranchRoot && bParentHasBranch ? FVector::Distance(Bone.AbsolutePosition, ParentBone->AbsolutePosition) * 0.01f : 0.0f;
+				Joint.AuthoredSegmentLengthM = bBranchRoot && BindSpanM > UE_KINDA_SMALL_NUMBER ? BindSpanM : AuthoredSpanM;
+				StartRadiusM = bBranchRoot ? ResolveBranchRootRadiusM(Bone.BranchIndex) : ResolveSegmentRadiusM(Bone.BranchIndex, StartPointIndex);
+				EndRadiusM = ResolveSegmentRadiusM(Bone.BranchIndex, Bone.PointIndex);
+			}
+
+			if (Joint.AuthoredSegmentLengthM > 0.0f)
+			{
+				const float StartDistanceM = bBranchRoot ? 0.0f : LengthFromRoot[StartPointIndex];
+				const float EndDistanceM = StartDistanceM + Joint.AuthoredSegmentLengthM;
+
+				if (!bBranchRoot)
+				{
+					for (const int32 PointIndex : BranchFacade.GetPoints(Bone.BranchIndex))
+					{
+						if (LengthFromRoot.IsValidIndex(PointIndex)
+							&& LengthFromRoot[PointIndex] >= StartDistanceM
+							&& LengthFromRoot[PointIndex] <= EndDistanceM)
+						{
+							Joint.AuthoredSampleDistancesM.Add(LengthFromRoot[PointIndex] - StartDistanceM);
+							Joint.AuthoredRadiusSamplesM.Add(ResolveSegmentRadiusM(Bone.BranchIndex, PointIndex));
+						}
+					}
+				}
+
+				if (Joint.AuthoredRadiusSamplesM.Num() < 2)
+				{
+					Joint.AuthoredSampleDistancesM = { 0.0f, Joint.AuthoredSegmentLengthM };
+					Joint.AuthoredRadiusSamplesM = { StartRadiusM, EndRadiusM };
+				}
+			}
+
+			if (Joint.AuthoredSegmentLengthM <= 0.0f && Bone.PointIndex != INDEX_NONE && bParentHasBranch)
+			{
+				const float RadiusM = BranchFacade.IsTrunk(Bone.BranchIndex)
+					? ResolveAuthoredRadiusM(Bone.PointIndex)
+					: ResolveBranchRootRadiusM(Bone.BranchIndex);
+				const float BindSpanM = FVector::Distance(Bone.AbsolutePosition, ParentBone->AbsolutePosition) * 0.01f;
+
+				if (RadiusM > 0.0f && BindSpanM > UE_KINDA_SMALL_NUMBER)
+				{
+					Joint.AuthoredSegmentLengthM = BindSpanM;
+					Joint.AuthoredSampleDistancesM = { 0.0f, BindSpanM };
+					Joint.AuthoredRadiusSamplesM = { RadiusM, RadiusM };
+				}
+			}
+
+			if (Joint.AuthoredSegmentLengthM <= 0.0f && !bLoggedRadiusFallback)
+			{
+				UE_LOGF(LogProceduralVegetationEditor, Warning, "PVE DynamicWind export: authored structural radius/segment data unavailable for one or more bones; using fallback.");
+				bLoggedRadiusFallback = true;
+			}
+
+			OutImportData.Joints.Add(MoveTemp(Joint));
 		}
 	}
  
@@ -1420,10 +1581,87 @@ namespace PV::Export::Internal
  
 			TArray<int32> VertexPointIDs;
 			BoneFacade.GetPointIds(VertexPointIDs);
-			
-			// Assign the Bone id to every vertex in the base mesh through VertexPointIDs
+
+			const Facades::FBranchFacade SkinBranchFacade(ExportedCollection);
+			const PV::FPointNjordPixelIndexAttributeConstView NjordPixelIndices = PV::FPointNjordPixelIndexAttribute::FindAttribute(ExportedCollection);
+			TArray<int32> PointOwnerBranches;
+			PointOwnerBranches.Init(INDEX_NONE, NjordPixelIndices.IsValid() ? NjordPixelIndices.Num() : 0);
+
+			for (int32 BranchIndex = 0; BranchIndex < SkinBranchFacade.GetElementCount(); ++BranchIndex)
+			{
+				const TArray<int32>& BranchPoints = SkinBranchFacade.GetPoints(BranchIndex);
+				const int32 FirstOwnedPoint = SkinBranchFacade.IsTrunk(BranchIndex) ? 0 : 1;
+
+				for (int32 LocalPointIndex = FirstOwnedPoint; LocalPointIndex < BranchPoints.Num(); ++LocalPointIndex)
+				{
+					if (PointOwnerBranches.IsValidIndex(BranchPoints[LocalPointIndex]))
+					{
+						PointOwnerBranches[BranchPoints[LocalPointIndex]] = BranchIndex;
+					}
+				}
+			}
+
+			TMap<TPair<int32, int32>, int32> BoneByBranchAndBud;
+			BoneByBranchAndBud.Reserve(BoneNodes.Num());
+
+			for (const Facades::FBoneNode& Bone : BoneNodes)
+			{
+				if (Bone.BranchIndex != INDEX_NONE)
+				{
+					BoneByBranchAndBud.FindOrAdd(TPair<int32, int32>(Bone.BranchIndex, FMath::FloorToInt(Bone.NjordPixelID)), Bone.BoneIndex);
+				}
+			}
+
+			const PV::FPointLengthFromRootAttributeConstView SkinLengthFromRoot = PV::FPointLengthFromRootAttribute::FindAttribute(ExportedCollection);
+			TArray<TArray<int32>> BranchBoneSlots;
+			BranchBoneSlots.SetNum(SkinBranchFacade.GetElementCount());
+
+			for (int32 BoneSlot = 0; BoneSlot < BoneNodes.Num(); ++BoneSlot)
+			{
+				const Facades::FBoneNode& Bone = BoneNodes[BoneSlot];
+
+				if (BranchBoneSlots.IsValidIndex(Bone.BranchIndex) && SkinLengthFromRoot.IsValidIndex(Bone.PointIndex))
+				{
+					BranchBoneSlots[Bone.BranchIndex].Add(BoneSlot);
+				}
+			}
+
+			for (TArray<int32>& BoneSlots : BranchBoneSlots)
+			{
+				BoneSlots.StableSort([&BoneNodes, &SkinLengthFromRoot](const int32 A, const int32 B)
+				{
+					return SkinLengthFromRoot[BoneNodes[A].PointIndex] < SkinLengthFromRoot[BoneNodes[B].PointIndex];
+				});
+			}
+
+			VertexBoneIDs.Reserve(VertexBoneIDs.Num() + VertexPointIDs.Num());
+
 			for (const int32& PointID : VertexPointIDs)
 			{
+				if (PointOwnerBranches.IsValidIndex(PointID) && PointOwnerBranches[PointID] != INDEX_NONE)
+				{
+					const int32 OwnerBranch = PointOwnerBranches[PointID];
+					const TPair<int32, int32> BranchAndBud(OwnerBranch, FMath::FloorToInt(NjordPixelIndices[PointID]));
+
+					if (const int32* BranchBoneIndex = BoneByBranchAndBud.Find(BranchAndBud))
+					{
+						VertexBoneIDs.Add(*BranchBoneIndex);
+						continue;
+					}
+
+					const TArray<int32>& BoneSlots = BranchBoneSlots[OwnerBranch];
+
+					if (!BoneSlots.IsEmpty() && SkinLengthFromRoot.IsValidIndex(PointID))
+					{
+						const int32 UpperSlot = Algo::UpperBoundBy(BoneSlots, SkinLengthFromRoot[PointID], [&BoneNodes, &SkinLengthFromRoot](const int32 BoneSlot)
+						{
+							return SkinLengthFromRoot[BoneNodes[BoneSlot].PointIndex];
+						});
+						VertexBoneIDs.Add(BoneNodes[BoneSlots[FMath::Max(UpperSlot - 1, 0)]].BoneIndex);
+						continue;
+					}
+				}
+
 				if (Facades::FBoneNode* BoneNode = Facades::FBoneFacade::FindClosestBone(ExportedCollection, BoneNodes, PointID))
 				{
 					VertexBoneIDs.Add(BoneNode->BoneIndex);
@@ -1692,26 +1930,48 @@ namespace PV::Export::Internal
 			}
  
 			bool bBoneIDAssigned = false;
+			bool bGreaterThanLastPoint = false;
+			int32 LastBoneId = INDEX_NONE;
+
 			for (const int32& BoneId : BoneIDs)
 			{
 				const Facades::FBoneNode* BoneNode = FindBoneById(BoneId);
 				check(BoneNode);
-				
-				int PointIndex = BoneNode->PointIndex;
-				const Facades::FBoneNode* BoneParentNode = FindBoneById(BoneNode->ParentBoneIndex);
-				
-				int ParentPointIndex = BoneParentNode ? BoneParentNode->PointIndex : INDEX_NONE;
-				float BoneLFR = PointFacade.GetLengthFromRoot(PointIndex);
-				float BoneParentLFR = PointFacade.GetLengthFromRoot(ParentPointIndex);
- 
-				if (FoliageLFR <= BoneLFR && FoliageLFR >= BoneParentLFR)
+
+				const float BoneLFR = PointFacade.GetLengthFromRoot(BoneNode->PointIndex);
+				bGreaterThanLastPoint = false;
+
+				if (FoliageLFR < BoneLFR)
 				{
-					FoliageFacade.SetParentBoneID(Id, BoneId);
-					bBoneIDAssigned = true;
-					break;
+					const Facades::FBoneNode* BoneParentNode = FindBoneById(BoneNode->ParentBoneIndex);
+
+					if (BoneParentNode == nullptr || BoneParentNode->BranchIndex != BoneNode->BranchIndex)
+					{
+						FoliageFacade.SetParentBoneID(Id, BoneId);
+						bBoneIDAssigned = true;
+						break;
+					}
+
+					if (BoneParentNode->PointIndex != INDEX_NONE && FoliageLFR >= PointFacade.GetLengthFromRoot(BoneParentNode->PointIndex))
+					{
+						FoliageFacade.SetParentBoneID(Id, BoneParentNode->BoneIndex);
+						bBoneIDAssigned = true;
+						break;
+					}
+				}
+				else
+				{
+					bGreaterThanLastPoint = true;
+					LastBoneId = BoneId;
 				}
 			}
- 
+
+			if (!bBoneIDAssigned && bGreaterThanLastPoint && LastBoneId != INDEX_NONE)
+			{
+				FoliageFacade.SetParentBoneID(Id, LastBoneId);
+				bBoneIDAssigned = true;
+			}
+
 			if (!bBoneIDAssigned)
 			{
 				UE_LOGF(LogProceduralVegetationEditor, Warning, "No bone assigned for foliage Id {%i} , Branch Bone count {%i}", Id , BoneIDs.Num());
@@ -1826,10 +2086,15 @@ namespace PV::Export::Internal
 				
 				FVector BasePosition = Node.AbsolutePosition;
 				float Radius = PointFacade.GetPointScale(Node.PointIndex);
-				if (ReducedBones.IsValidIndex(Node.ParentBoneIndex))
+				if (ReducedBones.IsValidIndex(Node.ParentBoneIndex) && ReducedBones[Node.ParentBoneIndex].BranchIndex != INDEX_NONE)
 				{
 					BasePosition = ReducedBones[Node.ParentBoneIndex].AbsolutePosition;
-					Radius = PointFacade.GetPointScale(Node.ParentBoneIndex);
+					const int32 ParentPointIndex = ReducedBones[Node.ParentBoneIndex].PointIndex;
+
+					if (ParentPointIndex != INDEX_NONE)
+					{
+						Radius = PointFacade.GetPointScale(ParentPointIndex);
+					}
 				}
 				
 				float Length = FVector::Dist(Node.AbsolutePosition ,  BasePosition);
@@ -2053,6 +2318,277 @@ namespace PV::Export
 		}
  
 		return ExitWithResult(EExportResult::Success);
+	}
+}
+
+namespace PV::Export::Internal
+{
+	TArray<UPCGNode*> GetExportNodes(const UProceduralVegetationGraph& Graph)
+	{
+		TArray<UPCGNode*> ExportNodes;
+		for (UPCGNode* Node : Graph.GetNodes())
+		{
+			if (Node && Cast<UPVExportSettings>(Node->GetSettings()))
+			{
+				ExportNodes.Add(Node);
+			}
+		}
+		return ExportNodes;
+	}
+
+	FString DescribeExportNodes(const TArray<UPCGNode*>& ExportNodes)
+	{
+		if (ExportNodes.IsEmpty())
+		{
+			return TEXT("It has no Export nodes.");
+		}
+
+		TArray<FString> NodeNames;
+		for (const UPCGNode* Node : ExportNodes)
+		{
+			NodeNames.Add(Node->GetName());
+		}
+		return FString::Printf(TEXT("Its Export nodes: %s."), *FString::Join(NodeNames, TEXT(", ")));
+	}
+
+	// Lists the same packages FPVExporter::ShouldOverwriteAssets checks.
+	TArray<FString> GetExportPackageNames(const FPVExportParams& Params)
+	{
+		TArray<FString> PackageNames = { Params.GetOutputMeshPackagePath() };
+		if (Params.ExportMeshType == EPVExportMeshType::SkeletalMesh)
+		{
+			PackageNames.Add(Params.GetOutputSkeletonPackagePath());
+			if (Params.IsCollisionEnable())
+			{
+				PackageNames.Add(Params.GetOutputPhysicsAssetPackagePath());
+			}
+		}
+		return PackageNames;
+	}
+
+	// Copies of the samples point into PVE's own plugin content, so engine content and engine plugins are refused.
+	bool CanExportTo(const FString& FolderPath, FString& OutReason)
+	{
+		if (AssetViewUtils::IsEngineFolder(FolderPath, /*bIncludePlugins=*/true))
+		{
+			OutReason = TEXT("it's in engine content or an engine plugin. Choose a project folder, e.g. under /Game");
+			return false;
+		}
+		if (!IAssetTools::Get().GetWritableFolderPermissionList()->PassesStartsWithFilter(FStringView(FolderPath)))
+		{
+			OutReason = TEXT("this editor doesn't allow writing there. Choose a writable project folder");
+			return false;
+		}
+		return true;
+	}
+
+	// The same existence test the export makes before it replaces an asset (GetValidAssetPath).
+	TArray<FString> FindExistingPackages(const TArray<FString>& PackageNames)
+	{
+		TArray<FString> ExistingPackageNames;
+		for (const FString& PackageName : PackageNames)
+		{
+			if (FindPackage(nullptr, *PackageName) || FPackageName::DoesPackageExist(PackageName))
+			{
+				ExistingPackageNames.Add(PackageName);
+			}
+		}
+		return ExistingPackageNames;
+	}
+
+	TArray<FString> PredictWrittenPackageNames(const FPVExportParams& Params)
+	{
+		TArray<FString> PackageNames = GetExportPackageNames(Params);
+		if (Params.ReplacePolicy != EPVAssetReplacePolicy::Append)
+		{
+			return PackageNames;
+		}
+
+		// The name GetValidAssetPath gives a destination that already exists.
+		const TArray<FString> ExistingPackageNames = FindExistingPackages(PackageNames);
+		for (FString& PackageName : PackageNames)
+		{
+			if (ExistingPackageNames.Contains(PackageName))
+			{
+				FString UniquePackageName;
+				FString UniqueAssetName;
+				IAssetTools::Get().CreateUniqueAssetName(PackageName, FString(), UniquePackageName, UniqueAssetName);
+				PackageName = MoveTemp(UniquePackageName);
+			}
+		}
+		return PackageNames;
+	}
+
+	bool CheckOverwrite(const FExportTarget& Target, bool bOverwriteExisting, FString& OutError)
+	{
+		if (bOverwriteExisting || Target.Params.ReplacePolicy != EPVAssetReplacePolicy::Replace)
+		{
+			return true;
+		}
+
+		const TArray<FString> ExistingPackageNames = FindExistingPackages(GetExportPackageNames(Target.Params));
+		if (ExistingPackageNames.IsEmpty())
+		{
+			return true;
+		}
+
+		OutError = FString::Printf(TEXT("Export node '%s' would replace existing assets: %s. Pass bOverwriteExisting to replace them, or export to another folder with ExportWithSettings."),
+			*Target.NodeName, *FString::Join(ExistingPackageNames, TEXT(", ")));
+		return false;
+	}
+
+	// The destination check FPVExporter::ValidateExportEntries makes, plus the folder guard, the overwrite check and the
+	// names Append will give.
+	bool CheckExportTargets(const TArray<FExportTarget>& Targets, bool bOverwriteExisting, FString& OutError)
+	{
+		// FName keys ignore case, as package names do.
+		TMap<FName, FString> NodeNameByPackageName;
+		for (const FExportTarget& Target : Targets)
+		{
+			// The guard comes first, so a protected folder is always reported as such. An empty folder is left to Validate.
+			FString Reason;
+			const FString& FolderPath = Target.Params.ContentBrowserFolder.Path;
+			if (!FolderPath.IsEmpty() && !CanExportTo(FolderPath, Reason))
+			{
+				OutError = FString::Printf(TEXT("Export node '%s' can't export to '%s': %s."), *Target.NodeName, *FolderPath, *Reason);
+				return false;
+			}
+			// Before Validate and the checks below, which turn these names into FNames: a longer one hits FName's length assert.
+			for (const FString& PackageName : GetExportPackageNames(Target.Params))
+			{
+				if (PackageName.Len() >= NAME_SIZE)
+				{
+					OutError = FString::Printf(TEXT("Export node '%s' has a destination path of %d characters; the limit is %d. Choose a shorter Content Browser Folder or Mesh Name."),
+						*Target.NodeName, PackageName.Len(), NAME_SIZE - 1);
+					return false;
+				}
+			}
+			if (!Target.Params.Validate(Reason))
+			{
+				OutError = FString::Printf(TEXT("Export node '%s' has an invalid destination: %s"), *Target.NodeName, *Reason);
+				return false;
+			}
+			if (!CheckOverwrite(Target, bOverwriteExisting, OutError))
+			{
+				return false;
+			}
+
+			for (const FString& PackageName : PredictWrittenPackageNames(Target.Params))
+			{
+				const FName PackageKey(*PackageName);
+				if (const FString* OtherNodeName = NodeNameByPackageName.Find(PackageKey))
+				{
+					OutError = FString::Printf(TEXT("Export nodes '%s' and '%s' would both write '%s'. Give each node its own Mesh Name or Content Browser Folder."),
+						**OtherNodeName, *Target.NodeName, *PackageName);
+					return false;
+				}
+				NodeNameByPackageName.Add(PackageKey, Target.NodeName);
+			}
+		}
+		return true;
+	}
+
+	// Read the way the PVE editor reads a node's pin data (FPVEditor::GetDataFromPin), from the root of the execution.
+	const UPVMeshData* FindExportNodeMesh(UPCGDefaultExecutionSource& ExecutionSource, UPCGNode& Node)
+	{
+		const UPCGPin* InPin = Node.GetInputPin(PCGPinConstants::DefaultInputLabel);
+		if (!InPin)
+		{
+			return nullptr;
+		}
+
+		FPCGStack Stack;
+		Stack.PushFrame(&ExecutionSource);
+		Stack.PushFrame(ExecutionSource.GetGraph());
+		Stack.PushFrame(&Node);
+		Stack.PushFrame(InPin);
+
+		const UPVMeshData* MeshData = nullptr;
+		ExecutionSource.GetExecutionState().GetInspection().InspectData(Stack, [&MeshData](const FPCGDataCollection& DataCollection)
+		{
+			MeshData = DataCollection.TaggedData.IsEmpty() ? nullptr : Cast<UPVMeshData>(DataCollection.TaggedData[0].Data);
+		});
+		return MeshData;
+	}
+
+	FNaniteExportSupport GetNaniteExportSupport()
+	{
+		// The checks ExportCollectionAsMesh and the mesh builders use. Nanite Assemblies don't depend on Nanite support.
+		FNaniteExportSupport Support;
+		Support.bNaniteSupported = IsNaniteSupported();
+		Support.bNaniteFoliageSupported = NaniteAssembliesSupported();
+		Support.bNaniteVoxelsSupported = Support.bNaniteSupported && NaniteVoxelsSupported();
+		return Support;
+	}
+
+	TArray<FString> GatherNaniteWarnings(const FPVExportParams& Params, const FNaniteExportSupport& Support, bool bHasFoliage)
+	{
+		TArray<FString> Warnings;
+		const FString MeshName = Params.MeshName.ToString();
+		const bool bWantsNaniteFoliage = bHasFoliage && Params.bCreateNaniteFoliage;
+		const bool bMergesFoliage = bWantsNaniteFoliage && !Support.bNaniteFoliageSupported;
+		if (!Support.bNaniteSupported)
+		{
+			const TCHAR* FoliageNote = TEXT("");
+			if (bMergesFoliage)
+			{
+				FoliageNote = TEXT(" Its foliage was merged into the mesh.");
+			}
+			else if (bWantsNaniteFoliage)
+			{
+				// Worded like the warning of the Export node's settings.
+				FoliageNote = TEXT(" Its foliage was kept as Nanite Assembly parts. Check the default RHI in Project Settings for Nanite Assemblies to work.");
+			}
+			Warnings.Add(FString::Printf(TEXT("\"%s\" was written without Nanite: this project's default RHI doesn't support Nanite.%s"), *MeshName, FoliageNote));
+			return Warnings;
+		}
+
+		if (bMergesFoliage)
+		{
+			Warnings.Add(FString::Printf(TEXT("The foliage of \"%s\" was merged into the mesh: Nanite Foliage isn't enabled in Project Settings. Enable it and restart the editor to keep Nanite foliage."), *MeshName));
+		}
+		// The mesh builders (FStaticMeshBuilder, FSkeletalMeshBuilder) drop Voxelize here and only log it.
+		if (Params.NaniteShapePreservation == ENaniteShapePreservation::Voxelize && !Support.bNaniteVoxelsSupported)
+		{
+			Warnings.Add(FString::Printf(TEXT("\"%s\" was built without Voxelize shape preservation: voxels aren't enabled in this project. Enable Nanite Foliage in Project Settings, or set r.Nanite.AllowVoxels=1, and restart the editor."), *MeshName));
+		}
+		return Warnings;
+	}
+
+	// Like PCG's FScopedCallOutputDevice, only the creating thread is listened to, so work running elsewhere isn't mixed in.
+	FExportErrorCapture::FExportErrorCapture()
+		: ThreadId(FPlatformTLS::GetCurrentThreadId())
+	{
+		GLog->AddOutputDevice(this);
+	}
+
+	FExportErrorCapture::~FExportErrorCapture()
+	{
+		GLog->RemoveOutputDevice(this);
+	}
+
+	bool FExportErrorCapture::CanBeUsedOnMultipleThreads() const
+	{
+		return true;
+	}
+
+	void FExportErrorCapture::Serialize(const TCHAR* Message, ELogVerbosity::Type Verbosity, const FName& Category)
+	{
+		if (FPlatformTLS::GetCurrentThreadId() != ThreadId)
+		{
+			return;
+		}
+
+		// Kept apart, so unrelated errors can't crowd out PVE's own warnings.
+		const int32 Level = Verbosity & ELogVerbosity::VerbosityMask;
+		if (Level == ELogVerbosity::Error && Errors.Num() < MaxErrors)
+		{
+			Errors.Add(Message);
+		}
+		else if (Level == ELogVerbosity::Warning && Category == LogProceduralVegetationEditor.GetCategoryName() && Warnings.Num() < MaxWarnings)
+		{
+			Warnings.Add(Message);
+		}
 	}
 }
  

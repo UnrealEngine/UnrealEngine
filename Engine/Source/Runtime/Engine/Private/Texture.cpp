@@ -1,7 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Engine/Texture.h"
 
+#include "CoreGlobals.h"
 #include "EngineLogs.h"
 #include "Modules/ModuleManager.h"
 #include "Materials/Material.h"
@@ -327,6 +329,41 @@ void UTexture::ReleaseResource()
 	}
 }
 
+// UE 5.9: texture resources created before RHI initialization (UnrealConsole, with late shader
+// registration) pick up their owner's texture reference in InitRHI. A side table, so FTextureResource keeps 5.8's layout.
+namespace UE59PendingTextureReference
+{
+	static FCriticalSection& Lock() { static FCriticalSection CS; return CS; }
+	static TMap<const FTextureResource*, const FTextureReference*>& Map() { static TMap<const FTextureResource*, const FTextureReference*> M; return M; }
+}
+
+void FTextureResource::SetPendingTextureReference(const FTextureReference* InTextureReference)
+{
+	if (!GAllowLateShaderRegistration)
+	{
+		return;
+	}
+	FScopeLock ScopeLock(&UE59PendingTextureReference::Lock());
+	UE59PendingTextureReference::Map().Add(this, InTextureReference);
+}
+
+void FTextureResource::ResolvePendingTextureReference()
+{
+	if (!GAllowLateShaderRegistration)
+	{
+		return;
+	}
+	const FTextureReference* Pending = nullptr;
+	{
+		FScopeLock ScopeLock(&UE59PendingTextureReference::Lock());
+		UE59PendingTextureReference::Map().RemoveAndCopyValue(this, Pending);
+	}
+	if (!TextureReferenceRHI.IsValid() && Pending)
+	{
+		TextureReferenceRHI = Pending->TextureReferenceRHI;
+	}
+}
+
 void UTexture::UpdateResourceWithParams(EUpdateResourceFlags InFlags)
 {
 	// Release the existing texture resource.
@@ -443,6 +480,10 @@ void UTexture::UpdateResourceWithParams(EUpdateResourceFlags InFlags)
 			{
 				PrivateResourceRenderThread = NewResource;
 				NewResource->SetTextureReference(TextureReference.TextureReferenceRHI);
+				if (GAllowLateShaderRegistration && !TextureReference.TextureReferenceRHI.IsValid())	// UE 5.9: opt-in only
+				{
+					NewResource->SetPendingTextureReference(&TextureReference);
+				}
 				NewResource->InitResource(RHICmdList);
 			});
 
@@ -1447,7 +1488,8 @@ void UTexture::PreSave(FObjectPreSaveContext ObjectSaveContext)
 	// use Modify(false) so that we also block on other textures that use us as a composite
 	Modify(false);
 
-	if (!GEngine->IsAutosaving() && !ObjectSaveContext.IsProceduralSave())
+	bool bIsAutosaving = GEngine && GEngine->IsAutosaving();
+	if (!bIsAutosaving && !ObjectSaveContext.IsProceduralSave())
 	{
 		GWarn->StatusUpdate(0, 0, FText::Format(NSLOCTEXT("UnrealEd", "SavingPackage_CompressingSourceArt", "Compressing source art for texture:  {0}"), FText::FromString(GetName())));
 		Source.Compress();
@@ -1690,7 +1732,7 @@ bool UTexture::IsCookPlatformTilingDisabled(const ITargetPlatformSettings* Targe
 
 		checkf(LODGroup < TextureLODSettings->TextureLODGroups.Num(), 
 			TEXT("A texture had passed a bad LODGroup to UTexture::IsCookPlatformTilingDisabled (%d, out of %d groups). The texture name is '%s'."), 
-			LODGroup, TextureLODSettings->TextureLODGroups.Num(), *GetPathName());
+			EnumToUnderlyingType(LODGroup), TextureLODSettings->TextureLODGroups.Num(), *GetPathName());
 
 		return TextureLODSettings->TextureLODGroups[LODGroup].CookPlatformTilingDisabled;
 	}
@@ -1703,11 +1745,11 @@ bool UTexture::IsCookPlatformTilingDisabled(const ITargetPlatform* TargetPlatfor
 	return IsCookPlatformTilingDisabled(TargetPlatform ? TargetPlatform->GetTargetPlatformSettings(): static_cast<ITargetPlatformSettings*>(nullptr));
 }
 
-void UTexture::SetDeterministicLightingGuid()
-{
 #if WITH_EDITORONLY_DATA
-	// Compute a 128-bit hash based on the texture name and use that as a GUID to fix this issue.
-	FTCHARToUTF8 Converted(*GetFullName());
+static FGuid MakeLightingGuidFromFullName(const UTexture& Texture)
+{
+	// Compute a 128-bit hash based on the texture name and use that as a GUID.
+	FTCHARToUTF8 Converted(*Texture.GetFullName());
 	FMD5 MD5Gen;
 	MD5Gen.Update((const uint8*)Converted.Get(), Converted.Length());
 	uint32 Digest[4];
@@ -1717,9 +1759,14 @@ void UTexture::SetDeterministicLightingGuid()
 	// second field set to 0100. We'll set the top bit to 1 in the GUID we create, to ensure that we can never
 	// have a collision with textures which use implicitly generated GUIDs.
 	Digest[1] |= 0x80000000;
-	FGuid TextureGUID(Digest[0], Digest[1], Digest[2], Digest[3]);
+	return FGuid(Digest[0], Digest[1], Digest[2], Digest[3]);
+}
+#endif // WITH_EDITORONLY_DATA
 
-	LightingGuid = TextureGUID;
+void UTexture::SetDeterministicLightingGuid()
+{
+#if WITH_EDITORONLY_DATA
+	LightingGuid = MakeLightingGuidFromFullName(*this);
 #else
 	LightingGuid = FGuid(0, 0, 0, 0);
 #endif // WITH_EDITORONLY_DATA
@@ -1728,6 +1775,14 @@ void UTexture::SetDeterministicLightingGuid()
 #if WITH_EDITORONLY_DATA
 FGuid UTexture::BuildLightingGuid()
 {
+	// A cooked texture's guid only links it to the build data produced by the same cook, and cooked bytes must not
+	// vary between runs, so while cooking derive it from the full name. The editor keeps minting a fresh guid on
+	// every edit because dependent streaming and lighting data relies on the change to invalidate.
+	if (IsRunningCookCommandlet())
+	{
+		return MakeLightingGuidFromFullName(*this);
+	}
+
 	return FGuid::NewGuid();
 }
 #endif
@@ -1967,6 +2022,28 @@ ETextureStreamingMethod UTexture::GetTextureStreamingMethod() const
 	}
 }
 
+namespace UE::Texture::Private
+{
+// On an RHI that creates a block-compressed texture only at a size that is whole blocks (GRHIRequiresWholeBlockTextureSizes),
+// the first mip a resource is created at must be whole blocks of the texture's format. Returns FirstMip, or the nearest
+// larger mip that is whole blocks (mip 0 when none is). Every other RHI gets FirstMip. The run time's first-mip choices go
+// through it: GetResourcePostInitState and the OnlyFirstMip strip (UTexture2D::UpdateResourceWithParams).
+int32 FirstWholeBlockMip(const FTexturePlatformData& PlatformData, int32 FirstMip)
+{
+	const FPixelFormatInfo& Format = GPixelFormats[PlatformData.PixelFormat];
+	if (!GRHIRequiresWholeBlockTextureSizes || (Format.BlockSizeX <= 1 && Format.BlockSizeY <= 1))
+	{
+		return FirstMip;
+	}
+	while (FirstMip > 0 && PlatformData.Mips.IsValidIndex(FirstMip)
+		&& (PlatformData.Mips[FirstMip].SizeX % Format.BlockSizeX != 0 || PlatformData.Mips[FirstMip].SizeY % Format.BlockSizeY != 0))
+	{
+		--FirstMip;
+	}
+	return FirstMip;
+}
+}
+
 FStreamableRenderResourceState UTexture::GetResourcePostInitState(const FTexturePlatformData* PlatformData, bool bAllowStreaming, int32 MinRequestMipCount, int32 MaxMipCount, bool bSkipCanBeLoaded) const
 {
 	// Async caching of PlatformData must be done before calling this
@@ -1996,17 +2073,18 @@ FStreamableRenderResourceState UTexture::GetResourcePostInitState(const FTexture
 	// Create the resource with a mip count limit taking in consideration the asset LODBias.
 	// This ensures that the mip count stays constant when toggling asset streaming at runtime.
 	
-	const int32 ExpectedAssetLODBias = FMath::Clamp<int32>(CinematicLODBias, 0, FullMipCount - 1);
+	// A bias that starts the resource at a mip that is not whole blocks is lowered where the RHI requires whole blocks
+	const int32 ExpectedAssetLODBias = UE::Texture::Private::FirstWholeBlockMip(*PlatformData, FMath::Clamp<int32>(CinematicLODBias, 0, FullMipCount - 1));
 	// "ExpectedAssetLODBias" is the number of mips that would be dropped in cook
-	//		in a cooked run, it is zero
+	//		in a cooked run, it is zero unless the run-time device profile's MaxLODSize (or r.UITextureLODBias) is below the
+	//		cooked size
 
 	// in Editor the mips that will be dropped in cook are still present
 	//	dropping them is simulated by treating them as streamable (even for textures that are NeverStream)
 	if ( ExpectedAssetLODBias > 0 && ! bTextureIsStreamable )
 	{
-		// ExpectedAssetLODBias should be zero except in Editor builds
-		//  but not sure that's actually true on non-Windows client platforms
-		//check( ! FPlatformProperties::RequiresCookedData() ); 
+		// in a cooked run: the mips the resource leaves out, those above the run-time MaxLODSize (or r.UITextureLODBias), or
+		// fewer where the RHI requires whole blocks (FirstWholeBlockMip)
 		NumOfNonStreamingMips = FullMipCount - ExpectedAssetLODBias;
 	}
 

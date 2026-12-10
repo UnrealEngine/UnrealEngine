@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "LensFileExchangeFormat.h"
 
@@ -22,8 +23,8 @@ FLensInfoExchange::FLensInfoExchange(const ULensFile* LensFile)
 
 	const FLensInfo& LensInfo = LensFile->LensInfo;
 
-	SerialNumber = *LensInfo.LensSerialNumber;
-	ModelName = *LensInfo.LensModelName;
+	SerialNumber = LensInfo.LensSerialNumber;
+	ModelName = LensInfo.LensModelName;
 
 	if (const ULensModel* LensModelObject = LensInfo.LensModel->GetDefaultObject<ULensModel>())
 	{
@@ -199,6 +200,14 @@ FLensFileExchange::FLensFileExchange(const TSharedRef<FJsonObject>& InLensFileJs
 		return;
 	}
 
+	const USphericalLensModel* SphericalLensModel = USphericalLensModel::StaticClass()->GetDefaultObject<USphericalLensModel>();
+	if (Metadata.LensInfo.DistortionModel != SphericalLensModel->GetShortModelName())
+	{
+		GetFeedbackContext()->Log(LogCameraCalibrationEditor.GetCategoryName(), ELogVerbosity::Error, TEXT("Only the Spherical distortion model is supported by ulens import"));
+		bOutIsValidJson = false;
+		return;
+	}
+
 	const TSharedPtr<FJsonObject>* SensorDimensionsJsonObject;
 	const FString SensorDimensionsJsonFieldName = FJsonObjectConverter::StandardizeCase(GET_MEMBER_NAME_CHECKED(FLensFileExchange, SensorDimensions).ToString());
 	if (InLensFileJson->TryGetObjectField(SensorDimensionsJsonFieldName, SensorDimensionsJsonObject))
@@ -207,15 +216,17 @@ FLensFileExchange::FLensFileExchange(const TSharedRef<FJsonObject>& InLensFileJs
 		{
 			if (SensorDimensions.Units != ELensFileUnit::Millimeters)
 			{
-				GetFeedbackContext()->Log(LogCameraCalibrationEditor.GetCategoryName(), ELogVerbosity::Warning, TEXT("Invalid unit for sensor dimensions"));
+				GetFeedbackContext()->Log(LogCameraCalibrationEditor.GetCategoryName(), ELogVerbosity::Error, TEXT("Sensor dimensions must be specified in millimeters"));
+				bOutIsValidJson = false;
 			}
 		}
 		else
 		{
 			GetFeedbackContext()->CategorizedLogf(LogCameraCalibrationEditor.GetCategoryName(),
-												  ELogVerbosity::Warning,
+												  ELogVerbosity::Error,
 												  TEXT("Error parsing '%s' field"),
 												  *SensorDimensionsJsonFieldName);
+			bOutIsValidJson = false;
 		}
 	}
 	else
@@ -229,6 +240,14 @@ FLensFileExchange::FLensFileExchange(const TSharedRef<FJsonObject>& InLensFileJs
 
 	if (!bOutIsValidJson)
 	{
+		return;
+	}
+
+	if (!FMath::IsFinite(SensorDimensions.Width) || !FMath::IsFinite(SensorDimensions.Height)
+		|| SensorDimensions.Width <= 0.0f || SensorDimensions.Height <= 0.0f)
+	{
+		GetFeedbackContext()->Log(LogCameraCalibrationEditor.GetCategoryName(), ELogVerbosity::Error, TEXT("Sensor dimensions must be finite and greater than zero"));
+		bOutIsValidJson = false;
 		return;
 	}
 
@@ -343,29 +362,15 @@ FLensFileExchange::FLensFileExchange(const TSharedRef<FJsonObject>& InLensFileJs
 	}
 }
 
-bool FLensFileExchange::PopulateLensFile(ULensFile& OutLensFile) const
+void FLensFileExchange::PopulateLensFile(ULensFile& OutLensFile) const
 {
 	FLensInfo& LensInfo = OutLensFile.LensInfo;
 
-	const USphericalLensModel* SphericalLensModel = USphericalLensModel::StaticClass()->GetDefaultObject<USphericalLensModel>();
-	const bool bIsSphericalLensModel = Metadata.LensInfo.DistortionModel == SphericalLensModel->GetShortModelName();
-	if (bIsSphericalLensModel)
-	{
-		LensInfo.LensModel = USphericalLensModel::StaticClass();
-	}
-	else
-	{
-		GetFeedbackContext()->CategorizedLogf(LogCameraCalibrationEditor.GetCategoryName(),
-											  ELogVerbosity::Error,
-											  TEXT("Only %s is supported at the moment"),
-											  *SphericalLensModel->GetShortModelName().ToString());
-		return false;
-	}
+	LensInfo.LensModel = USphericalLensModel::StaticClass();
 
-	LensInfo.LensModelName = Metadata.LensInfo.ModelName.ToString();
-	LensInfo.LensSerialNumber = Metadata.LensInfo.SerialNumber.ToString();
+	LensInfo.LensModelName = Metadata.LensInfo.ModelName;
+	LensInfo.LensSerialNumber = Metadata.LensInfo.SerialNumber;
 
-	// TODO: Handle unit conversions, assuming units are stored in millimeters
 	LensInfo.SensorDimensions.X = SensorDimensions.Width;
 	LensInfo.SensorDimensions.Y = SensorDimensions.Height;
 
@@ -404,7 +409,6 @@ bool FLensFileExchange::PopulateLensFile(ULensFile& OutLensFile) const
 		}
 	}
 
-	return true;
 }
 
 void FLensFileExchange::ExtractFocalLengthTable(const ULensFile* LensFile)
@@ -697,6 +701,12 @@ void FLensFileExchange::PopulateFocalLengthTable(ULensFile& OutLensFile, const F
 				}
 			}
 
+			if (Metadata.FxFyUnits == ELensFileUnit::Millimeters)
+			{
+				FxFy.X /= SensorDimensions.Width;
+				FxFy.Y /= SensorDimensions.Height;
+			}
+
 			OutLensFile.AddFocalLengthPoint(Focus, Zoom, FFocalLengthInfo{ FxFy });
 		}
 		else
@@ -745,6 +755,12 @@ void FLensFileExchange::PopulateImageCenterTable(ULensFile& OutLensFile, const F
 				{
 					FxFy.Y = Value;
 				}
+			}
+
+			if (Metadata.CxCyUnits == ELensFileUnit::Millimeters)
+			{
+				FxFy.X /= SensorDimensions.Width;
+				FxFy.Y /= SensorDimensions.Height;
 			}
 
 			OutLensFile.AddImageCenterPoint(Focus, Zoom, FImageCenterInfo{ FxFy });

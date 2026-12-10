@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "SMVVMConditionParameter.h" 
 #include "EdGraphSchema_K2.h"
@@ -31,6 +32,8 @@ void SConditionParameter::Construct(const FArguments& InArgs, UWidgetBlueprint* 
 
 	ViewCondition = InArgs._Condition;
 	check(InArgs._Condition);
+	// Undo/Redo can destroy the UEdGraphPin that GraphPin points to.
+	InArgs._Condition->OnWrapperGraphModified.AddSP(this, &SConditionParameter::HandleWrapperGraphModified);
 
 	ParameterId = InArgs._ParameterId;
 	check(ParameterId.IsValid());
@@ -129,6 +132,13 @@ void SConditionParameter::Construct(const FArguments& InArgs, UWidgetBlueprint* 
 int32 SConditionParameter::GetCurrentWidgetIndex() const
 {
 	return bDefaultValueVisible && bAllowDefault ? 0 : 1;
+}
+
+void SConditionParameter::HandleWrapperGraphModified()
+{
+	GraphPin.Reset();
+	bDefaultValueVisible = false;
+	Invalidate(EInvalidateWidgetReason::Layout);
 }
 
 ECheckBoxState SConditionParameter::OnGetIsBindArgumentChecked() const

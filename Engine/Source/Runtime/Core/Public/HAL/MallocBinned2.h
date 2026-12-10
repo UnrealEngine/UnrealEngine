@@ -1,10 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
 #include "CoreTypes.h"
 #include "Async/UniqueLock.h"
-#include "AutoRTFM.h"
 #include "HAL/Allocators/CachedOSPageAllocator.h"
 #include "HAL/Allocators/CachedOSVeryLargePageAllocator.h"
 #include "HAL/Allocators/PooledVirtualMemoryAllocator.h"
@@ -266,15 +266,12 @@ public:
 	// FMalloc interface.
 	virtual bool IsInternallyThreadSafe() const override;
 
-	UE_AUTORTFM_NOAUTORTFM
 	virtual void* Malloc(SIZE_T Size, uint32 Alignment) override;
 
 	void* MallocNoTLS(SIZE_T Size, uint32 Alignment);
 
-	UE_AUTORTFM_NOAUTORTFM
 	virtual void* Realloc(void* Ptr, SIZE_T NewSize, uint32 Alignment) override;
 
-	UE_AUTORTFM_NOAUTORTFM
 	virtual void Free(void* Ptr) override;
 
 	void FreeNoTLS(void* Ptr);
@@ -343,7 +340,7 @@ public:
 	virtual void DumpAllocatorStats(class FOutputDevice& Ar) override;
 	
 	static uint16 SmallBinSizes[UE_MB2_SMALL_POOL_COUNT];
-	static FMallocBinned2* MallocBinned2;
+	static CORE_API FMallocBinned2* MallocBinned2;
 	// Mapping of sizes to small table indices
 	static uint8 MemSizeToPoolIndex[1 + (UE_MB2_MAX_SMALL_POOL_SIZE >> UE_MBC_BIN_SIZE_SHIFT)];
 

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "LevelSequenceActor.h"
 #include "UObject/ConstructorHelpers.h"
@@ -11,6 +12,7 @@
 #include "Evaluation/MovieSceneEvaluationState.h"
 #include "Engine/ActorChannel.h"
 #include "Engine/LevelStreaming.h"
+#include "Engine/NetDriver.h"
 #include "Logging/MessageLog.h"
 #include "Misc/UObjectToken.h"
 #include "Net/UnrealNetwork.h"
@@ -274,7 +276,11 @@ void ALevelSequenceActor::EndPlay(const EEndPlayReason::Type EndPlayReason)
 		// mark the sub-object as garbage. Otherwise, re-entering relevancy will recreate the actor on the client
 		// but may find and assign the existing yet-un-GC'd player sub-object from the previous actor instance.
 		// Actor sub-objects may be automatically marked garbage some day, but for now we take care of it manually.
-		if (LevelSequenceActorCVars::bMarkSequencePlayerAsGarbageOnDestroy && (EndPlayReason == EEndPlayReason::Destroyed))
+		// Only the legacy package map has this problem. Iris resolves stable sub-objects against the new owner
+		// and does not support default sub-objects being marked as garbage.
+		const UNetDriver* NetDriver = GetNetDriver();
+		const bool bUsingIrisReplication = NetDriver && NetDriver->IsUsingIrisReplication();
+		if (LevelSequenceActorCVars::bMarkSequencePlayerAsGarbageOnDestroy && !bUsingIrisReplication && (EndPlayReason == EEndPlayReason::Destroyed))
 		{
 			Player->MarkAsGarbage();
 		}
@@ -385,12 +391,13 @@ void ALevelSequenceActor::SetSequence(ULevelSequence* InSequence)
 
 void ALevelSequenceActor::InitializePlayer()
 {
-	if (LevelSequenceAsset && GetWorld()->IsGameWorld())
+	ULevelSequencePlayer* Player = GetSequencePlayer();
+	if (Player && LevelSequenceAsset && GetWorld()->IsGameWorld())
 	{
 		// Level sequence is already loaded. Initialize the player if it's not already initialized with this sequence
-		if (LevelSequenceAsset != GetSequencePlayer()->GetSequence() || GetSequencePlayer()->GetEvaluationTemplate().GetRunner() == nullptr)
+		if (LevelSequenceAsset != Player->GetSequence() || Player->GetEvaluationTemplate().GetRunner() == nullptr)
 		{
-			GetSequencePlayer()->Initialize(LevelSequenceAsset, GetLevel(), CameraSettings);
+			Player->Initialize(LevelSequenceAsset, GetLevel(), CameraSettings);
 		}
 	}
 }

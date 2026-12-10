@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Misc/AssetRegistryInterface.h"
 
@@ -13,6 +14,8 @@
 #include "UObject/Package.h"
 #include "UObject/UObjectGlobals.h"
 #include "UObject/UObjectIterator.h"
+
+const FName NAME_EnginePackage("/Script/Engine");
 
 IAssetRegistryInterface* IAssetRegistryInterface::Default = nullptr;
 IAssetRegistryInterface* IAssetRegistryInterface::GetPtr()
@@ -94,7 +97,6 @@ namespace Utils
 
 	void PopulateSkipClasses(TSet<FTopLevelAssetPath>& OutSkipUncookedClasses, TSet<FTopLevelAssetPath>& OutSkipCookedClasses)
 	{
-		const FName NAME_EnginePackage(GetScriptPackageNameEngine());
 		UPackage* EnginePackage = Cast<UPackage>(StaticFindObjectFast(UPackage::StaticClass(), nullptr, NAME_EnginePackage));
 		{
 			OutSkipUncookedClasses.Reset();
@@ -189,7 +191,6 @@ namespace Utils
 	}
 
 	static FName ScriptPackageNameCoreUObject("/Script/CoreUObject");
-	static FName ScriptPackageNameEngine("/Script/Engine");
 	static FName ScriptPackageNameBlueprintGraph("/Script/BlueprintGraph");
 	static FName ScriptPackageNameUnrealEd("/Script/UnrealEd");
 	static FName ClassNameObject("Object");
@@ -201,10 +202,6 @@ namespace Utils
 	FName GetScriptPackageNameCoreUObject()
 	{
 		return ScriptPackageNameCoreUObject;
-	}
-	FName GetScriptPackageNameEngine()
-	{
-		return ScriptPackageNameEngine;
 	}
 	FName GetScriptPackageNameBlueprintGraph()
 	{
@@ -244,15 +241,15 @@ namespace Utils
 	}
 	FTopLevelAssetPath GetClassPathBlueprintCore()
 	{
-		return FTopLevelAssetPath(GetScriptPackageNameEngine(), GetClassNameBlueprintCore());
+		return FTopLevelAssetPath(NAME_EnginePackage, GetClassNameBlueprintCore());
 	}
 	FTopLevelAssetPath GetClassPathBlueprint()
 	{
-		return FTopLevelAssetPath(GetScriptPackageNameEngine(), GetClassNameBlueprint());
+		return FTopLevelAssetPath(NAME_EnginePackage, GetClassNameBlueprint());
 	}
 	FTopLevelAssetPath GetClassPathBlueprintGeneratedClass()
 	{
-		return FTopLevelAssetPath(GetScriptPackageNameEngine(), GetClassNameBlueprintGeneratedClass());
+		return FTopLevelAssetPath(NAME_EnginePackage, GetClassNameBlueprintGeneratedClass());
 	}
 
 } // namespace UE::AssetRegistry

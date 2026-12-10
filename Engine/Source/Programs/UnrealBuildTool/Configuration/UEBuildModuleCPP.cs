@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 //#define LOG_PCH_PARSING
 
@@ -174,7 +175,8 @@ namespace UnrealBuildTool
 						BuildProducts.Add(generatedItem, BuildProductType.BuildResource);
 					}
 				}
-				if (Rules.Target.LinkType == TargetLinkType.Monolithic)
+				// A module that skips compilation (ModuleRules.bSkipCompilation) writes no precompiled manifest
+				if (Rules.Target.LinkType == TargetLinkType.Monolithic && !Rules.bSkipCompilation)
 				{
 					BuildProducts.Add(PrecompiledManifestLocation, BuildProductType.BuildResource);
 
@@ -559,6 +561,12 @@ namespace UnrealBuildTool
 			// If the module is precompiled, read the object files from the manifest
 			if (Rules.bUsePrecompiled && Target.LinkType == TargetLinkType.Monolithic)
 			{
+				// A module that skips compilation (ModuleRules.bSkipCompilation) links no code, so its precompiled objects are not needed
+				if (Rules.bSkipCompilation)
+				{
+					return LinkInputFiles;
+				}
+
 				if (!FileReference.Exists(PrecompiledManifestLocation))
 				{
 					Logger.LogError("Missing precompiled manifest for '{Name}', '{Manifest}. This module can not be referenced in a monolithic precompiled build, remove this reference or migrate to a fully compiled source build.", Name, PrecompiledManifestLocation);
@@ -623,7 +631,7 @@ namespace UnrealBuildTool
 			}
 			else
 			{
-				InputFiles = FindInputFiles(Target.Platform, DirectoryToSourceFiles, Logger);
+				InputFiles = FindInputFiles(Target.Platform, DirectoryToSourceFiles, Logger, Rules.bForceIncludeTestsFolder);
 			}
 
 			{
@@ -655,6 +663,19 @@ namespace UnrealBuildTool
 			}
 
 			Graph.AddHeaderFiles(InputFiles.AllHeaderFiles.ToArray());
+
+			// A module that skips compilation (ModuleRules.bSkipCompilation) compiles nothing, neither its sources nor its UHT output
+			// (UEBuildTarget.ValidateBuildOnlyOptions refuses it wherever UBT can see the module being loaded by name)
+			if (Rules.bSkipCompilation)
+			{
+				// Its generated files are still written, as on the compile path below (which also compiles the .cpp ones): the headers
+				// are build products and on its dependents' include path
+				foreach (KeyValuePair<string, IEnumerable<string>> kv in Rules.FilesToGenerate)
+				{
+					Graph.CreateIntermediateTextFile(FileReference.Combine(IntermediateDirectory, "Gen", kv.Key), kv.Value, false);
+				}
+				return LinkInputFiles;
+			}
 
 			// We are building with IWYU and thismodule does not support it, early out
 			if (Target.bIWYU && Rules.IWYUSupport == IWYUSupport.None)
@@ -926,13 +947,14 @@ namespace UnrealBuildTool
 			}
 
 			// Generate files provided through module rules.
+			List<FileItem> RulesGeneratedCPPFiles = [];
 			foreach (KeyValuePair<string, IEnumerable<string>> kv in Rules.FilesToGenerate)
 			{
 				FileReference generatedFileRef = FileReference.Combine(IntermediateDirectory, "Gen", kv.Key);
 				FileItem generatedFile = Graph.CreateIntermediateTextFile(generatedFileRef, kv.Value, false);
 				if (generatedFileRef.HasExtension(".cpp"))
 				{
-					CPPFiles.Add(generatedFile);
+					RulesGeneratedCPPFiles.Add(generatedFile);
 				}
 			}
 
@@ -1094,6 +1116,22 @@ namespace UnrealBuildTool
 						AdaptiveFiles.RemoveAll(new HashSet<FileItem>(NormalFiles).Contains);
 					}
 					LinkInputFiles.AddRange(CompileFilesWithToolChain(Target, ToolChain, CppCompileEnvironment, ModuleCompileEnvironment, NormalFiles, AdaptiveFiles, Graph).ObjectFiles);
+				}
+			}
+
+			// Own unity group so content that varies between machines, such as installed platforms, does not change the module's other unity files
+			if (RulesGeneratedCPPFiles.Count > 0)
+			{
+				if (bModuleUsesUnityBuild)
+				{
+					Unity.GenerateUnitySource(Target, RulesGeneratedCPPFiles, [], CppCompileEnvironment, WorkingSet, $"Gen.{(Rules.ShortName ?? Name)}", IntermediateDirectory, Graph, SourceFileToUnityFile,
+						out List<FileItem> NormalFiles, out List<FileItem> AdaptiveFiles, NumIncludedBytesPerUnityCPP);
+					ModuleCompileEnvironment.FileInlineSourceMap = new(CppCompileEnvironment.FileInlineSourceMap);
+					LinkInputFiles.AddRange(CompileFilesWithToolChain(Target, ToolChain, CppCompileEnvironment, ModuleCompileEnvironment, NormalFiles, AdaptiveFiles, Graph).ObjectFiles);
+				}
+				else
+				{
+					LinkInputFiles.AddRange(ToolChain.CompileAllCPPFiles(CppCompileEnvironment, RulesGeneratedCPPFiles, IntermediateDirectory, Name, Graph).ObjectFiles);
 				}
 			}
 
@@ -1861,6 +1899,11 @@ namespace UnrealBuildTool
 				return false;
 			}
 
+			if (ModuleCompileEnvironment.bStaticAnalyzerExtensions != CompileEnvironment.bStaticAnalyzerExtensions)
+			{
+				return false;
+			}
+
 			return true;
 		}
 
@@ -1995,6 +2038,18 @@ namespace UnrealBuildTool
 				}
 			}
 
+			if (CompileEnvironment.bStaticAnalyzerExtensions != BaseCompileEnvironment.bStaticAnalyzerExtensions)
+			{
+				if (CompileEnvironment.bStaticAnalyzerExtensions)
+				{
+					Variant += ".SAExt";
+				}
+				else
+				{
+					Variant += ".NoSAExt";
+				}
+			}
+
 			// Always add the cpp standard into the filename to prevent variants when the engine standard is mismatched with a project
 			switch (CompileEnvironment.CppStandard)
 			{
@@ -2042,6 +2097,7 @@ namespace UnrealBuildTool
 			CompileEnvironment.bValidateExperimentalApi = ModuleCompileEnvironment.bValidateExperimentalApi;
 			CompileEnvironment.bRequiresPlatformSDK = ModuleCompileEnvironment.bRequiresPlatformSDK;
 			CompileEnvironment.bUseUnity = ModuleCompileEnvironment.bUseUnity; // Used by cache bucket. We want shared pch in same bucket
+			CompileEnvironment.bStaticAnalyzerExtensions = ModuleCompileEnvironment.bStaticAnalyzerExtensions;
 		}
 
 		/// <summary>
@@ -2615,6 +2671,15 @@ namespace UnrealBuildTool
 				{
 					Result.bCreateDebugInfo = false;
 				}
+
+				if (Rules.Plugin != null && Rules.Target.EnableDebugInfoPlugins.Contains(Rules.Plugin.Name))
+				{
+					Result.bCreateDebugInfo = true;
+				}
+				else if (Rules.Target.EnableDebugInfoModules.Contains(Name))
+				{
+					Result.bCreateDebugInfo = true;
+				}
 			}
 		}
 
@@ -2683,7 +2748,7 @@ namespace UnrealBuildTool
 			Result.CppCompileWarnings = CppCompileWarnings.CreateShallowCopy(Rules.CppCompileWarningSettings);
 			Result.bDisableStaticAnalysis = Rules.bDisableStaticAnalysis || (Target.bStaticAnalyzerProjectOnly && Rules.bTreatAsEngineModule);
 			Result.bStaticAnalyzerExtensions = Rules.bStaticAnalyzerExtensions;
-			Result.StaticAnalyzerRulesets = Rules.StaticAnalyzerRulesets;
+			Result.StaticAnalyzerRulesets = Rules.StaticAnalyzerRulesets.Count > 0 ? Rules.StaticAnalyzerRulesets : [.. Target.StaticAnalyzerRulesets];
 			Result.StaticAnalyzerCheckers = Rules.StaticAnalyzerCheckers;
 			Result.StaticAnalyzerDisabledCheckers = Rules.StaticAnalyzerDisabledCheckers;
 			Result.StaticAnalyzerAdditionalCheckers = Rules.StaticAnalyzerAdditionalCheckers;
@@ -2896,6 +2961,7 @@ namespace UnrealBuildTool
 			CompileEnvironment.bValidateFormatStrings = Rules.bValidateFormatStrings;
 			CompileEnvironment.bValidateInternalApi = Rules.bValidateInternalApi;
 			CompileEnvironment.bValidateExperimentalApi = Rules.bValidateExperimentalApi;
+			CompileEnvironment.bStaticAnalyzerExtensions = Rules.bStaticAnalyzerExtensions;
 
 			// Override compile environment
 			CompileEnvironment.bIsBuildingDLL = !Target.ShouldCompileMonolithic();
@@ -2952,10 +3018,13 @@ namespace UnrealBuildTool
 			IReadOnlySet<string> ExcludedNames = UEBuildPlatform.GetBuildPlatform(Platform).GetExcludedFolderNames();
 			InputFileCollection InputFiles = new InputFileCollection();
 
+			// Directories the module rules leave out of this target (ModuleRules.SkipSourceDirectories)
+			HashSet<DirectoryReference>? SkipDirectories = GetSkipSourceDirectories();
+
 			SourceDirectories = new HashSet<DirectoryReference>();
 			foreach (DirectoryItem Dir in ModuleDirectories)
 			{
-				FindInputFilesFromDirectoryRecursiveTests(Dir, ExcludedNames, SourceDirectories, DirectoryToSourceFiles, InputFiles, Logger);
+				FindInputFilesFromDirectoryRecursiveTests(Dir, ExcludedNames, SourceDirectories, DirectoryToSourceFiles, InputFiles, Logger, SkipDirectories);
 			}
 
 			return InputFiles;
@@ -2967,20 +3036,33 @@ namespace UnrealBuildTool
 		/// <param name="Platform">The platform the module is being built for</param>
 		/// <param name="DirectoryToSourceFiles">Map of directory to source files inside it</param>
 		/// <param name="Logger">Logger for output</param>
+		/// <param name="IncludeTestFiles">Whether files in the module root's Tests/ folder are included in the file list</param>
 		/// <returns>Set of source files that should be built</returns>
-		public InputFileCollection FindInputFiles(UnrealTargetPlatform Platform, Dictionary<DirectoryItem, FileItem[]> DirectoryToSourceFiles, ILogger Logger)
+		public InputFileCollection FindInputFiles(UnrealTargetPlatform Platform, Dictionary<DirectoryItem, FileItem[]> DirectoryToSourceFiles, ILogger Logger, bool IncludeTestFiles = false)
 		{
 			IReadOnlySet<string> ExcludedNames = UEBuildPlatform.GetBuildPlatform(Platform).GetExcludedFolderNames();
 
 			InputFileCollection InputFiles = new InputFileCollection();
 
+			// Directories the module rules leave out of this target (ModuleRules.SkipSourceDirectories)
+			HashSet<DirectoryReference>? SkipDirectories = GetSkipSourceDirectories();
+
 			SourceDirectories = new HashSet<DirectoryReference>();
 			foreach (DirectoryItem Dir in ModuleDirectories)
 			{
-				FindInputFilesFromDirectoryRecursive(Dir, ExcludedNames, SourceDirectories, DirectoryToSourceFiles, InputFiles, Logger);
+				FindInputFilesFromDirectoryRecursive(Dir, ExcludedNames, SourceDirectories, DirectoryToSourceFiles, InputFiles, Logger, IncludeTestFiles, SkipDirectories);
 			}
 
 			return InputFiles;
+		}
+
+		/// <summary>
+		/// Gets the directories the module rules leave out of this target (ModuleRules.SkipSourceDirectories)
+		/// </summary>
+		/// <returns>The skipped directories, or null when the module skips none</returns>
+		internal HashSet<DirectoryReference>? GetSkipSourceDirectories()
+		{
+			return Rules.SkipSourceDirectories.Count > 0 ? new HashSet<DirectoryReference>(Rules.SkipSourceDirectories.Select(x => DirectoryReference.Combine(ModuleDirectory, x))) : null;
 		}
 
 		/// <summary>
@@ -2992,7 +3074,8 @@ namespace UnrealBuildTool
 		/// <param name="DirectoryToSourceFiles">Map from directory to source files inside it</param>
 		/// <param name="InputFiles">Collection of source files, categorized by type</param>
 		/// <param name="Logger">Logger for output</param>
-		public void FindInputFilesFromDirectoryRecursiveTests(DirectoryItem BaseDirectory, IReadOnlySet<string> ExcludedNames, HashSet<DirectoryReference> SourceDirectories, Dictionary<DirectoryItem, FileItem[]> DirectoryToSourceFiles, InputFileCollection InputFiles, ILogger Logger)
+		/// <param name="SkipDirectories">Directories whose files are listed for the makefile's checks but never built (null: none)</param>
+		public void FindInputFilesFromDirectoryRecursiveTests(DirectoryItem BaseDirectory, IReadOnlySet<string> ExcludedNames, HashSet<DirectoryReference> SourceDirectories, Dictionary<DirectoryItem, FileItem[]> DirectoryToSourceFiles, InputFileCollection InputFiles, ILogger Logger, IReadOnlySet<DirectoryReference>? SkipDirectories = null)
 		{
 			bool bIgnoreFileFound;
 			FileItem[] SourceFiles = FindInputFilesFromDirectory(BaseDirectory, InputFiles, out bIgnoreFileFound, Logger);
@@ -3004,6 +3087,13 @@ namespace UnrealBuildTool
 
 			foreach (DirectoryItem SubDirectory in BaseDirectory.EnumerateDirectories())
 			{
+				if (SkipDirectories != null && SkipDirectories.Contains(SubDirectory.Location))
+				{
+					// A skipped tree's files are recorded for the makefile's new-file checks only (so it stays valid); none is built
+					FindInputFilesFromDirectoryRecursive(SubDirectory, ExcludedNames, new HashSet<DirectoryReference>(), DirectoryToSourceFiles, new InputFileCollection(), Logger, true);
+					continue;
+				}
+
 				if (ExcludedNames.Contains(SubDirectory.Name))
 				{
 					continue;
@@ -3018,12 +3108,12 @@ namespace UnrealBuildTool
 					}
 					else
 					{
-						FindInputFilesFromDirectoryRecursiveTests(SubDirectory, ExcludedNames, SourceDirectories, DirectoryToSourceFiles, InputFiles, Logger);
+						FindInputFilesFromDirectoryRecursiveTests(SubDirectory, ExcludedNames, SourceDirectories, DirectoryToSourceFiles, InputFiles, Logger, SkipDirectories);
 					}
 				}
 				else
 				{
-					FindInputFilesFromDirectoryRecursiveTests(SubDirectory, ExcludedNames, SourceDirectories, DirectoryToSourceFiles, InputFiles, Logger);
+					FindInputFilesFromDirectoryRecursiveTests(SubDirectory, ExcludedNames, SourceDirectories, DirectoryToSourceFiles, InputFiles, Logger, SkipDirectories);
 				}
 			}
 
@@ -3052,7 +3142,9 @@ namespace UnrealBuildTool
 		/// <param name="DirectoryToSourceFiles">Map from directory to source files inside it</param>
 		/// <param name="InputFiles">Collection of source files, categorized by type</param>
 		/// <param name="Logger">Logger for output</param>
-		static void FindInputFilesFromDirectoryRecursive(DirectoryItem BaseDirectory, IReadOnlySet<string> ExcludedNames, HashSet<DirectoryReference> SourceDirectories, Dictionary<DirectoryItem, FileItem[]> DirectoryToSourceFiles, InputFileCollection InputFiles, ILogger Logger)
+		/// <param name="IncludeTestFiles">Whether the "Tests" folder is included or not.</param>
+		/// <param name="SkipDirectories">Directories whose files are listed for the makefile's checks but never built (null: none)</param>
+		static void FindInputFilesFromDirectoryRecursive(DirectoryItem BaseDirectory, IReadOnlySet<string> ExcludedNames, HashSet<DirectoryReference> SourceDirectories, Dictionary<DirectoryItem, FileItem[]> DirectoryToSourceFiles, InputFileCollection InputFiles, ILogger Logger, bool IncludeTestFiles = false, IReadOnlySet<DirectoryReference>? SkipDirectories = null)
 		{
 			bool bIgnoreFileFound;
 			FileItem[] SourceFiles = FindInputFilesFromDirectory(BaseDirectory, InputFiles, out bIgnoreFileFound, Logger);
@@ -3064,9 +3156,20 @@ namespace UnrealBuildTool
 
 			foreach (DirectoryItem SubDirectory in BaseDirectory.EnumerateDirectories())
 			{
-				if (!ExcludedNames.Contains(SubDirectory.Name))
+				// Skip Tests folder, only on first level encountered
+				if (!IncludeTestFiles && SubDirectory.Name == "Tests")
 				{
-					FindInputFilesFromDirectoryRecursive(SubDirectory, ExcludedNames, SourceDirectories, DirectoryToSourceFiles, InputFiles, Logger);
+					continue;
+				}
+
+				if (SkipDirectories != null && SkipDirectories.Contains(SubDirectory.Location))
+				{
+					// A skipped tree's files are recorded for the makefile's new-file checks only (so it stays valid); none is built
+					FindInputFilesFromDirectoryRecursive(SubDirectory, ExcludedNames, new HashSet<DirectoryReference>(), DirectoryToSourceFiles, new InputFileCollection(), Logger, true);
+				}
+				else if (!ExcludedNames.Contains(SubDirectory.Name))
+				{
+					FindInputFilesFromDirectoryRecursive(SubDirectory, ExcludedNames, SourceDirectories, DirectoryToSourceFiles, InputFiles, Logger, true, SkipDirectories);
 				}
 			}
 

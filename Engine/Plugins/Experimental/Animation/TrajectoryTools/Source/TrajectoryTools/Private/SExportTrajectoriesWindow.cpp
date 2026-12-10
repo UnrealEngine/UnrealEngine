@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "SExportTrajectoriesWindow.h"
 
@@ -188,24 +189,66 @@ void SPreviewTrajectoryViewport::UpdatePreviewPoseFromScrubTime(double InTraceSt
 	const FVector ScrubSamplePosition = PreviewData->OutputTrajectory.Samples[ScrubSampleIndex].Position;
 	const FQuat ScrubSampleOrientation = PreviewData->OutputTrajectory.Samples[ScrubSampleIndex].Orientation;
 
-	// Update transform first, in case, we aren't able to update the pose itself.
-	PreviewComponent->SetWorldTransform(FTransform(ScrubSampleOrientation, ScrubSamplePosition), false, nullptr, ETeleportType::TeleportPhysics);
-
-	// Get preview pose buffer.
-	TArray<FTransform>& EditablePose = PreviewComponent->GetEditableComponentSpaceTransforms();
-	if (EditablePose.Num() == PreviewData->OutputTrajectory.Poses[ScrubSampleIndex].Num())
+	// Sample the source trajectory at the current scrub time.
+	TArray<FTransform> InterpolatedPose;
+	if (!FTrajectoryToolsLibrary::GetPoseAtTimeInTrajectory(PreviewData->SourceTrajectories[PreviewData->SourceIndex], ScrubSampleTime, InterpolatedPose) || InterpolatedPose.IsEmpty())
 	{
-		EditablePose = PreviewData->OutputTrajectory.Poses[ScrubSampleIndex];
-	}
-	else
-	{
-		UE_LOGFMT(LogTemp, Warning, "Preview Skeletal Mesh Cmp transform buffer does not match the recorded sample pose buffer size. {num1} vs {num2}", EditablePose.Num(), PreviewData->OutputTrajectory.Poses[ScrubSampleIndex].Num());
 		return;
 	}
 
+	// Mirror the export's RootBakeMode so what the animator sees is what gets exported.
+	const FTransform RootBoneTransformInComponentSpace = InterpolatedPose[0];
+	const FTransform TrajectoryTransformInWorldSpace(ScrubSampleOrientation, ScrubSamplePosition);
+
+	FTransform PreviewComponentWorld;
+	TArray<FTransform> PreviewPose;
+	PreviewPose.SetNum(InterpolatedPose.Num());
+
+	switch (PreviewData->Details->ExportSettings.RootBakeMode)
+	{
+		case ETrajectoryRootBakeMode::TrajectoryOnly:
+		
+			// Drop the root-bone animation from the rendered pose so the preview matches the export.
+			PreviewComponentWorld = TrajectoryTransformInWorldSpace;
+			PreviewPose[0] = FTransform::Identity;
+			for (int32 BoneIndex = 1; BoneIndex < InterpolatedPose.Num(); ++BoneIndex)
+			{
+				PreviewPose[BoneIndex] = InterpolatedPose[BoneIndex].GetRelativeTransform(RootBoneTransformInComponentSpace);
+			}
+			break;
+
+		case ETrajectoryRootBakeMode::TrajectoryAndRootBone:
+		
+			// Matches editor viewport preview from Rewind Debugger.
+			PreviewComponentWorld = TrajectoryTransformInWorldSpace;
+			PreviewPose = InterpolatedPose;
+			break;
+
+		case ETrajectoryRootBakeMode::RootBoneOnly:
+		
+			// Recorded path stripped. Mesh ends up at the recorded root bone transform.
+			PreviewComponentWorld = FTransform::Identity;
+			PreviewPose = InterpolatedPose;
+			break;
+
+		default:
+		
+			checkNoEntry();
+			return;
+	}
+
+	// Place preview component at recorded trajectory transform.
+	PreviewComponent->SetWorldTransform(PreviewComponentWorld, false, nullptr, ETeleportType::TeleportPhysics);
+
 	// Update current preview pose.
-	FTrajectoryToolsLibrary::GetPoseAtTimeInTrajectory(PreviewData->SourceTrajectories[PreviewData->SourceIndex], ScrubSampleTime, EditablePose);
-	
+	TArray<FTransform>& EditablePose = PreviewComponent->GetEditableComponentSpaceTransforms();
+	if (EditablePose.Num() != PreviewPose.Num())
+	{
+		UE_LOGFMT(LogTemp, Warning, "Preview Skeletal Mesh Cmp transform buffer does not match the recorded sample pose buffer size. {num1} vs {num2}", EditablePose.Num(), PreviewPose.Num());
+		return;
+	}
+	EditablePose = PreviewPose;
+
 	// Apply new transforms.
 	PreviewComponent->ApplyEditedComponentSpaceTransforms();
 

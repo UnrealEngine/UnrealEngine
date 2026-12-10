@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 #include "Net/Core/Trace/NetDebugName.h"
 #include "Hash/CityHash.h"
 #include "Containers/Map.h"
@@ -125,8 +126,12 @@ FNetDebugName const* GetReliabilityNetDebugName(bool bIsReliable)
 
 const FNetDebugName* CreatePersistentNetDebugName(const TCHAR* Name, uint32 NameLen)
 {
-	const FNetDebugName* DebugName;
-	FPersistentNetDebugNames::Get().CreatePersistentNetDebugName(Name, NameLen, DebugName);
+	const FNetDebugName* DebugName = nullptr;
+
+	UE_AUTORTFM_OPEN
+	{
+		FPersistentNetDebugNames::Get().CreatePersistentNetDebugName(Name, NameLen, DebugName);
+	};
 
 	return DebugName;
 }

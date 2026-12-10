@@ -1,11 +1,15 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
 #include "EngineDefines.h"
 #include "Rendering/SkyAtmosphereCommonData.h"
+#include "UObject/StrongObjectPtr.h"
 
 struct FSkyAtmosphereDynamicState;
+class FTexture;
+class UTexture2D;
 class FSkyAtmosphereRenderSceneInfo;
 class USkyAtmosphereComponent;
 
@@ -40,6 +44,13 @@ public:
 
 	bool bStaticLightingBuilt;
 	FSkyAtmosphereRenderSceneInfo* RenderSceneInfo;
+
+	/**
+	 * Rendering thread: the cooked LUTs' current texture resources (USkyAtmosphereComponent::SetCookedLUTs), read from the
+	 * textures at each call so a rebuilt resource is picked up. False unless r.SkyAtmosphere.UseCookedLUTs was 1 when the proxy
+	 * was created and both textures have an initialized resource.
+	 */
+	ENGINE_API bool GetCookedLUTs(const FTexture*& OutTransmittanceLut, const FTexture*& OutMultiScatteredLuminanceLut) const;
 private:
 
 	FAtmosphereSetup AtmosphereSetup;
@@ -55,6 +66,10 @@ private:
 
 	bool OverrideAtmosphericLight[NUM_ATMOSPHERE_LIGHTS];
 	FVector OverrideAtmosphericLightDirection[NUM_ATMOSPHERE_LIGHTS];
+
+	/** The cooked LUT textures, held for the proxy's lifetime; null unless both were set and r.SkyAtmosphere.UseCookedLUTs was 1 */
+	TStrongObjectPtr<UTexture2D> CookedTransmittanceLut;
+	TStrongObjectPtr<UTexture2D> CookedMultiScatteredLuminanceLut;
 
 	friend class FSkyAtmosphereStateStreamImpl;
 };

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -140,6 +141,7 @@ public:
 		CustomResetToDefault = Other.CustomResetToDefault;
 		EditConditionValue = Other.EditConditionValue;
 		OnEditConditionValueChanged = Other.OnEditConditionValueChanged;
+		EditConditionToggleVisibilityOverride = Other.EditConditionToggleVisibilityOverride;
 		CustomDragDropHandler = Other.CustomDragDropHandler;
 		PropertyHandles = Other.PropertyHandles;
 		return *this;
@@ -344,7 +346,18 @@ public:
 		OnEditConditionValueChanged = InOnEditConditionValueChanged;
 		return *this;
 	}
-	
+
+	/**
+	 * Overrides the visibility of this row's inline edit-condition toggle widget (e.g. pass Collapsed to hide it).
+	 * Presentation-only and distinct from the HideEditConditionToggle UPROPERTY metadata, which suppresses the
+	 * toggle at its source (the toggle handler is never bound).
+	 */
+	FDetailWidgetRow& EditConditionToggleVisibility(const TAttribute<EVisibility>& InVisibility)
+	{
+		EditConditionToggleVisibilityOverride = InVisibility;
+		return *this;
+	}
+
 	/**
 	 * Sets a handler for the row to be a source or target of drag-and-drop operations.
 	 */
@@ -443,6 +456,8 @@ public:
 	TAttribute<bool> EditConditionValue;
 	/** Custom edit condition value changed handler. */
 	FOnBooleanValueChanged OnEditConditionValueChanged;
+	/** Overrides the visibility of the inline edit-condition toggle widget. Presentation-only; distinct from the HideEditConditionToggle UPROPERTY metadata. */
+	TAttribute<EVisibility> EditConditionToggleVisibilityOverride = EVisibility::Visible;
 	/** Custom handler for drag-and-drop of the row */
 	TSharedPtr<IDetailDragDropHandler> CustomDragDropHandler;
 	/* All property handle that this custom widget represent */

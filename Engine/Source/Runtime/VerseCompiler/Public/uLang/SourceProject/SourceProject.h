@@ -1,7 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
+#include "AutoRTFM/Defines.h"
 #include "uLang/Common/Containers/SharedPointerArray.h"
 #include "uLang/Common/Misc/Optional.h"
 #include "uLang/Common/Text/UTF8String.h"
@@ -17,7 +19,7 @@ class CSourceProject;
 /**
  * Abstraction of a source file
  **/
-class ISourceSnippet : public CSharedMix
+class AUTORTFM_OVERRIDE_MAY_DISABLE ISourceSnippet : public CSharedMix
 {
 public:
 
@@ -118,6 +120,7 @@ public:
         bool                   _bEnableSceneGraph = false; // If true, Scene Graph is enabled. This impacts the asset digest that is generated.
         bool                   _bEnableSceneGraphAnimation = false; // If true, Scene Graph Animation is enabled. This impacts the asset digest that is generated.
         bool                   _bDefsInClassesInAssetManifests = true; // See FVersePackageSettings::_bDefsInClassesInAssetManifests
+        bool                   _bEnableVNI = true;    // If true, then non-imported native types will need VNI code generation.  Otherwise, those types will use UHT code genration
 
         uint32_t GetUploadedAtFNVersion(uint32_t Default) const
         {
@@ -170,6 +173,7 @@ public:
             Generator->Update(&_bEnableSceneGraph, sizeof(_bEnableSceneGraph), "SSettings::_bEnableSceneGraph");
             Generator->Update(&_bEnableSceneGraphAnimation, sizeof(_bEnableSceneGraphAnimation), "SSettings::_bEnableSceneGraphAnimation");
             Generator->Update(&_bDefsInClassesInAssetManifests, sizeof(_bDefsInClassesInAssetManifests), "SSettings::_bDefsInClassesInAssetManifests");
+            Generator->Update(&_bEnableVNI, sizeof(_bEnableVNI), "SSettings::_bEnableVNI");
         }
     };
 
@@ -229,9 +233,11 @@ public:
 
     /// Construct from name
     CSourcePackage(const CUTF8StringView& Name, const TSRef<CSourceModule>& RootModule) : _RootModule(RootModule), _Name(Name) {}
+    CSourcePackage(const CUTF8StringView Name, const CUTF8StringView PublicName, const TSRef<CSourceModule>& RootModule) : _RootModule(RootModule), _Name(Name), _PublicName(PublicName) {}
     virtual ~CSourcePackage() = default;
 
     const CUTF8String& GetName() const { return _Name; }
+    const CUTF8String& GetPublicName() const { return _PublicName; }
     const SSettings& GetSettings() const { return _Settings; }
     virtual EOrigin GetOrigin() const { return EOrigin::Unknown; }
     virtual const CUTF8String& GetDirPath() const { return CUTF8String::GetEmpty(); }
@@ -259,6 +265,9 @@ private:
 
     /// Name of this package
     CUTF8String _Name;
+
+    /// Name of this package that will be visible to end users.
+    CUTF8String _PublicName;
 
     /// Fingerprint of this package
     FSolFingerprint _Fingerprint;
@@ -353,5 +362,18 @@ bool CSourceModule::VisitAll(FunctionType&& Lambda) // non-const version
 
     return true;
 }
+
+/* Amalgamated
+ *****************************************************************************/
+
+struct VRIToAmalgamate
+{
+    uLang::CUTF8String RootVRI;
+    uLang::CUTF8String DigestBaseName;
+};
+
+VERSECOMPILER_API int NumVRIsToAmalgamate();
+VERSECOMPILER_API const VRIToAmalgamate* GetVRIsToAmalgamate();
+VERSECOMPILER_API uLang::TOptional<uLang::CUTF8String> GetBuiltInBaseName(const uLang::CUTF8StringView VersePath);
 
 }

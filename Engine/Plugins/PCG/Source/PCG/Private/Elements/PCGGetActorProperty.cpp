@@ -1,14 +1,15 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Elements/PCGGetActorProperty.h"
 
 #include "GameFramework/Actor.h"
 #include "PCGContext.h"
-#include "PCGComponent.h"
+#include "PCGGraphExecutionStateInterface.h"
+#include "PCGNode.h"
 #include "PCGParamData.h"
 #include "Data/PCGPointData.h"
 #include "Helpers/PCGActorHelpers.h"
-#include "Helpers/PCGBlueprintHelpers.h"
 #include "Helpers/PCGDynamicTrackingHelpers.h"
 #include "Helpers/PCGPropertyHelpers.h"
 #include "Helpers/PCGHelpers.h"
@@ -268,16 +269,21 @@ bool FPCGGetActorPropertyElement::ExecuteInternal(FPCGContext* InContext) const
 #endif
 
 	// First find the actor depending on the selection
-	UPCGComponent* OriginalComponent = UPCGBlueprintHelpers::GetOriginalComponent(*Context);
+	IPCGGraphExecutionSource* OriginalSource = Context->ExecutionSource.IsValid() ? Context->ExecutionSource->GetExecutionState().GetOriginalSource() : nullptr;
+	if (!OriginalSource)
+	{
+		OriginalSource = Context->ExecutionSource.Get();
+	}
+	AActor* OriginalActor = OriginalSource ? OriginalSource->GetExecutionState().GetTypedTarget<AActor>() : nullptr;
 	TFunction<bool(const AActor*)> BoundsCheck = [](const AActor*) -> bool { return true; };
 	auto NoSelfIgnoreCheck = [](const AActor*) -> bool { return true; };
 
-	if (OriginalComponent && OriginalComponent->GetOwner() && Settings->ActorSelector.bMustOverlapSelf)
+	if (OriginalActor && Settings->ActorSelector.bMustOverlapSelf)
 	{
-		const FBox ActorBounds = PCGHelpers::GetActorBounds(OriginalComponent->GetOwner());
-		BoundsCheck = [Settings, ActorBounds, OriginalComponent](const AActor* OtherActor) -> bool
+		const FBox ActorBounds = PCGHelpers::GetActorBounds(OriginalActor);
+		BoundsCheck = [ActorBounds, OriginalSource](const AActor* OtherActor) -> bool
 		{
-			const FBox OtherActorBounds = OtherActor ? PCGHelpers::GetGridBounds(OtherActor, OriginalComponent) : FBox(EForceInit::ForceInit);
+			const FBox OtherActorBounds = OtherActor ? PCGHelpers::GetGridBounds(OtherActor, OriginalSource) : FBox(EForceInit::ForceInit);
 			return ActorBounds.Intersect(OtherActorBounds);
 		};
 	}
@@ -288,7 +294,7 @@ bool FPCGGetActorPropertyElement::ExecuteInternal(FPCGContext* InContext) const
 		Algo::Transform(Context->PathsToObjectsAndDataIndex, ActorsFromInput, [](const TTuple<FSoftObjectPath, int32, int32>& InPath) { return Cast<AActor>(InPath.Get<0>().ResolveObject()); });
 	}
 
-	TArray<AActor*> FoundActors = PCGActorSelector::FindActors(Settings->ActorSelector, OriginalComponent, BoundsCheck, NoSelfIgnoreCheck, ActorsFromInput);
+	TArray<AActor*> FoundActors = PCGActorSelector::FindActors(Settings->ActorSelector, OriginalSource, BoundsCheck, NoSelfIgnoreCheck, ActorsFromInput);
 
 #if WITH_EDITOR
 	// Setup dynamic tracking if needed

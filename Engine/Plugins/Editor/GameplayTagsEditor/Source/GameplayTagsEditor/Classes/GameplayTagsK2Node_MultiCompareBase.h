@@ -1,13 +1,16 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 
 #pragma once
 
 #include "K2Node.h"
+#include "K2Node_ReferenceIdentityInterface.h"
 #include "GameplayTagsK2Node_MultiCompareBase.generated.h"
 
+/** Each compare class names itself with a family of its own and no value; the case count and the tags are pins, not identity. */
 UCLASS()
-class UGameplayTagsK2Node_MultiCompareBase : public UK2Node
+class UGameplayTagsK2Node_MultiCompareBase : public UK2Node, public IK2Node_ReferenceIdentityInterface
 {
 	GENERATED_UCLASS_BODY()
 

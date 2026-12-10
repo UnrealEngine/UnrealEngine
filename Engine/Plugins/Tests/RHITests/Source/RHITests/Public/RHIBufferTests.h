@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -232,7 +233,124 @@ private:
 		return bResult;
 	}
 
+	// A typed view of a format narrower than 32 bits per component: a GPU copy into the buffer, then a clear of a range in its
+	// middle, then a readback. The buffer is cleared through the view first, so an RHI that keeps a copy of the buffer for such
+	// views has one before the copy. The range ends inside a 32-bit word for formats under 4 bytes, so that word holds a cleared
+	// element and a copied one.
+	template <typename ValueType, uint32 NumTestBytes>
+	static bool RunTest_CopyAndClear_NarrowTypedBuffer(
+		  FRHICommandListImmediate& RHICmdList
+		, EPixelFormat Format
+		, const ValueType& ClearValue
+		, void(FRHIComputeCommandList::* ClearPtr)(FRHIUnorderedAccessView*, ValueType const&)
+		, const uint8(&TestValue)[NumTestBytes]
+	)
+	{
+		const FString TestName = FString::Printf(TEXT("RunTest_CopyAndClear_NarrowTypedBuffer - Format: %s"), GPixelFormats[Format].Name);
+
+		if (!GPixelFormats[Format].Supported)
+		{
+			UE_LOGF(LogRHIUnitTestCommandlet, Display, "Test skipped. \"%ls\". Unsupported format.", *TestName);
+			return true;
+		}
+
+		const uint32 BufferSize = 2048;
+		const uint32 Stride = GPixelFormats[Format].BlockBytes;
+		checkf(NumTestBytes == Stride, TEXT("TestValue must hold one element of the format."));
+
+		TArray<uint8> SourceData;
+		SourceData.SetNumUninitialized(BufferSize);
+		for (uint32 Index = 0; Index < BufferSize; ++Index)
+		{
+			SourceData[Index] = static_cast<uint8>(Index * 7 + 1);
+		}
+
+		FResourceArrayUploadArrayView UploadView(SourceData);
+		FBufferRHIRef SourceBuffer = RHICmdList.CreateBuffer(
+			FRHIBufferCreateDesc::Create(*(TestName + TEXT(" Source")), BufferSize, 0, BUF_VertexBuffer | BUF_SourceCopy)
+			.SetInitialState(ERHIAccess::CopySrc)
+			.SetInitActionResourceArray(&UploadView));
+
+		FBufferRHIRef Buffer = RHICmdList.CreateBuffer(
+			FRHIBufferCreateDesc::Create(*TestName, BufferSize, 0, BUF_VertexBuffer | BUF_ShaderResource | BUF_UnorderedAccess | BUF_SourceCopy)
+			.SetInitialState(ERHIAccess::UAVMask));
+
+		auto UAVCreateDesc = FRHIViewDesc::CreateBufferUAV()
+			.SetType(FRHIViewDesc::EBufferType::Typed)
+			.SetFormat(Format);
+
+		FUnorderedAccessViewRHIRef WholeResourceUAV = RHICmdList.CreateUnorderedAccessView(Buffer, UAVCreateDesc);
+		FShaderResourceViewRHIRef SRV = RHICmdList.CreateShaderResourceView(Buffer, FRHIViewDesc::CreateBufferSRV()
+			.SetType(FRHIViewDesc::EBufferType::Typed)
+			.SetFormat(Format));
+
+		const uint32 TestOffset = FMath::Max(16u, uint32(RHIGetMinimumAlignmentForBufferBackedSRV(Format)));
+		uint32 NumElements = (BufferSize - 2 * TestOffset) / Stride;
+		if (Stride < 4)
+		{
+			NumElements -= 1;
+		}
+
+		UAVCreateDesc
+			.SetOffsetInBytes(TestOffset)
+			.SetNumElements(NumElements);
+
+		FUnorderedAccessViewRHIRef OffsetUAV = RHICmdList.CreateUnorderedAccessView(Buffer, UAVCreateDesc);
+
+		TArray<uint8> Expected = SourceData;
+		for (uint32 Element = 0; Element < NumElements; ++Element)
+		{
+			FMemory::Memcpy(&Expected[TestOffset + Element * Stride], TestValue, Stride);
+		}
+
+		ValueType ZerosValue;
+		FMemory::Memset(&ZerosValue, 0, sizeof(ZerosValue));
+
+		RHICmdList.Transition(FRHITransitionInfo(WholeResourceUAV, ERHIAccess::Unknown, ERHIAccess::UAVCompute));
+		(RHICmdList.*ClearPtr)(WholeResourceUAV, ZerosValue);
+
+		RHICmdList.Transition({
+			FRHITransitionInfo(Buffer, ERHIAccess::Unknown, ERHIAccess::CopyDest),
+			FRHITransitionInfo(SourceBuffer, ERHIAccess::Unknown, ERHIAccess::CopySrc)
+		});
+		RHICmdList.CopyBufferRegion(Buffer, 0, SourceBuffer, 0, BufferSize);
+
+		RHICmdList.Transition(FRHITransitionInfo(OffsetUAV, ERHIAccess::Unknown, ERHIAccess::UAVCompute));
+		(RHICmdList.*ClearPtr)(OffsetUAV, ClearValue);
+
+		RHICmdList.Transition(FRHITransitionInfo(Buffer, ERHIAccess::Unknown, ERHIAccess::CopySrc));
+		const bool bResult = VerifyBufferContents(*FString::Printf(TEXT("%s - copy, then clear offset UAV"), *TestName), RHICmdList, Buffer, Expected);
+
+		RHICmdList.ImmediateFlush(EImmediateFlushType::FlushRHIThreadFlushResources);
+
+		return bResult;
+	}
+
 public:
+	static bool Test_RHICopyAndClear_NarrowTypedBuffer(FRHICommandListImmediate& RHICmdList)
+	{
+		// The format cases run whenever this test runs: a RHI test filter that names this test does not name its cases
+		bool bResult = true;
+
+		const FUintVector4 ClearValueUint8(0x01, 0x23, 0x45, 0x67);
+		const FUintVector4 ClearValueUint16(0x0123, 0x4567, 0x89ab, 0xcdef);
+		const FVector4f ClearValueFloat(0.2345f, 0.8499f, 0.417f, 0.00145f);
+
+		bResult &= RunTest_CopyAndClear_NarrowTypedBuffer(RHICmdList, PF_R8_UINT          , ClearValueUint8 , &FRHICommandListImmediate::ClearUAVUint , { 0x01 });
+		bResult &= RunTest_CopyAndClear_NarrowTypedBuffer(RHICmdList, PF_R8G8B8A8_UINT    , ClearValueUint8 , &FRHICommandListImmediate::ClearUAVUint , { 0x01, 0x23, 0x45, 0x67 });
+		bResult &= RunTest_CopyAndClear_NarrowTypedBuffer(RHICmdList, PF_R16_UINT         , ClearValueUint16, &FRHICommandListImmediate::ClearUAVUint , { 0x23, 0x01 });
+		bResult &= RunTest_CopyAndClear_NarrowTypedBuffer(RHICmdList, PF_R16G16_UINT      , ClearValueUint16, &FRHICommandListImmediate::ClearUAVUint , { 0x23, 0x01, 0x67, 0x45 });
+		bResult &= RunTest_CopyAndClear_NarrowTypedBuffer(RHICmdList, PF_R16G16B16A16_UINT, ClearValueUint16, &FRHICommandListImmediate::ClearUAVUint , { 0x23, 0x01, 0x67, 0x45, 0xab, 0x89, 0xef, 0xcd });
+		bResult &= RunTest_CopyAndClear_NarrowTypedBuffer(RHICmdList, PF_R16F             , ClearValueFloat , &FRHICommandListImmediate::ClearUAVFloat, { 0x81, 0x33 });
+
+		// A normalized format takes a float clear: a uint clear of it is undefined on D3D12 and Vulkan.
+		// SNORM -1.0 encodes as -127 (0x81), 1.0 as 127 (0x7f), 1/127 as 1 (0x01) and -1/127 as -1 (0xff).
+		const FVector4f ClearValueSnorm8(-1.0f, 1.0f, 1.0f / 127.0f, -1.0f / 127.0f);
+		bResult &= RunTest_CopyAndClear_NarrowTypedBuffer(RHICmdList, PF_R8G8B8A8_SNORM   , ClearValueSnorm8, &FRHICommandListImmediate::ClearUAVFloat, { 0x81, 0x7f, 0x01, 0xff });
+
+		return bResult;
+	}
+
 	static bool Test_RHIClearUAVUint_VertexBuffer(FRHICommandListImmediate& RHICmdList)
 	{
 		bool bResult = true;

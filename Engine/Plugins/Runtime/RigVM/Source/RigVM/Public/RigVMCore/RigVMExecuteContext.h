@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -28,6 +29,7 @@
 #include "Trace/Detail/Channel.h"
 #include "UObject/NameTypes.h"
 #include "UObject/ObjectMacros.h"
+#include "UObject/Stack.h"
 #include "UObject/StructOnScope.h"
 #include "UObject/UnrealNames.h"
 #include "UObject/UnrealType.h"
@@ -861,10 +863,14 @@ public:
 		Frame->Slices.Last().SetOffset(Frame->SliceOffsetsPerInstruction[GetPublicData<>().InstructionIndex]);
 	}
 
-	void EndLoopSlice()
+	// Never pop below the base slice: GetSlice() reads Slices.Last(), so the base must always be present. Returns false
+	// when no loop slice is open, which the EndBlock handler reports as a failed run.
+	bool EndLoopSlice()
 	{
-		ensure(Frame->Slices.Num() > 1);
-		ensure(Frame->Slices.Last().IsLoop());
+		if(Frame->Slices.Num() <= 1 || !Frame->Slices.Last().IsLoop())
+		{
+			return false;
+		}
 
 		// if this slice has reached its upperbound
 		// we want to make sure to increment the offset
@@ -879,6 +885,22 @@ public:
 				Frame->SliceOffsetsPerInstruction[PoppedSlice.GetInstructionOrCallableIndex()] += static_cast<uint16>(PoppedSlice.Num());
 			}
 		}
+		return true;
+	}
+
+	int32 GetSliceDepth() const
+	{
+		return Frame->Slices.Num();
+	}
+
+	// A nested range (RunInstructions, lazy branch) that ends without closing its blocks would leave loop slices on the
+	// stack for the rest of the run; the caller discards them, as EndCallableSlice does for a callable body.
+	void DiscardLoopSlicesAbove(int32 InDepth)
+	{
+		while(Frame->Slices.Num() > InDepth && Frame->Slices.Num() > 1 && Frame->Slices.Last().IsLoop())
+		{
+			Frame->Slices.Pop();
+		}
 	}
 
 	void BeginCallableSlice(int32 InCallableIndex)
@@ -891,8 +913,17 @@ public:
 
 	void EndCallableSlice()
 	{
-		ensure(Frame->Slices.Num() > 0);
-		ensure(Frame->Slices.Last().IsCallable());
+		// FRigVMCallstackGuard balances this against BeginCallableSlice. If control left the callable body before its
+		// EndBlock, a loop slice can still sit above the callable slice on unwind; discard those first, then pop the
+		// callable slice. Never pop below the base (itself a callable slice), which GetSlice() always needs.
+		while(Frame->Slices.Num() > 1 && !Frame->Slices.Last().IsCallable())
+		{
+			Frame->Slices.Pop();
+		}
+		if(Frame->Slices.Num() <= 1 || !Frame->Slices.Last().IsCallable())
+		{
+			return;
+		}
 
 		const FRigVMSlice PoppedSlice = Frame->Slices.Pop();
 		if(Frame->SliceOffsetsPerCallable.IsValidIndex(PoppedSlice.GetInstructionOrCallableIndex()))
@@ -980,8 +1011,13 @@ public:
 
 	void SetRuntimeSettings(FRigVMRuntimeSettings InRuntimeSettings)
 	{
+		if (InRuntimeSettings.MaximumArraySize <= 0)
+		{
+			FFrame::KismetExecutionMessage(*FString::Printf(TEXT("MaximumArraySize %d is invalid. Clamping it to 1."), InRuntimeSettings.MaximumArraySize), ELogVerbosity::Warning);
+			InRuntimeSettings.Validate();
+		}
+
 		GetPublicData<>().RuntimeSettings = InRuntimeSettings;
-		check(GetPublicData<>().RuntimeSettings.MaximumArraySize > 0);
 	}
 
 	void SetDefaultNameCache()
@@ -1065,6 +1101,21 @@ public:
 
 	FRigVMExecuteCallstack Callstack;
 	uint32 CallstackHash = 0;
+
+	// Instructions executed since the current root run began, checked against RigVM.MaxInstructionsPerRun. Reset at the
+	// root entry of ExecuteVM, incremented in the ExecuteInstructions loop, spanning nested (InvokeCallable) runs so
+	// recursion counts against the same budget.
+	uint64 NumInstructionsExecuted = 0;
+	// Per-run, so the ceiling logs once per root run (not a process-global static: that races across worker threads and
+	// silences the log for every later asset). Reset with the counter at the root entry.
+	bool bLoggedInstructionCeiling = false;
+	// Set when an execution limit or a refused loop index fails a run and checked by every interpreter iteration, so the
+	// failure survives nested runs whose caller restores the execute result (lazy branches). Reset at the root entry.
+	bool bExecutionLimitReached = false;
+	// Nested ExecuteInstructions frames in flight (callables, instruction ranges, lazy branches, nested entries). Each
+	// costs a large C++ frame, so the depth is bounded by RigVM.MaxCallableRecursionDepth at ExecuteInstructions entry.
+	// Reset at the root entry.
+	int32 ExecutionDepth = 0;
 
 	const FRigVMDispatchFactory* Factory = nullptr;
 	mutable TMap<FName, const FRigVMFunction*> DispatchFunctionMap;

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "NDIMediaModule.h"
 
@@ -28,7 +29,7 @@ FNDIMediaRuntimeLibrary::FNDIMediaRuntimeLibrary(const FString& InLibraryPath)
 
 	if (LibraryPath.IsEmpty())
 	{
-		UE_LOGF(LogNDIMedia, Error, "Unable to load NDI runtime library: Specified Path is empty.");
+		UE_LOGF(LogNDIMedia, Warning, "Unable to load NDI runtime library: Specified Path is empty.");
 		return;
 	}
 
@@ -53,22 +54,22 @@ FNDIMediaRuntimeLibrary::FNDIMediaRuntimeLibrary(const FString& InLibraryPath)
 				else
 				{
 					Lib = nullptr;
-					UE_LOGF(LogNDIMedia, Error, "Unable to initialize NDI library from \"%ls\".", *LibraryPath);
+					UE_LOGF(LogNDIMedia, Warning, "Unable to initialize NDI library from \"%ls\".", *LibraryPath);
 				}
 			}
 			else
 			{
-				UE_LOGF(LogNDIMedia, Error, "Unable to load NDI runtime library interface via \"NDIlib_v5_load\" from \"%ls\".", *LibraryPath);
+				UE_LOGF(LogNDIMedia, Warning, "Unable to load NDI runtime library interface via \"NDIlib_v5_load\" from \"%ls\".", *LibraryPath);
 			}
 		}
 		else
 		{
-			UE_LOGF(LogNDIMedia, Error, "Unable to load NDI runtime library entry point: \"NDIlib_v5_load\" from \"%ls\".", *LibraryPath);
+			UE_LOGF(LogNDIMedia, Warning, "Unable to load NDI runtime library entry point: \"NDIlib_v5_load\" from \"%ls\".", *LibraryPath);
 		}
 	}
 	else
 	{
-		UE_LOGF(LogNDIMedia, Error, "Unable to load NDI runtime library: \"%ls\".", *LibraryPath);
+		UE_LOGF(LogNDIMedia, Warning, "Unable to load NDI runtime library: \"%ls\".", *LibraryPath);
 	}
 
 	if (Lib == nullptr && LibHandle != nullptr)
@@ -116,16 +117,18 @@ void FNDIMediaModule::StartupModule()
     	MediaModule->RegisterPlayerFactory(*this);
     }
 
+	// Created before the runtime library check below so GetStreamReceiverManager() stays valid when NDI is unavailable.
+	StreamReceiverManager = MakeShared<FNDIStreamReceiverManager>();
+
 	if (!LoadModuleDependencies())
 	{
-		UE_LOG(LogNDIMedia, Error, TEXT("Unable to load \"" NDILIB_LIBRARY_NAME "\" from the specified location(s)."));
+		// An absent NDI runtime only means the feature is unavailable, which is expected without the SDK installed.
+		// Logging an error would fail any commandlet, since a non-zero error count becomes a non-zero exit code.
+		UE_LOGF(LogNDIMedia, Log, "Unable to load \"" NDILIB_LIBRARY_NAME "\" from the specified location(s).");
 		return;
 	}
 
-	DeviceProvider = MakeShared<FNDIDeviceProvider>();
-	IMediaIOCoreModule::Get().RegisterDeviceProvider(DeviceProvider.Get());
-
-	StreamReceiverManager = MakeShared<FNDIStreamReceiverManager>();
+	RegisterDeviceProvider();
 }
 
 void FNDIMediaModule::ShutdownModule()
@@ -144,15 +147,37 @@ void FNDIMediaModule::ShutdownModule()
 		MediaModule->UnregisterPlayerFactory(*this);
 	}
 
+	UnregisterDeviceProvider();
+
+	StreamReceiverManager.Reset();
+
+	NDILib.Reset();
+}
+
+void FNDIMediaModule::RegisterDeviceProvider()
+{
+	if (DeviceProvider.IsValid())
+	{
+		return;
+	}
+
+	DeviceProvider = MakeShared<FNDIDeviceProvider>();
+	IMediaIOCoreModule::Get().RegisterDeviceProvider(DeviceProvider.Get());
+}
+
+void FNDIMediaModule::UnregisterDeviceProvider()
+{
+	if (!DeviceProvider.IsValid())
+	{
+		return;
+	}
+
 	if (IMediaIOCoreModule::IsAvailable())
 	{
 		IMediaIOCoreModule::Get().UnregisterDeviceProvider(DeviceProvider.Get());
 	}
-	DeviceProvider.Reset();
 
-	StreamReceiverManager.Reset();
-	
-	NDILib.Reset();
+	DeviceProvider.Reset();
 }
 
 TSharedPtr<FNDISourceFinder> FNDIMediaModule::GetFindInstance()
@@ -199,6 +224,18 @@ int32 FNDIMediaModule::GetPlayabilityConfidenceScore(const FString& Url, const I
 		return 0;
 	}
 
+	// Report no confidence while the runtime library is unloaded, rather than handing out players
+	// that cannot receive anything.
+	if (!NDILib.IsValid() || !NDILib->IsLoaded())
+	{
+		if (OutErrors != nullptr)
+		{
+			OutErrors->Add(LOCTEXT("RuntimeLibraryNotLoaded", "The NDI runtime library is not loaded"));
+		}
+
+		return 0;
+	}
+
 	return 100;
 }
 
@@ -228,6 +265,11 @@ FGuid FNDIMediaModule::GetPlayerPluginGUID() const
 const TArray<FString>& FNDIMediaModule::GetSupportedPlatforms() const
 {
 	return SupportedPlatforms;
+}
+
+TArray<FString> FNDIMediaModule::GetSupportedUriSchemes() const
+{
+	return SupportedUriSchemes;
 }
 
 bool FNDIMediaModule::SupportsFeature(EMediaFeature Feature) const
@@ -337,6 +379,11 @@ void FNDIMediaModule::OnRuntimeLibrarySettingsChanged(const UNDIMediaSettings* I
 		{
 			NDILib = NewNDILib;
 			UpdateLibraryFullPath(GetMutableDefault<UNDIMediaSettings>(), NDILib);
+
+			// The library can become available after startup, so the provider is registered here as
+			// well. Without it the factory advertises full playability while GetDeviceProvider()
+			// stays null, leaving source enumeration empty for the rest of the session.
+			RegisterDeviceProvider();
 		}
 		else if (NDILib && NDILib->IsLoaded())
 		{
@@ -344,8 +391,13 @@ void FNDIMediaModule::OnRuntimeLibrarySettingsChanged(const UNDIMediaSettings* I
 		}
 		else
 		{
-			UE_LOGF(LogNDIMedia, Error, "No NDI runtime library could be loaded.");
+			UE_LOGF(LogNDIMedia, Warning, "No NDI runtime library could be loaded.");
 			UpdateLibraryFullPath(GetMutableDefault<UNDIMediaSettings>(), NDILib);
+
+			// Defensive: a loaded library is never swapped out for one that fails, since that takes
+			// the branch above and keeps the working library. Nothing can be enumerated without a
+			// library, so do not leave a provider registered either way.
+			UnregisterDeviceProvider();
 		}
 	}
 	else

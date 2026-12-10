@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "OpenColorIOShader.h"
 
@@ -91,6 +92,7 @@ uint64 FOpenColorIOShaderMapId::GetOpenColorIOHash() const
 
 	HashState.Update(*ShaderCodeAndConfigHash, ShaderCodeAndConfigHash.Len() * sizeof(FMemoryImageString::ElementType));
 	HashState.Update((const uint8*)&FeatureLevel, sizeof(FeatureLevel));
+	HashState.Update((const uint8*)&ParameterLayoutHash, sizeof(ParameterLayoutHash));
 
 	return HashState.Finalize().Hash;
 }
@@ -104,7 +106,8 @@ uint64 FOpenColorIOShaderMapId::GetOpenColorIOHash() const
 bool FOpenColorIOShaderMapId::operator==(const FOpenColorIOShaderMapId& InReferenceSet) const
 {
 	if (  ShaderCodeAndConfigHash != InReferenceSet.ShaderCodeAndConfigHash
-		|| FeatureLevel != InReferenceSet.FeatureLevel)
+		|| FeatureLevel != InReferenceSet.FeatureLevel
+		|| ParameterLayoutHash != InReferenceSet.ParameterLayoutHash)
 	{
 		return false;
 	}
@@ -134,10 +137,13 @@ bool FOpenColorIOShaderMapId::operator==(const FOpenColorIOShaderMapId& InRefere
 
 #if WITH_EDITOR
 
-void FOpenColorIOShaderMapId::AppendKeyString(FString& OutKeyString) const
+void FOpenColorIOShaderMapId::AppendKeyString(EShaderPlatform InShaderPlatform, FString& OutKeyString) const
 {
 	OutKeyString.Append(ShaderCodeAndConfigHash);
 	OutKeyString.AppendChar('_');
+
+	// Built at runtime, so unlike a static struct it reaches the key only from here (UE-398434).
+	OutKeyString.Appendf(TEXT("%08X"), ParameterLayoutHash);
 
 	{
 		const FSHAHash LayoutHash = GetShaderTypeLayoutHash(StaticGetTypeLayoutDesc<FOpenColorIOShaderMapContent>(), LayoutParams);
@@ -147,7 +153,7 @@ void FOpenColorIOShaderMapId::AppendKeyString(FString& OutKeyString) const
 	}
 
 	// Add the inputs for any shaders that are stored inline in the shader map
-	AppendKeyStringShaderDependencies(MakeArrayView(ShaderTypeDependencies), LayoutParams, OutKeyString);
+	AppendKeyStringShaderDependencies(MakeArrayView(ShaderTypeDependencies), LayoutParams, InShaderPlatform, OutKeyString);
 }
 
 void FOpenColorIOShaderType::BeginCompileShader(
@@ -249,15 +255,18 @@ void OpenColorIOShaderMapAppendKeyString(EShaderPlatform InPlatform, FString& Ou
 	OutKeyString += TEXT("_");
 }
 
-/** Creates a string key for the derived data cache given a shader map id. */
-static UE::DerivedData::FCacheKey GetOpenColorIOShaderMapKeyString(const FOpenColorIOShaderMapId& InShaderMapId, EShaderPlatform InPlatform)
+/** Creates a derived data cache key for the given OCIO shader map id and platform. */
+static UE::DerivedData::FCacheKey GetOpenColorIOShaderMapKey(const FOpenColorIOShaderMapId& InShaderMapId, EShaderPlatform InPlatform)
 {
 	const FName Format = LegacyShaderPlatformToShaderFormat(InPlatform);
 	FString ShaderMapKeyString = Format.ToString() + TEXT("_") + FString(FString::FromInt(GetTargetPlatformManagerRef().ShaderFormatVersion(Format))) + TEXT("_");
 	OpenColorIOShaderMapAppendKeyString(InPlatform, ShaderMapKeyString);
 	ShaderMapAppendKeyString(InPlatform, ShaderMapKeyString);
-	InShaderMapId.AppendKeyString(ShaderMapKeyString);
-	return UE::DerivedData::BuildLegacyCacheKey(TEXT("OCIOSM"), OPENCOLORIO_DERIVEDDATA_VER, ShaderMapKeyString);
+	InShaderMapId.AppendKeyString(InPlatform, ShaderMapKeyString);
+	ShaderMapKeyString += OPENCOLORIO_DERIVEDDATA_VER;
+
+	static UE::DerivedData::FCacheBucket Bucket(UTF8TEXTVIEW("OpenColorIO"));
+	return { Bucket, FIoHash::HashBuffer(MakeMemoryView(FTCHARToUTF8(ShaderMapKeyString))) };
 }
 
 void FOpenColorIOShaderMap::LoadFromDerivedDataCache(const FOpenColorIOTransformResource* InColorTransform, const FOpenColorIOShaderMapId& InShaderMapId, EShaderPlatform InPlatform, TRefCountPtr<FOpenColorIOShaderMap>& InOutShaderMap)
@@ -282,35 +291,40 @@ void FOpenColorIOShaderMap::LoadFromDerivedDataCache(const FOpenColorIOTransform
 			COOK_STAT(auto Timer = OpenColorIOShaderCookStats::UsageStats.TimeSyncWork());
 
 			using namespace UE::DerivedData;
-			const FCacheKey Key = GetOpenColorIOShaderMapKeyString(InShaderMapId, InPlatform);
+			const FCacheKey Key = GetOpenColorIOShaderMapKey(InShaderMapId, InPlatform);
+
+			FShaderCacheLoadContext LoadCtx;
 			FRequestOwner Owner(EPriority::Blocking);
-			GetCache().GetValue({{{InColorTransform->GetFriendlyName()}, Key}}, Owner, [InShaderMapId, InPlatform, &InOutShaderMap, &Timer](FCacheGetValueResponse&& Response)
+			GetCache().Get({{{InColorTransform->GetFriendlyName()}, Key}}, Owner, [&LoadCtx, &Timer](FCacheGetResponse&& Response)
 			{
 				if (Response.Status == EStatus::Ok)
 				{
-					COOK_STAT(Timer.AddHit(Response.Value.GetRawSize()));
+					LoadCtx.ReadFromRecord(Response.Record);
+					COOK_STAT(Timer.AddHit(LoadCtx.GetSerializedSize()));
+				}
+				else
+				{
+					COOK_STAT(Timer.TrackCyclesOnly());
+				}
+			});
+			Owner.Wait();
 
-					FSharedBuffer CachedData = Response.Value.GetData().Decompress();
-
-					InOutShaderMap = new FOpenColorIOShaderMap();
-					FMemoryReaderView Ar(CachedData, true);
-
-					// Deserialize from the cached data
-					InOutShaderMap->Serialize(Ar);
-
+			if (LoadCtx.HasData())
+			{
+				InOutShaderMap = new FOpenColorIOShaderMap();
+				if (InOutShaderMap->Serialize(LoadCtx))
+				{
 					checkSlow(InOutShaderMap->GetShaderMapId() == InShaderMapId);
-
-					// Register in the global map
+					// The friendly name is not part of the (content-addressed) serialized value; restore it
+					// live from the requesting color transform so debug/logging output stays populated after a DDC load.
+					InOutShaderMap->FriendlyName = InColorTransform->GetFriendlyName();
 					InOutShaderMap->Register(InPlatform);
 				}
 				else
 				{
-					// We should be build the data later, and we can track that the resource was built there when we push it to the DDC.
-					COOK_STAT(Timer.TrackCyclesOnly());
 					InOutShaderMap = nullptr;
 				}
-			});
-			Owner.Wait();
+			}
 		}
 		INC_FLOAT_STAT_BY(STAT_ShaderCompiling_DDCLoading,(float)OpenColorIOShaderDDCTime);
 	}
@@ -321,19 +335,16 @@ void FOpenColorIOShaderMap::SaveToDerivedDataCache()
 	using namespace UE::DerivedData;
 
 	COOK_STAT(auto Timer = OpenColorIOShaderCookStats::UsageStats.TimeSyncWork());
-	FValue Value;
-	{
-		TArray<uint8> SaveData;
-		FMemoryWriter Ar(SaveData, true);
-		Serialize(Ar);
-		Value = FValue::Compress(MakeSharedBufferFromArray(MoveTemp(SaveData)));
-	}
 
-	const FCacheKey Key = GetOpenColorIOShaderMapKeyString(GetContent()->ShaderMapId, GetShaderPlatform());
+	FShaderCacheSaveContext Ctx;
+	Serialize(Ctx);
+	check(!Ctx.GetMainArchive().IsError());
+
+	const FCacheKey Key = GetOpenColorIOShaderMapKey(GetContent()->ShaderMapId, GetShaderPlatform());
 	FRequestOwner Owner(EPriority::Normal);
-	GetCache().PutValue({{{GetFriendlyName()}, Key, Value}}, Owner);
+	GetCache().Put({{{GetFriendlyName()}, Ctx.BuildCacheRecord(Key)}}, Owner);
 	Owner.KeepAlive();
-	COOK_STAT(Timer.AddMiss(Value.GetRawSize()));
+	COOK_STAT(Timer.AddMiss(Ctx.GetSerializedSize()));
 }
 
 /**
@@ -383,9 +394,11 @@ void FOpenColorIOShaderMap::Compile(FOpenColorIOTransformResource* InColorTransf
 			// Setup the compilation environment.
 			InColorTransform->SetupShaderCompilationEnvironment(InPlatform, *InCompilationEnvironment);
   
-			// Store the ColorTransform name for debugging purposes.
+			// Store the ColorTransform name for debugging purposes. This lives on the shader map (not the
+			// content-addressed shader map content) so that the owner-derived name never perturbs the
+			// deterministic DDC value.
+			FriendlyName = InColorTransform->GetFriendlyName();
 			FOpenColorIOShaderMapContent* NewContent = new FOpenColorIOShaderMapContent(InPlatform);
-			NewContent->FriendlyName = InColorTransform->GetFriendlyName();
 			NewContent->OpenColorIOCompilationOutput = InOpenColorIOCompilationOutput;
 			NewContent->ShaderMapId = InShaderMapId;
 			AssignContent(NewContent);
@@ -444,7 +457,7 @@ void FOpenColorIOShaderMap::Compile(FOpenColorIOTransformResource* InColorTransf
 			{
 				TArray<int32> CurrentShaderMapId;
 				CurrentShaderMapId.Add(CompilingId);
-				GOpenColorIOShaderCompilationManager.FinishCompilation(*NewContent->FriendlyName, CurrentShaderMapId);
+				GOpenColorIOShaderCompilationManager.FinishCompilation(*FriendlyName, CurrentShaderMapId);
 			}
 		}
 	}
@@ -461,7 +474,7 @@ FShader* FOpenColorIOShaderMap::ProcessCompilationResultsForSingleJob(const TRef
 
 	const FOpenColorIOShaderType* OpenColorIOShaderType = CurrentJob->Key.ShaderType->GetOpenColorIOShaderType();
 	check(OpenColorIOShaderType);
-	Shader = OpenColorIOShaderType->FinishCompileShader(InShaderMapHash, *CurrentJob, GetContent()->FriendlyName);
+	Shader = OpenColorIOShaderType->FinishCompileShader(InShaderMapHash, *CurrentJob, FriendlyName);
 	bCompiledSuccessfully = CurrentJob->bSucceeded;
 
 	check(Shader && Shader->GetCodeSize() > 0);
@@ -639,13 +652,18 @@ FOpenColorIOShaderMap::~FOpenColorIOShaderMap()
 	AllOpenColorIOShaderMaps.RemoveSwap(this);
 }
 
-bool FOpenColorIOShaderMap::Serialize(FArchive& Ar)
+bool FOpenColorIOShaderMap::Serialize(FShaderSerializeContext& Ctx)
 {
 	// Note: This is saved to the DDC, not into packages (except when cooked)
 	// Backwards compatibility therefore will not work based on the version of Ar
 	// Instead, just bump OPENCOLORIO_DERIVEDDATA_VER
-	FShaderSerializeContext Ctx(Ar);
 	return Super::Serialize(Ctx);
+}
+
+bool FOpenColorIOShaderMap::Serialize(FArchive& Ar)
+{
+	FShaderSerializeContext Ctx(Ar);
+	return Serialize(Ctx);
 }
 
 #if WITH_EDITOR

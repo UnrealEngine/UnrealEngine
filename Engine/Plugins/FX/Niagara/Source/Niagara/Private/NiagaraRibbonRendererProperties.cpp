@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "NiagaraRibbonRendererProperties.h"
+#include "DataInterface/NiagaraDataInterfaceRibbon.h"
 #include "NiagaraModule.h"
 #include "NiagaraRendererRibbons.h"
 #include "NiagaraConstants.h"
@@ -30,13 +32,6 @@ namespace NiagaraRibbonRendererPropertiesPrivate
 	static FNiagaraVariableBase GetUniqueIDVariable() { return FNiagaraVariableBase(FNiagaraTypeDefinition::GetIntDef(), NAME_UniqueID); }
 
 	TArray<TWeakObjectPtr<UNiagaraRibbonRendererProperties>> RibbonRendererPropertiesToDeferredInit;
-}
-
-FNiagaraRibbonShapeCustomVertex::FNiagaraRibbonShapeCustomVertex()
-	: Position(0.0f)
-	, Normal(0.0f)
-	, TextureV(0.0f)
-{
 }
 
 FNiagaraRibbonUVSettings::FNiagaraRibbonUVSettings()
@@ -79,6 +74,11 @@ UNiagaraRibbonRendererProperties::UNiagaraRibbonRendererProperties()
 	, TessellationFactor(16)
 	, TessellationAngle(15)
 {
+#if WITH_EDITORONLY_DATA
+	RibbonInterfaceBinding.SetUsage(ENiagaraParameterBindingUsage::NotParticle);
+	RibbonInterfaceBinding.SetAllowedDataInterfaces({ UNiagaraDataInterfaceRibbon::StaticClass() });
+#endif
+
 	AttributeBindings =
 	{
 		&PositionBinding,
@@ -264,6 +264,11 @@ TArray<FNiagaraVariable> UNiagaraRibbonRendererProperties::GetBoundAttributes() 
 		BoundAttributes.AddUnique(MaterialUserParamBinding.Parameter);
 	}
 
+	if (RibbonInterfaceBinding.IsSetToDefault() == false)
+	{
+		BoundAttributes.AddUnique(RibbonInterfaceBinding.AliasedParameter);
+	}
+
 	return BoundAttributes;
 }
 #endif
@@ -271,6 +276,12 @@ TArray<FNiagaraVariable> UNiagaraRibbonRendererProperties::GetBoundAttributes() 
 bool UNiagaraRibbonRendererProperties::PopulateRequiredBindings(FNiagaraParameterStore& InParameterStore)
 {
 	bool bAnyAdded = Super::PopulateRequiredBindings(InParameterStore);
+
+	if (RibbonInterfaceBinding.ResolvedParameter.IsValid())
+	{
+		InParameterStore.AddParameter(RibbonInterfaceBinding.ResolvedParameter, false);
+		bAnyAdded = true;
+	}
 
 	for (const FNiagaraVariableAttributeBinding* Binding : AttributeBindings)
 	{
@@ -292,16 +303,20 @@ bool UNiagaraRibbonRendererProperties::PopulateRequiredBindings(FNiagaraParamete
 
 void UNiagaraRibbonRendererProperties::UpdateSourceModeDerivates(ENiagaraRendererSourceDataMode InSourceMode, bool bFromPropertyEdit)
 {
-	UNiagaraEmitterBase* SrcEmitter = GetTypedOuter<UNiagaraEmitterBase>();
-	if (SrcEmitter)
+	Super::UpdateSourceModeDerivates(InSourceMode, bFromPropertyEdit);
+
+	FVersionedNiagaraEmitterBase SrcEmitter = GetOuterEmitterBase();
+	if (SrcEmitter.Emitter)
 	{
+	#if WITH_EDITORONLY_DATA
+		RibbonInterfaceBinding.OnRenameEmitter(SrcEmitter.Emitter->GetUniqueEmitterName());
+	#endif
+
 		for (FNiagaraMaterialAttributeBinding& MaterialParamBinding : MaterialParameters.AttributeBindings)
 		{
-			MaterialParamBinding.CacheValues(SrcEmitter);
+			MaterialParamBinding.CacheValues(SrcEmitter.Emitter);
 		}
 	}
-
-	Super::UpdateSourceModeDerivates(InSourceMode, bFromPropertyEdit);
 }
 
 void UNiagaraRibbonRendererProperties::PostInitProperties()
@@ -568,6 +583,65 @@ void UNiagaraRibbonRendererProperties::PostEditChangeProperty(struct FPropertyCh
 	{
 		UpdateMICs();
 	}
+
+	if (MemberPropertyName == GET_MEMBER_NAME_CHECKED(UNiagaraRibbonRendererProperties, CustomVertices) ||
+		MemberPropertyName == GET_MEMBER_NAME_CHECKED(UNiagaraRibbonRendererProperties, bCustomShapeClosed) ||
+		MemberPropertyName == GET_MEMBER_NAME_CHECKED(UNiagaraRibbonRendererProperties, bAutoGenerateCustomNormals) ||
+		MemberPropertyName == GET_MEMBER_NAME_CHECKED(UNiagaraRibbonRendererProperties, bAutoGenerateCustomTextureV))
+	{
+		if (bAutoGenerateCustomNormals)
+		{
+			GenerateCustomShapeNormals();
+		}
+		if (bAutoGenerateCustomTextureV)
+		{
+			GenerateCustomShapeTextureV();
+		}
+	}
+}
+
+void UNiagaraRibbonRendererProperties::GenerateCustomShapeNormals()
+{
+	for (FNiagaraRibbonShapeCustomVertex& Vertex : CustomVertices)
+	{
+		Vertex.Normal = Vertex.Position.GetSafeNormal();
+	}
+}
+
+void UNiagaraRibbonRendererProperties::GenerateCustomShapeTextureV()
+{
+	const int32 NumVertices = CustomVertices.Num();
+	if (NumVertices == 0)
+	{
+		return;
+	}
+	if (NumVertices == 1)
+	{
+		CustomVertices[0].TextureV = 0.0f;
+		return;
+	}
+
+	const bool bClosed = bCustomShapeClosed != 0;
+	TArray<float> CumulativeLengths;
+	CumulativeLengths.SetNumUninitialized(NumVertices);
+	CumulativeLengths[0] = 0.0f;
+	for (int32 Index = 1; Index < NumVertices; ++Index)
+	{
+		CumulativeLengths[Index] = CumulativeLengths[Index - 1] + (CustomVertices[Index].Position - CustomVertices[Index - 1].Position).Size();
+	}
+
+	float TotalLength = CumulativeLengths[NumVertices - 1];
+	if (bClosed)
+	{
+		TotalLength += (CustomVertices[0].Position - CustomVertices[NumVertices - 1].Position).Size();
+	}
+
+	const float EvenSpacingDenominator = bClosed ? float(NumVertices) : float(NumVertices - 1);
+	for (int32 Index = 0; Index < NumVertices; ++Index)
+	{
+		// Fall back to even spacing if the cross-section has zero length.
+		CustomVertices[Index].TextureV = TotalLength > UE_SMALL_NUMBER ? CumulativeLengths[Index] / TotalLength : float(Index) / EvenSpacingDenominator;
+	}
 }
 
 const TArray<FNiagaraVariable>& UNiagaraRibbonRendererProperties::GetOptionalAttributes()
@@ -728,6 +802,10 @@ void UNiagaraRibbonRendererProperties::RenameVariable(const FNiagaraVariableBase
 {
 	Super::RenameVariable(OldVariable, NewVariable, InEmitter);
 #if WITH_EDITORONLY_DATA
+	if (InEmitter.Emitter)
+	{
+		RibbonInterfaceBinding.OnRenameVariable(OldVariable, NewVariable, InEmitter.Emitter->GetUniqueEmitterName());
+	}
 	MaterialParameters.RenameVariable(OldVariable, NewVariable, InEmitter, GetCurrentSourceMode());
 #endif
 }
@@ -736,10 +814,24 @@ void UNiagaraRibbonRendererProperties::RemoveVariable(const FNiagaraVariableBase
 {
 	Super::RemoveVariable(OldVariable, InEmitter);
 #if WITH_EDITORONLY_DATA
+	if (InEmitter.Emitter)
+	{
+		RibbonInterfaceBinding.OnRemoveVariable(OldVariable, InEmitter.Emitter->GetUniqueEmitterName());
+	}
 	MaterialParameters.RemoveVariable(OldVariable, InEmitter, GetCurrentSourceMode());
 #endif
 }
 
 #endif // WITH_EDITORONLY_DATA
+
+UNiagaraDataInterfaceRibbon* UNiagaraRibbonRendererProperties::ResolveRibbonDataInterface(const FNiagaraEmitterInstance* EmitterInstance) const
+{
+	if (EmitterInstance == nullptr || !RibbonInterfaceBinding.ResolvedParameter.IsValid())
+	{
+		return nullptr;
+	}
+	return Cast<UNiagaraDataInterfaceRibbon>(EmitterInstance->GetRendererBoundVariables().GetDataInterface(RibbonInterfaceBinding.ResolvedParameter));
+}
+
 #undef LOCTEXT_NAMESPACE
 

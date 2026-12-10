@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Player/LyraLocalPlayer.h"
 
@@ -103,9 +104,10 @@ ULyraSettingsShared* ULyraLocalPlayer::GetSharedSettings() const
 {
 	if (!SharedSettings)
 	{
-		// On PC it's okay to use the sync load because it only checks the disk
+		// On PC it's okay to use the sync load because it only checks the disk; the same holds in a browser, where saves live in
+		// the page's local file system and no platform login gates them
 		// This could use a platform tag to check for proper save support instead
-		bool bCanLoadBeforeLogin = PLATFORM_DESKTOP;
+		bool bCanLoadBeforeLogin = PLATFORM_DESKTOP || PLATFORM_WASM;
 		
 		if (bCanLoadBeforeLogin)
 		{

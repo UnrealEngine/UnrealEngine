@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Rigs/RigHierarchyMetadata.h"
 
@@ -109,6 +110,7 @@ UScriptStruct* FRigBaseMetadata::GetMetadataStruct(const ERigMetadataType& InTyp
 
 FRigBaseMetadata* FRigBaseMetadata::MakeMetadata(const FName& InName, ERigMetadataType InType)
 {
+	LLM_SCOPE_BYTAG(ControlRig_Hierarchy_Metadata);
 	check(InType != ERigMetadataType::Invalid);
 	
 	const UScriptStruct* Struct = GetMetadataStruct(InType);
@@ -133,6 +135,18 @@ void FRigBaseMetadata::DestroyMetadata(FRigBaseMetadata** Metadata)
 	}
 	FMemory::Free(Md);
 	Md = nullptr;
+}
+
+FRigBaseMetadata* FRigBaseMetadata::CopyMetadata(const FRigBaseMetadata* InSource)
+{
+	LLM_SCOPE_BYTAG(ControlRig_Hierarchy_Metadata);
+	check(InSource);
+	const UScriptStruct* Struct = GetMetadataStruct(InSource->GetType());
+	check(Struct);
+	FRigBaseMetadata* Copy = static_cast<FRigBaseMetadata*>(FMemory::Malloc(Struct->GetStructureSize()));
+	Struct->InitializeStruct(Copy, 1);
+	Struct->CopyScriptStruct(Copy, InSource, 1);
+	return Copy;
 }
 
 void FRigBaseMetadata::Serialize(FArchive& Ar)

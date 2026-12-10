@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "MLDeformerTrainingModel.h"
 #include "MLDeformerEditorModel.h"
@@ -16,13 +17,19 @@ FName UMLDeformerTrainingModel::DefaultMaskName = FName("MLD_DefaultMask");
 
 UMLDeformerModel* UMLDeformerTrainingModel::GetModel() const
 {
-	return EditorModel->GetModel();
+	return EditorModel ? EditorModel->GetModel() : nullptr;
 }
 
 void UMLDeformerTrainingModel::Init(UE::MLDeformer::FMLDeformerEditorModel* InEditorModel)
 {
 	EditorModel = InEditorModel;
 	ResetSampling();
+}
+
+void UMLDeformerTrainingModel::Release()
+{
+	EditorModel = nullptr;
+	TrainingControl.Reset();
 }
 
 void UMLDeformerTrainingModel::SetEditorModel(UE::MLDeformer::FMLDeformerEditorModel* InModel)
@@ -208,5 +215,18 @@ void UMLDeformerTrainingModel::SetDeviceList(const TArray<FString>& DeviceNames,
 	{
 		check(DeviceNames.IsValidIndex(PreferredDeviceIndex));
 		Model->SetTrainingDevice(DeviceNames[PreferredDeviceIndex]);
+	}
+}
+
+bool UMLDeformerTrainingModel::ShouldCancelTraining()
+{
+	return TrainingControl && TrainingControl->ShouldCancel();
+}
+
+void UMLDeformerTrainingModel::UpdateTrainingProgress(int32 CompletedIterations, int32 TotalIterations)
+{
+	if (TrainingControl)
+	{
+		TrainingControl->UpdateProgress(CompletedIterations, TotalIterations);
 	}
 }

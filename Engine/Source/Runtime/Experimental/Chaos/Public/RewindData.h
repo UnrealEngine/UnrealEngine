@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 #pragma once
 #include "Chaos/Core.h"
 #include "Chaos/ParticleHandle.h"
@@ -1690,6 +1691,18 @@ public:
 		}
 	}
 
+	TVal& FindOrAdd(const TKey Key, TVal&& Val)
+	{
+		if (int32* ExistingIdx = KeyToIdx.Find(Key))
+		{
+			return DenseVals[*ExistingIdx];
+		}
+
+		const int32 Idx = DenseVals.Emplace(MoveTemp(Val));
+		KeyToIdx.Add(Key, Idx);
+		return DenseVals[Idx];
+	}
+
 	const TVal& FindChecked(const TKey Key) const
 	{
 		const int32 Idx = KeyToIdx.FindChecked(Key);
@@ -2053,6 +2066,9 @@ public:
 	/** Remove cached pre resimulation state for particle*/
 	void CHAOS_API RemovePreResimState(Chaos::FGeometryParticleHandle* GeometryParticle);
 
+	/** Stamp the local frame of an explicit teleport so AccumulateErrorIfNecessary can skip the error pile-up if a resim window covers it. */
+	void CHAOS_API StampTeleportLocalFrame(Chaos::FGeometryParticleHandle& Handle, int32 FrameToStamp);
+
 	static bool CHAOS_API CheckVectorThreshold(FVec3 A, FVec3 B, float Threshold);
 	static bool CHAOS_API CheckQuaternionThreshold(FQuat A, FQuat B, float ThresholdDegrees);
 
@@ -2107,6 +2123,8 @@ private:
 		bool bResimAsFollower = true;	//Indicates the particle will always resim in the exact same way from game thread data
 		bool bNeedsResim = false;	//This particle needs resimulation, should have a higher priority when checking for valid rewind frames
 
+		int32 TeleportLocalFrame = INDEX_NONE;	//Local frame the latest server teleport landed at (INDEX_NONE when no pending stamp)
+
 		TDirtyObjectInfo(FDirtyPropertiesPool& InPropertiesPool, TObj& InObj, const int32 CurFrame, const int32 NumFrames, const bool bCacheOnePhase)
 			: History(NumFrames, bCacheOnePhase)
 			, ObjPtr(&InObj)
@@ -2119,10 +2137,12 @@ private:
 			: History(MoveTemp(Other.History))
 			, ObjPtr(Other.ObjPtr)
 			, PropertiesPool(Other.PropertiesPool)
+			, DirtyDynamics(Other.DirtyDynamics)
 			, LastDirtyFrame(Other.LastDirtyFrame)
 			, InitializedOnStep(Other.InitializedOnStep)
 			, bResimAsFollower(Other.bResimAsFollower)
 			, bNeedsResim(Other.bNeedsResim)
+			, TeleportLocalFrame(Other.TeleportLocalFrame)
 		{
 			Other.PropertiesPool = nullptr;
 		}
@@ -2176,6 +2196,7 @@ private:
 		FGeometryParticleHandle* HandlePtr;
 		FVec3 ErrorX = { 0,0,0 };
 		FQuat ErrorR = FQuat::Identity;
+		bool bResetError = false;
 
 	public:
 		FDirtyParticleErrorInfo(FGeometryParticleHandle& InHandle) : HandlePtr(&InHandle)
@@ -2187,9 +2208,13 @@ private:
 			ErrorR *= NewErrorR;
 		}
 
+		// Reset any accumulated error for this particle
+		void MarkForReset() { bResetError = true; }
+
 		FGeometryParticleHandle* GetObjectPtr() const { return HandlePtr; }
 		FVec3 GetErrorX() const { return ErrorX; }
 		FQuat GetErrorR() const { return ErrorR; }
+		bool WasMarkedForReset() const { return bResetError; }
 	};
 
 	template <typename TDirtyObjs, typename TObj>

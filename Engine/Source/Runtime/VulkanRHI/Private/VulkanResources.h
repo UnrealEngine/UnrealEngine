@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 	VulkanResources.h: Vulkan resource RHI definitions.
@@ -980,20 +981,13 @@ public:
 		return Allocation;
 	}
 
-	bool IsUniformView() const
-	{
-		return UniformViewSRV != nullptr;
-	}
-
 	FRHIDescriptorHandle GetBindlessHandle() const override
 	{
 		return BindlessHandle;
 	}
-	
+
 	void UpdateBindlessHandle(const FVulkanContextArray& Contexts, bool bImmediate);
 	VkDeviceAddress GetDeviceAddress() const;
-
-	void SetupUniformBufferView();
 
 	void AllocateMemory(const void* InitialData);
 
@@ -1005,7 +999,6 @@ protected:
 	FVulkanDevice& Device;
 	VulkanRHI::FVulkanAllocation Allocation;
 	FRHIDescriptorHandle BindlessHandle;
-	FRHIShaderResourceView* UniformViewSRV = nullptr;
 };
 
 class FVulkanUnorderedAccessView final : public FRHIUnorderedAccessView, public FVulkanLinkedView
@@ -1059,6 +1052,12 @@ public:
 	}
 
 	bool operator ==(const FVulkanVertexInputStateInfo& Other);
+
+	// The stream indices the compacted bindings came from
+	inline uint32 GetBindingsMask() const
+	{
+		return BindingsMask;
+	}
 
 protected:
 	VkPipelineVertexInputStateCreateInfo Info;

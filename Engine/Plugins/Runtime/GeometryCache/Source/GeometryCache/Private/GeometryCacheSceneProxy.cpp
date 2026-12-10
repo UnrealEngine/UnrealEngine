@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "GeometryCacheSceneProxy.h"
 #include "Async/ParallelFor.h"
@@ -687,6 +688,7 @@ void FGeometryCacheSceneProxy::UpdateAnimation(FRHICommandListBase& RHICmdList, 
 					{
 						FRayTracingGeometryInitializer NewRayTracingGeometryInitializer = RayTracingGeometryInitializer;
 						NewRayTracingGeometryInitializer.IndexBuffer = Section->IndexBuffer.IndexBufferRHI;
+						NewRayTracingGeometryInitializer.IndexBufferStride = Section->IndexBuffer.IndexBufferRHI->GetStride();
 						NewRayTracingGeometryInitializer.TotalPrimitiveCount = TotalPrimitiveCount;
 						NewRayTracingGeometryInitializer.Segments = MoveTemp(Segments);
 
@@ -1434,6 +1436,7 @@ void FGeometryCacheSceneProxy::InitRayTracing(FRHICommandListBase& RHICmdList)
 			if (Initializer.TotalPrimitiveCount > 0)
 			{
 				Initializer.IndexBuffer = Section->IndexBuffer.IndexBufferRHI;
+				Initializer.IndexBufferStride = Section->IndexBuffer.IndexBufferRHI->GetStride();
 			}
 
 			Section->RayTracingGeometry.SetInitializer(Initializer);

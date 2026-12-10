@@ -1,11 +1,19 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 #pragma once
 
+#include "Chaos/Declares.h"
 #include "Chaos/CollectionPropertyFacade.h"
 #include "Chaos/PBDSoftsSolverParticles.h"
 #include "Chaos/SoftsSolverParticlesRange.h"
 #include "Chaos/Utilities.h"
 #include "Containers/Array.h"
+
+namespace Chaos
+{
+	class FDebugDrawHandle;
+}
+struct FDeformableDebugDrawParams;
 
 namespace Chaos::Softs
 {
@@ -118,6 +126,10 @@ public:
 	* @param Threshold edge ratio threshold to trigger detection.
 	*/
 	CHAOS_API TArray<TVec2<int32>> GetExtremelyDeformedEdges(TConstArrayView<Softs::FSolverVec3> Positions) const;
+
+#if CHAOS_DEBUG_DRAW
+	CHAOS_API void DebugDraw(const FSolverParticlesRange& Particles, const Chaos::FDebugDrawHandle& Handle, const FDeformableDebugDrawParams& Params) const;
+#endif
 
 	/**
 	* Returns edges that are deformed above threshold compared to reference positions.

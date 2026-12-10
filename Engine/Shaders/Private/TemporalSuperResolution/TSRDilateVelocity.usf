@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "TSRDepthVelocityAnalysis.ush"
 #include "TSRSpatialAntiAliasing.ush"
@@ -37,7 +38,11 @@ Texture2D<float> SceneDepthTexture;
 Texture2D<float4> SceneVelocityTexture;
 
 RWTexture2D<float2> ClosestDepthOutput;
+#if TSR_PREV_ATOMICS_IN_BUFFER
+RWStructuredBuffer<uint> PrevAtomicBufferOutput;
+#else
 globallycoherent RWTexture2DArray<uint> PrevAtomicOutput;
+#endif
 RWTexture2DArray<uint> ReprojectionFieldOutput;
 RWTexture2DArray<uint> R8Output;
 
@@ -420,7 +425,11 @@ void DilateVelocityCS(
 		
 		// Scatter parallax rejection
 		float2 ScreenPos = ApplyScreenTransform(float2(int2(OutputPixelPos)), InputPixelPosToScreenPos);
+		#if TSR_PREV_ATOMICS_IN_BUFFER
+		ScatterClosestOccluder(PrevAtomicBufferOutput, bValidOutputPixel, ScreenPos, DilatedScreenVelocity.xy, PrevClosestDeviceZ);
+		#else
 		ScatterClosestOccluder(PrevAtomicOutput, bValidOutputPixel, ScreenPos, DilatedScreenVelocity.xy, PrevClosestDeviceZ);
+		#endif
 		
 		#if DEBUG_OUTPUT
 		for (uint DebugId = 0; DebugId < DEBUG_ARRAY_SIZE; DebugId++)

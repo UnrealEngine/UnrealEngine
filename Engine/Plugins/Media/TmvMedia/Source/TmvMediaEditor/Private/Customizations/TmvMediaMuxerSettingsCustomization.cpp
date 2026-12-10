@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "TmvMediaMuxerSettingsCustomization.h"
 
@@ -6,6 +7,7 @@
 #include "Encoder/ITmvMediaMuxerFactory.h"
 #include "IDetailChildrenBuilder.h"
 #include "ITmvMediaModule.h"
+#include "Transcoder/TmvMediaTranscodeMuxer.h"
 #include "Widgets/Input/SComboBox.h"
 #include "Widgets/Text/STextBlock.h"
 
@@ -79,14 +81,13 @@ void FTmvMediaMuxerSettingsCustomization::RefreshMuxerOptions()
 		}
 	}
 
-	// If the current Name property is empty and there are options, select the first one.
 	if (NameProperty.IsValid() && MuxerDisplayNames.Num() > 0)
 	{
 		FName CurrentName;
 		NameProperty->GetValue(CurrentName);
 		if (CurrentName.IsNone())
 		{
-			NameProperty->SetValue(DisplayNameToFactoryName[*MuxerDisplayNames[0]]);
+			NameProperty->SetValue(UTmvMediaTranscodeMuxer::GetDefaultMuxerFactoryName());
 		}
 	}
 }

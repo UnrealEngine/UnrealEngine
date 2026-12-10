@@ -1,13 +1,20 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
+
+// Temporary cache-service diagnostics used to account for long-term memory growth.
+// Keep all instrumentation behind this switch so the whole investigation can be removed cleanly.
+#ifndef UBA_FIND_MEM_LEAK
+#define UBA_FIND_MEM_LEAK 0
+#endif
 
 #include "UbaSynchronization.h"
 
 #if UBA_USE_MIMALLOC
 #include <mimalloc.h>
 #else
-#include <memory> // for std::allocator fallback
+#include <stdlib.h>
 #endif
 
 #if PLATFORM_WINDOWS && !defined(aligned_alloc)

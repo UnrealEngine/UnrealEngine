@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -21,7 +22,16 @@ class UControlRigBlueprintGeneratedClass : public URigVMBlueprintGeneratedClass,
 public:
 
 	// UObject interface
-	UE_API void Serialize(FArchive& Ar);
+	UE_API virtual void Serialize(FArchive& Ar) override;
+
+#if WITH_EDITORONLY_DATA
+	// Dynamic-import hook (ARO-style static, registered automatically via CppClassStaticFunctions).
+	// Invoked by FLinkerLoad::AddDynamicImports during ProcessPackageSummary for exports of this class
+	// that carry RF_HasDynamicImports - i.e. before the export's Serialize and before dependency loads.
+	// We use it to inject the override owner-struct package(s) as hard imports so the override's
+	// FSoftObjectPath resolves eagerly during Serialize (no defer / no FlushAsyncLoading needed).
+	static UE_API void InjectDynamicImportsFor(const class FLinkerLoad& Linker, const struct FObjectExport& Export, TArray<struct FDynamicImport>& OutDynamicImports);
+#endif
 
 	UPROPERTY(AssetRegistrySearchable)
 	FSoftObjectPath PreviewSkeletalMesh;
@@ -76,9 +86,12 @@ public:
 	virtual EControlRigType GetControlRigType() const override { return ControlRigType; }
 	virtual void SetItemTypeDisplayName(FName& InName) override { ItemTypeDisplayName = InName; }
 	virtual FName GetItemTypeDisplayName() const override { return ItemTypeDisplayName; }
-	virtual bool& GetSupportsInversion() override { return bSupportsInversion; }
-	virtual bool& GetSupportsControls() override { return bSupportsControls; }
-	virtual bool& GetExposesAnimatableControls() override { return bExposesAnimatableControls; }
+	virtual bool GetSupportsInversion() const override { return bSupportsInversion; }
+	virtual void SetSupportsInversion(bool bInSupportsInversion) override { bSupportsInversion = bInSupportsInversion; }
+	virtual bool GetSupportsControls() const override { return bSupportsControls; }
+	virtual void SetSupportsControls(bool bInSupportsControls) override { bSupportsControls = bInSupportsControls; }
+	virtual bool GetExposesAnimatableControls() const override { return bExposesAnimatableControls; }
+	virtual void SetExposesAnimatableControls(bool bInExposesAnimatableControls) override { bExposesAnimatableControls = bInExposesAnimatableControls; }
 	virtual bool& GetAllowMultipleInstances() override { return bAllowMultipleInstances; }
 	UE_API virtual FRigElementKeyRedirector& GetElementKeyRedirector() override;
 	UE_API virtual TArray<TSoftObjectPtr<UControlRigShapeLibrary>>& GetShapeLibraries() override;

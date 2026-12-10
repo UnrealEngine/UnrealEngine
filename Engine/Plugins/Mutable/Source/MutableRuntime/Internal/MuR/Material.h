@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -7,6 +8,7 @@
 #include "MuR/ResourceID.h"
 #include "MuR/Types.h"
 #include "MuR/Operations.h"
+#include "MuR/SystemTypes.h"
 #include "MuR/TVariant.h"
 
 #include "UObject/StrongObjectPtr.h"
@@ -66,12 +68,15 @@ namespace UE::Mutable::Private
 		UE_API void Serialise(FOutputArchive&) const;
 		UE_API void Unserialise(FInputArchive&);
 
-		/** Passthrough Id or TStrongObjectPtr. */
-		TPassthroughObjectPtr<UMaterialInterface> PassthroughObject;
+		/** Id of the passthrough material. This is the identity of the material at compile time. */
+		PASSTHROUGH_ID PassthroughId = PASSTHROUGH_ID_INVALID;
+
+		/** Future to the passthrough material, only requested at run-time. */
+		UE::Tasks::TTask<TStrongObjectPtr<UMaterialInterface>> PassthroughObject;
 
 		struct FImageParameterData 
 		{
-			TVariant<FOperation::ADDRESS, TManagedPtr<const FImage>> ImageParameter;
+			TVariant<FCacheAddress, TManagedPtr<const FImage>> ImageParameter;
 			int32 ImagePropertyIndex;
 
 			inline void Serialise(FOutputArchive& arch) const;

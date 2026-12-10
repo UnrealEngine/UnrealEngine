@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "MediaCaptureHelper.h"
 #include "MediaCaptureRenderPass.h"
@@ -201,38 +202,34 @@ void FMediaCaptureHelper::ExecuteSyncPointPass(FRHICommandListImmediate& RHICmdL
 {
 	if (CapturingFrame && CapturingFrame->bMediaCaptureActive)
 	{
-		if (MediaCapture->ShouldCaptureRHIResource())
+		const bool bIsRHIResourceCapture = MediaCapture->ShouldCaptureRHIResource();
+		if (bIsRHIResourceCapture)
 		{
 			MediaCapture->UnlockDMATexture_RenderThread(CapturingFrame->GetTextureResource());
-
-			UE::MediaCaptureData::FPendingCaptureData NewCaptureData;
-			NewCaptureData.CapturingFrame = CapturingFrame;
-			MediaCapture->SyncPointWatcher->QueuePendingCapture(MoveTemp(NewCaptureData));
 		}
-		else
+
+		UE::MediaCaptureData::FPendingCaptureData NewCaptureData;
+		NewCaptureData.CapturingFrame = CapturingFrame;
+
+		if (!bIsRHIResourceCapture || MediaCapture->ShouldFenceRHIResourceCapture())
 		{
 			// Get available sync handler to create a sync point
 			TSharedPtr<UMediaCapture::FMediaCaptureSyncData> SyncDataPtr = MediaCapture->GetAvailableSyncHandler();
-			if (ensure(SyncDataPtr))
-			{
-				// This will happen after the conversion pass has completed
-				RHICmdList.WriteGPUFence(SyncDataPtr->RHIFence);
-				SyncDataPtr->bIsBusy = true;
-
-				// Queue capture data and our thread will wait (poll) and continue the process of providing a new texture
-				{
-					UE::MediaCaptureData::FPendingCaptureData NewCaptureData;
-					NewCaptureData.SyncHandler = SyncDataPtr;
-					NewCaptureData.CapturingFrame = CapturingFrame;
-					MediaCapture->SyncPointWatcher->QueuePendingCapture(MoveTemp(NewCaptureData));
-				}
-			}
-			else
+			if (!ensure(SyncDataPtr))
 			{
 				UE_LOGF(LogMediaIOCore, Error, "GetAvailableSyncHandler of MediaCapture '%ls' failed to provide a fence, the captured buffers may not become available anymore.",
 					*MediaCapture->MediaOutputName);
+				return;
 			}
+
+			// This will happen after the conversion pass has completed
+			RHICmdList.WriteGPUFence(SyncDataPtr->RHIFence);
+			SyncDataPtr->bIsBusy = true;
+			NewCaptureData.SyncHandler = SyncDataPtr;
 		}
+
+		// Queue capture data and our thread will wait (poll) and continue the process of providing a new texture
+		MediaCapture->SyncPointWatcher->QueuePendingCapture(MoveTemp(NewCaptureData));
 	}
 }
 

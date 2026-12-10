@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -1414,6 +1415,7 @@ struct FActiveGameplayEffect : public FFastArraySerializerItem
 	// ---------------------------------------------------------------------------------------------------------------------------------
 
 	/** Globally unique ID for identify this active gameplay effect. Can be used to look up owner. Not networked. */
+	UPROPERTY(NotReplicated, Transient)
 	FActiveGameplayEffectHandle Handle;
 
 	UPROPERTY()
@@ -1664,7 +1666,6 @@ struct FActiveGameplayEffectsContainer : public FFastArraySerializer
 	typedef FActiveGameplayEffectIterator<FActiveGameplayEffect, FActiveGameplayEffectsContainer> Iterator;
 
 	UE_API FActiveGameplayEffectsContainer();
-	UE_API ~FActiveGameplayEffectsContainer();
 
 	UAbilitySystemComponent* Owner;
 	bool OwnerIsNetAuthority;
@@ -1838,7 +1839,10 @@ struct FActiveGameplayEffectsContainer : public FFastArraySerializer
 
 	UE_API float GetWorldTime() const;
 
+	UE_DEPRECATED(5.9, "Replaced by HasReceivedEffectOfClassWithPredictedKey that specifies the exact class of the effect to test")
 	UE_API bool HasReceivedEffectWithPredictedKey(FPredictionKey PredictionKey) const;
+
+	UE_API bool HasReceivedEffectOfClassWithPredictedKey(FPredictionKey PredictionKey, TSubclassOf<UGameplayEffect> EffectToCheck) const;
 
 	UE_API bool HasPredictedEffectWithPredictedKey(FPredictionKey PredictionKey) const;
 	

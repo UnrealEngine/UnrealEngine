@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -213,7 +214,7 @@ protected:
 	UE_API void HandleVMCompiledEvent(UObject* InCompiledObject, URigVM* InVM, FRigVMExtendedExecuteContext& InContext);
 
 private:
-	TMap<FName, UEdGraphNode*> ModelNodePathToEdNode;
+	TMap<FName, TWeakObjectPtr<UEdGraphNode>> ModelNodePathToEdNode;
 	mutable TWeakObjectPtr<URigVMGraph> CachedModelGraph;
 	TArray<TSharedPtr<FRigVMStringWithTag>> EntryNameList;
 	const UClass* RigVMBlueprintClass;

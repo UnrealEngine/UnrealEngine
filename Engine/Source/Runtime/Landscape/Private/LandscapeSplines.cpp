@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 	LandscapeSpline.cpp
@@ -102,7 +103,7 @@ struct FLandscapeFixSplines
 	{
 		bool bFixed = false;
 
-		for (TObjectIterator<UWorld> It(/*AdditionalExclusionFlags = */RF_ClassDefaultObject, /*bIncludeDerivedClasses = */true, /*InInternalExclusionFlags = */EInternalObjectFlags::Garbage); It; ++It)
+		for (TObjectIterator<UWorld> It(/*AdditionalExclusionFlags = */RF_ClassDefaultObject, /*InInternalExclusionFlags = */EInternalObjectFlags::Garbage); It; ++It)
 		{
 			UWorld* CurrentWorld = *It;
 			if (!CurrentWorld->IsGameWorld())
@@ -718,7 +719,10 @@ void ULandscapeSplinesComponent::Serialize(FArchive& Ar)
 			{
 				for (auto& ControlPoint : SplineData.Value.ForeignControlPointDataMap_DEPRECATED)
 				{
-					ControlPoint.Value.Identifier = ControlPoint.Key;
+					PRAGMA_DISABLE_DEPRECATION_WARNINGS
+					// Carry the lazy identifier forward; PostLoad converts it to IdentifierRef (soft).
+					ControlPoint.Value.Identifier_DEPRECATED = ControlPoint.Key;
+					PRAGMA_ENABLE_DEPRECATION_WARNINGS
 					SplineData.Value.ForeignControlPointData.Add(ControlPoint.Value);
 				}
 
@@ -726,7 +730,10 @@ void ULandscapeSplinesComponent::Serialize(FArchive& Ar)
 
 				for (auto& SegmentData : SplineData.Value.ForeignSplineSegmentDataMap_DEPRECATED)
 				{
-					SegmentData.Value.Identifier = SegmentData.Key;
+					PRAGMA_DISABLE_DEPRECATION_WARNINGS
+					// Carry the lazy identifier forward; PostLoad converts it to IdentifierRef (soft).
+					SegmentData.Value.Identifier_DEPRECATED = SegmentData.Key;
+					PRAGMA_ENABLE_DEPRECATION_WARNINGS
 					SplineData.Value.ForeignSplineSegmentData.Add(SegmentData.Value);
 				}
 
@@ -1065,7 +1072,7 @@ void ULandscapeSplinesComponent::CheckForErrors()
 		UWorld* ForeignWorld = ForeignWorldSoftPtr.Get();
 		for (auto& ForeignSplineSegmentData : ForeignWorldSplineData.ForeignSplineSegmentData)
 		{
-			const ULandscapeSplineSegment* ForeignSplineSegment = ForeignSplineSegmentData.Identifier.Get();
+			const ULandscapeSplineSegment* ForeignSplineSegment = ForeignSplineSegmentData.IdentifierRef.Get();
 
 			// No such segment or segment doesn't match our meshes
 			if (!ForeignSplineSegment)
@@ -1086,7 +1093,7 @@ void ULandscapeSplinesComponent::CheckForErrors()
 
 		for (auto& ForeignControlPointData : ForeignWorldSplineData.ForeignControlPointData)
 		{
-			const ULandscapeSplineControlPoint* ForeignControlPoint = ForeignControlPointData.Identifier.Get();
+			const ULandscapeSplineControlPoint* ForeignControlPoint = ForeignControlPointData.IdentifierRef.Get();
 
 			// No such control point
 			if (!ForeignControlPoint)
@@ -1128,6 +1135,41 @@ void ULandscapeSplinesComponent::PostLoad()
 	Super::PostLoad();
 
 #if WITH_EDITOR
+	// Migrate each foreign-data entry's deprecated lazy Identifier to the soft IdentifierRef.
+	// Done whenever editor data is present (not gated on the editor-world check below) so the
+	// converted path is written back when the asset is resaved. ToSoftObjectPath() resolves via
+	// the live object or the GUID->path map, so unloaded foreign owners still migrate.
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	for (auto& ForeignWorldSplineDataPair : ForeignWorldSplineDataMap)
+	{
+		FForeignWorldSplineData& ForeignWorldSplineData = ForeignWorldSplineDataPair.Value;
+		for (FForeignControlPointData& ForeignControlPointData : ForeignWorldSplineData.ForeignControlPointData)
+		{
+			if (ForeignControlPointData.IdentifierRef.IsNull() && ForeignControlPointData.Identifier_DEPRECATED.GetUniqueID().IsValid())
+			{
+				const FSoftObjectPath MigratedPath = ForeignControlPointData.Identifier_DEPRECATED.ToSoftObjectPath();
+				if (!MigratedPath.IsNull())
+				{
+					ForeignControlPointData.IdentifierRef = MigratedPath;
+					ForeignControlPointData.Identifier_DEPRECATED.Reset();
+				}
+			}
+		}
+		for (FForeignSplineSegmentData& ForeignSplineSegmentData : ForeignWorldSplineData.ForeignSplineSegmentData)
+		{
+			if (ForeignSplineSegmentData.IdentifierRef.IsNull() && ForeignSplineSegmentData.Identifier_DEPRECATED.GetUniqueID().IsValid())
+			{
+				const FSoftObjectPath MigratedPath = ForeignSplineSegmentData.Identifier_DEPRECATED.ToSoftObjectPath();
+				if (!MigratedPath.IsNull())
+				{
+					ForeignSplineSegmentData.IdentifierRef = MigratedPath;
+					ForeignSplineSegmentData.Identifier_DEPRECATED.Reset();
+				}
+			}
+		}
+	}
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	
 	if (GIsEditor && GetWorld() && GetWorld()->WorldType == EWorldType::Editor)
 	{
 		// Build MeshComponentForeignOwnersMap (Component->Spline) from ForeignWorldSplineDataMap (World->Spline->Component)
@@ -1138,14 +1180,14 @@ void ULandscapeSplinesComponent::PostLoad()
 
 			for (auto& ForeignControlPointData : ForeignWorldSplineData.ForeignControlPointData)
 			{
-				MeshComponentForeignOwnersMap.Add(ForeignControlPointData.MeshComponent, ForeignControlPointData.Identifier);
+				MeshComponentForeignOwnersMap.Add(ForeignControlPointData.MeshComponent, ForeignControlPointData.IdentifierRef);
 			}
 
 			for (auto& ForeignSplineSegmentData : ForeignWorldSplineData.ForeignSplineSegmentData)
 			{
 				for (auto& MeshComponent : ForeignSplineSegmentData.MeshComponents)
 				{
-					MeshComponentForeignOwnersMap.Add(MeshComponent, ForeignSplineSegmentData.Identifier);
+					MeshComponentForeignOwnersMap.Add(MeshComponent, ForeignSplineSegmentData.IdentifierRef);
 				}
 			}
 		}
@@ -1235,7 +1277,7 @@ FForeignControlPointData* FForeignWorldSplineData::FindControlPoint(ULandscapeSp
 {
 	for (auto& ControlPoint : ForeignControlPointData)
 	{
-		if (ControlPoint.Identifier == InIdentifer)
+		if (ControlPoint.IdentifierRef == InIdentifer)
 		{
 			return &ControlPoint;
 		}
@@ -1248,7 +1290,7 @@ FForeignSplineSegmentData* FForeignWorldSplineData::FindSegmentData(ULandscapeSp
 {
 	for (auto& SegmentData : ForeignSplineSegmentData)
 	{
-		if (SegmentData.Identifier == InIdentifer)
+		if (SegmentData.IdentifierRef == InIdentifer)
 		{
 			return &SegmentData;
 		}
@@ -1397,7 +1439,7 @@ void ULandscapeSplinesComponent::AddForeignMeshComponent(ULandscapeSplineSegment
 
 	ForeignSplineSegmentData->MeshComponents.Add(Component);
 	ForeignSplineSegmentData->ModificationKey = Owner->GetModificationKey();
-	ForeignSplineSegmentData->Identifier = Owner;
+	ForeignSplineSegmentData->IdentifierRef = Owner;
 
 	MeshComponentForeignOwnersMap.Add(Component, Owner);
 }
@@ -1485,7 +1527,7 @@ void ULandscapeSplinesComponent::AddForeignMeshComponent(ULandscapeSplineControl
 
 	ForeignControlPointData.MeshComponent = Component;
 	ForeignControlPointData.ModificationKey = Owner->GetModificationKey();
-	ForeignControlPointData.Identifier = Owner;
+	ForeignControlPointData.IdentifierRef = Owner;
 
 	MeshComponentForeignOwnersMap.Add(Component, Owner);
 }
@@ -1529,7 +1571,7 @@ void ULandscapeSplinesComponent::ForEachUnreferencedForeignMeshComponent(TFuncti
 		if (USplineMeshComponent* SplineMeshComponent = Cast<USplineMeshComponent>(Obj))
 		{
             // Find Mesh in the Spline Component local map
-			if (TLazyObjectPtr<UObject>* ForeignOwner = MeshComponentForeignOwnersMap.Find(SplineMeshComponent))
+			if (TSoftObjectPtr<UObject>* ForeignOwner = MeshComponentForeignOwnersMap.Find(SplineMeshComponent))
 			{
 				if (ULandscapeSplineSegment* OwnerForMesh = Cast<ULandscapeSplineSegment>(ForeignOwner->Get()))
 				{
@@ -1548,7 +1590,7 @@ void ULandscapeSplinesComponent::ForEachUnreferencedForeignMeshComponent(TFuncti
 		}
 		else if (UControlPointMeshComponent* ControlPointMeshComponent = Cast<UControlPointMeshComponent>(Obj))
 		{
-			if (TLazyObjectPtr<UObject>* ForeignOwner = MeshComponentForeignOwnersMap.Find(SplineMeshComponent))
+			if (TSoftObjectPtr<UObject>* ForeignOwner = MeshComponentForeignOwnersMap.Find(ControlPointMeshComponent))
 			{
 				if (ULandscapeSplineControlPoint* OwnerForMesh = Cast<ULandscapeSplineControlPoint>(ForeignOwner->Get()))
 				{
@@ -1584,7 +1626,7 @@ void ULandscapeSplinesComponent::DestroyUnreferencedForeignMeshComponents()
 				for (int32 i = Pair.Value.ForeignSplineSegmentData.Num() - 1; i >= 0; --i)
 				{
 					FForeignSplineSegmentData& SegmentData = Pair.Value.ForeignSplineSegmentData[i];
-					if (SegmentData.Identifier == Segment)
+					if (SegmentData.IdentifierRef == Segment)
 					{
 						int32 RemoveCount = SegmentData.MeshComponents.Remove(SplineMeshComponent);
 						// if remove count is not 0, then we are expecting worlds not to match.
@@ -1616,7 +1658,7 @@ void ULandscapeSplinesComponent::DestroyUnreferencedForeignMeshComponents()
 				for (int32 i = Pair.Value.ForeignControlPointData.Num() - 1; i >= 0; --i)
 				{
 					FForeignControlPointData& ControlPointData = Pair.Value.ForeignControlPointData[i];
-					if (ControlPointData.Identifier == ControlPoint && ControlPointData.MeshComponent == ControlPointMeshComponent)
+					if (ControlPointData.IdentifierRef == ControlPoint && ControlPointData.MeshComponent == ControlPointMeshComponent)
 					{
 						check(ControlPoint->GetTypedOuter<UWorld>() != Pair.Key.Get());
 						Pair.Value.ForeignControlPointData.RemoveSingle(ControlPointData);
@@ -1648,7 +1690,7 @@ void ULandscapeSplinesComponent::DestroyOrphanedForeignSplineMeshComponents(UWor
 		for (int32 i = ForeignWorldSplineData->ForeignSplineSegmentData.Num() - 1; i >= 0; --i)
 		{
 			FForeignSplineSegmentData& SegmentData = ForeignWorldSplineData->ForeignSplineSegmentData[i];
-			const auto& ForeignSplineSegment = SegmentData.Identifier;
+			const ULandscapeSplineSegment* ForeignSplineSegment = SegmentData.IdentifierRef.Get();
 
 			if (!ForeignSplineSegment)
 			{
@@ -1683,7 +1725,7 @@ void ULandscapeSplinesComponent::DestroyOrphanedForeignControlPointMeshComponent
 		for (int32 i = ForeignWorldSplineData->ForeignControlPointData.Num() - 1; i >= 0; --i)
 		{
 			FForeignControlPointData& ControlPointData = ForeignWorldSplineData->ForeignControlPointData[i];
-			const auto& ForeignControlPoint = ControlPointData.Identifier;
+			const ULandscapeSplineControlPoint* ForeignControlPoint = ControlPointData.IdentifierRef.Get();
 
 			if (!ForeignControlPoint && ControlPointData.MeshComponent)
 			{
@@ -1744,7 +1786,7 @@ UObject* ULandscapeSplinesComponent::GetOwnerForMeshComponent(const UMeshCompone
 		return LocalOwner;
 	}
 
-	TLazyObjectPtr<UObject>* ForeignOwner = MeshComponentForeignOwnersMap.Find(SplineMeshComponent);
+	TSoftObjectPtr<UObject>* ForeignOwner = MeshComponentForeignOwnersMap.Find(SplineMeshComponent);
 	if (ForeignOwner)
 	{
 		// this will be null if ForeignOwner isn't currently loaded

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -12,10 +13,10 @@ class FPackageSourceControlHelper final
 {
 public:
 	UNREALED_API bool UseSourceControl() const;
-	UNREALED_API bool Delete(const FString& PackageName) const;
+	UNREALED_API bool Delete(const FString& PackageName, bool bErrorsAsWarnings = false) const;
 	UNREALED_API bool Delete(const TArray<FString>& PackageNames, bool bErrorsAsWarnings = false) const;
-	UNREALED_API bool Delete(UPackage* Package) const;
-	UNREALED_API bool Delete(const TArray<UPackage*>& Packages) const;
+	UNREALED_API bool Delete(UPackage* Package, bool bErrorsAsWarnings = false) const;
+	UNREALED_API bool Delete(const TArray<UPackage*>& Packages, bool bErrorsAsWarnings = false) const;
 	UNREALED_API bool AddToSourceControl(UPackage* Package) const;
 	UNREALED_API bool AddToSourceControl(const TArray<UPackage*>& Packages, bool bErrorsAsWarnings = false) const;
 	UNREALED_API bool AddToSourceControl(const TArray<FString>& PackageNames, bool bErrorsAsWarnings = false) const;

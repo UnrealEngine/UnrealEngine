@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma  once
 
@@ -8,6 +9,7 @@
 #include "Modules/ModuleInterface.h"
 #include "Containers/ArrayView.h"
 #include "CurveEditorTypes.h"
+#include "UObject/NameTypes.h"
 
 struct FCurveEditorZoomScaleConfig;
 class FCurveEditor;
@@ -38,6 +40,13 @@ struct FCurveEditorInitParams
 	
 	/** Extensions you want to inject for this curve editor. */
 	TArray<TSharedRef<ICurveEditorExtension>> AdditionalEditorExtensions;
+
+	/**
+	 * Identifies the editor this curve editor belongs to, e.g. Sequencer's FCurveEditorExtension::CurveEditorHostIdentifier.
+	 * Globally registered extensions are built for every curve editor there is; those that only make sense in one host
+	 * read this to leave the others alone. Left as NAME_None by hosts that nothing needs to single out.
+	 */
+	FName HostIdentifier;
 
 	/** Optional. If set, defines multipliers for zooming. */
 	TAttribute<const FCurveEditorZoomScaleConfig*> ZoomScalingAttr;

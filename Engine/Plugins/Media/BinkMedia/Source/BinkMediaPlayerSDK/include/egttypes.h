@@ -33,7 +33,7 @@
 //  __RADIOS__ means iOS (+ __RADIPHONE__ will also be set)
 //  __RADTVOS__ means tvOS (+ __RADIPHONE__ will also be set)
 //  __RADWATCHOS__ means watchOS (+ __RADIPHONE__ will also be set)
-//  __RADEMSCRIPTEN__ means Emscripten
+//  __RADWASM__ means WebAssembly (+ __RADEMSCRIPTEN__ will also be set when the Emscripten compiler is used)
 
 //  __RADARM__ means arm
 //  __RADARM64__ means arm64  (+ __RADARM__ will also be set)
@@ -165,9 +165,17 @@
     #endif
   #endif
 
-  #if defined(__EMSCRIPTEN__)
-    #define __RADEMSCRIPTEN__  22
-    #define __RADDETECTED__ __RADEMSCRIPTEN__
+  #if defined(__wasm__)
+    // WebAssembly - the same code whether the host is Emscripten or our own loader
+    #define __RADWASM__  22
+    #define __RADDETECTED__ __RADWASM__
+    #if defined(__EMSCRIPTEN__)
+      #define __RADEMSCRIPTEN__ __RADWASM__
+    #endif
+    #if defined(__wasm_simd128__)
+      // the SIMD build (-msimd128): the x86 SSE kernels compile through the shim headers in shared/wasm_sse
+      #define __RADWASMSIMD__ 1
+    #endif
   #endif
 
   // linux is catch all for platforms when not compiling internally at rad
@@ -236,7 +244,7 @@
   #define __RADLITTLEENDIAN__
   #define __RADNEON__
 #endif
-#if defined(__EMSCRIPTEN__)
+#if defined(__wasm__)
   #define __RADDETECTEDPROC__
   #define __RADLITTLEENDIAN__
 #endif
@@ -245,7 +253,7 @@
   #error "egttypes.h did not detect your processor type."
 #endif
 
-#if defined(__ppc64__) || defined(__aarch64__) || defined(_M_X64) || defined(__x86_64__) || defined(__x86_64) || defined( __arm64__ ) || defined( _M_ARM64 )
+#if defined(__ppc64__) || defined(__aarch64__) || defined(_M_X64) || defined(__x86_64__) || defined(__x86_64) || defined( __arm64__ ) || defined( _M_ARM64 ) || defined(__wasm64__)
   #define __RAD64__
   #define __RAD64REGS__  // need to set this for platforms that aren't 64-bit, but have 64-bit regs (old consoles)
 #endif
@@ -379,13 +387,13 @@
   #endif
 #endif
 
-#if defined(__RADEMSCRIPTEN__)
-  #include <emscripten.h>
+#if defined(__RADWASM__)
   #define RADRESTRICT __restrict
   #define RADSTRUCT struct __attribute__((__packed__))
 
   #define RADLINK
-  #define RADEXPLINK EMSCRIPTEN_KEEPALIVE
+  // exported functions survive dead-stripping and become wasm exports (what Emscripten's KEEPALIVE expands to)
+  #define RADEXPLINK __attribute__((used, visibility("default")))
   #define RADDLLEXPORTDLL 
   #define RADDLLIMPORTDLL
 #endif

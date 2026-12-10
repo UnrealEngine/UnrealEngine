@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once 
 
@@ -139,7 +140,10 @@ struct FPrimitiveSceneInfoData
 	FPrimitiveComponentId PrimitiveSceneId;
 
 	/** Whether the primitive is always visible. If true the last render time will be unset. */
-	int32 bAlwaysVisible : 1;
+	uint32 bAlwaysVisible : 1;
+
+	/** Whether the next scene transform update must discard motion across a teleport. */
+	uint32 bRenderTransformTeleported : 1;
 
 	/**
 	 * Pointer to the last render time variable on the primitive's owning actor or other UObject (if owned), which is written to by the RT and read by the GT.
@@ -195,6 +199,7 @@ public:
 
 	FPrimitiveSceneInfoData()
 		: bAlwaysVisible(false)
+		, bRenderTransformTeleported(false)
 	{
 		PrimitiveSceneId.PrimIDValue = AutoRTFM::Open([] { return NextPrimitiveId.Increment(); });
 	}

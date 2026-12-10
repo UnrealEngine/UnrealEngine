@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "ControlRigVisualGraphUtils.h"
 
@@ -170,7 +171,7 @@ FString FControlRigVisualGraphUtils::DumpRigHierarchyToDotGraph(URigHierarchy* I
 				}
 				case ERigElementType::Control:
 				{
-					FLinearColor ShapeColor = Cast<FRigControlElement>(InElement)->Settings.ShapeColor; 
+					FLinearColor ShapeColor = InHierarchy->GetControlSettingsShapeData(Cast<FRigControlElement>(InElement)).ShapeColor;
 					ShapeColor.A = 1.f;
 					Color = ShapeColor;
 					break;

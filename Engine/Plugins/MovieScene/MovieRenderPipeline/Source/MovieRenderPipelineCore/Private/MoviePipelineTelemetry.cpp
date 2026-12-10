@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "MoviePipelineTelemetry.h"
 
@@ -137,6 +138,8 @@ void FMoviePipelineTelemetry::SendBeginShotRenderTelemetry(const FMoviePipelineB
 	EventAttributes.Add(FAnalyticsEventAttribute(TEXT("UsesBMP"), ShotRenderTelemetry.bUsesBMP));
 	EventAttributes.Add(FAnalyticsEventAttribute(TEXT("UsesEXR"), ShotRenderTelemetry.bUsesEXR));
 	EventAttributes.Add(FAnalyticsEventAttribute(TEXT("UsesMultiEXR"), ShotRenderTelemetry.bUsesMultiEXR));
+	EventAttributes.Add(FAnalyticsEventAttribute(TEXT("UsesPSD"), ShotRenderTelemetry.bUsesPSD));
+	EventAttributes.Add(FAnalyticsEventAttribute(TEXT("UsesMultiPSD"), ShotRenderTelemetry.bUsesMultiPSD));
 	EventAttributes.Add(FAnalyticsEventAttribute(TEXT("UsesTmvMovie"), ShotRenderTelemetry.bUsesTmvMovie));
 	EventAttributes.Add(FAnalyticsEventAttribute(TEXT("UsesTmvImageSequence"), ShotRenderTelemetry.bUsesTmvImageSequence));
 	EventAttributes.Add(FAnalyticsEventAttribute(TEXT("UsesMotionDesignRundown"), ShotRenderTelemetry.bUsesMotionDesignRundown));

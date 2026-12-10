@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Widgets/Text/SMultiLineEditableText.h"
 #include "Rendering/DrawElements.h"
@@ -476,7 +477,12 @@ float SMultiLineEditableText::UpdateAndClampHorizontalScrollBar(const float InVi
 
 		if (bAutoWrapEnabled)
 		{
+			// We need to override the state here because SScrollBar::ShouldBeVisible will not look at the
+			// UserVisibility when bAlwaysShowScrollbar is true
+			HScrollBar->SetState(0.0f, 1.0f);
 			HScrollBar->SetUserVisibility(EVisibility::Collapsed);
+			// We cannot scroll, so ensure that there is no offset
+			return 0.0f;
 		}
 		else
 		{

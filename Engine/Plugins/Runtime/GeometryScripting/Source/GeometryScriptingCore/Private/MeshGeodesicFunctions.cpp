@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "GeometryScript/MeshGeodesicFunctions.h"
 #include "UDynamicMesh.h"
@@ -358,6 +359,33 @@ UDynamicMesh* UGeometryScriptLibrary_MeshGeodesicFunctions::CreateSurfacePath( U
 	{
 		UE::Geometry::AppendError(Debug, EGeometryScriptErrorType::InvalidInputs, LOCTEXT("CreateSurfacePath_InvalidInput", "CreateSurfacePath: TargetMesh is Null"));
 		return TargetMesh;
+	}
+
+	if (FMath::IsFinite(PathLength) == false)
+	{
+		UE::Geometry::AppendError(Debug, EGeometryScriptErrorType::InvalidInputs, LOCTEXT("CreateSurfacePath_InvalidLength", "CreateSurfacePath: PathLength must be a finite value"));
+		return TargetMesh;
+	}
+
+	bool bIsValidTriangle = false;
+	FVector::FReal MeshBoundsDiagonal = 0;
+	TargetMesh->ProcessMesh([&](const FDynamicMesh3& ReadMesh)
+	{
+		bIsValidTriangle = ReadMesh.IsTriangle(StartTriangleID);
+		MeshBoundsDiagonal = ReadMesh.GetBounds().DiagonalLength();
+	});
+	if (bIsValidTriangle == false)
+	{
+		UE::Geometry::AppendError(Debug, EGeometryScriptErrorType::InvalidInputs, LOCTEXT("CreateSurfacePath_InvalidTriangle", "CreateSurfacePath: StartTriangleID is not a triangle of the TargetMesh"));
+		return TargetMesh;
+	}
+
+	// On a closed mesh the trace only ends when PathLength runs out, and it stores a point per triangle crossing, so bound the length to keep an arbitrary input from exhausting memory
+	const float MaxPathLength = static_cast<float>(1000.0 * FMath::Min(MeshBoundsDiagonal, 1e+10));
+	if (PathLength > MaxPathLength)
+	{
+		UE::Geometry::AppendWarning(Debug, EGeometryScriptErrorType::InvalidInputs, LOCTEXT("CreateSurfacePath_LengthClamped", "CreateSurfacePath: PathLength clamped to 1000x the mesh bounding-box diagonal"));
+		PathLength = MaxPathLength;
 	}
 
 	auto MakeValidBaryCentric = [](const FVector& Vec)->FVector

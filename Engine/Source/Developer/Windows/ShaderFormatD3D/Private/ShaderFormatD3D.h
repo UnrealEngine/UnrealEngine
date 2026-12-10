@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -90,41 +91,3 @@ TConstArrayView<uint8> MakeArrayViewFromBlob(const TRefCountPtr<TBlobType> Blob)
 	return MakeArrayView<const uint8>(reinterpret_cast<const uint8*>(Blob->GetBufferPointer()), Blob->GetBufferSize());
 }
 
-struct FD3DShaderDebugData
-{
-	struct FFile
-	{
-		FString Name;
-		TArray<uint8> Contents;
-
-		inline friend FArchive& operator<<(FArchive& Ar, FFile& DebugData)
-		{
-			Ar << DebugData.Name;
-			Ar << DebugData.Contents;
-			return Ar;
-		}
-
-		inline FString GetFilename() const
-		{
-			return Name;
-		}
-
-		inline TConstArrayView<uint8> GetContents() const
-		{
-			return TConstArrayView<uint8>(Contents);
-		}
-	};
-
-	TArray<FFile> Files;
-
-	inline friend FArchive& operator<<(FArchive& Ar, FD3DShaderDebugData& DebugData)
-	{
-		Ar << DebugData.Files;
-		return Ar;
-	}
-
-	TConstArrayView<FFile> GetAllSymbolData() const
-	{
-		return TConstArrayView<FFile>(Files);
-	}
-};

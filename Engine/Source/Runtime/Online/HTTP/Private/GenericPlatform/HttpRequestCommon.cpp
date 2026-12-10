@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "GenericPlatform/HttpRequestCommon.h"
 #include "GenericPlatform/HttpResponseCommon.h"
@@ -167,6 +168,15 @@ void FHttpRequestCommon::InitResponse()
 		FHttpResponsePtr Response = CreateResponse();
 		ResponseCommon = StaticCastSharedPtr<FHttpResponseCommon>(Response);
 	}
+}
+
+void FHttpRequestCommon::BuildErrorResponse()
+{
+	InitResponse();
+	ResponseCommon->SetResponseCode(EHttpResponseCodes::Unknown);
+	ResponseCommon->SetRequestStatus(EHttpRequestStatus::Failed);
+	ResponseCommon->SetRequestFailureReason(FailureReason);
+	ResponseCommon->bIsReady = true;
 }
 
 void FHttpRequestCommon::PopulateUserAgentHeader()
@@ -879,6 +889,11 @@ void FHttpRequestCommon::OnFinishRequest(bool bSucceeded)
 	else
 	{
 		HandleRequestFailed();
+
+		if (!ResponseCommon && FHttpModule::Get().GetHttpManager().ShouldReturnResponseOnError(GetURL()))
+		{
+			BuildErrorResponse();
+		}
 	}
 
 	OnProcessRequestComplete().ExecuteIfBound(SharedThis(this), ResponseCommon, bSucceeded);

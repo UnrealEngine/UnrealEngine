@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "EvaluationVM/Tasks/PushPose.h"
 #include "EvaluationVM/EvaluationVM.h"
@@ -28,16 +29,6 @@ void FAnimNextPushPoseTask::Execute(UE::UAF::FEvaluationVM& VM) const
 	using namespace UE::UAF;
 
 	SCOPE_CYCLE_COUNTER(STAT_AnimNext_Task_PushPose);
-
-	if (VM.GetActiveNamedSet())
-	{
-		// TODO: Implement with new attribute runtime
-		FValueBundleStack Collection(VM.GetActiveNamedSet());
-		Collection.InitWithValueSpace(FValueSpace(EValueSpaceType::Local));
-
-		VM.PushValue(ATTRIBUTE_STACK_NAME, MakeUnique<FValueBundle>(MoveTemp(Collection)));
-		return;
-	}
 
 	FKeyframeState Keyframe = VM.MakeUninitializedKeyframe(GraphPose->LODPose.IsAdditive());
 	// CopyFrom transparently remaps if the source skeleton differs from the target (cross-skeleton input).

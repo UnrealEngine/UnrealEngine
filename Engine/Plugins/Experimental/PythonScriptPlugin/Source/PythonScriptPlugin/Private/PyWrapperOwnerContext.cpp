@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "PyWrapperOwnerContext.h"
 #include "PyWrapperObject.h"
@@ -63,7 +64,7 @@ TUniquePtr<FPropertyAccessChangeNotify> FPyWrapperOwnerContext::BuildChangeNotif
 		auto AppendOwnerPropertyToChain = [&ChangeNotify](const FPyWrapperOwnerContext& InOwnerContext) -> bool
 		{
 			const FProperty* LeafProp = nullptr;
-			if (PyObject_IsInstance(InOwnerContext.GetOwnerObject(), (PyObject*)&PyWrapperObjectType) == 1 || PyObject_IsInstance(InOwnerContext.GetOwnerObject(), (PyObject*)&PyWrapperStructType) == 1)
+			if (PyObject_TypeCheck(InOwnerContext.GetOwnerObject(), &PyWrapperObjectType) || PyObject_TypeCheck(InOwnerContext.GetOwnerObject(), &PyWrapperStructType))
 			{
 				LeafProp = InOwnerContext.GetOwnerProperty();
 			}
@@ -77,6 +78,8 @@ TUniquePtr<FPropertyAccessChangeNotify> FPyWrapperOwnerContext::BuildChangeNotif
 			return false;
 		};
 
+		// Containers are deliberately not walked through (unlike PyUtil::GetOwnerObject), as a container in the chain means this is a copy of one of its elements
+		// Edits to that copy must not notify the owner of the container; that happens when the copy is written back
 		FPyWrapperOwnerContext OwnerContext = *this;
 		while (OwnerContext.HasOwner() && AppendOwnerPropertyToChain(OwnerContext))
 		{
@@ -87,7 +90,7 @@ TUniquePtr<FPropertyAccessChangeNotify> FPyWrapperOwnerContext::BuildChangeNotif
 				ChangeNotify->ChangedPropertyChain.SetActivePropertyNode(ChangeNotify->ChangedPropertyChain.GetHead()->GetValue());
 			}
 
-			if (PyObject_IsInstance(PyObj, (PyObject*)&PyWrapperObjectType) == 1)
+			if (PyObject_TypeCheck(PyObj, &PyWrapperObjectType))
 			{
 				// Found an object, this is the end of the chain
 				ChangeNotify->ChangedObject = ((FPyWrapperObject*)PyObj)->ObjectInstance;
@@ -95,8 +98,14 @@ TUniquePtr<FPropertyAccessChangeNotify> FPyWrapperOwnerContext::BuildChangeNotif
 				break;
 			}
 
-			if (PyObject_IsInstance(PyObj, (PyObject*)&PyWrapperStructType) == 1)
+			if (PyObject_TypeCheck(PyObj, &PyWrapperStructType))
 			{
+				// A struct that owns its memory is a copy (eg, made by an element editor), and edits to a copy must not notify its owner; that happens when the copy is written back
+				if (((FPyWrapperStruct*)PyObj)->bOwnsStructInstance)
+				{
+					break;
+				}
+
 				// Found a struct, recurse up the chain
 				OwnerContext = ((FPyWrapperStruct*)PyObj)->OwnerContext;
 				continue;
@@ -125,19 +134,27 @@ UObject* FPyWrapperOwnerContext::FindChangeNotifyObject() const
 	{
 		PyObject* PyObj = OwnerContext.GetOwnerObject();
 
-		if (PyObject_IsInstance(PyObj, (PyObject*)&PyWrapperObjectType) == 1)
+		if (PyObject_TypeCheck(PyObj, &PyWrapperObjectType))
 		{
 			// Found an object, this is the end of the chain
 			return ((FPyWrapperObject*)PyObj)->ObjectInstance;
 		}
 
-		if (PyObject_IsInstance(PyObj, (PyObject*)&PyWrapperStructType) == 1)
+		if (PyObject_TypeCheck(PyObj, &PyWrapperStructType))
 		{
+			// A struct that owns its memory is a copy, and edits to a copy must not notify its owner (as for BuildChangeNotify)
+			if (((FPyWrapperStruct*)PyObj)->bOwnsStructInstance)
+			{
+				break;
+			}
+
 			// Found a struct, recurse up the chain
 			OwnerContext = ((FPyWrapperStruct*)PyObj)->OwnerContext;
 			continue;
 		}
 
+		// Containers are deliberately not walked through (unlike PyUtil::GetOwnerObject), as a container in the chain means this is a copy of one of its elements
+		// Edits to that copy must not notify the owner of the container; that happens when the copy is written back
 		// Unknown object type - just bail
 		break;
 	}

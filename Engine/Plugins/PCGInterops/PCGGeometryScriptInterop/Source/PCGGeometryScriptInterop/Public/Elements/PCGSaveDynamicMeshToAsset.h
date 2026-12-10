@@ -1,8 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
 #include "PCGAssetExporter.h"
+#include "PCGAssetExporterUtils.h"
 #include "Elements/PCGDynamicMeshBaseElement.h"
 
 #include "GeometryScript/MeshAssetFunctions.h"
@@ -50,11 +52,12 @@ public:
 	FGeometryScriptMeshWriteLOD MeshWriteLOD;
 };
 
-class FPCGSaveDynamicMeshToAssetElement : public IPCGElement
+class FPCGSaveDynamicMeshToAssetElement : public IPCGElementWithCustomContext<FPCGAssetExportContext>
 {
 public:
 	virtual bool CanExecuteOnlyOnMainThread(FPCGContext* Context) const override { return true; }
 protected:
 	virtual bool ExecuteInternal(FPCGContext* InContext) const override;
+	static bool ExecuteExportInternal(FPCGContext* InContext);
 };
 

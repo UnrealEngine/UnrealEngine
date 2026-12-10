@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -178,8 +179,6 @@ protected:
 	virtual void GetChildren(TArray< TSharedPtr<FHierarchyModel> >& Children) override;
 	virtual void UpdateSelection() override;
 	virtual FWidgetReference AsDraggedWidgetReference() const override;
-
-	virtual void DoDrop(INamedSlotInterface* NamedSlotHost, UWidget* DroppingWidget);
 
 protected:
 

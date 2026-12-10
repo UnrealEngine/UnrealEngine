@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 #pragma once
 
 #include "CoreMinimal.h"
@@ -48,17 +49,17 @@ class UBlackboardData : public UDataAsset
 	DECLARE_MULTICAST_DELEGATE_OneParam(FKeyUpdate, UBlackboardData* /*asset*/);
 
 	/** parent blackboard (keys can be overridden) */
-	UPROPERTY(EditAnywhere, Category=Parent)
+	UPROPERTY(EditAnywhere, Category=Parent, meta=(ScriptNoExport))
 	TObjectPtr<UBlackboardData> Parent;
 
 #if WITH_EDITORONLY_DATA
 	/** all keys inherited from parent chain */
-	UPROPERTY(VisibleDefaultsOnly, Transient, Category=Parent)
+	UPROPERTY(VisibleDefaultsOnly, Transient, Category=Parent, meta=(ScriptNoExport))
 	TArray<FBlackboardEntry> ParentKeys;
 #endif
 
 	/** blackboard keys */
-	UPROPERTY(EditAnywhere, Category=Blackboard)
+	UPROPERTY(EditAnywhere, Category=Blackboard, meta=(ScriptNoExport))
 	TArray<FBlackboardEntry> Keys;
 
 private:
@@ -97,11 +98,18 @@ public:
 	AIMODULE_API virtual void PostLoad() override;
 #if WITH_EDITOR
 	AIMODULE_API virtual void PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent) override;
+	AIMODULE_API virtual void PostEditUndo() override;
+	AIMODULE_API virtual EDataValidationResult IsDataValid(class FDataValidationContext& Context) const override;
 #endif
 	AIMODULE_API void PropagateKeyChangesToDerivedBlackboardAssets();
 
 	/** @return true if blackboard keys are not conflicting with parent key chain */
 	AIMODULE_API bool IsValid() const;
+
+#if WITH_EDITOR
+	/** @return the asset in this blackboard's parent chain, this one included, that declares KeyName; null when none does */
+	AIMODULE_API const UBlackboardData* FindKeyOwner(FName KeyName) const;
+#endif // WITH_EDITOR
 
 	/** updates persistent key with given name, depending on currently defined entries and parent chain
 	 *  @return key type of newly created entry for further setup
@@ -151,6 +159,7 @@ public:
 	/** forces update of FirstKeyID, which depends on parent chain */
 	AIMODULE_API void UpdateKeyIDs();
 
+	/** recomputes HasSynchronizedKeys from this asset's keys and its parent */
 	AIMODULE_API void UpdateIfHasSynchronizedKeys();
 
 	/** fix entries with deprecated key types */

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -90,9 +91,7 @@ public:
 
 	//~ SWidget interface
 	UMG_API virtual FChildren* GetChildren() override;
-#if WITH_SLATE_DEBUGGING
 	UMG_API virtual FChildren* Debug_GetChildrenForReflector() override;
-#endif
 
 	UMG_API void SetWorld(UWorld* World);
 

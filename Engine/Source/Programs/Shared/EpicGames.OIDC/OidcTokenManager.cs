@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 using System;
 using System.Collections.Generic;
@@ -465,7 +466,7 @@ namespace EpicGames.OIDC
 			return tokenInfo;
 		}
 
-		private async Task<IOidcTokenInfo> DoLoginAsync(CancellationToken cancellationToken)
+		public virtual async Task<IOidcTokenInfo> DoLoginAsync(CancellationToken cancellationToken)
 		{
 			// setup a local http server to listen for the result of the login
 			LoginResult? loginResult = null;

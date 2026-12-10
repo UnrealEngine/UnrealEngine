@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "RigVMCore/RigVMFunction.h"
 #include "RigVMCore/RigVMTemplate.h"
@@ -177,12 +178,13 @@ void FRigVMFunction::GetArgumentTypeIndices_NoLock(FRigVMRegistryHandle& InRegis
 	{
 		const FRigVMTemplate* Template = &InRegistry->GetTemplates_NoLock()[TemplateIndex];
 			
+		// Populated in RigVMRegistry.cpp, updates in RigVMTemplate.cpp
 		check(PermutationIndex != INDEX_NONE);
 		check(PermutationIndex == Template->FindPermutation_NoLock(this, InRegistry));
 
-		for(const FRigVMFunctionArgument& FunctionArgument : Arguments)
+		for(FRigVMFunctionArgument& FunctionArgument : Arguments)
 		{
-			TRigVMTypeIndex TypeIndex = InRegistry->GetTypeIndexFromCPPType_NoLock(FunctionArgument.Type);
+			TRigVMTypeIndex TypeIndex = InRegistry->GetTypeIndexFromCPPType_NoLock(FString(FunctionArgument.Type));
 			
 			// fall back on the template just in case
 			if(TypeIndex == INDEX_NONE)
@@ -192,13 +194,26 @@ void FRigVMFunction::GetArgumentTypeIndices_NoLock(FRigVMRegistryHandle& InRegis
 					TypeIndex = TemplateArgument->GetTypeIndex_NoLock(PermutationIndex, InRegistry);
 				}
 			}
+
 #if WITH_EDITOR
 			if(TypeIndex != INDEX_NONE)
 			{
-				const FRigVMTemplateArgumentType& Type = InRegistry->GetType_NoLock(TypeIndex); 
-				check(FunctionArgument.Type == Type.CPPType.ToString());
+				const FRigVMTemplateArgumentType& Type = InRegistry->GetType_NoLock(TypeIndex);
+
+				// Lazily update function arg types on get to match the registry (UserDefinedEnums / similar types can change strings).
+				if(!Type.CPPType.IsNone())
+				{
+					const FString CurrentCPPType = Type.CPPType.ToString();
+					if(FunctionArgument.Type == nullptr || CurrentCPPType != FunctionArgument.Type)
+					{
+						FunctionArgument.TypeString = MakeShared<FString>(CurrentCPPType);
+						FunctionArgument.Type = **FunctionArgument.TypeString;
+					}
+
+					check(FunctionArgument.Type == CurrentCPPType);
+				}
 			}
-#endif 
+#endif
 			OutTypeIndices.Add(TypeIndex);
 		}
 	}
@@ -278,16 +293,27 @@ const FName& FRigVMFunction::GetArgumentNameForOperandIndex(int32 InOperandIndex
 {
 	check(InRegistry.GetRegistry() == OwnerRegistry);
 
+	static const FName NoArgument = NAME_None;
+
 	if(Factory)
 	{
-		const TArray<FName>* FactoryArgumentNames = Factory->UpdateArgumentNameCache_NoLock(InTotalOperands, InRegistry);
-		check(FactoryArgumentNames);
-		check(FactoryArgumentNames->IsValidIndex(InOperandIndex));
+		// The factory's own mutex, not the registry lock: another VM can be inserting an operand count into the shared
+		// cache while this one reads it.
+		const TArray<FName>* FactoryArgumentNames = Factory->UpdateArgumentNameCache(InTotalOperands, InRegistry);
+		if(FactoryArgumentNames == nullptr || !FactoryArgumentNames->IsValidIndex(InOperandIndex))
+		{
+			return NoArgument;
+		}
 		return (*FactoryArgumentNames)[InOperandIndex];
 	}
 
-	checkf(ArgumentNames.IsValidIndex(InOperandIndex), TEXT("RigVMFunction %s: Invalid operand index %d/%d"), 
-		*Name, InOperandIndex, InTotalOperands);
+	// NAME_None, not an assert: bytecode is asset data and the VM validates operand counts before binding.
+	// ArgumentNames is filled by the constructor, which is also how a loaded function is created
+	// (FRigVMRegistry_NoLock::Serialize_NoLock registers a copy through Register_NoLock).
+	if(!ArgumentNames.IsValidIndex(InOperandIndex))
+	{
+		return NoArgument;
+	}
 	return ArgumentNames[InOperandIndex];
 }
 
@@ -334,35 +360,68 @@ void FRigVMFunction::Serialize_NoLock(FArchive& Ar, FRigVMRegistryHandle& InRegi
 			// function pointers (but not the types and other expensive storage).
 			if(const FRigVMFunction* GlobalFunction = FRigVMRegistry::Get().FindFunction(*Name))
 			{
-				FunctionPtr = GlobalFunction->FunctionPtr;
-#if WITH_EDITOR
-				checkf(GlobalFunction->Struct == Struct, TEXT("Struct mismatch when looking for function '%s'. GlobalFunction->Struct:%s Struct:%s"), *Name, *GetPathNameSafe(GlobalFunction->Struct), *GetPathNameSafe(Struct));
+				// The serialized definition is asset data, but the wrapper that will run is GlobalFunction's and it
+				// reads operands by position. Bind only when struct and positional arguments are the live ones, and
+				// take the compiled-in sliced flag from there; a mismatch leaves the function unresolved, which the
+				// VM skips at execution.
 
-				auto CompareArguments = [GlobalFunction, Owner](const FRigVMFunctionArgument& SerializedArg, const FRigVMFunctionArgument& CurrentArg)
+#if WITH_EDITOR
+				const bool bIsCooking = IsRunningCookCommandlet() || IsRunningCookOnTheFly() || Ar.IsCooking();
+#endif
+
+				bool bDefinitionMatches = GlobalFunction->Struct == Struct && GlobalFunction->Arguments.Num() == Arguments.Num();
+				for(int32 ArgumentIndex = 0; bDefinitionMatches && ArgumentIndex < Arguments.Num(); ArgumentIndex++)
+				{
+					bDefinitionMatches = Arguments[ArgumentIndex] == GlobalFunction->Arguments[ArgumentIndex];
+				}
+				if(bDefinitionMatches)
+				{
+					FunctionPtr = GlobalFunction->FunctionPtr;
+					for(int32 ArgumentIndex = 0; ArgumentIndex < Arguments.Num(); ArgumentIndex++)
+					{
+						Arguments[ArgumentIndex].bIsSliced = GlobalFunction->Arguments[ArgumentIndex].bIsSliced;
+						Arguments[ArgumentIndex].bIsWritten = GlobalFunction->Arguments[ArgumentIndex].bIsWritten;
+					}
+				}
+				else
+				{
+#if WITH_EDITOR
+					// Display: every RigVM asset recompiles its VM when its package finishes loading
+					// (IRigVMEditorAssetInterface::HandlePackageDone calls RecompileVM unconditionally), in the editor and in the
+					// cooker alike, so a cooked VM never carries this definition; this line only covers the load that precedes
+					// the recompile. Shipped engine content lags its units (ControlRigModules after LayeredCombineMode).
+					UE_LOGF(LogRigVM, Display, "Function '%ls' no longer matches its compiled-in definition and will not run until recompiled. Owner: [%ls]", *Name, Owner ? *Owner->GetPathName() : TEXT("null"));
+#else
+					UE_LOGF(LogRigVM, Error, "Function '%ls' no longer matches its compiled-in definition and will not run. Owner: [%ls]", *Name, Owner ? *Owner->GetPathName() : TEXT("null"));
+#endif
+				}
+#if WITH_EDITOR
+				// The per-argument diagnostics below only explain the mismatch; the binding decision was made above.
+				auto CompareArguments = [GlobalFunction, Owner, bIsCooking](const FRigVMFunctionArgument& SerializedArg, const FRigVMFunctionArgument& CurrentArg)
 				{
 					if (SerializedArg == CurrentArg)
 					{
 						return;
 					}
-					UE_LOGF(LogRigVM, Error, "Localized Registry Function '%ls' mismatch for argument '%ls'. Please outdate function instead of changing them in the code and roll back potential changes. Owner: [%ls]", *GlobalFunction->Struct->GetStructCPPName(), CurrentArg.Name, Owner ? *Owner->GetPathName() : TEXT("null"));
+
+					if (bIsCooking)
+					{
+						UE_LOGF(LogRigVM, Display, "Localized Registry Function '%ls' mismatch for argument '%ls'. Please outdate function instead of changing them in the code and roll back potential changes. Owner: [%ls]", *GlobalFunction->Struct->GetStructCPPName(), CurrentArg.Name, Owner ? *Owner->GetPathName() : TEXT("null"));
+					}
+					else
+					{
+						UE_LOGF(LogRigVM, Error, "Localized Registry Function '%ls' mismatch for argument '%ls'. Please outdate function instead of changing them in the code and roll back potential changes. Owner: [%ls]", *GlobalFunction->Struct->GetStructCPPName(), CurrentArg.Name, Owner ? *Owner->GetPathName() : TEXT("null"));
+					}
 				};
 
-				// do a rough pass to see of all arguments match.
-				bool bAllArgumentsMatch = true;
-				if (GlobalFunction->Arguments.Num() == Arguments.Num())
-				{
-					for(int32 Arg = 0; Arg < Arguments.Num(); Arg++)
-					{
-						if(Arguments[Arg] != GlobalFunction->Arguments[Arg])
-						{
-							bAllArgumentsMatch = false;
-						}
-					}
-				}
-				
+				// A struct mismatch is fully described by the line above; the arguments of two different structs are not
+				// comparable, so the per-argument detail is only given for the same struct.
+				const bool bAllArgumentsMatch = bDefinitionMatches;
+				const bool bSameStruct = GlobalFunction->Struct == Struct;
+
 				// if we have more arguments in the serialized file compared
 				// to what we have now - we need to let users know about the missing arguments.
-				if(GlobalFunction->Arguments.Num() < Arguments.Num())
+				if(bSameStruct && GlobalFunction->Arguments.Num() < Arguments.Num())
 				{
 					TMap<FName, int32> GlobalArgumentToIndex;
 					for(int32 GlobalArgIndex = 0; GlobalArgIndex < GlobalFunction->Arguments.Num(); GlobalArgIndex++)
@@ -375,7 +434,14 @@ void FRigVMFunction::Serialize_NoLock(FArchive& Ar, FRigVMRegistryHandle& InRegi
 						const int32* GlobalArgIndex = GlobalArgumentToIndex.Find(ArgName);
 						if (!GlobalArgIndex)
 						{
-							UE_LOGF(LogRigVM, Error, "Localized Registry Function '%ls' is missing formerly existing argument '%ls'. Please outdate function instead of changing them in the code and roll back potential changes. Owner: [%ls]", *GlobalFunction->Struct->GetStructCPPName(), *ArgName.ToString(), Owner ? *Owner->GetPathName() : TEXT("null"));
+							if (bIsCooking)
+							{
+								UE_LOGF(LogRigVM, Display, "Localized Registry Function '%ls' is missing formerly existing argument '%ls'. Please outdate function instead of changing them in the code and roll back potential changes. Owner: [%ls]", *GlobalFunction->Struct->GetStructCPPName(), *ArgName.ToString(), Owner ? *Owner->GetPathName() : TEXT("null"));
+							}
+							else
+							{
+								UE_LOGF(LogRigVM, Error, "Localized Registry Function '%ls' is missing formerly existing argument '%ls'. Please outdate function instead of changing them in the code and roll back potential changes. Owner: [%ls]", *GlobalFunction->Struct->GetStructCPPName(), *ArgName.ToString(), Owner ? *Owner->GetPathName() : TEXT("null"));
+							}
 							continue;
 						}
 						CompareArguments(Arguments[SerializedArgIndex], GlobalFunction->Arguments[*GlobalArgIndex]);
@@ -384,7 +450,7 @@ void FRigVMFunction::Serialize_NoLock(FArchive& Ar, FRigVMRegistryHandle& InRegi
 
 				// if we have more or sufficient arguments now,
 				// we still need to check mismatches.
-				else if (!bAllArgumentsMatch)
+				else if (bSameStruct && !bAllArgumentsMatch)
 				{
 					TMap<FName, int32> SerializedArgumentToIndex;
 					for(int32 SerializedArgIndex = 0; SerializedArgIndex < Arguments.Num(); SerializedArgIndex++)
@@ -397,7 +463,8 @@ void FRigVMFunction::Serialize_NoLock(FArchive& Ar, FRigVMRegistryHandle& InRegi
 						const int32* SerializedArgIndex = SerializedArgumentToIndex.Find(ArgName);
 						if (!SerializedArgIndex)
 						{
-							// if the function has more arguments now - that's not in the file - that's ok.
+							// The function has an argument the file does not. The runtime check above already refused
+							// to bind this function; this pass only reports what changed.
 							continue;
 						}
 						CompareArguments(Arguments[*SerializedArgIndex], GlobalFunction->Arguments[GlobalArgIndex]);

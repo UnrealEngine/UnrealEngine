@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 DebugViewModeRendering.h: Contains definitions for rendering debug viewmodes.
@@ -38,6 +39,21 @@ BEGIN_GLOBAL_SHADER_PARAMETER_STRUCT(FDebugViewModePassUniformParameters, )
 	SHADER_PARAMETER_STRUCT(FSceneTextureUniformParameters, SceneTextures)
 	SHADER_PARAMETER_STRUCT(FDebugViewModeUniformParameters, DebugViewMode)
 	SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<uint>, QuadOverdraw)
+	SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<uint>, QuadOverdrawBuffer)
+	SHADER_PARAMETER(uint32, QuadOverdrawBufferWidth)
+END_GLOBAL_SHADER_PARAMETER_STRUCT()
+
+/** Size of the quad overdraw data: the quad descriptors in the left half and the quad complexity in the right half, both at half resolution. */
+inline FIntPoint GetQuadOverdrawExtent(FIntPoint SceneTexturesExtent)
+{
+	return FIntPoint(2 * FMath::Max<int32>((SceneTexturesExtent.X + 1) / 2, 1), FMath::Max<int32>((SceneTexturesExtent.Y + 1) / 2, 1));
+}
+
+/** The quad overdraw buffer of the mobile debug view pass (DebugViewModeUsesQuadOverdrawBuffer). A uniform buffer of its own, bound
+ *  only by that pass, so the mobile base pass uniform buffer and its shaders stay as they are. */
+BEGIN_GLOBAL_SHADER_PARAMETER_STRUCT(FMobileQuadOverdrawUniformParameters, )
+	SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<uint>, QuadOverdrawBuffer)
+	SHADER_PARAMETER(uint32, QuadOverdrawBufferWidth)
 END_GLOBAL_SHADER_PARAMETER_STRUCT()
 
 #if WITH_DEBUG_VIEW_MODES
@@ -48,7 +64,8 @@ void SetupDebugViewModePassUniformBufferConstants(const FViewInfo& ViewInfo, FDe
 /** Compute the worst-case texture streaming deficit across all textures in a material (uncached). */
 int32 ComputeTextureStreamingDeficitForMaterial(const FMaterialRenderProxy& MaterialRenderProxy, const FMaterial& Material, bool bUseWantedMips);
 #endif
-TRDGUniformBufferRef<FDebugViewModePassUniformParameters> CreateDebugViewModePassUniformBuffer(FRDGBuilder& GraphBuilder, const FViewInfo& View, FRDGTextureRef DebugAuxTexture);
+TRDGUniformBufferRef<FDebugViewModePassUniformParameters> CreateDebugViewModePassUniformBuffer(FRDGBuilder& GraphBuilder, const FViewInfo& View, FRDGTextureRef DebugAuxTexture, FRDGBufferRef QuadOverdrawBuffer = nullptr);
+TRDGUniformBufferRef<FMobileQuadOverdrawUniformParameters> CreateMobileQuadOverdrawUniformBuffer(FRDGBuilder& GraphBuilder, const FViewInfo& View);
 
 /** Returns the RT index where the QuadOverdrawUAV will be bound. */
 extern int32 GetQuadOverdrawUAVIndex(EShaderPlatform Platform);
@@ -171,6 +188,24 @@ public:
 	LAYOUT_FIELD(FShaderResourceParameter, QuadBufferUAV);
 };
 
+/**
+ * FDebugViewModePS with the quad overdraw code, on platforms that keep the quad data in a buffer (DebugViewModeUsesQuadOverdrawBuffer).
+ * Their FDebugViewModePS compiles without it, so only the quad complexity modes need SV_PrimitiveID, an optional device feature there.
+ */
+class FDebugViewModeQuadPS : public FDebugViewModePS
+{
+public:
+	DECLARE_SHADER_TYPE(FDebugViewModeQuadPS, MeshMaterial);
+
+	FDebugViewModeQuadPS() = default;
+	FDebugViewModeQuadPS(const FMeshMaterialShaderType::CompiledShaderInitializerType& Initializer)
+		: FDebugViewModePS(Initializer)
+	{}
+
+	static bool ShouldCompilePermutation(const FMeshMaterialShaderPermutationParameters& Parameters);
+	static void ModifyCompilationEnvironment(const FMaterialShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment);
+};
+
 class FDebugViewModeMeshProcessor : public FSceneRenderingAllocatorObject<FDebugViewModeMeshProcessor>, public FMeshPassProcessor
 {
 public:
@@ -223,7 +258,7 @@ public:
 
 #endif // WITH_DEBUG_VIEW_MODES
 
-void ClearDebugAux(FRDGBuilder& GraphBuilder, const FViewFamilyInfo& ViewFamily, FRDGTextureRef DebugAuxTexture);
+void ClearDebugAux(FRDGBuilder& GraphBuilder, const FViewFamilyInfo& ViewFamily, FRDGTextureRef DebugAuxTexture, FRDGBufferRef QuadOverdrawBuffer = nullptr);
 
 void RenderDebugViewMode(
 	FRDGBuilder& GraphBuilder, 

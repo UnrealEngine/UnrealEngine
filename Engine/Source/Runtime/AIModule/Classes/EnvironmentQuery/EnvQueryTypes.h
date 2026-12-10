@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -24,6 +25,7 @@ class UEnvQueryItemType_ActorBase;
 class UEnvQueryItemType_VectorBase;
 class UEnvQueryTest;
 class UNavigationQueryFilter;
+class UNavigationSystemV1;
 struct FEnvQueryInstance;
 
 AIMODULE_API DECLARE_LOG_CATEGORY_EXTERN(LogEQS, Display, All);
@@ -54,7 +56,7 @@ DECLARE_DWORD_COUNTER_STAT_EXTERN(TEXT("Num Items"),STAT_AI_EQS_NumItems,STATGRO
 DECLARE_MEMORY_STAT_EXTERN(TEXT("Instance memory"),STAT_AI_EQS_InstanceMemory,STATGROUP_AI_EQS, AIMODULE_API);
 DECLARE_FLOAT_COUNTER_STAT_EXTERN(TEXT("Avg Instance Response Time (ms)"), STAT_AI_EQS_AvgInstanceResponseTime, STATGROUP_AI_EQS, );
 
-UENUM()
+UENUM(meta=(PythonType))
 namespace EEnvTestPurpose
 {
 	enum Type : int
@@ -65,7 +67,7 @@ namespace EEnvTestPurpose
 	};
 }
 
-UENUM()
+UENUM(meta=(PythonType))
 namespace EEnvTestFilterType
 {
 	enum Type : int
@@ -81,7 +83,7 @@ namespace EEnvTestFilterType
 	};
 }
 
-UENUM()
+UENUM(meta=(PythonType))
 namespace EEnvTestScoreEquation
 {
 	enum Type : int
@@ -134,7 +136,7 @@ namespace EEnvTestCost
 	};
 }
 
-UENUM()
+UENUM(meta=(PythonType))
 namespace EEnvTestFilterOperator
 {
 	enum Type : int
@@ -144,7 +146,7 @@ namespace EEnvTestFilterOperator
 	};
 }
 
-UENUM()
+UENUM(meta=(PythonType))
 namespace EEnvTestScoreOperator
 {
 	enum Type : int
@@ -265,7 +267,7 @@ namespace EEnvDirection
 	};
 }
 
-UENUM()
+UENUM(meta=(PythonType))
 namespace EEnvQueryTestClamping
 {
 	enum Type : int
@@ -547,6 +549,7 @@ public:
 	/** item accessors for basic types */
 	AIMODULE_API AActor* GetItemAsActor(int32 Index) const;
 	AIMODULE_API FVector GetItemAsLocation(int32 Index) const;
+	AIMODULE_API FTransform GetItemAsTransform(int32 Index) const;
 
 	template<typename TItemType>
 	const typename TItemType::FValueType& GetItemAsTypeChecked(const int32 Index) const
@@ -561,6 +564,7 @@ public:
 	/** note that this function does not strip out the null-actors to not mess up results of GetItemScore(Index) calls*/
 	AIMODULE_API void GetAllAsActors(TArray<AActor*>& OutActors) const;
 	AIMODULE_API void GetAllAsLocations(TArray<FVector>& OutLocations) const;
+	AIMODULE_API void GetAllAsTransforms(TArray<FTransform>& OutTransforms) const;
 
 	const uint8* GetItemRawMemory(const int32 Index) const
 	{
@@ -1327,6 +1331,8 @@ public:
 namespace FEQSHelpers
 {
 	AIMODULE_API const ANavigationData* FindNavigationDataForQuery(FEnvQueryInstance& QueryInstance, TSubclassOf<UEnvQueryContext> NavDataOverrideContext = nullptr);
+	AIMODULE_API const ANavigationData* FindNavigationDataOverride(const UNavigationSystemV1& NavSys, FEnvQueryInstance& QueryInstance, TSubclassOf<UEnvQueryContext> NavDataOverrideContext);
+	AIMODULE_API const ANavigationData* FindNavigationDataForObject(const UNavigationSystemV1& NavSys, const UObject* Object);
 }
 
 USTRUCT(BlueprintType)

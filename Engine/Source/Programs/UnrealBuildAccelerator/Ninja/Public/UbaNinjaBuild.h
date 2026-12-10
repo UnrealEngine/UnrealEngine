@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -32,6 +33,8 @@ namespace uba
 		Vector<u8>      edgesToBuildFlags;
 		Vector<u32>     edgeToProcessIndex;
 		Vector<u8>      wantedOutputs;
+		// Generated-input output IDs from the previous dependency log.
+		UnorderedMap<u32, Vector<u32>> discoveredDeps;
 		u32             phonyId = 0;
 		bool            wantAll = false;
 
@@ -64,6 +67,7 @@ namespace uba
 		bool cleanOnly;
 		bool noShowIncludes;
 		bool checkUpToDate;
+		bool explain = false;
 
 		bool verbose;
 		bool dryRun;
@@ -82,9 +86,6 @@ namespace uba
 
 		const tchar* depsDumpFile = nullptr;
 
-		// When set, every selected edge's outputs + implicitOutputs get
-		// registered into the cross-edge written-set at parse time.
-		class NinjaDepsLog* depsLog = nullptr;
 	};
 
 	// Phase 2: BFS target selection, output cleaning, weight computation, scheduler enqueue.

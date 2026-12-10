@@ -1,4 +1,5 @@
-//// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 //
 #include "ChaosModularVehicle/ChaosSimModuleManager.h"
 #include "ChaosModularVehicle/ModuleInputTokenStore.h"
@@ -407,14 +408,14 @@ void FChaosSimModuleManager::ParallelUpdateVehicles()
 			// We process all events we find to never miss one
 			for (int32 VehicleIdx = 0; VehicleIdx < NextAsyncOutput->VehicleOutputs.Num(); ++VehicleIdx)
 			{
-			    if (NextAsyncOutput->VehicleOutputs[VehicleIdx] == nullptr)
-			    {
-			        continue;
-			    }
-				TArray<Chaos::FCreatedModule>& NewlyCreatedModuleGuids = NextAsyncOutput->VehicleOutputs[VehicleIdx]->VehicleSimOutput.NewlyCreatedModuleGuids;
-				if (NewlyCreatedModuleGuids.Num() > 0 && VehicleIdx < CombinedNewlyCreatedModuleGuids.Num())
+				if (NextAsyncOutput->VehicleOutputs[VehicleIdx])
 				{
-					CombinedNewlyCreatedModuleGuids[VehicleIdx].ModuleEvents.Append(NewlyCreatedModuleGuids);
+					TArray<Chaos::FCreatedModule>&NewlyCreatedModuleGuids =
+						NextAsyncOutput->VehicleOutputs[VehicleIdx]->VehicleSimOutput.NewlyCreatedModuleGuids;
+					if (NewlyCreatedModuleGuids.Num() > 0 && VehicleIdx < CombinedNewlyCreatedModuleGuids.Num())
+					{
+						CombinedNewlyCreatedModuleGuids[VehicleIdx].ModuleEvents.Append(NewlyCreatedModuleGuids);
+					}
 				}
 			}
 			OutputRecord.ConsumeOutput(MoveTemp(NextAsyncOutput));

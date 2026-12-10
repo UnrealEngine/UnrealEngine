@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "SAvaRundownPageDetails.h"
 
@@ -552,6 +553,12 @@ FReply SAvaRundownPageDetails::DuplicateSelectedPage()
 
 void SAvaRundownPageDetails::OnPagesChanged(const UAvaRundown* InRundown, const FAvaRundownPage& InPage, const EAvaRundownPageChanges InChanges)
 {
+	// Pages stopped while the rundown editor closes on editor shutdown, after Slate has shut down: nothing to refresh.
+	if (!FSlateApplication::IsInitialized())
+	{
+		return;
+	}
+
 	// Refreshing the page while the mouse is captured will result in losing the capture
 	// and ending any drag event that is actively changing the value.
 	if (!FSlateApplication::Get().GetMouseCaptureWindow() && InPage.GetPageId() == ActivePageId)

@@ -1,9 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
 #include "EaseCurveTool.h"
-#include "EditorUndoClient.h"
 #include "Templates/SharedPointer.h"
 #include "Widgets/DeclarativeSyntaxSupport.h"
 #include "Widgets/SCompoundWidget.h"
@@ -19,20 +19,18 @@ class SEaseCurveEditor;
 class SEaseCurvePreset;
 class SEaseCurveTangents;
 
-class SEaseCurveTool
-	: public SCompoundWidget
-	, public FEditorUndoClient
+class SEaseCurveTool : public SCompoundWidget
 {
 public:
-	static constexpr int32 DefaultGraphSize = 200;
-	
 	SLATE_BEGIN_ARGS(SEaseCurveTool)
 		: _ToolMode(EEaseCurveToolMode::DualKeyEdit)
 		, _ToolOperation(EEaseCurveToolOperation::InOut)
+		, _Host(EEaseCurveToolHost::Sidebar)
 	{}
 		SLATE_ATTRIBUTE(EEaseCurveToolMode, ToolMode)
 		SLATE_ATTRIBUTE(EEaseCurveToolOperation, ToolOperation)
 		SLATE_ARGUMENT(FEaseCurveTangents, InitialTangents)
+		SLATE_ARGUMENT(EEaseCurveToolHost, Host)
 	SLATE_END_ARGS()
 
 	void Construct(const FArguments& InArgs, const TSharedRef<FEaseCurveTool>& InTool);
@@ -49,20 +47,18 @@ public:
 	void ResetTangentsAndNotify() const;
 
 protected:
-	//~ Begin SWidget
-	virtual FVector2D ComputeDesiredSize(const float InScaleMultiplier) const override;
-	//~ End SWidget
-
 	TSharedRef<SWidget> ConstructCurveEditorPanel();
 
 	FFrameRate GetDisplayRate() const;
 	EEaseCurveToolOperation GetToolOperation() const;
 	TOptional<FVector2D> GetEditorSize() const;
 
+	bool GetGridSnap() const;
+	int32 GetGridSize() const;
+	bool GetAutoZoomToFit() const;
+
 	bool CanEditCurve() const;
 	TOptional<FText> GetErrorMessage() const;
-
-	void HandleLibraryChanged(const TWeakObjectPtr<UEaseCurveLibrary> InWeakLibrary);
 
 	void HandleEditorTangentsChanged(const FEaseCurveTangents& InTangents) const;
 
@@ -76,9 +72,6 @@ protected:
 	void OnPresetChanged(const TSharedPtr<FEaseCurvePreset>& InPreset) const;
 	void OnQuickPresetChanged(const TSharedPtr<FEaseCurvePreset>& InPreset) const;
 	bool OnGetNewPresetTangents(FEaseCurveTangents& OutTangents) const;
-
-	void UndoAction();
-	void RedoAction();
 
 	void OnEditorDragStart() const;
 	void OnEditorDragEnd() const;
@@ -101,12 +94,12 @@ protected:
 	TSharedPtr<SEaseCurveEditor> CurveEaseEditorWidget;
 	TSharedPtr<SEaseCurveTangents> CurveTangentsWidget;
 
-	int32 CurrentGraphSize = DefaultGraphSize;
-
 	TSharedPtr<FEaseCurveToolContextMenu> ContextMenu;
 
-	SVerticalBox::FSlot* ToolWidgetSlot = nullptr;
-	SVerticalBox::FSlot* GraphEditorSlot = nullptr;
+private:
+	/** The host this widget was built for, fixed once the widget is built. The slot sizing is applied
+	 * from it in Construct(), so anything that changed it later would leave that sizing behind. */
+	EEaseCurveToolHost Host = EEaseCurveToolHost::Sidebar;
 };
 
 } // namespace UE::EaseCurveTool

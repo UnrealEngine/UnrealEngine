@@ -1,8 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Features/IModularFeature.h"
 #include "Features/IModularFeatures.h"
 #include "IO/IoStoreOnDemand.h"
+#include "Misc/CoreDelegates.h"
 #include "Modules/ModuleInterface.h"
 #include "Modules/ModuleManager.h"
 #include "OnDemandIoStore.h"
@@ -118,6 +120,16 @@ void FIoStoreOnDemandModule::StartupModule()
 {
 	PlatformSocketSystem.Startup();
 	IModularFeatures::Get().RegisterModularFeature(IOnDemandIoStoreFactory::FeatureName, Factory.Get());
+
+#if !UE_BUILD_SHIPPING && !IS_PROGRAM
+	FCoreDelegates::GetOnPostEngineInit().AddLambda([]()
+	{
+		UE_LOGF(LogIoStoreOnDemand, Log, "Loading 'IoStoreOnDemandDebug'");
+		FModuleManager::Get().LoadModuleChecked(TEXT("IoStoreOnDemandDebug"));
+	});
+
+	UE_LOGF(LogIoStoreOnDemand, Log, "Registered 'IoStoreOnDemandDebug' for loading");
+#endif
 }
 
 void FIoStoreOnDemandModule::ShutdownModule()

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "AnimationAttributeBlueprintLibrary.h"
 
@@ -173,7 +174,7 @@ bool UAnimationAttributeBlueprintLibrary::Generic_GetAttributeKey(TScriptInterfa
 		{
 			// Copy out the value to ptr
 			const FAttributeKey& Key = Curve.GetKey(KeyHandle);
-			ScriptStruct->CopyScriptStruct(ValuePtr, Key.GetValuePtr<void>(), 1);
+			ScriptStruct->CopyScriptStruct(ValuePtr, Key.GetValueMemory(), 1);
 			
 			return true;
 		}
@@ -260,7 +261,7 @@ bool UAnimationAttributeBlueprintLibrary::Generic_GetAttributeKeys(TScriptInterf
 			Times[KeyIndex] = Key.Time;
 
 			uint8* ValuePtr = ArrayHelper.GetRawPtr(KeyIndex);
-			InnerStructProperty->Struct->CopyScriptStruct(ValuePtr, Key.GetValuePtr<void>(), 1);
+			InnerStructProperty->Struct->CopyScriptStruct(ValuePtr, Key.GetValueMemory(), 1);
 		}
 	}
 

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
@@ -619,6 +620,14 @@ namespace HordeServer.VersionControl.Perforce
 			}
 
 			return ticketInfo;
+		}
+
+		/// <inheritdoc/>
+		public async Task<string> GetTicketAsync(string clusterName, string userName, CancellationToken cancellationToken = default)
+		{
+			PerforceCluster cluster = _buildConfig.CurrentValue.GetPerforceCluster(clusterName);
+			Credentials credentials = await GetTicketAsync(cluster, userName, cancellationToken);
+			return credentials.Ticket!;
 		}
 
 		public async ValueTask<IUser> FindOrAddUserAsync(string clusterName, string userName, CancellationToken cancellationToken = default)

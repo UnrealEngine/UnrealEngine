@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -16,33 +17,17 @@ namespace UE::HLSL
 {
 #endif
 
-struct FRTLightingData
+struct FRayTracingInstanceDescriptor
 {
-	uint   Type;
-	float  IESAtlasIndex;
-	float  RectLightAtlasMaxLevel;
-	uint   LightMissShaderIndex;
-	float3 TranslatedLightPosition;
-	float  InvRadius;
-	float3 Direction;
-	float  FalloffExponent;
-	float3 LightColor;
-	uint   DiffuseSpecularScale;
-	float3 Tangent;
-	float  SourceRadius;
-	float2 SpotAngles;
-	float  SourceLength;
-	float  SoftSourceRadius;
-	uint   DistanceFadeMAD;
-	float  IndirectLightScale;
-	float  RectLightBarnCosAngle;
-	float  RectLightBarnLength;
-	float2 RectLightAtlasUVOffset;
-	float2 RectLightAtlasUVScale;
+	uint GPUSceneInstanceOrTransformIndex;
+	uint OutputDescriptorIndex;
+	uint AccelerationStructureIndex;
+	uint InstanceId;
+	uint InstanceMaskAndFlags;
+	uint InstanceContributionToHitGroupIndex;
+	uint SceneInstanceIndex;
 };
-HLSL_STATIC_ASSERT(sizeof(FRTLightingData) == 128, "Ray tracing light structure should be kept as small as possible");
 
-// #dxr_todo: Unify this with FRTLightingData ?
 struct FPathTracingLight
 {
 	float3  TranslatedWorldPosition;
@@ -70,33 +55,13 @@ struct FPathTracingPackedPathState
 {
 	uint      RandSeqSampleIndex;
 	uint      RandSeqSampleSeed;
-	float3    Radiance;
-	float     Alpha;
-	uint3     PackedAlbedoNormal;
 	float3    RayOrigin;
 	float3    RayDirection;
 	float3    PathThroughput;
 	uint2     PackedRoughnessSigma;
 	uint2     PackedScatterPhase;
 };
-HLSL_STATIC_ASSERT(sizeof(FPathTracingPackedPathState) == 88, "Packed Path State size should be minimized");
-
-struct FPathTracingDebugPackedPathState
-{
-	uint      RandSeqSampleIndex;
-	uint      RandSeqSampleSeed;
-	float3    Radiance;
-	float     Alpha;
-	uint3     PackedDiffSpecColor;
-	uint2     PackedNormalRoughness;
-	float3    RayOrigin;
-	float3    RayDirection;
-	float3    PathThroughput;
-	uint2     PackedRoughnessSigma;
-	uint2     PackedScatterPhase;
-};
-HLSL_STATIC_ASSERT(sizeof(FPathTracingDebugPackedPathState) == 96, "Packed Path State size should be minimized");
-
+HLSL_STATIC_ASSERT(sizeof(FPathTracingPackedPathState) == 60, "Packed Path State size should be minimized");
 
 struct FRayTracingDecal
 {
@@ -111,10 +76,9 @@ HLSL_STATIC_ASSERT(sizeof(FRayTracingDecal) == 96, "Ray tracing decal structure 
 #ifdef __cplusplus
 } // namespace UE::HLSL
 
-using FRTLightingData = UE::HLSL::FRTLightingData;
+using FRayTracingInstanceDescriptor = UE::HLSL::FRayTracingInstanceDescriptor;
 using FPathTracingLight = UE::HLSL::FPathTracingLight;
 using FPathTracingPackedPathState = UE::HLSL::FPathTracingPackedPathState;
-using FPathTracingDebugPackedPathState = UE::HLSL::FPathTracingDebugPackedPathState;
 using FRayTracingDecal = UE::HLSL::FRayTracingDecal;
 
 #endif

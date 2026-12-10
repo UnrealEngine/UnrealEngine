@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -52,7 +53,19 @@ public:
 	{
 		EventQueue.ServiceWait();
 	}
-private:
+protected:
+	/**
+	 * Lets a derived implementation read NextRequest its own way (with the requests it pops from RequestQueue). Returns true when it
+	 * took NextRequest: it then completes NextRequest and every request it popped. AcquiredBuffer is NextRequest's buffer. False
+	 * (the default): StartRequests reads NextRequest from its file.
+	 */
+	virtual bool StartCustomReads(FFileIoStoreRequestQueue& RequestQueue, FFileIoStoreReadRequest* NextRequest)
+	{
+		return false;
+	}
+	/** Reads Request (its Buffer set) from its container file, retrying a failed seek or read, and stores it in the block cache. The caller reports its start to Stats */
+	void ReadFromFile(FFileIoStoreReadRequest* Request);
+
 	const FWakeUpIoDispatcherThreadDelegate* WakeUpDispatcherThreadDelegate = nullptr;
 	FGenericFileIoStoreEventQueue EventQueue;
 	FFileIoStoreBufferAllocator* BufferAllocator = nullptr;

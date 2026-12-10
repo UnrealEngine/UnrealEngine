@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "StateTreeEditorModule.h"
 #include "Blueprint/StateTreeConditionBlueprintBase.h"
@@ -22,9 +23,11 @@
 #include "Debugger/StateTreeDebuggerCommands.h"
 #include "Debugger/StateTreeRewindDebuggerExtensions.h"
 #include "Debugger/StateTreeRewindDebuggerTrack.h"
+#include "Framework/Docking/LayoutExtender.h"
 #include "IRewindDebuggerExtension.h"
 #include "Modules/ModuleManager.h"
 #include "PropertyEditorModule.h"
+#include "StateCentricView/StateCentricViewSettings.h"
 #include "StateTree.h"
 #include "StateTreeCompilerLog.h"
 #include "StateTreeCompilerManager.h"
@@ -37,6 +40,7 @@
 #include "StateTreeEditorDataExtension.h"
 #include "StateTreeEditorSchema.h"
 #include "StateTreeEditorStyle.h"
+#include "StateTreeEditorWorkspaceTabHost.h"
 #include "StateTreeModule.h"
 #include "StateTreeNodeClassCache.h"
 #include "StateTreePropertyFunctionBase.h"
@@ -276,6 +280,35 @@ void FStateTreeEditorModule::StartupModule()
 	PropertyModule.RegisterCustomPropertyTypeLayout("StateTreeEnumValueScorePairs", FOnGetPropertyTypeCustomizationInstance::CreateStatic(&FStateTreeEnumValueScorePairsDetails::MakeInstance));
 	PropertyModule.RegisterCustomClassLayout("StateTreeState", FOnGetDetailCustomizationInstance::CreateStatic(&FStateTreeStateDetails::MakeInstance));
 	PropertyModule.RegisterCustomClassLayout("StateTreeEditorData", FOnGetDetailCustomizationInstance::CreateStatic(&FStateTreeEditorDataDetails::MakeInstance));
+
+	// Register state centric view as an extension. 
+	// State Centric is intended to behave as an additional optional view, so we do not include it in the default layout.
+	// Always register. But no-op if state centric is disabled. This allows state centric to be toggled without editor restart.
+	auto StateCentricViewExtension = [](FLayoutExtender& InExtender)
+	{
+		if (UStateCentricViewSettings::IsStateCentricViewEnabled())
+		{
+			auto StateCentricViewExtension = [](TSharedRef<FTabManager::FSplitter> InSplitter, TSharedRef<FTabManager::FLayoutNode> InSplitterChild)
+			{
+				for (TSharedRef<FTabManager::FLayoutNode> Child : InSplitter->GetChildNodes())
+				{
+					Child->SetLayoutSizeCoefficient(Child->GetSizeCoefficient() * 0.2f);
+				}
+
+				FTabManager::FTab StateCentricViewTab(FTabId(UE::StateTreeEditor::FWorkspaceTabHost::StateCentricViewTabId), ETabState::OpenedTab);
+
+				InSplitter->InsertAfter(InSplitterChild,
+					FTabManager::NewStack()
+					->SetHideTabWell(true)
+					->AddTab(StateCentricViewTab)
+					->SetSizeCoefficient(0.8f)
+				);
+			};
+
+			InExtender.ExtendSplitter(FStateTreeEditor::StateTreeViewTabId, ESplitterExtensionOrientation::ParentHorizontalSplitter, StateCentricViewExtension);
+		};
+	};
+	OnRegisterLayoutExtensions().AddLambda(StateCentricViewExtension);
 
 	PropertyModule.NotifyCustomizationModuleChanged();
 }

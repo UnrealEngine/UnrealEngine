@@ -37,7 +37,7 @@ def get_data_without_chunks(request, bytes_number, repeat_at):
 @api_view(['GET'])
 @gzip_page
 def get_data_gzip(request, bytes_number, repeat_at):
-    assert request.headers.get('Accept-Encoding') == 'gzip'
+    assert 'gzip' in request.headers.get('Accept-Encoding', '')
     return HttpResponse(generate_data(bytes_number, repeat_at))
 
 @api_view(['GET'])
@@ -89,12 +89,28 @@ def redirect_to(request):
     return JsonResponse({})
 
 @api_view(['GET'])
+def redirect_cross_domain_from(request):
+    # For cross-domain redirect testing, create an absolute URL that points back to ourselves
+    # This tests that effective URL caching works with absolute URLs (cross-domain redirects)
+    host = request.META.get('HTTP_HOST', '127.0.0.1:8000')
+    redirect_url = f'http://{host}/webtests/httptests/redirect_cross_domain_to'
+    return redirect(redirect_url)
+
+@api_view(['GET'])
+def redirect_cross_domain_to(request):
+    return JsonResponse({'cross_domain': True})
+
+@api_view(['GET'])
 def mock_latency(request, latency):
     time.sleep(latency)
     return JsonResponse({})
 
 @api_view(['POST'])
 def post_echo_body(request):
+    # A body that isn't JSON (e.g. one the client gzipped itself) is echoed byte for byte, as the C++ server does;
+    # reading request.data would refuse its content type with 415
+    if request.content_type.split(';')[0].strip().lower() != 'application/json':
+        return HttpResponse(request.body, content_type=request.content_type or 'application/octet-stream')
     return JsonResponse(request.data)
 
 @api_view(['GET', 'POST', 'DELETE', 'PUT'])

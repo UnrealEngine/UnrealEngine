@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "ChaosClothAsset/ClothMeshSelectionTool.h"
 #include "ChaosClothAsset/ClothEditorToolBuilders.h"
@@ -33,6 +34,23 @@
 
 #define LOCTEXT_NAMESPACE "ClothMeshSelectionTool"
 
+
+namespace UE::Chaos::ClothAsset::Private
+{
+	static FName GetSelectionGroupName(const EClothPatternVertexType ViewMode, const bool bSelectVertices)
+	{
+		switch (ViewMode)
+		{
+		case EClothPatternVertexType::Sim2D:
+			return bSelectVertices ? ClothCollectionGroup::SimVertices2D : ClothCollectionGroup::SimFaces;
+		case EClothPatternVertexType::Sim3D:
+			return bSelectVertices ? ClothCollectionGroup::SimVertices3D : ClothCollectionGroup::SimFaces;
+		case EClothPatternVertexType::Render:
+		default:
+			return bSelectVertices ? ClothCollectionGroup::RenderVertices : ClothCollectionGroup::RenderFaces;
+		}
+	}
+}
 
 // ------------------- Actions ----------------------
 void UClothMeshSelectionToolActions::PostAction(EClothMeshSelectionToolActions Action)
@@ -197,9 +215,11 @@ void UClothMeshSelectionTool::InitializeSculptMeshFromTarget()
 	UE::ToolTarget::HideSourceObject(Target);
 
 	// Setup non-manifold mapping if necessary
+	bHasNonManifoldMapping = false;
 	if (DataflowContextObject)
 	{
 		ensure(DataflowContextObject->IsUsingInputCollection());
+		PreviewMeshViewMode = UE::Chaos::ClothAsset::DataflowViewModeToClothViewMode(DataflowContextObject->GetConstructionViewMode());
 		if (const TSharedPtr<const FManagedArrayCollection> ClothCollection = DataflowContextObject->GetSelectedCollection())
 		{
 			PreviewMesh->ProcessMesh([this, ClothCollection](const FDynamicMesh3& Mesh)
@@ -684,10 +704,25 @@ void UClothMeshSelectionTool::NotifyTargetChanged()
 
 	//
 	// The target mesh has changed due to a view mode change. We will transfer the current in-progress selection to the new mesh.
-	// First, temporarily save the existing selection
+	// First, convert the existing selection to cloth collection indices using the previous mesh mapping.
 	// 
 
-	const FGroupTopologySelection CurrentSelection = SelectionMechanic->GetActiveSelection();
+	const bool bSelectVertices = SelectionMechanic->Properties->bSelectVertices;
+	const FName PreviousGroupName = Private::GetSelectionGroupName(PreviewMeshViewMode, bSelectVertices);  // Must be read before InitializeSculptMeshFromTarget() updates the view mode
+	const FGroupTopologySelection& CurrentSelection = SelectionMechanic->GetActiveSelection();
+
+	TSet<int32> PreviousIndices;
+	if (bSelectVertices && bHasNonManifoldMapping)
+	{
+		for (const int32 DynamicMeshIndex : CurrentSelection.SelectedCornerIDs)
+		{
+			PreviousIndices.Add(DynamicMeshToSelection[DynamicMeshIndex]);
+		}
+	}
+	else
+	{
+		PreviousIndices = bSelectVertices ? CurrentSelection.SelectedCornerIDs : CurrentSelection.SelectedGroupIDs;
+	}
 
 	//
 	// Now re-initialize everything that depends on the mesh
@@ -714,11 +749,61 @@ void UClothMeshSelectionTool::NotifyTargetChanged()
 	SelectionMechanic->NotifyMeshChanged(true);
 
 	//
-	// Copy saved values back to the new preview mesh
+	// Convert the saved indices to the new mesh group and map them to the new preview mesh.
 	//
 
+	FGroupTopologySelection NewSelection;
+	TSet<int32> NewIndices;
+	const TSharedPtr<const FManagedArrayCollection> ClothCollection = DataflowContextObject ? DataflowContextObject->GetSelectedCollection() : TSharedPtr<const FManagedArrayCollection>();
+	const FName NewGroupName = Private::GetSelectionGroupName(PreviewMeshViewMode, bSelectVertices);
+	if (ClothCollection && FClothGeometryTools::ConvertSelectionToNewGroupType(ClothCollection.ToSharedRef(), PreviousIndices, PreviousGroupName, NewGroupName, NewIndices))
+	{
+		auto ForEachNewIndex = [this, &NewIndices](const auto& Callable)
+			{
+				PreviewMesh->ProcessMesh([&NewIndices, &Callable](const FDynamicMesh3& Mesh)
+					{
+						for (const int32 SelectionIndex : NewIndices)
+						{
+							Callable(Mesh, SelectionIndex);
+						}
+					});
+			};
+
+		if (!bSelectVertices)
+		{
+			ForEachNewIndex([&NewSelection](const FDynamicMesh3& Mesh, const int32 SelectionIndex)
+				{
+					if (Mesh.IsTriangle(SelectionIndex))
+					{
+						NewSelection.SelectedGroupIDs.Add(SelectionIndex);
+					}
+				});
+		}
+		else if (bHasNonManifoldMapping)
+		{
+			ForEachNewIndex([this, &NewSelection](const FDynamicMesh3& /*Mesh*/, const int32 SelectionIndex)
+				{
+					if (SelectionToDynamicMesh.IsValidIndex(SelectionIndex))
+					{
+						NewSelection.SelectedCornerIDs.Append(SelectionToDynamicMesh[SelectionIndex]);
+					}
+				});
+		}
+		else
+		{
+			ForEachNewIndex([&NewSelection](const FDynamicMesh3& Mesh, const int32 SelectionIndex)
+				{
+					if (Mesh.IsVertex(SelectionIndex))
+					{
+						NewSelection.SelectedCornerIDs.Add(SelectionIndex);
+					}
+				});
+		}
+	}
+	// else Sim and Render meshes have no index correspondence. Switching between them clears the selection.
+
 	constexpr bool bBroadcastChange = false;
-	SelectionMechanic->SetSelection(CurrentSelection, bBroadcastChange);
+	SelectionMechanic->SetSelection(NewSelection, bBroadcastChange);
 	GetToolManager()->PostInvalidation();
 }
 

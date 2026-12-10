@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -52,7 +53,7 @@ const AActor* GetContextOwningActor(const UObject* AnimContext, bool bCheckIsInG
 FVector GetContextLocation(const UObject* AnimContext, bool bCheckIsInGameThread = true);
 
 // Experimental, this feature might be removed without warning, not for production use
-const USkeletalMeshComponent* GetContextSkeletalMeshComponent(const UObject* AnimContext, bool bCheckIsInGameThread = true);
+const USkeletalMeshComponent* GetContextSkeletalMeshComponent(const UObject* AnimContext, bool bCheckIsInGameThread = true, bool bMandatory = true);
 // Experimental, this feature might be removed without warning, not for production use
 const FBoneContainer GetBoneContainer(const UObject* AnimContext, bool bCheckIsInGameThread = true);
 
@@ -151,11 +152,17 @@ public:
 	TArrayView<float> EditValues() { return Values; }
 	TConstArrayView<float> GetValues() const { return Values; }
 
+	// false if Values contain non finite numbers, in which case the query cannot be used to search
+	bool IsValid() const { return bIsValid; }
+	void Invalidate() { bIsValid = false; }
+
 private:
 	TStackAlignedArray<float> Values;
-	
+
 	// no need for a TWeakObjectPtr since it doesn't persist across multiple frames (same lifespan as FSearchContext)
 	const UPoseSearchSchema* Schema;
+
+	bool bIsValid = true;
 };
 
 // Experimental, this feature might be removed without warning, not for production use
@@ -230,7 +237,13 @@ struct FSearchContext
 	float GetCurrentBestTotalCost() const { return MAX_FLT; }
 
 	UE_API TConstArrayView<float> GetCachedQuery(const UPoseSearchSchema* Schema) const;
+	// returns true if every Role of Schema has been added via AddRole. Building a query for a Schema with a missing Role resolves it through
+	// GetPoseHistory / GetContext, which index the role map unchecked, so GetOrBuildQuery must not be called for such a Schema.
+	// OutUnregisteredRole, if provided, receives the first missing Role
+	UE_API bool AreSchemaRolesRegistered(const UPoseSearchSchema* Schema, FRole* OutUnregisteredRole = nullptr) const;
 	UE_API TConstArrayView<float> GetOrBuildQuery(const UPoseSearchSchema* Schema);
+	// returns false if the query built for Schema contains non finite values and cannot be used to search. The query must have already been built via GetOrBuildQuery
+	UE_API bool IsQueryValid(const UPoseSearchSchema* Schema) const;
 	// Experimental, this feature might be removed without warning, not for production use
 	UE_API TConstArrayView<float> GetOrBuildPCAQuery(const UPoseSearchDatabase* Database);
 
@@ -415,6 +428,11 @@ private:
 
 	// transforms cached in world space
 	TMap<uint32, FTransform, TInlineSetAllocator<64, TMemStackSetAllocator<>>> CachedTransforms;
+
+#if !NO_LOGGING
+	// bit per role index: set once GetWorldBoneTransformAtTime has reported that role's pose history lacks the trajectory a future sample needs
+	uint32 MissingTrajectoryWarnedRoles = 0;
+#endif // !NO_LOGGING
 
 	TArray<FCachedQuery, TInlineAllocator<PreallocatedCachedQueriesNum, TMemStackAllocator<>>> CachedQueries;
 	TArray<FCachedPCAQuery, TInlineAllocator<PreallocatedCachedQueriesNum, TMemStackAllocator<>>> CachedPCAQueries;

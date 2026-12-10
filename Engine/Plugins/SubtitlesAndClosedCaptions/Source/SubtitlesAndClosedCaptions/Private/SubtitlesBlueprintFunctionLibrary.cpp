@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "SubtitlesBlueprintFunctionLibrary.h"
 
@@ -9,11 +10,12 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(SubtitlesBlueprintFunctionLibrary)
 
-void USubtitlesBlueprintFunctionLibrary::QueueSubtitlesFromAsset(TSoftObjectPtr<USubtitleAssetUserData> SubtitleAsset)
+void USubtitlesBlueprintFunctionLibrary::QueueSubtitlesFromAsset(TSoftObjectPtr<USubtitleAsset> SubtitleAsset)
 {
-	if (SubtitleAsset.IsValid())
+	// Subtitle assets are small text data, so a synchronous load at queue time should be fine.
+	if (const USubtitleAsset* LoadedAsset = SubtitleAsset.LoadSynchronous())
 	{
-		for (const FSubtitleAssetData& Subtitle : SubtitleAsset->Subtitles)
+		for (const FSubtitleAssetData& Subtitle : LoadedAsset->Subtitles)
 		{
 			FQueueSubtitleParameters Params{ Subtitle };
 
@@ -24,11 +26,12 @@ void USubtitlesBlueprintFunctionLibrary::QueueSubtitlesFromAsset(TSoftObjectPtr<
 	}
 }
 
-void USubtitlesBlueprintFunctionLibrary::StopSubtitlesInAsset(TSoftObjectPtr<USubtitleAssetUserData> SubtitleAsset)
+void USubtitlesBlueprintFunctionLibrary::StopSubtitlesInAsset(TSoftObjectPtr<USubtitleAsset> SubtitleAsset)
 {
-	if (SubtitleAsset.IsValid())
+	// As in QueueSubtitlesFromAsset, resolve the soft reference so stopping works even if the asset wasn't already loaded.
+	if (const USubtitleAsset* LoadedAsset = SubtitleAsset.LoadSynchronous())
 	{
-		for (const FSubtitleAssetData& Subtitle : SubtitleAsset->Subtitles)
+		for (const FSubtitleAssetData& Subtitle : LoadedAsset->Subtitles)
 		{
 			FSubtitlesAndClosedCaptionsDelegates::StopSubtitle.ExecuteIfBound(Subtitle);
 		}

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 using Microsoft.Extensions.Logging;
 
@@ -64,6 +65,11 @@ namespace EpicGames.Core
 		/// UBA message
 		/// </summary>
 		public static EventId UBA { get; } = new EventId(111);
+
+		/// <summary>
+		/// Verse build diagnostic
+		/// </summary>
+		public static EventId Verse_Build { get; } = new EventId(112);
 
 		/// <summary>
 		/// Linker error

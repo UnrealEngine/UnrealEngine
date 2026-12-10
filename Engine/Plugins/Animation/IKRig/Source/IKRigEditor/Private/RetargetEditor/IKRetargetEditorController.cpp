@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "RetargetEditor/IKRetargetEditorController.h"
 
@@ -40,6 +41,15 @@
 #include "RetargetEditor/SIKRetargetVariablesEditor.h"
 
 #define LOCTEXT_NAMESPACE "IKRetargetEditorController"
+
+namespace UE::IKRigEditor::RetargetEditorController
+{
+	// true while a script (Python or Blueprint) call is running, the same test RaiseScriptError uses; an edit made in the editor's UI has no script frame
+	static bool IsCalledFromScript()
+	{
+		return FFrame::GetThreadLocalTopStackFrame() != nullptr;
+	}
+}
 
 
 FBoundIKRig::FBoundIKRig(UIKRigDefinition* InIKRig, const FIKRetargetEditorController& InController)
@@ -265,6 +275,8 @@ bool FIKRetargetEditorController::MatchesContext(const FTransactionContext& InCo
 void FIKRetargetEditorController::PostUndo(bool bSuccess)
 {
 	AssetController->CleanAsset();
+	// the transaction may have swapped an IK Rig, so listen to the rigs the asset now references
+	BindToIKRigAssets();
 	HandlePreviewMeshReplaced(ERetargetSourceOrTarget::Source);
 	HandleRetargeterNeedsInitialized();
 	RefreshAllViews();
@@ -273,6 +285,8 @@ void FIKRetargetEditorController::PostUndo(bool bSuccess)
 void FIKRetargetEditorController::PostRedo(bool bSuccess)
 {
 	AssetController->CleanAsset();
+	// the transaction may have swapped an IK Rig, so listen to the rigs the asset now references
+	BindToIKRigAssets();
 	HandlePreviewMeshReplaced(ERetargetSourceOrTarget::Source);
 	HandleRetargeterNeedsInitialized();
 	RefreshAllViews();
@@ -354,6 +368,15 @@ void FIKRetargetEditorController::ReinitializeRetargeterNoUIRefresh() const
 
 void FIKRetargetEditorController::HandleIKRigReplaced(ERetargetSourceOrTarget SourceOrTarget)
 {
+	// a script (Python or Blueprint) that set the IK Rig cannot answer a modal dialog, and would wait on it until a person did;
+	// it assigns the rig to the ops itself with AssignIKRigToAllOps if it wants to
+	if (UE::IKRigEditor::RetargetEditorController::IsCalledFromScript())
+	{
+		BindToIKRigAssets();
+		RefreshAllViews();
+		return;
+	}
+
 	const FText SourceOrTargetText = SourceOrTarget == ERetargetSourceOrTarget::Source ? FText::FromString("Source") : FText::FromString("Target");
 
 	TSharedRef<SCustomDialog> Dialog = SNew(SCustomDialog)
@@ -1823,6 +1846,13 @@ void FIKRetargetEditorController::FixZeroHeightRetargetRoot(ERetargetSourceOrTar
 
 	// have we already nagged the user about fixing this mesh?
 	if (AssetController->GetAskedToFixRootHeightForMesh(SkeletalMesh))
+	{
+		return;
+	}
+
+	// a script cannot answer the prompt; leave the pose alone and mark no mesh as asked about (source and target can share one),
+	// so the editor asks the next time a person edits
+	if (UE::IKRigEditor::RetargetEditorController::IsCalledFromScript())
 	{
 		return;
 	}

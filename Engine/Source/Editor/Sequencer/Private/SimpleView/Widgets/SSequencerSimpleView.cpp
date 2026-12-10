@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "SSequencerSimpleView.h"
 #include "CurveEditor.h"
@@ -8,6 +9,7 @@
 #include "MVVM/CurveEditorExtension.h"
 #include "MVVM/Views/SSequencerTrackAreaView.h"
 #include "SequencerCommands.h"
+#include "SimpleView/SequencerSimpleViewExtender.h"
 #include "SimpleView/SequencerSimpleViewSettings.h"
 #include "SimpleView/SimpleViewTimeline.h"
 #include "SPopoutTabInlineContent.h"
@@ -16,6 +18,7 @@
 #include "ToolableTimeline/Widgets/SToolableTimeline.h"
 #include "Widgets/Layout/SBox.h"
 #include "Widgets/SCompoundWidget.h"
+#include "Widgets/SOverlay.h"
 
 #define LOCTEXT_NAMESPACE "SSequencerSimpleView"
 
@@ -148,7 +151,13 @@ void SSequencerSimpleView::Reconstruct()
 			{
 				if (const TSharedPtr<SSequencerSimpleView> This = ThisWeak.Pin())
 				{
-					if (const TSharedPtr<ISequencer> Sequencer = This->Timeline->GetSequencer())
+					if (!This->Timeline.IsValid())
+					{
+						return;
+					}
+
+					const TSharedPtr<ISequencer> Sequencer = This->Timeline->GetSequencer();
+					if (Sequencer.IsValid() && This->PinnedTrackAreaWidget.IsValid())
 					{
 						This->PinnedTrackAreaWidget->SetOutliner(Sequencer->GetOutlinerViewWidget());
 					}
@@ -161,6 +170,11 @@ void SSequencerSimpleView::Reconstruct()
 
 TSharedRef<SBox> SSequencerSimpleView::ConstructTimelineArea()
 {
+	if (!Timeline.IsValid())
+	{
+		return SNew(SBox);
+	}
+
 	const TSharedRef<ToolableTimeline::FToolableTimeSliderController> TimeSliderController = Timeline->GetTimeSliderController();
 	const TSharedRef<FTrackAreaViewModel> TrackAreaViewModel = Timeline->GetTrackAreaViewModel();
 
@@ -170,7 +184,7 @@ TSharedRef<SBox> SSequencerSimpleView::ConstructTimelineArea()
 
 	//SAssignNew(TrackAreaWidget, SSequencerTrackAreaView, TrackAreaViewModel, TimeSliderController);
 
-	return SNew(SBox)
+	const TSharedRef<SBox> ResultBox = SNew(SBox)
 		.MinDesiredWidth(200.f)
 		[
 			SNew(SVerticalBox)
@@ -191,7 +205,11 @@ TSharedRef<SBox> SSequencerSimpleView::ConstructTimelineArea()
 					.Clipping(EWidgetClipping::ClipToBoundsAlways)
 					.Padding(0)
 					[
-						Timeline->GenerateTimelineWidget()
+						SAssignNew(TimelineToolOverlayContainer, SOverlay)
+						+ SOverlay::Slot()
+						[
+							Timeline->GenerateTimelineWidget()
+						]
 					]
 				]
 				+ SVerticalBox::Slot()
@@ -205,16 +223,48 @@ TSharedRef<SBox> SSequencerSimpleView::ConstructTimelineArea()
 				]
 			]
 		];
+
+	// Populate the timeline-area tool overlay with widgets contributed by external modules via
+	// FSequencerSimpleViewExtender::RegisterOverlayWidget. Each factory may return null (opt-out).
+	if (const TSharedPtr<ISequencer> Sequencer = Timeline->GetSequencer())
+	{
+		const TSharedRef<ISequencer> SequencerRef = Sequencer.ToSharedRef();
+		for (const FOnCreateSimpleViewOverlayWidget& Delegate : FSequencerSimpleViewExtender::GetRegisteredOverlayWidgets())
+		{
+			if (Delegate.IsBound())
+			{
+				if (TSharedPtr<SWidget> OverlayWidget = Delegate.Execute(SequencerRef))
+				{
+					TimelineToolOverlayContainer->AddSlot()
+					[
+						OverlayWidget.ToSharedRef()
+					];
+				}
+			}
+		}
+	}
+
+	return ResultBox;
 }
 
 TSharedRef<SBox> SSequencerSimpleView::ConstructTransportControls(const TSharedRef<ISequencer>& InSequencer)
 {
+	if (!Timeline.IsValid())
+	{
+		return SNew(SBox);
+	}
+
 	return SNew(SBox)
 		.HAlign(HAlign_Center)
 		.VAlign(VAlign_Center)
 		.Padding(0.f, 0.f, 2.f, 0.f)
 		.Visibility_Lambda([this]()
 			{
+				if (!Timeline.IsValid())
+				{
+					return EVisibility::Collapsed;
+				}
+
 				const TSharedPtr<ISequencer> Sequencer = Timeline->GetSequencer();
 				if (!Sequencer.IsValid())
 				{
@@ -230,9 +280,9 @@ TSharedRef<SBox> SSequencerSimpleView::ConstructTransportControls(const TSharedR
 		];
 }
 
-FReply SSequencerSimpleView::OnKeyDown(const FGeometry& InGeometry, const FKeyEvent& InKeyEvent) 
+FReply SSequencerSimpleView::OnKeyDown(const FGeometry& InGeometry, const FKeyEvent& InKeyEvent)
 {
-	if (InKeyEvent.GetKey() == EKeys::Escape && !Timeline->GetActiveTool().IsValid())
+	if (Timeline.IsValid() && InKeyEvent.GetKey() == EKeys::Escape && !Timeline->GetActiveTool().IsValid())
 	{
 		if (Timeline->GetKeySelection().ClearSelectedKeys())
 		{
@@ -240,16 +290,25 @@ FReply SSequencerSimpleView::OnKeyDown(const FGeometry& InGeometry, const FKeyEv
 		}
 	}
 
-	if (Timeline->GetCommandList()->ProcessCommandBindings(InKeyEvent))
+	const TSharedPtr<FUICommandList> TimelineCommands = Timeline.IsValid()
+		? Timeline->GetCommandList().ToSharedPtr() : nullptr;
+
+	if (TimelineCommands.IsValid() && TimelineCommands->ProcessCommandBindings(InKeyEvent))
 	{
 		return FReply::Handled();
 	}
 
 	// If CanDeleteSelectedKeys() returns false for the local GenericCommands.Delete binding,
 	// do not fall through to Sequencer's global GenericCommands.Delete binding.
+	// Deliberately unconditional, Delete must never reach the global binding even without a valid Timeline.
 	if (InKeyEvent.GetKey() == EKeys::Delete)
 	{
 		return FReply::Handled();
+	}
+
+	if (!Timeline.IsValid())
+	{
+		return SCompoundWidget::OnKeyDown(InGeometry, InKeyEvent);
 	}
 
 	const TSharedPtr<ISequencer> Sequencer = Timeline->GetSequencer();
@@ -295,6 +354,11 @@ FReply SSequencerSimpleView::OnMouseButtonUp(const FGeometry& InGeometry, const 
 
 TSharedPtr<SSequencer> SSequencerSimpleView::GetSequencerWidget() const
 {
+	if (!Timeline.IsValid())
+	{
+		return nullptr;
+	}
+
 	if (const TSharedPtr<FSequencer> Sequencer = Timeline->GetSequencer())
 	{
 		return Sequencer->GetUnderlyingSequencerWidget();

@@ -1,11 +1,11 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "LayeredMoveBase.h"
 #include "MoverLog.h"
 #include "MoverComponent.h"
 #include "MoverSimulationTypes.h"
 #include "Blueprint/BlueprintExceptionInfo.h"
-#include "MoveLibrary/MovementMixer.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(LayeredMoveBase)
 
@@ -134,13 +134,23 @@ FLayeredMoveInstance::FLayeredMoveInstance()
 
 FLayeredMoveInstance::FLayeredMoveInstance(const FLayeredMoveInstance& OtherActiveLayeredMove)
 	: InstanceMoveData(OtherActiveLayeredMove.InstanceMoveData)
+	, MoveLogicClassType(OtherActiveLayeredMove.MoveLogicClassType)
 	, MoveLogic(OtherActiveLayeredMove.MoveLogic)
 {
 }
 
 FLayeredMoveInstance::FLayeredMoveInstance(const TSharedRef<FLayeredMoveInstancedData>& InMoveData, ULayeredMoveLogic* InMoveLogic)
 	: InstanceMoveData(InMoveData)
+	// Recorded so the move can still be identified and re-bound if GC clears MoveLogic.
+	, MoveLogicClassType(InMoveLogic ? InMoveLogic->GetClass() : nullptr)
 	, MoveLogic(InMoveLogic)
+{
+}
+
+FLayeredMoveInstance::FLayeredMoveInstance(const TSharedRef<FLayeredMoveInstancedData>& InMoveData, TSubclassOf<ULayeredMoveLogic> InMoveLogicClass)
+	: InstanceMoveData(InMoveData)
+	, MoveLogicClassType(InMoveLogicClass)
+	, MoveLogic(nullptr)
 {
 }
 
@@ -356,7 +366,26 @@ EMoveMixMode FLayeredMoveInstance::GetMixMode() const
 
 FLayeredMoveInstance FLayeredMoveInstance::Clone() const
 {
-	return FLayeredMoveInstance(TSharedRef<FLayeredMoveInstancedData>(InstanceMoveData->Clone()), MoveLogic.Get());
+	FLayeredMoveInstance ClonedMove(TSharedRef<FLayeredMoveInstancedData>(InstanceMoveData->Clone()), MoveLogic.Get());
+	ClonedMove.MoveLogicClassType = MoveLogicClassType;
+	return ClonedMove;
+}
+
+void FLayeredMoveInstance::AddReferencedObjects(FReferenceCollector& Collector)
+{
+	// The simulation's registry isn't the only owner: a move keeps running on its logic after that logic is unregistered.
+	// TODO: If the logic is marked as garbage (e.g. during teardown), GC clears MoveLogic here, possibly while an async
+	// simulation such as ChaosMover's physics thread is reading it, since nothing keeps GC out of that tick. Accessors that
+	// test MoveLogic and then use it could see it cleared in between. Guarding the async simulation tick with FGCScopeGuard
+	// would close this.
+	Collector.AddReferencedObject(MoveLogic);
+	Collector.AddReferencedObject(MoveLogicClassType);
+
+	// Null for a default-constructed instance.
+	if (InstanceMoveData.IsValid())
+	{
+		InstanceMoveData->AddReferencedObjects(Collector);
+	}
 }
 
 void FLayeredMoveInstance::NetSerialize(FArchive& Ar)
@@ -369,12 +398,24 @@ void FLayeredMoveInstance::NetSerialize(FArchive& Ar)
 	UScriptStruct* ExistingDataType = DataStructType.Get();
 	Ar << DataStructType;
 
-	UClass* CurrentMoveLogicClassType = MoveLogic ? MoveLogic->GetClass() : nullptr;
-	
-	Ar << CurrentMoveLogicClassType;
+	// Serialized as a plain object reference, which can name any object. Cast checks it's a class before anything below
+	// treats it as one. (TCheckedObjPtr can't do this for UClass, which hides IsA.)
+	UObject* SerializedMoveLogicClass = const_cast<UClass*>(GetLogicClass());
+
+	Ar << SerializedMoveLogicClass;
+	UClass* LoadedClass = Cast<UClass>(SerializedMoveLogicClass);
+	if (SerializedMoveLogicClass && !LoadedClass)
+	{
+		UE_LOGF(LogMover, Error, "FLayeredMoveInstance::NetSerialize: Serialized move logic class is not a class.");
+		Ar.SetError();
+	}
+
 	if (!MoveLogic)
 	{
-		MoveLogicClassType = CurrentMoveLogicClassType;
+		// Of the classes, keep only layered move logic classes, so GetLogicClass never reports anything else;
+		// without one, binding fails and the move is dropped.
+		const bool bIsLogicClass = LoadedClass && LoadedClass->IsChildOf(ULayeredMoveLogic::StaticClass());
+		MoveLogicClassType = bIsLogicClass ? LoadedClass : nullptr;
 	}
 	
 	if (DataStructType.IsValid())
@@ -428,18 +469,34 @@ const UClass* FLayeredMoveInstance::GetSerializedMoveLogicClass() const
 	return MoveLogicClassType;
 }
 
-bool FLayeredMoveInstance::PopulateMissingActiveMoveLogic(const TArray<TObjectPtr<ULayeredMoveLogic>>& RegisteredMoves)
+bool FLayeredMoveInstance::ResolveMissingLogicObjects(const TArray<TObjectPtr<ULayeredMoveLogic>>& RegisteredMoves)
 {
-	if (!HasLogic())
+	if (!HasLogicObject())
 	{
 		bool bFoundMissingLogic = false;
 		
 		if (MoveLogicClassType)
 		{
-			for (const TObjectPtr<ULayeredMoveLogic>& RegisteredMoveLogic : RegisteredMoves)
+			for (const TObjectPtr<ULayeredMoveLogic>& RegisteredMoveEntry : RegisteredMoves)
 			{
-				if (RegisteredMoveLogic->GetClass() == MoveLogicClassType)
+				// Entries can be null: GC clears references to logic that has been marked as garbage. Read each once.
+				ULayeredMoveLogic* RegisteredMoveLogic = RegisteredMoveEntry.Get();
+				if (RegisteredMoveLogic && RegisteredMoveLogic->GetClass() == MoveLogicClassType)
 				{
+					// The logic class and the data type arrive independently (e.g. over the network), and the logic's functions
+					// static_cast the data to the type the logic expects. Binding a mismatched pair would read and write past the data.
+					const UScriptStruct* ExpectedDataType = RegisteredMoveLogic->GetInstancedDataType();
+					const UScriptStruct* DataType = InstanceMoveData.IsValid() ? InstanceMoveData->GetScriptStruct() : nullptr;
+					if (!ExpectedDataType || !DataType || !DataType->IsChildOf(ExpectedDataType))
+					{
+						UE_LOGF(LogMover, Warning, "Layered Move with logic class %ls has data of type %ls, which isn't compatible with the logic's data type %ls. The logic won't be bound.",
+							*MoveLogicClassType->GetName(),
+							*GetNameSafe(DataType),
+							*GetNameSafe(ExpectedDataType));
+
+						return false;
+					}
+
 					MoveLogic = RegisteredMoveLogic;
 					
 					bFoundMissingLogic = true;

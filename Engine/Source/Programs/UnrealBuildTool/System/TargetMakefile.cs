@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
@@ -10,7 +11,6 @@ using System.Threading.Tasks;
 using EpicGames.Core;
 using EpicGames.UHT.Utils;
 using Microsoft.Extensions.Logging;
-using OpenTracing.Util;
 using UnrealBuildBase;
 
 namespace UnrealBuildTool
@@ -133,6 +133,21 @@ namespace UnrealBuildTool
 		}
 
 		/// <inheritdoc/>
+		public void AddWatchedFolder(WatchedFolder folder)
+		{
+			lock (Makefile.WatchedFolders)
+			{
+				// Several binaries can register the same folder under the same rules (one rules instance per kind of folder). The path
+				// is compared exactly: on a case-sensitive file system two folders can differ only in case (DirectoryReference
+				// equality ignores case), and two spellings of one folder only cost one more check
+				if (!Makefile.WatchedFolders.Any(x => String.Equals(x.Root.FullName, folder.Root.FullName, StringComparison.Ordinal) && ReferenceEquals(x.Rules, folder.Rules)))
+				{
+					Makefile.WatchedFolders.Add(folder);
+				}
+			}
+		}
+
+		/// <inheritdoc/>
 		public virtual void AddHeaderFiles(FileItem[] HeaderFiles)
 		{
 			lock (Makefile.HeaderFiles)
@@ -210,7 +225,7 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// The version number to write
 		/// </summary>
-		public const int CurrentVersion = 37;
+		public const int CurrentVersion = 42;
 
 		/// <summary>
 		/// The time at which the makefile was created
@@ -431,6 +446,12 @@ namespace UnrealBuildTool
 		public double MemoryPerActionGB = 0.0;
 
 		/// <summary>
+		/// Folders of inputs a toolchain registered (IActionGraphBuilder.AddWatchedFolder): a file or subfolder added to, removed from
+		/// or renamed in one of them invalidates the makefile
+		/// </summary>
+		public List<WatchedFolder> WatchedFolders = [];
+
+		/// <summary>
 		/// Enumerable of all source and header files tracked by this makefile.
 		/// </summary>
 		public IEnumerable<FileItem> SourceAndHeaderFiles
@@ -565,6 +586,7 @@ namespace UnrealBuildTool
 			UbaCrossArchitecturePaths = Reader.ReadDictionary(() => Reader.ReadDirectoryItem()!, () => Reader.ReadDirectoryItem())!;
 			UbaPathHashes = Reader.ReadDictionary(() => Reader.ReadDirectoryItem()!, () => Reader.ReadString())!;
 			MemoryPerActionGB = Reader.ReadDouble();
+			WatchedFolders = Reader.ReadList(() => new WatchedFolder(Reader))!;
 
 			EpicGames.UBA.Utils.RegisterDisallowedPaths([.. UbaDisallowedPaths.Where(x => x.Exists).Select(x => x.Location)]);
 			foreach (KeyValuePair<DirectoryItem, DirectoryItem> item in UbaCrossArchitecturePaths.Where(x => x.Key.Exists && x.Value.Exists))
@@ -661,6 +683,7 @@ namespace UnrealBuildTool
 			Writer.WriteDictionary(UbaCrossArchitecturePaths, Writer.WriteDirectoryItem, Writer.WriteDirectoryItem);
 			Writer.WriteDictionary(UbaPathHashes, Writer.WriteDirectoryItem, Writer.WriteString);
 			Writer.WriteDouble(MemoryPerActionGB);
+			Writer.WriteList(WatchedFolders, x => x.Write(Writer));
 		}
 
 		/// <summary>
@@ -695,7 +718,7 @@ namespace UnrealBuildTool
 		public static TargetMakefile? Load(FileReference MakefilePath, FileReference? ProjectFile, UnrealTargetPlatform Platform, string[] Arguments, ILogger Logger, out string? ReasonNotLoaded)
 		{
 			FileInfo MakefileInfo;
-			using (GlobalTracer.Instance.BuildSpan("Checking dependent timestamps").StartActive())
+			using (UbtTracer.StartActiveSpan("Checking dependent timestamps"))
 			{
 				// Check the directory timestamp on the project files directory.  If the user has generated project files more recently than the makefile, then we need to consider the file to be out of date
 				MakefileInfo = new FileInfo(MakefilePath.FullName);
@@ -769,9 +792,8 @@ namespace UnrealBuildTool
 			});
 
 			TargetMakefile Makefile;
-			using (GlobalTracer.Instance.BuildSpan("Loading makefile").StartActive())
+			using (UbtTracer.StartActiveSpan("Loading makefile"))
 			{
-				using ITimelineEvent _ = Timeline.ScopeEvent("LoadMakefile");
 				try
 				{
 					using (BinaryArchiveReader Reader = new BinaryArchiveReader(MakefilePath))
@@ -804,7 +826,7 @@ namespace UnrealBuildTool
 				}
 			}
 
-			using (GlobalTracer.Instance.BuildSpan("Checking makefile validity").StartActive())
+			using (UbtTracer.StartActiveSpan("Checking makefile validity"))
 			{
 				// Check if the arguments are different
 				if (!Enumerable.SequenceEqual(Makefile.AdditionalArguments!, Arguments))
@@ -851,9 +873,8 @@ namespace UnrealBuildTool
 				}
 
 				// Check to see if the number of plugins changed
+				using (UbtTracer.StartActiveSpan("FindPlugins"))
 				{
-					using ITimelineEvent _ = Timeline.ScopeEvent("FindPlugins");
-
 					FileReference[] Plugins = EnumPluginsTask.Result;
 
 					if ((Plugins != null) != (Makefile.UbtPlugins != null) ||
@@ -901,9 +922,7 @@ namespace UnrealBuildTool
 		/// <returns>True if the makefile is valid, false otherwise</returns>
 		public static bool IsValidForSourceFiles(TargetMakefile Makefile, FileReference? ProjectFile, UnrealTargetPlatform Platform, ISourceFileWorkingSet WorkingSet, ILogger Logger, out string? ReasonNotLoaded)
 		{
-			using ITimelineEvent _ = Timeline.ScopeEvent("MakefileValid");
-
-			using (GlobalTracer.Instance.BuildSpan("TargetMakefile.IsValidForSourceFiles()").StartActive())
+			using (UbtTracer.StartActiveSpan("TargetMakefile.IsValidForSourceFiles()"))
 			{
 				// Get the list of excluded folder names for this platform
 				IReadOnlySet<string> ExcludedFolderNames = UEBuildPlatform.GetBuildPlatform(Platform).GetExcludedFolderNames();
@@ -914,7 +933,6 @@ namespace UnrealBuildTool
 
 				Task<bool> checkTask = Task.Run(() =>
 				{
-
 					// Load the metadata cache
 					MetadataCache = SourceFileMetadataCache.CreateHierarchy(ProjectFile, Logger);
 
@@ -980,6 +998,18 @@ namespace UnrealBuildTool
 						{
 							Logger.LogDebug("{File} has been modified since makefile was built.", ExternalDependency.Location);
 							reasonNotLoaded1 = String.Format("{0} modified", ExternalDependency.Location.GetFileName());
+							return false;
+						}
+					}
+
+					// Check if any entries were added to, removed from or renamed in the folders the toolchains watch. Each directory's
+					// own time is read, so a change is seen even when a cached listing of its parent is older
+					foreach (WatchedFolder watchedFolder in Makefile.WatchedFolders)
+					{
+						if (!watchedFolder.IsUnchanged(Makefile.CreateTimeUtc, out string? watchedFolderReason))
+						{
+							Logger.LogDebug("Watched folder {Folder} changed since makefile was built: {Reason}", watchedFolder.Root, watchedFolderReason);
+							reasonNotLoaded1 = watchedFolderReason!;
 							return false;
 						}
 					}
@@ -1102,7 +1132,7 @@ namespace UnrealBuildTool
 				}
 
 				// Find the set of files that contain reflection markup
-				ConcurrentBag<FileItem> NewFilesWithMarkupBag = new ConcurrentBag<FileItem>();
+				ConcurrentBag<FileItem> NewFilesWithMarkupBag = [];
 				ParallelQueue Queue = new();
 				{
 					foreach (DirectoryItem SourceDirectory in Makefile.SourceDirectories)
@@ -1113,9 +1143,15 @@ namespace UnrealBuildTool
 				}
 
 				// Check whether the list has changed
-				List<FileItem> PrevFilesWithMarkup = Makefile.UObjectModuleHeaders.Where(x => !x.bUsePrecompiled).SelectMany(x => x.HeaderFiles).ToList();
-				List<FileItem> NextFilesWithMarkup = NewFilesWithMarkupBag.ToList();
-				if (NextFilesWithMarkup.Count != PrevFilesWithMarkup.Count || NextFilesWithMarkup.Intersect(PrevFilesWithMarkup).Count() != PrevFilesWithMarkup.Count)
+				List<FileReference> PrevFilesWithMarkup = [.. Makefile.UObjectModuleHeaders
+					.Where(x => !x.bUsePrecompiled)
+					.SelectMany(x => x.HeaderFiles)
+					.Select(x => x.Location)
+					.Order()];
+				List<FileReference> NextFilesWithMarkup = [.. NewFilesWithMarkupBag
+					.Select(x => x.Location)
+					.Order()];
+				if (!PrevFilesWithMarkup.SequenceEqual(NextFilesWithMarkup))
 				{
 					ReasonNotLoaded = "UHT files changed";
 					return false;

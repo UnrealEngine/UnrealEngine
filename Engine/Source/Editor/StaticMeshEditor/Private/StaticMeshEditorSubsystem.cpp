@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "StaticMeshEditorSubsystem.h"
 
@@ -833,10 +834,32 @@ int32 UStaticMeshEditorSubsystem::SetLodFromStaticMesh(UStaticMesh* DestinationS
 	DestinationMeshSourceModel.SourceImportFilename = SourceStaticMesh->GetSourceModel(BaseSourceLodIndex).SourceImportFilename;
 
 	// Copy the mesh description
-	const FMeshDescription& SourceMeshDescription = *SourceStaticMesh->GetMeshDescription(BaseSourceLodIndex);
-	FMeshDescription& DestinationMeshDescription = *DestinationStaticMesh->GetMeshDescription(DestinationLodIndex);
-	DestinationMeshDescription = SourceMeshDescription;
-	DestinationStaticMesh->CommitMeshDescription(DestinationLodIndex);
+	const FMeshDescription* SourceMeshDescription = SourceStaticMesh->GetMeshDescription(BaseSourceLodIndex);
+	if (SourceMeshDescription == nullptr)
+	{
+		UE_LOGF(LogStaticMeshEditorSubsystem, Error, "SetLodFromStaticMesh: The SourceStaticMesh %ls has no mesh description for LOD %d.",
+			*SourceStaticMesh->GetName(), BaseSourceLodIndex);
+		return -1;
+	}
+
+	// Nothing to copy when the source LOD is the destination LOD; creating the destination's
+	// description below would reset the aliased source before the copy
+	const bool bSourceIsDestinationLod = SourceStaticMesh == DestinationStaticMesh && BaseSourceLodIndex == DestinationLodIndex;
+	if (!bSourceIsDestinationLod)
+	{
+		// Create (or reset) the destination's description rather than fetch it: LODs made by
+		// reduction have none yet, and an existing one is overwritten anyway
+		FMeshDescription* DestinationMeshDescription = DestinationStaticMesh->CreateMeshDescription(DestinationLodIndex);
+		if (!ensureMsgf(DestinationMeshDescription != nullptr, TEXT("SetLodFromStaticMesh: could not create a mesh description for %s LOD %d"),
+			*DestinationStaticMesh->GetName(), DestinationLodIndex))
+		{
+			UE_LOGF(LogStaticMeshEditorSubsystem, Error, "SetLodFromStaticMesh: The DestinationStaticMesh %ls has no mesh description for LOD %d.",
+				*DestinationStaticMesh->GetName(), DestinationLodIndex);
+			return -1;
+		}
+		*DestinationMeshDescription = *SourceMeshDescription;
+		DestinationStaticMesh->CommitMeshDescription(DestinationLodIndex);
+	}
 
 	// Assign materials for the destination LOD
 	{
@@ -862,6 +885,20 @@ int32 UStaticMeshEditorSubsystem::SetLodFromStaticMesh(UStaticMesh* DestinationS
 		for (int32 SourceLodSectionIndex = 0; SourceLodSectionIndex < SourceLodNumSections; ++SourceLodSectionIndex)
 		{
 			const FMeshSectionInfo& SourceMeshSectionInfo = SourceStaticMesh->GetSectionInfoMap().Get(SourceLodIndex, SourceLodSectionIndex);
+
+			// a section info left behind by a removed material slot names a slot the source no longer has;
+			// drop any previous destination mapping so the section falls back to the destination's own
+			// LOD 0 mapping - except at LOD 0 itself, where that mapping is the fallback
+			if (!SourceStaticMesh->GetStaticMaterials().IsValidIndex(SourceMeshSectionInfo.MaterialIndex))
+			{
+				UE_LOGF(LogStaticMeshEditorSubsystem, Warning, "SetLodFromStaticMesh: The SourceStaticMesh %ls LOD %d section %d uses material slot %d, which the mesh does not have; the section falls back to the destination's own material mapping.",
+					*SourceStaticMesh->GetName(), SourceLodIndex, SourceLodSectionIndex, SourceMeshSectionInfo.MaterialIndex);
+				if (DestinationLodIndex != 0)
+				{
+					DestinationStaticMesh->GetSectionInfoMap().Remove(DestinationLodIndex, SourceLodSectionIndex);
+				}
+				continue;
+			}
 
 			const UMaterialInterface* SourceMaterial = SourceStaticMesh->GetMaterial(SourceMeshSectionInfo.MaterialIndex);
 
@@ -1039,6 +1076,15 @@ bool UStaticMeshEditorSubsystem::SetLodScreenSizes(UStaticMesh* StaticMesh, cons
 		return false;
 	}
 
+	// GetSourceModel(i) below is unchecked, so this must hold for every index the loop below touches.
+	if (StaticMesh->GetNumSourceModels() < StaticMesh->GetNumLODs())
+	{
+		UE_LOGF(LogStaticMeshEditorSubsystem, Error,
+			"SetLodScreenSizes: %ls has no editable LOD source data resident (built LODs: %d, editable source models: %d).",
+			*StaticMesh->GetName(), StaticMesh->GetNumLODs(), StaticMesh->GetNumSourceModels());
+		return false;
+	}
+
 	if (ScreenSizes.Num() == 0)
 	{
 		UE_LOGF(LogStaticMeshEditorSubsystem, Error, "SetLodScreenSizes: Input ScreenSizes array is empty.");
@@ -1055,6 +1101,8 @@ bool UStaticMeshEditorSubsystem::SetLodScreenSizes(UStaticMesh* StaticMesh, cons
 
 	const float MonotonicDifference = 0.0001f;		// This difference value matches the user interface
 	bool bSanitizationRequired = false;
+
+	StaticMesh->Modify();
 
 	// Disable automatic screen size calculation, since we're providing manually overriden values
 	StaticMesh->SetAutoComputeLODScreenSize(false);
@@ -1444,6 +1492,62 @@ TEnumAsByte<ECollisionTraceFlag> UStaticMeshEditorSubsystem::GetCollisionComplex
 	}
 
 	return ECollisionTraceFlag::CTF_UseDefault;
+}
+
+bool UStaticMeshEditorSubsystem::SetCollisionComplexity(UStaticMesh* StaticMesh, TEnumAsByte<ECollisionTraceFlag> CollisionTraceFlag)
+{
+	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+
+	if (!EditorScriptingHelpers::CheckIfInEditorAndPIE())
+	{
+		return false;
+	}
+
+	if (StaticMesh == nullptr)
+	{
+		UE_LOGF(LogStaticMeshEditorSubsystem, Error, "SetCollisionComplexity: The StaticMesh is null.");
+		return false;
+	}
+
+	// Close the mesh editor to prevent crashing. Reopen it after the mesh has been built.
+	UAssetEditorSubsystem* AssetEditorSubsystem = GEditor->GetEditorSubsystem<UAssetEditorSubsystem>();
+	bool bStaticMeshIsEdited = false;
+	if (AssetEditorSubsystem->FindEditorForAsset(StaticMesh, false))
+	{
+		AssetEditorSubsystem->CloseAllEditorsForAsset(StaticMesh);
+		bStaticMeshIsEdited = true;
+	}
+
+	UBodySetup* BodySetup = StaticMesh->GetBodySetup();
+	if (BodySetup == nullptr)
+	{
+		StaticMesh->CreateBodySetup();
+		BodySetup = StaticMesh->GetBodySetup();
+	}
+
+	BodySetup->Modify();
+	BodySetup->CollisionTraceFlag = CollisionTraceFlag;
+
+	// The trace flag determines which shapes get cooked (see UBodySetup::GetCookInfo), so cooked
+	// physics data must be invalidated to force a re-cook matching the new flag.
+	BodySetup->InvalidatePhysicsData();
+
+	// refresh collision change back to static mesh components
+	RefreshCollisionChange(*StaticMesh);
+
+	// Mark mesh as dirty
+	StaticMesh->MarkPackageDirty();
+
+	// Request re-building of mesh with the new collision trace flag
+	StaticMesh->PostEditChange();
+
+	// Reopen MeshEditor on this mesh if the MeshEditor was previously opened in it
+	if (bStaticMeshIsEdited)
+	{
+		AssetEditorSubsystem->OpenEditorForAsset(StaticMesh);
+	}
+
+	return true;
 }
 
 int32 UStaticMeshEditorSubsystem::GetConvexCollisionCount(const UStaticMesh* StaticMesh)

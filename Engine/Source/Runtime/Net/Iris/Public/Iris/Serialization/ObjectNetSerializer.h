@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -40,6 +41,12 @@ struct FScriptInterfaceNetSerializerConfig : public FObjectNetSerializerConfig
 	GENERATED_BODY()
 };
 
+USTRUCT()
+struct FClassNetSerializerConfig : public FObjectNetSerializerConfig
+{
+	GENERATED_BODY()
+};
+
 namespace UE::Net
 {
 
@@ -53,6 +60,7 @@ UE_NET_DECLARE_SERIALIZER(FObjectNetSerializer, IRISCORE_API);
 UE_NET_DECLARE_SERIALIZER(FObjectPtrNetSerializer, IRISCORE_API);
 UE_NET_DECLARE_SERIALIZER(FWeakObjectNetSerializer, IRISCORE_API);
 UE_NET_DECLARE_SERIALIZER(FScriptInterfaceNetSerializer, IRISCORE_API);
+UE_NET_DECLARE_SERIALIZER(FClassNetSerializer, IRISCORE_API);
 
 // Public type that can be used when storage for a quantized reference is needed. This should only be needed
 // in specific cases of forwarding net serializers.

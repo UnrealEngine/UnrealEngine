@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "../Common.ush"
 #include "../BlueNoise.ush"
@@ -7,7 +8,7 @@
 
 float ScreenTraceLength;
 
-float GetRayVisibility(float3 TranslatedWorldPosition,float SceneDepth, float3 RayDirection, uint2 PixelCoord, uint PixelRayIndex, uint NumPixelSamples, bool bJitter)
+float GetRayVisibility(Texture2D InHZBTexture, SamplerState InHZBSampler, float3 TranslatedWorldPosition, float SceneDepth, float3 RayDirection, uint2 PixelCoord, uint PixelRayIndex, uint NumPixelSamples, bool bJitter)
 {
 	const float SlopeCompareToleranceScale = 0.5f;
 	const float MaxScreenTraceFraction = ScreenTraceLength * 2.0f / (float)View.ViewSizeAndInvSize.x;
@@ -42,7 +43,7 @@ float GetRayVisibility(float3 TranslatedWorldPosition,float SceneDepth, float3 R
 	float3 DebugOutput;
 
 	CastScreenSpaceRay(
-		ClosestHZBTexture, ClosestHZBTextureSampler,
+		InHZBTexture, InHZBSampler,
 		StartMipLevel,
 		CastSettings,
 		Ray, RayRoughness, NumSteps, StepOffset - .9f,
@@ -68,6 +69,6 @@ float ComputeScreenTraceHairCount(
 	bool bJitter = true)
 {
 	const float HairCountPerScreenSpaceIntersection = 1.5f; // Arbitrary value, visually tweaked
-	const float ScreenTraceVis = GetRayVisibility(TranslatedWorldPosition, SceneDepth, SampleDirection, PixelCoord, SampleIt, SampleCount, bJitter);
+	const float ScreenTraceVis = GetRayVisibility(ClosestHZBTexture, ClosestHZBTextureSampler, TranslatedWorldPosition, SceneDepth, SampleDirection, PixelCoord, SampleIt, SampleCount, bJitter);
 	return saturate(1.f-ScreenTraceVis) * HairCountPerScreenSpaceIntersection;
 }

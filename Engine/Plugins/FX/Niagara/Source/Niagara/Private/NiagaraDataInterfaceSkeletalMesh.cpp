@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "NiagaraDataInterfaceSkeletalMesh.h"
 
@@ -1565,8 +1566,8 @@ void FNiagaraDataInterfaceProxySkeletalMesh::ConsumePerInstanceDataFromGameThrea
 	Data.PreSkinnedLocalBoundsCenter = SourceData->PreSkinnedLocalBoundsCenter;
 	Data.PreSkinnedLocalBoundsExtents = SourceData->PreSkinnedLocalBoundsExtents;
 
-	Data.MeshSkinWeightBuffer = SourceData->MeshSkinWeightBuffer;
-	Data.MeshSkinWeightLookupBuffer = SourceData->MeshSkinWeightLookupBuffer;
+	Data.MeshSkinWeightBufferSRV = SourceData->MeshSkinWeightBuffer ? SourceData->MeshSkinWeightBuffer->GetSRV() : nullptr;
+	Data.MeshSkinWeightLookupBufferSRV = SourceData->MeshSkinWeightLookupBuffer ? SourceData->MeshSkinWeightLookupBuffer->GetSRV() : nullptr;
 
 	Data.UvMappingBuffer = SourceData->UvMappingBuffer;
 	Data.UvMappingSet = SourceData->UvMappingSet;
@@ -2227,7 +2228,7 @@ bool FNDISkeletalMesh_InstanceData::Init(UNiagaraDataInterfaceSkeletalMesh* Inte
 			}
 			else
 			{
-				checkf(MaxInfluenceType == ENDISkelMesh_GpuMaxInfluences::Type::Unlimited, TEXT("Unknown value for NDISkelMesh_GpuMaxInfluences: %d"), MaxInfluenceType);
+				checkf(MaxInfluenceType == ENDISkelMesh_GpuMaxInfluences::Type::Unlimited, TEXT("Unknown value for NDISkelMesh_GpuMaxInfluences: %d"), EnumToUnderlyingType(MaxInfluenceType));
 			}
 
 			if (MaxInfluenceCount > 0 && (static_cast<uint32>(MaxInfluenceCount) < CachedLODData->GetVertexBufferMaxBoneInfluences()))
@@ -2473,9 +2474,16 @@ void FNDISkeletalMesh_InstanceData::UpdateFilteredSocketTransforms()
 	}
 }
 
-bool FNDISkeletalMesh_InstanceData::HasColorData()
+bool FNDISkeletalMesh_InstanceData::HasCpuAccessibleColorData()
 {
-	return CachedLODData && CachedLODData->StaticVertexBuffers.ColorVertexBuffer.GetNumVertices() != 0;
+	if (CachedLODData == nullptr)
+	{
+		return false;
+	}
+
+	// A non-zero vertex count is not sufficient: without CPU access the buffer's CPU copy is discarded after upload, leaving its data pointer dangling
+	const FColorVertexBuffer& ColorBuffer = CachedLODData->StaticVertexBuffers.ColorVertexBuffer;
+	return ColorBuffer.GetNumVertices() != 0 && ColorBuffer.GetVertexData() != nullptr && ColorBuffer.GetAllowCPUAccess();
 }
 
 void FNDISkeletalMesh_InstanceData::Release()
@@ -3628,8 +3636,8 @@ void UNiagaraDataInterfaceSkeletalMesh::SetShaderParameters(const FNiagaraDataIn
 		ShaderParameters->MeshSampleRegionsTriangleIndices = StaticBuffers->GetSampleRegionsTriangleIndicesSRV();
 		ShaderParameters->MeshSampleRegionsVertices = StaticBuffers->GetSampleRegionsVerticesSRV();
 
-		ShaderParameters->MeshSkinWeightBuffer = FNiagaraRenderer::GetSrvOrDefaultUInt(InstanceData->MeshSkinWeightBuffer->GetSRV());
-		ShaderParameters->MeshSkinWeightLookupBuffer = FNiagaraRenderer::GetSrvOrDefaultUInt(InstanceData->MeshSkinWeightLookupBuffer->GetSRV());
+		ShaderParameters->MeshSkinWeightBuffer = FNiagaraRenderer::GetSrvOrDefaultUInt(InstanceData->MeshSkinWeightBufferSRV);
+		ShaderParameters->MeshSkinWeightLookupBuffer = FNiagaraRenderer::GetSrvOrDefaultUInt(InstanceData->MeshSkinWeightLookupBufferSRV);
 
 		uint32 EnabledFeaturesBits = 0;
 		EnabledFeaturesBits |= StaticBuffers->IsUseGpuUniformlyDistributedSampling() ? 0x01 : 0;

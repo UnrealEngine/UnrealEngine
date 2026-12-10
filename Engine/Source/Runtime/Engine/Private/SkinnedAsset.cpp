@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Engine/SkinnedAsset.h"
 #include "Engine/SkinnedAssetAsyncCompileUtils.h"
@@ -398,10 +399,11 @@ void USkinnedAsset::WaitUntilAsyncPropertyReleasedInternal(uint64 AsyncPropertie
 					// Trying to access a property from another thread that cannot force finish the compilation is invalid
 					ensureMsgf(
 						false,
-						TEXT("Accessing property %s of the SkinnedAsset while it is still being built asynchronously is only supported on the game-thread. "
+						TEXT("Accessing property %s of SkinnedAsset '%s' while it is still being built asynchronously is only supported on the game-thread. "
 							"To avoid any race-condition, consider finishing the compilation before pushing tasks to other threads or making higher-level game-thread code async aware so it "
 							"schedules the task only when the static mesh's compilation is finished. If this is a blocker, you can disable async static mesh from the editor experimental settings."),
-						*PropertyName
+						*PropertyName,
+						*GetPathName()
 					);
 				}
 			}

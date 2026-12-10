@@ -1,4 +1,5 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "SelectionCleanser.h"
 
@@ -66,9 +67,12 @@ void FSelectionCleanser::OnCurvesChanged(const FGenericCurveChangeData& InChange
 		return;
 	}
 
+	// Order is load-bearing: retarget reads which removed handles were selected before cleanse drops them. One
+	// FScopedSelectionChange makes the Add (live) + Remove (dead) atomic and undoable.
 	const FScopedSelectionChange SelectionChange(CurveEditorPin);
 	for (const TPair<FCurveModelID, FCurveKeyData>& Pair : InChange.RemoveKeysData.SavedCurveState)
 	{
+		RetargetSelectionToLiveKeysAtSameTime(CurveEditorPin.ToSharedRef(), CurveEditorPin->Selection, Pair.Key, Pair.Value);
 		CleanseSelection(CurveEditorPin.ToSharedRef(), CurveEditorPin->Selection, MakeConstArrayView({ Pair.Key }));
 	}
 }

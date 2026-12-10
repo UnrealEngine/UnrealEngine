@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once 
 
@@ -6,22 +7,24 @@
 #include "DebugRenderSceneProxy.h"
 #include "Engine/EngineTypes.h"
 #include "Math/Color.h"
-#include "GeometryCollection/Facades/CollectionBoundsFacade.h"
-#include "GeometryCollection/GeometryCollection.h"
-#include "Dataflow/DataflowNode.h"
 #include "UObject/EnumProperty.h"
 
 #include "DataflowDebugDraw.generated.h"
 
+class UDataflowDebugDrawComponent;
 struct FDataflowBaseElement;
+struct FDataflowDebugDrawData;
 
 class FDataflowDebugDraw : public IDataflowDebugDrawInterface
 {
 public:
 
-	DATAFLOWENGINE_API FDataflowDebugDraw(class FDataflowDebugRenderSceneProxy* DebugRenderSceneProxy, IDataflowDebugDrawInterface::FDataflowElementsType& DataflowElements);
+	DATAFLOWENGINE_API FDataflowDebugDraw(UDataflowDebugDrawComponent& DebugDrawComponent, FDataflowElementsType& DataflowElements);
 
 	virtual ~FDataflowDebugDraw() = default;
+
+	/** Send the drawn primitives to the component and start empty */
+	DATAFLOWENGINE_API void SubmitToComponent();
 
 private:
 
@@ -37,7 +40,7 @@ private:
 
 	virtual void ReservePoints(int32 NumAdditionalPoints) override;
 	virtual void DrawObject(const TRefCountPtr<IDataflowDebugDrawObject>& Object) override;
-	virtual void DrawPoint(const FVector& Position) override;
+	virtual void DrawPoint(const FVector& Position) const override;
 	virtual void DrawLine(const FVector& Start, const FVector& End) const override;
 	virtual void DrawMesh(const IDebugDrawMesh& Mesh) const override;
 
@@ -55,8 +58,11 @@ private:
 	/** Dataflow elements const accessor */
 	virtual const IDataflowDebugDrawInterface::FDataflowElementsType& GetDataflowElements() const { return DataflowElements; }
 
-	/** Scene proxy coming from the dataflow debug draw component */
-	class FDataflowDebugRenderSceneProxy* DebugRenderSceneProxy = nullptr;
+	/** Component displaying the primitives once submitted */
+	TWeakObjectPtr<UDataflowDebugDrawComponent> DebugDrawComponent;
+
+	/** Primitives drawn so far, only accessed by the GT until submitted */
+	TSharedRef<FDataflowDebugDrawData> DebugDrawData;
 
 	/** List of dataflow elements to filled by the debug draw */ 
 	IDataflowDebugDrawInterface::FDataflowElementsType& DataflowElements;

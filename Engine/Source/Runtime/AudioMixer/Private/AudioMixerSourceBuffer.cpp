@@ -1,14 +1,37 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "AudioMixerSourceBuffer.h"
 #include "AudioMixerSourceDecode.h"
 #include "ContentStreaming.h"
+#include "AudioStreamingCache.h"
 #include "AudioDecompress.h"
+#include "Async/Mutex.h"
+#include "Async/UniqueLock.h"
+#include "HAL/IConsoleManager.h"
 #include "Misc/ScopeTryLock.h"
 #include "DSP/FloatArrayMath.h"
 
+static int32 EnableProceduralRenderClaimCVar = 1;
+FAutoConsoleVariableRef CVarEnableProceduralRenderClaim(
+	TEXT("au.EnableProceduralRenderClaim"),
+	EnableProceduralRenderClaimCVar,
+	TEXT("Only lets one source at a time render a procedural sound wave that has no sound generator. Other sources playing the same wave render silence.\n")
+	TEXT("0: Disabled, 1: Enabled"),
+	ECVF_Default);
+
 namespace Audio
 {
+	namespace MixerSourceBufferPrivate
+	{
+		// Procedural sound waves without a sound generator (e.g. USoundWaveProcedural) keep their stream state on the
+		// wave itself, so rendering one wave from more than one source at a time races on that state. This maps each
+		// such wave to the one source allowed to render it. It is shared by every audio device, and devices can render
+		// on different threads, so it is guarded by a mutex.
+		UE::FMutex ProceduralRenderClaimsMutex;
+		TMap<const USoundWave*, const FMixerSourceBuffer*> ProceduralRenderClaims;
+	}
+
 	// Data needed for a procedural audio task (rendering on the audio render thread)
 	struct FProceduralAudioTaskData
 	{
@@ -113,7 +136,9 @@ namespace Audio
 		, bProcedural(InArgs.SoundWave->bProcedural)
 		, bIsBus(InArgs.SoundWave->bIsSourceBus)
 		, bForceSyncDecode(InArgs.bForceSyncDecode)
+		, bBlockForChunkLoads(InArgs.bBlockForChunkLoads)
 		, bHasError(false)
+		, bHasWarnedProceduralRenderClaim(false)
 	{
 		// TODO: remove the need to do this here. 1) remove need for decoders to depend on USoundWave and 2) remove need for procedural sounds to use USoundWaveProcedural
 		InArgs.SoundWave->AddPlayingSource(this);
@@ -131,6 +156,7 @@ namespace Audio
 			InitParams.InstanceID = InArgs.InstanceID;
 			InitParams.bIsPreviewSound = InArgs.bIsPreviewSound;
 			InitParams.StartTime = InArgs.StartTime;
+			InitParams.RenderMode = InArgs.RenderMode;
 
 			SoundGenerator = InArgs.SoundWave->CreateSoundGenerator(InitParams, MoveTemp(InDefaultParams));
 
@@ -160,6 +186,8 @@ namespace Audio
 
 		// Clean up decompression state after things have been finished using it
 		DeleteDecoder();
+
+		ReleaseProceduralRenderClaim();
 
 		if (SoundWave)
 		{
@@ -300,6 +328,10 @@ namespace Audio
 		FScopeDecodeTimer Timer(&ProceduralResult.CPUDuration);
 #endif // if ENABLE_AUDIO_DEBUG
 		QUICK_SCOPE_CYCLE_COUNTER(STAT_FAsyncDecodeWorker_Procedural);
+
+		// Generators can stream waves themselves (a MetaSound wave player, for example).
+		FScopedBlockForChunkLoads BlockForChunkLoads(bBlockForChunkLoads);
+
 		if (ProceduralTaskData.SoundGenerator.IsValid())
 		{
 			// Generators are responsible to zero memory in case they can't generate the requested amount of samples
@@ -313,6 +345,20 @@ namespace Audio
 			if (!SoundWave || !SoundWave->IsGeneratingAudio())
 			{
 				// Act as if we generated audio, but return silence.
+				FMemory::Memzero(ProceduralTaskData.AudioData, ProceduralTaskData.NumSamples * sizeof(float));
+				ProceduralResult.NumSamplesWritten = ProceduralTaskData.NumSamples;
+				return;
+			}
+
+			// Only one source at a time may pull audio from the wave; any other source renders silence until it can claim it
+			if (EnableProceduralRenderClaimCVar && !TryClaimProceduralRender())
+			{
+				if (!bHasWarnedProceduralRenderClaim)
+				{
+					bHasWarnedProceduralRenderClaim = true;
+					UE_LOGF(LogAudioMixer, Warning, "Procedural sound wave '%ls' is already being rendered by another source. A procedural sound wave without a sound generator can only be played by one source at a time, so this source will be silent.", *WaveName.ToString());
+				}
+
 				FMemory::Memzero(ProceduralTaskData.AudioData, ProceduralTaskData.NumSamples * sizeof(float));
 				ProceduralResult.NumSamplesWritten = ProceduralTaskData.NumSamples;
 				return;
@@ -501,6 +547,7 @@ namespace Audio
 		NewTaskData.NumFramesToDecode = MONO_PCM_BUFFER_SAMPLES;
 		NewTaskData.NumPrecacheFrames = NumPrecacheFrames;
 		NewTaskData.bForceSyncDecode = bForceSyncDecode;
+		NewTaskData.bBlockForChunkLoads = bBlockForChunkLoads;
 
 		AsyncTaskStartTimeInCycles = FPlatformTime::Cycles64();
 		FScopeLock Lock(&DecodeTaskCritSec);
@@ -640,6 +687,44 @@ namespace Audio
 		{
 			delete DecompressionState;
 			DecompressionState = nullptr;
+		}
+	}
+
+	void FMixerSourceBuffer::ClearWave()
+	{
+		// Drop the claim along with the wave so a new wave allocated at the same address is not blocked by it
+		ReleaseProceduralRenderClaim();
+		SoundWave = nullptr;
+	}
+
+	bool FMixerSourceBuffer::TryClaimProceduralRender()
+	{
+		if (ProceduralRenderClaimWave)
+		{
+			return true;
+		}
+
+		check(SoundWave);
+
+		UE::TUniqueLock Lock(MixerSourceBufferPrivate::ProceduralRenderClaimsMutex);
+		const FMixerSourceBuffer* Owner = MixerSourceBufferPrivate::ProceduralRenderClaims.FindOrAdd(SoundWave, this);
+		if (Owner == this)
+		{
+			ProceduralRenderClaimWave = SoundWave;
+			return true;
+		}
+
+		return false;
+	}
+
+	void FMixerSourceBuffer::ReleaseProceduralRenderClaim()
+	{
+		FScopeLock Lock(&SoundWaveCritSec);
+		if (ProceduralRenderClaimWave)
+		{
+			UE::TUniqueLock ClaimsLock(MixerSourceBufferPrivate::ProceduralRenderClaimsMutex);
+			MixerSourceBufferPrivate::ProceduralRenderClaims.Remove(ProceduralRenderClaimWave);
+			ProceduralRenderClaimWave = nullptr;
 		}
 	}
 

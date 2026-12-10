@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -16,6 +17,9 @@
 #include "CaptureData.generated.h"
 
 #define UE_API CAPTUREDATACORE_API
+
+enum class EDataValidationResult : uint8;
+class FDataValidationContext;
 
 /////////////////////////////////////////////////////
 // UCaptureData
@@ -190,7 +194,7 @@ struct FFootageCaptureView
 };
 
 UENUM()
-enum class ETimecodeAlignment : int32
+enum class ETimecodeAlignment : uint8
 {
 	None            UMETA(DisplayName = "None"),
 	Absolute        UMETA(DisplayName = "Absolute"),
@@ -225,6 +229,9 @@ public:
 
 	//~Begin UObject interface
 	UE_API virtual void PostLoad() override;
+#if WITH_EDITOR
+	UE_API virtual EDataValidationResult IsDataValid(FDataValidationContext& Context) const override;
+#endif
 	//~End UObject interface
 
 public:
@@ -289,6 +296,46 @@ public:
 	UE_API FTimecode GetEffectiveAudioTimecode() const;
 	UE_API FFrameRate GetEffectiveAudioTimecodeRate() const;
 
+	/** True if the given image sequence's frame rate is implausibly high - far above any real
+	 *  capture rate (even high-speed 120/240/960 fps), which almost always means a variable-frame-rate
+	 *  container timescale (e.g. 90000 fps) was mistaken for the rate. Out-of-range views are not suspicious. */
+	UE_API bool IsImageSequenceFrameRateSuspicious(int32 InView) const;
+
+	/** True if the given depth sequence's frame rate is implausibly high (see IsImageSequenceFrameRateSuspicious). Out-of-range views are not suspicious. */
+	UE_API bool IsDepthSequenceFrameRateSuspicious(int32 InView) const;
+
+	/** One image or depth sequence flagged as having a suspicious frame rate, with the context needed to describe it. */
+	struct FSuspiciousFrameRateSequence
+	{
+		int32 View = INDEX_NONE;
+		bool bIsDepth = false;
+		FFrameRate FrameRate;
+	};
+
+	/** Gathers every image and depth sequence whose frame rate is suspicious (see the per-sequence suspicion predicates). */
+	UE_API TArray<FSuspiciousFrameRateSequence> GetSuspiciousFrameRateSequences() const;
+
+	/** True if any image or depth sequence has a suspicious frame rate. */
+	UFUNCTION(BlueprintPure, Category = "Capture")
+	UE_API bool HasSuspiciousFrameRate() const;
+
+	/**
+	 * Sets the frame rate of the given image sequence. When the primary (view 0) sequence is the
+	 * one being set, the asset-level Metadata frame rate is also updated to match. Returns false if
+	 * the view index is out of range, the sequence is missing, or the rate is invalid. Marks affected
+	 * packages dirty but does not save them.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Capture")
+	UE_API bool SetImageSequenceFrameRate(int32 InView, FFrameRate InFrameRate);
+
+	/**
+	 * Sets the frame rate of the given depth sequence. Returns false if the view index is out of
+	 * range, the sequence is missing, or the rate is invalid. Marks affected packages dirty but does
+	 * not save them.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Capture")
+	UE_API bool SetDepthSequenceFrameRate(int32 InView, FFrameRate InFrameRate);
+
 	UE_API FVerifyResult VerifyData(ECaptureDataInitializedCheck InInitializedCheck) const;
 
 	struct FPathAssociation
@@ -308,6 +355,12 @@ public:
 	UE_API int32 GetViewIndexByCameraName(const FString& InName) const;
 
 private:
+	/** Single evaluation seam behind the per-sequence suspicion predicates. Sets OutRate to the sequence's override rate (check IsValid) and returns whether it is implausibly high. */
+	bool IsSequenceFrameRateSuspicious(const class UImgMediaSource* InSequence, FFrameRate& OutRate) const;
+
+	/** Shared write path behind the per-sequence setters. Overrides one sequence's rate and optionally the primary Metadata rate. */
+	bool SetSequenceFrameRate(TArray<TObjectPtr<class UImgMediaSource>>& InSequences, int32 InView, const FFrameRate& InFrameRate, bool bUpdatePrimaryMetadata);
+
 	/** Checks if camera calibration and views are valid. */
 	UE_API FVerifyResult ViewsContainsValidData(ECaptureDataInitializedCheck InInitializedCheck) const;
 	UE_API FVerifyResult MetadataContainsValidData() const;

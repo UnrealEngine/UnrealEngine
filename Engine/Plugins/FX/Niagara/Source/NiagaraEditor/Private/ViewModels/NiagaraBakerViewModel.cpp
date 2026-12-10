@@ -1,18 +1,15 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "ViewModels/NiagaraBakerViewModel.h"
 #include "ViewModels/NiagaraSystemViewModel.h"
 #include "Widgets/SNiagaraBakerWidget.h"
 #include "NiagaraBakerRenderer.h"
 #include "NiagaraComponent.h"
-#include "NiagaraPlatformSet.h"
-#include "NiagaraSettings.h"
 #include "NiagaraSystem.h"
-#include "NiagaraWorldManager.h"
 
 #include "NiagaraDataInterfaceRenderTarget2D.h"
 
-#include "Misc/ScopedSlowTask.h"
 #include "Modules/ModuleManager.h"
 #include "AssetToolsModule.h"
 #include "EngineModule.h"
@@ -619,123 +616,7 @@ void FNiagaraBakerViewModel::SetFramesOnY(int32 Value)
 
 FNiagaraBakerFeedbackContext FNiagaraBakerViewModel::RenderBaker()
 {
-	FNiagaraBakerFeedbackContext FeedbackContext;
-
-	UNiagaraBakerSettings* BakerSettings = GetBakerSettings();
-	UNiagaraSystem* NiagaraSystem = BakerRenderer->GetNiagaraSystem();
-	if ( BakerSettings == nullptr || NiagaraSystem == nullptr )
-	{
-		FeedbackContext.Errors.Emplace(TEXT("Nothing to bake as we don't have valid settings or system to bake with."));
-		return FeedbackContext;
-	}
-
-	if ( BakerSettings->Outputs.Num() == 0 )
-	{
-		NiagaraSystem->SetBakerGeneratedSettings(nullptr);
-		FeedbackContext.Errors.Emplace(TEXT("Nothing to bake as we have no outputs."));
-		return FeedbackContext;
-	}
-
-	// Create output renderers
-	TArray<TUniquePtr<FNiagaraBakerOutputRenderer>> OutputRenderers;
-	OutputRenderers.Reserve(BakerSettings->Outputs.Num());
-
-	bool bHasValidRenderer = false;
-	for ( int iOutput=0; iOutput < BakerSettings->Outputs.Num(); ++iOutput)
-	{
-		UNiagaraBakerOutput* Output = BakerSettings->Outputs[iOutput];
-		OutputRenderers.Emplace(FNiagaraBakerRenderer::GetOutputRenderer(Output->GetClass()));
-		if ( FNiagaraBakerOutputRenderer* OutputRenderer = OutputRenderers.Last().Get() )
-		{
-			bHasValidRenderer |= OutputRenderer->BeginBake(FeedbackContext, Output);
-		}
-	}
-
-	// Early out if we have no valid renderers
-	if ( !bHasValidRenderer )
-	{
-		NiagaraSystem->SetBakerGeneratedSettings(nullptr);
-		FeedbackContext.Errors.Emplace(TEXT("Nothing to bake as all outputs will not genreate any data."));
-		return FeedbackContext;
-	}
-
-	// Render frames
-	{
-		const int32 TotalFrames = BakerSettings->FramesPerDimension.X * BakerSettings->FramesPerDimension.Y;
-		const float FrameDeltaSeconds = BakerSettings->DurationSeconds / float(TotalFrames);
-
-		FScopedSlowTask SlowTask(TotalFrames);
-		SlowTask.MakeDialog();
-
-		if (BakerSettings->BakeQualityLevel.IsNone() == false)
-		{
-			const UNiagaraSettings* NiagaraSettings = GetDefault<UNiagaraSettings>();
-			for (int32 i=0; i < NiagaraSettings->QualityLevels.Num(); ++i)
-			{
-				if (FName(NiagaraSettings->QualityLevels[i].ToString()) == BakerSettings->BakeQualityLevel)
-				{
-					FNiagaraPlatformSet::SetNiagaraQualityLevelOverride(i);
-					break;
-				}
-			}
-		}
-
-		for ( int32 iFrame=0; iFrame < TotalFrames; ++iFrame )
-		{
-			SlowTask.EnterProgressFrame(1, FText::Format(LOCTEXT("BakingFormat", "Baking Frame ({0} / {1})"), iFrame + 1, TotalFrames));
-
-			// Tick to right location
-			const float FrameTime = BakerSettings->StartSeconds + (float(iFrame) * FrameDeltaSeconds);
-			BakerRenderer->SetAbsoluteTime(FrameTime);
-
-			// Capture frames
-			for ( int32 i=0; i < OutputRenderers.Num(); ++i )
-			{
-				if (OutputRenderers[i].IsValid())
-				{
-					OutputRenderers[i]->BakeFrame(FeedbackContext, BakerSettings->Outputs[i], iFrame, *BakerRenderer.Get());
-				}
-			}
-		}
-
-		if (BakerSettings->BakeQualityLevel.IsNone() == false)
-		{
-			FNiagaraPlatformSet::ClearNiagaraQualityLevelOverride();
-		}
-	}
-
-	// Ensure we flush everything from the render thread
-	if ( UWorld* World = BakerRenderer->GetWorld() )
-	{
-		if (FNiagaraWorldManager* WorldManager = FNiagaraWorldManager::Get(World))
-		{
-			WorldManager->FlushComputeAndDeferredQueues(true);
-		}
-	}
-
-	// Complete bake
-	{
-		FScopedSlowTask SlowTask(OutputRenderers.Num());
-		SlowTask.MakeDialog();
-
-		for (int32 i = 0; i < OutputRenderers.Num(); ++i)
-		{
-			if (OutputRenderers[i].IsValid())
-			{
-				SlowTask.EnterProgressFrame(1, FText::Format(LOCTEXT("FinishBakeFormat", "Finish Bake for Output '{0}'"), FText::FromString(BakerSettings->Outputs[i]->OutputName)));
-
-				OutputRenderers[i]->EndBake(FeedbackContext, BakerSettings->Outputs[i]);
-			}
-		}
-	}
-
-	// Duplicate and set as generated data
-	NiagaraSystem->SetBakerGeneratedSettings(DuplicateObject<UNiagaraBakerSettings>(BakerSettings, NiagaraSystem));
-
-	// GC to cleanup any transient objects we created or ones we have ditched
-	CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS);
-
-	return FeedbackContext;
+	return BakerRenderer->RenderBaker();
 }
 
 #undef LOCTEXT_NAMESPACE

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -13,6 +14,12 @@
 KISMET_MATH_INLINE
 bool UKismetMathLibrary::RandomBool()
 {
+#if WITH_EDITOR
+	if (const FRandomStream* CookStream = UE::Cook::GetThreadScopeRandomStream())
+	{
+		return RandomBoolFromStream(*CookStream);
+	}
+#endif
 	return FMath::RandBool();
 }
 
@@ -241,12 +248,24 @@ int32 UKismetMathLibrary::SignOfInteger(int32 A)
 KISMET_MATH_INLINE
 int32 UKismetMathLibrary::RandomInteger(int32 A)
 {
+#if WITH_EDITOR
+	if (const FRandomStream* CookStream = UE::Cook::GetThreadScopeRandomStream())
+	{
+		return RandomIntegerFromStream(*CookStream, A);
+	}
+#endif
 	return FMath::RandHelper(A);
 }
 
 KISMET_MATH_INLINE
 int32 UKismetMathLibrary::RandomIntegerInRange(int32 Min, int32 Max)
 {
+#if WITH_EDITOR
+	if (const FRandomStream* CookStream = UE::Cook::GetThreadScopeRandomStream())
+	{
+		return RandomIntegerInRangeFromStream(*CookStream, Min, Max);
+	}
+#endif
 	return FMath::RandRange(Min, Max);
 }
 
@@ -368,12 +387,25 @@ int64 UKismetMathLibrary::SignOfInteger64(int64 A)
 KISMET_MATH_INLINE
 int64 UKismetMathLibrary::RandomInteger64(int64 A)
 {
+#if WITH_EDITOR
+	if (const FRandomStream* CookStream = UE::Cook::GetThreadScopeRandomStream())
+	{
+		return CookStream->RandHelper64(A);
+	}
+#endif
 	return FMath::RandHelper64(A);
 }
 
 KISMET_MATH_INLINE
 int64 UKismetMathLibrary::RandomInteger64InRange(int64 Min, int64 Max)
 {
+#if WITH_EDITOR
+	if (const FRandomStream* CookStream = UE::Cook::GetThreadScopeRandomStream())
+	{
+		// Mirrors FMath::RandRange(int64) below; FRandomStream has no int64 range helper to delegate to.
+		return Min + CookStream->RandHelper64((Max - Min) + 1);
+	}
+#endif
 	return FMath::RandRange(Min, Max);
 }
 
@@ -766,12 +798,25 @@ float UKismetMathLibrary::FixedTurn(float InCurrent, float InDesired, float InDe
 KISMET_MATH_INLINE
 double UKismetMathLibrary::RandomFloat()
 {
+#if WITH_EDITOR
+	if (const FRandomStream* CookStream = UE::Cook::GetThreadScopeRandomStream())
+	{
+		return CookStream->FRand();
+	}
+#endif
 	return FMath::FRand(); // LWC_todo: add and switch to double version.
 }	
 
 KISMET_MATH_INLINE
 double UKismetMathLibrary::RandomFloatInRange(double Min, double Max)
 {
+#if WITH_EDITOR
+	if (const FRandomStream* CookStream = UE::Cook::GetThreadScopeRandomStream())
+	{
+		// Double FRandRange mirrors the runtime FMath::FRandRange(double) below; the float FromStream helper would narrow Min/Max.
+		return CookStream->FRandRange(Min, Max);
+	}
+#endif
 	return FMath::FRandRange(Min, Max);
 }	
 
@@ -1722,6 +1767,12 @@ FVector UKismetMathLibrary::Vector_Reciprocal(const FVector& A)
 KISMET_MATH_INLINE
 FVector UKismetMathLibrary::RandomPointInBoundingBox(const FVector Center, const FVector HalfSize)
 {
+#if WITH_EDITOR
+	if (const FRandomStream* CookStream = UE::Cook::GetThreadScopeRandomStream())
+	{
+		return RandomPointInBoundingBoxFromStream(*CookStream, Center, HalfSize);
+	}
+#endif
 	const FVector BoxMin = Center - HalfSize;
 	const FVector BoxMax = Center + HalfSize;
 	return FMath::RandPointInBox(FBox(BoxMin, BoxMax));
@@ -1730,12 +1781,24 @@ FVector UKismetMathLibrary::RandomPointInBoundingBox(const FVector Center, const
 KISMET_MATH_INLINE
 FVector UKismetMathLibrary::RandomPointInBoundingBox_Box(const FBox Box)
 {
+#if WITH_EDITOR
+	if (const FRandomStream* CookStream = UE::Cook::GetThreadScopeRandomStream())
+	{
+		return RandomPointInBoundingBoxFromStream_Box(*CookStream, Box);
+	}
+#endif
 	return FMath::RandPointInBox(Box);
 }
 
 KISMET_MATH_INLINE
 FVector UKismetMathLibrary::RandomUnitVectorInConeInRadians(FVector ConeDir, float ConeHalfAngleInRadians)
 {
+#if WITH_EDITOR
+	if (const FRandomStream* CookStream = UE::Cook::GetThreadScopeRandomStream())
+	{
+		return RandomUnitVectorInConeInRadiansFromStream(*CookStream, ConeDir, ConeHalfAngleInRadians);
+	}
+#endif
 	return FMath::VRandCone(ConeDir, ConeHalfAngleInRadians);
 }
 
@@ -3544,6 +3607,14 @@ void UKismetMathLibrary::LinearColor_SetTemperature(FLinearColor& InOutColor, fl
 KISMET_MATH_INLINE
 void UKismetMathLibrary::LinearColor_SetRandomHue(FLinearColor& InOutColor)
 {
+#if WITH_EDITOR
+	if (const FRandomStream* CookStream = UE::Cook::GetThreadScopeRandomStream())
+	{
+		// MakeRandomColor steps a process-global counter; draw the hue from the cook stream so the baked color is stable.
+		InOutColor = FLinearColor::MakeFromHSV8((uint8)CookStream->RandHelper(256), 255, 255);
+		return;
+	}
+#endif
 	InOutColor = FLinearColor::MakeRandomColor();
 }
 
@@ -3643,6 +3714,14 @@ KISMET_MATH_INLINE
 float UKismetMathLibrary::LinearColor_GetLuminance(FLinearColor InColor)
 {
 	return InColor.GetLuminance();
+}
+
+KISMET_MATH_INLINE
+FLinearColor UKismetMathLibrary::LinearColor_GetContrastingColor(FLinearColor InColor)
+{
+	// WCAG contrast is (L1 + 0.05) / (L2 + 0.05), so black and white contrast equally where (L + 0.05)^2 = 1.05 * 0.05
+	constexpr float BlackMinLuminance = 0.17912878f; // FMath::Sqrt(1.05f * 0.05f) - 0.05f
+	return InColor.GetLuminance() > BlackMinLuminance ? FLinearColor::Black : FLinearColor::White;
 }
 
 KISMET_MATH_INLINE

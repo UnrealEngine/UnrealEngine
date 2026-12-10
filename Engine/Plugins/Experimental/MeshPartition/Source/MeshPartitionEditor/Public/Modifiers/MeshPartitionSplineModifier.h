@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -199,15 +200,31 @@ public:
 	}
 	UE_API void SetMaxProjectionHeightExtent(float InMaxProjectionHeightExtent);
 
+	bool GetMeshClosedInterior() const
+	{
+		return bMeshClosedInterior;
+	}
+
 	UE_API void SetMeshClosedInterior(bool InbMeshClosedInterior);
 
 	UE_API void SetUseSplineScaleForFalloff(bool bInUseSplineScaleForFalloff);
+	bool GetUseSplineScaleForFalloff() const { return bUseSplineScaleForFalloff; }
 
 	bool GetExpandBoundsBySplineScale() const
 	{
 		return bExpandBoundsBySplineScale;
 	}
 	UE_API void SetExpandBoundsBySplineScale(bool bInExpandBoundsBySplineScale);
+
+	UE_API void SetUseEdgeFalloffCurve(bool bInUseEdgeFalloffCurve);
+
+	UE_API void SetEdgeFalloffCurve(UCurveFloat* InEdgeFalloffCurve);
+
+	bool GetSplineIsLeftOfFalloffCurve() const
+	{
+		return bSplineIsLeftOfFalloffCurve;
+	}
+	UE_API void SetSplineIsLeftOfFalloffCurve(bool bInSplineIsLeftOfFalloffCurve);
 
 private:
 

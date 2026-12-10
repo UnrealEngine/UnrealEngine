@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Render/Viewport/DisplayClusterViewportManager.h"
 #include "Render/Viewport/DisplayClusterViewportManagerProxy.h"
@@ -30,6 +31,7 @@
 #include "Render/Viewport/Configuration/DisplayClusterViewportConfiguration_Viewport.h"
 
 #include "Render/Features/AutoExposure/DisplayClusterAutoExposure.h"
+#include "Render/Features/Bloom/DisplayClusterBloom.h"
 #include "Render/Features/DisplayClusterUpscaler.h"
 
 #include "IDisplayClusterWarpBlend.h"
@@ -164,8 +166,11 @@ void IDisplayClusterViewportManager::SetupSceneView(const EDisplayClusterViewpor
 	{
 	case EDisplayClusterViewportCaptureMode::Chromakey:
 	case EDisplayClusterViewportCaptureMode::Lightcard:
-
-		InOutView.bAllowRayTracing = false;
+		// Do not disable bAllowRayTracing when PathTracing is used.
+		if (!InOutViewFamily.EngineShowFlags.PathTracing)
+		{
+			InOutView.bAllowRayTracing = false;
+		}
 		break;
 
 	default:
@@ -241,6 +246,8 @@ FDisplayClusterViewportManager::FDisplayClusterViewportManager()
 	, LightCardManager(MakeShared<FDisplayClusterViewportLightCardManager, ESPMode::ThreadSafe>(Configuration))
 	, RenderFrameManager(MakeShared<FDisplayClusterRenderFrameManager>(Configuration))
 	, AutoExposure(MakeShared<FDisplayClusterAutoExposure>(Configuration))
+	, OwnBloom(MakeShared<FDisplayClusterBloom, ESPMode::ThreadSafe>())
+	, Bloom(OwnBloom)
 {
 	// Always reset RTT when root actor re-created
 	ResetSceneRenderTargetSize();
@@ -343,6 +350,9 @@ void FDisplayClusterViewportManager::ReleaseAllResources()
 
 	// Release AutoExposure inner data
 	AutoExposure->Release();
+
+	// A bloom shared by SetBloom() is released by whoever made it.
+	OwnBloom->Release();
 }
 
 IDisplayClusterViewportManagerPreview& FDisplayClusterViewportManager::GetViewportManagerPreview()
@@ -353,6 +363,29 @@ IDisplayClusterViewportManagerPreview& FDisplayClusterViewportManager::GetViewpo
 const IDisplayClusterViewportManagerPreview& FDisplayClusterViewportManager::GetViewportManagerPreview() const
 {
 	return ViewportManagerPreview.Get();
+}
+
+void FDisplayClusterViewportManager::SetBloom(const TSharedRef<IDisplayClusterBloom, ESPMode::ThreadSafe>& InBloom)
+{
+	check(IsInGameThread());
+
+	const TSharedRef<FDisplayClusterBloom, ESPMode::ThreadSafe> NewBloom = StaticCastSharedRef<FDisplayClusterBloom>(InBloom);
+	if (NewBloom == Bloom)
+	{
+		return;
+	}
+
+	OwnBloom->Release();
+	Bloom = NewBloom;
+
+	if (ViewportManagerProxy.IsValid())
+	{
+		ENQUEUE_RENDER_COMMAND(DisplayClusterViewportManagerProxy_SetBloom)(
+			[ViewportManagerProxy = ViewportManagerProxy, NewBloom](FRHICommandListImmediate&)
+			{
+				ViewportManagerProxy->Bloom = NewBloom;
+			});
+	}
 }
 
 const IDisplayClusterViewportManagerProxy* FDisplayClusterViewportManager::GetProxy() const
@@ -571,6 +604,7 @@ void FDisplayClusterViewportManager::UpdateCurrentRenderFrameViewports() const
 void FDisplayClusterViewportManager::RegisterCallbacks()
 {
 #if WITH_EDITOR
+	UnregisterCallbacks();
 	PreGarbageCollectHandle = FCoreUObjectDelegates::GetPreGarbageCollectDelegate().AddRaw(this, &FDisplayClusterViewportManager::OnPreGarbageCollect);
 #endif
 }
@@ -578,7 +612,11 @@ void FDisplayClusterViewportManager::RegisterCallbacks()
 void FDisplayClusterViewportManager::UnregisterCallbacks()
 {
 #if WITH_EDITOR
-	FCoreUObjectDelegates::GetPreGarbageCollectDelegate().Remove(PreGarbageCollectHandle);
+	if (PreGarbageCollectHandle.IsValid())
+	{
+		FCoreUObjectDelegates::GetPreGarbageCollectDelegate().Remove(PreGarbageCollectHandle);
+		PreGarbageCollectHandle.Reset();
+	}
 #endif
 }
 
@@ -781,6 +819,8 @@ void FDisplayClusterViewportManager::FinalizeNewFrame()
 
 	// [2] The viewport math has been updated, we need to send it to the proxy again.
 	ViewportManagerProxy->ImplUpdateViewportProxies_GameThread(ImplGetCurrentRenderFrameViewports());
+
+	Bloom->FinalizeNewFrame(*Configuration);
 
 	for (const TSharedPtr<FDisplayClusterViewport, ESPMode::ThreadSafe>& Viewport : ImplGetCurrentRenderFrameViewports())
 	{
@@ -1226,7 +1266,7 @@ void FDisplayClusterViewportManager::OnPreGarbageCollect()
 	{
 		if (ViewportIt.IsValid())
 		{
-			ViewportIt->CleanupViewState();
+			ViewportIt->OnPreGarbageCollect();
 		}
 	}
 }

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -25,7 +26,7 @@ TRACELOG_API FNextSharedBuffer				Writer_NextSharedBuffer(FSharedBuffer*, int32,
 
 ////////////////////////////////////////////////////////////////////////////////
 template <class T>
-UE_AUTORTFM_ALWAYS_OPEN FORCENOINLINE FImportantLogScope FImportantLogScope::Enter(uint32 ArrayDataSize)
+FORCENOINLINE FImportantLogScope FImportantLogScope::Enter(uint32 ArrayDataSize)
 {
 	static_assert(!!(uint32(T::EventFlags) & uint32(FEventInfo::Flag_MaybeHasAux)), "Only important trace events with array-type fields need a size parameter to UE_TRACE_LOG()");
 
@@ -43,7 +44,7 @@ UE_AUTORTFM_ALWAYS_OPEN FORCENOINLINE FImportantLogScope FImportantLogScope::Ent
 
 ////////////////////////////////////////////////////////////////////////////////
 template <class T>
-UE_AUTORTFM_ALWAYS_OPEN inline FImportantLogScope FImportantLogScope::Enter()
+inline FImportantLogScope FImportantLogScope::Enter()
 {
 	static_assert(!(uint32(T::EventFlags) & uint32(FEventInfo::Flag_MaybeHasAux)), "Important trace events with array-type fields must be traced with UE_TRACE_LOG(Logger, Event, Channel, ArrayDataSize)");
 
@@ -53,8 +54,12 @@ UE_AUTORTFM_ALWAYS_OPEN inline FImportantLogScope FImportantLogScope::Enter()
 }
 
 ////////////////////////////////////////////////////////////////////////////////
-UE_AUTORTFM_ALWAYS_OPEN inline FImportantLogScope FImportantLogScope::EnterImpl(uint32 Uid, uint32 Size)
+inline FImportantLogScope FImportantLogScope::EnterImpl(uint32 Uid, uint32 Size)
 {
+	// Verify important event attachment can fit in transport packet.
+	constexpr uint32 MaxEventBodySize = UINT16_MAX - sizeof(FImportantEventHeader) - 4 /* sizeof(FTidPacket) */;
+	UE_TRACE_ASSERT_FMT(Size <= MaxEventBodySize, TEXT("Important trace event is too large: %u bytes (max: %u)"), Size, MaxEventBodySize);
+
 	FSharedBuffer* Buffer = AtomicLoadAcquire(&GSharedBuffer);
 
 	int32 AllocSize = Size;
@@ -86,7 +91,7 @@ UE_AUTORTFM_ALWAYS_OPEN inline FImportantLogScope FImportantLogScope::EnterImpl(
 }
 
 ////////////////////////////////////////////////////////////////////////////////
-UE_AUTORTFM_ALWAYS_OPEN inline void FImportantLogScope::operator += (const FImportantLogScope& Other) const
+inline void FImportantLogScope::operator += (const FImportantLogScope& Other) const
 {
 	auto* Buffer = (FSharedBuffer*)(Ptr + BufferOffset);
 	AtomicAddRelease(&(Buffer->Cursor), int32(FSharedBuffer::RefBit));
@@ -96,7 +101,7 @@ UE_AUTORTFM_ALWAYS_OPEN inline void FImportantLogScope::operator += (const FImpo
 template <typename FieldMeta, typename Type>
 struct FImportantLogScope::FFieldSet
 {
-	UE_AUTORTFM_ALWAYS_OPEN
+	AUTORTFM_OPEN
 	static void Impl(FImportantLogScope* Scope, const Type& Value)
 	{
 		uint8* Dest = (uint8*)(Scope->Ptr) + FieldMeta::Offset;
@@ -108,7 +113,7 @@ struct FImportantLogScope::FFieldSet
 template <typename FieldMeta, typename Type>
 struct FImportantLogScope::FFieldSet<FieldMeta, Type[]>
 {
-	UE_AUTORTFM_ALWAYS_OPEN
+	AUTORTFM_OPEN
 	static void Impl(FImportantLogScope* Scope, Type const* Data, int32 Num)
 	{
 		uint32 Size = Num * sizeof(Type);
@@ -131,7 +136,7 @@ struct FImportantLogScope::FFieldSet<FieldMeta, Type[]>
 template <typename FieldMeta>
 struct FImportantLogScope::FFieldSet<FieldMeta, AnsiString>
 {
-	UE_AUTORTFM_ALWAYS_OPEN
+	AUTORTFM_OPEN
 	static void Impl(FImportantLogScope* Scope, const ANSICHAR* String, int32 Length=-1)
 	{
 		if (Length < 0)
@@ -152,7 +157,7 @@ struct FImportantLogScope::FFieldSet<FieldMeta, AnsiString>
 		Scope->Ptr[Scope->AuxCursor] = uint8(EKnownEventUids::AuxDataTerminal);
 	}
 
-	UE_AUTORTFM_ALWAYS_OPEN
+	AUTORTFM_OPEN
 	static void Impl(FImportantLogScope* Scope, const WIDECHAR* String, int32 Length=-1)
 	{
 		if (Length < 0)
@@ -185,7 +190,7 @@ struct FImportantLogScope::FFieldSet<FieldMeta, AnsiString>
 template <typename FieldMeta>
 struct FImportantLogScope::FFieldSet<FieldMeta, WideString>
 {
-	UE_AUTORTFM_ALWAYS_OPEN
+	AUTORTFM_OPEN
 	static void Impl(FImportantLogScope* Scope, const WIDECHAR* String, int32 Length=-1)
 	{
 		if (Length < 0)
@@ -214,7 +219,7 @@ struct FImportantLogScope::FFieldSet<FieldMeta, WideString>
 template <typename FieldMeta, typename DefinitionType>
 struct FImportantLogScope::FFieldSet<FieldMeta, TEventRef<DefinitionType>>
 {
-	UE_AUTORTFM_ALWAYS_OPEN
+	AUTORTFM_OPEN
 	static void Impl(FImportantLogScope* Scope, const TEventRef<DefinitionType>& Reference)
 	{
 		FFieldSet<FieldMeta, DefinitionType>::Impl(Scope, Reference.Id);

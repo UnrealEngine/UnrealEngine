@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 // Temporary custom UObject diffing code that allows for comparing two object graphs by treating
 // internal object references as equal if their relative object paths are equal.
@@ -28,9 +29,8 @@ enum class EDiffObjectNodeType : uint8
 				// - both are set but the UClass is different, i.e. A->GetClass() != B->GetClass()
 	Object,		// Two object pointers A and B are different if:
 				// - only one of them is null, i.e. (A==nullptr != B==nullptr)
-				// - only one of them is an internal reference, i.e. (A->IsIn(RootA) != B->IsIn(RootB))
-				// - both are internal references but the relative paths inside their roots are different
-				// - both are external references and they have member properties with different values.
+				// - their class paths are different
+				// - their paths are different
 	Property	// Two properties A and B have different values
 };
 
@@ -73,12 +73,17 @@ struct FDiffObjectFilter
 	uint64 IgnoreCastFlags = 0;//CASTCLASS_FMulticastInlineDelegateProperty|CASTCLASS_FMulticastSparseDelegateProperty;
 };
 
+using FDiffStructFunction = TFunction<bool(const void*, const void*, const FStructProperty*, struct FDiffObjectContext&)>;
+
 struct FDiffObjectContext
 {
 	// in
 	const UObject* const RootA = nullptr;
 	const UObject* const RootB = nullptr;
 	const FDiffObjectFilter& Filter;
+	const TMap<UScriptStruct*, FDiffStructFunction> DiffStructFunctions;
+	int32 InstanceNumberA = NAME_NO_NUMBER;
+	int32 InstanceNumberB = NAME_NO_NUMBER;
 
 	// temporary data structures	
 	TSet<TPair<const UObject*, const UObject*>> Visited;
@@ -89,8 +94,17 @@ struct FDiffObjectContext
 	uint32 NumIgnoredDiffs = 0;
 };
 
+FDiffObjectContext CreateDefaultDiffObjectContext(
+	const UObject* RootA,
+	const UObject* RootB,
+	const FDiffObjectFilter& Filter,
+	int32 InstanceNumberA = NAME_NO_NUMBER,
+	int32 InstanceNumberB = NAME_NO_NUMBER);
+
 bool DiffObjects(FDiffObjectContext& Ctx);
 
-void PrintDiff(FUtf8StringBuilderBase& Out, FDiffObjectContext& Ctx);
+const FDiffObjectNode* GetObjectDiffNode(const FDiffObjectContext& Ctx);
+
+void PrintDiff(FUtf8StringBuilderBase& Out, const FDiffObjectContext& Ctx);
 
 }

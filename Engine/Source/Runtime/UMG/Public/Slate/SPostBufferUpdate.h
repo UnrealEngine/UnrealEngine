@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -12,6 +13,7 @@
 class FPaintArgs;
 class FSlateWindowElementList;
 class FSlateRHIPostBufferProcessorProxy;
+class UGameInstance;
 
 /**
  * Custom Slate drawer to update slate post buffer
@@ -47,10 +49,14 @@ class SPostBufferUpdate
 public:
 	SLATE_BEGIN_ARGS( SPostBufferUpdate )
 		: _bUsePaintGeometry(false)
+		, _GameInstance(nullptr)
 		{ }
 
 		/** True if we should perform the default post buffer update */
 		SLATE_ARGUMENT(bool, bUsePaintGeometry)
+
+		/** Game instance this widget is associated with, used to look up the correct per-instance processor proxies */
+		SLATE_ARGUMENT(UGameInstance*, GameInstance)
 	SLATE_END_ARGS()
 
 	/** Constructor */
@@ -102,6 +108,9 @@ private:
 
 	/** True if we should limit processing to our paint geometry */
 	bool bUsePaintGeometry;
+
+	/** Game instance this widget is associated with, used to look up the correct per-instance processor proxies */
+	UGameInstance* GameInstance;
 
 	/** Buffers that we should update, all of these buffers will be affected by 'bPerformDefaultPostBufferUpdate' if disabled */
 	TArray<ESlatePostRT> BuffersToUpdate;

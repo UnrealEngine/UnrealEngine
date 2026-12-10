@@ -1,61 +1,78 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "GenerateMutableSourceSkeletalMeshObject.h"
 
 #include "GenerateMutableSource.h"
 #include "GenerateMutableSourceSkeletalMesh.h"
-#include "GenerateMutableSourceSurface.h"
 #include "GenerateMutableSourceFloat.h"
+#include "GenerateMutableSourceBool.h"
 #include "MuCOE/EdGraphSchema_CustomizableObject.h"
 #include "MuCOE/GraphTraversal.h"
+#include "MuCOE/SkeletalMeshLODSettingsAccess.h"
+#include "MuCOE/Nodes/CONodeConditional.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeSkeletalMeshParameter.h"
+#include "MuCOE/Nodes/CustomizableObjectNodeSkeletalMesh.h"
 #include "MuCOE/Nodes/CONodeSwitch.h"
-#include "MuT/LODInfo.h"
 #include "MuR/MutableTrace.h"
+#include "MuR/Operations.h"
 #include "MuT/NodeSkeletalMeshObjectConvert.h"
+#include "MuT/NodeSkeletalMeshObjectCast.h"
 #include "MuT/NodeSkeletalMeshObjectParameter.h"
+#include "MuT/NodeSkeletalMeshObjectReference.h"
 #include "MuT/NodeSkeletalMeshObjectSwitch.h"
+#include "MuT/NodeSkeletalMeshObjectConditional.h"
+#include "GenerateMutableSourceMacro.h"
+#include "Animation/Skeleton.h"
+#include "PhysicsEngine/PhysicsAsset.h"
 
 #define LOCTEXT_NAMESPACE "CustomizableObjectEditor"
 
 
 namespace UE::Mutable::Private
 {
-	Ptr<NodeSkeletalMeshObjectConvert> GenerateMutableSourceSkeletalMeshObjectConvert(const UCONodeSkeletalMeshObjectMake& Node, FMutableGraphGenerationContext& GenerationContext, const FSourceSkeletalMeshObjectOptions& Options)
+	Ptr<NodeSkeletalMeshObjectConvert> GenerateMutableSourceSkeletalMeshObjectConvert(const UCONodeSkeletalMeshObjectMake& Node, FMutableGraphGenerationContext& GenerationContext)
 	{
-		if (!Options.ReferenceSkeletalMesh)
-		{
-			GenerationContext.Log(LOCTEXT("NoReferenceMeshObjectTab", "Missing reference Skeletal Mesh. Check the component node connected to this node."), &Node, EMessageSeverity::Error);
-			return nullptr;
-		}
-	
-		if (!Options.ReferenceSkeletalMesh->GetSkeleton())
-		{
-			const FText Msg = FText::Format(LOCTEXT("NoReferenceSkeleton", "Missing skeleton in the reference mesh [{0}]. Check the component node connected to this node."), FText::FromString(GenerationContext.CustomizableObjectWithCycle->GetPathName()));
-			GenerationContext.Log(Msg, &Node, EMessageSeverity::Error);
-			return nullptr;
-		}
-	
 		const FString PlatformName = GenerationContext.CompilationContext->Options.TargetPlatform->IniPlatformName();
 
 		Ptr<NodeSkeletalMeshObjectConvert> Result = new NodeSkeletalMeshObjectConvert;
 
-		const uint8 NumLODs = Node.NumLODs;
-		
-		uint8 FirstLODResident = 0;
-		
-		// Find the streaming settings for the target platform
-		if (Node.LODSettings.bOverrideLODStreamingSettings)
+		// Clamping LODs to MUTABLE_MAX_LOD_COUNT
+		const uint8 NumLODs = static_cast<uint8>(FMath::Min<int32>(Node.NumLODs, MUTABLE_MAX_LOD_COUNT));
+
+		if (Node.NumLODs > NumLODs)
 		{
-			if (Node.LODSettings.bEnableLODStreaming.GetValueForPlatform(*PlatformName))
-			{
-				FirstLODResident = Node.LODSettings.NumMaxStreamedLODs.GetValueForPlatform(*PlatformName);
-			}
+			const FText Message = FText::Format(LOCTEXT("SkeletalMeshObjectMake_TooManyLODs", "The Skeletal Mesh Object Make node asks for {0} LODs, but Mutable can only generate {1}. The extra LODs will be discarded."),
+				FText::AsNumber(Node.NumLODs), FText::AsNumber(NumLODs));
+			GenerationContext.Log(Message, &Node, EMessageSeverity::Warning);
 		}
-		
+
+		uint8 FirstLODResident = 0;
+
+		FPerPlatformInt MinLODs;
+
+		// The LOD settings asset is optional. Without one nothing is streamed and the platform LOD limits are left at 0.
+		if (USkeletalMeshLODSettings* LODSettings = Node.LODSettings_V2)
+		{
+			// The asset is usually a subobject of the Customizable Object, and the graph owning it does not survive the
+			// cook, so it has to be duplicated into a generated package to still be reachable at runtime.
+			constexpr bool bDuplicate = true;
+			Result->LODSettingsId = GenerationContext.CompilationContext->PassthroughObjectFactory.Add(*LODSettings, bDuplicate);
+
+			// Find the streaming settings for the target platform
+			if (SkeletalMeshLODSettingsAccess::OverrideLODStreamingSettings(*LODSettings))
+			{
+				if (SkeletalMeshLODSettingsAccess::SupportLODStreaming(*LODSettings).GetValueForPlatform(*PlatformName))
+				{
+					FirstLODResident = SkeletalMeshLODSettingsAccess::MaxNumStreamedLODs(*LODSettings).GetValueForPlatform(*PlatformName);
+				}
+			}
+
+			MinLODs = SkeletalMeshLODSettingsAccess::MinLod(*LODSettings);
+			Result->MinQualityLevelLODs = SkeletalMeshLODSettingsAccess::MinQualityLevelLod(*LODSettings);
+		}
+
 		FirstLODResident = FMath::Clamp(FirstLODResident, 0, NumLODs - 1);
-		
-		Result->MinQualityLevelLODs = Node.LODSettings.MinQualityLevelLOD;
 
 		// Strip quality levels for cook and when compiling for a platform different than the running platform (debugger)
 		if (GenerationContext.CompilationContext->Options.bIsCooking ||
@@ -63,28 +80,36 @@ namespace UE::Mutable::Private
 		{
 			Result->MinQualityLevelLODs.StripQualityLevelForCooking(*PlatformName);
 			Result->MinQualityLevelLODs.Default = Result->MinQualityLevelLODs.GetValueForPlatform(GenerationContext.CompilationContext->Options.TargetPlatform);
-			Result->MinLODs.Default = Node.LODSettings.MinLOD.GetValueForPlatform(*PlatformName);
+			Result->MinLODs.Default = MinLODs.GetValueForPlatform(*PlatformName);
 		}
 		else
 		{
 			Result->MinQualityLevelLODs.Default = FMath::Min(Result->MinQualityLevelLODs.Default, Result->MinQualityLevelLODs.GetValueForPlatform(GenerationContext.CompilationContext->Options.TargetPlatform));
-			Result->MinLODs = Node.LODSettings.MinLOD;
+			Result->MinLODs = MinLODs;
 		}
 		
 		uint8 FirstLODAvailable = 0;
-
-		// Find the MinLOD available for the target platform
-		if (GEngine && GEngine->UseSkeletalMeshMinLODPerQualityLevels)
+		
+		if (ensure(GenerationContext.CompilationContext) && GenerationContext.CompilationContext->Options.bIsForBaking)
 		{
-			FirstLODAvailable = Result->MinQualityLevelLODs.Default;
+			// When the intention is to perform a bake generate all LODs so the resulting mesh can be then edited LOD wise as any other SKM asset
+			FirstLODAvailable = 0;
 		}
 		else
 		{
-			FirstLODAvailable = Result->MinLODs.GetValueForPlatform(*PlatformName);
+			// Find the MinLOD available for the target platform
+			if (GEngine && GEngine->UseSkeletalMeshMinLODPerQualityLevels)
+			{
+				FirstLODAvailable = Result->MinQualityLevelLODs.Default;
+			}
+			else
+			{
+				FirstLODAvailable = Result->MinLODs.GetValueForPlatform(*PlatformName);
+			}
+			
+			FirstLODAvailable = FMath::Clamp(FirstLODAvailable, 0, NumLODs - 1);
 		}
-
-		FirstLODAvailable = FMath::Clamp(FirstLODAvailable, 0, NumLODs - 1);
-
+		
 		// Adjust MinQualityLevelLODs to be higher than the FirstLODAvailable;
 		Result->MinQualityLevelLODs.Default = static_cast<int32>(FirstLODAvailable);
 		for (TTuple<int32, int32>& Pair : Result->MinQualityLevelLODs.PerQuality)
@@ -97,62 +122,72 @@ namespace UE::Mutable::Private
 		Result->FirstLODResident = FirstLODResident;
 		Result->FirstLODAvailable = FirstLODAvailable;
 
-		Result->LODInfos.SetNum(NumLODs);
-		for (int32 LODIndex = FirstLODAvailable; LODIndex < NumLODs; ++LODIndex)
-		{
-			FLODInfo& LODInfo = Result->LODInfos[LODIndex];
-			
-			const FSkeletalMeshLODInfo* ReferenceLODInfo = Options.ReferenceSkeletalMesh->GetLODInfo(LODIndex);
-			if (ReferenceLODInfo)
-			{
-				// Copy LOD info data from the reference skeletal mesh
-				LODInfo.ScreenSize = ReferenceLODInfo->ScreenSize.GetValueForPlatform(*PlatformName);
-				LODInfo.LODHysteresis = ReferenceLODInfo->LODHysteresis;
-				LODInfo.bSupportUniformlyDistributedSampling = ReferenceLODInfo->bSupportUniformlyDistributedSampling;
-				LODInfo.bAllowCPUAccess = ReferenceLODInfo->bAllowCPUAccess;
-			}
-			else
-			{
-				LODInfo.ScreenSize = 0.3f / (LODIndex + 1);
-				LODInfo.LODHysteresis = 0.02f;				
-			}
-		}
-		
 		if (UEdGraphPin* ConnectedPin = FollowInputPin(*Node.SkeletalMeshPin.Get()))
 		{
 			FSourceSkeletalMeshOptions SkeletalMeshOptions;
 			SkeletalMeshOptions.NumLODs = NumLODs;
 			SkeletalMeshOptions.FirstLODAvailable = FirstLODAvailable;
-			
+
 			Result->SkeletalMesh = GenerateMutableSourceSkeletalMesh(ConnectedPin, GenerationContext, SkeletalMeshOptions);
 		}
-		
+
+		if (USkeleton* Skeleton = LoadObject(Node.Skeleton))
+		{
+			constexpr bool bDuplicateSkeleton = false;
+			Result->SkeletonId = GenerationContext.CompilationContext->PassthroughObjectFactory.Add(*Skeleton, bDuplicateSkeleton);
+		}
+
+		constexpr bool bDuplicatePhysicsAsset = false;
+
+		if (UPhysicsAsset* PhysicsAsset = LoadObject(Node.PhysicsAsset))
+		{
+			Result->PhysicsAssetId = GenerationContext.CompilationContext->PassthroughObjectFactory.Add(*PhysicsAsset, bDuplicatePhysicsAsset);
+		}
+
+		if (UPhysicsAsset* ShadowPhysicsAsset = LoadObject(Node.ShadowPhysicsAsset))
+		{
+			Result->ShadowPhysicsAssetId = GenerationContext.CompilationContext->PassthroughObjectFactory.Add(*ShadowPhysicsAsset, bDuplicatePhysicsAsset);
+		}
+
+		Result->bEnablePerPolyCollision = Node.bEnablePerPolyCollision;
+
+		Result->bAllowCPUAccess.SetNum(NumLODs);
+		Result->bSupportUniformlyDistributedSampling.SetNum(NumLODs);
+
+		for (uint8 LODIndex = 0; LODIndex < NumLODs; ++LODIndex)
+		{
+			if (Node.LODInfo.IsValidIndex(LODIndex))
+			{
+				Result->bAllowCPUAccess[LODIndex] = Node.LODInfo[LODIndex].bAllowCPUAccess;
+				Result->bSupportUniformlyDistributedSampling[LODIndex] = Node.LODInfo[LODIndex].bSupportUniformlyDistributedSampling;
+			}
+		}
+
 		return Result;
 	}
 	
 	
-	Ptr<NodeSkeletalMeshObjectParameter> GenerateMutableSourceSkeletalMeshObjectParameter(const UCustomizableObjectNodeSkeletalMeshParameter& Node, FMutableGraphGenerationContext& GenerationContext)
+	Ptr<NodeSkeletalMeshObject> GenerateMutableSourceSkeletalMeshObjectParameter(const UCustomizableObjectNodeSkeletalMeshParameter& Node, FMutableGraphGenerationContext& GenerationContext)
 	{
-		Ptr<NodeSkeletalMeshObjectParameter> Result;
-
 		const FGeneratedParameterKey Key = { Node.NodeGuid, Node.GetParameterName(&GenerationContext.MacroNodesStack) };
-		if (const Ptr<NodeSkeletalMeshObjectParameter>* GeneratedSkeletalMeshParameter = GenerationContext.GeneratedSkeletalMeshParameters.Find(Key))
+		if (const Ptr<NodeSkeletalMeshObjectParameter>* Result = GenerationContext.GeneratedSkeletalMeshParameters.Find(Key))
 		{
-			return GeneratedSkeletalMeshParameter->get();
+			return *Result;
 		}
-	
+		
+		Ptr<NodeSkeletalMeshObject> Result;
+		
+		Ptr<NodeSkeletalMeshObjectParameter> SkeletalMeshNode;
 		if (const UCustomizableObjectNodeSkeletalMeshParameter* TypedNodeParam = Cast<UCustomizableObjectNodeSkeletalMeshParameter>(&Node))
 		{
-			Ptr<NodeSkeletalMeshObjectParameter> SkeletalMeshNode = new NodeSkeletalMeshObjectParameter();
-
+			SkeletalMeshNode = new NodeSkeletalMeshObjectParameter();
 			SkeletalMeshNode->Name = TypedNodeParam->GetParameterName(&GenerationContext.MacroNodesStack);
 			SkeletalMeshNode->UID = GenerationContext.GetNodeIdUnique(&Node).ToString();
 		
 			GenerationContext.SkeletalMeshParameterDefaultValues.Add(TypedNodeParam->GetParameterName(&GenerationContext.MacroNodesStack), LoadObject(TypedNodeParam->DefaultValue));
 
 			GenerationContext.ParameterUIDataMap.Add(TypedNodeParam->GetParameterName(&GenerationContext.MacroNodesStack), FMutableParameterData(
-				TypedNodeParam->ParamUIMetadata,
-				EMutableParameterType::SkeletalMesh));
+				TypedNodeParam->ParamUIMetadata));
 
 			Result = SkeletalMeshNode;
 		}
@@ -161,16 +196,31 @@ namespace UE::Mutable::Private
 			GenerationContext.Log(LOCTEXT("UnimplementedNode", "Node type not implemented yet."), &Node);
 		}
 
-		if (Result)
+		if (SkeletalMeshNode)
 		{
-			Result->SetMessageContext(&Node);
+			SkeletalMeshNode->SetMessageContext(&Node);
 		}
 	
-		GenerationContext.GeneratedSkeletalMeshParameters.Add(Key, Result);
+		GenerationContext.GeneratedSkeletalMeshParameters.Add(Key, SkeletalMeshNode);
 	
 		return Result;
 	}
 
+	Ptr<NodeSkeletalMeshObject> GenerateMutableSourceSkeletalMeshObjectReference(const UCustomizableObjectNodeSkeletalMesh& Node, FMutableGraphGenerationContext& GenerationContext)
+	{
+	
+		Ptr<NodeSkeletalMeshObjectReference> NodeObjectReference = new UE::Mutable::Private::NodeSkeletalMeshObjectReference();
+
+		USkeletalMesh* LoadedSkeletalMesh = UE::Mutable::Private::LoadObject(Node.SkeletalMesh);
+
+		if (LoadedSkeletalMesh)
+		{
+			constexpr bool bDuplicate = false;
+			NodeObjectReference->ObjectId = GenerationContext.CompilationContext->PassthroughObjectFactory.Add(*LoadedSkeletalMesh, bDuplicate); 
+		}
+
+		return NodeObjectReference;
+	}
 
 	Ptr<NodeSkeletalMeshObjectSwitch> GenerateMutableSourceSkeletalMeshObjectSwitch(UCONodeSwitch& Node, FMutableGraphGenerationContext& GenerationContext, const FSourceSkeletalMeshObjectOptions& Options)
 	{
@@ -237,7 +287,50 @@ namespace UE::Mutable::Private
 	}
 
 	
-	Ptr<NodeSkeletalMeshObject> GenerateMutableSourceSkeletalMeshObject(const UEdGraphPin* Pin, FMutableGraphGenerationContext& GenerationContext, const FSourceSkeletalMeshObjectOptions& Options)
+	Ptr<NodeSkeletalMeshObject> GenerateMutableSourceSkeletalMeshObjectConditional(const UCONodeConditional& Node, FMutableGraphGenerationContext& GenerationContext, const FSourceSkeletalMeshObjectOptions& Options)
+	{
+		Ptr<NodeSkeletalMeshObjectConditional> Result = new NodeSkeletalMeshObjectConditional();
+
+		// Condition branch
+		{
+			UEdGraphPin* ConditionalInputPin = Node.ConditionPinReference.Get();
+			check(ConditionalInputPin);
+			if (const UEdGraphPin* OtherPin = FollowInputPin(*ConditionalInputPin))
+			{
+				Result->Condition = GenerateMutableSourceBool(OtherPin, GenerationContext);
+			}
+			else
+			{
+				const FText Message = LOCTEXT("SkeletalMeshObjectConditional_MissingCondition", "Unable to generate Skeletal Mesh Object conditional node. Required Conditional connection not found.");
+				GenerationContext.Log(Message, &Node, EMessageSeverity::Error);
+			}
+		}
+
+		// True option
+		{
+			UEdGraphPin* TrueOptionPin = Node.TrueOptionPinReference.Get();
+			check(TrueOptionPin);
+			if (const UEdGraphPin* TruePin = FollowInputPin(*TrueOptionPin))
+			{
+				Result->True = GenerateMutableSourceSkeletalMeshObject(TruePin, GenerationContext, Options);
+			}
+		}
+
+		// False option
+		{
+			UEdGraphPin* FalseOptionPin = Node.FalseOptionPinReference.Get();
+			check(FalseOptionPin);
+			if (const UEdGraphPin* FalsePin = FollowInputPin(*FalseOptionPin))
+			{
+				Result->False = GenerateMutableSourceSkeletalMeshObject(FalsePin, GenerationContext, Options);
+			}
+		}
+
+		return Result;
+	}
+
+
+	Ptr<NodeSkeletalMeshObject> GenerateMutableSourceSkeletalMeshObject(const UEdGraphPin* Pin, FMutableGraphGenerationContext& GenerationContext, const FSourceSkeletalMeshObjectOptions& InOptions)
 	{
 		MUTABLE_CPUPROFILER_SCOPE(GenerateMutableSourceSkeletalMeshObject);
 
@@ -249,10 +342,11 @@ namespace UE::Mutable::Private
 		UCustomizableObjectNode* Node = CastChecked<UCustomizableObjectNode>(Pin->GetOwningNode());
 		
 		FGeneratedSourceSkeletalMeshObjectKey Key;
-		Key.Options = Options;
+		Key.Options = InOptions;
 		Key.Pin = Pin;
 		Key.MacroContext = GenerationContext.MacroNodesStack;
 
+		bool bCacheNode = true;
 		Ptr<NodeSkeletalMeshObject> Result;
 		
 		if (const FGeneratedSourceSkeletalMeshObjectData* Generated = GenerationContext.GeneratedSourceSkeletalMeshObject.Find(Key))
@@ -262,19 +356,48 @@ namespace UE::Mutable::Private
 
 		if (UCONodeSkeletalMeshObjectMake* CONodeSkeletalMeshMake = Cast<UCONodeSkeletalMeshObjectMake>(Node))
 		{
-			Result = GenerateMutableSourceSkeletalMeshObjectConvert(*CONodeSkeletalMeshMake, GenerationContext, Options);
+			Result = GenerateMutableSourceSkeletalMeshObjectConvert(*CONodeSkeletalMeshMake, GenerationContext);
 		}
 		else if (UCustomizableObjectNodeSkeletalMeshParameter* CONodeSkeletalMeshParameter = Cast<UCustomizableObjectNodeSkeletalMeshParameter>(Node))
 		{
 			Result = GenerateMutableSourceSkeletalMeshObjectParameter(*CONodeSkeletalMeshParameter, GenerationContext);
 		}
+		else if (UCustomizableObjectNodeSkeletalMesh* CustomizableObjectNodeSkeletalMesh = Cast<UCustomizableObjectNodeSkeletalMesh>(Node))
+		{
+			Result = GenerateMutableSourceSkeletalMeshObjectReference(*CustomizableObjectNodeSkeletalMesh, GenerationContext);
+		}
 		else if (UCONodeSwitch* SkeletalMeshSwitchNode = CastSwitch(Node, UEdGraphSchema_CustomizableObject::PC_SkeletalMesh_Passthrough))
 		{
-			Result = GenerateMutableSourceSkeletalMeshObjectSwitch(*SkeletalMeshSwitchNode, GenerationContext, Options);
+			Result = GenerateMutableSourceSkeletalMeshObjectSwitch(*SkeletalMeshSwitchNode, GenerationContext, InOptions);
+		}
+		else if (UCONodeConditional* SkeletalMeshConditionalNode = CastConditional(Node, UEdGraphSchema_CustomizableObject::PC_SkeletalMesh_Passthrough))
+		{
+			Result = GenerateMutableSourceSkeletalMeshObjectConditional(*SkeletalMeshConditionalNode, GenerationContext, InOptions);
+		}
+		else if (Cast<UCustomizableObjectNodeMacroInstance>(Node))
+		{
+			bCacheNode = false;
+
+			Result = GenerateMutableSourceMacro<UE::Mutable::Private::NodeSkeletalMeshObject>(*Pin, GenerationContext, GenerateMutableSourceSkeletalMeshObject, AsConst(InOptions));
+		}
+		else if (Cast<UCustomizableObjectNodeTunnel>(Node))
+		{
+			bCacheNode = false;
+
+			Result = GenerateMutableSourceMacro<UE::Mutable::Private::NodeSkeletalMeshObject>(*Pin, GenerationContext, GenerateMutableSourceSkeletalMeshObject, AsConst(InOptions));
 		}
 		else
 		{
 			GenerationContext.Log(LOCTEXT("UnimplementedNode", "Node type not implemented yet."), Node);
+		}
+		
+		// TODO GMT Temporal hack. Once the SKM is created in Core this is no longer needed.
+		if (InOptions.bNeedsCast && (Cast<UCustomizableObjectNodeSkeletalMeshParameter>(Node) || Cast<UCustomizableObjectNodeSkeletalMesh>(Node)))
+		{
+			Ptr<NodeSkeletalMeshObjectCast> NodeCast = new NodeSkeletalMeshObjectCast();
+			NodeCast->Object = Result;
+
+			Result = NodeCast;
 		}
 		
 		if (Result)
@@ -282,12 +405,15 @@ namespace UE::Mutable::Private
 			Result->SetMessageContext(Node);
 		}
 
-		FGeneratedSourceSkeletalMeshObjectData Data;
-		Data.Node = Result;
+		if (bCacheNode)
+		{
+			FGeneratedSourceSkeletalMeshObjectData Data;
+			Data.Node = Result;
+			
+			GenerationContext.GeneratedSourceSkeletalMeshObject.Add(Key, Data);
+			GenerationContext.GeneratedNodes.Add(Node);
+		}
 		
-		GenerationContext.GeneratedSourceSkeletalMeshObject.Add(Key, Data);
-		GenerationContext.GeneratedNodes.Add(Node);
-
 		return Result;
 	}
 }

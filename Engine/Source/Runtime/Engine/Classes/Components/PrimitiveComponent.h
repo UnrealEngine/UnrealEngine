@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -516,6 +517,10 @@ public:
 	UPROPERTY()
 	uint8 bSelectable:1;
 
+	/** When true, this component requests editor selection outline effect. */
+	UPROPERTY()
+	uint8 bWantsSelectionOutline:1;
+
 	/** When true, this component requests editor effects like outlines and overlays. */
 	UPROPERTY()
 	uint8 bWantsEditorEffects:1;
@@ -551,11 +556,11 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category=Lighting, AdvancedDisplay)
 	uint8 bEmissiveLightSource:1;
 
-	/** Controls whether the primitive should influence indirect lighting. */
+	/** Controls whether the primitive is visible to indirect lighting (including reflection) rays. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category=Lighting, AdvancedDisplay, Interp)
 	uint8 bAffectDynamicIndirectLighting:1;
 
-	/** Controls whether the primitive should affect indirect lighting when hidden. This flag is only used if bAffectDynamicIndirectLighting is true. */
+	/** Controls whether the primitive is visible to indirect lighting (including reflection) rays when hidden. This flag is only used if bAffectDynamicIndirectLighting is true. */
 	UPROPERTY(EditAnywhere, AdvancedDisplay, BlueprintReadOnly, Category=Lighting, meta=(EditCondition="bAffectDynamicIndirectLighting", DisplayName = "Affect Indirect Lighting While Hidden"), Interp)
 	uint8 bAffectIndirectLightingWhileHidden:1;
 
@@ -1971,6 +1976,10 @@ public:
 	/** Changes the value of CastHiddenShadow. */
 	UFUNCTION(BlueprintCallable, Category = "Rendering")
 	ENGINE_API void SetCastHiddenShadow(bool NewCastHiddenShadow);
+
+	/** Changes the value of bCastFarShadow. */
+	UFUNCTION(BlueprintCallable, Category = "Rendering")
+	ENGINE_API void SetCastFarShadow(bool bNewCastFarShadow);
 
 	/** Changes the value of CastInsetShadow. */
 	UFUNCTION(BlueprintCallable, Category="Rendering")

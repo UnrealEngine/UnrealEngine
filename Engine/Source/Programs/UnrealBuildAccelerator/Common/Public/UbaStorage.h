@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -37,6 +38,7 @@ namespace uba
 	public:
 		virtual ~Storage() {}
 		virtual bool StoreCompressed() const = 0;
+		virtual bool ShouldUseNtfsCompression(const tchar*, u64) const { return false; }
 		virtual void PrintSummary(Logger& logger) = 0;
 		virtual bool Reset() = 0;
 		virtual bool SaveCasTable(bool deleteIsRunningfile, bool deleteDropped = true) = 0;
@@ -44,6 +46,7 @@ namespace uba
 		virtual u64 GetStorageUsed() = 0;
 		virtual bool GetZone(StringBufferBase& out) = 0;
 		virtual bool HasProxy(u32 clientId) { return false; }
+		virtual void StopProxy() {}
 
 		virtual bool DecompressFileToMemory(const tchar* fileName, FileHandle fileHandle, u8* dest, u64 decompressedSize, const tchar* writeHint, u64 fileStartOffset) = 0;
 		virtual bool DecompressMemoryToMemory(const u8* compressedData, u64 compressedSize, u8* writeData, u64 decompressedSize, const tchar* readHint, const tchar* writeHint) = 0;
@@ -97,7 +100,7 @@ namespace uba
 			u64 sourceStoredSize = InvalidValue; // Stored size of the source used to write compressed file. Can be both compressed and uncompressed
 			bool isIndependent = false;
 		};
-		virtual bool WriteCompressedFile(WriteResult& out, const tchar* from, FileHandle readHandle, u8* readMem, u64 fileSize, const tchar* toFile, const void* header, u64 headerSize, u64 lastWriteTime = 0) = 0;
+		virtual bool WriteCompressedFile(WriteResult& out, const tchar* from, FileHandle readHandle, u8* readMem, u64 fileSize, const tchar* toFile, const void* header, u64 headerSize, u64 lastWriteTime = 0, const SharedMemoryBuffer* readBuffer = nullptr, const Function<bool(FileAccessor&)>& finalize = {}) = 0;
 
 		struct ExternalFileMapping
 		{
@@ -112,6 +115,7 @@ namespace uba
 		using ExternalFileMappingsProvider = Function<bool(ExternalFileMapping& out, StringKey fileNameKey, const tchar* fileName)>;
 		virtual void RegisterExternalFileMappingsProvider(ExternalFileMappingsProvider&& provider) {}
 		virtual void DeleteExternalFileMapping(StringKey fileNameKey, const tchar* fileName) {}
+		virtual void SetCachedFileInfo(StringKey fileNameKey, const CasKey& casKey, u64 verifiedLastWriteTime, u64 verifiedSize) = 0;
 	};
 
 	struct StorageCreateInfo
@@ -124,6 +128,8 @@ namespace uba
 		WorkManager& workManager;
 		const tchar* rootDir;
 		u64 casCapacityBytes = 20llu * 1024 * 1024 * 1024;
+		u64 casCapacityCount = 0; // Max number of cas files on disk. 0 means no limit
+		u64 ntfsCompressionMinFileSize = InvalidValue; // Set to enable NTFS compression for files at or above this size
 		u32 fileEntryTableWipeThreshold = 1'000'000;
 		u32 maxParallelCopyOrLink = 1000;
 		u32 deleteCasBatchSize = 10;
@@ -169,7 +175,9 @@ namespace uba
 		bool DeleteAllCas();
 		bool IsCasTableLoaded() const { return m_casTableLoaded; }
 
-		virtual bool StoreCompressed() const final { return m_storeCompressed; }
+		virtual bool StoreCompressed() const final;
+		virtual bool ShouldUseNtfsCompression(const tchar* fileName, u64 fileSize) const final;
+
 		virtual void PrintSummary(Logger& logger) override;
 
 		virtual bool DecompressFileToMemory(const tchar* fileName, FileHandle fileHandle, u8* dest, u64 decompressedSize, const tchar* writeHint, u64 fileStartOffset) override final;
@@ -182,6 +190,7 @@ namespace uba
 		virtual bool ReleaseRef(const CasKey& casKey, bool dropIfZero) override final;
 		virtual bool VerifyAndGetCachedFileInfo(CachedFileInfo& out, StringKey fileNameKey, u64 verifiedLastWriteTime, u64 verifiedSize) override final;
 		virtual bool InvalidateCachedFileInfo(StringKey fileNameKey) override final;
+		virtual void SetCachedFileInfo(StringKey fileNameKey, const CasKey& casKey, u64 verifiedLastWriteTime, u64 verifiedSize) override final;
 		virtual bool StoreCasFile(CasKey& out, const tchar* fileName, const CasKey& casKeyOverride, bool deferCreation) override;
 		virtual bool StoreCasFileClient(CasKey& out, StringKey fileNameKey, const tchar* fileName, SharedMemoryHandle memoryHandle, u64 memoryOffset, u64 fileSize, const tchar* hint, bool keepMappingInMemory = false, bool storeCompressed = true) override;
 		virtual bool DropCasFile(const CasKey& casKey, bool forceDelete, const tchar* hint, bool reduceRefCount = false) override final;
@@ -211,6 +220,7 @@ namespace uba
 		bool EnsureCasFile(const CasKey& casKey, const tchar* fileName);
 		CasKey CalculateCasKey(const tchar* fileName, FileHandle fileHandle, u64 fileSize, bool storeCompressed);
 		CasKey CalculateCasKey(const u8* fileMem, u64 fileSize, bool storeCompressed);
+		CasKey CalculateCasKey(const SharedMemoryBuffer& fileMem, bool storeCompressed);
 		bool StoreCasKey(CasKey& out, const tchar* fileName, const CasKey& casKeyOverride);
 		bool StoreCasKey(CasKey& out, const StringKey& fileNameKey, const tchar* fileName, const CasKey& casKeyOverride, bool showErrors = true);
 		bool IsFileVerified(const StringKey& fileNameKey);
@@ -218,6 +228,14 @@ namespace uba
 		bool HasBeenSeen(const CasKey& casKey);
 		void ReleaseCasEntry(CasEntry& casEntry, bool dropIfZero);
 		void ReleaseCasEntryNoLock(CasEntry& casEntry, bool dropIfZero);
+		bool AddCacheRef(const CasKey& casKey, u64* outSize = nullptr); // outSize returns the stored (compressed) size of the cas
+		bool ReleaseCacheRef(const CasKey& casKey);
+		bool AddCacheRefNoLock(const CasKey& casKey); // Requires m_casLookupLock held and no concurrent DropCasFile - only safe during load
+		bool ReleaseCacheRefNoLock(const CasKey& casKey);
+		bool CasEntryExists(const CasKey& casKey); // True if the cas file is verified present on disk
+		bool DropCasFileIfUnreferenced(const CasKey& casKey, const tchar* hint); // Requires both transfer refs and entry refs to be zero
+		bool DropCasFileEvictReferenced(const CasKey& casKey, const tchar* hint); // Deletes despite entry refs, which remain until bucket cleanup; fails only on live transfer refs
+		bool DropCasFileInternal(const CasKey& casKey, bool forceDelete, const tchar* hint, bool reduceRefCount, bool onlyIfUnreferenced, bool evictEntryReferenced);
 
 		struct WriteCasResult : WriteResult
 		{
@@ -226,25 +244,50 @@ namespace uba
 
 		virtual void RegisterExternalFileMappingsProvider(ExternalFileMappingsProvider&& provider) override final;
 		virtual void DeleteExternalFileMapping(StringKey fileNameKey, const tchar* fileName) override final;
-		virtual bool WriteCompressedFile(WriteResult& out, const tchar* from, FileHandle readHandle, u8* readMem, u64 fileSize, const tchar* toFile, const void* header, u64 headerSize, u64 lastWriteTime = 0) final;
+		virtual bool WriteCompressedFile(WriteResult& out, const tchar* from, FileHandle readHandle, u8* readMem, u64 fileSize, const tchar* toFile, const void* header, u64 headerSize, u64 lastWriteTime = 0, const SharedMemoryBuffer* readBuffer = nullptr, const Function<bool(FileAccessor&)>& finalize = {}) final;
 		bool WriteCasFileNoCheck(WriteCasResult& out, const StringKey& fileNameKey, const tchar* fileName, const CasKey& casKey, const tchar* casFile, bool storeCompressed, bool useMapping, DeferredSource* deferredSource, bool allowFail);
 		bool WriteCasFile(WriteCasResult& out, const tchar* fileName, const CasKey& casKey, bool useMapping, DeferredSource* deferredSouirce, bool allowFail);
 		bool VerifyExisting(bool& outReturnValue, CasEntryWriteLock& casEntryLock, const CasKey& casKey, CasEntry& casEntry, StringBufferBase& casFile);
-		bool AddCasFile(StringKey fileNameKey, const tchar* fileName, const CasKey& casKey, bool deferCreation, u64 fileSize, u64 lastWriteTime, CasEntry** outEntry, bool dropCasAfterUse);
+		bool AddCasFile(StringKey fileNameKey, const tchar* fileName, const CasKey& casKey, bool deferCreation, u64 fileSize, u64 lastWriteTime, CasEntry** outEntry);
+		void SetDropCasExternalName(StringKey fileNameKey, bool isDropCas);
 		void CasEntryAccessed(const CasKey& casKey);
 		virtual bool IsDisallowedPath(const tchar* fileName);
 		virtual bool DecompressMemoryToMemory(const u8* compressedData, u64 compressedSize, u8* writeData, u64 decompressedSize, const tchar* readHint, const tchar* writeHint) override final;
 
 		void CasEntryAccessed(CasEntry& entry);
 		void CasEntryWritten(CasEntry& entry, u64 size);
-		void CasEntryDeleted(CasEntry& entry, u64 size);
+		void CasEntryDeleted(CasEntry& entry);
 		void AttachEntry(CasEntry& entry);
+		void AttachEntryNewest(CasEntry& entry);
 		void DetachEntry(CasEntry& entry);
+		bool HasCasCapacity() const { return m_casCapacityBytes || m_casCapacityCount; }
+		bool IsWithinCasCapacity(u64 bytes, u64 count) const { return (!m_casCapacityBytes || bytes <= m_casCapacityBytes) && (!m_casCapacityCount || count <= m_casCapacityCount); }
 		void TraverseAllCasFiles(const tchar* dir, const Function<void(const StringBufferBase& fullPath, const DirectoryEntry& e)>& func, bool allowParallel = false);
 		void TraverseAllCasFiles(const Function<void(const CasKey& key, u64 size)>& func, bool allowParallel = false);
 		bool CheckAllCasFiles(u64 checkContentOfFilesNewerThanTime = ~u64(0));
 		void HandleOverflow(UnorderedSet<CasKey>* outDeletedFiles);
 		void DeleteOldestCasEntries();
+		void CollectOldestCasEntries(Vector<CasKey>& out, u64 bytesToCollect);
+		
+		struct CasGcStats
+		{
+			u64 snapshotTime = 0;
+			u64 duration = 0;
+			u64 totalNodes = 0;
+			u64 verifiedExistsNodes = 0;
+			u64 verifiedMissingNodes = 0;
+			u64 unverifiedExistsNodes = 0;
+			u64 tombstoneNodes = 0;
+			u64 beingWrittenNodes = 0;
+			u64 transferRefNodes = 0;
+			u64 transferRefs = 0;
+			u64 cacheRefNodes = 0;
+			u64 cacheRefs = 0;
+			u64 memoryHandleNodes = 0;
+			u64 candidateNodes = 0;
+			u64 emptyNodesRemoved = 0;
+		};
+		u32 DropUnreferencedCasFiles(UnorderedSet<CasKey>& candidates, CasGcStats& outStats);
 		
 		static MutexHandle GetExclusiveAccess(Logger& logger, const StringView& rootDir, bool reportError);
 		bool DeleteIsRunningFile();
@@ -307,7 +350,8 @@ namespace uba
 			CasEntry* prevAccessed = nullptr;
 			CasEntry* nextAccessed = nullptr;
 			u64 size = 0; // Stored size of cas entry. Can be both compressed or uncompressed
-			Atomic<u16> refCount = 0; // This is set while file is being read or queued to be written over network
+			Atomic<u32> cacheRefCount = 0; // Cache entry references (cache server). Force deletion may remove the file, but refs remain until their entries are removed
+			Atomic<u16> refCount = 0; // Transient refs while file is being read or queued to be written over network. File is never deleted while nonzero
 			bool verified = false; // This flag needs to be set for below flags to be reliable. if this is false below flags are assumptions
 			bool exists = false; // File exists on disk
 			bool dropped = false; // This file is not seen anymore. will be deleted when refCount reaches zero or during shutdown
@@ -328,6 +372,10 @@ namespace uba
 		u64 m_casQueuedDeleteBytes = 0;
 		u64 m_casMaxBytes = 0;
 		u64 m_casCapacityBytes = 0;
+		u64 m_casTotalCount = 0;
+		u64 m_casQueuedDeleteCount = 0;
+		u64 m_casCapacityCount = 0;
+		u64 m_ntfsCompressionMinFileSize = InvalidValue;
 		u64 m_casEvictedBytes = 0;
 		u32 m_casEvictedCount = 0;
 		u64 m_casDroppedBytes = 0;
@@ -362,6 +410,11 @@ namespace uba
 		struct DeferredCasCreation { Futex lock; List<StringKey> sources; u32 refCount = 0; };
 		UnorderedMap<CasKey, DeferredCasCreation> m_deferredCasCreationLookup;
 		NameToCas m_deferredCasCreationLookupByName;
+		// Names the mappings provider last reported as a drop-after-use external mapping. StoreCasFile adds and removes
+		// them as it consults, DeleteExternalFileMapping removes them as the mapping goes away, and AddCasFile reads the
+		// set to set DeferredSource::manualDelete. Absence only means nothing has reported the name as drop-after-use,
+		// not that a file on disk backs it.
+		UnorderedSet<StringKey> m_dropCasExternalNames;
 
 		DirectoryCache m_dirCache;
 

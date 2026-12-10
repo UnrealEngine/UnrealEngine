@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -15,6 +16,7 @@ enum class ESemanticSearchIndexType : uint8
 UENUM()
 enum class ESemanticSearchEmbeddingProvider : uint8
 {
+	Loci    UMETA(DisplayName = "Loci (Internal Epic services)"),
 	OpenAI  UMETA(DisplayName = "OpenAI-compatible API")
 };
 
@@ -35,6 +37,16 @@ public:
 
 	SEMANTICSEARCH_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 
+	bool ShouldAutoIndexCachedOnStartup() const
+	{
+		return bAutoIndexCachedOnStartup && !IsRunningCommandlet();
+	}
+
+	bool ShouldAutoIndexUncachedOnStartup() const
+	{
+		return bAutoIndexUncachedOnStartup && !IsRunningCommandlet();
+	}
+
 	UPROPERTY(EditAnywhere, Config, Category = "Indexing",
 		meta = (ToolTip = "Content browser paths to include in the semantic search index.",
 			ContentDir, LongPackageName, ForceShowEngineContent, ForceShowPluginContent))
@@ -54,7 +66,7 @@ public:
 
 	UPROPERTY(EditAnywhere, Config, Category = "Provider",
 		meta = (ToolTip = "Which embedding/captioning backend to use. Changes take effect immediately; the vector index is rebuilt as Flat at the new dimension."))
-	ESemanticSearchEmbeddingProvider Provider = ESemanticSearchEmbeddingProvider::OpenAI;
+	ESemanticSearchEmbeddingProvider Provider = ESemanticSearchEmbeddingProvider::Loci;
 
 	UPROPERTY(EditAnywhere, Config, Category = "Provider",
 		meta = (EditCondition = "Provider == ESemanticSearchEmbeddingProvider::OpenAI",
@@ -114,12 +126,12 @@ public:
 	UPROPERTY(EditAnywhere, Config, Category = "HTTP",
 		meta = (ClampMin = "1", ClampMax = "10000",
 				ToolTip = "Maximum concurrent caption HTTP requests in flight. Excess requests are queued."))
-	int32 MaxConcurrentCaptionRequests = 256;
+	int32 MaxConcurrentCaptionRequests = 2000;
 
 	UPROPERTY(EditAnywhere, Config, Category = "HTTP",
 		meta = (ClampMin = "1", ClampMax = "10000",
 				ToolTip = "Maximum concurrent embedding HTTP requests in flight. Excess requests are queued."))
-	int32 MaxConcurrentEmbedRequests = 256;
+	int32 MaxConcurrentEmbedRequests = 2000;
 
 	UPROPERTY(VisibleAnywhere, Config, Category = "Vector Index",
 		meta = (ToolTip = "Index type is managed via Tools > Semantic Search."))

@@ -1,11 +1,14 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
 // IWYU pragma: begin_exports
 
 #include "CoreTypes.h"
-#include "HAL/CriticalSection.h"  // jira SOL-6812: Remove this.
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_9
+#include "HAL/CriticalSection.h"
+#endif
 #include "Misc/MTAccessDetector.h"
 #include "Misc/ScopeLock.h"
 #include "Misc/TransactionallySafeCriticalSection.h"

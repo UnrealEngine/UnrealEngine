@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 #include "CoreTypes.h"
@@ -18,7 +19,7 @@
 #endif
 
 #if !defined(UE_ASYNC_WORK_STEALING_QUEUE_USES_RETRY_LIMIT)
-#define UE_ASYNC_WORK_STEALING_QUEUE_USES_RETRY_LIMIT 0
+#define UE_ASYNC_WORK_STEALING_QUEUE_USES_RETRY_LIMIT 1
 #endif
 
 #if UE_ASYNC_WORK_STEALING_QUEUE_USES_RETRY_LIMIT
@@ -326,7 +327,8 @@ public:
 				CachedRandomIndex = Rand();
 			}
 
-			FTask* Result = Registry->StealItem(CachedRandomIndex, CachedPriorityIndex, bPermitBackgroundTasks);
+			LastDequeueSource = nullptr;
+			FTask* Result = Registry->StealItem(CachedRandomIndex, CachedPriorityIndex, bPermitBackgroundTasks, LastDequeueSource);
 			if (Result)
 			{
 				return Result;
@@ -334,11 +336,19 @@ public:
 			return nullptr;
 		}
 
+		// The TLocalQueue that DequeueSteal most recently pulled a task from. Only meaningful immediately after a successful DequeueSteal.
+		// Only the owning worker thread mutates this (via DequeueSteal on its own queue), so it is safe to read on the same thread.
+		inline TLocalQueue* GetLastDequeueSource() const
+		{
+			return LastDequeueSource;
+		}
+
 	private:
 		static constexpr uint32    InvalidIndex = ~0u;
 		FLocalQueueType            LocalQueues[uint32(ETaskPriority::Count)];
 		DequeueHazard              DequeueHazards[uint32(ETaskPriority::Count)];
 		TLocalQueueRegistry*       Registry = nullptr;
+		TLocalQueue*               LastDequeueSource = nullptr;
 		uint32                     CachedRandomIndex = InvalidIndex;
 		uint32                     CachedPriorityIndex = 0;
 		ELocalQueueType            QueueType;
@@ -362,7 +372,8 @@ private:
 
 	// StealItem tries to steal an Item from a Registered LocalQueue
 	// Thread-safe with AddLocalQueue
-	FTask* StealItem(uint32& CachedRandomIndex, uint32& CachedPriorityIndex, bool GetBackGroundTasks)
+	// On success, OutSourceQueue is set to the TLocalQueue the item was stolen from.
+	FTask* StealItem(uint32& CachedRandomIndex, uint32& CachedPriorityIndex, bool GetBackGroundTasks, TLocalQueue*& OutSourceQueue)
 	{
 		uint32 NumQueues   = NumLocalQueues.load(std::memory_order_relaxed);
 		uint32 MaxPriority = GetBackGroundTasks ? int32(ETaskPriority::Count) : int32(ETaskPriority::ForegroundCount);
@@ -378,6 +389,7 @@ private:
 					FTask* Item;
 					if (LocalQueue->LocalQueues[PriorityIndex].Steal(Item))
 					{
+						OutSourceQueue = LocalQueue;
 						return Item;
 					}
 					CachedPriorityIndex = ++CachedPriorityIndex < MaxPriority ? CachedPriorityIndex : 0;
@@ -419,7 +431,8 @@ public:
 	{
 		uint32 CachedRandomIndex = Rand();
 		uint32 CachedPriorityIndex = 0;
-		FTask* Result = StealItem(CachedRandomIndex, CachedPriorityIndex, GetBackGroundTasks);
+		TLocalQueue* LastDequeueSource = nullptr;
+		FTask* Result = StealItem(CachedRandomIndex, CachedPriorityIndex, GetBackGroundTasks, LastDequeueSource);
 		if (Result)
 		{
 			return Result;

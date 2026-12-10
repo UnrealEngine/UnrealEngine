@@ -1,9 +1,11 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 #pragma once
 
 #include "CoreMinimal.h"
 #include "IHttpRouter.h"
 #include "HttpRequestHandler.h"
+#include "HttpRouteHandle.h"
 #include "HttpRequestHandlerRegistrar.h"
 
 struct FHttpPath;
@@ -63,6 +65,9 @@ public:
 	*/
 	const FHttpRequestHandler* const Next();
 
+	/** Options of the route the most recent Next() matched, defaulted when it matched none, as for a preprocessor. */
+	const FHttpRouteOptions& GetMatchedRouteOptions() const { return MatchedRouteOptions; }
+
 private:
 
 	/** Utility to iterate FHttpRoutes in-place */
@@ -79,4 +84,10 @@ private:
 
 	/** The index to the next preprocessor to execute with the request. */
 	int32 CurrentPreprocessorIndex = 0;
+
+	/** Options of the last matched route, kept here rather than on the request, which handlers outlive. */
+	FHttpRouteOptions MatchedRouteOptions;
+
+	/** A handler can unbind its route while its delegate is executing. */
+	FHttpRouteHandle MatchedRoute;
 };

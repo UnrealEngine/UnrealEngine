@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -34,6 +35,12 @@ public:
 	/** Opens a drawer with the specified ID */
 	void OpenDrawer(const FName DrawerId);
 
+	/** Removes the drawer with the specified ID from the window at once, skipping its dismiss animation */
+	void CloseDrawerImmediately(const FName DrawerId);
+
+	/** Gets the IDs of the registered drawers, in registration order */
+	const TArray<FName>& GetRegisteredDrawerIds() const { return RegisteredDrawerIds; }
+
 	/**
 	 * Dismisses an open drawer with an animation.  The drawer contents are removed once the animation is complete
 	 *
@@ -44,4 +51,7 @@ public:
 
 private:
 	TSharedPtr<SWidgetDrawer> WidgetDrawer;
+
+	/** IDs of the drawers registered with WidgetDrawer, which doesn't expose them */
+	TArray<FName> RegisteredDrawerIds;
 };

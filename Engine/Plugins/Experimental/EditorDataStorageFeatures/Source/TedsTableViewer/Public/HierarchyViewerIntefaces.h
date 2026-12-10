@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -75,16 +76,22 @@ namespace UE::Editor::DataStorage
 	// Data interface for a hierarchical relation registered directly via RegisterRelationType (HierarchyMode != Disabled).
 	// These relations are not registered in FTedsHierarchyRegistrar and have no FHierarchyHandle, but still support
 	// parent/child traversal via the RelationTypeHandle API on ICoreProvider.
+	//
+	// Direction:
+	//   bReverseDirection=false Subject is treated as child, Object as parent (TEDS convention).
+	//   bReverseDirection=true: Subject is treated as parent, Object as child (e.g. a "ParentOf" relation).
 	class FRelationTypeHierarchyViewerData : public IHierarchyViewerDataInterface
 	{
 	public:
 		UE_API explicit FRelationTypeHierarchyViewerData(RelationTypeHandle InRelationType);
+		UE_API FRelationTypeHierarchyViewerData(RelationTypeHandle InRelationType, bool bInReverseDirection);
 		UE_API virtual RowHandle GetParent(const ICoreProvider& Storage, RowHandle InRow) const override;
 		UE_API virtual void WalkDepthFirst(const ICoreProvider& Storage, RowHandle InRow, ICoreProvider::FHierarchyIterationCallback VisitFn,
 			ICoreProvider::ETraversalOrder TraversalOrder = ICoreProvider::ETraversalOrder::PreOrder) const override;
 
 	private:
 		RelationTypeHandle RelationType;
+		bool bReverseDirection = false;
 	};
 }
 

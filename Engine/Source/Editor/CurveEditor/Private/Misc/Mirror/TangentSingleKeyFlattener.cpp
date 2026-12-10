@@ -1,4 +1,5 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Misc/Mirror/TangentSingleKeyFlattener.h"
 
@@ -40,10 +41,16 @@ static FKeyNeighborData AnalyzeKey(const FKeyHandle& InKey, const FCurveModel& I
 }
 
 /** Gets the neighbor to compute the initial interpolation distance to. */
-static TOptional<ESide> GetInitialAnchorSide(const FKeyNeighborData& InData)
+static TOptional<ESide> GetInitialAnchorSide(const FKeyNeighborData& InData, TOptional<ESide> InPreferredAnchorSide)
 {
-	return InData.LeftKeyHeight 
-		? ESide::Left 
+	// Honor the caller's preferred anchor when that neighbor exists. This lets a tween that always flattens toward one
+	// fixed neighbor anchor to that same neighbor, so ComputeMirroringParallel stays on its well-behaved same-side path.
+	if (InPreferredAnchorSide && InData.Choose(*InPreferredAnchorSide))
+	{
+		return *InPreferredAnchorSide;
+	}
+	return InData.LeftKeyHeight
+		? ESide::Left
 		: InData.RightKeyHeight ? ESide::Right : TOptional<ESide>{};
 }
 
@@ -161,17 +168,17 @@ static TOptional<double> ComputeDeltaEdgeMovementForSingleKey(
 }
 }
 
-bool FTangentSingleKeyFlattener::ResetFromSelection(const FCurveEditor& InCurveEditor)
+bool FTangentSingleKeyFlattener::ResetFromSelection(const FCurveEditor& InCurveEditor, TOptional<ESide> InPreferredAnchorSide)
 {
 	CachedCurveData.Empty(CachedCurveData.Num());
 	for (const TPair<FCurveModelID, FKeyHandleSet>& Pair : InCurveEditor.GetSelection().GetAll())
 	{
-		AddTangents(InCurveEditor, Pair.Key, Pair.Value.AsArray());
+		AddTangents(InCurveEditor, Pair.Key, Pair.Value.AsArray(), InPreferredAnchorSide);
 	}
 	return !CachedCurveData.IsEmpty();
 }
 
-bool FTangentSingleKeyFlattener::AddTangents(const FCurveEditor& InCurveEditor, const FCurveModelID& InCurveId, TConstArrayView<FKeyHandle> InKeys)
+bool FTangentSingleKeyFlattener::AddTangents(const FCurveEditor& InCurveEditor, const FCurveModelID& InCurveId, TConstArrayView<FKeyHandle> InKeys, TOptional<ESide> InPreferredAnchorSide)
 {
 	const FCurveModel* CurveModel = InCurveEditor.FindCurve(InCurveId);
 	if (!CurveModel)
@@ -186,7 +193,7 @@ bool FTangentSingleKeyFlattener::AddTangents(const FCurveEditor& InCurveEditor, 
 	}
 	
 	const FKeyNeighborData KeyData = TangentFlattenDetail::AnalyzeKey(TangentInfo.MirrorableKeys[0], *CurveModel);
-	const TOptional<ESide> InitialAnchorPoint = TangentFlattenDetail::GetInitialAnchorSide(KeyData);
+	const TOptional<ESide> InitialAnchorPoint = TangentFlattenDetail::GetInitialAnchorSide(KeyData, InPreferredAnchorSide);
 	if (!InitialAnchorPoint)
 	{
 		return false;
@@ -223,9 +230,13 @@ void FTangentSingleKeyFlattener::ComputeMirroringParallel(const FCurveEditor& In
 		
 		// If the moved key has crossed the target key since, we need to mirror the tangent. In that case Alpha is in range [-1, 0].
 		const bool bFlip = TangentFlattenDetail::HasCenterFlipped(MirrorData.NeighborData, InKeyToMirrorTo, MirrorData.GetKeyHandle(), *CurveModel);
-		const double Sign = InKeyToMirrorTo == ESide::Right // Not quite sure why this is needed... need to investigate. Probably correct but cannot derive it right now.
-			? 1 
-			: bFlip ? -1 : 1;
+		// The same-side path (mirroring toward the anchor neighbor) flips the tangent once the key crosses that neighbor.
+		// The converted path (mirroring toward the opposite neighbor) already bakes direction into its blend height, so
+		// it must not flip again. Comparing against the anchor generalizes the original "== ESide::Right" check, which
+		// only held while the anchor was always the left neighbor.
+		const double Sign = InKeyToMirrorTo != MirrorData.AnchorKeySide
+			? 1
+			: (bFlip ? -1 : 1);
 		
 		const TOptional<double> BlendHeight = TangentFlattenDetail::ComputeDeltaEdgeMovementForSingleKey(
 			MirrorData, *CurveModel, InKeyToMirrorTo, MirrorData.AnchorKeySide

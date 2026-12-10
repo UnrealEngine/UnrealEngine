@@ -1,8 +1,11 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_8
 #include "CoreMinimal.h"
+#endif // UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_8
 #include "UObject/ObjectMacros.h"
 #include "UObject/Object.h"
 #include "EngineDefines.h"
@@ -15,7 +18,7 @@
 class FTestData;
 class UEnvQueryDebugHelpers;
 
-#if  USE_EQS_DEBUGGER || ENABLE_VISUAL_LOG
+#if USE_EQS_DEBUGGER || UE_DEBUG_RECORDING_USING_VLOG
 
 struct FLogCategoryBase;
 
@@ -57,6 +60,7 @@ namespace EQSDebug
 		TArray<FTestData> Tests;
 		TArray<FDebugRenderSceneProxy::FSphere> SolidSpheres;
 		TArray<FDebugRenderSceneProxy::FText3d> Texts;
+		TArray<FDebugRenderSceneProxy::FCoordinateSystem> CoordinateSystems;
 		TArray<FDebugHelper> RenderDebugHelpers;
 		TArray<FString>	Options;
 		int32 UsedOption;
@@ -77,6 +81,7 @@ namespace EQSDebug
 			SolidSpheres.Reset();
 			Texts.Reset();
 			Timestamp = 0;
+			CoordinateSystems.Reset();
 			RenderDebugHelpers.Reset();
 		}
 	};
@@ -97,6 +102,17 @@ FArchive& operator<<(FArchive& Ar, FDebugRenderSceneProxy::FText3d& Data)
 	Ar << Data.Text;
 	Ar << Data.Location;
 	Ar << Data.Color;
+	return Ar;
+}
+
+inline
+FArchive& operator<<(FArchive& Ar, FDebugRenderSceneProxy::FCoordinateSystem& Data)
+{
+	Ar << Data.AxisLoc;
+	Ar << Data.AxisRot;
+	Ar << Data.Scale;
+	Ar << Data.Color;
+	Ar << Data.Thickness;
 	return Ar;
 }
 
@@ -143,16 +159,17 @@ FArchive& operator<<(FArchive& Ar, EQSDebug::FQueryData& Data)
 	Ar << Data.RenderDebugHelpers;
 	Ar << Data.Options;
 	Ar << Data.UsedOption;
+	Ar << Data.CoordinateSystems;
 	return Ar;
 }
 
-#endif //USE_EQS_DEBUGGER || ENABLE_VISUAL_LOG
+#endif // USE_EQS_DEBUGGER || UE_DEBUG_RECORDING_USING_VLOG
 
-#if ENABLE_VISUAL_LOG && USE_EQS_DEBUGGER
+#if USE_EQS_DEBUGGER && UE_DEBUG_RECORDING_USING_VLOG
 #	define UE_VLOG_EQS(Query, Category, Verbosity)  UEnvQueryDebugHelpers::LogQuery(Query, Category, ELogVerbosity::Verbosity);
 #else
 #	define UE_VLOG_EQS(Query, CategoryName, Verbosity)
-#endif //ENABLE_VISUAL_LOG && USE_EQS_DEBUGGER
+#endif // USE_EQS_DEBUGGER && UE_DEBUG_RECORDING_USING_VLOG
 
 UCLASS(Abstract, MinimalAPI)
 class UEnvQueryDebugHelpers : public UObject
@@ -166,32 +183,29 @@ public:
 	static AIMODULE_API void BlobArrayToDebugData(const TArray<uint8>& BlobArray, EQSDebug::FQueryData& EQSLocalData, bool bUseCompression = false);
 #endif
 
-#if ENABLE_VISUAL_LOG && USE_EQS_DEBUGGER
+#if USE_EQS_DEBUGGER && UE_DEBUG_RECORDING_USING_VLOG
 	static void LogQuery(FEnvQueryInstance& Query, const FLogCategoryBase& Category, ELogVerbosity::Type Verbosity);
 	static void LogQuery(FEnvQueryInstance& Query, const FName& CategoryName, ELogVerbosity::Type Verbosity);
 
 private:
 	static void LogQueryInternal(FEnvQueryInstance& Query, const FName& CategoryName, ELogVerbosity::Type Verbosity, double TimeSeconds, FVisualLogEntry *CurrentEntry);
-#endif
+#endif // USE_EQS_DEBUGGER && UE_DEBUG_RECORDING_USING_VLOG
 };
 
-#if ENABLE_VISUAL_LOG && USE_EQS_DEBUGGER
+#if USE_EQS_DEBUGGER && UE_DEBUG_RECORDING_USING_VLOG
 inline void UEnvQueryDebugHelpers::LogQuery(FEnvQueryInstance& Query, const FLogCategoryBase& Category, ELogVerbosity::Type Verbosity)
 {
-	const FName CategoryName = Category.GetCategoryName(); 
+	const FName CategoryName = Category.GetCategoryName();
 	LogQuery(Query, CategoryName, Verbosity);
 }
 
 inline void UEnvQueryDebugHelpers::LogQuery(FEnvQueryInstance& Query, const FName& CategoryName, ELogVerbosity::Type Verbosity)
 {
-	UWorld *World = nullptr;
-	FVisualLogEntry *CurrentEntry = nullptr;
-	if (FVisualLogger::CheckVisualLogInputInternal(Query.Owner.Get(), CategoryName, Verbosity, &World, &CurrentEntry) == false)
+	UWorld* World = nullptr;
+	if (FVisualLogEntry* CurrentEntry = FVisualLogger::GetEntryToWrite(Query.Owner.Get(), CategoryName, Verbosity, &World))
 	{
-		return;
+		LogQueryInternal(Query, CategoryName, Verbosity, World->TimeSeconds, CurrentEntry);
 	}
-
-	LogQueryInternal(Query, CategoryName, Verbosity, World->TimeSeconds, CurrentEntry);
 }
-#endif
+#endif // USE_EQS_DEBUGGER && UE_DEBUG_RECORDING_USING_VLOG
 

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Navigation/CrowdManager.h"
 #include "GameFramework/Actor.h"
@@ -1357,7 +1358,15 @@ void UCrowdManager::OnNavMeshUpdate()
 {
 #if WITH_RECAST
 	DestroyCrowdManager();
-	CreateCrowdManager();
+
+	// During world teardown (e.g. PIE exit) the navmesh being unregistered is expected.
+	// Attempting to recreate the crowd manager at that point is wasteful and produces a
+	// spurious warning when no replacement navmesh is found. Skip the rebuild entirely.
+	const UWorld* const World = GetWorld();
+	if (!World || !World->bIsTearingDown)
+	{
+		CreateCrowdManager();
+	}
 #endif // WITH_RECAST
 }
 

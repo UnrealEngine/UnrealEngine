@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -203,6 +204,26 @@ FAVResult TVideoDecoderLibVpxVP9<TResource>::SendPacket(FVideoPacket const& Pack
 			Img->d_w, Img->d_h);
 		Frame.FrameNumber = FrameCount++;
 
+		// Map libvpx's colour space enum onto our generic matrix tag. SD/HD-unsigned content arrives
+		// as VPX_CS_UNKNOWN and is left as such so the consumer can apply its own fallback.
+		switch (Img->cs)
+		{
+			case VPX_CS_BT_601:
+			case VPX_CS_SMPTE_170: // SMPTE-170 == BT.601 for our purposes (same matrix).
+			case VPX_CS_SMPTE_240:
+				Frame.ColorMatrix = EVideoColorMatrix::BT601;
+				break;
+			case VPX_CS_BT_709:
+				Frame.ColorMatrix = EVideoColorMatrix::BT709;
+				break;
+			case VPX_CS_BT_2020:
+				Frame.ColorMatrix = EVideoColorMatrix::BT2020;
+				break;
+			default:
+				Frame.ColorMatrix = EVideoColorMatrix::Unknown;
+				break;
+		}
+
 		Frames.Enqueue(Frame);
 
 		return EAVResult::Success;
@@ -219,7 +240,7 @@ FAVResult TVideoDecoderLibVpxVP9<TResource>::ReceiveFrame(TResolvableVideoResour
 		FFrame Frame;
 		if (Frames.Peek(Frame))
 		{
-			if (!InOutResource.Resolve(this->GetDevice(), FVideoDescriptor(EVideoFormat::YUV420, Frame.Width, Frame.Height)))
+			if (!InOutResource.Resolve(this->GetDevice(), FVideoDescriptor(EVideoFormat::YUV420, Frame.Width, Frame.Height, Frame.ColorMatrix)))
 			{
 				return FAVResult(EAVResult::ErrorResolving, TEXT("Failed to resolve frame resource"), TEXT("LibVpx"));
 			}

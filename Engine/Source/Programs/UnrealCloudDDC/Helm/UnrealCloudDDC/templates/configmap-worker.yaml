@@ -29,6 +29,9 @@ UnrealCloudDDC:
   BlobIndexImplementation :  {{ default "Scylla" $config.BlobIndexImplementation }}
   BuildStoreImplementation :  {{ default "Scylla" $config.BuildStoreImplementation }}
   
+  EventImplementation: {{ default "Disabled" $config.EventImplementation }}
+  DataStoreImplementation: {{ default "Filesystem" $config.DataStoreImplementation }}
+
   # Disable last access tracking in the worker by default 
   # Typically operations in the worker do not bump the last accessed field so this just adds overhead
   # And you would typically not want to extend the lifetime of refs based on them being accessed by scheduled tasks
@@ -124,6 +127,11 @@ CacheRef:
 {{ $config.CacheRef | toYaml | nindent 2 }}
 {{- end }}
 
+{{- if $config.CacheContentId }}
+CacheContentId:
+{{ $config.CacheContentId | toYaml | nindent 2 }}
+{{- end }}
+
 {{- if $config.GC }}
 GC: 
 {{ $config.GC | toYaml | nindent 2 }}
@@ -141,6 +149,21 @@ Snapshot:
 {{- if $config.PayloadBuffering }}
 PayloadBuffering: 
 {{ $config.PayloadBuffering | toYaml | nindent 2 }}
+{{- end }}
+
+{{- if $config.Galileo }}
+Galileo:
+{{ $config.Galileo | toYaml | nindent 2 }}
+{{- end }}
+
+{{- if $config.DataStore }}
+DataStore:
+{{ $config.DataStore | toYaml | nindent 2 }}
+{{- end }}
+
+{{- if $config.Redis }}
+Redis:
+{{ $config.Redis | toYaml | nindent 2 }}
 {{- end }}
 
 {{- if and (.Values.global.cloudProvider) (eq .Values.global.cloudProvider "Azure") }}

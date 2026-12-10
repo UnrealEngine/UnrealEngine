@@ -1,10 +1,12 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Misc/IntrusiveUnsetOptionalState.h"
 #include "Misc/MemStack.h"
-#include "UAF/Attributes/AttributeNamedSet.h"
+#include "UAF/Attributes/NamedSetSchema.h"
 #include "UAF/ValueRuntime/BoundMapCollection.h"
 #include "UAF/ValueRuntime/IndirectAllocator.h"
 #include "UAF/ValueRuntime/UnboundMapCollection.h"
@@ -20,6 +22,8 @@ namespace UE::UAF
 	class IVirtualValueBundle;
 };
 
+struct FUAFWeakSystemReference;
+
 namespace UE::UAF
 {
 	/*
@@ -28,61 +32,73 @@ namespace UE::UAF
 	 * This struct holds values produced by UAF. They come in two flavors: bound and unbound.
 	 * Bound values are fast and defined up front in the skeleton set binding asset.
 	 * Unbound values are slower but produced on demand during evaluation.
+	 *
+	 * A bundle always refers to a named set. A bundle holding no values is still bound to its
+	 * set and reports IsEmpty(), so callers that need to represent "no bundle at all" should
+	 * hold a TOptional<FValueBundle> which costs no extra space.
 	 */
 	class FValueBundle
 	{
 	public:
-		UE_API FValueBundle(const FAttributeNamedSetPtr& NamedSet, FReallocFun InReallocFun);
+		FValueBundle() = delete;
+		UE_API FValueBundle(const FNamedSetSchema& NamedSet, FReallocFun InReallocFun);
 		UE_API FValueBundle(const FValueBundle& Other);
 		UE_API FValueBundle(FValueBundle&& Other);
-		UE_API ~FValueBundle();
+		~FValueBundle();
 
 		UE_API FValueBundle& operator=(const FValueBundle& Other);
 		UE_API FValueBundle& operator=(FValueBundle&& Other);
 
-		// Returns whether or not we are empty
-		[[nodiscard]] UE_API bool IsEmpty() const;
+		// Returns whether or not we are empty, if searching for empty poses use !FPoseValueBundle::HasBoneTransforms() instead.
+		[[nodiscard]] bool IsEmpty() const;
 
 		// Returns the named set this collection maps to
-		[[nodiscard]] UE_API const FAttributeNamedSetPtr& GetNamedSet() const;
+		[[nodiscard]] const FNamedSetSchema& GetNamedSet() const;
 
 		// Returns the space our values live in
-		[[nodiscard]] UE_API FValueSpace GetValueSpace() const;
+		[[nodiscard]] FValueSpace GetValueSpace() const;
 
 		// Sets the space our values live in
 		// Note that care must be taken when changing the value space as all values within the collection must be migrated accordingly
-		UE_API void SetValueSpace(FValueSpace ValueSpace);
-
-		// Sets the space our values line in and default initializes this collection
-		// For local/component space, we initialize with the reference pose
-		// For additive space, we initialize with the additive identity
-		// Other spaces initialize to their identity
-		// Note that only bound values are default initialized
-		UE_API void InitWithValueSpace(FValueSpace ValueSpace);
+		void SetValueSpace(FValueSpace ValueSpace);
 
 		// Returns whether or not the space our values live in is additive
-		[[nodiscard]] UE_API bool IsAdditive() const;
+		[[nodiscard]] bool IsAdditive() const;
 
-		// Resets the collection with the specified named set
-		UE_API void Reset(const FAttributeNamedSetPtr& NamedSet);
+		// Drops every bound value we hold and rebases the bundle onto the specified named set
+		void ResetBoundMaps(const FNamedSetSchema& NamedSet);
 
-		// Clears the collection of any content
-		UE_API void Empty();
+		// Same as ResetBoundMaps, but also resets unbound (Ex: curves).
+		void Reset(const FNamedSetSchema& NamedSet);
+
+		// Drops every value we hold, retaining our named set
+		void Empty();
 
 		// Returns the allocator function this collection was initialized with
-		[[nodiscard]] UE_API FReallocFun GetAllocator() const;
+		[[nodiscard]] FReallocFun GetAllocator() const;
 
 		// Returns a collection of bound value maps
-		[[nodiscard]] UE_API FBoundMapCollection& GetBoundValueMaps();
-		[[nodiscard]] UE_API const FBoundMapCollection& GetBoundValueMaps() const;
+		[[nodiscard]] FBoundMapCollection& GetBoundValueMaps();
+		[[nodiscard]] const FBoundMapCollection& GetBoundValueMaps() const;
 
 		// Returns a collection of unbound value maps
-		[[nodiscard]] UE_API FUnboundMapCollection& GetUnboundValueMaps();
-		[[nodiscard]] UE_API const FUnboundMapCollection& GetUnboundValueMaps() const;
+		[[nodiscard]] FUnboundMapCollection& GetUnboundValueMaps();
+		[[nodiscard]] const FUnboundMapCollection& GetUnboundValueMaps() const;
+
+		constexpr static bool bHasIntrusiveUnsetOptionalState = true;
+		using IntrusiveUnsetOptionalStateType = FValueBundle;
+
+		// A bundle is never legally without a named set, so we borrow that as the unset state
+		UE_API explicit FValueBundle(FIntrusiveUnsetOptionalState Tag);
+		[[nodiscard]] bool operator==(FIntrusiveUnsetOptionalState) const { return NamedSet == nullptr; }
 
 	private:
-		// The named set we are based on, every set mapping uses a typed set within it
-		FAttributeNamedSetPtr NamedSet;
+		// The named set we are based on, every set mapping uses a typed set within it.
+		// Never null, a bundle is always constructed against a named set.
+		// The one exception is TOptional's unset state, which no caller can observe as a live bundle.
+		// A non-owning interior pointer into the schema that baked it, so the caller is
+		// responsible for keeping that schema alive for as long as the bundle lives.
+		const FNamedSetSchema* NamedSet = nullptr;
 
 		// A collection of bound value maps
 		FBoundMapCollection BoundMaps;
@@ -101,26 +117,50 @@ namespace UE::UAF
 	class FValueBundleHeap : public FValueBundle
 	{
 	public:
-		// Constructs an empty bundle
-		FValueBundleHeap();
+		FValueBundleHeap() = delete;
 
 		// Constructs an empty bundle based on the specified named set
-		explicit FValueBundleHeap(const FAttributeNamedSetPtr& NamedSet);
+		explicit FValueBundleHeap(const FNamedSetSchema& NamedSet);
 
 		using FValueBundle::operator=;
+
+		constexpr static bool bHasIntrusiveUnsetOptionalState = true;
+		using IntrusiveUnsetOptionalStateType = FValueBundleHeap;
+
+		explicit FValueBundleHeap(FIntrusiveUnsetOptionalState Tag)
+			: FValueBundle(Tag)
+		{
+		}
+
+		[[nodiscard]] bool operator==(FIntrusiveUnsetOptionalState Tag) const
+		{
+			return FValueBundle::operator==(Tag);
+		}
 	};
 
 	// A Mem-Stack allocated value bundle
 	class FValueBundleStack : public FValueBundle
 	{
 	public:
-		// Constructs an empty bundle
-		FValueBundleStack();
+		FValueBundleStack() = delete;
 
 		// Constructs an empty bundle based on the specified named set
-		explicit FValueBundleStack(const FAttributeNamedSetPtr& NamedSet);
+		explicit FValueBundleStack(const FNamedSetSchema& NamedSet);
 
 		using FValueBundle::operator=;
+
+		constexpr static bool bHasIntrusiveUnsetOptionalState = true;
+		using IntrusiveUnsetOptionalStateType = FValueBundleStack;
+
+		explicit FValueBundleStack(FIntrusiveUnsetOptionalState Tag)
+			: FValueBundle(Tag)
+		{
+		}
+
+		[[nodiscard]] bool operator==(FIntrusiveUnsetOptionalState Tag) const
+		{
+			return FValueBundle::operator==(Tag);
+		}
 	};
 
 	using FValueBundlePtr = TSharedPtr<FValueBundle, ESPMode::ThreadSafe>;
@@ -140,6 +180,8 @@ struct FUAFValueBundle
 {
 	GENERATED_BODY()
 
+	FUAFValueBundle() = default;
+
 	// Set as a reference pose (the assumed value of an empty value bundle)
 	void SetAsRefPose()
 	{
@@ -151,6 +193,10 @@ struct FUAFValueBundle
 	{
 		return !Impl.IsValid();
 	}
+
+	// Set as a virtual bundle that reads another system's output pose (used to chain modifier-stack layers).
+	// Cross-module-safe wrapper around SetAs<FVirtualValueBundle_SystemOutput>, whose type is module-private.
+	UE_API void SetAsSystemOutput(const FUAFWeakSystemReference& InSystemReference);
 
 	// Set as an implementation - @see UE::UAF::IVirtualValueBundle
 	template<typename ImplType, typename... ArgsType>
@@ -173,35 +219,117 @@ struct FUAFValueBundle
 		return *Impl.Get();
 	}
 
+	constexpr static bool bHasIntrusiveUnsetOptionalState = true;
+	using IntrusiveUnsetOptionalStateType = FUAFValueBundle;
+
+	explicit FUAFValueBundle(FIntrusiveUnsetOptionalState Tag)
+		: Impl(Tag)
+	{
+	}
+
+	[[nodiscard]] bool operator==(FIntrusiveUnsetOptionalState Tag) const
+	{
+		return Impl == Tag;
+	}
+
 private:
 	// Implementation
 	TSharedPtr<UE::UAF::IVirtualValueBundle> Impl;
 };
 
 //////////////////////////////////////////////////////////////////////////
-// Implementation
+// Inline implementation
 
 namespace UE::UAF
 {
-	inline FValueBundleHeap::FValueBundleHeap()
-		: FValueBundle(nullptr, &FAllocatorTypeTrait<FDefaultAllocator>::Realloc)
+	// Both map collections free their own memory, we have nothing to do here
+	inline FValueBundle::~FValueBundle() = default;
+
+	inline bool FValueBundle::IsEmpty() const
 	{
+		return BoundMaps.IsEmpty() && UnboundMaps.IsEmpty();
 	}
 
-	inline FValueBundleHeap::FValueBundleHeap(const FAttributeNamedSetPtr& NamedSet)
+	inline const FNamedSetSchema& FValueBundle::GetNamedSet() const
+	{
+		return *NamedSet;
+	}
+
+	inline FValueSpace FValueBundle::GetValueSpace() const
+	{
+		return ValueSpace;
+	}
+
+	inline void FValueBundle::SetValueSpace(FValueSpace InValueSpace)
+	{
+		ValueSpace = InValueSpace;
+	}
+
+	inline bool FValueBundle::IsAdditive() const
+	{
+		return ValueSpace.IsAdditive();
+	}
+
+	inline void FValueBundle::ResetBoundMaps(const FNamedSetSchema& InNamedSet)
+	{
+		BoundMaps.Reset(InNamedSet);
+		NamedSet = &InNamedSet;
+		ValueSpace = FValueSpace();
+	}
+
+	inline void FValueBundle::Reset(const FNamedSetSchema& InNamedSet)
+	{
+		ResetBoundMaps(InNamedSet);
+		UnboundMaps.Reset();
+	}
+
+	inline void FValueBundle::Empty()
+	{
+		BoundMaps.Empty();
+		UnboundMaps.Empty();
+
+		ValueSpace = FValueSpace();
+	}
+
+	inline FReallocFun FValueBundle::GetAllocator() const
+	{
+		return ReallocFun;
+	}
+
+	inline FBoundMapCollection& FValueBundle::GetBoundValueMaps()
+	{
+		return BoundMaps;
+	}
+
+	inline const FBoundMapCollection& FValueBundle::GetBoundValueMaps() const
+	{
+		return BoundMaps;
+	}
+
+	inline FUnboundMapCollection& FValueBundle::GetUnboundValueMaps()
+	{
+		return UnboundMaps;
+	}
+
+	inline const FUnboundMapCollection& FValueBundle::GetUnboundValueMaps() const
+	{
+		return UnboundMaps;
+	}
+
+	inline FValueBundleHeap::FValueBundleHeap(const FNamedSetSchema& NamedSet)
 		: FValueBundle(NamedSet, &FAllocatorTypeTrait<FDefaultAllocator>::Realloc)
 	{
 	}
 
-	inline FValueBundleStack::FValueBundleStack()
-		: FValueBundle(nullptr, &FAllocatorTypeTrait<TMemStackAllocator<>>::Realloc)
-	{
-	}
-
-	inline FValueBundleStack::FValueBundleStack(const FAttributeNamedSetPtr& NamedSet)
+	inline FValueBundleStack::FValueBundleStack(const FNamedSetSchema& NamedSet)
 		: FValueBundle(NamedSet, &FAllocatorTypeTrait<TMemStackAllocator<>>::Realloc)
 	{
 	}
+
+	static_assert(sizeof(TOptional<FValueBundle>) == sizeof(FValueBundle));
+	static_assert(sizeof(TOptional<FValueBundleHeap>) == sizeof(FValueBundleHeap));
+	static_assert(sizeof(TOptional<FValueBundleStack>) == sizeof(FValueBundleStack));
+	static_assert(sizeof(TOptional<FUAFValueBundle>) == sizeof(FUAFValueBundle));
 }
 
 #undef UE_API

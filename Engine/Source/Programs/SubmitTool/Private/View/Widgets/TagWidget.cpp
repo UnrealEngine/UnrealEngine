@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "TagWidget.h"
 
@@ -96,11 +97,9 @@ void STagWidget::Construct(const FArguments& InArgs)
 					{
 						return FLinearColor::White;
 					}
-					break;
 
 				case ETagState::Failed:
 					return FAppStyle::GetColor("ValidatorStateFail");
-					break;
 
 				case ETagState::Success:
 					if(Tag->IsEnabled())
@@ -111,7 +110,6 @@ void STagWidget::Construct(const FArguments& InArgs)
 					{
 						return FLinearColor::White;
 					}
-					break;
 
 				default:
 					return FLinearColor::White;

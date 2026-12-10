@@ -1,4 +1,5 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -46,12 +47,18 @@ public:
 	/** Gets the display name used for displaying the group in the tree view for a specified pass group */
 	virtual FText GetGroupDisplayName(int32 InGroupIndex) = 0;
 
+	/** Gets the tooltip used for displaying the group in the tree view for a specified pass group */
+	virtual FText GetGroupToolTip(int32 InGroupIndex) = 0;
+
 	struct FGroupFilterConfig { FString FilterName; FText DisplayName; FText ToolTip; };
 	/** Gets the filter config used to display filtering pills in the tree view for a specified pass group */
 	virtual FGroupFilterConfig GetGroupFilterConfig(int32 InGroupIndex) = 0;
 
 	/** Gets the default group a new pass should be added in when no group is selected, or INDEX_NONE if the pass should not be added to a group */
 	virtual int32 GetDefaultGroupForNewPass(const UClass* InPassClass) const = 0;
+
+	/** Whether distortion is supplied automatically rather than offered in the Add Pass picker. */
+	virtual bool HasImplicitDistortion() const { return true; }
 
 	/** Gets whether a pass of the specified type can be added to the specified group at the specified location */
 	virtual bool CanAddPass(const UClass* InPassClass, int32 InGroupIndex, int32 InPassIndex) const = 0;
@@ -113,6 +120,9 @@ private:
 
 		/** If this item is a group item, gets the display name to use for the item */
 		FText GetGroupDisplayName() const;
+
+		/** If this item is a group item, gets the tooltip to use for the item */
+		FText GetGroupToolTip() const;
 	};
 	using FPassTreeItemPtr = TSharedPtr<FPassTreeItem>;
 	
@@ -195,6 +205,8 @@ private:
 	
 	/** Generic command callbacks to handle copy, cut, paste, delete, and enable */
 	void CopySelectedItems();
+	/** Returns whether the selected passes were exported and verified on the clipboard. */
+	bool CopySelectedItemsToClipboard();
 	bool CanCopySelectedItems();
 	void CutSelectedItems();
 	bool CanCutSelectedItems();
@@ -240,4 +252,7 @@ private:
 	friend class SCompositePassTreeItemRow;
 	friend class SCompositePassTreeToolbar;
 	friend class FCompositePassTreeFilter;
+#if WITH_DEV_AUTOMATION_TESTS
+	friend class FCompositeDepthPassListTest;
+#endif
 };

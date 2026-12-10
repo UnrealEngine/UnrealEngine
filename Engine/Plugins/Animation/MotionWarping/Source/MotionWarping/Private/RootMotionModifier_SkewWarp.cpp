@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "RootMotionModifier_SkewWarp.h"
 #include "DrawDebugHelpers.h"
@@ -8,6 +9,7 @@
 #include "MotionWarpingAdapter.h"
 #include "MotionWarpingMontageTrajectoryAdapter.h"
 #include "SceneView.h"
+#include "VisualLogger/VisualLogger.h"
 
 #if WITH_EDITOR
 #include "Animation/AnimInstance.h"
@@ -251,6 +253,23 @@ FTransform URootMotionModifier_SkewWarp::ProcessRootMotion(const FTransform& InR
 		FinalRootMotion.SetRotation(WarpedRotation);
 	}
 
+#if ENABLE_VISUAL_LOG
+	if (FVisualLogger::IsRecording())
+	{
+		const AActor* Owner = GetOwnerComponent() ? GetOwnerComponent()->GetOwner() : nullptr;
+		if (Owner)
+		{
+			const FVector OrigDelta = RootMotionDelta.GetLocation();
+			const FVector WarpedDelta = FinalRootMotion.GetLocation();
+			const float OrigSize = OrigDelta.Size();
+			const float WarpedSize = WarpedDelta.Size();
+			const float WarpRatio = OrigSize > UE_KINDA_SMALL_NUMBER ? WarpedSize / OrigSize : 0.f;
+			UE_VLOG(Owner, LogMotionWarping, Verbose, TEXT("WarpDelta: %s Orig:%.2f Warped:%.2f Ratio:%.2f Pos:%.3f/[%.3f-%.3f]"),
+				*WarpTargetName.ToString(), OrigSize, WarpedSize, WarpRatio, CurrentPosition, StartTime, EndTime);
+		}
+	}
+#endif
+
 	// Debug
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
 	const int32 DebugLevel = FMotionWarpingCVars::CVarMotionWarpingDebug.GetValueOnAnyThread();
@@ -275,7 +294,7 @@ FTransform URootMotionModifier_SkewWarp::ProcessRootMotion(const FTransform& InR
 
 URootMotionModifier_SkewWarp* URootMotionModifier_SkewWarp::AddRootMotionModifierSkewWarp(UMotionWarpingComponent* InMotionWarpingComp, const UAnimSequenceBase* InAnimation, float InStartTime, float InEndTime,
 	FName InWarpTargetName, EWarpPointAnimProvider InWarpPointAnimProvider, FTransform InWarpPointAnimTransform, FName InWarpPointAnimBoneName,
-	bool bInWarpTranslation, bool bInIgnoreZAxis, bool bInWarpRotation, EMotionWarpRotationType InRotationType, EMotionWarpRotationMethod InRotationMethod, float InWarpRotationTimeMultiplier, float InWarpMaxRotationRate)
+	bool bInWarpTranslation, bool bInIgnoreZAxis, bool bInWarpRotation, EMotionWarpRotationType InRotationType, EMotionWarpRotationMethod InRotationMethod, float InWarpRotationTimeMultiplier, float InWarpMaxRotationRate, int32 InTrackIndex)
 {
 	if (ensureAlways(InMotionWarpingComp))
 	{
@@ -294,6 +313,7 @@ URootMotionModifier_SkewWarp* URootMotionModifier_SkewWarp::AddRootMotionModifie
 		NewModifier->RotationMethod = InRotationMethod;
 		NewModifier->WarpRotationTimeMultiplier = InWarpRotationTimeMultiplier;
 		NewModifier->WarpMaxRotationRate = InWarpMaxRotationRate;
+		NewModifier->ModifierTrackIndex = InTrackIndex;
 
 		InMotionWarpingComp->AddModifier(NewModifier);
 
@@ -324,19 +344,27 @@ FTransform URootMotionModifier_SkewWarp::GetDebugWarpPointTransform(USkeletalMes
 	{
 		if (const UAnimInstance* AnimInstance = MeshComp->GetAnimInstance())
 		{
-			const FBoneContainer& FullBoneContainer = AnimInstance->GetRequiredBones();
-			const int32 BoneIndex = FullBoneContainer.GetPoseBoneIndexForBoneName(WarpPointAnimBoneName);
-			if (BoneIndex != INDEX_NONE)
+			int32 BoneIndex = INDEX_NONE;
+			FTransform WarpPointLocalOffset;
+			if (!UMotionWarpingUtilities::ResolveBoneOrSocket(MeshComp, WarpPointAnimBoneName, BoneIndex, WarpPointLocalOffset))
 			{
-				TArray<FBoneIndexType> RequiredBoneIndexArray = { 0, (FBoneIndexType)BoneIndex };
-				FullBoneContainer.GetReferenceSkeleton().EnsureParentsExistAndSort(RequiredBoneIndexArray);
+				return FTransform::Identity;
+			}
 
-				const FBoneContainer LimitedBoneContainer(RequiredBoneIndexArray, UE::Anim::FCurveFilterSettings(UE::Anim::ECurveFilterMode::DisallowAll), *FullBoneContainer.GetAsset());
+			if (BoneIndex == 0)
+			{
+				// Using the root bone as the warp point is equivalent to EWarpPointAnimProvider::None. A socket on the root keeps its offset.
+				WarpPointTransform = WarpPointLocalOffset * UE::Anim::ExtractRootMotionFromAnimationAsset(InAnimation, nullptr, 0.0, NotifyEndTime);
+			}
+			else
+			{
+				WarpPointTransform = WarpPointLocalOffset * UMotionWarpingUtilities::ExtractBoneTransformFromAnimation(InAnimation, AnimInstance->GetRequiredBones(), NotifyEndTime, BoneIndex);
+			}
 
-				FCSPose<FCompactPose> Pose;
-				UMotionWarpingUtilities::ExtractComponentSpacePose(InAnimation, LimitedBoneContainer, NotifyEndTime, false, Pose);
-
-				WarpPointTransform = Pose.GetComponentSpaceTransform(FCompactPoseBoneIndex(1));
+			// Mirror the warp point the same way the preview mirrors the root motion
+			if (MirrorTable)
+			{
+				WarpPointTransform = UE::Anim::MirrorTransform(WarpPointTransform, *MirrorTable);
 			}
 		}
 	}

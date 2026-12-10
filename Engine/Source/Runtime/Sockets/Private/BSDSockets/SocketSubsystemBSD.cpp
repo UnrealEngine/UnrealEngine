@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "BSDSockets/SocketSubsystemBSD.h"
 
@@ -14,6 +15,15 @@ TAutoConsoleVariable<int32> CVarDisableIPv6(
 	1,
 	TEXT("If true, IPv6 will not resolve and its usage will be avoided when possible"));
 
+// CVar for socket option IPV6_V6ONLY.
+TAutoConsoleVariable<int32> CVarBindV6Only(
+	TEXT("net.ipv6.BindV6Only"),
+	0,
+	TEXT(
+		"0 (default): IPv6 sockets also handle IPv4 using IPv4-mapped-IPv6 addresses. "
+		"1: IPv6 sockets handle ONLY IPv6 traffic. "
+		"-1: Use operating system default."));
+
 FSocketBSD* FSocketSubsystemBSD::InternalBSDSocketFactory(SOCKET Socket, ESocketType SocketType, const FString& SocketDescription, const FName& SocketProtocol)
 {
 	// return a new socket object
@@ -22,10 +32,6 @@ FSocketBSD* FSocketSubsystemBSD::InternalBSDSocketFactory(SOCKET Socket, ESocket
 
 FSocket* FSocketSubsystemBSD::CreateSocket(const FName& SocketType, const FString& SocketDescription, const FName& ProtocolType)
 {
-	SOCKET Socket = INVALID_SOCKET;
-	FSocket* NewSocket = nullptr;
-	int PlatformSpecificTypeFlags = 0;
-
 	FName SocketProtocolType = ProtocolType;
 
 	// For platforms that have two subsystems (ex: Steam) but don't explicitly inherit from SocketSubsystemBSD
@@ -42,20 +48,42 @@ FSocket* FSocketSubsystemBSD::CreateSocket(const FName& SocketType, const FStrin
 		}
 	}
 
+	int PlatformSpecificTypeFlags = 0;
 #if PLATFORM_HAS_BSD_SOCKET_FEATURE_CLOSE_ON_EXEC
-	PlatformSpecificTypeFlags = SOCK_CLOEXEC;
+	PlatformSpecificTypeFlags |= SOCK_CLOEXEC;
 #endif // PLATFORM_HAS_BSD_SOCKET_FEATURE_CLOSE_ON_EXEC
 
+	const int32 AddressFamily = GetProtocolFamilyValue(SocketProtocolType);
 	bool bIsUDP = SocketType.GetComparisonIndex() == NAME_DGram;
 	int32 SocketTypeFlag = (bIsUDP) ? SOCK_DGRAM : SOCK_STREAM;
 
-	Socket = socket(GetProtocolFamilyValue(SocketProtocolType), SocketTypeFlag | PlatformSpecificTypeFlags, ((bIsUDP) ? IPPROTO_UDP : IPPROTO_TCP));
-
-	NewSocket = (Socket != INVALID_SOCKET) ? InternalBSDSocketFactory(Socket, ((bIsUDP) ? SOCKTYPE_Datagram : SOCKTYPE_Streaming), SocketDescription, SocketProtocolType) : nullptr;
-
-	if (!NewSocket)
+	SOCKET Socket = socket(AddressFamily, SocketTypeFlag | PlatformSpecificTypeFlags, bIsUDP ? IPPROTO_UDP : IPPROTO_TCP);
+	if (Socket == INVALID_SOCKET)
 	{
 		UE_LOGF(LogSockets, Warning, "Failed to create socket %ls [%ls]", *SocketType.ToString(), *SocketDescription);
+		return nullptr;
+	}
+
+	FSocketBSD* NewSocket = InternalBSDSocketFactory(Socket, ((bIsUDP) ? SOCKTYPE_Datagram : SOCKTYPE_Streaming), SocketDescription, SocketProtocolType);
+	if (!NewSocket)
+	{
+#ifdef WINSOCK_VERSION
+		closesocket(Socket);
+#else
+		close(Socket);
+#endif
+		return nullptr;
+	}
+
+	if (AddressFamily == AF_INET6)
+	{
+		const int32 BindV6Only = CVarBindV6Only.GetValueOnAnyThread();
+		if (BindV6Only != -1)
+		{
+			NewSocket->SetIPv6Only(BindV6Only == 1);
+		}
+
+		UE_LOGF(LogSockets, Verbose, "Socket %d is %s", static_cast<int>(Socket), NewSocket->GetIPv6Only() ? "IPv6-only" : "dual-stack");
 	}
 
 	return NewSocket;
@@ -288,11 +316,6 @@ TSharedRef<FInternetAddr> FSocketSubsystemBSD::CreateInternetAddr()
 TSharedRef<FInternetAddr> FSocketSubsystemBSD::CreateInternetAddr(const FName ProtocolType)
 {
 	return MakeShareable(new FInternetAddrBSD(this, ProtocolType));
-}
-
-bool FSocketSubsystemBSD::IsSocketWaitSupported() const
-{
-	return true;
 }
 
 ESocketErrors FSocketSubsystemBSD::GetLastErrorCode()

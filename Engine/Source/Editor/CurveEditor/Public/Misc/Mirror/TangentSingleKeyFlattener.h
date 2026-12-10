@@ -1,4 +1,5 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -40,15 +41,21 @@ public:
 
 	FTangentSingleKeyFlattener() = default;
 
-	/** Inits the tangent data from the curve editor's selection. */
-	UE_API bool ResetFromSelection(const FCurveEditor& InCurveEditor);
+	/**
+	 * Inits the tangent data from the curve editor's selection.
+	 * @param InPreferredAnchorSide When set, each key anchors its flattening to this neighbor (when that neighbor
+	 *	exists) instead of the default left-preferred anchor. Tweens that always flatten toward one fixed neighbor pass
+	 *	that side here so ComputeMirroringParallel can use the same well-behaved same-side path for either neighbor.
+	 */
+	UE_API bool ResetFromSelection(const FCurveEditor& InCurveEditor, TOptional<ESide> InPreferredAnchorSide = {});
 
-	/** 
+	/**
 	 * Searches the range for exactly 1 key that has user specified tangents and adds the key as blend info.
 	 * If there are more than 1 such keys, nothing happens.
-	 * @return Whether any data was added. 
+	 * @param InPreferredAnchorSide See ResetFromSelection.
+	 * @return Whether any data was added.
 	 */
-	UE_API bool AddTangents(const FCurveEditor& InCurveEditor, const FCurveModelID& InCurveId, TConstArrayView<FKeyHandle> InKeys);
+	UE_API bool AddTangents(const FCurveEditor& InCurveEditor, const FCurveModelID& InCurveId, TConstArrayView<FKeyHandle> InKeys, TOptional<ESide> InPreferredAnchorSide = {});
 	
 	/**
 	 * Recomputes the keys's tangents based on where on their vertical distance to the specified neighboring keys.

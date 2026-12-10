@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -30,6 +31,7 @@ class UNearestNeighborTrainingModel
 public:
 	UE_API virtual ~UNearestNeighborTrainingModel();
 	UE_API virtual void Init(UE::MLDeformer::FMLDeformerEditorModel* InEditorModel) override;
+	UE_API virtual void Release() override;
 
 	UFUNCTION(BlueprintImplementableEvent, Category = "Python")
 	UE_API int32 Train() const;
@@ -42,6 +44,10 @@ public:
 
 	UFUNCTION(BlueprintImplementableEvent, Category = "Python")
 	UE_API bool GetNeighborStats(const UNearestNeighborStatsData* StatsData);
+
+	/** Full processing evidence populated by Python operations, separate from console output. */
+	UPROPERTY(Transient, BlueprintReadWrite, Category = "Python")
+	FString ProcessingResultJson;
 
 protected:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Python")

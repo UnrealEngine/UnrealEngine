@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Dataflow/GeometryCollectionMeshNodes.h"
 #include "Dataflow/DataflowCore.h"
@@ -37,6 +38,7 @@
 #include "Dataflow/DataflowAnyTypeRegistry.h"
 #include "DynamicMesh/DynamicMesh3.h"
 #include "DynamicMesh/MeshTransforms.h"
+#include "Parameterization/MeshApproximatePlanarSymmetry.h"
 #include "UDynamicMesh.h"
 
 #if WITH_EDITOR
@@ -73,7 +75,8 @@ namespace UE::Dataflow
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FCollectionSelectionToMeshesDataflowNode);
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FAppendMeshesToCollectionDataflowNode);
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FGetMeshBoundingSphereDataflowNode);
-		
+		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FFindMeshSymmetryPlaneDataflowNode);
+
 		// Deeprecated
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FStaticMeshToMeshDataflowNode);
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FGetMeshBoundingBoxDataflowNode);
@@ -1669,6 +1672,89 @@ void FGetMeshBoundingSphereDataflowNode::Evaluate(UE::Dataflow::FContext& Contex
 		SetValue(Context, FSphere(), &BoundingSphere);
 		SetValue(Context, OutSphereCenter, &Center);
 		SetValue(Context, OutSphereRadius, &Radius);
+	}
+}
+
+// -----------------------------------------------------------------------------------------------------------
+
+FFindMeshSymmetryPlaneDataflowNode::FFindMeshSymmetryPlaneDataflowNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid)
+	: FDataflowNode(InParam, InGuid)
+{
+	RegisterInputConnection(&Mesh);
+	RegisterInputConnection(&NumSignificantPoints).SetCanHidePin(true).SetPinIsHidden(true);
+	RegisterInputConnection(&CurvatureRatioMin).SetCanHidePin(true).SetPinIsHidden(true);
+	RegisterInputConnection(&MirrorMatchDistanceRel).SetCanHidePin(true).SetPinIsHidden(true);
+	RegisterInputConnection(&bRefinePlane).SetCanHidePin(true).SetPinIsHidden(true);
+	RegisterInputConnection(&MinConfidence).SetCanHidePin(true).SetPinIsHidden(true);
+
+	RegisterOutputConnection(&SymmetryPlane);
+	RegisterOutputConnection(&bFoundSymmetry);
+	RegisterOutputConnection(&Confidence);
+}
+
+void FFindMeshSymmetryPlaneDataflowNode::Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const
+{
+	if (Out->IsA(&SymmetryPlane) || Out->IsA(&bFoundSymmetry) || Out->IsA(&Confidence))
+	{
+		FDataflowPlane OutPlane;
+		bool bOutFound = false;
+		float OutConfidence = 0.f;
+
+		if (const TObjectPtr<const UDataflowMesh> InMesh = GetValue(Context, &Mesh))
+		{
+			const UE::Geometry::FDynamicMesh3& DynMesh = InMesh->GetDynamicMeshRef();
+			if (DynMesh.VertexCount() > 0)
+			{
+				UE::Geometry::FMeshApproximatePlanarSymmetry Finder;
+				Finder.NumSignificantPoints = GetValue(Context, &NumSignificantPoints);
+				Finder.CurvatureRatioMin    = GetValue(Context, &CurvatureRatioMin);
+				Finder.MirrorMatchDistanceRel = GetValue(Context, &MirrorMatchDistanceRel);
+				Finder.MinConfidence        = GetValue(Context, &MinConfidence);
+				TOptional<UE::Geometry::FDynamicMeshAABBTree3> RefineTree;
+				if (GetValue(Context, &bRefinePlane)) // only refinement needs the AABB tree computed, initial Find methods only match vertex pairs
+				{
+					RefineTree.Emplace(&DynMesh);
+				}
+				const UE::Geometry::FDynamicMeshAABBTree3* RefineTreePtr = RefineTree.IsSet() ? &RefineTree.GetValue() : nullptr;
+
+				UE::Geometry::FMeshApproximatePlanarSymmetry::FResult Result;
+				bool bSucceeded = false;
+				switch (AxisMode)
+				{
+				case EFindMeshSymmetryPlaneAxisMode::Cardinal:
+					bSucceeded = Finder.FindCardinal(DynMesh, Result, RefineTreePtr);
+					break;
+				case EFindMeshSymmetryPlaneAxisMode::X:
+				case EFindMeshSymmetryPlaneAxisMode::Y:
+				case EFindMeshSymmetryPlaneAxisMode::Z:
+					{
+						const FVector3d AxisNormals[1] = {
+							AxisMode == EFindMeshSymmetryPlaneAxisMode::X ? FVector3d::UnitX() :
+							AxisMode == EFindMeshSymmetryPlaneAxisMode::Y ? FVector3d::UnitY() :
+							FVector3d::UnitZ()
+						};
+						bSucceeded = Finder.FindConstrained(DynMesh,
+							TArrayView<const FVector3d>(AxisNormals, 1),
+							Result, RefineTreePtr);
+					}
+					break;
+				case EFindMeshSymmetryPlaneAxisMode::Free:
+				default:
+					bSucceeded = Finder.Find(DynMesh, Result, RefineTreePtr);
+					break;
+				}
+				if (bSucceeded)
+				{
+					OutPlane = FDataflowPlane(Result.Plane.Origin, Result.Plane.Z());
+					bOutFound = true;
+					OutConfidence = static_cast<float>(Result.Confidence);
+				}
+			}
+		}
+
+		SetValue(Context, OutPlane, &SymmetryPlane);
+		SetValue(Context, bOutFound, &bFoundSymmetry);
+		SetValue(Context, OutConfidence, &Confidence);
 	}
 }
 

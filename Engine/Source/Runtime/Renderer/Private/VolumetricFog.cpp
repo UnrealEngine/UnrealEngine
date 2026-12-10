@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 VolumetricFog.cpp
@@ -6,6 +7,7 @@ VolumetricFog.cpp
 
 #include "VolumetricFog.h"
 #include "CoreMinimal.h"
+#include "GlobalShaderRequestRecord.h"
 #include "BasePassRendering.h"
 #include "CanvasTypes.h"
 #include "Components/LightComponent.h"
@@ -196,11 +198,13 @@ FAutoConsoleVariableRef CVarVolumetricFogConservativeDepth(
 	ECVF_Scalability | ECVF_RenderThreadSafe
 );
 
+extern bool GRayTracingOcclusionSupported;
 int GVolumetricFogInjectRaytracedLights = 0;
 FAutoConsoleVariableRef CVarVolumetricInjectRaytracedLights(
 	TEXT("r.VolumetricFog.InjectRaytracedLights"),
 	GVolumetricFogInjectRaytracedLights,
-	TEXT("Whether lights with ray traced shadows are injected into volumetric fog"),
+	TEXT("Whether lights with ray traced shadows are injected into volumetric fog\n")
+	TEXT("Deprecated: Requires setting r.RayTracing.Shadows.Supported=1.\n"),
 	ECVF_Scalability | ECVF_RenderThreadSafe
 );
 
@@ -438,12 +442,34 @@ static bool SetupInjectShadowedLocalLightCommonParameters(
 
 static bool PlatformSupportsShadowedLocalLights(FStaticShaderPlatform Platform)
 {
+	// The separate injection draws through FWriteToBoundingSphereVS into volume slices, which needs a geometry shader, VS layer
+	// output, or one pass per slice (VolumetricFogWritesOneSlicePerPass); without any of them those lights take the unshadowed
+	// light-grid path. True on every platform that renders volumetric fog.
+	if (!RHISupportsGeometryShaders(Platform) && !RHISupportsVertexShaderLayer(Platform) && !VolumetricFogWritesOneSlicePerPass(Platform))
+	{
+		return false;
+	}
 	if (IsMobilePlatform(Platform))
 	{
 		return (IsMobileMovableSpotlightShadowsEnabled(Platform) || FReadOnlyCVARCache::EnablePointLightShadows(Platform));
 	}
 	return true;
 }
+
+// UE59 web: the per-face 2D shadows of a point or rect light that has no one-pass cube shadow (WebGPU SM5:
+// FProjectedShadowInfo::CubeFaceShadowIndex), indexed by face, for the cube-face permutation of FInjectShadowedLocalLightPS
+BEGIN_SHADER_PARAMETER_STRUCT(FVolumetricFogCubeFaceShadowParameters, )
+	SHADER_PARAMETER_ARRAY(FMatrix44f, CubeFaceTranslatedWorldToShadowMatrix, [6])
+	SHADER_PARAMETER_ARRAY(FVector4f, CubeFaceShadowmapMinMax, [6])
+	SHADER_PARAMETER_ARRAY(FVector4f, CubeFaceDepthBias, [6])
+	SHADER_PARAMETER_RDG_TEXTURE(Texture2D, CubeFaceShadowDepthTexture0)
+	SHADER_PARAMETER_RDG_TEXTURE(Texture2D, CubeFaceShadowDepthTexture1)
+	SHADER_PARAMETER_RDG_TEXTURE(Texture2D, CubeFaceShadowDepthTexture2)
+	SHADER_PARAMETER_RDG_TEXTURE(Texture2D, CubeFaceShadowDepthTexture3)
+	SHADER_PARAMETER_RDG_TEXTURE(Texture2D, CubeFaceShadowDepthTexture4)
+	SHADER_PARAMETER_RDG_TEXTURE(Texture2D, CubeFaceShadowDepthTexture5)
+	SHADER_PARAMETER_SAMPLER(SamplerState, CubeFaceShadowDepthTextureSampler)
+END_SHADER_PARAMETER_STRUCT()
 
 /** Shader that adds direct lighting contribution from the given light to the current volume lighting cascade. */
 class FInjectShadowedLocalLightPS : public FGlobalShader
@@ -454,6 +480,7 @@ class FInjectShadowedLocalLightPS : public FGlobalShader
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER_STRUCT_INCLUDE(FInjectShadowedLocalLightCommonParameters, Common)
 		SHADER_PARAMETER_STRUCT_INCLUDE(FVolumeShadowingShaderParameters, VolumeShadowingShaderParameters)
+		SHADER_PARAMETER_STRUCT_INCLUDE(FVolumetricFogCubeFaceShadowParameters, CubeFaceShadowParameters)
 		SHADER_PARAMETER_STRUCT_INCLUDE(FVirtualShadowMapSamplingParameters, VirtualShadowMapSamplingParameters)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, ConservativeDepthTexture)
 		SHADER_PARAMETER(uint32, UseConservativeDepthTexture)
@@ -468,6 +495,7 @@ class FInjectShadowedLocalLightPS : public FGlobalShader
 	class FVirtualShadowMap			: SHADER_PERMUTATION_BOOL("VIRTUAL_SHADOW_MAP");
 	class FRectLightTexture			: SHADER_PERMUTATION_BOOL("USE_RECT_LIGHT_TEXTURE");
 	class FLightSoftFading			: SHADER_PERMUTATION_BOOL("USE_LIGHT_SOFT_FADING");
+	class FCubeFaceShadows			: SHADER_PERMUTATION_BOOL("VOLUMETRIC_FOG_CUBE_FACE_SHADOWS");
 
 	using FPermutationDomain = TShaderPermutationDomain<
 		FDynamicallyShadowed,
@@ -476,7 +504,8 @@ class FInjectShadowedLocalLightPS : public FGlobalShader
 		FEnableShadows,
 		FVirtualShadowMap,
 		FRectLightTexture,
-		FLightSoftFading>;
+		FLightSoftFading,
+		FCubeFaceShadows>;
 
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
 	{
@@ -488,6 +517,13 @@ class FInjectShadowedLocalLightPS : public FGlobalShader
 	{
 		FPermutationDomain PermutationVector(Parameters.PermutationId);
 		if (PermutationVector.Get<FVirtualShadowMap>() && !DoesPlatformSupportVirtualShadowMaps(Parameters.Platform))
+		{
+			return false;
+		}
+		// UE59 web: per-face shadows exist only on WebGPU SM5; they replace the cube shadow (DYNAMICALLY_SHADOWED)
+		if (PermutationVector.Get<FCubeFaceShadows>()
+			&& (!IsWebGPUSM5ShaderPlatform(Parameters.Platform) || !PermutationVector.Get<FEnableShadows>()
+				|| PermutationVector.Get<FDynamicallyShadowed>() || PermutationVector.Get<FVirtualShadowMap>()))
 		{
 			return false;
 		}
@@ -508,6 +544,17 @@ class FInjectShadowedLocalLightPS : public FGlobalShader
 };
 
 IMPLEMENT_GLOBAL_SHADER(FInjectShadowedLocalLightPS, "/Engine/Private/VolumetricFog.usf", "InjectShadowedLocalLightPS", SF_Pixel);
+
+static bool ShouldInjectRayTracedLights(EShaderPlatform ShaderPlatform)
+{
+	// All ray traced fog injection paths are RayGen-only.
+	return GRayTracingOcclusionSupported && GVolumetricFogInjectRaytracedLights && CanUseRayTracingShaders(ShaderPlatform);
+}
+
+static bool LightHasRayTracedShadows(const FLightSceneInfo* LightSceneInfo, const FSceneViewFamily& ViewFamily)
+{
+	return ShouldInjectRayTracedLights(ViewFamily.GetShaderPlatform()) && GetLightOcclusionType(*LightSceneInfo->Proxy, ViewFamily) == ELightOcclusionType::Raytraced;
+}
 
 #if RHI_RAYTRACING
 
@@ -539,7 +586,7 @@ class FInjectShadowedLocalLightRGS : public FGlobalShader
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
-		return ShouldCompileRayTracingShadersForProject(Parameters.Platform);
+		return GRayTracingOcclusionSupported && ShouldCompileRayTracingShadersForProject(Parameters.Platform);
 	}
 
 	static ERayTracingPayloadType GetRayTracingPayloadType(const int32 PermutationId)
@@ -584,7 +631,7 @@ class FRayTraceDirectionalLightVolumeShadowMapRGS : public FGlobalShader
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
-		return ShouldCompileRayTracingShadersForProject(Parameters.Platform);
+		return GRayTracingOcclusionSupported && ShouldCompileRayTracingShadersForProject(Parameters.Platform);
 	}
 
 	static ERayTracingPayloadType GetRayTracingPayloadType(const int32 PermutationId)
@@ -606,8 +653,6 @@ class FRayTraceDirectionalLightVolumeShadowMapRGS : public FGlobalShader
 
 IMPLEMENT_GLOBAL_SHADER(FRayTraceDirectionalLightVolumeShadowMapRGS, "/Engine/Private/VolumetricFog.usf", "InjectShadowedDirectionalLightRGS", SF_RayGen);
 
-bool LightHasRayTracedShadows(const FLightSceneInfo* LightSceneInfo, const FSceneViewFamily& ViewFamily);
-
 static void RenderRaytracedDirectionalShadowVolume(
 	FRDGBuilder& GraphBuilder,
 	FViewInfo& View,
@@ -615,11 +660,9 @@ static void RenderRaytracedDirectionalShadowVolume(
 	const FVolumetricFogIntegrationParameterData& IntegrationData,
 	FRDGTextureRef& OutRaytracedShadowsVolume)
 {	
-	const bool bUseRaytracedShadows = IsRayTracingEnabled(Scene.GetShaderPlatform())
+	const bool bUseRaytracedShadows = IsRayTracingEnabled(View.GetShaderPlatform())
 		&& View.IsRayTracingAllowedForView()
-		&& GRHISupportsRayTracing
-		&& GRHISupportsRayTracingShaders
-		&& GVolumetricFogInjectRaytracedLights;
+		&& ShouldInjectRayTracedLights(View.GetShaderPlatform());
 
 	if (!bUseRaytracedShadows)
 	{
@@ -662,7 +705,7 @@ static void RenderRaytracedDirectionalShadowVolume(
 		PassParameters->View = View.ViewUniformBuffer;
 		PassParameters->Scene = GetSceneUniformBufferRef(GraphBuilder, View);
 		PassParameters->SceneTextures = GetSceneTextureShaderParameters(View);
-		PassParameters->NaniteRayTracing = Nanite::GRayTracingManager.GetUniformBuffer();
+		PassParameters->NaniteRayTracing = Nanite::GetRayTracingUniformBuffer(GraphBuilder);
 		PassParameters->ForwardLightStruct = View.ForwardLightingResources.ForwardLightUniformBuffer;
 		PassParameters->ForwardDirLightShadowStruct = View.ForwardLightingResources.ForwardDirLightShadowUniformBuffer;
 		PassParameters->LightScatteringSampleJitterMultiplier = GVolumetricFogJitter ? GLightScatteringSampleJitterMultiplier : 0;
@@ -693,7 +736,7 @@ static void RenderRaytracedDirectionalShadowVolume(
 
 void FDeferredShadingSceneRenderer::PrepareRayTracingVolumetricFogShadows(const FViewInfo& View, const FScene& Scene, TArray<FRHIRayTracingShader*>& OutRayGenShaders)
 {
-	const bool bEnabled = View.bHasRayTracingShadows && View.IsRayTracingAllowedForView() && ::ShouldRenderVolumetricFog(&Scene, *View.Family) && GVolumetricFogInjectRaytracedLights;
+	const bool bEnabled = View.bHasRayTracingShadows && View.IsRayTracingAllowedForView() && ::ShouldRenderVolumetricFog(&Scene, *View.Family) && ShouldInjectRayTracedLights(View.GetShaderPlatform());
 	if (!bEnabled)
 	{
 		return;
@@ -740,13 +783,62 @@ const FProjectedShadowInfo* GetShadowForInjectionIntoVolumetricFog(const FVisibl
 	return nullptr;
 }
 
-bool LightHasRayTracedShadows(const FLightSceneInfo* LightSceneInfo, const FSceneViewFamily& ViewFamily)
+// UE59 web: fills the per-face shadow parameters of a light whose whole-scene shadow is one 2D shadow per cube face (WebGPU SM5);
+// returns false, with every face empty, for any other light and on every other platform
+static bool SetupVolumetricFogCubeFaceShadowParameters(FRDGBuilder& GraphBuilder, const FViewInfo& View, const FVisibleLightInfo& VisibleLightInfo, FVolumetricFogCubeFaceShadowParameters& OutParameters)
 {
-	return GetLightOcclusionType(*LightSceneInfo->Proxy, ViewFamily) == ELightOcclusionType::Raytraced && GVolumetricFogInjectRaytracedLights;
+	FRDGTextureRef FaceTextures[6] = {};
+	FRDGTextureRef AnyFaceTexture = nullptr;
+	for (int32 FaceIndex = 0; FaceIndex < 6; FaceIndex++)
+	{
+		OutParameters.CubeFaceTranslatedWorldToShadowMatrix[FaceIndex] = FMatrix44f::Identity;
+		// Empty (min > max): no voxel is in a face without a shadow, which leaves it unshadowed
+		OutParameters.CubeFaceShadowmapMinMax[FaceIndex] = FVector4f(1.0f, 1.0f, 0.0f, 0.0f);
+		OutParameters.CubeFaceDepthBias[FaceIndex] = FVector4f(0.0f, 0.0f, 0.0f, 0.0f);
+	}
+
+	if (IsWebGPUSM5ShaderPlatform(View.GetShaderPlatform()))
+	{
+		const FMatrix TranslatedWorldToWorld = FTranslationMatrix(-View.ViewMatrices.GetPreViewTranslation());
+		for (const FProjectedShadowInfo* ShadowInfo : VisibleLightInfo.ShadowsToProject)
+		{
+			const int32 FaceIndex = ShadowInfo->CubeFaceShadowIndex;
+			if (ShadowInfo->bAllocated
+				&& ShadowInfo->bWholeSceneShadow
+				&& !ShadowInfo->bRayTracedDistanceField
+				&& FaceIndex >= 0 && FaceIndex < 6
+				&& FaceTextures[FaceIndex] == nullptr)
+			{
+				FVector4f ShadowmapMinMax;
+				const FMatrix WorldToShadowMatrix = ShadowInfo->GetWorldToShadowMatrix(ShadowmapMinMax);
+				OutParameters.CubeFaceTranslatedWorldToShadowMatrix[FaceIndex] = FMatrix44f(TranslatedWorldToWorld * WorldToShadowMatrix);
+				OutParameters.CubeFaceShadowmapMinMax[FaceIndex] = ShadowmapMinMax;
+				OutParameters.CubeFaceDepthBias[FaceIndex] = FVector4f(ShadowInfo->GetShaderDepthBias(), 0.0f, 0.0f, 0.0f);
+				FaceTextures[FaceIndex] = GraphBuilder.RegisterExternalTexture(ShadowInfo->RenderTargets.DepthTarget);
+				AnyFaceTexture = AnyFaceTexture ? AnyFaceTexture : FaceTextures[FaceIndex];
+			}
+		}
+	}
+
+	// A face without a shadow binds another face's depth texture (never sampled), so that every binding is a shadow depth format
+	FRDGTextureRef FallbackTexture = AnyFaceTexture ? AnyFaceTexture : FRDGSystemTextures::Get(GraphBuilder).Black;
+	OutParameters.CubeFaceShadowDepthTexture0 = FaceTextures[0] ? FaceTextures[0] : FallbackTexture;
+	OutParameters.CubeFaceShadowDepthTexture1 = FaceTextures[1] ? FaceTextures[1] : FallbackTexture;
+	OutParameters.CubeFaceShadowDepthTexture2 = FaceTextures[2] ? FaceTextures[2] : FallbackTexture;
+	OutParameters.CubeFaceShadowDepthTexture3 = FaceTextures[3] ? FaceTextures[3] : FallbackTexture;
+	OutParameters.CubeFaceShadowDepthTexture4 = FaceTextures[4] ? FaceTextures[4] : FallbackTexture;
+	OutParameters.CubeFaceShadowDepthTexture5 = FaceTextures[5] ? FaceTextures[5] : FallbackTexture;
+	OutParameters.CubeFaceShadowDepthTextureSampler = TStaticSamplerState<SF_Point, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI();
+	return AnyFaceTexture != nullptr;
 }
 
 bool LightNeedsSeparateInjectionIntoVolumetricFogForOpaqueShadow(const FViewInfo& View, const FLightSceneInfo* LightSceneInfo, const FVisibleLightInfo& VisibleLightInfo, const FScene& InScene)
 {
+	// No separate injection where its shaders are not compiled; the light grid then keeps the light
+	if (!PlatformSupportsShadowedLocalLights(View.GetShaderPlatform()))
+	{
+		return false;
+	}
 #if RHI_RAYTRACING
 	bool bTestRayTracedShadows = View.bHasRayTracingShadows && View.IsRayTracingAllowedForView();
 #else
@@ -914,6 +1006,10 @@ void FSceneRenderer::RenderLocalLightsForVolumetricFog(
 	const bool bUseLightFunctionAtlas = LightFunctionAtlas::IsEnabled(View, ELightFunctionAtlasSystem::VolumetricFog);
 	TRDGUniformBufferRef<FLightFunctionAtlasGlobalParameters> LightFunctionAtlasGlobalParameters = LightFunctionAtlas::BindGlobalParameters(GraphBuilder, View);
 
+	// Without a geometry shader or VS layer output, each light is injected one depth slice per pass, each pass with that slice of
+	// the volume as its render target.
+	const bool bOneSlicePerPass = VolumetricFogWritesOneSlicePerPass(View.GetShaderPlatform());
+
 	// Now voxelise all the light we have just gathered.
 	bool bClearExecuted = false;
 	if (LightsToInject.Num() > 0)
@@ -954,6 +1050,12 @@ void FSceneRenderer::RenderLocalLightsForVolumetricFog(
 				const bool bHasTextureBeenCreated = bClearExecuted == true;
 				OutLocalShadowedLightScattering = bHasTextureBeenCreated ? OutLocalShadowedLightScattering : GraphBuilder.CreateTexture(VolumeDesc, TEXT("VolumetricFog.LocalShadowedLightScattering"));				
 
+				if (bOneSlicePerPass && !bClearExecuted)
+				{
+					// A pass clears only its own slice: clear every slice first
+					AddClearUAVPass(GraphBuilder, GraphBuilder.CreateUAV(OutLocalShadowedLightScattering), 0.0f);
+					bClearExecuted = true;
+				}
 				PassParameters->RenderTargets[0] = FRenderTargetBinding(OutLocalShadowedLightScattering, bClearExecuted ? ERenderTargetLoadAction::ELoad : ERenderTargetLoadAction::EClear);
 				bClearExecuted = true;
 
@@ -963,6 +1065,14 @@ void FSceneRenderer::RenderLocalLightsForVolumetricFog(
 				PassParameters->VirtualShadowMapId = VirtualShadowMapId;
 
 				const FProjectedShadowInfo* ProjectedShadowInfo = GetShadowForInjectionIntoVolumetricFog(VisibleLightInfo);
+				// UE59 web: per-face shadows (no cube shadow) are sampled face by face instead of as a cube; other platforms skip the setup
+				// and leave the parameters zero (their shaders never read them)
+				const bool bHasCubeFaceShadows = IsWebGPUShaderPlatform(View.GetShaderPlatform()) && SetupVolumetricFogCubeFaceShadowParameters(GraphBuilder, View, VisibleLightInfo, PassParameters->CubeFaceShadowParameters);
+				const bool bCubeFaceShadows = bIsShadowed && !bUseVSM && bHasCubeFaceShadows;
+				if (bCubeFaceShadows)
+				{
+					ProjectedShadowInfo = nullptr;
+				}
 				const bool bDynamicallyShadowed = ProjectedShadowInfo != NULL;
 				GetVolumeShadowingShaderParameters(GraphBuilder, View, LightSceneInfo, ProjectedShadowInfo, PassParameters->VolumeShadowingShaderParameters);
 
@@ -974,6 +1084,7 @@ void FSceneRenderer::RenderLocalLightsForVolumetricFog(
 				PermutationVector.Set< FInjectShadowedLocalLightPS::FVirtualShadowMap >(bUseVSM);
 				PermutationVector.Set< FInjectShadowedLocalLightPS::FRectLightTexture >(bUsesRectLightTexture);
 				PermutationVector.Set< FInjectShadowedLocalLightPS::FLightSoftFading >(GetVolumetricFogLightSoftFading() > 0.0f);
+				PermutationVector.Set< FInjectShadowedLocalLightPS::FCubeFaceShadows >(bCubeFaceShadows);
 
 				auto VertexShader = View.ShaderMap->GetShader< FWriteToBoundingSphereVS >();
 				TOptionalShaderMapRef<FWriteToSliceGS> GeometryShader(View.ShaderMap);
@@ -985,52 +1096,70 @@ void FSceneRenderer::RenderLocalLightsForVolumetricFog(
 				// Not many lights cast shadow so that is acceptable (LightRendering is doing the same things).
 				// If light shadow maps woud be in a common resources (atlas, texture array, bindless) we could have a single pass for all the lights.
 				// NOTE: light functions are already in an atlas so they are not a problem.
-				GraphBuilder.AddPass(
-					RDG_EVENT_NAME("ShadowedLights"),
-					PassParameters,
-					ERDGPassFlags::Raster,
-					[PassParameters, &View, this, VertexShader, GeometryShader, PixelShader, VolumeZBounds, LightBounds, VolumetricFogViewGridSize](FRDGAsyncTask, FRHICommandList& RHICmdList)
+				// With bOneSlicePerPass, one pass per depth slice of the light's range, each drawing that slice's instance.
+				const int32 NumSlicePasses = bOneSlicePerPass ? VolumeZBounds.Y - VolumeZBounds.X : 1;
+				for (int32 SlicePassIndex = 0; SlicePassIndex < NumSlicePasses; ++SlicePassIndex)
 				{
-						FGraphicsPipelineStateInitializer GraphicsPSOInit;
-						RHICmdList.ApplyCachedRenderTargets(GraphicsPSOInit);
+					FInjectShadowedLocalLightPS::FParameters* SlicePassParameters = PassParameters;
+					FIntPoint SliceZBounds = VolumeZBounds;
+					if (bOneSlicePerPass)
+					{
+						SliceZBounds = FIntPoint(VolumeZBounds.X + SlicePassIndex, VolumeZBounds.X + SlicePassIndex + 1);
+						if (SlicePassIndex > 0)
+						{
+							SlicePassParameters = GraphBuilder.AllocParameters<FInjectShadowedLocalLightPS::FParameters>();
+							*SlicePassParameters = *PassParameters;
+						}
+						SlicePassParameters->RenderTargets[0] = FRenderTargetBinding(OutLocalShadowedLightScattering, ERenderTargetLoadAction::ELoad, 0, SliceZBounds.X);
+					}
 
-						SetupInjectShadowedLocalLightPSO(VertexShader.GetVertexShader(), GeometryShader.GetGeometryShader(), PixelShader.GetPixelShader(), GraphicsPSOInit);
+					GraphBuilder.AddPass(
+						RDG_EVENT_NAME("ShadowedLights"),
+						SlicePassParameters,
+						ERDGPassFlags::Raster,
+						[SlicePassParameters, &View, this, VertexShader, GeometryShader, PixelShader, SliceZBounds, LightBounds, VolumetricFogViewGridSize](FRDGAsyncTask, FRHICommandList& RHICmdList)
+					{
+							FGraphicsPipelineStateInitializer GraphicsPSOInit;
+							RHICmdList.ApplyCachedRenderTargets(GraphicsPSOInit);
+
+							SetupInjectShadowedLocalLightPSO(VertexShader.GetVertexShader(), GeometryShader.GetGeometryShader(), PixelShader.GetPixelShader(), GraphicsPSOInit);
 												
-					#if PSO_PRECACHING_VALIDATE
-						if (PSOCollectorStats::IsFullPrecachingValidationEnabled())
-						{
-							static const int32 GlobalPSOCollectorIndex = FGlobalPSOCollectorManager::GetIndex(VolumetricFogGlobalPSOCollectorName);
-							PSOCollectorStats::CheckGlobalGraphicsPipelineStateInCache(GraphicsPSOInit, GlobalPSOCollectorIndex);
-						}
-					#endif // PSO_PRECACHING_VALIDATE
+						#if PSO_PRECACHING_VALIDATE
+							if (PSOCollectorStats::IsFullPrecachingValidationEnabled())
+							{
+								static const int32 GlobalPSOCollectorIndex = FGlobalPSOCollectorManager::GetIndex(VolumetricFogGlobalPSOCollectorName);
+								PSOCollectorStats::CheckGlobalGraphicsPipelineStateInCache(GraphicsPSOInit, GlobalPSOCollectorIndex);
+							}
+						#endif // PSO_PRECACHING_VALIDATE
 
-						SetGraphicsPipelineState(RHICmdList, GraphicsPSOInit, 0);
+							SetGraphicsPipelineState(RHICmdList, GraphicsPSOInit, 0);
 
-						SetShaderParameters(RHICmdList, PixelShader, PixelShader.GetPixelShader(), *PassParameters);
+							SetShaderParameters(RHICmdList, PixelShader, PixelShader.GetPixelShader(), *SlicePassParameters);
 
-						FWriteToBoundingSphereVS::FParameters VSPassParameters;
-						VSPassParameters.MinZ = VolumeZBounds.X;
-						VSPassParameters.ViewSpaceBoundingSphere = FVector4f(FVector4f(View.ViewMatrices.GetWorldToView().TransformPosition(LightBounds.Center)), LightBounds.W); // LWC_TODO: precision loss
-						VSPassParameters.ViewToVolumeClip = FMatrix44f(View.ViewMatrices.ComputeProjectionNoAAMatrix());	// LWC_TODO: Precision loss?
+							FWriteToBoundingSphereVS::FParameters VSPassParameters;
+							VSPassParameters.MinZ = SliceZBounds.X;
+							VSPassParameters.ViewSpaceBoundingSphere = FVector4f(FVector4f(View.ViewMatrices.GetWorldToView().TransformPosition(LightBounds.Center)), LightBounds.W); // LWC_TODO: precision loss
+							VSPassParameters.ViewToVolumeClip = FMatrix44f(View.ViewMatrices.ComputeProjectionNoAAMatrix());	// LWC_TODO: Precision loss?
 
-						VSPassParameters.ClipRatio = GetVolumetricFogFroxelToScreenSVPosRatio(View);
+							VSPassParameters.ClipRatio = GetVolumetricFogFroxelToScreenSVPosRatio(View);
 
-						VSPassParameters.VolumetricFogParameters = PassParameters->Common.VolumetricFogParameters;
-						SetShaderParameters(RHICmdList, VertexShader, VertexShader.GetVertexShader(), VSPassParameters);
+							VSPassParameters.VolumetricFogParameters = SlicePassParameters->Common.VolumetricFogParameters;
+							SetShaderParameters(RHICmdList, VertexShader, VertexShader.GetVertexShader(), VSPassParameters);
 
-						if (GeometryShader.IsValid())
-						{
-							SetShaderParametersLegacyGS(RHICmdList, GeometryShader, VolumeZBounds.X);
-						}
+							if (GeometryShader.IsValid())
+							{
+								SetShaderParametersLegacyGS(RHICmdList, GeometryShader, SliceZBounds.X);
+							}
 
-						// Set the sub region of the texture according to the current dynamic resolution scale.
-						RHICmdList.SetViewport(0.0f, 0.0f, 0.0f, VolumetricFogViewGridSize.X, VolumetricFogViewGridSize.Y, 1.0f);
+							// Set the sub region of the texture according to the current dynamic resolution scale.
+							RHICmdList.SetViewport(0.0f, 0.0f, 0.0f, VolumetricFogViewGridSize.X, VolumetricFogViewGridSize.Y, 1.0f);
 
-						RHICmdList.SetStreamSource(0, GCircleRasterizeVertexBuffer.VertexBufferRHI, 0);
-						const int32 NumInstances = VolumeZBounds.Y - VolumeZBounds.X;
-						const int32 NumTriangles = FCircleRasterizeVertexBuffer::NumVertices - 2;
-						RHICmdList.DrawIndexedPrimitive(GCircleRasterizeIndexBuffer.IndexBufferRHI, 0, 0, FCircleRasterizeVertexBuffer::NumVertices, 0, NumTriangles, NumInstances);
-				});
+							RHICmdList.SetStreamSource(0, GCircleRasterizeVertexBuffer.VertexBufferRHI, 0);
+							const int32 NumInstances = SliceZBounds.Y - SliceZBounds.X;
+							const int32 NumTriangles = FCircleRasterizeVertexBuffer::NumVertices - 2;
+							RHICmdList.DrawIndexedPrimitive(GCircleRasterizeIndexBuffer.IndexBufferRHI, 0, 0, FCircleRasterizeVertexBuffer::NumVertices, 0, NumTriangles, NumInstances);
+					});
+				}
 			}
 		}
 	}
@@ -1060,7 +1189,7 @@ void FSceneRenderer::RenderLocalLightsForVolumetricFog(
 				PassParameters->TLAS = View.GetRayTracingSceneLayerViewChecked(ERayTracingSceneLayer::Base);
 				PassParameters->FirstSlice = VolumeZBounds.X;
 				PassParameters->Scene = GetSceneUniformBufferRef(GraphBuilder);
-				PassParameters->NaniteRayTracing = Nanite::GRayTracingManager.GetUniformBuffer();
+				PassParameters->NaniteRayTracing = Nanite::GetRayTracingUniformBuffer(GraphBuilder);
 
 				bool bValid = SetupInjectShadowedLocalLightCommonParameters(
 					GraphBuilder,
@@ -1083,7 +1212,7 @@ void FSceneRenderer::RenderLocalLightsForVolumetricFog(
 				PermutationVector.Set< FInjectShadowedLocalLightRGS::FRectLightTexture >(bUsesRectLightTexture);
 				PermutationVector.Set< FInjectShadowedLocalLightRGS::FLightSoftFading >(GetVolumetricFogLightSoftFading() > 0.0f);
 
-				TShaderMapRef<FInjectShadowedLocalLightRGS> RayGenerationShader(GetGlobalShaderMap(FeatureLevel), PermutationVector);
+				TShaderMapRef<FInjectShadowedLocalLightRGS> RayGenerationShader(GetGlobalShaderMap(Scene->GetShaderPlatform()), PermutationVector);
 
 				ClearUnusedGraphResources(RayGenerationShader, PassParameters);
 
@@ -1358,7 +1487,10 @@ bool ShouldRenderVolumetricFog(const FScene* Scene, const FSceneViewFamily& View
 		&& ViewFamily.EngineShowFlags.VolumetricFog
 		&& Scene->ExponentialFogs.Num() > 0
 		&& Scene->ExponentialFogs[0].bEnableVolumetricFog
-		&& Scene->ExponentialFogs[0].VolumetricFogDistance > 0;
+		&& Scene->ExponentialFogs[0].VolumetricFogDistance > 0
+		// The mobile tier of the reduced web shader set has no volumetric fog (r.Shaders.WebReducedGlobalShaders); answering here keeps
+		// the view's volumetric fog distance at 0 too, so height fog covers the whole view
+		&& !IsWebMobileReducedGlobalShaderPlatform(Scene->GetShaderPlatform());
 }
 
 FVector GetVolumetricFogGridZParams(float VolumetricFogStartDistance, float NearPlane, float FarPlane, int32 GridSizeZ)
@@ -1552,7 +1684,8 @@ void FSceneRenderer::ComputeVolumetricFog(FRDGBuilder& GraphBuilder,
 				bool bIsShadowed = LightNeedsSeparateInjectionIntoVolumetricFogForOpaqueShadow(View, LightSceneInfo, VisibleLightInfos[LightSceneInfo->Id], *Scene);
 				bool bUsesRectLightTexture = GVolumetricFogRectLightTexture && LightSceneProxy->HasSourceTexture();
 
-				if (bIsShadowed || bUsesRectLightTexture)
+				// Only where the shadowed injection shaders exist (see PlatformSupportsShadowedLocalLights)
+				if ((bIsShadowed || bUsesRectLightTexture) && PlatformSupportsShadowedLocalLights(View.GetShaderPlatform()))
 				{
 					const FSphere LightBounds = LightSceneProxy->GetBoundingSphere();
 
@@ -2106,6 +2239,7 @@ void VolumetricFogGlobalPSOCollector(const FSceneTexturesConfig& SceneTexturesCo
 
 	FShaderType* ShaderType = FShaderType::GetShaderTypeByName(FInjectShadowedLocalLightPS::GetStaticType().GetName());
 	FGlobalShaderType* GlobalShaderType = ShaderType->GetGlobalShaderType();
+	UE_GLOBAL_SHADER_REQUEST_SUPPRESS_SCOPE(); // global shader request record: a PSO precache enumeration, not a request
 	for (int32 PermutationId = 0; PermutationId < GlobalShaderType->GetPermutationCount(); PermutationId++)
 	{
 		if (GlobalShaderType->ShouldCompilePermutation(ShaderPlatform, PermutationId, PermutationFlags) &&

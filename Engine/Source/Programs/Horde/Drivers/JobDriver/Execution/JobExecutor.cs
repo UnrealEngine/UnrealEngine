@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 using System.Diagnostics;
 using System.Runtime.InteropServices;
@@ -8,6 +9,7 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using EpicGames.Core;
 using EpicGames.Horde;
+using EpicGames.Horde.Agents;
 using EpicGames.Horde.Agents.Leases;
 using EpicGames.Horde.Artifacts;
 using EpicGames.Horde.Jobs;
@@ -104,14 +106,30 @@ namespace JobDriver.Execution
 		public LeaseId LeaseId { get; }
 
 		/// <summary>
+		/// Identifier for the agent running this job
+		/// </summary>
+		public AgentId AgentId { get; }
+
+		/// <summary>
+		/// Log identifier for the batch's combined output
+		/// </summary>
+		public LogId BatchLogId { get; }
+
+		/// <summary>
 		/// Options for the job
 		/// </summary>
 		public RpcJobOptions JobOptions { get; }
 
 		/// <summary>
+		/// Factory used to construct the per-step <see cref="JobStepLogger"/>. Null in unit tests where no
+		/// steps are actually executed; <see cref="JobExecutor"/> substitutes a default factory in that case.
+		/// </summary>
+		public IJobStepLoggerFactory? StepLoggerFactory { get; }
+
+		/// <summary>
 		/// Constructor
 		/// </summary>
-		public JobExecutorOptions(IHordeClient hordeClient, DirectoryReference workingDir, IReadOnlyList<ProcessToTerminate>? processesToTerminate, JobId jobId, JobStepBatchId batchId, LeaseId leaseId, RpcJobOptions jobOptions)
+		public JobExecutorOptions(IHordeClient hordeClient, DirectoryReference workingDir, IReadOnlyList<ProcessToTerminate>? processesToTerminate, JobId jobId, JobStepBatchId batchId, LeaseId leaseId, AgentId agentId, LogId batchLogId, RpcJobOptions jobOptions, IJobStepLoggerFactory? stepLoggerFactory = null)
 		{
 			HordeClient = hordeClient;
 			WorkingDir = workingDir;
@@ -119,7 +137,10 @@ namespace JobDriver.Execution
 			JobId = jobId;
 			BatchId = batchId;
 			LeaseId = leaseId;
+			AgentId = agentId;
+			BatchLogId = batchLogId;
 			JobOptions = jobOptions;
+			StepLoggerFactory = stepLoggerFactory;
 		}
 	}
 
@@ -284,6 +305,9 @@ namespace JobDriver.Execution
 		protected JobId JobId { get; }
 		protected JobStepBatchId BatchId { get; }
 		protected LeaseId LeaseId { get; }
+		protected AgentId AgentId { get; }
+		protected LogId BatchLogId { get; }
+		protected IJobStepLoggerFactory StepLoggerFactory { get; }
 		protected IReadOnlyList<ProcessToTerminate>? ProcessesToTerminate { get; }
 		protected RpcBeginBatchResponse Batch { get; private set; }
 		protected List<string> AdditionalArguments { get; set; } = new List<string>();
@@ -341,6 +365,9 @@ namespace JobDriver.Execution
 			JobId = options.JobId;
 			BatchId = options.BatchId;
 			LeaseId = options.LeaseId;
+			AgentId = options.AgentId;
+			BatchLogId = options.BatchLogId;
+			StepLoggerFactory = options.StepLoggerFactory ?? new JobStepLoggerFactory();
 			ProcessesToTerminate = options.ProcessesToTerminate;
 
 			Batch = null!; // Set in InitializeAsync()
@@ -432,7 +459,7 @@ namespace JobDriver.Execution
 		{
 			using TelemetrySpan span = Tracer.StartActiveSpan($"{nameof(JobExecutor)}.{nameof(ExecuteAsync)}");
 			span.SetAttribute("horde.job.id", JobId.ToString());
-			span.SetAttribute("horde.job.batch_id", BatchId.ToString());
+			span.SetAttribute("horde.job.batch.id", BatchId.ToString());
 			span.SetAttribute("horde.job.executor", JobOptions.Executor);
 			span.SetAttribute("horde.lease.id", LeaseId.ToString());
 			JobOptions.DecorateSpan(span);
@@ -526,6 +553,16 @@ namespace JobDriver.Execution
 		/// </summary>
 		async Task ExecuteBatchAsync(RpcBeginBatchResponse batch, ILogger logger, ILogger localLogger, CancellationToken cancellationToken)
 		{
+			// Batch outer scope: all framework events emitted by the driver while running this batch carry
+			// these attributes so the OTel pipeline can correlate them back to the batch.
+			using IDisposable? batchScope = logger.BeginScope(new Dictionary<string, object?>
+			{
+				["horde.agent.id"] = AgentId.ToString(),
+				["horde.lease.log_id"] = BatchLogId.ToString(),
+				["horde.job.id"] = JobId.ToString(),
+				["horde.job.batch.id"] = BatchId.ToString(),
+			});
+
 			JobRpc.JobRpcClient rpcClient = await HordeClient.CreateGrpcClientAsync<JobRpc.JobRpcClient>(cancellationToken);
 
 			await TerminateProcessHelper.TerminateProcessesAsync(TerminateCondition.BeforeBatch, WorkingDir, ProcessesToTerminate, logger, cancellationToken);
@@ -592,13 +629,22 @@ namespace JobDriver.Execution
 					// Print the new state
 					Stopwatch stepTimer = Stopwatch.StartNew();
 
+					// Step inner scope: framework events between this point and step completion carry the
+					// step-level identifiers in addition to the batch-level identifiers from the outer scope.
+					using IDisposable? stepScope = logger.BeginScope(new Dictionary<string, object?>
+					{
+						["horde.job.batch.step.id"] = step.StepId.ToString(),
+						["horde.job.batch.step.name"] = step.Name,
+						["horde.job.batch.step.log_id"] = step.LogId.ToString(),
+					});
+
 					logger.LogInformation("Starting job {JobId}, batch {BatchId}, step {StepId} (Drive Space Left: {DriveSpaceRemaining} GB)", JobId, BatchId, step.StepId, availableFreeSpace.ToString("F1"));
 
 					// Create a trace span
 					using TelemetrySpan span = Tracer.StartActiveSpan("Execute");
-					span.SetAttribute("horde.job.step.id", step.StepId.ToString());
-					span.SetAttribute("horde.job.step.name", step.Name);
-					span.SetAttribute("horde.job.step.log_id", step.LogId.ToString());
+					span.SetAttribute("horde.job.batch.step.id", step.StepId.ToString());
+					span.SetAttribute("horde.job.batch.step.name", step.Name);
+					span.SetAttribute("horde.job.batch.step.log_id", step.LogId.ToString());
 
 					// Update the context to include information about this step
 					JobStepOutcome stepOutcome;
@@ -607,7 +653,7 @@ namespace JobDriver.Execution
 					{
 						// Start writing to the log file
 #pragma warning disable CA2000 // Dispose objects before losing scope
-						await using (JobStepLogger stepLogger = new JobStepLogger(HordeClient, step.LogId, localLogger, JobId, BatchId, step.StepId, step.Warnings, LogLevel.Debug, logger))
+						await using (JobStepLogger stepLogger = StepLoggerFactory.Create(HordeClient, AgentId, JobId, BatchId, BatchLogId, step.StepId, step.LogId, step.Name, step.Warnings, LogLevel.Debug, localLogger, logger))
 						{
 							// Execute the task
 							using CancellationTokenSource stepPollCancelSource = new CancellationTokenSource();
@@ -1778,8 +1824,8 @@ namespace JobDriver.Execution
 		{
 			int result;
 			using TelemetrySpan span = Tracer.StartActiveSpan("BuildGraph");
-			span.SetAttribute("horde.job.step.id", step.StepId.ToString());
-			span.SetAttribute("horde.job.step.name", step.Name);
+			span.SetAttribute("horde.job.batch.step.id", step.StepId.ToString());
+			span.SetAttribute("horde.job.batch.step.name", step.Name);
 
 			if (!CompileAutomationTool)
 			{
@@ -1976,6 +2022,89 @@ namespace JobDriver.Execution
 					{
 						logger.LogWarning(KnownLogEvents.Horde_BuildHealth_Ignore, ex, "Failed to delete cleanup script {CleanupScript}", cleanupScript.FullName);
 					}
+				}
+			}
+		}
+
+		/// <summary>
+		/// Environment variable name for a command to execute at the start of a batch
+		/// </summary>
+		protected const string BatchStartCommandEnvVar = "UE_HORDE_BATCH_START_COMMAND";
+
+		/// <summary>
+		/// Environment variable name for a timeout (in seconds) for the batch start command
+		/// </summary>
+		protected const string BatchStartCommandTimeoutEnvVar = "UE_HORDE_BATCH_START_COMMAND_TIMEOUT";
+
+		/// <summary>
+		/// Environment variable name for a command to execute at the end of a batch
+		/// </summary>
+		protected const string BatchEndCommandEnvVar = "UE_HORDE_BATCH_END_COMMAND";
+
+		/// <summary>
+		/// Environment variable name for a timeout (in seconds) for the batch end command
+		/// </summary>
+		protected const string BatchEndCommandTimeoutEnvVar = "UE_HORDE_BATCH_END_COMMAND_TIMEOUT";
+
+		/// <summary>
+		/// Default timeout for batch commands
+		/// </summary>
+		private static readonly TimeSpan s_batchCommandDefaultTimeout = TimeSpan.FromSeconds(60);
+
+		/// <summary>
+		/// Executes a command specified by an environment variable if it is set.
+		/// The value is parsed using <see cref="CommandLineArguments.Split"/> into an executable and arguments.
+		/// Timeout can be configured via a companion _TIMEOUT environment variable (in seconds).
+		/// </summary>
+		protected async Task ExecuteBatchCommandFromEnvAsync(string commandEnvVar, string timeoutEnvVar, ILogger logger, CancellationToken cancellationToken)
+		{
+			if (!EnvVars.TryGetValue(commandEnvVar, out string? command) || String.IsNullOrWhiteSpace(command))
+			{
+				return;
+			}
+
+			TimeSpan timeout = s_batchCommandDefaultTimeout;
+			if (EnvVars.TryGetValue(timeoutEnvVar, out string? timeoutValue) && Int32.TryParse(timeoutValue, out int parsedTimeout) && parsedTimeout > 0)
+			{
+				timeout = TimeSpan.FromSeconds(parsedTimeout);
+			}
+
+			logger.LogInformation("Executing batch command specified by {EnvVar}: {Command} (timeout: {Timeout}s)", commandEnvVar, command, timeout.TotalSeconds);
+			using (LogParser parser = new LogParser(logger))
+			{
+				string[] tokens = CommandLineArguments.Split(command);
+				if (tokens.Length == 0)
+				{
+					return;
+				}
+
+				string fileName = tokens[0];
+				string arguments = String.Join(' ', tokens.Skip(1).Select(x => x.QuoteArgument()));
+
+				try
+				{
+					using (CancellationTokenSource timeoutSource = new CancellationTokenSource(timeout))
+					using (CancellationTokenSource linkedSource = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, timeoutSource.Token))
+					{
+						int exitCode = await ExecuteProcessAsync(fileName, arguments, EnvVars, parser, logger, linkedSource.Token);
+						if (exitCode != 0)
+						{
+							parser.WriteLine($"Batch command specified by {commandEnvVar} exited with code {exitCode}.");
+						}
+					}
+				}
+				catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+				{
+					parser.WriteLine($"Batch command specified by {commandEnvVar} did not complete within {timeout.TotalSeconds}s. Aborting.");
+				}
+				catch (OperationCanceledException)
+				{
+					throw;
+				}
+				catch (Exception ex)
+				{
+					parser.WriteLine($"Failed to execute batch command specified by {commandEnvVar}: {ex.Message}");
+					logger.LogWarning(ex, "Failed to execute batch command specified by {EnvVar}: {Message}", commandEnvVar, ex.Message);
 				}
 			}
 		}
@@ -2612,7 +2741,7 @@ namespace JobDriver.Execution
 
 	static class JobExecutorHelpers
 	{
-		public static async Task ExecuteAsync(IHordeClient hordeClient, DirectoryReference workingDir, LeaseId leaseId, ExecuteJobTask executeTask, IEnumerable<IJobExecutorFactory> executorFactories, DriverSettings driverSettings, ILogger logger, CancellationToken cancellationToken)
+		public static async Task ExecuteAsync(IHordeClient hordeClient, DirectoryReference workingDir, AgentId agentId, LeaseId leaseId, ExecuteJobTask executeTask, IEnumerable<IJobExecutorFactory> executorFactories, DriverSettings driverSettings, IJobStepLoggerFactory stepLoggerFactory, ILogger logger, CancellationToken cancellationToken)
 		{
 			// Create an executor for this job
 			string executorName = String.IsNullOrEmpty(executeTask.JobOptions.Executor) ? driverSettings.Executor : executeTask.JobOptions.Executor;
@@ -2625,12 +2754,13 @@ namespace JobDriver.Execution
 
 			JobId jobId = JobId.Parse(executeTask.JobId);
 			JobStepBatchId batchId = JobStepBatchId.Parse(executeTask.BatchId);
+			LogId batchLogId = LogId.Parse(executeTask.LogId);
 
 			if (driverSettings.UseWine)
 			{
 				executeTask.JobOptions.UseWine = true;
 			}
-			JobExecutorOptions options = new (hordeClient, workingDir, driverSettings.ProcessesToTerminate, jobId, batchId, leaseId, executeTask.JobOptions);
+			JobExecutorOptions options = new (hordeClient, workingDir, driverSettings.ProcessesToTerminate, jobId, batchId, leaseId, agentId, batchLogId, executeTask.JobOptions, stepLoggerFactory);
 
 			using JobExecutor executor = await executorFactory.CreateExecutorAsync(executeTask.Workspace, executeTask.AutoSdkWorkspace, options, cancellationToken);
 			await executor.ExecuteAsync(logger, cancellationToken);

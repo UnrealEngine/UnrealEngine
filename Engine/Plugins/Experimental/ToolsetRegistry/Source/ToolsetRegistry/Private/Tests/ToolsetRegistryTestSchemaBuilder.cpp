@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "ToolsetRegistryTestSchemaBuilder.h"
 
@@ -26,14 +27,30 @@ FJsonDomBuilder::FArray AddToolSchema(
 
 FJsonDomBuilder::FObject MakeToolSchemaEntry(
 	const FString& Name, const FString& Description,
-	FJsonDomBuilder::FObject& InputSchema, FJsonDomBuilder::FObject& OutputSchema)
+	FJsonDomBuilder::FObject& InputSchema, FJsonDomBuilder::FObject& OutputSchema,
+	EToolAccessMode AccessMode)
 {
 	FJsonDomBuilder::FObject ToolSchema;
 	ToolSchema.Set(TEXT("description"), Description);
 	ToolSchema.Set(TEXT("name"), Name);
+	CloseInputSchema(InputSchema);
 	ToolSchema.Set(TEXT("inputSchema"), InputSchema);
 	ToolSchema.Set(TEXT("outputSchema"), OutputSchema);
+	AddAccessModeToToolSchemaEntry(ToolSchema, AccessMode);
 	return ToolSchema;
+}
+
+void AddAccessModeToToolSchemaEntry(
+	FJsonDomBuilder::FObject& ToolSchema, EToolAccessMode AccessMode)
+{
+	FJsonDomBuilder::FObject Annotations;
+	Annotations.Set(TEXT("accessMode"), UE::ToolsetRegistry::ToAccessModeString(AccessMode));
+	ToolSchema.Set(TEXT("annotations"), Annotations);
+}
+
+void CloseInputSchema(FJsonDomBuilder::FObject& InputSchema)
+{
+	InputSchema.Set(TEXT("additionalProperties"), false);
 }
 
 FJsonDomBuilder::FObject MakeSchema()

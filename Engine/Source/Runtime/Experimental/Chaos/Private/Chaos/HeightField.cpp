@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Chaos/HeightField.h"
 #include "Chaos/Collision/ContactPoint.h"
@@ -2025,7 +2026,9 @@ namespace Chaos
 				}
 				else if constexpr (std::is_same<QueryGeomType, TImplicitObjectScaled < Chaos::FSphere>>::value)
 				{
+					PRAGMA_DISABLE_DEPRECATION_WARNINGS
 					Radius = FRealSingle(QueryGeom.GetRadius());
+					PRAGMA_ENABLE_DEPRECATION_WARNINGS
 					const FVec3f X1f = QueryGeom.GetUnscaledObject()->GetCenterf() * QueryGeom.GetScale();
 					X1 = VectorLoadFloat3(&X1f.X);
 				}

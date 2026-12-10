@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -27,7 +28,7 @@ struct FIKRigStretchLimbBoneSettings : public FIKRigBoneSettingsBase
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Preferred Squash Direction")
 	FVector SquashDirection = FVector::ZAxisVector;
 
-	int32 CachedChainIndex;
+	int32 CachedChainIndex = INDEX_NONE;
 };
 
 UENUM(BlueprintType)
@@ -185,6 +186,42 @@ private:
 	double TotalRestLength;
 	TArray<double> PoleVectorParams;
 	double InitialPoleVectorLenSq;
+};
+
+/* The blueprint/python API for modifying a Stretch Limb solver's settings in an IK Rig.
+ * Can adjust Solver and Bone settings (this solver keeps no settings per Goal). */
+UCLASS(MinimalAPI, BlueprintType)
+class UIKRigStretchLimbController : public UIKRigSolverControllerBase
+{
+	GENERATED_BODY()
+
+public:
+
+	/* Get the current solver settings as a struct.
+	 * @return FIKRigStretchLimbSettings struct with the current settings used by the solver. */
+	UFUNCTION(meta = (PythonCallable), Category = IKRig)
+	UE_API FIKRigStretchLimbSettings GetSolverSettings();
+
+	/* Set the solver settings. Input is a custom struct type for this solver.
+	 * The start bone, end bone and goal are read only here: they follow the IK Rig controller's SetStartBone() and the goal connected to the solver.
+	 * @param InSettings a FIKRigStretchLimbSettings struct containing all the settings to apply to this solver */
+	UFUNCTION(meta = (PythonCallable), Category = IKRig)
+	UE_API void SetSolverSettings(FIKRigStretchLimbSettings InSettings);
+
+	/* Get the settings associated with a particular bone.
+	 * Note that you must AddBoneSetting() using the IK Rig controller before a bone will have settings on it.
+	 * Raises a script error, and returns default settings, if the bone has no settings on this solver.
+	 * @param InBoneName the name of the bone to get settings for
+	 * @return FIKRigStretchLimbBoneSettings struct holding all the settings for the specified bone */
+	UFUNCTION(meta = (PythonCallable), Category = IKRig)
+	UE_API FIKRigStretchLimbBoneSettings GetBoneSettings(const FName InBoneName);
+
+	/* Apply settings to a given bone.
+	 * Raises a script error, and changes nothing, if the bone has no settings on this solver (add them with the IK Rig controller's AddBoneSetting()).
+	 * @param InBoneName the name of the bone to apply the settings to
+	 * @param InSettings a FIKRigStretchLimbBoneSettings struct containing the settings */
+	UFUNCTION(meta = (PythonCallable), Category = IKRig)
+	UE_API void SetBoneSettings(const FName InBoneName, FIKRigStretchLimbBoneSettings InSettings);
 };
 
 #undef UE_API

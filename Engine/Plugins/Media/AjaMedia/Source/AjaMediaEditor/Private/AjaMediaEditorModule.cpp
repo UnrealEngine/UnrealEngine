@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "AjaDeviceProvider.h"
 #include "AjaMediaOutput.h"
@@ -15,7 +16,9 @@
 #include "Modules/ModuleInterface.h"
 #include "Modules/ModuleManager.h"
 #include "PropertyEditorModule.h"
+#include "Styling/CoreStyle.h"
 #include "Styling/SlateStyle.h"
+#include "Styling/SlateStyleMacros.h"
 #include "Styling/SlateStyleRegistry.h"
 #include "Templates/UniquePtr.h"
 
@@ -68,7 +71,7 @@ private:
 
 	void RegisterStyle()
 	{
-#define IMAGE_BRUSH(RelativePath, ...) FSlateImageBrush(StyleInstance->RootToContentDir(RelativePath, TEXT(".png")), __VA_ARGS__)
+#define RootToContentDir StyleInstance->RootToContentDir
 
 		StyleInstance = MakeUnique<FSlateStyleSet>("AjaMediaStyle");
 
@@ -78,17 +81,14 @@ private:
 			StyleInstance->SetContentRoot(FPaths::Combine(Plugin->GetContentDir(), TEXT("Editor/Icons")));
 		}
 
-		const FVector2D Icon20x20(20.0f, 20.0f);
-		const FVector2D Icon64x64(64.0f, 64.0f);
-
-		StyleInstance->Set("ClassThumbnail.AjaMediaSource", new IMAGE_BRUSH("AjaMediaSource_64x", Icon64x64));
-		StyleInstance->Set("ClassIcon.AjaMediaSource", new IMAGE_BRUSH("AjaMediaSource_20x", Icon20x20));
-		StyleInstance->Set("ClassThumbnail.AjaMediaOutput", new IMAGE_BRUSH("AjaMediaOutput_64x", Icon64x64));
-		StyleInstance->Set("ClassIcon.AjaMediaOutput", new IMAGE_BRUSH("AjaMediaOutput_20x", Icon20x20));
+		StyleInstance->Set("ClassThumbnail.AjaMediaSource", new IMAGE_BRUSH("AjaMediaSource_64x", CoreStyleConstants::Icon64x64));
+		StyleInstance->Set("ClassIcon.AjaMediaSource", new IMAGE_BRUSH("AjaMediaSource_20x", CoreStyleConstants::Icon20x20));
+		StyleInstance->Set("ClassThumbnail.AjaMediaOutput", new IMAGE_BRUSH("AjaMediaOutput_64x", CoreStyleConstants::Icon64x64));
+		StyleInstance->Set("ClassIcon.AjaMediaOutput", new IMAGE_BRUSH("AjaMediaOutput_20x", CoreStyleConstants::Icon20x20));
 
 		FSlateStyleRegistry::RegisterSlateStyle(*StyleInstance.Get());
 
-#undef IMAGE_BRUSH
+#undef RootToContentDir
 	}
 
 	void UnregisterStyle()

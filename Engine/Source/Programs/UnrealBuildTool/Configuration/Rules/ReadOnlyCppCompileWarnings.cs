@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 namespace UnrealBuildTool
 {
@@ -65,6 +66,7 @@ namespace UnrealBuildTool
 		public WarningLevel InvalidOffsetWarningLevel => _inner.InvalidOffsetWarningLevel;
 		public WarningLevel InconsistentMissingOverrideWarningLevel => _inner.InconsistentMissingOverrideWarningLevel;
 		public WarningLevel GNUStringLiteralOperatorTemplateWarningLevel => _inner.GNUStringLiteralOperatorTemplateWarningLevel;
+		public WarningLevel UnusedTemplateWarningLevel => _inner.UnusedTemplateWarningLevel;
 		public WarningLevel UndefinedVarTemplateWarningLevel => _inner.UndefinedVarTemplateWarningLevel;
 		public WarningLevel DeprecatedCopyWithUserProvidedCopyWarningLevel => _inner.DeprecatedCopyWithUserProvidedCopyWarningLevel;
 		public WarningLevel BitwiseInsteadOfLogicalWarningLevel => _inner.BitwiseInsteadOfLogicalWarningLevel;
@@ -155,7 +157,7 @@ namespace UnrealBuildTool
 		public WarningLevel NonInlinedGenCppWarningLevel => _inner.NonInlinedGenCppWarningLevel;
 
 		#endregion -- Rules Validation Warning Settings --
-#pragma warning restore C1591
+#pragma warning restore CS1591
 		#endregion
 	}
 }

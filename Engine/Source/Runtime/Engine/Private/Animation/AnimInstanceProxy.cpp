@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Animation/AnimInstanceProxy.h"
 #include "Animation/AnimMontageEvaluationState.h"
@@ -46,6 +47,7 @@
 #undef DO_ANIMSTAT_PROCESSING
 
 LLM_DEFINE_TAG(Animation_Graph);
+CSV_DECLARE_CATEGORY_MODULE_EXTERN(ENGINE_API, Animation);
 
 #define LOCTEXT_NAMESPACE "AnimInstance"
 
@@ -1352,6 +1354,7 @@ void FAnimInstanceProxy::UpdateAnimation_WithRoot(const FAnimationUpdateContext&
 
 			{
 				SCOPE_CYCLE_COUNTER(STAT_BlueprintUpdateAnimation);
+				CSV_SCOPED_TIMING_STAT(Animation, BlueprintUpdate);
 				CastChecked<UAnimInstance>(GetAnimInstanceObject())->BlueprintThreadSafeUpdateAnimation(CurrentDeltaSeconds);
 			}
 
@@ -1789,7 +1792,11 @@ void FAnimInstanceProxy::SlotEvaluatePoseWithBlendProfiles(const FName& SlotNode
 		check(AdditivePoseIndices.Num() > 0); // If there are no non-additive poses, there should be at least an additive.
 		BlendedPose = SourcePose;
 		BlendedCurve = SourceCurve;
-		BlendedAttributes = SourceAttributes;
+		// With the source in the blend arrays the attribute blend below writes the output; a copy here would only be blended onto
+		if (!bHasSourcePose)
+		{
+			BlendedAttributes = SourceAttributes;
+		}
 	}
 	else
 	{

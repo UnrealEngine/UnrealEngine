@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -13,12 +14,14 @@
 #include "Components/MeshComponent.h"
 #include "Components/ActorStaticMeshComponentInterface.h"
 #include "PackedNormal.h"
+#include "Templates/SubclassOf.h"
 #include "Templates/UniquePtr.h"
 #include "Runtime/Launch/Resources/Version.h"
 #include "UObject/RenderingObjectVersion.h"
 #include "Runtime/Engine/Internal/MaterialCache/MaterialCacheVirtualTexture.h"
 #include "SceneTypes.h"
 #include "DrawDebugHelpers.h"
+#include "MeshComponentDebugRenderingDefines.h"
 #include "StateStream/StaticMeshStateStreamHandle.h"
 #include "StaticMeshComponent.generated.h"
 
@@ -33,6 +36,7 @@ class UStaticMesh;
 class UStaticMeshSocket;
 class UStaticMeshComponent;
 class UMaterialCacheVirtualTexture;
+class UNavAreaBase;
 class UNavCollisionBase;
 class UWorld;
 struct FConvexVolume;
@@ -43,8 +47,8 @@ struct FStaticMeshComponentLODInfo;
 struct FStaticLightingPrimitiveInfo;
 struct FStaticMeshLODResources;
 
-/** Whether FStaticMeshSceneProxy should to store data and enable codepaths needed for debug rendering */
-#define STATICMESH_ENABLE_DEBUG_RENDERING			ENABLE_DRAW_DEBUG
+/** Whether FStaticMeshSceneProxy should store data and enable codepaths needed for debug rendering */
+#define STATICMESH_ENABLE_DEBUG_RENDERING			ENABLE_MESH_COMPONENT_DEBUG_RENDERING
 
 namespace Nanite
 {
@@ -245,6 +249,16 @@ public:
 	/** Allows overriding navigation export behavior per component: full collisions or dynamic obstacle */
 	UPROPERTY(transient)
 	uint8 bForceNavigationObstacle : 1;
+
+	/** If true, NavAreaClass on this component overrides any surface area class from the StaticMesh's NavCollision. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = Navigation, AdvancedDisplay, meta = (InlineEditConditionToggle))
+	uint8 bOverrideNavAreaClass : 1;
+
+	/** Per-component NavArea applied to walkable triangles during navmesh rasterization.
+	 *  Active when bOverrideNavAreaClass is true and the component is not exporting as a dynamic obstacle.
+	 *  Mirrors UNavCollision::AreaClass + bUseSurfaceArea, but evaluated per component. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = Navigation, AdvancedDisplay, meta = (EditCondition = "bOverrideNavAreaClass"))
+	TSubclassOf<UNavAreaBase> NavAreaClass;
 
 	/** Deprecated. Use bEnableVertexColorMeshPainting instead. */
 	UPROPERTY()
@@ -891,6 +905,12 @@ protected:
 
 	ENGINE_API bool ShouldExportAsObstacle(const UNavCollisionBase& InNavCollision) const;
 
+	/** True when this component contributes its own NavAreaClass for surface-area rasterization. */
+	ENGINE_API bool HasOverrideNavAreaClass() const;
+
+	/** Returns the per-component NavArea override (or null if not set). */
+	ENGINE_API TSubclassOf<UNavAreaBase> GetOverrideNavAreaClass() const;
+
 public:
 
 	ENGINE_API void ReleaseResources();
@@ -989,20 +1009,20 @@ struct FStaticMeshComponentInstanceData : public FPrimitiveComponentInstanceData
 	GENERATED_BODY()
 public:
 	FStaticMeshComponentInstanceData() = default;
-	FStaticMeshComponentInstanceData(const UStaticMeshComponent* SourceComponent);
+	ENGINE_API FStaticMeshComponentInstanceData(const UStaticMeshComponent* SourceComponent);
 	virtual ~FStaticMeshComponentInstanceData() = default;
 
-	virtual bool ContainsData() const override;
+	ENGINE_API virtual bool ContainsData() const override;
 
-	virtual void ApplyToComponent(UActorComponent* Component, const ECacheApplyPhase CacheApplyPhase) override;
+	ENGINE_API virtual void ApplyToComponent(UActorComponent* Component, const ECacheApplyPhase CacheApplyPhase) override;
 
-	virtual void AddReferencedObjects(FReferenceCollector& Collector) override;
+	ENGINE_API virtual void AddReferencedObjects(FReferenceCollector& Collector) override;
 
 	/** Add vertex color data for a specified LOD before RerunConstructionScripts is called */
-	void AddVertexColorData(const struct FStaticMeshComponentLODInfo& LODInfo, uint32 LODIndex);
+	ENGINE_API void AddVertexColorData(const struct FStaticMeshComponentLODInfo& LODInfo, uint32 LODIndex);
 
 	/** Re-apply vertex color data after RerunConstructionScripts is called */
-	bool ApplyVertexColorData(UStaticMeshComponent* StaticMeshComponent) const;
+	ENGINE_API bool ApplyVertexColorData(UStaticMeshComponent* StaticMeshComponent) const;
 
 	/** Mesh being used by component */
 	UPROPERTY()

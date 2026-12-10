@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Param/ParamUtils.h"
 
@@ -9,11 +10,23 @@
 #include "Param/ParamType.h"
 #include "Param/ParamCompatibility.h"
 
+#if WITH_EDITOR
+#include "RigVMModel/RigVMController.h"
+#include "RigVMModel/RigVMPin.h"
+#include "StructUtils/PropertyBag.h"
+#endif
+
 namespace UE::UAF
 {
 
 FParamCompatibility FParamUtils::GetCompatibility(const FAnimNextParamType& InLHS, const FAnimNextParamType& InRHS)
 {
+	// Container kinds must match before value types are considered.
+	if (InLHS.GetContainerType() != InRHS.GetContainerType())
+	{
+		return EParamCompatibility::Incompatible;
+	}
+
 	switch (InRHS.GetValueType())
 	{
 	case EPropertyBagPropertyType::Bool:
@@ -21,6 +34,16 @@ FParamCompatibility FParamUtils::GetCompatibility(const FAnimNextParamType& InLH
 		{
 		case EPropertyBagPropertyType::Bool:
 			return EParamCompatibility::Compatible_Equal;
+		case EPropertyBagPropertyType::Byte:
+			return EParamCompatibility::Incompatible_DataLoss;
+		case EPropertyBagPropertyType::Int32:
+			return EParamCompatibility::Incompatible_DataLoss;
+		case EPropertyBagPropertyType::Int64:
+			return EParamCompatibility::Incompatible_DataLoss;
+		case EPropertyBagPropertyType::Float:
+			return EParamCompatibility::Incompatible_DataLoss;
+		case EPropertyBagPropertyType::Double:
+			return EParamCompatibility::Incompatible_DataLoss;
 		}
 		break;
 	case EPropertyBagPropertyType::Byte:
@@ -375,6 +398,22 @@ FName FParamUtils::LocatorToName(const FUniversalObjectLocator& InLocator)
 	ensure(StringBuilder.Len() < NAME_SIZE);
 	return FName(StringBuilder.ToView());
 }
+
+#if WITH_EDITOR
+void FParamUtils::AddOutputPinsFromDescs(TConstArrayView<FPropertyBagPropertyDesc> InDescs, URigVMController* InController, int32 InParentPinIndex, FRigVMPinInfoArray& OutPinArray)
+{
+	// Build a transient PropertyBag and emit it as Output sub-pins
+	FInstancedPropertyBag Defaults;
+	Defaults.AddProperties(InDescs);
+
+	const TFunction<ERigVMPinDefaultValueType(const FName&)> DefaultValueTypeGetter = [](const FName& InPropertyName)
+	{
+		return ERigVMPinDefaultValueType::AutoDetect;
+	};
+
+	OutPinArray.AddPins(const_cast<UPropertyBag*>(Defaults.GetPropertyBagStruct()), InController, ERigVMPinDirection::Output, InParentPinIndex, DefaultValueTypeGetter, Defaults.GetValue().GetMemory(), true);
+}
+#endif
 
 
 }

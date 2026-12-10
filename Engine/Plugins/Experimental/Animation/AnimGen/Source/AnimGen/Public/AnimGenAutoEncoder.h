@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -12,6 +13,14 @@
 #include "Engine/DataAsset.h"
 #include "Animation/BoneReference.h"
 #include "Interfaces/Interface_BoneReferenceSkeletonProvider.h"
+#include "Kismet/BlueprintFunctionLibrary.h"
+
+#if WITH_EDITOR
+#include "LearningSharedMemory.h"
+#include "LearningTrainer.h"
+#include "Containers/Ticker.h"
+#include "Framework/Notifications/NotificationManager.h"
+#endif
 
 #include "AnimGenAutoEncoder.generated.h"
 
@@ -23,6 +32,7 @@ class UAnimNotify;
 class UAnimNotifyState;
 class ULearningNeuralNetworkData;
 class UAnimGenAutoEncoder;
+struct FDrawDebugSkeletonSettings;
 
 namespace UE::AnimDatabase
 {
@@ -31,7 +41,7 @@ namespace UE::AnimDatabase
 }
 
 /** Debug draw class used by the auto-encoder. Allows for custom debug-draw logic in the viewport */
-UCLASS(Abstract, HideDropdown, EditInlineNew, DefaultToInstanced, CollapseCategories, BlueprintType, Blueprintable)
+UCLASS(MinimalAPI, Abstract, HideDropdown, EditInlineNew, DefaultToInstanced, CollapseCategories, BlueprintType, Blueprintable)
 class UAnimGenAutoEncoderDebugDraw : public UObject
 {
 	GENERATED_BODY()
@@ -70,10 +80,15 @@ public:
 };
 
 /** Class containing all the UAnimGenAutoEncoder Editor window viewport settings */
-UCLASS()
+UCLASS(BlueprintType)
 class UAnimGenAutoEncoderViewportSettings : public UObject
 {
 	GENERATED_BODY()
+
+public:
+
+	/** These objects only exist as editor-only default subobjects, so they must be stripped when cooking */
+	virtual bool IsEditorOnly() const override { return true; }
 
 #if WITH_EDITORONLY_DATA
 
@@ -180,11 +195,15 @@ public:
 public:
 
 	/** Re-orients all ranges so that they start at the scene origin rather than wherever they started in the source data */
-	UPROPERTY(EditAnywhere, Category = "Ranges")
+	UPROPERTY(EditAnywhere, Category = "Ranges", meta = (EditCondition = "!bRangesEndAtOrigin", HideEditConditionToggle))
 	bool bRangesStartAtOrigin = true;
 
+	/** Re-orients all ranges so that they end at the scene origin rather than wherever they ended in the source data */
+	UPROPERTY(EditAnywhere, Category = "Ranges", meta = (EditCondition = "!bRangesStartAtOrigin", HideEditConditionToggle))
+	bool bRangesEndAtOrigin = false;
+
 	/** Offset different ranges away from origin so they can be viewed together */
-	UPROPERTY(EditAnywhere, Category = "Ranges", meta = (EditCondition = "bRangesStartAtOrigin", HideEditConditionToggle))
+	UPROPERTY(EditAnywhere, Category = "Ranges", meta = (EditCondition = "bRangesStartAtOrigin || bRangesEndAtOrigin", HideEditConditionToggle))
 	bool bOffsetRanges = true;
 
 	/** Spacing to use for offsetting ranges */
@@ -196,11 +215,11 @@ public:
 	bool bOffsetRangesInGrid = false;
 
 	/** Remove root translation when display ranges */
-	UPROPERTY(EditAnywhere, Category = "Ranges", meta = (EditCondition = "bRangesStartAtOrigin", HideEditConditionToggle))
+	UPROPERTY(EditAnywhere, Category = "Ranges", meta = (EditCondition = "bRangesStartAtOrigin || bRangesEndAtOrigin", HideEditConditionToggle))
 	bool bDisableRootTranslation = false;
 
 	/** Remove root rotation when display ranges */
-	UPROPERTY(EditAnywhere, Category = "Ranges", meta = (EditCondition = "bRangesStartAtOrigin && bDisableRootTranslation", HideEditConditionToggle))
+	UPROPERTY(EditAnywhere, Category = "Ranges", meta = (EditCondition = "(bRangesStartAtOrigin || bRangesEndAtOrigin) && bDisableRootTranslation", HideEditConditionToggle))
 	bool bDisableRootRotation = false;
 
 	/** If to draw the colored range identifier over the character to show which range in the query the animation is from */
@@ -302,12 +321,15 @@ public:
 
 
 /** Class containing all the UAnimGenAutoEncoder Editor window training settings */
-UCLASS()
+UCLASS(BlueprintType)
 class UAnimGenAutoEncoderTrainingSettings : public UObject, public IBoneReferenceSkeletonProvider
 {
 	GENERATED_BODY()
 
 public:
+
+	/** These objects only exist as editor-only default subobjects, so they must be stripped when cooking */
+	virtual bool IsEditorOnly() const override { return true; }
 
 #if WITH_EDITOR
 
@@ -388,7 +410,7 @@ public:
 
 	/** Increase this if the network is not accurately reproducing bones at the end of joint chains */
 	UPROPERTY(EditAnywhere, Category = "Data", AdvancedDisplay, meta = (ClampMin = "0.0", UIMin = "0.0"))
-	float BaseWeightMultiplier = 1.0f;
+	float BaseWeightMultiplier = 10.0f;
 
 	/** Increase this if the attributes are not being accurately reproduced */
 	UPROPERTY(EditAnywhere, Category = "Data", AdvancedDisplay, meta = (ClampMin = "0.0", UIMin = "0.0"))
@@ -404,7 +426,7 @@ public:
 
 	/** The encoding size used by the auto-encoder to compress the pose  */
 	UPROPERTY(EditAnywhere, Category = "Network", meta = (ClampMin = "1", UIMin = "1"))
-	int32 EncodingSize = 150;
+	int32 EncodingSize = 175;
 
 	/** The number of hidden units used by the auto-encoder on each layer */
 	UPROPERTY(EditAnywhere, Category = "Network", meta = (ClampMin = "1", UIMin = "1"))
@@ -496,13 +518,83 @@ public: // IBoneReferenceSkeletonProvider
 
 
 /**
+ * Editor-only object which owns the training process for a UAnimGenAutoEncoder. It lives on the asset itself, so training can be
+ * started, stopped and queried from Blueprint or Python, and keeps running if the asset editor is closed.
+ */
+UCLASS(MinimalAPI, BlueprintType)
+class UAnimGenAutoEncoderTrainer : public UAnimGenTrainer
+{
+	GENERATED_BODY()
+
+#if WITH_EDITOR
+
+public:
+
+	UE_API virtual void StartTraining() override;
+	UE_API virtual void StopTraining() override;
+	UE_API virtual bool IsTraining() const override;
+	UE_API virtual int32 GetTrainingProcessNum() const override;
+	UE_API virtual EAnimGenTrainingStatus GetTrainingStatus(const int32 ProcessIdx = 0) const override;
+	UE_API virtual FText GetErrorMessage() const override;
+	UE_API virtual int32 GetIteration(const int32 ProcessIdx = 0) const override;
+	UE_API virtual int32 GetMaxIterations(const int32 ProcessIdx = 0) const override;
+	UE_API virtual float GetTrainingLoss(const int32 ProcessIdx = 0) const override;
+	UE_API virtual bool GetEstimatedTimeRemaining(FTimespan& OutTimeRemaining, const int32 ProcessIdx = 0) const override;
+
+private:
+
+	/** Releases the training process and all shared memory, and stops polling */
+	void DoneTraining();
+
+	/** Polls the training process, copying any updated network weights into the asset. Called on tick while training is running. */
+	void UpdateTraining();
+
+	/** Copies any network snapshots written by the training process into the given asset, or only acknowledges them when the asset is null */
+	void UpdateNetworks(UAnimGenAutoEncoder* Owner);
+
+private:
+
+	static constexpr int32 TrainControlExit = 0;
+	static constexpr int32 TrainControlIteration = 1;
+	static constexpr int32 TrainControlLoss = 2;
+	static constexpr int32 TrainControlEncoderNetworkUpdate = 3;
+	static constexpr int32 TrainControlDecoderNetworkUpdate = 4;
+	static constexpr int32 TrainControlNum = 5;
+
+	UE::Learning::TSharedMemoryArrayView<1, volatile int32> TrainProcessControls;
+
+	UE::Learning::TSharedMemoryArrayView<1, uint8> EncoderNetworkData;
+	UE::Learning::TSharedMemoryArrayView<1, uint8> DecoderNetworkData;
+
+	UE::Learning::TSharedMemoryArrayView<1, int32> RangeStarts;
+	UE::Learning::TSharedMemoryArrayView<1, int32> RangeLengths;
+
+	UE::Learning::TSharedMemoryArrayView<2, float> PoseVectors;
+	UE::Learning::TSharedMemoryArrayView<1, float> PoseVectorWeights;
+
+	bool bTrainingRunning = false;
+	UE::Learning::FSubprocess TrainProcess;
+	int32 Iteration = 0;
+	int32 MaxIterations = 0;
+	FText ErrorMessage;
+	FProgressNotificationHandle ProgressNotification;
+	int32 StartTrainingTimeIteration = -1;
+	FDateTime StartTrainingTime;
+
+	FTSTicker::FDelegateHandle TickerHandle;
+
+#endif
+};
+
+
+/**
  * AnimGen AutoEncoder
  * 
  * This asset can be used to learn a compact vector encoding of poses (and their velocities) in conjunction with the AnimDatabase. This compact 
  * vector encoding is useful for downstream machine learning tasks since it allows them to work in an abstract space rather than dealing directly
  * with the pose representation.
  */
-UCLASS(Blueprintable, BlueprintType)
+UCLASS(Blueprintable, BlueprintType, HideCategories=(Settings, Trainer))
 class UAnimGenAutoEncoder : public UDataAsset
 {
 	GENERATED_BODY()
@@ -559,6 +651,17 @@ public:
 	/** Gets the parent for a given AutoEncoder bone index */
 	UFUNCTION(BlueprintPure, Category = "AnimGen")
 	UE_API int32 GetBoneParent(const int32 BoneIdx) const;
+
+	/**
+	 * Gets the required bones and their parents, both given as indices into the required bones rather than into the full set of bones. The indices are
+	 * therefore simply every index from zero, while the parents are found by walking up past any bone the required set leaves out so that the hierarchy
+	 * they describe stays connected, with INDEX_NONE where a bone has no parent left in the set.
+	 *
+	 * Pose data is normally allocated for the required bones alone, which is what these are for: they let such pose data be run through forward
+	 * kinematics or drawn directly, without having to be scattered back out into an array covering the whole skeleton first.
+	 */
+	UFUNCTION(BlueprintPure, Category = "AnimGen")
+	UE_API void GetRequiredBoneIndicesAndParents(TArray<int32>& OutRequiredBoneIndices, TArray<int32>& OutRequiredParentIndices) const;
 
 public:
 
@@ -766,14 +869,103 @@ public:
 public:
 
 	/** Editor-only object containing the viewport settings for the editor window */
-	UPROPERTY(Instanced)
+	UPROPERTY(Instanced, EditAnywhere, Category = "Settings")
 	TObjectPtr<UAnimGenAutoEncoderViewportSettings> ViewportSettings;
 
 	/** Editor-only object containing the training settings for the editor window */
-	UPROPERTY(Instanced)
+	UPROPERTY(Instanced, EditAnywhere, Category = "Settings")
 	TObjectPtr<UAnimGenAutoEncoderTrainingSettings> TrainingSettings;
 
+	/** Editor-only object which owns the training process. Transient as it only holds the state of a running training process. */
+	UPROPERTY(Transient, EditAnywhere, Category = "Trainer")
+	TObjectPtr<UAnimGenAutoEncoderTrainer> Trainer;
+
 #endif
+
+#if WITH_EDITOR
+
+public:
+
+	/** Stops any training, since undo/redo may have reverted the networks and data the trainer is writing into */
+	UE_API virtual void PostEditUndo() override;
+
+	/** Gets the settings used when training this AutoEncoder */
+	UFUNCTION(BlueprintPure, Category = "AnimGen")
+	UE_API UAnimGenAutoEncoderTrainingSettings* GetTrainingSettings() const;
+
+	/** Gets the object used to start, stop and query training of this AutoEncoder */
+	UFUNCTION(BlueprintPure, Category = "AnimGen")
+	UE_API UAnimGenAutoEncoderTrainer* GetTrainer() const;
+
+#endif
+};
+
+
+/** A single pose encoded by a UAnimGenAutoEncoder. */
+USTRUCT(BlueprintType)
+struct FAnimGenEncodedPose
+{
+	GENERATED_BODY()
+
+	/** The encoded pose vector*/
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "AnimGen")
+	TArray<float> Encoding;
+};
+
+
+/** Blueprint Function Library containing functions for working with the UAnimGenAutoEncoder */
+UCLASS(MinimalAPI, BlueprintType)
+class UAnimGenAutoEncoderLibrary : public UBlueprintFunctionLibrary
+{
+	GENERATED_BODY()
+
+public:
+
+	/**
+	 * Encodes the poses of the given Database at the given Frames using the provided AutoEncoder.
+	 *
+	 * If the AutoEncoder was trained using Frame Attributes those attributes must be re-evaluated on the given Database, which means 
+	 * this function should only be called in the editor and then the resulting FAnimGenEncodedPose values stored somewhere for runtime.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "AnimGen", meta = (NotBlueprintThreadSafe))
+	static UE_API void MakeEncodedPoses(
+		TArray<FAnimGenEncodedPose>& OutEncodedPoses,
+		const UAnimDatabase* Database,
+		const UAnimGenAutoEncoder* AutoEncoder,
+		const FAnimDatabaseFrames& Frames);
+
+	/**
+	 * Encodes the poses of the given Database at the given Frames using the provided AutoEncoder, writing into the given array view.
+	 *
+	 * The output ArrayView must be match in size the number of frames provided by the given FAnimDatabaseFrames object.
+	 *
+	 * If the AutoEncoder was trained using Frame Attributes those attributes must be re-evaluated on the given Database, which means
+	 * this function should only be called in the editor and then the resulting FAnimGenEncodedPose values stored somewhere for runtime.
+	 */
+	static UE_API void MakeEncodedPosesFromArrayView(
+		TArrayView<FAnimGenEncodedPose> OutEncodedPoses,
+		const UAnimDatabase* Database,
+		const UAnimGenAutoEncoder* AutoEncoder,
+		const FAnimDatabaseFrames& Frames);
+
+public:
+
+	/**
+	 * Debug draws the skeleton of the given EncodedPose at the given Transform, decoding it with the provided AutoEncoder.
+	 *
+	 * The location and rotation of the Transform are used as the root transform to decode the pose relative to. The scale of the Transform is
+	 * ignored as the root scale is part of what the AutoEncoder encodes.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "AnimGen", meta = (DevelopmentOnly, AutoCreateRefTerm = "Transform, Settings"))
+	static UE_API void DrawDebugEncodedPose(
+		const FDebugDrawer& Drawer,
+		const UAnimGenAutoEncoder* AutoEncoder,
+		const FAnimGenEncodedPose& EncodedPose,
+		const FTransform& Transform,
+		const FDrawDebugSkeletonSettings& Settings,
+		const FLinearColor Color = FLinearColor(0.117f, 0.407f, 0.478f, 1.0f),
+		const bool bDepthTest = false,
+		const bool bDrawRequiredBonesOnly = true);
 };
 
 
@@ -835,7 +1027,7 @@ public:
 };
 
 /** Debug Draw class for drawing attributes and their reproductions */
-UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Attributes"))
+UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Attributes Debug Draw"))
 class UAnimGenAutoEncoderDebugDraw_Attributes : public UAnimGenAutoEncoderDebugDraw
 {
 	GENERATED_BODY()

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #if SHADER_GBUFFER_PICKING
 #define ALLOW_SSS_MATERIAL_OVERRIDE 0
@@ -127,31 +128,12 @@ void MainPS(noperspective float4 UVAndScreenPos : TEXCOORD0, float4 SvPosition :
 #if SHADER_GBUFFER_PICKING
 
 #include "ShaderPrint.ush"
+#include "ShaderPrintNames.ush"
 #include "SceneTextureParameters.ush"
 #include "DeferredShadingCommon.ush"
 #include "ShadingModels.ush"
 #include "SubsurfaceProfileCommon.ush"
 #include "PositionReconstructionCommon.ush"
-
-void PrintShadingMode(inout FShaderPrintContext Ctx, uint In)
-{
-	if (In == SHADINGMODELID_UNLIT) 				{ Print(Ctx, TEXT("UNLIT"), FontRed); return; }
-	if (In == SHADINGMODELID_DEFAULT_LIT) 			{ Print(Ctx, TEXT("DEFAULT_LIT"), FontRed); return; }
-	if (In == SHADINGMODELID_SUBSURFACE) 			{ Print(Ctx, TEXT("SUBSURFACE"), FontRed); return; }
-	if (In == SHADINGMODELID_PREINTEGRATED_SKIN) 	{ Print(Ctx, TEXT("PREINTEGRATED_SKIN"), FontRed); return; }
-	if (In == SHADINGMODELID_CLEAR_COAT) 			{ Print(Ctx, TEXT("CLEAR_COAT"), FontRed); return; }
-	if (In == SHADINGMODELID_SUBSURFACE_PROFILE)	{ Print(Ctx, TEXT("SUBSURFACE_PROFILE"), FontRed); return; }
-	if (In == SHADINGMODELID_TWOSIDED_FOLIAGE) 		{ Print(Ctx, TEXT("TWOSIDED_FOLIAGE"), FontRed); return; }
-	if (In == SHADINGMODELID_HAIR) 					{ Print(Ctx, TEXT("HAIR"), FontRed); return; }
-	if (In == SHADINGMODELID_CLOTH) 				{ Print(Ctx, TEXT("CLOTH"), FontRed); return; }
-	if (In == SHADINGMODELID_EYE) 					{ Print(Ctx, TEXT("EYE"), FontRed); return; }
-	if (In == SHADINGMODELID_SINGLELAYERWATER)		{ Print(Ctx, TEXT("SINGLELAYERWATER"), FontRed); return; }
-	if (In == SHADINGMODELID_THIN_TRANSLUCENT)		{ Print(Ctx, TEXT("THIN_TRANSLUCENT"), FontRed); return; }
-	if (In == SHADINGMODELID_SUBSTRATE)				{ Print(Ctx, TEXT("SUBSTRATE"), FontRed); return; }
-	if (In == SHADINGMODELID_SUBSTRATE_TOON)		{ Print(Ctx, TEXT("TOON"), FontRed); return; }
-	if (In == SHADINGMODELID_NUM)					{ Print(Ctx, TEXT("NUM"), FontRed); return; }
-	if (In == SHADINGMODELID_MASK) 					{ Print(Ctx, TEXT("MASK"), FontRed); return; }
-}
 
 void Newline(inout FShaderPrintContext Ctx, inout float2 MaxRect)
 {
@@ -226,7 +208,7 @@ void MainCS(uint3 DispatchThreadId : SV_DispatchThreadID)
 
 		RectMin = Ctx.Pos;
 		Print(Ctx, TEXT("Custom"), FontOrange);Newline(Ctx, RectMax);
-		Print(Ctx, TEXT("Shading Model ID  : "), FontWhite); PrintShadingMode(Ctx, Data.ShadingModelID); Newline(Ctx, RectMax);
+		Print(Ctx, TEXT("Shading Model ID  : "), FontWhite); PrintShadingModel(Ctx, Data.ShadingModelID, FontRed); Newline(Ctx, RectMax);
 		Print(Ctx, TEXT(" Raw Custom Data  : "), FontWhite); Print(Ctx, Data.CustomData, FontYellow); Newline(Ctx, RectMax);
 		if (Data.ShadingModelID == SHADINGMODELID_CLEAR_COAT)
 		{

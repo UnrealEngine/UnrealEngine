@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 	TextureDerivedData.cpp: Derived data management for textures.
@@ -42,6 +43,7 @@
 #include "VT/LightmapVirtualTexture.h"
 #include "Serialization/CompactBinaryWriter.h"
 #include "Serialization/MemoryWriter.h"
+#include "Tasks/Task.h"
 #include "TextureBuildUtilities.h"
 #include "TextureCompiler.h"
 #include "TextureCompressorModule.h"
@@ -2436,12 +2438,12 @@ TFuture<TTuple<uint64, uint64>> FTexturePlatformData::LaunchEstimateOnDiskSizeTa
 
 	// Kick off a task with no dependencies that does the compression
 	// and posts the result to the future.
-	FGraphEventRef Task = FFunctionGraphTask::CreateAndDispatchWhenReady([State]()
+	UE::Tasks::Launch(UE_SOURCE_LOCATION, [State]()
 	{
 		uint64 CompressedByteCount=0, UncompressedByteCount=0;
 
 		EstimateOnDiskCompressionForTextureData(
-			State->MipData, 
+			State->MipData,
 			State->VTChunkData,
 			State->OodleCompressor,
 			State->OodleCompressionLevel,
@@ -2451,7 +2453,7 @@ TFuture<TTuple<uint64, uint64>> FTexturePlatformData::LaunchEstimateOnDiskSizeTa
 
 		State->Promise.SetValue(TTuple<uint64, uint64>(CompressedByteCount, UncompressedByteCount));
 		delete State;
-	}, TStatId(), nullptr, ENamedThreads::AnyBackgroundThreadNormalTask);
+	}, UE::Tasks::ETaskPriority::BackgroundNormal);
 
 	return ResultFuture;
 }

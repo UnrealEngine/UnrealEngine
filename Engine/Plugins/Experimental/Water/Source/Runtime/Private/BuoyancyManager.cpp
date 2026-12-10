@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "BuoyancyManager.h"
 #include "BuoyancyComponent.h"
@@ -7,8 +8,17 @@
 #include "WaterSubsystem.h"
 #include "PhysicsProxy/SingleParticlePhysicsProxy.h"
 #include "Engine/Engine.h"
+#include "Engine/World.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(BuoyancyManager)
+
+namespace UE::Water::Private
+{
+	// Managers that registered a sim callback, with their world. Used to clear their output handles when the world is destroyed
+	// without EndPlay (see ABuoyancyManager::BeginPlay). Game thread only.
+	static TArray<TPair<const UWorld*, ABuoyancyManager*>> ManagersWithSimCallback;
+	static FDelegateHandle PreWorldFinishDestroyHandle;
+}
 
 ABuoyancyManager::ABuoyancyManager(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
@@ -265,6 +275,39 @@ void ABuoyancyManager::BeginPlay()
 		{
 			OnPhysScenePreTickHandle = PhysScene->OnPhysScenePreTick.AddUObject(this, &ABuoyancyManager::Update);
 			AsyncCallback = PhysScene->GetSolver()->CreateAndRegisterSimCallbackObject_External<FBuoyancyManagerAsyncCallback>();
+
+			// #hack: This fix is being made in a way that is hotfix compatible. It should be fixed via the much simpler
+			// UObject::BeginDestroy to do the same clearing.
+			// EndPlay does not always run. For example, a world can be destroyed without EndPlay, or the
+			// engine can exit while PIE is running. In that case the world deletes the physics solver,
+			// and the solver deletes our callback. Our destructor then frees the output handles, which
+			// call into the deleted callback and crash.
+			//
+			// To avoid this, clear the handles right before the world deletes the solver. We look the
+			// manager up with a raw pointer, because a weak pointer may already be cleared at that point.
+			using namespace UE::Water::Private;
+			ManagersWithSimCallback.Emplace(World, this);
+			if (!PreWorldFinishDestroyHandle.IsValid())
+			{
+				PreWorldFinishDestroyHandle = FWorldDelegates::OnPreWorldFinishDestroy.AddLambda([](UWorld* DestroyedWorld)
+				{
+					for (int32 Index = ManagersWithSimCallback.Num() - 1; Index >= 0; --Index)
+					{
+						if (ManagersWithSimCallback[Index].Key != DestroyedWorld)
+						{
+							continue;
+						}
+
+						ABuoyancyManager* Manager = ManagersWithSimCallback[Index].Value;
+						ManagersWithSimCallback.RemoveAtSwap(Index);
+
+						// The callback itself doesn't need unregistering: the solver deletes it.
+						Manager->PendingOutputs.Empty();
+						Manager->LatestOutput = Chaos::TSimCallbackOutputHandle<FBuoyancyManagerAsyncOutput>();
+						Manager->AsyncCallback = nullptr;
+					}
+				});
+			}
 		}
 
 		for (const TWeakObjectPtr<UBuoyancyComponent>& BuoyancyComponentPtr : BuoyancyComponentsToRegister)
@@ -286,6 +329,8 @@ void ABuoyancyManager::EndPlay(const EEndPlayReason::Type EndPlayReason)
 
 	UActorComponent::GlobalCreatePhysicsDelegate.Remove(OnCreateDelegateHandle);
 	UActorComponent::GlobalDestroyPhysicsDelegate.Remove(OnDestroyDelegateHandle);
+
+	UE::Water::Private::ManagersWithSimCallback.RemoveAll([this](const TPair<const UWorld*, ABuoyancyManager*>& Entry) { return Entry.Value == this; });
 
 	PendingOutputs.Empty();
 	LatestOutput = Chaos::TSimCallbackOutputHandle<FBuoyancyManagerAsyncOutput>();

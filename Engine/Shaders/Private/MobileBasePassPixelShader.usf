@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 	MobileBasePassPixelShader.usf: Base pass pixel shader used with forward shading 
@@ -15,6 +16,13 @@
 #define EyeAdaptationStruct MobileBasePass
 
 #define ForwardLightStruct MobileBasePass.Forward
+// r.Mobile.LightFunctionAtlas: light functions are sampled from the light function atlas, bound as its own uniform buffer
+// (GetDirectionalLightData in MobileLightingCommon.ush sets the directional light's atlas index for the primitive's lighting channel;
+// DeferredLightingCommon.ush applies it)
+#if MOBILE_FORWARD_LIGHT_FUNCTION_ATLAS
+#define USE_LIGHT_FUNCTION_ATLAS 1
+#define LightFunctionAtlasStruct MobileLightFunctionAtlas.LightFunctionAtlas
+#endif
 #define ReflectionStruct MobileBasePass.ReflectionsParameters
 #define SubstrateStruct MobileBasePass.Substrate
 
@@ -83,7 +91,8 @@
 // Sky does not write to depth and must not overwrite GBuffer
 #define MOBILE_USE_GBUFFER (MOBILE_DEFERRED_SHADING && ((MATERIALBLENDING_SOLID || MATERIALBLENDING_MASKED) && !(MATERIAL_SHADINGMODEL_SINGLELAYERWATER && MOBILE_SINGLELAYERWATER_FALLBACK) && !MATERIAL_IS_SKY))
 
-#if MATERIAL_SHADINGMODEL_THIN_TRANSLUCENT || SUBSTRATE_BLENDING_TRANSLUCENT_COLOREDTRANSMITTANCE
+// SUBSTRATE_ENABLED is 0 here for materials compiled as legacy, which render colored transmittance as plain translucency
+#if MATERIAL_SHADINGMODEL_THIN_TRANSLUCENT || (SUBSTRATE_ENABLED && SUBSTRATE_BLENDING_TRANSLUCENT_COLOREDTRANSMITTANCE)
 	#define MOBILE_TRANSLUCENT_COLOR_TRANSMITTANCE 1
 #else
 	#define MOBILE_TRANSLUCENT_COLOR_TRANSMITTANCE 0
@@ -384,11 +393,18 @@ void Main(
 #endif
 	}
 
+#if MOBILE_FORWARD_LIGHT_FUNCTION_ATLAS && USE_LIGHT_FUNCTION_ATLAS
+	// Selects the directional light's atlas index by the lighting channel that selects MobileDirectionalLight
+	MobileForwardPrimitiveLightingChannelMask = GetPrimitive_LightingChannelMask(MaterialParameters.PrimitiveId);
+#endif
+
 #if OUTPUT_PIXEL_DEPTH_OFFSET
 	ApplyPixelDepthOffsetForMobileBasePass(MaterialParameters, PixelMaterialInputs, OutDepth);
 #endif
 	  
-#if !EARLY_Z_PASS_ONLY_MATERIAL_MASKING
+// Adreno's GLSL compiler asserts (!KILLSeen && "Bary after KILL instruction") when a barycentric-interpolated read is scheduled after the opacity-mask discard 
+// On GLES, defer the masked/LOD clip to the end of the shader so the KILL is emitted after every interpolant read and no barycentric fetch can follow it. 
+#if !EARLY_Z_PASS_ONLY_MATERIAL_MASKING && !COMPILER_GLSL_ES3_1
 	//Clip if the blend mode requires it.
 	GetMaterialCoverageAndClipping(MaterialParameters, PixelMaterialInputs);
 #endif
@@ -399,7 +415,8 @@ void Main(
 	half MaterialAO = GetMaterialAmbientOcclusion(PixelMaterialInputs);
 #if APPLY_AO
 	{
-		half GatheredAmbientOcclusion = ScreenSpaceShadowMaskSample.a;
+		// Mobile SSAO renders into its own texture (white when it did not run); the screen-space shadow mask holds only shadows
+		half GatheredAmbientOcclusion = Texture2DSample(MobileBasePass.AmbientOcclusionTexture, MobileBasePass.AmbientOcclusionSampler, BufferUV).r;
 		#if ALLOW_STATIC_LIGHTING
 			GatheredAmbientOcclusion = lerp(1.0, GatheredAmbientOcclusion, MobileBasePass.AmbientOcclusionStaticFraction);
 		#endif
@@ -1297,6 +1314,11 @@ void Main(
 	#if OUTPUT_GAMMA_SPACE
 		OutColor.rgb = sqrt(OutColor.rgb);
 	#endif
+#endif
+
+#if !EARLY_Z_PASS_ONLY_MATERIAL_MASKING && COMPILER_GLSL_ES3_1
+	// On GLES the masked/LOD clip only happens here so the KILL is emitted after every interpolant is read
+	GetMaterialCoverageAndClipping(MaterialParameters, PixelMaterialInputs);
 #endif
 
 #if MATERIAL_VIRTUALTEXTURE_FEEDBACK || LIGHTMAP_VT_ENABLED

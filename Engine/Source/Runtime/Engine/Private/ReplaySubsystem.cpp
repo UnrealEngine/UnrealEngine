@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "ReplaySubsystem.h"
 #include "Engine/Engine.h"
@@ -8,6 +9,7 @@
 #include "Engine/World.h"
 #include "Misc/CommandLine.h"
 #include "ReplayNetConnection.h"
+#include "UnrealEngine.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(ReplaySubsystem)
 
@@ -287,6 +289,8 @@ void UReplaySubsystem::StopReplay()
 		{
 			if (bWasReplaying && bLoadDefaultMapOnStop)
 			{
+				// Restores the editor's GWorld when called from editor context, e.g. a script.
+				FScopedConditionalWorldSwitcher WorldSwitcher(CurrentWorld);
 				GEngine->BrowseToDefaultMap(*GameInstance->GetWorldContext());
 			}
 		}

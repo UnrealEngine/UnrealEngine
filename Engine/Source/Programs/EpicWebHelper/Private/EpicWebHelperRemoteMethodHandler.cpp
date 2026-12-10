@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "EpicWebHelperRemoteMethodHandler.h"
 #include "EpicWebHelper.h"
@@ -14,6 +15,14 @@ bool FEpicWebHelperRemoteMethodHandler::Execute(const CefString&, CefRefPtr<CefV
 
 bool FEpicWebHelperRemoteObject::ExecuteMethod(const CefString& MethodName, CefRefPtr<CefV8Value> Object, const CefV8ValueList& Arguments, CefRefPtr<CefV8Value>& Retval, CefString& InException)
 {
+	// Results come back through the main frame, which a process hosting only an out-of-process iframe does not have.
+	CefRefPtr<CefFrame> OwningFrame = CreationContext->GetFrame();
+	if (!Browser->GetMainFrame().get() || !OwningFrame.get())
+	{
+		InException = "UObject methods cannot be called from this frame.";
+		return true;
+	}
+
 	CefRefPtr<CefV8Context> Context = CefV8Context::GetCurrentContext();
 	CefRefPtr<CefV8Exception> Exception;
 	CefRefPtr<CefV8Value> PromiseObjects;
@@ -62,7 +71,8 @@ bool FEpicWebHelperRemoteObject::ExecuteMethod(const CefString& MethodName, CefR
 	MessageArguments->SetString(2, CefString(TCHAR_TO_WCHAR(*CallbackGuid.ToString(EGuidFormats::Digits))));
 	MessageArguments->SetList(3, RemoteScripting->V8ArrayToCef(Arguments));
 
-	Browser->GetMainFrame()->SendProcessMessage(PID_BROWSER, Message);
+	// Sent through the binding's own frame so the browser can tell which frame called.
+	OwningFrame->SendProcessMessage(PID_BROWSER, Message);
 
 	return true;
 }

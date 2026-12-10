@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 #include "MaterialExpressionIn.h"
 #include "MaterialCompiler.h"
+#include "Materials/MIR/MIREmitter.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MaterialExpressionIn)
 
@@ -45,6 +47,18 @@ int32 UMaterialExpressionMaterialXIn::Compile(FMaterialCompiler* Compiler, int32
 	int32 IndexIn = Compiler->Mul(IndexA, Compiler->ComponentMask(IndexB, false, false, false, true));
 
 	return Compiler->Lerp(IndexB, IndexIn, IndexAlpha);
+}
+
+void UMaterialExpressionMaterialXIn::Build(MIR::FEmitter& Em)
+{
+	MIR::FValueRef AValue = Em.Input(&A);
+	MIR::FValueRef BValue = Em.Input(&B);
+	MIR::FValueRef AlphaValue = Em.InputDefaultFloat(&Alpha, ConstAlpha);
+
+	// A * b
+	MIR::FValueRef AlphaB = Em.Swizzle(BValue, MIR::FSwizzleMask(false, false, false, true));
+	MIR::FValueRef InValue = Em.Multiply(AValue, AlphaB);
+	Em.Output(0, Em.Lerp(BValue, InValue, AlphaValue));
 }
 
 void UMaterialExpressionMaterialXIn::GetCaption(TArray<FString>& OutCaptions) const

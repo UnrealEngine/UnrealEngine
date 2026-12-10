@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "SteamSharedModule.h"
 #include "Misc/CommandLine.h"
@@ -272,7 +273,7 @@ void FSteamSharedModule::LoadSteamModules()
 #if PLATFORM_MAC
 	FString SteamModuleFileName("libsteam_api.dylib");
 #else
-	UE_LOGF(LogSteamShared, Warning, "Loading libsteam_api.so");
+	UE_LOG(LogSteamShared, Verbose, TEXT("Loading libsteam_api.so"));
 	FString SteamModuleFileName("libsteam_api.so");
 #endif // PLATFORM_MAC
 

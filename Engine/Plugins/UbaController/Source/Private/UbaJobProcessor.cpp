@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "UbaJobProcessor.h"
 
@@ -21,6 +22,7 @@
 
 #include "HAL/FileManager.h"
 #include "HAL/PlatformFileManager.h"
+#include "Hash/xxhash.h"
 
 #include "Misc/Paths.h"
 #include "Misc/ScopeRWLock.h"
@@ -302,6 +304,12 @@ void FUbaJobProcessor::RunTaskWithUba(FDistributedBuildTask* Task)
 
 	uba::Config* Config = Config_Create();
 	uba::ConfigTable* RootTable = Config_RootTable(*Config);
+	if (UbaJobProcessorOptions::bAllowProcessReuse)
+	{
+		// UBA only reuses processes that have a reuse key
+		const uint64 ProcessReuseKey = FXxHash64::HashBuffer(*Data.Command, Data.Command.Len() * sizeof(TCHAR)).Hash;
+		ConfigTable_AddValueU64(*RootTable, TC("ProcessReuseKey"), ProcessReuseKey != 0 ? ProcessReuseKey : 1);
+	}
 	ConfigTable_AddValueString(*RootTable, TC("Application"), FStringToUbaStringConversion(*Data.Command).Get());
 	ConfigTable_AddValueString(*RootTable, TC("Arguments"), FStringToUbaStringConversion(*Parameters).Get());
 	ConfigTable_AddValueString(*RootTable, TC("Description"), UbaInputFileNameStr.Get());
@@ -552,9 +560,9 @@ void FUbaJobProcessor::StartUba()
 		SessionServer_UpdateStatus(UbaSessionServer, 0, 6, TC("Starting"), uba::LogEntryType_Info, nullptr);
 		HordeAgentManager = MakeUnique<FUbaHordeAgentManager>(ControllerModule.GetWorkingDirectory(), GetUbaBinariesPath());
 
-		HordeAgentManager->SetAddClientCallback([](void* UserData, const uba::tchar* Ip, uint16 Port, const uba::tchar* Crypto16Characters)
+		HordeAgentManager->SetAddClientCallback([](void* UserData, const uba::tchar* Ip, uint16 Port, const uba::tchar* Crypto)
 			{
-				return NetworkServer_AddClient(reinterpret_cast<uba::NetworkServer*>(UserData), Ip, Port, Crypto16Characters);
+				return NetworkServer_AddClient(reinterpret_cast<uba::NetworkServer*>(UserData), Ip, Port, Crypto);
 			}, UbaServer);
 
 		HordeAgentManager->SetUpdateStatusCallback([](void* UserData, const TCHAR* Status)

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "NiagaraSystemToolkitMode_Default.h"
 
@@ -17,7 +18,7 @@
 
 FNiagaraSystemToolkitMode_Default::FNiagaraSystemToolkitMode_Default(TWeakPtr<FNiagaraSystemToolkit> InSystemToolkit) : FNiagaraSystemToolkitModeBase(FNiagaraSystemToolkitModeBase::DefaultModeName, InSystemToolkit)
 {
-	TabLayout = FTabManager::NewLayout("Standalone_Niagara_System_Layout_v30")
+	TabLayout = FTabManager::NewLayout("Standalone_Niagara_System_Layout_v32")
 		->AddArea
 		(
 			FTabManager::NewPrimaryArea()->SetOrientation(Orient_Vertical)
@@ -32,6 +33,8 @@ FNiagaraSystemToolkitMode_Default::FNiagaraSystemToolkitMode_Default(TWeakPtr<FN
 						// Left top
 						FTabManager::NewStack()
 						->AddTab(ViewportTabID, ETabState::OpenedTab)
+						->AddTab(BlueprintPreviewTabID, ETabState::OpenedTab)
+						->SetForegroundTab(ViewportTabID)
 					)
 					
 					->Split(
@@ -281,6 +284,43 @@ void FNiagaraSystemToolkitMode_Default::ExtendToolbar()
 			}
 			ToolbarBuilder.EndSection();
 			
+			ToolbarBuilder.BeginSection("BlueprintPreview");
+			{
+				FUIAction TabToggleAction(
+					FExecuteAction::CreateLambda(
+						[TabManager = Toolkit->GetTabManager()]()
+						{
+							TSharedPtr<SDockTab> ExistingTab = TabManager->FindExistingLiveTab(FNiagaraSystemToolkitModeBase::BlueprintPreviewTabID);
+							if (ExistingTab)
+							{
+								ExistingTab->RequestCloseTab();
+							}
+							else
+							{
+								TabManager->TryInvokeTab(FNiagaraSystemToolkitModeBase::BlueprintPreviewTabID);
+							}
+						}
+					),
+					nullptr,
+					FIsActionChecked::CreateLambda(
+						[TabManager = Toolkit->GetTabManager()]()
+						{
+							return TabManager->FindExistingLiveTab(FNiagaraSystemToolkitModeBase::BlueprintPreviewTabID).IsValid();
+						}
+					)
+				);
+
+				ToolbarBuilder.AddToolBarButton(
+					TabToggleAction,
+					NAME_None,
+					LOCTEXT("BlueprintPreviewLabel", "BP Preview"),
+					LOCTEXT("BlueprintPreviewTooltip", "Open the Blueprint Preview tab: spawn an Actor Blueprint with the in-edit Niagara system injected, with its own viewport and play/pause/reset controls."),
+					FSlateIcon(FAppStyle::Get().GetStyleSetName(), "Icons.Blueprint"),
+					EUserInterfaceActionType::ToggleButton
+				);
+			}
+			ToolbarBuilder.EndSection();
+
 			ToolbarBuilder.BeginSection("Scalability");
 			{
 				FUIAction ScalabilityToggleAction(FExecuteAction::CreateRaw(Toolkit, &FNiagaraSystemToolkit::SetCurrentMode, FNiagaraSystemToolkitModeBase::ScalabilityModeName));

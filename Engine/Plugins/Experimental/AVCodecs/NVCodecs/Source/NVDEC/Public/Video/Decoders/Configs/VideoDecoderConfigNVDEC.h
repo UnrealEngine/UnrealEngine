@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -7,6 +8,8 @@
 #include "Video/Decoders/Configs/VideoDecoderConfigAV1.h"
 #include "Video/Decoders/Configs/VideoDecoderConfigH264.h"
 #include "Video/Decoders/Configs/VideoDecoderConfigH265.h"
+#include "Video/Decoders/Configs/VideoDecoderConfigVP8.h"
+#include "Video/Decoders/Configs/VideoDecoderConfigVP9.h"
 
 #include "NVDEC.h"
 
@@ -78,5 +81,11 @@ FAVResult FAVExtension::TransformConfig(FVideoDecoderConfigNVDEC& OutConfig, str
 
 template <>
 FAVResult FAVExtension::TransformConfig(FVideoDecoderConfigNVDEC& OutConfig, struct FVideoDecoderConfigAV1 const& InConfig);
+
+template <>
+FAVResult FAVExtension::TransformConfig(FVideoDecoderConfigNVDEC& OutConfig, struct FVideoDecoderConfigVP8 const& InConfig);
+
+template <>
+FAVResult FAVExtension::TransformConfig(FVideoDecoderConfigNVDEC& OutConfig, struct FVideoDecoderConfigVP9 const& InConfig);
 
 DECLARE_TYPEID(FVideoDecoderConfigNVDEC, NVDEC_API);

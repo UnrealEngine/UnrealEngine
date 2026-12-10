@@ -4,13 +4,13 @@
 
 #if WITH_LOW_LEVEL_TESTS
 
-#include "DerivedDataLegacyCacheStore.h"
+#include "DerivedDataCacheStore.h"
 #include "Misc/EnumClassFlags.h"
 
 namespace UE::DerivedData
 {
 
-class ITestCacheStore : public ILegacyCacheStore
+class ITestCacheStore : public ICacheStore
 {
 public:
 	virtual ECacheStoreFlags GetFlags() const = 0;

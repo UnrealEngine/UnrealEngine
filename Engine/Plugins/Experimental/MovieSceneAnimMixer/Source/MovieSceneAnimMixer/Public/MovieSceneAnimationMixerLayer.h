@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -39,16 +40,16 @@ public:
 	UMovieSceneAnimationMixerLayer(const FObjectInitializer& ObjInit);
 
 	/** Check if this layer contains a child track (vs sections) */
-	MOVIESCENEANIMMIXER_API bool HasChildTrack() const { return ChildTrack != nullptr; }
+	MOVIESCENEANIMMIXER_API bool HasChildTrack() const;
 
 	/** Get the child track occupying this layer (if any) */
-	MOVIESCENEANIMMIXER_API UMovieSceneTrack* GetChildTrack() const { return ChildTrack; }
+	MOVIESCENEANIMMIXER_API UMovieSceneTrack* GetChildTrack() const;
 
 	/** Set the child track for this layer */
 	MOVIESCENEANIMMIXER_API void SetChildTrack(UMovieSceneTrack* InTrack);
 
 	/** Get all section references in this layer */
-	MOVIESCENEANIMMIXER_API const TArray<TObjectPtr<UMovieSceneSection>>& GetSections() const { return Sections; }
+	MOVIESCENEANIMMIXER_API const TArray<TObjectPtr<UMovieSceneSection>>& GetSections() const;
 
 	/** Add a section reference to this layer  */
 	MOVIESCENEANIMMIXER_API void AddSection(UMovieSceneSection* Section);
@@ -60,10 +61,10 @@ public:
 	MOVIESCENEANIMMIXER_API bool ContainsSection(UMovieSceneSection* Section) const;
 
 	/** Get the number of sections in this layer */
-	MOVIESCENEANIMMIXER_API int32 GetNumSections() const { return Sections.Num(); }
+	MOVIESCENEANIMMIXER_API int32 GetNumSections() const;
 
 	/** Check if this layer is empty (no sections, no child track) */
-	MOVIESCENEANIMMIXER_API bool IsEmpty() const { return Sections.IsEmpty() && ChildTrack == nullptr; }
+	MOVIESCENEANIMMIXER_API bool IsEmpty() const;
 
 	MOVIESCENEANIMMIXER_API int32 GetLayerIndex() const;
 
@@ -77,7 +78,7 @@ public:
 	MOVIESCENEANIMMIXER_API void SetDisplayName(const FText& InDisplayName);
 
 	/** Check if this layer has a custom display name */
-	MOVIESCENEANIMMIXER_API bool HasCustomDisplayName() const { return !DisplayName.IsEmpty(); }
+	MOVIESCENEANIMMIXER_API bool HasCustomDisplayName() const;
 #endif
 
 private:

@@ -1,4 +1,5 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -76,7 +77,19 @@ public:
 	/** @return Event that is broadcast to when the tool has been closed */
 	FSimpleMulticastDelegate& OnToolClosed() { return OnCloseDelegate; };
 
-	/**  */
+	/**
+	 * Determines if tool activation should wait until the drag threshold is crossed.
+	 * The tool still receives OnMouseButtonDown immediately so it can capture the true interaction origin.
+	 *
+	 * Contract for tools returning true:
+	 * - The press arrives before NotifyToolActivated, while IsToolActivated() is still false.
+	 * - The tool must handle that press and return FReply::Handled(), or it will never be activated.
+	 *   The controller enforces this with an ensure.
+	 * - The controller captures the mouse on the returned reply. Tools may still add reply options
+	 *   such as high precision movement or throttling prevention.
+	 * - NotifyToolActivated fires at the drag threshold. Any state created during the press is the
+	 *   tool's to preserve. The threshold-crossing event arrives afterwards as a normal mouse move.
+	 */
 	virtual bool WantsDeferredDragThresholdActivation() const { return false; }
 
 	/**
@@ -90,6 +103,12 @@ public:
 		return false;
 	}
 
+	/** @return True if the tool's own hit boxes are under the cursor, taking those pixels from the keys, marks and range handles drawn below them */
+	virtual bool WantsPriorityOverContent(const FMouseInputData& InMouseInput) const
+	{
+		return false;
+	}
+
 	/**
 	 * @return True if the tool wants to intercept the current mouse state in an input
 	 * prepass before standard hit testing and interaction dispatch by the controller.
@@ -99,10 +118,13 @@ public:
 	 */
 	virtual bool WantsInputPrepass(const FMouseInputData& InMouseInput) const = 0;
 
-	/**  */
+	/** Paints the tool over the keys, the marks and the range handles, and under the playhead */
 	virtual int32 Paint(FMouseDrawInputData& MouseDrawInput) const = 0;
 
-	/** Returns the range in tick resolution frames that the tool is currently operating on. */
+	/** Paints after the playhead, for tool visuals that need to sit on top of it */
+	virtual int32 PaintOverlay(FMouseDrawInputData& MouseDrawInput) const = 0;
+
+	/** Returns the range in tick resolution frames that the tool is currently operating on, using TRange bound semantics [InclusiveStart, ExclusiveEnd). */
 	virtual TRange<FFrameNumber> GetToolRange() const = 0;
 
 	/** @return Array of keys that the tool is currently operating on. */

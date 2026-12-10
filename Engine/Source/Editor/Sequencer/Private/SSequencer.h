@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -237,8 +238,11 @@ public:
 		/** Called when the user adds a marked frame */
 		SLATE_EVENT(FOnAddMarkedFrame, OnAddMarkedFrame)
 
-		/** Called when all marked frames should be deleted */
-		SLATE_EVENT( FSimpleDelegate, OnDeleteAllMarkedFrames)
+		/** Called when the user adds a marked frame range */
+		SLATE_EVENT(FOnAddMarkedFrameRange, OnAddMarkedFrameRange)
+
+		/** Called when all marked frames of a specific type should be deleted */
+		SLATE_EVENT(FOnDeleteMarkedFrames, OnDeleteMarkedFrames)
 
 		/** Whether marked frames are locked */
 		SLATE_ATTRIBUTE( bool, AreMarkedFramesLocked )
@@ -372,18 +376,25 @@ protected:
 	virtual FReply OnDragOver( const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent ) override;
 	virtual FReply OnDrop( const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent ) override;
 	virtual FReply OnKeyDown( const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent ) override;
+	virtual FReply OnKeyUp( const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent ) override;
 	virtual void OnFocusChanging( const FWeakWidgetPath& PreviousFocusPath, const FWidgetPath& NewWidgetPath, const FFocusEvent& InFocusEvent ) override;
 	virtual FReply OnMouseButtonDown(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
 	virtual void OnMouseEnter(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
 	virtual void OnMouseLeave(const FPointerEvent& MouseEvent) override;
+	virtual FReply OnFocusReceived(const FGeometry& MyGeometry, const FFocusEvent& InFocusEvent) override;
 
 private:
+
+	/** Keep the pinned/main tree slot sizing in sync with whether any unpinned items remain.
+	 * Driven from UpdateLayoutTree() since that is the only path that can change the pinned/unpinned split. */
+	void UpdatePinnedAreaLayout();
 
 	static constexpr float CommonPadding = 3.f;
 
 	TSharedRef<SWidget> ConstructToolBar();
 	TSharedRef<SWidget> ConstructSidebarContent();
 	TSharedRef<SWidget> ConstructFilterBarContent();
+	TSharedRef<SWidget> ConstructOutlinerContent(const TSharedRef<FSequencer>& InSequencer);
 	TSharedRef<SSplitter> ConstructOutlinerAndTrackArea(const FArguments& InArgs, const FTimeSliderArgs& InTimeSliderArgs);
 	TSharedRef<SWidget> ConstructMainTreeView(const TSharedRef<FSequencer>& InSequencer);
 	TSharedRef<SWidget> ConstructTransportPanel(const TSharedRef<ISequencer>& InSequencer);
@@ -744,6 +755,11 @@ private:
 	 * Built once at Sequencer initialize and used when rebuilding the main content container when the sidebar is added/removed. */
 	TSharedPtr<SSplitter> OutlinerAndTrackAreaContent;
 
+	/** Empty SOverlay slot in the section area, populated post-Construct by the widgets returned
+	 * from ISequencerModule's RegisterSequencerOverlayWidget delegates. Sits at z-order 18, above
+	 * the track area (z 10/15) but below the scrub-position overlay (z 20). */
+	TSharedPtr<SOverlay> SectionAreaToolOverlayContainer;
+
 	/** Contains the outliner tree and track area. Used by GetPinnedAreaMaxHeight().
 	 * Built once at Sequencer initialize and used when rebuilding the main content container when the sidebar is added/removed. */
 	TSharedPtr<SVerticalBox> MainSequencerArea;
@@ -804,6 +820,12 @@ private:
 	/** Exposing these slots so the equivalent track areas can match their height */
 	SVerticalBox::FSlot* OutlinerSearchAndFilterSlot = nullptr;
 	SVerticalBox::FSlot* OutlinerPinnedSlot = nullptr;
+
+	/** The main (unpinned) tree slot, flipped between fill and auto by UpdatePinnedAreaLayout(). */
+	SVerticalBox::FSlot* OutlinerTreeSlot = nullptr;
+
+	/** True while the pinned area is set to fill the main area (i.e. there are pinned but no unpinned items). */
+	bool bPinnedAreaFillsMainArea = false;
 
 	/** Width of the outliner tree. Mainly used while sizing so we don't need to SaveConfig() and query settings, which causes a performance hit */
 	mutable float TreeViewWidth = 0.f;

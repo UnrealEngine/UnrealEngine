@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -36,6 +37,19 @@ class UPCGEditorGraph;
 struct FEdGraphPinType;
 #endif // WITH_EDITOR
 
+/** Result of validating or adding a direct graph edge. Filters and conversions must be inserted before adding the edge. */
+UENUM(BlueprintType)
+enum class EPCGGraphConnectionResult : uint8
+{
+	Success,
+	InvalidNode,
+	InvalidPin,
+	IncompatibleTypes,
+	RequiresFilter,
+	RequiresConversion,
+	CycleDetected
+};
+
 enum class EPCGGraphParameterEvent
 {
 	GraphChanged,
@@ -71,6 +85,17 @@ enum class EPCGGraphUsage
 	Asset,
 	/** Used for standalone graphs that affect the currently loaded level and can be run from the content browser. */
 	Level
+};
+
+UENUM()
+enum class EPCGHiGenCookScope : uint8
+{
+	/** Cook compiled data for all generation grid configurations. */
+	All,
+	/** Cook only the hierarchical generation grid sets (used by HiGen partitioned components). */
+	HiGenOnly,
+	/** Cook only the non-hierarchical grid set (used by non-partitioned and partitioned-non-HiGen components). */
+	NonHiGenOnly
 };
 
 /**
@@ -472,9 +497,17 @@ public:
 	UFUNCTION(BlueprintCallable, Category = Graph)
 	UE_API void RemoveNodes(TArray<UPCGNode*>& InNodes);
 
-	/** Adds a directed edge in the graph. Returns the "To" node for easy chaining */
+	/** Adds a type-compatible directed edge. Returns the "To" node for chaining, or nullptr on failure. See TryAddEdge for a failure reason. */
 	UFUNCTION(BlueprintCallable, Category = Graph)
 	UE_API UPCGNode* AddEdge(UPCGNode* From, const FName& FromPinLabel, UPCGNode* To, const FName& ToPinLabel);
+
+	/** Validates node ownership, pin labels, cycles and types without modifying the graph. */
+	UFUNCTION(BlueprintCallable, Category = Graph, meta = (ScriptNoExport))
+	UE_API EPCGGraphConnectionResult ValidateEdge(const UPCGNode* From, const FName& FromPinLabel, const UPCGNode* To, const FName& ToPinLabel, FText& OutReason) const;
+
+	/** Adds a direct edge, or reports why it cannot be added. Rejection leaves existing edges unchanged; an existing connection succeeds without changes. */
+	UFUNCTION(BlueprintCallable, Category = Graph, meta = (ScriptNoExport))
+	UE_API EPCGGraphConnectionResult TryAddEdge(UPCGNode* From, const FName& FromPinLabel, UPCGNode* To, const FName& ToPinLabel, FText& OutReason);
 
 	/** Removes an edge in the graph. Returns true if an edge was removed. */
 	UFUNCTION(BlueprintCallable, Category = Graph)
@@ -501,7 +534,7 @@ public:
 	/** Duplicate a given node by creating a new node with the same settings and properties, but without any edges and add it to the graph */
 	UE_API TObjectPtr<UPCGNode> ReconstructNewNode(const UPCGNode* InNode);
 
-	/** Creates an edge between two nodes/pins based on the labels. Returns true if the To node has removed other edges (happens with single pins) */
+	/** Creates a type-compatible edge. Returns true if the To node removed other edges (single pins), not whether creation succeeded. See TryAddEdge. */
 	UE_API bool AddLabeledEdge(UPCGNode* From, const FName& InboundLabel, UPCGNode* To, const FName& OutboundLabel);
 
 	/** Returns true if the current graph contains directly the specified node. This does not query recursively (through subgraphs). */
@@ -557,6 +590,7 @@ public:
 	
 	UE_API void DisableNotificationsForEditor();
 	UE_API void EnableNotificationsForEditor();
+	bool AreNotificationsForEditorDisabled() const { return GraphChangeNotificationsDisableCounter > 0; }
 	UE_API void ToggleUserPausedNotificationsForEditor();
 	bool NotificationsForEditorArePausedByUser() const { return bUserPausedNotificationsInGraphEditor; }
 
@@ -568,6 +602,9 @@ public:
 
 	const TArray<TObjectPtr<UObject>>& GetExtraEditorNodes() const { return ExtraEditorNodes; }
 	UE_API void SetExtraEditorNodes(const TArray<TObjectPtr<const UObject>>& InNodes);
+
+	/** Stores copies of editor extras and optionally maps the supplied objects to those copies. */
+	UE_API void SetExtraEditorNodes(const TArray<TObjectPtr<const UObject>>& InNodes, TMap<const UObject*, UObject*>* OutNodeMapping);
 
 	const TArray<FPCGGraphCommentNodeData>& GetCommentNodes() const { return CommentNodes; }
 	void SetCommentNodes(TArray<FPCGGraphCommentNodeData> InNodes) { CommentNodes = std::move(InNodes); }
@@ -762,6 +799,18 @@ protected:
 	FPerPlatformBool ShouldCook = true;
 
 #if WITH_EDITORONLY_DATA
+	/**
+	 * Controls which generation grid configurations this graph cooks compiled data for.
+	 * Restricting this skips cooking the unused set, reducing cooked memory. Only applies when hierarchical generation is enabled.
+	 * Leave as All unless you know how every component referencing this graph is configured.
+	 */
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, AdvancedDisplay, Category = Cooking, meta=(PCGNoHash, EditCondition="!IsEmbeddedSubgraph() && bUseHierarchicalGeneration", EditConditionHides))
+	EPCGHiGenCookScope HiGenCookScope = EPCGHiGenCookScope::All;
+
+	/** This flag drives the cook of this graph for cooked editors. This is different from "ShouldCook" that is purely runtime cook. */
+	UPROPERTY(EditAnywhere, Category = Cooking, meta=(DisplayAfter="ShouldCook"))
+	bool bAllowUseInCookedEditor = true;
+
 	/** When true the Debug flag in the graph editor will display debug information contextually for the selected debug object. Otherwise
 	* debug information is displayed for all components using a graph (requires regenerate).
 	*/
@@ -780,6 +829,9 @@ protected:
 	TObjectPtr<UPCGGraphCompilationData> CookedCompilationData = nullptr;
 
 private:
+	/** Mutates a previously validated connection and returns whether other edges were removed. */
+	bool AddValidatedEdge(UPCGPin* FromPin, UPCGPin* ToPin);
+
 #if WITH_EDITORONLY_DATA
 	/** Cached pin data to get type information without loading. */
 	UPROPERTY(AssetRegistrySearchable)
@@ -832,9 +884,10 @@ private:
 	mutable FComputeGraphInstancePool AllComputeGraphInstances;
 
 #if WITH_EDITOR
-	/** Sends a change notification. Demotes change if the compiled tasks are not significantly changed. */
+	UE_DEPRECATED(5.9, "Use NotifyGraphChanged instead. The change demotion logic now runs inside NotifyGraphChanged, and the bForce argument is obsolete.")
 	UE_API void NotifyGraphStructureChanged(EPCGChangeType ChangeType, bool bForce = false);
 
+	/** Sends a change notification. Demotes change if the compiled tasks are not significantly changed. */
 	UE_API void NotifyGraphChanged(EPCGChangeType ChangeType);
 
 	UE_API void OnNodeChanged(UPCGNode* InNode, EPCGChangeType ChangeType);

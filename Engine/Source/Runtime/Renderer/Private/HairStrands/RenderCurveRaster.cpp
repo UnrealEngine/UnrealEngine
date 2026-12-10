@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "SceneRendering.h"
 #include "ScenePrivate.h"
@@ -600,7 +601,7 @@ void AddRenderCurveRasterPipeline(
 	const uint32 IndirectArgsSizeInBytes = FMath::Max(uint32(sizeof(FRHIDispatchIndirectParameters)), 16u); // Needs at least 4 elements
 	const bool bDebug = CVarRenderCurveDebug.GetValueOnRenderThread() > 0;
 	const FViewInfo& View = Views[0];
-	auto ShaderMap = GetGlobalShaderMap(GMaxRHIFeatureLevel);//TODO
+	auto ShaderMap = GetGlobalShaderMap(View.GetShaderPlatform());
 
 	FRenderCurveMemoryTracker MemoryTracker;
 

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Queries/QueryContextCapabilities/RowBatch.h"
 
@@ -15,17 +16,17 @@ namespace UE::Editor::DataStorage::Queries
 	// IContextEnvironment
 	//
 
-	uint32 FRowBatchInfoContextCapability::GetBatchRowCount(const IContextEnvironment& Environment)
+	uint32 FCurrentBatchInfoContextCapability::GetBatchRowCount(const IContextEnvironment& Environment)
 	{
 		return Environment.GetBatchRows().Num();
 	}
 
-	FRowHandleArrayView FRowBatchInfoContextCapability::GetBatchRowHandles(const IContextEnvironment& Environment)
+	FRowHandleArrayView FCurrentBatchInfoContextCapability::GetBatchRowHandles(const IContextEnvironment& Environment)
 	{
 		return Environment.GetBatchRows();
 	}
 
-	bool FRowBatchInfoContextCapability::CurrentBatchTableHasColumns(
+	bool FCurrentBatchInfoContextCapability::CurrentBatchTableHasColumns(
 		const IContextEnvironment& Environment, TConstArrayView<const UScriptStruct*> Columns)
 	{
 		return FCurrentTableInfoContextCapability::CurrentTableHasColumns(Environment, Columns);
@@ -38,13 +39,13 @@ namespace UE::Editor::DataStorage::Queries
 	// FProcessorContextEnvironment
 	// 
 
-	bool FRowBatchInfoContextCapability::CurrentBatchTableHasColumns(
+	bool FCurrentBatchInfoContextCapability::CurrentBatchTableHasColumns(
 		const FProcessorContextEnvironment& Environment, TConstArrayView<const UScriptStruct*> Columns)
 	{
 		return FCurrentTableInfoContextCapability::CurrentTableHasColumns(Environment, Columns);
 	}
 
-	const void* FRowBatchInfoContextCapability::GetColumnBatchAddress(
+	const void* FCurrentBatchInfoContextCapability::GetColumnBatchAddress(
 		const FProcessorContextEnvironment& Environment, const UScriptStruct* ColumnType)
 	{
 		checkf(UE::Mass::IsA<FMassFragment>(ColumnType), TEXT("Trying to retrieve a data pointer for column '%s' which doesn't have data."),
@@ -53,7 +54,7 @@ namespace UE::Editor::DataStorage::Queries
 		return Environment.HasSubRange() ? Base + Environment.SubRangeStart * ColumnType->GetStructureSize() : Base;
 	}
 
-	void* FRowBatchInfoContextCapability::GetMutableColumnBatchAddress(
+	void* FCurrentBatchInfoContextCapability::GetMutableColumnBatchAddress(
 		FProcessorContextEnvironment& Environment, const UScriptStruct* ColumnType)
 	{
 		checkf(UE::Mass::IsA<FMassFragment>(ColumnType), TEXT("Trying to retrieve a data pointer for column '%s' which doesn't have data."),
@@ -68,13 +69,13 @@ namespace UE::Editor::DataStorage::Queries
 	// FConstProcessorContextEnvironment
 	// 
 
-	bool FRowBatchInfoContextCapability::CurrentBatchTableHasColumns(
+	bool FCurrentBatchInfoContextCapability::CurrentBatchTableHasColumns(
 		const FConstProcessorContextEnvironment& Environment, TConstArrayView<const UScriptStruct*> Columns)
 	{
 		return FCurrentTableInfoContextCapability::CurrentTableHasColumns(Environment, Columns);
 	}
 
-	const void* FRowBatchInfoContextCapability::GetColumnBatchAddress(
+	const void* FCurrentBatchInfoContextCapability::GetColumnBatchAddress(
 		const FConstProcessorContextEnvironment& Environment, const UScriptStruct* ColumnType)
 	{
 		checkf(UE::Mass::IsA<FMassFragment>(ColumnType), TEXT("Trying to retrieve a data pointer for column '%s' which doesn't have data."),
@@ -89,7 +90,7 @@ namespace UE::Editor::DataStorage::Queries
 	// FDirectContextEnvironment
 	//
 
-	const void* FRowBatchInfoContextCapability::GetColumnBatchAddress(const FDirectContextEnvironment& Environment, const UScriptStruct* ColumnType)
+	const void* FCurrentBatchInfoContextCapability::GetColumnBatchAddress(const FDirectContextEnvironment& Environment, const UScriptStruct* ColumnType)
 	{
 		checkf(UE::Mass::IsA<FMassFragment>(ColumnType), TEXT("Trying to retrieve a data pointer for column '%s' which doesn't have data."),
 			ColumnType ? *ColumnType->GetName() : TEXT("<null>"));
@@ -99,7 +100,7 @@ namespace UE::Editor::DataStorage::Queries
 			: nullptr;
 	}
 
-	void* FRowBatchInfoContextCapability::GetMutableColumnBatchAddress(FDirectContextEnvironment& Environment, const UScriptStruct* ColumnType)
+	void* FCurrentBatchInfoContextCapability::GetMutableColumnBatchAddress(FDirectContextEnvironment& Environment, const UScriptStruct* ColumnType)
 	{
 		checkf(UE::Mass::IsA<FMassFragment>(ColumnType), TEXT("Trying to retrieve a data pointer for column '%s' which doesn't have data."),
 			ColumnType ? *ColumnType->GetName() : TEXT("<null>"));
@@ -113,7 +114,7 @@ namespace UE::Editor::DataStorage::Queries
 	// FConstDirectContextEnvironment
 	//
 
-	const void* FRowBatchInfoContextCapability::GetColumnBatchAddress(const FConstDirectContextEnvironment& Environment, const UScriptStruct* ColumnType)
+	const void* FCurrentBatchInfoContextCapability::GetColumnBatchAddress(const FConstDirectContextEnvironment& Environment, const UScriptStruct* ColumnType)
 	{
 		checkf(UE::Mass::IsA<FMassFragment>(ColumnType), TEXT("Trying to retrieve a data pointer for column '%s' which doesn't have data."),
 			ColumnType ? *ColumnType->GetName() : TEXT("<null>"));

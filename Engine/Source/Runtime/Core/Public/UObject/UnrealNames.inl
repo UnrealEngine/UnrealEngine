@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 // [[ IncludeTool: Inline ]] // Markup to tell IncludeTool that this file is state changing and cannot be optimized out.
 
@@ -16,7 +17,7 @@ REGISTER_NAME(1,ByteProperty)
 REGISTER_NAME(2,IntProperty)
 REGISTER_NAME(3,BoolProperty)
 REGISTER_NAME(4,FloatProperty)
-REGISTER_NAME(5,ObjectProperty) // ClassProperty shares the same tag
+REGISTER_NAME(5,ObjectProperty) // ClassProperty shares the same tag - FClassProperty doesn't override FObjectProperty::GetID()
 REGISTER_NAME(6,NameProperty)
 REGISTER_NAME(7,DelegateProperty)
 REGISTER_NAME(8,DoubleProperty)
@@ -30,7 +31,7 @@ REGISTER_NAME(15,InterfaceProperty)
 REGISTER_NAME(16,MulticastDelegateProperty)
 //REGISTER_NAME(17,Available)
 REGISTER_NAME(18,LazyObjectProperty)
-REGISTER_NAME(19,SoftObjectProperty) // SoftClassProperty shares the same tag
+REGISTER_NAME(19,SoftObjectProperty) // SoftClassProperty shares the same tag - FSoftClassProperty doesn't override FSoftObjectProperty::GetID()
 REGISTER_NAME(20,Int64Property)
 REGISTER_NAME(21,Int32Property)
 REGISTER_NAME(22,Int16Property)
@@ -57,6 +58,8 @@ REGISTER_NAME(38,WeakObjectProperty)
 REGISTER_NAME(39,MulticastSparseDelegateProperty)
 REGISTER_NAME(40,FieldPathProperty)
 REGISTER_NAME(41,MulticastInlineDelegateProperty)
+REGISTER_NAME(42,ClassProperty)
+REGISTER_NAME(43,SoftClassProperty)
 
 
 // Special types.
@@ -233,6 +236,7 @@ REGISTER_NAME(292,MeshNetDriver)
 REGISTER_NAME(293,LiveStreamVoice)
 REGISTER_NAME(294,LiveStreamAnimation)
 REGISTER_NAME(295,DataStream)
+REGISTER_NAME(296,QueuedActor)
 
 // Texture settings.
 REGISTER_NAME(300,Linear)

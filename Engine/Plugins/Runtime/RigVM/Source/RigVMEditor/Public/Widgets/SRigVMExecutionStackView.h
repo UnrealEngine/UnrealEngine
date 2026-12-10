@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -61,6 +62,8 @@ public:
 	FRigVMCallstack Callstack;
 	ERigVMOpCode OpCode;
 	FString Label;
+	// True when this instruction runs a nativized callable rather than the interpreted function.
+	bool bIsNativized = false;
 	TArray<TSharedPtr<FRigStackEntry>> Children;
 	TOptional<TArray<TSharedPtr<FRigStackEntry>>> FilteredChildren;
 	mutable TOptional<bool> ShowAsFadedOut;
@@ -174,6 +177,9 @@ private:
 
 	/** Offers a dialog to move to a specific instruction */
 	UE_API void HandleGoToInstruction();
+
+	/** Expands all of the ancestors of an entry so that it has a row in the tree */
+	UE_API void ExpandParentEntries(const TSharedPtr<FRigStackEntry>& InEntry);
 
 	/** Selects the target instructions for the current selection */
 	UE_API void HandleSelectTargetInstructions();

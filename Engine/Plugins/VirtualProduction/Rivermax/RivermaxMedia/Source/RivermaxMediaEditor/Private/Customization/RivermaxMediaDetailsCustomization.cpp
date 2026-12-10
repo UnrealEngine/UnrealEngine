@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "RivermaxMediaDetailsCustomization.h"
 
@@ -34,14 +35,20 @@ void FRivermaxMediaDetailsCustomization::CustomizeDetails(IDetailLayoutBuilder& 
 				[
 					SNew(SButton)
 						.Text(FText::FromString("Export SDP"))
-						.OnClicked(FOnClicked::CreateRaw(this, &FRivermaxMediaDetailsCustomization::OnExportSDP, Output))
+						.OnClicked(FOnClicked::CreateRaw(this, &FRivermaxMediaDetailsCustomization::OnExportSDP, TWeakObjectPtr<URivermaxMediaOutput>(Output)))
 				];
 		}
 	}
 }
 
-FReply FRivermaxMediaDetailsCustomization::OnExportSDP(URivermaxMediaOutput* Output)
+FReply FRivermaxMediaDetailsCustomization::OnExportSDP(TWeakObjectPtr<URivermaxMediaOutput> WeakOutput)
 {
+	URivermaxMediaOutput* Output = WeakOutput.Get();
+	if (!Output)
+	{
+		return FReply::Handled();
+	}
+
 	IDesktopPlatform* DesktopPlatform = FDesktopPlatformModule::Get();
 	if (DesktopPlatform)
 	{

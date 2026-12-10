@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 	VirtualShadowMapPageManagement.usf: 
@@ -77,22 +78,36 @@ uint MipMask4x4(uint Mask4x4, uint2 FracPos)
 Texture2D<uint> InPageFlags;
 Texture2D<uint> InPageReceiverMasks;
 
-RWTexture2D<uint> OutPageFlagMips_0;
-RWTexture2D<uint> OutPageFlagMips_1;
-RWTexture2D<uint> OutPageFlagMips_2;
-RWTexture2D<uint> OutPageFlagMips_3;
-RWTexture2D<uint> OutPageFlagMips_4;
-RWTexture2D<uint> OutPageFlagMips_5;
-//RWTexture2D<uint> OutPageFlagMips_6;
-
-RWTexture2D<uint> OutPageReceiverMaskMips_0;
+// The NUM_MIP_LEVELS includes the base level, which is not included in the UAV array
+#if VSM_MAX_MIP_LEVELS > 1
+RWTexture2D<uint> OutPageReceiverMaskMips_0; // Mip 1
+#endif
+#if VSM_MAX_MIP_LEVELS > 2
+// Hierarchical page-flag mip UAVs. Slot N is physical mip N+1 of the PageFlags page table (NumMips =
+// GetMaxMipLevels()-1), so it exists iff VSM_MAX_MIP_LEVELS > N+2.
+RWTexture2D<uint> OutPageFlagMips_0; // Mip 1
 RWTexture2D<uint> OutPageReceiverMaskMips_1;
+#endif
+#if VSM_MAX_MIP_LEVELS > 3
+RWTexture2D<uint> OutPageFlagMips_1;
 RWTexture2D<uint> OutPageReceiverMaskMips_2;
+#endif
+#if VSM_MAX_MIP_LEVELS > 4
+RWTexture2D<uint> OutPageFlagMips_2;
 RWTexture2D<uint> OutPageReceiverMaskMips_3;
+#endif
+#if VSM_MAX_MIP_LEVELS > 5
+RWTexture2D<uint> OutPageFlagMips_3;
 RWTexture2D<uint> OutPageReceiverMaskMips_4;
+#endif
+#if VSM_MAX_MIP_LEVELS > 6
+RWTexture2D<uint> OutPageFlagMips_4;
 RWTexture2D<uint> OutPageReceiverMaskMips_5;
+#endif
+#if VSM_MAX_MIP_LEVELS > 7
+RWTexture2D<uint> OutPageFlagMips_5;
 RWTexture2D<uint> OutPageReceiverMaskMips_6;
-
+#endif
 
 bool ProcessMipLevel(RWTexture2D<uint> OutPageFlagMip, uint Flag, FVSMPageOffset PageOffset, uint HMipLevel)
 {
@@ -214,27 +229,42 @@ void GenerateHierarchicalPageFlags(uint ThreadId : SV_DispatchThreadID)
 		{
 			return;
 		}
+		
+#if VSM_MAX_MIP_LEVELS > 1
 
 		// Loop over H flag levels, this builds a mip pyramid over _each_ mip level in the page table
 		// the 0-th level in this hiearchy is the page table mip level itself.
+#if VSM_MAX_MIP_LEVELS > 2
 		uint MaxHLevel = VSM_MAX_MIP_LEVELS - MipLevel;
 
 // Manually unrolled to work with "array" of textures, 
 // NOTE: returns when done!
 		bool bDone = false;
+		// Slot L is mip L+1 of PageFlags; it exists iff VSM_MAX_MIP_LEVELS > L+2
 #define PROCESS_LEVEL(_Level_) \
 		if (_Level_ < MaxHLevel && !bDone) { \
 			bDone = ProcessMipLevel(OutPageFlagMips_##_Level_, Flag, GlobalPageTableEntryIndex, _Level_ + 1);	\
 		}
 
 		PROCESS_LEVEL(0);
+#if VSM_MAX_MIP_LEVELS > 3
 		PROCESS_LEVEL(1);
+#endif
+#if VSM_MAX_MIP_LEVELS > 4
 		PROCESS_LEVEL(2);
+#endif
+#if VSM_MAX_MIP_LEVELS > 5
 		PROCESS_LEVEL(3);
+#endif
+#if VSM_MAX_MIP_LEVELS > 6
 		PROCESS_LEVEL(4);
+#endif
+#if VSM_MAX_MIP_LEVELS > 7
 		PROCESS_LEVEL(5);
+#endif
 
 #undef PROCESS_LEVEL
+#endif // VSM_MAX_MIP_LEVELS > 2
 
 		BRANCH
 		if (ProjectionData.bUseReceiverMask)
@@ -253,13 +283,27 @@ void GenerateHierarchicalPageFlags(uint ThreadId : SV_DispatchThreadID)
 			// early out if PreviousMask4x4 == Mask4x4? Will it ever?
 
 			// 2. propagate upwards, at this point it is all self-similar as we shrink a 4x4 -> 2x2 word and store back
+			// Slot L is mip L+1 of PageReceiverMasks; it exists iff VSM_MAX_MIP_LEVELS > L+1
+#if VSM_MAX_MIP_LEVELS > 2
 			ProcessMaskMip4x4(OutPageReceiverMaskMips_1, Mask4x4, MaskAddress);
+#endif
+#if VSM_MAX_MIP_LEVELS > 3
 			ProcessMaskMip4x4(OutPageReceiverMaskMips_2, Mask4x4, MaskAddress);
+#endif
+#if VSM_MAX_MIP_LEVELS > 4
 			ProcessMaskMip4x4(OutPageReceiverMaskMips_3, Mask4x4, MaskAddress);
+#endif
+#if VSM_MAX_MIP_LEVELS > 5
 			ProcessMaskMip4x4(OutPageReceiverMaskMips_4, Mask4x4, MaskAddress);
+#endif
+#if VSM_MAX_MIP_LEVELS > 6
 			ProcessMaskMip4x4(OutPageReceiverMaskMips_5, Mask4x4, MaskAddress);
-			ProcessMaskMip4x4(OutPageReceiverMaskMips_6, Mask4x4, MaskAddress);			
+#endif
+#if VSM_MAX_MIP_LEVELS > 7
+			ProcessMaskMip4x4(OutPageReceiverMaskMips_6, Mask4x4, MaskAddress);
+#endif
 		}
+#endif // VSM_MAX_MIP_LEVELS > 1
 	}
 }
 
@@ -283,11 +327,13 @@ struct FMappedMipPropagator
 		{
 			const uint NumLevel0Entries = VSM_LEVEL0_DIM_PAGES_XY * VSM_LEVEL0_DIM_PAGES_XY;
 			uint LoopEndXY = Setup.GetLoopEnd(0);
-			for (uint PageY = Setup.LoopStart.y; PageY < LoopEndXY; PageY += Setup.LoopStride)
+			// Each thread loads and resolves a 2x2 quad of pages, performing one shared coarser page search
+			const uint LoopStrideQuad = Setup.LoopStride * 2;
+			for (uint PageY = Setup.LoopStart.y << 1u; PageY < LoopEndXY; PageY += LoopStrideQuad)
 			{
-				for (uint PageX = Setup.LoopStart.x; PageX < LoopEndXY; PageX += Setup.LoopStride)
+				for (uint PageX = Setup.LoopStart.x << 1u; PageX < LoopEndXY; PageX += LoopStrideQuad)
 				{
-					uint2 Level0Page;
+					uint2 Level0Page;		// top-left corner of the quad
 					Level0Page.x = PageX;
 					Level0Page.y = PageY;
 					// Directional lights propagate pages to their coarser/larger clipmap levels (and only use mip0 pages)
@@ -296,11 +342,27 @@ struct FMappedMipPropagator
 					// but it's still deterministic as long as we only look at pages with "bThisLODValid".
 					// There's some redundant work of course, but this shader is pretty cheap overall
 
-					FVSMPageOffset Page0Offset = CalcPageOffset(Setup.VirtualShadowMapHandle, 0, Level0Page);
-					FShadowPhysicalPage pPage0 = ShadowDecodePageTable(OutPageTable[Page0Offset.GetResourceAddress()]);
+					// Load the 2x2 quad and find which of the four pages are holes (not mapped at this level).
+					FVSMPageOffset QuadOffset[4];
+					bool bNotMapped[4];
+					bool bAnyNotMapped = false;
+					
+#if VSM_LOG2_LEVEL0_DIM_PAGES_XY > 0
+					const uint NumValidQuadrants = 4u;
+#else
+					const uint NumValidQuadrants = 1u;
+#endif
+					UNROLL
+					for (uint QuadIndex = 0u; QuadIndex < NumValidQuadrants; ++QuadIndex)
+					{
+						const uint2 QuadPage = Level0Page + uint2(QuadIndex & 1u, QuadIndex >> 1u);
+						QuadOffset[QuadIndex] = CalcPageOffset(Setup.VirtualShadowMapHandle, 0, QuadPage);
+						bNotMapped[QuadIndex] = !ShadowDecodePageTable(OutPageTable[QuadOffset[QuadIndex].GetResourceAddress()]).bThisLODValid;
+						bAnyNotMapped = bAnyNotMapped || bNotMapped[QuadIndex];
+					}
 
 					BRANCH
-					if (!pPage0.bThisLODValid)
+					if (bAnyNotMapped)
 					{
 						const int OffsetScale = (VSM_LEVEL0_DIM_PAGES_XY >> 2);
 						int2 BaseOffset = OffsetScale * ProjectionData.ClipmapCornerRelativeOffset;
@@ -321,7 +383,16 @@ struct FMappedMipPropagator
 								FShadowPhysicalPage pPage = ShadowDecodePageTable(OutPageTable[LevelPageOffset.GetResourceAddress()]);
 								if (pPage.bThisLODValid)
 								{
-									OutPageTable[Page0Offset.GetResourceAddress()] = ShadowEncodePageTable(pPage.PhysicalAddress, ClipmapOffset);
+									// All four quad pages collapse to this same coarser page; fill every hole in the quad.
+									const uint EncodedPage = ShadowEncodePageTable(pPage.PhysicalAddress, ClipmapOffset);
+									UNROLL
+									for (uint QuadIndex = 0u; QuadIndex < NumValidQuadrants; ++QuadIndex)
+									{
+										if (bNotMapped[QuadIndex])
+										{
+											OutPageTable[QuadOffset[QuadIndex].GetResourceAddress()] = EncodedPage;
+										}
+									}
 									break;
 								}
 							}

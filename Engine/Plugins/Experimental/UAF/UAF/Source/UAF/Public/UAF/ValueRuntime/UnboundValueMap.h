@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -60,11 +61,14 @@ namespace UE::UAF
 		// Adds a new mapping, sets the value using the provided setter, O(logN)
 		// Returns whether or not we inserted (we can fail if a value with that name already exists)
 		// The value setter (and/or caller) is responsible for validating the value type
-		virtual bool AddWithSetter(FName Name, const TFunctionRef<void(UScriptStruct* ValueType, uint8* OutValuePtr)>& ValueSetter) = 0;
+		virtual bool AddWithSetter(FName Name, const TFunctionRef<void(const UScriptStruct* ValueType, uint8* OutValuePtr)>& ValueSetter) = 0;
 
 		// Gets a value at the specified index using a value getter function, O(1)
 		// The value getter (and/or caller) is responsible for validating the value type
-		virtual void GetValueWithGetter(int32 Index, const TFunctionRef<void(UScriptStruct* ValueType, const uint8* ValuePtr)>& ValueGetter) const = 0;
+		virtual void GetValueWithGetter(int32 Index, const TFunctionRef<void(const UScriptStruct* ValueType, const uint8* ValuePtr)>& ValueGetter) const = 0;
+
+		// Empties the map while preserving its reserved capacity
+		virtual void Reset() = 0;
 
 	protected:
 		// Default construction for an empty map
@@ -161,11 +165,11 @@ namespace UE::UAF
 		// Adds a new mapping, sets the value using the provided setter, O(logN)
 		// Returns whether or not we inserted (we can fail if a value with that name already exists)
 		// The value setter (and/or caller) is responsible for validating the value type
-		virtual bool AddWithSetter(FName Name, const TFunctionRef<void(UScriptStruct* ValueType, uint8* OutValuePtr)>& ValueSetter) override;
+		virtual bool AddWithSetter(FName Name, const TFunctionRef<void(const UScriptStruct* ValueType, uint8* OutValuePtr)>& ValueSetter) override;
 
 		// Gets a value at the specified index using a value getter function, O(1)
 		// The value getter (and/or caller) is responsible for validating the value type
-		virtual void GetValueWithGetter(int32 Index, const TFunctionRef<void(UScriptStruct* ValueType, const uint8* ValuePtr)>& ValueGetter) const override;
+		virtual void GetValueWithGetter(int32 Index, const TFunctionRef<void(const UScriptStruct* ValueType, const uint8* ValuePtr)>& ValueGetter) const override;
 
 		// Adds a new mapping, O(logN)
 		// Returns whether or not we inserted (we can fail if a value with that name already exists)
@@ -181,6 +185,9 @@ namespace UE::UAF
 
 		// Removes a mapping, O(1)
 		void RemoveAt(int32 Index);
+
+		// Empties the map while preserving its reserved capacity
+		virtual void Reset() override;
 
 		// Finds a mapping and returns a pointer to it or nullptr if not found, O(logN)
 		[[nodiscard]] InValueType* Find(FName Name);
@@ -403,7 +410,7 @@ namespace UE::UAF
 	}
 
 	template<class InValueType>
-	inline bool TUnboundValueMap<InValueType>::AddWithSetter(FName Name, const TFunctionRef<void(UScriptStruct* ValueType, uint8* OutValuePtr)>& ValueSetter)
+	inline bool TUnboundValueMap<InValueType>::AddWithSetter(FName Name, const TFunctionRef<void(const UScriptStruct* ValueType, uint8* OutValuePtr)>& ValueSetter)
 	{
 		FName* Names = GetNames();
 
@@ -436,7 +443,7 @@ namespace UE::UAF
 	}
 
 	template<class InValueType>
-	inline void TUnboundValueMap<InValueType>::GetValueWithGetter(int32 Index, const TFunctionRef<void(UScriptStruct* ValueType, const uint8* ValuePtr)>& ValueGetter) const
+	inline void TUnboundValueMap<InValueType>::GetValueWithGetter(int32 Index, const TFunctionRef<void(const UScriptStruct* ValueType, const uint8* ValuePtr)>& ValueGetter) const
 	{
 		checkf((Index >= 0) & (Index < NumValues), TEXT("Map index out of bounds: %lld into an map of size %lld"), (long long)Index, (long long)NumValues); // & for one branch
 		const InValueType* ValuePtr = GetValues() + Index;
@@ -537,6 +544,17 @@ namespace UE::UAF
 		RelocateConstructItems<FName>(Names + Index, Names + Index + 1, NumToMove);
 		RelocateConstructItems<InValueType>(Values + Index, Values + Index + 1, NumToMove);
 		NumValues--;
+	}
+
+	template<class InValueType>
+	inline void TUnboundValueMap<InValueType>::Reset()
+	{
+		if (NumValues != 0)
+		{
+			// FNames don't need to be destroyed, only destroy the values
+			DestructItems<InValueType>(GetValues(), NumValues);
+			NumValues = 0;
+		}
 	}
 
 	template<class InValueType>

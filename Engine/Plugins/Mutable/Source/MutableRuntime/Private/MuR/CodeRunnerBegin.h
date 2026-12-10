@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -18,33 +19,29 @@ namespace UE::Mutable::Private
 
 	struct FScheduledOpInline
 	{
-		explicit FScheduledOpInline(FOperation::ADDRESS InAt = 0, const uint16 InStage = 0, const uint16 InExecutionIndex = 0, bool bInEvaluate = true) :
+		explicit FScheduledOpInline(FOperation::ADDRESS InAt = 0, const uint16 InStage = 0, bool bInEvaluate = true) :
 			At(InAt),
 			Stage(InStage),
-			bEvaluate(bInEvaluate),
-			ExecutionIndex(InExecutionIndex)
+			bEvaluate(bInEvaluate)
 		{
 		}
 
 		explicit FScheduledOpInline(FOperation::ADDRESS InAt, const FScheduledOpInline& InOpTemplate) :
 			At(InAt),
-			bEvaluate(InOpTemplate.bEvaluate),
-			ExecutionIndex(InOpTemplate.ExecutionIndex)
+			bEvaluate(InOpTemplate.bEvaluate)
 		{
 		}
 		
 		explicit FScheduledOpInline(FOperation::ADDRESS InAt, const FScheduledOpInline& InOpTemplate, bool bInEvaluate) :
 			At(InAt),
-			bEvaluate(bInEvaluate),
-			ExecutionIndex(InOpTemplate.ExecutionIndex)
+			bEvaluate(bInEvaluate)
 		{
 		}
 		
 		FScheduledOpInline(const FScheduledOpInline& InOpTemplate, uint16 InStage) :
 			At(InOpTemplate.At),
          	Stage(InStage),
-			bEvaluate(InOpTemplate.bEvaluate),
-			ExecutionIndex(InOpTemplate.ExecutionIndex)
+			bEvaluate(InOpTemplate.bEvaluate)
 		{
 		}
 
@@ -53,7 +50,6 @@ namespace UE::Mutable::Private
 		FOperation::ADDRESS At = 0;
 		uint8 Stage = 0;
 		uint8 bEvaluate = 0;
-		uint16 ExecutionIndex = 0;
 		FOperation::ADDRESS CustomState = 0;
 	};
 
@@ -71,11 +67,9 @@ namespace UE::Mutable::Private
 		FCacheAddressInline(const FScheduledOpInline& Item)
 		{
 			At = Item.At;
-			ExecutionIndex = Item.ExecutionIndex;
 		}
 		
 		FOperation::ADDRESS At = 0;
-		uint16 ExecutionIndex = 0;
 
 		bool operator==(const FCacheAddressInline&) const = default;
 	};
@@ -98,7 +92,7 @@ namespace UE::Mutable::Private
 		TSet<FCacheAddressInline> IndexOther;
 	};
 	
-	using FStackValue = TVariant<bool, int32, float, TManagedPtr<const String>, TManagedPtr<const FInstance>, TManagedPtr<const FMaterial>>;
+	using FStackValue = TVariant<bool, int32, float>;
 
 	class FStack : public TArray<FStackValue, TInlineAllocator<32>>
 	{
@@ -128,7 +122,10 @@ namespace UE::Mutable::Private
 		int32 LoadInt(const FCacheAddressInline& To);
 		float LoadFloat(const FCacheAddressInline& To);
 		bool LoadBool(const FCacheAddressInline& To);
-		
+
+		/** Start loading a passthrough object so it is ready when the main run requests it. Ignores PASSTHROUGH_ID_INVALID. */
+		void PrefetchPassthroughObject(PASSTHROUGH_ID Id);
+
 		TSharedPtr<const FModel> Model;
 		TSharedPtr<const FParameters> Params;
 
@@ -154,6 +151,7 @@ namespace UE::Mutable::Private
 
 		TSharedPtr<FProgramCache> ProgramCache;
 
-		TSharedPtr<FPassthroughObjectLoader> PassthroughObjectLoader;
+		/** Used to resolve passthrough object ids and to start loading them. */
+		TSharedRef<FExternalResourceProvider> ExternalResourceProvider;
 	};
 }

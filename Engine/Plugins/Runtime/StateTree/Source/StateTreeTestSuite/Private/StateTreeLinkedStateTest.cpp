@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "StateTreeTest.h"
 #include "StateTreeTestBase.h"
@@ -2613,6 +2614,93 @@ struct FStateTreeTest_LinkedAssetReselectOnCompletion : FStateTreeTestBase
 	}
 };
 IMPLEMENT_STATE_TREE_INSTANT_TEST(FStateTreeTest_LinkedAssetReselectOnCompletion, "System.StateTree.LinkedAsset.ReselectOnCompletion");
+
+// Crash in UpdateInstanceData when a trigger transition enters a LinkedAsset state whose linked tree was recompiled (with different parameters) after the parent tree was compiled.
+// The parent tree's ParameterTemplateIndex then holds a stale UPropertyBag pointer that no longer matches the linked tree's current DefaultParameters, causing the error in UpdateInstanceData to fire.
+struct FStateTreeTest_LinkedAssetTriggerTransition : FStateTreeTestBase
+{
+	virtual bool InstantTest() override
+	{
+		FStateTreeCompilerLog Log;
+
+		const FGameplayTag EventTag = GetTestTag1();
+		const FGameplayTag LinkedAssetTag = GetTestTag2();
+
+		// Tree2: the linked asset, initially with a single Int32 parameter (produces UPropertyBag_v1).
+		UStateTree& StateTree2 = NewStateTree();
+		UStateTreeEditorData& EditorData2 = *Cast<UStateTreeEditorData>(StateTree2.EditorData);
+		FInstancedPropertyBag& RootPropertyBag2 = GetRootPropertyBag(EditorData2);
+		RootPropertyBag2.AddProperty(FName("IntParam"), EPropertyBagPropertyType::Int32);
+
+		UStateTreeState& Root2 = EditorData2.AddSubTree(FName("Root2"));
+		UStateTreeState& StateA2 = Root2.AddChildState(FName("A2"));
+		TStateTreeEditorNode<FTestTask_Stand>& TaskA2 = StateA2.AddTask<FTestTask_Stand>(FName("TaskA2"));
+
+		{
+			FStateTreeCompiler Compiler2(Log);
+			AITEST_TRUE(TEXT("StateTree2 should compile (v1, Int)"), Compiler2.Compile(StateTree2));
+		}
+
+		// Tree1: parent tree.
+		// StateA1 is the initial regular state; StateB1 is a LinkedAsset state pointing to Tree2.
+		// A trigger transition on EventTag moves from StateA1 to StateB1.
+		UStateTree& StateTree1 = NewStateTree();
+		UStateTreeEditorData& EditorData1 = *Cast<UStateTreeEditorData>(StateTree1.EditorData);
+
+		UStateTreeState& Root1 = EditorData1.AddSubTree(FName("Root1"));
+		UStateTreeState& StateA1 = Root1.AddChildState(FName("A1"));
+		TStateTreeEditorNode<FTestTask_Stand>& TaskA1 = StateA1.AddTask<FTestTask_Stand>(FName("TaskA1"));
+
+		UStateTreeState& StateB1 = Root1.AddChildState(FName("B1"), EStateTreeStateType::LinkedAsset);
+		StateB1.Tag = LinkedAssetTag;
+		StateB1.SetLinkedStateAsset(&StateTree2);
+
+		StateA1.AddTransition(EStateTreeTransitionTrigger::OnEvent, EventTag, EStateTreeTransitionType::GotoState, &StateB1);
+
+		// Compile Tree1. This embeds a FCompactStateTreeParameters wrapping UPropertyBag_v1 (from Tree2's
+		// current DefaultParameters) in Tree1's DefaultInstanceData at StateB1's ParameterTemplateIndex.
+		{
+			FStateTreeCompiler Compiler1(Log);
+			AITEST_TRUE(TEXT("StateTree1 should compile"), Compiler1.Compile(StateTree1));
+		}
+
+		// Simulate an editor recompile of Tree2 with additional parameters (produces UPropertyBag_v2).
+		// Tree1 is NOT recompiled, so its ParameterTemplateIndex template still references UPropertyBag_v1.
+		// This is the stale-reference condition that triggers the crash in UpdateInstanceData.
+		RootPropertyBag2.AddProperty(FName("FloatParam"), EPropertyBagPropertyType::Float);
+		{
+			FStateTreeCompiler Compiler2(Log);
+			AITEST_TRUE(TEXT("StateTree2 should recompile (v2, Int+Float)"), Compiler2.Compile(StateTree2));
+		}
+
+		EStateTreeRunStatus Status = EStateTreeRunStatus::Unset;
+		FStateTreeInstanceData InstanceData;
+		FTestStateTreeExecutionContext Exec(StateTree1, StateTree1, InstanceData);
+		AITEST_TRUE(TEXT("StateTree should init"), Exec.IsValid());
+
+		const TCHAR* EnterStateStr(TEXT("EnterState"));
+		const TCHAR* ExitStateStr(TEXT("ExitState"));
+
+		// Start: StateA1 becomes active. The LinkedAsset state (StateB1/Tree2) is not entered yet.
+		Status = Exec.Start();
+		AITEST_EQUAL(TEXT("Start should return Running"), Status, EStateTreeRunStatus::Running);
+		AITEST_TRUE(TEXT("TaskA1 should enter state"), Exec.Expect(TaskA1.GetName(), EnterStateStr));
+		Exec.LogClear();
+
+		// Trigger transition StateA1 -> StateB1 (LinkedAsset -> Tree2).
+		// SelectStateInternal_LinkedAsset detects the stale UPropertyBag_v1 (from Tree1's template) vs UPropertyBag_v2 (Tree2's current DefaultParameters).
+		Exec.SendEvent(EventTag);
+		GetTestRunner().AddExpectedMessage(TEXT("parameter schema mismatch for linked asset"), ELogVerbosity::Error, EAutomationExpectedMessageFlags::Contains, 1, false);
+		Status = Exec.Tick(0.1f);
+		AITEST_EQUAL(TEXT("Tick should return Running after transition"), Status, EStateTreeRunStatus::Running);
+		AITEST_TRUE(TEXT("TaskA1 should exit state"), Exec.Expect(TaskA1.GetName(), ExitStateStr));
+		AITEST_FALSE(TEXT("TaskA2 should not enter state after transitioning into LinkedAsset"), Exec.Expect(TaskA2.GetName(), EnterStateStr));
+
+		Exec.Stop();
+		return true;
+	}
+};
+IMPLEMENT_STATE_TREE_INSTANT_TEST(FStateTreeTest_LinkedAssetTriggerTransition, "System.StateTree.LinkedAsset.TriggerTransition");
 
 } // namespace UE::StateTree::Tests
 

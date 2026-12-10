@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "RigUnit_AnimNextRetargetPose.h"
 
@@ -14,6 +15,38 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(RigUnit_AnimNextRetargetPose)
 DEFINE_STAT(STAT_AnimNext_RigUnit_RetargetPose);
+
+void FRetargetPoseData::UpdatePairs(
+	const UE::UAF::FLODPose& SourcePose,
+	const UE::UAF::FLODPose& TargetPose,
+	const FRemapPoseData& RemapPoseData,
+	const USkeleton* SourceSkeleton,
+	const USkeleton* TargetSkeleton,
+	bool bUseSourceRetargetModes,
+	bool bDisableRetargeting)
+{
+	const uint32 SourceRefPoseSerialNumber = SourcePose.GetRefPose().GetSerialNumber();
+	const uint32 TargetRefPoseSerialNumber = TargetPose.GetRefPose().GetSerialNumber();
+
+	if (PairsInitForSourcePoseLOD == SourcePose.LODLevel && PairsInitForTargetPoseLOD == TargetPose.LODLevel &&
+		PairsInitForSourceRefPoseSerialNumber == SourceRefPoseSerialNumber && PairsInitForTargetRefPoseSerialNumber == TargetRefPoseSerialNumber)
+	{
+		return;
+	}
+
+	UE::UAF::FRetargetingTools::BuildRetargetingPairs(
+		SourcePose, TargetPose,
+		RemapPoseData,
+		SourceSkeleton, TargetSkeleton,
+		bUseSourceRetargetModes,
+		bDisableRetargeting,
+		SkeletonPairs, AnimScalePairs, AnimRelativePairs, OrientAndScalePairs);
+
+	PairsInitForSourcePoseLOD = SourcePose.LODLevel;
+	PairsInitForTargetPoseLOD = TargetPose.LODLevel;
+	PairsInitForSourceRefPoseSerialNumber = SourceRefPoseSerialNumber;
+	PairsInitForTargetRefPoseSerialNumber = TargetRefPoseSerialNumber;
+}
 
 FRigUnit_AnimNextRetargetPose_Execute()
 {
@@ -58,6 +91,7 @@ FRigUnit_AnimNextRetargetPose_Execute()
 	const FSkeletonRemapping& SkeletonRemapping = UE::Anim::FSkeletonRemappingRegistry::Get().GetRemapping(SourceSkeleton, TargetSkeleton);
 	const bool bUseSourceRetargetModes = TargetSkeleton->GetUseRetargetModesFromCompatibleSkeleton();
 	const bool bDisableRetargeting = TargetPose.GetDisableRetargeting();
+	const EAdditiveAnimationType AdditiveType = AAT_None;	// Not yet supported
 	
 	// 1) Remap bones + attributes + curves in one call via the pool.
 	Result.LODPose.PrepareForLOD(TargetRefPose, SourcePose.LODLevel, /*bSetRefPose=*/false, SourcePose.IsAdditive());
@@ -66,21 +100,8 @@ FRigUnit_AnimNextRetargetPose_Execute()
 	// 2) Get remap data from the pool for retarget steps (O(1) lookup, already cached by CopyFrom).
 	const FRemapPoseData& RemapPoseData = UE::UAF::FRemapPoseDataPool::Get().GetRemapData(SourceRefPose, TargetRefPose);
 
-	// 3) Build or update per-bone retargeting pairs for current source/target LODs.
-	if (RetargetPoseData.PairsInitForSourcePoseLOD != SourcePose.LODLevel ||
-		RetargetPoseData.PairsInitForTargetPoseLOD != TargetPose.LODLevel)
-	{
-		FRetargetingTools::BuildRetargetingPairs(
-			SourcePose, TargetPose,
-			RemapPoseData,
-			SourceSkeleton, TargetSkeleton,
-			bUseSourceRetargetModes,
-			bDisableRetargeting,
-			RetargetPoseData.SkeletonPairs, RetargetPoseData.AnimScalePairs, RetargetPoseData.AnimRelativePairs, RetargetPoseData.OrientAndScalePairs);
-
-		RetargetPoseData.PairsInitForSourcePoseLOD = SourcePose.LODLevel;
-		RetargetPoseData.PairsInitForTargetPoseLOD = TargetPose.LODLevel;
-	}
+	// 3) Build or update per-bone retargeting pairs for current source/target poses.
+	RetargetPoseData.UpdatePairs(SourcePose, TargetPose, RemapPoseData, SourceSkeleton, TargetSkeleton, bUseSourceRetargetModes, bDisableRetargeting);
 
 	// 4) Retarget reference pose to align target skeleton base transforms.
 	FRetargetingTools::ReferencePoseRetarget(
@@ -89,6 +110,7 @@ FRigUnit_AnimNextRetargetPose_Execute()
 		SkeletonRemapping,
 		bUseSourceRetargetModes,
 		bDisableRetargeting,
+		AdditiveType,
 		TargetPose);
 
 	// 5) Apply per-bone translation retargeting using retargeting pairs.
@@ -97,5 +119,6 @@ FRigUnit_AnimNextRetargetPose_Execute()
 		SkeletonRemapping,
 		RetargetPoseData.SkeletonPairs, RetargetPoseData.AnimScalePairs, RetargetPoseData.AnimRelativePairs, RetargetPoseData.OrientAndScalePairs,
 		SourceSkeleton->GetRefLocalPoses(),
-		TargetPose);
+		TargetPose,
+		SourcePose.IsAdditive());
 }

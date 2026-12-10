@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 #pragma once
 
 #include "CoreMinimal.h"
@@ -135,7 +136,7 @@ namespace Audio
 		ENGINE_API void QuerySoloMuteSoundCue(const FString& Name, bool& bOutIsSoloed, bool& bOutIsMuted, FString& OutReason) const;
 		ENGINE_API void QuerySoloMuteSubmix(const FString& Name, bool& bOutIsSoloed, bool& bOutIsMuted, FString& OutReason) const;
 
-		// Is Mute/Solos. (only audio thread).
+		// Is Mute/Solos. (only audio thread). On the game thread, use the Is*Explicitly* functions instead.
 		bool IsSoloSoundClass(FName InName) const { return DebugNames.SoloSoundClass.Contains(InName); }
 		bool IsSoloSoundWave(FName InName) const { return DebugNames.SoloSoundWave.Contains(InName); }
 		bool IsSoloSoundCue(FName InName) const { return DebugNames.SoloSoundCue.Contains(InName); }
@@ -145,19 +146,28 @@ namespace Audio
 		bool IsMuteSoundCue(FName InName) const { return DebugNames.MuteSoundCue.Contains(InName); }
 		bool IsMuteSubmix(FName InName) const { return DebugNames.MuteSubmix.Contains(InName); }
 
-		// Mute/Solos toggles. (any thread). (If exclusive, toggle-on will clear everything first, and toggle-off will clear all).
-		void ToggleSoloSoundClass(FName InName, bool bExclusive = false) { ToggleNameArray(InName, DebugNames.SoloSoundClass, bExclusive); }
-		void ToggleSoloSoundWave(FName InName, bool bExclusive = false) { ToggleNameArray(InName, DebugNames.SoloSoundWave, bExclusive); }
-		void ToggleSoloSoundCue(FName InName, bool bExclusive = false) { ToggleNameArray(InName, DebugNames.SoloSoundCue, bExclusive); }
-		void ToggleMuteSoundClass(FName InName, bool bExclusive = false) { ToggleNameArray(InName, DebugNames.MuteSoundClass, bExclusive); }
-		void ToggleMuteSoundWave(FName InName, bool bExclusive = false) { ToggleNameArray(InName, DebugNames.MuteSoundWave, bExclusive); }
-		void ToggleMuteSoundCue(FName InName, bool bExclusive = false) { ToggleNameArray(InName, DebugNames.MuteSoundCue, bExclusive); }
+		// Sound Class, Sound Wave and Sound Cue solo/mute. (game thread)
+		// The audio thread's copy in DebugNames is refreshed from the explicit sets after every change.
+		// If exclusive, toggle-on will clear the other solos (or mutes) first, and toggle-off will clear all.
+		ENGINE_API void ToggleSoloSoundWave(const FName InName, const bool bExclusive = false);
+		ENGINE_API void ToggleSoloSoundCue(const FName InName, const bool bExclusive = false);
+		ENGINE_API void ToggleMuteSoundWave(const FName InName, const bool bExclusive = false);
+		ENGINE_API void ToggleMuteSoundCue(const FName InName, const bool bExclusive = false);
+		ENGINE_API void SetSoloSoundWave(const FName InName, const bool bInSolo);
+		ENGINE_API void SetSoloSoundCue(const FName InName, const bool bInSolo);
+		ENGINE_API void SetMuteSoundWave(const FName InName, const bool bInMute);
+		ENGINE_API void SetMuteSoundCue(const FName InName, const bool bInMute);
+		ENGINE_API bool IsSoundWaveExplicitlySoloed(const FName InName) const;
+		ENGINE_API bool IsSoundWaveExplicitlyMuted(const FName InName) const;
+		ENGINE_API bool IsSoundCueExplicitlySoloed(const FName InName) const;
+		ENGINE_API bool IsSoundCueExplicitlyMuted(const FName InName) const;
 
-		// Set Mute/Solo. (any thread).
-		void SetMuteSoundCue(FName InName, bool bInOnOff) { SetNameArray(InName, DebugNames.MuteSoundCue, bInOnOff); }
-		void SetMuteSoundWave(FName InName, bool bInOnOff) { SetNameArray(InName, DebugNames.MuteSoundWave, bInOnOff); }
-		void SetSoloSoundCue(FName InName, bool bInOnOff) { SetNameArray(InName, DebugNames.SoloSoundCue, bInOnOff); }
-		void SetSoloSoundWave(FName InName, bool bInOnOff) { SetNameArray(InName, DebugNames.SoloSoundWave, bInOnOff); }
+		ENGINE_API void ToggleSoloSoundClass(const FName InName, const bool bExclusive = false);
+		ENGINE_API void ToggleMuteSoundClass(const FName InName, const bool bExclusive = false);
+		ENGINE_API void SetSoloSoundClass(const FName InName, const bool bInSolo);
+		ENGINE_API void SetMuteSoundClass(const FName InName, const bool bInMute);
+		ENGINE_API bool IsSoundClassExplicitlySoloed(const FName InName) const;
+		ENGINE_API bool IsSoundClassExplicitlyMuted(const FName InName) const;
 
 		// Submix chain solo/mute. (game thread)
 		// Recomputes the solo chain by walking the USoundSubmix hierarchy from explicitly soloed submixes.
@@ -181,8 +191,6 @@ namespace Audio
 
 	private:
 		static ENGINE_API int32 DrawDebugStatsInternal(UWorld& World, FViewport& Viewport, FCanvas* Canvas, int32 InY);
-		ENGINE_API void SetNameArray(FName InName, TArray<FName>& InNameArray, bool bOnOff);
-		ENGINE_API void ToggleNameArray(FName InName, TArray<FName>& NameArray, bool bExclusive);
 		ENGINE_API void ExecuteCmdOnAudioThread(TFunction<void()> Cmd);
 
 		ENGINE_API void GetDebugSoloMuteStateX(
@@ -196,6 +204,10 @@ namespace Audio
 		static ENGINE_API bool ToggleStats(UWorld* World, const TSet<FName>& StatToToggle);
 		ENGINE_API void ToggleStats(FDeviceId DeviceId, const TSet<FName>& StatsToToggle);
 
+		void SetExplicitSoundName(const FName InName, TSet<FName>& InNameSet, const bool bInOnOff);
+		void ToggleExplicitSoundName(const FName InName, TSet<FName>& InNameSet, const bool bExclusive);
+		bool IsExplicitSoundName(const FName InName, const TSet<FName>& InNameSet) const;
+		void RefreshSoundMuteSoloState();
 		void RefreshComputedSubmixMuteSoloChain();
 		void ProcessExplicitlySoloedSubmixChains(const TObjectPtr<USoundSubmix>& InMainSubmix, const TObjectPtr<USoundSubmix>& InBaseDefaultSubmix, TSet<FName>& OutComputedSoloNames);
 		void ProcessExplicitlySoloedMainSubmixChains(const TObjectPtr<USoundSubmix>& InMainSubmix, const TObjectPtr<USoundSubmix>& InBaseDefaultSubmix, TSet<FName>& OutComputedSoloNames);
@@ -210,6 +222,14 @@ namespace Audio
 		/** Explicit = submixes directly soloed/muted by the user. Other submixes may be soloed implicitly. */
 		TSet<FName> ExplicitlySoloedSubmixes;
 		TSet<FName> ExplicitlyMutedSubmixes;
+
+		/** Sounds directly soloed/muted by the user (game thread). DebugNames holds the audio thread's copy. */
+		TSet<FName> ExplicitlySoloedSoundClasses;
+		TSet<FName> ExplicitlyMutedSoundClasses;
+		TSet<FName> ExplicitlySoloedSoundWaves;
+		TSet<FName> ExplicitlyMutedSoundWaves;
+		TSet<FName> ExplicitlySoloedSoundCues;
+		TSet<FName> ExplicitlyMutedSoundCues;
 
 		/** Whether or not 3d debug visualization is enabled. */
 		uint8 bVisualize3dDebug : 1;

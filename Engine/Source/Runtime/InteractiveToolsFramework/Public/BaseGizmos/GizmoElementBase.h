@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -38,6 +39,10 @@ public:
 	static constexpr float DefaultViewAlignMaxCosAngleTol = 0.998f;			// Cos(DefaultViewAlignAngleTol)
 
 	static constexpr uint32 DefaultPartIdentifier = 0;						// Default part ID, used for elements that are not associated with any gizmo part
+
+	// Part ID filter value matching every element regardless of its own part ID. Used by GetClosestPointToRay when a
+	// hit owner group claims all of its sub-elements as belonging to a single part. Never a valid element part ID.
+	static constexpr uint32 MatchAnyPartIdentifier = MAX_uint32;
 
 	// 
 	// Render traversal state structure used to maintain the current render state while rendering.
@@ -152,6 +157,27 @@ public:
 		bool bIsSurfaceHit = false;
 	};
 
+	/** Contains the result of a GetClosestPointToRay query. */
+	struct FClosestPointOutput
+	{
+		/** Constructs a result for the given world-space point, measuring its distance to the query ray. */
+		FClosestPointOutput(const FVector& InWorldPoint, const FRay& InRay, const uint32 InPartIdentifier)
+			: WorldPoint(InWorldPoint)
+			, DistanceToRay(FVector::Distance(InWorldPoint, InRay.ClosestPoint(InWorldPoint)))
+			, PartIdentifier(InPartIdentifier)
+		{
+		}
+
+		/** The point on the element's hit locus closest to the query ray, in world space. */
+		FVector WorldPoint;
+
+		/** World-space distance between WorldPoint and the query ray. Used to choose between candidate elements. */
+		double DistanceToRay;
+
+		/** The part identifier of the element that produced WorldPoint. */
+		uint32 PartIdentifier;
+	};
+
 public:
 
 	// Render enabled visible element.
@@ -166,6 +192,14 @@ public:
 	// Line trace enabled hittable element.
 	UE_DEPRECATED(5.7, "Use the version of LineTrace that outputs FLineTraceOutput instead.")
 	INTERACTIVETOOLSFRAMEWORK_API virtual FInputRayHit LineTrace(const UGizmoViewContext* ViewContext, const FLineTraceTraversalState& LineTraceState, const FVector& RayOrigin, const FVector& RayDirection);
+
+	// Find the point on this element's hit locus that is closest to the given ray.
+	// Can be filtered to parts that match InPartIdFilter.
+	// Unset if this element is not currently hittable, does not match the filter, or has no closest-point math.
+	INTERACTIVETOOLSFRAMEWORK_API virtual TOptional<FClosestPointOutput> GetClosestPointToRay(
+		const UGizmoViewContext* ViewContext, const FLineTraceTraversalState& LineTraceState,
+		const FRay& Ray,
+		uint32 InPartIdFilter);
 
 	// Set/get the visible bit in element state.
 	INTERACTIVETOOLSFRAMEWORK_API virtual void SetVisibleState(bool bVisible);
@@ -327,6 +361,12 @@ public:
 	// The sphere would otherwise overlap the rectangle.
 	INTERACTIVETOOLSFRAMEWORK_API virtual void SetViewDepthOffset(float InViewDepthOffset);
 	INTERACTIVETOOLSFRAMEWORK_API virtual float GetViewDepthOffset() const;
+
+	// Keeps this element clear of the near plane, so that some parts of the gizmo are not culled while others render.
+	// An element that cannot be pushed clear reports itself neither visible nor hittable.
+	// @see GetNearPlaneClearanceRadius for the extent that has to clear the plane.
+	INTERACTIVETOOLSFRAMEWORK_API virtual void SetAvoidNearPlane(bool bInAvoidNearPlane);
+	INTERACTIVETOOLSFRAMEWORK_API virtual bool GetAvoidNearPlane() const;
 
 	// Pixel hit distance threshold, element will be scaled enough to add this threshold when line-tracing. */
 	INTERACTIVETOOLSFRAMEWORK_API virtual void SetPixelHitDistanceThreshold(float InPixelHitDistanceThreshold);
@@ -628,6 +668,10 @@ private:
 	UPROPERTY()
 	float ViewDepthOffset = 0.0;
 
+	// Whether to keep this element clear of the view's near plane, @see SetAvoidNearPlane.
+	UPROPERTY()
+	bool bAvoidNearPlane = false;
+
 protected:
 
 	// Iterate over each top-level element (sub-element), excluding the element itself.
@@ -690,6 +734,16 @@ protected:
 
 	INTERACTIVETOOLSFRAMEWORK_API virtual void ApplyViewDepthOffset(const FVector& InViewLocation, const FVector& InViewDirection, const bool bInIsPerspectiveView, const double& InViewDepthOffset, FTransform& InOutTransform) const;
 
+	// Radius, in local space, of the smallest origin-centred sphere containing this element's geometry. Only consulted
+	// when bAvoidNearPlane is set; the default of zero treats the element as a point at its own origin.
+	INTERACTIVETOOLSFRAMEWORK_API virtual double GetNearPlaneClearanceRadius() const;
+
+	// Pushes the element along the view ray until its whole extent clears the near plane, rescaling to keep its
+	// apparent size. Called from both UpdateRenderState and UpdateLineTraceState so that what is drawn and what is hit
+	// tested cannot disagree about where the element is.
+	// @return false when no push can clear the plane, in which case the element should be treated as absent.
+	INTERACTIVETOOLSFRAMEWORK_API bool ApplyNearPlaneClearance(const FVector& InViewLocation, const FVector& InViewDirection, const bool bInIsPerspectiveView, FTransform& InOutTransform) const;
+
 	// Get mesh render state material attribute's value. 
 	INTERACTIVETOOLSFRAMEWORK_API UMaterialInterface* GetMaterial();
 
@@ -709,7 +763,9 @@ protected:
 	// @param RenderAPI - tools render context
 	// @param InLocalCenter - local element center position
 	// @param InOutRenderState - render state's local to world transform will be updated with translation to center and view-dependent alignment rotation, if applicable.
-	// @return view dependent visibility, true if this element is visible in the current view. 
+	// @return view dependent visibility, true if this element is visible in the current view. Also false when
+	// bAvoidNearPlane is set and no push clears the near plane. The output transform may already have been updated
+	// when false is returned, so branch on the result rather than using the state unconditionally.
 	INTERACTIVETOOLSFRAMEWORK_API virtual bool UpdateRenderState(IToolsContextRenderAPI* RenderAPI, const FVector& InLocalCenter, FRenderTraversalState& InOutRenderState);
 
 	// Update render state during render traversal, determines the current render state for this element
@@ -722,7 +778,8 @@ protected:
 	// @param ViewContext - current gizmo view context
 	// @param InLocalCenter - local element center position, this will update InOutLineTraceState's LocalToWorldTransform with a translation to LocalCenter
 	// @param InOutLineTraceState - line trace state's local to world transform will be updated with translation to center and view-dependent alignment rotation, if applicable.
-	// @return view dependent visibility, true if this element is visible in the current view. 
+	// @return whether this element is hittable in the current view. Mirrors UpdateRenderState, including its near-plane
+	// refusal - an element that cannot be drawn must not be pickable either.
 	INTERACTIVETOOLSFRAMEWORK_API virtual bool UpdateLineTraceState(const UGizmoViewContext* ViewContext, const FVector& InLocalCenter, FLineTraceTraversalState& InOutLineTraceState);
 
 	// Update line trace state during line trace traversal, determines the current state for this element 

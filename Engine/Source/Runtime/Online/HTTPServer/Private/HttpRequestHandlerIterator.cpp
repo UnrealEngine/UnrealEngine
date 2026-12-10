@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 #include "HttpRequestHandlerIterator.h"
 #include "HttpServerRequest.h"
 #include "HttpRouteHandle.h"
@@ -17,6 +18,11 @@ FHttpRequestHandlerIterator::FHttpRequestHandlerIterator(
 
 const FHttpRequestHandler* const FHttpRequestHandlerIterator::Next()
 {
+	MatchedRoute.Reset();
+
+	// Preprocessors match no route, so each call starts with default options instead of retaining the previous match.
+	MatchedRouteOptions = FHttpRouteOptions();
+
 	if (RequestPreprocessors.IsValidIndex(CurrentPreprocessorIndex))
 	{
 		return &RequestPreprocessors[CurrentPreprocessorIndex++];
@@ -34,13 +40,14 @@ const FHttpRequestHandler* const FHttpRequestHandlerIterator::Next()
 			// Not a matching route
 			continue;
 		}
-		const FHttpRouteHandle& RouteHandle = QueryResult.RouteHandle;
+		MatchedRoute = MoveTemp(QueryResult.RouteHandle);
 
 		// Make request path relative to the respective handler
 		Request->RelativePath.MakeRelative(NextRoute);
 		Request->PathParams = MoveTemp(QueryResult.PathParams);
+		MatchedRouteOptions = MatchedRoute->Options;
 
-		return &(RouteHandle->Handler);
+		return &(MatchedRoute->Handler);
 	}
 	return nullptr;
 }

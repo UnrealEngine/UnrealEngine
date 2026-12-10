@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Serialization/CompactBinaryWriter.h"
 
@@ -59,7 +60,7 @@ static constexpr bool IsUniformType(const ECbFieldType Type)
 }
 
 /** Append the value from the compact binary value to the array and return its type. */
-static inline ECbFieldType AppendCompactBinary(const FCbFieldView& Value, TArray64<uint8>& OutData)
+static inline ECbFieldType AppendCompactBinary(const FCbFieldView& Value, FCbWriter::FDataArray& OutData)
 {
 	struct FCopy : public FCbFieldView
 	{

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 #pragma once
 
 #include "Containers/Array.h"
@@ -98,6 +99,9 @@ namespace UE::Audio::Insights
 
 		TArray<FSignalFlowEntryKey> FilteredLinkedBusPatchInputs;   // Entries that send bus patch connections to this node
 		TArray<FSignalFlowEntryKey> FilteredLinkedBusPatchOutputs;  // Entries that this node sends bus patch connections to
+
+		TArray<FSignalFlowEntryKey> FilteredLinkedSubmixToBusSenders;    // Submixes that send their output into this bus node
+		TArray<FSignalFlowEntryKey> FilteredLinkedSubmixToBusReceivers;  // Buses that this submix node sends its output into
 
 		float XPos = 0.0f;
 

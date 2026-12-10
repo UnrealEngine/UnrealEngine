@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -13,7 +14,9 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 public:
 	
 	FViewportInteractionModule();
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	virtual ~FViewportInteractionModule();
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	// FModuleInterface overrides
 	virtual void StartupModule() override;

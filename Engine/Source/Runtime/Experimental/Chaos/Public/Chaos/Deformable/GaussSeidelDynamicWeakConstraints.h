@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 #pragma once
 
 #include "Chaos/BoundingVolumeHierarchy.h"
@@ -30,11 +31,13 @@ namespace Chaos::Softs
 		using Base::WCIncidentElementsLocal;
 		typedef typename FGaussSeidelSpringConstraints::FGaussSeidelConstraintHandle GSConstraintHandle;
 
-		FGaussSeidelDynamicSpringConstraints(const FDeformableXPBDWeightedSpringConstraintParams& InParams)
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		FGaussSeidelDynamicSpringConstraints(const FDeformableXPBDWeightedSpringConstraintParams& InParams = FDeformableXPBDWeightedSpringConstraintParams())
 			: Base({}, {}, {}, {}, {}, {}, {}, InParams)
 		{
 			ConstraintsData.AddArray(&Handles);
 		}
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 		virtual ~FGaussSeidelDynamicSpringConstraints()
 		{

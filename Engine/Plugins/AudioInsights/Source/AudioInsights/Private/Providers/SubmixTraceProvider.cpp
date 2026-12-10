@@ -1,10 +1,15 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Providers/SubmixTraceProvider.h"
 
 #include "AudioInsightsModule.h"
 #include "Async/ParallelFor.h"
 #include "Cache/AudioInsightsCacheManager.h"
+#include "ProfilingDebugging/CpuProfilerTrace.h"
+#include "Queries/AudioInsightsMixQueryUtils.h"
+#include "Queries/AudioInsightsQueryUtils.h"
+#include "UObject/SoftObjectPath.h"
 
 #if WITH_EDITOR
 #include "AudioDevice.h"
@@ -41,6 +46,27 @@ namespace UE::Audio::Insights
 			return Entry;
 		}
 #endif // WITH_EDITOR
+
+		// Same derivation as FSubmixDashboardEntry::GetDisplayName, so history and live results name a submix alike.
+		FString MakeSubmixDisplayName(const FString& InName)
+		{
+			return FSoftObjectPath(InName).GetAssetName();
+		}
+
+		FAudioInsightsSubmix MakeSubmix(const FSubmixDashboardEntry& InEntry, const ::Audio::FDeviceId InDeviceId, const FString& InDisplayName)
+		{
+			return FAudioInsightsSubmix{
+				.SubmixId                 = static_cast<int64>(InEntry.SubmixId),
+				.DeviceId                 = static_cast<int64>(InDeviceId),
+				.AssetPath                = InEntry.Name,
+				.DisplayName              = InDisplayName,
+				.bIsMainSubmix            = InEntry.IsMainSubmix(),
+				.NumChannels              = InEntry.AudioMeterInfo->NumChannels,
+				.bHasInputActivity        = InEntry.bHasInputActivity,
+				.bHasActivity             = InEntry.bHasActivity,
+				.bEnvelopeFollowerEnabled = InEntry.bEnvelopeFollowerEnabled,
+				.Envelope                 = InEntry.AudioMeterInfo->EnvelopeValues };
+		}
 	}
 
 	FSubmixTraceProvider::FSubmixTraceProvider()
@@ -87,6 +113,7 @@ namespace UE::Audio::Insights
 
 				Builder.RouteEvent(RouteId_Loaded,                  "Audio", "SubmixLoaded");
 				Builder.RouteEvent(RouteId_AlivePing,               "Audio", "SubmixAlivePing");
+				Builder.RouteEvent(RouteId_HasInputActivity,        "Audio", "SubmixHasInputActivity");
 				Builder.RouteEvent(RouteId_HasActivity,             "Audio", "SubmixHasActivity");
 				Builder.RouteEvent(RouteId_EnvelopeFollowerEnabled, "Audio", "SubmixEnvelopeFollowerEnabled");
 				Builder.RouteEvent(RouteId_EnvelopeValues,          "Audio", "SubmixEnvelopeValues");
@@ -110,6 +137,12 @@ namespace UE::Audio::Insights
 					case RouteId_AlivePing:
 					{
 						CacheMessage<FSubmixAlivePingMessage>(Context, Messages.AlivePingMessages);
+						break;
+					}
+
+					case RouteId_HasInputActivity:
+					{
+						CacheMessage<FSubmixHasInputActivityMessage>(Context, Messages.HasInputActivityMessages);
 						break;
 					}
 
@@ -158,6 +191,7 @@ namespace UE::Audio::Insights
 			{
 				RouteId_Loaded,
 				RouteId_AlivePing,
+				RouteId_HasInputActivity,
 				RouteId_HasActivity,
 				RouteId_EnvelopeFollowerEnabled,
 				RouteId_EnvelopeValues,
@@ -236,6 +270,17 @@ namespace UE::Audio::Insights
 			}
 		});
 
+		ProcessMessageQueue<FSubmixHasInputActivityMessage>(TraceMessages.HasInputActivityMessages, GetEntry,
+		[this](const FSubmixHasInputActivityMessage& Msg, TSharedPtr<FSubmixDashboardEntry>* OutEntry)
+		{
+			if (OutEntry)
+			{
+				FSubmixDashboardEntry& EntryRef = *OutEntry->Get();
+				EntryRef.bHasInputActivity = Msg.bHasInputActivity;
+				EntryRef.Timestamp = Msg.Timestamp;
+			}
+		});
+
 		ProcessMessageQueue<FSubmixHasActivityMessage>(TraceMessages.HasActivityMessages, GetEntry,
 		[this](const FSubmixHasActivityMessage& Msg, TSharedPtr<FSubmixDashboardEntry>* OutEntry)
 		{
@@ -280,6 +325,7 @@ namespace UE::Audio::Insights
 				// We keep in the dashboard all registered submix assets from Content Browser
 				FSubmixDashboardEntry& EntryRef = *OutEntry->Get();
 
+				EntryRef.bHasInputActivity = false;
 				EntryRef.bHasActivity = false;
 
 				TArray<float>& EnvelopeValues = EntryRef.AudioMeterInfo->EnvelopeValues;
@@ -410,6 +456,93 @@ namespace UE::Audio::Insights
 	}
 #endif // WITH_EDITOR
 
+	TArray<FAudioInsightsSubmix> FSubmixTraceProvider::Find(const FAudioInsightsSubmixFilter& InFilter) const
+	{
+		using namespace FSubmixTraceProviderPrivate;
+		using namespace Queries;
+
+		TRACE_CPUPROFILER_EVENT_SCOPE(FSubmixTraceProvider::Find);
+
+		TArray<FAudioInsightsSubmix> Submixes;
+
+		const FDeviceData* const DeviceData = FindDeviceData(*this, InFilter.DeviceId);
+		if (DeviceData == nullptr)
+		{
+			return Submixes;
+		}
+
+		const ::Audio::FDeviceId DeviceId = ResolveDeviceId(*this, InFilter.DeviceId);
+
+		for (const auto& [SubmixId, SubmixEntry] : *DeviceData)
+		{
+			if (!SubmixEntry.IsValid())
+			{
+				continue;
+			}
+
+			const FString DisplayName = MakeSubmixDisplayName(SubmixEntry->Name);
+			if (MatchesSubmixFilter(InFilter, SubmixEntry->Name, DisplayName, static_cast<int64>(SubmixId)))
+			{
+				Submixes.Add(MakeSubmix(*SubmixEntry, DeviceId, DisplayName));
+			}
+		}
+
+		return Submixes;
+	}
+
+	TArray<FAudioInsightsHistorySeries> FSubmixTraceProvider::GetHistory(const FAudioInsightsSubmixFilter& InFilter, TConstArrayView<EAudioInsightsSubmixParameter> InParameters, const double InStartTime, const double InEndTime) const
+	{
+		using namespace FSubmixTraceProviderPrivate;
+		using namespace Queries;
+
+		TRACE_CPUPROFILER_EVENT_SCOPE(FSubmixTraceProvider::GetHistory);
+
+		const FAudioInsightsCacheManager& CacheManager = FAudioInsightsModule::GetChecked().GetCacheManager();
+		FMixHistoryBuilder Builder(IsHistoryTruncated(CacheManager, InStartTime));
+
+		// Alive pings arrive once a second; looking back two seconds also finds submixes that were already loaded when the window starts
+		constexpr double AlivePingLookbackSeconds = 2.0;
+		const double ResolveStartTime = InStartTime - AlivePingLookbackSeconds;
+		const ::Audio::FDeviceId DeviceId = ResolveDeviceId(*this, InFilter.DeviceId);
+
+		auto AddSubmix = [DeviceId, &InFilter, &Builder](const FSubmixLoadedMessage& InMessage)
+		{
+			if (InMessage.DeviceId != DeviceId || !Builder.MarkSeen(InMessage.SubmixId))
+			{
+				return;
+			}
+
+			const FString DisplayName = MakeSubmixDisplayName(InMessage.Name);
+			if (MatchesSubmixFilter(InFilter, InMessage.Name, DisplayName, static_cast<int64>(InMessage.SubmixId)))
+			{
+				Builder.AddEntry(InMessage.SubmixId, InMessage.Name, DisplayName);
+			}
+		};
+
+		CacheManager.IterateOverRange<FSubmixLoadedMessage>(SubmixMessageNames::Loaded, ResolveStartTime, InEndTime, AddSubmix);
+		CacheManager.IterateOverRange<FSubmixAlivePingMessage>(SubmixMessageNames::IsAlivePing, ResolveStartTime, InEndTime, AddSubmix);
+
+		for (const EAudioInsightsSubmixParameter Parameter : GetUniqueParameters(InParameters))
+		{
+			const FName ParameterName = GetParameterName(Parameter);
+
+			switch (Parameter)
+			{
+				case EAudioInsightsSubmixParameter::HasInputActivity:
+					AddDeviceHistoryValues<FSubmixHasInputActivityMessage>(CacheManager, SubmixMessageNames::HasInputActivity, DeviceId, ParameterName, InStartTime, InEndTime, [](const FSubmixHasInputActivityMessage& InMessage) { return InMessage.bHasInputActivity ? 1.0f : 0.0f; }, Builder);
+					break;
+				case EAudioInsightsSubmixParameter::HasActivity:
+					AddDeviceHistoryValues<FSubmixHasActivityMessage>(CacheManager, SubmixMessageNames::HasActivity, DeviceId, ParameterName, InStartTime, InEndTime, [](const FSubmixHasActivityMessage& InMessage) { return InMessage.bHasActivity ? 1.0f : 0.0f; }, Builder);
+					break;
+				case EAudioInsightsSubmixParameter::Envelope:
+					AddDeviceHistoryEnvelopes<FSubmixEnvelopeValuesMessage>(CacheManager, SubmixMessageNames::EnvelopeValues, DeviceId, ParameterName, InStartTime, InEndTime, Builder);
+					break;
+			}
+		}
+
+		return Builder.Build();
+	}
+
 	void FSubmixTraceProvider::OnTimingViewTimeMarkerChanged(double TimeMarker)
 	{
 		using namespace FSubmixTraceProviderPrivate;
@@ -495,6 +628,7 @@ namespace UE::Audio::Insights
 			// Collect has activity messages from submixes (based on active submixes SubmixId)
 			struct CachedEntryInfo
 			{
+				TOptional<FSubmixHasInputActivityMessage> HasInputActivityMessage;
 				TOptional<FSubmixHasActivityMessage> HasActivityMessage;
 				TOptional<FSubmixEnvelopeFollowerEnabledMessage> EnvelopeFollowerEnabledMessage;
 				TOptional<FSubmixEnvelopeValuesMessage> EnvelopeValuesMessage;
@@ -509,6 +643,13 @@ namespace UE::Audio::Insights
 			ParallelFor(SubmixIdArray.Num(), [&SubmixIdArray, &CachedEntryInfos, &CacheManager, TimeMarker, this](const int32 Index)
 			{
 				const uint32 SubmixId = SubmixIdArray[Index];
+
+				// HasInputActivity
+				const FSubmixHasInputActivityMessage* FoundHasInputActivityCachedMessage = CacheManager.FindClosestMessage<FSubmixHasInputActivityMessage>(SubmixMessageNames::HasInputActivity, TimeMarker, SubmixId);
+				if (FoundHasInputActivityCachedMessage)
+				{
+					CachedEntryInfos[Index].HasInputActivityMessage = *FoundHasInputActivityCachedMessage;
+				}
 
 				// HasActivity
 				const FSubmixHasActivityMessage* FoundHasActivityCachedMessage = CacheManager.FindClosestMessage<FSubmixHasActivityMessage>(SubmixMessageNames::HasActivity, TimeMarker, SubmixId);
@@ -535,6 +676,24 @@ namespace UE::Audio::Insights
 			// Update the device entries with the collected info
 			for (const CachedEntryInfo& CachedEntryInfo : CachedEntryInfos)
 			{
+				if (CachedEntryInfo.HasInputActivityMessage.IsSet())
+				{
+					const FSubmixHasInputActivityMessage& HasInputActivityMessage = CachedEntryInfo.HasInputActivityMessage.GetValue();
+
+					UpdateDeviceEntry(HasInputActivityMessage.DeviceId, HasInputActivityMessage.SubmixId, [&HasInputActivityMessage](TSharedPtr<FSubmixDashboardEntry>& Entry)
+					{
+						if (!Entry.IsValid())
+						{
+							Entry = MakeShared<FSubmixDashboardEntry>();
+							Entry->SubmixId = HasInputActivityMessage.SubmixId;
+						}
+
+						Entry->Timestamp = HasInputActivityMessage.Timestamp;
+
+						Entry->bHasInputActivity = HasInputActivityMessage.bHasInputActivity;
+					});
+				}
+
 				if (CachedEntryInfo.HasActivityMessage.IsSet())
 				{
 					const FSubmixHasActivityMessage& HasActivityMessage = CachedEntryInfo.HasActivityMessage.GetValue();

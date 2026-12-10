@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -265,7 +266,14 @@ struct FSceneViewInitOptions : public FSceneViewProjectionData
 	 * By convention, X is the left edge, Y is the right edge, Z is the top edge, and W is the bottom edge. Stacks with uniform CropFraction.
 	 */
 	FVector4f AsymmetricCropFraction = FVector4f::One();
-	
+
+	/**
+	 * Optional explicit ShaderPlatform. When set to a value other than SP_NumPlatforms,
+	 * FSceneView uses it directly. Otherwise FSceneView falls back to
+	 * ViewFamily->GetShaderPlatform() (or GMaxRHIShaderPlatform when ViewFamily is null).
+	 */
+	EShaderPlatform ShaderPlatform;
+
 #if WITH_EDITOR
 	/** default to 0'th view index, which is a bitfield of 1 */
 	uint64 EditorViewBitflag;
@@ -304,6 +312,7 @@ struct FSceneViewInitOptions : public FSceneViewProjectionData
 		, bIsReflectionCapture(false)
 		, bIsPlanarReflection(false)
 		, OverridePrimaryResolutionFraction(-1.0)
+		, ShaderPlatform(SP_NumPlatforms)
 #if WITH_EDITOR
 		, EditorViewBitflag(1)
 		, bDisableGameScreenPercentage(false)
@@ -1223,8 +1232,7 @@ BEGIN_GLOBAL_SHADER_PARAMETER_STRUCT_WITH_CONSTRUCTOR(FViewUniformShaderParamete
 	SHADER_PARAMETER_SAMPLER(SamplerState, CameraAerialPerspectiveVolumeMieOnlySampler)
 	SHADER_PARAMETER_TEXTURE(Texture3D, CameraAerialPerspectiveVolumeRayOnly)
 	SHADER_PARAMETER_SAMPLER(SamplerState, CameraAerialPerspectiveVolumeRayOnlySampler)
-	SHADER_PARAMETER_SRV(StructuredBuffer<float4>, DistantSkyLightLutBufferSRV)	
-	SHADER_PARAMETER_SRV(Buffer<float4>, MobileDistantSkyLightLutBufferSRV)		
+	SHADER_PARAMETER_UNIFORM_BLOCK(float4, DistantSkyLightLutBufferSRV, 1)
 	// Hair
 	SHADER_PARAMETER_TEXTURE(Texture3D, HairScatteringLUTTexture)
 	SHADER_PARAMETER_SAMPLER(SamplerState, HairScatteringLUTSampler)
@@ -1269,7 +1277,8 @@ BEGIN_GLOBAL_SHADER_PARAMETER_STRUCT_WITH_CONSTRUCTOR(FViewUniformShaderParamete
 	SHADER_PARAMETER_SRV(Buffer<float4>, WaterData)
 	SHADER_PARAMETER(int32, WaterInfoTextureViewIndex)
 	// Rect light atlas
-	SHADER_PARAMETER(FVector4f, RectLightAtlasSizeAndInvSize)
+	SHADER_PARAMETER(FVector2f, RectLightAtlasSize)
+	SHADER_PARAMETER(FUintVector2, RectLightAtlasSizeUint)
 	SHADER_PARAMETER(float, RectLightAtlasMaxMipLevel)
 	SHADER_PARAMETER_TEXTURE(Texture2D<float4>, RectLightAtlasTexture)
 	SHADER_PARAMETER_SAMPLER(SamplerState, RectLightAtlasSampler)
@@ -1733,12 +1742,6 @@ public:
 	/** DEPRECATED use IsInstancedStereo() instead. 
 	 * True if instanced stereo is enabled. */
 	bool bIsInstancedStereoEnabled;
-
-	/** DEPRECATED all instanced stereo is now what used to be called multi viewport.
-	 * use IsInstancedStereo() instead.
-	 * True if mobile multi-viewport is enabled. */
-	UE_DEPRECATED(5.9, "all instanced stereo is now what used to be called multi viewport. IsInstancedStereo() should be used")
-	bool bIsMultiViewportEnabled;
 	
 	/* True if multi-view instanced stereo rendering is enabled. */
 	bool bIsMobileMultiViewEnabled;
@@ -1922,7 +1925,10 @@ public:
 	/** Lookup table for the dynamic CoC offset */
 	FTextureRHIRef DynamicCocOffsetLUT;
 
-	/** Feature level for this scene */
+	/** Shader platform this view is rendered with. */
+	const EShaderPlatform ShaderPlatform;
+
+	/** Feature level for this scene - derived from ShaderPlatform via FDataDrivenShaderPlatformInfo::GetMaxFeatureLevel. */
 	const ERHIFeatureLevel::Type FeatureLevel;
 
 	/** When using mobile multi view fallback path we need to instance draw calls ourselves to cover both eyes instead of letting the drivers do it for us. */

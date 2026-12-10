@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "ChaosFleshGeneratorPrivate.h"
 
@@ -73,9 +74,9 @@ namespace UE::Chaos::FleshGenerator
 		    		    const int32 RangeStart = FCString::Atoi(*RangeMatcher.GetCaptureGroup(1));
 		    		    const int32 RangeEnd = FCString::Atoi(*RangeMatcher.GetCaptureGroup(2));
 		
-		    		    for (int32 i = RangeStart; i <= RangeEnd; ++i)
+		    		    for (int64 FrameIndex = RangeStart; FrameIndex <= RangeEnd; ++FrameIndex)
 		    		    {
-		    		        Result.Add(i);
+		    		        Result.Add(static_cast<int32>(FrameIndex));
 		    		    }
 		    		    bSegmentValid = true;
 		    		}
@@ -118,22 +119,22 @@ namespace UE::Chaos::FleshGenerator
 				return None;
 			}
 
-			//
-			// @todo(flesh LOD) : Add support for managing vertex mappings between skeletal LOD.
-			//		The cloth asset will extract the LOD from the ManagedArrayCollection.
-			//		The FleshGenerator will need to do the same when Flesh supports LODS. 
-			//
+			// TODO(flesh LOD): Support vertex mappings for additional skeletal mesh LODs.
 
 			TArray<FVector3f> Positions;
 
 			const USkeletalMesh* SkeletalMeshAsset = Cast<USkeletalMesh>(&SkinnedMeshAsset);
 			TSharedPtr<const FFleshCollection> FleshCollection = FleshAsset.GetFleshCollection();
+			if (!FleshCollection)
+			{
+				return None;
+			}
 			const TManagedArray<FVector3f>* RestVertices = FleshAsset.FindPositions();
-			if (SkeletalMeshAsset && FleshCollection && RestVertices)
+			if (SkeletalMeshAsset && RestVertices)
 			{
 				ChaosFlesh::BoundSurfacePositions(SkeletalMeshAsset, FleshCollection.Get(), RestVertices, RestVertices, Positions);
 
-				//@todo(Flesh Sections) : Add checks for multiple sections. 
+				// TODO(Flesh Sections): Support multiple skeletal mesh sections.
 				int32 NumSections = MLDLOD.Sections.Num();
 				if (NumSections != 1)
 				{
@@ -161,9 +162,10 @@ namespace UE::Chaos::FleshGenerator
 						}
 					}
 				}
+				return Map;
 			}
 
-			return Map;
+			return None;
 		}
 
 

@@ -1,51 +1,58 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
+#include "Templates/NonNullPointer.h"
+
 struct FChaosMoverPreSimContext;
 struct FChaosMoverPostSimContext;
-class IChaosCharacterMovementModeInterface;
-class IChaosCharacterConstraintMovementModeInterface;
+class IChaosMotionParametersInterface;
+class IChaosCharacterFloorInterface;
+class IChaosCharacterOrientationInterface;
+class IChaosCharacterConstraintInterface;
+class UChaosMoveExecutorBase;
 
 namespace UE::ChaosMover
 {
 	/**
-	 * Processes character movement inputs for the current tick: coerces invalid input to a
-	 * zero directional intent, consumes any pending mode-transition request by queuing it on
-	 * the simulation, and applies or removes per-mode speed/acceleration overrides.
-	 * No-ops if the Simulation pointer in Context cannot be cast to UChaosMoverSimulation.
+	 * Runs the character floor sweep and stores the result in the blackboard.
+	 * Skipped unless bEnablePreSimGroundCheck is set or this is the first frame of
+	 * resimulation (the blackboard is invalidated on rollback so the result must refresh).
+	 * The sweep radius is derived from the interface: non-zero GetFloorQueryRadius() is
+	 * used directly (air executors); zero falls back to GetGroundQueryRadius() capped to
+	 * the capsule inner radius (walking executors).
 	 */
-	void ProcessCharacterInputs(FChaosMoverPreSimContext& Context);
-
-	/**
-	 * Conditionally runs the character floor sweep and stores the result in the blackboard.
-	 * Runs unconditionally when bEnablePreSimGroundCheck is set, or on the first frame of
-	 * resimulation (the blackboard is invalidated on rollback so the result must be refreshed).
-	 */
-	void UpdateCurrentFloor(FChaosMoverPreSimContext& Context, IChaosCharacterMovementModeInterface& CharacterInterface);
+	void UpdateCurrentFloor(FChaosMoverPreSimContext& Context, IChaosCharacterFloorInterface& FloorInterface);
 
 	/**
 	 * Reconciles particle velocity with game-side sync state. Drives the particle from the
 	 * sync state in normal simulation; reads back from the particle for non-resim sim proxies.
-	 * CharacterInterface may be null -- null is treated as "no upright opinion": linear velocity
+	 * OrientationInterface may be null -- null means "no upright opinion": linear velocity
 	 * is still applied, angular velocity is left to physics and reflected back into sync state.
 	 */
-	void ReconcileParticleVelocity(FChaosMoverPostSimContext& Context, IChaosCharacterMovementModeInterface* CharacterInterface);
+	void ReconcileParticleVelocity(FChaosMoverPostSimContext& Context, IChaosCharacterOrientationInterface* OrientationInterface);
 
 	/**
 	 * Propagates floor and water sensing results into output data and assigns the movement
 	 * base on the sync state when in a ground mode with a blocking floor hit.
-	 * No-ops if CharacterInterface is null.
+	 * No-ops if FloorInterface is null.
 	 */
-	void ApplyGroundAndWaterResults(FChaosMoverPostSimContext& Context, IChaosCharacterMovementModeInterface* CharacterInterface);
+	void ApplyGroundAndWaterResults(FChaosMoverPostSimContext& Context, IChaosCharacterFloorInterface* FloorInterface);
 
 	/**
 	 * Configures the character ground constraint for the next physics tick, using the sync
 	 * state and floor result to compute target position and facing deltas.
-	 * No-ops if either interface pointer is null or ShouldEnableConstraint returns false.
+	 * No-ops if ConstraintInterface is null or ShouldEnableConstraint returns false.
 	 */
 	void ConfigureCharacterGroundConstraint(
 		FChaosMoverPostSimContext& Context,
-		IChaosCharacterMovementModeInterface* CharacterInterface,
-		IChaosCharacterConstraintMovementModeInterface* ConstraintInterface);
+		IChaosCharacterConstraintInterface* ConstraintInterface);
+
+	/**
+	 * Returns height from the character geometry's origin to the floor, and capsule radius, if valid geometry is available.
+	 * If no valid geometry is found, the values will be left untouched.
+	 * Note: supports capsules only! Changes will be needed in the future to support other geometry.
+	*/
+	void GetBodyCapsuleDimensions(const TNonNullPtr<UChaosMoveExecutorBase> Executor, float& InOutGroundToOriginHeight, float& InOutRadius);
 }

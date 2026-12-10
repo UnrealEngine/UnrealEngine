@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "WorldBookmark/WorldBookmarkModule.h"
 #include "WorldBookmark/WorldBookmark.h"
@@ -8,6 +9,7 @@
 #include "WorldBookmark/WorldBookmarkStyle.h"
 #include "WorldBookmark/Browser/SWorldBookmarkBrowser.h"
 
+#include "Algo/Contains.h"
 #include "AssetRegistry/IAssetRegistry.h"
 #include "AssetRegistry/AssetData.h"
 #include "Editor.h"
@@ -93,6 +95,21 @@ static FAutoConsoleCommand WorldBookmarkRestoreFromClipboardCommand(
 		FWorldBookmarkModule::RestoreFromClipboard();
 	})
 );
+
+namespace UE::WorldBookmark
+{
+
+IWorldBookmarkModule* LoadWorldBookmarkModule()
+{
+	return FModuleManager::LoadModulePtr<FWorldBookmarkModule>(UE_MODULE_NAME);
+}
+
+IWorldBookmarkModule* GetWorldBookmarkModule()
+{
+	return FModuleManager::GetModulePtr<FWorldBookmarkModule>(UE_MODULE_NAME);
+}
+
+} // UE::WorldBookmark
 
 void FWorldBookmarkModule::StartupModule()
 {
@@ -628,6 +645,29 @@ bool FWorldBookmarkModule::RestoreFromClipboard()
 	FString BookmarkAsString;
 	FPlatformApplicationMisc::ClipboardPaste(BookmarkAsString);
 	return RestoreFromString(BookmarkAsString);
+}
+
+void FWorldBookmarkModule::RegisterColumn(FColumnEntry InColumnEntry)
+{
+	if (ensureMsgf(!Algo::ContainsBy(ColumnEntries, InColumnEntry.Id, &FColumnEntry::Id), TEXT("Existing id '%s' already exists in the column entries"), *InColumnEntry.Id.ToString()))
+	{
+		ColumnEntries.Add(MoveTemp(InColumnEntry));
+		ColumnsChangedDelegate.Broadcast();
+	}
+}
+
+void FWorldBookmarkModule::UnregisterColumn(FName InColumnId)
+{
+	const int32 RemoveCount = ColumnEntries.RemoveAll(
+		[InColumnId](const FColumnEntry& InColumnEntry)
+		{
+			return InColumnEntry.Id == InColumnId;
+		});
+
+	if (RemoveCount > 0)
+	{
+		ColumnsChangedDelegate.Broadcast();
+	}
 }
 
 #undef LOCTEXT_NAMESPACE

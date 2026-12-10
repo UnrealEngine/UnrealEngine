@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -91,6 +92,11 @@ struct FSkeletonMergeParams
 	// Whether or not to include Animation Slot Group (names) when merging the Skeletons
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category=SkeletonMerge)
 	bool bMergeAnimSlotGroups = true;
+
+	// Whether or not to include the per-bone Translation Retargeting Modes when merging the Skeletons.
+	// When a bone exists in several Skeletons, the mode of the last Skeleton in the list is used.
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category=SkeletonMerge)
+	bool bMergeTranslationRetargetingModes = false;
 
 	// Whether or not to check if there are invalid parent chains or shared bones with different reference transforms
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category=SkeletonMerge)

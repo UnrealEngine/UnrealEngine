@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -303,7 +304,11 @@ struct FTestWorlds
 
 	/** Ticks all server & client worlds NumTick times synchronously. */
 	ENGINE_API void TickAll(int32 NumTicks=1);
+
+	/** Tick the global systems and only the server world */
 	ENGINE_API void TickServer();
+
+	/** Tick the global systems and only the client worlds */
 	ENGINE_API void TickClients();
 
 	/** Tick the world and drop all outgoing packets */
@@ -370,6 +375,14 @@ public:
 	DECLARE_MULTICAST_DELEGATE(FPreTickAll);
 	FPreTickAll PreTickAllDelegate;
 
+	/** Delegate called before any world Ticks are executed. Useful to update global systems that are normally ticked by Engine::Tick. */
+	DECLARE_MULTICAST_DELEGATE_OneParam(FPreTick, float /*DeltaSeconds*/);
+	FPreTick PreGlobalTickDelegate;
+
+	/** Delegate called after all world Ticks are executed. Useful to update global systems that are normally ticked by Engine::Tick. */
+	DECLARE_MULTICAST_DELEGATE_OneParam(FPostTick, float /*DeltaSeconds*/);
+	FPostTick PostGlobalTickDelegate;
+
 	/** Delegate called after a client finished connecting to the server */
 	DECLARE_MULTICAST_DELEGATE_OneParam(FOnClientConnected, const FTestWorldInstance& Client);
 	FOnClientConnected OnClientConnected;
@@ -379,6 +392,17 @@ public:
 	/** Server and Client Worlds */
 	FTestWorldInstance Server;
 	TArray<FTestWorldInstance> Clients;
+
+private: 
+
+	ENGINE_API void InternalTickAll(float DeltaTime);
+
+	void InternalPreGlobalTick(float DeltaTime);
+	void InternalPostGlobalTick(float DeltaTime);
+
+	void InternalTickServer(float DeltaTime);
+	void InternalTickClients(float DeltaTime);
+	void InternalTickClient(FTestWorldInstance& Client, float DeltaTime);
 
 private:
 
@@ -408,11 +432,8 @@ inline bool FTestWorlds::TickAllUntil(const PredicateT& Predicate, float DeltaSe
 		
 	while (!bPredicateResult && TickCount < MaxTicks)
 	{
-		Server.Tick(DeltaSeconds);
-		for (FTestWorldInstance& Client : Clients)
-		{
-			Client.Tick(DeltaSeconds);
-		}
+		InternalTickAll(DeltaSeconds);
+
 		TickCount++;
 		GFrameCounter++;
 		bPredicateResult = Predicate();
@@ -431,8 +452,8 @@ inline bool FTestWorlds::TickUntil(const PredicateT& Predicate, int32 MaxTicks)
 
 	while (!bPredicateResult && TickCount < MaxTicks)
 	{
-		TickServer();
-		TickClients();
+		InternalTickAll(TickDeltaSeconds);
+
 		TickCount++;
 		GFrameCounter++;
 		bPredicateResult = Predicate();

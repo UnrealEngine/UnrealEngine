@@ -62,6 +62,9 @@ SpirvContext::~SpirvContext() {
   for (auto *raType : runtimeArrayTypes)
     raType->~RuntimeArrayType();
 
+  for (auto *npaType : nodePayloadArrayTypes)
+    npaType->~NodePayloadArrayType();
+
   for (auto *fnType : functionTypes)
     fnType->~FunctionType();
 
@@ -96,9 +99,13 @@ SpirvContext::~SpirvContext() {
   for (auto &typePair : typeTemplateParams)
     typePair.second->releaseMemory();
 
-  for (auto &pair : spirvIntrinsicTypes) {
+  for (auto &pair : spirvIntrinsicTypesById) {
     assert(pair.second);
     pair.second->~SpirvIntrinsicType();
+  }
+
+  for (auto *spirvIntrinsicType : spirvIntrinsicTypes) {
+    spirvIntrinsicType->~SpirvIntrinsicType();
   }
 }
 
@@ -269,6 +276,19 @@ SpirvContext::getRuntimeArrayType(const SpirvType *elemType,
   return *(inserted.first);
 }
 
+const NodePayloadArrayType *
+SpirvContext::getNodePayloadArrayType(const SpirvType *elemType,
+                                      const ParmVarDecl *nodeDecl) {
+  NodePayloadArrayType type(elemType, nodeDecl);
+  auto found = nodePayloadArrayTypes.find(&type);
+  if (found != nodePayloadArrayTypes.end())
+    return *found;
+
+  auto inserted = nodePayloadArrayTypes.insert(
+      new (this) NodePayloadArrayType(elemType, nodeDecl));
+  return *(inserted.first);
+}
+
 const StructType *
 SpirvContext::getStructType(llvm::ArrayRef<StructType::FieldInfo> fields,
                             llvm::StringRef name, bool isReadOnly,
@@ -317,11 +337,43 @@ const SpirvPointerType *SpirvContext::getPointerType(const SpirvType *pointee,
   return pointerTypes[pointee][sc] = new (this) SpirvPointerType(pointee, sc);
 }
 
+const UntypedPointerKHRType *
+SpirvContext::getUntypedPointerKHRType(spv::StorageClass sc) {
+  auto found = untypedPointerKHRTypes.find(sc);
+  if (found != untypedPointerKHRTypes.end()) {
+    return found->second;
+  }
+  return untypedPointerKHRTypes[sc] = new (this) UntypedPointerKHRType(sc);
+}
+
 const HybridPointerType *SpirvContext::getPointerType(QualType pointee,
                                                       spv::StorageClass sc) {
   const HybridPointerType *result = new (this) HybridPointerType(pointee, sc);
   hybridPointerTypes.push_back(result);
   return result;
+}
+
+const ForwardPointerType *
+SpirvContext::getForwardPointerType(QualType pointee) {
+  assert(hlsl::IsVKBufferPointerType(pointee));
+
+  auto foundPointee = forwardPointerTypes.find(pointee);
+  if (foundPointee != forwardPointerTypes.end()) {
+    return foundPointee->second;
+  }
+
+  return forwardPointerTypes[pointee] = new (this) ForwardPointerType(pointee);
+}
+
+const SpirvPointerType *SpirvContext::getForwardReference(QualType type) {
+  return forwardReferences[type];
+}
+
+void SpirvContext::registerForwardReference(
+    QualType type, const SpirvPointerType *pointerType) {
+  assert(pointerType->getStorageClass() ==
+         spv::StorageClass::PhysicalStorageBuffer);
+  forwardReferences[type] = pointerType;
 }
 
 FunctionType *
@@ -448,6 +500,21 @@ SpirvContext::getDebugTypeVector(const SpirvType *spirvType,
 }
 
 SpirvDebugType *
+SpirvContext::getDebugTypeMatrix(const SpirvType *spirvType,
+                                 SpirvDebugInstruction *vectorType,
+                                 uint32_t vectorCount) {
+  // Reuse existing debug type if possible.
+  if (debugTypes.find(spirvType) != debugTypes.end())
+    return debugTypes[spirvType];
+
+  auto *eTy = dyn_cast<SpirvDebugTypeVector>(vectorType);
+  assert(eTy && "Element type must be a SpirvDebugTypeVector.");
+  auto *debugType = new (this) SpirvDebugTypeMatrix(eTy, vectorCount);
+  debugTypes[spirvType] = debugType;
+  return debugType;
+}
+
+SpirvDebugType *
 SpirvContext::getDebugTypeFunction(const SpirvType *spirvType, uint32_t flags,
                                    SpirvDebugType *ret,
                                    llvm::ArrayRef<SpirvDebugType *> params) {
@@ -534,22 +601,41 @@ void SpirvContext::moveDebugTypesToModule(SpirvModule *module) {
   typeTemplateParams.clear();
 }
 
-const SpirvIntrinsicType *SpirvContext::getSpirvIntrinsicType(
+const SpirvIntrinsicType *SpirvContext::getOrCreateSpirvIntrinsicType(
     unsigned typeId, unsigned typeOpCode,
     llvm::ArrayRef<SpvIntrinsicTypeOperand> operands) {
-  if (spirvIntrinsicTypes[typeId] == nullptr) {
-    spirvIntrinsicTypes[typeId] =
+  if (spirvIntrinsicTypesById[typeId] == nullptr) {
+    spirvIntrinsicTypesById[typeId] =
         new (this) SpirvIntrinsicType(typeOpCode, operands);
   }
-  return spirvIntrinsicTypes[typeId];
+  return spirvIntrinsicTypesById[typeId];
+}
+
+const SpirvIntrinsicType *SpirvContext::getOrCreateSpirvIntrinsicType(
+    unsigned typeOpCode, llvm::ArrayRef<SpvIntrinsicTypeOperand> operands) {
+  SpirvIntrinsicType type(typeOpCode, operands);
+
+  auto found =
+      std::find_if(spirvIntrinsicTypes.begin(), spirvIntrinsicTypes.end(),
+                   [&type](const SpirvIntrinsicType *cachedType) {
+                     return type == *cachedType;
+                   });
+
+  if (found != spirvIntrinsicTypes.end())
+    return *found;
+
+  spirvIntrinsicTypes.push_back(new (this)
+                                    SpirvIntrinsicType(typeOpCode, operands));
+
+  return spirvIntrinsicTypes.back();
 }
 
 SpirvIntrinsicType *
 SpirvContext::getCreatedSpirvIntrinsicType(unsigned typeId) {
-  if (spirvIntrinsicTypes.find(typeId) == spirvIntrinsicTypes.end()) {
+  if (spirvIntrinsicTypesById.find(typeId) == spirvIntrinsicTypesById.end()) {
     return nullptr;
   }
-  return spirvIntrinsicTypes[typeId];
+  return spirvIntrinsicTypesById[typeId];
 }
 
 } // end namespace spirv

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "DMXPixelMappingApplyFilterMaterialProxy.h"
 
@@ -119,7 +120,7 @@ namespace UE::DMXPixelMapping::Rendering::Preprocess::Private
 			const int32 NumDownsamplePasses = DownsampleRenderTargets.Num();
 			for (int32 DownsamplePass = 0; DownsamplePass < NumDownsamplePasses; DownsamplePass++)
 			{
-				UTexture* SourceTexture = DownsamplePass == 0 ? InputTexture : DownsampleRenderTargets[DownsamplePass - 1];
+				UTexture* SourceTexture = DownsamplePass == 0 ? InputTexture : DownsampleRenderTargets[DownsamplePass - 1].Get();
 				UTextureRenderTarget2D* DownsampleRenderTarget = DownsampleRenderTargets[DownsamplePass].Get();
 
 				const bool bApplyFilterMaterial = MaterialInstanceDynamic && (bApplyFilterMaterialEachDownsamplePass || DownsampleRenderTarget == DownsampleRenderTargets.Last());
@@ -136,7 +137,7 @@ namespace UE::DMXPixelMapping::Rendering::Preprocess::Private
 			}
 
 			// Scale to output size
-			UTexture* LastSourceTexture = DownsampleRenderTargets.IsEmpty() ? InputTexture : DownsampleRenderTargets.Last();
+			UTexture* LastSourceTexture = DownsampleRenderTargets.IsEmpty() ? InputTexture : DownsampleRenderTargets.Last().Get();
 			RenderTextureToTarget(LastSourceTexture, OutputRenderTarget);
 		}
 	}
@@ -272,7 +273,7 @@ namespace UE::DMXPixelMapping::Rendering::Preprocess::Private
 					GraphicsPSOInit.RasterizerState = TStaticRasterizerState<>::GetRHI();
 					GraphicsPSOInit.DepthStencilState = TStaticDepthStencilState<false, CF_Always>::GetRHI();
 
-					FGlobalShaderMap* ShaderMap = GetGlobalShaderMap(GMaxRHIFeatureLevel);
+					FGlobalShaderMap* ShaderMap = GetGlobalShaderMap(GMaxRHIShaderPlatform);
 					TShaderMapRef<FScreenVS> VertexShader(ShaderMap);
 					TShaderMapRef<FScreenPS> PixelShader(ShaderMap);
 

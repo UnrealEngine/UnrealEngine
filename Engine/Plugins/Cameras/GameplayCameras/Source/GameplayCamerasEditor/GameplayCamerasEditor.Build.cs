@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 using UnrealBuildTool;
 
@@ -14,6 +15,22 @@ public class GameplayCamerasEditor : ModuleRules
 				"MessageLog",
 			}
 		);
+
+		PublicDependencyModuleNames.AddRange(
+			new string[]
+			{
+				"Core",
+				"CoreUObject",
+				"EditorSubsystem",
+				"MovieScene",
+			}
+		);
+
+		// UGameplayCamerasEditorSubsystem's script access is only compiled from 6.0, where ToolsetCore exists.
+		if (Target.Version.MajorVersion >= 6)
+		{
+			PublicDependencyModuleNames.Add("ToolsetCore");
+		}
 
 		PrivateDependencyModuleNames.AddRange(
 			new string[]

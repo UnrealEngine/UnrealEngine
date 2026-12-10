@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "DisplayClusterConfiguratorTreeItemClusterNode.h"
 
@@ -9,6 +10,7 @@
 #include "ISinglePropertyView.h"
 #include "ClusterConfiguration/DisplayClusterConfiguratorClusterEditorUtils.h"
 #include "ClusterConfiguration/DisplayClusterConfiguratorClusterUtils.h"
+#include "ClusterConfiguration/DisplayClusterConfiguratorIdentityTracker.h"
 #include "Views/DragDrop/DisplayClusterConfiguratorValidatedDragDropOp.h"
 #include "Views/DragDrop/DisplayClusterConfiguratorClusterNodeDragDropOp.h"
 #include "Views/DragDrop/DisplayClusterConfiguratorViewportDragDropOp.h"
@@ -226,6 +228,12 @@ FReply FDisplayClusterConfiguratorTreeItemClusterNode::HandleAcceptDrop(const FD
 		}
 
 		bool bClusterModified = false;
+
+		// [UE-395294] One tracker for the whole drop, so the undo entry holds two snapshots of the cluster rather than two
+		// per dropped viewport. Created right before the first viewport is added, so a drop that adds nothing stores no
+		// records; the cancelled transaction below drops them either way.
+		TOptional<UE::DisplayClusterConfiguratorClusterUtils::FScopedClusterIdentityTracker> IdentityTracker;
+
 		for (TWeakObjectPtr<UDisplayClusterConfigurationViewport> Viewport : ViewportDragDropOp->GetDraggedViewports())
 		{
 			if (Viewport.IsValid())
@@ -234,6 +242,11 @@ FReply FDisplayClusterConfiguratorTreeItemClusterNode::HandleAcceptDrop(const FD
 				if (ClusterNode->Viewports.FindKey(Viewport.Get()))
 				{
 					continue;
+				}
+
+				if (!IdentityTracker.IsSet())
+				{
+					IdentityTracker.Emplace(Cast<UDisplayClusterConfigurationCluster>(ClusterNode->GetOuter()));
 				}
 
 				// [UE-386933] AddViewportToClusterNode() returns nullptr when the drop cannot be applied.

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "BrownConradyUDLensDistortionModelHandler.h"
 
@@ -260,7 +261,7 @@ void UBrownConradyUDLensDistortionModelHandler::ExecuteDistortionShader(FRDGBuil
 		ShaderParams->BrownConradyUDDistortionParams.P2 = 0.0f;
 	}
 
-	TShaderMapRef<FBrownConradyUDDistortionCS> ComputeShader(GetGlobalShaderMap(GMaxRHIFeatureLevel));
+	TShaderMapRef<FBrownConradyUDDistortionCS> ComputeShader(GetGlobalShaderMap(GMaxRHIShaderPlatform));
 	FComputeShaderUtils::AddPass(
 		GraphBuilder,
 		RDG_EVENT_NAME("BrownConradyUDDistortionDisplacementMap"),

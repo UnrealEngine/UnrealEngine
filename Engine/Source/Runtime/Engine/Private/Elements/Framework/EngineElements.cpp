@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Elements/Framework/EngineElements.h"
+#include "Elements/Framework/EngineElementsLibrary.h"
 #include "Elements/Framework/TypedElementRegistry.h"
 
 #include "Elements/Object/ObjectElementData.h"
@@ -93,6 +95,10 @@ void RegisterEngineElements()
 	RegisterEngineActorElements();
 	RegisterEngineComponentElements();
 	RegisterEngineSMInstanceElements();
+
+	// The library's class default object installs the hooks that release the elements of replaced and garbage
+	// collected objects. A host that constructs default objects on first use would otherwise never create it.
+	GetDefault<UEngineElementsLibrary>();
 
 	OnRegisterEngineElementsDelegate.Broadcast();
 }

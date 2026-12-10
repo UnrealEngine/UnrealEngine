@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -96,6 +97,11 @@ public:
 	UE_API const FMVVMBlueprintViewModelContext* FindViewModel(FGuid ViewModelId) const;
 	UE_API const FMVVMBlueprintViewModelContext* FindViewModel(FName ViewModelName) const;
 
+	UE_API const FMVVMBlueprintViewModelContext* FindViewModelInHierarchy(FGuid ViewModelId) const;
+	UE_API const FMVVMBlueprintViewModelContext* FindViewModelInHierarchy(FName ViewModelName) const;
+	UE_API TArray<FMVVMBlueprintViewModelContext> GetInheritedViewModels() const;
+	UE_API UMVVMBlueprintView* GetOwnerViewInHierarchy(FGuid ViewModelId);
+
 	UE_API void AddViewModel(const FMVVMBlueprintViewModelContext& NewContext);
 	UE_API bool RemoveViewModel(FGuid ViewModelId);
 	UE_API int32 RemoveViewModels(const TArrayView<FGuid> ViewModelIds);
@@ -186,19 +192,21 @@ public:
 	}
 
 #if WITH_EDITOR
-	UE_API virtual void PostLoad() override;
 	UE_API virtual void PreSave(FObjectPreSaveContext Context) override;
 	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 	UE_API virtual void PostEditChangeChainProperty(FPropertyChangedChainEvent& PropertyChainEvent) override;
 	UE_API virtual void PostEditUndo() override;
 
 	UE_API void AddAssetTags(FAssetRegistryTagsContext Context) const;
-	UE_DEPRECATED(5.4, "Implement the version that takes FAssetRegistryTagsContext instead.")
+	UE_DEPRECATED_OVERRIDE(5.4, "Implement the version that takes FAssetRegistryTagsContext instead.")
 	UE_API void AddAssetTags(TArray<FAssetRegistryTag>& OutTags) const;
 	UE_API void OnFieldRenamed(UClass* FieldOwnerClass, FName OldObjectName, FName NewObjectName);
 #endif
 
 	UE_API virtual void Serialize(FArchive& Ar) override;
+
+	UE_API void RecreateGeneratedGraphs();
+
 
 	DECLARE_EVENT(UMVVMBlueprintView, FOnBindingsUpdated);
 	FOnBindingsUpdated OnBindingsUpdated;
@@ -230,6 +238,10 @@ public:
 	TArray<FName> TemporaryGraphNames;
 
 private:
+#if WITH_EDITOR
+	void Deprecate();
+#endif
+
 	UPROPERTY(Instanced)
 	TObjectPtr<UMVVMBlueprintViewSettings> Settings;
 

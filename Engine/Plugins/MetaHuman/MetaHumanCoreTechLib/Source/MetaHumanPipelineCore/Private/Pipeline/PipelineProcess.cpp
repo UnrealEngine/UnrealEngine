@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Pipeline/PipelineProcess.h"
 #include "Pipeline/Log.h"
@@ -183,17 +184,23 @@ void UMetaHumanPipelineProcess::PipelineNowInvalid()
 
 void UMetaHumanPipelineProcess::AddToMessageQueue(bool bInIsFrameComplete, TSharedPtr<UE::MetaHuman::Pipeline::FPipelineData> InPipelineData)
 {
+#if WITH_EDITOR
 	MessageQueue.Add({ bInIsFrameComplete, InPipelineData });
 
 	if (!MessageTimerHandle.IsValid())
 	{
-#if WITH_EDITOR
 		MessageTimerHandle = GEditor->GetTimerManager()->SetTimerForNextTick([this]()
 		{
 			DispatchMessageQueue();
 		});
-#endif
 	}
+#else
+	if (!bLoggedAsyncUnsupportedError) 
+	{
+		UE_LOGF(LogMetaHumanPipeline, Error, "MetaHumanPipelineProcess message queue is not supported for non-editor targets.");
+		bLoggedAsyncUnsupportedError = true;
+	}
+#endif
 }
 
 void UMetaHumanPipelineProcess::DispatchMessageQueue()
@@ -582,7 +589,12 @@ bool FPipelineProcess::ProcessNode(const TSharedPtr<FNode>& InNode)
 		{
 			FScopeLock ScopeLock(&ExitMutex);
 
-			if (ExitFrame == FPipelineProcess::NotExited)
+			// A node may also fail on an earlier frame that was still in flight when the pipeline exited.
+			// That frame becomes the exit frame instead, so it is not processed by downstream nodes
+			// with missing outputs or reported as complete, and the frames after it are dropped.
+			// A frame already marked as dropped is never passed on, so there is nothing downstream to
+			// protect and the original exit frame is kept so its end frame marker still reaches the sync node.
+			if (ExitFrame == FPipelineProcess::NotExited || (PipelineData->GetFrameNumber() < ExitFrame && !PipelineData->GetDropFrame()))
 			{
 				// Flag the pipeline data as being the end frame.
 				// Stop the internal source node producing new frames

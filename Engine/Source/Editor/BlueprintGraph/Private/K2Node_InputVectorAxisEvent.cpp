@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "K2Node_InputVectorAxisEvent.h"
 
@@ -114,9 +115,10 @@ void UK2Node_InputVectorAxisEvent::GetMenuActions(FBlueprintActionDatabaseRegist
 	// corresponding to that asset)
 	if (ActionRegistrar.IsOpenForRegistration(ActionKey))
 	{
+		FString WhyNot;
 		for (const FKey& Key : AllKeys)
 		{
-			if (!Key.IsBindableInBlueprints() || !(Key.IsAnalog() && !Key.IsAxis1D()))
+			if (!IsOfferedKey(Key, WhyNot))
 			{
 				continue;
 			}
@@ -128,4 +130,24 @@ void UK2Node_InputVectorAxisEvent::GetMenuActions(FBlueprintActionDatabaseRegist
 			ActionRegistrar.AddBlueprintAction(ActionKey, NodeSpawner);
 		}
 	}
+}
+
+FString UK2Node_InputVectorAxisEvent::GetReferenceFamily() const
+{
+	return TEXT("InputVectorAxis|");
+}
+
+bool UK2Node_InputVectorAxisEvent::IsOfferedKey(const FKey& Key, FString& OutWhyNot) const
+{
+	if (!Key.IsBindableInBlueprints())
+	{
+		OutWhyNot = TEXT("is not bindable in Blueprints");
+		return false;
+	}
+	if (!Key.IsAnalog() || Key.IsAxis1D())
+	{
+		OutWhyNot = TEXT("is not a 2D or 3D axis");
+		return false;
+	}
+	return true;
 }

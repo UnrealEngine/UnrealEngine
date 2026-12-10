@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "MVVM/ViewModels/SequenceModel.h"
 #include "MVVM/Extensions/IObjectBindingExtension.h"
@@ -90,6 +91,16 @@ void FSequenceModel::InitializeExtensions()
 	PostInitializeExtensions();
 }
 
+void FSequenceModel::OnClockChanged(EUpdateClockSource NewClock, UMovieSceneClock* NewCustomClock)
+{
+	// A time controller captures its clock when it is made, so a clock changed outside the playback rate menu (for example
+	// from script) only takes effect once the controller is rebuilt.
+	if (TSharedPtr<ISequencer> Sequencer = GetSequencer())
+	{
+		Sequencer->ResetTimeController();
+	}
+}
+
 void FSequenceModel::OnDecorationAdded(UObject* AddedDecoration)
 {
 	static ISequencerCoreModule& SequencerCore = FModuleManager::Get().LoadModuleChecked<ISequencerCoreModule>("SequencerCore");
@@ -167,10 +178,10 @@ void FSequenceModel::SetSequence(UMovieSceneSequence* InSequence, FMovieSceneSeq
 		GetChildrenForList(&DecorationModelList).Empty();
 		if (InSequence)
 		{
-			for (UObject* Decoration : InSequence->GetMovieScene()->GetDecorations())
-			{
-				OnDecorationAdded(Decoration);
-			}
+			InSequence->GetMovieScene()->ForEachObjectDecoration([this](UObject* const Decoration)
+				{
+					OnDecorationAdded(Decoration);
+				});
 		}
 	}
 }
@@ -180,7 +191,12 @@ void FSequenceModel::OnPostUndo()
 	{
 		FViewModelHierarchyOperation HierarchyOp(GetSharedData());
 
-		for (TSharedPtr<FViewModel> Child : GetChildren().ToArray())
+		// Copy the children out before detaching so no list iterator remains active over them while
+		// SetParentOnly() runs.
+		TArray<FViewModelPtr> Children;
+		GetChildren().ToArray(Children);
+
+		for (const FViewModelPtr& Child : Children)
 		{
 			Child->RemoveFromParent();
 		}

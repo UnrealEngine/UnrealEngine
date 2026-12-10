@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Sequencer/MovieSceneChaosCacheTrackRecorder.h"
 #include "Chaos/CacheManagerActor.h"
@@ -30,7 +31,7 @@ void UMovieSceneChaosCacheTrackRecorder::CreateTrackImpl()
 	if (ChaosCacheSection.IsValid())
 	{
 		ChaosCacheSection->SetIsActive(false);
-		ChaosCacheTrack->AddSection(*ChaosCacheSection);
+		ChaosCacheTrack->UMovieSceneTrack::AddSection(*ChaosCacheSection);
 		ChaosCacheSection->Params.CacheCollection = ChaosCacheManager->CacheCollection;
 
 		// Resize the section to either it's remaining	keyframes range or 0

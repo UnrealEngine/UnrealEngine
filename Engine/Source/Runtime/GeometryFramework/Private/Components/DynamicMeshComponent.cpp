@@ -1,4 +1,5 @@
-// Copyright Epic Games, Inc. All Rights Reserved. 
+// Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Components/DynamicMeshComponent.h"
 #include "PrimitiveSceneProxy.h"
@@ -1537,7 +1538,6 @@ UBodySetup* UDynamicMeshComponent::CreateBodySetupHelper()
 		// The UBodySetup in a template needs to be public since the property is Instanced and thus is the archetype of the instance meaning there is a direct reference
 		NewBodySetup = NewObject<UBodySetup>(this, NAME_None, (IsTemplate() ? RF_Public | RF_ArchetypeObject : RF_NoFlags));
 	}
-	NewBodySetup->BodySetupGuid = FGuid::NewGuid();
 
 	NewBodySetup->bGenerateMirroredCollision = false;
 	NewBodySetup->CollisionTraceFlag = this->CollisionType;
@@ -1649,8 +1649,6 @@ void UDynamicMeshComponent::RebuildPhysicsData()
 	}
 	else
 	{
-		// New GUID as collision has changed
-		BodySetup->BodySetupGuid = FGuid::NewGuid();
 		// Also we want cooked data for this
 		BodySetup->bHasCookedCollisionData = true;
 		BodySetup->InvalidatePhysicsData();

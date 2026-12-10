@@ -1,4 +1,5 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "CompositeEditorStyle.h"
 
@@ -52,11 +53,18 @@ FCompositeEditorStyle::FCompositeEditorStyle()
 	Set("ClassIcon.CompositePassOpenColorIO", new IMAGE_BRUSH_SVG("Editor/Icons/OCIO", Icon16x16));
 	Set("ClassIcon.CompositePassMaterial", new CORE_IMAGE_BRUSH_SVG("Starship/AssetIcons/Material_16", Icon16x16));
 	Set("ClassIcon.CompositePassBlur", new IMAGE_BRUSH_SVG("Editor/Icons/BlurPass_16", Icon16x16));
+	Set("ClassIcon.CompositePassChromaticAberration", new IMAGE_BRUSH_SVG("Editor/Icons/ChromaticAberrationPass_16", Icon16x16));
+	Set("ClassIcon.CompositePassSharpen", new IMAGE_BRUSH_SVG("Editor/Icons/SharpenPass_16", Icon16x16));
+	Set("ClassIcon.CompositePassResample", new IMAGE_BRUSH_SVG("Editor/Icons/ResamplePass_16", Icon16x16));
 	Set("ClassIcon.CompositePassMasking", new IMAGE_BRUSH_SVG("Editor/Icons/MaskingPass_16", Icon16x16));
 	Set("ClassIcon.CompositePassUltimatteMasking", new IMAGE_BRUSH_SVG("Editor/Icons/MaskingPass_16", Icon16x16));
 	Set("ClassIcon.CompositePassLumaKeyer", new IMAGE_BRUSH_SVG("Editor/Icons/Chromakey", Icon16x16));
 	Set("ClassIcon.CompositePassTransform2D", new CORE_IMAGE_BRUSH_SVG("Starship/EditorViewport/translate", Icon16x16));
 	Set("ClassIcon.CompositePassTranslucency", new CORE_IMAGE_BRUSH_SVG("Starship/Common/Transparency", Icon16x16));
+	Set("ClassIcon.CompositePassDilation", new IMAGE_BRUSH_SVG("Editor/Icons/DilatePass_16", Icon16x16));
+	Set("ClassIcon.CompositePassDistortion", new IMAGE_BRUSH_SVG("Editor/Icons/DistortionPass_16", Icon16x16));
+	Set("ClassIcon.CompositePassRenderTargetExtraction", new CORE_IMAGE_BRUSH_SVG("Starship/AssetIcons/TextureRenderTarget2D_16", Icon16x16));
+	Set("ClassIcon.CompositePassSegmentation", new IMAGE_BRUSH_SVG("Editor/Icons/SegmentationPass_16", Icon16x16));
 	
     Set("CompositeEditor.Passes.Media", new CORE_IMAGE_BRUSH_SVG("Starship/AssetIcons/MediaPlayer_16", Icon16x16));
 	Set("CompositeEditor.Passes.Scene", new CORE_IMAGE_BRUSH_SVG("Starship/Common/Levels", Icon16x16));

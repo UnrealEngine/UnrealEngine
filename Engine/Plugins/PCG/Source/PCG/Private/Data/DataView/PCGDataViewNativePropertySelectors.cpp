@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Data/DataView/PCGDataViewNativePropertySelectors.h"
 
@@ -6,6 +7,7 @@
 #include "Data/PCGSplineData.h"
 #include "Data/PCGSplineStruct.h"
 #include "Data/DataView/PCGDataView.h"
+#include "Metadata/PCGMetadata.h"
 
 namespace PCGDataView
 {
@@ -43,11 +45,15 @@ namespace PCGDataView
 		void AppendAllAttributeSelectors(const UPCGData* InData, TArray<FPCGAttributePropertySelector>& InOutSelectors, TOptional<FPCGMetadataDomainID> OptionalDomain)
 		{
 			check(InData);
-			check(InData->ConstMetadata());
+			const UPCGMetadata* Metadata = InData->ConstMetadata();
+			if (!Metadata)
+			{
+				return;
+			}
 
 			TArray<FPCGAttributeIdentifier> AttributeIDs;
 			TArray<EPCGMetadataTypes> AttributeTypes;
-			InData->ConstMetadata()->GetAllAttributes(AttributeIDs, AttributeTypes);
+			Metadata->GetAllAttributes(AttributeIDs, AttributeTypes);
 
 			for (const FPCGAttributeIdentifier& AttributeID : AttributeIDs)
 			{

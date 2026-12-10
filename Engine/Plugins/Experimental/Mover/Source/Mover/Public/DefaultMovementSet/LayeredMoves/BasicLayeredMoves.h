@@ -1,8 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
 
+#include "Animation/TrajectoryTypes.h"
 #include "LayeredMove.h"
 #include "LayeredMoveBase.h"
 #include "BasicLayeredMoves.generated.h"
@@ -50,7 +52,7 @@ struct FLayeredMove_LinearVelocity : public FLayeredMoveBase
 	virtual bool SupportsAsync() const override { return true; }
 
 	// Generate a movement
-	UE_API virtual bool GenerateMove(const FMoverTickStartData& StartState, const FMoverTimeStep& TimeStep, const UMoverComponent* MoverComp, UMoverBlackboard* SimBlackboard, FProposedMove& OutProposedMove) override;
+	UE_API virtual bool GenerateMove(const FLayeredMoveGenerateMoveParams& Params, FProposedMove& OutProposedMove) override;
 	// Async safe version of movement generation (does not use MagnitudeOverTime)
 	UE_API virtual bool GenerateMove_Async(const FMoverTickStartData& StartState, const FMoverTimeStep& TimeStep, UMoverBlackboard* SimBlackboard, FProposedMove& OutProposedMove) override;
 
@@ -157,7 +159,7 @@ struct FLayeredMove_JumpImpulseOverDuration : public FLayeredMoveBase
 	float UpwardsSpeed;
 
 	// Generate a movement 
-	UE_API virtual bool GenerateMove(const FMoverTickStartData& StartState, const FMoverTimeStep& TimeStep, const UMoverComponent* MoverComp, UMoverBlackboard* SimBlackboard, FProposedMove& OutProposedMove) override;
+	UE_API virtual bool GenerateMove(const FLayeredMoveGenerateMoveParams& Params, FProposedMove& OutProposedMove) override;
 
 	UE_API virtual FLayeredMoveBase* Clone() const override;
 
@@ -216,7 +218,7 @@ struct FLayeredMove_JumpTo : public FLayeredMoveBase
 	TObjectPtr<UCurveFloat> TimeMappingCurve;
 	
 	// Generate a movement 
-	UE_API virtual bool GenerateMove(const FMoverTickStartData& StartState, const FMoverTimeStep& TimeStep, const UMoverComponent* MoverComp, UMoverBlackboard* SimBlackboard, FProposedMove& OutProposedMove) override;
+	UE_API virtual bool GenerateMove(const FLayeredMoveGenerateMoveParams& Params, FProposedMove& OutProposedMove) override;
 	
 	UE_API virtual FLayeredMoveBase* Clone() const override;
 	
@@ -278,7 +280,7 @@ struct FLayeredMove_MoveTo : public FLayeredMoveBase
 	TObjectPtr<UCurveFloat> TimeMappingCurve;
 	
 	// Generate a movement 
-	UE_API virtual bool GenerateMove(const FMoverTickStartData& StartState, const FMoverTimeStep& TimeStep, const UMoverComponent* MoverComp, UMoverBlackboard* SimBlackboard, FProposedMove& OutProposedMove) override;
+	UE_API virtual bool GenerateMove(const FLayeredMoveGenerateMoveParams& Params, FProposedMove& OutProposedMove) override;
 
 	UE_API virtual FLayeredMoveBase* Clone() const override;
 
@@ -325,7 +327,7 @@ struct FLayeredMove_MoveToDynamic : public FLayeredMove_MoveTo
 	TObjectPtr<AActor> LocationActor;
 
 	// Generate a movement 
-	UE_API virtual bool GenerateMove(const FMoverTickStartData& StartState, const FMoverTimeStep& TimeStep, const UMoverComponent* MoverComp, UMoverBlackboard* SimBlackboard, FProposedMove& OutProposedMove) override;
+	UE_API virtual bool GenerateMove(const FLayeredMoveGenerateMoveParams& Params, FProposedMove& OutProposedMove) override;
 
 	UE_API virtual FLayeredMoveBase* Clone() const override;
 
@@ -340,6 +342,71 @@ struct FLayeredMove_MoveToDynamic : public FLayeredMove_MoveTo
 
 template<>
 struct TStructOpsTypeTraits< FLayeredMove_MoveToDynamic > : public TStructOpsTypeTraitsBase2< FLayeredMove_MoveToDynamic >
+{
+	enum
+	{
+		//WithNetSerializer = true,
+		WithCopy = true
+	};
+};
+
+/** TransformTrajectory: drives an actor along a pre-planned path of transforms.
+  * The trajectory is followed by sampling it at the start and end of each substep and turning the difference into linear
+  * and angular velocity.
+  */
+USTRUCT(BlueprintType)
+struct FLayeredMove_TransformTrajectory : public FLayeredMoveBase
+{
+	GENERATED_BODY()
+
+	UE_API FLayeredMove_TransformTrajectory();
+	virtual ~FLayeredMove_TransformTrajectory() = default;
+
+	/** The path to follow, in world space. Sample times are seconds measured from the start of this move, so history samples
+	  * (time < 0) are never reached and are ignored. What happens past the last sample is governed by bExtrapolate.
+	  */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Mover)
+	FTransformTrajectory Trajectory;
+
+	/** If true the velocity aims at where the trajectory says the actor should be by the end of the substep, so displacement
+	  * lost to a collision or to another move is recovered over the following substeps and the actor ends up on the path.
+	  */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Mover)
+	bool bCorrectDrift = true;
+
+	/** If true a time past the last sample continues the path beyond it, carrying the velocity the end of the path was
+	  * travelling at. If false it clamps to the last sample instead, holding the actor at the end of the path.
+	  */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Mover)
+	bool bExtrapolate = true;
+
+	virtual bool SupportsAsync() const override { return true; }
+
+	UE_API virtual void OnActivated(const FLayeredMoveOnActivatedParams& Params) override;
+
+	UE_API virtual void OnStart_Async(UMoverBlackboard* SimBlackboard, const FMoverTime& SimTime) override;
+
+	// Generate a movement
+	UE_API virtual bool GenerateMove(const FLayeredMoveGenerateMoveParams& Params, FProposedMove& OutProposedMove) override;
+	UE_API virtual bool GenerateMove_Async(const FMoverTickStartData& StartState, const FMoverTimeStep& TimeStep, UMoverBlackboard* SimBlackboard, FProposedMove& OutProposedMove) override;
+
+	UE_API virtual FLayeredMoveBase* Clone() const override;
+
+	UE_API virtual void NetSerialize(FArchive& Ar) override;
+
+	UE_API virtual UScriptStruct* GetScriptStruct() const override;
+
+	UE_API virtual FString ToSimpleString() const override;
+
+	UE_API virtual void AddReferencedObjects(class FReferenceCollector& Collector) override;
+
+protected:
+	/** Normalizes the samples and adopts the trajectory's own length as the duration. Shared by the two activation paths. */
+	UE_API void InitializeFromTrajectory();
+};
+
+template<>
+struct TStructOpsTypeTraits< FLayeredMove_TransformTrajectory > : public TStructOpsTypeTraitsBase2< FLayeredMove_TransformTrajectory >
 {
 	enum
 	{
@@ -398,7 +465,7 @@ struct FLayeredMove_RadialImpulse : public FLayeredMoveBase
 	FRotator FixedWorldDirection;
 	
 	// Generate a movement 
-	UE_API virtual bool GenerateMove(const FMoverTickStartData& StartState, const FMoverTimeStep& TimeStep, const UMoverComponent* MoverComp, UMoverBlackboard* SimBlackboard, FProposedMove& OutProposedMove) override;
+	UE_API virtual bool GenerateMove(const FLayeredMoveGenerateMoveParams& Params, FProposedMove& OutProposedMove) override;
 
 	UE_API virtual FLayeredMoveBase* Clone() const override;
 

@@ -1,15 +1,18 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
+#include "Engine/EngineBaseTypes.h"
 #include "NetworkPredictionConfig.h"
 #include "Templates/SubclassOf.h"
 
 #include "NetworkPredictionSettings.generated.h"
 
 class ANetworkPredictionReplicatedManager;
+class FProperty;
 struct FPropertyChangedEvent;
 
-USTRUCT(meta=(ShowOnlyInnerProperties))
+USTRUCT(meta=(ShowOnlyInnerProperties, PythonType))
 struct FNetworkPredictionSettings
 {
 	GENERATED_BODY()
@@ -21,6 +24,36 @@ struct FNetworkPredictionSettings
 	// Replicated Manager class
 	UPROPERTY(config, EditAnywhere, Category = Global)
 	TSubclassOf<ANetworkPredictionReplicatedManager> ReplicatedManagerClassOverride;
+
+	// ------------------------------------------------------------------------------------------
+
+	// How the tick phases are scheduled within the game frame. This is resolved once when a world starts up,
+	// so changing it while a world is running has no effect until that world is reloaded. Changing this from the
+	// default is experimental.
+	UPROPERTY(config, EditAnywhere, Category = TickConfiguration, meta=(Experimental))
+	ENetworkPredictionTickPhaseMode TickPhaseMode = ENetworkPredictionTickPhaseMode::UnifiedWorldPreActorTick;
+
+	// Tick group that produces the input cmd for the upcoming simulation step.
+	// Must be <= SimulationTickGroup.
+	UPROPERTY(config, EditAnywhere, Category = TickConfiguration, meta=(Experimental, EditCondition="TickPhaseMode==ENetworkPredictionTickPhaseMode::PhasedTickFunctions", EditConditionHides))
+	TEnumAsByte<ETickingGroup> ProduceInputTickGroup = TG_PrePhysics;
+
+	// Tick group that advances the simulation.
+	// Must be >= ProduceInputTickGroup and <= FinalizeFrameTickGroup.
+	UPROPERTY(config, EditAnywhere, Category = TickConfiguration, meta=(Experimental, EditCondition="TickPhaseMode==ENetworkPredictionTickPhaseMode::PhasedTickFunctions", EditConditionHides))
+	TEnumAsByte<ETickingGroup> SimulationTickGroup = TG_PrePhysics;
+
+	// Tick group that interpolates, finalizes the frame onto the drivers, and sends the server RPCs.
+	// Must be >= SimulationTickGroup.
+	UPROPERTY(config, EditAnywhere, Category = TickConfiguration, meta=(Experimental, EditCondition="TickPhaseMode==ENetworkPredictionTickPhaseMode::PhasedTickFunctions", EditConditionHides))
+	TEnumAsByte<ETickingGroup> FinalizeFrameTickGroup = TG_PrePhysics;
+
+	// Returns whether the configured tick groups keep the phases in their required relative order.
+	bool AreTickGroupsCorrectlyOrdered() const
+	{
+		return ProduceInputTickGroup.GetValue() <= SimulationTickGroup.GetValue()
+			&& SimulationTickGroup.GetValue() <= FinalizeFrameTickGroup.GetValue();
+	}
 
 	// ------------------------------------------------------------------------------------------
 
@@ -65,7 +98,7 @@ struct FNetworkPredictionSettings
 	int32 MaximumRemoteInputFaultLimit = 6;
 };
 
-USTRUCT(meta=(ShowOnlyInnerProperties))
+USTRUCT(meta=(ShowOnlyInnerProperties, PythonType))
 struct FNetworkPredictionDevHUDItem
 {
 	GENERATED_BODY();
@@ -89,7 +122,7 @@ struct FNetworkPredictionDevHUDItem
 	bool bRequireNotPIE = false;
 };
 
-USTRUCT(meta=(ShowOnlyInnerProperties))
+USTRUCT(meta=(ShowOnlyInnerProperties, PythonType))
 struct FNetworkPredictionDevHUD
 {
 	GENERATED_BODY()
@@ -110,7 +143,7 @@ struct FNetworkPredictionDevHUD
 };
 
 
-UCLASS(config=NetworkPrediction, defaultconfig, meta=(DisplayName="Network Prediction"))
+UCLASS(config=NetworkPrediction, defaultconfig, meta=(DisplayName="Network Prediction", PythonType))
 class UNetworkPredictionSettingsObject : public UObject
 {
 	GENERATED_BODY()
@@ -123,7 +156,12 @@ public:
 	UPROPERTY(config, EditAnywhere, Category = DevHUD, meta=(ShowOnlyInnerProperties))
 	TArray<FNetworkPredictionDevHUD> DevHUDs;
 
+	virtual void PostInitProperties() override;
+	virtual void PostReloadConfig(FProperty* PropertyThatWasLoaded) override;
 #if WITH_EDITOR
 	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 #endif
+
+private:
+	void WarnIfTickGroupsMisordered() const;
 };

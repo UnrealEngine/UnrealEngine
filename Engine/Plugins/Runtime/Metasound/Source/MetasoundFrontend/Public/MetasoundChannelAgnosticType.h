@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -28,12 +29,19 @@ namespace Metasound
 		const FName& GetDataTypeName() const { return GetType().GetName(); }
 		const void* GetDataTypeId() const { return &GetType(); }
 		
-		// Factory helper.
+		// Failure-signaling factory: routes through IDataTypeRegistry (frontend
+		// data type registry, schema-driven) and returns an empty TOptional when
+		// the derived type is abstract+polymorphic or is not registered. Use this
+		// from operator factories where the type may not be registered yet (e.g.
+		// data-driven Cat formats loaded from JSON). Prefer the throwing CreateNew
+		// path below only when the caller has already validated registration.
 		UE_EXPERIMENTAL(5.8, "Channel Agnostic Types are Experimental")
-		UE_API static TOptional<TDataWriteReference<FChannelAgnosticType>> CreateWriteReference(const FName InDerivedType, const FOperatorSettings& InOpSettings);
-	
+		UE_API static TOptional<TDataWriteReference<FChannelAgnosticType>> TryCreateWriteReference(const FName InDerivedType, const FOperatorSettings& InOpSettings);
+
 		UE_API static FName GetCatDefaultCatFormat();
-		
+
+		// Throwing factory: routes through Audio::GetChannelRegistry().FindConcreteChannelChecked
+		// and asserts on miss. Skips the frontend data type registry entirely.
 		UE_API static TSharedRef<FChannelAgnosticType, ESPMode::NotThreadSafe> CreateNew(const FOperatorSettings& InSettings, const FName InDerivedType=GetCatDefaultCatFormat());
 public:
 		template <typename ObjectType, ESPMode Mode>
@@ -57,8 +65,10 @@ public:
 		}				
 		using Super = FChannelAgnosticType;
 			
+		// See FChannelAgnosticType::TryCreateWriteReference for failure semantics
+		// and the distinction between this path and CreateNew below.
 		UE_EXPERIMENTAL(5.8, "Channel Agnostic Types are Experimental")
-		UE_API static TOptional<TDataWriteReference<FDiscreteChannelAgnosticType>> CreateWriteReference(const FName InDerivedType, const FOperatorSettings& InOpSettings);
+		UE_API static TOptional<TDataWriteReference<FDiscreteChannelAgnosticType>> TryCreateWriteReference(const FName InDerivedType, const FOperatorSettings& InOpSettings);
 		
 		UE_API static FName GetDefaultCatFormat();
 		

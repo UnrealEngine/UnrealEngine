@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -40,7 +41,7 @@ enum class EMovieSceneRootMotionSpace : uint8
 
 
 // Enum describing what space that root motion should be applied in.
-UENUM()
+UENUM(meta=(PythonType))
 enum class EMovieSceneRootMotionTransformMode : uint8
 {
 	// Uses root motion exclusively from the asset as is
@@ -117,8 +118,7 @@ struct FMovieSceneRootMotionSettings
 	const FMovieSceneDoubleChannel* OffsetChannels[6] = {};
 };
 
-// Structure that is shared between entities for handling the mixer's root motion result. 
-// As this can get read/written from multiple threads, access is threadsafe.
+// Structure that is shared between entities for handling the mixer's root motion result.
 struct FMovieSceneMixerRootMotionComponentData
 {
 public:
@@ -136,6 +136,22 @@ public:
 	// editor offset gizmo can place its drawn root the way the runtime renders it.
 	MOVIESCENEANIMMIXER_API FTransform ConvertWorldSpaceRootToComponentSpace(const FTransform& InWorldSpaceRoot) const;
 
+	// Blends a root transform Sequencer wants into the root motion delta an upstream graph is
+	// producing, weighted towards Sequencer by InWeight. Both are in component space, and the
+	// result replaces InOutRootMotionDelta so pose history and locomotion follow Sequencer while
+	// it has authority and hand back as it blends out.
+	MOVIESCENEANIMMIXER_API void BlendIntoRootMotionDelta(
+		const FTransform& InRootTransform,
+		float InWeight,
+		FTransform& InOutRootMotionDelta) const;
+
+	// Sends a component-space root transform to its authored destination, moving the target
+	// component unless the destination keeps the motion on the attribute. Records the offset
+	// relative to the actor either way, which the transform track editor subtracts during auto-key.
+	MOVIESCENEANIMMIXER_API void ApplyRootTransformToTarget(
+		const FTransform& InRootTransform,
+		EMovieSceneRootMotionDestination InDestination);
+
 public:
 
 	TWeakObjectPtr<USceneComponent> OriginalBoundObject;
@@ -150,13 +166,14 @@ public:
 
 	FTransform ActorTransform;
 	FTransform ComponentToActorTransform;
+	// The bound component's placement under the actor. ComponentToActorTransform is its inverse, which an FTransform
+	// cannot hold exactly for a rotated component with non-uniform scale, so rendering through the component uses this.
+	FTransform MeshToActorTransform;
 
 private:
 
 	// Optional inverse mesh component to actor rotation used to offset any mesh component rotation where applicable.
 	TOptional<FQuat> InverseMeshToActorRotation;
-
-	mutable FTransactionallySafeRWLock RootMotionLock;
 
 public:
 
@@ -171,6 +188,42 @@ public:
 	EMovieSceneRootMotionGapBehavior GapBehavior{};
 	FTransform CachedGapTransform = FTransform::Identity;
 	TWeakObjectPtr<UMovieSceneRootMotionSection> WeakRootMotionSection;
+};
+
+/** Applies root motion conversion steps to a root transform (see FAnimNextConvertRootMotionToWorldSpaceTask::VisitWorldSpaceConversion). */
+struct FMovieSceneMixerRootTransformSteps
+{
+	FTransform& Root;
+
+	void PostMultiply(const FTransform& Transform) { Root = Root * Transform; }
+	void PreMultiply(const FTransform& Transform) { Root = Transform * Root; }
+	void RotateTranslation(const FQuat& Rotation) { Root.SetTranslation(Rotation * Root.GetTranslation()); }
+	void SetScale(const FVector& Scale) { Root.SetScale3D(Scale); }
+};
+
+/** What a root motion conversion reports to a bake, so editors can map edits to the root and draw it where it renders. */
+struct FMovieSceneMixerRootMotionCapture
+{
+	/** How a change in the anchored animation-space root's translation moves the rendered root, as a row-vector matrix
+	 *  with no translation: root delta = TransformVector(anchored root delta). A matrix keeps the shear that rotation and
+	 *  non-uniform scale produce together. */
+	FMatrix AnimRootToWorld = FMatrix::Identity;
+
+	/** The root motion data's placement of the root at the evaluated time. */
+	bool bComponentSpaceRoot = false;
+	EMovieSceneRootMotionDestination RootDestination{};
+	FTransform ActorTransform = FTransform::Identity;
+	FTransform MeshToActorTransform = FTransform::Identity;
+	TOptional<FQuat> InverseMeshToActorRotation;
+	/** World transform of what the actor's root is attached to, which ActorTransform and the root are relative to. */
+	FTransform ActorParentToWorld = FTransform::Identity;
+
+	bool bWritten = false;
+
+	/** Where a converted root renders in the world. A component-space root is applied on the root bone and renders
+	 *  through the mesh component, or, for the Component destination, becomes the mesh component's own placement under
+	 *  the actor. Either way the result is placed under the actor's attach parent. */
+	MOVIESCENEANIMMIXER_API FTransform ToRenderedRoot(const FTransform& InWorldSpaceRoot) const;
 };
 
 // Task that converts the root motion attribute on the top pose of the pose stack to world space by adding on the actor transformation, root base transform, and/or transform origin.
@@ -208,6 +261,59 @@ struct FAnimNextConvertRootMotionToWorldSpaceTask : public FAnimNextEvaluationTa
 
 	virtual void Execute(UE::UAF::FEvaluationVM& VM) const override;
 
+	/**
+	 * The conversion applied to the anchored root after bone matching, as calls on Steps: PostMultiply(T) for
+	 * Root = Root * T, PreMultiply(T) for Root = T * Root, RotateTranslation(Q) and SetScale(S). Execute applies it to
+	 * the root, and MakeRootMotionCapture follows a change in the root's translation through the same steps.
+	 */
+	template<typename StepsType>
+	static void VisitWorldSpaceConversion(
+		ESpaceConversions InConversions,
+		const FTransform& InTransformOrigin,
+		const FMovieSceneMixerRootMotionComponentData* InRootMotionData,
+		StepsType& Steps)
+	{
+		if (InRootMotionData && EnumHasAnyFlags(InConversions, ESpaceConversions::ComponentToActorRotation))
+		{
+			if (TOptional<FQuat> InverseMeshToActorRotation = InRootMotionData->GetInverseMeshToActorRotation())
+			{
+				Steps.RotateTranslation(InverseMeshToActorRotation.GetValue());
+			}
+		}
+
+		if (InRootMotionData && EnumHasAnyFlags(InConversions, ESpaceConversions::AnimationToWorld))
+		{
+			Steps.PostMultiply(InRootMotionData->ActorTransform);
+		}
+		else if (EnumHasAnyFlags(InConversions, ESpaceConversions::TransformOriginToWorld))
+		{
+			Steps.PostMultiply(InTransformOrigin);
+		}
+
+		if (InRootMotionData && EnumHasAnyFlags(InConversions, ESpaceConversions::WorldSpaceComponentTransformCompensation))
+		{
+			if (InRootMotionData->bComponentSpaceRoot)
+			{
+				// Cancel out the mesh's offset from the actor root so the root motion lands at the
+				// authored transform regardless of how the mesh sits within the actor.
+				Steps.PostMultiply(InRootMotionData->ActorTransform.Inverse());
+				Steps.PostMultiply(InRootMotionData->ComponentToActorTransform);
+				Steps.PostMultiply(InRootMotionData->ActorTransform);
+			}
+			else
+			{
+				Steps.PreMultiply(InRootMotionData->ComponentToActorTransform);
+			}
+		}
+	}
+
+	/** The root motion data's placement of the root, and AnimRootToWorld through the conversion to where the root renders, for CaptureRootMotion. */
+	static MOVIESCENEANIMMIXER_API FMovieSceneMixerRootMotionCapture MakeRootMotionCapture(
+		ESpaceConversions InConversions,
+		const FTransform& InBoneMatchTransform,
+		const FTransform& InTransformOrigin,
+		const FMovieSceneMixerRootMotionComponentData* InRootMotionData);
+
 	/** Weak pointer to the root motion data for all mixed animations. May be null if only a transform origin transformation is required. */
 	TWeakPtr<FMovieSceneMixerRootMotionComponentData> WeakRootMotionData;
 	/** Base transformation to apply to the root in Actor space, before transform origins. Can be used in place of a transform track. */
@@ -226,12 +332,14 @@ struct FAnimNextConvertRootMotionToWorldSpaceTask : public FAnimNextEvaluationTa
 	 *  so the matched bone aligns with the underlying pose at the match time. */
 	FTransform BoneMatchTransform;
 	/** Bitmask specifying the conversions to perform */
-	ESpaceConversions Conversions;
+	ESpaceConversions Conversions = ESpaceConversions::None;
 	/** When set (bake only), the pre-conversion animation-space root is written here */
 	TSharedPtr<FTransform> CaptureAnimSpaceRoot;
 	/** When set (bake only), the accumulated/initial-root transform the offset is applied
 	 *  relative to is written here, so editors can map a world drag back to the offset. */
 	TSharedPtr<FTransform> CaptureAnimSpaceAccumulated;
+	/** When set (bake only), MakeRootMotionCapture is written here. */
+	TSharedPtr<FMovieSceneMixerRootMotionCapture> CaptureRootMotion;
 };
 ENUM_CLASS_FLAGS(FAnimNextConvertRootMotionToWorldSpaceTask::ESpaceConversions);
 

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -103,7 +104,7 @@ struct FMetaNavMeshPath : public FNavMeshPath
 	AIMODULE_API virtual FVector::FReal GetCostFromIndex(int32 PathPointIndex) const override;
 
 #if ENABLE_VISUAL_LOG
-	AIMODULE_API virtual void DescribeSelfToVisLog(FVisualLogEntry* Snapshot) const override;
+	AIMODULE_API virtual void DescribeSelfToVisLogWithCategory(FVisualLogEntry* Snapshot, const FLogCategoryBase& LogCategory, TOptional<FColor> Color = {}) const override;
 #endif
 	AIMODULE_API virtual void DebugDraw(const ANavigationData* NavData, const FColor PathColor, UCanvas* Canvas, const bool bPersistent, const float LifeTime, const uint32 NextPathPointIndex = 0) const override;
 

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -92,7 +93,7 @@ protected:
 	};
 
 	EInstallBundleManagerInitState InitState = EInstallBundleManagerInitState::NotInitialized;
-	EInstallBundleManagerInitResult InitResult = EInstallBundleManagerInitResult::OK;
+	TOptional<UE::UnifiedError::FError> InitError;
 	EAsyncInitStep InitStep = EAsyncInitStep::None;
 	EAsyncInitStep LastInitStep = EAsyncInitStep::None;
 	EAsyncInitStepResult InitStepResult = EAsyncInitStepResult::Done;

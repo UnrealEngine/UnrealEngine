@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -49,6 +50,10 @@ public:
 	/** Enables Uncontrolled Changelists features. */
 	UPROPERTY(config, EditAnywhere, Category = SourceControl, meta = (ToolTip = "Enables Uncontrolled Changelists features. The editor must be restarted for the change to be fully taken into account.", ConfigRestartRequired = true))
 	bool bEnableUncontrolledChangelists = true;
+
+	/** If enabled, changelist validation will dependency-validate soft references too, not just hard ones */
+	UPROPERTY(config, EditAnywhere, Category = SourceControl)
+	bool bEnableValidatingSoftDependencies = false;
 
 	/** List of lines to add to any collection on checkin */
 	UPROPERTY(config, EditAnywhere, Category = SourceControl)

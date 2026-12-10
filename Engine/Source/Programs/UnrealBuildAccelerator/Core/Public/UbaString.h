@@ -1,9 +1,11 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
 #include "UbaMemory.h"
 #if !UBA_STUB_BUILD
+#include <iterator>
 #include <memory>
 #endif
 
@@ -39,6 +41,11 @@ namespace uba
 		         typename = std::enable_if_t<!std::is_convertible_v<InputIt, const tchar*>>>
 		TString(InputIt first, InputIt last)
 		{
+			#if !UBA_STUB_BUILD // The freestanding stub uses the single-pass fallback without standard iterator facilities.
+			using Category = typename std::iterator_traits<InputIt>::iterator_category;
+			if constexpr (std::is_base_of_v<std::forward_iterator_tag, Category>)
+				reserve(static_cast<size_type>(std::distance(first, last)));
+			#endif
 			while (first != last) push_back(tchar(*first++));
 		}
 

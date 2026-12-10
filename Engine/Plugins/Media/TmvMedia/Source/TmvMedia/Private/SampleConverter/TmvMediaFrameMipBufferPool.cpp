@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "SampleConverter/TmvMediaFrameMipBufferPool.h"
 
@@ -179,6 +180,14 @@ static FAutoConsoleVariableRef CVarTmvUseSharedTilePool(
 	TEXT("for that frame. Set to 0 to keep each clip's buffer private (legacy)."),
 	ECVF_Default);
 
+// Read by the TMV reader's worker threads, so read through GetValueOnAnyThread.
+static TAutoConsoleVariable<int32> CVarTmvVirtualizeFullMipReads(
+	TEXT("r.TmvMedia.VirtualizeFullMipReads"),
+	0,
+	TEXT("If 1, a mip buffer is virtualized even when the read that allocates it asks for every tile of the mip, as ")
+	TEXT("every read of a TMV player with no tile visibility provider does. Default 0: such a buffer holds every tile."),
+	ECVF_Default);
+
 // Sparse output media texture (D3D12 reserved-resource per-mip residency).
 // Cuts per-clip output media-texture VRAM by holding the large mips in a
 // reserved (tiled) resource. Physical backing is committed/decommitted per-mip
@@ -202,9 +211,11 @@ static FAutoConsoleVariableRef CVarTmvSparseOutputMipMinBytesMB(
 	TEXT("r.TmvMedia.SparseOutputMipMinBytesMB"),
 	GTmvSparseOutputMipMinBytesMB,
 	TEXT("Per-mip byte-threshold for sparse eligibility. A mip joins the sparse set ")
-	TEXT("only when its (W*H*BytesPerPixel) is at least this many MB. Adapts the ")
-	TEXT("sparse mip set to plate resolution automatically: a 16K plate uses mips ")
-	TEXT("0..3; HD plates skip the path entirely. Default 128."),
+	TEXT("only when its (W*H*BytesPerPixel) is at least this many MB; everything coarser ")
+	TEXT("is always-resident. Adapts the sparse mip set to plate resolution ")
+	TEXT("automatically: at the default 128 a 16K FloatRGBA plate (8 B/px) makes mips ")
+	TEXT("0-1 sparse, since mip 2 is 64 MB and falls below the threshold; HD plates ")
+	TEXT("skip the path entirely. Default 128."),
 	ECVF_Default);
 
 static int32 GTmvSparseOutputMipBudgetMB = 2048;
@@ -307,6 +318,11 @@ namespace UE::TmvMedia
 	bool IsSharedTilePoolEnabled()
 	{
 		return GTmvUseSharedTilePool != 0;
+	}
+
+	bool ShouldVirtualizeFullMipReads()
+	{
+		return CVarTmvVirtualizeFullMipReads.GetValueOnAnyThread() != 0;
 	}
 
 	bool IsSparseOutputMipEnabled()
@@ -491,6 +507,21 @@ namespace UE::TmvMediaMipBufferStats::Private
 			UE_LOGF(LogTmvMedia, Display, "=== TmvMedia sparse-output residency ===");
 			FTmvSparseOutputManager::Get().Dump(*GLog);
 		}));
+}
+
+void FTmvMediaFrameMipBuffer::ForEachSharedPoolBuffer(TFunctionRef<void(const FTmvMediaFrameMipBuffer&)> InFunc)
+{
+	// DeregisterAllocation removes a buffer under this lock before deleting it. A shared-mode buffer binds to its pool
+	// in RequestAllocation, before RegisterAllocation, and pool reuse never takes it (TryUpdateMipInfo).
+	UE::TmvMediaMipBufferStats::Private::FRegistry& Registry = UE::TmvMediaMipBufferStats::Private::Get();
+	FScopeLock Lock(&Registry.Cs);
+	for (const FTmvMediaFrameMipBuffer* Buffer : Registry.Live)
+	{
+		if (Buffer && Buffer->IsStructuredBuffer() && static_cast<const FTmvMediaFrameMipStructuredBuffer*>(Buffer)->IsSharedMode())
+		{
+			InFunc(*Buffer);
+		}
+	}
 }
 
 FTmvMediaFrameMipBufferPool::~FTmvMediaFrameMipBufferPool()

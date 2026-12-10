@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "InstallBundleTypes.h"
 
@@ -57,7 +58,7 @@ public:
 		// Find all possible sources from config
 		TArray<FString> ConfgSources;
 		TMap<FString, FString> ConfigFallbackSources;
-		if (!InstallBundleUtil::GetConfiguredBundleSources(ConfgSources, ConfigFallbackSources))
+		if (InstallBundleUtil::GetConfiguredBundleSources(ConfgSources, ConfigFallbackSources).HasError())
 		{
 			return;
 		}
@@ -132,6 +133,11 @@ const TCHAR* LexToString(EInstallBundleManagerInitResult Result)
 		TEXT("NoInternetConnectionError"),
 		TEXT("ConfigurationError"),
 		TEXT("ClientPatchRequiredError"),
+		TEXT("FailedToCreateBundleSourceError"),
+		TEXT("FailedToInitBundleSourceError"),
+		TEXT("InitFallbackBundleSourceError"),
+		TEXT("RecoverableError"),
+		TEXT("UnknownUnrecoverableError"),
 	};
 
 	return InstallBundleUtil::TLexToString(Result, Strings);

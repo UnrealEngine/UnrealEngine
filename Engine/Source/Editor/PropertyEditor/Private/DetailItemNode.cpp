@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "DetailItemNode.h"
 
@@ -182,7 +183,7 @@ void FDetailItemNode::InitPropertyEditor()
 		const bool bSaveState = false;
 
 		// Prefer the property node's own Expanded flag, which is restored per-element
-		// (with array indices) by RestoreAllExpandedItems() and avoids key collisions.
+		// (with array indices) by RestoreAllExpandedItems().
 		bool bExpanded = Customization.GetPropertyNode()->HasNodeFlags(EPropertyNodeFlags::Expanded);
 
 		// For non-array-element struct properties, fall back to ExpandedDetailNodes if the

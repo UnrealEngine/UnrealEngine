@@ -1,9 +1,14 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Data/DataView/PCGDataViewNativeJsonConverters.h"
 
 #include "Data/DataView/PCGDataView.h"
 #include "Data/DataView/PCGDataViewNativePropertySelectors.h"
+#include "Helpers/PCGHelpers.h"
+#include "Helpers/IO/PCGJsonHelpers.h"
+
+#include "Dom/JsonObject.h"
 
 #define LOCTEXT_NAMESPACE "PCGDataViewNativeJsonConverters"
 
@@ -20,10 +25,16 @@ TValueOrError<FInstancedStruct, FText> UPCGDataViewJsonConverter::SerializeToTar
 		return MakeError(LOCTEXT("ParametersTypeMismatch", "Mismatch between Parameters type and FPCGDataViewJsonParameters."));
 	}
 
+	const FPCGDataViewJsonParameters& JsonParameters = Parameters.Get<FPCGDataViewJsonParameters>();
+
 	TSharedPtr<FJsonObject> RootJsonObject = MakeShared<FJsonObject>();
 
 	// Overridable
 	BuildJsonHeader(InDataView, RootJsonObject);
+	if (JsonParameters.bUseElementRange)
+	{
+		RootJsonObject->SetNumberField(TEXT("totalElements"), PCGHelpers::GetNumberOfElements(InDataView.ViewedData));
+	}
 
 	const TArray<FPCGAttributePropertySelector> Selection = InDataView.GetResolvedSelection();
 	if (!Selection.IsEmpty())
@@ -35,10 +46,8 @@ TValueOrError<FInstancedStruct, FText> UPCGDataViewJsonConverter::SerializeToTar
 			return MakeError(LOCTEXT("InvalidViewedData", "Viewed data was invalid"));
 		}
 
-		const FPCGDataViewJsonParameters& JsonParameters = Parameters.Get<FPCGDataViewJsonParameters>();
-
 		const FPCGMetadataDomainID DefaultDomainID = ViewedData->GetDefaultMetadataDomainID();
-		auto GetDomainAttributes = [&Selection, ViewedData, DefaultDomainID, Layout = JsonParameters.AttributeLayout, &RootJsonObject](FPCGMetadataDomainID DomainID)
+		auto GetDomainAttributes = [&Selection, ViewedData, DefaultDomainID, &JsonParameters, &RootJsonObject](FPCGMetadataDomainID DomainID)
 		{
 			const bool bIsDefaultDomain = (DefaultDomainID == DomainID);
 			const TArray<FPCGAttributePropertySelector> DomainAttributes = Selection.FilterByPredicate([ViewedData, &DomainID, bIsDefaultDomain, &RootJsonObject](const FPCGAttributePropertySelector& Selector)
@@ -52,13 +61,16 @@ TValueOrError<FInstancedStruct, FText> UPCGDataViewJsonConverter::SerializeToTar
 				return;
 			}
 
-			if (Layout == EPCGDataViewAttributeLayout::ByElement)
+			const int32 StartIndex = JsonParameters.bUseElementRange ? JsonParameters.StartIndex : 0;
+			const int32 EndIndex = JsonParameters.bUseElementRange ? JsonParameters.EndIndex : PCGHelpers::GetNumberOfElements(ViewedData, DomainID);
+
+			if (JsonParameters.AttributeLayout == EPCGDataViewAttributeLayout::ByElement)
 			{
-				Json::Helpers::AppendSelectionByElement(RootJsonObject, ViewedData, DomainAttributes);
+				Json::Helpers::AppendSelectionByElement(RootJsonObject, ViewedData, DomainAttributes, StartIndex, EndIndex);
 			}
-			else if (Layout == EPCGDataViewAttributeLayout::ByAttribute)
+			else if (JsonParameters.AttributeLayout == EPCGDataViewAttributeLayout::ByAttribute)
 			{
-				Json::Helpers::AppendSelectionByAttribute(RootJsonObject, ViewedData, DomainAttributes);
+				Json::Helpers::AppendSelectionByAttribute(RootJsonObject, ViewedData, DomainAttributes, StartIndex, EndIndex);
 			}
 		};
 

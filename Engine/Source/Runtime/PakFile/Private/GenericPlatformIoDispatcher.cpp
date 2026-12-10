@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "GenericPlatformIoDispatcher.h"
 #include "IoDispatcherFileBackend.h"
@@ -133,40 +134,20 @@ bool FGenericFileIoStoreImpl::StartRequests(FFileIoStoreRequestQueue& RequestQue
 		return true;
 	}
 
-	uint8* Dest;
+	if (StartCustomReads(RequestQueue, NextRequest))
+	{
+		return true;
+	}
+
 	check(!NextRequest->ImmediateScatter.Request);
 	
 	NextRequest->Buffer = AcquiredBuffer;
 	AcquiredBuffer = nullptr;
-	Dest = NextRequest->Buffer->Memory;
 
 	if (!BlockCache->Read(NextRequest))
 	{
-		IFileHandle* FileHandle = reinterpret_cast<IFileHandle*>(static_cast<UPTRINT>(NextRequest->ContainerFilePartition->FileHandle));
-		 
 		Stats->OnFilesystemReadStarted(NextRequest);
-		{
-			TRACE_CPUPROFILER_EVENT_SCOPE(ReadBlockFromFile);
-			NextRequest->bFailed = true;
-			int32 RetryCount = 0;
-			while (RetryCount++ < 10)
-			{
-				if (!FileHandle->Seek(NextRequest->Offset))
-				{
-					UE_LOGF(LogIoDispatcher, Warning, "Failed seeking to offset %lld (Retries: %d)", NextRequest->Offset, (RetryCount - 1));
-					continue;
-				}
-				if (!FileHandle->Read(Dest, NextRequest->Size))
-				{
-					UE_LOGF(LogIoDispatcher, Warning, "Failed reading %lld bytes at offset %lld (Retries: %d)", NextRequest->Size, NextRequest->Offset, (RetryCount - 1));
-					continue;
-				}
-				NextRequest->bFailed = false;
-				Stats->OnFilesystemReadCompleted(NextRequest);
-				BlockCache->Store(NextRequest);
-				break;
-			}
-		}
+		ReadFromFile(NextRequest);
 	}
 	{
 		FScopeLock _(&CompletedRequestsCritical);
@@ -174,6 +155,31 @@ bool FGenericFileIoStoreImpl::StartRequests(FFileIoStoreRequestQueue& RequestQue
 	}
 	WakeUpDispatcherThreadDelegate->Execute();
 	return true;
+}
+
+void FGenericFileIoStoreImpl::ReadFromFile(FFileIoStoreReadRequest* Request)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(ReadBlockFromFile);
+	IFileHandle* FileHandle = reinterpret_cast<IFileHandle*>(static_cast<UPTRINT>(Request->ContainerFilePartition->FileHandle));
+	Request->bFailed = true;
+	int32 RetryCount = 0;
+	while (RetryCount++ < 10)
+	{
+		if (!FileHandle->Seek(Request->Offset))
+		{
+			UE_LOGF(LogIoDispatcher, Warning, "Failed seeking to offset %lld (Retries: %d)", Request->Offset, (RetryCount - 1));
+			continue;
+		}
+		if (!FileHandle->Read(Request->Buffer->Memory, Request->Size))
+		{
+			UE_LOGF(LogIoDispatcher, Warning, "Failed reading %lld bytes at offset %lld (Retries: %d)", Request->Size, Request->Offset, (RetryCount - 1));
+			continue;
+		}
+		Request->bFailed = false;
+		Stats->OnFilesystemReadCompleted(Request);
+		BlockCache->Store(Request);
+		break;
+	}
 }
 
 void FGenericFileIoStoreImpl::GetCompletedRequests(FFileIoStoreReadRequestList& OutRequests)

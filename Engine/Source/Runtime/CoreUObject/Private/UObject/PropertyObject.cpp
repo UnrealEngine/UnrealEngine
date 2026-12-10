@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "CoreMinimal.h"
 #include "UObject/ObjectMacros.h"
@@ -14,6 +15,70 @@
 #include "UObject/CoreNet.h"
 #include "UObject/ObjectPathId.h"
 #include "UObject/PackedObjectRef.h"
+
+namespace UE::CoreUObject::Private
+{
+
+	UObject* LoadObjectFromSoftObjectPtr(FSoftObjectPtr SoftObjectPtr, ECookLoadType CookLoadType, const TCHAR* Context, bool* bLazyResolve)
+	{
+		using namespace UE::CoreUObject::Private;
+		UObject* Object = nullptr;
+
+		// If we're async loading, only zenloader supports synchronous loads from the async loading thread.
+		// Other loaders are not safe to do a sync load because they may crash or fail to set the variable, so throw an error if it's not already in memory
+		if (!IsInGameThread())
+		{
+			Object = SoftObjectPtr.Get();
+
+			if (!Object && !SoftObjectPtr.IsNull())
+			{
+				const ELoaderType LoaderType = GetLoaderType();
+				if (LoaderType != ELoaderType::ZenLoader)
+				{
+					UE_LOGF(LogClass, Error, "Failed to convert soft path %ls to unloaded object as this is not supported during async loading with the currently active loader '%ls'. Load and resave %ls in the editor to fix!", *SoftObjectPtr.ToString(), LexToString(LoaderType), Context);
+				}
+#if WITH_EDITOR && UE_WITH_OBJECT_HANDLE_LATE_RESOLVE
+				// Only for the parallel loading path first so that we can do some opt-in testing
+				else if (IsInParallelLoadingThread())
+				{
+					const FSoftObjectPath SoftObjectPath = SoftObjectPtr.ToSoftObjectPath();
+
+					const FObjectRef ImportRef(SoftObjectPath.GetLongPackageFName(), NAME_None, NAME_None, FObjectPathId(SoftObjectPtr.GetAssetName()));
+					const FPackedObjectRef PackedObjectRef = MakePackedObjectRef(ImportRef);
+					Object = (UObject*)PackedObjectRef.EncodedRef;
+
+					UE_LOGF(LogProperty, Log, "ConvertFromType is replacing softobjectpath %ls with lazyref %p", *SoftObjectPath.GetLongPackageFName().ToString(), Object);
+
+					SoftObjectPath.LoadAsync(
+						FLoadSoftObjectPathAsyncDelegate(),
+						FLoadAssetAsyncOptionalParams
+						{
+							.PackagePriority = MAX_int32
+						}
+					);
+
+					if (bLazyResolve)
+					{
+						*bLazyResolve = true;
+					}
+				}
+#endif
+				else
+				{
+					FCookLoadScope CookLoadScope(CookLoadType);
+					Object = SoftObjectPtr.LoadSynchronous();
+				}
+			}
+		}
+		else
+		{
+			FCookLoadScope CookLoadScope(CookLoadType);
+			Object = SoftObjectPtr.LoadSynchronous();
+		}
+
+		return Object;
+	}
+}
 
 /*-----------------------------------------------------------------------------
 	FObjectProperty.
@@ -68,58 +133,11 @@ EConvertFromTypeResult FObjectProperty::ConvertFromType(const FPropertyTag& Tag,
 		// This property used to be a TSoftObjectPtr<Foo> but is now a raw FObjectProperty Foo*, we can convert without loss of data
 		FSoftObjectPtr PreviousValue;
 		Slot << PreviousValue;
-		ECookLoadType CookLoadType = this->IsEditorOnlyProperty() ? ECookLoadType::EditorOnly : ECookLoadType::UsedInGame;
 
-		UObject* PreviousValueObj = nullptr;
+		const ECookLoadType CookLoadType = this->IsEditorOnlyProperty() ? ECookLoadType::EditorOnly : ECookLoadType::UsedInGame;
 
 		bool bLazyResolve = false;
-		// If we're async loading, only zenloader supports synchronous loads from the async loading thread.
-		// Other loaders are not safe to do a sync load because they may crash or fail to set the variable, so throw an error if it's not already in memory
-		ELoaderType LoaderType = GetLoaderType();
-		if (!IsInGameThread())
-		{
-			PreviousValueObj = PreviousValue.Get();
-
-			if (!PreviousValueObj && !PreviousValue.IsNull())
-			{
-				if (LoaderType != ELoaderType::ZenLoader)
-				{
-					UE_LOGF(LogClass, Error, "Failed to convert soft path %ls to unloaded object as this is not supported during async loading with the currently active loader '%ls'. Load and resave %ls in the editor to fix!", *PreviousValue.ToString(), LexToString(LoaderType), *Slot.GetUnderlyingArchive().GetArchiveName());
-				}
-#if WITH_EDITOR && UE_WITH_OBJECT_HANDLE_LATE_RESOLVE
-				// Only for the parallel loading path first so that we can do some opt-in testing
-				else if (IsInParallelLoadingThread())
-				{
-					const FSoftObjectPath SoftObjectPath = PreviousValue.ToSoftObjectPath();
-
-					const FObjectRef ImportRef(SoftObjectPath.GetLongPackageFName(), NAME_None, NAME_None, FObjectPathId(PreviousValue.GetAssetName()));
-					const FPackedObjectRef PackedObjectRef = MakePackedObjectRef(ImportRef);
-					PreviousValueObj = (UObject*)PackedObjectRef.EncodedRef;
-
-					UE_LOGF(LogProperty, Log, "ConvertFromType is replacing softobjectpath %ls with lazyref %p", *SoftObjectPath.GetLongPackageFName().ToString(), PreviousValueObj);
-
-					SoftObjectPath.LoadAsync(
-						FLoadSoftObjectPathAsyncDelegate(),
-						FLoadAssetAsyncOptionalParams
-						{
-							.PackagePriority = MAX_int32
-						}
-					);
-					bLazyResolve = true;
-				}
-#endif
-				else
-				{
-					FCookLoadScope CookLoadScope(CookLoadType);
-					PreviousValueObj = PreviousValue.LoadSynchronous();
-				}
-			}
-		}
-		else
-		{
-			FCookLoadScope CookLoadScope(CookLoadType);
-			PreviousValueObj = PreviousValue.LoadSynchronous();
-		}
+		UObject* PreviousValueObj = LoadObjectFromSoftObjectPtr(PreviousValue, CookLoadType, *Slot.GetUnderlyingArchive().GetArchiveName(), &bLazyResolve);
 
 		// Now copy the value into the object's address space
 		SetPropertyValue_InContainer(Data, PreviousValueObj, Tag.ArrayIndex);
@@ -150,6 +168,7 @@ EConvertFromTypeResult FObjectProperty::ConvertFromType(const FPropertyTag& Tag,
 
 	return EConvertFromTypeResult::UseSerializeItem;
 }
+
 bool FObjectProperty::Identical(TNotNull<const void*> A, const void* B, uint32 PortFlags) const
 {
 	// We never return Identical when duplicating for PIE because we want to be sure to serialize everything. An example is the LevelScriptActor being serialized against its CDO,
@@ -307,48 +326,58 @@ void FObjectProperty::PostSerializeObjectItem(FArchive& SerializingArchive, void
 		!SerializingArchive.IsCountingMemory() &&
 		!IsSerializingInstanceDataObject()) // Don't create new objects when serializing IDOs, they instead mirror the instanced object's graph
 	{
-		UObject* DefaultValue = nullptr;
-
-		using UE::CoreUObject::Private::ENonNullableBehavior;
-		using UE::CoreUObject::Private::GetNonNullableBehavior;
-
-		ENonNullableBehavior NonNullableBehavior = GetNonNullableBehavior();
-		FString DefaultValueFailureReason;
-		if (NonNullableBehavior == ENonNullableBehavior::CreateDefaultObjectIfPossible)
+		// Try using the default value; if not NULL, it will either match the current value (if default-initialized) or it will be verified by CheckValidObject().
+		// If we do not have a default value (it is also NULL), then we fall through to try and construct a default value and report this as a failure case on load.
+		UObject* DefaultValue = Defaults ? GetObjectPropertyValue(Defaults) : nullptr;
+		if (DefaultValue == nullptr)
 		{
-			DefaultValue = ConstructDefaultObjectValueIfNecessary(CurrentValue, &DefaultValueFailureReason, Defaults);
-			if (!DefaultValueFailureReason.IsEmpty())
+			using UE::CoreUObject::Private::ENonNullableBehavior;
+			using UE::CoreUObject::Private::GetNonNullableBehavior;
+
+			ENonNullableBehavior NonNullableBehavior = GetNonNullableBehavior();
+			FString DefaultValueFailureReason;
+			if (NonNullableBehavior == ENonNullableBehavior::CreateDefaultObjectIfPossible)
 			{
-				DefaultValueFailureReason.InsertAt(0, TEXT(" as "));
+				DefaultValue = ConstructDefaultObjectValueIfNecessary(CurrentValue, &DefaultValueFailureReason, Defaults);
+				if (!DefaultValueFailureReason.IsEmpty())
+				{
+					DefaultValueFailureReason.InsertAt(0, TEXT(" as "));
+				}
 			}
-		}
 
-		if (DefaultValue)
-		{
-			UE_LOGF(LogProperty, Warning,
-				"Failed to serialize value for non-nullable property %ls (previously: %ls). Reference will be defaulted to %ls.",
-				*GetFullName(),
-				*GetFullNameSafe(CurrentValue),
-				*GetFullNameSafe(DefaultValue)
-			);
-		}
-		else if (NonNullableBehavior == ENonNullableBehavior::LogWarning)
-		{
-			UE_LOGF(LogProperty, Warning,
-				"Failed to serialize value for non-nullable property %ls (previously: %ls). Reference will be nulled%ls - will cause a runtime error if accessed.",
-				*GetFullName(),
-				*GetFullNameSafe(CurrentValue),
-				*DefaultValueFailureReason
-			);
-		}
-		else
-		{
-			UE_LOGF(LogProperty, Error,
-				"Failed to serialize value for non-nullable property %ls (previously: %ls). Reference will be nulled%ls - will cause a runtime error if accessed.",
-				*GetFullName(),
-				*GetFullNameSafe(CurrentValue),
-				*DefaultValueFailureReason
-			);
+		const FUObjectSerializeContext* SerializeContext = FUObjectThreadContext::Get().GetSerializeContext();
+		const UObject* SerializingObject = SerializeContext ? SerializeContext->SerializedObject : nullptr;
+
+			if (DefaultValue)
+			{
+				UE_LOGF(LogProperty, Warning,
+				"Failed to serialize value for non-nullable property %ls (previously: %ls) while serializing object %ls. Reference will be defaulted to %ls.",
+					*GetFullName(),
+					*GetFullNameSafe(CurrentValue),
+				*GetPathNameSafe(SerializingObject),
+					*GetFullNameSafe(DefaultValue)
+				);
+			}
+			else if (NonNullableBehavior == ENonNullableBehavior::LogWarning)
+			{
+				UE_LOGF(LogProperty, Warning,
+				"Failed to serialize value for non-nullable property %ls (previously: %ls) while serializing object %ls. Reference will be nulled%ls - will cause a runtime error if accessed.",
+					*GetFullName(),
+					*GetFullNameSafe(CurrentValue),
+				*GetPathNameSafe(SerializingObject),
+					*DefaultValueFailureReason
+				);
+			}
+			else
+			{
+				UE_LOGF(LogProperty, Error,
+				"Failed to serialize value for non-nullable property %ls (previously: %ls) while serializing object %ls. Reference will be nulled%ls - will cause a runtime error if accessed.",
+					*GetFullName(),
+					*GetFullNameSafe(CurrentValue),
+				*GetPathNameSafe(SerializingObject),
+					*DefaultValueFailureReason
+				);
+			}
 		}
 
 		SetObjectPropertyValueUnchecked(Value, DefaultValue);

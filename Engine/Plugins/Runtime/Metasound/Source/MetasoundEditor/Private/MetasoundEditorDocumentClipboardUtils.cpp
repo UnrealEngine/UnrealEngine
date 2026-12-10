@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "MetasoundEditorDocumentClipboardUtils.h"
 
@@ -293,7 +294,7 @@ namespace Metasound::Editor
 				else
 				{
 					const FMetasoundFrontendLiteral* Literal = PastedBreadcrumb.DefaultLiterals.Find(Frontend::DefaultPageID);
-					const FName VariableName = DocBuilder.GenerateUniqueVariableName(BaseName.ToString());
+					const FName VariableName = DocBuilder.GenerateUniqueMemberName(EMetasoundFrontendClassType::Variable, &BaseName);
 					FrontendVariable = DocBuilder.AddGraphVariable(
 						VariableName,
 						PastedBreadcrumb.DataType,
@@ -339,7 +340,9 @@ namespace Metasound::Editor
 					{
 						if (const FMetasoundFrontendNode* NewNode = DocBuilder.AddGraphVariableNode(FrontendVariable->Name, FrontendClass.Metadata.GetType()))
 						{
+							PRAGMA_DISABLE_DEPRECATION_WARNINGS
 							VariableNode->SetNodeID(NewNode->GetID());
+							PRAGMA_ENABLE_DEPRECATION_WARNINGS
 							VariableNode->CacheBreadcrumb(); // Cached again here to ensure node class is up-to-date on the copied node.
 						}
 						else

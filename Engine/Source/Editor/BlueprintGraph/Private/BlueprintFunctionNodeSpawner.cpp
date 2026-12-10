@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "BlueprintFunctionNodeSpawner.h"
 
@@ -410,11 +411,11 @@ FBlueprintActionUiSpec UBlueprintFunctionNodeSpawner::GetUiSpec(FBlueprintAction
 			if(Bindings.Num() == 0)
 			{
 				MenuSignature.Category = FEditorCategoryUtils::BuildCategoryString( FCommonEditorCategory::Class, 
-					FText::FromString(FunctionClass->GetDisplayNameText().ToString()) );
+					FunctionClass->GetDisplayNameText() );
 			}
 			else
 			{
-				MenuSignature.Category = FText::FromString(FunctionClass->GetDisplayNameText().ToString());
+				MenuSignature.Category = FunctionClass->GetDisplayNameText();
 			}
 		}
 	}

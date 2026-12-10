@@ -1,4 +1,5 @@
-// Copyright Epic Games, Inc. All Rights Reserved..
+// Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 	VulkanPipeline.h: Private Vulkan RHI definitions.
@@ -127,7 +128,6 @@ struct FGfxPipelineDesc
 {
 	FVulkanPSOKey CreateKey2() const;
 
-	uint32 VertexInputKey;
 	uint16 RasterizationSamples;
 	uint32 Topology;
 	struct FBlendAttachment
@@ -198,6 +198,8 @@ struct FGfxPipelineDesc
 		}
 	};
 	TArray<FVertexAttribute> VertexAttributes;
+	// Stream indices of the compacted vertex bindings (BindingToStream), so declarations that differ only in stream layout get distinct PSOs
+	uint32 VertexStreamMask = 0;
 
 	struct FRasterizer
 	{
@@ -401,11 +403,6 @@ struct FGfxPipelineDesc
 
 	bool operator==(const FGfxPipelineDesc& In) const
 	{
-		if (VertexInputKey != In.VertexInputKey)
-		{
-			return false;
-		}
-
 		if (RasterizationSamples != In.RasterizationSamples)
 		{
 			return false;
@@ -473,6 +470,11 @@ struct FGfxPipelineDesc
 		}
 
 		if (VertexAttributes != In.VertexAttributes)
+		{
+			return false;
+		}
+
+		if (VertexStreamMask != In.VertexStreamMask)
 		{
 			return false;
 		}
@@ -691,7 +693,7 @@ public:
 			}
 			else
 			{
-				Device->GetDeferredDeletionQueue().EnqueueResource(VulkanRHI::FDeferredDeletionQueue2::EType::Pipeline, Pipeline);
+				Device->GetDeferredDeletionQueue().EnqueueResource(FVulkanDeferredDeletionQueue::EType::Pipeline, Pipeline);
 			}
 			Pipeline = VK_NULL_HANDLE;
 		}

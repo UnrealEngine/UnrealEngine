@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -16,7 +17,9 @@ namespace UE {
 	}
 }
 
-/** MAX number of conversion operations. Reflects MAX in EMediaCaptureConversionOperation */
+/** Exclusive upper bound for FModifyAlphaSwizzleRgbaPS conversion permutations (through SET_ALPHA_ONE).
+ *  Dedicated conversion shaders and CUSTOM do not use this permutation domain.
+ */
 #define NUM_MEDIA_SHADERS_CONVERSION_OP 5
 
 
@@ -60,11 +63,36 @@ namespace MediaShaders
 	/** Color transform from YUV Video Range to Rec709 Full Range. */
 	RENDERCORE_API extern const FMatrix YuvToRgbRec709Scaled;
 
+	/**
+	 * 10-bit narrow-range YUV (normalized by 1023) to Rec709. Pair with YUVOffset10bits.
+	 * For 10-bit values stored in 16-bit containers, use MakeNarrowRange10BitYuvToRgb.
+	 */
+	RENDERCORE_API extern const FMatrix YuvToRgbRec709Scaled10bits;
+
 	/** Color transform from YUV to Rec2020 without range scaling. */
 	RENDERCORE_API extern const FMatrix YuvToRgbRec2020Unscaled;
 
 	/** Color transform from YUV Video Range to Rec2020 Full Range. */
 	RENDERCORE_API extern const FMatrix YuvToRgbRec2020Scaled;
+
+	/** 10-bit narrow-range YUV (normalized by 1023) to Rec2020. Pair with YUVOffset10bits. */
+	RENDERCORE_API extern const FMatrix YuvToRgbRec2020Scaled10bits;
+
+	/**
+	 * Creates a 10-bit narrow-range YUV-to-RGB matrix for an arbitrary normalized code step.
+	 *
+	 * @param InUnscaled Full-range YCbCr-to-RGB basis matrix.
+	 * @param CodeStep Normalized width of a 10-bit code (v210: 1/1023; P216: 64/65535).
+	 */
+	RENDERCORE_API FMatrix MakeNarrowRange10BitYuvToRgb(const FMatrix& InUnscaled, double CodeStep);
+
+	/**
+	 * Creates a 10-bit full-range YUV-to-RGB matrix for an arbitrary normalized code step.
+	 *
+	 * @param InUnscaled Full-range YCbCr-to-RGB basis matrix.
+	 * @param CodeStep Normalized width of a 10-bit code (v210: 1/1023; P216: 64/65535).
+	 */
+	RENDERCORE_API FMatrix MakeFullRange10BitYuvToRgb(const FMatrix& InUnscaled, double CodeStep);
 
 	/** Color transform from YUV to sRGB (using rounded values from PS4 AvPlayer codec). */
 	RENDERCORE_API extern const FMatrix YuvToSrgbPs4;
@@ -372,6 +400,21 @@ public:
 	RENDERCORE_API void SetParameters(FRHIBatchedShaderParameters& BatchedParameters, TRefCountPtr<FRHITexture> RGBTexture, const FIntPoint& OutputDimensions, UE::Color::EEncoding Encoding, const FMatrix44f& CSTransform, MediaShaders::EToneMapMethod ToneMapMethod = MediaShaders::EToneMapMethod::None);
 };
 
+/** Copies/crops scalar media data into a single-channel floating-point target, without color processing. */
+class FScalarConvertPS : public FGlobalShader
+{
+	DECLARE_EXPORTED_SHADER_TYPE(FScalarConvertPS, Global, RENDERCORE_API);
+
+public:
+	FScalarConvertPS() { }
+
+	FScalarConvertPS(const ShaderMetaType::CompiledShaderInitializerType& Initializer)
+		: FGlobalShader(Initializer)
+	{ }
+
+	RENDERCORE_API void SetParameters(FRHIBatchedShaderParameters& BatchedParameters, TRefCountPtr<FRHITexture> ScalarTexture, const FIntPoint& OutputDimensions);
+};
+
 /**
  * Pixel convert to resize an YCoCg texture.
  *
@@ -502,6 +545,60 @@ public:
 
 
 /**
+ * Pixel shader to convert Y, U, and V planes to RGBA.
+ *
+ * This shader expects textures in PF_G8 or PF_G16 format.
+ */
+class FYUVPlanesConvertPS
+	: public FGlobalShader
+{
+	DECLARE_EXPORTED_SHADER_TYPE(FYUVPlanesConvertPS, Global, RENDERCORE_API);
+
+public:
+	FYUVPlanesConvertPS() { }
+
+	FYUVPlanesConvertPS(const ShaderMetaType::CompiledShaderInitializerType& Initializer)
+		: FGlobalShader(Initializer)
+	{ }
+
+
+	RENDERCORE_API void SetParameters(FRHIBatchedShaderParameters& BatchedParameters, TRefCountPtr<FRHITexture> YTexture, TRefCountPtr<FRHITexture> UTexture, TRefCountPtr<FRHITexture> VTexture,
+		const FIntPoint& OutputDimensions,
+		const FMatrix44f& ColorTransform,
+		UE::Color::EEncoding Encoding,
+		const FMatrix44f& CSTransform,
+		MediaShaders::EToneMapMethod ToneMapMethod = MediaShaders::EToneMapMethod::None);
+};
+
+
+/**
+ * Pixel shader to convert Y, U, V and A planes to RGBA.
+ *
+ * This shader expects textures in PF_G8 or PF_G16 format.
+ */
+class FYUVAPlanesConvertPS
+	: public FGlobalShader
+{
+	DECLARE_EXPORTED_SHADER_TYPE(FYUVAPlanesConvertPS, Global, RENDERCORE_API);
+
+public:
+	FYUVAPlanesConvertPS() { }
+
+	FYUVAPlanesConvertPS(const ShaderMetaType::CompiledShaderInitializerType& Initializer)
+		: FGlobalShader(Initializer)
+	{ }
+
+
+	RENDERCORE_API void SetParameters(FRHIBatchedShaderParameters& BatchedParameters, TRefCountPtr<FRHITexture> YTexture, TRefCountPtr<FRHITexture> UTexture, TRefCountPtr<FRHITexture> VTexture, TRefCountPtr<FRHITexture> ATexture, float AScaleFactor,
+		const FIntPoint& OutputDimensions,
+		const FMatrix44f& ColorTransform,
+		UE::Color::EEncoding Encoding,
+		const FMatrix44f& CSTransform,
+		MediaShaders::EToneMapMethod ToneMapMethod = MediaShaders::EToneMapMethod::None);
+};
+
+
+/**
  * Pixel shader to convert YUV v216/2vuy/yuv2 to RGB
  *
  * This shader expects a single texture in PF_R16G16B16A16 or PF_R8G8B8A8 format.
@@ -605,6 +702,49 @@ public:
 	{ }
 
 	RENDERCORE_API void SetParameters(FRHIBatchedShaderParameters& BatchedParameters, FShaderResourceViewRHIRef SRV, const FIntPoint& OutputDimensions, UE::Color::EEncoding Encoding, const FMatrix44f& CSTransform, MediaShaders::EToneMapMethod ToneMapMethod = MediaShaders::EToneMapMethod::None);
+};
+
+
+/**
+ * Pixel shader to convert RGB 10 bits big-endian 2:10:10:10 (r210) to RGB
+ *
+ * This shader expects a single texture in PF_R32_UINT format, read as one packed uint per texel.
+ */
+class FRGB10BigConvertPS
+	: public FGlobalShader
+{
+	DECLARE_EXPORTED_SHADER_TYPE(FRGB10BigConvertPS, Global, RENDERCORE_API);
+
+public:
+	FRGB10BigConvertPS() { }
+
+	FRGB10BigConvertPS(const ShaderMetaType::CompiledShaderInitializerType& Initializer)
+		: FGlobalShader(Initializer)
+	{ }
+
+	RENDERCORE_API void SetParameters(FRHIBatchedShaderParameters& BatchedParameters, FShaderResourceViewRHIRef SRV, const FIntPoint& OutputDimensions, UE::Color::EEncoding Encoding, const FMatrix44f& CSTransform, MediaShaders::EToneMapMethod ToneMapMethod = MediaShaders::EToneMapMethod::None);
+};
+
+
+/**
+ * Pixel shader to convert RGB 10 bits little-endian 2:10:10:10 with red in the low bits, SMPTE video levels, to RGB
+ *
+ * This shader expects a single texture in PF_R32_UINT format, read as one packed uint per texel.
+ */
+class FRGB10LittleConvertPS
+	: public FGlobalShader
+{
+	DECLARE_EXPORTED_SHADER_TYPE(FRGB10LittleConvertPS, Global, RENDERCORE_API);
+
+public:
+	FRGB10LittleConvertPS() { }
+
+	FRGB10LittleConvertPS(const ShaderMetaType::CompiledShaderInitializerType& Initializer)
+		: FGlobalShader(Initializer)
+	{ }
+
+	/** bFullRange decodes codes 0-1023 instead of the SMPTE levels. */
+	RENDERCORE_API void SetParameters(FRHIBatchedShaderParameters& BatchedParameters, FShaderResourceViewRHIRef SRV, const FIntPoint& OutputDimensions, UE::Color::EEncoding Encoding, const FMatrix44f& CSTransform, MediaShaders::EToneMapMethod ToneMapMethod = MediaShaders::EToneMapMethod::None, bool bFullRange = false);
 };
 
 
@@ -728,6 +868,56 @@ public:
 };
 
 /**
+ * Pixel shader to convert RGB 10 bits to r210 (10-bit RGB 4:4:4, big-endian 2:10:10:10)
+ *
+ * RGB stays RGB: no colour transform matrix or YUV offset involved.
+ */
+class FRGB10toR210ConvertPS : public FGlobalShader
+{
+public:
+	DECLARE_EXPORTED_GLOBAL_SHADER(FRGB10toR210ConvertPS, RENDERCORE_API);
+
+	SHADER_USE_PARAMETER_STRUCT(FRGB10toR210ConvertPS, FGlobalShader);
+
+	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
+		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, InputTexture)
+		SHADER_PARAMETER_SAMPLER(SamplerState, InputSampler)
+		SHADER_PARAMETER(uint32, DoLinearToSrgb)
+		SHADER_PARAMETER(uint32, FullRange)
+		RENDER_TARGET_BINDING_SLOTS()
+	END_SHADER_PARAMETER_STRUCT()
+
+public:
+	/** Allocates and setup shader parameter in the incoming graph builder */
+	RENDERCORE_API FRGB10toR210ConvertPS::FParameters* AllocateAndSetParameters(FRDGBuilder& GraphBuilder, FRDGTextureRef RGBTexture, bool bDoLinearToSrgb, FRDGTextureRef OutputTexture);
+};
+
+/**
+ * Pixel shader to convert RGB 10 bits to little-endian 2:10:10:10 with red in the low bits, at SMPTE video levels (64-940) or full range
+ *
+ * RGB stays RGB: no colour transform matrix or YUV offset involved.
+ */
+class FRGB10toRGB10LEConvertPS : public FGlobalShader
+{
+public:
+	DECLARE_EXPORTED_GLOBAL_SHADER(FRGB10toRGB10LEConvertPS, RENDERCORE_API);
+
+	SHADER_USE_PARAMETER_STRUCT(FRGB10toRGB10LEConvertPS, FGlobalShader);
+
+	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
+		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, InputTexture)
+		SHADER_PARAMETER_SAMPLER(SamplerState, InputSampler)
+		SHADER_PARAMETER(uint32, DoLinearToSrgb)
+		SHADER_PARAMETER(uint32, FullRange)
+		RENDER_TARGET_BINDING_SLOTS()
+	END_SHADER_PARAMETER_STRUCT()
+
+public:
+	/** Allocates and setup shader parameter in the incoming graph builder. bFullRange writes codes 0-1023 instead of the SMPTE levels. */
+	RENDERCORE_API FRGB10toRGB10LEConvertPS::FParameters* AllocateAndSetParameters(FRDGBuilder& GraphBuilder, FRDGTextureRef RGBTexture, bool bDoLinearToSrgb, FRDGTextureRef OutputTexture, bool bFullRange = false);
+};
+
+/**
  * Pixel shader to swizzle R G B A components, set alpha to 1 or inverts alpha
  *
  * General conversion shader that is only used to swizzle shaders that do not require any color conversion. RGB to BGR, RGB10A2 to RGBA8 etc
@@ -777,4 +967,40 @@ public:
 		MediaShaders::EToneMapMethod ToneMapMethod = MediaShaders::EToneMapMethod::None,
 		const FLinearColor& UVRotation = FLinearColor(1.0f, 0.0f, 0.0f, 1.0f),
 		const FLinearColor& UVRotOffset = FLinearColor(0.0f, 0.0f, 0.0f, 0.0f));
+};
+
+/**
+ * Pixel shader to create a color image.
+ */
+class FOutputProtectionSynthesisPS
+	: public FGlobalShader
+{
+	DECLARE_EXPORTED_SHADER_TYPE(FOutputProtectionSynthesisPS, Global, RENDERCORE_API);
+
+public:
+	FOutputProtectionSynthesisPS() { }
+
+	FOutputProtectionSynthesisPS(const ShaderMetaType::CompiledShaderInitializerType& Initializer)
+		: FGlobalShader(Initializer)
+	{ }
+
+	RENDERCORE_API void SetParameters(FRHIBatchedShaderParameters& BatchedParameters, const FIntPoint& OutputDimensions, const FLinearColor& InColor, uint32 InFillMode, bool SrgbToLinear);
+};
+
+/**
+ * Pixel shader to obscure an image.
+ */
+class FOutputProtectionMosaicPS
+	: public FGlobalShader
+{
+	DECLARE_EXPORTED_SHADER_TYPE(FOutputProtectionMosaicPS, Global, RENDERCORE_API);
+
+public:
+	FOutputProtectionMosaicPS() { }
+
+	FOutputProtectionMosaicPS(const ShaderMetaType::CompiledShaderInitializerType& Initializer)
+		: FGlobalShader(Initializer)
+	{ }
+
+	RENDERCORE_API void SetParameters(FRHIBatchedShaderParameters& BatchedParameters, TRefCountPtr<FRHITexture> SrcTexture, const FIntPoint& OutputDimensions, uint32 InBlockSize);
 };

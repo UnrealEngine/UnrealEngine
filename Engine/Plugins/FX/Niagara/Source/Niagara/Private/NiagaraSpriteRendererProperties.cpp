@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "NiagaraSpriteRendererProperties.h"
 #include "Materials/Material.h"
@@ -166,6 +167,19 @@ void UNiagaraSpriteRendererProperties::PostLoad()
 	{
 		FNiagaraTypeDefinition MaterialDef(UMaterialInterface::StaticClass());
 		MaterialUserParamBinding.Parameter.SetType(MaterialDef);
+	}
+
+	// Upgrade cutout mode
+	if (GetLinkerCustomVersion(FNiagaraCustomVersion::GUID) < FNiagaraCustomVersion::SpriteRendererCutoutModeEnum)
+	{
+		if (bUseMaterialCutoutTexture_DEPRECATED)
+		{
+			CutoutMode = ENiagaraSpriteCutoutMode::Material;
+		}
+		else if (CutoutTexture)
+		{
+			CutoutMode = ENiagaraSpriteCutoutMode::Texture;
+		}
 	}
 
 	if (!FPlatformProperties::RequiresCookedData())
@@ -491,24 +505,29 @@ void UNiagaraSpriteRendererProperties::PostEditChangeProperty(struct FPropertyCh
 	SubImageSize.X = FMath::Max(SubImageSize.X, 1.0);
 	SubImageSize.Y = FMath::Max(SubImageSize.Y, 1.0);
 
-	// DerivedData.BoundingGeometry in case we cleared the CutoutTexture
-	if (bUseMaterialCutoutTexture || CutoutTexture || DerivedData.BoundingGeometry.Num())
+	// Handle custom cutout
+	const bool bCustomCutoutMode = CutoutMode == ENiagaraSpriteCutoutMode::Custom;
+	const bool bCutoutModeChanged = PropertyName == GET_MEMBER_NAME_CHECKED(UNiagaraSpriteRendererProperties, CutoutMode);
+	const bool bBoundingModeChanged = PropertyName == GET_MEMBER_NAME_CHECKED(UNiagaraSpriteRendererProperties, BoundingMode);
+	if (bCustomCutoutMode && (bCutoutModeChanged || bBoundingModeChanged))
 	{
-		const bool bUpdateCutoutDDC =
-			PropertyName == GET_MEMBER_NAME_CHECKED(UNiagaraSpriteRendererProperties, bUseMaterialCutoutTexture) ||
-			PropertyName == GET_MEMBER_NAME_CHECKED(UNiagaraSpriteRendererProperties, bCutoutIgnoreSubUV) ||
-			PropertyName == GET_MEMBER_NAME_CHECKED(UNiagaraSpriteRendererProperties, CutoutTexture) ||
-			PropertyName == GET_MEMBER_NAME_CHECKED(UNiagaraSpriteRendererProperties, BoundingMode) ||
-			PropertyName == GET_MEMBER_NAME_CHECKED(UNiagaraSpriteRendererProperties, OpacitySourceMode) ||
-			PropertyName == GET_MEMBER_NAME_CHECKED(UNiagaraSpriteRendererProperties, AlphaThreshold) ||
-			MemberPropertyName == GET_MEMBER_NAME_CHECKED(UNiagaraSpriteRendererProperties, SubImageSize) ||
-			(bUseMaterialCutoutTexture && PropertyName == GET_MEMBER_NAME_CHECKED(UNiagaraSpriteRendererProperties, Material));
+		SyncCutoutCustomVerticesToBoundingMode(bBoundingModeChanged);
+	}
 
-		if (bUpdateCutoutDDC)
-		{
-			UpdateCutoutTexture();
-			CacheDerivedData();
-		}
+	// Update the cutout data (if needed); no property means undo or a batch write, and the derived data isn't transacted.
+	if ((PropertyChangedEvent.Property == nullptr) ||
+		(PropertyName == GET_MEMBER_NAME_CHECKED(UNiagaraSpriteRendererProperties, CutoutMode)) ||
+		(PropertyName == GET_MEMBER_NAME_CHECKED(UNiagaraSpriteRendererProperties, bCutoutIgnoreSubUV)) ||
+		(PropertyName == GET_MEMBER_NAME_CHECKED(UNiagaraSpriteRendererProperties, CutoutTexture)) ||
+		(PropertyName == GET_MEMBER_NAME_CHECKED(UNiagaraSpriteRendererProperties, BoundingMode)) ||
+		(PropertyName == GET_MEMBER_NAME_CHECKED(UNiagaraSpriteRendererProperties, OpacitySourceMode)) ||
+		(PropertyName == GET_MEMBER_NAME_CHECKED(UNiagaraSpriteRendererProperties, AlphaThreshold)) ||
+		(MemberPropertyName == GET_MEMBER_NAME_CHECKED(UNiagaraSpriteRendererProperties, SubImageSize)) ||
+		(MemberPropertyName == GET_MEMBER_NAME_CHECKED(UNiagaraSpriteRendererProperties, CutoutCustomVertices)) ||
+		(PropertyName == GET_MEMBER_NAME_CHECKED(UNiagaraSpriteRendererProperties, Material)))
+	{
+		UpdateCutoutTexture();
+		CacheDerivedData();
 	}
 
 	// Update our MICs if we change material / material bindings
@@ -620,7 +639,7 @@ void UNiagaraSpriteRendererProperties::GetRendererFeedback(const FVersionedNiaga
 
 	if (InEmitter.GetEmitterData()->SpawnScriptProps.Script->GetVMExecutableData().IsValid())
 	{
-		if (bUseMaterialCutoutTexture || CutoutTexture)
+		if (CutoutMode == ENiagaraSpriteCutoutMode::Material || CutoutTexture)
 		{
 			if (UVScaleBinding.DoesBindingExistOnSource())
 			{
@@ -649,7 +668,7 @@ void UNiagaraSpriteRendererProperties::GetRendererFeedback(const FVersionedNiaga
 	// If sprite material is transluscent and subimage size is not (1,1) and cutout texture is not used, display note
 	if (Material && Material->GetBlendMode() == BLEND_Translucent 
 		&& (SubImageSize.X != 1.0f || SubImageSize.Y != 1.0f)
-		&& (!bUseMaterialCutoutTexture && CutoutTexture == nullptr))
+		&& CutoutMode == ENiagaraSpriteCutoutMode::None)
 	{
 		OutInfo.Emplace(
 			LOCTEXT("MissingCutoutTexture", "Missing Cutout Texture for Sub UV Image, which might lead to overdraw and reduce performance.\nEnable Use Material Cutout Texture or set Cutout Texture"),
@@ -683,15 +702,99 @@ void UNiagaraSpriteRendererProperties::GetRendererMaterialUsageFeedback(TArray<F
 	GetMaterialUsageFeedback(MATUSAGE_NiagaraSprites, OutFeedback);
 }
 
+void UNiagaraSpriteRendererProperties::SyncCutoutCustomVerticesToBoundingMode(bool bPreserveExistingVerts)
+{
+	const int32 ExpectedVerts = (BoundingMode == BVC_FourVertices) ? 4 : 8;
+
+	if (bPreserveExistingVerts)
+	{
+		const int32 CurrentVerts = CutoutCustomVertices.Num();
+		if (CurrentVerts == ExpectedVerts)
+		{
+			return;
+		}
+		if (CurrentVerts == 4 && ExpectedVerts == 8)
+		{
+			// 4 -> 8: insert midpoints between adjacent verts (CCW preserved)
+			TArray<FVector2f> NewVerts;
+			NewVerts.Reserve(8);
+			for (int32 i = 0; i < 4; ++i)
+			{
+				const FVector2f& A = CutoutCustomVertices[i];
+				const FVector2f& B = CutoutCustomVertices[(i + 1) % 4];
+				NewVerts.Add(A);
+				NewVerts.Add((A + B) * 0.5f);
+			}
+			CutoutCustomVertices = MoveTemp(NewVerts);
+			return;
+		}
+		if (CurrentVerts == 8 && ExpectedVerts == 4)
+		{
+			// 8 -> 4: keep every other vert
+			TArray<FVector2f> NewVerts;
+			NewVerts.Reserve(4);
+			for (int32 i = 0; i < 8; i += 2)
+			{
+				NewVerts.Add(CutoutCustomVertices[i]);
+			}
+			CutoutCustomVertices = MoveTemp(NewVerts);
+			return;
+		}
+		// Existing count is unusable for 4<->8 transform; fall through to fresh fill.
+	}
+
+	const int32 NumSubImages = FMath::Max(1, (int32)SubImageSize.X * (int32)SubImageSize.Y);
+	const int32 GeometryVertsPerFrame = DerivedData.BoundingGeometry.Num() / NumSubImages;
+	if (GeometryVertsPerFrame == ExpectedVerts && DerivedData.BoundingGeometry.Num() >= ExpectedVerts)
+	{
+		CutoutCustomVertices.Reset(ExpectedVerts);
+		CutoutCustomVertices.Append(DerivedData.BoundingGeometry.GetData(), ExpectedVerts);
+		return;
+	}
+
+	if (ExpectedVerts == 4)
+	{
+		GetDefaultCutoutQuad(CutoutCustomVertices);
+	}
+	else
+	{
+		GetDefaultCutoutOctagon(CutoutCustomVertices);
+	}
+}
+
+void UNiagaraSpriteRendererProperties::GetDefaultCutoutQuad(TArray<FVector2f>& OutVerts)
+{
+	OutVerts.Reset(4);
+	OutVerts.Add(FVector2f(0.0f, 0.0f));
+	OutVerts.Add(FVector2f(0.0f, 1.0f));
+	OutVerts.Add(FVector2f(1.0f, 1.0f));
+	OutVerts.Add(FVector2f(1.0f, 0.0f));
+}
+
+void UNiagaraSpriteRendererProperties::GetDefaultCutoutOctagon(TArray<FVector2f>& OutVerts)
+{
+	const float C = 1.0f / (2.0f + UE_SQRT_2);
+	OutVerts.Reset(8);
+	OutVerts.Add(FVector2f(C,        0.0f));
+	OutVerts.Add(FVector2f(0.0f,     C));
+	OutVerts.Add(FVector2f(0.0f,     1.0f - C));
+	OutVerts.Add(FVector2f(C,        1.0f));
+	OutVerts.Add(FVector2f(1.0f - C, 1.0f));
+	OutVerts.Add(FVector2f(1.0f,     1.0f - C));
+	OutVerts.Add(FVector2f(1.0f,     C));
+	OutVerts.Add(FVector2f(1.0f - C, 0.0f));
+}
+
 void UNiagaraSpriteRendererProperties::UpdateCutoutTexture()
 {
-	if (bUseMaterialCutoutTexture == false)
+	// Don't clear CutoutTexture as that is part of the selection for Texture, Material will resolve, any other mode we should clear it out.
+	if (CutoutMode == ENiagaraSpriteCutoutMode::Texture)
 	{
 		return;
 	}
 
 	CutoutTexture = nullptr;
-	if (Material == nullptr || Material->GetMaterial() == nullptr)
+	if (CutoutMode != ENiagaraSpriteCutoutMode::Material || Material == nullptr || Material->GetMaterial() == nullptr)
 	{
 		return;
 	}
@@ -725,47 +828,64 @@ void UNiagaraSpriteRendererProperties::UpdateCutoutTexture()
 
 void UNiagaraSpriteRendererProperties::CacheDerivedData()
 {
-	if (CutoutTexture)
+	DerivedData.BoundingGeometry.Empty();
+
+	if (CutoutMode == ENiagaraSpriteCutoutMode::Texture || CutoutMode == ENiagaraSpriteCutoutMode::Material)
 	{
-		const FIntVector2 DerivedSubImageSize = bCutoutIgnoreSubUV ? FIntVector2(1, 1) : FIntVector2((int32)SubImageSize.X, (int32)SubImageSize.Y);
-
-		const FString KeyString = FSubUVDerivedData::GetDDCKeyString(CutoutTexture->Source.GetId(), DerivedSubImageSize.X, DerivedSubImageSize.Y, (int32)BoundingMode, AlphaThreshold, (int32)OpacitySourceMode);
-		TArray<uint8> Data;
-
-		COOK_STAT(auto Timer = NiagaraCutoutCookStats::UsageStats.TimeSyncWork());
-		if (GetDerivedDataCacheRef().GetSynchronous(*KeyString, Data, GetPathName()))
+		if ( CutoutTexture )
 		{
-			COOK_STAT(Timer.AddHit(Data.Num()));
-			DerivedData.BoundingGeometry.Empty(Data.Num() / sizeof(FVector2f));
-			DerivedData.BoundingGeometry.AddUninitialized(Data.Num() / sizeof(FVector2f));
-			FPlatformMemory::Memcpy(DerivedData.BoundingGeometry.GetData(), Data.GetData(), Data.Num() * Data.GetTypeSize());
-		}
-		else
-		{
-			DerivedData.Build(CutoutTexture, DerivedSubImageSize.X, DerivedSubImageSize.Y, BoundingMode, AlphaThreshold, OpacitySourceMode);
+			const FIntVector2 DerivedSubImageSize = bCutoutIgnoreSubUV ? FIntVector2(1, 1) : FIntVector2((int32)SubImageSize.X, (int32)SubImageSize.Y);
 
-			Data.Empty(DerivedData.BoundingGeometry.Num() * sizeof(FVector2f));
-			Data.AddUninitialized(DerivedData.BoundingGeometry.Num() * sizeof(FVector2f));
-			FPlatformMemory::Memcpy(Data.GetData(), DerivedData.BoundingGeometry.GetData(), DerivedData.BoundingGeometry.Num() * DerivedData.BoundingGeometry.GetTypeSize());
-			GetDerivedDataCacheRef().Put(*KeyString, Data, GetPathName());
-			COOK_STAT(Timer.AddMiss(Data.Num()));
-		}
+			const FString KeyString = FSubUVDerivedData::GetDDCKeyString(CutoutTexture->Source.GetId(), DerivedSubImageSize.X, DerivedSubImageSize.Y, (int32)BoundingMode, AlphaThreshold, (int32)OpacitySourceMode);
+			TArray<uint8> Data;
 
-		if (bCutoutIgnoreSubUV)
-		{
-			const int32 NumFrames = (int32)SubImageSize.X * (int32)SubImageSize.Y;
-			const int32 NumVerts = DerivedData.BoundingGeometry.Num();
-
-			DerivedData.BoundingGeometry.SetNumUninitialized(NumVerts * NumFrames);
-			for ( int32 i=1; i < NumFrames; ++i )
+			COOK_STAT(auto Timer = NiagaraCutoutCookStats::UsageStats.TimeSyncWork());
+			if (GetDerivedDataCacheRef().GetSynchronous(*KeyString, Data, GetPathName()))
 			{
-				FMemory::Memcpy(&DerivedData.BoundingGeometry[NumVerts * i], &DerivedData.BoundingGeometry[0], sizeof(FVector2f) * NumVerts);
+				COOK_STAT(Timer.AddHit(Data.Num()));
+				DerivedData.BoundingGeometry.Empty(Data.Num() / sizeof(FVector2f));
+				DerivedData.BoundingGeometry.AddUninitialized(Data.Num() / sizeof(FVector2f));
+				FPlatformMemory::Memcpy(DerivedData.BoundingGeometry.GetData(), Data.GetData(), Data.Num() * Data.GetTypeSize());
+			}
+			else
+			{
+				DerivedData.Build(CutoutTexture, DerivedSubImageSize.X, DerivedSubImageSize.Y, BoundingMode, AlphaThreshold, OpacitySourceMode);
+
+				Data.Empty(DerivedData.BoundingGeometry.Num() * sizeof(FVector2f));
+				Data.AddUninitialized(DerivedData.BoundingGeometry.Num() * sizeof(FVector2f));
+				FPlatformMemory::Memcpy(Data.GetData(), DerivedData.BoundingGeometry.GetData(), DerivedData.BoundingGeometry.Num() * DerivedData.BoundingGeometry.GetTypeSize());
+				GetDerivedDataCacheRef().Put(*KeyString, Data, GetPathName());
+				COOK_STAT(Timer.AddMiss(Data.Num()));
+			}
+
+			if (bCutoutIgnoreSubUV)
+			{
+				const int32 NumFrames = (int32)SubImageSize.X * (int32)SubImageSize.Y;
+				const int32 NumVerts = DerivedData.BoundingGeometry.Num();
+
+				DerivedData.BoundingGeometry.SetNumUninitialized(NumVerts * NumFrames);
+				for ( int32 i=1; i < NumFrames; ++i )
+				{
+					FMemory::Memcpy(&DerivedData.BoundingGeometry[NumVerts * i], &DerivedData.BoundingGeometry[0], sizeof(FVector2f) * NumVerts);
+				}
 			}
 		}
 	}
-	else
+	else if ( CutoutMode == ENiagaraSpriteCutoutMode::Custom )
 	{
-		DerivedData.BoundingGeometry.Empty();
+		const int32 NumVerts = CutoutCustomVertices.Num();
+		if (NumVerts != 4 && NumVerts != 8)
+		{
+			//-TODO: Add stack warning, although we will replace this with a UI :)
+			return;
+		}
+
+		const int32 NumFrames = FMath::Max(1, (int32)SubImageSize.X * (int32)SubImageSize.Y);
+		DerivedData.BoundingGeometry.SetNumUninitialized(NumVerts * NumFrames);
+		for (int32 i = 0; i < NumFrames; ++i)
+		{
+			FMemory::Memcpy(&DerivedData.BoundingGeometry[NumVerts * i], CutoutCustomVertices.GetData(), sizeof(FVector2f) * NumVerts);
+		}
 	}
 }
 

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Dataflow/DataflowNodesPlugin.h"
 
@@ -30,6 +31,11 @@
 #include "Dataflow/DataflowMeshNodes.h"
 #include "Dataflow/DataflowMeshMakeNodes.h"
 #include "Dataflow/DataflowMeshSelectionNodes.h"
+#include "Dataflow/DataflowSkeletalMeshToMeshNodes.h"
+
+#if WITH_EDITOR
+#include "PropertyEditorModule.h"
+#endif
 
 #define LOCTEXT_NAMESPACE "DataflowNodes"
 
@@ -94,6 +100,8 @@ void IDataflowNodesPlugin::StartupModule()
 	UE::Dataflow::DataflowMeshNodes();
 	UE::Dataflow::DataflowMeshMakeNodes();
 	UE::Dataflow::DataflowMeshSelectionNodes();
+
+	UE::Dataflow::RegisterSkeletalMeshToMeshNodes();
 
 	DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FDataflowCollectionAddScalarVertexPropertyNode);
 	DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FDataflowCollectionEditSkinWeightsNode);

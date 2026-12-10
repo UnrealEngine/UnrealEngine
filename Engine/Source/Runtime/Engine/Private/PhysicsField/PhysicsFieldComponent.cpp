@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "PhysicsField/PhysicsFieldComponent.h"
 #include "ChaosStats.h"
@@ -563,7 +564,8 @@ void FPhysicsFieldResource::UpdateResource(FRHICommandList& RHICmdList,
 
 			RHICmdList.Transition(FRHITransitionInfo(this->ClipmapBuffer.UAV, ERHIAccess::Unknown, ERHIAccess::UAVCompute));
 
-			TShaderMapRef<FResetPhysicsFieldClipmapCS> ComputeShader(GetGlobalShaderMap(GetFeatureLevel()));
+			// ue-todo: Refactor to use EShaderPlatform directly instead of converting from FeatureLevel
+			TShaderMapRef<FResetPhysicsFieldClipmapCS> ComputeShader(GetGlobalShaderMap(GShaderPlatformForFeatureLevel[GetFeatureLevel()]));
 			SetComputePipelineState(RHICmdList, ComputeShader.GetComputeShader());
 
 			const uint32 NumCells = FieldInfos.CellsOffsets[CellsCount];
@@ -590,7 +592,8 @@ void FPhysicsFieldResource::UpdateResource(FRHICommandList& RHICmdList,
 
 			RHICmdList.Transition(FRHITransitionInfo(this->ClipmapBuffer.UAV, ERHIAccess::Unknown, ERHIAccess::UAVCompute));
 
-			TShaderMapRef<FBuildPhysicsFieldClipmapCS> ComputeShader(GetGlobalShaderMap(GetFeatureLevel()));
+			// ue-todo: Refactor to use EShaderPlatform directly instead of converting from FeatureLevel
+			TShaderMapRef<FBuildPhysicsFieldClipmapCS> ComputeShader(GetGlobalShaderMap(GShaderPlatformForFeatureLevel[GetFeatureLevel()]));
 			SetComputePipelineState(RHICmdList, ComputeShader.GetComputeShader());
 
 			const uint32 NumCells = FieldInfos.CellsOffsets[CellsCount];

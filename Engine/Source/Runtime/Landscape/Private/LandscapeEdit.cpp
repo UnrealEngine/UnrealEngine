@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 LandscapeEdit.cpp: Landscape editing
@@ -77,6 +78,8 @@ LandscapeEdit.cpp: Landscape editing
 #include "ScopedTransaction.h"
 #include "Editor.h"
 #include "PhysicalMaterials/PhysicalMaterial.h"
+#include "PhysicsEngine/BodySetup.h"
+#include "Engine/CollisionProfile.h"
 #include "WorldPartition/WorldPartition.h"
 #include "WorldPartition/WorldPartitionHandle.h"
 #include "WorldPartition/WorldPartitionHelpers.h"
@@ -822,7 +825,10 @@ void ALandscapeProxy::UpdateAllComponentMaterialInstances(FMaterialUpdateContext
 
 	for (ULandscapeComponent* Component : LandscapeComponents)
 	{
-		Component->UpdateMaterialInstances(InOutMaterialContext, InOutRecreateRenderStateContext);
+		if (Component != nullptr)
+		{
+			Component->UpdateMaterialInstances(InOutMaterialContext, InOutRecreateRenderStateContext);
+		}
 	}
 
 	UpdateNaniteMaterials();
@@ -883,14 +889,20 @@ void ALandscapeProxy::UpdateAllComponentMaterialInstances(bool bInInvalidateComb
 
 	for (ULandscapeComponent* Component : LandscapeComponents)
 	{
-		RecreateRenderStateContexts.Emplace(Component);
+		if (Component != nullptr)
+		{
+			RecreateRenderStateContexts.Emplace(Component);
+		}
 	}
 	TOptional<FMaterialUpdateContext> MaterialUpdateContext;
 	MaterialUpdateContext.Emplace(FMaterialUpdateContext::EOptions::Default & ~FMaterialUpdateContext::EOptions::RecreateRenderStates);
 
 	for (ULandscapeComponent* Component : LandscapeComponents)
 	{
-		Component->UpdateMaterialInstances_Internal(MaterialUpdateContext.GetValue());
+		if (Component != nullptr)
+		{
+			Component->UpdateMaterialInstances_Internal(MaterialUpdateContext.GetValue());
+		}
 	}
 
 	// End material update
@@ -1673,12 +1685,10 @@ void ULandscapeComponent::UpdateCollisionData(bool bInUpdateHeightfieldRegion)
 	TArray64<uint8> CollisionMipData;
 	TArray64<uint8> SimpleCollisionMipData;
 
-	check( GetHeightmap()->Source.IsValid() );
-
-	verify( GetHeightmap()->Source.GetMipData(CollisionMipData, CollisionMipLevel) );
+	UE::Landscape::Private::ReadTextureSourceMip(GetHeightmap(), CollisionMipLevel, CollisionMipData);
 	if (SimpleCollisionMipLevel > CollisionMipLevel)
 	{
-		verify( GetHeightmap()->Source.GetMipData(SimpleCollisionMipData, SimpleCollisionMipLevel) );
+		UE::Landscape::Private::ReadTextureSourceMip(GetHeightmap(), SimpleCollisionMipLevel, SimpleCollisionMipData);
 	}
 
 	UpdateCollisionHeightData(
@@ -2032,7 +2042,7 @@ void ULandscapeComponent::UpdateCollisionLayerData()
 	for (int32 WeightmapIdx = 0; WeightmapIdx < ComponentWeightmapsTexture.Num(); ++WeightmapIdx)
 	{
 		TArray64<uint8>& MipData = WeightmapTextureMipData.AddDefaulted_GetRef();
-		verify( ComponentWeightmapsTexture[WeightmapIdx]->Source.GetMipData(MipData, CollisionMipLevel) );
+		UE::Landscape::Private::ReadTextureSourceMip(ComponentWeightmapsTexture[WeightmapIdx], CollisionMipLevel, MipData);
 		WeightmapTextureMipDataParam.Add((FColor*)MipData.GetData());
 	}
 
@@ -2045,7 +2055,7 @@ void ULandscapeComponent::UpdateCollisionLayerData()
 		for (int32 WeightmapIdx = 0; WeightmapIdx < ComponentWeightmapsTexture.Num(); ++WeightmapIdx)
 		{
 			TArray64<uint8>& MipData = SimpleCollisionWeightmapMipData.AddDefaulted_GetRef();
-			verify( ComponentWeightmapsTexture[WeightmapIdx]->Source.GetMipData(MipData, SimpleCollisionMipLevel) );
+			UE::Landscape::Private::ReadTextureSourceMip(ComponentWeightmapsTexture[WeightmapIdx], SimpleCollisionMipLevel, MipData);
 			SimpleCollisionWeightmapMipDataParam.Add((FColor*)MipData.GetData());
 		}
 	}
@@ -2569,7 +2579,7 @@ void ULandscapeComponent::CreateEmptyTextureMips(UTexture2D* Texture, ELandscape
 	else
 	{
 		TArray64<uint8> TopMipData;
-		verify( Texture->Source.GetMipData(TopMipData, 0) );
+		UE::Landscape::Private::ReadTextureSourceMip(Texture, 0, TopMipData);
 		Texture->Source.Init2DWithMipChain(SizeU, SizeV, Format);
 		int32 NumMips = Texture->Source.GetNumMips();
 		uint8* MipData = Texture->Source.LockMip(0);
@@ -4086,6 +4096,20 @@ TSharedRef<UE::Landscape::Nanite::FAsyncBuildData> ALandscapeProxy::MakeAsyncNan
 		// Create the UStaticMesh in advance, from the game thread.
 		UPackage* Package = GetPackage();
 		AsyncBuildData->NaniteStaticMesh.Reset(NewObject<UStaticMesh>(/*Outer = */Package, MakeUniqueObjectName(/*Parent = */Package, UStaticMesh::StaticClass(), TEXT("LandscapeNaniteMesh"))));
+
+		// Set up the body setup synchronously at creation time rather than in the async build's completion
+		// callback: this state is serialized (DefaultInstance and, via UBodySetup::Serialize's cooked-collision
+		// block, bNeverNeedsCookedCollisionData), so deferring it to an async callback made the saved bytes of
+		// cook-generated packages containing this mesh depend on whether the save ran before or after the
+		// callback.
+		AsyncBuildData->NaniteStaticMesh->CreateBodySetup();
+		if (UBodySetup* NaniteBodySetup = AsyncBuildData->NaniteStaticMesh->GetBodySetup())
+		{
+			NaniteBodySetup->DefaultInstance.SetCollisionProfileName(UCollisionProfile::NoCollision_ProfileName);
+			NaniteBodySetup->CollisionTraceFlag = CTF_UseSimpleAsComplex;
+			// We won't ever enable collisions (since collisions are handled by ULandscapeHeightfieldCollisionComponent), ensure we don't even cook or load any collision data on this mesh:
+			NaniteBodySetup->bNeverNeedsCookedCollisionData = true;
+		}
 	}
 
 	return AsyncBuildData;
@@ -4721,51 +4745,62 @@ bool ULandscapeInfo::GetLandscapeExtent(int32& MinX, int32& MinY, int32& MaxX, i
 // Extent is measured in quads, matching GetLandscapeExtent.
 FIntRect ULandscapeInfo::GetCompleteLandscapeExtent() const
 {
-	FIntRect Extent(MAX_int32, MAX_int32, MIN_int32, MIN_int32);
-	ALandscape* Landscape = LandscapeActor.Get();
+	FIntRect Extent;
 
-	// In WP mode, examine each proxy
-	if (Landscape && Landscape->GetWorld() && Landscape->GetWorld()->GetWorldPartition())
+	// Get extent of all loaded components
+	GetLandscapeExtent(Extent);
+
+	// In WP mode, add the grid cell of each unloaded proxy
+	ForEachUnloadedProxyDesc([&Extent](const FLandscapeActorDesc& LandscapeActorDesc)
 	{
-		FWorldPartitionHelpers::ForEachActorDescInstance<ALandscapeProxy>(Landscape->GetWorld()->GetWorldPartition(), [this, &Extent, Landscape](const FWorldPartitionActorDescInstance* ActorDescInstance)
-		{
-			FLandscapeActorDesc* LandscapeActorDesc = (FLandscapeActorDesc*)ActorDescInstance->GetActorDesc();
-			ALandscapeProxy* LandscapeProxy = Cast<ALandscapeProxy>(ActorDescInstance->GetActor());
+		const int32 GridSize = IntCastChecked<int32>(LandscapeActorDesc.GridSize);
+		const int32 X = IntCastChecked<int32>(LandscapeActorDesc.GridIndexX);
+		const int32 Y = IntCastChecked<int32>(LandscapeActorDesc.GridIndexY);
+		const FIntRect DescExtent(X * GridSize, Y * GridSize, (X + 1) * GridSize, (Y + 1) * GridSize);
 
-			if (LandscapeProxy && (LandscapeProxy->GetGridGuid() == LandscapeGuid))
-			{
-				// Prioritize extent of loaded proxies, as the ActorDesc is not updated after edits until the level is saved.
-				// Note that the parent ALandscape actor will have an extent in the ActorDesc (which does not match the true extent) but usually
-				// no components.  That will hit this case and return false from GetLandscapeExtent.  Ignore this phantom extent.
-				FIntRect ProxyExtent;
-				bool bRet = GetLandscapeExtent(LandscapeProxy, ProxyExtent);
-				if (bRet)
-				{
-					Extent.Union(ProxyExtent);
-				}
-			}
-			else if(LandscapeActorDesc->GridGuid == LandscapeGuid)
-			{
-				// If not loaded, use the values from the FLandscapeActorDesc
-				int32 GridSize = IntCastChecked<int32>(LandscapeActorDesc->GridSize);
-				int32 X = IntCastChecked<int32>(LandscapeActorDesc->GridIndexX);
-				int32 Y = IntCastChecked<int32>(LandscapeActorDesc->GridIndexY);
-				FIntRect DescExtent(X * GridSize, Y * GridSize,
-					(X + 1) * GridSize, (Y + 1) * GridSize);
-
-				Extent.Union(DescExtent);
-			}
-
-			return true;
-		});
-	}
-	else
-	{
-		// Otherwise use the extent straight from the components.
-		GetLandscapeExtent(Extent);
-	}
+		Extent.Union(DescExtent);
+		return true;
+	});
 
 	return Extent;
+}
+
+void ULandscapeInfo::ForEachUnloadedProxyDesc(TFunctionRef<bool(const FLandscapeActorDesc&)> Fn) const
+{
+	const ALandscape* Landscape = LandscapeActor.Get();
+	const UWorld* World = Landscape ? Landscape->GetWorld() : nullptr;
+	UWorldPartition* WorldPartition = World ? World->GetWorldPartition() : nullptr;
+	if (!WorldPartition)
+	{
+		return;
+	}
+
+	FWorldPartitionHelpers::ForEachActorDescInstance<ALandscapeProxy>(WorldPartition, [this, &Fn](const FWorldPartitionActorDescInstance* ActorDescInstance)
+	{
+		const FLandscapeActorDesc* LandscapeActorDesc = static_cast<const FLandscapeActorDesc*>(ActorDescInstance->GetActorDesc());
+		if (LandscapeActorDesc->GridGuid != LandscapeGuid)
+		{
+			return true;
+		}
+
+		if (const ALandscapeProxy* LandscapeProxy = Cast<ALandscapeProxy>(ActorDescInstance->GetActor()))
+		{
+			// A destroyed proxy is still returned by the actor desc until deletion is saved.
+			// Check whether proxy object is flagged as garbage to determine if it's deleted.
+			const bool bIsDeleted = !IsValidChecked(LandscapeProxy);
+
+			// Unloading does not destroy the proxy, it only drops it from the level. The proxy object stays until it's GCd, so a valid
+			// pointer does not mean it is loaded. Check registration state to determine if it's loaded.
+			const bool bIsLoaded = LandscapeProxy->bIsRegisteredWithLandscapeInfo;
+
+			if (bIsDeleted || bIsLoaded)
+			{
+				return true;
+			}
+		}
+
+		return Fn(*LandscapeActorDesc);
+	});
 }
 
 bool ULandscapeInfo::GetLandscapeXYComponentBounds(FIntRect& OutXYComponentBounds) const

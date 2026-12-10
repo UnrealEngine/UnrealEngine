@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "MirroringTask.h"
 
@@ -19,12 +20,6 @@
 void FAnimNextEvaluationMirroringTask::Execute(UE::UAF::FEvaluationVM& VM) const
 {
 	QUICK_SCOPE_CYCLE_COUNTER(FAnimNextEvaluationMirroringTask_Execute);
-
-	if (VM.GetActiveNamedSet())
-	{
-		// TODO: Implement with new attribute runtime
-		return;
-	}
 
 	if (!Setup.MirrorDataTable)
 	{
@@ -96,30 +91,41 @@ void FAnimNextEvaluationMirroringTask::EnsureCache(const UE::UAF::FEvaluationVM&
 		const bool bShouldMirrorBones = ApplyTo.bShouldMirrorBones && EnumHasAnyFlags(VM.GetFlags(), UE::UAF::EEvaluationFlags::Bones);
 		const bool bShouldMirrorAttributes = ApplyTo.bShouldMirrorAttributes && EnumHasAnyFlags(VM.GetFlags(), UE::UAF::EEvaluationFlags::Attributes);
 		const bool bAreMirrorMapsValid = Cache.AreMirrorMapsValid(InReferencePose, Setup.MirrorDataTable, bShouldMirrorBones, bShouldMirrorAttributes);
-		const bool bIsReferencePoseDataValid = Cache.IsReferencePoseDataValid(InReferencePose, bShouldMirrorBones);
-	
-		if (bShouldMirrorBones)
+
+		if (!bAreMirrorMapsValid)
 		{
-			if (!bAreMirrorMapsValid)
+			// The cache stores the new serial number below, so the old data of a channel that is off would pass the check later.
+			// Empty that data, so its size check fails and it rebuilds when the channel turns on.
+			if (!bShouldMirrorBones)
 			{
-				Cache.MeshBoneIndexToMirroredMeshBoneIndexMap.SetNumUninitialized(NumBonesForLOD0);
-			
-				UE::UAF::BuildMeshBoneIndexMirrorMap(InReferencePose, *Setup.MirrorDataTable, Cache.MeshBoneIndexToMirroredMeshBoneIndexMap);
+				Cache.MeshBoneIndexToMirroredMeshBoneIndexMap.Reset();
+				Cache.MeshSpaceReferencePoseRotations.Reset();
+				Cache.MeshSpaceReferenceRotationCorrections.Reset();
 			}
-		
-			if (!bIsReferencePoseDataValid)
+
+			if (!bShouldMirrorAttributes)
 			{
-				Cache.MeshSpaceReferencePoseRotations.SetNumUninitialized(NumBonesForLOD0);
-				Cache.MeshSpaceReferenceRotationCorrections.SetNumUninitialized(NumBonesForLOD0);
-			
-				UE::UAF::BuildReferencePoseMirrorData(
-					InReferencePose,
-					Setup.MirrorDataTable->MirrorAxis,
-					Cache.MeshBoneIndexToMirroredMeshBoneIndexMap,
-					Cache.MeshSpaceReferencePoseRotations,
-					Cache.MeshSpaceReferenceRotationCorrections
-				);
+				Cache.CompactPoseBoneIndexToMirroredCompactPoseBoneIndexMap.Reset();
 			}
+		}
+
+		if (bShouldMirrorBones && !bAreMirrorMapsValid)
+		{
+			Cache.MeshBoneIndexToMirroredMeshBoneIndexMap.SetNumUninitialized(NumBonesForLOD0);
+
+			UE::UAF::BuildMeshBoneIndexMirrorMap(InReferencePose, *Setup.MirrorDataTable, Cache.MeshBoneIndexToMirroredMeshBoneIndexMap);
+
+			// The rotation corrections depend on the mirror map, so rebuild them with the map.
+			Cache.MeshSpaceReferencePoseRotations.SetNumUninitialized(NumBonesForLOD0);
+			Cache.MeshSpaceReferenceRotationCorrections.SetNumUninitialized(NumBonesForLOD0);
+
+			UE::UAF::BuildReferencePoseMirrorData(
+				InReferencePose,
+				Setup.MirrorDataTable->MirrorAxis,
+				Cache.MeshBoneIndexToMirroredMeshBoneIndexMap,
+				Cache.MeshSpaceReferencePoseRotations,
+				Cache.MeshSpaceReferenceRotationCorrections
+			);
 		}
 	
 		if (bShouldMirrorAttributes)
@@ -127,23 +133,49 @@ void FAnimNextEvaluationMirroringTask::EnsureCache(const UE::UAF::FEvaluationVM&
 			if (!bAreMirrorMapsValid)
 			{
 				// We only care about the mesh bones (LOD0).
+				// The bone container only accepts skeleton bones, so leave out the LOD bones that the skeleton does not have.
+				const USkeleton* Skeleton = InReferencePose.SkeletalMesh->GetSkeleton();
+				const int32 NumSkeletonBones = Skeleton->GetReferenceSkeleton().GetNum();
+
 				TArray<FBoneIndexType> RequiredBoneIndexArray;
-				RequiredBoneIndexArray.AddUninitialized(NumBonesForLOD0);
-			
-				for (int32 BoneIndex = 0; BoneIndex < RequiredBoneIndexArray.Num(); ++BoneIndex)
+				TArray<FBoneIndexType> RequiredBoneIndexToLODBoneIndexMap;
+				RequiredBoneIndexArray.Reserve(NumBonesForLOD0);
+				RequiredBoneIndexToLODBoneIndexMap.Reserve(NumBonesForLOD0);
+
+				for (int32 LODBoneIndex = 0; LODBoneIndex < NumBonesForLOD0; ++LODBoneIndex)
 				{
-					RequiredBoneIndexArray[BoneIndex] = InReferencePose.GetSkeletonBoneIndexFromLODBoneIndex(BoneIndex);
+					const FBoneIndexType SkeletonBoneIndex = InReferencePose.GetSkeletonBoneIndexFromLODBoneIndex(static_cast<FBoneIndexType>(LODBoneIndex));
+					if (SkeletonBoneIndex < NumSkeletonBones)
+					{
+						RequiredBoneIndexArray.Add(SkeletonBoneIndex);
+						RequiredBoneIndexToLODBoneIndexMap.Add(static_cast<FBoneIndexType>(LODBoneIndex));
+					}
 				}
 
 				// Compute mirror map for compact pose.
-			
+
 				FBoneContainer BoneContainer;
-				const USkeleton* Skeleton = InReferencePose.SkeletalMesh->GetSkeleton();
 				BoneContainer.InitializeTo(RequiredBoneIndexArray, UE::Anim::FCurveFilterSettings(UE::Anim::ECurveFilterMode::DisallowAll), *Skeleton);
-			
+
 				TCustomBoneIndexArray<FSkeletonPoseBoneIndex, FSkeletonPoseBoneIndex> MirrorBoneIndexes;
 				Setup.MirrorDataTable->FillMirrorBoneIndexes(BoneContainer.GetSkeletonAsset(), MirrorBoneIndexes);
-				Setup.MirrorDataTable->FillCompactPoseMirrorBones(BoneContainer, MirrorBoneIndexes, Cache.CompactPoseBoneIndexToMirroredCompactPoseBoneIndexMap);
+
+				TCustomBoneIndexArray<FCompactPoseBoneIndex, FCompactPoseBoneIndex> RequiredBoneMirrorMap;
+				Setup.MirrorDataTable->FillCompactPoseMirrorBones(BoneContainer, MirrorBoneIndexes, RequiredBoneMirrorMap);
+
+				// The compact pose of the bone container only holds the required bones.
+				// Convert the mirror map back to all the LOD bones.
+				Cache.CompactPoseBoneIndexToMirroredCompactPoseBoneIndexMap.Init(FCompactPoseBoneIndex(INDEX_NONE), NumBonesForLOD0);
+
+				for (int32 RequiredBoneIndex = 0; RequiredBoneIndex < RequiredBoneMirrorMap.Num(); ++RequiredBoneIndex)
+				{
+					const FCompactPoseBoneIndex MirroredRequiredBoneIndex = RequiredBoneMirrorMap[FCompactPoseBoneIndex(RequiredBoneIndex)];
+					if (MirroredRequiredBoneIndex.IsValid())
+					{
+						const FCompactPoseBoneIndex LODBoneIndex(RequiredBoneIndexToLODBoneIndexMap[RequiredBoneIndex]);
+						Cache.CompactPoseBoneIndexToMirroredCompactPoseBoneIndexMap[LODBoneIndex] = FCompactPoseBoneIndex(RequiredBoneIndexToLODBoneIndexMap[MirroredRequiredBoneIndex.GetInt()]);
+					}
+				}
 			}
 		}
 	}
@@ -158,4 +190,5 @@ void FAnimNextEvaluationMirroringTask::EnsureCache(const UE::UAF::FEvaluationVM&
 	// Keep track of latest assets used to build the cache
 	Cache.SkeletalMesh = InReferencePose.SkeletalMesh;
 	Cache.MirrorTable = Setup.MirrorDataTable;
+	Cache.ReferencePoseSerialNumber = InReferencePose.GetSerialNumber();
 }

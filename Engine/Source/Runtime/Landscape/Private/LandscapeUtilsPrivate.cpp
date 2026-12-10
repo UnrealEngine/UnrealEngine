@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "LandscapeUtilsPrivate.h"
 
@@ -11,10 +12,14 @@
 #include "RenderingThread.h"
 
 #if WITH_EDITOR
-#include "EditorDirectories.h"
-#include "ObjectTools.h"
 #include "AssetRegistry/AssetRegistryModule.h"
-#endif
+#include "EditorDirectories.h"
+#include "Engine/Engine.h"
+#include "Materials/MaterialExpressionsToMIRCommon.h"
+#include "Materials/MIR/MIREmitter.h"
+#include "Materials/MIR/MIRTypes.h"
+#include "ObjectTools.h"
+#endif // WITH_EDITOR
 
 // Channel remapping
 extern const size_t ChannelOffsets[4];
@@ -219,6 +224,86 @@ void SubmitGPUCommands(bool bBlockUntilRTComplete, bool bBlockRTUntilGPUComplete
 	return;
 }
 
+
+#if WITH_EDITOR
+
+MIR::FValueRef BuildStaticTerrainLayerWeight(MIR::FEmitter& Em, FName LayerName, MIR::FValueRef PreviewValueRef, bool bTextureArray)
+{
+	// Look up the weight-map index for this static parameter.
+	MIR::FValueRef WeightRef;
+	int32 NumWeightmapParameters = 0;
+	for (int32 ParameterIndex = 0; ParameterIndex < Em.GetStaticParameterSet()->EditorOnly.TerrainLayerWeightParameters.Num(); ++ParameterIndex)
+	{
+		const FStaticTerrainLayerWeightParameter& Parameter = Em.GetStaticParameterSet()->EditorOnly.TerrainLayerWeightParameters[ParameterIndex];
+
+		if (Parameter.LayerName != LayerName)
+		{
+			continue;
+		}
+
+		const int32 WeightmapIndex = Parameter.WeightmapIndex;
+		if (WeightmapIndex == INDEX_NONE)
+		{
+			continue;
+		}
+
+		const MIR::FTextureSampleAttributes TextureSampleAttributes =
+		{
+			.SamplerSourceMode = SSM_TerrainWeightmapGroupSettings,
+			.SamplerType = SAMPLERTYPE_Masks,
+		};
+		constexpr bool bAutomaticViewMipBias = true;
+
+		const MIR::FValueRef TexCoordsRef = MaterialToMIR::EmitTexCoord(Em, 3);
+		MIR::FValueRef SampleRef;
+
+		if (bTextureArray)
+		{
+			const MIR::FValueRef TextureRef = Em.TextureUniform(TEXT("WeightmapArray"), GEngine->WeightMapArrayPlaceholderTexture, TextureSampleAttributes.SamplerType);
+			const MIR::FValueRef TextureArraySampleTexCoordsRef = Em.Vector3(TexCoordsRef, Em.ConstantScalar(MIR::EScalarKind::Float, WeightmapIndex));
+			SampleRef = Em.TextureSample(TextureRef, TextureArraySampleTexCoordsRef, bAutomaticViewMipBias, TextureSampleAttributes);
+		}
+		else
+		{
+			const FString WeightmapName = FString::Printf(TEXT("Weightmap%d"), WeightmapIndex);
+			const MIR::FValueRef TextureRef = Em.TextureUniform(FName(*WeightmapName), GEngine->WeightMapPlaceholderTexture, TextureSampleAttributes.SamplerType);
+			SampleRef = Em.TextureSample(TextureRef, TexCoordsRef, bAutomaticViewMipBias, TextureSampleAttributes);
+		}
+
+		const FString LayerMaskName = FString::Printf(TEXT("LayerMask_%s"), *Parameter.LayerName.ToString());
+		const MIR::FValueRef LayerMaskRef = Em.NamedPrimitiveUniform(FName(*LayerMaskName), Em.ConstantFloat4(UE::Math::TVector4<float>{1.f, 0.f, 0.f, 0.f}));
+
+		const MIR::FValueRef CurrentWeightRef = Em.Dot(SampleRef, LayerMaskRef);
+
+		if (!WeightRef.IsValid())
+		{
+			WeightRef = CurrentWeightRef;
+		}
+		else
+		{
+			WeightRef = Em.Add(WeightRef, CurrentWeightRef);
+		}
+
+		++NumWeightmapParameters;
+	}
+
+	if ((NumWeightmapParameters == 0) && Em.IsPreviewMaterial())
+	{
+		WeightRef = PreviewValueRef;
+	}
+	else
+	{
+		if (NumWeightmapParameters > 1)
+		{
+			WeightRef = Em.Saturate(WeightRef);
+		}
+	}
+
+	return WeightRef;
+}
+
+#endif // WITH_EDITOR
+
 } // end namespace UE::Landscape::Private
 
 
@@ -234,7 +319,7 @@ uint32 ComputeNamedGrassTypesHash(const TMap<FName, TObjectPtr<ULandscapeGrassTy
 	// Only keep the valid entries
 	TMap<FName, TObjectPtr<ULandscapeGrassType>> ValidNamedGrassTypes = FilterValidNamedGrassTypes(InNamedGrassTypes);
 	// Turn into an array  
-	const TArray<TPair<FName, TObjectPtr<ULandscapeGrassType>>> SortedNamedGrassTypes = ConvertToNamedGrassTypesList(ValidNamedGrassTypes);
+	TArray<TPair<FName, TObjectPtr<ULandscapeGrassType>>> SortedNamedGrassTypes = ConvertToNamedGrassTypesList(ValidNamedGrassTypes);
 	// Then sort by grass name for hash stability
 	Algo::SortBy(SortedNamedGrassTypes, &TPair<FName, TObjectPtr<ULandscapeGrassType>>::Key, FNameLexicalLess());
 

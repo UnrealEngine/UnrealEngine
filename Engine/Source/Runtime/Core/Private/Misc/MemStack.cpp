@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Misc/MemStack.h"
 #include "Misc/Parse.h"
@@ -15,32 +16,10 @@ DECLARE_MEMORY_STAT(TEXT("MemStack Large Block"), STAT_MemStackLargeBLock,STATGR
 DECLARE_MEMORY_STAT(TEXT("PageAllocator Free"), STAT_PageAllocatorFree, STATGROUP_Memory);
 DECLARE_MEMORY_STAT(TEXT("PageAllocator Used"), STAT_PageAllocatorUsed, STATGROUP_Memory);
 
-FPageAllocator* FPageAllocator::Instance = nullptr;
-
-FPageAllocator::FPageAllocator()
-{
-	Instance = this;
-}
-
-FPageAllocator::~FPageAllocator()
-{
-	Instance = nullptr;
-}
-
 FPageAllocator& FPageAllocator::Get()
 {
-	if (LIKELY(Instance != nullptr))
-	{
-		return *Instance;
-	}
-
-	return Construct();
-}
-
-FORCENOINLINE FPageAllocator& FPageAllocator::Construct()
-{
-	static FPageAllocator PageAllocator;
-	return *Instance;
+	static FPageAllocator Allocator;
+	return Allocator;
 }
 
 #define USE_MEMSTACK_PURGATORY (0)
@@ -310,6 +289,7 @@ void FPageAllocator::UpdateStats()
 -----------------------------------------------------------------------------*/
  
 FMemStackBase::FMemStackBase(EPageSize InPageSize)
+	: PageSize(InPageSize)
 {
 	// By fetching the FPageAllocator singleton's address here we can guarantee
 	// that its lifetime spans that of all FMemStackBase objects.

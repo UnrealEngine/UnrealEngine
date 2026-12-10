@@ -1,9 +1,12 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Misc/AutomationTest.h"
 
 #include "TerminalBuffer.h"
 #include "VTParser.h"
+
+#include "Internationalization/TextChar.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 
@@ -26,7 +29,7 @@ static void ParseString(FVTParser& Parser, const FString& Text)
 static TCHAR GetCharAt(FTerminalBuffer& Buffer, int32 ViewportRow, int32 Column)
 {
 	const int32 AbsoluteRow = Buffer.GetAbsoluteRow(ViewportRow, 0);
-	return Buffer.GetCell(AbsoluteRow, Column).Character;
+	return static_cast<TCHAR>(Buffer.GetCell(AbsoluteRow, Column).Character);
 }
 
 /** Get the cell at a viewport-relative position. */
@@ -659,6 +662,72 @@ void FVTParserSpec::Define()
 			TestFalse(TEXT("synchronized output off"), Parser->bSynchronizedOutput);
 		});
 
+		It("DECSET ?9001 / DECRST ?9001: Win32 input mode", [this]()
+		{
+			ParseString(*Parser, TEXT("\x1B[?9001h"));
+			TestTrue(TEXT("Win32 input mode on"), Parser->bWin32InputMode);
+			ParseString(*Parser, TEXT("\x1B[?9001l"));
+			TestFalse(TEXT("Win32 input mode off"), Parser->bWin32InputMode);
+		});
+
+		It("should negotiate supported Kitty keyboard protocol flags", [this]()
+		{
+			ParseString(*Parser, TEXT("\x1B[?u"));
+			const TArray<uint8> InitialResponse = { 0x1B, '[', '?', '0', 'u' };
+			TestEqual(TEXT("initial query response"), Parser->ResponseBuffer, InitialResponse);
+
+			Parser->ResponseBuffer.Reset();
+			ParseString(*Parser, TEXT("\x1B[>9u"));
+			TestEqual(TEXT("pushed flags"), Parser->KittyKeyboardFlags, static_cast<uint8>(1));
+			ParseString(*Parser, TEXT("\x1B[?u"));
+			const TArray<uint8> EnabledResponse = { 0x1B, '[', '?', '1', 'u' };
+			TestEqual(TEXT("enabled query response"), Parser->ResponseBuffer, EnabledResponse);
+
+			ParseString(*Parser, TEXT("\x1B[<u"));
+			TestEqual(TEXT("popped flags"), Parser->KittyKeyboardFlags, static_cast<uint8>(0));
+		});
+
+		It("should set and reset Kitty keyboard protocol flags", [this]()
+		{
+			ParseString(*Parser, TEXT("\x1B[=9;1u"));
+			TestEqual(TEXT("replaced flags"), Parser->KittyKeyboardFlags, static_cast<uint8>(1));
+			ParseString(*Parser, TEXT("\x1B[=2;2u"));
+			TestEqual(TEXT("ignored unsupported flag"), Parser->KittyKeyboardFlags, static_cast<uint8>(1));
+			ParseString(*Parser, TEXT("\x1B[=1;3u"));
+			TestEqual(TEXT("removed flags"), Parser->KittyKeyboardFlags, static_cast<uint8>(0));
+
+			Parser->Reset();
+			TestEqual(TEXT("reset flags"), Parser->KittyKeyboardFlags, static_cast<uint8>(0));
+		});
+
+		It("should keep independent Kitty keyboard modes for the main and alternate screens", [this]()
+		{
+			ParseString(*Parser, TEXT("\x1B[=1;1u"));
+			ParseString(*Parser, TEXT("\x1B[>0u"));
+			TestEqual(TEXT("pushed main flags"), Parser->KittyKeyboardFlags, static_cast<uint8>(0));
+			ParseString(*Parser, TEXT("\x1B[?1049h"));
+			ParseString(*Parser, TEXT("\x1B[?1049l"));
+			TestEqual(TEXT("active main flags after alternate screen"), Parser->KittyKeyboardFlags, static_cast<uint8>(0));
+			ParseString(*Parser, TEXT("\x1B[<u"));
+			TestEqual(TEXT("restored main flags"), Parser->KittyKeyboardFlags, static_cast<uint8>(1));
+
+			ParseString(*Parser, TEXT("\x1B[?1049h"));
+			TestEqual(TEXT("initial alternate flags"), Parser->KittyKeyboardFlags, static_cast<uint8>(0));
+			ParseString(*Parser, TEXT("\x1B[=1;1u"));
+			ParseString(*Parser, TEXT("\x1B[?1049l"));
+			TestEqual(TEXT("main flags after alternate screen"), Parser->KittyKeyboardFlags, static_cast<uint8>(1));
+			ParseString(*Parser, TEXT("\x1B[?1049h"));
+			TestEqual(TEXT("alternate flags after main screen"), Parser->KittyKeyboardFlags, static_cast<uint8>(1));
+		});
+
+		It("should evict the oldest Kitty keyboard mode when the stack is full", [this]()
+		{
+			ParseString(*Parser, TEXT("\x1B[=1;1u"));
+			ParseString(*Parser, TEXT("\x1B[>0u\x1B[>1u\x1B[>0u\x1B[>1u\x1B[>0u\x1B[>1u\x1B[>0u\x1B[>1u"));
+			ParseString(*Parser, TEXT("\x1B[<7u"));
+			TestEqual(TEXT("oldest flags evicted"), Parser->KittyKeyboardFlags, static_cast<uint8>(0));
+		});
+
 		It("DECSET ?1000 / DECRST ?1000: normal mouse tracking", [this]()
 		{
 			ParseString(*Parser, TEXT("\x1B[?1000h"));
@@ -732,7 +801,7 @@ void FVTParserSpec::Define()
 		It("DSR 5n: should report status OK", [this]()
 		{
 			ParseString(*Parser, TEXT("\x1B[5n"));
-			FString Response(reinterpret_cast<const char*>(Parser->ResponseBuffer.GetData()), Parser->ResponseBuffer.Num());
+			FString Response = FString::ConstructFromPtrSize(reinterpret_cast<const char*>(Parser->ResponseBuffer.GetData()), Parser->ResponseBuffer.Num());
 			TestTrue(TEXT("response contains 0n"), Response.Contains(TEXT("0n")));
 		});
 
@@ -741,7 +810,7 @@ void FVTParserSpec::Define()
 			Buffer->Cursor.Row = 4;
 			Buffer->Cursor.Column = 9;
 			ParseString(*Parser, TEXT("\x1B[6n"));
-			FString Response(reinterpret_cast<const char*>(Parser->ResponseBuffer.GetData()), Parser->ResponseBuffer.Num());
+			FString Response = FString::ConstructFromPtrSize(reinterpret_cast<const char*>(Parser->ResponseBuffer.GetData()), Parser->ResponseBuffer.Num());
 			// Should report row 5, column 10 (1-based).
 			TestTrue(TEXT("response contains 5;10R"), Response.Contains(TEXT("5;10R")));
 		});
@@ -769,6 +838,15 @@ void FVTParserSpec::Define()
 
 			TestEqual(TEXT("restored row"), Buffer->Cursor.Row, 5);
 			TestEqual(TEXT("restored column"), Buffer->Cursor.Column, 10);
+		});
+
+		It("Reset: should restore the primary screen buffer", [this]()
+		{
+			ParseString(*Parser, TEXT("\x1B[?1049h"));
+			TestTrue(TEXT("alternate buffer active"), Buffer->IsAlternateBufferActive());
+
+			Parser->Reset();
+			TestFalse(TEXT("primary buffer active"), Buffer->IsAlternateBufferActive());
 		});
 
 		It("ESC H: should set tab stop at current column", [this]()
@@ -892,6 +970,357 @@ void FVTParserSpec::Define()
 			ParseString(*Parser, TEXT("X"));
 			// After the ignored sequence, 'X' should print normally.
 			TestEqual(TEXT("X printed after ignored CSI"), GetCharAt(*Buffer, 0, 0), TEXT('X'));
+		});
+	});
+
+	// -- N. Wide-character pairing invariant --
+
+	Describe("Wide-character pairing", [this]()
+	{
+		It("overwriting a wide lead clears the orphaned trailing half", [this]()
+		{
+			// U+4F60 is East Asian Wide: it occupies a lead cell + a WideTrailing placeholder.
+			const uint8 Ni[] = { 0xE4, 0xBD, 0xA0 };
+			ParseBytes(*Parser, Ni);
+			TestTrue(TEXT("col1 is WideTrailing before overwrite"),
+				(GetCellAt(*Buffer, 0, 1).Attributes & ETerminalAttribute::WideTrailing) != 0);
+
+			// Carriage return back to column 0, then overwrite the lead with a narrow char.
+			ParseString(*Parser, TEXT("\r"));
+			ParseString(*Parser, TEXT("x"));
+
+			TestEqual(TEXT("lead replaced by x"), GetCharAt(*Buffer, 0, 0), TEXT('x'));
+			TestEqual(TEXT("orphaned trailing blanked to space"), GetCharAt(*Buffer, 0, 1), TEXT(' '));
+			TestFalse(TEXT("orphaned trailing no longer marked WideTrailing"),
+				(GetCellAt(*Buffer, 0, 1).Attributes & ETerminalAttribute::WideTrailing) != 0);
+		});
+
+		It("overwriting a wide trailing clears the orphaned lead", [this]()
+		{
+			const uint8 Ni[] = { 0xE4, 0xBD, 0xA0 };
+			ParseBytes(*Parser, Ni);
+
+			// CHA to column 2 (1-based) == column 1 (0-based, the trailing half), then overwrite it.
+			ParseString(*Parser, TEXT("\x1B[2G"));
+			ParseString(*Parser, TEXT("y"));
+
+			TestEqual(TEXT("trailing replaced by y"), GetCharAt(*Buffer, 0, 1), TEXT('y'));
+			TestEqual(TEXT("orphaned lead blanked to space"), GetCharAt(*Buffer, 0, 0), TEXT(' '));
+		});
+
+		It("keeps a neighbouring wide pair intact when overwriting an adjacent wide lead", [this]()
+		{
+			// Two adjacent wide chars: U+4F60 at cols 0-1, U+597D at cols 2-3.
+			const uint8 NiHao[] = { 0xE4, 0xBD, 0xA0, 0xE5, 0xA5, 0xBD }; // U+4F60 U+597D
+			ParseBytes(*Parser, NiHao);
+			TestEqual(TEXT("second lead at col 2"), static_cast<int32>(GetCellAt(*Buffer, 0, 2).Character), 0x597D);
+
+			// Overwrite the first char's lead (col 0) with a narrow char.
+			ParseString(*Parser, TEXT("\r"));
+			ParseString(*Parser, TEXT("x"));
+
+			TestEqual(TEXT("first lead replaced by x"), GetCharAt(*Buffer, 0, 0), TEXT('x'));
+			TestEqual(TEXT("first trailing blanked"), GetCharAt(*Buffer, 0, 1), TEXT(' '));
+			// The second wide char must be untouched.
+			TestEqual(TEXT("second lead preserved"), static_cast<int32>(GetCellAt(*Buffer, 0, 2).Character), 0x597D);
+			TestTrue(TEXT("second trailing preserved"),
+				(GetCellAt(*Buffer, 0, 3).Attributes & ETerminalAttribute::WideTrailing) != 0);
+		});
+
+		It("writing a wide char mid-pair blanks both clobbered neighbours cleanly", [this]()
+		{
+			// Two adjacent wide chars: U+4F60 at 0-1, U+597D at 2-3. Write U+4E16 (wide) starting at
+			// col 1 - its lead lands on U+4F60's trailing and its own trailing lands on U+597D's lead.
+			const uint8 NiHao[] = { 0xE4, 0xBD, 0xA0, 0xE5, 0xA5, 0xBD };
+			ParseBytes(*Parser, NiHao);
+			ParseString(*Parser, TEXT("\x1B[2G")); // CHA col 2 (1-based) == col 1 (0-based)
+			const uint8 Shi[] = { 0xE4, 0xB8, 0x96 }; // U+4E16
+			ParseBytes(*Parser, Shi);
+
+			TestEqual(TEXT("clobbered first lead blanked"), GetCharAt(*Buffer, 0, 0), TEXT(' '));
+			TestEqual(TEXT("new lead at col 1"), static_cast<int32>(GetCellAt(*Buffer, 0, 1).Character), 0x4E16);
+			TestTrue(TEXT("new trailing at col 2"),
+				(GetCellAt(*Buffer, 0, 2).Attributes & ETerminalAttribute::WideTrailing) != 0);
+			TestEqual(TEXT("clobbered second lead blanked"), GetCharAt(*Buffer, 0, 3), TEXT(' '));
+			TestFalse(TEXT("no stray trailing at col 3"),
+				(GetCellAt(*Buffer, 0, 3).Attributes & ETerminalAttribute::WideTrailing) != 0);
+		});
+
+		It("SetCell enforces the pairing invariant at the buffer level", [this]()
+		{
+			// Direct buffer-level check, independent of the parser.
+			const int32 Row = Buffer->GetAbsoluteRow(0, 0);
+
+			FTerminalCell Lead;
+			Lead.Character = 0x4F60; // a wide codepoint
+			FTerminalCell Trailing;
+			Trailing.Character = TEXT(' ');
+			Trailing.Attributes = ETerminalAttribute::WideTrailing;
+			Buffer->SetCell(Row, 0, Lead);
+			Buffer->SetCell(Row, 1, Trailing);
+
+			// Overwrite the trailing half (col 1); the lead (col 0) must be reset to a narrow blank.
+			FTerminalCell Narrow;
+			Narrow.Character = TEXT('z');
+			Buffer->SetCell(Row, 1, Narrow);
+
+			TestEqual(TEXT("lead blanked"), GetCharAt(*Buffer, 0, 0), TEXT(' '));
+			TestEqual(TEXT("trailing overwritten with z"), GetCharAt(*Buffer, 0, 1), TEXT('z'));
+		});
+	});
+
+	// -- O. Wide-character layout, astral storage, and auto-wrap --
+
+	Describe("Wide-character layout", [this]()
+	{
+		It("stores an astral emoji as its full codepoint and lays it out across two cells", [this]()
+		{
+			const uint8 Grin[] = { 0xF0, 0x9F, 0x98, 0x80 }; // U+1F600
+			ParseBytes(*Parser, Grin);
+
+			// Full codepoint preserved - not truncated to 16 bits or replaced with U+FFFD.
+			TestEqual(TEXT("lead holds the full codepoint"), static_cast<int32>(GetCellAt(*Buffer, 0, 0).Character), 0x1F600);
+			TestFalse(TEXT("lead is not itself a trailing half"),
+				(GetCellAt(*Buffer, 0, 0).Attributes & ETerminalAttribute::WideTrailing) != 0);
+			TestTrue(TEXT("next cell is the wide trailing placeholder"),
+				(GetCellAt(*Buffer, 0, 1).Attributes & ETerminalAttribute::WideTrailing) != 0);
+			TestEqual(TEXT("cursor advanced by two"), Buffer->Cursor.Column, 2);
+		});
+
+		It("round-trips a wide codepoint through GetTextInRange, skipping the trailing half", [this]()
+		{
+			const uint8 Grin[] = { 0xF0, 0x9F, 0x98, 0x80 }; // U+1F600
+			ParseBytes(*Parser, Grin);
+
+			const int32 AbsRow = Buffer->GetAbsoluteRow(0, 0);
+			const FString Copied = Buffer->GetTextInRange(AbsRow, 0, AbsRow, 1); // lead + trailing
+
+			FString Expected;
+			(void)FTextChar::AppendCodepointToString(static_cast<UTF32CHAR>(0x1F600), Expected);
+			TestEqual(TEXT("copy yields exactly one codepoint (trailing skipped)"), Copied, Expected);
+		});
+
+		It("copies the whole wide char when the range starts on its trailing half", [this]()
+		{
+			const uint8 Grin[] = { 0xF0, 0x9F, 0x98, 0x80 }; // U+1F600 at cols 0-1
+			ParseBytes(*Parser, Grin);
+
+			const int32 AbsRow = Buffer->GetAbsoluteRow(0, 0);
+			// Start the range on col 1 (the trailing half); it must snap back to the lead at col 0
+			// so the wide char is not lost.
+			const FString Copied = Buffer->GetTextInRange(AbsRow, 1, AbsRow, 1);
+
+			FString Expected;
+			(void)FTextChar::AppendCodepointToString(static_cast<UTF32CHAR>(0x1F600), Expected);
+			TestEqual(TEXT("wide char recovered from trailing-half start"), Copied, Expected);
+		});
+
+		It("advances a narrow character by one cell", [this]()
+		{
+			ParseString(*Parser, TEXT("A"));
+			TestFalse(TEXT("narrow cell is not a trailing half"),
+				(GetCellAt(*Buffer, 0, 0).Attributes & ETerminalAttribute::WideTrailing) != 0);
+			TestEqual(TEXT("cursor advanced by one"), Buffer->Cursor.Column, 1);
+		});
+
+		It("wraps a wide character that does not fit in the last column", [this]()
+		{
+			ParseString(*Parser, TEXT("\x1B[80G")); // CHA to column 80 (1-based) == column 79 (0-based)
+			TestEqual(TEXT("cursor at last column"), Buffer->Cursor.Column, 79);
+
+			const uint8 Ni[] = { 0xE4, 0xBD, 0xA0 }; // U+4F60 (wide)
+			ParseBytes(*Parser, Ni);
+
+			TestEqual(TEXT("wrapped to next row"), Buffer->Cursor.Row, 1);
+			TestEqual(TEXT("lead at start of wrapped row"), static_cast<int32>(GetCellAt(*Buffer, 1, 0).Character), 0x4F60);
+			TestTrue(TEXT("trailing follows the wrapped lead"),
+				(GetCellAt(*Buffer, 1, 1).Attributes & ETerminalAttribute::WideTrailing) != 0);
+			TestEqual(TEXT("cursor advanced by two on the new row"), Buffer->Cursor.Column, 2);
+			TestEqual(TEXT("last column of the original row left blank"), GetCharAt(*Buffer, 0, 79), TEXT(' '));
+		});
+
+		It("places a wide character when exactly two columns remain", [this]()
+		{
+			ParseString(*Parser, TEXT("\x1B[79G")); // CHA to column 79 (1-based) == column 78 (0-based)
+			const uint8 Ni[] = { 0xE4, 0xBD, 0xA0 }; // U+4F60 (wide)
+			ParseBytes(*Parser, Ni);
+
+			TestEqual(TEXT("stayed on the same row"), Buffer->Cursor.Row, 0);
+			TestEqual(TEXT("lead at column 78"), static_cast<int32>(GetCellAt(*Buffer, 0, 78).Character), 0x4F60);
+			TestTrue(TEXT("trailing at column 79"),
+				(GetCellAt(*Buffer, 0, 79).Attributes & ETerminalAttribute::WideTrailing) != 0);
+			TestEqual(TEXT("cursor advanced to column 80"), Buffer->Cursor.Column, 80);
+		});
+	});
+
+	// -- P. Wide-character editing operations (erase / delete / insert / backspace) --
+
+	Describe("Wide-character editing", [this]()
+	{
+		It("ECH erasing a wide lead also clears its trailing", [this]()
+		{
+			const uint8 Ni[] = { 0xE4, 0xBD, 0xA0 }; // wide U+4F60 at cols 0-1
+			ParseBytes(*Parser, Ni);
+			ParseString(*Parser, TEXT("\r"));    // cursor -> col 0
+			ParseString(*Parser, TEXT("\x1B[X")); // ECH 1
+
+			TestEqual(TEXT("lead erased"), GetCharAt(*Buffer, 0, 0), TEXT(' '));
+			TestEqual(TEXT("trailing cleared"), GetCharAt(*Buffer, 0, 1), TEXT(' '));
+			TestFalse(TEXT("no trailing attribute remains"),
+				(GetCellAt(*Buffer, 0, 1).Attributes & ETerminalAttribute::WideTrailing) != 0);
+		});
+
+		It("ECH erasing a wide trailing also clears its lead", [this]()
+		{
+			const uint8 Ni[] = { 0xE4, 0xBD, 0xA0 };
+			ParseBytes(*Parser, Ni);
+			ParseString(*Parser, TEXT("\x1B[2G")); // cursor -> col 1 (the trailing half)
+			ParseString(*Parser, TEXT("\x1B[X"));  // ECH 1
+
+			TestEqual(TEXT("lead cleared"), GetCharAt(*Buffer, 0, 0), TEXT(' '));
+			TestEqual(TEXT("trailing erased"), GetCharAt(*Buffer, 0, 1), TEXT(' '));
+		});
+
+		It("ECH whose count reaches a wide lead also clears the trailing past the count", [this]()
+		{
+			// "A" + wide U+4F60: A at col 0, lead at col 1, trailing at col 2.
+			const uint8 ANi[] = { 0x41, 0xE4, 0xBD, 0xA0 };
+			ParseBytes(*Parser, ANi);
+			ParseString(*Parser, TEXT("\r"));     // cursor -> col 0
+			ParseString(*Parser, TEXT("\x1B[2X")); // ECH 2: erases cols 0-1 (A and the wide lead)
+
+			TestEqual(TEXT("A erased"), GetCharAt(*Buffer, 0, 0), TEXT(' '));
+			TestEqual(TEXT("wide lead erased"), GetCharAt(*Buffer, 0, 1), TEXT(' '));
+			// The trailing at col 2 sits beyond the ECH count but must not survive its lead.
+			TestEqual(TEXT("orphaned trailing cleared"), GetCharAt(*Buffer, 0, 2), TEXT(' '));
+			TestFalse(TEXT("no trailing attribute remains at col 2"),
+				(GetCellAt(*Buffer, 0, 2).Attributes & ETerminalAttribute::WideTrailing) != 0);
+		});
+
+		It("DCH deleting a wide lead leaves no orphaned trailing", [this]()
+		{
+			const uint8 Ni[] = { 0xE4, 0xBD, 0xA0 }; // wide U+4F60 at 0-1
+			ParseBytes(*Parser, Ni);
+			ParseString(*Parser, TEXT("X"));     // X at col 2
+			ParseString(*Parser, TEXT("\r"));    // cursor -> col 0
+			ParseString(*Parser, TEXT("\x1B[P")); // DCH 1 (delete the lead, shift left)
+
+			TestFalse(TEXT("column 0 is not an orphaned trailing"),
+				(GetCellAt(*Buffer, 0, 0).Attributes & ETerminalAttribute::WideTrailing) != 0);
+			TestEqual(TEXT("column 0 blanked"), GetCharAt(*Buffer, 0, 0), TEXT(' '));
+			TestEqual(TEXT("following char shifted into column 1"), GetCharAt(*Buffer, 0, 1), TEXT('X'));
+		});
+
+		It("DCH deleting a wide trailing leaves no orphaned lead", [this]()
+		{
+			const uint8 Ni[] = { 0xE4, 0xBD, 0xA0 };
+			ParseBytes(*Parser, Ni);
+			ParseString(*Parser, TEXT("X"));
+			ParseString(*Parser, TEXT("\x1B[2G")); // cursor -> col 1 (trailing)
+			ParseString(*Parser, TEXT("\x1B[P"));  // DCH 1
+
+			TestEqual(TEXT("orphaned lead blanked"), GetCharAt(*Buffer, 0, 0), TEXT(' '));
+			TestEqual(TEXT("following char shifted into column 1"), GetCharAt(*Buffer, 0, 1), TEXT('X'));
+		});
+
+		It("ICH pushing a wide pair off the right edge leaves no orphaned lead", [this]()
+		{
+			ParseString(*Parser, TEXT("\x1B[79G")); // cursor -> col 78
+			const uint8 Ni[] = { 0xE4, 0xBD, 0xA0 };
+			ParseBytes(*Parser, Ni);             // wide U+4F60 at cols 78-79
+			ParseString(*Parser, TEXT("\r"));    // cursor -> col 0
+			ParseString(*Parser, TEXT("\x1B[@")); // ICH 1 (shift right; trailing falls off the edge)
+
+			TestEqual(TEXT("orphaned lead at right edge blanked"), GetCharAt(*Buffer, 0, 79), TEXT(' '));
+		});
+
+		It("backspace onto a wide trailing then overwrite clears the lead", [this]()
+		{
+			const uint8 Ni[] = { 0xE4, 0xBD, 0xA0 }; // wide U+4F60 at 0-1, cursor -> col 2
+			ParseBytes(*Parser, Ni);
+			const uint8 Backspace[] = { 0x08 };
+			ParseBytes(*Parser, Backspace);      // cursor -> col 1 (the trailing half)
+			ParseString(*Parser, TEXT("Z"));     // overwrite the trailing
+
+			TestEqual(TEXT("lead cleared by overwriting its trailing"), GetCharAt(*Buffer, 0, 0), TEXT(' '));
+			TestEqual(TEXT("Z written at column 1"), GetCharAt(*Buffer, 0, 1), TEXT('Z'));
+			TestFalse(TEXT("no trailing attribute remains at column 1"),
+				(GetCellAt(*Buffer, 0, 1).Attributes & ETerminalAttribute::WideTrailing) != 0);
+		});
+	});
+
+	// -- Q. Wide-character pairs survive row-scrolling (IL/DL/SU/SD move whole rows) --
+
+	Describe("Wide-character scrolling", [this]()
+	{
+		It("IL (scroll a row down) keeps a wide pair intact on its new row", [this]()
+		{
+			const uint8 Ni[] = { 0xE4, 0xBD, 0xA0 }; // wide U+4F60 at row 0, cols 0-1; cursor stays on row 0
+			ParseBytes(*Parser, Ni);
+			ParseString(*Parser, TEXT("\x1B[L")); // IL 1: insert a blank line at row 0, pushing row 0 -> row 1
+
+			TestEqual(TEXT("lead moved to row 1 col 0"), static_cast<int32>(GetCellAt(*Buffer, 1, 0).Character), 0x4F60);
+			TestFalse(TEXT("row 1 col 0 is not a trailing"),
+				(GetCellAt(*Buffer, 1, 0).Attributes & ETerminalAttribute::WideTrailing) != 0);
+			TestTrue(TEXT("trailing follows on row 1 col 1"),
+				(GetCellAt(*Buffer, 1, 1).Attributes & ETerminalAttribute::WideTrailing) != 0);
+			TestEqual(TEXT("vacated row 0 col 0 is blank"), GetCharAt(*Buffer, 0, 0), TEXT(' '));
+		});
+
+		It("DL (scroll a row up) keeps a wide pair intact on its new row", [this]()
+		{
+			ParseString(*Parser, TEXT("\x1B[2;1H")); // cursor -> row 1 (row 2, 1-based), col 0
+			const uint8 Ni[] = { 0xE4, 0xBD, 0xA0 };
+			ParseBytes(*Parser, Ni);               // wide U+4F60 at row 1, cols 0-1
+			ParseString(*Parser, TEXT("\x1B[1;1H")); // cursor -> row 0
+			ParseString(*Parser, TEXT("\x1B[M"));    // DL 1: delete row 0, pulling row 1 -> row 0
+
+			TestEqual(TEXT("lead pulled up to row 0 col 0"), static_cast<int32>(GetCellAt(*Buffer, 0, 0).Character), 0x4F60);
+			TestFalse(TEXT("row 0 col 0 is not a trailing"),
+				(GetCellAt(*Buffer, 0, 0).Attributes & ETerminalAttribute::WideTrailing) != 0);
+			TestTrue(TEXT("trailing follows on row 0 col 1"),
+				(GetCellAt(*Buffer, 0, 1).Attributes & ETerminalAttribute::WideTrailing) != 0);
+		});
+	});
+
+	// -- R. Wide pairs survive column reflow (narrowing can split a pair at the right edge) --
+
+	Describe("Wide-character reflow", [this]()
+	{
+		It("narrowing the buffer so a wide pair straddles the new edge leaves no orphaned lead", [this]()
+		{
+			// Place wide U+4F60 at cols 78-79 (lead at 78, trailing at 79) on the 80-column buffer.
+			ParseString(*Parser, TEXT("\x1B[79G")); // CHA col 79 (1-based) == col 78 (0-based)
+			const uint8 Ni[] = { 0xE4, 0xBD, 0xA0 };
+			ParseBytes(*Parser, Ni);
+			TestEqual(TEXT("lead at col 78 before reflow"), static_cast<int32>(GetCellAt(*Buffer, 0, 78).Character), 0x4F60);
+
+			// Shrink to 79 columns: the trailing half at col 79 is truncated away.
+			Buffer->Resize(79, 24);
+
+			// The now-orphaned lead at the new last column must be blanked, not left as the
+			// wide codepoint whose 2-cell glyph would paint past the edge.
+			TestEqual(TEXT("orphaned lead blanked after reflow"), GetCharAt(*Buffer, 0, 78), TEXT(' '));
+			TestNotEqual(TEXT("wide codepoint no longer present at col 78"),
+				static_cast<int32>(GetCellAt(*Buffer, 0, 78).Character), 0x4F60);
+		});
+	});
+
+	// -- S. Zero-width / combining input (documents current drop behaviour) --
+
+	Describe("Zero-width input", [this]()
+	{
+		It("drops a combining mark instead of advancing or overwriting", [this]()
+		{
+			// 'e' followed by U+0301 (COMBINING ACUTE ACCENT). Decomposed sequences are not
+			// composed onto the base glyph; the combining mark is currently discarded.
+			ParseString(*Parser, TEXT("e"));
+			const uint8 CombiningAcute[] = { 0xCC, 0x81 }; // U+0301
+			ParseBytes(*Parser, CombiningAcute);
+
+			TestEqual(TEXT("base char kept"), GetCharAt(*Buffer, 0, 0), TEXT('e'));
+			TestEqual(TEXT("cursor did not advance for the combining mark"), Buffer->Cursor.Column, 1);
+			TestEqual(TEXT("no combining mark stored in the next cell"), GetCharAt(*Buffer, 0, 1), TEXT(' '));
 		});
 	});
 }

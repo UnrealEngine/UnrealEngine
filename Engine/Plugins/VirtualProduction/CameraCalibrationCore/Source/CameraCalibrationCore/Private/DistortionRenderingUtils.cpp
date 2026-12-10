@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 
 #include "DistortionRenderingUtils.h"
@@ -105,7 +106,7 @@ namespace DistortionRenderingUtils
 				Parameters.UndistortedPoints = UndistortedPointsBuffer.UAV;
 
 				// Dispatch compute shader
-				TShaderMapRef<FUndistortImagePointsCS> ComputeShader(GetGlobalShaderMap(GMaxRHIFeatureLevel));
+				TShaderMapRef<FUndistortImagePointsCS> ComputeShader(GetGlobalShaderMap(GMaxRHIShaderPlatform));
 				FComputeShaderUtils::Dispatch(RHICmdList, ComputeShader, Parameters, FIntVector(NumPoints, 1, 1));
 
 				// Copy the undistorted points buffer to a staging buffer to read it back on the CPU

@@ -1,4 +1,5 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "MassDistanceVisualizationTrait.h"
 #include "MassEntityTemplateRegistry.h"
@@ -60,7 +61,12 @@ void UMassDistanceVisualizationTrait::BuildTemplate(FMassEntityTemplateBuildCont
 	}
 
 	FMassRepresentationSubsystemSharedFragment SubsystemSharedFragment;
-	SubsystemSharedFragment.RepresentationSubsystem = RepresentationSubsystem;
+	if (!BuildContext.IsInspectingData() && RepresentationSubsystem)
+	{
+		// RepresentationSubsystem can legitimately be null in data-inspection mode (the investigation
+		// world has no subsystems). SetRepresentationSubsystem takes a TNotNull, so only set it when valid.
+		SubsystemSharedFragment.SetRepresentationSubsystem(RepresentationSubsystem);
+	}
 	FSharedStruct SubsystemFragment = EntityManager.GetOrCreateSharedFragment(SubsystemSharedFragment);
 	BuildContext.AddSharedFragment(SubsystemFragment);
 

@@ -1,37 +1,41 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 	SceneView.cpp: SceneView implementation.
 =============================================================================*/
 
 #include "SceneView.h"
-#include "Engine/World.h"
-#include "Materials/Material.h"
-#include "Math/InverseRotationMatrix.h"
-#include "Misc/Paths.h"
-#include "Engine/Engine.h"
-#include "SceneInterface.h"
-#include "SceneManagement.h"
-#include "ShaderCore.h"
-#include "EngineModule.h"
+
 #include "BufferVisualizationData.h"
-#include "Engine/TextureCube.h"
-#include "Engine/RendererSettings.h"
-#include "Materials/MaterialInstanceDynamic.h"
-#include "Materials/MaterialRenderProxy.h"
-#include "HighResScreenshot.h"
-#include "Slate/SceneViewport.h"
-#include "RenderUtils.h"
-#include "StereoRenderUtils.h"
-#include "SceneRelativeViewMatrices.h"
 #include "Camera/CameraComponent.h"
 #include "Camera/CameraTypes.h"
-#include "UObject/Interface.h"
-#include "TextureResource.h"
+#include "Engine/Engine.h"
+#include "Engine/RendererSettings.h"
+#include "Engine/Texture2D.h"
+#include "Engine/TextureCube.h"
+#include "Engine/World.h"
+#include "EngineModule.h"
 #include "HDRHelper.h"
-#include "VT/VirtualTextureScalability.h"
-#include "SceneViewStateSystemMemory.h"
+#include "HighResScreenshot.h"
+#include "IXRTrackingSystem.h"
+#include "Materials/Material.h"
+#include "Materials/MaterialInstanceDynamic.h"
+#include "Materials/MaterialRenderProxy.h"
+#include "Math/InverseRotationMatrix.h"
+#include "Misc/Paths.h"
 #include "RHIGPUReadback.h"
+#include "RenderUtils.h"
+#include "SceneInterface.h"
+#include "SceneManagement.h"
+#include "SceneRelativeViewMatrices.h"
+#include "SceneViewStateSystemMemory.h"
+#include "ShaderCore.h"
+#include "Slate/SceneViewport.h"
+#include "StereoRenderUtils.h"
+#include "TextureResource.h"
+#include "UObject/Interface.h"
+#include "VT/VirtualTextureScalability.h"
 
 DEFINE_LOG_CATEGORY(LogBufferVisualization);
 DEFINE_LOG_CATEGORY(LogNaniteVisualization);
@@ -75,27 +79,27 @@ static TAutoConsoleVariable<float> CVarGlobalMinRoughnessOverride(
 	TEXT(" 0.0: no change (default)"),
 	ECVF_Scalability | ECVF_RenderThreadSafe);
 
-#if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
-
-static TAutoConsoleVariable<int32> CVarFreezeMouseCursor(
-	TEXT("r.FreezeMouseCursor"),
+static TAutoConsoleVariable<int32> CVarDebugCursorFreeze(
+	TEXT("r.DebugCursor.Freeze"),
 	0,
-	TEXT("Free the mouse cursor position, for passes which use it to display debug information.\n")
+	TEXT("Freeze the debug cursor position (View.CursorPosition), for passes which use it to display debug information.\n")
 	TEXT("0: default\n")
-	TEXT("1: freeze mouse cursor position at current location"),
-	ECVF_Cheat);
+	TEXT("1: freeze debug cursor position at current location"),
+	ECVF_RenderThreadSafe);
 
-static TAutoConsoleVariable<int32> CVarMouseCursorX(
-	TEXT("r.MouseCursor.X"),
+static TAutoConsoleVariable<int32> CVarDebugCursorX(
+	TEXT("r.DebugCursor.X"),
 	-1,
-	TEXT("Override default debug visualization cursor position. -1 disables override."),
-	ECVF_Cheat);
+	TEXT("Override the debug cursor position (View.CursorPosition). -1 disables override."),
+	ECVF_RenderThreadSafe);
 
-static TAutoConsoleVariable<int32> CVarMouseCursorY(
-	TEXT("r.MouseCursor.Y"),
+static TAutoConsoleVariable<int32> CVarDebugCursorY(
+	TEXT("r.DebugCursor.Y"),
 	-1,
-	TEXT("Override default debug visualization cursor position. -1 disables override."),
-	ECVF_Cheat);
+	TEXT("Override the debug cursor position (View.CursorPosition). -1 disables override."),
+	ECVF_RenderThreadSafe);
+
+#if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
 
 static TAutoConsoleVariable<int32> CVarShadowFreezeCamera(
 	TEXT("r.Shadow.FreezeCamera"),
@@ -157,6 +161,14 @@ static TAutoConsoleVariable<float> CVarExposureOffset(
 	ECVF_Cheat);
 
 // Engine default (project settings):
+
+static TAutoConsoleVariable<int32> CVarDefaultTonemappingMethod(
+	TEXT("r.DefaultFeature.TonemappingMethod"),
+	static_cast<int32>(ETonemappingMethod::Filmic),
+	TEXT("Engine default (project setting) for the tone curve used when post-process settings select Project Default\n")
+	TEXT(" 0: Filmic (default)\n")
+	TEXT(" 1: Standard ACES"),
+	ECVF_RenderThreadSafe);
 
 static TAutoConsoleVariable<int32> CVarDefaultBloom(
 	TEXT("r.DefaultFeature.Bloom"),
@@ -815,6 +827,23 @@ void FSceneView::SetupViewFrustum()
 
 		FVector MonoLocation = ViewLocation;
 		FRotator MonoRotation = ViewRotation;
+
+		// ViewLocation/ViewRotation for a stereo eye already include that eye's relative pose.
+		// Recover the head-centered base pose first so eSSE_MONOSCOPIC starts from the mono view,
+		// then let the stereo device apply the monoscopic backward offset and combined projection.
+		if (GEngine->XRSystem.IsValid() && StereoViewIndex != INDEX_NONE)
+		{
+			FQuat EyeOrientation;
+			FVector EyePosition;
+			if (GEngine->XRSystem->GetRelativeEyePose(IXRTrackingSystem::HMDDeviceId, StereoViewIndex, EyeOrientation, EyePosition))
+			{
+				const FQuat BaseViewOrientation = MonoRotation.Quaternion() * EyeOrientation.Inverse();
+				MonoLocation -= BaseViewOrientation.RotateVector(EyePosition);
+				MonoRotation = BaseViewOrientation.Rotator();
+			}
+		}
+
+		const FVector BaseViewLocation = MonoLocation;
 		GEngine->StereoRenderingDevice->CalculateStereoViewOffset(eSSE_MONOSCOPIC, MonoRotation, WorldToMetersScale, MonoLocation);
 		const FMatrix ViewRotationMatrix = FInverseRotationMatrix(MonoRotation) * FMatrix(
 			FPlane(0, 0, 1, 0),
@@ -826,7 +855,8 @@ void FSceneView::SetupViewFrustum()
 
 		if (SceneViewInitOptions.OverrideFarClippingPlaneDistance > 0.0f)
 		{
-			const FPlane FarPlane(ViewMatrices.GetViewOrigin() + GetViewDirection() * SceneViewInitOptions.OverrideFarClippingPlaneDistance, GetViewDirection());
+			const FVector MonoViewDirection = MonoRotation.Vector();
+			const FPlane FarPlane(BaseViewLocation + MonoViewDirection * SceneViewInitOptions.OverrideFarClippingPlaneDistance, MonoViewDirection);
 			// Derive the frustum from the view projection matrix, overriding the far plane
 			GetViewFrustumBounds(*StereoCullingFrustum, ViewProjForCulling, FarPlane, true, false);
 		}
@@ -872,6 +902,33 @@ namespace ShadowFreezeCamera
 	}
 }
 #endif
+
+static EShaderPlatform ResolveSceneViewShaderPlatform(const FSceneViewInitOptions& InitOptions)
+{
+	checkf(InitOptions.ShaderPlatform == SP_NumPlatforms
+		|| !InitOptions.ViewFamily
+		|| InitOptions.ShaderPlatform == InitOptions.ViewFamily->GetShaderPlatform(),
+		TEXT("FSceneView: InitOptions.ShaderPlatform (%d) is not equal with ViewFamily->GetShaderPlatform() (%d)"),
+		(int32)InitOptions.ShaderPlatform,
+		(int32)(InitOptions.ViewFamily ? InitOptions.ViewFamily->GetShaderPlatform() : SP_NumPlatforms));
+
+	EShaderPlatform Resolved;
+	if (InitOptions.ShaderPlatform != SP_NumPlatforms)
+	{
+		Resolved = InitOptions.ShaderPlatform;
+	}
+	else if (InitOptions.ViewFamily)
+	{
+		Resolved = InitOptions.ViewFamily->GetShaderPlatform();
+	}
+	else
+	{
+		Resolved = GMaxRHIShaderPlatform;
+	}
+
+	checkf(Resolved != SP_NumPlatforms, TEXT("FSceneView: Invalid ShaderPlatform"));
+	return Resolved;
+}
 
 FSceneView::FSceneView(const FSceneViewInitOptions& InitOptions)
 	: Family(InitOptions.ViewFamily)
@@ -928,7 +985,6 @@ FSceneView::FSceneView(const FSceneViewInitOptions& InitOptions)
 	, bIsLocked(false)
 	, bStaticSceneOnly(false)
 	, bIsInstancedStereoEnabled(false)
-	, bIsMultiViewportEnabled(false)
 	, bIsMobileMultiViewEnabled(false)
 	, bShouldBindInstancedViewUB(false)
 	, bIsSinglePassStereo(false)
@@ -946,15 +1002,14 @@ FSceneView::FSceneView(const FSceneViewInitOptions& InitOptions)
 #endif
 	, AntiAliasingMethod(AAM_None)
 	, PrimaryScreenPercentageMethod(EPrimaryScreenPercentageMethod::SpatialUpscale)
-	, FeatureLevel(InitOptions.ViewFamily ? InitOptions.ViewFamily->GetFeatureLevel() : GMaxRHIFeatureLevel)
+	, ShaderPlatform(ResolveSceneViewShaderPlatform(InitOptions))
+	, FeatureLevel(FDataDrivenShaderPlatformInfo::GetMaxFeatureLevel(ShaderPlatform))
 {
 	SceneViewInitOptions = FSceneViewInitOptions(InitOptions);
 
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
 	ShadowFreezeCamera::Init(ViewMatrices);
 #endif // !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
-
-	auto ShaderPlatform = GShaderPlatformForFeatureLevel[FeatureLevel];
 
 	// Query instanced stereo and multi-view state
 	{
@@ -977,11 +1032,6 @@ FSceneView::FSceneView(const FSceneViewInitOptions& InitOptions)
 			// Planar reflections have bIsSceneCapture == true, but can have instanced stereo views
 			const bool bIsSingleViewCapture = (bIsSceneCapture || bIsReflectionCapture) && !bIsPlanarReflection;
 			bIsInstancedStereoEnabled = !bIsSingleViewCapture && Aspects.IsInstancedStereoEnabled();
-			
-			// Deprecated
-			PRAGMA_DISABLE_DEPRECATION_WARNINGS
-			bIsMultiViewportEnabled = !bIsSingleViewCapture && Aspects.IsInstancedMultiViewportEnabled();
-			PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			
 			if (Aspects.IsMobileMultiViewEnabled())
 			{
@@ -1010,12 +1060,12 @@ FSceneView::FSceneView(const FSceneViewInitOptions& InitOptions)
 
 	// As the world is only accessible from the game thread, bIsGameView should be explicitly
 	// set on any other thread.
-	if(IsInGameThread())
+	if (IsInGameThread())
 	{
 		bIsGameView = (Family && Family->Scene && Family->Scene->GetWorld() ) ? Family->Scene->GetWorld()->IsGameWorld() : false;
 	}
 
-	if(ViewMatrices.IsPerspectiveProjection())
+	if (ViewMatrices.IsPerspectiveProjection())
 	{
 		bUseFieldOfViewForLOD = InitOptions.bUseFieldOfViewForLOD;
 		FOV = InitOptions.FOV;
@@ -2565,7 +2615,7 @@ void FSceneView::ConfigureVisualizeCalibrationSettings()
 
 EShaderPlatform FSceneView::GetShaderPlatform() const
 {
-	return GShaderPlatformForFeatureLevel[GetFeatureLevel()];
+	return ShaderPlatform;
 }
 
 bool FSceneView::IsInstancedStereoPass() const
@@ -2822,7 +2872,9 @@ void SetupCommonViewUniformBufferParameters(
 	ViewUniformShaderParameters.CullingSign = Inputs.bReverseCulling ? -1.0f : 1.0f;
 	ViewUniformShaderParameters.NearPlane = InViewMatrices.ComputeNearPlane();
 	ViewUniformShaderParameters.OrthoFarPlane = InViewMatrices.ComputeOrthoFarPlane();
-	ViewUniformShaderParameters.MaterialTextureMipBias = 0.0f;
+	// WebGPU samplers have no LOD bias: the web shader platforms' materials add r.MipMapLODBias in the shader from this
+	// value (FHLSLMaterialTranslator::TextureSample; the renderer's views set it in FViewInfo::SetupUniformBufferParameters).
+	ViewUniformShaderParameters.MaterialTextureMipBias = IsWebGPUShaderPlatform(GMaxRHIShaderPlatform) ? UTexture2D::GetGlobalMipMapLODBias() : 0.0f;
 	ViewUniformShaderParameters.MaterialTextureDerivativeMultiply = 1.0f;
 	ViewUniformShaderParameters.ResolutionFractionAndInv = FVector2f(1.0f, 1.0f);
 	ViewUniformShaderParameters.ProjectionDepthThicknessScale = InViewMatrices.GetPerProjectionDepthThicknessScale();
@@ -2893,21 +2945,32 @@ void SetupCommonViewUniformBufferParameters(
 		ViewUniformShaderParameters.DeltaTime = Inputs.Time.GetDeltaWorldTimeSeconds();
 	}
 
-#if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
-	static FIntPoint LockedCursorPos = Inputs.CursorPosition;
-	if (CVarFreezeMouseCursor.GetValueOnRenderThread() == 0 && Inputs.CursorPosition.X >= 0 && Inputs.CursorPosition.Y >= 0)
+	// Debug cursor position in unscaled viewport pixels
 	{
-		LockedCursorPos = Inputs.CursorPosition;
-	}
+		static FIntPoint FrozenCursorPosition = FIntPoint::NoneValue;
+		const bool bUseLiveCursor = CVarDebugCursorFreeze.GetValueOnRenderThread() == 0;
+		const bool bLiveCursorValid = Inputs.CursorPosition.X >= 0 && Inputs.CursorPosition.Y >= 0;
+		if (bUseLiveCursor && bLiveCursorValid)
+		{
+			FrozenCursorPosition = Inputs.CursorPosition;
+		}
 
-	if (CVarMouseCursorX.GetValueOnRenderThread() >= 0 && CVarMouseCursorY.GetValueOnRenderThread() >= 0)
-	{
-		LockedCursorPos.X = CVarMouseCursorX.GetValueOnRenderThread();
-		LockedCursorPos.Y = CVarMouseCursorY.GetValueOnRenderThread();
-	}
+		FIntPoint CursorPosition = (bUseLiveCursor && !GIsEditor) ? Inputs.CursorPosition : FrozenCursorPosition;
 
-	ViewUniformShaderParameters.CursorPosition = LockedCursorPos;
-#endif
+		if (!GIsEditor && (CursorPosition.X < 0 || CursorPosition.Y < 0))
+		{
+			// Without the editor there is usually no mouse cursor (captured mouse, platforms without a mouse), so fall back to the center of the view
+			CursorPosition = Inputs.UnscaledViewRect.Min + Inputs.UnscaledViewRect.Size() / 2;
+		}
+
+		if (CVarDebugCursorX.GetValueOnRenderThread() >= 0 && CVarDebugCursorY.GetValueOnRenderThread() >= 0)
+		{
+			CursorPosition.X = CVarDebugCursorX.GetValueOnRenderThread();
+			CursorPosition.Y = CVarDebugCursorY.GetValueOnRenderThread();
+		}
+
+		ViewUniformShaderParameters.CursorPosition = CursorPosition;
+	}
 
 	ViewUniformShaderParameters.Random = FMath::Rand();
 	// FrameNumber corresponds to how many times FRendererModule::BeginRenderingViewFamilies has been called, so multi views of the same frame have incremental values.
@@ -3288,6 +3351,10 @@ EDebugViewShaderMode FSceneViewFamily::ChooseDebugViewShaderMode() const
 	else if (EngineShowFlags.VisualizeShadowCasters)
 	{
 		return DVSM_ShadowCasters;
+	}
+	else if (EngineShowFlags.VisualizeFarShadowCasters)
+	{
+		return DVSM_FarShadowCasters;
 	}
 	else if (EngineShowFlags.StreamingTextureDeficit
 	      || EngineShowFlags.StreamingTextureResidency

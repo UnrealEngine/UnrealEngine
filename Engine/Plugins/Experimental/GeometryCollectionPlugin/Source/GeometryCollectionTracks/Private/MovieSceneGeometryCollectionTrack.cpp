@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "MovieSceneGeometryCollectionTrack.h"
 #include "GeometryCollection/GeometryCollectionComponent.h"
@@ -59,7 +60,7 @@ UMovieSceneSection* UMovieSceneGeometryCollectionTrack::AddNewAnimation(FFrameNu
 		NewSection->Params.GeometryCollectionCache = GeometryCollectionComponent->CacheParameters.TargetCache;
 	}
 
-	AddSection(*NewSection);
+	UMovieSceneTrack::AddSection(*NewSection);
 
 	return NewSection;
 }
@@ -103,6 +104,7 @@ UMovieSceneSection* UMovieSceneGeometryCollectionTrack::CreateNewSection()
 
 void UMovieSceneGeometryCollectionTrack::RemoveAllAnimationData()
 {
+	NotifyAllSectionsRemoved();
 	AnimationSections.Empty();
 }
 

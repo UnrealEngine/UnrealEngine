@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "SMassProcessorsWidget.h"
 #include "SMassProcessor.h"
@@ -18,7 +19,7 @@ SMassProcessorWidget::~SMassProcessorWidget()
 {
 	if (DebuggerModel.IsValid())
 	{
-		DebuggerModel->OnFragmentSelectedDelegate.Remove(OnFragmentSelectChangeHandle);
+		DebuggerModel->OnElementSelectedDelegate.Remove(OnElementSelectionChangedHandle);
 	}
 }
 
@@ -27,7 +28,7 @@ void SMassProcessorWidget::Construct(const FArguments& InArgs, TSharedPtr<FMassD
 	ProcessorData = InDebuggerProcessorData;
 	DebuggerModel = InDebuggerModel;
 
-	OnFragmentSelectChangeHandle = DebuggerModel->OnFragmentSelectedDelegate.AddSP(this, &SMassProcessorWidget::HandleFragmentSelected);
+	OnElementSelectionChangedHandle = DebuggerModel->OnElementSelectedDelegate.AddSP(this, &SMassProcessorWidget::HandleElementSelected);
 
 	bIsExpandedText = false;
 	bIsExpandedGraph = false;
@@ -221,7 +222,7 @@ FReply SMassProcessorWidget::HandleShowEntitiesClicked()
 	return FReply::Handled();
 }
 
-void SMassProcessorWidget::HandleFragmentSelected(FName SelectedFragment)
+void SMassProcessorWidget::HandleElementSelected(FName SelectedFragment)
 {
 	Border->SetBorderImage(GetBorderByFragmentSelection());
 }
@@ -252,7 +253,7 @@ const FSlateBrush* SMassProcessorWidget::GetBorderByFragmentSelection()
 	
 	if (DebuggerModel.IsValid())
 	{
-		SelectedFragment = DebuggerModel->GetSelectedFragment();
+		SelectedFragment = DebuggerModel->GetSelectedElement();
 	}
 
 	auto HasSelectedBit = [&SelectedFragment](const auto& Bitset) -> bool {

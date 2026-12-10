@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -64,6 +65,7 @@ namespace UE::Interchange
 				* Using the fbx sdk int32 uniqueID is not valid anymore if the fbx is re-exported.
 				*/
 			FString GetFbxNodeHierarchyName(const FbxNode* Node) const;
+			uint32 GetNumberOfParents(const FbxNode* Node) const;
 
 			void ManageNamespace(FString& ObjectName) const;
 			void ManageNamespaceAndRenameObject(FString& ObjectName, FbxObject* Object) const;

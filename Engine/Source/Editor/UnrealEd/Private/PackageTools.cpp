@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 
 #include "PackageTools.h"
@@ -81,6 +82,20 @@ namespace PackageTools_Private
 {
 static bool bUnloadPackagesUnloadsPrimaryAssets = true;
 FAutoConsoleVariableRef CVarUnloadPackagesUnloadsPrimaryAssets(TEXT("PackageTools.UnloadPackagesUnloadsPrimaryAssets"), bUnloadPackagesUnloadsPrimaryAssets, TEXT("During unload packages, also unload primary assets"), ECVF_Default);
+
+// When true (default), UPackageTools::UnloadPackages flushes pending rendering commands once per package
+// inside the unload loop. This is conservative -- it ensures any render-resource invalidation triggered
+// by per-package callbacks (CleanupWorld, BP cache cleanup, OnBlueprintGeneratedClassUnloaded.Broadcast)
+// is drained before the next iteration touches related objects.
+//
+// When false, UnloadPackages issues a single flush BEFORE the per-package loop plus a defensive flush
+// BEFORE the first CollectGarbage, eliminating O(N) RHI sync points for batches with many packages.
+static bool bFlushRenderingPerPackage = true;
+FAutoConsoleVariableRef CVarFlushRenderingPerPackage(
+	TEXT("PackageTools.UnloadPackages.FlushRenderingPerPackage"),
+	bFlushRenderingPerPackage,
+	TEXT("If true (default), UPackageTools::UnloadPackages flushes rendering commands per package inside the unload loop. Set to false to coalesce into one flush before the loop plus a defensive flush before the first GC."),
+	ECVF_Default);
 
 FOnUnloadPackagesDelegate OnUnloadPackagesDelegate;
 }	 // namespace PackageTools_Private
@@ -476,6 +491,14 @@ UPackageTools::UPackageTools(const FObjectInitializer& ObjectInitializer)
 			// to clean up any state that they need to for the assets in those packages.
 			UE::UnrealEd::PackageTools_Private::OnUnloadPackagesDelegate.Broadcast(PackagesToUnload);
 
+			if (!UE::UnrealEd::PackageTools_Private::bFlushRenderingPerPackage)
+			{
+				// Coalesced flush: drain pending render commands once before iterating. Per-package callbacks
+				// inside the loop typically do not enqueue render commands (work is on game-thread UObject
+				// state); any that slip through are caught by the defensive flush before the first GC below.
+				FlushRenderingCommands();
+			}
+
 			// Now try to clean up assets in all packages to unload.
 			bool bScriptPackageWasUnloaded = false;
 			int32 PackageIndex = 0;
@@ -483,8 +506,11 @@ UPackageTools::UPackageTools(const FObjectInitializer& ObjectInitializer)
 			{
 				GWarn->StatusUpdate(PackageIndex++, PackagesToUnload.Num(), FText::Format(NSLOCTEXT("UnrealEd", "Unloadingf", "Unloading {0}..."), FText::FromString(IAssetTools::Get().GetUserFacingLongPackageName(*PackageBeingUnloaded)) ) );
 
-				// Flush all pending render commands, as unloading the package may invalidate render resources.
-				FlushRenderingCommands();
+				if (UE::UnrealEd::PackageTools_Private::bFlushRenderingPerPackage)
+				{
+					// Flush all pending render commands, as unloading the package may invalidate render resources.
+					FlushRenderingCommands();
+				}
 
 				TArray<UObject*> ObjectsInPackage;
 
@@ -511,13 +537,14 @@ UPackageTools::UPackageTools(const FObjectInitializer& ObjectInitializer)
 				FCoreDelegates::CleanupUnloadingObjects.Broadcast(ObjectsInPackage);
 				for (UObject* Obj : ObjectsInPackage)
 				{
-					// Asset manager can hold hard references to this object and prevent GC
-					if (UE::UnrealEd::PackageTools_Private::bUnloadPackagesUnloadsPrimaryAssets)
+					// Asset manager can hold hard references to this object and prevent GC. Without one, nothing does.
+					UAssetManager* AssetManager = UAssetManager::GetIfInitialized();
+					if (AssetManager && UE::UnrealEd::PackageTools_Private::bUnloadPackagesUnloadsPrimaryAssets)
 					{
-						const FPrimaryAssetId PrimaryAssetId = UAssetManager::Get().GetPrimaryAssetIdForObject(Obj);
+						const FPrimaryAssetId PrimaryAssetId = AssetManager->GetPrimaryAssetIdForObject(Obj);
 						if (PrimaryAssetId.IsValid())
 						{
-							UAssetManager::Get().UnloadPrimaryAsset(PrimaryAssetId);
+							AssetManager->UnloadPrimaryAsset(PrimaryAssetId);
 						}
 					}
 
@@ -604,6 +631,14 @@ UPackageTools::UPackageTools(const FObjectInitializer& ObjectInitializer)
 			ReachabilityCallbackHandle = FCoreUObjectDelegates::PostReachabilityAnalysis.AddStatic(RestoreStandaloneOnReachableObjects);
 
 			PackagesBeingUnloaded = &PackagesToUnload;
+
+			if (!UE::UnrealEd::PackageTools_Private::bFlushRenderingPerPackage)
+			{
+				// Defensive flush in case any per-package callback above (e.g. CleanupWorld, OnBlueprintGeneratedClassUnloaded)
+				// enqueued render commands. GC will release render resources, so commands must be drained first. Only needed
+				// in the coalesced mode -- the per-package mode flushed inside each iteration.
+				FlushRenderingCommands();
+			}
 
 			// Collect garbage.
 			CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS);

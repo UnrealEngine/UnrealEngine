@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 #pragma once
 
 #include "CoreMinimal.h"
@@ -774,11 +775,11 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = Lighting, AdvancedDisplay, meta = (EditCondition = "CastShadow", LandscapeOverridable))
 	uint8 bAffectDistanceFieldLighting:1;
 
-	/** Controls whether the primitive should influence indirect lighting. */
+	/** Controls whether the primitive is visible to indirect lighting (including reflection) rays. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category=Lighting, AdvancedDisplay, meta=(LandscapeOverridable), Interp)
 	uint8 bAffectDynamicIndirectLighting:1;
 
-	/** Controls whether the primitive should affect indirect lighting when hidden. This flag is only used if bAffectDynamicIndirectLighting is true. */
+	/** Controls whether the primitive is visible to indirect lighting (including reflection) rays when hidden. This flag is only used if bAffectDynamicIndirectLighting is true. */
 	UPROPERTY(EditAnywhere, AdvancedDisplay, BlueprintReadOnly, Category=Lighting, meta=(EditCondition="bAffectDynamicIndirectLighting", DisplayName = "Affect Indirect Lighting While Hidden", LandscapeOverridable), Interp)
 	uint8 bAffectIndirectLightingWhileHidden:1;
 
@@ -919,14 +920,14 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	UPROPERTY(Transient, DuplicateTransient, NonTransactional, SkipSerialization)
 	TObjectPtr<ULandscapeSubsystem> RegisteredToSubsystem;
 
-	/** Data set at creation time */
-	UPROPERTY(meta = (LandscapeInherited))
+	/** Data set at creation time. Read-only from Python (landscape.component_size_quads and so on); they are not editable and have no Blueprint exposure. */
+	UPROPERTY(meta = (LandscapeInherited, PythonReadOnly))
 	int32 ComponentSizeQuads;    // Total number of quads in each component
 
-	UPROPERTY(meta = (LandscapeInherited))
+	UPROPERTY(meta = (LandscapeInherited, PythonReadOnly))
 	int32 SubsectionSizeQuads;    // Number of quads for a subsection of a component. SubsectionSizeQuads+1 must be a power of two.
 
-	UPROPERTY(meta = (LandscapeInherited))
+	UPROPERTY(meta = (LandscapeInherited, PythonReadOnly))
 	int32 NumSubsections;    // Number of subsections in X and Y axis
 
 	/** Hints navigation system whether this landscape will ever be navigated on. true by default, but make sure to set it to false for faraway, background landscapes */
@@ -1058,7 +1059,6 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	virtual void UnregisterAllComponents(bool bForReregister = false) override;
 	virtual bool IsLevelBoundsRelevant() const override { return true; }
 
-	virtual void PostInitProperties() override;
 	virtual void FinishDestroy() override;
 
 #if WITH_EDITOR
@@ -1219,6 +1219,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	void OnFeatureLevelChanged(ERHIFeatureLevel::Type NewFeatureLevel);
 
 	/** Handle so we can unregister the delegate */
+	UE_DEPRECATED(6.0, "Moved to ULandscapeSubsystem")
 	FDelegateHandle FeatureLevelChangedDelegateHandle;
 
 	FGuid GetNaniteContentId() const;
@@ -1326,6 +1327,9 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 #if WITH_EDITOR
 	/* Serialize all hashes/guids that record the current state of this proxy */
 	void SerializeStateHashes(FArchive& Ar);
+
+	/* Called once a landscape texture of this proxy, whose source couldn't be decoded, has been reset to default data. */
+	void OnTextureSourceReset(UTexture2D* InTexture, bool bInHasRebuiltResource);
 
 	void SetSplinesComponent(ULandscapeSplinesComponent* InSplineComponent) { check(!SplineComponent || (SplineComponent == InSplineComponent)); SplineComponent = InSplineComponent; }
 
@@ -1709,13 +1713,15 @@ private:
 	void SetSourceComponentsForNaniteComponents(bool bSetEmptyComponentsOnly = false) const;
 
 	void OnLayerInfoObjectDataChanged(const FOnLandscapeLayerInfoDataChangedParams& InParams);
-#endif
+
+	void InstallOrUpdateTextureUserDatas(const ITargetPlatform* TargetPlatform);
+
+	// Unassigns the layer info object of every target layer whose key doesn't match the layer info's layer name. This can happen when the layer info asset
+	// gets replaced on disk (e.g. force-deleted, then another layer info asset renamed in its place). Only the parent ALandscape reports the mismatch to the Map Check log.
+	void PostLoadFixupMismatchedTargetLayerInfos();
+#endif // WITH_EDITOR
 
 	void PostLoadFixupLandscapeGuidsIfInstanced();
-
-#if WITH_EDITOR
-	void InstallOrUpdateTextureUserDatas(const ITargetPlatform* TargetPlatform);
-#endif // WITH_EDITOR
 
 #if WITH_EDITORONLY_DATA
 public:

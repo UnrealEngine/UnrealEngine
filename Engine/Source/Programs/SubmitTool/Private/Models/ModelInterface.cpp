@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "ModelInterface.h"
 #include "Logic/ChangelistService.h"
@@ -20,7 +21,7 @@
 #include "HAL/PlatformApplicationMisc.h"
 #include "Async/Async.h"
 #include "Misc/StringOutputDevice.h"
-#include "Telemetry/TelemetryService.h"
+#include "Logic/Services/Interfaces/ITelemetryService.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "Serialization/JsonReader.h"
 #include "Serialization/JsonSerializer.h"
@@ -29,6 +30,7 @@
 #include "Logic/Validators/ValidatorFactory.h"
 #include "Logic/Services/CacheDataService.h"
 #include "Logic/Services/SourceControl/SubmitToolPerforce.h"
+#include "Logic/Services/DialogService.h"
 #include "SubmitToolCoreUtils.h"
 
 ESubmitToolAppState FModelInterface::SubmitToolState = ESubmitToolAppState::Initializing;
@@ -60,9 +62,9 @@ FModelInterface::FModelInterface(FSubmitToolParameters&& InParameters, const TSh
 
 	SourceControlService->InitializeParameters(Parameters);
 	ServiceProvider->RegisterService<ISTSourceControlService>(SourceControlService.ToSharedRef());
-	ValidationService = MakeShared<FTasksService>(Parameters.Validators, TEXT("SubmitTool.StandAlone.Validator"));
+	ValidationService = MakeShared<FTasksService>(Parameters.Validators, TEXT("SubmitTool.StandAlone.Validator"), ServiceProvider);
 	ServiceProvider->RegisterService<FTasksService>(ValidationService.ToSharedRef(), TEXT("ValidationService"));
-	PresubmitOperationsService = MakeShared<FTasksService>(Parameters.PresubmitOperations, TEXT("SubmitTool.StandAlone.PresubmitOperation"));
+	PresubmitOperationsService = MakeShared<FTasksService>(Parameters.PresubmitOperations, TEXT("SubmitTool.StandAlone.PresubmitOperation"), ServiceProvider);
 	ServiceProvider->RegisterService<FTasksService>(PresubmitOperationsService.ToSharedRef(), TEXT("PresubmitOperationsService"));
 	CredentialsService = MakeShared<FCredentialsService>(Parameters);
 	ServiceProvider->RegisterService<ICredentialsService>(CredentialsService.ToSharedRef());
@@ -75,13 +77,21 @@ FModelInterface::FModelInterface(FSubmitToolParameters&& InParameters, const TSh
 	SwarmService = MakeShared<FSwarmService>(ServiceProvider);
 	ServiceProvider->RegisterService<FSwarmService>(SwarmService.ToSharedRef());
 	PreflightService = MakeShared<FPreflightService>(Parameters.HordeParameters, this, ServiceProvider);
-	ServiceProvider->RegisterService<FPreflightService>(PreflightService.ToSharedRef());
+	ServiceProvider->RegisterService<IPreflightService>(PreflightService.ToSharedRef());
 	JiraService = MakeShared<FJiraService>(Parameters.JiraParameters, 512, ServiceProvider);
 	ServiceProvider->RegisterService<FJiraService>(JiraService.ToSharedRef());
 	IntegrationService = MakeShared<FIntegrationService>(Parameters.IntegrationParameters, ServiceProvider);
 	ServiceProvider->RegisterService<FIntegrationService>(IntegrationService.ToSharedRef());
 	UpdateService = MakeShared<FUpdateService>(Parameters.HordeParameters, Parameters.AutoUpdateParameters, ServiceProvider);
 	ServiceProvider->RegisterService<FUpdateService>(UpdateService.ToSharedRef());
+	if (FCmdLineParameters::Get().Contains(FSubmitToolCmdLine::TestMode))
+	{
+		ServiceProvider->RegisterService<IDialogService>(MakeShared<FNullDialogService>());
+	}
+	else
+	{
+		ServiceProvider->RegisterService<IDialogService>(MakeShared<FDialogService>());
+	}
 
 	ParseTasksConfig(Parameters.Validators, ValidationService.ToSharedRef());
 	ParseTasksConfig(Parameters.PresubmitOperations, PresubmitOperationsService.ToSharedRef());
@@ -155,7 +165,7 @@ FModelInterface::FModelInterface(FSubmitToolParameters&& InParameters, const TSh
 					else
 					{
 						UE_LOGF(LogSubmitTool, Warning, "User has opted in to automatically submit on validation successful but not all validations succeeded. Fix optional validation errors or submit manually if you want to bypass them.");
-						FDialogFactory::ShowInformationDialog(FText::FromString(TEXT("Auto-Submit Cancelled")), FText::FromString(TEXT("Submit tool couldn't auto submit because there were optional validations that failed.\n\nFix these errors or manually submit if you are certain that you should ignore them.")));
+						ServiceProvider->GetService<IDialogService>()->ShowInformationDialog(FText::FromString(TEXT("Auto-Submit Cancelled")), FText::FromString(TEXT("Submit tool couldn't auto submit because there were optional validations that failed.\n\nFix these errors or manually submit if you are certain that you should ignore them.")));
 						bSubmitOnSuccessfulValidation = false;
 					}
 				}
@@ -308,11 +318,14 @@ void FModelInterface::GenerateCLDescription()
 
 		FOnCompleted CompleteHandler = FOnCompleted::CreateLambda([this](const int& InExitCode)
 		{
-			FTelemetryService::Get()->CustomEvent(TEXT("SubmitTool.StandAlone.GenerateDescription.Complete"),
-				MakeAnalyticsEventAttributeArray(
-					TEXT("ExitCode"), InExitCode
-				)
-			);
+			if (TSharedPtr<ITelemetryService> TelemetryService = ServiceProvider->GetService<ITelemetryService>())
+			{
+				TelemetryService->CustomEvent(TEXT("SubmitTool.StandAlone.GenerateDescription.Complete"),
+					MakeAnalyticsEventAttributeArray(
+						TEXT("ExitCode"), InExitCode
+					)
+				);
+			}
 
 			if(InExitCode == 0 && !GeneratedDescription.IsEmpty())
 			{
@@ -479,7 +492,7 @@ void FModelInterface::EvaluateFailedValidatorsTag()
 
 void FModelInterface::ReevaluateSubmitToolTag()
 {
-	UpdateSubmitToolTag(ValidationService->GetIsRunSuccessful(!IsIntegrationRequired()));
+	UpdateSubmitToolTag(ValidationService->GetIsRunSuccessful());
 }
 
 void FModelInterface::UpdateSubmitToolTag(bool InbAdd)
@@ -615,8 +628,7 @@ void FModelInterface::StartSubmitProcess(bool bSkipShelfDialog)
 			if (ValidatorPtr != nullptr)
 			{
 				// If it was an active validator that failed, and has a popup message set up, build the message
-				if (!ValidatorPtr->Definition->PopupMessageWhenFailed.IsEmpty() &&
-					!ValidatorPtr->Definition->bIsDisabled &&
+				if (ValidatorPtr->GetShowPopupWhenFailed() &&
 					!ValidatorPtr->GetHasPassed())
 				{
 					if (SubmitOverFailedValidatorsMessages.Len() != 0)
@@ -631,7 +643,7 @@ void FModelInterface::StartSubmitProcess(bool bSkipShelfDialog)
 
 		if (SubmitOverFailedValidatorsMessages.Len() > 0)
 		{
-			SubmitOverFailedValidatorsMessages.InsertAt(0, TEXT("You have failed important validations, please review each one carefully and confirm you want to continue:\n\n"));
+			SubmitOverFailedValidatorsMessages.InsertAt(0, TEXT("This change has failed important validations, please review each one carefully and confirm you want to continue:\n\n"));
 
 			TArray<FString> Buttons{TEXT("Continue with submission"), TEXT("Cancel")};
 
@@ -675,7 +687,7 @@ void FModelInterface::StartSubmitProcess(bool bSkipShelfDialog)
 				return true;
 			};
 
-			EDialogFactoryResult DialogResult = FDialogFactory::ShowDialog(FText::FromString(TEXT("Submit with failed validators")), FText::FromString(SubmitOverFailedValidatorsMessages.ToString()), Buttons, ConfirmSubmission, BtnEnabledFunc);
+			EDialogFactoryResult DialogResult = ServiceProvider->GetService<IDialogService>()->ShowDialog(FText::FromString(TEXT("Submit with failed validators")), FText::FromString(SubmitOverFailedValidatorsMessages.ToString()), Buttons, ConfirmSubmission, BtnEnabledFunc);
 
 			if (DialogResult != EDialogFactoryResult::Confirm)
 			{
@@ -718,13 +730,13 @@ void FModelInterface::StartSubmitProcess(bool bSkipShelfDialog)
 
 					if (FileGroup.bIsError)
 					{
-						FDialogFactory::ShowInformationDialog(TextTitle, TextDescription);
+						ServiceProvider->GetService<IDialogService>()->ShowInformationDialog(TextTitle, TextDescription);
 						UE_LOGF(LogSubmitTool, Log, "Submission canceled due to incompatible files");
 						return;
 					}
 					else
 					{
-						if (FDialogFactory::ShowDialog(TextTitle, TextDescription, TArray<FString>{TEXT("Submit"), TEXT("Cancel")}) != EDialogFactoryResult::FirstButton)
+						if (ServiceProvider->GetService<IDialogService>()->ShowDialog(TextTitle, TextDescription, TArray<FString>{TEXT("Submit"), TEXT("Cancel")}) != EDialogFactoryResult::FirstButton)
 						{
 							UE_LOGF(LogSubmitTool, Log, "Submission canceled by user");
 							return;
@@ -749,9 +761,8 @@ void FModelInterface::StartSubmitProcess(bool bSkipShelfDialog)
 				}
 				else
 				{
-					// Sort and compare open vs. shelved files
-					Algo::StableSortBy(LocalFiles, [](const FSCFileRef& File) { return File->GetDepotPath(); });
-					Algo::StableSortBy(ShelvedFiles, [](const FSCFileRef& File) { return File->GetDepotPath(); });
+					// Both lists are already sorted by depot path at their source (FChangelistData::Parse and
+					// FChangelistService::ParseShelvedFilesFromP4), so we can compare positionally without re-sorting.
 					bShelfDiffers = !Algo::Compare(LocalFiles, ShelvedFiles,
 						[](const FSCFileRef& A, const FSCFileRef& B)
 						{
@@ -781,20 +792,20 @@ void FModelInterface::StartSubmitProcess(bool bSkipShelfDialog)
 					FString LocalListString = FSubmitToolCoreUtils::StringBuilderJoin<1024>(LocalList, TEXT("\n - "));
 					if (LocalFiles.Num() > MaxFilesToList)
 					{
-						LocalListString = FString::Printf(TEXT("%s\n - And %d other files"), *LocalListString, LocalFiles.Num() - MaxFilesToList);
+						LocalListString = FString::Printf(TEXT("%s\n - And %zu other files"), *LocalListString, LocalFiles.Num() - MaxFilesToList);
 					}
 
 					FString ShelveListString = FSubmitToolCoreUtils::StringBuilderJoin<1024>(ShelvedList, TEXT("\n - "));
 					if (ShelvedFiles.Num() > MaxFilesToList)
 					{
-						ShelveListString = FString::Printf(TEXT("%s\n - And %d other files"), *ShelveListString, ShelvedFiles.Num() - MaxFilesToList);
+						ShelveListString = FString::Printf(TEXT("%s\n - And %zu other files"), *ShelveListString, ShelvedFiles.Num() - MaxFilesToList);
 					}
 
 					const FString Description =
 						FString::Printf(TEXT("The shelve filelist does not match the local filelist, due to p4 restrictions submit tool can only submit local content do you want to continue with the submit?\nLocal Files:\n - %s\n\nShelved Files:\n - %s"),
 							*LocalListString,
 							*ShelveListString);
-					if (FDialogFactory::ShowDialog(TextTitle, FText::FromString(Description), TArray<FString>{TEXT("Delete Shelve and Submit"), TEXT("Cancel")}) != EDialogFactoryResult::Confirm)
+					if (ServiceProvider->GetService<IDialogService>()->ShowDialog(TextTitle, FText::FromString(Description), TArray<FString>{TEXT("Delete Shelve and Submit"), TEXT("Cancel")}) != EDialogFactoryResult::Confirm)
 					{
 						UE_LOGF(LogSubmitTool, Log, "Submission canceled by user");
 						return;
@@ -835,7 +846,7 @@ void FModelInterface::RequestIntegration()
 	{
 		EvaluateFailedValidatorsTag();
 		EvaluateDisabledValidatorsTag();
-		UpdateSubmitToolTag(IsCLValid());
+		UpdateSubmitToolTag(true);
 		IntegrationService->RequestIntegration(FOnBooleanValueChanged::CreateLambda([this](bool bSuccess)
 			{
 				if (bSuccess)
@@ -848,6 +859,7 @@ void FModelInterface::RequestIntegration()
 void FModelInterface::RefreshStateBasedOnFiles()
 {
 	TArray<FSCFileRef> LocalFiles = ChangelistService->GetFilesInCL();
+	ValidationService->RefreshTasksApplicability();
 
 	if (LocalFiles.IsEmpty())
 	{
@@ -964,7 +976,7 @@ void FModelInterface::OnChangelistReady(bool bIsValid)
 					}
 				}
 
-				if (!UpdateService->CheckForNewVersion())
+				if (!UpdateService->CheckForNewVersion() && !FCmdLineParameters::Get().Contains(FSubmitToolCmdLine::TestMode))
 				{
 					// Delay auto-queuing of validators to allow the UI to be initialized
 					FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([this, ValidateArea](float) { ValidateByArea(ValidateArea); return false; }), 0.1f);
@@ -996,14 +1008,15 @@ void FModelInterface::OnChangelistRefresh(ETaskArea InChangeType)
 			TagService->ParseCLDescription();
 		}
 
+		if ((InChangeType & (ETaskArea::LocalFiles | ETaskArea::ShelvedFiles)) != ETaskArea::None)
+		{
+			// Do state refresh before broadcasting events
+			RefreshStateBasedOnFiles();
+		}
+
 		if ((InChangeType & ETaskArea::LocalFiles) == ETaskArea::LocalFiles)
 		{
 			FileRefreshedCallback.Broadcast();
-		}
-
-		if ((InChangeType & (ETaskArea::LocalFiles | ETaskArea::ShelvedFiles)) != ETaskArea::None)
-		{
-			RefreshStateBasedOnFiles();
 		}
 
 		ValidationService->InvalidateForChanges(InChangeType);
@@ -1079,11 +1092,14 @@ void FModelInterface::OnSubmitOperationComplete(const FSCCommand& InCmd)
 		{
 			if (Task.Pin()->Definition->bIsDisabled)
 			{
-				FTelemetryService::Get()->CustomEvent(TEXT("SubmitTool.StandAlone.Submit.ValidatorDisabled"),
-					MakeAnalyticsEventAttributeArray(
-						TEXT("TaskId"), Task.Pin()->GetValidatorName()
-					)
-				);
+				if (TSharedPtr<ITelemetryService> TelemetryService = ServiceProvider->GetService<ITelemetryService>())
+				{
+					TelemetryService->CustomEvent(TEXT("SubmitTool.StandAlone.Submit.ValidatorDisabled"),
+						MakeAnalyticsEventAttributeArray(
+							TEXT("TaskId"), Task.Pin()->GetValidatorName()
+						)
+					);
+				}
 			}
 		}	
 
@@ -1099,6 +1115,7 @@ void FModelInterface::OnSubmitOperationComplete(const FSCCommand& InCmd)
 			SubmittedCL = *SubmittedCLString;
 		}
 
+		FConfiguration::AddOrUpdateEntry(TEXT("$(SubmittedCL)"), SubmittedCL);
 
 		TArray<FAnalyticsEventAttribute> SubmitSuccessAttribs = MakeAnalyticsEventAttributeArray(
 			TEXT("Stream"), SourceControlService->GetCurrentStreamName(),
@@ -1116,7 +1133,10 @@ void FModelInterface::OnSubmitOperationComplete(const FSCCommand& InCmd)
 			}
 		}
 
-		FTelemetryService::Get()->SubmitSucceeded(MoveTemp(SubmitSuccessAttribs));
+		if (TSharedPtr<ITelemetryService> TelemetryService = ServiceProvider->GetService<ITelemetryService>())
+		{
+			TelemetryService->SubmitSucceeded(MoveTemp(SubmitSuccessAttribs));
+		}
 		
 		// We've submitted, or tried to submit and failed so we only let the user close the app
 		ChangeState(ESubmitToolAppState::Finished);
@@ -1141,6 +1161,11 @@ void FModelInterface::OnSubmitOperationComplete(const FSCCommand& InCmd)
 					}
 				}
 			}
+		}
+
+		if (FSubmitToolUserPrefs::Get()->bOpenTrackCL && !Parameters.GeneralParameters.RobomergeTrackUrl.IsEmpty() && SubmittedCLString != nullptr && SubmittedCLString->IsNumeric())
+		{
+			FPlatformProcess::LaunchURL(*FConfiguration::Substitute(Parameters.GeneralParameters.RobomergeTrackUrl), nullptr, nullptr);
 		}
 
 		SubmitFinishedCallback.Broadcast(true);
@@ -1184,12 +1209,12 @@ bool FModelInterface::Tick(float InDeltaTime)
 
 void FModelInterface::ChangeState(ESubmitToolAppState newState, bool bForce)
 {
-	ensure(IsInGameThread());
 	if (!IsInGameThread())
 	{
 		AsyncTask(ENamedThreads::GameThread, [newState, bForce] { ChangeState(newState,bForce); });
 		return;
 	}
+	ensure(IsInGameThread());
 
 	const ESubmitToolAppState CurrentState = SubmitToolState;
 	if (bForce)
@@ -1298,7 +1323,7 @@ void FModelInterface::ValidateChangelist() const
 	for (const TWeakPtr<const FValidatorBase>& Validator : ValidationService->GetTasks())
 	{
 		const TSharedPtr<const FValidatorBase> SharedValidator = Validator.Pin();
-		if (SharedValidator != nullptr && !SharedValidator->Definition->bIsDisabled && SharedValidator->IsRelevantToCL())
+		if (SharedValidator != nullptr && SharedValidator->IsEnabled() && SharedValidator->GetState() != EValidationStates::Not_Applicable)
 		{
 			Validators.Add(Validator);
 		}
@@ -1314,7 +1339,7 @@ void FModelInterface::ValidateSingle(const FName& ValidatorId, bool bForce) cons
 	for (const TWeakPtr<const FValidatorBase>& Validator : ValidationService->GetTasks())
 	{
 		const TSharedPtr<const FValidatorBase> SharedValidator = Validator.Pin();
-		if (SharedValidator != nullptr && SharedValidator->GetValidatorNameId() == ValidatorId && !SharedValidator->Definition->bIsDisabled && SharedValidator->IsRelevantToCL())
+		if (SharedValidator != nullptr && SharedValidator->GetValidatorNameId() == ValidatorId && SharedValidator->IsEnabled() && SharedValidator->GetState() != EValidationStates::Not_Applicable)
 		{
 			Validators.Add(Validator);
 		}
@@ -1330,7 +1355,7 @@ void FModelInterface::ValidateByArea(const ETaskArea InValidateArea) const
 	for (const TWeakPtr<const FValidatorBase>& Validator : ValidationService->GetTasks())
 	{
 		const TSharedPtr<const FValidatorBase> SharedValidator = Validator.Pin();
-		if (SharedValidator != nullptr && (SharedValidator->Definition->TaskArea & InValidateArea) != ETaskArea::None && !SharedValidator->Definition->bIsDisabled && SharedValidator->IsRelevantToCL())
+		if (SharedValidator != nullptr && (SharedValidator->Definition->TaskArea & InValidateArea) != ETaskArea::None && SharedValidator->IsEnabled() && SharedValidator->GetState() != EValidationStates::Not_Applicable)
 		{
 			Validators.Add(Validator);
 		}
@@ -1346,7 +1371,7 @@ void FModelInterface::PreValidate(const TArray<const TWeakPtr<const FValidatorBa
 	for (const TWeakPtr<const FValidatorBase>& Validator : InValidators)
 	{
 		const TSharedPtr<const FValidatorBase> SharedValidator = Validator.Pin();
-		if (SharedValidator != nullptr && !SharedValidator->Definition->bIsDisabled && SharedValidator->IsRelevantToCL())
+		if (SharedValidator != nullptr && SharedValidator->IsEnabled() && SharedValidator->GetState() != EValidationStates::Not_Applicable)
 		{
 			bRequiresShelf |= SharedValidator->Definition->bRequireShelveOperation;
 		}

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "GlobalShader.h"
 #include "DeferredShadingRenderer.h"
@@ -22,10 +23,19 @@
 static TAutoConsoleVariable<int32> CVarRayTracingTranslucency(
 	TEXT("r.RayTracing.Translucency"),
 	-1,
+	TEXT("Deprecated: Requires setting r.RayTracing.Translucency.Supported=1.\n")
 	TEXT("-1: Value driven by postprocess volume (default) \n")
 	TEXT(" 0: ray tracing translucency off (use raster) \n")
 	TEXT(" 1: ray tracing translucency enabled"),
 	ECVF_RenderThreadSafe | ECVF_Scalability);
+
+bool GRayTracingTranslucencySupported = false;
+static FAutoConsoleVariableRef CVarRayTracingTranslucencySupported(
+	TEXT("r.RayTracing.Translucency.Supported"),
+	GRayTracingTranslucencySupported,
+	TEXT("Enables support for RayTracing Translucency in the project (Deprecated)\n")
+	TEXT("This also controls the Primary Rays debug mode"),
+	ECVF_ReadOnly | ECVF_RenderThreadSafe);
 
 static bool GRayTracingTranslucencyForceOpaque = false;
 static FAutoConsoleVariableRef CVarRayTracingTranslucencyForceOpaque(
@@ -152,6 +162,10 @@ FRayTracingPrimaryRaysOptions GetRayTracingTranslucencyOptions(const FViewInfo& 
 
 bool ShouldRenderRayTracingTranslucency(const FViewInfo& View)
 {
+	if (!GRayTracingTranslucencySupported)
+	{
+		return false;
+	}
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	const bool bViewWithRaytracingTranslucency = View.FinalPostProcessSettings.TranslucencyType == ETranslucencyType::RayTraced_Deprecated;
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS

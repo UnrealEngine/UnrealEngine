@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Editor/RigVMVariableDetailCustomization.h"
 #include "Kismet2/BlueprintEditorUtils.h"
@@ -25,23 +26,18 @@
 #include "Widgets/Input/SComboButton.h"
 #include "Widgets/SToolTip.h"
 #include "RigVMDeveloperTypeUtils.h"
+#include "Templates/UnrealTemplate.h"
 
 
 #define LOCTEXT_NAMESPACE "RigVMVariableDetailCustomization"
 
 TSharedRef<IDetailCustomization> FRigVMVariableDetailCustomization::MakeInstance(TSharedPtr<IRigVMEditor> InEditor)
 {
-	const TArray<UObject*>* Objects = (InEditor.IsValid() ? InEditor->GetObjectsCurrentlyBeingEdited() : nullptr);
-	if (Objects && Objects->Num() == 1)
+	if (InEditor.IsValid())
 	{
-		if (FRigVMEditorAssetInterfacePtr Blueprint = (*Objects)[0])
+		if (FRigVMEditorAssetInterfacePtr Blueprint = InEditor->GetRigVMAssetInterface())
 		{
 			return MakeShareable(new FRigVMVariableDetailCustomization(InEditor, Blueprint));
-		}
-		else if ((*Objects)[0]->Implements<URigVMRuntimeAssetInterface>())
-		{
-			TScriptInterface<IRigVMRuntimeAssetInterface> RuntimeAsset = (*Objects)[0];
-			return MakeShareable(new FRigVMVariableDetailCustomization(InEditor, RuntimeAsset->GetEditorOnlyData()));
 		}
 	}
 
@@ -629,6 +625,8 @@ void FRigVMVariableDetailCustomization::OnFinishedChangingVariable(const FProper
 
 	if (FRigVMEditorAssetInterfacePtr Asset = Blueprint.Get())
 	{
+		TGuardValue<bool> SuspendDetailsPanelRefresh(Editor->GetSuspendDetailsPanelRefreshFlag(), true);
+
 		Asset->MarkAssetAsModified();
 		Asset->SetAssetStatus(ERigVMAssetStatus::RVMA_Dirty);
 
@@ -1079,15 +1077,13 @@ void FRigVMVariableDetailCustomization::OnMetaKeyValueChanged(const FText& NewMi
 	{
 		return;
 	}
+	FRigVMEditorAssetInterfacePtr Interface = Blueprint.Get();
 
 	if (CachedVariableName != NAME_None)
 	{
 		if ((CommitInfo == ETextCommit::OnEnter) || (CommitInfo == ETextCommit::OnUserMovedFocus))
 		{
-			if (BlueprintPtr->IsBlueprintAsset())
-			{
-				FBlueprintEditorUtils::SetBlueprintVariableMetaData(Cast<UBlueprint>(Blueprint.Get()), CachedVariableName, nullptr, Key, NewMinValue.ToString());
-			}
+			Interface->SetVariableMetadataValue(CachedVariableName, Key, NewMinValue.ToString());
 		}
 	}
 }

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "LandscapeEditorDetailCustomization_CopyPaste.h"
 #include "Widgets/Text/STextBlock.h"
@@ -35,7 +36,7 @@ TSharedRef<IDetailCustomization> FLandscapeEditorDetailCustomization_CopyPaste::
 BEGIN_SLATE_FUNCTION_BUILD_OPTIMIZATION
 void FLandscapeEditorDetailCustomization_CopyPaste::CustomizeDetails(IDetailLayoutBuilder& DetailBuilder)
 {
-	if (!IsToolActive("CopyPaste"))
+	if (!IsToolActive(UE::Landscape::Editor::Private::Tool::CopyPaste))
 	{
 		return;
 	}

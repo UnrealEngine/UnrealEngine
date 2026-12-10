@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "DisplayClusterLightCardEditorModule.h"
 
@@ -50,6 +51,7 @@ void FDisplayClusterLightCardEditorModule::ShutdownModule()
 	UnregisterSettings();
 	UnregisterDetailCustomizations();
 	UnregisterOperatorApp();
+	LightCardEditors.Empty();
 
 	if (ModuleChangedHandle.IsValid())
 	{
@@ -83,6 +85,41 @@ UDisplayClusterStageActorTemplate* FDisplayClusterLightCardEditorModule::GetDefa
 {
 	const UDisplayClusterLightCardEditorProjectSettings* Settings = GetDefault<UDisplayClusterLightCardEditorProjectSettings>();
 	return Settings->DefaultLightCardTemplate.LoadSynchronous();
+}
+
+FDisplayClusterLightCardEditorModule* FDisplayClusterLightCardEditorModule::GetLoaded()
+{
+	return FModuleManager::GetModulePtr<FDisplayClusterLightCardEditorModule>(IDisplayClusterLightCardEditor::ModuleName);
+}
+
+void FDisplayClusterLightCardEditorModule::RegisterLightCardEditor(const TSharedRef<FDisplayClusterLightCardEditor>& InLightCardEditor)
+{
+	PruneLightCardEditors();
+	LightCardEditors.Add(InLightCardEditor);
+}
+
+void FDisplayClusterLightCardEditorModule::PruneLightCardEditors()
+{
+	LightCardEditors.RemoveAll([](const TWeakPtr<FDisplayClusterLightCardEditor>& LightCardEditor)
+	{
+		return !LightCardEditor.IsValid();
+	});
+}
+
+TArray<TSharedRef<FDisplayClusterLightCardEditor>> FDisplayClusterLightCardEditorModule::GetLightCardEditors()
+{
+	PruneLightCardEditors();
+
+	TArray<TSharedRef<FDisplayClusterLightCardEditor>> OpenLightCardEditors;
+	for (const TWeakPtr<FDisplayClusterLightCardEditor>& LightCardEditor : LightCardEditors)
+	{
+		if (TSharedPtr<FDisplayClusterLightCardEditor> PinnedLightCardEditor = LightCardEditor.Pin())
+		{
+			OpenLightCardEditors.Add(PinnedLightCardEditor.ToSharedRef());
+		}
+	}
+
+	return OpenLightCardEditors;
 }
 
 void FDisplayClusterLightCardEditorModule::RegisterSettings()

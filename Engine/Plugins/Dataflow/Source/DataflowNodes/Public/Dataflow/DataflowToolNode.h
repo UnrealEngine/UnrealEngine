@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -23,6 +24,10 @@ struct FDataflowToolNodeSnapshot
 {
 	GENERATED_BODY()
 public:
+	explicit FDataflowToolNodeSnapshot(const FDateTime& CreationDate = FDateTime())
+		: Date(CreationDate)
+	{}
+
 	/** Returns the approximate amount of memory taken by the snapshot in bytes */
 	uint64 GetAllocatedSize() const;
 
@@ -44,7 +49,7 @@ public:
 private:
 	/** Date time at when the snapshot was created - Read-only */
 	UPROPERTY(VisibleAnywhere, Category = Snapshots)
-	FDateTime Date = FDateTime::Now();
+	FDateTime Date;
 
 	/** When true, this snapshot cannot be dropped if the maximum number of snapshot is reached and room needs to be made for a new one */
 	UPROPERTY(EditAnywhere, Category = Snapshots)
@@ -92,6 +97,9 @@ struct FDataflowToolNode : public FDataflowNode
 
 	UE_API FDataflowToolNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid());
 	UE_API virtual ~FDataflowToolNode();
+
+	/** Copy/paste-time payload for state that has no text serializer (the FManagedArrayCollection inside each snapshot). */
+	UE_API virtual void SerializeCopyPasteExtras(FArchive& Ar) override;
 
 public:
 	UE_API TConstArrayView<FDataflowToolNodeSnapshot> GetSnapshots() const;

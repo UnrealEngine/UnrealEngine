@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -29,8 +30,13 @@ struct CORE_API FMacCrashContext : public FApplePlatformCrashContext
 
 protected:
 	virtual bool GetPlatformAllThreadContextsString(FString& OutStr) const override;
+	virtual void AddPlatformSpecificProperties() const override;
 
 private:
+	/** Captured on the reporting thread, before stack walking or crash serialization can reenter Cocoa. */
+	uint64 CocoaThreadCallState;
+	double CocoaThreadCallWaitSeconds;
+
 	void AddThreadContext(
 		uint32 ThreadIdEnteredOn, 
 		uint32 ThreadId,

@@ -1,20 +1,23 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
 #include "GenerateMutableSource.h"
 #include "MuT/NodeMaterial.h"
-#include "MuT/NodeMaterialParameter.h"
+#include "MuT/NodeMaterialConvert.h"
 
 class UEdGraphPin;
 struct FMutableGraphGenerationContext;
 
-/** Generates or retrieves an already generated Material Parameter based on the Pin and Generation Context provided. 
- * @param Pin Does represent the pin from the node we want to use as source for the generation or retrieval of the Mutable Material Parameter Node.
+/** Generates a new Material Convert for a Material Parameter node. Each call returns a new node, so image parameters
+ * added by the caller only affect that break context. The Object is the cached Material Object parameter, so the runtime
+ * parameter is only declared once.
+ * @param Pin Material pin of the Material Parameter node.
  * @param GenerationContext The compilation context of the current compilation operation.
- * @return A pointer to the generated/retrieved Mutable NodeMaterialParameter
+ * @return A pointer to the generated Mutable NodeMaterialConvert.
  */
-UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMaterialParameter> GenerateMutableSourceMaterialParameter(const UEdGraphPin* Pin, FMutableGraphGenerationContext& GenerationContext);
+UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMaterialConvert> GenerateMutableSourceMaterialParameter(const UEdGraphPin* Pin, FMutableGraphGenerationContext& GenerationContext);
 
 // Add to this struct all the extra parameters that need to be passed to the GenerateMutableSourceMaterial function.
 struct FGenerationMaterialOptions 

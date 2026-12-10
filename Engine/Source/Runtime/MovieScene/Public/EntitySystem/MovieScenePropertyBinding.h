@@ -1,18 +1,16 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
 #include "UObject/NameTypes.h"
-#include "EntitySystem/MovieSceneComponentDebug.h"
-
 #include "MovieScenePropertyBinding.generated.h"
-
 
 /**
  * Source property binding information for an entity on a moviescene timeline
  * Comprises a leaf property name and a path and a cached boolean signifying whether the binding is allowed to perform a fast class-wise property lookup
  */
-USTRUCT()
+USTRUCT(meta = (PythonType))
 struct FMovieScenePropertyBinding
 {
 	GENERATED_BODY()
@@ -40,11 +38,11 @@ struct FMovieScenePropertyBinding
 #endif
 
 	/** Leaf name of the property to animate */
-	UPROPERTY()
+	UPROPERTY(meta = (PythonReadOnly))
 	FName PropertyName;
 
 	/** Full path to the property from the object including struct and array indirection */
-	UPROPERTY()
+	UPROPERTY(meta = (PythonReadOnly))
 	FName PropertyPath;
 
 	/** True if this property can be considered for fast property offset resolution(ie the property address is _always_ a constant offset from the obejct ptr), false otherwise */
@@ -59,4 +57,3 @@ struct TStructOpsTypeTraits<FMovieScenePropertyBinding> : public TStructOpsTypeT
 	enum { WithPostSerialize = true };
 };
 #endif // WITH_EDITORONLY_DATA
-

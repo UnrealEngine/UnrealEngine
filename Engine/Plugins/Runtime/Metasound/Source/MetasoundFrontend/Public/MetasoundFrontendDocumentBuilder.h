@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 #pragma once
 
 #include "Containers/Map.h"
@@ -499,9 +500,20 @@ PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 	// asset validation errors.
 	UE_API FMetasoundFrontendClassName GenerateNewClassName();
 
+	UE_DEPRECATED(5.8, "Use 'GenerateUniqueMemberName' instead, which protects against base names with invalid parameter characters.")
 	UE_API FName GenerateUniqueInputName(const FString& InBaseName) const;
+
+	UE_DEPRECATED(5.8, "Use 'GenerateUniqueMemberName' instead, which protects against base names with invalid parameter characters.")
 	UE_API FName GenerateUniqueOutputName(const FString& InBaseName) const;
+
+	UE_DEPRECATED(5.8, "Use 'GenerateUniqueMemberName' instead, which protects against base names with invalid parameter characters.")
 	UE_API FName GenerateUniqueVariableName(const FString& InBaseName) const;
+
+	// Generates a unique member name of the given class type. Utilizes the lexical string version of the class enum as the base candidate if
+	// no candidate name is provided. If the candidate name contains invalid characters (see 'Metasound::Frontend::GetInvalidMemberNameCharacters`
+	// for invalid characters in string format), falls back to using the class type lexical name. Appends numerical suffix until unique member is found.
+	// Asserts if provided ClassType is not associated with a member type (i.e. External, Graph, Invalid, Literal, Template).
+	UE_API FName GenerateUniqueMemberName(EMetasoundFrontendClassType ClassType, const FName* InCandidateName = nullptr) const;
 
 	UE_API Metasound::Frontend::FDocumentModifyDelegates& GetDocumentDelegates();
 

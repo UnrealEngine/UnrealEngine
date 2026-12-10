@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "OnDemandConfig.h"
 
@@ -543,6 +544,32 @@ TIoStatusOr<FOnDemandInstallCacheConfig> TryParseInstallCacheConfig(const TCHAR*
 		if (EagerDefragBlockCount > 0)
 		{
 			OutConfig.EagerDefragBlockCount = EagerDefragBlockCount;
+		}
+
+		const uint32 ChunkCreationTimeUnitSeconds = [ConfigPrefix, CommandLine]() -> uint32
+		{
+			const FString Param = FString::Printf(TEXT("-Iad.%s.ChunkCreationTimeUnitSeconds="), ConfigPrefix);
+			const FString ConfigKey = FString::Printf(TEXT("%s.ChunkCreationTimeUnitSeconds"), ConfigPrefix);
+
+			if (FString ParamValue; FParse::Value(CommandLine, *Param, ParamValue))
+			{
+				uint32 Count = 0;
+				LexFromString(Count, ParamValue);
+				return Count;
+			}
+			else if (int32 Count; GConfig->GetInt(TEXT("OnDemandInstall"), *ConfigKey, Count, GEngineIni))
+			{
+				if (Count > 0)
+				{
+					return static_cast<uint32>(Count);
+				}
+			}
+			return 0u;
+		}();
+
+		if (ChunkCreationTimeUnitSeconds > 0)
+		{
+			OutConfig.ChunkCreationTimeUnitSeconds = ChunkCreationTimeUnitSeconds;
 		}
 	};
 

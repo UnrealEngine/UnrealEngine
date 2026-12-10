@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Dataflow/DataflowGraph.h"
 
@@ -596,7 +597,7 @@ namespace UE::Dataflow
 							// ( added outputs for example that shift the index )
 							// in that case we try to recover by finding the next good node
 							// note we cannot just find by name as some nodes have inputs and outputs named the same 
-							// todo: implement a better way to serialize inputs and outputs seperately to avoid this case
+							// todo: implement a better way to serialize inputs and outputs separately to avoid this case
 							while (Connection && Connection->GetName() != ArName)
 							{
 								SkipOffset++;
@@ -750,13 +751,13 @@ namespace UE::Dataflow
 				if (!IsRunningCommandlet() && GIsEditor)  // Don't ensure during cooking or during non editor operations
 				{
 					ensureMsgf(false,
-						TEXT("Error: Missing registered node type (%s) will be removed from graph on load. Graph will fail to evaluate due to missing node (%s).")
+						TEXT("Error: Missing registered node type (%s) will be disabled on load. Graph will fail to evaluate due to missing node (%s).")
 						, *ArType.ToString(), *ArNodeName.ToString());
 				}
 				else
 				{
 					UE_LOGF(LogChaos, Display, 
-						"Error: Missing registered node type (%ls) will be removed from graph on load. Graph will fail to evaluate due to missing node (%ls)."
+						"Error: Missing registered node type (%ls) will be disabled on load. Graph will fail to evaluate due to missing node (%ls)."
 						, *ArType.ToString(), *ArNodeName.ToString());
 				}
 			}

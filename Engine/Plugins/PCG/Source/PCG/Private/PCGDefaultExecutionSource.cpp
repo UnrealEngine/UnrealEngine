@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "PCGDefaultExecutionSource.h"
 
@@ -58,12 +59,10 @@ UPCGGraphInstance* FPCGDefaultExecutionState::GetGraphInstance() const
 void FPCGDefaultExecutionState::OnGraphExecutionAborted(bool bQuiet, bool bCleanupUnusedResources)
 {
 	Source->CurrentGenerationTask = InvalidPCGTaskId;
-#if PCG_PROFILING_ENABLED
 	if (IPCGBaseSubsystem* Subsystem = GetSubsystem())
 	{
 		Subsystem->OnPCGSourceGenerationDone(Source, EPCGGenerationStatus::Aborted);
 	}
-#endif
 }
 
 void FPCGDefaultExecutionState::Cancel()
@@ -83,6 +82,12 @@ bool FPCGDefaultExecutionState::IsGenerating() const
 {
 	check(Source);
 	return Source->CurrentGenerationTask != InvalidPCGTaskId;
+}
+
+FPCGTaskId FPCGDefaultExecutionState::GetGenerationTaskId() const
+{
+	check(Source);
+	return Source->GetCurrentGenerationTask();
 }
 
 IPCGGraphExecutionSource* FPCGDefaultExecutionState::GetOriginalSource() const
@@ -215,13 +220,11 @@ void UPCGDefaultExecutionSource::Generate()
 					This->State->OnPostProcess(InContext->InputData);
 
 					This->CurrentGenerationTask = InvalidPCGTaskId;
-#if PCG_PROFILING_ENABLED
 					if (WeakSubsystem.IsValid())
 					{
 						WeakSubsystem->OnPCGSourceGenerationDone(This, EPCGGenerationStatus::Completed);
 					}
-#endif // PCG_PROFILING_ENABLED
-					
+
 					return true;
 				},
 				/*InExecutionSource=*/this,
@@ -233,12 +236,10 @@ void UPCGDefaultExecutionSource::Generate()
 			
 			CurrentGenerationTask = Subsystem->ScheduleGeneric(Params);
 		}
-#if PCG_PROFILING_ENABLED
 		else
 		{
 			Subsystem->OnPCGSourceGenerationDone(this, EPCGGenerationStatus::Aborted);
 		}
-#endif // PCG_PROFILING_ENABLED
 	}
 }
 

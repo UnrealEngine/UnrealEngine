@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "SStateTreeViewRow.h"
 #include "SStateTreeView.h"
@@ -26,10 +27,6 @@
 #include "Widgets/Layout/SWrapBox.h"
 #include "Widgets/Text/SRichTextBlock.h"
 #include "Widgets/Input/SButton.h"
-
-// @TODO: Dependency onto state centric to enable hierarchy driven colors. 
-// Should instead be driven by view model.
-#include "StateCentricView/StateCentricViewSettings.h"
 
 #define LOCTEXT_NAMESPACE "StateTreeEditor"
 
@@ -1283,6 +1280,11 @@ void SStateTreeViewRow::RequestRename() const
 	}
 }
 
+bool SStateTreeViewRow::DragWasDetected() const
+{
+	return bDragWasDetected;
+}
+
 FSlateColor SStateTreeViewRow::GetTitleColor(const float Alpha, const float Lighten) const
 {
 	const UStateTreeState* State = WeakState.Get();
@@ -1293,13 +1295,6 @@ FSlateColor SStateTreeViewRow::GetTitleColor(const float Alpha, const float Ligh
 	if (State && StateTreeViewModel)
 	{
 		Color = StateTreeViewModel->GetStateColor(State);
-
-		// @TODO: Dependency onto state centric to enable hierarchy driven colors. 
-		// Should instead be driven by view model.
-		if (UStateCentricViewSettings::IsStateCentricViewEnabled() && UStateCentricViewSettings::GetSchemaSettingsDefaultFallback(StateTreeViewModel.Get()).bEnableHierarchyDrivenColors)
-		{
-			Color = StateTreeViewModel->GetHierarchyBasedBackgroundColor(State);
-		}
 
 		if (IsRootState() || State->Type == EStateTreeStateType::Subtree)
 		{

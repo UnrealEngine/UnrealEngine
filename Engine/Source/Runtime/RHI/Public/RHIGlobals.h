@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -148,6 +149,9 @@ struct FRHIGlobals
 
 	// true if the RHI supports Vertex Shader UAV
 	bool SupportsVertexShaderUAVs = false;
+
+	// true if pixel shaders can read SV_PrimitiveID (an optional feature on some RHIs, e.g. primitive-index on the web)
+	bool SupportsPixelShaderPrimitiveID = true;
 
 	/** true if PF_G8 render targets are supported */
 	TRHIGlobal<bool> SupportsRenderTargetFormat_PF_G8 = true;
@@ -387,6 +391,10 @@ struct FRHIGlobals
 	/** True if the RHI supports texture streaming */
 	bool SupportsTextureStreaming = false;
 
+	/** True if the RHI creates a block-compressed texture only at a size that is whole blocks of its format (WebGPU), so the
+	 *  first mip a texture's resource is created at must be whole blocks */
+	bool RequiresWholeBlockTextureSizes = false;
+
 	/** Amount of memory allocated by streaming textures. In kilobytes. */
 	volatile uint64 StreamingTextureMemorySizeInKB = 0;
 
@@ -446,6 +454,9 @@ struct FRHIGlobals
 		/** Whether or not the RHI supports async ray trace dispatch calls. */
 		bool SupportsAsyncRayTraceDispatch = false;
 
+		/** Whether or not the RHI supports async indirect ray trace dispatch calls. Implies SupportsAsyncRayTraceDispatch and SupportsDispatchIndirect. */
+		bool SupportsAsyncRayTraceDispatchIndirect = false;
+
 		/** Whether or not the RHI supports NVIDIA Cluster Operations **/
 		bool SupportsClusterOps = false;
 
@@ -479,6 +490,9 @@ struct FRHIGlobals
 		/** Whether or not the RHI supports linear swept sphere primitives **/
 		bool SupportsLinearSweptSpheres = false;
 
+		/** Whether or not the RHI supports opacity micromaps **/
+		bool SupportsOpacityMicromaps = false;
+
 		/** Required alignment for ray tracing acceleration structures. */
 		uint32 AccelerationStructureAlignment = 0;
 
@@ -487,6 +501,9 @@ struct FRHIGlobals
 
 		/** Required alignment for ray tracing cluster-level acceleration structure templates. */
 		uint32 ClusterAccelerationStructureTemplateAlignment = 0;
+
+		/** Required alignment for opacity micromaps. */
+		uint32 OpacityMicromapAlignment = 0;
 
 		/** Required alignment for ray tracing scratch buffers. */
 		uint32 ScratchBufferAlignment = 0;
@@ -697,6 +714,13 @@ struct FRHIGlobals
 	/** true if the RHI supports RLM_WriteOnly_NoOverwrite */
 	bool SupportsMapWriteNoOverwrite = false;
 
+	/**
+	 * True if the RHI can efficiently clear a sub-region of a render target using the access/clear rect
+	 * (e.g. a fast hardware clear constrained to a rectangle) rather than clearing the whole resource.
+	 * Used to decide whether a partial render target clear beats a full compute-shader clear.
+	 */
+	bool SupportsFastPartialClear = false;
+
 	/** Tables of all MSAA sample offset for all MSAA supported. Use GetMSAASampleOffsets() to read it. */
 	FVector2f DefaultMSAASampleOffsets[1 + 2 + 4 + 8 + 16];
 
@@ -771,8 +795,11 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	/** True if RHI supports Linear texture format in 3D/Cube/Array texture */
 	bool SupportLinearTextureVolumeFormat = true;
 
-	/** true if the RHI supports shader execution reordering. */
+	/** true if the RHI supports shader execution reordering HitObject API. ReorderThread may be a no-op. */
 	bool SupportsShaderExecutionReordering = false;
+
+	/** true if shader execution reordering actually reorders threads. */
+	bool SupportsAcceleratedShaderExecutionReordering = false;
 
 	/** True if RHI needs the transitions from the high level for COPYSRC/COPYDEST*/
 	bool NeedsExtraTransitions = false;
@@ -783,7 +810,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	/** True if RHI is unable to service transitioning to ERHIAccess::Discard from all pipes to async compute. */
 	bool NeedsTransientDiscardOnGraphicsWorkaround = false;
 
-	/** True if lossy/fixed-rate compression of render targets is supporterd. */
+	/** True if lossy/fixed-rate compression of render targets is supported. */
 	bool SupportsLossyFramebufferCompression = false;
 
 	/** True if RHI supports supports using any slice or all slices of a texture array as render targets without creating the texture with the TargetArraySlicesIndependently flag. */
@@ -898,6 +925,7 @@ extern RHI_API FRHIGlobals GRHIGlobals;
 #define GTriggerGPUCrash                                       GRHIGlobals.TriggerGPUCrash
 #define GGPUTraceFileName                                      GRHIGlobals.GPUTraceFileName
 #define GRHISupportsTextureStreaming                           GRHIGlobals.SupportsTextureStreaming
+#define GRHIRequiresWholeBlockTextureSizes                     GRHIGlobals.RequiresWholeBlockTextureSizes
 #define GTexturePoolSize                                       GRHIGlobals.TexturePoolSize
 #define GPoolSizeVRAMPercentage                                GRHIGlobals.PoolSizeVRAMPercentage
 #define GDemotedLocalMemorySize                                GRHIGlobals.DemotedLocalMemorySize

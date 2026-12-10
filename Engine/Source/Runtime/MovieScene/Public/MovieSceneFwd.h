@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -93,7 +94,7 @@ enum class EUpdateClockSource : uint8
 /**
  * Bitfield flags that define special behavior for any UMovieSceneSequence.
  */
-UENUM(Flags)
+UENUM(Flags, meta=(PythonType))
 enum class EMovieSceneSequenceFlags : uint8
 {
 	/** Symbolic entry for no flags */
@@ -130,14 +131,14 @@ ENUM_CLASS_FLAGS(EMovieSceneSequenceFlags);
 /**
  * 
  */
-UENUM(Flags, meta=(Bitflags, UseEnumValuesAsMaskValuesInEditor = "true"))
+UENUM(Flags, meta=(Bitflags, UseEnumValuesAsMaskValuesInEditor = "true", PythonType))
 enum class EMovieSceneServerClientMask : uint8
 {
 	None           = 0 UMETA(Hidden),
 	Server         = 1 << 0,
 	Client         = 1 << 1,
 
-	All            = Server | Client UMETA(Hidden)
+	All            = Server | Client
 };
 ENUM_CLASS_FLAGS(EMovieSceneServerClientMask)
 

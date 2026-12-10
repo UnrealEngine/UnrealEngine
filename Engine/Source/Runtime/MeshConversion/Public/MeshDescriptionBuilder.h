@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -84,6 +85,12 @@ public:
 
 	/** Enable per-triangle integer attribute named PolyTriGroups */
 	MESHCONVERSION_API void EnablePolyGroups();
+	
+	/** Convert the PolyTriGroups attribute to polygon topology. If the attribute doesn't exist, or if there is an existing polygonization,
+	 *  then this function does nothing. Should only be called once all triangles have been added, since it deletes the PolyTriGroups attribute
+	 *  upon successful completion.
+	 */
+	MESHCONVERSION_API void CreatePolygonsFromPolyGroup();
 
 	/** Set the PolyTriGroups attribute value to a specific GroupID for a Triangle */
 	MESHCONVERSION_API void SetPolyGroupID(const FTriangleID& TriangleID, int GroupID);

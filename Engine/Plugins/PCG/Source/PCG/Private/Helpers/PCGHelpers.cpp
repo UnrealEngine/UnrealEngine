@@ -1,11 +1,12 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Helpers/PCGHelpers.h"
 
-#include "PCGComponent.h"
 #include "PCGContext.h"
 #include "PCGData.h"
 #include "PCGGraph.h"
+#include "PCGGraphExecutionStateInterface.h"
 #include "PCGModule.h"
 #include "PCGSettings.h"
 #include "PCGSubsystem.h"
@@ -15,6 +16,7 @@
 #include "Metadata/Accessors/PCGAttributeAccessorHelpers.h"
 
 #include "Components/BillboardComponent.h"
+#include "DrawDebugHelpers.h"
 #include "Landscape.h"
 #include "LandscapeProxy.h"
 #include "Algo/AnyOf.h"
@@ -797,8 +799,7 @@ namespace PCGHelpers
 			return;
 		}
 
-		const UPCGComponent* Component = Cast<UPCGComponent>(InContext->ExecutionSource.Get());
-		const FColor Color = InOverrideColor ? *InOverrideColor : FColor::MakeRandomSeededColor(Component ? (2 + Component->GetGenerationGridSize()) : 0);
+		const FColor Color = InOverrideColor ? *InOverrideColor : FColor::MakeRandomSeededColor(2 + InContext->ExecutionSource->GetExecutionState().GetGenerationGridSize());
 
 		PCGHelpers::ExecuteOnGameThread(TEXT("Execution debug"), [ExecutionSource = InContext->ExecutionSource, Color]()
 		{
@@ -810,24 +811,21 @@ namespace PCGHelpers
 				return;
 			}
 
-			const FBox Bounds = ExecutionSource->GetExecutionState().GetBounds();
-			const UPCGComponent* ComponentInner = Cast<UPCGComponent>(ExecutionSource.Get());
+			const IPCGGraphExecutionState& ExecutionState = ExecutionSource->GetExecutionState();
+			const FBox Bounds = ExecutionState.GetBounds();
 
 			// Unfortunately DrawDebugString does not work in editor.
-			if (ComponentInner && World->IsGameWorld())
+			if (World->IsGameWorld())
 			{
 				FString Text;
-				if (ComponentInner->GetGenerationGridSize() == PCGHiGenGrid::UnboundedGridSize())
+				if (ExecutionState.GetGenerationGridSize() == PCGHiGenGrid::UnboundedGridSize() || ExecutionState.GetGenerationGridSize() == PCGHiGenGrid::UninitializedGridSize())
 				{
-					if (ComponentInner->GetOwner())
-					{
-						Text = ComponentInner->GetOwner()->GetName();
-					}
+					Text = ExecutionState.GetDebugName();
 				}
 				else
 				{
-					const FIntVector CellCoord = UPCGActorHelpers::GetCellCoord(Bounds.GetCenter(), ComponentInner->GetGenerationGridSize(), ComponentInner->Use2DGrid());
-					Text = FString::Format(TEXT("{0} ({1}, {2}, {3})"), { ComponentInner->GetGenerationGridSize(), CellCoord.X, CellCoord.Y, CellCoord.Z });
+					const FIntVector CellCoord = ExecutionState.GetGenerationGridCoords();
+					Text = FString::Format(TEXT("{0} ({1}, {2}, {3})"), { ExecutionState.GetGenerationGridSize(), CellCoord.X, CellCoord.Y, CellCoord.Z });
 				}
 
 				DrawDebugString(World, Bounds.GetCenter() + FVector(0.0, 0.0, 100.0), Text, /*TestBaseActor=*/nullptr, Color, /*Duration=*/0.0f);

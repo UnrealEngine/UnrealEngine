@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -46,6 +47,9 @@ struct FHistoricalPoseIndex
 	int32 PoseIndex = INDEX_NONE;
 	FObjectKey DatabaseKey;
 };
+// Experimental, this feature might be removed without warning, not for production use
+UE_EXPERIMENTAL(6.0, "This API is experimental and might be removed without warning, not for production use.")
+FArchive& operator<<(FArchive& Ar, FHistoricalPoseIndex& Index);
 
 struct FPoseIndicesHistory
 {
@@ -55,6 +59,9 @@ struct FPoseIndicesHistory
 		
 	TMap<FHistoricalPoseIndex, float> IndexToTime;
 };
+// Experimental, this feature might be removed without warning, not for production use
+UE_EXPERIMENTAL(6.0, "This API is experimental and might be removed without warning, not for production use.")
+FArchive& operator<<(FArchive& Ar, FPoseIndicesHistory& History);
 
 struct IComponentSpacePoseProvider
 {
@@ -129,6 +136,16 @@ FArchive& operator<<(FArchive& Ar, FPoseHistoryEntry& Entry);
 
 } // namespace UE::PoseSearch
 
+struct FPoseSearchHistory;
+
+// Reads or writes a live pose history, collected poses included, for state snapshots rather than anything
+// persistent. The pose indices history is keyed by FObjectKey, which only means something in the process
+// that wrote it.
+//
+// Experimental, this feature might be removed without warning, not for production use
+UE_EXPERIMENTAL(6.0, "This API is experimental and might be removed without warning, not for production use.")
+UE_API FArchive& operator<<(FArchive& Ar, FPoseSearchHistory& History);
+
 // Experimental, this feature might be removed without warning, not for production use
 USTRUCT(Experimental, BlueprintType)
 struct FPoseSearchHistory
@@ -149,8 +166,8 @@ struct FPoseSearchHistory
 	UE_API bool GetCurveValueAtTime(float Time, const FName& CurveName, float& outcurvevalue, bool bExtrapolate = false) const;
 	UE_API void SetTrajectory(const FTransformTrajectory& InTrajectory, float InTrajectorySpeedMultiplier = 1.f);
 	UE_API void GenerateTrajectory(const UObject* AnimContext, float DeltaTime);
-	UE_API float GetTrajectorySpeedMultiplier() const { return TrajectorySpeedMultiplier; }
-	UE_API bool IsEmpty() const { return Entries.IsEmpty(); }
+	float GetTrajectorySpeedMultiplier() const { return TrajectorySpeedMultiplier; }
+	bool IsEmpty() const { return Entries.IsEmpty(); }
 	const UE::PoseSearch::FBoneToTransformMap& GetBoneToTransformMap() const { return BoneToTransformMap; }
 	const TConstArrayView<FName> GetCollectedCurves() const { return MakeConstArrayView(CollectedCurves); }
 
@@ -205,6 +222,9 @@ private:
 	// @todo: make it a UPROPERTY
 	// data structure containing the previously played pose indexes with their respective datababases
 	UE::PoseSearch::FPoseIndicesHistory PoseIndicesHistory;
+
+	// Most of what accumulates in here is not reflected
+	friend UE_API FArchive& operator<<(FArchive& Ar, FPoseSearchHistory& History);
 };
 
 namespace UE::PoseSearch

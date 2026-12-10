@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -15,6 +16,20 @@ extern RHI_API const FName LANGUAGE_OpenGL;
 extern RHI_API const FName LANGUAGE_Vulkan;
 extern RHI_API const FName LANGUAGE_Sony;
 extern RHI_API const FName LANGUAGE_Nintendo;
+
+/**
+ * A mobile shader platform's shading path, from its DataDrivenPlatformInfo (MobileShadingPath=Forward|Deferred). Lets one
+ * platform cook a forward and a deferred mobile shader platform side by side, which r.Mobile.ShadingPath (one value per
+ * ini platform) cannot express. Unset: r.Mobile.ShadingPath decides, as before.
+ */
+enum class EShaderPlatformMobileShadingPath : uint8
+{
+	ProjectSetting = 0,
+	Forward = 1,
+	Deferred = 2,
+
+	NumBits = 2
+};
 
 class FGenericDataDrivenShaderPlatformInfo
 {
@@ -53,7 +68,7 @@ class FGenericDataDrivenShaderPlatformInfo
 	uint32 bSupportsRayTracingClusterOps : 1; // Accelerated building and ray tracing of Nanite clusters
 	uint32 bSupportsPathTracing : 1; // Whether real-time path tracer is supported on this platform (avoids compiling unnecessary shaders)
 	uint32 bSupportsShaderExecutionReordering : 1; // Does the platform support Shader Execution Reordering extensions?
-	uint32 bSupportsGPUScene : 1;
+
 	uint32 bSupportsUnrestrictedHalfFloatBuffers : 1;
 	uint32 bSupportsPrimitiveShaders : 1;
 	uint32 bSupportsUInt64ImageAtomics : 1;
@@ -67,6 +82,7 @@ class FGenericDataDrivenShaderPlatformInfo
 	uint32 bSupportsWavePermute : 1;
 	uint32 MinimumWaveSize : 8;
 	uint32 MaximumWaveSize : 8;
+	uint32 ThreadGroupSizeMode : 1; // Used by some shaders to set platform specific thread group sizes
 	uint32 bSupportsIntrinsicWaveOnce : 1;
 	uint32 bSupportsConservativeRasterization : 1;
 	uint32 bStripNaniteVertexShaders : 1;
@@ -113,6 +129,7 @@ class FGenericDataDrivenShaderPlatformInfo
 	uint32 bSupportsDescriptorRange : 1;
 	uint32 StaticShaderBindingLayoutSupport : int32(ERHIStaticShaderBindingLayoutSupport::NumBits);
 	uint32 bSupportsVolumeTextureAtomics : 1;
+	uint32 bSupportsTextureAtomics : 1; // 32-bit Interlocked* operations on a RWTexture2D<uint>
 	uint32 bSupportsROV : 1;
 	uint32 bSupportsOIT : 1;
 	uint32 bSupportsRealTypes : int32(ERHIFeatureSupport::NumBits);
@@ -135,6 +152,7 @@ class FGenericDataDrivenShaderPlatformInfo
 	uint32 bSupportsDLSSShaders : 1;
 	uint32 bSupportsAdaptiveGBuffer : 1;
 	uint32 bSupportsSpecializationConstants : 1;
+	uint32 MobileShadingPath : int32(EShaderPlatformMobileShadingPath::NumBits);
 
 	// NOTE: When adding fields, you must also add to ParseDataDrivenShaderInfo!
 	uint32 bContainsValidPlatformInfo : 1;
@@ -492,16 +510,16 @@ public:
 		return Infos[Platform].MaximumWaveSize;
 	}
 
+	static inline const uint32 GetThreadGroupSizeMode(const FStaticShaderPlatform Platform)
+	{
+		check(IsValid(Platform));
+		return Infos[Platform].ThreadGroupSizeMode;
+	}
+
 	static inline const bool GetSupportsTemporalHistoryUpscale(const FStaticShaderPlatform Platform)
 	{
 		check(IsValid(Platform));
 		return Infos[Platform].bSupportsTemporalHistoryUpscale;
-	}
-
-	static inline const bool GetSupportsGPUScene(const FStaticShaderPlatform Platform)
-	{
-		check(IsValid(Platform));
-		return Infos[Platform].bSupportsGPUScene;
 	}
 
 	static inline const bool GetRequiresExplicit128bitRT(const FStaticShaderPlatform Platform)
@@ -793,6 +811,11 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		return Infos[Platform].bSupportsVolumeTextureAtomics;
 	}
 
+	static inline const bool GetSupportsTextureAtomics(const FStaticShaderPlatform Platform)
+	{
+		return Infos[Platform].bSupportsTextureAtomics;
+	}
+
 	static inline const bool GetSupportsPipelineShaders(const FStaticShaderPlatform Platform)
 	{
 		return Infos[Platform].bSupportsShaderPipelines;
@@ -905,6 +928,12 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	{
 		check(IsValid(Platform));
 		return Infos[Platform].bSupportsSpecializationConstants;
+	}
+
+	static inline const EShaderPlatformMobileShadingPath GetMobileShadingPath(const FStaticShaderPlatform Platform)
+	{
+		check(IsValid(Platform));
+		return EShaderPlatformMobileShadingPath(Infos[Platform].MobileShadingPath);
 	}
 
 	static inline const bool IsValid(const FStaticShaderPlatform Platform)
@@ -1084,13 +1113,42 @@ inline bool RHISupportsSeparateMSAAAndResolveTextures(const FStaticShaderPlatfor
 	return !IsMetalMobilePlatform(Platform);
 }
 
+/**
+ * The Wasm platform extension's WebGPU shader platforms, by DDPI name (their static slots are defined by the
+ * extension, so engine code cannot name them). False on every other platform.
+ */
+inline bool IsWebGPUSM5ShaderPlatform(const FStaticShaderPlatform Platform)
+{
+	static const FName Name(TEXT("SP_WEBGPU_SM5")), NameBare(TEXT("WEBGPU_SM5"));
+	return FDataDrivenShaderPlatformInfo::IsValid(Platform)
+		&& (FDataDrivenShaderPlatformInfo::GetName(Platform) == Name || FDataDrivenShaderPlatformInfo::GetName(Platform) == NameBare);
+}
+
+inline bool IsWebGPUShaderPlatform(const FStaticShaderPlatform Platform)
+{
+	// The mobile forward, mobile deferred and SM5 tiers
+	static const FName Name(TEXT("SP_WEBGPU_ES3_1")), NameBare(TEXT("WEBGPU_ES3_1"));
+	static const FName NameDeferred(TEXT("SP_WEBGPU_ES3_1_DEFERRED")), NameDeferredBare(TEXT("WEBGPU_ES3_1_DEFERRED"));
+	if (IsWebGPUSM5ShaderPlatform(Platform))
+	{
+		return true;
+	}
+	if (!FDataDrivenShaderPlatformInfo::IsValid(Platform))
+	{
+		return false;
+	}
+	const FName PlatformName = FDataDrivenShaderPlatformInfo::GetName(Platform);
+	return PlatformName == Name || PlatformName == NameBare || PlatformName == NameDeferred || PlatformName == NameDeferredBare;
+}
+
 inline bool RHISupportsGeometryShaders(const FStaticShaderPlatform Platform)
 {
 	return IsFeatureLevelSupported(Platform, ERHIFeatureLevel::SM5)
 		&& !IsMetalPlatform(Platform)
 		&& !IsVulkanMobilePlatform(Platform)
 		&& !IsVulkanMobileSM5Platform(Platform)
-		&& !(FDataDrivenShaderPlatformInfo::GetIsPreviewPlatform(Platform) && FDataDrivenShaderPlatformInfo::GetIsSPIRV(Platform));
+		&& !(FDataDrivenShaderPlatformInfo::GetIsPreviewPlatform(Platform) && FDataDrivenShaderPlatformInfo::GetIsSPIRV(Platform))
+		&& !IsWebGPUShaderPlatform(Platform);   // WebGPU has no geometry shaders
 }
 
 inline bool RHIHasTiledGPU(const FStaticShaderPlatform Platform)
@@ -1149,7 +1207,10 @@ inline bool RHISupportsMSAA(const FStaticShaderPlatform Platform)
 
 inline bool RHISupportsBufferLoadTypeConversion(const FStaticShaderPlatform Platform)
 {
-	return !IsMetalPlatform(Platform) && !IsOpenGLPlatform(Platform);
+	// WebGPU has no typed buffers, so SP_WEBGPU_SM5 reads a 16-bit typed view as 32-bit words. Without the
+	// conversion the light grid and the DF shadow tiles use 32-bit elements. (The mobile tier is unchanged: it is mobile, and
+	// has no distance fields.)
+	return !IsMetalPlatform(Platform) && !IsOpenGLPlatform(Platform) && !IsWebGPUSM5ShaderPlatform(Platform);
 }
 
 /** Whether the platform supports reading from volume textures (does not cover rendering to volume textures). */

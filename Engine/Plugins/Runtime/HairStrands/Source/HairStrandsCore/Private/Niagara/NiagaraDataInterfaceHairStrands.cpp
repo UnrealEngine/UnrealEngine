@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Niagara/NiagaraDataInterfaceHairStrands.h"
 #include "NiagaraCompileHashVisitor.h"
@@ -1063,7 +1064,7 @@ static void InterpolateGroomGuides(
 		FInterpolateGroomGuidesCS::FPermutationDomain InterpolationDomain;
 		InterpolationDomain.Set<FInterpolateGroomGuidesCS::FInterpolationType>(!bIsRootValid);
 
-		TShaderMapRef<FInterpolateGroomGuidesCS> ComputeShader(GetGlobalShaderMap(GMaxRHIFeatureLevel), InterpolationDomain);
+		TShaderMapRef<FInterpolateGroomGuidesCS> ComputeShader(GetGlobalShaderMap(GMaxRHIShaderPlatform), InterpolationDomain);
 
 		FInterpolateGroomGuidesCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FInterpolateGroomGuidesCS::FParameters>();
 		PassParameters->StrandsSize = StrandsSize;
@@ -3510,16 +3511,14 @@ void UNiagaraDataInterfaceHairStrands::GetCommonHLSL(FString& OutHLSL)
 
 bool UNiagaraDataInterfaceHairStrands::AppendCompileHash(FNiagaraCompileHashVisitor* InVisitor) const
 {
-	if (!Super::AppendCompileHash(InVisitor))
-		return false;
-
+	bool bSuccess = Super::AppendCompileHash(InVisitor);
 	for (const TCHAR* CommonFile : NDIHairStrandsLocal::CommonShaderFiles)
 	{
-		InVisitor->UpdateString(TEXT("NiagaraDataInterfaceHairStrandsHLSLSource"), GetShaderFileHash(CommonFile, EShaderPlatform::SP_PCD3D_SM5).ToString());
+		bSuccess &= InVisitor->UpdateShaderFile(CommonFile);
 	}
-	InVisitor->UpdateString(TEXT("NiagaraDataInterfaceHairStrandsTemplateHLSLSource"), GetShaderFileHash(NDIHairStrandsLocal::TemplateShaderFile, EShaderPlatform::SP_PCD3D_SM5).ToString());
+	bSuccess &= InVisitor->UpdateShaderFile(NDIHairStrandsLocal::TemplateShaderFile);
 
-	return true;
+	return bSuccess;
 }
 
 void UNiagaraDataInterfaceHairStrands::GetParameterDefinitionHLSL(const FNiagaraDataInterfaceGPUParamInfo& ParamInfo, FString& OutHLSL)
@@ -3567,7 +3566,7 @@ void UNiagaraDataInterfaceHairStrands::SetShaderParameters(const FNiagaraDataInt
 
 		// Projection Buffers
 		const bool bHasSkinnedInterpolation = InstanceRDG.IsRootValid();
-		const EHairSimulationInterpolationMode InterpolationModeValue = bHasSkinnedInterpolation ? (ProxyData->GlobalInterpolation ?
+		const EHairSimulationInterpolationMode InterpolationModeValue = bHasSkinnedInterpolation ? ((ProxyData->GlobalInterpolation && InstanceRDG.SampleCount > 0) ?
 			EHairSimulationInterpolationMode::RBF : EHairSimulationInterpolationMode::Skinned) : EHairSimulationInterpolationMode::Rigid;
 
 		// Simulation setup (we update the rest configuration based on the deformed positions 

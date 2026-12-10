@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -94,6 +95,9 @@ public:
 
 	/** @return the number of root nodes this tree contains */
 	int32 GetNumRootNodes() const { return RootNodes.Num(); }
+
+	/** @return true if this tree contains any root node other than a default outliner spacer */
+	UE_API bool HasContentRootNodes() const;
 
 	UE_API float GetVirtualTop() const;
 

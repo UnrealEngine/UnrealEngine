@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 
 #include "SRigVMActionMenu.h"
@@ -19,6 +20,8 @@
 #include "RigVMBlueprintLegacy.h"
 #include "RigVMBlueprintUtils.h"
 #include "EdGraph/NodeSpawners/RigVMEdGraphNodeSpawner.h"
+#include "EdGraph/RigVMEdGraphSchema.h"
+#include "EdGraphNode_Comment.h"
 #include "Widgets/Input/SCheckBox.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Widgets/SToolTip.h"
@@ -42,23 +45,13 @@ struct FRigVMAction_PromoteVariable : public FEdGraphSchemaAction
 	// FEdGraphSchemaAction interface
 	virtual UEdGraphNode* PerformAction( class UEdGraph* ParentGraph, UEdGraphPin* FromPin, const FVector2f& Location, bool bSelectNewNode = true) override
 	{
-		if( ( ParentGraph != NULL ) && ( FromPin != NULL ) )
+		if (!ParentGraph || !FromPin)
 		{
-			if (FRigVMEditorAssetInterfacePtr RigVMBlueprint = FRigVMBlueprintUtils::FindAssetForGraph(ParentGraph))
-			{
-				if (URigVMController* Controller = RigVMBlueprint->GetController(ParentGraph))
-				{
-					if(const URigVMEdGraphNode* RigNode = Cast<URigVMEdGraphNode>(FromPin->GetOwningNode()))
-					{
-						if(const URigVMPin* ModelPin = RigNode->GetModelPinFromPinPath(FromPin->GetName()))
-						{
-							Controller->PromotePinToVariable(ModelPin->GetPinPath(), true, FDeprecateSlateVector2D(Location), true, true);
-						}
-					}
-				}
-			}
+			return nullptr;
 		}
-		return NULL;
+
+		FRigVMEdGraphSchemaAction_PromoteToVariable Action(FromPin, !bToMemberVariable);
+		return Action.PerformAction(ParentGraph, FromPin, Location, bSelectNewNode);
 	}
 	// End of FEdGraphSchemaAction interface
 
@@ -205,7 +198,8 @@ void SRigVMActionMenu::Construct( const FArguments& InArgs, TSharedPtr<IRigVMEdi
 						.OnGetActionList(this, &SRigVMActionMenu::OnGetActionList)
 						.DraggedFromPins(DraggedFromPins)
 						.GraphObj(GraphObj)
-						
+						.bAllowPreselectedItemActivation(true)
+
 				]
 
 				// PROGRESS BAR
@@ -316,11 +310,16 @@ TSharedRef<FGraphActionListBuilderBase> SRigVMActionMenu::OnGetActionList()
 		
 		for (TSharedRef<URigVMEdGraphNodeSpawner>& NodeSpawner : NodeSpawners)
 		{
+			// Forward MenuKeywords as the 5th arg so it lands in FEdGraphSchemaAction::Keywords
+			// and gets parsed into FullSearchText. Without this, the runtime-asset menu path
+			// drops every spawner's keywords on the floor (the Blueprint-database path used
+			// for URigVMBlueprint preserves them via FRigVMActionMenuItem -> FBlueprintActionUiSpec).
 			TSharedPtr<FRigVMGraphSchemaAction_NewNode> NewNodeAction(new FRigVMGraphSchemaAction_NewNode(
 					NodeSpawner->GetMenuCategory(),
 					NodeSpawner->GetMenuName(),
 					NodeSpawner->GetMenuTooltip(),
-					0
+					0,
+					NodeSpawner->GetMenuKeywords()
 				));
 			NewNodeAction->NodeSpawner = NodeSpawner;
 
@@ -421,6 +420,12 @@ TSharedRef<SWidget> SRigVMActionMenu::OnCreateWidgetForAction(FCreateWidgetForAc
 		{
 			FRigVMGraphSchemaAction_NewNode* NodeSpawnerAction = (FRigVMGraphSchemaAction_NewNode*)GraphAction.Get();
 			IconBrush = NodeSpawnerAction->NodeSpawner->GetMenuIcon().GetOptionalIcon();
+		}
+		else if (GraphAction->GetTypeId() == FRigVMEdGraphSchemaAction_NewComment::StaticGetTypeId())
+		{
+			FLinearColor CommentIconColor = FLinearColor::White;
+			IconBrush = GetDefault<UEdGraphNode_Comment>()->GetIconAndTint(CommentIconColor).GetOptionalIcon();
+			IconColor = CommentIconColor;
 		}
 	}
 	TSharedRef<SWidget> IconWidget = SPinTypeSelector::ConstructPinTypeImage(

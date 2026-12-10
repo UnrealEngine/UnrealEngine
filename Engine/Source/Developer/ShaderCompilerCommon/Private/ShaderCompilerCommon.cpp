@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "ShaderCompilerCommon.h"
 #include "ShaderParameterParser.h"
@@ -15,7 +16,6 @@
 #include "ShaderCompilerDefinitions.h"
 #include "ShaderPreprocessor.h"
 #include "ShaderPreprocessTypes.h"
-#include "ShaderSymbolExport.h"
 #include "ShaderMinifier.h"
 #include "Algo/Sort.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
@@ -97,6 +97,7 @@ void UE::ShaderCompilerCommon::BuildShaderResourceTable(const FShaderCompilerRes
 	BuildResourceTableTokenStream(GenericSRT.SamplerMap,             GenericSRT.MaxBoundResourceTable, OutSRT.SamplerMap,             bGenerateEmptyTokenStreamIfNoResources);
 	BuildResourceTableTokenStream(GenericSRT.UnorderedAccessViewMap, GenericSRT.MaxBoundResourceTable, OutSRT.UnorderedAccessViewMap, bGenerateEmptyTokenStreamIfNoResources);
 	BuildResourceTableTokenStream(GenericSRT.ResourceCollectionMap,  GenericSRT.MaxBoundResourceTable, OutSRT.ResourceCollectionMap,  bGenerateEmptyTokenStreamIfNoResources);
+	BuildResourceTableTokenStream(GenericSRT.UniformBlockMap,        GenericSRT.MaxBoundResourceTable, OutSRT.UniformBlockMap,        bGenerateEmptyTokenStreamIfNoResources);
 }
 
 static bool DoesUniformBufferNeedReflectedMembers(const TMap<FString, FUniformBufferEntry>& UniformBufferMap, FStringView UniformBufferName)
@@ -118,6 +119,18 @@ bool BuildResourceTableMapping(
 	FShaderParameterMap& ParameterMap,
 	FShaderCompilerResourceTable& OutSRT)
 {
+	bool bSupportsUniformBufferObjects = false;
+	return BuildResourceTableMapping(ResourceTableMap, UniformBufferMap, UsedUniformBufferSlots, ParameterMap, OutSRT, bSupportsUniformBufferObjects);
+}
+
+bool BuildResourceTableMapping(
+	const FShaderResourceTableMap& ResourceTableMap,
+	const TMap<FString, FUniformBufferEntry>& UniformBufferMap,
+	TBitArray<>& UsedUniformBufferSlots,
+	FShaderParameterMap& ParameterMap,
+	FShaderCompilerResourceTable& OutSRT,
+	bool bSupportsUniformBufferObjects)
+{
 	check(OutSRT.ResourceTableBits == 0);
 	check(OutSRT.ResourceTableLayoutHashes.Num() == 0);
 
@@ -129,8 +142,16 @@ bool BuildResourceTableMapping(
 	{
 		const FString& Name = Entry.UniformBufferMemberName;
 
+		TOptional<FParameterAllocation> Allocation = ParameterMap.FindAndRemoveParameterAllocation(Name);
+
+		// A uniform block declared as a UBO is reflected under its standalone cbuffer name.
+		if (!Allocation && IsShaderParameterTypeUniformBlock(static_cast<EUniformBufferBaseType>(Entry.Type)))
+		{
+			Allocation = ParameterMap.FindAndRemoveParameterAllocation(UE::ShaderParameters::UniformBlockCBufferPrefix + Name);
+		}
+
 		// If the shaders uses this member (eg View_PerlinNoise3DTexture)...
-		if (TOptional<FParameterAllocation> Allocation = ParameterMap.FindAndRemoveParameterAllocation(Name))
+		if (Allocation)
 		{
 			FStringView UniformBufferName = Entry.GetUniformBufferName();
 
@@ -195,6 +216,19 @@ bool BuildResourceTableMapping(
 			case UBMT_RDG_TEXTURE_UAV:
 			case UBMT_RDG_BUFFER_UAV:
 				OutSRT.UnorderedAccessViewMap.Add(ResourceMap);
+				break;     
+			case UBMT_RDG_UNIFORM_BLOCK:
+			case UBMT_UNIFORM_BLOCK:
+				// Follow what the shader declared (see UB_UNIFORM_BLOCK_DECL).
+				if (bSupportsUniformBufferObjects && ParameterType == EShaderParameterType::UniformBuffer)
+				{
+					// For UBOs the bind target is the standalone cbuffer's BufferIndex (its bind slot), not BaseIndex (which is always 0 for UB-type parameters).
+					OutSRT.UniformBlockMap.Add(FRHIResourceTableEntry::Create(UniformBufferIndex, Entry.ResourceIndex, Allocation->BufferIndex));
+				}
+				else
+				{
+					OutSRT.ShaderResourceViewMap.Add(ResourceMap);
+				}
 				break;
 			default:
 				return false;

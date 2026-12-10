@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 #pragma once
 
 #include "Chaos/CollectionEmbeddedSpringConstraintFacade.h"
@@ -9,6 +10,12 @@
 #include "Chaos/PBDSoftsSolverParticles.h"
 #include "Chaos/SoftsSolverParticlesRange.h"
 #include "Containers/Array.h"
+
+namespace Chaos
+{
+	class FDebugDrawHandle;
+}
+struct FDeformableDebugDrawParams;
 
 namespace Chaos::Softs
 {
@@ -39,6 +46,8 @@ namespace Chaos::Softs
 
 #if CHAOS_DEBUG_DRAW
 		const TArray<bool>& GetConstraintIsActive() const { return ConstraintIsActive; }
+
+		CHAOS_API void DebugDraw(const FSolverParticlesRange& Particles, const Chaos::FDebugDrawHandle& Handle, const FDeformableDebugDrawParams& Params) const;
 #endif
 
 	private:

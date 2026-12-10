@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "GameFramework/PawnMovementComponent.h"
 #include "GameFramework/Pawn.h"
@@ -35,7 +36,13 @@ void UPawnMovementComponent::Serialize(FArchive& Ar)
 	APawn* CurrentPawnOwner = PawnOwner;
 	Super::Serialize(Ar);
 
-	if (Ar.IsLoading())
+	if (Ar.IsLoading() 
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+		// This Serialize function was originally added to skip loading a transient property
+		// saved prior to making it transient but we need to serialize everything when migrating objects
+		&& !Ar.IsMigratingRemoteObjects()
+#endif
+		)
 	{
 		// This was marked Transient so it won't be saved out, but we need still to reject old saved values.
 		PawnOwner = CurrentPawnOwner;

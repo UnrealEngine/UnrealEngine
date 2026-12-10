@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "UObject/PropertyOptional.h"
 
@@ -8,6 +9,8 @@
 #include "UObject/GarbageCollectionSchema.h"
 #include "UObject/LinkerLoad.h"
 #include "UObject/ObjectInstancingGraph.h"
+#include "UObject/OverridableManager.h"
+#include "UObject/OverriddenPropertySet.h"
 #include "UObject/PropertyHelper.h"
 #include "UObject/PropertyTypeName.h"
 
@@ -475,7 +478,14 @@ void FOptionalProperty::InstanceSubobjects(void* Data, void const* DefaultData, 
 		&& IsSet(Data)
 		&& (ValueProperty->ContainsInstancedObjectProperty() || InOwner->GetClass()->ShouldUseDynamicSubobjectInstancing()))
 	{
-		ValueProperty->InstanceSubobjects(Data, DefaultData ? GetValuePointerForReadIfSet(DefaultData) : nullptr, InOwner, InstanceGraph);
+		const void* DefaultValue = nullptr;
+		if (DefaultData && FOverridableSerializationLogic::GetCurrentOverriddenPropertyOperation(InOwner) != EOverriddenPropertyOperation::Replace)
+		{
+			DefaultValue = GetValuePointerForReadIfSet(DefaultData);
+		}
+		
+		FOverridablePropertyPathScope PropertyPathScope(ValueProperty);
+		ValueProperty->InstanceSubobjects(Data, DefaultValue, InOwner, InstanceGraph);
 	}
 }
 

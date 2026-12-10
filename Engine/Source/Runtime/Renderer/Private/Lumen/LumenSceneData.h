@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -9,9 +10,9 @@
 #include "Lumen/Lumen.h"
 #include "Lumen/LumenHeightfields.h"
 #include "Lumen/LumenSparseSpanArray.h"
-#include "Lumen/LumenSceneGPUDrivenUpdate.h"
 #include "Lumen/LumenSurfaceCacheFeedback.h"
 #include "Lumen/LumenUniqueList.h"
+#include "Lumen/LumenWorldCache.h"
 #include "StochasticLighting/StochasticLighting.h"
 #include "LumenDefinitions.h"
 #include "MeshCardRepresentation.h"
@@ -38,24 +39,24 @@ class FLumenMeshCards;
 class FLumenViewState;
 class FMeshCardsBuildData;
 class FPrimitiveSceneInfo;
+class FViewInfo;
 class FViewUniformShaderParameters;
 class FRDGScatterUploadBuilder;
 struct FLumenPageTableEntry;
+struct FTranslucencyVelocityContext;
 
 BEGIN_GLOBAL_SHADER_PARAMETER_STRUCT(FLumenCardScene, )
 	SHADER_PARAMETER(uint32, NumCards)
 	SHADER_PARAMETER(uint32, NumMeshCards)
 	SHADER_PARAMETER(uint32, NumCardPages)
 	SHADER_PARAMETER(uint32, NumHeightfields)
-	SHADER_PARAMETER(uint32, NumPrimitiveGroups)
 	SHADER_PARAMETER(FVector2f, PhysicalAtlasSize)
 	SHADER_PARAMETER(FVector2f, InvPhysicalAtlasSize)
-	SHADER_PARAMETER(float, IndirectLightingAtlasDownsampleFactor)
 	SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<float4>, CardData)
 	SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<float4>, CardPageData)
+	SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint4>, CardPageUpdateData)
 	SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<float4>, MeshCardsData)
 	SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<float4>, HeightfieldData)
-	SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<float4>, PrimitiveGroupData)
 	SHADER_PARAMETER_RDG_BUFFER_SRV(ByteAddressBuffer, PageTableBuffer)
 	SHADER_PARAMETER_RDG_BUFFER_SRV(ByteAddressBuffer, SceneInstanceIndexToMeshCardsIndexBuffer)
 	SHADER_PARAMETER_RDG_TEXTURE(Texture2D, AlbedoAtlas)
@@ -1012,17 +1013,16 @@ struct FLumenSceneFrameTemporaries
 	FRDGTextureRef RadiosityNumFramesAccumulatedAtlas = nullptr;
 	FRDGTextureRef FinalLightingAtlas = nullptr;
 	FRDGBufferRef TileShadowDownsampleFactorAtlas = nullptr;
-	FRDGTextureRef DiffuseLightingAndSecondMomentHistoryAtlas = nullptr;
-	FRDGTextureRef NumFramesAccumulatedHistoryAtlas = nullptr;
 
 	FRDGBufferSRV* CardBufferSRV = nullptr;
 	FRDGBufferSRV* MeshCardsBufferSRV = nullptr;
 	FRDGBufferSRV* HeightfieldBufferSRV = nullptr;
-	FRDGBufferSRV* PrimitiveGroupBufferSRV = nullptr;
 	FRDGBufferSRV* SceneInstanceIndexToMeshCardsIndexBufferSRV = nullptr;
 	FRDGBufferSRV* PageTableBufferSRV = nullptr;
 	FRDGBufferSRV* CardPageBufferSRV = nullptr;
 	FRDGBufferUAV* CardPageBufferUAV = nullptr;
+	FRDGBufferSRVRef CardPageUpdateDataBufferSRV = nullptr;
+	FRDGBufferUAVRef CardPageUpdateDataBufferUAV = nullptr;
 
 	FRDGBufferUAV* CardPageLastUsedBufferUAV = nullptr;
 	FRDGBufferSRV* CardPageLastUsedBufferSRV = nullptr;
@@ -1032,10 +1032,10 @@ struct FLumenSceneFrameTemporaries
 
 	TArray<FRDGTextureRef, TInlineAllocator<LUMEN_MAX_VIEWS>> ScreenProbeGatherRadianceCacheIndirectionTextures;
 
+	TArray<FLumenWorldCacheViewContext, TInlineAllocator<LUMEN_MAX_VIEWS>> WorldCacheViewContexts;
+
 	TRDGUniformBufferRef<FLumenCardScene> LumenCardSceneUniformBuffer = nullptr;
 
-	FRHIGPUBufferReadback* SceneAddOpsReadbackBuffer = nullptr;
-	FRHIGPUBufferReadback* SceneRemoveOpsReadbackBuffer = nullptr;
 	FRHIGPUBufferReadback* SurfaceCacheFeedbackBuffer = nullptr;
 
 	UE::Tasks::FTask UpdateSceneTask;
@@ -1067,6 +1067,10 @@ struct FLumenSceneFrameTemporaries
 	FLumenSharedRT ReservoirTraceHitDistance;
 	FLumenSharedRT ReservoirTraceHitNormal;
 	FLumenSharedRT ReservoirWeights;
+
+	FTranslucencyVelocityContext* TranslucencyVelocityContext = nullptr;
+	TArrayView<FRDGTextureRef> TranslucencyClosestHZBs;
+	TArrayView<FRDGTextureRef> TranslucencyFurthestHZBs;
 
 	// Optional debug data enabled with stats visualization
 	// Contains cursor point cards information
@@ -1112,10 +1116,7 @@ public:
 	FRDGAsyncScatterUploadBuffer CardUploadBuffer;
 
 	// Primitive groups
-	FUniqueIndexList PrimitiveGroupIndicesToUpdateInBuffer;
 	TChunkedSparseArray<FLumenPrimitiveGroup> PrimitiveGroups;
-	TRefCountPtr<FRDGPooledBuffer> PrimitiveGroupBuffer;
-	FRDGAsyncScatterUploadBuffer PrimitiveGroupUploadBuffer;
 
 	// Maps RayTracingGroupId to a specific Primitive Group Index
 	Experimental::TRobinHoodHashMap<int32, int32> RayTracingGroups;
@@ -1152,6 +1153,10 @@ public:
 	TRefCountPtr<FRDGPooledBuffer> CardPageBuffer;
 	FRDGAsyncScatterUploadBuffer CardPageUploadBuffer;
 
+	// Last update frame and temporal indices for direct lighting and radiosity
+	TRefCountPtr<FRDGPooledBuffer> CardPageUpdateDataBuffer;
+	FRDGAsyncScatterUploadBuffer CardPageUpdateDataUploadBuffer;
+
 	// Last frame index when this page was sampled from. Used to controlling page update rate
 	TRefCountPtr<FRDGPooledBuffer> CardPageLastUsedBuffer;
 	TRefCountPtr<FRDGPooledBuffer> CardPageHighResLastUsedBuffer;
@@ -1175,13 +1180,6 @@ public:
 	TRefCountPtr<IPooledRenderTarget> RadiosityProbeSHRedAtlas;
 	TRefCountPtr<IPooledRenderTarget> RadiosityProbeSHGreenAtlas;
 	TRefCountPtr<IPooledRenderTarget> RadiosityProbeSHBlueAtlas;
-
-	// Direct lighting denoising
-	TRefCountPtr<IPooledRenderTarget> DiffuseLightingAndSecondMomentHistoryAtlas;
-	TRefCountPtr<IPooledRenderTarget> NumFramesAccumulatedHistoryAtlas;
-
-	// Lumen Scene readback for handling GPU driven updates
-	FLumenSceneReadback SceneReadback;
 
 	// Virtual surface cache feedback
 	FLumenSurfaceCacheFeedback SurfaceCacheFeedback;
@@ -1261,6 +1259,7 @@ public:
 	FLumenPageTableEntry& GetPageTableEntry(int32 PageTableIndex) { return PageTable[PageTableIndex]; }
 	void MapSurfaceCachePage(const FLumenSurfaceMipMap& MipMap, int32 PageTableIndex, FRHIGPUMask GPUMask);
 	int32 GetNumCardPages() const { return PageTable.Num(); }
+	int32 GetNumHiResPages() const { return UnlockedAllocationHeap.Num(); }
 	FIntPoint GetPhysicalAtlasSize() const { return PhysicalAtlasSize; }
 	FIntPoint GetRadiosityAtlasSize() const;
 	FIntPoint GetCardCaptureAtlasSizeInPages() const;
@@ -1286,7 +1285,6 @@ public:
 
 	int32 GetMeshCardsIndex(const FPrimitiveSceneInfo* PrimitiveSceneInfo, int32 InstanceIndex) const;
 
-	void UpdatePrimitiveGroupGPUBufferEntry(int32 PrimitiveGroupIndex);
 	FLumenPrimitiveGroupCullingInfo& GetPrimitiveGroupCullingInfo(const FLumenPrimitiveGroup& PrimitiveGroup, bool bForcePrimitiveLevel = false);
 	const FLumenPrimitiveGroupCullingInfo& GetPrimitiveGroupCullingInfo(const FLumenPrimitiveGroup& PrimitiveGroup, bool bForcePrimitiveLevel = false) const;
 	void RemovePrimitiveGroupCullingInfo(FLumenPrimitiveGroup& PrimitiveGroup);
@@ -1345,3 +1343,14 @@ private:
 	TArray<FLumenCardSharingInfoPendingRemove> PendingRemoveCardSharingInfos;
 	TArray<FLumenCardSharingInfoPendingAdd> PendingAddCardSharingInfos;
 };
+
+namespace LumenScene
+{
+	float GetCardMaxDistance(const FViewInfo& View);
+	float GetCardTexelDensityScale(float SurfaceCacheResolutionScale);
+	float GetClipSphereCullingRadius();
+	float GetClipSphereCullingGuardBandSize();
+	float GetFarFieldCardTexelDensity();
+	float GetFarFieldCardMaxDistance();
+	int32 GetCardMinResolution(bool bOrthographicCamera, float LumenSceneDetail, float SurfaceCacheResolution);
+}

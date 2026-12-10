@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -28,6 +29,24 @@ public:
 	/** Get the collection BaseType */
 	const UClass* GetBaseType() const { return BaseType; }
 
+	/**
+	 * True during FSubsystemCollectionBase::ForEachSubsystem, which walks the subsystem map directly, so adding a subsystem
+	 * now would invalidate its iterator. ForEachSubsystemOfClass and the typed ForEachSubsystem overloads don't set it: they
+	 * walk an array that tolerates appends.
+	 */
+	[[nodiscard]] bool IsIteratingSubsystems() const { return bIterating; }
+
+	/**
+	 * True while subsystems are being created and initialized, from Initialize or piecemeal. A class added re-entrantly now
+	 * is created by the populating loop or by GetSubsystem's re-entrant path, and a lookup for a class not in the set being
+	 * initialized trips an ensure. Whether it is already true during a class's ShouldCreateSubsystem depends on the path:
+	 * a top-level AddAndInitializeSubsystems (Initialize, ActivateExternalSubsystem) asks before it starts populating;
+	 * AddAndInitializeSubsystem (InitializeDependency), and any call made while already populating, ask after. None of
+	 * these accessors signal teardown: during Deinitialize this and IsIteratingSubsystems stay false and IsInitialized
+	 * stays true until it finishes.
+	 */
+	[[nodiscard]] ENGINE_API bool IsPopulating() const;
+
 	/** 
 	 * Only call from Initialize() of Systems to ensure initialization order
 	 * Note: Dependencies only work within a collection
@@ -53,6 +72,14 @@ public:
 	 *  Should be used by specific subsystems in plug ins when plugin is deactivated.
 	 */
 	static ENGINE_API void DeactivateExternalSubsystem(UClass* SubsystemClass);
+
+	/**
+	 * UE59 (FN 59589797, re-derived for 5.8's UDynamicSubsystem model): when set, a collection of non-dynamic subsystems
+	 * (world, game instance, local player) leaves out native subsystem classes whose owning module has not started. For a
+	 * host that links in modules it never starts. Affects collections initialized afterwards; unlike FN, a module that
+	 * starts later does not add its subsystems to existing collections. Blueprint subsystem classes are not filtered.
+	 */
+	static ENGINE_API void SetRequireLoadedModuleForAllSubsystems(bool bRequire);
 
 	/** Collect references held by this collection */
 	ENGINE_API void AddReferencedObjects(UObject* Referencer, FReferenceCollector& Collector);
@@ -98,8 +125,8 @@ protected:
 
 	/** 
 	 *  Run the given operation on each registered subsystem.
-	 *  Any new subsystems registered during this operation will also be visited.
-	 *  It is not permitted to remove subsystems (e.g. by calling DeactivateExternalSubsystem) during this operation.
+	 *  It walks the subsystem map directly, so it is not permitted to add or remove subsystems (e.g. by calling
+	 *  ActivateExternalSubsystem or DeactivateExternalSubsystem) during this operation; see IsIteratingSubsystems.
 	 */
 	ENGINE_API void ForEachSubsystem(TFunctionRef<void(USubsystem*)> Operation) const;
 
@@ -120,9 +147,6 @@ protected:
 
 	/** Removes a subsystem to the collection and deinitializes it */
 	ENGINE_API void RemoveAndDeinitializeSubsystem(USubsystem* Subsystem);
-
-	// True if we're adding subsystems either from Initialize or piecemeal
-	[[nodiscard]] bool IsPopulating() const;
 
 	/* Hooks for subclasses such as FWorldSubsystemCollection */
 	// Called after a subsystem has been initialized and added to the collection

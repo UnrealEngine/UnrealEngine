@@ -38,7 +38,7 @@
 		},
 		{
 			"Name": "MetaHumanPipelineCore",
-			"Type": "Editor",
+			"Type": "Runtime",
 			"LoadingPhase": "Default"
 		},
 		{

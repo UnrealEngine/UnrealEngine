@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "BSDSockets/SocketsBSD.h"
 
@@ -719,6 +720,17 @@ bool FSocketBSD::SetIPv6Only(bool bIPv6Only)
 #endif
 }
 
+bool FSocketBSD::GetIPv6Only() const
+{
+#if PLATFORM_HAS_BSD_IPV6_SOCKETS
+	int V6Only = 0;
+	socklen_t OptLen = sizeof(V6Only);
+	return getsockopt(Socket, IPPROTO_IPV6, IPV6_V6ONLY, reinterpret_cast<char*>(&V6Only), &OptLen) == 0
+		&& V6Only != 0;
+#else // !PLATFORM_HAS_BSD_IPV6_SOCKETS
+	return false;
+#endif // !PLATFORM_HAS_BSD_IPV6_SOCKETS
+}
 
 /* FSocketBSD implementation
 *****************************************************************************/

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "MassUpdateSkinnedMeshProcessor.h"
 
@@ -57,8 +58,11 @@ void UMassUpdateInstancedSkinnedMeshProcessor::Execute(FMassEntityManager& Entit
 {
 	EntityQuery.ForEachEntityChunk(Context, [](FMassExecutionContext& Context)
 		{
-			UMassRepresentationSubsystem* RepresentationSubsystem = Context.GetSharedFragment<FMassRepresentationSubsystemSharedFragment>().RepresentationSubsystem;
-			check(RepresentationSubsystem);
+			UMassRepresentationSubsystem* RepresentationSubsystem = Context.GetSharedFragment<FMassRepresentationSubsystemSharedFragment>().GetRepresentationSubsystem();
+			if (!RepresentationSubsystem)
+			{
+				return;
+			}
 
 			FMassInstancedSkinnedMeshInfoArrayView SkinnedMeshInfos = RepresentationSubsystem->GetMutableInstancedSkinnedMeshInfos();
 

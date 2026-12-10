@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -209,7 +210,7 @@ half3 DualSpecularGGX(half AverageRoughness, half Lobe0Roughness, half Lobe1Roug
 }
 
 // UE_DEPRECATED 5.7 - Deprecated by Substrate
-FDirectLighting DefaultLitBxDF( FGBufferData GBuffer, half3 N, half3 V, FAreaLight AreaLight, FShadowTerms Shadow )
+FDirectLighting DefaultLitBxDF( FGBufferData GBuffer, half3 N, float3 V, FAreaLight AreaLight, FShadowTerms Shadow )
 {
 	BxDFContext Context;
 	FDirectLighting Lighting;
@@ -655,11 +656,11 @@ FDirectLighting SubsurfaceProfileBxDF( FGBufferData GBuffer, half3 N, half3 V, F
 	FTransmissionProfileParams TransmissionParams = GetTransmissionProfileParams(ProfileId);
 
 	float ShadowOpticalDepth= DecodeOpticalDepthFromShadowMask(Shadow.TransmittanceOrOpticalThickness);
-	float3 Profile = GetTransmissionProfile(ProfileId, ShadowOpticalDepth).rgb; // GetTransmissionProfile Thickness input is optical depth?
+	float3 Profile = GetTransmissionProfile(ProfileId, ShadowOpticalDepth).rgb;
 
 	float3 RefracV = refract(V, -N, TransmissionParams.OneOverIOR);
 	float PhaseFunction = ApproximateHG( dot(-AreaLight.DiffuseL, RefracV), TransmissionParams.ScatteringDistribution );
-	Lighting.Transmission = AreaLight.FalloffColor * Profile * (AreaLight.Falloff * PhaseFunction); // TODO: This probably should also include cosine term (NoL)
+	Lighting.Transmission = AreaLight.FalloffColor * Profile * GBuffer.DiffuseColor * (AreaLight.Falloff * PhaseFunction); // TODO: This probably should also include cosine term (NoL)
 
 #else // USE_TRANSMISSION
 
@@ -1069,37 +1070,39 @@ FDirectLighting PreintegratedSkinBxDF( FGBufferData GBuffer, half3 N, half3 V, F
 FDirectLighting ToonBxDF(FGBufferData GBuffer, half3 N, half3 V, FAreaLight AreaLight, FShadowTerms ShadowTerms)
 {
 	const bool bThisPassAppliesDiffuseRamp = true;
-#if SUPPORTS_ANISOTROPIC_MATERIALS
-	bool bHasAnisotropy = HasAnisotropy(GBuffer.SelectiveOutputMask);
-#else
-	bool bHasAnisotropy = false;
-#endif
 	const bool bIsRect = IsRectLight(AreaLight);
 	//Context.VoH = bIsRect ? Context.NoV : Context.VoH;
+
+	// On mobile we always enable the anisotropy code path since it fits in the GBuffer. On desktop we check if anisotropy GBufferF is actually allocated and supported..
+#if SUPPORTS_ANISOTROPIC_MATERIALS
+	bool bHasAnisotropy = SHADING_PATH_MOBILE || HasAnisotropy(GBuffer.SelectiveOutputMask);
+#else
+	bool bHasAnisotropy = SHADING_PATH_MOBILE;
+#endif
 
 	BxDFContext Context;
 	float NoV, VoH, NoH;
 	BRANCH
-		if (bHasAnisotropy)
-		{
-			half3 X = GBuffer.WorldTangent;
-			half3 Y = normalize(cross(N, X));
-			Init(Context, N, X, Y, V, AreaLight.SpecularL);
+	if (bHasAnisotropy)
+	{
+		half3 X = GBuffer.WorldTangent;
+		half3 Y = normalize(cross(N, X));
+		Init(Context, N, X, Y, V, AreaLight.SpecularL);
 
-			NoV = Context.NoV;
-			VoH = Context.VoH;
-			NoH = Context.NoH;
-		}
-		else
-		{
-			Init(Context, N, V, AreaLight.SpecularL);
+		NoV = Context.NoV;
+		VoH = Context.VoH;
+		NoH = Context.NoH;
+	}
+	else
+	{
+		Init(Context, N, V, AreaLight.SpecularL);
 
-			NoV = Context.NoV;
-			VoH = Context.VoH;
-			NoH = Context.NoH;
+		NoV = Context.NoV;
+		VoH = Context.VoH;
+		NoH = Context.NoH;
 
-			SphereMaxNoH(Context, AreaLight.SphereSinAlpha, true);
-		}
+		SphereMaxNoH(Context, AreaLight.SphereSinAlpha, true);
+	}
 
 	float3 DiffuseColor = GBuffer.DiffuseColor;
 	float3 SpecularColor = GBuffer.SpecularColor;
@@ -1134,8 +1137,29 @@ FDirectLighting ToonBxDF(FGBufferData GBuffer, half3 N, half3 V, FAreaLight Area
 #endif // SUBSTRATE_ENABLED
 
 // UE_DEPRECATED 5.7 - Deprecated by Substrate - Substrate uses SubstrateEvaluateBSDFCommon() instead
-FDirectLighting IntegrateBxDF( FGBufferData GBuffer, half3 N, half3 V, FAreaLight AreaLight, FShadowTerms Shadow )
+FDirectLighting IntegrateBxDF( FGBufferData GBuffer, half3 N, float3 V, FAreaLight AreaLight, FShadowTerms Shadow )
 {
+#if WEBGPU_PROFILE_SM5
+	// DXC turns this switch of returns (with its shared case labels) into a SPIR-V switch whose cases fall through once
+	// it is inlined, which Tint's SPIR-V reader rejects (every FDeferredLightPS permutation); the same choice as an if chain
+	const uint ShadingModelID = GBuffer.ShadingModelID;
+	if (ShadingModelID == SHADINGMODELID_DEFAULT_LIT || ShadingModelID == SHADINGMODELID_SINGLELAYERWATER || ShadingModelID == SHADINGMODELID_THIN_TRANSLUCENT)
+	{
+		return DefaultLitBxDF( GBuffer, N, V, AreaLight, Shadow );
+	}
+	if (ShadingModelID == SHADINGMODELID_SUBSURFACE) { return SubsurfaceBxDF( GBuffer, N, V, AreaLight, Shadow ); }
+	if (ShadingModelID == SHADINGMODELID_PREINTEGRATED_SKIN) { return PreintegratedSkinBxDF( GBuffer, N, V, AreaLight, Shadow ); }
+	if (ShadingModelID == SHADINGMODELID_CLEAR_COAT) { return ClearCoatBxDF( GBuffer, N, V, AreaLight, Shadow ); }
+	if (ShadingModelID == SHADINGMODELID_SUBSURFACE_PROFILE) { return SubsurfaceProfileBxDF( GBuffer, N, V, AreaLight, Shadow ); }
+	if (ShadingModelID == SHADINGMODELID_TWOSIDED_FOLIAGE) { return TwoSidedBxDF( GBuffer, N, V, AreaLight, Shadow ); }
+	if (ShadingModelID == SHADINGMODELID_HAIR) { return HairBxDF( GBuffer, N, V, AreaLight, Shadow ); }
+	if (ShadingModelID == SHADINGMODELID_CLOTH) { return ClothBxDF( GBuffer, N, V, AreaLight, Shadow ); }
+	if (ShadingModelID == SHADINGMODELID_EYE) { return EyeBxDF( GBuffer, N, V, AreaLight, Shadow ); }
+	#if SUBSTRATE_ENABLED
+	if (ShadingModelID == SHADINGMODELID_SUBSTRATE_TOON) { return ToonBxDF( GBuffer, N, V, AreaLight, Shadow ); }
+	#endif // SUBSTRATE_ENABLED
+	return (FDirectLighting)0;
+#else
 	switch( GBuffer.ShadingModelID )
 	{
 		case SHADINGMODELID_DEFAULT_LIT:
@@ -1165,6 +1189,7 @@ FDirectLighting IntegrateBxDF( FGBufferData GBuffer, half3 N, half3 V, FAreaLigh
 		default:
 			return (FDirectLighting)0;
 	}
+#endif // WEBGPU_PROFILE_SM5
 }
 
 // UE_DEPRECATED 5.7 - Deprecated by Substrate - Substrate uses SubstrateEvaluateBSDFCommon() instead

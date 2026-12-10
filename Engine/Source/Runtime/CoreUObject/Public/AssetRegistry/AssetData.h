@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -685,7 +686,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			UE_LOGF(LogAssetData, Log, "                 %d", Chunk);
 		}
 
-		UE_LOGF(LogAssetData, Log, "        PackageFlags: %d", PackageFlags);
+		UE_LOGF(LogAssetData, Log, "        PackageFlags: 0x%08X", PackageFlags);
 	}
 
 	/** Get the first FAssetData of a particular class from an Array of FAssetData */

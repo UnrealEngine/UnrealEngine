@@ -1,12 +1,14 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 #include "WorldPartitionEditorModule.h"
 
 #include "WorldPartition/WorldPartition.h"
+#include "WorldPartition/WorldPartitionBlueprintLibrary.h"
+#include "WorldPartition/ErrorHandling/WorldPartitionCheckMessage.h"
 #include "WorldPartition/WorldPartitionHLODsBuilder.h"
 #include "WorldPartition/WorldPartitionMiniMapBuilder.h"
 #include "WorldPartition/WorldPartitionLandscapeSplineMeshesBuilder.h"
 #include "WorldPartition/WorldPartitionActorLoaderInterface.h"
-#include "WorldPartition/LoaderAdapter/LoaderAdapterShape.h"
 #include "WorldPartition/SWorldPartitionEditor.h"
 #include "WorldPartition/SWorldPartitionEditorGridSpatialHash.h"
 #include "WorldPartition/Customizations/ExternalDataLayerUIDStructCustomization.h"
@@ -71,6 +73,7 @@
 #include "WorldPartition/ContentBundle/SContentBundleBrowser.h"
 #include "Selection.h"
 #include "WorldPartition/ContentBundle/ContentBundleEditorSubsystem.h"
+#include "Algo/Transform.h"
 #include "UObject/UObjectBase.h"
 #include "WorldPartition/ContentBundle/ContentBundleEditor.h"
 
@@ -172,9 +175,7 @@ static void CreateLevelViewportContextMenuEntries(FMenuBuilder& MenuBuilder, TAr
 			{
 				if (World.IsValid() && WorldPartition.IsValid())
 				{
-					UWorldPartitionEditorLoaderAdapter* EditorLoaderAdapter = WorldPartition.Get()->CreateEditorLoaderAdapter<FLoaderAdapterShape>(World.Get(), SelectionBox, TEXT("Loaded Region"));
-					EditorLoaderAdapter->GetLoaderAdapter()->SetUserCreated(true);
-					EditorLoaderAdapter->GetLoaderAdapter()->Load();
+					WorldPartition.Get()->CreateLoadedEditorRegion(SelectionBox, /*bInUserCreated=*/true);
 				}
 			}),
 			FCanExecuteAction::CreateLambda([World, WorldPartition]()
@@ -321,6 +322,8 @@ void FWorldPartitionEditorModule::StartupModule()
 
 	FWorldPartitionClassDescRegistry().Get().Initialize();
 
+	BlueprintLibraryToolsetRegistration.Emplace(UWorldPartitionBlueprintLibrary::StaticClass());
+
 	EditorInitializedHandle = FEditorDelegates::OnEditorInitialized.AddLambda([this](double TimeToInitializeEditor)
 	{
 		UToolMenus::RegisterStartupCallback(FSimpleMulticastDelegate::FDelegate::CreateRaw(this, &FWorldPartitionEditorModule::RegisterMenus));
@@ -369,6 +372,8 @@ void FWorldPartitionEditorModule::StartupModule()
 
 void FWorldPartitionEditorModule::ShutdownModule()
 {
+	BlueprintLibraryToolsetRegistration.Reset();
+
 	FWorldPartitionClassDescRegistry().Get().Uninitialize();
 	FWorldPartitionClassDescRegistry().Get().TearDown();
 
@@ -728,7 +733,7 @@ static void RescanAssets(const FString& MapToScan)
 	AssetRegistry.ScanPathsSynchronous(ExternalObjectsPaths, true);
 }
 
-static void LoadMap(const FString& MapToLoad)
+static bool LoadMap(const FString& MapToLoad)
 {
 	FEditorFileUtils::LoadMap(MapToLoad);
 
@@ -736,7 +741,9 @@ static void LoadMap(const FString& MapToLoad)
 	if (!World || World->GetPackage()->GetLoadedPath().GetPackageName() != MapToLoad)
 	{
 		UE_LOGF(LogWorldPartitionEditor, Error, "Failed to reopen world.");
+		return false;
 	}
+	return true;
 }
 
 void FWorldPartitionEditorModule::RunCommandletAsExternalProcess(const FString& InCommandletArgs, const FText& InOperationDescription, int32& OutResult, bool& bOutCancelled)
@@ -969,7 +976,7 @@ bool FWorldPartitionEditorModule::RunBuilder(const FRunBuilderParams& InParams)
 
 	if (InParams.BuilderClass == UWorldPartitionLandscapeSplineMeshesBuilder::StaticClass())
 	{
-		return BuildLandscapeSplineMeshes(InParams.World);
+		return BuildLandscapeSplineMeshes(InParams);
 	}
 
 	return Build(InParams);
@@ -977,6 +984,12 @@ bool FWorldPartitionEditorModule::RunBuilder(const FRunBuilderParams& InParams)
 
 bool FWorldPartitionEditorModule::BuildHLODs(const FRunBuilderParams& InParams)
 {
+	// Without a user to choose between building and deleting, the caller's ExtraArgs decide
+	if (InParams.bUnattended)
+	{
+		return Build(InParams);
+	}
+
 	TSharedPtr<SWindow> DlgWindow =
 		SNew(SWindow)
 		.Title(LOCTEXT("BuildHLODsWindowTitle", "Build HLODs"))
@@ -1019,29 +1032,63 @@ bool FWorldPartitionEditorModule::BuildMinimap(const FRunBuilderParams& InParams
 bool FWorldPartitionEditorModule::Build(const FRunBuilderParams& InParams)
 {
 	FRunBuilderParams ParamsCopy(InParams);
+
+	auto SetFailureReason = [&ParamsCopy](const FText& Reason)
+	{
+		if (ParamsCopy.OutFailureReason)
+		{
+			*ParamsCopy.OutFailureReason = Reason;
+		}
+
+		return false;
+	};
+
+	auto Fail = [&ParamsCopy, &SetFailureReason](const FText& Reason)
+	{
+		if (!ParamsCopy.bUnattended)
+		{
+			FMessageDialog::Open(EAppMsgType::Ok, Reason);
+		}
+
+		return SetFailureReason(Reason);
+	};
+
+	// Refuse before notifying the listeners, as some end the current edit session when a commandlet is about to run
+	if (ParamsCopy.bUnattended)
+	{
+		// A script never gets a save prompt, and the external process reads packages from disk, so unsaved work can't be built
+		TArray<UPackage*> DirtyPackages;
+		FEditorFileUtils::GetDirtyPackages(DirtyPackages);
+		if (!DirtyPackages.IsEmpty())
+		{
+			TArray<FString> DirtyPackageNames;
+			Algo::Transform(DirtyPackages, DirtyPackageNames, [](const UPackage* Package) { return Package->GetName(); });
+			return Fail(FText::Format(LOCTEXT("UnsavedPackages", "Save the unsaved packages before building: {0}"), FText::FromString(FString::Join(DirtyPackageNames, TEXT(", ")))));
+		}
+	}
+	else if (!AskSaveDirtyPackages(/*bAskSaveContentPackages=*/true))
+	{
+		return SetFailureReason(LOCTEXT("SaveDeclined", "Build cancelled: the packages were not saved."));
+	}
+
+	// Validate that a newly created world was actually saved
+	if (ParamsCopy.World->GetPackage()->HasAnyPackageFlags(PKG_NewlyCreated))
+	{
+		return Fail(LOCTEXT("NewMap", "New world must be saved before performing this operation."));
+	}
+
 	OnPreExecuteCommandletEvent.Broadcast(ParamsCopy);
 
 	UWorld* World = ParamsCopy.World;
 	UPackage* WorldPackage = World->GetPackage();
-	
-	// Ask user to save dirty packages
-	if (!AskSaveDirtyPackages(/*bAskSaveContentPackages=*/true))
-	{			
-		return false;
-	}
 
-	// Validate that a newly created world was actually saved
-	if (WorldPackage->HasAnyPackageFlags(PKG_NewlyCreated))
-	{
-		FMessageDialog::Open(EAppMsgType::Ok, LOCTEXT("NewMap", "New world must be saved before performing this operation."));
-		return false;
-	}
-	
 	// Unload map if required
 	FString WorldPackageName = WorldPackage->GetName();
 	if (!UnloadCurrentMap(WorldPackageName))
 	{
-		return false;
+		// The listeners were told a commandlet would run, so they're told when it won't
+		OnPostExecuteCommandletEvent.Broadcast();
+		return SetFailureReason(FText::Format(LOCTEXT("UnloadMapFailed", "Failed to unload map {0} before the build."), FText::FromString(WorldPackageName)));
 	}
 
 	// Close assets editors as the external UE process may try to update those same assets
@@ -1067,27 +1114,42 @@ bool FWorldPartitionEditorModule::Build(const FRunBuilderParams& InParams)
 	RunCommandletAsExternalProcess(CommandletArgs, OperationDescription, Result, bCancelled);
 
 	RescanAssets(WorldPackageName);
-	LoadMap(WorldPackageName);
+	const bool bReopened = LoadMap(WorldPackageName);
 
+	bool bSucceeded = true;
 	if (bCancelled)
 	{
-		FMessageDialog::Open(EAppMsgType::Ok, LOCTEXT("BuildCancelled", "Build cancelled!"));
+		bSucceeded = Fail(LOCTEXT("BuildCancelled", "Build cancelled!"));
 	}
 	else if (Result != 0)
 	{
-		FMessageDialog::Open(EAppMsgType::Ok, LOCTEXT("BuildFailed", "Build failed! See log for details."));
+		bSucceeded = Fail(LOCTEXT("BuildFailed", "Build failed! See log for details."));
+	}
+	else if (!bReopened)
+	{
+		// No dialog: interactive builds keep reporting this through LoadMap's log only, as before
+		bSucceeded = SetFailureReason(FText::Format(LOCTEXT("ReopenMapFailed", "The build succeeded, but map {0} couldn't be reopened."), FText::FromString(WorldPackageName)));
 	}
 
 	OnPostExecuteCommandletEvent.Broadcast();
 
-	return !bCancelled && Result == 0;
+	return bSucceeded;
 }
 
-bool FWorldPartitionEditorModule::BuildLandscapeSplineMeshes(UWorld* InWorld)
+bool FWorldPartitionEditorModule::BuildLandscapeSplineMeshes(const FRunBuilderParams& InParams)
 {
-	if (!UWorldPartitionLandscapeSplineMeshesBuilder::RunOnInitializedWorld(InWorld))
+	if (!UWorldPartitionLandscapeSplineMeshesBuilder::RunOnInitializedWorld(InParams.World))
 	{
-		FMessageDialog::Open(EAppMsgType::Ok, LOCTEXT("LandscapeSplineMeshesBuildFailed", "Landscape Spline Meshes build failed! See log for details."));
+		const FText Reason = LOCTEXT("LandscapeSplineMeshesBuildFailed", "Landscape Spline Meshes build failed! See log for details.");
+		if (!InParams.bUnattended)
+		{
+			FMessageDialog::Open(EAppMsgType::Ok, Reason);
+		}
+
+		if (InParams.OutFailureReason)
+		{
+			*InParams.OutFailureReason = Reason;
+		}
 		return false;
 	}
 	return true;
@@ -1161,30 +1223,74 @@ static bool ShouldRepairWorldDataLayers(UWorld* World)
 	return false;
 }
 
+static bool ShouldRepairInvalidActors(const UWorldPartition* WorldPartition)
+{
+	bool bHasInvalidActors = false;
+
+	WorldPartition->ForEachActorDescContainerInstanceBreakable([&bHasInvalidActors](UActorDescContainerInstance* ActorDescContainerInstance)
+	{
+		if (ActorDescContainerInstance->GetContainer()->HasInvalidActors())
+		{
+			bHasInvalidActors = true;
+		}
+		return !bHasInvalidActors;
+	});
+
+	return bHasInvalidActors;
+}
+
+static FText GetRepairWorldDataLayersText()
+{
+	return LOCTEXT("WorldDataLayersNotSaved", "The world's data layers have not been saved. Click the Repair button to save them.");
+}
+
+static FText GetRepairInvalidActorsText()
+{
+	return LOCTEXT("WorldHasInvalidActorFiles", "The world contains invalid actor files. Click the Repair button to repair them.");
+}
+
 bool FWorldPartitionEditorModule::HasErrors(UWorld* World) const
 {
 	if (UWorldPartition* const WorldPartition = World ? World->GetWorldPartition() : nullptr)
 	{
-		if (ShouldRepairWorldDataLayers(World))
-		{
-			return true;
-		}
-
-		bool bHasErrors = false;
-
-		WorldPartition->ForEachActorDescContainerInstanceBreakable([&bHasErrors](UActorDescContainerInstance* ActorDescContainerInstance)
-		{
-			if (ActorDescContainerInstance->GetContainer()->HasInvalidActors())
-			{
-				bHasErrors = true;
-			}
-			return !bHasErrors;
-		});
-
-		return bHasErrors;
+		return ShouldRepairWorldDataLayers(World) || ShouldRepairInvalidActors(WorldPartition);
 	}
 
 	return false;
+}
+
+TArray<FWorldPartitionCheckMessage> FWorldPartitionEditorModule::GetErrors(UWorld* World) const
+{
+	TArray<FWorldPartitionCheckMessage> Errors;
+
+	if (UWorldPartition* const WorldPartition = World ? World->GetWorldPartition() : nullptr)
+	{
+		auto AddError = [&Errors](EWorldPartitionCheckErrorType ErrorType, const FText& Text) -> FWorldPartitionCheckMessage&
+		{
+			FWorldPartitionCheckMessage& Error = Errors.AddDefaulted_GetRef();
+			Error.ErrorType = ErrorType;
+			Error.Severity = EWorldPartitionCheckSeverity::Error;
+			Error.Message = Text.ToString();
+			return Error;
+		};
+
+		if (ShouldRepairWorldDataLayers(World))
+		{
+			AddError(EWorldPartitionCheckErrorType::WorldDataLayersNotSaved, GetRepairWorldDataLayersText());
+		}
+
+		WorldPartition->ForEachActorDescContainerInstance([&AddError](UActorDescContainerInstance* ActorDescContainerInstance)
+		{
+			for (const FAssetData& InvalidActor : ActorDescContainerInstance->GetContainer()->GetInvalidActors())
+			{
+				FWorldPartitionCheckMessage& Error = AddError(EWorldPartitionCheckErrorType::InvalidActorFile, GetRepairInvalidActorsText());
+				Error.ActorPath = InvalidActor.GetSoftObjectPath();
+				Error.ActorPackage = InvalidActor.PackageName;
+			}
+		});
+	}
+
+	return Errors;
 }
 
 void FWorldPartitionEditorModule::RepairErrors(UWorld* World)

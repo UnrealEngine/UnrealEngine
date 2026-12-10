@@ -1,4 +1,5 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "resourceloader/MetaHumanFileResourceLoader.h"
 #include "resourceloader/MetaHumanResourceLoaderHub.h"
@@ -20,7 +21,7 @@ CARBON_NAMESPACE_BEGIN(TITAN_NAMESPACE)
 
 bool FMetaHumanFileResourceLoader::Exists(const char* InPathUtf8) const
 {
-    return TITAN_NAMESPACE::FileExists(std::filesystem::path(InPathUtf8).string());
+    return TITAN_NAMESPACE::FileExists(std::filesystem::path(reinterpret_cast<const char8_t*>(InPathUtf8)).string());
 }
 
 bool FMetaHumanFileResourceLoader::ReadAllText(const char* InPathUtf8, char*& OutData, std::size_t& OutSize) const
@@ -54,7 +55,7 @@ bool FMetaHumanFileResourceLoader::ReadAllBytes(const char* InPathUtf8, void*& O
 {
     OutData = nullptr;
 	OutSize = 0;
-	const std::filesystem::path Path(InPathUtf8);
+	const std::filesystem::path Path(reinterpret_cast<const char8_t*>(InPathUtf8));
 	
 	std::ifstream Ifstream(Path, std::ios::binary | std::ios::ate);
 	if (!Ifstream)
@@ -103,13 +104,14 @@ bool FMetaHumanFileResourceLoader::ResolveDataLoadingPath(const char* InBasePath
 	}
 
 	std::filesystem::path Resolved;
-	const std::filesystem::path BasePath(InBasePathUtf8);
-	const std::filesystem::path AppendPath(InAppendPathUtf8);
+	// Interpret input as UTF-8 via char8_t; the const char* overload uses the
+	// active code page on Windows (typically Windows-1252), corrupting non-ASCII bytes.
+	const std::filesystem::path BasePath(reinterpret_cast<const char8_t*>(InBasePathUtf8));
+	const std::filesystem::path AppendPath(reinterpret_cast<const char8_t*>(InAppendPathUtf8));
 
 	if (AppendPath.is_relative())
 	{
-		const std::string DataDescriptionDirectory = std::filesystem::absolute(BasePath).string();
-		Resolved = DataDescriptionDirectory / AppendPath;
+		Resolved = std::filesystem::absolute(BasePath) / AppendPath;
 	}
 	else
 	{
@@ -198,7 +200,7 @@ void DestroyMemory(::trio::BoundedIOStream* p)
 
 FMetaHumanFileResourceLoader::BoundedStreamPtr FMetaHumanFileResourceLoader::GetBoundedIOStreamFromFile(const std::string& InFilePath, bool bForceMemoryStream)
 {
-    if (TITAN_NAMESPACE::FileExists(std::filesystem::path(InFilePath).string()) && !bForceMemoryStream)
+    if (TITAN_NAMESPACE::FileExists(std::filesystem::path(reinterpret_cast<const char8_t*>(InFilePath.c_str())).string()) && !bForceMemoryStream)
     {
         // Can use a file-based stream
 

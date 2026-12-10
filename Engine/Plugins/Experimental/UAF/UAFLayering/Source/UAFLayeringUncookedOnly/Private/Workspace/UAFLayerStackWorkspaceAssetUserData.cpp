@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 
 #include "Workspace/UAFLayerStackWorkspaceAssetUserData.h"
@@ -47,6 +48,7 @@ void UUAFLayerStackWorkspaceAssetUserData::GetWorkspaceAssetExports(FAssetRegist
 				
 				FUAFLayerStackLayerOutlinerData& AssetData = LayerExport.GetData().GetMutable<FUAFLayerStackLayerOutlinerData>();
 				AssetData.LayerName = Layer->GetLayerName();
+				AssetData.LayerIndex = EditorData->GetIndexForLayer(Layer.Get());
 				
 				// Add UObjects referenced by layers to the export 
 				TArray<const UObject*> ReferencedObjects;

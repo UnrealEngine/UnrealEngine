@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "DisplayClusterRootActor.h"
 
@@ -16,6 +17,7 @@
 #include "DisplayClusterPlayerInput.h"
 #include "DisplayClusterProjectionStrings.h"
 #include "IDisplayClusterConfiguration.h"
+#include "Misc/DisplayClusterDefaultSubobjectUtils.h"
 #include "Misc/DisplayClusterGlobals.h"
 #include "Misc/DisplayClusterHelpers.h"
 #include "Misc/DisplayClusterLog.h"
@@ -89,17 +91,41 @@ namespace UE::DisplayCluster::RootActor_Editor
 		FScriptMapHelper MapDefaultsHelper(MapProperty, MapContainerDefaults);
 		FScriptMapHelper MapInstanceHelper(MapProperty, MapContainerInstance);
 
+		// [UE-395294] The property editor applies a key edited on the config to an instance whose map matched by writing the key in
+		// place, without rehashing the instance's map (FPropertyNode::PropagatePropertyChange). That happens when the first entry is
+		// added to an empty map or its only entry is renamed. With compact sets the entry stays under the hash of its previous, empty
+		// key, so the lookups below would miss it and add the key a second time.
+		MapInstanceHelper.Rehash();
+
 		bool bHasChanged = false;
 
 		auto AddKeyWithInstancedObject = [&](const FString* Key, UObject* ArchetypeToUse)
 			{
-				if (const uint8* ExistingPair = MapInstanceHelper.FindMapPairPtrFromHash(Key))
+				const uint8* ExistingPair = MapInstanceHelper.FindMapPairPtrFromHash(Key);
+				const bool bHasKey = ExistingPair != nullptr;
+				if (ExistingPair)
 				{
 					MapInstanceHelper.RemovePair(ExistingPair);
 				}
 
 				// Existing objects should only occur in the case of delete and undo.
 				UObject* ObjectToAdd = FindObject<UObject>(InstanceOwner, *ArchetypeToUse->GetName());
+
+				// [UE-395294] Outside undo/redo, an existing object whose key the instance map does not have is an orphan: when a
+				// config map entry is removed, the property editor removes the key from the instances too, but leaves their instanced
+				// object in place. Reusing it would give a node or viewport later added under the same name the values of the removed
+				// one, and the archetype check below cannot tell, since the archetype is resolved by name. Move it to the transient
+				// package and instance the archetype anew. A key that is still there with a null value ([UE-386933]) keeps reusing its
+				// object, which may carry per-level edits.
+				if (ObjectToAdd && !bHasKey && !GIsTransacting)
+				{
+					UE_LOGF(LogDisplayClusterBlueprint, Verbose, "Replacing stale instance '%ls' left by a removed map entry.", *ObjectToAdd->GetPathName());
+
+					ObjectToAdd->Rename(nullptr, GetTransientPackage(), REN_DontCreateRedirectors);
+					ObjectToAdd->SetFlags(RF_Transient);
+					ObjectToAdd = nullptr;
+				}
+
 				if (ObjectToAdd == nullptr)
 				{
 					// Create the instance to assign to the map. Provide the archetype as a template with
@@ -460,6 +486,43 @@ namespace UE::DisplayCluster::RootActor_Editor
 		}
 
 	}
+
+	/**
+	 * Syncs custom time step to instance
+	 *
+	 * @param InstanceDCRA An instance of the nDisplay root actor.
+	 */
+	static void PropagateCustomTimeStepFromDefault_Editor(ADisplayClusterRootActor* InstanceDCRA)
+	{
+		if (!IsValid(InstanceDCRA))
+		{
+			return;
+		}
+
+		const UDisplayClusterBlueprint* const DCBP = Cast<UDisplayClusterBlueprint>(UBlueprint::GetBlueprintFromClass(InstanceDCRA->GetClass()));
+
+		if (!IsValid(DCBP))
+		{
+			return;
+		}
+
+		const UDisplayClusterConfigurationData* const ArchetypeConfig = DCBP->GetConfig();
+		const UDisplayClusterConfigurationData* const InstanceConfig = InstanceDCRA->GetConfigData();
+
+		if (!IsValid(ArchetypeConfig) ||
+			!IsValid(InstanceConfig) ||
+			!IsValid(ArchetypeConfig->Cluster) ||
+			!IsValid(InstanceConfig->Cluster))
+		{
+			return;
+		}
+
+		InstanceConfig->Cluster->TimeManagement.TimeStep = nullptr;
+		if (IsValid(ArchetypeConfig->Cluster->TimeManagement.TimeStep))
+		{
+			InstanceConfig->Cluster->TimeManagement.TimeStep = DuplicateObject(ArchetypeConfig->Cluster->TimeManagement.TimeStep, InstanceConfig->Cluster);
+		}
+	}
 };
 
 
@@ -492,6 +555,9 @@ void ADisplayClusterRootActor::RerunConstructionScripts()
 			// load archetype defaults but this makes it so they are always in sync even when
 			// the archetype is being edited, since the instances get reconstructed but not re-deserialized.
 			PropagateMediaSettingsFromDefault_Editor(this);
+
+			// Also propagate the custom time step, which is an instanced property.
+			PropagateCustomTimeStepFromDefault_Editor(this);
 		}
 		RerunConstructionScripts_Editor();
 	}
@@ -668,6 +734,12 @@ void ADisplayClusterRootActor::PostEditChangeChainProperty(FPropertyChangedChain
 
 void ADisplayClusterRootActor::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
 {
+	// Multi-User and local undo restore the actor through PostEditUndo (or PostEditChange for Multi-User snapshots), which ends up here.
+	// The transaction data cannot restore every native component reference: LineBatcherComponent is transient and non-transactional,
+	// and Multi-User may have brought this actor back after a local delete with every component reference cleared by GC.
+	// Re-link them before the interactive-editing early-out and before the components are reregistered.
+	UE::DisplayCluster::DefaultSubobjectUtils::RelinkNullDefaultSubobjectReferences(this);
+
 	const FName PropertyName = (PropertyChangedEvent.Property != nullptr) ? PropertyChangedEvent.Property->GetFName() : NAME_None;
 
 	if (bIsInteractiveEditingSubobject)
@@ -820,7 +892,7 @@ void ADisplayClusterRootActor::OnEndObjectMovement(UObject& InObject)
 			const bool bIsScreen = SceneComponent->IsA<UDisplayClusterScreenComponent>();
 			const bool bIsViewPoint = SceneComponent->IsA<UDisplayClusterCameraComponent>();
 
-			if (bIsProjectionMesh || bIsScreen || bIsViewPoint)
+			if ((bIsProjectionMesh || bIsScreen || bIsViewPoint) && IsValid(StageGeometryComponent))
 			{
 				StageGeometryComponent->Invalidate();
 			}

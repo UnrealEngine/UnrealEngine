@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /**
 	Concrete implementation of FAudioDevice for XAudio2
@@ -31,56 +32,109 @@ THIRD_PARTY_INCLUDES_END
 
 namespace Audio
 {	
+	// Shared by every mixer of this backend. Device swaps run on other threads, so the pointer is only read or
+	// written under its lock, and each user works on its own reference.
+	static FCriticalSection WindowsNotificationClientLock;
 	TSharedPtr<FWindowsMMNotificationClient> WindowsNotificationClient;
+
+	static TSharedPtr<FWindowsMMNotificationClient> GetWindowsNotificationClient()
+	{
+		FScopeLock Lock(&WindowsNotificationClientLock);
+		return WindowsNotificationClient;
+	}
+
+	static FString GetWindowsNotificationClientFriendlyName(const FString& InDeviceId)
+	{
+		const TSharedPtr<FWindowsMMNotificationClient> Client = GetWindowsNotificationClient();
+		return Client.IsValid() ? Client->GetFriendlyName(InDeviceId) : FString();
+	}
+
+	// Called by the module's ShutdownModule, after every mixer of this backend has torn down and while COM is still
+	// initialized. Left to static destruction, the client is released after shutdown has unloaded MMDevAPI, and the
+	// IMMDeviceEnumerator call in its destructor faults.
+	void ReleaseXAudio2NotificationClient()
+	{
+		TSharedPtr<FWindowsMMNotificationClient> Released;
+		{
+			FScopeLock Lock(&WindowsNotificationClientLock);
+			Released = MoveTemp(WindowsNotificationClient);
+		}
+
+		// A device swap that outlived its mixer may still hold a reference. Give it a moment, so the client is destroyed
+		// here, on the shutdown thread that owns its COM initialization, rather than on the swap's thread.
+		for (int32 Attempt = 0; Released.IsValid() && !Released.IsUnique() && Attempt < 100; ++Attempt)
+		{
+			FPlatformProcess::Sleep(0.01f);
+		}
+		if (Released.IsValid() && !Released.IsUnique())
+		{
+			// Still in use: keep one reference for the rest of the process, so the last release can neither run on that
+			// thread nor after shutdown has unloaded MMDevAPI, and shutdown never waits on it. The process is exiting; the
+			// client is not reclaimed.
+			new TSharedPtr<FWindowsMMNotificationClient>(MoveTemp(Released));
+		}
+		else if (Released.IsValid())
+		{
+			// The session callback holds its own reference on the client; drop it, or the client outlives this release.
+			// Only now, with no other user left, so no session registration can be under way.
+			Released->UnregisterForSessionNotifications();
+		}
+	}
 
 	void RegisterForSessionEvents(const FString& InDeviceId)
 	{
-		if (WindowsNotificationClient)
+		if (const TSharedPtr<FWindowsMMNotificationClient> Client = GetWindowsNotificationClient())
 		{
-			WindowsNotificationClient->RegisterForSessionNotifications(InDeviceId);
+			Client->RegisterForSessionNotifications(InDeviceId);
 		}
 	}
 	void UnregisterForSessionEvents()
 	{
-		if (WindowsNotificationClient)
+		if (const TSharedPtr<FWindowsMMNotificationClient> Client = GetWindowsNotificationClient())
 		{
-			WindowsNotificationClient->UnregisterForSessionNotifications();
+			Client->UnregisterForSessionNotifications();
 		}
 	}
 		
 	void FMixerPlatformXAudio2::RegisterDeviceChangedListener()
 	{
-		if (!WindowsNotificationClient.IsValid())
+		TSharedPtr<FWindowsMMNotificationClient> Client;
 		{
-			// Shared (This is a COM object, so we don't delete it, just derecement the ref counter).
-			WindowsNotificationClient = TSharedPtr<FWindowsMMNotificationClient>(
-				new FWindowsMMNotificationClient, 
-				[](FWindowsMMNotificationClient* InPtr) { InPtr->ReleaseClient(); }
-			);
+			FScopeLock Lock(&WindowsNotificationClientLock);
+			if (!WindowsNotificationClient.IsValid())
+			{
+				// Shared (This is a COM object, so we don't delete it, just derecement the ref counter).
+				WindowsNotificationClient = TSharedPtr<FWindowsMMNotificationClient>(
+					new FWindowsMMNotificationClient, 
+					[](FWindowsMMNotificationClient* InPtr) { InPtr->ReleaseClient(); }
+				);
+			}
+			Client = WindowsNotificationClient;
 		}
 		if (!DeviceInfoCache.IsValid())
 		{
 			// Setup device info cache.
 			DeviceInfoCache = MakeUnique<FWindowsMMDeviceCache>();
-			WindowsNotificationClient->RegisterDeviceChangedListener(static_cast<FWindowsMMDeviceCache*>(DeviceInfoCache.Get()));
+			Client->RegisterDeviceChangedListener(static_cast<FWindowsMMDeviceCache*>(DeviceInfoCache.Get()));
 		}
 
-		WindowsNotificationClient->RegisterDeviceChangedListener(this);
+		Client->RegisterDeviceChangedListener(this);
 	}
 
 	void FMixerPlatformXAudio2::UnregisterDeviceChangedListener() 
 	{
-		if (WindowsNotificationClient.IsValid())
+		const TSharedPtr<FWindowsMMNotificationClient> Client = GetWindowsNotificationClient();
+		if (Client.IsValid())
 		{
 			if (DeviceInfoCache.IsValid())
 			{
 				// Unregister and kill cache.
-				WindowsNotificationClient->UnRegisterDeviceDeviceChangedListener(static_cast<FWindowsMMDeviceCache*>(DeviceInfoCache.Get()));
+				Client->UnRegisterDeviceDeviceChangedListener(static_cast<FWindowsMMDeviceCache*>(DeviceInfoCache.Get()));
 				
 				DeviceInfoCache.Reset();
 			}
 			
-			WindowsNotificationClient->UnRegisterDeviceDeviceChangedListener(this);
+			Client->UnRegisterDeviceDeviceChangedListener(this);
 		}
 	}
 
@@ -102,7 +156,7 @@ namespace Audio
 		if (InAudioDeviceRole == EAudioDeviceRole::Console)
 		{
 			UE_LOGF(LogAudioMixer, Display, "FMixerPlatformXAudio2: Changing default audio render device to new device: Role=%ls, DeviceName=%ls, InstanceID=%d", 
-				Audio::ToString(InAudioDeviceRole), *WindowsNotificationClient->GetFriendlyName(DeviceId), InstanceID);
+				Audio::ToString(InAudioDeviceRole), *GetWindowsNotificationClientFriendlyName(DeviceId), InstanceID);
 
 			// Ignore if not listening for events. This means the user has specified a specific device
 			// to use and is not interested in following the current system default device.
@@ -132,7 +186,7 @@ namespace Audio
 		if (AudioStreamInfo.DeviceInfo.DeviceId != AudioDeviceId && DeviceId == AudioDeviceId)
 		{
 			UE_LOGF(LogAudioMixer, Display, "FMixerPlatformXAudio2: Original audio device re-added. Moving audio back to original audio device: DeviceName=%ls, bRenderDevice=%d, InstanceID=%d", 
-				*WindowsNotificationClient->GetFriendlyName(*AudioDeviceId), (int32)bIsRenderDevice, InstanceID);
+				*GetWindowsNotificationClientFriendlyName(*AudioDeviceId), (int32)bIsRenderDevice, InstanceID);
 
 			// Ignore if not listening for events. This means the user has specified a specific device
 			// to use and is not interested in following the current system default device.
@@ -160,7 +214,7 @@ namespace Audio
 		if (AudioStreamInfo.DeviceInfo.DeviceId == DeviceId)
 		{
 			UE_LOGF(LogAudioMixer, Display, "FMixerPlatformXAudio2: Audio device removed [%ls], falling back to other windows default device. bIsRenderDevice=%d, InstanceID=%d", 
-				*WindowsNotificationClient->GetFriendlyName(DeviceId), (int32)bIsRenderDevice, InstanceID);
+				*GetWindowsNotificationClientFriendlyName(DeviceId), (int32)bIsRenderDevice, InstanceID);
 
 			// Ignore if not listening for events. This means the user has specified a specific device
 			// to use and is not interested in following the current system default device.
@@ -190,7 +244,7 @@ namespace Audio
 			(InState == EAudioDeviceState::Disabled || InState == EAudioDeviceState::NotPresent || InState == EAudioDeviceState::Unplugged))
 		{
 			UE_LOGF(LogAudioMixer, Display, "FMixerPlatformXAudio2: Audio device not available [%ls], falling back to other windows default device. InState=%d, bIsRenderDevice=%d, InstanceID=%d", 
-				*WindowsNotificationClient->GetFriendlyName(DeviceId), (int32)InState, (int32)bIsRenderDevice, InstanceID);
+				*GetWindowsNotificationClientFriendlyName(DeviceId), (int32)InState, (int32)bIsRenderDevice, InstanceID);
 
 			// Ignore if not listening for events. This means the user has specified a specific device
 			// to use and is not interested in following the current system default device.

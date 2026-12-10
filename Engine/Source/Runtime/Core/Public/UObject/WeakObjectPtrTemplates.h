@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -294,12 +295,12 @@ public:
 	{
 		return WeakPtr.HasSameObject(Other);
 	}
+#endif // UE_WITH_REMOTE_OBJECT_HANDLE
 
 	FORCEINLINE auto GetRemoteId() const
 	{
 		return WeakPtr.GetRemoteId();
 	}
-#endif // UE_WITH_REMOTE_OBJECT_HANDLE
 
 	UE_DEPRECATED(5.8, "Use GetResidence() instead.")
 	[[nodiscard]] FORCEINLINE bool IsRemote() const
@@ -310,6 +311,11 @@ public:
 	[[nodiscard]] FORCEINLINE EResidence GetResidence() const
 	{
 		return WeakPtr.GetResidence();
+	}
+
+	[[nodiscard]] FORCEINLINE FString GetName() const
+	{
+		return WeakPtr.GetName();
 	}
 
 	/**

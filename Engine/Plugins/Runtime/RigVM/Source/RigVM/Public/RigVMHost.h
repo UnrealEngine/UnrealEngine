@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -29,6 +30,16 @@
 
 class IRigVMRuntimeAssetInterface;
 
+// Where an override on a rig's variables starts its property path. A blueprint rig declares them as
+// UPROPERTYs on its generated class, so the path starts at the variable; a blueprint-independent rig
+// keeps them in the 'Variables' property bag, so the path steps through that first. Either way the
+// path is rooted on a real on-disk owner, never on the transient hash-named UPropertyBag.
+namespace RigVMVariableOverrides
+{
+	static const inline FString BagRootPath = TEXT("Variables->");
+	static const inline FString NoRootPath = TEXT("");
+}
+
 USTRUCT()
 struct FRigVMUserDefinedTypesInfo
 {
@@ -41,6 +52,9 @@ struct FRigVMUserDefinedTypesInfo
 	UPROPERTY(transient)
 	TSet<TObjectPtr<UObject>> TypesInUse;
 };
+
+extern UE_API TAutoConsoleVariable<int32> CVarRigVMDisableExecutionAll;
+extern UE_API TAutoConsoleVariable<int32> CVarRigVMEnableNativizedVMs;
 
 UCLASS(Abstract, editinlinenew, MinimalAPI)
 class URigVMHost : public UObject, public IInterface_AssetUserData
@@ -63,6 +77,11 @@ public:
 	UE_API virtual void PostDuplicate(bool bDuplicateForPIE) override;
 #if WITH_EDITOR
 	UE_API virtual void PostEditImport() override;
+#endif
+#if WITH_EDITORONLY_DATA
+	/** The editor-only data object holding this host's authored graphs and models, if the host has one */
+	virtual UObject* GetEditorOnlyData() { return nullptr; }
+	virtual const UObject* GetEditorOnlyData() const { return nullptr; }
 #endif
 
 	/** Gets the current absolute time */
@@ -154,6 +173,15 @@ public:
 	
 	/** The memory where the variables are stored (for the BP-based host, the memory is this, for the BP-independent, it would be the raw ptr of the property bag) */
 	UE_API uint8* GetVariablesMemory();
+
+	/**
+	 * Where an override on this host's variables is rooted. Build paths as GetOverrideRootPath() +
+	 * <path relative to the variables>. Unlike GetVariablesStruct()/GetVariablesMemory() these address
+	 * the host itself rather than the property bag. See RigVMVariableOverrides.
+	 */
+	UStruct* GetOverrideOwnerStruct() const { return GetClass(); }
+	uint8* GetOverrideSubjectMemory() { return reinterpret_cast<uint8*>(this); }
+	UE_API const FString& GetOverrideRootPath() const;
 
 	/** Returns a variable given its name */
 	UE_API FRigVMExternalVariable GetVariableByName(const FName& InVariableName) const;
@@ -309,7 +337,13 @@ public:
 
 	UFUNCTION(BlueprintPure, Category = "RigVM")
 	UE_API URigVM* GetVM();
-	
+
+	/**
+	 * How much of this rig executes nativized C++ rather than interpreting bytecode. Asked of the rig
+	 * because one that delegates to sub-rigs never runs its own VM, and counts let a caller tell
+	 * "all of it" from "some of it".
+	 */
+	UE_API virtual void GetNativizedExecutionStatus(int32& OutNativizedCount, int32& OutTotalCount) const;
 
 #if WITH_EDITOR
 	const FRigVMLog* GetLog() const { return RigVMLog; }
@@ -362,8 +396,19 @@ public:
 
 	UE_API virtual void PostInitInstanceIfRequired();
 	UE_API void SwapVMToNativizedIfRequired(UClass* InNativizedClass = nullptr);
+	/** Whether generated C++ may be used at all, project wide. Below this nothing is ever nativized. */
+	static UE_API bool IsNativizationEnabled();
+
+	/**
+	 * Whether a rig may swap its whole VM for a generated class, rather than only calling nativized
+	 * functions from bytecode. Ignores any rig's own toggle, so it can gate that toggle's visibility.
+	 */
+	static UE_API bool IsNativizedVMSwapEnabled();
+
 	UE_API bool AreNativizedVMsEnabled() const;
-	UE_API bool CanSwapVMToNativized() const;
+
+	/** Whether nativized C++ is available to run in place of bytecode; a modular rig answers for its modules. */
+	UE_API virtual bool CanSwapVMToNativized() const;
 
 #if WITH_EDITORONLY_DATA
 	static UE_API void DeclareConstructClasses(TArray<FTopLevelAssetPath>& OutConstructClasses, const UClass* SpecificSubclass);
@@ -403,7 +448,8 @@ public:
 	TScriptInterface<IRigVMRuntimeAssetInterface> GetGeneratedByAsset() const { return GeneratedBy; }
 
 #if WITH_EDITOR
-	UE_API void EnableNativizedVM(bool bEnable = true);
+	/** Turns nativized execution on or off for this rig and anything it delegates execution to. */
+	UE_API virtual void EnableNativizedVM(bool bEnable = true);
 #endif
 	
 protected:
@@ -457,7 +503,10 @@ protected:
 
 	UE_API void GenerateUserDefinedDependenciesData(FRigVMExtendedExecuteContext& Context);
 	UE_API TArray<const UObject*> GetUserDefinedDependencies(const TArray<const FRigVMMemoryStorageStruct*> InMemory);
+	UE_DEPRECATED(5.8.2, "Please use the override using the bFilterReferences")
 	UE_API virtual void GenerateRequiredPluginsData(FRigVMExtendedExecuteContext& Context);
+	UE_API virtual void GenerateRequiredPluginsData(bool bFilterSelfReferences);
+	UE_API void RemoveSelfReferenceInRequiredPluginsData(bool bFilterSelfReferences);
 
 	UPROPERTY()
 	TMap<FString, FSoftObjectPath> UserDefinedStructGuidToPathName;
@@ -655,7 +704,15 @@ protected:
 	TSharedRef<FRigVMDebugInfo> DebugInfo;
 	FRigVMProfilingInfo ProfilingInfo;
 	TMap<FString, bool> LoggedMessages;
+	UE_API void Log(EMessageSeverity::Type InSeverity, const FString& InMessage);
 	UE_API void LogOnce(EMessageSeverity::Type InSeverity, int32 InInstructionIndex, const FString& InMessage);
+
+	/**
+	 * Forwards the entries gathered in the log since the last report to the output log. Entries which
+	 * opted out of log-once are reported for every execution, so a print node driven by a loop logs
+	 * each of its iterations even when the printed value does not change between them.
+	 */
+	UE_API void ReportLogEntries(bool bInJustRanInit, bool bInIsEventLastInQueue);
 	
 public:
 

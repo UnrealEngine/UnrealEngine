@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Engine/StaticMeshSourceData.h"
 #include "Engine/StaticMesh.h"
@@ -337,6 +338,19 @@ FMeshDescription* FStaticMeshSourceModel::CreateMeshDescription()
 }
 
 
+/**
+ * Canonical triangle/vertex count computation for the source mesh description.
+ * CommitMeshDescription and EnsureMeshDescriptionCountCache must agree on this definition:
+ * UStaticMesh::IsReductionActive consumes these counts and its result shapes the built render
+ * data, so two populators with different definitions would make the build output depend on
+ * which one ran first.
+ */
+static void ComputeMeshDescriptionCountCache(const FMeshDescription& MeshDescription, uint32& OutTrianglesCount, uint32& OutVerticesCount)
+{
+	OutTrianglesCount = static_cast<uint32>(MeshDescription.Triangles().Num());
+	OutVerticesCount = static_cast<uint32>(FStaticMeshOperations::GetUniqueVertexCount(MeshDescription));
+}
+
 void FStaticMeshSourceModel::CommitMeshDescription(bool bUseHashAsGuid)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FStaticMeshSourceModel::CommitMeshDescription);
@@ -360,13 +374,32 @@ void FStaticMeshSourceModel::CommitMeshDescription(bool bUseHashAsGuid)
 		//Set the tris/verts count cache
 		if (FMeshDescription* MeshDescription = GetCachedMeshDescription())
 		{
-			CacheMeshDescriptionTrianglesCount = static_cast<uint32>(MeshDescription->Triangles().Num());
-			CacheMeshDescriptionVerticesCount = static_cast<uint32>(FStaticMeshOperations::GetUniqueVertexCount(*MeshDescription));
+			ComputeMeshDescriptionCountCache(*MeshDescription, CacheMeshDescriptionTrianglesCount, CacheMeshDescriptionVerticesCount);
 		}
 	}
 	else
 	{
 		StaticMeshDescriptionBulkData->Empty();
+	}
+}
+
+void FStaticMeshSourceModel::EnsureMeshDescriptionCountCache()
+{
+	if (CacheMeshDescriptionTrianglesCount != MAX_uint32 && CacheMeshDescriptionVerticesCount != MAX_uint32)
+	{
+		return;
+	}
+
+	// Only legacy assets that never committed their mesh description reach this point;
+	// CommitMeshDescription populates the counts for everything else.
+	if (!IsSourceModelInitialized() || !IsMeshDescriptionValid())
+	{
+		return;
+	}
+
+	if (const FMeshDescription* MeshDescription = GetOrCacheMeshDescription())
+	{
+		ComputeMeshDescriptionCountCache(*MeshDescription, CacheMeshDescriptionTrianglesCount, CacheMeshDescriptionVerticesCount);
 	}
 }
 

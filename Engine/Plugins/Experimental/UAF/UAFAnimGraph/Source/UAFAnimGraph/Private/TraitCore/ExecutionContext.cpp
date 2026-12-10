@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "TraitCore/ExecutionContext.h"
 
@@ -312,6 +313,11 @@ namespace UE::UAF
 			return;
 		}
 
+		if (IsEngineExitRequested())
+		{
+			return;	// On app exit, node template registry may have already been destroyed, so we cant release the node instance
+		}
+		
 		FNodeInstance* NodeInstance = NodePtr.GetNodeInstance();
 
 		if (!ensureMsgf(IsBoundTo(NodeInstance->GetOwner()), TEXT("FExecutionContext::ReleaseNodeInstance: The execution context isn't bound to the right graph instance")))

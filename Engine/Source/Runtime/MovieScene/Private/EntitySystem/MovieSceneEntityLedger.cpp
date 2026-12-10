@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "EntitySystem/MovieSceneEntityLedger.h"
 #include "EntitySystem/MovieSceneInstanceRegistry.h"
@@ -17,6 +18,36 @@ namespace UE
 {
 namespace MovieScene
 {
+
+/** Let the decorations on an entity owner, and on its track when the owner is a section, add their own components to a freshly imported entity */
+static void ExtendEntityFromDecorations(UObject* const InEntityOwner
+	, UMovieSceneEntitySystemLinker* const InLinker
+	, const FEntityImportParams& InParams
+	, FImportedEntity* const OutImportedEntity)
+{
+	const auto ExtendFromDecoration = [InLinker, &InParams, OutImportedEntity](UObject* const InDecoration)
+		{
+			if (IMovieSceneEntityDecorator* const EntityDecorator = Cast<IMovieSceneEntityDecorator>(InDecoration))
+			{
+				EntityDecorator->ExtendEntity(InLinker, InParams, OutImportedEntity);
+			}
+		};
+
+	if (UMovieSceneDecorationContainerObject* const DecorationContainer = Cast<UMovieSceneDecorationContainerObject>(InEntityOwner))
+	{
+		DecorationContainer->ForEachObjectDecoration(ExtendFromDecoration);
+	}
+
+	if (UMovieSceneSection* const Section = Cast<UMovieSceneSection>(InEntityOwner))
+	{
+		Section->BuildDefaultComponents(InLinker, InParams, OutImportedEntity);
+
+		if (UMovieSceneTrack* const Track = Section->GetTypedOuter<UMovieSceneTrack>())
+		{
+			Track->ForEachObjectDecoration(ExtendFromDecoration);
+		}
+	}
+}
 
 void FEntityLedger::UpdateEntities(UMovieSceneEntitySystemLinker* Linker, const FEntityImportSequenceParams& ImportParams, const FMovieSceneEntityComponentField* EntityField, const FMovieSceneEvaluationFieldEntitySet& NewEntities)
 {
@@ -129,32 +160,7 @@ void FEntityLedger::UpdateOneShotEntities(UMovieSceneEntitySystemLinker* Linker,
 
 		if (!ImportedEntity.IsEmpty())
 		{
-			if (UMovieSceneDecorationContainerObject* DecorationContainer = Cast<UMovieSceneDecorationContainerObject>(EntityOwner))
-			{
-				for (UObject* Decoration : DecorationContainer->GetDecorations())
-				{
-					if (IMovieSceneEntityDecorator* EntityDecorator = Cast<IMovieSceneEntityDecorator>(Decoration))
-					{
-						EntityDecorator->ExtendEntity(Linker, Params, &ImportedEntity);
-					}
-				}
-			}
-
-			if (UMovieSceneSection* Section = Cast<UMovieSceneSection>(EntityOwner))
-			{
-				Section->BuildDefaultComponents(Linker, Params, &ImportedEntity);
-
-				if (UMovieSceneTrack* Track = Section->GetTypedOuter<UMovieSceneTrack>())
-				{
-					for (UObject* Decoration : Track->GetDecorations())
-					{
-						if (IMovieSceneEntityDecorator* EntityDecorator = Cast<IMovieSceneEntityDecorator>(Decoration))
-						{
-							EntityDecorator->ExtendEntity(Linker, Params, &ImportedEntity);
-						}
-					}
-				}
-			}
+			ExtendEntityFromDecorations(EntityOwner, Linker, Params, &ImportedEntity);
 
 			FMovieSceneEntityID NewEntityID = ImportedEntity.Manufacture(Params, &Linker->EntityManager);
 			OneShotEntities.Add(NewEntityID);
@@ -204,32 +210,7 @@ void FEntityLedger::UpdateConditionalEntities(UMovieSceneEntitySystemLinker* Lin
 
 			if (!ImportedEntity.IsEmpty())
 			{
-				if (UMovieSceneDecorationContainerObject* DecorationContainer = Cast<UMovieSceneDecorationContainerObject>(EntityOwner))
-				{
-					for (UObject* Decoration : DecorationContainer->GetDecorations())
-					{
-						if (IMovieSceneEntityDecorator* EntityDecorator = Cast<IMovieSceneEntityDecorator>(Decoration))
-						{
-							EntityDecorator->ExtendEntity(Linker, Params, &ImportedEntity);
-						}
-					}
-				}
-
-				if (UMovieSceneSection* Section = Cast<UMovieSceneSection>(EntityOwner))
-				{
-					Section->BuildDefaultComponents(Linker, Params, &ImportedEntity);
-
-					if (UMovieSceneTrack* Track = Section->GetTypedOuter<UMovieSceneTrack>())
-					{
-						for (UObject* Decoration : Track->GetDecorations())
-						{
-							if (IMovieSceneEntityDecorator* EntityDecorator = Cast<IMovieSceneEntityDecorator>(Decoration))
-							{
-								EntityDecorator->ExtendEntity(Linker, Params, &ImportedEntity);
-							}
-						}
-					}
-				}
+				ExtendEntityFromDecorations(EntityOwner, Linker, Params, &ImportedEntity);
 
 				FMovieSceneEntityID NewEntityID = ImportedEntity.Manufacture(Params, &Linker->EntityManager);
 
@@ -403,32 +384,7 @@ void FEntityLedger::ImportEntity(UMovieSceneEntitySystemLinker* Linker, const FE
 
 	if (!ImportedEntity.IsEmpty())
 	{
-		if (UMovieSceneDecorationContainerObject* DecorationContainer = Cast<UMovieSceneDecorationContainerObject>(EntityOwner))
-		{
-			for (UObject* Decoration : DecorationContainer->GetDecorations())
-			{
-				if (IMovieSceneEntityDecorator* EntityDecorator = Cast<IMovieSceneEntityDecorator>(Decoration))
-				{
-					EntityDecorator->ExtendEntity(Linker, Params, &ImportedEntity);
-				}
-			}
-		}
-
-		if (UMovieSceneSection* Section = Cast<UMovieSceneSection>(EntityOwner))
-		{
-			Section->BuildDefaultComponents(Linker, Params, &ImportedEntity);
-
-			if (UMovieSceneTrack* Track = Section->GetTypedOuter<UMovieSceneTrack>())
-			{
-				for (UObject* Decoration : Track->GetDecorations())
-				{
-					if (IMovieSceneEntityDecorator* EntityDecorator = Cast<IMovieSceneEntityDecorator>(Decoration))
-					{
-						EntityDecorator->ExtendEntity(Linker, Params, &ImportedEntity);
-					}
-				}
-			}
-		}
+		ExtendEntityFromDecorations(EntityOwner, Linker, Params, &ImportedEntity);
 
 		FMovieSceneEntityID NewEntityID = ImportedEntity.Manufacture(Params, &Linker->EntityManager);
 

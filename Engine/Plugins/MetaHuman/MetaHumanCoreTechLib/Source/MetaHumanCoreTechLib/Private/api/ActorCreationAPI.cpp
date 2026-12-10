@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include <ActorCreationAPI.h>
 
@@ -637,7 +638,7 @@ bool ActorCreationAPI::SetCameras(const std::map<std::string, OpenCVCamera>& InC
 }
 
 bool ActorCreationAPI::SetDepthInputData(const std::map<std::string, const std::map<std::string, FaceTrackingLandmarkData>>& InLandmarksDataPerCamera,
-                                         const std::map<std::string, const float*>& InDepthMaps)
+                                         const std::map<std::string, const float*>& InDepthMaps, float InDepthThreshold)
 {
     try
     {
@@ -671,7 +672,7 @@ bool ActorCreationAPI::SetDepthInputData(const std::map<std::string, const std::
         for (const auto& [cameraName, depthMap] : InDepthMaps)
         {
             const auto camera = cameraSetup.GetCamera(cameraName);
-            const auto depthAsMesh = geoutils::ConstructMeshFromDepthStream<float>(camera, depthMap, /*distThresh=*/80.0f);
+            const auto depthAsMesh = geoutils::ConstructMeshFromDepthStream<float>(camera, depthMap, InDepthThreshold);
             bool bInvalidMeshTopology = true;
             const auto vertexWeights = geoutils::CalculateMaskBasedOnMeshTopology<float>(depthAsMesh, bInvalidMeshTopology);
             TITAN_CHECK_OR_RETURN(!bInvalidMeshTopology, false, "All vertices on the input mesh marked as invalid.Please check input mesh topology.");

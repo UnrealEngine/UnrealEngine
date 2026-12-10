@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -23,7 +24,7 @@ enum class EApvMediaChromaFormat : uint8
 };
 
 /** Optimization level control presets */
-UENUM()
+UENUM(meta = (PythonType))
 enum class EApvMediaPreset : uint8
 {
 	Fastest = 0,
@@ -36,7 +37,7 @@ enum class EApvMediaPreset : uint8
 /**
  * Each profile specifies a subset of algorithmic features and limits that must be supported
  * by all decoders conforming to that profile. */
-UENUM()
+UENUM(meta = (PythonType))
 enum class EApvMediaProfile : uint8
 {
 	YCbCr422_10 UMETA(DisplayName = "4:2:2 10 bits", ToolTip = "422-10: YCbCr422 10 bits"),
@@ -63,7 +64,7 @@ enum class EApvMediaBitDepth : uint8
 /**
  * 	 Determines the max coded data rate (higher band leads to higher bit rate).
  */
-UENUM()
+UENUM(meta = (PythonType))
 enum class EApvMediaBand : uint8
 {
 	/** Lowest coded bit rate */
@@ -74,6 +75,24 @@ enum class EApvMediaBand : uint8
 	Band2 = 2 UMETA(DisplayName = "2"),
 	/** Highest coded bit rate (~300% of lowest) */
 	Band3 = 3 UMETA(DisplayName = "3"),
+};
+
+/**
+ * How much the encoder compresses.
+ */
+UENUM(meta = (PythonType))
+enum class EApvMediaQuality : uint8
+{
+	/** Fills the maximum coded data rate of the selected band. Near-lossless, largest files. */
+	Maximum,
+	/** Looks identical to the source, even zoomed in. */
+	High,
+	/** Hard to tell from the source at normal viewing. */
+	Standard,
+	/** Smaller files; blocks show when zoomed in. */
+	Compact,
+	/** Uses the given quantization parameter. */
+	Custom,
 };
 
 /**

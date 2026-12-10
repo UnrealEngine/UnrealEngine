@@ -1,8 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Passes/CompositePassBase.h"
 
 #include "CompositeActor.h"
+#include "UObject/UnrealType.h"
 
 UE::CompositeCore::ResourceId FCompositeTraversalContext::FindOrCreateExternalTexture(TWeakObjectPtr<UTexture> InTexture, UE::CompositeCore::FResourceMetadata InMetadata)
 {
@@ -54,9 +56,18 @@ void UCompositePassBase::SetIsEnabled(bool bInEnabled)
 }
 
 #if WITH_EDITOR
+void UCompositePassBase::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
+{
+	Super::PostEditChangeProperty(PropertyChangedEvent);
+
+	if (PropertyChangedEvent.GetMemberPropertyName() == GET_MEMBER_NAME_CHECKED(ThisClass, bIsEnabled))
+	{
+		SetIsEnabled(bIsEnabled);
+	}
+}
+
 bool UCompositePassBase::CanEditChange(const FProperty* InProperty) const
 {
 	return Super::CanEditChange(InProperty);
 }
 #endif //WITH_EDITOR
-

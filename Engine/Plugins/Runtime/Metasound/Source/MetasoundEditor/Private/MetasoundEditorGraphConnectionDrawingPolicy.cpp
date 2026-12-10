@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 #include "MetasoundEditorGraphConnectionDrawingPolicy.h"
 
 #include "Analysis/MetasoundFrontendVertexAnalyzerEnvelopeFollower.h"
@@ -650,9 +651,11 @@ namespace Metasound
 				{
 					if (MetasoundEditor.IsValid())
 					{
-						FConstOutputHandle OutputHandle = FGraphBuilder::FindReroutedConstOutputHandleFromPin(InParams.ConnectionData.OutputPin);
-						const FGuid NodeId = OutputHandle->GetOwningNodeID();
-						FName OutputName = OutputHandle->GetName();
+						const FMetaSoundFrontendDocumentBuilder& Builder = FGraphBuilder::GetBuilderFromPinChecked(*InParams.ConnectionData.OutputPin).GetConstBuilder();
+						const FMetasoundFrontendNode* OutputNode = nullptr;
+						const FMetasoundFrontendVertex* OutputVertex = FGraphBuilder::FindReroutedOutputVertex(Builder, InParams.ConnectionData.OutputPin, &OutputNode);
+						const FGuid NodeId = OutputNode ? OutputNode->GetID() : FGuid();
+						const FName OutputName = OutputVertex ? OutputVertex->Name : NAME_None;
 
 						const float SpeedFactor = FMath::Clamp(1.0f - InParams.SpeedFactor, 0.0f, 1.0f);
 						const int32 NumTrackedPoints = FMath::Max(1, (int32)(SpeedFactor * NumPoints));

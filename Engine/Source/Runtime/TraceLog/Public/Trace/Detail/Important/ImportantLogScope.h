@@ -1,7 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
+#include "AutoRTFM/Defines.h"
 #include "Trace/Config.h"
 
 namespace UE {
@@ -15,10 +17,10 @@ class FImportantLogScope
 {
 public:
 	template <typename EventType>
-	static FImportantLogScope	Enter();
+	AUTORTFM_OPEN static FImportantLogScope	Enter();
 	template <typename EventType>
-	static FImportantLogScope	Enter(uint32 ArrayDataSize);
-	void						operator += (const FImportantLogScope&) const;
+	AUTORTFM_OPEN static FImportantLogScope	Enter(uint32 ArrayDataSize);
+	AUTORTFM_OPEN void						operator += (const FImportantLogScope&) const;
 	const FImportantLogScope&	operator << (bool) const	{ return *this; }
 	constexpr explicit			operator bool () const		{ return true; }
 
@@ -26,7 +28,7 @@ public:
 	struct FFieldSet;
 
 private:
-	static FImportantLogScope	EnterImpl(uint32 Uid, uint32 Size);
+	AUTORTFM_OPEN static FImportantLogScope	EnterImpl(uint32 Uid, uint32 Size);
 	uint8*						Ptr;
 	int32						BufferOffset;
 	int32						AuxCursor;

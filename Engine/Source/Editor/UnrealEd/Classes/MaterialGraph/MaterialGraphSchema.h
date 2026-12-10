@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -215,6 +216,7 @@ class UMaterialGraphSchema : public UEdGraphSchema
 	UNREALED_API static const FName PSC_Byte;
 	UNREALED_API static const FName PSC_Bool;
 	UNREALED_API static const FName PSC_Float;
+	UNREALED_API static const FName PSC_Name;
 	UNREALED_API static const FName PSC_Vector4;
 
 	UNREALED_API static const FName PN_Execute; // Category=PC_Exec, singleton, input
@@ -276,7 +278,7 @@ class UMaterialGraphSchema : public UEdGraphSchema
 	virtual FLinearColor GetPinColor(const UEdGraphPin* InPin) const override;
 
 	/** Get the color for a connection based on its resolved shader value type (from material insights) */
-	UNREALED_API static FLinearColor GetColorForConnectionType(UE::Shader::EValueType ConnectionType);
+	UNREALED_API static FLinearColor GetColorForConnectionType(UE::Shader::EValueType ConnectionType, bool bIsHalf = false);
 	virtual void BreakNodeLinks(UEdGraphNode& TargetNode) const override;
 	virtual void BreakPinLinks(UEdGraphPin& TargetPin, bool bSendsNodeNotifcation) const override;
 	virtual void BreakSinglePinLink(UEdGraphPin* SourcePin, UEdGraphPin* TargetPin) const override;

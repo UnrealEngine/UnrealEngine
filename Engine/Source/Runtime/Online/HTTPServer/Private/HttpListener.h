@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 #pragma once
 
 #include "HttpConnectionTypes.h"
@@ -38,8 +39,11 @@ public:
 
 	/**
 	 * Stops listening for and accepting incoming connections
+	 *
+	 * @param bDeferActiveConnectionClose True requests deferred closure of active connections. False closes their sockets immediately, with object cleanup deferred while a listener tick is active.
+	 * A stopped listener does not tick deferred connections. A late response can complete its write synchronously, restarting resumes ticks, and destruction closes any remaining connections immediately.
 	 */
-	void StopListening();
+	void StopListening(bool bDeferActiveConnectionClose = true);
 
 	/**
 	 * Tick the listener to otherwise commence connection flows
@@ -97,6 +101,9 @@ private:
 	/** Whether this listeners has begun listening */
 	bool bIsListening = false;
 
+	/** Depth of the current `Tick`, so a nested one defers deleting connections to the outermost frame. */
+	int32 TickDepth = 0;
+
 	/** The port on which the binding socket listens */
 	uint32 ListenPort = 0;
 
@@ -106,7 +113,7 @@ private:
 	/** The mechanism that routes requests to respective handlers  */
 	TSharedPtr<FHttpRouter> Router = nullptr;
 
-	/** The collection of unique connections */
+	/** The accepted connections */
 	FHttpConnectionPool Connections;
 
 	/** The total number of connections accepted by this listener */

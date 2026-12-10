@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 using System.Diagnostics.CodeAnalysis;
 using EpicGames.Core;
@@ -120,6 +121,7 @@ namespace HordeServer
 			services.AddSingleton<IBlockCache>(sp => CreateBlockCache());
 			services.AddSingleton<TestDataService>();
 			services.AddSingleton<IAuditLog<TestId>>(sp => sp.GetRequiredService<IAuditLogFactory<TestId>>().Create("TestHealthAudits.Log", "TestId"));
+			services.AddSingleton<IAuditLog<TestIssueId>>(sp => sp.GetRequiredService<IAuditLogFactory<TestIssueId>>().Create("TestHealthAudits.Issue", "TestIssueId"));
 
 			services.AddSingleton<IssueService>();
 			services.AddSingleton<RcaQueueService>();

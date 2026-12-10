@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "ClothingAssetFactory.h"
 
@@ -176,6 +177,7 @@ UClothingAssetBase* UClothingAssetFactory::CreateFromSkeletalMesh(USkeletalMesh*
 	NewAsset->SetFlags(RF_Transactional);
 
 	// Adding a new LOD from this skeletal mesh
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	NewAsset->AddNewLod();
 	FClothLODDataCommon& LodData = NewAsset->LodData.Last();
 
@@ -199,6 +201,7 @@ UClothingAssetBase* UClothingAssetFactory::CreateFromSkeletalMesh(USkeletalMesh*
 
 		// Invalidate cached data as the mesh has changed
 		NewAsset->InvalidateAllCachedData();
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 		return NewAsset;
 	}
@@ -226,7 +229,9 @@ UClothingAssetBase* UClothingAssetFactory::CreateFromExistingCloth(USkeletalMesh
 	//Need to empty LODMap to remove previous mappings from cloth LOD to SkelMesh LOD
 	NewAsset->LodMap.Empty();
 	NewAsset->RefreshBoneMapping(TargetMesh);
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	NewAsset->InvalidateAllCachedData();
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	return NewAsset;
 }
@@ -261,6 +266,7 @@ UClothingAssetBase* UClothingAssetFactory::ImportLodToClothing(USkeletalMesh* Ta
 			// Everything looks good, continue to actual import
 			if(UClothingAssetCommon* const ConcreteTarget = Cast<UClothingAssetCommon>(TargetClothing))
 			{
+			PRAGMA_DISABLE_DEPRECATION_WARNINGS
 			const FClothLODDataCommon* RemapSource = nullptr;
 
 			if(Params.bRemapParameters)
@@ -308,6 +314,7 @@ UClothingAssetBase* UClothingAssetFactory::ImportLodToClothing(USkeletalMesh* Ta
 
 				return ConcreteTarget;
 			}
+			PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		}
 	}
 }

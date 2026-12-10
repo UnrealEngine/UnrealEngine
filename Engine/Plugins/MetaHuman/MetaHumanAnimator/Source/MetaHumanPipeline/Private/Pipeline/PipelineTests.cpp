@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Pipeline/Pipeline.h"
 #include "Pipeline/Log.h"
@@ -221,6 +222,8 @@ void FPipelineTestBasicNodes::GetTests(TArray<FString>& OutBeautifiedNames, TArr
 	Tests.Add("NodeError-1-3-7");
 	Tests.Add("NodeError-2-3-8");
 	Tests.Add("NodeError-3-3-9");
+	Tests.Add("ErrorAfterExit-Linear");
+	Tests.Add("ErrorAfterExit-Join");
 	Tests.Add("PipelineError-1");
 	Tests.Add("PipelineError-2");
 	Tests.Add("PipelineError-3");
@@ -515,6 +518,52 @@ bool FPipelineTestBasicNodes::RunTest(const FString& InTestCommand)
 					Err->ErrorCode = FCString::Atoi(*Params[2]);
 
 					TestHelper->Pipeline.MakeConnection(Src, Err);
+				}
+				else if (Test == "ErrorAfterExit")
+				{
+					// UE-396340: A node failing on a frame that is still in flight after the pipeline has already
+					// exited (here the source terminating normally) must not have that frame passed downstream as
+					// if it had succeeded. The buffer holds every frame until after the source has terminated, so
+					// "Err" always fails after exit. It does not write its output pin, so the next node asserts on
+					// the missing data if the failure is ignored.
+					//
+					// "Linear" is a single chain. "Join" fans the buffered frame out to "Err" and "Inc" and rejoins
+					// them at "Sum", which must still pop the same frame from both of its input queues.
+					bool bIsJoin = (Params[0] == "Join");
+
+					TSharedPtr<FIntSrcNode> Src = TestHelper->Pipeline.MakeNode<FIntSrcNode>("Src");
+					TSharedPtr<FBufferNode> Buffer = TestHelper->Pipeline.MakeNode<FBufferNode>("Buffer");
+					TSharedPtr<FErrorNode> Err = TestHelper->Pipeline.MakeNode<FErrorNode>("Err");
+					TSharedPtr<FIntLogNode> Log = TestHelper->Pipeline.MakeNode<FIntLogNode>("Log");
+
+					Src->Value = 10;
+					Src->NumberOfFrames = 5;
+
+					Buffer->Capacity = 100; // Larger than the number of frames so release is purely time based
+					Buffer->Delay = 0.5; // Generous so the source is guaranteed to have terminated before any frame is released, even on a loaded machine
+
+					Err->ErrorOnStage = 1;
+					Err->ErrorOnFrame = 3;
+					Err->ErrorCode = 7;
+					Err->bSetOutputOnError = false;
+
+					TestHelper->Pipeline.MakeConnection(Src, Buffer);
+					TestHelper->Pipeline.MakeConnection(Buffer, Err);
+
+					if (bIsJoin)
+					{
+						TSharedPtr<FIntIncNode> Inc = TestHelper->Pipeline.MakeNode<FIntIncNode>("Inc");
+						TSharedPtr<FIntSumNode> Sum = TestHelper->Pipeline.MakeNode<FIntSumNode>("Sum");
+
+						TestHelper->Pipeline.MakeConnection(Buffer, Inc);
+						TestHelper->Pipeline.MakeConnection(Err, Sum, 0, 0);
+						TestHelper->Pipeline.MakeConnection(Inc, Sum, 0, 1);
+						TestHelper->Pipeline.MakeConnection(Sum, Log);
+					}
+					else
+					{
+						TestHelper->Pipeline.MakeConnection(Err, Log);
+					}
 				}
 				else if (Test == "PipelineError")
 				{
@@ -825,6 +874,10 @@ bool FPipelineTestBasicNodes::RunTest(const FString& InTestCommand)
 						AddExpectedError("End error in node \"Err\"", EAutomationExpectedMessageFlags::Contains, 1);
 					}
 				}
+				else if (Test == "ErrorAfterExit")
+				{
+					AddExpectedError("Process error in node \"Err\" on frame 3", EAutomationExpectedMessageFlags::Contains, 1);
+				}
 				else if (Test == "AnimMergeError")
 				{
 					AddExpectedError("Process error in node \"Merge\" on frame 0", EAutomationExpectedMessageFlags::Contains, 1);
@@ -865,7 +918,7 @@ bool FPipelineTestBasicNodes::RunTest(const FString& InTestCommand)
 			{
 				bIsOK &= TestEqual(TEXT("Process complete count"), TestHelper->ProcessCompleteCount, 1);
 
-				if (Test != "NodeError" && Test != "PipelineError" && Test != "AnimMergeError" && Test != "Cancel")
+				if (Test != "NodeError" && Test != "ErrorAfterExit" && Test != "PipelineError" && Test != "AnimMergeError" && Test != "Cancel")
 				{
 					bIsOK &= TestEqual(TEXT("Exit status"), TestHelper->ExitStatus, EPipelineExitStatus::Ok);
 					bIsOK &= TestEqual(TEXT("Error node code"), TestHelper->ErrorNodeCode, -1);
@@ -1027,6 +1080,26 @@ bool FPipelineTestBasicNodes::RunTest(const FString& InTestCommand)
 						{
 							TEST_PIPELINE_DATA(Frame, int32, "Src.Int Out", 10 + Frame);
 							TEST_PIPELINE_DATA(Frame, int32, "Err.Int Out", 10 + Frame + 1);
+						}
+					}
+				}
+				else if (Test == "ErrorAfterExit")
+				{
+					// The source terminated cleanly first, but the later failure on an in-flight frame becomes the exit frame
+					// and is the one reported. Only the frames before it complete, each with the full data set.
+					bIsOK &= TestEqual(TEXT("Exit status"), TestHelper->ExitStatus, EPipelineExitStatus::ProcessError);
+					bIsOK &= TestEqual(TEXT("Error node code"), TestHelper->ErrorNodeCode, 7);
+					bIsOK &= TestEqual(TEXT("Frame completed count"), TestHelper->FrameCompleteCount, 3);
+
+					for (int32 Index = 0; Index < TestHelper->PipelineData.Num(); ++Index)
+					{
+						TEST_PIPELINE_DATA(Index, int32, "Src.Int Out", 10 + Index);
+						TEST_PIPELINE_DATA(Index, int32, "Err.Int Out", 10 + Index + 1);
+
+						if (Params[0] == "Join")
+						{
+							TEST_PIPELINE_DATA(Index, int32, "Inc.Int Out", 10 + Index + 1);
+							TEST_PIPELINE_DATA(Index, int32, "Sum.Int1 Out", 2 * (10 + Index + 1));
 						}
 					}
 				}

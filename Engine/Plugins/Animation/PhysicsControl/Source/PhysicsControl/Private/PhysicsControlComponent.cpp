@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "PhysicsControlComponent.h"
 #include "PhysicsControlLog.h"
@@ -3294,7 +3295,8 @@ bool UPhysicsControlComponent::CreateControlsAndBodyModifiersFromPhysicsControlA
 
 //======================================================================================================================
 bool UPhysicsControlComponent::InvokeControlProfile(
-	const FName ProfileName, const FName ControlSetMask, const FName BodyModifierSetMask)
+	const FName ProfileName, const FName ControlSetMask, const FName BodyModifierSetMask,
+	const bool bApplyConstraintProfile, const FName ConstraintProfile)
 {
 	if (!PhysicsControlAsset.IsValid())
 	{
@@ -3322,6 +3324,13 @@ bool UPhysicsControlComponent::InvokeControlProfile(
 	}
 
 	ApplyControlAndModifierUpdates(*ControlAndModifierUpdates, ControlSetMask, BodyModifierSetMask);
+
+	// Optionally apply a physics asset constraint profile to the affected bodies' constraints. An
+	// empty/invalid ConstraintProfile resets the affected constraints to their default profile.
+	if (bApplyConstraintProfile)
+	{
+		ApplyConstraintProfileToBodyModifiers(ConstraintProfile, BodyModifierSetMask);
+	}
 
 	return true;
 }
@@ -3414,8 +3423,48 @@ void UPhysicsControlComponent::ApplyControlAndModifierUpdates(
 }
 
 //======================================================================================================================
+void UPhysicsControlComponent::ApplyConstraintProfileToBodyModifiers(
+	const FName ConstraintProfile,
+	const FName BodyModifierSetMask)
+{
+	auto ApplyToRecord =
+		[ConstraintProfile](const FPhysicsBodyModifierRecord& Record)
+	{
+		if (USkeletalMeshComponent* SkeletalMeshComponent = Cast<USkeletalMeshComponent>(Record.Component.Get()))
+		{
+			// The joint name convention in this plugin is the child bone name (see
+			// CreateControlsFromSkeletalMeshAndConstraintProfileBelow). Pass bDefaultIfNotFound=true
+			// so that an empty/invalid/missing profile name resets the constraint to its default
+			// profile.
+			SkeletalMeshComponent->SetConstraintProfile(
+				Record.BodyModifier.BoneName, ConstraintProfile, /*bDefaultIfNotFound*/true);
+		}
+	};
+
+	const TArray<FName>& BodyModifiersInMask = GetBodyModifierNamesInSet(BodyModifierSetMask);
+	if (BodyModifiersInMask.IsEmpty())
+	{
+		// An empty/unset mask means all body modifiers.
+		for (const TPair<FName, FPhysicsBodyModifierRecord>& Pair : BodyModifierRecords)
+		{
+			ApplyToRecord(Pair.Value);
+		}
+	}
+	else
+	{
+		for (const FName& Name : BodyModifiersInMask)
+		{
+			if (const FPhysicsBodyModifierRecord* Record = BodyModifierRecords.Find(Name))
+			{
+				ApplyToRecord(*Record);
+			}
+		}
+	}
+}
+
+//======================================================================================================================
 void UPhysicsControlComponent::AddControlToSet(
-	FPhysicsControlNames& NewSet, 
+	FPhysicsControlNames& NewSet,
 	const FName           Control, 
 	const FName           SetName)
 {

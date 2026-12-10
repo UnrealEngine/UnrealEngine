@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "SGraphNode.h"
 
@@ -1143,10 +1144,9 @@ EVisibility SGraphNode::AdvancedViewArrowVisibility() const
 
 void SGraphNode::OnAdvancedViewChanged( const ECheckBoxState NewCheckedState )
 {
-	if(GraphNode && (ENodeAdvancedPins::NoPins != GraphNode->AdvancedPinDisplay))
+	if(GraphNode)
 	{
-		const bool bAdvancedPinsHidden = (NewCheckedState != ECheckBoxState::Checked);
-		GraphNode->AdvancedPinDisplay = bAdvancedPinsHidden ? ENodeAdvancedPins::Hidden : ENodeAdvancedPins::Shown;
+		GraphNode->OnAdvancedViewToggled(NewCheckedState == ECheckBoxState::Checked);
 	}
 }
 

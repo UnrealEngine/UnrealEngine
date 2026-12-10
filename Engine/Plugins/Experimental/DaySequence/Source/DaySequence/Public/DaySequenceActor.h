@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -652,6 +653,16 @@ protected:
 	
 	UPROPERTY(Transient)
 	TMap<TSubclassOf<UDaySequenceConditionTag>, TObjectPtr<UDaySequenceConditionTag>> TrackConditionMap;
+
+#if WITH_EDITOR
+private:
+	friend class UDaySequence;
+	friend class FDaySequencePlaybackContext;
+	friend class SDaySequenceContextPicker;
+
+	/** Finds the Day Sequence Actors in InWorld that use InDaySequence, or any Day Sequence Actor if none do. */
+	static UE_API void FindDaySequenceActors(const UWorld* InWorld, const UDaySequence* InDaySequence, TArray<ADaySequenceActor*>& OutActors);
+#endif
 };
 
 ENUM_CLASS_FLAGS(ADaySequenceActor::EUpdateRootSequenceMode);

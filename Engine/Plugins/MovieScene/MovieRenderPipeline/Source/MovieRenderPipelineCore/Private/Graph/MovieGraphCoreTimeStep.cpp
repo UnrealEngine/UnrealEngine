@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Graph/MovieGraphCoreTimeStep.h"
 
@@ -93,7 +94,13 @@ void UMovieGraphCoreTimeStep::TickProducingFrames()
 		Context.RootGraph->UpdateGlobalVariableValues(GetOwningGraph());
 
 		FString OutError;
-		CurrentFrameData.EvaluatedConfig = TStrongObjectPtr<UMovieGraphEvaluatedConfig>(Context.RootGraph->CreateFlattenedGraph(Context, OutError));
+		TStrongObjectPtr<UMovieGraphEvaluatedConfig> EvaluatedConfig(Context.RootGraph->CreateFlattenedGraph(Context, OutError));
+		if (!GetOwningGraph()->ValidateDataSourceConfig(EvaluatedConfig.Get()))
+		{
+			return;
+		}
+		CurrentFrameData.EvaluatedConfig = MoveTemp(EvaluatedConfig);
+
 		CurrentFrameData.TemporalSampleCount = GetTemporalSampleCount();
 		UpdateFrameMetrics();
 
@@ -156,6 +163,8 @@ void UMovieGraphCoreTimeStep::TickProducingFrames()
 
 		if (CurrentCameraCut->ShotInfo.NumEngineWarmUpFramesRemaining == 0 && !CurrentCameraCut->ShotInfo.bEmulateFirstFrameMotionBlur)
 		{
+			UE_LOGF(LogMovieRenderPipeline, Verbose, "MovieGraph Initialization set state to Rendering due to no warm up frames and no MotionBlur pre-frames.");
+
 			// If there's no warm-up frames and they don't want to emulate motion blur, skip to rendering state next frame.
 			CurrentCameraCut->ShotInfo.State = EMovieRenderShotState::Rendering;
 			
@@ -173,6 +182,9 @@ void UMovieGraphCoreTimeStep::TickProducingFrames()
 
 			if(bHasWarmUpFrames)
 			{
+				UE_LOGF(LogMovieRenderPipeline, Log, "MovieGraph Initialization set state to WarmingUp due to having %d warm up frames (emulate first frame motion blur: %ls).",
+					CurrentCameraCut->ShotInfo.NumEngineWarmUpFramesRemaining, bEmulateMotionBlur ? TEXT("true") : TEXT("false"));
+
 				CurrentCameraCut->ShotInfo.State = EMovieRenderShotState::WarmingUp;
 
 				// If they have warm up frames and are not emulating motion blur, we need to actually move their start range back in the sequence.
@@ -201,6 +213,8 @@ void UMovieGraphCoreTimeStep::TickProducingFrames()
 			}
 			else
 			{
+				UE_LOGF(LogMovieRenderPipeline, Log, "MovieGraph Initialization set state to MotionBlur due to having no warm up frames.");
+
 				// If there are no warm up frames, then they're already in the motion blur state.
 				CurrentCameraCut->ShotInfo.State = EMovieRenderShotState::MotionBlur;
 
@@ -244,7 +258,13 @@ void UMovieGraphCoreTimeStep::TickProducingFrames()
 		// Update global variables before evaluating the graph
 		FString OutError;
 		Context.RootGraph->UpdateGlobalVariableValues(GetOwningGraph());
-		CurrentFrameData.EvaluatedConfig = TStrongObjectPtr<UMovieGraphEvaluatedConfig>(Context.RootGraph->CreateFlattenedGraph(Context, OutError));
+
+		TStrongObjectPtr<UMovieGraphEvaluatedConfig> EvaluatedConfig(Context.RootGraph->CreateFlattenedGraph(Context, OutError));
+		if (!GetOwningGraph()->ValidateDataSourceConfig(EvaluatedConfig.Get()))
+		{
+			return;
+		}
+		CurrentFrameData.EvaluatedConfig = MoveTemp(EvaluatedConfig);
 
 		// The temporal sample count can change every frame due to graph evaluations, so when we're on our first temporal
 		// sub-sample of the new frame, we need to re-fetch the value. 
@@ -307,6 +327,14 @@ void UMovieGraphCoreTimeStep::TickProducingFrames()
 			{
 				GetOwningGraph()->GetDataSourceInstance()->PlayDataSource();
 				CurrentCameraCut->ShotInfo.State = CurrentCameraCut->ShotInfo.bEmulateFirstFrameMotionBlur ? EMovieRenderShotState::MotionBlur : EMovieRenderShotState::Rendering;
+
+				UE_LOGF(LogMovieRenderPipeline, Verbose, "MovieGraph Shot WarmUp finished. Setting state to %ls.",
+					CurrentCameraCut->ShotInfo.bEmulateFirstFrameMotionBlur ? TEXT("MotionBlur") : TEXT("Rendering"));
+			}
+			else
+			{
+				UE_LOGF(LogMovieRenderPipeline, Verbose, "MovieGraph Evaluating WarmUp frame %d. Remaining: %d",
+					CurrentCameraCut->ShotInfo.WorkMetrics.EngineWarmUpFrameIndex + 1, CurrentCameraCut->ShotInfo.NumEngineWarmUpFramesRemaining - 1);
 			}
 
 			// We decrement at the end of this as we check before to see if we should move to the next state, but want to ensure we do at least one warm up frame.
@@ -782,11 +810,24 @@ float UMovieGraphCoreTimeStep::GetBlendedMotionBlurAmount()
 	// 0.5f is the default engine motion blur in the event no Post Process/Camera overrides it.
 	float FinalMotionBlurAmount = 0.5f;
 
-	APlayerCameraManager* PlayerCameraManager = GetWorld()->GetFirstPlayerController()->PlayerCameraManager;
-	if (PlayerCameraManager)
+	const APlayerController* PlayerController = GetWorld()->GetFirstPlayerController();
+	const APlayerCameraManager* PlayerCameraManager = PlayerController ? PlayerController->PlayerCameraManager.Get() : nullptr;
+
+	// The camera manager's view includes shakes and blends the data source's camera does not, so it stays authoritative
+	// whenever it exists. Only an editor-world render, which has no player, falls back to the data source's primary camera.
+	TArray<UE::MovieGraph::FMinimalCameraInfo> Cameras;
+	if (!PlayerCameraManager)
+	{
+		Cameras = GetOwningGraph()->GetDataSourceInstance()->GetCameraInformation(
+			GetOwningGraph()->GetActiveShotList()[GetOwningGraph()->GetCurrentShotIndex()], false);
+	}
+
+	const FMinimalViewInfo* ViewInfo = Cameras.IsEmpty() ? nullptr : &Cameras[0].ViewInfo;
+
+	if (PlayerCameraManager || ViewInfo)
 	{
 		// Apply any motion blur settings from post process volumes in the world
-		FVector ViewLocation = PlayerCameraManager->GetCameraLocation();
+		const FVector ViewLocation = PlayerCameraManager ? PlayerCameraManager->GetCameraLocation() : ViewInfo->Location;
 		for (IInterface_PostProcessVolume& PPVolume : GetWorld()->GetPostProcessVolumeIterator())
 		{
 			const FPostProcessVolumeProperties VolumeProperties = PPVolume.GetProperties();
@@ -821,26 +862,32 @@ float UMovieGraphCoreTimeStep::GetBlendedMotionBlurAmount()
 		}
 
 		// Now try from the camera, which takes priority over post processing volumes.
-		ACameraActor* CameraActor = Cast<ACameraActor>(PlayerCameraManager->GetViewTarget());
-		if (CameraActor)
+		if (PlayerCameraManager)
 		{
-			UCameraComponent* CameraComponent = CameraActor->GetCameraComponent();
-			if (CameraComponent && CameraComponent->PostProcessSettings.bOverride_MotionBlurAmount)
+			if (const ACameraActor* CameraActor = Cast<ACameraActor>(PlayerCameraManager->GetViewTarget()))
 			{
-				FinalMotionBlurAmount = FMath::Lerp(FinalMotionBlurAmount, CameraComponent->PostProcessSettings.MotionBlurAmount, CameraComponent->PostProcessBlendWeight);
+				const UCameraComponent* CameraComponent = CameraActor->GetCameraComponent();
+				if (CameraComponent && CameraComponent->PostProcessSettings.bOverride_MotionBlurAmount)
+				{
+					FinalMotionBlurAmount = FMath::Lerp(FinalMotionBlurAmount, CameraComponent->PostProcessSettings.MotionBlurAmount, CameraComponent->PostProcessBlendWeight);
+				}
+			}
+
+			// Apply any motion blur settings from post processing blends attached to the camera manager
+			TArray<FPostProcessSettings> const* CameraAnimPPSettings;
+			TArray<float> const* CameraAnimPPBlendWeights;
+			PlayerCameraManager->GetCachedPostProcessBlends(CameraAnimPPSettings, CameraAnimPPBlendWeights);
+			for (int32 PPIdx = 0; PPIdx < CameraAnimPPBlendWeights->Num(); ++PPIdx)
+			{
+				if ((*CameraAnimPPSettings)[PPIdx].bOverride_MotionBlurAmount)
+				{
+					FinalMotionBlurAmount = FMath::Lerp(FinalMotionBlurAmount, (*CameraAnimPPSettings)[PPIdx].MotionBlurAmount, (*CameraAnimPPBlendWeights)[PPIdx]);
+				}
 			}
 		}
-
-		// Apply any motion blur settings from post processing blends attached to the camera manager
-		TArray<FPostProcessSettings> const* CameraAnimPPSettings;
-		TArray<float> const* CameraAnimPPBlendWeights;
-		PlayerCameraManager->GetCachedPostProcessBlends(CameraAnimPPSettings, CameraAnimPPBlendWeights);
-		for (int32 PPIdx = 0; PPIdx < CameraAnimPPBlendWeights->Num(); ++PPIdx)
+		else if (ViewInfo->PostProcessSettings.bOverride_MotionBlurAmount)
 		{
-			if ((*CameraAnimPPSettings)[PPIdx].bOverride_MotionBlurAmount)
-			{
-				FinalMotionBlurAmount = FMath::Lerp(FinalMotionBlurAmount, (*CameraAnimPPSettings)[PPIdx].MotionBlurAmount, (*CameraAnimPPBlendWeights)[PPIdx]);
-			}
+			FinalMotionBlurAmount = FMath::Lerp(FinalMotionBlurAmount, ViewInfo->PostProcessSettings.MotionBlurAmount, ViewInfo->PostProcessBlendWeight);
 		}
 	}
 

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 using System;
 using System.Collections.Generic;
@@ -13,6 +14,7 @@ using EpicGames.Horde.Artifacts;
 using EpicGames.Horde.Commits;
 using EpicGames.Horde.Storage;
 using EpicGames.Horde.Streams;
+using EpicGames.Horde.Utilities;
 using EpicGames.ProjectStore;
 using EpicGames.Serialization;
 using Microsoft.Extensions.DependencyInjection;
@@ -89,13 +91,13 @@ namespace AutomationTool.Tasks
 		public FileReference? Project { get; set; } = null!;
 
 		/// <summary>
-		/// The platform the artifact is created for
+		/// Optional override for the hostname to use to connect to cloud storage
 		/// </summary>
 		[TaskParameter(Optional = true)]
 		public string? Host { get; set; }
 
 		/// <summary>
-		/// The platform the artifact is created for
+		/// Optional override for the namespace to use, can also be set via environment variables and is defaulted from the BuildNamespace in the StorageServers ini
 		/// </summary>
 		[TaskParameter(Optional = true)]
 		public string? Namespace { get; set; }
@@ -159,6 +161,12 @@ namespace AutomationTool.Tasks
 		/// </summary>
 		[TaskParameter(Optional = true)]
 		public bool Clean { get; set; } = false;
+
+		/// <summary>
+		/// Optional semicolon separated list of build parts to download, if not specified only the default part is downloaded. Use * to download everything.
+		/// </summary>
+		[TaskParameter(Optional = true)]
+		public string? BuildParts { get; set; } = null;
 	}
 
 	/// <summary>
@@ -189,7 +197,7 @@ namespace AutomationTool.Tasks
 		/// <param name="tagNameToFileSet">Mapping from tag names to the set of files they include.</param>
 		public override async Task ExecuteAsync(JobContext job, HashSet<FileReference> buildProducts, Dictionary<string, HashSet<FileReference>> tagNameToFileSet)
 		{
-			string? defaultProject = job.OwnerCommand.ParseParamValue("Project");
+			string? defaultProject = job.OwnerCommand?.ParseParamValue("Project");
 			FileReference? defaultProjectFile = null;
 			if (defaultProject != null && File.Exists(defaultProject))
 			{
@@ -229,18 +237,18 @@ namespace AutomationTool.Tasks
 			}
 			else
 			{
-				string? streamIdEnvVar = Environment.GetEnvironmentVariable("UE_HORDE_STREAMID");
+				string? streamIdEnvVar = HordeEnvVars.StreamId;
 				if (!String.IsNullOrEmpty(streamIdEnvVar))
 				{
 					streamId = new StreamId(streamIdEnvVar);
 				}
 				else
 				{
-					throw new AutomationException("Missing UE_HORDE_STREAMID environment variable; unable to determine current stream.");
+					throw new AutomationException($"Missing {HordeEnvKeys.StreamId} environment variable; unable to determine current stream.");
 				}
 			}
 
-			string? cloudHostEnvVar = Environment.GetEnvironmentVariable(OperatingSystem.IsWindows() ? "UE-CloudPublishHost" : "UE_CloudPublishHost");
+			string? cloudHostEnvVar = ZenEnvVars.CloudPublishHost;
 			
 			if (!String.IsNullOrEmpty(_parameters.Host))
 			{
@@ -251,7 +259,7 @@ namespace AutomationTool.Tasks
 				optionsOverride.OverrideHost = cloudHostEnvVar;
 			}
 
-			string? cloudDefaultNamespaceEnv = Environment.GetEnvironmentVariable(OperatingSystem.IsWindows() ? "UE-CloudPublishNamespace" : "UE_CloudPublishNamespace");
+			string? cloudDefaultNamespaceEnv = ZenEnvVars.CloudPublishNamespace;
 				
 			if (!String.IsNullOrEmpty(_parameters.Namespace))
 			{
@@ -265,7 +273,7 @@ namespace AutomationTool.Tasks
 			string httpVersion = _parameters.HttpVersion;
 			if (String.IsNullOrEmpty(httpVersion) || httpVersion == "None")
 			{
-				string? httpVersionEnvironmentVariable = Environment.GetEnvironmentVariable(OperatingSystem.IsWindows() ? "UE-CloudPublishHttpVersion": "UE_CloudPublishHttpVersion");
+				string? httpVersionEnvironmentVariable = ZenEnvVars.CloudPublishHttpVersion;
 				if (!String.IsNullOrEmpty(httpVersionEnvironmentVariable))
 				{
 					httpVersion = httpVersionEnvironmentVariable;
@@ -278,7 +286,7 @@ namespace AutomationTool.Tasks
 			}
 			else
 			{
-				string? cloudAccessTokenEnvVar = Environment.GetEnvironmentVariable(OperatingSystem.IsWindows() ? "UE-CloudDataCacheAccessToken" : "UE_CloudDataCacheAccessToken");
+				string? cloudAccessTokenEnvVar = ZenEnvVars.CloudDataCacheAccessToken;
 				if (!String.IsNullOrEmpty(cloudAccessTokenEnvVar))
 				{
 					optionsOverride.AccessToken = cloudAccessTokenEnvVar;
@@ -419,8 +427,9 @@ namespace AutomationTool.Tasks
 					BoostWorkerMemory = CommandUtils.IsBuildMachine || _parameters.BoostWorkers,
 					TraceFile = traceFile,
 					Append = _parameters.Append,
-					Clean = _parameters.Clean
-				}, optionsOverride: optionsOverride);
+					Clean = _parameters.Clean,
+					IncludedBuildParts = _parameters.BuildParts != null ? SplitDelimitedList(_parameters.BuildParts) : null,
+			}, optionsOverride: optionsOverride);
 		}
 
 		/// <inheritdoc/>

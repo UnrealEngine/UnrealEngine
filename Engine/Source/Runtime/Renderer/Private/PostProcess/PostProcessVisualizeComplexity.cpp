@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "PostProcess/PostProcessVisualizeComplexity.h"
 #include "CanvasTypes.h"
@@ -6,6 +7,7 @@
 #include "SceneRendering.h"
 #include "SystemTextures.h"
 #include "DataDrivenShaderPlatformInfo.h"
+#include "DebugViewModeRendering.h"
 
 class FVisualizeComplexityApplyPS : public FGlobalShader
 {
@@ -19,6 +21,8 @@ public:
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, InputTexture)
 		SHADER_PARAMETER_SAMPLER(SamplerState, InputSampler)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D<uint>, QuadOverdrawTexture)
+		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint>, QuadOverdrawBuffer)
+		SHADER_PARAMETER(uint32, QuadOverdrawBufferWidth)
 		SHADER_PARAMETER_TEXTURE(Texture2D, MiniFontTexture)
 		SHADER_PARAMETER_ARRAY(FLinearColor, ShaderComplexityColors, [MaxNumShaderComplexityColors])
 		SHADER_PARAMETER(FIntPoint, UsedQuadTextureSize)
@@ -66,6 +70,11 @@ public:
 		OutEnvironment.SetDefine(TEXT("DVSM_ShaderComplexityBleedingQuadOverhead"), (uint32)DVSM_ShaderComplexityBleedingQuadOverhead);
 		OutEnvironment.SetDefine(TEXT("DVSM_QuadComplexity"), (uint32)DVSM_QuadComplexity);
 		OutEnvironment.SetDefine(TEXT("DVSM_LWCComplexity"), (uint32)DVSM_LWCComplexity);
+		if (DebugViewModeUsesQuadOverdrawBuffer(Parameters.Platform))
+		{
+			// No 32-bit texture atomics: the quad overdraw data is in a structured buffer
+			OutEnvironment.SetDefine(TEXT("QUAD_OVERDRAW_BUFFER"), 1);
+		}
 	}
 };
 
@@ -134,6 +143,13 @@ FScreenPassTexture AddVisualizeComplexityPass(FRDGBuilder& GraphBuilder, const F
 	{
 		const FRDGSystemTextures& SystemTextures = FRDGSystemTextures::Get(GraphBuilder);
 		PassParameters->QuadOverdrawTexture = HasBeenProduced(SceneTextures.DebugAux) ? SceneTextures.DebugAux : GSystemTextures.GetZeroUIntDummy(GraphBuilder);
+		if (SceneTextures.QuadOverdrawBuffer)
+		{
+			// Platforms without 32-bit texture atomics (DebugViewModeUsesQuadOverdrawBuffer)
+			const bool bProduced = HasBeenProduced(SceneTextures.QuadOverdrawBuffer);
+			PassParameters->QuadOverdrawBuffer = GraphBuilder.CreateSRV(bProduced ? SceneTextures.QuadOverdrawBuffer : GSystemTextures.GetDefaultStructuredBuffer<uint32>(GraphBuilder));
+			PassParameters->QuadOverdrawBufferWidth = bProduced ? GetQuadOverdrawExtent(SceneTextures.Config.Extent).X : 0;
+		}
 		PassParameters->DebugViewShaderMode = DebugViewShaderMode;
 		QuadOverdrawEnum = FVisualizeComplexityApplyPS::EQuadOverdraw::Enable;
 	}

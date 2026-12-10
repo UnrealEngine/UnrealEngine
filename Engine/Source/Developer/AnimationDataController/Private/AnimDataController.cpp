@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "AnimDataController.h"
 #include "Animation/Skeleton.h"
@@ -1710,7 +1711,7 @@ void UAnimDataController::ResizeAttributes(float NewLength, bool bInserted, floa
 		for (int32 KeyIndex = 0; KeyIndex < ResizedCurve.GetNumKeys(); ++KeyIndex)
 		{
 			Times.Add(Keys[KeyIndex].Time);
-			Values.Add(Keys[KeyIndex].GetValuePtr<void>());
+			Values.Add(Keys[KeyIndex].GetValueMemory());
 		}
 		
 		SetAttributeKeys(Attribute.Identifier, Times, Values, Attribute.Curve.GetScriptStruct(), bShouldTransact);

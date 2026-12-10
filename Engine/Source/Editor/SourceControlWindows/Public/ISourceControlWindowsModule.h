@@ -1,39 +1,17 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 #pragma once
 
 #include "CoreMinimal.h"
-#include "Containers/Union.h"
 
+#include "ISourceControlModule.h"
 #include "Modules/ModuleInterface.h"
 #include "Modules/ModuleManager.h"
+#include "SourceControlSubmitOverride.h"
 
 /**
  * SourceControlWindows module interface
  */
-
-enum class FSubmitOverrideReply
-{
-	Handled,
-	ProviderNotSupported,
-	Error,
-
-	Num
-};
-
-struct SSubmitOverrideParameters
-{
-	TUnion<FString, TArray<FString>> ToSubmit;
-	FString Description;
-};
-
-struct FSubmitTitleOverrideParameters
-{
-	TUnion<FString, TArray<FString>> ToSubmit;
-};
-
-DECLARE_DELEGATE_RetVal_TwoParams(FSubmitOverrideReply, FCanSubmitOverrideDelegate, const SSubmitOverrideParameters& /*InParameters*/, FText* /*ErrorMessageOut*/);
-DECLARE_DELEGATE_RetVal_OneParam(FSubmitOverrideReply, FSubmitOverrideDelegate, const SSubmitOverrideParameters& /*InParameters*/);
-DECLARE_DELEGATE_RetVal_OneParam(FText, FSubmitTitleOverrideDelegate, const FSubmitTitleOverrideParameters& /*InParameters*/);
 
 class ISourceControlWindowsModule : public IModuleInterface
 {
@@ -69,8 +47,20 @@ public:
 	DECLARE_EVENT_OneParam(ISourceControlWindowsModule, FChangelistFileDoubleClickedEvent, const FString&);
 	virtual FChangelistFileDoubleClickedEvent& OnChangelistFileDoubleClicked() = 0;
 
-	FCanSubmitOverrideDelegate CanSubmitOverrideDelegate;
-	FSubmitOverrideDelegate SubmitOverrideDelegate;
+	// Special members are declared here so the compiler does not warn about the deprecated members when it generates them.
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	ISourceControlWindowsModule() = default;
+	virtual ~ISourceControlWindowsModule() = default;
+	ISourceControlWindowsModule(const ISourceControlWindowsModule&) = delete;
+	ISourceControlWindowsModule& operator=(const ISourceControlWindowsModule&) = delete;
 
-	FSubmitTitleOverrideDelegate SubmitTitleOverrideDelegate;
+	UE_DEPRECATED(6.0, "Use ISourceControlModule::GetSubmitOverrides().CanSubmitOverrideDelegate.")
+	FCanSubmitOverrideDelegate& CanSubmitOverrideDelegate = ISourceControlModule::GetSubmitOverrides().CanSubmitOverrideDelegate;
+
+	UE_DEPRECATED(6.0, "Use ISourceControlModule::GetSubmitOverrides().SubmitOverrideDelegate.")
+	FSubmitOverrideDelegate& SubmitOverrideDelegate = ISourceControlModule::GetSubmitOverrides().SubmitOverrideDelegate;
+
+	UE_DEPRECATED(6.0, "Use ISourceControlModule::GetSubmitOverrides().SubmitTitleOverrideDelegate.")
+	FSubmitTitleOverrideDelegate& SubmitTitleOverrideDelegate = ISourceControlModule::GetSubmitOverrides().SubmitTitleOverrideDelegate;
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 };

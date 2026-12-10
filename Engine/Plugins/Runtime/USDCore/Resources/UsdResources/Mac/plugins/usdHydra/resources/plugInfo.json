@@ -28,7 +28,7 @@
                     }
                 }
             }, 
-            "LibraryPath": "../../../../../Source/ThirdParty/USD/Mac/lib/libusd_usdHydra.dylib", 
+            "LibraryPath": "../../../../../Source/ThirdParty/USD/3.13/Mac/lib/libusd_usdHydra.dylib", 
             "Name": "usdHydra", 
             "ResourcePath": "resources", 
             "Root": "..", 

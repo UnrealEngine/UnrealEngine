@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "UploadQueue.h"
 
@@ -12,9 +13,10 @@ namespace UE::IoStore::Tool
 {
 
 
-FUploadQueue::FUploadQueue(UE::FS3Client& InClient, const FString& InBucket, int32 ThreadCount)
+FTransferQueue::FTransferQueue(UE::FS3Client& InClient, const FString& InBucket, int32 ThreadCount, CallbackFun InCallback)
 	: Client(InClient)
 	, Bucket(InBucket)
+	, Callback(InCallback)
 {
 	ActiveThreadCount = ThreadCount;
 	for (int32 Idx = 0; Idx < ThreadCount; ++Idx)
@@ -26,7 +28,7 @@ FUploadQueue::FUploadQueue(UE::FS3Client& InClient, const FString& InBucket, int
 	}
 }
 
-bool FUploadQueue::Enqueue(FStringView Key, FIoBuffer Payload)
+bool FTransferQueue::Enqueue(FStringView Key, FIoBuffer Payload)
 {
 	if (ActiveThreadCount == 0)
 	{
@@ -50,13 +52,19 @@ bool FUploadQueue::Enqueue(FStringView Key, FIoBuffer Payload)
 			break;
 		}
 
-		UploadCompleteEvent->Wait();
+		TransferCompleteEvent->Wait();
 	}
 
 	return true;
 }
 
-void FUploadQueue::ThreadEntry()
+bool FTransferQueue::Enqueue(FStringView Key)
+{
+	FIoBuffer Buffer;
+	return Enqueue(Key, Buffer);
+}
+
+void FTransferQueue::ThreadEntry()
 {
 	const int32 MaxAttempts = 3;
 	const float RetryTimeouts[] = {0.5f, 1.0f, 2.0f};
@@ -81,36 +89,44 @@ void FUploadQueue::ThreadEntry()
 		}
 
 		ConcurrentUploads++;
-		FS3PutObjectResponse Response;
-		for (int32 Attempt = 0; Attempt < MaxAttempts; ++Attempt)
-		{
-			if (Response = Client.TryPutObject(FS3PutObjectRequest{ Bucket, Entry.Key, Entry.Payload.GetView() }); Response.IsOk())
-			{
-				break;
-			}
-			FPlatformProcess::Sleep(RetryTimeouts[Attempt]);
-		}
 
-		if (Response.IsOk())
+		if (Callback && !Callback(Client, Bucket, Entry))
 		{
-			UE_LOGF(LogIoStoreOnDemand, Log, "Uploaded chunk '%ls/%ls/%ls'", *Client.GetConfig().ServiceUrl, *Bucket, *Entry.Key);
-		}
-		else
-		{
-			TStringBuilder<256> ErrorResponse;
-			Response.GetErrorResponse(ErrorResponse);
-
-			UE_LOGF(LogIoStoreOnDemand, Warning, "Failed to upload chunk '%ls/%ls/%ls' (%ls)", *Client.GetConfig().ServiceUrl, *Bucket, *Entry.Key, ErrorResponse.ToString());
 			ErrorCount++;
 		}
+		else if (!Callback)
+		{
+			FS3PutObjectResponse Response;
+			for (int32 Attempt = 0; Attempt < MaxAttempts; ++Attempt)
+			{
+				if (Response = Client.TryPutObject(FS3PutObjectRequest{ Bucket, Entry.Key, Entry.Payload.GetView() }); Response.IsOk())
+				{
+					break;
+				}
+				FPlatformProcess::Sleep(RetryTimeouts[Attempt]);
+			}
+
+			if (Response.IsOk())
+			{
+				UE_LOGF(LogIoStoreOnDemand, Log, "Uploaded chunk '%ls/%ls/%ls'", *Client.GetConfig().ServiceUrl, *Bucket, *Entry.Key);
+			}
+			else
+			{
+				TStringBuilder<256> ErrorResponse;
+				Response.GetErrorResponse(ErrorResponse);
+
+				UE_LOGF(LogIoStoreOnDemand, Warning, "Failed to upload chunk '%ls/%ls/%ls' (%ls)", *Client.GetConfig().ServiceUrl, *Bucket, *Entry.Key, ErrorResponse.ToString());
+				ErrorCount++;
+			}
+		}
 		ConcurrentUploads--;
-		UploadCompleteEvent->Trigger();
+		TransferCompleteEvent->Trigger();
 	}
 
 	ActiveThreadCount--;
 }
 
-bool FUploadQueue::Flush()
+bool FTransferQueue::Flush()
 {
 	bCompleteAdding = true;
 	for (int32 Idx = 0; Idx < Threads.Num(); ++Idx)

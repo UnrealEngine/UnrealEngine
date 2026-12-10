@@ -1,5 +1,12 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 #include "Chaos/PBDBendingConstraintsBase.h"
+#include "Chaos/Deformable/DeformableDebugDraw.h"
+
+#if CHAOS_DEBUG_DRAW
+#include "Chaos/ChaosDebugDrawInterface.h"
+#endif
+
 #if INTEL_ISPC
 #include "PBDBendingConstraints.ispc.generated.h"
 #endif
@@ -185,4 +192,22 @@ namespace Chaos::Softs
 	}
 	template CHAOS_API void FPBDBendingConstraintsBase::Init(const FSolverParticles& InParticles);
 	template CHAOS_API void FPBDBendingConstraintsBase::Init(const FSolverParticlesRange& InParticles);
+#if CHAOS_DEBUG_DRAW
+void FPBDBendingConstraintsBase::DebugDraw(const FSolverParticlesRange& Particles, const Chaos::FDebugDrawHandle& Handle, const FDeformableDebugDrawParams& Params) const
+{
+	Chaos::IDebugDrawInterface& Draw = Handle.GetInterface();
+	Draw.SetColor(DeformableDebugDraw::DynamicColor);
+	for (int32 ConstraintIndex = 0; ConstraintIndex < Constraints.Num(); ++ConstraintIndex)
+	{
+		const TVec4<int32>& Constraint = Constraints[ConstraintIndex];
+		if (!DeformableDebugDrawFilter::ShouldDrawEdge(Params.Filter, Constraint[0], Constraint[1]))
+		{
+			continue;
+		}
+		// Draw the shared edge (first two indices)
+		Draw.DrawLine(DeformableDebugDraw::GetWorldPosition(Params, FVector(Particles.X(Constraint[0]))), DeformableDebugDraw::GetWorldPosition(Params, FVector(Particles.X(Constraint[1]))));
+	}
+}
+#endif // CHAOS_DEBUG_DRAW
+
 }  // End namespace Chaos::Softs

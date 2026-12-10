@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "UAF/AbstractSkeleton/Sets/SSetSkeletonTree.h"
 
@@ -21,11 +22,12 @@ namespace UE::UAF::Editor
 	void SSetsSkeletonTree::Construct(const FArguments& InArgs, TWeakObjectPtr<UAbstractSkeletonSetBinding> InSetBinding)
 	{
 		SetBinding = InSetBinding;
-
-		if (SetBinding.IsValid())
-		{
-			OnBindingsChangedHandle = SetBinding->RegisterOnBindingsChanged(FSimpleMulticastDelegate::FDelegate::CreateSP(this, &SSetsSkeletonTree::HandleBindingsChanged));
-		}
+		check(SetBinding.IsValid());
+		
+		OnBoneSelected = InArgs._OnBoneSelected;
+		
+		OnSkeletonChangedHandle = SetBinding->RegisterOnSkeletonChanged(FSimpleMulticastDelegate::FDelegate::CreateSP(this, &SSetsSkeletonTree::HandleBindingsChanged));
+		OnBindingsChangedHandle = SetBinding->RegisterOnBindingsChanged(FSimpleMulticastDelegate::FDelegate::CreateSP(this, &SSetsSkeletonTree::HandleBindingsChanged));
 
 		ChildSlot
 			[
@@ -62,13 +64,48 @@ namespace UE::UAF::Editor
 								.DefaultLabel(LOCTEXT("NameLabel", "Name"))
 								.FillWidth(0.7f)
 							)
+							.OnSelectionChanged_Lambda([this](FTreeItemPtr InItem, ESelectInfo::Type InSelectType)
+							{
+								OnBoneSelected.ExecuteIfBound();
+							})
 					]
 			];
 
-		RepopulateTreeData();
 		BindCommands();
+		RepopulateTreeData();
 	}
 
+	void SSetsSkeletonTree::SetSelection(const TArray<FName>& BoneNames)
+	{
+		if (!bSelecting)
+		{
+			TGuardValue<bool> Guard(bSelecting, true);
+			
+			TreeView->ClearSelection();
+		
+			for (const FTreeItemPtr& TreeItem : GetAllTreeItems())
+			{
+				if (BoneNames.Contains(TreeItem->BoneName))
+				{
+					TreeView->SetItemSelection(TreeItem, true);
+					TreeView->RequestScrollIntoView(TreeItem);
+				}
+			}
+		}
+	}
+	
+	TArray<FName> SSetsSkeletonTree::GetSelection() const
+	{
+		TArray<FName> Selection;
+
+		for (const FTreeItemPtr& TreeItem : TreeView->GetSelectedItems())
+		{
+			Selection.Add(TreeItem->BoneName);
+		}
+
+		return Selection;
+	}
+	
 	void SSetsSkeletonTree::Tick(const FGeometry& AllocatedGeometry, const double InCurrentTime, const float InDeltaTime)
 	{
 		if (bTreeDirty)
@@ -86,16 +123,6 @@ namespace UE::UAF::Editor
 		}
 
 		return FReply::Unhandled();
-	}
-
-	void SSetsSkeletonTree::PostUndo(bool bSuccess)
-	{
-		RepopulateTreeData();
-	}
-
-	void SSetsSkeletonTree::PostRedo(bool bSuccess)
-	{
-		RepopulateTreeData();
 	}
 
 	class SSetsSkeletonTreeRow : public SMultiColumnTableRow<TSharedPtr<SSetsSkeletonTree::FTreeItem>>
@@ -205,7 +232,7 @@ namespace UE::UAF::Editor
 
 					TOptional<EItemDropZone> ReturnedDropZone;
 
-					const TSharedPtr<Editor::FSetDragDropOp> DragDropOp = DragDropEvent.GetOperationAs<Editor::FSetDragDropOp>();
+					const TSharedPtr<FSetDragDropOp> DragDropOp = DragDropEvent.GetOperationAs<FSetDragDropOp>();
 					if (DragDropOp.IsValid())
 					{
 						ReturnedDropZone = EItemDropZone::OntoItem;
@@ -215,17 +242,14 @@ namespace UE::UAF::Editor
 				})
 			.OnAcceptDrop_Lambda([this](const FDragDropEvent& DragDropEvent, EItemDropZone DropZone, TSharedPtr<FTreeItem> TargetTreeItem) -> FReply
 				{
-					const TSharedPtr<Editor::FSetDragDropOp> DragDropOp = DragDropEvent.GetOperationAs<Editor::FSetDragDropOp>();
+					const TSharedPtr<FSetDragDropOp> DragDropOp = DragDropEvent.GetOperationAs<FSetDragDropOp>();
 					if (DragDropOp.IsValid())
 					{
 						TSharedPtr<FTreeItem> TargetSetTreeItem = StaticCastSharedPtr<FTreeItem>(TargetTreeItem);
 
 						const FScopedTransaction Transaction(LOCTEXT("AddAttributeToSet", "Add Attribute to Set"));
-						SetBinding->Modify();
 
-						// TODO: Use all dragged sets
-						check(!DragDropOp->GetDraggedSets().IsEmpty());
-						const bool bSuccess = SetBinding->AddBoneToSet(TargetSetTreeItem->BoneName, DragDropOp->GetDraggedSets()[0].SetName);
+						const bool bSuccess = SetBinding->AddBoneToSet(TargetSetTreeItem->BoneName, DragDropOp->Sets[0].SetGuid);
 						ensure(bSuccess);
 						
 						return FReply::Handled();
@@ -236,8 +260,15 @@ namespace UE::UAF::Editor
 				{
 					if (MouseEvent.IsMouseButtonDown(EKeys::LeftMouseButton))
 					{
-						TArray<TSharedPtr<FTreeItem>> Selection = TreeView->GetSelectedItems();
-						const TSharedRef<FSkeletonTreeDragDropOp> DragDropOp = FSkeletonTreeDragDropOp::New(MoveTemp(Selection));
+						TArray<FSetBindingEditor_BonesDragDropOp::FBonePayload> SelectedBones;
+						SelectedBones.Reserve(TreeView->GetSelectedItems().Num());
+						
+						for (const FTreeItemPtr& Selected : TreeView->GetSelectedItems())
+						{
+							SelectedBones.Add(FSetBindingEditor_BonesDragDropOp::FBonePayload{ .BoneName = Selected->BoneName });
+						}
+						
+						const TSharedRef<FSetBindingEditor_BonesDragDropOp> DragDropOp = FSetBindingEditor_BonesDragDropOp::New(MoveTemp(SelectedBones));
 						return FReply::Handled().BeginDragDrop(DragDropOp);
 					}
 
@@ -275,23 +306,6 @@ namespace UE::UAF::Editor
 		return AllItems;
 	}
 
-	void SSetsSkeletonTree::SetSetBinding(TWeakObjectPtr<UAbstractSkeletonSetBinding> InSetBinding)
-	{
-		if (SetBinding.IsValid())
-		{
-			SetBinding->UnregisterOnBindingsChanged(OnBindingsChangedHandle);
-		}
-
-		SetBinding = InSetBinding;
-
-		if (SetBinding.IsValid())
-		{
-			OnBindingsChangedHandle = SetBinding->RegisterOnBindingsChanged(FSimpleMulticastDelegate::FDelegate::CreateSP(this, &SSetsSkeletonTree::HandleBindingsChanged));
-		}
-
-		RepopulateTreeData();
-	}
-
 	void SSetsSkeletonTree::RepopulateTreeData()
 	{
 		// Save expansion state of each tree item to restore later
@@ -308,32 +322,36 @@ namespace UE::UAF::Editor
 
 		if (SetBinding.IsValid() && SetBinding->GetSkeleton())
 		{
-			const FReferenceSkeleton& RefSkeleton = SetBinding->GetSkeleton()->GetReferenceSkeleton();
-
-			TFunction<TSharedPtr<FTreeItem>(int32, const TSharedPtr<FTreeItem>&)> AddBoneToTree;
-
-			AddBoneToTree = [this, &RefSkeleton, &AddBoneToTree](const int32 BoneIndex, const TSharedPtr<FTreeItem>& Parent) -> TSharedPtr<FTreeItem>
+			if (const UAbstractSkeletonSetCollection* SetCollection = SetBinding->GetSetCollection())
 			{
-				TSharedPtr<FTreeItem> TreeItem = MakeShared<FTreeItem>();
-				TreeItem->BoneName = RefSkeleton.GetBoneName(BoneIndex);
-				TreeItem->BoundSet = SetBinding->GetBoneSet(TreeItem->BoneName);
-				TreeItem->Parent = Parent;
+				const FReferenceSkeleton& RefSkeleton = SetBinding->GetSkeleton()->GetReferenceSkeleton();
 
-				TArray<int32> Children;
-				RefSkeleton.GetDirectChildBones(BoneIndex, Children);
+				TFunction<TSharedPtr<FTreeItem>(int32, const TSharedPtr<FTreeItem>&)> AddBoneToTree;
 
-				for (const int32 ChildBoneIndex : Children)
-				{
-					TSharedPtr<FTreeItem> ChildTreeItem = AddBoneToTree(ChildBoneIndex, TreeItem);
-					TreeItem->Children.Add(ChildTreeItem);
-				}
+				AddBoneToTree = [this, &RefSkeleton, &AddBoneToTree, SetCollection](const int32 BoneIndex, const TSharedPtr<FTreeItem>& Parent) -> TSharedPtr<FTreeItem>
+					{
+						TSharedPtr<FTreeItem> TreeItem = MakeShared<FTreeItem>();
+						TreeItem->BoneName = RefSkeleton.GetBoneName(BoneIndex);
+						FUAFSetGuid BoundSetGuid = SetBinding->GetBoneSet(TreeItem->BoneName);
+						TreeItem->BoundSet = SetCollection->FindSetName(BoundSetGuid);
+						TreeItem->Parent = Parent;
 
-				return TreeItem;
-			};
+						TArray<int32> Children;
+						RefSkeleton.GetDirectChildBones(BoneIndex, Children);
+
+						for (const int32 ChildBoneIndex : Children)
+						{
+							TSharedPtr<FTreeItem> ChildTreeItem = AddBoneToTree(ChildBoneIndex, TreeItem);
+							TreeItem->Children.Add(ChildTreeItem);
+						}
+
+						return TreeItem;
+					};
 				
-			TSharedPtr<FTreeItem> RootBoneItem = AddBoneToTree(0, nullptr);
+				TSharedPtr<FTreeItem> RootBoneItem = AddBoneToTree(0, nullptr);
 
-			RootItems.Add(RootBoneItem);
+				RootItems.Add(RootBoneItem);
+			}
 		}
 
 		TreeView->RebuildList();
@@ -353,7 +371,7 @@ namespace UE::UAF::Editor
 
 		CommandList->MapAction(Commands.UnbindSelection,
 			FExecuteAction::CreateSP(this, &SSetsSkeletonTree::HandleUnbindSelection),
-			FCanExecuteAction::CreateSP(this, &SSetsSkeletonTree::IsSelectionNonEmpty));
+			FCanExecuteAction::CreateSP(this, &SSetsSkeletonTree::CanUnbindSelection));
 
 		CommandList->MapAction(Commands.SelectWithChildren,
 			FExecuteAction::CreateSP(this, &SSetsSkeletonTree::HandleSelectWithChildren),
@@ -365,16 +383,21 @@ namespace UE::UAF::Editor
 		bTreeDirty = true;
 	}
 
+	void SSetsSkeletonTree::HandleSkeletonChanged()
+	{
+		bTreeDirty = true;
+	}
+
 	void SSetsSkeletonTree::HandleUnbindSelection()
 	{
 		const FScopedTransaction Transaction(LOCTEXT("UnbindSelection", "Unbind Selection"));
-		SetBinding->Modify();
 
-		TArray<TSharedPtr<FTreeItem>> Selection = TreeView->GetSelectedItems();
-
-		for (const TSharedPtr<FTreeItem>& Selected : Selection)
+		for (const FTreeItemPtr& Selected : TreeView->GetSelectedItems())
 		{
-			SetBinding->RemoveBoneFromSet(Selected->BoneName);
+			if (!Selected->BoundSet.IsNone())
+			{
+				SetBinding->RemoveBoneFromSet(Selected->BoneName);
+			}
 		}
 	}
 
@@ -394,9 +417,34 @@ namespace UE::UAF::Editor
 		return TreeView->GetNumItemsSelected() > 0;
 	}
 
+	bool SSetsSkeletonTree::CanUnbindSelection() const
+	{
+		bool bIsAnySelectedAttributesBound = false;
+
+		for (const FTreeItemPtr& Item : TreeView->GetSelectedItems())
+		{
+			bIsAnySelectedAttributesBound |= !Item->BoundSet.IsNone();
+		}
+		
+		return bIsAnySelectedAttributesBound;
+	}
+	
 	bool SSetsSkeletonTree::IsSelectionSingle() const
 	{
 		return TreeView->GetNumItemsSelected() == 1;
+	}
+
+	TArray<TSharedPtr<SSetsSkeletonTree::FTreeItem>> SSetsSkeletonTree::GetAllTreeItems() const
+	{
+		TArray<FTreeItemPtr> AllItems;
+		AllItems.Append(RootItems);
+
+		for (int32 Index = 0; Index < AllItems.Num(); ++Index)
+		{
+			AllItems.Append(AllItems[Index]->Children);
+		}
+
+		return AllItems;
 	}
 }
 

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 using UnrealBuildTool;
 using System.Collections.Generic;
@@ -20,14 +21,17 @@ public class BuildPatchToolTarget : TargetRules
 
 		bCompileAgainstEngine = false;
 		bCompileAgainstCoreUObject = false;
-		bCompileAgainstApplicationCore = false;
 		bBuildDeveloperTools = false;
 		bUseLoggingInShipping = true;
 		bUseChecksInShipping = true;
 		bIsBuildingConsoleApplication = true;
 		bHasExports = false;
 		bWithServerCode = false;
-		bForceDisableAutomationTests = true;
+		// Disable AutomationTests for Shipping configuration
+		bForceDisableAutomationTests = (Target.Configuration == UnrealTargetConfiguration.Shipping);
+		// Debug forces smoke tests (-bForceSmokeTests), which require explicit CoreUObject initialization
+		bCompileAgainstCoreUObject = !bForceDisableAutomationTests && (Target.Configuration == UnrealTargetConfiguration.Debug);
+		bCompileAgainstApplicationCore = !bForceDisableAutomationTests;
 
 		GlobalDefinitions.Add("DISABLE_CWD_CHANGES=1");
 		GlobalDefinitions.Add("UE_DONT_USE_DEFAULT_OUTPUT_DEVICES=1");

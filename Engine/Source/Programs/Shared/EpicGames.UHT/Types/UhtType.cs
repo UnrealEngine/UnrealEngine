@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 using System;
 using System.Collections.Generic;
@@ -399,6 +400,11 @@ namespace EpicGames.UHT.Types
 		CaselessCompare = 1 << 22,
 
 		/// <summary>
+		/// Support long path /Script/MyModule.MyAsset
+		/// </summary>
+		PathName = 1 << 23,
+
+		/// <summary>
 		/// Mask of name flags
 		/// </summary>
 		NamesMask = EngineName | SourceName,
@@ -686,10 +692,15 @@ namespace EpicGames.UHT.Types
 		None,
 
 		/// <summary>
+		/// Resolve the association between interfaces and native interfaces.
+		/// </summary>
+		Pairings,
+
+		/// <summary>
 		/// Check for any type that is invalid.  Invalid items will be removed from the children. 
 		/// Used to detect things that looked like native interfaces but no interface was found
 		/// </summary>
-		InvalidCheck = 1,
+		InvalidCheck,
 
 		/// <summary>
 		/// Resolve any super references
@@ -773,6 +784,78 @@ namespace EpicGames.UHT.Types
 			writer.WriteBoolean(FloatRangesRequired);
 		}
 	};
+
+	/// <summary>
+	/// Controls how extra header references are collected from properties.
+	/// 
+	/// NOTE: The modes seem to be very incomplete...
+	/// </summary>
+	[Flags]
+	public enum UhtPropertyHeaderMode
+	{
+
+		/// <summary>
+		/// No special handling
+		/// </summary>
+		None = 0,
+
+		/// <summary>
+		/// Add any references to structures in struct properties
+		/// </summary>
+		StructPropertyRererences = 1 << 0,
+
+		/// <summary>
+		/// Add any references to classes in class properties as a function argument or return
+		/// </summary>
+		ClassPropertyClassReferences = 1 << 1,
+
+		/// <summary>
+		/// Add any references to classes in object properties which require GC as a function argument
+		/// </summary>
+		ObjectPropertyClassGCArgReferences = 1 << 2,
+	}
+
+	/// <summary>
+	/// Helper methods for testing flags.  These methods perform better than the generic HasFlag which hits
+	/// the GC and stalls.
+	/// </summary>
+	public static class UhtPropertyHeaderModeExtensions
+	{
+
+		/// <summary>
+		/// Test to see if any of the specified flags are set
+		/// </summary>
+		/// <param name="inFlags">Current flags</param>
+		/// <param name="testFlags">Flags to test for</param>
+		/// <returns>True if any of the flags are set</returns>
+		public static bool HasAnyFlags(this UhtPropertyHeaderMode inFlags, UhtPropertyHeaderMode testFlags)
+		{
+			return (inFlags & testFlags) != 0;
+		}
+
+		/// <summary>
+		/// Test to see if all of the specified flags are set
+		/// </summary>
+		/// <param name="inFlags">Current flags</param>
+		/// <param name="testFlags">Flags to test for</param>
+		/// <returns>True if all the flags are set</returns>
+		public static bool HasAllFlags(this UhtPropertyHeaderMode inFlags, UhtPropertyHeaderMode testFlags)
+		{
+			return (inFlags & testFlags) == testFlags;
+		}
+
+		/// <summary>
+		/// Test to see if a specific set of flags have a specific value.
+		/// </summary>
+		/// <param name="inFlags">Current flags</param>
+		/// <param name="testFlags">Flags to test for</param>
+		/// <param name="matchFlags">Expected value of the tested flags</param>
+		/// <returns>True if the given flags have a specific value.</returns>
+		public static bool HasExactFlags(this UhtPropertyHeaderMode inFlags, UhtPropertyHeaderMode testFlags, UhtPropertyHeaderMode matchFlags)
+		{
+			return (inFlags & testFlags) == matchFlags;
+		}
+	}
 
 	/// <summary>
 	/// Base type for all UHT types.
@@ -1315,14 +1398,11 @@ namespace EpicGames.UHT.Types
 			UhtSpecifierValidatorTable? table = SpecifierValidatorTable;
 			if (table != null)
 			{
-				if (MetaData.Dictionary != null && MetaData.Dictionary.Count > 0)
+				foreach (KeyValuePair<UhtMetaDataKey, string> kvp in MetaData.Dictionary)
 				{
-					foreach (KeyValuePair<UhtMetaDataKey, string> kvp in MetaData.Dictionary)
+					if (table.TryGetValue(kvp.Key.Name, out UhtSpecifierValidator? specifier))
 					{
-						if (table.TryGetValue(kvp.Key.Name, out UhtSpecifierValidator? specifier))
-						{
-							specifier.Delegate(this, MetaData, kvp.Key, kvp.Value);
-						}
+						specifier.Delegate(this, MetaData, kvp.Key, kvp.Value);
 					}
 				}
 			}
@@ -1498,6 +1578,19 @@ namespace EpicGames.UHT.Types
 		/// <param name="collector">Object collecting the references</param>
 		public virtual void CollectReferences(IUhtReferenceCollector collector)
 		{
+		}
+
+		/// <summary>
+		/// Collect all the required headers needed during code generation
+		/// </summary>
+		/// <param name="headers">Destination headers object</param>
+		/// <param name="mode">Controls how referenced property types are added</param>
+		public virtual void CollectHeaders(UhtHeaders headers, UhtPropertyHeaderMode mode)
+		{
+			foreach (UhtType child in Children)
+			{
+				child.CollectHeaders(headers, mode);
+			}
 		}
 	}
 

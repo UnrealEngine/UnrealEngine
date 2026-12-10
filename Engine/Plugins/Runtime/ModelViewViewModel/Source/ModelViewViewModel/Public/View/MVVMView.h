@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -198,14 +199,22 @@ private:
 	UE_API bool AreSourcesValidForBinding(int32 BindingKey) const;
 
 private:
+	/** Finds the sibling view whose class has this key. Null if none or ambiguous. */
+	UE_API const UMVVMView* FindSiblingViewForEvent(FMVVMViewClass_EventKey EventKey) const;
+	UE_API const UMVVMView* FindSiblingViewForBinding(FMVVMViewClass_BindingKey BindingKey) const;
+
 	//~ Source
 	UE_API void InitializeSource(FMVVMView_SourceKey SourceKey);
 	UE_API void InitializeSourceInternal(UObject* NewSource, FMVVMViewClass_SourceKey SourceKey, const FMVVMViewClass_Source& ClassSource, FMVVMView_Source& ViewSource);
 	UE_API void UninitializeSource(FMVVMView_SourceKey SourceKey);
+	/**
+	 * Set a source value. A manual set on an inherited viewmodel stub is forwarded to the owning source on the same
+	 * widget, so the owner's bindings run and its settable rules apply no matter which view received the set.
+	 */
 	UE_API bool SetSourceInternal(FMVVMViewClass_SourceKey SourceKey, TScriptInterface<INotifyFieldValueChanged> ViewModel, bool bForDynamicSource);
 
-	void InitializeSourceParentBinding(FMVVMView_SourceKey SourceKey);
-	void UninitializeSourceParentBinding(FMVVMView_SourceKey SourceKey);
+	void InitializeContextSourceBinding(FMVVMView_SourceKey SourceKey);
+	void UninitializeContextSourceBinding(FMVVMView_SourceKey SourceKey);
 
 	//~ Bindings
 	UE_API void InitializeSourceBindings(FMVVMView_SourceKey SourceKey, bool bRunAllBindings);
@@ -217,6 +226,14 @@ private:
 	UE_API void ExecuteViewModelBindingsInternal(FMVVMViewClass_SourceKey SourceKey);
 
 	UE_API void ExecuteConditionInternal(const FMVVMViewClass_SourceCondition& SourceCondition) const;
+
+	/**
+	 * True when this view sits on a design-time (designer-canvas preview) widget, where the
+	 * editor's binding-preview feature drives initialization instead of the runtime lifecycle.
+	 * Always false in cooked builds: UWidget::IsDesignTime compiles to an inline return false
+	 * outside the editor, so the guarded branches fold away.
+	 */
+	bool IsDesignTimeView() const;
 
 	//~ evaluate source
 	UE_API bool EvaluateSource(FMVVMViewClass_SourceKey SourceIndex);

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 #pragma once
 #include "GenericPlatform/GenericApplicationMessageHandler.h"
 
@@ -15,6 +16,7 @@
 #include "Android/AndroidGameControllerMapper.h"
 
 class FAndroidWindow;
+class GenericApplication;
 
 #if __ANDROID_API__ < 13
 
@@ -143,6 +145,14 @@ struct TouchInput
 	TouchType Type;
 };
 
+struct GestureInput
+{
+	int32 DeviceId;
+	EGestureEvent GestureType;
+	EGesturePhase Phase;
+	FVector2D Delta;
+};
+
 #define MAX_NUM_CONTROLLERS					8  // reasonable limit for now
 #define MAX_NUM_PHYSICAL_CONTROLLER_BUTTONS	18
 #define MAX_NUM_VIRTUAL_CONTROLLER_BUTTONS	8
@@ -249,6 +259,8 @@ public:
 	void SendControllerEvents();
 
 	static void QueueTouchInput(const TArray<TouchInput>& InTouchEvents);
+	
+	static void QueueGestureInput(jint deviceId, jint gestureType, EGesturePhase phase, jfloat deltaX, jfloat deltaY);
 
 	/**
 	 * Register an Android Surface so that touches associated with it can be processed properly by QueueTouchInput.
@@ -296,8 +308,11 @@ public:
 
 	virtual bool IsGamepadAttached() const;
 
+	/** Returns a snapshot of every registered external IInputDevice (delegates to the owning application). */
+	virtual TArray<TSharedPtr<class IInputDevice>> GetAllInputDevices() const override;
 
-	virtual void AddExternalInputDevice(TSharedPtr<class IInputDevice> InputDevice);
+	/** Sets the application that owns this interface and holds the canonical external input device list. */
+	void SetOwningApplication(GenericApplication* InOwningApplication) { OwningApplication = InOwningApplication; }
 
 	const TSharedPtr< ICursor > GetCursor() const { return Cursor; }
 	
@@ -321,6 +336,9 @@ private:
 
 	/** Find controller ID(index) corresponding to validated deviceId (returns -1 if not found) */
 	static int32 FindControllerId(int32 DeviceId);
+
+	/** Process queued gesture events through the OnNativeGesture* message handler API. */
+	void ProcessGestures(const TArray<GestureInput>& InGestureInputStack);
 
 	/** Push Vibration changes to the main device */
 	void UpdateVibeMotors();
@@ -405,10 +423,15 @@ private:
 
 	static TArray<MotionData> MotionDataStack;
 	static TArray<MouseData> MouseDataStack;
+	static TArray<GestureInput> GestureInputStack;
+	static TArray<GestureInput> PendingDiscreteGestureReleases;
+
+	// Cumulative pinch scale ratio for native gesture value conversion.
+	float CumulativePinchScale = 1.0f;
 
 	TSharedRef< FGenericApplicationMessageHandler > MessageHandler;
 	const TSharedPtr< ICursor > Cursor;
 
-	/** List of input devices implemented in external modules. */
-	TArray<TSharedPtr<class IInputDevice>> ExternalInputDevices;
+	/** The application that owns this interface; holds the canonical external input device list. Set via SetOwningApplication. */
+	GenericApplication* OwningApplication = nullptr;
 };

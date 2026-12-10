@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 using System;
 using System.Collections.Concurrent;
@@ -126,6 +127,11 @@ namespace HordeServer.Authentication
 			
 			identity.AddClaim(new Claim(HordeClaimTypes.Version, HordeClaimTypes.CurrentVersion));
 			identity.AddClaim(new Claim(HordeClaimTypes.UserId, user.Id.ToString()));
+
+			if (accessToken.Subject.Contains('.', StringComparison.Ordinal))
+			{
+				identity.AddClaim(new Claim(HordeClaimTypes.User, accessToken.Subject));
+			}
 
 			foreach (Claim claim in accessToken.Claims.Where(x => x.Type == "groups"))
 			{

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "MLDeformerSampler.h"
 #include "MLDeformerInputInfo.h"
@@ -15,6 +16,7 @@
 #include "Rendering/SkeletalMeshLODModel.h"
 #include "Rendering/SkeletalMeshLODRenderData.h"
 #include "Rendering/SkeletalMeshRenderData.h"
+#include "Rendering/SkinWeightVertexBuffer.h"
 
 namespace UE::MLDeformer
 {
@@ -101,9 +103,20 @@ namespace UE::MLDeformer
 
 	void FMLDeformerSampler::Sample(int32 InAnimFrameIndex)
 	{
+		if (!EditorModel)
+		{
+			VertexDeltas.Reset();
+			return;
+		}
 		FMLDeformerTrainingInputAnim* TrainingInputAnim = EditorModel->GetTrainingInputAnim(AnimIndex);
 		if (!TrainingInputAnim || !TrainingInputAnim->IsValid())
 		{
+			VertexDeltas.Reset();
+			return;
+		}
+		if (!SkeletalMeshComponent)
+		{
+			VertexDeltas.Reset();
 			return;
 		}
 		UAnimSequence* TrainingAnimSequence = EditorModel->GetTrainingInputAnim(AnimIndex)->GetAnimSequence();
@@ -115,7 +128,7 @@ namespace UE::MLDeformer
 		SampleTime = GetTimeAtFrame(InAnimFrameIndex);
 
 		const USkeletalMesh* SkeletalMesh = SkeletalMeshComponent->GetSkeletalMeshAsset();
-		if (SkeletalMeshComponent && SkeletalMesh)
+		if (SkeletalMesh)
 		{
 			UpdateSkeletalMeshComponent();
 			if (VertexDeltaSpace == EVertexDeltaSpace::PostSkinning || SkinningMode == EMLDeformerSkinningMode::DualQuaternion)
@@ -137,29 +150,32 @@ namespace UE::MLDeformer
 	// Calculate the inverse skinning transform. This is basically inv(sum(BoneTransform_i * inv(BoneRestTransform_i) * Weight_i)), where i is for each skinning influence for the given vertex.
 	FMatrix44f FMLDeformerSampler::CalcInverseSkinningTransform(int32 VertexIndex, const FSkeletalMeshLODRenderData& SkelMeshLODData, const FSkinWeightVertexBuffer& SkinWeightBuffer) const
 	{
-		checkSlow(SkeletalMeshComponent);
-		const USkeletalMesh* Mesh = SkeletalMeshComponent->GetSkeletalMeshAsset();
-		checkSlow(Mesh);
-
 		// Find the render section, which we need to find the right bone index.
 		int32 SectionIndex = INDEX_NONE;
 		int32 SectionVertexIndex = INDEX_NONE;
-		const FSkeletalMeshLODRenderData& LODData = Mesh->GetResourceForRendering()->LODRenderData[0];
-		LODData.GetSectionFromVertexIndex(VertexIndex, SectionIndex, SectionVertexIndex);
+		SkelMeshLODData.GetSectionFromVertexIndex(VertexIndex, SectionIndex, SectionVertexIndex);
+		const FSkinWeightDataVertexBuffer* SkinWeightData = SkinWeightBuffer.GetDataVertexBuffer();
+		if (!SkinWeightData || !SkelMeshLODData.RenderSections.IsValidIndex(SectionIndex))
+		{
+			return FMatrix44f::Identity;
+		}
+		const TArray<FBoneIndexType>& BoneMap = SkelMeshLODData.RenderSections[SectionIndex].BoneMap;
 
 		// Init the matrix at full zeros.
 		FMatrix44f InvSkinningTransform = FMatrix44f(FVector3f::ZeroVector, FVector3f::ZeroVector, FVector3f::ZeroVector, FVector3f::ZeroVector);
 		InvSkinningTransform.M[3][3] = 0.0f;
 
 		// For each influence, sum up the weighted skinning matrices.
-		const int32 NumInfluences = SkinWeightBuffer.GetMaxBoneInfluences();
-		for (int32 InfluenceIndex = 0; InfluenceIndex < NumInfluences; ++InfluenceIndex)
+		uint32 VertexWeightOffset = 0;
+		uint32 NumInfluences = 0;
+		SkinWeightBuffer.GetVertexInfluenceOffsetCount(VertexIndex, VertexWeightOffset, NumInfluences);
+		for (uint32 InfluenceIndex = 0; InfluenceIndex < NumInfluences; ++InfluenceIndex)
 		{
-			const int32 BoneIndex = SkinWeightBuffer.GetBoneIndex(VertexIndex, InfluenceIndex);
-			const uint16 WeightByte = SkinWeightBuffer.GetBoneWeight(VertexIndex, InfluenceIndex);
+			const uint16 WeightByte = SkinWeightData->GetBoneWeight(VertexWeightOffset, NumInfluences, InfluenceIndex);
 			if (WeightByte > 0)
 			{
-				const int32 RealBoneIndex = LODData.RenderSections[SectionIndex].BoneMap[BoneIndex];
+				const int32 BoneIndex = SkinWeightData->GetBoneIndex(VertexWeightOffset, NumInfluences, InfluenceIndex);
+				const int32 RealBoneIndex = BoneMap[BoneIndex];
 				const float	Weight = static_cast<float>(WeightByte) * UE::AnimationCore::InvMaxRawBoneWeightFloat;
 				const FMatrix44f& SkinningTransform = BoneMatrices[RealBoneIndex];
 				InvSkinningTransform += SkinningTransform * Weight;
@@ -199,33 +215,33 @@ namespace UE::MLDeformer
 
 	FVector3f FMLDeformerSampler::CalcDualQuaternionDelta(int32 VertexIndex, const FVector3f& WorldDelta, const FSkeletalMeshLODRenderData& SkelMeshLODData, const FSkinWeightVertexBuffer& SkinWeightBuffer) const
 	{
-		check(SkeletalMeshComponent);
-		const USkeletalMesh* Mesh = SkeletalMeshComponent->GetSkeletalMeshAsset();
-		check(Mesh);
-		const FSkeletalMeshRenderData* RenderData = Mesh->GetResourceForRendering();
-		constexpr int32 LODIndex = 0;
-		check(RenderData && RenderData->LODRenderData.IsValidIndex(LODIndex));
-		const FSkeletalMeshLODRenderData& LODData = RenderData->LODRenderData[LODIndex];
-
 		// Find the render section, which we need to find the right bone index.
 		int32 SectionIndex = INDEX_NONE;
 		int32 SectionVertexIndex = INDEX_NONE;
-		LODData.GetSectionFromVertexIndex(VertexIndex, SectionIndex, SectionVertexIndex);
+		SkelMeshLODData.GetSectionFromVertexIndex(VertexIndex, SectionIndex, SectionVertexIndex);
+		const FSkinWeightDataVertexBuffer* SkinWeightData = SkinWeightBuffer.GetDataVertexBuffer();
+		if (!SkinWeightData || !SkelMeshLODData.RenderSections.IsValidIndex(SectionIndex))
+		{
+			return WorldDelta;
+		}
+		const TArray<FBoneIndexType>& BoneMap = SkelMeshLODData.RenderSections[SectionIndex].BoneMap;
 
 		FQuat4f QuatSum = FQuat4f(0, 0, 0, 0);
 
 		FQuat4f R0;
 		float Sign = 1;
-		const int32 NumInfluences = SkinWeightBuffer.GetMaxBoneInfluences();
-		for (int32 InfluenceIndex = 0; InfluenceIndex < NumInfluences; ++InfluenceIndex)
+		uint32 VertexWeightOffset = 0;
+		uint32 NumInfluences = 0;
+		SkinWeightBuffer.GetVertexInfluenceOffsetCount(VertexIndex, VertexWeightOffset, NumInfluences);
+		for (uint32 InfluenceIndex = 0; InfluenceIndex < NumInfluences; ++InfluenceIndex)
 		{
-			const int32 BoneIndex = SkinWeightBuffer.GetBoneIndex(VertexIndex, InfluenceIndex);
-			const uint16 WeightByte = SkinWeightBuffer.GetBoneWeight(VertexIndex, InfluenceIndex);
+			const uint16 WeightByte = SkinWeightData->GetBoneWeight(VertexWeightOffset, NumInfluences, InfluenceIndex);
 			// Weight must be > 0 when InflueceIndex == 0
 			ensure(InfluenceIndex > 0 || WeightByte > 0);
 			if (WeightByte > 0)
 			{
-				const int32 RealBoneIndex = LODData.RenderSections[SectionIndex].BoneMap[BoneIndex];
+				const int32 BoneIndex = SkinWeightData->GetBoneIndex(VertexWeightOffset, NumInfluences, InfluenceIndex);
+				const int32 RealBoneIndex = BoneMap[BoneIndex];
 				const FQuat4f R(BoneMatrices[RealBoneIndex].GetMatrixWithoutScale());
 				if (InfluenceIndex == 0)
 				{
@@ -270,10 +286,21 @@ namespace UE::MLDeformer
 			return;
 		}
 
-		FSkeletalMeshLODRenderData& SkelMeshLODData = Mesh->GetResourceForRendering()->LODRenderData[LODIndex];
+		const FSkeletalMeshRenderData* RenderData = Mesh->GetResourceForRendering();
+		const FSkeletalMeshModel* SkeletalMeshModel = Mesh->GetImportedModel();
+		if (!RenderData || !SkeletalMeshModel)
+		{
+			return;
+		}
+		if (!RenderData->LODRenderData.IsValidIndex(LODIndex) ||
+			!SkeletalMeshModel->LODModels.IsValidIndex(LODIndex))
+		{
+			return;
+		}
+
+		const FSkeletalMeshLODRenderData& SkelMeshLODData = RenderData->LODRenderData[LODIndex];
 		const FPositionVertexBuffer& RenderPositions = SkelMeshLODData.StaticVertexBuffers.PositionVertexBuffer;
 		const int32 NumRenderVerts = RenderPositions.GetNumVertices();
-		const FSkeletalMeshModel* SkeletalMeshModel = Mesh->GetImportedModel();
 		const TArray<int32>& ImportedVertexNumbers = SkeletalMeshModel->LODModels[LODIndex].MeshToImportVertexMap;
 
 		// Get the originally imported vertex numbers from the DCC.
@@ -310,12 +337,28 @@ namespace UE::MLDeformer
 			return;
 		}
 
-		FSkeletalMeshLODRenderData& SkelMeshLODData = Mesh->GetResourceForRendering()->LODRenderData[LODIndex];
-		FSkinWeightVertexBuffer* SkinWeightBuffer = SkeletalMeshComponent->GetSkinWeightBuffer(LODIndex);
+		const FSkeletalMeshRenderData* RenderData = Mesh->GetResourceForRendering();
+		const FSkeletalMeshModel* SkeletalMeshModel = Mesh->GetImportedModel();
+		if (!RenderData || !SkeletalMeshModel)
+		{
+			return;
+		}
+		if (!RenderData->LODRenderData.IsValidIndex(LODIndex) ||
+			!SkeletalMeshModel->LODModels.IsValidIndex(LODIndex))
+		{
+			return;
+		}
+
+		const FSkinWeightVertexBuffer* SkinWeightBuffer = SkeletalMeshComponent->GetSkinWeightBuffer(LODIndex);
+		if (!SkinWeightBuffer)
+		{
+			return;
+		}
+
+		const FSkeletalMeshLODRenderData& SkelMeshLODData = RenderData->LODRenderData[LODIndex];
 		USkeletalMeshComponent::ComputeSkinnedPositions(SkeletalMeshComponent, TempPositions, InBoneMatrices, SkelMeshLODData, *SkinWeightBuffer);
 
 		// Get the originally imported vertex numbers from the DCC.
-		const FSkeletalMeshModel* SkeletalMeshModel = Mesh->GetImportedModel();
 		const TArray<int32>& ImportedVertexNumbers = SkeletalMeshModel->LODModels[LODIndex].MeshToImportVertexMap;
 		if (ImportedVertexNumbers.Num() > 0)
 		{

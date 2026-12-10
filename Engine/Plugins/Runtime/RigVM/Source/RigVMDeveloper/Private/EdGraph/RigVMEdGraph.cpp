@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "EdGraph/RigVMEdGraph.h"
 #include "RigVMEditorAsset.h"
@@ -454,7 +455,12 @@ bool URigVMEdGraph::HandleModifiedEvent_Internal(ERigVMGraphNotifType InNotifTyp
 					EdNode->FontSize = ModelNode->GetCommentFontSize();
 					EdNode->bCommentBubbleVisible = ModelNode->GetCommentBubbleVisible();
 					EdNode->bCommentBubbleVisible_InDetailsPanel = ModelNode->GetCommentBubbleVisible();
+					EdNode->bCommentBubblePinned = ModelNode->GetCommentBubbleVisible();
 					EdNode->bColorCommentBubble = ModelNode->GetCommentColorBubble();
+
+					// The comment text is baked into the node's cached tooltip, and assigning it here
+					// bypasses the PostEditChangeProperty that would normally invalidate that cache.
+					GetRigVMEdGraphSchema()->ForceVisualizationCacheClear();
 				}
 			}
 			break;
@@ -966,9 +972,13 @@ UEdGraphNode* URigVMEdGraph::FindNodeForModelNodeName(const FName& InModelNodeNa
 {
 	DECLARE_SCOPE_HIERARCHICAL_COUNTER_FUNC()
 
-	if(UEdGraphNode** MappedNode = ModelNodePathToEdNode.Find(InModelNodeName))
+	if(TWeakObjectPtr<UEdGraphNode>* MappedNode = ModelNodePathToEdNode.Find(InModelNodeName))
 	{
-		return *MappedNode;
+		if(UEdGraphNode* CachedNode = MappedNode->Get())
+		{
+			return CachedNode;
+		}
+		ModelNodePathToEdNode.Remove(InModelNodeName);
 	}
 	
 	const FString InModelNodePath = InModelNodeName.ToString();

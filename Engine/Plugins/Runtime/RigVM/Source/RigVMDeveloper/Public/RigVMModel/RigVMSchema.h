@@ -1,7 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
+#include "Misc/Optional.h"
 #include "RigVMCore/RigVMRegistry.h"
 #include "RigVMCore/RigVMFunction.h"
 #include "RigVMCore/RigVMTemplate.h"
@@ -141,11 +143,16 @@ public:
 	UE_API virtual FString GetSanitizedPinName(const FString& InName) const;
 	UE_API virtual FString GetSanitizedPinPath(const FString& InName) const;
 	UE_API virtual FString GetGraphOuterName(const URigVMGraph* InGraph) const;
-	UE_API virtual	FString GetValidNodeName(const URigVMGraph* InGraph, const FString& InPrefix) const;
+	UE_API virtual FString GetValidNodeName(const URigVMGraph* InGraph, const FString& InPrefix) const;
+	UE_API FName GetValidNodeFName(const URigVMGraph* InGraph, const FName& InPrefix) const;
 	static UE_API void SanitizeName(FString& InOutName, bool bAllowPeriod, bool bAllowSpace);
 
 	// Returns a unique name based on a IsNameAvailable predicate
 	static UE_API FName GetUniqueName(const FName& InName, TFunction<bool(const FName&)> IsNameAvailablePredicate, bool bAllowPeriod, bool bAllowSpace);
+
+	// Returns the name to use for a variable created by promoting the given pin.
+	// An unset result (the default) keeps the standard behavior of deriving the name from the pin itself.
+	UE_API virtual TOptional<FName> GetVariableNameForPromotedPin(URigVMController* InController, const URigVMPin* InPin) const;
 
 protected:
 

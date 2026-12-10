@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "VPBookmarkBlueprintLibrary.h"
 #include "VPBookmark.h"
@@ -25,7 +26,7 @@ UVPBookmark* UVPBookmarkBlueprintLibrary::FindVPBookmark(const AActor* Actor)
 				{
 					if (UVPBookmark* VPBookmark = Cast<UVPBookmark>(Base))
 					{
-						if (VPBookmark->OwnedActor.Get() == Actor)
+						if (VPBookmark->OwnedActorRef.Get() == Actor)
 						{
 							Result = VPBookmark;
 							break;
@@ -55,7 +56,7 @@ void UVPBookmarkBlueprintLibrary::GetAllVPBookmarkActors(const UObject* WorldCon
 			{
 				if (UVPBookmark* Bookmark = Cast<UVPBookmark>(Base))
 				{
-					if (AActor* Actor = Bookmark->OwnedActor.Get())
+					if (AActor* Actor = Bookmark->OwnedActorRef.Get())
 					{
 						if (IsValid(Bookmark) && IsValid(Actor))
 						{

@@ -20,12 +20,14 @@
 #define WITH_SSL 0
 #endif
 
-// WITH_CURL_INSTRUMENTATION should be enabled on the platforms which have compiled our
-// modified version of curl with extra debug instrumentation, and in configurations in
-// which we want that instrumentation active.
+// WITH_CURL_INSTRUMENTATION was instrumentation used to track unsychronized multithreaded
+// access in curl; that bug has been fixed curl 16 and later, and we have patched a fix for
+// it in our copy of earlier versions of curl. We now disable the instrumentation to reduce
+// the cost of collecting it.
 #ifndef WITH_CURL_INSTRUMENTATION
 #if !defined(PLATFORM_CURL_INCLUDE)
-#define WITH_CURL_INSTRUMENTATION WITH_EDITOR && PLATFORM_WINDOWS && !UE_BUILD_SHIPPING
+//#define WITH_CURL_INSTRUMENTATION WITH_EDITOR && PLATFORM_WINDOWS && !UE_BUILD_SHIPPING
+#define WITH_CURL_INSTRUMENTATION 0
 #else
 #define WITH_CURL_INSTRUMENTATION 0
 #endif

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "RigVMFunctions/RigVMDispatch_Select.h"
 #include "RigVMStringUtils.h"
@@ -76,8 +77,7 @@ FString FRigVMDispatch_SelectInt32::GetArgumentMetaData(const FName& InArgumentN
 	return FRigVMDispatch_CoreBase::GetArgumentMetaData(InArgumentName, InMetaDataKey);
 }
 
-FString FRigVMDispatch_SelectInt32::GetArgumentDefaultValue(const FName& InArgumentName,
-	TRigVMTypeIndex InTypeIndex) const
+FString FRigVMDispatch_SelectInt32::GetArgumentDefaultValue_NoLock(const FName& InArgumentName, TRigVMTypeIndex InTypeIndex, FRigVMRegistryHandle& InRegistry) const
 {
 	if(InArgumentName == IndexName)
 	{
@@ -86,8 +86,8 @@ FString FRigVMDispatch_SelectInt32::GetArgumentDefaultValue(const FName& InArgum
 	}
 	if(InArgumentName == ValuesName)
 	{
-		const TRigVMTypeIndex ElementTypeIndex = FRigVMRegistry::Get().GetBaseTypeFromArrayTypeIndex(InTypeIndex);
-		FString ElementDefaultValue = FRigVMDispatch_CoreBase::GetArgumentDefaultValue(InArgumentName, ElementTypeIndex);
+		const TRigVMTypeIndex ElementTypeIndex = InRegistry->GetBaseTypeFromArrayTypeIndex_NoLock(InTypeIndex);
+		FString ElementDefaultValue = FRigVMDispatch_CoreBase::GetArgumentDefaultValue_NoLock(InArgumentName, ElementTypeIndex, InRegistry);
 		if(ElementDefaultValue.IsEmpty())
 		{
 			static const FString EmptyBracesString = TEXT("()");
@@ -97,7 +97,7 @@ FString FRigVMDispatch_SelectInt32::GetArgumentDefaultValue(const FName& InArgum
 		// default to two entries
 		return RigVMStringUtils::JoinDefaultValue({ElementDefaultValue, ElementDefaultValue});
 	}
-	return FRigVMDispatch_CoreBase::GetArgumentDefaultValue(InArgumentName, InTypeIndex);
+	return FRigVMDispatch_CoreBase::GetArgumentDefaultValue_NoLock(InArgumentName, InTypeIndex, InRegistry);
 }
 
 FText FRigVMDispatch_SelectInt32::GetArgumentTooltip(const FName& InArgumentName, TRigVMTypeIndex InTypeIndex) const

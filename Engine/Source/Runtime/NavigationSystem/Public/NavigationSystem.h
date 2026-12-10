@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -99,9 +100,10 @@ protected:
 	//~ End FExec Interface
 };
 
+UENUM()
 namespace ENavigationBuildLock
 {
-	enum Type
+	enum Type : int
 	{
 		NoUpdateInEditor = 1 << 1,		// editor doesn't allow automatic updates
 		NoUpdateInPIE = 1 << 2,			// PIE doesn't allow automatic updates
@@ -388,8 +390,12 @@ protected:
 	*	@see RegisterNavigationInvoker
 	*/
 	UPROPERTY(EditDefaultsOnly, Category = "Navigation Enforcing", config)
-	uint32 bGenerateNavigationOnlyAroundNavigationInvokers:1;
+	uint32 bGenerateNavigationOnlyAroundNavigationInvokers : 1;
 
+	/** Experimental: when true, preserves computed tiles outside invoker radii. */
+	UPROPERTY(EditDefaultsOnly, Category = "Navigation Enforcing", meta = (EditCondition = "bGenerateNavigationOnlyAroundNavigationInvokers"), config)
+	uint32 bPreserveTilesOutsideInvokerRadius : 1;
+	
 	/** Minimal time, in seconds, between active tiles set update */
 	UPROPERTY(EditAnywhere, Category = "Navigation Enforcing", meta = (ClampMin = "0.1", UIMin = "0.1", EditCondition = "bGenerateNavigationOnlyAroundNavigationInvokers"), config)
 	float ActiveTilesUpdateInterval;
@@ -582,7 +588,21 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "AI|Navigation", meta=(DisplayName="Replace Area in Octree Data"))
 	NAVIGATIONSYSTEM_API bool K2_ReplaceAreaInOctreeData(const UObject* Object, TSubclassOf<UNavArea> OldArea, TSubclassOf<UNavArea> NewArea);
 
-	inline bool IsActiveTilesGenerationEnabled() const{ return bGenerateNavigationOnlyAroundNavigationInvokers; }
+	inline bool IsActiveTilesGenerationEnabled() const { return bGenerateNavigationOnlyAroundNavigationInvokers; }
+
+	/** Sets invoker-only generation. Intended for setup (per-world config override) and test tooling; toggling at
+	 *  runtime requires a navigation rebuild to take effect. */
+	void SetGenerateNavigationOnlyAroundNavigationInvokers(bool bNewValue) { bGenerateNavigationOnlyAroundNavigationInvokers = bNewValue; }
+
+	/** Experimental: hybrid preserve-tiles mode (see ShouldPreserveExistingTiles). Setup/test-tooling only; changing it
+	 *  at runtime needs a navigation rebuild to take effect (the rebuild also resumes background coverage). */
+	void SetPreserveTilesOutsideInvokerRadius(bool bNewValue) { bPreserveTilesOutsideInvokerRadius = bNewValue; }
+
+	/** Experimental: when true, tiles outside all invoker radii are preserved in the navmesh instead of removed. */
+	bool ShouldPreserveExistingTiles() const
+	{
+		return bGenerateNavigationOnlyAroundNavigationInvokers && bPreserveTilesOutsideInvokerRadius;
+	}
 	
 	/** delegate type for events that dirty the navigation data ( Params: const FBox& DirtyBounds ) */
 	DECLARE_MULTICAST_DELEGATE_OneParam(FOnNavigationDirty, const FBox&);
@@ -621,7 +641,11 @@ public:
 
 	NAVIGATIONSYSTEM_API virtual void Tick(float DeltaSeconds) override;	
 
-	UWorld* GetWorld() const override { return GetOuterUWorld(); }
+	/** Returns null on the class default object, matching UWorldSubsystem::GetWorld, since the CDO has no world outer. */
+	UWorld* GetWorld() const override
+	{
+		return HasAnyFlags(RF_ClassDefaultObject) ? nullptr : GetOuterUWorld();
+	}
 
 	UCrowdManagerBase* GetCrowdManager() const { return CrowdManager.Get(); }
 
@@ -836,6 +860,12 @@ public:
 	const TArray<FNavigationInvokerRaw>& GetInvokerLocations() const { return InvokerLocations; }
 	const TArray<FBox>& GetInvokersSeedBounds() const { return InvokersSeedBounds; }
 
+	/**
+	 * Visits every registered invoker record (owner, radii, agents, priority). Game thread only;
+	 * the callback must not register or unregister invokers (that would mutate the visited map).
+	 */
+	NAVIGATIONSYSTEM_API void ForEachNavigationInvoker(TFunctionRef<void(const FNavigationInvoker&)> Function) const;
+
 	//----------------------------------------------------------------------//
 	// Bookkeeping 
 	//----------------------------------------------------------------------//
@@ -976,6 +1006,12 @@ public:
 	NAVIGATIONSYSTEM_API bool HasDirtyAreasQueued() const;
 	NAVIGATIONSYSTEM_API int32 GetNumDirtyAreas() const;
 	float GetDirtyAreaWarningSizeThreshold() const { return DirtyAreaWarningSizeThreshold; }
+
+	/** Read-only access to the pending dirty-areas controller. Game thread only. */
+	const FNavigationDirtyAreasController& GetDefaultDirtyAreasController() const
+	{
+		return DefaultDirtyAreasController;
+	}
 
 	const FNavigationOctree* GetNavOctree() const { return DefaultOctreeController.GetOctree(); }
 	FNavigationOctree* GetMutableNavOctree() { return DefaultOctreeController.GetMutableOctree(); }
@@ -1468,8 +1504,17 @@ public:
 	NAVIGATIONSYSTEM_API virtual int GetNavigationBoundsForNavData(const ANavigationData& NavData, TArray<FBox>& OutBounds, ULevel* InLevel = nullptr) const;
 	static NAVIGATIONSYSTEM_API INavigationDataInterface* GetNavDataForActor(const AActor& Actor);
 	NAVIGATIONSYSTEM_API virtual void Configure(const UNavigationSystemConfig& Config) override;
-	NAVIGATIONSYSTEM_API virtual void AppendConfig(const UNavigationSystemConfig& NewConfig) override;
-	
+	NAVIGATIONSYSTEM_API virtual void AppendConfig(const UNavigationSystemConfig& NewConfig) override;	
+
+	/** Retrieve the UNavigationSystemV1 CDO (could be a child class) used as project settings. CDO's class is declared in DefaultEngine.ini. See NavigationSystemClassName. 
+	 *	Will default to GetDefault<UNavigationSystemV1>() if GEngine is null, NavigationSystemClassName does not resolve to a class or the resolved class is not a child of UNavigationSystemV1.
+	 */
+	static NAVIGATIONSYSTEM_API const UNavigationSystemV1* GetProjectSettingsNavigationSystemCDO();
+
+	/** Use with <UPROPERTY(meta=(GetOptions=NavigationSystem.NavigationSystemV1.GetSupportedAgentNames)) FName MyProp;> to get a dropdown of the project's supported agents.*/
+	UFUNCTION()
+	static NAVIGATIONSYSTEM_API TArray<FName> GetSupportedAgentNames();
+
 #if !UE_BUILD_SHIPPING
 	NAVIGATIONSYSTEM_API void GetOnScreenMessages(TMultiMap<FCoreDelegates::EOnScreenMessageSeverity, FText>& OutMessages);
 #endif // !UE_BUILD_SHIPPING

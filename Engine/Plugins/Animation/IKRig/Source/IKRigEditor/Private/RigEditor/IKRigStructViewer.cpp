@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 #include "RigEditor/IKRigStructViewer.h"
 
 #include "Editor.h"
@@ -93,30 +94,62 @@ void UIKRigStructViewer::SetupPropertyEditingCallbacks(const TSharedPtr<IPropert
 	}));
 }
 
-USkeleton* UIKRigStructViewer::GetSkeleton(bool& bInvalidSkeletonIsError, const IPropertyHandle* PropertyHandle)
+FIKRetargetOpSkeletonProvider* UIKRigStructViewer::GetOpSkeletonProvider() const
 {
 	if (!StructToView.IsValid())
 	{
 		return nullptr;
 	}
-	
+
 	// NOTE: it's not ideal that we are hardcoding supported types here, but because UStruct's do not support multiple
 	// inheritance we cannot use an interface to identify skeleton providers as we normally would.
-	if (StructToView.Type->IsChildOf(FIKRetargetOpSkeletonProvider::StaticStruct()))
+	if (!StructToView.Type->IsChildOf(FIKRetargetOpSkeletonProvider::StaticStruct()))
 	{
-		FName PropertyName = PropertyHandle->GetProperty()->GetFName();
-		uint8* StructMemory = StructToView.MemoryProvider();
-		FIKRetargetOpSkeletonProvider* SkeletonProvider = reinterpret_cast<FIKRetargetOpSkeletonProvider*>(StructMemory);
-		USkeleton* Skeleton = SkeletonProvider->GetSkeleton(PropertyName);
-		if (!Skeleton)
-		{
-			// if GetSkeleton(FName) returns null, try the alternative function that takes a property handle
-			Skeleton = SkeletonProvider->GetSkeleton(PropertyHandle);
-		}
-		return Skeleton;
+		return nullptr;
+	}
+
+	uint8* StructMemory = StructToView.MemoryProvider();
+	return reinterpret_cast<FIKRetargetOpSkeletonProvider*>(StructMemory);
+}
+
+USkeleton* UIKRigStructViewer::GetSkeleton(bool& bInvalidSkeletonIsError, const IPropertyHandle* PropertyHandle)
+{
+	FIKRetargetOpSkeletonProvider* SkeletonProvider = GetOpSkeletonProvider();
+	if (!SkeletonProvider)
+	{
+		return nullptr;
+	}
+
+	FName PropertyName = PropertyHandle->GetProperty()->GetFName();
+	USkeleton* Skeleton = SkeletonProvider->GetSkeleton(PropertyName);
+	if (!Skeleton)
+	{
+		// if GetSkeleton(FName) returns null, try the alternative function that takes a property handle
+		Skeleton = SkeletonProvider->GetSkeleton(PropertyHandle);
+	}
+	return Skeleton;
+}
+
+USkeleton* UIKRigStructViewer::GetSourceSkeleton() const
+{
+	FIKRetargetOpSkeletonProvider* SkeletonProvider = GetOpSkeletonProvider();
+	if (!SkeletonProvider)
+	{
+		return nullptr;
+	}
+
+	return const_cast<USkeleton*>(SkeletonProvider->SourceSkeletonAsset);
+}
+
+USkeleton* UIKRigStructViewer::GetTargetSkeleton() const
+{
+	FIKRetargetOpSkeletonProvider* SkeletonProvider = GetOpSkeletonProvider();
+	if (!SkeletonProvider)
+	{
+		return nullptr;
 	}
 	
-	return nullptr;
+	return const_cast<USkeleton*>(SkeletonProvider->TargetSkeletonAsset);
 }
 
 TSharedRef<IDetailCustomization> FIKRigStructViewerCustomization::MakeInstance()

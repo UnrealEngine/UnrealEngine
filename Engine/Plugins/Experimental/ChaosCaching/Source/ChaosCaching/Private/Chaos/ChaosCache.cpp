@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Chaos/ChaosCache.h"
 #include "Chaos/CacheEvents.h"
@@ -487,6 +488,15 @@ void UChaosCache::EndRecord(FCacheUserToken& InOutToken)
 	{
 		CompressTracks();
 	}
+}
+
+void UChaosCache::SetExternalRecordedRange(uint32 InNumFrames, float InDuration)
+{
+	// MinTime/MaxTime are set so EndRecord's FlushPendingFrames recompute reproduces InDuration instead of the per-session span.
+	NumRecordedFrames = InNumFrames;
+	RecordedDuration = InDuration;
+	MinTime = 0.0f;
+	MaxTime = InDuration;
 }
 
 void UChaosCache::CompressTracks()

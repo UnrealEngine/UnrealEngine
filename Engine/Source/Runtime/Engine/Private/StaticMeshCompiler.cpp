@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "StaticMeshCompiler.h"
 
@@ -246,12 +247,17 @@ void FStaticMeshCompilingManager::Shutdown()
 
 		auto CancelOrCollect = [&PendingStaticMeshes] (TSet<TWeakObjectPtr<UStaticMesh>>& Set)
 		{
-			for (TWeakObjectPtr<UStaticMesh>& WeakStaticMesh : Set)
+			for (auto Iterator = Set.CreateIterator(); Iterator; ++Iterator)
 			{
-				if (WeakStaticMesh.IsValid())
+				if (UStaticMesh* StaticMesh = Iterator->Get())
 				{
-					UStaticMesh* StaticMesh = WeakStaticMesh.Get();
-					if (!StaticMesh->TryCancelAsyncTasks())
+					// Canceled meshes no longer have an async task, so they must be removed from tracking. Otherwise,
+					// finishing the remaining meshes below could try to schedule a canceled mesh with pending dependencies.
+					if (StaticMesh->TryCancelAsyncTasks())
+					{
+						Iterator.RemoveCurrent();
+					}
+					else
 					{
 						PendingStaticMeshes.Add(StaticMesh);
 					}
@@ -323,7 +329,7 @@ void FStaticMeshCompilingManager::PostCompilation(UStaticMesh* StaticMesh)
 	UE_LOG_CONTEXT("StaticMesh", FSoftObjectPath(StaticMesh));
 	
 	// If AsyncTask is null here, the task got canceled so we don't need to do anything
-	if (StaticMesh->AsyncTask && !IsEngineExitRequested())
+	if (StaticMesh->AsyncTask)
 	{
 		check(IsInGameThread());
 		TRACE_CPUPROFILER_EVENT_SCOPE(PostCompilation);
@@ -360,8 +366,10 @@ void FStaticMeshCompilingManager::PostCompilation(UStaticMesh* StaticMesh)
 				}
 			}
 
-			// Do not do anything else if the staticmesh is being garbage collected or has been canceled
-			if (bWasCanceled || StaticMesh->IsUnreachable())
+			// Do not do anything else if the staticmesh is being garbage collected or has been canceled.
+			// Results are also discarded once engine exit is requested, to avoid notifying components and other systems
+			// during exit. The async task must still be released, as callers stop tracking the static mesh after this.
+			if (bWasCanceled || StaticMesh->IsUnreachable() || IsEngineExitRequested())
 			{
 				{
 					FStaticMeshAsyncBuildScope AsyncBuildScope(StaticMesh);

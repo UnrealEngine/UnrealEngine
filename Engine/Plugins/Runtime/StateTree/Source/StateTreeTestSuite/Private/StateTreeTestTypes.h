@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -11,6 +12,9 @@
 #include "StateTreePropertyRef.h"
 #include "StateTreePropertyFunctionBase.h"
 #include "StateTreeDelegate.h"
+#include "StateTreeAnyEnum.h"
+#include "StateTreeEditorData.h"
+#include "Containers/Map.h"
 #include "AutoRTFM.h"
 #include <atomic>
 
@@ -467,6 +471,10 @@ struct FTestTask_PrintValue : public FStateTreeTaskBase
 		const FInstanceDataType& InstanceData = Context.GetInstanceData(*this);
 		TestLog.Log(Name, FString::Printf(TEXT("TriggerTransitions%d"), InstanceData.Value));
 		TestLog.Log(Name, FString::Printf(TEXT("TriggerTransitions:%s"), *InstanceData.GetArrayDescription()));
+		if (CustomTriggerTransitionsFunc)
+		{
+			CustomTriggerTransitionsFunc(Context, this);
+		}
 	}
 
 	virtual bool Link(FStateTreeLinker& Linker) override
@@ -479,6 +487,8 @@ struct FTestTask_PrintValue : public FStateTreeTaskBase
 	TFunction<void(FStateTreeExecutionContext&, const FTestTask_PrintValue*)> CustomEnterStateFunc;
 	TFunction<void(FStateTreeExecutionContext&, const FTestTask_PrintValue*)> CustomExitStateFunc;
 	TFunction<void(FStateTreeExecutionContext&, const FTestTask_PrintValue*)> CustomTickFunc;
+	// Runs while transitions are triggered, where a requested transition is applied directly instead of buffered
+	TFunction<void(FStateTreeExecutionContext&, const FTestTask_PrintValue*)> CustomTriggerTransitionsFunc;
 };
 
 USTRUCT(meta = (Hidden))
@@ -873,6 +883,31 @@ struct FTestTask_PropertyRefOnNodeAndInstance : public FStateTreeTaskBase
 };
 
 USTRUCT()
+struct FTestTask_PromotionTargets_InstanceData
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, Category = Parameter, meta = (RefType = "int32", Optional, NoPromoteToParameter))
+	FStateTreePropertyRef NoPromoteRef;
+
+	UPROPERTY(EditAnywhere, Category = Parameter, meta = (RefType = "int32", CanRefToArray, Optional))
+	FStateTreePropertyRef IntOrArrayRef;
+
+	UPROPERTY(EditAnywhere, Category = Parameter)
+	int32 FixedValues[2] = { 7, 42 };
+};
+
+USTRUCT()
+struct FTestTask_PromotionTargets : public FStateTreeTaskBase
+{
+	GENERATED_BODY()
+
+	using FInstanceDataType = FTestTask_PromotionTargets_InstanceData;
+
+	virtual const UStruct* GetInstanceDataType() const override { return FInstanceDataType::StaticStruct(); }
+};
+
+USTRUCT()
 struct FTestCondition_PropertyRefOnNodeAndInstance : public FStateTreeConditionBase
 {
 	GENERATED_BODY()
@@ -1021,6 +1056,9 @@ class UStateTreeTest_PropertyObjectInstanced : public UObject
 {
 	GENERATED_BODY()
 public:
+
+	UPROPERTY(EditAnywhere, Category = "", meta = (AllowAnyBinding))
+	FStateTreeAnyEnum EnumValue;
 
 	UPROPERTY(EditAnywhere, Category = "")
 	int32 A = 0;
@@ -1180,6 +1218,78 @@ struct FTestPropertyFunction : public FStateTreePropertyFunctionBase
 		FTestPropertyFunction_InstanceData& InstanceData = Context.GetInstanceData<FTestPropertyFunction_InstanceData>(*this);
 		InstanceData.Result = InstanceData.Input + 1;
 	}
+};
+
+USTRUCT()
+struct FStateTreeTest_MultipleOutputFunctionInstanceData
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, Category = "Input")
+	int32 Input = 0;
+
+	UPROPERTY(EditAnywhere, Category = "Output")
+	int32 Result = 0;
+
+	UPROPERTY(EditAnywhere, Category = "Output")
+	FStateTreeTest_PropertyStruct Nested;
+};
+
+USTRUCT(meta = (Hidden))
+struct FStateTreeTest_MultipleOutputFunction : public FStateTreePropertyFunctionBase
+{
+	GENERATED_BODY()
+
+	virtual const UStruct* GetInstanceDataType() const override
+	{
+		return FStateTreeTest_MultipleOutputFunctionInstanceData::StaticStruct();
+	}
+};
+
+UCLASS(HideDropdown, Transient)
+class UStateTreeTest_BindingEditorData : public UStateTreeEditorData
+{
+	GENERATED_BODY()
+
+public:
+	int32 BindingChangeCount = 0;
+	mutable TMap<FGuid, int32> DataViewLookups;
+	mutable int32 FunctionEnumerations = 0;
+
+	virtual bool GetBindingDataViewByID(const FGuid StructID, FPropertyBindingDataView& OutDataView) const override
+	{
+		++DataViewLookups.FindOrAdd(StructID);
+		return Super::GetBindingDataViewByID(StructID, OutDataView);
+	}
+
+	virtual void OnPropertyBindingChanged(const FPropertyBindingPath& InSourcePath, const FPropertyBindingPath& InTargetPath) override
+	{
+		++BindingChangeCount;
+		Super::OnPropertyBindingChanged(InSourcePath, InTargetPath);
+	}
+
+	virtual EStateTreeVisitor EnumerateBindablePropertyFunctionNodes(TFunctionRef<EStateTreeVisitor(
+		const UScriptStruct*, const FStateTreeBindableStructDesc&, const FStateTreeDataView)> InFunc) const override
+	{
+		const UScriptStruct* Node = FStateTreeTest_MultipleOutputFunction::StaticStruct();
+		++FunctionEnumerations;
+		FStateTreeBindableStructDesc Desc;
+		Desc.ID = FGuid::NewDeterministicGuid(Node->GetName());
+		Desc.Struct = FStateTreeTest_MultipleOutputFunctionInstanceData::StaticStruct();
+		Desc.DataSource = EStateTreeBindableStructSource::PropertyFunction;
+		Desc.Name = FName("MultipleOutputFunction");
+		return InFunc(Node, Desc, FStateTreeDataView(Desc.Struct, nullptr));
+	}
+};
+
+USTRUCT()
+struct FStateTreeTest_StructRefWithoutBase
+{
+	GENERATED_BODY()
+
+	// Intentionally omits BaseStruct to exercise invalid reference declarations.
+	UPROPERTY(EditAnywhere, Category = "Parameter")
+	FStateTreeStructRef StructRef;
 };
 
 USTRUCT()
@@ -1681,4 +1791,149 @@ struct FTestTask_OutputBindingsTask : public FStateTreeTaskBase
 
 	UPROPERTY()
 	uint8 bShouldFailTick : 1 = false;
+};
+
+// Test structures for nested Input property validation (UE-348380)
+USTRUCT()
+struct FTestNestedInputProperty
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, Category = Input)
+	int32 RequiredInput = 0;
+};
+
+USTRUCT()
+struct FTestTask_NestedInputValidationInstanceData
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, Category = Parameter)
+	FTestNestedInputProperty NestedProperty;
+};
+
+USTRUCT()
+struct FTestTask_NestedInputValidation : public FStateTreeTaskBase
+{
+	GENERATED_BODY()
+
+	FTestTask_NestedInputValidation() = default;
+	FTestTask_NestedInputValidation(const FName InName) { Name = InName; }
+
+	using FInstanceDataType = FTestTask_NestedInputValidationInstanceData;
+
+	virtual const UStruct* GetInstanceDataType() const override
+	{
+		return FInstanceDataType::StaticStruct();
+	}
+
+	virtual EStateTreeRunStatus EnterState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition) const override
+	{
+		return EStateTreeRunStatus::Running;
+	}
+
+	virtual EStateTreeRunStatus Tick(FStateTreeExecutionContext& Context, const float DeltaTime) const override
+	{
+		return EStateTreeRunStatus::Running;
+	}
+};
+
+/** Transition payload carrying one value. With bKeepExisting it refuses to be replaced by a later payload of the same type. */
+USTRUCT(meta = (Hidden))
+struct FTestPayload_Int : public FStateTreeTransitionPayloadBase
+{
+	GENERATED_BODY()
+
+	FTestPayload_Int() = default;
+	explicit FTestPayload_Int(const int32 InValue, const bool bInKeepExisting = false) : Value(InValue), bKeepExisting(bInKeepExisting) {}
+
+	virtual EStateTreeTransitionPayloadResolution Resolve(const FStateTreeTransitionPayloadBase& NewPayload) const override
+	{
+		return bKeepExisting ? EStateTreeTransitionPayloadResolution::KeepExisting : EStateTreeTransitionPayloadResolution::ReplaceWithNew;
+	}
+
+	UPROPERTY()
+	int32 Value = 0;
+
+	UPROPERTY()
+	bool bKeepExisting = false;
+};
+
+/** Derives from FTestPayload_Int. Resolution is per exact struct, so it coexists with a FTestPayload_Int on the same transition. */
+USTRUCT(meta = (Hidden))
+struct FTestPayload_DerivedInt : public FTestPayload_Int
+{
+	GENERATED_BODY()
+
+	FTestPayload_DerivedInt() = default;
+	explicit FTestPayload_DerivedInt(const int32 InValue) : FTestPayload_Int(InValue) {}
+};
+
+/** Logs "Payload=<Value>" for every FTestPayload_Int on the transition, or "NoPayload". */
+USTRUCT()
+struct FTestTask_RecordPayloads : public FTestTask_Stand
+{
+	GENERATED_BODY()
+
+	FTestTask_RecordPayloads() = default;
+	FTestTask_RecordPayloads(const FName InName) : FTestTask_Stand(InName) {}
+
+	virtual EStateTreeRunStatus EnterState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition) const override
+	{
+		FStateTreeTestLog& TestLog = Context.GetExternalData(LogHandle);
+		bool bFoundPayload = false;
+		for (const FInstancedStruct& Payload : Transition.Payloads)
+		{
+			if (const FTestPayload_Int* IntPayload = Payload.GetPtr<const FTestPayload_Int>())
+			{
+				TestLog.Log(Name, FString::Printf(TEXT("Payload=%d"), IntPayload->Value));
+				bFoundPayload = true;
+			}
+		}
+		if (!bFoundPayload)
+		{
+			TestLog.Log(Name, TEXT("NoPayload"));
+		}
+		return FTestTask_Stand::EnterState(Context, Transition);
+	}
+};
+
+USTRUCT()
+struct FTestCondition_AppendPayloadInstanceData
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, Category = Parameter)
+	int32 Value = 0;
+};
+
+/** Adds FTestPayload_Int(Value) for the transition, then returns bResult, so a failing one shows that its payload is dropped. */
+USTRUCT(meta = (Hidden))
+struct FTestCondition_AppendPayload : public FStateTreeConditionCommonBase
+{
+	GENERATED_BODY()
+
+	using FInstanceDataType = FTestCondition_AppendPayloadInstanceData;
+
+	virtual const UStruct* GetInstanceDataType() const override { return FInstanceDataType::StaticStruct(); }
+
+	virtual bool TestCondition(FStateTreeExecutionContext& Context) const override
+	{
+		const FInstanceDataType& InstanceData = Context.GetInstanceData(*this);
+		Context.AddTransitionPayload<FTestPayload_Int>(InstanceData.Value);
+		return bResult;
+	}
+
+	UPROPERTY()
+	bool bResult = true;
+};
+
+/** A payload with an instanced object property, which the compiler rejects. */
+USTRUCT(meta = (Hidden))
+struct FTestPayload_Instanced : public FStateTreeTransitionPayloadBase
+{
+	GENERATED_BODY()
+
+	UPROPERTY(Instanced)
+	TObjectPtr<UObject> Object;
 };

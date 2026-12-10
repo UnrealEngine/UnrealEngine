@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "../Common.ush"
 #include "../SceneData.ush"
@@ -24,6 +25,7 @@ struct FPackedClusterInstallInfo
 	uint PageDependenciesOffset;
 };
 
+// Keep in sync with NANITE_PAGE_DISK_HEADER_SIZE
 struct FPageDiskHeader
 {
 	uint NumClusters;
@@ -32,8 +34,8 @@ struct FPageDiskHeader
 	uint StripBitmaskOffset;
 	uint VertexRefBitmaskOffset;
 };
-#define SIZEOF_PAGE_DISK_HEADER	(5*4)
 
+// Keep in sync with NANITE_CLUSTER_DISK_HEADER_SIZE
 struct FClusterDiskHeader
 {
 	uint DecodeInfoOffset;
@@ -47,8 +49,6 @@ struct FClusterDiskHeader
 	uint NumPrevRefVerticesBeforeDwords;
 	uint NumPrevNewVerticesBeforeDwords;
 };
-
-#define SIZEOF_CLUSTER_DISK_HEADER	(10*4)
 
 uint										StartClusterIndex;
 uint										NumClusters;
@@ -75,7 +75,7 @@ FPageDiskHeader GetPageDiskHeader(uint PageBaseOffset)
 
 FClusterDiskHeader GetClusterDiskHeader(uint PageBaseOffset, uint ClusterIndex)
 {
-	const uint ByteOffset = PageBaseOffset + SIZEOF_PAGE_DISK_HEADER + ClusterIndex * SIZEOF_CLUSTER_DISK_HEADER;
+	const uint ByteOffset = PageBaseOffset + NANITE_PAGE_DISK_HEADER_SIZE + ClusterIndex * NANITE_CLUSTER_DISK_HEADER_SIZE;
 	
 	const uint4 Data0 = SrcPageBuffer.Load4(ByteOffset);
 	const uint4 Data1 = SrcPageBuffer.Load4(ByteOffset + 16);
@@ -412,7 +412,7 @@ void TranscodePageIndependent(uint ClusterInstallIndex, uint WaveNumActiveLanes,
 	
 	const FPageDiskHeader PageDiskHeader			= GetPageDiskHeader(SrcPageBaseOffset);
 
-	const uint SrcPackedClusterOffset				= SrcPageBaseOffset + SIZEOF_PAGE_DISK_HEADER + PageDiskHeader.NumClusters * SIZEOF_CLUSTER_DISK_HEADER;
+	const uint SrcPackedClusterOffset				= SrcPageBaseOffset + NANITE_PAGE_DISK_HEADER_SIZE + PageDiskHeader.NumClusters * NANITE_CLUSTER_DISK_HEADER_SIZE;
 	const uint DstPackedClusterOffset				= DstPageBaseOffset;
 
 	// Raw copy: FPackedClusters, Material Dwords and DecodeInfo.
@@ -602,7 +602,7 @@ void TranscodePageParentDependent(uint ClusterInstallIndex, uint WaveNumActiveLa
 	const FPageDiskHeader PageDiskHeader			= GetPageDiskHeader(SrcPageBaseOffset);
 	const FPageHeader PageHeader 					= PageHeaderFromPageDiskHeader(PageDiskHeader);
 
-	const uint SrcPackedClusterOffset				= SrcPageBaseOffset + SIZEOF_PAGE_DISK_HEADER + PageDiskHeader.NumClusters * SIZEOF_CLUSTER_DISK_HEADER;
+	const uint SrcPackedClusterOffset				= SrcPageBaseOffset + NANITE_PAGE_DISK_HEADER_SIZE + PageDiskHeader.NumClusters * NANITE_CLUSTER_DISK_HEADER_SIZE;
 
 	const uint LocalClusterIndex					= ClusterInstallInfo.LocalClusterIndex;
 	

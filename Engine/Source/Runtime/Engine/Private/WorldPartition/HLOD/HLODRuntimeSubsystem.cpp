@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "WorldPartition/HLOD/HLODRuntimeSubsystem.h"
 #include "Engine/Level.h"
@@ -87,7 +88,7 @@ static void HLODRuntimeSubsystemCVarSinkFunction()
 
 	// Update the static cached value and every subsystem instance
 	FHLODRuntimeSubsystem::bWarmupEnabled = bNewWarmupEnabled;
-	for (UWorldPartitionHLODRuntimeSubsystem* HLODRuntimeSubsystem : TObjectRange<UWorldPartitionHLODRuntimeSubsystem>(RF_ClassDefaultObject | RF_ArchetypeObject, false, EInternalObjectFlags::Garbage))
+	for (UWorldPartitionHLODRuntimeSubsystem* HLODRuntimeSubsystem : TObjectRange<UWorldPartitionHLODRuntimeSubsystem>(RF_ClassDefaultObject | RF_ArchetypeObject, EInternalObjectFlags::Garbage, EObjectIteratorFlags::ExactClass))
 	{
 		HLODRuntimeSubsystem->OnCVarsChanged();
 	}

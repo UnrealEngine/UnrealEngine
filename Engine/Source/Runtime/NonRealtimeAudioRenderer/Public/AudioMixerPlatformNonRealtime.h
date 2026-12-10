@@ -1,9 +1,12 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
 #include "AudioMixer.h"
 #include "DSP/FileEncoder.h"
+
+#include <atomic>
 
 // Any platform defines
 namespace Audio
@@ -17,6 +20,22 @@ namespace Audio
 		~FMixerPlatformNonRealtime();
 
 		NONREALTIMEAUDIORENDERER_API void RenderAudio(double NumSecondsToRender);
+
+		/**
+		 * Sets whether only the device's owner renders it. When true, the device's Update (including the one the
+		 * engine runs on every device each tick) renders nothing, so the device advances only through RenderAudio.
+		 * Update still does everything else. Ignored while au.nrt.AllowRenderOnRequestOnly is 0.
+		 */
+		void SetRenderOnRequestOnly(bool bInRenderOnRequestOnly)
+		{
+			bRenderOnRequestOnly.store(bInRenderOnRequestOnly, std::memory_order_relaxed);
+		}
+
+		bool IsRenderOnRequestOnly() const
+		{
+			return bRenderOnRequestOnly.load(std::memory_order_relaxed);
+		}
+
 		void OpenFileToWriteAudioTo(const FString& OutPath);
 		void CloseFile();
 
@@ -33,6 +52,7 @@ namespace Audio
 		virtual bool CloseAudioStream() override;
 		virtual bool StartAudioStream() override;
 		virtual bool StopAudioStream() override;
+		UE_DEPRECATED_OVERRIDE(5.6, "Please use new version MoveAudioStreamToNewAudioDevice which takes no parameters.")
 		virtual bool MoveAudioStreamToNewAudioDevice(const FString& InNewDeviceId) override;
 		virtual void ResumePlaybackOnNewDevice() override;
 		virtual FAudioPlatformDeviceInfo GetPlatformDeviceInfo() const override;
@@ -61,6 +81,9 @@ namespace Audio
 
 		uint32 bIsInitialized : 1;
 		uint32 bIsDeviceOpen : 1;
+
+		// Set by the owner on the game thread, read by Update on the audio thread.
+		std::atomic<bool> bRenderOnRequestOnly = false;
 
 		TUniquePtr<FAudioFileWriter> AudioFileWriter;
 

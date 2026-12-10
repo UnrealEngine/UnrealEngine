@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "AppleMovieStreamer.h"
 
@@ -14,6 +15,8 @@
 
 #include "IMetalDynamicRHI.h"
 #include "Apple/AppleStringUtils.h"
+
+extern void SafeReleaseMetalObject(NS::Object* Object);
 
 DEFINE_LOG_CATEGORY_STATIC(LogMoviePlayer, Log, All);
 
@@ -277,7 +280,8 @@ void FAVPlayerMovieStreamer::Cleanup()
 
 	if (MetalTextureCache != nullptr)
 	{
-		CFRelease(MetalTextureCache);
+		// Textures created from this cache are released on the Metal deferred-delete queue.
+		SafeReleaseMetalObject((__bridge NS::Object*)MetalTextureCache);
 		MetalTextureCache = nullptr;
 	}
 }

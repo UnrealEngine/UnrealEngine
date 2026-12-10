@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -8,7 +9,7 @@
 
 #include "NiagaraStatelessModule_ShapeLocation.generated.h"
 
-UENUM()
+UENUM(meta = (PythonType))
 enum class ENSM_ShapePrimitive : uint8
 {
 	Box,
@@ -19,7 +20,7 @@ enum class ENSM_ShapePrimitive : uint8
 	Max UMETA(Hidden)
 };
 
-UENUM()
+UENUM(meta = (PythonType))
 enum class ENSM_SurfaceExpansionMode : uint8
 {
 	Inner,

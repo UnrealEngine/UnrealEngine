@@ -1,11 +1,15 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
 #include "Containers/UnrealString.h"
 #include "Dom/JsonObject.h"
+#include "Misc/NotNull.h"
 #include "Serialization/JsonTypes.h"
 #include "Templates/SharedPointer.h"
+
+class UClass;
 
 namespace UE::ToolsetRegistry::Internal
 {
@@ -29,4 +33,13 @@ namespace UE::ToolsetRegistry::Internal
 	TSharedRef<FJsonObject> CreateJsonSchema(
 		const FString& Description, EJson Type,
 		const TSharedPtr<FJsonObject> Properties = TSharedPtr<FJsonObject>());
+
+	// Create the schema of a reference (FToolsetReference) to an object of ClassType, or to a
+	// class deriving from ClassType when bIsClass is set. Its title names the type.
+	//
+	// @param bRefPathRequired Whether the reference must give a refPath.
+	//
+	// @returns JSON schema object.
+	TSharedRef<FJsonObject> CreateReferenceJsonSchema(
+		TNotNull<const UClass*> ClassType, bool bIsClass, bool bRefPathRequired);
 }  // namespace UE::ToolsetRegistry::Internal

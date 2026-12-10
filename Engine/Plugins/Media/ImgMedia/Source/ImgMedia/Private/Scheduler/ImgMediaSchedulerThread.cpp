@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "ImgMediaSchedulerThread.h"
 
@@ -56,6 +57,19 @@ void FImgMediaSchedulerThread::QueueWork(IQueuedWork* Work)
 	FPlatformMisc::MemoryBarrier();
 
 	WorkEvent->Trigger();
+}
+
+
+void FImgMediaSchedulerThread::RequestStop()
+{
+	Stopping = true;
+	WorkEvent->Trigger();
+}
+
+
+bool FImgMediaSchedulerThread::IsStopping() const
+{
+	return Stopping;
 }
 
 

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "GameFramework/GameUserSettings.h"
 #include "GenericPlatform/GenericPlatformFramePacer.h"
@@ -426,6 +427,12 @@ void UGameUserSettings::SetSyncTypeCVar(int32 InType)
 
 float UGameUserSettings::GetEffectiveFrameRateLimit()
 {
+	// No limit set: the platform's default limit, if it has one (FGenericPlatformMisc::GetDefaultFrameRateLimit, 0 by default).
+	// It is never stored in FrameRateLimit, so SaveSettings keeps the player's 0
+	if (FrameRateLimit <= 0.0f)
+	{
+		return FMath::Max(FPlatformMisc::GetDefaultFrameRateLimit(), 0.0f);
+	}
 	return FrameRateLimit;
 }
 

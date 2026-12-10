@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "MeshPartitionChannelCollection.h"
 
@@ -453,6 +454,122 @@ namespace MegaMeshChannelCollectionLocals
 		for (int32 TriangleId : InOutSectionMesh.TriangleIndicesItr())
 		{
 			IslandTriangles[0].Add(TriangleId);
+		}
+
+		OutIslandTriangles = MoveTemp(IslandTriangles);
+	}
+
+	void CreateUVLayout_KeepSourceUVs(FSectionDomainMapping& InSectionDomainMapping, FMeshData& InOutSectionMesh, TArray<TArray<int32>>& OutIslandTriangles)
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(MeshPartition::FChannelTextureRenderer::CreateUVLayout_KeepSourceUVs);
+
+		// Copy first source UVs over to channel UVs
+		const bool bHasSourceUVs = InOutSectionMesh.GetNumSourceUVChannels() > 0;
+		if (bHasSourceUVs)
+		{
+			const int32 NumVertices = InOutSectionMesh.MaxVertexID();
+			ParallelFor(NumVertices, [&InOutSectionMesh](int32 VertexID)
+			{
+				if (InOutSectionMesh.IsVertex(VertexID))
+				{
+					InOutSectionMesh.SetChannelUV(VertexID, InOutSectionMesh.GetVertexUV(VertexID, 0));
+				}
+			});
+		}
+
+		// Collect any 'orphan' triangles w/ no valid base or no UVs, so we can box-project them
+		TArray<int32> ToUnwrapTIDs;
+		int32 MaxAssignedBaseID = INDEX_NONE;
+		for (int32 TriangleID : InOutSectionMesh.TriangleIndicesItr())
+		{
+			const int32 BaseID = InOutSectionMesh.GetBaseID(TriangleID);
+			if (BaseID == INDEX_NONE || !bHasSourceUVs)
+			{
+				ToUnwrapTIDs.Add(TriangleID);
+			}
+			else
+			{
+				MaxAssignedBaseID = FMath::Max(MaxAssignedBaseID, BaseID);
+			}
+		}
+
+		// Do the box projection if needed
+		const bool bHasOrphanIsland = !ToUnwrapTIDs.IsEmpty();
+		const int32 OrphanIslandBaseID = bHasOrphanIsland ? (MaxAssignedBaseID + 1) : INDEX_NONE;
+		if (bHasOrphanIsland)
+		{
+			CreateUVLayout_PerformThroughDynamicMesh(InOutSectionMesh, ToUnwrapTIDs,
+													 [&InSectionDomainMapping](Geometry::FDynamicMesh3& Mesh)
+				{
+					TArray<int32> AllMeshTIDs;
+					AllMeshTIDs.Reserve(Mesh.TriangleCount());
+					for (int32 MeshTID : Mesh.TriangleIndicesItr())
+					{
+						AllMeshTIDs.Add(MeshTID);
+					}
+
+					Geometry::FDynamicMeshUVEditor UVEditor(&Mesh, 0, true);
+					UVEditor.SetTriangleUVsFromBoxProjection(AllMeshTIDs, [](const FVector3d& V) { return V; }, Geometry::FFrame3d(), FVector3d(100, 100, 100));
+					PackUVOverlayPreservingScale(Mesh.Attributes()->GetUVLayer(0), InSectionDomainMapping);
+					UVEditor.ScaleUVAreaTo3DArea(AllMeshTIDs, true, .00001f);
+				},
+				OrphanIslandBaseID
+			);
+		}
+
+		// Bin all other triangles into islands, so we can set one BaseID per UV island as the downstream packer expects
+		TBitArray<> KeptSourceBaseIDUsed(false, MaxAssignedBaseID + 1);
+		for (int32 TriangleID : InOutSectionMesh.TriangleIndicesItr())
+		{
+			const int32 BaseID = InOutSectionMesh.GetBaseID(TriangleID);
+			if (BaseID != OrphanIslandBaseID)
+			{
+				KeptSourceBaseIDUsed[BaseID] = true;
+			}
+		}
+
+		FSizedDisjointSet UF;
+		UF.Init(MaxAssignedBaseID + 1, [&KeptSourceBaseIDUsed](int32 i) { return KeptSourceBaseIDUsed[i]; });
+
+		// Union non-orphan BaseIDs by tri connectivity
+		TArray<int32> VertexFirstBaseID; // track the first base ID we see associated to each vertex
+		VertexFirstBaseID.Init(INDEX_NONE, InOutSectionMesh.MaxVertexID());
+		for (int32 TriangleID : InOutSectionMesh.TriangleIndicesItr())
+		{
+			const int32 BaseID = InOutSectionMesh.GetBaseID(TriangleID);
+			if (BaseID == OrphanIslandBaseID)
+			{
+				continue;
+			}
+			const FIndex3i Tri = InOutSectionMesh.GetTriangle(TriangleID);
+			for (int32 j = 0; j < 3; ++j)
+			{
+				int32& First = VertexFirstBaseID[Tri[j]];
+				if (First == INDEX_NONE)
+				{
+					First = BaseID;
+				}
+				else
+				{
+					UF.Union(First, BaseID);
+				}
+			}
+		}
+
+		// Compact the unioned base IDs into islands
+		TArray<int32> BaseIDToIslandID;
+		const int32 NumKeptSourceIslands = UF.CompactedGroupIndexToGroupID(nullptr, &BaseIDToIslandID, 1);
+		const int32 OrphanIslandID = NumKeptSourceIslands;
+		const int32 NumIslands = NumKeptSourceIslands + (bHasOrphanIsland ? 1 : 0);
+
+		TArray<TArray<int32>> IslandTriangles;
+		IslandTriangles.SetNum(NumIslands);
+		for (int32 TriangleID : InOutSectionMesh.TriangleIndicesItr())
+		{
+			const int32 BaseID = InOutSectionMesh.GetBaseID(TriangleID);
+			const int32 IslandID = (BaseID == OrphanIslandBaseID) ? OrphanIslandID : BaseIDToIslandID[UF.Find(BaseID)];
+			InOutSectionMesh.SetBaseID(TriangleID, IslandID);
+			IslandTriangles[IslandID].Add(TriangleID);
 		}
 
 		OutIslandTriangles = MoveTemp(IslandTriangles);
@@ -955,10 +1072,8 @@ namespace MegaMeshChannelCollectionLocals
 			(double)EffectiveMinImageResolution,
 			(double)InOutSectionDomainMapping.MaxImageResolution);
 
-		// Round up to a multiple of 4 to maximize compatibility with texture compression while honoring ChannelTexelSize as closely as possible.
-		int32 ImageResolution = FMath::DivideAndRoundUp(FMath::CeilToInt32(IdealImageResolution), 4) * 4;
-		ImageResolution = FMath::Min(InOutSectionDomainMapping.MaxImageResolution, ImageResolution);
-
+		// Note: Intentionally not rounded to a power of two here; rounding is done only for texture allocation
+		const int32 ImageResolution = FMath::Min(InOutSectionDomainMapping.MaxImageResolution, FMath::CeilToInt32(IdealImageResolution));
 
 		InOutSectionDomainMapping.Size3D = SectionSize;
 		InOutSectionDomainMapping.SizeUV = SectionSize;
@@ -1286,8 +1401,7 @@ PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 
 		if (bVEUVSucceeded)
 		{
-			// VEUV packed charts into the [0,1] atlas, so the UVs are normalized at this point.
-			MegaMeshChannelCollectionLocals::CreateUVLayout_EvaluateUVDomainDimensions(DomainMapping, InOutSectionMesh, /*bUVsAreNormalized*/ true);
+			// VEUV packed charts into the atlas for us, so the UVs are already set up and normalized at this point
 			break;
 		}
 		// On failure, deliberately fall through to ReferenceBoxProject.
@@ -1304,10 +1418,32 @@ PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 		MegaMeshChannelCollectionLocals::CreateUVLayout_PackIslandsNormalizeUVDomain(DomainMapping, InOutSectionMesh, IslandTriangles);
 		break;
 
+	case EChannelCollectionUVLayoutMethod::KeepSource:
+		MegaMeshChannelCollectionLocals::CreateUVLayout_KeepSourceUVs(DomainMapping, InOutSectionMesh, IslandTriangles);
+		MegaMeshChannelCollectionLocals::CreateUVLayout_PackIslandsNormalizeUVDomain(DomainMapping, InOutSectionMesh, IslandTriangles);
+		break;
+
 	default:
 		checkNoEntry();
 		break;
 	}
+
+	// Texture streaming requires pow2 extents, but for consistent texel sizing we only want to use the resolution we requested.
+	// Allocate the larger texture, and rescale UVs to just fill the desired sub-region
+	MegaMeshChannelCollectionLocals::CreateUVLayout_EvaluateUVDomainDimensions(DomainMapping, InOutSectionMesh, /*bUVsAreNormalized*/ true);
+	const int32 IdealRes = FMath::Max(1, DomainMapping.ImageResolution);
+	const int32 AllocRes = FMath::Min(DomainMapping.MaxImageResolution, (int32)FMath::RoundUpToPowerOfTwo((uint32)IdealRes));
+	if (AllocRes > IdealRes)
+	{
+		const float ROI = (float)IdealRes / (float)AllocRes;
+		for (int32 VertexID : InOutSectionMesh.VertexIndicesItr())
+		{
+			InOutSectionMesh.SetChannelUV(VertexID, InOutSectionMesh.GetChannelUV(VertexID) * ROI);
+		}
+	}
+
+	// Refresh UVRegion so consumers (e.g. GenerateSectionMeshUVs) see the final layout.
+	InOutSectionMesh.SummarizeUVRegion();
 }
 
 void FChannelTextureRenderer::GenerateSectionMeshUVs(const FMeshData& InSectionMesh, FChannelTextureRenderer::FSection& InSection, float InTexelSize)
@@ -1443,8 +1579,13 @@ void FChannelTextureRenderer::GenerateSectionMeshUVs(const FMeshData& InSectionM
 	InSection.UVmesh.UVElementToVertexID = MoveTemp(UVElementToVertexID);
 	InSection.UVmesh.VertexCount = NumVertices;
 
-	InSection.RasterResolution = FUint32Vector2((uint32)InOutDomainMapping.ImageResolution);
+	// Round to a power of two for raster resolution
+	const int32 AllocRes = FMath::Min(InOutDomainMapping.MaxImageResolution, (int32)FMath::RoundUpToPowerOfTwo((uint32)InOutDomainMapping.ImageResolution));
+	InOutDomainMapping.ImageResolution = AllocRes;
+
+	InSection.RasterResolution = FUint32Vector2((uint32)AllocRes);
 	InSection.TexcoordMetrics = FVector2f(InOutDomainMapping.Size3D);
+	InSection.TexcoordROIMax = InSectionMesh.GetUVRegion().Max;
 	InSection.DomainMapping = InOutDomainMapping;
 }
 
@@ -1615,8 +1756,8 @@ MeshPartition::FChannelTextureRenderer::FChannelRenderUVMeshTopology FChannelTex
 		(double)EffectiveMinImageResolution,
 		(double)DomainMapping.MaxImageResolution);
 
-	// Round up to a multiple of 4 to maximize compatibility with texture compression while honoring ChannelTexelSize as closely as possible.
-	int32 ImageResolution = FMath::DivideAndRoundUp(FMath::CeilToInt32(IdealImageResolution), 4) * 4;
+	// Round up to a power of two. Texture streaming requires power of two sized textures.
+	int32 ImageResolution = FMath::RoundUpToPowerOfTwo(FMath::CeilToInt32(IdealImageResolution));
 	ImageResolution = FMath::Min(DomainMapping.MaxImageResolution, ImageResolution);
 
 	DomainMapping.Size3D = SectionSize;

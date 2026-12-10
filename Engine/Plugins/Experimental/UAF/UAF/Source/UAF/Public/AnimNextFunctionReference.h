@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -7,13 +8,23 @@
 #include "AnimNextFunctionReference.generated.h"
 
 /**
- * A reference to a specific parameterless RigVM function on a UUAFRigVMAsset.
+ * A reference to a specific RigVM function on a UUAFRigVMAsset.
  *
  * Analogous to FAnimNextVariableReference but for functions instead of variables.
  * Stores the mangled event name used for VM execution and the owning asset for
  * editor validation.
  */
 struct FRigVMGraphFunctionHeader;
+
+namespace UE::UAF
+{
+inline const FString InternalFunctionPrefix(TEXT("__InternalCall_"));
+
+inline FString MakeInternalCallEventName(const FString& InFunctionName)
+{
+	return InternalFunctionPrefix + InFunctionName;
+}
+}
 
 USTRUCT(BlueprintType)
 struct FAnimNextFunctionReference
@@ -36,7 +47,27 @@ struct FAnimNextFunctionReference
 #if WITH_EDITORONLY_DATA
 	/** Get the mangled event name (editor only, used for display fallback). */
 	FName GetEventName() const { return EventName; }
+
+	/** Get the unmangled display name (editor only). */
+	FString GetDisplayName() const
+	{
+		FString DisplayValue = EventName.ToString();
+		DisplayValue.RemoveFromStart(UE::UAF::InternalFunctionPrefix);
+		return DisplayValue;
+	}
 #endif
+
+	/** Get a name suitable for log/debug output. Returns the unmangled name in editor when available; otherwise the GUID string. */
+	FString GetDebugName() const
+	{
+#if WITH_EDITORONLY_DATA
+		if (!EventName.IsNone())
+		{
+			return GetDisplayName();
+		}
+#endif
+		return FunctionGuid.ToString(EGuidFormats::DigitsWithHyphens);
+	}
 
 	/** Get the asset that owns the function. */
 	TObjectPtr<const UObject> GetObject() const { return Object; }

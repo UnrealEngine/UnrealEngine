@@ -1,6 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 #include "MaterialExpressionRampLeftRight.h"
 #include "MaterialCompiler.h"
+#include "Materials/MIR/MIREmitter.h"
+#include "Materials/MaterialExpressionsToMIRCommon.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MaterialExpressionRampLeftRight)
 
@@ -40,6 +43,19 @@ int32 UMaterialExpressionMaterialXRampLeftRight::Compile(FMaterialCompiler* Comp
 	int32 CoordinateIndex = Coordinates.GetTracedInput().Expression ? Coordinates.Compile(Compiler) : Compiler->TextureCoordinate(ConstCoordinate, false, false);
 
 	return Compiler->Lerp(A.Compile(Compiler), B.Compile(Compiler), Compiler->Saturate(Compiler->ComponentMask(CoordinateIndex, true, false, false, false)));
+}
+
+void UMaterialExpressionMaterialXRampLeftRight::Build(MIR::FEmitter& Em)
+{
+	MIR::FValueRef AValue = Em.Input(&A);
+	MIR::FValueRef BValue = Em.Input(&B);
+
+	MIR::FValueRef CoordsValue = Coordinates.GetTracedInput().Expression
+		? Em.Input(&Coordinates)
+		: MaterialToMIR::EmitTexCoord(Em, ConstCoordinate);
+
+	MIR::FValueRef U = Em.Swizzle(CoordsValue, MIR::FSwizzleMask(true, false, false, false));
+	Em.Output(0, Em.Lerp(AValue, BValue, Em.Saturate(U)));
 }
 
 void UMaterialExpressionMaterialXRampLeftRight::GetCaption(TArray<FString>& OutCaptions) const

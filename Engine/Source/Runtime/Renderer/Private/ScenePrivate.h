@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 	ScenePrivate.h: Private scene manager definitions.
@@ -232,6 +233,7 @@ class FSceneExtensionsUpdaters;
 class FScenePreUpdateChangeSet;
 class FScenePostUpdateChangeSet;
 struct FUpdateInstanceCommand;
+class FScenePrimitiveDataRenderer;
 
 /** Extern GPU stats (used in multiple modules) **/
 DECLARE_GPU_STAT_NAMED_EXTERN(ShadowProjection, TEXT("Shadow Projection"));
@@ -692,13 +694,11 @@ class FPrimitiveRemoveInfo
 {
 public:
 	FPrimitiveRemoveInfo(const FPrimitiveSceneInfo* InPrimitive)
-	: Primitive(InPrimitive)
-	, bOftenMoving(InPrimitive->Proxy->IsOftenMoving())
-	, DistanceFieldInstanceIndices(Primitive->DistanceFieldInstanceIndices)
-	{
-		float SelfShadowBias;
-		InPrimitive->Proxy->GetDistanceFieldAtlasData(DistanceFieldData, SelfShadowBias);
-	}
+		: Primitive(InPrimitive)
+		, bOftenMoving(InPrimitive->Proxy->IsOftenMoving())
+		, DistanceFieldInstanceIndices(Primitive->DistanceFieldInstanceIndices)
+		, DistanceFieldDataId(Primitive->DistanceFieldDataId)
+	{}
 
 	/** 
 	 * Must not be dereferenced after creation, the primitive was removed from the scene and deleted
@@ -710,7 +710,7 @@ public:
 
 	TArray<int32, TInlineAllocator<1>> DistanceFieldInstanceIndices;
 
-	const FDistanceFieldVolumeData* DistanceFieldData;
+	uint64 DistanceFieldDataId = 0;
 };
 
 class FHeightFieldPrimitiveRemoveInfo : public FPrimitiveRemoveInfo
@@ -779,21 +779,23 @@ public:
 
 	FDistanceFieldAssetState() :
 		BuiltData(nullptr),
+		BuiltDataId(0),
 		RefCount(0),
 		WantedNumMips(0)
 	{}
 
 	const FDistanceFieldVolumeData* BuiltData;
+	uint64 BuiltDataId;
 	int32 RefCount;
 	int32 WantedNumMips;
 	TArray<FDistanceFieldAssetMipState, TInlineAllocator<3>> ReversedMips;
 };
 
-struct TFDistanceFieldAssetStateFuncs : BaseKeyFuncs<FDistanceFieldAssetState, const FDistanceFieldVolumeData*, /* bInAllowDuplicateKeys = */ false>
+struct TFDistanceFieldAssetStateFuncs : BaseKeyFuncs<FDistanceFieldAssetState, uint64, /* bInAllowDuplicateKeys = */ false>
 {
 	static FORCEINLINE KeyInitType GetSetKey(ElementInitType Element)
 	{
-		return Element.BuiltData;
+		return Element.BuiltDataId;
 	}
 	static bool Matches(KeyInitType A,KeyInitType B)
 	{
@@ -801,7 +803,7 @@ struct TFDistanceFieldAssetStateFuncs : BaseKeyFuncs<FDistanceFieldAssetState, c
 	}
 	static FORCEINLINE uint32 GetKeyHash(KeyInitType Key)
 	{
-		return PointerHash(Key);
+		return GetTypeHash(Key);
 	}
 };
 
@@ -1276,12 +1278,26 @@ class FComponentVelocityData
 {
 public:
 
-	FPrimitiveSceneInfo* PrimitiveSceneInfo;
-	FMatrix LocalToWorld;
-	FMatrix PreviousLocalToWorld;
-	mutable uint64 LastFrameUsed;
-	uint64 LastFrameUpdated;
+	FPrimitiveSceneInfo* PrimitiveSceneInfo = nullptr;
+	FMatrix LocalToWorld = FMatrix::Identity;
+	FMatrix PreviousLocalToWorld = FMatrix::Identity;
+	mutable uint64 LastFrameUsed = 0;
+	uint64 LastFrameUpdated = 0;
 	bool bPreviousLocalToWorldValid = false;
+	bool bRenderTransformTeleported = false;
+
+	bool ResetPreviousTransformIfTeleported()
+	{
+		if (!bRenderTransformTeleported || !PrimitiveSceneInfo || !PrimitiveSceneInfo->IsIndexValid())
+		{
+			return false;
+		}
+
+		PreviousLocalToWorld = LocalToWorld;
+		bPreviousLocalToWorldValid = true;
+		bRenderTransformTeleported = false;
+		return true;
+	}
 };
 
 /**
@@ -1295,6 +1311,23 @@ public:
 	 * Must be called once per frame, even when there are multiple EndDrawingViewports.
 	 */
 	void StartFrame(FScene* Scene);
+	void ResolvePendingTeleports(FScene* Scene);
+
+	/** Permanently releases velocity state and pending teleport intent for a component. Render thread only. */
+	void ReleaseComponent(FPrimitiveComponentId PrimitiveComponentId)
+	{
+		ComponentData.Remove(PrimitiveComponentId);
+		PendingTeleportIds.Remove(PrimitiveComponentId);
+	}
+
+	/** Records a teleport by component identity so proxy replacement cannot discard it. Render thread only. */
+	void RecordPrimitiveTeleport(FPrimitiveComponentId PrimitiveComponentId)
+	{
+		FComponentVelocityData& VelocityData = ComponentData.FindOrAdd(PrimitiveComponentId);
+		VelocityData.bRenderTransformTeleported = true;
+		VelocityData.LastFrameUsed = InternalFrameIndex;
+		PendingTeleportIds.Add(PrimitiveComponentId);
+	}
 
 	/** 
 	 * Looks up the PreviousLocalToWorld state for the given component.  Returns false if none is found (the primitive has never been moved). 
@@ -1355,17 +1388,24 @@ public:
 
 	void RemoveFromScene(FPrimitiveComponentId PrimitiveComponentId, bool bImmediate)
 	{
-		if (bImmediate)
+		FComponentVelocityData* VelocityData = ComponentData.Find(PrimitiveComponentId);
+		if (!VelocityData)
+		{
+			return;
+		}
+
+		if (bImmediate && !VelocityData->bRenderTransformTeleported)
 		{
 			ComponentData.Remove(PrimitiveComponentId);
 		}
 		else
 		{
-			FComponentVelocityData* VelocityData = ComponentData.Find(PrimitiveComponentId);
-
-			if (VelocityData)
+			VelocityData->PrimitiveSceneInfo = nullptr;
+			if (VelocityData->bRenderTransformTeleported)
 			{
-				VelocityData->PrimitiveSceneInfo = nullptr;
+				// Move-end may arrive after the teleport command but before its transform is applied.
+				// Drop the old history without discarding the pending teleport.
+				VelocityData->bPreviousLocalToWorldValid = false;
 			}
 		}
 	}
@@ -1397,6 +1437,7 @@ private:
 
 	uint64 InternalFrameIndex = 0;
 	TMap<FPrimitiveComponentId, FComponentVelocityData> ComponentData;
+	TSet<FPrimitiveComponentId> PendingTeleportIds;
 };
 
 class FLODSceneTree
@@ -1649,8 +1690,7 @@ public:
 
 	/** Instancing state buckets.  These are stored on the scene as they are precomputed at FPrimitiveSceneInfo::AddToScene time. */
 	FStateBucketMap CachedMeshDrawCommandStateBuckets[EMeshPass::Num];
-	FCachedPassMeshDrawList CachedDrawLists[EMeshPass::Num];
-
+	
 #if RHI_RAYTRACING
 	/** Force a refresh of all cached ray tracing data in the scene (when path tracing mode changes or coarse mesh streaming for example). */
 	void RefreshCachedRayTracingData();
@@ -1678,6 +1718,7 @@ public:
 		FMatrix LocalToWorld;
 		TOptional<FTransform> PreviousTransform;
 		FVector AttachmentRootPosition;
+		bool bRenderTransformTeleported = false;
 	};
 
 	struct FPrimitiveTransformUpdater : public IPrimitiveTransformUpdater
@@ -1694,6 +1735,11 @@ public:
 
 	/** Index into primitive arrays where the always visible partition starts. */
 	uint32 PrimitivesAlwaysVisibleOffset = ~0u;
+
+	// Actual implementation - in order to keep inlcudes out of the header.
+	TPimplPtr<FScenePrimitiveDataRenderer> PrimitiveDataImpl;
+	/** Read/write accessible data interface (Note: this reference is just an alias for PrimitiveDataImpl to make easier to use, and PrimitiveDataImpl might be removed in future cleanup. */
+	FScenePrimitiveDataRenderer& PrimitiveData;
 
 	/** Packed array of primitives in the scene. */
 	TArray<FPrimitiveSceneInfo*> Primitives;
@@ -1718,25 +1764,6 @@ public:
 	/** Map from FPrimitiveComponentId to FPrimitiveSceneInfo*. */
 	TMap<FPrimitiveComponentId, FPrimitiveSceneInfo*> PrimitiveComponentIdToInfoMap;
 #if RHI_RAYTRACING
-	/** Packed array of ray tracing primitive caching flags*/
-	TArray<ERayTracingPrimitiveFlags> PrimitiveRayTracingFlags;
-	/** Packed array of primitive ray tracing data - fits in 8 bytes */
-	struct FPrimitiveRayTracingData
-	{
-		bool bDrawInGame : 1;
-		bool bRayTracingFarField : 1;
-		bool bRetainWhileHidden : 1;
-		bool bIsVisibleInSceneCaptures : 1;
-		bool bIsVisibleInSceneCapturesOnly : 1;
-		uint8 LightingChannelMask : 3;
-		bool bCachedRaytracingDataDirty : 1 = true;
-		ERayTracingProxyType ProxyGeometryType : 7;
-		RayTracing::FGeometryGroupHandle RayTracingGeometryGroupHandle;
-	};
-	static_assert(sizeof(FPrimitiveRayTracingData) == 8, "Increasing the size of FPrimitiveRayTracingData will negatively affect performance of ray tracing instance gathering.");
-	TArray<FPrimitiveRayTracingData> PrimitiveRayTracingDatas;
-	/** Packed array of ray tracing primitive group id hash indices. */
-	TArray<Experimental::FHashElementId> PrimitiveRayTracingGroupIds;
 	/** Aggregate bounds for all primitives which share a ray tracing group id. */
 	struct FRayTracingCullingGroup
 	{
@@ -1758,6 +1785,7 @@ public:
 	TBitArray<> PrimitivesNeedingUniformBufferUpdate;
 
 	TArray<int32> PersistentPrimitiveIdToIndexMap;
+	TArray<FPersistentPrimitiveIndex> PackedToPersistentIndexMap;
 
 	/**
 	 * Defines a bucket "type" in the sorted order of the primitive arrays, as defined by the type-offset table.
@@ -1861,6 +1889,9 @@ public:
 		/** The current progress of each sub step of a state capture of the real time reflection capture when time sliced. */
 		int32 StateSubStep = 0;
 
+		/** Time-sliced cycles completed since the last full capture (r.SkyLight.RealTimeReflectionCapture.FreezeAfterCycles) */
+		int32 CompletedCycles = 0;
+
 		/** Keeps track of which GPUs have been initialized with a full cube map */
 		uint32 GpusWithFullCube = 0;
 
@@ -1935,7 +1966,6 @@ public:
 #if RHI_RAYTRACING
 	/** Persistently-allocated ray tracing scene data. */
 	FRayTracingScene RayTracingScene;
-	FRayTracingScene HeterogeneousVolumesRayTracingScene;
 
 	FRayTracingMeshCommandStorage CachedRayTracingMeshCommands;
 	
@@ -1968,7 +1998,6 @@ public:
 
 		FTrackedSBT MaterialSBT;
 		FTrackedSBT PathTracingSBT;
-		FTrackedSBT LumenSBT;
 		FTrackedSBT InlineSBT;
 	};
 
@@ -2018,6 +2047,8 @@ public:
 	TArray<FVolumetricCloudSceneProxy*> VolumetricCloudStack;
 
 	TArray<FLocalFogVolumeSceneProxy*> LocalFogVolumes;
+
+	TArray<class FAmbientLightingVolumeSceneProxy*> AmbientLightingVolumes;
 
 	TArray<FSparseVolumeTextureViewerSceneProxy*> SparseVolumeTextureViewers;
 
@@ -2076,8 +2107,8 @@ public:
 	/* Array of registered compute work schedulers*/
 	TArray<class IComputeTaskWorker*> ComputeTaskWorkers;
 
-	/** Uniform buffers for parameter collections with the corresponding Ids. */
-	TMap<FGuid, FUniformBufferRHIRef> ParameterCollections;
+	/** Store of shared uniform buffers for material parameter collections instanced in this scene. */
+	class FMaterialParameterCollectionBufferStore* ParameterCollections;
 
 	/** LOD Tree Holder for massive LOD system */
 	FLODSceneTree SceneLODHierarchy;
@@ -2099,10 +2130,6 @@ public:
 	/** Editor Pixel inspector */
 	FPixelInspectorData PixelInspectorData;
 #endif //WITH_EDITOR
-
-#if RHI_RAYTRACING
-	class FRayTracingDynamicGeometryUpdateManager* RayTracingDynamicGeometryUpdateManager;
-#endif
 
 	/** Collection of scene render extensions. */
 	FSceneExtensions SceneExtensions;
@@ -2128,6 +2155,13 @@ public:
 
 		struct
 		{
+			/**
+			 * Called at the end of the light update, once all the light add/remove/update parallel commands have been processed but before any async task reading light scene proxy data has been launched (GPU-Scene's light data setup task in particular).
+			 * This is the last point at which the render thread can safely mutate scene light for this frame, e.g. this is used to update some lights according to the current SkyAtmosphere.
+			 * We need to use a lambda to capture the local ViewShowFlags on creation.
+			 */
+			TFunction<void()> SkyAtmosphereOnRenderBegin;
+
 			TFunction<void(const UE::Tasks::FTask&)> PostStaticMeshUpdate;
 
 		} Callbacks;
@@ -2158,9 +2192,9 @@ public:
 	virtual void UpdatePrimitiveAttachment(UPrimitiveComponent* Primitive) override;
 	virtual void UpdateCustomPrimitiveData(UPrimitiveComponent* Primitive) override;
 	virtual void UpdatePrimitiveDistanceFieldSceneData_GameThread(UPrimitiveComponent* Primitive) override;
-	virtual FPrimitiveSceneInfo* GetPrimitiveSceneInfo(int32 PrimitiveIndex) const final;
-	virtual FPrimitiveSceneInfo* GetPrimitiveSceneInfo(FPrimitiveComponentId PrimitiveId) const final;
-	virtual FPrimitiveSceneInfo* GetPrimitiveSceneInfo(const FPersistentPrimitiveIndex& PersistentPrimitiveIndex) const final;
+	virtual RENDERER_API FPrimitiveSceneInfo* GetPrimitiveSceneInfo(int32 PrimitiveIndex) const final;
+	virtual RENDERER_API FPrimitiveSceneInfo* GetPrimitiveSceneInfo(FPrimitiveComponentId PrimitiveId) const final;
+	virtual RENDERER_API FPrimitiveSceneInfo* GetPrimitiveSceneInfo(const FPersistentPrimitiveIndex& PersistentPrimitiveIndex) const final;
 	virtual bool GetPreviousLocalToWorld(const FPrimitiveSceneInfo* PrimitiveSceneInfo, FMatrix& OutPreviousLocalToWorld) const override;
 	virtual void AddLight(ULightComponent* Light) override;
 	virtual void RemoveLight(ULightComponent* Light) override;
@@ -2215,6 +2249,8 @@ public:
 	virtual void UpdateLightTransform(ULightComponent* Light) override;
 	virtual void UpdateLightColorAndBrightness(ULightComponent* Light) override;
 	virtual void UpdateLightProxy(ULightComponent* Light, TFunction<void(FLightSceneProxy*)>&& Func) override;
+	virtual void SetShadowDepthCaptureView(ULightComponent* Light, const FShadowDepthCaptureView& View) override;
+	virtual void ClearShadowDepthCaptureView(ULightComponent* Light) override;
 	virtual void AddExponentialHeightFog(uint64 Id, const FExponentialHeightFogDynamicState& State) override;
 	virtual void RemoveExponentialHeightFog(uint64 Id) override;
 	virtual bool HasAnyExponentialHeightFog() const override;
@@ -2228,6 +2264,10 @@ public:
 	virtual void AddLocalFogVolume(class FLocalFogVolumeSceneProxy* FogProxy) override;
 	virtual void RemoveLocalFogVolume(class FLocalFogVolumeSceneProxy* FogProxy) override;
 	virtual bool HasAnyLocalFogVolume() const override;
+
+	virtual void AddAmbientLightingVolume(class FAmbientLightingVolumeSceneProxy* VolumeProxy) override;
+	virtual void RemoveAmbientLightingVolume(class FAmbientLightingVolumeSceneProxy* VolumeProxy) override;
+	virtual bool HasAnyAmbientLightingVolume() const override;
 
 	virtual void AddSkyAtmosphere(FSkyAtmosphereSceneProxy* SkyAtmosphereSceneProxy, bool bStaticLightingBuilt) override;
 	virtual void RemoveSkyAtmosphere(FSkyAtmosphereSceneProxy* SkyAtmosphereSceneProxy) override;
@@ -2249,6 +2289,7 @@ public:
 	virtual IAnimBankTransformProvider* GetAnimBankTransformProvider() override;
 	virtual IAnimRuntimeTransformProvider* GetAnimRuntimeTransformProvider() override;
 	virtual IAnimSequenceTransformProvider* GetAnimSequenceTransformProvider() override;
+	virtual ISkinningSceneExtension* GetSkinningSceneExtension() override;
 
 	virtual void SetPhysicsField(class FPhysicsFieldSceneProxy* PhysicsFieldSceneProxy) override;
 	virtual void ResetPhysicsField() override;
@@ -2442,10 +2483,7 @@ public:
 	virtual void UpdateCachedRayTracingState(class FPrimitiveSceneProxy* SceneProxy, EPrimitiveDirtyRayTracingState PrimitiveDirtyState) override;
 	using FSceneInterface::UpdateCachedRayTracingState;
 
-	FRayTracingDynamicGeometryUpdateManager* GetRayTracingDynamicGeometryUpdateManager()
-	{
-		return RayTracingDynamicGeometryUpdateManager;
-	}
+	FRayTracingDynamicGeometryUpdateManager* GetRayTracingDynamicGeometryUpdateManager();
 #endif
 
 	/**
@@ -2465,16 +2503,9 @@ public:
 	 **/
 	virtual void Export( FArchive& Ar ) const override;
 
-	FRHIUniformBuffer* GetParameterCollectionBuffer(const FGuid& InId) const
+	virtual FMaterialParameterCollectionBufferStore* GetParameterCollectionBufferStore() const override
 	{
-		const FUniformBufferRHIRef* ExistingUniformBuffer = ParameterCollections.Find(InId);
-
-		if (ExistingUniformBuffer)
-		{
-			return *ExistingUniformBuffer;
-		}
-
-		return nullptr;
+		return ParameterCollections;
 	}
 
 	virtual void ApplyWorldOffset(const FVector& InOffset) override;
@@ -2542,6 +2573,15 @@ public:
 			return PersistentPrimitiveIdToIndexMap[PersistentPrimitiveIndex.Index];
 		}
 		return INDEX_NONE;
+	}
+
+	FORCEINLINE FPersistentPrimitiveIndex GetPersistentPrimitiveIndex(int32 PackedIndex) const
+	{
+		if (PackedToPersistentIndexMap.IsValidIndex(PackedIndex))
+		{
+			return PackedToPersistentIndexMap[PackedIndex];
+		}
+		return FPersistentPrimitiveIndex{};
 	}
 
 	bool GetForceNoPrecomputedLighting() const
@@ -2664,7 +2704,7 @@ public:
 	void GetRelevantLights_RenderThread( const FPrimitiveSceneProxy* PrimitiveSceneProxy, TArray<const FLightSceneProxy*> &OutRelevantLights ) const;
 
 	/** Updates a primitive's transform, called on the rendering thread. */
-	void UpdatePrimitiveTransform_RenderThread(FPrimitiveSceneProxy* PrimitiveSceneProxy, const FBoxSphereBounds& WorldBounds, const FBoxSphereBounds& LocalBounds, const FMatrix& LocalToWorld, const FVector& OwnerPosition, const TOptional<FTransform>& PreviousTransform);
+	void UpdatePrimitiveTransform_RenderThread(FPrimitiveSceneProxy* PrimitiveSceneProxy, const FBoxSphereBounds& WorldBounds, const FBoxSphereBounds& LocalBounds, const FMatrix& LocalToWorld, const FVector& OwnerPosition, const TOptional<FTransform>& PreviousTransform, bool bRenderTransformTeleported = false);
 
 	/** Returns true if the scene requires the use of debug material permutations. */
 	bool RequiresDebugMaterials() const { return PersistentViewStateDebugFlags != 0; }
@@ -2705,7 +2745,7 @@ private:
 	 * Adds a primitive to the scene.  Called in the rendering thread by AddPrimitive.
 	 * @param PrimitiveSceneInfo - The primitive being added.
 	 */
-	void AddPrimitiveSceneInfo_RenderThread(FPrimitiveSceneInfo* PrimitiveSceneInfo, const TOptional<FTransform>& PreviousTransform);
+	void AddPrimitiveSceneInfo_RenderThread(FPrimitiveSceneInfo* PrimitiveSceneInfo, const TOptional<FTransform>& PreviousTransform, bool bRenderTransformTeleported = false);
 
 	/**
 	 * Removes a primitive from the scene.  Called in the rendering thread by RemovePrimitive.
@@ -2767,7 +2807,7 @@ private:
 	/**
 	 * Process all scene updates for lights.
 	 */
-	void UpdateLights(FRDGBuilder& GraphBuilder, FSceneExtensionsUpdaters& SceneExtensionsUpdaters);
+	void UpdateLights(FRDGBuilder& GraphBuilder, FSceneExtensionsUpdaters& SceneExtensionsUpdaters, const FUpdateParameters& Parameters);
 
 private:
 	template <typename UpdatePayloadType>

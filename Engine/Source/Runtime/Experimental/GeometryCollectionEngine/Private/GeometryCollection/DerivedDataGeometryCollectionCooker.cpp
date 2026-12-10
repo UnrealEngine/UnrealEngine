@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "GeometryCollection/DerivedDataGeometryCollectionCooker.h"
 #include "Chaos/Core.h"
@@ -65,7 +66,7 @@ bool FDerivedDataGeometryCollectionCooker::Build(TArray<uint8>& OutData)
 
 const TCHAR* FDerivedDataGeometryCollectionCooker::GetVersionString() const
 {
-	const TCHAR* VersionString = TEXT("315169AFDF0046FBB2A69B70E42378E9");
+	const TCHAR* VersionString = TEXT("81AAC115C0124BD78B5A887B8D4071F0");
 	return VersionString;
 }
 

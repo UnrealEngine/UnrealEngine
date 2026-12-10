@@ -1,9 +1,11 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "CEF/CEFWebBrowserWindow.h"
 #include "IWebBrowserDialog.h"
 #include "UObject/Stack.h"
 #include "Framework/Application/SlateApplication.h"
+#include "HAL/IConsoleManager.h"
 #include "Textures/SlateUpdatableTexture.h"
 #include "HAL/PlatformApplicationMisc.h"
 #include "Misc/CommandLine.h"
@@ -251,6 +253,13 @@ enum KeyboardCode {
 // (which invalidates a bunch of things on the CEF side)
 #define MIN_FRAMES_FOR_CEF_RESIZE 3
 
+static bool bIgnoreOtherPointerMovesDuringTouch = true;
+static FAutoConsoleVariableRef CVarIgnoreOtherPointerMovesDuringTouch(
+	TEXT("WebBrowser.IgnoreOtherPointerMovesDuringTouch"),
+	bIgnoreOtherPointerMovesDuringTouch,
+	TEXT("While a touch or pen press is down in a web browser, drop mouse moves from other pointers, such as Slate's synthetic moves at the parked OS cursor.\n"),
+	ECVF_Default);
+
 namespace {
 	// Private helper class to post a callback to GetSource.
 	class FWebBrowserClosureVisitor
@@ -270,6 +279,26 @@ namespace {
 		TFunction<void (const FString&)> Closure;
 		IMPLEMENT_REFCOUNTING(FWebBrowserClosureVisitor);
 	};
+
+#if PLATFORM_LINUX
+FString EscapeForSingleQuotedJSString(const FString& In)
+{
+	FString Out;
+	Out.Reserve(In.Len() + 8);
+	for (const TCHAR Ch : In)
+	{
+		if (Ch == TEXT('\\'))      { Out += TEXT("\\\\"); }
+		else if (Ch == TEXT('\'')) { Out += TEXT("\\'"); }
+		else if (Ch == TEXT('\n')) { Out += TEXT("\\n"); }
+		else if (Ch == TEXT('\t')) { Out += TEXT("\\t"); }
+		else if (Ch == TEXT('\r')) { /* drop carriage returns */ }
+		else if (Ch == (TCHAR)0x2028) { Out += TEXT("\\u2028"); } // JS line separators terminate a string literal
+		else if (Ch == (TCHAR)0x2029) { Out += TEXT("\\u2029"); }
+		else { Out += Ch; }
+	}
+	return Out;
+}
+#endif
 }
 
 
@@ -386,7 +415,7 @@ private:
 
 
 
-FCEFWebBrowserWindow::FCEFWebBrowserWindow(CefRefPtr<CefBrowser> InBrowser, CefRefPtr<FCEFBrowserHandler> InHandler, FString InUrl, TOptional<FString> InContentsToLoad, FString InUserAgentProduct, bool bInShowErrorMessage, bool bInThumbMouseButtonNavigation, bool bInUseTransparency, bool bInJSBindingToLoweringEnabled, bool bInUsingAcceleratedPaint)
+FCEFWebBrowserWindow::FCEFWebBrowserWindow(CefRefPtr<CefBrowser> InBrowser, CefRefPtr<FCEFBrowserHandler> InHandler, FString InUrl, TOptional<FString> InContentsToLoad, FString InUserAgentProduct, bool bInShowErrorMessage, bool bInThumbMouseButtonNavigation, bool bInUseTransparency, bool bInJSBindingToLoweringEnabled, bool bInJSBindingsInMainFrameOnly, bool bInUsingAcceleratedPaint)
 	: DocumentState(EWebBrowserDocumentState::NoDocument)
 	, InternalCefBrowser(InBrowser)
 	, WebBrowserHandler(InHandler)
@@ -423,7 +452,7 @@ FCEFWebBrowserWindow::FCEFWebBrowserWindow(CefRefPtr<CefBrowser> InBrowser, CefR
 #if PLATFORM_MAC
 	, LastPaintedSharedHandle(nullptr)
 #endif
-	, Scripting(new FCEFJSScripting(InBrowser, bInJSBindingToLoweringEnabled))
+	, Scripting(new FCEFJSScripting(InBrowser, bInJSBindingToLoweringEnabled, bInJSBindingsInMainFrameOnly))
 #if !PLATFORM_LINUX
 	, Ime(new FCEFImeHandler(InBrowser))
 #endif
@@ -1219,6 +1248,45 @@ bool FCEFWebBrowserWindow::OnKeyDown(const FKeyEvent& InKeyEvent)
 			return false;
 		}
 #endif
+
+#if PLATFORM_LINUX
+		// Intercept Ctrl+C/X/V and route them through Slate's clipboard. We can't let them reach CEF
+		// because CEF's concurrent use of the X11 clipboard causes hangs when it runs in the game thread.
+		if (InKeyEvent.IsControlDown() && !InKeyEvent.IsAltDown() && !InKeyEvent.IsShiftDown() && !InKeyEvent.IsCommandDown())
+		{
+			const FKey Key = InKeyEvent.GetKey();
+			if (Key == EKeys::C || Key == EKeys::X)
+			{
+				if (!LastTextSelection.IsEmpty())
+				{
+					FPlatformApplicationMisc::ClipboardCopy(*LastTextSelection);
+					if (Key == EKeys::X)
+					{
+						if (CefRefPtr<CefFrame> Frame = InternalCefBrowser->GetFocusedFrame())
+						{
+							Frame->Delete();
+						}
+					}
+				}
+				return true;
+			}
+			else if (Key == EKeys::V)
+			{
+				FString PasteText;
+				FPlatformApplicationMisc::ClipboardPaste(PasteText);
+				if (!PasteText.IsEmpty())
+				{
+					if (CefRefPtr<CefFrame> Frame = InternalCefBrowser->GetFocusedFrame())
+					{
+						const FString Script = FString::Printf(TEXT("document.execCommand('insertText', false, '%s');"), *EscapeForSingleQuotedJSString(PasteText));
+						Frame->ExecuteJavaScript(TCHAR_TO_UTF8(*Script), Frame->GetURL(), 0);
+					}
+				}
+				return true;
+			}
+		}
+#endif // PLATFORM_LINUX
+
 		PreviousKeyDownEvent = InKeyEvent;
 		CefKeyEvent KeyEvent;
 		PopulateCefKeyEvent(InKeyEvent, KeyEvent);
@@ -1525,6 +1593,7 @@ FReply FCEFWebBrowserWindow::OnMouseButtonDown(const FGeometry& MyGeometry, cons
 				bDraggingWindow = true;
 			}
 
+			TrackPointerPress(MouseEvent);
 			InternalCefBrowser->GetHost()->SendMouseClickEvent(Event, Type, false,1);
 			Reply = FReply::Handled();
 		}
@@ -1551,6 +1620,8 @@ FReply FCEFWebBrowserWindow::OnMouseButtonUp(const FGeometry& MyGeometry, const 
 			{
 				bDraggingWindow = false;
 			}
+
+			ReleaseTouchPress(MouseEvent);
 
 			CefMouseEvent Event = GetCefMouseEvent(MyGeometry, MouseEvent, bIsPopup);
 			InternalCefBrowser->GetHost()->SendMouseClickEvent(Event, Type, true, 1);
@@ -1606,6 +1677,12 @@ FReply FCEFWebBrowserWindow::OnMouseMove(const FGeometry& MyGeometry, const FPoi
 	FReply Reply = FReply::Unhandled();
 	if (IsValid() && !BlockInputInDirectHwndMode())
 	{
+		ForgetEndedTouchPress(MouseEvent);
+		if (bIgnoreOtherPointerMovesDuringTouch && PressedTouch.IsSet() && !IsFromPressedTouch(MouseEvent))
+		{
+			return FReply::Handled();
+		}
+
 		CefMouseEvent Event = GetCefMouseEvent(MyGeometry, MouseEvent, bIsPopup);
 
 		bool bEventConsumedByDragCallback = false;
@@ -2655,6 +2732,42 @@ CefMouseEvent FCEFWebBrowserWindow::GetCefMouseEvent(const FGeometry& MyGeometry
 	return Event;
 }
 
+void FCEFWebBrowserWindow::TrackPointerPress(const FPointerEvent& MouseEvent)
+{
+	if (!MouseEvent.IsTouchEvent())
+	{
+		PressedTouch.Reset();
+	}
+	else if (!PressedTouch.IsSet())
+	{
+		PressedTouch = FPressedTouch{ MouseEvent.GetUserIndex(), MouseEvent.GetPointerIndex() };
+	}
+}
+
+void FCEFWebBrowserWindow::ReleaseTouchPress(const FPointerEvent& MouseEvent)
+{
+	if (IsFromPressedTouch(MouseEvent))
+	{
+		PressedTouch.Reset();
+	}
+}
+
+void FCEFWebBrowserWindow::ForgetEndedTouchPress(const FPointerEvent& MouseEvent)
+{
+	// Slate holds the left mouse button down for the cursor user while one of its touches is pressed, and lets go of
+	// it even when an input preprocessor consumes the touch end. A move from another pointer without it means the
+	// press is over.
+	if (PressedTouch.IsSet() && !IsFromPressedTouch(MouseEvent) && !MouseEvent.IsMouseButtonDown(EKeys::LeftMouseButton))
+	{
+		PressedTouch.Reset();
+	}
+}
+
+bool FCEFWebBrowserWindow::IsFromPressedTouch(const FPointerEvent& MouseEvent) const
+{
+	return PressedTouch.IsSet() && PressedTouch->UserIndex == MouseEvent.GetUserIndex() && PressedTouch->PointerIndex == MouseEvent.GetPointerIndex();
+}
+
 int32 FCEFWebBrowserWindow::GetCefInputModifiers(const FInputEvent& InputEvent)
 {
 	int32 Modifiers = 0;
@@ -2996,7 +3109,7 @@ bool FCEFWebBrowserWindow::OnProcessMessageReceived(CefRefPtr<CefBrowser> Browse
 		return false;
 	}
 
-	bool bHandled = Scripting->OnProcessMessageReceived(Browser, SourceProcess, Message);
+	bool bHandled = Scripting->OnProcessMessageReceived(Browser, frame, SourceProcess, Message);
 
 	if (!bHandled)
 	{
@@ -3022,6 +3135,18 @@ void FCEFWebBrowserWindow::UnbindUObject(const FString& Name, UObject* Object, b
 {
 	Scripting->UnbindUObject(Name, Object, bIsPermanent);
 }
+
+bool FCEFWebBrowserWindow::AreJSBindingsInMainFrameOnly() const
+{
+	return Scripting->AreJSBindingsInMainFrameOnly();
+}
+
+#if WITH_DEV_AUTOMATION_TESTS
+void FCEFWebBrowserWindow::SetJSBindingsInMainFrameOnlyForTests(bool bMainFrameOnly)
+{
+	Scripting->SetJSBindingsInMainFrameOnlyForTests(bMainFrameOnly);
+}
+#endif
 
 void FCEFWebBrowserWindow::BindInputMethodSystem(ITextInputMethodSystem* TextInputMethodSystem)
 {
@@ -3105,7 +3230,11 @@ void FCEFWebBrowserWindow::OnTextSelectionChanged(
 {
 	if (InternalCefBrowser != nullptr && InternalCefBrowser->IsSame(Browser))
 	{
-#if !PLATFORM_LINUX
+#if PLATFORM_LINUX
+		// Cache the text selection so OnKeyDown can intercept Ctrl+C/Ctrl+X
+		// and re-route them to Slate's clipboard instead of CEF's
+		LastTextSelection = WCHAR_TO_TCHAR(SelectedText.ToWString().c_str());
+#else
 		Ime->CEFTextSelectionChanged(SelectedText, SelectionRange);
 #endif
 	}

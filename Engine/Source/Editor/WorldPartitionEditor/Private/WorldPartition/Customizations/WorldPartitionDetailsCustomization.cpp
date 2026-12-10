@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "WorldPartitionDetailsCustomization.h"
 #include "WorldPartition/WorldPartition.h"
@@ -29,13 +30,26 @@ TSharedRef<IDetailCustomization> FWorldPartitionDetails::MakeInstance()
 	return MakeShareable(new FWorldPartitionDetails);
 }
 
+FWorldPartitionDetails::~FWorldPartitionDetails()
+{
+	UWorldPartition::WorldPartitionChangedEvent.RemoveAll(this);
+}
+
+void FWorldPartitionDetails::PendingDelete()
+{
+	// The details view deletes a replaced layout later, so it must stop rebuilding the view right away
+	UWorldPartition::WorldPartitionChangedEvent.RemoveAll(this);
+}
+
 void FWorldPartitionDetails::CustomizeDetails(IDetailLayoutBuilder& InDetailBuilder)
 {
+	UWorldPartition::WorldPartitionChangedEvent.RemoveAll(this);
+	UWorldPartition::WorldPartitionChangedEvent.AddSP(this, &FWorldPartitionDetails::OnWorldPartitionChanged);
+
 	TArray<TWeakObjectPtr<UObject>> ObjectsBeingCustomized;
 	InDetailBuilder.GetObjectsBeingCustomized(ObjectsBeingCustomized);
 	check(ObjectsBeingCustomized.Num() == 1);
 
-	DetailBuilder = &InDetailBuilder;
 	WorldPartition = CastChecked<UWorldPartition>(ObjectsBeingCustomized[0].Get());
 	RuntimeHashClass = (WorldPartition.IsValid() && WorldPartition->RuntimeHash) ? WorldPartition->RuntimeHash->GetClass() : nullptr;
 
@@ -212,6 +226,12 @@ void FWorldPartitionDetails::CustomizeDetails(IDetailLayoutBuilder& InDetailBuil
 	}
 }
 
+void FWorldPartitionDetails::CustomizeDetails(const TSharedPtr<IDetailLayoutBuilder>& InDetailBuilder)
+{
+	DetailBuilderWeakPtr = InDetailBuilder;
+	CustomizeDetails(*InDetailBuilder);
+}
+
 void FWorldPartitionDetails::HandleWorldPartitionEnableStreamingChanged(ECheckBoxState InCheckState)
 {
 	if (InCheckState == ECheckBoxState::Checked)
@@ -252,10 +272,17 @@ void FWorldPartitionDetails::HandleWorldPartitionRuntimeHashClassChanged(const U
 
 	if (WorldPartition.IsValid() && (!WorldPartition->RuntimeHash || WorldPartition->RuntimeHash->GetClass() != RuntimeHashClass))
 	{
-		WorldPartition->Modify();
-		WorldPartition->RuntimeHash = UWorldPartitionRuntimeHash::ConvertWorldPartitionHash(WorldPartition->RuntimeHash, RuntimeHashClass);
-		WorldPartition->WorldPartitionChangedEvent.Broadcast(WorldPartition->GetWorld());
+		// The change event rebuilds the layout, which can destroy this customization, so nothing may follow
+		WorldPartition->SetRuntimeHashClass(RuntimeHashClass);
+	}
+}
 
+void FWorldPartitionDetails::OnWorldPartitionChanged(UWorld* InWorld)
+{
+	// A property row generator destroys a replaced layout before it deletes its customization, without calling PendingDelete.
+	// No reference is kept while refreshing, since the row generator must be the only owner of the layout it replaces.
+	if (IDetailLayoutBuilder* DetailBuilder = DetailBuilderWeakPtr.Pin().Get())
+	{
 		DetailBuilder->ForceRefreshDetails();
 	}
 }

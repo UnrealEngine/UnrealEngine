@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 	PhysicsReplication.h
@@ -254,6 +255,7 @@ private:
 	TArray<const Chaos::FGeometryParticleHandle*> ResimIslandsParticles;
 	TArray<int32> ParticlesInResimIslands;
 	TArray<Chaos::FParticleID> ReplicatedParticleIDs;
+	TMap<Chaos::FConstPhysicsObjectHandle, uint8> ObjectToLastTeleportSeq;
 
 	int32 ResimOutOfBoundsCounter = 0;
 	float ResimErrorLogTimer = 0.0f;

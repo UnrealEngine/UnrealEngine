@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Layers/CompositeLayerProcessing.h"
 
@@ -40,12 +41,11 @@ void UCompositeLayerProcessing::PostEditChangeProperty(FPropertyChangedEvent& Pr
 }
 #endif
 
-FCompositeCorePassProxy* UCompositeLayerProcessing::GetProxy(const UE::CompositeCore::FPassInputDecl& /*InputDecl*/, FCompositeTraversalContext& InContext, FSceneRenderingBulkObjectAllocator& InFrameAllocator) const
+FCompositeCorePassProxy* UCompositeLayerProcessing::GetProxy(const UE::CompositeCore::FPassInputDecl& InputDecl, FCompositeTraversalContext& InContext, FSceneRenderingBulkObjectAllocator& InFrameAllocator) const
 {
 	using namespace UE::CompositeCore;
 
-	// Note: We ignore the passed InputDecl for now, this will be cleaned up in a subsequence refactor.
-	FPassInputDecl BasePassInput = GetDefaultSecondInput(InContext);
+	FPassInputDecl BasePassInput = InputDecl;
 	FCompositeCorePassProxy* OutProxy = nullptr;
 
 	// Iterate backwards so that lower passes in the UI are executed first

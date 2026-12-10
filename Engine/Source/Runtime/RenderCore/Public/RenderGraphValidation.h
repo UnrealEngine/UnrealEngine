@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -98,6 +99,9 @@ public:
 	RENDERCORE_API void ValidateAddPass(const void* ParameterStruct, const FShaderParametersMetadata* Metadata, const FRDGEventName& Name, ERDGPassFlags Flags);
 	RENDERCORE_API void ValidateAddPass(const FRDGEventName& Name, ERDGPassFlags Flags);
 	RENDERCORE_API void ValidateAddPass(const FRDGPass* Pass);
+
+	/** Validates a user-defined dependency between two passes. */
+	RENDERCORE_API void ValidateAddPassDependency(const FRDGPass* Producer, const FRDGPass* Consumer);
 
 	/** Validate pass state before and after execution. */
 	RENDERCORE_API void ValidateExecutePassBegin(const FRDGPass* Pass);

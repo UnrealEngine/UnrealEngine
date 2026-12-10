@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "MetasoundEditor.h"
 
@@ -96,6 +97,7 @@
 #include "Widgets/Docking/SDockTab.h"
 #include "Widgets/Images/SImage.h"
 #include "Widgets/Input/SButton.h"
+#include "Widgets/Layout/SBorder.h"
 #include "Widgets/Layout/SSplitter.h"
 #include "Widgets/Notifications/SNotificationList.h"
 #include "Widgets/SBoxPanel.h"
@@ -1193,16 +1195,30 @@ namespace Metasound
 
 			FAssetEditorToolkit::RegisterTabSpawners(InTabManager);
 
+			TWeakPtr<FEditor> WeakEditor = SharedThis(this);
 			InTabManager->RegisterTabSpawner(TabNamesPrivate::GraphCanvas, FOnSpawnTab::CreateLambda(
 				[
 					InPageStatsWidget = PageStatsWidget,
 					InMetasoundGraphEditor = MetasoundGraphEditor,
-					InRenderStatsWidget = RenderStatsWidget
+					InRenderStatsWidget = RenderStatsWidget,
+					WeakEditor
 				] (const FSpawnTabArgs& Args)
 			{
-				TSharedRef<SDockTab> SpawnedTab = SNew(SDockTab).Label(
-					FText::Format(LOCTEXT("GraphCanvasTabLabel", "Graph Page: {0}"), InPageStatsWidget.IsValid() ?
-						FText::FromName(InPageStatsWidget->GetDisplayedPageName()) : LOCTEXT("MetasoundGraphCanvasTitle", "MetaSound Graph")));
+				TSharedRef<SDockTab> SpawnedTab = SNew(SDockTab)
+					.Label(FText::Format(LOCTEXT("GraphCanvasTabLabel", "Graph Page: {0}"), InPageStatsWidget.IsValid() ?
+						FText::FromName(InPageStatsWidget->GetDisplayedPageName()) : LOCTEXT("MetasoundGraphCanvasTitle", "MetaSound Graph")))
+					.ForegroundColor_Lambda([WeakEditor]() -> FSlateColor
+					{
+						if (TSharedPtr<FEditor> PinnedEditor = WeakEditor.Pin())
+						{
+							const FLinearColor PageColor = PinnedEditor->GetGraphPageColor();
+							if (PageColor.A > 0.0f)
+							{
+								return FSlateColor(PageColor);
+							}
+						}
+						return FSlateColor::UseStyle();
+					});
 
 				TSharedRef<SOverlay> Overlay = SNew(SOverlay)
 					+ SOverlay::Slot()
@@ -1233,7 +1249,26 @@ namespace Metasound
 					];
 				}
 
-				SpawnedTab->SetContent(Overlay);
+				TSharedRef<SBorder> GraphBorder = SNew(SBorder)
+					.BorderImage(FAppStyle::GetBrush("Brushes.White"))
+					.Padding(4.0f)
+					.BorderBackgroundColor_Lambda([WeakEditor]() -> FSlateColor
+					{
+						if (TSharedPtr<FEditor> PinnedEditor = WeakEditor.Pin())
+						{
+							FLinearColor PageColor = PinnedEditor->GetGraphPageColor();
+							constexpr float BorderTransparentScalar = 0.6f;
+							PageColor.A *= BorderTransparentScalar;
+							return FSlateColor(PageColor);
+						}
+
+						return FSlateColor(FLinearColor::Transparent);
+					})
+					[
+						Overlay
+					];
+
+				SpawnedTab->SetContent(GraphBorder);
 				return SpawnedTab;
 			}))
 			.SetDisplayName(LOCTEXT("GraphCanvasTab", "Viewport"))
@@ -1389,6 +1424,7 @@ namespace Metasound
 			DocTemplateWidgetData.Reset();
 
 			check(GEditor);
+			GEditor->OnSoundBasePreview.RemoveAll(this);
 			GEditor->UnregisterForUndo(this);
 		}
 
@@ -2010,6 +2046,8 @@ namespace Metasound
 				FLevelEditorModule& LevelEditor = FModuleManager::LoadModuleChecked<FLevelEditorModule>("LevelEditor");
 				LevelEditor.OnMapChanged().AddSP(this, &FEditor::ChangeDocTemplateWidgetWorld);
 			}
+
+			GEditor->OnSoundBasePreview.AddSP(this, &FEditor::HandleSoundBasePreview);
 
 			Palette = SNew(SMetasoundPalette);
 
@@ -3022,7 +3060,14 @@ namespace Metasound
 
 		void FEditor::Play()
 		{
+			Play(0.0f);
+		}
+
+		bool FEditor::Play(float StartTime)
+		{
 			using namespace Engine;
+
+			bool bStarted = false;
 
 			if (USoundBase* MetaSoundToPlay = Cast<USoundBase>(GetMetasoundObject()))
 			{
@@ -3030,7 +3075,7 @@ namespace Metasound
 
 				if (HighestMessageSeverity == EMessageSeverity::Error)
 				{
-					return;
+					return false;
 				}
 
 				// Even though the MetaSoundSource will attempt to register via InitResources
@@ -3038,6 +3083,7 @@ namespace Metasound
 				// re-registering to make sure everything is up-to-date.
 				FGraphBuilder::RegisterGraphWithFrontend(*MetaSoundToPlay);
 
+				ResetRenderInfoOnRestart();
 				UpdateRenderInfo(true /* bIsPlaying */);
 				UpdatePageInfo(true);
 
@@ -3049,57 +3095,101 @@ namespace Metasound
 						if (Builder.IsValid())
 						{
 							FOnCreateAuditionGeneratorHandleDelegate GeneratorHandleDelegate;
-							CastChecked<UMetaSoundSourceBuilder>(Builder.Get())->Audition(nullptr, PreviewComp, GeneratorHandleDelegate, AssetEditorPrivate::bEnableLiveAudition);
+							CastChecked<UMetaSoundSourceBuilder>(Builder.Get())->Audition(nullptr, PreviewComp, GeneratorHandleDelegate, AssetEditorPrivate::bEnableLiveAudition, StartTime);
+							bStarted = PreviewComp->IsPlaying();
 						}
 
-						if (IsPlaying())
-						{
-							constexpr bool bIsAuditioning = true;
-							for (FBPIdWidgetDataPair& Pair : DocTemplateWidgetData)
-							{
-								Pair.Value.SetAuditionState(PreviewComp, bIsAuditioning);
-							}
-						}
-
-						SetPreviewID(PreviewComp->GetUniqueID());
-
-						if (UAudioBus* AudioBus = AnalyzerRack->GetAudioBus())
-						{
-							PreviewComp->SetAudioBusSendPostEffect(AudioBus, 1.0f);
-						}
-
-						GraphConnectionManager = RebuildConnectionManager(PreviewComp);
+						AttachToPreview(*PreviewComp);
 					}
 				}
 
-				MetasoundGraphEditor->RegisterActiveTimer(0.0f,
-					FWidgetActiveTimerDelegate::CreateLambda([this](double InCurrentTime, float InDeltaTime)
-					{
-						const bool bIsPlaying = IsPlaying();
-						UpdateRenderInfo(bIsPlaying, InDeltaTime);
-
-						if (bIsPlaying)
-						{
-							return EActiveTimerReturnType::Continue;
-						}
-						else
-						{
-							UpdatePageInfo(bIsPlaying);
-							GraphConnectionManager = RebuildConnectionManager();
-
-							constexpr bool bIsAuditioning = false;
-							for (FBPIdWidgetDataPair& Pair : DocTemplateWidgetData)
-							{
-								Pair.Value.SetAuditionState(nullptr, bIsAuditioning);
-							}
-
-							return EActiveTimerReturnType::Stop;
-						}
-					})
-				);
-
-				AnalyzerRack->StartProcessing();
+				StartPlaybackTimer();
 			}
+			return bStarted;
+		}
+
+		void FEditor::AttachToPreview(UAudioComponent& PreviewComp)
+		{
+			if (IsPlaying())
+			{
+				constexpr bool bIsAuditioning = true;
+				for (FBPIdWidgetDataPair& Pair : DocTemplateWidgetData)
+				{
+					Pair.Value.SetAuditionState(&PreviewComp, bIsAuditioning);
+				}
+			}
+
+			SetPreviewID(PreviewComp.GetUniqueID());
+
+			if (UAudioBus* AudioBus = AnalyzerRack->GetAudioBus())
+			{
+				PreviewComp.SetAudioBusSendPostEffect(AudioBus, 1.0f);
+			}
+
+			GraphConnectionManager = RebuildConnectionManager(&PreviewComp);
+		}
+
+		void FEditor::ResetRenderInfoOnRestart()
+		{
+			// A restart keeps the running timer, so the stats never see playback stop; clear the last run's play time and maxima.
+			if (PlaybackTimer.IsValid())
+			{
+				UpdateRenderInfo(false /* bIsPlaying */);
+			}
+		}
+
+		void FEditor::StartPlaybackTimer()
+		{
+			// A restarted preview gets a new component but keeps the timer that's already running; a second one would
+			// advance the play time twice per frame.
+			if (PlaybackTimer.IsValid())
+			{
+				return;
+			}
+
+			PlaybackTimer = MetasoundGraphEditor->RegisterActiveTimer(0.0f,
+				FWidgetActiveTimerDelegate::CreateLambda([this](double InCurrentTime, float InDeltaTime)
+				{
+					const bool bIsPlaying = IsPlaying();
+					UpdateRenderInfo(bIsPlaying, InDeltaTime);
+
+					if (bIsPlaying)
+					{
+						return EActiveTimerReturnType::Continue;
+					}
+					else
+					{
+						UpdatePageInfo(bIsPlaying);
+						GraphConnectionManager = RebuildConnectionManager();
+
+						constexpr bool bIsAuditioning = false;
+						for (FBPIdWidgetDataPair& Pair : DocTemplateWidgetData)
+						{
+							Pair.Value.SetAuditionState(nullptr, bIsAuditioning);
+						}
+
+						return EActiveTimerReturnType::Stop;
+					}
+				})
+			);
+
+			AnalyzerRack->StartProcessing();
+		}
+
+		void FEditor::HandleSoundBasePreview(TObjectPtr<USoundBase> Sound)
+		{
+			// Play attaches the editor itself; this catches previews started elsewhere, such as the Content Browser or a script.
+			UAudioComponent* PreviewComp = GEditor ? GEditor->GetPreviewAudioComponent() : nullptr;
+			if (!Sound || Sound.Get() != GetMetasoundObject() || !PreviewComp || !HasEditingObject())
+			{
+				return;
+			}
+
+			ResetRenderInfoOnRestart();
+			UpdateRenderInfo(true /* bIsPlaying */);
+			UpdatePageInfo(true);
+			AttachToPreview(*PreviewComp);
+			StartPlaybackTimer();
 		}
 
 		void FEditor::SetPreviewID(uint32 InPreviewID)
@@ -3584,6 +3674,31 @@ namespace Metasound
 			}
 
 			return AppearanceInfo;
+		}
+
+		FLinearColor FEditor::GetGraphPageColor() const
+		{
+			using namespace Engine;
+			using namespace Frontend;
+
+			if (!Builder.IsValid() || !ShowPageGraphDetails())
+			{
+				return FLinearColor::Transparent;
+			}
+
+			const UMetaSoundSettings* Settings = GetDefault<UMetaSoundSettings>();
+			if (!Settings)
+			{
+				return FLinearColor::Transparent;
+			}
+
+			const FMetaSoundFrontendDocumentBuilder& DocBuilder = Builder->GetConstBuilder();
+			if (const FMetaSoundPageSettings* GraphPageSettings = Settings->FindPageSettings(DocBuilder.GetBuildPageID()))
+			{
+				return GraphPageSettings->PageColor;
+			}
+
+			return FLinearColor::Transparent;
 		}
 
 		void FEditor::OnSelectedNodesChanged(const TSet<UObject*>& InSelectedNodes)
@@ -4286,10 +4401,13 @@ namespace Metasound
 					FMetaSoundFrontendDocumentBuilder& DocBuilder = Graph.GetBuilderChecked().GetBuilder();
 
 					// Duplicate the Sources Frontend Node and add a new member from it
+					const FName SourceMemberName = SourceGraphMember->GetMemberName();
+					const EMetasoundFrontendClassType ClassType = SourceGraphMember->GetClassType();
+					const FName NewMemberName = DocBuilder.GenerateUniqueMemberName(ClassType, &SourceMemberName);
+
 					if (const UMetasoundEditorGraphVariable* SourceGraphVariable = Cast<UMetasoundEditorGraphVariable>(SourceGraphMember))
 					{
-						const FName NewName = DocBuilder.GenerateUniqueVariableName(SourceGraphVariable->GetMemberName().ToString());
-						const FMetasoundFrontendVariable* NewFrontendVariable = DocBuilder.DuplicateGraphVariable(SourceGraphVariable->GetMemberName(), NewName);
+						const FMetasoundFrontendVariable* NewFrontendVariable = DocBuilder.DuplicateGraphVariable(SourceGraphVariable->GetMemberName(), NewMemberName);
 						if (ensure(NewFrontendVariable))
 						{
 							NewGraphMember = Graph.FindOrAddVariable(NewFrontendVariable->Name);
@@ -4297,13 +4415,9 @@ namespace Metasound
 					}
 					else if (const UMetasoundEditorGraphVertex* SourceGraphVertex = Cast<UMetasoundEditorGraphVertex>(SourceGraphMember))
 					{
-						const FName SourceMemberName = SourceGraphVertex->GetMemberName();
-						const EMetasoundFrontendClassType ClassType = SourceGraphVertex->GetClassType();
-						
 						if (ClassType == EMetasoundFrontendClassType::Input)
 						{
-							const FName Name = DocBuilder.GenerateUniqueInputName(SourceMemberName.ToString());
-							if (const FMetasoundFrontendClassInput* NewInput = DocBuilder.DuplicateGraphInput(SourceMemberName, Name))
+							if (const FMetasoundFrontendClassInput* NewInput = DocBuilder.DuplicateGraphInput(SourceMemberName, NewMemberName))
 							{
 								FGraphBuilder::SynchronizeGraphMembers(DocBuilder, Graph);
 								NewGraphMember = Graph.FindInput(NewInput->Name);
@@ -4311,8 +4425,7 @@ namespace Metasound
 						}
 						else if (ClassType == EMetasoundFrontendClassType::Output)
 						{
-							const FName Name = DocBuilder.GenerateUniqueOutputName(SourceMemberName.ToString());
-							if (const FMetasoundFrontendClassOutput* NewOutput = DocBuilder.DuplicateGraphOutput(SourceMemberName, Name))
+							if (const FMetasoundFrontendClassOutput* NewOutput = DocBuilder.DuplicateGraphOutput(SourceMemberName, NewMemberName))
 							{
 								FGraphBuilder::SynchronizeGraphMembers(DocBuilder, Graph);
 								NewGraphMember = Graph.FindOutput(NewOutput->Name);
@@ -4524,7 +4637,7 @@ namespace Metasound
 				else if (const UMetasoundEditorGraphVariable* SourceGraphVariable = Cast<UMetasoundEditorGraphVariable>(Member))
 				{
 					const FMetasoundEditorGraphVariableBreadcrumb Breadcrumb = SourceGraphVariable->GetBreadcrumb();
-					const FName VariableName = DocumentBuilder.GenerateUniqueVariableName(Breadcrumb.MemberName.ToString());
+					const FName VariableName = DocumentBuilder.GenerateUniqueMemberName(EMetasoundFrontendClassType::Variable, &Breadcrumb.MemberName);
 					const FMetasoundFrontendVariable* FrontendVariable = DocumentBuilder.AddGraphVariable(
 						VariableName,
 						SourceGraphVariable->GetDataType(),
@@ -5554,7 +5667,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 					MetaSound->Modify();
 					Graph.Modify();
 
-					const FName VariableName = DocBuilder.GenerateUniqueVariableName(TEXT("Variable"));
+					const FName VariableName = DocBuilder.GenerateUniqueMemberName(EMetasoundFrontendClassType::Variable);
 					const FMetasoundFrontendVariable* FrontendVariable = DocBuilder.AddGraphVariable(VariableName, DataTypeName);
 					if (ensure(FrontendVariable))
 					{
@@ -5795,6 +5908,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			if (PageStatsWidget.IsValid())
 			{
 				const FSlateColor* Color = nullptr;
+				FSlateColor PageColor;
 				const FMetaSoundPageSettings* GraphPageSettings = nullptr;
 				const FMetaSoundPageSettings* AuditionPageSettings = nullptr;
 
@@ -5818,6 +5932,12 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 						}
 					}
 					GraphPageSettings = Settings->FindPageSettings(PageID);
+
+					if (Color == nullptr && GraphPageSettings && GraphPageSettings->PageColor.A > 0.0f)
+					{
+						PageColor = FSlateColor(GraphPageSettings->PageColor);
+						Color = &PageColor;
+					}
 				}
 
 				PageStatsWidget->Update(AuditionPageSettings, GraphPageSettings, Color);
@@ -5826,8 +5946,9 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 				TSharedPtr<SDockTab> GraphTab = TabManager->FindExistingLiveTab(TabNamesPrivate::GraphCanvas);
 				if (GraphTab.IsValid())
 				{
-					const FText GraphTabLabel = FText::Format(LOCTEXT("GraphCanvasPageTab", "Graph Page: {0}"), PageStatsWidget.IsValid() ?
-						FText::FromName(PageStatsWidget->GetDisplayedPageName()) : LOCTEXT("MetasoundGraphCanvasTitle", "MetaSound Graph"));
+					const FText GraphTabLabel = PageStatsWidget.IsValid()
+						? FText::FromName(PageStatsWidget->GetDisplayedPageName())
+						: LOCTEXT("GraphCanvasTitle", "Graph");
 					GraphTab->SetLabel(GraphTabLabel);
 				}
 			}
@@ -6215,7 +6336,8 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 					const FMetasoundFrontendVertex* InputVertex = DocBuilder.FindNodeInput(InputVertexHandle.NodeID, InputVertexHandle.VertexID);
 					check(InputVertex);
 
-					FName Name = DocBuilder.GenerateUniqueInputName(Pin->GetName());
+					const FName PinName = Pin->GetFName();
+					FName Name = DocBuilder.GenerateUniqueMemberName(EMetasoundFrontendClassType::Input, &PinName);
 
 					EMetaSoundBuilderResult Result = EMetaSoundBuilderResult::Failed;
 					FMetasoundFrontendLiteral Literal;
@@ -6322,7 +6444,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 				FName TypeName = Pair.Key.Value;
 				UEdGraphPin* SourcePin = Pair.Value[0];
 				FMetasoundFrontendVertexHandle InputVertexHandle = FGraphBuilder::GetPinVertexHandle(DocBuilder, SourcePin);
-				FName InputName = DocBuilder.GenerateUniqueInputName(PinName.ToString());
+				FName InputName = DocBuilder.GenerateUniqueMemberName(EMetasoundFrontendClassType::Input, &PinName);
 				
 				EMetaSoundBuilderResult Result = EMetaSoundBuilderResult::Failed;
 				FMetasoundFrontendLiteral Literal;

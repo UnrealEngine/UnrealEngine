@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "../Common.ush"
 
@@ -19,7 +20,10 @@
 #include "../BlueNoise.ush"
 
 int SMRTSamplePerRay;
-uint bSMRTExtrapolateSlope;
+
+uint Flags;
+
+#define IsSMRTExtrapolateSlopeEnabled() ((Flags & FLAG_SMRT_EXTRAPOLATE_SLOPE) != 0u)
 
 #include "VirtualShadowMapPageAccessCommon.ush"
 #include "VirtualShadowMapProjectionCommon.ush"
@@ -30,7 +34,35 @@ uint bSMRTExtrapolateSlope;
 #include "VirtualShadowMapScreenRayTrace.ush"
 #include "VirtualShadowMapLightGrid.ush"
 #include "VirtualShadowMapStats.ush"
+#if VISUALIZE_OUTPUT
+#include "VirtualShadowMapFalseColor.ush"
+#endif
 #include "/Engine/Shared/VirtualShadowMapDefinitions.h"
+
+#include "VirtualShadowMapProjectionPCSS.ush"
+
+float PCSS_Sharpening;
+float PCSS_LitEdgePull;
+float PCSS_Bias;
+float PCSS_BlockerConeBias;
+float PCSS_MinRadiusTexels;
+float PCSS_MaxRadiusTexels;
+float PCSS_RadiusScale;
+uint  PCSS_SampleCount;
+FVirtualShadowMapPCSSParameters GetRootPCSSParameters()
+{
+	FVirtualShadowMapPCSSParameters Out;
+	Out.Sharpening      = PCSS_Sharpening;
+	Out.LitEdgePull     = PCSS_LitEdgePull;
+	Out.Bias            = PCSS_Bias;
+	Out.BlockerConeBias = PCSS_BlockerConeBias;
+	Out.MinRadiusTexels = PCSS_MinRadiusTexels;
+	Out.MaxRadiusTexels = PCSS_MaxRadiusTexels;
+	Out.RadiusScale     = PCSS_RadiusScale;
+	Out.SampleCount     = PCSS_SampleCount;
+	return Out;
+}
+
 
 #if HAS_HAIR_STRANDS
 #define VOXEL_TRAVERSAL_TYPE VOXEL_TRAVERSAL_LINEAR_MIPMAP
@@ -247,11 +279,8 @@ FVirtualShadowMapSampleResult SampleVirtualShadowMapDirectionalPrefilteredDistan
 
 #endif
 
-uint bPrefilteredDistantClipmap;
-uint bFirstPersonShadow;
-uint bOnePassProjection;
-uint bVisualizeOutput;
-int4 ProjectionRect;
+int4 ProjectionRect; // In output texels, i.e. the scaled rect at scaled resolution
+float InvResolutionScale;
 float SubsurfaceMinSourceRadius;
 
 // One pass projection
@@ -262,14 +291,19 @@ RWTexture2D< uint4 > OutShadowMaskBits;
 // Single light per pass
 // Light parameters loaded via GetRootLightShaderParameters();
 int LightUniformVirtualShadowMapId;
+// Projection either writes the shadow mask directly into OutDirectShadowMask, 
+// or the intermediate factor into OutShadowFactor. (see bDirectWrite)
+RWTexture2D<float4> OutDirectShadowMask;
 RWTexture2D< float2 > OutShadowFactor;
 #endif
 
-// Visualization output
-RWTexture2D< float4 > OutVisualize;
+#if VISUALIZE_OUTPUT
 int VisualizeModeId;
-int bVisualizeCachedPagesOnly;
 int VisualizeVirtualShadowMapId;
+RWTexture2D<float4> OutVisualize;
+RWTexture2D<uint4> OutVisualizationPackedDataA;
+RWTexture2D<uint4> OutVisualizationPackedDataB;
+#endif // VISUALIZE_OUTPUT
 
 #if FIRST_PERSON_SHADOW
 int FirstPersonVirtualShadowMapId;
@@ -279,7 +313,6 @@ int FirstPersonVirtualShadowMapId;
 #define INPUT_TYPE_GBUFFER 0
 #define INPUT_TYPE_HAIRSTRANDS 1
 uint InputType;
-uint bCullBackfacingPixels;
 
 FVirtualShadowMapSampleResult ProjectLight(
 	int VirtualShadowMapId,
@@ -292,10 +325,14 @@ FVirtualShadowMapSampleResult ProjectLight(
 	const float Noise,
 	const FSubsurfaceOpacityMFP SubsurfaceOpacityMFP)
 {
+	const bool bCullBackfacingPixels = ((Flags & FLAG_CULL_BACKFACING_PIXELS) != 0u);
+	const bool bFirstPersonShadow = ((Flags & FLAG_FIRST_PERSON_SHADOW) != 0u);
+	const bool bPrefilteredDistantClipmap = ((Flags & FLAG_PREFILTERED_DISTANT_CLIPMAP) != 0u);
+
 	const bool bIsHairInput = InputType == INPUT_TYPE_HAIRSTRANDS;
-	
+
 	bool bBackfaceCull = (bCullBackfacingPixels > 0) && !bIsHairInput && !ShadingInfo.bDisableBackFaceCulling;
-#if VISUALIZE
+#if VISUALIZE_OUTPUT
 	// Modes more related to the shadow depth rendering don't want to see the projection culling
 	bBackfaceCull = bBackfaceCull &&
 		VisualizeModeId != VIRTUAL_SHADOW_MAP_VISUALIZE_NANITE_OVERDRAW;
@@ -353,11 +390,20 @@ FVirtualShadowMapSampleResult ProjectLight(
 		{
 			TranslatedWorldPosition += WorldNormal * VirtualShadowMapGetNormalBiasLength(TranslatedWorldPosition);
 		}
+		
+#if VIRTUAL_SHADOW_MAP_PCSS && UBERSHADER
+		const bool bPCSSEnabled = ((Flags & FLAG_PCSS) != 0u);
+#elif VIRTUAL_SHADOW_MAP_PCSS && !UBERSHADER
+		const bool bPCSSEnabled = true;
+#else
+		const bool bPCSSEnabled = false;
+#endif
 
 		// Do not run contact shadow when computing the hair shadow mask (i.e. shadow mask applied on hair, has the scene 
 		// depth buffer contains fully opaque depth, which create false positive intersection resulting in wrong self shadowing)
+		// PCSS uses a simple depth bias and doesn't cast screen rays
 		float SMRTRayOffset = ScreenRayLengthWorld;
-		if (!bIsHairInput && !ShadingInfo.bIsSubsurface)
+		if (!bPCSSEnabled && !bIsHairInput && !ShadingInfo.bIsSubsurface)
 		{
 			if (ScreenRayLengthWorld > 0.0f)
 			{
@@ -372,6 +418,16 @@ FVirtualShadowMapSampleResult ProjectLight(
 		}
 
 #if DIRECTIONAL_LIGHT
+
+		// PCSS uses the ray offset as a shadow depth bias, which must follow the shadow texel size. Clipmap levels are
+		// selected by radial distance, while ScreenRayLengthWorld scales with planar scene depth, which would leave
+		// pixels towards the screen edges with less bias than the center at the same shadow resolution.
+		float PCSSRayOffset = 0.0f;
+		if (bPCSSEnabled)
+		{
+			const float RadialCameraDistance = GetDistanceToCameraFromViewVector(TranslatedWorldPosition - View.TranslatedWorldCameraOrigin);
+			PCSSRayOffset = GetScreenRayLengthMultiplierForProjectionType(VirtualShadowMap.ScreenRayLength * RadialCameraDistance).y;
+		}
 
 		bool bFullyShadowed = false;
 		#if PREFILTERED_DISTANT_CLIPMAP
@@ -388,7 +444,13 @@ FVirtualShadowMapSampleResult ProjectLight(
 		{
 			FVirtualShadowMapSampleResult SmrtResult = InitVirtualShadowMapSampleResult();
 
-			if (GetSMRTRayCount() > 0)
+			if (bPCSSEnabled)
+			{
+				SmrtResult = TracePCSSDirectional(
+					VirtualShadowMapId, Light, PixelPos, SceneDepth,
+					TranslatedWorldPosition, PCSSRayOffset, WorldNormal, GetRootPCSSParameters());
+			}
+			else if (GetSMRTRayCount() > 0)
 			{
 				SmrtResult = TraceDirectional(
 					VirtualShadowMapId,
@@ -445,7 +507,13 @@ FVirtualShadowMapSampleResult ProjectLight(
 			if (FirstPersonVirtualShadowMapId >= 0 && !ShadingInfo.bIsFirstPerson && !bFullyShadowed)
 			{
 				FVirtualShadowMapSampleResult FPResult = InitVirtualShadowMapSampleResult();
-				if (GetSMRTRayCount() > 0)
+				if (bPCSSEnabled)
+				{
+					FPResult = TracePCSSDirectional(
+						FirstPersonVirtualShadowMapId, Light, PixelPos, SceneDepth,
+						TranslatedWorldPosition, PCSSRayOffset, WorldNormal, GetRootPCSSParameters());
+				}
+				else if (GetSMRTRayCount() > 0)
 				{
 					FPResult = TraceDirectional(
 						FirstPersonVirtualShadowMapId,
@@ -485,6 +553,9 @@ FVirtualShadowMapSampleResult ProjectLight(
 
 
 #else // !DIRECTIONAL_LIGHT
+#if VIRTUAL_SHADOW_MAP_PCSS && !UBERSHADER
+#error PCSS is currently unsupported for local lights
+#endif
 		if (GetSMRTRayCount() > 0)
 		{
 			Result = TraceLocalLight(
@@ -513,6 +584,7 @@ FVirtualShadowMapSampleResult ProjectLight(
 		// Explanation:
 		//	- If bDataIsOpacity = 1: Data stores the surface's SSS opacity. We compute a transmitted color when the surface is not fully opaque (opacity == 1).
 		//	- If bDataIsOpacity = 0: Data stores the surface's MFP.         We compute a transmitted color when the surface is not fully opaque (MFP == 0)
+		BRANCH
 		if ((SubsurfaceOpacityMFP.bDataIsOpacity && SubsurfaceOpacityMFP.Data < 1.0f) || (!SubsurfaceOpacityMFP.bDataIsOpacity && SubsurfaceOpacityMFP.Data > 0.0f))
 		{
 			// We use a single term for both the shadow and "transmission shadow" in the VSM path to provide a
@@ -662,269 +734,113 @@ FVirtualShadowMapSampleResult ProjectLight(
 	return Result;
 }
 
-float3 GetVirtualPageColor(uint2 VirtualTexelAddress)
-{
-	uint2 vPage = VirtualTexelAddress.xy >> VSM_LOG2_PAGE_SIZE;
-	return IntToColor(vPage.x + (vPage.y << 10U));
-}
-
-float Grayscale(float3 SourceClr)
-{
-	return 0.299 * SourceClr.r + 0.587 * SourceClr.g + 0.114 * SourceClr.b;
-}
-
+#if VISUALIZE_OUTPUT
 void OutputVisualize(
 	int VirtualShadowMapId,
 	uint2 PixelPos,
 	float3 TranslatedWorldPosition,	// Unmodified, raw position before any biasing
 	FVirtualShadowMapSampleResult Result)
 {
-	bool bOneLightVisible = VisualizeVirtualShadowMapId >= 0;
-	if (bOneLightVisible && VisualizeVirtualShadowMapId != VirtualShadowMapId)
+	const bool bOneLightVisible = VisualizeVirtualShadowMapId >= 0;
+	const bool bShouldVisualizeThisShadowMap = !bOneLightVisible || VisualizeVirtualShadowMapId == VirtualShadowMapId;
+	const bool bVisualizeCachedPagesOnly = ((Flags & FLAG_VISUALIZE_CACHED_PAGES_ONLY) != 0u);
+
+	if (!Result.bValid || !bShouldVisualizeThisShadowMap)
 	{
 		return;
 	}
 
-	// NOTE: Important to *not* write output if it isn't a recognized mode, as a different
-	// pass may write that output instead.
-	float4 Output = float4( 1, 0, 1, 0 );
-
-	if ( Result.bValid )
-	{
-		const float3 vPageColor = GetVirtualPageColor(Result.VirtualTexelAddress);
-
-		uint2 pPage = Result.PhysicalTexelAddress.xy >> VSM_LOG2_PAGE_SIZE;
-		bool bValidPageAddress = all( pPage < uint2(VirtualShadowMap.PhysicalPoolSizePages) );
+	uint2 pPage = Result.PhysicalTexelAddress.xy >> VSM_LOG2_PAGE_SIZE;
+	bool bValidPageAddress = all( pPage < uint2(VirtualShadowMap.PhysicalPoolSizePages) );
 		
-		FPhysicalPageMetaData pPageMeta = (FPhysicalPageMetaData)0;
+	FPhysicalPageMetaData pPageMeta = (FPhysicalPageMetaData)0;
+	if (bValidPageAddress)
+	{
+		pPageMeta = PhysicalPageMetaData[VSMPhysicalPageAddressToIndex(pPage)];
+	}
+
+	// Modes that need a postpass (overview, SMRT ray count, Nanite overdraw) write packed
+	// intermediate data. A separate DrawFalseColor pass converts this to final color.
+	BRANCH
+	if (VSMVisualizeModeNeedsPostPass(VisualizeModeId))
+	{
+		// Read, accumulate, and write packed intermediate data.
+		FVSMVisualizationAggregateData Prev = UnpackVSMVisualizationAggregateData(
+			OutVisualizationPackedDataA[PixelPos],
+			OutVisualizationPackedDataB[PixelPos]);
+
+		FVirtualShadowMapSampleResult RawResult = SampleVirtualShadowMapTranslatedWorld(VirtualShadowMapId, TranslatedWorldPosition);
+		uint OverdrawCount = 0;
+		if (all(RawResult.PhysicalTexelAddress.xy < uint2(VirtualShadowMap.PhysicalPoolSize)))
+		{
+			OverdrawCount = VirtualShadowMap.PhysicalPagePool.Load(uint4(RawResult.PhysicalTexelAddress.xy, 2, 0)); // See FVisBufferPixel::WriteOverdraw
+		}
+
+		float4 CachedColorContribution = 0;
 		if (bValidPageAddress)
 		{
-			pPageMeta = PhysicalPageMetaData[VSMPhysicalPageAddressToIndex(pPage)];
+			CachedColorContribution = GetVSMCachedPageColor(pPageMeta.Flags, bVisualizeCachedPagesOnly, bOneLightVisible);
 		}
 
-		float4 Accumulator = OutVisualize[PixelPos];
+		// Accumulate fields that sum across lights.
+		FVSMVisualizationAggregateData Next;
+		Next.SumShadowFactor = Prev.SumShadowFactor + Result.ShadowFactor;
+		Next.LightCount = Prev.LightCount + 1.0f;
+		Next.AccumRayCount = Prev.AccumRayCount + Result.RayCount;
+		Next.AccumMaxRays = Prev.AccumMaxRays + GetSMRTRayCount();
+		Next.OverdrawCount = Prev.OverdrawCount + OverdrawCount;
+		Next.CachedColor = AccumulateVSMFalseColor(VIRTUAL_SHADOW_MAP_VISUALIZE_CACHED_PAGE, CachedColorContribution, Prev.CachedColor, bOneLightVisible);
 
-		if ( VisualizeModeId == VIRTUAL_SHADOW_MAP_VISUALIZE_SHADOW_FACTOR )
-		{
-			float4 Lit = float4(1,1,0,1);
-			float4 Shadow = float4(0,0,0.5,1);
-			Output = lerp(Shadow, Lit, Result.ShadowFactor);
+		// Per-light fields: keep last light's data.
+		Next.ClipmapOrMipLevel = Result.ClipmapOrMipLevel;
+		Next.VirtualTexelAddress = Result.VirtualTexelAddress;
+		Next.PhysicalPageFlags = pPageMeta.Flags;
+		Next.bValidPageAddress = bValidPageAddress;
+		Next.bOneLightVisible = bOneLightVisible;
 
-			if (!bOneLightVisible)
-			{
-				// todo: figure out which is the least confusing blend mode
-				Output = Accumulator + Output*0.25;
-				Output.b = min(Output.b, 0.12); // a bit of blue helps retain contrast in shadowed areas
-			}
-		}
-		else if ( VisualizeModeId == VIRTUAL_SHADOW_MAP_VISUALIZE_CLIPMAP_OR_MIP )
-		{
-			// todo: consider separating out clipmap
-			// todo: consider changing color mapping so near/far is easier to tell apart
-			float3 Color = IntToColor( Result.ClipmapOrMipLevel );
-			Output = float4(0.8f*Color + 0.2f*Result.ShadowFactor.xxx, 1.0);
-
-			if (!bOneLightVisible)
-			{
-				Output = Accumulator + Output*0.25;
-				Output.a = 1.0;
-			}
-		}
-		else if ( VisualizeModeId == VIRTUAL_SHADOW_MAP_VISUALIZE_VIRTUAL_PAGE && bValidPageAddress )
-		{
-			float3 MipColor = IntToColor( Result.ClipmapOrMipLevel );
-			Output = float4(0.4f*vPageColor + 0.4f*MipColor + 0.2f*Result.ShadowFactor.xxx, 1.0);
-
-			if (!bOneLightVisible)
-			{
-				Output = Accumulator + Output*0.25;
-				Output.a = 1.0;
-			}
-		}		
-		else if ( VisualizeModeId == VIRTUAL_SHADOW_MAP_VISUALIZE_SMRT_RAY_COUNT )
-		{
-			Output.xy = Accumulator.xy + float2(Result.RayCount, GetSMRTRayCount());
-			Output.zw = float2(0, 1.0);
-		}
-		else if ( VisualizeModeId == VIRTUAL_SHADOW_MAP_VISUALIZE_CACHED_PAGE && bValidPageAddress)
-		{
-			bool bUncachedDynamic = (pPageMeta.Flags & VSM_FLAG_DYNAMIC_UNCACHED) != 0;
-			bool bUncachedStatic = (pPageMeta.Flags & VSM_FLAG_STATIC_UNCACHED) != 0;
-			bool bForceCached = (pPageMeta.Flags & VSM_EXTENDED_FLAG_FORCE_CACHED) != 0;
-			
-			float CacheAlpha = bOneLightVisible ? 0.9 : 0.25;
-			float VPageAlpha = 0;
-			float ShadowAlpha = 0.1;
-
-			float4 CacheColor = float4(0, 0, 0, 0);
-			
-			// Red = both uncached, blue = only static cached
-			if (bUncachedDynamic)
-			{
-				if (!bVisualizeCachedPagesOnly)
-				{
-					CacheColor = bUncachedStatic ? float4(1, 0, 0, CacheAlpha) : float4(0, 0, 1, CacheAlpha);
-				}
-			}
-			else if (bForceCached)
-			{
-				if (!bVisualizeCachedPagesOnly)
-				{
-					// TODO: Maybe only enable this debug color when "advanced" visualizations are enabled?
-					// Could be confusing to content developers.
-					CacheColor = float4(0.75, 1, 0, CacheAlpha);
-				}
-			}
-			else if (bOneLightVisible || bVisualizeCachedPagesOnly)
-			{
-				CacheColor = float4(0, 1, 0, CacheAlpha); // Green if cached
-				VPageAlpha = 0.1;
-			}
-
-			if (CacheColor.a > 0)
-			{
-				Output.rgb = CacheColor.a*CacheColor.rgb + VPageAlpha*vPageColor + ShadowAlpha*Result.ShadowFactor.xxx;
-				Output = float4(Output.rgb + Accumulator.rgb, 0.9f);
-			}
-			else
-			{
-				Output = float4(0, 0, 0, 0);
-			}
-		}
-		else if (VisualizeModeId == VIRTUAL_SHADOW_MAP_VISUALIZE_DIRTY_PAGE)
-		{
-			float3 PageColor = vPageColor * 0.4f;
-			float3 DirtyColor = PageColor;
-
-			if (!bOneLightVisible)
-			{
-				PageColor = Grayscale(PageColor);
-			}
-
-			if (bValidPageAddress)
-			{
-				// TODO: Rethink some of these modes...
-				bool bStaticDirty = (pPageMeta.Flags & VSM_EXTENDED_FLAG_STATIC_DIRTY) != 0U;
-				bool bDynamicDirty = (pPageMeta.Flags & VSM_EXTENDED_FLAG_DYNAMIC_DIRTY) != 0U;
-
-				if (bStaticDirty)
-				{
-					DirtyColor.x = 1.0f;
-				}
-				if (bDynamicDirty)
-				{
-					DirtyColor.y = 1.0f;
-				}
-				PageColor = lerp(PageColor, DirtyColor, 0.8f);
-			}
-			Output = float4(PageColor, 1.0);
-
-			if (!bOneLightVisible)
-			{
-				Output = Accumulator + Output*0.25;
-				Output.a = 1.0;
-			}
-		}
-		else if (VisualizeModeId == VIRTUAL_SHADOW_MAP_VISUALIZE_GPU_INVALIDATED_PAGE)
-		{
-			float3 CacheColor = float3(0, 0, 0);
-			if (bValidPageAddress)
-			{
-				bool bInvalidatedDynamic = (pPageMeta.Flags & VSM_EXTENDED_FLAG_INVALIDATE_DYNAMIC) != 0;
-				bool bInvalidatedStatic = (pPageMeta.Flags & VSM_EXTENDED_FLAG_INVALIDATE_STATIC) != 0;
-
-				if (bInvalidatedStatic)
-				{
-					CacheColor.x = 1.0f;
-				}
-				if (bInvalidatedDynamic)
-				{
-					CacheColor.y = 1.0f;
-				}
-			}
-
-			if (bOneLightVisible)
-			{
-				Output = float4(0.55f*CacheColor + 0.25f*vPageColor + 0.2f*Result.ShadowFactor.xxx, 1.0);
-			}
-			else
-			{
-				Output = float4(0.55f*CacheColor + 0.25f * Grayscale(vPageColor) + 0.2f*Result.ShadowFactor.xxx, 1.0);
-
-				Output = Accumulator + Output*0.25;
-				Output.a = 1.0;
-			}
-		}
-		else if ( VisualizeModeId == VIRTUAL_SHADOW_MAP_VISUALIZE_MERGED_PAGE)
-		{
-			// TODO: Maybe rethink this mode a bit
-			bool bMerged = ((pPageMeta.Flags & VSM_EXTENDED_FLAG_STATIC_DIRTY) != 0U);
-			if (bOneLightVisible)
-			{
-				float3 Color = float3(0, 1, 0);
-				if (bMerged)
-				{
-					Color = float3(1, 0, 0);
-				}
-				Output = float4(0.55f * Color + 0.25f * vPageColor + 0.2f * Result.ShadowFactor.xxx, 1.0);
-			}
-			else
-			{
-				float3 Color = float3(0, 0, 0);
-				if (bMerged)
-				{
-					Color = float3(1, 0, 0);
-				}
-				Output = float4(0.55f * Color + 0.25f * Grayscale(vPageColor) + 0.2f * Result.ShadowFactor.xxx, 1.0);
-
-				Output = Accumulator + Output*0.25;
-				Output.a = 1.0;
-			}
-		}
-		else if ( VisualizeModeId == VIRTUAL_SHADOW_MAP_VISUALIZE_GENERAL_DEBUG )
-		{
-			Output = float4(0.8f*Result.GeneralDebug + 0.2f*Result.ShadowFactor.xxx, 1.0);
-			
-			//Output.xyz = GreenToRedTurbo(Result.OccluderDistance / 1000.0f);
-			Output.xyz = (Result.OccluderDistance / 2000.0f).xxx;
-			Output.a = 1.0;
-
-			if (!bOneLightVisible)
-			{
-				Output = Accumulator + Output*0.25;
-				Output.a = 1.0;
-			}
-		}
-		else if ( VisualizeModeId == VIRTUAL_SHADOW_MAP_VISUALIZE_NANITE_OVERDRAW )
-		{
-			// This is just to get the raw physical address
-			FVirtualShadowMapSampleResult RawResult = SampleVirtualShadowMapTranslatedWorld(
-				VirtualShadowMapId, TranslatedWorldPosition);
-
-			const float OverdrawCount = float(VirtualShadowMap.PhysicalPagePool.Load(uint4(RawResult.PhysicalTexelAddress.xy, 2, 0))); // See FVisBufferPixel::WriteOverdraw
-			Output = float4(OverdrawCount, 0, 0, 1.0);
-
-			if (!bOneLightVisible)
-			{
-				Output.r += Accumulator.r;
-			}
-		}
-		/* TODO: Enable this and add to menu
-		else if ( VisualizeModeId == VIRTUAL_SHADOW_MAP_VISUALIZE_OCCLUDER_DISTANCE )
-		{
-			Output = (Result.OccluderDistance / 1000.0f).xxx;
-		}
-		*/
+		uint4 PackedA, PackedB;
+		Next.Pack(PackedA, PackedB);
+		OutVisualizationPackedDataA[PixelPos] = PackedA;
+		OutVisualizationPackedDataB[PixelPos] = PackedB;
 	}
-
-	if (Output.a > 0)
+	else
 	{
-		OutVisualize[PixelPos] = Output;
+		FVSMVisualizationSampleData In;
+		In.ShadowFactor = Result.ShadowFactor;
+		In.ClipmapOrMipLevel = Result.ClipmapOrMipLevel;
+		In.RayCount = Result.RayCount;
+		In.MaxRays = GetSMRTRayCount();
+		In.OverdrawCount = 0;
+		In.VirtualTexelAddress = Result.VirtualTexelAddress;
+		In.PhysicalPageFlags = pPageMeta.Flags;
+		In.bValidPageAddress = bValidPageAddress;
+		In.bOneLightVisible = bOneLightVisible;
+		In.GeneralDebug = Result.GeneralDebug;
+		In.OccluderDistance = Result.OccluderDistance;
+		In.NaniteOverdrawScale = 0;
+		In.bVisualizeCachedPagesOnly = bVisualizeCachedPagesOnly;
+
+		// Compute page offset for receiver mask lookup.
+		In.PageOffset = (FVSMPageOffset)0;
+		if (bValidPageAddress)
+		{
+			In.PageOffset = CalcPageOffset(int(pPageMeta.VirtualShadowMapId), pPageMeta.MipLevel, pPageMeta.PageAddress);
+		}
+
+		// Modes that don't need a postpass produce final color directly. Faster and more flexible.
+		float4 CurrentColor = GetVSMFalseColorForSample(VisualizeModeId, In);
+		float4 Accumulator = OutVisualize[PixelPos];
+		Accumulator = AccumulateVSMFalseColor(VisualizeModeId, CurrentColor, Accumulator, bOneLightVisible);
+
+		if (Accumulator.a > 0)
+		{
+			OutVisualize[PixelPos] = Accumulator;
+		}
 	}
 }
+#endif // VISUALIZE_OUTPUT
 
 #if USE_TILE_LIST
-uint bUseTileList;
 Buffer<uint> TileListData;
 #endif
 
@@ -932,6 +848,7 @@ uint2 GetTileCoord(uint2 GroupId)
 {
 	uint2 Out = GroupId.xy;
 	#if USE_TILE_LIST
+	const bool bUseTileList = ((Flags & FLAG_USE_TILE_LIST) != 0u);
 	IF_UBERSHADER(bUseTileList)
 	{
 		Out = UnpackTileCoord12bits(TileListData.Load(GroupId.x)); // Need to match SingleLayerWater tile encoding
@@ -946,14 +863,31 @@ void VirtualShadowMapProjection(
 	uint	GroupIndex			: SV_GroupIndex,
 	uint3	DispatchThreadId	: SV_DispatchThreadID )
 {
+	const bool bOnePassProjection = ((Flags & FLAG_ONE_PASS_PROJECTION) != 0u);
+	const bool bDirectWrite = ((Flags & FLAG_DIRECT_WRITE) != 0u);
+	const bool bModulateRGB = ((Flags & FLAG_MODULATE_RGB) != 0u);
+	const bool bVisualizeOutput = ((Flags & FLAG_VISUALIZE_OUTPUT) != 0u);
+	const bool bScaledResolution = ((Flags & FLAG_SCALED_RESOLUTION) != 0u);
+
 	const uint2 TileCoord = GetTileCoord(GroupId.xy);
 
 	// Morton order within a group so page access/atomics are more coherent and wave-swizzled gradients are possible.
 	uint2 LocalPixelPos = WORK_TILE_SIZE * TileCoord + MortonDecode(GroupIndex);
 	uint2 PixelPos = LocalPixelPos + uint2( ProjectionRect.xy );
-	if ( any( PixelPos >= uint2( ProjectionRect.zw ) ) )
+
+	if (any(PixelPos >= uint2( ProjectionRect.zw )))
 	{
 		return;
+	}
+
+	const uint2 OutputPos = PixelPos;
+	// When scaling is on, PixelPos is remapped to the full resolution pixel being projected (GBuffer/depth reads),
+	// while OutputPos is the scaled texel the result is written to.
+	if (bScaledResolution)
+	{
+		const int2 ViewRectMin = int2( View.ViewRectMinAndSize.xy );
+		const int2 ViewRectMax = ViewRectMin + int2( View.ViewRectMinAndSize.zw ) - 1;
+		PixelPos = uint2( clamp( int2( ( float2( OutputPos ) + 0.5f ) * InvResolutionScale ), ViewRectMin, ViewRectMax ) );
 	}
 	
 	float DeviceZ = SceneTexturesStruct.SceneDepthTexture.Load( int3( PixelPos, 0 ) ).r;
@@ -974,7 +908,7 @@ void VirtualShadowMapProjection(
 	const float3 TranslatedWorldPosition = SvPositionToTranslatedWorld( SvPosition );
 
 	const float ScreenRayLengthWorld = GetScreenRayLengthMultiplierForProjectionType(VirtualShadowMap.ScreenRayLength * SceneDepth).y;
-	const float Noise = BlueNoiseScalar(SvPosition.xy, View.StateFrameIndex);
+	const float Noise = BlueNoiseScalar(OutputPos, View.StateFrameIndex);
 
 	const FProjectionShadingInfo ShadingInfo = GetProjectionShadingInfo(PixelPos);
 
@@ -1009,6 +943,12 @@ void VirtualShadowMapProjection(
 				int VirtualShadowMapId = LightData.Internal.VirtualShadowMapId;
 
 				FLightShaderParameters Light = ConvertFromLocal(LightData);
+#if VISUALIZE_OUTPUT
+				if (bVisualizeOutput && VisualizeModeId == VIRTUAL_SHADOW_MAP_VISUALIZE_STATIC_MASK)
+				{
+					VSMCacheSliceOverride = VirtualShadowMap.StaticCachedArrayIndex;
+				}
+#endif
 				FVirtualShadowMapSampleResult Result = ProjectLight(
 					VirtualShadowMapId,
 					Light,
@@ -1029,6 +969,9 @@ void VirtualShadowMapProjection(
 					OutputVisualize( VirtualShadowMapId, PixelPos - View.ViewRectMin.xy, TranslatedWorldPosition, Result );
 				}
 				#endif // VISUALIZE_OUTPUT
+#if VISUALIZE_OUTPUT
+				VSMCacheSliceOverride = 0;
+#endif
 			}
 			else
 			{
@@ -1058,6 +1001,12 @@ void VirtualShadowMapProjection(
 		}
 #endif
 
+#if VISUALIZE_OUTPUT
+		if (bVisualizeOutput && VisualizeModeId == VIRTUAL_SHADOW_MAP_VISUALIZE_STATIC_MASK)
+		{
+			VSMCacheSliceOverride = VirtualShadowMap.StaticCachedArrayIndex;
+		}
+#endif
 		FVirtualShadowMapSampleResult Result = ProjectLight(
 			VirtualShadowMapId,
 			Light,
@@ -1069,7 +1018,24 @@ void VirtualShadowMapProjection(
 			Noise,
 			SubsurfaceOpacityMFP);
 
-		OutShadowFactor[ PixelPos ] = Result.ShadowFactor.xx;
+		BRANCH
+		if (bDirectWrite)
+		{
+			// Replicate what VirtualShadowMapCompositePS + its blend state would produce.
+			float2 ShadowFactor = Result.ShadowFactor.xx;
+			float4 OutShadowMask = bModulateRGB ? ShadowFactor.xxxx : EncodeLightAttenuation(float4(ShadowFactor.x, ShadowFactor.y, ShadowFactor.x, ShadowFactor.y));
+			if (!bModulateRGB)
+			{
+				// CW_RG in the composite blend state would mask BA; replicate by keeping clear value.
+				OutShadowMask.ba = 1.0f;
+			}
+			OutDirectShadowMask[PixelPos] = OutShadowMask;
+		}
+		else
+		{
+			// At scaled resolution, .y carries the projected pixel's depth for the depth-aware upsample in VirtualShadowMapCompositePS
+			OutShadowFactor[OutputPos] = bScaledResolution ? float2(Result.ShadowFactor, DeviceZ) : Result.ShadowFactor.xx;
+		}
 
 		#if VISUALIZE_OUTPUT
 		IF_UBERSHADER(bVisualizeOutput)
@@ -1077,6 +1043,9 @@ void VirtualShadowMapProjection(
 			OutputVisualize(VirtualShadowMapId, PixelPos - View.ViewRectMin.xy, TranslatedWorldPosition, Result);
 		}
 		#endif // VISUALIZE_OUTPUT
+#if VISUALIZE_OUTPUT
+		VSMCacheSliceOverride = 0;
+#endif
 
 	}
 #endif // !ONE_PASS_PROJECTION || UBERSHADER

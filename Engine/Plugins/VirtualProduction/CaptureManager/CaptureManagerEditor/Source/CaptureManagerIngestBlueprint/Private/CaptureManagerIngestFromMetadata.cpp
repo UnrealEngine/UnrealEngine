@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "CaptureManagerIngestFromMetadata.h"
 
@@ -49,7 +50,8 @@ static FStringView ToFormatExtension(ECaptureManagerAudioFormat InFormat)
 // Resolves an encoder command pattern: falls back to InDefaultArgs when custom args are empty,
 // then evaluates naming tokens in InTokenNamespace. Placeholders like {input}, {output}, {params}
 // are left unresolved here - the encoder command objects substitute those at execution time.
-static FString ResolveEncoderCommandPattern(
+// Unset when the editor began exiting before the game thread could evaluate the tokens.
+static TOptional<FString> ResolveEncoderCommandPattern(
 	const FString& InCustomArgs,
 	FStringView InDefaultArgs,
 	FStringView InTokenNamespace)
@@ -64,7 +66,7 @@ static FString ResolveEncoderCommandPattern(
 
 	// Naming tokens subsystem is game-thread only - marshal the call when invoked
 	// from a background task (async ingest path).
-	UE::CaptureManager::CallOnGameThread(
+	const bool bEvaluated = UE::CaptureManager::TryCallOnGameThread(
 		[&CommandPattern, &FilterArgs]()
 		{
 			if (GEngine)
@@ -76,6 +78,11 @@ static FString ResolveEncoderCommandPattern(
 			}
 		}
 	);
+
+	if (!bEvaluated)
+	{
+		return {};
+	}
 
 	return CommandPattern;
 }
@@ -89,7 +96,8 @@ UFootageCaptureData* IngestFromMetadata(
 	const FCaptureManagerConversionParams& InParams,
 	const FIngestPipelineOptions& InOptions,
 	FText& OutErrorMessage,
-	TOptional<FStopToken> InStopToken
+	TOptional<FStopToken> InStopToken,
+	FCaptureManagerIngestConversionProgress InOnConversionProgress
 )
 {
 	UFootageCaptureData* FootageCaptureData = nullptr;
@@ -145,17 +153,23 @@ UFootageCaptureData* IngestFromMetadata(
 			return FootageCaptureData;
 		}
 
-		FString AudioEncoderCommandPattern = ResolveEncoderCommandPattern(
+		TOptional<FString> AudioEncoderCommandPattern = ResolveEncoderCommandPattern(
 			InOptions.CustomAudioCommandArguments,
 			UE::CaptureManager::EncoderDefaults::AudioCommandArgs,
 			UE::CaptureManager::AudioEncoderTokens::Namespace);
-		ConverterParams.AudioEncoderConfig = FCaptureManagerEncoderConfig{ EncoderPath, MoveTemp(AudioEncoderCommandPattern) };
-
-		FString VideoEncoderCommandPattern = ResolveEncoderCommandPattern(
+		TOptional<FString> VideoEncoderCommandPattern = ResolveEncoderCommandPattern(
 			InOptions.CustomVideoCommandArguments,
 			UE::CaptureManager::EncoderDefaults::VideoCommandArgs,
 			UE::CaptureManager::VideoEncoderTokens::Namespace);
-		ConverterParams.VideoEncoderConfig = FCaptureManagerEncoderConfig{ EncoderPath, MoveTemp(VideoEncoderCommandPattern) };
+
+		if (!AudioEncoderCommandPattern.IsSet() || !VideoEncoderCommandPattern.IsSet())
+		{
+			OutErrorMessage = LOCTEXT("IngestInterruptedByExit", "Ingest was interrupted because the editor is shutting down");
+			return FootageCaptureData;
+		}
+
+		ConverterParams.AudioEncoderConfig = FCaptureManagerEncoderConfig{ EncoderPath, MoveTemp(AudioEncoderCommandPattern.GetValue()) };
+		ConverterParams.VideoEncoderConfig = FCaptureManagerEncoderConfig{ EncoderPath, MoveTemp(VideoEncoderCommandPattern.GetValue()) };
 	}
 
 	EMediaOrientation Rotation = EMediaOrientation::Original;
@@ -197,7 +211,11 @@ UFootageCaptureData* IngestFromMetadata(
 	ConverterParams.ExternalStopToken = InStopToken;
 
 	FCaptureDataConverter Converter;
-	FCaptureDataConverter::FProgressReporter ProgressReporter = FCaptureDataConverter::FProgressReporter::CreateLambda([](const double) {});
+	FCaptureDataConverter::FProgressReporter ProgressReporter = FCaptureDataConverter::FProgressReporter::CreateLambda(
+		[OnConversionProgress = MoveTemp(InOnConversionProgress)](const double InProgress)
+		{
+			OnConversionProgress.ExecuteIfBound(InProgress);
+		});
 	FCaptureDataConverterResult<void> ConversionResult = Converter.Run(ConverterParams, MoveTemp(ProgressReporter));
 
 	if (InStopToken.IsSet() && InStopToken->IsStopRequested())
@@ -220,8 +238,9 @@ UFootageCaptureData* IngestFromMetadata(
 	if (IngestCaptureDataParseResult.HasValue())
 	{
 		const bool bAutoSaveAssets = InOptions.bAutoSaveAssets;
-		CallOnGameThread(
-			[&FootageCaptureData, &IngestCaptureDataParseResult, &ConverterParams, bAutoSaveAssets, &OutErrorMessage]()
+		const EIngestAssetCreationProgress AssetCreationProgress = InOptions.AssetCreationProgress;
+		const bool bCreated = TryCallOnGameThread(
+			[&FootageCaptureData, &IngestCaptureDataParseResult, &ConverterParams, bAutoSaveAssets, AssetCreationProgress, &OutErrorMessage]()
 			{
 				check(IsInGameThread());
 
@@ -266,7 +285,7 @@ UFootageCaptureData* IngestFromMetadata(
 						}), EDelegateExecutionThread::InternalThread);
 
 				FIngestAssetCreator IngestAssetCreator;
-				TArray<FCaptureDataAssetInfo> CaptureDataAssetInfos = IngestAssetCreator.CreateAssets_GameThread(DataObjects, MoveTemp(Callback));
+				TArray<FCaptureDataAssetInfo> CaptureDataAssetInfos = IngestAssetCreator.CreateAssets_GameThread(DataObjects, MoveTemp(Callback), AssetCreationProgress);
 
 				if (CaptureDataAssetInfos.IsEmpty())
 				{
@@ -282,6 +301,11 @@ UFootageCaptureData* IngestFromMetadata(
 				}
 			}
 		);
+
+		if (!bCreated)
+		{
+			OutErrorMessage = LOCTEXT("IngestInterruptedByExit", "Ingest was interrupted because the editor is shutting down");
+		}
 	}
 	else
 	{

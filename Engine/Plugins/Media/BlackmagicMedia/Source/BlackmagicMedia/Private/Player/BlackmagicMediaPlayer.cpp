@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Player/BlackmagicMediaPlayer.h"
 
@@ -26,10 +27,9 @@
 #include "Styling/SlateStyle.h"
 #include "Templates/Atomic.h"
 
+#if WITH_EDITOR
 #include "Async/Async.h"
 #include "CaptureCardMediaSource.h"
-
-#if WITH_EDITOR
 #include "EngineAnalytics.h"
 #endif
 
@@ -88,14 +88,18 @@ namespace BlackmagicMediaPlayerHelpers
 
 		void Uninitialize()
 		{
-			FScopeLock Lock(&CallbackLock);
-			MediaPlayer = nullptr;
-
-			if (BlackmagicIdendifier.IsValid())
+			// Release() can drop the last reference and delete this, which destroys CallbackLock,
+			// so it has to run after the scope lock has been released rather than inside it.
 			{
-				MediaState = EMediaState::Stopped;
-				BlackmagicDesign::UnregisterCallbackForChannel(ChannelInfo, BlackmagicIdendifier);
-				BlackmagicIdendifier = BlackmagicDesign::FUniqueIdentifier();
+				FScopeLock Lock(&CallbackLock);
+				MediaPlayer = nullptr;
+
+				if (BlackmagicIdendifier.IsValid())
+				{
+					MediaState = EMediaState::Stopped;
+					BlackmagicDesign::UnregisterCallbackForChannel(ChannelInfo, BlackmagicIdendifier);
+					BlackmagicIdendifier = BlackmagicDesign::FUniqueIdentifier();
+				}
 			}
 
 			Release();
@@ -110,8 +114,11 @@ namespace BlackmagicMediaPlayerHelpers
 			OutAudioTrackFormat.SampleRate = LastSampleRate;
 		}
 
+		// Game thread only: MediaPlayer is nulled only by Uninitialize(), whose two callers both null EventCallback on the next line, so reaching this through a live EventCallback implies a live MediaPlayer.
 		void VerifyFrameDropCount_GameThread(const FString& InUrl)
 		{
+			check(MediaPlayer);
+
 			if (MediaPlayer->bVerifyFrameDropCount)
 			{
 				const int32 CurrentAudioDropCount = MediaPlayer->Samples->GetAudioFrameDropCount();
@@ -153,8 +160,7 @@ namespace BlackmagicMediaPlayerHelpers
 
 		virtual void Release() override
 		{
-			--RefCounter;
-			if (RefCounter == 0)
+			if (--RefCounter == 0)
 			{
 				delete this;
 			}
@@ -230,8 +236,21 @@ namespace BlackmagicMediaPlayerHelpers
 					}
 
 					DecodedTimecode = FTimecode(InFrameInfo.Timecode.Hours, InFrameInfo.Timecode.Minutes, InFrameInfo.Timecode.Seconds, InFrameInfo.Timecode.Frames, InFrameInfo.Timecode.bIsDropFrame);
-					DecodedTimecodeF2 = DecodedTimecode;
-					++DecodedTimecodeF2->Frames;
+
+					// One VideoFrameRate tick on, derived through the frame number rather than ++Frames so
+					// the last frame of a second rolls over; matches FBobDeinterlacer's fallback derivation.
+					// A tick is one field only for FieldDominance == Interlaced, where the SDK reports the
+					// field rate (verified on 1080i60: 60000/1000, field-linear timecode); other dominances
+					// report a frame rate.
+					//
+					// TODO: ProgressiveSegmentedFrame reports a frame rate but still reaches FBobDeinterlacer
+					// (bIsProgressivePicture is true only for Progressive), so its second sample gets a
+					// timecode duplicating the next frame's, on top of the pre-existing whole-frame time
+					// offset. Gating here would not help - the deinterlacer derives the same value when
+					// TimecodeF2 is unset. A fix needs FVideoFrame to carry the field dominance, and PsF
+					// arrives as two field interrupts (see AjaCustomTimeStep.cpp), so whether to deinterlace
+					// it at all is a design question.
+					DecodedTimecodeF2 = FTimecode::FromFrameNumber(DecodedTimecode->ToFrameNumber(MediaPlayer->VideoFrameRate) + 1, MediaPlayer->VideoFrameRate, DecodedTimecode->bDropFrameFormat);
 
 					const FFrameNumber ConvertedFrameNumber = DecodedTimecode.GetValue().ToFrameNumber(MediaPlayer->VideoFrameRate);
 					const double NumberOfSeconds = ConvertedFrameNumber.Value * MediaPlayer->VideoFrameRate.AsInterval();
@@ -293,6 +312,11 @@ namespace BlackmagicMediaPlayerHelpers
 						SampleFormat = EMediaTextureSampleFormat::YUVv210;
 						EncodePixelFormat = EMediaIOCoreEncodePixelFormat::YUVv210;
 						OutputFilename = FString::Printf(TEXT("Blackmagic_Output_10_YUV_ch%d"), ChannelInfo.DeviceIndex);
+						break;
+					case BlackmagicDesign::EPixelFormat::pf_10BitsRGB:
+						SampleFormat = EMediaTextureSampleFormat::RGB10_BE;
+						EncodePixelFormat = EMediaIOCoreEncodePixelFormat::R210;
+						OutputFilename = FString::Printf(TEXT("Blackmagic_Output_10_RGB_ch%d"), ChannelInfo.DeviceIndex);
 						break;
 					}
 
@@ -375,7 +399,6 @@ namespace BlackmagicMediaPlayerHelpers
 						}
 
 						auto TextureSample = MediaPlayer->TextureSamplePool->AcquireShared();
-						TextureSample->SetColorConversionSettings(MediaPlayer->OCIOSettings);
 						bool bInitializeResult = false;
 						if (bGPUDirectTexturesAvailable)
 						{
@@ -401,6 +424,8 @@ namespace BlackmagicMediaPlayerHelpers
 
 						if (bInitializeResult)
 						{
+							TextureSample->SetColorConversionSettings(MediaPlayer->OCIOSettings);
+
 							if (bGPUDirectTexturesAvailable && MediaPlayer->CanUseGPUTextureTransfer())
 							{
 								// Mark this sample ready for GPU transfer
@@ -415,6 +440,7 @@ namespace BlackmagicMediaPlayerHelpers
 					}
 					else
 					{
+						// Second-field timecode for bob's second sample; only consumed when StaggerFrames is on.
 						UE::MediaIOCore::FVideoFrame FrameInfo
 						{
 							InFrameInfo.VideoBuffer,
@@ -426,7 +452,8 @@ namespace BlackmagicMediaPlayerHelpers
 							DecodedTime,
 							MediaPlayer->VideoFrameRate,
 							DecodedTimecode,
-							MediaPlayer->BlackmagicColorSettings
+							MediaPlayer->BlackmagicColorSettings,
+							DecodedTimecodeF2
 						};
 
 						const TArray<TSharedRef<FMediaIOCoreTextureSampleBase>> DeinterlacedSamples = MediaPlayer->Deinterlace(FrameInfo);
@@ -443,23 +470,20 @@ namespace BlackmagicMediaPlayerHelpers
 
 		virtual void OnFrameFormatChanged(const BlackmagicDesign::FFormatInfo& NewFormat) override
 		{
+			FScopeLock Lock(&CallbackLock);
+
+			if (MediaPlayer == nullptr)
+			{
+				return;
+			}
+
 			if (MediaPlayer->bAutoDetect)
 			{
-				// NewFormat carries the frame rate (30/1 for 1080i60). FMediaIOMode stores the field
-				// rate for interlaced standards (see FBlackmagicDeviceProvider::ToMediaMode), so double
-				// the numerator to keep the auto-detected path consistent with manual mode selection.
-				uint32 EffectiveNumerator = NewFormat.FrameRateNumerator;
-				if (NewFormat.FieldDominance == BlackmagicDesign::EFieldDominance::Interlaced)
-				{
-					EffectiveNumerator *= 2;
-				}
-
-				MediaPlayer->VideoFrameRate = FFrameRate(EffectiveNumerator, NewFormat.FrameRateDenominator);
+				MediaPlayer->VideoFrameRate = FFrameRate(NewFormat.FrameRateNumerator, NewFormat.FrameRateDenominator);
 				MediaPlayer->BaseSettings.FrameRate = MediaPlayer->VideoFrameRate;
 
 				MediaPlayer->VideoTrackFormat.Dim = FIntPoint(NewFormat.Width, NewFormat.Height);
 				MediaPlayer->VideoTrackFormat.FrameRate = MediaPlayer->VideoFrameRate.AsDecimal();
-				MediaPlayer->VideoTrackFormat.FrameRates = TRange<float>(MediaPlayer->VideoTrackFormat.FrameRate);
 
 				MediaPlayer->SetupSampleChannels();
 
@@ -471,7 +495,7 @@ namespace BlackmagicMediaPlayerHelpers
 			}
 			else
 			{
-				UE_LOGF(LogBlackmagicMedia, Error, "The video format changed for '%ls'.", MediaPlayer ? *MediaPlayer->GetUrl() : TEXT("<Invalid>"));
+				UE_LOGF(LogBlackmagicMedia, Error, "The video format changed for '%ls'.", *MediaPlayer->GetUrl());
 				MediaState = EMediaState::Error;
 			}
 		}
@@ -567,7 +591,7 @@ void FBlackmagicMediaPlayer::Close()
 
 FGuid FBlackmagicMediaPlayer::GetPlayerPluginGUID() const
 {
-	static FGuid PlayerPluginGUID(0x62a47ff5, 0xf61243a1, 0x9b377536, 0xc906c883);
+	static constexpr FGuid PlayerPluginGUID(0x62a47ff5, 0xf61243a1, 0x9b377536, 0xc906c883);
 	return PlayerPluginGUID;
 }
 
@@ -606,7 +630,19 @@ bool FBlackmagicMediaPlayer::Open(const FString& Url, const IMediaOptions* Optio
 	ChannelOptions.FormatInfo.DisplayMode = Options->GetMediaOption(BlackmagicMediaOption::BlackmagicVideoFormat, (int64)BlackmagicMediaOption::DefaultVideoFormat);
 	BlackmagicColorFormat = (EBlackmagicMediaSourceColorFormat)(Options->GetMediaOption(BlackmagicMediaOption::ColorFormat, (int64)EBlackmagicMediaSourceColorFormat::YUV8));
 
-	ChannelOptions.PixelFormat = BlackmagicColorFormat == EBlackmagicMediaSourceColorFormat::YUV8 ? BlackmagicDesign::EPixelFormat::pf_8Bits : BlackmagicDesign::EPixelFormat::pf_10Bits;
+	switch (BlackmagicColorFormat)
+	{
+	case EBlackmagicMediaSourceColorFormat::YUV8:
+		ChannelOptions.PixelFormat = BlackmagicDesign::EPixelFormat::pf_8Bits;
+		break;
+	case EBlackmagicMediaSourceColorFormat::RGB10_444:
+		ChannelOptions.PixelFormat = BlackmagicDesign::EPixelFormat::pf_10BitsRGB;
+		break;
+	case EBlackmagicMediaSourceColorFormat::YUV10:
+	default:
+		ChannelOptions.PixelFormat = BlackmagicDesign::EPixelFormat::pf_10Bits;
+		break;
+	}
 	
 	switch (TimecodeFormat)
 	{
@@ -743,50 +779,6 @@ void FBlackmagicMediaPlayer::AddVideoSampleAfterGPUTransfer_RenderThread(const T
 }
 
 #if WITH_EDITOR
-void FBlackmagicMediaPlayer::PublishAutoDetectedFormatToSource(const BlackmagicDesign::FFormatInfo& NewFormat)
-{
-	TWeakObjectPtr<UObject> WeakSourceObj = MediaSourceObject;
-	BlackmagicDesign::FFormatInfo Snapshot = NewFormat;
-	AsyncTask(ENamedThreads::GameThread, [WeakSourceObj, Snapshot]()
-	{
-		UBlackmagicMediaSource* Source = Cast<UBlackmagicMediaSource>(WeakSourceObj.Get());
-		if (!Source)
-		{
-			return;
-		}
-
-		// Start from the configured connection (Device, Port, TransportType) and only overwrite the
-		// mode fields the SDK actually detects (Resolution, FrameRate, Standard). Other FMediaIOMode
-		// fields, notably DeviceModeIdentifier, are inherited from the asset and may be stale.
-		FMediaIOConfiguration Detected = Source->MediaConfiguration;
-		Detected.MediaMode.Resolution = FIntPoint(Snapshot.Width, Snapshot.Height);
-		Detected.MediaMode.FrameRate = FFrameRate(Snapshot.FrameRateNumerator, Snapshot.FrameRateDenominator);
-		switch (Snapshot.FieldDominance)
-		{
-		case BlackmagicDesign::EFieldDominance::Progressive:
-			Detected.MediaMode.Standard = EMediaIOStandardType::Progressive;
-			break;
-		case BlackmagicDesign::EFieldDominance::Interlaced:
-			Detected.MediaMode.Standard = EMediaIOStandardType::Interlaced;
-			// Snapshot carries the frame rate (30/1 for 1080i60). FMediaIOMode stores the field rate
-			// for interlaced standards (see FBlackmagicDeviceProvider::ToMediaMode), so double the
-			// numerator to keep the auto-detected path consistent with manual mode selection.
-			Detected.MediaMode.FrameRate.Numerator *= 2;
-			break;
-		case BlackmagicDesign::EFieldDominance::ProgressiveSegmentedFrame:
-			Detected.MediaMode.Standard = EMediaIOStandardType::ProgressiveSegmentedFrame;
-			break;
-		default:
-			checkNoEntry();
-			break;
-		}
-
-		Source->SetLastDetectedConfiguration(Detected);
-	});
-}
-#endif //WITH_EDITOR
-
-#if WITH_EDITOR
 FString FBlackmagicMediaPlayer::GetAnalyticsEventPrefix() const
 {
 	return TEXT("MediaFramework.Blackmagic");
@@ -845,7 +837,45 @@ void FBlackmagicMediaPlayer::GetAnalyticsEventAttributes(const FString& EventNam
 
 	InOutAttributes.Add(FAnalyticsEventAttribute(TEXT("UsesOCIO"), OCIOSettings.IsValid() && OCIOSettings->IsValid() ? TEXT("Yes") : TEXT("No")));
 }
-#endif
+
+void FBlackmagicMediaPlayer::PublishAutoDetectedFormatToSource(const BlackmagicDesign::FFormatInfo& NewFormat)
+{
+	TWeakObjectPtr<UObject> WeakSourceObj = MediaSourceObject;
+	BlackmagicDesign::FFormatInfo Snapshot = NewFormat;
+	AsyncTask(ENamedThreads::GameThread, [WeakSourceObj, Snapshot]()
+	{
+		UBlackmagicMediaSource* Source = Cast<UBlackmagicMediaSource>(WeakSourceObj.Get());
+		if (!Source)
+		{
+			return;
+		}
+
+		// Start from the configured connection (Device, Port, TransportType) and only overwrite the
+		// mode fields the SDK actually detects (Resolution, FrameRate, Standard). Other FMediaIOMode
+		// fields, notably DeviceModeIdentifier, are inherited from the asset and may be stale.
+		FMediaIOConfiguration Detected = Source->MediaConfiguration;
+		Detected.MediaMode.Resolution = FIntPoint(Snapshot.Width, Snapshot.Height);
+		Detected.MediaMode.FrameRate = FFrameRate(Snapshot.FrameRateNumerator, Snapshot.FrameRateDenominator);
+		switch (Snapshot.FieldDominance)
+		{
+		case BlackmagicDesign::EFieldDominance::Progressive:
+			Detected.MediaMode.Standard = EMediaIOStandardType::Progressive;
+			break;
+		case BlackmagicDesign::EFieldDominance::Interlaced:
+			Detected.MediaMode.Standard = EMediaIOStandardType::Interlaced;
+			break;
+		case BlackmagicDesign::EFieldDominance::ProgressiveSegmentedFrame:
+			Detected.MediaMode.Standard = EMediaIOStandardType::ProgressiveSegmentedFrame;
+			break;
+		default:
+			checkNoEntry();
+			break;
+		}
+
+		Source->SetLastDetectedConfiguration(Detected);
+	});
+}
+#endif //WITH_EDITOR
 
 #undef LOCTEXT_NAMESPACE
 

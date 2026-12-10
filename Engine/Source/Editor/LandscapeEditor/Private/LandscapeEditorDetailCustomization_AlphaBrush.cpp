@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "LandscapeEditorDetailCustomization_AlphaBrush.h"
 #include "UnrealClient.h"
@@ -11,6 +12,7 @@
 #include "Widgets/SViewport.h"
 #include "CanvasItem.h"
 #include "LandscapeEditorObject.h"
+#include "LandscapeEditorPrivate.h"
 
 #include "DetailLayoutBuilder.h"
 #include "IDetailPropertyRow.h"
@@ -149,11 +151,11 @@ public:
 	}
 
 private:
-	TAttribute<UTexture2D*> Texture;
-	TAttribute<uint8> TextureChannel;
+	TAttribute<UTexture2D*> Texture = nullptr;
+	TAttribute<uint8> TextureChannel = INDEX_NONE;
 
-	mutable UTexture2D* CachedTexture;
-	mutable uint8 CachedTextureChannel;
+	mutable UTexture2D* CachedTexture = nullptr;
+	mutable uint8 CachedTextureChannel = INDEX_NONE;
 	mutable bool bCanRender = false;
 
 	TSharedPtr<FTextureMaskThumbnailViewportClient> ViewportClient;
@@ -197,7 +199,7 @@ TSharedRef<IDetailCustomization> FLandscapeEditorDetailCustomization_AlphaBrush:
 BEGIN_SLATE_FUNCTION_BUILD_OPTIMIZATION
 void FLandscapeEditorDetailCustomization_AlphaBrush::CustomizeDetails(IDetailLayoutBuilder& DetailBuilder)
 {
-	if (!IsBrushSetActive("BrushSet_Alpha") && !IsBrushSetActive("BrushSet_Pattern"))
+	if (!IsBrushSetActive(UE::Landscape::Editor::Private::Brush::Alpha) && !IsBrushSetActive(UE::Landscape::Editor::Private::Brush::Pattern))
 	{
 		return;
 	}
@@ -259,7 +261,7 @@ void FLandscapeEditorDetailCustomization_AlphaBrush::CustomizeDetails(IDetailLay
 
 	BrushSettingsCategory.AddProperty(PropertyHandle_AlphaTextureChannel);
 
-	if (IsBrushSetActive("BrushSet_Pattern"))
+	if (IsBrushSetActive(UE::Landscape::Editor::Private::Brush::Pattern))
 	{
 		TSharedRef<IPropertyHandle> PropertyHandle_bUseWorldSpacePatternBrush = DetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(ULandscapeEditorObject, bUseWorldSpacePatternBrush));
 		TSharedRef<IPropertyHandle> PropertyHandle_AlphaBrushScale    = DetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(ULandscapeEditorObject, AlphaBrushScale));
@@ -295,7 +297,7 @@ END_SLATE_FUNCTION_BUILD_OPTIMIZATION
 
 bool FLandscapeEditorDetailCustomization_AlphaBrush::OnAssetDraggedOver(TArrayView<FAssetData> InAssets)
 {
-	return Cast<UTexture2D>(InAssets[0].GetAsset()) != nullptr;
+	return !InAssets.IsEmpty() && Cast<UTexture2D>(InAssets[0].GetAsset()) != nullptr;
 }
 
 void FLandscapeEditorDetailCustomization_AlphaBrush::OnAssetDropped(const FDragDropEvent&, TArrayView<FAssetData> InAssets, TSharedRef<IPropertyHandle> PropertyHandle_AlphaTexture)

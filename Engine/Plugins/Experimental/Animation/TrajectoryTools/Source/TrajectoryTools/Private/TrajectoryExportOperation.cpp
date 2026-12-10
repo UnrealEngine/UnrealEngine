@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "TrajectoryExportOperation.h"
 
@@ -44,6 +45,8 @@ void FTrajectoryExportSettings::Reset()
 	OriginTime = 0;
 	bShouldOverwriteExistingFiles = false;
 	bShouldExportOnlyAnimatedBones = true;
+	bEnableRootMotion = true;
+	RootBakeMode = ETrajectoryRootBakeMode::TrajectoryAndRootBone;
 }
 
 bool FTrajectoryExportAssetInfo::IsExportPathValid() const
@@ -308,7 +311,7 @@ void UTrajectoryExportOperation::ExportDataToAssets(const FTrajectoryExportConte
 			
 			AssetToProcess->SetSkeleton(Skeleton);
 			AssetToProcess->SetPreviewMesh(Skeleton->GetPreviewMesh());
-			AssetToProcess->bEnableRootMotion = true;
+			AssetToProcess->bEnableRootMotion = Context.Settings.bEnableRootMotion;
 		}
 		
 		const bool bShouldTransact = GeneratedAsset == nullptr;
@@ -421,11 +424,35 @@ void UTrajectoryExportOperation::ExportDataToAssets(const FTrajectoryExportConte
 			{
 				if (bIsRootBone)
 				{
-					const FQuat& DoubleQuat = FinalTrajectory.Samples[KeyIndex].Orientation;
-					const FVector& DoubleVec = FinalTrajectory.Samples[KeyIndex].Position;
+					// Root bone (index 0) stays in component space, the conversion (component to local) loop above skips it.
+					const FTransform& RootBoneTransformInComponentSpace = LocalSpacePoses[KeyIndex][0];
+					const FTransform TrajectoryTransformInWorldSpace(FinalTrajectory.Samples[KeyIndex].Orientation, FinalTrajectory.Samples[KeyIndex].Position);
+
+					FTransform BakedRootTransform;
+					switch (Context.Settings.RootBakeMode)
+					{
+						case ETrajectoryRootBakeMode::TrajectoryOnly:
+							BakedRootTransform = TrajectoryTransformInWorldSpace;
+							break;
+						
+						case ETrajectoryRootBakeMode::TrajectoryAndRootBone:
+							BakedRootTransform = RootBoneTransformInComponentSpace * TrajectoryTransformInWorldSpace;
+							break;
+						
+						case ETrajectoryRootBakeMode::RootBoneOnly:
+							BakedRootTransform = RootBoneTransformInComponentSpace;
+							break;
+						
+						default:
+							checkNoEntry();
+							break;
+					}
+
+					const FVector Pos = BakedRootTransform.GetLocation();
+					const FQuat Rot = BakedRootTransform.GetRotation();
 					
-					RawTrack.PosKeys[KeyIndex] = FVector3f(DoubleVec.X, DoubleVec.Y, DoubleVec.Z);
-					RawTrack.RotKeys[KeyIndex] = FQuat4f(DoubleQuat.X, DoubleQuat.Y, DoubleQuat.Z, DoubleQuat.W);
+					RawTrack.PosKeys[KeyIndex] = FVector3f(Pos.X, Pos.Y, Pos.Z);
+					RawTrack.RotKeys[KeyIndex] = FQuat4f(Rot.X, Rot.Y, Rot.Z, Rot.W);
 					RawTrack.ScaleKeys[KeyIndex] = FVector3f(1.0f, 1.0f, 1.0f);
 				}
 				else

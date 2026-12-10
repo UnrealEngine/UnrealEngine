@@ -1,8 +1,11 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
 #include "ToolableTimelineDragOperation.h"
+
+struct FMovieSceneMarkedFrame;
 
 namespace UE::Sequencer::ToolableTimeline
 {
@@ -28,11 +31,21 @@ public:
 
 	void ApplyDelta(const TSharedRef<FToolableTimeline>& InTimeline, const FFrameTime& InTotalDeltaTime);
 
-	void SortMarkedFrames(const TSharedRef<FToolableTimeline>& InTimeline);
+	/** Write the cached initial frame numbers back verbatim, bypassing ApplyDelta's snapping so a
+	 * cancelled drag cannot mutate off-grid marks */
+	void RestoreInitialMarkTimes(const TSharedRef<FToolableTimeline>& InTimeline);
+
+	bool SortMarkedFrames(const TSharedRef<FToolableTimeline>& InTimeline);
 
 private:
 	void CacheMarks(const FMouseInputData& InMouseInput, const int32 InHitMarkIndex, const bool bInFallbackToHitMark);
 	void CacheMarks(const FMouseInputData& InMouseInput, const TSet<int32>& InMarkedFrames);
+
+	/** Cache a mark's start frame as both its initial and current drag time. Callers validate the index. */
+	void AddMarkToCache(const TArray<FMovieSceneMarkedFrame>& InMarkedFrames, const int32 InMarkIndex);
+
+	/** Whether every cached index still names the mark this drag last wrote */
+	bool AreCachedMarksCurrent(const TArray<FMovieSceneMarkedFrame>& InMarkedFrames) const;
 
 	FFrameTime Recompute(const FMouseInputData& InMouseInput
 		, const FFrameRate& InTickResolution, const FFrameRate& InDisplayRate, const bool bInSnapEnabled);

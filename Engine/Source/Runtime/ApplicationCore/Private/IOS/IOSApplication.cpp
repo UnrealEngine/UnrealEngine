@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "IOS/IOSApplication.h"
 
@@ -31,7 +32,6 @@ FIOSApplication* FIOSApplication::CreateIOSApplication()
 FIOSApplication::FIOSApplication()
 	: GenericApplication(MakeShareable(new FIOSCursor()))
 	, InputInterface( FIOSInputInterface::Create( MessageHandler ) )
-	, bHasLoadedInputPlugins(false)
 #if WITH_ACCESSIBILITY
 	, AccessibilityAnnouncementDelayTimer(Nil)
 #endif
@@ -62,8 +62,6 @@ FIOSApplication::FIOSApplication()
 
 FIOSApplication::~FIOSApplication()
 {
-	IModularFeatures::Get().OnModularFeatureRegistered().RemoveAll(this);
-
 #if WITH_ACCESSIBILITY
 	if (AccessibilityAnnouncementDelayTimer)
 	{
@@ -168,11 +166,10 @@ void FIOSApplication::SetMessageHandler( const TSharedRef< FGenericApplicationMe
 	GenericApplication::SetMessageHandler(InMessageHandler);
 	InputInterface->SetMessageHandler(InMessageHandler);
 
-	TArray<IInputDeviceModule*> PluginImplementations = IModularFeatures::Get().GetModularFeatureImplementations<IInputDeviceModule>(IInputDeviceModule::GetModularFeatureName());
-	for (auto DeviceIt = ExternalInputDevices.CreateIterator(); DeviceIt; ++DeviceIt)
+	ForEachInputDevice([&InMessageHandler](const TSharedPtr<IInputDevice>& Device)
 	{
-		(*DeviceIt)->SetMessageHandler(InMessageHandler);
-	}
+		Device->SetMessageHandler(InMessageHandler);
+	});
 }
 
 #if WITH_ACCESSIBILITY
@@ -188,33 +185,12 @@ void FIOSApplication::SetAccessibleMessageHandler(const TSharedRef<FGenericAcces
 }
 #endif
 
-void FIOSApplication::AddExternalInputDevice(TSharedPtr<IInputDevice> InputDevice)
-{
-	if (InputDevice.IsValid())
-	{
-		ExternalInputDevices.Add(MoveTemp(InputDevice));
-	}
-}
-
 void FIOSApplication::PollGameDeviceState( const float TimeDelta )
 {
 	@autoreleasepool
 	{
 		// Create all externally-implemented input devices from loaded modules.
-		if (!bHasLoadedInputPlugins)
-		{
-			TArray<IInputDeviceModule*> PluginImplementations = IModularFeatures::Get().GetModularFeatureImplementations<IInputDeviceModule>(IInputDeviceModule::GetModularFeatureName());
-			for (auto InputPluginIt = PluginImplementations.CreateIterator(); InputPluginIt; ++InputPluginIt)
-			{
-				TSharedPtr<IInputDevice> Device = (*InputPluginIt)->CreateInputDevice(MessageHandler);
-				AddExternalInputDevice(MoveTemp(Device));
-			}
-
-			// Modules loaded after this point are handled by this callback
-			IModularFeatures::Get().OnModularFeatureRegistered().AddRaw(this, &FIOSApplication::OnInputDeviceModuleRegistered);
-
-			bHasLoadedInputPlugins = true;
-		}
+		RegisterInputDeviceModules();
 
 		// Poll game device state and send new events
 		{
@@ -229,11 +205,11 @@ void FIOSApplication::PollGameDeviceState( const float TimeDelta )
 		// Poll externally-implemented devices
 		{
 			QUICK_SCOPE_CYCLE_COUNTER(STAT_IOSApplication_ExternalInputDevice);
-			for (auto DeviceIt = ExternalInputDevices.CreateIterator(); DeviceIt; ++DeviceIt)
+			ForEachInputDevice([TimeDelta](const TSharedPtr<IInputDevice>& Device)
 			{
-				(*DeviceIt)->Tick(TimeDelta);
-				(*DeviceIt)->SendControllerEvents();
-			}
+				Device->Tick(TimeDelta);
+				Device->SendControllerEvents();
+			});
 		}
 	}
 }
@@ -322,56 +298,10 @@ void FIOSApplication::CacheDisplayMetrics(UIInterfaceOrientation Orientation)
 {
 	CachedOrientation = Orientation;
 	
-	// Insets are given in whatever actual orientation the window has
+	// Read as laid out for the orientation the window has now; after a rotation the transition completion refreshes them
+	// through UpdateSafeZoneAfterRotation once the final layout is in
 	UIWindow* Window = [[[UIApplication sharedApplication] delegate] window];
-	UIEdgeInsets OrientatedInsets = [Window safeAreaInsets];
-
-	if (GIOSDelayRotationUntilPresent)
-	{
-		// After queueing a new orientation, the actual rotation hasn't occurred yet. 
-		// We can attempt to adjust our current insets to the new orientation, but they are not entirely accurate as iOS adds an inset for the home swipe bar to the current orientation bottom.
-		UIEdgeInsets PortraitInsets;
-
-		// Convert current orientation to portrait
-		switch ([Window.windowScene interfaceOrientation])
-		{
-		case UIInterfaceOrientationPortraitUpsideDown:
-			PortraitInsets = UIEdgeInsetsMake(OrientatedInsets.bottom, OrientatedInsets.right, OrientatedInsets.top, OrientatedInsets.left);
-			break;
-		case UIInterfaceOrientationLandscapeLeft:
-			PortraitInsets = UIEdgeInsetsMake(OrientatedInsets.right, OrientatedInsets.top, OrientatedInsets.left, OrientatedInsets.bottom);
-			break;
-		case UIInterfaceOrientationLandscapeRight:
-			PortraitInsets = UIEdgeInsetsMake(OrientatedInsets.left, OrientatedInsets.bottom, OrientatedInsets.right, OrientatedInsets.top);
-			break;
-		case UIInterfaceOrientationPortrait:
-		default:
-			PortraitInsets = OrientatedInsets;
-			break;	
-		}
-
-		// Convert portrait to new orientation and cache
-		switch (Orientation)
-		{
-		case UIInterfaceOrientationPortraitUpsideDown:
-			CachedInsets = UIEdgeInsetsMake(PortraitInsets.bottom, PortraitInsets.right, PortraitInsets.top, PortraitInsets.left);
-			break;
-		case UIInterfaceOrientationLandscapeLeft:
-			CachedInsets = UIEdgeInsetsMake(PortraitInsets.left, PortraitInsets.bottom, PortraitInsets.right, PortraitInsets.top);
-			break;
-		case UIInterfaceOrientationLandscapeRight:
-			CachedInsets = UIEdgeInsetsMake(PortraitInsets.right, PortraitInsets.top, PortraitInsets.left, PortraitInsets.bottom);
-			break;
-		case UIInterfaceOrientationPortrait:
-		default:
-			CachedInsets = PortraitInsets;
-			break;	
-		}
-	}
-	else
-	{
-		CachedInsets = OrientatedInsets;
-	}
+	CachedInsets = [Window safeAreaInsets];
 
 #if IOS_ROTATION_DEBUG_LOGGING
 	FPlatformMisc::LowLevelOutputDebugStringf(TEXT("[rotation] CachedInsets top:%f left:%f bottom:%f right:%f\n"), CachedInsets.top, CachedInsets.left, CachedInsets.bottom, CachedInsets.right);
@@ -468,17 +398,6 @@ TSharedRef<FIOSWindow> FIOSApplication::FindWindowByAppDelegateView()
 	}
     check(false);
     return Windows[0];
-}
-
-void FIOSApplication::OnInputDeviceModuleRegistered(const FName& Type, IModularFeature* ModularFeature)
-{
-	if (Type == IInputDeviceModule::GetModularFeatureName())
-	{
-		IInputDeviceModule* Module = static_cast<IInputDeviceModule*>(ModularFeature);
-
-		TSharedPtr<IInputDevice> Device = Module->CreateInputDevice(MessageHandler);
-		AddExternalInputDevice(MoveTemp(Device));
-	}
 }
 
 #if WITH_ACCESSIBILITY

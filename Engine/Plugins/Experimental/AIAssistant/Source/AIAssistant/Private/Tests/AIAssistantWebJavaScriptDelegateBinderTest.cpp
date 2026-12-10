@@ -1,12 +1,12 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Containers/UnrealString.h"
 #include "Misc/AutomationTest.h"
 #include "UObject/Object.h"
-#include "UObject/StrongObjectPtr.h"
+#include "UObject/Package.h"
 
 #include "AIAssistantTestFlags.h"
-#include "AIAssistantTestObject.h"
 #include "AIAssistantFakeWebJavaScriptDelegateBinder.h"
 #include "AIAssistantWebJavaScriptDelegateBinder.h"
 
@@ -14,43 +14,37 @@
 
 using namespace UE::AIAssistant;
 
-// Create a UObject, the type doesn't matter for these tests.
-static TStrongObjectPtr<UAIAssistantTestObject> CreateUObject()
-{
-	return TStrongObjectPtr<UAIAssistantTestObject>(NewObject<UAIAssistantTestObject>());
-}
-
 const FString ObjectName(TEXT("ObjectToBind"));
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 	FAIAssistantWebJavaScriptDelegateBinderTestBindUnbind,
-	"AI.Assistant.WebJavaScriptDelegateBinder.BindUnbind",
+	"AIAssistant.Assistant.WebJavaScriptDelegateBinder.BindUnbind",
 	AIAssistantTest::Flags);
 
 bool FAIAssistantWebJavaScriptDelegateBinderTestBindUnbind::RunTest(
 	const FString& UnusedParameters)
 {
-	auto Object = CreateUObject();
+	UObject* Object = GetTransientPackage();
 	FFakeWebJavaScriptDelegateBinder Binder;
-	Binder.BindUObject(ObjectName, Object.Get());
+	Binder.BindUObject(ObjectName, Object);
 	(void)TestEqual(TEXT("NumberOfBoundObjects"), 1, Binder.BoundObjects.Num());
-	Binder.UnbindUObject(ObjectName, Object.Get());
+	Binder.UnbindUObject(ObjectName, Object);
 	(void)TestEqual(TEXT("NumberOfBoundObjects"), 0, Binder.BoundObjects.Num());
 	return true;
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 	FAIAssistantScopedWebJavaScriptDelegateBinderTestBindUnbind,
-	"AI.Assistant.ScopedWebJavaScriptDelegateBinder.BindUnbind",
+	"AIAssistant.Assistant.ScopedWebJavaScriptDelegateBinder.BindUnbind",
 	AIAssistantTest::Flags);
 
 bool FAIAssistantScopedWebJavaScriptDelegateBinderTestBindUnbind::RunTest(
 	const FString& UnusedParameters)
 {
-	auto Object = CreateUObject();
+	UObject* Object = GetTransientPackage();
 	FFakeWebJavaScriptDelegateBinder Binder;
 	{
-		FScopedWebJavaScriptDelegateBinder ScopedBinder(Binder, ObjectName, Object.Get());
+		FScopedWebJavaScriptDelegateBinder ScopedBinder(Binder, ObjectName, Object);
 		(void)TestEqual(TEXT("NumberOfBoundObjects"), 1, Binder.BoundObjects.Num());
 	}
 	(void)TestEqual(TEXT("NumberOfBoundObjects"), 0, Binder.BoundObjects.Num());

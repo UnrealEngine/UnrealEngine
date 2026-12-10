@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "ChaosClothAsset/ClothEditorToolkit.h"
 #include "ChaosClothAsset/ChaosClothAssetEditorModule.h"
@@ -21,6 +22,8 @@
 #include "Tools/EdModeInteractiveToolsContext.h"
 #include "Framework/Docking/LayoutExtender.h"
 #include "AssetEditorModeManager.h"
+#include "Editor.h"
+#include "Subsystems/AssetEditorSubsystem.h"
 #include "AdvancedPreviewScene.h"
 #include "SAssetEditorViewport.h"
 #include "EditorViewportTabContent.h"
@@ -424,7 +427,16 @@ void FChaosClothAssetEditorToolkit::OnClose()
 	// This is super important to do, otherwise currently opened tabs won't be marked as "closed".
 	// This results in tabs not being properly recycled upon reopening the editor and tab
 	// duplication for each opening event.
-	GetEditorModeManager().ActivateDefaultMode();
+	// During editor shutdown the asset editor subsystem may already be deinitialized and can't create the default modes,
+	// so just deactivate the active modes in that case.
+	if (GEditor && GEditor->GetEditorSubsystem<UAssetEditorSubsystem>())
+	{
+		GetEditorModeManager().ActivateDefaultMode();
+	}
+	else
+	{
+		GetEditorModeManager().DeactivateAllModes();
+	}
 
 	FBaseCharacterFXEditorToolkit::OnClose();
 }
@@ -546,9 +558,9 @@ void FChaosClothAssetEditorToolkit::GetSaveableObjects(TArray<UObject*>& OutObje
 
 	UChaosClothAsset* const ClothAsset = GetAsset();
 	UDataflow* const DataflowAsset = ClothAsset->GetDataflow();
-	if (DataflowAsset)
+	// An embedded Dataflow is owned by the cloth asset and saved with it, so only a standalone Dataflow asset needs adding
+	if (DataflowAsset && DataflowAsset->IsAsset())
 	{
-		check(DataflowAsset->IsAsset());
 		OutObjects.Add(DataflowAsset);
 	}
 }

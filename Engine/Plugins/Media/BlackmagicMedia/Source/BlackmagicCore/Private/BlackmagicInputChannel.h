@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -36,6 +37,7 @@ namespace BlackmagicDesign
 			std::atomic_char32_t RefCount;
 			int64_t FrameNumber;
 			bool bHasProcessedVideoInput = false;
+			bool bHasWarnedColorSpaceMismatch = false;
 			int32_t HDRLogCount;
 			std::chrono::time_point<std::chrono::system_clock> HDRLogResetCountTime;
 		};

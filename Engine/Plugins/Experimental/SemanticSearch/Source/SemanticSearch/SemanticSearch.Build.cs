@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 using UnrealBuildTool;
 
@@ -15,19 +16,28 @@ public class SemanticSearch : ModuleRules
 		PrivateDependencyModuleNames.AddRange(
 			new string[]
 			{
+				"AnimGraph",
 				"AssetRegistry",
+				"ContentBrowser",
 				"Core",
 				"CoreUObject",
+				"DeveloperSettings",
 				"Engine",
+				"FAISS",
 				"HTTP",
 				"ImageCore",
+				"ImageWrapper",
 				"Json",
+				"JsonUtilities",
+				"LevelEditor",
+				"PCG",
 				"PhysicsCore",
 				"Projects",
+				"RHI",
+				"RenderCore",
 				"Slate",
+				"SlateCore",
 				"UnrealEd",
-				"DeveloperSettings",
-				"FAISS"
 			});
 
 		PublicDependencyModuleNames.AddRange(
@@ -35,5 +45,11 @@ public class SemanticSearch : ModuleRules
 			{
 				"DerivedDataCache",
 			});
+
+		if (Target.Platform == UnrealTargetPlatform.Win64)
+		{
+			// Windows Media Foundation Sink Writer (used by SequenceToVideo.cpp).
+			PublicSystemLibraries.AddRange(new string[] { "mfplat.lib", "mfreadwrite.lib", "mfuuid.lib" });
+		}
 	}
 }

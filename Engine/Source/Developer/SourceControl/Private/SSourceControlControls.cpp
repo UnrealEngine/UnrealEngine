@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #if SOURCE_CONTROL_WITH_SLATE
 
@@ -13,7 +14,7 @@
 #include "Widgets/Input/SComboBox.h"
 #include "Widgets/Layout/SSeparator.h"
 
-#define LOCTEXT_NAMESPACE "SSkeinSourceControlWidgets"
+#define LOCTEXT_NAMESPACE "SLoreSourceControlWidgets"
 
 FNumConflicts SSourceControlControls::NumConflictsRemaining;
 FNumConflicts SSourceControlControls::NumConflictsUpcoming;
@@ -39,7 +40,7 @@ static bool DisplaySyncStatus()
 		ISourceControlModule& SourceControlModule = ISourceControlModule::Get();
 		if (SourceControlModule.IsEnabled() &&
 			SourceControlModule.GetProvider().IsAvailable() &&
-			SourceControlModule.GetProvider().GetName() == SourceControlProviders::GetUrcProviderName())
+			SourceControlModule.GetProvider().GetName() == SourceControlProviders::GetLoreProviderName())
 		{
 			return true;
 		}
@@ -57,7 +58,7 @@ static bool DisplayCheckInStatus()
 		ISourceControlModule& SourceControlModule = ISourceControlModule::Get();
 		if (SourceControlModule.IsEnabled() &&
 			SourceControlModule.GetProvider().IsAvailable() &&
-			SourceControlModule.GetProvider().GetName() == SourceControlProviders::GetUrcProviderName())
+			SourceControlModule.GetProvider().GetName() == SourceControlProviders::GetLoreProviderName())
 		{
 			return true;
 		}
@@ -331,7 +332,7 @@ FReply SSourceControlControls::OnSourceControlSyncClicked()
 {
 	if (GetNumConflictsRemaining() > 0)
 	{
-		if (IConsoleObject* CObj = IConsoleManager::Get().FindConsoleObject(TEXT("UnrealRevisionControl.FocusConflictResolution")))
+		if (IConsoleObject* CObj = IConsoleManager::Get().FindConsoleObject(TEXT("LoreSourceControl.FocusConflictResolution")))
 		{
 			CObj->AsCommand()->Execute(/*Args=*/TArray<FString>(), /*InWorld=*/nullptr, *GLog);
 		}
@@ -467,7 +468,7 @@ FReply SSourceControlControls::OnSourceControlCheckInChangesClicked()
 {
 	if (GetNumConflictsRemaining() > 0)
 	{
-		if (IConsoleObject* CObj = IConsoleManager::Get().FindConsoleObject(TEXT("UnrealRevisionControl.FocusConflictResolution")))
+		if (IConsoleObject* CObj = IConsoleManager::Get().FindConsoleObject(TEXT("LoreSourceControl.FocusConflictResolution")))
 		{
 			CObj->AsCommand()->Execute(/*Args=*/TArray<FString>(), /*InWorld=*/nullptr, *GLog);
 		}
@@ -544,7 +545,7 @@ FReply SSourceControlControls::OnSourceControlRestoreAsLatestClicked()
 {
 	if (GetNumConflictsRemaining() > 0)
 	{
-		if (IConsoleObject* CObj = IConsoleManager::Get().FindConsoleObject(TEXT("UnrealRevisionControl.FocusConflictResolution")))
+		if (IConsoleObject* CObj = IConsoleManager::Get().FindConsoleObject(TEXT("LoreSourceControl.FocusConflictResolution")))
 		{
 			CObj->AsCommand()->Execute(/*Args=*/TArray<FString>(), /*InWorld=*/nullptr, *GLog);
 		}

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "MetalDevice.h"
 #include "Apple/ScopeAutoreleasePool.h"
@@ -324,6 +325,9 @@ FMetalDevice::~FMetalDevice()
 
 void FMetalDevice::PostInit()
 {
+	// Before any PSO compiles, so precached compute PSOs are harvested too.
+	InitializeMetalPipelineCache(*this);
+
 #if METAL_RHI_RAYTRACING
 	InitializeRayTracing();
 #endif

@@ -1,8 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
 #include "Containers/Array.h"
+#include "Containers/Set.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeTunnel.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeMacroInstance.h"
 
@@ -12,6 +14,7 @@ class UEdGraph;
 class UEdGraphPin;
 class UCustomizableObjectNode;
 class UCustomizableObjectNodeMacroInstance;
+class UCONodeComponentSkeletalMesh;
 
 
 /** Follow the given pin returning its connected pin.
@@ -28,6 +31,8 @@ TArray<UEdGraphPin*> FollowPinArray(const UEdGraphPin& Pin, bool bIgnoreOrphan =
  *
  * - Skips all orphan pins.
  * - Follows External Pin nodes.
+ * - In backwards compatible fixups, the nodes reached through External Pin nodes belong to other objects, which may have
+ *   already run their fixups or not. To stay in the object's graph, use GraphTraversal::BackwardsCompatible::FollowPinArrayThroughReroutes.
  *
  * @param Pin Pin to follow.
  * @param bOutCycleDetected If provided, it will set to true if a cycle has been found.
@@ -42,6 +47,9 @@ UEdGraphPin* FollowInputPin(const UEdGraphPin& Pin, bool* bOutCycleDetected = nu
  * - Skips all orphan pins.
  * - Follows External Pin nodes.
  * - It will only follow External Pin nodes of loaded CO (i.e., Expose Pin nodes of CO which are NOT loaded will not be found)!
+ * - In backwards compatible fixups, the nodes reached through Expose Pin nodes belong to other objects, which may have
+ *   already run their fixups, not have run them yet or not be loaded. To stay in the object's graph, use
+ *   GraphTraversal::BackwardsCompatible::FollowPinArrayThroughReroutes.
  *
  * @param Pin Pin to follow.
  * @param bOutCycleDetected If provided, it will set to true if a cycle has been found.
@@ -126,6 +134,17 @@ namespace GraphTraversal
 
     /** Return ture if the given Customizable Object is Root Object (not a Child Object). */
     bool IsRootObject(const UCustomizableObject& Object); 
+}
+
+namespace GraphTraversal::BackwardsCompatible
+{
+	UCONodeComponentSkeletalMesh* FindComponentSkeletalMesh(const UEdGraph& Graph, const FName& ComponentName, TSet<const UEdGraph*>& VisitedGraphs, TArray<const UCustomizableObjectNodeMacroInstance*>* MacroContext = nullptr);
+	
+	UCONodeComponentSkeletalMesh* FindLinkedComponentSkeletalMesh(const UCustomizableObjectNode& Node);
+
+	/** Pins linked to the given one, skipping reroute nodes and orphan pins. Unlike FollowPinArray, it does not follow Expose and
+	 * External Pin nodes into other objects, whose backwards compatible fixups may have already run. */
+	TArray<UEdGraphPin*> FollowPinArrayThroughReroutes(const UEdGraphPin& Pin);
 }
 
 /** For each given pin, call PinConnectionListChanged and NodeConnectionListChanged in the correct order.

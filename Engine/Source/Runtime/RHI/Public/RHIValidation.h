@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 	RHIValidation.h: Public Valdation RHI definitions.
@@ -39,6 +40,7 @@ extern RHI_API bool GRHIValidateBufferSourceCopy;
 
 class FValidationComputeContext;
 class FValidationContext;
+struct FRayTracingShaderBindings;
 
 class FValidationRHI : public FDynamicRHI
 {
@@ -71,6 +73,10 @@ public:
 	{
 		ValidateIndirectArgsBuffer(ArgumentBuffer, ArgumentOffset, sizeof(FRHIDispatchIndirectParametersNoPadding), PLATFORM_DISPATCH_INDIRECT_ARGUMENT_BOUNDARY_SIZE);
 	}
+
+	// Encountering an opacity micromap from a pipeline created without bAllowOpacityMicromaps is undefined behavior rather than a silently ignored optimization, 
+	// so reject a dispatch that binds a scene instancing such geometry from a pipeline that opted out.
+	static RHI_API void ValidateRayTracingPipelineOpacityMicromaps(FRHIRayTracingPipelineState* Pipeline, FRHIRayTracingShader* RayGenShader, const FRayTracingShaderBindings& GlobalResourceBindings);
 
 	virtual void Init() override final
 	{
@@ -965,6 +971,18 @@ public:
 		FRayTracingSceneRHIRef Result = RHI->RHICreateRayTracingScene(MoveTemp(Initializer));
 		Result->InitBarrierTracking(ERHIAccess::BVHWrite, *Initializer.DebugName.ToString()); // BVHs are always created in BVHWrite state
 		return Result;
+	}
+
+	virtual FOpacityMicromapArrayRHIRef RHICreateOpacityMicromapArray(FRHICommandListBase& RHICmdList, const FRHIOpacityMicromapArrayDesc& Initializer) override final
+	{
+		FOpacityMicromapArrayRHIRef Result = RHI->RHICreateOpacityMicromapArray(RHICmdList, Initializer);
+		Result->InitBarrierTracking(ERHIAccess::BVHWrite, *Initializer.DebugName.ToString()); // Micromap arrays are always created in BVHWrite state
+		return Result;
+	}
+
+	virtual FRHIOpacityMicromapArraySize RHICalcOpacityMicromapArraySize(const FRHIOpacityMicromapArrayDesc& Initializer) override final
+	{
+		return RHI->RHICalcOpacityMicromapArraySize(Initializer);
 	}
 
 	virtual FRayTracingShaderRHIRef RHICreateRayTracingShader(const FRHICreateShaderDesc& CreateShaderDesc, EShaderFrequency ShaderFrequency) override final

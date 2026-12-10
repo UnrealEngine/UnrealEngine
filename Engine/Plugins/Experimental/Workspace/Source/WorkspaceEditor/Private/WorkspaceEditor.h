@@ -1,8 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Engine/TimerHandle.h"
 #include "StructUtils/InstancedStruct.h"
 #include "IWorkspaceEditor.h"
 #include "IWorkspaceEditorModule.h"
@@ -20,6 +22,7 @@ class FTabManager;
 class IToolkitHost;
 class SWorkspaceTabWrapper;
 class IStructureDetailsView;
+struct FPropertyBindingPathSegment;
 
 namespace UE::Workspace
 {
@@ -99,6 +102,10 @@ private:
 	virtual void OpenAssets(TConstArrayView<FAssetData> InAssets) override;
 	virtual void OpenExports(TConstArrayView<FWorkspaceOutlinerItemExport> InExports, TOptional<FDocumentTracker::EOpenDocumentCause> OpenCauseOverride) override;
 	virtual void OpenObjects(TConstArrayView<UObject*> InObjects, TOptional<FDocumentTracker::EOpenDocumentCause> OpenCauseOverride) override;
+	virtual void NavigateToObject(UObject* InObject, const TInstancedStruct<FWorkspaceNavigationRequest>& InRequest) override;
+	virtual FOnNavigateToObject& OnNavigateToObject() override { return OnNavigateToObjectDelegate; }
+	virtual void ClearPendingNavigationRequest() override { PendingNavigationRequest.Reset(); PendingNavigationObject.Reset(); }
+	virtual const TInstancedStruct<FWorkspaceNavigationRequest>& GetPendingNavigationRequest() const override { return PendingNavigationRequest; }
 	virtual void GetOpenedAssetsOfClass(TSubclassOf<UObject> InClass, TArray<UObject*>& OutObjects) const override;
 	virtual void GetAssets(TArray<FAssetData>& OutAssets, bool bIncludeAssetReferences = false) const override;
 	virtual void CloseObjects(TConstArrayView<UObject*> InObjects) override;
@@ -138,10 +145,27 @@ private:
 
 	TSharedPtr<SDockTab> OpenDocument(const UObject* InForObject, FDocumentTracker::EOpenDocumentCause InCause);
 	TSharedPtr<SDockTab> OpenDocument(const UObject* InForObject, const FWorkspaceOutlinerItemExport& InExport, FDocumentTracker::EOpenDocumentCause InCause);
+	TSharedPtr<SDockTab> OpenObjectDocument(UObject* InObject, FDocumentTracker::EOpenDocumentCause InCause);
+
+	void ResolvePendingDetailsNavigation();
+	void SetPendingNavigationRequest(UObject* InObject, const TInstancedStruct<FWorkspaceNavigationRequest>& InRequest)
+	{
+		PendingNavigationRequest = InRequest;
+		PendingNavigationObject = InObject;
+		NumPendingDetailsNavigationAttempts = 0;
+	}
+
+	void ScrollDetailsToProperty(const FPropertyPath& InPropertyPath);
+	static bool FindMatchingPropertyPathAndNodeInTree(TConstArrayView<TSharedRef<IDetailTreeNode>> InTreeNodes, TConstArrayView<FPropertyBindingPathSegment> InSegments, TSharedPtr<FPropertyPath>& OutPropertyPath, TSharedPtr<IDetailTreeNode>& OutTreeNode);
 
 	void RecordDocumentState(const TInstancedStruct<FWorkspaceDocumentState>& InState) const;
 
+	/** The persisted state for a document, or null when none was recorded for it. */
+	const TInstancedStruct<FWorkspaceDocumentState>* FindDocumentState(const UObject* InObject, const FWorkspaceOutlinerItemExport& InExport) const;
+
 	void SetFocusedDocument(const UE::Workspace::FWorkspaceDocument& Document);
+
+	TSharedRef<FTabManager::FLayout> ResolveLayoutForRootAsset() const;
 
 	void NavigateBack() const;
 	void NavigateForward() const;
@@ -189,6 +213,15 @@ private:
 	TUniquePtr<IWorkspaceViewportController> ActiveViewportController;
 	TObjectPtr<UWorkspaceViewportSceneDescription> SceneDescription;
 	FSoftObjectPath ViewportPinnedAssetPath;
+
+	FOnNavigateToObject OnNavigateToObjectDelegate;
+
+	// Navigation request and associated object
+	TInstancedStruct<FWorkspaceNavigationRequest> PendingNavigationRequest;
+	TWeakObjectPtr<UObject> PendingNavigationObject;
+
+	int32 NumPendingDetailsNavigationAttempts = 0;
+	FTimerHandle DetailsHighlightClearTimerHandle;
 };
 
 }

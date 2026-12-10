@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "NNERuntimeRDGGatherElements.h"
 
@@ -108,7 +109,7 @@ namespace UE::NNERuntimeRDG::Private::Hlsl
 			PermutationVector.Set<FGatherElementsCS::FGatherElementsDimensions>(Rank);
 			PermutationVector.Set<FGatherElementsCS::FGatherElements64BitIndices>(Indices.GetDataType() == ENNETensorDataType::Int64);
 
-			TShaderMapRef<FGatherElementsCS> ComputeShader(GetGlobalShaderMap(GMaxRHIFeatureLevel), PermutationVector);
+			TShaderMapRef<FGatherElementsCS> ComputeShader(GetGlobalShaderMap(GMaxRHIShaderPlatform), PermutationVector);
 
 			RDG_EVENT_SCOPE_STAT(GraphBuilder, FNNEOperatorGatherElements, "NNE.Operator.Hlsl.GatherElements");
 

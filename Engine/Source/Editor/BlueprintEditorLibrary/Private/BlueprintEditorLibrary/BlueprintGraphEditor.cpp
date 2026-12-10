@@ -1,10 +1,12 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "BlueprintGraphEditor.h"
 
 #include "Algo/Find.h"
 #include "Algo/IndexOf.h"
 #include "BlueprintEditorLibrary.h"
+#include "BlueprintBoundEventNodeSpawner.h"
 #include "BlueprintDelegateNodeSpawner.h"
 #include "BlueprintFunctionNodeSpawner.h"
 #include "BlueprintVariableNodeSpawner.h"
@@ -13,17 +15,22 @@
 #include "EdGraphNode_Comment.h"
 #include "EdGraphSchema_K2.h"
 #include "EdGraphSchema_K2_Actions.h"
+#include "EdGraphUtilities.h"
+#include "Engine/InheritableComponentHandler.h"
 #include "Engine/SimpleConstructionScript.h"
 #include "Engine/SCS_Node.h"
+#include "K2Node_ActorBoundEvent.h"
 #include "K2Node_AddDelegate.h"
 #include "K2Node_BaseMCDelegate.h"
 #include "K2Node_CallFunction.h"
+#include "K2Node_CallParentFunction.h"
 #include "K2Node_ComponentBoundEvent.h"
 #include "K2Node_CustomEvent.h"
 #include "K2Node_DynamicCast.h"
 #include "K2Node_Event.h"
 #include "K2Node_FunctionEntry.h"
 #include "K2Node_FunctionResult.h"
+#include "K2Node_Knot.h"
 #include "K2Node_MacroInstance.h"
 #include "K2Node_IfThenElse.h"
 #include "K2Node_Select.h"
@@ -33,17 +40,29 @@
 #include "K2Node_FormatText.h"
 #include "K2Node_Select.h"
 #include "K2Node_Switch.h"
+#include "K2Node_Variable.h"
+#include "K2Node_CastByteToEnum.h"
+#include "K2Node_EnumLiteral.h"
+#include "K2Node_ForEachElementInEnum.h"
+#include "K2Node_GetNumEnumEntries.h"
+#include "K2Node_PromotableOperator.h"
+#include "K2Node_StructOperation.h"
+#include "K2Node_SwitchEnum.h"
 #include "K2Node_VariableGet.h"
 #include "K2Node_VariableSet.h"
+#include "BlueprintTypePromotion.h"
 #include "Kismet2/BlueprintEditorUtils.h"
+#include "Kismet2/ComponentEditorUtils.h"
 #include "Kismet2/KismetEditorUtilities.h"
 #include "Kismet2/Kismet2NameValidators.h"
 #include "Logging/StructuredLog.h"
+#include "Logging/TokenizedMessage.h"
 #include "UObject/Class.h"
 #include "UObject/SoftObjectPtr.h"
 #include "UObject/SoftObjectPath.h"
 #include "BlueprintEditorLibrary/BlueprintGraphPin.h"
 #include "BlueprintActionDatabase.h"
+#include "BlueprintReferences/BlueprintPaletteIndex.h"
 
 #define LOCTEXT_NAMESPACE "UBlueprintGraphEditor"
 
@@ -146,6 +165,11 @@ UBlueprintGraphEditor* UBlueprintGraphEditor::GetGraphEditor(UEdGraph* InGraph)
 	GraphEditor->Blueprint = BP;
 	GraphEditor->Graph = InGraph;
 	return GraphEditor;
+}
+
+UEdGraph* UBlueprintGraphEditor::GetGraph() const
+{
+	return Graph;
 }
 
 void UBlueprintGraphEditor::ListAllNodes(TArray<UK2Node*>& OutNodes)
@@ -766,6 +790,196 @@ void UBlueprintGraphEditor::SetDeprecationMessageOnFunction(FText Message)
 	}
 }
 
+void UBlueprintGraphEditor::SetFunctionCategory(FText Category)
+{
+	if(!IsValid())
+	{
+		return;
+	}
+
+	FBlueprintEditorUtils::SetBlueprintFunctionOrMacroCategory(Graph, FText::TrimPrecedingAndTrailing(Category));
+}
+
+void UBlueprintGraphEditor::SetFunctionTooltip(FText Tooltip)
+{
+	if(!IsValid())
+	{
+		return;
+	}
+
+	UK2Node_FunctionEntry* EntryNode = GetFunctionEntryNode();
+	if (EntryNode)
+	{
+		EntryNode->Modify();
+		EntryNode->MetaData.ToolTip = Tooltip;
+		if (UFunction* Function = GetSkeletonFunction())
+		{
+			Function->Modify();
+			if (Tooltip.IsEmpty())
+			{
+				Function->RemoveMetaData(FBlueprintMetadata::MD_Tooltip);
+			}
+			else
+			{
+				Function->SetMetaData(FBlueprintMetadata::MD_Tooltip, *Tooltip.ToString());
+			}
+		}
+	}
+}
+
+void UBlueprintGraphEditor::SetFunctionKeywords(FText Keywords)
+{
+	if(!IsValid())
+	{
+		return;
+	}
+
+	UK2Node_FunctionEntry* EntryNode = GetFunctionEntryNode();
+	if (EntryNode)
+	{
+		const FText TrimmedKeywords = FText::TrimPrecedingAndTrailing(Keywords);
+		EntryNode->Modify();
+		EntryNode->MetaData.Keywords = TrimmedKeywords;
+		if (UFunction* Function = GetSkeletonFunction())
+		{
+			Function->Modify();
+			if (TrimmedKeywords.IsEmpty())
+			{
+				Function->RemoveMetaData(FBlueprintMetadata::MD_FunctionKeywords);
+			}
+			else
+			{
+				Function->SetMetaData(FBlueprintMetadata::MD_FunctionKeywords, *TrimmedKeywords.ToString());
+			}
+		}
+	}
+}
+
+void UBlueprintGraphEditor::SetFunctionCompactNodeTitle(FText CompactNodeTitle)
+{
+	if(!IsValid())
+	{
+		return;
+	}
+
+	UK2Node_FunctionEntry* EntryNode = GetFunctionEntryNode();
+	if (EntryNode)
+	{
+		const FText TrimmedTitle = FText::TrimPrecedingAndTrailing(CompactNodeTitle);
+		EntryNode->Modify();
+		EntryNode->MetaData.CompactNodeTitle = TrimmedTitle;
+		if (UFunction* Function = GetSkeletonFunction())
+		{
+			Function->Modify();
+			if (TrimmedTitle.IsEmpty())
+			{
+				// An empty MD_CompactNodeTitle still draws call nodes compact, so the key has to go.
+				Function->RemoveMetaData(FBlueprintMetadata::MD_CompactNodeTitle);
+			}
+			else
+			{
+				Function->SetMetaData(FBlueprintMetadata::MD_CompactNodeTitle, *TrimmedTitle.ToString());
+			}
+		}
+	}
+}
+
+bool UBlueprintGraphEditor::IsPureFunction() const
+{
+	UK2Node_FunctionEntry* EntryNode = GetFunctionEntryNode();
+	return EntryNode ? (EntryNode->GetExtraFlags() & FUNC_BlueprintPure) != 0 : false;
+}
+
+bool UBlueprintGraphEditor::IsConstFunction() const
+{
+	UK2Node_FunctionEntry* EntryNode = GetFunctionEntryNode();
+	return EntryNode ? (EntryNode->GetExtraFlags() & FUNC_Const) != 0 : false;
+}
+
+bool UBlueprintGraphEditor::IsExecFunction() const
+{
+	UK2Node_FunctionEntry* EntryNode = GetFunctionEntryNode();
+	return EntryNode ? (EntryNode->GetExtraFlags() & FUNC_Exec) != 0 : false;
+}
+
+bool UBlueprintGraphEditor::IsThreadSafeFunction() const
+{
+	UK2Node_FunctionEntry* EntryNode = GetFunctionEntryNode();
+	return EntryNode ? EntryNode->MetaData.bThreadSafe : false;
+}
+
+bool UBlueprintGraphEditor::IsCallInEditorFunction() const
+{
+	UK2Node_FunctionEntry* EntryNode = GetFunctionEntryNode();
+	return EntryNode ? EntryNode->MetaData.bCallInEditor : false;
+}
+
+bool UBlueprintGraphEditor::IsUnsafeDuringActorConstructionFunction() const
+{
+	UK2Node_FunctionEntry* EntryNode = GetFunctionEntryNode();
+	return EntryNode ? EntryNode->MetaData.bIsUnsafeDuringActorConstruction : false;
+}
+
+bool UBlueprintGraphEditor::IsDeprecatedFunction() const
+{
+	UK2Node_FunctionEntry* EntryNode = GetFunctionEntryNode();
+	return EntryNode ? EntryNode->MetaData.bIsDeprecated : false;
+}
+
+FText UBlueprintGraphEditor::GetDeprecationMessageOnFunction() const
+{
+	UK2Node_FunctionEntry* EntryNode = GetFunctionEntryNode();
+	return EntryNode ? FText::FromString(EntryNode->MetaData.DeprecationMessage) : FText::GetEmpty();
+}
+
+bool UBlueprintGraphEditor::IsFunctionPrivate() const
+{
+	UK2Node_FunctionEntry* EntryNode = GetFunctionEntryNode();
+	return EntryNode ? (EntryNode->GetExtraFlags() & FUNC_Private) != 0 : false;
+}
+
+bool UBlueprintGraphEditor::IsFunctionProtected() const
+{
+	UK2Node_FunctionEntry* EntryNode = GetFunctionEntryNode();
+	return EntryNode ? (EntryNode->GetExtraFlags() & FUNC_Protected) != 0 : false;
+}
+
+bool UBlueprintGraphEditor::IsFunctionPublic() const
+{
+	return !IsFunctionPrivate() && !IsFunctionProtected();
+}
+
+FText UBlueprintGraphEditor::GetFunctionCategory() const
+{
+	UK2Node_FunctionEntry* EntryNode = GetFunctionEntryNode();
+	if (!EntryNode)
+	{
+		return FText::GetEmpty();
+	}
+
+	// Report the implicit default as no category, so callers can distinguish an explicit override.
+	const FText& Category = EntryNode->MetaData.Category;
+	return Category.EqualTo(UEdGraphSchema_K2::VR_DefaultCategory) ? FText::GetEmpty() : Category;
+}
+
+FText UBlueprintGraphEditor::GetFunctionTooltip() const
+{
+	UK2Node_FunctionEntry* EntryNode = GetFunctionEntryNode();
+	return EntryNode ? EntryNode->MetaData.ToolTip : FText::GetEmpty();
+}
+
+FText UBlueprintGraphEditor::GetFunctionKeywords() const
+{
+	UK2Node_FunctionEntry* EntryNode = GetFunctionEntryNode();
+	return EntryNode ? EntryNode->MetaData.Keywords : FText::GetEmpty();
+}
+
+FText UBlueprintGraphEditor::GetFunctionCompactNodeTitle() const
+{
+	UK2Node_FunctionEntry* EntryNode = GetFunctionEntryNode();
+	return EntryNode ? EntryNode->MetaData.CompactNodeTitle : FText::GetEmpty();
+}
+
 
 UK2Node_CallFunction* UBlueprintGraphEditor::AddCallFunctionNode(const FString& FunctionPath)
 {
@@ -793,6 +1007,40 @@ UK2Node_CallFunction* UBlueprintGraphEditor::AddCallFunctionNode(const FString& 
 	{
 		return nullptr;
 	}
+
+	HandleNodeSpawned(Result);
+	return Result;
+}
+
+UK2Node_CallParentFunction* UBlueprintGraphEditor::AddParentFunctionCallNode(FVector2D const Location)
+{
+	UK2Node_FunctionEntry* EntryNode = GetFunctionEntryNode();
+	if(!EntryNode)
+	{
+		return nullptr;
+	}
+
+	// Resolve the function this graph overrides, then its callable parent - mirroring
+	// the editor's "Add Call to Parent Function" command.
+	const FFunctionFromNodeHelper FunctionFromNode(EntryNode);
+	if(!FunctionFromNode.Function)
+	{
+		return nullptr;
+	}
+
+	const UEdGraphSchema_K2* Schema = GetDefault<UEdGraphSchema_K2>();
+	UFunction* ParentFunction = Schema->GetCallableParentFunction(FunctionFromNode.Function);
+	if(!ParentFunction)
+	{
+		return nullptr;
+	}
+
+	FGraphNodeCreator<UK2Node_CallParentFunction> NodeCreator(*Graph);
+	UK2Node_CallParentFunction* Result = NodeCreator.CreateNode();
+	Result->SetFromFunction(ParentFunction);
+	Result->NodePosX = static_cast<int32>(Location.X);
+	Result->NodePosY = static_cast<int32>(Location.Y);
+	NodeCreator.Finalize();
 
 	HandleNodeSpawned(Result);
 	return Result;
@@ -888,7 +1136,7 @@ UK2Node_VariableGet* UBlueprintGraphEditor::AddGetMemberVariableNode(FName Membe
 		}
 	}
 
-	if(!Scope)
+	if(!::IsValid(Scope))
 	{
 		UE_LOGFMT(LogBlueprint, Error, "Failed to resolve scope");
 		return nullptr;
@@ -900,7 +1148,13 @@ UK2Node_VariableGet* UBlueprintGraphEditor::AddGetMemberVariableNode(FName Membe
 		UE_LOGFMT(LogBlueprint, Error, "Failed to find member named {MemberName}", MemberName);
 		return nullptr;
 	}
-	
+
+	if(!UBlueprintEditorLibrary::CanUserAccessVariable(Property, Scope, /*bForWrite=*/false))
+	{
+		UE_LOGFMT(LogBlueprint, Error, "Member {MemberName} is not readable from a Blueprint graph", MemberName);
+		return nullptr;
+	}
+
 	UBlueprintVariableNodeSpawner* Spawner = UBlueprintVariableNodeSpawner::CreateFromMemberOrParam(UK2Node_VariableGet::StaticClass(), Property);
 	UK2Node_VariableGet* Result = CastChecked<UK2Node_VariableGet>(Spawner->Invoke(Graph, {}, GetNodeLocation()));
 	if(!Result)
@@ -937,7 +1191,13 @@ UK2Node_VariableSet* UBlueprintGraphEditor::AddSetMemberVariableNode(FName Membe
 		UE_LOGFMT(LogBlueprint, Error, "Failed to find member for AddSetMemberVariableNode: {MemberName}", MemberName);
 		return nullptr;
 	}
-	
+
+	if(!UBlueprintEditorLibrary::CanUserAccessVariable(Property, Scope, /*bForWrite=*/true))
+	{
+		UE_LOGFMT(LogBlueprint, Error, "Member {MemberName} is not writable from a Blueprint graph", MemberName);
+		return nullptr;
+	}
+
 	UBlueprintVariableNodeSpawner* Spawner = UBlueprintVariableNodeSpawner::CreateFromMemberOrParam(UK2Node_VariableSet::StaticClass(), Property);
 	UK2Node_VariableSet* Result = CastChecked<UK2Node_VariableSet>(Spawner->Invoke(Graph, {}, GetNodeLocation()));
 	if(!Result)
@@ -947,6 +1207,16 @@ UK2Node_VariableSet* UBlueprintGraphEditor::AddSetMemberVariableNode(FName Membe
 
 	HandleNodeSpawned(Result);
 	return Result;
+}
+
+FString UBlueprintGraphEditor::GetVariableNodeSourceClassPath(const UK2Node_Variable* Node) const
+{
+	if(!IsValid() || !::IsValid(Node))
+	{
+		return FString();
+	}
+	const UClass* SourceClass = Node->GetVariableSourceClass();
+	return SourceClass ? SourceClass->GetPathName() : FString();
 }
 
 UK2Node_VariableGet* UBlueprintGraphEditor::AddGetLocalVariableNode(FName LocalName)
@@ -1131,7 +1401,7 @@ UK2Node_Event* UBlueprintGraphEditor::AddDispatcherEventNode(FName DispatcherNam
 
 bool UBlueprintGraphEditor::RetargetNodeClass(UEdGraphNode* Node, UClass* OldClass, UClass* NewClass)
 {
-	if (!Node || !OldClass || !NewClass)
+	if (!IsValid() || !Node || !OldClass || !NewClass)
 	{
 		return false;
 	}
@@ -1147,8 +1417,10 @@ bool UBlueprintGraphEditor::RetargetNodeClass(UEdGraphNode* Node, UClass* OldCla
 		{
 			return false;
 		}
+		CastNode->Modify();
 		CastNode->TargetType = NewClass;
 		CastNode->ReconstructNode();
+		FBlueprintEditorUtils::MarkBlueprintAsModified(Blueprint);
 		return true;
 	}
 
@@ -1163,9 +1435,11 @@ bool UBlueprintGraphEditor::RetargetNodeClass(UEdGraphNode* Node, UClass* OldCla
 		{
 			return false;
 		}
+		CallNode->Modify();
 		CallNode->FunctionReference.SetExternalMember(
 			CallNode->FunctionReference.GetMemberName(), NewClass);
 		CallNode->ReconstructNode();
+		FBlueprintEditorUtils::MarkBlueprintAsModified(Blueprint);
 		return true;
 	}
 
@@ -1180,9 +1454,11 @@ bool UBlueprintGraphEditor::RetargetNodeClass(UEdGraphNode* Node, UClass* OldCla
 		{
 			return false;
 		}
+		EventNode->Modify();
 		EventNode->EventReference.SetExternalMember(
 			EventNode->EventReference.GetMemberName(), NewClass);
 		EventNode->ReconstructNode();
+		FBlueprintEditorUtils::MarkBlueprintAsModified(Blueprint);
 		return true;
 	}
 
@@ -1197,9 +1473,11 @@ bool UBlueprintGraphEditor::RetargetNodeClass(UEdGraphNode* Node, UClass* OldCla
 		{
 			return false;
 		}
+		DelegateNode->Modify();
 		DelegateNode->DelegateReference.SetExternalMember(
 			DelegateNode->DelegateReference.GetMemberName(), NewClass);
 		DelegateNode->ReconstructNode();
+		FBlueprintEditorUtils::MarkBlueprintAsModified(Blueprint);
 		return true;
 	}
 
@@ -1223,6 +1501,57 @@ TArray<FName> UBlueprintGraphEditor::ListComponentEvents(UActorComponent* Compon
 	return Result;
 }
 
+// Returns the skeleton class variable that holds Component: a component template from the construction script of the
+// Blueprint or of a parent Blueprint, a child Blueprint's override of an inherited template, or a native component of a
+// class the Blueprint derives from.
+static FObjectProperty* FindComponentVariable(UBlueprint& Blueprint, UActorComponent& Component)
+{
+	UClass* SkeletonClass = Blueprint.SkeletonGeneratedClass;
+	TArray<UBlueprint*> Hierarchy;
+	UBlueprint::GetBlueprintHierarchyFromClass(Blueprint.GeneratedClass, Hierarchy);
+	Hierarchy.AddUnique(&Blueprint);
+	for (UBlueprint* EachBlueprint : Hierarchy)
+	{
+		if (EachBlueprint->SimpleConstructionScript)
+		{
+			for (USCS_Node* SCSNode : EachBlueprint->SimpleConstructionScript->GetAllNodes())
+			{
+				if (SCSNode->ComponentTemplate == &Component)
+				{
+					return FindFProperty<FObjectProperty>(SkeletonClass, SCSNode->GetVariableName());
+				}
+			}
+		}
+		if (const UInheritableComponentHandler* Handler = EachBlueprint->GetInheritableComponentHandler(false))
+		{
+			const FComponentKey Key = Handler->FindKey(&Component);
+			if (Key.IsSCSKey())
+			{
+				return FindFProperty<FObjectProperty>(SkeletonClass, Key.GetSCSVariableName());
+			}
+		}
+	}
+	const UObject* Owner = Component.GetOuter();
+	if (Owner && Owner->HasAnyFlags(RF_ClassDefaultObject) && Blueprint.GeneratedClass && Blueprint.GeneratedClass->IsChildOf(Owner->GetClass()))
+	{
+		// The editor's component event menu binds the variable it finds for the component whether or not Blueprints can see it,
+		// except an editor-only one, which a cooked class does not have.
+		FObjectProperty* EditorVariable = FindFProperty<FObjectProperty>(SkeletonClass, FComponentEditorUtils::FindVariableNameGivenComponentInstance(&Component));
+		if (EditorVariable && !EditorVariable->IsEditorOnlyProperty())
+		{
+			return EditorVariable;
+		}
+		for (TFieldIterator<FObjectProperty> It(Owner->GetClass()); It; ++It)
+		{
+			if (It->HasAnyPropertyFlags(CPF_BlueprintVisible) && It->GetObjectPropertyValue_InContainer(Owner) == &Component)
+			{
+				return FindFProperty<FObjectProperty>(SkeletonClass, It->GetFName());
+			}
+		}
+	}
+	return nullptr;
+}
+
 UK2Node_ComponentBoundEvent* UBlueprintGraphEditor::AddComponentBoundEventNode(
 	UActorComponent* Component, FName EventName)
 {
@@ -1242,19 +1571,7 @@ UK2Node_ComponentBoundEvent* UBlueprintGraphEditor::AddComponentBoundEventNode(
 		return nullptr;
 	}
 
-	// Walk the SCS to find the FObjectProperty corresponding to this component template
-	FObjectProperty* ComponentProperty = nullptr;
-	if (Blueprint->SimpleConstructionScript)
-	{
-		for (USCS_Node* SCSNode : Blueprint->SimpleConstructionScript->GetAllNodes())
-		{
-			if (SCSNode->ComponentTemplate == Component)
-			{
-				ComponentProperty = FindFProperty<FObjectProperty>(Blueprint->SkeletonGeneratedClass, SCSNode->GetVariableName());
-				break;
-			}
-		}
-	}
+	FObjectProperty* ComponentProperty = FindComponentVariable(*Blueprint, *Component);
 	if (!ComponentProperty)
 	{
 		UE_LOGFMT(LogBlueprint, Warning, "Could not find a Blueprint property for component {Component}", Component->GetName());
@@ -1303,6 +1620,9 @@ UEdGraphNode_Comment* UBlueprintGraphEditor::AddCommentNode(const FString& Comme
 	CommentNode->NodeWidth = static_cast<int32>(Size.X);
 	CommentNode->NodeHeight = static_cast<int32>(Size.Y);
 
+	// UEdGraphNode_Comment::PostPlacedNewNode only syncs display properties and does not
+	// assign a NodeGuid, so set one here or the node fails graph validation.
+	CommentNode->CreateNewGuid();
 	CommentNode->PostPlacedNewNode();
 	CommentNode->AllocateDefaultPins();
 
@@ -1379,6 +1699,11 @@ void UBlueprintGraphEditor::RemoveCommentNode(UEdGraphNode_Comment* CommentNode)
 	Graph->Modify();
 	Graph->RemoveNode(CommentNode);
 	FBlueprintEditorUtils::MarkBlueprintAsModified(Blueprint);
+}
+
+FGuid UBlueprintGraphEditor::GetNodeGuid(const UEdGraphNode* Node)
+{
+	return Node ? Node->NodeGuid : FGuid();
 }
 
 bool UBlueprintGraphEditor::AddNodePin(UEdGraphNode* Node)
@@ -1785,12 +2110,36 @@ void UBlueprintGraphEditor::SetFunctionFlagImpl(UFunction* Function, UK2Node_Fun
 	}
 }
 
+// Built from the source (untranslated) text, so a node has the same id in every editor language.
+static FString NodeTypeId(const FText& Category, const FText& Name)
+{
+	return FString::Printf(TEXT("%s|%s"),
+		*Category.BuildSourceString().Replace(TEXT(" "), TEXT("")),
+		*Name.BuildSourceString().Replace(TEXT(" "), TEXT("")));
+}
+
+// The id in the editor's language, which earlier versions returned; CreateNodeFromName still accepts it.
+static FString LocalizedNodeTypeId(const FText& Category, const FText& Name)
+{
+	return FString::Printf(TEXT("%s|%s"),
+		*Category.ToString().Replace(TEXT(" "), TEXT("")),
+		*Name.ToString().Replace(TEXT(" "), TEXT("")));
+}
+
+// The round-trip token for a reroute knot. GetCreationNameForNode emits it and CreateNodeFromName
+// spawns a knot from it, so both derive it here rather than repeating a literal that could drift.
+static FString RerouteNodeTypeId()
+{
+	return NodeTypeId(FText::GetEmpty(), FText::FromString(TEXT("RerouteNode")));
+}
+
 void UBlueprintGraphEditor::ListAvailableNodes(TArray<FString>& Result, const TArray<FBlueprintGraphPin>& ContextPins) const
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(UBlueprintGraphEditor::ListAvailableNodes);
 
 	Result.Reset();
-	if (!IsValid())
+	// Some nodes' graph checks read the generated class's default object, so a Blueprint without a class lists none.
+	if (!IsValid() || !Blueprint->GeneratedClass)
 	{
 		return;
 	}
@@ -1809,6 +2158,8 @@ void UBlueprintGraphEditor::ListAvailableNodes(TArray<FString>& Result, const TA
 
 	FBlueprintActionDatabase& ActionDatabase = FBlueprintActionDatabase::Get();
 	FBlueprintActionDatabase::FActionRegistry const& ActionRegistry = ActionDatabase.GetAllActions();
+	// A read: every filter test and UI spec below stays out of the caller's transaction.
+	const UE::BlueprintReferences::Private::FTemplateCacheScope TemplateScope;
 
 	for (auto Iterator(ActionRegistry.CreateConstIterator()); Iterator; ++Iterator)
 	{
@@ -1831,10 +2182,7 @@ void UBlueprintGraphEditor::ListAvailableNodes(TArray<FString>& Result, const TA
 						continue;
 					}
 					FBlueprintActionUiSpec UISpec = Action->GetUiSpec(FilterContext, BlueprintAction.GetBindings());
-					FString NameAndCategory = FString::Printf(TEXT("%s|%s"),
-						*UISpec.Category.ToString().Replace(TEXT(" "), TEXT("")),
-						*UISpec.MenuName.ToString().Replace(TEXT(" "), TEXT("")));
-					Result.Add(NameAndCategory);	
+					Result.Add(NodeTypeId(UISpec.Category, UISpec.MenuName));
 				}
 			}
 		}
@@ -1854,6 +2202,7 @@ UEdGraphNode* UBlueprintGraphEditor::CreateNodeFromName(const FString& NodeWithC
 	{
 		return nullptr;
 	}
+
 	FBlueprintActionFilter Filter;
 	FBlueprintActionContext& FilterContext = Filter.Context;
 	FilterContext.Graphs.Add(Graph);
@@ -1864,6 +2213,32 @@ UEdGraphNode* UBlueprintGraphEditor::CreateNodeFromName(const FString& NodeWithC
 		{
 			FilterContext.Pins.Add(NativePin);
 		}
+	}
+
+	// Finalize a freshly spawned node the same way for every creation path: autowire it to any
+	// context pins and run the Blueprint's spawn bookkeeping (dirty + structural-modified).
+	auto FinalizeSpawnedNode = [this, &FilterContext](UEdGraphNode* SpawnedNode) -> UEdGraphNode*
+	{
+		for (UEdGraphPin* Pin : FilterContext.Pins)
+		{
+			SpawnedNode->AutowireNewNode(Pin);
+		}
+		if (UK2Node* K2Node = Cast<UK2Node>(SpawnedNode))
+		{
+			HandleNodeSpawned(K2Node);
+		}
+		return SpawnedNode;
+	};
+
+	// A reroute knot has no action-database spawner under a stable menu name; spawn it directly from
+	// the reroute token that GetCreationNameForNode emits, so the two functions stay exact inverses.
+	if (NodeWithCategory == RerouteNodeTypeId())
+	{
+		if (UK2Node_Knot* Knot = FEdGraphSchemaAction_K2NewNode::SpawnNode<UK2Node_Knot>(Graph, Location, EK2NewNodeFlags::None))
+		{
+			return FinalizeSpawnedNode(Knot);
+		}
+		return nullptr;
 	}
 
 	FBlueprintActionDatabase& ActionDatabase = FBlueprintActionDatabase::Get();
@@ -1880,7 +2255,12 @@ UEdGraphNode* UBlueprintGraphEditor::CreateNodeFromName(const FString& NodeWithC
 			{
 				FBlueprintActionInfo BlueprintAction(ActionObject, NodeSpawner);
 
-				bool bPassedFilter = !Filter.IsFiltered(BlueprintAction);
+				// The spawn below must stay in the caller's transaction; only the template queries leave it.
+				const bool bPassedFilter = [&Filter, &BlueprintAction]()
+				{
+					const UE::BlueprintReferences::Private::FTemplateCacheScope TemplateScope;
+					return !Filter.IsFiltered(BlueprintAction);
+				}();
 
 				if (bPassedFilter)
 				{
@@ -1889,11 +2269,13 @@ UEdGraphNode* UBlueprintGraphEditor::CreateNodeFromName(const FString& NodeWithC
 					{
 						continue;
 					}
-					FBlueprintActionUiSpec UISpec = Action->GetUiSpec(FilterContext, BlueprintAction.GetBindings());
-					FString NameAndCategory = FString::Printf(TEXT("%s|%s"),
-						*UISpec.Category.ToString().Replace(TEXT(" "), TEXT("")),
-						*UISpec.MenuName.ToString().Replace(TEXT(" "), TEXT("")));
-					if (NodeWithCategory.Equals(NameAndCategory, ESearchCase::CaseSensitive))
+					FBlueprintActionUiSpec UISpec = [Action, &FilterContext, &BlueprintAction]()
+					{
+						const UE::BlueprintReferences::Private::FTemplateCacheScope TemplateScope;
+						return Action->GetUiSpec(FilterContext, BlueprintAction.GetBindings());
+					}();
+					if (NodeWithCategory.Equals(NodeTypeId(UISpec.Category, UISpec.MenuName), ESearchCase::CaseSensitive)
+						|| NodeWithCategory.Equals(LocalizedNodeTypeId(UISpec.Category, UISpec.MenuName), ESearchCase::CaseSensitive))
 					{
 						if (DeclaringClass)
 						{
@@ -1945,15 +2327,7 @@ UEdGraphNode* UBlueprintGraphEditor::CreateNodeFromName(const FString& NodeWithC
 						{
 							continue;
 						}
-						for (UEdGraphPin* Pin : FilterContext.Pins)
-						{
-							SpawnedNode->AutowireNewNode(Pin);
-						}
-						if (UK2Node* K2Node = Cast<UK2Node>(SpawnedNode)) 
-						{
-							HandleNodeSpawned(K2Node);
-						}
-						return SpawnedNode;
+						return FinalizeSpawnedNode(SpawnedNode);
 					}
 				}
 			}
@@ -1965,6 +2339,269 @@ UEdGraphNode* UBlueprintGraphEditor::CreateNodeFromName(const FString& NodeWithC
 		}
 	}
 	return nullptr;
+}
+
+FString UBlueprintGraphEditor::GetCreationNameForNode(UEdGraphNode* Node) const
+{
+	if (!IsValid() || !Node)
+	{
+		return FString();
+	}
+
+	// A reroute knot has no action-database spawner the round-trip can recreate by menu name; emit
+	// the fixed reroute token instead, which CreateNodeFromName spawns directly - keeping the two
+	// functions exact inverses.
+	if (Cast<UK2Node_Knot>(Node))
+	{
+		return RerouteNodeTypeId();
+	}
+
+	FBlueprintActionFilter Filter;
+	FBlueprintActionContext& FilterContext = Filter.Context;
+	FilterContext.Graphs.Add(Graph);
+	FilterContext.Blueprints.Add(Blueprint);
+	// A read: every filter test and UI spec below stays out of the caller's transaction.
+	const UE::BlueprintReferences::Private::FTemplateCacheScope TemplateScope;
+
+	// Last resort when no single menu spawner matches (e.g. several spawners share the node class).
+	// Use the single-line list title, not the multi-line FullTitle: FullTitle appends a "Target is X"
+	// subtitle whose embedded newline yields a type-id CreateNodeFromName can never match.
+	auto TitleCategoryFallback = [Node]() -> FString
+	{
+		UK2Node* K2Node = Cast<UK2Node>(Node);
+		FText Category = K2Node ? K2Node->GetMenuCategory() : FText::GetEmpty();
+		return NodeTypeId(Category, Node->GetNodeTitle(ENodeTitleType::ListView));
+	};
+
+	// Promotable operators share a single spawner per operator name across all typed function
+	// variants (Add_VectorVector, Add_IntInt, etc.), so the action registry only holds it under
+	// the first-registered variant's key. Look it up by operation name instead.
+	if (const UK2Node_PromotableOperator* OpNode = Cast<UK2Node_PromotableOperator>(Node))
+	{
+		if (UBlueprintFunctionNodeSpawner* Spawner = FTypePromotion::GetOperatorSpawner(OpNode->GetOperationName()))
+		{
+			FBlueprintActionInfo Info(Spawner->GetFunction(), Spawner);
+			if (!Filter.IsFiltered(Info))
+			{
+				FBlueprintActionUiSpec UISpec = Spawner->GetUiSpec(FilterContext, Info.GetBindings());
+				return NodeTypeId(UISpec.Category, UISpec.MenuName);
+			}
+		}
+		return TitleCategoryFallback();
+	}
+
+	// Each node type is registered under a specific key in the action database. Derive that
+	// key from the node so we can do a direct hash lookup instead of scanning all entries.
+	UObject* LookupKey = nullptr;
+	if (const UK2Node_CallFunction* CallNode = Cast<UK2Node_CallFunction>(Node))
+	{
+		// Function-call spawners are keyed in the action database under their owning scope: a
+		// Blueprint-defined function under its owning Blueprint, a native function under its owning
+		// class (never under the UFunction itself). Keying off the UFunction misses both, so the
+		// lookup falls back to the multi-line title, which is not a creatable type-id for a function
+		// that has no category metadata. The match loop below narrows the scope's function spawners
+		// to the one for this call's function.
+		if (UFunction* TargetFn = CallNode->GetTargetFunction())
+		{
+			if (UBlueprint* FnBlueprint = UBlueprint::GetBlueprintFromClass(TargetFn->GetOwnerClass()))
+			{
+				LookupKey = FnBlueprint;
+			}
+			else
+			{
+				LookupKey = TargetFn->GetOwnerClass();
+			}
+		}
+	}
+	else if (const UK2Node_MacroInstance* MacroNode = Cast<UK2Node_MacroInstance>(Node))
+	{
+		LookupKey = MacroNode->GetMacroGraph();
+	}
+	else if (const UK2Node_BaseMCDelegate* DelegateNode = Cast<UK2Node_BaseMCDelegate>(Node))
+	{
+		// Delegate operation nodes (Add/Remove/Clear/Call/Assign) are registered under the
+		// owning class. GetProperty() resolves the specific delegate property.
+		if (FProperty* DelegateProp = DelegateNode->GetProperty())
+			LookupKey = DelegateProp->GetOwnerClass();
+	}
+	else if (const UK2Node_ComponentBoundEvent* CompBoundEventNode = Cast<UK2Node_ComponentBoundEvent>(Node))
+	{
+		// Component and actor bound events are registered under the owning class of their delegate
+		// property. Both must appear before the generic UK2Node_Event case due to inheritance.
+		if (FMulticastDelegateProperty* DelegateProp = CompBoundEventNode->GetTargetDelegateProperty())
+			LookupKey = DelegateProp->GetOwnerClass();
+	}
+	else if (const UK2Node_ActorBoundEvent* ActorBoundEventNode = Cast<UK2Node_ActorBoundEvent>(Node))
+	{
+		if (FMulticastDelegateProperty* DelegateProp = ActorBoundEventNode->GetTargetDelegateProperty())
+			LookupKey = DelegateProp->GetOwnerClass();
+	}
+	else if (const UK2Node_Event* EventNode = Cast<UK2Node_Event>(Node))
+	{
+		LookupKey = EventNode->FindEventSignatureFunction();
+	}
+	else if (const UK2Node_StructOperation* StructNode = Cast<UK2Node_StructOperation>(Node))
+	{
+		LookupKey = StructNode->StructType;
+	}
+	else if (const UK2Node_SwitchEnum* SwitchEnumNode = Cast<UK2Node_SwitchEnum>(Node))
+	{
+		LookupKey = SwitchEnumNode->GetEnum();
+	}
+	// The following four node types also register under UEnum keys via RegisterEnumActions.
+	// UK2Node_BitmaskLiteral and UK2Node_Select implement GetEnum() too but register under their
+	// own class, so they correctly fall through to the else branch below.
+	else if (const UK2Node_CastByteToEnum* CastByteNode = Cast<UK2Node_CastByteToEnum>(Node))
+	{
+		LookupKey = CastByteNode->GetEnum();
+	}
+	else if (const UK2Node_EnumLiteral* EnumLiteralNode = Cast<UK2Node_EnumLiteral>(Node))
+	{
+		LookupKey = EnumLiteralNode->GetEnum();
+	}
+	else if (const UK2Node_ForEachElementInEnum* ForEachEnumNode = Cast<UK2Node_ForEachElementInEnum>(Node))
+	{
+		LookupKey = ForEachEnumNode->GetEnum();
+	}
+	else if (const UK2Node_GetNumEnumEntries* GetNumEntriesNode = Cast<UK2Node_GetNumEnumEntries>(Node))
+	{
+		LookupKey = GetNumEntriesNode->GetEnum();
+	}
+	else if (const UK2Node_Variable* VarNode = Cast<UK2Node_Variable>(Node))
+	{
+		// Member variable nodes are registered under the owning class of their property.
+		// Local variable and function parameter nodes are registered under the owning blueprint.
+		if (FProperty* Prop = VarNode->GetPropertyForVariable())
+		{
+			if (UClass* OwnerClass = Prop->GetOwnerClass())
+				LookupKey = OwnerClass;
+			else
+				LookupKey = Blueprint;  // property owned by UFunction (function parameter)
+		}
+		else
+		{
+			LookupKey = Blueprint;  // user local variable (property null until skeleton compiled)
+		}
+	}
+	else
+	{
+		// Simple nodes (Branch, Reroute, etc.) are registered under their own class.
+		// Input nodes and cast nodes also use this path; their spawners share the class key
+		// so there may be multiple matches, and the title/category fallback resolves them.
+		LookupKey = Node->GetClass();
+	}
+
+	if (!LookupKey)
+	{
+		return TitleCategoryFallback();
+	}
+
+	FBlueprintActionDatabase& ActionDatabase = FBlueprintActionDatabase::Get();
+	FBlueprintActionDatabase::FActionRegistry const& ActionRegistry = ActionDatabase.GetAllActions();
+
+	const FBlueprintActionDatabase::FActionList* ActionList = ActionRegistry.Find(FObjectKey(LookupKey));
+	if (!ActionList)
+	{
+		// Not in the action database (e.g. blueprint-defined function registered under its
+		// blueprint's key rather than the function's).
+		return TitleCategoryFallback();
+	}
+
+	FString Result;
+	for (UBlueprintNodeSpawner const* NodeSpawner : *ActionList)
+	{
+		if (NodeSpawner->NodeClass != Node->GetClass())
+		{
+			continue;
+		}
+
+		// A class key may hold multiple spawners of the same NodeClass (one per delegate
+		// property). Match by property to avoid ambiguity between distinct delegate entries.
+		if (const UBlueprintDelegateNodeSpawner* DelegateSpawner = Cast<UBlueprintDelegateNodeSpawner>(NodeSpawner))
+		{
+			const UK2Node_BaseMCDelegate* DelegateNode = CastChecked<UK2Node_BaseMCDelegate>(Node);
+			if (DelegateSpawner->GetDelegateProperty() != CastField<FMulticastDelegateProperty>(DelegateNode->GetProperty()))
+				continue;
+		}
+		else if (const UBlueprintBoundEventNodeSpawner* BoundSpawner = Cast<UBlueprintBoundEventNodeSpawner>(NodeSpawner))
+		{
+			// Both ComponentBoundEvent and ActorBoundEvent use UBlueprintBoundEventNodeSpawner.
+			// Disambiguate by comparing the spawner's delegate property against the node's.
+			FMulticastDelegateProperty* NodeDelegate = nullptr;
+			if (const UK2Node_ComponentBoundEvent* CompBoundNode = Cast<UK2Node_ComponentBoundEvent>(Node))
+				NodeDelegate = CompBoundNode->GetTargetDelegateProperty();
+			else if (const UK2Node_ActorBoundEvent* ActorBoundNode = Cast<UK2Node_ActorBoundEvent>(Node))
+				NodeDelegate = ActorBoundNode->GetTargetDelegateProperty();
+			if (BoundSpawner->GetEventDelegate() != NodeDelegate)
+				continue;
+		}
+		else if (const UBlueprintVariableNodeSpawner* VarSpawner = Cast<UBlueprintVariableNodeSpawner>(NodeSpawner))
+		{
+			const UK2Node_Variable* VarNode = CastChecked<UK2Node_Variable>(Node);
+			if (VarSpawner->IsLocalVariable())
+			{
+				// Local variable or function parameter: match by owning graph, then property.
+				// The graph check eliminates spawners from other functions in this blueprint.
+				if (VarSpawner->GetVarOuter().ToUObject() != Graph)
+					continue;
+				// When the skeleton is compiled, both sides are non-null; use property to
+				// disambiguate multiple locals within the same function graph.
+				FProperty const* SpawnerProp = VarSpawner->GetVarProperty();
+				FProperty const* NodeProp = VarNode->GetPropertyForVariable();
+				if (SpawnerProp && NodeProp && SpawnerProp != NodeProp)
+					continue;
+			}
+			else
+			{
+				// Member variable: match by property.
+				if (VarSpawner->GetVarProperty() != VarNode->GetPropertyForVariable())
+					continue;
+			}
+		}
+
+		if (const UBlueprintFunctionNodeSpawner* FnSpawner = Cast<UBlueprintFunctionNodeSpawner>(NodeSpawner))
+		{
+			// A Blueprint key holds one function spawner per member function; match the one for
+			// this call's function. Compare by name so a skeleton-vs-generated UFunction mismatch
+			// does not defeat the match. (Native/library calls key on the function itself, so their
+			// list already holds only that function - the check is a no-op there.)
+			const UK2Node_CallFunction* CallNode = Cast<UK2Node_CallFunction>(Node);
+			const UFunction* NodeFn = CallNode ? CallNode->GetTargetFunction() : nullptr;
+			const UFunction* SpawnerFn = FnSpawner->GetFunction();
+			if (NodeFn && SpawnerFn && NodeFn->GetFName() != SpawnerFn->GetFName())
+			{
+				continue;
+			}
+		}
+
+		FBlueprintActionInfo BlueprintAction(LookupKey, NodeSpawner);
+		if (Filter.IsFiltered(BlueprintAction))
+		{
+			continue;
+		}
+
+		FBlueprintActionUiSpec UISpec = NodeSpawner->GetUiSpec(FilterContext, BlueprintAction.GetBindings());
+		FString Candidate = NodeTypeId(UISpec.Category, UISpec.MenuName);
+
+		if (Result.IsEmpty())
+		{
+			Result = MoveTemp(Candidate);
+		}
+		else if (Result != Candidate)
+		{
+			// Multiple distinct type-ids under the same key (e.g. input nodes registered
+			// under the class key). Fall back to title/category which is unique per entry.
+			return TitleCategoryFallback();
+		}
+	}
+
+	if (!Result.IsEmpty())
+	{
+		return Result;
+	}
+
+	// No spawner under this key matched the node's class.
+	return TitleCategoryFallback();
 }
 
 #undef LOCTEXT_NAMESPACE

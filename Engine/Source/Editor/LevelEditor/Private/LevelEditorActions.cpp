@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "LevelEditorActions.h"
 #include "Algo/Unique.h"
@@ -8,7 +9,7 @@
 #include "Components/LightComponent.h"
 #include "DataStorage/Features.h"
 #include "DataStorage/Handles.h"
-#include "Elements/Columns/TypedElementCompatibilityColumns.h" // FTypedElementActorTag
+#include "Elements/Columns/TypedElementCompatibilityColumns.h"
 #include "Elements/Columns/TypedElementSelectionColumns.h"
 #include "Elements/Columns/TypedElementVisibilityColumns.h"
 #include "Elements/Framework/TypedElementQueryBuilder.h"
@@ -144,6 +145,7 @@
 #endif
 #include "Subsystems/AssetEditorSubsystem.h"
 #include "Subsystems/EditorActorSubsystem.h"
+#include "Subsystems/EditorSubsystemBlueprintLibrary.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LevelEditorActions, Log, All);
 
@@ -217,13 +219,19 @@ namespace LevelEditorActionsHelpers
 		// Note: this query currently never gets unregistered because it is constantly used in CanExecute calls
 		//  while the visibility submenu is open, and we can't unregister on module shutdown because the level
 		//  editor isn't really a module that would be deactivated. 
-		static QueryHandle Query = DataStorage->RegisterQuery(
-			Select()
-			.ReadOnly<FTypedElementWorldColumn, FVisibleInEditorColumn>()
-			.Where()
-			.None<FTypedElementActorTag>()
-			.All<FTypedElementSelectionColumn>()
-			.Compile());
+		static QueryHandle Query = [DataStorage]()
+		{
+			// StandardActorTableName can't be used due to circular dependencies
+			const UScriptStruct* ActorTableTag = DataStorage->GetTagForTable("Editor_StandardActorTable");
+			checkf(ActorTableTag, TEXT("Actor table tag not found. Ensure the table is registered before this query is first built."));
+			return DataStorage->RegisterQuery(
+				Select()
+					.ReadOnly<FTypedElementWorldColumn, FVisibleInEditorColumn>()
+				.Where()
+					.All<FTypedElementSelectionColumn>()
+					.None(ActorTableTag)
+				.Compile());
+		}();
 
 		FQueryResult QueryResult = DataStorage->RunQuery(Query, ERunQueryFlags::Default,  
 			[WorldIn, &VisitFn](EFlowControl& Flow, const FTypedElementWorldColumn& WorldColumn, const FVisibleInEditorColumn& VisibilityColumn)
@@ -671,67 +679,9 @@ void FLevelEditorActionCallbacks::PreviewJson_Clicked(FName PlatformName, FStrin
 
 	if (!JsonFile.IsEmpty())
 	{
-		FConfigCacheIni* PlatformEngineIni = FConfigCacheIni::ForPlatform(*PlatformName.ToString());
-		FString DeviceProfileSelectionModule;
-		if (PlatformEngineIni && PlatformEngineIni->GetString(TEXT("DeviceProfileManager"), TEXT("PreviewDeviceProfileSelectionModule"), DeviceProfileSelectionModule, GEngineIni))
+		if (!GEditor->SetPreviewPlatformFromDeviceJson(PlatformName, JsonFile, true))
 		{
-			if (IDeviceProfileSelectorModule* DPSelectorModule = FModuleManager::LoadModulePtr<IDeviceProfileSelectorModule>(*DeviceProfileSelectionModule))
-			{
-				if(DPSelectorModule->IsJsonCompatible(JsonFile))
-				{
-					FString DevileProfileName;
-
-					TMap<FString, FString> DeviceParameters;
-					DPSelectorModule->GetDeviceParametersFromJson(JsonFile, DeviceParameters);
-					DPSelectorModule->SetSelectorProperties(DeviceParameters);
-					float ConstrainedAspectRatio = DPSelectorModule->GetConstrainedAspectRatio();
-
-					DevileProfileName = DPSelectorModule->GetDeviceProfileName();
-					EShaderPlatform PreviewShaderPlatform = DPSelectorModule->GetPreviewShaderPlatform();
-
-					// Apply the PreviewPlatform returned by the DPSelectorModule.
-					if (FDataDrivenShaderPlatformInfo::IsValid(PreviewShaderPlatform) && FDataDrivenShaderPlatformInfo::GetIsPreviewPlatform(PreviewShaderPlatform))
-					{
-						FName PreviewShaderPlatformName = FDataDrivenShaderPlatformInfo::GetName(PreviewShaderPlatform);
-
-						FName FriendlyDeviceProfilePreviewName = FName(FDataDrivenShaderPlatformInfo::GetFriendlyName(PreviewShaderPlatform).ToString() + TEXT(" DeviceProfile: ") + DevileProfileName);
-
-						UDeviceProfile* DevileProfile = UDeviceProfileManager::Get().FindProfile(DevileProfileName, false);
-						if (DevileProfile)
-						{
-							auto GetPreviewFeatureLevelInfo = [&]()
-								{
-									const ERHIFeatureLevel::Type FeatureLevel = GetMaxSupportedFeatureLevel(PreviewShaderPlatform);
-									return FPreviewPlatformInfo(
-										FeatureLevel,
-										PreviewShaderPlatform, PlatformName,
-										FDataDrivenShaderPlatformInfo::GetShaderFormat(PreviewShaderPlatform),
-										DevileProfile->GetFName(),
-										true,
-										PreviewShaderPlatformName,
-										FText::FromName(FriendlyDeviceProfilePreviewName),
-										ConstrainedAspectRatio,
-										DPSelectorModule->GetSafeZones());
-								};
-
-							FPreviewPlatformInfo PreviewFeatureLevelInfo = GetPreviewFeatureLevelInfo();
-							GEditor->SetPreviewPlatform(PreviewFeatureLevelInfo, false);
-						}
-						else
-						{
-							UE_LOGF(LevelEditorActions, Warning, "JsonFile %ls did not match any MatchProfile", *JsonFile);
-						}
-					}
-					else
-					{
-						UE_LOGF(LevelEditorActions, Warning, "JsonFile %ls did not return a valid Preview Platform", *JsonFile);
-					}
-				}
-				else
-				{
-					FMessageDialog::Open(EAppMsgType::Ok, LOCTEXT("PreviewJsonError_NoFiles", "The Json is not compatible with this Engine Version. Please see log for details."), LOCTEXT("PreviewJsonError_Title", "Preview Json"));
-				}
-			}
+			FMessageDialog::Open(EAppMsgType::Ok, LOCTEXT("PreviewJsonError_NoFiles", "The Json is not compatible with this Engine Version. Please see log for details."), LOCTEXT("PreviewJsonError_Title", "Preview Json"));
 		}
 	}
 }
@@ -934,6 +884,11 @@ void FLevelEditorActionCallbacks::SetPreviewPlatform(FPreviewPlatformInfo NewPre
 	// the dismissal here.
 	FSlateApplication::Get().DismissAllMenus();
 
+	// This preview does not come from a Json; clear the stored path and reset the Json-preview viewport toggles so the next Json preview starts from defaults.
+	UEditorPerProjectUserSettings* Settings = GetMutableDefault<UEditorPerProjectUserSettings>();
+	Settings->PreviewDeviceJsonPath.Reset();
+	Settings->bPreviewAllowConstrainedAspectRatio = true;
+	Settings->bPreviewFlipConstrainedAspectRatio = false;
 	GEditor->SetPreviewPlatform(NewPreviewPlatform, true);
 }
 
@@ -953,6 +908,12 @@ bool FLevelEditorActionCallbacks::CanExecutePreviewPlatform(FPreviewPlatformInfo
 	// Disable shader format SF_VULKAN_SM5 when the preferred shader code format for preview platforms is DXBC (D3D11).
 	// Many features supported in Vulkan SM5 are not supported by D3D11, such as UAV limits.
 	if (NewPreviewPlatform.PreviewShaderFormatName == TEXT("SF_VULKAN_SM5") && GRHIGlobals.PreferredPreviewShaderCodeFormat == TEXT("DXBC"))
+	{
+		return false;
+	}
+
+	// A platform enabled for this host may still not have its target platform settings built for this editor.
+	if (NewPreviewPlatform.PreviewShaderFormatName != NAME_None && !UEditorEngine::HasTargetPlatformSettingsForShaderFormat(NewPreviewPlatform.PreviewShaderFormatName))
 	{
 		return false;
 	}
@@ -4745,20 +4706,7 @@ void FLevelEditorCommands::RegisterCommands()
 			}
 			else
 			{
-				EShaderPlatform ShaderPlatform = FDataDrivenShaderPlatformInfo::GetShaderPlatformFromName(Item.PreviewShaderPlatformName);
-				if (ShaderPlatform == SP_NumPlatforms)
-				{
-					// if the shader platform isn't compiled in, we don't have a friendly name available, so use ugly name
-					FriendlyNameBuilder.AppendLine(FText::FromName(Item.PreviewShaderPlatformName));
-				}
-				else if (!Item.OptionalFriendlyNameOverride.IsEmpty())
-				{
-					FriendlyNameBuilder.AppendLine(Item.OptionalFriendlyNameOverride);
-				}
-				else
-				{
-					FriendlyNameBuilder.AppendLine(FDataDrivenShaderPlatformInfo::GetFriendlyName(ShaderPlatform, Item.DeviceProfileName));
-				}
+				FriendlyNameBuilder.AppendLine(UEditorSubsystemBlueprintLibrary::GetPreviewPlatformFriendlyName(Item));
 			}
 		}
 

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "MP4Boxes.h"
 #include "MP4Utilities.h"
@@ -21,7 +22,7 @@ namespace MP4Boxes
 		}
 		Parsed = MakePimpl<FParsed>();
 		MP4Utilities::FMP4AtomReader ar(BoxInfo.Data);
-		uint32 Major, Minor;
+		uint32 Major=0, Minor=0;
 		ar.Read(Major);
 		ar.Read(Minor);
 		int32 NumCompatibleBrands = ar.GetNumBytesRemaining() / sizeof(uint32);
@@ -284,8 +285,13 @@ namespace MP4Boxes
 		Parsed = MakePimpl<FParsed>();
 		MP4Utilities::FMP4AtomReader ar(BoxInfo.Data);
 		ar.ReadVersionAndFlags(Parsed->Version, Parsed->Flags);
-		uint32 NumEntries;
+		uint32 NumEntries=0;
 		ar.Read(NumEntries);
+		const int32 SizePerEntry = (Parsed->Version == 1 ? sizeof(uint64)+sizeof(int64) : sizeof(uint32)+sizeof(int32)) + sizeof(int16) + sizeof(int16);
+		if (ar.GetNumBytesRemaining() / SizePerEntry < NumEntries)
+		{
+			NumEntries = ar.GetNumBytesRemaining() / SizePerEntry;
+		}
 		Parsed->Entries.AddDefaulted((int32) NumEntries);
 		if (Parsed->Version == 1)
 		{
@@ -533,7 +539,7 @@ namespace MP4Boxes
 		{
 			return;
 		}
-		uint32 EntryCount;
+		uint32 EntryCount=0;
 		ar.Read(EntryCount);
 		for(uint32 ne=0; ne<EntryCount; ++ne)
 		{
@@ -597,6 +603,7 @@ namespace MP4Boxes
 				}
 			}
 			AddChildBox(MoveTemp(SampleEntry));
+			ar.SkipBytes(bi.Size - bi.DataOffset);
 		}
 	}
 
@@ -629,8 +636,12 @@ namespace MP4Boxes
 		Parsed = MakePimpl<FParsed>();
 		MP4Utilities::FMP4AtomReader ar(BoxInfo.Data);
 		ar.ReadVersionAndFlags(Parsed->Version, Parsed->Flags);
-		uint32 NumEntries;
+		uint32 NumEntries=0;
 		ar.Read(NumEntries);
+		if (ar.GetNumBytesRemaining() / sizeof(uint32) < NumEntries)
+		{
+			NumEntries = ar.GetNumBytesRemaining() / sizeof(uint32);
+		}
 		Parsed->Entries.AddUninitialized(NumEntries);
 		for(uint32 i=0; i<NumEntries; ++i)
 		{
@@ -661,8 +672,12 @@ namespace MP4Boxes
 		Parsed = MakePimpl<FParsed>();
 		MP4Utilities::FMP4AtomReader ar(BoxInfo.Data);
 		ar.ReadVersionAndFlags(Parsed->Version, Parsed->Flags);
-		uint32 NumEntries;
+		uint32 NumEntries=0;
 		ar.Read(NumEntries);
+		if (ar.GetNumBytesRemaining() / sizeof(uint8) < NumEntries)
+		{
+			NumEntries = ar.GetNumBytesRemaining() / sizeof(uint8);
+		}
 		Parsed->Entries = MakeConstArrayView(ar.GetCurrentDataPointer(), NumEntries);
 	}
 
@@ -709,7 +724,7 @@ namespace MP4Boxes
 			Parsed->CompressorName = FString::ConstructFromPtrSize(reinterpret_cast<const UTF8CHAR*>(Parsed->CompressorNameData + 1), Parsed->CompressorNameData[0]);
 		}
 		// There can now be additional boxes following, most notably `pasp` and `clap`.
-		ProcessBoxChildrenRecursively(ar, BoxInfo);
+		ProcessBoxChildrenRecursively(ar, BoxInfo, 0);
 	}
 
 	uint16 FMP4BoxVisualSampleEntry::GetDataReferenceIndex()
@@ -840,7 +855,7 @@ namespace MP4Boxes
 		}
 
 		// There can now be additional boxes following, like `esds`, `chnl`, `dmix`, `btrt`, etc.
-		ProcessBoxChildrenRecursively(ar, BoxInfo);
+		ProcessBoxChildrenRecursively(ar, BoxInfo, 0);
 
 		// Check if there is an `srat` box to get the 32 bit sample rate from.
 		auto SRATBox = FindBoxRecursive<FMP4BoxSRAT>(MP4Utilities::MakeBoxAtom('s','r','a','t'), 0);
@@ -927,7 +942,7 @@ namespace MP4Boxes
 		ar.Read(Parsed->NumberOfFrames);
 		ar.SkipBytes(1);		// `reserved`
 		// There can now be additional boxes following.
-		ProcessBoxChildrenRecursively(ar, BoxInfo);
+		ProcessBoxChildrenRecursively(ar, BoxInfo, 0);
 */
 
 		uint32 HandlerType = 0;
@@ -976,7 +991,7 @@ namespace MP4Boxes
 				WebVTTSourceLabelBox label; // recommended
 				MPEG4BitRateBox (); // optional
 		*/
-		ProcessBoxChildrenRecursively(ar, BoxInfo);
+		ProcessBoxChildrenRecursively(ar, BoxInfo, 0);
 
 		uint32 HandlerType = 0;
 		auto MDIABox = FindParentBox<FMP4BoxMDIA>(MP4Utilities::MakeBoxAtom('m','d','i','a'));
@@ -1029,7 +1044,7 @@ namespace MP4Boxes
 		ar.Read(Parsed->NumberOfFrames);
 		ar.SkipBytes(1);		// `reserved`
 		// There can now be additional boxes following.
-		ProcessBoxChildrenRecursively(ar, BoxInfo);
+		ProcessBoxChildrenRecursively(ar, BoxInfo, 0);
 	}
 
 	uint16 FMP4BoxQTFFTimecodeSampleEntry::GetDataReferenceIndex()
@@ -1085,7 +1100,7 @@ namespace MP4Boxes
 		ar.Read(Parsed->NumberOfFrames);
 		ar.SkipBytes(1);		// `reserved`
 		// There can now be additional boxes following.
-		ProcessBoxChildrenRecursively(ar, BoxInfo);
+		ProcessBoxChildrenRecursively(ar, BoxInfo, 0);
 */
 		uint32 HandlerType = 0;
 		auto MDIABox = FindParentBox<FMP4BoxMDIA>(MP4Utilities::MakeBoxAtom('m','d','i','a'));
@@ -1520,15 +1535,19 @@ namespace MP4Boxes
 		Parsed = MakePimpl<FParsed>();
 		MP4Utilities::FMP4AtomReader ar(BoxInfo.Data);
 		ar.ReadVersionAndFlags(Parsed->Version, Parsed->Flags);
-		uint32 entry_count;
+		uint32 entry_count=0;
 		ar.Read(entry_count);
+		if (ar.GetNumBytesRemaining() / (sizeof(uint32)*2) < entry_count)
+		{
+			entry_count = ar.GetNumBytesRemaining() / (sizeof(uint32)*2);
+		}
 		Parsed->Entries.SetNumUninitialized(entry_count);
 		for(uint32 i=0; i<entry_count; ++i)
 		{
 			ar.Read(Parsed->Entries[i].sample_count);
 			ar.Read(Parsed->Entries[i].sample_delta);
 			Parsed->NumTotalSamples += Parsed->Entries[i].sample_count;
-			Parsed->TotalDuration += Parsed->Entries[i].sample_count * Parsed->Entries[i].sample_delta;
+			Parsed->TotalDuration += Parsed->Entries[i].sample_count * (int64)Parsed->Entries[i].sample_delta;
 		}
 	}
 
@@ -1576,7 +1595,7 @@ namespace MP4Boxes
 		Parsed = MakePimpl<FParsed>();
 		MP4Utilities::FMP4AtomReader ar(BoxInfo.Data);
 		ar.ReadVersionAndFlags(Parsed->Version, Parsed->Flags);
-		uint32 entry_count;
+		uint32 entry_count=0;
 		ar.Read(entry_count);
 	/*
 		Note: We read this box unconditionally as if it were version 1 using signed composition offsets.
@@ -1600,6 +1619,10 @@ namespace MP4Boxes
 		else if (Parsed->Version == 1)
 	*/
 		{
+			if (ar.GetNumBytesRemaining() / (2 * sizeof(uint32)) < entry_count)
+			{
+				entry_count = ar.GetNumBytesRemaining() / (2 * sizeof(uint32));
+			}
 			Parsed->Entries.SetNumUninitialized(entry_count);
 			int32 Value32;
 			for(uint32 i=0; i<entry_count; ++i)
@@ -1638,6 +1661,10 @@ namespace MP4Boxes
 	};
 	void FMP4BoxSTSC::ParseIfRequired()
 	{
+		static_assert(sizeof(FEntry::first_chunk) == 4);
+		static_assert(sizeof(FEntry::samples_per_chunk) == 4);
+		static_assert(sizeof(FEntry::sample_description_index) == 4);
+
 		if (Parsed.IsValid())
 		{
 			return;
@@ -1645,12 +1672,13 @@ namespace MP4Boxes
 		Parsed = MakePimpl<FParsed>();
 		MP4Utilities::FMP4AtomReader ar(BoxInfo.Data);
 		ar.ReadVersionAndFlags(Parsed->Version, Parsed->Flags);
-		uint32 entry_count;
+		uint32 entry_count=0;
 		ar.Read(entry_count);
+		if (ar.GetNumBytesRemaining() / (sizeof(uint32)*3) < entry_count)
+		{
+			entry_count = ar.GetNumBytesRemaining() / (sizeof(uint32)*3);
+		}
 		Parsed->Entries.SetNumUninitialized(entry_count);
-		static_assert(sizeof(FEntry::first_chunk) == 4);
-		static_assert(sizeof(FEntry::samples_per_chunk) == 4);
-		static_assert(sizeof(FEntry::sample_description_index) == 4);
 		for(uint32 i=0; i<entry_count; ++i)
 		{
 			ar.Read(Parsed->Entries[i].first_chunk);
@@ -1695,25 +1723,43 @@ namespace MP4Boxes
 			if (Parsed->ConstantSampleSize == 0)
 			{
 				Parsed->SizeArray32 = (const uint32*) ar.GetCurrentDataPointer();
+				if (ar.GetNumBytesRemaining() / sizeof(uint32) < Parsed->NumberOfSamples)
+				{
+					Parsed->NumberOfSamples = ar.GetNumBytesRemaining() / sizeof(uint32);
+				}
 			}
 		}
 		else
 		{
 			ar.Read(Parsed->FieldSize);
-			check((Parsed->FieldSize >> 8) == 0);
-			check(Parsed->FieldSize == 4 || Parsed->FieldSize == 8 || Parsed->FieldSize == 16);
 			ar.Read(Parsed->NumberOfSamples);
 			if (Parsed->FieldSize == 16)
 			{
 				Parsed->SizeArray16 = (const uint16*) ar.GetCurrentDataPointer();
+				if (ar.GetNumBytesRemaining() / sizeof(uint16) < Parsed->NumberOfSamples)
+				{
+					Parsed->NumberOfSamples = ar.GetNumBytesRemaining() / sizeof(uint16);
+				}
 			}
 			else if (Parsed->FieldSize == 8)
 			{
 				Parsed->SizeArray8 = (const uint8*) ar.GetCurrentDataPointer();
+				if (ar.GetNumBytesRemaining() / sizeof(uint8) < Parsed->NumberOfSamples)
+				{
+					Parsed->NumberOfSamples = ar.GetNumBytesRemaining() / sizeof(uint8);
+				}
 			}
 			else if (Parsed->FieldSize == 4)
 			{
 				Parsed->SizeArray4 = (const uint8*) ar.GetCurrentDataPointer();
+				if (ar.GetNumBytesRemaining() / sizeof(uint8) * 2 < Parsed->NumberOfSamples)
+				{
+					Parsed->NumberOfSamples = ar.GetNumBytesRemaining() / sizeof(uint8) * 2;
+				}
+			}
+			else
+			{
+				Parsed->NumberOfSamples = 0;
 			}
 		}
 	}
@@ -1789,10 +1835,18 @@ namespace MP4Boxes
 		if (BoxInfo.Type == MP4Utilities::MakeBoxAtom('c','o','6','4'))
 		{
 			Parsed->SizeArray64 = (const uint64*) ar.GetCurrentDataPointer();
+			if (ar.GetNumBytesRemaining() / sizeof(uint64) < Parsed->NumberOfEntries)
+			{
+				Parsed->NumberOfEntries = ar.GetNumBytesRemaining() / sizeof(uint64);
+			}
 		}
 		else
 		{
 			Parsed->SizeArray32 = (const uint32*) ar.GetCurrentDataPointer();
+			if (ar.GetNumBytesRemaining() / sizeof(uint32) < Parsed->NumberOfEntries)
+			{
+				Parsed->NumberOfEntries = ar.GetNumBytesRemaining() / sizeof(uint32);
+			}
 		}
 	}
 
@@ -1824,14 +1878,18 @@ namespace MP4Boxes
 		Parsed = MakePimpl<FParsed>();
 		MP4Utilities::FMP4AtomReader ar(BoxInfo.Data);
 		ar.ReadVersionAndFlags(Parsed->Version, Parsed->Flags);
-		uint32 entry_count;
+		uint32 entry_count=0;
 		ar.Read(entry_count);
+		// Because each entry has a dynamic size we can only estimate an upper bound on the
+		// number of entries to validate against.
+		const uint32 MaxPossibleEntries = ar.GetNumBytesRemaining() / 12;
+		entry_count = entry_count > MaxPossibleEntries ? MaxPossibleEntries : entry_count;
 		Parsed->Entries.SetNum(entry_count);
 		uint32 SampleIndex = 0;
 		for(uint32 i=0; i<entry_count; ++i)
 		{
-			uint32 sample_delta;
-			uint16 subsample_count;
+			uint32 sample_delta=0;
+			uint16 subsample_count=0;
 			ar.Read(sample_delta);
 			ar.Read(subsample_count);
 			SampleIndex += sample_delta;
@@ -1908,6 +1966,10 @@ namespace MP4Boxes
 		ar.Read(Parsed->SampleCount);
 		if (Parsed->DefaultSampleInfoSize == 0 && Parsed->SampleCount != 0)
 		{
+			if (ar.GetNumBytesRemaining() / sizeof(uint8) < Parsed->SampleCount)
+			{
+				Parsed->SampleCount = ar.GetNumBytesRemaining() / sizeof(uint8);
+			}
 			Parsed->SampleInfoSizes = MakeConstArrayView(ar.GetCurrentDataPointer(), Parsed->SampleCount);
 		}
 	}
@@ -1971,10 +2033,18 @@ namespace MP4Boxes
 		if (Parsed->Version == 0)
 		{
 			Parsed->Offsets32 = (const uint32*)ar.GetCurrentDataPointer();
+			if (ar.GetNumBytesRemaining() / sizeof(uint32) < Parsed->EntryCount)
+			{
+				Parsed->EntryCount = ar.GetNumBytesRemaining() / sizeof(uint32);
+			}
 		}
 		else
 		{
 			Parsed->Offsets64 = (const uint64*)ar.GetCurrentDataPointer();
+			if (ar.GetNumBytesRemaining() / sizeof(uint64) < Parsed->EntryCount)
+			{
+				Parsed->EntryCount = ar.GetNumBytesRemaining() / sizeof(uint64);
+			}
 		}
 	}
 
@@ -2049,17 +2119,31 @@ namespace MP4Boxes
 		{
 			ar.Read(Parsed->DefaultGroupDescriptionIndex);
 		}
-		uint32 entry_count;
+		uint32 entry_count=0;
 		ar.Read(entry_count);
+		const uint32 MaxPossibleEntries = ar.GetNumBytesRemaining();
+		entry_count = entry_count > MaxPossibleEntries ? MaxPossibleEntries : entry_count;
 		Parsed->GroupDescriptionEntries.SetNum(entry_count);
 		for(uint32 i=0; i<entry_count; ++i)
 		{
-			uint32 description_length = Parsed->DefaultLength;
-			if (Parsed->Version == 1 && description_length == 0)
+			uint32 description_length = 0;
+			if (Parsed->Version >= 1 && Parsed->DefaultLength == 0)
 			{
+				if (ar.GetNumBytesRemaining() < 4)
+				{
+					return;
+				}
 				ar.Read(description_length);
 			}
-			Parsed->GroupDescriptionEntries[i] = MakeConstArrayView(ar.GetCurrentDataPointer(), description_length);
+			else
+			{
+				description_length = Parsed->DefaultLength;
+			}
+			if (ar.GetNumBytesRemaining() >= description_length)
+			{
+				Parsed->GroupDescriptionEntries[i] = MakeConstArrayView(ar.GetCurrentDataPointer(), description_length);
+			}
+			ar.SkipBytes(ar.GetNumBytesRemaining() >= description_length ? description_length : ar.GetNumBytesRemaining());
 		}
 	}
 
@@ -2095,6 +2179,8 @@ namespace MP4Boxes
 	};
 	void FMP4BoxSBGP::ParseIfRequired()
 	{
+		static_assert(sizeof(FEntry::sample_count) == 4);
+		static_assert(sizeof(FEntry::group_description_index) == 4);
 		if (Parsed.IsValid())
 		{
 			return;
@@ -2113,11 +2199,13 @@ namespace MP4Boxes
 		{
 			ar.Read(Parsed->GroupingTypeParameter);
 		}
-		uint32 entry_count;
+		uint32 entry_count=0;
 		ar.Read(entry_count);
+		if (ar.GetNumBytesRemaining() / (sizeof(uint32)*2) < entry_count)
+		{
+			entry_count = ar.GetNumBytesRemaining() / (sizeof(uint32)*2);
+		}
 		Parsed->Entries.SetNum(entry_count);
-		static_assert(sizeof(FEntry::sample_count) == 4);
-		static_assert(sizeof(FEntry::group_description_index) == 4);
 		for(uint32 i=0; i<entry_count; ++i)
 		{
 			ar.Read(Parsed->Entries[i].sample_count);
@@ -2456,68 +2544,105 @@ namespace MP4Boxes
 		}
 		if (Parsed->SampleCount)
 		{
+			int32 SizePerEntry = 0;
 			if ((Parsed->Flags & 0x100) != 0)
 			{
-				Parsed->SampleDurations.SetNumUninitialized(Parsed->SampleCount);
+				SizePerEntry += sizeof(uint32);
 			}
 			if ((Parsed->Flags & 0x200) != 0)
 			{
-				Parsed->SampleSizes.SetNumUninitialized(Parsed->SampleCount);
+				SizePerEntry += sizeof(uint32);
 			}
 			if ((Parsed->Flags & 0x400) != 0)
 			{
-				Parsed->SampleFlags.SetNumUninitialized(Parsed->SampleCount);
+				SizePerEntry += sizeof(uint32);
 			}
 			if ((Parsed->Flags & 0x800) != 0)
 			{
-				Parsed->SampleCompositionTimeOffsets.SetNumUninitialized(Parsed->SampleCount);
+				SizePerEntry += sizeof(uint32);
 			}
-			for(uint32 i=0; i<Parsed->SampleCount; ++i)
+			if (SizePerEntry)
 			{
+				if (ar.GetNumBytesRemaining() / SizePerEntry < Parsed->SampleCount)
+				{
+					Parsed->SampleCount = ar.GetNumBytesRemaining() / SizePerEntry;
+				}
+				if (Parsed->SampleCount == 0)
+				{
+					// If it turns out there are no samples to be read also clear out the sample flags.
+					Parsed->Flags &= 0xfffff0ffU;
+				}
 				if ((Parsed->Flags & 0x100) != 0)
 				{
-					uint32 dur;
-					ar.Read(dur);
-					Parsed->SampleDurations[i] = dur;
-					Parsed->TotalDuration += dur;
+					Parsed->SampleDurations.SetNumUninitialized(Parsed->SampleCount);
 				}
 				if ((Parsed->Flags & 0x200) != 0)
 				{
-					uint32 sz;
-					ar.Read(sz);
-					Parsed->SampleSizes[i] = sz;
-					Parsed->TotalSampleSize += sz;
+					Parsed->SampleSizes.SetNumUninitialized(Parsed->SampleCount);
 				}
 				if ((Parsed->Flags & 0x400) != 0)
 				{
-					ar.Read(Parsed->SampleFlags[i]);
+					Parsed->SampleFlags.SetNumUninitialized(Parsed->SampleCount);
 				}
 				if ((Parsed->Flags & 0x800) != 0)
 				{
-					if (Parsed->Version == 0)
+					Parsed->SampleCompositionTimeOffsets.SetNumUninitialized(Parsed->SampleCount);
+				}
+				for(uint32 i=0; i<Parsed->SampleCount; ++i)
+				{
+					if ((Parsed->Flags & 0x100) != 0)
 					{
-						uint32 Value32;
-						ar.Read(Value32);
-						/*
-							Because we want to handle only signed time offsets we check if the value can actually be
-							presented as such. If not then the first question would be why the value is that large,
-							which could indicate a bad file. If that is legitimate then we would need to change
-							our SampleCompositionTimeOffsets to be an int64 table.
-						*/
-
-						if (Value32 > 0x7fffffffU)
-						{
-							UE_LOGF(LogMP4Boxes, Warning, "`trun` version 0 time value cannot be represented as a signed value. Why is it so large?");
-							Value32 = 0x7fffffffU;
-						}
-						Parsed->SampleCompositionTimeOffsets[i] = (int32)Value32;
+						uint32 dur;
+						ar.Read(dur);
+						Parsed->SampleDurations[i] = dur;
+						Parsed->TotalDuration += dur;
 					}
-					else
+					if ((Parsed->Flags & 0x200) != 0)
 					{
-						ar.Read(Parsed->SampleCompositionTimeOffsets[i]);
+						uint32 sz;
+						ar.Read(sz);
+						Parsed->SampleSizes[i] = sz;
+						Parsed->TotalSampleSize += sz;
+					}
+					if ((Parsed->Flags & 0x400) != 0)
+					{
+						ar.Read(Parsed->SampleFlags[i]);
+					}
+					if ((Parsed->Flags & 0x800) != 0)
+					{
+						if (Parsed->Version == 0)
+						{
+							uint32 Value32;
+							ar.Read(Value32);
+							/*
+								Because we want to handle only signed time offsets we check if the value can actually be
+								presented as such. If not then the first question would be why the value is that large,
+								which could indicate a bad file. If that is legitimate then we would need to change
+								our SampleCompositionTimeOffsets to be an int64 table.
+							*/
+
+							if (Value32 > 0x7fffffffU)
+							{
+								UE_LOGF(LogMP4Boxes, Warning, "`trun` version 0 time value cannot be represented as a signed value. Why is it so large?");
+								Value32 = 0x7fffffffU;
+							}
+							Parsed->SampleCompositionTimeOffsets[i] = (int32)Value32;
+						}
+						else
+						{
+							ar.Read(Parsed->SampleCompositionTimeOffsets[i]);
+						}
 					}
 				}
 			}
+			else
+			{
+				Parsed->Flags &= 0xfffff0ffU;
+			}
+		}
+		else
+		{
+			Parsed->Flags &= 0xfffff0ffU;
 		}
 	}
 
@@ -2676,22 +2801,44 @@ namespace MP4Boxes
 		Parsed = MakePimpl<FParsed>();
 		MP4Utilities::FMP4AtomReader ar(BoxInfo.Data);
 		ar.ReadVersionAndFlags(Parsed->Version, Parsed->Flags);
-		Parsed->SystemID = MakeConstArrayView(ar.GetCurrentDataPointer(), 16);
-		ar.SkipBytes(16);
-		if (Parsed->Version > 0)
+		if (ar.GetNumBytesRemaining() >= 16+4)
 		{
-			uint32 KID_count;
-			ar.Read(KID_count);
-			Parsed->KIDs.SetNum(KID_count);
-			for(uint32 i=0; i<KID_count; ++i)
+			Parsed->SystemID = MakeConstArrayView(ar.GetCurrentDataPointer(), 16);
+			ar.SkipBytes(16);
+			if (Parsed->Version > 0)
 			{
-				Parsed->KIDs[i] = MakeConstArrayView(ar.GetCurrentDataPointer(), 16);
-				ar.SkipBytes(16);
+				uint32 KID_count=0;
+				ar.Read(KID_count);
+
+				// Because of the possible trailing data we can only estimate an upper bound
+				// on the number of KID's.
+				const uint32 MaxPossibleEntries = ar.GetNumBytesRemaining() / 16;
+				KID_count = KID_count > MaxPossibleEntries ? MaxPossibleEntries : KID_count;
+				Parsed->KIDs.SetNum(KID_count);
+				for(uint32 i=0; i<KID_count; ++i)
+				{
+					if (ar.GetNumBytesRemaining() < 16)
+					{
+						// Not enough data for another KID, so we return and leave any
+						// remaining data alone instead of loading it in.
+						return;
+					}
+					Parsed->KIDs[i] = MakeConstArrayView(ar.GetCurrentDataPointer(), 16);
+					ar.SkipBytes(16);
+				}
 			}
+			uint32 DataSize=0;
+			ar.Read(DataSize);
+			if (DataSize > ar.GetNumBytesRemaining())
+			{
+				// Not enough data remaining as indicated.
+				// Instead of reading incomplete data that may cause issues elsewhere
+				// we do not read it at all.
+				//	DataSize = (uint32) ar.GetNumBytesRemaining();
+				return;
+			}
+			Parsed->Data = MakeConstArrayView(ar.GetCurrentDataPointer(), DataSize);
 		}
-		uint32 DataSize;
-		ar.Read(DataSize);
-		Parsed->Data = MakeConstArrayView(ar.GetCurrentDataPointer(), DataSize);
 	}
 
 	TConstArrayView<uint8> FMP4BoxPSSH::GetSystemID()
@@ -2746,14 +2893,20 @@ namespace MP4Boxes
 		}
 		ar.Read(Parsed->DefaultIsProtected);
 		ar.Read(Parsed->DefaultPerSampleIVSize);
-		Parsed->DefaultKID = MakeConstArrayView(ar.GetCurrentDataPointer(), 16);
-		ar.SkipBytes(16);
-		if (Parsed->DefaultIsProtected == 1 && Parsed->DefaultPerSampleIVSize == 0)
+		if (ar.GetNumBytesRemaining() >= 16)
 		{
-			uint8 default_constant_IV_size;
-			ar.Read(default_constant_IV_size);
-			Parsed->DefaultConstantIV = MakeConstArrayView(ar.GetCurrentDataPointer(), default_constant_IV_size);
-			ar.SkipBytes(default_constant_IV_size);
+			Parsed->DefaultKID = MakeConstArrayView(ar.GetCurrentDataPointer(), 16);
+			ar.SkipBytes(16);
+			if (Parsed->DefaultIsProtected == 1 && Parsed->DefaultPerSampleIVSize == 0)
+			{
+				uint8 default_constant_IV_size=0;
+				ar.Read(default_constant_IV_size);
+				if (ar.GetNumBytesRemaining() >= default_constant_IV_size)
+				{
+					Parsed->DefaultConstantIV = MakeConstArrayView(ar.GetCurrentDataPointer(), default_constant_IV_size);
+					ar.SkipBytes(default_constant_IV_size);
+				}
+			}
 		}
 	}
 
@@ -2807,84 +2960,97 @@ namespace MP4Boxes
 		{
 			return;
 		}
+		auto TencBox = ParentTENCBox.Pin();
+		if (!TencBox)
+		{
+			UE_LOGF(LogMP4Boxes, Error, "Cannot access a `senc` that has not been prepared with the corresponding `tenc`box");
+			return;
+		}
+
 		Parsed = MakePimpl<FParsed>();
 		MP4Utilities::FMP4AtomReader ar(BoxInfo.Data);
 		ar.ReadVersionAndFlags(Parsed->Version, Parsed->Flags);
-		auto TencBox = ParentTENCBox.Pin();
-		if (TencBox)
+		// Check that we do not try to handle a pre-PIFF 1.3 box which has a different layout.
+		if ((Parsed->Flags & 1) != 0)
 		{
-			// Check that we do not try to handle a pre-PIFF 1.3 box which has a different layout.
-			if ((Parsed->Flags & 1) != 0)
-			{
-				UE_LOGF(LogMP4Boxes, Error, "The `senc` box is too old a version that is not supported");
-				return;
-			}
+			UE_LOGF(LogMP4Boxes, Error, "The `senc` box is too old a version that is not supported");
+			return;
+		}
 
+		/*
+			Depending on the version of this box and the scheme being used we will need access to a
+			number of other related boxes like `saiz`, `saio`, `seig` and possibly `ienc` and `iaux`.
+			At the very least for box versions 0 and 2 the related `tenc` box is required.
+
+			For the time being we only support version 0 where all samples are encrypted and a
+			`seig` box is not necessary.
+		*/
+		if (Parsed->Version != 0)
+		{
+			UE_LOGF(LogMP4Boxes, Error, "At the moment only version 0 of the `senc` box is supported");
+			return;
+		}
+
+		// We need the `Per_Sample_IV_Size` value from the `tenc` box.
+		const uint8 Per_Sample_IV_Size = TencBox->GetDefaultPerSampleIVSize();
+
+		const bool senc_use_subsamples = !!(Parsed->Flags & 2);
+		const bool UseSubSampleEncryption = senc_use_subsamples /*&& Parsed->Version == 0*/;	// version already checked for above
+
+		uint32 sample_count=0;
+		ar.Read(sample_count);
+		const uint32 MaxPossibleEntries = ar.GetNumBytesRemaining() / 6;
+		sample_count = sample_count > MaxPossibleEntries ? MaxPossibleEntries : sample_count;
+		Parsed->Entries.SetNum(sample_count);
+		for(uint32 i=0; i<sample_count; ++i)
+		{
+			FEntry& e = Parsed->Entries[i];
 			/*
-				Depending on the version of this box and the scheme being used we will need access to a
-				number of other related boxes like `saiz`, `saio`, `seig` and possibly `ienc` and `iaux`.
-				At the very least for box versions 0 and 2 the related `tenc` box is required.
-
-				For the time being we only support version 0 where all samples are encrypted and a
-				`seig` box is not necessary.
+			if (Parsed->Version == 0)
+			{
 			*/
-			if (Parsed->Version != 0)
-			{
-				UE_LOGF(LogMP4Boxes, Error, "At the moment only version 0 of the `senc` box is supported");
-				return;
-			}
-
-			// We need the `Per_Sample_IV_Size` value from the `tenc` box.
-			const uint8 Per_Sample_IV_Size = TencBox->GetDefaultPerSampleIVSize();
-
-			const bool senc_use_subsamples = !!(Parsed->Flags & 2);
-			const bool UseSubSampleEncryption = senc_use_subsamples /*&& Parsed->Version == 0*/;	// version already checked for above
-
-			uint32 sample_count;
-			ar.Read(sample_count);
-			Parsed->Entries.SetNum(sample_count);
-			for(uint32 i=0; i<sample_count; ++i)
-			{
-				FEntry& e = Parsed->Entries[i];
-				/*
-				if (Parsed->Version == 0)
+				if (Per_Sample_IV_Size)
 				{
-				*/
-					if (Per_Sample_IV_Size)
+					if (ar.GetNumBytesRemaining() >= Per_Sample_IV_Size)
 					{
 						e.IV = MakeConstArrayView(ar.GetCurrentDataPointer(), Per_Sample_IV_Size);
 						ar.SkipBytes(Per_Sample_IV_Size);
 					}
 					else
 					{
-						// For convenience we set the contant IV from the `tenc` box here.
-						e.IV = TencBox->GetDefaultConstantIV();
+						UE_LOGF(LogMP4Boxes, Error, "Truncated `senc` box, not enough data!");
+						return;
 					}
-					if (UseSubSampleEncryption)
+				}
+				else
+				{
+					// For convenience we set the contant IV from the `tenc` box here.
+					e.IV = TencBox->GetDefaultConstantIV();
+				}
+				if (UseSubSampleEncryption)
+				{
+					uint16 subsample_count=0;
+					ar.Read(subsample_count);
+					if (ar.GetNumBytesRemaining() / (sizeof(uint16)+sizeof(uint32)) < subsample_count)
 					{
-						uint16 subsample_count;
-						ar.Read(subsample_count);
-						e.SubSamples.SetNum(subsample_count);
-						for(int32 k=0; k<subsample_count; ++k)
-						{
-							ar.Read(e.SubSamples[k].NumClearBytes);
-							ar.Read(e.SubSamples[k].NumEncryptedBytes);
-						}
+						subsample_count = ar.GetNumBytesRemaining() / (sizeof(uint16)+sizeof(uint32));
 					}
-				/*
+					e.SubSamples.SetNum(subsample_count);
+					for(int32 k=0; k<subsample_count; ++k)
+					{
+						ar.Read(e.SubSamples[k].NumClearBytes);
+						ar.Read(e.SubSamples[k].NumEncryptedBytes);
+					}
 				}
-				else if (Parsed->Version == 1 && isProtected)
-				{
-				}
-				else if (Parsed->Version == 2 && isProtected)
-				{
-				}
-				*/
+			/*
 			}
-		}
-		else
-		{
-			UE_LOGF(LogMP4Boxes, Error, "Cannot access a `senc` that has not been prepared with the corresponding `tenc`box");
+			else if (Parsed->Version == 1 && isProtected)
+			{
+			}
+			else if (Parsed->Version == 2 && isProtected)
+			{
+			}
+			*/
 		}
 	}
 
@@ -2914,6 +3080,7 @@ namespace MP4Boxes
 	};
 	void FMP4BoxSIDX::ParseIfRequired()
 	{
+		static_assert(sizeof(FEntry::SubSegmentDuration) == 4);
 		if (Parsed.IsValid())
 		{
 			return;
@@ -2925,9 +3092,10 @@ namespace MP4Boxes
 		ar.Read(Parsed->Timescale);
 		if (Parsed->Version == 0)
 		{
-			uint32 Value32;
+			uint32 Value32=0;
 			ar.Read(Value32);
 			Parsed->EarliestPresentationTime = Value32;
+			Value32=0;
 			ar.Read(Value32);
 			Parsed->FirstOffset = Value32;
 		}
@@ -2937,10 +3105,13 @@ namespace MP4Boxes
 			ar.Read(Parsed->FirstOffset);
 		}
 		ar.SkipBytes(2);		// `reserved`
-		uint16 reference_count;
+		uint16 reference_count=0;
 		ar.Read(reference_count);
+		if (ar.GetNumBytesRemaining() / (sizeof(uint32)*3) < reference_count)
+		{
+			reference_count = ar.GetNumBytesRemaining() / (sizeof(uint32)*3);
+		}
 		Parsed->Entries.Reserve(reference_count);
-		static_assert(sizeof(FEntry::SubSegmentDuration) == 4);
 		for(int32 i=0; i<reference_count; ++i)
 		{
 			FEntry e;

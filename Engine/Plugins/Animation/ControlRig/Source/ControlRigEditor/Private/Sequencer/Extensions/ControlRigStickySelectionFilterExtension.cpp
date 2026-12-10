@@ -1,4 +1,5 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "ControlRigStickySelectionFilterExtension.h"
 
@@ -35,7 +36,10 @@ bool UControlRigStickySelectionFilterExtension::IsPerformingSelectionThatShouldC
 	
 	FControlRigEditMode* EditMode = UE::ControlRig::StickSelectionDetail::GetEditMode(InSequencer);
 	const bool bIsAnimDetailsDoingSelection = EditMode && UE::ControlRig::IsAnimDetailsChangingSelection(*EditMode);
-	
-	const bool bIsControlRigChangingSelection = bEditorIsDoingSelection || bIsAnimDetailsDoingSelection;
+
+	// Covers systems that batch their selection changes, whose broadcast arrives after bIsDoingSelection has been reset.
+	const bool bIsBatchedSystemDoingSelection = UE::ControlRig::IsChangingControlSelection();
+
+	const bool bIsControlRigChangingSelection = bEditorIsDoingSelection || bIsAnimDetailsDoingSelection || bIsBatchedSystemDoingSelection;
 	return bIsControlRigChangingSelection;
 }

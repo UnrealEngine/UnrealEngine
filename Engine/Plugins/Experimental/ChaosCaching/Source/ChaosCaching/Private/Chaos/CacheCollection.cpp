@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Chaos/CacheCollection.h"
 #include "Chaos/ChaosCache.h"
@@ -116,10 +117,13 @@ void UChaosCacheCollection::FlushAllCacheWrites()
 float UChaosCacheCollection::GetMaxDuration() const
 {
 	float MaxDuration = 0.0;
-    for( UChaosCache* CacheInstance : Caches)
-    {
-    	MaxDuration = FMath::Max(CacheInstance->GetDuration(), MaxDuration);
-    }
+	for (UChaosCache* CacheInstance : Caches)
+	{
+		if (CacheInstance)
+		{
+			MaxDuration = FMath::Max(CacheInstance->GetDuration(), MaxDuration);
+		}
+	}
 	return MaxDuration;
 }
 
@@ -129,13 +133,40 @@ uint32 UChaosCacheCollection::GetMaxNumFrames() const
 	uint32 MaxFramesCount = 0;
 	for(const UChaosCache* CacheInstance : Caches)
 	{
-		if(CacheInstance->GetDuration() >= MaxDuration)
+		if(CacheInstance && CacheInstance->GetDuration() >= MaxDuration)
 		{
 			MaxDuration = CacheInstance->GetDuration();
 			MaxFramesCount = CacheInstance->NumRecordedFrames;
 		}
 	}
 	return MaxFramesCount;
+}
+
+void UChaosCacheCollection::GetCachedTimeRange(float& OutStartTime, float& OutEndTime) const
+{
+	OutStartTime = 0.0f;
+	OutEndTime = 0.0f;
+	bool bHasCache = false;
+	for(const UChaosCache* CacheInstance : Caches)
+	{
+		if(!CacheInstance || CacheInstance->GetDuration() <= 0.0f)
+		{
+			continue;
+		}
+		const float CacheStart = CacheInstance->GetStartTime();
+		const float CacheEnd = CacheStart + CacheInstance->GetDuration();
+		if(!bHasCache)
+		{
+			OutStartTime = CacheStart;
+			OutEndTime = CacheEnd;
+			bHasCache = true;
+		}
+		else
+		{
+			OutStartTime = FMath::Min(OutStartTime, CacheStart);
+			OutEndTime = FMath::Max(OutEndTime, CacheEnd);
+		}
+	}
 }
 
 #if WITH_EDITOR

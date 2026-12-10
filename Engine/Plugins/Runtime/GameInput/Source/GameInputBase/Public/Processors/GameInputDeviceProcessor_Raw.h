@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -100,16 +101,22 @@ protected:
 
 	GAMEINPUTBASE_API bool ProcessRawInputValuePackedUInt8(const FGameInputEventParams& Params, const int32 RawValueIndex, const FGameInputRawDeviceReportData* AxisData);
 
-	void EvaluatePackedUInt8ButtonChordsAsAnalog(
+	/**
+	* Processes the raw value at the given index as a button chord. If the value is non-zero, then treat it as pressed.
+	* If the value is zero, treat it as unpressed.
+	*/
+	GAMEINPUTBASE_API bool ProcessRawInputValueAsButtonChord(const FGameInputEventParams& Params, const int32 RawValueIndex, const FGameInputRawDeviceReportData* AxisData);
+
+	void EvaluateButtonChordsAsAnalog(
 			const FGameInputEventParams& Params,
 			const uint8 CurrentValue,
 			const uint8 PreviousValue,
 			const TArray<FGamepadKeyNames::Type>& ButtonNames);
 
-	void EvaluatePackedUInt8ButtonChordsAsButtonEvents(
+	void EvaluateButtonChordsAsButtonEvents(
 			const FGameInputEventParams& Params,
-			const uint8 CurrentValue,
-			const uint8 PreviousValue,
+			const uint32 CurrentValue,
+			const uint32 PreviousValue,
 			double* RepeatTime,
 			const TArray<FGamepadKeyNames::Type>& ButtonNames);
 

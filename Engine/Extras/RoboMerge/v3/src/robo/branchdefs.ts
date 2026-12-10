@@ -1,25 +1,36 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 import { setDifference, setIntersection } from '../common/helper'
 import { PerforceContext } from '../common/perforce'
 import { ContextualLogger } from '../common/logger'
-import { changelistFilters } from './targets'
+import { changelistFilters, findMacroLoops, validateMacros } from './targets'
 
 const jsonlint: any = require('jsonlint-mod')
 
 const RESERVED_BRANCH_NAMES = ['NONE', 'DEFAULT', 'IGNORE', 'DEADEND', ''];
 
+// per-project skip->Jira settings; see jira.ts
+export interface JiraProjectConfig {
+	templateIssue: string    // issue key whose fields are cloned, e.g. 'OPS-100'; the project ('OPS') is derived from it
+	redoStatus?: string      // resting status when the skip is 'willredo'/programmatic (default 'To Do')
+	notRelevantStatus?: string // resting status when the skip is 'notrelevant' (default 'Closed')
+	setFixVersion?: boolean  // attach a fix version derived from the target stream (default true)
+	fixVersionPattern?: string // regex; capture 1 (or full match) = fix version. '' = leaf as-is; set but no match (Main/dev) = no fix version
+	assignSkipper?: boolean  // assign the ticket to the user who skipped (default true)
+}
+
 export interface BotConfig {
 	defaultStreamDepot: string | null
 	isDefaultBot: boolean
 	noStreamAliases: boolean
-	globalNotify: string[]
 	nagWhenBlocked: boolean | null
 	nagSchedule: number[] | null
 	nagAcknowledgedSchedule: number[] | null
 	nagAcknowledgedLeeway: number | null
 	changelistParser: string | null
 	triager: string | null
+	resolver: string | null
 	checkIntervalSecs: number
 	excludeAuthors: string[]
 	excludeDescriptions: string[]
@@ -31,6 +42,12 @@ export interface BotConfig {
 	aliases: string[] // alternative names for the bot, first in list used for incognito mode
 	badgeUrlOverride: string
 	branchNamesToIgnore: string[]
+	enableBackout: boolean
+	ignoreUnknownTargets: boolean
+	jiraOnSkip: boolean
+	jira: JiraProjectConfig | null
+	slowMergeNoRetrySeconds: number | null
+	previousBot: string
 
 	macros: { [name: string]: string[] }
 }
@@ -43,7 +60,6 @@ const branchBasePrototype = {
 	isDefaultBot: false,
 	emailOnBlockage: false, // if present, completely overrides BotConfig
 
-	notify: [''],
 	flowsTo: [''],
 	forceFlowTo: [''],
 	defaultFlow: [''],
@@ -88,12 +104,12 @@ export type IntegrationWindowPane = {
 export const commonOptionFieldsPrototype = {
 	lastGoodCLPath: 0 as string | number,
 	waitingForCISLink: "",
-	pauseCISUnlessAtGate: false,
 
 	initialCL: 0,
 	forcePause: false,
 
 	disallowSkip: false,
+	disallowShelfSubmit: false,
 	incognitoMode: false,
 
 	excludeAuthors: [] as string[], // if present, completely overrides BotConfig
@@ -103,8 +119,8 @@ export const commonOptionFieldsPrototype = {
 	integrationWindow: [] as IntegrationWindowPane[],
 	invertIntegrationWindow: false,
 
-	// fake property
-	_comment: ''
+	// how slow a failed merge has to be before the edge blocks with no retry timer. 0 means always retry.
+	slowMergeNoRetrySeconds: 0,
 }
 
 export type CommonOptionFields = typeof commonOptionFieldsPrototype
@@ -115,11 +131,15 @@ const nodeOptionFieldsPrototype = {
 
 	disabled: false,
 	forceAll: false,
-	visibility: '' as string[] | string,
+	previousNames: [''],
+	previousBot: '',
 	blockAssetFlow: [''],
 	blockAssetReconsider: [''],
 	graphFilteredEdges: [''],
 	disallowDeadend: false,
+	enableBackout: true,
+	ignoreUnknownTargets: false,
+	branchNamesToIgnore: [] as string[], 
 
 	streamServer: undefined as string | undefined,
 	streamDepot: '',
@@ -147,8 +167,9 @@ const edgeOptionFieldsPrototype = {
 
 	branchspec: '',
 	additionalSlackChannel: '',
-
 	postOnlyToAdditionalChannel: false,
+
+	previousBot: '',
 
 	resolver: '',
 	triager: '',
@@ -172,21 +193,30 @@ const edgeOptionFieldsPrototype = {
 		description: '',
 		channelId: '',
 		block: true
-	},
+	} as ApprovalOptions,
 
 	changelistFilter: {
 		name: '',
 		mode: '',
 		parameters: []
-	}
+	},
 }
 
 const edgeOptionFieldNames: ReadonlySet<string> = new Set(Object.keys(edgeOptionFieldsPrototype));
 
-type EdgeOptionFields = typeof edgeOptionFieldsPrototype
-export type ApprovalOptions = typeof edgeOptionFieldsPrototype.approval
+// A key beginning with '_' is treated as a comment and ignored by unknown-key
+// validation at every level of the schema (bot, node, edge).
+const isCommentKey = (key: string) => key.startsWith('_')
 
-const FILTER_MODES = ['AllowOrBlock', 'AllowOrSkip'] as const
+type EdgeOptionFields = typeof edgeOptionFieldsPrototype
+export type ApprovalOptions = {
+	description: string
+	channelId: string
+	block: boolean
+	approverFilter?: { name: string, parameters: string[] }
+}
+
+const FILTER_MODES = ['AllowOrApprove', 'AllowOrBlock', 'AllowOrSkip'] as const
 export type FilterModeType = typeof FILTER_MODES[number]
 
 function toFilterMode(value: string): FilterModeType {
@@ -244,7 +274,7 @@ async function validateCommonOptions(logger: ContextualLogger, options: Partial<
 		}
 	}
 	if (typeof(options.lastGoodCLPath) === 'string') {
-		const fstat = await PerforceContext.getServerContext(logger).fstat(null, options.lastGoodCLPath, true)
+		const fstat = await PerforceContext.getServerContext(logger).fstat(null, options.lastGoodCLPath, {quiet: true})
 		if (fstat.length == 0) {
 			if (isPreviewing) {
 				warnings.push(`Unable to find lastGoodCLPath ${options.lastGoodCLPath}`)
@@ -310,14 +340,14 @@ export class BranchDefs {
 		}
 	}
 
-	static async parseAndValidate(logger: ContextualLogger, branchSpecsText: string, isPreviewing: boolean = false): Promise<ParseResult> {
+	static async parseAndValidate(logger: ContextualLogger, branchSpecsText: string, isPreviewing: boolean = false, botname?: string): Promise<ParseResult> {
 		const defaultConfigForWholeBot: BotConfig = {
 			defaultStreamDepot: null,
 			isDefaultBot: false,
 			noStreamAliases: false,
-			globalNotify: [],
 			changelistParser: null,
 			triager: null,
+			resolver: null,
 			nagSchedule: null,
 			nagAcknowledgedSchedule: null,
 			nagAcknowledgedLeeway: null,
@@ -332,6 +362,12 @@ export class BranchDefs {
 			mirrorPath: [],
 			aliases: [],
 			branchNamesToIgnore: [],
+			enableBackout: true,
+			ignoreUnknownTargets: false,
+			jiraOnSkip: false,
+			jira: null,
+			slowMergeNoRetrySeconds: null,
+			previousBot: '',
 			macros: {},
 			badgeUrlOverride: ''
 		}
@@ -348,7 +384,7 @@ export class BranchDefs {
 			}
 		}
 		catch (err) {
-			validationErrors.push(err)
+			validationErrors.push(String(err))
 			return {branchGraphDef: null, config: defaultConfigForWholeBot, validationErrors, validationWarnings}
 		}
 
@@ -361,28 +397,43 @@ export class BranchDefs {
 			let value = branchGraphRaw[key]
 			if (value !== undefined) {
 				if (key === 'macros') {
-					let macrosLower: {[name:string]: string[]} | null = {}
-					if (value === null && typeof value !== 'object') {
-						macrosLower = null
-					}
-					else {
+					// no inherited keys, so a macro can be called 'constructor'
+					const macrosLower: {[name:string]: string[]} = Object.create(null)
+					let valid = !!value && typeof value === 'object' && !Array.isArray(value)
+					if (valid) {
 						const macrosObj = value as any
 						for (const name of Object.keys(macrosObj)) {
 							const lines = macrosObj[name]
-							if (!Array.isArray(lines)) {
-								macrosLower = null
+							if (!Array.isArray(lines) || lines.some((line: any) => typeof line !== 'string')) {
+								valid = false
 								break
 							}
 							macrosLower[name.toLowerCase()] = lines
 						}
 					}
-					if (!macrosLower) {
+					if (!valid) {
 						validationErrors.push(`Invalid macro property: '${value}'`)
+						return {branchGraphDef: null, config: defaultConfigForWholeBot, validationErrors, validationWarnings}
+					}
+					const macroLineErrors = validateMacros(macrosLower)
+					if (macroLineErrors.length > 0) {
+						validationErrors.push(...macroLineErrors)
 						return {branchGraphDef: null, config: defaultConfigForWholeBot, validationErrors, validationWarnings}
 					}
 					value = macrosLower
 				}
 				(defaultConfigForWholeBot as any)[key] = value
+			}
+		}
+
+		// Reject unrecognized top-level keys
+		const knownTopLevelKeys = new Set<string>([
+			...Object.keys(defaultConfigForWholeBot),
+			'branches', 'edges', 'branchspecs', 'alias',
+		])
+		for (const key of Object.keys(branchGraphRaw)) {
+			if (!isCommentKey(key) && !knownTopLevelKeys.has(key)) {
+				validationErrors.push(`Unknown top-level property '${key}'`)
 			}
 		}
 
@@ -478,7 +529,7 @@ export class BranchDefs {
 
 			// check all properties are known (could make things case insensitive here)
 			for (const keyName of Object.keys(def)) {
-				if (!nodeOptionFieldNames.has(keyName)) {
+				if (!isCommentKey(keyName) && !nodeOptionFieldNames.has(keyName)) {
 					validationErrors.push(`Unknown property '${keyName}' specified for node ${def.name}`)
 				}
 			}
@@ -487,6 +538,69 @@ export class BranchDefs {
 			validationErrors.push(...results.errors)
 			validationWarnings.push(...results.warnings)
 		}))
+
+		// Validate previousNames (historical node names used to migrate persisted
+		// state on rename)
+		const previousNameOwners = new Map<string, string>()
+		for (const def of branchGraph.branches) {
+			const prevNames = def.previousNames
+			if (!prevNames) {
+				continue
+			}
+			if (!Array.isArray(prevNames)) {
+				validationErrors.push(`'${def.name}'.previousNames is not an array`)
+				continue
+			}
+
+			const upperName = def.name!.toUpperCase()
+			for (const prevRaw of prevNames) {
+				const prev = prevRaw.toUpperCase()
+
+				const nameError = BranchDefs.checkName(prev)
+				if (nameError) {
+					validationErrors.push(`'${def.name}'.previousNames: ${nameError}`)
+					continue
+				}
+				if (prev === upperName) {
+					validationErrors.push(`'${def.name}' lists its own name in previousNames`)
+					continue
+				}
+				if (names.has(prev)) {
+					validationErrors.push(`previousName '${prev}' for '${def.name}' collides with an existing branch name or alias`)
+					continue
+				}
+				const existingOwner = previousNameOwners.get(prev)
+				if (existingOwner && existingOwner !== upperName) {
+					validationErrors.push(`previousName '${prev}' claimed by both '${existingOwner}' and '${def.name}'`)
+					continue
+				}
+				previousNameOwners.set(prev, upperName)
+			}
+		}
+
+		// Validate previousBot (bot, node and edge): the bot that last owned this state. Not
+		// an error without Mongo: a startup validationError takes the whole service down, so
+		// the migration pass warns and skips instead. It may name one of this bot's aliases:
+		// that is how a rename keeps the old name working, if the migrating person wants it.
+		const botPreviousBot = defaultConfigForWholeBot.previousBot
+		const checkPreviousBot = (previousBot: unknown, what: string) => {
+			if (typeof previousBot !== 'string') {
+				validationErrors.push(`${what}: previousBot must be a single bot name, not ${JSON.stringify(previousBot)}`)
+				return
+			}
+			if (!previousBot.match(/^[-a-zA-Z0-9_\.]+$/)) {
+				validationErrors.push(`${what}: previousBot '${previousBot}' must be alphanumeric, dash, underscore or dot`)
+			}
+		}
+
+		if (botPreviousBot) {
+			checkPreviousBot(botPreviousBot, 'Bot')
+		}
+		for (const def of branchGraph.branches) {
+			if (def.previousBot) {
+				checkPreviousBot(def.previousBot, `'${def.name}'`)
+			}
+		}
 
 		// Check edge properties
 		if (branchGraph.edges) {
@@ -500,8 +614,46 @@ export class BranchDefs {
 
 				// check all properties are known (could make things case insensitive here)
 				for (const keyName of Object.keys(edge)) {
-					if (keyName !== 'from' && keyName !== 'to' && !edgeOptionFieldNames.has(keyName)) {
+					if (keyName !== 'from' && keyName !== 'to' && !isCommentKey(keyName) && !edgeOptionFieldNames.has(keyName)) {
 						throw new Error(`Unknown property '${keyName}' specified for edge ${edge.from}->${edge.to}`)
+					}
+				}
+
+				if (edge.previousBot) {
+					checkPreviousBot(edge.previousBot, `Edge ${edge.from}->${edge.to}`)
+				}
+
+				// Validate a filter used as an access list with the filter's edge-independent
+				// validateParameters (no synthetic edge needed).
+				const validateMemberFilter = async (memberFilter: { name: string, parameters: string[] }, option: string, label: string) => {
+					// Constrain the name to a safe module name before the dynamic import.
+					if (!/^[a-z0-9_]+$/i.test(memberFilter.name)) {
+						validationErrors.push(`Edge ${edge.from}->${edge.to} ${option} specifies invalid ${label.toLowerCase()} filter name '${memberFilter.name}'`)
+						return
+					}
+					// A failed import means a genuinely unknown filter; keep that separate
+					// from validateParameters() failures so real errors aren't mislabelled.
+					let filter
+					try {
+						await import(`./changelistfilters/${memberFilter.name}.js`)
+						filter = changelistFilters.get(memberFilter.name)
+					}
+					catch { /* handled by the !filter check below */ }
+
+					if (!filter) {
+						validationErrors.push(`Edge ${edge.from}->${edge.to} ${option} specifies unknown ${label.toLowerCase()} filter '${memberFilter.name}'`)
+						return
+					}
+					try {
+						const edgeToUpper = edge.to.toUpperCase()
+						const toBranch = branchGraph.branches.filter(b => b.name?.toUpperCase() === edgeToUpper)[0]
+						const p4 = PerforceContext.getServerContext(logger, toBranch && toBranch.streamServer)
+						const [afErrors, afWarnings] = await filter.validateParameters(memberFilter.parameters, { p4, logger }, !!isPreviewing)
+						afErrors.forEach(err => validationErrors.push(`${label} filter '${memberFilter.name}' for edge ${edge.from}->${edge.to}: ${err}`))
+						afWarnings.forEach(warn => validationWarnings.push(`${label} filter '${memberFilter.name}' for edge ${edge.from}->${edge.to}: ${warn}`))
+					}
+					catch (err) {
+						validationErrors.push(`${label} filter '${memberFilter.name}' for edge ${edge.from}->${edge.to} failed validation: ${(err as Error).message || err}`)
 					}
 				}
 
@@ -510,11 +662,15 @@ export class BranchDefs {
 					if (!edge.approval.description || !edge.approval.channelId) {
 						throw new Error(`Invalid approval settings for edge ${edge.from}->${edge.to}`)
 					}
+
+					if (edge.approval.approverFilter) {
+						await validateMemberFilter(edge.approval.approverFilter, 'approval', 'Approver')
+					}
 				}
 
 			if (edge.changelistFilter) {
 				try {
-					await import(`./changelistfilters/${edge.changelistFilter.name}`)
+					await import(`./changelistfilters/${edge.changelistFilter.name}.js`)
 					const changelistFilter = changelistFilters.get(edge.changelistFilter.name)
 					if (changelistFilter) {
 						const [cfErrors, cfWarnings] = await changelistFilter.validate(branchGraph.branches, edge, isPreviewing, logger)
@@ -530,9 +686,12 @@ export class BranchDefs {
 					catch {
 						validationErrors.push(`Edge ${edge.from}->${edge.to} specifies invalid filter mode '${edge.changelistFilter.mode}'`)
 					}
+					if (edge.changelistFilter.mode === 'AllowOrApprove' && !edge.approval) {
+						validationErrors.push(`Edge ${edge.from}->${edge.to} uses filter mode 'AllowOrApprove' but has no approval block`)
+					}
 				}
-				catch {
-					validationErrors.push(`Edge ${edge.from}->${edge.to} specifies custom filter '${edge.changelistFilter.name}' but unable to import it`)
+				catch (err) {
+					validationErrors.push(`Edge ${edge.from}->${edge.to} specifies custom filter '${edge.changelistFilter.name}' but unable to import it: ${(err as Error).message || err}`)
 				}
 			}
 
@@ -540,12 +699,19 @@ export class BranchDefs {
 					BranchDefs.checkValidIntegrationMethod(validationErrors, edge.integrationMethod, `${edge.from}->${edge.to}`)
 				}
 
-				if (edge.branchspec && !await PerforceContext.getServerContext(logger).branchExists(edge.branchspec)) {
-					if (isPreviewing) {
-						validationWarnings.push(`Branchspec ${edge.branchspec} does not exist.`)
-					} 
-					else {
-						validationErrors.push(`Branchspec ${edge.branchspec} does not exist.`)
+				if (edge.branchspec) {
+					// For a cross-server edge the branchspec lives on the target server, so
+					// validate it there. Resolves to 'default' for same-server edges.
+					const targetUpperName = names.get(edge.to.toUpperCase())
+					const targetDef = branchGraph.branches.find(b => b.name!.toUpperCase() === targetUpperName)
+					const branchspecServer = targetDef && targetDef.streamServer
+					if (!await PerforceContext.getServerContext(logger, branchspecServer).branchExists(edge.branchspec)) {
+						if (isPreviewing) {
+							validationWarnings.push(`Branchspec ${edge.branchspec} does not exist.`)
+						}
+						else {
+							validationErrors.push(`Branchspec ${edge.branchspec} does not exist.`)
+						}
 					}
 				}
 
@@ -614,7 +780,7 @@ export class BranchDefs {
 
 			if (def.changelistParser) {
 				try {
-					await import(`./changelistparsers/${def.changelistParser}`)
+					await import(`./changelistparsers/${def.changelistParser}.js`)
 				}
 				catch {
 					validationErrors.push(`'${def.name}' specifies custom parser '${def.changelistParser}' but unable to import it`)
@@ -649,16 +815,49 @@ export class BranchDefs {
 					validationErrors.push(`To-Branch ${spec.to} not found in branchspec ${spec.name}`)
 				}
 
-				if (spec.name && !await PerforceContext.getServerContext(logger).branchExists(spec.name)) {
+				// A top-level branchspec is bidirectional, so it can't be used for a
+				// cross-server pairing (one direction would need an unsupported reversed
+				// cross-server transfer). Cross-server branchspecs must be one-directional
+				// edge branchspecs instead.
+				const fromUpper = spec.from && names.get(spec.from.toUpperCase())
+				const toUpper = spec.to && names.get(spec.to.toUpperCase())
+				const fromDef = branchGraph.branches.find(b => b.name!.toUpperCase() === fromUpper)
+				const toDef = branchGraph.branches.find(b => b.name!.toUpperCase() === toUpper)
+
+				if (fromDef && toDef && fromDef.streamServer !== toDef.streamServer) {
+					validationErrors.push(`Branchspec ${spec.name} (${spec.from} -> ${spec.to}) crosses servers; cross-server branchspecs must be specified as one-directional edge branchspecs, not in the top-level branchspecs list.`)
+				}
+				else if (spec.name && !await PerforceContext.getServerContext(logger).branchExists(spec.name)) {
 					if (isPreviewing) {
 						validationWarnings.push(`Branchspec ${spec.name} does not exist.`)
-					} 
+					}
 					else {
 						validationErrors.push(`Branchspec ${spec.name} does not exist.`)
 					}
 				}
 			}))
 		}
+
+		// node macros get the same checks as the bot's
+		const nodesWithMacros: {name: string, macros: {[name: string]: string[]}}[] = []
+		for (const def of branchGraph.branches) {
+			const macros = def.macros as any
+			if (macros === undefined) {
+				continue
+			}
+			if (!macros || typeof macros !== 'object' || Array.isArray(macros) || Object.keys(macros).some(name =>
+					!Array.isArray(macros[name]) || macros[name].some((line: any) => typeof line !== 'string'))) {
+				validationErrors.push(`'${def.name}'.macros must map each macro name to a list of lines`)
+				continue
+			}
+			validationErrors.push(...validateMacros(macros).map(error => `'${def.name}': ${error}`))
+			nodesWithMacros.push({name: def.name!, macros})
+		}
+
+		// lines naming the bot itself only count as its own when the caller says who it is
+		const ownBotNames = ['', 'ALL', ...defaultConfigForWholeBot.aliases.map(s => s.toUpperCase()),
+			...(botname ? [botname.toUpperCase()] : [])]
+		validationErrors.push(...findMacroLoops(defaultConfigForWholeBot.macros, nodesWithMacros, ownBotNames))
 
 		if (validationErrors.length > 0) {
 			console.log(validationErrors)

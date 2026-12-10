@@ -1,9 +1,11 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "PCGElement.h"
 
 #include "PCGComponent.h"
 #include "PCGContext.h"
+#include "PCGDataLog.h"
 #include "PCGGraph.h"
 #include "PCGSubsystem.h"
 #include "Compute/Data/PCGProxyForGPUData.h"
@@ -284,6 +286,16 @@ bool IPCGElement::Execute(FPCGContext* Context) const
 				TRACE_CPUPROFILER_EVENT_SCOPE(EPCGExecutionPhase::PostExecute);
 				PCG_ELEMENT_EXECUTION_BREAKPOINT();
 
+#if HAS_GPU_STATS && PCG_PROFILING_ENABLED
+				// Make sure we've collected any timing data from GPU before continuing.
+				if (!Context->TryCollectGPUTimingFutures())
+				{
+					Context->PauseUntilNextFrame();
+					bExecutionPostponed = true;
+					break;
+				}
+#endif // HAS_GPU_STATS && PCG_PROFILING_ENABLED
+
 				PostExecute(Context);
 				break;
 			}
@@ -529,7 +541,7 @@ bool IPCGElement::ConvertInputsIfNeeded(FPCGContext* Context) const
 			bool bHasPendingTextureReadbacks = false;
 			for (const FPCGTaggedData& TaggedData : Context->InputData.TaggedData)
 			{
-				if (const UPCGTexture2DSingleBaseData* TextureData = Cast<UPCGTexture2DSingleBaseData>(TaggedData.Data))
+				if (const UPCGTexture2DBaseData* TextureData = Cast<UPCGTexture2DBaseData>(TaggedData.Data))
 				{
 					if (!TextureData->IsReadbackComplete())
 					{
@@ -553,7 +565,7 @@ bool IPCGElement::ConvertInputsIfNeeded(FPCGContext* Context) const
 					bool bAllComplete = true;
 					for (const FPCGTaggedData& TaggedData : ContextPtr->InputData.TaggedData)
 					{
-						if (const UPCGTexture2DSingleBaseData* TextureData = Cast<UPCGTexture2DSingleBaseData>(TaggedData.Data))
+						if (const UPCGTexture2DBaseData* TextureData = Cast<UPCGTexture2DBaseData>(TaggedData.Data))
 						{
 							if (!TextureData->IsReadbackComplete())
 							{
@@ -799,6 +811,13 @@ void IPCGElement::PostExecute(FPCGContext* Context) const
 		Context->ExecutionSource->GetExecutionState().RegisterDynamicTracking(Settings, {});
 	}
 #endif // WITH_EDITOR
+
+#if !NO_LOGGING
+	if (!Context->OutputData.bCancelExecution)
+	{
+		PCGDataLog::LogElementOutput(*this, *Context);
+	}
+#endif // !NO_LOGGING
 
 	Context->CurrentPhase = EPCGExecutionPhase::Done;
 }
@@ -1112,7 +1131,7 @@ bool IPCGElement::DebugDisplay(FPCGContext* Context) const
 				bHasPendingReadbacks = true;
 			}
 		}
-		else if (const UPCGTexture2DSingleBaseData* TextureData = Cast<UPCGTexture2DSingleBaseData>(Output.Data))
+		else if (const UPCGTexture2DBaseData* TextureData = Cast<UPCGTexture2DBaseData>(Output.Data))
 		{
 			if (!TextureData->IsReadbackComplete())
 			{
@@ -1124,7 +1143,7 @@ bool IPCGElement::DebugDisplay(FPCGContext* Context) const
 				// Schedule a game-thread-only task to trigger the readback and poll until complete. The readback must run on the game thread because touching the texture source on a worker thread crashes.
 				auto DoReadback = [WeakTextureData = MakeWeakObjectPtr(TextureData)](FPCGContext*)
 				{
-					const UPCGTexture2DSingleBaseData* TexData = WeakTextureData.Get();
+					const UPCGTexture2DBaseData* TexData = WeakTextureData.Get();
 					return !TexData || TexData->RequestCPUReadback();
 				};
 

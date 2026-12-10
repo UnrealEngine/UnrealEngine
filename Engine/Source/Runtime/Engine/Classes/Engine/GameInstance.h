@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -132,6 +133,9 @@ struct FGameInstancePIEParameters
 
 	// The map we should force the game to load instead of the one currently running in the editor. Blank for no override
 	FString OverrideMapURL;
+
+	/** Host URL options parsed before game initialization using native FURL semantics, including removal directives. */
+	FString AdditionalUrlOptions;
 };
 
 #endif

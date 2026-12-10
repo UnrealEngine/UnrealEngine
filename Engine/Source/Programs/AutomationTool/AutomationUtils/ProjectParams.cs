@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -63,7 +64,9 @@ namespace AutomationTool
 				{
 					if (Command.ParseParam(Param))
 					{
-						return true;
+						// ParseParam also matches -Param=<value>, so -Param=false or -Param=0 must turn it off
+						string Value = Command.ParseParamValue(Param);
+						return Value == null || !(Value.Equals("false", StringComparison.OrdinalIgnoreCase) || Value == "0");
 					}
 				}
 			}
@@ -179,6 +182,93 @@ namespace AutomationTool
 			}
 
 			return bTrimQuotes ? Result.Trim( new char[]{'\"'} ) : Result;
+		}
+
+		/// <summary>
+		/// Parses an -AdditionalCommandlet= value of the form Name1(Arg,Key=Val,...),Name2(...).
+		/// Each comma-separated arg inside the parens may be either a bare flag (e.g. Foo or -Foo)
+		/// or a key/value pair (e.g. Key=Val or -Key=Val). A leading '-' on the arg is optional and
+		/// is normalized in the output. Values containing commas can be wrapped in single quotes
+		/// (the quotes are stripped). Returns a list of (CommandletName, FormattedParameterString)
+		/// pairs where the parameter string is space-separated and ready to hand to RunCommandlet.
+		/// </summary>
+		private static List<KeyValuePair<string, string>> ParseAdditionalCommandletList(string Input)
+		{
+			var Result = new List<KeyValuePair<string, string>>();
+			if (string.IsNullOrEmpty(Input))
+			{
+				return Result;
+			}
+
+			int Index = 0;
+			while (Index < Input.Length)
+			{
+				// Skip whitespace and stray separators between entries.
+				while (Index < Input.Length && (Input[Index] == ',' || char.IsWhiteSpace(Input[Index])))
+				{
+					Index++;
+				}
+				if (Index >= Input.Length)
+				{
+					break;
+				}
+
+				// Read the commandlet name up to '(' or ',' or end.
+				int NameStart = Index;
+				while (Index < Input.Length && Input[Index] != '(' && Input[Index] != ',')
+				{
+					Index++;
+				}
+				string Name = Input.Substring(NameStart, Index - NameStart).Trim();
+				if (string.IsNullOrEmpty(Name))
+				{
+					continue;
+				}
+
+				// Optional (Key=Val,Key=Val) block.
+				var Args = new List<string>();
+				if (Index < Input.Length && Input[Index] == '(')
+				{
+					Index++; // consume '('
+					var Current = new StringBuilder();
+					bool InQuote = false;
+					while (Index < Input.Length)
+					{
+						char C = Input[Index++];
+						if (C == '\'')
+						{
+							InQuote = !InQuote;
+							continue;
+						}
+						if (!InQuote && C == ')')
+						{
+							break;
+						}
+						if (!InQuote && C == ',')
+						{
+							if (Current.Length > 0)
+							{
+								Args.Add(Current.ToString().Trim());
+							}
+							Current.Clear();
+						}
+						else
+						{
+							Current.Append(C);
+						}
+					}
+					if (Current.Length > 0)
+					{
+						Args.Add(Current.ToString().Trim());
+					}
+				}
+
+				string CmdLine = string.Join(" ", Args
+				.Where(A => A.Length > 0)
+				.Select(A => A.StartsWith("-") ? A : "-" + A));
+				Result.Add(new KeyValuePair<string, string>(Name, CmdLine));
+			}
+			return Result;
 		}
 
 		/// <summary>
@@ -382,6 +472,8 @@ namespace AutomationTool
 			this.Stage = InParams.Stage;
 			this.SkipStage = InParams.SkipStage;
 			this.RunChunkAssigner = InParams.RunChunkAssigner;
+			this.ChunkAssigner = InParams.ChunkAssigner;
+			this.AdditionalCommandlets = InParams.AdditionalCommandlets;
 			this.PreStaged = InParams.PreStaged;
             this.StageDirectoryParam = InParams.StageDirectoryParam;
 			this.Manifests = InParams.Manifests;
@@ -441,6 +533,7 @@ namespace AutomationTool
 			this.ForceOodleDllVersion = InParams.ForceOodleDllVersion;
 			this.Archive = InParams.Archive;
 			this.ArchiveDirectoryParam = InParams.ArchiveDirectoryParam;
+			this.ArchiveRelativeToProject = InParams.ArchiveRelativeToProject;
 			this.ArchiveMetaData = InParams.ArchiveMetaData;
 			this.CreateAppBundle = InParams.CreateAppBundle;
 			this.Distribution = InParams.Distribution;
@@ -608,6 +701,8 @@ namespace AutomationTool
             bool? PrePak = null,
             bool? SkipStage = null,
 			bool? RunChunkAssigner = null,
+			string ChunkAssigner = null,
+			List<KeyValuePair<string, string>> AdditionalCommandlets = null,
 			bool? Stage = null,
 			bool? PreStaged = null,
 			bool? Manifests = null,
@@ -909,6 +1004,21 @@ namespace AutomationTool
 				this.Stage = true;
 			}
 			this.RunChunkAssigner = GetParamValueIfNotSpecified(Command, RunChunkAssigner, this.RunChunkAssigner, "RunChunkAssigner");
+			this.ChunkAssigner = ParseParamValueIfNotSpecified(Command, ChunkAssigner, "ChunkAssigner", String.Empty);
+			if (!string.IsNullOrEmpty(this.ChunkAssigner))
+			{
+				this.RunChunkAssigner = true;
+			}
+
+			if (AdditionalCommandlets != null)
+			{
+				this.AdditionalCommandlets = AdditionalCommandlets;
+			}
+			else
+			{
+				string AdditionalCommandletString = ParseParamValueIfNotSpecified(Command, null, "AdditionalCommandlet", String.Empty, bTrimQuotes: true);
+				this.AdditionalCommandlets = ParseAdditionalCommandletList(AdditionalCommandletString);
+			}
 			this.PreStaged = GetParamValueIfNotSpecified(Command, PreStaged, this.PreStaged, "prestaged");
 			if (this.PreStaged)
 			{
@@ -993,6 +1103,16 @@ namespace AutomationTool
 			else
 			{
 				this.Deploy = true;
+			}
+
+			// A relative -archivedirectory resolves against UAT's working folder (the engine root), as it always has. With
+			// -ArchiveRelativeToProject it resolves against the project's folder instead, where the default archive folder is.
+			this.ArchiveRelativeToProject = GetParamValueIfNotSpecified(Command, null, this.ArchiveRelativeToProject, "ArchiveRelativeToProject");
+			if (this.ArchiveRelativeToProject && !string.IsNullOrEmpty(this.ArchiveDirectoryParam) && !Path.IsPathRooted(this.ArchiveDirectoryParam) && RawProjectPath != null)
+			{
+				string RelativeArchiveDirectory = this.ArchiveDirectoryParam;
+				this.ArchiveDirectoryParam = Path.GetFullPath(Path.Combine(Path.GetDirectoryName(RawProjectPath.FullName), RelativeArchiveDirectory));
+				Logger.LogInformation("-archivedirectory={Relative} is relative to the project: {Absolute}", RelativeArchiveDirectory, this.ArchiveDirectoryParam);
 			}
 
 			// If the user specified archive without a param, set to the default. That way logging will be correct and other code doesn't
@@ -1636,6 +1756,22 @@ namespace AutomationTool
 		public bool RunChunkAssigner { private set; get; }
 
 		/// <summary>
+		/// Staging: name of a custom chunk assigner.
+		/// </summary>
+		[Help("ChunkAssigner", "Name of a custom chunk assigner")]
+		public string ChunkAssigner { private set; get; }
+
+		/// <summary>
+		/// Staging: additional editor commandlets to run in RunPreStagingCommandlets after the chunk assigner.
+		/// Format: -AdditionalCommandlet="Name1(Arg,Key=Val,...),Name2(...)"
+		/// Each comma-separated arg inside the parens is forwarded to the commandlet, either as a
+		/// bare flag (-Foo) or a key/value pair (-Key=Val). A leading '-' on the arg is optional.
+		/// Values containing commas can be wrapped in single quotes.
+		/// </summary>
+		[Help("AdditionalCommandlet=<spec>", "Run extra editor commandlets in RunPreStagingCommandlets (after the chunk assigner). Format: Name(Arg,Key=Val,...),Name2(...). Each arg is forwarded as -Arg or -Key=Val.")]
+		public List<KeyValuePair<string, string>> AdditionalCommandlets { private set; get; }
+
+		/// <summary>
 		/// Shared: true if the staged build contains a build that may not have been created locally, command line: -prestaged (experimental)
 		/// </summary>
 		[Help("prestaged", "the staged directory contains a build that wasn't necessarily created locally, implies -skipbuild -skipcook -skipstage (experimental)")]
@@ -1743,6 +1879,12 @@ namespace AutomationTool
 
 		[Help("archivedirectory=Path", "Directory to archive the builds to, i.e. -archivedirectory=C:\\Archive")]
 		public string ArchiveDirectoryParam;
+
+		/// <summary>
+		/// Shared: a relative -archivedirectory is resolved against the project's folder instead of UAT's working folder, command line: -ArchiveRelativeToProject
+		/// </summary>
+		[Help("ArchiveRelativeToProject", "resolve a relative -archivedirectory against the project's folder (where the default ArchivedBuilds folder is) instead of the engine root")]
+		public bool ArchiveRelativeToProject { private set; get; }
 
 		/// <summary>
 		/// Whether the project should use non monolithic staging

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Render/Viewport/DisplayClusterViewport.h"
 #include "Render/Viewport/DisplayClusterViewportHelpers.h"
@@ -31,6 +32,7 @@
 #include "Render/DisplayDevice/Components/DisplayClusterDisplayDeviceBaseComponent.h"
 
 #include "Render/Features/AutoExposure/DisplayClusterAutoExposure.h"
+#include "Render/Features/Bloom/DisplayClusterBloom.h"
 #include "Render/Features/DisplayClusterUpscaler.h"
 
 #include "EngineUtils.h"
@@ -130,6 +132,9 @@ FDisplayClusterViewport::~FDisplayClusterViewport()
 	// Handle projection policy EndScene event
 	OnHandleEndScene();
 
+	// Destroy view states on the game thread.
+	ReleaseViewStates();
+
 	// Handle projection policy event
 	ProjectionPolicy.Reset();
 	UninitializedProjectionPolicy.Reset();
@@ -177,7 +182,6 @@ FDisplayClusterViewportProxyData* FDisplayClusterViewport::CreateViewportProxyDa
 	OutViewportProxyData->CurrentFrameData = CurrentFrameData;
 
 	OutViewportProxyData->Resources = Resources;
-	OutViewportProxyData->ViewStates = ViewStates;
 
 	return OutViewportProxyData;
 }
@@ -245,7 +249,6 @@ void FDisplayClusterViewport::ImplGatherActiveExtensions(const int32 ViewIndex, 
 	switch (RenderSettings.CaptureMode)
 	{
 	case EDisplayClusterViewportCaptureMode::Default:
-	case EDisplayClusterViewportCaptureMode::MoviePipeline:
 		if (InViewport)
 		{
 			FDisplayClusterSceneViewExtensionContext ViewExtensionContext(InViewport, AsShared());
@@ -303,9 +306,8 @@ void FDisplayClusterViewport::ReleaseAllResources()
 	// Release material/view-state references on the game thread.
 	CleanupViewState();
 
-	// Drop game-thread view state references held by this viewport.
-	// The viewport proxy keeps its own copy of these references.
-	ViewStates.Reset();
+	// Destroy view states on the game thread.
+	ReleaseViewStates();
 }
 
 void FDisplayClusterViewport::OnHandleStartScene()
@@ -348,9 +350,20 @@ void FDisplayClusterViewport::OnHandleEndScene()
 
 void FDisplayClusterViewport::AddReferencedObjects(FReferenceCollector& Collector)
 {
-	// ViewStates released on rendering thread from viewport proxy object
+	// Report UObjects referenced by the view states (e.g. the reusable MID pool) to the GC.
+	for (const TSharedPtr<FSceneViewStateReference, ESPMode::ThreadSafe>& ViewState : ViewStates)
+	{
+		if (FSceneViewStateInterface* ViewStateInterface = ViewState.IsValid() ? ViewState->GetReference() : nullptr)
+		{
+			ViewStateInterface->AddReferencedObjects(Collector);
+		}
+	}
 }
 
+void FDisplayClusterViewport::OnPreGarbageCollect()
+{
+	CleanupViewState();
+}
 
 void FDisplayClusterViewport::SetViewportBufferRatio(const float InBufferRatio)
 {
@@ -366,35 +379,52 @@ void FDisplayClusterViewport::SetViewportBufferRatio(const float InBufferRatio)
 
 	RenderSettings.BufferRatio = BufferRatio;
 }
-
-void FDisplayClusterViewport::SetupSceneView(uint32 ContextNum, class UWorld* World, FSceneViewFamily& InOutViewFamily, FSceneView& InOutView) const
+void FDisplayClusterViewport::SetupSceneViewImpl(uint32 ContextNum, class UWorld* World, FSceneViewFamily& InOutViewFamily, FSceneView& InOutView) const
 {
-	check(IsInGameThread());
-	check(Contexts.IsValidIndex(ContextNum));
-
 	// Configure the capture mode to be used.
 	IDisplayClusterViewportManager::SetupSceneView(RenderSettings.CaptureMode, InOutViewFamily, InOutView);
 
-	// MRQ only uses viewport visibility settings
-	if(RenderSettings.CaptureMode == EDisplayClusterViewportCaptureMode::MoviePipeline)
-	{
-		// Apply visibility settigns to view
-		VisibilitySettings.SetupSceneView(*this, InOutView);
+	// Apply visibility settigns to view
+	VisibilitySettings.SetupSceneView(*this, InOutView);
 
-		return;
-	}
+	// Handle Motion blur parameters
+	CameraMotionBlur.SetupSceneView(Contexts[ContextNum], InOutView);
+
+	// Handle depth of field parameters
+	CameraDepthOfField.SetupSceneView(InOutView);
 
 	// Always modify rendering parameters if valid OCIO transformation is configured
-	if (OpenColorIO.IsValid() && OpenColorIO->GetConversionSettings().IsValid())
+	if (HasValidOpenColorIO())
 	{
 		OpenColorIO->SetupSceneView(InOutViewFamily, InOutView);
 	}
 	// When capturing with late OCIO enabled, we still need to modify the OCIO related
 	// rendering parameters even though OCIO is not set. The receivers might have valid OCIO
 	// transformations configured therefore should get a proper input texture.
-	else if (RenderSettings.HasAnyMediaStates(EDisplayClusterViewportMediaState::CaptureLateOCIO))
+	else if (!Configuration->IsMoviePipelineRendering()
+		&& RenderSettings.HasAnyMediaStates(EDisplayClusterViewportMediaState::CaptureLateOCIO))
 	{
 		FOpenColorIORendering::PrepareView(InOutViewFamily, InOutView);
+	}
+}
+
+void FDisplayClusterViewport::SetupSceneView(uint32 ContextNum, class UWorld* World, FSceneViewFamily& InOutViewFamily, FSceneView& InOutView) const
+{
+	check(IsInGameThread());
+	check(Contexts.IsValidIndex(ContextNum));
+
+	SetupSceneViewImpl(ContextNum, World, InOutViewFamily, InOutView);
+
+	// nDisplay's bloom also renders in a movie render that adds its pass (FDisplayClusterViewport_RenderFeatures::bEnableSeamlessBloom).
+	if (FDisplayClusterViewportManager* ViewportManager = Configuration->GetViewportManagerImpl())
+	{
+		ViewportManager->Bloom->SetupSceneView(*this, Contexts[ContextNum], InOutView);
+	}
+
+	// Movie Pipeline should skip nDisplay internal features.
+	if(Configuration->IsMoviePipelineRendering())
+	{
+		return;
 	}
 
 	if(Contexts[ContextNum].GPUIndex >= 0)
@@ -410,15 +440,6 @@ void FDisplayClusterViewport::SetupSceneView(uint32 ContextNum, class UWorld* Wo
 		InOutView.bAllowCrossGPUTransfer = false;
 	}
 
-	// Apply visibility settigns to view
-	VisibilitySettings.SetupSceneView(*this, InOutView);
-
-	// Handle Motion blur parameters
-	CameraMotionBlur.SetupSceneView(Contexts[ContextNum], InOutView);
-
-	// Handle depth of field parameters
-	CameraDepthOfField.SetupSceneView(InOutView);
-
 	// Handle AutoExposure for this viewport
 	if (FDisplayClusterViewportManager* ViewportManager = Configuration->GetViewportManagerImpl())
 	{
@@ -433,7 +454,6 @@ void FDisplayClusterViewport::SetupSceneView(uint32 ContextNum, class UWorld* Wo
 
 	// Handle upscalers
 	FDisplayClusterUpscaler::SetupSceneView(*this, RenderSettings.UpscalerSettings, InOutViewFamily, InOutView);
-
 
 	if (InOutView.State && World && World->Scene)
 	{
@@ -562,7 +582,7 @@ bool FDisplayClusterViewport::UpdateFrameContexts(const uint32 InStereoViewIndex
 		Resources.FreezeRendering(EDisplayClusterViewportResource::MipsShaderResources);
 
 		// Release ViewState resources if they are not used for rendering.
-		ViewStates.Empty();
+		ReleaseViewStates();
 
 		// Update context links for freezed viewport
 		for (FDisplayClusterViewport_Context& ContextIt : Contexts)
@@ -925,4 +945,9 @@ bool FDisplayClusterViewport::GetOCIOConversionSettings(FOpenColorIOColorConvers
 	}
 
 	return false;
+}
+
+bool FDisplayClusterViewport::HasValidOpenColorIO() const
+{
+	return OpenColorIO.IsValid() && OpenColorIO->GetConversionSettings().IsValid();
 }

@@ -1,7 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 #pragma once
 
 #include "CoreMinimal.h"
+#include "ToolsetCore/ToolsetRegistration.h"
 #include "WorldPartition/IWorldPartitionEditorModule.h"
 
 class FTabManager;
@@ -97,6 +99,7 @@ public:
 	virtual bool IsHLODInEditorAllowed(UWorld* InWorld, FText* OutDisallowedReason) const override;
 
 	virtual bool HasErrors(UWorld* World) const override;
+	virtual TArray<FWorldPartitionCheckMessage> GetErrors(UWorld* World) const override;
 	virtual void RepairErrors(UWorld* World) override;
 
 	/**
@@ -166,7 +169,7 @@ private:
 	bool Build(const FRunBuilderParams& InParams);
 	bool BuildMinimap(const FRunBuilderParams& InParams);
 	bool BuildHLODs(const FRunBuilderParams& InParams);
-	bool BuildLandscapeSplineMeshes(UWorld* InWorld);
+	bool BuildLandscapeSplineMeshes(const FRunBuilderParams& InParams);
 
 private:
 	void RunCommandletAsExternalProcess(const FString& InCommandletArgs, const FText& InOperationDescription, int32& OutResult, bool& bOutCancelled);
@@ -182,6 +185,8 @@ private:
 	TWeakPtr<SDockTab> ContentBundleTab;
 
 	TWeakPtr<SContentBundleBrowser> ContentBundleBrowser;
+
+	TOptional<UE::Toolset::FToolsetRegistration> BlueprintLibraryToolsetRegistration;
 
 	FWorldPartitionCreated WorldPartitionCreatedEvent;
 

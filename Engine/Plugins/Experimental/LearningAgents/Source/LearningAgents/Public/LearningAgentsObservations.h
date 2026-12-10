@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -561,7 +562,7 @@ public:
 	/**
 	 * Specifies a new inclusive union observation. This represents an observation which is inclusively chosen from a set of named sub-observations.
 	 * In other words, when this observation is created, you can provide any combination of observations from the given sub-observations. Internally
-	 * this observation uses Attention so can be slower to evaluate and more difficult to train than other observation types. For this reason it 
+	 * this observation uses Attention so can be slower to evaluate and more difficult to train than other observation types. For this reason it
 	 * should be used sparingly.
 	 *
 	 * @param Schema The Observation Schema
@@ -569,12 +570,13 @@ public:
 	 * @param AttentionEncodingSize The encoding size used by the attention mechanism.
 	 * @param AttentionHeadNum The number of heads used by the attention mechanism.
 	 * @param ValueEncodingSize The output encoding size used by the attention mechanism.
+	 * @param QueryElement Optional query element for cross-attention. When provided, the attention query is derived from this element instead of from the union elements (self-attention).
 	 * @param bActive Whether to enable the observation as a valid network input. If set to inactive, this observation will be considered an empty observation. This flag allows easy toggles of specified observation.
 	 * @param Tag The tag of this new observation. Used during observation object validation and debugging.
 	 * @return The newly created observation schema element.
 	 */
 	UFUNCTION(BlueprintPure, Category = "LearningAgents", meta = (AdvancedDisplay = 2))
-	static UE_API FLearningAgentsObservationSchemaElement SpecifyInclusiveUnionObservation(ULearningAgentsObservationSchema* Schema, const TMap<FName, FLearningAgentsObservationSchemaElement>& Elements, const int32 AttentionEncodingSize = 32, const int32 AttentionHeadNum = 4, const int32 ValueEncodingSize = 32, const bool bActive = true, const FName Tag = TEXT("InclusiveUnionObservation"));
+	static UE_API FLearningAgentsObservationSchemaElement SpecifyInclusiveUnionObservation(ULearningAgentsObservationSchema* Schema, const TMap<FName, FLearningAgentsObservationSchemaElement>& Elements, const int32 AttentionEncodingSize = 32, const int32 AttentionHeadNum = 4, const int32 ValueEncodingSize = 32, const FLearningAgentsObservationSchemaElement QueryElement = FLearningAgentsObservationSchemaElement(), const bool bActive = true, const FName Tag = TEXT("InclusiveUnionObservation"));
 
 	/**
 	 * Specifies a new inclusive union observation. This represents an observation which is inclusively chosen from a set of named sub-observations.
@@ -588,13 +590,14 @@ public:
 	 * @param AttentionEncodingSize The encoding size used by the attention mechanism.
 	 * @param AttentionHeadNum The number of heads used by the attention mechanism.
 	 * @param ValueEncodingSize The output encoding size used by the attention mechanism.
+	 * @param QueryElement Optional query element for cross-attention. When provided, the attention query is derived from this element instead of from the union elements (self-attention).
 	 * @param bActive Whether to enable the observation as a valid network input. If set to inactive, this observation will be considered an empty observation. This flag allows easy toggles of specified observation.
 	 * @param Tag The tag of this new observation. Used during observation object validation and debugging.
 	 * @return The newly created observation schema element.
 	 */
 	UFUNCTION(BlueprintPure, Category = "LearningAgents", meta = (AdvancedDisplay = 3))
-	static UE_API FLearningAgentsObservationSchemaElement SpecifyInclusiveUnionObservationFromArrays(ULearningAgentsObservationSchema* Schema, const TArray<FName>& ElementNames, const TArray<FLearningAgentsObservationSchemaElement>& Elements, const int32 AttentionEncodingSize = 32, const int32 AttentionHeadNum = 4, const int32 ValueEncodingSize = 32, const bool bActive = true, const FName Tag = TEXT("InclusiveUnionObservation"));
-	
+	static UE_API FLearningAgentsObservationSchemaElement SpecifyInclusiveUnionObservationFromArrays(ULearningAgentsObservationSchema* Schema, const TArray<FName>& ElementNames, const TArray<FLearningAgentsObservationSchemaElement>& Elements, const int32 AttentionEncodingSize = 32, const int32 AttentionHeadNum = 4, const int32 ValueEncodingSize = 32, const FLearningAgentsObservationSchemaElement QueryElement = FLearningAgentsObservationSchemaElement(), const bool bActive = true, const FName Tag = TEXT("InclusiveUnionObservation"));
+
 	/**
 	 * Specifies a new inclusive union observation. This represents an observation which is inclusively chosen from a set of named sub-observations.
 	 * In other words, when this observation is created, you can provide any combination of observations from the given sub-observations. Internally
@@ -607,11 +610,12 @@ public:
 	 * @param AttentionEncodingSize The encoding size used by the attention mechanism.
 	 * @param AttentionHeadNum The number of heads used by the attention mechanism.
 	 * @param ValueEncodingSize The output encoding size used by the attention mechanism.
+	 * @param QueryElement Optional query element for cross-attention. When provided, the attention query is derived from this element instead of from the union elements (self-attention).
 	 * @param bActive Whether to enable the observation as a valid network input. If set to inactive, this observation will be considered an empty observation. This flag allows easy toggles of specified observation.
 	 * @param Tag The tag of this new observation. Used during observation object validation and debugging.
 	 * @return The newly created observation schema element.
 	 */
-	static UE_API FLearningAgentsObservationSchemaElement SpecifyInclusiveUnionObservationFromArrayViews(ULearningAgentsObservationSchema* Schema, const TArrayView<const FName> ElementNames, const TArrayView<const FLearningAgentsObservationSchemaElement> Elements, const int32 AttentionEncodingSize = 32, const int32 AttentionHeadNum = 4, const int32 ValueEncodingSize = 32, const bool bActive = true, const FName Tag = TEXT("InclusiveUnionObservation"));
+	static UE_API FLearningAgentsObservationSchemaElement SpecifyInclusiveUnionObservationFromArrayViews(ULearningAgentsObservationSchema* Schema, const TArrayView<const FName> ElementNames, const TArrayView<const FLearningAgentsObservationSchemaElement> Elements, const int32 AttentionEncodingSize = 32, const int32 AttentionHeadNum = 4, const int32 ValueEncodingSize = 32, const FLearningAgentsObservationSchemaElement QueryElement = FLearningAgentsObservationSchemaElement(), const bool bActive = true, const FName Tag = TEXT("InclusiveUnionObservation"));
 
 	/**
 	 * Specifies a new static array observation. This represents an observation made up of a fixed-size array of some other observation.
@@ -627,8 +631,8 @@ public:
 	static UE_API FLearningAgentsObservationSchemaElement SpecifyStaticArrayObservation(ULearningAgentsObservationSchema* Schema, const FLearningAgentsObservationSchemaElement Element, const int32 Num, const bool bActive = true, const FName Tag = TEXT("StaticArrayObservation"));
 
 	/**
-	 * Specifies a new set observation. This represents an observation made up of a Set of some other observation. This Set can be variable in size 
-	 * (up to some fixed maximum size) and elements are considered unordered. Internally this observation uses Attention so can be slower to evaluate 
+	 * Specifies a new set observation. This represents an observation made up of a Set of some other observation. This Set can be variable in size
+	 * (up to some fixed maximum size) and elements are considered unordered. Internally this observation uses Attention so can be slower to evaluate
 	 * and more difficult to train than other observation types. For this reason it should be used sparingly.
 	 *
 	 * @param Schema The Observation Schema
@@ -637,12 +641,13 @@ public:
 	 * @param AttentionEncodingSize The encoding size used by the attention mechanism.
 	 * @param AttentionHeadNum The number of heads used by the attention mechanism.
 	 * @param ValueEncodingSize The output encoding size used by the attention mechanism.
+	 * @param QueryElement Optional query element for cross-attention. When provided, the attention query is derived from this element instead of from the set elements (self-attention).
 	 * @param bActive Whether to enable the observation as a valid network input. If set to inactive, this observation will be considered an empty observation. This flag allows easy toggles of specified observation.
 	 * @param Tag The tag of this new observation. Used during observation object validation and debugging.
 	 * @return The newly created observation schema element.
 	 */
 	UFUNCTION(BlueprintPure, Category = "LearningAgents", meta = (AdvancedDisplay = 3))
-	static UE_API FLearningAgentsObservationSchemaElement SpecifySetObservation(ULearningAgentsObservationSchema* Schema, const FLearningAgentsObservationSchemaElement Element, const int32 MaxNum, const int32 AttentionEncodingSize = 32, const int32 AttentionHeadNum = 4, const int32 ValueEncodingSize = 32, const bool bActive = true, const FName Tag = TEXT("SetObservation"));
+	static UE_API FLearningAgentsObservationSchemaElement SpecifySetObservation(ULearningAgentsObservationSchema* Schema, const FLearningAgentsObservationSchemaElement Element, const int32 MaxNum, const int32 AttentionEncodingSize = 32, const int32 AttentionHeadNum = 4, const int32 ValueEncodingSize = 32, const FLearningAgentsObservationSchemaElement QueryElement = FLearningAgentsObservationSchemaElement(), const bool bActive = true, const FName Tag = TEXT("SetObservation"));
 
 	/**
 	 * Specifies a new pair observation. This represents an observation made up of two sub-observations.
@@ -658,8 +663,8 @@ public:
 	static UE_API FLearningAgentsObservationSchemaElement SpecifyPairObservation(ULearningAgentsObservationSchema* Schema, const FLearningAgentsObservationSchemaElement Key, const FLearningAgentsObservationSchemaElement Value, const bool bActive = true, const FName Tag = TEXT("PairObservation"));
 
 	/**
-	 * Specifies a new array observation. This represents an observation made up of an Array of some other observation. This Array can be variable in 
-	 * size (up to some fixed maximum size) and the order of elements is taken into consideration. Internally this observation uses Attention so can 
+	 * Specifies a new array observation. This represents an observation made up of an Array of some other observation. This Array can be variable in
+	 * size (up to some fixed maximum size) and the order of elements is taken into consideration. Internally this observation uses Attention so can
 	 * be slower to evaluate and more difficult to train than other observation types. For this reason it should be used sparingly.
 	 *
 	 * @param Schema The Observation Schema
@@ -668,15 +673,16 @@ public:
 	 * @param AttentionEncodingSize The encoding size used by the attention mechanism.
 	 * @param AttentionHeadNum The number of heads used by the attention mechanism.
 	 * @param ValueEncodingSize The output encoding size used by the attention mechanism.
+	 * @param QueryElement Optional query element for cross-attention. When provided, the attention query is derived from this element instead of from the array elements (self-attention).
 	 * @param bActive Whether to enable the observation as a valid network input. If set to inactive, this observation will be considered an empty observation. This flag allows easy toggles of specified observation.
 	 * @param Tag The tag of this new observation. Used during observation object validation and debugging.
 	 * @return The newly created observation schema element.
 	 */
 	UFUNCTION(BlueprintPure, Category = "LearningAgents", meta = (AdvancedDisplay = 3))
-	static UE_API FLearningAgentsObservationSchemaElement SpecifyArrayObservation(ULearningAgentsObservationSchema* Schema, const FLearningAgentsObservationSchemaElement Element, const int32 MaxNum, const int32 AttentionEncodingSize = 32, const int32 AttentionHeadNum = 4, const int32 ValueEncodingSize = 32, const bool bActive = true, const FName Tag = TEXT("ArrayObservation"));
+	static UE_API FLearningAgentsObservationSchemaElement SpecifyArrayObservation(ULearningAgentsObservationSchema* Schema, const FLearningAgentsObservationSchemaElement Element, const int32 MaxNum, const int32 AttentionEncodingSize = 32, const int32 AttentionHeadNum = 4, const int32 ValueEncodingSize = 32, const FLearningAgentsObservationSchemaElement QueryElement = FLearningAgentsObservationSchemaElement(), const bool bActive = true, const FName Tag = TEXT("ArrayObservation"));
 
 	/**
-	 * Specifies a new map observation. This represents an observation made up of a Map of some other key and pair observations. This Map can be 
+	 * Specifies a new map observation. This represents an observation made up of a Map of some other key and pair observations. This Map can be
 	 * variable in size (up to some fixed maximum size) and elements are considered unordered. Internally this observation uses Attention so can
 	 * be slower to evaluate and more difficult to train than other observation types. For this reason it should be used sparingly.
 	 *
@@ -687,12 +693,13 @@ public:
 	 * @param AttentionEncodingSize The encoding size used by the attention mechanism.
 	 * @param AttentionHeadNum The number of heads used by the attention mechanism.
 	 * @param ValueEncodingSize The output encoding size used by the attention mechanism.
+	 * @param QueryElement Optional query element for cross-attention. When provided, the attention query is derived from this element instead of from the map elements (self-attention).
 	 * @param bActive Whether to enable the observation as a valid network input. If set to inactive, this observation will be considered an empty observation. This flag allows easy toggles of specified observation.
 	 * @param Tag The tag of this new observation. Used during observation object validation and debugging.
 	 * @return The newly created observation schema element.
 	 */
 	UFUNCTION(BlueprintPure, Category = "LearningAgents", meta = (AdvancedDisplay = 4))
-	static UE_API FLearningAgentsObservationSchemaElement SpecifyMapObservation(ULearningAgentsObservationSchema* Schema, const FLearningAgentsObservationSchemaElement KeyElement, const FLearningAgentsObservationSchemaElement ValueElement, const int32 MaxNum, const int32 AttentionEncodingSize = 32, const int32 AttentionHeadNum = 4, const int32 ValueEncodingSize = 32, const bool bActive = true, const FName Tag = TEXT("MapObservation"));
+	static UE_API FLearningAgentsObservationSchemaElement SpecifyMapObservation(ULearningAgentsObservationSchema* Schema, const FLearningAgentsObservationSchemaElement KeyElement, const FLearningAgentsObservationSchemaElement ValueElement, const int32 MaxNum, const int32 AttentionEncodingSize = 32, const int32 AttentionHeadNum = 4, const int32 ValueEncodingSize = 32, const FLearningAgentsObservationSchemaElement QueryElement = FLearningAgentsObservationSchemaElement(), const bool bActive = true, const FName Tag = TEXT("MapObservation"));
 
 	/**
 	 * Specifies a new enum observation. This represents an exclusive choice from elements of the given Enum. To use this with an Enum defined in C++
@@ -1221,12 +1228,13 @@ public:
 	 *
 	 * @param Object The Observation Object
 	 * @param Elements The chosen sub-observations.
+	 * @param QueryElement Optional cross-attention query observation. Must match the QueryElement given during Specify. Leave default for self-attention.
 	 * @param bActive Whether the observation should be considered active. Must match the value given during Specify.
 	 * @param Tag The tag of the corresponding observation. Must match the tag given during Specify.
 	 * @return The newly created observation object element.
 	 */
 	UFUNCTION(BlueprintPure, Category = "LearningAgents", meta = (AdvancedDisplay = 2, AutoCreateRefTerm = "Elements"))
-	static UE_API FLearningAgentsObservationObjectElement MakeInclusiveUnionObservation(ULearningAgentsObservationObject* Object, const TMap<FName, FLearningAgentsObservationObjectElement>& Elements, const bool bActive = true, const FName Tag = TEXT("InclusiveUnionObservation"));
+	static UE_API FLearningAgentsObservationObjectElement MakeInclusiveUnionObservation(ULearningAgentsObservationObject* Object, const TMap<FName, FLearningAgentsObservationObjectElement>& Elements, const FLearningAgentsObservationObjectElement QueryElement = FLearningAgentsObservationObjectElement(), const bool bActive = true, const FName Tag = TEXT("InclusiveUnionObservation"));
 
 	/**
 	 * Make a new inclusive union observation.
@@ -1234,24 +1242,26 @@ public:
 	 * @param Object The Observation Object
 	 * @param ElementNames The names of the chosen sub-observations.
 	 * @param Elements The corresponding chosen sub-observations.
+	 * @param QueryElement Optional cross-attention query observation. Must match the QueryElement given during Specify. Leave default for self-attention.
 	 * @param bActive Whether the observation should be considered active. Must match the value given during Specify.
 	 * @param Tag The tag of the corresponding observation. Must match the tag given during Specify.
 	 * @return The newly created observation object element.
 	 */
 	UFUNCTION(BlueprintPure, Category = "LearningAgents", meta = (AdvancedDisplay = 3, AutoCreateRefTerm = "ElementNames,Elements"))
-	static UE_API FLearningAgentsObservationObjectElement MakeInclusiveUnionObservationFromArrays(ULearningAgentsObservationObject* Object, const TArray<FName>& ElementNames, const TArray<FLearningAgentsObservationObjectElement>& Elements, const bool bActive = true, const FName Tag = TEXT("InclusiveUnionObservation"));
-	
+	static UE_API FLearningAgentsObservationObjectElement MakeInclusiveUnionObservationFromArrays(ULearningAgentsObservationObject* Object, const TArray<FName>& ElementNames, const TArray<FLearningAgentsObservationObjectElement>& Elements, const FLearningAgentsObservationObjectElement QueryElement = FLearningAgentsObservationObjectElement(), const bool bActive = true, const FName Tag = TEXT("InclusiveUnionObservation"));
+
 	/**
 	 * Make a new inclusive union observation.
 	 *
 	 * @param Object The Observation Object
 	 * @param ElementNames The names of the chosen sub-observations.
 	 * @param Elements The corresponding chosen sub-observations.
+	 * @param QueryElement Optional cross-attention query observation. Must match the QueryElement given during Specify. Leave default for self-attention.
 	 * @param bActive Whether the observation should be considered active. Must match the value given during Specify.
 	 * @param Tag The tag of the corresponding observation. Must match the tag given during Specify.
 	 * @return The newly created observation object element.
 	 */
-	static UE_API FLearningAgentsObservationObjectElement MakeInclusiveUnionObservationFromArrayViews(ULearningAgentsObservationObject* Object, const TArrayView<const FName> ElementNames, const TArrayView<const FLearningAgentsObservationObjectElement> Elements, const bool bActive = true, const FName Tag = TEXT("InclusiveUnionObservation"));
+	static UE_API FLearningAgentsObservationObjectElement MakeInclusiveUnionObservationFromArrayViews(ULearningAgentsObservationObject* Object, const TArrayView<const FName> ElementNames, const TArrayView<const FLearningAgentsObservationObjectElement> Elements, const FLearningAgentsObservationObjectElement QueryElement = FLearningAgentsObservationObjectElement(), const bool bActive = true, const FName Tag = TEXT("InclusiveUnionObservation"));
 
 	/**
 	 * Make a new static array observation.
@@ -1281,35 +1291,38 @@ public:
 	 *
 	 * @param Object The Observation Object
 	 * @param Elements The sub-observations. The number of elements here must be less than or equal to the maximum that was given during Specify.
+	 * @param QueryElement Optional cross-attention query observation. Must match the QueryElement given during Specify. Leave default for self-attention.
 	 * @param bActive Whether the observation should be considered active. Must match the value given during Specify.
 	 * @param Tag The tag of the corresponding observation. Must match the tag given during Specify.
 	 * @return The newly created observation object element.
 	 */
 	UFUNCTION(BlueprintPure, Category = "LearningAgents", meta = (AdvancedDisplay = 2, AutoCreateRefTerm = "Elements"))
-	static UE_API FLearningAgentsObservationObjectElement MakeSetObservation(ULearningAgentsObservationObject* Object, const TSet<FLearningAgentsObservationObjectElement>& Elements, const bool bActive = true, const FName Tag = TEXT("SetObservation"));
+	static UE_API FLearningAgentsObservationObjectElement MakeSetObservation(ULearningAgentsObservationObject* Object, const TSet<FLearningAgentsObservationObjectElement>& Elements, const FLearningAgentsObservationObjectElement QueryElement = FLearningAgentsObservationObjectElement(), const bool bActive = true, const FName Tag = TEXT("SetObservation"));
 
 	/**
 	 * Make a new set observation.
 	 *
 	 * @param Object The Observation Object
 	 * @param Elements The sub-observations. The number of elements here must be less than or equal to the maximum that was given during Specify.
+	 * @param QueryElement Optional cross-attention query observation. Must match the QueryElement given during Specify. Leave default for self-attention.
 	 * @param bActive Whether the observation should be considered active. Must match the value given during Specify.
 	 * @param Tag The tag of the corresponding observation. Must match the tag given during Specify.
 	 * @return The newly created observation object element.
 	 */
 	UFUNCTION(BlueprintPure, Category = "LearningAgents", meta = (AdvancedDisplay = 2, AutoCreateRefTerm = "Elements"))
-	static UE_API FLearningAgentsObservationObjectElement MakeSetObservationFromArray(ULearningAgentsObservationObject* Object, const TArray<FLearningAgentsObservationObjectElement>& Elements, const bool bActive = true, const FName Tag = TEXT("SetObservation"));
+	static UE_API FLearningAgentsObservationObjectElement MakeSetObservationFromArray(ULearningAgentsObservationObject* Object, const TArray<FLearningAgentsObservationObjectElement>& Elements, const FLearningAgentsObservationObjectElement QueryElement = FLearningAgentsObservationObjectElement(), const bool bActive = true, const FName Tag = TEXT("SetObservation"));
 
 	/**
 	 * Make a new set observation.
 	 *
 	 * @param Object The Observation Object
 	 * @param Elements The sub-observations. The number of elements here must be less than or equal to the maximum that was given during Specify.
+	 * @param QueryElement Optional cross-attention query observation. Must match the QueryElement given during Specify. Leave default for self-attention.
 	 * @param bActive Whether the observation should be considered active. Must match the value given during Specify.
 	 * @param Tag The tag of the corresponding observation. Must match the tag given during Specify.
 	 * @return The newly created observation object element.
 	 */
-	static UE_API FLearningAgentsObservationObjectElement MakeSetObservationFromArrayView(ULearningAgentsObservationObject* Object, const TArrayView<const FLearningAgentsObservationObjectElement> Elements, const bool bActive = true, const FName Tag = TEXT("SetObservation"));
+	static UE_API FLearningAgentsObservationObjectElement MakeSetObservationFromArrayView(ULearningAgentsObservationObject* Object, const TArrayView<const FLearningAgentsObservationObjectElement> Elements, const FLearningAgentsObservationObjectElement QueryElement = FLearningAgentsObservationObjectElement(), const bool bActive = true, const FName Tag = TEXT("SetObservation"));
 
 	/**
 	 * Make a new pair observation.
@@ -1330,12 +1343,13 @@ public:
 	 * @param Object The Observation Object
 	 * @param Elements The sub-observations. The number of elements here must be less than or equal to the maximum that was given during Specify.
 	 * @param MaxNum The maximum number of elements possible for this observation. Must match what was given during Specify.
+	 * @param QueryElement Optional cross-attention query observation. Must match the QueryElement given during Specify. Leave default for self-attention.
 	 * @param bActive Whether the observation should be considered active. Must match the value given during Specify.
 	 * @param Tag The tag of the corresponding observation. Must match the tag given during Specify.
 	 * @return The newly created observation object element.
 	 */
 	UFUNCTION(BlueprintPure, Category = "LearningAgents", meta = (AdvancedDisplay = 3, AutoCreateRefTerm = "Elements"))
-	static UE_API FLearningAgentsObservationObjectElement MakeArrayObservation(ULearningAgentsObservationObject* Object, const TArray<FLearningAgentsObservationObjectElement>& Elements, const int32 MaxNum, const bool bActive = true, const FName Tag = TEXT("ArrayObservation"));
+	static UE_API FLearningAgentsObservationObjectElement MakeArrayObservation(ULearningAgentsObservationObject* Object, const TArray<FLearningAgentsObservationObjectElement>& Elements, const int32 MaxNum, const FLearningAgentsObservationObjectElement QueryElement = FLearningAgentsObservationObjectElement(), const bool bActive = true, const FName Tag = TEXT("ArrayObservation"));
 
 	/**
 	 * Make a new array observation.
@@ -1343,46 +1357,52 @@ public:
 	 * @param Object The Observation Object
 	 * @param Elements The sub-observations. The number of elements here must be less than or equal to the maximum that was given during Specify.
 	 * @param MaxNum The maximum number of elements possible for this observation. Must match what was given during Specify.
+	 * @param QueryElement Optional cross-attention query observation. Must match the QueryElement given during Specify. Leave default for self-attention.
 	 * @param bActive Whether the observation should be considered active. Must match the value given during Specify.
 	 * @param Tag The tag of the corresponding observation. Must match the tag given during Specify.
 	 * @return The newly created observation object element.
 	 */
-	static UE_API FLearningAgentsObservationObjectElement MakeArrayObservationFromArrayView(ULearningAgentsObservationObject* Object, const TArrayView<const FLearningAgentsObservationObjectElement> Elements, const int32 MaxNum, const bool bActive = true, const FName Tag = TEXT("ArrayObservation"));
+	static UE_API FLearningAgentsObservationObjectElement MakeArrayObservationFromArrayView(ULearningAgentsObservationObject* Object, const TArrayView<const FLearningAgentsObservationObjectElement> Elements, const int32 MaxNum, const FLearningAgentsObservationObjectElement QueryElement = FLearningAgentsObservationObjectElement(), const bool bActive = true, const FName Tag = TEXT("ArrayObservation"));
 
 	/**
 	 * Make a new map observation.
 	 *
 	 * @param Object The Observation Object
-	 * @param Elements The sub-observations. The number of elements here must be less than or equal to the maximum that was given during Specify.
+	 * @param Map The sub-observations. The number of elements here must be less than or equal to the maximum that was given during Specify.
+	 * @param QueryElement Optional cross-attention query observation. Must match the QueryElement given during Specify. Leave default for self-attention.
 	 * @param bActive Whether the observation should be considered active. Must match the value given during Specify.
 	 * @param Tag The tag of the corresponding observation. Must match the tag given during Specify.
 	 * @return The newly created observation object element.
 	 */
 	UFUNCTION(BlueprintPure, Category = "LearningAgents", meta = (AdvancedDisplay = 2, AutoCreateRefTerm = "Map"))
-	static UE_API FLearningAgentsObservationObjectElement MakeMapObservation(ULearningAgentsObservationObject* Object, const TMap<FLearningAgentsObservationObjectElement, FLearningAgentsObservationObjectElement>& Map, const bool bActive = true, const FName Tag = TEXT("MapObservation"));
+	static UE_API FLearningAgentsObservationObjectElement MakeMapObservation(ULearningAgentsObservationObject* Object, const TMap<FLearningAgentsObservationObjectElement, FLearningAgentsObservationObjectElement>& Map, const FLearningAgentsObservationObjectElement QueryElement = FLearningAgentsObservationObjectElement(), const bool bActive = true, const FName Tag = TEXT("MapObservation"));
 
 	/**
 	 * Make a new map observation.
 	 *
 	 * @param Object The Observation Object
-	 * @param Elements The sub-observations. The number of elements here must be less than or equal to the maximum that was given during Specify.
+	 * @param Keys The key sub-observations. The number of elements here must be less than or equal to the maximum that was given during Specify.
+	 * @param Values The value sub-observations.
+	 * @param QueryElement Optional cross-attention query observation. Must match the QueryElement given during Specify. Leave default for self-attention.
 	 * @param bActive Whether the observation should be considered active. Must match the value given during Specify.
 	 * @param Tag The tag of the corresponding observation. Must match the tag given during Specify.
 	 * @return The newly created observation object element.
 	 */
 	UFUNCTION(BlueprintPure, Category = "LearningAgents", meta = (AdvancedDisplay = 3, AutoCreateRefTerm = "Keys,Values"))
-	static UE_API FLearningAgentsObservationObjectElement MakeMapObservationFromArrays(ULearningAgentsObservationObject* Object, const TArray<FLearningAgentsObservationObjectElement>& Keys, const TArray<FLearningAgentsObservationObjectElement>& Values, const bool bActive = true, const FName Tag = TEXT("MapObservation"));
-	
+	static UE_API FLearningAgentsObservationObjectElement MakeMapObservationFromArrays(ULearningAgentsObservationObject* Object, const TArray<FLearningAgentsObservationObjectElement>& Keys, const TArray<FLearningAgentsObservationObjectElement>& Values, const FLearningAgentsObservationObjectElement QueryElement = FLearningAgentsObservationObjectElement(), const bool bActive = true, const FName Tag = TEXT("MapObservation"));
+
 	/**
 	 * Make a new map observation.
 	 *
 	 * @param Object The Observation Object
-	 * @param Elements The sub-observations. The number of elements here must be less than or equal to the maximum that was given during Specify.
+	 * @param Keys The key sub-observations. The number of elements here must be less than or equal to the maximum that was given during Specify.
+	 * @param Values The value sub-observations.
+	 * @param QueryElement Optional cross-attention query observation. Must match the QueryElement given during Specify. Leave default for self-attention.
 	 * @param bActive Whether the observation should be considered active. Must match the value given during Specify.
 	 * @param Tag The tag of the corresponding observation. Must match the tag given during Specify.
 	 * @return The newly created observation object element.
 	 */
-	static UE_API FLearningAgentsObservationObjectElement MakeMapObservationFromArrayViews(ULearningAgentsObservationObject* Object, const TArrayView<const FLearningAgentsObservationObjectElement> Keys, const TArrayView<const FLearningAgentsObservationObjectElement> Values, const bool bActive = true, const FName Tag = TEXT("MapObservation"));
+	static UE_API FLearningAgentsObservationObjectElement MakeMapObservationFromArrayViews(ULearningAgentsObservationObject* Object, const TArrayView<const FLearningAgentsObservationObjectElement> Keys, const TArrayView<const FLearningAgentsObservationObjectElement> Values, const FLearningAgentsObservationObjectElement QueryElement = FLearningAgentsObservationObjectElement(), const bool bActive = true, const FName Tag = TEXT("MapObservation"));
 
 	/**
 	 * Make a new enum observation.

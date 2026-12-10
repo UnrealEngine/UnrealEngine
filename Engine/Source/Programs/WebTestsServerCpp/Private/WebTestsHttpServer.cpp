@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "WebTestsServer.h"
 #include "HAL/PlatformProcess.h"
@@ -147,6 +148,14 @@ static bool HandleGetDataGzip(const FHttpServerRequest& Request, const FHttpResu
 	FCompression::CompressMemory(NAME_Gzip, Compressed.GetData(), CompressedSize, RawData.GetData(), (int64)RawData.Num());
 	Compressed.SetNum((int32)CompressedSize);
 
+	// Verify client advertises gzip support via Accept-Encoding header
+	const TArray<FString>* AcceptEncodingValues = Request.Headers.Find(TEXT("Accept-Encoding"));
+	if (!AcceptEncodingValues || !AcceptEncodingValues->ContainsByPredicate([](const FString& V){ return V.Contains(TEXT("gzip")); }))
+	{
+		OnComplete(FHttpServerResponse::Error(EHttpServerResponseCodes::BadRequest));
+		return true;
+	}
+
 	LogRequest(Request, 200);
 	TUniquePtr<FHttpServerResponse> Response = FHttpServerResponse::Create(MoveTemp(Compressed), TEXT("application/octet-stream"));
 	Response->Code = EHttpServerResponseCodes::Ok;
@@ -186,8 +195,8 @@ public:
 			Queue->Enqueue(ChunkData);
 		}
 
-		// Signal that all chunks have been enqueued (Release pairs with Acquire load in consumer)
-		Complete->Store(true, EMemoryOrder::Relaxed);
+		// Publishing completion orders the final enqueue before the consumer decides to terminate the stream.
+		Complete->Store(true);
 		return 0;
 	}
 
@@ -216,14 +225,12 @@ static bool HandleStreamingDownload(const FHttpServerRequest& Request, const FHt
 
 	LogRequest(Request, 200);
 
-	int64 TotalSize = (int64)Chunks * ChunkSize;
 	auto Queue    = MakeShared<TQueue<TArray<uint8>, EQueueMode::Spsc>>();
 	auto Complete = MakeShared<TAtomic<bool>>(false);
 
 	TUniquePtr<FHttpServerResponse> ResponseUnique = MakeUnique<FHttpServerResponse>();
 	ResponseUnique->Code = EHttpServerResponseCodes::Ok;
 	ResponseUnique->Headers.Add(TEXT("content-type"), { TEXT("application/octet-stream") });
-	ResponseUnique->Headers.Add(TEXT("content-length"), { FString::FromInt((int32)TotalSize) });
 	ResponseUnique->StreamingBodyQueue   = Queue;
 	ResponseUnique->StreamingBodyComplete = Complete;
 
@@ -269,6 +276,34 @@ static bool HandleRedirectTo(const FHttpServerRequest& Request, const FHttpResul
 {
 	LogRequest(Request, 200);
 	OnComplete(JsonResponse(TEXT("{}")));
+	return true;
+}
+
+// GET /webtests/httptests/redirect_cross_domain_from
+// Returns a cross-domain redirect (absolute URL) for testing effective URL caching
+// The server redirects to itself using an absolute URL to test that cross-domain
+// redirects properly update the effective URL cache
+static bool HandleRedirectCrossDomainFrom(const FHttpServerRequest& Request, const FHttpResultCallback& OnComplete)
+{
+	UE_LOGF(LogHttpServer, Display, "HandleRedirectCrossDomainFrom called!");
+	LogRequest(Request, 302);
+	TUniquePtr<FHttpServerResponse> Response = MakeUnique<FHttpServerResponse>();
+	Response->Code = EHttpServerResponseCodes::Redirect;
+	// Extract the host from the original request and create an absolute URL
+	// The Host header contains the server address
+	const TArray<FString>* HostHeaders = Request.Headers.Find(TEXT("Host"));
+	FString HostValue = (HostHeaders && HostHeaders->Num() > 0) ? (*HostHeaders)[0] : TEXT("127.0.0.1:8000");
+	const FString RedirectURL = FString::Printf(TEXT("http://%s/webtests/httptests/redirect_cross_domain_to"), *HostValue);
+	Response->Headers.Add(TEXT("Location"), { RedirectURL });
+	OnComplete(MoveTemp(Response));
+	return true;
+}
+
+// GET /webtests/httptests/redirect_cross_domain_to
+static bool HandleRedirectCrossDomainTo(const FHttpServerRequest& Request, const FHttpResultCallback& OnComplete)
+{
+	LogRequest(Request, 200);
+	OnComplete(JsonResponse(TEXT("{\"cross_domain\":true}")));
 	return true;
 }
 
@@ -338,6 +373,78 @@ static bool HandlePostEchoBody(const FHttpServerRequest& Request, const FHttpRes
 }
 
 // ---------------------------------------------------------------------------
+// CORS, for a client in a browser page (fetch()): the page is served from another origin (its
+// own port), so a response without Access-Control-Allow-Origin reaches it as a network error with no response, and a request
+// that is not "simple" (a custom header, PUT, DELETE, PATCH, OPTIONS, a non-form Content-Type) is sent only after an OPTIONS
+// preflight that the server allows. Only requests that carry an Origin header (browsers) get these headers; native clients
+// (libcurl, WinHttp) see the same responses as before.
+// ---------------------------------------------------------------------------
+static FString GetOrigin(const FHttpServerRequest& Request)
+{
+	const TArray<FString>* Values = Request.Headers.Find(TEXT("Origin"));
+	return (Values && Values->Num() > 0) ? (*Values)[0] : FString();
+}
+
+static void AddCorsHeaders(const FString& Origin, FHttpServerResponse& Response)
+{
+	// The page's own origin (not *), so a request made with credentials (EnableCookies: credentials include) is allowed too
+	Response.Headers.Add(TEXT("Access-Control-Allow-Origin"), { Origin });
+	Response.Headers.Add(TEXT("Access-Control-Allow-Credentials"), { TEXT("true") });
+	Response.Headers.Add(TEXT("Vary"), { TEXT("Origin") });
+	// Every response header readable by the page: * for requests without credentials, the names the tests read for those with
+	Response.Headers.Add(TEXT("Access-Control-Expose-Headers"), { TEXT("*, Content-Length, Content-Encoding, Content-Type, Retry-After, Location, Date") });
+}
+
+// Answers a browser's preflight (OPTIONS with Access-Control-Request-Method) for every route: the method and headers it asks for
+static bool HandleCorsPreflight(const FHttpServerRequest& Request, const FHttpResultCallback& OnComplete)
+{
+	const FString Origin = GetOrigin(Request);
+	const TArray<FString>* RequestMethod = Request.Headers.Find(TEXT("Access-Control-Request-Method"));
+	if (Request.Verb != EHttpServerRequestVerbs::VERB_OPTIONS || Origin.IsEmpty() || !RequestMethod || RequestMethod->Num() == 0)
+	{
+		return false;
+	}
+	TUniquePtr<FHttpServerResponse> Response = MakeUnique<FHttpServerResponse>();
+	Response->Code = EHttpServerResponseCodes::NoContent;
+	AddCorsHeaders(Origin, *Response);
+	Response->Headers.Add(TEXT("Access-Control-Allow-Methods"), { (*RequestMethod)[0] + TEXT(", GET, HEAD, POST, PUT, PATCH, DELETE, OPTIONS") });
+	if (const TArray<FString>* RequestHeaders = Request.Headers.Find(TEXT("Access-Control-Request-Headers")); RequestHeaders && RequestHeaders->Num() > 0)
+	{
+		Response->Headers.Add(TEXT("Access-Control-Allow-Headers"), { FString::Join(*RequestHeaders, TEXT(", ")) });
+	}
+	if (Request.Headers.Contains(TEXT("Access-Control-Request-Private-Network")))
+	{
+		Response->Headers.Add(TEXT("Access-Control-Allow-Private-Network"), { TEXT("true") });
+	}
+	Response->Headers.Add(TEXT("Access-Control-Max-Age"), { TEXT("600") });
+	LogRequest(Request, 204);
+	OnComplete(MoveTemp(Response));
+	return true;
+}
+
+// A route's handler, with the CORS headers added to every response it writes (also the deferred and streamed ones)
+using FWebTestsRouteHandler = bool (*)(const FHttpServerRequest&, const FHttpResultCallback&);
+static FHttpRequestHandler WithCors(FWebTestsRouteHandler Handler)
+{
+	return FHttpRequestHandler::CreateLambda([Handler](const FHttpServerRequest& Request, const FHttpResultCallback& OnComplete)
+	{
+		FString Origin = GetOrigin(Request);
+		if (Origin.IsEmpty())
+		{
+			return Handler(Request, OnComplete);
+		}
+		return Handler(Request, [Origin = MoveTemp(Origin), OnComplete](TUniquePtr<FHttpServerResponse>&& Response)
+		{
+			if (Response.IsValid())
+			{
+				AddCorsHeaders(Origin, *Response);
+			}
+			OnComplete(MoveTemp(Response));
+		});
+	});
+}
+
+// ---------------------------------------------------------------------------
 // Public entry point
 // ---------------------------------------------------------------------------
 void StartHttpServer(uint32 Port)
@@ -349,46 +456,54 @@ void StartHttpServer(uint32 Port)
 		return;
 	}
 
+	Router->RegisterRequestPreprocessor(FHttpRequestHandler::CreateStatic(&HandleCorsPreflight));
+
 	using EVerb = EHttpServerRequestVerbs;
 	const EVerb AllMethods = EVerb::VERB_GET | EVerb::VERB_POST | EVerb::VERB_PUT | EVerb::VERB_PATCH
 	                       | EVerb::VERB_DELETE | EVerb::VERB_OPTIONS | EVerb::VERB_HEAD | EVerb::VERB_TRACE | EVerb::VERB_CONNECT;
 
 	Router->BindRoute(FHttpPath(TEXT("/webtests/httptests/methods")),
 		AllMethods,
-		FHttpRequestHandler::CreateStatic(&HandleMethods));
+		WithCors(&HandleMethods));
 	Router->BindRoute(FHttpPath(TEXT("/webtests/httptests/query_with_params/")),
 		EVerb::VERB_GET,
-		FHttpRequestHandler::CreateStatic(&HandleQueryWithParams));
+		WithCors(&HandleQueryWithParams));
 	Router->BindRoute(FHttpPath(TEXT("/webtests/httptests/get_data_without_chunks/:bytes_number/:repeat_at/")),
 		EVerb::VERB_GET,
-		FHttpRequestHandler::CreateStatic(&HandleGetDataWithoutChunks));
+		WithCors(&HandleGetDataWithoutChunks));
 	Router->BindRoute(FHttpPath(TEXT("/webtests/httptests/get_data_gzip/:bytes_number/:repeat_at/")),
 		EVerb::VERB_GET,
-		FHttpRequestHandler::CreateStatic(&HandleGetDataGzip));
+		WithCors(&HandleGetDataGzip));
 	Router->BindRoute(FHttpPath(TEXT("/webtests/httptests/streaming_download/:chunks/:chunk_size/:chunk_latency/")),
 		EVerb::VERB_GET,
-		FHttpRequestHandler::CreateStatic(&HandleStreamingDownload));
+		WithCors(&HandleStreamingDownload));
 	Router->BindRoute(FHttpPath(TEXT("/webtests/httptests/streaming_upload_post")),
 		EVerb::VERB_POST,
-		FHttpRequestHandler::CreateStatic(&HandleStreamingUploadPost));
+		WithCors(&HandleStreamingUploadPost));
 	Router->BindRoute(FHttpPath(TEXT("/webtests/httptests/streaming_upload_put")),
 		EVerb::VERB_PUT,
-		FHttpRequestHandler::CreateStatic(&HandleStreamingUploadPut));
+		WithCors(&HandleStreamingUploadPut));
 	Router->BindRoute(FHttpPath(TEXT("/webtests/httptests/redirect_from")),
 		EVerb::VERB_GET,
-		FHttpRequestHandler::CreateStatic(&HandleRedirectFrom));
+		WithCors(&HandleRedirectFrom));
 	Router->BindRoute(FHttpPath(TEXT("/webtests/httptests/redirect_to")),
 		EVerb::VERB_GET,
-		FHttpRequestHandler::CreateStatic(&HandleRedirectTo));
+		WithCors(&HandleRedirectTo));
+	Router->BindRoute(FHttpPath(TEXT("/webtests/httptests/redirect_cross_domain_from")),
+		EVerb::VERB_GET,
+		WithCors(&HandleRedirectCrossDomainFrom));
+	Router->BindRoute(FHttpPath(TEXT("/webtests/httptests/redirect_cross_domain_to")),
+		EVerb::VERB_GET,
+		WithCors(&HandleRedirectCrossDomainTo));
 	Router->BindRoute(FHttpPath(TEXT("/webtests/httptests/mock_latency/:latency/")),
 		EVerb::VERB_GET,
-		FHttpRequestHandler::CreateStatic(&HandleMockLatency));
+		WithCors(&HandleMockLatency));
 	Router->BindRoute(FHttpPath(TEXT("/webtests/httptests/mock_status/:status_code/")),
 		EVerb::VERB_GET | EVerb::VERB_POST | EVerb::VERB_PUT | EVerb::VERB_DELETE,
-		FHttpRequestHandler::CreateStatic(&HandleMockStatus));
+		WithCors(&HandleMockStatus));
 	Router->BindRoute(FHttpPath(TEXT("/webtests/httptests/post_echo_body")),
 		EVerb::VERB_POST,
-		FHttpRequestHandler::CreateStatic(&HandlePostEchoBody));
+		WithCors(&HandlePostEchoBody));
 
 	FHttpServerModule::Get().StartAllListeners();
 	UE_LOGF(LogHttpServer, Display, "HTTP server listening on http://0.0.0.0:%d/", Port);

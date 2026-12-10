@@ -1,4 +1,5 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -11,8 +12,20 @@ namespace Metasound
 	UE_EXPERIMENTAL(5.8, "Channel Angostic Types are Experimental")
 	METASOUNDFRONTEND_API TArray<FName> LoadChannelAgnosticDataSchemas(const FString& InContentPath);
 	
-	UE_EXPERIMENTAL(5.8, "Channel Angostic Types are Experimental")		
+	UE_EXPERIMENTAL(5.8, "Channel Angostic Types are Experimental")
 	METASOUNDFRONTEND_API void UnloadChannelAgnosticDataSchemas(const TArray<FName>&);
+
+	// Idempotently loads the channel-agnostic data schemas (from the MetasoundExperimental
+	// plugin content) exactly once. Safe to call from both the experimental module startup and
+	// the lazy default-format path (EnsureDefaultTypesRegistered). The JSON schemas are the
+	// single source of truth for the concrete CAT formats, so loading once avoids the
+	// order-dependent double-registration that otherwise trips the channel-type asserts.
+	UE_EXPERIMENTAL(5.8, "Channel Angostic Types are Experimental")
+	METASOUNDFRONTEND_API void EnsureChannelAgnosticDataSchemasLoaded();
+
+	// Unloads any schemas previously loaded by EnsureChannelAgnosticDataSchemasLoaded().
+	UE_EXPERIMENTAL(5.8, "Channel Angostic Types are Experimental")
+	METASOUNDFRONTEND_API void UnloadAllChannelAgnosticDataSchemas();
 
 	// Put these here for now.
 	UE_EXPERIMENTAL(5.8, "Channel Angostic Types are Experimental")
@@ -23,9 +36,8 @@ namespace Metasound
 }
 
 USTRUCT()
-struct FCatDataTypeSchema
+struct UE_EXPERIMENTAL(5.8, "Channel Angostic Types are Experimental") FCatDataTypeSchema
 {
-	UE_EXPERIMENTAL(5.8, "Channel Angostic Types are Experimental")
 	GENERATED_BODY()
 
 	UPROPERTY()
@@ -48,9 +60,8 @@ struct FCatDataTypeSchema
 };
 
 USTRUCT()
-struct FCatSoundfieldDataSchema : public FCatDataTypeSchema
+struct UE_EXPERIMENTAL(5.8, "Channel Angostic Types are Experimental") FCatSoundfieldDataSchema : public FCatDataTypeSchema
 {
-	UE_EXPERIMENTAL(5.8, "Channel Angostic Types are Experimental")	
 	GENERATED_BODY()
 
 	UPROPERTY()
@@ -58,9 +69,8 @@ struct FCatSoundfieldDataSchema : public FCatDataTypeSchema
 };
 
 USTRUCT()
-struct FCatDiscreteChannel
+struct UE_EXPERIMENTAL(5.8, "Channel Angostic Types are Experimental") FCatDiscreteChannel
 {
-	UE_EXPERIMENTAL(5.8, "Channel Angostic Types are Experimental")	
 	GENERATED_BODY()
 
 	UPROPERTY()
@@ -77,17 +87,15 @@ struct FCatDiscreteChannel
 };
 
 UENUM()
-UE_EXPERIMENTAL(5.8, "Channel Angostic Types are Experimental")	
-enum class ECatDiscreteOrderPolicy : uint32
+enum class UE_EXPERIMENTAL(5.8, "Channel Angostic Types are Experimental") ECatDiscreteOrderPolicy : uint32
 {
 	ChannelEnum,					// Format uses the order of the AudioMixerChannel (which is the same as WavFormatEx) 
 	Explicit,						// If explicit, use the Order[] array here to define it. 
 };
 
 USTRUCT()
-struct FCatDiscreteDataSchema : public FCatDataTypeSchema
+struct UE_EXPERIMENTAL(5.8, "Channel Angostic Types are Experimental") FCatDiscreteDataSchema : public FCatDataTypeSchema
 {
-	UE_EXPERIMENTAL(5.8, "Channel Angostic Types are Experimental")	
 	GENERATED_BODY()
 
 	UPROPERTY()
@@ -101,8 +109,7 @@ struct FCatDiscreteDataSchema : public FCatDataTypeSchema
 };
 
 USTRUCT()
-struct FCatCompositeDataSchema : public FCatDataTypeSchema
+struct UE_EXPERIMENTAL(5.8, "Channel Angostic Types are Experimental") FCatCompositeDataSchema : public FCatDataTypeSchema
 {
-	UE_EXPERIMENTAL(5.8, "Channel Angostic Types are Experimental")	
 	GENERATED_BODY()
 };

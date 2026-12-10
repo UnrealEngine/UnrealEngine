@@ -1,8 +1,12 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
 #include "ToolableTimeline/ToolableTimeline.h"
+#include "SimpleView/SimpleViewTabAutosizeHelper.h"
+
+class SDockTab;
 
 namespace UE::Sequencer::SimpleView
 {
@@ -32,11 +36,13 @@ public:
 	virtual void NotifyToolActivated() override;
 	virtual void NotifyToolDeactivated() override;
 
-	virtual TArray<ToolableTimeline::FRegisteredChannelFilter>& GetChannelFilters() override;
+	virtual const TArray<ToolableTimeline::FRegisteredChannelFilter>& GetChannelFilters() const override;
 
 	//~ End FToolableTimeline
 
 	TSharedRef<SWidget> GenerateTimelineWidget();
+
+	TSharedPtr<SSequencerSimpleView> GetSimpleViewWidget() const { return SimpleViewWidget; }
 
 	double GetKeyTranslateDelta() const { return KeyTranslateDelta; }
 	void SetKeyTranslateDelta(const double InDelta) { KeyTranslateDelta = InDelta; }
@@ -48,6 +54,9 @@ private:
 	void BindSimpleViewCommands();
 	void UnbindSimpleViewCommands();
 
+	void HandleEnterSimpleViewTabWell(const TSharedRef<SDockTab>& InSequencerTab);
+	void HandleExitSimpleViewTabWell(const TSharedRef<SDockTab>& InSequencerTab);
+
 	void HandleSimpleViewSettingsChanged(UObject* const InObject, FPropertyChangedEvent& InEvent);
 
 	void HandleToggleTemporarilySidebaredTabs(const bool bInSidebared, const TSet<FTabId>& InExceptions);
@@ -58,6 +67,8 @@ private:
 	void ToggleToolbarVisible();
 
 	bool HasKeySelection() const;
+
+	void TransformKeys(const FFrameNumber InDeltaTime, const float InScale);
 
 	void TranslateKeyLeft();
 	void TranslateKeyRight();

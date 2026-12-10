@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 #pragma once
 
 #if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_7
@@ -100,6 +101,44 @@ public:
 
 	/** Start traces recording if not already started. */
 	virtual void StartRecording() const = 0;
+
+	/**
+	 * @return whether a recording file can be opened now. The default is false, for an implementation that cannot open recordings.
+	 * @see OpenTrace
+	 */
+	virtual bool CanOpenTrace() const
+	{
+		return false;
+	}
+
+	/**
+	 * Closes the current analysis session and opens the trace file at FilePath as the new session. The load runs in the background.
+	 * The current session is closed before the file is known to load, and nothing reports whether it did: read the selected
+	 * analysis session afterwards. The caller checks CanOpenTrace first; this function does not re-check. The default does nothing.
+	 * @param FilePath absolute path of a .utrace file
+	 */
+	virtual void OpenTrace(const FString& FilePath)
+	{
+	}
+
+	/**
+	 * @return whether ClearAnalysis can run now. False in three cases: the selected analysis session is being recorded, there
+	 * is nothing to close (no analysis session and a recording duration of 0), or there is no debugger that can clear
+	 * (the default implementation, for an implementation that cannot clear its analysis).
+	 * @see ClearAnalysis
+	 */
+	virtual bool CanClearAnalysis() const
+	{
+		return false;
+	}
+
+	/**
+	 * Closes the selected analysis session, if any, and clears the debugger's recording data and tracks.
+	 * The caller checks CanClearAnalysis first; this function does not re-check. The default does nothing.
+	 */
+	virtual void ClearAnalysis()
+	{
+	}
 
 	/** @return the time the debugger is scrubbed to, in seconds since the capture started (or the recording duration while the game is running) */
 	virtual double CurrentTraceTime() const = 0;

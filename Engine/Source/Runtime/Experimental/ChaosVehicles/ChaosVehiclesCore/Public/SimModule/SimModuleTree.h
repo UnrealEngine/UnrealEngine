@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -128,12 +129,22 @@ namespace Chaos
 		~FSimModuleTree()
 		{
 			SimBlackboard.Reset();
-			DeleteNodesBelow(0);
+			TArray<int> RootNodes;
+			GetRootNodes(RootNodes);
+			for(int RootNode : RootNodes)
+			{
+				DeleteNodesBelow(RootNode);
+			}
 		}
 
 		void Reset()
 		{
-			DeleteNodesBelow(0);
+			TArray<int> RootNodes;
+			GetRootNodes(RootNodes);
+			for (int RootNode : RootNodes)
+			{
+				DeleteNodesBelow(RootNode);
+			}
 		}
 
 		bool IsEmpty() const { return SimulationModuleTree.IsEmpty(); }
@@ -163,6 +174,8 @@ namespace Chaos
 		UE_API void Simulate(float DeltaTime, FAllInputs& Inputs, IPhysicsProxyBase* PhysicsProxy, Chaos::FPBDRigidParticleHandle* RootParticle);
 
 		UE_API void OnContactModification(FCollisionContactModifier& Modifier, IPhysicsProxyBase* PhysicsProxy);
+
+		UE_API void PostSolve(float DeltaTime, FAllInputs& Inputs, IPhysicsProxyBase* PhysicsProxy, Chaos::FPBDRigidParticleHandle* RootParticle);
 
 		void SetSimTreeProcessingOrder(ESimTreeProcessingOrder OrderIn) { SimTreeProcessingOrder = OrderIn; }
 
@@ -225,6 +238,7 @@ namespace Chaos
 	protected:
 
 		UE_API void OnContactModificationInternal(int NodeIndex, FCollisionContactModifier& Modifier, IPhysicsProxyBase* PhysicsProxy);
+		UE_API void OnPostSolveInternal(float DeltaTime, FAllInputs& Inputs, int NodeIdx, IPhysicsProxyBase* PhysicsProxy, Chaos::FPBDRigidParticleHandle* ParticleHandle);
 
 		UE_API void SimulateNodeBFS(float DeltaTime, FAllInputs& Inputs, const TArray<int>& RootNodes, IPhysicsProxyBase* PhysicsProxy, Chaos::FPBDRigidParticleHandle* ParticleHandle);
 

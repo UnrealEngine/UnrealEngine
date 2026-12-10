@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Operations/DragAndDrop/ActorUtilities.h"
 
@@ -9,6 +10,7 @@
 #include "Engine/Level.h"
 #include "Engine/World.h"
 #include "GameFramework/Actor.h"
+#include "TedsActorTableNames.h"
 
 #define LOCTEXT_NAMESPACE "DragAndDrop_ActorUtilities"
 
@@ -39,7 +41,7 @@ namespace ActorUtilities_Private
 	
 AActor* GetActorFromRow(const ICoreProvider& Storage, RowHandle Row)
 {
-	if (!Storage.HasColumns<FTypedElementActorTag>(Row))
+	if (!Storage.IsInTable(Row, ActorCompatibility::StandardActorTableName))
 	{
 		return nullptr;
 	}

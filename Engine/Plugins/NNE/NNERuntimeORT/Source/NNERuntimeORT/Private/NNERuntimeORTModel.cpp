@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "NNERuntimeORTModel.h"
 
@@ -51,22 +52,11 @@ namespace Detail
 		return Result;
 	}
 
-	FString CreateTempDirPath(const FString& BasePath)
-	{
-		FString UniqueDirName;
-		do
-		{
-			UniqueDirName = FPaths::Combine(BasePath, *FString::Printf(TEXT("ORTModel_%s"), *FGuid::NewGuid().ToString()));
-		} while (IFileManager::Get().DirectoryExists(*UniqueDirName));
-
-		return UniqueDirName;
-	}
-
 	bool CreateSession(
 		TConstArrayView64<uint8> ModelData,
-		const Ort::SessionOptions& SessionOptions,
+		Ort::SessionOptions& SessionOptions,
 		const FEnvironment& Environment,
-		TUniquePtr<Ort::Session>& Session, FString& TempDirForModelWithExternalData)
+		TUniquePtr<Ort::Session>& Session)
 	{
 		FMemoryReaderView Reader(MakeMemoryView(ModelData), /*bIsPersitent =*/ true);
 		FGuid GUID;
@@ -77,59 +67,34 @@ namespace Detail
 		FOnnxDataDescriptor Descriptor;
 		Reader << Descriptor;
 
-		int64 BaseDataOffset = Reader.Tell();
-		TConstArrayView64<uint8> ModelBuffer = TConstArrayView64<uint8>(&(ModelData.GetData()[BaseDataOffset]), Descriptor.OnnxModelDataSize);
-
-		if (ModelBuffer.Num() == 0)
+		if (Reader.IsError())
 		{
-			UE_LOGF(LogNNERuntimeORT, Error, "Cannot create ORT session: Input model data is empty.");
+			UE_LOGF(LogNNERuntimeORT, Error, "Cannot create ORT session: Data is corrupted.");
 			return false;
 		}
 
-		// Starting with ORT v18 we will get AddExternalInitializersFromFilesInMemory() via onnxruntime_c_api.h
-		// however for now we use temp files when working with model with external data.
-		if (Descriptor.AdditionalDataDescriptors.Num() > 0)
+		const int64 BaseDataOffset = Reader.Tell();
+		TConstArrayView64<uint8> ModelBuffer = ModelData.Mid(BaseDataOffset, Descriptor.OnnxModelDataSize);
+		if (ModelBuffer.IsEmpty() || ModelBuffer.Num() != Descriptor.OnnxModelDataSize)
 		{
-			FString Filepath;
-			if (TempDirForModelWithExternalData.IsEmpty())
-			{
-				FString ProjIntermediateDir = FPaths::ConvertRelativePathToFull(FPaths::ProjectIntermediateDir());
-				TempDirForModelWithExternalData = Detail::CreateTempDirPath(ProjIntermediateDir);
-				Filepath = FPaths::Combine(TempDirForModelWithExternalData, TEXT("OnnxModel.onnx"));
-
-				// Note: SaveArrayToFile() will create the needed folders as needed both for the Onnx model and the additional data files.
-				if (!FFileHelper::SaveArrayToFile(ModelBuffer, *Filepath))
-				{
-					IFileManager::Get().DeleteDirectory(*TempDirForModelWithExternalData, false, true);
-					UE_LOGF(LogNNERuntimeORT, Error, "Large models are an experimental feature at the moment. Could not write model to disk at %ls.", *Filepath);
-					return false;
-				}
-
-				for (const FOnnxAdditionalDataDescriptor& AdditionalDataDescriptor : Descriptor.AdditionalDataDescriptors)
-				{
-					FString AdditionalDataFilename = FPaths::Combine(TempDirForModelWithExternalData, *AdditionalDataDescriptor.Path);
-					TConstArrayView64<uint8> AdditionalDataBuffer = TConstArrayView64<uint8>(&(ModelData.GetData()[BaseDataOffset + AdditionalDataDescriptor.Offset]), AdditionalDataDescriptor.Size);
-
-					if (!FFileHelper::SaveArrayToFile(AdditionalDataBuffer, *AdditionalDataFilename))
-					{
-						IFileManager::Get().DeleteDirectory(*TempDirForModelWithExternalData, false, true);
-						UE_LOGF(LogNNERuntimeORT, Error, "Large models are an experimental feature at the moment. Could not write additional data to disk at %ls.", *AdditionalDataFilename);
-						return false;
-					}
-				}
-			}
-			else
-			{
-				Filepath = FPaths::Combine(TempDirForModelWithExternalData, TEXT("OnnxModel.onnx"));
-			}
-
-			Session = CreateOrtSession(Environment, Filepath, SessionOptions);
-		}
-		else
-		{
-			Session = CreateOrtSessionFromArray(Environment, ModelBuffer, SessionOptions);
+			UE_LOGF(LogNNERuntimeORT, Error, "Cannot create ORT session: Input model data is corrupted.");
+			return false;
 		}
 
+		TArray<TPair<FString, TConstArrayView64<uint8>>> AdditionalDataDescriptors;
+		for (const FOnnxAdditionalDataDescriptor& AdditionalDataDescriptor : Descriptor.AdditionalDataDescriptors)
+		{
+			const int64 Start = BaseDataOffset + AdditionalDataDescriptor.Offset;
+			TConstArrayView64<uint8> AdditionalDataView = ModelData.Mid(Start, AdditionalDataDescriptor.Size);
+			if (AdditionalDataView.IsEmpty() || AdditionalDataView.Num() != AdditionalDataDescriptor.Size)
+			{
+				UE_LOGF(LogNNERuntimeORT, Error, "Cannot create ORT session: External data files are corrupted.");
+				return false;
+			}
+			AdditionalDataDescriptors.Emplace(AdditionalDataDescriptor.Path, AdditionalDataView);
+		}
+
+		Session = CreateOrtSessionFromArray(Environment, ModelBuffer, AdditionalDataDescriptors, SessionOptions);
 		return Session.IsValid();
 	}
 
@@ -208,13 +173,6 @@ template <class ModelInterface, class TensorBinding>
 FModelInstanceORTRunSync<ModelInterface, TensorBinding>::~FModelInstanceORTRunSync()
 {
 	Session.Reset();
-	if (!TempDirForModelWithExternalData.IsEmpty())
-	{
-		if (!IFileManager::Get().DeleteDirectory(*TempDirForModelWithExternalData, false, true))
-		{
-			UE_LOGF(LogNNERuntimeORT, Warning, "Large models are an experimental feature at the moment. Could not delete temp directy %ls on model instance destruction.", *TempDirForModelWithExternalData);
-		}
-	}
 }
 
 template <class ModelInterface, class TensorBinding> 
@@ -230,7 +188,7 @@ bool FModelInstanceORTRunSync<ModelInterface, TensorBinding>::Init(TConstArrayVi
 			return false;
 		}
 
-		if (!Detail::CreateSession(ModelData, *SessionOptions, *Environment, Session, TempDirForModelWithExternalData))
+		if (!Detail::CreateSession(ModelData, *SessionOptions, *Environment, Session))
 		{
 			UE_LOGF(LogNNERuntimeORT, Error, "Session creation failed.");
 			return false;
@@ -598,13 +556,6 @@ public:
 	~FProxy()
 	{
 		Session.Reset();
-		if (!TempDirForModelWithExternalData.IsEmpty())
-	{
-		if (!IFileManager::Get().DeleteDirectory(*TempDirForModelWithExternalData, false, true))
-		{
-			UE_LOGF(LogNNERuntimeORT, Warning, "Large models are an experimental feature at the moment. FModelInstanceORTDmlRDG could not delete temp directy %ls on model instance destruction.", *TempDirForModelWithExternalData);
-		}
-	}
 	}
 
 	bool ConfigureTensors(bool bAreTensorInputs)
@@ -685,7 +636,6 @@ public:
 
 	TSharedRef<UE::NNE::FSharedModelData> ModelData;
 	FRuntimeConf RuntimeConf;
-	FString TempDirForModelWithExternalData;
 
 	/** ORT-related variables */
 	TSharedRef<FEnvironment> Environment;
@@ -741,7 +691,7 @@ bool FModelInstanceORTDmlRDG::Init()
 		
 		Proxy->SessionOptions->SetGraphOptimizationLevel(GetGraphOptimizationLevelForDML(true));
 
-		if (!Detail::CreateSession(Proxy->ModelData->GetView(), *Proxy->SessionOptions, *Proxy->Environment, Proxy->Session, Proxy->TempDirForModelWithExternalData))
+		if (!Detail::CreateSession(Proxy->ModelData->GetView(), *Proxy->SessionOptions, *Proxy->Environment, Proxy->Session))
 		{
 			UE_LOGF(LogNNERuntimeORT, Error, "Session creation failed.");
 			return false;
@@ -936,7 +886,7 @@ FModelInstanceORTDmlRDG::ESetInputTensorShapesStatus FModelInstanceORTDmlRDG::Se
 				}
 			}
 
-			if (!Detail::CreateSession(Proxy->ModelData->GetView(), *Proxy->SessionOptions, *Proxy->Environment, Proxy->Session, Proxy->TempDirForModelWithExternalData))
+			if (!Detail::CreateSession(Proxy->ModelData->GetView(), *Proxy->SessionOptions, *Proxy->Environment, Proxy->Session))
 			{
 				UE_LOGF(LogNNERuntimeORT, Error, "Failed to recreate session!");
 				return;

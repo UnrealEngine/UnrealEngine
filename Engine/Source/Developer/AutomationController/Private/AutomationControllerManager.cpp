@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "AutomationControllerManager.h"
 #include "IAutomationControllerModule.h"
@@ -36,7 +37,7 @@
 #endif
 #include "Async/ParallelFor.h"
 
-#include UE_INLINE_GENERATED_CPP_BY_NAME(AutomationControllerManager)
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AutomatedTestResults)
 
 // these strings are parsed by Gauntlet (AutomationLogParser) so make sure changes are replicated there!
 #define AutomationTestStarting		TEXT("Test Started. Name={%s} Path={%s}")
@@ -1251,6 +1252,14 @@ void FAutomationControllerManager::AddPingResult(const FGuid& ResponderInstanceI
 			TestRunningArray[Index].LastPingTime = 0;
 			break;
 		}
+	}
+}
+
+void FAutomationControllerManager::ResetDevicePingTimes()
+{
+	for ( int32 Index = 0; Index < TestRunningArray.Num(); Index++ )
+	{
+		TestRunningArray[Index].LastPingTime = 0;
 	}
 }
 

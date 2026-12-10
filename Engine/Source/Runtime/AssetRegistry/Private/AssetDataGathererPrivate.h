@@ -1,10 +1,12 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
 #include "AssetDataGatherer.h"
 
 #include "AssetDataGathererDiscoveryCache.h"
+#include "Containers/ArrayView.h"
 #include "Containers/Set.h"
 #include "Containers/StringFwd.h"
 #include "Misc/Optional.h"
@@ -960,9 +962,25 @@ public:
 	static constexpr int32 MinSecondsToElapseBeforeCacheWrite = 300;
 	static constexpr int32 MinAssetReadsBeforeCacheWrite = 100000;
 	static constexpr int32 CacheShardAssetCount = 250000;
+	/** Tag characters a cache shard may hold. A shard serializes its tag text into int32-length tables; a package that alone exceeds this is not cached. */
+	static constexpr int64 CacheShardTagCharacters = int64(1) << 30;
+	/** Upper bound on the shard count and the number of hash buckets packages are grouped into before a shard count is chosen. */
+	static constexpr int32 MaxCacheShards = 1024;
 	static constexpr uint32 CacheSerializationMagic = 0xC2832E98; // Versioning and integrity checking
 	static constexpr uint64 CurrentVersion = FAssetRegistryVersion::LatestVersion | (uint64(CacheSerializationMagic) << 32);
 	static inline const FTimespan CachePruneAge = FTimespan(7, 0, 0, 0);
+
+	/**
+	 * Number of cache shards (a power of two) for a save. The asset-count rule is capped by the core count;
+	 * the tag-size rule is not, so the average shard stays within CacheShardTagCharacters on any machine.
+	 */
+	static int32 CalculateCacheShardCount(int32 NumAssets, int64 NumTagCharacters, int32 NumCores);
+
+	/**
+	 * Doubles CacheShards until no shard exceeds CacheShardTagCharacters, given the tag characters per hash bucket
+	 * (MaxCacheShards entries). Stops early when the heaviest shard is a single bucket, which no count can split.
+	 */
+	static int32 GrowCacheShardCountForBuckets(int32 CacheShards, TConstArrayView<int64> BucketTagCharacters, int64& OutMaxShardTagCharacters);
 
 	/** How long we wait on the gatherer thread between asking the discovery thread for no results. */
 	static constexpr float PollDiscoveryPeriodSeconds = .005f;

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -1153,6 +1154,9 @@ namespace UE::AnimDatabase::Math
 	// Bone Indices
 
 	UE_API bool AnyBoneIndicesInvalid(const UE::Learning::FIndexSet Indices);
+
+	/** Returns true if any of the indices are outside of the range [0, BoneNum) */
+	UE_API bool AnyBoneIndicesInvalid(const UE::Learning::FIndexSet Indices, const int32 BoneNum);
 
 	UE_API bool BoneIndicesAreSortedAndUnique(const UE::Learning::FIndexSet Indices);
 

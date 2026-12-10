@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "FbxMaterialExportUtilities.h"
 
@@ -44,10 +45,13 @@
 #include "TextureCompiler.h"
 
 #include "InterchangeAssetImportData.h"
+#include "Rendering/SkeletalMeshModel.h"
 
 THIRD_PARTY_INCLUDES_START
 #include <fbxsdk.h>
 THIRD_PARTY_INCLUDES_END
+
+DEFINE_LOG_CATEGORY_STATIC(LogFbxMaterialExport, Log, All);
 
 namespace UnFbx
 {
@@ -362,7 +366,13 @@ namespace UnFbx
 				return {};
 			}
 
-			const FSkeletalMeshLODRenderData& RenderData = SkeletalMesh->GetResourceForRendering()->LODRenderData[LODIndex];			
+			const FSkeletalMeshRenderData* SkeletalMeshRenderData = SkeletalMesh->GetResourceForRendering();
+			if (SkeletalMeshRenderData == nullptr || !SkeletalMeshRenderData->LODRenderData.IsValidIndex(LODIndex))
+			{
+				return {};
+			}
+
+			const FSkeletalMeshLODRenderData& RenderData = SkeletalMeshRenderData->LODRenderData[LODIndex];
 			const TArray<FSkelMeshRenderSection>& Sections = RenderData.RenderSections;
 
 			TArray<int32> SectionIndices;
@@ -671,48 +681,61 @@ namespace UnFbx
 		BakeUsingTexCoord = FMath::Min(LightMapTexCoord, NumTexCoords - 1);
 	}
 
-	FFbxMaterialBakingMeshData::FFbxMaterialBakingMeshData(const USkeletalMesh* InSkeletalMesh, const USkeletalMeshComponent* SkeletalMeshComponent, int32 InLODIndex)
-		: bHasMeshData(true)
-		, SkeletalMesh(InSkeletalMesh)
+	FFbxMaterialBakingMeshData::FFbxMaterialBakingMeshData(const USkeletalMesh* InSkeletalMesh, const USkeletalMeshComponent* SkeletalMeshComponent, int32 InLODIndex, bool bRetrieveMeshDescription)
+		: SkeletalMesh(InSkeletalMesh)
 		, LODIndex(InLODIndex)
 	{
+		if (!bRetrieveMeshDescription)
+		{
+			// GetSectionIndices() resolves from SkeletalMesh and LODIndex alone, which is everything
+			// EFbxMaterialBakeMode::Simple consumes. Leaving bHasMeshData false keeps the material baker
+			// away from Description and BakeUsingTexCoord, so neither needs to be computed here.
+			return;
+		}
+
 		const IMeshMergeUtilities& MeshMergeUtilities = FModuleManager::Get().LoadModuleChecked<IMeshMergeModule>("MeshMergeUtilities").GetUtilities();
 		FStaticMeshAttributes(Description).Register();
 
+		// Retrieving the mesh description CPU-skins the mesh, which requires the source component to own a
+		// live FSkeletalMeshObject. Track whether that actually succeeded rather than assuming it did: an
+		// empty Description handed to the material baker is worse than no description at all.
+		bool bRetrievedMeshDescription = false;
+
 		if (SkeletalMeshComponent != nullptr)
 		{
-			MeshMergeUtilities.RetrieveMeshDescription(SkeletalMeshComponent, LODIndex, Description, true);
-		}
-		else
-		{
-			// NOTE: this is a workaround for the fact that there's no overload for FMeshMergeHelpers::RetrieveMesh
-			// that accepts a USkeletalMesh, only a USkeletalMeshComponent.
-			// Writing a custom utility function that would work on a "standalone" skeletal mesh is problematic
-			// since we would need to implement an equivalent of USkinnedMeshComponent::GetCPUSkinnedVertices too.
-
-			if (UWorld* World = GEditor->GetEditorWorldContext().World())
+			if (SkeletalMeshComponent->GetMeshObject() != nullptr)
 			{
-				FActorSpawnParameters SpawnParams;
-				SpawnParams.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
-				SpawnParams.ObjectFlags |= RF_Transient;
-				SpawnParams.bAllowDuringConstructionScript = true;
-
-				if (AActor* TempActor = World->SpawnActor<AActor>(SpawnParams))
-				{
-					USkeletalMeshComponent* TempComponent = NewObject<USkeletalMeshComponent>(TempActor, TEXT(""), RF_Transient);
-					TempComponent->RegisterComponent();
-					TempComponent->SetSkeletalMesh(const_cast<USkeletalMesh*>(SkeletalMesh));
-
-					MeshMergeUtilities.RetrieveMeshDescription(TempComponent, LODIndex, Description, true);
-
-					World->DestroyActor(TempActor, false, false);
-				}
+				MeshMergeUtilities.RetrieveMeshDescription(SkeletalMeshComponent, LODIndex, Description, true);
+				bRetrievedMeshDescription = Description.Triangles().Num() != 0;
 			}
 		}
+		else if (SkeletalMesh && SkeletalMesh->GetImportedModel()->LODModels.IsValidIndex(LODIndex))
+		{
+			SkeletalMesh->GetImportedModel()->LODModels[LODIndex].GetMeshDescription(SkeletalMesh, LODIndex, Description);
+			bRetrievedMeshDescription = Description.Triangles().Num() != 0;
+		}
+
+		if (!bRetrievedMeshDescription)
+		{
+			// Leave bHasMeshData false so the material baker falls back to its non-mesh-data path instead of
+			// baking against an empty Description.
+			UE_LOGF(LogFbxMaterialExport, Warning,
+				"Unable to retrieve a non-empty mesh for %ls at LOD %d. Material inputs that require vertex data will not be baked.",
+				SkeletalMesh != nullptr ? *SkeletalMesh->GetPathName() : TEXT("<null skeletal mesh>"), InLODIndex);
+			return;
+		}
+
+		bHasMeshData = true;
 
 		// TODO: don't assume last UV channel is non-overlapping
-		const int32 NumTexCoords = SkeletalMesh->GetResourceForRendering()->LODRenderData[LODIndex].StaticVertexBuffers.StaticMeshVertexBuffer.GetNumTexCoords();
-		BakeUsingTexCoord = NumTexCoords - 1;
+		if (const FSkeletalMeshRenderData* SkeletalMeshRenderData = SkeletalMesh != nullptr ? SkeletalMesh->GetResourceForRendering() : nullptr)
+		{
+			if (SkeletalMeshRenderData->LODRenderData.IsValidIndex(LODIndex))
+			{
+				const int32 NumTexCoords = SkeletalMeshRenderData->LODRenderData[LODIndex].StaticVertexBuffers.StaticMeshVertexBuffer.GetNumTexCoords();
+				BakeUsingTexCoord = NumTexCoords - 1;
+			}
+		}
 	}
 
 	TArray<int32> FFbxMaterialBakingMeshData::GetSectionIndices(const int32& MaterialIndex) const
@@ -970,7 +993,9 @@ namespace UnFbx
 
 				if (ImportedMF_PhongToMetalRoughness)
 				{
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 					TArrayView<FExpressionInput*> InputsView = ImportedMF_PhongToMetalRoughness->GetInputsView();
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 					for (FExpressionInput* Input : InputsView)
 					{

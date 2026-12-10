@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -7,6 +8,7 @@
 #include "Engine/Texture.h"
 #include "Math/Color.h"
 #include "Math/IntPoint.h"
+#include "MediaClockBinding.h"
 #include "MediaSampleQueue.h"
 #include "Misc/Timespan.h"
 #include "Templates/Atomic.h"
@@ -18,6 +20,7 @@
 
 class FMediaPlayerFacade;
 class FMediaTextureClockSink;
+class FMediaTextureResource;
 class IMediaTextureSample;
 class UMediaPlayer;
 
@@ -310,12 +313,31 @@ protected:
 	UPROPERTY(EditAnywhere, Category="Media")
 	TObjectPtr<UMediaPlayer> MediaPlayer;
 
+	/**
+	 * If true, samples this texture converts to float RGB keep half-float precision, at twice the memory of R11G11B10
+	 * float, which keeps 5 or 6 mantissa bits. A sample or converter that provides its own output texture keeps that
+	 * texture's format. Not exposed: a subclass that needs the source's precision sets it when constructed.
+	 */
+	bool bForceHighPrecisionOutput = false;
+
 private:
 
 	friend class FMediaTextureClockSink;
 
+	/** Move the clock sink, once created, to the clock the current player runs on. */
+	void UpdateClockSinkBinding();
+
+	/** Get the media resource from whichever thread ticks the texture (GetResource() is for the named threads only). */
+	FMediaTextureResource* GetMediaResource();
+
+	/** Set the sRGB flag from the current sample. A tick off the game thread leaves it to the next game thread tick. */
+	void SetOutputSrgb(bool bInSrgb);
+
 	/** The texture's media clock sink. */
 	TSharedPtr<FMediaTextureClockSink, ESPMode::ThreadSafe> ClockSink;
+
+	/** Registration of ClockSink on the current player's clock. */
+	FMediaClockSinkBinding ClockSinkBinding;
 
 	/** The default external texture GUID if no media player is assigned. */
 	FGuid CurrentGuid;

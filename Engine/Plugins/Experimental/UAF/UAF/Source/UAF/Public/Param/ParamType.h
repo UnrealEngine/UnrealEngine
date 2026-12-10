@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -214,7 +215,8 @@ public:
 	/** Get the pointer to the object that defines the Enum, Struct, or Class. */
 	const UObject* GetValueTypeObject() const
 	{
-		return ValueTypeObject;
+		const UObject* Object = ValueTypeObject.Get();
+		return ::IsValid(Object) ? Object : nullptr;
 	}
 
 	/** Get the type of the value described by this parameter. */
@@ -319,6 +321,15 @@ public:
 
 	/** @return whether this type represents an object (object/class/softobject/softclass) */
 	UE_API bool IsObjectType() const;
+
+	/** @return whether this type represents a user-defined struct */
+	UE_API bool IsUserDefinedStruct() const;
+
+	/** @return whether this type represents a user-defined enum */
+	UE_API bool IsUserDefinedEnum() const;
+
+	/** Returns whether the underlying type is backed by a UObject (Enum/Struct/Object/SoftObject/Class/SoftClass). */
+	UE_API bool RequiresTypeObject() const;
 };
 
 #undef UE_API

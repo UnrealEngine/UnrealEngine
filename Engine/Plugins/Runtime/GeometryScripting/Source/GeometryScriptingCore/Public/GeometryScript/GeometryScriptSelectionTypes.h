@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -69,6 +70,10 @@ enum class EGeometryScriptEmptySelectionBehavior : uint8
  * stores a TSet (so unique add and remove are efficient, but the selection cannot
  * be directly indexed without converting to an Array). 
  *
+ * Note the SharedPtr storage avoids copies when an unchanged selection is passed by value through BP nodes.
+ * We explicitly un-share the pointer where SetSelection/ClearSelection/CombineSelectionInPlace would modify
+ * the selection, to help BP nodes avoid accidentally changing unrelated copies.
+ *
  * Note that the Selection storage is not a UProperty, and is not
  * serialized. FGeometryScriptMeshSelection instances *cannot* be serialized,
  * they are only transient data structures, that can be created and used Blueprint instances.
@@ -119,6 +124,7 @@ struct FGeometryScriptMeshSelection
 
 	/** 
 	 * Combine SelectionB with current selection, updating current selection, using CombineMode to control how combining happens
+	 * (Note: Can 'un-share' the underlying selection if operation may modify it; see class doc above)
 	 */
 	UE_API void CombineSelectionInPlace(const FGeometryScriptMeshSelection& SelectionB, EGeometryScriptCombineSelectionMode CombineMode);
 
@@ -170,6 +176,12 @@ struct FGeometryScriptMeshSelection
 	}
 
 private:
+	/** Stop sharing the selection with copies of this struct, so edits only affect this copy. */
+	void UnshareSelection();
+
+	/** UnshareSelection for callers that immediately overwrite or reset; does not carry the contents over. */
+	void UnshareSelectionForOverwrite();
+
 	// keeping this private for now in case it needs to be revised in 5.2+
 	TSharedPtr<UE::Geometry::FGeometrySelection> GeoSelection;
 };

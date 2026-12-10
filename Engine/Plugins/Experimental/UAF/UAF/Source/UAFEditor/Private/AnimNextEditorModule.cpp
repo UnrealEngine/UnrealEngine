@@ -1,8 +1,11 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "AnimNextEditorModule.h"
 
 #include "AnimNextConfig.h"
+#include "RigVMEditorModule.h"
+#include "UAFUserDefinedTypeListeners.h"
 #include "EdGraphNode_Comment.h"
 #include "ISettingsModule.h"
 #include "IWorkspaceEditor.h"
@@ -15,11 +18,14 @@
 #include "Common/AnimNextEdGraphNodeCustomization.h"
 #include "Module/AnimNextModule_EditorData.h"
 #include "AnimNextEdGraphNode.h"
-#include "Common/AnimNextCompilerResultsTabSummoner.h"
+#include "Common/UAFCompilerResultsTabSummoner.h"
 #include "Common/AnimNextFindTabSummoner.h"
 #include "Common/UAFBrowserTabSummoner.h"
 #include "HAL/PlatformApplicationMisc.h"
+#include "AnimNextFunctionReferenceDetails.h"
 #include "Variables/VariableCustomization.h"
+#include "Variables/SharedVariablesEntryCustomization.h"
+#include "Variables/UAFRigVMAssetEditorDataCustomization.h"
 #include "Variables/VariableBindingPropertyCustomization.h"
 #include "Param/ParamTypePropertyCustomization.h"
 #include "IWorkspaceEditorModule.h"
@@ -35,6 +41,8 @@
 #include "Param/ObjectPropertyLocatorEditor.h"
 #include "AnimNextAssetWorkspaceAssetUserData.h"
 #include "AssetCompilationHandler.h"
+#include "AssetRegistry/AssetRegistryModule.h"
+#include "AssetRegistry/IAssetRegistry.h"
 #include "ContentBrowserModule.h"
 #include "ContextObjectStore.h"
 #include "EditorModeManager.h"
@@ -50,6 +58,7 @@
 #include "Common/AssetPreview/IUAFAssetPreview.h"
 #include "Common/AssetPreview/UAFAssetPreviewFactorySubsystem.h"
 #include "Variables/AnimNextSharedVariables.h"
+#include "Notify/UAFNotifyHandler.h"
 #include "Tools/EdModeInteractiveToolsContext.h"
 #include "Entries/AnimNextEventGraphEntry.h"
 #include "Logging/MessageLog.h"
@@ -76,10 +85,11 @@
 #include "AnimNextSharedVariableNode.h"
 #include "UAFStyle.h"
 #include "Common/AnimNextAssetFindReplaceVariables.h"
+#include "UAFEditorSearchScope.h"
 #include "Common/Outliner/OutlinerCommands.h"
 #include "Functions/Outliner/FunctionsOutlinerView.h"
 #include "Toolkits/AssetEditorToolkitMenuContext.h"
-#include "UAF/Viewport/SystemViewportController.h"
+#include "UAF/Viewport/UAFViewportControllerBase.h"
 #include "Variables/Outliner/VariablesOutlinerCommands.h"
 #include "WidgetDrawerConfig.h"
 #include "Widgets/Docking/SDockTab.h"
@@ -87,11 +97,27 @@
 #include "AssetToolsModule.h"
 #include "UAF/Debug/VariableWatchTabSummoner.h"
 #include "WorkspaceSchema.h"
+#include "Animation/BuiltInAttributeTypes.h"
 #include "Styling/SlateIconFinder.h"
 #include "UAF/AbstractSkeleton/Sets/Commands.h"
 #include "Variables/UAFAssetDataPropertyCustomization.h"
 #include "UAF/Wizard/AssetWizard.h"
 #include "BindableValue/UAFBindableValueCustomization.h"
+#include "BindableValue/UAFBindableOutputCustomization.h"
+#include "BindableValue/UAFBindableOutputTypes.h"
+#include "BindableValue/UAFFunctionCallCustomization.h"
+#include "UAF/AbstractSkeleton/LabelBindingCustomization.h"
+#include "UAF/Attributes/EngineAttributes.h"
+#include "Editor.h"
+#include "AnimNextRigVMAsset.h"
+#include "AnimNextRigVMAssetEditorData.h"
+#include "Entries/AnimNextRigVMAssetEntry.h"
+#include "Entries/AnimNextVariableEntry.h"
+#include "Engine/UserDefinedEnum.h"
+#include "Param/ParamType.h"
+#include "StructUtils/UserDefinedStruct.h"
+#include "UAFCompilationScope.h"
+#include "UObject/UObjectIterator.h"
 
 #define LOCTEXT_NAMESPACE "AnimNextEditorModule"
 
@@ -156,6 +182,33 @@ static FAutoConsoleVariableRef CVarEnableUAFBrowser(
 	bEnableUAFBrowser,
 	TEXT("Experimental. If true enables the UAF Browser."));
 
+// Every FBindableXxx type customized by FBindableValueCustomization. The single source of truth for
+// StartupModule's global registration, the per-details-view registration, and ShutdownModule's
+// unregistration — extend this list (only) when adding a new bindable type.
+static const FName GBindableTypeNames[] = {
+	"BindableBool",      "BindableFloat",  "BindableDouble",
+	"BindableInt32",     "BindableInt64",  "BindableByte",
+	"BindableName",      "BindableVector", "BindableQuat",
+	"BindableTransform", "BindableEnum",   "BindableStruct",
+	"BindableObject",    "BindableContainer"
+};
+
+// Output wrappers exist for only some bindable types, so they are found by type rather than by name.
+static TArray<FName> GBindableOutputTypeNames;
+
+static TArray<FName> FindBindableOutputTypeNames()
+{
+	TArray<FName> Names;
+	for (TObjectIterator<UScriptStruct> It; It; ++It)
+	{
+		if (*It != FBindableOutputBase::StaticStruct() && It->IsChildOf(FBindableOutputBase::StaticStruct()))
+		{
+			Names.Add(It->GetFName());
+		}
+	}
+	return Names;
+}
+
 void FAnimNextEditorModule::StartupModule()
 {
 	FVariableOverrideCommands::Register();
@@ -198,11 +251,34 @@ void FAnimNextEditorModule::StartupModule()
 		"AnimNextVariableReference",
 		FOnGetPropertyTypeCustomizationInstance::CreateLambda([] { return MakeShared<FVariableReferencePropertyCustomization>(); }));
 
+	PropertyModule.RegisterCustomPropertyTypeLayout(
+		"UAFOutputVariableReference",
+		FOnGetPropertyTypeCustomizationInstance::CreateLambda([]
+		{
+			return MakeShared<FVariableReferencePropertyCustomization>();
+		}));
+
+	// The Input-typed reference shares the variable picker; details-panel properties
+	// of this type get the same customization as the base reference
+	PropertyModule.RegisterCustomPropertyTypeLayout(
+		"UAFInputVariableReference",
+		FOnGetPropertyTypeCustomizationInstance::CreateLambda([] { return MakeShared<FVariableReferencePropertyCustomization>(); }));
+
+	PropertyModule.RegisterCustomPropertyTypeLayout(
+		"AnimNextFunctionReference",
+		FOnGetPropertyTypeCustomizationInstance::CreateLambda([] { return MakeShared<FAnimNextFunctionReferenceDetails>(); }));
+
 	UAFAssetDataPropertyIdentifier = MakeShared<FUAFAssetDataPropertyIdentifier>();
 	PropertyModule.RegisterCustomPropertyTypeLayout(
 		"InstancedStruct",
 		FOnGetPropertyTypeCustomizationInstance::CreateLambda([] { return MakeShared<FUAFAssetDataPropertyCustomization>(); }),
 		UAFAssetDataPropertyIdentifier);
+
+	NativeSharedVariablesStructPropertyTypeIdentifier = MakeShared<FNativeSharedVariablesStructPropertyTypeIdentifier>();
+	PropertyModule.RegisterCustomPropertyTypeLayout(
+		"ScriptStruct",
+		FOnGetPropertyTypeCustomizationInstance::CreateLambda([] { return MakeShared<FNativeSharedVariablesStructCustomization>(); }),
+		NativeSharedVariablesStructPropertyTypeIdentifier);
 
 	ModuleEventPropertyTypeIdentifier = MakeShared<FModuleEventPropertyTypeIdentifier>();
 	PropertyModule.RegisterCustomPropertyTypeLayout(
@@ -210,22 +286,71 @@ void FAnimNextEditorModule::StartupModule()
 		FOnGetPropertyTypeCustomizationInstance::CreateLambda([] { return MakeShared<FModuleEventPropertyCustomization>(); }),
 		ModuleEventPropertyTypeIdentifier);
 
+	PropertyModule.RegisterCustomPropertyTypeLayout(
+		"UAFLabelBinding",
+		FOnGetPropertyTypeCustomizationInstance::CreateLambda([] { return MakeShared<FUAFLabelBindingCustomization>(); }));
+
+	PropertyModule.RegisterCustomPropertyTypeLayout(
+		"UAFFloatLabelBinding",
+		FOnGetPropertyTypeCustomizationInstance::CreateLambda([] { return MakeShared<FUAFLabelBindingCustomization>(); }));
+
+	PropertyModule.RegisterCustomPropertyTypeLayout(
+		"UAFIntegerLabelBinding",
+		FOnGetPropertyTypeCustomizationInstance::CreateLambda([] { return MakeShared<FUAFLabelBindingCustomization>(); }));
+
+	PropertyModule.RegisterCustomPropertyTypeLayout(
+		"UAFTransformLabelBinding",
+		FOnGetPropertyTypeCustomizationInstance::CreateLambda([] { return MakeShared<FUAFLabelBindingCustomization>(); }));
+
+	PropertyModule.RegisterCustomPropertyTypeLayout(
+		"UAFVectorLabelBinding",
+		FOnGetPropertyTypeCustomizationInstance::CreateLambda([] { return MakeShared<FUAFLabelBindingCustomization>(); }));
+
+	PropertyModule.RegisterCustomPropertyTypeLayout(
+		"UAFQuaternionLabelBinding",
+		FOnGetPropertyTypeCustomizationInstance::CreateLambda([] { return MakeShared<FUAFLabelBindingCustomization>(); }));
+
+	PropertyModule.RegisterCustomPropertyTypeLayout(
+		"UAFBoneTransformLabelBinding",
+		FOnGetPropertyTypeCustomizationInstance::CreateLambda([] { return MakeShared<FUAFLabelBindingCustomization>(); }));
+
+	PropertyModule.RegisterCustomPropertyTypeLayout(
+		"UAFFunctionArgument",
+		FOnGetPropertyTypeCustomizationInstance::CreateLambda(
+			[] { return MakeShared<UE::UAF::Editor::FUAFFunctionArgumentCustomization>(); }));
+
+	PropertyModule.RegisterCustomPropertyTypeLayout(
+		"UAFFunctionCall",
+		FOnGetPropertyTypeCustomizationInstance::CreateLambda(
+			[] { return MakeShared<UE::UAF::Editor::FUAFFunctionCallCustomization>(); }));
+
 	PropertyModule.RegisterCustomClassLayout("AnimNextVariableEntry",
 		FOnGetDetailCustomizationInstance::CreateLambda([] { return MakeShared<FVariableCustomization>(); }));
 
-	static const FName BindableTypes[] = {
-		"BindableBool",      "BindableFloat",  "BindableDouble",
-		"BindableInt32",     "BindableInt64",  "BindableByte",
-		"BindableName",      "BindableVector", "BindableQuat",
-		"BindableTransform", "BindableEnum",   "BindableStruct",
-		"BindableObject"
-	};
-	for (FName TypeName : BindableTypes)
+	PropertyModule.RegisterCustomClassLayout("UAFSharedVariablesEntry",
+		FOnGetDetailCustomizationInstance::CreateStatic(&FSharedVariablesEntryCustomization::MakeInstance));
+
+	PropertyModule.RegisterCustomClassLayout("UAFRigVMAssetEditorData",
+		FOnGetDetailCustomizationInstance::CreateStatic(&FUAFRigVMAssetEditorDataCustomization::MakeInstance));
+
+	FSharedVariablesEntryCustomization::RegisterToolMenus();
+
+	for (FName TypeName : GBindableTypeNames)
 	{
 		PropertyModule.RegisterCustomPropertyTypeLayout(
 			TypeName,
 			FOnGetPropertyTypeCustomizationInstance::CreateLambda(
 				[] { return MakeShared<UE::UAF::Editor::FBindableValueCustomization>(); }));
+	}
+
+	GBindableOutputTypeNames = FindBindableOutputTypeNames();
+	for (FName TypeName : GBindableOutputTypeNames)
+	{
+		PropertyModule.RegisterCustomPropertyTypeLayout(TypeName,
+			FOnGetPropertyTypeCustomizationInstance::CreateLambda([]
+			{
+				return MakeShared<UE::UAF::Editor::FBindableOutputCustomization>();
+			}));
 	}
 
 	GraphPanelPinFactory = MakeShared<FAnimNextGraphPanelPinFactoryEditor>();
@@ -244,7 +369,7 @@ void FAnimNextEditorModule::StartupModule()
 
 	WorkspaceEditorModule.OnRegisterTabsForEditor().AddLambda([](FWorkflowAllowedTabSet& TabFactories, const TSharedRef<FTabManager>& InTabManager, TSharedPtr<UE::Workspace::IWorkspaceEditor> InEditorPtr)
 	{
-		TSharedRef<FAnimNextCompilerResultsTabSummoner> CompilerResultsTabSummoner = MakeShared<FAnimNextCompilerResultsTabSummoner>(InEditorPtr);
+		TSharedRef<FUAFCompilerResultsTabSummoner> CompilerResultsTabSummoner = MakeShared<FUAFCompilerResultsTabSummoner>(InEditorPtr);
 		TabFactories.RegisterFactory(CompilerResultsTabSummoner);
 		CompilerResultsTabSummoner->RegisterTabSpawner(InTabManager, nullptr);
 
@@ -379,8 +504,8 @@ void FAnimNextEditorModule::StartupModule()
 
 							if (!SearchReference.IsNone() && SearchType.IsValid())
 							{
-								FToolMenuSection& FindReplaceSection = InMenu->AddSection("FindAndReplace", LOCTEXT("FindReferencesLabel", "Find References"));			
-								FindReplaceSection.AddSubMenu("FindReferencesMenu", LOCTEXT("FindReferencesMenuLabel", "Find References..."), LOCTEXT("FindReferencesMenuToolTip", "Find references to selected variables by different means."),
+								FToolMenuSection& FindReplaceSection = InMenu->AddSection("FindAndReplace", LOCTEXT("ReplaceReferencesLabel", "Replace References"));
+								FindReplaceSection.AddSubMenu("ReplaceReferencesMenu", LOCTEXT("ReplaceReferencesMenuLabel", "Replace References..."), LOCTEXT("ReplaceReferencesMenuToolTip", "Replace references to the selected variable across a chosen scope."),
 								FNewToolMenuDelegate::CreateLambda(
 									[SearchReference, SearchType](UToolMenu* InSubmenu)
 									{									
@@ -403,11 +528,11 @@ void FAnimNextEditorModule::StartupModule()
 											}
 										};
 
-										InSubmenu->AddMenuEntry(NAME_None, FToolMenuEntry::InitMenuEntry("FindGlobalReferences", FOutlinerCommands::Get().FindReferences->GetLabel(), FOutlinerCommands::Get().FindReferences->GetDescription(), UAnimNextAssetFindReplaceVariables::GetIconFromSearchScope(ESearchScope::Global), FToolUIAction(FToolMenuExecuteAction::CreateLambda(InvokeFindVariables, ESearchScope::Global))));
+										InSubmenu->AddMenuEntry(NAME_None, FToolMenuEntry::InitMenuEntry("ReplaceProjectReferences", FOutlinerCommands::Get().ReplaceReferencesInProject->GetLabel(), FOutlinerCommands::Get().ReplaceReferencesInProject->GetDescription(), UE::UAF::Editor::GetIconFromSearchScope(ESearchScope::Global), FToolUIAction(FToolMenuExecuteAction::CreateLambda(InvokeFindVariables, ESearchScope::Global))));
 
-										InSubmenu->AddMenuEntry(NAME_None, FToolMenuEntry::InitMenuEntry("FindWorkspaceReferences", FOutlinerCommands::Get().FindReferencesInWorkspace->GetLabel(), FOutlinerCommands::Get().FindReferencesInWorkspace->GetDescription(), UAnimNextAssetFindReplaceVariables::GetIconFromSearchScope(ESearchScope::Workspace), FToolUIAction(FToolMenuExecuteAction::CreateLambda(InvokeFindVariables, ESearchScope::Workspace))));
+										InSubmenu->AddMenuEntry(NAME_None, FToolMenuEntry::InitMenuEntry("ReplaceWorkspaceReferences", FOutlinerCommands::Get().ReplaceReferencesInWorkspace->GetLabel(), FOutlinerCommands::Get().ReplaceReferencesInWorkspace->GetDescription(), UE::UAF::Editor::GetIconFromSearchScope(ESearchScope::Workspace), FToolUIAction(FToolMenuExecuteAction::CreateLambda(InvokeFindVariables, ESearchScope::Workspace))));
 
-										InSubmenu->AddMenuEntry(NAME_None, FToolMenuEntry::InitMenuEntry("FindAssetReferences", FOutlinerCommands::Get().FindReferencesInAsset->GetLabel(), FOutlinerCommands::Get().FindReferencesInAsset->GetDescription(), UAnimNextAssetFindReplaceVariables::GetIconFromSearchScope(ESearchScope::Asset), FToolUIAction(FToolMenuExecuteAction::CreateLambda(InvokeFindVariables, ESearchScope::Asset))));
+										InSubmenu->AddMenuEntry(NAME_None, FToolMenuEntry::InitMenuEntry("ReplaceAssetReferences", FOutlinerCommands::Get().ReplaceReferencesInAsset->GetLabel(), FOutlinerCommands::Get().ReplaceReferencesInAsset->GetDescription(), UE::UAF::Editor::GetIconFromSearchScope(ESearchScope::Asset), FToolUIAction(FToolMenuExecuteAction::CreateLambda(InvokeFindVariables, ESearchScope::Asset))));
 									}),
 									FToolUIActionChoice(),
 									EUserInterfaceActionType::Button,
@@ -555,6 +680,28 @@ void FAnimNextEditorModule::StartupModule()
 						return FRigVMGraphMathTypeDetailCustomization::MakeInstance();
 					}));
 			}
+
+			// Registered per-DetailsView (overriding the global) so the lozenge's "Go to" navigates within this workspace editor.
+			for (const FName BindableTypeName : GBindableTypeNames)
+			{
+				InDetailsView->RegisterInstancedCustomPropertyTypeLayout(BindableTypeName, FOnGetPropertyTypeCustomizationInstance::CreateLambda([InWorkspaceEditor]()
+				{
+					return MakeShared<UE::UAF::Editor::FBindableValueCustomization>(InWorkspaceEditor);
+				}));
+			}
+			for (const FName OutputTypeName : GBindableOutputTypeNames)
+			{
+				InDetailsView->RegisterInstancedCustomPropertyTypeLayout(OutputTypeName, FOnGetPropertyTypeCustomizationInstance::CreateLambda([InWorkspaceEditor]()
+				{
+					return MakeShared<UE::UAF::Editor::FBindableOutputCustomization>(InWorkspaceEditor);
+				}));
+			}
+
+			// An argument's value is a bindable too, so it also navigates within this workspace editor.
+			InDetailsView->RegisterInstancedCustomPropertyTypeLayout("UAFFunctionArgument", FOnGetPropertyTypeCustomizationInstance::CreateLambda([InWorkspaceEditor]()
+			{
+				return MakeShared<UE::UAF::Editor::FUAFFunctionArgumentCustomization>(InWorkspaceEditor);
+			}));
 		});
 
 	UE::UniversalObjectLocator::IUniversalObjectLocatorEditorModule& UolEditorModule = FModuleManager::LoadModuleChecked<UE::UniversalObjectLocator::IUniversalObjectLocatorEditorModule>("UniversalObjectLocatorEditor");
@@ -593,7 +740,8 @@ void FAnimNextEditorModule::StartupModule()
 	SupportedAssetClasses.Append(
 		{
 			UUAFSystem::StaticClass()->GetClassPathName(),
-			UUAFSharedVariables::StaticClass()->GetClassPathName()
+			UUAFSharedVariables::StaticClass()->GetClassPathName(),
+			UUAFNotifyHandler::StaticClass()->GetClassPathName()
 		});
 
 	FPersonaModule& PersonaModule = FModuleManager::LoadModuleChecked<FPersonaModule>("Persona");
@@ -607,15 +755,22 @@ void FAnimNextEditorModule::StartupModule()
 		return MakeShared<FAssetCompilationHandler>(InAsset);
 	}));
 
-	WorkspaceEditorModule.RegisterViewportControllerFactory(UUAFSystem::StaticClass(), []()
+	for (const UClass* PreviewableClass : { UUAFSystem::StaticClass(), UUAFSharedVariables::StaticClass(), UUAFNotifyHandler::StaticClass() })
 	{
-		return MakeUnique<FSystemViewportController>();
-	});
+		WorkspaceEditorModule.RegisterViewportControllerFactory(PreviewableClass, []()
+		{
+			return MakeUnique<FUAFViewportControllerBase>();
+		});
+	}
 	
 	// Hide the UAF content directory and its contents
 	ToggleUAFContentHidden.Execute();
 
 	IModularFeatures::Get().RegisterModularFeature(UE::PIE::IOutOfDateAssetCompilation::GetModularFeatureName(), &PIE_UAFCompilationHandler);
+
+	IAssetRegistry& AssetRegistry = FModuleManager::LoadModuleChecked<FAssetRegistryModule>("AssetRegistry").Get();
+	OnInMemoryAssetDeletedHandle = AssetRegistry.OnInMemoryAssetDeleted().AddRaw(this, &FAnimNextEditorModule::HandleInMemoryAssetDeleted);
+	OnAssetsPreDeleteHandle = FEditorDelegates::OnAssetsPreDelete.AddRaw(this, &FAnimNextEditorModule::HandleAssetsPreDelete);
 }
 
 void FAnimNextEditorModule::ShutdownModule()
@@ -626,23 +781,35 @@ void FAnimNextEditorModule::ShutdownModule()
 		PropertyModule.UnregisterCustomPropertyTypeLayout("AnimNextParamType");
 		PropertyModule.UnregisterCustomPropertyTypeLayout("AnimNextVariableBinding");
 		PropertyModule.UnregisterCustomPropertyTypeLayout("AnimNextVariableReference");
+		PropertyModule.UnregisterCustomPropertyTypeLayout("UAFInputVariableReference");
+		PropertyModule.UnregisterCustomPropertyTypeLayout("UAFOutputVariableReference");
+		PropertyModule.UnregisterCustomPropertyTypeLayout("AnimNextFunctionReference");
 		PropertyModule.UnregisterCustomPropertyTypeLayout("NameProperty", ModuleEventPropertyTypeIdentifier);
 		PropertyModule.UnregisterCustomPropertyTypeLayout("UAFSystemReference");
 		PropertyModule.UnregisterCustomPropertyTypeLayout("InstancedStruct", UAFAssetDataPropertyIdentifier);
+		PropertyModule.UnregisterCustomPropertyTypeLayout("ScriptStruct", NativeSharedVariablesStructPropertyTypeIdentifier);
+		PropertyModule.UnregisterCustomPropertyTypeLayout("UAFLabelBinding");
+		PropertyModule.UnregisterCustomPropertyTypeLayout("UAFFloatLabelBinding");
+		PropertyModule.UnregisterCustomPropertyTypeLayout("UAFIntegerLabelBinding");
+		PropertyModule.UnregisterCustomPropertyTypeLayout("UAFVectorLabelBinding");
+		PropertyModule.UnregisterCustomPropertyTypeLayout("UAFTransformLabelBinding");
+		PropertyModule.UnregisterCustomPropertyTypeLayout("UAFQuaternionLabelBinding");
+		PropertyModule.UnregisterCustomPropertyTypeLayout("UAFBoneTransformLabelBinding");
+		PropertyModule.UnregisterCustomPropertyTypeLayout("UAFFunctionArgument");
+		PropertyModule.UnregisterCustomPropertyTypeLayout("UAFFunctionCall");
 		PropertyModule.UnregisterCustomClassLayout("AnimNextVariableEntry");
+		PropertyModule.UnregisterCustomClassLayout("UAFSharedVariablesEntry");
 		PropertyModule.UnregisterCustomClassLayout("UAFRigVMAssetEditorData");
 
-		static const FName BindableTypes[] = {
-			"BindableBool",      "BindableFloat",  "BindableDouble",
-			"BindableInt32",     "BindableInt64",  "BindableByte",
-			"BindableName",      "BindableVector", "BindableQuat",
-			"BindableTransform", "BindableEnum",   "BindableStruct",
-			"BindableObject"
-		};
-		for (FName TypeName : BindableTypes)
+		for (FName TypeName : GBindableTypeNames)
 		{
 			PropertyModule.UnregisterCustomPropertyTypeLayout(TypeName);
 		}
+		for (FName TypeName : GBindableOutputTypeNames)
+		{
+			PropertyModule.UnregisterCustomPropertyTypeLayout(TypeName);
+		}
+		GBindableOutputTypeNames.Reset();
 	}
 
 	UnregisterWorkspaceDocumentTypes();
@@ -697,6 +864,141 @@ void FAnimNextEditorModule::ShutdownModule()
 	DisableAssetWizard();
 	
 	IModularFeatures::Get().UnregisterModularFeature(UE::PIE::IOutOfDateAssetCompilation::GetModularFeatureName(), &PIE_UAFCompilationHandler);
+
+	if(FAssetRegistryModule* AssetRegistryModule = FModuleManager::GetModulePtr<FAssetRegistryModule>("AssetRegistry"))
+	{
+		AssetRegistryModule->Get().OnInMemoryAssetDeleted().Remove(OnInMemoryAssetDeletedHandle);
+	}
+	OnInMemoryAssetDeletedHandle.Reset();
+
+	FEditorDelegates::OnAssetsPreDelete.Remove(OnAssetsPreDeleteHandle);
+	OnAssetsPreDeleteHandle.Reset();
+	PreDeleteUDSVariableSnapshot.Reset();
+}
+
+void FAnimNextEditorModule::HandleAssetsPreDelete(const TArray<UObject*>& InObjectsToDelete)
+{
+	// Delete + Replace References hard-mutates the UDS type UPROPERTY; downstream state needs an explicit SetVariableType refresh.
+	TSet<const UUserDefinedStruct*> DeletingStructs;
+	for (UObject* Object : InObjectsToDelete)
+	{
+		if (const UUserDefinedStruct* UDS = Cast<UUserDefinedStruct>(Object))
+		{
+			DeletingStructs.Add(UDS);
+		}
+	}
+	if (DeletingStructs.IsEmpty())
+	{
+		return;
+	}
+
+	// Drop entries from a prior batch that isn't this one — cancelled cycles leak otherwise.
+	// Entries from the same UDS being re-broadcast within this cycle are preserved.
+	for (auto It = PreDeleteUDSVariableSnapshot.CreateIterator(); It; ++It)
+	{
+		const UUserDefinedStruct* OriginalUDS = It->Value.Get();
+		if (!It->Key.IsValid() || !OriginalUDS || !DeletingStructs.Contains(OriginalUDS))
+		{
+			It.RemoveCurrent();
+		}
+	}
+
+	for (TObjectIterator<UAnimNextVariableEntry> It(RF_ClassDefaultObject | RF_Transient, EInternalObjectFlags::Garbage); It; ++It)
+	{
+		UAnimNextVariableEntry* Entry = *It;
+		if (!IsValid(Entry))
+		{
+			continue;
+		}
+		const UUserDefinedStruct* UDS = Cast<UUserDefinedStruct>(Entry->GetType().GetValueTypeObject());
+		if (UDS && DeletingStructs.Contains(UDS))
+		{
+			// First-broadcast-in-cycle wins; later broadcasts may see a ref-swapped type.
+			PreDeleteUDSVariableSnapshot.FindOrAdd(Entry, const_cast<UUserDefinedStruct*>(UDS));
+		}
+	}
+}
+
+void FAnimNextEditorModule::HandleInMemoryAssetDeleted(UObject* InDeletedObject)
+{
+	if(!InDeletedObject)
+	{
+		return;
+	}
+
+	if (UUserDefinedStruct* DeletedUDS = Cast<UUserDefinedStruct>(InDeletedObject))
+	{
+		const FGuid DeletedUDSGuid = DeletedUDS->Guid;
+
+		// Match UDS by Guid so reinstance duplicates (which inherit the source Guid) are caught.
+		for(TObjectIterator<UUAFRigVMAssetEditorData> It(RF_ClassDefaultObject | RF_Transient, EInternalObjectFlags::Garbage); It; ++It)
+		{
+			UUAFRigVMAssetEditorData* EditorData = *It;
+			if(!IsValid(EditorData))
+			{
+				continue;
+			}
+
+			bool bRequiresCompilation = false;
+			for(UUAFRigVMAssetEntry* Entry : EditorData->Entries)
+			{
+				UAnimNextVariableEntry* VariableEntry = Cast<UAnimNextVariableEntry>(Entry);
+				if(!VariableEntry)
+				{
+					continue;
+				}
+
+				const FAnimNextParamType& Type = VariableEntry->GetType();
+				if(!Type.RequiresTypeObject())
+				{
+					continue;
+				}
+
+				const UObject* TypeObject = Type.GetValueTypeObject();
+
+				if(const UUserDefinedStruct* UDS = Cast<UUserDefinedStruct>(TypeObject))
+				{
+					if (UDS->Guid == DeletedUDSGuid)
+					{
+						// Null out any entries referring to the deleted UDS
+						VariableEntry->SetType(FAnimNextParamType(Type.GetValueType(), Type.GetContainerType(), nullptr));
+						bRequiresCompilation = true;
+					}
+				}
+			}
+
+			if(bRequiresCompilation)
+			{
+				if(UUAFRigVMAsset* Asset = Cast<UUAFRigVMAsset>(EditorData->GetOuter()))
+				{
+					UE::UAF::UncookedOnly::Compilation::RequestAssetCompilation(Asset);
+				}
+			}
+		}
+
+		// Delete + Replace References requires refreshing the type explicitly so compiled/cached state is updated.
+		for (auto It = PreDeleteUDSVariableSnapshot.CreateIterator(); It; ++It)
+		{
+			UAnimNextVariableEntry* Entry = It->Key.Get();
+			const UUserDefinedStruct* OriginalUDS = It->Value.Get();
+			if (!IsValid(Entry) || OriginalUDS != DeletedUDS)
+			{
+				if (!It->Key.IsValid() || !It->Value.IsValid())
+				{
+					It.RemoveCurrent();
+				}
+				continue;
+			}
+
+			const FAnimNextParamType CurrentType = Entry->GetType();
+			const UUserDefinedStruct* CurrentUDS = Cast<UUserDefinedStruct>(CurrentType.GetValueTypeObject());
+			if (IsValid(CurrentUDS) && CurrentUDS != OriginalUDS)
+			{
+				UE::UAF::UncookedOnly::FUtils::SetVariableType(Entry, CurrentType, false, false);
+			}
+			It.RemoveCurrent();
+		}
+	}
 }
 
 void FAnimNextEditorModule::RegisterLocatorFragmentEditorType(FName InLocatorFragmentEditorName)
@@ -756,6 +1058,20 @@ void FAnimNextEditorModule::UnregisterNodeDblClickHandler(const FDelegateHandle&
 	OnNodeDblClickHandlerMulticast.Remove(InDelegateHandle);
 }
 
+static FString GetPluginLabelFromPackagePath(const FString& PackagePath)
+{
+	// Extracts the first path segment as a plugin/mount-point label.
+	// "/Game/..."       -> "Game"
+	// "/PluginName/..." -> "PluginName"
+
+	if (PackagePath.Len() < 2 || PackagePath[0] != TEXT('/'))
+	{
+		return FString();
+	}
+	const int32 NextSlash = PackagePath.Find(TEXT("/"), ESearchCase::CaseSensitive, ESearchDir::FromStart, 1);
+	return (NextSlash != INDEX_NONE) ? PackagePath.Mid(1, NextSlash - 1) : PackagePath.Mid(1);
+}
+
 void FAnimNextEditorModule::CollectGraphMenuActions(const TWeakPtr<UE::Workspace::IWorkspaceEditor>& WorkspaceEditor, FGraphContextMenuBuilder& InContextMenuBuilder, const FActionMenuContextData& InActionMenuContextData)
 {
 	if (OnCollectGraphMenuActionsDelegateImpl.IsBound())
@@ -778,6 +1094,22 @@ void FAnimNextEditorModule::CollectGraphMenuActions(const TWeakPtr<UE::Workspace
 		check(RigVMSchema);
 		const UUAFRigVMAssetEditorData* EditorData = InActionMenuContextData.EditorData;
 		check(EditorData);
+
+		TSet<FName> FilterAssetPackages;
+		if (InActionMenuContextData.bContextSensitive)
+		{
+			if (const UUAFRigVMAsset* CurrentAsset = EditorData->GetTypedOuter<UUAFRigVMAsset>())
+			{
+				FilterAssetPackages.Add(FName(CurrentAsset->GetPackage()->GetName()));
+				for (const UUAFRigVMAsset* Referenced : CurrentAsset->GetReferencedVariableAssets())
+				{
+					if (Referenced)
+					{
+						FilterAssetPackages.Add(FName(Referenced->GetPackage()->GetName()));
+					}
+				}
+			}
+		}
 
 		for (const FRigVMFunction& Function : FRigVMRegistry::Get().GetFunctions())
 		{
@@ -811,7 +1143,63 @@ void FAnimNextEditorModule::CollectGraphMenuActions(const TWeakPtr<UE::Workspace
 				continue;
 			}
 
+			// Run Graph and Run Asset run trait-based graphs, which the CVar hides in favor of the UAF node API.
+			// Run Asset is hidden from the menu only, because the schema check would also block upgrading Run Graph nodes to Run Asset.
+			static const FLazyName RunAssetStructName(TEXT("RigUnit_UAFRunAsset"));
+			if (UE::UAF::UncookedOnly::CVarHideTraitNodes.GetValueOnGameThread()
+				&& (UE::UAF::UncookedOnly::IsRunGraphStruct(Struct) || Struct->GetFName() == RunAssetStructName))
+			{
+				continue;
+			}
+
+			if (const FRigVMTemplate* Template = Function.GetTemplate())
+			{
+				if (Template->NumPermutations() > 1)
+				{
+					continue;
+				}
+			}
+
 			UE::UAF::Editor::FUtils::AddSchemaRigUnitAction(URigVMUnitNode::StaticClass(), Struct, Function, InContextMenuBuilder);
+		}
+
+		for (const FRigVMTemplate& Template : FRigVMRegistry::Get().GetTemplates())
+		{
+			// dispatch-backed templates are added by the factory loop below
+			if (Template.UsesDispatch())
+			{
+				continue;
+			}
+
+			// single-permutation templates have no wildcard pin, so they are added as regular units above
+			if (Template.NumPermutations() <= 1)
+			{
+				continue;
+			}
+
+			const FRigVMFunction* PrimaryPermutation = Template.GetPermutation(0);
+			if (PrimaryPermutation == nullptr || PrimaryPermutation->Struct == nullptr)
+			{
+				continue;
+			}
+
+			if (RigVMSchema == nullptr || !RigVMSchema->SupportsTemplate(RigVMController, &Template))
+			{
+				continue;
+			}
+
+			// skip hidden templates (deprecated structs are not registered as active templates)
+			if (PrimaryPermutation->Struct->HasMetaData(FRigVMStruct::HiddenMetaName))
+			{
+				continue;
+			}
+
+			const FText NodeCategory = FText::FromString(Template.GetCategory());
+			const FText MenuDesc = FText::FromName(Template.GetName());
+			const FText ToolTip = Template.GetTooltipText();
+			const FText Keywords = FText::FromString(Template.GetKeywords());
+
+			InContextMenuBuilder.AddAction(MakeShared<FUAFSchemaAction_Template>(Template.GetNotation(), NodeCategory, MenuDesc, ToolTip, Keywords));
 		}
 
 		for (const FRigVMDispatchFactory* Factory : FRigVMRegistry::Get().GetFactories())
@@ -842,8 +1230,9 @@ void FAnimNextEditorModule::CollectGraphMenuActions(const TWeakPtr<UE::Workspace
 			FText NodeCategory = FText::FromString(Factory->GetCategory());
 			FText MenuDesc = FText::FromString(Factory->GetNodeTitle(FRigVMTemplateTypeMap()));
 			FText ToolTip = Factory->GetNodeTooltip(FRigVMTemplateTypeMap());
+			FText Keywords = FText::FromString(Factory->GetKeywords());
 
-			InContextMenuBuilder.AddAction(MakeShared<FAnimNextSchemaAction_DispatchFactory>(Template->GetNotation(), NodeCategory, MenuDesc, ToolTip));
+			InContextMenuBuilder.AddAction(MakeShared<FUAFSchemaAction_Template>(Template->GetNotation(), NodeCategory, MenuDesc, ToolTip, Keywords));
 		};
 
 		if (URigVMFunctionLibrary* LocalFunctionLibrary = RigVMClientHost->GetLocalFunctionLibrary())
@@ -861,7 +1250,12 @@ void FAnimNextEditorModule::CollectGraphMenuActions(const TWeakPtr<UE::Workspace
 				const FText MenuDesc = FText::FromString(FunctionLibraryNode->GetName());
 				const FText ToolTip = FunctionLibraryNode->GetToolTipText();
 
-				InContextMenuBuilder.AddAction(MakeShared<FAnimNextSchemaAction_Function>(FunctionLibraryNode, NodeCategory, MenuDesc, ToolTip));
+				TSharedRef<FAnimNextSchemaAction_Function> LocalFuncAction = MakeShared<FAnimNextSchemaAction_Function>(FunctionLibraryNode, NodeCategory, MenuDesc, ToolTip);
+				if (!InActionMenuContextData.bContextSensitive)
+				{
+					LocalFuncAction->SecondaryLabel = GetPluginLabelFromPackagePath(EditorData->GetPackage()->GetName());
+				}
+				InContextMenuBuilder.AddAction(MoveTemp(LocalFuncAction));
 			}
 		}
 
@@ -877,11 +1271,22 @@ void FAnimNextEditorModule::CollectGraphMenuActions(const TWeakPtr<UE::Workspace
 			{
 				if (FunctionHeader.LibraryPointer.IsValid())
 				{
+					const FName FuncPackageName = FunctionHeader.LibraryPointer.GetHostPackageName();
+					if (!FilterAssetPackages.IsEmpty() && !FilterAssetPackages.Contains(FuncPackageName))
+					{
+						continue;
+					}
+
 					const FText NodeCategory = FText::FromString(FunctionHeader.Category);
 					const FText MenuDesc = FText::FromString(FunctionHeader.NodeTitle);
 					const FText ToolTip = FunctionHeader.GetTooltip();
 
-					InContextMenuBuilder.AddAction(MakeShared<FAnimNextSchemaAction_Function>(FunctionHeader, NodeCategory, MenuDesc, ToolTip));
+					TSharedRef<FAnimNextSchemaAction_Function> ExportedFuncAction = MakeShared<FAnimNextSchemaAction_Function>(FunctionHeader, NodeCategory, MenuDesc, ToolTip);
+					if (!InActionMenuContextData.bContextSensitive)
+					{
+						ExportedFuncAction->SecondaryLabel = GetPluginLabelFromPackagePath(FuncPackageName.ToString());
+					}
+					InContextMenuBuilder.AddAction(MoveTemp(ExportedFuncAction));
 				}
 			}
 		}
@@ -893,8 +1298,38 @@ void FAnimNextEditorModule::CollectGraphMenuActions(const TWeakPtr<UE::Workspace
 		
 		for (const UUAFRigVMAssetEditorData::FVariableInfo& VariableInfo : VariableInfoArray)
 		{
-			InContextMenuBuilder.AddAction(MakeShared<FAnimNextSchemaAction_Variable>(VariableInfo.Name, VariableInfo.SourceObject, VariableInfo.Type, FAnimNextSchemaAction_Variable::EVariableAccessorChoice::Set));
-			InContextMenuBuilder.AddAction(MakeShared<FAnimNextSchemaAction_Variable>(VariableInfo.Name, VariableInfo.SourceObject, VariableInfo.Type, FAnimNextSchemaAction_Variable::EVariableAccessorChoice::Get));
+			// UScriptStruct sources are native types, always included regardless of filter.
+			if (!FilterAssetPackages.IsEmpty() && !VariableInfo.SourceObject->IsA<UScriptStruct>())
+			{
+				const FName SourcePackage = FName(VariableInfo.SourceObject->GetPackage()->GetName());
+				if (!FilterAssetPackages.Contains(SourcePackage))
+				{
+					ProcessedVariables.AddUnique(VariableInfo);
+					continue;
+				}
+			}
+
+			// Input-scope variables are read-only inside UAF: offer only a Get node, not Set.
+			TArray<TSharedRef<FAnimNextSchemaAction_Variable>, TInlineAllocator<2>> VariableActions;
+			if (VariableInfo.Scope != EUAFVariableScope::Input)
+			{
+				VariableActions.Add(MakeShared<FAnimNextSchemaAction_Variable>(VariableInfo.Name, VariableInfo.SourceObject, VariableInfo.Type, FAnimNextSchemaAction_Variable::EVariableAccessorChoice::Set));
+			}
+			VariableActions.Add(MakeShared<FAnimNextSchemaAction_Variable>(VariableInfo.Name, VariableInfo.SourceObject, VariableInfo.Type, FAnimNextSchemaAction_Variable::EVariableAccessorChoice::Get));
+
+			if (!ProcessedVariables.Contains(VariableInfo))
+			{
+				const bool bShowPluginLabel = !InActionMenuContextData.bContextSensitive && !VariableInfo.SourceObject->IsA<UScriptStruct>();
+				const FString VarPluginLabel = bShowPluginLabel ? GetPluginLabelFromPackagePath(VariableInfo.SourceObject->GetPackage()->GetName()) : FString();
+				for (TSharedRef<FAnimNextSchemaAction_Variable>& VariableAction : VariableActions)
+				{
+					if (bShowPluginLabel)
+					{
+						VariableAction->SecondaryLabel = VarPluginLabel;
+					}
+					InContextMenuBuilder.AddAction(MoveTemp(VariableAction));
+				}
+			}
 
 			ProcessedVariables.AddUnique(VariableInfo);
 		}
@@ -917,14 +1352,49 @@ void FAnimNextEditorModule::CollectGraphMenuActions(const TWeakPtr<UE::Workspace
 						if (AssetEditorData != EditorData)
 						{
 							VariableInfoArray.Reset();
-							AssetEditorData->GetAllVariables(VariableInfoArray, UUAFRigVMAssetEditorData::EVariableRecursion::IncludeShared, UUAFRigVMAssetEditorData::EVariableAccessFilter::All);
+							// Another asset's variables: only the cross-asset-visible ones are
+							// usable from this graph (a Local pick could only fail at compile)
+							AssetEditorData->GetAllVariables(VariableInfoArray, UUAFRigVMAssetEditorData::EVariableRecursion::IncludeShared, UUAFRigVMAssetEditorData::EVariableAccessFilter::PublicOnly);
 							for (const UUAFRigVMAssetEditorData::FVariableInfo& VariableInfo : VariableInfoArray)
 							{
-								if (!ProcessedVariables.Contains(VariableInfo))
+								if (ProcessedVariables.Contains(VariableInfo))
 								{
-									InContextMenuBuilder.AddAction(MakeShared<FAnimNextSchemaAction_Variable>(VariableInfo.Name, VariableInfo.SourceObject, VariableInfo.Type, FAnimNextSchemaAction_Variable::EVariableAccessorChoice::Set));
-									InContextMenuBuilder.AddAction(MakeShared<FAnimNextSchemaAction_Variable>(VariableInfo.Name, VariableInfo.SourceObject, VariableInfo.Type, FAnimNextSchemaAction_Variable::EVariableAccessorChoice::Get));
+									continue;
 								}
+
+								if (!FilterAssetPackages.IsEmpty() && !VariableInfo.SourceObject->IsA<UScriptStruct>())
+								{
+									const FName SourcePackage = FName(VariableInfo.SourceObject->GetPackage()->GetName());
+									if (!FilterAssetPackages.Contains(SourcePackage))
+									{
+										continue;
+									}
+								}
+
+								// Input-scope variables are read-only inside UAF: offer only a Get node.
+								const bool bAllowSet = VariableInfo.Scope != EUAFVariableScope::Input;
+								TSharedRef<FAnimNextSchemaAction_Variable> GetAction = MakeShared<FAnimNextSchemaAction_Variable>(VariableInfo.Name, VariableInfo.SourceObject, VariableInfo.Type, FAnimNextSchemaAction_Variable::EVariableAccessorChoice::Get);
+								TSharedPtr<FAnimNextSchemaAction_Variable> SetAction;
+								if (bAllowSet)
+								{
+									SetAction = MakeShared<FAnimNextSchemaAction_Variable>(VariableInfo.Name, VariableInfo.SourceObject, VariableInfo.Type, FAnimNextSchemaAction_Variable::EVariableAccessorChoice::Set);
+								}
+
+								if (!InActionMenuContextData.bContextSensitive && !VariableInfo.SourceObject->IsA<UScriptStruct>())
+								{
+									const FString VarPluginLabel = GetPluginLabelFromPackagePath(VariableInfo.SourceObject->GetPackage()->GetName());
+									GetAction->SecondaryLabel = VarPluginLabel;
+									if (SetAction.IsValid())
+									{
+										SetAction->SecondaryLabel = VarPluginLabel;
+									}
+								}
+
+								if (SetAction.IsValid())
+								{
+									InContextMenuBuilder.AddAction(SetAction.ToSharedRef());
+								}
+								InContextMenuBuilder.AddAction(MoveTemp(GetAction));
 							}
 						}
 					}
@@ -979,8 +1449,46 @@ void FAnimNextEditorModule::RegisterWorkspaceDocumentTypes(Workspace::IWorkspace
 			}));
 
 	AnimNextModuleDocumentArgs.DocumentEditorMode = UAnimNextWorkspaceEditorMode::EM_AnimNextWorkspace;
+	AnimNextModuleDocumentArgs.bShouldAutoDismissEditorMode = false;
 
 	WorkspaceEditorModule.RegisterObjectDocumentType(SystemTopLevelAssetPath, AnimNextModuleDocumentArgs);
+
+	// --- UAF Notify Handler ---
+	Workspace::FObjectDocumentArgs NotifyHandlerDocumentArgs(
+			Workspace::FOnRedirectWorkspaceContext::CreateLambda([](const Workspace::FWorkspaceDocument& Document) -> UObject*
+			{
+				UObject* InObject = Document.GetObject();
+				if(UUAFNotifyHandler* Handler = Cast<UUAFNotifyHandler>(InObject))
+				{
+					UUAFRigVMAssetEditorData* EditorData = UncookedOnly::FUtils::GetEditorData(Handler);
+
+					const TInstancedStruct<FWorkspaceOutlinerItemData>& ExportData = Document.Export.GetData();
+					if (ExportData.GetScriptStruct() == FAnimNextGraphOutlinerData::StaticStruct())
+					{
+						const FAnimNextGraphOutlinerData& TypeData = ExportData.Get<FAnimNextGraphOutlinerData>();
+						if (UAnimNextEventGraphEntry* Entry = Cast<UAnimNextEventGraphEntry>(TypeData.GetEntry()))
+						{
+							return Entry->GetEdGraph();
+						}
+					}
+
+					UAnimNextEventGraphEntry* EventGraphEntry = EditorData ? EditorData->FindFirstEntryOfType<UAnimNextEventGraphEntry>() : nullptr;
+					if(EventGraphEntry)
+					{
+						return EventGraphEntry->GetEdGraph();
+					}
+
+					return nullptr;
+				}
+
+				return InObject;
+			}));
+
+	NotifyHandlerDocumentArgs.DocumentEditorMode = UAnimNextWorkspaceEditorMode::EM_AnimNextWorkspace;
+	NotifyHandlerDocumentArgs.bShouldAutoDismissEditorMode = false;
+
+	NotifyHandlerTopLevelAssetPath = UUAFNotifyHandler::StaticClass()->GetClassPathName();
+	WorkspaceEditorModule.RegisterObjectDocumentType(NotifyHandlerTopLevelAssetPath, NotifyHandlerDocumentArgs);
 
 	// --- AnimNextEdGraph ---
 	Workspace::FGraphDocumentWidgetArgs GraphArgs;
@@ -1601,19 +2109,6 @@ void FAnimNextEditorModule::RegisterWorkspaceDocumentTypes(Workspace::IWorkspace
 					}
 				});
 
-				EditorData->RigVMCompiledEvent.RemoveAll(&InContext.WorkspaceEditor.Get());
-				EditorData->RigVMCompiledEvent.AddSPLambda(&InContext.WorkspaceEditor.Get(), [WeakWorkspaceEditor](UObject*, URigVM*, FRigVMExtendedExecuteContext&)
-				{
-					if (TSharedPtr<Workspace::IWorkspaceEditor> WorkspaceEditor = WeakWorkspaceEditor.Pin())
-					{
-						int32 NumEntries = FMessageLog("AnimNextCompilerResults").NumMessages(EMessageSeverity::Warning);
-						if(NumEntries > 0)
-						{
-							WorkspaceEditor->GetTabManager()->TryInvokeTab(FTabId(CompilerResultsTabName));
-						}
-					}
-				});
-				
 				// Register any general AnimNext commands on document make
 				if (TSharedPtr<Workspace::IWorkspaceEditor> WorkspaceEditor = WeakWorkspaceEditor.Pin())
 				{
@@ -1717,7 +2212,7 @@ void FAnimNextEditorModule::RegisterWorkspaceDocumentTypes(Workspace::IWorkspace
 							}
 							else if (URigVMFunctionReferenceNode* FunctionReferenceNode = Cast<URigVMFunctionReferenceNode>(WeakEdGraph->GetModel()->GetOuter()))
 							{
-								if (URigVMLibraryNode* ReferencedNode = Cast<URigVMLibraryNode>(FunctionReferenceNode->GetReferencedFunctionHeader().LibraryPointer.GetNodeSoftPath().ResolveObject()))
+								if (URigVMLibraryNode* ReferencedNode = FunctionReferenceNode->GetReferencedFunctionHeader().LibraryPointer.ResolveLibraryNode<URigVMLibraryNode>(false))
 								{
 									GraphName = FText::FromName(ReferencedNode->GetFName());
 								}
@@ -1820,13 +2315,14 @@ void FAnimNextEditorModule::RegisterWorkspaceDocumentTypes(Workspace::IWorkspace
 	});
 
 	GraphDocumentArgs.DocumentEditorMode = UAnimNextWorkspaceEditorMode::EM_AnimNextWorkspace;
+	GraphDocumentArgs.bShouldAutoDismissEditorMode = false;
 
 	WorkspaceEditorModule.RegisterObjectDocumentType(FTopLevelAssetPath(TEXT("/Script/UAFUncookedOnly.AnimNextEdGraph")), GraphDocumentArgs);
 
 	Workspace::FDocumentSubObjectArgs GraphNodeSubObjectArgs;
 	GraphNodeSubObjectArgs.OnGetDocumentForSubObject = Workspace::FOnGetDocumentForSubObject::CreateLambda([](const UObject* InObject) -> UObject*
 	{
-		if(const UAnimNextEdGraphNode* EdGraphNode = Cast<UAnimNextEdGraphNode>(InObject))
+		if(const URigVMEdGraphNode* EdGraphNode = Cast<URigVMEdGraphNode>(InObject))
 		{
 			return EdGraphNode->GetTypedOuter<UAnimNextEdGraph>();
 		}
@@ -1834,7 +2330,7 @@ void FAnimNextEditorModule::RegisterWorkspaceDocumentTypes(Workspace::IWorkspace
 	});
 	GraphNodeSubObjectArgs.OnPostDocumentOpenedForSubObject = Workspace::FOnPostDocumentOpenedForSubObject::CreateLambda([](const Workspace::FWorkspaceEditorContext& InContext, TSharedRef<SWidget> InWidget, UObject* InObject)
 	{
-		if(UAnimNextEdGraphNode* EdGraphNode = Cast<UAnimNextEdGraphNode>(InObject))
+		if(URigVMEdGraphNode* EdGraphNode = Cast<URigVMEdGraphNode>(InObject))
 		{
 			check(InWidget->GetType() == TEXT("SGraphEditor"));
 			TSharedPtr<SGraphEditor> GraphEditor = StaticCastSharedRef<SGraphEditor>(InWidget);
@@ -1843,11 +2339,14 @@ void FAnimNextEditorModule::RegisterWorkspaceDocumentTypes(Workspace::IWorkspace
 	});
 
 	WorkspaceEditorModule.RegisterDocumentSubObjectType(FTopLevelAssetPath(TEXT("/Script/UAFUncookedOnly.AnimNextEdGraphNode")), GraphNodeSubObjectArgs);
+	// Sub-object args are looked up by the object's exact class path, so nodes left as a plain URigVMEdGraphNode need their own entry.
+	WorkspaceEditorModule.RegisterDocumentSubObjectType(URigVMEdGraphNode::StaticClass()->GetClassPathName(), GraphNodeSubObjectArgs);
 
 	// Shared variables
 	{
 		Workspace::FObjectDocumentArgs DocumentArgs;
 		DocumentArgs.DocumentEditorMode = UAnimNextWorkspaceEditorMode::EM_AnimNextWorkspace;
+		DocumentArgs.bShouldAutoDismissEditorMode = false;
 
 		DocumentArgs.OnMakeDocumentWidget = Workspace::FOnMakeDocumentWidget::CreateLambda([](const Workspace::FWorkspaceEditorContext& InContext) -> TSharedRef<SWidget>
 			{
@@ -1910,7 +2409,15 @@ void FAnimNextEditorModule::UnregisterWorkspaceDocumentTypes()
 		WorkspaceEditorModule.UnregisterObjectDocumentType(SystemTopLevelAssetPath);
 		WorkspaceEditorModule.UnregisterObjectDocumentType(FTopLevelAssetPath(TEXT("/Script/UAFUncookedOnly.AnimNextEdGraph")));
 		WorkspaceEditorModule.UnregisterObjectDocumentType(SharedVariablesTopLevelAssetPath);
+		WorkspaceEditorModule.UnregisterObjectDocumentType(NotifyHandlerTopLevelAssetPath);
 		WorkspaceEditorModule.UnregisterDocumentSubObjectType(FTopLevelAssetPath(TEXT("/Script/UAFUncookedOnly.AnimNextEdGraphNode")));
+		if (UObjectInitialized())
+		{
+			WorkspaceEditorModule.UnregisterDocumentSubObjectType(URigVMEdGraphNode::StaticClass()->GetClassPathName());
+			WorkspaceEditorModule.UnregisterViewportControllerFactory(UUAFSystem::StaticClass());
+			WorkspaceEditorModule.UnregisterViewportControllerFactory(UUAFSharedVariables::StaticClass());
+			WorkspaceEditorModule.UnregisterViewportControllerFactory(UUAFNotifyHandler::StaticClass());
+		}
 	}
 }
 

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "EpicRtcVideoDecoder.h"
 
@@ -18,12 +19,22 @@ namespace UE::PixelStreaming2
 		: CodecInfo(CodecInfo)
 		, FrameCount(0)
 	{
+		FUtf8String EncoderLocation = "Unknown";
+		if constexpr (std::is_same_v<TVideoResource, FVideoResourceRHI>)
+		{
+			EncoderLocation = "GPU";
+		}
+		else if constexpr (std::is_same_v<TVideoResource, FVideoResourceCPU>)
+		{
+			EncoderLocation = "CPU";
+		}
+
+		Name = FUtf8String::Printf("PixelStreamingVideoDecoder(%ls)(%s)", *ToString(CodecInfo->GetCodec()), *EncoderLocation);
 	}
 
 	template <std::derived_from<FVideoResource> TVideoResource>
 	EpicRtcStringView TEpicRtcVideoDecoder<TVideoResource>::GetName() const
 	{
-		static FUtf8String Name("PixelStreamingVideoDecoderHardware");
 		return ToEpicRtcStringView(Name);
 	}
 

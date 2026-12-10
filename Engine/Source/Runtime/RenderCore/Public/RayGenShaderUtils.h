@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 	RayGenShaderUtils.h: Utilities for ray generation shaders shaders.
@@ -12,6 +13,7 @@
 #include "RenderResource.h"
 #include "RenderGraphUtils.h"
 #include "PipelineStateCache.h"
+#include "RenderUtils.h"
 #include "ShaderParameters.h"
 
 /** All utils for ray generation shaders. */
@@ -38,6 +40,8 @@ struct FRayGenShaderUtils
 			SetShaderParameters(GlobalResources, RayGenerationShader, *Parameters);
 
 			FRayTracingPipelineStateInitializer Initializer;
+			Initializer.bAllowOpacityMicromaps = AreOpacityMicromapsEnabled();
+
 			FRHIRayTracingShader* RayGenShaderTable[] = { RayGenerationShader.GetRayTracingShader() };
 			Initializer.SetRayGenShaderTable(RayGenShaderTable);
 

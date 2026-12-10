@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 #pragma once
 
 #include "Templates/SubclassOf.h"
@@ -9,7 +10,7 @@
 
 class UGameplayEffect;
 
-USTRUCT()
+USTRUCT(meta = (PythonType))
 struct FGameplayEffectCreationData
 {
 	GENERATED_BODY()
@@ -36,7 +37,7 @@ public:
 
 	UE_API UGameplayEffectCreationMenu();
 	
-	// Set this in your project to programatically define default GE names
+	// Set this in your project to programmatically define default GE names
 	static UE_API TFunction< FString(FString BaseName, FString Path) > GetDefaultAssetNameFunc;
 
 

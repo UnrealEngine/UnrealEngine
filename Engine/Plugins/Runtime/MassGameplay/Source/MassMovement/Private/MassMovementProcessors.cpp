@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Movement/MassMovementProcessors.h"
 #include "MassCommonUtils.h"
@@ -8,6 +9,8 @@
 #include "MassMovementFragments.h"
 #include "Math/UnrealMathUtility.h"
 #include "MassSimulationLOD.h"
+
+DEFINE_LOG_CATEGORY_STATIC(LogMassMovement, Log, All);
 
 
 //----------------------------------------------------------------------//
@@ -53,8 +56,50 @@ void UMassApplyForceProcessor::Execute(FMassEntityManager& EntityManager, FMassE
 			FMassDesiredMovementFragment& DesiredMovement = MovementList[EntityIt];
 
 			// Update desired velocity from steering forces.
-			const FVector DesiredVelocity  = DesiredMovement.DesiredVelocity + (Force.Value * DeltaTime);
-			DesiredMovement.DesiredVelocity = DesiredVelocity.GetClampedToMaxSize(MovementParams.MaxSpeed);
+			const FVector PreviousDesiredVelocity = DesiredMovement.DesiredVelocity;
+			const FVector IntegratedDesiredVelocity = PreviousDesiredVelocity + (Force.Value * DeltaTime);
+
+			// Snap sub-threshold integrated speeds to either 0 (decelerating) or up to MinSpeedAccelerating (accelerating).
+			// Each branch is independently disabled when its threshold is 0.
+			const FVector::FReal IntegratedSizeSq = IntegratedDesiredVelocity.SizeSquared();
+			const bool bSlowing = IntegratedSizeSq < PreviousDesiredVelocity.SizeSquared();
+			const float Threshold = bSlowing ? MovementParams.MinSpeed : MovementParams.MinSpeedAccelerating;
+
+			if (Threshold > 0.f && IntegratedSizeSq > 0.f && IntegratedSizeSq < FMath::Square(Threshold))
+			{
+				if (bSlowing)
+				{
+					DesiredMovement.DesiredVelocity = FVector::ZeroVector;
+
+#if WITH_MASSGAMEPLAY_DEBUG
+					const FMassEntityHandle Entity = Context.GetEntity(EntityIt);
+					UE_LOGF(LogMassMovement, Verbose, "MinSpeed snap-down: entity %d:%d  prev=%.2f  integrated=%.2f  min=%.2f",
+						Entity.Index, Entity.SerialNumber,
+						(float)PreviousDesiredVelocity.Size(),
+						(float)IntegratedDesiredVelocity.Size(),
+						MovementParams.MinSpeed);
+#endif //WITH_MASSGAMEPLAY_DEBUG
+				}
+				else
+				{
+					// Scale the integrated direction up to MinSpeedAccelerating.
+					const FVector::FReal Scale = MovementParams.MinSpeedAccelerating / FMath::Sqrt(IntegratedSizeSq);
+					DesiredMovement.DesiredVelocity = IntegratedDesiredVelocity * Scale;
+
+#if WITH_MASSGAMEPLAY_DEBUG
+					const FMassEntityHandle Entity = Context.GetEntity(EntityIt);
+					UE_LOGF(LogMassMovement, Verbose, "MinSpeed snap-up: entity %d:%d  prev=%.2f  integrated=%.2f  kick=%.2f",
+						Entity.Index, Entity.SerialNumber,
+						(float)PreviousDesiredVelocity.Size(),
+						(float)IntegratedDesiredVelocity.Size(),
+						MovementParams.MinSpeedAccelerating);
+#endif //WITH_MASSGAMEPLAY_DEBUG
+				}
+			}
+			else
+			{
+				DesiredMovement.DesiredVelocity = IntegratedDesiredVelocity.GetClampedToMaxSize(MovementParams.MaxSpeed);
+			}
 
 			// Reset to zero after force is applied. Processors accumulate forces into the force fragment
 			Force.Value = FVector::ZeroVector;

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 #pragma once
 
 #include "AssetTextFilter.h"
@@ -69,6 +70,8 @@ private:
 	
 	void OnSettingsChanged();
 
+	void OnColumnsChanged();
+
 	void OnUncontrolledChangelistModuleChanged();
 
 	FTreeItemPtr GetSelectedTreeItem() const;
@@ -117,6 +120,7 @@ private:
 	FDelegateHandle OnObjectPropertyChangedHandle;
 	FDelegateHandle OnMapChangedHandle;
 	FDelegateHandle OnSettingsChangedHandle;
+	FDelegateHandle OnColumnsChangedHandle;
 	FDelegateHandle OnUncontrolledChangelistModuleChangedHandle;
 
 	FFolderTreeItemPtr TreeRoot;

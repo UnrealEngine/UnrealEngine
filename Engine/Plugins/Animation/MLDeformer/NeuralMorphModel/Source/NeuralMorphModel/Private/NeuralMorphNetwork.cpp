@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "NeuralMorphNetwork.h"
 #include "NeuralMorphModel.h"
@@ -6,6 +7,8 @@
 #include "HAL/FileManagerGeneric.h"
 #include "Math/UnrealMathUtility.h"
 #include "Misc/FileHelper.h"
+#include "Misc/ScopeExit.h"
+#include "Containers/StringConv.h"
 
 #include "NNE.h"
 #include "NNERuntime.h"
@@ -78,30 +81,39 @@ UNeuralMorphMLPLayer* UNeuralMorphMLP::LoadNetworkLayer(FArchive& FileReader)
 	if (FileReader.IsError())
 	{
 		UE_LOGF(LogNeuralMorphModel, Error, "Failed to load a layer header for the network!");
-		Layer->ConditionalBeginDestroy();
+		Layer->MarkAsGarbage();
 		return nullptr;
 	}
 
+	const int64 WeightsPerBlock = int64(LayerHeader.NumInputs) * LayerHeader.NumOutputs;
+	const int64 NumFloats = int64(LayerHeader.NumWeights) + LayerHeader.NumBiases;
+	if (LayerHeader.NumInputs <= 0 || LayerHeader.NumOutputs <= 0 || LayerHeader.NumWeights <= 0 || LayerHeader.NumBiases <= 0 ||
+		WeightsPerBlock > MAX_int32 || LayerHeader.NumWeights % WeightsPerBlock != 0 ||
+		LayerHeader.NumBiases != LayerHeader.NumWeights / LayerHeader.NumInputs ||
+		FileReader.Tell() < 0 || FileReader.TotalSize() < FileReader.Tell() || NumFloats > (FileReader.TotalSize() - FileReader.Tell()) / int64(sizeof(float)))
+	{
+		UE_LOGF(LogNeuralMorphModel, Error, "Invalid layer dimensions in neural morph MLP.");
+		return nullptr;
+	}
 	Layer->NumInputs = LayerHeader.NumInputs;
 	Layer->NumOutputs = LayerHeader.NumOutputs;
-	check(LayerHeader.NumInputs * LayerHeader.NumOutputs > 0);
-	Layer->Depth = LayerHeader.NumWeights / (LayerHeader.NumInputs * LayerHeader.NumOutputs);
+	Layer->Depth = static_cast<int32>(LayerHeader.NumWeights / WeightsPerBlock);
 
 	Layer->Weights.AddZeroed(LayerHeader.NumWeights);
-	FileReader.Serialize(Layer->Weights.GetData(), LayerHeader.NumWeights * sizeof(float));
+	FileReader.Serialize(Layer->Weights.GetData(), int64(LayerHeader.NumWeights) * sizeof(float));
 	if (FileReader.IsError())
 	{
 		UE_LOGF(LogNeuralMorphModel, Error, "Failed to load layer weights of the network!");
-		Layer->ConditionalBeginDestroy();
+		Layer->MarkAsGarbage();
 		return nullptr;
 	}
 
 	Layer->Biases.AddZeroed(LayerHeader.NumBiases);
-	FileReader.Serialize(Layer->Biases.GetData(), LayerHeader.NumBiases * sizeof(float));
+	FileReader.Serialize(Layer->Biases.GetData(), int64(LayerHeader.NumBiases) * sizeof(float));
 	if (FileReader.IsError())
 	{
 		UE_LOGF(LogNeuralMorphModel, Error, "Failed to load layer biases of the network!");
-		Layer->ConditionalBeginDestroy();
+		Layer->MarkAsGarbage();
 		return nullptr;
 	}
 
@@ -196,82 +208,164 @@ namespace UE::NeuralMorphModel::Private
 	static constexpr uint32 MagicNumber = 0x234A1304;
 	static constexpr uint32 VersionNumber = 1;
 
-	namespace Serialization
+	class FNetworkReader
 	{
-		//--------------------------------------------------------------------------
-
-		static inline void Align(uint64& InOutOffset, uint32 Alignment)
+	public:
+		explicit FNetworkReader(TConstArrayView<uint8> InData)
+			: Data(InData)
 		{
-			InOutOffset = ((InOutOffset + Alignment - 1) / Alignment) * Alignment;
 		}
 
-		//--------------------------------------------------------------------------
-
-		static inline void Size(uint64& InOutOffset, const uint32& In)
+		bool ReadBytes(TConstArrayView<uint8>& OutBytes, uint64 NumBytes, uint32 Alignment = 1)
 		{
-			Align(InOutOffset, sizeof(uint32));
-			InOutOffset += sizeof(uint32);
+			const uint64 AlignedOffset = (Offset + Alignment - 1) / Alignment * Alignment;
+			if (AlignedOffset > uint64(Data.Num()) || NumBytes > uint64(Data.Num()) - AlignedOffset)
+			{
+				return false;
+			}
+			OutBytes = Data.Slice(static_cast<int32>(AlignedOffset), static_cast<int32>(NumBytes));
+			Offset = AlignedOffset + NumBytes;
+			return true;
 		}
 
-		static inline void Size(uint64& InOutOffset, const float& In)
+		template<typename ValueType>
+		bool Read(ValueType& OutValue)
 		{
-			Align(InOutOffset, alignof(float));
-			InOutOffset += sizeof(float);
+			TConstArrayView<uint8> Bytes;
+			if (!ReadBytes(Bytes, sizeof(ValueType), alignof(ValueType)))
+			{
+				return false;
+			}
+			FMemory::Memcpy(&OutValue, Bytes.GetData(), sizeof(ValueType));
+			return true;
 		}
 
-		static inline void Size(uint64& InOutOffset, const TConstArrayView<float> In)
+		bool ReadFloats(TArray<float>& OutValues, int32 NumValues)
 		{
-			Align(InOutOffset, 64);
-			InOutOffset += In.Num() * sizeof(float);
+			TConstArrayView<uint8> Bytes;
+			if (NumValues < 0 || !ReadBytes(Bytes, uint64(NumValues) * sizeof(float), 64))
+			{
+				return false;
+			}
+			OutValues.SetNumUninitialized(NumValues);
+			FMemory::Memcpy(OutValues.GetData(), Bytes.GetData(), Bytes.Num());
+			return true;
 		}
 
-		static inline void Size(uint64& InOutOffset, const TConstArrayView<uint16> In)
+		bool ReadString(FString& OutValue)
 		{
-			Align(InOutOffset, 64);
-			InOutOffset += In.Num() * sizeof(uint16);
+			uint32 NumBytes = 0;
+			TConstArrayView<uint8> Bytes;
+			if (!Read(NumBytes) || NumBytes == 0 || !ReadBytes(Bytes, NumBytes) || Bytes.Last() != 0)
+			{
+				return false;
+			}
+			const FUTF8ToTCHAR Converted(reinterpret_cast<const ANSICHAR*>(Bytes.GetData()), Bytes.Num() - 1);
+			OutValue = FString::ConstructFromPtrSize(Converted.Get(), Converted.Length());
+			return true;
 		}
 
-		//--------------------------------------------------------------------------
-
-		static inline void Load(uint64& InOutOffset, uint32& Out, TConstArrayView<uint8> Data)
+		bool IsAtEnd() const
 		{
-			Align(InOutOffset, sizeof(uint32));
-			Out = *((uint32*)&Data[InOutOffset]);
-			InOutOffset += sizeof(uint32);
+			return Offset == uint64(Data.Num());
 		}
 
-		static inline void Load(uint64& InOutOffset, int32& Out, TConstArrayView<uint8> Data)
-		{
-			Align(InOutOffset, sizeof(int32));
-			Out = *((int32*)&Data[InOutOffset]);
-			InOutOffset += sizeof(int32);
-		}
+	private:
+		TConstArrayView<uint8> Data;
+		uint64 Offset = 0;
+	};
 
-		static inline void Load(uint64& InOutOffset, float& Out, TConstArrayView<uint8> Data)
-		{
-			Align(InOutOffset, sizeof(float));
-			Out = *((float*)&Data[InOutOffset]);
-			InOutOffset += sizeof(float);
-		}
+	// These layer identifiers match the version 1 Basic CPU format emitted by get_network_layers in nmm_shared.py.
+	enum class ENetworkLayer : uint32
+	{
+		Sequence = 1,
+		Linear = 4,
+		CompressedLinear = 5,
+		MultiLinear = 6,
+		ELU = 8
+	};
 
-		static inline void Load(uint64& InOutOffset, TArrayView<float> Out, TConstArrayView<uint8> Data)
+	bool ValidateNetworkLayer(FNetworkReader& Reader, uint32& OutInputs, uint32& OutOutputs, uint32 Depth = 0)
+	{
+		uint32 LayerType = 0;
+		if (Depth > 32 || !Reader.Read(LayerType))
 		{
-			Align(InOutOffset, 64);
-			FMemory::Memcpy(Out.GetData(), &Data[InOutOffset], Out.Num() * sizeof(float));
-			Out = MakeArrayView<float>((float*)&Data[InOutOffset], Out.Num());
-			InOutOffset += Out.Num() * sizeof(float);
+			return false;
 		}
-
-		static inline void Load(uint64& InOutOffset, FString& Out, TConstArrayView<uint8> Data)
+		if (LayerType == static_cast<uint32>(ENetworkLayer::Sequence))
 		{
-			uint32 Num;
-			Load(InOutOffset, Num, Data);
-			Out = UTF8_TO_TCHAR(&Data[InOutOffset]);
-			InOutOffset += Num;
+			uint32 NumLayers = 0;
+			if (!Reader.Read(NumLayers) || NumLayers == 0 || NumLayers > MAX_int32)
+			{
+				return false;
+			}
+			for (uint32 LayerIndex = 0; LayerIndex < NumLayers; ++LayerIndex)
+			{
+				uint32 LayerInputs = 0;
+				uint32 LayerOutputs = 0;
+				if (!ValidateNetworkLayer(Reader, LayerInputs, LayerOutputs, Depth + 1) || (LayerIndex > 0 && LayerInputs != OutOutputs))
+				{
+					return false;
+				}
+				if (LayerIndex == 0)
+				{
+					OutInputs = LayerInputs;
+				}
+				OutOutputs = LayerOutputs;
+			}
+			return true;
 		}
+		if (LayerType == static_cast<uint32>(ENetworkLayer::ELU))
+		{
+			if (!Reader.Read(OutInputs) || OutInputs == 0 || OutInputs > MAX_int32)
+			{
+				return false;
+			}
+			OutOutputs = OutInputs;
+			return true;
+		}
+		const bool bMultiLinear = LayerType == static_cast<uint32>(ENetworkLayer::MultiLinear);
+		const bool bCompressed = LayerType == static_cast<uint32>(ENetworkLayer::CompressedLinear);
+		if (!bMultiLinear && !bCompressed && LayerType != static_cast<uint32>(ENetworkLayer::Linear))
+		{
+			return false;
+		}
+		uint32 NumBlocks = 1;
+		uint32 NumInputs = 0;
+		uint32 NumOutputs = 0;
+		if ((bMultiLinear && !Reader.Read(NumBlocks)) || !Reader.Read(NumInputs) || !Reader.Read(NumOutputs) ||
+			NumBlocks == 0 || NumInputs == 0 || NumOutputs == 0 ||
+			uint64(NumBlocks) * NumInputs > MAX_int32 || uint64(NumBlocks) * NumOutputs > MAX_int32)
+		{
+			return false;
+		}
+		const uint64 NumWeights = uint64(NumBlocks) * NumInputs * NumOutputs;
+		TConstArrayView<uint8> Bytes;
+		TConstArrayView<uint8> WeightOffsets;
+		TConstArrayView<uint8> WeightScales;
+		if (NumWeights > MAX_int32 ||
+			(bCompressed && (!Reader.ReadBytes(WeightOffsets, uint64(NumInputs) * sizeof(float), 64) || !Reader.ReadBytes(WeightScales, uint64(NumInputs) * sizeof(float), 64))) ||
+			!Reader.ReadBytes(Bytes, uint64(NumBlocks) * NumOutputs * sizeof(float), 64) ||
+			!Reader.ReadBytes(Bytes, NumWeights * (bCompressed ? sizeof(uint16) : sizeof(float)), 64))
+		{
+			return false;
+		}
+		OutInputs = NumBlocks * NumInputs;
+		OutOutputs = NumBlocks * NumOutputs;
+		return true;
 	}
 
-	//--------------------------------------------------------------------------
+	bool ValidateNetworkData(TConstArrayView<uint8> Data, int32 ExpectedInputs, int32 ExpectedOutputs)
+	{
+		FNetworkReader Reader(Data);
+		uint32 Magic = 0;
+		uint32 Version = 0;
+		uint32 NumInputs = 0;
+		uint32 NumOutputs = 0;
+		return Reader.Read(Magic) && Magic == 0x0BA51C01 && Reader.Read(Version) && Version == 1 &&
+			ValidateNetworkLayer(Reader, NumInputs, NumOutputs) && Reader.IsAtEnd() &&
+			NumInputs == uint32(ExpectedInputs) && NumOutputs == uint32(ExpectedOutputs);
+	}
 
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 
@@ -409,14 +503,14 @@ void UNeuralMorphNetwork::Empty()
 
 	if (MainModelData)
 	{
-		MainModelData->ConditionalBeginDestroy();
+		MainModelData->MarkAsGarbage();
 		MainModelData = nullptr;
 		MainModel.Reset();
 	}
 
 	if (GroupModelData)
 	{
-		GroupModelData->ConditionalBeginDestroy();
+		GroupModelData->MarkAsGarbage();
 		GroupModelData = nullptr;
 		GroupModel.Reset();
 	}
@@ -438,128 +532,109 @@ bool UNeuralMorphNetwork::IsEmpty() const
 
 bool UNeuralMorphNetwork::Load(const FString& Filename)
 {
+	using namespace UE::NeuralMorphModel::Private;
 	UE_LOGF(LogNeuralMorphModel, Display, "Loading Neural Morph Network from file '%ls'", *Filename);
-	
 	Empty();
+	bool bLoaded = false;
+	ON_SCOPE_EXIT
+	{
+		if (!bLoaded)
+		{
+			Empty();
+			UE_LOGF(LogNeuralMorphModel, Error, "Failed to load neural morph network '%ls': invalid or unsupported data, or unavailable runtime.", *Filename);
+		}
+	};
 
 	TArray<uint8> FileData;
-
-	if (FFileHelper::LoadFileToArray(FileData, *Filename))
+	if (!FFileHelper::LoadFileToArray(FileData, *Filename))
 	{
-		uint64 Offset = 0;
-
-		if (FileData.Num() < sizeof(uint32) * 2)
-		{
-			UE_LOGF(LogNeuralMorphModel, Error, "The file is not a valid neural morph network file!");
-			return false;
-		}
-
-		uint32 Magic;
-		UE::NeuralMorphModel::Private::Serialization::Load(Offset, Magic, FileData);
-		if (Magic != UE::NeuralMorphModel::Private::MagicNumber)
-		{
-			UE_LOGF(LogNeuralMorphModel, Error, "The file is not a valid neural morph network file!");
-			return false;
-		}
-
-		uint32 Version;
-		UE::NeuralMorphModel::Private::Serialization::Load(Offset, Version, FileData);
-		if (Version != UE::NeuralMorphModel::Private::VersionNumber)
-		{
-			UE_LOGF(LogNeuralMorphModel, Error, "The file is not a supported version of neural morph network file!");
-			return false;
-		}
-
-		// Load General Info
-
-		uint32 ModeValue;
-		UE::NeuralMorphModel::Private::Serialization::Load(Offset, ModeValue, FileData);
-		Mode = (ModeValue == 0) ? ENeuralMorphMode::Local : ENeuralMorphMode::Global;
-		UE::NeuralMorphModel::Private::Serialization::Load(Offset, NumMorphs, FileData);
-		UE::NeuralMorphModel::Private::Serialization::Load(Offset, NumMorphsPerBone, FileData);
-		UE::NeuralMorphModel::Private::Serialization::Load(Offset, NumBones, FileData);
-		UE::NeuralMorphModel::Private::Serialization::Load(Offset, NumCurves, FileData);
-		UE::NeuralMorphModel::Private::Serialization::Load(Offset, NumGroups, FileData);
-		UE::NeuralMorphModel::Private::Serialization::Load(Offset, NumItemsPerGroup, FileData);
-		UE::NeuralMorphModel::Private::Serialization::Load(Offset, NumFloatsPerCurve, FileData);
-
-		// Load Mean / Std
-
-		InputMeans.SetNumUninitialized(GetNumInputs());
-		InputStd.SetNumUninitialized(GetNumInputs());
-
-		UE::NeuralMorphModel::Private::Serialization::Load(Offset, InputMeans, FileData);
-		UE::NeuralMorphModel::Private::Serialization::Load(Offset, InputStd, FileData);
-
-		// Load NNE Runtime Name
-
-		FString RuntimeName;
-		UE::NeuralMorphModel::Private::Serialization::Load(Offset, RuntimeName, FileData);
-
-		ensureMsgf(RuntimeName == TEXT("NNERuntimeBasicCpu"), TEXT("Currently only NNERuntimeBasicCpu runtime is supported"));
-
-		// Load Main Network
-
-		if (!MainModelData)
-		{
-			MainModelData = NewObject<UNNEModelData>(this);
-		}
-		
-		uint32 MainModelSize;
-		UE::NeuralMorphModel::Private::Serialization::Load(Offset, MainModelSize, FileData);
-		UE::NeuralMorphModel::Private::Serialization::Align(Offset, 64);
-		MainModelData->Init(TEXT("ubnne"), TConstArrayView<uint8>(FileData).Slice(Offset, MainModelSize));
-
-		Offset += MainModelSize;
-
-		// If we're in local mode and we have groups, load Group Network
-
-		if (NumGroups > 0 && Mode == ENeuralMorphMode::Local)
-		{
-			if (!GroupModelData)
-			{
-				GroupModelData = NewObject<UNNEModelData>(this);
-			}
-			
-			uint32 GroupModelSize;
-			UE::NeuralMorphModel::Private::Serialization::Load(Offset, GroupModelSize, FileData);
-			UE::NeuralMorphModel::Private::Serialization::Align(Offset, 64);
-			GroupModelData->Init(TEXT("ubnne"), TConstArrayView<uint8>(FileData).Slice(Offset, GroupModelSize));
-
-			Offset += GroupModelSize;
-		}
-
-		// Create models
-
-		ensureMsgf(FModuleManager::Get().LoadModule(TEXT("NNERuntimeBasicCpu")), TEXT("Unable to load module for NNE runtime NNERuntimeBasicCpu."));
-
-		TWeakInterfacePtr<INNERuntimeCPU> RuntimeCPU = UE::NNE::GetRuntime<INNERuntimeCPU>(TEXT("NNERuntimeBasicCpu"));
-
-		if (ensureMsgf(RuntimeCPU.IsValid(), TEXT("Could not find requested NNE Runtime")))
-		{
-			if (MainModelData)
-			{
-				MainModel = RuntimeCPU->CreateModelCPU(MainModelData);
-			}
-
-			if (GroupModelData)
-			{
-				GroupModel = RuntimeCPU->CreateModelCPU(GroupModelData);
-			}
-		}
-
-		// Done!
-
-		checkf(Offset == FileData.Num(), TEXT("Did not fully parse file contents"));
-
-		UE_LOGF(LogNeuralMorphModel, Display, "Successfully loaded neural morph network from file '%ls'", *Filename);
-		return true;
-	}
-	else
-	{
-		UE_LOGF(LogNeuralMorphModel, Error, "Failed to read file '%ls'!", *Filename);
 		return false;
 	}
+	FNetworkReader Reader(FileData);
+	uint32 Magic = 0;
+	uint32 Version = 0;
+	uint32 ModeValue = 0;
+	if (!Reader.Read(Magic) || Magic != MagicNumber || !Reader.Read(Version) || Version != VersionNumber ||
+		!Reader.Read(ModeValue) || ModeValue > 1 || !Reader.Read(NumMorphs) || !Reader.Read(NumMorphsPerBone) ||
+		!Reader.Read(NumBones) || !Reader.Read(NumCurves) || !Reader.Read(NumGroups) ||
+		!Reader.Read(NumItemsPerGroup) || !Reader.Read(NumFloatsPerCurve))
+	{
+		return false;
+	}
+	Mode = ModeValue == 0 ? ENeuralMorphMode::Local : ENeuralMorphMode::Global;
+	if (NumMorphs < 0 || NumMorphsPerBone < 0 || NumBones < 0 || NumCurves < 0 || NumGroups < 0 || NumItemsPerGroup < 0 ||
+		NumFloatsPerCurve != (Mode == ENeuralMorphMode::Local ? 6 : 1))
+	{
+		return false;
+	}
+	const int64 NumMainInputs = int64(NumBones) * 6 + int64(NumCurves) * NumFloatsPerCurve;
+	const int64 NumMainOutputs = Mode == ENeuralMorphMode::Local ? int64(NumMorphsPerBone) * (int64(NumBones) + NumCurves) : NumMorphs;
+	const int64 NumGroupOutputs = Mode == ENeuralMorphMode::Local ? int64(NumMorphsPerBone) * NumGroups : 0;
+	if (NumMainInputs <= 0 || NumMainInputs > MAX_int32 || NumMainOutputs <= 0 || NumMainOutputs > MAX_int32 ||
+		NumGroupOutputs > MAX_int32 - NumMainOutputs ||
+		(Mode == ENeuralMorphMode::Local && NumGroups > 0 && (NumItemsPerGroup == 0 || int64(NumGroups) * NumItemsPerGroup > MAX_int32 / 6)))
+	{
+		return false;
+	}
+	if (!Reader.ReadFloats(InputMeans, static_cast<int32>(NumMainInputs)) || !Reader.ReadFloats(InputStd, static_cast<int32>(NumMainInputs)))
+	{
+		return false;
+	}
+	for (int32 InputIndex = 0; InputIndex < InputMeans.Num(); ++InputIndex)
+	{
+		if (!FMath::IsFinite(InputMeans[InputIndex]) || !FMath::IsFinite(InputStd[InputIndex]) || InputStd[InputIndex] <= 0.0f)
+		{
+			return false;
+		}
+	}
+	FString RuntimeName;
+	uint32 MainModelSize = 0;
+	TConstArrayView<uint8> MainBytes;
+	if (!Reader.ReadString(RuntimeName) || RuntimeName != TEXT("NNERuntimeBasicCpu") ||
+		!Reader.Read(MainModelSize) || !Reader.ReadBytes(MainBytes, MainModelSize, 64) ||
+		!ValidateNetworkData(MainBytes, GetNumMainInputs(), GetNumMainOutputs()))
+	{
+		return false;
+	}
+	TConstArrayView<uint8> GroupBytes;
+	if (NumGroups > 0 && Mode == ENeuralMorphMode::Local)
+	{
+		uint32 GroupModelSize = 0;
+		if (!Reader.Read(GroupModelSize) || !Reader.ReadBytes(GroupBytes, GroupModelSize, 64) ||
+			!ValidateNetworkData(GroupBytes, GetNumGroupInputs(), GetNumGroupOutputs()))
+		{
+			return false;
+		}
+	}
+	if (!Reader.IsAtEnd() || !FModuleManager::Get().LoadModule(TEXT("NNERuntimeBasicCpu")))
+	{
+		return false;
+	}
+	TWeakInterfacePtr<INNERuntimeCPU> RuntimeCPU = UE::NNE::GetRuntime<INNERuntimeCPU>(TEXT("NNERuntimeBasicCpu"));
+	if (!RuntimeCPU.IsValid())
+	{
+		return false;
+	}
+	MainModelData = NewObject<UNNEModelData>(this);
+	MainModelData->Init(TEXT("ubnne"), MainBytes);
+	MainModel = RuntimeCPU->CreateModelCPU(MainModelData);
+	if (!MainModel)
+	{
+		return false;
+	}
+	if (!GroupBytes.IsEmpty())
+	{
+		GroupModelData = NewObject<UNNEModelData>(this);
+		GroupModelData->Init(TEXT("ubnne"), GroupBytes);
+		GroupModel = RuntimeCPU->CreateModelCPU(GroupModelData);
+		if (!GroupModel)
+		{
+			return false;
+		}
+	}
+	bLoaded = true;
+	UE_LOGF(LogNeuralMorphModel, Display, "Successfully loaded neural morph network from file '%ls'", *Filename);
+	return true;
 }
 
 UNeuralMorphNetworkInstance* UNeuralMorphNetwork::CreateInstance()

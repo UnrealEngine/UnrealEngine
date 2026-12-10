@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Animation/WidgetAnimationState.h"
 
@@ -63,6 +64,7 @@ FWidgetAnimationState::FWidgetAnimationState()
 	bIsBeginningPlay = false;
 	bIsStopping = false;
 	bIsPendingDelete = false;
+	bHasBeenTornDown = false;
 }
 
 void FWidgetAnimationState::Initialize(UWidgetAnimation* InAnimation, UUserWidget* InUserWidget)
@@ -71,6 +73,8 @@ void FWidgetAnimationState::Initialize(UWidgetAnimation* InAnimation, UUserWidge
 	using namespace UE::MovieScene;
 
 	check(InAnimation && InUserWidget);
+
+	bHasBeenTornDown = false;
 
 	Animation = InAnimation;
 	WeakUserWidget = InUserWidget;
@@ -307,6 +311,12 @@ void FWidgetAnimationState::OnBegunPlay()
 void FWidgetAnimationState::OnStopped()
 {
 	using namespace UE::MovieScene;
+
+	if (bHasBeenTornDown)
+	{
+		bIsStopping = false;
+		return;
+	}
 
 	TSharedPtr<FSharedPlaybackState> SharedPlaybackState = WeakPlaybackState.Pin();
 	if (SharedPlaybackState)
@@ -668,14 +678,21 @@ void FWidgetAnimationState::RemoveEvaluationData()
 		FRootInstanceHandle RootInstanceHandle = SharedPlaybackState->GetRootInstanceHandle();
 		FSequenceInstance& RootInstance = Linker->GetInstanceRegistry()->MutateInstance(RootInstanceHandle);
 
+		// Flush any outstanding evaluation so the unlink runs against a fully imported entity set.
+		// FlushOutstanding is a no-op when re-entrantly nested inside an active flush.
 		TSharedRef<FMovieSceneEntitySystemRunner> Runner = Linker->GetRunner();
 		if (Runner->IsCurrentlyEvaluating())
 		{
 			Runner->FlushOutstanding();
 		}
 
-		RootInstance.Ledger.UnlinkEverything(Linker);
-		RootInstance.InvalidateCachedData();
+		// UnlinkEverything migrates entities, which is only valid while the manager is neither locked down
+		// nor being iterated. Skip it when re-entered mid-evaluation rather than mutating a locked manager.
+		if (Linker->EntityManager.CanChangeStructure())
+		{
+			RootInstance.Ledger.UnlinkEverything(Linker);
+			RootInstance.InvalidateCachedData();
+		}
 	}
 
 	if (LegacyPlayer)
@@ -718,6 +735,9 @@ void FWidgetAnimationState::TearDown()
 	LegacyPlayer = nullptr;
 
 	WeakPlaybackState.Reset();
+
+	bIsStopping = false;
+	bHasBeenTornDown = true;
 
 	if (EntitySystemLinker && RootInstanceHandle.IsValid())
 	{

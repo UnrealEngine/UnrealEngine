@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -75,6 +76,7 @@ enum class EGizmoType : uint8
 	NodeProjectorParameter,
 	ClipMorph,
 	ClipMesh,
+	Primitive,
 	Light,
 };
 
@@ -145,12 +147,14 @@ public:
 	virtual void HideGizmoProjectorNodeProjectorConstant() override;
 	virtual void ShowGizmoProjectorNodeProjectorParameter(UCustomizableObjectNodeProjectorParameter& Node) override;
 	virtual void HideGizmoProjectorNodeProjectorParameter() override;
-	virtual void ShowGizmoProjectorParameter(const FString& ParamName, int32 RangeIndex = -1) override;
+	virtual void ShowGizmoProjectorParameter(const FString& ParamName) override;
 	virtual void HideGizmoProjectorParameter() override;
 	virtual void ShowGizmoClipMorph(UCustomizableObjectNodeModifierClipMorph& Node) override;
 	virtual void HideGizmoClipMorph(bool bClearGraphSelectionSet = true) override;
 	virtual void ShowGizmoClipMesh(UCustomizableObjectNode& Node, FTransform* Transform, const UEdGraphPin& MeshPin) override;
 	virtual void HideGizmoClipMesh() override;
+	virtual void ShowGizmoPrimitive(UCustomizableObjectNode& Node, TInstancedStruct<FCustomizableObjectPrimitive>* Primitive, bool bIsParameterDefault) override;
+	virtual void HideGizmoPrimitive() override;
 	virtual void ShowGizmoLight(ULightComponent& SelectedLight) override;
 	virtual void HideGizmoLight() override;
 	virtual UCustomizableObjectEditorProperties* GetEditorProperties() override;

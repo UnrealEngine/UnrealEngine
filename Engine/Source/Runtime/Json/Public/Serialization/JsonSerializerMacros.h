@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -248,6 +249,36 @@
 				Serializer.EndObject(); \
 			} \
 			Serializer.EndObject(); \
+		}
+
+#define JSON_SERIALIZE_OPTIONAL_MAP_SERIALIZABLE(JsonName, OptionalJsonMap, ElementType) \
+		if (Serializer.IsLoading()) \
+		{ \
+			if (Serializer.GetObject()->HasTypedField<EJson::Object>(TEXTVIEW(JsonName))) \
+			{ \
+				TMap<FString, ElementType>& JsonMap = OptionalJsonMap.Emplace(); \
+				TSharedPtr<FJsonObject> JsonObj = Serializer.GetObject()->GetObjectField(TEXTVIEW(JsonName)); \
+				for (auto MapIt = JsonObj->Values.CreateConstIterator(); MapIt; ++MapIt) \
+				{ \
+					ElementType NewEntry; \
+					NewEntry.FromJson(MapIt.Value()->AsObject()); \
+					JsonMap.Add(FString(MapIt.Key()), NewEntry); \
+				} \
+			} \
+		} \
+		else \
+		{ \
+			if (OptionalJsonMap.IsSet()) \
+			{ \
+				Serializer.StartObject(TEXTVIEW(JsonName)); \
+				for (auto It = OptionalJsonMap->CreateIterator(); It; ++It) \
+				{ \
+					Serializer.StartObject(MakeStringView(It.Key())); \
+					It.Value().Serialize(Serializer, true); \
+					Serializer.EndObject(); \
+				} \
+				Serializer.EndObject(); \
+			} \
 		}
 
 #define JSON_SERIALIZE_MAP_ARRAY_SERIALIZABLE(JsonName, JsonMap, ElementType) \

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -16,16 +17,20 @@
 
 #include "CustomizableObjectInstancePrivate.generated.h"
 
+class UDescriptorWrapper;
+
 #define UE_API CUSTOMIZABLEOBJECT_API
 
-namespace UE::Mutable::Private 
+namespace UE::Mutable::Private
 {
 	class FPhysicsBody;
 	class FMesh;
+	class FAnimClass;
+	class FSkeletalMesh;
+	class FGeneratedResourceCache;
 }
 
 struct FMutableModelImageProperties;
-struct FMutableRefSkeletalMeshData;
 struct FMutableImageCacheKey;
 struct FStreamableManager;
 struct FStreamableHandle;
@@ -35,14 +40,8 @@ class UCustomizableObjectExtension;
 class UModelResources;
 
 
-// Log texts
-extern const FString MULTILAYER_PROJECTOR_PARAMETERS_INVALID;
-
-	
 // FParameters encoding
 CUSTOMIZABLEOBJECT_API extern const FString NUM_LAYERS_PARAMETER_POSTFIX;
-CUSTOMIZABLEOBJECT_API extern const FString OPACITY_PARAMETER_POSTFIX;
-CUSTOMIZABLEOBJECT_API extern const FString IMAGE_PARAMETER_POSTFIX;
 CUSTOMIZABLEOBJECT_API extern const FString POSE_PARAMETER_POSTFIX;
 
 
@@ -80,7 +79,16 @@ struct FCustomizableInstanceComponentData
 	TArray<FString> MeshPartPaths;
 #endif
 	
-	UE::Mutable::Private::FSkeletalMeshId LastSkeletalMeshId;
+	UE::Mutable::Private::FSkeletalMeshGeometryId LastSkeletalMeshGeometryId;
+
+	UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FAnimClass> AnimClass;
+	
+	/** Overrides the Post Process Anim Blueprint of the skeletal mesh. */
+	UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FAnimClass> PostProcessAnimClass;
+
+	/** Post Process Anim Blueprint of the skeletal mesh, with its linked anim classes: from the mesh generated in this update,
+	 * or the one published with it in the resource cache. Null if the mesh has none. */
+	UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FAnimClass> MeshPostProcessAnimClass;
 
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<UMaterialInterface>> OverrideMaterials;
@@ -90,29 +98,6 @@ struct FCustomizableInstanceComponentData
 	
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<UMaterialInterface>> OverlayMaterials;
-};
-
-
-USTRUCT()
-struct FAnimInstanceOverridePhysicsAsset
-{
-	GENERATED_BODY()
-
-	UPROPERTY(Transient)
-	int32 PropertyIndex = 0;
-
-	UPROPERTY(Transient)
-	TObjectPtr<UPhysicsAsset> PhysicsAsset;
-};
-
-
-USTRUCT()
-struct FAnimBpGeneratedPhysicsAssets
-{
-	GENERATED_BODY()
-
-	UPROPERTY(Transient)
-	TArray<FAnimInstanceOverridePhysicsAsset> AnimInstancePropertyIndexAndPhysicsAssets;
 };
 
 
@@ -175,6 +160,14 @@ public:
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<const UObject>> ExtensionData;
 	
+	/**
+	 * Assets collected from the user data of the Skeletal Meshes. The user data only holds soft references.
+	 * Done to keep alive the AnimBPs referenced by the animation slots of UCustomizableObjectInstanceUserData.
+	 * TODO: Ad-hoc fix, remove once the assets collected from the user data are owned by the generated resources.
+	 */
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<const UObject>> UserDataAssets;
+
 	/** If check, Mutable will keep the ownership of the generated resources. This means that Mutable may decide to modify or reuse them for performance considerations. */
 	UPROPERTY(EditAnywhere, Category = UpdateOptions)
 	bool bKeepOwnershipOfGeneratedResources = true;
@@ -211,40 +204,28 @@ public:
 	/** Only use as an emergency fallback! Set the reference SkeletalMesh unconditionally to all actors using this instance. It will hitch. */
 	UE_API void ForceSetReferenceSkeletalMesh() const;
 
-	UE_API const TArray<FAnimInstanceOverridePhysicsAsset>* GetGeneratedPhysicsAssetsForAnimInstance(TSubclassOf<UAnimInstance> AnimInstance) const;
+	/**
+	 * Removes from a component the overlay material and Post Process Anim Blueprint override if ApplyToSkeletalMeshComponent
+	 * sets them from ComponentData and the component still holds them, before another mesh is set on it. Other values are kept. The
+	 * anim class is kept: it belongs to the component, while the next mesh brings its own Post Process Anim Blueprint.
+	 * @param ComponentData What was applied to the component, null if nothing was.
+	 * @param NextSkeletalMesh The mesh about to be set, which then initializes the animation with its own Post Process Anim Blueprint.
+	 */
+	void RemoveAppliedComponentData(USkeletalMeshComponent& Component, const FCustomizableInstanceComponentData* ComponentData, const USkeletalMesh* NextSkeletalMesh) const;
 
 #if WITH_EDITORONLY_DATA
 	UE_API void RegenerateImportedModels(const TSharedRef<FUpdateContextPrivate>& OperationData);
 #endif
 	
 	UE_API FCustomizableInstanceComponentData* GetComponentData(const FName& ComponentName);
-	UE_API FCustomizableInstanceComponentData& GetComponentData(UE::Mutable::Private::FComponentId ComponentId);
+	UE_API FCustomizableInstanceComponentData* GetComponentData(UE::Mutable::Private::FComponentId ComponentId);
 	
 	UE_API void InvalidateGeneratedData();
 	
-	UE_API int32 GetState() const;
-
-	UE_API void SetState(int32 InState);
-
 	UE_API FCustomizableObjectInstanceDescriptor& GetDescriptor() const;
 
 	UE_API void CopyParametersFromInstance(UCustomizableObjectInstance* Instance);
-	
-	/** Finds in IntParameters a parameter with name ParamName, returns the index if found, -1 otherwise. */
-	UE_API int32 FindIntParameterNameIndex(const FString& ParamName) const;
 
-	/** Finds in FloatParameters a parameter with name ParamName, returns the index if found, -1 otherwise. */
-	UE_API int32 FindFloatParameterNameIndex(const FString& ParamName) const;
-
-	/** Finds in BoolParameters a parameter with name ParamName, returns the index if found, -1 otherwise. */
-	UE_API int32 FindBoolParameterNameIndex(const FString& ParamName) const;
-
-	/** Finds in VectorParameters a parameter with name ParamName, returns the index if found, -1 otherwise. */
-	UE_API int32 FindVectorParameterNameIndex(const FString& ParamName) const;
-
-	/** Finds in ProjectorParameters a parameter with name ParamName, returns the index if found, -1 otherwise. */
-	UE_API int32 FindProjectorParameterNameIndex(const FString& ParamName) const;
-	
 	UE_API bool IsParameterRelevant(uint32 ParameterIndex) const;
 
 	UE_API UCustomizableObjectInstance* GetPublic() const;
@@ -255,16 +236,13 @@ public:
 	UPROPERTY(Transient)
 	TArray<FCustomizableInstanceComponentData> ComponentsData;
 
-	UPROPERTY(Transient, Category = Animation, editfixedsize, VisibleAnywhere)
-	TMap<TSubclassOf<UAnimInstance>, FAnimBpGeneratedPhysicsAssets> AnimBpPhysicsAssets;
-
 private:
 	ECOInstanceFlags InstanceFlagsPrivate = ECOInstanceFlags::ECONone;
 
 public:
-	/** Copy of the descriptor of the latest successful update. */
+	/** Descriptor of the latest successful update. Null until the first successful update. */
 	UPROPERTY(Transient)
-	FCustomizableObjectInstanceDescriptor CommittedDescriptor;
+	TObjectPtr<UDescriptorWrapper> CommittedDescriptor;
 
 	/** Hash of the descriptor copy of the latest successful update. */
 	FDescriptorHash CommittedDescriptorHash;
@@ -300,23 +278,23 @@ public:
 };
 
 
-UE_API UPhysicsAsset* GetOrBuildMainPhysicsAsset(const TSharedRef<FUpdateContextPrivate>& Context, TObjectPtr<UPhysicsAsset> TamplateAsset, const UE::Mutable::Private::FPhysicsBody* PhysicsBody, bool bDisableCollisionBetweenAssets, int32 ComponentIndex);
+UE_API UPhysicsAsset* GetOrBuildMainPhysicsAsset(TObjectPtr<UPhysicsAsset> TamplateAsset, const UE::Mutable::Private::FSkeletalMesh& MutableSkeletalMesh, bool bDisableCollisionBetweenAssets);
 
-UE_API USkeleton* MergeSkeletons(const TArray<TObjectPtr<USkeleton>>& SkeletonsToMerge, UCustomizableObject& CustomizableObject, bool& bOutCreatedNewSkeleton);
+UE_API USkeleton* MergeSkeletons(const TArray<TObjectPtr<USkeleton>>& SkeletonsToMerge, UCustomizableObject& CustomizableObject, UE::Mutable::Private::FGeneratedResourceCache& ResourceCache, bool& bOutCreatedNewSkeleton);
 
-UE_API void InitSkeletalMeshData(const TSharedRef<FUpdateContextPrivate>& Context, USkeletalMesh* SkeletalMesh, const FMutableRefSkeletalMeshData& RefSkeletalMeshData, const UCustomizableObject& CustomizableObject, const TSharedPtr<FInstanceUpdateData::FComponent>& Component);
+UE_API void InitSkeletalMeshData(USkeletalMesh& SkeletalMesh, const UE::Mutable::Private::FSkeletalMesh& MutableSkeletalMesh);
 
-UE_API void BuildOrCopyClothingData(const TSharedRef<FUpdateContextPrivate>& Context, USkeletalMesh* SkeletalMesh, const UModelResources& CustomizableObjectInstance, int32 InstanceComponentIndex);
+UE_API void BuildOrCopyClothingData(USkeletalMesh& SkeletalMesh, const UE::Mutable::Private::FSkeletalMesh& MutableSkeletalMesh);
 
-UE_API bool BuildSkeletonData(const TSharedRef<FUpdateContextPrivate>& Context, USkeletalMesh& SkeletalMesh, int32 ComponentIndex);
+UE_API bool BuildSkeletonData(UCustomizableObject& CustomizableObject, UE::Mutable::Private::FGeneratedResourceCache& ResourceCache, USkeletalMesh& SkeletalMesh, const UE::Mutable::Private::FSkeletalMesh& MutableSkeletalMesh);
 
-UE_API void BuildMeshSockets(USkeletalMesh* SkeletalMesh, const UModelResources& ModelResources, const FMutableRefSkeletalMeshData& RefSkeletalMeshData, UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FMesh>& MutableMesh);
+UE_API void BuildMeshSockets(USkeletalMesh& SkeletalMesh, const UE::Mutable::Private::FSkeletalMesh& MutableSkeletalMesh);
 
-UE_API bool BuildOrCopyRenderData(const TSharedRef<FUpdateContextPrivate>& Context, USkeletalMesh* SkeletalMesh, UCustomizableObjectInstance* CustomizableObjectInstance, int32 ComponentIndex);
+UE_API bool BuildOrCopyRenderData(const TSharedRef<FUpdateContextPrivate>& Context, USkeletalMesh& SkeletalMesh, const UE::Mutable::Private::FSkeletalMesh& MutableSkeletalMesh, int32 ComponentIndex);
 
-UE_API void BuildOrCopyElementData(const TSharedRef<FUpdateContextPrivate>& Context, USkeletalMesh* SkeletalMesh, int32 ComponentIndex);
+UE_API void BuildOrCopyElementData(const TSharedRef<FUpdateContextPrivate>& Context, USkeletalMesh& SkeletalMesh, const UE::Mutable::Private::FSkeletalMesh& MutableSkeletalMesh, int32 ComponentIndex);
 
-UE_API void BuildOrCopyMorphTargetsData(const TSharedRef<FUpdateContextPrivate>& Context, USkeletalMesh* SkeletalMesh, int32 ComponentIndex);
+UE_API void BuildOrCopyMorphTargetsData(const TSharedRef<FUpdateContextPrivate>& Context, USkeletalMesh& SkeletalMesh, const UE::Mutable::Private::FSkeletalMesh& MutableSkeletalMesh, int32 ComponentIndex);
 
 UE_API UE::Tasks::FTask LoadAdditionalAssetsAndData(const TSharedRef<FUpdateContextPrivate>& Context);
 

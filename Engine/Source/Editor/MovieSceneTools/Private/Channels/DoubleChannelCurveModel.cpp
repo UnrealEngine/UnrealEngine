@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Channels/DoubleChannelCurveModel.h"
 
@@ -172,10 +173,12 @@ TUniquePtr<IBufferedCurveModel> FDoubleChannelCurveModel::CreateBufferedCurveCop
 		TRange<FFrameNumber> TotalRange = ChannelData.GetTotalRange();
 		ChannelData.GetKeys(TotalRange, nullptr, &TargetKeyHandles);
 
+		const int32 NumKeys = GetNumKeys();
 		TArray<FKeyPosition> KeyPositions;
-		KeyPositions.SetNumUninitialized(GetNumKeys());
+		KeyPositions.SetNumUninitialized(NumKeys);
 		TArray<FKeyAttributes> KeyAttributes;
-		KeyAttributes.SetNumUninitialized(GetNumKeys());
+		// Initialized, since the getter sets only the attributes a key has and a curve the copy is applied onto tests each flag
+		KeyAttributes.SetNum(NumKeys);
 		GetKeyPositions(TargetKeyHandles, KeyPositions);
 		GetKeyAttributes(TargetKeyHandles, KeyAttributes);
 

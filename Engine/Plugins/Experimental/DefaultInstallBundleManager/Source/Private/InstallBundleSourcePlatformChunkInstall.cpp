@@ -1,9 +1,11 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "InstallBundleSourcePlatformChunkInstall.h"
 #if WITH_PLATFORM_INSTALL_BUNDLE_SOURCE
 #include "DefaultInstallBundleManagerPrivate.h"
 
+#include "InstallBundleManagerError.h"
 #include "InstallBundleManagerUtil.h"
 #include "InstallBundleManagerInterface.h"
 
@@ -128,12 +130,13 @@ FInstallBundleSourceInitInfo FInstallBundleSourcePlatformChunkInstall::Init(TSha
 
 	if (!PlatformChunkInstall->SupportsBundleSource() || !PlatformChunkInstall->IsAvailable())
 	{
-		LOG_SOURCE_CHUNKINSTALL(Display, TEXT("Platform chunk installer doesn't support bundles or this is not a packaged build, attempting to fallback to next bundle source."));
-
 		InitState = EInstallBundleManagerInitState::Failed;
 
-		InitInfo.Result = EInstallBundleManagerInitResult::BuildMetaDataNotFound;
+		InitInfo.Error = UE::InstallBundleManager::InitBuildMetaDataNotFound(TEXT("Platform chunk installer doesn't support bundles or this is not a packaged build, attempting to fallback to next bundle source."));
 		InitInfo.bShouldUseFallbackSource = true;
+
+		LOG_SOURCE_CHUNKINSTALL(Display, TEXT("%s"), *InitInfo.Error->CreateErrorMessage().ToString());
+
 		return InitInfo;
 	}
 
@@ -155,7 +158,7 @@ void FInstallBundleSourcePlatformChunkInstall::AsyncInit(FInstallBundleSourceIni
 
 	struct AsyncInitContext
 	{
-		EInstallBundleManagerInitResult InitResult = EInstallBundleManagerInitResult::OK;
+		TOptional<UE::UnifiedError::FError> InitError;
 
 		TSet<FName> NamedChunks;
 		TMap<FName, FBundleInfo> BundleInfoMap;
@@ -181,7 +184,7 @@ void FInstallBundleSourcePlatformChunkInstall::AsyncInit(FInstallBundleSourceIni
 		const FConfigFile* InstallBundleConfig = GConfig->FindConfigFile(GInstallBundleIni);
 		if (!InstallBundleConfig)
 		{
-			Context->InitResult = EInstallBundleManagerInitResult::ConfigurationError;
+			Context->InitError = UE::InstallBundleManager::InitConfigurationError(TEXT("No Install Bundle Config Found."));
 			return;
 		}
 
@@ -330,9 +333,9 @@ void FInstallBundleSourcePlatformChunkInstall::AsyncInit(FInstallBundleSourceIni
 		check(IsInGameThread());
 
 		FInstallBundleSourceAsyncInitInfo InitInfo;
-		InitInfo.Result = Context->InitResult;
+		InitInfo.Error = Context->InitError;
 
-		if (InitInfo.Result == EInstallBundleManagerInitResult::OK)
+		if (!InitInfo.Error.IsSet())
 		{
 			// initialization succeeded - store the initialized data
 			BundleInfoMap = MoveTemp(Context->BundleInfoMap);
@@ -347,12 +350,13 @@ void FInstallBundleSourcePlatformChunkInstall::AsyncInit(FInstallBundleSourceIni
 		}
 		else
 		{
-			LOG_SOURCE_CHUNKINSTALL(Error, TEXT("Initialization Failed - %s"), LexToString(InitInfo.Result));
+			LOG_SOURCE_CHUNKINSTALL(Error, TEXT("Initialization Failed - %s"), *InitInfo.Error->CreateErrorMessage().ToString());
 			InitState = EInstallBundleManagerInitState::Failed;
 		}
 
-		LOG_SOURCE_CHUNKINSTALL(Display, TEXT("Fire Init Analytic: %s"), LexToString(InitInfo.Result));
-		InstallBundleManagerAnalytics::FireEvent_InitBundleSourcePlatformChunkInstallComplete(AnalyticsProvider.Get(), LexToString(InitInfo.Result));
+		const FString InitResultString = InitInfo.Error.IsSet() ? InitInfo.Error->CreateErrorMessage().ToString() : TEXT("OK");
+		LOG_SOURCE_CHUNKINSTALL(Display, TEXT("Fire Init Analytic: %s"), *InitResultString);
+		InstallBundleManagerAnalytics::FireEvent_InitBundleSourcePlatformChunkInstallComplete(AnalyticsProvider.Get(), InitResultString);
 
 		OnInitCompleteCallback.Execute(AsShared(), MoveTemp(InitInfo));
 	};
@@ -369,8 +373,8 @@ void FInstallBundleSourcePlatformChunkInstall::AsyncInit(FInstallBundleSourceIni
 		}
 		else
 		{
-			LOG_SOURCE_CHUNKINSTALL(Error, TEXT("Initialization Failed - platform chunk installer async init failed"));
-			Context->InitResult = EInstallBundleManagerInitResult::ConfigurationError;
+			Context->InitError = UE::InstallBundleManager::InitConfigurationError(TEXT("platform chunk installer async init failed"));
+			LOG_SOURCE_CHUNKINSTALL(Error, TEXT("Initialization Failed - %s"), *Context->InitError->CreateErrorMessage().ToString());
 			OnAsyncInitComplete();
 		}
 	};
@@ -410,6 +414,12 @@ bool FInstallBundleSourcePlatformChunkInstall::QueryPersistentBundleInfo(FInstal
 	}
 
 	return true;
+}
+
+
+bool FInstallBundleSourcePlatformChunkInstall::ShouldProcessBundle(const FConfigFile& Config, const FString& Section) const
+{
+	return InstallBundleUtil::IsPlatformInstallBundlePredicate(Config, Section);
 }
 
 

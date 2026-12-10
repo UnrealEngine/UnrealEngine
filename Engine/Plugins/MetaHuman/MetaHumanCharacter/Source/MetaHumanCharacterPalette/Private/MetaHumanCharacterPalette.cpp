@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "MetaHumanCharacterPalette.h"
 
@@ -11,6 +12,7 @@
 #include "MetaHumanPaletteItemPath.h"
 #include "MetaHumanWardrobeItem.h"
 #include "MetaHumanCollectionPipeline.h"
+#include "MetaHumanScriptEditPolicy.h"
 
 #include "Logging/StructuredLog.h"
 
@@ -153,6 +155,16 @@ bool UMetaHumanCharacterPalette::TryAddItemFromWardrobeItem(FName SlotName, UMet
 		UE_LOGFMT(LogMetaHumanCharacterPalette, Error, "Slot '{SlotName}' doesn't support asset type of Wardrobe Item '{WardrobeItem}'", SlotName.ToString(), WardrobeItem->GetName());
 		return false;
 	}
+}
+
+bool UMetaHumanCharacterPalette::K2_TryAddItemFromWardrobeItem(FName SlotName, UMetaHumanWardrobeItem* WardrobeItem, FMetaHumanPaletteItemKey& OutNewItemKey)
+{
+	if (!UE::MetaHuman::Private::CanScriptDirectlyEdit(this, TEXT("TryAddItemFromWardrobeItem"), TEXT("Use add_wardrobe_item on the handle from unreal.MetaHumanCollectionEditingSubsystem.open_collection_session, then apply_changes.")))
+	{
+		return false;
+	}
+
+	return TryAddItemFromWardrobeItem(SlotName, WardrobeItem, OutNewItemKey);
 }
 
 bool UMetaHumanCharacterPalette::TryRemoveItem(const FMetaHumanPaletteItemKey& ExistingKey)

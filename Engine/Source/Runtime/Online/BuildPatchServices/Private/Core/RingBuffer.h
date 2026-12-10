@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 #pragma once
 
 #include "CoreMinimal.h"
@@ -91,8 +92,8 @@ public:
 	 * @param Index	The index into the FIFO buffer
 	 * @return	The data word
 	 */
-	FORCEINLINE const DataType& operator[](const int32& Index) const;
-	FORCEINLINE DataType& operator[](const int32& Index);
+	FORCEINLINE const DataType& operator[](const int32 Index) const;
+	FORCEINLINE DataType& operator[](const int32 Index);
 
 	/**
 	 * Gets the last data word in the FIFO (i.e. most recently pushed).
@@ -154,14 +155,31 @@ private:
 	// The data memory
 	DataType* Data;
 
-	// Value keeping track of free space
-	uint32 NumDataAvailable;
-
 	// Value keeping track of the next data index
 	uint32 DataIndex;
 
 	// Value to keep track of total amount of data Enqueued
 	uint64 TotalNumDataPushed;
+
+	// Value to keep track of total amount of data Dequeued
+	mutable uint64 TotalNumDataPopped;
+
+	uint32 NumDataAvailable() const
+	{
+		// Overall balance of data pushed
+		uint64 Available = TotalNumDataPushed - TotalNumDataPopped;
+
+		// We never have more than actually fits in the buffer, though
+		if (Available > BufferDataSize)
+		{
+			// Implicitly pop all the older data
+			TotalNumDataPopped = TotalNumDataPushed - BufferDataSize;
+			Available = BufferDataSize;
+		}
+
+		// After clamping to uint32 BufferDataSize, we know we fit in uint32
+		return static_cast<uint32>(Available);
+	}
 };
 
 /* TRingBuffer implementation
@@ -184,23 +202,17 @@ template< typename DataType >
 void TRingBuffer< DataType >::Empty()
 {
 	FMemory::Memzero(Data, sizeof(DataType)* BufferDataSize);
-	NumDataAvailable = 0;
 	DataIndex = 0;
 	TotalNumDataPushed = 0;
+	TotalNumDataPopped = 0;
 }
 
 template< typename DataType >
 void TRingBuffer< DataType >::Enqueue(const DataType& Val)
 {
 	Data[DataIndex++] = Val;
-
-	if (DataIndex == BufferDataSize)
-	{
-		DataIndex = 0;
-	}
-
+	DataIndex = (DataIndex == BufferDataSize) ? 0 : DataIndex; // wrap around
 	++TotalNumDataPushed;
-	NumDataAvailable = FMath::Clamp< uint32 >(NumDataAvailable + 1, 0, BufferDataSize);
 }
 
 template< typename DataType >
@@ -209,17 +221,16 @@ void TRingBuffer< DataType >::Enqueue(const DataType* ValBuf, const uint32& BufL
 	check(BufLen <= BufferDataSize);
 	const uint32 FirstPartLen = BufferDataSize - DataIndex;
 	FMemory::Memcpy(Data + DataIndex, ValBuf, sizeof(DataType)* FMath::Min(FirstPartLen, BufLen));
+	DataIndex += BufLen;
 	if (FirstPartLen < BufLen)
 	{
 		FMemory::Memcpy(Data, ValBuf + FirstPartLen, sizeof(DataType)* (BufLen - FirstPartLen));
 	}
-	DataIndex += BufLen;
 	if (DataIndex >= BufferDataSize)
 	{
-		DataIndex -= BufferDataSize;
+		DataIndex -= BufferDataSize; // wrap around
 	}
 	TotalNumDataPushed += BufLen;
-	NumDataAvailable = FMath::Clamp<uint32>(NumDataAvailable + BufLen, 0, BufferDataSize);
 }
 
 template< typename DataType >
@@ -227,7 +238,7 @@ bool TRingBuffer< DataType >::Dequeue(DataType& ValOut)
 {
 	if (Peek(ValOut))
 	{
-		NumDataAvailable = FMath::Clamp< uint32 >(NumDataAvailable - 1, 0, BufferDataSize);
+		++TotalNumDataPopped;
 		return true;
 	}
 	else
@@ -240,14 +251,14 @@ template< typename DataType >
 uint32 TRingBuffer< DataType >::Dequeue(DataType* ValBuf, const uint32& BufLen)
 {
 	const uint32 DataProvided = Peek(ValBuf, BufLen);
-	NumDataAvailable -= DataProvided;
+	TotalNumDataPopped += DataProvided;
 	return DataProvided;
 }
 
 template< typename DataType >
 bool TRingBuffer< DataType >::Peek(DataType& ValOut) const
 {
-	if (NumDataAvailable > 0)
+	if (TotalNumDataPushed != TotalNumDataPopped)
 	{
 		ValOut = Bottom();
 		return true;
@@ -261,7 +272,7 @@ bool TRingBuffer< DataType >::Peek(DataType& ValOut) const
 template< typename DataType >
 uint32 TRingBuffer< DataType >::Peek(DataType* ValBuf, const uint32& BufLen) const
 {
-	const uint32 DataProvided = FMath::Min(BufLen, NumDataAvailable);
+	const uint32 DataProvided = FMath::Min(BufLen, NumDataAvailable());
 	const uint32 BottomIdx = BottomIndex();
 	const uint32 BottomPartLen = BufferDataSize - BottomIdx;
 	FMemory::Memcpy(ValBuf, Data + BottomIdx, sizeof(DataType)* FMath::Min(BottomPartLen, DataProvided));
@@ -288,12 +299,13 @@ int32 TRingBuffer< DataType >::SerialCompare(const DataType* SerialBuffer, uint3
 template< typename DataType >
 void TRingBuffer< DataType >::GetShaHash(FSHAHash& OutHash) const
 {
-	const uint32 FirstPartLen = FMath::Min(BufferDataSize - DataIndex, NumDataAvailable);
+	const uint32 Available = NumDataAvailable();
+	const uint32 FirstPartLen = FMath::Min(BufferDataSize - DataIndex, Available);
 	FSHA1 Sha;
 	Sha.Update(Data + BottomIndex(), sizeof(DataType) * FirstPartLen);
-	if (FirstPartLen < NumDataAvailable)
+	if (FirstPartLen < Available)
 	{
-		Sha.Update(Data, sizeof(DataType) * (NumDataAvailable - FirstPartLen));
+		Sha.Update(Data, sizeof(DataType) * (Available - FirstPartLen));
 	}
 	Sha.Final();
 	Sha.GetHash(OutHash.Hash);
@@ -309,15 +321,19 @@ void TRingBuffer< DataType >::Serialize(DataType* SerialBuffer) const
 }
 
 template< typename DataType >
-FORCEINLINE const DataType& TRingBuffer< DataType >::operator[](const int32& Index) const
+FORCEINLINE const DataType& TRingBuffer< DataType >::operator[](const int32 Index) const
 {
-	return Data[(BottomIndex() + Index) % BufferDataSize];
+	uint32 EffectiveIndex = BottomIndex() + Index;
+	EffectiveIndex -= (EffectiveIndex >= BufferDataSize) ? BufferDataSize : 0;
+	return Data[EffectiveIndex];
 }
 
 template< typename DataType >
-FORCEINLINE DataType& TRingBuffer< DataType >::operator[](const int32& Index)
+FORCEINLINE DataType& TRingBuffer< DataType >::operator[](const int32 Index)
 {
-	return Data[(BottomIndex() + Index) % BufferDataSize];
+	uint32 EffectiveIndex = BottomIndex() + Index;
+	EffectiveIndex -= (EffectiveIndex >= BufferDataSize) ? BufferDataSize : 0;
+	return Data[EffectiveIndex];
 }
 
 template< typename DataType >
@@ -347,13 +363,14 @@ FORCEINLINE DataType& TRingBuffer< DataType >::Bottom()
 template< typename DataType >
 FORCEINLINE uint32 TRingBuffer< DataType >::TopIndex() const
 {
-	return (DataIndex + BufferDataSize - 1) % BufferDataSize;
+	return (DataIndex > 0) ? (DataIndex - 1) : (BufferDataSize - 1);
 }
 
 template< typename DataType >
 FORCEINLINE uint32 TRingBuffer< DataType >::BottomIndex() const
 {
-	return (DataIndex + BufferDataSize - NumDataAvailable) % BufferDataSize;
+	uint32 NumAvailable = NumDataAvailable();
+	return (DataIndex >= NumAvailable) ? (DataIndex - NumAvailable) : (DataIndex + BufferDataSize - NumAvailable);
 }
 
 template< typename DataType >
@@ -371,7 +388,7 @@ FORCEINLINE uint32 TRingBuffer< DataType >::RingDataSize() const
 template< typename DataType >
 FORCEINLINE uint32 TRingBuffer< DataType >::RingDataUsage() const
 {
-	return NumDataAvailable;
+	return NumDataAvailable();
 }
 
 template< typename DataType >

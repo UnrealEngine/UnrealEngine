@@ -1,7 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "../Common.ush"
 #include "../SHCommon.ush"
+#include "../TranslucencyVolumeEncoding.ush"
 #include "../MonteCarlo.ush"
 #include "../OctahedralCommon.ush"
 #include "../SceneTextureParameters.ush"
@@ -277,14 +279,12 @@ void TranslucencyVolumeIntegrateCS(
 
 		// Output for Volumetric Fog which has its own temporal filter
 		{
-			float3 AmbientLightingVector = float3(Lighting.R.V.x, Lighting.G.V.x, Lighting.B.V.x);
-			RWTranslucencyGI0[GridCoordinate] = float4(AmbientLightingVector, 0);
+			float3 AmbientLightingVector;
+			float3 DirectionalLightingVector;
+			EncodeTranslucencyVolumeSH(Lighting, AmbientLightingVector, DirectionalLightingVector);
 
-			float3 LuminanceWeights = AmbientLightingVector.rgb / (dot(AmbientLightingVector, 1) + 0.00001f);
-			float3 Coefficient0 = float3(Lighting.R.V.y, Lighting.G.V.y, Lighting.B.V.y);
-			float3 Coefficient1 = float3(Lighting.R.V.z, Lighting.G.V.z, Lighting.B.V.z);
-			float3 Coefficient2 = float3(Lighting.R.V.w, Lighting.G.V.w, Lighting.B.V.w);
-			RWTranslucencyGI1[GridCoordinate] = float4(dot(Coefficient0, LuminanceWeights), dot(Coefficient1, LuminanceWeights), dot(Coefficient2, LuminanceWeights), 0);
+			RWTranslucencyGI0[GridCoordinate] = float4(AmbientLightingVector, 0);
+			RWTranslucencyGI1[GridCoordinate] = float4(DirectionalLightingVector, 0);
 		}
 
 		float TranslucencyVolumeIntensityScale = 4;
@@ -309,15 +309,7 @@ void TranslucencyVolumeIntegrateCS(
 			float3 AmbientLightingVector = Texture3DSampleLevel(TranslucencyGIHistory0, TranslucencyGIHistorySampler, HistoryUV, 0).xyz;
 			float3 DirectionalLightingVector = Texture3DSampleLevel(TranslucencyGIHistory1, TranslucencyGIHistorySampler, HistoryUV, 0).xyz;
 
-			FTwoBandSHVectorRGB HistoryLighting;
-			HistoryLighting.R.V.x = AmbientLightingVector.r;
-			HistoryLighting.G.V.x = AmbientLightingVector.g;
-			HistoryLighting.B.V.x = AmbientLightingVector.b;
-			float3 NormalizedAmbientColor = AmbientLightingVector.rgb / ( Luminance( AmbientLightingVector.rgb ) + 0.00001f );
-
-			HistoryLighting.R.V.yzw = DirectionalLightingVector.rgb * NormalizedAmbientColor.r;
-			HistoryLighting.G.V.yzw = DirectionalLightingVector.rgb * NormalizedAmbientColor.g;
-			HistoryLighting.B.V.yzw = DirectionalLightingVector.rgb * NormalizedAmbientColor.b;
+			FTwoBandSHVectorRGB HistoryLighting = DecodeTranslucencyVolumeSH(AmbientLightingVector, DirectionalLightingVector);
 
 			NewHistoryLighting.R.V = lerp(Lighting.R.V, HistoryLighting.R.V, HistoryAlpha);
 			NewHistoryLighting.G.V = lerp(Lighting.G.V, HistoryLighting.G.V, HistoryAlpha);
@@ -326,15 +318,13 @@ void TranslucencyVolumeIntegrateCS(
 	#endif
 
 		{
-			float3 NewHistoryAmbientLighting = float3(NewHistoryLighting.R.V.x, NewHistoryLighting.G.V.x, NewHistoryLighting.B.V.x);
+			float3 NewHistoryAmbientLighting;
+			float3 NewHistoryDirectionalLighting;
+			EncodeTranslucencyVolumeSH(NewHistoryLighting, NewHistoryAmbientLighting, NewHistoryDirectionalLighting);
+
 			int3 NoiseCoord = int3(GridCoordinate.xy, GridCoordinate.z * 8 + View.StateFrameIndexMod8);
 			RWTranslucencyGINewHistory0[GridCoordinate] = float4(QuantizeForFloatRenderTarget(NewHistoryAmbientLighting, NoiseCoord), 0);
-
-			float3 LuminanceWeights = LuminanceFactors();
-			float3 Coefficient0 = float3(NewHistoryLighting.R.V.y, NewHistoryLighting.G.V.y, NewHistoryLighting.B.V.y);
-			float3 Coefficient1 = float3(NewHistoryLighting.R.V.z, NewHistoryLighting.G.V.z, NewHistoryLighting.B.V.z);
-			float3 Coefficient2 = float3(NewHistoryLighting.R.V.w, NewHistoryLighting.G.V.w, NewHistoryLighting.B.V.w);
-			RWTranslucencyGINewHistory1[GridCoordinate] = float4(dot(Coefficient0, LuminanceWeights), dot(Coefficient1, LuminanceWeights), dot(Coefficient2, LuminanceWeights), 0);
+			RWTranslucencyGINewHistory1[GridCoordinate] = float4(NewHistoryDirectionalLighting, 0);
 		}
 	}
 }

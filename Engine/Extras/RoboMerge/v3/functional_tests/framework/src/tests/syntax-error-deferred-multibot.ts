@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 import { FunctionalTest, P4Client, P4Util, RobomergeBranchSpec, Stream } from '../framework'
 import { Perforce } from '../test-perforce'
@@ -38,7 +39,7 @@ function createStreams(p4: Perforce, test: FunctionalTest) {
 // Default bot: default bot #ROBOMERGE directives are processed here.
 // Submitting '#robomerge unknownNode' triggers a syntax error and blocks Main.
 export class SyntaxErrDeferDefaultBot extends FunctionalTest {
-	private mainClient: P4Client
+	private mainClient!: P4Client
 
 	async setup() {
 		await createStreams(this.p4, this)

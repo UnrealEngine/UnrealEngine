@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 	VectorFieldFactory.cpp: Factory for importing a 3D grid of vectors.
@@ -12,7 +13,7 @@
 #include "Factories/VectorFieldStaticFactory.h"
 #include "Factories/ReimportVectorFieldStaticFactory.h"
 #include "EditorFramework/AssetImportData.h"
-#include "Particles/ParticleSystemComponent.h"
+#include "FXSystemComponent.h"
 #include "Components/VectorFieldComponent.h"
 #include "Exporters/VectorFieldExporter.h"
 #include "Editor.h"
@@ -217,9 +218,9 @@ UObject* UVectorFieldStaticFactory::FactoryCreateBinary(
 		ExistingVectorField->ReleaseResource();
 	}
 
-	// Vector field and particle system components need to be reregistered to update vector field instances.
+	// Vector field and FX system components need to be reregistered to update vector field instances.
 	TComponentReregisterContext<UVectorFieldComponent> ReregisterVectorFieldComponents;
-	TComponentReregisterContext<UParticleSystemComponent> ReregisterParticleComponents;
+	TComponentReregisterContext<UFXSystemComponent> ReregisterParticleComponents;
 
 	if ( IsFluidGridAscii( Type ) )
 	{

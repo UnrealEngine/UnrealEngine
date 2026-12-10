@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "CodeGenerator.h"
 #include "Image/ImageBuilder.h"
@@ -8,9 +9,11 @@
 #include "MuR/External/Operation.h"
 #include "MuR/External/TextureAdapter.h"
 #include "MuR/External/VectorAdapter.h"
+#include "MuT/ASTOpConditional.h"
 #include "MuT/NodeExternalOperation.h"
 #include "MuT/NodeExternalParameter.h"
 #include "MuT/NodeExternalSwitch.h"
+#include "MuT/NodeExternalConditional.h"
 
 
 namespace UE::Mutable::Private
@@ -27,12 +30,9 @@ namespace UE::Mutable::Private
 		Key.Node = ExternalNode.get();
 		Key.Options = Options;
 		
+		if (TOptional<FExternalTask> Found = GeneratedExternal.Find(Key))
 		{
-			UE::TUniqueLock Lock(GeneratedExternal.Mutex);
-			if (FGeneratedExternalMap::ValueType* Found = GeneratedExternal.Map.Find(Key))
-			{
-				return *Found;
-			}
+			return *Found;
 		}
 		
 		// Generate for each different type of node
@@ -60,7 +60,14 @@ namespace UE::Mutable::Private
 				Result = GenerateExternal_Switch(Options, Parameter);
 				break;
 			}
-			
+
+		case Node::EType::ExternalConditional:
+			{
+				Ptr<const NodeExternalConditional> Conditional = static_pointer_cast<const NodeExternalConditional>(ExternalNode);
+				Result = GenerateExternal_Conditional(Options, Conditional);
+				break;
+			}
+
 		default:
 			{
 				Result = Tasks::MakeCompletedTask<FExternalGenerationResult>();
@@ -69,11 +76,19 @@ namespace UE::Mutable::Private
 		}
 	
 		// Cache the result
+		const FExternalTask GeneratedTask = Result;
+		Result = GeneratedExternal.FindOrAdd(Key, Result);
+		if (Result != GeneratedTask)
 		{
-			UE::TUniqueLock Lock(GeneratedExternal.Mutex);
-			GeneratedExternal.Map.Add(Key, Result);
+			// The discarded task keeps running; make the result wait for it.
+			FExternalTask StoredTask = Result;
+			Result = Tasks::Launch(UE_SOURCE_LOCATION, [StoredTask]() mutable
+				{
+					return StoredTask.GetResult();
+				},
+				Tasks::Prerequisites(StoredTask, GeneratedTask));
 		}
-		
+
 		return Result;
 	}
 
@@ -254,40 +269,6 @@ namespace UE::Mutable::Private
 			}
 		}
 
-		if (!Found)
-		{
-			// Generate the code for the ranges
-			for (int32 RangeIndex = 0; RangeIndex < ExternalNode->Ranges.Num(); ++RangeIndex)
-			{
-				FGenericGenerationOptions GenericOptions;
-
-				if (Options.MeshStaticOptions.IsSet())
-				{
-					GenericOptions = Options.MeshStaticOptions.GetValue();
-				}
-				else if (Options.ColorOptions.IsSet())
-				{
-					GenericOptions = Options.ColorOptions.GetValue();
-				}
-				else if (Options.ImageOptions.IsSet())
-				{
-					GenericOptions = Options.ImageOptions.GetValue().GenericOptions;
-				}
-				else if (Options.MaterialOptions.IsSet())
-				{
-					GenericOptions = Options.MaterialOptions.GetValue().GenericOptions;
-				}
-				else if (Options.ScalarOptions.IsSet())
-				{
-					GenericOptions = Options.ScalarOptions.GetValue();
-				}
-				
-				FRangeGenerationResult rangeResult;
-				GenerateRange(rangeResult, GenericOptions, ExternalNode->Ranges[RangeIndex]);
-				Op->Ranges.Emplace(Op.get(), rangeResult.sizeOp, rangeResult.rangeName, rangeResult.rangeUID);
-			}
-		}
-
 		FExternalGenerationResult Result;
 		Result.Op = Op;
 		
@@ -361,8 +342,61 @@ namespace UE::Mutable::Private
 			return Result;
 		});
 	}
-	
-	
+
+
+	FExternalTask CodeGenerator::GenerateExternal_Conditional(const FExternalGenerationOptions& Options, const Ptr<const NodeExternalConditional>& ExternalNode)
+	{
+		return Tasks::Launch(UE_SOURCE_LOCATION, [Options, ExternalNode, this]()
+		{
+			Ptr<ASTOpConditional> Op = new ASTOpConditional();
+			Op->type = EOpType::IS_CONDITIONAL;
+
+			// Condition
+			if (ExternalNode->Condition)
+			{
+				FBoolGenerationResult ConditionResult;
+				GenerateBool(ConditionResult, Options.GetGenericOptions(), ExternalNode->Condition);
+				Op->condition = ConditionResult.op;
+			}
+			else
+			{
+				// This argument is required
+				Op->condition = GenerateMissingBoolCode(TEXT("Conditional Condition"), true, ExternalNode->GetMessageContext());
+			}
+
+			check(Op->condition);
+
+			// Options
+			if (ExternalNode->True)
+			{
+				FExternalTask ChildResult = GenerateExternal(Options, ExternalNode->True.get());
+
+				Tasks::AddNested(Tasks::Launch(UE_SOURCE_LOCATION, [ChildResult, Op]() mutable
+				{
+					Op->yes = ChildResult.GetResult().Op;
+				},
+				ChildResult));
+			}
+
+			if (ExternalNode->False)
+			{
+				FExternalTask ChildResult = GenerateExternal(Options, ExternalNode->False.get());
+
+				Tasks::AddNested(Tasks::Launch(UE_SOURCE_LOCATION, [ChildResult, Op]() mutable
+				{
+					Op->no = ChildResult.GetResult().Op;
+				},
+				ChildResult));
+			}
+
+			FExternalGenerationResult Result;
+			Result.Op = Op;
+			
+			return Result;
+		});
+	}
+
+
 	Ptr<ASTOp> CodeGenerator::GenerateMissingExternalCode(const TCHAR* StrWhere, const void* ErrorContext)
 	{
 		// Log a warning

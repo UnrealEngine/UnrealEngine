@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -39,7 +40,7 @@ UENUM()
 enum class EMassFragmentAccess : uint8
 {
 	/** no binding required */
-	None, 
+	None,
 
 	/** We want to read the data from the fragment */
 	ReadOnly,
@@ -175,7 +176,7 @@ private:
 	bool bRequiresGameThreadExecution = false;
 };
 
-/** 
+/**
  *  FMassFragmentRequirements is a structure that describes properties required of an archetype that's a subject of calculations.
  */
 struct FMassFragmentRequirements
@@ -328,7 +329,7 @@ struct FMassFragmentRequirements
 		{
 			AddSparseRequirement(T::StaticStruct(), Presence);
 		}
-		else 
+		else
 		{
 			switch (Presence)
 			{
@@ -613,7 +614,7 @@ struct FMassFragmentRequirements
 		checkfSlow(LinkedEntityFragmentRequirements.FindByPredicate([FragmentType](const FMassFragmentRequirementDescription& Item) { return Item.StructType == FragmentType; }) == nullptr
 			, TEXT("Duplicated linked entity requirements are not supported. %s already present"), *GetNameSafe(FragmentType));
 
-		const bool bHasLinkType = 
+		const bool bHasLinkType =
 			ConstSharedFragmentRequirements.ContainsByPredicate([LinkType](const FMassFragmentRequirementDescription& Item)
 			{
 				return Item.StructType == LinkType;
@@ -714,9 +715,9 @@ struct FMassFragmentRequirements
 
 	MASSENTITY_API void Reset();
 
-	/** 
+	/**
 	 * The function validates requirements we make for queries. See the FMassFragmentRequirements struct description for details.
-	 * Even though the code of the function is non-trivial the consecutive calls will be essentially free due to the result 
+	 * Even though the code of the function is non-trivial the consecutive calls will be essentially free due to the result
 	 * being cached (note that the caching gets invalidated if the composition changes).
 	 * Note: sparse-elements-only requirements are not valid. Use FMassSparseElementIterator instead
 	 * @return whether this query's requirements follow the rules.
@@ -758,6 +759,14 @@ struct FMassFragmentRequirements
 	bool HasOptionalRequirements() const;
 	bool HasSparseRequirements() const;
 	bool HasLinkedEntityRequirements() const;
+	TConstArrayView<FMassFragmentRequirementDescription> GetLinkedEntityFragmentRequirements() const;
+
+	/**
+	 * Returns a 64-bit OR-folded signature of the RequiredAll composition bitsets.
+	 * Used as a fast conservative pre-filter: if (ArchSig & QuerySig) != QuerySig,
+	 * the archetype is guaranteed to NOT match. Lazily computed and cached.
+	 */
+	MASSENTITY_API uint64 GetCompositionSignature() const;
 
 	/**
 	 * Note that DoesArchetypeMatchRequirements functions do not check sparse elements. Sparse elements are not
@@ -787,7 +796,7 @@ protected:
 	void IncrementChangeCounter();
 	void ConsumeIncrementalChangesCount();
 	bool HasIncrementalChanges() const;
-	
+
 	/**
 	 * A helper function that passes the query over to CachedEntityManager.
 	 * Main purpose is to have the implementation in cpp and not include the EntityManager header here
@@ -836,7 +845,7 @@ protected:
 
 	/**
 	 * Fragments that will be accessed on other entities along with this query.
-	 * These do not affect which entities are discovered by this query, but 
+	 * These do not affect which entities are discovered by this query, but
 	 * inform the dependency solver to avoid write contention on these fragments.
 	 * Used by Linked entity access and Indirect entity access.
 	 */
@@ -856,16 +865,26 @@ private:
 	mutable uint16 bPropertiesCached : 1 = false;
 	mutable uint16 bHasPositiveRequirements : 1 = false;
 	mutable uint16 bHasNegativeRequirements : 1 = false;
-	/** 
-	 * Indicates that the requirements specify only optional elements, which means any composition having any one of 
-	 * the optional elements will be accepted. Note that RequiredNone* requirements are handled separately and if specified 
+	/**
+	 * Indicates that the requirements specify only optional elements, which means any composition having any one of
+	 * the optional elements will be accepted. Note that RequiredNone* requirements are handled separately and if specified
 	 * still need to be satisfied.
 	 */
 	mutable uint16 bHasOptionalRequirements : 1 = false;
 	mutable uint16 bHasSparseRequirements : 1 = false;
-	
+	mutable uint16 bSignatureDirty : 1 = true;
+
 	uint16 bInitialized : 1 = false;
 	uint16 IncrementalChangesCount = 0;
+
+	/**
+	 * OR-folded 64-bit signature of RequiredAll composition for fast archetype rejection.
+	 * Lazily computed behind bSignatureDirty. Thread-safety follows the same single-writer
+	 * assumption as bPropertiesCached: FMassFragmentRequirements instances are expected to be
+	 * constructed and mutated on a single thread before they're shared for read-only querying.
+	 * Concurrent first-read from multiple threads while bSignatureDirty is true is not safe.
+	 */
+	mutable uint64 CompositionSignature = 0;
 
 	bool bRequiresGameThreadExecution = false;
 
@@ -1052,128 +1071,128 @@ inline FMassFragmentRequirements& FMassFragmentRequirements::AddTagRequirements<
 }
 
 inline TConstArrayView<FMassFragmentRequirementDescription> FMassFragmentRequirements::GetFragmentRequirements() const
-{ 
-	return FragmentRequirements; 
+{
+	return FragmentRequirements;
 }
 
 inline TConstArrayView<FMassFragmentRequirementDescription> FMassFragmentRequirements::GetChunkFragmentRequirements() const
-{ 
-	return ChunkFragmentRequirements; 
+{
+	return ChunkFragmentRequirements;
 }
 
 inline TConstArrayView<FMassFragmentRequirementDescription> FMassFragmentRequirements::GetConstSharedFragmentRequirements() const
-{ 
-	return ConstSharedFragmentRequirements; 
+{
+	return ConstSharedFragmentRequirements;
 }
 
 inline TConstArrayView<FMassFragmentRequirementDescription> FMassFragmentRequirements::GetSharedFragmentRequirements() const
-{ 
-	return SharedFragmentRequirements; 
+{
+	return SharedFragmentRequirements;
 }
 
 inline const FMassFragmentBitSet& FMassFragmentRequirements::GetRequiredAllFragments() const
-{ 
-	return RequiredAllFragments; 
+{
+	return RequiredAllFragments;
 }
 
 inline const FMassFragmentBitSet& FMassFragmentRequirements::GetRequiredAnyFragments() const
-{ 
-	return RequiredAnyFragments; 
+{
+	return RequiredAnyFragments;
 }
 
 inline const FMassFragmentBitSet& FMassFragmentRequirements::GetRequiredOptionalFragments() const
-{ 
-	return RequiredOptionalFragments; 
+{
+	return RequiredOptionalFragments;
 }
 
 inline const FMassFragmentBitSet& FMassFragmentRequirements::GetRequiredNoneFragments() const
-{ 
-	return RequiredNoneFragments; 
+{
+	return RequiredNoneFragments;
 }
 
 inline const FMassTagBitSet& FMassFragmentRequirements::GetRequiredAllTags() const
-{ 
-	return RequiredAllTags; 
+{
+	return RequiredAllTags;
 }
 
 inline const FMassTagBitSet& FMassFragmentRequirements::GetRequiredAnyTags() const
-{ 
-	return RequiredAnyTags; 
+{
+	return RequiredAnyTags;
 }
 
 inline const FMassTagBitSet& FMassFragmentRequirements::GetRequiredNoneTags() const
-{ 
-	return RequiredNoneTags; 
+{
+	return RequiredNoneTags;
 }
 
 inline const FMassTagBitSet& FMassFragmentRequirements::GetRequiredOptionalTags() const
-{ 
-	return RequiredOptionalTags; 
+{
+	return RequiredOptionalTags;
 }
 
 inline const FMassChunkFragmentBitSet& FMassFragmentRequirements::GetRequiredAllChunkFragments() const
-{ 
-	return RequiredAllChunkFragments; 
+{
+	return RequiredAllChunkFragments;
 }
 
 inline const FMassChunkFragmentBitSet& FMassFragmentRequirements::GetRequiredOptionalChunkFragments() const
-{ 
-	return RequiredOptionalChunkFragments; 
+{
+	return RequiredOptionalChunkFragments;
 }
 
 inline const FMassChunkFragmentBitSet& FMassFragmentRequirements::GetRequiredNoneChunkFragments() const
-{ 
-	return RequiredNoneChunkFragments; 
+{
+	return RequiredNoneChunkFragments;
 }
 
 inline const FMassSharedFragmentBitSet& FMassFragmentRequirements::GetRequiredAllSharedFragments() const
-{ 
-	return RequiredAllSharedFragments; 
+{
+	return RequiredAllSharedFragments;
 }
 
 inline const FMassSharedFragmentBitSet& FMassFragmentRequirements::GetRequiredOptionalSharedFragments() const
-{ 
-	return RequiredOptionalSharedFragments; 
+{
+	return RequiredOptionalSharedFragments;
 }
 
 inline const FMassSharedFragmentBitSet& FMassFragmentRequirements::GetRequiredNoneSharedFragments() const
-{ 
-	return RequiredNoneSharedFragments; 
+{
+	return RequiredNoneSharedFragments;
 }
 
 inline const FMassConstSharedFragmentBitSet& FMassFragmentRequirements::GetRequiredAllConstSharedFragments() const
-{ 
-	return RequiredAllConstSharedFragments; 
+{
+	return RequiredAllConstSharedFragments;
 }
 
 inline const FMassConstSharedFragmentBitSet& FMassFragmentRequirements::GetRequiredOptionalConstSharedFragments() const
-{ 
-	return RequiredOptionalConstSharedFragments; 
+{
+	return RequiredOptionalConstSharedFragments;
 }
 
 inline const FMassConstSharedFragmentBitSet& FMassFragmentRequirements::GetRequiredNoneConstSharedFragments() const
-{ 
-	return RequiredNoneConstSharedFragments; 
+{
+	return RequiredNoneConstSharedFragments;
 }
 
-inline const FMassElementBitSet& FMassFragmentRequirements::GetRequiredAllSparseElements() const 
-{ 
-	return RequiredAllSparseElements; 
+inline const FMassElementBitSet& FMassFragmentRequirements::GetRequiredAllSparseElements() const
+{
+	return RequiredAllSparseElements;
 }
 
-inline const FMassElementBitSet& FMassFragmentRequirements::GetRequiredAnySparseElements() const 
-{ 
-	return RequiredAnySparseElements; 
+inline const FMassElementBitSet& FMassFragmentRequirements::GetRequiredAnySparseElements() const
+{
+	return RequiredAnySparseElements;
 }
 
-inline const FMassElementBitSet& FMassFragmentRequirements::GetRequiredOptionalSparseElements() const 
-{ 
-	return RequiredOptionalSparseElements; 
+inline const FMassElementBitSet& FMassFragmentRequirements::GetRequiredOptionalSparseElements() const
+{
+	return RequiredOptionalSparseElements;
 }
 
-inline const FMassElementBitSet& FMassFragmentRequirements::GetRequiredNoneSparseElements() const 
-{ 
-	return RequiredNoneSparseElements; 
+inline const FMassElementBitSet& FMassFragmentRequirements::GetRequiredNoneSparseElements() const
+{
+	return RequiredNoneSparseElements;
 }
 
 inline const FMassFragmentBitSet& FMassFragmentRequirements::GetIndirectReadOnlyFragments() const
@@ -1186,34 +1205,39 @@ inline const FMassFragmentBitSet& FMassFragmentRequirements::GetIndirectReadWrit
 	return IndirectReadWriteFragments;
 }
 
-inline bool FMassFragmentRequirements::IsInitialized() const 
-{ 
-	return bInitialized; 
+inline bool FMassFragmentRequirements::IsInitialized() const
+{
+	return bInitialized;
 }
 
-inline bool FMassFragmentRequirements::HasPositiveRequirements() const 
-{ 
-	return bHasPositiveRequirements; 
+inline bool FMassFragmentRequirements::HasPositiveRequirements() const
+{
+	return bHasPositiveRequirements;
 }
 
-inline bool FMassFragmentRequirements::HasNegativeRequirements() const 
-{ 
-	return bHasNegativeRequirements; 
+inline bool FMassFragmentRequirements::HasNegativeRequirements() const
+{
+	return bHasNegativeRequirements;
 }
 
-inline bool FMassFragmentRequirements::HasOptionalRequirements() const 
-{ 
-	return bHasOptionalRequirements; 
+inline bool FMassFragmentRequirements::HasOptionalRequirements() const
+{
+	return bHasOptionalRequirements;
 }
 
-inline bool FMassFragmentRequirements::HasSparseRequirements() const 
-{ 
-	return bHasSparseRequirements; 
+inline bool FMassFragmentRequirements::HasSparseRequirements() const
+{
+	return bHasSparseRequirements;
 }
 
 inline bool FMassFragmentRequirements::HasLinkedEntityRequirements() const
-{ 
-	return !LinkedEntityFragmentRequirements.IsEmpty(); 
+{
+	return !LinkedEntityFragmentRequirements.IsEmpty();
+}
+
+inline TConstArrayView<FMassFragmentRequirementDescription> FMassFragmentRequirements::GetLinkedEntityFragmentRequirements() const
+{
+	return TConstArrayView<FMassFragmentRequirementDescription>(LinkedEntityFragmentRequirements);
 }
 
 inline bool FMassFragmentRequirements::DoesRequireGameThreadExecution() const
@@ -1222,9 +1246,10 @@ inline bool FMassFragmentRequirements::DoesRequireGameThreadExecution() const
 }
 
 inline void FMassFragmentRequirements::IncrementChangeCounter()
-{ 
-	++IncrementalChangesCount; 
+{
+	++IncrementalChangesCount;
 	bPropertiesCached = false;
+	bSignatureDirty = true;
 }
 
 inline void FMassFragmentRequirements::ConsumeIncrementalChangesCount()

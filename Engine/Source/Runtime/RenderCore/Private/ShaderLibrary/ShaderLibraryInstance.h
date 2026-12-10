@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 	ShaderLibraryInstance.h: 
@@ -56,9 +57,7 @@ public:
 
 	void ResolvePackageShaderMap(int32 ShaderMapIndex, FCoreDelegates::FIoChunkIdResolvedFunc IoChunkIdResolvedFunc) const;
 
-	void PreloadPackageShaderMap(int32 ShaderMapIndex, FCoreDelegates::FAttachShaderReadRequestFunc AttachShaderReadRequestFunc);
-
-	void ReleasePreloadedPackageShaderMap(int32 ShaderMapIndex);
+	TRefCountPtr<FShaderMapResource_SharedCode> PreloadPackageShaderMap(int32 ShaderMapIndex, FCoreDelegates::FAttachShaderReadRequestFunc AttachShaderReadRequestFunc);
 
 	bool HasContentFrom(const FString& ShaderCodeDir, FString const& InLibraryName) const;
 
@@ -67,6 +66,9 @@ public:
 
 	/** Returns whether the specified shadermap in this library instance is considered resolved. Always true for shader libraries that represent non-IAD containers. */
 	bool IsShaderMapResourceResolved(int32 ShaderMapIndex) const;
+
+	/** Returns true if any FShaderMapResource owned by this instance has at least one FRHIShader created. */
+	bool HasAnyShaderRHICreated() const;
 
 public:
 	FRHIShaderLibraryRef Library;

@@ -1,10 +1,12 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
 #include "Chaos/Declares.h"
 #include "Chaos/ImplicitObject.h"
 #include "Chaos/PhysicsObject.h"
+#include "Chaos/PhysicsProxyHandle.h"
 #include "CollisionQueryParams.h"
 #include "DefaultMovementSet/MovementModifiers/StanceModifier.h"
 #include "MoveLibrary/FloorQueryUtils.h"
@@ -38,11 +40,15 @@ namespace UE::ChaosMover
 		void Reset()
 		{
 			InputCmd.Reset();
-			AuxInputState.AuxStateCollection.Empty();
+			bInputProduced = false;
 		}
 
-		mutable FMoverInputCmdContext InputCmd; // Can be overridden by network physics
-		FMoverAuxStateContext AuxInputState; // Optional aux input state. Not networked
+		// The input produced on the game thread for this frame. The simulation copies it into its own state on the
+		// first substep of the frame, and never modifies it.
+		FMoverInputCmdContext InputCmd;
+		// Set by the backend once it has produced this step's input on the game thread. False when the backend
+		// had no simulation to produce for (pending creation or destruction) or no longer exists. Not networked
+		bool bInputProduced = false;
 	};
 
 	using FSimulationOutputData = ::UE::Mover::FSimulationOutputData;
@@ -74,7 +80,27 @@ namespace UE::ChaosMover
 		uint32 bIsMoving : 1;
 		uint32 bIsDynamic : 1;
 		uint32 bIsGravityEnabled : 1;
+		// Weak handle to the ground proxy, captured at floor query time for deferred validity checks.
+		Chaos::FPhysicsProxyHandle GroundProxyHandle;
+
+		// FloorResult's physics object if this info was built from that floor result and the object's proxy still exists,
+		// null otherwise. Use this rather than reading the floor result's physics object directly: the floor query can be
+		// from an earlier frame and the object deleted since. Only compares FloorResult's pointer, never dereferences it.
+		Chaos::FPhysicsObjectHandle GetGroundPhysicsObject(const FFloorCheckResult& FloorResult) const
+		{
+			return (GroundPhysicsObject && FloorResult.HitResult.PhysicsObject == GroundPhysicsObject && GroundProxyHandle.IsValid())
+				? GroundPhysicsObject
+				: nullptr;
+		}
+
+	private:
+		Chaos::FPhysicsObjectHandle GroundPhysicsObject = nullptr;
 	};
+
+	// Writes FloorResult to CommonBlackboard::LastFloorResult and the FGroundDynamicsInfo built from it to
+	// Blackboard::GroundDynamicsInfo. Readers pair the two entries to find the ground body, so a mode that updates the
+	// floor result should go through this rather than setting LastFloorResult alone. Simulation thread only.
+	CHAOSMOVER_API void SetLastFloorResult(UMoverBlackboard& SimBlackboard, const FFloorCheckResult& FloorResult);
 
 } // namespace UE::ChaosMover
 
@@ -393,29 +419,18 @@ public:
 	virtual void Decay(float DecayAmount) override;
 };
 
+// Interface for velocity-generation parameters.
 UINTERFACE(BlueprintType, MinimalAPI, meta = (CannotImplementInterfaceInBlueprint))
-class UChaosCharacterMovementModeInterface : public UInterface
+class UChaosMotionParametersInterface : public UInterface
 {
 	GENERATED_BODY()
 };
 
-class IChaosCharacterMovementModeInterface
+class IChaosMotionParametersInterface
 {
 	GENERATED_BODY()
 
 public:
-	UFUNCTION(BlueprintCallable, Category=ChaosMover)
-	virtual float GetTargetHeight() const = 0;
-
-	UFUNCTION(BlueprintCallable, Category = ChaosMover)
-	virtual float GetGroundQueryRadius() const = 0;
-
-	UFUNCTION(BlueprintCallable, Category = ChaosMover)
-	virtual float GetMaxWalkSlopeCosine() const = 0;
-
-	UFUNCTION(BlueprintCallable, Category = ChaosMover)
-	virtual bool ShouldCharacterRemainUpright() const = 0;
-
 	UFUNCTION(BlueprintCallable, Category = ChaosMover)
 	virtual float GetMaxSpeed() const = 0;
 
@@ -434,120 +449,168 @@ public:
 	UFUNCTION(BlueprintCallable, Category = ChaosMover)
 	virtual void ClearAccelerationOverride() = 0;
 
-	UFUNCTION(BlueprintCallable, Category = ChaosMover)
-	virtual void UpdateCurrentFloor(const FMoverTimeStep& TimeStep) const = 0;
+	// Air motion parameters. Default implementations return 0/true and do nothing,
+	// so non-air sources (walking) do not need to implement them.
+	virtual float GetFallingDeceleration() const             { return 0.0f; }
+	virtual void  SetFallingDeceleration(float Value)        {}
+	virtual float GetTerminalVerticalSpeed() const           { return 0.0f; }
+	virtual void  SetTerminalVerticalSpeed(float Value)      {}
+	virtual float GetAirControlPercentage() const            { return 0.0f; }
+	virtual void  SetAirControlPercentage(float Value)       {}
+	virtual bool  ShouldClampTerminalVerticalSpeed() const   { return true; }
+	virtual void  SetShouldClampTerminalVerticalSpeed(bool Value) {}
 };
 
-// Interface for mover modes moving on ground like characters, using a character ground constraint
+// Interface for character upright orientation enforcement.
 UINTERFACE(MinimalAPI)
-class UChaosCharacterConstraintMovementModeInterface : public UInterface
+class UChaosCharacterOrientationInterface : public UInterface
 {
 	GENERATED_BODY()
 };
 
-class IChaosCharacterConstraintMovementModeInterface
+class IChaosCharacterOrientationInterface
 {
 	GENERATED_BODY()
 
 public:
-	virtual float GetTargetHeight() const = 0;
+	// Whether this executor enforces an upright orientation on the character particle.
+	// When true: the simulation drives the particle's angular velocity and the constraint
+	// applies a facing target. When false: physics owns rotation.
+	virtual bool ShouldCharacterRemainUpright() const = 0;
+
+	// Set whether the character capsule should be forced upright.
+	virtual void SetShouldCharacterRemainUpright(bool bInValue) = 0;
+};
+
+// Interface for character ground constraint configuration.
+UINTERFACE(MinimalAPI)
+class UChaosCharacterConstraintInterface : public UInterface
+{
+	GENERATED_BODY()
+};
+
+class IChaosCharacterConstraintInterface
+{
+	GENERATED_BODY()
+
+public:
+	// Whether the character ground constraint should be enabled this frame.
 	virtual bool ShouldEnableConstraint() const = 0;
+
+	// Populate constraint force/torque limits from this executor's settings.
 	virtual void UpdateConstraintSettings(Chaos::FCharacterGroundConstraintSettings& ConstraintSettings) const = 0;
+
+	// Desired distance from the capsule center to the floor surface. Used as the
+	// constraint target height and for step-up window calculations in ModifyContacts.
+	virtual float GetTargetHeight() const = 0;
+
+	// Vertical error attenuation [0,1] for the character-ground constraint. Each solver
+	// iteration corrects (1 - damping) of the height error: 0 = full correction per pass
+	// (stiff, snaps to target height); 1 = no vertical correction applied. Also scales
+	// the step-up contact filter window: effective window = (1 + damping) * MaxStepHeight.
+	// Defaults to 0.
+	virtual float GetGroundDamping() const { return 0.0f; }
+};
+
+// Interface for character physics settings: terrain queries and character body behavior.
+UINTERFACE(MinimalAPI)
+class UChaosCharacterFloorInterface : public UInterface
+{
+	GENERATED_BODY()
+};
+
+class IChaosCharacterFloorInterface
+{
+	GENERATED_BODY()
+
+public:
+	// Expected distance from the capsule center to the floor surface when the character
+	// is correctly grounded.
+	virtual float GetExpectedFloorDistance() const = 0;
+	virtual float GetGroundQueryRadius() const = 0;
+	virtual float GetMaxWalkSlopeCosine() const = 0;
+
+	// Radius used for the floor detection sweep during air simulation.
+	// 0 = raycast.
+	virtual float GetFloorQueryRadius() const { return 0.0f; }
+};
+
+// Marker interface for executors that drive the character particle kinematically via
+// the actuation constraint rather than the character ground constraint.
+//
+// No methods are declared because the behavior triggered by this interface
+// (FChaosKinematicActuationBehavior) reads everything it needs from the post-sim
+// context, i.e. the output sync state transform and the simulation's kinematic/actuation
+// API.
+UINTERFACE(MinimalAPI)
+class UChaosKinematicActuationInterface : public UInterface
+{
+	GENERATED_BODY()
+};
+
+class IChaosKinematicActuationInterface
+{
+	GENERATED_BODY()
 };
 
 /**
- * Context passed by mutable reference to all IChaosPreSimulationTickInterface
- * implementations during OnPreSimulationTick. Filled once per tick by the
- * simulation; implementations perform mode-specific pre-simulation setup
- * (floor sweeps, input processing, etc.) via the Simulation pointer.
+ * Context passed by mutable reference during OnPreSimulationTick. InputData is the input the step starts from,
+ * writable; AdditionalOutputData is the step's output for the game thread.
  */
 struct FChaosMoverPreSimContext
 {
-	FMoverTimeStep                              TimeStep;
-	const UE::ChaosMover::FSimulationInputData& InputData;
-	UMoverSimulation*                           Simulation = nullptr;
-};
-
-UINTERFACE(MinimalAPI)
-class UChaosPreSimulationTickInterface : public UInterface
-{
-	GENERATED_BODY()
+	FMoverTimeStep        TimeStep;
+	FMoverDataCollection& InputData;
+	FMoverDataCollection& AdditionalOutputData;
+	UMoverSimulation*     Simulation = nullptr;
 };
 
 /**
- * Interface for pre-simulation tick implementations. Attach this to any
- * UChaosMovementMode or UChaosMoveExecutorBase to opt into the generic
- * OnPreSimulationTick dispatch -- no simulation changes needed.
- *
- * CollectSimulationInterfaces on UChaosMovementMode / UChaosCompositeMovementMode
- * discovers implementors via Cast<> and registers them in
- * FChaosMoverSimulationInterfaceCache::PreSimInterfaces.
- *
- * The simulation calls PreSimulationTick_Async for every collected interface
- * after updating the sync state from the physics particle each tick.
- */
-class IChaosPreSimulationTickInterface
-{
-	GENERATED_BODY()
-public:
-	virtual void PreSimulationTick_Async(FChaosMoverPreSimContext& Context) = 0;
-};
-
-/**
- * Context passed by mutable reference to all IChaosPostSimulationTickInterface
- * implementations during OnPostSimulationTick. Filled once per tick by the
- * simulation; implementations read physics state and write results back to
- * OutputData via the Simulation pointer.
- *
- * The fallback velocity application is skipped whenever any interface was
- * dispatched. Set bApplyFallbackVelocity = true if the implementation does not
- * apply particle velocity itself and still wants the fallback to fire.
+ * Context passed by mutable reference during OnPostSimulationTick. SyncStateData is the step's working sync state
+ * data, which becomes its final one; AdditionalOutputData is the step's output for the game thread.
  */
 struct FChaosMoverPostSimContext
 {
-	FMoverTimeStep                         TimeStep;
-	UE::ChaosMover::FSimulationOutputData& OutputData;
-	UMoverSimulation*                      Simulation = nullptr;
-	// Set to true to request the simulation's fallback velocity application even when
-	// an IChaosPostSimulationTickInterface implementation was dispatched. Leave false
-	// (the default) if the implementation handles particle velocity itself.
-	bool                                   bApplyFallbackVelocity = false;
+	FMoverTimeStep        TimeStep;
+	FMoverDataCollection& SyncStateData;
+	FMoverDataCollection& AdditionalOutputData;
+	UMoverSimulation*     Simulation = nullptr;
 };
 
 UINTERFACE(MinimalAPI)
-class UChaosPostSimulationTickInterface : public UInterface
+class UChaosMoverSimulationTickInterface : public UInterface
 {
 	GENERATED_BODY()
 };
 
 /**
- * Interface for post-simulation tick implementations. Attach this to any
+ * Combined pre- and post-simulation tick interface. Attach this to any
  * UChaosMovementMode or UChaosMoveExecutorBase to opt into the generic
- * OnPostSimulationTick dispatch -- no simulation changes needed.
+ * pre/post-simulation dispatch -- no simulation changes needed.
  *
  * CollectSimulationInterfaces on UChaosMovementMode / UChaosCompositeMovementMode
  * discovers implementors via Cast<> and registers them in
- * FChaosMoverSimulationInterfaceCache::PostSimInterfaces.
+ * FChaosMoverSimulationInterfaceCache::SimTickInterfaces.
  *
- * The simulation calls PostSimulationTick_Async for every collected interface,
- * then applies a fallback SetV unless at least one interface was dispatched
- * (or an implementation sets Context.bApplyFallbackVelocity = true).
+ * Override only the methods you need -- both have default no-op implementations.
+ * PreSimulationTick_Async is called after updating sync state from the physics
+ * particle. PostSimulationTick_Async is called after the simulation tick.
  */
-class IChaosPostSimulationTickInterface
+class IChaosMoverSimulationTickInterface
 {
 	GENERATED_BODY()
 public:
-	virtual void PostSimulationTick_Async(FChaosMoverPostSimContext& Context) = 0;
+	virtual void PreSimulationTick_Async(FChaosMoverPreSimContext& Context) {}
+	virtual void PostSimulationTick_Async(FChaosMoverPostSimContext& Context) {}
 };
 
 /**
- * Holds pre- and post-simulation interface pointers for the active movement mode,
+ * Holds simulation tick interface pointers for the active movement mode,
  * populated by UChaosMovementMode::CollectSimulationInterfaces each tick.
  */
 struct FChaosMoverSimulationInterfaceCache
 {
-	TArray<IChaosPreSimulationTickInterface*,  TInlineAllocator<2>> PreSimInterfaces;
-	TArray<IChaosPostSimulationTickInterface*, TInlineAllocator<2>> PostSimInterfaces;
+	TArray<IChaosMoverSimulationTickInterface*, TInlineAllocator<2>> SimTickInterfaces;
 };
 
 UENUM(BlueprintType)

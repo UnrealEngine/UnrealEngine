@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 	ShaderCodeLibrary.h: 
@@ -204,6 +205,16 @@ RENDERCORE_API bool LoadFromCompactBinary(FCbFieldView Field, FStableShaderKeyAn
 
 DECLARE_DELEGATE_OneParam(FSharedShaderMapResourceExplicitRelease, const FShaderMapResource*);
 RENDERCORE_API extern FSharedShaderMapResourceExplicitRelease OnSharedShaderMapResourceExplicitRelease;
+
+namespace UE::ShaderLibrary
+{
+	/** If bound, invoked from the shader-library deferred deleter's end-of-frame callback when destroying a
+	 *  FShaderLibraryInstance whose Resources will trigger FRHIShader destruction. The provided functor does
+	 *  the actual destruction. Engine binds this to wrap the destruction.
+	 *
+	 *  Left unbound by default — if so skip the recreate and destroy directly. */
+	RENDERCORE_API extern TUniqueFunction<void(TFunctionRef<void()> DoUnload)> GUnloadShaderLibraryWithRenderStateRecreate;
+}
 
 using FSharedShaderCodeRequest = TTSMulticastDelegate<void(const FShaderHash&, FArchive*)>; // thread-safe because it's "broadcasted" concurrently
 using FSharedShaderCodeRelease = TMulticastDelegate<void(const FShaderHash&)>;

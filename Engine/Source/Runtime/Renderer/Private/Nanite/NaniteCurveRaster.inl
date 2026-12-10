@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "ShaderParameterMacros.h"
 
@@ -188,7 +189,6 @@ BEGIN_SHADER_PARAMETER_STRUCT(FNaniteCurveClusterParameters, )
 	SHADER_PARAMETER_RDG_BUFFER_SRV (StructuredBuffer<FNaniteRasterGroupMeta>,	RasterGroupMeta)
 	SHADER_PARAMETER_RDG_BUFFER_SRV( StructuredBuffer<uint>,			RasterBinData )
 	SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<FUintVector2>,	InTotalPrevDrawClusters)
-	SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<FUintVector2>,	InClusterCountSWHW)
 	SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer<uint>,					InClusterOffsetSWHW)
 	SHADER_PARAMETER_RDG_BUFFER_SRV(ByteAddressBuffer, VisibleClustersSWHW)
 	SHADER_PARAMETER_RDG_BUFFER_SRV(ByteAddressBuffer, ClusterPageData)
@@ -419,7 +419,6 @@ void FRenderer::SetCurveClusterParameters(
 	Out.Scene						= SceneUniformBuffer;
 	Out.VisibleClustersSWHW			= GraphBuilder.CreateSRV(VisibleClustersSWHW);
 	Out.ClusterPageData				= GStreamingManager.GetClusterPageDataSRV(GraphBuilder);
-	Out.InClusterCountSWHW			= GraphBuilder.CreateSRV(ClusterCountSWHW);
 	Out.InClusterOffsetSWHW			= GraphBuilder.CreateSRV(ClusterOffsetSWHW, PF_R32_UINT);
 	Out.RasterBinMeta				= GraphBuilder.CreateSRV(BinningData.BinMetaBuffer);
 	Out.RasterGroupMeta				= GraphBuilder.CreateSRV(BinningData.GroupMetaBuffer);

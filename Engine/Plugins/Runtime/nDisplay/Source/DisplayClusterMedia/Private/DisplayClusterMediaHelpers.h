@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -24,7 +25,8 @@ namespace DisplayClusterMediaHelpers
 		{
 			Backbuffer,
 			Viewport,
-			ICVFXCamera
+			ICVFXCamera,
+			BloomMap
 		};
 
 		/** Generate media ID for a specific entity */
@@ -42,10 +44,4 @@ namespace DisplayClusterMediaHelpers
 
 	/** Copy and resize an RHI texture */
 	void ResampleTexture_RenderThread(FRHICommandListImmediate& RHICmdList, FRHITexture* SrcTexture, FRHITexture* DstTexture, const FIntRect& SrcRect, const FIntRect& DstRect);
-
-	/** Checks whether a tile layout is valid */
-	bool IsValidLayout(const FIntPoint& TileLayout, const FIntPoint& MaxLayout);
-
-	/** Checks the correctness of the coordinates of the tile in the given layout */
-	bool IsValidTileCoordinate(const FIntPoint& TilePosition, const FIntPoint& TileLayout);
 }

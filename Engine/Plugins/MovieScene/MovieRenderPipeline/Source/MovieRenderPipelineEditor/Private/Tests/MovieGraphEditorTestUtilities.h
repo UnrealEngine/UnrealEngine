@@ -1,4 +1,5 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -44,6 +45,39 @@ public:
 		return EMovieGraphBranchRestriction::RenderLayer;
 	}
 	//~ UMovieGraphNode interface
+};
+
+/** Test-only node whose dynamic property schema can be changed at runtime. */
+UCLASS(Hidden, HideDropdown, Deprecated)
+class UDEPRECATED_DummyDynamicPropertiesNode : public UMovieGraphSettingNode
+{
+	GENERATED_BODY()
+
+public:
+#if WITH_EDITOR
+	virtual FText GetNodeTitle(const bool bGetDescriptive = false) const override
+	{
+		return FText::FromString(TEXT("Dummy Dynamic Properties Node"));
+	}
+
+	virtual FText GetMenuCategory() const override
+	{
+		return FText::FromString(TEXT("Dummy Nodes"));
+	}
+#endif
+
+	void SetDynamicPropertyDescriptions(TArray<FPropertyBagPropertyDesc> InDescriptions)
+	{
+		DynamicPropertyDescriptions = MoveTemp(InDescriptions);
+	}
+
+	virtual TArray<FPropertyBagPropertyDesc> GetDynamicPropertyDescriptions() const override
+	{
+		return DynamicPropertyDescriptions;
+	}
+
+private:
+	TArray<FPropertyBagPropertyDesc> DynamicPropertyDescriptions;
 };
 
 namespace UE::MovieGraph::Private::Tests

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -18,10 +19,14 @@ public:
 	/**
 	 * Creates a viewport manager for the given cluster node and binds it to InRootActor.
 	 * 
-	 * @param InClusterNodeId The cluster node this instance is responsible for rendering.
-	 * @param InRootActor     The DCRA that owns the cluster configuration.
+	 * @param InClusterNodeId   The cluster node this instance is responsible for rendering.
+	 * @param InRenderSettings  Render setting ref.
+	 * @param InRootActor       The DCRA that owns the cluster configuration.
 	 */
-	FDisplayClusterMoviePipelineViewportManager(const FString& InClusterNodeId, ADisplayClusterRootActor* InRootActor);
+	FDisplayClusterMoviePipelineViewportManager(
+		const FString& InClusterNodeId,
+		const TSharedRef<UE::DisplayClusterMoviePipeline::FRenderSettings>& InRenderSettings,
+		ADisplayClusterRootActor* InRootActor);
 
 	/** Releases the viewport manager. */
 	~FDisplayClusterMoviePipelineViewportManager();
@@ -29,14 +34,13 @@ public:
 	/**
 	 * Updates viewport configuration and builds the render frame for this cluster node.
 	 * 
-	 * @param InWorld               World to use for rendering. If null, uses the world from the root actor.
-	 * @param InFrameNumberOverride Optional frame number override passed to the viewport configuration update.
+	 * @param InRenderFrameSettings  Settings for current render frame.
+	 * @param InWorld                World to use for rendering. If null, uses the world from the root actor.	 
 	 * @return True if the render frame was built successfully; false if the root actor or world is unavailable.
 	 */
 	bool BeginNewFrame(
-		const UE::DisplayClusterMoviePipeline::FRenderSettings& InRenderSettings,
-		UWorld* InWorld = nullptr,
-		const uint32* InFrameNumberOverride = nullptr);
+		const UE::DisplayClusterMoviePipeline::FRenderFrameSettings& InRenderFrameSettings,
+		UWorld* InWorld = nullptr);
 
 	/**
 	 * Resolves the ADisplayClusterRootActor to render, respecting the provided override references.
@@ -62,26 +66,52 @@ public:
 
 public:
 	/**
-	 * Apply viewport WarpBlend to the InOutRTT
+	 * Render thread: sets the MRG render target as the viewport's resource for one view context,
+	 * so nDisplay processes what MRG rendered instead of its own RTT.
 	 *
-	 * nDisplay WarpBlend PP does :
-	 * RTT > copy > TempIn > WarpShader > TempOut > copy back > RTT + Transition for MRP
+	 * Overrides set earlier for the other contexts are kept. Contexts without an override yet get this
+	 * render target as a placeholder, which is replaced when MRG renders that context.
 	 *
-	 * RTT     = InOutRTT
-	 * TempIn  = EDisplayClusterViewportResourceType::InputShaderResource
-	 * TempOut = EDisplayClusterViewportResourceType::AdditionalTargetableResource
-	 *
-	 * Note: After the final copy-back, the RTT must be in the state OnRenderTargetReady_RenderThread expects
+	 * @param RHICmdList              Render thread command list.
+	 * @param InViewportProxy         Viewport proxy whose resource is overridden.
+	 * @param InContextNum            View context to override (0 = mono/left, 1 = right).
+	 * @param InViewportResourceType  Viewport resource type to override.
+	 * @param InRenderTarget          Render target MRG rendered this view context into.
+	 * @return                        True if the override was set; false if the proxy, context or render target is invalid.
 	 */
-	void ApplyWarpBlend_RenderThread(
+	static bool OverrideViewportResource_RenderThread(
 		FRHICommandListImmediate& RHICmdList,
-		class IDisplayClusterViewportProxy* InViewportProxy,
-		const uint32 ContextNum,
-		const FTextureRHIRef& InOutRTT) const;
+		IDisplayClusterViewportProxy* InViewportProxy,
+		const int32 InContextNum,
+		EDisplayClusterViewportResourceType InViewportResourceType,
+		FRenderTarget* InRenderTarget);
+
+	/**
+	 * Render thread: copies the viewport's resource for one view context back into the MRG render target.
+	 *
+	 * Only the context's content rect is copied. Afterwards the render target is left in ERHIAccess::SRVGraphics,
+	 * the state OnRenderTargetReady_RenderThread() expects.
+	 *
+	 * @param RHICmdList              Render thread command list.
+	 * @param InViewportProxy         Viewport proxy to copy from.
+	 * @param InContextNum            View context to copy (0 = mono/left, 1 = right).
+	 * @param InViewportResourceType  Viewport resource type to copy from.
+	 * @param InRenderTarget          MRG render target to copy into.
+	 * @return                        True if the copy was issued; false if the context, resource or render target is invalid.
+	 */
+	static bool CopyResourceToRenderTarget_RenderThread(
+		FRHICommandListImmediate& RHICmdList,
+		IDisplayClusterViewportProxy* InViewportProxy,
+		const int32 InContextNum,
+		EDisplayClusterViewportResourceType InViewportResourceType,
+		FRenderTarget* InRenderTarget);
 
 public:
 	/** The cluster node ID this context is responsible for. */
 	const FString ClusterNodeId;
+
+	/** Render settings. */
+	const TSharedRef<const UE::DisplayClusterMoviePipeline::FRenderSettings> RenderSettings;
 
 	/** Viewport manager for this cluster node. Created in the constructor, released in the destructor. */
 	const TSharedRef<IDisplayClusterViewportManager, ESPMode::ThreadSafe> ViewportManagerRef;

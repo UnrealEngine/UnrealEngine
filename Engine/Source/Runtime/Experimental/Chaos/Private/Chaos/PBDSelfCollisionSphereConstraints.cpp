@@ -1,5 +1,11 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 #include "Chaos/PBDSelfCollisionSphereConstraints.h"
+#include "Chaos/Deformable/DeformableDebugDraw.h"
+
+#if CHAOS_DEBUG_DRAW
+#include "Chaos/ChaosDebugDrawInterface.h"
+#endif
 
 #if !COMPILE_WITHOUT_UNREAL_SUPPORT
 #include "Chaos/Framework/Parallel.h"
@@ -156,6 +162,38 @@ namespace Chaos::Softs
 			Stiffness = (FSolverReal)FMath::Clamp(GetSelfCollisionSphereStiffness(PropertyCollection), 0.f, 1.f);
 		}
 	}
+#if CHAOS_DEBUG_DRAW
+void FPBDSelfCollisionSphereConstraintsBase::DebugDraw(const FSolverParticlesRange& Particles, const Chaos::FDebugDrawHandle& Handle, const FDeformableDebugDrawParams& Params) const
+{
+	Chaos::IDebugDrawInterface& Draw = Handle.GetInterface();
+	static const FLinearColor ConstraintColor(0.1f, 0.05f, 0.f);
+	Draw.SetColor(ConstraintColor);
+	for (int32 ConstraintIndex = 0; ConstraintIndex < Constraints.Num(); ++ConstraintIndex)
+	{
+		const TVec2<int32>& Constraint = Constraints[ConstraintIndex];
+		if (!DeformableDebugDrawFilter::ShouldDrawEdge(Params.Filter, Constraint[0], Constraint[1]))
+		{
+			continue;
+		}
+		Draw.DrawLine(DeformableDebugDraw::GetWorldPosition(Params, FVector(Particles.X(Constraint[0]))), DeformableDebugDraw::GetWorldPosition(Params, FVector(Particles.X(Constraint[1]))));
+	}
+
+	if (VertexSetNoOffset)
+	{
+		Draw.SetColor(FLinearColor(FColor::Orange));
+		const double SphereRadius = (double)Radius * Params.LocalSpaceScale;
+		for (const int32 VertexIndex : *VertexSetNoOffset)
+		{
+			if (!DeformableDebugDrawFilter::ShouldDrawParticle(Params.Filter, VertexIndex))
+			{
+				continue;
+			}
+			DeformableDebugDraw::DrawWireSphere(Handle, DeformableDebugDraw::GetWorldPosition(Params, FVector(Particles.X(VertexIndex))), SphereRadius, 6);
+		}
+	}
+}
+#endif // CHAOS_DEBUG_DRAW
+
 }  // End namespace Chaos::Softs
 
 #endif

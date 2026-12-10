@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 	
 
 #include "AIAssistantTestFlags.h"
@@ -145,7 +146,7 @@ private:
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 	AIAssistantWebConnectionTestDisconnectTwice,
-	"AI.Assistant.WebConnection.DisconnectTwice",
+	"AIAssistant.Assistant.WebConnection.DisconnectTwice",
 	AIAssistantTest::Flags);
 
 bool AIAssistantWebConnectionTestDisconnectTwice::RunTest(const FString& Parameters)
@@ -194,7 +195,7 @@ bool AIAssistantWebConnectionTestDisconnectTwice::RunTest(const FString& Paramet
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 	AIAssistantWebConnectionTestReconnectTwiceWhenLoadComplete,
-	"AI.Assistant.WebConnection.ReconnectTwiceWhenLoadComplete",
+	"AIAssistant.Assistant.WebConnection.ReconnectTwiceWhenLoadComplete",
 	AIAssistantTest::Flags);
 
 bool AIAssistantWebConnectionTestReconnectTwiceWhenLoadComplete::RunTest(const FString& Parameters)
@@ -250,7 +251,7 @@ bool AIAssistantWebConnectionTestReconnectTwiceWhenLoadComplete::RunTest(const F
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 	AIAssistantWebConnectionTestReconnectTwiceWhenLoadError,
-	"AI.Assistant.WebConnection.ReconnectTwiceWhenLoadError",
+	"AIAssistant.Assistant.WebConnection.ReconnectTwiceWhenLoadError",
 	AIAssistantTest::Flags);
 
 bool AIAssistantWebConnectionTestReconnectTwiceWhenLoadError::RunTest(const FString& Parameters)
@@ -306,7 +307,7 @@ bool AIAssistantWebConnectionTestReconnectTwiceWhenLoadError::RunTest(const FStr
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 	AIAssistantWebConnectionTestReconnectTwiceWhenLoadPending,
-	"AI.Assistant.WebConnection.ReconnectTwiceWhenLoadPending",
+	"AIAssistant.Assistant.WebConnection.ReconnectTwiceWhenLoadPending",
 	AIAssistantTest::Flags);
 
 bool AIAssistantWebConnectionTestReconnectTwiceWhenLoadPending::RunTest(const FString& Parameters)

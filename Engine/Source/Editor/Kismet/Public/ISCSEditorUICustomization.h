@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -7,6 +8,10 @@
 #include "Templates/SubclassOf.h"
 #include "Containers/ArrayView.h"
 #include "Layout/Visibility.h"
+#include "Fonts/SlateFontInfo.h"
+#include "Styling/SlateColor.h"
+#include "Styling/AppStyle.h"
+#include "Widgets/Images/SLayeredImage.h"
 #include "Widgets/SNullWidget.h"
 
 class UActorComponent;
@@ -37,11 +42,40 @@ public:
 	virtual bool HideBlueprintButtons(TArrayView<UObject*> Context) const { return false; }
 
 	/** @return The icon that should be used for the given SubobjectData
-	 * 
+	 *
 	 * Implementations that return nullptr will lead to existing built-in functionality of the
-	 * subobject editor being used to determine the Icon for the given FSubobjectData 
+	 * subobject editor being used to determine the Icon for the given FSubobjectData
 	 */
 	virtual const FSlateBrush* GetIconBrush(const FSubobjectData&) const { return nullptr; }
+
+	/** @return Overlay layers to paint on top of the row's base icon (e.g. override-state badges)
+	 *
+	 * Layers are painted in array order. Each layer's color attribute is applied independently of
+	 * the widget's ColorAndOpacity, so a layer can stay at full brightness while the base icon is dimmed
+	 */
+	virtual TArray<SLayeredImage::ImageLayer> GetIconOverlay(const FSubobjectData&) const { return {}; }
+
+	/** @return The color and opacity tint for the row's base icon (the bottom layer of the SLayeredImage)
+	 *
+	 * Overlay layers returned from GetIconOverlay carry their own colors and are not affected by this value
+	 */
+	virtual FSlateColor GetIconColorAndOpacity(const FSubobjectData&) const { return FSlateColor::UseForeground(); }
+
+	/** @return The text color and opacity for the row's name label.
+	 *
+	 * Returning FSlateColor::UseForeground() (the default) uses the standard text color.
+	 * Return FSlateColor::UseSubduedForeground() to dim the label for non-interactive rows.
+	 */
+	virtual FSlateColor GetRowNameColorAndOpacity(const FSubobjectData&) const { return FSlateColor::UseForeground(); }
+	
+	/** @return The font to use for the row's name label. */
+	virtual FSlateFontInfo GetRowNameFont(const FSubobjectData&) const { return FAppStyle::GetFontStyle(TEXT("NormalFont")); }
+
+	/** @return Whether the given subobject row should be selectable/highlightable in the tree view.
+	 *
+	 * Returning false suppresses hover highlight and selection for the row.
+	 */
+	virtual bool IsRowSelectable(const FSubobjectData&) const { return true; }
 
 	/** Allows customizer to inject a right-side justified widget on the subobject editor
 	 * Typically these widgets would convey actions that can be taken and may optionally provide

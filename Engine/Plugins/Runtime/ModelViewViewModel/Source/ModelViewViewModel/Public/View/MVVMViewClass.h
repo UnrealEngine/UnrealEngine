@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -280,21 +281,38 @@ public:
 	MODELVIEWVIEWMODEL_API TScriptInterface<INotifyFieldValueChanged> GetGlobalCollectionViewModel(UUserWidget* UserWidget) const;
 
 	// Helper struct to provide info about where context data is coming from
-	struct FParentSourceInfo
+	struct FContextSourceInfo
 	{
-		// Parent view info will only be set if a parent widget was found that has the same class/name in it's view
-		const UMVVMView* ParentView = nullptr;
-		FMVVMView_SourceKey ParentSourceKey;
+		// View info will only be set if a user widget was found that has the same class/name in it's view
+		UMVVMView* View = nullptr;
+		FMVVMView_SourceKey SourceKey;
 
-		// Parent User Widget will always be valid if Source is valid or if the ParentView is valid
-		UUserWidget* ParentUserWidget = nullptr;
+		// User Widget will always be valid if Source is valid or if the View is valid
+		UUserWidget* UserWidget = nullptr;
 
-		// May be valid or not if the parent view is found, otherwise will only be valid if and external source was provided
+		// May be valid or not if the view is found, otherwise will only be valid if and external source was provided
 		UObject* Source = nullptr;
 	};
 
-	/** Get the parent vm view that has a matching vm class source */
-	FParentSourceInfo GetParentSupplyingSourceClass(UUserWidget* UserWidget) const;
+	/** Get info about a source that is using the context creations type */
+	FContextSourceInfo GetContextSourceInfo(UUserWidget* UserWidget) const;
+
+	struct FParentSourceInfo_DEPRECATED
+	{
+		const UMVVMView* ParentView = nullptr;
+		FMVVMView_SourceKey ParentSourceKey;
+		UUserWidget* ParentUserWidget = nullptr;
+		UObject* Source = nullptr;
+	};
+
+	using FParentSourceInfo UE_DEPRECATED(5.9, "Method renamed to GetContextSourceInfo") = FParentSourceInfo_DEPRECATED;
+
+	UE_DEPRECATED(5.9, "Method renamed to GetContextSourceInfo")
+	FParentSourceInfo_DEPRECATED GetParentSupplyingSourceClass(UUserWidget* UserWidget) const
+	{
+		FContextSourceInfo Info = GetContextSourceInfo(UserWidget);
+		return { Info.View, Info.SourceKey, Info.UserWidget, Info.Source };
+	}
 
 	/** The expected class of the source. */
 	UClass* GetSourceClass() const
@@ -360,9 +378,15 @@ public:
 	}
 
 	/** If we're going to lookup the vm from a parent view */
+	bool IsContextReference() const
+	{
+		return (Flags & (uint16)EFlags::ContextReference) != 0;
+	}
+
+	UE_DEPRECATED(5.9, "Method renamed to IsContextReference")
 	bool IsParentContextReference() const
 	{
-		return (Flags & (uint16)EFlags::ParentContextReference) != 0;
+		return IsContextReference();
 	}
 	
 	/**
@@ -485,7 +509,9 @@ private:
 		IsViewModelInstanceExposed = 1 << 10,
 		GlobalViewModelCollectionUpdate = 1 << 11,
 		AlwaysExecuteBindingsOnSetSource = 1 << 12,
-		ParentContextReference = 1 << 13,
+		ContextReference = 1 << 13,
+
+		ParentContextReference UE_DEPRECATED(5.9, "Enum field renamed to ContextReference") = 1 << 13,
 	};
 
 	UPROPERTY(VisibleAnywhere, Category = "View")
@@ -637,6 +663,7 @@ public:
 	UE_API virtual void Construct(UUserWidget* UserWidget) override;
 	UE_API virtual void Destruct(UUserWidget* UserWidget) override;
 #if WITH_EDITOR
+	UE_API virtual void InitializeInEditor(UUserWidget* UserWidget) override;
 	UE_API virtual void BeginDestroy() override;
 #endif
 	//~ End UWidgetBlueprintGeneratedClassExtension
@@ -773,10 +800,20 @@ public:
 #endif
 
 private:
+	UE_API void LoadBindingLibrary();
+
 #if WITH_EDITOR
 	UE_API void HandleBlueprintCompiled();
 	UE_API void ReloadIfDirty() const;
 	std::atomic<bool> BindingLibraryDirty = false;
+
+	/**
+	 * A design-time (designer canvas) view attached via InitializeInEditor holds the binding
+	 * library loaded outside the Construct/Destruct ViewCounter pairing - design-time widgets
+	 * never Destruct (GC-only teardown), so while set the library must not unload when the
+	 * runtime counter reaches zero.
+	 */
+	bool bLibraryLoadedForDesignTime = false;
 #endif
 
 private:

@@ -1,16 +1,19 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "UbaProcess.h"
 #include "UbaApplicationRules.h"
 #include "UbaDefinitions.h"
 #include "UbaEnvironment.h"
 #include "UbaFileAccessor.h"
+#include "UbaOrphanReaperPosix.h"
 #include "UbaProtocol.h"
 #include "UbaProcessStats.h"
 #include "UbaProcessUtils.h"
 #include "UbaStorage.h"
 
 #if PLATFORM_WINDOWS
+#include "UbaStdPipe.h"
 #include "UbaDetoursPayload.h"
 #include <winternl.h>
 #include <Psapi.h>
@@ -26,7 +29,6 @@
 // Linux uses PR_SET_CHILD_SUBREAPER
 // Mac has to roll it's own solution
 #if PLATFORM_LINUX
-#include <sys/prctl.h>
 #include <sys/resource.h>
 #include <fcntl.h>
 #include <unistd.h>
@@ -53,6 +55,40 @@ namespace uba
 {
 	// The /EXTRACTEXPORTS<Version> token (on the compile command line, interpreted+stripped by UBA) both triggers symbol extraction and selects the .exi format version to write.
 	static constexpr const tchar g_extractExportsStr[] = TC("/extractexports");
+	static constexpr const tchar g_radObjStr[] = TC("/radobj");
+
+	#if PLATFORM_MAC
+	// Mac has no PR_SET_CHILD_SUBREAPER, so waitid(P_PID, grandchildPid, ...) returns ECHILD whether the
+	// grandchild is alive or dead -- it only means "not waitable by this caller". These helpers ask the
+	// kernel about the process directly instead, so liveness is never inferred from ECHILD.
+
+	// Returns the process start time in microseconds, or 0 if no process with that pid exists.
+	u64 GetProcessStartTime(u32 pid)
+	{
+		if (!pid)
+			return 0;
+		struct kinfo_proc kp;
+		memset(&kp, 0, sizeof(kp));
+		size_t len = sizeof(kp);
+		int mib[4] = { CTL_KERN, KERN_PROC, KERN_PROC_PID, (int)pid };
+		if (sysctl(mib, 4, &kp, &len, nullptr, 0) != 0 || len == 0)
+			return 0;
+		u64 t = u64(kp.kp_proc.p_starttime.tv_sec) * 1000000ull + u64(kp.kp_proc.p_starttime.tv_usec);
+		return t ? t : 1; // never report 0 for a process that does exist
+	}
+
+	// True if the pid still refers to the same process we started. A pid that exists but has a different
+	// start time was recycled by an unrelated process, and counts as gone.
+	bool IsSameProcessStillAlive(u32 pid, u64 expectedStartTime)
+	{
+		u64 startTime = GetProcessStartTime(pid);
+		if (!startTime)
+			return false;
+		if (expectedStartTime && startTime != expectedStartTime)
+			return false;
+		return true;
+	}
+	#endif
 
 	void Process::AddRef()
 	{
@@ -76,6 +112,11 @@ namespace uba
 
 		void Flush()
 		{
+			if (IsWindows && process.m_session.m_suppressLogging)
+			{
+				currentString.clear();
+				return;
+			}
 			if (!currentString.empty())
 				process.InternalLogLine(false, TString(currentString), logType);
 			currentString.clear();
@@ -83,6 +124,11 @@ namespace uba
 
 		void ReadData(char* buf, u32 readCount)
 		{
+			if (IsWindows && process.m_session.m_suppressLogging)
+			{
+				currentString.clear();
+				return;
+			}
 			char* startPos = buf;
 			char* end = buf + readCount;
 
@@ -112,6 +158,10 @@ namespace uba
 		LogEntryType logType;
 		TString currentString;
 	};
+
+	#if PLATFORM_WINDOWS
+	#include "UbaProcessStdPipes.inl"
+	#endif
 
 	struct ImageInfo
 	{
@@ -167,7 +217,13 @@ namespace uba
 		if (UseSemaphoreForSharedEvents())
 			return *new SharedEvent();
 		else
+		{
+			// Without com memory the references are bound but never used
+			#if defined(__clang_analyzer__)
+			[[clang::suppress]]
+			#endif
 			return *(mem ? (new (mem + sizeof(SharedEvent)*index) SharedEvent) : (SharedEvent*)nullptr);
+		}
 	}
 	#endif
 
@@ -185,6 +241,10 @@ namespace uba
 	,	m_shared(parent ? parent->m_shared : *new Shared)
 	,	m_messageThreadDone(EventResetType_Manual)
 	{
+		#if PLATFORM_WINDOWS
+		// Native processes also wait on cancellation, without polling.
+		m_cancelEvent.Create(EventResetType_Manual);
+		#endif
 		if (!m_comMemory.memory)
 			return;
 
@@ -202,19 +262,11 @@ namespace uba
 			m_readEvent.Create(name, true);
 			return;
 		}
-		#endif
-
 		m_cancelEvent.Create(EventResetType_Manual);
+		#endif
 		m_writeEvent.Create(EventResetType_Auto);
 		m_readEvent.Create(EventResetType_Auto);
 	}
-
-	struct ProcessImpl::OverflowedWrittenFilesMessage
-	{
-		u8 buffer[CommunicationMemSize];
-		u64 written = 0;
-		OverflowedWrittenFilesMessage* next = nullptr;
-	};
 
 	ProcessImpl::~ProcessImpl()
 	{
@@ -236,19 +288,24 @@ namespace uba
 			m_session.m_processCommunicationAllocator.Free(m_comMemory);
 		}
 
-		while (auto msg = m_firstOverflowMessage)
-		{
-			m_firstOverflowMessage = msg->next;
-			delete msg;
-		}
-
 		if (!m_parentProcess)
 		{
 			for (auto& pair : m_shared.writtenFiles)
 				if (pair.second.memoryHandle.IsValid())
 					m_session.m_sharedMemory.CloseHandle(m_session.m_logger, pair.second.memoryHandle, pair.second.name.c_str());
 			for (auto& pair : m_shared.activeFiles)
-				m_session.m_logger.Warning(TC("Process %s still has active file %s that was never closed (refcount %u)"), m_startInfo.GetDescription(), pair.second.name.c_str(), pair.second.refCount);
+			{
+				if (!m_cancelled && m_gotExitMessage && m_exitCode == 0)
+				{
+					// Scratch files are reclaimed when the process hierarchy's temp directory is returned.
+					StringView file = ToView(pair.second.name);
+					if (!m_shared.m_tempPath.empty() && file.StartsWith(m_shared.m_tempPath) && !m_startInfo.rules->KeepTempOutputFile(file))
+						continue;
+					m_session.m_logger.Warning(TC("Process %s still has active file %s that was never closed (refcount %u)"), m_startInfo.GetDescription(), pair.second.name.c_str(), pair.second.refCount);
+				}
+				else
+					DeleteFileW(pair.second.name.c_str());
+			}
 			delete &m_shared;
 		}
 	}
@@ -287,6 +344,7 @@ namespace uba
 				sv.Parse(exiVersion);
 			m_extractExportsVersion = u8(exiVersion);
 		}
+		m_radObj = Contains(m_startInfo.arguments, g_radObjStr, true);
 
 		StringBuffer<> realApplication(m_startInfo.application);
 		const tchar* realWorkingDir = m_startInfo.workingDir;
@@ -310,10 +368,13 @@ namespace uba
 		else if (!m_shared.overlay.handle.IsValid())
 			m_session.CreateOverlay(m_shared.overlay);
 
-		if (!m_startInfo.overlayFilesStr.empty())
+		if (!m_startInfo.overlayFilesStr.empty() || !m_startInfo.overlayDirsStr.empty())
 		{
 			UBA_ASSERT(!m_parentProcess);
-			if (!m_session.PopulateOverlayFiles(m_shared.overlay, m_startInfo.overlayFilesStr))
+			bool populated = m_startInfo.overlayFilesStr.empty() || m_session.PopulateOverlayFiles(m_shared.overlay, m_startInfo.overlayFilesStr);
+			if (populated && !m_startInfo.overlayDirsStr.empty())
+				populated = m_session.PopulateOverlayDirs(m_shared.overlay, m_startInfo.overlayDirsStr);
+			if (!populated)
 			{
 				m_session.DestroyOverlay(m_shared.overlay);
 				m_exitCode = 44325;
@@ -373,7 +434,8 @@ namespace uba
 			ThreadExit();
 
 			#if !PLATFORM_WINDOWS
-			pthread_sigmask(SIG_BLOCK, &oldMask, nullptr);
+			// SIG_BLOCK would union oldMask in, leaving SIGINT blocked.
+			pthread_sigmask(SIG_SETMASK, &oldMask, nullptr);
 			#endif
 
 			m_messageThreadDone.Set();
@@ -477,7 +539,7 @@ namespace uba
 #endif
 		}
 
-		siginfo_t signalInfo;
+		siginfo_t signalInfo = {};
 		while (m_nativeProcessId != 0)
 		{
 			memset(&signalInfo, 0, sizeof(signalInfo));
@@ -492,18 +554,19 @@ namespace uba
 				if (errno == ECHILD)
 				{
 #if PLATFORM_MAC
-					if (m_messageCount == 0)
-					{
-						err.Appendf(TC("NO MESSAGES RECEIVED BEFORE EXIT. Use \"UbaCli -validate %s\" to verify DYLD env support"), m_startInfo.application);
-						LogLine(false, err.data, LogEntryType_Error);
-						m_nativeProcessExitCode = UBA_EXIT_CODE(667);
-						return false;
-					}
-					// Mac has no PR_SET_CHILD_SUBREAPER, so waitid(P_PID, grandchild_pid, ...) always returns ECHILD even while the grandchild is alive.
-					// UBT spawns clang++ which spawns cc1 — cc1 is a grandchild. Treating ECHILD here as "exited" causes ProcessImpl::~ProcessImpl
-					// to destroy the comm-slot events while cc1 is still mid-RPC, deadlocking it on Destroyed events.
-					// We've already received messages (m_messageCount > 0), so trust the comm channel's exit message to mark exit instead.
-					return true;
+					// Mac has no PR_SET_CHILD_SUBREAPER, so waitid(P_PID, grandchild_pid, ...) returns ECHILD whether
+					// the grandchild is alive or dead. ECHILD means "this caller cannot wait for that pid as its child";
+					// it is NOT evidence of exit. Treating it as exit destroys the comm-slot events and returns the
+					// communication slot to the allocator while the process is still running and still has the slot
+					// mapped -- which both deadlocks that process in Shared_Init/Flush and lets a later process be
+					// handed the same slot. Ask the kernel about the process instead.
+					if (IsSameProcessStillAlive(m_nativeProcessId, m_nativeProcessStartTime))
+						return true;
+
+					// The process is genuinely gone (no such pid, or the pid was recycled by an unrelated process).
+					// Fall through to the shared post-loop handling below, which does one final poll for a late exit
+					// message and otherwise reports the missing-exit-message / no-messages diagnostics.
+					break;
 #else
 					// ECHILD: process unreachable (WSL2/CHILD_SUBREAPER reparenting, or child reaped via another path). Mark exited so the message loop stops.
 					m_nativeProcessId = 0;
@@ -519,7 +582,6 @@ namespace uba
 					return true;
 
 				const char* codeType = nullptr;
-				const char* extraString = "";
 				switch (signalInfo.si_code)
 				{
 				case CLD_KILLED:
@@ -527,7 +589,6 @@ namespace uba
 					break;
 				case CLD_DUMPED:
 					codeType = "killed";
-					extraString = " (dumped core)";
 					break;
 				case CLD_STOPPED:
 					codeType = "stopped";
@@ -655,6 +716,24 @@ namespace uba
 
 	bool ProcessImpl::WaitForRead()
 	{
+		#if PLATFORM_WINDOWS
+		// Prefer the last RPC over process exit when both are signaled.
+		HANDLE events[] = { m_readEvent.GetHandle(), (HANDLE)m_nativeProcessHandle, m_cancelEvent.GetHandle() };
+		DWORD res = WaitForMultipleObjects(3, events, FALSE, INFINITE);
+		if (m_cancelled || res == WAIT_OBJECT_0 + 2)
+			return false;
+		if (res == WAIT_OBJECT_0)
+			return true;
+		if (res == WAIT_OBJECT_0 + 1)
+		{
+			if (m_readEvent.IsSet(0))
+				return true;
+			IsActive(); // Preserve missing-exit-message diagnostics.
+		}
+		else
+			m_session.m_logger.Error(TC("Failed waiting for process message (%s)"), LastErrorToText().data);
+		return false;
+		#else
 		// This number could be bigger but
 		// 1. It would delay ctrl-c
 		// 2. If processes crashes and does not send exit message
@@ -671,6 +750,7 @@ namespace uba
 			if (m_cancelled)
 				return false;
 		}
+		#endif
 	}
 
 	void ProcessImpl::SetWritten()
@@ -709,16 +789,22 @@ namespace uba
 
 		while (!IsCancelled())
 		{
+			#if PLATFORM_WINDOWS
+			StdPipes stdPipes(*this);
+			m_stdPipes = &stdPipes;
+			auto resetPipes = MakeGuard([&]() { m_stdPipes = nullptr; });
+			#else
+			PipeReader stdReaders[] = { { *this, LogEntryType_Info }, { *this, LogEntryType_Error } };
+			#endif
+
 			exitCode = InternalCreateProcess(environment, m_comMemory.handle, m_comMemory.offset);
 
 			#if !PLATFORM_WINDOWS
-			PipeReader outReader(*this, LogEntryType_Info);
-			PipeReader errReader(*this, LogEntryType_Error);
 			Atomic<bool> pollStdDone = false;
 			Thread pollStdThread([&]()
 			{
 				while (!pollStdDone)
-					if (!PollStdPipes(outReader, errReader, -1))
+					if (!PollStdPipes(stdReaders[0], stdReaders[1], -1))
 						return false;
 				return true;
 			}, TC("PollStd"));
@@ -727,6 +813,19 @@ namespace uba
 			if (exitCode == 0)
 			{
 				m_session.ProcessNativeCreated(*this);
+
+				#if PLATFORM_WINDOWS
+				if (!m_detourEnabled)
+				{
+					HANDLE events[] = { (HANDLE)m_nativeProcessHandle, m_cancelEvent.GetHandle() };
+					DWORD res = WaitForMultipleObjects(2, events, FALSE, INFINITE);
+					if (res != WAIT_OBJECT_0 && res != WAIT_OBJECT_0 + 1)
+					{
+						m_session.m_logger.Error(TC("Failed waiting for native process (%s)"), LastErrorToText().data);
+						exitCode = UBA_EXIT_CODE(13);
+					}
+				}
+				#endif
 
 				bool loop = m_detourEnabled;
 				while (loop && WaitForRead())
@@ -767,8 +866,14 @@ namespace uba
 				{
 					if (!cancelled && (m_startInfo.writeOutputFilesOnFail || rules.IsExitCodeSuccess(exitCode)))
 					{
-						if (!m_parentProcess && m_extractExportsVersion)
-							m_session.ExtractSymbolsForProcessTree(*this);
+						if (!m_parentProcess)
+						{
+							if (m_extractExportsVersion && !m_session.ExtractSymbolsForProcessTree(*this))
+							{
+								writeSuccess = false;
+								return;
+							}
+						}
 						writeSuccess = WriteFilesToDisk();
 					}
 				});
@@ -778,17 +883,25 @@ namespace uba
 
 			if (exitCode == 0)
 				exitCode = InternalExitProcess(cancelled);
+			#if PLATFORM_WINDOWS
+			else if (m_nativeProcessHandle != InvalidProcHandle)
+				InternalExitProcess(true); // Creation can fail after the suspended process has been created.
+			#endif
 
 			// For some reason a parent can exit before a child. I've seen it happen on ClangEditor win64 and also with some experimental features enabled on msvc
 			// We need to wait also because we need all written files to be added in shared file system
 			WaitForChildrenExit();
 
-			#if !PLATFORM_WINDOWS
+			#if PLATFORM_WINDOWS
+			stdPipes.Stop();
+			if (stdPipes.failed && exitCode == 0)
+				exitCode = UBA_EXIT_CODE(18);
+			#else
 			pollStdDone = true;
 			pollStdThread.Wait();
-			PollStdPipes(outReader, errReader, -1);
-			outReader.Flush();
-			errReader.Flush();
+			PollStdPipes(stdReaders[0], stdReaders[1], -1);
+			for (auto& reader : stdReaders)
+				reader.Flush();
 			#endif
 			
 			if (cancelled)
@@ -1048,7 +1161,6 @@ namespace uba
 		//WrittenFile& writtenFile = m_writtenFiles[toName.data];
 		//writtenFile.key = toKey;
 		//writtenFile.name = toName.data;
-		//writtenFile.ownerId = GetId();
 		//writtenFile.attributes = DefaultAttributes();
 
 		StackBinaryWriter<1024> trackedInputs;
@@ -1072,13 +1184,17 @@ namespace uba
 	bool ProcessImpl::HandleMessage(BinaryReader& reader, BinaryWriter& writer)
 	{
 		MessageType messageType = (MessageType)reader.ReadByte();
+		MessageType previousMessageType = m_lastMessageType;
+		m_lastMessageType = messageType;
 		switch (messageType)
 		{
 			#define UBA_PROCESS_MESSAGE(type) case MessageType_##type: return Handle##type(reader, writer);
 			UBA_PROCESS_MESSAGES
 			#undef UBA_PROCESS_MESSAGE
 		}
-		return CancelWithError(m_session.m_logger.Error(TC("Unknown message type %u when communicating with detoured process %s (%u). (Message index %u after %s)"), messageType, m_startInfo.GetDescription(), m_id, m_messageCount, TimeToText(GetTime() - m_startTime).str));
+		return CancelWithError(m_session.m_logger.Error(TC("Unknown message type %u from process %u (pid %u, %s). Previous message: %u, first failed message: %u, message index: %u, runtime: %s, comm handle: 0x%llx, offset: %llu. Possible communication memory corruption"),
+			messageType, m_id, m_nativeProcessId, m_startInfo.GetDescription(), previousMessageType, m_firstMessageError,
+			m_messageCount, TimeToText(GetTime() - m_startTime).str, m_comMemory.handle.ToU64(), m_comMemory.offset));
 	}
 
 	void ProcessImpl::CallSession(MessageType type, bool success)
@@ -1189,7 +1305,7 @@ namespace uba
 	{
 		StringBuffer<> fileName;
 		reader.ReadString(fileName);
-		StringKey fileNameKey = reader.ReadStringKey();
+		reader.ReadStringKey();
 		DirTableOffset offset;
 		{
 			OverlayEditScope scope(m_shared.overlay);
@@ -1247,6 +1363,7 @@ namespace uba
 		CloseFileResponse response;
 		CallSession(MessageType_CloseFile, m_session.CloseFile(response, msg));
 		writer.WriteU64(ToU64(response.directoryTableSize));
+		writer.WriteU32(response.dirTableOffset.internal);
 		return true;
 	}
 
@@ -1382,128 +1499,31 @@ namespace uba
 
 	bool ProcessImpl::HandleUpdateTables(BinaryReader& reader, BinaryWriter& writer)
 	{
-		bool isInit = reader.ReadBool();
+		reader.ReadBool();
 		writer.WriteU64(ToU64(m_session.GetDirectoryTableSize(&m_shared.overlay)));
 		writer.WriteU32(m_session.GetFileMappingSize());
-
-#if PLATFORM_LINUX
-		return true;
-#else
-		UBA_ASSERT(!m_firstOverflowMessage); // LD_PRELOAD drains under g_communicationLock so this should be empty; defensive drain below for the stub path.
-		while (auto msg = m_firstOverflowMessage)
-		{
-			m_firstOverflowMessage = msg->next;
-			delete msg;
-		}
-		return HandleGetWrittenFiles(isInit, writer);
-#endif
-	}
-
-	bool ProcessImpl::HandleGetWrittenFiles(BinaryReader& reader, BinaryWriter& writer)
-	{
-		bool isInit = reader.ReadBool();
-		return HandleGetWrittenFiles(isInit, writer);
-	}
-
-	bool ProcessImpl::HandleGetWrittenFiles(bool isInit, BinaryWriter& writer)
-	{
-		if (auto msg = m_firstOverflowMessage)
-		{
-			writer.WriteBytes(msg->buffer, msg->written);
-			m_firstOverflowMessage = msg->next;
-			delete msg;
-			return true;
-		}
-
-		auto writtenCount = (u32*)writer.AllocWrite(4);
-		auto overflowed = (u8*)writer.AllocWrite(1);
-		*overflowed = 0;
-
-		BinaryWriter* w = &writer;
-		
-		BinaryWriter tempWriter(0, 0, 0);
-		OverflowedWrittenFilesMessage* activeOverflowMessage = nullptr;
-
-		u32 count = 0;
-		SCOPED_FUTEX_READ(m_shared.writtenFilesLock, lock);
-		for (auto& kv : m_shared.writtenFiles)
-		{
-			WrittenFile& wf = kv.second;
-
-			if (!isInit)
-			{
-				// If file is owned by ancestor we also skip re-fetching it.. since we expect ancestor
-				// not to write to file while child process exists. if this changes we need to change approach
-				// and track write file stamp or something on the file and track what child processes have
-				bool ownedByThisOrAncestor = false;
-				for (ProcessImpl* it = this; it && !ownedByThisOrAncestor; it=it->m_parentProcess)
-					ownedByThisOrAncestor = wf.ownerId == it->m_id;
-				if (ownedByThisOrAncestor)
-					continue;
-			}
-
-			u64 fileSize;
-			if (wf.memoryHandle.IsValid())
-				fileSize = wf.memoryWritten;
-			else if (!FileExists(m_session.m_logger, wf.backedName.c_str(), &fileSize))
-				continue;
-			else if (wf.name == wf.backedName)
-				continue;
-
-			if (w->GetCapacityLeft() < 1024)
-			{
-				// Close previous
-				*writtenCount = count;
-				*overflowed = 1;
-				count = 0;
-
-				// Create new message
-				auto newMsg = new OverflowedWrittenFilesMessage();
-
-				// Update active message if there is one
-				if (auto oldMsg = activeOverflowMessage)
-				{
-					oldMsg->written = w->GetPosition();
-					oldMsg->next = newMsg;
-				}
-				else
-				{
-					w = &tempWriter;
-					m_firstOverflowMessage = newMsg;
-				}
-				activeOverflowMessage = newMsg;
-
-				// Setup writer and variables
-				tempWriter.Reset(newMsg->buffer, 0, sizeof_array(OverflowedWrittenFilesMessage::buffer));
-				writtenCount = (u32*)w->AllocWrite(4);
-				overflowed = (u8*)w->AllocWrite(1);
-				*overflowed = 0;
-			}
-
-			// This is an attempt to reduce size because we hit message max size (65536). Will need to split up in multiple messages eventually
-			StringView fileName(wf.name);
-			bool isInTemp = fileName.StartsWith(m_shared.m_tempPath);
-			if (isInTemp)
-				fileName = fileName.Skip(u32(m_shared.m_tempPath.size()));
-			w->WriteStringKey(kv.first);
-			w->WriteBool(isInTemp);
-			w->WriteString(fileName);
-			w->WriteString(wf.backedName);
-			w->Write7BitEncoded(wf.memoryHandle.ToU64());
-			w->Write7BitEncoded(fileSize);
-			++count;
-		}
-
-		if (activeOverflowMessage)
-			activeOverflowMessage->written = w->GetPosition();
-
-		*writtenCount = count;
 		return true;
 	}
 
-	#if PLATFORM_LINUX
-	// This process will become the parent of a process if it becomes orphaned
-	void SetSubReaper() { static bool subreaper = []() { prctl(PR_SET_CHILD_SUBREAPER, 1, 0, 0, 0); return true; }(); }
+	#if PLATFORM_WINDOWS
+	bool ProcessImpl::ResolveIsArmBinary(ProcessImpl& process)
+	{
+		Session& session = process.m_session;
+		SCOPED_FUTEX(session.m_isX64ApplicationLock, lock);
+		auto insres = session.m_isX64Application.try_emplace(process.m_realApplication);
+		if (insres.second)
+		{
+			ImageInfo imageInfo;
+			if (!GetImageInfo(imageInfo, session.m_logger, process.m_realApplication.c_str(), false))
+			{
+				session.m_isX64Application.erase(insres.first); // A failed read must not stay in the cache as an answer for later lookups
+				return false;
+			}
+			insres.first->second = imageInfo.isX64;
+		}
+		process.m_isArmBinary = !insres.first->second;
+		return true;
+	}
 	#endif
 
 	bool ProcessImpl::WriteCreateProcessResponse(ProcessHandle h, BinaryWriter& writer, bool isChild)
@@ -1528,11 +1548,19 @@ namespace uba
 		writer.WriteU32(process.m_startInfo.rules->index);
 
 	#if PLATFORM_WINDOWS
-		auto& detoursLib = m_session.m_detoursLibrary[IsLinux][process.m_isArmBinary];
-		u32 detoursLibLen = u32(detoursLib.size());
+		// A child is started by the parent's detoured CreateProcess rather than InternalCreateProcess, so m_isArmBinary is
+		// still unresolved here and an arm64 host would pick the x64 row, killing the child during loader init with
+		// STATUS_INVALID_IMAGE_FORMAT
+		if (IsRunningArm() && !ResolveIsArmBinary(process))
+			process.m_isArmBinary = IsHostArm; // Assume an unreadable image matches this binary so a loadable library is still selected
+
+		const char* detoursLib = m_session.m_detoursLibrary[u32(HostOperatingSystem)][process.m_isArmBinary].c_str();
+		if (!*detoursLib)
+			detoursLib = UBA_DETOURS_LIBRARY_ANSI;
+		u32 detoursLibLen = u32(strlen(detoursLib));
 		UBA_ASSERT(detoursLibLen < 1024);
 		writer.WriteU32(detoursLibLen);
-		writer.WriteBytes(detoursLib.data(), detoursLibLen);
+		writer.WriteBytes(detoursLib, detoursLibLen);
 	
 		if (m_session.m_sharedMemory.GetFileMappingBackend().linuxBackend)
 		{
@@ -1544,7 +1572,7 @@ namespace uba
 		}
 		writer.WriteU32(0);
 	#else
-		auto& t = m_session.m_detoursLibrary[IsLinux][IsArmBinary];
+		auto& t = m_session.m_detoursLibrary[u32(HostOperatingSystem)][IsHostArm];
 		writer.WriteString(StringView(t.data(), u32(t.size())).GetPath()); // detours lib
 		writer.WriteString(process.m_startInfo.applicationStr); // If shebang we need to provide this
 	#endif
@@ -1655,9 +1683,12 @@ namespace uba
 #else
 		u64 nativeProcessHandle = reader.ReadU64();
 		u32 nativeProcessId = reader.ReadU32();
-		u64 nativeThreadHandle = reader.ReadU64();
+		reader.ReadU64(); // Thread handle, Windows only
 		process.m_nativeProcessHandle = (ProcHandle)nativeProcessHandle;
 		process.m_nativeProcessId = nativeProcessId;
+		#if PLATFORM_MAC
+		process.m_nativeProcessStartTime = GetProcessStartTime(nativeProcessId); // Capture the child's identity now: waitid can never observe a grandchild on Mac, so liveness checks later rely on (pid, startTime) instead.
+		#endif
 #endif
 		
 		#if UBA_DEBUG_TRACK_PROCESS
@@ -1783,9 +1814,9 @@ namespace uba
 		// TODO: Should this traverse down? This is used for when child processes are terminated through job being closed. used by node.exe (building chrome)
 		u32 nativeProcessId = reader.ReadU32();
 		u32 exitCode = reader.ReadU32();
-		for (auto& child : m_childProcesses)
+		for (auto it = m_childProcesses.rbegin(); it != m_childProcesses.rend(); ++it) // Newest first, exited children stay in the list and their process ids can be reused
 		{
-			auto& process = *(ProcessImpl*)child.m_process;
+			auto& process = *(ProcessImpl*)it->m_process;
 			if (process.m_nativeProcessId != nativeProcessId)
 				continue;
 			//m_session.m_logger.Info(TC("CHILD TERMINATED. Exit code %u"), exitCode);
@@ -1916,6 +1947,16 @@ namespace uba
 		// Transfer child times and clear
 		WaitForChildrenExit();
 
+		#if PLATFORM_WINDOWS
+		// Keep readers active while waiting for children, then finish all output
+		// before callbacks and reuse state updates can change its attribution.
+		m_stdPipes->Pause();
+		m_stdPipes->Flush();
+		if (m_stdPipes->failed && prevExitCode == 0)
+			prevExitCode = UBA_EXIT_CODE(18);
+		auto resumeStdPipes = MakeGuard([&]() { m_stdPipes->Start(); });
+		#endif
+
 		for (auto& child : m_childProcesses)
 		{
 			auto& process = *(ProcessImpl*)child.m_process;
@@ -1931,6 +1972,8 @@ namespace uba
 			process.m_storageStats = {};
 			process.m_processStats = {};
 			process.m_kernelStats = {};
+
+			m_trackedInputs.insert(m_trackedInputs.end(), process.m_trackedInputs.begin(), process.m_trackedInputs.end());
 		}
 		m_childProcesses.clear();
 
@@ -1956,6 +1999,11 @@ namespace uba
 
 		m_startInfo.arguments = nullptr;
 
+		// A next action must not inherit these inputs. Remotely the request above has already sent them to the host, which
+		// keeps them. Locally the scheduler does not always complete the action here (e.g. reuse disabled or a keyless
+		// process); it then completes when the process exits and still needs them.
+		if (newProcess || m_runningRemote)
+			m_trackedInputs.clear();
 		if (!newProcess)
 			return true;
 
@@ -1974,7 +2022,6 @@ namespace uba
 
 		m_childProcesses.clear();
 		m_logLines.clear();
-		m_trackedInputs.clear();
 		m_trackedOutputs.clear();
 		m_shared.writtenFiles.clear();
 
@@ -2050,18 +2097,26 @@ namespace uba
 	{
 		StringKey fileNameKey = reader.ReadStringKey();
 
-		SCOPED_FUTEX(m_shared.writtenFilesLock, lock);
+		SCOPED_FUTEX_READ(m_shared.writtenFilesLock, lock);
 		auto findIt = m_shared.writtenFiles.find(fileNameKey);
-		if (findIt != m_shared.writtenFiles.end())
-			writer.WriteString(findIt->second.backedName);
-		else
-			writer.WriteString(StringView());
+		if (findIt == m_shared.writtenFiles.end())
+		{
+			writer.WriteBool(false);
+			return true;
+		}
+
+		const WrittenFile& writtenFile = findIt->second;
+		writer.WriteBool(true);
+		writer.WriteString(writtenFile.backedName);
+		writer.Write7BitEncoded(writtenFile.memoryHandle.ToU64());
+		writer.Write7BitEncoded(writtenFile.memoryWritten);
 		return true;
 	}
 
 	bool ProcessImpl::HandleRunSpecialProgram(BinaryReader& reader, BinaryWriter& writer)
 	{
-		m_session.RunSpecialProgram(*this, reader, writer);
+		bool success = m_session.RunSpecialProgram(*this, reader, writer);
+		writer.WriteBool(success);
 		return true;
 	}
 
@@ -2112,14 +2167,14 @@ namespace uba
 
 			for (auto& removedDir : m_shared.removedDirectories)
 			{
-				if (ToView(removedDir).StartsWith(m_shared.m_tempPath))
+				if (ToView(removedDir).StartsWith(m_shared.m_tempPath) || m_session.IsInInvisibleFolder(ToView(removedDir)))
 					continue;
 				m_session.RegisterDeleteFile(StringKeyZero, removedDir);
 			}
 
 			for (auto& createdDir : m_shared.createdDirectories)
 			{
-				if (ToView(createdDir).StartsWith(m_shared.m_tempPath))
+				if (ToView(createdDir).StartsWith(m_shared.m_tempPath) || m_session.IsInInvisibleFolder(ToView(createdDir)))
 					continue;
 				if (rules.IsThrowAway(ToView(createdDir), true))
 					continue;
@@ -2136,13 +2191,17 @@ namespace uba
 			{
 				UBA_ASSERT(move.second.name.empty());
 				auto& toFile = move.first;
-				if (!ToView(toFile).StartsWith(m_shared.m_tempPath))
-					m_session.RegisterCreateFileForWrite(StringKeyZero, toFile, 0, 0, DefaultAttributes(), true, true);
+				if (ToView(toFile).StartsWith(m_shared.m_tempPath) || m_session.IsInInvisibleFolder(ToView(toFile)))
+					continue;
+				m_session.RegisterCreateFileForWrite(StringKeyZero, toFile, 0, 0, DefaultAttributes(), true, true);
 			}
 			for (auto& deletedFile : m_shared.deletedFiles)
-				if (!ToView(deletedFile).StartsWith(m_shared.m_tempPath))
-					m_session.RegisterDeleteFile(StringKeyZero, deletedFile);
-
+			{
+				if (ToView(deletedFile).StartsWith(m_shared.m_tempPath) || m_session.IsInInvisibleFolder(ToView(deletedFile)))
+					continue;
+				m_session.RegisterDeleteFile(StringKeyZero, deletedFile);
+			}
+			
 			#if !PLATFORM_WINDOWS
 			for (auto& symlink : m_shared.symlinks)
 				if (!ToView(symlink.first).StartsWith(m_shared.m_tempPath))
@@ -2159,9 +2218,15 @@ namespace uba
 			// But for now we only let the root process write out all output files
 			if (m_parentProcess)
 				continue;
-			kv.second.ownerId = 0;
 			if (kv.second.memoryHandle.IsValid())
 			{
+				files.push_back(&kv.second);
+				continue;
+			}
+			if (m_radObj && !kv.second.name.empty() && rules.ShouldExtractSymbols(StringView(kv.second.name)))
+			{
+				// Conversion will load the disk-backed object into shared memory before the
+				// per-file write. Keep this in the same parallel path as mapped outputs.
 				files.push_back(&kv.second);
 				continue;
 			}
@@ -2170,7 +2235,7 @@ namespace uba
 			StringView file(kv.second.name);
 			if (file.StartsWith(m_shared.m_tempPath) && !rules.KeepTempOutputFile(file))
 				continue;
-			if (rules.IsInvisible(file))
+			if (rules.IsInvisible(file) || m_session.IsInInvisibleFolder(file))
 				continue;
 			if (rules.IsThrowAway(file, m_runningRemote))
 				continue;
@@ -2233,6 +2298,149 @@ namespace uba
 
 		SetProcessInformation(ProcessHandle, ProcessPowerThrottling, &PowerThrottling, sizeof(PowerThrottling));
 	}
+
+	template<typename RootsEntryType>
+	static void CreateProcessEnvironment(Vector<tchar>& outEnvironment, const Vector<tchar>& environment, const TString& tempPath, const RootsEntryType* rootsEntry)
+	{
+		struct EnvironmentReplacement
+		{
+			const tchar* source;
+			const tchar* replacement;
+			u32 sourceCount;
+			u32 replacementCount;
+		};
+
+		Vector<EnvironmentReplacement> replacements;
+		replacements.reserve(16);
+		s64 replacementSizeDelta = 0;
+
+		auto pathStartsWith = [](const tchar* path, const tchar* prefix, u32 prefixCount)
+			{
+				for (u32 i = 0; i != prefixCount; ++i)
+				{
+					tchar pathChar = path[i] == '/' ? '\\' : ToLower(path[i]);
+					tchar prefixChar = prefix[i] == '/' ? '\\' : ToLower(prefix[i]);
+					if (pathChar != prefixChar)
+						return false;
+				}
+				return true;
+			};
+
+		auto findReplacement = [&](StringView environmentEntry, EnvironmentReplacement& out)
+			{
+				if (!rootsEntry)
+					return false;
+
+				const tchar* equals = TStrchr(environmentEntry.data, '=');
+				if (!equals || equals == environmentEntry.data)
+					return false;
+
+				const tchar* value = equals + 1;
+				u32 valueCount = environmentEntry.count - u32(value - environmentEntry.data);
+				if (valueCount < 3 || value[1] != ':' || (value[2] != '\\' && value[2] != '/'))
+					return false;
+
+				// A semicolon-delimited value (PATH, INCLUDE, LIB, etc.) is a path list,
+				// not one path. Rewriting only its first element would be incorrect.
+				for (u32 i = 3; i != valueCount; ++i)
+					if (value[i] == ';')
+						return false;
+
+				for (u32 i = 0, e = u32(rootsEntry->locals.size()); i != e; ++i)
+				{
+					const TString& local = rootsEntry->locals[i];
+					if (valueCount < local.size() || !pathStartsWith(value, local.c_str(), u32(local.size())))
+						continue;
+
+					const TString& vfs = rootsEntry->vfs[i];
+					out.source = value;
+					out.replacement = vfs.c_str();
+					out.sourceCount = u32(local.size());
+					out.replacementCount = u32(vfs.size());
+					return true;
+				}
+				return false;
+			};
+
+		auto collectReplacements = [&]
+			{
+				for (StringView environmentEntry = ToView(environment.data()); environmentEntry.count; environmentEntry = ToView(environmentEntry.data + environmentEntry.count + 1))
+				{
+					EnvironmentReplacement replacement;
+					if (!findReplacement(environmentEntry, replacement))
+						continue;
+
+					replacements.push_back(replacement);
+					replacementSizeDelta += s64(replacement.replacementCount) - s64(replacement.sourceCount);
+				}
+			};
+
+		if (rootsEntry)
+			collectReplacements();
+		u32 replacementCount = u32(replacements.size());
+
+		constexpr StringView tempPrefix = TCV("TEMP=");
+		constexpr StringView tmpPrefix = TCV("TMP=");
+		u64 additionalSize = tempPath.size()*2 + tempPrefix.count + tmpPrefix.count + 2;
+		s64 newEnvironmentSize = s64(environment.size() + additionalSize) + replacementSizeDelta;
+		UBA_ASSERT(newEnvironmentSize > 0);
+		outEnvironment.reserve(u64(newEnvironmentSize));
+
+		bool firstTempAdd = true;
+		const tchar* nextCopyBegin = environment.data();
+		tchar* writePos = outEnvironment.data();
+		u32 nextReplacement = 0;
+		auto copyEnvironmentTo = [&](const tchar* copyEnd)
+			{
+				while (nextReplacement != replacementCount)
+				{
+					const EnvironmentReplacement& replacement = replacements[nextReplacement];
+					if (replacement.source >= copyEnd)
+						break;
+
+					UBA_ASSERT(replacement.source >= nextCopyBegin);
+					u64 toCopy = replacement.source - nextCopyBegin;
+					memcpy(writePos, nextCopyBegin, toCopy*sizeof(tchar));
+					writePos += toCopy;
+					memcpy(writePos, replacement.replacement, replacement.replacementCount*sizeof(tchar));
+					writePos += replacement.replacementCount;
+					nextCopyBegin = replacement.source + replacement.sourceCount;
+					++nextReplacement;
+				}
+
+				UBA_ASSERT(copyEnd >= nextCopyBegin);
+				u64 toCopy = copyEnd - nextCopyBegin;
+				memcpy(writePos, nextCopyBegin, toCopy*sizeof(tchar));
+				writePos += toCopy;
+				nextCopyBegin = copyEnd;
+			};
+
+		for (StringView sv = ToView(environment.data());sv.count;)
+		{
+			StringView toAdd = firstTempAdd ? tempPrefix : tmpPrefix;
+			if (_wcsnicmp(sv.data, toAdd.data, toAdd.count) < 0)
+			{
+				sv = ToView(sv.data+sv.count+1);
+				continue;
+			}
+			UBA_ASSERT(!sv.StartsWith(toAdd));
+
+			copyEnvironmentTo(sv.data);
+			memcpy(writePos, toAdd.data, toAdd.count*sizeof(tchar));
+			writePos += toAdd.count;
+			memcpy(writePos, tempPath.data(), tempPath.size()*sizeof(tchar));
+			writePos += tempPath.size();
+			*writePos++ = 0;
+			if (!firstTempAdd)
+			{
+				copyEnvironmentTo(environment.data() + environment.size());
+				UBA_ASSERT(nextReplacement == replacementCount);
+				UBA_ASSERT(u64(writePos - outEnvironment.data()) == outEnvironment.capacity());
+				break;
+			}
+			firstTempAdd = false;
+		}
+	}
 #endif
 
 
@@ -2242,9 +2450,6 @@ namespace uba
 		Logger& logger = m_session.m_logger;
 
 #if PLATFORM_WINDOWS
-
-		HANDLE readPipe = INVALID_HANDLE_VALUE;
-		auto readPipeGuard = MakeGuard([&]() { CloseHandle(readPipe); });
 
 		bool allowCustomAllocator = true;
 
@@ -2261,22 +2466,14 @@ namespace uba
 
 			if (IsRunningArm())
 			{
-				SCOPED_FUTEX(m_session.m_isX64ApplicationLock, lock);
-				auto insres = m_session.m_isX64Application.try_emplace(m_realApplication);
-				if (insres.second)
-				{
-					ImageInfo imageInfo;
-					if (!GetImageInfo(imageInfo, m_session.m_logger, m_realApplication.c_str(), false))
-						return UBA_EXIT_CODE(19);
-					insres.first->second = imageInfo.isX64;
-				}
-				m_isArmBinary = !insres.first->second;
+				if (!ResolveIsArmBinary(*this))
+					return UBA_EXIT_CODE(19);
 
 				if (!m_isArmBinary)
 					allowCustomAllocator = false;
 			}
 
-			const char* detoursLib = m_session.m_detoursLibrary[IsLinux][m_isArmBinary].c_str();
+			const char* detoursLib = m_session.m_detoursLibrary[u32(HostOperatingSystem)][m_isArmBinary].c_str();
 			if (!*detoursLib)
 				detoursLib = UBA_DETOURS_LIBRARY_ANSI;
 
@@ -2300,7 +2497,12 @@ namespace uba
 					commandLine.erase(pos - commandLine.c_str(), len);
 				}
 			}
-
+			if (m_radObj)
+			{
+				const tchar* pos = nullptr;
+				if (Contains(commandLine.c_str(), g_radObjStr, true, &pos))
+					commandLine.erase(pos - commandLine.c_str(), sizeof_array(g_radObjStr) - 1);
+			}
 			LPCSTR dlls[2];
 			u32 dllCount = 0;
 			dlls[dllCount++] = detoursLib;
@@ -2321,13 +2523,32 @@ namespace uba
 			ZeroMemory(&processInfo, sizeof(processInfo));
 
 			DWORD creationFlags = CREATE_DEFAULT_ERROR_MODE | CREATE_SUSPENDED | CREATE_UNICODE_ENVIRONMENT | CREATE_NEW_PROCESS_GROUP | m_startInfo.priorityClass;
-			BOOL inheritHandles = false;
+			BOOL inheritHandles = TRUE;
 
+			// /MD tools can initialize the CRT before the injected DLL. Supply real standard
+			// handles at process creation even with DETACHED_PROCESS: replacing absent handles
+			// in the detours later cannot repair the CRT's cached disconnected file descriptors.
+			HANDLE inheritedHandles[3] = {};
+			auto inheritedHandlesGuard = MakeGuard([&]()
+			{
+				for (HANDLE handle : inheritedHandles)
+					if (handle && handle != INVALID_HANDLE_VALUE)
+						CloseHandle(handle);
+			});
+			if (!m_stdPipes->Create(inheritedHandles))
+			{
+				logger.Error(TC("Failed to create standard pipes (%s)"), LastErrorToText().data);
+				return UBA_EXIT_CODE(18);
+			}
+			si.hStdInput = inheritedHandles[0];
+			si.hStdOutput = inheritedHandles[1];
+			si.hStdError = inheritedHandles[2];
+			si.dwFlags |= STARTF_USESTDHANDLES;
 
 			SIZE_T attributesBufferSize = 0;
-			::InitializeProcThreadAttributeList(nullptr, 1, 0, &attributesBufferSize);
+			::InitializeProcThreadAttributeList(nullptr, 2, 0, &attributesBufferSize);
 
-			u8 attributesBuffer[128];
+			alignas(void*) u8 attributesBuffer[256];
 			if (sizeof(attributesBuffer) < attributesBufferSize)
 			{
 				logger.Error(TC("Attributes buffer is too small, needs to be at least %llu"), u64(attributesBufferSize));
@@ -2335,7 +2556,7 @@ namespace uba
 			}
 
 			PPROC_THREAD_ATTRIBUTE_LIST attributes = reinterpret_cast<PPROC_THREAD_ATTRIBUTE_LIST>(attributesBuffer);
-			if (!::InitializeProcThreadAttributeList(attributes, 1, 0, &attributesBufferSize))
+			if (!::InitializeProcThreadAttributeList(attributes, 2, 0, &attributesBufferSize))
 			{
 				logger.Error(TC("InitializeProcThreadAttributeList failed (%s)"), LastErrorToText().data);
 				return UBA_EXIT_CODE(3);
@@ -2343,6 +2564,11 @@ namespace uba
 
 			auto destroyAttr = MakeGuard([&]() { ::DeleteProcThreadAttributeList(attributes); });
 
+			if (!::UpdateProcThreadAttribute(attributes, 0, PROC_THREAD_ATTRIBUTE_HANDLE_LIST, inheritedHandles, sizeof(inheritedHandles), nullptr, nullptr))
+			{
+				logger.Error(TC("UpdateProcThreadAttribute failed when setting standard handle list (%s)"), LastErrorToText().data);
+				return UBA_EXIT_CODE(18);
+			}
 
 			siex.lpAttributeList = attributes;
 			creationFlags |= EXTENDED_STARTUPINFO_PRESENT;
@@ -2355,6 +2581,8 @@ namespace uba
 				return ProcessCancelExitCode;
 			}
 
+			// Native tools may spawn children without no-window flags. Keep their
+			// hidden console inheritable; only detoured child creation is controlled.
 			bool isDetachedProcess = m_startInfo.rules->AllowDetach() && m_detourEnabled;
 
 			HANDLE hJob = CreateJobObject(nullptr, nullptr);
@@ -2376,43 +2604,9 @@ namespace uba
 			else
 				creationFlags |= CREATE_NO_WINDOW;
 
-			// Create environment specifically for this process
-
-			u64 additionalSize = m_shared.m_tempPath.size()*2 + 4 + 5 + 3; // Two paths plus TEMP=/TMP= and 3 terminators
-			u64 oldEnd = environment.size(); // Skip last double termination
 			Vector<tchar> newEnvironment;
-			newEnvironment.reserve(oldEnd + additionalSize);
-			bool firstTempAdd = true;
-			const tchar* nextCopyBegin = environment.data();
-			tchar* writePos = newEnvironment.data();
-			for (StringView sv = ToView(environment.data());sv.count;)
-			{
-				StringView toAdd = firstTempAdd ? TCV("TEMP=") : TCV("TMP=");
-				if (_wcsnicmp(sv.data, toAdd.data, toAdd.count) < 0)
-				{
-					sv = ToView(sv.data+sv.count+1);
-					continue;
-				}
-				UBA_ASSERT(!sv.StartsWith(toAdd));
-
-				u64 toCopy = sv.data - nextCopyBegin;
-				memcpy(writePos, nextCopyBegin, toCopy*sizeof(tchar));
-				writePos += toCopy;
-				nextCopyBegin = sv.data;
-				StringBuffer<> temp;
-				temp.Append(toAdd).Append(m_shared.m_tempPath).Append(tchar(0));
-				memcpy(writePos, temp.data, temp.count*sizeof(tchar));
-				writePos += temp.count;
-				if (!firstTempAdd)
-				{
-					toCopy = environment.data() + environment.size() - nextCopyBegin;
-					memcpy(writePos, nextCopyBegin, toCopy*sizeof(tchar));
-					writePos += toCopy;
-					UBA_ASSERT(u32(writePos - newEnvironment.data()) <= newEnvironment.capacity());
-					break;
-				}
-				firstTempAdd = false;
-			}
+			const auto* rootsEntry = m_detourEnabled && m_startInfo.rootsHandle ? m_session.GetRootsEntry(m_startInfo.rootsHandle) : nullptr;
+			CreateProcessEnvironment(newEnvironment, environment, m_shared.m_tempPath, rootsEntry);
 
 			u32 retryCount = 0;
 			while (true)
@@ -2422,59 +2616,22 @@ namespace uba
 
 				LPCWSTR workingDir = *m_realWorkingDir ? m_realWorkingDir : NULL;
 
-				if (m_detourEnabled)
+				BOOL created = m_detourEnabled
+					? DetourCreateProcessWithDlls(m_realApplication.c_str(), (tchar*)commandLine.c_str(), NULL, NULL, inheritHandles, creationFlags, newEnvironment.data(), workingDir, &si, &processInfo, dllCount, dlls, NULL)
+					: CreateProcessW(m_realApplication.c_str(), (tchar*)commandLine.c_str(), NULL, NULL, inheritHandles, creationFlags, newEnvironment.data(), workingDir, &si, &processInfo);
+				if (created)
 				{
-					//u64 createStartTime = GetTime();
-					if (DetourCreateProcessWithDlls(m_realApplication.c_str(), (tchar*)commandLine.c_str(), NULL, NULL, inheritHandles, creationFlags, newEnvironment.data(), workingDir, &si, &processInfo, dllCount, dlls, NULL))
+					DisableProcessPowerThrottling(processInfo.hProcess);
+					#if UBA_DEBUG && UBA_DEBUG_LOG_ENABLED
+					if (!m_detourEnabled && *m_startInfo.logFile)
 					{
-						//m_startTime += GetTime() - createStartTime;
-
-						DisableProcessPowerThrottling(processInfo.hProcess);
-						break;
+						Logger* processLogger = StartDebugLogger(logger, m_startInfo.logFile);
+						processLogger->Info(TC("NOT DETOURED"));
+						processLogger->Log(LogEntryType_Info, commandLine.c_str(), u32(commandLine.size()));
+						StopDebugLogger(processLogger);
 					}
-				}
-				else
-				{
-					SECURITY_ATTRIBUTES saAttr;
-					saAttr.nLength = sizeof(SECURITY_ATTRIBUTES);
-					saAttr.bInheritHandle = TRUE;
-					saAttr.lpSecurityDescriptor = NULL;
-
-					HANDLE writePipe;
-					if (!CreatePipe(&readPipe, &writePipe, &saAttr, 0))
-					{
-						logger.Error(TC("CreatePipe failed"));
-						return UBA_EXIT_CODE(18);
-					}
-
-					auto writePipeGuard = MakeGuard([&]() { CloseHandle(writePipe); });
-
-					if (!SetHandleInformation(readPipe, HANDLE_FLAG_INHERIT, 0))
-					{
-						logger.Error(TC("SetHandleInformation failed"));
-						return UBA_EXIT_CODE(18);
-					}
-
-					si.hStdInput = GetStdHandle(STD_INPUT_HANDLE);
-					si.hStdError = writePipe;
-					si.hStdOutput = writePipe;
-					si.dwFlags |= STARTF_USESTDHANDLES;
-
-					if (CreateProcessW(m_realApplication.c_str(), (tchar*)commandLine.c_str(), NULL, NULL, TRUE, creationFlags, newEnvironment.data(), workingDir, &si, &processInfo))
-					{
-						DisableProcessPowerThrottling(processInfo.hProcess);
-
-						#if UBA_DEBUG && UBA_DEBUG_LOG_ENABLED
-						if (*m_startInfo.logFile)
-						{
-							Logger* processLogger = StartDebugLogger(logger, m_startInfo.logFile);
-							processLogger->Info(TC("NOT DETOURED"));
-							processLogger->Log(LogEntryType_Info, commandLine.c_str(), u32(commandLine.size()));
-							StopDebugLogger(processLogger);
-						}
-						#endif
-						break;
-					}
+					#endif
+					break;
 				}
 
 				DWORD error = GetLastError();
@@ -2538,6 +2695,8 @@ namespace uba
 			}
 
 			destroyAttr.Execute();
+			inheritedHandlesGuard.Execute();
+			m_stdPipes->Start();
 
 			m_nativeProcessHandle = (ProcHandle)(u64)processInfo.hProcess;
 			m_nativeProcessId = processInfo.dwProcessId;
@@ -2583,6 +2742,7 @@ namespace uba
 			#endif
 
 			m_extractExportsVersion = m_parentProcess->m_extractExportsVersion;
+			m_radObj = m_parentProcess->m_radObj;
 		}
 
 		auto closeThreadHandle = MakeGuard([&]() { CloseHandle(m_nativeThreadHandle); m_nativeThreadHandle = 0; });
@@ -2649,36 +2809,6 @@ namespace uba
 
 		closeThreadHandle.Execute();
 
-		if (!m_detourEnabled)
-		{
-			PipeReader pipeReader(*this, LogEntryType_Info);
-			TString currentString;
-			while (true)
-			{
-				DWORD exitCode = STILL_ACTIVE;
-				GetExitCodeProcess((HANDLE)m_nativeProcessHandle, &exitCode);
-				
-				while (true)
-				{
-					DWORD totalBytesAvailable = 0;
-					if (!PeekNamedPipe(readPipe, NULL, 0, NULL, &totalBytesAvailable, NULL))
-						break;
-					if (totalBytesAvailable == 0)
-						break;
-					char buf[4096];
-					DWORD readCount = 0;
-					if (!::ReadFile(readPipe, buf, sizeof(buf) - 1, &readCount, NULL))
-						break;
-					buf[readCount] = 0;
-					pipeReader.ReadData(buf, readCount);
-				}
-
-				if (exitCode != STILL_ACTIVE)
-					break;
-				WaitForSingleObject((HANDLE)m_nativeProcessHandle, 1000);
-			}
-		}
-
 #else // #if PLATFORM_WINDOWS
 
 		if (!m_parentProcess)
@@ -2694,7 +2824,7 @@ namespace uba
 			Vector<TString> arguments;
 			if (!ParseArguments(m_startInfo.arguments, [&](const tchar* arg, u32 argLen)
 				{
-					if (StartsWith(arg, g_extractExportsStr, true)) // strip the /extractexports<N> token
+					if (StartsWith(arg, g_extractExportsStr, true) || StartsWith(arg, g_radObjStr, true)) // strip UBA-only compiler tokens
 						return;
 					arguments.push_back(TString(arg, argLen));
 				}))
@@ -2729,12 +2859,13 @@ namespace uba
 			auto argsArray = arguments2.data();
 
 			posix_spawnattr_t attr;
-			int res = posix_spawnattr_init(&attr);
+			[[maybe_unused]] int res = posix_spawnattr_init(&attr); // Only read by asserts
 			UBA_ASSERTF(res == 0, TC("posix_spawnattr_init (%s)"), strerror(errno));
 			auto attrGuard = MakeGuard([&]() { posix_spawnattr_destroy(&attr); });
 
-			// Reset signal mask because UBA threads block SIGINT, and posix_spawn inherits the calling
-			// thread's signal mask - meaning spawned children would never receive SIGINT from ctrl-c.
+			// Reset signal mask because UBA threads block SIGINT, and posix_spawn inherits the calling thread's
+			// signal mask - children would otherwise inherit a mask suppressing signals they handle themselves.
+			// This is not what delivers ctrl-c to them: POSIX_SPAWN_SETSID below detaches them from the terminal.
 			sigset_t emptymask;
 			sigemptyset(&emptymask);
 			res = posix_spawnattr_setsigmask(&attr, &emptymask);
@@ -2792,7 +2923,11 @@ namespace uba
 			while (*it)
 			{
 				const char* s = it;
-				envvars.push_back(s);
+				#if PLATFORM_LINUX
+				// Detoured roots must use this owner's tag, not an inherited UBA session.
+				if (!m_detourEnabled || strncmp(s, "UBA_SESSION_PROCESS=", 20) != 0)
+				#endif
+					envvars.push_back(s);
 				it += TStrlen(s) + 1;
 			}
 
@@ -2815,7 +2950,7 @@ namespace uba
 
 			if (m_detourEnabled)
 			{
-				auto& t = m_session.m_detoursLibrary[IsLinux][IsArmBinary];
+				auto& t = m_session.m_detoursLibrary[u32(HostOperatingSystem)][IsHostArm];
 				StringView detoursLib(t.data(), u32(t.size()));
 
 				if (detoursLib.count)
@@ -2849,7 +2984,8 @@ namespace uba
 				detoursVar = temp.Append("DYLD_INSERT_LIBRARIES=").Append(detoursLib).ToStringAndClear();
 #endif
 
-				processVar = temp.Append("UBA_SESSION_PROCESS=").AppendValue(getpid()).ToStringAndClear();
+				AppendOrphanReaperEnvironment(temp);
+				processVar = temp.ToStringAndClear();
 
 
 				comIdVar = temp.Append("UBA_COMID=").AppendValue(communicationHandle.internal).Append('+').AppendValue(communicationOffset).ToStringAndClear();
@@ -2887,6 +3023,10 @@ namespace uba
 
 				if (m_runningRemote)
 					envvars.push_back("UBA_REMOTE=1");
+				if (m_session.m_readIntermediateFilesCompressed) // Posix equivalent of DetoursPayload::readIntermediateFilesCompressed
+					envvars.push_back("UBA_READ_COMPRESSED=1");
+				if (m_session.m_storeIntermediateFilesCompressed && !m_runningRemote)
+					envvars.push_back("UBA_STORE_COMPRESSED=1");
 				if (!logFile.empty())
 					envvars.push_back(logFile.data());
 			}
@@ -2974,24 +3114,12 @@ namespace uba
 
 			m_nativeProcessHandle = (ProcHandle)1;
 			m_nativeProcessId = u32(processID);
+			#if PLATFORM_MAC
+			m_nativeProcessStartTime = GetProcessStartTime(u32(processID));
+			#endif
+
 		#if PLATFORM_LINUX
-			// Add wrapper to session cgroup so the host-exit watchdog's cgroup.kill reaches every descendant atomically.
-			if (const char* cgroup = GetOrphanReaperCgroup(); cgroup && *cgroup)
-			{
-				char path[700];
-				int n = snprintf(path, sizeof(path), "%s/cgroup.procs", cgroup);
-				if (n > 0 && n < (int)sizeof(path))
-				{
-					int fd = ::open(path, O_WRONLY | O_CLOEXEC);
-					if (fd >= 0)
-					{
-						char buf[16];
-						int m = snprintf(buf, sizeof(buf), "%d\n", (int)processID);
-						if (m > 0) (void)::write(fd, buf, size_t(m));
-						::close(fd);
-					}
-				}
-			}
+			AddProcessToOrphanReaper(processID);
 		#endif
 
 			pipeGuard1.Execute();
@@ -3177,21 +3305,43 @@ namespace uba
 		if (m_parentProcess != nullptr) // We can't wait for grandchildren.. if we got here the parent reported the child as exited
 			return 0;
 
-		// Process should have been waited on here because of IsActive
+		// An Exit RPC stops message processing, but does not prove the OS process has exited.
+		// Poll detoured processes so a stuck exit (e.g. a crash handler or destructor) is diagnosable.
+		// Do not time out or release the communication slot while the process can still access it.
 		int status = 0;
 		rusage ru = {};
+		u64 waitStartTime = GetTime();
+		u64 lastWaitLogTime = waitStartTime;
+		u32 waitSleepMs = 1;
 		while (m_nativeProcessId)
 		{
-			int res = wait4((pid_t)m_nativeProcessId, &status, 0, &ru);
+			int res = wait4((pid_t)m_nativeProcessId, &status, m_detourEnabled ? WNOHANG : 0, &ru);
 			if (res == -1)
 			{
+				if (errno == EINTR)
+					continue;
 				if (errno == ECHILD) // Already reaped by drainer; trust the earlier-captured m_nativeProcessExitCode.
 				{
 					m_nativeProcessId = 0;
 					break;
 				}
-				logger.Error(TC("waitpid failed on %u (%s)"), m_nativeProcessId, strerror(errno));
+				logger.Error(TC("wait4 failed for process %u (pid %u, %s): %s"), m_id, m_nativeProcessId, m_startInfo.GetDescription(), strerror(errno));
 				return UBA_EXIT_CODE(15);
+			}
+			if (res == 0)
+			{
+				u64 now = GetTime();
+				if (TimeToMs(now - lastWaitLogTime) >= 120 * 1000)
+				{
+					lastWaitLogTime = now;
+					logger.Warning(TC("Still waiting for process %u (pid %u, %s) to exit after %s. Exit RPC received: %u, reported exit code: %u, last message: %u, first failed message: %u, message count: %u, comm handle: 0x%llx, offset: %llu. Capture this child's callstack; its communication slot is still retained"),
+						m_id, m_nativeProcessId, m_startInfo.GetDescription(), TimeToText(now - waitStartTime).str,
+						u32(m_gotExitMessage), m_nativeProcessExitCode, m_lastMessageType, m_firstMessageError, m_messageCount,
+						m_comMemory.handle.ToU64(), m_comMemory.offset);
+				}
+				Sleep(waitSleepMs);
+				waitSleepMs = Min(waitSleepMs * 2, 20u); // Limit exit-detection latency after slow cleanup.
+				continue;
 			}
 			if (WIFEXITED(status))
 			{
@@ -3253,8 +3403,6 @@ namespace uba
 
 		bool outClosed = (m_stdOutPipe == -1);
 		bool errClosed = (m_stdErrPipe == -1);
-
-		PipeReader* pipeReaders[] = { &outReader, &errReader };
 
 		while (!outClosed || !errClosed)
 		{
@@ -3366,11 +3514,31 @@ namespace uba
 		for (auto& child : m_childProcesses)
 			((ProcessImpl*)child.m_process)->m_waitForParent.Set();
 
+		#if !PLATFORM_WINDOWS
+		bool parentDiedAbnormally = !m_gotExitMessage && !IsCancelled();
+		#endif
+
 		for (auto& child : m_childProcesses)
 		{
 			auto& childProcess = *(ProcessImpl*)child.m_process;
+			#if !PLATFORM_WINDOWS
+			bool triedRecovery = false;
+			#endif
 			while (!childProcess.m_messageThreadDone.IsSet(10000))
 			{
+				#if !PLATFORM_WINDOWS
+				bool childAlive = childProcess.m_nativeProcessId && ::kill((pid_t)childProcess.m_nativeProcessId, 0) == 0;
+				if ((!childAlive || parentDiedAbnormally) && !triedRecovery)
+				{
+					triedRecovery = true;
+					m_session.m_logger.Info(TC("Process %u (%s) child %u (%s) orphaned by abnormal parent exit; cancelling and reaping its subtree"), m_id, m_startInfo.GetDescription(), childProcess.m_id, childProcess.m_startInfo.GetDescription());
+					child.Cancel();
+					if (childProcess.m_nativeProcessId)
+						CancelProcessTree((int)childProcess.m_nativeProcessId);
+					continue;
+				}
+				#endif
+
 				m_session.m_logger.Error(TC("Process %u (pid %i) timed out waiting for its child process %u (pid %i) to finish (%s), INVESTIGATE WHAT IS STUCK!!!"), m_id, m_nativeProcessId, childProcess.m_id, childProcess.m_nativeProcessId, m_startInfo.GetDescription());
 				#if !UBA_DEBUG
 				UBA_SHIPPING_ASSERTF(false, TC("Have to hard exit, this might crash the build if not"));

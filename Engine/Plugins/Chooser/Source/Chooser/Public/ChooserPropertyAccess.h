@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -205,7 +206,7 @@ struct FContextObjectTypeStruct : public FContextObjectTypeBase
 namespace UE::Chooser
 {
 #if WITH_EDITORONLY_DATA
-	CHOOSER_API void RuntimeValidateContext(const UObject* Asset, const TArray<FInstancedStruct>& ContextData, FChooserEvaluationContext& Context);
+	CHOOSER_API void RuntimeValidateContext(const UObject* Asset, TConstArrayView<FInstancedStruct> ContextData, FChooserEvaluationContext& Context);
 #define VALIDATE_CHOOSER_CONTEXT(Asset,ContextData,Context) UE::Chooser::RuntimeValidateContext(Asset, ContextData, Context)
 #else
 #define VALIDATE_CHOOSER_CONTEXT(Asset,ContextData,Context)
@@ -497,6 +498,31 @@ typename TEnableIf<!TIsArithmetic<T>::Value, bool>::Type FChooserPropertyBinding
 		else if (!Binding.PropertyBindingChain.IsEmpty())\
 		{\
 			OutName = FText::FromName(Binding.PropertyBindingChain.Last());\
+		}\
+	}\
+	\
+	virtual void GetContainerName(IHasContextClass* Owner, FText& OutName) const override\
+	{\
+		const UStruct* StructType = nullptr;\
+		TConstArrayView<FInstancedStruct> ContextData = Owner->GetContextData();\
+		\
+		if (!ContextData.IsValidIndex(Binding.ContextIndex))\
+		{\
+			return;\
+		}\
+		\
+		if (const FContextObjectTypeClass* ClassContext = ContextData[Binding.ContextIndex].GetPtr<FContextObjectTypeClass>())\
+		{\
+			StructType = ClassContext->Class;\
+		}\
+		else if (const FContextObjectTypeStruct* StructContext = ContextData[Binding.ContextIndex].GetPtr<FContextObjectTypeStruct>())\
+		{\
+			StructType = StructContext->Struct;\
+		}\
+		\
+		if (StructType != nullptr)\
+		{\
+			OutName = StructType->GetDisplayNameText();\
 		}\
 	}\
 	\

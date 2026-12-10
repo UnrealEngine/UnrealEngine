@@ -1,11 +1,14 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
 #include "PlainPropsTypes.h"
+#include "PlainPropsTypename.h"
 #include "PlainPropsRead.h" // FBoolRangeIterator
 #include "PlainPropsLooseTypes.h"
 #include "Containers/BitArray.h"
+#include "Containers/StaticArray.h"
 #include "Misc/Optional.h"
 #include "Templates/UniquePtr.h"
 
@@ -37,6 +40,7 @@ class FIn;
 struct FInAny;
 class FInEnum;
 class FInEnumerator;
+class FInEnumeratorCopy;
 class FInFlags;
 struct FInMembers;
 struct FInStruct;
@@ -53,6 +57,7 @@ class FOutFlagsItem;
 struct FOutMembers;
 struct FOutParameter;
 struct FOutStruct;
+struct FStaticArrayParameter;
 class FUpgrades;
 template<typename T, uint8 N> struct TInIt;
 template<typename T, uint8 N> struct TOutIt;
@@ -74,7 +79,14 @@ inline constexpr bool Relevant = Release >= OldestRelevant<decltype(Release)>;
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
 
-enum class EAccess : uint8 { WholeValue, AllMembers, SomeMembers }; // todo: could allow leaving taken members too. could have another flag to leave old member
+// In and out parameter semantics for named struct members, enumerators and enum flags
+enum class EAccess : uint8		
+{								// Input	Output	Struct/Enum	Notes
+	WholeValue,					// Take		Emit	Whole		Opaque value to move/rename
+	AllMembers,					// Extract	Emit	Whole		Unlisted input members -> mismatch
+	SomeMembers,				// Extract	Inject	Parts		Struct/enum left behind, even if empty. N/A to flat enums.
+	CopySomeMembers				// Copy		N/A		Parts		Member copies extracted, but not taken
+};
 
 struct FInnermostHandle
 {
@@ -93,8 +105,9 @@ struct FParameter
 	FInnermostType		InnermostType;
 	FInnermostHandle	InnermostHandle;
 	
-	constexpr FParameter operator~() 			{ return {Name, NameLen, NumRanges, true, InnermostType, InnermostHandle }; }
-	constexpr FParameter Range(uint8 Num = 1) 	{ return {Name, NameLen, static_cast<uint8>(NumRanges + Num), bOptional, InnermostType, InnermostHandle }; }
+	constexpr FParameter			operator~() 			{ return {Name, NameLen, NumRanges, true, InnermostType, InnermostHandle }; }
+	constexpr FParameter			Range(uint8 Num = 1) 	{ return {Name, NameLen, static_cast<uint8>(NumRanges + Num), bOptional, InnermostType, InnermostHandle }; }
+	constexpr FStaticArrayParameter	Array(IOps& Out);
 };
 
 template<Arithmetic T>
@@ -102,6 +115,23 @@ constexpr FParameter MakeParam(const char* Name, std::size_t Len)
 {
 	return { Name, static_cast<uint32>(Len), 0, false, ReflectInnermost<T>, {} };
 }
+
+// Helps construct canonical struct wrapper typename for static arrays
+struct FStaticArrayParameter
+{
+	IOps&						Out;
+	FParameter					Element;
+	uint32						Extent; // Only one dimension implemented for now
+
+	FStaticArrayParameter		operator[](uint32 N) const { check(!Extent); check(N>0); return { Out, Element, N }; }
+	
+	PLAINPROPS_API FParameter	Whole() const;
+	PLAINPROPS_API FParameter	Members() const;
+
+private:
+	FStructId MakeId() const;
+};
+inline constexpr FStaticArrayParameter FParameter::Array(IOps& Out) { return {Out, *this, 0}; }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
 
@@ -128,6 +158,7 @@ template<> inline constexpr FInnermostType ReflectItem<FOutMembers>			= Innermos
 template<> inline constexpr FInnermostType ReflectItem<FInEnum>				= InnermostFlatEnum; // Note that FlagMode is unknown
 template<> inline constexpr FInnermostType ReflectItem<FOutEnumItem>		= InnermostFlatEnum; // Note that FlagMode is unknown
 template<> inline constexpr FInnermostType ReflectItem<FInEnumerator>		= InnermostDecomposedFlatEnum;
+template<> inline constexpr FInnermostType ReflectItem<FInEnumeratorCopy>	= InnermostDecomposedFlatEnum;
 template<> inline constexpr FInnermostType ReflectItem<FOutEnumeratorItem>	= InnermostDecomposedFlatEnum;
 template<> inline constexpr FInnermostType ReflectItem<FInFlags>			= InnermostDecomposedFlagEnum;
 template<> inline constexpr FInnermostType ReflectItem<FOutFlagsItem>		= InnermostDecomposedFlagEnum;
@@ -142,6 +173,7 @@ constexpr FParameter operator ""_S16(const char* Name, std::size_t Len)		{ retur
 constexpr FParameter operator ""_U16(const char* Name, std::size_t Len)		{ return MakeParam<uint16>(Name, Len); }
 constexpr FParameter operator ""_S32(const char* Name, std::size_t Len)		{ return MakeParam<int32>(Name, Len); }
 constexpr FParameter operator ""_U32(const char* Name, std::size_t Len)		{ return MakeParam<uint32>(Name, Len); }
+constexpr FParameter operator ""_S64(const char* Name, std::size_t Len)		{ return MakeParam<int64>(Name, Len); }
 constexpr FParameter operator ""_U64(const char* Name, std::size_t Len)		{ return MakeParam<uint64>(Name, Len); }
 constexpr FParameter operator ""_F32(const char* Name, std::size_t Len)		{ return MakeParam<float>(Name, Len); }
 constexpr FParameter operator ""_F64(const char* Name, std::size_t Len)		{ return MakeParam<double>(Name, Len); }
@@ -183,19 +215,15 @@ struct FMemberLiteral
 struct FOpaqueEnum
 {
 	FEnumId			Id;
-	bool			bFlagMode;
+	FInnermostType	Type; // Could be just bIsFlag
 };
 
-struct FEnumeratorNames
+struct FEnumeratorList
 {
 	FEnumId			Id;
+	FInnermostType	Type;  // Could be just bIsFlag
 	uint8			Slice;
-};
-
-struct FEnumFlagNames
-{
-	FEnumId			Id;
-	uint8			Slice;
+	EAccess			Access;
 };
 
 struct FEnumLiteral : FMemberLiteral
@@ -204,17 +232,12 @@ struct FEnumLiteral : FMemberLiteral
 
 	inline FParameter operator()(FOpaqueEnum Enum) const
 	{
-		return MakeParam(NumRanges, Enum.bFlagMode ? InnermostFlagEnum : InnermostFlatEnum, {FInnerId(Enum.Id), 0, 0, EAccess::WholeValue});
+		return MakeParam(NumRanges, Enum.Type, {FInnerId(Enum.Id), 0, 0, EAccess::WholeValue});
 	}
 
-	inline FParameter operator()(FEnumeratorNames Enumerators, EAccess Access = EAccess::AllMembers) const
+	inline FParameter operator()(FEnumeratorList Enum) const
 	{
-		return MakeParam(NumRanges, InnermostDecomposedFlatEnum, {FInnerId(Enumerators.Id), 0, Enumerators.Slice, Access});
-	}
-
-	inline FParameter operator()(FEnumFlagNames Flags, EAccess Access = EAccess::AllMembers) const
-	{
-		return MakeParam(NumRanges, InnermostDecomposedFlagEnum, {FInnerId(Flags.Id), 0, Flags.Slice, Access});
+		return MakeParam(NumRanges,Enum.Type, {FInnerId(Enum.Id), 0, Enum.Slice, Enum.Access});
 	}
 };
 inline constexpr FEnumLiteral operator ""_Enum(const char* Name, std::size_t Len)	{ return { {Name, Len}, 0 }; }
@@ -222,11 +245,16 @@ inline constexpr FEnumLiteral operator ""_Enums(const char* Name, std::size_t Le
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
 
-struct FStructMemberNames
+struct FMemberList
 {
 	FStructId		Id;
 	uint8			Slice;
+	EAccess			Access;
 };
+
+// Static number of members for Destructure API
+template <uint16 N>
+struct TMemberList : FMemberList {};
 
 struct FStructLiteral : FMemberLiteral
 {
@@ -237,9 +265,9 @@ struct FStructLiteral : FMemberLiteral
 		return MakeParam(NumRanges, InnermostStaticStruct, {FInnerId(Id), Version, 0, EAccess::WholeValue});
 	}
 
-	inline FParameter operator()(FStructMemberNames Members, uint16 Version = 0, EAccess Access = EAccess::AllMembers) const
+	inline FParameter operator()(FMemberList Members, uint16 Version = 0) const
 	{
-		return MakeParam(NumRanges, InnermostDecomposedStruct, {FInnerId(Members.Id), Version, Members.Slice, Access});
+		return MakeParam(NumRanges, InnermostDecomposedStruct, {FInnerId(Members.Id), Version, Members.Slice, Members.Access});
 	}
 
 	inline FParameter Any() const
@@ -249,6 +277,29 @@ struct FStructLiteral : FMemberLiteral
 };
 inline constexpr FStructLiteral operator ""_Struct(const char* Name, std::size_t Len)	{ return { {Name, Len}, 0 }; }
 inline constexpr FStructLiteral operator ""_Structs(const char* Name, std::size_t Len)	{ return { {Name, Len}, 1 }; }
+
+////////////////////////////////////////////////////////////////////////////////////////////////
+
+struct FDestructureLiteral : FMemberLiteral
+{
+	template<uint16 N>
+	TStaticArray<FParameter, N> operator()(TMemberList<N> Members, uint16 Version = 0) const
+	{
+		// Encode destructuring indices in FParameter and mid/compiled representation and 
+		// let FInstanceUpgrader::Obtain feed directly into op input dependencies
+		unimplemented();
+		TStaticArray<FParameter, N> Out(InPlace, MakeParam(0, InnermostDecomposedStruct, {FInnerId(Members.Id), Version, Members.Slice, Members.Access}));
+		uint16 Idx = 0; // Might be limited to uint8, we'll see
+		for (FParameter& Param : Out)
+		{
+			// Param.Something = Idx++;
+		}
+
+		return Out;
+	}
+
+};
+inline constexpr FDestructureLiteral operator ""_Destructure(const char* Name, std::size_t Len)	{ return { {Name, Len} }; }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
 
@@ -443,10 +494,16 @@ public:
 	using FLooseMember::operator bool;
 
 	bool												Bool() const							{ return As<bool>(); }
+	int32												S8() const								{ return As<int8>(); }
+	uint32												U8() const								{ return As<uint8>(); }
+	int32												S16() const								{ return As<int16>(); }
+	uint32												U16() const								{ return As<uint16>(); }
 	int32												S32() const								{ return As<int32>(); }
 	uint32												U32() const								{ return As<uint32>(); }
+	int64												S64() const								{ return As<int64>(); }
 	uint64												U64() const								{ return As<uint64>(); }
 	float												F32() const								{ return As<float>(); }
+	double												F64() const								{ return As<double>(); }
 	char8_t												Char() const							{ return As<char8_t>(); }
 	char8_t												C8() const								{ return As<char8_t>(); }
 
@@ -454,8 +511,9 @@ public:
 	PLAINPROPS_API FInAny								StructAny() const;
 	PLAINPROPS_API FInMembers							StructMembers() const;
 
-	PLAINPROPS_API FInEnum								Enum() const; 
+	PLAINPROPS_API FInEnum								Enum() const;
 	PLAINPROPS_API FInEnumerator						Enumerator() const;
+	PLAINPROPS_API FInEnumeratorCopy					EnumeratorCopy() const;
 	PLAINPROPS_API FInFlags								EnumFlags() const;
 
 	template<typename T, uint8 N = 1>
@@ -470,18 +528,27 @@ public:
 	TInRange<FInMembers>								StructsMembers(uint16 NumNamed) const	{ return Range<FInMembers>(NumNamed); }
 	TInRange<FInEnum>									Enums() const							{ return Range<FInEnum>(); }
 	TInRange<FInEnumerator>								Enumerators(uint16 NumNamed) const		{ return Range<FInEnumerator>(NumNamed); }
+	TInRange<FInEnumeratorCopy>							EnumeratorCopies(uint16 NumNamed) const	{ return Range<FInEnumeratorCopy>(NumNamed); }
 	TInRange<FInFlags>									EnumsFlags(uint16 NumNamed) const		{ return Range<FInFlags>(NumNamed); }
-
+	
 	TOptional<bool>										OptBool() const							{ return AsOpt<bool>(); }
+	TOptional<int8>										OptS8() const							{ return AsOpt<int8>(); }
+	TOptional<uint8>									OptU8() const							{ return AsOpt<uint8>(); }
+	TOptional<int16>									OptS16() const							{ return AsOpt<int16>(); }
+	TOptional<uint16>									OptU16() const							{ return AsOpt<uint16>(); }
 	TOptional<int32>									OptS32() const							{ return AsOpt<int32>(); }
 	TOptional<uint32>									OptU32() const							{ return AsOpt<uint32>(); }
+	TOptional<int64>									OptS64() const							{ return AsOpt<int64>(); }
 	TOptional<uint64>									OptU64() const							{ return AsOpt<uint64>(); }
 	TOptional<float>									OptF32() const							{ return AsOpt<float>(); }
+	TOptional<double>									OptF64() const							{ return AsOpt<double>(); }
+	TOptional<char8_t>									OptC8() const							{ return AsOpt<char8_t>(); }
 	PLAINPROPS_API FInStruct							OptStruct() const;
+	PLAINPROPS_API FInMembers							OptStructMembers() const;
 
 private:	
 	template<Arithmetic T>
-	T								As() const
+	T As() const
 	{
 		check(Type.Compare(ReflectLoose<T>));
 		check(Value);
@@ -489,7 +556,7 @@ private:
 	}
 
 	template<Arithmetic T>
-	TOptional<T>					AsOpt() const
+	TOptional<T> AsOpt() const
 	{
 		check(Type.Compare(ReflectLoose<T>));
 		check(IsOptional());
@@ -503,18 +570,21 @@ private:
 struct FInStruct : protected FLooseMember
 {
 	using FLooseMember::FLooseMember;
+	using FLooseMember::operator bool;
 	friend FOutStruct; friend FOutAny;
 };
 
 struct FInAny : protected FLooseMember
 {
 	using FLooseMember::FLooseMember;
+	using FLooseMember::operator bool;
 	friend FOutStruct;
 };
 
 struct FInMembers : protected FLooseMember
 {
 	using FLooseMember::FLooseMember;
+	using FLooseMember::operator bool;
 	friend FIn; friend FOutStruct;
 
 	FIn operator[](uint32 Idx) const { check(Idx < Value.Meta.Num); return FIn(Value.Data.Struct.Loose[Idx]); }
@@ -530,7 +600,7 @@ public:
 	FInEnum(FLooseType T, FEnumeratorData V) : Type(T), Value(V) {}
 };
 
-// Enum value represented as enumerator index in NameEnumerators() order
+// Enum value represented as enumerator index in ListEnumerators() order
 // * Conceptually a string
 // * Not assignable to FOutEnumerator, which might use different NameEnumerators() indices
 // * Not convertible to FInEnum nor assignable to FOutEnum either
@@ -538,8 +608,24 @@ class FInEnumerator
 {
 	FEnumeratorIndex	Name;
 public:
-	explicit FInEnumerator(FEnumeratorIndex N, uint16 Max) : Name(N) { check(Name.Index < Max); }
+	explicit FInEnumerator(FEnumeratorIndex N, uint16 Max) : Name(N) { check(N.Index < Max); }
 	uint16				GetIndex() const { return Name.Index; }
+};
+
+// Enum value represented as enumerator index in ListEnumeratorsToCopy() order
+//
+// An optional FInEnumerator that's unset if the enumerator name wasn't listed
+//
+// Note that for an optional copied enumerator, the outer optional is set if
+// the enum existed and this inner optional is set if the enumerator was listed
+class FInEnumeratorCopy
+{
+	FEnumeratorIndex	Name;
+public:
+	explicit FInEnumeratorCopy(FEnumeratorIndex N, uint16 Max) : Name(N) { check(N.Index < Max || N.Index == 0xFFFF); }
+
+	explicit operator	bool const()		{ return Name.Index != 0xFFFF; }
+	FInEnumerator		Get() const			{ return FInEnumerator(Name, 0xFFFF); }
 };
 
 // Bitset of enumerator indices in NameEnumFlags() order
@@ -593,10 +679,16 @@ public:
 	FOut& operator=(const FOut&) = delete;
 
 	TOut<bool>						Bool()							{ return { Type, Value }; }
+	TOut<int8>						S8()							{ return { Type, Value }; }
+	TOut<uint8>						U8()							{ return { Type, Value }; }
+	TOut<int16>						S16()							{ return { Type, Value }; }
+	TOut<uint16>					U16()							{ return { Type, Value }; }
 	TOut<int32>						S32()							{ return { Type, Value }; }
 	TOut<uint32>					U32()							{ return { Type, Value }; }
+	TOut<int64>						S64()							{ return { Type, Value }; }
 	TOut<uint64>					U64()							{ return { Type, Value }; }
 	TOut<float>						F32()							{ return { Type, Value }; }
+	TOut<double>					F64()							{ return { Type, Value }; }
 	TOut<char8_t>					Char()							{ return { Type, Value }; }
 	TOut<char8_t>					C8()							{ return { Type, Value }; }
 	
@@ -926,31 +1018,66 @@ struct FTypename
 struct IOps
 {
 	virtual ~IOps() {}
-	
-	inline	FOpaqueEnum			NameFlatEnum(FTypename Enum) { return { .Id = NameEnum(Enum), .bFlagMode = false }; }
-	inline	FOpaqueEnum			NameFlagEnum(FTypename Enum) { return { .Id = NameEnum(Enum), .bFlagMode = true  }; }
-	virtual FEnumId				NameEnum(FTypename Enum) = 0;
-	virtual FEnumeratorNames	NameEnumerators(FEnumId Enum, std::initializer_list<const char*> Enumerators) = 0;
-	inline  FEnumeratorNames	NameEnumerators(FTypename Enum, std::initializer_list<const char*> Enumerators)		{ return NameEnumerators(NameEnum(Enum), Enumerators); }
-	virtual FEnumFlagNames		NameFlags(FEnumId Enum, std::initializer_list<const char*> Flags) = 0;
-	inline  FEnumFlagNames		NameFlags(FTypename Enum, std::initializer_list<const char*> Flags)					{ return NameFlags(NameEnum(Enum), Flags); }
-	virtual FStructId			NameStruct(FTypename Struct) = 0;
-	virtual FStructMemberNames	NameMembers(FStructId Struct, TConstArrayView<FParameter> Members) = 0;
-	inline  FStructMemberNames	NameMembers(FTypename Struct, TConstArrayView<FParameter> Members)					{ return NameMembers(NameStruct(Struct), Members); }
 
-	virtual void				Add(TConstArrayView<FParameter> Ins, TConstArrayView<FParameter> Outs, Op Upgrade) = 0;
+	virtual FEnumId					NameEnum(FTypename Enum) = 0;
+	virtual FStructId				NameStruct(FTypename Struct) = 0;
+	virtual FStructId				NameStaticArray(FInnermostType Element, FOptionalInnerId ElemId, uint32 Extent) = 0;
+
+	inline FOpaqueEnum				NameFlatEnum(FEnumId Enum)															{ return { Enum, InnermostFlatEnum }; }
+	inline FOpaqueEnum				NameFlatEnum(FTypename Enum)														{ return { NameEnum(Enum), InnermostFlatEnum }; }
+	inline FOpaqueEnum				NameFlagEnum(FEnumId Enum)															{ return { Enum, InnermostFlagEnum }; }
+	inline FOpaqueEnum				NameFlagEnum(FTypename Enum)														{ return { NameEnum(Enum), InnermostFlagEnum }; }
+	template <typename T, typename... Strings>
+	inline FEnumeratorList			ListEnumerators(T Enum, Strings... Enumerators) 									{ return Index<EAccess::AllMembers, false		>(NameEnum(Enum), {Enumerators...}); }
+	template <typename T, typename... Strings>
+	inline FEnumeratorList			ListEnumeratorsToCopy(T Enum, Strings... Enumerators) 								{ return Index<EAccess::CopySomeMembers, false	>(NameEnum(Enum), {Enumerators...}); }
+	template <typename T, typename... Strings>
+	inline FEnumeratorList			ListFlags(T Enum, Strings... Flags) 												{ return Index<EAccess::AllMembers,	true		>(NameEnum(Enum), {Flags...}); }
+	template <typename T, typename... Strings>
+	inline FEnumeratorList			ListSomeFlags(T Enum, Strings... Flags) 											{ return Index<EAccess::SomeMembers, true		>(NameEnum(Enum), {Flags...}); }
+	template <typename T, typename... Strings>
+	inline FEnumeratorList			ListFlagsToCopy(T Enum, Strings... Flags) 											{ return Index<EAccess::CopySomeMembers, true	>(NameEnum(Enum), {Flags...}); }
+	
+	template <typename T, typename... Params>
+	TMemberList<sizeof...(Params)>	ListMembers(T Struct, Params... Members)											{ return {Index<EAccess::AllMembers		>(NameStruct(Struct), {Members...})}; }
+	template <typename T, typename... Params>
+	TMemberList<sizeof...(Params)>	ListSomeMembers(T Struct, Params... Members)										{ return {Index<EAccess::SomeMembers	>(NameStruct(Struct), {Members...})}; }
+	template <typename T, typename... Params>
+	TMemberList<sizeof...(Params)>	ListMembersToCopy(T Struct, Params... Members)										{ return {Index<EAccess::CopySomeMembers>(NameStruct(Struct), {Members...})}; }
+
+	// List N homogeneous numeral members named 0 .. N-1, ignoring Prototype name
+	// @pre N <= 65536
+	template <typename T>
+	FMemberList						ListNumerals(T Struct, uint32 N, FParameter Prototype)								{ return IndexNumerals(NameStruct(Struct), N, Prototype); }
+
+	// List N numeral members named 0 .. N-1, ignoring Members name
+	template <typename T, typename... Params> requires (std::is_same_v<Params, FParameter> && ...)
+	TMemberList<sizeof...(Params)>	ListNumerals(T Struct, Params... Members)											{ return {IndexNumerals(NameStruct(Struct), {Members...})}; }
 
 	template<uint32 N, uint32 M>
-	void						Add(FParameter (&&Ins)[N], FParameter (&&Outs)[M], Op Upgrade)
-	{
-		Add(MakeArrayView(Ins), MakeArrayView(Outs), Upgrade);
-	}
+	inline	void					Add(FParameter (&&Ins)[N], FParameter (&&Outs)[M], Op Upgrade)						{ Add(MakeArrayView(Ins), MakeArrayView(Outs), Upgrade); }
+	virtual void					Add(TConstArrayView<FParameter> Ins, TConstArrayView<FParameter> Outs, Op Upgrade) = 0;
 	
 	// Only one version bump or rename is allowed and must happen last
-	virtual void				Bump(uint16 NextVersion) = 0;
+	virtual void					Bump(uint16 NextVersion) = 0;
 
 	// Only one version bump or rename is allowed and must happen last
-	virtual void				Rename(FTypename Redirect, uint16 ToVersion) = 0;
+	virtual void					Rename(FTypename Redirect, uint16 ToVersion) = 0;
+
+private:
+	virtual uint8					IndexEnumerators(FEnumId Id, std::initializer_list<const char*> Enumerators) = 0;
+	virtual uint8					IndexMembers(FStructId Id, TConstArrayView<FParameter> Members) = 0;
+	virtual FMemberList				IndexNumerals(FStructId Id, TConstArrayView<FParameter> Members) = 0;
+	virtual FMemberList				IndexNumerals(FStructId Id, uint32 N, FParameter Prototype) = 0;
+	
+	static FEnumId					NameEnum(FEnumId In)																{ return In; }
+	static FStructId				NameStruct(FStructId In)															{ return In; }
+
+	template<EAccess Access>
+	inline FMemberList				Index(FStructId Id, TConstArrayView<FParameter> Members)							{ return { Id, IndexMembers(Id, Members), Access }; }
+
+	template<EAccess Access, bool bFlag>
+	inline FEnumeratorList			Index(FEnumId Id, std::initializer_list<const char*> Enumerators)					{ return { Id, bFlag ? InnermostDecomposedFlagEnum : InnermostDecomposedFlatEnum, IndexEnumerators(Id, Enumerators), Access }; }
 };
 
 ////////////////////////////////////////////////////////////////////////////////////////////////

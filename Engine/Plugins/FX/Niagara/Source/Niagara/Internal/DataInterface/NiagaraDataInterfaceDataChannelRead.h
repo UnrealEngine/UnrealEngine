@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 #pragma once
 
 /**
@@ -28,7 +29,7 @@ There is working code for this already but the concept/API needs more fleshing o
 struct FNDIDataChannelWriteInstanceData;
 
 /** Mode controlling the behavior of the Spawn function for Niagara's Data Channel Read Data Interface.*/
-UENUM()
+UENUM(meta = (PythonType))
 enum class ENDIDataChannelSpawnMode
 {
 	/** This mode will override any previous spawn counts set or accumulated this tick. */
@@ -44,7 +45,7 @@ enum class ENDIDataChannelSpawnMode
 };
 
 /** Mode controlling the behavior of the ScaleSpawnCount function for Niagara's Data Channel Read Data Interface.*/
-UENUM()
+UENUM(meta = (PythonType))
 enum class ENDIDataChannelSpawnScaleMode
 {
 	/** This mode will override any previously set scale values. */

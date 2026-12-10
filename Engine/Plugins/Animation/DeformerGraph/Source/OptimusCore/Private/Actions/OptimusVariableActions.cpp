@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "OptimusVariableActions.h"
 
@@ -6,18 +7,21 @@
 #include "OptimusHelpers.h"
 #include "OptimusVariableDescription.h"
 #include "OptimusValueContainer.h"
+#include "OptimusValueContainerStruct.h"
 
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(OptimusVariableActions)
 
 
 FOptimusVariableAction_AddVariable::FOptimusVariableAction_AddVariable(
-	FOptimusDataTypeRef InDataType, 
-	FName InName
+	FOptimusDataTypeRef InDataType,
+	FName InName,
+	const FString& InDefaultValue
 	)
 {
 	VariableName = InName;
 	DataType = InDataType;
+	DefaultValue = InDefaultValue;
 
 	SetTitlef(TEXT("Add variable '%s'"), *VariableName.ToString());
 }
@@ -47,6 +51,18 @@ bool FOptimusVariableAction_AddVariable::Do(IOptimusPathResolver* InRoot)
 
 	Variable->VariableName = Variable->GetFName();
 	Variable->SetDataType(DataType);
+
+	// the default value is applied here so that we restore it when the action is replayed on redo
+	// import into a scratch container first, a malformed value can fail half way and must not leave the default partially written
+	if (!DefaultValue.IsEmpty())
+	{
+		FOptimusValueContainerStruct ImportedValue;
+		ImportedValue.SetType(DataType);
+		if (ImportedValue.Value.SetValueSerializedString(FOptimusValueContainerStruct::ValuePropertyName, DefaultValue) == EPropertyBagResult::Success)
+		{
+			Variable->DefaultValueStruct = MoveTemp(ImportedValue);
+		}
+	}
 
 	if (!Deformer->AddVariableDirect(Variable, INDEX_NONE))
 	{
@@ -210,6 +226,50 @@ bool FOptimusVariableAction_SetDataType::SetDataType(
 		return false;
 	}
 	UOptimusDeformer* Deformer = Variable->GetOwningDeformer();
-	
+
 	return Deformer && Deformer->SetVariableDataTypeDirect(Variable, InDataType);
+}
+
+
+FOptimusVariableAction_SetDefaultValue::FOptimusVariableAction_SetDefaultValue(
+	UOptimusVariableDescription* InVariable,
+	const FString& InDefaultValue
+	)
+{
+	if (ensure(InVariable))
+	{
+		VariableName = InVariable->GetFName();
+		NewDefaultValue = InDefaultValue;
+		OldDefaultValue = InVariable->DefaultValueStruct.GetValueAsString();
+
+		SetTitlef(TEXT("Set Variable Default Value"));
+	}
+}
+
+
+bool FOptimusVariableAction_SetDefaultValue::Do(IOptimusPathResolver* InRoot)
+{
+	return SetDefaultValue(InRoot, NewDefaultValue);
+}
+
+
+bool FOptimusVariableAction_SetDefaultValue::Undo(IOptimusPathResolver* InRoot)
+{
+	return SetDefaultValue(InRoot, OldDefaultValue);
+}
+
+
+bool FOptimusVariableAction_SetDefaultValue::SetDefaultValue(
+	IOptimusPathResolver* InRoot,
+	const FString& InDefaultValue
+	) const
+{
+	UOptimusVariableDescription* Variable = InRoot->ResolveVariable(VariableName);
+	if (!Variable)
+	{
+		return false;
+	}
+	UOptimusDeformer* Deformer = Variable->GetOwningDeformer();
+
+	return Deformer && Deformer->SetVariableDefaultValueDirect(Variable, InDefaultValue);
 }

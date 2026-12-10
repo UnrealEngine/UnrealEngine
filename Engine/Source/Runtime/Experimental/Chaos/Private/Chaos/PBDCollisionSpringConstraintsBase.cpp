@@ -1,5 +1,12 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 #include "Chaos/PBDCollisionSpringConstraintsBase.h"
+#include "Chaos/Deformable/DeformableDebugDraw.h"
+
+#if CHAOS_DEBUG_DRAW
+#include "Chaos/ChaosDebugDrawInterface.h"
+#endif
+
 #include "Chaos/Plane.h"
 #include "Chaos/Triangle.h"
 #include "Chaos/TriangleCollisionPoint.h"
@@ -576,6 +583,67 @@ void FPBDCollisionSpringConstraintsBase::ApplyDynamicConstraints(SolverParticles
 		P4 -= PAndInvM[Index4].InvM * BarysData[ConstraintIndex][2] * Delta;
 	}
 }
+
+#if CHAOS_DEBUG_DRAW
+void FPBDCollisionSpringConstraintsBase::DebugDrawThickness(const FSolverParticlesRange& Particles, const Chaos::FDebugDrawHandle& Handle, const FDeformableDebugDrawParams& Params) const
+{
+	Chaos::IDebugDrawInterface& Draw = Handle.GetInterface();
+	Draw.SetColor(FLinearColor(FColor::Silver));
+	for (int32 VertexIndex = 0; VertexIndex < Particles.Size(); ++VertexIndex)
+	{
+		if (Particles.InvM(VertexIndex) == (FSolverReal)0.)
+		{
+			continue;
+		}
+		if (!DeformableDebugDrawFilter::ShouldDrawParticle(Params.Filter, VertexIndex))
+		{
+			continue;
+		}
+		const double VertexRadius = (double)GetParticleThickness(VertexIndex) * Params.LocalSpaceScale;
+		DeformableDebugDraw::DrawWireSphere(Handle, DeformableDebugDraw::GetWorldPosition(Params, FVector(Particles.X(VertexIndex))), VertexRadius, 6);
+	}
+}
+
+void FPBDCollisionSpringConstraintsBase::DebugDraw(const FSolverParticlesRange& Particles, const Chaos::FDebugDrawHandle& Handle, const FDeformableDebugDrawParams& Params) const
+{
+	Chaos::IDebugDrawInterface& Draw = Handle.GetInterface();
+	static const FLinearColor Brown(0.1f, 0.05f, 0.f);
+	static const FLinearColor Red(0.3f, 0.f, 0.f);
+	static const FLinearColor Orange(0.3f, 0.15f, 0.f);
+
+	Draw.SetPointSize(2.f);
+	for (int32 ConstraintIndex = 0; ConstraintIndex < Constraints.Num(); ++ConstraintIndex)
+	{
+		const TVec4<int32>& Constraint = Constraints[ConstraintIndex];
+		if (!DeformableDebugDrawFilter::ShouldDrawParticle(Params.Filter, Constraint[0]))
+		{
+			continue;
+		}
+		const FVector P = DeformableDebugDraw::GetWorldPosition(Params, FVector(Particles.X(Constraint[0])));
+		const FVector P0 = DeformableDebugDraw::GetWorldPosition(Params, FVector(Particles.X(Constraint[1])));
+		const FVector P1 = DeformableDebugDraw::GetWorldPosition(Params, FVector(Particles.X(Constraint[2])));
+		const FVector P2 = DeformableDebugDraw::GetWorldPosition(Params, FVector(Particles.X(Constraint[3])));
+		const FSolverVec3& Bary = Barys[ConstraintIndex];
+		const FVector SurfacePoint = P0 * Bary[0] + P1 * Bary[1] + P2 * Bary[2];
+
+		const FSolverReal Height = GetConstraintThickness(ConstraintIndex) * Params.LocalSpaceScale;
+		const FVector TriNormal = FlipNormal[ConstraintIndex]
+			? -FVector::CrossProduct(P1 - P0, P2 - P0).GetSafeNormal()
+			:  FVector::CrossProduct(P1 - P0, P2 - P0).GetSafeNormal();
+		const FVector NormalEnd = SurfacePoint + TriNormal * Height;
+
+		// Draw point to surface line (= normal)
+		Draw.SetColor(FlipNormal[ConstraintIndex] ? Red : Brown);
+		Draw.DrawPoint(SurfacePoint);
+		Draw.DrawLine(SurfacePoint, NormalEnd);
+
+		// Draw pushup to point
+		Draw.SetColor(Orange);
+		Draw.DrawPoint(P);
+		Draw.DrawLine(NormalEnd, P);
+	}
+}
+#endif // CHAOS_DEBUG_DRAW
 
 }  // End namespace Chaos::Softs
 

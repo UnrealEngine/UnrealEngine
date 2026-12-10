@@ -1,4 +1,5 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Chaos/Sequencer/MovieSceneChaosCacheTrack.h"
 #include "Chaos/CacheManagerActor.h"
@@ -43,7 +44,7 @@ UMovieSceneSection* UMovieSceneChaosCacheTrack::AddNewAnimation(FFrameNumber Key
 		}
 	}
 
-	AddSection(*NewSection);
+	UMovieSceneTrack::AddSection(*NewSection);
 
 	return NewSection;
 }
@@ -87,6 +88,7 @@ UMovieSceneSection* UMovieSceneChaosCacheTrack::CreateNewSection()
 
 void UMovieSceneChaosCacheTrack::RemoveAllAnimationData()
 {
+	NotifyAllSectionsRemoved();
 	AnimationSections.Empty();
 }
 

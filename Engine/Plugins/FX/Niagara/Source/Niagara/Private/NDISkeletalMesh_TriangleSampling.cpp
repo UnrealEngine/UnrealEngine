@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "NiagaraDataInterfaceSkeletalMesh.h"
 
@@ -437,7 +438,7 @@ void UNiagaraDataInterfaceSkeletalMesh::BindTriangleSamplingFunction(const FVMEx
 	else if (BindingInfo.Name == FSkeletalMeshInterfaceHelper::GetTriColorName)
 	{
 		check(BindingInfo.GetNumInputs() == 5 && BindingInfo.GetNumOutputs() == 4);
-		if (InstanceData->HasColorData())
+		if (InstanceData->HasCpuAccessibleColorData())
 		{
 			NDI_FUNC_BINDER(UNiagaraDataInterfaceSkeletalMesh, GetTriCoordColor)::Bind(this, OutFunc);
 		}
@@ -524,7 +525,9 @@ FORCEINLINE int32 UNiagaraDataInterfaceSkeletalMesh::RandomTriIndex<TNDISkelMesh
 	const FSkeletalMeshSamplingLODBuiltData& WholeMeshBuiltData = SamplingInfo.GetWholeMeshLODBuiltData(InstData->GetLODIndex());
 	if (WholeMeshBuiltData.AreaWeightedTriangleSampler.GetNumEntries() > 0 )
 	{
-		Tri = WholeMeshBuiltData.AreaWeightedTriangleSampler.GetEntryIndex(RandHelper.Rand(InstanceIndex), RandHelper.Rand(InstanceIndex));
+		const float R1 = RandHelper.Rand(InstanceIndex);
+		const float R0 = RandHelper.Rand(InstanceIndex);
+		Tri = WholeMeshBuiltData.AreaWeightedTriangleSampler.GetEntryIndex(R0, R1);
 	}
 	return Tri;
 }
@@ -550,7 +553,9 @@ FORCEINLINE int32 UNiagaraDataInterfaceSkeletalMesh::RandomTriIndex<TNDISkelMesh
 	int32 Tri = -1;
 	if (Accessor.SamplingRegionBuiltData->AreaWeightedSampler.GetNumEntries() > 0)
 	{
-		const int32 Idx = Accessor.SamplingRegionBuiltData->AreaWeightedSampler.GetEntryIndex(RandHelper.Rand(InstanceIndex), RandHelper.Rand(InstanceIndex));
+		const float R1 = RandHelper.Rand(InstanceIndex);
+		const float R0 = RandHelper.Rand(InstanceIndex);
+		const int32 Idx = Accessor.SamplingRegionBuiltData->AreaWeightedSampler.GetEntryIndex(R0, R1);
 		Tri = Accessor.SamplingRegionBuiltData->TriangleIndices[Idx] / 3;
 	}
 	return Tri;
@@ -586,13 +591,17 @@ FORCEINLINE int32 UNiagaraDataInterfaceSkeletalMesh::RandomTriIndex<TNDISkelMesh
 	int32 Tri = -1;
 	if ( InstData->SamplingRegionAreaWeightedSampler.GetNumEntries() > 0 )
 	{
-		const int32 RegionIdx = InstData->SamplingRegionAreaWeightedSampler.GetEntryIndex(RandHelper.Rand(InstanceIndex), RandHelper.Rand(InstanceIndex));
+		const float RegionR1 = RandHelper.Rand(InstanceIndex);
+		const float RegionR0 = RandHelper.Rand(InstanceIndex);
+		const int32 RegionIdx = InstData->SamplingRegionAreaWeightedSampler.GetEntryIndex(RegionR0, RegionR1);
 		const FSkeletalMeshSamplingInfo& SamplingInfo = Accessor.Mesh->GetSamplingInfo();
 		const FSkeletalMeshSamplingRegion& Region = SamplingInfo.GetRegion(InstData->SamplingRegionIndices[RegionIdx]);
 		const FSkeletalMeshSamplingRegionBuiltData& RegionBuiltData = SamplingInfo.GetRegionBuiltData(InstData->SamplingRegionIndices[RegionIdx]);
 		if (RegionBuiltData.AreaWeightedSampler.GetNumEntries() > 0)
 		{
-			const int32 Idx = RegionBuiltData.AreaWeightedSampler.GetEntryIndex(RandHelper.Rand(InstanceIndex), RandHelper.Rand(InstanceIndex));
+			const float R1 = RandHelper.Rand(InstanceIndex);
+			const float R0 = RandHelper.Rand(InstanceIndex);
+			const int32 Idx = RegionBuiltData.AreaWeightedSampler.GetEntryIndex(R0, R1);
 			Tri = RegionBuiltData.TriangleIndices[Idx] / 3;
 		}
 	}
@@ -622,7 +631,7 @@ void UNiagaraDataInterfaceSkeletalMesh::RandomTriCoord(FVectorVMExternalFunction
 		{
 			RandHelper.GetAndAdvance();//We grab the rand info to a local value first so it can be used for multiple rand calls from the helper.
 			OutTri.SetAndAdvance(RandomTriIndex<FilterMode, AreaWeightingMode>(RandHelper, MeshAccessor, InstData, i));
-			OutBary.SetAndAdvance(RandomBarycentricCoord(Context.GetRandStream()));
+			OutBary.SetAndAdvance(RandHelper.RandomBarycentricCoord(i));
 		}
 	}
 	else
@@ -713,7 +722,9 @@ void UNiagaraDataInterfaceSkeletalMesh::RandomTriangle(FVectorVMExternalFunction
 					for (int32 i = 0; i < Context.GetNumInstances(); ++i)
 					{
 						RandHelper.GetAndAdvance();
-						OutTri.SetAndAdvance(WholeMeshBuiltData.AreaWeightedTriangleSampler.GetEntryIndex(RandHelper.Rand(i), RandHelper.Rand(i)));
+						const float R1 = RandHelper.Rand(i);
+						const float R0 = RandHelper.Rand(i);
+						OutTri.SetAndAdvance(WholeMeshBuiltData.AreaWeightedTriangleSampler.GetEntryIndex(R0, R1));
 						OutBary.SetAndAdvance(RandHelper.RandomBarycentricCoord(i));
 					}
 					return;
@@ -1003,14 +1014,14 @@ void UNiagaraDataInterfaceSkeletalMesh::GetTriCoordColor(FVectorVMExternalFuncti
 
 	FNDIOutputParam<FLinearColor> OutColor(Context);
 
-	if ( const FSkeletalMeshLODRenderData* LODData = InstData->CachedLODData )
+	if ( const FSkeletalMeshLODRenderData* LODData = InstData->HasCpuAccessibleColorData() ? InstData->CachedLODData.GetReference() : nullptr )
 	{
 		const FColorVertexBuffer& Colors = LODData->StaticVertexBuffers.ColorVertexBuffer;
 
 		const FMultiSizeIndexContainer& Indices = LODData->MultiSizeIndexContainer;
 		const FRawStaticIndexBuffer16or32Interface* IndexBuffer = Indices.GetIndexBuffer();
 		const int32 TriMax = (IndexBuffer->Num() / 3) - 1;
-		if (TriMax >= 0 && (Colors.GetNumVertices() > 0) && (Colors.GetVertexData() != nullptr) && Colors.GetAllowCPUAccess() )
+		if (TriMax >= 0)
 		{
 			for (int32 i = 0; i < Context.GetNumInstances(); ++i)
 			{
@@ -1791,9 +1802,9 @@ void UNiagaraDataInterfaceSkeletalMesh::VMGetSkinnedTriangleVertexData(FVectorVM
 				TransformHandler.TransformUnitVector(TangentX, Transform);
 				TransformHandler.TransformUnitVector(TangentY, Transform);
 				TransformHandler.TransformUnitVector(TangentZ, Transform);
-				VertexOutput[Index].OutNormal.SetAndAdvance(TangentX);
+				VertexOutput[Index].OutNormal.SetAndAdvance(TangentZ);
 				VertexOutput[Index].OutBinormal.SetAndAdvance(TangentY);
-				VertexOutput[Index].OutTangent.SetAndAdvance(TangentZ);
+				VertexOutput[Index].OutTangent.SetAndAdvance(TangentX);
 			}
 		}
 	}

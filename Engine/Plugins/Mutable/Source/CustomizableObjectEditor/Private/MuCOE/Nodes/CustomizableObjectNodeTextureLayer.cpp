@@ -1,8 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "MuCOE/Nodes/CustomizableObjectNodeTextureLayer.h"
 
 #include "CustomizableObjectNodeTextureFromColor.h"
+#include "EdGraph/EdGraphPin.h"
 #include "MuCO/CustomizableObjectCustomVersion.h"
 #include "MuCOE/CustomizableObjectSchemaActions.h"
 #include "MuCOE/EdGraphSchema_CustomizableObject.h"
@@ -52,31 +54,107 @@ void UCustomizableObjectNodeTextureLayer::Serialize(FArchive& Ar)
 
 void UCustomizableObjectNodeTextureLayer::AllocateDefaultPins(UCustomizableObjectNodeRemapPins* RemapPins)
 {
+	UCustomizableObjectNodeRemapPinsByTextureLayer* LayerRemapPins = Cast<UCustomizableObjectNodeRemapPinsByTextureLayer>(RemapPins);
+
 	OutputPinReference = CustomCreatePin(EGPD_Output, UEdGraphSchema_CustomizableObject::PC_Texture, TEXT("Texture"), LOCTEXT("Texture", "Texture"));
 
 	BasePin = CustomCreatePin(EGPD_Input, UEdGraphSchema_CustomizableObject::PC_Texture, TEXT("Base"), LOCTEXT("Base", "Base"));
-	
+
 	for (int32 LayerIndex = 0; LayerIndex < Layers.Num(); ++LayerIndex)
 	{
 		FCustomizableObjectTextureLayer& CurrentLayerData = Layers[LayerIndex];
-	
+
+		UEdGraphPin* OldLayerPin = CurrentLayerData.LayerPin.Get();
+		UEdGraphPin* OldMaskPin = CurrentLayerData.MaskPin.Get();
+
 		// Determine the type of node the new layer pin will be. We use the old type so we keep the type of operation and tye pin type in sync
 		{
 			FName NewLayerPinType = UEdGraphSchema_CustomizableObject::PC_Texture;
 
 			// If possible use the same pin type as the pin this Layer was representing before resizing the array
-			const FEdGraphPinReference LayerPinReference = CurrentLayerData.LayerPin;
-			if (const UEdGraphPin* LayerPin = LayerPinReference.Get())
+			if (OldLayerPin)
 			{
-				NewLayerPinType = LayerPin->PinType.PinCategory;
+				NewLayerPinType = OldLayerPin->PinType.PinCategory;
 			}
-		
+
 			const FText LayerPinName = FText::Format(LOCTEXT("Texture_Layer_LayerPinName", "Layer {0}"), LayerIndex);
 			CurrentLayerData.LayerPin = CustomCreatePin(EGPD_Input, NewLayerPinType, *LayerPinName.ToString(), LayerPinName);
 		}
 
 		const FText MaskPinName = FText::Format(LOCTEXT("Texture_Layer_MaskPinName", "Mask {0}"), LayerIndex);
 		CurrentLayerData.MaskPin = CustomCreatePin(EGPD_Input, UEdGraphSchema_CustomizableObject::PC_Texture, *MaskPinName.ToString(), MaskPinName);
+
+		if (LayerRemapPins)
+		{
+			LayerRemapPins->AddPinPair(OldLayerPin, CurrentLayerData.LayerPin.Get());
+			LayerRemapPins->AddPinPair(OldMaskPin, CurrentLayerData.MaskPin.Get());
+		}
+	}
+}
+
+
+UCustomizableObjectNodeRemapPins* UCustomizableObjectNodeTextureLayer::CreateRemapPinsDefault() const
+{
+	return NewObject<UCustomizableObjectNodeRemapPinsByTextureLayer>();
+}
+
+
+void UCustomizableObjectNodeRemapPinsByTextureLayer::AddPinPair(UEdGraphPin* OldPin, UEdGraphPin* NewPin)
+{
+	if (OldPin && NewPin)
+	{
+		ExplicitRemap.Add(OldPin, NewPin);
+	}
+}
+
+
+void UCustomizableObjectNodeRemapPinsByTextureLayer::RemapPins(const UCustomizableObjectNode& Node, const TArray<UEdGraphPin*>& OldPins, const TArray<UEdGraphPin*>& NewPins, TMap<UEdGraphPin*, UEdGraphPin*>& PinsToRemap, TArray<UEdGraphPin*>& PinsToOrphan)
+{
+	TSet<UEdGraphPin*> RemappedOldPins;
+	TSet<UEdGraphPin*> RemappedNewPins;
+
+	// Apply the explicit Layer/Mask pairings captured while the pins were recreated.
+	for (const TTuple<UEdGraphPin*, UEdGraphPin*>& Pair : ExplicitRemap)
+	{
+		if (OldPins.Contains(Pair.Key) && NewPins.Contains(Pair.Value))
+		{
+			PinsToRemap.Add(Pair.Key, Pair.Value);
+			RemappedOldPins.Add(Pair.Key);
+			RemappedNewPins.Add(Pair.Value);
+		}
+	}
+
+	// Remap the remaining (non-indexed) pins by name, skipping any pin already paired above.
+	for (UEdGraphPin* OldPin : OldPins)
+	{
+		if (RemappedOldPins.Contains(OldPin))
+		{
+			continue;
+		}
+
+		bool bFound = false;
+
+		for (UEdGraphPin* NewPin : NewPins)
+		{
+			if (RemappedNewPins.Contains(NewPin))
+			{
+				continue;
+			}
+
+			if (Equal(Node, *OldPin, *NewPin))
+			{
+				bFound = true;
+
+				PinsToRemap.Add(OldPin, NewPin);
+				RemappedNewPins.Add(NewPin);
+				break;
+			}
+		}
+
+		if (!bFound && OldPin->LinkedTo.Num())
+		{
+			PinsToOrphan.Add(OldPin);
+		}
 	}
 }
 

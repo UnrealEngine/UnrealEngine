@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -11,7 +12,6 @@
 #include "MediaIOCoreAudioSampleBase.h"
 #include "MediaIOCoreTextureSampleBase.h"
 #include "MediaObjectPool.h"
-#include "MediaShaders.h"
 
 class IMediaEventSink;
 
@@ -25,12 +25,6 @@ namespace BlackmagicMediaPlayerHelpers
 
 class FBlackmagicMediaTextureSample : public FMediaIOCoreTextureSampleBase
 {
-public:
-	virtual const FMatrix& GetYUVToRGBMatrix() const override
-	{
-		return MediaShaders::YuvToRgbRec709Scaled;
-	}
-
 	//~ Begin IMediaPoolable interface
 public:
 	virtual void ShutdownPoolable() override
@@ -112,16 +106,17 @@ public:
 
 public:
 
-	/** Process pending audio and video frames, and forward them to the sinks. */
-	void ProcessFrame();
-
-	/** Verify if we lost some frames since last Tick. */
-	void VerifyFrameDropCount();
-
 	/** Is Hardware initialized */
 	virtual bool IsHardwareReady() const override;
 
 protected:
+
+	/** Process pending audio and video frames, and forward them to the sinks. Game thread only, and requires EventCallback, so call it behind IsHardwareReady(). */
+	void ProcessFrame();
+
+	/** Verify if we lost some frames since last Tick. Game thread only, and requires EventCallback, so call it behind IsHardwareReady(). */
+	void VerifyFrameDropCount();
+
 	//~ Begin FMediaIOCorePlayerBase interface
 	virtual void SetupSampleChannels() override;
 	virtual uint32 GetNumVideoFrameBuffers() const override 
@@ -130,7 +125,13 @@ protected:
 	}
 	virtual EMediaIOCoreColorFormat GetColorFormat() const override
 	{
-		return BlackmagicColorFormat == EBlackmagicMediaSourceColorFormat::YUV8 ? EMediaIOCoreColorFormat::YUV8 : EMediaIOCoreColorFormat::YUV10;
+		switch (BlackmagicColorFormat)
+		{
+		case EBlackmagicMediaSourceColorFormat::YUV8:			return EMediaIOCoreColorFormat::YUV8;
+		case EBlackmagicMediaSourceColorFormat::RGB10_444:		return EMediaIOCoreColorFormat::RGB10_444;
+		case EBlackmagicMediaSourceColorFormat::YUV10:
+		default:												return EMediaIOCoreColorFormat::YUV10;
+		}
 	}
 	virtual void AddVideoSampleAfterGPUTransfer_RenderThread(const TSharedRef<FMediaIOCoreTextureSampleBase>& InSample) override;
 	virtual TSharedPtr<FMediaIOCoreTextureSampleBase> AcquireTextureSample_AnyThread() const override

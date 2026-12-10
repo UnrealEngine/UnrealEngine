@@ -1,132 +1,52 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Workspace/LayerStackViewportController.h"
 
-#include "AdvancedPreviewScene.h"
+#include "EngineLogs.h"
+#include "Logging/StructuredLog.h"
+#include "StructUtils/InstancedStruct.h"
 #include "UAFLayerStack.h"
+#include "UAFLayerStack_EditorData.h"
+#include "UncookedOnlyUtils.h"
+#include "AnimNodes/UAFLayerStackAnimNode.h"
+#include "UAF/Viewport/UAFAnimNodePreviewAssetData.h"
 #include "Component/AnimNextComponent.h"
-#include "Engine/PreviewMeshCollection.h"
-#include "Module/UAFSystemAssetData.h"
 #include "UAF/UAFAssetData.h"
-#include "UAF/UAFAssetFactory.h"
-#include "UAF/Viewport/ViewportSceneDescription.h"
+#include "UAF/AnimNodeCore/UAFAnimNodeDescEx.h"
 
 namespace UE::UAF::LayeringEditor
 {
-	void FLayerStackViewportController::OnEnter(const FViewportContext& InViewportContext)
+	bool FLayerStackViewportController::ApplyAsset(UUAFComponent* InComponent, UObject* InAsset) const
 	{
-		const TObjectPtr<const UUAFLayerStack> LayerStack = Cast<UUAFLayerStack>(InViewportContext.OutlinerObject);
+		UUAFLayerStack* LayerStack = Cast<UUAFLayerStack>(InAsset);
 		if (!LayerStack)
 		{
-			UE_LOGF(LogAnimation, Warning, "Workspace Preview: OutlinerObject was null or not of the expected type: [%ls]", *GetNameSafe(UUAFLayerStack::StaticClass()));
-			return;
+			return false;
 		}
-		
-		const TObjectPtr<const UUAFSystem> System = LoadObject<UUAFSystem>(GetTransientPackage(), TEXT("/UAFAnimGraph/Internal/S_SingleGraph.S_SingleGraph"));
-		if (!System)
-		{
-			UE_LOGF(LogAnimation, Warning, "Workspace Preview: Failed to load template system asset");
-			return;
-		}
-		
-		if (const UUAFViewportSceneDescription* UAFViewportSceneDescription = Cast<UUAFViewportSceneDescription>(InViewportContext.SceneDescription))
-		{
-			// Add main mesh to the scene 
-			if (UAFViewportSceneDescription->SkeletalMesh)
-			{
-				AddMeshToPreview(InViewportContext.PreviewScene, System, LayerStack, UAFViewportSceneDescription->SkeletalMesh);
-			}
 
-			// Add any additional meshes to the scene 
-			if (UAFViewportSceneDescription->AdditionalMeshes)
-			{
-				for (int32 MeshIndex = 0; MeshIndex < UAFViewportSceneDescription->AdditionalMeshes->SkeletalMeshes.Num(); ++MeshIndex)
-				{
-					const TSoftObjectPtr<USkeletalMesh> SkelMeshSoftPtr = UAFViewportSceneDescription->AdditionalMeshes->SkeletalMeshes[MeshIndex].SkeletalMesh;
-				
-					if (!SkelMeshSoftPtr.IsNull())
-					{
-						if (USkeletalMesh* SkeletalMesh = SkelMeshSoftPtr.LoadSynchronous())
-						{
-							AddMeshToPreview(InViewportContext.PreviewScene, System, LayerStack, SkeletalMesh);
-						}
-					}
-				}
-			}
-		}
-	}
-	
-	void FLayerStackViewportController::AddMeshToPreview(FAdvancedPreviewScene* PreviewScene, const TObjectPtr<const UUAFSystem> System, const TObjectPtr<const UUAFLayerStack> LayerStack, USkeletalMesh* InSkeletalMesh)
-	{
-		if (!PreviewScene || !InSkeletalMesh || !System || !LayerStack)
+		// The asset factory resolves a layer stack to a trait graph, which only a stack compiled with trait data can run
+		// TODO: Remove once trait support is dropped and every layer stack compiles to anim node data
+		const UUAFLayerStack_EditorData* LayerStackEditorData = UncookedOnly::FUtils::GetEditorData<UUAFLayerStack_EditorData>(LayerStack);
+		if (!LayerStackEditorData || !LayerStackEditorData->ShouldCreateAnimNodeData())
 		{
-			return;
+			return Editor::FUAFViewportControllerBase::ApplyAsset(InComponent, InAsset);
 		}
-		
-		if (const TObjectPtr<UWorld> PreviewWorld = PreviewScene->GetWorld())
-		{
-			if (AActor* PreviewActor = PreviewWorld->SpawnActor<AActor>(AActor::StaticClass()))
-			{
-				PreviewActors.Add(PreviewActor);
-				
-				// Create SkeletalMeshComponent for actor
-				if (USkeletalMeshComponent* SkeletalMeshComponent = NewObject<USkeletalMeshComponent>(PreviewActor))
-				{
-					PreviewScene->AddComponent(SkeletalMeshComponent, FTransform::Identity);
-					
-					PreviewActor->SetRootComponent(SkeletalMeshComponent);
-					SkeletalMeshComponent->SetEnableAnimation(false);
-					SkeletalMeshComponent->SetSkeletalMesh(InSkeletalMesh);
-				}
-				else
-				{
-					UE_LOGF(LogAnimation, Warning, "Workspace Preview: Failed to create a valid SkeletalMeshComponent");
-				}
 
-				// Create UAFComponent for actor
-				if (UUAFComponent* UAFComponent = NewObject<UUAFComponent>(PreviewActor))
-				{
-					PreviewActor->AddInstanceComponent(UAFComponent);
-					
-					TInstancedStruct<FUAFSystemFactoryAsset> AssetDataFromFactory = UE::UAF::FAssetDataFactory::CreateUAFAssetDataFromObject<FUAFSystemFactoryAsset>(System);
-					UAFComponent->SetAsset(MoveTemp(AssetDataFromFactory));
-					UAFComponent->RegisterComponent();
-					UAFComponent->InitializeComponent();
-					
-					const bool bSet = UAFComponent->SetVariable<const TObjectPtr<const UObject>>(FAnimNextVariableReference::FromName("Graph", System), LayerStack);
-					if (!bSet)
-					{
-						UE_LOGF(LogAnimation, Warning, "Workspace Preview: Could not set %ls as the graph asset in %ls", *GetNameSafe(LayerStack), *GetNameSafe(System));
-					}
-				}
-				else
-				{
-					UE_LOGF(LogAnimation, Warning, "Workspace Preview: Failed to create a valid UAFComponent");
-				}
-			}
-			else
-			{
-				UE_LOGF(LogAnimation, Warning, "Workspace Preview: Failed to spawn preview actor");
-			}
-		}
-	}
-	
-	void FLayerStackViewportController::OnExit(FAdvancedPreviewScene* PreviewScene)
-	{
-		for (AActor* PreviewActor : PreviewActors)
+		TInstancedStruct<FUAFAnimNodeDesc> LayerStackDesc;
+		LayerStackDesc.InitializeAs<Layering::FUAFLayerStackNodeDesc>().LayerStack = LayerStack;
+
+		const FUAFAnimNodeDescEx AnimNode = FUAFAnimNodeDescEx::Make(LayerStackDesc, {});
+		if (!AnimNode.IsValid())
 		{
-			if (PreviewActor)
-			{
-				if (PreviewScene && PreviewActor->GetRootComponent())
-				{
-					PreviewScene->RemoveComponent(PreviewActor->GetRootComponent());
-				}
-			
-				PreviewActor->Destroy();
-				PreviewActor = nullptr;
-			}
+			UE_LOGFMT(LogAnimation, Warning, "Workspace Preview: Failed to build an anim node to run {LayerStack}", GetNameSafe(LayerStack));
+			return false;
 		}
-		
-		PreviewActors.Empty();
+
+		FSystemAssetHandle SystemAssetHandle;
+		SystemAssetHandle.InitializeAs<FUAFSystemFactoryAsset_AnimNodePreview>(AnimNode);
+		InComponent->SetAsset(MoveTemp(SystemAssetHandle));
+
+		return true;
 	}
 }

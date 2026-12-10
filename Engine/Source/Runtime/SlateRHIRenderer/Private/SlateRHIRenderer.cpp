@@ -1,11 +1,14 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "SlateRHIRenderer.h"
 #include "Fonts/FontCache.h"
 #include "SlateRHIRenderingPolicy.h"
 #include "SlateRHIRendererSettings.h"
+#include "Misc/ScopeExit.h"
 #include "Misc/ScopeLock.h"
 #include "Modules/ModuleManager.h"
+#include "PreLoadScreenManager.h"
 #include "Styling/CoreStyle.h"
 #include "Widgets/SWindow.h"
 #include "Framework/Application/SlateApplication.h"
@@ -547,6 +550,11 @@ void FSlateViewportInfo::ResizeViewport(FIntPoint ExtentToResizeTo, bool bInFull
 
 	if (bHDRStale || Extent != ExtentToResizeTo || bFullscreen != bInFullscreen)
 	{
+		// FlushRenderingCommands below isn't enough on its own — the preload screen's slate loading
+		// thread can enqueue a draw against this viewport between the flush and the resize.
+		const bool bPreviousPreLoadRenderingEnabled = FPreLoadScreenManager::SuspendRenderingForViewportResize();
+		ON_SCOPE_EXIT{ FPreLoadScreenManager::ResumeRenderingAfterViewportResize(bPreviousPreLoadRenderingEnabled); };
+
 		// Prevent the texture update logic to use the RHI while the viewport is resized. 
 		// This could happen if a streaming IO request completes and throws a callback.
 		// @todo : this does not in fact stop texture tasks from using the RHI while the viewport is resized
@@ -596,7 +604,10 @@ struct FSlateDrawWindowPassInputs
 	FSlateRHIRenderer* Renderer = nullptr;
 	FSlateWindowElementList* WindowElementList = nullptr;
 	SWindow* Window = nullptr;
+	ISlateViewport* WindowViewport = nullptr;
 	FSlateViewportInfo* ViewportInfo = nullptr;
+	// Snapshot because the game thread sets and clears the renderer's request while earlier draws still run.
+	FSlateScreenshotRequest Screenshot;
 	FIntPoint CursorPosition = FIntPoint::ZeroValue;
 	FIntRect SceneViewRect;
 	float ViewportScaleUI = 0.0f;
@@ -1042,7 +1053,7 @@ void FSlateRHIRenderer::DrawWindowViewport_RenderThread(
 		, .bElementsTextureIsHDRDisplay = ViewportInfo.HDRMetaData.bHDRSupported
 	};
 	
-	if (ScreenshotState.ViewportToCapture == &ViewportInfo)
+	if (Inputs.Screenshot.ViewportToCapture == &ViewportInfo)
 	{
 		// we are in a screenshot, render everything to the base draw layer
 		LayerRange = TInterval<int32>(std::numeric_limits<int32>::min(), std::numeric_limits<int32>::max());
@@ -1083,7 +1094,7 @@ void FSlateRHIRenderer::DrawWindowViewport_RenderThread(
 
 		FRDGTexture* ElementsWriteMaskTexture = nullptr;
 
-		FGlobalShaderMap* ShaderMap = GetGlobalShaderMap(GMaxRHIFeatureLevel);
+		FGlobalShaderMap* ShaderMap = GetGlobalShaderMap(GMaxRHIShaderPlatform);
 
 		if (RHISupportsRenderTargetWriteMask(GMaxRHIShaderPlatform))
 		{
@@ -1177,23 +1188,23 @@ void FSlateRHIRenderer::DrawWindowViewport_RenderThread(
 		VirtualTexture::EndFeedback(GraphBuilder);
 	}
 
-	if (ScreenshotState.ViewportToCapture == &ViewportInfo)
+	if (Inputs.Screenshot.ViewportToCapture == &ViewportInfo)
 	{
 		// Sanity check to make sure the user specified a valid screenshot rect.
 		FIntRect ViewRectClamped;
-		ViewRectClamped.Min = ScreenshotState.ViewRect.Min;
-		ViewRectClamped.Max = ScreenshotState.ViewRect.Max.ComponentMin(OutputExtent);
-		ViewRectClamped.Max = ScreenshotState.ViewRect.Min.ComponentMax(ViewRectClamped.Max);
+		ViewRectClamped.Min = Inputs.Screenshot.ViewRect.Min;
+		ViewRectClamped.Max = Inputs.Screenshot.ViewRect.Max.ComponentMin(OutputExtent);
+		ViewRectClamped.Max = Inputs.Screenshot.ViewRect.Min.ComponentMax(ViewRectClamped.Max);
 
-		if (ViewRectClamped != ScreenshotState.ViewRect)
+		if (ViewRectClamped != Inputs.Screenshot.ViewRect)
 		{
-			UE_LOGF(LogSlate, Warning, "Slate: Screenshot rect max coordinate had to be clamped from [%d, %d] to [%d, %d]", ScreenshotState.ViewRect.Max.X, ScreenshotState.ViewRect.Max.Y, ViewRectClamped.Max.X, ViewRectClamped.Max.Y);
+			UE_LOGF(LogSlate, Warning, "Slate: Screenshot rect max coordinate had to be clamped from [%d, %d] to [%d, %d]", Inputs.Screenshot.ViewRect.Max.X, Inputs.Screenshot.ViewRect.Max.Y, ViewRectClamped.Max.X, ViewRectClamped.Max.Y);
 		}
 
 		if (!ViewRectClamped.IsEmpty())
 		{
 			AddReadbackTexturePass(GraphBuilder, RDG_EVENT_NAME("ScreenshotReadback"), OutputTexture,
-				[this, OutputTexture, ViewRectClamped, ColorDataHDR = ScreenshotState.ColorDataHDR, ColorData = ScreenshotState.ColorData] (FRHICommandListImmediate& RHICmdList)
+				[this, OutputTexture, ViewRectClamped, ColorDataHDR = Inputs.Screenshot.ColorDataHDR, ColorData = Inputs.Screenshot.ColorData] (FRHICommandListImmediate& RHICmdList)
 			{
 				if (ColorDataHDR)
 				{
@@ -1246,7 +1257,7 @@ FSlateDrawWindowPassOutputs FSlateRHIRenderer::DrawWindow_RenderThread(FRDGBuild
 		FRHITexture* OutputTextureRHI = nullptr;
 
 		DrawWindowViewport_RenderThread(
-			  Inputs.Window->GetViewport().Get()
+			  Inputs.WindowViewport
 			, GraphBuilder
 			, Inputs
 			, &ViewportTextureRHI
@@ -1267,7 +1278,7 @@ FSlateDrawWindowPassOutputs FSlateRHIRenderer::DrawWindow_RenderThread(FRDGBuild
 				.OutputTextureRHI = OutputTextureRHI
 			};
 		}
-		else if (ScreenshotState.ViewportToCapture == &ViewportInfo)
+		else if (Inputs.Screenshot.ViewportToCapture == &ViewportInfo)
 		{
 			// we are in a screenshot, we just needed to render everything to the base draw layer
 			break;
@@ -1542,6 +1553,7 @@ void FSlateRHIRenderer::DrawWindows_Private(FSlateDrawBuffer& WindowDrawBuffer)
 	struct FWindowToRender
 	{
 		SWindow* Window;
+		ISlateViewport* WindowViewport;
 		FSlateWindowElementList* WindowElementList;
 		FSlateViewportInfo* ViewportInfo;
 		FIntPoint ViewportOffset;
@@ -1590,7 +1602,8 @@ void FSlateRHIRenderer::DrawWindows_Private(FSlateDrawBuffer& WindowDrawBuffer)
 			float ViewportScaleUI = Window->GetViewportScaleUIOverride();
 			bool bCameraCut = false;
 
-			if (ISlateViewport* Viewport = Window->GetViewport().Get())
+			ISlateViewport* const WindowViewport = Window->GetViewport().Get();
+			if (ISlateViewport* Viewport = WindowViewport)
 			{
 				TSharedPtr<SWidget> ViewportWidget = Viewport->GetWidget().Pin();
 
@@ -1645,6 +1658,7 @@ void FSlateRHIRenderer::DrawWindows_Private(FSlateDrawBuffer& WindowDrawBuffer)
 				WindowsToRender.Emplace(FWindowToRender
 				{
 					  .Window                    = Window
+					, .WindowViewport            = WindowViewport
 					, .WindowElementList         = WindowElementList
 					, .ViewportInfo              = ViewportInfo
 					, .ViewportOffset            = ViewportOffset
@@ -1726,7 +1740,9 @@ void FSlateRHIRenderer::DrawWindows_Private(FSlateDrawBuffer& WindowDrawBuffer)
 				  .Renderer                  = this
 				, .WindowElementList         = WindowToRender.WindowElementList
 				, .Window                    = WindowToRender.Window
+				, .WindowViewport            = WindowToRender.WindowViewport
 				, .ViewportInfo              = WindowToRender.ViewportInfo
+				, .Screenshot                = ScreenshotState
 				, .CursorPosition            = WindowToRender.CursorPosition
 				, .SceneViewRect             = WindowToRender.ViewportRect
 				, .ViewportScaleUI           = WindowToRender.ViewportScaleUI
@@ -1754,11 +1770,15 @@ void FSlateRHIRenderer::DrawWindows_Private(FSlateDrawBuffer& WindowDrawBuffer)
 		check(DeferredUpdateContexts.IsEmpty());
 	}
 
-	if (bScreenshotProcessed)
+	// The caller may release the array after this draw, even if the window was skipped.
+	const bool bScreenshotPending = ScreenshotState.ColorData != nullptr || ScreenshotState.ColorDataHDR != nullptr;
+	if (bScreenshotProcessed || (bScreenshotPending && IsInGameThread()))
 	{
 		FlushRenderingCommands();
-		ScreenshotState = {};
 	}
+
+	// TakeScreenshot draws right after its request, so end it here even if this draw skipped its window
+	ScreenshotState = {};
 
 	for (const FWindowToRender& WindowToRender : WindowsToRender)
 	{

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "SampleConverter/TmvSharedTilePool.h"
 
@@ -9,6 +10,7 @@
 #include "RHICommandList.h"
 #include "RHIGlobals.h"
 #include "RenderingThread.h"
+#include "SampleConverter/TmvMediaUploadStaging.h"
 #include "TmvMediaLog.h"
 
 DECLARE_GPU_STAT_NAMED(TmvSharedTilePool_AllocateBuffer, TEXT("TmvSharedTilePool.AllocateBuffer"));
@@ -48,10 +50,6 @@ FTmvSharedTilePool::FTmvSharedTilePool(const FKey& InKey, int32 InInitialCapacit
 	// many owners) sees the ready state without per-caller re-arming.
 	GpuReadyEvent = FPlatformProcess::GetSynchEventFromPool(/*bIsManualReset=*/true);
 
-	// Auto-reset for grow completion. Each grow fires Trigger() once per
-	// blocked waiter (tracked via GrowWaiters). See WaitForGrowComplete.
-	GrowDoneEvent = FPlatformProcess::GetSynchEventFromPool(/*bIsManualReset=*/false);
-
 	UE_LOGF(LogTmvMedia, Verbose,
 		"FTmvSharedTilePool: created key{bytes=%d planes=%d} capacity=%d (%.2f MB) [async alloc pending]",
 		Key.PerTileBytes, Key.NumPlanes, Capacity,
@@ -66,7 +64,7 @@ FTmvSharedTilePool::FTmvSharedTilePool(const FKey& InKey, int32 InInitialCapacit
 
 FTmvSharedTilePool::~FTmvSharedTilePool()
 {
-	if (UploadBufferRef && UploadBufferMapped)
+	if (UploadBufferRef && UploadBufferMapped && !UploadStaging)
 	{
 		// At engine shutdown the RHI is torn down before module statics
 		// (and the manager's Pools map is one such static), so a render-
@@ -93,20 +91,9 @@ FTmvSharedTilePool::~FTmvSharedTilePool()
 		GpuReadyEvent = nullptr;
 	}
 
-	if (GrowDoneEvent)
-	{
-		// Same shutdown courtesy as GpuReadyEvent: wake any parked waiters
-		// before we drop the event. Trigger once per known waiter (we don't
-		// know the exact count post-destruction race window, but spamming
-		// triggers on an auto-reset event is harmless once no waiters remain).
-		const int32 WaiterCount = GrowWaiters.load(std::memory_order_relaxed);
-		for (int32 i = 0; i < WaiterCount + 1; ++i)
-		{
-			GrowDoneEvent->Trigger();
-		}
-		FPlatformProcess::ReturnSynchEventToPool(GrowDoneEvent);
-		GrowDoneEvent = nullptr;
-	}
+	// Same shutdown courtesy as GpuReadyEvent for threads parked in WaitForGrowComplete.
+	bGrowing.store(false, std::memory_order_seq_cst);
+	GrowDoneEvent.Notify();
 }
 
 // =====================================================================
@@ -210,31 +197,21 @@ void FTmvSharedTilePool::WaitForGrowComplete()
 	{
 		return;
 	}
-	if (!GrowDoneEvent)
-	{
-		return; // pool teardown
-	}
-
-	// Register as a waiter, then re-check bGrowing. The increment and this load
-	// MUST be seq_cst, and the grow-completion paths' matching
-	// bGrowing.store(false) / GrowWaiters.load() are seq_cst too. That single
-	// total order rules out a lost-wakeup deadlock: if this load still observes
-	// bGrowing==true, then in the total order our increment precedes the
-	// completion's GrowWaiters read, so the completion is guaranteed to Trigger
-	// for us. Under weaker acquire/release a StoreLoad reorder could let the
-	// completion read GrowWaiters (missing us) before our increment is visible
-	// while we read a stale bGrowing==true - parking us with no Trigger coming.
-	GrowWaiters.fetch_add(1, std::memory_order_seq_cst);
 	const double WaitStartT = FPlatformTime::Seconds();
 
-	// Loop: a stale auto-reset signal from a prior grow can wake us early, and
-	// the next grow's waiters must not be released by the previous grow.
-	while (bGrowing.load(std::memory_order_seq_cst))
+	// Take the token before re-checking bGrowing: Wait() returns at once if a Notify() came after PrepareWait(), so a
+	// grow that completes between the check and the wait isn't missed. Loop because another grow can start before we
+	// wake up.
+	for (;;)
 	{
-		GrowDoneEvent->Wait();
+		const UE::FEventCountToken Token = GrowDoneEvent.PrepareWait();
+		if (!bGrowing.load(std::memory_order_seq_cst))
+		{
+			break;
+		}
+		GrowDoneEvent.Wait(Token);
 	}
 
-	GrowWaiters.fetch_sub(1, std::memory_order_acq_rel);
 	const double WaitMs = (FPlatformTime::Seconds() - WaitStartT) * 1000.0;
 	if (WaitMs > 50.0)
 	{
@@ -299,7 +276,17 @@ void FTmvSharedTilePool::EnqueueInitialAllocation_GameOrDecodeThread(int32 InCap
 				.AddUsage(EBufferUsageFlags::ShaderResource | EBufferUsageFlags::Dynamic | EBufferUsageFlags::FastVRAM)
 				.DetermineInitialState();
 			FBufferRHIRef LocalUpload = RHICmdList.CreateBuffer(UploadDesc);
-			void* LocalMapped = RHICmdList.LockBuffer(LocalUpload, 0, InAllocSize, RLM_WriteOnly);
+			TSharedPtr<FTmvMediaUploadStaging, ESPMode::ThreadSafe> LocalStaging;
+			void* LocalMapped = nullptr;
+			if (FTmvMediaUploadStaging::CanKeepBuffersMapped())
+			{
+				LocalMapped = RHICmdList.LockBuffer(LocalUpload, 0, InAllocSize, RLM_WriteOnly);
+			}
+			else
+			{
+				LocalStaging = MakeShared<FTmvMediaUploadStaging, ESPMode::ThreadSafe>(InAllocSize);
+				LocalMapped = LocalStaging->GetData();
+			}
 			RHICmdList.Transition(FRHITransitionInfo(LocalUpload, UploadDesc.InitialState, ERHIAccess::CopySrc));
 
 			const double CreateDestT = FPlatformTime::Seconds();
@@ -318,6 +305,7 @@ void FTmvSharedTilePool::EnqueueInitialAllocation_GameOrDecodeThread(int32 InCap
 				FRWScopeLock Scope(Self->GrowLock, SLT_Write);
 				Self->UploadBufferRef       = LocalUpload;
 				Self->UploadBufferMapped    = LocalMapped;
+				Self->UploadStaging         = LocalStaging;
 				Self->ShaderAccessBufferRef = LocalShaderAccess;
 				Self->ShaderResourceView    = LocalSRV;
 			}
@@ -488,6 +476,30 @@ int32 FTmvSharedTilePool::GetTotalVisibleTileCount() const
 	return Total;
 }
 
+void FTmvSharedTilePool::CopyDebugSnapshot(FDebugSnapshot& OutSnapshot) const
+{
+	FScopeLock Lock(&Cs);
+
+	OutSnapshot.PoolId = reinterpret_cast<uint64>(this);
+	OutSnapshot.SlotBytes = Key.PerTileBytes;
+	OutSnapshot.NumOwners = Owners.Num();
+	OutSnapshot.VisibleListHead = VisibleLruHead;
+	OutSnapshot.EvictableListHead = NonVisibleLruHead;
+
+	OutSnapshot.Slots.SetNumUninitialized(Slots.Num(), EAllowShrinking::No);
+	for (int32 SlotIdx = 0; SlotIdx < Slots.Num(); ++SlotIdx)
+	{
+		const FSlot& Slot = Slots[SlotIdx];
+		FDebugSlot& Out = OutSnapshot.Slots[SlotIdx];
+		Out.OwnerId = Slot.OwnerId;
+		Out.Tile = Slot.Tile;
+		Out.NextInList = Slot.NextInList;
+		Out.List = Slot.List == ESlotList::VisibleLRU ? EDebugSlotList::Visible
+			: Slot.List == ESlotList::NonVisibleLRU ? EDebugSlotList::Evictable
+			: EDebugSlotList::Free;
+	}
+}
+
 bool FTmvSharedTilePool::EnsureCapacityFor(int32 InMinCapacity)
 {
 	// Quick capacity check. Capacity is also written by the async grow on the render
@@ -531,23 +543,16 @@ bool FTmvSharedTilePool::EnsureCapacityFor(int32 InMinCapacity)
 
 	if (NewAllocSize > MAX_uint32)
 	{
-		UE_LOGF(LogTmvMedia, Error,
-			"FTmvSharedTilePool.Grow: target size %llu exceeds 4 GB RHI limit; staying at capacity %d.",
-			static_cast<uint64>(NewAllocSize), OldCapacity);
-		// seq_cst (with the seq_cst GrowWaiters.load below) so a concurrent
-		// WaitForGrowComplete can't be lost to a StoreLoad reorder - see that
-		// function's comment.
+		if (!bLoggedGrowLimit.exchange(true, std::memory_order_relaxed))
+		{
+			UE_LOGF(LogTmvMedia, Error,
+				"FTmvSharedTilePool.Grow: target size %llu exceeds 4 GB RHI limit; staying at capacity %d.",
+				static_cast<uint64>(NewAllocSize), OldCapacity);
+		}
 		bGrowing.store(false, std::memory_order_seq_cst);
 		// Wake any waiters parked in WaitForGrowComplete - they'd otherwise
 		// sleep until the next (potentially-never) grow.
-		if (GrowDoneEvent)
-		{
-			const int32 N = GrowWaiters.load(std::memory_order_seq_cst);
-			for (int32 i = 0; i < N; ++i)
-			{
-				GrowDoneEvent->Trigger();
-			}
-		}
+		GrowDoneEvent.Notify();
 		return false;
 	}
 
@@ -583,7 +588,17 @@ bool FTmvSharedTilePool::EnsureCapacityFor(int32 InMinCapacity)
 				.AddUsage(EBufferUsageFlags::ShaderResource | EBufferUsageFlags::Dynamic | EBufferUsageFlags::FastVRAM)
 				.DetermineInitialState();
 			FBufferRHIRef NewUpload = RHICmdList.CreateBuffer(UploadDesc);
-			void* NewMapped = RHICmdList.LockBuffer(NewUpload, 0, NewAllocSize, RLM_WriteOnly);
+			TSharedPtr<FTmvMediaUploadStaging, ESPMode::ThreadSafe> NewStaging;
+			void* NewMapped = nullptr;
+			if (FTmvMediaUploadStaging::CanKeepBuffersMapped())
+			{
+				NewMapped = RHICmdList.LockBuffer(NewUpload, 0, NewAllocSize, RLM_WriteOnly);
+			}
+			else
+			{
+				NewStaging = MakeShared<FTmvMediaUploadStaging, ESPMode::ThreadSafe>(NewAllocSize);
+				NewMapped = NewStaging->GetData();
+			}
 			RHICmdList.Transition(FRHITransitionInfo(NewUpload, UploadDesc.InitialState, ERHIAccess::CopySrc));
 
 			const FRHIBufferCreateDesc DestDesc =
@@ -617,6 +632,7 @@ bool FTmvSharedTilePool::EnsureCapacityFor(int32 InMinCapacity)
 				const FBufferRHIRef OldUpload       = Self->UploadBufferRef;
 				void* const         OldMapped       = Self->UploadBufferMapped;
 				const SIZE_T        OldSize         = Self->AllocatedBufferSize;
+				const TSharedPtr<FTmvMediaUploadStaging, ESPMode::ThreadSafe> OldStaging = Self->UploadStaging;
 
 				// 3) GPU-side: copy OldUpload -> NewSA. This single async copy
 				// preserves all shader-visible state in one pass:
@@ -645,20 +661,36 @@ bool FTmvSharedTilePool::EnsureCapacityFor(int32 InMinCapacity)
 				// with subsequent rendering and decode work. Decoders that
 				// were waiting on the write lock can proceed immediately after
 				// step 4's swap.
+				//
+				// Where the upload buffer can't stay mapped, OldUpload's bytes
+				// are in its CPU memory: they go through NewUpload instead.
 				if (OldUpload.IsValid() && OldSize > 0)
 				{
+					FRHIBuffer* CopySource = OldUpload;
+					if (OldStaging.IsValid())
+					{
+						OldStaging->CopyAllToUploadBuffer(RHICmdList, NewUpload);
+						CopySource = NewUpload;
+					}
 					RHICmdList.Transition(FRHITransitionInfo(NewShaderAccess, ERHIAccess::SRVMask, ERHIAccess::CopyDest));
-					RHICmdList.CopyBufferRegion(NewShaderAccess, 0, OldUpload, 0, OldSize);
+					RHICmdList.CopyBufferRegion(NewShaderAccess, 0, CopySource, 0, OldSize);
 					RHICmdList.Transition(FRHITransitionInfo(NewShaderAccess, ERHIAccess::CopyDest, ERHIAccess::SRVMask));
 				}
 
+				// The next grow fills its buffer from NewStaging, so it must hold the resident slots too.
+				if (OldStaging.IsValid() && NewStaging.IsValid() && OldSize > 0)
+				{
+					FMemory::Memcpy(NewStaging->GetData(), OldStaging->GetData(), OldSize);
+				}
+
 				// 4) Swap GPU resource pointers.
-				if (OldUpload && OldMapped)
+				if (OldUpload && OldMapped && !OldStaging)
 				{
 					OldUploadToUnlock = OldUpload;
 				}
 				Self->UploadBufferRef       = NewUpload;
 				Self->UploadBufferMapped    = NewMapped;
+				Self->UploadStaging         = NewStaging;
 				Self->ShaderAccessBufferRef = NewShaderAccess;
 				Self->ShaderResourceView    = NewSRV;
 				Self->AllocatedBufferSize   = NewAllocSize;
@@ -694,21 +726,11 @@ bool FTmvSharedTilePool::EnsureCapacityFor(int32 InMinCapacity)
 			// 5) Release in-flight flag; decoders are free to re-trigger
 			// future grows now. seq_cst (>= release) so any worker that
 			// observes bGrowing==false also sees the swapped pool pointers
-			// (UploadBufferRef / etc.) written above, AND so the matching
-			// seq_cst GrowWaiters.load below can't miss a concurrent waiter to
-			// a StoreLoad reorder (see WaitForGrowComplete's comment).
+			// (UploadBufferRef / etc.) written above.
 			Self->bGrowing.store(false, std::memory_order_seq_cst);
 
-			// Wake threads parked in WaitForGrowComplete. Auto-reset event:
-			// fire one Trigger() per known waiter so each gets unblocked.
-			if (Self->GrowDoneEvent)
-			{
-				const int32 N = Self->GrowWaiters.load(std::memory_order_seq_cst);
-				for (int32 i = 0; i < N; ++i)
-				{
-					Self->GrowDoneEvent->Trigger();
-				}
-			}
+			// Wake every thread parked in WaitForGrowComplete.
+			Self->GrowDoneEvent.Notify();
 
 			const double GrowDoneT = FPlatformTime::Seconds();
 			UE_LOGF(LogTmvMedia, Verbose,
@@ -763,6 +785,16 @@ FBufferRHIRef FTmvSharedTilePool::GetShaderAccessBuffer() const
 	}
 	FScopeLock Lock(&Cs);
 	return ShaderAccessBufferRef;
+}
+
+TSharedPtr<FTmvMediaUploadStaging, ESPMode::ThreadSafe> FTmvSharedTilePool::GetUploadStaging() const
+{
+	if (!bGpuReady.load(std::memory_order_seq_cst))
+	{
+		return nullptr;
+	}
+	FScopeLock Lock(&Cs);
+	return UploadStaging;
 }
 
 // =====================================================================
@@ -822,4 +854,21 @@ void FTmvSharedTilePoolManager::ReleaseAll()
 {
 	FScopeLock Lock(&PoolsLock);
 	Pools.Empty();
+}
+
+void FTmvSharedTilePoolManager::CopyDebugSnapshots(TArray<FTmvSharedTilePool::FDebugSnapshot>& OutSnapshots)
+{
+	// Copied outside PoolsLock, which every new mip buffer takes.
+	TArray<TSharedPtr<FTmvSharedTilePool, ESPMode::ThreadSafe>> LivePools;
+	{
+		FScopeLock Lock(&PoolsLock);
+		Pools.GenerateValueArray(LivePools);
+	}
+	LivePools.RemoveAll([](const TSharedPtr<FTmvSharedTilePool, ESPMode::ThreadSafe>& InPool) { return !InPool.IsValid(); });
+
+	OutSnapshots.SetNum(LivePools.Num());
+	for (int32 PoolIndex = 0; PoolIndex < LivePools.Num(); ++PoolIndex)
+	{
+		LivePools[PoolIndex]->CopyDebugSnapshot(OutSnapshots[PoolIndex]);
+	}
 }

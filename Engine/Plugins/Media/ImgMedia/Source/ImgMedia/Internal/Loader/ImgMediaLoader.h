@@ -1,10 +1,12 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
 #include "CoreMinimal.h"
 #include "Containers/LruCache.h"
 #include "Containers/Queue.h"
+#include "Containers/RingBuffer.h"
 #include "IMediaEventSink.h"
 #include "IMediaSamples.h"
 #include "IMediaTextureSample.h"
@@ -14,6 +16,12 @@
 #include "Templates/SharedPointer.h"
 
 #include <atomic>
+
+/**
+ * Whether the loader measures how well it keeps up with the playback clock: frame delivery counts and read bandwidth.
+ * Includes non-Shipping game builds, where playback problems need diagnosing as much as in the editor.
+ */
+#define IMGMEDIA_PLAYBACK_STATS (WITH_EDITOR || !UE_BUILD_SHIPPING)
 
 class FImgMediaGlobalCache;
 class FImgMediaLoaderWork;
@@ -26,6 +34,7 @@ class IQueuedWork;
 
 struct FImgMediaFrame;
 struct FImgMediaFrameInfo;
+struct FMediaPlaybackInfoSection;
 struct FNativeMediaSourceColorSettings;
 
 /**
@@ -74,6 +83,51 @@ private:
 	int32 ReadTimeCacheIndex;
 };
 
+#if IMGMEDIA_PLAYBACK_STATS
+
+/**
+ * How well the loader keeps up with the playback clock, observed at FetchBestVideoSampleForTimeRange: the one point where
+ * the sequence either hands the player the frame the clock asks for or does not.
+ */
+struct FImgMediaLoaderPlaybackStats
+{
+	/**
+	 * Frames the clock advanced past that were never delivered because they did not finish loading in time, not counting
+	 * the ones the skip level leaves out on purpose (see SkipFramesLevel). Reported as the media player's dropped video
+	 * samples, see GetNumSkippedFrames.
+	 */
+	int64 NumSkippedFrames = 0;
+
+	/**
+	 * Deliveries of the frame already delivered, for a new time slot: the frame stays on screen twice as long, and the
+	 * next delivery usually skips one. Uneven pacing shows as matching repeated and dropped counts.
+	 */
+	int64 NumRepeatedFrames = 0;
+
+	/** Deliveries where the frame the clock asked for was not cached, so an earlier one was shown instead. */
+	int64 NumSubstitutedFrames = 0;
+
+	/** Unwrapped index of the last delivered frame, see UpdatePlaybackStatsOnDelivery. Can be negative when playing in reverse. */
+	int64 LastDeliveredIndex = 0;
+
+	/** Frames the last delivered frame stood for: the frame stride at the skip level it was delivered at. */
+	int32 LastFrameStride = 1;
+
+	/** Whether the sequence looped when the last frame was delivered, which decides what LastDeliveredIndex counts. */
+	bool bWasLooping = false;
+
+	/** Whether a frame was delivered since the last Reset, i.e. whether LastDeliveredIndex is set. */
+	bool bHasDeliveredFrame = false;
+
+	/** Clears all counts. Call where a discontinuity, ex: a seek, makes the gap to the last delivered frame meaningless. */
+	void Reset()
+	{
+		*this = FImgMediaLoaderPlaybackStats();
+	}
+};
+
+#endif // IMGMEDIA_PLAYBACK_STATS
+
 /**
  * Loads image sequence frames from disk.
  */
@@ -117,9 +171,6 @@ public:
 	void TickFrame();
 
 public:
-	/** Max number of mip map levels supported. */
-	static constexpr int32 MAX_MIPMAP_LEVELS = 32;
-
 	/**
 	 * Get the data bit rate of the video frames.
 	 *
@@ -127,13 +178,30 @@ public:
 	 */
 	uint64 GetBitRate() const;
 
-#if WITH_EDITOR
+#if IMGMEDIA_PLAYBACK_STATS
 	/** Get the number of bytes read per second from the last frame read. */
 	float GetCurrentBandwidth() const { return Bandwidth.Current; }
 	/** Get the effective bandwidth. */
 	float GetEffectiveBandwidth() const { return Bandwidth.Effective; }
 	/** Get the minimum number of bytes per second needed to read all mip levels. */
 	float GetRequiredBandwidth() const { return Bandwidth.Required; }
+
+	/**
+	 * Add the loader's playback diagnostics to a playback info section: visible mips and tiles, skip level, frame delivery
+	 * counts and bandwidth. Game thread.
+	 *
+	 * @param OutSection Section to add rows to.
+	 */
+	void GetPlaybackInfo(FMediaPlaybackInfoSection& OutSection) const;
+
+	/**
+	 * Get the frames the clock advanced past that were never delivered, for the media player's dropped video samples. The
+	 * media player facade leaves out the ones an engine frame covers beyond the one it shows. Game thread.
+	 *
+	 * @param bInClearToZero Whether to restart the count from zero.
+	 * @return The count since the last seek or flush, or since it was last cleared.
+	 */
+	uint32 GetNumSkippedFrames(bool bInClearToZero);
 #endif
 
 	/**
@@ -256,6 +324,13 @@ public:
 	}
 
 	/**
+	 * Get the format of the image sequence, as the reader currently plays it.
+	 *
+	 * @return Format and compression, ex: "EXR, PIZ".
+	 */
+	FString GetSequenceFormat() const;
+
+	/**
 	 * Get the total duration of the image sequence.
 	 *
 	 * @return Duration.
@@ -285,10 +360,18 @@ public:
 	 * Get the path to images in the sequence.
 	 *
 	 * @param FrameNumber Frame to get.
-	 * @param MipLevel Mip level to get.
 	 * @return Returns path and filename of image.
 	 */
-	const FString& GetImagePath(int32 FrameNumber, int32 MipLevel) const;
+	const FString& GetImagePath(int32 FrameNumber) const;
+
+	/**
+	 * Get a path that identifies the source, for logging and analytics.
+	 *
+	 * Unlike GetImagePath(0), this is valid for container files, which have no per-frame image paths.
+	 *
+	 * @return The container file path, the first image path, or an empty string if no sequence is loaded.
+	 */
+	const FString& GetSourcePath() const;
 
 	/** Gets the layer name being read in the sequence, if the images are EXR images */
 	const FString& GetLayerName() const { return LayerName; }
@@ -318,15 +401,7 @@ public:
 	};
 
 	/**
-	 * If mips are stored in separate files we should make sure to read it.
-	 */
-	bool MipsInSeparateFiles() const
-	{
-		return ImagePaths.Num() > 1;
-	};
-
-	/**
-	 * Get the number of images/frames in a single mip level.
+	 * Get the number of images/frames in the sequence.
 	 *
 	 * @return Number of images.
 	 */
@@ -336,7 +411,7 @@ public:
 		{
 			return NumContainerFrames;
 		}
-		return ImagePaths.Num() > 0 ? ImagePaths[0].Num() : 0;
+		return ImagePaths.Num();
 	}
 
 	/** Whether the source is a container file (e.g. .tmv) rather than a file sequence. */
@@ -499,28 +574,6 @@ protected:
 	void FindFiles(const FString& SequencePath, TArray<FString>& OutputPaths);
 
 	/**
-	 * Finds the mip map files for this sequence (if any).
-	 *
-	 * Typically with non mips, a single directory holds all the files of a single sequence.
-	 *
-	 * With mip maps, a directory will hold all the files of a single sequence of a specific mip level.
-	 * The naming convention is for the directory name to end in _<SIZE>.
-	 *   SIZE does not need to be a power of 2.
-	 *   Each subsequent level should have SIZE be half of the level preceeding it.
-	 *   If SIZE does not divide evenly by 2, then round down.
-	 * The part of the name preceding _<SIZE> should be the same for all mip levels.
-	 * All mip levels of the same sequence should be in the same location
-	 * E.g. /Sequence/Seq_256/, /Sequence/Seq_128/, /Sequence/Seq_64/, etc.
-
-	 * FindMips will look for mip levels that are the at the level of SequencePath and below.
-	 * E.g. if SequencePath is Seq_1024, then FindMips will look for Seq_1024, Seq_512, etc
-	 * and will NOT look for Seq_2048 even if it is present.
-	 *
-	 * @param SequencePath Directory of sequence.
-	 */
-	void FindMips(const FString& SequencePath);
-
-	/**
 	 * Get the frame number corresponding to the specified play head time.
 	 *
 	 * @param Time The play head time.
@@ -639,11 +692,13 @@ private:
 	TLruCache<int32, TSharedPtr<FImgMediaFrame, ESPMode::ThreadSafe>> Frames;
 
 	/**
-	 * Paths to each image for each mip map level in the currently opened sequence.
-	 * This is an array of mip levels, and each mip level is an array of image paths.
+	 * Paths to each frame image in the currently opened sequence.
 	 * Not used for container files.
 	 */
-	TArray<TArray<FString>> ImagePaths;
+	TArray<FString> ImagePaths;
+
+	/** Path to the container file (only valid when bIsContainerFile is true). */
+	FString ContainerPath;
 
 	/** Whether the source is a container file rather than a file sequence. */
 	bool bIsContainerFile = false;
@@ -701,6 +756,12 @@ private:
 
 	/** Width and height of the image sequence (in pixels) .*/
 	FIntPoint SequenceDim;
+
+	/** Format read from the first frame of the image sequence. */
+	FString SequenceFormatName;
+
+	/** Compression read from the first frame of the image sequence. Empty if the format has none. */
+	FString SequenceCompressionName;
 
 	/** Total length of the image sequence. */
 	FTimespan SequenceDuration;
@@ -783,8 +844,48 @@ private:
 	/** When SkipFramesLevel changes, the value of SkipFramesCounter will reset to this. */
 	const int32 SkipFramesCounterNewLevelValue = 5;
 
-#if WITH_EDITOR
+#if IMGMEDIA_PLAYBACK_STATS
+	/**
+	 * Records a frame being handed to the player, and how many frames the clock passed over to get to it.
+	 *
+	 * @param InUnwrappedIndex Index of the delivered frame, counting the frames of the previous loops when looping.
+	 * @param bInIsLooping Whether the sequence loops, which decides what InUnwrappedIndex counts.
+	 * @param InFrameStride Frames between the ones loaded at the current skip level, see SkipFramesLevel: 1 when not skipping.
+	 * @param InPlayRate Current play rate, or the last one while paused, which decides the direction the clock advances in.
+	 * @param bInWantedFrameWasCached False when the frame the clock asked for was missing and this is a substitute.
+	 */
+	void UpdatePlaybackStatsOnDelivery(int64 InUnwrappedIndex, bool bInIsLooping, int32 InFrameStride, float InPlayRate, bool bInWantedFrameWasCached);
+
 	/** Bandwidth estimation. */
 	FImgMediaLoaderBandwidth Bandwidth;
+
+	/** Frame delivery counts. Written on the game thread in FetchBestVideoSampleForTimeRange. */
+	FImgMediaLoaderPlaybackStats PlaybackStats;
+
+	/** A frame read, for the average load speed. */
+	struct FRecentLoad
+	{
+		/** FPlatformTime::Seconds when the read completed. */
+		double Time;
+
+		/** Bytes the read loaded. */
+		double NumBytes;
+
+		/** Seconds the read and decode took. */
+		double WorkSeconds;
+	};
+
+	/** How long a time the playback info averages the load speed over, and how often it shows a new value. */
+	static constexpr double LoadSpeedWindowSeconds = 1.0;
+	static constexpr double LoadSpeedRefreshSeconds = 0.25;
+
+	/** The reads completed in the last LoadSpeedWindowSeconds, oldest first. Written by the workers under CriticalSection. */
+	TRingBuffer<FRecentLoad> RecentLoads;
+
+	/** Load speed the playback info shows, in bytes per second, or a negative value without reads. Under CriticalSection. */
+	mutable double ShownLoadSpeed = -1.0;
+
+	/** FPlatformTime::Seconds when ShownLoadSpeed was last computed. Under CriticalSection. */
+	mutable double ShownLoadSpeedTime = 0.0;
 #endif
 };

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -27,7 +28,7 @@ public:
 	/** Parse a chunk of UTF-8 bytes. */
 	TERMINAL_API void Parse(const uint8* Data, int32 Length);
 
-	/** Reset the parser and SGR state to defaults. */
+	/** Reset parser state and terminal modes, and select the primary screen buffer. */
 	TERMINAL_API void Reset();
 
 	/** Get the current parser state as a debug string. */
@@ -35,6 +36,9 @@ public:
 
 	/** Initialize default tab stops (every 8 columns). */
 	TERMINAL_API void InitializeTabStops();
+
+	/** Check if a codepoint is zero-width (combining marks, variation selectors, etc.); such codepoints are not written to the buffer. */
+	static bool IsZeroWidthCodepoint(uint32 Codepoint);
 
 	/** Current SGR state applied to newly written cells. */
 	FColor CurrentForeground;
@@ -56,6 +60,8 @@ public:
 	bool bCursorVisible = true;
 	bool bApplicationCursorKeys = false;
 	bool bBracketedPaste = false;
+	bool bWin32InputMode = false;
+	uint8 KittyKeyboardFlags = 0;
 	bool bSynchronizedOutput = false;
 	bool bSGRMouseEncoding = false;
 	EMouseTrackingMode MouseTrackingMode = EMouseTrackingMode::None;
@@ -99,6 +105,9 @@ private:
 
 	/** CSI private parameter prefix character ('<', '=', '>', '?'), or '\0' for none. */
 	TCHAR CSIPrivatePrefix = 0;
+
+	TArray<uint8> KittyKeyboardMainStack;
+	TArray<uint8> KittyKeyboardAlternateStack;
 
 	/** Escape sequence intermediate characters accumulator. */
 	FString EscapeIntermediateChars;
@@ -147,17 +156,17 @@ private:
 	/** Execute a DECSET/DECRST private mode sequence. */
 	void ExecutePrivateMode(uint32 FinalByte);
 
+	/** Execute a Kitty keyboard protocol control sequence. */
+	void ExecuteKittyKeyboardProtocol();
+
 	/** Execute a completed escape sequence with intermediates. */
 	void ExecuteEscapeSequence(uint32 FinalByte);
 
 	/** Execute a completed OSC sequence. */
 	void ExecuteOSC();
 
-	/** Write a printable character at the cursor position. */
-	void PutCharacter(TCHAR Character);
-
-	/** Check if a codepoint is zero-width (combining marks, variation selectors, etc.). */
-	static bool IsZeroWidthCodepoint(uint32 Codepoint);
+	/** Write a printable character (Unicode codepoint) at the cursor position. */
+	void PutCharacter(uint32 Character);
 
 	/** Advance the cursor to the next line, scrolling if necessary. */
 	void LineFeed();

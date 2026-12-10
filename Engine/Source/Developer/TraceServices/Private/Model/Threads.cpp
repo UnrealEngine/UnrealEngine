@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "TraceServices/Model/Threads.h"
 #include "Model/ThreadsPrivate.h"
@@ -21,24 +22,24 @@ FThreadProvider::~FThreadProvider()
 	{
 		delete Thread;
 	}
+	SortedThreads.Reset();
+	ThreadMap.Reset();
 }
 
 void FThreadProvider::AddGameThread(uint32 Id)
 {
-	const FString Name = FName(NAME_GameThread).GetPlainNameString();
-	AddThread(Id, *Name, EThreadPriority(-2));
+	AddThread(Id, TEXT("GameThread"), TPri_Num);
 }
 
 void FThreadProvider::AddThread(uint32 Id, const TCHAR* Name, EThreadPriority Priority)
 {
 	Session.WriteAccessCheck();
 
-	FThreadInfoInternal* ThreadInfo;
+	FThreadInfoInternal* ThreadInfo = nullptr;
 	if (!ThreadMap.Contains(Id))
 	{
 		ThreadInfo = new FThreadInfoInternal();
 		ThreadInfo->Id = Id;
-		ThreadInfo->FallbackSortOrder = SortedThreads.Num();
 		SortedThreads.Add(ThreadInfo);
 		ThreadMap.Add(Id, ThreadInfo);
 	}
@@ -46,47 +47,157 @@ void FThreadProvider::AddThread(uint32 Id, const TCHAR* Name, EThreadPriority Pr
 	{
 		ThreadInfo = ThreadMap[Id];
 	}
+	check(ThreadInfo != nullptr);
+
 	if (Name != nullptr)
 	{
-		if (Name[0] != 0)
-		{
-			ThreadInfo->Name = Session.StoreString(Name);
-		}
-
-		if (!FCString::Strcmp(Name, TEXT("RHIThread")))
-		{
-			const TCHAR* GroupName = Session.StoreString(TEXT("Render"));
-			SetThreadGroup(Id, GroupName);
-		}
-
-		ThreadInfo->PrioritySortOrder = GetPrioritySortOrder(Priority);
+		SetThreadNameInternal(*ThreadInfo, Name);
 	}
+
+	if (Priority != TPri_Num)
+	{
+		SetThreadPriorityInternal(*ThreadInfo, Priority);
+	}
+
 	SortThreads();
+
 	++ModCount;
 }
 
-void FThreadProvider::SetThreadPriority(uint32 Id, EThreadPriority Priority)
+void FThreadProvider::SetThreadName(uint32 Id, const TCHAR* Name)
 {
 	Session.WriteAccessCheck();
 
-	check(ThreadMap.Contains(Id));
-	FThreadInfoInternal* ThreadInfo = ThreadMap[Id];
-	ensure(ThreadInfo->PrioritySortOrder != -2);
-	ThreadInfo->PrioritySortOrder = GetPrioritySortOrder(Priority);
+	if (!ThreadMap.Contains(Id))
+	{
+		return;
+	}
+
+	SetThreadNameInternal(*ThreadMap[Id], Name);
 	SortThreads();
+
 	++ModCount;
+}
+
+void FThreadProvider::SetThreadNameInternal(FThreadInfoInternal& Thread, const TCHAR* Name)
+{
+	if (!Name || (Name[0] == 0))
+	{
+		return;
+	}
+
+	Thread.Name = Session.StoreString(Name);
+
+	// Assign a group automatically to some known threads, based on the thread's name prefix.
+	const FStringView GroupNameMap[] =
+	{
+		// Thread Name Prefix			Group Name
+		TEXTVIEW("GameThread"),			TEXTVIEW("GameThread"),
+		TEXTVIEW("RenderThread"),		TEXTVIEW("Render"),
+		TEXTVIEW("RHI"),				TEXTVIEW("Render"),
+		TEXTVIEW("Foreground Worker"),	TEXTVIEW("Foreground Workers"),
+		TEXTVIEW("Background Worker"),	TEXTVIEW("Background Workers"),
+		TEXTVIEW("FAsyncWriter"),		TEXTVIEW("FAsyncWriter Threads"),
+		TEXTVIEW("Audio"),				TEXTVIEW("Audio Threads"),
+	};
+	constexpr int32 GroupNameCount = UE_ARRAY_COUNT(GroupNameMap);
+	for (int32 Index = 0; Index < GroupNameCount; Index += 2)
+	{
+		const FStringView& ThreadName = GroupNameMap[Index];
+		if (!FCString::Strncmp(Thread.Name, ThreadName.GetData(), ThreadName.Len()))
+		{
+			const TCHAR* GroupName = Session.StoreString(GroupNameMap[Index + 1]);
+			SetThreadGroupInternal(Thread, GroupName);
+			break;
+		}
+	}
+	if (Thread.GroupName == nullptr)
+	{
+		const TCHAR* GroupName = Session.StoreString(TEXT("Other Threads"));
+		SetThreadGroupInternal(Thread, GroupName);
+	}
 }
 
 void FThreadProvider::SetThreadGroup(uint32 Id, const TCHAR* GroupName)
 {
 	Session.WriteAccessCheck();
 
-	check(ThreadMap.Contains(Id));
-	FThreadInfoInternal* ThreadInfo = ThreadMap[Id];
-	ThreadInfo->GroupName = GroupName;
-	ThreadInfo->GroupSortOrder = GetGroupSortOrder(GroupName);
+	if (!ThreadMap.Contains(Id))
+	{
+		return;
+	}
+
+	SetThreadGroupInternal(*ThreadMap[Id], GroupName);
 	SortThreads();
+
 	++ModCount;
+}
+
+void FThreadProvider::SetThreadGroupInternal(FThreadInfoInternal& Thread, const TCHAR* GroupName)
+{
+	Thread.GroupName = Session.StoreString(GroupName);
+	Thread.GroupSortOrder = GetGroupSortOrder(Thread.GroupName);
+}
+
+void FThreadProvider::SetThreadSystemId(uint32 Id, uint32 SystemId)
+{
+	Session.WriteAccessCheck();
+
+	FThreadInfoInternal* FoundThread = ThreadMap.FindRef(Id);
+	if (!FoundThread)
+	{
+		return;
+	}
+
+	SetThreadSystemIdInternal(*FoundThread, SystemId);
+
+	++ModCount;
+}
+
+void FThreadProvider::SetThreadSystemIdInternal(FThreadInfoInternal& Thread, uint32 SystemId)
+{
+	Thread.SystemId = SystemId;
+}
+
+void FThreadProvider::SetThreadSortHint(uint32 Id, int32 SortHint)
+{
+	Session.WriteAccessCheck();
+
+	FThreadInfoInternal* FoundThread = ThreadMap.FindRef(Id);
+	if (!FoundThread)
+	{
+		return;
+	}
+
+	SetThreadSortHintInternal(*FoundThread, SortHint);
+	SortThreads();
+
+	++ModCount;
+}
+
+void FThreadProvider::SetThreadSortHintInternal(FThreadInfoInternal& Thread, int32 SortHint)
+{
+	Thread.SortHint = SortHint;
+}
+
+void FThreadProvider::SetThreadPriority(uint32 Id, EThreadPriority Priority)
+{
+	Session.WriteAccessCheck();
+
+	FThreadInfoInternal* FoundThread = ThreadMap.FindRef(Id);
+	if (!FoundThread)
+	{
+		return;
+	}
+
+	SetThreadPriorityInternal(*FoundThread, Priority);
+
+	++ModCount;
+}
+
+void FThreadProvider::SetThreadPriorityInternal(FThreadInfoInternal& Thread, EThreadPriority Priority)
+{
+	Thread.Priority = Priority;
 }
 
 void FThreadProvider::EnumerateThreads(TFunctionRef<void(const FThreadInfo &)> Callback) const
@@ -97,6 +208,9 @@ void FThreadProvider::EnumerateThreads(TFunctionRef<void(const FThreadInfo &)> C
 	{
 		FThreadInfo ThreadInfo;
 		ThreadInfo.Id = Thread->Id;
+		ThreadInfo.SystemId = Thread->SystemId;
+		ThreadInfo.SortHint = Thread->SortHint;
+		ThreadInfo.Priority = Thread->Priority;
 		ThreadInfo.Name = Thread->Name;
 		ThreadInfo.GroupName = Thread->GroupName;
 		Callback(ThreadInfo);
@@ -115,6 +229,54 @@ const TCHAR* FThreadProvider::GetThreadName(uint32 ThreadId) const
 	return (*FindIt)->Name;
 }
 
+const TCHAR* FThreadProvider::GetThreadGroup(uint32 ThreadId) const
+{
+	Session.ReadAccessCheck();
+
+	const FThreadInfoInternal* const* FindIt = ThreadMap.Find(ThreadId);
+	if (!FindIt)
+	{
+		return nullptr;
+	}
+	return (*FindIt)->GroupName;
+}
+
+uint32 FThreadProvider::GetThreadSystemId(uint32 ThreadId) const
+{
+	Session.ReadAccessCheck();
+
+	const FThreadInfoInternal* const* FindIt = ThreadMap.Find(ThreadId);
+	if (!FindIt)
+	{
+		return 0;
+	}
+	return (*FindIt)->SystemId;
+}
+
+int32 FThreadProvider::GetThreadSortHint(uint32 ThreadId) const
+{
+	Session.ReadAccessCheck();
+
+	const FThreadInfoInternal* const* FindIt = ThreadMap.Find(ThreadId);
+	if (!FindIt)
+	{
+		return INT_MAX;
+	}
+	return (*FindIt)->SortHint;
+}
+
+EThreadPriority FThreadProvider::GetThreadPriority(uint32 ThreadId) const
+{
+	Session.ReadAccessCheck();
+
+	const FThreadInfoInternal* const* FindIt = ThreadMap.Find(ThreadId);
+	if (!FindIt)
+	{
+		return TPri_Num;
+	}
+	return (*FindIt)->Priority;
+}
+
 void FThreadProvider::SortThreads()
 {
 	Algo::SortBy(SortedThreads, [](const FThreadInfoInternal* In) -> const FThreadInfoInternal&
@@ -129,85 +291,46 @@ uint32 FThreadProvider::GetGroupSortOrder(const TCHAR* GroupName)
 	{
 		return uint32(-1);
 	}
-	else if (!FCString::Strcmp(GroupName, TEXT("Render")))
-	{
-		return 0;
-	}
-	else if (!FCString::Strcmp(GroupName, TEXT("AsyncLoading")))
-	{
-		return 1;
-	}
-	else if (!FCString::Strcmp(GroupName, TEXT("TaskGraphHigh")))
-	{
-		return 2;
-	}
-	else if (!FCString::Strcmp(GroupName, TEXT("TaskGraphNormal")))
-	{
-		return 3;
-	}
-	else if (!FCString::Strcmp(GroupName, TEXT("TaskGraphLow")))
-	{
-		return 4;
-	}
-	else if (!FCString::Strcmp(GroupName, TEXT("LargeThreadPool")))
-	{
-		return 5;
-	}
-	else if (!FCString::Strcmp(GroupName, TEXT("ThreadPool")))
-	{
-		return 6;
-	}
-	else if (!FCString::Strcmp(GroupName, TEXT("BackgroundThreadPool")))
-	{
-		return 7;
-	}
-	else if (!FCString::Strcmp(GroupName, TEXT("IOThreadPool")))
-	{
-		return 8;
-	}
-	else
-	{
-		return FCrc::Strihash_DEPRECATED(GroupName);
-	}
-}
 
-int32 FThreadProvider::GetPrioritySortOrder(EThreadPriority ThreadPriority)
-{
-	switch (ThreadPriority)
+	// Predefined sorted order of thread groups.
+	const TCHAR* SortedGroups[] =
 	{
-	case TPri_TimeCritical:
-		return 0;
-	case TPri_Highest:
-		return 1;
-	case TPri_AboveNormal:
-		return 2;
-	case TPri_Normal:
-		return 3;
-	case TPri_SlightlyBelowNormal:
-		return 4;
-	case TPri_BelowNormal:
-		return 5;
-	case TPri_Lowest:
-		return 6;
-	default:
-		return int32(ThreadPriority);
+		TEXT("GameThread"),
+		TEXT("Render"),
+		TEXT("AsyncLoading"),
+		TEXT("FAsyncWriter Threads"),
+		TEXT("TaskGraphHigh"),
+		TEXT("TaskGraphNormal"),
+		TEXT("TaskGraphLow"),
+		TEXT("LargeThreadPool"),
+		TEXT("ThreadPool"),
+		TEXT("BackgroundThreadPool"),
+		TEXT("Background Workers"),
+		TEXT("Foreground Workers"),
+		TEXT("IOThreadPool"),
+		TEXT("Audio Threads"),
+	};
+	constexpr uint32 SortedGroupsCount = UE_ARRAY_COUNT(SortedGroups);
+	for (uint32 Index = 0; Index < SortedGroupsCount; ++Index)
+	{
+		if (!FCString::Strcmp(GroupName, SortedGroups[Index]))
+		{
+			return Index;
+		}
 	}
+
+	return SortedGroupsCount + FCrc::Strihash_DEPRECATED(GroupName);
 }
 
 bool FThreadProvider::FThreadInfoInternal::operator<(const FThreadInfoInternal& Other) const
 {
-	if (PrioritySortOrder < 0 || Other.PrioritySortOrder < 0)
-	{
-		return PrioritySortOrder < Other.PrioritySortOrder;
-	}
-
 	if (GroupSortOrder == Other.GroupSortOrder)
 	{
-		if (PrioritySortOrder == Other.PrioritySortOrder)
+		if (SortHint == Other.SortHint)
 		{
-			return FallbackSortOrder < Other.FallbackSortOrder;
+			return FCString::Strcmp(Name, Other.Name) < 0;
 		}
-		return PrioritySortOrder < Other.PrioritySortOrder;
+		return SortHint < Other.SortHint;
 	}
 	return GroupSortOrder < Other.GroupSortOrder;
 }

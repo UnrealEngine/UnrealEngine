@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "CoreMinimal.h"
 
@@ -77,13 +78,18 @@ public:
 
 	virtual FGuid GetPlayerPluginGUID() const override
 	{
-		static FGuid PlayerPluginGUID(0x62a47ff5, 0xf61243a1, 0x9b377536, 0xc906c883);
+		static constexpr FGuid PlayerPluginGUID(0x62a47ff5, 0xf61243a1, 0x9b377536, 0xc906c883);
 		return PlayerPluginGUID;
 	}
 
 	virtual const TArray<FString>& GetSupportedPlatforms() const override
 	{
 		return SupportedPlatforms;
+	}
+
+	virtual TArray<FString> GetSupportedUriSchemes() const override
+	{
+		return SupportedUriSchemes;
 	}
 
 	virtual bool SupportsFeature(EMediaFeature Feature) const override

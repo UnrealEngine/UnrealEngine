@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 	SceneRendering.cpp: Scene rendering.
@@ -89,6 +90,7 @@
 #include "Logging/LogMacros.h"
 #include "LogRenderer.h"
 #include "Lumen/Lumen.h"
+#include "LumenPT/LumenPT.h"
 #include "MaterialCache/MaterialCacheTagProvider.h"
 #include "Materials/MaterialRenderProxy.h"
 #include "MaterialShared.h"
@@ -304,8 +306,7 @@ FAutoConsoleVariableRef CVarEnableSceneCaptureLogging(
 
 bool IsDynamicInstancingEnabled(ERHIFeatureLevel::Type FeatureLevel)
 {
-	return CVarMeshDrawCommandsDynamicInstancing.GetValueOnRenderThread() > 0
-		&& UseGPUScene(GShaderPlatformForFeatureLevel[FeatureLevel]);
+	return CVarMeshDrawCommandsDynamicInstancing.GetValueOnRenderThread() > 0;
 }
 
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
@@ -711,8 +712,6 @@ int32 FVisibleLightInfo::GetVirtualShadowMapId(const FViewInfo* View) const
 			const FProjectedShadowInfo* ProjectedShadowInfo = AllProjectedShadows[ShadowIndex];
 			if (ProjectedShadowInfo->VirtualShadowMapPerLightCacheEntry.IsValid())
 			{
-				// VSM ID should be allocated by the time anyone calls this function
-				check(ProjectedShadowInfo->VirtualShadowMapPerLightCacheEntry->GetVirtualShadowMapId() >= 0);
 				return ProjectedShadowInfo->VirtualShadowMapPerLightCacheEntry->GetVirtualShadowMapId();
 			}
 		}
@@ -1087,7 +1086,7 @@ void FViewInfo::Init()
 
 	MaxShadowCascades = FMath::Clamp<int32>(CVarMaxShadowCascades.GetValueOnAnyThread(), 0, MaxShadowCascadeCountUpperBound);
 
-	ShaderMap = GetGlobalShaderMap(FeatureLevel);
+	ShaderMap = GetGlobalShaderMap(GetShaderPlatform());
 
 	ViewState = (FSceneViewState*)State;
 	bHMDHiddenAreaMaskActive = IsHMDHiddenAreaMaskActive();
@@ -1132,8 +1131,6 @@ void FViewInfo::Init()
 		bIsValidTextureGroupSamplerFilters = false;
 	}
 
-	PrimitiveSceneDataTextureOverrideRHI = nullptr;
-
 	DitherFadeInUniformBuffer = nullptr;
 	DitherFadeOutUniformBuffer = nullptr;
 
@@ -1148,6 +1145,8 @@ void FViewInfo::Init()
 	SubstrateViewData.Reset();
 
 	LocalFogVolumeViewData = FLocalFogVolumeViewData();
+
+	AmbientLightingVolumeViewData = FAmbientLightingVolumeViewData();
 
 	SceneRendererPrimaryViewId = INDEX_NONE; // Initialized later in the FSceneRenderer constructor.
 
@@ -1495,7 +1494,6 @@ void FViewInfo::SetupUniformBufferParameters(
 	}
 
 	ERHIFeatureLevel::Type RHIFeatureLevel = Scene == nullptr ? GMaxRHIFeatureLevel : Scene->GetFeatureLevel();
-	EShaderPlatform ShaderPlatform = GShaderPlatformForFeatureLevel[RHIFeatureLevel];
 
 	const FVector DefaultSunDirection(0.0f, 0.0f, 1.0f); // Up vector so that the AtmosphericLightVector node always output a valid direction.
 	auto ClearAtmosphereLightData = [&](uint32 Index)
@@ -1560,7 +1558,6 @@ void FViewInfo::SetupUniformBufferParameters(
 	FRHITexture* CameraAerialPerspectiveVolumeMieOnlyFound = nullptr;
 	FRHITexture* CameraAerialPerspectiveVolumeRayOnlyFound = nullptr;
 	FRHIShaderResourceView* DistantSkyLightLutBufferSRVFound = nullptr;
-	FRHIShaderResourceView* MobileDistantSkyLightLutBufferSRVFound = nullptr;
 	if (ShouldRenderSkyAtmosphere(Scene, Family->EngineShowFlags))
 	{
 		ViewUniformShaderParameters.SkyAtmospherePresentInScene = 1.0f;
@@ -1578,7 +1575,6 @@ void FViewInfo::SetupUniformBufferParameters(
 		}
 
 		DistantSkyLightLutBufferSRVFound = SkyAtmosphere->GetDistantSkyLightLutBufferSRV();
-		MobileDistantSkyLightLutBufferSRVFound = SkyAtmosphere->GetMobileDistantSkyLightLutBufferSRV();
 
 		if (this->SkyAtmosphereCameraAerialPerspectiveVolume.IsValid())
 		{
@@ -1713,15 +1709,7 @@ void FViewInfo::SetupUniformBufferParameters(
 	}
 	else
 	{
-		ViewUniformShaderParameters.DistantSkyLightLutBufferSRV = GBlackFloat4StructuredBufferWithSRV->ShaderResourceViewRHI.GetReference();
-	}
-	if(MobileDistantSkyLightLutBufferSRVFound != nullptr)
-	{
-		ViewUniformShaderParameters.MobileDistantSkyLightLutBufferSRV = MobileDistantSkyLightLutBufferSRVFound;
-	}
-	else
-	{
-		ViewUniformShaderParameters.MobileDistantSkyLightLutBufferSRV = GBlackFloat4VertexBufferWithSRV->ShaderResourceViewRHI.GetReference();
+		ViewUniformShaderParameters.DistantSkyLightLutBufferSRV = GUniformBlockDummyBuffer->GetSRV(PF_A32B32G32R32F);
 	}
 	ViewUniformShaderParameters.SkyViewLutTexture = OrBlack2DIfNull(SkyViewLutTextureFound);
 	ViewUniformShaderParameters.SkyViewLutTextureSampler = TStaticSamplerState<SF_Bilinear>::GetRHI();
@@ -1780,7 +1768,11 @@ void FViewInfo::SetupUniformBufferParameters(
 	// This should probably be in SetupCommonViewUniformBufferParameters, but drags in too many dependencies
 	UpdateNoiseTextureParameters(ViewUniformShaderParameters);
 
-	SetupDefaultGlobalDistanceFieldUniformBufferParameters(ViewUniformShaderParameters);
+	// Initialize global distance field members to defaults, because View.GlobalDistanceFieldInfo is not valid yet
+	if (!GlobalDistanceFieldInfo.bInitialized)
+	{
+		SetupDefaultGlobalDistanceFieldUniformBufferParameters(ViewUniformShaderParameters);
+	}
 
 	int32 VolumetricFogViewGridPixelSize;
 	int32 VolumetricFogResourceGridPixelSize;
@@ -1828,6 +1820,14 @@ void FViewInfo::SetupUniformBufferParameters(
 			ViewUniformShaderParameters.MaterialTextureDerivativeMultiply = FMath::Pow(2.0f, MaterialTextureMipBias);
 
 			FinalMaterialTextureMipBias += MaterialTextureMipBias;
+		}
+
+		// WebGPU samplers have no LOD bias: the web shader platforms' materials add the samplers' bias in the shader
+		// (FHLSLMaterialTranslator::TextureSample), so there the material bias also carries r.MipMapLODBias and the
+		// derivative multiply keeps the view's bias alone.
+		if (IsWebGPUShaderPlatform(GetShaderPlatform()))
+		{
+			ViewUniformShaderParameters.MaterialTextureMipBias = FinalMaterialTextureMipBias;
 		}
 
 		// Protect access to the view state sampler caches when called from multiple tasks.
@@ -1969,7 +1969,9 @@ void FViewInfo::SetupUniformBufferParameters(
 
 	// Subsurface
 	{
-		ViewUniformShaderParameters.bSubsurfacePostprocessEnabled = IsSubsurfaceEnabled(Family->EngineShowFlags) ? 1.0f : 0.0f;
+		// The reduced web shader set has no subsurface pass (r.Shaders.WebReducedGlobalShaders): the base pass then writes the full
+		// base color, not the white or checkerboard albedo the subsurface recombine would resolve
+		ViewUniformShaderParameters.bSubsurfacePostprocessEnabled = (IsSubsurfaceEnabled(Family->EngineShowFlags) && !IsWebReducedGlobalShaderPlatform(GetShaderPlatform())) ? 1.0f : 0.0f;
 
 		// Subsurface shading model
 		{
@@ -2135,15 +2137,21 @@ void FViewInfo::SetupUniformBufferParameters(
 		{
 			FMemory::Memcpy((void*)&ViewUniformShaderParameters.MobileSkyIrradianceEnvironmentMap, (void*)&Scene->MobileSkyLightRealTimeCaptureIrradianceEnvironmentMap, sizeof(Scene->MobileSkyLightRealTimeCaptureIrradianceEnvironmentMap));
 		}
-		else if (bSetupSkyIrradiance)
-		{
-			const FSHVectorRGB3& SkyIrradiance = Scene->SkyLight->IrradianceEnvironmentMap;
-			SetupSkyIrradianceEnvironmentMapConstantsFromSkyIrradiance((FVector4f*)&ViewUniformShaderParameters.MobileSkyIrradianceEnvironmentMap, SkyIrradiance);
-			ViewUniformShaderParameters.MobileSkyIrradianceEnvironmentMap[7].X = Scene->SkyLight->AverageBrightness;
-		}
 		else
 		{
 			FMemory::Memzero((FVector4f*)&ViewUniformShaderParameters.MobileSkyIrradianceEnvironmentMap, sizeof(FVector4f) * SKY_IRRADIANCE_ENVIRONMENT_MAP_VEC4_COUNT);
+
+			if (bSetupSkyIrradiance)
+			{
+				const FSHVectorRGB3& SkyIrradiance = Scene->SkyLight->IrradianceEnvironmentMap;
+				SetupSkyIrradianceEnvironmentMapConstantsFromSkyIrradiance((FVector4f*)&ViewUniformShaderParameters.MobileSkyIrradianceEnvironmentMap, SkyIrradiance);
+			}
+
+			// Only the diffuse SH above must stay zeroed for a static skylight
+			if (Scene && Scene->SkyLight && Family->EngineShowFlags.SkyLighting)
+			{
+				ViewUniformShaderParameters.MobileSkyIrradianceEnvironmentMap[7].X = Scene->SkyLight->AverageBrightness;
+			}
 		}
 	}
 	else
@@ -2270,7 +2278,8 @@ void FViewInfo::SetupUniformBufferParameters(
 			ViewUniformShaderParameters.RectLightAtlasTexture = AtlasTexture;
 			ViewUniformShaderParameters.RectLightAtlasSampler = TStaticSamplerState<SF_Bilinear, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI();
 			ViewUniformShaderParameters.RectLightAtlasMaxMipLevel = AtlasTexture->GetNumMips() - 1;
-			ViewUniformShaderParameters.RectLightAtlasSizeAndInvSize = FVector4f(AtlasSize.X, AtlasSize.Y, 1.0f / AtlasSize.X, 1.0f / AtlasSize.Y);
+			ViewUniformShaderParameters.RectLightAtlasSize = FVector2f(AtlasSize.X, AtlasSize.Y);
+			ViewUniformShaderParameters.RectLightAtlasSizeUint = FUintVector2(AtlasSize.X, AtlasSize.Y);
 		}
 		ViewUniformShaderParameters.RectLightAtlasTexture = OrBlack2DIfNull(ViewUniformShaderParameters.RectLightAtlasTexture);
 	}
@@ -2387,7 +2396,7 @@ void FViewInfo::SetupUniformBufferParameters(
 	ViewUniformShaderParameters.GPUSceneViewId = SceneRendererPrimaryViewId; // TODO: GPUSceneViewId should be deprecated and renamed to SceneRendererPrimaryViewId
 
 	{
-		FBlueNoiseParameters BlueNoiseParam = GetBlueNoiseParametersForView();
+		FBlueNoiseParameters BlueNoiseParam = GetBlueNoiseParametersWithFallbackTextures();
 		ViewUniformShaderParameters.BlueNoiseScalarTexture	= BlueNoiseParam.ScalarTexture;
 		ViewUniformShaderParameters.BlueNoiseDimensions		= BlueNoiseParam.Dimensions;
 		ViewUniformShaderParameters.BlueNoiseModuloMasks	= BlueNoiseParam.ModuloMasks;
@@ -4273,6 +4282,12 @@ IVisibilityTaskData* FSceneRenderer::OnRenderBegin(FRDGBuilder& GraphBuilder, co
 		}, UE::Tasks::ETaskPriority::Normal, bIsMobilePlatform ? UE::Tasks::EExtendedTaskPriority::Inline : UE::Tasks::EExtendedTaskPriority::None);
 	}
 
+	// PostLightsUpdate runs as part of the scene light update: after the light add/remove commands have been processed and before GPU-Scene's async light data setup task reads the light proxies.
+	SceneUpdateParameters.Callbacks.SkyAtmosphereOnRenderBegin = [&]
+	{
+		SkyAtmosphereOnRenderBegin(*Scene, ViewFamily.EngineShowFlags);
+	};
+
 	SceneUpdateParameters.Callbacks.PostStaticMeshUpdate = [&] (const UE::Tasks::FTask& StaticMeshUpdateTask)
 	{
 		PrepareSceneTexturesConfigTask.Wait();
@@ -4345,9 +4360,6 @@ IVisibilityTaskData* FSceneRenderer::OnRenderBegin(FRDGBuilder& GraphBuilder, co
 			}
 		}
 
-		// Notify the atmosphere system to update lights that are needed for this scene and all its renders.
-		SkyAtmosphereOnRenderBegin(*Scene, ViewFamily.EngineShowFlags);
-	
 		// Lighting is skipped when running ERendererOutput::DepthPrepassOnly
 		if (GetRendererOutput() == ERendererOutput::FinalSceneColor)
 		{
@@ -4379,6 +4391,8 @@ IVisibilityTaskData* FSceneRenderer::OnRenderBegin(FRDGBuilder& GraphBuilder, co
 	}
 	else
 	{
+		// FScene::Update is not run, so drive the callbacks manually, in the same order the scene update would have.
+		SceneUpdateParameters.Callbacks.SkyAtmosphereOnRenderBegin();
 		SceneUpdateParameters.Callbacks.PostStaticMeshUpdate(UE::Tasks::FTask{});
 	}
 
@@ -4493,8 +4507,10 @@ void FSceneRenderer::OnRenderFinish(FRDGBuilder& GraphBuilder, FRDGTextureRef Vi
 		const bool bShowShadowedLightOverflowWarning = Scene->OverflowingDynamicShadowedLights.Num() > 0;
 
 		const bool bLocalFogVolumeInSceneButProjectDisabled = Scene->HasAnyLocalFogVolume() && !ProjectSupportsLocalFogVolumes();
+		const bool bAmbientLightingVolumeInSceneButProjectDisabled = Scene->HasAnyAmbientLightingVolume() && !ProjectSupportsAmbientLightingVolumes();
 		
 		const bool bLumenHasWarnings = Lumen::WriteWarnings(Scene, ViewFamily.EngineShowFlags, Views, /*FScreenMessageWriter*/ nullptr);
+		const bool bLumenPTHasWarnings = LumenPT::WriteWarnings(ViewFamily, /*FScreenMessageWriter*/ nullptr);
 
 		bool bNaniteEnabledButDisabledInProject = false;
 		bool bLocalExposureEnabledOnAnyView = false;
@@ -4586,9 +4602,9 @@ void FSceneRenderer::OnRenderFinish(FRDGBuilder& GraphBuilder, FRDGTextureRef Vi
 		const bool bAnyWarning = bShowPrecomputedVisibilityWarning || bShowDemotedLocalMemoryWarning || bShowGlobalClipPlaneWarning || bShowSkylightWarning || bShowPointLightWarning
 			|| bShowDFAODisabledWarning || bShowShadowedLightOverflowWarning || bShowMobileDynamicCSMWarning || bShowMobileLowQualityLightmapWarning
 			|| bMobileMissingSkyMaterial || bSingleLayerWaterWarning || bLightFunctionAtlasOutOfSlotWarning || bShowDFDisabledWarning || bShowNoSkyAtmosphereComponentWarning || bFxDebugDraw
-			|| bLumenHasWarnings || bNaniteEnabledButNoAtomics || bNaniteEnabledButDisabledInProject || bNaniteDisabledButNoFallbackMeshes
+			|| bLumenHasWarnings || bLumenPTHasWarnings || bNaniteEnabledButNoAtomics || bNaniteEnabledButDisabledInProject || bNaniteDisabledButNoFallbackMeshes
 			|| bRealTimeSkyCaptureButNothingToCapture || bShowWaitingSkylight || bExpenssiveSkyLightRealTimeCaptureWithCloud
-			|| bShowLocalExposureDisabledWarning || bHasDelegateWarnings || bContactShadowIntensityCvarUsed || bLocalFogVolumeInSceneButProjectDisabled
+			|| bShowLocalExposureDisabledWarning || bHasDelegateWarnings || bContactShadowIntensityCvarUsed || bLocalFogVolumeInSceneButProjectDisabled || bAmbientLightingVolumeInSceneButProjectDisabled
 			;
 
 		for(int32 ViewIndex = 0;ViewIndex < Views.Num();ViewIndex++)
@@ -4604,7 +4620,7 @@ void FSceneRenderer::OnRenderFinish(FRDGBuilder& GraphBuilder, FRDGTextureRef Vi
 				bool bLocked = View.bIsLocked;
 				const bool bStereoView = IStereoRendering::IsStereoEyeView(View);
 				const bool bGPUSkinCacheVisualzationMode = SkinCache && ViewFamily.EngineShowFlags.VisualizeGPUSkinCache && View.CurrentGPUSkinCacheVisualizationMode != NAME_None;
-				const bool bMegaLightsHasWarning = MegaLights::HasWarning(View);
+				const bool bMegaLightsHasWarning = MegaLights::WriteWarnings(View, /*Writer*/ nullptr);
 				const bool bEyeAdaptationHasWarning = EyeAdaptation::WriteWarnings(Scene, View, /*Writer*/ nullptr);
 
 				// display a warning if an ambient cubemap uses non-angular mipmap filtering
@@ -4647,7 +4663,7 @@ void FSceneRenderer::OnRenderFinish(FRDGBuilder& GraphBuilder, FRDGTextureRef Vi
 						bShowMobileLowQualityLightmapWarning, bShowMobileDynamicCSMWarning, bMobileMissingSkyMaterial, 
 						bSingleLayerWaterWarning, bLightFunctionAtlasOutOfSlotWarning, bShowNoSkyAtmosphereComponentWarning, bFxDebugDraw, FXInterface,
 						bShowLocalExposureDisabledWarning, bNaniteEnabledButNoAtomics, bNaniteEnabledButDisabledInProject, bNaniteDisabledButNoFallbackMeshes, bRealTimeSkyCaptureButNothingToCapture, bShowWaitingSkylight,
-						bShowAmbientCubemapMipGenSettingsWarning, bLocalFogVolumeInSceneButProjectDisabled, bLumenHasWarnings, bMegaLightsHasWarning, bEyeAdaptationHasWarning,
+						bShowAmbientCubemapMipGenSettingsWarning, bLocalFogVolumeInSceneButProjectDisabled, bAmbientLightingVolumeInSceneButProjectDisabled, bLumenHasWarnings, bLumenPTHasWarnings, bMegaLightsHasWarning, bEyeAdaptationHasWarning,
 						bStereoView, bPrimaryStereoView, bIsInstancedStereo, bIsMobileMultiViewEnabled, bContactShadowIntensityCvarUsed, bExpenssiveSkyLightRealTimeCaptureWithCloud]
 						(FCanvas& Canvas)
 					{
@@ -4771,9 +4787,14 @@ void FSceneRenderer::OnRenderFinish(FRDGBuilder& GraphBuilder, FRDGTextureRef Vi
 							Lumen::WriteWarnings(Scene, ViewFamily.EngineShowFlags, Views, &Writer);
 						}
 
+						if (bLumenPTHasWarnings)
+						{
+							LumenPT::WriteWarnings(ViewFamily, &Writer);
+						}
+
 						if (bMegaLightsHasWarning)
 						{
-							MegaLights::WriteWarnings(View, Writer);
+							MegaLights::WriteWarnings(View, &Writer);
 						}
 
 						if (bEyeAdaptationHasWarning)
@@ -4783,8 +4804,8 @@ void FSceneRenderer::OnRenderFinish(FRDGBuilder& GraphBuilder, FRDGTextureRef Vi
 
 						if (bNaniteEnabledButNoAtomics)
 						{
-							FString NaniteError = "Nanite is used in the scene but not supported by your graphics hardware and/or driver. Meshes will not render using Nanite.";
-							Writer.DrawLine(FText::FromString(NaniteError));
+							static const FText Message = NSLOCTEXT("Renderer", "NaniteNotSupported", "Nanite is used in the scene but not supported by your graphics hardware and/or driver. Meshes will not render using Nanite.");
+							Writer.DrawLine(Message);
 						}
 
 						if (bNaniteEnabledButDisabledInProject)
@@ -4801,8 +4822,8 @@ void FSceneRenderer::OnRenderFinish(FRDGBuilder& GraphBuilder, FRDGTextureRef Vi
 
 						if (bShowDemotedLocalMemoryWarning)
 						{
-							FString String = FString::Printf(TEXT("Video memory has been exhausted (%.3f MB over budget). Expect extremely poor performance."), float(GDemotedLocalMemorySize) / 1048576.0f);
-							Writer.DrawLine(FText::FromString(String));
+							static const FTextFormat VideoMemoryExhaustedFmt = NSLOCTEXT("Renderer", "VideoMemoryExhausted", "Video memory has been exhausted ({0} MB over budget). Expect extremely poor performance.");
+							Writer.DrawLine(FText::Format(VideoMemoryExhaustedFmt, FText::AsNumber(float(GDemotedLocalMemorySize) / 1048576.0f)));
 						}
 
 						if (bShowAmbientCubemapMipGenSettingsWarning)
@@ -4820,6 +4841,12 @@ void FSceneRenderer::OnRenderFinish(FRDGBuilder& GraphBuilder, FRDGTextureRef Vi
 						if (bLocalFogVolumeInSceneButProjectDisabled)
 						{
 							static const FText Message = NSLOCTEXT("Renderer", "LocalFogVolumeDisabled", "There are Local Fog Volumes in the scene, but your project does not support rendering them. This can be enabled from the project settings panel (r.SupportLocalFogVolumes).");
+							Writer.DrawLine(Message);
+						}
+
+						if (bAmbientLightingVolumeInSceneButProjectDisabled)
+						{
+							static const FText Message = NSLOCTEXT("Renderer", "AmbientLightingVolumeDisabled", "There are Ambient Lighting Volumes in the scene, but your project does not support rendering them. This can be enabled from the project settings panel (r.SupportAmbientLightingVolumes).");
 							Writer.DrawLine(Message);
 						}
 
@@ -5106,7 +5133,7 @@ bool FSceneRenderer::ShouldCompositeEditorPrimitives(const FViewInfo& View)
 {
 	const FEngineShowFlags& ShowFlags = View.Family->EngineShowFlags;
 	if ((ShowFlags.VisualizeHDR && !ShowFlags.Wireframe) ||				// VisualizeHDR is skipped with in Wireframe mode.
-		ShowFlags.VisualizeSkyLightIlluminance ||
+		ShowFlags.VisualizeSkyLightIlluminance || ShowFlags.VisualizeToonProfileAtlas ||
 		ShowFlags.VisualizePostProcessStack || View.Family->UseDebugViewPS())
 	{
 		// certain visualize modes get obstructed too much
@@ -6682,13 +6709,17 @@ bool SceneCaptureRequiresAlphaChannel(const FSceneView& View)
 	return false;
 }
 
-bool DoMaterialAndPrimitiveModifyMeshPosition(const FMaterial& Material, const FPrimitiveSceneProxy* PrimitiveSceneProxy)
+bool DoMaterialAndPrimitiveModifyMeshPosition(const FMaterial& Material, const FPrimitiveSceneProxy* PrimitiveSceneProxy, const FMeshBatch& MeshBatch)
 {
 	const bool bMaterialModifiesMeshPosition = Material.MaterialModifiesMeshPosition_RenderThread();
 	const bool bPrimitiveAllowsWPOEvaluation = !ShouldOptimizedWPOAffectNonNaniteShaderSelection() || (PrimitiveSceneProxy && PrimitiveSceneProxy->EvaluateWorldPositionOffset());
-	const bool bIsFirstPerson = PrimitiveSceneProxy && PrimitiveSceneProxy->IsFirstPerson();
 	// First person primitives have special logic that modifies vertex positions after WPO has been applied. If Material.HasFirstPersonOutput() is true, then the material has custom logic controlling this,
 	// but even without that custom logic, optimized position-only shaders for depth-only rendering do not support first person, so by checking the bIsFirstPerson flag here, we prevent first person primitives
 	// from being rendered with such incompatible shaders.
-	return (bMaterialModifiesMeshPosition && bPrimitiveAllowsWPOEvaluation) || bIsFirstPerson;
+	const bool bIsFirstPerson = PrimitiveSceneProxy && PrimitiveSceneProxy->IsFirstPerson();
+
+	// HISM batches with dithered LOD transition also have special logic to hide non-visible LODs in the VS (see Intermediates.IsVisible in LocalVertexFactory.ush)
+	// Using InstancedLODRange as a marker, since it's currently only set by HISMs
+	const bool bHISMDitherModifiesPosition = MeshBatch.Elements.Num() > 0 && MeshBatch.Elements[0].InstancedLODRange != 0;
+	return (bMaterialModifiesMeshPosition && bPrimitiveAllowsWPOEvaluation) || bIsFirstPerson || bHISMDitherModifiesPosition; 
 }

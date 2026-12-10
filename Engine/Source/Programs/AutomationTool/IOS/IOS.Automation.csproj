@@ -12,11 +12,6 @@
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
   </PropertyGroup>
   <ItemGroup>
-    <!-- BouncyCastle.Crypto is not actually used but is required so that IPhonePackager has it available after we have copied files to a local folder -->
-    <Reference Include="BouncyCastle.Crypto">
-      <HintPath>..\..\..\..\Binaries\ThirdParty\IOS\BouncyCastle.Crypto.dll</HintPath>
-      <Private>False</Private>
-    </Reference>
     <Reference Include="Ionic.Zip.Reduced">
       <HintPath>..\..\..\..\Binaries\DotNET\Ionic.Zip.Reduced.dll</HintPath>
       <Private>True</Private>
@@ -35,7 +30,6 @@
     <ProjectReference Include="..\Apple\Apple.Automation.csproj" />
   </ItemGroup>
   <ItemGroup>
-    <PackageReference Include="System.Resources.Extensions" Version="10.0.6" PrivateAssets="all" />
-    <PackageReference Include="Portable.BouncyCastle" Version="1.9.0" PrivateAssets="all" />
+    <PackageReference Include="System.Resources.Extensions" PrivateAssets="all" />
   </ItemGroup>
 </Project>

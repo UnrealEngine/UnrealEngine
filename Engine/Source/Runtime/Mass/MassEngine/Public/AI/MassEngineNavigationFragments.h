@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -49,4 +50,16 @@ struct FMassNavigationRelevantFragment : public FMassFragment
 
 	/** Handle to the Navigation element created and registered for the entity */
 	FNavigationElementHandle Handle;
+
+	/** World transform at which navigation was last dirtied for this entity. Used to throttle updates from continuous movement. */
+	FTransform LastDirtiedTransform = FTransform::Identity;
+
+	/** Location of the last observed move, used together with LastSampledTimeSeconds to estimate speed and detect settling. */
+	FVector LastSampledLocation = FVector::ZeroVector;
+
+	/** World time (seconds) of the last observed move. */
+	double LastSampledTimeSeconds = 0.;
+
+	/** True while a delayed settle-check signal is in flight for this entity. */
+	bool bSettleCheckScheduled = false;
 };

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -15,7 +16,7 @@ struct FRuntimeCurveLinearColor
 {
 	GENERATED_USTRUCT_BODY()
 public:
-	UPROPERTY()
+	UPROPERTY(meta=(PythonReadWrite))
 	FRichCurve ColorCurves[4];
 
 	UPROPERTY(EditAnywhere, Category = RuntimeFloatCurve)
@@ -30,11 +31,11 @@ class UCurveLinearColor : public UCurveBase
 	GENERATED_UCLASS_BODY()
 
 	/** Keyframe data, one curve for red, green, blue, and alpha */
-	UPROPERTY()
+	UPROPERTY(meta=(PythonReadWrite))
 	FRichCurve FloatCurves[4];
 
 	// Begin FCurveOwnerInterface
-	UE_DEPRECATED(5.6, "Use version taking a TAdderReserverRef")
+	UE_DEPRECATED_OVERRIDE(5.6, "Use version taking a TAdderReserverRef")
 	ENGINE_API virtual TArray<FRichCurveEditInfoConst> GetCurves() const override;
 	ENGINE_API virtual void GetCurves(TAdderReserverRef<FRichCurveEditInfoConst> Curves) const override;
 	ENGINE_API virtual TArray<FRichCurveEditInfo> GetCurves() override;

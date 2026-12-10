@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 	SceneViewExtension.h: Allow changing the view parameters on the render thread
@@ -203,6 +204,11 @@ public:
 	 * Called after all the TLAS has been built.
 	 */
 	virtual void PostTLASBuild_RenderThread(FRDGBuilder& GraphBuilder, FSceneView& InView) {}
+
+	/**
+	 * Called right before translucency is drawn when using the deferred renderer.
+	 */
+	virtual void PreRenderTranslucencyDeferred_RenderThread(FRDGBuilder& GraphBuilder, const FSceneView& View) {};
 
 	/**
 	 * Called right before Post Processing rendering begins

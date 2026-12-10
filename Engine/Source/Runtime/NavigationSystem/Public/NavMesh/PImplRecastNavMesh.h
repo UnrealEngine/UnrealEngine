@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 //
 // Private implementation for communication with Recast library
@@ -67,6 +68,10 @@ public:
 	/** Returns bounding box for the whole navmesh. */
 	NAVIGATIONSYSTEM_API FBox GetNavMeshBounds() const;
 
+	/** Computes world-space bounds for a tile coord from dtNavMeshParams - no tile data required.
+	 *  XY is exact. Z is approximate: params::orig[1] to orig[1]+walkableHeight. */
+	NAVIGATIONSYSTEM_API FBox GetNavMeshTileBoundsFromCoord(int32 TileX, int32 TileY) const;
+
 	/** Retrieves XY coordinates of tile specified by position */
 	NAVIGATIONSYSTEM_API bool GetNavMeshTileXY(const FVector& Point, int32& OutX, int32& OutY) const;
 
@@ -120,8 +125,10 @@ public:
 	/** Returns nearest navmesh polygon to Loc, or INVALID_NAVNODEREF if Loc is not on the navmesh. */
 	NAVIGATIONSYSTEM_API NavNodeRef FindNearestPoly(FVector const& Loc, FVector const& Extent, const FNavigationQueryFilter& Filter, const UObject* Owner) const;
 
+	UE_DEPRECATED(5.9, "Use the FindPolysAroundCircleReal instead.")
+	NAVIGATIONSYSTEM_API bool FindPolysAroundCircle(const FVector& CenterPos, const NavNodeRef CenterNodeRef, const FVector::FReal Radius, const FNavigationQueryFilter& Filter, const UObject* QueryOwner, TArray<NavNodeRef>* OutPolys = nullptr, TArray<NavNodeRef>* OutPolysParent = nullptr, TArray<float>* OutPolysCost = nullptr, int32* OutPolysCount = nullptr) const;
 	/** Finds the polygons along the navigation graph that touch the specified circle. Return true if found any. */
-	NAVIGATIONSYSTEM_API bool FindPolysAroundCircle(const FVector& CenterPos, const NavNodeRef CenterNodeRef, const FVector::FReal Radius, const FNavigationQueryFilter& Filter, const UObject* Owner, TArray<NavNodeRef>* OutPolys = nullptr, TArray<NavNodeRef>* OutPolysParent = nullptr, TArray<float>* OutPolysCost = nullptr, int32* OutPolysCount = nullptr) const;
+	NAVIGATIONSYSTEM_API bool FindPolysAroundCircleReal(const FVector& CenterPos, const NavNodeRef CenterNodeRef, const FVector::FReal Radius, const FNavigationQueryFilter& Filter, const UObject* QueryOwner, TArray<NavNodeRef>* OutPolys = nullptr, TArray<NavNodeRef>* OutPolysParent = nullptr, TArray<FVector::FReal>* OutPolysCost = nullptr, int32* OutPolysCount = nullptr) const;
 
 	/** Retrieves all polys within given pathing distance from StartLocation.
 	 *	@NOTE query is not using string-pulled path distance (for performance reasons),
@@ -129,7 +136,7 @@ public:
 	 *		add an extra margin to PathingDistance */
 	NAVIGATIONSYSTEM_API bool GetPolysWithinPathingDistance(FVector const& StartLoc, const FVector::FReal PathingDistance,
 		const FNavigationQueryFilter& Filter, const UObject* Owner,
-		TArray<NavNodeRef>& FoundPolys, FRecastDebugPathfindingData* DebugData) const;
+		TArray<NavNodeRef>& FoundPolys, FRecastDebugPathfindingData* DebugData, TArray<NavNodeRef>* OutPolysParent = nullptr, TArray<FVector::FReal>* OutPolysCost = nullptr) const;
 
 	//@todo document
 	NAVIGATIONSYSTEM_API void GetEdgesForPathCorridor(const TArray<NavNodeRef>* PathCorridor, TArray<FNavigationPortalEdge>* PathCorridorEdges) const;
@@ -214,6 +221,12 @@ public:
 public:
 	dtNavMesh const* GetRecastMesh() const { return DetourNavMesh; };
 	dtNavMesh* GetRecastMesh() { return DetourNavMesh; };
+
+	/** Releases the underlying dtNavMesh and clears the owner's tile-state grid.
+	 *  Thread-safety: must be called either on the game thread, or from a Serialize-load path where the
+	 *  linker holds an exclusive mutex on the owning ARecastNavMesh during PreloadExports. Other contexts
+	 *  (worker threads outside Serialize, async tasks not under the linker lock, etc.) are not safe -
+	 *  the underlying ResetTileStateGridInternal call bypasses the IsInGameThread assertion. */
 	NAVIGATIONSYSTEM_API void ReleaseDetourNavMesh();
 
 	NAVIGATIONSYSTEM_API void RemoveTileCacheLayers(int32 TileX, int32 TileY);

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 using System;
 using System.Collections.Generic;
@@ -180,6 +181,11 @@ namespace UnrealBuildTool
 		/// Only inline raytracing is enabled
 		/// </summary>
 		Inline,
+
+		/// <summary>
+		/// Inline raytracing plus simplified material CHS
+		/// </summary>
+		SimplifiedMaterial,
 
 		/// <summary>
 		/// Full raytracing with RTPSOs and hit shaders are available
@@ -1472,6 +1478,12 @@ namespace UnrealBuildTool
 				}
 			}
 
+			// RadLink can never link LTCG targets using msvc compiler (custom obj file format)
+			if (Target.bAllowLTCG && Target.WindowsPlatform.Compiler.IsMSVC())
+			{
+				Target.WindowsPlatform.bAllowRadLinker = false;
+			}
+
 			Target.bCompileISPC = true;
 
 			if (OperatingSystem.IsWindows())
@@ -1487,6 +1499,12 @@ namespace UnrealBuildTool
 				Target.WindowsPlatform.WindowsSdkVersion = Target.WindowsPlatform.Environment.WindowsSdkVersion.ToString();
 
 				ValidateToolchainVersion(Target);
+
+				VersionNumber headerUnitsVersion = new (14, 51, 36246);
+				if (Target.bUseHeaderUnitsForPch && Target.WindowsPlatform.Environment.CompilerVersion < headerUnitsVersion)
+				{
+					throw new BuildException("Compiler version {0} too old to enable header units. Need version {1} or newer", Target.WindowsPlatform.Environment.CompilerVersion, headerUnitsVersion);
+				}
 			}
 
 			if (Target.StaticAllocator == StaticAllocatorType.None)
@@ -2132,8 +2150,8 @@ namespace UnrealBuildTool
 				LinkEnvironment.PGOMergedFilenamePrefix = Target.Platform == UnrealTargetPlatform.Win64 ? Target.WindowsPlatform.PreMergedPgdFilename : null;
 			}
 
-			CompileEnvironment.Definitions.Add("WINDOWS_MAX_NUM_TLS_SLOTS=" + Target.WindowsPlatform.MaxNumTlsSlots.ToString());
-			CompileEnvironment.Definitions.Add("WINDOWS_MAX_NUM_THREADS_WITH_TLS_SLOTS=" + Target.WindowsPlatform.MaxNumThreadsWithTlsSlots.ToString());
+			CompileEnvironment.Definitions.Add("PLATFORM_MAX_NUM_TLS_SLOTS=" + Target.WindowsPlatform.MaxNumTlsSlots.ToString());
+			CompileEnvironment.Definitions.Add("PLATFORM_MAX_NUM_THREADS_WITH_TLS_SLOTS=" + Target.WindowsPlatform.MaxNumThreadsWithTlsSlots.ToString());
 
 			// Validate PGO data
 			if (CompileEnvironment.bPGOOptimize && CompileEnvironment.PGODirectory != null && Target.WindowsPlatform.Compiler.IsClang() && Target.WindowsPlatform.bIgnoreStalePGOData)

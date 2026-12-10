@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "StateTreeStateDetails.h"
 #include "DetailLayoutBuilder.h"
@@ -10,7 +11,7 @@
 #include "StateTreeEditingSubsystem.h"
 #include "StateTreeEditor.h"
 #include "StateTreeEditorData.h"
-#include "StateTreeEditorNodeUtils.h"
+#include "Customizations/StateTreeEditorNodeUtils.h"
 #include "StateTreeEditorSchema.h"
 #include "StateTreeEditorStyle.h"
 #include "StateTreeEditorDataExtension.h"

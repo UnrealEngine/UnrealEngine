@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 	IOSPlatformMisc.mm: iOS implementations of misc functions
@@ -42,8 +43,11 @@
 
 #if !PLATFORM_TVOS && !PLATFORM_VISIONOS
 #include <AdSupport/ASIdentifierManager.h>
-#include "MarketplaceKit.h"
 #endif // !PLATFORM_TVOS && !PLATFORM_VISIONOS
+
+#if !PLATFORM_TVOS 
+#include "MarketplaceKit.h"
+#endif // !PLATFORM_TVOS 
 
 #import <DeviceCheck/DeviceCheck.h>
 #import <Foundation/Foundation.h>
@@ -1068,15 +1072,28 @@ bool FIOSPlatformMisc::GetDiskTotalAndFreeSpace(const FString& InPath, uint64& O
 
 void FIOSPlatformMisc::RequestStoreReview()
 {
-#if UE_WITH_STORE_KIT && !PLATFORM_TVOS && !PLATFORM_VISIONOS
-	if (FMarketplaceKitModule::GetCurrentTypeStatic() == EMarketplaceType::AppStore)
+#if UE_WITH_STORE_KIT && !PLATFORM_TVOS
+#if UE_BUILD_SHIPPING
+	// Allow testing in non-Shipping builds via local dev builds
+	if (FMarketplaceKitModule::GetCurrentTypeStatic() != EMarketplaceType::AppStore)
 	{
-		// Deprecated for iOS18.0 & visionOS 2.0.  To be replaced with Swift only StoreKit::RequestReviewAction call (UE-228925)
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		[SKStoreReviewController requestReviewInScene:[[[[UIApplication sharedApplication] delegate] window] windowScene]];
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS
+		return;
 	}
 #endif
+
+	// iOS 17+ / visionOS 2+: route through the Swift framework (StoreKit.RequestReviewAction).
+	// SKStoreReviewController:requestReviewInScene: was deprecated in iOS 18.0 / visionOS 2.0 (UE-228925).
+	if (@available(iOS 17.0, visionOS 2.0, *))
+	{
+		FMarketplaceKitModule::RequestStoreReviewAsync();
+		return;
+	}
+
+#if !PLATFORM_VISIONOS
+	// iOS 15 / 16 fallback. Confined to !PLATFORM_VISIONOS so the deprecated symbol isn't referenced on visionOS targets.
+	[SKStoreReviewController requestReviewInScene:[[[[UIApplication sharedApplication] delegate] window] windowScene]];
+#endif
+#endif // UE_WITH_STORE_KIT && !PLATFORM_TVOS
 }
 
 bool FIOSPlatformMisc::IsUpdateAvailable()
@@ -1464,6 +1481,24 @@ bool FIOSPlatformMisc::IsAllowedRemoteNotifications()
 #else
 	return true;
 #endif
+}
+
+void FIOSPlatformMisc::SetBadgeCount(int32 Count)
+{
+	if (@available(iOS 17.0, tvOS 17.0, visionOS 1.0, *))
+	{
+		UNUserNotificationCenter *Center = [UNUserNotificationCenter currentNotificationCenter];
+		[Center setBadgeCount:Count withCompletionHandler:^(NSError * _Nullable error) {
+			if (error)
+			{
+				UE_LOGF(LogIOS, Log, "Failed to update badge count: %ls", *FString([error localizedDescription]));
+			}
+		}];
+	}
+	else
+	{
+		UE_LOGF(LogIOS, Log, "SetBadgeCount is unavailable for this OS/Version.");
+	}
 }
 
 void FIOSPlatformMisc::UnregisterForRemoteNotifications()
@@ -2299,6 +2334,9 @@ int32 FIOSPlatformMisc::GetMaxRefreshRate()
 {
 #if PLATFORM_VISIONOS
 	return 60;
+#elif WITH_APPLICATION_CORE
+	// Read from the render and RHI threads, so it comes from the copy the app delegate keeps on the main thread
+	return [IOSAppDelegate GetDelegate].ScreenMaxRefreshRate;
 #else
 	return [UIScreen mainScreen].maximumFramesPerSecond;
 #endif

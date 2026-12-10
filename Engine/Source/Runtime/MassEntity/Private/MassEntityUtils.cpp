@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "MassEntityUtils.h"
 #include "MassEntityTypes.h"
@@ -114,7 +115,7 @@ void CreateEntityCollections(const FMassEntityManager& EntityManager, const TCon
 				Archetype = LocalArchetype;
 				PerArchetypeEntities = &ArchetypeToEntities.FindOrAdd(Archetype);
 			}
-			
+
 			PerArchetypeEntities->Add(Entity);
 		}
 	}

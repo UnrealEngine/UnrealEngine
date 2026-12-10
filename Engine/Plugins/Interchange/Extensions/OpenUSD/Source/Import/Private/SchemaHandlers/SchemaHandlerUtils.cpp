@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #if USE_USD_SDK
 
@@ -369,6 +370,34 @@ namespace UE::Interchange::USD
 
 		PrimPath.RemoveFromStart(MeshPrefix, ESearchCase::CaseSensitive);
 		
+		return PrimPath;
+	}
+
+	//In MakeBoneNodeUid we encapsulate the the SkeletonPrimPath as follows:
+	//BonePrefix + BonePrefix + SkeletonPrimPath + '/' + RootBoneUidSuffix + HashPostfix
+	FString GetSkeletonPrimPathFromNodeUid(const FString& NodeUid)
+	{
+		FString PrimPath = NodeUid;
+
+		int32 LastCharIndex = 0;
+		if (PrimPath.FindLastChar('_', LastCharIndex))
+		{
+			FString HashPart = PrimPath.RightChop(LastCharIndex + 1);
+			FString PrimPathCandidate = PrimPath.Left(LastCharIndex);
+			FString PrimPathCandidateHash = GenerateHash(PrimPathCandidate);
+			if (HashPart == PrimPathCandidateHash)
+			{
+				PrimPath = PrimPathCandidate;
+			}
+		}
+
+		bool bFoundBonePrefix = PrimPath.RemoveFromStart(BonePrefix, ESearchCase::CaseSensitive);
+		bFoundBonePrefix = bFoundBonePrefix && PrimPath.RemoveFromStart(BonePrefix, ESearchCase::CaseSensitive);
+		bool bFoundRootBonePostfix = PrimPath.RemoveFromEnd(TEXT("/") + RootBoneUidSuffix, ESearchCase::CaseSensitive);
+		if (!bFoundBonePrefix || !bFoundRootBonePostfix)
+		{
+			return TEXT("");
+		}
 		return PrimPath;
 	}
 
@@ -1045,9 +1074,6 @@ namespace UE::Interchange::USD
 		{
 			using namespace UE::Interchange::Materials::Standard::Nodes;
 
-			// Temporarily copy-pasted here so that we can submit this on a patch version
-			const static FString GeomPropNameAttribute = TEXT("UE:GeomPropName");
-
 			TSet<FString> Visited;
 			TArray<const UInterchangeShaderNode*> ToProcess;
 
@@ -1065,7 +1091,7 @@ namespace UE::Interchange::USD
 					&& ShaderType == TextureSample::Name.ToString()
 					&& Current->GetBooleanAttribute(::MaterialX::Attributes::GeomPropImage, bIsGeomProp)
 					&& bIsGeomProp
-					&& Current->GetStringAttribute(GeomPropNameAttribute, GeomPropName)
+					&& Current->GetStringAttribute(::MaterialX::Attributes::GeomPropName, GeomPropName)
 					&& !GeomPropName.IsEmpty())
 				{
 					GeomPropNameToShaderUid.Add(GeomPropName, Current->GetUniqueID());
@@ -2023,7 +2049,7 @@ namespace UE::Interchange::USD
 		bool bResetTransformStack = false;
 		UsdToUnreal::ConvertXformable(Descendant.GetStage(), UE::FUsdTyped(Descendant), Transform, UsdUtils::GetEarliestTimeCode(), &bResetTransformStack);
 
-		if (Ancestor == Descendant)
+		if (Ancestor == Descendant || bResetTransformStack)
 		{
 			return Transform;
 		}
@@ -2060,6 +2086,76 @@ namespace UE::Interchange::USD
 			MeshPrimPath = GetMeshPrimPathFromNodeUid(BaseNode.GetUniqueID());
 		}
 		return MeshPrimPath;
+	}
+
+	void SetupMeshNodeAssetInstanceUid(
+		UInterchangeUsdContext& UsdContext, 
+		UInterchangeSceneNode* OriginalSceneNode, 
+		const UInterchangeMeshBaseNode* AssetNode, 
+		const FTraversalInfo& TraversalInfo)
+	{
+		UInterchangeBaseNodeContainer* BaseNodeContainer = UsdContext.GetNodeContainer();
+		if (!BaseNodeContainer || !OriginalSceneNode || !AssetNode)
+		{
+			return;
+		}
+
+		FString SkeletonDependencyUid;
+		AssetNode->GetSkeletonDependencyUid(SkeletonDependencyUid);
+		FString SkeletonPrimPath = GetSkeletonPrimPathFromNodeUid(SkeletonDependencyUid);
+		if (!SkeletonDependencyUid.IsEmpty() && !SkeletonPrimPath.IsEmpty())
+		{
+			UE::FUsdPrim SkeletonPrim = UsdContext.GetUsdStage().GetPrimAtPath(UE::FSdfPath(*SkeletonPrimPath));
+			if (!SkeletonPrim)
+			{
+				return;
+			}
+
+			FString InstantiatingNodeParentUid = UsdContext.MakeSceneNodeUid(SkeletonPrim); //This is the InstantiatingNode of the Skeleton (of the RootJoint).
+			FString InstantiatingNodeName = OriginalSceneNode->GetDisplayLabel(); //InstantiatingName should come from the Original intended SceneNode.
+
+			const FString InstantiatingNodeUid = TEXT("\\SKMInstance\\") + OriginalSceneNode->GetUniqueID();
+
+			if (BaseNodeContainer->GetNode(InstantiatingNodeUid))
+			{
+				//If node already exists then just return.
+				return;
+			}
+
+			UInterchangeSceneNode* InstantiatingNode = NewObject<UInterchangeSceneNode>(BaseNodeContainer);
+			BaseNodeContainer->SetupNode(InstantiatingNode, InstantiatingNodeUid, InstantiatingNodeName, EInterchangeNodeContainerType::TranslatedScene, InstantiatingNodeParentUid);
+			InstantiatingNode->SetAssetName(InstantiatingNodeName);
+
+			InstantiatingNode->SetCustomAssetInstanceUid(AssetNode->GetUniqueID());
+			InstantiatingNode->SetCustomLocalTransform(BaseNodeContainer, FTransform::Identity);
+
+			// TODO: Fixup these UIDs to work with pregen
+			FString UsdAnimationNodeUid;
+			if (TraversalInfo.FurthestSkelCache)
+			{
+				UE::FUsdSkelSkeletonQuery SkelQuery = TraversalInfo.FurthestSkelCache->GetSkelQuery(SkeletonPrim);
+				if (SkelQuery)
+				{
+					UE::FUsdSkelAnimQuery AnimQuery = SkelQuery.GetAnimQuery();
+					if (AnimQuery)
+					{
+						UE::FUsdPrim SkelAnimationPrim = AnimQuery.GetPrim();
+						if (SkelAnimationPrim)
+						{
+							const FString SkelAnimationPrimPath = UsdUtils::GetPrototypePrimPath(SkelAnimationPrim).GetString();
+							const FString UniquePath = SkelAnimationPrimPath + TEXT("\\") + *SkeletonPrimPath;
+							UsdAnimationNodeUid = MakeNodeUid(AnimationTrackPrefix + UniquePath);
+						}
+					}
+				}
+			}
+
+			UInterchangeSceneNode::CopySceneNodeProperties(OriginalSceneNode, InstantiatingNode, UsdAnimationNodeUid);
+		}
+		else
+		{
+			OriginalSceneNode->SetCustomAssetInstanceUid(AssetNode->GetUniqueID());
+		}
 	}
 
 }	 // namespace UE::Interchange::USD

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 
@@ -155,6 +156,17 @@ void FSamplingProfiler::Start()
 
 uint32 FSamplingProfiler::Run()
 {
+	// The Verse channel can be enabled before the VM heap exists (e.g. an early Insights connection),
+	// which would start this thread before FContextImpl can allocate.
+	while (!FHeap::IsInitialized())
+	{
+		if (bStopRequested)
+		{
+			return 0;
+		}
+		FPlatformProcess::Sleep(1.0f / 1000.0f);
+	}
+
 	FIOContext::Create([this](FIOContext Context) {
 		bIsRunning = true;
 		while (true)

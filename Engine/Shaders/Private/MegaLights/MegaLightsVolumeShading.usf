@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "../Common.ush"
 #include "../SHCommon.ush"
@@ -6,6 +7,7 @@
 #include "../ComputeShaderUtils.ush"
 #include "MegaLights.ush"
 #include "MegaLightsVolume.ush"
+#include "MegaLightsVolumeShading.ush"
 #include "../StochasticLighting/StochasticLightingUpsample.ush"
 
 float VolumeMinSampleWeight;
@@ -119,13 +121,11 @@ void VolumeShadeLightSamplesCS(
 	uint GroupIndex : SV_GroupIndex)
 {
 #if INDIRECT_VOXEL_DISPATCH
-	const uint VoxelIndex = GetUnWrappedDispatchThreadId(GroupId, GroupIndex, THREADGROUP_SIZE * THREADGROUP_SIZE * THREADGROUP_SIZE);
-	if (VoxelIndex >= VoxelAllocator[0])
+	uint3 VolumeCoord;
+	if (!LoadTranslucencyVolumeMarkedVoxelCoord(VoxelAllocator, VoxelData, GroupId, GroupIndex, THREADGROUP_SIZE * THREADGROUP_SIZE * THREADGROUP_SIZE, VolumeCoord))
 	{
 		return;
 	}
-	const uint PackedVolumeCoord = VoxelData[VoxelIndex];
-	uint3 VolumeCoord = uint3(PackedVolumeCoord & 0x3FF, (PackedVolumeCoord >> 10) & 0x3FF, (PackedVolumeCoord >> 20) & 0x3FF);
 #else
 	uint3 VolumeCoord = DispatchThreadId.xyz;
 #endif
@@ -156,28 +156,23 @@ void VolumeShadeLightSamplesCS(
 		}
 		#endif
 
-#if TRANSLUCENCY_LIGHTING_VOLUME
 		float DistanceBiasSqr = 0.0f;
 		float LightVolumetricSoftFadeDistance = 0.0f;
-#else
-		float SceneDepth2 = 0.0f;
-		float SceneDepth3 = 0.0f;
-		float CellRadius = length(TranslatedWorldPosition - ComputeCellTranslatedWorldPosition(VolumeCoord + uint3(1, 1, 1), VolumeFrameJitterOffset, SceneDepth2));
-		float Cell2DRadius = length(TranslatedWorldPosition - ComputeCellTranslatedWorldPosition(VolumeCoord + uint3(1, 1, 0), VolumeFrameJitterOffset, SceneDepth3));
-		float LightVolumetricSoftFadeDistance = LightSoftFading * Cell2DRadius;
-		// Bias the inverse squared light falloff based on voxel size to prevent aliasing near the light source
-		float DistanceBiasSqr = max(CellRadius * VolumeInverseSquaredLightDistanceBiasScale, 1);
-		DistanceBiasSqr *= DistanceBiasSqr;
-#endif
+		GetVolumeDistanceBiasSqrAndSoftFadeDistance(
+			TranslatedWorldPosition,
+			VolumeCoord,
+			VolumeFrameJitterOffset,
+			VolumeInverseSquaredLightDistanceBiasScale,
+			LightSoftFading,
+			DistanceBiasSqr,
+			LightVolumetricSoftFadeDistance);
 
 		bool bShadeSamples = true;
 
 #if RESAMPLE_VOLUME
 		{
-			float4 NDCPosition = mul(float4(TranslatedWorldPosition, 1), UnjitteredTranslatedWorldToClip);
-			NDCPosition.xy /= NDCPosition.w;
-
-			float3 ResampleUV = float3(NDCPosition.xy * float2(.5f, -.5f) + .5f, ComputeNormalizedZSliceFromDepth(ResampleVolumeZParams, ResampleVolumeInvBufferSize.z, NDCPosition.w));
+			const float4 ClipPos = mul(float4(TranslatedWorldPosition, 1), UnjitteredTranslatedWorldToClip);
+			const float3 ResampleUV = ComputeFroxelGridUVFromClipPos(ResampleVolumeViewSize, ResampleVolumeZParams, ClipPos);
 			VolumeCoord = floor(saturate(ResampleUV) * ResampleVolumeViewSize);
 
 			bShadeSamples &= ResampleUV.z <= 1.0f;
@@ -217,7 +212,7 @@ void VolumeShadeLightSamplesCS(
 
 #if !TRANSLUCENCY_LIGHTING_VOLUME
 		const float FroxelFootprintMargin = 0.5f; // trilinear interpolation
-		bShadeSamples &= IsFroxelVisible(OutputVolumeCoord, FroxelFootprintMargin);
+		bShadeSamples &= IsVolumeCellVisible(OutputVolumeCoord, FroxelFootprintMargin);
 #endif
 
 		if (bShadeSamples)
@@ -297,7 +292,7 @@ void VolumeShadeLightSamplesCS(
 					if (DebugContext.bIsActive)
 					{
 						Newline(DebugContext);
-						Print(DebugContext, ForwardLightData.LightSceneId, Select(ForwardLightData.LightSceneId == DebugLightId, FontSelected, FontValue));
+						Print(DebugContext, ForwardLightData.DebugLightSceneId, Select(ForwardLightData.DebugLightSceneId == DebugLightId, FontSelected, FontValue));
 						Print(DebugContext, SampleWeight, FontValue);
 					}
 					#endif
@@ -358,45 +353,7 @@ void VolumeShadeLightSamplesCS(
 		#endif
 
 #if TRANSLUCENCY_LIGHTING_VOLUME
-		if (TranslucencyVolumeCascadeIndex == 1)
-		{
-			float FinalLerpFactor = GetBorderLerpFactor(OutputVolumeCoord, TranslucencyVolumeCascadeIndex);
-
-			if (!bShadeSamples)
-			{
-				FinalLerpFactor = 0.0f;
-			}
-
-			if (FinalLerpFactor < 1)
-			{
-				float4 FallbackAmbient = 0;
-				float4 FallbackDirectional = 0;
-
-				for (uint DirectionalLightIndex = ForwardLightStruct.DirectionalMegaLightsSupportedStartIndex; DirectionalLightIndex < ForwardLightStruct.NumDirectionalLights; ++DirectionalLightIndex)
-				{
-					uint LightIndex = ForwardLightStruct.DirectionalLightIndices[DirectionalLightIndex];
-					FForwardLightData ForwardLightData = GetForwardLightData(LightIndex, 0);
-					checkSlow(UnpackIsHandledByMegaLights(ForwardLightData));
-	
-					if (!UnpackAffectsTranslucentLighting(ForwardLightData))
-					{
-						continue;
-					}
-
-					FDeferredLightData LightData = ConvertToDeferredLight(ForwardLightData);
-					LightData.bRadialLight = false;
-					LightData.bInverseSquared = false;
-
-					float3 Lighting = LightData.Color / PI;
-
-					const float DirectionalLightContribution = 1.0f;
-					AccumulateSHLighting(LightData.Direction, Lighting, DirectionalLightContribution, FallbackAmbient, FallbackDirectional);
-				}
-
-				LightAmbient = lerp(FallbackAmbient, LightAmbient, FinalLerpFactor);
-				LightDirectional = lerp(FallbackDirectional, LightDirectional, FinalLerpFactor);
-			}
-		}
+		ApplyTranslucencyVolumeFallbackLighting(OutputVolumeCoord, TranslucencyVolumeCascadeIndex, bShadeSamples, LightAmbient, LightDirectional);
 
 		RWTranslucencyVolumeResolvedLightingAmbient[OutputVolumeCoord] = LightAmbient;
 		RWTranslucencyVolumeResolvedLightingDirectional[OutputVolumeCoord] = LightDirectional;

@@ -1,8 +1,13 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "UAF/ValueRuntime/ValueRuntimeRegistry.h"
 
 #include "Algo/BinarySearch.h"
+#include "Async/SharedLock.h"
+#include "Async/UniqueLock.h"
+#include "UAF/ValueRuntime/DynamicBoundValueMap.h"
+#include "UAF/ValueRuntime/DynamicUnboundValueMap.h"
 
 namespace UE::UAF
 {
@@ -38,49 +43,53 @@ namespace UE::UAF
 
 	FBoundValueMap* FValueRuntimeRegistry::ConstructBoundValueMap(const FBoundValueMap::FConstructArgs& Args) const
 	{
-		FReadScopeLock Lock(BoundValueMapInitializerLock);
-		if (const BoundValueMapConstructorFun* ConstructorFun = BoundValueMapInitializers.Find(Args.ValueType))
 		{
-			return (*ConstructorFun)(Args);
+			UE::TSharedLock Lock(BoundValueMapInitializerLock);
+			if (const BoundValueMapConstructorFun* ConstructorFun = BoundValueMapInitializers.Find(Args.ValueType))
+			{
+				return (*ConstructorFun)(Args);
+			}
 		}
 
 		// Value type has not been registered
-		return nullptr;
+		return MakeDynamicBoundValueMap(Args);
 	}
 
 	FUnboundValueMap* FValueRuntimeRegistry::ConstructUnboundValueMap(UScriptStruct* ValueType, FReallocFun ReallocFun) const
 	{
-		FReadScopeLock Lock(UnboundValueMapInitializerLock);
-		if (const UnboundValueMapConstructorFun* ConstructorFun = UnboundValueMapInitializers.Find(ValueType))
 		{
-			return (*ConstructorFun)(ReallocFun);
+			UE::TSharedLock Lock(UnboundValueMapInitializerLock);
+			if (const UnboundValueMapConstructorFun* ConstructorFun = UnboundValueMapInitializers.Find(ValueType))
+			{
+				return (*ConstructorFun)(ReallocFun);
+			}
 		}
 
 		// Value type has not been registered
-		return nullptr;
+		return MakeDynamicUnboundValueMap(ValueType, ReallocFun);
 	}
 
 	FValueTransformerMapPtr FValueRuntimeRegistry::GetTransformerMap() const
 	{
-		FReadScopeLock Lock(TransformerMapLock);
+		UE::TSharedLock Lock(TransformerMapLock);
 		return TransformerMap;
 	}
 
 	void FValueRuntimeRegistry::RegisterBoundValueMapInitializer(UScriptStruct* ValueType, BoundValueMapConstructorFun Initializer)
 	{
-		FWriteScopeLock Lock(BoundValueMapInitializerLock);
+		UE::TUniqueLock Lock(BoundValueMapInitializerLock);
 		BoundValueMapInitializers.Add(ValueType, Initializer);
 	}
 
 	void FValueRuntimeRegistry::RegisterUnboundValueMapInitializer(UScriptStruct* ValueType, UnboundValueMapConstructorFun Initializer)
 	{
-		FWriteScopeLock Lock(UnboundValueMapInitializerLock);
+		UE::TUniqueLock Lock(UnboundValueMapInitializerLock);
 		UnboundValueMapInitializers.Add(ValueType, Initializer);
 	}
 
 	bool FValueRuntimeRegistry::RegisterBouneValueMapTransformer(FName TransformerName, UScriptStruct* ValueType, FRawTransformerFunc TransformerFunc)
 	{
-		FWriteScopeLock Lock(TransformerMapLock);
+		UE::TUniqueLock Lock(TransformerMapLock);
 
 		// If someone is already holding a reference to our named operators, we cannot mutate
 		// When this occurs, we make a copy and swap it, keeping the old one alive until it is no longer needed
@@ -113,7 +122,7 @@ namespace UE::UAF
 
 	bool FValueRuntimeRegistry::RegisterUnboundValueMapTransformer(FName TransformerName, UScriptStruct* ValueType, FRawTransformerFunc TransformerFunc)
 	{
-		FWriteScopeLock Lock(TransformerMapLock);
+		UE::TUniqueLock Lock(TransformerMapLock);
 
 		// If someone is already holding a reference to our named operators, we cannot mutate
 		// When this occurs, we make a copy and swap it, keeping the old one alive until it is no longer needed
@@ -143,4 +152,39 @@ namespace UE::UAF
 
 		return true;
 	}
+
+#if WITH_EDITOR
+
+	TArray<const UScriptStruct*> FValueRuntimeRegistry::GetBoundValueMapTypes() const
+	{
+		UE::TSharedLock Lock(BoundValueMapInitializerLock);
+
+		TArray<const UScriptStruct*> BoundTypes;
+		BoundTypes.Reserve(BoundValueMapInitializers.Num());
+		
+		for (const TTuple<UScriptStruct*, BoundValueMapConstructorFun>& BoundInitializer : BoundValueMapInitializers)
+		{
+			BoundTypes.Add(BoundInitializer.Key);
+		}
+		
+		return BoundTypes;
+	}
+
+	TArray<const UScriptStruct*> FValueRuntimeRegistry::GetUnboundValueMapTypes() const
+	{
+		UE::TSharedLock Lock(UnboundValueMapInitializerLock);
+
+		TArray<const UScriptStruct*> UnboundTypes;
+		UnboundTypes.Reserve(UnboundValueMapInitializers.Num());
+		
+		for (const TTuple<UScriptStruct*, UnboundValueMapConstructorFun>& UnboundInitializer : UnboundValueMapInitializers)
+		{
+			UnboundTypes.Add(UnboundInitializer.Key);
+		}
+		
+		return UnboundTypes;
+	}
+	
+#endif // WITH_EDITOR
+
 }

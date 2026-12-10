@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -14,6 +15,7 @@
 #include "MovieSceneAnimMixerBlendProvider.h"
 #include "Systems/MovieSceneRootMotionSystem.h"
 #include "Channels/MovieSceneInterpolation.h"
+#include "UAF/AnimNodeCore/UAFAnimNodeDesc.h"
 
 enum class EMovieSceneRootMotionDestination : uint8;
 
@@ -28,18 +30,39 @@ struct FLayerBlendTaskBuilder
 {
 	TFunction<TSharedPtr<FAnimNextEvaluationTask>(double LayerWeight)> BuildTask;
 
+	/**
+	 * The same blend, described for the anim node backend rather than built as a task.
+	 *
+	 * A blend type supplies both so the mixer never has to know which type it is: whichever backend is
+	 * running asks for the form it needs. The description is an operation taking the layer as its
+	 * input; the mixer attaches that input and blends it into the pose beneath.
+	 */
+	TFunction<TInstancedStruct<UE::UAF::FUAFAnimNodeDesc>(double LayerWeight)> BuildDesc;
+
 	// Maximum mask passthrough across all bones in the layer's accumulated mask, in [0,1].
 	// 1.0 = at least one bone fully exposes the layer (or no mask at all); 0.0 = fully masked out.
 	// Used by the mixer's anim-notify exposure pass to decide how much a layer suppresses notifies
 	// from lower layers.
 	float MaskMaxBoneWeight = 1.0f;
 
+	// Only the task is required. A blend type predating BuildDesc keeps working on the task path, and
+	// the node backend blends its layer plainly when it finds no description.
 	bool IsValid() const { return static_cast<bool>(BuildTask); }
 	TSharedPtr<FAnimNextEvaluationTask> Build(double LayerWeight) const { return BuildTask ? BuildTask(LayerWeight) : nullptr; }
 };
 
 namespace UE::MovieScene
 {
+	/**
+	 * A mixer contribution expressed as a UAF anim node description.
+	 *
+	 * Held by shared pointer because a live anim node keeps a reference to its description and reads
+	 * it every update, so the address has to outlive the node and never move. Producing systems
+	 * update the description in place rather than replacing it, which is what lets a node keep the
+	 * state it accumulated across frames.
+	 */
+	using FAnimMixerNodeDescPtr = TSharedPtr<TInstancedStruct<UE::UAF::FUAFAnimNodeDesc>>;
+
 	struct FAnimMixerComponentTypes
 	{
 		MOVIESCENEANIMMIXER_API static FAnimMixerComponentTypes* Get();
@@ -56,6 +79,10 @@ namespace UE::MovieScene
 		TComponentTypeID<TInstancedStruct<FMovieSceneMixedAnimationTarget>> Target;
 		TComponentTypeID<TSharedPtr<FAnimNextEvaluationTask>> Task;
 		TComponentTypeID<TSharedPtr<FAnimNextEvaluationTask>> MixerTask;
+
+		// A section's contribution, and the single description the mixer produces from all of them.
+		TComponentTypeID<FAnimMixerNodeDescPtr> NodeDesc;
+		TComponentTypeID<FAnimMixerNodeDescPtr> MixerNodeDesc;
 		TComponentTypeID<TInstancedStruct<FMovieSceneAnimMixerBlendProviderData>> BlendProviderData;
 		TComponentTypeID<TSharedPtr<FMovieSceneAnimMixerEntry>> MixerEntry;
 		TComponentTypeID<FMovieSceneRootMotionSettings> RootMotionSettings;

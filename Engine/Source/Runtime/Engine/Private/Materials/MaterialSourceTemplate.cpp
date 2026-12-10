@@ -1,15 +1,19 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #if WITH_EDITOR
 
 #include "MaterialSourceTemplate.h"
 
+#include "Async/Async.h"
+#include "CoreGlobals.h"
 #include "DirectoryWatcherModule.h"
 #include "IDirectoryWatcher.h"
 #include "MaterialShared.h"
 #include "Misc/ScopeRWLock.h"
 #include "Modules/ModuleManager.h"
 #include "ShaderCore.h"
+#include "Templates/Function.h"
 
 FMaterialSourceTemplate& FMaterialSourceTemplate::Get()
 {
@@ -25,27 +29,42 @@ FMaterialSourceTemplate::FMaterialSourceTemplate()
 		bFileWatchInvalidation[ShaderPlatformIndex] = false;
 	}
 
-	FString FileWatchDirectory(FPaths::EngineDir() + TEXT("Shaders/Private"));
+	TUniqueFunction<void()> RegisterFileWatch = [this]()
+	{
+		FString FileWatchDirectory(FPaths::EngineDir() + TEXT("Shaders/Private"));
 
-	FDirectoryWatcherModule& DirectoryWatcherModule = FModuleManager::LoadModuleChecked<FDirectoryWatcherModule>("DirectoryWatcher");
-	DirectoryWatcherModule.Get()->RegisterDirectoryChangedCallback_Handle(
-		FileWatchDirectory,
-		IDirectoryWatcher::FDirectoryChanged::CreateLambda([this](const TArray<struct FFileChangeData>& Changes)
-		{
-			for (FFileChangeData const& Change : Changes)
+		FDirectoryWatcherModule& DirectoryWatcherModule = FModuleManager::LoadModuleChecked<FDirectoryWatcherModule>("DirectoryWatcher");
+		DirectoryWatcherModule.Get()->RegisterDirectoryChangedCallback_Handle(
+			FileWatchDirectory,
+			IDirectoryWatcher::FDirectoryChanged::CreateLambda([this](const TArray<struct FFileChangeData>& Changes)
 			{
-				if ((Change.Action == FFileChangeData::FCA_Modified || Change.Action == FFileChangeData::FCA_Added) && Change.Filename.EndsWith(TEXT("MaterialTemplate.ush")))
+				for (FFileChangeData const& Change : Changes)
 				{
-					for (int32 ShaderPlatformIndex = 0; ShaderPlatformIndex < SP_NumPlatforms; ++ShaderPlatformIndex)
+					if ((Change.Action == FFileChangeData::FCA_Modified || Change.Action == FFileChangeData::FCA_Added) && Change.Filename.EndsWith(TEXT("MaterialTemplate.ush")))
 					{
-						FWriteScopeLock Lock{ RWLocks[ShaderPlatformIndex] };
-						// Only set invalidation flag for this shader platform if we have the template loaded.
-						bFileWatchInvalidation[ShaderPlatformIndex] = !Templates[ShaderPlatformIndex].GetTemplateString().IsEmpty();
+						for (int32 ShaderPlatformIndex = 0; ShaderPlatformIndex < SP_NumPlatforms; ++ShaderPlatformIndex)
+						{
+							FWriteScopeLock Lock{ RWLocks[ShaderPlatformIndex] };
+							// Only set invalidation flag for this shader platform if we have the template loaded.
+							bFileWatchInvalidation[ShaderPlatformIndex] = !Templates[ShaderPlatformIndex].GetTemplateString().IsEmpty();
+						}
 					}
 				}
-			}
-		}),
-		FileWatchHandle);
+			}),
+			FileWatchHandle);
+	};
+
+	// Module loading and directory watchers are game-thread only (the Linux watcher asserts), but the first Get() can
+	// come from a worker thread, e.g. material translation or the incremental cook's parallel key calculation. A template
+	// edit made before the deferred registration runs is not picked up.
+	if (IsInGameThread())
+	{
+		RegisterFileWatch();
+	}
+	else
+	{
+		AsyncTask(ENamedThreads::GameThread, MoveTemp(RegisterFileWatch));
+	}
 }
 
 FStringTemplateResolver FMaterialSourceTemplate::BeginResolve(EShaderPlatform ShaderPlatform, int32* MaterialTemplateLineNumber)

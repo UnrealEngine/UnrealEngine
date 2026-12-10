@@ -1,11 +1,11 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "MuCOE/GenerateMutableSource/GenerateMutableSource.h"
 
 #include "GenerateMutableSourceComponent.h"
 #include "GenerateMutableSourceModifier.h"
 #include "Animation/AnimInstance.h"
-#include "Engine/SkeletalMeshSocket.h"
 #include "Engine/TextureLODSettings.h"
 #include "TextureCompressorModule.h"
 #include "Interfaces/ITargetPlatform.h"
@@ -123,16 +123,6 @@ void CheckNode(const UEdGraphPin& Pin, const FMutableGraphGenerationContext& Gen
 }
 
 
-uint32 GetTypeHash(const FGeneratedGroupProjectorsKey& Key)
-{
-	uint32 Hash = GetTypeHash(Key.Node);
-
-	Hash = HashCombine(Hash, GetTypeHash(Key.CurrentComponent));
-	
-	return Hash; 
-}
-
-
 void FMutableCompilationContext::Log(const FText& Message, const TArray<const UObject*>& Context, const EMessageSeverity::Type MessageSeverity, const bool bAddBaseObjectInfo, const ELoggerSpamBin SpamBin) const
 {
 	if (TSharedPtr<FCustomizableObjectCompiler> Compiler = WeakCompiler.Pin())
@@ -156,24 +146,6 @@ FMutableCompilationContext::FMutableCompilationContext(const UCustomizableObject
 	, Options(InOptions)
 	, WeakCompiler(InCompiler)
 {
-}
-
-
-FSkeletalMeshComponentInfo* FMutableCompilationContext::GetComponentInfo(const UCONodeComponentSkeletalMesh* NodeComponentMesh)
-{
-	return ComponentInfos.FindByPredicate([&](const FSkeletalMeshComponentInfo& ComponentInfo)
-	{
-		return ComponentInfo.Node == NodeComponentMesh;
-	});
-}
-
-
-FSkeletalMeshComponentInfo* FMutableCompilationContext::GetComponentInfo(UE::Mutable::Private::FComponentId ComponentId)
-{
-	return ComponentInfos.FindByPredicate([&](const FSkeletalMeshComponentInfo& ComponentInfo)
-	{
-		return ComponentInfo.ComponentId == ComponentId;
-	});
 }
 
 
@@ -372,7 +344,7 @@ uint32 GetTypeHash(const FSourceSkeletalMeshObjectOptions& Key)
 {
 	uint32 Hash = 0;
 
-	Hash = HashCombine(Hash, GetTypeHash(Key.ReferenceSkeletalMesh));
+	Hash = HashCombine(Hash, GetTypeHash(Key.bNeedsCast));
 	
 	return Hash;
 }
@@ -502,7 +474,7 @@ UTexture2D* FindReferenceImage(const UEdGraphPin* Pin, FMutableGraphGenerationCo
 		}
 	}
 
-	else if (const UCONodeSwitch* TypedNodePassThroughSwitch = CastSwitch(Node, UEdGraphSchema_CustomizableObject::PC_Texture_Passthrough))
+	else if (const UCONodeSwitch* TypedNodePassThroughSwitch = CastSwitch(Node, UEdGraphSchema_CustomizableObject::PC_Texture_Object))
 	{
 		for (int32 SelectorIndex = 0; !Result && SelectorIndex < TypedNodePassThroughSwitch->SwitchPins.Num(); ++SelectorIndex)
 		{
@@ -668,7 +640,7 @@ UTexture2D* FindReferenceImage(const UEdGraphPin* Pin, FMutableGraphGenerationCo
 		const UCustomizableObjectNodeMacroInstance* MacroInstanceNode = GenerationContext.MacroNodesStack.Pop();
 		check(MacroInstanceNode);
 
-		if (const UEdGraphPin* InputPin = MacroInstanceNode->FindPin(Pin->PinName, EEdGraphPinDirection::EGPD_Input))
+		if (const UEdGraphPin* InputPin = MacroInstanceNode->GetVariablePin(*Pin))
 		{
 			if (const UEdGraphPin* FollowPin = FollowInputPin(*InputPin))
 			{
@@ -956,7 +928,7 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeObject> GenerateMutableSourc
 		GroupNode->SetName(TypedNodeGroup->GetGroupName(&GenerationContext.MacroNodesStack));
 		GroupNode->SetUid(GroupNodeId.ToString());
 		
-		TArray<UCustomizableObjectNodeGroupProjectorParameter*> GroupProjectors;
+		// Group Projector nodes are deprecated and generate nothing, but still warn about them.
 		if (UEdGraphPin* ProjectorsPin = TypedNodeGroup->GroupProjectorsPin())
 		{
 			for (const UEdGraphPin* ConnectedPin : FollowInputPinArray(*ProjectorsPin))
@@ -964,19 +936,10 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeObject> GenerateMutableSourc
 				// Checking if it's linked to a Macro or tunnel node
 				if (const UEdGraphPin* GroupProjectorPin = GraphTraversal::FindIOPinSourceThroughMacroContext(*ConnectedPin, &GenerationContext.MacroNodesStack))
 				{
-					if (UCustomizableObjectNodeGroupProjectorParameter* GroupProjectorNode = Cast<UCustomizableObjectNodeGroupProjectorParameter>(GroupProjectorPin->GetOwningNode()))
-					{
-						GroupProjectors.Add(GroupProjectorNode);
-					}
+					CheckNode(*GroupProjectorPin, GenerationContext);
 				}
 			}
 		}
-
-		GenerationContext.CurrentGroupProjectors.Push(GroupProjectors);
-		ON_SCOPE_EXIT
-		{
-			GenerationContext.CurrentGroupProjectors.Pop();
-		};
 
 		UE::Mutable::Private::NodeObjectGroup::EChildSelection Type = UE::Mutable::Private::NodeObjectGroup::CS_ALWAYS_ALL;
 		switch (TypedNodeGroup->GroupType)
@@ -1021,8 +984,7 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeObject> GenerateMutableSourc
 
 		// UI data
 		FMutableParameterData ParameterUIData(
-			TypedNodeGroup->ParamUIMetadata,
-			EMutableParameterType::Int);
+			TypedNodeGroup->ParamUIMetadata);
 
 		ParameterUIData.IntegerParameterGroupType = TypedNodeGroup->GroupType;
 
@@ -1049,8 +1011,8 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeObject> GenerateMutableSourc
 
 				ChildNode = GenerateMutableSource(ConnectedChildrenPins[ChildIndex], GenerationContext);
 				GroupNode->Children[ChildIndex] = ChildNode;
-
-				if (CustomizableObjectNodeObject)
+				
+				if (CustomizableObjectNodeObject && ChildNode)
 				{
 					FString LeftSplit = CustomizableObjectNodeObject->GetPathName();
 					LeftSplit.Split(".", &LeftSplit, nullptr);
@@ -1064,8 +1026,7 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeObject> GenerateMutableSourc
 					{
 						// UI Data is only relevant when the group node is set to Toggle
 						GenerationContext.ParameterUIDataMap.Add(CustomizableObjectNodeObject->GetObjectName(&GenerationContext.MacroNodesStack), FMutableParameterData(
-							CustomizableObjectNodeObject->ParamUIMetadata,
-							EMutableParameterType::Int));
+							CustomizableObjectNodeObject->ParamUIMetadata));
 					}
 				}
 			}
@@ -1078,7 +1039,7 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeObject> GenerateMutableSourc
 
 			if ((TypedNodeGroup->GroupType == ECustomizableObjectGroupType::COGT_ONE ||
 				TypedNodeGroup->GroupType == ECustomizableObjectGroupType::COGT_ONE_OR_NONE)
-				&& TypedNodeGroup->DefaultValue == ChildNode->GetName())
+				&& ChildNode && TypedNodeGroup->DefaultValue == ChildNode->GetName())
 			{
 				GroupNode->DefaultValue = ChildIndex;
 			}
@@ -1195,8 +1156,7 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeObject> GenerateMutableSourc
 					{
 						// UI Data is only relevant when the group node is set to Toggle
 						GenerationContext.ParameterUIDataMap.Add(CustomizableObjectNodeObject->GetObjectName(&GenerationContext.MacroNodesStack), FMutableParameterData(
-							CustomizableObjectNodeObject->ParamUIMetadata,
-							EMutableParameterType::Int));
+							CustomizableObjectNodeObject->ParamUIMetadata));
 					}
 				}
 			}
@@ -1229,8 +1189,7 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeObject> GenerateMutableSourc
 			for (const TTuple<FString, FIntegerParameterUIData>& BooleanParam : ParameterUIData.ArrayIntegerParameterOption)
 			{
 				FMutableParameterData ParameterUIDataBoolean(
-					BooleanParam.Value.ParamUIMetadata,
-					EMutableParameterType::Bool);
+					BooleanParam.Value.ParamUIMetadata);
 
 				ParameterUIDataBoolean.ParamUIMetadata.ExtraInformation = ParameterUIData.ParamUIMetadata.ExtraInformation;
 
@@ -1277,102 +1236,6 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeObject> GenerateMutableSourc
 	}
 
 	return Result;
-}
-
-
-void PopulateReferenceSkeletalMeshesData(FMutableGraphGenerationContext& GenerationContext)
-{
-	const FString PlatformName = GenerationContext.CompilationContext->Options.TargetPlatform->IniPlatformName();
-	
-	const uint32 ComponentCount = GenerationContext.CompilationContext->ComponentInfos.Num();
-
-	GenerationContext.ReferenceSkeletalMeshesData.AddDefaulted(ComponentCount);
-	for (uint32 ComponentIndex = 0; ComponentIndex < ComponentCount; ++ComponentIndex)
-	{
-		const FSkeletalMeshComponentInfo& ComponentInfo = GenerationContext.CompilationContext->ComponentInfos[ComponentIndex];
-		
-		USkeletalMesh* RefSkeletalMesh = ComponentInfo.RefSkeletalMesh.Get();
-		if (!RefSkeletalMesh)
-		{
-			continue;
-		}
-
-		FMutableRefSkeletalMeshData& Data = GenerationContext.ReferenceSkeletalMeshesData[ComponentIndex];
-
-		// Set the RefSkeletalMesh
-		if (!GenerationContext.CompilationContext->Options.TargetPlatform->IsClientOnly()
-			|| GenerationContext.CompilationContext->RootObject->bEnableUseRefSkeletalMeshAsPlaceholder)
-		{
-			Data.SkeletalMesh = RefSkeletalMesh;
-		}
-
-		Data.SoftSkeletalMesh = RefSkeletalMesh;
-
-		// Set the optional USkeletalMeshLODSettings that will be applied to the generated transient meshes or the baked meshes
-		Data.SkeletalMeshLODSettings = RefSkeletalMesh->GetLODSettings();
-
-		// Gather SkeletalMesh Sockets;
-		const TArray<USkeletalMeshSocket*>& RefSkeletonSockets = RefSkeletalMesh->GetMeshOnlySocketList();
-		const uint32 SocketCount = RefSkeletonSockets.Num();
-
-		Data.Sockets.AddDefaulted(SocketCount);
-		for(uint32 SocketIndex = 0 ; SocketIndex < SocketCount; ++SocketIndex)
-		{
-			const USkeletalMeshSocket* RefSocket = RefSkeletonSockets[SocketIndex];
-			check(RefSocket);
-
-			FMutableRefSocket& Socket = Data.Sockets[SocketIndex];
-			Socket.SocketName = RefSocket->SocketName;
-			Socket.BoneName = RefSocket->BoneName;
-			Socket.RelativeLocation = RefSocket->RelativeLocation;
-			Socket.RelativeRotation = RefSocket->RelativeRotation;
-			Socket.RelativeScale = RefSocket->RelativeScale;
-			Socket.bForceAlwaysAnimated = RefSocket->bForceAlwaysAnimated;
-		}
-
-		// TODO: Generate Bounds?
-		// Gather Bounds
-		Data.Bounds = RefSkeletalMesh->GetBounds();
-		
-		// Additional Settings
-		Data.Settings.bEnablePerPolyCollision = RefSkeletalMesh->GetEnablePerPolyCollision();
-
-		const TArray<FSkeletalMaterial>& Materials = RefSkeletalMesh->GetMaterials();
-		for (const FSkeletalMaterial& Material : Materials)
-		{
-			if (Material.UVChannelData.bInitialized)
-			{
-				for (int32 UVIndex = 0; UVIndex < TEXSTREAM_MAX_NUM_UVCHANNELS; ++UVIndex)
-				{
-					Data.Settings.DefaultUVChannelDensity = FMath::Max(Data.Settings.DefaultUVChannelDensity, Material.UVChannelData.LocalUVDensities[UVIndex]);
-				}
-			}
-		}
-
-		// Skeleton
-		if(USkeleton* Skeleton = RefSkeletalMesh->GetSkeleton())
-		{
-			Data.Skeleton = Skeleton;
-		}
-		
-		// Physics Asset
-		if (UPhysicsAsset* PhysicsAsset = RefSkeletalMesh->GetPhysicsAsset())
-		{
-			Data.PhysicsAsset = PhysicsAsset;
-		}
-
-		// Post ProcessAnimInstance
-		if(const TSubclassOf<UAnimInstance> PostProcessAnimInstance = RefSkeletalMesh->GetPostProcessAnimBlueprint())
-		{
-			Data.PostProcessAnimInst = PostProcessAnimInstance;
-		}
-		
-		// Shadow Physics Asset
-		if (UPhysicsAsset* PhysicsAsset = RefSkeletalMesh->GetShadowPhysicsAsset())
-		{
-			Data.ShadowPhysicsAsset = PhysicsAsset;
-		}
-	}
 }
 
 
@@ -1658,7 +1521,7 @@ UE::Mutable::Private::TManagedPtr<UE::Mutable::Private::FImage> GenerateImageCon
 	}
 	
 	// Compile-time references that are left should be resolved immediately (should only happen in editor).
-	UE::Mutable::Private::TManagedPtr<UE::Mutable::Private::FImage> Result = UE::Mutable::Private::FImage::CreateAsReference(UE::Mutable::Private::TPassthroughObjectPtr<UTexture>(Id), ImageDesc, bForceLoad); // TODO GMT If bIsCompileTime it should not create a TPassthroughObjectPtr since it is not a Passthrough
+	UE::Mutable::Private::TManagedPtr<UE::Mutable::Private::FImage> Result = UE::Mutable::Private::FImage::CreateAsReference(Id, {}, ImageDesc, bForceLoad); // TODO GMT If bIsCompileTime it should not be flagged as a Passthrough
 	return Result;
 }
 
@@ -1689,7 +1552,7 @@ UE::Mutable::Private::TManagedPtr<UE::Mutable::Private::FMesh> GenerateMeshConst
 
 	Id = Entry->ID;
 
-	UE::Mutable::Private::TManagedPtr<UE::Mutable::Private::FMesh> Result = UE::Mutable::Private::FMesh::CreateAsReference(UE::Mutable::Private::TPassthroughObjectPtr<USkeletalMesh>(Id));
+	UE::Mutable::Private::TManagedPtr<UE::Mutable::Private::FMesh> Result = UE::Mutable::Private::FMesh::CreateAsReference(Id);
 	return Result;
 }
 

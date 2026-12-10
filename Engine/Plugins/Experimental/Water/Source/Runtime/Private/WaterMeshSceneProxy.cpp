@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "WaterMeshSceneProxy.h"
 #include "MaterialShared.h"
@@ -910,6 +911,7 @@ void FWaterMeshSceneProxy::SetupRayTracingInstances(FRHICommandListBase& RHICmdL
 		FRayTracingGeometryInitializer Initializer;
 		static const FName DebugName("FWaterMeshSceneProxy");		
 		Initializer.IndexBuffer = WaterVertexFactories[DensityIndex]->IndexBuffer->IndexBufferRHI;
+		Initializer.IndexBufferStride = WaterVertexFactories[DensityIndex]->IndexBuffer->IndexBufferRHI->GetStride();
 		Initializer.GeometryType = RTGT_Triangles;
 		Initializer.bFastBuild = true;
 		Initializer.bAllowUpdate = true;

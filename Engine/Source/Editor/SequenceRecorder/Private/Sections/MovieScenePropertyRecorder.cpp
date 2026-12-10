@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "MovieScenePropertyRecorder.h"
 
@@ -77,7 +78,7 @@ UMovieSceneSection* FMovieScenePropertyRecorder<bool>::AddSection(UObject* InObj
 		BoolChannel->SetDefault(PreviousValue);
 		BoolChannel->GetData().AddKey(CurrentFrame, PreviousValue);
 
-		Track->AddSection(*Section);
+		Track->UMovieSceneTrack::AddSection(*Section);
 
 		return Section;
 	}
@@ -138,7 +139,7 @@ UMovieSceneSection* FMovieScenePropertyRecorder<uint8>::AddSection(UObject* InOb
 		Channel->SetDefault(PreviousValue);
 		Channel->GetData().AddKey(CurrentFrame, PreviousValue);
 
-		Track->AddSection(*Section);
+		Track->UMovieSceneTrack::AddSection(*Section);
 
 		return Section;
 	}
@@ -197,7 +198,7 @@ UMovieSceneSection* FMovieScenePropertyRecorderEnum::AddSection(UObject* InObjec
 		Channel->SetDefault(PreviousValue);
 		Channel->GetData().AddKey(CurrentFrame, PreviousValue);
 
-		Track->AddSection(*Section);
+		Track->UMovieSceneTrack::AddSection(*Section);
 
 		return Section;
 	}
@@ -257,7 +258,7 @@ UMovieSceneSection* FMovieScenePropertyRecorder<float>::AddSection(UObject* InOb
 		Channel->SetDefault(PreviousValue);
 		Channel->AddCubicKey(CurrentFrame, PreviousValue, RCTM_Break);
 
-		Track->AddSection(*Section);
+		Track->UMovieSceneTrack::AddSection(*Section);
 
 		return Section;
 	}
@@ -331,7 +332,7 @@ UMovieSceneSection* FMovieScenePropertyRecorder<FColor>::AddSection(UObject* InO
 		FloatChannels[3]->SetDefault(PreviousValue.A);
 		FloatChannels[3]->AddCubicKey(CurrentFrame, PreviousValue.A * InvColor, RCTM_Break);
 
-		Track->AddSection(*Section);
+		Track->UMovieSceneTrack::AddSection(*Section);
 
 		return Section;
 	}
@@ -412,7 +413,7 @@ UMovieSceneSection* FMovieScenePropertyRecorder<FVector3f>::AddSection(UObject* 
 		FloatChannels[2]->SetDefault(PreviousValue.Z);
 		FloatChannels[2]->AddCubicKey(CurrentFrame, PreviousValue.Z, RCTM_Break);
 
-		Track->AddSection(*Section);
+		Track->UMovieSceneTrack::AddSection(*Section);
 
 		return Section;
 	}
@@ -490,7 +491,7 @@ UMovieSceneSection* FMovieScenePropertyRecorder<FVector3d>::AddSection(UObject* 
 		DoubleChannels[2]->SetDefault(PreviousValue.Z);
 		DoubleChannels[2]->AddCubicKey(CurrentFrame, PreviousValue.Z, RCTM_Break);
 
-		Track->AddSection(*Section);
+		Track->UMovieSceneTrack::AddSection(*Section);
 
 		return Section;
 	}

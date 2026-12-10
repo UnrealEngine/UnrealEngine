@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -75,6 +76,9 @@ public:
 	UE_API bool IsUsingVirtualPointer() const;
 	UE_API void SetVirtualPointerVisibility(bool bVisible);
 
+	/** Applies the player's Virtual Cursor tuning: SpeedScale multiplies speed; Opacity/HapticIntensity are 0..1. */
+	UE_API void SetVirtualPointerTuning(float InSpeedScale, float InOpacity, float InHapticIntensity);
+
 	UE_API FVirtualPointerEnabledChanged& GetOnVirtualPointerEnabledChanged();
 
 	virtual void AddReferencedObjects(FReferenceCollector& Collector) override
@@ -136,6 +140,9 @@ private:
 	UE_API void OnDefaultVirtualPointerClassLoaded();
 	UE_API void UpdateVirtualPointerVisualState();
 
+	/** Applies the current opacity to the given cursor widget. Safe to call repeatedly. */
+	UE_API void ApplyVirtualPointerAppearance(UUserWidget* CursorWidget);
+
 	/** The current set of pointer buttons being used as keys. */
 	TSet<FKey> PointerButtonDownKeys;
 
@@ -167,6 +174,17 @@ private:
 	ECursorVisualState CurrentVirtualPointerVisualState = ECursorVisualState::Default;
 	bool bVirtualAcceptDown = false;
 	float HoldElapsedTime = 0.f;
+
+	// Player's Virtual Cursor accessibility tuning (from the settings menu). Defaults reproduce stock behavior.
+	float VirtualPointerSpeedScale = 1.f;
+	float VirtualPointerOpacity = 1.f;
+	float VirtualPointerHapticIntensity = 1.f;
+
+	// Last interactive widget hovered, so the haptic fires once per change (incl. adjacent widgets).
+	TWeakPtr<SWidget> LastHapticHoverWidget;
+
+	// Reused force-feedback handle (FDynamicForceFeedbackHandle == uint64) so rapid hovers don't stack pulses.
+	uint64 HapticFeedbackHandle = 0;
 	
 #if !UE_BUILD_SHIPPING
 	enum EShoulderButtonFlags

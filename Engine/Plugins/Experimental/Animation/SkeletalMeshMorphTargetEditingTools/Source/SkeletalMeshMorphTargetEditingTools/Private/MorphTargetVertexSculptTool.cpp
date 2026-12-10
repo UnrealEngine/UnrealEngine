@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "MorphTargetVertexSculptTool.h"
 
@@ -39,6 +40,7 @@
 #include "ToolSetupUtil.h"
 #include "Parameterization/MeshPlanarSymmetry.h"
 #include "InteractiveToolActionSet.h"
+#include "Drawing/MeshElementsVisualizer.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MorphTargetVertexSculptTool)
 
@@ -227,6 +229,38 @@ void UMorphTargetVertexSculptTool::Setup()
 	PoseChangeDetector.GetNotifier().AddUObject(this, &UMorphTargetVertexSculptTool::HandlePoseChangeDetectorEvent);
 
 	SkeletalMeshToolsHelper::SetupPreviewTangentMode(Cast<UDynamicMeshComponent>(GetSculptMeshComponent()));
+
+	// mesh element display is used to show wireframe, polygroup boundaries, seams and other features of the mesh,
+	// set up the same way as UMeshVertexAttributePaintToolBase (used by the morph target mask tool)
+	MeshElementsDisplay = NewObject<UMeshElementsVisualizer>(this);
+
+	MeshElementsDisplay->CreateInWorld(TargetWorld, DynamicMeshComponent->GetComponentTransform());
+	if (ensure(MeshElementsDisplay->Settings))
+	{
+		// restore settings from config
+		const UMorphTargetVertexSculptToolMeshElementsDisplaySettings* SavedSettings = GetDefault<UMorphTargetVertexSculptToolMeshElementsDisplaySettings>();
+		MeshElementsDisplay->Settings->bVisible = SavedSettings->bVisible;
+		MeshElementsDisplay->Settings->bShowWireframe = SavedSettings->bShowWireframe;
+		MeshElementsDisplay->Settings->bShowBorders = SavedSettings->bShowBorders;
+		MeshElementsDisplay->Settings->bShowUVSeams = SavedSettings->bShowUVSeams;
+		MeshElementsDisplay->Settings->bShowNormalSeams = SavedSettings->bShowNormalSeams;
+		MeshElementsDisplay->Settings->bShowTangentSeams = SavedSettings->bShowTangentSeams;
+		MeshElementsDisplay->Settings->bShowColorSeams = SavedSettings->bShowColorSeams;
+		MeshElementsDisplay->Settings->bShowGroupBoundaries = SavedSettings->bShowGroupBoundaries;
+		MeshElementsDisplay->Settings->ThicknessScale = SavedSettings->ThicknessScale;
+		MeshElementsDisplay->Settings->WireframeColor = SavedSettings->WireframeColor;
+		MeshElementsDisplay->Settings->BoundaryEdgeColor = SavedSettings->BoundaryEdgeColor;
+		MeshElementsDisplay->Settings->UVSeamColor = SavedSettings->UVSeamColor;
+		MeshElementsDisplay->Settings->NormalSeamColor = SavedSettings->NormalSeamColor;
+		MeshElementsDisplay->Settings->TangentSeamColor = SavedSettings->TangentSeamColor;
+		MeshElementsDisplay->Settings->ColorSeamColor = SavedSettings->ColorSeamColor;
+		MeshElementsDisplay->Settings->GroupBoundaryColor = SavedSettings->GroupBoundaryColor;
+		MeshElementsDisplay->Settings->DepthBias = SavedSettings->DepthBias;
+		AddToolPropertySource(MeshElementsDisplay->Settings);
+	}
+	MeshElementsDisplay->SetMeshAccessFunction([this](UMeshElementsVisualizer::ProcessDynamicMeshFunc ProcessFunc) {
+		ProcessFunc(*GetSculptMesh());
+		});
 }
 
 namespace MorphTargetVertexSculptTool::Private
@@ -372,6 +406,34 @@ void UMorphTargetVertexSculptTool::RegisterBrushes()
 
 void UMorphTargetVertexSculptTool::Shutdown(EToolShutdownType ShutdownType)
 {
+	if (MeshElementsDisplay)
+	{
+		if (MeshElementsDisplay->Settings)
+		{
+			UMorphTargetVertexSculptToolMeshElementsDisplaySettings* SavedSettings = GetMutableDefault<UMorphTargetVertexSculptToolMeshElementsDisplaySettings>();
+			SavedSettings->bVisible = MeshElementsDisplay->Settings->bVisible;
+			SavedSettings->bShowWireframe = MeshElementsDisplay->Settings->bShowWireframe;
+			SavedSettings->bShowBorders = MeshElementsDisplay->Settings->bShowBorders;
+			SavedSettings->bShowUVSeams = MeshElementsDisplay->Settings->bShowUVSeams;
+			SavedSettings->bShowNormalSeams = MeshElementsDisplay->Settings->bShowNormalSeams;
+			SavedSettings->bShowTangentSeams = MeshElementsDisplay->Settings->bShowTangentSeams;
+			SavedSettings->bShowColorSeams = MeshElementsDisplay->Settings->bShowColorSeams;
+			SavedSettings->bShowGroupBoundaries = MeshElementsDisplay->Settings->bShowGroupBoundaries;
+			SavedSettings->ThicknessScale = MeshElementsDisplay->Settings->ThicknessScale;
+			SavedSettings->WireframeColor = MeshElementsDisplay->Settings->WireframeColor;
+			SavedSettings->BoundaryEdgeColor = MeshElementsDisplay->Settings->BoundaryEdgeColor;
+			SavedSettings->UVSeamColor = MeshElementsDisplay->Settings->UVSeamColor;
+			SavedSettings->NormalSeamColor = MeshElementsDisplay->Settings->NormalSeamColor;
+			SavedSettings->TangentSeamColor = MeshElementsDisplay->Settings->TangentSeamColor;
+			SavedSettings->ColorSeamColor = MeshElementsDisplay->Settings->ColorSeamColor;
+			SavedSettings->GroupBoundaryColor = MeshElementsDisplay->Settings->GroupBoundaryColor;
+			SavedSettings->DepthBias = MeshElementsDisplay->Settings->DepthBias;
+			SavedSettings->SaveConfig();
+		}
+		MeshElementsDisplay->Disconnect();
+		MeshElementsDisplay = nullptr;
+	}
+
 	Super::Shutdown(ShutdownType);
 
 	ShutdownMorphEditingToolCommon();	
@@ -398,6 +460,12 @@ void UMorphTargetVertexSculptTool::CommitResult(UBaseDynamicMeshComponent* Compo
 void UMorphTargetVertexSculptTool::OnTick(float DeltaTime)
 {
 	Super::OnTick(DeltaTime);
+	MeshElementsDisplay->OnTick(DeltaTime);
+
+	if (InStroke())
+	{
+		MeshElementsDisplay->NotifyMeshChanged();
+	}
 
 	if (!InStroke())
 	{
@@ -762,6 +830,8 @@ void UMorphTargetVertexSculptTool::PoseSculptMesh(const TArray<FTransform>& Comp
 
 	constexpr bool bNormal = true;
 	DynamicMeshComponent->FastNotifyPositionsUpdated(bNormal);
+
+	MeshElementsDisplay->NotifyMeshChanged();
 }
 
 

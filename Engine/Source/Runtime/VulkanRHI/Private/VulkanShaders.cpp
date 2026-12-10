@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 	VulkanShaders.cpp: Vulkan shader RHI implementation.
@@ -470,7 +471,7 @@ FVulkanDevice* FVulkanShaderModule::Device = nullptr;
 FVulkanShaderModule::~FVulkanShaderModule()
 {
 	DEC_DWORD_STAT(STAT_VulkanNumShaderModule);
-	Device->GetDeferredDeletionQueue().EnqueueResource(VulkanRHI::FDeferredDeletionQueue2::EType::ShaderModule, ActualShaderModule);
+	Device->GetDeferredDeletionQueue().EnqueueResource(FVulkanDeferredDeletionQueue::EType::ShaderModule, ActualShaderModule);
 }
 
 FVulkanShader::FSpirvCode FVulkanShader::GetSpirvCode(const FSpirvContainer& Container)
@@ -799,7 +800,7 @@ FVulkanShader::~FVulkanShader()
 
 	if (PipelineLibrary)
 	{
-		Device->GetDeferredDeletionQueue().EnqueueResource(VulkanRHI::FDeferredDeletionQueue2::EType::Pipeline, PipelineLibrary);
+		Device->GetDeferredDeletionQueue().EnqueueResource(FVulkanDeferredDeletionQueue::EType::Pipeline, PipelineLibrary);
 		PipelineLibrary = VK_NULL_HANDLE;
 
 		if (Frequency == SF_Vertex)

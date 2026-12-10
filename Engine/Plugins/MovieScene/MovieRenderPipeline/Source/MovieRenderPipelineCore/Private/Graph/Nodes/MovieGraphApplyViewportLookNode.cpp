@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Graph/Nodes/MovieGraphApplyViewportLookNode.h"
 
@@ -40,6 +41,15 @@ FLevelEditorViewportClient* UMovieGraphApplyViewportLookNode::GetViewportClient(
 
 bool UMovieGraphApplyViewportLookNode::GetViewportInfo(FEngineShowFlags& OutShowFlags, EViewModeIndex& OutViewModeIndex) const
 {
+	// Prefer the snapshot Quick Render captured: the live viewport may have changed, or may not exist, by the time the
+	// graph is evaluated.
+	if (ViewportSnapshot.bIsValid)
+	{
+		OutShowFlags.SetFromString(*ViewportSnapshot.ShowFlags);
+		OutViewModeIndex = ViewportSnapshot.ViewMode;
+		return true;
+	}
+
 	if (const FEditorViewportClient* ViewportClient = GetViewportClient())
 	{
 		OutShowFlags = ViewportClient->EngineShowFlags;
@@ -53,6 +63,21 @@ bool UMovieGraphApplyViewportLookNode::GetViewportInfo(FEngineShowFlags& OutShow
 
 void UMovieGraphApplyViewportLookNode::UpdateSceneView(FSceneView* InSceneView) const
 {
+	if (InSceneView && ViewportSnapshot.bIsValid)
+	{
+		InSceneView->CurrentBufferVisualizationMode = ViewportSnapshot.BufferVisualization;
+		InSceneView->CurrentNaniteVisualizationMode = ViewportSnapshot.NaniteVisualization;
+		InSceneView->CurrentLumenVisualizationMode = ViewportSnapshot.LumenVisualization;
+		InSceneView->CurrentMegaLightsVisualizationMode = ViewportSnapshot.MegaLightsVisualization;
+		InSceneView->CurrentSubstrateVisualizationMode = ViewportSnapshot.SubstrateVisualization;
+		InSceneView->CurrentGroomVisualizationMode = ViewportSnapshot.GroomVisualization;
+		InSceneView->CurrentVirtualShadowMapVisualizationMode = ViewportSnapshot.VirtualShadowMapVisualization;
+		InSceneView->CurrentGPUSkinCacheVisualizationMode = ViewportSnapshot.GPUSkinCacheVisualization;
+		InSceneView->CurrentRayTracingDebugVisualizationMode = ViewportSnapshot.RayTracingDebugVisualization;
+		GetMeshEdgesViewSettings(*InSceneView).Opacity = ViewportSnapshot.WireframeOpacity;
+		return;
+	}
+
 	const FEditorViewportClient* ViewportClient = GetViewportClient();
 	
 	if (InSceneView && ViewportClient)
@@ -71,6 +96,27 @@ void UMovieGraphApplyViewportLookNode::UpdateSceneView(FSceneView* InSceneView) 
 
 		// Wireframe opacity
 		GetMeshEdgesViewSettings(*InSceneView).Opacity = ViewportClient->WireframeOpacity;
+	}
+}
+
+void UMovieGraphApplyViewportLookNode::CacheViewportInfo()
+{
+	if (const FLevelEditorViewportClient* Viewport = GetViewportClient())
+	{
+		bOverride_ViewportSnapshot = true;
+		ViewportSnapshot.bIsValid = true;
+		ViewportSnapshot.ShowFlags = Viewport->EngineShowFlags.ToString();
+		ViewportSnapshot.ViewMode = Viewport->GetViewMode();
+		ViewportSnapshot.WireframeOpacity = Viewport->WireframeOpacity;
+		ViewportSnapshot.BufferVisualization = Viewport->CurrentBufferVisualizationMode;
+		ViewportSnapshot.NaniteVisualization = Viewport->CurrentNaniteVisualizationMode;
+		ViewportSnapshot.LumenVisualization = Viewport->CurrentLumenVisualizationMode;
+		ViewportSnapshot.MegaLightsVisualization = Viewport->CurrentMegaLightsVisualizationMode;
+		ViewportSnapshot.SubstrateVisualization = Viewport->CurrentSubstrateVisualizationMode;
+		ViewportSnapshot.GroomVisualization = Viewport->CurrentGroomVisualizationMode;
+		ViewportSnapshot.VirtualShadowMapVisualization = Viewport->CurrentVirtualShadowMapVisualizationMode;
+		ViewportSnapshot.GPUSkinCacheVisualization = Viewport->CurrentGPUSkinCacheVisualizationMode;
+		ViewportSnapshot.RayTracingDebugVisualization = Viewport->CurrentRayTracingDebugVisualizationMode;
 	}
 }
 

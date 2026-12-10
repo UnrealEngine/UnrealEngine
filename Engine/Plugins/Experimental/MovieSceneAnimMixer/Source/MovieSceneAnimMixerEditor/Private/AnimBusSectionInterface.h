@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -32,7 +33,8 @@ public:
 
 private:
 	void PopulateChangeBusMenu(FMenuBuilder& MenuBuilder);
-	void ChangeBusName(FName NewBusName);
+	/** Returns false, after notifying the user, when the bus cannot be read without a dependency cycle. */
+	bool ChangeBusName(FName NewBusName);
 
 	UMovieSceneAnimBusSection* GetBusSection() const;
 	UMovieSceneAnimationMixerTrack* GetMixerTrack() const;

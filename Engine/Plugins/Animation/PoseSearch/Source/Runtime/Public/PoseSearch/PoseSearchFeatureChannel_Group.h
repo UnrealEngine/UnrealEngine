@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -40,7 +41,9 @@ public:
 #endif //WITH_EDITOR
 
 	// IPoseSearchFilter interface
+	UE_DEPRECATED_OVERRIDE(5.8, "Use FPoseSearchFilter::GetRequiredDataSize instead")
 	UE_API virtual bool IsFilterActive() const override;
+	UE_DEPRECATED_OVERRIDE(5.8, "Use FPoseSearchFilter::IsFilterValid instead")
 	UE_API virtual bool IsFilterValid(TConstArrayView<float> PoseValues, TConstArrayView<float> QueryValues, int32 PoseIdx, const UE::PoseSearch::FPoseMetadata& Metadata) const override;
 };
 

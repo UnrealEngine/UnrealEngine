@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -21,8 +22,22 @@ public:
 	/** Set the Pipeline for this Wardrobe Item to use. */
 	void SetPipeline(TNotNull<UMetaHumanItemPipeline*> InPipeline);
 
+	/** Create an instanced pipeline of the given class and assign it to this Wardrobe Item. */
+	UFUNCTION(meta = (PythonCallable))
+	void SetPipelineFromClass(TSubclassOf<UMetaHumanItemPipeline> PipelineClass);
+
+	/** Return the assigned pipeline, or null if one has not been assigned. */
+	UFUNCTION(meta = (PythonCallable, ScriptName = "GetPipeline"))
+	UMetaHumanItemPipeline* K2_GetPipeline() const;
+
 	const UMetaHumanItemEditorPipeline* GetEditorPipeline() const;
 	virtual const UMetaHumanCharacterEditorPipeline* GetPaletteEditorPipeline() const override;
+
+	/**
+	 * If this Wardrobe Item is transactional, makes the pipeline objects it owns transactional too,
+	 * so that edits to them can be undone.
+	 */
+	void MarkAuthoringObjectsTransactional();
 #endif
 	
 	TObjectPtr<const UMetaHumanItemPipeline> GetPipeline() const;
@@ -35,6 +50,7 @@ public:
 
 	// Begin UObject interface
 #if WITH_EDITOR
+	virtual bool CanEditChange(const FProperty* InProperty) const override;
 	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 #endif
 	// End UObject interface

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "MetaHumanCrowdSkeletonPickerDialog.h"
 
@@ -56,11 +57,7 @@ static USkeleton* PromptCreateSkeletonFromTemplate(USkeleton* TemplateSkeleton, 
 		? DefaultCreatePath
 		: FPaths::GetPath(TemplateSkeleton->GetPathName());
 	
-	SaveConfig.DefaultAssetName = TemplateSkeleton->GetName();
-	if (SaveConfig.DefaultAssetName.EndsWith(TEXT("_Template")))
-	{
-		SaveConfig.DefaultAssetName = SaveConfig.DefaultAssetName.Left(SaveConfig.DefaultAssetName.Len() - FString(TEXT("_Template")).Len());
-	}
+	SaveConfig.DefaultAssetName = GetDefaultTargetSkeletonName(TemplateSkeleton);
 
 	SaveConfig.ExistingAssetPolicy = ESaveAssetDialogExistingAssetPolicy::Disallow;
 
@@ -99,6 +96,68 @@ static USkeleton* PromptCreateSkeletonFromTemplate(USkeleton* TemplateSkeleton, 
 }
 
 } // namespace Private
+
+bool CanPromptUser()
+{
+	return !FApp::IsUnattended() && !GIsRunningUnattendedScript;
+}
+
+FString GetDefaultTargetSkeletonName(TNotNull<const USkeleton*> TemplateSkeleton)
+{
+	FString Name = TemplateSkeleton->GetName();
+	Name.RemoveFromEnd(TEXT("_Template"));
+	return Name;
+}
+
+TArray<USkeleton*> GetSkeletonsMissingFromCompatibleList(
+	TNotNull<const USkeleton*> TargetSkeleton,
+	const TArray<USkeleton*>& SkeletonsToConsider)
+{
+	// Build a set of paths that are already declared compatible by TargetSkeleton itself.
+	//
+	// We deliberately do NOT use USkeleton::IsCompatibleForEditor here for two reasons:
+	//
+	//   1. It short-circuits on the AreAllSkeletonsCompatibleDelegate global, which is bound
+	//      to UPersonaOptions::bAllowIncompatibleSkeletonSelection -- a local editor
+	//      preference. Pipeline behavior must not depend on per-user editor settings.
+	//
+	//   2. It also returns true when the OTHER skeleton lists TargetSkeleton in its compat
+	//      tag (the reverse direction). For our purpose -- letting a PPABP compiled against
+	//      the source skeleton evaluate on a mesh whose skeleton is TargetSkeleton -- only
+	//      the one-way membership Source IN TargetSkeleton->CompatibleSkeletons matters.
+	//
+	// So consult only TargetSkeleton's own CompatibleSkeletons list.
+	TSet<FSoftObjectPath> AlreadyCompatible;
+	for (const TSoftObjectPtr<USkeleton>& Existing : TargetSkeleton->GetCompatibleSkeletons())
+	{
+		AlreadyCompatible.Add(Existing.ToSoftObjectPath());
+	}
+
+	TArray<USkeleton*> SkeletonsToAdd;
+	SkeletonsToAdd.Reserve(SkeletonsToConsider.Num());
+
+	for (USkeleton* Candidate : SkeletonsToConsider)
+	{
+		if (!Candidate || Candidate == TargetSkeleton)
+		{
+			continue;
+		}
+
+		if (SkeletonsToAdd.Contains(Candidate))
+		{
+			continue;
+		}
+
+		if (AlreadyCompatible.Contains(FSoftObjectPath(Candidate)))
+		{
+			continue;
+		}
+
+		SkeletonsToAdd.Add(Candidate);
+	}
+
+	return SkeletonsToAdd;
+}
 
 bool PromptForTargetSkeleton(USkeleton* TemplateSkeleton, const FString& DefaultCreatePath, USkeleton*& OutSkeleton)
 {
@@ -168,61 +227,20 @@ bool PromptToAddCompatibleSkeletons(
 		return false;
 	}
 
-	// Build a set of paths that are already declared compatible by TargetSkeleton itself.
-	//
-	// We deliberately do NOT use USkeleton::IsCompatibleForEditor here for two reasons:
-	//
-	//   1. It short-circuits on the AreAllSkeletonsCompatibleDelegate global, which is bound
-	//      to UPersonaOptions::bAllowIncompatibleSkeletonSelection -- a local editor
-	//      preference. Pipeline behaviour must not depend on per-user editor settings.
-	//
-	//   2. It also returns true when the OTHER skeleton lists TargetSkeleton in its compat
-	//      tag (the reverse direction). For our purpose -- letting a PPABP compiled against
-	//      the source skeleton evaluate on a mesh whose skeleton is TargetSkeleton -- only
-	//      the one-way membership Source IN TargetSkeleton->CompatibleSkeletons matters.
-	//
-	// So consult only TargetSkeleton's own CompatibleSkeletons list.
-	TSet<FSoftObjectPath> AlreadyCompatible;
-	for (const TSoftObjectPtr<USkeleton>& Existing : TargetSkeleton->GetCompatibleSkeletons())
-	{
-		AlreadyCompatible.Add(Existing.ToSoftObjectPath());
-	}
-
-	TArray<USkeleton*> SkeletonsToAdd;
-	SkeletonsToAdd.Reserve(SkeletonsToConsider.Num());
-
-	for (USkeleton* Candidate : SkeletonsToConsider)
-	{
-		if (!Candidate || Candidate == TargetSkeleton)
-		{
-			continue;
-		}
-
-		if (SkeletonsToAdd.Contains(Candidate))
-		{
-			continue;
-		}
-
-		if (AlreadyCompatible.Contains(FSoftObjectPath(Candidate)))
-		{
-			continue;
-		}
-
-		SkeletonsToAdd.Add(Candidate);
-	}
-
+	const TArray<USkeleton*> SkeletonsToAdd = GetSkeletonsMissingFromCompatibleList(TargetSkeleton, SkeletonsToConsider);
 	if (SkeletonsToAdd.IsEmpty())
 	{
 		// Nothing to do -- treat as success so the caller doesn't surface a spurious failure.
 		return true;
 	}
 
-	if (FApp::IsUnattended())
+	if (!CanPromptUser())
 	{
 		UE_LOGFMT(LogMetaHumanCrowdEditor, Error,
 			"Target Skeleton {Target} is missing {Count} compatible skeleton(s) required by "
 			"meshes in this Collection: {Collection}. "
-			"Rebuild the Collection manually to have this automatically fixed.",
+			"From Python, call add_compatible_skeletons_from_collection(collection) on the Collection "
+			"pipeline's editor_pipeline, or rebuild the Collection interactively to be prompted to fix this.",
 			TargetSkeleton->GetPathName(), SkeletonsToAdd.Num(), Collection->GetPathName());
 
 		return false;

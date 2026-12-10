@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -132,6 +133,9 @@ enum class ERawDeviceReportTranslationBehavior : uint8
 	// Treat this raw report index as two values, reporting two different sets of buttons.
 	// The lower 4 bits represent one set of buttons, and the upper 4 bits represent another set of buttons.
 	TreatAsPackedAxisUint8 = 5,
+
+	// Treats the raw value as button chords. If the value is 0, consider it not pressed. If the value is non-zero, consider it pressed.
+	TreatAsButtonChord = 6,
 };
 
 /**
@@ -154,7 +158,7 @@ struct FGameInputRawDeviceReportData
 	 * 
 	 * Note: This value only matters for Translation Behaviors other then the button bitmask.
 	 */
-	UPROPERTY(EditAnywhere, Config, Category = "Game Input Device", meta=(EditCondition="TranslationBehavior != ERawDeviceReportTranslationBehavior::TreatAsButtonBitmask && TranslationBehavior != ERawDeviceReportTranslationBehavior::TreatAsPackedAxisUint8", EditConditionHides))
+	UPROPERTY(EditAnywhere, Config, Category = "Game Input Device", meta=(EditCondition="TranslationBehavior != ERawDeviceReportTranslationBehavior::TreatAsButtonBitmask && TranslationBehavior != ERawDeviceReportTranslationBehavior::TreatAsPackedAxisUint8 && TranslationBehavior != ERawDeviceReportTranslationBehavior::TreatAsButtonChord", EditConditionHides))
 	FName KeyName = NAME_None;
 
 	/**
@@ -214,6 +218,12 @@ struct FGameInputRawDeviceReportData
 	*/
 	UPROPERTY(EditAnywhere, Config, Category = "Game Input Device", meta = (EditCondition = "TranslationBehavior == ERawDeviceReportTranslationBehavior::TreatAsPackedAxisUint8", EditConditionHides))
 	TArray<FName> UpperBitKeys;
+
+	/**
+	* Array of FKey names to report when a raw value is detected. Each element of this array will be reported once per-frame, known as an "input chord"
+	*/
+	UPROPERTY(EditAnywhere, Config, Category = "Game Input Device", meta = (EditCondition = "TranslationBehavior == ERawDeviceReportTranslationBehavior::TreatAsButtonChord", EditConditionHides))
+	TArray<FName> ChordedKeyNames;
 
 	/**
 	 * If true, then this packed bitmask value will be treated as an analog button.

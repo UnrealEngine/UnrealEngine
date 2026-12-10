@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "MVVM/AnimationMixerLayerModel.h"
 #include "MVVM/AnimationMixerTrackModel.h"
@@ -29,6 +30,8 @@
 #include "MVVM/Extensions/IRecyclableExtension.h"
 #include "MVVM/Extensions/IObjectBindingExtension.h"
 #include "MVVM/Extensions/IOutlinerExtension.h"
+#include "MVVM/Extensions/SuppressBoundObjectSelectionExtension.h"
+#include "MVVM/ViewModels/TrackModel.h"
 #include "ISequencer.h"
 #include "ISequencerTrackEditor.h"
 #include "SequencerUtilities.h"
@@ -44,7 +47,6 @@
 #include "Engine/SkeletalMesh.h"
 #include "Editor.h"
 #include "EditorModeManager.h"
-#include "MovieSceneAnimationMixerTrackEditor.h"
 #include "MVVM/Selection/Selection.h"
 #include "MVVM/Selection/SequencerOutlinerSelection.h"
 #include "TrackEditors/CommonAnimationTrackEditor.h"
@@ -124,11 +126,8 @@ static void SortSectionsForDisplay(TArray<UMovieSceneSection*>& Sections)
 }
 
 FAnimationMixerLayerModel::FAnimationMixerLayerModel(UMovieSceneAnimationMixerTrack* InParentTrack, UMovieSceneAnimationMixerLayer* InLayer)
-	: WeakParentTrack(InParentTrack)
-	, WeakLayer(InLayer)
+	: FAnimationMixerLayerModel(InParentTrack, InLayer, nullptr)
 {
-	RegisterChildList(&SectionList);
-	RegisterChildList(&TopLevelChannelList);
 }
 
 FAnimationMixerLayerModel::FAnimationMixerLayerModel(UMovieSceneAnimationMixerTrack* InParentTrack, UMovieSceneAnimationMixerLayer* InLayer, UMovieSceneTrack* InChildTrack)
@@ -138,6 +137,13 @@ FAnimationMixerLayerModel::FAnimationMixerLayerModel(UMovieSceneAnimationMixerTr
 {
 	RegisterChildList(&SectionList);
 	RegisterChildList(&TopLevelChannelList);
+
+	// The layer object's name is unique within its track and stays with the layer when it is reordered, so the
+	// row keeps its outliner path, saved expansion and selection.
+	if (InLayer)
+	{
+		SetIdentifier(InLayer->GetFName());
+	}
 }
 
 FAnimationMixerLayerModel::~FAnimationMixerLayerModel()
@@ -193,6 +199,29 @@ void FAnimationMixerLayerModel::OnLayerChanged()
 
 void FAnimationMixerLayerModel::OnConstruct()
 {
+	// The child track is shown here rather than through a track model of its own, so whatever the
+	// registered track model factories would have attached to it is attached to the layer instead.
+	// Without it, picking a Control Rig control on the layer also selects the bound actor, and the
+	// viewport gizmo then moves the actor along with the control.
+	if (UMovieSceneTrack* ChildTrack = WeakChildTrack.Get())
+	{
+		ISequencerModule& SequencerModule = FModuleManager::LoadModuleChecked<ISequencerModule>("Sequencer");
+		for (const FOnCreateTrackModel& Delegate : SequencerModule.GetTrackModelDelegates())
+		{
+			TSharedPtr<FTrackModel> ChildTrackModel = Delegate.Execute(ChildTrack);
+			if (!ChildTrackModel.IsValid())
+			{
+				continue;
+			}
+
+			if (ChildTrackModel->CastDynamic<FSuppressBoundObjectSelectionExtension>())
+			{
+				AddDynamicExtension<FSuppressBoundObjectSelectionExtension>();
+			}
+			break;
+		}
+	}
+
 	// Get track editor from sequencer
 	TSharedPtr<FSequenceModel> SequenceModel = FindAncestorOfType<FSequenceModel>();
 	if (SequenceModel)
@@ -481,79 +510,39 @@ bool FAnimationMixerLayerModel::SetRowIndex(int32 InRowIndex)
 		return false;
 	}
 
-	TArray<TObjectPtr<UMovieSceneAnimationMixerLayer>>& Layers = const_cast<TArray<TObjectPtr<UMovieSceneAnimationMixerLayer>>&>(MixerTrack->GetLayers());
-
-	// Find current index
-	int32 CurrentIndex = Layers.IndexOfByKey(Layer);
-	if (CurrentIndex == INDEX_NONE || CurrentIndex == InRowIndex)
+	const int32 CurrentIndex = MixerTrack->GetLayers().IndexOfByKey(Layer);
+	if (!MixerTrack->MoveLayer(CurrentIndex, InRowIndex))
 	{
 		return false;
 	}
 
-	// Validate target index
-	if (InRowIndex < 0 || InRowIndex >= Layers.Num())
+	// Force layer view models whose row index changed to rebuild their layout, since
+	// ForceUpdate's RefreshLayout(false) on reused models skips section outliner
+	// reconstruction. Mirrors the post-drop workaround in ApplyDropPreview.
+	if (TSharedPtr<FViewModel> ParentTrackModel = GetParent())
 	{
-		return false;
-	}
-
-	MixerTrack->Modify();
-
-	// Build a mapping of old row indices before reordering so we can remap
-	// per-row metadata (mute/solo state, track row metadata, etc.)
-	TArray<int32> OldIndices;
-	OldIndices.SetNum(Layers.Num());
-	for (int32 Index = 0; Index < Layers.Num(); ++Index)
-	{
-		OldIndices[Index] = Index;
-	}
-
-	// Move the layer in the array
-	Layers.RemoveAt(CurrentIndex);
-	Layers.Insert(Layer, InRowIndex);
-
-	// The same reorder applied to the old indices gives us the old-index-at-new-position
-	OldIndices.RemoveAt(CurrentIndex);
-	OldIndices.Insert(CurrentIndex, InRowIndex);
-
-	// Build NewToOld map: NewRowIndex -> OldRowIndex
-	TMap<int32, int32> NewToOldRowIndices;
-	for (int32 NewIndex = 0; NewIndex < OldIndices.Num(); ++NewIndex)
-	{
-		NewToOldRowIndices.Add(NewIndex, OldIndices[NewIndex]);
-	}
-
-	// Update row indices for all layers and their contents
-	for (int32 LayerIndex = 0; LayerIndex < Layers.Num(); ++LayerIndex)
-	{
-		UMovieSceneAnimationMixerLayer* LayerToUpdate = Layers[LayerIndex];
-		if (!LayerToUpdate)
+		const int32 FirstChangedRow = FMath::Min(CurrentIndex, InRowIndex);
+		const int32 LastChangedRow = FMath::Max(CurrentIndex, InRowIndex);
+		TArray<TSharedPtr<FAnimationMixerLayerModel>> AffectedLayerModels;
+		FViewModelChildren ParentOutlinerChildren = ParentTrackModel->GetChildList(EViewModelListType::Outliner);
+		for (TViewModelPtr<FAnimationMixerLayerModel> SiblingModel : ParentOutlinerChildren.IterateSubList<FAnimationMixerLayerModel>())
 		{
-			continue;
-		}
-
-		// Update child track row if present
-		if (LayerToUpdate->HasChildTrack())
-		{
-			UMovieSceneTrack* ChildTrack = LayerToUpdate->GetChildTrack();
-			if (ChildTrack)
+			if (!SiblingModel)
 			{
-				MixerTrack->SetChildTrackRow(ChildTrack, LayerIndex);
+				continue;
+			}
+			const int32 NewRow = MixerTrack->GetLayers().IndexOfByKey(SiblingModel->GetLayer());
+			if (NewRow >= FirstChangedRow && NewRow <= LastChangedRow)
+			{
+				TSharedPtr<FAnimationMixerLayerModel> Shared = SiblingModel;
+				AffectedLayerModels.Add(Shared);
 			}
 		}
-
-		// Update section row indices
-		for (UMovieSceneSection* Section : LayerToUpdate->GetSections())
+		for (const TSharedPtr<FAnimationMixerLayerModel>& AffectedModel : AffectedLayerModels)
 		{
-			if (Section)
-			{
-				Section->Modify();
-				Section->SetRowIndex(LayerIndex);
-			}
+			AffectedModel->SetExpansion(AffectedModel->IsExpanded());
 		}
 	}
-
-	// Remap per-row metadata (mute/solo state, track row decoration, etc.)
-	MixerTrack->OnRowIndicesChanged(NewToOldRowIndices);
 
 	return true;
 }
@@ -1182,19 +1171,6 @@ void FAnimationMixerLayerModel::BuildContextMenu(FMenuBuilder& MenuBuilder)
 				const int32 ClickedRow = GetRowIndex();
 				TSharedPtr<ISequencer> SequencerShared = Sequencer;
 
-				// Resolve the track editor's bFilterAssetBySkeleton toggle. The track editor exists
-				// whenever we have a valid layer model, so no fallback is needed. The static_cast
-				// is guarded by SupportsType() so third-party editors that don't handle mixer tracks
-				// can't be misinterpreted as FAnimationMixerTrackEditor.
-				TSharedPtr<ISequencerTrackEditor> MixerTrackEditor = Sequencer->GetTrackEditor(MixerTrack);
-				FAnimationMixerTrackEditor* TypedEditor = nullptr;
-				if (MixerTrackEditor && MixerTrackEditor->SupportsType(UMovieSceneAnimationMixerTrack::StaticClass()))
-				{
-					TypedEditor = static_cast<FAnimationMixerTrackEditor*>(MixerTrackEditor.Get());
-				}
-				if (!TypedEditor) { return; }
-				bool& FilterBySkeletonRef = TypedEditor->bFilterAssetBySkeleton;
-
 				// Enumerate selected mixer-layer models from the outliner selection.
 				// Defensive: UE does not guarantee the right-clicked row is pre-selected,
 				// so we only treat a selection as "valid multi-select" when `this` is in it.
@@ -1241,7 +1217,7 @@ void FAnimationMixerLayerModel::BuildContextMenu(FMenuBuilder& MenuBuilder)
 					MenuBuilder.BeginSection("AnimMixerLayerBake_Single", LOCTEXT("BakeLayerSection", "Bake Layer"));
 					UE::Sequencer::AnimMixerBake::BuildBakeMenuSection(
 						MenuBuilder, SequencerShared, MixerTrack, SkelMeshComp, Skeleton,
-						ObjectBinding, BoundObject, FilterBySkeletonRef, LayerFilter,
+						ObjectBinding, BoundObject, LayerFilter,
 						[WeakMixerTrack = TWeakObjectPtr<UMovieSceneAnimationMixerTrack>(MixerTrack), ObjectBinding, ClickedRow]
 						(UMovieScene*, TSubclassOf<UMovieSceneTrack> TrackClass) -> UMovieSceneTrack*
 						{
@@ -1311,7 +1287,7 @@ void FAnimationMixerLayerModel::BuildContextMenu(FMenuBuilder& MenuBuilder)
 					MenuBuilder.BeginSection("AnimMixerLayerBake_Selected", SectionLabel);
 					UE::Sequencer::AnimMixerBake::BuildBakeMenuSection(
 						MenuBuilder, SequencerShared, MixerTrack, SkelMeshComp, Skeleton,
-						ObjectBinding, BoundObject, FilterBySkeletonRef, GroupFilter,
+						ObjectBinding, BoundObject, GroupFilter,
 						[WeakMixerTrack = TWeakObjectPtr<UMovieSceneAnimationMixerTrack>(MixerTrack), ObjectBinding, MaxRow]
 						(UMovieScene*, TSubclassOf<UMovieSceneTrack> TrackClass) -> UMovieSceneTrack*
 						{
@@ -1486,60 +1462,9 @@ void FAnimationMixerLayerModel::Delete()
 {
 	UMovieSceneAnimationMixerTrack* MixerTrack = WeakParentTrack.Get();
 	UMovieSceneAnimationMixerLayer* Layer = WeakLayer.Get();
-
-	if (!MixerTrack || !Layer)
+	if (MixerTrack && Layer)
 	{
-		return;
-	}
-
-	// Mark track for modification (for undo/redo)
-	MixerTrack->Modify();
-	Layer->Modify();
-
-	// Get the layer index before we remove it
-	const TArray<TObjectPtr<UMovieSceneAnimationMixerLayer>>& ConstLayers = MixerTrack->GetLayers();
-	int32 LayerIndex = ConstLayers.IndexOfByKey(Layer);
-	if (LayerIndex == INDEX_NONE)
-	{
-		return; // Layer not found in track
-	}
-
-	// Handle child track removal if present
-	if (Layer->HasChildTrack())
-	{
-		UMovieSceneTrack* ChildTrack = Layer->GetChildTrack();
-		if (ChildTrack)
-		{
-			// Remove the child track from the mixer track
-			MixerTrack->RemoveChildTrack(ChildTrack);
-		}
-		Layer->SetChildTrack(nullptr);
-	}
-
-	// Handle section removal
-	TArray<UMovieSceneSection*> SectionsToRemove = Layer->GetSections();
-	for (UMovieSceneSection* Section : SectionsToRemove)
-	{
-		if (Section)
-		{
-			Section->Modify();
-			// Remove section from the track entirely
-			MixerTrack->RemoveSection(*Section);
-		}
-	}
-
-	// Remove the layer from the layers array
-	TArray<TObjectPtr<UMovieSceneAnimationMixerLayer>>& Layers = const_cast<TArray<TObjectPtr<UMovieSceneAnimationMixerLayer>>&>(MixerTrack->GetLayers());
-	Layers.RemoveAt(LayerIndex);
-
-	// Update row indices for all remaining layers after the deleted one
-	for (int32 UpdateIndex = LayerIndex; UpdateIndex < Layers.Num(); ++UpdateIndex)
-	{
-		UMovieSceneAnimationMixerLayer* LayerToUpdate = Layers[UpdateIndex];
-		if (LayerToUpdate)
-		{
-			AnimationMixerHelpers::UpdateLayerRowIndices(LayerToUpdate, MixerTrack, UpdateIndex);
-		}
+		MixerTrack->RemoveLayer(MixerTrack->GetLayers().IndexOfByKey(Layer));
 	}
 }
 

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Nodes/TestNodes.h"
 #include "Pipeline/PipelineData.h"
@@ -286,10 +287,13 @@ bool FErrorNode::Start(const TSharedPtr<FPipelineData>& InPipelineData)
 
 bool FErrorNode::Process(const TSharedPtr<FPipelineData>& InPipelineData)
 {
-	FIntIncNode::Process(InPipelineData);
-
 	if (ErrorOnStage == 1 && InPipelineData->GetFrameNumber() == ErrorOnFrame)
 	{
+		if (bSetOutputOnError)
+		{
+			FIntIncNode::Process(InPipelineData);
+		}
+
 		InPipelineData->SetErrorNodeCode(ErrorCode);
 		InPipelineData->SetErrorNodeMessage("PROCESS ERROR");
 
@@ -297,7 +301,7 @@ bool FErrorNode::Process(const TSharedPtr<FPipelineData>& InPipelineData)
 	}
 	else
 	{
-		return true;
+		return FIntIncNode::Process(InPipelineData);
 	}
 }
 

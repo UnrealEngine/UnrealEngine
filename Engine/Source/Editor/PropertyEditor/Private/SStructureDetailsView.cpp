@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "SStructureDetailsView.h"
 
@@ -36,6 +37,9 @@ UStruct* SStructureDetailsView::GetBaseScriptStruct() const
 void SStructureDetailsView::Construct(const FArguments& InArgs)
 {
 	DetailsViewArgs = InArgs._DetailsViewArgs;
+
+	// Honor bShowHeaders so structure details views can hide category headers, matching SDetailsView
+	CurrentFilter.bShowHeaders = DetailsViewArgs.bShowHeaders;
 
 	ColumnSizeData.SetValueColumnWidth(DetailsViewArgs.ColumnWidth);
 	ColumnSizeData.SetRightColumnMinWidth(DetailsViewArgs.RightColumnMinWidth);

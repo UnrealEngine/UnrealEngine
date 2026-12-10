@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "MixerRootMotionTrail.h"
 
@@ -7,7 +8,6 @@
 #include "MixerTrailKeyTool.h"
 #include "MovieSceneAnimationMixerTrack.h"
 #include "Tools/MotionTrailOptions.h"
-#include "Components/SkeletalMeshComponent.h"
 #include "ISequencer.h"
 #include "PrimitiveDrawInterface.h"
 
@@ -279,6 +279,7 @@ bool FMixerRootMotionTrail::StartTracking()
 
 	// Snapshot the starting offset values from the selected key's decoration
 	DragState.SnapshotFromDecoration(KeyTool->GetPrimarySelectedKeyDecoration(), FFrameTime(KeyTool->GetPrimarySelectedKeyTime()));
+	bDragMadeChange = false;
 
 	return true;
 }
@@ -300,41 +301,16 @@ bool FMixerRootMotionTrail::ApplyDelta(const FVector& Pos, const FRotator& Rot, 
 	const EAutoChangeMode AutoChangeMode = SequencerPin ? SequencerPin->GetAutoChangeMode() : EAutoChangeMode::None;
 	const bool bShouldAutoKey = (AutoChangeMode == EAutoChangeMode::AutoKey || AutoChangeMode == EAutoChangeMode::All);
 
-	// Accumulate the drag delta, matching the edit mode's InputDelta pattern. The offset
-	// channels receive absolute values: DragStartOffset + AccumulatedDelta. The helper maps
-	// the world drag into the offset's space using the mesh and accumulated-root rotations
-	// the evaluator applies.
-	const bool bWorldSpace = (EMovieSceneRootMotionSpace)Decoration->RootMotionSpace.GetDefault().Get(
-		(uint8)EMovieSceneRootMotionSpace::AnimationSpace) == EMovieSceneRootMotionSpace::WorldSpace;
-	const FTransform ComponentTransform = WeakBoundComponent.IsValid()
-		? WeakBoundComponent->GetComponentTransform()
-		: FTransform::Identity;
-
-	UAnimationMixerTrackEditMode* MixerEditMode = Cast<UAnimationMixerTrackEditMode>(
-		GLevelEditorModeTools().GetActiveScriptableMode(UAnimationMixerTrackEditMode::ModeName));
-	const FQuat AccumulatedRotation = MixerEditMode
-		? MixerEditMode->GetCachedAnimSpaceAccumulatedRotation(Decoration->GetTypedOuter<UMovieSceneSection>())
-		: FQuat::Identity;
-
-	DragState.AccumulateWorldDelta(Pos, Rot, ComponentTransform, AccumulatedRotation, bWorldSpace);
-
-	FFrameNumber KeyTime = KeyTool->GetPrimarySelectedKeyTime();
-
-	UAnimationMixerTrackEditMode::KeyOffsetChannels(
-		Decoration,
-		DragState.GetCurrentLocationOffset(),
-		DragState.GetCurrentRotationOffset(),
-		KeyTime,
-		bShouldAutoKey);
-
-	// Invalidate offset cache so the next bake sees updated offsets
-	if (UMovieSceneAnimationMixerTrack* MixerTrack = WeakMixerTrack.Get())
-	{
-		MixerTrack->InvalidateAccumulatedOffsetCache();
-	}
+	// Accumulate the drag delta, matching the edit mode's gizmo drag. The offset channels receive absolute values:
+	// DragStartOffset + AccumulatedDelta. The key may sit away from the playhead, so the step maps through the
+	// section evaluated at the key's own frame.
+	UAnimationMixerTrackEditMode::ApplyOffsetDragStep(SequencerPin, Decoration->GetTypedOuter<UMovieSceneSection>(), Decoration,
+		KeyTool->GetPrimarySelectedKeyTime(), DragState, Pos, Rot, bShouldAutoKey);
+	bDragMadeChange = true;
 
 	// Invalidate cached skeleton poses so they re-evaluate with new offsets
-	if (MixerEditMode)
+	if (UAnimationMixerTrackEditMode* MixerEditMode = Cast<UAnimationMixerTrackEditMode>(
+		GLevelEditorModeTools().GetActiveScriptableMode(UAnimationMixerTrackEditMode::ModeName)))
 	{
 		MixerEditMode->InvalidateAllCachedPoses();
 	}
@@ -363,6 +339,16 @@ bool FMixerRootMotionTrail::ApplyDelta(const FVector& Pos, const FRotator& Rot, 
 bool FMixerRootMotionTrail::EndTracking()
 {
 	bIsTracking = false;
+
+	UMovieSceneRootMotionSettingsDecoration* Decoration = KeyTool->GetPrimarySelectedKeyDecoration();
+	if (bDragMadeChange && Decoration)
+	{
+		TSharedPtr<ISequencer> SequencerPin = WeakSequencer.Pin();
+		const EAutoChangeMode AutoChangeMode = SequencerPin ? SequencerPin->GetAutoChangeMode() : EAutoChangeMode::None;
+		UAnimationMixerTrackEditMode::SettleOffsetKeys(SequencerPin, Decoration->GetTypedOuter<UMovieSceneSection>(), Decoration,
+			KeyTool->GetPrimarySelectedKeyTime(), AutoChangeMode == EAutoChangeMode::AutoKey || AutoChangeMode == EAutoChangeMode::All);
+	}
+	bDragMadeChange = false;
 
 	// Invalidate the accumulated offset cache so later sections pick up the
 	// changed offsets
@@ -393,11 +379,6 @@ void FMixerRootMotionTrail::SetDecorations(TArray<TWeakObjectPtr<UMovieSceneRoot
 	// Pass a copy since the key tool takes ownership
 	TArray<TWeakObjectPtr<UMovieSceneRootMotionSettingsDecoration>> DecCopy = Decorations;
 	KeyTool->SetDecorations(MoveTemp(DecCopy));
-}
-
-void FMixerRootMotionTrail::SetBoundComponent(USkeletalMeshComponent* InComponent)
-{
-	WeakBoundComponent = InComponent;
 }
 
 FTransform FMixerRootMotionTrail::GetTransformAtFrame(FFrameNumber Frame) const

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "ChaosModularVehicle/ModularVehicleBaseComponent.h"
 #include "ChaosModularVehicle/ChaosSimModuleManager.h"
@@ -136,37 +137,40 @@ void UModularVehicleBaseComponent::ProduceInput(int32 PhysicsStep, int32 NumStep
 		InputProducer->ProduceInput(PhysicsStep, NumSteps, InputNameMap, InputsContainer);
 	}
 
-	if (AsyncInput && GetPhysicsProxy())
+	if (AsyncInput)
 	{
-		AsyncInput->SetVehicle(this);
-		AsyncInput->bIsLocallyControlled = IsLocallyControlled();
-		CurAsyncInput = AsyncInput;
-		AsyncInput->Proxy = GetPhysicsProxy();
-		AsyncInput->PhysicsInputs.NetworkInputs.VehicleInputs.KeepAwake = bKeepVehicleAwake;
-
-		AsyncInput->PhysicsInputs.CurrentTimeDilation = 1.0f;
-		if (GetWorld())
+		if (IPhysicsProxyBase* Proxy = GetPhysicsProxy())
 		{
-			if (AWorldSettings* WorldSettings = GetWorld()->GetWorldSettings())
+			AsyncInput->SetVehicle(this);
+			AsyncInput->bIsLocallyControlled = IsLocallyControlled();
+			CurAsyncInput = AsyncInput;
+			AsyncInput->Proxy = Proxy;
+			AsyncInput->PhysicsInputs.NetworkInputs.VehicleInputs.KeepAwake = bKeepVehicleAwake;
+
+			AsyncInput->PhysicsInputs.CurrentTimeDilation = 1.0f;
+			if (GetWorld())
 			{
-				AsyncInput->PhysicsInputs.CurrentTimeDilation = FMath::Max(WorldSettings->GetEffectiveTimeDilation(), SMALL_NUMBER);
+				if (AWorldSettings* WorldSettings = GetWorld()->GetWorldSettings())
+				{
+					AsyncInput->PhysicsInputs.CurrentTimeDilation = FMath::Max(WorldSettings->GetEffectiveTimeDilation(), SMALL_NUMBER);
+				}
 			}
+
+			// All control inputs
+			AsyncInput->PhysicsInputs.NetworkInputs.VehicleInputs.Container = InputsContainer;
+
+			FCollisionQueryParams TraceParams(NAME_None, FCollisionQueryParams::GetUnknownStatId(), false, nullptr);
+			TraceParams.bReturnPhysicalMaterial = true;	// we need this to get the surface friction coefficient
+			TraceParams.AddIgnoredActors(ActorsToIgnore);
+			TraceParams.bTraceComplex = bSuspensionTraceComplex;
+			AsyncInput->PhysicsInputs.CollisionChannel = SuspensionCollisionChannel;
+			AsyncInput->PhysicsInputs.TraceParams = TraceParams;
+			AsyncInput->PhysicsInputs.TraceCollisionResponse = SuspensionTraceCollisionResponses;
+			AsyncInput->PhysicsInputs.TraceType = TraceType;
+
+			// game state container
+			AsyncInput->PhysicsInputs.StateInputs.StateInputContainer = StateInputContainer;
 		}
-
-		// All control inputs
-		AsyncInput->PhysicsInputs.NetworkInputs.VehicleInputs.Container = InputsContainer;
-
-		FCollisionQueryParams TraceParams(NAME_None, FCollisionQueryParams::GetUnknownStatId(), false, nullptr);
-		TraceParams.bReturnPhysicalMaterial = true;	// we need this to get the surface friction coefficient
-		TraceParams.AddIgnoredActors(ActorsToIgnore);
-		TraceParams.bTraceComplex = bSuspensionTraceComplex;
-		AsyncInput->PhysicsInputs.CollisionChannel = SuspensionCollisionChannel;
-		AsyncInput->PhysicsInputs.TraceParams = TraceParams;
-		AsyncInput->PhysicsInputs.TraceCollisionResponse = SuspensionTraceCollisionResponses;
-		AsyncInput->PhysicsInputs.TraceType = TraceType;
-
-		// game state container
-		AsyncInput->PhysicsInputs.StateInputs.StateInputContainer = StateInputContainer;
 	}
 }
 
@@ -220,6 +224,9 @@ void UModularVehicleBaseComponent::OnCreatePhysicsState()
 
 	ActorsToIgnore.Add(GetOwner()); // vehicle ignore self in scene query
 
+	// Notify external systems (e.g. Verse entity component) so they can re-push
+	// ExternalProxyOverride via SetPhysicsProxy if needed for their physics path.
+	OnPhysicsStateCreatedNativeEvent.Broadcast();
 }
 
 void UModularVehicleBaseComponent::OnDestroyPhysicsState()
@@ -242,7 +249,10 @@ void UModularVehicleBaseComponent::OnDestroyPhysicsState()
 		NetworkPhysicsComponent->RemoveDataHistory();
 	}
 
-	CachedPhysicsProxy = nullptr;
+	// Clear the externally-set proxy override, it references a now-destroyed physics object.
+	// The derivable paths (ClusterUnion, BodyInstance) need no clearing since GetPhysicsProxy()
+	// resolves them fresh each call.
+	ExternalProxyOverride = nullptr;
 }
 
 int UModularVehicleBaseComponent::GenerateNewGuid()
@@ -1087,26 +1097,39 @@ void UModularVehicleBaseComponent::SetCurrentAsyncDataInternal(FChaosSimModuleMa
 	}
 }
 
-IPhysicsProxyBase* UModularVehicleBaseComponent::GetPhysicsProxy() const 
-{ 
-	if (CachedPhysicsProxy)
-	{
-		return CachedPhysicsProxy;
-	}
-
-	// ClusterUnionPhysicsProxy case
+IPhysicsProxyBase* UModularVehicleBaseComponent::GetPhysicsProxy() const
+{
+	// ClusterUnion path always resolve fresh. GetPhysicsProxy() on the component is a direct
+	// field read, so there is no performance case for caching this.
 	if (ClusterUnionComponent)
 	{
-		return CachedPhysicsProxy = ClusterUnionComponent->GetPhysicsProxy();
-	}
-	
-	// SingleParticlePhysicsProxy case
-	if (const FBodyInstance* BodyInstance = UpdatedPrimitive ? UpdatedPrimitive->GetBodyInstance() : nullptr)
-	{
-		return CachedPhysicsProxy = BodyInstance->GetPhysicsActor();
+		if (IPhysicsProxyBase* CUProxy = ClusterUnionComponent->GetPhysicsProxy())
+		{
+			return CUProxy;
+		}
+		// ClusterUnionComponent exists but its proxy is null (e.g. mid CU->SingleParticle
+		// transition). Fall through so the BodyInstance path can pick up the new proxy.
 	}
 
-	return nullptr;
+	// SingleParticle/BodyInstance path — always resolve fresh. GetPhysicsActor() is a direct
+	// ActorHandle field read on FBodyInstance (~1 pointer dereference). Resolving fresh means
+	// cosmetics-driven physics asset swaps (RecreatePhysicsState on the SkeletalMeshComponent
+	// without touching ModularVehicleBaseComponent) are picked up automatically.
+	if (UpdatedPrimitive)
+	{
+		if (const FBodyInstance* BodyInstance = UpdatedPrimitive->GetBodyInstance())
+		{
+			if (IPhysicsProxyBase* Proxy = BodyInstance->GetPhysicsActor())
+			{
+				return Proxy;
+			}
+		}
+	}
+
+	// Last resort: externally-set proxy for paths where the proxy is not derivable from
+	// ClusterUnionComponent or UpdatedPrimitive (e.g. Verse mesh component rigid body).
+	// Set by external systems via SetPhysicsProxy() in response to OnPhysicsStateCreatedNativeEvent.
+	return ExternalProxyOverride;
 }
 
 Chaos::FSimOutputData* UModularVehicleBaseComponent::FindModuleOutputFromGuid(const FPhysicsVehicleOutput& OutputContainer, int Guid) const

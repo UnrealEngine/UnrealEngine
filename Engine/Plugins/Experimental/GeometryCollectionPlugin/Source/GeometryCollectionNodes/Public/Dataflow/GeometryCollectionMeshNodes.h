@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once 
 
@@ -6,6 +7,7 @@
 #include "Dataflow/DataflowEngine.h"
 #include "Dataflow/DataflowMesh.h"
 #include "Dataflow/DataflowDynamicConnections.h"
+#include "Dataflow/DataflowPlane.h"
 #include "GeometryCollection/ManagedArrayCollection.h"
 #include "Dataflow/DataflowSelection.h"
 #include "DynamicMesh/DynamicMesh3.h"
@@ -1008,6 +1010,82 @@ private:
 public:
 	FGetMeshBoundingSphereDataflowNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid());
 
+};
+
+UENUM(BlueprintType)
+enum class EFindMeshSymmetryPlaneAxisMode : uint8
+{
+	// Unconstrained symmetry axis
+	Free,
+	// Symmetry plane normal must align to a major axis
+	Cardinal,
+	// Symmetry plane normal must align to the X axis
+	X,
+	// Symmetry plane normal must align to the Y axis
+	Y,
+	// Symmetry plane normal must align to the Z axis
+	Z,
+};
+
+/**
+ * Find an approximate plane of reflective symmetry for a dataflow mesh. Can detect a partial or approximate symmetry.
+ * Use MinConfidence to control what level of approximate symmetry is accepted.
+ */
+USTRUCT(meta = (DataflowGeometryCollection))
+struct FFindMeshSymmetryPlaneDataflowNode : public FDataflowNode
+{
+	GENERATED_USTRUCT_BODY()
+	DATAFLOW_NODE_DEFINE_INTERNAL(FFindMeshSymmetryPlaneDataflowNode, "FindMeshSymmetryPlane", "Mesh", "Reflection Mirror")
+
+private:
+	/** Mesh to search for an approximate plane of reflective symmetry. */
+	UPROPERTY(meta = (DataflowInput, DataflowIntrinsic))
+	TObjectPtr<const UDataflowMesh> Mesh = nullptr;
+
+	/** Discovered symmetry plane. If no plane was found, this is the default-constructed plane. */
+	UPROPERTY(meta = (DataflowOutput))
+	FDataflowPlane SymmetryPlane;
+
+	/** True if a symmetry plane was found. */
+	UPROPERTY(meta = (DataflowOutput))
+	bool bFoundSymmetry = false;
+
+	/** Fraction of significant points whose mirror across the found plane are within MirrorMatchDistanceRel of a matching vertex, in [0, 1]. 0 if no plane found. */
+	UPROPERTY(meta = (DataflowOutput))
+	float Confidence = 0.f;
+
+	/** Number of mesh vertices to sample as candidates for symmetry matching. Higher = slower but more reliable. */
+	UPROPERTY(EditAnywhere, Category = Options, meta = (DataflowInput, ClampMin = 4, UIMax = 1000, ClampMax = 2000))
+	int32 NumSignificantPoints = 500;
+
+	/** Minimum (min/max) magnitude ratio of two points' curvatures for them to count as a possible mirror pair. Range (0, 1]. */
+	UPROPERTY(EditAnywhere, Category = Options, meta = (DataflowInput, ClampMin = 0.01, ClampMax = 1.0))
+	float CurvatureRatioMin = 0.5f;
+
+	/**
+	 * Maximum distance to search for matching mirrored points, as a fraction of the bounding box diagonal.
+	 * 0 auto-picks max(mean edge length, ~1.5% of bbox diagonal). Raise for noisy/low-res inputs, lower for
+	 * more accuracy on cleanly-symmetric inputs.
+	 */
+	UPROPERTY(EditAnywhere, Category = Options, meta = (DataflowInput, ClampMin = 0.0))
+	float MirrorMatchDistanceRel = 0.0f;
+
+	/** Which plane normals to consider during the search. */
+	UPROPERTY(EditAnywhere, Category = Options)
+	EFindMeshSymmetryPlaneAxisMode AxisMode = EFindMeshSymmetryPlaneAxisMode::Free;
+
+	/** If true, run a local ICP refinement pass on the discovered plane. */
+	UPROPERTY(EditAnywhere, Category = Options, meta = (DataflowInput))
+	bool bRefinePlane = true;
+
+	/** If > 0, reports no symmetry when Confidence falls below this floor. */
+	UPROPERTY(EditAnywhere, Category = Options, meta = (DataflowInput, ClampMin = 0.0, ClampMax = 1.0))
+	float MinConfidence = 0.0f;
+
+	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
+
+public:
+	FFindMeshSymmetryPlaneDataflowNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid());
 };
 
 namespace UE::Dataflow

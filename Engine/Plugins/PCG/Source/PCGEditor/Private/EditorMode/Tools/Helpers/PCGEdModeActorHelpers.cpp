@@ -1,11 +1,15 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "EditorMode/Tools/Helpers/PCGEdModeActorHelpers.h"
 
 #include "PCGComponent.h"
 #include "PCGGraph.h"
 #include "ActorFactories/ActorFactoryEmptyActor.h"
+#include "Engine/Level.h"
+#include "Engine/World.h"
 #include "Helpers/PCGActorHelpers.h"
+#include "LevelUtils.h"
 
 #define LOCTEXT_NAMESPACE "PCGEditorMode"
 
@@ -15,6 +19,18 @@ namespace UE::PCG::EditorMode
 	{
 		static const FLazyName DefaultWorkingActorName = "PCGToolWorkingActor";
 
+		// Spawn tool actors in the level currently being edited, like regular editor actor placement.
+		ULevel* GetSpawnLevel(UWorld* World)
+		{
+			if (!World)
+			{
+				return nullptr;
+			}
+
+			ULevel* CurrentLevel = World->GetCurrentLevel();
+			return CurrentLevel ? CurrentLevel : World->PersistentLevel.Get();
+		}
+
 		AActor* Spawn(UWorld* World, const FName ActorName, const FTransform& Transform)
 		{
 			if (!ensure(World && !ActorName.IsNone()))
@@ -22,9 +38,18 @@ namespace UE::PCG::EditorMode
 				return nullptr;
 			}
 
+			ULevel* Level = GetSpawnLevel(World);
+
+			// Like regular editor actor placement, don't spawn into a locked level.
+			if (!Level || FLevelUtils::IsLevelLocked(Level))
+			{
+				return nullptr;
+			}
+
 			FActorSpawnParameters SpawnParams;
 			SpawnParams.Name = ActorName;
 			SpawnParams.NameMode = FActorSpawnParameters::ESpawnActorNameMode::Requested;
+			SpawnParams.OverrideLevel = Level;
 
 			UPCGActorHelpers::FSpawnDefaultActorParams SpawnDefaultActorParams(World, AActor::StaticClass(), Transform, SpawnParams);
 			SpawnDefaultActorParams.bForceStaticMobility = false;
@@ -34,11 +59,26 @@ namespace UE::PCG::EditorMode
 
 		AActor* SpawnWorking(UWorld* World, const FTransform& Transform, TSubclassOf<AActor> ActorClass)
 		{
+			if (!ensure(World && World->PersistentLevel))
+			{
+				return nullptr;
+			}
+
+			ULevel* Level = GetSpawnLevel(World);
+
+			// Like regular editor actor placement, don't spawn into a locked level.
+			if (!Level || FLevelUtils::IsLevelLocked(Level))
+			{
+				return nullptr;
+			}
+
 			FActorSpawnParameters SpawnParams;
-			SpawnParams.Name = DefaultWorkingActorName;
-			SpawnParams.NameMode = FActorSpawnParameters::ESpawnActorNameMode::Requested;
+			// SpawnActor doesn't give transient actors a globally unique name, but the actor needs one to be made external on Apply.
+			SpawnParams.Name = FActorSpawnUtils::MakeUniqueActorName(Level, ActorClass, DefaultWorkingActorName, Level->ShouldCreateNewExternalActors());
+			SpawnParams.NameMode = FActorSpawnParameters::ESpawnActorNameMode::Required_ErrorAndReturnNull;
 			// Actor needs to be transactional, otherwise it can't be deleted.
 			SpawnParams.ObjectFlags = RF_Transient | RF_Transactional;
+			SpawnParams.OverrideLevel = Level;
 
 			UPCGActorHelpers::FSpawnDefaultActorParams SpawnDefaultActorParams(World, ActorClass, Transform, SpawnParams);
 

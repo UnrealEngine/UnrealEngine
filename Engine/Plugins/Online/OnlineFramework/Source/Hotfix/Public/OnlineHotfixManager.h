@@ -1,8 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
 #include "AssetHotfixRegistry.h"
+#include "HAL/IConsoleManager.h"
 #include "Misc/ConfigCacheIni.h"
 #include "Interfaces/OnlineTitleFileInterface.h"
 
@@ -102,6 +104,8 @@ public:
 #else
 	static bool bAlwaysReapplyHotfixes;
 #endif
+
+	static UE_API TAutoConsoleVariable<bool> CVarHotfixManagerSupportEmptyValues;
 
 protected:
 	/** The online interface to use for downloading the hotfix files */

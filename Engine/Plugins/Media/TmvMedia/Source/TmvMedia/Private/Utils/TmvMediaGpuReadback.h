@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
   TmvMediaGpuReadback.h: classes for managing fences and staging buffers for
@@ -42,8 +43,9 @@ struct FTmvMediaTextureReadbackParams
  * - EnqueueCopy takes a source mip index;
  * - Lock/Unlock may run outside the render thread where the RHI allows it, keeping the readback copy
  *   off the render thread on those platforms. Gated on SupportsAnyThreadReadback, which is false on
- *   Metal; callers must branch on it rather than assume, since Lock returns nullptr and Unlock is
- *   fatal if called off the render thread where it is unsupported;
+ *   Metal and on RHIs without multithreading support (D3D11); callers must branch on it rather than
+ *   assume, since Lock returns nullptr and Unlock is fatal if called off the render thread where it
+ *   is unsupported;
  * - staging reuse revalidates extent and format, not just dimension;
  * - the deprecated Lock/Unlock overloads are dropped.
  */

@@ -55,6 +55,8 @@ namespace UnrealGameSync
 			AutomationPortTextBox = new System.Windows.Forms.TextBox();
 			groupBox5 = new System.Windows.Forms.GroupBox();
 			CustomToolsListBox = new System.Windows.Forms.CheckedListBox();
+			groupBox7 = new System.Windows.Forms.GroupBox();
+			FilterProjectsByWorkspaceCheckBox = new System.Windows.Forms.CheckBox();
 			groupBox3 = new System.Windows.Forms.GroupBox();
 			tableLayoutPanel4 = new System.Windows.Forms.TableLayoutPanel();
 			HordeServerTextBox = new TextBoxWithCueBanner();
@@ -74,6 +76,7 @@ namespace UnrealGameSync
 			tableLayoutPanel2.SuspendLayout();
 			flowLayoutPanel1.SuspendLayout();
 			groupBox5.SuspendLayout();
+			groupBox7.SuspendLayout();
 			groupBox3.SuspendLayout();
 			tableLayoutPanel4.SuspendLayout();
 			groupBox6.SuspendLayout();
@@ -95,7 +98,7 @@ namespace UnrealGameSync
 			// 
 			groupBox1.Anchor = System.Windows.Forms.AnchorStyles.Top | System.Windows.Forms.AnchorStyles.Left | System.Windows.Forms.AnchorStyles.Right;
 			groupBox1.Controls.Add(tableLayoutPanel1);
-			groupBox1.Location = new System.Drawing.Point(17, 266);
+			groupBox1.Location = new System.Drawing.Point(17, 327);
 			groupBox1.Name = "groupBox1";
 			groupBox1.Size = new System.Drawing.Size(822, 149);
 			groupBox1.TabIndex = 1;
@@ -205,7 +208,7 @@ namespace UnrealGameSync
 			// OkBtn
 			// 
 			OkBtn.Anchor = System.Windows.Forms.AnchorStyles.Bottom | System.Windows.Forms.AnchorStyles.Right;
-			OkBtn.Location = new System.Drawing.Point(655, 666);
+			OkBtn.Location = new System.Drawing.Point(655, 727);
 			OkBtn.Name = "OkBtn";
 			OkBtn.Size = new System.Drawing.Size(89, 27);
 			OkBtn.TabIndex = 2;
@@ -217,7 +220,7 @@ namespace UnrealGameSync
 			// 
 			CancelBtn.Anchor = System.Windows.Forms.AnchorStyles.Bottom | System.Windows.Forms.AnchorStyles.Right;
 			CancelBtn.DialogResult = System.Windows.Forms.DialogResult.Cancel;
-			CancelBtn.Location = new System.Drawing.Point(750, 666);
+			CancelBtn.Location = new System.Drawing.Point(750, 727);
 			CancelBtn.Name = "CancelBtn";
 			CancelBtn.Size = new System.Drawing.Size(89, 27);
 			CancelBtn.TabIndex = 3;
@@ -281,7 +284,7 @@ namespace UnrealGameSync
 			// groupBox4
 			// 
 			groupBox4.Controls.Add(tableLayoutPanel2);
-			groupBox4.Location = new System.Drawing.Point(17, 421);
+			groupBox4.Location = new System.Drawing.Point(17, 482);
 			groupBox4.Name = "groupBox4";
 			groupBox4.Size = new System.Drawing.Size(822, 95);
 			groupBox4.TabIndex = 5;
@@ -349,11 +352,32 @@ namespace UnrealGameSync
 			AutomationPortTextBox.Name = "AutomationPortTextBox";
 			AutomationPortTextBox.Size = new System.Drawing.Size(100, 23);
 			AutomationPortTextBox.TabIndex = 1;
-			// 
+			//
+			// groupBox7
+			//
+			groupBox7.Controls.Add(FilterProjectsByWorkspaceCheckBox);
+			groupBox7.Location = new System.Drawing.Point(17, 106);
+			groupBox7.Name = "groupBox7";
+			groupBox7.Size = new System.Drawing.Size(822, 55);
+			groupBox7.TabIndex = 10;
+			groupBox7.TabStop = false;
+			groupBox7.Text = "Filtering";
+			//
+			// FilterProjectsByWorkspaceCheckBox
+			//
+			FilterProjectsByWorkspaceCheckBox.Anchor = System.Windows.Forms.AnchorStyles.Left;
+			FilterProjectsByWorkspaceCheckBox.AutoSize = true;
+			FilterProjectsByWorkspaceCheckBox.Location = new System.Drawing.Point(22, 22);
+			FilterProjectsByWorkspaceCheckBox.Name = "FilterProjectsByWorkspaceCheckBox";
+			FilterProjectsByWorkspaceCheckBox.Size = new System.Drawing.Size(300, 19);
+			FilterProjectsByWorkspaceCheckBox.TabIndex = 0;
+			FilterProjectsByWorkspaceCheckBox.Text = "Filter project list to current workspace root";
+			FilterProjectsByWorkspaceCheckBox.UseVisualStyleBackColor = true;
+			//
 			// groupBox5
-			// 
+			//
 			groupBox5.Controls.Add(CustomToolsListBox);
-			groupBox5.Location = new System.Drawing.Point(17, 522);
+			groupBox5.Location = new System.Drawing.Point(17, 583);
 			groupBox5.Name = "groupBox5";
 			groupBox5.Size = new System.Drawing.Size(822, 142);
 			groupBox5.TabIndex = 7;
@@ -375,7 +399,7 @@ namespace UnrealGameSync
 			// groupBox3
 			// 
 			groupBox3.Controls.Add(tableLayoutPanel4);
-			groupBox3.Location = new System.Drawing.Point(17, 194);
+			groupBox3.Location = new System.Drawing.Point(17, 254);
 			groupBox3.Name = "groupBox3";
 			groupBox3.Size = new System.Drawing.Size(822, 67);
 			groupBox3.TabIndex = 8;
@@ -418,7 +442,7 @@ namespace UnrealGameSync
 			// UpdateSettingsBtn
 			// 
 			UpdateSettingsBtn.Anchor = System.Windows.Forms.AnchorStyles.Bottom | System.Windows.Forms.AnchorStyles.Left;
-			UpdateSettingsBtn.Location = new System.Drawing.Point(17, 666);
+			UpdateSettingsBtn.Location = new System.Drawing.Point(17, 727);
 			UpdateSettingsBtn.Name = "UpdateSettingsBtn";
 			UpdateSettingsBtn.Size = new System.Drawing.Size(142, 27);
 			UpdateSettingsBtn.TabIndex = 9;
@@ -429,7 +453,7 @@ namespace UnrealGameSync
 			// groupBox6
 			// 
 			groupBox6.Controls.Add(tableLayoutPanel7);
-			groupBox6.Location = new System.Drawing.Point(17, 106);
+			groupBox6.Location = new System.Drawing.Point(17, 167);
 			groupBox6.Name = "groupBox6";
 			groupBox6.Size = new System.Drawing.Size(822, 81);
 			groupBox6.TabIndex = 8;
@@ -481,10 +505,11 @@ namespace UnrealGameSync
 			AutoScaleMode = System.Windows.Forms.AutoScaleMode.Dpi;
 			BackColor = System.Drawing.SystemColors.Control;
 			CancelButton = CancelBtn;
-			ClientSize = new System.Drawing.Size(857, 705);
+			ClientSize = new System.Drawing.Size(857, 766);
 			Controls.Add(groupBox6);
 			Controls.Add(UpdateSettingsBtn);
 			Controls.Add(groupBox3);
+			Controls.Add(groupBox7);
 			Controls.Add(groupBox5);
 			Controls.Add(groupBox4);
 			Controls.Add(groupBox2);
@@ -512,6 +537,8 @@ namespace UnrealGameSync
 			flowLayoutPanel1.ResumeLayout(false);
 			flowLayoutPanel1.PerformLayout();
 			groupBox5.ResumeLayout(false);
+			groupBox7.ResumeLayout(false);
+			groupBox7.PerformLayout();
 			groupBox3.ResumeLayout(false);
 			tableLayoutPanel4.ResumeLayout(false);
 			tableLayoutPanel4.PerformLayout();
@@ -546,6 +573,8 @@ namespace UnrealGameSync
 		private System.Windows.Forms.TableLayoutPanel tableLayoutPanel2;
 		private System.Windows.Forms.GroupBox groupBox5;
 		private System.Windows.Forms.CheckedListBox CustomToolsListBox;
+		private System.Windows.Forms.GroupBox groupBox7;
+		private System.Windows.Forms.CheckBox FilterProjectsByWorkspaceCheckBox;
 		private System.Windows.Forms.TableLayoutPanel tableLayoutPanel6;
 		private System.Windows.Forms.GroupBox groupBox3;
 		private System.Windows.Forms.TableLayoutPanel tableLayoutPanel4;

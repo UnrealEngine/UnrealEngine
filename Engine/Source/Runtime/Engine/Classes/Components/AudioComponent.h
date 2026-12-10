@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 #pragma once
 
 #include "Audio.h"
@@ -643,6 +644,12 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Audio|Components|Audio")
 	ENGINE_API void SetSubmixSend(USoundSubmixBase* Submix, float SendLevel);
 
+	/** Sends from SetSubmixSend waiting for the next Play. Empty while playing, as Play hands them to the sound. */
+	const TArray<FSoundSubmixSendInfo>& GetPendingSubmixSends() const
+	{
+		return PendingSubmixSends;
+	}
+
 	/** Allows designers to target a specific Audio Component instance’s sound and set the send level (volume of sound copied)
 	 *  to the indicated Source Bus. If the Source Bus is not already part of the sound’s sends, the reference will be added to
 	 *  this instance’s Override sends. This particular send occurs before the Source Effect processing chain.
@@ -720,15 +727,33 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Audio|Components|Audio")
 	ENGINE_API void SetHighPassFilterFrequency(float InHighPassFilterFrequency);
 
-	/** Sets whether or not to output the audio to bus only. */
+	/**
+	 * Sets whether or not to output the audio to bus only. False doesn't remove the override: it forces the base submix
+	 * and submix sends on, whatever the sound has. Before Play, it's kept for the next Play, like the sends.
+	 */
 	UFUNCTION(BlueprintCallable, Category = "Audio|Components|Audio")
 	ENGINE_API void SetOutputToBusOnly(bool bInOutputToBusOnly);
 
-	/** Queries if the sound wave playing in this audio component has cooked FFT data, returns FALSE if none found.  */
+	/** The SetOutputToBusOnly value waiting for the next Play, if any. Unset while playing, as Play hands it to the sound. */
+	TOptional<bool> GetPendingOutputToBusOnly() const
+	{
+		return PendingOutputToBusOnly;
+	}
+
+	/** Whether a SetOutputToBusOnly(true) is waiting for the next Play. It forces bus sends on, and a later false doesn't undo that. */
+	bool HasPendingBusSendsForcedOn() const
+	{
+		return bPendingBusSendsForcedOn;
+	}
+
+	/** Replaces OutSends with the bus sends of BusSendType waiting for the next Play, leaving out any whose bus has since been destroyed. */
+	ENGINE_API void GetPendingBusSends(EBusSendType BusSendType, TArray<FSoundSourceBusSendInfo>& OutSends) const;
+
+	/** Queries if the sound wave playing in this audio component has baked FFT data (USoundWave::bEnableBakedFFTAnalysis), returns FALSE if none found. */
 	UFUNCTION(BlueprintCallable, Category = "Audio|Components|Audio")
 	ENGINE_API bool HasCookedFFTData() const;
 
-	/** Queries whether or not the targeted Audio Component instance’s sound has Amplitude Envelope Data, returns FALSE if none found. */
+	/** Queries whether or not the targeted Audio Component instance's sound has baked amplitude envelope data (USoundWave::bEnableAmplitudeEnvelopeAnalysis), returns FALSE if none found. */
 	UFUNCTION(BlueprintCallable, Category = "Audio|Components|Audio")
 	ENGINE_API bool HasCookedAmplitudeEnvelopeData() const;
 
@@ -736,6 +761,7 @@ public:
 	* Retrieves the current-time cooked spectral data of the sounds playing on the audio component.
 	* Spectral data is averaged and interpolated for all playing sounds on this audio component.
 	* Returns true if there is data and the audio component is playing.
+	* This is the data baked into the wave (USoundWave::bEnableBakedFFTAnalysis). To measure a sound's spectrum, use UConstantQNRT instead.
 	*/
 	UFUNCTION(BlueprintCallable, Category = "Audio|Components|Audio")
 	ENGINE_API bool GetCookedFFTData(const TArray<float>& FrequenciesToGet, TArray<FSoundWaveSpectralData>& OutSoundWaveSpectralData);
@@ -744,6 +770,7 @@ public:
 	* Retrieves the current-time cooked spectral data of the sounds playing on the audio component.
 	* Spectral data is not averaged or interpolated. Instead an array of data with all playing sound waves with cooked data is returned.
 	* Returns true if there is data and the audio component is playing.
+	* This is the data baked into the wave (USoundWave::bEnableBakedFFTAnalysis). To measure a sound's spectrum, use UConstantQNRT instead.
 	*/
 	UFUNCTION(BlueprintCallable, Category = "Audio|Components|Audio")
 	ENGINE_API bool GetCookedFFTDataForAllPlayingSounds(TArray<FSoundWaveSpectralDataPerSound>& OutSoundWaveSpectralData);
@@ -752,6 +779,8 @@ public:
 	 * Retrieves Cooked Amplitude Envelope Data at the current playback time. If there are multiple
 	 * SoundWaves playing, data is interpolated and averaged across all playing sound waves.
 	 * Returns FALSE if no data was found.
+	 * This is the data baked into the wave (USoundWave::bEnableAmplitudeEnvelopeAnalysis). To measure a sound's level over
+	 * time, use UAudioAnalysisSubsystem::AnalyzeSoundWaves with bAnalyzeLoudnessCurve instead.
 	*/
 	UFUNCTION(BlueprintCallable, Category = "Audio|Components|Audio", DisplayName = "Get Cooked Amplitude Envelope Data")
 	ENGINE_API bool GetCookedEnvelopeData(float& OutEnvelopeData);
@@ -760,6 +789,8 @@ public:
 	* Retrieves the current-time amplitude envelope data of the sounds playing on the audio component.
 	* Envelope data is not averaged or interpolated. Instead an array of data with all playing sound waves with cooked data is returned.
 	* Returns true if there is data and the audio component is playing.
+	* This is the data baked into the wave (USoundWave::bEnableAmplitudeEnvelopeAnalysis). To measure a sound's level over
+	* time, use UAudioAnalysisSubsystem::AnalyzeSoundWaves with bAnalyzeLoudnessCurve instead.
 	*/
 	UFUNCTION(BlueprintCallable, Category = "Audio|Components|Audio", DisplayName="Get Cooked Amplitude Envelope Data For All Playing Sounds")
 	ENGINE_API bool GetCookedEnvelopeDataForAllPlayingSounds(TArray<FSoundWaveEnvelopeDataPerSound>& OutEnvelopeData);
@@ -981,9 +1012,16 @@ private:
 	{
 		EBusSendType BusSendType = EBusSendType::PreEffect;
 		FSoundSourceBusSendInfo BusSendInfo;
+
+		/** Weak copies of the buses in BusSendInfo, so a bus destroyed before the next Play can be detected instead of used. */
+		TWeakObjectPtr<USoundSourceBus> WeakSoundSourceBus;
+		TWeakObjectPtr<UAudioBus> WeakAudioBus;
 	};
 
 	TArray<FPendingSourceBusSendInfo> PendingBusSends;
+
+	TOptional<bool> PendingOutputToBusOnly;
+	bool bPendingBusSendsForcedOn = false;
 
 protected:
 

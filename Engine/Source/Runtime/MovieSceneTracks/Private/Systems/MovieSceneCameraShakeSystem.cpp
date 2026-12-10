@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Systems/MovieSceneCameraShakeSystem.h"
 
@@ -9,6 +10,7 @@
 #include "EntitySystem/MovieSceneEntityManager.h"
 #include "EntitySystem/MovieSceneEntitySystemLinker.h"
 #include "EntitySystem/MovieScenePreAnimatedStateSystem.h"
+#include "Engine/World.h"
 #include "Evaluation/MovieSceneCameraShakePreviewer.h"
 #include "Evaluation/PreAnimatedState/MovieScenePreAnimatedObjectStorage.h"
 #include "Evaluation/PreAnimatedState/MovieScenePreAnimatedStateStorage.h"
@@ -177,10 +179,13 @@ TSharedPtr<FCameraShakePreviewerLinkerExtension> FCameraShakePreviewerLinkerExte
 FCameraShakePreviewerLinkerExtension::FCameraShakePreviewerLinkerExtension(UMovieSceneEntitySystemLinker* Linker)
 	: TSharedEntitySystemLinkerExtension(Linker)
 {
+	FWorldDelegates::OnWorldCleanup.AddRaw(this, &FCameraShakePreviewerLinkerExtension::OnWorldCleanup);
 }
 
 FCameraShakePreviewerLinkerExtension::~FCameraShakePreviewerLinkerExtension()
 {
+	FWorldDelegates::OnWorldCleanup.RemoveAll(this);
+
 	if (GEditor != nullptr)
 	{
 		GEditor->OnLevelViewportClientListChanged().RemoveAll(this);
@@ -272,6 +277,21 @@ bool FCameraShakePreviewerLinkerExtension::HasAnyShake() const
 		}
 	}
 	return false;
+}
+
+void FCameraShakePreviewerLinkerExtension::OnWorldCleanup(UWorld* InWorld, bool bSessionEnded, bool bCleanupResources)
+{
+	for (TMap<FInstanceHandle, TSharedRef<FCameraShakePreviewer>>::TIterator It(Previewers); It; ++It)
+	{
+		TSharedRef<FCameraShakePreviewer> Previewer = It.Value();
+		UWorld* PreviewerWorld = Previewer->GetWorld();
+		if (PreviewerWorld == nullptr || PreviewerWorld == InWorld)
+		{
+			Previewer->RemoveAllCameraShakes();
+			Previewer->UnRegisterViewModifiers();
+			It.RemoveCurrent();
+		}
+	}
 }
 
 void FCameraShakePreviewerLinkerExtension::OnLevelViewportClientListChanged()

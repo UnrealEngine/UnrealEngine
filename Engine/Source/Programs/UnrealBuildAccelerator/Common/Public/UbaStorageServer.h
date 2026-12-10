@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -38,6 +39,37 @@ namespace uba
 
 		void WaitForActiveWork();
 		bool WaitForCasFile(const CasKey& casKey, const tchar* hint, u32 clientId = 0);
+		void ReleaseStoreRef(const CasKey& casKey, u32 clientId); // Releases the transient ref taken by a client's StoreBegin
+		u64 GetActiveStoreRefCount() const { return m_activeStoreRefCount; }
+		#if UBA_FIND_MEM_LEAK
+		struct MemoryLeakStats
+		{
+			struct Container
+			{
+				u64 count = 0;
+				u64 nodeBytes = 0;
+				u64 bucketBytes = 0;
+			};
+			Container waitEntries;
+			Container activeStores;
+			Container activeFetches;
+			Container activeRefClients;
+			Container proxies;
+			Container connectionInfo;
+			u64 activeRefListEntries = 0;
+			u64 activeRefListNodeBytes = 0;
+			u64 availableIdCount = 0;
+			u64 availableIdCapacityBytes = 0;
+			u64 proxyFailedClientCount = 0;
+			u64 proxyFailedClientNodeBytes = 0;
+			u64 proxyFailedClientBucketBytes = 0;
+			u64 proxyStringCapacityBytes = 0;
+			u64 connectionInfoStringCapacityBytes = 0;
+		};
+		void GetMemoryLeakStats(MemoryLeakStats& out);
+		#endif
+
+		Atomic<u64> m_fetchFailCount; // cas fetch/create requests that failed (missing/mismatching/corrupt cas)
 
 		virtual bool CopyOrLink(const CasKey& casKey, const tchar* destination, u32 fileAttributes, bool writeCompressed = false, u32 clientId = 0, const FormattingFunc& formattingFunc = {}, bool isTemp = false, bool allowHardLink = true) override;
 		virtual bool WritePlaceholder(const CasKey& casKey, const tchar* destination, u32 fileAttributes, u32 clientId) override;
@@ -54,7 +86,7 @@ namespace uba
 		void OnDisconnected(u32 clientId);
 		void ReleaseActiveRefCount(const CasKey& casKey, u32 clientId);
 		void UpdateWaitEntries(const CasKey& casKey, bool success);
-		bool HandleMessage(const ConnectionInfo& connectionInfo, const WorkContext& workContext, u8 messageType, BinaryReader& reader, BinaryWriter& writer);
+		UBA_NOINLINE bool HandleMessage(const ConnectionInfo& connectionInfo, const WorkContext& workContext, u8 messageType, BinaryReader& reader, BinaryWriter& writer);
 		bool WaitForWritten(CasEntry& casEntry, CasEntryWriteLock& casEntryLock, const ConnectionInfo& connectionInfo, const tchar* hint);
 		bool VerifyExists(bool& outExists, CasEntry& casEntry, CasEntryWriteLock& casEntryLock, const CasKey& casKey);
 		bool GetProxy(BinaryWriter& writer, u32 clientId, bool writeCasHeader);
@@ -132,6 +164,7 @@ namespace uba
 
 		ReaderWriterLock m_activeRefCountsLock;
 		UnorderedMap<u32, List<CasEntry*>> m_activeRefCounts;
+		Atomic<u64> m_activeStoreRefCount = 0;
 
 		Futex m_availableIdsLock;
 		Vector<u16> m_availableIds;

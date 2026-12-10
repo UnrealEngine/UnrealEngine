@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "RTCInputHandler.h"
 
@@ -10,6 +11,7 @@
 #include "PixelStreaming2InputStructures.h"
 #include "IPixelStreaming2HMDModule.h"
 #include "Logging.h"
+#include "PixelStreaming2Common.h"
 #include "PixelStreaming2DefaultDataProtocol.h"
 #include "PixelStreaming2JavaScriptKeyCodes.inl"
 #include "PixelStreaming2PluginSettings.h"
@@ -65,7 +67,7 @@ namespace UE::PixelStreaming2
 		RegisterMessageHandler("XRSystem", [this](FString SourceId, FMemoryReader Ar) { HandleOnXRSystem(Ar); });
 
 		RegisterMessageHandler("Command", [this](FString SourceId, FMemoryReader Ar) { HandleOnCommand(SourceId, Ar); });
-		RegisterMessageHandler("UIInteraction", [this](FString SourceId, FMemoryReader Ar) { HandleUIInteraction(Ar); });
+		RegisterMessageHandler("UIInteraction", [this](FString SourceId, FMemoryReader Ar) { HandleOnUIInteraction(Ar); });
 		RegisterMessageHandler("TextboxEntry", [this](FString SourceId, FMemoryReader Ar) { HandleOnTextboxEntry(Ar); });
 
 		// RequestQualityControl has been removed. We no-op this handler to prevent warnings about unregistered message types from older front-end versions
@@ -166,22 +168,25 @@ namespace UE::PixelStreaming2
 		PopulateDefaultCommandHandlers();
 
 		// default to the scene viewport if we have a game engine
-		if (UGameEngine* GameEngine = Cast<UGameEngine>(GEngine); GameEngine != nullptr)
+		if (!GIsEditor)
 		{
-			TargetWindow = GameEngine->GameViewport ? GameEngine->GameViewport->GetWindow() : nullptr;
-			if (!TargetWindow.IsValid())
+			if (UGameEngine* GameEngine = Cast<UGameEngine>(GEngine); GameEngine != nullptr)
 			{
-				TargetWindow = GameEngine->GameViewportWindow;
+				TargetWindow = GameEngine->GameViewport ? GameEngine->GameViewport->GetWindow() : nullptr;
+				if (!TargetWindow.IsValid())
+				{
+					TargetWindow = GameEngine->GameViewportWindow;
+				}
+				
+				if (!TargetWindow.IsValid())
+				{
+					UE_LOGFMT(LogPixelStreaming2RTC, Error, "Cannot set target window - target window is not valid.");
+				}
 			}
-			
-			if (!TargetWindow.IsValid())
+			else
 			{
-				UE_LOGFMT(LogPixelStreaming2RTC, Error, "Cannot set target window - target window is not valid.");
+				UE_LOGFMT(LogPixelStreaming2RTC, Error, "Cannot set target window - GEngine is not valid.");
 			}
-		}
-		else
-		{
-			UE_LOGFMT(LogPixelStreaming2RTC, Error, "Cannot set target window - GEngine is not valid.");
 		}
 	}
 
@@ -608,9 +613,34 @@ namespace UE::PixelStreaming2
 	/**
 	 * UI Interaction handling
 	 */
-	void FRTCInputHandler::HandleUIInteraction(FMemoryReader Ar)
+	void FRTCInputHandler::HandleOnUIInteraction(FMemoryReader Ar)
 	{
-		// FPixelStreaming2Module overwrites this handler
+		if (Ar.TotalSize() < 2)
+		{
+			UE_LOGFMT(LogPixelStreaming2RTC, Warning, "FRTCInputHandler::OnUIInteraction: Malformed message. Expected to contain at least 2 bytes representing the descriptor length in characters");
+			return;
+		}
+
+		uint16 StringLength = 0;
+		Ar << StringLength;
+
+		if (Ar.TotalSize() < static_cast<int64>(2 + StringLength * sizeof(TCHAR)))
+		{
+			UE_LOGFMT(LogPixelStreaming2RTC, Warning, "FRTCInputHandler::OnUIInteraction: Malformed message. Descriptor length of {0} characters exceeds remaining message size", StringLength);
+			return;
+		}
+
+		FString Descriptor;
+		Descriptor.GetCharArray().SetNumUninitialized(StringLength + 1 /* +1 for null terminator */);
+		// Read archive into the string's char array
+		Ar.Serialize(Descriptor.GetCharArray().GetData(), StringLength * sizeof(TCHAR));
+		// Null terminate
+		Descriptor.GetCharArray()[StringLength] = TEXT('\0');
+
+		UE_LOGFMT(LogPixelStreaming2RTC, Verbose, "FRTCInputHandler::OnUIInteraction({0})", Descriptor);
+		InputComponents.Apply([Descriptor](uintptr_t Key, UPixelStreaming2Input* Value) { 
+			Value->OnInputEvent.Broadcast(Descriptor); 
+		});
 	}
 
 	/**

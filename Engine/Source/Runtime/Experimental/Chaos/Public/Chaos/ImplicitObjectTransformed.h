@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 #pragma once
 
 #include "Chaos/Box.h"
@@ -171,12 +172,14 @@ public:
 		return MObject.GetReference();
 	}
 
+	UE_DEPRECATED_OVERRIDE(5.6, "Please use GetMarginf instead.")
 	virtual FReal GetMargin() const override
 	{
 		// If the inner shape is quadratic, we have no margin
 		return (MObject->GetRadiusf() > 0.0f) ? 0.0f : Margin;
 	}
 
+	UE_DEPRECATED_OVERRIDE(5.6, "Please use GetRadiusf instead.")
 	virtual FReal GetRadius() const override
 	{
 		// If the inner shape is quadratic, so are we

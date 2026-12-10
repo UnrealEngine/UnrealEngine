@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "UniversalObjectLocatorBindingType.h"
 
@@ -22,6 +23,8 @@
 #include "Param/ParamCompatibility.h"
 #include "Param/ParamUtils.h"
 #include "RigVMCompiler/RigVMCompiler.h"
+#include "RigVMFunctions/RigVMDispatch_Core.h"
+#include "RigVMFunctions/RigVMFunction_ControlFlow.h"
 #include "RigVMModel/RigVMController.h"
 #include "Variables/AnimNextFieldPath.h"
 #include "Variables/AnimNextSoftFunctionPtr.h"
@@ -127,6 +130,12 @@ TSharedRef<SWidget> FUniversalObjectLocatorBindingType::CreateEditWidget(const T
 			TOptional<FUniversalObjectLocator> CommonLocator;
 			LocatorHandle->EnumerateConstRawData([&CommonLocator](const void* RawData, const int32 DataIndex, const int32 NumDatas)
 			{
+				if (RawData == nullptr)
+				{
+					CommonLocator = FUniversalObjectLocator();
+					return false;
+				}
+				
 				const FUniversalObjectLocator& Locator = *static_cast<const FUniversalObjectLocator*>(RawData);
 				if(!CommonLocator.IsSet())
 				{
@@ -718,6 +727,77 @@ void FUniversalObjectLocatorBindingType::BuildBindingGraphFragment(const FRigVMC
 			continue;
 		}
 
+		// Gate the VariableSet chain non-null Object with a branch node so variables keep their authored default on UOL failure.
+		//
+		// Per-locator graph emitted below:
+		//
+		//   Resolver.Object -> NotEquals(B=null).Result -> Branch.Condition
+		//   ExecTail ------------------------------------> Branch.Exec
+		//   Branch.True      -> VarSet_1 -> VarSet_2 -> ...   (UOL resolved -> writes vars)
+		//   Branch.False     -> (unwired)                     (UOL failed   -> defaults kept)
+		//   Branch.Completed -> next locator / OutExecTail    (always continues)
+		//
+		// Pin names match FRigVMDispatch_CoreEquals' AName/BName/ResultName literals (protected, hence inlined here).
+		const TRigVMTypeIndex ObjectTypeIndex = FRigVMRegistry::Get().GetTypeIndex<UObject>();
+		const TMap<FName, TRigVMTypeIndex> CompareNodeArgumentTypes = {{TEXT("A"), ObjectTypeIndex}};
+		URigVMTemplateNode* CompareNode = InArgs.Controller->AddTemplateNodeWithTypes(FRigVMDispatch_CoreNotEquals().GetTemplateNotation(), CompareNodeArgumentTypes, FVector2D(150.0f, YOffset), TEXT(""), false);
+		if(CompareNode == nullptr)
+		{
+			InSettings.ReportError(TEXT("Could not spawn UOL Not-Equals comparison node"));
+			continue;
+		}
+		URigVMPin* CompareAPin = CompareNode->FindPin(TEXT("A"));
+		URigVMPin* CompareBPin = CompareNode->FindPin(TEXT("B"));
+		URigVMPin* CompareResultPin = CompareNode->FindPin(TEXT("Result"));
+		if(CompareAPin == nullptr || CompareBPin == nullptr || CompareResultPin == nullptr)
+		{
+			InSettings.ReportError(TEXT("Could not find pins on UOL Not-Equals comparison node"));
+			continue;
+		}
+
+		// Type was already handed to AddTemplateNodeWithTypes above; just confirm it actually took.
+		if(CompareAPin->GetTypeIndex() != ObjectTypeIndex)
+		{
+			InSettings.ReportError(TEXT("Could not resolve UOL Not-Equals comparison node A pin to UObject"));
+			continue;
+		}
+		// CompareBPin's default null is the RHS of the "Object != null" check; resolving A unifies B to UObject.
+		if(!InArgs.Controller->AddLink(ResolvedObjectPin, CompareAPin, false))
+		{
+			InSettings.ReportError(TEXT("Could not link resolver Object pin to comparison node"));
+			continue;
+		}
+
+		// Add the branch node
+		URigVMNode* BranchNode = InArgs.Controller->AddUnitNode(FRigVMFunction_ControlFlowBranch::StaticStruct(), FRigVMStruct::ExecuteName, FVector2D(300.0f, YOffset), TEXT(""), false);
+		if(BranchNode == nullptr)
+		{
+			InSettings.ReportError(TEXT("Could not spawn UOL gate Branch node"));
+			continue;
+		}
+		URigVMPin* BranchExecPin = BranchNode->FindPin(GET_MEMBER_NAME_STRING_CHECKED(FRigVMFunction_ControlFlowBranch, ExecuteContext));
+		URigVMPin* BranchConditionPin = BranchNode->FindPin(GET_MEMBER_NAME_STRING_CHECKED(FRigVMFunction_ControlFlowBranch, Condition));
+		URigVMPin* BranchTruePin = BranchNode->FindPin(GET_MEMBER_NAME_STRING_CHECKED(FRigVMFunction_ControlFlowBranch, True));
+		URigVMPin* BranchCompletedPin = BranchNode->FindPin(GET_MEMBER_NAME_STRING_CHECKED(FRigVMFunction_ControlFlowBranch, Completed));
+		if(BranchExecPin == nullptr || BranchConditionPin == nullptr || BranchTruePin == nullptr || BranchCompletedPin == nullptr)
+		{
+			InSettings.ReportError(TEXT("Could not find pins on UOL gate Branch node"));
+			continue;
+		}
+		if(!InArgs.Controller->AddLink(ExecTail, BranchExecPin, false))
+		{
+			InSettings.ReportError(TEXT("Could not link UOL gate Branch exec input"));
+			continue;
+		}
+		if(!InArgs.Controller->AddLink(CompareResultPin, BranchConditionPin, false))
+		{
+			InSettings.ReportError(TEXT("Could not link UOL gate Branch condition input"));
+			continue;
+		}
+
+		// Inner loop chains VariableSets off Branch.True; Branch.Completed becomes the next outer ExecTail.
+		URigVMPin* GroupExecTail = BranchTruePin;
+
 		// Add unit nodes to call function or fetch property and set appropriate variables
 		float AccumulatedYOffset = 0.0f;
 		for(const FBindingGraphInput* Input : LocatorDataPair.Value.Inputs)
@@ -744,7 +824,9 @@ void FUniversalObjectLocatorBindingType::BuildBindingGraphFragment(const FRigVMC
 					continue;
 				}
 
-				GetterNode = InArgs.Controller->AddTemplateNode(FRigVMDispatch_GetObjectProperty().GetTemplateNotation(), FVector2D(200.0f, YOffset + AccumulatedYOffset), TEXT(""), false);
+				const TRigVMTypeIndex ValueTypeIndex = FRigVMRegistry::Get().GetTypeIndex(*Input->CPPType, Input->CPPTypeObject);
+				const TMap<FName, TRigVMTypeIndex> GetterArgumentTypes = {{FRigVMDispatch_GetObjectProperty::ValueName, ValueTypeIndex}};
+				GetterNode = InArgs.Controller->AddTemplateNodeWithTypes(FRigVMDispatch_GetObjectProperty().GetTemplateNotation(), GetterArgumentTypes, FVector2D(200.0f, YOffset + AccumulatedYOffset), TEXT(""), false);
 				if(GetterNode == nullptr)
 				{
 					InSettings.ReportError(TEXT("Could not spawn Get Object Property node"));
@@ -775,7 +857,8 @@ void FUniversalObjectLocatorBindingType::BuildBindingGraphFragment(const FRigVMC
 					continue;
 				}
 
-				if (!InArgs.Controller->ResolveWildCardPin(ValuePin->GetPinPath(), FRigVMRegistry::Get().GetTypeIndex(*Input->CPPType, Input->CPPTypeObject), false))
+				// Type was already handed to AddTemplateNodeWithTypes above; just confirm it actually took.
+				if (ValuePin->GetTypeIndex() != ValueTypeIndex)
 				{
 					InSettings.ReportError(TEXT("Could not resolve wildcard pin to function's return type"));
 					continue;
@@ -803,7 +886,9 @@ void FUniversalObjectLocatorBindingType::BuildBindingGraphFragment(const FRigVMC
 					Notation = FRigVMDispatch_CallObjectAccessorFunctionScript().GetTemplateNotation();
 				}
 
-				GetterNode = InArgs.Controller->AddTemplateNode(Notation, FVector2D(200.0f, YOffset + AccumulatedYOffset), TEXT(""), false);
+				const TRigVMTypeIndex ValueTypeIndex = FRigVMRegistry::Get().GetTypeIndex(*Input->CPPType, Input->CPPTypeObject);
+				const TMap<FName, TRigVMTypeIndex> GetterArgumentTypes = {{FRigVMDispatch_CallObjectAccessorFunctionBase::ValueName, ValueTypeIndex}};
+				GetterNode = InArgs.Controller->AddTemplateNodeWithTypes(Notation, GetterArgumentTypes, FVector2D(200.0f, YOffset + AccumulatedYOffset), TEXT(""), false);
 				if(GetterNode == nullptr)
 				{
 					InSettings.ReportError(TEXT("Could not spawn Call Object Accessor Function node"));
@@ -817,7 +902,7 @@ void FUniversalObjectLocatorBindingType::BuildBindingGraphFragment(const FRigVMC
 				}
 				FString DefaultPtrValue;
 				FAnimNextSoftFunctionPtr AnimNextSoftFunctionPtr;
-				AnimNextSoftFunctionPtr.SoftObjectPtr = LocatorBinding.Function; 
+				AnimNextSoftFunctionPtr.SoftObjectPtr = LocatorBinding.Function;
 				FAnimNextSoftFunctionPtr::StaticStruct()->ExportText(DefaultPtrValue, &AnimNextSoftFunctionPtr, nullptr, nullptr, PPF_None, nullptr);
 				bool bFunctionDefaultValueSet = InArgs.Controller->SetPinDefaultValue(FunctionPin, DefaultPtrValue, true, false, false);
 				if(!bFunctionDefaultValueSet)
@@ -833,7 +918,8 @@ void FUniversalObjectLocatorBindingType::BuildBindingGraphFragment(const FRigVMC
 					continue;
 				}
 
-				if (!InArgs.Controller->ResolveWildCardPin(ValuePin->GetPinPath(), FRigVMRegistry::Get().GetTypeIndex(*Input->CPPType, Input->CPPTypeObject), false))
+				// Type was already handed to AddTemplateNodeWithTypes above; just confirm it actually took.
+				if (ValuePin->GetTypeIndex() != ValueTypeIndex)
 				{
 					InSettings.ReportError(TEXT("Could not resolve wildcard pin to function's return type"));
 					continue;
@@ -861,7 +947,9 @@ void FUniversalObjectLocatorBindingType::BuildBindingGraphFragment(const FRigVMC
 					Notation = FRigVMDispatch_CallHoistedAccessorFunctionScript().GetTemplateNotation();
 				}
 
-				GetterNode = InArgs.Controller->AddTemplateNode(Notation, FVector2D(200.0f, YOffset + AccumulatedYOffset), TEXT(""), false);
+				const TRigVMTypeIndex ValueTypeIndex = FRigVMRegistry::Get().GetTypeIndex(*Input->CPPType, Input->CPPTypeObject);
+				const TMap<FName, TRigVMTypeIndex> GetterArgumentTypes = {{FRigVMDispatch_CallHoistedAccessorFunctionBase::ValueName, ValueTypeIndex}};
+				GetterNode = InArgs.Controller->AddTemplateNodeWithTypes(Notation, GetterArgumentTypes, FVector2D(200.0f, YOffset + AccumulatedYOffset), TEXT(""), false);
 				if(GetterNode == nullptr)
 				{
 					InSettings.ReportError(TEXT("Could not spawn Call Hoisted Accessor Function node"));
@@ -875,7 +963,7 @@ void FUniversalObjectLocatorBindingType::BuildBindingGraphFragment(const FRigVMC
 				}
 				FString DefaultValue;
 				FAnimNextSoftFunctionPtr AnimNextSoftFunctionPtr;
-				AnimNextSoftFunctionPtr.SoftObjectPtr = LocatorBinding.Function; 
+				AnimNextSoftFunctionPtr.SoftObjectPtr = LocatorBinding.Function;
 				FAnimNextSoftFunctionPtr::StaticStruct()->ExportText(DefaultValue, &AnimNextSoftFunctionPtr, nullptr, nullptr, PPF_None, nullptr);
 				bool bFunctionDefaultValueSet = InArgs.Controller->SetPinDefaultValue(FunctionPin, DefaultValue, true, false, false);
 				if(!bFunctionDefaultValueSet)
@@ -891,13 +979,14 @@ void FUniversalObjectLocatorBindingType::BuildBindingGraphFragment(const FRigVMC
 					continue;
 				}
 
-				if (!InArgs.Controller->ResolveWildCardPin(ValuePin->GetPinPath(), FRigVMRegistry::Get().GetTypeIndex(*Input->CPPType, Input->CPPTypeObject), false))
+				// Type was already handed to AddTemplateNodeWithTypes above; just confirm it actually took.
+				if (ValuePin->GetTypeIndex() != ValueTypeIndex)
 				{
 					InSettings.ReportError(TEXT("Could not resolve wildcard pin to function's return type"));
 					continue;
 				}
 
-				break;  
+				break;
 			}
 			default:
 				checkNoEntry();
@@ -945,13 +1034,13 @@ void FUniversalObjectLocatorBindingType::BuildBindingGraphFragment(const FRigVMC
 				InSettings.ReportError(TEXT("Could not find Variable Set Execute pin"));
 				continue;
 			}
-			bool bExecPinLinked = InArgs.Controller->AddLink(ExecTail, VariableExecPin, false);
+			bool bExecPinLinked = InArgs.Controller->AddLink(GroupExecTail, VariableExecPin, false);
 			if(!bExecPinLinked)
 			{
 				InSettings.ReportError(TEXT("Could not link Variable Set Execute pin"));
 				continue;
 			}
-			ExecTail = VariableExecPin;
+			GroupExecTail = VariableExecPin;
 			URigVMPin* VariableInputPin = VariableSetNode->GetValuePin();
 			if(VariableInputPin == nullptr)
 			{
@@ -967,6 +1056,10 @@ void FUniversalObjectLocatorBindingType::BuildBindingGraphFragment(const FRigVMC
 
 			AccumulatedYOffset += 100.0f;
 		}
+
+		// All per-input VariableSets for this locator have been chained off Branch.True. Subsequent
+		// locators (and the OutExecTail) chain off Branch.Completed so the join always runs.
+		ExecTail = BranchCompletedPin;
 
 		YOffset += AccumulatedYOffset;
 	}

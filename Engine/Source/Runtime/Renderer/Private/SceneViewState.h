@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -16,6 +17,7 @@
 #include "Substrate/Substrate.h"
 #include "Lumen/LumenViewState.h"
 #include "MegaLights/MegaLightsViewState.h"
+#include "LumenPT/LumenPTViewState.h"
 #include "StochasticLighting/StochasticLightingViewState.h"
 #include "TranslucentLightingViewState.h"
 #include "VolumetricRenderTargetViewStateData.h"
@@ -69,6 +71,7 @@ public:
 			return ((PrimitiveId == Other.PrimitiveId) && 
 					(LightComponentId == Other.LightComponentId) && 
 					(ShadowSplitIndex == Other.ShadowSplitIndex) && 
+					(CubeFaceShadowIndex == Other.CubeFaceShadowIndex) &&
 					(bTranslucentShadow == Other.bTranslucentShadow));
 		}
 
@@ -78,6 +81,7 @@ public:
 			: PrimitiveId(InPrimitiveId)
 			, LightComponentId(InLightComponentId)
 			, ShadowSplitIndex(InSplitIndex)
+			, CubeFaceShadowIndex(INDEX_NONE)
 			, bTranslucentShadow(bInTranslucentShadow)
 		{
 		}
@@ -91,6 +95,8 @@ public:
 		FPrimitiveComponentId PrimitiveId;
 		FLightComponentId LightComponentId;
 		int32 ShadowSplitIndex;
+		/** Cube face of a point or rect light shadow rendered as one perspective shadow per face, so each face has its own query; INDEX_NONE otherwise. */
+		int32 CubeFaceShadowIndex;
 		bool bTranslucentShadow;
 	};
 
@@ -140,6 +146,9 @@ public:
 
 	// A counter incremented once each time this view is rendered.
 	uint32 OcclusionFrameCounter;
+
+	// The OcclusionFrameCounter of the last occlusion reset (camera cut, large camera move); r.Occlusion.ResetHoldsBufferedFrames
+	uint32 OcclusionResetFrameCounter = 0;
 
 	/** For this view, the set of primitives that are currently fading, either in or out. */
 	FPrimitiveFadingStateMap PrimitiveFadingStates;
@@ -317,6 +326,7 @@ public:
 
 	FLumenViewState Lumen;
 	FMegaLightsViewState MegaLights;
+	FLumenPTViewState LumenPT;
 
 	// Shared by Lumen and Mega Lights
 	FStochasticLightingViewState StochasticLighting;
@@ -333,6 +343,8 @@ public:
 	TRDGUniformBufferRef<FAdaptiveVolumetricShadowMapUniformBufferParameters> AdaptiveVolumetricCameraMapUniformBuffer = nullptr;
 	TMap<FLightSceneId, TRDGUniformBufferRef<FAdaptiveVolumetricShadowMapUniformBufferParameters>> AdaptiveVolumetricShadowMapUniformBufferMap;
 
+	FBeerShadowMapUniformBufferParameters* BeerShadowCameraMapUniformBufferParameters = nullptr;
+	TRDGUniformBufferRef<FBeerShadowMapUniformBufferParameters> BeerShadowCameraMapUniformBuffer = nullptr;
 	TMap<FLightSceneId, TRDGUniformBufferRef<FBeerShadowMapUniformBufferParameters>> BeerShadowMapUniformBufferMap;
 
 	// Pre-computed filter in spectral (i.e. FFT) domain along with data to determine if we need to up date it

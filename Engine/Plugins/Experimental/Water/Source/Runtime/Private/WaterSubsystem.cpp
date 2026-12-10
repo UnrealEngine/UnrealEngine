@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "WaterSubsystem.h"
 #include "BuoyancyManager.h"
@@ -849,7 +850,7 @@ void UWaterSubsystem::ComputeUnderwaterPostProcess(FVector ViewLocation, FSceneV
 	const bool bWorldHasWater  = WaterBodyManager.HasAnyWaterBodies();
 	if (bWorldHasWater && World->SweepMultiByChannel(Hits, ViewLocation, ViewLocation + FVector(0, 0, TraceDistance), FQuat::Identity, UnderwaterTraceChannel, FCollisionShape::MakeSphere(TraceDistance), TraceSimple))
 	{
-		if (Hits.Num() > 1)
+		auto FilterAndSortHits = [](TArray<FHitResult>& Hits)
 		{
 			// Prepass to remove non-waterbody elements
 			Hits.SetNum(Algo::RemoveIf(Hits, [](const FHitResult& A)
@@ -874,6 +875,11 @@ void UWaterSubsystem::ComputeUnderwaterPostProcess(FVector ViewLocation, FSceneV
 				// Otherwise, prefer the water body with waves to ensure the PP calculates the waves correctly.
 				return ABody->GetWaterBodyComponent()->HasWaves() && !BBody->GetWaterBodyComponent()->HasWaves();
 			});
+		};
+
+		if (Hits.Num() > 1)
+		{
+			FilterAndSortHits(Hits);
 		}
 
 		UE_IFVLOG(
@@ -927,6 +933,8 @@ void UWaterSubsystem::ComputeUnderwaterPostProcess(FVector ViewLocation, FSceneV
 					}
 				}
 			);
+			
+			FilterAndSortHits(PreciseViewHits);
 		}
 
 		float MaxWaterLevel = TNumericLimits<float>::Lowest();

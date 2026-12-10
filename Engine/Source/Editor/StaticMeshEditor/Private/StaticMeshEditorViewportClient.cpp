@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "StaticMeshEditorViewportClient.h"
 #include "EditorModeManager.h"
@@ -37,6 +38,7 @@
 
 #include "Rendering/NaniteResources.h"
 #include "NaniteLayout.h"
+#include "Misc/AxisDisplayInfo.h"
 
 #define LOCTEXT_NAMESPACE "FStaticMeshEditorViewportClient"
 
@@ -976,10 +978,8 @@ void FStaticMeshEditorViewportClient::DrawCanvas(FViewport& InViewport, FSceneVi
 	}
 
 	TextItems.Emplace(
-		FText::Format(NSLOCTEXT("UnrealEd", "ApproxSize_F", "Approx Size: {0}x{1}x{2}"),
-		FText::AsNumber(int32(StaticMesh->GetBounds().BoxExtent.X * 2.0f)), // x2 as artists wanted length not radius
-		FText::AsNumber(int32(StaticMesh->GetBounds().BoxExtent.Y * 2.0f)),
-		FText::AsNumber(int32(StaticMesh->GetBounds().BoxExtent.Z * 2.0f))));
+		FText::Format(NSLOCTEXT("UnrealEd", "ApproxSize_F", "Approx Size: {0}"),
+		AxisDisplayInfo::FormatSpatialExtentText(StaticMesh->GetBounds().BoxExtent * 2.0f)));
 
 	// Show the number of collision primitives
 	if (StaticMesh->GetBodySetup())
@@ -1038,7 +1038,7 @@ void FStaticMeshEditorViewportClient::DrawUVsForMesh(FViewport* InViewport, FCan
 
 	int32 UVChannel = StaticMeshEditorPtr.Pin()->GetCurrentUVChannel();
 
-	DrawUVs(InViewport, InCanvas, InTextYPos, LODLevel, UVChannel, SelectedEdgeTexCoords[UVChannel], StaticMeshComponent->GetStaticMesh()->GetRenderData(), NULL);
+	DrawUVs(InViewport, InCanvas, InTextYPos, LODLevel, UVChannel, SelectedEdgeTexCoords[UVChannel], StaticMeshComponent->GetStaticMesh()->GetRenderData(), NULL, UVTileRange, UVMaterialSlotFilter);
 }
 
 void FStaticMeshEditorViewportClient::MouseMove(FViewport* InViewport,int32 x, int32 y)

@@ -1,5 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 #include "CoreMinimal.h"
+#include "WebSocketsModule.h"
+
+// A platform with no IWebSocket backend (WITH_WEBSOCKETS=0) has no FWebSocketsModule::CreateWebSocket
+#if WITH_WEBSOCKETS
 #include "Containers/BackgroundableTicker.h"
 #include "HAL/IConsoleManager.h"
 #include "HAL/PlatformProcess.h"
@@ -31,7 +36,9 @@ public:
 	FWebSocketsModuleTestFixture()
 		: OldVerbosity(LogWebSockets.GetVerbosity())
 	{
+#if !UE_BUILD_SHIPPING
 		CVarHttpInsecureProtocolEnabled->Set(true);
+#endif
 
 		if (Settings.bVeryVerbose)
 		{
@@ -293,7 +300,9 @@ public:
 	FHttpFirstThenWebSocketsFixture()
 		: OldVerbosity(LogWebSockets.GetVerbosity())
 	{
+#if !UE_BUILD_SHIPPING
 		CVarHttpInsecureProtocolEnabled->Set(true);
+#endif
 
 		// Http starts first — this is the key difference from FHttpAndWebSocketsFixture.
 		HttpModule = new FHttpModule();
@@ -388,3 +397,5 @@ TEST_CASE_METHOD(FHttpFirstThenWebSocketsFixture, "WebSockets works correctly wh
 
 	WebSocket->Connect();
 }
+
+#endif // WITH_WEBSOCKETS

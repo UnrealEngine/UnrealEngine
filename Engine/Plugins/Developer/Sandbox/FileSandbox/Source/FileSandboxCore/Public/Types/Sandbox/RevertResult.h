@@ -1,4 +1,5 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -7,6 +8,14 @@
 
 namespace UE::FileSandboxCore
 {
+enum class ERevertErrorCode : uint8
+{
+	/** Revert operation was successful. */
+	Success,
+	/** Generic catch-all for any errors that might have occured during deleting. */
+	FailedToDelete
+};
+
 /** Result of reverting a sandbox. */
 struct FRevertResult
 {
@@ -21,5 +30,11 @@ struct FRevertResult
 	 * You must call PurgePackages on them.
 	 */
 	TArray<FName> PackagesPendingPurge;
+	
+	/** 
+	 * Error code for this operation. 
+	 * If this is non-equal to ERevertErrorCode::Success, then PackagesPendingHotReload and PackagesPendingPurge will be empty. 
+	 */
+	ERevertErrorCode ErrorCode = ERevertErrorCode::Success;
 };
 }

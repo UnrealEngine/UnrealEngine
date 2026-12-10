@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -7,6 +8,7 @@
 #include "Misc/Timespan.h"
 #include "SampleConverter/TmvMediaFrameMipBufferFwd.h"
 #include "Templates/SharedPointer.h"
+#include "TmvMediaFrameSourceInfo.h"
 
 #define UE_API TMVMEDIA_API
 
@@ -26,6 +28,9 @@ struct FTmvMediaFrameTimeInfo
 
 	/** Frame time duration. */
 	FTimespan FrameDuration;
+
+	/** Rate the source plays the frames at, when the source states one (media source override, media player); invalid (0/0) otherwise. */
+	FFrameRate FrameRate = FFrameRate(0, 0);
 };
 
 /**
@@ -35,6 +40,9 @@ struct FTmvMediaFrameMips
 {
 	/** Time indexing information. */
 	FTmvMediaFrameTimeInfo TimeInfo;
+
+	/** Where the frame was read from. */
+	FTmvMediaFrameSourceInfo SourceInfo;
 
 	/** Array of mips buffers. */
 	TArray<FTmvMediaFrameMipBufferHandle> MipBuffers;

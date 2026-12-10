@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -126,6 +127,10 @@ class UApertureSamplingRenderer : public UObject
 public:
 
 	UApertureSamplingRenderer();
+
+	//~ Begin UObject interface
+	static void AddReferencedObjects(UObject* InThis, FReferenceCollector& Collector);
+	//~ End UObject interface
 
 	/** Initialize with world reference. Must be called after construction. */
 	void Initialize(UWorld* InWorld, FSceneViewStateInterface* InExposureViewState = nullptr);

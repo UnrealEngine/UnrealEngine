@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "RigVMHost.h"
+#include "CoreGlobals.h"
 #include "Engine/UserDefinedEnum.h"
 #include "ObjectTrace.h"
 #include "RigVMCore/RigVMNativized.h"
@@ -28,10 +30,15 @@
 #define LOCTEXT_NAMESPACE "RigVMHost"
 
 // CVar to disable all rigvm execution 
-static TAutoConsoleVariable<int32> CVarRigVMDisableExecutionAll(TEXT("RigVM.DisableExecutionAll"), 0, TEXT("if nonzero we disable all execution of rigvms."));
+TAutoConsoleVariable<int32> CVarRigVMDisableExecutionAll(TEXT("RigVM.DisableExecutionAll"), 0, TEXT("if nonzero we disable all execution of rigvms."));
 
-// CVar to enable swapping to nativized vms 
-static TAutoConsoleVariable<int32> CVarRigVMEnableNativizedVMs(TEXT("RigVM.EnableNativizedVMs"), 0, TEXT("if nonzero we enable swapping to nativized VMs."));
+// Controls the nativization level:
+//   0: Disabled — no nativization.
+//   1: Nativized functions only — the compiler substitutes CallExtern for
+//      registered nativized callables, but the rig itself runs as bytecode VM.
+//   2: Fully enabled — additionally swaps the entire VM to a nativized asset
+//      when one is available.
+TAutoConsoleVariable<int32> CVarRigVMEnableNativizedVMs(TEXT("RigVM.EnableNativizedVMs"), 0, TEXT("Controls nativization level: 0=disabled, 1=nativized functions only, 2=fully enabled (swap to nativized VM)."));
 
 URigVMHost::URigVMHost(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
@@ -189,9 +196,11 @@ void URigVMHost::PostLoad()
 				InitializeCDOVM();
 			}
 
-			if (!ensure(VM->ValidateBytecode()))
+			if (!VM->ValidateBytecode())
 			{
 				UE_LOGF(LogRigVM, Warning, "%ls: Invalid bytecode detected. VM will be reset.", *GetPathName());
+				// The byte code tests refuse programs on purpose, so the ensure reports content outside automation only.
+				ensureMsgf(GIsAutomationTesting, TEXT("RigVM bytecode failed validation at load, VM reset: %s"), *GetPathName());
 				VM->Reset(ExtendedExecuteContext);
 			}
 		}
@@ -203,7 +212,7 @@ void URigVMHost::PreSave(FObjectPreSaveContext SaveContext)
 	Super::PreSave(SaveContext);
 
 	GenerateUserDefinedDependenciesData(GetRigVMExtendedExecuteContext());
-	GenerateRequiredPluginsData(GetRigVMExtendedExecuteContext());
+	GenerateRequiredPluginsData(true /* filter self references */);
 }
 
 void URigVMHost::BeginDestroy()
@@ -362,6 +371,19 @@ bool URigVMHost::InitializeVM(const FName& InEventName)
 				}
 			}
 		}
+
+		const TArray<FRigVMExternalVariableDef>& ExternalVariableDefs = VM->GetExternalVariableDefs();
+		for (int32 VariableIndex = 0; VariableIndex < ExternalVariables.Num(); VariableIndex++)
+		{
+			const FRigVMExternalVariable& ExternalVariable = ExternalVariables[VariableIndex];
+			const FRigVMExternalVariableDef& ExternalVariableDef = ExternalVariableDefs[VariableIndex];
+			if (ExternalVariableDef.GetName() != ExternalVariable.GetName() ||
+				ExternalVariableDef.GetProperty() != ExternalVariable.GetProperty() ||
+				ExternalVariable.GetMemory() == nullptr)
+			{
+				return false;
+			}
+		}
 	}
 
 	// update the VM's external variables
@@ -516,13 +538,20 @@ UStruct* URigVMHost::GetVariablesStruct() const
 	return GetClass();
 }
 
-uint8* URigVMHost::GetVariablesMemory() 
+uint8* URigVMHost::GetVariablesMemory()
 {
 	if (GeneratedBy)
 	{
 		return Variables.GetMutableValue().GetMemory();
 	}
 	return (uint8*) this;
+}
+
+const FString& URigVMHost::GetOverrideRootPath() const
+{
+	// GeneratedBy is only set for a blueprint-independent host - the case where the variables live in
+	// the 'Variables' property bag rather than as UPROPERTYs on the class.
+	return GeneratedBy ? RigVMVariableOverrides::BagRootPath : RigVMVariableOverrides::NoRootPath;
 }
 
 FRigVMExternalVariable URigVMHost::GetVariableByName(const FName& InVariableName) const
@@ -717,35 +746,8 @@ bool URigVMHost::Execute(const FName& InEventName)
 
 #if WITH_EDITOR
 
-	// for the last event in the queue - clear the log message queue
-	if (RigVMLog != nullptr && bEnableLogging)
-	{
-		if (bJustRanInit)
-		{
-			RigVMLog->KnownMessages.Reset();
-			LoggedMessages.Reset();
-		}
-		else if(bIsEventLastInQueue)
-		{
-			for (const FRigVMLog::FLogEntry& Entry : RigVMLog->Entries)
-			{
-				if (Entry.FunctionName == NAME_None || Entry.InstructionIndex == INDEX_NONE || Entry.Message.IsEmpty())
-				{
-					continue;
-				}
+	ReportLogEntries(bJustRanInit, bIsEventLastInQueue);
 
-				FString PerInstructionMessage = 
-					FString::Printf(
-						TEXT("Instruction[%d] '%s': '%s'"),
-						Entry.InstructionIndex,
-						*Entry.FunctionName.ToString(),
-						*Entry.Message
-					);
-
-				LogOnce(Entry.Severity, Entry.InstructionIndex, PerInstructionMessage);
-			}
-		}
-	}
 #endif
 
 	if(!bIsEventInQueue || bIsEventLastInQueue) 
@@ -849,13 +851,13 @@ bool URigVMHost::Execute_Internal(const FName& InEventName)
 
 	FRigVMExtendedExecuteContext& ExtendedExecuteContext = GetRigVMExtendedExecuteContext();
 
-	static constexpr TCHAR InvalidatedVMFormat[] = TEXT("%s: Invalidated VM - aborting execution.");
+	static constexpr ANSICHAR InvalidatedVMFormat[] = "%ls: Invalidated VM - aborting execution.";
 	if(VM->IsNativized())
 	{
 		if(!IsValidLowLevel() ||
 			!VM->IsValidLowLevel())
 		{
-			UE_LOG(LogRigVM, Warning, InvalidatedVMFormat, *GetClass()->GetName());
+			UE_LOGF(LogRigVM, Warning, InvalidatedVMFormat, *GetClass()->GetName());
 			return false;
 		}
 	}
@@ -867,7 +869,7 @@ bool URigVMHost::Execute_Internal(const FName& InEventName)
 			|| !VM->IsValidLowLevel()
 		)
 		{
-			UE_LOG(LogRigVM, Warning, InvalidatedVMFormat, *GetClass()->GetName());
+			UE_LOGF(LogRigVM, Warning, InvalidatedVMFormat, *GetClass()->GetName());
 			return false;
 		}
 	}
@@ -880,7 +882,7 @@ bool URigVMHost::Execute_Internal(const FName& InEventName)
 		AccumulatedCycles = 0;
 	}
 #endif
-	
+
 	const bool bSuccess = VM->ExecuteVM(ExtendedExecuteContext, InEventName) != ERigVMExecuteResult::Failed;
 
 #if UE_RIGVM_PROFILE_EXECUTE_UNITS_NUM
@@ -990,6 +992,14 @@ URigVM* URigVMHost::GetVM()
 		check(VM);
 	}
 	return VM;
+}
+
+void URigVMHost::GetNativizedExecutionStatus(int32& OutNativizedCount, int32& OutTotalCount) const
+{
+	// One unit of execution - this rig's own VM. Read directly rather than through GetVM(), which
+	// initializes on demand and is not const; a rig with no VM yet simply has nothing running.
+	OutTotalCount = 1;
+	OutNativizedCount = (VM && VM->IsNativized()) ? 1 : 0;
 }
 
 URigVM* URigVMHost::GetSourceVM() const
@@ -1180,7 +1190,9 @@ void URigVMHost::SwapVMToNativizedIfRequired(UClass* InNativizedClass)
 	// GetNativizedClass can be pretty costly, let's try to skip this if it is not absolutely necessary
 	if(InNativizedClass == nullptr && bNativizedVMEnabled)
 	{
-		const uint32 Hash = VM->GetVMHash(); 
+		// Use the canonical hash (from pass 1, without nativized substitutions)
+		// to match against nativized assets registered with their generation-time hash.
+		const uint32 Hash = VM->GetCanonicalVMHash();
 		if (LastNativizedVMHash.Get(0) == Hash && WeakNativizedVMClass.IsSet())
 		{
 			InNativizedClass = WeakNativizedVMClass.GetValue().Get();
@@ -1209,6 +1221,31 @@ void URigVMHost::SwapVMToNativizedIfRequired(UClass* InNativizedClass)
 
 			LastNativizedVMHash = Hash;
 			WeakNativizedVMClass = InNativizedClass;
+
+			// The only place the decision is observable. A generated class registers itself for the
+			// hash its asset had when the code was generated, so a miss means the asset has moved on
+			// since - and nothing else reports it, the rig just quietly stays on bytecode.
+			// Verbose because most rigs in a project are never nativized, and a miss is normal there.
+			UE_CLOGF(InNativizedClass == nullptr, LogRigVM, Verbose,
+				"%ls: no nativized class registered for canonical VM hash %u; running bytecode.",
+				*GetPathName(), Hash);
+			UE_CLOGF(InNativizedClass != nullptr, LogRigVM, Verbose,
+				"%ls: using nativized class '%ls' for canonical VM hash %u.",
+				*GetPathName(), *InNativizedClass->GetName(), Hash);
+		}
+	}
+
+	// Nativized code reproduces user defined struct layouts in C++. Dropping the class on a layout
+	// change makes both branches below fall back to the bytecode VM rather than reinterpret the
+	// asset's memory through a stale nativized struct.
+	if(InNativizedClass)
+	{
+		if(const URigVMNativized* NativizedCDO = Cast<URigVMNativized>(InNativizedClass->GetDefaultObject()))
+		{
+			if(!NativizedCDO->AreUserDefinedTypeLayoutsValid())
+			{
+				InNativizedClass = nullptr;
+			}
 		}
 	}
 
@@ -1216,6 +1253,10 @@ void URigVMHost::SwapVMToNativizedIfRequired(UClass* InNativizedClass)
 	{
 		if((InNativizedClass == nullptr) || !bNativizedVMEnabled)
 		{
+			// Leaving nativized execution has no counterpart to the two decision logs above: the
+			// branch that gets here was reached without consulting a nativized class at all.
+			UE_LOGF(LogRigVM, Verbose, "%ls: leaving nativized execution; running bytecode.", *GetPathName());
+
 			VM = GetSourceVM();
 			GetRigVMExtendedExecuteContext().ResetNumExecutions();
 #if UE_RIGVM_PROFILE_EXECUTE_UNITS_NUM
@@ -1251,17 +1292,34 @@ void URigVMHost::SwapVMToNativizedIfRequired(UClass* InNativizedClass)
 	}
 }
 
+bool URigVMHost::IsNativizationEnabled()
+{
+	return CVarRigVMEnableNativizedVMs->GetInt() > 0;
+}
+
+bool URigVMHost::IsNativizedVMSwapEnabled()
+{
+	return CVarRigVMEnableNativizedVMs->GetInt() > 1;
+}
+
 bool URigVMHost::AreNativizedVMsEnabled() const
 {
 #if WITH_EDITOR
-	return bEnableNativizedVMs && (CVarRigVMEnableNativizedVMs->GetInt() != 0);
+	return bEnableNativizedVMs && IsNativizedVMSwapEnabled();
 #else
-	return CVarRigVMEnableNativizedVMs->GetInt() != 0;
+	return IsNativizedVMSwapEnabled();
 #endif
 }
 
 bool URigVMHost::CanSwapVMToNativized() const
 {
+	// Only the UI asks this, so the project switch belongs here rather than in the swap itself: with
+	// swapping off there is nothing for the Nativized toggle to do, and a dead toggle reads as broken.
+	if (!IsNativizedVMSwapEnabled())
+	{
+		return false;
+	}
+
 	if (VM == nullptr)
 	{
 		return false;
@@ -1272,7 +1330,7 @@ bool URigVMHost::CanSwapVMToNativized() const
 		return true;
 	}
 
-	const uint32 Hash = VM->GetVMHash();
+	const uint32 Hash = VM->GetCanonicalVMHash();
 	if (LastNativizedVMHash.Get(0) != Hash || !WeakNativizedVMClass.IsSet())
 	{
 		LastNativizedVMHash = Hash;
@@ -1483,7 +1541,12 @@ const TArray<FString>& URigVMHost::GetRequiredPlugins() const
 	return RequiredPlugins;
 }
 
-void URigVMHost::GenerateRequiredPluginsData(FRigVMExtendedExecuteContext& InContext)
+void URigVMHost::GenerateRequiredPluginsData(FRigVMExtendedExecuteContext& Context)
+{
+	return GenerateRequiredPluginsData(true /* filter self references */);
+}
+
+void URigVMHost::GenerateRequiredPluginsData(bool bFilterSelfReferences)
 {
 	RequiredPlugins.Reset();
 	if (VM)
@@ -1503,6 +1566,23 @@ void URigVMHost::GenerateRequiredPluginsData(FRigVMExtendedExecuteContext& InCon
 		{
 			RequiredPlugins.AddUnique(PluginName);
 		}
+	}
+
+	RemoveSelfReferenceInRequiredPluginsData(bFilterSelfReferences);
+}
+
+void URigVMHost::RemoveSelfReferenceInRequiredPluginsData(bool bFilterSelfReferences)
+{
+	if (!bFilterSelfReferences)
+	{
+		return;
+	}
+
+	// Remove self-reference (asset's own containing plugin is not an external dependency)
+	const FString OwnPluginName = RigVMTypeUtils::GetPluginName(GetOutermost());
+	if (!OwnPluginName.IsEmpty())
+	{
+		RequiredPlugins.Remove(OwnPluginName);
 	}
 }
 
@@ -1722,6 +1802,7 @@ void URigVMHost::InitializeFromCDO()
 
 			// copy vm settings
 			VMRuntimeSettings = RuntimeAsset->GetVMRuntimeSettings();
+			UpdateVMSettings();
 		}
 		else
 		{
@@ -1817,13 +1898,8 @@ const TArray<UAssetUserData*>* URigVMHost::GetAssetUserDataArray() const
 
 #if WITH_EDITOR	
 
-void URigVMHost::LogOnce(EMessageSeverity::Type InSeverity, int32 InInstructionIndex, const FString& InMessage)
+void URigVMHost::Log(EMessageSeverity::Type InSeverity, const FString& InMessage)
 {
-	if(LoggedMessages.Contains(InMessage))
-	{
-		return;
-	}
-
 	switch (InSeverity)
 	{
 		case EMessageSeverity::Error:
@@ -1847,8 +1923,100 @@ void URigVMHost::LogOnce(EMessageSeverity::Type InSeverity, int32 InInstructionI
 			break;
 		}
 	}
+}
+
+void URigVMHost::LogOnce(EMessageSeverity::Type InSeverity, int32 InInstructionIndex, const FString& InMessage)
+{
+	if(LoggedMessages.Contains(InMessage))
+	{
+		return;
+	}
+
+	Log(InSeverity, InMessage);
 
 	LoggedMessages.Add(InMessage, true);
+}
+
+void URigVMHost::ReportLogEntries(bool bInJustRanInit, bool bInIsEventLastInQueue)
+{
+	if (RigVMLog == nullptr)
+	{
+		return;
+	}
+
+	if (bInJustRanInit)
+	{
+		if (bEnableLogging)
+		{
+			RigVMLog->KnownMessages.Reset();
+			LoggedMessages.Reset();
+		}
+
+		RigVMLog->ClearReportedFlags();
+		return;
+	}
+
+	if (!bInIsEventLastInQueue)
+	{
+		return;
+	}
+
+	// counts how many times each message has been seen in this report, so that the repeated
+	// iterations of one evaluation can be told apart from the same message arriving again on the
+	// next evaluation. Only entries gathered since the last report are counted.
+	TMap<FString, int32> OccurrencesInReport;
+
+	for (FRigVMLog::FLogEntry& Entry : RigVMLog->Entries)
+	{
+		// entries outlive the evaluation that reported them, since they also drive the notes shown
+		// on the nodes, so only the ones gathered since the last report are forwarded
+		if (Entry.bReported)
+		{
+			continue;
+		}
+
+		// marked before the entry is filtered out below, so that every entry this pass has walked is
+		// left free for FRigVMLog::RemoveRedundantEntries() to collapse
+		Entry.bReported = true;
+
+		if (!bEnableLogging)
+		{
+			continue;
+		}
+
+		if (Entry.FunctionName == NAME_None || Entry.InstructionIndex == INDEX_NONE || Entry.Message.IsEmpty())
+		{
+			continue;
+		}
+
+		const FString PerInstructionMessage =
+			FString::Printf(
+				TEXT("Instruction[%d] '%s': '%s'"),
+				Entry.InstructionIndex,
+				*Entry.FunctionName.ToString(),
+				*Entry.Message
+			);
+
+		if (Entry.bLogOnce)
+		{
+			LogOnce(Entry.Severity, Entry.InstructionIndex, PerInstructionMessage);
+			continue;
+		}
+
+		// an entry which opted out of log-once asked to be reported for each of its executions - a
+		// print node driven by a loop reports every iteration, and those messages are identical
+		// whenever the printed value does not change - so the deduplication key carries the number
+		// of times the message has already been logged. Ten iterations log ten lines, and the same
+		// ten arriving on the next evaluation are recognised and dropped.
+		const int32 Occurrence = OccurrencesInReport.FindOrAdd(PerInstructionMessage, 0)++;
+		const FString DeduplicationKey = FString::Printf(TEXT("%s [%d]"), *PerInstructionMessage, Occurrence);
+
+		if (!LoggedMessages.Contains(DeduplicationKey))
+		{
+			LoggedMessages.Add(DeduplicationKey, true);
+			Log(Entry.Severity, PerInstructionMessage);
+		}
+	}
 }
 
 #endif

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -8,7 +9,7 @@
 
 class USkeletalMesh;
 
-USTRUCT()
+USTRUCT(BlueprintType)
 struct DYNAMICWINDEDITOR_API FDynamicWindJointImportData
 {
 	GENERATED_USTRUCT_BODY()
@@ -18,6 +19,18 @@ struct DYNAMICWINDEDITOR_API FDynamicWindJointImportData
 
 	UPROPERTY(EditAnywhere, Category = "Default")
 	int32 SimulationGroupIndex = 0;
+
+	/** Optional PVE-authored structural segment data. Zero length means unavailable. */
+	UPROPERTY(EditAnywhere, Category = "Default")
+	float AuthoredSegmentLengthM = 0.0f;
+
+	/** Ordered PVE effective-radius samples in meters, paired with distances along the segment. The
+	 *  segment's start and end radii are the first and last entries, so they are not stored separately. */
+	UPROPERTY(EditAnywhere, Category = "Default")
+	TArray<float> AuthoredRadiusSamplesM;
+
+	UPROPERTY(EditAnywhere, Category = "Default")
+	TArray<float> AuthoredSampleDistancesM;
 };
 
 USTRUCT(BlueprintType)

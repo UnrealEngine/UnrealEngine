@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "NiagaraAsyncGpuTraceProvider.h"
 
@@ -51,7 +52,7 @@ class FNiagaraUpdateCollisionGroupMapCS : public FGlobalShader
 	SHADER_USE_PARAMETER_STRUCT(FNiagaraUpdateCollisionGroupMapCS, FGlobalShader);
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
-		SHADER_PARAMETER_UAV(Buffer<UINT>, RWHashTable)
+		SHADER_PARAMETER_UAV(RWStructuredBuffer<uint>, RWHashTable)
 		SHADER_PARAMETER(uint32, HashTableSize)
 		SHADER_PARAMETER_UAV(Buffer<UINT>, RWHashToCollisionGroups)
 		SHADER_PARAMETER_SRV(Buffer<UINT>, NewPrimIdCollisionGroupPairs)
@@ -200,7 +201,7 @@ void FNiagaraAsyncGpuTraceProvider::ClearResults(FRHICommandList& RHICmdList, ES
 	UnsetShaderUAVs(RHICmdList, TraceShader, TraceShader.GetComputeShader());
 }
 
-void FNiagaraAsyncGpuTraceProvider::BuildCollisionGroupHashMap(FRHICommandList& RHICmdList, ERHIFeatureLevel::Type FeatureLevel, FSceneInterface* Scene, const TMap<FPrimitiveComponentId, uint32>& CollisionGroupMap, FCollisionGroupHashMap& Result)
+void FNiagaraAsyncGpuTraceProvider::BuildCollisionGroupHashMap(FRHICommandList& RHICmdList, EShaderPlatform ShaderPlatform, FSceneInterface* Scene, const TMap<FPrimitiveComponentId, uint32>& CollisionGroupMap, FCollisionGroupHashMap& Result)
 {
 	const int32 CollisionMapEntryCount = CollisionGroupMap.Num();
 
@@ -231,10 +232,11 @@ void FNiagaraAsyncGpuTraceProvider::BuildCollisionGroupHashMap(FRHICommandList& 
 		FPrimitiveComponentId PrimId = Entry.Key;
 		uint32 CollisionGroup = Entry.Value;
 
+		// Key by the persistent primitive index rather than the instance data offset, so hits on any instance of an instanced primitive resolve to the primitive's collision group.
 		const FPrimitiveSceneInfo* const PrimitiveSceneInfo = Scene->GetPrimitiveSceneInfo(PrimId);
-		const uint32 GPUSceneInstanceIndex = PrimitiveSceneInfo ? PrimitiveSceneInfo->GetInstanceSceneDataOffset() : INDEX_NONE;
+		const uint32 PersistentPrimitiveIndex = PrimitiveSceneInfo ? uint32(PrimitiveSceneInfo->GetPersistentIndex().Index) : INDEX_NONE;
 
-		PrimIdCollisionGroupPairPtr[0] = GPUSceneInstanceIndex;
+		PrimIdCollisionGroupPairPtr[0] = PersistentPrimitiveIndex;
 		PrimIdCollisionGroupPairPtr[1] = CollisionGroup;
 		PrimIdCollisionGroupPairPtr += 2;
 	}
@@ -256,12 +258,13 @@ void FNiagaraAsyncGpuTraceProvider::BuildCollisionGroupHashMap(FRHICommandList& 
 	RHICmdList.Transition(FRHITransitionInfo(Result.HashToCollisionGroups.UAV, ERHIAccess::Unknown, ERHIAccess::UAVCompute));
 
 	//First we have to clear the buffers. Can probably do this better.
-	NiagaraFillGPUIntBuffer(RHICmdList, FeatureLevel, Result.PrimIdHashTable.UAV, Result.PrimIdHashTable.NumBytes / sizeof(uint32), 0);
+	// PrimIdHashTable is structured (HashTable.ush), NiagaraFillGPUIntBuffer only handles typed buffers.
+	RHICmdList.ClearUAVUint(Result.PrimIdHashTable.UAV, FUintVector4(0, 0, 0, 0));
 	RHICmdList.Transition(FRHITransitionInfo(Result.PrimIdHashTable.UAV, ERHIAccess::UAVCompute, ERHIAccess::UAVCompute));
-	NiagaraFillGPUIntBuffer(RHICmdList, FeatureLevel, Result.HashToCollisionGroups.UAV, Result.HashToCollisionGroups.NumBytes / sizeof(uint32), INDEX_NONE);
+	NiagaraFillGPUIntBuffer(RHICmdList, ShaderPlatform, Result.HashToCollisionGroups.UAV, Result.HashToCollisionGroups.NumBytes / sizeof(uint32), INDEX_NONE);
 	RHICmdList.Transition(FRHITransitionInfo(Result.HashToCollisionGroups.UAV, ERHIAccess::UAVCompute, ERHIAccess::UAVCompute));
 
-	TShaderMapRef<FNiagaraUpdateCollisionGroupMapCS> ComputeShader(GetGlobalShaderMap(GMaxRHIFeatureLevel));
+	TShaderMapRef<FNiagaraUpdateCollisionGroupMapCS> ComputeShader(GetGlobalShaderMap(GMaxRHIShaderPlatform));
 	FRHIComputeShader* ShaderRHI = ComputeShader.GetComputeShader();
 
 	FNiagaraUpdateCollisionGroupMapCS::FParameters Params;

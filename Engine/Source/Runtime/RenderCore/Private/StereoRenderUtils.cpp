@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "StereoRenderUtils.h"
 #include "Misc/App.h"
@@ -49,11 +50,9 @@ static FAutoConsoleVariableRef CVarInstancedStereoIsMultiViewport(
 	TEXT("If true, considers instanced stereo to mean multiviewport since there are now no other instanced stereo paths"),
 	ECVF_Scalability | ECVF_RenderThreadSafe);
 	
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
 RENDERCORE_API FStereoShaderAspects::FStereoShaderAspects(EShaderPlatform Platform) :
 	bInstancedStereoEnabled(false)
 	, bMobileMultiViewEnabled(false)
-	, bInstancedMultiViewportEnabled(false)
 	, bInstancedStereoNative(false)
 	, bMobileMultiViewNative(false)
 {
@@ -100,10 +99,7 @@ RENDERCORE_API FStereoShaderAspects::FStereoShaderAspects(EShaderPlatform Platfo
 	UE_DEBUG_SSA_LOG_BOOL(bMobileMultiViewNative);
 	UE_DEBUG_SSA_LOG(Log, TEXT("---"));
 
-	// DEPRECATED: Since instanced stereo now relies on multi-viewport capability, it cannot be separately enabled from it.
-	bInstancedMultiViewportEnabled = bInstancedStereoNative && bMultiViewportCapable;
-
-	bInstancedStereoEnabled = bInstancedStereoIsMultiViewport ? bInstancedStereoNative && bMultiViewportCapable : bInstancedStereoNative;
+	bInstancedStereoEnabled = bInstancedStereoNative;
 	bMobileMultiViewEnabled = bMobileMultiViewNative;
 
 	UE_DEBUG_SSA_LOG_BOOL(bInstancedStereoEnabled);
@@ -112,17 +108,11 @@ RENDERCORE_API FStereoShaderAspects::FStereoShaderAspects(EShaderPlatform Platfo
 
 	// check the following invariants
 	checkf(!bMobileMultiViewNative || !bInstancedStereoEnabled, TEXT("When a platform supports MMV natively, ISR should not be enabled."));
-	
-	if (!bInstancedStereoIsMultiViewport)
-	{
-		checkf(!bInstancedStereoEnabled || bInstancedMultiViewportEnabled, TEXT("If ISR is enabled, we need either multi-viewport (since we no longer support clip-distance method)."));
-	}
 }
 
 RENDERCORE_API FStereoShaderAspects::FStereoShaderAspects() :
 	bInstancedStereoEnabled(false)
 	, bMobileMultiViewEnabled(false)
-	, bInstancedMultiViewportEnabled(false)
 	, bInstancedStereoNative(false)
 	, bMobileMultiViewNative(false)
 {}
@@ -130,16 +120,9 @@ RENDERCORE_API FStereoShaderAspects::FStereoShaderAspects() :
 FStereoShaderAspects::FStereoShaderAspects(const FStereoShaderAspects& Copy) :
 	bInstancedStereoEnabled(Copy.bInstancedStereoEnabled)
 	, bMobileMultiViewEnabled(Copy.IsMobileMultiViewEnabled())
-	, bInstancedMultiViewportEnabled(Copy.bInstancedMultiViewportEnabled)
 	, bInstancedStereoNative(Copy.bInstancedStereoNative)
 	, bMobileMultiViewNative(Copy.bMobileMultiViewNative)
 {}
-
-bool FStereoShaderAspects::IsInstancedMultiViewportEnabled() const
-{
-	return bInstancedMultiViewportEnabled;
-}
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 RENDERCORE_API void LogISRInit(const UE::StereoRenderUtils::FStereoShaderAspects& Aspects)
 {

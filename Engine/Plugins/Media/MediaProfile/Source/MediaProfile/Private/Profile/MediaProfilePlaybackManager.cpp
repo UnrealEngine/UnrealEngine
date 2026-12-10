@@ -1,4 +1,5 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 
 #include "Profile/MediaProfilePlaybackManager.h"
@@ -23,6 +24,7 @@
 #include "EditorViewportClient.h"
 #include "Framework/Application/SlateApplication.h"
 #include "IAssetViewport.h"
+#include "Internationalization/Internationalization.h"
 #include "LevelEditor.h"
 #include "LevelEditorViewport.h"
 #include "Widgets/SViewport.h"
@@ -89,6 +91,12 @@ namespace MediaProfilePlaybackManager
 			return Super::GetWorld();
 		}
 
+		virtual bool ProcessScreenShots(FViewport* InViewport) override
+		{
+			// Screenshot requests are global and taken by the first viewport drawn; they're meant for the viewports the user sees.
+			return false;
+		}
+
 		virtual void SetPIE(bool bInIsPIE) override
 		{
 			FWorldContext* PIEWorldContext = GEditor->GetPIEWorldContext();
@@ -110,6 +118,13 @@ namespace MediaProfilePlaybackManager
 			}
 			SetViewMode(ViewModeIndex);
 			SetRealtime(true);
+
+			// The last realtime override wins, and starting PIE adds one that disables realtime on every editor viewport. The
+			// capture must keep rendering, so its own override is moved on top.
+			const FText RealtimeOverrideName = NSLOCTEXT("MediaProfilePlaybackManager", "MediaCaptureRealtimeOverride", "Media Capture");
+			constexpr bool bCheckMissingOverride = false;
+			RemoveRealtimeOverride(RealtimeOverrideName, bCheckMissingOverride);
+			AddRealtimeOverride(true, RealtimeOverrideName);
 		}
 
 		void AutoSetPIE()
@@ -1500,7 +1515,7 @@ void UMediaProfilePlaybackManager::ChangeMediaSourceIndex(int32 InOriginalMediaS
 	UMediaPlayer* MediaPlayer = nullptr;
 	if (InOriginalMediaSourceIndex != INDEX_NONE)
 	{
-		MediaPlayer = MediaSourcePlayers.Contains(InOriginalMediaSourceIndex) ? MediaSourcePlayers[InOriginalMediaSourceIndex] : nullptr;
+		MediaPlayer = MediaSourcePlayers.Contains(InOriginalMediaSourceIndex) ? MediaSourcePlayers[InOriginalMediaSourceIndex].Get() : nullptr;
 		int32 LastIndex = INDEX_NONE;
 		for (int32 Index = InOriginalMediaSourceIndex + 1; Index < MediaProfile->NumMediaSources(); ++Index)
 		{
@@ -1643,7 +1658,7 @@ void UMediaProfilePlaybackManager::ChangeMediaOutputIndex(int32 InOriginalMediaO
 	UMediaCapture* MediaCapture = nullptr;
 	if (InOriginalMediaOutputIndex != INDEX_NONE)
 	{
-		MediaCapture = MediaOutputCaptures.Contains(InOriginalMediaOutputIndex) ? MediaOutputCaptures[InOriginalMediaOutputIndex] : nullptr;
+		MediaCapture = MediaOutputCaptures.Contains(InOriginalMediaOutputIndex) ? MediaOutputCaptures[InOriginalMediaOutputIndex].Get() : nullptr;
 		int32 LastIndex = INDEX_NONE;
 		for (int32 Index = InOriginalMediaOutputIndex + 1; Index < MediaProfile->NumMediaOutputs(); ++Index)
 		{

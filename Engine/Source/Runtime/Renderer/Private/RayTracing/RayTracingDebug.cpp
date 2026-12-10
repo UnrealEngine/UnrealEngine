@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "RHI.h"
+#include "RenderUtils.h"
 #include "ScenePrivate.h"
 #include "ScreenPass.h"
 
@@ -53,6 +55,11 @@ namespace RayTracingDebug
 
 		return false;
 	}
+
+	static bool ShouldCompileShaders(EShaderPlatform ShaderPlatform)
+	{
+		return ShouldCompileRayTracingShadersForProject(ShaderPlatform, /*bSupportsSimplifiedMaterial*/ true);
+	}
 }
 
 TAutoConsoleVariable<int32> CVarRayTracingVisualizePickerDomain(
@@ -84,6 +91,13 @@ static TAutoConsoleVariable<bool> CVarRayTracingVisualizeFarField(
 );
 
 static FAutoConsoleVariableDeprecated CVarRayTracingDebugModeOpaqueOnly_Deprecated(TEXT("r.RayTracing.DebugVisualizationMode.OpaqueOnly"), TEXT("r.RayTracing.Visualize.OpaqueOnly"), TEXT("5.6"));
+
+static TAutoConsoleVariable<bool> CVarRayTracingVisualizePrintPayload(
+	TEXT("r.RayTracing.Visualize.PrintPayload"),
+	true,
+	TEXT("Whether to print the material payload under the debug cursor in material based ray tracing visualizations."),
+	ECVF_RenderThreadSafe
+);
 
 static TAutoConsoleVariable<float> CVarRayTracingVisualizeTimingScale(
 	TEXT("r.RayTracing.Visualize.TimingScale"),
@@ -199,10 +213,11 @@ BEGIN_SHADER_PARAMETER_STRUCT(FRayTracingDebugParameters, )
 	SHADER_PARAMETER(uint32, PickerDomain)
 	SHADER_PARAMETER(float, TimingScale)
 	SHADER_PARAMETER(uint32, OpaqueOnly)
+	SHADER_PARAMETER(uint32, PrintPayload)
 	SHADER_PARAMETER(float, TriangleHitCountMaxThreshold)
 	SHADER_PARAMETER(float, TriangleHitCountPerInstanceMaxThreshold)
 	SHADER_PARAMETER(uint32, TopKMostHitInstances)
-	SHADER_PARAMETER(uint32, NumTotalInstances)
+	SHADER_PARAMETER(uint32, NumTLASInstances)
 	SHADER_PARAMETER(uint32, SubstrateDebugDataSizeInUints)
 	SHADER_PARAMETER_RDG_BUFFER_SRV(RaytracingAccelerationStructure, TLAS)
 	SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<float4>, Output)
@@ -216,7 +231,7 @@ BEGIN_SHADER_PARAMETER_STRUCT(FRayTracingDebugParameters, )
 	SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FSceneUniformParameters, SceneUniformBuffer)
 	SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FNaniteRayTracingUniformParameters, NaniteRayTracingUniformBuffer)
 	SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FRayTracingDebugHitStatsUniformBufferParameters, RayTracingDebugHitStatsUniformBuffer)
-	SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FRayTracingLightGrid, LightGridPacked)
+	SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FForwardLightUniformParameters, ForwardLightStruct)
 	SHADER_PARAMETER_STRUCT_INCLUDE(ShaderPrint::FShaderParameters, ShaderPrintUniformBuffer)
 	SHADER_PARAMETER_RDG_BUFFER_UAV(RWBuffer<int>, SubstrateDebugDataUAV)
 	// Inline data
@@ -248,7 +263,7 @@ class FRayTracingDebugRGS : public FGlobalShader
 			return false;
 		}
 
-		return ShouldCompileRayTracingShadersForProject(Parameters.Platform);
+		return RayTracingDebug::ShouldCompileShaders(Parameters.Platform);
 	}
 
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
@@ -327,7 +342,7 @@ public:
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
-		return ShouldCompileRayTracingShadersForProject(Parameters.Platform);
+		return RayTracingDebug::ShouldCompileShaders(Parameters.Platform);
 	}
 
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
@@ -366,7 +381,7 @@ public:
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
-		return ShouldCompileRayTracingShadersForProject(Parameters.Platform);
+		return RayTracingDebug::ShouldCompileShaders(Parameters.Platform);
 	}
 
 	FRayTracingDebugMS() = default;
@@ -404,7 +419,7 @@ public:
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
-		return ShouldCompileRayTracingShadersForProject(Parameters.Platform);
+		return RayTracingDebug::ShouldCompileShaders(Parameters.Platform);
 	}
 
 	static ERayTracingPayloadType GetRayTracingPayloadType(const int32 PermutationId)
@@ -433,7 +448,7 @@ public:
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
-		return ShouldCompileRayTracingShadersForProject(Parameters.Platform);
+		return RayTracingDebug::ShouldCompileShaders(Parameters.Platform);
 	}
 
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
@@ -542,7 +557,7 @@ class FRayTracingPickingRGS : public FGlobalShader
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
-		return ShouldCompileRayTracingShadersForProject(Parameters.Platform);
+		return RayTracingDebug::ShouldCompileShaders(Parameters.Platform);
 	}
 
 	static ERayTracingPayloadType GetRayTracingPayloadType(const int32 PermutationId)
@@ -968,7 +983,7 @@ static bool IsRayTracingPickingEnabled(uint32 DebugVisualizationMode)
 void FDeferredShadingSceneRenderer::PrepareRayTracingDebug(const FSceneViewFamily& ViewFamily, TArray<FRHIRayTracingShader*>& OutRayGenShaders)
 {
 	// Declare all RayGen shaders that require material closest hit shaders to be bound
-	bool bEnabled = ViewFamily.EngineShowFlags.RayTracingDebug && ShouldRenderRayTracingEffect(true, ERayTracingPipelineCompatibilityFlags::FullPipeline, ViewFamily);
+	bool bEnabled = ViewFamily.EngineShowFlags.RayTracingDebug && ShouldRenderRayTracingEffect(true, ERayTracingPipelineCompatibilityFlags::FullPipeline | ERayTracingPipelineCompatibilityFlags::SimplifiedMaterialPipeline, ViewFamily);
 	if (bEnabled)
 	{
 		{
@@ -1002,7 +1017,7 @@ static FRDGBufferRef RayTracingPerformPicking(
 	SharedParameters.InstanceBuffer = GraphBuilder.CreateSRV(RayTracingScene.GetInstanceBuffer(LayerToTrace, View.GetRayTracingSceneViewHandle()));
 	SharedParameters.ViewUniformBuffer = View.ViewUniformBuffer;
 	SharedParameters.SceneUniformBuffer = GetSceneUniformBufferRef(GraphBuilder, View); // TODO: use a separate params structure
-	SharedParameters.NaniteRayTracingUniformBuffer = Nanite::GRayTracingManager.GetUniformBuffer();
+	SharedParameters.NaniteRayTracingUniformBuffer = Nanite::GetRayTracingUniformBuffer(GraphBuilder);
 	SharedParameters.PickingOutput = GraphBuilder.CreateUAV(PickingBuffer);
 
 	if (bInlineRayTracing)
@@ -1027,11 +1042,12 @@ static FRDGBufferRef RayTracingPerformPicking(
 		FRayTracingPickingRGS::FParameters* RayGenParameters = GraphBuilder.AllocParameters<FRayTracingPickingRGS::FParameters>();
 		RayGenParameters->SharedParameters = SharedParameters;
 
-		FGlobalShaderMap* ShaderMap = GetGlobalShaderMap(GMaxRHIFeatureLevel);
+		FGlobalShaderMap* ShaderMap = GetGlobalShaderMap(GMaxRHIShaderPlatform);
 		auto RayGenShader = ShaderMap->GetShader<FRayTracingPickingRGS>();
 
 		FRayTracingPipelineStateInitializer Initializer;
-		Initializer.MaxPayloadSizeInBytes = GetRayTracingPayloadTypeMaxSize(ERayTracingPayloadType::RayTracingDebug);
+		Initializer.MaxPayloadSizeInBytes = GetRayTracingPayloadTypeMaxSize(ERayTracingPayloadType::RayTracingDebug, Scene.GetShaderPlatform());
+		Initializer.bAllowOpacityMicromaps = AreOpacityMicromapsEnabled();
 
 		const FShaderBindingLayout* ShaderBindingLayout = RayTracing::GetShaderBindingLayout(Scene.GetShaderPlatform());
 		if (ShaderBindingLayout)
@@ -1276,11 +1292,12 @@ static FRDGBufferRef RayTracingPerformHitStatsPerPrimitive(
 {
 	const FRayTracingScene& RayTracingScene = Scene.RayTracingScene;
 
-	FGlobalShaderMap* ShaderMap = GetGlobalShaderMap(GMaxRHIFeatureLevel);
+	FGlobalShaderMap* ShaderMap = GetGlobalShaderMap(GMaxRHIShaderPlatform);
 	auto RayGenShader = ShaderMap->GetShader<FRayTracingDebugHitStatsRGS>();
 
 	FRayTracingPipelineStateInitializer Initializer;
-	Initializer.MaxPayloadSizeInBytes = GetRayTracingPayloadTypeMaxSize(ERayTracingPayloadType::RayTracingDebug);
+	Initializer.MaxPayloadSizeInBytes = GetRayTracingPayloadTypeMaxSize(ERayTracingPayloadType::RayTracingDebug, Scene.GetShaderPlatform());
+	Initializer.bAllowOpacityMicromaps = AreOpacityMicromapsEnabled();
 	
 	const FShaderBindingLayout* ShaderBindingLayout = RayTracing::GetShaderBindingLayout(Scene.GetShaderPlatform());
 	if (ShaderBindingLayout)
@@ -1306,10 +1323,9 @@ static FRDGBufferRef RayTracingPerformHitStatsPerPrimitive(
 
 	FShaderBindingTableRHIRef HitStatsSBT = Scene.RayTracingSBT.AllocateTransientRHI(GraphBuilder.RHICmdList, ERayTracingShaderBindingMode::RTPSO, ERayTracingHitGroupIndexingMode::Allow, Initializer.GetMaxLocalBindingDataSize());
 
-	// TODO: Should check RayTracingScene for actual number of instances instead of max number in FRHIRayTracingScene initializer
-	const uint32 NumInstancesInTLAS = FMath::Max(RayTracingScene.GetRHIRayTracingSceneChecked(LayerToTrace, View.GetRayTracingSceneViewHandle())->GetInitializer().MaxNumInstances, (uint32)CVarRayTracingVisualizeHitCountTopKHits.GetValueOnRenderThread());
-	FRDGBufferDesc HitStatsPerPrimitiveBufferDesc = FRDGBufferDesc::CreateStructuredDesc(sizeof(FRayTracingHitStatsEntry), NumInstancesInTLAS);
-	HitStatsPerPrimitiveBufferDesc.Usage = EBufferUsageFlags(HitStatsPerPrimitiveBufferDesc.Usage | BUF_SourceCopy);
+	const uint32 NumTLASInstances = FMath::Max(RayTracingScene.GetNumTLASInstances(LayerToTrace, View.GetRayTracingSceneViewHandle()), (uint32)CVarRayTracingVisualizeHitCountTopKHits.GetValueOnRenderThread());
+	FRDGBufferDesc HitStatsPerPrimitiveBufferDesc = FRDGBufferDesc::CreateStructuredDesc(sizeof(FRayTracingHitStatsEntry), FMath::Max(NumTLASInstances, 1u));
+	HitStatsPerPrimitiveBufferDesc.Usage |= EBufferUsageFlags::SourceCopy;
 	FRDGBufferRef HitStatsBuffer = GraphBuilder.CreateBuffer(HitStatsPerPrimitiveBufferDesc, TEXT("RayTracingDebug.HitStatsBuffer"));
 	
 	FRayTracingDebugHitStatsUniformBufferParameters* DebugHitStatsUniformBufferParameters = GraphBuilder.AllocParameters<FRayTracingDebugHitStatsUniformBufferParameters>();
@@ -1321,7 +1337,7 @@ static FRDGBufferRef RayTracingPerformHitStatsPerPrimitive(
 	RayGenParameters->OpaqueOnly = IsRayTracingVisualizeOpaqueOnly() ? 1 : 0;
 	RayGenParameters->ViewUniformBuffer = View.ViewUniformBuffer;
 	RayGenParameters->SceneUniformBuffer = GetSceneUniformBufferRef(GraphBuilder, View); // TODO: use a separate params structure
-	RayGenParameters->NaniteRayTracingUniformBuffer = Nanite::GRayTracingManager.GetUniformBuffer();
+	RayGenParameters->NaniteRayTracingUniformBuffer = Nanite::GetRayTracingUniformBuffer(GraphBuilder);
 	RayGenParameters->RayTracingDebugHitStatsUniformBuffer = DebugHitStatsUniformBuffer;
 
 	AddClearUAVPass(GraphBuilder, DebugHitStatsUniformBufferParameters->HitStatsOutput, 0);
@@ -1418,7 +1434,7 @@ static FRDGBufferRef RayTracingPerformHitStatsPerPrimitive(
 }
 
 
-static void RayTracingDrawInstances(FRDGBuilder& GraphBuilder, const FViewInfo& View, FRDGTextureRef OutputTexture, FRDGTextureRef SceneDepthTexture, FRDGBufferRef InstanceExtraDataBuffer, uint32 NumInstances, bool bWireframe)
+static void RayTracingDrawInstances(FRDGBuilder& GraphBuilder, const FViewInfo& View, FRDGTextureRef OutputTexture, FRDGTextureRef SceneDepthTexture, FRDGBufferRef InstanceExtraDataBuffer, uint32 NumTLASInstances, bool bWireframe)
 {
 	TShaderMapRef<FRayTracingDebugInstanceOverlapVS> VertexShader(View.ShaderMap);
 	TShaderMapRef<FRayTracingDebugInstanceOverlapPS> PixelShader(View.ShaderMap);
@@ -1443,7 +1459,7 @@ static void RayTracingDrawInstances(FRDGBuilder& GraphBuilder, const FViewInfo& 
 		RDG_EVENT_NAME("RayTracingDebug::DrawInstances"),
 		PassParameters,
 		ERDGPassFlags::Raster,
-		[&View, VertexShader, PixelShader, PassParameters, NumInstances, bWireframe](FRDGAsyncTask, FRHICommandList& RHICmdList)
+		[&View, VertexShader, PixelShader, PassParameters, NumTLASInstances, bWireframe](FRDGAsyncTask, FRHICommandList& RHICmdList)
 		{
 			FGraphicsPipelineStateInitializer GraphicsPSOInit;
 			RHICmdList.ApplyCachedRenderTargets(GraphicsPSOInit);
@@ -1465,7 +1481,7 @@ static void RayTracingDrawInstances(FRDGBuilder& GraphBuilder, const FViewInfo& 
 			RHICmdList.SetStreamSource(0, GetUnitCubeVertexBuffer(), 0);
 
 			const FBufferRHIRef IndexBufferRHI = bWireframe ? GRayTracingInstanceLineAABBIndexBuffer.IndexBufferRHI  : GetUnitCubeIndexBuffer();
-			RHICmdList.DrawIndexedPrimitive(IndexBufferRHI, 0, 0, 8, 0, 12, NumInstances);
+			RHICmdList.DrawIndexedPrimitive(IndexBufferRHI, 0, 0, 8, 0, 12, NumTLASInstances);
 		});
 }
 
@@ -1510,7 +1526,7 @@ static void DrawInstanceOverlap(FRDGBuilder& GraphBuilder, const FScene& Scene, 
 		InstanceOverlapTexture,
 		SceneDepthTexture,
 		Scene.RayTracingScene.GetInstanceExtraDataBuffer(LayerToTrace, View.GetRayTracingSceneViewHandle()),
-		Scene.RayTracingScene.GetNumNativeInstances(LayerToTrace, View.GetRayTracingSceneViewHandle()),
+		Scene.RayTracingScene.GetNumTLASInstances(LayerToTrace, View.GetRayTracingSceneViewHandle()),
 		false);
 
 	// Calculate heatmap of instance overlap and blend it on top of ray tracing debug output
@@ -1545,7 +1561,7 @@ static void DrawInstanceOverlap(FRDGBuilder& GraphBuilder, const FScene& Scene, 
 			SceneColorTexture,
 			SceneDepthTexture,
 			Scene.RayTracingScene.GetInstanceExtraDataBuffer(LayerToTrace, View.GetRayTracingSceneViewHandle()),
-			Scene.RayTracingScene.GetNumNativeInstances(LayerToTrace, View.GetRayTracingSceneViewHandle()),
+			Scene.RayTracingScene.GetNumTLASInstances(LayerToTrace, View.GetRayTracingSceneViewHandle()),
 			true);
 	}
 }
@@ -1617,11 +1633,20 @@ void RenderRayTracingDebug(FRDGBuilder& GraphBuilder, const FScene& Scene, const
 	const uint32 DebugVisualizationMode = GetRaytracingDebugViewModeID(View);
 	const bool bSubstratePixelDebugEnable = DebugVisualizationMode == RAY_TRACING_DEBUG_VIZ_SUBSTRATE_DATA && View.ViewState && Substrate::IsSubstrateEnabled();
 
-	if (bSubstratePixelDebugEnable)
+	const bool bPrintPayload = CVarRayTracingVisualizePrintPayload.GetValueOnRenderThread()
+		&& DebugVisualizationMode != RAY_TRACING_DEBUG_VIZ_SUBSTRATE_DATA
+		&& DebugVisualizationMode != RAY_TRACING_DEBUG_VIZ_BARYCENTRICS
+		&& DebugVisualizationMode != RAY_TRACING_DEBUG_VIZ_TIMING_TRAVERSAL
+		&& DebugVisualizationMode != RAY_TRACING_DEBUG_VIZ_TIMING_ANY_HIT
+		&& !IsRayTracingDebugTraversalMode(DebugVisualizationMode)
+		&& !RequiresRayTracingDebugCHS(DebugVisualizationMode);
+
+	if (bSubstratePixelDebugEnable || bPrintPayload)
 	{
 		ShaderPrint::SetEnabled(true);
 		ShaderPrint::RequestSpaceForLines(1024);
-		ShaderPrint::RequestSpaceForCharacters(1024);
+		ShaderPrint::RequestSpaceForCharacters(2048);
+		ShaderPrint::RequestSpaceForTriangles(16);
 	}
 
 	if (DebugVisualizationMode == RAY_TRACING_DEBUG_VIZ_BARYCENTRICS || DebugVisualizationMode == RAY_TRACING_DEBUG_VIZ_TIMING_TRAVERSAL)
@@ -1688,7 +1713,7 @@ void RenderRayTracingDebug(FRDGBuilder& GraphBuilder, const FScene& Scene, const
 	}
 
 	const bool bInlineRayTracing = ShouldRenderRayTracingEffect(true, ERayTracingPipelineCompatibilityFlags::Inline, View);
-	const bool bRayTracingPipeline = ShouldRenderRayTracingEffect(true, ERayTracingPipelineCompatibilityFlags::FullPipeline, View);
+	const bool bRayTracingPipeline = ShouldRenderRayTracingEffect(true, ERayTracingPipelineCompatibilityFlags::FullPipeline | ERayTracingPipelineCompatibilityFlags::SimplifiedMaterialPipeline, View);
 	if (!bRayTracingPipeline && !(bInlineRayTracing && RayTracingDebugModeSupportsInline(DebugVisualizationMode)))
 	{
 		AddClearUAVPass(GraphBuilder, GraphBuilder.CreateUAV(SceneColorTexture), FLinearColor::Black);
@@ -1697,6 +1722,12 @@ void RenderRayTracingDebug(FRDGBuilder& GraphBuilder, const FScene& Scene, const
 
 	if (DebugVisualizationMode == RAY_TRACING_DEBUG_VIZ_PRIMARY_RAYS)
 	{
+		if (!ShouldRenderRayTracingEffect(true, ERayTracingPipelineCompatibilityFlags::FullPipeline, View))
+		{
+			AddClearUAVPass(GraphBuilder, GraphBuilder.CreateUAV(SceneColorTexture), FLinearColor::Black);
+			return;
+		}
+
 		FRDGTextureRef OutputColor = nullptr;
 		FRDGTextureRef HitDistanceTexture = nullptr;
 
@@ -1756,19 +1787,20 @@ void RenderRayTracingDebug(FRDGBuilder& GraphBuilder, const FScene& Scene, const
 
 	const bool bRequiresDebugCHS = RequiresRayTracingDebugCHS(DebugVisualizationMode);
 
-	const uint32 NumInstances = RayTracingScene.GetNumNativeInstances(LayerToTrace, View.GetRayTracingSceneViewHandle());
+	const uint32 NumTLASInstances = RayTracingScene.GetNumTLASInstances(LayerToTrace, View.GetRayTracingSceneViewHandle());
 
 	FRayTracingDebugParameters SharedParameters;
 	SharedParameters.VisualizationMode = DebugVisualizationMode;
 	SharedParameters.PickerDomain = CVarRayTracingVisualizePickerDomain.GetValueOnRenderThread();
 	SharedParameters.TimingScale = GetRayTracingDebugTimingScale();
 	SharedParameters.OpaqueOnly = IsRayTracingVisualizeOpaqueOnly() ? 1 : 0;
+	SharedParameters.PrintPayload = bPrintPayload ? 1 : 0;
 	SharedParameters.TriangleHitCountMaxThreshold = FMath::Clamp((float)CVarRayTracingVisualizeHitCountMaxThreshold.GetValueOnRenderThread(), 1, 100000);
 	SharedParameters.TriangleHitCountPerInstanceMaxThreshold = FMath::Max(1, CVarRayTracingVisualizeHitCountPerInstanceMaxThreshold.GetValueOnRenderThread());
 	SharedParameters.RayTracingDebugHitStatsUniformBuffer = DebugHitStatsUniformBuffer;
-	SharedParameters.LightGridPacked = View.RayTracingLightGridUniformBuffer;
+	SharedParameters.ForwardLightStruct = View.ForwardLightingResources.ForwardLightUniformBuffer;
 	SharedParameters.TopKMostHitInstances = CVarRayTracingVisualizeHitCountTopKHits.GetValueOnRenderThread();
-	SharedParameters.NumTotalInstances = NumInstances;
+	SharedParameters.NumTLASInstances = NumTLASInstances;
 	ShaderPrint::SetParameters(GraphBuilder, View.ShaderPrintData, SharedParameters.ShaderPrintUniformBuffer);
 
 	SharedParameters.RayTracingSceneMetadata = View.InlineRayTracingBindingDataBuffer ? GraphBuilder.CreateSRV(View.InlineRayTracingBindingDataBuffer) : nullptr;
@@ -1807,7 +1839,7 @@ void RenderRayTracingDebug(FRDGBuilder& GraphBuilder, const FScene& Scene, const
 	SharedParameters.TopKHitStats = GraphBuilder.CreateSRV(StatsBuffer);
 
 	SharedParameters.SceneUniformBuffer = GetSceneUniformBufferRef(GraphBuilder, View); // TODO: use a separate params structure
-	SharedParameters.NaniteRayTracingUniformBuffer = Nanite::GRayTracingManager.GetUniformBuffer();
+	SharedParameters.NaniteRayTracingUniformBuffer = Nanite::GetRayTracingUniformBuffer(GraphBuilder);
 
 	FIntRect ViewRect = View.ViewRect;
 
@@ -1832,7 +1864,8 @@ void RenderRayTracingDebug(FRDGBuilder& GraphBuilder, const FScene& Scene, const
 		if (bRequiresDebugCHS)
 		{
 			FRayTracingPipelineStateInitializer Initializer;
-			Initializer.MaxPayloadSizeInBytes = GetRayTracingPayloadTypeMaxSize(ERayTracingPayloadType::RayTracingDebug);
+			Initializer.MaxPayloadSizeInBytes = GetRayTracingPayloadTypeMaxSize(ERayTracingPayloadType::RayTracingDebug, ShaderPlatform);
+			Initializer.bAllowOpacityMicromaps = AreOpacityMicromapsEnabled();
 
 			const FShaderBindingLayout* ShaderBindingLayout = RayTracing::GetShaderBindingLayout(ShaderPlatform);
 			if (ShaderBindingLayout)
@@ -2093,13 +2126,13 @@ void FDeferredShadingSceneRenderer::RayTracingDisplayPicking(const FRayTracingPi
 	{
 		Writer.DrawLine(FText::FromString(TEXT("   RAY_TRACING_MASK_OPAQUE_SHADOW")), 10, FColor::Yellow);
 	}
-	if (PickingFeedback.Mask & RAY_TRACING_MASK_TRANSLUCENT_SHADOW)
+	if (PickingFeedback.Mask & RAY_TRACING_MASK_NON_OPAQUE_SHADOW)
 	{
-		Writer.DrawLine(FText::FromString(TEXT("   RAY_TRACING_MASK_TRANSLUCENT_SHADOW")), 10, FColor::Yellow);
+		Writer.DrawLine(FText::FromString(TEXT("   RAY_TRACING_MASK_NON_OPAQUE_SHADOW")), 10, FColor::Yellow);
 	}
-	if (PickingFeedback.Mask & RAY_TRACING_MASK_THIN_SHADOW)
+	if (PickingFeedback.Mask & RAY_TRACING_MASK_OPAQUE_GI)
 	{
-		Writer.DrawLine(FText::FromString(TEXT("   RAY_TRACING_MASK_THIN_SHADOW")), 10, FColor::Yellow);
+		Writer.DrawLine(FText::FromString(TEXT("   RAY_TRACING_MASK_OPAQUE_GI")), 10, FColor::Yellow);
 	}
 	if (PickingFeedback.Mask & RAY_TRACING_MASK_HAIR_STRANDS)
 	{
@@ -2151,6 +2184,8 @@ bool IsRayTracingInstanceDebugDataEnabled(const FViewInfo& View)
 
 	return Mode == RAY_TRACING_DEBUG_VIZ_DYNAMIC_INSTANCES
 		|| Mode == RAY_TRACING_DEBUG_VIZ_PROXY_TYPE
+		|| Mode == RAY_TRACING_DEBUG_VIZ_RAY_TRACING_GROUP
+		|| Mode == RAY_TRACING_DEBUG_VIZ_NANITE_ASSEMBLIES
 		|| Mode == RAY_TRACING_DEBUG_VIZ_PICKER;
 #else
 	return false;

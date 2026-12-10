@@ -1,8 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "VulkanDescriptorSets.h"
 #include "VulkanDevice.h"
 #include "VulkanBindlessDescriptorManager.h"
+#include "VulkanContext.h"
 
 TAutoConsoleVariable<int32> GDynamicGlobalUBs(
 	TEXT("r.Vulkan.DynamicGlobalUBs"),
@@ -545,12 +547,30 @@ bool FVulkanDescriptorSetWriter::WriteBindlessUniformBuffer(FVulkanDevice& Devic
 	if (Device.GetBindlessDescriptorManager()->UseDescriptorHeaps())
 	{
 		BindlessUBIndices[DescriptorIndex] = UniformBuffer->GetBindlessHandle().GetIndex();
+		BindlessUniformBlockBindings[DescriptorIndex] = {};
 		return true;
 	}
 	else
 	{
 		const VulkanRHI::FVulkanAllocation& Allocation = UniformBuffer->GetAllocation();
-		const VkDeviceSize Range = UniformBuffer->IsUniformView() ? PLATFORM_MAX_UNIFORM_BUFFER_RANGE : UniformBuffer->GetSize();
-		return WriteUniformBuffer(DescriptorIndex, Allocation.GetBufferHandle(), Allocation.HandleId, UniformBuffer->GetOffset(), Range);
+		return WriteUniformBuffer(DescriptorIndex, Allocation.GetBufferHandle(), Allocation.HandleId, UniformBuffer->GetOffset(), UniformBuffer->GetSize());
+	}
+}
+
+bool FVulkanDescriptorSetWriter::WriteBindlessUniformBlock(uint32 DescriptorIndex, VkDeviceAddress Address, uint32 Size)
+{
+	BindlessUniformBlockBindings[DescriptorIndex] = { Address, Size };
+	return true;
+}
+
+void FVulkanDescriptorSetWriter::UpdateBindlessUniformBlockDescriptors(FVulkanCommandListContext& Context)
+{
+	for (int32 DescriptorIndex = 0; DescriptorIndex < BindlessUniformBlockBindings.Num(); ++DescriptorIndex)
+	{
+		const FBindlessUniformBlockBinding& Binding = BindlessUniformBlockBindings[DescriptorIndex];
+		if (Binding.Address != 0)
+		{
+			BindlessUBIndices[DescriptorIndex] = Context.AllocateTransientUniformBlockDescriptor(Binding.Address, Binding.Size).GetIndex();
+		}
 	}
 }

@@ -1,9 +1,11 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "CQTest.h"
 #include "GameplayTagContainer.h"
 #include "SubsonicEventCollection.h"
 #include "SubsonicEventCollectionObjects.h"
+#include "SubsonicParameterStore.h"
 
 
 namespace UE::Subsonic::Test
@@ -53,16 +55,16 @@ namespace UE::Subsonic::Test
 				USubsonicEventCollectionExecutor* Executor = USubsonicEventCollectionExecutor::Create(
 					*GetTransientPackage(), FName("TestExecutor"), *Collection, INDEX_NONE);
 				ASSERT_THAT(IsNotNull(Executor));
-				
+
 				if (Executor)
 				{
 					ASSERT_THAT(IsTrue(Executor->IsValid()));
 
 					if (Executor->IsValid())
 					{
-						const bool bExecuted = Executor->GetExecutor().ExecuteEvent(Core::TAG_SubsonicCore_Event_Play.GetTag().GetTagName());
+						const bool bExecuted = Executor->GetExecutor().ExecuteEvent(Core::TAG_SubsonicCore_Event_Play.GetTag().GetTagName(), { });
 						ASSERT_THAT(IsTrue(bExecuted));
-					}		
+					}
 				}
 			}
 		}

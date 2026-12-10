@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -23,10 +24,12 @@
 #include "MVVM/ViewModels/OutlinerItemModel.h"
 #include "MVVM/ViewModels/ViewModel.h"
 #include "MVVM/ViewModels/ViewModelIterators.h"
+#include "Misc/Guid.h"
 #include "Templates/SharedPointer.h"
 #include "Templates/UniquePtr.h"
 #include "Tree/ICurveEditorTreeItem.h"
 #include "UObject/NameTypes.h"
+#include "UObject/WeakObjectPtr.h"
 
 #define UE_API SEQUENCER_API
 
@@ -120,6 +123,69 @@ private:
 	
 	TSharedPtr<IKeyArea> KeyArea;
 	const FName ChannelName;
+};
+
+/**
+ * Stages the channels one interactive key-time edit wrote and publishes them as hints together,
+ * which lets sibling channels accept their section's new signature without rebuilding otherwise
+ * unchanged key caches. A channel that cannot be recorded fails the whole record, since a
+ * published hint that misses a written channel would wrongly exclude it from rebuilding, so
+ * failing the record discards every existing hint instead.
+ */
+class FInteractiveKeyEditHintRecord
+{
+public:
+
+	/** Captures the section's pre-edit signature at first touch, which must happen before the edit's first write to it */
+	void CaptureSection(UMovieSceneSection& InSection);
+
+	/**
+	 * Stages a channel this edit wrote. Fails the record for an uncaptured section or a switch
+	 * channel, whose write makes the boundary tracker rewrite companions the edit never names.
+	 * @return False when the record failed
+	 */
+	bool AddChannelEdit(UMovieSceneSection& InSection, const FMovieSceneChannel& InChannel);
+
+	/**
+	 * Stages a channel this edit wrote
+	 * @return False and fails the record when the section or channel is null
+	 */
+	bool AddChannelEdit(UMovieSceneSection* InSection, const FMovieSceneChannel* InChannel);
+
+	/**
+	 * Stages a channel this edit wrote, resolving the section and channel from the model
+	 * @return False and fails the record when the model cannot be resolved
+	 */
+	bool AddChannelEdit(const FChannelModel& InChannel);
+
+	/** Fails the record and discards the hints it staged or published */
+	void Abort();
+
+	/** Discards every section hint this record has published, even one another writer has since replaced */
+	void DiscardPublished();
+
+	/** Clears the record for reuse by the next edit */
+	void Reset();
+
+	/** Publishes a hint for every captured section naming its staged channels */
+	void Commit();
+
+private:
+
+	struct FStagedHint
+	{
+		/** The section's signature captured before the edit's first write to it */
+		FGuid PreEditSignature;
+
+		/** The section's channels this edit wrote */
+		TArray<const FMovieSceneChannel*, TInlineAllocator<8>> Channels;
+	};
+
+	/** Staged hint per captured section. Commit publishes a hint for every entry. */
+	TMap<UMovieSceneSection*, FStagedHint> StagedHints;
+
+	/** Every section this record has published a hint for, discarded together on teardown */
+	TSet<TWeakObjectPtr<UMovieSceneSection>> PublishedSections;
 };
 
 /**

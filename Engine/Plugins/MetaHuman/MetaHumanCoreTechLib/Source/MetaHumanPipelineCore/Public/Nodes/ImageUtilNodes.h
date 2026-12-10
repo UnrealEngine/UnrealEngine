@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -144,6 +145,18 @@ public:
 	UE_API FUEImageToHSImageNode(const FString& InName);
 
 	UE_API virtual bool Process(const TSharedPtr<FPipelineData>& InPipelineData) override;
+};
+
+class FBurnPointsNode : public FNode
+{
+public:
+
+	UE_API FBurnPointsNode(const FString& InName);
+
+	UE_API virtual bool Process(const TSharedPtr<FPipelineData>& InPipelineData) override;
+
+	int32 Size = 1;
+	FColor Color = FColor::Black;
 };
 
 class FBurnContoursNode : public FNode

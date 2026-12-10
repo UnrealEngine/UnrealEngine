@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "WaterVertexFactory.h"
 #include "DataDrivenShaderPlatformInfo.h"
@@ -176,7 +177,7 @@ private:
 		EVertexFactoryFlags::UsedWithMaterials																									\
 		| EVertexFactoryFlags::SupportsDynamicLighting																							\
 		| EVertexFactoryFlags::SupportsPrecisePrevWorldPos																						\
-		| EVertexFactoryFlags::SupportsPrimitiveIdStream																						\
+		| (VF_WATER_SUPPORT_GPU_SCENE ? EVertexFactoryFlags::SupportsGPUSceneNonMobile : EVertexFactoryFlags::None)	/* TODO: support GPUScene on mobile */	\
 		| EVertexFactoryFlags::SupportsRayTracing																								\
 		| EVertexFactoryFlags::SupportsRayTracingDynamicGeometry																				\
 		| EVertexFactoryFlags::SupportsPSOPrecaching																							\

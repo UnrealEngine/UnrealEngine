@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Online/PresenceEOS.h"
 
@@ -9,6 +10,7 @@
 #include "Online/OnlineErrorEpicCommon.h"
 #include "Online/OnlineIdEOS.h"
 #include "Online/OnlineServicesEOS.h"
+#include "Stats/Stats.h"
 #include "Templates/ValueOrError.h"
 
 #include "eos_presence.h"
@@ -211,6 +213,7 @@ TOnlineAsyncOpHandle<FQueryPresence> FPresenceEOS::QueryPresence(FQueryPresence:
 			})
 			.Then([this](TOnlineAsyncOp<FQueryPresence>& InAsyncOp, const EOS_Presence_QueryPresenceCallbackInfo* Data) mutable
 			{
+				QUICK_SCOPE_CYCLE_COUNTER(STAT_EOS_Presence_QueryPresence_Callback);
 				UE_LOGF(LogOnlineServices, Warning, "QueryPresenceResult: [%ls]", *LexToString(Data->ResultCode));
 
 				if (Data->ResultCode == EOS_EResult::EOS_Success)
@@ -535,6 +538,7 @@ TOnlineAsyncOpHandle<FUpdatePresence> FPresenceEOS::UpdatePresence(FUpdatePresen
 	})
 	.Then([this](TOnlineAsyncOp<FUpdatePresence>& InAsyncOp, const EOS_Presence_SetPresenceCallbackInfo* Data) mutable
 	{
+		QUICK_SCOPE_CYCLE_COUNTER(STAT_EOS_Presence_SetPresence_Full_Callback);
 		if (Data->ResultCode == EOS_EResult::EOS_Success)
 		{
 			ClearPresenceRetry(InAsyncOp.GetParams().LocalAccountId);
@@ -543,7 +547,7 @@ TOnlineAsyncOpHandle<FUpdatePresence> FPresenceEOS::UpdatePresence(FUpdatePresen
 		else
 		{
 			const FUpdatePresence::Params& Params = InAsyncOp.GetParams();
-			
+
 			UE_LOGF(LogOnlineServices, Warning, "UpdatePresence: EOS_Presence_SetPresence failed with result [%ls] for user [%ls], scheduling retry", *LexToString(Data->ResultCode), *ToLogString(Params.LocalAccountId));
 			
 			SchedulePresenceRetry(Params.LocalAccountId);
@@ -764,6 +768,7 @@ TOnlineAsyncOpHandle<FPartialUpdatePresence> FPresenceEOS::PartialUpdatePresence
 			})
 			.Then([this](TOnlineAsyncOp<FPartialUpdatePresence>& InAsyncOp, const EOS_Presence_SetPresenceCallbackInfo* Data) mutable
 			{
+				QUICK_SCOPE_CYCLE_COUNTER(STAT_EOS_Presence_SetPresence_Partial_Callback);
 				GetServices<FOnlineServicesEpicCommon>().RemoveEOSSDKFastTick(InAsyncOp);
 
 				if (Data->ResultCode == EOS_EResult::EOS_Success)
@@ -881,16 +886,18 @@ void FPresenceEOS::StartPresenceRetry()
 
 		UE_LOGF(LogOnlineServices, Log, "PresenceEOS: Retrying presence update for user [%ls] (attempt %d)", *ToLogString(LocalAccountId), Retry->RetryCount);
 
-		// Read our optimistic cache — this is the desired state we want EOS to match.
-		TOnlineResult<FGetCachedPresence> CachedPresenceResult = GetCachedPresence({ LocalAccountId, LocalAccountId });
-		if (!CachedPresenceResult.IsOk())
+		// Read our optimistic cache directly. This is the desired product state we want EOS to match.
+		// Deliberately bypasses the virtual GetCachedPresence, since a derived class may override it to return a transformed view.
+		TMap<FAccountId, TSharedRef<FUserPresence>>* LocalUserPresenceList = PresenceLists.Find(LocalAccountId);
+		TSharedRef<FUserPresence>* CachedPresencePtr = LocalUserPresenceList ? LocalUserPresenceList->Find(LocalAccountId) : nullptr;
+		if (!CachedPresencePtr)
 		{
 			UE_LOGF(LogOnlineServices, Warning, "PresenceEOS: Could not get cached presence for retry, clearing. User=[%ls]", *ToLogString(LocalAccountId));
 			ClearPresenceRetry(LocalAccountId);
 			continue;
 		}
 
-		const TSharedRef<const FUserPresence>& CachedPresence = CachedPresenceResult.GetOkValue().Presence;
+		const TSharedRef<const FUserPresence> CachedPresence = *CachedPresencePtr;
 
 		// Read the EOS SDK's own presence cache to determine what it currently has stored.
 		// Build a partial update (FMutations) representing the delta between EOS and our cache.
@@ -1159,6 +1166,7 @@ void FPresenceEOS::UpdateUserPresence(FAccountId LocalAccountId, FAccountId Pres
 
 void FPresenceEOS::HandlePresenceChanged(const EOS_Presence_PresenceChangedCallbackInfo* Data)
 {
+	QUICK_SCOPE_CYCLE_COUNTER(STAT_EOS_Presence_HandlePresenceChanged);
 	if (const FAccountId LocalAccountId = FindAccountId(Data->LocalUserId))
 	{
 		Services.Get<IEpicAccountIdResolver>()->ResolveAccountId(LocalAccountId, Data->PresenceUserId)

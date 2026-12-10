@@ -1,35 +1,34 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "MVVMViewBlueprintCompiler.h"
 
+#include "Algo/AnyOf.h"
 #include "Bindings/MVVMBindingHelper.h"
-#include "Bindings/MVVMConversionFunctionHelper.h"
 #include "Bindings/MVVMFieldPathHelper.h"
 #include "BlueprintEditorSettings.h"
-#include "Blueprint/WidgetTree.h"
+#include "Blueprint/WidgetBlueprintGeneratedClass.h"
 #include "Components/Widget.h"
 #include "Extensions/MVVMBlueprintViewExtension.h"
 #include "Extensions/UIComponent.h"
 #include "HAL/IConsoleManager.h"
-#include "Kismet2/BlueprintEditorUtils.h"
-#include "K2Node_ComponentBoundEvent.h"
-#include "Misc/NamePermissionList.h"
+#include "K2Node_CallFunction.h"
+#include "Materials/Material.h"
+#include "Materials/MaterialInterface.h"
 #include "MVVMBlueprintView.h"
 #include "MVVMBlueprintViewConversionFunction.h"
 #include "MVVMDeveloperProjectSettings.h"
-#include "MVVMMessageLog.h"
-#include "PropertyPermissionList.h"
 #include "MVVMFunctionGraphHelper.h"
+#include "MVVMMessageLog.h"
 #include "MVVMWidgetBlueprintExtension_View.h"
 #include "Node/MVVMK2Node_AreSourcesValidForBinding.h"
 #include "Templates/ValueOrError.h"
 #include "Types/MVVMBindingName.h"
-#include "UObject/LinkerLoad.h"
 #include "UObject/UnrealType.h"
+#include "Validation/MVVMMaterialParameterValidator.h"
 #include "View/MVVMViewClass.h"
 #include "View/MVVMViewModelContextResolver.h"
-#include "Algo/AnyOf.h"
-#include "WidgetBlueprintEditorUtils.h"
+#include "WidgetBlueprint.h"
 
 #define LOCTEXT_NAMESPACE "MVVMViewBlueprintCompiler"
 
@@ -107,7 +106,7 @@ FString PropertyPathToString(const UClass* InSelfContext, const UMVVMBlueprintVi
 		Result << PropertyPath.GetWidgetName();
 		break;
 	case EMVVMBlueprintFieldPathSource::ViewModel:
-		if (const FMVVMBlueprintViewModelContext* SourceViewModelContext = BlueprintView->FindViewModel(PropertyPath.GetViewModelId()))
+		if (const FMVVMBlueprintViewModelContext* SourceViewModelContext = BlueprintView->FindViewModelInHierarchy(PropertyPath.GetViewModelId()))
 		{
 			Result << SourceViewModelContext->GetViewModelName();
 		}
@@ -999,6 +998,60 @@ void FMVVMViewBlueprintCompiler::CreateRequiredProperties(const FWidgetBlueprint
 		}
 	}
 
+	for (const FMVVMBlueprintViewModelContext& ViewModelContext : BlueprintView->GetInheritedViewModels())
+	{
+		if (!ViewModelContext.GetViewModelId().IsValid() || ViewModelGuids.Contains(ViewModelContext.GetViewModelId()))
+		{
+			continue;
+		}
+
+		if (ViewModelContext.GetViewModelClass() == nullptr || !ViewModelContext.IsValid())
+		{
+			continue;
+		}
+
+		ViewModelGuids.Add(ViewModelContext.GetViewModelId());
+
+		FName PropertyName = ViewModelContext.GetViewModelName();
+
+		TSharedRef<FCompilerBindingSource> SourceContext = MakeShared<FCompilerBindingSource>();
+		SourceContext->AuthoritativeClass = ViewModelContext.GetViewModelClass();
+		SourceContext->Name = PropertyName;
+		SourceContext->Type = FCompilerBindingSource::EType::ViewModel;
+		SourceContext->bIsOptional = ViewModelContext.bOptional;
+
+		if (ViewModelContext.CreationType == EMVVMBlueprintViewModelContextCreationType::Manual || ViewModelContext.CreationType == EMVVMBlueprintViewModelContextCreationType::Context)
+		{
+			SourceContext->bIsOptional = true;
+		}
+		else if (ViewModelContext.CreationType == EMVVMBlueprintViewModelContextCreationType::CreateInstance)
+		{
+			SourceContext->bIsOptional = false;
+		}
+
+		SourceContext->bIsInherited = true;
+		NeededBindingSources.Add(SourceContext);
+
+		{
+			FCompilerUserWidgetProperty& SourceVariable = NeededUserWidgetProperties.AddDefaulted_GetRef();
+			SourceVariable.AuthoritativeClass = ViewModelContext.GetViewModelClass();
+			SourceVariable.Name = PropertyName;
+			SourceVariable.DisplayName = ViewModelContext.GetDisplayName();
+			SourceVariable.CategoryName = TEXT("Viewmodel");
+			SourceVariable.Guid = ViewModelContext.GetViewModelId();
+			SourceVariable.CreationType = FCompilerUserWidgetProperty::ECreationType::None;
+			SourceVariable.bPrivate = true;
+			SourceVariable.bReadOnly = true;
+		}
+
+		{
+			FCompilerViewModelCreatorContext& CreatorContext = ViewModelCreatorContexts.AddDefaulted_GetRef();
+			CreatorContext.ViewModelContext = ViewModelContext;
+			CreatorContext.Source = SourceContext;
+			CreatorContext.bIsInherited = true;
+		}
+	}
+
 	TSet<FName> WidgetSourcesCreated;
 	TSet<FName> WidgetUserPropertyCreated;
 	bool bSelfBindingSourceCreated = NeededBindingSources.ContainsByPredicate([](const TSharedRef<FCompilerBindingSource>& Other)
@@ -1049,7 +1102,7 @@ void FMVVMViewBlueprintCompiler::CreateRequiredProperties(const FWidgetBlueprint
 						FieldPathSource = EMVVMBlueprintFieldPathSource::Widget;
 						PropertyPathWidgetName = RawFieldName;
 					}
-					else if (const FMVVMBlueprintViewModelContext* SourceViewModelContext = Self->BlueprintView->FindViewModel(RawFieldName))
+					else if (const FMVVMBlueprintViewModelContext* SourceViewModelContext = Self->BlueprintView->FindViewModelInHierarchy(RawFieldName))
 					{
 						FieldPathSource = EMVVMBlueprintFieldPathSource::ViewModel;
 						PropertyPathViewModelId = SourceViewModelContext->GetViewModelId();
@@ -1131,7 +1184,7 @@ void FMVVMViewBlueprintCompiler::CreateRequiredProperties(const FWidgetBlueprint
 		}
 		case EMVVMBlueprintFieldPathSource::ViewModel:
 		{
-			const FMVVMBlueprintViewModelContext* SourceViewModelContext = Self->BlueprintView->FindViewModel(PropertyPathViewModelId);
+			const FMVVMBlueprintViewModelContext* SourceViewModelContext = Self->BlueprintView->FindViewModelInHierarchy(PropertyPathViewModelId);
 			if (SourceViewModelContext == nullptr)
 			{
 				return MakeError(FText::Format(LOCTEXT("BindingViewModelNotFound", "Could not find viewmodel with GUID {0}."), GetViewModelIdText(PropertyPathViewModelId)));
@@ -1911,6 +1964,263 @@ bool FMVVMViewBlueprintCompiler::PreCompile(UWidgetBlueprintGeneratedClass* Clas
 }
 
 
+namespace MaterialParameterValidationHelpers
+{
+	// Read the literal ParameterName value off the wrapper graph's call-node pin.
+	// bIsLiteral=false when the pin is linked to a property path (parameter name
+	// is a runtime binding; not statically checkable, validator skips). bIsLiteral=true
+	// with Name=NAME_None means the pin holds an empty literal default (author has
+	// not picked a parameter yet); validator emits an unset-name diagnostic.
+	struct FLiteralPinResult
+	{
+		FName Name       = NAME_None;
+		bool  bIsLiteral = false;
+	};
+
+	static FLiteralPinResult GetLiteralParameterNameFromPin(const UEdGraphPin* ParameterNamePin)
+	{
+		FLiteralPinResult Result;
+		if (!ParameterNamePin || ParameterNamePin->LinkedTo.Num() != 0)
+		{
+			return Result;
+		}
+		Result.bIsLiteral = true;
+		const FString& Value = ParameterNamePin->GetDefaultAsString();
+		Result.Name = Value.IsEmpty() ? NAME_None : FName(*Value);
+		return Result;
+	}
+
+	// Locate the pin matching the supplied argument name on the wrapper graph's
+	// K2Node_CallFunction targeting the wrapped UFUNCTION. Returns nullptr if
+	// the wrapper graph has been replaced with a property-path-binding or if
+	// the argument is not present on the call node.
+	static UEdGraphPin* FindArgPinOnWrapperCall(
+		const UMVVMBlueprintViewConversionFunction* Conversion,
+		const UWidgetBlueprint*                     WidgetBlueprint,
+		FName                                       ArgName)
+	{
+		if (!Conversion || !WidgetBlueprint)
+		{
+			return nullptr;
+		}
+
+		UEdGraph* WrapperGraph = Conversion->GetWrapperGraph();
+		if (!WrapperGraph)
+		{
+			return nullptr;
+		}
+
+		const UFunction* WrappedFunction =
+			Conversion->GetConversionFunction().GetFunction(WidgetBlueprint);
+		if (!WrappedFunction)
+		{
+			return nullptr;
+		}
+
+		for (UEdGraphNode* Node : WrapperGraph->Nodes)
+		{
+			UK2Node_CallFunction* CallNode = Cast<UK2Node_CallFunction>(Node);
+			if (!CallNode || CallNode->GetTargetFunction() != WrappedFunction)
+			{
+				continue;
+			}
+			for (UEdGraphPin* Pin : CallNode->Pins)
+			{
+				if (Pin && Pin->GetFName() == ArgName && Pin->Direction == EGPD_Input)
+				{
+					return Pin;
+				}
+			}
+		}
+		return nullptr;
+	}
+
+	// Format the user-facing diagnostic text for a validation outcome.
+	// Returns an empty FText when the outcome is a silent skip; callers should
+	// check Outcome.bEmit before emitting.
+	static FText FormatValidationMessage(
+		const UE::MVVM::MaterialParameterValidator::FValidationOutcome& Outcome,
+		FName                                                        ParameterName,
+		const UMaterialInterface*                                    ResolvedMaterial)
+	{
+		using namespace UE::MVVM::MaterialParameterValidator;
+
+		const FText MaterialPath = ResolvedMaterial
+			? FText::FromString(ResolvedMaterial->GetPathName())
+			: LOCTEXT("UnresolvedMaterial", "<unresolved>");
+		const FText ParameterNameText = FText::FromName(ParameterName);
+
+		switch (Outcome.Scenario)
+		{
+			case EEdgeCaseScenario::Scenario_TypoOnResolvedMaterial:
+				if (ParameterName.IsNone())
+				{
+					return FText::Format(
+						LOCTEXT("MaterialParameterUnset",
+							"Material parameter name is not set on binding targeting '{0}'."),
+						MaterialPath);
+				}
+				return FText::Format(
+					LOCTEXT("MaterialParameterTypo", "Material parameter '{0}' not found on '{1}'."),
+					ParameterNameText, MaterialPath);
+			case EEdgeCaseScenario::Scenario_NullResourceObject:
+			case EEdgeCaseScenario::Scenario_ChainedEmptyPath:
+				return FText::Format(
+					LOCTEXT("MaterialParameterNoResolvableMaterial",
+						"Bound brush/font has no resolvable design-time material; cannot validate '{0}'."),
+					ParameterNameText);
+			case EEdgeCaseScenario::Scenario_NonMaterialResource:
+				return LOCTEXT("MaterialParameterNonMaterial",
+					"Binding targets a non-material resource (e.g. a UTexture); the conversion call would be a runtime no-op.");
+			case EEdgeCaseScenario::Scenario_CrossModeSwap:
+				return LOCTEXT("MaterialParameterCrossModeSwap",
+					"Binding targets a brush whose runtime material differs from its design-time material.");
+			case EEdgeCaseScenario::Scenario_AssetLoadFailed:
+				return FText::Format(
+					LOCTEXT("MaterialParameterAssetLoadFailed",
+						"Bound material asset failed to load at editor time. Cannot validate '{0}'."),
+					ParameterNameText);
+			case EEdgeCaseScenario::Scenario_ViewModelSourced:
+			case EEdgeCaseScenario::Scenario_MidVariant:
+			default:
+				// Silent skip by design; never reached when bEmit is false.
+				return FText::GetEmpty();
+		}
+	}
+} // namespace MaterialParameterValidationHelpers
+
+void FMVVMViewBlueprintCompiler::ValidateMaterialParameterBindings(UWidgetBlueprintGeneratedClass* Class) const
+{
+	using namespace UE::MVVM::MaterialParameterValidator;
+	using namespace MaterialParameterValidationHelpers;
+
+	const EMVVMMaterialParameterValidationMode GlobalMode =
+		GetDefault<UMVVMDeveloperProjectSettings>()->MaterialParameterValidationMode;
+	if (GlobalMode == EMVVMMaterialParameterValidationMode::Off)
+	{
+		return;
+	}
+
+	const UWidgetBlueprint* WidgetBlueprint = WidgetBlueprintCompilerContext.WidgetBlueprint();
+	if (!WidgetBlueprint || !WidgetBlueprint->WidgetTree || !BlueprintView.Get())
+	{
+		return;
+	}
+
+	UClass* SelfContext = WidgetBlueprint->SkeletonGeneratedClass
+		? WidgetBlueprint->SkeletonGeneratedClass
+		: WidgetBlueprint->GeneratedClass;
+
+	static const FName NAME_ArgParameterName(TEXT("ParameterName"));
+	static const FName NAME_ArgMaterial(TEXT("Material"));
+
+	for (const FMVVMBlueprintViewBinding& Binding : BlueprintView->GetBindings())
+	{
+		auto ValidateOneConversion = [&](const UMVVMBlueprintViewConversionFunction* Conversion)
+		{
+			if (!Conversion)
+			{
+				return;
+			}
+			const FMVVMBlueprintFunctionReference& FunctionRef = Conversion->GetConversionFunction();
+			const UFunction* WrappedFunction = FunctionRef.GetFunction(WidgetBlueprint);
+			if (!IsInScopeConversionFunction(WrappedFunction))
+			{
+				return;
+			}
+
+			const UEdGraphPin* ParameterNamePin = FindArgPinOnWrapperCall(Conversion, WidgetBlueprint, NAME_ArgParameterName);
+			const FLiteralPinResult NameResult = GetLiteralParameterNameFromPin(ParameterNamePin);
+			if (!NameResult.bIsLiteral)
+			{
+				// Pin is linked to a property path; parameter name is a runtime
+				// binding, not statically checkable. Skip.
+				return;
+			}
+			const FName ParameterName = NameResult.Name;
+			// ParameterName.IsNone() with bIsLiteral=true means the author has not
+			// picked a parameter yet (pin shows <select parameter>). Flow continues:
+			// when the resolver classifies as Scenario_TypoOnResolvedMaterial with a
+			// non-null ResolvedMaterial, FormatValidationMessage emits the unset-name
+			// diagnostic. Otherwise the resolution-failure scenario (NullResourceObject,
+			// ChainedEmptyPath, etc.) classifies the binding and supersedes the unset-
+			// name path.
+
+			const UEdGraphPin* MaterialArgPin = FindArgPinOnWrapperCall(Conversion, WidgetBlueprint, NAME_ArgMaterial);
+
+			// DestinationPath is correct for both forward and reverse invocations: the in-scope
+			// Conv_Set*Parameter functions are inherently one-way Brush/Font writers and no
+			// in-scope library exposes an inverse. The reverse-direction call below therefore
+			// always exits at the IsInScopeConversionFunction gate before reaching this resolver.
+			const UMaterialInterface* ResolvedMaterial = nullptr;
+			EEdgeCaseScenario         Scenario = EEdgeCaseScenario::Scenario_NullResourceObject;
+			ResolveMaterialForBinding(
+				WrappedFunction,
+				Binding.DestinationPath,
+				MaterialArgPin,
+				WidgetBlueprint->WidgetTree,
+				SelfContext,
+				WidgetBlueprint,
+				ResolvedMaterial,
+				Scenario);
+
+			// Happy-path typo classification fires only when the material
+			// resolves cleanly. Otherwise, the scenario the resolver returned
+			// is the binding's classification.
+			if (Scenario == EEdgeCaseScenario::Scenario_TypoOnResolvedMaterial && ResolvedMaterial)
+			{
+				TArray<FName> Names;
+				EnumerateParameters(ResolvedMaterial, WrappedFunction, Names);
+				if (Names.Num() == 0)
+				{
+					// A MaterialInstance's parameter cache is empty until hydrated, which
+					// does not happen on the user-Compile pass. The base UMaterial owns the
+					// parameter name set (an MI overrides values, never names) and enumerates
+					// even when the MI cache is cold; consult it before classifying.
+					if (const UMaterial* BaseMaterial = ResolvedMaterial->GetMaterial())
+					{
+						EnumerateParameters(BaseMaterial, WrappedFunction, Names);
+					}
+				}
+				if (Names.Num() == 0)
+				{
+					// Both MI and base report no parameters (e.g. load-time compile before
+					// the base UMaterial is loaded). Short-circuit so every binding is not
+					// flagged "not found"; genuine typos are still caught once materials load.
+					return;
+				}
+				if (Names.Contains(ParameterName))
+				{
+					// Valid binding; nothing to emit.
+					return;
+				}
+				// Fall through and emit the typo error per ComputeOutcome.
+			}
+
+			const FValidationOutcome Outcome = ComputeOutcome(Scenario, GlobalMode);
+			if (!Outcome.bEmit)
+			{
+				return;
+			}
+
+			// Route both to the compiler MessageLog AND to the per-binding row
+			// UI's error overlay (via BlueprintView->AddMessageToBinding).
+			const FText Message = FormatValidationMessage(Outcome, ParameterName, ResolvedMaterial);
+			const Compiler::EMessageType MessageType = (Outcome.Severity == EMessageSeverity::Error)
+				? Compiler::EMessageType::Error
+				: Compiler::EMessageType::Warning;
+			AddMessageForBinding(Binding, Message, MessageType, FMVVMBlueprintPinId());
+		};
+
+		// Both directions are validated against DestinationPath; the reverse-direction
+		// call exits at the in-scope gate because no in-scope library exposes an inverse
+		// of Conv_Set*Parameter.
+		ValidateOneConversion(Binding.Conversion.GetConversionFunction(/*bSourceToDestination=*/true));
+		ValidateOneConversion(Binding.Conversion.GetConversionFunction(/*bSourceToDestination=*/false));
+	}
+}
+
+
 bool FMVVMViewBlueprintCompiler::Compile(UWidgetBlueprintGeneratedClass* Class, UMVVMViewClass* ViewExtension)
 {
 	if (!AreStepsValid())
@@ -2534,6 +2844,11 @@ void FMVVMViewBlueprintCompiler::PreCompileViewModelCreatorContexts(UWidgetBluep
 {
 	for (FCompilerViewModelCreatorContext& SourceCreatorContext : ViewModelCreatorContexts)
 	{
+		if (SourceCreatorContext.bIsInherited)
+		{
+			continue;
+		}
+
 		const FMVVMBlueprintViewModelContext& ViewModelContext = SourceCreatorContext.ViewModelContext;
 		checkf(ViewModelContext.GetViewModelClass(), TEXT("The viewmodel class is invalid. It was checked in CreateSourceList"));
 
@@ -2761,6 +3076,26 @@ void FMVVMViewBlueprintCompiler::CompileSources(const FCompiledBindingLibraryCom
 
 	for (FCompilerViewModelCreatorContext& SourceCreatorContext : ViewModelCreatorContexts)
 	{
+		if (SourceCreatorContext.bIsInherited)
+		{
+			const FMVVMBlueprintViewModelContext& ViewModelContext = SourceCreatorContext.ViewModelContext;
+			FMVVMViewClass_Source CompiledSourceCreator;
+			CompiledSourceCreator.ExpectedSourceType = ViewModelContext.GetViewModelClass();
+			CompiledSourceCreator.PropertyName = ViewModelContext.GetViewModelName();
+			CompiledSourceCreator.Flags = (uint16)FMVVMViewClass_Source::EFlags::IsUserWidgetProperty
+				| (uint16)FMVVMViewClass_Source::EFlags::SetUserWidgetProperty
+				| (uint16)FMVVMViewClass_Source::EFlags::IsOptional
+				| (uint16)FMVVMViewClass_Source::EFlags::CanBeSet
+				| (uint16)FMVVMViewClass_Source::EFlags::IsViewModel;
+
+			FSortData SortData;
+			SortData.Source = SourceCreatorContext.Source.ToSharedRef();
+			SortDatas.Add(CompiledSourceCreator.GetName(), SortData);
+
+			UnsortedSourceCreators.Add(MoveTemp(CompiledSourceCreator));
+			continue;
+		}
+
 		const FMVVMBlueprintViewModelContext& ViewModelContext = SourceCreatorContext.ViewModelContext;
 		FMVVMViewClass_Source CompiledSourceCreator;
 
@@ -2776,7 +3111,7 @@ void FMVVMViewBlueprintCompiler::CompileSources(const FCompiledBindingLibraryCom
 		bool bExposeInstanceInEditor = false;
 		bool bGlobalViewModelCollectionUpdate = false;
 		bool bAlwaysExecuteBindingsOnSetSource =  GetDefault<UMVVMDeveloperProjectSettings>()->bForceExecuteBindingsOnSetSource;
-		bool bParentContextReference = false;
+		bool bContextReference = false;
 
 		if (ViewModelContext.CreationType == EMVVMBlueprintViewModelContextCreationType::Manual)
 		{
@@ -2860,7 +3195,7 @@ void FMVVMViewBlueprintCompiler::CompileSources(const FCompiledBindingLibraryCom
 		{
 			ensure(bCanBeSet == false);
 			ensure(bIsOptional == true);
-			bParentContextReference = true;
+			bContextReference = true;
 		}
 		else
 		{
@@ -2902,7 +3237,7 @@ void FMVVMViewBlueprintCompiler::CompileSources(const FCompiledBindingLibraryCom
 		CompiledSourceCreator.Flags |= bExposeInstanceInEditor ? (uint16)FMVVMViewClass_Source::EFlags::IsViewModelInstanceExposed : 0;
 		CompiledSourceCreator.Flags |= bGlobalViewModelCollectionUpdate ? (uint16)FMVVMViewClass_Source::EFlags::GlobalViewModelCollectionUpdate : 0;
 		CompiledSourceCreator.Flags |= bAlwaysExecuteBindingsOnSetSource ? (uint16)FMVVMViewClass_Source::EFlags::AlwaysExecuteBindingsOnSetSource : 0;
-		CompiledSourceCreator.Flags |= bParentContextReference ? (uint16)FMVVMViewClass_Source::EFlags::ParentContextReference : 0;
+		CompiledSourceCreator.Flags |= bContextReference ? (uint16)FMVVMViewClass_Source::EFlags::ContextReference : 0;
 
 		{
 			FSortData SortData;
@@ -3326,6 +3661,8 @@ void FMVVMViewBlueprintCompiler::PreCompileBindings(UWidgetBlueprintGeneratedCla
 			ViewModelDynamic->NotificationIdLibraryCompilerHandle = FieldIdResult.GetValue();
 		}
 	}
+
+	ValidateMaterialParameterBindings(Class);
 }
 
 
@@ -3641,33 +3978,8 @@ void FMVVMViewBlueprintCompiler::PreCompileEvents(UWidgetBlueprintGeneratedClass
 
 		//todo ? this doesn't support long path?
 
-		FName SourceName;
-		switch (EventPtr->GetEventPath().GetSource(WidgetBlueprintCompilerContext.WidgetBlueprint()))
-		{
-		case EMVVMBlueprintFieldPathSource::SelfContext:
-			SourceName = WidgetBlueprintCompilerContext.WidgetBlueprint()->GetFName();
-			break;
-		case EMVVMBlueprintFieldPathSource::Widget:
-		{
-			FName WidgetName = EventPtr->GetEventPath().GetWidgetName();
-			checkf(!WidgetName.IsNone(), TEXT("The destination should have been checked and set bAreSourceContextsValid."));
-			const bool bSourceIsUserWidget = WidgetName == Class->ClassGeneratedBy->GetFName();
-			ensure(!bSourceIsUserWidget);
-			
-			SourceName = WidgetName;
-			break;
-		}
-		case EMVVMBlueprintFieldPathSource::ViewModel:
-		{
-			const FMVVMBlueprintViewModelContext* SourceViewModelContext = BlueprintView->FindViewModel(EventPtr->GetEventPath().GetViewModelId());
-			check(SourceViewModelContext);
-			FName ViewModelName = SourceViewModelContext->GetViewModelName();
-			SourceName = ViewModelName;
-			break;
-		}
-		default:
-			ensureAlwaysMsgf(false, TEXT("An EMVVMBlueprintFieldPathSource case was not checked."));
-		}
+		const TSharedPtr<FCompilerBindingSource>& EventSource = EventPathResult.GetValue().OptionalSource;
+		const FName SourceName = EventSource ? EventSource->Name : FName();
 
 		// No need to add the generated function to the field compiler.
 		//They are in the BP generated code.
@@ -3800,7 +4112,7 @@ void FMVVMViewBlueprintCompiler::PreCompileConditions(UWidgetBlueprintGeneratedC
 		}
 		case EMVVMBlueprintFieldPathSource::ViewModel:
 		{
-			const FMVVMBlueprintViewModelContext* SourceViewModelContext = BlueprintView->FindViewModel(ConditionPtr->GetConditionPath().GetViewModelId());
+			const FMVVMBlueprintViewModelContext* SourceViewModelContext = BlueprintView->FindViewModelInHierarchy(ConditionPtr->GetConditionPath().GetViewModelId());
 			check(SourceViewModelContext);
 			FName ViewModelName = SourceViewModelContext->GetViewModelName();
 			SourceName = ViewModelName;
@@ -4256,7 +4568,7 @@ TValueOrError<FMVVMViewBlueprintCompiler::FGetFieldsResult, FText> FMVVMViewBlue
 				DestinationWidgetName = FieldName;
 				PropertyPathFields.RemoveAt(0);
 			}
-			else if (const FMVVMBlueprintViewModelContext* SourceViewModelContext = BlueprintView->FindViewModel(FieldName))
+			else if (const FMVVMBlueprintViewModelContext* SourceViewModelContext = BlueprintView->FindViewModelInHierarchy(FieldName))
 			{
 				FieldPathSource = EMVVMBlueprintFieldPathSource::ViewModel;
 				ViewModelId = SourceViewModelContext->GetViewModelId();
@@ -4672,53 +4984,8 @@ UMVVMViewClassExtension* FMVVMViewBlueprintCompiler::CreateViewClassExtension(TS
 
 bool FMVVMViewBlueprintCompiler::IsPropertyPathValid(const UBlueprint* Context, TArrayView<const FMVVMConstFieldVariant> PropertyPath)
 {
-	const UStruct* CurrentContainer = Context->GeneratedClass ? Context->GeneratedClass : Context->SkeletonGeneratedClass;
-	int32 PathLength = PropertyPath.Num();
-	for (int32 Index = 0; Index < PathLength; Index++)
-	{
-		const FMVVMConstFieldVariant& Field = PropertyPath[Index];
-
-		if (CurrentContainer == nullptr)
-		{
-			return false;
-		}
-		if (Field.IsEmpty())
-		{
-			return false;
-		}
-		if (Field.IsProperty())
-		{
-			if (Field.GetProperty() == nullptr)
-			{
-				return false;
-			}
-
-			if (!GetDefault<UMVVMDeveloperProjectSettings>()->IsPropertyAllowed(Context, CurrentContainer, Field.GetProperty()))
-			{
-				return false;
-			}
-		}
-		if (Field.IsFunction())
-		{
-			if (Field.GetFunction() == nullptr)
-			{
-				return false;
-			}
-			const UClass* CurrentContainerAsClass = Cast<const UClass>(CurrentContainer);
-			if (CurrentContainerAsClass == nullptr)
-			{
-				return false;
-			}
-			if (!GetDefault<UMVVMDeveloperProjectSettings>()->IsFunctionAllowed(Context, CurrentContainerAsClass, Field.GetFunction()))
-			{
-				return false;
-			}
-		}
-
-		TValueOrError<const UStruct*, void> FieldAsContainerResult = UE::MVVM::FieldPathHelper::GetFieldAsContainer(Field);
-		CurrentContainer = FieldAsContainerResult.HasValue() ? FieldAsContainerResult.GetValue() : nullptr;
-	}
-	return true;
+	const UStruct* RootContainer = Context->GeneratedClass ? Context->GeneratedClass : Context->SkeletonGeneratedClass;
+	return GetDefault<UMVVMDeveloperProjectSettings>()->IsPropertyPathAllowed(Context, RootContainer, PropertyPath);
 }
 
 bool FMVVMViewBlueprintCompiler::CanBeSetInNative(TArrayView<const FMVVMConstFieldVariant> PropertyPath)
@@ -4816,4 +5083,4 @@ void FMVVMViewBlueprintCompiler::TestGenerateSetter(const UBlueprint* Context, F
 
 } //namespace
 
-#undef LOCTEXT_NAMESPACE
+#undef LOCTEXT_NAMESPACE

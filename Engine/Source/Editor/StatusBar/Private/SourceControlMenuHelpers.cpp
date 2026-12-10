@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "SourceControlMenuHelpers.h"
 #include "SourceControlOperations.h"
@@ -159,7 +160,7 @@ bool FSourceControlCommands::SubmitContent_IsVisible()
 		return false;
 	}
 
-	if (ISourceControlModule::Get().GetProvider().GetName() == SourceControlProviders::GetUrcProviderName())
+	if (ISourceControlModule::Get().GetProvider().GetName() == SourceControlProviders::GetLoreProviderName())
 	{
 		return false;
 	}
@@ -174,7 +175,7 @@ bool FSourceControlCommands::ViewSnapshotHistory_CanExecute()
 
 bool FSourceControlCommands::ViewSnapshotHistory_IsVisible()
 {
-	return ISourceControlModule::Get().GetProvider().GetName() == SourceControlProviders::GetUrcProviderName();
+	return ISourceControlModule::Get().GetProvider().GetName() == SourceControlProviders::GetLoreProviderName();
 }
 
 bool FSourceControlCommands::ViewBranchExplorer_CanExecute()
@@ -184,12 +185,12 @@ bool FSourceControlCommands::ViewBranchExplorer_CanExecute()
 
 bool FSourceControlCommands::ViewBranchExplorer_IsVisible()
 {
-	if (IConsoleManager::Get().FindConsoleObject(TEXT("UnrealRevisionControl.FocusBranchExplorer")) == nullptr)
+	if (IConsoleManager::Get().FindConsoleObject(TEXT("LoreSourceControl.FocusBranchExplorer")) == nullptr)
 	{
 		return false;
 	}
 
-	return ISourceControlModule::Get().GetProvider().GetName() == SourceControlProviders::GetUrcProviderName();
+	return ISourceControlModule::Get().GetProvider().GetName() == SourceControlProviders::GetLoreProviderName();
 }
 
 void FSourceControlCommands::ViewChangelists_Clicked()

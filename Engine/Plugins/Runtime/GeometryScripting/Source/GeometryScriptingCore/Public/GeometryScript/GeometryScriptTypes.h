@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -272,7 +273,6 @@ public:
 
 /**
  * FGeometryScriptGroupLayer identifies a PolyGroup Layer of a Mesh.
- * The Default Layer always exists, Extended layers may or may not exist.
  */
 USTRUCT(BlueprintType)
 struct FGeometryScriptGroupLayer
@@ -286,6 +286,9 @@ public:
 	/** Index of an extended PolyGroup Layer (which may or may not exist on any given Mesh) */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = LOD)
 	int ExtendedLayerIndex = 0;
+
+	/** @return true if this layer exists on Mesh */
+	UE_API bool CheckExists(const UE::Geometry::FDynamicMesh3& Mesh) const;
 };
 
 

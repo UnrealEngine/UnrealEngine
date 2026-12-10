@@ -169,12 +169,33 @@
 #   - Read Mac/README.rst
 # --------------------------------------------------------------------------------
 
-python_src_dest_dir="`dirname \"$0\"`/Mac"
-python_bin_dest_dir="`dirname \"$0\"`/../../../Binaries/ThirdParty/Python3/Mac"
+# --------------------------------------------------------------------------------
+# Usage
+# --------------------------------------------------------------------------------
+#   CopyPythonInstall_Mac.command <python install dir> [<major.minor>]
+#     <python install dir>  The prefix the steps above installed to, e.g. $VolumeRoot/Deploy/Python3.13.x
+#     <major.minor>         The version being copied. It needs a DIR_ line in PythonVersions.txt; without it, the
+#                           Mac default there is used. The destination folders and file names come from
+#                           python_versions.sh, so other checked-in versions are left alone.
+
+python_script_dir="`dirname \"$0\"`"
+if [ -z "$1" ]
+then
+	echo "Usage: `basename \"$0\"` <python install dir> [<major.minor>]"
+	exit 1
+fi
+. "$python_script_dir/python_versions.sh"
+python_versions "$2" Mac || exit 1
+
+python_src_dest_dir="$PYTHON_SDK_DIR"
+python_bin_dest_dir="$PYTHON_BIN_DIR"
 python_bin_lib_dest_dir="$python_bin_dest_dir"/lib
-python_src_dir="$VolumeRoot/Deploy/Python3.11.8"
-python_exe_name=python3.11
-python_lib_name=libpython3.11.dylib
+python_src_dir="$1"
+python_exe_name=python$PYTHON_VERSION
+python_lib_name=libpython$PYTHON_VERSION.dylib
+echo "Python $PYTHON_VERSION from $python_src_dir"
+echo "    runtime: $python_bin_dest_dir"
+echo "    headers: $python_src_dest_dir"
 
 
 if [ -d "$python_src_dir" ]
@@ -216,7 +237,7 @@ then
 	mkdir -p "$python_bin_dest_dir"/bin
 	mkdir -p "$python_bin_lib_dest_dir"
 
-	cp -R "$python_src_dir"/include/python3.11/* "$python_src_dest_dir"/include
+	cp -R "$python_src_dir"/include/python$PYTHON_VERSION/* "$python_src_dest_dir"/include
 	cp -R "$python_src_dir"/bin/* "$python_bin_dest_dir"/bin
 	cp -R "$python_src_dir"/lib/* "$python_bin_lib_dest_dir"
 
@@ -334,8 +355,8 @@ then
 		install_name_tool -id "@rpath/libcrypto.1.0.0.dylib" "$python_bin_dest_dir"/libcrypto.1.0.0.dylib
 		
 		# finally:
-		install_name_tool -change "$openssl_lib_dir/libssl.1.0.0.dylib" "@executable_path/../libssl.1.0.0.dylib" "$python_bin_dest_dir"/lib/python3.11/lib-dynload/_hashlib.so
-		install_name_tool -change "$openssl_lib_dir/libcrypto.1.0.0.dylib" "@executable_path/../libcrypto.1.0.0.dylib" "$python_bin_dest_dir"/lib/python3.11/lib-dynload/_hashlib.so
+		install_name_tool -change "$openssl_lib_dir/libssl.1.0.0.dylib" "@executable_path/../libssl.1.0.0.dylib" "$python_bin_dest_dir"/lib/python$PYTHON_VERSION/lib-dynload/_hashlib.so
+		install_name_tool -change "$openssl_lib_dir/libcrypto.1.0.0.dylib" "@executable_path/../libcrypto.1.0.0.dylib" "$python_bin_dest_dir"/lib/python$PYTHON_VERSION/lib-dynload/_hashlib.so
 	}
 	# disabling this - again, for future reference
 	#copy_openssl_libs
@@ -344,7 +365,7 @@ else
 	echo "Python Source Directory Missing: $python_src_dir"
 fi
 
-if [ ! -f "$python_src_dest_dir"/../../../../Restricted/NoRedist/Source/ThirdParty/Python/TPS/PythonMacBin.tps ]
+if [ ! -f "$python_script_dir"/../../../Restricted/NoRedist/Source/ThirdParty/Python/TPS/PythonMacBin.tps ]
 then
 	echo "."
 	echo "WARNING: restore (i.e. revert) deleted $python_bin_dest_dir/PythonMacBin.tps before checking in"

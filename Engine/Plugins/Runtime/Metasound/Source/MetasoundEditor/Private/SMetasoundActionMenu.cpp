@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "SMetasoundActionMenu.h"
 
@@ -185,16 +186,7 @@ namespace Metasound
 				{
 					FDataTypeRegistryInfo RegistryInfo;
 
-					if (Pin->Direction == EGPD_Input)
-					{
-						FConstInputHandle InputHandle = FGraphBuilder::GetConstInputHandleFromPin(Pin);
-						IDataTypeRegistry::Get().GetDataTypeInfo(InputHandle->GetDataType(), RegistryInfo);
-					}
-					else
-					{
-						FConstOutputHandle OutputHandle = FGraphBuilder::GetConstOutputHandleFromPin(Pin);
-						IDataTypeRegistry::Get().GetDataTypeInfo(OutputHandle->GetDataType(), RegistryInfo);
-					}
+					IDataTypeRegistry::Get().GetDataTypeInfo(FGraphBuilder::GetPinDataType(Pin), RegistryInfo);
 
 					TypeColor = FMetaSoundGraphPanelPinFactory::GetChecked()->GetPinColor(Pin->PinType);
 
@@ -222,15 +214,17 @@ namespace Metasound
 			{
 				MenuTitle = LOCTEXT("ContextText", "All MetaSound Node Classes");
 			}
-			else if (DraggedFromPins[0]->Direction == EGPD_Input)
-			{
-				FConstInputHandle InputHandle = FGraphBuilder::GetConstInputHandleFromPin(DraggedFromPins[0]);
-				MenuTitle = FText::Format(LOCTEXT("ContextTypeFilteredText_Output", "Classes with output of type '{0}'"), FText::FromName(InputHandle->GetDataType()));
-			}
 			else
 			{
-				FConstOutputHandle OutputHandle = FGraphBuilder::GetConstOutputHandleFromPin(DraggedFromPins[0]);
-				MenuTitle = FText::Format(LOCTEXT("ContextTypeFilteredText_Input", "Classes with input of type '{0}'"), FText::FromName(OutputHandle->GetDataType()));
+				const FText PinTypeName = FText::FromName(FGraphBuilder::GetPinDataType(DraggedFromPins[0]));
+				if (DraggedFromPins[0]->Direction == EGPD_Input)
+				{
+					MenuTitle = FText::Format(LOCTEXT("ContextTypeFilteredText_Output", "Classes with output of type '{0}'"), PinTypeName);
+				}
+				else
+				{
+					MenuTitle = FText::Format(LOCTEXT("ContextTypeFilteredText_Input", "Classes with input of type '{0}'"), PinTypeName);
+				}
 			}
 
 			SBorder::Construct(SBorder::FArguments()

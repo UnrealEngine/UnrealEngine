@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -453,6 +454,22 @@ public:
 		const FAnimDatabaseFrameRanges& FrameRanges,
 		const float RelativeTime = 0.0f);
 
+	/**
+	 * Integrates the given root-local linear and angular velocity frame attributes into world-space location and rotation
+	 * frame attributes. The local velocities are rotated by the current root rotation each frame before being integrated.
+	 * The initial location and rotation for each range are taken from the corresponding entry in InitialLocations and
+	 * InitialRotations, and the velocities are integrated forwards from there.
+	 */
+	UFUNCTION(BlueprintPure = true, Category = "AnimDatabase")
+	static UE_API void MakeRootLocationAndRotationFromVelocityFrameAttributes(
+		FAnimDatabaseFrameAttribute& OutRootLocationFrameAttribute,
+		FAnimDatabaseFrameAttribute& OutRootRotationFrameAttribute,
+		const FAnimDatabaseFrameAttribute& LocalLinearVelocityFrameAttribute,
+		const FAnimDatabaseFrameAttribute& LocalAngularVelocityFrameAttribute,
+		const TArray<FVector>& InitialLocations,
+		const TArray<FQuat>& InitialRotations,
+		const FFrameRate& FrameRate);
+
 	/** Makes a location and direction frame attribute from the root location and direction of the character at the given frame ranges */
 	UFUNCTION(BlueprintPure = true, Category = "AnimDatabase", meta = (NotBlueprintThreadSafe, AdvancedDisplay = 4))
 	static UE_API void MakeRootLocationAndDirectionFrameAttribute(
@@ -737,7 +754,46 @@ public:
 		const float RelativeTime = 0.0f);
 
 	/**
-	 * General function for computing bone transforms in the world space. Outputs frame attributes based on the bone indices passed in. This is the 
+	 * General function for computing bone attributes in the world space, specifying the bones by name rather than by index. This is equivalent to
+	 * MakeBoneGlobalFrameAttributes but resolves each array of bone names to bone indices in the database skeleton before extracting the attributes.
+	 */
+	UFUNCTION(BlueprintPure = false, Category = "AnimDatabase", meta = (NotBlueprintThreadSafe, AdvancedDisplay = 14, AutoCreateRefTerm = "BoneLocationNames, BoneRotationNames, BoneScaleNames, BoneLinearVelocityNames, BoneAngularVelocityNames, BoneScalarVelocityNames"))
+	static UE_API void MakeBoneGlobalFrameAttributesFromNames(
+		TArray<FAnimDatabaseFrameAttribute>& OutLocationFrameAttributes,
+		TArray<FAnimDatabaseFrameAttribute>& OutRotationFrameAttributes,
+		TArray<FAnimDatabaseFrameAttribute>& OutScaleFrameAttributes,
+		TArray<FAnimDatabaseFrameAttribute>& OutLinearVelocityFrameAttributes,
+		TArray<FAnimDatabaseFrameAttribute>& OutAngularVelocityFrameAttributes,
+		TArray<FAnimDatabaseFrameAttribute>& OutScalarVelocityFrameAttributes,
+		const UAnimDatabase* Database,
+		const FAnimDatabaseFrameRanges& FrameRanges,
+		const TArray<FName>& BoneLocationNames,
+		const TArray<FName>& BoneRotationNames,
+		const TArray<FName>& BoneScaleNames,
+		const TArray<FName>& BoneLinearVelocityNames,
+		const TArray<FName>& BoneAngularVelocityNames,
+		const TArray<FName>& BoneScalarVelocityNames,
+		const float RelativeTime = 0.0f);
+
+	static UE_API void MakeBoneGlobalFrameAttributesFromNamesArrayView(
+		const TArrayView<FAnimDatabaseFrameAttribute> OutLocationFrameAttributes,
+		const TArrayView<FAnimDatabaseFrameAttribute> OutRotationFrameAttributes,
+		const TArrayView<FAnimDatabaseFrameAttribute> OutScaleFrameAttributes,
+		const TArrayView<FAnimDatabaseFrameAttribute> OutLinearVelocityFrameAttributes,
+		const TArrayView<FAnimDatabaseFrameAttribute> OutAngularVelocityFrameAttributes,
+		const TArrayView<FAnimDatabaseFrameAttribute> OutScalarVelocityFrameAttributes,
+		const UAnimDatabase* Database,
+		const FAnimDatabaseFrameRanges& FrameRanges,
+		const TArrayView<const FName> BoneLocationNames = {},
+		const TArrayView<const FName> BoneRotationNames = {},
+		const TArrayView<const FName> BoneScaleNames = {},
+		const TArrayView<const FName> BoneLinearVelocityNames = {},
+		const TArrayView<const FName> BoneAngularVelocityNames = {},
+		const TArrayView<const FName> BoneScalarVelocityNames = {},
+		const float RelativeTime = 0.0f);
+
+	/**
+	 * General function for computing bone transforms in the world space. Outputs frame attributes based on the bone indices passed in. This is the
 	 * most efficient way of computing multiple global bone transform attributes as it combines all required bone indices into one large array,
 	 * evaluates the pose data in the animation sequences once extracting information for these bones, and then performs just the subset of forward
 	 * kinematics required to extract the desired properties.
@@ -1055,6 +1111,16 @@ public:
 	/** Sample the given FrameAttribute at the provide Sequence and Frame as an angle in radians. Returns false if sequence and frame is not within Frame Attribute Ranges. */
 	UFUNCTION(BlueprintPure = true, Category = "AnimDatabase")
 	static UE_API bool FrameAttributeAngleAtFrameRadians(float& OutValue, const FAnimDatabaseFrameAttribute& FrameAttribute, const int32 SequenceIdx, const int32 FrameIdx);
+
+	/** Outputs the location at the first frame of each range in the given location FrameAttribute, in range order. */
+	UFUNCTION(BlueprintPure = true, Category = "AnimDatabase")
+	static UE_API void FrameAttributeLocationsAtRangeStarts(TArray<FVector>& OutLocations, const FAnimDatabaseFrameAttribute& LocationFrameAttribute);
+	static UE_API void FrameAttributeLocationsAtRangeStartsToArrayView(const TArrayView<FVector> OutLocations, const FAnimDatabaseFrameAttribute& LocationFrameAttribute);
+
+	/** Outputs the rotation (as quaternion) at the first frame of each range in the given rotation FrameAttribute, in range order. */
+	UFUNCTION(BlueprintPure = true, Category = "AnimDatabase")
+	static UE_API void FrameAttributeRotationsAtRangeStartsAsQuat(TArray<FQuat>& OutRotations, const FAnimDatabaseFrameAttribute& RotationFrameAttribute);
+	static UE_API void FrameAttributeRotationsAtRangeStartsAsQuatToArrayView(const TArrayView<FQuat> OutRotations, const FAnimDatabaseFrameAttribute& RotationFrameAttribute);
 
 
 public:
@@ -1619,6 +1685,28 @@ public:
 	static UE_API void FrameAttributesSubtractAndUnrotate(TArray<FAnimDatabaseFrameAttribute>& Out, const TArray<FAnimDatabaseFrameAttribute>& FrameAttributes, const FAnimDatabaseFrameAttribute& Subtraction, const FAnimDatabaseFrameAttribute& Rotation);
 	static UE_API void FrameAttributesSubtractAndUnrotateArrayView(const TArrayView<FAnimDatabaseFrameAttribute> Out, const TArrayView<const FAnimDatabaseFrameAttribute> FrameAttributes, const FAnimDatabaseFrameAttribute& Subtraction, const FAnimDatabaseFrameAttribute& Rotation);
 
+	/**
+	 * Makes the given global location and linear velocity frame attributes relative to the character root. The root location and
+	 * rotation are evaluated from the database over the given frame ranges; locations are then subtracted from the root location and unrotated by the
+	 * root rotation, while linear velocities are only unrotated by the root rotation. All input attributes must share the given frame ranges.
+	 */
+	UFUNCTION(BlueprintPure, Category = "AnimDatabase", meta = (NotBlueprintThreadSafe))
+	static UE_API void FrameAttributesMakeRootRelative(
+		TArray<FAnimDatabaseFrameAttribute>& OutLocationFrameAttributes,
+		TArray<FAnimDatabaseFrameAttribute>& OutLinearVelocityFrameAttributes,
+		const UAnimDatabase* Database,
+		const FAnimDatabaseFrameRanges& FrameRanges,
+		const TArray<FAnimDatabaseFrameAttribute>& LocationFrameAttributes,
+		const TArray<FAnimDatabaseFrameAttribute>& LinearVelocityFrameAttributes);
+
+	static UE_API void FrameAttributesMakeRootRelativeArrayView(
+		const TArrayView<FAnimDatabaseFrameAttribute> OutLocationFrameAttributes,
+		const TArrayView<FAnimDatabaseFrameAttribute> OutLinearVelocityFrameAttributes,
+		const UAnimDatabase* Database,
+		const FAnimDatabaseFrameRanges& FrameRanges,
+		const TArrayView<const FAnimDatabaseFrameAttribute> LocationFrameAttributes,
+		const TArrayView<const FAnimDatabaseFrameAttribute> LinearVelocityFrameAttributes);
+
 	/** Converts a rotation frame attribute into an angular velocity frame attribute. */
 	UFUNCTION(BlueprintPure, Category = "AnimDatabase")
 	static UE_API FAnimDatabaseFrameAttribute FrameAttributeToRotationVector(const FAnimDatabaseFrameAttribute& A);
@@ -1686,6 +1774,14 @@ public:
 	/** Returns a bool frame attribute describing if the given transform attribute is equal to the provided transform on each frame */
 	UFUNCTION(BlueprintPure, Category = "AnimDatabase", meta = (CompactNodeTitle = "=="))
 	static UE_API FAnimDatabaseFrameAttribute FrameAttributeEqualTransform(const FAnimDatabaseFrameAttribute& TransformFrameAttribute, const FTransform& Transform);
+
+	/** Compares if one float frame attribute is greater than another on each frame and returns a bool frame attribute */
+	UFUNCTION(BlueprintPure, Category = "AnimDatabase", meta = (CompactNodeTitle = ">"))
+	static UE_API FAnimDatabaseFrameAttribute FrameAttributeGreaterThan(const FAnimDatabaseFrameAttribute& A, const FAnimDatabaseFrameAttribute& B);
+
+	/** Compares if one float frame attribute is less than another on each frame and returns a bool frame attribute */
+	UFUNCTION(BlueprintPure, Category = "AnimDatabase", meta = (CompactNodeTitle = "<"))
+	static UE_API FAnimDatabaseFrameAttribute FrameAttributeLessThan(const FAnimDatabaseFrameAttribute& A, const FAnimDatabaseFrameAttribute& B);
 
 	/** Compares if a float frame attribute is greater than the given threshold and returns a bool frame attribute */
 	UFUNCTION(BlueprintPure, Category = "AnimDatabase", meta = (CompactNodeTitle = ">"))
@@ -2058,7 +2154,7 @@ public:
 };
 
 /** A simple class that has a single implementable function which constructs a FAnimDatabaseFrameAttribute object from a UAnimDatabase. */
-UCLASS(Abstract, HideDropdown, EditInlineNew, DefaultToInstanced, CollapseCategories, BlueprintType, Blueprintable)
+UCLASS(MinimalAPI, Abstract, HideDropdown, EditInlineNew, DefaultToInstanced, CollapseCategories, BlueprintType, Blueprintable)
 class UAnimDatabaseFrameAttributeFunction : public UObject
 {
 	GENERATED_BODY()
@@ -2551,6 +2647,107 @@ public:
 
 	UPROPERTY(EditAnywhere, Category = "Settings", meta = (ClampMin = "0", UIMin = "0", ForceUnits = "cm/s"))
 	float Threshold = 10.0f;
+
+public:
+
+	UE_API virtual FAnimDatabaseFrameRanges MakeFrameRanges_Implementation(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges) const override;
+};
+
+/** Frame ranges where the given float frame attribute is above some threshold */
+UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Frame Attribute Above Threshold Frame Ranges"))
+class UAnimDatabaseFrameRangesFunction_FrameAttributeAboveThreshold : public UAnimDatabaseFrameRangesFunction
+{
+	GENERATED_BODY()
+
+public:
+
+	/** Float frame attribute function whose output is compared against the threshold */
+	UPROPERTY(EditAnywhere, Instanced, Category = "Settings")
+	TObjectPtr<UAnimDatabaseFrameAttributeFunction> FrameAttributeFunction;
+
+	/** Threshold the attribute value must exceed for a frame to be included */
+	UPROPERTY(EditAnywhere, Category = "Settings")
+	float Threshold = 0.0f;
+
+public:
+
+	UE_API virtual FAnimDatabaseFrameRanges MakeFrameRanges_Implementation(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges) const override;
+};
+
+/** Frame ranges where the given float frame attribute is below some threshold */
+UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Frame Attribute Below Threshold Frame Ranges"))
+class UAnimDatabaseFrameRangesFunction_FrameAttributeBelowThreshold : public UAnimDatabaseFrameRangesFunction
+{
+	GENERATED_BODY()
+
+public:
+
+	/** Float frame attribute function whose output is compared against the threshold */
+	UPROPERTY(EditAnywhere, Instanced, Category = "Settings")
+	TObjectPtr<UAnimDatabaseFrameAttributeFunction> FrameAttributeFunction;
+
+	/** Threshold the attribute value must fall below for a frame to be included */
+	UPROPERTY(EditAnywhere, Category = "Settings")
+	float Threshold = 0.0f;
+
+public:
+
+	UE_API virtual FAnimDatabaseFrameRanges MakeFrameRanges_Implementation(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges) const override;
+};
+
+/** Frame ranges where the given curve value is above some threshold */
+UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Curve Above Threshold Frame Ranges"))
+class UAnimDatabaseFrameRangesFunction_CurveAboveThreshold : public UAnimDatabaseFrameRangesFunction
+{
+	GENERATED_BODY()
+
+public:
+
+	/** Name of the curve whose value is compared against the threshold */
+	UPROPERTY(EditAnywhere, Category = "Settings")
+	FName CurveName = NAME_None;
+
+	/** Threshold the curve value must exceed for a frame to be included */
+	UPROPERTY(EditAnywhere, Category = "Settings")
+	float Threshold = 0.0f;
+
+public:
+
+	UE_API virtual FAnimDatabaseFrameRanges MakeFrameRanges_Implementation(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges) const override;
+};
+
+/** Frame ranges where the given curve value is below some threshold */
+UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Curve Below Threshold Frame Ranges"))
+class UAnimDatabaseFrameRangesFunction_CurveBelowThreshold : public UAnimDatabaseFrameRangesFunction
+{
+	GENERATED_BODY()
+
+public:
+
+	/** Name of the curve whose value is compared against the threshold */
+	UPROPERTY(EditAnywhere, Category = "Settings")
+	FName CurveName = NAME_None;
+
+	/** Threshold the curve value must fall below for a frame to be included */
+	UPROPERTY(EditAnywhere, Category = "Settings")
+	float Threshold = 0.0f;
+
+public:
+
+	UE_API virtual FAnimDatabaseFrameRanges MakeFrameRanges_Implementation(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges) const override;
+};
+
+/** Frame ranges where the given curve is present in the data */
+UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Curve Active Frame Ranges"))
+class UAnimDatabaseFrameRangesFunction_CurveActive : public UAnimDatabaseFrameRangesFunction
+{
+	GENERATED_BODY()
+
+public:
+
+	/** Name of the curve which must be present for a frame to be included */
+	UPROPERTY(EditAnywhere, Category = "Settings")
+	FName CurveName = NAME_None;
 
 public:
 

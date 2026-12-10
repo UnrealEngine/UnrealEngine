@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -134,6 +135,9 @@ public:
 	 * @return the overridden property operation */
 	COREUOBJECT_API static EOverriddenPropertyOperation GetOverriddenPropertyOperation(const int32 PortFlags, const FArchiveSerializedPropertyChain* CurrentPropertyChain, FProperty* Property, const void* DataPtr, const void* DefaultValue);
 
+	/** Retrieve the current overridden property operation set by the overridable serialization scopes (FEnableOverridablePropertyScope, FOverridablePropertyPathScope).  */
+	COREUOBJECT_API static EOverriddenPropertyOperation GetCurrentOverriddenPropertyOperation(TNotNull<UObject*> Owner, bool* bOutInherited = nullptr, const FOverriddenPropertyNode** OutEndNode = nullptr);
+	
 	/**
 	 * Call during the import text
 	 * @return the current text import property path */
@@ -209,17 +213,33 @@ protected:
  *************************************************************************************
  * Overridable serialization is experimental, not supported and use at your own risk *
  *************************************************************************************
- * Scope responsible for tracking current property path for text importing
+ * Scope responsible for tracking current property path for overridden property operations or text importing
 */
-struct FOverridableTextPortPropertyPathScope
+struct FOverridablePropertyPathScope
 {
-	COREUOBJECT_API FOverridableTextPortPropertyPathScope(const FProperty* InProperty, int32 InIndex = INDEX_NONE, EPropertyVisitorInfoType InPropertyInfo = EPropertyVisitorInfoType::None);
-	COREUOBJECT_API ~FOverridableTextPortPropertyPathScope();
+	COREUOBJECT_API FOverridablePropertyPathScope(const FProperty* InProperty, int32 InIndex = INDEX_NONE, EPropertyVisitorInfoType InPropertyInfo = EPropertyVisitorInfoType::None);
+	COREUOBJECT_API ~FOverridablePropertyPathScope();
 
 protected:
 
 	const FProperty* Property = nullptr;
 	FPropertyVisitorPath DefaultPath;
+};
+
+/*
+ *************************************************************************************
+ * Overridable serialization is experimental, not supported and use at your own risk *
+ *************************************************************************************
+ * Scope responsible for enabling/disabling overridden property operations from the parameters
+*/
+struct FEnableOverridablePropertyScope
+{
+	COREUOBJECT_API FEnableOverridablePropertyScope(bool bEnableOverridableSerialization, FOverriddenPropertySet* OverriddenProperties);
+	COREUOBJECT_API ~FEnableOverridablePropertyScope();
+
+protected:
+	FEnableOverridableSerializationScope EnableOverridableSerializationScope;
+	FPropertyVisitorPath* SavedPath = nullptr;
 };
 
 /*
@@ -291,6 +311,12 @@ struct FOverriddenPropertyPath
 		return Path.IsEmpty();
 	}
 
+	void Empty(int32 Slack)
+	{
+		Path.Empty(Slack);
+		CachedHash = 0;
+	}
+
 	COREUOBJECT_API FString ToString() const;
 
 private:
@@ -341,6 +367,9 @@ struct FOverriddenPropertyNodeID
 
 	static COREUOBJECT_API FOverriddenPropertyNodeID RootNodeId();
 
+	// Overridden property node array helpers
+	static COREUOBJECT_API FOverriddenPropertyNodeID FromArrayElement(TNotNull<const FObjectPropertyBase*> ElementProperty, const void* ElementData);
+	
 	// Overridden property node map helpers
 	static COREUOBJECT_API FOverriddenPropertyNodeID FromMapKey(const FProperty* KeyProperty, const void* KeyData);
 	COREUOBJECT_API int32 ToMapInternalIndex(FScriptMapHelper& MapHelper) const;
@@ -397,10 +426,10 @@ struct FOverriddenPropertyNode
 	FOverriddenPropertyNode& operator=(const FOverriddenPropertyNode&) = default;
 	FOverriddenPropertyNode& operator=(FOverriddenPropertyNode&&) = default;
 
-	FOverriddenPropertyNode(const FOverriddenPropertyNodeID& InNodeID)
+	explicit FOverriddenPropertyNode(const FOverriddenPropertyNodeID& InNodeID)
 		: NodeID(InNodeID)
 	{}
-	FOverriddenPropertyNode(FOverriddenPropertyNodeID&& InNodeID)
+	explicit FOverriddenPropertyNode(FOverriddenPropertyNodeID&& InNodeID)
 		: NodeID(MoveTemp(InNodeID))
 	{}
 
@@ -449,6 +478,11 @@ public:
 		return NodeID == Other.NodeID;
 	}
 
+	bool operator==(const FOverriddenPropertyNodeID& Other) const
+	{
+		return NodeID == Other;
+	}
+	
 	void Reset();
 
 	void HandleObjectsReInstantiated(const TMap<UObject*, UObject*>& Map);
@@ -503,8 +537,9 @@ public:
 	 * Retrieve the overridable operation from the specified the edit property chain node
 	 * @param PropertyIterator leading to the property interested in, invalid iterator will return the operation of the object itself
 	 * @param bOutInheritedOperation optional parameter to know if the state returned was inherited from a parent property
+	 * @param OutEndNode optional parameter to receive the node of the last property in the path if not inherited. The node might still be a nullptr if the property has the 'AlwaysOverridden' flag.
 	 * @return the current type of override operation on the property */
-	UE_API EOverriddenPropertyOperation GetOverriddenPropertyOperation(FPropertyVisitorPath::Iterator PropertyIterator, bool* bOutInheritedOperation = nullptr) const;
+	UE_API EOverriddenPropertyOperation GetOverriddenPropertyOperation(FPropertyVisitorPath::Iterator PropertyIterator, bool* bOutInheritedOperation = nullptr, const FOverriddenPropertyNode** OutEndNode = nullptr) const;
 
 	/**
 	 * Clear any properties from the serialized property chain node
@@ -638,7 +673,7 @@ public:
 
 protected:
 
-	UE_API EOverriddenPropertyOperation GetOverriddenPropertyOperation(const FOverriddenPropertyNode* ParentPropertyNode, FPropertyVisitorPath::Iterator PropertyIterator, bool* bOutInheritedOperation, const void* Data) const;
+	UE_API EOverriddenPropertyOperation GetOverriddenPropertyOperation(const FOverriddenPropertyNode* ParentPropertyNode, FPropertyVisitorPath::Iterator PropertyIterator, bool* bOutInheritedOperation, const FOverriddenPropertyNode** OutEndNode, const void* Data) const;
 	UE_API bool ClearOverriddenProperty(FOverriddenPropertyNode& ParentPropertyNode, FPropertyVisitorPath::Iterator PropertyIterator, const void* Data);
 	UE_API void NotifyPropertyChange(FOverriddenPropertyNode* ParentPropertyNode, const EPropertyNotificationType Notification, FPropertyVisitorPath::Iterator PropertyIterator, const EPropertyChangeType::Type ChangeType, const void* Data, bool& bNeedsCleanup);
 	UE_API void NotifyAllPropertyChange(FOverriddenPropertyNode* ParentPropertyNode, const EPropertyNotificationType Notification, const EPropertyChangeType::Type ChangeType, TNotNull<const UStruct*> Struct, const void* Data);

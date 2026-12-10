@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -11,7 +12,7 @@
 #include "PyOnlineDocsWriter.h"
 #include "Misc/EnumClassFlags.h"
 #include "UObject/GCObject.h"
-#include "UObject/WeakObjectPtr.h"
+#include "UObject/ObjectKey.h"
 #include "Containers/StripedMap.h"
 #include "Templates/Function.h"
 
@@ -23,6 +24,7 @@ struct FPyWrapperObject;
 struct FPyWrapperStruct;
 struct FPyWrapperDelegate;
 struct FPyWrapperMulticastDelegate;
+struct FPyWrapperSparseMulticastDelegate;
 struct FPyWrapperName;
 struct FPyWrapperText;
 struct FPyWrapperArray;
@@ -117,15 +119,32 @@ public:
 		MappedInstances.Add(FInternalKey(TPyWrapperTypeFactoryConversion<UnrealType, KeyType>::UnrealTypeToKeyType(InUnrealInstance), Py_TYPE(InPythonInstance)), InPythonInstance);
 	}
 
-	/** Unmap the wrapped instance associated with the given UObject instance (called internally by the Python type) */
-	void UnmapInstance(UnrealType InUnrealInstance, PyTypeObject* InWrappedPyType)
+	/** Unmap the given wrapped instance, unless its key has since been mapped to a different wrapper (called internally by the Python type) */
+	void UnmapInstance(UnrealType InUnrealInstance, PythonType* InPythonInstance)
 	{
-		MappedInstances.Remove(FInternalKey(TPyWrapperTypeFactoryConversion<UnrealType, KeyType>::UnrealTypeToKeyType(InUnrealInstance), InWrappedPyType));
+		const FInternalKey Key(TPyWrapperTypeFactoryConversion<UnrealType, KeyType>::UnrealTypeToKeyType(InUnrealInstance), Py_TYPE(InPythonInstance));
+		if (MappedInstances.FindRef(Key) == InPythonInstance)
+		{
+			MappedInstances.Remove(Key);
+		}
 	}
 
 	void Shutdown()
 	{
 		MappedInstances.Reset();
+	}
+
+	/** Call the given function with every mapped instance (borrowed references; the function must not map, unmap or release any instance) */
+	template <typename FuncType>
+	void ForEachInstance(FuncType&& InFunc) const
+	{
+		for (const auto& MappedInstance : MappedInstances)
+		{
+			if (MappedInstance.Value)
+			{
+				InFunc(*MappedInstance.Value);
+			}
+		}
 	}
 
 protected:
@@ -143,7 +162,9 @@ protected:
 	{
 		if (!bForceCreate)
 		{
-			if (PythonType* ExistingInstance = MappedInstances.FindRef(FInternalKey(TPyWrapperTypeFactoryConversion<UnrealType, KeyType>::UnrealTypeToKeyType(InUnrealInstance), InWrappedPyType)))
+			// A mapped wrapper can be stale, as its old memory address may now belong to a different object
+			PythonType* ExistingInstance = MappedInstances.FindRef(FInternalKey(TPyWrapperTypeFactoryConversion<UnrealType, KeyType>::UnrealTypeToKeyType(InUnrealInstance), InWrappedPyType));
+			if (ExistingInstance && PyUtil::IsWrappedValueMemoryValid((PyObject*)ExistingInstance))
 			{
 				Py_INCREF(ExistingInstance);
 				return ExistingInstance;
@@ -211,6 +232,29 @@ public:
 	FPyWrapperDelegate* CreateInstance(const UFunction* InDelegateSignature, FScriptDelegate* InUnrealInstance, const FPyWrapperOwnerContext& InOwnerContext, const EPyConversionMethod InConversionMethod);
 };
 
+/** Sparse keys include the owner's serial number so a destroyed object's address can be reused safely. */
+struct FPyWrapperSparseMulticastDelegateKey
+{
+	FPyWrapperSparseMulticastDelegateKey(void* InAddress, FObjectKey InOwner = FObjectKey())
+		: Address(InAddress)
+		, Owner(InOwner)
+	{
+	}
+
+	bool operator==(const FPyWrapperSparseMulticastDelegateKey& Other) const
+	{
+		return Address == Other.Address && Owner == Other.Owner;
+	}
+
+	friend uint32 GetTypeHash(const FPyWrapperSparseMulticastDelegateKey& Key)
+	{
+		return HashCombine(GetTypeHash(Key.Address), GetTypeHash(Key.Owner));
+	}
+
+	void* Address;
+	FObjectKey Owner;
+};
+
 /** Factory for wrapped multicast delegate instances */
 class FPyWrapperMulticastDelegateFactory : public TPyWrapperTypeFactory<FMulticastScriptDelegate*, FPyWrapperMulticastDelegate>
 {
@@ -223,6 +267,20 @@ public:
 
 	/** Find the wrapped Python instance associated with the given Unreal instance, or create one if needed (returns new reference) */
 	FPyWrapperMulticastDelegate* CreateInstance(const UFunction* InDelegateSignature, FMulticastScriptDelegate* InUnrealInstance, const FPyWrapperOwnerContext& InOwnerContext, const EPyConversionMethod InConversionMethod);
+};
+
+/** Sparse references have a separate cache; standalone snapshots are not cached. */
+class FPyWrapperSparseMulticastDelegateFactory : public TPyWrapperTypeFactory<FPyWrapperSparseMulticastDelegateKey, FPyWrapperSparseMulticastDelegate>
+{
+public:
+	static FPyWrapperSparseMulticastDelegateFactory& Get();
+
+	/** Wrap a sparse property by stable owner identity, even when storage is absent. */
+	FPyWrapperSparseMulticastDelegate* CreateInstance(
+		const FMulticastSparseDelegateProperty* InProperty,
+		void* InUnrealInstance,
+		const FPyWrapperOwnerContext& InOwnerContext,
+		EPyConversionMethod InConversionMethod);
 };
 
 /** Factory for wrapped FName instances */
@@ -405,6 +463,9 @@ public:
 	/** Generate a wrapped type for all available Unreal types in the given Unreal module */
 	void GenerateWrappedTypesForModule(const FName ModuleName);
 
+	/** Log an error for each native make/break function that still hasn't been found, once per function */
+	void ReportUnresolvedMakeBreakFuncs();
+
 	/** Orphan the wrapped types associated with the given Unreal module (when the module is unloaded/reloaded) */
 	void OrphanWrappedTypesForModule(const FName ModuleName);
 
@@ -417,7 +478,7 @@ public:
 	/** Called when an asset that is registered with the type registry has been renamed */
 	void UpdateGenerateWrappedTypeForRename(const FSoftObjectPath& InOldTypeRegistryName, const UObject* InObj);
 
-	/** Called when an asset that is registered with the type registry is deleted */
+	/** Called when an asset that is registered with the type registry is deleted (or unloaded). Retires its type as an empty stub and frees its name for reuse */
 	void RemoveGenerateWrappedTypeForDelete(const FSoftObjectPath& InTypeRegistryName);
 
 	/** Generate a wrapped type for the given object (if it's a valid type to be wrapped) */
@@ -428,9 +489,6 @@ public:
 
 	/** True if we have wrapped type for the given object name */
 	bool HasWrappedTypeForObjectName(const FSoftObjectPath& InName) const;
-
-	/** Get the best wrapped type for the given object */
-	PyTypeObject* GetWrappedTypeForObject(const UObject* InObj) const;
 
 	/** Generate a wrapped type for the given class (only if this class has not yet been registered; will also register the type) */
 	PyTypeObject* GenerateWrappedClassType(const UClass* InClass, FGeneratedWrappedTypeReferences& OutGeneratedWrappedTypeReferences, TSet<FName>& OutDirtyModules, const EPyTypeGenerationFlags InGenerationFlags = EPyTypeGenerationFlags::None);
@@ -446,6 +504,35 @@ public:
 
 	/** Get the best wrapped type for the given class */
 	PyTypeObject* GetWrappedClassType(const UClass* InClass) const;
+
+	/** Get the best wrapped type for the given class, wrapping a Blueprint generated class on first use */
+	PyTypeObject* GetOrGenerateWrappedClassType(const UClass* InClass);
+
+	/**
+	 * Wrap a native class, struct, enum or delegate signature that something asked for by name, even one that isn't script
+	 * exposed, as a reference to it from a wrapped type would. Such types are otherwise only wrapped once a wrapped type
+	 * references them. Returns true if the type is wrapped now.
+	 */
+	bool GenerateWrappedTypeOnDemand(const UField* InType);
+
+	/** Retire the wrapped type registered under the given name, keeping it alive for anything still referencing it */
+	void OrphanWrappedType(const FSoftObjectPath& InTypeRegistryName);
+
+	/** Free the meta-data of rebuilt delegate types once none of their calls are ongoing */
+	void FreeUnusedRetiredDelegateMetaData();
+
+	/** Remember the name of a function Python bound to a delegate, so a rebuild of the signature can unbind it if it no longer matches */
+	void AddPythonBoundFunctionName(const UFunction* InSignature, const FName InFunctionName);
+
+	/** Get the best wrapped type for the given struct, wrapping a User Defined Struct on first use. Falls back to StructBase if the UDS is not up to date */
+	PyTypeObject* GetOrGenerateWrappedStructType(const UScriptStruct* InStruct);
+
+	/**
+	 * Release every Python struct, array, fixed array, set and map that holds the given struct by value, leaving them uninitialized.
+	 * Any wrapper that references memory inside a released wrapper (a struct member or container accessed by reference) is released too, transitively.
+	 * Call while the struct's layout is still valid, before a User Defined Struct is recompiled.
+	 */
+	void InvalidateInstancesOfStruct(const UScriptStruct* InStruct);
 
 	/** Generate a wrapped type for the given struct (only if this struct has not yet been registered; will also register the type) */
 	PyTypeObject* GenerateWrappedStructType(const UScriptStruct* InStruct, FGeneratedWrappedTypeReferences& OutGeneratedWrappedTypeReferences, TSet<FName>& OutDirtyModules, const EPyTypeGenerationFlags InGenerationFlags = EPyTypeGenerationFlags::None);
@@ -492,8 +579,8 @@ public:
 	/** Get the best wrapped type for the given delegate signature */
 	PyTypeObject* GetWrappedDelegateType(const UFunction* InDelegateSignature) const;
 
-	/** Generate stub Python code for our wrapped types */
-	void GenerateStubCodeForWrappedTypes(const EPyOnlineDocsFilterFlags InDocGenFlags = EPyOnlineDocsFilterFlags::IncludeNone) const;
+	/** Generate stub Python code for our wrapped types. Returns false if the stub file could not be written. */
+	bool GenerateStubCodeForWrappedTypes(const EPyOnlineDocsFilterFlags InDocGenFlags = EPyOnlineDocsFilterFlags::IncludeNone) const;
 
 	void Shutdown();
 
@@ -512,6 +599,9 @@ private:
 
 	/** Unregister a Python type name if it corresponds to the given Unreal type name */
 	void UnregisterPythonTypeName(const FString& InPythonTypeName, const FSoftObjectPath& InUnrealTypeName);
+
+	/** Track the given wrapped type for AddReferencedObjects, unless its meta type is native (and so never collected) and bAlwaysReference is false */
+	void RegisterGCReferencedWrappedType(const FSoftObjectPath& InUnrealTypeName, PyTypeObject* InPyType, const bool bAlwaysReference = false);
 
 	FPyWrapperTypeRegistry();
 
@@ -540,6 +630,9 @@ private:
 	/** Map from the Unreal delegate signature name to the Python type */
 	TStripedMap<StripeCount, FSoftObjectPath, PyTypeObject*> PythonWrappedDelegates;
 
+	/** Subset of the wrapped type maps above whose meta-data holds collectable objects, and so must be walked by AddReferencedObjects */
+	TStripedMap<StripeCount, FSoftObjectPath, PyTypeObject*> GCReferencedWrappedTypes;
+
 	/** Map from the Unreal type name to the generated Python type data */
 	TStripedMap<StripeCount, FSoftObjectPath, TSharedPtr<PyGenUtil::FGeneratedWrappedType>> GeneratedWrappedTypes;
 
@@ -552,8 +645,28 @@ private:
 	/** Map break func name to the meta data of the struct to break. Used when meta 'HasNativeBreak' references a function not loaded yet. */
 	TStripedMap<StripeCount, FString, TSharedPtr<FPyWrapperStructMetaData>> UnresolvedBreakFuncs;
 
+	/** Unresolved make/break func names already reported by ReportUnresolvedMakeBreakFuncs */
+	TSet<FString> ReportedUnresolvedMakeFuncs;
+	TSet<FString> ReportedUnresolvedBreakFuncs;
+
 	/** Array of generated Python type data that has been orphaned (due to its owner module being unloaded/reloaded) */
 	TArray<TSharedPtr<PyGenUtil::FGeneratedWrappedType>> OrphanedWrappedTypes;
+
+	/** The old meta-data of a rebuilt delegate type, and its count of calls that must finish before it can be freed */
+	struct FRetiredDelegateMetaData
+	{
+		/** The meta-data the rebuild replaced, kept alive by this entry */
+		TSharedPtr<FPyWrapperBaseMetaData> MetaData;
+
+		/** The call count of the replaced meta-data, counting the calls that started on it and have not returned yet */
+		const std::atomic<int32>* OldNumCallsInProgressPtr = nullptr;
+	};
+
+	/** The old meta-data of rebuilt delegate types, kept alive until their calls still running have returned */
+	TArray<FRetiredDelegateMetaData> RetiredDelegateMetaData;
+
+	/** The names of the functions Python bound to delegates, per delegate signature */
+	TMap<FSoftObjectPath, TSet<FName>> PythonBoundFunctionNames;
 
 	/** Array of information about native Python modules */
 	TArray<PyGenUtil::FNativePythonModule> NativePythonModules;
@@ -563,5 +676,8 @@ private:
 };
 
 void ShutdownPyWrappers();
+
+// Must run before Py_Finalize(), unlike ShutdownPyWrappers() above.
+void ShutdownAsyncFunctionResultAwaitHelper();
 
 #endif	// WITH_PYTHON

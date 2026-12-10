@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -79,7 +80,6 @@ public:
 	TUniquePtr<IAnalyticsRecording> StartAnalyticsRecording() const IAS_STATISTICS_IMPL(TUniquePtr<IAnalyticsRecording>())
 	void GetIasCacheStats(uint64& OutUsed, uint64& OutMaxSize) const IAS_STATISTICS_IMPL(void(OutUsed = OutMaxSize = 0);) 
 
-	void OnCacheBootMs(uint64 TimeMs) IAS_STATISTICS_IMPL()
 	void OnCacheError() IAS_STATISTICS_IMPL()
 	void OnCacheDecodeError() IAS_STATISTICS_IMPL()
 	void OnCacheGet(uint64 DataSize, ECacheType Type) IAS_STATISTICS_IMPL()
@@ -107,6 +107,8 @@ public:
 	void OnHttpPaused(EHttpRequestType Type) IAS_STATISTICS_IMPL()
 	void OnHttpUnpaused(EHttpRequestType Type) IAS_STATISTICS_IMPL()
 
+	const FBackendStatus* GetBackendStatus() const IAS_STATISTICS_IMPL(nullptr)
+
 private:
 
 #if IAS_WITH_STATISTICS
@@ -118,11 +120,9 @@ private:
 	void PrintPeriodicLogging();
 
 	void ResetOnScreenStatistics();
-	void PrintOnScreenStatistics(FCoreDelegates::FSeverityMessageMap& OutMessages);
 
 	FDelegateHandle OnApplicationResumeHandle;
 	FDelegateHandle EndFrameDelegateHandle;
-	FDelegateHandle OnScreenDelegateHandle;
 	FDelegateHandle CSVProfileEndRequestedHandle;
 
 #if UE_ENABLE_ONSCREEN_STATISTICS
@@ -156,6 +156,25 @@ public:
 class FOnDemandInstallCacheStats
 {
 public:
+	class FChunkAgeBucketTracker
+	{
+	public:
+		FChunkAgeBucketTracker() IAS_STATISTICS_IMPL()
+
+		void OnChunkRemoved(int64 ChunkCreationTicks) IAS_STATISTICS_IMPL()
+
+		struct FAgeBucket
+		{
+			const FTimespan Max = FTimespan::MaxValue();
+			int32 Count = 0;
+
+			FString GetNameString() const IAS_STATISTICS_IMPL(FString())
+		};
+
+		const FDateTime Now;
+		FAgeBucket Buckets[10];
+	};
+
 	static void OnStartupError(const FResult& Result) IAS_STATISTICS_IMPL()
 	static void OnPutChunk(EOnDemandInstallCasType CasType, uint64 ChunkSize) IAS_STATISTICS_IMPL()
 	static void OnFlush(EOnDemandInstallCasType CasType, const FResult& Result, int64 ByteCount, bool bFromDefrag) IAS_STATISTICS_IMPL()
@@ -175,7 +194,13 @@ public:
 		uint64 TotalCachedBytes,
 		uint64 BlocksToDefragFragmentedSize, 
 		uint64 BlocksToDefragTotalSize) IAS_STATISTICS_IMPL()
-	static void OnBlockDeleted(EOnDemandInstallCasType CasType, int64 LastAccessTicks, int64 LastModificationTicks, bool bFromDefrag) IAS_STATISTICS_IMPL()
+	static void OnBlockDeleted(
+		EOnDemandInstallCasType CasType, 
+		int64 LastAccessTicks, 
+		int64 LastModificationTicks,
+		const FChunkAgeBucketTracker& RemovedChunkCreationTicks,
+		uint64 TotalEvictedChunkSize,
+		bool bFromDefrag) IAS_STATISTICS_IMPL()
 	static void OnCacheUsage(
 		EOnDemandInstallCasType CasType,
 		uint64 MaxCacheSize,
@@ -184,8 +209,19 @@ public:
 		uint64 ReferencedSize,
 		uint64 FragmentedSize) IAS_STATISTICS_IMPL()
 	static void OnReadCompleted(EOnDemandInstallCasType CasType, EIoErrorCode ErrorCode, uint64 EncodedSize) IAS_STATISTICS_IMPL()
+	static void OnGovernorRatesUpdated(double IasRateMiBps, double IadRateMiBps, uint32 IasDemandPercent, uint32 IadDemandPercent) IAS_STATISTICS_IMPL()
+	static bool HasGovernorRates() IAS_STATISTICS_IMPL(false)
 };
 
 #undef IAS_STATISTICS_IMPL
+
+#if IAS_WITH_STATISTICS
+/**
+ * Clears OutLines and populates it with the current IAX statistics formatted for on-screen display.
+ * Returns false if statistics are unavailable (e.g. the backend has not been initialized),
+ * in which case OutLines is left empty.
+ */
+bool GatherIaxOnScreenStatLines(TArray<FIaxStatLine>& OutLines);
+#endif // IAS_WITH_STATISTICS
 
 } // namespace UE::IoStore

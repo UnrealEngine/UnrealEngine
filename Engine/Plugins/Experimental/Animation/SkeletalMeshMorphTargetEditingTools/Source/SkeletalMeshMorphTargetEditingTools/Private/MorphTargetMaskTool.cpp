@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "MorphTargetMaskTool.h"
 
@@ -712,7 +713,7 @@ void UMorphTargetMaskTool::OnTick(float DeltaTime)
 		if (GetEditingMode() == EMeshVertexAttributePaintToolEditMode::Mesh && bMeshSelectorNeedsUpdate)
 		{
 			bMeshSelectorNeedsUpdate = false;
-			MeshSelector->UpdateAfterMeshDeformation();	
+			NotifySelectionMechanicMeshDeformed();
 		}
 
 		if (bRebuildOctree)

@@ -1,4 +1,5 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "ThumbnailCaptureUtils.h"
 
@@ -15,6 +16,11 @@ namespace UE::Sequencer
 {
 	void CaptureThumbnailForAssetBlocking(UObject& Asset, FSequencer& Sequencer, const FSequencerThumbnailCaptureSettings& Settings)
 	{
+		if (CVarDisableSaveAutoThumbnail.GetValueOnGameThread())
+		{
+			return;
+		}
+		
 		if (!CVarEnableRelevantThumbnails.GetValueOnGameThread()
 			|| !CaptureThumbnailFromCameraCutBlocking(Asset, Sequencer, Settings))
 		{

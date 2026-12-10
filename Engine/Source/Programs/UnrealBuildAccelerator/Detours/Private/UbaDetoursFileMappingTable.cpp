@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "UbaDetoursFileMappingTable.h"
 #include "UbaDirectoryTable.h"
@@ -27,11 +28,18 @@ namespace uba
 		u32 startPosition = m_memPosition;
 		if (tableSize <= startPosition)
 			return;
+		// Validate the received update once, without adding work to the per-entry decoding loop.
+		if (tableSize > FileMappingTableMaxSize || !m_mem)
+		{
+			FatalError(1344, TC("Invalid mapped file table range: process=%u base=%p start=%u size=%u capacity=%u. Possible corrupt table or RPC response"),
+				g_processId, m_mem, startPosition, tableSize, FileMappingTableMaxSize);
+			return;
+		}
 
-		BinaryReader reader(m_mem, startPosition);
+		BinaryReader reader(m_mem, startPosition, tableSize);
 		while (reader.GetPosition() != tableSize)
 		{
-			UBA_ASSERTF(reader.GetPosition() < tableSize, TC("Table mismatch. Size is %u and read position is %llu. Started at %u"), tableSize, reader.GetPosition(), startPosition);
+			UBA_ASSERTF(reader.GetPosition() < tableSize, TC("Table mismatch: process=%u base=%p size=%u position=%llu start=%u"), g_processId, m_mem, tableSize, reader.GetPosition(), startPosition);
 			StringKey g = reader.ReadStringKey();
 			StringBuffer<1024> mappedFileName;
 			reader.ReadString(mappedFileName);
@@ -150,13 +158,32 @@ namespace uba
 		g_mappedFileTable.ParseNoLock(mappedFileTableSize);
 	}
 
-	void Rpc_CheckRemapping2(StringBufferBase& out, StringKey fileNameKey)
+	bool Rpc_CheckRemapping2(StringBufferBase& outBackedName, StringKey fileNameKey, SharedMemoryHandle* outMemoryHandle, u64* outFileSize)
 	{
 		RPC_MESSAGE(CheckRemapping2, checkRemapping)
 		writer.WriteStringKey(fileNameKey);
 		BinaryReader reader = writer.Flush();
-		reader.ReadString(out);
+		bool found = reader.ReadBool();
+		if (found)
+		{
+			reader.ReadString(outBackedName);
+			SharedMemoryHandle memoryHandle = SharedMemoryHandle::FromU64(reader.Read7BitEncoded());
+			u64 fileSize = reader.Read7BitEncoded();
+			if (outMemoryHandle)
+				*outMemoryHandle = memoryHandle;
+			if (outFileSize)
+				*outFileSize = fileSize;
+		}
+		else
+		{
+			outBackedName.Clear();
+			if (outMemoryHandle)
+				*outMemoryHandle = {};
+			if (outFileSize)
+				*outFileSize = InvalidValue;
+		}
 		pcs.Leave();
+		return found;
 	}
 
 	// UBA_STUB_BUILD note: Rpc_UpdateDirectory, Rpc_GetEntryOffset,
@@ -167,8 +194,8 @@ namespace uba
 	// new[] (PopulateDirectoryRecursive's fallback) and a 192 KB on-
 	// stack buffer, both of which the stub handles (operator new[]
 	// routed to StubAllocator; alt-stack grown to 256 KB). Everything
-	// downwards from Rpc_UpdateCloseHandle — UpdateWrittenFiles, the
-	// SharedMemoryView helpers, Rpc_GetFullFileName* — still pulls in
+	// downwards from Rpc_UpdateCloseHandle — the SharedMemoryView helpers,
+	// Rpc_GetFullFileName* — still pulls in
 	// SharedMemoryView / g_systemTemp / FixPath / WriteCallstackInfo
 	// which the stub does not want to resolve, so they stay guarded.
 	bool Rpc_UpdateDirectory(const StringKey& dirKey, const tchar* dirName, u64 dirNameLen, bool lockDirTable)
@@ -212,14 +239,13 @@ namespace uba
 		if (exists == DirectoryTable::Exists_Yes)
 			return true;
 
-		u32 dirNameLen = entryName.count;
-		if (const tchar* lastPathSeparator = TStrrchr(entryName.data, PathSeparator))
-			dirNameLen = u32(lastPathSeparator - entryName.data);
-		else
+		const tchar* lastPathSeparator = TStrrchr(entryName.data, PathSeparator);
+		if (!lastPathSeparator)
 		{
 			UBA_ASSERTF(false, TC("No path separator in entry %s (count=%u)"), entryName.count > 0 ? entryName.data : TC("(NULL)"), entryName.count);
 			return false;
 		}
+		u32 dirNameLen = u32(lastPathSeparator - entryName.data);
 
 		DirHash hash(StringView(entryNameForKey.data, dirNameLen));
 		auto& dirTable = *g_directoryTable;
@@ -306,8 +332,15 @@ namespace uba
 				if (realpathRetries-- == 0)
 					return false;
 				StringBuffer<MaxPath> raw;
-				if (!dirTable.GetRealPath(raw, originalEntryName.data))
+				// NOFOLLOW still resolves symlinked parents, but must leave the leaf for the lookup below.
+				StringView resolveName = followSymlink ? ToView(originalEntryName) : ToView(originalEntryName).GetPath();
+				path.Clear().Append(resolveName);
+				if (!path.count)
+					path.Append(PathSeparator);
+				if (!dirTable.GetRealPath(raw, path.data))
 					return false;
+				if (!followSymlink)
+					raw.Append(originalEntryName.data + resolveName.count);
 				path.Clear();
 				FixPath(path, raw); // GetRealPath leaves `..` unresolved; normalize for the key
 
@@ -356,13 +389,15 @@ namespace uba
 	// static detour notifies the server that an openat'd file has been
 	// closed. The `if (*newName)` branch (FixPath + ToStringKey) is the
 	// only heavy dep; stub callers must pass an empty newName to skip it.
-	void Rpc_UpdateCloseHandle(const tchar* handleName, u32 closeId, bool deleteOnClose, const tchar* newName, SharedMemoryHandle memoryHandle, u64 fileSize, u64 lastWriteTime, u32 attributes, bool success)
+	void Rpc_UpdateCloseHandle(const tchar* handleName, u32 closeId, bool deleteOnClose, const tchar* newName, SharedMemoryHandle memoryHandle, u64 fileSize, u64 lastWriteTime, u32 attributes, bool success, StringKey fileNameKey)
 	{
 		UBA_ASSERT(handleName);
 		UBA_ASSERT(fileSize != InvalidValue);
 		UBA_ASSERTF((!*handleName && !success) || attributes || deleteOnClose, TC("UpdateCloseHandle for file %s with attributes that are 0"), handleName);
 
 		DirTableSize directoryTableSize;
+		DirTableOffset dirTableOffset;
+		StringKey finalFileNameKey = fileNameKey;
 		{
 			RPC_MESSAGE(CloseFile, closeFile)
 			writer.WriteString(handleName);
@@ -388,6 +423,7 @@ namespace uba
 				if (CaseInsensitiveFs)
 					forKey.MakeLower();
 				StringKey newNameKey = ToStringKey(forKey);
+				finalFileNameKey = newNameKey;
 				writer.WriteStringKey(newNameKey);
 				writer.WriteString(fixedName);
 #endif
@@ -396,84 +432,30 @@ namespace uba
 				writer.WriteStringKey(StringKeyZero);
 			BinaryReader reader = writer.Flush();
 			directoryTableSize = FromU64(reader.ReadU64());
+			dirTableOffset.internal = reader.ReadU32();
 			pcs.Leave();
 			DEBUG_LOG_PIPE(L"CloseFile", L"(%ls%ls%ls)", handleName, (newName && *newName) ? L" -> " : L"", (newName && *newName) ? newName : L"");
 		}
 		g_directoryTable->ParseDirectoryTable(directoryTableSize);
-	}
 
-	// Returns true if done (no overflow)
-	bool UpdateWrittenFiles(BinaryReader& reader)
-	{
-		u32 count = reader.ReadU32();
-		u8 overflow = reader.ReadByte();
-		while (count--)
-		{
-			StringKey key = reader.ReadStringKey();
-			auto insres = g_mappedFileTable.m_lookup.try_emplace(key);
-			FileInfo& info = insres.first->second;
+		if (!IsValidEntry(dirTableOffset) || finalFileNameKey == StringKeyZero)
+			return;
 
-			bool isInTemp = reader.ReadBool();
-			StringBuffer<> originalName;
-			if (isInTemp)
-				originalName.Append(g_systemTemp).EnsureEndsWithSlash();
-			reader.ReadString(originalName);
-			if (!info.originalName || !originalName.Equals(info.originalName))
-				info.originalName = g_mappedFileTable.m_memoryBlock.Strdup(originalName).data;
+		dirTableOffset.internal |= OverlayTableFlag;
+		// A cached FileInfo contains a backing name and therefore cannot represent
+		// a deleted entry. Leave its generation behind so a later create/open-if
+		// takes the generation-mismatch path and resolves a fresh backing.
+		if (!g_directoryTable->GetAttributes(dirTableOffset))
+			return;
 
-			StringBufferBase& backedName = originalName.Clear();
-			reader.ReadString(backedName);
-			UBA_ASSERTF(backedName.count == 0 || IsAbsolutePath(backedName.data) || backedName.data[0] == '#' || backedName.data[0] == '$' || backedName.data[0] == MemoryHandleChar || backedName.data[0] == FreeableMemoryHandleChar || backedName.data[0] == WrittenMemoryHandleChar, TC("UpdateWrittenFiles: backedName must be absolute or marker, got %s"), backedName.data);
+		SCOPED_WRITE_LOCK(g_mappedFileTable.m_lookupLock, lock);
+		auto findIt = g_mappedFileTable.m_lookup.find(finalFileNameKey);
+		if (findIt == g_mappedFileTable.m_lookup.end())
+			return;
 
-			SharedMemoryHandle memoryHandle = SharedMemoryHandle::FromU64(reader.Read7BitEncoded());
-			u64 fileSize = reader.Read7BitEncoded();
-			info.fileNameKey = key;
-			info.size = fileSize;
-			info.created = true;
-
-			if (memoryHandle.IsValid())
-				backedName.Clear().Append(WrittenMemoryHandleChar).AppendBase62(memoryHandle.ToU64());
-
-			if (!info.name || !backedName.Equals(info.name))
-				info.name = g_mappedFileTable.m_memoryBlock.Strdup(backedName).data;
-
-			DEBUG_LOG(TC("GOT WRITTEN FILE: %s (BackedFile: %s Size: %llu)"), info.originalName, info.name, info.size);
-
-#if PLATFORM_WINDOWS
-			if (auto mf = info.memoryFile) // Memory file is now wrong.. we need to delete it (or should we create a new one with the new mapping?)
-			{
-				if (info.refCount)
-					DEBUG_LOG(TC("File has memory file and refcount %u. Will drop memory file and use received file. %s (BackedFile: %s Size: %llu)"), info.refCount, info.originalName, info.name, info.size);
-				if (!mf->isLocalOnly)
-				{
-					DEBUG_LOG(TC("Unmapping old memoryfile for: %s"), info.originalName);
-
-					#if UBA_DEBUG
-					// Happens when linking server exe in merged modules on win64
-					//UBA_ASSERTF(false, TC("REPORT THIS TO UBA DEVS"));
-					//UnmapViewOfFile(mf->baseAddress);
-					//CloseHandle(mf->memoryHandle.mh);
-					//CloseHandle(mf->memoryHandle.fh);
-					#endif
-				}
-				// delete mf; // Let them leak
-				info.memoryFile = nullptr;
-			}
-#endif
-		}
-		return overflow == 0;
-	}
-
-	void Rpc_GetWrittenFilesNoLock(bool isInit)
-	{
-		while (true)
-		{
-			RPC_MESSAGE_NO_LOCK(GetWrittenFiles, updateTables)
-			writer.WriteBool(isInit);
-			BinaryReader reader = writer.Flush();
-			if (UpdateWrittenFiles(reader))
-				break;
-		}
+		DirTableOffset& lastSeen = findIt->second.lastSeenTableOffset;
+		if (!IsOverlayOffset(lastSeen) || (lastSeen.internal & ~WrittenFileFlag) < (dirTableOffset.internal & ~WrittenFileFlag))
+			lastSeen = dirTableOffset;
 	}
 
 	void Rpc_UpdateTables()
@@ -481,33 +463,19 @@ namespace uba
 		SCOPED_FUTEX(g_communicationLock, pcs);
 		DirTableSize directoryTableSize;
 		u32 fileMappingTableSize;
-		bool done = true;
 		{
 			RPC_MESSAGE_NO_LOCK(UpdateTables, updateTables)
 			writer.WriteBool(false);
 			BinaryReader reader = writer.Flush();
 			directoryTableSize = FromU64(reader.ReadU64());
 			fileMappingTableSize = reader.ReadU32();
-
-#if !PLATFORM_LINUX
-			done = UpdateWrittenFiles(reader);
-#endif
-
 			DEBUG_LOG_PIPE(L"UpdateTables", L"");
 		}
-		if (!done)
-			Rpc_GetWrittenFilesNoLock(false);
 
 		pcs.Leave();
 
 		g_directoryTable->ParseDirectoryTable(directoryTableSize);
 		g_mappedFileTable.Parse(fileMappingTableSize);
-	}
-
-	void Rpc_GetWrittenFiles()
-	{
-		SCOPED_FUTEX(g_communicationLock, pcs);
-		Rpc_GetWrittenFilesNoLock(true);
 	}
 
 #if !UBA_STUB_BUILD
@@ -538,6 +506,7 @@ namespace uba
 		BinaryReader reader = writer.Flush();
 		u64 start = view.GetMappedSize();
 		view.AddRequestedMemory(allocatorHandle, reader);
+		RPC_MESSAGE_END
 		memset(view.GetMemory() + start, 0, view.GetMappedSize() - start);
 	}
 
@@ -560,17 +529,19 @@ namespace uba
 		//view.AddRequestedMemory(allocatorHandle, reader, SharedMemoryMapType_ReadOnly);
 	}
 
-	void Rpc_UpdateSharedMemory(SharedMemoryView& view, SharedMemoryAllocatorHandle allocatorHandle, SharedMemoryHandle handle, u64 capacity)
+	void Rpc_UpdateSharedMemory(SharedMemoryView& view, SharedMemoryAllocatorHandle allocatorHandle, SharedMemoryHandle handle, u64& capacity)
 	{
 		RPC_MESSAGE(GetSharedMemory, getSharedMemory)
 		writer.WriteU64(handle.ToU64());
 		writer.WriteU64(0);
 		writer.WriteU64(0);
 		BinaryReader reader = writer.Flush();
-		u64 committed = reader.Read7BitEncoded(); (void)committed;
-		UBA_ASSERT(committed <= capacity);
-		view.Init(allocatorHandle, capacity);
-		view.AddRequestedMemory(allocatorHandle, reader);
+		u64 committed = reader.Read7BitEncoded();
+		capacity = Max(capacity, committed); // Committed is rounded up to the writer's commit step so it can be bigger than both the file size and the reader's rules max size
+		if (!view.Init(allocatorHandle, capacity))
+			FatalError(1361, TC("Failed to reserve %llu bytes for shared memory handle 0x%llx"), capacity, handle.ToU64());
+		if (!view.AddRequestedMemory(allocatorHandle, reader))
+			FatalError(1362, TC("Failed to map %llu committed bytes of shared memory handle 0x%llx into %llu reserved bytes"), committed, handle.ToU64(), capacity);
 	}
 
 	void Rpc_GetFullFileName(const tchar*& path, u64& pathLen, StringBufferBase& tempBuf, bool useVirtualName, const tchar* const* loaderPaths)

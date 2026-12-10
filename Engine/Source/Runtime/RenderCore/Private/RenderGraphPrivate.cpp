@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "RenderGraphPrivate.h"
 #include "RenderGraphEvent.h"
@@ -63,7 +64,7 @@ FAutoConsoleVariableRef CVarRDGClobberResources(
 	TEXT(" 0:off (default);\n")
 	TEXT(" 1: 1000 on RGBA channels;\n")
 	TEXT(" 2: NaN on RGBA channels;\n")
-	TEXT(" 3: +INFINITY on RGBA channels.\n"),
+	TEXT(" 3: +infinity on RGBA channels.\n"),
 	ECVF_Cheat | ECVF_RenderThreadSafe);
 
 int32 GRDGOverlapUAVs = 1;
@@ -172,7 +173,7 @@ static float GetClobberValue()
 	case 1:
 		return 1000.0f;
 	case 2:
-		return NAN;
+		return std::numeric_limits<float>::quiet_NaN();
 	case 3:
 		return std::numeric_limits<float>::infinity();
 	}

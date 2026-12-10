@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "LandscapeCulling.h"
 #include "LandscapeRender.h"
@@ -738,7 +739,7 @@ static void DispatchCulling(FRDGBuilder& GraphBuilder, TArrayView<const FSceneVi
 
 			{
 				ERHIFeatureLevel::Type FeatureLevel = CullingViews[0]->GetFeatureLevel();
-				FGlobalShaderMap* ShaderMap = GetGlobalShaderMap(FeatureLevel);
+				FGlobalShaderMap* ShaderMap = GetGlobalShaderMap(CullingViews[0]->GetShaderPlatform());
 				FIntVector SizeInTiles{ (int32)NumTilesSectionRow, (int32)NumTilesSectionRow, (int32)NumCullingItems };
 				FIntVector GroupSize{ 8, 8, 1 };
 

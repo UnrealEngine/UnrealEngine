@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Tracks/MovieSceneCameraShakeSourceShakeTrack.h"
 #include "Camera/CameraShakeSourceComponent.h"
@@ -47,7 +48,7 @@ UMovieSceneSection* UMovieSceneCameraShakeSourceShakeTrack::AddNewCameraShake(co
 			NewSection->ShakeData.ShakeClass = ShakeClass;
 		}
 		
-		AddSection(*NewSection);
+		UMovieSceneTrack::AddSection(*NewSection);
 	}
 
 	return NewSection;
@@ -77,6 +78,7 @@ UMovieSceneSection* UMovieSceneCameraShakeSourceShakeTrack::CreateNewSection()
 
 void UMovieSceneCameraShakeSourceShakeTrack::RemoveAllAnimationData()
 {
+	NotifyAllSectionsRemoved();
 	CameraShakeSections.Empty();
 }
 

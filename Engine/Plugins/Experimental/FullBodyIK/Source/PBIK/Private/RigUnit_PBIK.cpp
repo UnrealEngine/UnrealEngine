@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "RigUnit_PBIK.h"
 #include "RigVMCore/RigVMRegistry.h"
@@ -61,7 +62,7 @@ FRigUnit_PBIK_Execute()
 		}
 		
 		// create solver bone index to elements index map
-		TArray<FRigBoneElement*> BoneElements = Hierarchy->GetBones(true);
+		TArray<FRigBoneElement*> BoneElements = Hierarchy->GetBonesDepthFirst();
 		for (int B = 0; B < BoneElements.Num(); ++B)
 		{
 			WorkData.SolverBoneToElementIndex.Add(BoneElements[B]->GetIndex());

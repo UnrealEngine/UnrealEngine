@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -25,6 +26,10 @@ class FTmvTextureBufferSwizzlePS : public FGlobalShader
 		SHADER_PARAMETER_SRV(Texture2D, InPlaneTexture2)
 		SHADER_PARAMETER_SRV(Texture2D, InPlaneTexture3)
 		SHADER_PARAMETER_SAMPLER(SamplerState, InPlaneTextureSampler)
+		// Tile-border overlay (driven by TmvConverter.TileBorderOpacity).
+		SHADER_PARAMETER(FIntPoint, TileSize)
+		SHADER_PARAMETER(FIntPoint, DestTextureSize)
+		SHADER_PARAMETER(int32, TileBorderThickness)
 		SHADER_PARAMETER_STRUCT_INCLUDE(FTmvMediaShaderColorParameters, ColorParams)
 	END_SHADER_PARAMETER_STRUCT()
 };

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -195,6 +196,9 @@ namespace Metasound
 		* before the metasound is started!
 		*/
 		UE_API double GetCPUCoreUtilization() const;
+
+		/** Graph's relative render cost, >= 1. Needs no render timing. 0 if no generator. */
+		UE_API float GetRelativeRenderCost() const;
 
 		/**
 		* Returns a text representation of this generator handle, useful for logging
@@ -538,7 +542,11 @@ public:
 	*/
 	UFUNCTION(BlueprintCallable, Category="MetaSoundPerf")
 	UE_API double GetCPUCoreUtilization() const;
-	
+
+	/** Graph's relative render cost, >= 1. Needs no render timing. 0 if no generator. */
+	UFUNCTION(meta = (PythonCallable), Category="MetaSoundPerf")
+	UE_API float GetRelativeRenderCost() const;
+
 private:
 	bool InitGeneratorHandle(TWeakObjectPtr<UAudioComponent>&& AudioComponent);
 	

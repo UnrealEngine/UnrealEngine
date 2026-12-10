@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 
 #include "ShooterCharacter.h"
@@ -315,6 +316,19 @@ void AShooterCharacter::Die()
 
 	// call the BP handler
 	BP_OnDeath();
+
+	// destroy all owned weapons
+	for (AShooterWeapon* Current : OwnedWeapons)
+	{
+		if (IsValid(Current))
+		{
+			Current->Destroy();
+		}
+	}
+
+	// empty the array and current weapon
+	OwnedWeapons.Empty();
+	CurrentWeapon = nullptr;
 
 	// schedule character respawn
 	GetWorld()->GetTimerManager().SetTimer(RespawnTimer, this, &AShooterCharacter::OnRespawn, RespawnTime, false);

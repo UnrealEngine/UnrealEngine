@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "IoStoreConfigHelpers.h"
 #include "Misc/CommandLine.h"
@@ -184,25 +185,38 @@ namespace IoStoreConfig
 		return Result;
 	}
 
-	bool TryLoadCryptoJsonFromSearchPaths(const TMap<FString, FString>& TemplateVars, const FString& DownloadDirectory)
+	FString FindCryptoJsonInSearchPaths(const TMap<FString, FString>& TemplateVars)
 	{
-		// Read search path templates from config
 		TArray<FString> SearchPaths;
 		if (GConfig)
 		{
 			GConfig->GetArray(TEXT("IoStoreDependencyViewer"), TEXT("CryptoJsonSearchPath"), SearchPaths, GEngineIni);
-			UE_LOGF(LogIoStoreConfig, Display, "GEngineIni path: %ls", *GEngineIni);
 		}
-
 		if (SearchPaths.Num() == 0)
 		{
-			UE_LOGF(LogIoStoreConfig, Log, "No CryptoJsonSearchPath entries configured in Engine.ini");
-			return false;
+			return FString();
 		}
 
-		UE_LOGF(LogIoStoreConfig, Display, "Loaded %d CryptoJsonSearchPath entries from config", SearchPaths.Num());
+		for (const FString& Template : SearchPaths)
+		{
+			FString ResolvedPath = Template;
+			for (const auto& Pair : TemplateVars)
+			{
+				const FString Placeholder = FString::Printf(TEXT("<%s>"), *Pair.Key);
+				ResolvedPath.ReplaceInline(*Placeholder, *Pair.Value);
+			}
 
-		// Extract platform for local directory structure (required)
+			if (FPaths::FileExists(ResolvedPath))
+			{
+				return ResolvedPath;
+			}
+		}
+		return FString();
+	}
+
+	bool TryLoadCryptoJsonFromSearchPaths(const TMap<FString, FString>& TemplateVars, const FString& DownloadDirectory)
+	{
+		// Extract platform for local directory structure (required for the destination path).
 		const FString* Platform = TemplateVars.Find(TEXT("platform"));
 		if (!Platform || Platform->IsEmpty())
 		{
@@ -210,61 +224,39 @@ namespace IoStoreConfig
 			return false;
 		}
 
-		// Log template variables for debugging
-		UE_LOGF(LogIoStoreConfig, Display, "Attempting to load crypto.json with variables:");
+		UE_LOGF(LogIoStoreConfig, Display, "Searching for crypto.json with variables:");
 		for (const auto& Pair : TemplateVars)
 		{
 			UE_LOGF(LogIoStoreConfig, Display, "  %ls = %ls", *Pair.Key, *Pair.Value);
 		}
 
-		// Try each configured search path
-		for (const FString& Template : SearchPaths)
+		const FString ResolvedPath = FindCryptoJsonInSearchPaths(TemplateVars);
+		if (ResolvedPath.IsEmpty())
 		{
-			// Substitute all template variables
-			FString ResolvedPath = Template;
-			for (const auto& Pair : TemplateVars)
+			UE_LOGF(LogIoStoreConfig, Log, "  crypto.json not found in any configured search paths");
+			return false;
+		}
+
+		UE_LOGF(LogIoStoreConfig, Display, "  Found crypto.json: %ls", *ResolvedPath);
+
+		const FString LocalPlatformMetadataDir = FPaths::Combine(DownloadDirectory, *Platform, TEXT("Metadata"));
+		if (!IFileManager::Get().DirectoryExists(*LocalPlatformMetadataDir))
+		{
+			if (!IFileManager::Get().MakeDirectory(*LocalPlatformMetadataDir, true))
 			{
-				FString Placeholder = FString::Printf(TEXT("<%s>"), *Pair.Key);
-				ResolvedPath.ReplaceInline(*Placeholder, *Pair.Value);
-			}
-
-			UE_LOGF(LogIoStoreConfig, Display, "  Trying: %ls", *ResolvedPath);
-
-			// Check if file exists
-			if (!FPaths::FileExists(ResolvedPath))
-			{
-				UE_LOGF(LogIoStoreConfig, Log, "    Not found (this is OK if build is not encrypted)");
-				continue;
-			}
-
-			UE_LOGF(LogIoStoreConfig, Display, "    Found crypto.json!");
-
-			// Create local metadata directory
-			FString LocalPlatformMetadataDir = FPaths::Combine(DownloadDirectory, *Platform, TEXT("Metadata"));
-			if (!IFileManager::Get().DirectoryExists(*LocalPlatformMetadataDir))
-			{
-				if (!IFileManager::Get().MakeDirectory(*LocalPlatformMetadataDir, true))
-				{
-					UE_LOGF(LogIoStoreConfig, Warning, "    Failed to create local Metadata directory: %ls", *LocalPlatformMetadataDir);
-					continue;
-				}
-			}
-
-			FString LocalCryptoPath = FPaths::Combine(LocalPlatformMetadataDir, TEXT("crypto.json"));
-
-			// Copy the file
-			if (IFileManager::Get().Copy(*LocalCryptoPath, *ResolvedPath, true, true) == COPY_OK)
-			{
-				UE_LOGF(LogIoStoreConfig, Display, "    Successfully copied crypto.json to: %ls", *LocalCryptoPath);
-				return true;
-			}
-			else
-			{
-				UE_LOGF(LogIoStoreConfig, Warning, "    Failed to copy crypto.json from %ls to %ls", *ResolvedPath, *LocalCryptoPath);
+				UE_LOGF(LogIoStoreConfig, Warning, "  Failed to create local Metadata directory: %ls", *LocalPlatformMetadataDir);
+				return false;
 			}
 		}
 
-		UE_LOGF(LogIoStoreConfig, Log, "  crypto.json not found in any configured search paths");
+		const FString LocalCryptoPath = FPaths::Combine(LocalPlatformMetadataDir, TEXT("crypto.json"));
+		if (IFileManager::Get().Copy(*LocalCryptoPath, *ResolvedPath, true, true) == COPY_OK)
+		{
+			UE_LOGF(LogIoStoreConfig, Display, "  Successfully copied crypto.json to: %ls", *LocalCryptoPath);
+			return true;
+		}
+
+		UE_LOGF(LogIoStoreConfig, Warning, "  Failed to copy crypto.json from %ls to %ls", *ResolvedPath, *LocalCryptoPath);
 		return false;
 	}
 
@@ -381,5 +373,122 @@ namespace IoStoreConfig
 
 		UE_LOGF(LogIoStoreConfig, Display, "Successfully loaded %d unique encryption key(s) from %d file(s)", TotalKeysLoaded, CryptoFiles.Num());
 		return TotalKeysLoaded > 0;
+	}
+
+	bool ParseDownloadIni(const FString& IniPath, FCloudBuildConfig& OutConfig)
+	{
+		FConfigFile DownloadConfig;
+		DownloadConfig.Read(IniPath);
+
+		DownloadConfig.GetString(TEXT("CloudBuild"), TEXT("Namespace"), OutConfig.Namespace);
+		DownloadConfig.GetString(TEXT("CloudBuild"), TEXT("BucketId"), OutConfig.BucketId);
+		DownloadConfig.GetString(TEXT("CloudBuild"), TEXT("BuildId"), OutConfig.BuildId);
+		DownloadConfig.GetString(TEXT("CloudBuild"), TEXT("Host"), OutConfig.Host);
+		DownloadConfig.GetString(TEXT("CloudBuild"), TEXT("BuildName"), OutConfig.BuildName);
+		DownloadConfig.GetString(TEXT("CloudBuild"), TEXT("Changelist"), OutConfig.Changelist);
+		DownloadConfig.GetString(TEXT("CloudBuild"), TEXT("Platforms"), OutConfig.Platforms);
+
+		FString PartialStr;
+		DownloadConfig.GetString(TEXT("CloudBuild"), TEXT("PartialDownloadsEnabled"), PartialStr);
+		OutConfig.bPartialDownload = PartialStr.Equals(TEXT("true"), ESearchCase::IgnoreCase);
+
+		OutConfig.DownloadDirectory = FPaths::GetPath(IniPath);
+
+		if (OutConfig.Namespace.IsEmpty() || OutConfig.BucketId.IsEmpty() || OutConfig.BuildId.IsEmpty())
+		{
+			UE_LOG(LogIoStoreConfig, Error, TEXT("download.ini missing required fields (Namespace, BucketId, BuildId): %s"), *IniPath);
+			return false;
+		}
+
+		return true;
+	}
+
+	TArray<FString> ScanPlatformDirectories(const FString& DownloadPath)
+	{
+		TArray<FString> PlatformDirs;
+		IFileManager::Get().IterateDirectory(*DownloadPath, [&PlatformDirs](const TCHAR* Path, bool bIsDirectory) -> bool
+		{
+			if (bIsDirectory)
+			{
+				FString DirName = FPaths::GetCleanFilename(Path);
+				if (!DirName.StartsWith(TEXT(".")) && !DirName.Equals(TEXT("PartCache")) && !DirName.Equals(TEXT("FortniteGame")))
+				{
+					FString MetadataPath = FPaths::Combine(Path, TEXT("Metadata"));
+					if (IFileManager::Get().DirectoryExists(*MetadataPath))
+					{
+						PlatformDirs.Add(DirName);
+					}
+				}
+			}
+			return true;
+		});
+		return PlatformDirs;
+	}
+
+	bool WriteDownloadIni(const FString& DownloadPath, const FCloudBuildConfig& Config)
+	{
+		FString DownloadIniPath = FPaths::Combine(DownloadPath, TEXT("download.ini"));
+		FConfigFile DownloadConfig;
+		DownloadConfig.SetString(TEXT("CloudBuild"), TEXT("BuildName"), *Config.BuildName);
+		DownloadConfig.SetString(TEXT("CloudBuild"), TEXT("BuildId"), *Config.BuildId);
+		DownloadConfig.SetString(TEXT("CloudBuild"), TEXT("Changelist"), *Config.Changelist);
+		DownloadConfig.SetString(TEXT("CloudBuild"), TEXT("Namespace"), *Config.Namespace);
+		DownloadConfig.SetString(TEXT("CloudBuild"), TEXT("BucketId"), *Config.BucketId);
+		DownloadConfig.SetString(TEXT("CloudBuild"), TEXT("Host"), *Config.Host);
+		DownloadConfig.SetString(TEXT("CloudBuild"), TEXT("PartialDownloadsEnabled"), Config.bPartialDownload ? TEXT("true") : TEXT("false"));
+		if (!Config.Platforms.IsEmpty())
+		{
+			DownloadConfig.SetString(TEXT("CloudBuild"), TEXT("Platforms"), *Config.Platforms);
+		}
+		return DownloadConfig.Write(DownloadIniPath);
+	}
+
+	void CleanupPartCache(const FString& BaseDownloadDirectory)
+	{
+		if (BaseDownloadDirectory.IsEmpty())
+		{
+			return;
+		}
+
+		FString PartCacheDir = FPaths::Combine(BaseDownloadDirectory, TEXT("PartCache"));
+		if (FPaths::DirectoryExists(PartCacheDir))
+		{
+			IPlatformFile& PlatformFile = FPlatformFileManager::Get().GetPlatformFile();
+			if (PlatformFile.DeleteDirectoryRecursively(*PartCacheDir))
+			{
+				UE_LOGF(LogIoStoreConfig, Display, "Cleaned up PartCache directory: %ls", *PartCacheDir);
+			}
+			else
+			{
+				UE_LOGF(LogIoStoreConfig, Warning, "Failed to delete PartCache directory: %ls", *PartCacheDir);
+			}
+		}
+	}
+
+	void LoadCryptoKeysForBuild(const FCloudBuildConfig& Config)
+	{
+		if (Config.BuildName.IsEmpty() || Config.Platforms.IsEmpty())
+		{
+			return;
+		}
+
+		FString ChangelistNumber = ParseChangelistFromBuildName(Config.BuildName);
+		if (ChangelistNumber.IsEmpty())
+		{
+			ChangelistNumber = Config.Changelist;
+		}
+
+		TArray<FString> PlatformList;
+		Config.Platforms.ParseIntoArray(PlatformList, TEXT(","));
+		for (FString& Platform : PlatformList)
+		{
+			Platform.TrimStartAndEndInline();
+			TMap<FString, FString> TemplateVars;
+			TemplateVars.Add(TEXT("buildname"), Config.BuildName);
+			TemplateVars.Add(TEXT("branchname"), ParseBranchFromBuildName(Config.BuildName));
+			TemplateVars.Add(TEXT("cl"), ChangelistNumber);
+			TemplateVars.Add(TEXT("platform"), Platform);
+			TryLoadCryptoJsonFromSearchPaths(TemplateVars, Config.DownloadDirectory);
+		}
 	}
 }

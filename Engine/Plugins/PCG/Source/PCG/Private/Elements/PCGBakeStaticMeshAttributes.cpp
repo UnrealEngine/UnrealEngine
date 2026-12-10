@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Elements/PCGBakeStaticMeshAttributes.h"
 
@@ -121,21 +122,6 @@ bool FPCGBakeStaticMeshAttributesElement::ExecuteInternal(FPCGContext* InContext
 		return true;
 	}
 
-	auto SleepUntilNextFrame = [Context]()
-	{
-		Context->bIsPaused = true;
-		FPCGModule::GetPCGModuleChecked().ExecuteNextTick([ContextHandle = Context->GetOrCreateHandle()]()
-		{
-			if (TSharedPtr<FPCGContextHandle> SharedHandle = ContextHandle.Pin())
-			{
-				if (FPCGContext* ContextPtr = SharedHandle->GetContext())
-				{
-					ContextPtr->bIsPaused = false;
-				}
-			}
-		});
-	};
-
 	// Resolve the mesh and build the render target.
 	if (!Context->LoadedMesh)
 	{
@@ -157,7 +143,7 @@ bool FPCGBakeStaticMeshAttributesElement::ExecuteInternal(FPCGContext* InContext
 		if (Mesh->HasPendingInitOrStreaming())
 		{
 			UE_LOGF(LogPCG, Verbose, "PCGBakeStaticMeshAttributes: mesh '%ls' has pending init or streaming; deferring", *Mesh->GetName());
-			SleepUntilNextFrame();
+			Context->PauseUntilNextFrame();
 			return false;
 		}
 
@@ -168,7 +154,7 @@ bool FPCGBakeStaticMeshAttributesElement::ExecuteInternal(FPCGContext* InContext
 			if (CurrentFirstLOD != 0)
 			{
 				UE_LOGF(LogPCG, Verbose, "PCGBakeStaticMeshAttributes: LOD0 not resident yet for mesh '%ls' (CurrentFirstLOD=%d); deferring", *Mesh->GetName(), CurrentFirstLOD);
-				SleepUntilNextFrame();
+				Context->PauseUntilNextFrame();
 				return false;
 			}
 		}

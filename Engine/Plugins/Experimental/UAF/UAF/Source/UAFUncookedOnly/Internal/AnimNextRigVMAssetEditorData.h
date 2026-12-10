@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -13,6 +14,9 @@
 #include "Entries/AnimNextRigVMAssetEntry.h"
 #include "Variables/AnimNextProgrammaticVariable.h"
 #include "Variables/AnimNextVariableReference.h"
+#include "Variables/UAFVariableScope.h"
+#include "BindingPropertyUtils.h"
+#include "BindableValue/UAFBindableTypes.h"
 #include "AnimNextRigVMAssetEditorData.generated.h"
 
 #define UE_API UAFUNCOOKEDONLY_API
@@ -23,6 +27,7 @@ class UAnimNextEdGraph;
 class UUAFSharedVariablesEntry;
 class UAnimNextWorkspaceEditorMode;
 class UUAFTestBlueprintLibrary;
+class UFactory;
 class UUAFSharedVariableNode;
 struct FAnimNextRigVMAssetCompileContext;
 struct FAnimNextGetFunctionHeaderCompileContext;
@@ -30,11 +35,15 @@ struct FAnimNextGetVariableCompileContext;
 struct FAnimNextGetGraphCompileContext;
 struct FAnimNextProcessGraphCompileContext;
 
+enum class EUAFVariableScope : uint8;
+enum class EAnimNextRigVMAssetState : uint8;
+
 namespace UE::UAF::UncookedOnly
 {
 	struct FPublicVariablesImpl;
 	struct FUtils;
 	struct FUtilsPrivate;
+	struct FVariableBagBuilder;
 	class FCompilationScope;
 	struct Compilation;
 	class FModule;
@@ -63,10 +72,9 @@ namespace UE::UAF::Editor
 	class SVariablesView;
 	class FFunctionsOutlinerHierarchy;
 	class SAddVariablesDialog;
-	class FVariableProxyCustomization;
+	class FSharedVariablesEntryCustomization;
 	class FAnimNextAnimGraphEditorModule;
-	class FCallFunctionSharedDataDetails;
-	class FCallFunctionInfoDetails;
+	class FAnimNextFunctionReferenceDetails;
 	class FAssetCompilationHandler;
 	class FVariableBindingPropertyCustomization;
 	struct FFunctionsOutlinerEntryItem;
@@ -74,8 +82,27 @@ namespace UE::UAF::Editor
 	struct FFunctionsOutlinerCategoryItem;
 	struct FFunctionsOutlinerCollapsedGraphItem;
 	class FFunctionsOutlinerMode;
+	class FSharedVariablesEntryCustomization;
 	class SCommonOutliner;
 	class FOutOfDateAssetCompilation;
+	class FUAFUserDefinedTypeChangeHelper;
+	class SUAFCompilerResultsWidget;
+}
+
+namespace UE::UAF::VerseGlue
+{
+	class FUAFRigVMAssetInteropUtilities;
+	class FUAFRigVMAssetTypeDataObserver;
+}
+
+namespace verse::UAFSystemReflection
+{
+	struct FUAFSystemReflection;
+}
+
+namespace verse::UAFSharedVariablesReflection
+{
+	struct FUAFSharedVariablesReflection;
 }
 
 namespace UE::UAF::Tests
@@ -86,8 +113,13 @@ namespace UE::UAF::Tests
 	class FEditor_AnimGraph_Variables;
 	class FVariables;
 	class FVariables_UOLBindings;
+	class FVariables_UOLBindingsFailureFallback;
+	class FFunctions_UndoRedoFunctionCreation;
+	class FFunctions_UndoRedoFunctionOpenInWorkspace;
+	class FVariables_FindReplaceCrossAssetPlainNode;
 	class FDataInterfaceCompile;
 	struct FUAFSystemTests;
+	struct FUAFAnimTreeBindingTestFixture;
 }
 
 enum class EAnimNextEditorDataNotifType : uint8
@@ -106,6 +138,8 @@ enum class EAnimNextEditorDataNotifType : uint8
 	CategoryChanged, // A category has been changed (Subject == UUAFRigVMAssetEditorData)
 	CategoryRemoved, // A category has been removed (Subject == UUAFRigVMAssetEditorData)
 	VariablesReordered,  // Asset entries have been reordered (Subject == UUAFRigVMAssetEditorData)
+	ReferencedSharedVariablesChanged, // A referenced SharedVariables asset (referenced through UUAFSharedVariablesEntry has changed) (Subject == UUAFRigVMAssetEditorData)
+	UserDefinedTypeChanged, // Similar to VariableTypeChanged but explicitly for variables of UDS type (Subject == UAnimNextVariableEntry)
 };
 
 namespace UE::UAF::UncookedOnly
@@ -116,6 +150,103 @@ namespace UE::UAF::UncookedOnly
 	// An interaction bracket count reached 0
 	DECLARE_MULTICAST_DELEGATE_OneParam(FOnInteractionBracketFinished, UUAFRigVMAssetEditorData* /* InEditorData */);
 }
+
+/** One variable an UAF asset declares, see UUAFRigVMAssetLibrary::GetVariables. */
+USTRUCT(meta=(PythonType))
+struct FUAFVariableInfo
+{
+	GENERATED_BODY()
+
+	UPROPERTY(meta=(PythonReadOnly))
+	FName Name;
+
+	/** The value type as C++ writes it, such as float, FVector or TArray<FName>. Pass ValueType, ContainerType and ValueTypeObject to add_variable to make another of the same type. */
+	UPROPERTY(meta=(PythonReadOnly))
+	FString Type;
+
+	UPROPERTY(meta=(PythonReadOnly))
+	EPropertyBagPropertyType ValueType = EPropertyBagPropertyType::None;
+
+	/** Whether the variable holds one value or an array of them. */
+	UPROPERTY(meta=(PythonReadOnly))
+	EPropertyBagContainerType ContainerType = EPropertyBagContainerType::None;
+
+	/** The struct, enum or class of the value, for value types that need one. */
+	UPROPERTY(meta=(PythonReadOnly))
+	TObjectPtr<UObject> ValueTypeObject;
+
+	/** Who can read and write it. Anything but Local is visible to other UAF assets. */
+	UPROPERTY(meta=(PythonReadOnly))
+	EUAFVariableScope Scope = EUAFVariableScope::Local;
+
+	/** The default value, as text. */
+	UPROPERTY(meta=(PythonReadOnly))
+	FString DefaultValue;
+
+	UPROPERTY(meta=(PythonReadOnly))
+	FString Category;
+};
+
+/** One input of a function, see FUAFFunctionInfo. */
+USTRUCT(meta=(PythonType))
+struct FUAFFunctionInputInfo
+{
+	GENERATED_BODY()
+
+	UPROPERTY(meta=(PythonReadOnly))
+	FName Name;
+
+	/** The C++ type, such as float or FVector. */
+	UPROPERTY(meta=(PythonReadOnly))
+	FString Type;
+
+	/** The value a call passes until it is given another, as text. */
+	UPROPERTY(meta=(PythonReadOnly))
+	FString DefaultValue;
+};
+
+/** One function an UAF asset declares, see UUAFRigVMAssetLibrary::GetFunctions. */
+USTRUCT(meta=(PythonType))
+struct FUAFFunctionInfo
+{
+	GENERATED_BODY()
+
+	UPROPERTY(meta=(PythonReadOnly))
+	FName Name;
+
+	/** The type the function returns, which a binding to it reads. Empty when it returns nothing. */
+	UPROPERTY(meta=(PythonReadOnly))
+	FString ReturnType;
+
+	/** The inputs a call supplies, which a binding to the function starts at their defaults. */
+	UPROPERTY(meta=(PythonReadOnly))
+	TArray<FUAFFunctionInputInfo> Inputs;
+
+	/** Whether other assets can call it. */
+	UPROPERTY(meta=(PythonReadOnly))
+	bool bPublic = false;
+};
+
+/** A variable or function a bindable value can bind to, see UUAFRigVMAssetLibrary::GetBindingSources. */
+USTRUCT(meta=(PythonType))
+struct FUAFBindingSourceInfo
+{
+	GENERATED_BODY()
+
+	/** The asset declaring the source. Call make_variable_binding or make_function_binding on it. */
+	UPROPERTY(meta=(PythonReadOnly))
+	TObjectPtr<UUAFRigVMAsset> Owner;
+
+	UPROPERTY(meta=(PythonReadOnly))
+	FName Name;
+
+	UPROPERTY(meta=(PythonReadOnly))
+	bool bIsFunction = false;
+
+	/** The type the source gives, which the bindable converts to its own. */
+	UPROPERTY(meta=(PythonReadOnly))
+	FString Type;
+};
 
 // Script-callable editor API hoisted onto UUAFRigVMAsset
 UCLASS()
@@ -140,9 +271,15 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "UAF|Entries", meta=(ScriptMethod))
 	static UAFUNCOOKEDONLY_API bool RemoveAllEntries(UUAFRigVMAsset* InAsset, bool bSetupUndoRedo = true, bool bPrintPythonCommand = true);
 
-	/** Adds a parameter to an UAF asset */
+	/**
+	 * Adds a parameter to an UAF asset, with the given scope (Internal by default).
+	 * get_variables reports each variable's value_type, container_type and value_type_object, to make another of the same type.
+	 *
+	 * @param InDefaultValue	The default value as text, as get_variables gives it. Empty for the type's default.
+	 * @param InCategory		The category the variable is listed under, as get_variables gives it. Empty for none.
+	 */
 	UFUNCTION(BlueprintCallable, Category = "UAF|Entries", meta=(ScriptMethod))
-	static UAFUNCOOKEDONLY_API UAnimNextVariableEntry* AddVariable(UUAFRigVMAsset* InAsset, FName InName, EPropertyBagPropertyType InValueType, EPropertyBagContainerType InContainerType = EPropertyBagContainerType::None, const UObject* InValueTypeObject = nullptr, const FString& InDefaultValue = TEXT(""), bool bSetupUndoRedo = true, bool bPrintPythonCommand = true);
+	static UAFUNCOOKEDONLY_API UAnimNextVariableEntry* AddVariable(UUAFRigVMAsset* InAsset, FName InName, EPropertyBagPropertyType InValueType, EPropertyBagContainerType InContainerType = EPropertyBagContainerType::None, const UObject* InValueTypeObject = nullptr, const FString& InDefaultValue = TEXT(""), bool bSetupUndoRedo = true, bool bPrintPythonCommand = true, EUAFVariableScope InScope = EUAFVariableScope::Internal, const FString& InCategory = TEXT(""));
 
 	/** Adds an event graph to an UAF asset */
 	UFUNCTION(BlueprintCallable, Category = "UAF|Entries", meta=(ScriptMethod))
@@ -172,9 +309,131 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "UAF|Entries", meta=(ScriptMethod))
 	static UAFUNCOOKEDONLY_API bool RemoveCategory(UUAFRigVMAsset* InAsset, const FString& CategoryName, bool bSetupUndoRedo = true, bool bPrintPythonCommand = true);
 
-	/** Renames a variable in an UAF asset, updating all references across the project */
+	/**
+	 * Renames a variable in a UAF asset and updates its references.
+	 * Returns false and changes nothing if the variable is not found, or if the new name is None or another entry in the asset uses it.
+	 */
 	UFUNCTION(BlueprintCallable, Category = "UAF|Entries", meta=(ScriptMethod))
 	static UAFUNCOOKEDONLY_API bool RenameVariable(UUAFRigVMAsset* InAsset, FName InVariableName, FName InNewName, bool bSetupUndoRedo = true, bool bPrintPythonCommand = true);
+
+	/** Returns the default RigVM graph of an UAF asset. */
+	UFUNCTION(BlueprintCallable, Category = "UAF|Graphs", meta=(ScriptMethod))
+	static UAFUNCOOKEDONLY_API URigVMGraph* GetDefaultModel(UUAFRigVMAsset* InAsset);
+
+	/** Returns every RigVM graph of an UAF asset, including its event graphs, functions and the graphs nested in them. */
+	UFUNCTION(BlueprintCallable, Category = "UAF|Graphs", meta=(ScriptMethod))
+	static UAFUNCOOKEDONLY_API TArray<URigVMGraph*> GetAllModels(UUAFRigVMAsset* InAsset);
+
+	/** Returns the library holding an UAF asset's functions, or null if it has none yet. */
+	UFUNCTION(BlueprintCallable, Category = "UAF|Graphs", meta=(ScriptMethod))
+	static UAFUNCOOKEDONLY_API URigVMFunctionLibrary* GetLocalFunctionLibrary(UUAFRigVMAsset* InAsset);
+
+	/** Returns the library holding an UAF asset's functions, and creates it if it has none yet. */
+	UFUNCTION(BlueprintCallable, Category = "UAF|Graphs", meta=(ScriptMethod))
+	static UAFUNCOOKEDONLY_API URigVMFunctionLibrary* GetOrCreateLocalFunctionLibrary(UUAFRigVMAsset* InAsset, bool bSetupUndoRedo = true);
+
+	/** Returns the controller that edits one of an UAF asset's RigVM graphs, or its default graph when none is given. */
+	UFUNCTION(BlueprintCallable, Category = "UAF|Graphs", meta=(ScriptMethod))
+	static UAFUNCOOKEDONLY_API URigVMController* GetController(UUAFRigVMAsset* InAsset, const URigVMGraph* InGraph = nullptr);
+
+	/**
+	 * Returns the controller that edits the RigVM graph with the given name, such as a function's graph, of an UAF asset.
+	 * Event and animation graphs have generated graph names, so use get_controller_by_entry_name for them.
+	 * Uses the default graph when the name is empty, and returns null when no graph matches.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "UAF|Graphs", meta=(ScriptMethod))
+	static UAFUNCOOKEDONLY_API URigVMController* GetControllerByName(UUAFRigVMAsset* InAsset, const FString InGraphName = TEXT(""));
+
+	/**
+	 * Returns the controller that edits the RigVM graph of an UAF asset's event graph or animation graph entry.
+	 * Returns null when no entry has the name or the entry has no graph.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "UAF|Graphs", meta=(ScriptMethod))
+	static UAFUNCOOKEDONLY_API URigVMController* GetControllerByEntryName(UUAFRigVMAsset* InAsset, const FName InEntryName);
+
+	/**
+	 * Returns the controller that edits one of an UAF asset's RigVM graphs, and creates it if it does not exist yet.
+	 * Uses the default graph when none is given.
+	 * Reports an error and returns null when the graph belongs to another asset.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "UAF|Graphs", meta=(ScriptMethod))
+	static UAFUNCOOKEDONLY_API URigVMController* GetOrCreateController(UUAFRigVMAsset* InAsset, URigVMGraph* InGraph = nullptr);
+
+	/**
+	 * Compiles an UAF asset and updates its compilation state.
+	 * Inside an open compilation scope or interaction bracket, the compile waits until the outermost one closes.
+	 * get_compilation_state gives the result.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "UAF|Compilation", meta=(ScriptMethod))
+	static UAFUNCOOKEDONLY_API void RecompileVM(UUAFRigVMAsset* InAsset);
+
+	/** Returns the result of an UAF asset's last compile. */
+	UFUNCTION(BlueprintPure, Category = "UAF|Compilation", meta=(ScriptMethod))
+	static UAFUNCOOKEDONLY_API EAnimNextRigVMAssetState GetCompilationState(const UUAFRigVMAsset* InAsset);
+
+	/**
+	 * Creates an UAF asset with its factory, as the content browser's New Asset menu does:
+	 * unreal.UAFRigVMAssetLibrary.create_asset(unreal.UAFSystemFactory.static_class(), 'MySystem', '/Game/Anim')
+	 *
+	 * @param InFactoryClass	The factory that makes the asset, such as UAFSystemFactory or UAFAnimTreeAssetFactory.
+	 * @param InPackagePath		The folder to create a saved asset in, such as /Game/Anim. Empty for a transient asset that is
+	 *							never saved, which gets a unique name made from InName if InName is taken.
+	 */
+	UFUNCTION(meta=(PythonCallable), Category = "UAF|Assets")
+	static UAFUNCOOKEDONLY_API UUAFRigVMAsset* CreateAsset(TSubclassOf<UFactory> InFactoryClass, FName InName, const FString& InPackagePath = TEXT(""));
+
+	/**
+	 * A bindable value that reads one of this asset's variables at runtime, to assign to a bindable property such as an
+	 * anim node's: blend.set_editor_property('alpha', asset.make_variable_binding('Speed').get_value()).
+	 *
+	 * @param InVariableOwner		The asset declaring the variable, such as an anim tree or shared variables asset.
+	 * @param InSubPropertyPath		For a struct variable, the member to read: "Location.X". Empty to read the whole variable.
+	 * @param InBindableType		The bindable type to make, which must match the property it is assigned to, such as
+	 *								unreal.BindableFloat.static_struct(). None for the one that holds the variable's type.
+	 */
+	UFUNCTION(meta=(PythonCallable, ScriptMethod), Category = "UAF|Bindings")
+	static UAFUNCOOKEDONLY_API TInstancedStruct<FBindableValueBase> MakeVariableBinding(UUAFRigVMAsset* InVariableOwner, FName InVariableName, const FString& InSubPropertyPath = TEXT(""), UScriptStruct* InBindableType = nullptr);
+
+	/**
+	 * A bindable value that reads one of this asset's functions' return value at runtime, to assign to a bindable
+	 * property as make_variable_binding's is. The function's inputs start at their defaults.
+	 *
+	 * @param InFunctionOwner		The asset declaring the function.
+	 * @param InBindableType		The bindable type to make. None for the one that holds the function's return type.
+	 */
+	UFUNCTION(meta=(PythonCallable, ScriptMethod), Category = "UAF|Bindings")
+	static UAFUNCOOKEDONLY_API TInstancedStruct<FBindableValueBase> MakeFunctionBinding(UUAFRigVMAsset* InFunctionOwner, FName InFunctionName, UScriptStruct* InBindableType = nullptr);
+
+	/**
+	 * What a bindable value is bound to. False when it is not bound, which Python sees as None.
+	 *
+	 * @param InBindable			A bindable value, such as node_data.get_editor_property('alpha').
+	 * @param OutSourceName			The variable or function bound to.
+	 * @param OutSubPropertyPath	The member of a struct variable bound to, or empty.
+	 * @param bOutIsFunction		Whether OutSourceName is a function rather than a variable.
+	 * @param OutSourceOwner		The asset declaring the variable or function. Null when a struct declares it.
+	 */
+	UFUNCTION(meta=(PythonCallable), Category = "UAF|Bindings")
+	static UAFUNCOOKEDONLY_API bool GetBindingSource(const TInstancedStruct<FBindableValueBase>& InBindable, FName& OutSourceName, FString& OutSubPropertyPath, bool& bOutIsFunction, UUAFRigVMAsset*& OutSourceOwner);
+
+	/** The variables an UAF asset declares, with their types. Shared variables it uses are not among them; see GetBindingSources. */
+	UFUNCTION(meta=(PythonCallable, ScriptMethod), Category = "UAF|Entries")
+	static UAFUNCOOKEDONLY_API TArray<FUAFVariableInfo> GetVariables(UUAFRigVMAsset* InAsset);
+
+	/** The functions an UAF asset declares, with their return types and inputs. */
+	UFUNCTION(meta=(PythonCallable, ScriptMethod), Category = "UAF|Entries")
+	static UAFUNCOOKEDONLY_API TArray<FUAFFunctionInfo> GetFunctions(UUAFRigVMAsset* InAsset);
+
+	/**
+	 * Every variable and function a bindable value in this asset can bind to: the asset's own, and those of the shared
+	 * variables assets it uses. Only sources whose type the bindable can hold are listed, as the editor's binding picker
+	 * lists them. Sources in other assets that are not public yet are listed too; assigning the binding to an anim tree
+	 * node makes them public.
+	 *
+	 * @param InBindable	The bindable value to bind, such as node_data.get_editor_property('alpha').
+	 */
+	UFUNCTION(meta=(PythonCallable, ScriptMethod), Category = "UAF|Bindings")
+	static UAFUNCOOKEDONLY_API TArray<FUAFBindingSourceInfo> GetBindingSources(UUAFRigVMAsset* InAsset, const TInstancedStruct<FBindableValueBase>& InBindable);
 };
 
 /* Base class for all AnimNext editor data objects that use RigVM */
@@ -184,8 +443,8 @@ class UUAFRigVMAssetEditorData : public UObject, public IRigVMClientHost, public
 	GENERATED_BODY()
 
 public:
-	/** Adds a parameter to this asset */
-	UE_API UAnimNextVariableEntry* AddVariable(FName InName, FAnimNextParamType InType, const FString& InDefaultValue = TEXT(""), bool bSetupUndoRedo = true, bool bPrintPythonCommand = true);
+	/** Adds a parameter to this asset, with the given scope (Internal by default) */
+	UE_API UAnimNextVariableEntry* AddVariable(FName InName, FAnimNextParamType InType, const FString& InDefaultValue = TEXT(""), bool bSetupUndoRedo = true, bool bPrintPythonCommand = true, EUAFVariableScope InScope = EUAFVariableScope::Internal);
 
 	/** Adds an event graph to this asset */
 	UE_API UAnimNextEventGraphEntry* AddEventGraph(FName InName, UScriptStruct* InEventStruct, bool bSetupUndoRedo = true, bool bPrintPythonCommand = true);
@@ -205,6 +464,9 @@ public:
 	// Find an entry by name
 	UE_API UUAFRigVMAssetEntry* FindEntry(FName InName) const;
 
+	/** The UAF assets whose shared variables this asset uses. A shared variables struct is not an asset, and is not among them. */
+	TArray<UUAFRigVMAsset*> GetSharedVariablesAssets() const;
+
 	/** Adds a category for variables/functions to this asset */
 	UE_API bool AddCategory(const FString& CategoryName, bool bInSetupUndoRedo = true, bool bPrintPythonCommand = true);
 
@@ -213,6 +475,9 @@ public:
 	
 	/** Removes category with provided name */
 	UE_API bool RemoveCategory(const FString CategoryName, bool bInSetupUndoRedo = true, bool bPrintPythonCommand = true);
+
+	/** Removes the given category if no variable still sits in it or a nested child (a populated child keeps its parent). */
+	UE_API void PruneCategory(const FString& InCategory, bool bInSetupUndoRedo = true, bool bPrintPythonCommand = true);
 
 	/** Reorders category entry to appear before provided BeforeCategoryName */
 	UE_API void ReorderCategory(const FString& CategoryName, const FString& BeforeCategoryName, bool bInSetupUndoRedo = true, bool bPrintPythonCommand = true);
@@ -223,11 +488,29 @@ public:
 	// Report an error to the user, typically used for scripting APIs
 	static UE_API void ReportError(const TCHAR* InMessage);
 
+	// Scopes that variables declared on this asset may use. Overrides gate on an exact class
+	// match; subclasses opt in with their own override.
+	UE_API virtual TConstArrayView<EUAFVariableScope> GetAllowedVariableScopes() const;
+
+	UE_API bool CanDeclareVariableScope(EUAFVariableScope InScope) const;
+
+	// The closest declarable scope: InScope when allowed, else the widest allowed scope no
+	// wider than InScope.
+	UE_API EUAFVariableScope GetClosestDeclarableVariableScope(EUAFVariableScope InScope) const;
+
 protected:
+	friend class SUAFDiff;
+	friend class UE::UAF::VerseGlue::FUAFRigVMAssetInteropUtilities;
+	friend class UE::UAF::VerseGlue::FUAFRigVMAssetTypeDataObserver;
+	friend struct verse::UAFSystemReflection::FUAFSystemReflection;
+	friend struct verse::UAFSharedVariablesReflection::FUAFSharedVariablesReflection;
 	friend class UE::UAF::Editor::SRigVMAssetView;
 	friend class UE::UAF::Editor::SRigVMAssetViewRow;
+	friend class UE::UAF::Editor::SUAFCompilerResultsWidget;
 	friend struct UE::UAF::Editor::FUtils;
 	friend struct UE::UAF::UncookedOnly::FUtils;
+	friend struct UE::UAF::UncookedOnly::FVariableBagBuilder;
+	friend struct UE::UAF::UncookedOnly::BindingPropertyUtils::Validation;
 	friend class UE::UAF::Editor::FAnimNextEditorModule;
 	friend class UE::UAF::Editor::FWorkspaceEditor;
 	friend class UUAFRigVMAssetEntry;
@@ -241,6 +524,12 @@ protected:
 	friend class UE::UAF::Editor::SFindInAnimNextRigVMAsset;
 	friend class UE::UAF::Tests::FVariables;
 	friend class UE::UAF::Tests::FVariables_UOLBindings;
+	friend class UE::UAF::Tests::FVariables_UOLBindingsFailureFallback;
+	friend class UE::UAF::Tests::FVariables_BoundNonInputCompile;
+	friend class UE::UAF::Tests::FFunctions_UndoRedoFunctionCreation;
+	friend class UE::UAF::Tests::FFunctions_UndoRedoFunctionOpenInWorkspace;
+	friend class UE::UAF::Tests::FVariables_FindReplaceCrossAssetPlainNode;
+	friend struct UE::UAF::Tests::FUAFAnimTreeBindingTestFixture;
 	friend class UE::UAF::Editor::FVariableCustomization;
 	friend class UE::UAF::Editor::FAnimNextAssetItemDetails;
 	friend class UE::UAF::Editor::FAnimNextGraphItemDetails;
@@ -254,16 +543,16 @@ protected:
 	friend class UE::UAF::Editor::FOutlinerHierarchy;
 	friend class UE::UAF::Editor::SVariablesOutlinerValue;
 	friend class UE::UAF::Editor::FFunctionsOutlinerMode;
+	friend class UE::UAF::Editor::FSharedVariablesEntryCustomization;
 	friend UE::UAF::Tests::FUAFSystemTests;
 	friend class UAnimNextModuleWorkspaceAssetUserData;
 	friend class UE::UAF::Editor::SAddVariablesDialog;
-	friend class UE::UAF::Editor::FVariableProxyCustomization;
+	friend class UE::UAF::Editor::FSharedVariablesEntryCustomization;
 	friend class UUAFSharedVariablesEntry;
 	friend class UUAFTestBlueprintLibrary;
 	friend struct UE::UAF::UncookedOnly::FPublicVariablesImpl;
 	friend UE::UAF::Editor::FAnimNextAnimGraphEditorModule;
-	friend class UE::UAF::Editor::FCallFunctionSharedDataDetails;
-	friend class UE::UAF::Editor::FCallFunctionInfoDetails;
+	friend class UE::UAF::Editor::FAnimNextFunctionReferenceDetails;
 	friend UAnimNextWorkspaceEditorMode;
 	friend UE::UAF::UncookedOnly::FCompilationScope;
 	friend UE::UAF::UncookedOnly::Compilation;
@@ -275,6 +564,7 @@ protected:
 	friend struct FAnimNextSchemaAction_Function;
 	friend struct FAnimNextModuleTests;
 	friend struct FAnimNextAnimationGraphTests;
+	friend class UE::UAF::Editor::FUAFUserDefinedTypeChangeHelper;
 	friend FAnimNextRigVMAssetCompileContext;
 	friend UE::UAF::Editor::FFunctionsOutlinerEntryItem;
 	friend UE::UAF::Editor::FFunctionsOutlinerCollapsedGraphItem;
@@ -297,7 +587,7 @@ protected:
 	UE_API virtual void PostDuplicate(bool bDuplicateForPIE) override;
 
 	UE_API void HandlePackageDone(const FEndLoadPackageContext& Context);
-	UE_API void HandlePackageDone();
+	UE_API virtual void HandlePackageDone();
 
 	UE_API virtual void GetAnimNextAssetRegistryTags(FAssetRegistryTagsContext& Context, FAnimNextAssetRegistryExports& OutExports) const;
 
@@ -408,6 +698,24 @@ protected:
 
 	// Compilation phase 1: Called before RigVM compilation to setup compiler settings and clean our outer asset of compiler-generated data
 	virtual void OnPreCompileAsset(FRigVMCompileSettings& InSettings) {}
+
+	// Reports each binding property whose type is InMatchType or a subtype
+	UE_API virtual void ForEachBindingProperty(const UStruct* InMatchType, UE::UAF::UncookedOnly::FBindableVisitor InVisitor) const;
+
+	// Read-only walk of all variable references (nodes + bindable bindings)
+	UE_API void ForEachVariableReference(UE::UAF::UncookedOnly::FVariableReferenceVisitor InVisitor) const;
+
+	// Resolves the bindable at InSite, applying InMutate - returns true if handled.
+	UE_API virtual bool MutateBindableAtSite(const UE::UAF::UncookedOnly::FUAFBindingSite& InSite, TFunctionRef<void(FBindableValueBase*)> InMutate, bool bSetupUndoRedo);
+	UE_API virtual bool MutateOutputBindableAtSite(const UE::UAF::UncookedOnly::FUAFBindingSite& InSite, TFunctionRef<void(FBindableOutputBase*)> InMutate, bool bSetupUndoRedo);
+
+	// Re-imports the pin default hosting InSite, mutates the bindable InResolve finds and writes the value back.
+	template<typename TBindable>
+	bool MutatePinBindableAtSite(
+		const UE::UAF::UncookedOnly::FUAFBindingSite& InSite,
+		TBindable* (*InResolve)(void*, const UStruct*, const FString&),
+		TFunctionRef<void(TBindable*)> InMutate,
+		bool bSetupUndoRedo);
 
 	// Compilation phase 2: Called before RigVM compilation to allow this asset to specify function headers that require generation, along with function generation metadata.
 	// While users may manually generate graphs using function headers, for convience we provide an autogeneration process for function headers requested here.
@@ -573,7 +881,7 @@ protected:
 		FName Name;
 		FAnimNextParamType Type;
 		const UObject* SourceObject = nullptr;
-		EAnimNextExportAccessSpecifier Access = EAnimNextExportAccessSpecifier::Private;
+		EUAFVariableScope Scope = EUAFVariableScope::Local;
 		const FProperty* Property = nullptr;
 		TConstArrayView<uint8> DefaultValue;
 		FGuid StableGuid;
@@ -588,7 +896,7 @@ protected:
 			return Name == Other.Name
 				&& Type == Other.Type
 				&& SourceObject == Other.SourceObject
-				&& Access == Other.Access
+				&& Scope == Other.Scope
 				&& StableGuid == Other.StableGuid;
 		}
 	};
@@ -621,9 +929,17 @@ protected:
 	// Clear the error info for all EdGraphNodes
 	UE_API void ClearErrorInfoForAllEdGraphs();
 
+	// Reports a compile error for each Set node writing a read-only Input-scope variable.
+	// InProgrammaticGraphs are extra compiler-only graphs (not in the client model set) to scan
+	// alongside this asset's models.
+	UE_API void ValidateInputVariableWrites(TConstArrayView<URigVMGraph*> InProgrammaticGraphs) const;
+
 	// Handle compiler reporting
 	UE_API void HandleReportFromCompiler(EMessageSeverity::Type InSeverity, UObject* InSubject, const FString& InMessage) const;
 	UE_API void HandleMessageFromCompiler(TSharedRef<FTokenizedMessage> InMessage, bool bAddMessageToLog = true) const;
+
+	// Returns tokenized messages from this asset's most recent compile (read by the compiler-results tab)
+	const TArray<TSharedRef<FTokenizedMessage>>& GetLastCompileMessages() const { return LastCompileMessages; }
 
 	// Support extra references in GC
 	static UE_API void AddReferencedObjects(UObject* InThis, FReferenceCollector& Collector);
@@ -664,13 +980,61 @@ protected:
 	// Called during compilation to generate wrapper events for natively-callable RigVM functions
 	UE_API void BuildFunctionWrapperEvents(FAnimNextRigVMAssetCompileContext& InContext, const FRigVMCompileSettings& InSettings);
 
+	// Walks every binding in this asset during compilation, outputting warnings for any validation failure
+	UE_API void ValidateBindings(const FAnimNextRigVMAssetCompileContext& InContext) const;
+
+	// Reports every binding property of type T (FBindableValueBase default; or FUAFPropertyBinding / FAnimNextFunctionReference) bound anywhere in this asset, with its binding-site.
+	template<typename T = FBindableValueBase>
+	void ForEachBindingProperty(TFunctionRef<void(const T&, const UE::UAF::UncookedOnly::FUAFBindingSite&)> InVisitor) const
+	{
+		ForEachBindingProperty(T::StaticStruct(), [&InVisitor](const void* NodeMemory, const UE::UAF::UncookedOnly::FUAFBindingSite& Site)
+		{
+			InVisitor(*static_cast<const T*>(NodeMemory), Site);
+		});
+	}
+
 	// Generates a combined property bag consisting of all variables both internal and shared
 	UE_API FInstancedPropertyBag GenerateCombinedPropertyBag(const FRigVMCompileSettings& InSettings, const FAnimNextGetVariableCompileContext& InCompileContext) const;
+
+	// Generates a property bag of every referenced provider's Input-scope declarations, built
+	// from live editor data. The first declaration of a name wins; overlaps report a compile error.
+	UE_API FInstancedPropertyBag GenerateReferencedInputPropertyBag(const FRigVMCompileSettings& InSettings, const FAnimNextGetVariableCompileContext& InCompileContext) const;
+	UE_API FInstancedPropertyBag GenerateReferencedOutputPropertyBag(const FRigVMCompileSettings& InSettings, const FAnimNextGetVariableCompileContext& InCompileContext) const;
 
 	// Serialization/post-load fixup for old data
 	void UpgradeDataInterfaces();
 
-	// Conditionally calls PatchFunctionReferencesOnLoad and PatchFunctionsOnLoad on the RigVMClient	
+	// Re-stamps function references saved with a legacy variant Guid, in instanced data and graph pin defaults
+	UE_API void ReStampStaleFunctionReferencesOnLoad();
+
+	// Rewrites graph pin defaults that hold legacy bindable text in the current format
+	UE_API void UpgradeLegacyBindableTextOnLoad();
+
+	// IRigVMClientHost interface
+	UE_API virtual bool OnAdvancedCopyComplete(const TMap<FSoftObjectPath, FSoftObjectPath>& Redirects) override;
+
+	/**
+	 * Re-aims this asset's function references after duplication, using the old -> new function Guid map and the headers of the
+	 * new identities (see FUtils::RemapDuplicatedFunctionReferenceGuid). Returns the number rewritten.
+	 */
+	UE_API int32 RemapDuplicatedFunctionReferenceGuids(const TMap<FGuid, FGuid>& InFunctionGuidOldToNew, const TMap<FGuid, FRigVMGraphFunctionHeader>& InPublishedHeaders);
+
+	/**
+	 * Re-points this asset's label references after an Advanced Copy: the copy redirected their collections to the copied ones,
+	 * which regenerated their label Guids. InRedirects (source -> copy paths) names the source each copied collection came from.
+	 * Covers instanced data, pin defaults and trait defaults. Returns the number rewritten.
+	 */
+	UE_API int32 RemapLabelReferencesToDuplicatedCollections(const TMap<FSoftObjectPath, FSoftObjectPath>& InRedirects);
+
+	// Applies InFixer to the asset, its non-graph sub-objects, each whole pin default of InMatchType or of a bindable, and each
+	// trait default. InFixer returns the number of values it changed; a text value is written back only when that is positive.
+	// InExportedTextMarker is text every exported value that could need fixing contains, so most pin defaults skip the import.
+	UE_API void FixUpStructValues(const UScriptStruct* InMatchType, const TCHAR* InExportedTextMarker, TFunctionRef<int32(const UStruct*, void*)> InFixer);
+
+	// FixUpStructValues for function references
+	UE_API void FixUpFunctionReferences(TFunctionRef<int32(const UStruct*, void*)> InFixer);
+
+	// Conditionally calls PatchFunctionReferencesOnLoad and PatchFunctionsOnLoad on the RigVMClient
 	void ConditionalPatchFunctionsOnLoad();
 
 	void SetVMRecompilationRequired(bool bInIsRequired);
@@ -752,6 +1116,10 @@ protected:
 	// Delegate to subscribe to modifications to this editor data
 	UE::UAF::UncookedOnly::FOnEditorDataModified ModifiedDelegate;
 
+	// Opaque UObject pointer used for storing VerseType field data when running in Verse-enabled environment
+	UPROPERTY()
+	TObjectPtr<UObject> TypeContainer;
+
 	// Delegate to get notified when an interaction bracket reaches 0
 	UE::UAF::UncookedOnly::FOnInteractionBracketFinished InteractionBracketFinished;
 
@@ -775,11 +1143,15 @@ protected:
 	/** Whether to show a warning when attempting to start in PIE and there is a compiler error on this asset */
 	UPROPERTY(transient)
 	bool bDisplayCompilePIEWarning;
+	
+	bool bScopedExternalVariableCachingEnabled = false;
+	mutable TOptional<TArray<FRigVMExternalVariable>> ScopeCachedExternalVariables;
 
 	bool bVMRecompilationRequested = false;
 	mutable bool bErrorsDuringCompilation = false;
 	mutable bool bWarningsDuringCompilation = false;
 	bool bSuspendModelNotificationsForSelf = false;
+	TArray<TSharedRef<FTokenizedMessage>> LastCompileMessages;
 	bool bSuspendAllNotifications = false;
 	bool bCompileInDebugMode = false;
 	bool bSuspendPythonMessagesForRigVMClient = true;

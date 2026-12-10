@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "ThreadID.h"
 #include "Catch2Includes.h"
@@ -51,7 +52,7 @@ TEST_CASE("ThreadID")
 	{
 		size_t operator()(const AutoRTFM::FThreadID& ThreadID) const
 		{
-			return std::hash<decltype(ThreadID.Value)>{}(ThreadID.Value);
+			return std::hash<AutoRTFM::FThreadID::BackingType>{}(ThreadID.Value);
 		}
 	};
 

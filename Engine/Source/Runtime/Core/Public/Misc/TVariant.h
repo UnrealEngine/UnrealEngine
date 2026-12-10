@@ -1,7 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
+#include "Concepts/DistinctTypes.h"
 #include "Templates/Requires.h"
 #include "TVariantMeta.h"
 #include <type_traits>
@@ -43,7 +45,7 @@ class TVariant final : private UE::Core::Private::TVariantStorage<T, Ts...>
 {
 	using Super = UE::Core::Private::TVariantStorage<T, Ts...>;
 
-	static_assert(!UE::Core::Private::TTypePackContainsDuplicates<T, Ts...>::Value, "All the types used in TVariant should be unique");
+	static_assert(UE::CDistinctTypes<T, Ts...>, "All the types used in TVariant should be distinct");
 	static_assert(!UE::Core::Private::TContainsReferenceType<T, Ts...>::Value, "TVariant cannot hold reference types");
 
 	// Test for 255 here, because the parameter pack doesn't include the initial T

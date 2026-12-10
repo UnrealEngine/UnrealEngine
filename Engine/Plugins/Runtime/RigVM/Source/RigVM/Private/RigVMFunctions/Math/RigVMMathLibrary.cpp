@@ -1,7 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "RigVMFunctions/Math/RigVMMathLibrary.h"
 #include "AHEasing/easing.h"
+#include "RigVMCore/RigVMExecuteContext.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(RigVMMathLibrary)
 
@@ -258,6 +260,17 @@ FTransform FRigVMMathLibrary::LerpTransform(const FTransform& A, const FTransfor
 	Result.SetScale3D(FMath::Lerp<FVector>(A.GetScale3D(), B.GetScale3D(), T));
 	return Result;
 }
+
+#if WITH_EDITORONLY_DATA
+FTransform FRigVMMathLibrary::NormalizeTransformRotation(const FRigVMExecuteContext& ExecuteContext, const FTransform& InTransform)
+{
+	UE_RIGVMSTRUCT_REPORT_WARNING(TEXT("The rotation of the transform is not normalized. Normalizing it."));
+
+	FTransform NormalizedTransform = InTransform;
+	NormalizedTransform.NormalizeRotation();
+	return NormalizedTransform;
+}
+#endif
 
 FVector FRigVMMathLibrary::ClampSpatially(const FVector& Value, EAxis::Type Axis, ERigVMClampSpatialMode::Type Type, float Minimum, float Maximum, FTransform Space)
 {

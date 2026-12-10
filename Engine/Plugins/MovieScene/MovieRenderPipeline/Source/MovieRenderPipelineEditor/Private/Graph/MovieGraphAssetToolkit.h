@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -53,6 +54,7 @@ private:
 	TSharedRef<SDockTab> SpawnTab_RenderGraphMembers(const FSpawnTabArgs& Args);
 	TSharedRef<SDockTab> SpawnTab_RenderGraphDetails(const FSpawnTabArgs& Args);
 	TSharedRef<SDockTab> SpawnTab_RenderGraphActiveRenderSettings(const FSpawnTabArgs& Args);
+	TSharedRef<SDockTab> SpawnTab_RenderGraphQueue(const FSpawnTabArgs& Args);
 
 	/** Register sections used by the graph's details panel. */
 	void RegisterDetailsViewSections();
@@ -111,6 +113,9 @@ private:
 
 	/** The widget which encapsulates all of the content in the Active Render Settings tab */
 	TSharedPtr<class SMovieGraphActiveRenderSettingsTabContent> ActiveRenderSettingsTabContent;
+
+	/** The widget which encapsulates all of the content in the queue tab. */
+	TSharedPtr<class SMoviePipelineQueuePanel> QueueTabContent;
 	
 	/** The graph that the editor was initialized with */
 	TObjectPtr<UMovieGraphConfig> InitialGraph;
@@ -123,4 +128,5 @@ private:
 	static const FName DetailsTabId;
 	static const FName MembersTabId;
 	static const FName ActiveRenderSettingsTabId;
+	static const FName QueueTabId;
 };

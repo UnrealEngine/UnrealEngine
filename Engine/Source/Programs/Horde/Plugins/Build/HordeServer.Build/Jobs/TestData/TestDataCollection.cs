@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 using EpicGames.Core;
 using EpicGames.Horde.Commits;
@@ -462,19 +463,19 @@ namespace HordeServer.Jobs.TestData
 
 			if ((testIds != null && testIds.Length > 0) && (suiteIds != null && suiteIds.Length > 0))
 			{
-				filter &= filterBuilder.Or(filterBuilder.And(filterBuilder.Ne(x => x.TestId, null), filterBuilder.In(x => (TestId)x.TestId!, testIds)),
-										   filterBuilder.And(filterBuilder.Ne(x => x.SuiteId, null), filterBuilder.In(x => (TestSuiteId)x.SuiteId!, suiteIds)));
+				filter &= filterBuilder.Or(filterBuilder.And(filterBuilder.Ne(x => x.TestId, null), filterBuilder.In(nameof(TestDataRefDocument.TestId), testIds)),
+										   filterBuilder.And(filterBuilder.Ne(x => x.SuiteId, null), filterBuilder.In(nameof(TestDataRefDocument.SuiteId), suiteIds)));
 			}
 			else
 			{
 				if (testIds != null && testIds.Length > 0)
 				{
-					filter &= filterBuilder.And(filterBuilder.Ne(x => x.TestId, null), filterBuilder.In(x => (TestId)x.TestId!, testIds));
+					filter &= filterBuilder.And(filterBuilder.Ne(x => x.TestId, null), filterBuilder.In(nameof(TestDataRefDocument.TestId), testIds));
 				}
 
 				if (suiteIds != null && suiteIds.Length > 0)
 				{
-					filter &= filterBuilder.And(filterBuilder.Ne(x => x.SuiteId, null), filterBuilder.In(x => (TestSuiteId)x.SuiteId!, suiteIds));
+					filter &= filterBuilder.And(filterBuilder.Ne(x => x.SuiteId, null), filterBuilder.In(nameof(TestDataRefDocument.SuiteId), suiteIds));
 				}
 			}
 

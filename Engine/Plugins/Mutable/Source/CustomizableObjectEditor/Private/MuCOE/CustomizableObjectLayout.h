@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -116,6 +117,15 @@ public:
 	// Sets the layout parameters
 	void SetLayout(int32 LODIndex, int32 MatIndex, int32 UVIndex);
 	void SetGridSize(FIntPoint Size);
+
+	/** Sets the grid size and moves the blocks to cover the same UVs in the new grid, as the layout editor does. */
+	void ResizeGrid(FIntPoint Size);
+
+	/**
+	 * Moves blocks from a grid size to another, covering the same UVs: scaled, rounded outwards and clamped to the new grid.
+	 * In a smaller grid, blocks that share a cell overlap: the first one gets the vertices of the shared cells.
+	 */
+	static void ScaleBlocks(TArray<FCustomizableObjectLayoutBlock>& InOutBlocks, FIntPoint FromGridSize, FIntPoint ToGridSize);
 	void SetMaxGridSize(FIntPoint Size);
 	void SetLayoutName(FString Name);
 	void SetIgnoreVertexLayoutWarnings(bool bValue);

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 #pragma once
 
 #include "Delegates/Delegate.h"
@@ -32,6 +33,12 @@ public:
 	 *  @return            An FHttpRouteHandle on success, nullptr otherwise. 
 	 */
 	virtual FHttpRouteHandle BindRoute(const FHttpPath& HttpPath, const EHttpServerRequestVerbs& HttpVerbs, const FHttpRequestHandler& Handler) = 0;
+
+	/** The default implementation preserves compatibility for routers that do not support route options. */
+	virtual FHttpRouteHandle BindRoute(const FHttpPath& HttpPath, const EHttpServerRequestVerbs& HttpVerbs, const FHttpRequestHandler& Handler, const FHttpRouteOptions& Options)
+	{
+		return BindRoute(HttpPath, HttpVerbs, Handler);
+	}
 
 	/**
 	 * Unbinds the caller-supplied Route 

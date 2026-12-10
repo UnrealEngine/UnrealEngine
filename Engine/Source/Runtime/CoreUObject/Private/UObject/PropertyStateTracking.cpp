@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "UObject/PropertyStateTracking.h"
 
@@ -33,7 +34,7 @@ struct FUnknownPropertyTreeAnnotation
 
 using FUnknownPropertyTreeAnnotationStore = FUObjectAnnotationSparse<FUnknownPropertyTreeAnnotation, /*bAutoRemove*/ true>;
 
-UE_AUTORTFM_ALWAYS_OPEN FUnknownPropertyTreeAnnotationStore& GetUnknownPropertyTreeAnnotations()
+AUTORTFM_OPEN FUnknownPropertyTreeAnnotationStore& GetUnknownPropertyTreeAnnotations()
 {
 	static FUnknownPropertyTreeAnnotationStore Annotations;
 	return Annotations;
@@ -86,7 +87,7 @@ struct FUnknownEnumNamesAnnotation
 
 using FUnknownEnumNamesAnnotationStore = FUObjectAnnotationSparse<FUnknownEnumNamesAnnotation, /*bAutoRemove*/ true>;
 
-UE_AUTORTFM_ALWAYS_OPEN FUnknownEnumNamesAnnotationStore& GetUnknownEnumNamesAnnotations()
+AUTORTFM_OPEN FUnknownEnumNamesAnnotationStore& GetUnknownEnumNamesAnnotations()
 {
 	static FUnknownEnumNamesAnnotationStore Annotations;
 	return Annotations;

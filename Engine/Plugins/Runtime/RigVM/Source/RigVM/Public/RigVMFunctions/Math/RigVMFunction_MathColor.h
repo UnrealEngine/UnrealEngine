@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -199,6 +200,41 @@ struct FRigVMFunction_MathColorLerp : public FRigVMFunction_MathColorBase
 
 	// The resulting interpolated color
 	UPROPERTY(meta=(Output))
+	FLinearColor Result;
+};
+
+/**
+ * Linearly interpolates between A and B using the ratio T in HSV color space
+ */
+USTRUCT(meta = (DisplayName = "Interpolate using HSV", TemplateName = "InterpolateHSV", Keywords = "Lerp,Mix,Blend"))
+struct FRigVMFunction_MathColorLerpUsingHSV : public FRigVMFunction_MathColorBase
+{
+	GENERATED_BODY()
+
+	FRigVMFunction_MathColorLerpUsingHSV()
+	{
+		A = Result = FLinearColor::Black;
+		B = FLinearColor::White;
+		T = 0.f;
+	}
+
+	RIGVM_METHOD()
+	RIGVM_API virtual void Execute() override;
+
+	// The first color to interpolate from
+	UPROPERTY(meta = (Input))
+	FLinearColor A;
+
+	// The second color to interpolate to
+	UPROPERTY(meta = (Input))
+	FLinearColor B;
+
+	// The blend value for the interpolation
+	UPROPERTY(meta = (Input, UIMin = "0", UIMax = "1"))
+	float T;
+
+	// The resulting interpolated color
+	UPROPERTY(meta = (Output))
 	FLinearColor Result;
 };
 

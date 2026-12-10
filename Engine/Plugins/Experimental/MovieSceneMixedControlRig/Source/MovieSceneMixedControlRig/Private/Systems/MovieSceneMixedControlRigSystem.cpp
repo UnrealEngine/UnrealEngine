@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Systems/MovieSceneMixedControlRigSystem.h"
 
@@ -6,6 +7,8 @@
 #include "Decorations/MovieSceneScalingAnchors.h"
 #include "EntitySystem/BuiltInComponentTypes.h"
 #include "AnimMixerComponentTypes.h"
+#include "AnimMixerDescReconcile.h"
+#include "AnimMixerNodes/MovieSceneControlRigNode.h"
 #include "EntitySystem/MovieSceneEntityIDs.h"
 #include "EntitySystem/MovieSceneEntityMutations.h"
 #include "EntitySystem/MovieSceneEntitySystemLinker.h"
@@ -45,6 +48,14 @@ struct FEncounteredTrackTaskData
 	FMovieSceneEntityID EntityID;
 	bool bHasWeight = false;
 };
+
+// Publishes the same rig the evaluation task runs as a node description, which is what the anim op
+// backend consumes. Both are written; the mixer picks one.
+static void BuildControlRigNodeDesc(UControlRig* ControlRig, FAnimMixerNodeDescPtr& OutNodeDesc)
+{
+	FMovieSceneControlRigNodeDesc& Desc = DescReconcile::GetOrCreateSectionDesc<FMovieSceneControlRigNodeDesc>(OutNodeDesc);
+	Desc.ControlRig = ControlRig;
+}
 
 // Adds required anim mixer components onto control rig track entities
 struct FControlRigMixerMutation : IMovieSceneEntityMutation
@@ -91,6 +102,7 @@ struct FControlRigMixerMutation : IMovieSceneEntityMutation
 			AnimMixerComponents->Priority,
 			AnimMixerComponents->Target,
 			AnimMixerComponents->Task,
+			AnimMixerComponents->NodeDesc,
 			AnimMixerComponents->MixerEntry,
 			BuiltInComponents->BoundObject,
 			BuiltInComponents->BoundObjectKey
@@ -111,6 +123,7 @@ struct FControlRigMixerMutation : IMovieSceneEntityMutation
 
 		TComponentWriter<TInstancedStruct<FMovieSceneMixedAnimationTarget>> OutAnimTargets = Allocation->WriteComponents(AnimMixerComponents->Target, WriteContext);
 		TComponentWriter<TSharedPtr<FAnimNextEvaluationTask>> OutTasks = Allocation->WriteComponents(AnimMixerComponents->Task, WriteContext);
+		TComponentWriter<FAnimMixerNodeDescPtr> OutNodeDescs = Allocation->WriteComponents(AnimMixerComponents->NodeDesc, WriteContext);
 		TComponentWriter<TSharedPtr<FMovieSceneAnimMixerEntry>> OutMixerEntries = Allocation->WriteComponents(AnimMixerComponents->MixerEntry, WriteContext);
 		TComponentWriter<int32> OutPriorities = Allocation->WriteComponents(AnimMixerComponents->Priority, WriteContext);
 		
@@ -121,7 +134,8 @@ struct FControlRigMixerMutation : IMovieSceneEntityMutation
 		{
 			// Set some defaults
 			OutTasks[Index] = nullptr;
-			OutMixerEntries[Index] = nullptr; 
+			OutNodeDescs[Index].Reset();
+			OutMixerEntries[Index] = nullptr;
 			OutBoundObjects[Index] = nullptr;
 			OutBoundObjectKeys[Index] = nullptr;
 
@@ -230,6 +244,7 @@ struct FControlRigMixerMutation : IMovieSceneEntityMutation
 
 									OutTasks[Index] = MakeShared<FAnimNextControlRigTask>(MoveTemp(Params));
 									InitializeControlRigTask(OutTasks[Index], ControlRig, BoundObject, bNeedsInit);
+									BuildControlRigNodeDesc(ControlRig, OutNodeDescs[Index]);
 
 									// Update tracking
 									ExistingData->EntityID = EntityID;
@@ -252,6 +267,7 @@ struct FControlRigMixerMutation : IMovieSceneEntityMutation
 
 								OutTasks[Index] = MakeShared<FAnimNextControlRigTask>(MoveTemp(Params));
 								InitializeControlRigTask(OutTasks[Index], ControlRig, BoundObject, bNeedsInit);
+								BuildControlRigNodeDesc(ControlRig, OutNodeDescs[Index]);
 
 								// Track this track
 								FEncounteredTrackTaskData NewData;
@@ -313,7 +329,8 @@ struct FUpdateBaseControlRigs
 		const FInstanceHandle& InstanceHandle,
 		UObject* BoundObject, 
 		const FControlRigSourceData& ControlRigSource,
-		TSharedPtr<FAnimNextEvaluationTask>& EvalTask) const
+		TSharedPtr<FAnimNextEvaluationTask>& EvalTask,
+		FAnimMixerNodeDescPtr& NodeDesc) const
 	{
 		if (BoundObject)
 		{
@@ -354,6 +371,14 @@ struct FUpdateBaseControlRigs
 						ControlRigTask->GetControlRig()->SetDeltaTime(Context.GetFrameRate().AsSeconds(Context.GetDelta()));
 					}
 				}
+
+				if (NodeDesc.IsValid())
+				{
+					if (FMovieSceneControlRigNodeDesc* Desc = NodeDesc->GetMutablePtr<FMovieSceneControlRigNodeDesc>())
+					{
+						Desc->ComponentTransform = SkeletalMeshComponent->GetComponentTransform();
+					}
+				}
 			}
 		}
 	}
@@ -386,6 +411,7 @@ UMovieSceneMixedControlRigSystem::UMovieSceneMixedControlRigSystem(const FObject
 		DefineComponentProducer(GetClass(), TrackComponents->Tags.AnimMixerPoseProducer);
 
 		DefineComponentProducer(GetClass(), AnimMixerComponents->Task);
+		DefineComponentProducer(GetClass(), AnimMixerComponents->NodeDesc);
 		DefineComponentProducer(GetClass(), AnimMixerComponents->Target);
 		DefineComponentProducer(GetClass(), AnimMixerComponents->Priority);
 
@@ -425,13 +451,15 @@ void UMovieSceneMixedControlRigSystem::OnRun(FSystemTaskPrerequisites& InPrerequ
 			FEntityTaskBuilder()
 				.ReadEntityIDs()
 				.Write(AnimMixerComponents->Task)
+				.Write(AnimMixerComponents->NodeDesc)
 				.FilterAll({ TrackComponents->Tags.AnimMixerPoseProducer })
 				.Iterate_PerEntity(&Linker->EntityManager,
-					[&EntitiesToClear](FMovieSceneEntityID EntityID, TSharedPtr<FAnimNextEvaluationTask>& Task)
+					[&EntitiesToClear](FMovieSceneEntityID EntityID, TSharedPtr<FAnimNextEvaluationTask>& Task, FAnimMixerNodeDescPtr& NodeDesc)
 					{
 						if (EntitiesToClear.Contains(EntityID))
 						{
 							Task = nullptr;
+							NodeDesc.Reset();
 						}
 					});
 		}
@@ -472,6 +500,7 @@ void UMovieSceneMixedControlRigSystem::OnSchedulePersistentTasks(UE::MovieScene:
 		.Read(BuiltInComponents->BoundObject)
 		.Read(ControlRigComponents->ControlRigSource)
 		.Write(AnimMixerComponents->Task)
+		.Write(AnimMixerComponents->NodeDesc)
 		.FilterAll({ TrackComponents->Tags.AnimMixerPoseProducer, ControlRigComponents->BaseControlRigEvalData })
 		.FilterNone({ BuiltInComponents->Tags.Ignored })
 		.Schedule_PerEntity<FUpdateBaseControlRigs>(&Linker->EntityManager, TaskScheduler, Linker);

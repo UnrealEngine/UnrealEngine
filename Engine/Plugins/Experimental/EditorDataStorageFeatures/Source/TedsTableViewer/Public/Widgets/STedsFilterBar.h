@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 #pragma once
 
 #include "Filters/SBasicFilterBar.h"
@@ -10,12 +11,22 @@
 
 namespace UE::Editor::DataStorage
 {
+	class STedsFilterBar;
 	namespace QueryStack
 	{
 		class FRowQueryResultsNode;
 		class FRowFilterNode;
 	}
+}
 
+template <>
+struct TWidgetTypeTraits<UE::Editor::DataStorage::STedsFilterBar>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
+namespace UE::Editor::DataStorage
+{
 	/**
 	* A Basic TEDS Filter Bar widget, which can be used to filter items of type FTedsRowHandle given a list of custom filters
 	* 

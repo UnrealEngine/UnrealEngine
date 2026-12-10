@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 using System;
 using System.Collections.Concurrent;
@@ -17,11 +18,13 @@ using System.Text.Json.Serialization;
 using System.Threading;
 using System.Threading.Tasks;
 using EpicGames.Core;
+using EpicGames.UHT.Serialization;
 using EpicGames.UHT.Tables;
 using EpicGames.UHT.Utils;
 using Microsoft.Extensions.Logging;
-using OpenTracing.Util;
 using UnrealBuildBase;
+using UnrealBuildTool.DependencyGraphs;
+using UnrealBuildTool.Manifests;
 
 namespace UnrealBuildTool
 {
@@ -1239,6 +1242,15 @@ namespace UnrealBuildTool
 			}
 			return true;
 		}
+
+		/// <summary>
+		/// Expose UEBuildTarget.MakeBinaryFileName to external code, broadening who can use the single point of truth for
+		/// naming an output binary, like Foo.exe or Foo-Win64-Debug.exe. (UE 5.9: from UE6 59658120, for UnrealConsole.Target.cs)
+		/// </summary>
+		public static string MakeExecutableFileName(string binaryName, string separator, UnrealTargetPlatform platform, UnrealTargetConfiguration configuration, UnrealArchitectures architectures, UnrealTargetConfiguration undecoratedConfiguration)
+		{
+			return UEBuildTarget.MakeBinaryFileName(binaryName, separator, platform, configuration, architectures, undecoratedConfiguration, UEBuildBinaryType.Executable);
+		}
 	}
 
 	/// <summary>
@@ -1349,11 +1361,11 @@ namespace UnrealBuildTool
 
 			// Generate a build target from this rules module
 			UEBuildTarget Target;
-			using (GlobalTracer.Instance.BuildSpan("UEBuildTarget constructor").StartActive())
+			using (UbtTracer.StartActiveSpan("UEBuildTarget constructor"))
 			{
 				Target = new UEBuildTarget(Descriptor, new ReadOnlyTargetRules(RulesObject), RulesAssembly);
 			}
-			using (GlobalTracer.Instance.BuildSpan("UEBuildTarget.PreBuildSetup()").StartActive())
+			using (UbtTracer.StartActiveSpan("UEBuildTarget.PreBuildSetup()"))
 			{
 				Target.PreBuildSetup(Logger);
 			}
@@ -1370,15 +1382,14 @@ namespace UnrealBuildTool
 			}
 
 			RulesAssembly RulesAssembly;
-			using (GlobalTracer.Instance.BuildSpan("RulesCompiler.CreateTargetRulesAssembly()").StartActive())
+			using (UbtTracer.StartActiveSpan("RulesCompiler.CreateTargetRulesAssembly()"))
 			{
 				RulesAssembly = RulesCompiler.CreateTargetRulesAssembly(Descriptor.ProjectFile, Descriptor.Name, bSkipRulesCompile, bForceRulesCompile, bUsePrecompiled, Descriptor.ForeignPlugin, Descriptor.bBuildPluginAsLocal, Logger);
 			}
 
 			TargetRules RulesObject;
-			using (GlobalTracer.Instance.BuildSpan("RulesAssembly.CreateTargetRules()").StartActive())
+			using (UbtTracer.StartActiveSpan("RulesAssembly.CreateTargetRules()"))
 			{
-				using ITimelineEvent _ = Timeline.ScopeEvent("CreateTargetRules");
 				RulesObject = RulesAssembly.CreateTargetRules(Descriptor.Name, Descriptor.Platform, Descriptor.Configuration, Descriptor.Architectures, Descriptor.ProjectFile, Descriptor.AdditionalArguments, Logger, Descriptor.IsTestsTarget, IntermediateEnvironment: IntermediateEnvironment);
 			}
 			if ((ProjectFileGenerator.bGenerateProjectFiles == false) && !RulesObject.GetSupportedPlatforms().Contains(Descriptor.Platform))
@@ -1506,7 +1517,7 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Validates that the build environment matches the shared build environment, by comparing the TargetRules instance to the vanilla target rules for the current target type.
 		/// </summary>
-		static void ValidateSharedEnvironment(RulesAssembly RulesAssembly, string ThisTargetName, CommandLineArguments Arguments, TargetRules ThisRules)
+		internal static void ValidateSharedEnvironment(RulesAssembly RulesAssembly, string ThisTargetName, CommandLineArguments Arguments, TargetRules ThisRules)
 		{
 			Dictionary<string, (string?, string?)> PropNamesThatRequiredUnique = new();
 			string? BaseTargetName;
@@ -1518,10 +1529,12 @@ namespace UnrealBuildTool
 
 			// Make sure that we don't explicitly enable or disable any plugins through the target rules. We can't do this with the shared build environment because it requires recompiling the "Projects" engine module.
 			bool bUsesTargetReceiptToEnablePlugins = (ThisRules.Type == TargetType.Editor && ThisRules.LinkType != TargetLinkType.Monolithic);
+			// Make sure that we don't explicitly enable or disable any plugins through the target rules. We can't do this with non-monolithic shared build environment because it requires recompiling the "Projects" engine module
+			bool bCanModifyProjectsForProject = (ThisRules.LinkType == TargetLinkType.Monolithic);
 			// programs can enable/disable plugins even when modular
 			bool bIsProgramTarget = ThisRules.Type == TargetType.Program;
 
-			if (!bUsesTargetReceiptToEnablePlugins && !bIsProgramTarget && (ThisRules.EnablePlugins.Count > 0 || ThisRules.DisablePlugins.Count > 0))
+			if (!bUsesTargetReceiptToEnablePlugins && !bCanModifyProjectsForProject && !bIsProgramTarget && (ThisRules.EnablePlugins.Count > 0 || ThisRules.DisablePlugins.Count > 0))
 			{
 				throw new BuildException(String.Format("Explicitly enabling and disabling plugins for a target is only supported when using a unique build environment (eg. for monolithic game targets). EnabledPlugins={0}, DisabledPlugins={1}",
 					String.Join(", ", ThisRules.EnablePlugins),
@@ -1537,6 +1550,18 @@ namespace UnrealBuildTool
 		/// <returns>true if there are any fatal errors</returns>
 		bool ValidatePlugins(ILogger logger)
 		{
+			// Warn for plugin names listed in both Disable and Enable debug-info sets.
+			// Done here (not in per-plugin ValidatePlugin) because monolithic targets
+			// can have empty BuildPlugins — plugins are linked as static modules — yet
+			// still carry overlapping names in the rules sets that the user intended.
+			foreach (string pluginName in Rules.DisableDebugInfoPlugins)
+			{
+				if (Rules.EnableDebugInfoPlugins.Contains(pluginName))
+				{
+					logger.LogWarning("Plugin '{PluginName}' is listed in both DisableDebugInfoPlugins and EnableDebugInfoPlugins. Enable takes precedence, but you should remove it from one of them.", pluginName);
+				}
+			}
+
 			if (BuildPlugins == null)
 			{
 				return false;
@@ -1584,12 +1609,23 @@ namespace UnrealBuildTool
 		}
 
 		/// <summary>
-		/// Validates all plugins
+		/// Validates all modules
 		/// </summary>
 		/// <param name="logger"></param>
 		/// <returns>true if there are any fatal errors</returns>
 		bool ValidateModules(ILogger logger)
 		{
+			// Warn for module names listed in both Disable and Enable debug-info sets.
+			// Done here (not in per-module ValidateModule) so the check also catches names
+			// the user listed that don't correspond to any compiled module in this target.
+			foreach (string moduleName in Rules.DisableDebugInfoModules)
+			{
+				if (Rules.EnableDebugInfoModules.Contains(moduleName))
+				{
+					logger.LogWarning("Module '{ModuleName}' is listed in both DisableDebugInfoModules and EnableDebugInfoModules. Enable takes precedence, but you should remove it from one of them.", moduleName);
+				}
+			}
+
 			int errorCount = 0;
 			CaptureLogger[] captureLoggers = new CaptureLogger[Modules.Count];
 			Parallel.ForEach(Modules.Values.OrderBy(x => x.Name), (module, _, index) =>
@@ -1611,6 +1647,14 @@ namespace UnrealBuildTool
 
 			return errorCount > 0;
 		}
+
+		/// <summary>
+		/// Modules permitted to set ModuleRules.bCompileAsProjectModuleForSharedMonolithic
+		/// </summary>
+		static readonly HashSet<string> s_compileAsProjectModuleAllowList = [
+			"BuildSettings",
+			"Projects",
+		];
 
 		/// <summary>
 		/// Validates a module
@@ -1689,6 +1733,12 @@ namespace UnrealBuildTool
 						}
 					}
 				}
+			}
+
+			if (module.Rules.bCompileAsProjectModuleForSharedMonolithic && !s_compileAsProjectModuleAllowList.Contains(module.Name))
+			{
+				logger.LogError(KnownLogEvents.Validation, "Module '{ModuleName}' sets bCompileAsProjectModuleForSharedMonolithic, which is currently only supported for: {AllowList}.", module.Name, String.Join(", ", s_compileAsProjectModuleAllowList.Order()));
+				anyErrors = true;
 			}
 
 			return anyErrors;
@@ -2109,7 +2159,7 @@ namespace UnrealBuildTool
 				}
 
 				// Create the module rules
-				ModuleRules Rules = CreateModuleRulesAndSetDefaults(Module.Name, "external file list option", Logger);
+				ModuleRules Rules = CreateModuleRulesAndSetDefaults(Module.Name, ReferenceChain.From("external file list option"), Logger);
 
 				// Add Additional Bundle Resources for all modules
 				foreach (ModuleRules.BundleResource Resource in Rules.AdditionalBundleResources)
@@ -2297,6 +2347,231 @@ namespace UnrealBuildTool
 
 			Logger.LogInformation("Writing merged manifest to {ManifestPath}", TargetManifestPath);
 			Utils.WriteClass<BuildManifest>(Manifest, TargetManifestPath.FullName, "", Logger);
+		}
+
+		/// <summary>
+		/// Per .uclasses manifest, map each of its modules to the .classes.json file the UHT
+		/// ClassManifest exporter writes for it, or to null when the module has no reflected
+		/// types. The WriteMetadata action aggregates these AFTER the build, since the per-module
+		/// files do not exist at makefile time.
+		/// </summary>
+		/// <remarks>
+		/// Derived from the module manifests so the two cannot disagree about which directories
+		/// exist or which modules each one holds.
+		///
+		/// A module mapped to null is authoritative-empty. A module left out of the map entirely
+		/// stays unknown to consumers. Precompiled modules are always left out: their output
+		/// directories belong to the installed build, so the exporter writes nothing for them and
+		/// this build has no answer for them, and bHasUObjects cannot tell a module that declares
+		/// nothing from one whose headers were never shipped.
+		/// </remarks>
+		Dictionary<FileReference, Dictionary<string, FileReference?>> PrepareClassManifestInputs(Dictionary<FileReference, ModuleManifest> FileNameToModuleManifest)
+		{
+			Dictionary<string, UEBuildModuleCPP> NameToModule = new Dictionary<string, UEBuildModuleCPP>();
+			foreach (UEBuildBinary Binary in Binaries)
+			{
+				foreach (UEBuildModuleCPP Module in Binary.Modules.OfType<UEBuildModuleCPP>())
+				{
+					NameToModule[Module.Name] = Module;
+				}
+			}
+
+			Dictionary<FileReference, Dictionary<string, FileReference?>> FileNameToClassManifestInputs = new Dictionary<FileReference, Dictionary<string, FileReference?>>();
+			foreach ((FileReference ModulesFile, ModuleManifest Manifest) in FileNameToModuleManifest)
+			{
+				FileReference ClassManifestFile = ModulesFile.ChangeExtension(NativeClassManifest.FileExtension);
+
+				// WriteMetadataMode never writes an installed manifest, so listing one as a build
+				// product would put a file in the receipt that is never created.
+				if (Unreal.IsFileInstalled(ClassManifestFile))
+				{
+					continue;
+				}
+
+				Dictionary<string, FileReference?> ModuleToClassesJson = new Dictionary<string, FileReference?>();
+				foreach (string ModuleName in Manifest.ModuleNameToFileName.Keys)
+				{
+					if (!NameToModule.TryGetValue(ModuleName, out UEBuildModuleCPP? Module) || Module.Rules.bUsePrecompiled)
+					{
+						continue;
+					}
+					ModuleToClassesJson[ModuleName] = Module.bHasUObjects && Module.GeneratedCodeDirectoryUHT != null
+						? FileReference.Combine(Module.GeneratedCodeDirectoryUHT, Module.Name + UhtModuleClasses.FileExtension)
+						: null;
+				}
+
+				if (ModuleToClassesJson.Count > 0)
+				{
+					FileNameToClassManifestInputs.Add(ClassManifestFile, ModuleToClassesJson);
+				}
+			}
+			return FileNameToClassManifestInputs;
+		}
+
+		/// <summary>
+		/// The .classes.json file the UHT ClassManifest exporter writes for a module, or null when the module has no
+		/// reflected types.
+		/// </summary>
+		static FileReference? GetClassesJson(UEBuildModuleCPP Module)
+		{
+			return Module.bHasUObjects && Module.GeneratedCodeDirectoryUHT != null
+				? FileReference.Combine(Module.GeneratedCodeDirectoryUHT, Module.Name + UhtModuleClasses.FileExtension)
+				: null;
+		}
+
+		/// <summary>
+		/// Whether this target compiles in what a program needs to delay registering a module's compiled-in types
+		/// (TargetRules.bSupportDelayedCompiledInTypes). UE59: Projects isn't built per target for a shared monolithic
+		/// build environment in 5.9 (upstream's bCompileAsProjectModuleForSharedMonolithic), so a target also needs a unique
+		/// build environment, or generating into Projects would change a shared engine module.
+		/// </summary>
+		bool ShouldSupportDelayedCompiledInTypes()
+		{
+			return ShouldCompileMonolithic() && Rules.bSupportDelayedCompiledInTypes && Rules.BuildEnvironment == TargetBuildEnvironment.Unique;
+		}
+
+		/// <summary>
+		/// For a monolithic target that opts in with <see cref="TargetRules.bSupportDelayedCompiledInTypes"/>, the inputs of
+		/// the native-class manifest (.uclasses) beside each executable.
+		/// </summary>
+		/// <remarks>
+		/// Lists every module linked into the executable except precompiled ones, whose output directories belong to the
+		/// installed build, and bSkipCompilation ones, which compile no types. As for a directory's .uclasses, a module whose .classes.json can't be read is left out of the
+		/// manifest, which then has no answer for it.
+		/// </remarks>
+		Dictionary<FileReference, Dictionary<string, FileReference?>> PrepareMonolithicClassManifestInputs()
+		{
+			Dictionary<FileReference, Dictionary<string, FileReference?>> FileNameToClassManifestInputs = new Dictionary<FileReference, Dictionary<string, FileReference?>>();
+			if (!ShouldSupportDelayedCompiledInTypes())
+			{
+				return FileNameToClassManifestInputs;
+			}
+
+			foreach (UEBuildBinary Binary in Binaries.Where(x => x.Type == UEBuildBinaryType.Executable))
+			{
+				// An executable with an output per architecture has no single path to sit beside, and the program reads
+				// the manifest from beside the executable that is running
+				if (Binary.OutputFilePaths.Count != 1)
+				{
+					continue;
+				}
+
+				// Named after the executable that is linked: with bBuildConsoleAppOnly that is only the console app
+				FileReference ExecutableFile = Binary.bBuildConsoleAppOnly ? UEBuildBinary.GetAdditionalConsoleAppPath(Binary.OutputFilePath) : Binary.OutputFilePath;
+
+				// An installed output would leave the whole WriteMetadata action out (CreateWriteMetadataAction), receipt
+				// included, so an installed manifest isn't listed
+				FileReference ClassManifestFile = ExecutableFile.ChangeExtension(NativeClassManifest.FileExtension);
+				if (Unreal.IsFileInstalled(ClassManifestFile))
+				{
+					continue;
+				}
+
+				Dictionary<string, FileReference?> ModuleToClassesJson = new Dictionary<string, FileReference?>();
+				foreach (UEBuildModuleCPP Module in Binary.Modules.OfType<UEBuildModuleCPP>().Where(x => !x.Rules.bUsePrecompiled && !x.Rules.bSkipCompilation))
+				{
+					ModuleToClassesJson[Module.Name] = GetClassesJson(Module);
+				}
+				if (ModuleToClassesJson.Count > 0)
+				{
+					FileNameToClassManifestInputs.Add(ClassManifestFile, ModuleToClassesJson);
+				}
+			}
+			return FileNameToClassManifestInputs;
+		}
+
+		/// <summary>
+		/// For a monolithic target that opts in with <see cref="TargetRules.bSupportDelayedCompiledInTypes"/>, compiles the
+		/// direct link dependencies of every module linked into a binary into that binary's Projects module, for
+		/// FCompiledInModuleDependencies (Core's Modules/CompiledInModuleDependencies.h).
+		/// </summary>
+		/// <remarks>
+		/// Lists public and private dependencies only: a module that is only on an include path can't call into the other's
+		/// types, and a dynamically loaded module is loaded by name like any other. A bSkipCompilation module compiles nothing
+		/// and isn't listed; a dependency on one is replaced by its own, so the chain through it stays. A binary without
+		/// Projects, or with a precompiled one, gets no table, and the program then registers every type at startup.
+		/// </remarks>
+		void AddCompiledInModuleDependencies(ILogger Logger)
+		{
+			if (!ShouldSupportDelayedCompiledInTypes())
+			{
+				if (Rules.bSupportDelayedCompiledInTypes)
+				{
+					Logger.LogWarning("{TargetName} sets bSupportDelayedCompiledInTypes, which needs a monolithic target with a unique build environment; every compiled-in type registers at start-up", TargetName);
+				}
+				return;
+			}
+
+			foreach (UEBuildBinary Binary in Binaries)
+			{
+				UEBuildModuleCPP? ProjectsModule = Binary.Modules.OfType<UEBuildModuleCPP>().FirstOrDefault(x => x.Name == "Projects");
+				if (ProjectsModule == null || ProjectsModule.Rules.bUsePrecompiled)
+				{
+					continue;
+				}
+
+				List<string> Content = new List<string>
+				{
+					"// Generated by UnrealBuildTool (UEBuildTarget.cs) for a target that sets bSupportDelayedCompiledInTypes",
+					"#include \"Modules/CompiledInModuleDependencies.h\"",
+					"",
+					"namespace UE::Projects::Private",
+					"{",
+				};
+				List<string> Entries = new List<string>();
+				foreach (UEBuildModuleCPP Module in Binary.Modules.OfType<UEBuildModuleCPP>().Where(x => !x.Rules.bSkipCompilation).OrderBy(x => x.Name, StringComparer.Ordinal))
+				{
+					SortedSet<string> DependencyNames = GetCompiledInDependencyNames(Module);
+					if (DependencyNames.Count > 0)
+					{
+						Content.Add($"\tstatic constexpr const TCHAR* GDependenciesOf{Module.Name}[] = {{ {String.Join(", ", DependencyNames.Select(x => $"TEXT(\"{x}\")"))} }};");
+						Entries.Add($"\t\t{{ TEXT(\"{Module.Name}\"), GDependenciesOf{Module.Name} }},");
+					}
+					else
+					{
+						Entries.Add($"\t\t{{ TEXT(\"{Module.Name}\"), {{}} }},");
+					}
+				}
+				Content.Add("");
+				Content.Add("\tstatic constexpr FCompiledInModuleDependencies GCompiledInModuleDependencies[] =");
+				Content.Add("\t{");
+				Content.AddRange(Entries);
+				Content.Add("\t};");
+				Content.Add("");
+				Content.Add("\tstatic const FCompiledInModuleDependencies::FRegistrar GCompiledInModuleDependenciesRegistrar(GCompiledInModuleDependencies);");
+				Content.Add("}");
+
+				ProjectsModule.Rules.FilesToGenerate["CompiledInModuleDependencies.gen.cpp"] = Content;
+			}
+		}
+
+		static IEnumerable<UEBuildModuleCPP> GetLinkDependencies(UEBuildModuleCPP Module)
+		{
+			return Module.GetDependencies(bWithIncludePathModules: false, bWithDynamicallyLoadedModules: false).OfType<UEBuildModuleCPP>();
+		}
+
+		static SortedSet<string> GetCompiledInDependencyNames(UEBuildModuleCPP Module)
+		{
+			SortedSet<string> DependencyNames = new SortedSet<string>(StringComparer.Ordinal);
+			HashSet<UEBuildModuleCPP> Visited = new HashSet<UEBuildModuleCPP> { Module };
+			Stack<UEBuildModuleCPP> Pending = new Stack<UEBuildModuleCPP>(GetLinkDependencies(Module));
+			while (Pending.TryPop(out UEBuildModuleCPP? Dependency))
+			{
+				if (!Visited.Add(Dependency))
+				{
+					continue;
+				}
+				if (!Dependency.Rules.bSkipCompilation)
+				{
+					DependencyNames.Add(Dependency.Name);
+					continue;
+				}
+				foreach (UEBuildModuleCPP Next in GetLinkDependencies(Dependency))
+				{
+					Pending.Push(Next);
+				}
+			}
+			return DependencyNames;
 		}
 
 		/// <summary>
@@ -2580,6 +2855,12 @@ namespace UnrealBuildTool
 				Receipt.AdditionalProperties.Add(new ReceiptProperty("bAllowEnginePluginsEnabledByDefault", "false"));
 			}
 
+			// UE 5.9: the ignored plugin dependencies for runtimes that read the receipt instead of the defines
+			foreach (string IgnoredPair in Rules.IgnoredPluginDependencyPairs.OrderBy(x => x, StringComparer.Ordinal))
+			{
+				Receipt.AdditionalProperties.Add(new ReceiptProperty("IgnoredPluginDependency", IgnoredPair));
+			}
+
 			// Find all the modules which are part of this target
 			HashSet<UEBuildModule> UniqueLinkedModules = new HashSet<UEBuildModule>();
 			foreach (UEBuildBinary Binary in Binaries)
@@ -2628,6 +2909,13 @@ namespace UnrealBuildTool
 					FileReference receipt = incompleteTarget.ReceiptFileName;
 					DirectoryReference.CreateDirectory(receipt.Directory);
 					incompleteTargetReceipt.Write(receipt);
+
+					// The partial receipt is now newer than the metadata it replaced, so the next build would keep it. Remove the metadata to force a rewrite.
+					FileReference targetMetadata = FileReference.Combine(incompleteTarget.ProjectIntermediateDirectory, "TargetMetadata.json");
+					if (FileReference.Exists(targetMetadata))
+					{
+						FileReference.Delete(targetMetadata);
+					}
 
 					Logger.LogInformation("Wrote partial receipt to {ReceiptPath}", receipt);
 				}
@@ -2761,6 +3049,7 @@ namespace UnrealBuildTool
 			UEToolChain TargetToolChain = CreateToolchain(Platform, Logger);
 			TargetToolChain.SetEnvironmentVariables();
 			SetupGlobalEnvironment(TargetToolChain, GlobalCompileEnvironment, GlobalLinkEnvironment);
+			ValidateBuildOnlyOptions(TargetToolChain);
 
 			// Save off the original list of binaries. We'll use this to figure out which PCHs to create later, to avoid switching PCHs when compiling single modules.
 			List<UEBuildBinary> OriginalBinaries = Binaries;
@@ -2801,6 +3090,17 @@ namespace UnrealBuildTool
 			// Mark dependencies to other target rules files, as they can be referenced by this makefile
 			Makefile.InternalDependencies.UnionWith(Rules.TargetFiles.Select(x => FileItem.GetItemByFileReference(x)));
 
+			// The unity files are written with the makefile, so a change to the target's optimize-for-size list makes a new one
+			FileReference? OptimizeForSizeListFile = Unity.GetOptimizeForSizeListFile(Rules);
+			if (OptimizeForSizeListFile != null)
+			{
+				if (!FileReference.Exists(OptimizeForSizeListFile))
+				{
+					throw new BuildException("UnityOptimizeForSizeListFile: {0} does not exist", OptimizeForSizeListFile);
+				}
+				Makefile.InternalDependencies.Add(FileItem.GetItemByFileReference(OptimizeForSizeListFile));
+			}
+
 			// Get any pre-build targets.
 			Makefile.PreBuildTargets = Rules.PreBuildTargets.ToArray();
 
@@ -2833,10 +3133,8 @@ namespace UnrealBuildTool
 			UEBuildModule.CacheDependenciesForStableTopologicalSort(ModulesToGenerateHeadersFor);
 
 			// Prepare cached data for UHT header generation
-			using (GlobalTracer.Instance.BuildSpan("UHTExecution.SetupUObjectModules()").StartActive())
+			using (UbtTracer.StartActiveSpan("UHTExecution.SetupUObjectModules()"))
 			{
-				using ITimelineEvent _ = Timeline.ScopeEvent("UHTModules");
-
 				UHTExecution.SetupUObjectModules(
 					ModulesToGenerateHeadersFor,
 					Rules.Platform,
@@ -2858,6 +3156,33 @@ namespace UnrealBuildTool
 				};
 			}
 
+			// The target's UHT lists (TargetRules.UHTTypeDenyListFile, UHTFunctionKeepListFile) go to UHT as full paths in its
+			// settings: a changed path changes the settings, which runs UHT again, and UHT records the files as external
+			// dependencies, so a changed list runs it again too
+			string? GetUHTListFile(string? UHTListFile, string UHTListPropertyName)
+			{
+				if (String.IsNullOrEmpty(UHTListFile))
+				{
+					return null;
+				}
+				FileReference UHTListLocation = FileReference.Combine(ProjectFile?.Directory ?? Unreal.EngineDirectory, UHTListFile);
+				if (!FileReference.Exists(UHTListLocation))
+				{
+					throw new BuildException("{0}: {1} does not exist", UHTListPropertyName, UHTListLocation);
+				}
+				return UHTListLocation.FullName;
+			}
+			Makefile.UHTTargetSettings.TypeDenyListFile = GetUHTListFile(Rules.UHTTypeDenyListFile, nameof(Rules.UHTTypeDenyListFile));
+			Makefile.UHTTargetSettings.FunctionKeepListFile = GetUHTListFile(Rules.UHTFunctionKeepListFile, nameof(Rules.UHTFunctionKeepListFile));
+			// UHT resolves the type deny list against every parsed module, and the configurations of a target share one
+			// generated-code folder: the module set is part of the settings, so another set runs UHT again
+			Makefile.UHTTargetSettings.TypeDenyListModules = Makefile.UHTTargetSettings.TypeDenyListFile == null ? null
+				: String.Join(';', Makefile.UObjectModules.Select(x => x.ModuleName).Order(StringComparer.Ordinal));
+			if (Rules.bEnableConstInitUObject && (Makefile.UHTTargetSettings.TypeDenyListFile != null || Makefile.UHTTargetSettings.FunctionKeepListFile != null))
+			{
+				throw new BuildException("UHTTypeDenyListFile and UHTFunctionKeepListFile are not supported with bEnableConstInitUObject");
+			}
+
 			if (Rules.bEnableConstInitUObject)
 			{
 				Makefile.UHTTargetSettings.CompiledInObjectFormat = UhtCompiledInObjectFormat.ConstInit;
@@ -2870,8 +3195,8 @@ namespace UnrealBuildTool
 			Makefile.UHTTargetSettings.EnableInputCacheWrite = bEnabledUHTInputCache;
 
 #if __VPROJECT_AVAILABLE__
+			using (UbtTracer.StartActiveSpan("VNIModules"))
 			{
-				using ITimelineEvent _ = Timeline.ScopeEvent("VNIModules");
 				VNIExecution.SetupVNIModules(ModulesToGenerateHeadersFor, out Makefile.VNIModules);
 
 				// Copy Verse BPVM usage flag
@@ -3135,9 +3460,11 @@ namespace UnrealBuildTool
 			// Cache module dependencies for StableTopologicalSort
 			UEBuildModule.CacheDependenciesForStableTopologicalSort(Modules.Values);
 
+			AddCompiledInModuleDependencies(Logger);
+
 			// Build the target's binaries.
 			DirectoryReference ExeDir = GetExecutableDir();
-			using (GlobalTracer.Instance.BuildSpan("UEBuildBinary.Build()").StartActive())
+			using (UbtTracer.StartActiveSpan("UEBuildBinary.Build()"))
 			{
 				Parallel2.ForEach(Binaries, Binary =>
 				{
@@ -3153,7 +3480,7 @@ namespace UnrealBuildTool
 			}
 
 			// Cache inline gen cpp data
-			using (GlobalTracer.Instance.BuildSpan("CacheInlineGenCppData").StartActive())
+			using (UbtTracer.StartActiveSpan("CacheInlineGenCppData"))
 			{
 				// We don't want to run this in parallel since the tasks most likely is choked on writing response files
 				foreach (TargetMakefileSourceFileInfo[] Values in Makefile.DirectoryToSourceFiles.Values)
@@ -3306,6 +3633,13 @@ namespace UnrealBuildTool
 				Dictionary<FileReference, ModuleManifest> FileNameToModuleManifest = PrepareModuleManifests();
 				BuildProducts.AddRange(FileNameToModuleManifest.Select(x => new KeyValuePair<FileReference, BuildProductType>(x.Key, BuildProductType.RequiredResource)));
 
+				// Prepare the native-class manifest inputs (aggregated by the WriteMetadata action)
+				Dictionary<FileReference, Dictionary<string, FileReference?>> FileNameToClassManifestInputs = PrepareClassManifestInputs(FileNameToModuleManifest);
+				BuildProducts.AddRange(FileNameToClassManifestInputs.Select(x => new KeyValuePair<FileReference, BuildProductType>(x.Key, BuildProductType.RequiredResource)));
+
+				Dictionary<FileReference, Dictionary<string, FileReference?>> FileNameToExecutableClassManifestInputs = PrepareMonolithicClassManifestInputs();
+				BuildProducts.AddRange(FileNameToExecutableClassManifestInputs.Select(x => new KeyValuePair<FileReference, BuildProductType>(x.Key, BuildProductType.RequiredResource)));
+
 				// Prepare load order manifests (if needed), and add them to the list of build products.
 				Dictionary<FileReference, LoadOrderManifest> FileNameToLoadOrderManifest = PrepareLoadOrderManifests(Logger);
 				BuildProducts.AddRange(FileNameToLoadOrderManifest.Select(x => new KeyValuePair<FileReference, BuildProductType>(x.Key, BuildProductType.RequiredResource)));
@@ -3316,7 +3650,7 @@ namespace UnrealBuildTool
 				// Create an action which to generate the module receipts
 				if (VersionFile == null)
 				{
-					WriteMetadataTargetInfo TargetInfo = new WriteMetadataTargetInfo(ProjectFile, null, null, ReceiptFileName, Receipt, FileNameToModuleManifest, FileNameToLoadOrderManifest, Rules.bMergeModules);
+					WriteMetadataTargetInfo TargetInfo = new WriteMetadataTargetInfo(ProjectFile, null, null, ReceiptFileName, Receipt, FileNameToModuleManifest, FileNameToLoadOrderManifest, Rules.bMergeModules, FileNameToClassManifestInputs, FileNameToExecutableClassManifestInputs);
 					FileReference TargetInfoFile = FileReference.Combine(ProjectIntermediateDirectory, "TargetMetadata.json");
 
 					// Make a copy of this since OutputItems might be added byh post build actions
@@ -3344,6 +3678,21 @@ namespace UnrealBuildTool
 						}
 					}
 
+					Dictionary<FileReference, Dictionary<string, FileReference?>> EngineFileToClassManifestInputs = new Dictionary<FileReference, Dictionary<string, FileReference?>>();
+					Dictionary<FileReference, Dictionary<string, FileReference?>> TargetFileToClassManifestInputs = new Dictionary<FileReference, Dictionary<string, FileReference?>>();
+
+					foreach ((FileReference File, Dictionary<string, FileReference?> Inputs) in FileNameToClassManifestInputs)
+					{
+						if (File.IsUnderDirectory(Unreal.EngineDirectory))
+						{
+							EngineFileToClassManifestInputs.Add(File, Inputs);
+						}
+						else
+						{
+							TargetFileToClassManifestInputs.Add(File, Inputs);
+						}
+					}
+
 					List<FileItem> EnginePrereqItems = new List<FileItem>();
 					List<FileItem> TargetPrereqItems = new List<FileItem>();
 
@@ -3361,14 +3710,14 @@ namespace UnrealBuildTool
 
 					writeMetadataTasks.Add(Task.Run(() =>
 					{
-					WriteMetadataTargetInfo EngineInfo = new WriteMetadataTargetInfo(null, VersionFile, Receipt.Version, null, null, EngineFileToManifest, null, Rules.bMergeModules);
+					WriteMetadataTargetInfo EngineInfo = new WriteMetadataTargetInfo(null, VersionFile, Receipt.Version, null, null, EngineFileToManifest, null, Rules.bMergeModules, EngineFileToClassManifestInputs, new Dictionary<FileReference, Dictionary<string, FileReference?>>());
 						FileReference EngineInfoFile = FileReference.Combine(ProjectIntermediateDirectory, "EngineMetadata.json");
 						string EngineInfoName = TargetName.Equals(VersionFile.GetFileNameWithoutExtension(), StringComparison.Ordinal) ? VersionFile.GetFileName() : $"{VersionFile.GetFileName()} ({TargetName})";
 						CreateWriteMetadataAction(MakefileBuilder, EngineInfoName, EngineInfoFile, EngineInfo, EnginePrereqItems);
 					}));
 					writeMetadataTasks.Add(Task.Run(() =>
 					{
-					WriteMetadataTargetInfo TargetInfo = new WriteMetadataTargetInfo(ProjectFile, VersionFile, null, ReceiptFileName, Receipt, TargetFileToManifest, FileNameToLoadOrderManifest, Rules.bMergeModules);
+					WriteMetadataTargetInfo TargetInfo = new WriteMetadataTargetInfo(ProjectFile, VersionFile, null, ReceiptFileName, Receipt, TargetFileToManifest, FileNameToLoadOrderManifest, Rules.bMergeModules, TargetFileToClassManifestInputs, new Dictionary<FileReference, Dictionary<string, FileReference?>>());
 						FileReference TargetInfoFile = FileReference.Combine(ProjectIntermediateDirectory, "TargetMetadata.json");
 						CreateWriteMetadataAction(MakefileBuilder, ReceiptFileName.GetFileName(), TargetInfoFile, TargetInfo, TargetPrereqItems);
 					}));
@@ -3459,6 +3808,12 @@ namespace UnrealBuildTool
 			// Add all the input files to the predicate store
 			Makefile.ExternalDependencies.Add(FileItem.GetItemByFileReference(TargetRulesFile));
 			Makefile.ExternalDependencies.Add(FileItem.GetItemByFileReference(Rules.TargetSourceFile));
+			// UE 5.9: the files the target's rules read
+			foreach (string ExternalDependency in Rules.ExternalDependencies)
+			{
+				FileReference Location = FileReference.Combine(Rules.TargetSourceFile.Directory, ExternalDependency);
+				Makefile.ExternalDependencies.Add(FileItem.GetItemByFileReference(Location));
+			}
 			foreach (UEBuildModule Module in Modules.Values)
 			{
 				Makefile.ExternalDependencies.Add(FileItem.GetItemByFileReference(Module.RulesFile));
@@ -3512,8 +3867,8 @@ namespace UnrealBuildTool
 			Task.WaitAll(writeMetadataTasks.ToArray());
 
 			// Wait for makefile tasks to finish (tasks writing files to disk etc)
+			using (UbtTracer.StartActiveSpan("WaitOnWrites"))
 			{
-				using ITimelineEvent _ = Timeline.ScopeEvent("WaitOnWrites");
 				MakefileBuilder.WaitOnWriteTasks();
 			}
 
@@ -3557,8 +3912,10 @@ namespace UnrealBuildTool
 			HashSet<FileItem> allObjects = new(Binaries.SelectMany(x => x.InputObjects));
 			SortedSet<FileItem> allExis = new(allObjects.Select(x => FileItem.GetItemByFileReference(x.Location.ChangeExtension(".exi"))), FileItem.SortByPath);
 
-			void CreateGenerateExportsAction(string Name, UEBuildBinaryType binaryType, IEnumerable< FileItem> toStrip, DirectoryReference IntermediateDirectory)
+			void CreateGenerateExportsAction(FileReference output, UEBuildBinaryType binaryType, IEnumerable< FileItem> toStrip, DirectoryReference IntermediateDirectory)
 			{
+				string Name = output.GetFileNameWithoutExtension();
+
 				SortedSet<FileItem> toStripExis = new(toStrip.Select(x => FileItem.GetItemByFileReference(x.Location.ChangeExtension(".exi"))), FileItem.SortByPath);
 				SortedSet<FileItem> otherExis = new(allExis, FileItem.SortByPath);
 				otherExis.ExceptWith(toStripExis);
@@ -3569,7 +3926,9 @@ namespace UnrealBuildTool
 				string Ext = TargetToolChain.GetExtraLinkFileExtension();
 				FileReference outputFile = FileReference.Combine(IntermediateDirectory, $"{Name}.exports.{Ext}");
 
-				IEnumerable<string> arguments =
+				FileReference? importLib = TargetToolChain.GetMergedModulesImportLibPath(IntermediateDirectory, output);
+
+				List<string> arguments =
 				[
 					.. toStripExis.Select(path => $"/S:{Normalize(path.Location)}"),
 					.. otherExis.Select(path => $"/D:{Normalize(path.Location)}"),
@@ -3578,6 +3937,11 @@ namespace UnrealBuildTool
 					$"/M:{Name}",
 					..TargetToolChain.GetExtraLinkFileAdditionalSymbols(binaryType).Select(symbol=> $"/E:{symbol}"),
 				];
+				if (importLib != null)
+				{
+					DirectoryReference.CreateDirectory(importLib.Directory);
+					arguments.Add($"/L:{Normalize(importLib)}");
+				}
 
 				MakefileBuilder.CreateIntermediateTextFile(exportsRsp, arguments);
 
@@ -3586,6 +3950,10 @@ namespace UnrealBuildTool
 				exportsAction.PrerequisiteItems.UnionWith(allExis);
 				exportsAction.PrerequisiteItems.Add(exportsRsp);
 				exportsAction.ProducedItems.Add(FileItem.GetItemByFileReference(outputFile));
+				if (importLib != null)
+				{
+					exportsAction.ProducedItems.Add(FileItem.GetItemByFileReference(importLib));
+				}
 				exportsAction.CommandPath = commandPath;
 				exportsAction.CommandArguments = $"@\"{Normalize(exportsRsp.Location)}\"";
 				exportsAction.CommandDescription = "GenerateExports";
@@ -3601,7 +3969,7 @@ namespace UnrealBuildTool
 
 			foreach (UEBuildBinary Binary in Binaries.Where(x => x.bStripUnusedExports))
 			{
-				CreateGenerateExportsAction(Binary.OutputFilePaths.First().GetFileNameWithoutExtension(), Binary.Type, Binary.InputObjects, Binary.IntermediateDirectory);
+				CreateGenerateExportsAction(Binary.OutputFilePaths.First(), Binary.Type, Binary.InputObjects, Binary.IntermediateDirectory);
 			}
 		}
 
@@ -3609,6 +3977,8 @@ namespace UnrealBuildTool
 		{
 			List<FileReference> ProducedItems = new List<FileReference>(Info.FileToManifest.Keys);
 			ProducedItems.AddRange(Info.FileToLoadOrderManifest.Keys);
+			ProducedItems.AddRange(Info.FileToClassManifestInputs.Keys);
+			ProducedItems.AddRange(Info.FileToExecutableClassManifestInputs.Keys);
 
 			if (Info.Version != null && Info.VersionFile != null)
 			{
@@ -4531,13 +4901,13 @@ namespace UnrealBuildTool
 			AddExtraModules(Logger);
 
 			// Create all the modules referenced by the existing binaries
-			UEBuildModule CreateModuleDelegate(string Name, string RefChain) => FindOrCreateModuleByName(Name, RefChain, Logger);
-			StringBuilder ReferenceChain = new(TargetName);
+			UEBuildModule CreateModuleDelegate(string Name, ReferenceChain RefChain) => FindOrCreateModuleByName(Name, RefChain, Logger);
+			ReferenceChain RefChain = ReferenceChain.From(TargetName);
 			foreach (UEBuildBinary Binary in Binaries)
 			{
 				foreach (UEBuildModule Module in Binary.Modules)
 				{
-					Module.RecursivelyCreateModules(CreateModuleDelegate, ReferenceChain, Logger);
+					Module.RecursivelyCreateModules(CreateModuleDelegate, RefChain, Logger);
 				}
 			}
 
@@ -4563,6 +4933,22 @@ namespace UnrealBuildTool
 						}
 					}
 				}
+
+			// UE 5.9: a plugin the target ignores as a dependency (ShouldIgnorePluginDependency) that nothing else enables stays
+			// disabled at run time; a module of it that is still built (a module dependency reached it) is a mismatch: say so now
+			if (Rules.IgnoredPluginDependencyPairs.Count > 0 && BuildPlugins != null)
+			{
+				HashSet<string> EnabledPluginNames = new(BuildPlugins.Select(x => x.Name), StringComparer.OrdinalIgnoreCase);
+				HashSet<string> IgnoredPluginNames = new(Rules.IgnoredPluginDependencyPairs.Select(x => x.Substring(x.IndexOf(':', StringComparison.Ordinal) + 1)), StringComparer.OrdinalIgnoreCase);
+				foreach (UEBuildModuleCPP Module in Binaries.SelectMany(x => x.Modules).OfType<UEBuildModuleCPP>())
+				{
+					string? PluginName = Module.Rules.Plugin?.Name;
+					if (PluginName != null && IgnoredPluginNames.Contains(PluginName) && !EnabledPluginNames.Contains(PluginName))
+					{
+						Logger.LogWarning("Module '{ModuleName}' of plugin '{PluginName}' is built, but the target ignores that plugin as a dependency and nothing else enables it, so the plugin stays disabled at run time", Module.Name, PluginName);
+					}
+				}
+			}
 
 			// Add all the modules to the target if necessary.
 			if (Rules.bBuildAllModules)
@@ -4625,14 +5011,14 @@ namespace UnrealBuildTool
 			bool anyValidationErrors = false;
 
 			// Allow each platform to run any needed validation on the plugins.
-			using (GlobalTracer.Instance.BuildSpan("UEBuildTarget.PreBuildSetup().ValidatePlugins").StartActive())
+			using (UbtTracer.StartActiveSpan("UEBuildTarget.PreBuildSetup().ValidatePlugins"))
 			{
 				anyValidationErrors |= ValidatePlugins(Logger);
 			}
 
 			// Allow each platform to run any needed validation on the module.
 			// ie: iOS/macOS do a static library version build check for unsupported clang version builds.
-			using (GlobalTracer.Instance.BuildSpan("UEBuildTarget.PreBuildSetup().ValidateModules").StartActive())
+			using (UbtTracer.StartActiveSpan("UEBuildTarget.PreBuildSetup().ValidateModules"))
 			{
 				anyValidationErrors |= ValidateModules(Logger);
 			}
@@ -4644,9 +5030,9 @@ namespace UnrealBuildTool
 
 			if (!bCompileMonolithic)
 			{
-				if (Platform == UnrealTargetPlatform.Win64)
+				if (Platform == UnrealTargetPlatform.Win64 || Platform == UnrealTargetPlatform.Linux || Platform == UnrealTargetPlatform.LinuxArm64)
 				{
-					// On Windows create import libraries for all binaries ahead of time, since linking binaries often causes bottlenecks
+					// On Windows/Linux create import libraries/stubs for all binaries ahead of time, since linking binaries often causes bottlenecks.
 					foreach (UEBuildBinary Binary in Binaries)
 					{
 						Binary.SetCreateImportLibrarySeparately(true);
@@ -4668,6 +5054,98 @@ namespace UnrealBuildTool
 					}
 				}
 			}
+		}
+
+		/// <summary>
+		/// Base name (without extension) of the script written next to the makefile for pre-clean steps
+		/// </summary>
+		public const string PreCleanScriptPrefix = "PreClean";
+
+		/// <summary>
+		/// Base name (without extension) of the script written next to the makefile for post-clean steps
+		/// </summary>
+		public const string PostCleanScriptPrefix = "PostClean";
+
+		/// <summary>
+		/// Writes a script for the pre-clean steps next to the target's makefile, so a clean can run it without loading the makefile.
+		/// </summary>
+		public void CreatePreCleanScript()
+		{
+			List<Tuple<string[], UEBuildPlugin?>> PreCleanCommandBatches = [];
+			if (ProjectDescriptor?.PreCleanSteps != null)
+			{
+				AddCustomBuildSteps(ProjectDescriptor.PreCleanSteps, null, PreCleanCommandBatches);
+			}
+			if (Rules.PreCleanSteps.Count > 0)
+			{
+				PreCleanCommandBatches.Add(new Tuple<string[], UEBuildPlugin?>(Rules.PreCleanSteps.ToArray(), null));
+			}
+			foreach (UEBuildPlugin BuildPlugin in BuildPlugins!.Where(x => x.Descriptor.PreCleanSteps != null))
+			{
+				AddCustomBuildSteps(BuildPlugin.Descriptor.PreCleanSteps!, BuildPlugin, PreCleanCommandBatches);
+			}
+			WriteCleanScript(PreCleanScriptPrefix, PreCleanCommandBatches);
+		}
+
+		/// <summary>
+		/// Writes a script for the post-clean steps next to the target's makefile, so a clean can run it without loading the makefile.
+		/// </summary>
+		public void CreatePostCleanScript()
+		{
+			List<Tuple<string[], UEBuildPlugin?>> PostCleanCommandBatches = [];
+			if (ProjectDescriptor?.PostCleanSteps != null)
+			{
+				AddCustomBuildSteps(ProjectDescriptor.PostCleanSteps, null, PostCleanCommandBatches);
+			}
+			if (Rules.PostCleanSteps.Count > 0)
+			{
+				PostCleanCommandBatches.Add(new Tuple<string[], UEBuildPlugin?>(Rules.PostCleanSteps.ToArray(), null));
+			}
+			foreach (UEBuildPlugin BuildPlugin in BuildPlugins!.Where(x => x.Descriptor.PostCleanSteps != null))
+			{
+				AddCustomBuildSteps(BuildPlugin.Descriptor.PostCleanSteps!, BuildPlugin, PostCleanCommandBatches);
+			}
+			WriteCleanScript(PostCleanScriptPrefix, PostCleanCommandBatches);
+		}
+
+		/// <summary>
+		/// Writes a single combined script next to the target's makefile from the given command batches, expanding all variables.
+		/// Any existing script with this prefix is removed when there are no commands, so a clean never runs an out-of-date script.
+		/// </summary>
+		private void WriteCleanScript(string FilePrefix, List<Tuple<string[], UEBuildPlugin?>> CommandBatches)
+		{
+			DirectoryReference Directory = TargetMakefile.GetLocation(ProjectFile, TargetName, Platform, Architectures, Configuration, IntermediateEnvironment).Directory;
+			string ScriptExtension = (BuildHostPlatform.Current.Platform == UnrealTargetPlatform.Win64) ? ".bat" : ".sh";
+			FileReference ScriptFile = FileReference.Combine(Directory, $"{FilePrefix}{ScriptExtension}");
+
+			List<string> Commands = [];
+			foreach (Tuple<string[], UEBuildPlugin?> CommandBatch in CommandBatches)
+			{
+				Dictionary<string, string> Variables = GetTargetVariables(CommandBatch.Item2);
+				foreach (string Command in CommandBatch.Item1)
+				{
+					Commands.Add(Utils.ExpandVariables(Command, Variables));
+				}
+			}
+
+			if (Commands.Count == 0)
+			{
+				if (FileReference.Exists(ScriptFile))
+				{
+					FileReference.Delete(ScriptFile);
+				}
+				return;
+			}
+
+			List<string> Contents = [];
+			if (BuildHostPlatform.Current.Platform == UnrealTargetPlatform.Win64)
+			{
+				Contents.Add("@echo off");
+			}
+			Contents.AddRange(Commands);
+
+			DirectoryReference.CreateDirectory(ScriptFile.Directory);
+			File.WriteAllLines(ScriptFile.FullName, Contents);
 		}
 
 		/// <summary>
@@ -5034,7 +5512,7 @@ namespace UnrealBuildTool
 			// Add extra modules that will either link into the main binary (monolithic), or be linked into separate DLL files (modular)
 			foreach (string ModuleName in ExtraModuleNames)
 			{
-				UEBuildModuleCPP Module = FindOrCreateCppModuleByName(ModuleName, TargetRulesFile.GetFileName(), Logger);
+				UEBuildModuleCPP Module = FindOrCreateCppModuleByName(ModuleName, ReferenceChain.From(TargetRulesFile.GetFileName()), Logger);
 				if (Module.Binary == null)
 				{
 					AddModuleToBinary(Module);
@@ -5201,10 +5679,10 @@ namespace UnrealBuildTool
 				ModuleRules? ModuleRules;
 				try
 				{
-					string PrecompileReferenceChain = $"{TargetName} allmodules option";
+					ReferenceChain PrecompileReferenceChain = ReferenceChain.From($"{TargetName} allmodules option");
 					if (ModulePluginSource.TryGetValue(FilteredModuleName, out PluginInfo? value))
 					{
-						PrecompileReferenceChain = $"{PrecompileReferenceChain} -> {value.File.GetFileName()}";
+						PrecompileReferenceChain = PrecompileReferenceChain.Add(value.File.GetFileName());
 					}
 					ModuleRules = RulesAssembly.CreateModuleRules(FilteredModuleName, Rules, PrecompileReferenceChain, Logger);
 				}
@@ -5235,15 +5713,15 @@ namespace UnrealBuildTool
 
 			foreach (string ModuleName in ValidModuleNames)
 			{
-				StringBuilder PrecompileReferenceChain = new($"{TargetName} allmodules option");
+				ReferenceChain PrecompileReferenceChain = ReferenceChain.From($"{TargetName} allmodules option");
 				if (ModulePluginSource.TryGetValue(ModuleName, out PluginInfo? value))
 				{
-					PrecompileReferenceChain.Append(" -> ").Append(value.File.GetFileName());
+					PrecompileReferenceChain = PrecompileReferenceChain.Add(value.File.GetFileName());
 				}
-				UEBuildModule Module = FindOrCreateModuleByName(ModuleName, PrecompileReferenceChain.ToString(), Logger);
+				UEBuildModule Module = FindOrCreateModuleByName(ModuleName, PrecompileReferenceChain, Logger);
 				AllModules.Add(Module);
 				Module.RecursivelyCreateModules(
-					(string ModuleName, string ReferenceChain) =>
+					(string ModuleName, ReferenceChain ReferenceChain) =>
 					{
 						UEBuildModule FoundModule = FindOrCreateModuleByName(ModuleName, ReferenceChain, Logger);
 						AllModules.Add(FoundModule);
@@ -5325,7 +5803,7 @@ namespace UnrealBuildTool
 				}
 			}
 
-			if (bUseSharedBuildEnvironment && !bHasImportantSDKOverride && (ModuleRules.Plugin == null || (ModuleRules.Plugin.Type != PluginType.External || ModuleRules.Plugin.bExplicitPluginTarget)))
+			if (bUseSharedBuildEnvironment && !bHasImportantSDKOverride && !IsCompiledAsProjectModuleForSharedMonolithic(ModuleRules) && (ModuleRules.Plugin == null || (ModuleRules.Plugin.Type != PluginType.External || ModuleRules.Plugin.bExplicitPluginTarget)))
 			{
 				BaseOutputDirectory = ModuleRules.Context.DefaultOutputBaseDir;
 			}
@@ -5334,6 +5812,16 @@ namespace UnrealBuildTool
 				BaseOutputDirectory = ProjectDirectory;
 			}
 			return BaseOutputDirectory;
+		}
+
+		/// <summary>
+		/// Checks whether ModuleRules.bCompileAsProjectModuleForSharedMonolithic applies to a module
+		/// </summary>
+		/// <param name="ModuleRules">The rules object created for this module</param>
+		/// <returns>True if the module is compiled for this target alone</returns>
+		private bool IsCompiledAsProjectModuleForSharedMonolithic(ModuleRules ModuleRules)
+		{
+			return ModuleRules.bCompileAsProjectModuleForSharedMonolithic && bCompileMonolithic && !ModuleRules.bUsePrecompiled;
 		}
 
 		/// <summary>
@@ -5351,17 +5839,27 @@ namespace UnrealBuildTool
 				BaseOutputDirectory = GetOutputDirectoryForExecutable(BaseOutputDirectory, ModuleRules.File);
 			}
 
-			// Get the configuration that this module will be built in. Engine modules compiled in DebugGame will use Development.
+			// Not dependent on bUsePrecompiled, so a build against a precompiled engine reads a per-target module's manifest from the folder its precompile wrote it to
+			bool bIsPerTargetModule = ModuleRules.bCompileAsProjectModuleForSharedMonolithic && bCompileMonolithic;
+
+			// Get the configuration that this module will be built in. Engine modules compiled in DebugGame will use Development, unless compiled for this target alone.
 			UnrealTargetConfiguration ModuleConfiguration = Configuration;
-			if (Configuration == UnrealTargetConfiguration.DebugGame && !ModuleRules.Context.bCanBuildDebugGame && !ModuleRules.Name.Equals(Rules.LaunchModuleName, StringComparison.OrdinalIgnoreCase))
+			if (Configuration == UnrealTargetConfiguration.DebugGame && !ModuleRules.Context.bCanBuildDebugGame && !ModuleRules.Name.Equals(Rules.LaunchModuleName, StringComparison.OrdinalIgnoreCase) && !bIsPerTargetModule)
 			{
 				ModuleConfiguration = UnrealTargetConfiguration.Development;
 			}
 
 			bool bUseExternalFolder = ModuleRules.Plugin != null && (ModuleRules.Plugin.Type == PluginType.External && !ModuleRules.Plugin.bExplicitPluginTarget);
 
+			// Per-target modules use a folder named after the target, unless a project target uses the base target's precompiled module
+			string IntermediateAppName = AppName;
+			if (bIsPerTargetModule && !(ModuleRules.bUsePrecompiled && ProjectFile != null))
+			{
+				IntermediateAppName = TargetName;
+			}
+
 			// Get the output and intermediate directories for this module
-			DirectoryReference IntermediateDirectory = DirectoryReference.Combine(BaseOutputDirectory, GetPlatformIntermediateFolder(Platform, Architectures, bUseExternalFolder), GetTargetIntermediateFolderName(AppName, IntermediateEnvironment), ModuleConfiguration.ToString());
+			DirectoryReference IntermediateDirectory = DirectoryReference.Combine(BaseOutputDirectory, GetPlatformIntermediateFolder(Platform, Architectures, bUseExternalFolder), GetTargetIntermediateFolderName(IntermediateAppName, IntermediateEnvironment), ModuleConfiguration.ToString());
 
 			// Append a subdirectory if the module rules specifies one
 			if (!String.IsNullOrEmpty(ModuleRules.BinariesSubFolder))
@@ -5564,7 +6062,7 @@ namespace UnrealBuildTool
 					continue;
 				}
 
-				UEBuildModuleCPP Module = FindOrCreateCppModuleByName(Descriptor.Name, TargetRulesFile.GetFileName(), Logger);
+				UEBuildModuleCPP Module = FindOrCreateCppModuleByName(Descriptor.Name, ReferenceChain.From(TargetRulesFile.GetFileName()), Logger);
 				if (Module.Binary == null)
 				{
 					AddModuleToBinary(Module);
@@ -5603,7 +6101,7 @@ namespace UnrealBuildTool
 			if (ForeignPlugin != null)
 			{
 				PluginReferenceDescriptor PluginReference = new PluginReferenceDescriptor(ForeignPlugin.GetFileNameWithoutExtension(), null, true);
-				AddPlugin(PluginReference, $"{TargetName} command line", ExcludeFolders, NameToInstance, NameToInfos, Logger);
+				AddPlugin(PluginReference, ReferenceChain.From($"{TargetName} command line"), ExcludeFolders, NameToInstance, NameToInfos, Logger);
 			}
 
 			// Configure plugins explicitly enabled via target settings
@@ -5612,7 +6110,7 @@ namespace UnrealBuildTool
 				if (ReferencedNames.Add(PluginName))
 				{
 					PluginReferenceDescriptor PluginReference = new PluginReferenceDescriptor(PluginName, null, true);
-					AddPlugin(PluginReference, $"{TargetName} EnablePlugins", ExcludeFolders, NameToInstance, NameToInfos, Logger);
+					AddPlugin(PluginReference, ReferenceChain.From($"{TargetName} EnablePlugins"), ExcludeFolders, NameToInstance, NameToInfos, Logger);
 				}
 			}
 
@@ -5622,7 +6120,7 @@ namespace UnrealBuildTool
 				if (ReferencedNames.Add(PluginName))
 				{
 					PluginReferenceDescriptor PluginReference = new PluginReferenceDescriptor(PluginName, null, false);
-					AddPlugin(PluginReference, $"{TargetName} DisablePlugins", ExcludeFolders, NameToInstance, NameToInfos, Logger);
+					AddPlugin(PluginReference, ReferenceChain.From($"{TargetName} DisablePlugins"), ExcludeFolders, NameToInstance, NameToInfos, Logger);
 				}
 			}
 
@@ -5633,7 +6131,7 @@ namespace UnrealBuildTool
 				{
 					PluginReferenceDescriptor PluginReference = new PluginReferenceDescriptor(PluginName, null, true);
 					PluginReference.bOptional = true;
-					AddPlugin(PluginReference, $"{TargetName} OptionalPlugins", ExcludeFolders, NameToInstance, NameToInfos, Logger);
+					AddPlugin(PluginReference, ReferenceChain.From($"{TargetName} OptionalPlugins"), ExcludeFolders, NameToInstance, NameToInfos, Logger);
 				}
 			}
 
@@ -5652,7 +6150,7 @@ namespace UnrealBuildTool
 				{
 					HashSet<string> EnablePlugins = new(Rules.EnablePlugins, StringComparer.InvariantCultureIgnoreCase);
 					HashSet<string> DisablePlugins = new(Rules.DisablePlugins, StringComparer.InvariantCultureIgnoreCase);
-					string ProjectReferenceChain = ProjectFile!.GetFileName();
+					ReferenceChain ProjectReferenceChain = ReferenceChain.From(ProjectFile!.GetFileName());
 					foreach (PluginReferenceDescriptor PluginReference in ProjectDescriptor.Plugins)
 					{
 						if (!EnablePlugins.Contains(PluginReference.Name, StringComparer.InvariantCultureIgnoreCase) && !DisablePlugins.Contains(PluginReference.Name, StringComparer.InvariantCultureIgnoreCase))
@@ -5691,7 +6189,7 @@ namespace UnrealBuildTool
 							PluginReference.PlatformAllowList = PluginReference.SupportedTargetPlatforms; //synthesize allow list if it must be explicit
 						}
 
-						AddPlugin(PluginReference, $"{TargetName} default plugins", ExcludeFolders, NameToInstance, NameToInfos, Logger);
+						AddPlugin(PluginReference, ReferenceChain.From($"{TargetName} default plugins"), ExcludeFolders, NameToInstance, NameToInfos, Logger);
 					}
 				}
 			}
@@ -5709,7 +6207,7 @@ namespace UnrealBuildTool
 						if (ReferencedNames.Add(PluginName))
 						{
 							PluginReferenceDescriptor PluginReference = new PluginReferenceDescriptor(PluginName, null, true);
-							AddPlugin(PluginReference, $"{TargetName} DefaultEngine.ini", ExcludeFolders, NameToInstance, NameToInfos, Logger);
+							AddPlugin(PluginReference, ReferenceChain.From($"{TargetName} DefaultEngine.ini"), ExcludeFolders, NameToInstance, NameToInfos, Logger);
 						}
 					}
 				}
@@ -5724,7 +6222,7 @@ namespace UnrealBuildTool
 				if (ReferencedNames.Add(PluginName))
 				{
 					PluginReferenceDescriptor PluginReference = new PluginReferenceDescriptor(PluginName, null, true);
-					AddPlugin(PluginReference, $"{TargetName} BuildPlugins", ExcludeFolders, NameToInstance, NameToInfos, Logger);
+					AddPlugin(PluginReference, ReferenceChain.From($"{TargetName} BuildPlugins"), ExcludeFolders, NameToInstance, NameToInfos, Logger);
 				}
 			}
 
@@ -5768,7 +6266,7 @@ namespace UnrealBuildTool
 		/// <param name="NameToInfos">Map from plugin name to information</param>
 		/// <param name="Logger">Logger for diagnostic output</param>
 		/// <returns>Instance of the plugin, or null if it should not be used</returns>
-		private UEBuildPlugin? AddPlugin(PluginReferenceDescriptor Reference, string ReferenceChain, string[] ExcludeFolders, Dictionary<string, UEBuildPlugin> NameToInstance, Dictionary<string, PluginSet> NameToInfos, ILogger Logger)
+		private UEBuildPlugin? AddPlugin(PluginReferenceDescriptor Reference, ReferenceChain ReferenceChain, string[] ExcludeFolders, Dictionary<string, UEBuildPlugin> NameToInstance, Dictionary<string, PluginSet> NameToInfos, ILogger Logger)
 		{
 			// Ignore disabled references
 			if (!Reference.bEnabled)
@@ -5804,7 +6302,7 @@ namespace UnrealBuildTool
 									else
 									{
 										Logger.LogWarning("Failed to find specific version (v{RequestedVersion}) of plugin '{ReferenceName}' (referenced via {ReferenceChain}). Other versions exist, but the explicit version requested could not be found.",
-											Reference.RequestedVersion.Value, Reference.Name, ReferenceChain);
+											Reference.RequestedVersion.Value, Reference.Name, ReferenceChain.Format());
 									}
 								}
 								else
@@ -5815,7 +6313,7 @@ namespace UnrealBuildTool
 
 							if (Info == null || !Rules.ShouldIgnorePluginDependency(Info, NextReference))
 							{
-								string NextReferenceChain = String.Format("{0} -> {1}", ReferenceChain, Instance.File.GetFileName());
+								ReferenceChain NextReferenceChain = ReferenceChain.Add(Instance.File.GetFileName());
 								AddPlugin(NextReference, NextReferenceChain, ExcludeFolders, NameToInstance, NameToInfos, Logger);
 							}
 						}
@@ -5827,26 +6325,26 @@ namespace UnrealBuildTool
 				// Check if the plugin is required for this platform
 				if (!Reference.IsEnabledForPlatform(Platform))
 				{
-					Logger.LogTrace("Ignoring plugin '{ReferenceName}' (referenced via {ReferenceChain}), not enabled for platform {Platform}", Reference.Name, ReferenceChain, Platform);
+					Logger.LogTrace("Ignoring plugin '{ReferenceName}' (referenced via {ReferenceChain}), not enabled for platform {Platform}", Reference.Name, ReferenceChain.Format(), Platform);
 					return null;
 				}
 
 				if (!Reference.IsEnabledForTargetConfiguration(Configuration))
 				{
-					Logger.LogTrace("Ignoring plugin '{ReferenceName}' (referenced via {ReferenceChain}), not enabled for target configuration {Configuration}", Reference.Name, ReferenceChain, Configuration);
+					Logger.LogTrace("Ignoring plugin '{ReferenceName}' (referenced via {ReferenceChain}), not enabled for target configuration {Configuration}", Reference.Name, ReferenceChain.Format(), Configuration);
 					return null;
 				}
 
 				if (!Reference.IsEnabledForTarget(TargetType))
 				{
-					Logger.LogTrace("Ignoring plugin '{ReferenceName}' (referenced via {ReferenceChain}), not enabled for target {TargetType}", Reference.Name, ReferenceChain, TargetType);
+					Logger.LogTrace("Ignoring plugin '{ReferenceName}' (referenced via {ReferenceChain}), not enabled for target {TargetType}", Reference.Name, ReferenceChain.Format(), TargetType);
 					return null;
 				}
 
 				// Disable any plugin reference which does not support the target platform
 				if (!Rules.bIncludePluginsForTargetPlatforms && !Reference.IsSupportedTargetPlatform(Platform))
 				{
-					Logger.LogTrace("Ignoring plugin '{ReferenceName}' (referenced via {ReferenceChain}) due to unsupported target platform.", Reference.Name, ReferenceChain);
+					Logger.LogTrace("Ignoring plugin '{ReferenceName}' (referenced via {ReferenceChain}) due to unsupported target platform.", Reference.Name, ReferenceChain.Format());
 					return null;
 				}
 
@@ -5866,7 +6364,7 @@ namespace UnrealBuildTool
 						else
 						{
 							Logger.LogWarning("Failed to find specific version (v{RequestedVersion}) of plugin '{ReferenceName}' (referenced via {ReferenceChain}). Other versions exist, but the explicit version requested could not be found.",
-								Reference.RequestedVersion.Value, Reference.Name, ReferenceChain);
+								Reference.RequestedVersion.Value, Reference.Name, ReferenceChain.Format());
 						}
 					}
 					else
@@ -5883,7 +6381,7 @@ namespace UnrealBuildTool
 					}
 					else
 					{
-						throw new BuildException("Unable to find plugin '{0}' (referenced via {1}). Install it and try again, or remove it from the required plugin list.", Reference.Name, ReferenceChain);
+						throw new BuildException("Unable to find plugin '{0}' (referenced via {1}). Install it and try again, or remove it from the required plugin list.", Reference.Name, ReferenceChain.Format());
 					}
 				}
 
@@ -5891,20 +6389,20 @@ namespace UnrealBuildTool
 				if (!Rules.bIncludePluginsForTargetPlatforms && !Info.Descriptor.SupportsTargetPlatform(Platform))
 				{
 					LogValue PluginLogValue = LogValue.SourceFile(Info.File, Info.File.GetFileName());
-					throw new BuildLogEventException("{Plugin} is referenced via {ReferenceChain} with a mismatched 'SupportedTargetPlatforms' field. This will cause problems in packaged builds, because the .uplugin file will not be staged. Launch the editor to update references from your project file, or update references from other plugins manually.", PluginLogValue, ReferenceChain);
+					throw new BuildLogEventException("{Plugin} is referenced via {ReferenceChain} with a mismatched 'SupportedTargetPlatforms' field. This will cause problems in packaged builds, because the .uplugin file will not be staged. Launch the editor to update references from your project file, or update references from other plugins manually.", PluginLogValue, ReferenceChain.Format());
 				}
 
 				// Disable any plugin that requires the build platform
 				if (Info.Descriptor.bRequiresBuildPlatform && ShouldExcludePlugin(Info, ExcludeFolders))
 				{
-					Logger.LogTrace("Ignoring plugin '{ReferenceName}' (referenced via {ReferenceChain}) due to missing build platform", Reference.Name, ReferenceChain);
+					Logger.LogTrace("Ignoring plugin '{ReferenceName}' (referenced via {ReferenceChain}) due to missing build platform", Reference.Name, ReferenceChain.Format());
 					return null;
 				}
 
 				// Disable any plugins that aren't compatible with this program
 				if (Rules.Type == TargetType.Program && (Info.Descriptor.SupportedPrograms == null || !Info.Descriptor.SupportedPrograms.Contains(AppName)))
 				{
-					Logger.LogTrace("Ignoring plugin '{ReferenceName}' (referenced via {ReferenceChain}) due to absence from supported programs list.", Reference.Name, ReferenceChain);
+					Logger.LogTrace("Ignoring plugin '{ReferenceName}' (referenced via {ReferenceChain}) due to absence from supported programs list.", Reference.Name, ReferenceChain.Format());
 					return null;
 				}
 
@@ -5914,33 +6412,41 @@ namespace UnrealBuildTool
 					if (Rules.CppCompileWarningSettings.DisablePluginsConflictWarningLevel == WarningLevel.Error)
 					{
 						LogValue PluginLogValue = LogValue.SourceFile(Info.File, Info.File.GetFileName());
-						throw new BuildLogEventException("Error: Plugin '{Plugin}' (referenced via {ReferenceChain}) is being enabled but found in DisablePlugins list. Suppress this message by setting DisablePluginsConflictWarningLevel = WarningLevel.Off in '{TargetRulesFile}'", PluginLogValue, ReferenceChain, TargetRulesFile.GetFileName());
+						throw new BuildLogEventException("Error: Plugin '{Plugin}' (referenced via {ReferenceChain}) is being enabled but found in DisablePlugins list. Suppress this message by setting DisablePluginsConflictWarningLevel = WarningLevel.Off in '{TargetRulesFile}'", PluginLogValue, ReferenceChain.Format(), TargetRulesFile.GetFileName());
 					}
 					else if (Rules.CppCompileWarningSettings.DisablePluginsConflictWarningLevel == WarningLevel.Warning)
 					{
-						Logger.LogWarning("Plugin '{ReferenceName}' (referenced via {ReferenceChain}) is being enabled but found in DisablePlugins list. Suppress this message by setting DisablePluginsConflictWarningLevel = WarningLevel.Off in '{TargetRulesFile}'", Reference.Name, ReferenceChain, TargetRulesFile.GetFileName());
+						Logger.LogWarning("Plugin '{ReferenceName}' (referenced via {ReferenceChain}) is being enabled but found in DisablePlugins list. Suppress this message by setting DisablePluginsConflictWarningLevel = WarningLevel.Off in '{TargetRulesFile}'", Reference.Name, ReferenceChain.Format(), TargetRulesFile.GetFileName());
 					}
 					else if (Rules.CppCompileWarningSettings.DisablePluginsConflictWarningLevel != WarningLevel.Off)
 					{
-						Logger.LogDebug("Plugin '{ReferenceName}' (referenced via {ReferenceChain}) is being enabled but found in DisablePlugins list. Suppress this message by setting DisablePluginsConflictWarningLevel = WarningLevel.Off in '{TargetRulesFile}'", Reference.Name, ReferenceChain, TargetRulesFile.GetFileName());
+						Logger.LogDebug("Plugin '{ReferenceName}' (referenced via {ReferenceChain}) is being enabled but found in DisablePlugins list. Suppress this message by setting DisablePluginsConflictWarningLevel = WarningLevel.Off in '{TargetRulesFile}'", Reference.Name, ReferenceChain.Format(), TargetRulesFile.GetFileName());
 					}
 				}
 
 				// Create the new instance and add it to the cache
-				Logger.LogTrace("Enabling plugin '{ReferenceName}' (referenced via {ReferenceChain})", Reference.Name, ReferenceChain);
+				Logger.LogTrace("Enabling plugin '{ReferenceName}' (referenced via {ReferenceChain})", Reference.Name, ReferenceChain.Format());
 				Instance = new UEBuildPlugin(Info, ReferenceChain);
 				Instance.bDescriptorReferencedExplicitly = !Reference.bOptional;
 				NameToInstance.Add(Info.Name, Instance);
 
 				// Get the reference chain for this plugin
-				string PluginReferenceChain = String.Format("{0} -> {1}", ReferenceChain, Info.File.GetFileName());
+				ReferenceChain PluginReferenceChain = ReferenceChain.Add(Info.File.GetFileName());
 
 				// Create modules for this plugin
 				//UEBuildBinaryType BinaryType = ShouldCompileMonolithic() ? UEBuildBinaryType.StaticLibrary : UEBuildBinaryType.DynamicLinkLibrary;
 				if (Info.Descriptor.Modules != null)
 				{
+					// Look to see if the target disable any modules from this plugin (UE 5.9: 55241657)
+					Rules.DisablePluginModules.TryGetValue(Info.Name, out IEnumerable<string>? DisabledPluginModules);
 					foreach (ModuleDescriptor ModuleInfo in Info.Descriptor.Modules)
 					{
+						if (DisabledPluginModules != null && DisabledPluginModules.Contains(ModuleInfo.Name, StringComparer.OrdinalIgnoreCase))
+						{
+							Logger.LogTrace("Disabling plugin module '{ModuleName}' from plugin '{PluginName}' (Rules.DisablePluginModules)", ModuleInfo.Name, Info.Name);
+							continue;
+						}
+
 						if (ModuleInfo.IsCompiledInConfiguration(Platform, Configuration, TargetName, TargetType, Rules.bBuildDeveloperTools, Rules.bBuildRequiresCookedData, Architectures))
 						{
 							UEBuildModuleCPP Module = FindOrCreateCppModuleByName(ModuleInfo.Name, PluginReferenceChain, Logger);
@@ -5949,7 +6455,7 @@ namespace UnrealBuildTool
 								// This could be in a child plugin so scan thorugh those as well
 								if (!Module.RulesFile.IsUnderDirectory(Info.Directory) && !Info.ChildFiles.Any(ChildFile => Module.RulesFile.IsUnderDirectory(ChildFile.Directory)))
 								{
-									throw new BuildException("Plugin '{0}' (referenced via {1}) does not contain the '{2}' module, but lists it in '{3}'.", Info.Name, ReferenceChain, ModuleInfo.Name, Info.File);
+									throw new BuildException("Plugin '{0}' (referenced via {1}) does not contain the '{2}' module, but lists it in '{3}'.", Info.Name, ReferenceChain.Format(), ModuleInfo.Name, Info.File);
 								}
 								Instance.bDescriptorNeededAtRuntime = true;
 								Instance.Modules.Add(Module);
@@ -5969,6 +6475,9 @@ namespace UnrealBuildTool
 						if (Rules.ShouldIgnorePluginDependency(Info, NextReference))
 						{
 							Logger.LogDebug("Ignoring plugin '{PluginName}' (referenced via {ReferencingPluginName}) due to it being filtered out by the target rules.", NextReference.Name, Info.Name);
+							// UE 5.9: remembered for the Projects module (UBT_TARGET_IGNORED_PLUGIN_DEPENDENCIES), so the plugin
+							// manager does not enable at run time a dependency that was not built
+							Rules.AddIgnoredPluginDependencyPair($"{Info.Name}:{NextReference.Name}");
 							continue;
 						}
 
@@ -6102,7 +6611,7 @@ namespace UnrealBuildTool
 			}
 
 			// Create the launch module
-			UEBuildModuleCPP LaunchModule = FindOrCreateCppModuleByName(Rules.LaunchModuleName, TargetRulesFile.GetFileName(), Logger);
+			UEBuildModuleCPP LaunchModule = FindOrCreateCppModuleByName(Rules.LaunchModuleName, ReferenceChain.From(TargetRulesFile.GetFileName()), Logger);
 
 			// Get the intermediate directory for the launch module directory. This can differ from the standard engine intermediate directory because it is always configuration-specific.
 			DirectoryReference IntermediateDirectory = LaunchModule.RulesFile.IsUnderDirectory(Unreal.EngineDirectory) && !ShouldCompileMonolithic()
@@ -6162,6 +6671,85 @@ namespace UnrealBuildTool
 		}
 
 		/// <summary>
+		/// The first LLVM release with -fc++-static-destructors=thread-local (TargetRules.bNoStaticDestructors). 20.1 is the first LLVM 20
+		/// release; 20.0.x are main-branch snapshots, some of them older than the option.
+		/// </summary>
+		internal static readonly Version NoStaticDestructorsMinimumClangVersion = new Version(20, 1);
+
+		/// <summary>
+		/// Whether a Clang based on the given LLVM version supports bNoStaticDestructors (null: not Clang, or the version is unknown)
+		/// </summary>
+		/// <param name="ClangVersion">The LLVM version the compiler is based on (UEToolChain.GetClangVersion)</param>
+		/// <returns>True when the option can be passed to that compiler</returns>
+		internal static bool SupportsNoStaticDestructors(Version? ClangVersion)
+		{
+			return ClangVersion != null && ClangVersion >= NoStaticDestructorsMinimumClangVersion;
+		}
+
+		/// <summary>
+		/// Refuses options a target cannot be built with. Called from BuildMakefile1, which every mode that builds a target's makefile
+		/// runs; project file generation does not, so it still works on a machine that could not build the target.
+		/// </summary>
+		/// <param name="TargetToolChain">The toolchain the target compiles with</param>
+		void ValidateBuildOnlyOptions(UEToolChain TargetToolChain)
+		{
+			if (Rules.bNoStaticDestructors)
+			{
+				if (Rules.LinkType != TargetLinkType.Monolithic || Rules.bShouldCompileAsDLL)
+				{
+					throw new BuildException("bNoStaticDestructors needs a monolithic executable (not a modular target, nor one compiled as a DLL): the static objects of a binary that unloads would never be destroyed. Set bNoStaticDestructors = false for this target");
+				}
+				if (Rules.Platform.IsInGroup(UnrealPlatformGroup.Microsoft) && !Rules.WindowsPlatform.Compiler.IsClang())
+				{
+					throw new BuildException($"bNoStaticDestructors needs Clang (clang-cl on Windows); this target compiles with {Rules.WindowsPlatform.Compiler}. Compile it with Clang or set bNoStaticDestructors = false");
+				}
+				// GetClangVersion is the LLVM version the compiler is based on (on Apple, Apple_SDK.json's mapping of the installed Xcode)
+				Version? ClangVersion = TargetToolChain.GetClangVersion();
+				if (!SupportsNoStaticDestructors(ClangVersion))
+				{
+					throw new BuildException($"bNoStaticDestructors needs a Clang based on LLVM {NoStaticDestructorsMinimumClangVersion} or later (-fc++-static-destructors=thread-local); {Rules.Name} compiles with {(ClangVersion != null ? $"a Clang based on LLVM {ClangVersion}" : "a Clang whose version UBT cannot tell")}. Compile it with a newer Clang (on Apple, a newer Xcode) or set bNoStaticDestructors = false");
+				}
+			}
+
+			// ModuleRules.bSkipCompilation: such a module has no IMPLEMENT_MODULE, so anything that loads it by name fails at run time.
+			// Refuse every way of loading it by name that UBT can see
+			foreach (UEBuildModuleCPP Module in Binaries.SelectMany(x => x.Modules).OfType<UEBuildModuleCPP>().Where(x => x.Rules.bSkipCompilation).Distinct())
+			{
+				string? Loader = null;
+				if (Rules.LinkType != TargetLinkType.Monolithic)
+				{
+					Loader = $"{TargetName} is a modular target, where every module is loaded by name";
+				}
+				// A descriptor entry loads it when any entry of that name (names compare without case, as the module manager does) has a
+				// loading phase and is compiled for this target
+				bool IsLoadedByDescriptor(IEnumerable<ModuleDescriptor>? Modules) => Modules != null && Modules.Any(x => x.Name.Equals(Module.Name, StringComparison.OrdinalIgnoreCase)
+					&& x.LoadingPhase != ModuleLoadingPhase.None
+					&& x.IsCompiledInConfiguration(Platform, Configuration, TargetName, TargetType, Rules.bBuildDeveloperTools, Rules.bBuildRequiresCookedData, Architectures));
+				// Every plugin whose modules the target links (BuildPlugins, enabled or not: the run time can enable one)
+				UEBuildPlugin? PluginLoader = (BuildPlugins ?? []).FirstOrDefault(x => IsLoadedByDescriptor(x.Descriptor.Modules));
+				if (Loader == null && PluginLoader != null)
+				{
+					Loader = $"plugin {PluginLoader.Name} lists it with a loading phase";
+				}
+				if (Loader == null && IsLoadedByDescriptor(ProjectDescriptor?.Modules))
+				{
+					Loader = "the project descriptor lists it with a loading phase";
+				}
+				// Only a module with code can load it: the resolved dynamically loaded modules of modules that compile
+				UEBuildModule? DynamicLoader = Binaries.SelectMany(x => x.Modules).OfType<UEBuildModuleCPP>()
+					.FirstOrDefault(x => !x.Rules.bSkipCompilation && x.DynamicallyLoadedModules != null && x.DynamicallyLoadedModules.Contains(Module));
+				if (Loader == null && DynamicLoader != null)
+				{
+					Loader = $"module {DynamicLoader.Name} lists it in DynamicallyLoadedModuleNames";
+				}
+				if (Loader != null)
+				{
+					throw new BuildException($"Module '{Module.Name}' sets bSkipCompilation, so it has no IMPLEMENT_MODULE and cannot be loaded by name, but {Loader}. Set bSkipCompilation in {Module.Name}.Build.cs only where nothing loads the module by name");
+				}
+			}
+		}
+
+		/// <summary>
 		/// Sets up the global compile and link environment for the target.
 		/// </summary>
 		public void SetupGlobalEnvironment(UEToolChain ToolChain, CppCompileEnvironment GlobalCompileEnvironment, LinkEnvironment GlobalLinkEnvironment)
@@ -6177,7 +6765,6 @@ namespace UnrealBuildTool
 
 			bool bUseDebugCRT = GlobalCompileEnvironment.Configuration == CppConfiguration.Debug && Rules.bDebugBuildsActuallyUseDebugCRT;
 			GlobalCompileEnvironment.bUseDebugCRT = bUseDebugCRT;
-			GlobalCompileEnvironment.bEnableOSX109Support = Rules.bEnableOSX109Support;
 			GlobalCompileEnvironment.Definitions.Add(String.Format("IS_PROGRAM={0}", TargetType == TargetType.Program ? "1" : "0"));
 			GlobalCompileEnvironment.Definitions.AddRange(Rules.GlobalDefinitions);
 			GlobalCompileEnvironment.bUseSharedBuildEnvironment = (Rules.BuildEnvironment == TargetBuildEnvironment.Shared);
@@ -6215,6 +6802,14 @@ namespace UnrealBuildTool
 			GlobalCompileEnvironment.bMinCpuArchAPX = Rules.bMinCpuArchAPX;
 			GlobalCompileEnvironment.MinArm64CpuTarget = Rules.MinArm64CpuTarget;
 			GlobalCompileEnvironment.AdditionalArguments = Rules.AdditionalCompilerArguments ?? String.Empty;
+			if (Rules.bNoStaticDestructors)
+			{
+				// TargetRules.bNoStaticDestructors: no exit-time destructors for static objects (Clang only; a module that unloads
+				// would leave its static objects alive, so monolithic targets only). The refusals are build-only (ValidateBuildOnlyOptions)
+				bool bClangCl = Rules.Platform.IsInGroup(UnrealPlatformGroup.Microsoft);
+				const string Flag = "-fc++-static-destructors=thread-local";
+				GlobalCompileEnvironment.AdditionalArguments = (GlobalCompileEnvironment.AdditionalArguments + " " + (bClangCl ? "/clang:" + Flag : Flag)).Trim();
+			}
 			GlobalCompileEnvironment.bDeterministic = Rules.bDeterministic;
 			GlobalCompileEnvironment.CrashDiagnosticDirectory = Rules.CrashDiagnosticDirectory;
 			GlobalCompileEnvironment.bCodeCoverage = Rules.bCodeCoverage;
@@ -6456,6 +7051,15 @@ namespace UnrealBuildTool
 				GlobalCompileEnvironment.Definitions.Add("WITH_FIXED_TIME_STEP_SUPPORT=0");
 			}
 
+			if (Rules.bAllowEngineStdioOutput)
+			{
+				GlobalCompileEnvironment.Definitions.Add("UE_ALLOW_ENGINE_STDIO_OUTPUT=1");
+			}
+			else
+			{
+				GlobalCompileEnvironment.Definitions.Add("UE_ALLOW_ENGINE_STDIO_OUTPUT=0");
+			}
+
 			if (Rules.bUseLoggingInShipping)
 			{
 				GlobalCompileEnvironment.Definitions.Add("USE_LOGGING_IN_SHIPPING=1");
@@ -6606,6 +7210,15 @@ namespace UnrealBuildTool
 			else
 			{
 				GlobalCompileEnvironment.Definitions.Add("WITH_LIVE_CODING=0");
+			}
+
+			if (Rules.bWithExtendedTLS)
+			{
+				GlobalCompileEnvironment.Definitions.Add("WITH_EXTENDED_TLS=1");
+			}
+			else
+			{
+				GlobalCompileEnvironment.Definitions.Add("WITH_EXTENDED_TLS=0");
 			}
 
 			// Whether C++20 modules are enabled
@@ -6769,7 +7382,7 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Create a rules object for the given module, and set any default values for this target
 		/// </summary>
-		private ModuleRules CreateModuleRulesAndSetDefaults(string ModuleName, string ReferenceChain, ILogger Logger)
+		private ModuleRules CreateModuleRulesAndSetDefaults(string ModuleName, ReferenceChain ReferenceChain, ILogger Logger)
 		{
 			// Create the rules from the assembly
 			ModuleRules RulesObject = RulesAssembly.CreateModuleRules(ModuleName, Rules, ReferenceChain, Logger);
@@ -6850,7 +7463,7 @@ namespace UnrealBuildTool
 		/// <param name="ModuleName">Name of the module</param>
 		/// <param name="ReferenceChain">Chain of references causing this module to be instantiated, for display in error messages</param>
 		/// <param name="Logger">Logger for output</param>
-		public UEBuildModule CreateModuleByName(string ModuleName, string ReferenceChain, ILogger Logger)
+		public UEBuildModule CreateModuleByName(string ModuleName, ReferenceChain ReferenceChain, ILogger Logger)
 		{
 			// @todo projectfiles: Cross-platform modules can appear here during project generation, but they may have already
 			//   been filtered out by the project generator.  This causes the projects to not be added to directories properly.
@@ -6983,7 +7596,7 @@ namespace UnrealBuildTool
 		/// <param name="ModuleName">Name of the module</param>
 		/// <param name="ReferenceChain">Chain of references causing this module to be instantiated, for display in error messages</param>
 		/// <param name="Logger">Logger for output</param>
-		public UEBuildModule FindOrCreateModuleByName(string ModuleName, string ReferenceChain, ILogger Logger)
+		public UEBuildModule FindOrCreateModuleByName(string ModuleName, ReferenceChain ReferenceChain, ILogger Logger)
 		{
 			UEBuildModule? Module;
 			if (!Modules.TryGetValue(ModuleName, out Module))
@@ -6995,7 +7608,7 @@ namespace UnrealBuildTool
 			// Warn if the module reference has incorrect text case
 			if (!Module.Name.Equals(ModuleName, StringComparison.Ordinal) && Module.Name.Equals(ModuleName, StringComparison.OrdinalIgnoreCase))
 			{
-				Logger.LogWarning("Module '{ModuleName}' (referenced via {ReferenceChain}) has incorrect text case. Did you mean '{PossibleModuleName}'?", ModuleName, ReferenceChain, Module.Name);
+				Logger.LogWarning("Module '{ModuleName}' (referenced via {ReferenceChain}) has incorrect text case. Did you mean '{PossibleModuleName}'?", ModuleName, ReferenceChain.Format(), Module.Name);
 			}
 			return Module;
 		}
@@ -7007,12 +7620,12 @@ namespace UnrealBuildTool
 		/// <param name="ReferenceChain">Chain of references causing this module to be instantiated, for display in error messages</param>
 		/// <param name="Logger">Logger for output</param>
 		/// <returns>New C++ module</returns>
-		public UEBuildModuleCPP FindOrCreateCppModuleByName(string ModuleName, string ReferenceChain, ILogger Logger)
+		public UEBuildModuleCPP FindOrCreateCppModuleByName(string ModuleName, ReferenceChain ReferenceChain, ILogger Logger)
 		{
 			UEBuildModuleCPP? CppModule = FindOrCreateModuleByName(ModuleName, ReferenceChain, Logger) as UEBuildModuleCPP;
 			if (CppModule == null)
 			{
-				throw new BuildException("'{0}' is not a C++ module (referenced via {1})", ModuleName, ReferenceChain);
+				throw new BuildException("'{0}' is not a C++ module (referenced via {1})", ModuleName, ReferenceChain.Format());
 			}
 			return CppModule;
 		}

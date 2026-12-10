@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "MLDeformerGeomCacheHelpers.h"
 #include "MLDeformerModel.h"
@@ -11,7 +12,6 @@
 #include "Engine/SkeletalMesh.h"
 #include "Rendering/SkeletalMeshModel.h"
 #include "Rendering/SkeletalMeshLODModel.h"
-#include "Async/ParallelFor.h"
 
 #define LOCTEXT_NAMESPACE "MLDeformerGeomCacheHelpers"
 
@@ -226,34 +226,33 @@ namespace UE::MLDeformer
 					UE::MLDeformer::FMLDeformerGeomCacheMeshMapping& Mapping = OutMeshMappings.Last();
 					Mapping.MeshIndex = GeoPartIndex;
 					Mapping.TrackIndex = TrackIndex;
-					Mapping.SkelMeshToTrackVertexMap.AddUninitialized(NumSkelMeshVerts);
-					Mapping.ImportedVertexToRenderVertexMap.AddUninitialized(NumSkelMeshVerts);
+					Mapping.SkelMeshToTrackVertexMap.Init(INDEX_NONE, NumSkelMeshVerts);
+					Mapping.ImportedVertexToRenderVertexMap.Init(INDEX_NONE, NumSkelMeshVerts);
 
-					// For all vertices (both skel mesh and geom cache mesh have the same number of verts here).
-					const int32 BatchSize = 100;
-					const int32 NumBatches = (NumSkelMeshVerts / BatchSize) + 1;
-					ParallelFor(NumBatches, [&](int32 BatchIndex)
+					// Duplicates with different normals or UVs share the same position, so preserve the first match.
+					for (int32 GeomCacheVertexIndex = 0; GeomCacheVertexIndex < GeomCacheMeshData.ImportedVertexNumbers.Num(); ++GeomCacheVertexIndex)
 					{
-						const int32 StartVertex = BatchIndex * BatchSize;
-						if (StartVertex >= NumSkelMeshVerts)
+						const uint32 ImportedVertexIndex = GeomCacheMeshData.ImportedVertexNumbers[GeomCacheVertexIndex];
+						if (ImportedVertexIndex < static_cast<uint32>(NumSkelMeshVerts) && Mapping.SkelMeshToTrackVertexMap[ImportedVertexIndex] == INDEX_NONE)
 						{
-							return;
+							Mapping.SkelMeshToTrackVertexMap[ImportedVertexIndex] = GeomCacheVertexIndex;
 						}
+					}
 
-						const int32 NumVertsInBatch = (StartVertex + BatchSize) < NumSkelMeshVerts ? BatchSize : FMath::Max(NumSkelMeshVerts - StartVertex, 0);
-						for (int32 VertexIndex = StartVertex; VertexIndex < StartVertex + NumVertsInBatch; ++VertexIndex)
+					// Map the source asset vertex number to the first render vertex duplicate.
+					for (int32 RenderVertexIndex = 0; RenderVertexIndex < LODModel.MeshToImportVertexMap.Num(); ++RenderVertexIndex)
+					{
+						const int32 GlobalImportedVertexIndex = LODModel.MeshToImportVertexMap[RenderVertexIndex];
+						if (GlobalImportedVertexIndex < StartImportedVertex)
 						{
-							// Find the first vertex with the same dcc vertex in the geom cache mesh.
-							// When there are multiple vertices with the same vertex number here, they are duplicates with different normals or uvs etc.
-							// However they all share the same vertex position, so we can just find the first hit, as we only need the position later on.
-							const int32 GeomCacheVertexIndex = GeomCacheMeshData.ImportedVertexNumbers.Find(VertexIndex);
-							Mapping.SkelMeshToTrackVertexMap[VertexIndex] = GeomCacheVertexIndex;
-
-							// Map the source asset vertex number to a render vertex. This is the first duplicate of that vertex.
-							const int32 RenderVertexIndex = LODModel.MeshToImportVertexMap.Find(StartImportedVertex + VertexIndex);
-							Mapping.ImportedVertexToRenderVertexMap[VertexIndex] = RenderVertexIndex;
+							continue;
 						}
-					});
+						const int32 ImportedVertexIndex = GlobalImportedVertexIndex - StartImportedVertex;
+						if (Mapping.ImportedVertexToRenderVertexMap.IsValidIndex(ImportedVertexIndex) && Mapping.ImportedVertexToRenderVertexMap[ImportedVertexIndex] == INDEX_NONE)
+						{
+							Mapping.ImportedVertexToRenderVertexMap[ImportedVertexIndex] = RenderVertexIndex;
+						}
+					}
 
 					// Figure out what materials we use.
 					for (int32 VertexIndex = 0; VertexIndex < NumSkelMeshVerts; ++VertexIndex)

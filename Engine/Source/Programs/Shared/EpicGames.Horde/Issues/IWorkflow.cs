@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 using System;
 using System.Collections.Generic;
@@ -115,6 +116,11 @@ namespace EpicGames.Horde.Issues
 		/// Whether to mention people on this thread. Useful to disable for testing.
 		/// </summary>
 		bool AllowMentions { get; }
+
+		/// <summary>
+		/// Whether to automatically invite users to the channel
+		/// </summary>
+		bool AutoInviteUsers { get; }
 
 		/// <summary>
 		/// Uses the admin.conversations.invite API to invite users to the channel

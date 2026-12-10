@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -140,6 +141,7 @@ private:
 			, bWantsRestoreState( false)
 			, bSupportsFastPath( true)
 			, bNeedsInitialValue( false)
+			, bNeedsInitialValueRecache( false)
 			, bMaxHBiasHasChanged(false)
 			, bIsPartiallyAnimated(false)
 		{}
@@ -167,6 +169,7 @@ private:
 		uint8 bWantsRestoreState : 1;
 		uint8 bSupportsFastPath : 1;
 		uint8 bNeedsInitialValue : 1;
+		uint8 bNeedsInitialValueRecache : 1;
 		uint8 bMaxHBiasHasChanged : 1;
 		uint8 bIsPartiallyAnimated : 1;
 	};

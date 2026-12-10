@@ -1,11 +1,14 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "MVVMSubsystem.h"
 
 #include "Bindings/MVVMBindingHelper.h"
+#include "Blueprint/UserWidget.h"
 #include "Blueprint/WidgetTree.h"
 #include "Templates/ValueOrError.h"
 #include "View/MVVMView.h"
+#include "View/MVVMViewClass.h"
 #include "Types/MVVMAvailableBinding.h"
 #include "Kismet/KismetMathLibrary.h"
 
@@ -91,6 +94,61 @@ UMVVMView* UMVVMSubsystem::K2_GetViewFromUserWidget(const UUserWidget* UserWidge
 UMVVMView* UMVVMSubsystem::GetViewFromUserWidget(const UUserWidget* UserWidget)
 {
 	return UserWidget ? UserWidget->GetExtension<UMVVMView>() : nullptr;
+}
+
+
+UMVVMView* UMVVMSubsystem::K2_GetViewForClass(const UUserWidget* UserWidget, TSubclassOf<UUserWidget> OwningClass) const
+{
+	return GetViewForClass(UserWidget, OwningClass);
+}
+
+
+UMVVMView* UMVVMSubsystem::GetViewForClass(const UUserWidget* UserWidget, const UClass* OwningClass)
+{
+	if (!UserWidget || !OwningClass)
+	{
+		return nullptr;
+	}
+
+	for (UUserWidgetExtension* Extension : UserWidget->GetExtensions(UMVVMView::StaticClass()))
+	{
+		UMVVMView* View = CastChecked<UMVVMView>(Extension);
+		if (View->GetViewClass() && View->GetViewClass()->GetOuter() == OwningClass)
+		{
+			return View;
+		}
+	}
+
+	return nullptr;
+}
+
+
+bool UMVVMSubsystem::SetViewModelByNameOnAllViews(UUserWidget* UserWidget, FName ViewModelName, TScriptInterface<INotifyFieldValueChanged> ViewModel)
+{
+	if (!UserWidget || ViewModelName.IsNone())
+	{
+		return false;
+	}
+
+	TArray<UUserWidgetExtension*> AllViews = UserWidget->GetExtensions(UMVVMView::StaticClass());
+	bool bAnySet = false;
+	for (UUserWidgetExtension* Extension : AllViews)
+	{
+		UMVVMView* View = CastChecked<UMVVMView>(Extension);
+		if (View->GetViewClass())
+		{
+			const int32 SourceIndex = View->GetViewClass()->GetSources().IndexOfByPredicate(
+				[ViewModelName](const FMVVMViewClass_Source& Other)
+				{
+					return Other.GetName() == ViewModelName;
+				});
+			if (SourceIndex != INDEX_NONE)
+			{
+				bAnySet |= View->SetViewModel(ViewModelName, ViewModel);
+			}
+		}
+	}
+	return bAnySet;
 }
 
 

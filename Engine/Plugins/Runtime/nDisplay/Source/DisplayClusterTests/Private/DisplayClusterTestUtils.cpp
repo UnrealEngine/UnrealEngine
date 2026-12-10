@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "DisplayClusterTestUtils.h"
 
@@ -11,6 +12,7 @@
 #include "Engine/Engine.h"
 #include "Engine/World.h"
 #include "ISinglePropertyView.h"
+#include "Misc/PackageName.h"
 #include "ObjectTools.h"
 #include "PackageTools.h"
 #include "Tests/AutomationEditorCommon.h"
@@ -20,18 +22,22 @@
 
 namespace DisplayClusterTestUtils
 {
-	UDisplayClusterBlueprint* CreateDisplayClusterAsset()
+	UDisplayClusterBlueprint* CreateDisplayClusterAsset(const FString& AssetName)
+	{
+		return CreateDisplayClusterAsset(FString::Printf(TEXT("/Temp/%s"), *AssetName), RF_Transient | RF_Public);
+	}
+
+	UDisplayClusterBlueprint* CreateDisplayClusterAsset(const FString& PackageName, EObjectFlags ObjectFlags)
 	{
 		UObject* Asset = nullptr;
 		UPackage* Package = nullptr;
-		
+
 		if (UDisplayClusterConfiguratorFactory* Factory = NewObject<UDisplayClusterConfiguratorFactory>())
 		{
-			const FString AssetName("NewClusterAsset");
-			Package = CreatePackage(*FString::Printf(TEXT("/Temp/%s"), *AssetName));
+			const FString AssetName = FPackageName::GetLongPackageAssetName(PackageName);
+			Package = CreatePackage(*PackageName);
 			if (Package)
 			{
-				constexpr EObjectFlags ObjectFlags = RF_Transient | RF_Public;
 				Asset = Factory->FactoryCreateNew(UDisplayClusterBlueprint::StaticClass(), Package, FName(*AssetName), ObjectFlags, nullptr, GWarn);
 				
 				if (Asset)
@@ -64,6 +70,8 @@ namespace DisplayClusterTestUtils
 			{
 				CleanUpAsset(Asset);
 			}
+
+			return nullptr;
 		}
 
 		// Prevent garbage collection of the asset and package

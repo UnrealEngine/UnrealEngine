@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -144,6 +145,9 @@ namespace UE::UAF
 
 			// Cached graph to use to compare pin equality
 			FAnimNextAnimGraph CachedGraph;
+
+			// Instance of the source child, reused whenever we fall back to it so injections set further down the source are preserved
+			FTraitPtr Source;
 
 			void Construct(const FExecutionContext& Context, const FTraitBinding& Binding);
 		};

@@ -1,12 +1,40 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
+#include "Containers/UnrealString.h"
 #include "CoreTypes.h"
+#include "Delegates/Delegate.h"
 #include "Misc/EnumClassFlags.h"
 #include "PythonScriptTypes.generated.h"
 
 // Note: The types in this header are used by IPythonScriptPlugin, so MUST be inline as they CANNOT require linkage to use
+
+class UField;
+
+/**
+ * A Python Content Module owns the Python lifetime of a mounted content root.
+ * Its scripts, generated Unreal types and callbacks are cleaned up together. Python can unload while the content
+ * remains mounted, such as when an allow-all override is withdrawn. Additional search paths do not create modules.
+ */
+struct FPythonContentModuleInfo
+{
+	/** Module name without the content mount's leading/trailing slash (eg, "MyPlugin"). */
+	FString Name;
+
+	/** Package path for generated Unreal types (eg, "/MyPlugin/Python"); this remains an Unreal package path. */
+	FString PackageRoot;
+
+	/** Absolute path added to sys.path (eg, "D:/Project/Plugins/MyPlugin/Content/Python"). */
+	FString PythonPath;
+};
+
+/** Delegate called with the Python Content Module being loaded or unloaded. */
+DECLARE_MULTICAST_DELEGATE_OneParam(FOnPythonContentModuleEvent, const FPythonContentModuleInfo&);
+
+/** Delegate asked for the native type a missing unreal.<Name> refers to; returns null if there is none. */
+DECLARE_DELEGATE_RetVal_OneParam(const UField*, FOnPythonResolveMissingUnrealName, const FString& /*PythonName*/);
 
 /** Types of log output that Python can give. */
 UENUM()

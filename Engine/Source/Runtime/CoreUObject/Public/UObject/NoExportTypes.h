@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 // Reflection mirrors of C++ structs defined in Core or CoreUObject, those modules are not parsed by the Unreal Header Tool.
 // The documentation comments here are only for use in the editor tooltips, and is ignored for the API docs.
@@ -26,11 +27,14 @@
 #include "Misc/QualifiedFrameTime.h"
 #include "Misc/FrameNumber.h"
 #include "Misc/Timecode.h"
+#include "Misc/Variant.h"
 
 #include "UObject/TopLevelAssetPath.h"
 #include "UObject/SoftObjectPath.h"
 #include "UObject/PropertyAccessUtil.h"
 #include "Serialization/TestUndeclaredScriptStructObjectReferences.h"
+
+#include "Logging/TokenizedMessage.h"
 
 #include "Math/InterpCurvePoint.h"
 #include "Math/UnitConversion.h"
@@ -94,6 +98,23 @@ namespace ESearchDir
 	{
 		FromStart,
 		FromEnd,
+	};
+}
+
+/**
+ * Severity of a tokenized message, ordered from most to least severe.
+ * @note Mirrored from Engine\Source\Runtime\Core\Public\Logging\TokenizedMessage.h
+ */
+UENUM(BlueprintType)
+namespace EMessageSeverity
+{
+	enum Type : int
+	{
+		CriticalError UMETA(Hidden),
+		Error,
+		PerformanceWarning,
+		Warning,
+		Info,
 	};
 }
 
@@ -595,16 +616,16 @@ struct FVector
 USTRUCT(immutable, noexport, BlueprintType, BlueprintInternalUseOnly, IsAlwaysAccessible, HasDefaults, HasNoOpConstructor, IsCoreType, meta = (ScriptDefaultMake, ScriptDefaultBreak, HasNativeMake = "/Script/Engine.KismetMathLibrary.MakeVector4", HasNativeBreak = "/Script/Engine.KismetMathLibrary.BreakVector4"))
 struct FVector4f
 {
-	UPROPERTY(EditAnywhere, Category = Vector4, SaveGame)
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Vector4, SaveGame)
 	float X;
 
-	UPROPERTY(EditAnywhere, Category = Vector4, SaveGame)
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Vector4, SaveGame)
 	float Y;
 
-	UPROPERTY(EditAnywhere, Category = Vector4, SaveGame)
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Vector4, SaveGame)
 	float Z;
 
-	UPROPERTY(EditAnywhere, Category = Vector4, SaveGame)
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Vector4, SaveGame)
 	float W;
 };
 
@@ -657,10 +678,10 @@ struct FVector4
 USTRUCT(immutable, noexport, BlueprintType, BlueprintInternalUseOnly, IsAlwaysAccessible, HasDefaults, HasNoOpConstructor, IsCoreType, meta = (ScriptDefaultMake, ScriptDefaultBreak, HasNativeMake="/Script/Engine.KismetMathLibrary.MakeVector2D", HasNativeMake = "/Script/Engine.KismetMathLibrary.MakeVector2D", HasNativeBreak = "/Script/Engine.KismetMathLibrary.BreakVector2D"))
 struct FVector2f
 {
-	UPROPERTY(EditAnywhere, Category=Vector2D, SaveGame)
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category=Vector2D, SaveGame)
 	float X;
 
-	UPROPERTY(EditAnywhere, Category=Vector2D, SaveGame)
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category=Vector2D, SaveGame)
 	float Y;
 };
 
@@ -711,7 +732,7 @@ struct FTwoVectors
 USTRUCT(immutable, noexport, BlueprintType, BlueprintInternalUseOnly, IsAlwaysAccessible, HasDefaults, HasNoOpConstructor, IsCoreType)
 struct FPlane4f : public FVector3f
 {
-	UPROPERTY(EditAnywhere, Category=Plane, SaveGame)
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category=Plane, SaveGame)
 	float W;
 };
 
@@ -792,15 +813,15 @@ USTRUCT(immutable, noexport, BlueprintType, BlueprintInternalUseOnly, IsAlwaysAc
 struct FRotator3f
 {
 	/** Pitch (degrees) around Y axis */
-	UPROPERTY(EditAnywhere, Category=Rotator, SaveGame, meta=(DisplayName="Y"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category=Rotator, SaveGame, meta=(DisplayName="Y"))
 	float Pitch;
 
 	/** Yaw (degrees) around Z axis */
-	UPROPERTY(EditAnywhere, Category=Rotator, SaveGame, meta=(DisplayName="Z"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category=Rotator, SaveGame, meta=(DisplayName="Z"))
 	float Yaw;
 
 	/** Roll (degrees) around X axis */
-	UPROPERTY(EditAnywhere, Category=Rotator, SaveGame, meta=(DisplayName="X"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category=Rotator, SaveGame, meta=(DisplayName="X"))
 	float Roll;
 };
 
@@ -897,16 +918,16 @@ struct FSphere
 USTRUCT(immutable, noexport, BlueprintType, BlueprintInternalUseOnly, IsAlwaysAccessible, HasDefaults, HasNoOpConstructor, IsCoreType, meta = (ScriptDefaultMake, ScriptDefaultBreak, HasNativeMake = "/Script/Engine.KismetMathLibrary.MakeQuat", HasNativeBreak = "/Script/Engine.KismetMathLibrary.BreakQuat"))
 struct FQuat4f
 {
-	UPROPERTY(EditAnywhere, Category=Quat, SaveGame)
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category=Quat, SaveGame)
 	float X;
 
-	UPROPERTY(EditAnywhere, Category=Quat, SaveGame)
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category=Quat, SaveGame)
 	float Y;
 
-	UPROPERTY(EditAnywhere, Category=Quat, SaveGame)
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category=Quat, SaveGame)
 	float Z;
 
-	UPROPERTY(EditAnywhere, Category=Quat, SaveGame)
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category=Quat, SaveGame)
 	float W;
 
 };
@@ -1524,13 +1545,13 @@ struct FLinearColor
 USTRUCT(immutable, noexport, BlueprintType, BlueprintInternalUseOnly, IsAlwaysAccessible, HasDefaults, HasNoOpConstructor, IsCoreType)
 struct FBox3f
 {
-	UPROPERTY(EditAnywhere, Category = Box, SaveGame, meta=(EditCondition="IsValid"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Box, SaveGame, meta=(EditCondition="IsValid"))
 	FVector3f Min;
 
-	UPROPERTY(EditAnywhere, Category = Box, SaveGame, meta=(EditCondition="IsValid"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Box, SaveGame, meta=(EditCondition="IsValid"))
 	FVector3f Max;
 
-	UPROPERTY(EditAnywhere, Category = Box, SaveGame, meta=(ScriptName="IsValid"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Box, SaveGame, meta=(ScriptName="IsValid"))
 	bool IsValid;
 };
 
@@ -1576,13 +1597,13 @@ struct FBox
 USTRUCT(immutable, noexport, BlueprintType, BlueprintInternalUseOnly, IsAlwaysAccessible, HasDefaults, HasNoOpConstructor, IsCoreType)
 struct FBox2f
 {
-	UPROPERTY(EditAnywhere, Category=Box2D, SaveGame, meta=(EditCondition="bIsValid"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category=Box2D, SaveGame, meta=(EditCondition="bIsValid"))
 	FVector2f Min;
 
-	UPROPERTY(EditAnywhere, Category=Box2D, SaveGame, meta=(EditCondition="bIsValid"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category=Box2D, SaveGame, meta=(EditCondition="bIsValid"))
 	FVector2f Max;
 
-	UPROPERTY(EditAnywhere, Category=Box2D, SaveGame, meta=(ScriptName="bIsValid"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category=Box2D, SaveGame, meta=(ScriptName="bIsValid"))
 	bool bIsValid;
 };
 
@@ -1724,16 +1745,16 @@ struct FOrientedBox
 USTRUCT(immutable, noexport, BlueprintType, BlueprintInternalUseOnly, HasDefaults, HasNoOpConstructor, IsCoreType)
 struct FMatrix44f
 {
-	UPROPERTY(EditAnywhere, Category=Matrix, SaveGame)
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category=Matrix, SaveGame)
 	FPlane4f XPlane;
 
-	UPROPERTY(EditAnywhere, Category=Matrix, SaveGame)
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category=Matrix, SaveGame)
 	FPlane4f YPlane;
 
-	UPROPERTY(EditAnywhere, Category=Matrix, SaveGame)
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category=Matrix, SaveGame)
 	FPlane4f ZPlane;
 
-	UPROPERTY(EditAnywhere, Category=Matrix, SaveGame)
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category=Matrix, SaveGame)
 	FPlane4f WPlane;
 
 };
@@ -2077,15 +2098,15 @@ USTRUCT(immutable, noexport, BlueprintType, BlueprintInternalUseOnly, IsAlwaysAc
 struct FTransform3f
 {
 	/** Rotation of this transformation, as a quaternion. */
-	UPROPERTY(EditAnywhere, Category = Transform, SaveGame)
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Transform, SaveGame)
 	FQuat4f Rotation;
 
 	/** Translation of this transformation, as a vector. */
-	UPROPERTY(EditAnywhere, Category = Transform, SaveGame)
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Transform, SaveGame)
 	FVector3f Translation;
 
 	/** 3D scale (always applied in local space) as a vector. */
-	UPROPERTY(EditAnywhere, Category = Transform, SaveGame)
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Transform, SaveGame)
 	FVector3f Scale3D;
 };
 
@@ -2155,6 +2176,70 @@ struct FDateTime
 {
 	UPROPERTY()
 	int64 Ticks;
+};
+
+/**
+ * The built-in types that can be stored in an FVariant.
+ * @note Mirrored from Engine\Source\Runtime\Core\Public\Misc\Variant.h
+ */
+UENUM(meta = (PythonType))
+enum class EVariantTypes : int32
+{
+	Empty = 0,
+	Ansichar = 1,
+	Bool = 2,
+	Box = 3,
+	BoxSphereBounds = 4,
+	ByteArray = 5,
+	Color = 6,
+	DateTime = 7,
+	Double = 8,
+	Enum = 9,
+	Float = 10,
+	Guid = 11,
+	Int8 = 12,
+	Int16 = 13,
+	Int32 = 14,
+	Int64 = 15,
+	IntRect = 16,
+	LinearColor = 17,
+	Matrix = 18,
+	Name = 19,
+	Plane = 20,
+	Quat = 21,
+	RandomStream = 22,
+	Rotator = 23,
+	String = 24,
+	Widechar = 25,
+	Timespan = 26,
+	Transform = 27,
+	TwoVectors = 28,
+	UInt8 = 29,
+	UInt16 = 30,
+	UInt32 = 31,
+	UInt64 = 32,
+	Vector = 33,
+	Vector2d = 34,
+	Vector4 = 35,
+	IntPoint = 36,
+	IntVector = 37,
+	NetworkGUID = 38,
+
+	Custom = 0x40
+};
+
+/**
+ * A value of one of several types, stored serialized.
+ * @note The full C++ class is located here: Engine\Source\Runtime\Core\Public\Misc\Variant.h
+ */
+USTRUCT(noexport, IsAlwaysAccessible, IsCoreType, meta = (PythonType, ScriptName = "VariantValue"))
+struct FVariant
+{
+	UPROPERTY()
+	EVariantTypes Type;
+
+	UPROPERTY()
+	TArray<uint8> Value;
 };
 
 /** 
@@ -2855,6 +2940,9 @@ struct FPackedRemoteObjectHeader
 
 	UPROPERTY()
 	uint16 IdIndex;
+
+	UPROPERTY()
+	uint16 OuterIdIndex;
 
 	UPROPERTY()
 	uint16 ClassIndex;

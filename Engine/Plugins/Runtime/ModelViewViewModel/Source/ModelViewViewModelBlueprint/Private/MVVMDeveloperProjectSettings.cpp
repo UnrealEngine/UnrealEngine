@@ -1,13 +1,16 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "MVVMDeveloperProjectSettings.h"
 
+#include "Bindings/MVVMFieldPathHelper.h"
 #include "BlueprintEditorSettings.h"
 #include "Engine/Blueprint.h"
 #include "Kismet2/BlueprintEditorUtils.h"
 #include "MVVMBlueprintViewModelContext.h"
 #include "PropertyPermissionList.h"
 #include "Types/MVVMExecutionMode.h"
+#include "Types/MVVMFieldVariant.h"
 #include "UObject/UnrealType.h"
 
 #include "K2Node_FormatText.h"
@@ -237,6 +240,54 @@ bool UMVVMDeveloperProjectSettings::IsFunctionAllowed(const UBlueprint* Generati
 		}
 	}
 
+	return true;
+}
+
+bool UMVVMDeveloperProjectSettings::IsPropertyPathAllowed(const UBlueprint* Context, const UStruct* RootContainer, TArrayView<const UE::MVVM::FMVVMConstFieldVariant> PropertyPath) const
+{
+	const UStruct* CurrentContainer = RootContainer;
+	for (const UE::MVVM::FMVVMConstFieldVariant& Field : PropertyPath)
+	{
+		if (CurrentContainer == nullptr)
+		{
+			return false;
+		}
+		if (Field.IsEmpty())
+		{
+			return false;
+		}
+		if (Field.IsProperty())
+		{
+			if (Field.GetProperty() == nullptr)
+			{
+				return false;
+			}
+
+			if (!IsPropertyAllowed(Context, CurrentContainer, Field.GetProperty()))
+			{
+				return false;
+			}
+		}
+		if (Field.IsFunction())
+		{
+			if (Field.GetFunction() == nullptr)
+			{
+				return false;
+			}
+			const UClass* CurrentContainerAsClass = Cast<const UClass>(CurrentContainer);
+			if (CurrentContainerAsClass == nullptr)
+			{
+				return false;
+			}
+			if (!IsFunctionAllowed(Context, CurrentContainerAsClass, Field.GetFunction()))
+			{
+				return false;
+			}
+		}
+
+		TValueOrError<const UStruct*, void> FieldAsContainerResult = UE::MVVM::FieldPathHelper::GetFieldAsContainer(Field);
+		CurrentContainer = FieldAsContainerResult.HasValue() ? FieldAsContainerResult.GetValue() : nullptr;
+	}
 	return true;
 }
 

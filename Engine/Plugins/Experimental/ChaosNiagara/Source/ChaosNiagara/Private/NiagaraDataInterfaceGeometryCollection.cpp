@@ -53,6 +53,13 @@ namespace NDIGeometryCollectionLocal
 		{
 			const uint32 BufferBytes = sizeof(BufferType) * ElementCount;
 
+			// Error handling in case reports of issues come back again
+			if (BufferBytes > OutputBuffer.NumBytes)
+			{
+				UE_LOGF(LogGeometryCollection, Warning, "Skipping a geometry collection buffer update, %u bytes of cpu data do not fit the %u byte gpu buffer.", BufferBytes, OutputBuffer.NumBytes);
+				return;
+			}
+
 			void* OutputData = RHICmdList.LockBuffer(OutputBuffer.Buffer, 0, BufferBytes, RLM_WriteOnly);
 
 			FMemory::Memcpy(OutputData, InputData.GetData(), BufferBytes);
@@ -105,18 +112,19 @@ void FNDIGeometryCollectionData::Release()
 	if (AssetBuffer)
 	{
 		ENQUEUE_RENDER_COMMAND(DeleteResource)(
-			[ParamPointerToRelease = AssetBuffer](FRHICommandListImmediate& RHICmdList)
+			[AssetBufferToRelease = MoveTemp(AssetBuffer)](FRHICommandListImmediate& RHICmdList)
 			{
-				ParamPointerToRelease->ReleaseResource();
-				delete ParamPointerToRelease;
-			});
-		AssetBuffer = nullptr;
+				AssetBufferToRelease->ReleaseResource();
+			}
+		);
 	}
+
+	AssetArrays.Reset();
 }
 
 void FNDIGeometryCollectionData::Init(UNiagaraDataInterfaceGeometryCollection* Interface, FNiagaraSystemInstance* SystemInstance)
 {
-	AssetBuffer = nullptr;
+	Release();
 
 	if (Interface && SystemInstance)
 	{
@@ -137,12 +145,12 @@ void FNDIGeometryCollectionData::Init(UNiagaraDataInterfaceGeometryCollection* I
 				}
 			}
 
-			AssetArrays = new FNDIGeometryCollectionArrays();
+			AssetArrays = MakeUnique<FNDIGeometryCollectionArrays>();
 			AssetArrays->Resize(NumPieces);
 
-			AssetBuffer = new FNDIGeometryCollectionBuffer();
+			AssetBuffer = MakeShared<FNDIGeometryCollectionBuffer>();
 			AssetBuffer->SetNumPieces(NumPieces);
-			BeginInitResource(AssetBuffer);
+			BeginInitResource(AssetBuffer.Get());
 
 			FVector Origin(ForceInitToZero);
 			FVector Extents(ForceInitToZero);
@@ -172,12 +180,12 @@ void FNDIGeometryCollectionData::Init(UNiagaraDataInterfaceGeometryCollection* I
 		}
 		else
 		{
-			AssetArrays = new FNDIGeometryCollectionArrays();
+			AssetArrays = MakeUnique<FNDIGeometryCollectionArrays>();
 			AssetArrays->Resize(1);
 
-			AssetBuffer = new FNDIGeometryCollectionBuffer();
+			AssetBuffer = MakeShared<FNDIGeometryCollectionBuffer>();
 			AssetBuffer->SetNumPieces(1);
-			BeginInitResource(AssetBuffer);
+			BeginInitResource(AssetBuffer.Get());
 		}
 	}
 
@@ -344,40 +352,30 @@ void FNDIGeometryCollectionProxy::ConsumePerInstanceDataFromGameThread(void* Dat
 {
 	check(IsInRenderingThread());
 
-	FNDIGeometryCollectionData* SourceData = static_cast<FNDIGeometryCollectionData*>(DataFromGameThread);
-	FNDIGeometryCollectionData& TargetData = SystemInstancesToProxyData.FindOrAdd(Instance);
+	FNDIGeometryCollectionData_RenderThread* SourceData = static_cast<FNDIGeometryCollectionData_RenderThread*>(DataFromGameThread);
+	FNDIGeometryCollectionData_RenderThread& TargetData = SystemInstancesToProxyData.FindOrAdd(Instance);
 
-	TargetData.AssetBuffer = SourceData->AssetBuffer;		
-	TargetData.AssetArrays = SourceData->AssetArrays;
-	TargetData.TickingGroup = SourceData->TickingGroup;
+	// An upload that no pre stage has consumed yet has to survive the swap, otherwise the element transforms stall until they next change.
+	if (TargetData.AssetArrays && SourceData->AssetArrays && SourceData->AssetArrays->DataToUpload.IsEmpty())
+	{
+		SourceData->AssetArrays->DataToUpload = MoveTemp(TargetData.AssetArrays->DataToUpload);
+	}
+
+	TargetData.AssetBuffer = MoveTemp(SourceData->AssetBuffer);
+	TargetData.AssetArrays = MoveTemp(SourceData->AssetArrays);
 	TargetData.RootTransform = SourceData->RootTransform;
 	TargetData.BoundsOrigin = SourceData->BoundsOrigin;
 	TargetData.BoundsExtent = SourceData->BoundsExtent;
-	
-	SourceData->~FNDIGeometryCollectionData();
-}
 
-void FNDIGeometryCollectionProxy::InitializePerInstanceData(const FNiagaraSystemInstanceID& SystemInstance)
-{
-	check(IsInRenderingThread());
-	check(!SystemInstancesToProxyData.Contains(SystemInstance));
-	
-	SystemInstancesToProxyData.Add(SystemInstance);
-}
-
-void FNDIGeometryCollectionProxy::DestroyPerInstanceData(const FNiagaraSystemInstanceID& SystemInstance)
-{
-	check(IsInRenderingThread());	
-
-	SystemInstancesToProxyData.Remove(SystemInstance);
+	SourceData->~FNDIGeometryCollectionData_RenderThread();
 }
 
 void FNDIGeometryCollectionProxy::PreStage(const FNDIGpuComputePreStageContext& Context)
 {
 	check(SystemInstancesToProxyData.Contains(Context.GetSystemInstanceID()));
 
-	FNDIGeometryCollectionData* ProxyData = SystemInstancesToProxyData.Find(Context.GetSystemInstanceID());
-	if (ProxyData != nullptr && ProxyData->AssetBuffer)
+	FNDIGeometryCollectionData_RenderThread* ProxyData = SystemInstancesToProxyData.Find(Context.GetSystemInstanceID());
+	if (ProxyData != nullptr && ProxyData->AssetBuffer && ProxyData->AssetArrays)
 	{
 		if (Context.GetSimStageData().bFirstStage)
 		{
@@ -392,7 +390,7 @@ void FNDIGeometryCollectionProxy::PreStage(const FNDIGpuComputePreStageContext& 
 
 			// build RDG buffer with per-element component transforms
 			FRDGBuilder& GraphBuilder = Context.GetGraphBuilder();
-			TArray<uint8>& DataToUpload = ProxyData->AssetBuffer->DataToUpload;
+			TArray<uint8>& DataToUpload = ProxyData->AssetArrays->DataToUpload;
 			if (DataToUpload.IsEmpty() && !ProxyData->AssetBuffer->ComponentRestTransformBuffer.IsValid())
 			{
 				// add dummy data so we can bind something to the buffer
@@ -459,13 +457,7 @@ void UNiagaraDataInterfaceGeometryCollection::DestroyPerInstanceData(void* PerIn
 	ENQUEUE_RENDER_COMMAND(FNiagaraDIDestroyInstanceData) (
 		[ThisProxy, InstanceID = SystemInstance->GetId()](FRHICommandListImmediate& CmdList)
 		{
-			FNDIGeometryCollectionData* ProxyData = ThisProxy->SystemInstancesToProxyData.Find(InstanceID);
-
-			if (ProxyData != nullptr && ProxyData->AssetArrays)
-			{			
-				ThisProxy->SystemInstancesToProxyData.Remove(InstanceID);
-				delete ProxyData->AssetArrays;
-			}		
+			ThisProxy->SystemInstancesToProxyData.Remove(InstanceID);
 		}
 	);
 }
@@ -1056,7 +1048,7 @@ void UNiagaraDataInterfaceGeometryCollection::BuildShaderParameters(FNiagaraShad
 void UNiagaraDataInterfaceGeometryCollection::SetShaderParameters(const FNiagaraDataInterfaceSetShaderParametersContext& Context) const
 {
 	FNDIGeometryCollectionProxy& InterfaceProxy = Context.GetProxy<FNDIGeometryCollectionProxy>();
-	FNDIGeometryCollectionData& ProxyData = InterfaceProxy.SystemInstancesToProxyData.FindChecked(Context.GetSystemInstanceID());
+	FNDIGeometryCollectionData_RenderThread& ProxyData = InterfaceProxy.SystemInstancesToProxyData.FindChecked(Context.GetSystemInstanceID());
 
 	FShaderParameters* ShaderParameters = Context.GetParameterNestedStruct<FShaderParameters>();
 	ShaderParameters->BoundsMin							= ProxyData.BoundsOrigin - ProxyData.BoundsExtent;
@@ -1082,15 +1074,18 @@ void UNiagaraDataInterfaceGeometryCollection::SetShaderParameters(const FNiagara
 void UNiagaraDataInterfaceGeometryCollection::ProvidePerInstanceDataForRenderThread(void* DataForRenderThread, void* PerInstanceData, const FNiagaraSystemInstanceID& SystemInstance)
 {
 	FNDIGeometryCollectionData* GameThreadData = static_cast<FNDIGeometryCollectionData*>(PerInstanceData);
-	FNDIGeometryCollectionData* RenderThreadData = static_cast<FNDIGeometryCollectionData*>(DataForRenderThread);
 
-	if (GameThreadData && RenderThreadData)
-	{		
-		RenderThreadData->AssetBuffer = GameThreadData->AssetBuffer;				
+	if (GameThreadData && DataForRenderThread)
+	{
+		FNDIGeometryCollectionData_RenderThread* RenderThreadData = new (DataForRenderThread) FNDIGeometryCollectionData_RenderThread();
 
-		RenderThreadData->AssetArrays = new FNDIGeometryCollectionArrays();
-		RenderThreadData->AssetArrays->CopyFrom(GameThreadData->AssetArrays);		
-		RenderThreadData->TickingGroup = GameThreadData->TickingGroup;
+		RenderThreadData->AssetBuffer = GameThreadData->AssetBuffer;
+
+		RenderThreadData->AssetArrays = MakeUnique<FNDIGeometryCollectionArrays>();
+		if (GameThreadData->AssetArrays)
+		{
+			RenderThreadData->AssetArrays->CopyFrom(GameThreadData->AssetArrays.Get());
+		}
 		RenderThreadData->BoundsOrigin = GameThreadData->BoundsOrigin;
 		RenderThreadData->BoundsExtent = GameThreadData->BoundsExtent;
 		RenderThreadData->RootTransform = GameThreadData->RootTransform;
@@ -1101,12 +1096,13 @@ void UNiagaraDataInterfaceGeometryCollection::ProvidePerInstanceDataForRenderThr
 			
 			constexpr int32 TransformGpuSize = 10 * 4;
 			const int32 BufferSize = RenderThreadData->AssetArrays->ElementIndexToTransformBufferMapping.Num() * TransformGpuSize;
-			RenderThreadData->AssetBuffer->DataToUpload.SetNumUninitialized(BufferSize);
-			float* OutFloats = reinterpret_cast<float*>(RenderThreadData->AssetBuffer->DataToUpload.GetData());
+			RenderThreadData->AssetArrays->DataToUpload.SetNumUninitialized(BufferSize);
+			float* OutFloats = reinterpret_cast<float*>(RenderThreadData->AssetArrays->DataToUpload.GetData());
+			const TArray<FTransform>& RestTransforms = RenderThreadData->AssetArrays->ComponentRestTransformBuffer;
 			for (int32 Index : RenderThreadData->AssetArrays->ElementIndexToTransformBufferMapping)
 			{
-				const FTransform& Transform = RenderThreadData->AssetArrays->ComponentRestTransformBuffer[Index];
-			
+				const FTransform& Transform = RestTransforms.IsValidIndex(Index) ? RestTransforms[Index] : FTransform::Identity;
+
 				const FVector3f Translation(Transform.GetTranslation());
 				const FQuat4f Rotation(Transform.GetRotation());
 				const FVector3f Scale(Transform.GetScale3D());

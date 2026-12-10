@@ -1,9 +1,12 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "PlainPropsPrint.h"
 #include "PlainPropsBuild.h"
 #include "PlainPropsDiff.h"
 #include "PlainPropsIndex.h"
+#include "PlainPropsMount.h"
+#include "PlainPropsVisitSchema.h"
 #include "Containers/StringConv.h"
 #include "Containers/Utf8String.h"
 #include "PlainPropsInternalFormat.h"
@@ -497,82 +500,6 @@ void FMarkupBuilder::AddItem(FUtf8StringView Value)
 
 ///////////////////////////////////////////////////////////////////////////////
 
-struct FMemberSchemaView
-{
-	using FMemberTypeRange = TConstArrayView<FMemberType>;
-
-	FMemberType				Type;
-	FSchemaBatchId			Batch;
-	FOptionalSchemaId		InnerSchema;
-	FMemberTypeRange		InnerRangeTypes;
-
-	FMemberType GetInnermostType() const
-	{
-		return InnerRangeTypes.Num() > 0 ? InnerRangeTypes.Last() : Type;
-	}
-
-	FRangeSchema AsRangeSchema() const
-	{
-		check(Type.IsRange());
-		return { InnerRangeTypes[0], Batch, InnerSchema, InnerRangeTypes.Num() > 1 ? &InnerRangeTypes[1] : nullptr };
-	}
-};
-
-///////////////////////////////////////////////////////////////////////////////
-
-class FStructSchemaReader
-{
-public:
-	FStructSchemaReader(const FStructSchema& Schema, FSchemaBatchId InBatch);
-
-	FType					GetStruct() const		{ return Struct; }
-	bool					IsDense() const			{ return bIsDense; }
-	bool					HasSuper() const		{ return bHasSuper; }
-	uint16					GetVersion() const		{ return Version; }
-
-	bool					HasMore() const			{ return MemberIdx < NumMembers; }
-
-	FOptionalMemberId		PeekName() const;		// @pre HasMore()
-	EMemberKind				PeekKind() const;		// @pre HasMore()
-	FMemberType				PeekType() const;		// @pre HasMore()
-
-	FStructSchemaHandle		GetSuper() const;		// @pre HasSuper()
-	FMemberSchemaView 		GrabMember();			// @pre HasMore()
-
-private:
-	const FMemberType*		Footer;
-	const FSchemaBatchId	Batch;					// Needed to resolve schemas
-	const FType				Struct;
-	const bool				bIsDense : 1;
-	const bool				bHasSuper : 1;
-	const bool				bUsesSuper : 1;
-	const uint16			Version;
-	const uint32			NumMembers;
-	const uint32			NumRangeTypes;			// Number of ranges and nested ranges
-	const uint32			NumInnerSchemas;		// Number of static structs and enums
-
-	uint32					MemberIdx = 0;
-	uint32					RangeTypeIdx = 0;		// Types of [nested] ranges
-	uint32					InnerSchemaIdx = 0;		// Types of static structs and enums
-
-	void					AdvanceToNextMember()	{ ++MemberIdx; }
-
-	using FMemberTypeRange = TConstArrayView<FMemberType>;
-
-	FMemberTypeRange		GrabRangeTypes();
-	FSchemaId				GrabInnerSchema();
-	FOptionalSchemaId		GrabLeafSchema(FLeafType Leaf);
-	FOptionalSchemaId		GrabStructSchema(FStructType Struct);
-	FOptionalSchemaId		GrabRangeSchema(FMemberType InnermostType);
-
-	const FMemberType*		GetMemberTypes() const;
-	const FMemberType*		GetRangeTypes() const;
-	const FSchemaId*		GetInnerSchemas() const;
-	const FMemberId*		GetMemberNames() const;
-};
-
-///////////////////////////////////////////////////////////////////////////////
-
 class FJsonBuilder final
 	: public FMarkupBuilder
 {
@@ -868,122 +795,6 @@ void PrintJsonBatch(FUtf8Builder& Out, const FBatchIds& Ids, TConstArrayView<FSt
 
 ///////////////////////////////////////////////////////////////////////////////
 
-FStructSchemaReader::FStructSchemaReader(const FStructSchema& Schema, FSchemaBatchId InBatch)
-: Footer(Schema.Footer)
-, Batch(InBatch)
-, Struct(Schema.Type)
-, bIsDense(Schema.IsDense)
-, bHasSuper(Schema.Inheritance != ESuper::No)
-, bUsesSuper(UsesSuper(Schema.Inheritance))
-, Version(Schema.Version)
-, NumMembers(Schema.NumMembers)
-, NumRangeTypes(Schema.NumRangeTypes)
-, NumInnerSchemas(Schema.NumInnerSchemas)
-, InnerSchemaIdx(SkipDeclaredSuperSchema(Schema.Inheritance))
-{
-	check(InnerSchemaIdx <= NumInnerSchemas);
-	checkf(NumRangeTypes != 0xFFFFu, TEXT("GrabRangeTypes() doesn't check for wrap-around"));
-}
-
-FOptionalMemberId FStructSchemaReader::PeekName() const
-{
-	int32 MemberNameIdx = MemberIdx - bUsesSuper;
-	return MemberNameIdx >= 0 ? ToOptional(GetMemberNames()[MemberNameIdx]) : NoId;
-}
-
-EMemberKind FStructSchemaReader::PeekKind() const
-{
-	return PeekType().GetKind();
-}
-
-FMemberType	FStructSchemaReader::PeekType() const
-{
-	check(HasMore());
-	return GetMemberTypes()[MemberIdx];
-}
-
-FStructSchemaHandle FStructSchemaReader::GetSuper() const
-{
-	check(HasSuper());
-	check(NumInnerSchemas > 0);
-	return { static_cast<FStructSchemaId>(GetInnerSchemas()[0]), Batch };
-}
-
-FMemberSchemaView FStructSchemaReader::GrabMember()
-{
-	check(HasMore());
-	FMemberType Type = PeekType();
-	FMemberSchemaView Out{ Type, Batch };
-
-	switch (PeekKind())
-	{
-		case EMemberKind::Leaf:
-			Out.InnerSchema = GrabLeafSchema(Type.AsLeaf());
-			break;
-		case EMemberKind::Struct:
-			Out.InnerSchema = GrabStructSchema(Type.AsStruct());
-			break;
-		case EMemberKind::Range:
-			Out.InnerRangeTypes = GrabRangeTypes();
-			Out.InnerSchema = GrabRangeSchema(Out.InnerRangeTypes.Last());
-			break;
-	}
-
-	AdvanceToNextMember();
-
-	return Out;
-}
-
-FStructSchemaReader::FMemberTypeRange FStructSchemaReader::GrabRangeTypes()
-{
-	return GrabInnerRangeTypes(MakeArrayView(GetRangeTypes(), NumRangeTypes), /* in-out */ RangeTypeIdx);
-}
-
-FSchemaId FStructSchemaReader::GrabInnerSchema()
-{
-	check(InnerSchemaIdx < NumInnerSchemas);
-	uint32 Idx = InnerSchemaIdx++;
-	return GetInnerSchemas()[Idx];
-}
-
-FOptionalSchemaId FStructSchemaReader::GrabLeafSchema(FLeafType Member)
-{
-	return Member.Type == ELeafType::Enum ? ToOptional(GrabInnerSchema()) : NoId;
-}
-
-FOptionalSchemaId FStructSchemaReader::GrabStructSchema(FStructType Member)
-{
-	return Member.IsDynamic ? NoId : ToOptional(GrabInnerSchema());
-}
-
-FOptionalSchemaId FStructSchemaReader::GrabRangeSchema(FMemberType InnermostType)
-{
-	check(!InnermostType.IsRange());
-	return InnermostType.IsStruct() ?
-		GrabStructSchema(InnermostType.AsStruct()) :
-		GrabLeafSchema(InnermostType.AsLeaf());
-}
-
-const FMemberType* FStructSchemaReader::GetMemberTypes() const
-{
-	return FStructSchema::GetMemberTypes(Footer);
-}
-
-const FMemberType* FStructSchemaReader::GetRangeTypes() const
-{
-	return FStructSchema::GetRangeTypes(Footer, NumMembers);
-}
-
-const FSchemaId* FStructSchemaReader::GetInnerSchemas() const
-{
-	return FStructSchema::GetInnerSchemas(Footer, NumMembers, NumRangeTypes, NumMembers - bUsesSuper);
-}
-
-const FMemberId* FStructSchemaReader::GetMemberNames() const
-{
-	return FStructSchema::GetMemberNames(Footer, NumMembers, NumRangeTypes);
-}
-
 ///////////////////////////////////////////////////////////////////////////////
 
 void FMarkupBuilderDeleter::operator()(FMarkupBuilder* MarkupBuilder) const
@@ -1181,12 +992,12 @@ void FBatchPrinter::PrintObjects(TConstArrayView<FStructView> Objects)
 	MarkupBuilder.EndRange();
 }
 
-static void PrintMemberSchema(FUtf8Builder& Out, const FBatchIds& Ids, const FMemberSchemaView& Schema)
+static void PrintMemberSchema(FUtf8Builder& Out, const FBatchIds& Ids, const FAnyMemberSchema& Schema)
 {
 	switch (Schema.Type.GetKind())
 	{
 	case EMemberKind::Leaf:		PrintSchema(Out, Ids, Schema.Type.AsLeaf(), ToOptionalEnum(Schema.InnerSchema)); break;
-	case EMemberKind::Range:	PrintSchema(Out, Ids, Schema.Type.AsRange(), Schema.AsRangeSchema()); break;
+	case EMemberKind::Range:	PrintSchema(Out, Ids, Schema.Type.AsRange(), ToRangeSchema(Schema)); break;
 	case EMemberKind::Struct:	PrintSchema(Out, Ids, Schema.Type.AsStruct(), ToOptionalStruct(Schema.InnerSchema)); break;
 	}
 }
@@ -1203,30 +1014,30 @@ public:
 
 void FBatchPrinter::PrintStructSchema(const FStructSchema& Struct, FSchemaBatchId BatchId)
 {
-	FStructSchemaReader Reader(Struct, BatchId);
+	FSchemaVisitor Visitor(Struct, BatchId);
 
-	MarkupBuilder.BeginStruct(*FPrintId<128>(Ids, Reader.GetStruct()));
+	MarkupBuilder.BeginStruct(*FPrintId<128>(Ids, Visitor.GetStruct()));
 
-	if (uint16 Version = Reader.GetVersion())
+	if (uint16 Version = Visitor.GetVersion())
 	{
 		MarkupBuilder.AddLeaf(GLiterals.Version, Version);
 	}
 
-	if (Reader.HasSuper())
+	if (FOptionalStructSchemaHandle SuperHandle = Visitor.GetDeclSuper(); SuperHandle)
 	{
-		const FStructSchema& SuperSchema = Reader.GetSuper().Resolve();
+		const FStructSchema& SuperSchema = SuperHandle.Resolve();
 		MarkupBuilder.AddLeaf(GLiterals.DeclaredSuper, *FPrintId<128>(Ids, SuperSchema.Type));
 	}
 
 	MarkupBuilder.BeginStruct(GLiterals.Members);
 	TUtf8StringBuilder<256> Buf;
-	while (Reader.HasMore())
+	while (Visitor.HasMore())
 	{
-		Ids.AppendString(Buf, Reader.PeekName());
+		Ids.AppendString(Buf, Visitor.PeekName());
 		MarkupBuilder.AddId(Buf);
 		Buf.Reset();
 
-		PrintMemberSchema(Buf, Ids, Reader.GrabMember());
+		PrintMemberSchema(Buf, Ids, Visitor.GrabMember());
 		MarkupBuilder.AddValue(FUtf8StringView(Buf));
 		Buf.Reset();
 	}

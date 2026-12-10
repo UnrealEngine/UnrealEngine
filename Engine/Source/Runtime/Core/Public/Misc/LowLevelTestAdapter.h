@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -55,20 +56,25 @@ FString CaptureExpressionsAndValues(const FString& InExpressions, ArgTypes&&... 
 #define IMPLEMENT_SIMPLE_AUTOMATION_TEST_PRIVATE_LLT( TClass, PrettyName, TFlagsOrTags, FileName, LineNumber ) \
 		class TClass : public FAutomationTestBase \
 		{ \
+			static constexpr EAutomationTestFlags TestFlags = [] \
+				{ \
+					EAutomationTestFlags Flags = ParseFlags(TFlagsOrTags); \
+					if (!(Flags & EAutomationTestFlags_ApplicationContextMask)) \
+					{ \
+						Flags |= EAutomationTestFlags_ApplicationContextMask; \
+					} \
+					if (!(Flags & EAutomationTestFlags_FilterMask)) \
+					{ \
+						Flags |= EAutomationTestFlags::EngineFilter; \
+					} \
+					return Flags; \
+				}(); \
+			static constexpr bool bSupportsAutoRTFM = EnumHasAnyFlags(TestFlags, EAutomationTestFlags::SupportsAutoRTFM); \
 		public:\
 			TClass( const FString& InName) \
 			: FAutomationTestBase( InName, false ) \
 			{ \
-				TestFlags = ExtractAutomationTestFlags(TFlagsOrTags); \
 				PrettyNameDotNotation = FString(PrettyName).Replace(TEXT("::"), TEXT(".")); \
-				if (!(TestFlags & EAutomationTestFlags_ApplicationContextMask)) \
-				{ \
-					TestFlags |= EAutomationTestFlags_ApplicationContextMask; \
-				} \
-				if (!(TestFlags & EAutomationTestFlags_FilterMask)) \
-				{ \
-					TestFlags |= EAutomationTestFlags::EngineFilter; \
-				} \
 				FAutomationTestFramework::Get().RegisterAutomationTestTags(GetBeautifiedTestName(), TFlagsOrTags); \
 			} \
 			virtual EAutomationTestFlags GetTestFlags() const override { return TestFlags; } \
@@ -82,14 +88,13 @@ FString CaptureExpressionsAndValues(const FString& InExpressions, ArgTypes&&... 
 				OutBeautifiedNames.Add(PrettyNameDotNotation); \
 				OutTestCommands.Add(FString());\
 			} \
-			void TestBody(const FString& Parameters); \
-			virtual bool RunTest(const FString& Parameters) { \
+			AUTORTFM_DISABLE_IF(!bSupportsAutoRTFM) void TestBody(const FString& Parameters); \
+			AUTORTFM_DISABLE_IF(!bSupportsAutoRTFM) virtual bool RunTest(const FString& Parameters) { \
 				TestBody(Parameters); \
 				return !HasAnyErrors(); \
 			} \
 			virtual FString GetBeautifiedTestName() const override { return PrettyNameDotNotation; } \
 		private:\
-			EAutomationTestFlags TestFlags; \
 			FString PrettyNameDotNotation; \
 		};
 

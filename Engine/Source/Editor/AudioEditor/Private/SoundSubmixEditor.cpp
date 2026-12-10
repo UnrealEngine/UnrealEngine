@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "SoundSubmixEditor.h"
 
@@ -39,11 +40,13 @@
 #include "Styling/AppStyle.h"
 #include "Templates/Casts.h"
 #include "Textures/SlateIcon.h"
+#include "TimerManager.h"
 #include "Toolkits/AssetEditorToolkit.h"
 #include "Types/SlateEnums.h"
 #include "UObject/Object.h"
 #include "UObject/ObjectMacros.h"
 #include "UObject/ObjectPtr.h"
+#include "UObject/Package.h"
 #include "UObject/UObjectGlobals.h"
 #include "UObject/UnrealNames.h"
 #include "Widgets/DeclarativeSyntaxSupport.h"
@@ -164,6 +167,7 @@ void FSoundSubmixEditor::Init(const EToolkitMode::Type Mode, const TSharedPtr<IT
 	}
 
 	GEditor->RegisterForUndo(this);
+	FCoreUObjectDelegates::OnObjectPropertyChanged.AddSP(this, &FSoundSubmixEditor::OnObjectPropertyChanged);
 
 	ToolkitCommands->MapAction
 	(
@@ -238,6 +242,8 @@ void FSoundSubmixEditor::Init(const EToolkitMode::Type Mode, const TSharedPtr<IT
 FSoundSubmixEditor::~FSoundSubmixEditor()
 {
 	GEditor->UnregisterForUndo(this);
+	FCoreUObjectDelegates::OnObjectPropertyChanged.RemoveAll(this);
+	GEditor->GetTimerManager()->ClearTimer(GraphRefreshTimer);
 	DetailsView.Reset();
 }
 
@@ -506,17 +512,14 @@ void FSoundSubmixEditor::AddMissingEditableSubmixes()
 	if (UEdGraph* Graph = GraphEditor->GetCurrentGraph())
 	{
 		bool bChanged = false;
-		if (Graph->Nodes.Num() > GetEditingObjects().Num())
+		for (UEdGraphNode* Node : Graph->Nodes)
 		{
-			for (UEdGraphNode* Node : Graph->Nodes)
+			USoundSubmixGraphNode* GraphNode = CastChecked<USoundSubmixGraphNode>(Node);
+			USoundSubmixBase* UntrackedSubmix = GraphNode->SoundSubmix;
+			if (UntrackedSubmix && !GetEditingObjects().Contains(UntrackedSubmix))
 			{
-				USoundSubmixGraphNode* GraphNode = CastChecked<USoundSubmixGraphNode>(Node);
-				USoundSubmixBase* UntrackedSubmix = GraphNode->SoundSubmix;
-				if (UntrackedSubmix && !GetEditingObjects().Contains(UntrackedSubmix))
-				{
-					bChanged = true;
-					AddEditingObject(UntrackedSubmix);
-				}
+				bChanged = true;
+				AddEditingObject(UntrackedSubmix);
 			}
 		}
 
@@ -579,8 +582,47 @@ void FSoundSubmixEditor::RefreshDetails()
 
 void FSoundSubmixEditor::PostUndo(bool bSuccess)
 {
+	RefreshStaleGraphLinks();
 	GraphEditor->ClearSelectionSet();
 	GraphEditor->NotifyGraphChanged();
+}
+
+void FSoundSubmixEditor::OnObjectPropertyChanged(UObject* Object, FPropertyChangedEvent& PropertyChangedEvent)
+{
+	// Deferred because the graph's own relink notifies once per submix while it is still part way through.
+	FTimerManager& TimerManager = *GEditor->GetTimerManager();
+	if (Cast<USoundSubmixBase>(Object) && !TimerManager.TimerExists(GraphRefreshTimer))
+	{
+		GraphRefreshTimer = TimerManager.SetTimerForNextTick(FTimerDelegate::CreateSP(this, &FSoundSubmixEditor::RefreshStaleGraphLinks));
+	}
+}
+
+void FSoundSubmixEditor::RefreshStaleGraphLinks()
+{
+	// Any connection edit relinks every submix from what the graph shows, so stale links would undo the outside edit.
+	USoundSubmixGraph* Graph = Cast<USoundSubmixGraph>(GetGraph());
+	// A node whose submix was deleted never matches, and relinking can't fix it.
+	const bool bIsStale = Graph && Graph->Nodes.ContainsByPredicate([](UEdGraphNode* Node)
+	{
+		USoundSubmixGraphNode* SubmixNode = CastChecked<USoundSubmixGraphNode>(Node);
+		return SubmixNode->SoundSubmix && !SubmixNode->CheckRepresentsSoundSubmix();
+	});
+	if (!bIsStale)
+	{
+		return;
+	}
+
+	// The editor builds a new graph each time it opens, so relinking it isn't an edit to save.
+	UPackage* Package = Graph->GetPackage();
+	const bool bWasDirty = Package->IsDirty();
+	Graph->RefreshGraphLinks();
+	if (!bWasDirty)
+	{
+		Package->SetDirtyFlag(false);
+	}
+
+	// A submix moved in from another tree now has a node, so make it editable here as connecting it by hand does.
+	AddMissingEditableSubmixes();
 }
 
 #undef LOCTEXT_NAMESPACE

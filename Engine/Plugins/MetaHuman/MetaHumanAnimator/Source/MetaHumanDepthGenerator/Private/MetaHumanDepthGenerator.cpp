@@ -1,43 +1,27 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "MetaHumanDepthGenerator.h"
 
-#include "CaptureData.h"
-#include "TrackingPathUtils.h"
-#include "MetaHumanCaptureSource.h"
-#include "ImageSequenceUtils.h"
+#include "MetaHumanDepthGenerationUtils.h"
+#include "MetaHumanDepthGeneratorAsyncResult.h"
+
+#include "AsyncFunctionResult/AsyncFunctionResultUtils.h"
+#include "Async/Async.h"
 #include "ImgMediaSource.h"
-#include "LensFile.h"
-#include "Misc/Paths.h"
-#include "IAssetTools.h"
-#include "AssetToolsModule.h"
-#include "AssetRegistry/AssetRegistryModule.h"
+#include "Misc/ScopeExit.h"
+#include "CaptureData.h"
 #include "Features/IModularFeatures.h"
-#include "FileHelpers.h"
-
-#include "Models/SphericalLensModel.h"
-
-#include "Pipeline/Pipeline.h"
-#include "Nodes/ImageUtilNodes.h"
-#include "Nodes/FaceTrackerNode.h"
-#include "Nodes/AsyncNode.h"
 #include "MetaHumanFaceTrackerInterface.h"
-
-#include "Framework/Notifications/NotificationManager.h"
-#include "Widgets/Notifications/SNotificationList.h"
-#include "OpenCVHelperLocal.h"
-
+#include "MetaHumanDepthGenerationService.h"
+#include "Widgets/MetaHumanGenerateDepthWindowOptions.h"
 #include "Widgets/SMetaHumanGenerateDepthWindow.h"
-#include "FramePathResolver.h"
-
-#include "PackageTools.h"
-#include "HAL/FileManager.h"
-#include "Internationalization/Regex.h"
-
-#include "Utils/FrameOffsetCalculator.h"
-#include "CaptureMetadata.h"
-
 #include "Misc/MessageDialog.h"
+#include "Misc/ScopedSlowTask.h"
+#include "Templates/ValueOrError.h"
+#include "UObject/StrongObjectPtr.h"
+#include "Internationalization/Text.h"
+#include "Misc/FeedbackContext.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MetaHumanDepthGenerator)
 
@@ -45,117 +29,8 @@
 
 DEFINE_LOG_CATEGORY_STATIC(LogMetaHumanDepthGeneration, Log, All);
 
-static constexpr int32 DepthSaveNodeCount = 4;
-static constexpr int32 MaxStandardHMCImageSize = 3145728; // Technoprops resolution = 1536 * 2048
-
 namespace UE::MetaHuman::Private
 {
-
-static FTimecode ConvertLatestTimecodeToTargetRate(const TArray<TObjectPtr<UImgMediaSource>>& InImageSequences, const FFrameRate& InTargetRate)
-{
-	FFrameNumber LatestStartAtOutput(MIN_int32);
-
-	for (const TObjectPtr<UImgMediaSource>& Cam : InImageSequences)
-	{
-		const FFrameNumber FrameAtCamRate = Cam->StartTimecode.ToFrameNumber(Cam->FrameRateOverride);
-		const FFrameTime FrameAtOutput = FFrameRate::TransformTime(FFrameTime(FrameAtCamRate), Cam->FrameRateOverride, InTargetRate);
-
-		if (FrameAtOutput.FrameNumber > LatestStartAtOutput)
-		{
-			LatestStartAtOutput = FrameAtOutput.FrameNumber;
-		}
-	}
-
-	const bool bUseDropFrame = FTimecode::IsDropFormatTimecodeSupported(InTargetRate) && FTimecode::UseDropFormatTimecode(InTargetRate);
-	return FTimecode::FromFrameNumber(LatestStartAtOutput, InTargetRate, bUseDropFrame);
-}
-
-static TValueOrError<TArray<int32>, FString> CalculateFrameOffset(const UFootageCaptureData* InFootageCaptureData)
-{
-	TArray<FString> DetectedFrameRates;
-
-	TArray<DepthGenerator::FCameraTimecodeInfo> CameraTimecodeInfos;
-	for (int32 CameraIndex = 0; CameraIndex < InFootageCaptureData->ImageSequences.Num(); ++CameraIndex)
-	{
-		UImgMediaSource* Camera = InFootageCaptureData->ImageSequences[CameraIndex];
-
-		if (!Camera->FrameRateOverride.IsValid() || FMath::IsNearlyZero(Camera->FrameRateOverride.AsDecimal()))
-		{
-			FString Error = FString::Format(TEXT("Invalid frame rate detected for the camera {0}."), { Camera->GetName() });
-			return MakeError(MoveTemp(Error));
-		}
-
-		DepthGenerator::FCameraTimecodeInfo TimecodeInfo;
-		TimecodeInfo.Timecode = Camera->StartTimecode;
-		TimecodeInfo.FrameRate = Camera->FrameRateOverride;
-
-		FString FrameRate = Camera->FrameRateOverride.ToPrettyText().ToString();
-		DetectedFrameRates.Add(FString::Format(TEXT("{0}: {1}"), { Camera->GetName(), FrameRate }));
-
-		CameraTimecodeInfos.Add(MoveTemp(TimecodeInfo));
-	}
-
-	TArray<int32> Offsets = DepthGenerator::CalculateFrameOffset(CameraTimecodeInfos);
-	if (Offsets.IsEmpty())
-	{
-		FString DetectedFrameRatesLog = FString::Join(DetectedFrameRates, TEXT(", "));
-
-		FString Error = FString::Format(TEXT("Incompatible frame rates detected for the cameras - {0}"), { DetectedFrameRatesLog });
-		return MakeError(MoveTemp(Error));
-	}
-
-	return MakeValue(MoveTemp(Offsets));
-}
-
-static int32 GetResizeDepthFactor(EMetaHumanCaptureDepthResolutionType InDepthResolution)
-{
-	switch (InDepthResolution)
-	{
-		case EMetaHumanCaptureDepthResolutionType::Half:
-			return 2;
-		case EMetaHumanCaptureDepthResolutionType::Quarter:
-			return 4;
-		default:
-			break;
-	}
-	return 1;
-}
-
-static TOptional<FCameraCalibration> GetCalibrationForView(const TArray<FCameraCalibration>& InCameraCalibrations,
-														   TObjectPtr<UImgMediaSource> InView,
-														   int32 InViewIndex)
-{
-	check(InView);
-
-	UPackage* Package = InView->GetPackage();
-	check(Package);
-
-	FMetaData& MetaData = Package->GetMetaData();
-
-	FName CameraIdTag = GET_MEMBER_NAME_CHECKED(UCaptureMetadata, CameraId);
-	if (MetaData.HasValue(InView, CameraIdTag))
-	{
-		FString CameraId = MetaData.GetValue(InView, CameraIdTag);
-		
-		const FCameraCalibration* Found = 
-			InCameraCalibrations.FindByPredicate([CameraId](const FCameraCalibration& InCameraCalibration)
-		{
-			return InCameraCalibration.CameraId == CameraId;
-		});
-
-		if (Found)
-		{
-			return *Found;
-		}
-	}
-
-	if (InCameraCalibrations.IsValidIndex(InViewIndex))
-	{
-		return InCameraCalibrations[InViewIndex];
-	}
-
-	return {};
-}
 
 static void ShowErrorMessageDialog(const FString& InMessage)
 {
@@ -164,488 +39,27 @@ static void ShowErrorMessageDialog(const FString& InMessage)
 		LOCTEXT("FailedDepthGeneration", "Depth generation process has failed to complete.\n\nReason: {0}"), FText::FromString(InMessage));
 
 	FMessageDialog::Open(EAppMsgCategory::Error, EAppMsgType::Ok, TextBuilder.ToText());
-
 	UE_LOGF(LogMetaHumanDepthGeneration, Error, "%ls", *InMessage);
 }
 
 static void ShowSuccessMessageDialog()
 {
 	FTextBuilder TextBuilder;
-	TextBuilder.AppendLine(
-		LOCTEXT("SuccessfullDepthGeneration", "Depth process has completed successfully."));
-
+	TextBuilder.AppendLine(LOCTEXT("SuccessfullDepthGeneration", "Depth process has completed successfully."));
 	FMessageDialog::Open(EAppMsgCategory::Success, EAppMsgType::Ok, TextBuilder.ToText());
 }
 
-class FDepthGenerator
-{
-public:
-
-	struct FParameters
-	{
-		const FString DepthDirectory;
-		bool bShouldCompressDepthFiles;
-		EMetaHumanCaptureDepthPrecisionType DepthPrecision;
-		EMetaHumanCaptureDepthResolutionType DepthResolution;
-		TRange<float> DepthDistance;
-	};
-
-	FDepthGenerator(FParameters InParameters);
-
-	TValueOrError<FCameraCalibration, FString>
-		RunGenerateDepthImagesPipeline(const UFootageCaptureData* InFootageCaptureData, const UCameraCalibration* InCameraCalibration);
-
-private:
-
-	FParameters Parameters;
-};
-
-FDepthGenerator::FDepthGenerator(FParameters InParameters)
-	: Parameters(MoveTemp(InParameters))
-{
-}
-
-TValueOrError<FCameraCalibration, FString>
-FDepthGenerator::RunGenerateDepthImagesPipeline(const UFootageCaptureData* InFootageCaptureData, const UCameraCalibration* InCameraCalibration)
-{
-	using namespace UE::MetaHuman::Pipeline;
-
-	// by default the number of depth generation nodes is 2; running 2 frames in parallel
-	int32 DepthGenerateNodeCount = 2;
-
-	FIntVector2 ImageDimensions;
-	int32 NumImageFrames = 0;
-	int32 View = 0;
-	FString FullSequencePath = InFootageCaptureData->ImageSequences[View]->GetFullPath();
-
-	if (FImageSequenceUtils::GetImageSequenceInfoFromAsset(InFootageCaptureData->ImageSequences[View], ImageDimensions, NumImageFrames))
-	{
-		UE_LOGF(LogMetaHumanDepthGeneration, Display, "Detected image resolution %i x %i for first image found at %ls", ImageDimensions.X, ImageDimensions.Y, *FullSequencePath);
-	}
-	else
-	{
-		FString Message = FString::Printf(TEXT("Could not determine image resolution. Failed to load first image file found at %s."), *FullSequencePath);
-		return MakeError(MoveTemp(Message));
-	}
-
-	const int32 ImageResolution = ImageDimensions.X * ImageDimensions.Y;
-	if (ImageResolution > MaxStandardHMCImageSize)
-	{
-		// large images; perform stereo reconstruction one frame at a time otherwise can cause crash if run out of graphics memory
-		DepthGenerateNodeCount = 1;
-		UE_LOGF(LogMetaHumanDepthGeneration, Warning, "Image resolution of %i is larger than the expected maximum size for the MetaHuman plugin (1536 x 2048). Image sequence ingest will be slow and may run out of graphics memory.", ImageResolution);
-	}
-
-	FPipeline Pipeline;
-
-	TArray<TSharedPtr<FUEImageLoadNode>> Load;
-	TSharedPtr<FAsyncNode<FDepthGenerateNode>> GenerateDepths = Pipeline.MakeNode<FAsyncNode<FDepthGenerateNode>>(DepthGenerateNodeCount, TEXT("GenerateDepths"));
-	TSharedPtr<FDepthResizeNode> ResizeDepth;
-	TSharedPtr<FDepthQuantizeNode> QuantizeDepth;
-	TSharedPtr<FAsyncNode<FDepthSaveNode>> SaveDepths = Pipeline.MakeNode<FAsyncNode<FDepthSaveNode>>(DepthSaveNodeCount, TEXT("SaveDepths"));
-
-	TArray<FCameraCalibration> CameraCalibrations;
-	TArray<TPair<FString, FString>> StereoReconstructionPairs;
-
-	InCameraCalibration->ConvertToTrackerNodeCameraModels(CameraCalibrations, StereoReconstructionPairs);
-
-	TValueOrError<TArray<int32>, FString> OffsetsResult = CalculateFrameOffset(InFootageCaptureData);
-	if (OffsetsResult.HasError())
-	{
-		FString Message = FString::Printf(TEXT("Could not determine alignment of image sequences: %s"), *OffsetsResult.GetError());
-		return MakeError(MoveTemp(Message));
-	}
-
-	TArray<int32> Offsets = OffsetsResult.StealValue();
-
-	int32 NumFrames = 0;
-	for (int32 ViewIndex = 0; ViewIndex < InFootageCaptureData->ImageSequences.Num(); ViewIndex++)
-	{
-		FString LoadNodeName = FString::Format(TEXT("Load{0}"), { ViewIndex });
-		TSharedPtr<FUEImageLoadNode> LoadNode = Pipeline.MakeNode<FUEImageLoadNode>(LoadNodeName);
-
-		FString ImageFilePath;
-
-		int32 FrameOffset = 0;
-
-		TObjectPtr<UImgMediaSource> ImageSequence = InFootageCaptureData->ImageSequences[ViewIndex];
-		FTrackingPathUtils::GetTrackingFilePathAndInfo(ImageSequence, ImageFilePath, FrameOffset, NumFrames);
-
-		FrameOffset += Offsets[ViewIndex];
-
-		FFrameNumberTransformer FrameNumberTransformer(FrameOffset);
-		LoadNode->FramePathResolver = MakeUnique<FFramePathResolver>(ImageFilePath, MoveTemp(FrameNumberTransformer));
-
-		Load.Add(MoveTemp(LoadNode));
-
-		for (const TSharedPtr<FDepthGenerateNode>& GenerateDepth : GenerateDepths->GetNodes())
-		{
-			TOptional<FCameraCalibration> CameraCalibration = GetCalibrationForView(CameraCalibrations, ImageSequence, ViewIndex);
-
-			if (!CameraCalibration.IsSet())
-			{
-				FString Message = FString::Printf(TEXT("Could not determine calibration for the camera %s."), *ImageSequence->GetName());
-				return MakeError(MoveTemp(Message));
-			}
-
-			GenerateDepth->Calibrations.Add(MoveTemp(CameraCalibration.GetValue()));
-		}
-	}
-
-	for (const TSharedPtr<FDepthGenerateNode>& GenerateDepth : GenerateDepths->GetNodes())
-	{
-		GenerateDepth->DistanceRange = Parameters.DepthDistance;
-	}
-
-	for (const TSharedPtr<FDepthSaveNode>& SaveDepthNode : SaveDepths->GetNodes())
-	{
-		SaveDepthNode->FilePath = Parameters.DepthDirectory / TEXT("%06d.exr");
-		// Always start from 1 saved frames
-		SaveDepthNode->FrameNumberOffset = 1;
-		SaveDepthNode->bShouldCompressFiles = Parameters.bShouldCompressDepthFiles;
-	}
-
-	Pipeline.MakeConnection(Load[0], GenerateDepths, 0, 0);
-	Pipeline.MakeConnection(Load[1], GenerateDepths, 0, 1);
-
-	TSharedPtr<FNode> PreviousNode = GenerateDepths;
-
-	if (Parameters.DepthResolution != EMetaHumanCaptureDepthResolutionType::Full)
-	{
-		ResizeDepth = Pipeline.MakeNode<FDepthResizeNode>("Resize");
-		ResizeDepth->Factor = GetResizeDepthFactor(Parameters.DepthResolution);
-
-		Pipeline.MakeConnection(PreviousNode, ResizeDepth);
-		PreviousNode = ResizeDepth;
-	}
-
-	if (Parameters.DepthPrecision != EMetaHumanCaptureDepthPrecisionType::Full)
-	{
-		QuantizeDepth = Pipeline.MakeNode<FDepthQuantizeNode>("Quantize");
-
-		switch (Parameters.DepthPrecision)
-		{
-		case EMetaHumanCaptureDepthPrecisionType::Eightieth:
-			QuantizeDepth->Factor = 80;
-			break;
-
-		default:
-			check(false);
-		}
-
-		Pipeline.MakeConnection(PreviousNode, QuantizeDepth);
-		PreviousNode = QuantizeDepth;
-	}
-
-	Pipeline.MakeConnection(PreviousNode, SaveDepths);
-
-	/* 1 thread per camera for image save and load nodes + 2 internal nodes*/
-	const int32 TheadsRequiredForParallelProcessing = 
-		DepthGenerateNodeCount + 
-		DepthSaveNodeCount +
-		2 * InFootageCaptureData->ImageSequences.Num() + 2;
-
-	const bool bShouldRunMultiThreaded = FTaskGraphInterface::Get().GetNumBackgroundThreads() >= TheadsRequiredForParallelProcessing;
-	if (!bShouldRunMultiThreaded)
-	{
-		UE_LOGF(LogMetaHumanDepthGeneration, Warning, "Not enough background threads available: required %i, available %i. The HMC ingest pipeline is going to run on a single thread",
-			TheadsRequiredForParallelProcessing, FTaskGraphInterface::Get().GetNumBackgroundThreads());
-	}
-	
-	FScopedSlowTask DepthGenerationProgress(NumFrames, LOCTEXT("Generating_Depth", "Generating Depth..."));
-	DepthGenerationProgress.MakeDialog(true);
-
-	FPipelineRunParameters PipelineRunParameters;
-	if (bShouldRunMultiThreaded)
-	{
-		PipelineRunParameters.SetMode(EPipelineMode::PushSyncNodes);
-	}
-	else
-	{
-		PipelineRunParameters.SetMode(EPipelineMode::PushSync);
-	}
-
-	PipelineRunParameters.SetRestrictStartingToGameThread(false);
-
-	FFrameComplete OnFrameComplete;
-	OnFrameComplete.AddLambda([&DepthGenerationProgress, &Pipeline](TSharedPtr<FPipelineData> InPipelineData) 
-	{
-		DepthGenerationProgress.EnterProgressFrame(1);
-		
-		if (DepthGenerationProgress.ShouldCancel())
-		{
-			Pipeline.Cancel();
-		}
-	});
-
-	PipelineRunParameters.SetOnFrameComplete(OnFrameComplete);
-
-	TSharedPtr<FPipelineData> PipelineOutput;
-	FProcessComplete OnProcessComplete;
-	OnProcessComplete.AddLambda([&PipelineOutput](TSharedPtr<FPipelineData> InPipelineData)
-	{
-		PipelineOutput = InPipelineData;
-	});
-
-	PipelineRunParameters.SetOnProcessComplete(OnProcessComplete);
-
-	Pipeline.Run(PipelineRunParameters);
-
-	if (PipelineOutput->GetExitStatus() != EPipelineExitStatus::Ok)
-	{
-		FString ErrorMessage = PipelineOutput->GetErrorMessage();
-		if (PipelineOutput->GetExitStatus() == EPipelineExitStatus::Aborted)
-		{
-			ErrorMessage = TEXT("Process aborted by the user");
-		}
-
-		FString Message = FString::Printf(TEXT("Pipeline error occurred: %s"), *ErrorMessage);
-		return MakeError(MoveTemp(Message));
-	}
-
-	static constexpr int32 DepthCalibrationIndex = 2;
-	if (!GenerateDepths->GetNodes()[0]->Calibrations.IsValidIndex(DepthCalibrationIndex))
-	{
-		FString Message = TEXT("Node failed to provide calibration for the depth camera.");
-		return MakeError(MoveTemp(Message));
-	}
-
-	FCameraCalibration DepthCameraCalibration = GenerateDepths->GetNodes()[0]->Calibrations[DepthCalibrationIndex];
-
-	DepthCameraCalibration.CameraId = TEXT("Depth");
-	DepthCameraCalibration.CameraType = FCameraCalibration::Depth;
-
-	if (ResizeDepth.IsValid())
-	{
-		const float OrigImageSize = DepthCameraCalibration.ImageSize.X;
-
-		DepthCameraCalibration.ImageSize /= ResizeDepth->Factor;
-		DepthCameraCalibration.PrincipalPoint /= ResizeDepth->Factor;
-
-		const float FocalScale = OrigImageSize / DepthCameraCalibration.ImageSize.X;
-
-		DepthCameraCalibration.FocalLength /= FocalScale;
-
-		if (DepthCameraCalibration.ImageSize.X < 640 || DepthCameraCalibration.ImageSize.Y < 360) // depth image is orientated on its side 
-		{
-			FText Warning = FText::Format(LOCTEXT("LowDepthResWarning", "Resized depth image has low resolution {0}x{1}"), DepthCameraCalibration.ImageSize.X, DepthCameraCalibration.ImageSize.Y);
-			UE_LOGF(LogMetaHumanDepthGeneration, Warning, "%ls", *Warning.ToString());
-		}
-	}
-
-	DepthCameraCalibration.FocalLengthNormalized = FVector2D::Zero();
-	DepthCameraCalibration.PrincipalPointNormalized = FVector2D::Zero();
-
-	return MakeValue(MoveTemp(DepthCameraCalibration));
-}
-
-FString CreateUniqueAssetName(const FString& InOriginalName, const FString& InPackagePath)
-{
-	IAssetRegistry& AssetRegistry = FModuleManager::GetModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry")).Get();
-	IAssetTools& AssetTools = FModuleManager::GetModuleChecked<FAssetToolsModule>(TEXT("AssetTools")).Get();
-
-	FString AssetName = InOriginalName;
-	FString ObjectPathToCheck = InPackagePath / (AssetName + FString(TEXT(".")) + AssetName);
-	FAssetData AssetData = AssetRegistry.GetAssetByObjectPath(FSoftObjectPath(ObjectPathToCheck));
-
-	int32 Counter = 1;
-	while (AssetData.IsValid())
-	{
-		AssetName = InOriginalName + TEXT("_") + FString::FromInt(Counter++);
-		ObjectPathToCheck = InPackagePath / (AssetName + FString(TEXT(".")) + AssetName);
-		AssetData = AssetRegistry.GetAssetByObjectPath(FSoftObjectPath(ObjectPathToCheck));
-	}
-
-	return AssetName;
-}
-
-FString CreateUniqueFolderName(const FString& InDesiredFolderPath)
-{
-	IFileManager& FileManager = IFileManager::Get();
-
-	uint32 Counter = 1;
-	FString FolderPath = InDesiredFolderPath;
-
-	static constexpr FStringView Delimiter = TEXT("_");
-	while (FileManager.DirectoryExists(*FolderPath))
-	{
-		FolderPath = InDesiredFolderPath + Delimiter + FString::FromInt(Counter++);
-	}
-
-	return FolderPath;
-}
-
-TObjectPtr<UCameraCalibration> DuplicateReferenceAsset(TObjectPtr<UCameraCalibration> InReferenceAsset, const FString& InPackagePath)
-{
-	IAssetTools& AssetTools = FModuleManager::GetModuleChecked<FAssetToolsModule>("AssetTools").Get();
-
-	FString AssetName = CreateUniqueAssetName(InReferenceAsset->GetName(), InPackagePath);
-
-	// Duplicate the asset.
-	return static_cast<UCameraCalibration*>(AssetTools.DuplicateAsset(AssetName, InPackagePath, InReferenceAsset.Get()));
-}
-
-bool CreateCalibrationAsset(const FCameraCalibration& InCameraCalibration, const FString& InPackagePath, TObjectPtr<UCameraCalibration> OutCalibrationAsset)
-{
-	const FString ObjectName = InCameraCalibration.CameraType == FCameraCalibration::Depth ?
-		FString::Printf(TEXT("%s_Depth_LensFile"), *OutCalibrationAsset->GetName()) :
-		FString::Printf(TEXT("%s_%s_RGB_LensFile"), *OutCalibrationAsset->GetName(), *InCameraCalibration.CameraId);
-
-	const FString PackageName = UPackageTools::SanitizePackageName(InPackagePath + TEXT("/") + ObjectName);
-	UPackage* Parent = CreatePackage(*PackageName);
-
-	if (!ensureMsgf(Parent, TEXT("Failed to create parent package for the calibration asset")))
-	{
-		return false;
-	}
-
-	FExtendedLensFile CameraCalibration;
-	CameraCalibration.Name = InCameraCalibration.CameraId;
-	CameraCalibration.IsDepthCamera = InCameraCalibration.CameraType == FCameraCalibration::Depth;
-	CameraCalibration.LensFile = NewObject<ULensFile>(Parent, ULensFile::StaticClass(), *ObjectName, OutCalibrationAsset->GetFlags());
-
-	// These a for a non-FIZ camera.
-	const float Focus = 0.0f;
-	const float Zoom = 0.0f;
-
-	// LensInfo
-	CameraCalibration.LensFile->LensInfo.LensModel = USphericalLensModel::StaticClass();
-	CameraCalibration.LensFile->LensInfo.LensModelName = FString::Printf(TEXT("Lens"));
-
-	// leave sensor dimensions with default values and de-normalize using VideoDimensions or DepthDimensions
-	CameraCalibration.LensFile->LensInfo.ImageDimensions = FIntPoint(InCameraCalibration.ImageSize.X, InCameraCalibration.ImageSize.Y);
-
-	// FocalLengthInfo
-	FFocalLengthInfo FocalLengthInfo;
-	if (!InCameraCalibration.FocalLengthNormalized.Equals(FVector2D::Zero()))
-	{
-		FocalLengthInfo.FxFy = InCameraCalibration.FocalLengthNormalized;
-	}
-	else
-	{
-		FocalLengthInfo.FxFy = InCameraCalibration.FocalLength / InCameraCalibration.ImageSize;
-	}
-
-	// DistortionInfo
-	FDistortionInfo DistortionInfo;
-	FSphericalDistortionParameters SphericalParameters;
-
-	SphericalParameters.K1 = InCameraCalibration.K1;
-	SphericalParameters.K2 = InCameraCalibration.K2;
-	SphericalParameters.P1 = InCameraCalibration.P1;
-	SphericalParameters.P2 = InCameraCalibration.P2;
-	SphericalParameters.K3 = InCameraCalibration.K3;
-
-	USphericalLensModel::StaticClass()->GetDefaultObject<ULensModel>()->ToArray(
-		SphericalParameters,
-		DistortionInfo.Parameters
-	);
-
-	// ImageCenterInfo
-	FImageCenterInfo ImageCenterInfo;
-	if (!InCameraCalibration.PrincipalPointNormalized.Equals(FVector2D::Zero()))
-	{
-		ImageCenterInfo.PrincipalPoint = InCameraCalibration.PrincipalPointNormalized;
-	}
-	else
-	{
-		ImageCenterInfo.PrincipalPoint = InCameraCalibration.PrincipalPoint / InCameraCalibration.ImageSize;
-	}
-
-	// NodalOffset
-	FNodalPointOffset NodalPointOffset;
-	FTransform Transform;
-	Transform.SetFromMatrix(InCameraCalibration.Transform);
-	FOpenCVHelperLocal::ConvertOpenCVToUnreal(Transform);
-	NodalPointOffset.LocationOffset = Transform.GetLocation();
-	NodalPointOffset.RotationOffset = Transform.GetRotation();
-
-	if (InCameraCalibration.Orientation == EMediaOrientation::CW90 ||
-		InCameraCalibration.Orientation == EMediaOrientation::CW270)
-	{
-		Swap(CameraCalibration.LensFile->LensInfo.ImageDimensions.X, CameraCalibration.LensFile->LensInfo.ImageDimensions.Y);
-		Swap(CameraCalibration.LensFile->LensInfo.SensorDimensions.X, CameraCalibration.LensFile->LensInfo.SensorDimensions.Y);
-		Swap(FocalLengthInfo.FxFy.X, FocalLengthInfo.FxFy.Y);
-
-		FVector2D UnrotatedPrincipalPoint = ImageCenterInfo.PrincipalPoint;
-		ImageCenterInfo.PrincipalPoint.X = 1.0 - UnrotatedPrincipalPoint.Y;
-		ImageCenterInfo.PrincipalPoint.Y = UnrotatedPrincipalPoint.X;
-	}
-
-	CameraCalibration.LensFile->AddDistortionPoint(Focus, Zoom, DistortionInfo, FocalLengthInfo);
-	CameraCalibration.LensFile->AddImageCenterPoint(Focus, Zoom, ImageCenterInfo);
-	CameraCalibration.LensFile->AddNodalOffsetPoint(Focus, Zoom, NodalPointOffset);
-
-	// Add MetaData
-	if (UPackage* AssetPackage = CameraCalibration.LensFile->GetPackage())
-	{
-#if WITH_METADATA
-		AssetPackage->GetMetaData().SetValue(CameraCalibration.LensFile, TEXT("CameraId"), *InCameraCalibration.CameraId);
-#endif
-	}
-
-	CameraCalibration.LensFile->MarkPackageDirty();
-	FAssetRegistryModule::AssetCreated(CameraCalibration.LensFile);
-
-	// Remove previous depth camera calibration if it exists
-	int32 NumberOfRemovals = OutCalibrationAsset->CameraCalibrations.RemoveAll([](const FExtendedLensFile& InCameraLensFile)
-	{
-		return InCameraLensFile.IsDepthCamera;
-	});
-
-	if (NumberOfRemovals != 0)
-	{
-		UE_LOGF(LogMetaHumanDepthGeneration, Warning, "Removed the previous depth camera calibration data");
-	}
-
-	OutCalibrationAsset->CameraCalibrations.Add(MoveTemp(CameraCalibration));
-
-	return true;
-}
-
-void SaveDepthProcessCreatedAssets(const FString& InAssetPath)
-{
-	IAssetTools& AssetTools = FModuleManager::GetModuleChecked<FAssetToolsModule>(TEXT("AssetTools")).Get();
-	IAssetRegistry& AssetRegistry = FModuleManager::GetModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry")).Get();
-
-	TArray<FAssetData> AssetsData;
-	AssetRegistry.GetAssetsByPath(FName{ *InAssetPath }, AssetsData, true, false);
-
-	if (AssetsData.IsEmpty())
-	{
-		return;
-	}
-
-	TArray<UPackage*> Packages;
-	for (const FAssetData& AssetData : AssetsData)
-	{
-		UPackage* Package = AssetData.GetAsset()->GetPackage();
-		if (!Packages.Contains(Package))
-		{
-			Packages.Add(Package);
-		}
-	}
-
-	UEditorLoadingAndSavingUtils::SavePackages(Packages, true);
-}
-
-}
+} // namespace UE::MetaHuman::Private
 
 bool UMetaHumanDepthGenerator::Process(UFootageCaptureData* InFootageCaptureData)
 {
-	if (InFootageCaptureData->ImageSequences.Num() < 2)
+	using namespace UE::MetaHuman::DepthGeneration;
+	using namespace UE::MetaHuman::Private;
+
+	TValueOrError<void, FDepthGenerationError> Validation = ValidateFootage(InFootageCaptureData);
+	if (Validation.HasError())
 	{
-		FString Message = FString::Printf(TEXT("Generating depth images is not possible on this footage. Expecting 2 image sequences, found %d"), InFootageCaptureData->ImageSequences.Num());
-		UE::MetaHuman::Private::ShowErrorMessageDialog(Message);
-
-		return false;
-	}
-
-	if (!IsValid(InFootageCaptureData->ImageSequences[0]) || !IsValid(InFootageCaptureData->ImageSequences[1]))
-	{
-		FString Message = TEXT("Image Sequences in the Footage Capture Data cannot be null.");
-		UE::MetaHuman::Private::ShowErrorMessageDialog(Message);
-
+		ShowErrorMessageDialog(Validation.GetError().Message);
 		return false;
 	}
 
@@ -654,187 +68,252 @@ bool UMetaHumanDepthGenerator::Process(UFootageCaptureData* InFootageCaptureData
 		.CaptureData(InFootageCaptureData);
 
 	TOptional<TStrongObjectPtr<UMetaHumanGenerateDepthWindowOptions>> OptionsOpt = GenerateDepthWindow->ShowModal();
-
 	if (!OptionsOpt.IsSet())
 	{
-		// User didn't start the process
 		return false;
 	}
 
 	TStrongObjectPtr<UMetaHumanGenerateDepthWindowOptions> Options = MoveTemp(OptionsOpt.GetValue());
-
 	return Process(InFootageCaptureData, Options.Get());
 }
 
 bool UMetaHumanDepthGenerator::Process(UFootageCaptureData* InFootageCaptureData, UMetaHumanGenerateDepthWindowOptions* InOptions)
 {
+	using namespace UE::MetaHuman::DepthGeneration;
 	using namespace UE::MetaHuman::Private;
 
-	if (!IModularFeatures::Get().IsModularFeatureAvailable(IFaceTrackerNodeImplFactory::GetModularFeatureName()))
-	{
-		FString Message = TEXT("Unable to generate depth images. Please make sure Depth Processing plugin is enabled. (Available on Fab)");
-		ShowErrorMessageDialog(Message);
+	check(IsInGameThread());
 
-		return false;
+	FDepthGenerationParameters Parameters;
+	Parameters.ReferenceCameraCalibration = InOptions ? InOptions->ReferenceCameraCalibration.Get() : nullptr;
+	Parameters.PackagePath = InOptions ? InOptions->PackagePath.Path : FString();
+	Parameters.DepthAssetName = InOptions ? InOptions->AssetName : FString();
+	Parameters.ImageSequenceRootPath = InOptions ? InOptions->ImageSequenceRootPath.Path : FString();
+	if (InOptions)
+	{
+		Parameters.MinDistance = InOptions->MinDistance;
+		Parameters.MaxDistance = InOptions->MaxDistance;
+		Parameters.DepthPrecision = InOptions->DepthPrecision;
+		Parameters.DepthResolution = InOptions->DepthResolution;
+		Parameters.bExcludeDepthFilesFromImport = InOptions->bShouldExcludeDepthFilesFromImport;
+		Parameters.bCompressDepthFiles = InOptions->bShouldCompressDepthFiles;
+		Parameters.bAutoSaveAssets = InOptions->bAutoSaveAssets;
 	}
 
-	if (!ensureMsgf(InFootageCaptureData, TEXT("Capture Data must exist")))
+	// Created when the pipeline publishes its workload, so the dialog is sized correctly from the first
+	// frame instead of being rebuilt mid-run.
+	TUniquePtr<FScopedSlowTask> ProgressTask;
+
+	FDepthGenerationCallbacks Callbacks;
+	Callbacks.OnInitialized = [&ProgressTask](const FDepthGenerationInitInfo& InInitInfo)
 	{
-		return false;
-	}
-
-	if (InFootageCaptureData->ImageSequences.Num() < 2)
-	{
-		FString Message = FString::Printf(TEXT("Generating depth images is not possible on this footage. Expecting 2 image sequences, found %d"), InFootageCaptureData->ImageSequences.Num());
-		ShowErrorMessageDialog(Message);
-
-		return false;
-	}
-
-	if (!IsValid(InFootageCaptureData->ImageSequences[0]) || !IsValid(InFootageCaptureData->ImageSequences[1]))
-	{
-		FString Message = TEXT("Image Sequences in the Footage Capture Data cannot be null.");
-		ShowErrorMessageDialog(Message);
-
-		return false;
-	}
-
-	TObjectPtr<UCameraCalibration> ReferenceCameraCalibration;
-	
-	if (!InOptions->ReferenceCameraCalibration)
-	{
-		if (InFootageCaptureData->CameraCalibrations.IsEmpty())
-		{
-			FString Message = TEXT("Generating depth images is not possible without a Camera Calibration");
-			ShowErrorMessageDialog(Message);
-
-			return false;
-		}
-
-		ReferenceCameraCalibration = InFootageCaptureData->CameraCalibrations[0];
-	}
-	else
-	{
-		ReferenceCameraCalibration = InOptions->ReferenceCameraCalibration;
-	}
-
-	if (!IsValid(ReferenceCameraCalibration))
-	{
-		FString Message = TEXT("Provided calibration is invalid");
-		ShowErrorMessageDialog(Message);
-
-		return false;
-	}
-	
-	const int32 CameraCalibrationCount = ReferenceCameraCalibration->CameraCalibrations.Num();
-	if (CameraCalibrationCount < 2)
-	{
-		FString Message = FString::Printf(TEXT("Depth generation requires one Camera Calibration per camera in the stereo pair. Expecting 2, found %d"), CameraCalibrationCount);
-		ShowErrorMessageDialog(Message);
-
-		return false;
-	}
-
-	bool bShouldCompressDepthFiles = InOptions->bShouldCompressDepthFiles;
-	EMetaHumanCaptureDepthPrecisionType DepthPrecision = InOptions->DepthPrecision;
-	EMetaHumanCaptureDepthResolutionType DepthResolution = InOptions->DepthResolution;
-	TRange<float> DepthDistance = TRange<float>(InOptions->MinDistance, InOptions->MaxDistance);
-
-	FString DepthDirectory = UE::MetaHuman::Private::CreateUniqueFolderName(InOptions->ImageSequenceRootPath.Path);
-
-	if (FPackagePath PackagePath = FPackagePath::FromLocalPath(InOptions->ImageSequenceRootPath.Path); 
-		PackagePath.HasPackageName() && InOptions->bShouldExcludeDepthFilesFromImport)
-	{
-		DepthDirectory /= UMetaHumanGenerateDepthWindowOptions::ImageSequenceDirectoryName;
-	}
-
-	FDepthGenerator::FParameters Parameters =
-	{
-		.DepthDirectory = DepthDirectory,
-		.bShouldCompressDepthFiles = InOptions->bShouldCompressDepthFiles,
-		.DepthPrecision = InOptions->DepthPrecision,
-		.DepthResolution = InOptions->DepthResolution,
-		.DepthDistance = MoveTemp(DepthDistance)
+		ProgressTask = MakeUnique<FScopedSlowTask>(InInitInfo.TotalFrameCount, LOCTEXT("Generating_Depth", "Generating Depth..."));
+		ProgressTask->MakeDialog(true);
 	};
 
-	FDepthGenerator DepthGenerator(MoveTemp(Parameters));
+	Callbacks.OnProgress = [&ProgressTask](int32 InCompletedFrameCount)
+	{
+		if (ProgressTask)
+		{
+			ProgressTask->EnterProgressFrame(1.0f);
+		}
+	};
 
-	TValueOrError<FCameraCalibration, FString> Result =
-		DepthGenerator.RunGenerateDepthImagesPipeline(InFootageCaptureData, ReferenceCameraCalibration);
+	Callbacks.ShouldCancel = [&ProgressTask]()
+	{
+		return ProgressTask && ProgressTask->ShouldCancel();
+	};
 
+	TValueOrError<FDepthGenerationResult, FDepthGenerationError> Result = GenerateDepth(InFootageCaptureData, Parameters, Callbacks);
 	if (Result.HasError())
 	{
-		IFileManager::Get().DeleteDirectory(*DepthDirectory, false, true);
-		ShowErrorMessageDialog(Result.StealError());
-
+		ShowErrorMessageDialog(Result.GetError().Message);
 		return false;
-	}
-
-	FCameraCalibration DepthCalibration = Result.StealValue();
-	const FString PackagePath = InOptions->PackagePath.Path;
-	const FString DepthAssetName = InOptions->AssetName;
-
-	// Each camera has to have a depth image sequence.
-	InFootageCaptureData->DepthSequences.Empty();
-
-	IAssetTools& AssetTools = FModuleManager::GetModuleChecked<FAssetToolsModule>(TEXT("AssetTools")).Get();
-
-	FString UniqueDepthAssetName = 
-		UE::MetaHuman::Private::CreateUniqueAssetName(DepthAssetName, PackagePath);
-
-	UImgMediaSource* DepthImageSequence = Cast<UImgMediaSource>(AssetTools.CreateAsset(UniqueDepthAssetName, PackagePath, UImgMediaSource::StaticClass(), nullptr));
-	if (!DepthImageSequence)
-	{
-		FString Message = TEXT("Unable to create image sequence asset for depth images");
-		ShowErrorMessageDialog(Message);
-
-		return false;
-	}
-
-	DepthImageSequence->SetTokenizedSequencePath(DepthDirectory);
-
-	UImgMediaSource* FrameRateMin = *Algo::MinElement(InFootageCaptureData->ImageSequences, [](const UImgMediaSource* InLeft, const UImgMediaSource* InRight)
-	{
-		TLess<double> Less;
-		return Less(InLeft->FrameRateOverride.AsDecimal(), InRight->FrameRateOverride.AsDecimal());
-	});
-
-	DepthImageSequence->FrameRateOverride = FrameRateMin->FrameRateOverride;
-	DepthImageSequence->StartTimecode = ConvertLatestTimecodeToTargetRate(InFootageCaptureData->ImageSequences, FrameRateMin->FrameRateOverride);
-
-	InFootageCaptureData->DepthSequences.Add(DepthImageSequence);
-	// Adding twice to match the image sequences
-	InFootageCaptureData->DepthSequences.Add(DepthImageSequence);
-
-	TObjectPtr<UCameraCalibration> DuplicatedCameraCalibration = DuplicateReferenceAsset(ReferenceCameraCalibration, PackagePath);
-
-	bool bCreateCalibrationAssetResult = UE::MetaHuman::Private::CreateCalibrationAsset(DepthCalibration, PackagePath, DuplicatedCameraCalibration);
-	if (!bCreateCalibrationAssetResult)
-	{
-		return false;
-	}
-
-	InFootageCaptureData->CameraCalibrations.Empty();
-	InFootageCaptureData->CameraCalibrations.Add(DuplicatedCameraCalibration);
-
-	// Add MetaData
-	if (UPackage* AssetPackage = DepthImageSequence->GetPackage())
-	{
-#if WITH_METADATA
-		AssetPackage->GetMetaData().SetValue(DepthImageSequence, TEXT("CameraId"), *DepthCalibration.CameraId);
-#endif
-	}
-
-	InFootageCaptureData->MarkPackageDirty();
-
-	if (InOptions->bAutoSaveAssets)
-	{
-		SaveDepthProcessCreatedAssets(PackagePath);
 	}
 
 	ShowSuccessMessageDialog();
-
 	return true;
+}
+
+UMetaHumanGenerateDepthAsyncResult* UMetaHumanDepthGenerator::GenerateFootageDepth(
+	UFootageCaptureData* CaptureData,
+	UCameraCalibration* CameraCalibration,
+	bool bReplaceExistingDepth,
+	FMetaHumanDepthGenerationOptions Options)
+{
+	using namespace UE::AsyncFunctionResult;
+	using namespace UE::MetaHuman::DepthGeneration;
+
+	check(IsInGameThread());
+
+	// Cheap checks first; a rejection settles the result before it is returned, without a toast.
+	TOptional<FString> ArgumentError = ValidateDistanceRange(Options);
+	if (!ArgumentError)
+	{
+		ArgumentError = ValidateOutputPaths(Options);
+	}
+	if (!ArgumentError)
+	{
+		ArgumentError = ValidateCapture(CaptureData);
+	}
+
+	if (ArgumentError)
+	{
+		return MakeErrorResult<UMetaHumanGenerateDepthAsyncResult>(ArgumentError.GetValue());
+	}
+
+	// ValidateCapture rejects a null capture.
+	check(CaptureData);
+
+	TValueOrError<UCameraCalibration*, FString> Calibration = ResolveCalibration(CaptureData, CameraCalibration);
+	if (Calibration.HasError())
+	{
+		return MakeErrorResult<UMetaHumanGenerateDepthAsyncResult>(Calibration.GetError());
+	}
+
+	if (TOptional<FString> ReplaceError = ValidateReplaceExistingDepth(CaptureData, bReplaceExistingDepth))
+	{
+		return MakeErrorResult<UMetaHumanGenerateDepthAsyncResult>(ReplaceError.GetValue());
+	}
+
+	TValueOrError<FDepthGenerationParameters, FString> ParametersOrError = DeriveParameters(CaptureData, Calibration.GetValue(), Options);
+	if (ParametersOrError.HasError())
+	{
+		return MakeErrorResult<UMetaHumanGenerateDepthAsyncResult>(ParametersOrError.GetError());
+	}
+
+	if (TOptional<FString> FolderError = ValidateAssetFolder(ParametersOrError.GetValue().PackagePath))
+	{
+		return MakeErrorResult<UMetaHumanGenerateDepthAsyncResult>(FolderError.GetValue());
+	}
+
+	const FSoftObjectPath CapturePath(CaptureData);
+	if (!TryBeginGeneration(CapturePath))
+	{
+		return MakeErrorResult<UMetaHumanGenerateDepthAsyncResult>(MakeGenerationInProgressError(CaptureData->GetName()));
+	}
+
+	if (TOptional<FString> ServiceError = ValidateAgainstService(CaptureData, ParametersOrError.GetValue()))
+	{
+		EndGeneration(CapturePath);
+		return MakeErrorResult<UMetaHumanGenerateDepthAsyncResult>(ServiceError.GetValue());
+	}
+
+	UMetaHumanGenerateDepthAsyncResult* Result = NewObject<UMetaHumanGenerateDepthAsyncResult>();
+
+	// Read on the game thread: the capture's references change once generation succeeds.
+	const FSoftObjectPath PreviousCalibrationPath = CaptureData->CameraCalibrations.IsEmpty() || !IsValid(CaptureData->CameraCalibrations[0])
+		? FSoftObjectPath()
+		: FSoftObjectPath(CaptureData->CameraCalibrations[0]);
+	const FSoftObjectPath SourceCalibrationPath(Calibration.GetValue());
+	const FText CaptureName = FText::FromString(CaptureData->GetName());
+
+	Result->Start();
+	TSharedPtr<FCaptureProgressNotifier> Toast = Result->OpenProgressToast(
+		FText::Format(LOCTEXT("GenerateDepthToastTitleFmt", "Generating depth for {0}"), CaptureName), MakeProgressToastFormat());
+
+	// The worker holds the capture and calibration alive until it finishes.
+	Async(EAsyncExecution::ThreadPool,
+		[Result, Toast, Progress = Result->GetProgressState(), CaptureRef = TStrongObjectPtr<UFootageCaptureData>(CaptureData),
+		 CalibrationRef = TStrongObjectPtr<UCameraCalibration>(Calibration.GetValue()), Parameters = ParametersOrError.StealValue(),
+		 CapturePath, CaptureName, PreviousCalibrationPath, SourceCalibrationPath, bSaveAssets = Options.bSaveAssets]()
+		{
+			ON_SCOPE_EXIT
+			{
+				EndGeneration(CapturePath);
+				Result->Finish();
+			};
+
+			// GenerateDepth is synchronous and calls back on this thread.
+			std::atomic<int32> TotalFrames = 0;
+
+			FDepthGenerationCallbacks Callbacks;
+			Callbacks.OnInitialized = [&Toast, &Progress, &TotalFrames](const FDepthGenerationInitInfo& InInitInfo)
+			{
+				TotalFrames = InInitInfo.TotalFrameCount;
+				Progress->Set(0.0f);
+				if (Toast)
+				{
+					Toast->SetTotal(static_cast<float>(InInitInfo.TotalFrameCount));
+				}
+			};
+			Callbacks.OnProgress = [&Toast, &Progress, &TotalFrames](int32 InCompletedFrameCount)
+			{
+				// Held below 1 until the assets are created; GetProgress() reaches 1 only on success.
+				if (const int32 Total = TotalFrames.load(); Total > 0)
+				{
+					Progress->Raise(FMath::Min(static_cast<float>(InCompletedFrameCount) / static_cast<float>(Total), 0.99f));
+				}
+				if (Toast)
+				{
+					Toast->UpdateProgress(static_cast<float>(InCompletedFrameCount));
+				}
+			};
+			Callbacks.ShouldCancel = [Result]()
+			{
+				return Result->ShouldCancel();
+			};
+
+			TValueOrError<FDepthGenerationResult, FDepthGenerationError> Generated = GenerateDepth(CaptureRef.Get(), Parameters, Callbacks);
+
+			if (Generated.HasError())
+			{
+				const FDepthGenerationError& Error = Generated.GetError();
+				if (Toast)
+				{
+					// The toast shows the service's plain message; the label is for the script or AI caller.
+					Toast->FinishFailure(Error.Code == EDepthGenerationErrorCode::Canceled
+						? FText::Format(LOCTEXT("GenerateDepthToastCanceledFmt", "Depth generation for {0}: canceled"), CaptureName)
+						: FText::Format(LOCTEXT("GenerateDepthToastFailedFmt", "Depth generation failed for {0}: {1}"), CaptureName, FText::FromString(Error.Message)));
+				}
+
+				Result->SetError(ClassifyError(Error));
+				return;
+			}
+
+			const FDepthGenerationResult& Created = Generated.GetValue();
+			const FSoftObjectPath DepthImageSequencePath = IsValid(Created.DepthImageSequence) ? FSoftObjectPath(Created.DepthImageSequence) : FSoftObjectPath();
+			const FSoftObjectPath DepthCalibrationPath = IsValid(Created.CameraCalibration) ? FSoftObjectPath(Created.CameraCalibration) : FSoftObjectPath();
+
+			// Saving is not part of success: the assets exist on the capture either way, and an error here would only
+			// prompt a retry that creates a second set.
+			bool bSaved = false;
+			if (bSaveAssets)
+			{
+				bSaved = SaveCreatedAssets(DepthImageSequencePath, DepthCalibrationPath, CapturePath);
+				if (!bSaved)
+				{
+					UE_LOGF(LogMetaHumanDepthGeneration, Warning, "Generated depth for %ls but could not save the created assets or the capture; save them from the editor.",
+						*CapturePath.ToString());
+				}
+			}
+
+			FMetaHumanDepthGenerationResult Payload;
+			Payload.DepthImageSequenceAssetPath = DepthImageSequencePath;
+			Payload.DepthCameraCalibrationAssetPath = DepthCalibrationPath;
+			Payload.PreviousCameraCalibrationAssetPath = PreviousCalibrationPath;
+			Payload.SourceCameraCalibrationAssetPath = SourceCalibrationPath;
+			Payload.DepthFrameDirectory = Created.DepthDirectory;
+			Payload.DepthFrameCount = Created.GeneratedFrameCount;
+			Payload.bAssetsSaved = bSaved;
+
+			Progress->Set(1.0f);
+
+			if (Toast)
+			{
+				// The last progress tick may have been throttled away; report the final count so the toast is exact.
+				Toast->UpdateProgress(static_cast<float>(Created.GeneratedFrameCount));
+
+				const FText SuccessMessage = FText::Format(LOCTEXT("GenerateDepthToastSucceededFmt", "Generated depth for {0}"), CaptureName);
+				Toast->FinishSuccess(bSaveAssets && !bSaved
+					? FText::Format(LOCTEXT("GenerateDepthToastNotSavedFmt", "{0}. Not saved; see the Output Log."), SuccessMessage)
+					: SuccessMessage);
+			}
+
+			Result->SetValue(MoveTemp(Payload));
+		});
+
+	return Result;
 }
 
 #undef LOCTEXT_NAMESPACE

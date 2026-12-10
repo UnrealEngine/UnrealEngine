@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "RHIFeatureLevel.h"
 #include "RHIFwd.h" // IWYU pragma: keep
@@ -100,6 +101,11 @@ FShaderMaterialDerivedDefines RENDERCORE_API CalculateDerivedMaterialParameters(
 	// matching the logic in BasePassPixelShader.usf
 	Dst.OIT_ENABLED = (FEATURE_LEVEL >= ERHIFeatureLevel::SM5) && Mat.PROJECT_OIT && (Mat.MATERIALBLENDING_TRANSLUCENT || Mat.MATERIALBLENDING_ADDITIVE || Dst.MATERIAL_WORKS_WITH_DUAL_SOURCE_COLOR_BLENDING);
 
+	// matching the logic in BasePassPixelShader.usf (AVBOIT weighted accumulation MRTs): gate on the base pass PS
+	// permutation flag, and include AlphaComposite (translucent but excluded from MATERIALBLENDING_ANY_TRANSLUCENT).
+	Dst.AVBOIT_ENABLED = (FEATURE_LEVEL >= ERHIFeatureLevel::SM6) && Mat.PROJECT_AVBOIT && Mat.PERMUTATION_SUPPORTS_AVBOIT
+		&& (Dst.MATERIALBLENDING_ANY_TRANSLUCENT || Mat.MATERIALBLENDING_ALPHACOMPOSITE);
+
 	// There are 4 different ways of setting MRTs depending on which .usf file is the base shader, which sets defines which includes a different include file
 	// which may or may not override the current defines. Here is my best attempt at figuring out the logic.
 	if (Mat.IS_VIRTUAL_TEXTURE_MATERIAL)
@@ -173,6 +179,13 @@ FShaderMaterialDerivedDefines RENDERCORE_API CalculateDerivedMaterialParameters(
 			Dst.PIXELSHADEROUTPUT_MRT0 = true;
 			// we also need MRT for thin translucency due to dual blending if we are not on the fallback path
 			Dst.PIXELSHADEROUTPUT_MRT1 = (Dst.WRITES_VELOCITY_TO_GBUFFER || (Mat.DUAL_SOURCE_COLOR_BLENDING_ENABLED && Dst.MATERIAL_WORKS_WITH_DUAL_SOURCE_COLOR_BLENDING));
+
+			// AVBOIT weighted accumulation writes color / normalization / extinction to three MRTs
+			if (Dst.AVBOIT_ENABLED)
+			{
+				Dst.PIXELSHADEROUTPUT_MRT1 = true;
+				Dst.PIXELSHADEROUTPUT_MRT2 = true;
+			}
 		}
 	}
 	else

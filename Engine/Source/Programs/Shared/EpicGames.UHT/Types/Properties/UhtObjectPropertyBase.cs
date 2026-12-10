@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 using System;
 using System.Collections.Generic;
@@ -6,7 +7,6 @@ using System.Diagnostics.CodeAnalysis;
 using System.Text;
 using System.Text.Json.Serialization;
 using EpicGames.Core;
-using EpicGames.UHT.Exporters.CodeGen;
 using EpicGames.UHT.Tables;
 using EpicGames.UHT.Tokenizer;
 using EpicGames.UHT.Types;
@@ -242,40 +242,6 @@ namespace EpicGames.UHT.Types
 				case UhtObjectCppForm.VerseCastableConcreteType:
 				case UhtObjectCppForm.VerseCastableConcreteSubtype:
 					return cppForm;
-
-				default:
-					throw new NotImplementedException();
-			}
-		}
-
-		/// <summary>
-		/// Returns true if this CppForm needs a verse where clause
-		/// </summary>
-		/// <param name="cppForm">The form in question</param>
-		/// <returns>True if the verse name needs a where clause</returns>
-		public static bool NeedsWhereClause(this UhtObjectCppForm cppForm)
-		{
-			switch (cppForm)
-			{
-				case UhtObjectCppForm.NativeObject:
-				case UhtObjectCppForm.NativeClass:
-				case UhtObjectCppForm.TObjectPtrObject:
-				case UhtObjectCppForm.TObjectPtrClass:
-				case UhtObjectCppForm.TSoftObjectPtr:
-				case UhtObjectCppForm.TSoftClassPtr:
-				case UhtObjectCppForm.TInterfaceInstance:
-				case UhtObjectCppForm.TSubclassOf:
-					return false;
-
-				case UhtObjectCppForm.VerseType:
-				case UhtObjectCppForm.VerseSubtype:
-				case UhtObjectCppForm.VerseCastableType:
-				case UhtObjectCppForm.VerseCastableSubtype:
-				case UhtObjectCppForm.VerseConcreteType:
-				case UhtObjectCppForm.VerseConcreteSubtype:
-				case UhtObjectCppForm.VerseCastableConcreteType:
-				case UhtObjectCppForm.VerseCastableConcreteSubtype:
-					return true;
 
 				default:
 					throw new NotImplementedException();
@@ -560,6 +526,63 @@ namespace EpicGames.UHT.Types
 					throw new NotImplementedException();
 			}
 		}
+
+		/// <summary>
+		/// Based on the cpp form, return the cpp template type
+		/// </summary>
+		/// <param name="cppForm">The form in question</param>
+		public static string GetCppTypeText(this UhtObjectCppForm cppForm)
+		{
+			switch (cppForm)
+			{
+				case UhtObjectCppForm.NativeObject:
+				case UhtObjectCppForm.NativeClass:
+					return String.Empty;
+
+				case UhtObjectCppForm.TObjectPtrObject:
+				case UhtObjectCppForm.TObjectPtrClass:
+					return "TObjectPtr";
+
+				case UhtObjectCppForm.TSoftObjectPtr:
+					return "TSoftObjectPtr";
+
+				case UhtObjectCppForm.TSoftClassPtr:
+					return "TSoftClassPtr";
+
+				case UhtObjectCppForm.TInterfaceInstance:
+					return "TInterfaceInstance";
+
+				case UhtObjectCppForm.VerseType:
+					return "verse::type";
+
+				case UhtObjectCppForm.VerseSubtype:
+					return "verse::subtype";
+
+				case UhtObjectCppForm.VerseCastableType:
+					return "verse::castable_type";
+
+				case UhtObjectCppForm.VerseCastableSubtype:
+					return "verse::castable_subtype";
+
+				case UhtObjectCppForm.VerseConcreteType:
+					return "verse::concrete_type";
+
+				case UhtObjectCppForm.VerseConcreteSubtype:
+					return "verse::concrete_subtype";
+
+				case UhtObjectCppForm.VerseCastableConcreteType:
+					return "verse::castable_concrete_type";
+
+				case UhtObjectCppForm.VerseCastableConcreteSubtype:
+					return "verse::castable_concrete_subtype";
+
+				case UhtObjectCppForm.TSubclassOf:
+					return "TSubclassOf";
+
+				default:
+					throw new NotImplementedException();
+			}
+		}
 	}
 	#endregion
 
@@ -595,7 +618,6 @@ namespace EpicGames.UHT.Types
 
 		/// <inheritdoc/>
 		protected override string CodeGenParamsFlags => CppForm.GetCodeGenParamsFlags();
-
 
 		/// <summary>
 		/// Originally referenced class when property is created.
@@ -763,7 +785,7 @@ namespace EpicGames.UHT.Types
 		}
 
 		/// <inheritdoc/>
-		protected override bool NeedsGCBarrierWhenPassedToFunctionImpl(UhtFunction function)
+		protected override bool NeedsGCBarrierWhenPassedToFunctionInternal()
 		{
 			Type type = GetType();
 			return type == typeof(UhtObjectProperty)
@@ -771,24 +793,88 @@ namespace EpicGames.UHT.Types
 		}
 
 		/// <summary>
+		/// Any name prefixed with __ must be adjusted for the signature.  This system needs to be replaced so that
+		/// we don't depend on specific argument names.  But this is ok for now.
+		/// </summary>
+		private string VerseSignatureName
+		{
+			get
+			{
+				if (SourceName.StartsWith("__", StringComparison.Ordinal))
+				{
+					return $"__dupe___unnamed_parameter_{SourceName[2..]}";
+				}
+				else
+				{
+					return SourceName;
+				}
+			}
+		}
+
+		/// <summary>
 		/// Append the mangled name for all object types
 		/// </summary>
 		/// <param name="builder">Destination builder</param>
 		/// <param name="type">Underlying type</param>
+		/// <param name="isTemplateArgument">If true, this is contained within something such as a TMap</param>
+		/// <param name="nonTemplateTypeName">The non-template version of the type</param>
+		/// <param name="templateTypeName">The template version of the type</param>
+		/// <returns></returns>
+		private StringBuilder AppendVerseMangledType(StringBuilder builder, UhtClass type, bool isTemplateArgument, string nonTemplateTypeName, string templateTypeName)
+		{
+			// When generating template argument, we always use the actual type.  However, there are three 
+			// variants which complicate things.
+			if (isTemplateArgument)
+			{
+				if (type.IsVerseField)
+				{
+					builder.Append(templateTypeName).Append('(').AppendVerseScopeAndName(type, UhtVerseNameMode.Default).Append(')');
+				}
+				else
+				{
+					builder.Append(nonTemplateTypeName);
+				}
+			}
+
+			// For non-template types, we always use the variable name.  This is to create a referencable type declaration.  Sadly, 
+			// with the type missing from the signature, there could be conflicts where two functions use the same argument name 
+			// but different types.
+			else
+			{
+				builder.Append(VerseSignatureName);
+			}
+			return builder;
+		}
+
+		/// <summary>
+		/// Append the mangled name for all object types.  This is used when generating a verse function's signature
+		/// </summary>
+		/// <param name="builder">Destination builder</param>
+		/// <param name="type">Underlying type</param>
+		/// <param name="isTemplateArgument">If true, this is contained within something such as a TMap</param>
 		/// <returns>Builder</returns>
-		protected StringBuilder AppendVerseMangledType(StringBuilder builder, UhtClass type)
+		protected StringBuilder AppendVerseMangledType(StringBuilder builder, UhtClass type, bool isTemplateArgument)
 		{
 			switch (CppForm)
 			{
 				case UhtObjectCppForm.VerseType:
 				case UhtObjectCppForm.VerseSubtype:
+					AppendVerseMangledType(builder, type, isTemplateArgument, "type", "subtype");
+					break;
+
 				case UhtObjectCppForm.VerseCastableType:
 				case UhtObjectCppForm.VerseCastableSubtype:
+					AppendVerseMangledType(builder, type, isTemplateArgument, "castable_type", "castable_subtype");
+					break;
+
 				case UhtObjectCppForm.VerseConcreteType:
 				case UhtObjectCppForm.VerseConcreteSubtype:
+					AppendVerseMangledType(builder, type, isTemplateArgument, "concrete_type", "concrete_subtype");
+					break;
+
 				case UhtObjectCppForm.VerseCastableConcreteType:
 				case UhtObjectCppForm.VerseCastableConcreteSubtype:
-					builder.Append(SourceName);
+					AppendVerseMangledType(builder, type, isTemplateArgument, "castable_concrete_type", "castable_concrete_subtype");
 					break;
 
 				case UhtObjectCppForm.NativeObject:
@@ -826,7 +912,7 @@ namespace EpicGames.UHT.Types
 			{
 				case UhtObjectCppForm.NativeObject:
 				case UhtObjectCppForm.NativeClass:
-					builder.Append(Class.Namespace.FullSourceName).Append(Class.SourceName);
+					builder.Append(ReferencedClass.Namespace.FullSourceName).Append(ReferencedClass.SourceName);
 					if (!isIsWrappedType)
 					{
 						builder.Append('*');
@@ -835,64 +921,25 @@ namespace EpicGames.UHT.Types
 
 				case UhtObjectCppForm.TObjectPtrObject:
 				case UhtObjectCppForm.TObjectPtrClass:
-					builder.Append("TObjectPtr<").Append(Class.Namespace.FullSourceName).Append(Class.SourceName).Append('>');
-					break;
-
 				case UhtObjectCppForm.TSoftObjectPtr:
-					builder.Append("TSoftObjectPtr<").Append(Class.Namespace.FullSourceName).Append(Class.SourceName).Append('>');
-					break;
-
 				case UhtObjectCppForm.TSoftClassPtr:
-					builder.Append("TSoftObjectPtr<").Append(Class.Namespace.FullSourceName).Append(Class.SourceName).Append('>');
-					break;
-
 				case UhtObjectCppForm.TSubclassOf:
-					builder.Append("TSubclassOf<");
-					if (MetaClass != null)
-					{
-						builder.Append(MetaClass.Namespace.FullSourceName).Append(MetaClass.SourceName);
-					}
-					else
-					{
-						builder.Append("UClass");
-					}
-					builder.Append('>');
+				case UhtObjectCppForm.VerseSubtype:
+				case UhtObjectCppForm.VerseCastableSubtype:
+				case UhtObjectCppForm.VerseConcreteSubtype:
+				case UhtObjectCppForm.VerseCastableConcreteSubtype:
+					builder.Append($"{CppForm.GetCppTypeText()}<{ReferencedClass.Namespace.FullSourceName}{ReferencedClass.SourceName}>");
 					break;
 
 				case UhtObjectCppForm.VerseType:
-					builder.Append("verse::type");
-					break;
-
-				case UhtObjectCppForm.VerseSubtype:
-					builder.Append("verse::subtype<").Append(Class.Namespace.FullSourceName).Append(Class.SourceName).Append('>');
-					break;
-
 				case UhtObjectCppForm.VerseCastableType:
-					builder.Append("verse::castable_type");
-					break;
-
-				case UhtObjectCppForm.VerseCastableSubtype:
-					builder.Append("verse::castable_subtype<").Append(Class.Namespace.FullSourceName).Append(Class.SourceName).Append('>');
-					break;
-
 				case UhtObjectCppForm.VerseConcreteType:
-					builder.Append("verse::concrete_type");
-					break;
-
-				case UhtObjectCppForm.VerseConcreteSubtype:
-					builder.Append("verse::concrete_subtype<").Append(Class.Namespace.FullSourceName).Append(Class.SourceName).Append('>');
-					break;
-
 				case UhtObjectCppForm.VerseCastableConcreteType:
-					builder.Append("verse::castable_concrete_type");
-					break;
-
-				case UhtObjectCppForm.VerseCastableConcreteSubtype:
-					builder.Append("verse::castable_concrete_subtype<").Append(Class.Namespace.FullSourceName).Append(Class.SourceName).Append('>');
+					builder.Append(CppForm.GetCppTypeText());
 					break;
 
 				case UhtObjectCppForm.TInterfaceInstance:
-					builder.Append("TInterfaceInstance<").Append(ReferencedClass.Namespace.FullSourceName).AppendClassSourceNameOrInterfaceProxyName(ReferencedClass).Append('>');
+					builder.Append(CppForm.GetCppTypeText()).Append('<').Append(ReferencedClass.Namespace.FullSourceName).AppendClassSourceNameOrInterfaceProxyName(ReferencedClass).Append('>');
 					break;
 
 				default:
@@ -905,20 +952,51 @@ namespace EpicGames.UHT.Types
 			return builder;
 		}
 
+		/// <inheritdoc/>
+
+		public override void CollectVerseWhereIdentifiers(ref UhtVerseWhereCollection collection, bool isTemplateArgument)
+		{
+			switch (CppForm)
+			{
+				case UhtObjectCppForm.NativeObject:
+				case UhtObjectCppForm.NativeClass:
+				case UhtObjectCppForm.TObjectPtrObject:
+				case UhtObjectCppForm.TObjectPtrClass:
+				case UhtObjectCppForm.TSoftObjectPtr:
+				case UhtObjectCppForm.TSoftClassPtr:
+				case UhtObjectCppForm.TInterfaceInstance:
+				case UhtObjectCppForm.TSubclassOf:
+					break;
+
+				case UhtObjectCppForm.VerseType:
+				case UhtObjectCppForm.VerseSubtype:
+				case UhtObjectCppForm.VerseCastableType:
+				case UhtObjectCppForm.VerseCastableSubtype:
+				case UhtObjectCppForm.VerseConcreteType:
+				case UhtObjectCppForm.VerseConcreteSubtype:
+				case UhtObjectCppForm.VerseCastableConcreteType:
+				case UhtObjectCppForm.VerseCastableConcreteSubtype:
+					if (!isTemplateArgument)
+					{
+						collection.Add(VerseSignatureName);
+					}
+					break;
+
+				default:
+					throw new NotImplementedException();
+			}
+		}
+
 		#region Keywords
 		[UhtPropertyType(Keyword = "TSubclassOf")]
 		[SuppressMessage("CodeQuality", "IDE0051:Remove unused private members", Justification = "Attribute accessed method")]
 		[SuppressMessage("Style", "IDE0060:Remove unused parameter", Justification = "Attribute accessed method")]
-		private static UhtClassProperty? SubclassOfProperty(UhtPropertyResolveArgs args)
+		private static UhtProperty? SubclassOfProperty(UhtPropertyResolveArgs args)
 		{
-			UhtClass? metaClass = args.ParseTemplateClass();
-			if (metaClass == null)
+			return args.ParseTemplateClassProperty(UhtTemplateObjectMode.ClassNoConst, (propertyClass, typeStartPos) =>
 			{
-				return null;
-			}
-
-			// With TSubclassOf, MetaClass is used as a class limiter.  
-			return new UhtClassProperty(args.PropertySettings, UhtObjectCppForm.TSubclassOf, metaClass);
+				return new UhtClassProperty(args.PropertySettings, UhtObjectCppForm.TSubclassOf, propertyClass);
+			});
 		}
 
 		[UhtPropertyType(Keyword = "TNonNullPtr")]
@@ -934,7 +1012,7 @@ namespace EpicGames.UHT.Types
 		[SuppressMessage("Style", "IDE0060:Remove unused parameter", Justification = "Attribute accessed method")]
 		private static UhtProperty? ObjectPtrProperty(UhtPropertyResolveArgs args)
 		{
-			return args.ParseTemplateObjectProperty(UhtTemplateObjectMode.Normal, (referencedClass, typeStartPos) =>
+			return args.ParseTemplateClassProperty(UhtTemplateObjectMode.Class, (referencedClass, typeStartPos) =>
 			{
 				args.ConditionalLogPointerUsage(args.Config.ObjectPtrMemberBehavior, "ObjectPtr", typeStartPos, null);
 				if (referencedClass.IsChildOf(args.Session.UClass))
@@ -962,7 +1040,7 @@ namespace EpicGames.UHT.Types
 		[SuppressMessage("Style", "IDE0060:Remove unused parameter", Justification = "Attribute accessed method")]
 		private static UhtProperty? VerseSubTypeProperty(UhtPropertyResolveArgs args)
 		{
-			return args.ParseTemplateObjectProperty(UhtTemplateObjectMode.Normal, (referencedClass, typeStartPos) =>
+			return args.ParseTemplateClassProperty(UhtTemplateObjectMode.ClassNoConst, (referencedClass, typeStartPos) =>
 			{
 				return new UhtVerseClassProperty(args.PropertySettings, UhtObjectCppForm.VerseSubtype, referencedClass);
 			});
@@ -981,7 +1059,7 @@ namespace EpicGames.UHT.Types
 		[SuppressMessage("Style", "IDE0060:Remove unused parameter", Justification = "Attribute accessed method")]
 		private static UhtProperty? VerseCastableSubtypeProperty(UhtPropertyResolveArgs args)
 		{
-			return args.ParseTemplateObjectProperty(UhtTemplateObjectMode.Normal, (referencedClass, typeStartPos) =>
+			return args.ParseTemplateClassProperty(UhtTemplateObjectMode.ClassNoConst, (referencedClass, typeStartPos) =>
 			{
 				return new UhtVerseClassProperty(args.PropertySettings, UhtObjectCppForm.VerseCastableSubtype, referencedClass);
 			});
@@ -1000,7 +1078,7 @@ namespace EpicGames.UHT.Types
 		[SuppressMessage("Style", "IDE0060:Remove unused parameter", Justification = "Attribute accessed method")]
 		private static UhtProperty? VerseConcreteSubtypeProperty(UhtPropertyResolveArgs args)
 		{
-			return args.ParseTemplateObjectProperty(UhtTemplateObjectMode.Normal, (referencedClass, typeStartPos) =>
+			return args.ParseTemplateClassProperty(UhtTemplateObjectMode.ClassNoConst, (referencedClass, typeStartPos) =>
 			{
 				return new UhtVerseClassProperty(args.PropertySettings, UhtObjectCppForm.VerseConcreteSubtype, referencedClass);
 			});
@@ -1019,7 +1097,7 @@ namespace EpicGames.UHT.Types
 		[SuppressMessage("Style", "IDE0060:Remove unused parameter", Justification = "Attribute accessed method")]
 		private static UhtProperty? VerseCastableConcreteSubtypeProperty(UhtPropertyResolveArgs args)
 		{
-			return args.ParseTemplateObjectProperty(UhtTemplateObjectMode.Normal, (referencedClass, typeStartPos) =>
+			return args.ParseTemplateClassProperty(UhtTemplateObjectMode.ClassNoConst, (referencedClass, typeStartPos) =>
 			{
 				return new UhtVerseClassProperty(args.PropertySettings, UhtObjectCppForm.VerseCastableConcreteSubtype, referencedClass);
 			});
@@ -1030,7 +1108,7 @@ namespace EpicGames.UHT.Types
 		[SuppressMessage("Style", "IDE0060:Remove unused parameter", Justification = "Attribute accessed method")]
 		private static UhtProperty? TInterfaceInstanceProperty(UhtPropertyResolveArgs args)
 		{
-			return args.ParseTemplateObjectProperty(UhtTemplateObjectMode.NativeInterfaceProxy, (referencedClass, typeStartPos) =>
+			return args.ParseTemplateClassProperty(UhtTemplateObjectMode.NativeInterfaceProxy, (referencedClass, typeStartPos) =>
 			{
 				return new UhtObjectProperty(args.PropertySettings, UhtObjectCppForm.TInterfaceInstance, referencedClass);
 			});

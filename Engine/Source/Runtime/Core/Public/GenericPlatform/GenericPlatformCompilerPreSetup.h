@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -14,6 +15,10 @@
 
 #ifndef PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	#define PRAGMA_ENABLE_DEPRECATION_WARNINGS
+#endif
+
+#ifndef PRAGMA_SUPPRESS_NEXT_DEPRECATION_WARNING
+	#define PRAGMA_SUPPRESS_NEXT_DEPRECATION_WARNING
 #endif
 
 #ifndef EMIT_CUSTOM_WARNING_AT_LINE

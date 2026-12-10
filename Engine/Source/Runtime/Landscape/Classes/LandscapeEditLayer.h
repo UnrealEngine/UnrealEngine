@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -45,64 +46,6 @@ class ULandscapeEditLayerBase : public UObject
 #endif // CPP && WITH_EDITOR
 {
 	GENERATED_BODY()
-
-public:
-	class UE_DEPRECATED(5.7, "Expose custom actions to the editor with IEditLayerCustomization and RegisterCustomEditLayerClassLayout") FEditLayerAction
-	{
-		FEditLayerAction() = delete;
-
-	public:
-		class UE_DEPRECATED(5.7, "Expose custom actions to the editor with IEditLayerCustomization and RegisterCustomEditLayerClassLayout") FExecuteParams
-		{
-			FExecuteParams() = delete;
-
-		public:
-			FExecuteParams(const ULandscapeEditLayerBase* InEditLayer, ALandscape* InLandscape)
-				: EditLayer(InEditLayer)
-				, Landscape(InLandscape)
-			{
-				check((InEditLayer != nullptr) && (InLandscape != nullptr));
-			}
-
-			inline const ULandscapeEditLayerBase* GetEditLayer() const { return EditLayer; }
-			inline ALandscape* GetLandscape() const { return Landscape; }
-
-		private:
-			const ULandscapeEditLayerBase* EditLayer = nullptr;
-			const FLandscapeLayer* Layer = nullptr;
-			ALandscape* Landscape = nullptr;
-		};
-
-		struct UE_DEPRECATED(5.7, "Expose custom actions to the editor with IEditLayerCustomization and RegisterCustomEditLayerClassLayout") FExecuteResult
-		{
-			FExecuteResult() = default;
-			FExecuteResult(bool bInSuccess, const FText& InReason = FText())
-				: bSuccess(bInSuccess)
-				, Reason(InReason)
-			{}
-
-			bool bSuccess = true;
-			FText Reason;
-		};
-
-		DECLARE_DELEGATE_RetVal_OneParam(FExecuteResult, FExecuteDelegate, const FExecuteParams& /*InParams*/);
-		DECLARE_DELEGATE_RetVal_TwoParams(bool, FCanExecuteDelegate, const FExecuteParams& /*InParams*/, FText& /*OutReason*/);
-
-		FEditLayerAction(const FText& InLabel, const FExecuteDelegate& InExecuteDelegate, const FCanExecuteDelegate& InCanExecuteDelegate)
-			: Label(InLabel)
-			, ExecuteDelegate(InExecuteDelegate)
-			, CanExecuteDelegate(InCanExecuteDelegate)
-		{}
-
-		inline const FText& GetLabel() const { return Label; }
-		inline const FExecuteDelegate& GetExecuteDelegate() const { return ExecuteDelegate; }
-		inline const FCanExecuteDelegate& GetCanExecuteDelegate() const { return CanExecuteDelegate; }
-
-	private:
-		FText Label;
-		FExecuteDelegate ExecuteDelegate;
-		FCanExecuteDelegate CanExecuteDelegate;
-	};
 
 public:
 	/**
@@ -159,6 +102,7 @@ public:
 	 * @param InType : tool target type (Heightmap, Weightmap, Visibility) 
 	 * @return true if the layer supports alpha for a given target type
 	 */
+	UFUNCTION(meta = (PythonCallable))
 	LANDSCAPE_API virtual bool SupportsAlphaForTargetType(ELandscapeToolTargetType InType) const;
 
 	/**
@@ -171,6 +115,15 @@ public:
 	LANDSCAPE_API virtual void SetAlphaForTargetType(ELandscapeToolTargetType InType, float InNewValue, bool bInModify, EPropertyChangeType::Type InChangeType);
 
 	/**
+	 * Sets the alpha value for a given target type. Raises if the edit layer is locked and the value would change
+	 * @param InType : the type of target (Heightmap, Weightmap) on which to set the alpha
+	 * @param InNewValue : the new alpha value
+	 * @param bInModify : true when Modify() needs to be called
+	 */
+	UFUNCTION(meta = (PythonCallable, ScriptName="SetAlphaForTargetType"))
+	UE_INTERNAL LANDSCAPE_API void SetAlphaForTargetType_Script(ELandscapeToolTargetType InType, float InNewValue, bool bInModify = true);
+
+	/**
 	 * Gets the alpha value for a given target type
 	 * @param InType : tool target type (Heightmap, Weightmap, Visibility) 
 	 * @return the alpha value for a given target type
@@ -178,9 +131,24 @@ public:
 	LANDSCAPE_API virtual float GetAlphaForTargetType(ELandscapeToolTargetType InType) const;
 
 	/**
+	 * Gets the alpha value for a given target type
+	 * @param InType : the type of target (Heightmap, Weightmap) to get the alpha of
+	 * @return the alpha value for a given target type
+	 */
+	UFUNCTION(meta = (PythonCallable, ScriptName="GetAlphaForTargetType"))
+	UE_INTERNAL LANDSCAPE_API float GetAlphaForTargetType_Script(ELandscapeToolTargetType InType) const;
+
+	/**
 	* @return the valid alpha value interval for a given target type
 	*/
 	LANDSCAPE_API virtual FFloatInterval GetAlphaRangeForTargetType(ELandscapeToolTargetType InType) const;
+
+	/**
+	 * @param InType : the type of target (Heightmap, Weightmap) to get the alpha interval of
+	 * @return the valid alpha value interval for a given target type
+	 */
+	UFUNCTION(meta = (PythonCallable, ScriptName="GetAlphaRangeForTargetType"))
+	UE_INTERNAL LANDSCAPE_API FFloatInterval GetAlphaRangeForTargetType_Script(ELandscapeToolTargetType InType) const;
 
 	/**
 	 * Sets the layer's Guid value
@@ -189,16 +157,53 @@ public:
 	 */
 	LANDSCAPE_API virtual void SetGuid(const FGuid& InGuid, bool bInModify);
 
+	/**
+	 * @return the layer's Guid
+	 */
+	UFUNCTION(meta = (PythonCallable))
 	LANDSCAPE_API virtual const FGuid& GetGuid() const;
 
 	/**
 	 * Sets the layer's Name value
 	 * @param InName : the new Name value
 	 * @param bInModify : true when Modify() needs to be called
+	 *
+	 * Do not use in new code, use SetLayerName. Will become deprecated.
+	 * 
+	 * TODO [mans.isaksson]: Deprecate this function.
 	 */
 	LANDSCAPE_API virtual void SetName(FName InName, bool bInModify);
 
+	/**
+	 * @return the layer's Name
+	 *
+	 * Do not use in new code, use GetLayerName: this hides UObject::GetName, so the same object returns its layer name or its object name
+	 * depending on the type of the pointer it is called through. Will become deprecated.
+	 * 
+	 * TODO [mans.isaksson]: Deprecate this function.
+	 */
 	LANDSCAPE_API virtual FName GetName() const;
+
+	/**
+	 * Sets the layer's Name value
+	 * @param InName : The new Name value.
+	 * @param bInModify : true when Modify() needs to be called
+	 */
+	LANDSCAPE_API void SetLayerName(FName InName, bool bInModify);
+
+	/**
+	 * Sets the layer's Name value. Raises if the edit layer is locked and the name would change
+	 * @param InName : The new Name value.
+	 * @param bInModify : true when Modify() needs to be called
+	 */
+	UFUNCTION(meta = (PythonCallable, ScriptName = "SetLayerName"))
+	UE_INTERNAL LANDSCAPE_API void SetLayerName_Script(FName InName, bool bInModify = true);
+
+	/**
+	 * @return the layer's Name
+	 */
+	UFUNCTION(meta = (PythonCallable))
+	LANDSCAPE_API FName GetLayerName() const;
 
 	/**
 	 * Sets the layer's visibility value
@@ -206,7 +211,19 @@ public:
 	 * @param bInModify : true when Modify() needs to be called
 	 */
 	LANDSCAPE_API virtual void SetVisible(bool bInVisible, bool bInModify);
+
+	/**
+	 * Sets the layer's visibility value. Raises if the edit layer is locked and the visibility would change
+	 * @param bInVisible : true to set visible, false to set invisible
+	 * @param bInModify : true when Modify() needs to be called
+	 */
+	UFUNCTION(meta = (PythonCallable, ScriptName = "SetVisible"))
+	UE_INTERNAL LANDSCAPE_API void SetVisible_Script(bool bInVisible, bool bInModify = true);
 	
+	/**
+	 * @return true if the layer is visible
+	 */
+	UFUNCTION(meta = (PythonCallable))
 	LANDSCAPE_API virtual bool IsVisible() const;
 
 	/**
@@ -216,6 +233,18 @@ public:
 	 */
 	LANDSCAPE_API virtual void SetLocked(bool bInLocked, bool bInModify);
 
+	/**
+	 * Sets the layer's locked value
+	 * @param bInLocked : true to lock layer, false to unlock
+	 * @param bInModify : true when Modify() needs to be called
+	 */
+	UFUNCTION(meta = (PythonCallable, ScriptName = "SetLocked"))
+	UE_INTERNAL LANDSCAPE_API void SetLocked_Script(bool bInLocked, bool bInModify = true);
+
+	/**
+	 * @return true if the layer is locked (its properties cannot be edited)
+	 */
+	UFUNCTION(meta = (PythonCallable))
 	LANDSCAPE_API virtual bool IsLocked() const;
 
 	/**
@@ -266,14 +295,6 @@ public:
 	UFUNCTION(BlueprintCallable, DisplayName = GetName, Category = "Landscape|Editor", meta = (DevelopmentOnly))
 	FName GetNameBP() const;
 
-	UE_DEPRECATED(5.7, "Register custom context menu actions using RegisterCustomEditLayerClassLayout from ILandscapeEditorModule")
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	virtual TArray<FEditLayerAction> GetActions() const 
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-	{ 
-		return {}; 
-	}
-
 	/**
 	* @return a list of UObjects that this layers needs in order to render properly. This is necessary to avoid trying to render a layer while some of its
 	*  resources are not fully ready. 
@@ -317,46 +338,45 @@ protected:
 	LANDSCAPE_API virtual void PostEditUndo() override;
 	LANDSCAPE_API virtual bool CanEditChange(const FProperty* InProperty) const override;
 	// End UObject implementation
-#endif // WITH_EDITOR
 
-#if WITH_EDITORONLY_DATA
-	// Setters for UPROPERTY (should be used for blueprint setters eventually) :  
-	void SetGuidInternal(const FGuid& InGuid);
-	void SetNameInternal(FName InName);
-	void SetVisibleInternal(bool bInVisible);
-	void SetLockedInternal(bool bInLocked);
-	void SetHeightmapAlphaInternal(float InNewValue);
-	void SetWeightmapAlphaInternal(float InNewValue);
-	// Marked as UE_INTERNAL to prevent external usage before blend refactor with the introduction of blend groups and premultiplied alpha blending
-	UE_INTERNAL void SetWeightmapLayerAllocationBlendInternal(const TMap<TObjectPtr<ULandscapeLayerInfoObject>, bool>& InWeightmapLayerAllocationBlend);
-#endif // WITH_EDITORONLY_DATA
-
-#if WITH_EDITOR
 	/** Internal function that returns a reference to the alpha value corresponding to a given target type (HeightmapAlpha, WeightmapAlpha, ...) */
 	float& GetAlphaForTargetTypeRef(ELandscapeToolTargetType InType);
+	/** Raises a script error and returns true when the layer has no alpha for the target type */
+	bool RaiseIfAlphaIsUnsupported(ELandscapeToolTargetType InType) const;
+	/** Raises a script error and returns true when the layer was deleted from the landscape that owned it */
+	bool RaiseIfRemovedFromLandscape() const;
+	/** Raises a script error and returns true when the layer is locked, for the changes the editor UI refuses on a locked layer */
+	bool RaiseIfLocked() const;
 	/** Internal function that returns the alpha FProperty corresponding to a given target type (HeightmapAlpha, WeightmapAlpha, ...)  */
 	FProperty* GetAlphaPropertyForTargetType(ELandscapeToolTargetType InType) const;
 	/** Internal function meant to be called whenever the edit layer data changes, broadcast the OnLayerDataChanged event */
 	void BroadcastOnLayerDataChanged(const FPropertyChangedEvent& InPropertyChangeEvent, bool bInUserTriggered, bool bRequiresLandscapeUpdate, bool bInHasValueChanged);
 #endif // WITH_EDITOR
+
 protected:
 #if WITH_EDITORONLY_DATA
-	UPROPERTY(Setter = "SetGuidInternal", meta = (EditCondition = "!bLocked"))
+	UE_DEPRECATED(6.0, "Property will be made private. Use public Getters/Setter instead.")
+	UPROPERTY()
 	FGuid Guid = FGuid::NewGuid();
 
-	UPROPERTY(Setter = "SetNameInternal", meta = (EditCondition = "!bLocked"))
+	UE_DEPRECATED(6.0, "Property will be made private. Use public Getters/Setter instead.")
+	UPROPERTY()
 	FName LayerName = NAME_None;
 
-	UPROPERTY(Category = "Edit Layer", EditAnywhere, Setter = "SetVisibleInternal", meta = (EditCondition = "!bLocked"))
+	UE_DEPRECATED(6.0, "Property will be made private. Use public Getters/Setter instead.")
+	UPROPERTY(Category = "Edit Layer", EditAnywhere, meta = (EditCondition = "!bLocked"))
 	bool bVisible = true;
 
-	UPROPERTY(Category = "Edit Layer", EditAnywhere, Setter = "SetLockedInternal")
+	UE_DEPRECATED(6.0, "Property will be made private. Use public Getters/Setter instead.")
+	UPROPERTY(Category = "Edit Layer", EditAnywhere)
 	bool bLocked = false;
 
-	UPROPERTY(Category = "Edit Layer", EditAnywhere, Setter = "SetHeightmapAlphaInternal", meta = (UIMin = "-1.0", UIMax = "1.0", ClampMin = "-1.0", ClampMax = "1.0", EditCondition = "!bLocked"))
+	UE_DEPRECATED(6.0, "Property will be made private. Use public Getters/Setter instead.")
+	UPROPERTY(Category = "Edit Layer", EditAnywhere, meta = (UIMin = "-1.0", UIMax = "1.0", ClampMin = "-1.0", ClampMax = "1.0", EditCondition = "!bLocked"))
 	float HeightmapAlpha = 1.0f;
 
-	UPROPERTY(Category = "Edit Layer", EditAnywhere, Setter = "SetWeightmapAlphaInternal", meta = (UIMin = "0.0", UIMax = "1.0", ClampMin = "0.0", ClampMax = "1.0", EditCondition = "!bLocked"))
+	UE_DEPRECATED(6.0, "Property will be made private. Use public Getters/Setter instead.")
+	UPROPERTY(Category = "Edit Layer", EditAnywhere, meta = (UIMin = "0.0", UIMax = "1.0", ClampMin = "0.0", ClampMax = "1.0", EditCondition = "!bLocked"))
 	float WeightmapAlpha = 1.0f;
 
 	// TODO: This might be removed once more things are moved from FLandscapeLayer to ULandscapeLayer
@@ -370,7 +390,7 @@ private:
 
 	mutable FOnLayerDataChanged OnLayerDataChangedDelegate;
 
-	UPROPERTY(Setter = "SetWeightmapLayerAllocationBlendInternal", meta = (EditCondition = "!bLocked"))
+	UPROPERTY()
 	TMap<TObjectPtr<ULandscapeLayerInfoObject>, bool> WeightmapLayerAllocationBlend; // True -> Substractive, False -> Add
 #endif //WITH_EDITORONLY_DATA
 };
@@ -460,6 +480,7 @@ public:
 	virtual bool SupportsBeingCollapsedAway() const override { return false; } // this is a procedural and therefore cannot be collapsed 
 	virtual FString GetDefaultName() const override { return TEXT("Splines"); }
 #if WITH_EDITOR
+	UE_INTERNAL_OVERRIDE
 	virtual ELandscapeBlendMode GetBlendMode() const override { return ELandscapeBlendMode::LSBM_AlphaBlend; };
 	bool SupportsAlphaForTargetType(ELandscapeToolTargetType InType) const override { return false; };
 	virtual float GetAlphaForTargetType(ELandscapeToolTargetType InType) const override { return 1.0f; };

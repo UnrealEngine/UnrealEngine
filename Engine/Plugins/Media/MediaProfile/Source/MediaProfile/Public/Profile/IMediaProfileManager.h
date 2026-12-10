@@ -1,17 +1,20 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
 #include "CoreMinimal.h"
 
+#define UE_API MEDIAPROFILE_API
+
 class UMediaProfile;
 class UProxyMediaSource;
 class UProxyMediaOutput;
 
-class MEDIAPROFILE_API IMediaProfileManager
+class IMediaProfileManager
 {
 public:
-	static IMediaProfileManager& Get();
+	static UE_API IMediaProfileManager& Get();
 
 	/** IMediaProfileManager structors */
 	virtual ~IMediaProfileManager() {}
@@ -34,3 +37,5 @@ public:
 	/** Delegate for media profile changed event */
 	virtual FOnMediaProfileChanged& OnMediaProfileChanged() = 0;
 };
+
+#undef UE_API

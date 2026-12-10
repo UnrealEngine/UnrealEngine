@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -78,7 +79,7 @@ struct FMassCustomMovementTag : public FMassTag
 };
 
 /** Parameters describing how this mass agent should move */
-USTRUCT()
+USTRUCT(meta = (PythonType))
 struct FMassMovementParameters : public FMassConstSharedFragment
 {
 	GENERATED_BODY()
@@ -124,6 +125,24 @@ struct FMassMovementParameters : public FMassConstSharedFragment
 	/** Maximum speed (cm/s). */
 	UPROPERTY(EditAnywhere, Category = "Movement", meta = (ClampMin = "0", ForceUnits="cm/s"))
 	float MaxSpeed = 200.f;
+
+	/** Decelerating floor. When the integrated DesiredVelocity is decelerating and falls below this magnitude,
+	 *  it is snapped to zero to avoid sub-MinSpeed creep.
+	 *  Useful when the locomotion animation lacks clean poses for low speeds - forcing a stop reads better than a creep.
+	 *  Set to 0 to disable. Typical range: 0..100 cm/s.
+	 *  Warning: clamping the desired velocity here overrides the output of upstream processors
+	 *  and may counteract steering, avoidance, and separation behaviors. */
+	UPROPERTY(EditAnywhere, Category = "Movement", meta = (ClampMin = "0", ForceUnits="cm/s"))
+	float MinSpeed = 0.f;
+
+	/** Accelerating kick. When the integrated DesiredVelocity is accelerating and falls below this magnitude,
+	 *  it is scaled up to this magnitude (direction preserved) so agents do not crawl while ramping up.
+	 *  Useful when the locomotion animation lacks clean poses for low speeds - forcing a normal walk reads better than a creep.
+	 *  Set to 0 to disable. To avoid oscillation with MinSpeed, set MinSpeedAccelerating >= MinSpeed when both are enabled.
+	 *  Warning: clamping the desired velocity here overrides the output of upstream processors
+	 *  and may counteract steering, avoidance, and separation behaviors. */
+	UPROPERTY(EditAnywhere, Category = "Movement", meta = (ClampMin = "0", ForceUnits="cm/s"))
+	float MinSpeedAccelerating = 0.f;
 
 	/** 200..600 Smaller steering maximum acceleration makes the steering more \"calm\" but less opportunistic, may not find solution, or gets stuck. */
 	UPROPERTY(config, EditAnywhere, Category = "Movement", meta = (UIMin = 0.0, ClampMin = 0.0, ForceUnits="cm/s^2"))

@@ -29,6 +29,10 @@
 
 #include "nvShaderExtnEnums.h"
 
+// BEGIN EPIC MOD
+#ifndef __spirv__
+// END EPIC MOD
+
 struct NvShaderExtnStruct
 {
     uint   opcode;                  // opcode
@@ -953,3 +957,7 @@ void __NvRtCommitNonOpaqueBuiltinPrimitiveHit(uint rqFlags)
 }
 
 #endif
+
+// BEGIN EPIC MOD
+#endif
+// END EPIC MOD

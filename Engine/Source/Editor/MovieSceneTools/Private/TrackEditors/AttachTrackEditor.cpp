@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "TrackEditors/AttachTrackEditor.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
@@ -383,7 +384,7 @@ void F3DAttachTrackEditor::FindOrCreateTransformTrack(const TRange<FFrameNumber>
 		{
 			TransformSection->SetRange(TRange<FFrameNumber>::All());
 
-			TransformTrack->AddSection(*TransformSection);
+			TransformTrack->UMovieSceneTrack::AddSection(*TransformSection);
 		}
 	}
 	// Reuse the transform section if it overlaps and check if there are no keys
@@ -507,10 +508,6 @@ UObject* GetConstraintObject(TSharedPtr<ISequencer> InSequencer, const FMovieSce
 
 	if (RuntimeObjects.Num() >= 1 && RuntimeObjects[0].IsValid())
 	{
-		if (AActor* Actor = Cast<AActor>(RuntimeObjects[0].Get()))
-		{
-			return Actor->GetRootComponent();
-		}
 		return RuntimeObjects[0].Get();
 	}
 
@@ -678,7 +675,7 @@ struct FWorldTransformEvaluator : ITransformEvaluator
 				return;
 			}
 			
-			FTransform ComponentTransform = SceneComponent->GetComponentTransform();
+			FTransform ComponentTransform = SceneComponent->GetRelativeTransform();
 			ActorEval.SetSubtype<FTransform>(ComponentTransform);
 
 			FGuid ObjectHandle = Sequencer->GetHandleToObject(SceneComponent, false);
@@ -693,12 +690,9 @@ struct FWorldTransformEvaluator : ITransformEvaluator
 
 			TransformEvals.Add(ActorEval);
 
+			SocketName = SceneComponent->GetAttachSocketName();
 			SceneComponent = SceneComponent->GetAttachParent();
-			if (SceneComponent)
-			{
-				SocketName = SceneComponent->GetAttachSocketName();
-			}
-		} 
+		}
 		while (SceneComponent);
 	}
 
@@ -1228,7 +1222,7 @@ FKeyPropertyResult F3DAttachTrackEditor::AddKeyInternal( FFrameNumber KeyTime, c
 	// It's possible that the objects bound to this parent binding ID are null, in which case there will be no compensation
 	UObject* ParentObject = GetConstraintObject(GetSequencer(), ConstraintBindingID);	
 
-	FWorldTransformEvaluator ParentTransformEval(SharedThis(this), ParentObject, SocketName);
+	FWorldTransformEvaluator ParentTransformEval(SharedThis(this), ParentObject, SocketName, ComponentName);
 
 	TOptional<TArrayView<FMovieSceneDoubleChannel*>> ParentChannels;
 

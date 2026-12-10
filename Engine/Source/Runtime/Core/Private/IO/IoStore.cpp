@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "IO/IoStore.h"
 
@@ -448,7 +449,9 @@ public:
 				ContainerFilePath.Append(TEXT(".ucas"));
 
 				ContainerFileAccessors.Emplace(new FContainerFileAccess(Ipf, *ContainerFilePath));
-				if (ContainerFileAccessors.Last().IsValid() == false)
+				// Use -> not . here: TUniquePtr::IsValid only checks non-null (always true after Emplace<new>).
+				// The FCFA::IsValid() check is what tells us whether file handles opened successfully.
+				if (ContainerFileAccessors.Last()->IsValid() == false)
 				{
 					return FIoStatusBuilder(EIoErrorCode::FileOpenFailed) << TEXT("Failed to open IoStore container file '") << *TocFilePath << TEXT("'");
 				}

@@ -1,4 +1,4 @@
-// Copyright Epic Games Tools, LLC. All Rights Reserved.
+// (C)2026 Epic Games, Inc. All rights reserved
 #ifndef RADAUDIO_COMMON_H
 #define RADAUDIO_COMMON_H
 
@@ -19,7 +19,8 @@
 // rather than fight with whether math.h is included we just name our own.
 #define RADAUDIO_PI 3.1415926535897932384626433832795028
 
-#ifndef __cplusplus
+// not when stdbool.h already defined them (Emscripten's headers include it) or C23 made them keywords
+#if !defined(__cplusplus) && !defined(__bool_true_false_are_defined) && !(defined(__STDC_VERSION__) && __STDC_VERSION__ >= 202311L)
 enum { false, true };
 #endif
 

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 	ValidationRHICommon.h: Public Validation RHI definitions.
@@ -433,6 +434,10 @@ namespace RHIValidation
 		{
 			FResource::InitBarrierTracking(1, 1, 1, InResourceState, InDebugName);
 		}
+
+		// Only meaningful for a top level structure. 
+		// Set on every build from the geometries instanced into the scene, so that a dispatch can tell whether the scene it binds requires opacity micromap support.
+		bool bContainsOpacityMicromaps = false;
 	};
 	   
 	class FTextureResource
@@ -491,7 +496,16 @@ namespace RHIValidation
 		RHI_API FRayTracingPipelineState(const FRayTracingPipelineStateInitializer& Initializer);
 		RHI_API FRHIRayTracingShader* GetShader(ERayTracingBindingType BindingType, uint32 Index) const;
 
+		bool AllowsOpacityMicromaps() const
+		{
+			return bAllowOpacityMicromaps;
+		}
+
 	private:
+
+		// Traversing a BLAS that carries opacity micromaps from a pipeline created without this flag is undefined behavior,
+		// not a silently ignored optimization, so the flag is retained for validation.
+		bool bAllowOpacityMicromaps = false;
 		
 		// Cache the RHIShaders per binding type so they can be retrieved during SetBindingsOnShaderBindingTable to find all the used resources for a certain RHIShader
 		TArray<FRHIRayTracingShader*> MissShaders;

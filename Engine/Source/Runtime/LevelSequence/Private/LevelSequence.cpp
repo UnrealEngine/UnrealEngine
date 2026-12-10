@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "LevelSequence.h"
 #include "IMovieSceneMetaData.h"
@@ -337,7 +338,8 @@ void ULevelSequence::PostDuplicate(bool bDuplicateForPIE)
 #endif
 
 #if WITH_EDITOR
-	if (PostDuplicateEvent.IsBound())
+	// Asset-management fixups only: PIE object duplication must not rewrite or duplicate linked anim sequences
+	if (!bDuplicateForPIE && PostDuplicateEvent.IsBound())
 	{
 		PostDuplicateEvent.Execute(this);
 	}
@@ -390,7 +392,21 @@ void ULevelSequence::PostLoad()
 		DirectorBlueprint->OnCompiled().RemoveAll(this);
 		DirectorBlueprint->OnCompiled().AddUObject(this, &ULevelSequence::OnDirectorRecompiled);
 
-		const int32 RenameFlags = REN_AllowPackageLinkerMismatch | REN_NonTransactional | REN_DoNotDirty | REN_DontCreateRedirectors;
+		ERenameFlags RenameFlags = REN_AllowPackageLinkerMismatch | REN_NonTransactional | REN_DoNotDirty | REN_DontCreateRedirectors;
+
+		// When this sequence is a duplicate being post-loaded, the duplicated director still points at the source
+		// sequence's generated classes until its own PostDuplicate regenerates them, so renaming those would rename
+		// the source's classes. The regenerated classes take their names from the renamed blueprint instead.
+		const UPackage* Package = GetPackage();
+		const auto IsInOtherPackage = [Package](const UClass* Class)
+		{
+			return Class && Class->GetPackage() != Package;
+		};
+		if (IsInOtherPackage(DirectorBlueprint->GeneratedClass) || IsInOtherPackage(DirectorBlueprint->SkeletonGeneratedClass))
+		{
+			RenameFlags |= REN_SkipGeneratedClasses;
+		}
+
 		if (DirectorBlueprint->Rename(*GetDirectorBlueprintName(), nullptr, (RenameFlags | REN_Test)))
 		{
 			DirectorBlueprint->Rename(*GetDirectorBlueprintName(), nullptr, RenameFlags);
@@ -623,7 +639,7 @@ void ULevelSequence::ConvertDynamicBindingPossessable(FMovieScenePossessable& Po
 	{
 		UMovieSceneBindingLifetimeSection* BindingLifetimeSection = Cast<UMovieSceneBindingLifetimeSection>(BindingLifetimeTrack->CreateNewSection());
 		BindingLifetimeSection->SetRange(TRange<FFrameNumber>::All());
-		BindingLifetimeTrack->AddSection(*BindingLifetimeSection);
+		BindingLifetimeTrack->UMovieSceneTrack::AddSection(*BindingLifetimeSection);
 	}
 }
 
@@ -872,6 +888,12 @@ FGuid ULevelSequence::FindOrAddBinding(UObject* InObject)
 		return FGuid();
 	}
 
+	if (!MovieScene)
+	{
+		UE_LOGF(LogLevelSequence, Error, "Unable to possess object '%ls' because sequence '%ls' has no movie scene.", *InObject->GetName(), *GetName());
+		return FGuid();
+	}
+
 	AActor* Actor = Cast<AActor>(InObject);
 	if (Actor && Actor->ActorHasTag("SequencerActor"))
 	{
@@ -953,13 +975,18 @@ FGuid ULevelSequence::CreateSpawnable(UObject* ObjectToSpawn)
 	}
 
 	FGuid NewGuid = MovieSceneHelpers::TryCreateCustomSpawnableBinding(this, ObjectToSpawn);
+	if (!NewGuid.IsValid())
+	{
+		// None of the spawnable binding types the editor allows can spawn this object.
+		return FGuid();
+	}
 
 	UMovieSceneSpawnTrack* NewSpawnTrack = MovieScene->AddTrack<UMovieSceneSpawnTrack>(NewGuid);
 	if (NewSpawnTrack)
 	{
 		NewSpawnTrack->Modify();
 
-		NewSpawnTrack->AddSection(*NewSpawnTrack->CreateNewSection());
+		NewSpawnTrack->UMovieSceneTrack::AddSection(*NewSpawnTrack->CreateNewSection());
 	}
 	return NewGuid;
 }

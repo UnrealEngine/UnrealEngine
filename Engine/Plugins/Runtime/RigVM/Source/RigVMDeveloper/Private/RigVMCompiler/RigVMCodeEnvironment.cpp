@@ -1,7 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "RigVMCompiler/RigVMCodeEnvironment.h"
 #include "RigVMCompiler/RigVMCodeConverter.h"
+#include "RigVMDeveloperModule.h"
 #include "RigVMCore/RigVMMemoryStorageStruct.h"
 #include "Misc/StringOutputDevice.h"
 #include "Spatial/FastWinding.h"
@@ -28,6 +30,7 @@ FRigVMCodeEnvironment::FRigVMCodeEnvironment(const FString& InTemplateFolder, FR
 	add_callback("count_key", 2, &FRigVMCodeEnvironment::count_key);
 
 	add_callback("cpp_get_default_for_native_type", 1, [this](inja::Renderer* Renderer, inja::Arguments& Arguments) { return cpp_get_default_for_native_type(Renderer, Arguments); });
+	add_callback("str_replace", 3, &FRigVMCodeEnvironment::str_replace);
 	add_callback("cpp_get_initialize_code_for_property", 6, [this](inja::Renderer* Renderer, inja::Arguments& Arguments) { return cpp_get_initialize_code_for_property(Renderer, Arguments); });
 	add_callback("cpp_get_block_to_run_operand", 1, [this](inja::Renderer* Renderer, inja::Arguments& Arguments) { return cpp_get_block_to_run_operand(Renderer, Arguments); });
 	add_callback("cpp_is_default_value", 2, [this](inja::Renderer* Renderer, inja::Arguments& Arguments) { return cpp_is_default_value(Renderer, Arguments); });
@@ -124,6 +127,19 @@ inja::json FRigVMCodeEnvironment::format_number(inja::Renderer* InRenderer, inja
 		Result = FormatWithSnprintf(InArguments[1]->get<float>());
 	}
 	return ToJson(Result);
+}
+
+inja::json FRigVMCodeEnvironment::str_replace(inja::Renderer* InRenderer, inja::Arguments& InArguments)
+{
+	if (!InArguments[0]->is_string()) { InRenderer->throw_renderer_error("str_replace: Argument 0 is not a string."); }
+	if (!InArguments[1]->is_string()) { InRenderer->throw_renderer_error("str_replace: Argument 1 is not a string."); }
+	if (!InArguments[2]->is_string()) { InRenderer->throw_renderer_error("str_replace: Argument 2 is not a string."); }
+
+	FString Source = FromJson(*InArguments[0]);
+	const FString From = FromJson(*InArguments[1]);
+	const FString To = FromJson(*InArguments[2]);
+	Source.ReplaceInline(*From, *To);
+	return ToJson(Source);
 }
 
 inja::json FRigVMCodeEnvironment::tabs(inja::Renderer* InRenderer, inja::Arguments& InArguments)
@@ -227,19 +243,42 @@ inja::json FRigVMCodeEnvironment::cpp_get_default_for_native_type(inja::Renderer
 		Default = *FoundDefault;
 	}
 
-	if (Default.IsEmpty() && Type.StartsWith(TEXT("E"), ESearchCase::CaseSensitive))
+	if (Default.IsEmpty() && Type.StartsWith(TEXT("E"), ESearchCase::CaseSensitive) && Converter)
 	{
 		if (const UEnum* Enum = Converter->FindObjectFromNativePath<UEnum>(Type))
 		{
 			Default = FString::Printf(TEXT("(%s)%d"), *Type, IntCastChecked<int32>(Enum->GetValueByIndex(0)));
 		}
 	}
-	if (Default.IsEmpty() && Type.StartsWith(TEXT("TEnumAsByte<"), ESearchCase::CaseSensitive))
+	if (Default.IsEmpty() && Type.StartsWith(TEXT("TEnumAsByte<"), ESearchCase::CaseSensitive) && Converter)
 	{
 		const FString EnumType = Type.RightChop(12).LeftChop(1);
 		if (const UEnum* Enum = Converter->FindObjectFromNativePath<UEnum>(EnumType))
 		{
 			Default = FString::Printf(TEXT("(%s)%d"), *EnumType, IntCastChecked<int32>(Enum->GetValueByIndex(0)));
+		}
+	}
+	// A nativized enum is not a UEnum yet - it is the code we are emitting - so the lookups above
+	// cannot resolve it. Its first enumerator is already in the descriptor, so read it from there.
+	if (Default.IsEmpty() && Type.StartsWith(TEXT("E"), ESearchCase::CaseSensitive) && Converter)
+	{
+		const inja::json& Json = Converter->GetJson();
+		if (Json.contains("UserDefinedEnums"))
+		{
+			const std::string TypeStd = StringCast<ANSICHAR>(*Type).Get();
+			for (const inja::json& UserDefinedEnum : Json["UserDefinedEnums"])
+			{
+				if (UserDefinedEnum.value("TypeName", std::string()) != TypeStd)
+				{
+					continue;
+				}
+				const inja::json& Enumerators = UserDefinedEnum["Enumerators"];
+				if (!Enumerators.empty())
+				{
+					Default = FString::Printf(TEXT("(%s)%" INT64_FMT), *Type, Enumerators[0].value("Value", int64(0)));
+				}
+				break;
+			}
 		}
 	}
 	if (Default.IsEmpty() && Type.EndsWith(TEXT("*"), ESearchCase::CaseSensitive))
@@ -308,6 +347,30 @@ inja::json FRigVMCodeEnvironment::cpp_get_initialize_code_for_property(inja::Ren
 
 	struct Local
 	{
+		// Suffixes each component of an exported "(a,b,c)" list so it stops truncating from
+		// double. Only structs whose members are float need this - FVector and friends are
+		// double in UE5, so suffixing those would be wrong.
+		static FString SuffixFloatComponents(const FString& InComponentList)
+		{
+			FString Components = InComponentList;
+			Components.RemoveFromStart(TEXT("("));
+			Components.RemoveFromEnd(TEXT(")"));
+
+			TArray<FString> Parsed;
+			Components.ParseIntoArray(Parsed, TEXT(","), false);
+			for (FString& Component : Parsed)
+			{
+				Component.TrimStartAndEndInline();
+				// Only a decimal literal takes the suffix: 1.0f is valid C++, 1f is not.
+				if (Component.Contains(TEXT(".")) && !Component.EndsWith(TEXT("f")))
+				{
+					Component.AppendChar(TEXT('f'));
+				}
+			}
+
+			return FString::Printf(TEXT("(%s)"), *FString::Join(Parsed, TEXT(",")));
+		}
+
 		static bool ProcessSimpleType(const FString& InPath, const FString& InNativeType, const FString& InDefaultValue, const FRigVMCodeConverter* InConverter, TArray<FString>& OutLines)
 		{
 			if (InNativeType == TEXT("FName"))
@@ -436,7 +499,7 @@ inja::json FRigVMCodeEnvironment::cpp_get_initialize_code_for_property(inja::Ren
 				DefaultValue.ReplaceInline(TEXT("G="), TEXT(""), ESearchCase::IgnoreCase);
 				DefaultValue.ReplaceInline(TEXT("B="), TEXT(""), ESearchCase::IgnoreCase);
 				DefaultValue.ReplaceInline(TEXT("A="), TEXT(""), ESearchCase::IgnoreCase);
-				OutLines.Add(FString::Printf(TEXT("%s = %s%s;"), *InPath, *InNativeType, *DefaultValue));
+				OutLines.Add(FString::Printf(TEXT("%s = %s%s;"), *InPath, *InNativeType, *SuffixFloatComponents(DefaultValue)));
 				return true;
 			}
 
@@ -463,7 +526,21 @@ inja::json FRigVMCodeEnvironment::cpp_get_initialize_code_for_property(inja::Ren
 
 			if (!Enum->IsNative())
 			{
-				return false;
+				// A user defined enum's enumerator names are path qualified
+				// (/Game/X.MyEnum::NewEnumerator0), so GenerateFullEnumName below cannot name anything
+				// in C++. The nativized enum declares the asset's values, so bake the value and cast.
+				// CheckAuthoredName because the exported default may be the authored name rather than
+				// the raw one; the index avoids reading a legitimate -1 as a lookup failure.
+				const int32 EnumeratorIndex = Enum->GetIndexByNameString(InDefaultValue, EGetByNameFlags::CheckAuthoredName);
+				if (EnumeratorIndex == INDEX_NONE)
+				{
+					UE_LOGF(LogRigVMDeveloper, Warning, "Cannot resolve default value '%ls' on user defined enum '%ls'; leaving it default initialized.",
+						*InDefaultValue, *Enum->GetPathName());
+					return false;
+				}
+
+				OutLines.Add(FString::Printf(TEXT("%s = (%s)%" INT64_FMT ";"), *InPath, *InNativeType, Enum->GetValueByIndex(EnumeratorIndex)));
+				return true;
 			}
 
 			FString FullName = Enum->GenerateFullEnumName(*InDefaultValue);

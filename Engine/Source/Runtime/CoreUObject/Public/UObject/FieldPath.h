@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 	FieldPath.h: A pointer to a field and the path to it from its outermost owner.
@@ -242,6 +243,18 @@ public:
 			|| !IsFieldPathSerialNumberIdentical(ResolvedOwner.Get())
 #endif // WITH_EDITORONLY_DATA
 			);
+	}
+
+	/**
+	* Checks whether this path already holds a resolved field whose owner is still valid.
+	* Get() performs no writes while this returns true, so a caller that shares one path
+	* between threads can read it under a shared lock and only take an exclusive lock to
+	* resolve.
+	* @return true if the field can be read without another resolve.
+	**/
+	inline bool IsResolved() const
+	{
+		return !NeedsResolving();
 	}
 
 	/**

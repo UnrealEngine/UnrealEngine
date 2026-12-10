@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 	Experiments.cpp: Implements an A/B bucketing system to allow us to test features on X% of users
@@ -10,32 +11,32 @@
 #include "Hash/CityHash.h"
 #include "Misc/ConfigCacheIni.h"
 
-namespace BuildPatchServices 
+namespace BuildPatchServices
 {
-	const Experiments::Experiment& Experiments::DownloadSpeed()
+	const Experiments::Experiment& Experiments::HTTP2()
 	{
 		// Build and cache Experiment on first call to allow GConfig to initialize
 		static Experiment CachedExperiment = []()
 			{
-				Experiment DownloadExperimentDefinition;
-				DownloadExperimentDefinition.Id = EExperiment::DownloadSpeed;
-				DownloadExperimentDefinition.ExperimentName = LexToString(EExperiment::DownloadSpeed);
+				Experiment HTTP2ExperimentDefinition;
+				HTTP2ExperimentDefinition.Id = EExperiment::HTTP2;
+				HTTP2ExperimentDefinition.ExperimentName = LexToString(EExperiment::HTTP2);
 
-				unsigned ConnectionFloorRollout = 1u;
+				int32 HTTP2Rollout = 0;
 
 				if (GConfig->IsReadyForUse())
 				{
-					GConfig->GetInt(TEXT("Portal.BuildPatch"), TEXT("ExperimentConnectionFloor16Rollout"), (int32&)ConnectionFloorRollout, GEngineIni);
-					ConnectionFloorRollout = FMath::Clamp<uint32>(ConnectionFloorRollout, 0.0f, 100.0f);
+					GConfig->GetInt(TEXT("Portal.BuildPatch"), TEXT("ExperimentHTTP2Rollout"), HTTP2Rollout, GEngineIni);
+					HTTP2Rollout = FMath::Clamp(HTTP2Rollout, 0, 100);
 				}
 
-				const unsigned ControlPercent = 100u - ConnectionFloorRollout;
+				const uint32 ControlPercent = 100u - static_cast<uint32>(HTTP2Rollout);
 
-				DownloadExperimentDefinition.Variants.Reserve(2);
-				DownloadExperimentDefinition.Variants.Emplace(TEXT("Connection_Floor_16"), ConnectionFloorRollout);
-				DownloadExperimentDefinition.Variants.Emplace(TEXT("Control"), ControlPercent);
+				HTTP2ExperimentDefinition.Variants.Reserve(2);
+				HTTP2ExperimentDefinition.Variants.Emplace(EVariant::USE_HTTP2, static_cast<uint32>(HTTP2Rollout));
+				HTTP2ExperimentDefinition.Variants.Emplace(EVariant::Control, ControlPercent);
 
-				return DownloadExperimentDefinition;
+				return HTTP2ExperimentDefinition;
 			}();
 
 		return CachedExperiment;
@@ -43,29 +44,28 @@ namespace BuildPatchServices
 
 	Experiments::Experiments() {}
 
-	const FString Experiments::GetVariant(const Experiment& Experiment, const FString& UserId)
+	Experiments::EVariant Experiments::GetVariant(const Experiment& Experiment, const FString& UserId)
 	{
 		FString ExperimentUser = UserId + Experiment.ExperimentName;
-		uint32 Hash = CityHash32(TCHAR_TO_ANSI(*ExperimentUser), sizeof(ExperimentUser));
+		uint32 Hash = CityHash32(TCHAR_TO_ANSI(*ExperimentUser), ExperimentUser.Len() * sizeof(ANSICHAR));
 
 		// Iterate through all variations of an experiment, adding their rollout% and either assigning users to a bucket or marking as control
-		const uint64_t Bucket = Hash % 100ull;
-		unsigned Total = 0u; 
+		const uint64 Bucket = Hash % 100ull;
+		uint32 Total = 0u;
 		for (const Variant& Entry : Experiment.Variants)
 		{
-			float RolloutPercent = (float)Entry.RolloutPercent;
-			RolloutPercent = FMath::Clamp(RolloutPercent, 0.0f, 100.0f);
+			uint32 RolloutPercent = FMath::Clamp(Entry.RolloutPercent, 0u, 100u);
 			if (Total >= 100u) break;
-			const unsigned Next = (Total + RolloutPercent > 100u) ? 100u : Total + RolloutPercent;
+			const uint32 Next = (Total + RolloutPercent > 100u) ? 100u : Total + RolloutPercent;
 
-			if (Bucket < static_cast<std::uint64_t>(Next)) {
-				if (Bucket >= static_cast<std::uint64_t>(Total)) {
+			if (Bucket < static_cast<uint64>(Next)) {
+				if (Bucket >= static_cast<uint64>(Total)) {
 					return Entry.VariantId;
 				}
 			}
 			Total = Next;
 		}
 
-		return FString();
+		return EVariant::Control;
 	}
 }

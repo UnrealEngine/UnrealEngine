@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 	DebugRenderSceneProxy.h: Useful scene proxy for rendering non performance-critical information.
@@ -296,10 +297,16 @@ public:
 	struct FSphere
 	{
 		FSphere() {}
-		FSphere(const float& InRadius, const FVector& InLocation, const FLinearColor& InColor, EDrawType InDrawTypeOverride = EDrawType::Invalid)
+		FSphere(const float InRadius, const FVector& InLocation, const FLinearColor& InColor, EDrawType InDrawTypeOverride = EDrawType::Invalid)
 			: Radius(InRadius)
 			, Location(InLocation)
 			, Color(InColor.ToFColor(true)) 
+			, DrawTypeOverride(InDrawTypeOverride)
+		{}
+		FSphere(const float InRadius, const FVector& InLocation, const FColor& InColor, EDrawType InDrawTypeOverride = EDrawType::Invalid)
+			: Radius(InRadius)
+			, Location(InLocation)
+			, Color(InColor) 
 			, DrawTypeOverride(InDrawTypeOverride)
 		{}
 
@@ -318,7 +325,12 @@ public:
 		FText3d(const FString& InString, const FVector& InLocation, const FLinearColor& InColor)
 			: Text(InString)
 			, Location(InLocation)
-			, Color(InColor.ToFColor(true)) 
+			, Color(InColor.ToFColor(true))
+		{}
+		FText3d(FString&& InString, const FVector& InLocation, const FLinearColor& InColor)
+			: Text(MoveTemp(InString))
+			, Location(InLocation)
+			, Color(InColor.ToFColor(true))
 		{}
 
 		FString Text;
@@ -391,7 +403,7 @@ public:
 	// struct to hold coordinate systems to render
 	struct FCoordinateSystem
 	{
-		FCoordinateSystem() = delete;
+		FCoordinateSystem() {}
 		FCoordinateSystem(const FVector& InAxisLoc, const FRotator& InAxisRot, const float InScale, const FColor& InColor, const float InThickness)
 			: AxisLoc(InAxisLoc)
 			, AxisRot(InAxisRot)

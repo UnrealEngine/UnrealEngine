@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -20,32 +21,7 @@
 #define UE_AUTORTFM_ENABLED_RUNTIME_BY_DEFAULT 1
 #endif
 
-#if !defined(UE_AUTORTFM_STATIC_VERIFIER)
-#define UE_AUTORTFM_STATIC_VERIFIER 0
-#endif
-
 #if UE_AUTORTFM
-// The annotated function will have no AutoRTFM closed variant generated, and
-// cannot be called from another closed function. This attribute will eventually
-// be deprecated and replaced with AUTORTFM_DISABLE.
-#define UE_AUTORTFM_NOAUTORTFM [[clang::noautortfm]]
-
-// Omits AutoRTFM instrumentation from the function. Calling this annotated
-// function from the closed will automatically enter the open for the duration
-// of the call and will return back to the closed.
-// Deprecated: Use AUTORTFM_OPEN
-#define UE_AUTORTFM_ALWAYS_OPEN [[clang::autortfm_always_open]]
-
-// The same as UE_AUTORTFM_ALWAYS_OPEN, but disables the AutoRTFM sanitizer for
-// the duration of this call.
-// Deprecated: Use AUTORTFM_OPEN_NO_SANITIZE
-#define UE_AUTORTFM_ALWAYS_OPEN_NO_MEMORY_VALIDATION [[clang::autortfm_always_open_no_sanitize]]
-
-// The same as UE_AUTORTFM_ALWAYS_OPEN, but disables the AutoRTFM sanitizer for
-// the duration of this call.
-// Deprecated: Use AUTORTFM_OPEN_NO_SANITIZE
-#define UE_AUTORTFM_ALWAYS_OPEN_NO_SANITIZER [[clang::autortfm_always_open_no_sanitize]]
-
 // Annotation that can be applied to classes, methods or functions to prevent
 // AutoRTFM closed function(s) from being generated.
 // Applying the annotation to a class is equivalent to applying the annotation
@@ -61,7 +37,7 @@
 
 // Same as AUTORTFM_DISABLE, but the functions will be ignored by the
 // AutoRTFM sanitizer.
-#define AUTORTFM_DISABLE_NO_SANITIZE [[clang::autortfm(autortfm_mode_disable_no_sanitize)]]
+#define AUTORTFM_DISABLE_NO_SANITIZE [[clang::autortfm(autortfm_mode_disable), clang::autortfm_no_sanitize]]
 
 // Begins a range where all classes and functions will be automatically
 // annotated with AUTORTFM_DISABLE. Must be ended with AUTORTFM_DISABLE_END
@@ -70,6 +46,11 @@
 
 // Ends a range started with AUTORTFM_DISABLE_BEGIN
 #define AUTORTFM_DISABLE_END _Pragma("clang attribute AutoRTFM_Disable.pop")
+
+// Annotation that can be applied to a virtual function or to a class, to
+// explicitly permit AUTORTFM_DISABLE overrides on a non-disabled base virtual.
+// NOTE: Currently this is a no-op - compiler support for this has not yet landed.
+#define AUTORTFM_OVERRIDE_MAY_DISABLE
 
 // Annotation that can be applied to classes, methods or functions to re-enable
 // AutoRTFM instrumentation which would otherwise be disabled by AUTORTFM_DISABLE.
@@ -104,10 +85,21 @@
 
 // Similar to AUTORTFM_OPEN, but disables the AutoRTFM sanitizer on the call.
 // Deprecated: Use AUTORTFM_OPEN_NO_SANITIZE
-#define AUTORTFM_OPEN_NO_VALIDATION [[clang::autortfm(autortfm_mode_open_no_sanitize)]]
+#define AUTORTFM_OPEN_NO_VALIDATION [[clang::autortfm(autortfm_mode_open), clang::autortfm_no_sanitize]]
 
 // Similar to AUTORTFM_OPEN, but disables AutoRTFM sanitizer on the call.
-#define AUTORTFM_OPEN_NO_SANITIZE [[clang::autortfm(autortfm_mode_open_no_sanitize)]]
+#define AUTORTFM_OPEN_NO_SANITIZE [[clang::autortfm(autortfm_mode_open), clang::autortfm_no_sanitize]]
+
+// Annotation that can be applied to a virtual function or to a class, to
+// explicitly permit AUTORTFM_DISABLE overrides on a non-disabled base virtual.
+// Without this annotation the compiler errors when an override's AutoRTFM mode
+// does not match the base's.
+// Applying the annotation to a class is equivalent to applying the annotation
+// to each virtual function declared in the class.
+// This annotation allows closed code paths to call functions that are
+// AutoRTFM-disabled, which can cause runtime failures. Use with caution.
+// NOTE: Currently this is a no-op - compiler support for this has not yet landed.
+#define AUTORTFM_OVERRIDE_MAY_DISABLE
 
 // Annotation that can be applied to function parameters to implicitly set the
 // AutoRTFM mode of "naked" lambda arguments to AutoRTFM-enabled, regardless of the
@@ -145,20 +137,18 @@
 
 #else  // ^^^ UE_AUTORTFM ^^^ | vvv !UE_AUTORTFM vvv
 
-#define UE_AUTORTFM_NOAUTORTFM
-#define UE_AUTORTFM_ALWAYS_OPEN
-#define UE_AUTORTFM_ALWAYS_OPEN_NO_MEMORY_VALIDATION
-#define UE_AUTORTFM_ALWAYS_OPEN_NO_SANITIZER
 #define AUTORTFM_DISABLE
 #define AUTORTFM_DISABLE_IF(CONDITION)
 #define AUTORTFM_DISABLE_NO_SANITIZE
 #define AUTORTFM_DISABLE_BEGIN
 #define AUTORTFM_DISABLE_END
+#define AUTORTFM_OVERRIDE_MAY_DISABLE
 #define AUTORTFM_ENABLE
 #define AUTORTFM_INFER
 #define AUTORTFM_OPEN
 #define AUTORTFM_OPEN_NO_VALIDATION
 #define AUTORTFM_OPEN_NO_SANITIZE
+#define AUTORTFM_OVERRIDE_MAY_DISABLE
 #define AUTORTFM_IMPLICIT_ENABLE
 #define AUTORTFM_IMPLICIT_DISABLE
 #define AUTORTFM_MODE_OF(EXPR_OR_TYPE) autortfm_mode_disable
@@ -167,6 +157,13 @@
 #define AUTORTFM_SANITIZER (false)
 #define AUTORTFM_LIKELY(x) (!!(x))
 #define AUTORTFM_UNLIKELY(x) (!!(x))
+
+// DEPRECATED MACROS
+
+#define UE_AUTORTFM_NOAUTORTFM                        // Deprecated: Use AUTORTFM_DISABLE
+#define UE_AUTORTFM_ALWAYS_OPEN                       // Deprecated: Use AUTORTFM_OPEN
+#define UE_AUTORTFM_ALWAYS_OPEN_NO_SANITIZER          // Deprecated: Use AUTORTFM_OPEN_NO_SANITIZE
+#define UE_AUTORTFM_ALWAYS_OPEN_NO_MEMORY_VALIDATION  // Deprecated: Use AUTORTFM_OPEN_NO_SANITIZE
 
 #endif
 
@@ -178,13 +175,8 @@
 #define AUTORTFM_EXCEPT
 #endif
 
-#if UE_AUTORTFM && UE_AUTORTFM_STATIC_VERIFIER
-#define UE_AUTORTFM_ENSURE_SAFE [[clang::autortfm_ensure_safe]]
-#define UE_AUTORTFM_ASSUME_SAFE [[clang::autortfm_assume_safe]]
-#else
-#define UE_AUTORTFM_ENSURE_SAFE
-#define UE_AUTORTFM_ASSUME_SAFE
-#endif
+#define UE_AUTORTFM_ENSURE_SAFE  // DEPRECATED
+#define UE_AUTORTFM_ASSUME_SAFE  // DEPRECATED
 
 #define UE_AUTORTFM_CONCAT_IMPL(A, B) A##B
 #define UE_AUTORTFM_CONCAT(A, B) UE_AUTORTFM_CONCAT_IMPL(A, B)
@@ -234,4 +226,20 @@
 	UE_AUTORTFM_FORCEINLINE  // TODO: This needs to be revisited. we don't want bloated executables when modules are enabled
 #define UE_AUTORTFM_CRITICAL_INLINE_ALWAYS \
 	UE_AUTORTFM_FORCEINLINE_ALWAYS  // TODO: This needs to be revisited. we don't want bloated executables when modules are enabled
+#endif
+
+// Marks a C++ wrapper function whose body is a thin shell around exactly one
+// AutoRTFM C-API query (e.g. autortfm_is_closed, autortfm_get_context_status,
+// autortfm_is_context_status). The AutoRTFM Clang frontend treats a call to an
+// annotated function as if it were the C-API call inside the wrapper, with the
+// wrapper's arguments forwarded. Two body shapes are recognised:
+//   * A single C-API call returned (or cast through) by the wrapper.
+//   * An `if (C-API-call) { unreachable-or-trap }` pattern that makes code
+//     following the wrapper's call site reachable only on the C-API call's
+//     false branch.
+// The attribute is silently dropped by compilers that do not recognise it.
+#if defined(__has_cpp_attribute) && __has_cpp_attribute(clang::autortfm_inlined_query)
+#define UE_AUTORTFM_INLINED_QUERY [[clang::autortfm_inlined_query]]
+#else
+#define UE_AUTORTFM_INLINED_QUERY
 #endif

@@ -1,12 +1,17 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
 #include "IncludePython.h"
 #include "PyPtr.h"
 #include "CoreMinimal.h"
+#include "Containers/Array.h"
 #include "Containers/ArrayView.h"
+#include "Containers/StringView.h"
+#include "Delegates/IDelegateInstance.h"
 #include "Logging/LogMacros.h"
+#include "Misc/CoreMisc.h"
 #include "Templates/Requires.h"
 #include "UObject/Field.h"
 #include "UObject/FieldIterator.h"
@@ -18,6 +23,8 @@ DECLARE_LOG_CATEGORY_EXTERN(LogPython, Log, All);
 #if WITH_PYTHON
 
 struct FPropertyAccessChangeNotify;
+struct FPythonContentModuleInfo;
+class FPyWrapperOwnerContext;
 
 /** Cast a function pointer to PyCFunction (via a void* to avoid a compiler warning) */
 #define PyCFunctionCast(FUNCPTR) (PyCFunction)(void*)(FUNCPTR)
@@ -36,10 +43,116 @@ namespace UE::Python::Private
  */
 extern bool GIsRunningUserScript;
 
+/**
+ * Keeps the FBlueprintCoreDelegates::OnScriptException handler bound while Python is executing.
+ * The outermost live scope binds the handler and unbinds it on destruction, so nothing stays bound
+ * between Python executions (a persistent handler would be reached from AutoRTFM transactions, which
+ * this uninstrumented module can't support). Bind scopes wrap coarse entry points (tick, exec) and
+ * only keep the handler bound; Capture scopes wrap a single function call and record its script
+ * errors from both OnScriptException and FScriptExceptionHandler (KismetExecutionMessage), to raise
+ * them once the call has returned. Game thread only.
+ */
+struct FScriptExceptionScope
+{
+	enum class EMode
+	{
+		Bind,
+		Capture,
+	};
+
+	explicit FScriptExceptionScope(EMode InMode);
+	~FScriptExceptionScope();
+
+	FScriptExceptionScope(const FScriptExceptionScope&) = delete;
+	FScriptExceptionScope& operator=(const FScriptExceptionScope&) = delete;
+
+	EMode Mode;
+
+	/** The scope that was active when this one started, restored on destruction */
+	FScriptExceptionScope* Outer = nullptr;
+
+	/** Valid only on the scope that bound the handler (the outermost) */
+	FDelegateHandle OnScriptExceptionHandle;
+
+	/**
+	 * Capture mode only: raise what the call recorded into Python (warnings, then the error).
+	 * Returns false if a Python exception is now set.
+	 */
+	bool RaiseCaptured(const TCHAR* InErrorCtxt);
+
+	/** Capture mode only: record an error; the first one is the call's cause */
+	void RecordError(const FString& InMessage);
+
+	/** Capture mode only: whether an error was recorded, and its message */
+	bool bCaught = false;
+	FString Message;
+
+	/** Capture mode only: FScriptExceptionHandler warnings, raised after the call (a filter can make them exceptions) */
+	TArray<FString> Warnings;
+
+	/** Capture mode only: this call's FScriptExceptionHandler */
+	TOptional<FScopedScriptExceptionHandler> ScriptExceptionHandler;
+
+	/**
+	 * Capture mode only: FBlueprintCoreDelegates::GetScriptExceptionClaimDepth() when this scope
+	 * started; only a claim already active then owns it, so a nested call's own capture (and any
+	 * claim it takes) is unaffected.
+	 */
+	int32 ClaimDepthAtInstall = 0;
+};
+
+/** The innermost live FScriptExceptionScope, or null when Python isn't executing (and the handler is unbound) */
+extern FScriptExceptionScope* GActiveScriptExceptionScope;
+
 }
 
 namespace PyUtil
 {
+	/** Compare normalized paths by whole components, case-insensitively. Equal paths also overlap. */
+	bool DoPythonContentModulePathsOverlap(FStringView InPathA, FStringView InPathB);
+
+	/** Normalize separators and relative components without losing a UNC prefix. False if relative components cannot collapse. */
+	bool NormalizePythonPath(FString& InOutPath);
+
+	/** Module names omit mount-root delimiters; package paths retain them. */
+	bool IsValidPythonContentModuleName(const FString& InName);
+
+	/** Names and normalized package/filesystem roots must be exclusive to a content module. */
+	bool DoPythonContentModulesConflict(const FPythonContentModuleInfo& InContentModule, const FPythonContentModuleInfo& InOtherContentModule);
+
+	/** Cache the shipped lifecycle helpers after Python script paths are set up, before content can unload. */
+	bool InitializeContentLifecycle();
+
+	/** Release cached helpers after content teardown and before finalizing Python. */
+	void ShutdownContentLifecycle();
+
+	/**
+	 * Blocks imports and new generated types from closing Python roots during object release.
+	 * Install after teardown callbacks and keep alive through Python and Unreal garbage collection.
+	 * Nested guards are supported; IsActive must be checked before releasing objects.
+	 */
+	class FScopedModuleImportBlocker
+	{
+	public:
+		explicit FScopedModuleImportBlocker(TConstArrayView<FString> InPaths);
+		~FScopedModuleImportBlocker();
+
+		FScopedModuleImportBlocker(const FScopedModuleImportBlocker&) = delete;
+		FScopedModuleImportBlocker& operator=(const FScopedModuleImportBlocker&) = delete;
+
+		bool IsActive() const
+		{
+			return Blocker.IsValid();
+		}
+
+	private:
+		TArray<FString> Paths;
+		FPyObjectPtr Blocker;
+	};
+
+	/** Reject new generated types originating in guarded roots, setting a Python exception on rejection. Requires the GIL. */
+	bool IsTypeGenerationAllowed(PyTypeObject* InPyType);
+
 	/** Types used by various APIs that change between versions */
 #if PY_MAJOR_VERSION >= 3 && PY_MINOR_VERSION >= 2
 	typedef PyObject FPySliceType;
@@ -82,7 +195,7 @@ namespace PyUtil
 			(InOp == Py_LT && InLHS < InRHS)  ||
 			(InOp == Py_GT && InLHS > InRHS)  ||
 			(InOp == Py_LE && InLHS <= InRHS) ||
-			(InOp == Py_GE && InLHS > InRHS);
+			(InOp == Py_GE && InLHS >= InRHS);
 		return PyBool_FromLong(bResult);
 	}
 
@@ -111,7 +224,7 @@ namespace PyUtil
 	template <typename TPropType>
 	class TPropOnScope
 	{
-		static_assert(TIsDerivedFrom<TPropType, FProperty>::IsDerived, "TPropType must be a FProperty-based type!");
+		static_assert(std::is_base_of_v<FProperty, TPropType>, "TPropType must be a FProperty-based type!");
 
 	public:
 		static TPropOnScope OwnedReference(TPropType* InProp)
@@ -424,14 +537,35 @@ namespace PyUtil
 	/** Validate that the given Python object is valid for a 'type' parameter used by containers */
 	int ValidateContainerTypeParam(PyObject* InPyObj, FPropertyDef& OutPropDef, const char* InPythonArgName, const TCHAR* InErrorCtxt);
 
-	/** Validate that the given Python object is valid for the 'len' parameter used by containers */
+	/** Validate that the given Python object is valid for the 'len' parameter used by containers (a length outside of the int32 range raises OverflowError) */
 	int ValidateContainerLenParam(PyObject* InPyObj, int32 &OutLen, const char* InPythonArgName, const TCHAR* InErrorCtxt);
+
+	/** Validate that the given length (eg, of the result of an operation) can be held by a container, which is int32 sized (a length outside of the int32 range raises OverflowError) */
+	int ValidateContainerLen(const int64 InLen, const TCHAR* InErrorCtxt);
 
 	/** Validate that the given index is valid for the container length */
 	int ValidateContainerIndexParam(const Py_ssize_t InIndex, const Py_ssize_t InLen, const FProperty* InProp, const TCHAR* InErrorCtxt);
 
 	/** Resolve a container index (taking into account negative indices) */
 	Py_ssize_t ResolveContainerIndexParam(const Py_ssize_t InIndex, const Py_ssize_t InLen);
+
+	/**
+	 * Fill a C-contiguous buffer view (eg, for memoryview or numpy) of InElementCount consecutive elements of InElementProp starting at InData, for a container's bf_getbuffer.
+	 * Only numeric elements and native plain-old-data structs of numeric items can be viewed. The view holds a reference to InExporter. Release it with ReleaseContainerBufferView.
+	 * @return 0 on success, or -1 with a BufferError set if the elements can't be viewed or the requested view can't be provided
+	 */
+	int FillContainerBufferView(PyObject* InExporter, const FProperty* InElementProp, void* InData, const int32 InElementCount, const bool bInReadOnly, Py_buffer* OutView, const int InFlags);
+
+	/** Release a buffer view filled by FillContainerBufferView (for a container's bf_releasebuffer) */
+	void ReleaseContainerBufferView(Py_buffer* InView);
+
+	/**
+	 * Copy a buffer (eg, a numpy array) into a new container when its items exactly match the layout of InElementDef elements.
+	 * The buffer must be C-contiguous, with shape (N) for elements of one item, or (N, items per element) for structs of several.
+	 * InCopyToContainer creates a container of N elements and copies the buffer's data into it, or returns false with an error set.
+	 * @return 1 if copied, 0 if the object isn't a matching buffer and should be converted element by element, or -1 with an error set
+	 */
+	int CopyMatchingBufferToContainer(PyObject* InPyObject, const FPropertyDef& InElementDef, TFunctionRef<bool(int32 InElementCount, TConstArrayView64<uint8> InElementData)> InCopyToContainer, const TCHAR* InErrorCtxt);
 
 	/**
 	 * A NewObject wrapper for Python which catches some internal check conditions and raises them as Python exceptions instead.
@@ -445,19 +579,103 @@ namespace PyUtil
 
 	/**
 	 * Given a Python object, try and get the owner Unreal object for the instance.
-	 * For wrapped objects this is the wrapped instance, for wrapped structs it will attempt to walk through the owner chain to find a wrapped object.
+	 * For wrapped objects this is the wrapped instance, for wrapped structs and containers it will attempt to walk through the owner chain to find a wrapped object.
 	 * @return The owner Unreal object, or null.
 	 */
 	UObject* GetOwnerObject(PyObject* InPyObj);
 
+	/**
+	 * Given a Python object, reset its owner if it's a wrapped copy, so that it's no longer validated against (or keeps alive) its owner.
+	 * Does nothing for wrapped references, as they rely on their owner to keep the memory they reference alive.
+	 */
+	void ResetCopyOwner(PyObject* InPyObj);
+
+	/** Given a Python object, set its owner if it's a wrapped copy (eg, so that edits to the copy are validated against the owner of the value it was copied from) */
+	void SetCopyOwner(PyObject* InPyObj, const FPyWrapperOwnerContext& InOwnerContext);
+
+	/** Whether the given Python object is a wrapped copy (a struct, container or delegate that owns its memory, rather than referencing memory belonging to its owner) */
+	bool IsWrappedCopy(PyObject* InPyObj);
+
+	/**
+	 * Whether the memory referenced by the given Python object is still valid to access.
+	 * A wrapped reference's owner chain only keeps the owner wrappers alive, so once the Unreal object at the root of the chain is destroyed or replaced by reinstancing, the memory it referenced is freed.
+	 */
+	bool IsWrappedValueMemoryValid(PyObject* InPyObj);
+
+	/**
+	 * Whether the property editor's edit gates apply to the running Python code: the Editor.Scripting.EnforceEditorPropertyAccess
+	 * CVar, unless the running context is inside an unreal.LegacyPropertyAccess scope. Must be called with the GIL held.
+	 */
+	bool ShouldEnforceEditorPropertyAccess();
+
+	/**
+	 * Validate that the given property can be read from the given struct, using the same gate as GetPropertyValue but without getting the value (will set an error state on failure).
+	 */
+	bool ValidateCanGetPropertyValue(const UStruct* InStruct, const FProperty* InProp, const char* InAttributeName, const TCHAR* InErrorCtxt);
+
 	/** Get the current value of the given property from the given struct */
 	PyObject* GetPropertyValue(const UStruct* InStruct, const void* InStructData, const FProperty* InProp, const char *InAttributeName, PyObject* InOwnerPyObject, const TCHAR* InErrorCtxt);
 
-	/** Set the current value of the given property from the given struct */
-	int SetPropertyValue(const UStruct* InStruct, void* InStructData, PyObject* InValue, const FProperty* InProp, const char *InAttributeName, const FPropertyAccessChangeNotify* InChangeNotify, const uint64 InReadOnlyFlags, const bool InOwnerIsTemplate, const TCHAR* InErrorCtxt, const TConstArrayView<void*>& InArchetypeInstStructData);
+	/** What a property write is doing, which decides whether the editor property-access gate applies to it. */
+	enum class EPropertyWriteKind : uint8
+	{
+		/** Changing a value that already exists. Subject to the editor property-access gate. */
+		Edit,
+		/** Populating a value that is being built, which no editor UI has ever shown. Property flags only. */
+		Construct,
+	};
+
+	/**
+	 * Set the current value of the given property from the given struct.
+	 * @param InOwnerObject The object that owns the property, or null for struct data that has no owner.
+	 *        Supplies the owning instance to the editor property-access gate. Deliberately has no default:
+	 *        omitting an available owner silently weakens that gate.
+	 * @param InWriteKind Whether this write edits an existing value or populates one under construction.
+	 */
+	int SetPropertyValue(const UStruct* InStruct, void* InStructData, PyObject* InValue, const FProperty* InProp, const char *InAttributeName, const FPropertyAccessChangeNotify* InChangeNotify, const uint64 InReadOnlyFlags, const bool InOwnerIsTemplate, const TCHAR* InErrorCtxt, const TConstArrayView<void*>& InArchetypeInstStructData, const UObject* InOwnerObject, const EPropertyWriteKind InWriteKind = EPropertyWriteKind::Edit);
+
+	/**
+	 * Validate that the given property can be set on the given struct, using the same gate as SetPropertyValue but without setting a value (will set an error state on failure).
+	 * Parameters are as for SetPropertyValue.
+	 */
+	bool ValidateCanSetPropertyValue(const UStruct* InStruct, void* InStructData, const FProperty* InProp, const char *InAttributeName, const uint64 InReadOnlyFlags, const bool InOwnerIsTemplate, const TCHAR* InErrorCtxt, const UObject* InOwnerObject, const EPropertyWriteKind InWriteKind = EPropertyWriteKind::Edit);
+
+	/**
+	 * Get the struct that holds the given property of the given object.
+	 * This is the class of the object, or the sparse class data struct of its class if the property is from the sparse class data.
+	 */
+	const UStruct* GetObjectPropertyOwnerStruct(const UObject* InObject, const FProperty* InProp);
+
+	/**
+	 * Get the memory that holds the given property of the given object.
+	 * This is the object, or the sparse class data of its class if the property is from the sparse class data (which is only created if bInCreate is true).
+	 * @return null if the property is from the sparse class data and it doesn't exist (and wasn't created).
+	 */
+	void* GetObjectPropertyContainer(UObject* InObject, const FProperty* InProp, const bool bInCreate);
+
+	/**
+	 * Resolve the struct and memory that hold the property described by the given owner context, when its owner is a wrapped object or struct.
+	 * For an object, a property from the sparse class data of its class is held by the sparse class data (which is never created by this).
+	 * @return false if the owner isn't a wrapped object or struct, or the memory that would hold the property doesn't exist.
+	 */
+	bool ResolveOwnerPropertyContainer(const FPyWrapperOwnerContext& InOwnerContext, const UStruct*& OutOwnerStruct, void*& OutOwnerData);
+
+	/**
+	 * Validate that the property described by the given owner context can be edited on its owner, as if it were being set via set_editor_property (will set an error state on failure).
+	 * Contexts without an owner property, or whose owner isn't a wrapped object or struct, are always valid.
+	 */
+	bool ValidateCanEditOwnerProperty(const FPyWrapperOwnerContext& InOwnerContext, const TCHAR* InErrorCtxt);
+
+	/**
+	 * Get the values of the property described by the given owner context on the archetype instances (including subclass CDOs) that inherit its value from the owner, when the owner is a wrapped template object.
+	 * Like set_editor_property, an instance only inherits the value if its complete value is identical to the value on the owner (and on every archetype in between), so this must be called before the value on the owner is changed.
+	 * @param InOwnerValue The value of the property on the owner, which is used to validate that it's the value described by the owner context (nothing is returned if it's not).
+	 */
+	void GetArchetypeInstancesInheritingOwnerPropertyValue(const FPyWrapperOwnerContext& InOwnerContext, const void* InOwnerValue, TArray<void*>& OutArchetypeInstValues);
 
 	/**
 	 * Check to see if the given object implements a length function.
+	 * The length function isn't called, so PyObject_Length may still fail (and set an error) for an object that has one.
 	 * @return true if it does, false otherwise.
 	 */
 	bool HasLength(PyObject* InObj);
@@ -556,18 +774,71 @@ namespace PyUtil
 
 	/**
 	 * Ensure that the given path is on the sys.path list.
+	 * @return True if the path was added, or false if it was invalid or already existed in sys.path.
 	 */
-	void AddSystemPath(const FString& InPath);
+	bool AddSystemPath(const FString& InPath);
 
 	/**
 	 * Remove the given path from the sys.path list.
+	 * @return True if the path was removed, or false if it didn't exist in sys.path.
 	 */
-	void RemoveSystemPath(const FString& InPath);
+	bool RemoveSystemPath(const FString& InPath);
 
 	/**
 	 * Get the current sys.path list.
 	 */
 	TArray<FString> GetSystemPaths();
+
+	/** A module that survived initial collection or was inserted into sys.modules during purge, even if cleanup later released it. */
+	struct FLeakedPythonModule
+	{
+		/** The module's sys.modules key; it may still be present if reinsertion exhausted the cleanup retry limit. */
+		FString Name;
+
+		/**
+		 * For an initial survivor, bounded descriptions of direct GC-visible Python referrers before automatic cleanup.
+		 * For a reinserted module, a status message reporting removal from sys.modules or exhaustion of the cleanup retry limit.
+		 * This is not an exhaustive native reference chain.
+		 */
+		FString ReferrerSummary;
+
+		/** Whether the module remains alive after cleanup, including replacements still in sys.modules at the retry limit. */
+		bool bStillReferenced = true;
+	};
+
+	/** The outcome of PurgeImportedModulesUnderPaths for one of the directories it was given. */
+	struct FPurgedModulesUnderPath
+	{
+		/** Names of the modules removed from sys.modules. */
+		TArray<FString> PurgedModules;
+
+		/** Initial collection survivors and reinserted modules, with diagnostics retained even when cleanup released them. */
+		TArray<FLeakedPythonModule> LeakedModules;
+	};
+
+	/**
+	 * Remove modules whose files, or all namespace-package search locations, live under the given directories.
+	 * Clear parent-package bindings, invalidate import caches, and collect Python garbage.
+	 * One pass for all the directories: a shared sys.modules walk and collection, and a module from one directory that
+	 * is only still referenced by a module from another is not reported as leaked. A module under two of the
+	 * directories is attributed to the deepest.
+	 * For leaked modules, remove direct bindings in __main__ script globals (including private copies) and the
+	 * supplied namespaces, then collect again. Keep the original leak diagnostics so callers can report script errors.
+	 * Modules inserted into sys.modules during purge are removed in bounded retries. Their diagnostics report cleanup
+	 * status instead of referrers, including replacements still present when the retry limit is reached.
+	 * Non-weakrefable import proxies are removed and scrubbed without making lifetime claims in LeakedModules.
+	 * References in other objects or native code are not forcibly removed.
+	 * @param InPaths				Absolute directories the modules were imported from.
+	 * @param InNamespacesToScrub	Dicts (eg, the console globals that start-up scripts import into) whose bindings to the removed modules are deleted too.
+	 * @param OutResults			One entry per element of InPaths, in the same order.
+	 * @param InPreviousResults    Optional results for the same paths, retaining name ownership across native garbage collection.
+	 * @return False if the purge could not complete. Modules already removed are not restored; OutResults is unchanged on failure.
+	 */
+	bool PurgeImportedModulesUnderPaths(
+		TConstArrayView<FString> InPaths,
+		TConstArrayView<PyObject*> InNamespacesToScrub,
+		TArray<FPurgedModulesUnderPath>& OutResults,
+		TConstArrayView<FPurgedModulesUnderPath> InPreviousResults = {});
 
 	/**
 	 * Get the doc string of the given object (if any).
@@ -583,6 +854,18 @@ namespace PyUtil
 	 * Get the friendly value of the given property that can be used when stringifying property values for Python.
 	 */
 	FString GetFriendlyPropertyValue(const FProperty* InProp, const void* InPropValue, const uint32 InPropPortFlags);
+
+	/**
+	 * Reparent the given wrapped type onto the new base type.
+	 * Replacing InOldBasePyType (its primary base when null, only Python declared classes can replace another base).
+	 * On failure OutError says why.
+	 */
+	bool RebasePythonType(PyTypeObject* InPyType, PyTypeObject* InNewBasePyType, FString& OutError, PyTypeObject* InOldBasePyType = nullptr);
+
+	/**
+	 * Rebase every Python declared subclass of the given type onto the new base type.
+	 */
+	void RebasePythonSubclasses(PyTypeObject* InOldBasePyType, PyTypeObject* InNewBasePyType);
 
 	/**
 	 * Get the friendly typename of the given object that can be used in error reporting.
@@ -653,6 +936,13 @@ namespace PyUtil
 		return SetPythonError(InException, (PyObject*)InErrorContext, InErrorMsg);
 	}
 
+	/**
+	 * Clear any pending Python error set by a failed cast, so that the cast can be treated as not applicable (eg, to return NotImplemented from a comparison).
+	 * Errors that aren't an Exception (eg, KeyboardInterrupt or SystemExit), and MemoryError, are left pending as they must propagate.
+	 * @return true if there is no longer a pending error, or false if the pending error must propagate.
+	 */
+	bool ClearFailedCastError();
+
 	/** Set a Python warning (see PyErr_WarnEx for the return value meaning) */
 	int SetPythonWarning(PyObject* InException, PyTypeObject* InErrorContext, const TCHAR* InErrorMsg);
 	int SetPythonWarning(PyObject* InException, PyObject* InErrorContext, const TCHAR* InErrorMsg);
@@ -687,6 +977,20 @@ namespace PyUtil
 
 	/** Return true if it's currently considered safe to invoke Python from tick handlers */
 	bool CanTickPython();
+
+	/**
+	 * Find the keys whose callable belongs to the given module, i.e. whose __module__ equals the module name; callables without a __module__ never match.
+	 * Reading __module__ can run Python code that may modify the registry the candidates came from, so pass a snapshot of it.
+	 * @return False, with a Python error set, if reading a __module__ raised anything other than AttributeError.
+	 */
+	bool FindKeysForCallableModule(TConstArrayView<TPair<FDelegateHandle, FPyObjectPtr>> InCandidates, PyObject* InPyModuleName, TArray<FDelegateHandle>& OutMatchingKeys);
+
+	/**
+	 * Find the keys whose callable compares equal to the given one.
+	 * Comparing runs Python code (__eq__) that may modify the registry the candidates came from, so pass a snapshot of it.
+	 * @return False, with a Python error set, if a comparison raised.
+	 */
+	bool FindKeysForEqualCallable(TConstArrayView<TPair<FDelegateHandle, FPyObjectPtr>> InCandidates, PyObject* InPyCallable, TArray<FDelegateHandle>& OutMatchingKeys);
 }
 
 #endif	// WITH_PYTHON

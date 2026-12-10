@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Dataflow/DataflowEditorMode.h"
 
@@ -7,10 +8,10 @@
 #include "BaseGizmos/TransformGizmoUtil.h"
 #include "EditorGizmos/EditorTransformGizmoUtil.h"
 #include "EditorInteractiveGizmoSubsystem.h"
-#include "SkeletalMeshEditorUtils.h"
 #include "SkeletalMeshGizmoUtils.h"
 #include "Components/DynamicMeshComponent.h"
 #include "ContextObjectStore.h"
+#include "Selection/DynamicMeshElementSelectionMechanicContextObject.h"
 #include "DataflowEditorTools/DataflowEditorWeightMapPaintTool.h"
 #include "DataflowEditorTools/DataflowEditorVertexAttributePaintTool.h"
 #include "Dataflow/DataflowComponentToolTarget.h"
@@ -148,7 +149,6 @@ void UDataflowEditorMode::Enter()
 		}
 	}
 	UE::SkeletalMeshGizmoUtils::RegisterTransformGizmoContextObject(GetInteractiveToolsContext());
-	UE::SkeletalMeshEditorUtils::RegisterEditorContextObject(GetInteractiveToolsContext());
 
 	// Initialize view mode to a default
 	ConstructionViewMode = UE::Dataflow::FRenderingViewModeFactory::GetInstance().GetViewMode(UE::Dataflow::FDataflowConstruction3DViewMode::Name);
@@ -455,6 +455,11 @@ void UDataflowEditorMode::RegisterTools()
 
 }
 
+EEditAction::Type UDataflowEditorMode::GetActionDragDuplicate()
+{
+	return EEditAction::Halt;
+}
+
 bool UDataflowEditorMode::ShouldToolStartBeAllowed(const FString& ToolIdentifier) const
 {
 	// Allow switching away from tool if no changes have been made in the tool yet (which we infer from the CanAccept status)
@@ -581,6 +586,8 @@ void UDataflowEditorMode::Exit()
 {
 	if (UInteractiveToolsContext* ToolsContext = GetInteractiveToolsContext())
 	{
+		UDynamicMeshElementSelectionMechanicContextObject::Deregister(ToolsContext);
+
 		if (UInteractiveGizmoManager* GizmoManager = ToolsContext->ToolManager->GetPairedGizmoManager())
 		{
 			GizmoManager->DeregisterGizmoType(UEditorInteractiveGizmoManager::TransformBuilderIdentifier());
@@ -1510,4 +1517,3 @@ const FName* UDataflowEditorMode::FindRecentlyUsedViewMode(const TArray<FName>& 
 }
 
 #undef LOCTEXT_NAMESPACE
-

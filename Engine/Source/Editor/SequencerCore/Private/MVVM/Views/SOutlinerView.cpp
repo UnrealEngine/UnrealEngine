@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "MVVM/Views/SOutlinerView.h"
 #include "MVVM/Views/SOutlinerViewRow.h"
@@ -955,6 +956,23 @@ void SOutlinerView::ScrollByDelta(float DeltaInSlateUnits)
 float SOutlinerView::GetVirtualTop() const
 {
 	return VirtualTop;
+}
+
+bool SOutlinerView::HasContentRootNodes() const
+{
+	// The outliner always carries a default FOutlinerSpacer root node, so an otherwise empty tree
+	// still reports a non-zero root count. Treat the tree as having content only if at least one
+	// root node is something other than a spacer.
+	for (const TWeakViewModelPtr<IOutlinerExtension>& WeakNode : RootNodes)
+	{
+		TViewModelPtr<IOutlinerExtension> Node = WeakNode.Pin();
+		if (Node && !Node.AsModel()->IsA<FOutlinerSpacer>())
+		{
+			return true;
+		}
+	}
+
+	return false;
 }
 
 void SOutlinerView::HandleTableViewScrolled(double InScrollOffset)

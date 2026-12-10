@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "IPixelStreaming2Module.h"
 #include "IPixelStreaming2InputModule.h"
@@ -19,7 +20,10 @@ namespace UE::PixelStreaming2
 	bool FPS2ProtocolTestAddMessage::RunTest(const FString& Parameters)
 	{
 		// need to be able to accept codec to handshake otherwise setting local description fails when generating an answer
-		SetCodec(EVideoCodec::VP8);
+		TArray<TSharedRef<IGuardCVarValue>> Guards = {
+            MakeShared<TGuardCVarValue<FString>>(UPixelStreaming2PluginSettings::CVarEncoderCodec, UE::PixelStreaming2::GetCVarStringFromEnum(EVideoCodec::VP8)),
+            MakeShared<TGuardCVarValue<bool>>(UPixelStreaming2PluginSettings::CVarWebRTCNegotiateCodecs, false)
+        };
 
 		int32 StreamerPort = TestUtils::NextStreamerPort();
 		int32 PlayerPort = TestUtils::NextPlayerPort();
@@ -41,7 +45,6 @@ namespace UE::PixelStreaming2
 
 		TSharedPtr<FMockPlayer> Player = CreatePlayer();
 		Player->GetToStreamerProtocol()->Add(CustomMessageName, { EPixelStreaming2MessageTypes::Uint16 });
-		TSharedPtr<FMockVideoSink> VideoSink = Player->GetVideoSink();
 
 		TSharedPtr<bool>					  bComplete = MakeShared<bool>(false);
 		TFunction<void(const TArray<uint8>&)> Callback = [bComplete, CustomMessageName](const TArray<uint8>& RawBuffer) {
@@ -89,6 +92,7 @@ namespace UE::PixelStreaming2
 		ADD_LATENT_AUTOMATION_COMMAND(FSendCustomMessageToStreamer(Player, CustomMessageName, 1337));
 		ADD_LATENT_AUTOMATION_COMMAND(FWaitForDataChannelMessageOrTimeout(15.0, Player, Callback, bComplete));
 		ADD_LATENT_AUTOMATION_COMMAND(FCleanupAllPlayers(SignallingServer, Streamer, { Player }));
+		ADD_LATENT_AUTOMATION_COMMAND(FReleaseScopedGuards(MoveTemp(Guards)))
 		return true;
 	}
 
@@ -96,7 +100,10 @@ namespace UE::PixelStreaming2
 	bool FPS2ProtocolTestUseCustomMessage::RunTest(const FString& Parameters)
 	{
 		// need to be able to accept codec to handshake otherwise setting local description fails when generating an answer
-		SetCodec(EVideoCodec::VP8);
+		TArray<TSharedRef<IGuardCVarValue>> Guards = {
+            MakeShared<TGuardCVarValue<FString>>(UPixelStreaming2PluginSettings::CVarEncoderCodec, UE::PixelStreaming2::GetCVarStringFromEnum(EVideoCodec::VP8)),
+            MakeShared<TGuardCVarValue<bool>>(UPixelStreaming2PluginSettings::CVarWebRTCNegotiateCodecs, false)
+        };
 
 		int32 StreamerPort = TestUtils::NextStreamerPort();
 		int32 PlayerPort = TestUtils::NextPlayerPort();
@@ -126,7 +133,6 @@ namespace UE::PixelStreaming2
 
 		TSharedPtr<FMockPlayer> Player = CreatePlayer();
 		Player->GetToStreamerProtocol()->Add(CustomMessageName, { EPixelStreaming2MessageTypes::Uint16 });
-		TSharedPtr<FMockVideoSink> VideoSink = Player->GetVideoSink();
 
 		TSharedPtr<bool> bStreamingStarted = MakeShared<bool>(false);
 		Streamer->OnStreamingStarted().AddLambda([bStreamingStarted](IPixelStreaming2Streamer*) {
@@ -141,6 +147,7 @@ namespace UE::PixelStreaming2
 		ADD_LATENT_AUTOMATION_COMMAND(FSendCustomMessageToStreamer(Player, CustomMessageName, 1337));
 		ADD_LATENT_AUTOMATION_COMMAND(FWaitForDataChannelMessageOrTimeout(15.0, Player, Callback, bComplete));
 		ADD_LATENT_AUTOMATION_COMMAND(FCleanupAllPlayers(SignallingServer, Streamer, { Player }));
+		ADD_LATENT_AUTOMATION_COMMAND(FReleaseScopedGuards(MoveTemp(Guards)))
 		return true;
 	}
 } // namespace UE::PixelStreaming2

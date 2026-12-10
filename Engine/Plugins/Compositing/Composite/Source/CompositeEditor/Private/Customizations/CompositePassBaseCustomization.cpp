@@ -1,9 +1,11 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "CompositePassBaseCustomization.h"
 
 #include "DetailCategoryBuilder.h"
 #include "DetailLayoutBuilder.h"
+#include "Layers/CompositeLayerBase.h"
 #include "Passes/CompositePassBase.h"
 
 #define LOCTEXT_NAMESPACE "FCompositePassBaseCustomization"
@@ -18,6 +20,18 @@ void FCompositePassBaseCustomization::CustomizeDetails(IDetailLayoutBuilder& Det
 	// Rename "Composite" category to the pass class display name (e.g. "Blur", "Color Grading")
 	TArray<TWeakObjectPtr<UObject>> Objects;
 	DetailLayout.GetObjectsBeingCustomized(Objects);
+
+	// Layers derive from UCompositePassBase, and the property editor runs every customization registered
+	// along the class hierarchy, so this customization also runs when a layer is shown in a details view
+	// that registered it on UCompositePassBase. Layer customizations own their layout (and may have already
+	// moved bIsEnabled out of the default layout), so do nothing for layers.
+	for (const TWeakObjectPtr<UObject>& Object : Objects)
+	{
+		if (Object.IsValid() && Object->IsA<UCompositeLayerBase>())
+		{
+			return;
+		}
+	}
 
 	if (Objects.Num() > 0)
 	{
@@ -54,15 +68,28 @@ void FCompositePassBaseCustomization::CustomizeIsEnabledProperty(IDetailLayoutBu
 	IDetailPropertyRow* PropertyRow;
 	if (bInPlace)
 	{
+		// Null when another customization already moved the property out of the default layout
 		PropertyRow = DetailLayout.EditDefaultProperty(EnabledHandle);
 	}
 	else
 	{
-		IDetailCategoryBuilder& DefaultCategory = DetailLayout.EditCategory("Composite");
+		// EditCategory resets the category's display name when given none, so pass the pass class name the category was renamed to
+		FText CategoryDisplayName = FText::GetEmpty();
+		if (Objects.Num() > 0)
+		{
+			if (TStrongObjectPtr<UObject> PinnedObject = Objects[0].Pin())
+			{
+				CategoryDisplayName = PinnedObject->GetClass()->GetDisplayNameText();
+			}
+		}
+		IDetailCategoryBuilder& DefaultCategory = DetailLayout.EditCategory("Composite", CategoryDisplayName);
 		PropertyRow = &DefaultCategory.AddProperty(EnabledHandle);
 	}
 
-	PropertyRow->DisplayName(FText::Format(LOCTEXT("PassEnabledLabelFormat", "Enable {0}"), ObjectTypeName));
+	if (PropertyRow)
+	{
+		PropertyRow->DisplayName(FText::Format(LOCTEXT("PassEnabledLabelFormat", "Enable {0}"), ObjectTypeName));
+	}
 }
 
 #undef LOCTEXT_NAMESPACE

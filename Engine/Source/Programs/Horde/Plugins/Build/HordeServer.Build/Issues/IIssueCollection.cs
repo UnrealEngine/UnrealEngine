@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 using EpicGames.Horde.Commits;
 using EpicGames.Horde.Issues;
@@ -65,12 +66,13 @@ namespace HordeServer.Issues
 		/// <param name="minCommitId">Minimum changelist affected by the issue</param>
 		/// <param name="maxCommitId">Maximum changelist affected by the issue</param>
 		/// <param name="resolved">Include issues that are now resolved</param>
+		/// <param name="verified">Filter by verification status</param>
 		/// <param name="promoted">Include only promoted issues</param>
 		/// <param name="index">Index within the results to return</param>
 		/// <param name="count">Number of results</param>
 		/// <param name="cancellationToken">Cancellation token for the operation</param>
 		/// <returns>List of streams open in the given stream at the given changelist</returns>
-		Task<IReadOnlyList<IIssue>> FindIssuesAsync(IEnumerable<int>? ids = null, UserId? ownerId = null, StreamId? streamId = null, CommitId? minCommitId = null, CommitId? maxCommitId = null, bool? resolved = null, bool? promoted = null, int? index = null, int? count = null, CancellationToken cancellationToken = default);
+		Task<IReadOnlyList<IIssue>> FindIssuesAsync(IEnumerable<int>? ids = null, UserId? ownerId = null, StreamId? streamId = null, CommitId? minCommitId = null, CommitId? maxCommitId = null, bool? resolved = null, bool? verified = null, bool? promoted = null, int? index = null, int? count = null, CancellationToken cancellationToken = default);
 
 		/// <summary>
 		/// Searches for open issues
@@ -255,6 +257,7 @@ namespace HordeServer.Issues
 	/// <param name="RootCauseSummary">Root cause summary.</param>
 	/// <param name="DuplicateIssueId">Duplicate issue id</param>
 	/// <param name="ResolvedById">User that resolved the issue (may be ObjectId.Empty to clear)</param>
+	/// <param name="VerifiedAt">Timestamp to mark the issue as verified</param>
 	/// <param name="ExcludeSpanIds">List of span ids to exclude from this issue</param>
 	/// <param name="LastSeenAt"></param>
 	/// <param name="ExternalIssueKey">Issue key for external issue tracking</param>
@@ -280,6 +283,7 @@ namespace HordeServer.Issues
 		string? RootCauseSummary = null,
 		int? DuplicateIssueId = null,
 		UserId? ResolvedById = null,
+		DateTime? VerifiedAt = null,
 		List<ObjectId>? ExcludeSpanIds = null,
 		DateTime? LastSeenAt = null,
 		string? ExternalIssueKey = null,

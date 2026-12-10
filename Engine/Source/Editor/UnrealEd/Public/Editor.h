@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -11,6 +12,7 @@
 #include "Engine/Level.h"
 #include "AssetRegistry/AssetData.h"
 #include "Editor/EditorEngine.h"
+#include "Editor/EditorEngineDelegates.h"
 #include "Editor/UnrealEdTypes.h"
 #include "Engine/StaticMesh.h"
 
@@ -128,7 +130,7 @@ struct FEditorDelegates
 	/** delegate type for post save external actors event, called by editor save codepaths and auto saves ( UWorld* World )*/
 	DECLARE_MULTICAST_DELEGATE_OneParam(FOnPostSaveExternalActors, class UWorld*);
 	/** delegate for a PIE event (begin, end, pause/resume, etc) (Params: bool bIsSimulating) */
-	DECLARE_MULTICAST_DELEGATE_OneParam(FOnPIEEvent, const bool);
+	using FOnPIEEvent = UE::Editor::PIE::FOnPIEEvent;
 	/** delegate for a standalone local play event (Params: uint32 processID) */
 	DECLARE_MULTICAST_DELEGATE_OneParam(FOnStandaloneLocalPlayEvent, const uint32);
 	/** delegate type for beginning or finishing configuration of the properties of a new asset */
@@ -271,31 +273,31 @@ struct FEditorDelegates
 	UE_DEPRECATED(5.0, "Use the asset editor's mode manager to scope mode exit notifications.")
 	static UNREALED_API FOnEditorModeIDTransitioned EditorModeIDExit;
 	/** Sent when a PIE session has been requested to Start */
-	static UNREALED_API FOnPIEEvent StartPIE;
+	static UNREALED_API FOnPIEEvent& StartPIE; // UE::Editor::PIE::OnStart
 	/** Sent when a PIE session is beginning (before we decide if PIE can run - allows clients to avoid blocking PIE) */
-	static UNREALED_API FOnPIEEvent PreBeginPIE;
+	static UNREALED_API FOnPIEEvent& PreBeginPIE; // UE::Editor::PIE::OnPreBegin
 	/** Sent when a PIE session is beginning (but hasn't actually started yet) */
-	static UNREALED_API FOnPIEEvent BeginPIE;
+	static UNREALED_API FOnPIEEvent& BeginPIE; // UE::Editor::PIE::OnBegin
 	/** Sent when a PIE session has fully started and after BeginPlay() has been called */
-	static UNREALED_API FOnPIEEvent PostPIEStarted;
+	static UNREALED_API FOnPIEEvent& PostPIEStarted; // UE::Editor::PIE::OnPostStarted
 	/** Sent when a PIE session is ending, before anything else happens */
-	static UNREALED_API FOnPIEEvent PrePIEEnded;
+	static UNREALED_API FOnPIEEvent& PrePIEEnded; // UE::Editor::PIE::OnPreEnd
 	/** Sent when a PIE session is ending */
-	static UNREALED_API FOnPIEEvent EndPIE;
+	static UNREALED_API FOnPIEEvent& EndPIE; // UE::Editor::PIE::OnEnd
 	/** Sent when a PIE session has completely shutdown */
-	static UNREALED_API FOnPIEEvent ShutdownPIE;
+	static UNREALED_API FOnPIEEvent& ShutdownPIE; // UE::Editor::PIE::OnShutdown
 	/** Sent when a PIE session is paused */
-	static UNREALED_API FOnPIEEvent PausePIE;
+	static UNREALED_API FOnPIEEvent& PausePIE; // UE::Editor::PIE::OnPause
 	/** Sent when a PIE session is resumed */
-	static UNREALED_API FOnPIEEvent ResumePIE;
+	static UNREALED_API FOnPIEEvent& ResumePIE; // UE::Editor::PIE::OnResume
 	/** Sent when a PIE session is single-stepped */
-	static UNREALED_API FOnPIEEvent SingleStepPIE;
+	static UNREALED_API FOnPIEEvent& SingleStepPIE; // UE::Editor::PIE::OnSingleStep
 	/** Sent just before the user switches between from PIE to SIE, or vice-versa.  Passes in whether we are currently in SIE */
-	static UNREALED_API FOnPIEEvent OnPreSwitchBeginPIEAndSIE;
+	static UNREALED_API FOnPIEEvent& OnPreSwitchBeginPIEAndSIE; // UE::Editor::PIE::OnPreSwitchPIEandSIE
 	/** Sent after the user switches between from PIE to SIE, or vice-versa.  Passes in whether we are currently in SIE */
-	static UNREALED_API FOnPIEEvent OnSwitchBeginPIEAndSIE;
+	static UNREALED_API FOnPIEEvent& OnSwitchBeginPIEAndSIE; // UE::Editor::PIE::OnSwitchPIEandSIE
 	/** Sent when a PIE session is cancelled */
-	static UNREALED_API FSimpleMulticastDelegate CancelPIE;
+	static UNREALED_API FSimpleMulticastDelegate& CancelPIE; // UE::Editor::PIE::OnCancel
 	/** Sent when PC local play session is starting */
 	static UNREALED_API FOnStandaloneLocalPlayEvent BeginStandaloneLocalPlay;
 	/** Within a property window, the currently selected item was changed.*/

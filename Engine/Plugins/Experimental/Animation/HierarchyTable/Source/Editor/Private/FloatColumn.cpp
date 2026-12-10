@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "FloatColumn.h"
 
@@ -19,6 +20,8 @@ TSharedRef<SWidget> FHierarchyTableColumn_Float::CreateEntryWidget(TObjectPtr<UH
 	return SNew(SSpinBox<float>)
 		.IsEnabled_Lambda([HierarchyTable, EntryIndex]() { return HierarchyTable->GetTableEntry(EntryIndex)->IsOverridden(); })
 		.MinDesiredWidth(100.0f)
+		.MinValue(MinValue)
+		.MaxValue(MaxValue)
 		.Value_Lambda([HierarchyTable, EntryIndex]()
 			{
 				return HierarchyTable->GetTableEntry(EntryIndex)->GetValue<FHierarchyTable_ElementType_Float>()->Value;

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "CineAssemblyToolsEditorModule.h"
 
@@ -221,13 +222,16 @@ void FCineAssemblyToolsEditorModule::ShutdownModule()
 	{
 		UToolMenus::Get()->RemoveSection("LevelEditor.LevelEditorToolBar.User", "Productions");
 	}
-	
-	FPropertyEditorModule& PropertyModule = FModuleManager::GetModuleChecked<FPropertyEditorModule>("PropertyEditor");
-	PropertyModule.UnregisterCustomClassLayout(UProductionSettings::StaticClass()->GetFName());
-	PropertyModule.UnregisterCustomClassLayout(UCineAssembly::StaticClass()->GetFName());
-	PropertyModule.UnregisterCustomClassLayout(UCineAssemblySchema::StaticClass()->GetFName());
-	PropertyModule.UnregisterCustomPropertyTypeLayout(FCinematicProduction::StaticStruct()->GetFName());
-	PropertyModule.UnregisterCustomPropertyTypeLayout(FAssemblyMetadataDesc::StaticStruct()->GetFName());
+
+	if (FModuleManager::Get().IsModuleLoaded("PropertyEditor") && UObjectInitialized() && !IsEngineExitRequested())
+	{
+		FPropertyEditorModule& PropertyModule = FModuleManager::GetModuleChecked<FPropertyEditorModule>("PropertyEditor");
+		PropertyModule.UnregisterCustomClassLayout(UProductionSettings::StaticClass()->GetFName());
+		PropertyModule.UnregisterCustomClassLayout(UCineAssembly::StaticClass()->GetFName());
+		PropertyModule.UnregisterCustomClassLayout(UCineAssemblySchema::StaticClass()->GetFName());
+		PropertyModule.UnregisterCustomPropertyTypeLayout(FCinematicProduction::StaticStruct()->GetFName());
+		PropertyModule.UnregisterCustomPropertyTypeLayout(FAssemblyMetadataDesc::StaticStruct()->GetFName());
+	}
 
 	FGlobalTabmanager::Get()->UnregisterNomadTabSpawner(ProductionWizardTabName);
 

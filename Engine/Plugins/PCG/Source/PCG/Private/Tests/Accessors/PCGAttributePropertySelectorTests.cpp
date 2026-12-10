@@ -1,10 +1,13 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 
 #include "PCGCustomVersion.h"
 #include "Tests/PCGTestsCommon.h"
 
 #include "Metadata/PCGAttributePropertySelector.h"
+
+#include "Misc/StringOutputDevice.h"
 
 #if WITH_EDITOR
 class FPCGAttributePropertySelectorTests : public FPCGTestBaseClass
@@ -153,6 +156,10 @@ IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(FPCGAttributePropertySelector_ExportImpo
 IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(FPCGAttributePropertySelector_ExportImport_WithExtraNames_WithDomain_Property, FPCGAttributePropertySelectorTests, "Plugins.PCG.AttributePropertySelector.ExportImport.WithExtraNames.WithDomain.Property", PCGTestsCommon::TestFlags)
 IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(FPCGAttributePropertySelector_ExportImport_WithExtraNames_WithDomain_PointProperty, FPCGAttributePropertySelectorTests, "Plugins.PCG.AttributePropertySelector.ExportImport.WithExtraNames.WithDomain.PointProperty", PCGTestsCommon::TestFlags)
 IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(FPCGAttributePropertySelector_ExportImport_WithExtraNames_WithDomain_ExtraProperty, FPCGAttributePropertySelectorTests, "Plugins.PCG.AttributePropertySelector.ExportImport.WithExtraNames.WithDomain.ExtraProperty", PCGTestsCommon::TestFlags)
+IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(FPCGAttributePropertySelector_Import_StopsAtFirstEndSentinel, FPCGAttributePropertySelectorTests, "Plugins.PCG.AttributePropertySelector.Import.StopsAtFirstEndSentinel", PCGTestsCommon::TestFlags)
+IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(FPCGAttributePropertySelector_Import_LeadingWhitespace, FPCGAttributePropertySelectorTests, "Plugins.PCG.AttributePropertySelector.Import.LeadingWhitespace", PCGTestsCommon::TestFlags)
+IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(FPCGAttributePropertySelector_Import_IgnoresSentinelPastCursor, FPCGAttributePropertySelectorTests, "Plugins.PCG.AttributePropertySelector.Import.IgnoresSentinelPastCursor", PCGTestsCommon::TestFlags)
+IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(FPCGAttributePropertySelector_Import_RawStringReportsError, FPCGAttributePropertySelectorTests, "Plugins.PCG.AttributePropertySelector.Import.RawStringReportsError", PCGTestsCommon::TestFlags)
 
 // To be removed when deprecated point property no longer exists.
 IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(FPCGAttributePropertySelector_Deprecation_PointProperty, FPCGAttributePropertySelectorTests, "Plugins.PCG.AttributePropertySelector.Deprecation.PointProperty", PCGTestsCommon::TestFlags)
@@ -376,6 +383,54 @@ bool FPCGAttributePropertySelector_ExportImport_WithExtraNames_WithDomain_PointP
 bool FPCGAttributePropertySelector_ExportImport_WithExtraNames_WithDomain_ExtraProperty::RunTest(const FString& Parameters)
 {
 	return ImportExport(TEXT("PCGBegin(@NewDomain.$Index.Sign)PCGEnd"), FPCGAttributePropertySelector::CreateExtraPropertySelector(EPCGExtraProperties::Index, TEXT("NewDomain"), {TEXT("Sign")}));
+}
+
+bool FPCGAttributePropertySelector_Import_StopsAtFirstEndSentinel::RunTest(const FString& Parameters)
+{
+	const TCHAR* Text = TEXT("PCGBegin(A)PCGEnd,Other=PCGBegin(B)PCGEnd");
+	const TCHAR* Buffer = Text;
+	FPCGAttributePropertySelector Selector;
+	UTEST_TRUE("Import succeeded", Selector.ImportTextItem(Buffer, 0, nullptr, nullptr));
+	UTEST_EQUAL("Selector is the first one", Selector, FPCGAttributePropertySelector::CreateAttributeSelector(TEXT("A")));
+	UTEST_EQUAL("Buffer stops after the first selector", FString(Buffer), FString(TEXT(",Other=PCGBegin(B)PCGEnd")));
+	return true;
+}
+
+bool FPCGAttributePropertySelector_Import_LeadingWhitespace::RunTest(const FString& Parameters)
+{
+	const TCHAR* Text = TEXT("  PCGBegin($Position.X)PCGEnd,Next");
+	const TCHAR* Buffer = Text;
+	FPCGAttributePropertySelector Selector;
+	UTEST_TRUE("Import succeeded", Selector.ImportTextItem(Buffer, 0, nullptr, nullptr));
+	UTEST_EQUAL("Selector is imported", Selector, FPCGAttributePropertySelector::CreatePointPropertySelector(EPCGPointProperties::Position, NAME_None, {TEXT("X")}));
+	UTEST_EQUAL("Buffer stops after the selector", FString(Buffer), FString(TEXT(",Next")));
+	return true;
+}
+
+bool FPCGAttributePropertySelector_Import_IgnoresSentinelPastCursor::RunTest(const FString& Parameters)
+{
+	const TCHAR* Text = TEXT("(AttributeName=\"A\"),Other=PCGBegin(B)PCGEnd");
+	const TCHAR* Buffer = Text;
+	FPCGAttributePropertySelector Selector;
+	const FPCGAttributePropertySelector Original = Selector;
+	FStringOutputDevice ErrorText;
+	UTEST_FALSE("Import defers to the generic struct import", Selector.ImportTextItem(Buffer, 0, nullptr, &ErrorText));
+	UTEST_EQUAL("Selector unchanged", Selector, Original);
+	UTEST_TRUE("Buffer not consumed", Buffer == Text);
+	UTEST_TRUE("No error reported for the generic struct form", ErrorText.IsEmpty());
+	return true;
+}
+
+bool FPCGAttributePropertySelector_Import_RawStringReportsError::RunTest(const FString& Parameters)
+{
+	const TCHAR* Text = TEXT("$Position");
+	const TCHAR* Buffer = Text;
+	FPCGAttributePropertySelector Selector;
+	FStringOutputDevice ErrorText;
+	UTEST_FALSE("Import failed", Selector.ImportTextItem(Buffer, 0, nullptr, &ErrorText));
+	UTEST_TRUE("Buffer not consumed", Buffer == Text);
+	UTEST_FALSE("Error reported", ErrorText.IsEmpty());
+	return true;
 }
 
 bool FPCGAttributePropertySelector_Deprecation_PointProperty::RunTest(const FString& Parameters)

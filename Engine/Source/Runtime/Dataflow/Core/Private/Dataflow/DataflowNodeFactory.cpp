@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Dataflow/DataflowNodeFactory.h"
 
@@ -12,11 +13,21 @@
 #include "Logging/LogMacros.h"
 #include "Dataflow/DataflowCoreNodeAndPinTypeColors.h"
 #include "Dataflow/DataflowPrimitiveTypes.h"
+#include "Dataflow/DataflowGeneratorNodes.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogDataflowFactory, Warning, All);
 
 namespace UE::Dataflow
 {
+	namespace CVars
+	{
+		bool bFilterDeprecatedNodes = true;
+		FAutoConsoleVariableRef CVarDataflowFilterDeprecatedNodes(
+			TEXT("p.Dataflow.FilterDeprecatedNodes"),
+			bFilterDeprecatedNodes,
+			TEXT("When on, deprecated nodes will be filtered out from the available Dataflow nodes list [def:true]"));
+	}
+
 	FNodeFactory* FNodeFactory::Instance = nullptr;
 
 	FNodeFactory::FNodeFactory()
@@ -84,6 +95,7 @@ namespace UE::Dataflow
 		RegisterDataflowVectorNodes();
 		RegisterDataflowImageNodes();
 		RegisterDataflowConvertNodes();
+		RegisterGeneratorNodes();
 	}
 
 	TSharedPtr<FDataflowNode> FNodeFactory::NewNodeFromRegisteredType(FGraph& Graph, const FNewNodeParameters& Param)
@@ -404,7 +416,8 @@ namespace UE::Dataflow
 			for (const FName& VersionedTypeName : Elem.Value)
 			{
 				const FFactoryParameters& FactoryParameters = GetParameters(VersionedTypeName);
-				if (!FactoryParameters.IsDeprecated())
+				const bool bFilterNode = CVars::bFilterDeprecatedNodes && FactoryParameters.IsDeprecated();
+				if (!bFilterNode)
 				{
 					ParametersArray.Add(FactoryParameters);
 				}

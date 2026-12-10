@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "NaniteVisualize.h"
 #include "DataDrivenShaderPlatformInfo.h"
@@ -1081,7 +1082,7 @@ void RenderDebugViewMode(
 
 	if (!FExportDebugViewPS::IsPlatformSupported(View.GetShaderPlatform()))
 	{
-		UE_CALL_ONCE([](){ UE_LOGF(LogNanite, Error, "Platform does not support Nanite debug view shaders"); });
+		UE_CALL_ONCE([](){ UE_LOGF(LogNanite, Warning, "Platform does not support Nanite debug view shaders"); });
 		return;
 	}
 

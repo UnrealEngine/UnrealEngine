@@ -1,18 +1,57 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "MovieSceneAnimMixerTrackExtensions.h"
+#include "MovieSceneAnimMixerScriptingAsync.h"
+#include "MovieSceneAnimMixerScriptingPermissions.h"
+#include "Animation/AnimSequenceBase.h"
+#include "AsyncFunctionResult/AsyncFunctionResultVoid.h"
+#include "MovieScene.h"
+#include "Misc/FrameNumber.h"
 #include "MovieSceneAnimationMixerTrack.h"
 #include "MovieSceneAnimationMixerLayer.h"
 #include "MovieSceneAnimTransitionSectionBase.h"
-#include "Templates/SubclassOf.h"
+#include "MovieSceneAnimMixerScriptingErrors.h"
+#include "MovieSceneSection.h"
+#include "MovieSceneTrack.h"
+#include "ScopedTransaction.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MovieSceneAnimMixerTrackExtensions)
 
+namespace
+{
+	bool CheckOwnedSection(const UMovieSceneAnimationMixerTrack* Track, UMovieSceneSection* Section, const TCHAR* ArgumentName)
+	{
+		if (!Section)
+		{
+			UE::MovieSceneAnimMixerScripting::Private::RaiseScriptError(FString::Printf(TEXT("Cannot access a null animation mixer section (%s)"), ArgumentName));
+			return false;
+		}
+		if (!IsValid(Section))
+		{
+			UE::MovieSceneAnimMixerScripting::Private::RaiseScriptError(TEXT("Invalid animation mixer section"));
+			return false;
+		}
+		if (Section->GetOuter() != Track || !Track->GetAllSections().Contains(Section))
+		{
+			UE::MovieSceneAnimMixerScripting::Private::RaiseScriptError(TEXT("The section does not belong to the animation mixer track"));
+			return false;
+		}
+		return true;
+	}
+
+	bool CheckOwnedTransition(const UMovieSceneAnimationMixerTrack* Track, UMovieSceneAnimTransitionSectionBase* Transition)
+	{
+		return CheckOwnedSection(Track, Transition, TEXT("Transition"))
+			&& CheckOwnedSection(Track, Transition->FromSection, TEXT("Transition.FromSection"))
+			&& CheckOwnedSection(Track, Transition->ToSection, TEXT("Transition.ToSection"));
+	}
+}
+
 TArray<UMovieSceneAnimationMixerLayer*> UMovieSceneAnimMixerTrackExtensions::GetLayers(UMovieSceneAnimationMixerTrack* Track)
 {
-	if (!Track)
+	if (!UE::MovieSceneAnimMixerScripting::Private::CheckTrackAccess(Track, false) || !Track)
 	{
-		FFrame::KismetExecutionMessage(TEXT("Cannot call GetLayers on a null track"), ELogVerbosity::Error);
 		return TArray<UMovieSceneAnimationMixerLayer*>();
 	}
 
@@ -26,9 +65,8 @@ TArray<UMovieSceneAnimationMixerLayer*> UMovieSceneAnimMixerTrackExtensions::Get
 
 int32 UMovieSceneAnimMixerTrackExtensions::GetLayerCount(UMovieSceneAnimationMixerTrack* Track)
 {
-	if (!Track)
+	if (!UE::MovieSceneAnimMixerScripting::Private::CheckTrackAccess(Track, false) || !Track)
 	{
-		FFrame::KismetExecutionMessage(TEXT("Cannot call GetLayerCount on a null track"), ELogVerbosity::Error);
 		return 0;
 	}
 
@@ -37,90 +75,155 @@ int32 UMovieSceneAnimMixerTrackExtensions::GetLayerCount(UMovieSceneAnimationMix
 
 UMovieSceneAnimationMixerLayer* UMovieSceneAnimMixerTrackExtensions::AddLayer(UMovieSceneAnimationMixerTrack* Track)
 {
-	if (!Track)
+	if (!UE::MovieSceneAnimMixerScripting::Private::CheckTrackAccess(Track, true) || !Track)
 	{
-		FFrame::KismetExecutionMessage(TEXT("Cannot call AddLayer on a null track"), ELogVerbosity::Error);
 		return nullptr;
 	}
 
+	Track->Modify();
 	return Track->InsertLayer(Track->GetLayers().Num());
 }
 
 UMovieSceneAnimationMixerLayer* UMovieSceneAnimMixerTrackExtensions::InsertLayer(UMovieSceneAnimationMixerTrack* Track, int32 Index)
 {
-	if (!Track)
+	if (!UE::MovieSceneAnimMixerScripting::Private::CheckTrackAccess(Track, true) || !Track)
 	{
-		FFrame::KismetExecutionMessage(TEXT("Cannot call InsertLayer on a null track"), ELogVerbosity::Error);
+		return nullptr;
+	}
+	if (Index < 0)
+	{
+		UE::MovieSceneAnimMixerScripting::Private::RaiseScriptError(TEXT("Layer insertion index must be nonnegative"));
 		return nullptr;
 	}
 
+	Track->Modify();
 	return Track->InsertLayer(Index);
 }
 
-UMovieSceneSection* UMovieSceneAnimMixerTrackExtensions::AddAnimation(UMovieSceneAnimationMixerTrack* Track, int32 LayerIndex, FFrameNumber StartFrame, UAnimSequenceBase* AnimSequence)
+void UMovieSceneAnimMixerTrackExtensions::RemoveLayer(UMovieSceneAnimationMixerTrack* Track, int32 LayerIndex)
 {
-	if (!Track)
+	if (!UE::MovieSceneAnimMixerScripting::Private::CheckTrackAccess(Track, true) || !Track)
 	{
-		FFrame::KismetExecutionMessage(TEXT("Cannot call AddAnimation on a null track"), ELogVerbosity::Error);
-		return nullptr;
+		return;
+	}
+	if (!Track->GetLayers().IsValidIndex(LayerIndex))
+	{
+		UE::MovieSceneAnimMixerScripting::Private::RaiseScriptError(TEXT("Layer index must be between zero and the layer count minus one"));
+		return;
 	}
 
-	if (!AnimSequence)
+	FScopedTransaction Transaction(NSLOCTEXT("MovieSceneAnimMixerTrackExtensions", "RemoveLayer", "Remove Animation Mixer Layer"));
+	Track->RemoveLayer(LayerIndex);
+}
+
+UAsyncFunctionResultVoid* UMovieSceneAnimMixerTrackExtensions::MoveLayerAsync(UMovieSceneAnimationMixerTrack* Track, int32 FromIndex, int32 ToIndex)
+{
+	using namespace UE::MovieSceneAnimMixerScripting::Private;
+	UAsyncFunctionResultVoid* Result = NewObject<UAsyncFunctionResultVoid>();
+	if (FString AccessError; !IsTrackAccessible(Track, true, AccessError) || !Track)
 	{
-		FFrame::KismetExecutionMessage(TEXT("Cannot call AddAnimation with a null AnimSequence"), ELogVerbosity::Error);
-		return nullptr;
+		Result->SetError(AccessError);
+		return Result;
+	}
+	if (!Track->GetLayers().IsValidIndex(FromIndex) || !Track->GetLayers().IsValidIndex(ToIndex))
+	{
+		Result->SetError(TEXT("MoveLayer: both layer indices must be between zero and the layer count minus one"));
+		return Result;
 	}
 
-	return Track->AddNewAnimationOnRow(StartFrame, AnimSequence, LayerIndex);
+	if (FromIndex != ToIndex)
+	{
+		FScopedTransaction Transaction(NSLOCTEXT("MovieSceneAnimMixerTrackExtensions", "MoveLayer", "Move Animation Mixer Layer"));
+		Track->MoveLayer(FromIndex, ToIndex);
+	}
+	UE::MovieSceneAnimMixerScripting::CompleteAfterEditorTick(Result);
+	return Result;
+}
+
+UMovieSceneAnimMixerSectionAsyncResult* UMovieSceneAnimMixerTrackExtensions::AddSkeletalAnimationSectionAsync(
+	UMovieSceneAnimationMixerTrack* Track,
+	int32 LayerIndex,
+	int32 StartFrame,
+	UAnimSequenceBase* AnimSequence)
+{
+	using namespace UE::MovieSceneAnimMixerScripting;
+	FFrameNumber StartTick;
+	return AddToLayerAsync<UMovieSceneAnimMixerSectionAsyncResult, UMovieSceneSection>(TEXT("AddSkeletalAnimationSection"), Track, LayerIndex,
+		EMixerLayerItem::Section, NSLOCTEXT("MovieSceneAnimMixerTrackExtensions", "AddAnimation", "Add Animation"),
+		[Track, StartFrame, AnimSequence, &StartTick](FString& OutError)
+		{
+			return FindOwningBinding(Track, OutError).IsValid()
+				&& CanReferenceAsset(Track, AnimSequence, OutError)
+				&& DisplayFrameToTick(Track, StartFrame, AnimSequence->GetPlayLength(), StartTick, OutError);
+		},
+		[Track, LayerIndex, AnimSequence, &StartTick](FString& OutError) -> UMovieSceneSection*
+		{
+			UMovieSceneSection* Section = Track->AddNewAnimationOnRow(StartTick, AnimSequence, LayerIndex);
+			if (!IsValid(Section))
+			{
+				OutError = TEXT("unable to add an animation section to the mixer track");
+				return nullptr;
+			}
+			return Section;
+		});
+}
+
+UMovieSceneAnimMixerTrackAsyncResult* UMovieSceneAnimMixerTrackExtensions::AddChildMixerTrackAsync(UMovieSceneAnimationMixerTrack* Track, int32 LayerIndex)
+{
+	using namespace UE::MovieSceneAnimMixerScripting;
+	FGuid Binding;
+	return AddToLayerAsync<UMovieSceneAnimMixerTrackAsyncResult, UMovieSceneTrack>(TEXT("AddChildMixerTrack"), Track, LayerIndex,
+		EMixerLayerItem::ChildTrack, NSLOCTEXT("MovieSceneAnimMixerTrackExtensions", "AddChildMixerTrack", "Add Animation Mixer Child Track"),
+		[Track, &Binding](FString& OutError)
+		{
+			Binding = FindOwningBinding(Track, OutError);
+			return Binding.IsValid();
+		},
+		[Track, LayerIndex, &Binding](FString& OutError) -> UMovieSceneTrack*
+		{
+			UMovieSceneTrack* ChildTrack = Track->AddChildTrack(Binding, UMovieSceneAnimationMixerTrack::StaticClass(), LayerIndex);
+			if (!IsValid(ChildTrack))
+			{
+				OutError = TEXT("unable to add an animation mixer child track to the layer");
+				return nullptr;
+			}
+			return ChildTrack;
+		});
 }
 
 TArray<UMovieSceneAnimTransitionSectionBase*> UMovieSceneAnimMixerTrackExtensions::GetTransitionsForSection(UMovieSceneAnimationMixerTrack* Track, UMovieSceneSection* Section)
 {
-	if (!Track)
+	if (!UE::MovieSceneAnimMixerScripting::Private::CheckTrackAccess(Track, false) || !Track
+		|| !CheckOwnedSection(Track, Section, TEXT("Section")))
 	{
-		FFrame::KismetExecutionMessage(TEXT("Cannot call GetTransitionsForSection on a null track"), ELogVerbosity::Error);
-		return TArray<UMovieSceneAnimTransitionSectionBase*>();
+		return {};
 	}
 
-	if (!Section)
+	TArray<UMovieSceneAnimTransitionSectionBase*> Transitions = Track->FindTransitionsForSection(Section);
+	for (UMovieSceneAnimTransitionSectionBase* Transition : Transitions)
 	{
-		FFrame::KismetExecutionMessage(TEXT("Cannot call GetTransitionsForSection with a null section"), ELogVerbosity::Error);
-		return TArray<UMovieSceneAnimTransitionSectionBase*>();
+		if (!CheckOwnedTransition(Track, Transition))
+		{
+			return {};
+		}
 	}
-
-	return Track->FindTransitionsForSection(Section);
+	return Transitions;
 }
 
 UMovieSceneAnimTransitionSectionBase* UMovieSceneAnimMixerTrackExtensions::GetTransitionBetween(UMovieSceneAnimationMixerTrack* Track, UMovieSceneSection* FromSection, UMovieSceneSection* ToSection)
 {
-	if (!Track)
+	if (!UE::MovieSceneAnimMixerScripting::Private::CheckTrackAccess(Track, false) || !Track
+		|| !CheckOwnedSection(Track, FromSection, TEXT("FromSection"))
+		|| !CheckOwnedSection(Track, ToSection, TEXT("ToSection")))
 	{
-		FFrame::KismetExecutionMessage(TEXT("Cannot call GetTransitionBetween on a null track"), ELogVerbosity::Error);
 		return nullptr;
 	}
 
-	if (!FromSection || !ToSection)
+	UMovieSceneAnimTransitionSectionBase* Transition = Track->FindTransitionForPair(FromSection, ToSection);
+	if (Transition && !CheckOwnedTransition(Track, Transition))
 	{
-		FFrame::KismetExecutionMessage(TEXT("Cannot call GetTransitionBetween with null sections"), ELogVerbosity::Error);
 		return nullptr;
 	}
-
-	return Track->FindTransitionForPair(FromSection, ToSection);
+	return Transition;
 }
 
-UMovieSceneTrack* UMovieSceneAnimMixerTrackExtensions::AddChildTrackToLayer(UMovieSceneAnimationMixerTrack* Track, FGuid ObjectBinding, TSubclassOf<UMovieSceneTrack> TrackClass, int32 LayerIndex)
-{
-	if (!Track)
-	{
-		FFrame::KismetExecutionMessage(TEXT("Cannot call AddChildTrackToLayer on a null track"), ELogVerbosity::Error);
-		return nullptr;
-	}
-
-	if (TrackClass.Get() == nullptr)
-	{
-		FFrame::KismetExecutionMessage(TEXT("Cannot call AddChildTrackToLayer with a null track class"), ELogVerbosity::Error);
-		return nullptr;
-	}
-
-	return Track->AddChildTrack(ObjectBinding, TrackClass, LayerIndex);
-}

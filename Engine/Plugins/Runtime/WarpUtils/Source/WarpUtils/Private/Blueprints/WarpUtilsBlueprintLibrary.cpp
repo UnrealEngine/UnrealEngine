@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Blueprints/WarpUtilsBlueprintLibrary.h"
 
@@ -6,6 +7,7 @@
 #include "HAL/FileManager.h"
 
 #include "WarpUtilsLog.h"
+#include <limits>
 
 
 bool UWarpUtilsBlueprintLibrary::SavePFM(const FString& File, const int TexWidth, const int TexHeight, const TArray<FVector>& Vertices)
@@ -76,7 +78,7 @@ bool UWarpUtilsBlueprintLibrary::SavePFMEx(const FString& File, const int TexWid
 
 	// Explicit XYZ set to NAN instead of FVector(NAN, NAN, NAN) allows to avoid any FVector internal NAN checks
 	FVector NanVector;
-	NanVector.X = NanVector.Y = NanVector.Z = NAN;
+	NanVector.X = NanVector.Y = NanVector.Z = std::numeric_limits<double>::quiet_NaN();
 
 	// Replace invalid vertices with NaN values
 	TArray<FVector> FixedData(Vertices);
@@ -132,7 +134,7 @@ bool UWarpUtilsBlueprintLibrary::GeneratePFMEx(
 
 	// Explicit XYZ set to NAN instead of FVector(NAN, NAN, NAN) allows to avoid any FVector internal NAN checks
 	FVector NanVector;
-	NanVector.X = NanVector.Y = NanVector.Z = NAN;
+	NanVector.X = NanVector.Y = NanVector.Z = std::numeric_limits<double>::quiet_NaN();
 
 	// Texture XY size
 	const int TexSizeX = TilesHorizontal * TilePixelsHorizontal;

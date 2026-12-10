@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "VerseVM/VVMJson.h"
 #include "Containers/UnrealString.h"
@@ -246,7 +247,7 @@ VValue VValue::FromJSON(FRunningContext Context, const FJsonValue& JsonValue, EV
 }
 #endif // WITH_VERSE_VM || defined(__INTELLISENSE__)
 
-void Persona::InjectLLMDescription(const UStruct* DeclaredIn, FProperty* Property, FJsonObject& FieldObject)
+void Persona::InjectAIDescription(const UStruct* DeclaredIn, FProperty* Property, FJsonObject& FieldObject)
 {
 	const FVersePropertyMetadata* PropertyMetadata = nullptr;
 	if (Property)
@@ -261,16 +262,16 @@ void Persona::InjectLLMDescription(const UStruct* DeclaredIn, FProperty* Propert
 		}
 	}
 
-	if (PropertyMetadata && !PropertyMetadata->LLMDescription.IsEmpty())
+	if (PropertyMetadata && !PropertyMetadata->AIDescription.IsEmpty())
 	{
 		FString ExistingDescription;
 		if (FieldObject.TryGetStringField(Persona::DescriptionString, ExistingDescription) && !ExistingDescription.IsEmpty())
 		{
-			FieldObject.SetStringField(Persona::DescriptionString, ExistingDescription + TEXT(": ") + PropertyMetadata->LLMDescription);
+			FieldObject.SetStringField(Persona::DescriptionString, ExistingDescription + TEXT(": ") + PropertyMetadata->AIDescription);
 		}
 		else
 		{
-			FieldObject.SetStringField(Persona::DescriptionString, PropertyMetadata->LLMDescription);
+			FieldObject.SetStringField(Persona::DescriptionString, PropertyMetadata->AIDescription);
 		}
 	}
 }

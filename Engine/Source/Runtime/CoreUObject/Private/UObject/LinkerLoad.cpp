@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "UObject/LinkerLoad.h"
 #if UE_INTERNAL_UNIVERSAL_PLACEHOLDERS
@@ -62,6 +63,7 @@
 #include "Serialization/Formatters/BinaryArchiveFormatter.h"
 #include "Serialization/Formatters/JsonArchiveInputFormatter.h"
 #include "Serialization/ArchiveUObjectFromStructuredArchive.h"
+#include "Serialization/SerializationHooksInternal.h"
 #include "Serialization/StructuredArchiveChildReader.h"
 #include "Serialization/UnversionedPropertySerialization.h"
 #include "Serialization/LoadTimeTracePrivate.h"
@@ -78,6 +80,7 @@
 #include "Async/MappedFileHandle.h"
 #include "Async/UniqueLock.h"
 #include "CoreGlobalsInternal.h"
+#include "UObject/ObjectHandleTracking.h"
 
 class FTexture2DResourceMem;
 
@@ -911,6 +914,23 @@ FLinkerLoad* FLinkerLoad::CreateLinkerAsync(FUObjectSerializeContext* LoadContex
 	return Linker;
 }
 
+FLinkerLoad::ELinkerStatus FLinkerLoad::SerializePackageOffsetTable()
+{
+	if (IsTextFormat())
+	{
+		return LINKER_Loaded;
+	}
+
+	if (!Summary.HasOffsetTable())
+	{
+		return LINKER_Loaded;
+	}
+
+	check(Align(Loader->Tell(), alignof(uint32)) == Summary.OffsetTableOffset);
+	bool bOk = OffsetTable.Read(*Loader);
+	return bOk ? LINKER_Loaded : LINKER_Failed;
+}
+
 FLinkerLoad::ELinkerStatus FLinkerLoad::ProcessPackageSummary(TMap<TPair<FName, FPackageIndex>, FPackageIndex>* ObjectNameWithOuterToExportMap)
 {
 	TRACE_LOADTIME_BEGIN_PROCESS_SUMMARY(this);
@@ -920,6 +940,13 @@ FLinkerLoad::ELinkerStatus FLinkerLoad::ProcessPackageSummary(TMap<TPair<FName, 
 	{
 		SCOPED_LOADTIMER(LinkerLoad_SerializePackageFileSummary);
 		Status = SerializePackageFileSummary();
+	}
+
+	// Serialize the package offset table
+	if (Status == LINKER_Loaded)
+	{
+		// SCOPED_LOADTIMER(LinkerLoad_SerializeOffsetTable);
+		Status = SerializePackageOffsetTable();
 	}
 
 	// Serialize the header for the package trailer
@@ -1462,7 +1489,7 @@ FLinkerLoad::ELinkerStatus FLinkerLoad::CreateLoader(
 		SetLoader(Loader, bLoaderNeedsEngineVersionChecks);
 
 		check(Loader);
-		check(!Loader->IsError());
+		checkf(!Loader->IsError(), TEXT("Loader Failed: %s"), *FAssetMsg::FormatPathForAssetLog(PackagePath));
 
 		//if( FLinkerLoad::FindExistingLinkerForPackage(LinkerRoot) )
 		//{
@@ -4027,6 +4054,25 @@ bool FLinkerLoad::VerifyImportInner(const int32 ImportIndex, FString& WarningSuf
 		// In the other case we do not want to trigger another load of the objects in that import, in case they contain dependencies to the package we are currently loading
 		// and the current loader doesn't have the LOAD_DeferDependencyLoads flag
 		Package = FindObjectFast<UPackage>(nullptr, PackageToLoadInto);
+#if WITH_EDITOR
+		// The delegate isn't thread-safe, and imports also resolve on loading threads. It is for uncooked packages only.
+		if (IsInGameThread() && !IsLoadingFromCookedPackage() && FCoreUObjectDelegates::OnImportScriptPackage.IsBound())
+		{
+			// An existing script package is flagged; only a missing one needs its name checked.
+			bool bIsScriptPackage = Package && Package->HasAnyPackageFlags(PKG_CompiledIn);
+			if (!Package)
+			{
+				TCHAR PackageToLoadBuffer[FName::StringBufferSize];
+				PackageToLoad.ToString(PackageToLoadBuffer);
+				bIsScriptPackage = FPackageName::IsScriptPackage(PackageToLoadBuffer);
+			}
+			if (bIsScriptPackage)
+			{
+				FCoreUObjectDelegates::OnImportScriptPackage.Broadcast(PackageToLoad);
+				Package = FindObjectFast<UPackage>(nullptr, PackageToLoadInto);
+			}
+		}
+#endif // WITH_EDITOR
 		if (LoadFlags & LOAD_SkipLoadImportedPackages)
 		{
 			if (!Package)
@@ -4725,6 +4771,13 @@ UClass* FLinkerLoad::TryCreatePlaceholderClassImport(int32 ImportIndex)
 		return nullptr;
 	}
 
+	if (UEVer() < EUnrealEngineObjectUE5Version::IMPORT_TYPE_HIERARCHIES)
+	{
+		UE_LOGF(LogLinker, Warning, "Skipping creating a placeholder for '%ls', because it was saved in a UE version before IMPORT_TYPE_HIERARCHIES",
+			*Import.ObjectName.ToString());
+		return nullptr;
+	}
+	
 	if (UObject* ImportClassPackage = FindObjectFast<UPackage>(nullptr, Import.ClassPackage, EFindObjectFlags::ExactClass))
 	{
 		if (UClass* ImportClass = FindObjectFast<UClass>(ImportClassPackage, Import.ClassName, EFindObjectFlags::None))
@@ -5604,6 +5657,7 @@ void FLinkerLoad::Preload( UObject* Object )
 						else
 #endif
 						{
+							UE_SERIALIZE_INTERNAL(OBJECT, .Object=Object)
 							Object->GetClass()->SerializeDefaultObject(Object, *this);
 						}
 
@@ -5657,6 +5711,7 @@ void FLinkerLoad::Preload( UObject* Object )
 							else if (bCanRunNativeSerialize)
 #endif
 							{
+								UE_SERIALIZE_INTERNAL(OBJECT, .Object=Object)
 								Object->Serialize(*this);
 							}
 						}
@@ -5734,6 +5789,8 @@ void FLinkerLoad::Preload( UObject* Object )
 				// Make sure we serialized the right amount of stuff.
 				int64 Pos = Tell();
 				int64 SizeSerialized = Pos - StartPos;
+
+				UE_SERIALIZE_INTERNAL(OBJECT)
 				if( SizeSerialized != ExpectedSerialSize )
 				{
 					if (Object->GetClass()->HasAnyClassFlags(CLASS_Deprecated))
@@ -5886,6 +5943,20 @@ static FString GetPackageObjectFullName(FLinkerLoad* Linker, const FPackageIndex
 
 	return TEXT("none");
 }
+
+static FString GetPackageObjectPathName(FLinkerLoad* Linker, const FPackageIndex Index)
+{
+	if (Index.IsImport())
+	{
+		return Linker->GetImportPathName(Index);
+	}
+	else if (Index.IsExport())
+	{
+		return Linker->GetExportPathName(Index);
+	}
+
+	return TEXT("none");
+}
 }
 #endif
 
@@ -6026,6 +6097,11 @@ UObject* FLinkerLoad::CreateExport( int32 Index )
 					{
 						using namespace UE::Private;
 						UE_ASSET_LOG(LogLinker, Warning, PackagePath, TEXT("CreateExport: Failed to load %s as Parent for %s - both will fail to load"), *GetPackageObjectFullName(this, Export.SuperIndex), *GetExportFullName(Index));
+
+						// If we're tracking build dependencies for the package loading this class, but we failed to load it, we need to defensively add a build
+						// dependency on it - if we later are able to load it (if it's a class that was deleted and later re-added, for example), we need to
+						// attempt to re-cook anything that might potentially have accessed it.
+						UE::CoreUObject::Private::OnClassLoadFailed(FTopLevelAssetPath(GetPackageObjectPathName(this, Export.SuperIndex)));
 					}
 #endif
 					return nullptr;

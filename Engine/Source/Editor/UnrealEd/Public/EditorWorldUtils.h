@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 	EditorWorldUtils.h: Editor-specific world management utilities
@@ -48,6 +49,13 @@ public:
 	 * Obtain the world managed by this scope, or null if the initialization failed.
 	 */
 	UNREALED_API UWorld* GetWorld() const;
+
+	/**
+	 * Returns the GWorld that was active before this scope took over. Useful for
+	 * tests that need to switch the editor back to the prior world without waiting
+	 * for the scope to be destroyed.
+	 */
+	UWorld* GetPrevGWorld() const { return PrevGWorld; }
 
 private:
 	FScopedEditorWorld();

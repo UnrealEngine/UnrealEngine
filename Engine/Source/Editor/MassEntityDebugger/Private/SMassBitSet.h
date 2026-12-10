@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 #pragma once
 
 #include "Widgets/SCompoundWidget.h"
@@ -10,7 +11,6 @@
 #include "Widgets/Layout/SBox.h"
 #include "Widgets/Images/SImage.h"
 #include "Widgets/SBoxPanel.h"
-#include "MassProcessingTypes.h"
 #include "MassDebugger.h"
 #include "MassDebuggerModel.h"
 
@@ -18,7 +18,7 @@
 
 struct FMassDebuggerQueryData;
 
-enum class EMassBitSetDisplayMode 
+enum class EMassBitSetDisplayMode
 {
 	ReadOnly,
 	ReadWrite,
@@ -97,7 +97,7 @@ protected:
 					SNew(SButton)
 					.OnClicked_Lambda([Name, DebuggerModel]()
 					{
-						DebuggerModel->SelectFragment(Name);
+						DebuggerModel->SelectElement(Name);
 						return FReply::Handled();
 					})
 					[
@@ -153,7 +153,7 @@ public:
 					SNew(SButton)
 					.OnClicked_Lambda([DebuggerModel, Label]()
 					{
-						DebuggerModel->SelectFragment(FName(*Label));
+						DebuggerModel->SelectElement(FName(*Label));
 						return FReply::Handled();
 					})
 					[
@@ -246,7 +246,7 @@ protected:
 						SNew(SButton)
 						.OnClicked_Lambda([Name, DebuggerModel]()
 							{
-								DebuggerModel->SelectFragment(FName(*Name));
+								DebuggerModel->SelectElement(FName(*Name));
 								return FReply::Handled();
 							})
 						[

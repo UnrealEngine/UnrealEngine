@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Configuration/Configuration.h"
 
@@ -36,16 +37,27 @@ void FConfiguration::Init()
 	UE_LOGF(LogSubmitToolDebug, Log, "Packaged Root %ls", *FPaths::ConvertRelativePathToFull(FPaths::EngineDir() + TEXT("..")));
 
 #if PLATFORM_WINDOWS
+	Configuration.Values.Add(TEXT("$(ExeExt)"), TEXT(".exe"));
 	Configuration.Values.Add(TEXT("$(ScriptExt)"), TEXT(".bat"));
 	Configuration.Values.Add(TEXT("$(RunUAT)"), BatchFileDir + TEXT("/RunUAT.bat"));
 	Configuration.Values.Add(TEXT("$(RunUBT)"), BatchFileDir + TEXT("/RunUBT.bat"));
+	Configuration.Values.Add(TEXT("$(Platform)"), TEXT("Win64"));
 #elif (PLATFORM_LINUX || PLATFORM_MAC)
+	Configuration.Values.Add(TEXT("$(ExeExt)"), TEXT(""));
 	Configuration.Values.Add(TEXT("$(ScriptExt)"), TEXT(".sh"));
 	Configuration.Values.Add(TEXT("$(RunUAT)"), BatchFileDir + TEXT("/RunUAT.sh"));
 	Configuration.Values.Add(TEXT("$(RunUBT)"), BatchFileDir + TEXT("/RunUBT.sh"));
+#if PLATFORM_MAC
+	Configuration.Values.Add(TEXT("$(Platform)"), TEXT("Mac"));
+#endif
+#if PLATFORM_LINUX
+	Configuration.Values.Add(TEXT("$(Platform)"), TEXT("Linux"));
+#endif
 #else
 	UE_LOGF(LogSubmitTool, Error, "Unknown platform, cannot resolve aliases $(RunUAT) and $(RunUBT)");
 #endif
+
+
 
 	Configuration.Values.Add(TEXT("$(UBTPlatform)"), FGenericPlatformMisc::GetUBTPlatform());
 	

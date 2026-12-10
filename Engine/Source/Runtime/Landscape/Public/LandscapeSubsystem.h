@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -111,13 +112,19 @@ public:
 	FLandscapeGrassMapsBuilder* GetGrassMapBuilder() { return GrassMapsBuilder; }
 	FLandscapeTextureStreamingManager* GetTextureStreamingManager() { return TextureStreamingManager; }
 
-	/**
-	 * Can be called at runtime : (optionally) flushes grass on all landscape components and updates them
-	 * @param bInFlushGrass : flushes all grass from landscape components prior to updating them
-	 * @param bInForceSync : synchronously updates grass on all landscape components 
-	 * @param InOptionalCameraLocations : (optional) camera locations that should be used when updating the grass. If not specified, the usual (streaming manager-based) view locations will be used
-	 */
+	UE_DEPRECATED(6.0, "Use the function with the FRegenerateGrassParams argument")
 	LANDSCAPE_API void RegenerateGrass(bool bInFlushGrass, bool bInForceSync, TOptional<TArrayView<FVector>> InOptionalCameraLocations = TOptional<TArrayView<FVector>>());
+	struct FRegenerateGrassParams
+	{
+		/** Flushes all grass from landscape components prior to updating them */
+		bool bFlushGrass = true;
+		/** Synchronously updates grass on all landscape components */
+		bool bForceSync = true;
+		/** Camera locations that should be used when updating the grass.If not specified, the usual(streaming manager - based) view locations will be used */
+		TOptional<TArray<FVector>> OptionalCameraLocations = TOptional<TArray<FVector>>();
+	};
+	/** Can be called at runtime : (optionally) flushes grass on all landscape components and updates them */
+	LANDSCAPE_API void RegenerateGrass(const FRegenerateGrassParams& InParams);
 
 	// Remove all grass instances from the specified components.  If passed null, removes all grass instances from all proxies.
 	void RemoveGrassInstances(const TSet<ULandscapeComponent*>* ComponentsToRemoveGrassInstances = nullptr);
@@ -241,8 +248,13 @@ private:
 	virtual void Deinitialize() override;
 	// End USubsystem
 
-	void OnNaniteWorldSettingsChanged(AWorldSettings* WorldSettings) { RegenerateGrass(true, true); }
+	void OnNaniteWorldSettingsChanged(AWorldSettings* WorldSettings);
 	void OnNaniteEnabledChanged(IConsoleVariable*);
+	void OnGlobalComponentReregisterContextCreated();
+	void OnGlobalComponentReregisterContextDestroyed();
+#if WITH_EDITOR
+	void OnFeatureLevelChanged(ERHIFeatureLevel::Type NewFeatureLevel);
+#endif // WITH_EDITOR
 
 	void HandlePostGarbageCollect();
 
@@ -264,6 +276,8 @@ private:
 	TSet<TObjectPtr<ALandscapeStreamingProxy>> StreamingProxiesNeedingReregister;
 
 	bool bIsGrassCreationPrioritized = false;
+	bool bReregisteringAllComponents = false;
+	TArray<FRegenerateGrassParams> DeferredRegenerateGrassParams;
 
 	UPROPERTY(Transient, DuplicateTransient, NonTransactional)
 	TArray<TObjectPtr<ALandscape>> LandscapeActors;
@@ -274,6 +288,9 @@ private:
 	TArray<TObjectPtr<ALandscapeProxy>> Proxies;
 
 	FDelegateHandle OnNaniteWorldSettingsChangedHandle;
+#if WITH_EDITOR
+	FDelegateHandle OnFeatureLevelChangedHandle;
+#endif // WITH_EDITOR
 
 	FLandscapeTextureStreamingManager* TextureStreamingManager = nullptr;
 	FLandscapeGrassMapsBuilder* GrassMapsBuilder = nullptr;

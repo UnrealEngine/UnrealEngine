@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 import * as React from 'react';
 import { Link } from 'react-router-dom';
@@ -84,7 +85,7 @@ export const MarkdownLink: React.FunctionComponent<ILinkProps> = props => {
       return <a children={props.children} href={ href} onClick={() => jumpToAnchor(href)} />;
    }
 
-   if (href?.startsWith("file://") || href?.startsWith("/api/v1")) {
+   if (href?.startsWith("file://") || href?.startsWith("/api/")) {
       return <a children={props.children} href={href!} />;
    }
 

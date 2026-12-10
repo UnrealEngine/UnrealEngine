@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 #pragma once
 
 #include "AudioSpectrogram.h"
@@ -105,7 +106,7 @@ struct FMetasoundAnalyzerAnimationSettings
 	float WireScalarMax = 4.5f;
 };
 
-UCLASS(MinimalAPI, config=EditorPerProjectUserSettings)
+UCLASS(MinimalAPI, config=EditorPerProjectUserSettings, meta = (PythonType))
 class UMetasoundEditorSettings : public UObject
 {
 	GENERATED_UCLASS_BODY()
@@ -339,11 +340,17 @@ public:
 
 	UE_API Metasound::Engine::FTargetPageOverride ResolveAuditionPage(const TArray<FGuid>& InPageIDs) const;
 	
-	/** Given the provided AuditionPageID, returns the resolved PageID from the provided array of values based on fallback logic. */
-	UE_API FGuid ResolveAuditionPage(const TArray<FGuid>& InPageIDs, const FGuid& InAuditionPageID) const;
+	/**
+	 * Given the provided AuditionPageID, returns the resolved PageID from the provided array of values based on fallback logic.
+	 * InPlatform's cook exclusions apply; None uses AuditionPlatform.
+	 */
+	UE_API FGuid ResolveAuditionPage(const TArray<FGuid>& InPageIDs, const FGuid& InAuditionPageID, FName InPlatform = NAME_None) const;
 
-	/** Given the provided class input and AuditionPageID, returns the resolved PageID from the provided array of values based on fallback logic. */
-	UE_API FGuid ResolveAuditionPage(const FMetasoundFrontendClassInput& InClassInput, const FGuid& InAuditionPageID) const;
+	/**
+	 * Given the provided class input and AuditionPageID, returns the resolved PageID from the provided array of values based on fallback logic.
+	 * InPlatform's cook exclusions apply; None uses AuditionPlatform.
+	 */
+	UE_API FGuid ResolveAuditionPage(const FMetasoundFrontendClassInput& InClassInput, const FGuid& InAuditionPageID, FName InPlatform = NAME_None) const;
 
 	UFUNCTION()
 	static UE_API TArray<FName> GetAuditionPageNames();

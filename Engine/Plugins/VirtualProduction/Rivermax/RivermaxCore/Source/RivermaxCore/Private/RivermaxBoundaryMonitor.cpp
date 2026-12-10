@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "RivermaxBoundaryMonitor.h"
 
@@ -26,7 +27,7 @@ namespace UE::RivermaxCore
 		if (DividerIndex != INDEX_NONE)
 		{
 			Numerator = FCString::Atoi(*Command.Left(DividerIndex));
-			Denominator = FCString::Atoi(*Command.Right(DividerIndex));
+			Denominator = FCString::Atoi(*Command.RightChop(DividerIndex + 1));
 		}
 		else
 		{
@@ -97,7 +98,10 @@ namespace UE::RivermaxCore
 	FBoundaryMonitor::~FBoundaryMonitor()
 	{
 		bIsEnabled = false;
-		WorkingThread->Kill();
+		if (WorkingThread)
+		{
+			WorkingThread->Kill(true);
+		}
 	}
 
 	uint32 FBoundaryMonitor::Run()
@@ -122,15 +126,32 @@ namespace UE::RivermaxCore
 			{
 				static constexpr float SleepThresholdSec = 5.0f * (1.0f / 1000.0f);
 				static constexpr float SpinningTimeSec = 2.0f * (1.0f / 1000.0f);
+				// The destructor joins this thread and the wait can be 5s, so keep the sleep interruptible.
+				static constexpr double MaxSleepSliceSec = 10.0 / 1000.0;
 				if (WaitTimeSec > SleepThresholdSec)
 				{
-					FPlatformProcess::SleepNoStats(WaitTimeSec - SpinningTimeSec);
+					const double SleepUntilSec = CurrentPlatformTime + WaitTimeSec - SpinningTimeSec;
+					while (bIsEnabled)
+					{
+						const double RemainingSec = SleepUntilSec - FPlatformTime::Seconds();
+						if (RemainingSec <= 0.0)
+						{
+							break;
+						}
+
+						FPlatformProcess::SleepNoStats(static_cast<float>(FMath::Min(RemainingSec, MaxSleepSliceSec)));
+					}
 				}
 
-				while (FPlatformTime::Seconds() < (CurrentPlatformTime + WaitTimeSec))
+				while (bIsEnabled && FPlatformTime::Seconds() < (CurrentPlatformTime + WaitTimeSec))
 				{
 					FPlatformProcess::SleepNoStats(0.f);
 				}
+			}
+
+			if (!bIsEnabled)
+			{
+				break;
 			}
 
 			TRACE_BOOKMARK(TEXT("%d/%d: Frame %llu"), Rate.Numerator, Rate.Denominator, NextFrameNumber);

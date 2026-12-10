@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -207,6 +208,23 @@ FBxDFSample SampleHairBxDF(uint TermMask, FGBufferData GBuffer, float3 V, float4
 // UE_DEPRECATED 5.7 - Deprecated by Substrate
 FBxDFSample SampleBxDF(const uint TermMask, FGBufferData GBuffer, float3 V, float4 E)
 {
+#if WEBGPU_PROFILE_SM5
+	// As IntegrateBxDF (ShadingModels.ush): DXC turns this switch of returns with shared case labels into a SPIR-V switch
+	// whose cases fall through, which Tint's SPIR-V reader rejects (every FScreenProbeIntegrateCS permutation); an if chain
+	const uint ShadingModelID = GBuffer.ShadingModelID;
+	if (ShadingModelID == SHADINGMODELID_DEFAULT_LIT || ShadingModelID == SHADINGMODELID_SINGLELAYERWATER
+		|| ShadingModelID == SHADINGMODELID_SUBSURFACE || ShadingModelID == SHADINGMODELID_SUBSURFACE_PROFILE
+		|| ShadingModelID == SHADINGMODELID_PREINTEGRATED_SKIN || ShadingModelID == SHADINGMODELID_CLEAR_COAT
+		|| ShadingModelID == SHADINGMODELID_TWOSIDED_FOLIAGE || ShadingModelID == SHADINGMODELID_CLOTH || ShadingModelID == SHADINGMODELID_EYE)
+	{
+		return SampleDefaultLitBxDF(TermMask, GBuffer, V, E);
+	}
+	if (ShadingModelID == SHADINGMODELID_HAIR)
+	{
+		return SampleHairBxDF(TermMask, GBuffer, V, E);
+	}
+	return (FBxDFSample)0;
+#else
 	switch( GBuffer.ShadingModelID )
 	{
 		case SHADINGMODELID_DEFAULT_LIT:
@@ -224,10 +242,19 @@ FBxDFSample SampleBxDF(const uint TermMask, FGBufferData GBuffer, float3 V, floa
 		default:
 			return (FBxDFSample)0;
 	}
+#endif // WEBGPU_PROFILE_SM5
 }
 
 bool SupportsSampleBxDF(uint ShadingModelID)
 {
+#if WEBGPU_PROFILE_SM5
+	// The same switch-of-returns shape as SampleBxDF's, as a comparison chain
+	return ShadingModelID == SHADINGMODELID_DEFAULT_LIT || ShadingModelID == SHADINGMODELID_SINGLELAYERWATER
+		|| ShadingModelID == SHADINGMODELID_SUBSURFACE || ShadingModelID == SHADINGMODELID_SUBSURFACE_PROFILE
+		|| ShadingModelID == SHADINGMODELID_PREINTEGRATED_SKIN || ShadingModelID == SHADINGMODELID_CLEAR_COAT
+		|| ShadingModelID == SHADINGMODELID_TWOSIDED_FOLIAGE || ShadingModelID == SHADINGMODELID_CLOTH
+		|| ShadingModelID == SHADINGMODELID_EYE || ShadingModelID == SHADINGMODELID_HAIR;
+#else
 	switch (ShadingModelID)
 	{
 	case SHADINGMODELID_DEFAULT_LIT:
@@ -244,4 +271,5 @@ bool SupportsSampleBxDF(uint ShadingModelID)
 	default:
 		return false;
 	}
+#endif // WEBGPU_PROFILE_SM5
 }

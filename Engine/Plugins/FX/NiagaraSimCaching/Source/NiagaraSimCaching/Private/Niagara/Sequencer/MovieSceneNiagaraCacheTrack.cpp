@@ -1,4 +1,5 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Niagara/Sequencer/MovieSceneNiagaraCacheTrack.h"
 #include "MovieScene.h"
@@ -40,7 +41,7 @@ UMovieSceneSection* UMovieSceneNiagaraCacheTrack::AddNewAnimation(FFrameNumber K
 		//NewSection->InitialPlacementOnRow(AnimationSections, KeyTime, IFrameNumber, INDEX_NONE);
 	}
 
-	AddSection(*NewSection);
+	UMovieSceneTrack::AddSection(*NewSection);
 
 	return NewSection;
 }
@@ -118,6 +119,7 @@ void UMovieSceneNiagaraCacheTrack::PostCompile(FMovieSceneEvaluationTrack& OutTr
 
 void UMovieSceneNiagaraCacheTrack::RemoveAllAnimationData()
 {
+	NotifyAllSectionsRemoved();
 	AnimationSections.Empty();
 }
 

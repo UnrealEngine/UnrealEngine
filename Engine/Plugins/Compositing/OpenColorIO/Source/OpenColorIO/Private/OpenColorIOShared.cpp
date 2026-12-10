@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 	OpenColorIOShared.cpp: Shared OpenColorIO pixel shader implementation.
@@ -15,6 +16,7 @@
 #include "OpenColorIOShaderCompilationManager.h"
 #include "RendererInterface.h"
 #include "ShaderCompiler.h"
+#include "ShaderSerialization.h"
 #include "Stats/StatsMisc.h"
 #include "TextureResource.h"
 #include "UObject/CoreObjectVersion.h"
@@ -120,6 +122,7 @@ OPENCOLORIO_API void FOpenColorIOTransformResource::GetShaderMapId(EShaderPlatfo
 		OutId.FeatureLevel = GetFeatureLevel();
 
 		OutId.ShaderCodeAndConfigHash = ShaderCodeAndConfigHash;
+		OutId.ParameterLayoutHash = ShaderParametersMetadata.IsValid() ? ShaderParametersMetadata->GetLayoutHash() : 0;
 #if WITH_EDITOR
 		OutId.SetShaderDependencies(ShaderTypes, InPlatform);
 		OutId.LayoutParams.InitializeForPlatform(TargetPlatform);
@@ -176,7 +179,8 @@ void FOpenColorIOTransformResource::SerializeShaderMap(FArchive& Ar)
 
 			if (bValid)
 			{
-				GameThreadShaderMap->Serialize(Ar);
+				FShaderSerializeContext Ctx(Ar);
+				GameThreadShaderMap->Serialize(Ctx);
 			}
 			//else if (GameThreadShaderMap != nullptr && !GameThreadShaderMap->CompiledSuccessfully())
 			//{
@@ -193,7 +197,10 @@ void FOpenColorIOTransformResource::SerializeShaderMap(FArchive& Ar)
 			if (bValid)
 			{
 				TRefCountPtr<FOpenColorIOShaderMap> LoadedShaderMap = new FOpenColorIOShaderMap();
-				bool bSuccessfullyLoaded = LoadedShaderMap->Serialize(Ar);
+				FShaderSerializeContext Ctx(Ar);
+				Ctx.bLoadingCooked = true;
+				Ctx.SerializingAsset = AssetPath;
+				bool bSuccessfullyLoaded = LoadedShaderMap->Serialize(Ctx);
 
 				// Toss the loaded shader data if this is a server only instance (@todo - don't cook it in the first place) or if it's for a different RHI than the current one
 				if (bSuccessfullyLoaded && FApp::CanEverRender())
@@ -214,6 +221,10 @@ void FOpenColorIOTransformResource::SetupResource(ERHIFeatureLevel::Type InFeatu
 	// Take ownership of the parameter metadata
 	ShaderParametersMetadata = TSharedPtr<FShaderParametersMetadata>(InShaderParameterMetadata);
 
+	// Set before the cooked early return below, so that cooked builds can name the transform in diagnostics.
+	FriendlyName = InFriendlyName.Replace(TEXT("/"), TEXT(""));
+	AssetPath = InAssetPath;
+
 	// When this happens we assume that shader was cooked and we don't need to do anything else.
 	if (InShaderCodeHash.IsEmpty() && InRawConfigHash.IsEmpty())
 	{
@@ -226,8 +237,6 @@ void FOpenColorIOTransformResource::SetupResource(ERHIFeatureLevel::Type InFeatu
 
 	ShaderCodeAndConfigHash = FullHash.ToString();
 	ShaderCode = InShadercode;
-	FriendlyName = InFriendlyName.Replace(TEXT("/"), TEXT(""));
-	AssetPath = InAssetPath;
 
 	if (!ShaderParametersMetadata.IsValid())
 	{
@@ -253,6 +262,41 @@ OPENCOLORIO_API  bool FOpenColorIOTransformResource::IsCompilationFinished() con
 #endif
 	bool bRet = GameThreadShaderMap && GameThreadShaderMap.IsValid() && GameThreadShaderMap->IsCompilationFinalized();
 	return bRet;
+}
+
+namespace UE::OpenColorIO::Private
+{
+	/**
+	 * Bindings address resources by byte offset, and ValidateShaderParameters is compiled out in test and shipping (UE-398434).
+	 * A map that is still compiling has no bindings yet, so only its id is checked.
+	 */
+	static bool IsShaderMapLayoutCompatible(const FOpenColorIOShaderMap& InShaderMap, const FShaderParametersMetadata& InParametersMetadata, const TCHAR*& OutMismatchSource, uint32& OutFoundLayoutHash)
+	{
+		const uint32 ExpectedLayoutHash = InParametersMetadata.GetLayoutHash();
+		const uint32 ShaderMapLayoutHash = InShaderMap.GetShaderMapId().ParameterLayoutHash;
+
+		if (ShaderMapLayoutHash != ExpectedLayoutHash)
+		{
+			OutMismatchSource = TEXT("shader map id");
+			OutFoundLayoutHash = ShaderMapLayoutHash;
+			return false;
+		}
+
+		if (InShaderMap.IsCompilationFinalized())
+		{
+			// Raw lookup: TShaderRef construction asserts on a missing shader, which is legitimate for a failed compile.
+			const FShader* PixelShader = InShaderMap.GetContent()->GetShader(&FOpenColorIOPixelShader::GetStaticType());
+
+			if (PixelShader && PixelShader->Bindings.StructureLayoutHash != ExpectedLayoutHash)
+			{
+				OutMismatchSource = TEXT("shader bindings");
+				OutFoundLayoutHash = PixelShader->Bindings.StructureLayoutHash;
+				return false;
+			}
+		}
+
+		return true;
+	}
 }
 
 bool FOpenColorIOTransformResource::CacheShaders(EShaderPlatform InPlatform, const ITargetPlatform* TargetPlatform, bool bApplyCompletedShaderMapForRendering, bool bSynchronous)
@@ -309,6 +353,22 @@ bool FOpenColorIOTransformResource::CacheShaders(const FOpenColorIOShaderMapId& 
 				}
 #endif // WITH_EDITOR
 			}
+		}
+	}
+
+	// Cooked builds cannot recompile, so they proceed without a shader map and draw the invalid pass.
+	if (GameThreadShaderMap && ShaderParametersMetadata.IsValid())
+	{
+		const TCHAR* MismatchSource = TEXT("unknown");
+		uint32 FoundLayoutHash = 0;
+
+		if (!UE::OpenColorIO::Private::IsShaderMapLayoutCompatible(*GameThreadShaderMap, *ShaderParametersMetadata, MismatchSource, FoundLayoutHash))
+		{
+			UE_LOGF(LogOpenColorIO, Error, "Discarding the cached shader for transform %ls: its %ls was compiled against a different shader parameter layout (expected %08X, found %08X). It will be recompiled if this build can compile shaders.",
+				*GetFriendlyName(), MismatchSource, ShaderParametersMetadata->GetLayoutHash(), FoundLayoutHash);
+			ensureMsgf(false, TEXT("OpenColorIO shader map for %s has a stale shader parameter layout."), *GetFriendlyName());
+
+			GameThreadShaderMap = nullptr;
 		}
 	}
 

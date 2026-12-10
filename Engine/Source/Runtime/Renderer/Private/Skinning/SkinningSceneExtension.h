@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -33,42 +34,55 @@ enum class ESkinningBufferOverflow : uint8
 };
 ENUM_CLASS_FLAGS(ESkinningBufferOverflow);
 
-class FSkinningSceneExtension : public ISceneExtension
+
+// Resolves a monotonic FGameTime for scene-update passes that have no authoritative per-view-family
+// time (e.g. changeset-less FScene::Update flushes, as issued by Movie Render Graph). When an
+// authoritative time is supplied it is used directly and its time-dilation ratio is cached; otherwise
+// the gap is estimated from measured wall-clock time and the last known ratio, so callers always see
+// continuous, non-dropped elapsed time instead of a skipped or zeroed update.
+class FSceneTimeTracker
+{
+public:
+	FGameTime ResolveCurrentTime(const FGameTime* AuthoritativeTime)
+	{
+		const double NowRealSeconds = FPlatformTime::Seconds();
+		const double RealDeltaSeconds = bHasPreviousUpdate ? (NowRealSeconds - PreviousRealSeconds) : 0.0;
+		PreviousRealSeconds = NowRealSeconds;
+		bHasPreviousUpdate = true;
+
+		if (AuthoritativeTime != nullptr)
+		{
+			if (AuthoritativeTime->GetDeltaRealTimeSeconds() > 0.0f)
+			{
+				CachedTimeDilation = AuthoritativeTime->GetTimeDilation();
+			}
+			AccumulatedRealSeconds = AuthoritativeTime->GetRealTimeSeconds();
+			AccumulatedWorldSeconds = AuthoritativeTime->GetWorldTimeSeconds();
+			return *AuthoritativeTime;
+		}
+
+		const float EstimatedWorldDelta = (float)RealDeltaSeconds * CachedTimeDilation;
+		AccumulatedRealSeconds += RealDeltaSeconds;
+		AccumulatedWorldSeconds += EstimatedWorldDelta;
+
+		return FGameTime::CreateDilated(AccumulatedRealSeconds, (float)RealDeltaSeconds, AccumulatedWorldSeconds, EstimatedWorldDelta);
+	}
+
+private:
+	double PreviousRealSeconds = 0.0;
+	double AccumulatedRealSeconds = 0.0;
+	double AccumulatedWorldSeconds = 0.0;
+	float CachedTimeDilation = 1.0f;
+	bool bHasPreviousUpdate = false;
+};
+
+class FSkinningSceneExtension : public ISceneExtension, public ISkinningSceneExtension
 {
 	DECLARE_SCENE_EXTENSION(RENDERER_API, FSkinningSceneExtension);
 	struct FHeaderData;
 
 public:
-	class FUpdater : public ISceneExtensionUpdater
-	{
-		DECLARE_SCENE_EXTENSION_UPDATER(FUpdater, FSkinningSceneExtension);
-
-	public:
-		FUpdater(FSkinningSceneExtension& InSceneData);
-
-		virtual void End();
-		virtual void PreSceneUpdate(FRDGBuilder& GraphBuilder, const FScenePreUpdateChangeSet& ChangeSet) override;
-		virtual void PostSceneUpdate(FRDGBuilder& GraphBuilder, const FScenePostUpdateChangeSet& ChangeSet) override;
-
-		void PreGPUSceneUpdate(FRDGBuilder& GraphBuilder, const FGameTime* CurrentTime);
-
-		void ResolveAttachments(FRDGBuilder& GraphBuilder, const FGPUSceneWriteDelegateParams& Params);
-
-		void PostMeshUpdate(FRDGBuilder& GraphBuilder, const TConstArrayView<FPrimitiveSceneInfo*>& SceneInfosWithStaticDrawListUpdate, const FSkeletalMeshUpdater::FSubmitData* SkeletalMeshSubmitData);
-
-	private:
-		void AddHeaderUpdate(FHeaderData& HeaderData, int32 PrimitiveIndex);
-
-		FSkinningSceneExtension* SceneData = nullptr;
-		TConstArrayView<FPrimitiveSceneInfo*> AddedList;
-		TArray<int32, FSceneRenderingArrayAllocator> AllocationUpdateList;
-		TArray<int32, FSceneRenderingArrayAllocator> HeaderDataUpdateList;
-		const bool bEnableAsync = true;
-		bool bForceFullUpload = false;
-		bool bDefragging = false;
-
-		friend FSkinningSceneExtension;
-	};
+	class FUpdater;
 
 	class FRenderer : public ISceneExtensionRenderer
 	{
@@ -88,6 +102,7 @@ public:
 	private:
 		FSkinningSceneExtension* SceneData = nullptr;
 		const FSceneViewFamily& ViewFamily;
+		FRDGBufferSRVRef BatchAnimSlotUsageSRV = nullptr;
 	};
 
 	friend class FUpdater;
@@ -106,6 +121,12 @@ public:
 
 	RENDERER_API static const FSkinningTransformProvider::FProviderId& GetRefPoseProviderId();
 	RENDERER_API static const FSkinningTransformProvider::FProviderId& GetMeshObjectProviderId();
+
+	//~ Begin ISkinningSceneExtension Interface
+	virtual void RegisterUniqueAnimationCountOverride(const FSkinningAssetBatchKey& Key, uint32 NewCount) override;
+	virtual void UnregisterUniqueAnimationCountOverride(const FSkinningAssetBatchKey& Key) override;
+	virtual uint32 GetUniqueAnimationCount(const FSkinningAssetBatchKey& Key) const override;
+	//~ End ISkinningSceneExtension Interface
 
 private:
 	enum ETask : uint32
@@ -127,6 +148,7 @@ private:
 		FSkinningSceneExtensionProxy* Proxy     = nullptr;
 		const FSkeletalMeshObject* MeshObject   = nullptr;
 		FGuid ProviderId;
+		FSkinningAssetBatchKey BatchKey;
 		uint32 UpdateCounter                     = 0;
 		uint32 InstanceSceneDataOffset           = 0;
 		uint32 NumInstanceSceneDataEntries       = 0;
@@ -147,22 +169,19 @@ private:
 		uint16 MaxObjectSpaceCount               = 0;
 		EDirtyBoneTransforms DirtyBoneTransforms = EDirtyBoneTransforms::All;
 		uint8  MaxInfluenceCount                 = 0;
+		uint8  bVertexFactoryDirty               = false; // Separate byte due to write by task
 		uint8  bHasScale : 1                     = false;
 		uint8  bIsBatched : 1                    = false;
 		uint8  bIsInstanced : 1                  = false;
 		uint8  bIsRefPose : 1                    = false;
-		uint8  bVertexFactoryDirty : 1           = false;
 		uint8  bIsNanite : 1                     = false;
 		uint8  CurrentTransformSlot : 1          = 0;
 		uint8  bRefPoseFallback : 1             = false;
-		uint8  bHoldsBatchReference : 1          = false;
 
-		bool IsFirstUpdate() const
+		FSkinningAssetBatchKey GetBatchKey() const
 		{
-			return UpdateCounter == 0;
+			return BatchKey;
 		}
-
-		FSkeletonBatchKey GetSkeletonBatchKey() const;
 
 		FSkinningHeader Pack() const
 		{
@@ -212,6 +231,7 @@ private:
 		FBuffers();
 
 		TPersistentByteAddressBuffer<FSkinningHeader> HeaderDataBuffer;
+		TPersistentByteAddressBuffer<uint32> PrimitiveToBatchBuffer;
 		TPersistentByteAddressBuffer<uint32> BoneMapBuffer;
 		TPersistentByteAddressBuffer<uint32> BoneHierarchyBuffer;
 		TPersistentByteAddressBuffer<float> BoneObjectSpaceBuffer;
@@ -224,6 +244,7 @@ private:
 	{
 	public:
 		TByteAddressBufferScatterUploader<FSkinningHeader> HeaderDataUploader;
+		TByteAddressBufferScatterUploader<uint32> PrimitiveToBatchUploader;
 		TByteAddressBufferScatterUploader<uint32> BoneMapUploader;
 		TByteAddressBufferScatterUploader<uint32> BoneHierarchyUploader;
 		TByteAddressBufferScatterUploader<float> BoneObjectSpaceUploader;
@@ -232,7 +253,6 @@ private:
 	
 	bool IsEnabled() const { return Buffers.IsValid(); }
 	void SetEnabled(bool bEnabled);
-	void SyncAllTasks() const { UE::Tasks::Wait(TaskHandles); }
 
 	void FinishSkinningBufferUpload(
 		FRDGBuilder& GraphBuilder,
@@ -243,10 +263,14 @@ private:
 	void PerformSkinning(
 		FSkinningSceneParameters& Parameters,
 		FRDGBuilder& GraphBuilder,
-		const FGameTime& CurrentTime
+		const FGameTime& CurrentTime,
+		FRDGBufferSRVRef BatchAnimSlotUsageSRV,
+		ESkinningProviderPhase Phase
 	);
 
-	void ResolveAttachments(FRDGBuilder& GraphBuilder, const FGPUSceneWriteDelegateParams& Params);
+	bool HasProvidersForPhase(ESkinningProviderPhase Phase);
+
+	void ResolveAttachments(FRDGBuilder& GraphBuilder);
 
 	bool ProcessBufferDefragmentation();
 
@@ -267,15 +291,23 @@ private:
 	FSpanAllocator BoneHierarchyAllocator;
 	FSpanAllocator ObjectSpaceAllocator;
 	FSpanAllocator TransformAllocator;
+	FSpanAllocator BatchIndexAllocator;
 	TSparseArray<FHeaderData> HeaderDatas;
 	TSet<int32> AllocatedHeaderDataIndices;
-	TSet<int32> InstancedHeaderDataIndices;
+	TSet<int32> UnbatchedInstancedHeaderDataIndices;
+	TBitArray<> RefPoseFallbackHeaderDataIndices;
+	bool bBufferSpaceFreed = false;
 	struct FBatchHeaderEntry
 	{
-		FHeaderData HeaderData;
-		uint32 RefCount = 0;
+		FHeaderData    HeaderData;
+		TArray<int32>  PrimitiveIndices;
+		uint32         BatchIndex = INDEX_NONE;
 	};
-	TMap<FSkeletonBatchKey, FBatchHeaderEntry> BatchHeaderDatas;
+	TMap<FSkinningAssetBatchKey, FBatchHeaderEntry> BatchHeaderDatas;
+	TMap<FSkinningAssetBatchKey, uint32> UniqueAnimationCountOverrides;
+
+	void ResizeBatchAnimationCount(FBatchHeaderEntry& Entry, uint32 NewCount);
+
 	TUniquePtr<FBuffers> Buffers;
 	TUniquePtr<FUploader> Uploader;
 	TStaticArray<UE::Tasks::FTask, NumTasks> TaskHandles;
@@ -298,8 +330,47 @@ private:
 	FTSTicker::FDelegateHandle UpdateTimerHandle;
 
 	TWeakObjectPtr<UWorld> WorldRef;
+	FSceneTimeTracker SkinningTimeTracker;
 
 public:
 	RENDERER_API static void ProvideRefPoseTransforms(FSkinningTransformProvider::FProviderContext& Context);
 	RENDERER_API static void ProvideMeshObjectTransforms(FSkinningTransformProvider::FProviderContext& Context);
+};
+
+class FSkinningSceneExtension::FUpdater : public ISceneExtensionUpdater
+{
+	DECLARE_SCENE_EXTENSION_UPDATER(FUpdater, FSkinningSceneExtension);
+
+public:
+	FUpdater(FSkinningSceneExtension& InSceneData);
+
+	virtual void End();
+	virtual void PreSceneUpdate(FRDGBuilder& GraphBuilder, const FScenePreUpdateChangeSet& ChangeSet) override;
+	virtual void PostSceneUpdate(FRDGBuilder& GraphBuilder, const FScenePostUpdateChangeSet& ChangeSet) override;
+	virtual void PostGPUSceneUpdate(FRDGBuilder& GraphBuilder) override;
+
+	void PostMeshUpdate(FRDGBuilder& GraphBuilder, const TConstArrayView<FPrimitiveSceneInfo*>& SceneInfosWithStaticDrawListUpdate, const FSkeletalMeshUpdater::FSubmitData* SkeletalMeshSubmitData);
+
+	void PerformSkinningSceneUpdate(FRDGBuilder& GraphBuilder, const FGameTime* CurrentTime);
+
+private:
+	void AddHeaderUpdate(FHeaderData& HeaderData, int32 PrimitiveIndex);
+
+	FSkinningSceneExtension* SceneData = nullptr;
+	TConstArrayView<FPrimitiveSceneInfo*> AddedList;
+	TArray<int32, FSceneRenderingArrayAllocator> AllocationUpdateList;
+	TArray<int32, FSceneRenderingArrayAllocator> HeaderDataUpdateList;
+	const bool bEnableAsync = true;
+	bool bForceFullUpload = false;
+	bool bDefragging = false;
+
+	TStaticArray<UE::Tasks::FTask, FSkinningSceneExtension::ETask::NumTasks> TaskHandles;
+
+	void SetTaskHandle(ETask TaskType, const UE::Tasks::FTask& Task)
+	{
+		SceneData->TaskHandles[TaskType] = Task;
+		TaskHandles[TaskType] = Task;
+	}
+
+	friend FSkinningSceneExtension;
 };

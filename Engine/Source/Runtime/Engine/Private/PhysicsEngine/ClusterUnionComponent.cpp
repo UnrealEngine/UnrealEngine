@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 #include "PhysicsEngine/ClusterUnionComponent.h"
 
 #include "Chaos/ImplicitObject.h"
@@ -21,6 +22,8 @@
 #include UE_INLINE_GENERATED_CPP_BY_NAME(ClusterUnionComponent)
 
 DEFINE_LOG_CATEGORY(LogClusterUnion);
+
+extern bool bLockSceneOnlyToUpdateAcc;
 
 namespace
 {
@@ -775,12 +778,10 @@ void UClusterUnionComponent::OnCreatePhysicsState()
 	{
 		for (const FComponentReference& ComponentReference : ClusteredComponentsReferences)
 		{
-			if (!ComponentReference.OtherActor.IsValid())
+			if (UPrimitiveComponent* PrimitiveComponent = Cast<UPrimitiveComponent>(ComponentReference.GetComponent(GetOwner())))
 			{
-				continue;
+				AddComponentToCluster(PrimitiveComponent, {});
 			}
-
-			AddComponentToCluster(Cast<UPrimitiveComponent>(ComponentReference.GetComponent(ComponentReference.OtherActor.Get())), {});
 		}
 	}
 	else
@@ -1187,23 +1188,39 @@ void UClusterUnionComponent::HandleAddOrModifiedClusteredComponent(const FMapped
 	TArray<FClusterUnionBoneData> RemovedBoneIDs;
 	RemovedBoneIDs.Reserve(ComponentData.BonesData.Num());
 
-	for (const FClusterUnionBoneData& BoneData : ComponentData.BonesData)
+	if (!ComponentData.BonesData.IsEmpty())
 	{
-		if (!PerBoneChildToParent.Contains(BoneData.ID))
+		auto DoRemoveOldBones = [this, &PerBoneChildToParent, &ComponentData, &RemovedBoneIDs, &ChangedComponentData]()
 		{
-			// In the case where we need to keep the acceleration structure up to date, we need to make sure old bone ids are properly
-			// removed from the acceleration structure.
-			if (AccelerationStructure)
+			for (const FClusterUnionBoneData& BoneData : ComponentData.BonesData)
 			{
-				FExternalSpatialAccelerationPayload Handle;
-				Handle.Initialize(ChangedComponentData.ComponentKey, BoneData.ID, BoneData.ParticleID);
-				if (ensure(Handle.IsValid()))
+				if (!PerBoneChildToParent.Contains(BoneData.ID))
 				{
-					AccelerationStructure->RemoveElement(Handle);
+					// In the case where we need to keep the acceleration structure up to date, we need to make sure old bone ids are properly
+					// removed from the acceleration structure.
+					if (AccelerationStructure)
+					{
+						FExternalSpatialAccelerationPayload Handle;
+						Handle.Initialize(ChangedComponentData.ComponentKey, BoneData.ID, BoneData.ParticleID);
+						if (ensure(Handle.IsValid()))
+						{
+							AccelerationStructure->RemoveElement(Handle);
+						}
+					}
+
+					RemovedBoneIDs.Emplace(FClusterUnionBoneData(BoneData.ID, BoneData.ParticleID));
 				}
 			}
-
-			RemovedBoneIDs.Emplace(FClusterUnionBoneData(BoneData.ID, BoneData.ParticleID));
+		};
+		if (bLockSceneOnlyToUpdateAcc)
+		{
+			// Lock the scene as we're about to mutate write to the acceleration structure
+			FLockedWritePhysicsObjectExternalInterface Interface = FPhysicsObjectExternalInterface::LockWrite(GetWorld()->GetPhysicsScene());
+			DoRemoveOldBones();
+		}
+		else
+		{
+			DoRemoveOldBones();
 		}
 	}
 
@@ -1234,28 +1251,39 @@ void UClusterUnionComponent::HandleAddOrModifiedClusteredComponent(const FMapped
 
 	OnChildToParentUpdated(ChangedComponentData.ComponentPtr, PerBoneChildToParent, NewTransform, OutNewComponents);
 
-	if (PerBoneChildToParent.Num())
+	if (!PerBoneChildToParent.IsEmpty())
 	{
-		// get the interface from the first element 
-		FLockedReadPhysicsObjectExternalInterface Interface = FPhysicsObjectExternalInterface::LockRead(GetWorld()->GetPhysicsScene());
-
 		// One more loop to ensure that our sets of physics objects are valid and up to date.
 		// This needs to happen on both the client and the server.
-		for (const TPair<int32, FMappedBoneData>& Kvp : PerBoneChildToParent)
+		auto DoUpdateBounds = [this, &PerBoneChildToParent, &ChangedComponentData]()
 		{
-			if (AccelerationStructure)
+			for (const TPair<int32, FMappedBoneData>& Kvp : PerBoneChildToParent)
 			{
-				if (Chaos::FPhysicsObjectHandle PhysicsObject = Kvp.Value.PhysicsObjectHandle)
+				if (AccelerationStructure)
 				{
-					const FBox HandleBounds = GetWorldBoundsForParticle(Kvp.Value.RigidParticle);
-					FExternalSpatialAccelerationPayload Handle;
-					Handle.Initialize(ChangedComponentData.ComponentKey, Kvp.Key, Kvp.Value.ParticleID);
-					if (ensure(Handle.IsValid()))
+					if (Chaos::FPhysicsObjectHandle PhysicsObject = Kvp.Value.PhysicsObjectHandle)
 					{
-						AccelerationStructure->UpdateElement(Handle, Chaos::TAABB<Chaos::FReal, 3>{HandleBounds.Min, HandleBounds.Max}, HandleBounds.IsValid != 0);
+						const FBox HandleBounds = GetWorldBoundsForParticle(Kvp.Value.RigidParticle);
+						FExternalSpatialAccelerationPayload Handle;
+						Handle.Initialize(ChangedComponentData.ComponentKey, Kvp.Key, Kvp.Value.ParticleID);
+						if (ensure(Handle.IsValid()))
+						{
+							AccelerationStructure->UpdateElement(Handle, Chaos::TAABB<Chaos::FReal, 3>{HandleBounds.Min, HandleBounds.Max}, HandleBounds.IsValid != 0);
+						}
 					}
 				}
 			}
+		};
+
+		if (bLockSceneOnlyToUpdateAcc)
+		{
+			// Lock the scene as we're about to mutate write to the acceleration structure
+			FLockedWritePhysicsObjectExternalInterface Interface = FPhysicsObjectExternalInterface::LockWrite(GetWorld()->GetPhysicsScene());
+			DoUpdateBounds();
+		}
+		else
+		{
+			DoUpdateBounds();
 		}
 	}
 }

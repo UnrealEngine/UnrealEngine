@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Elements/PCGAddComponent.h"
 
@@ -263,7 +264,7 @@ bool FPCGAddComponentElement::ExecuteInternal(FPCGContext* InContext) const
 	while (Context->CurrentInputIndex < Inputs.Num())
 	{
 		FPCGTaggedData& OutputTaggedData = Context->OutputData.TaggedData.Add_GetRef(Inputs[Context->CurrentInputIndex]);
-		const UPCGData* TargetActorData = (!TargetActors.IsEmpty() ? (TargetActors.Num() == Inputs.Num() ? TargetActors[Context->CurrentInputIndex].Data : TargetActors[0].Data) : nullptr);
+		const UPCGData* TargetActorData = (!TargetActors.IsEmpty() ? (TargetActors.Num() == Inputs.Num() ? TargetActors[Context->CurrentInputIndex].Data.Get() : TargetActors[0].Data.Get()) : nullptr);
 		const UPCGData* OriginalData = Inputs[Context->CurrentInputIndex++].Data;
 
 		if (!OriginalData)

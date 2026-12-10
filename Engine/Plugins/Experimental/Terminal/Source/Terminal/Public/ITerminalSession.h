@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -29,7 +30,7 @@ public:
 	 *
 	 * @param OutError Receives a user-visible error string when nullptr is returned.
 	 */
-	static TSharedPtr<ITerminalSession> CreateForCurrentPlatform(FString& OutError);
+	static TERMINAL_API TSharedPtr<ITerminalSession> CreateForCurrentPlatform(FString& OutError);
 
 	/**
 	 * Create a new session.
@@ -42,7 +43,14 @@ public:
 	 */
 	virtual bool Create(const FString& ShellPath, const FString& WorkingDirectory, int32 Columns, int32 Rows) = 0;
 
-	/** Shut down the session, closing the PTY and terminating the shell process. */
+	/**
+	 * Shut down the session, closing the PTY and terminating the shell process.
+	 *
+	 * The session's owner is responsible for serializing calls; implementations join a background
+	 * reader thread and reap the child, and may not be entered concurrently. Repeated sequential
+	 * calls are harmless. In practice the owner is STerminal, so calls arrive on the game thread
+	 * from widget teardown or from the process-exit handler.
+	 */
 	virtual void Shutdown() = 0;
 
 	/** Write input bytes to the PTY input pipe. */

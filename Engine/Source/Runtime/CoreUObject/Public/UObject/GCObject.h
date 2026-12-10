@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 	GCObject.h: Abstract base class to allow non-UObject objects reference
@@ -8,6 +9,7 @@
 
 #pragma once
 
+#include "AutoRTFM/Defines.h"
 #include "CoreMinimal.h"
 #include "Concepts/DerivedFrom.h"
 #include "Traits/IsTriviallyRelocatable.h"
@@ -124,7 +126,7 @@ public:
  *                                 // reachability analysis
  * };
  */
-class FGCObject
+class AUTORTFM_OVERRIDE_MAY_DISABLE FGCObject
 {
 public:
 	/**
@@ -134,7 +136,7 @@ public:
 	static COREUOBJECT_API UGCObjectReferencer* GGCObjectReferencer;
 
 	/** Initializes the global object referencer and adds it to the root set. */
-	static COREUOBJECT_API void StaticInit();
+	AUTORTFM_OPEN static COREUOBJECT_API void StaticInit();
 
 	/**
 	 * Tells the global object that forwards AddReferencedObjects calls on to objects

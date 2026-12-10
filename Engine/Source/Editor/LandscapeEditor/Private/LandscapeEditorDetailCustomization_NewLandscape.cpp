@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "LandscapeEditorDetailCustomization_NewLandscape.h"
 #include "LandscapeEditorDetailCustomization_ImportExport.h"
@@ -203,7 +204,7 @@ TSharedRef<IDetailCustomization> FLandscapeEditorDetailCustomization_NewLandscap
 BEGIN_SLATE_FUNCTION_BUILD_OPTIMIZATION
 void FLandscapeEditorDetailCustomization_NewLandscape::CustomizeDetails(IDetailLayoutBuilder& DetailBuilder)
 {
-	if (!IsToolActive("NewLandscape"))
+	if (!IsToolActive(UE::Landscape::Editor::Private::Tool::NewLandscape))
 	{
 		return;
 	}
@@ -424,7 +425,11 @@ void FLandscapeEditorDetailCustomization_NewLandscape::CustomizeDetails(IDetailL
 	.MaxDesiredWidth(125.0f * 3.0f)
 	[
 		SNew(SNumericVectorInputBox<FVector::FReal>)
+		.XDisplayName(AxisDisplayInfo::GetAxisToolTip(EAxisList::Forward))
+		.YDisplayName(AxisDisplayInfo::GetAxisToolTip(EAxisList::Left))
+		.ZDisplayName(AxisDisplayInfo::GetAxisToolTip(EAxisList::Up))
 		.bColorAxisLabels(true)
+		.Swizzle(AxisDisplayInfo::GetTransformAxisSwizzle())
 		.Font(DetailBuilder.GetDetailFont())
 		.X_Static(&GetOptionalPropertyValue<FVector::FReal>, PropertyHandle_Location_X)
 		.Y_Static(&GetOptionalPropertyValue<FVector::FReal>, PropertyHandle_Location_Y)
@@ -462,7 +467,11 @@ void FLandscapeEditorDetailCustomization_NewLandscape::CustomizeDetails(IDetailL
 	.MaxDesiredWidth(125.0f * 3.0f)
 	[
 		SNew(SNumericRotatorInputBox<FRotator::FReal>)
+		.RollDisplayName(AxisDisplayInfo::GetRotationAxisToolTip(EAxisList::Forward))
+		.PitchDisplayName(AxisDisplayInfo::GetRotationAxisToolTip(EAxisList::Left))
+		.YawDisplayName(AxisDisplayInfo::GetRotationAxisToolTip(EAxisList::Up))
 		.bColorAxisLabels(true)
+		.Swizzle(AxisDisplayInfo::GetTransformAxisSwizzle())
 		.Font(DetailBuilder.GetDetailFont())
 		.Roll_Static(&GetOptionalPropertyValue<FRotator::FReal>, PropertyHandle_Rotation_Roll)
 		.Pitch_Static(&GetOptionalPropertyValue<FRotator::FReal>, PropertyHandle_Rotation_Pitch)
@@ -496,7 +505,11 @@ void FLandscapeEditorDetailCustomization_NewLandscape::CustomizeDetails(IDetailL
 	.MaxDesiredWidth(125.0f * 3.0f)
 	[
 		SNew(SNumericVectorInputBox<FVector::FReal>)
+		.XDisplayName(AxisDisplayInfo::GetAxisToolTip(EAxisList::Forward))
+		.YDisplayName(AxisDisplayInfo::GetAxisToolTip(EAxisList::Left))
+		.ZDisplayName(AxisDisplayInfo::GetAxisToolTip(EAxisList::Up))
 		.bColorAxisLabels(true)
+		.Swizzle(AxisDisplayInfo::GetTransformAxisSwizzle())
 		.Font(DetailBuilder.GetDetailFont())
 		.X_Static(&GetOptionalPropertyValue<FVector::FReal>, PropertyHandle_Scale_X)
 		.Y_Static(&GetOptionalPropertyValue<FVector::FReal>, PropertyHandle_Scale_Y)
@@ -568,9 +581,9 @@ void FLandscapeEditorDetailCustomization_NewLandscape::CustomizeDetails(IDetailL
 			SNew(SNumericEntryBox<int32>)
 			.Font(DetailBuilder.GetDetailFont())
 			.MinValue(1)
-			.MaxValue_Lambda(LandscapeEditorUtils::GetMaxSizeInComponents)
+			.MaxValue_Lambda(UE::Landscape::Editor::Private::GetMaxSizeInComponents)
 			.MinSliderValue(1)
-			.MaxSliderValue_Lambda(LandscapeEditorUtils::GetMaxSizeInComponents)
+			.MaxSliderValue_Lambda(UE::Landscape::Editor::Private::GetMaxSizeInComponents)
 			.AllowSpin(true)
 			.UndeterminedString(NSLOCTEXT("PropertyEditor", "MultipleValues", "Multiple Values"))
 			.Value_Static(&FLandscapeEditorDetailCustomization_Base::OnGetValue<int32>, PropertyHandle_ComponentCount_X)
@@ -592,9 +605,9 @@ void FLandscapeEditorDetailCustomization_NewLandscape::CustomizeDetails(IDetailL
 			SNew(SNumericEntryBox<int32>)
 			.Font(DetailBuilder.GetDetailFont())
 			.MinValue(1)
-			.MaxValue_Lambda(LandscapeEditorUtils::GetMaxSizeInComponents)
+			.MaxValue_Lambda(UE::Landscape::Editor::Private::GetMaxSizeInComponents)
 			.MinSliderValue(1)
-			.MaxSliderValue_Lambda(LandscapeEditorUtils::GetMaxSizeInComponents)
+			.MaxSliderValue_Lambda(UE::Landscape::Editor::Private::GetMaxSizeInComponents)
 			.AllowSpin(true)
 			.UndeterminedString(NSLOCTEXT("PropertyEditor", "MultipleValues", "Multiple Values"))
 			.Value_Static(&FLandscapeEditorDetailCustomization_Base::OnGetValue<int32>, PropertyHandle_ComponentCount_Y)
@@ -1146,6 +1159,8 @@ FReply FLandscapeEditorDetailCustomization_NewLandscape::OnCreateButtonClicked()
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FLandscapeEditorDetailCustomization_NewLandscape::OnCreateButtonClicked);
 
+	using namespace UE::Landscape::Editor::Private;
+
 	FEdModeLandscape* LandscapeEdMode = GetEditorMode();
 	if (!LandscapeEdMode)
 	{
@@ -1287,8 +1302,10 @@ FReply FLandscapeEditorDetailCustomization_NewLandscape::OnCreateButtonClicked()
 	LandscapeEdMode->SetLandscapeInfo(LandscapeInfo);
 	LandscapeEdMode->CurrentToolTarget.TargetType = ELandscapeToolTargetType::Heightmap;
 	LandscapeEdMode->SetCurrentTargetLayer(NAME_None, nullptr);
-	LandscapeEdMode->SetCurrentTool("Select"); // change tool so switching back to the manage mode doesn't give "New Landscape" again
-	LandscapeEdMode->SetCurrentTool("Sculpt"); // change to sculpting mode and tool
+	// change the manage mode's last used tool so switching back doesn't re-enter "New Landscape" again
+	LandscapeEdMode->CurrentToolMode->CurrentToolName = Tool::Select;
+	// change to sculpting mode and tool
+	LandscapeEdMode->SetCurrentTool(Tool::Sculpt); 
 
 	World->GetSubsystem<ULandscapeSubsystem>()->ChangeGridSize(LandscapeInfo, UISettings->WorldPartitionGridSize);
 
@@ -1357,14 +1374,14 @@ FReply FLandscapeEditorDetailCustomization_NewLandscape::OnCreateButtonClicked()
 
 			// ensures all the final height textures have been updated.
 			LandscapeInfo->ForceLayersFullUpdate();
-			LandscapeEditorUtils::SaveLandscapeProxies(World, MakeArrayView(CreatedStreamingProxies));
+			UE::Landscape::Editor::Private::SaveLandscapeProxies(World, MakeArrayView(CreatedStreamingProxies));
 			LandscapeBounds += LandscapeInfo->GetCompleteBounds();
 
 			Progress.EnterProgressFrame(1.0f , FText::Format(LOCTEXT("LandscapeCreateRegion", "Creating Landscape Editor Regions ({0}, {1})"), RegionCoordinate.X, RegionCoordinate.Y));
 			return true;
 		};
 
-		LandscapeEditorUtils::SaveObjects(TArrayView<ALandscape*>(TArray<ALandscape*> { LandscapeInfo->LandscapeActor.Get() }));
+		UE::Landscape::Editor::SaveObjects(TArrayView<ALandscape*>(TArray<ALandscape*> { LandscapeInfo->LandscapeActor.Get() }));
 
 		LandscapeRegionUtils::ForEachComponentByRegion(UISettings->WorldPartitionRegionSize, NewComponents, AddComponentsToRegion);
 
@@ -1377,7 +1394,7 @@ FReply FLandscapeEditorDetailCustomization_NewLandscape::OnCreateButtonClicked()
 			RegionVolume->SetActorScale3D(NewScale);
 		}
 
-		LandscapeEditorUtils::SaveObjects(MakeArrayView(RegionVolumes));
+		UE::Landscape::Editor::SaveObjects(MakeArrayView(RegionVolumes));
 
 		TArray<ALandscapeProxy*> AllProxies;
 		
@@ -1391,7 +1408,7 @@ FReply FLandscapeEditorDetailCustomization_NewLandscape::OnCreateButtonClicked()
 			return true;
 		});
 
-		LandscapeEditorUtils::SaveLandscapeProxies(World, MakeArrayView(AllProxies));
+		UE::Landscape::Editor::Private::SaveLandscapeProxies(World, MakeArrayView(AllProxies));
 	}
 
 	return FReply::Handled();
@@ -1539,7 +1556,7 @@ FReply FLandscapeEditorDetailCustomization_NewLandscape::OnImportHeightmapFilena
 	ILandscapeEditorModule& LandscapeEditorModule = FModuleManager::GetModuleChecked<ILandscapeEditorModule>("LandscapeEditor");
 	const FString FileTypes = LandscapeEditorModule.GetHeightmapImportDialogTypeString();
 
-	TOptional<FString> OptionalFilename = LandscapeEditorUtils::GetImportExportFilename(NSLOCTEXT("UnrealEd", "Import", "Import").ToString(), LandscapeEdMode->UISettings->LastImportPath, FileTypes, /* bInImporting = */ true);
+	TOptional<FString> OptionalFilename = UE::Landscape::Editor::Private::GetImportExportFilename(NSLOCTEXT("UnrealEd", "Import", "Import").ToString(), LandscapeEdMode->UISettings->LastImportPath, FileTypes, /* bInImporting = */ true);
 	if (OptionalFilename.IsSet())
 	{
 		const FString& Filename = OptionalFilename.GetValue();

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "DragOperations/CurveEditorDragOperation_Marquee.h"
 
@@ -39,13 +40,13 @@ static TArray<FCurvePointHandle> FindOverlappingPoints(
 		const TSharedPtr<SCurveEditorPanel> CurveEditorPanel = CurveEditor->GetPanel();
 
 		const FGeometry ViewContainerGeometry = CurveEditorPanel->GetViewContainerGeometry();
-		const FSlateLayoutTransform InverseContainerTransform = ViewContainerGeometry.GetAccumulatedLayoutTransform().Inverse();
+		const FSlateLayoutTransform ContainerToAbsolute = ViewContainerGeometry.GetAccumulatedLayoutTransform();
 		for (TSharedPtr<SCurveEditorView> View : CurveEditorPanel->GetViews())
 		{
 			const FGeometry& LocalGeometry = View->GetCachedGeometry();
-			const FSlateLayoutTransform ContainerToView = InverseContainerTransform.Concatenate(
-				LocalGeometry.GetAccumulatedLayoutTransform()
-				).Inverse();
+			const FSlateLayoutTransform ContainerToView = ContainerToAbsolute.Concatenate(
+				LocalGeometry.GetAccumulatedLayoutTransform().Inverse()
+				);
 
 			const FSlateRect UnclippedLocalMarquee = FSlateRect(
 				ContainerToView.TransformPoint(Marquee.GetTopLeft2f()),

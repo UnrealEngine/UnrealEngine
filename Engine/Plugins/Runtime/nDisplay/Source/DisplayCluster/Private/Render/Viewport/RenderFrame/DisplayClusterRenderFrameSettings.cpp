@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Render/Viewport/RenderFrame/DisplayClusterRenderFrameSettings.h"
 #include "Render/Viewport/DisplayClusterViewport.h"
@@ -123,6 +124,12 @@ bool FDisplayClusterRenderFrameSettings::ShouldUseLinearGamma() const
 
 bool FDisplayClusterRenderFrameSettings::IsEnabledOpenColorIO() const
 {
+	if (!RenderFeatures.bEnableOCIO)
+	{
+		// OCIO is disabled for this configuration
+		return false;
+	}
+
 	if (IsPreviewRendering() && !PreviewSettings.bPreviewEnableOCIO)
 	{
 		// Disable OCIO on preview
@@ -151,21 +158,6 @@ bool FDisplayClusterRenderFrameSettings::ShouldUseHoldout() const
 	}
 
 	return false;
-}
-
-bool FDisplayClusterRenderFrameSettings::IsICVFXEnabled() const
-{
-	// MoviePipeline instances can't use ICVFX yet.
-	switch (RenderMode)
-	{
-	case EDisplayClusterRenderFrameMode::MRG_Mono:
-	case EDisplayClusterRenderFrameMode::MRG_Stereo:
-	case EDisplayClusterRenderFrameMode::MRQ_Mono:
-	case EDisplayClusterRenderFrameMode::MRQ_Stereo:
-		return false;
-	}
-
-	return true;
 }
 
 bool FDisplayClusterRenderFrameSettings::IsPreviewRendering() const

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -116,6 +117,15 @@ protected:
 
 public:
 
+	/**
+	 * Returns true if this input mode should suppress firing of legacy UPlayerInput
+	 * action and axis delegates. Enhanced Input delegates are unaffected and continue
+	 * to fire (gated by their own per-IMC input-mode tag filter).
+	 *
+	 * Default: false. FInputModeUIOnly overrides to return true.
+	 */
+	virtual bool ShouldSuppressLegacyInputDelegates() const { return false; }
+
 #if UE_ENABLE_DEBUG_DRAWING
 	/** Returns the name of this input mode for debug display when you call the "showdebug input" command. */
 	ENGINE_API virtual const FString& GetDebugDisplayName() const;
@@ -138,6 +148,8 @@ struct FInputModeUIOnly : public FInputModeDataBase
 #if UE_ENABLE_DEBUG_DRAWING
 	ENGINE_API virtual const FString& GetDebugDisplayName() const override;
 #endif	// UE_ENABLE_DEBUG_DRAWING
+
+	virtual bool ShouldSuppressLegacyInputDelegates() const override { return true; }
 
 protected:
 	TSharedPtr<SWidget> WidgetToFocus;
@@ -1220,9 +1232,6 @@ public:
 	UFUNCTION(unreliable, client, BlueprintCallable, Category="Game|Feedback")
 	ENGINE_API void ClientSpawnGenericCameraLensEffect(UPARAM(meta=(MustImplement ="CameraLensEffectInterface")) TSubclassOf<class AActor>  LensEffectEmitterClass);
 
-	UFUNCTION(unreliable, client, Category="Game|Feedback", meta=(DeprecatedFunction, DeprecationMessage="Prefer the version taking ICameraLensEffectInterface (ClientSpawnGenericCameraLensEffect)"))
-	ENGINE_API void ClientSpawnCameraLensEffect(TSubclassOf<class AEmitterCameraLensEffectBase>  LensEffectEmitterClass);
-
 	/** Removes all Camera Lens Effects. */
 	UFUNCTION(reliable, client, BlueprintCallable, Category="Game|Feedback")
 	ENGINE_API virtual void ClientClearCameraLensEffects();
@@ -1649,6 +1658,19 @@ public:
 	ENGINE_API virtual void SetInputMode(const FInputModeDataBase& InData);
 
 	/**
+	 * Returns true if the player controller wants the game viewport to keep routing input
+	 * to it even when the applied input mode would normally call SetIgnoreInput(true).
+	 * Override and return true to opt this PlayerController into the new model where
+	 * Enhanced Input continues to receive events under FInputModeUIOnly.
+	 *
+	 * Default: false (matches stock UE behavior).
+	 */
+	virtual bool ShouldViewportContinueRoutingInputInUIOnlyMode() const
+	{
+		return false;
+	}
+
+	/**
 	 * Change Camera mode
 	 * @param	New camera mode to set
 	 */
@@ -1777,6 +1799,24 @@ public:
 	 * The default behavior here is to return true if the PlayerController is in any input mode other than GameAndUI
 	 */
 	virtual bool ShouldFlushKeysWhenViewportFocusChanges() const { return bShouldFlushInputWhenViewportFocusChanges; }
+
+	/**
+	 * If true, UPlayerInput::EvaluateInputDelegates will skip legacy action/axis dispatch for this controller.
+	 * Effective value is the OR of:
+	 *  - bSuppressLegacyInputDelegates: cached at SetInputMode time from FInputModeDataBase::ShouldSuppressLegacyInputDelegates.
+	 *  - bForceSuppressionOfLegacyInputDelegates: an external override settable via
+	 *    SetForceSuppressionOfLegacyInputDelegates by any system that needs to quiet legacy delegates
+	 *    independently of the input-mode flow.
+	 * Enhanced Input continues to evaluate normally regardless.
+	 */
+	virtual bool ShouldSuppressLegacyInputDelegates() const { return bSuppressLegacyInputDelegates || bForceSuppressionOfLegacyInputDelegates; }
+
+	/**
+	 * External override that forces legacy-delegate suppression on regardless of the current input mode.
+	 * Intended for UI-mode bridges (e.g. a Common UI action router entering Menu mode) that need to
+	 * quiet legacy UPlayerInput delegates without driving APlayerController::SetInputMode.
+	 */
+	void SetForceSuppressionOfLegacyInputDelegates(bool bSuppress) { bForceSuppressionOfLegacyInputDelegates = bSuppress; }
 
 	UFUNCTION(BlueprintCallable, Category = Input)
 	ENGINE_API TSubclassOf<UPlayerInput> GetOverridePlayerInputClass() const;
@@ -2295,11 +2335,25 @@ private:
 
 	/**
 	 * If true, then the GameViewportCliet will call FlushPressedKeys when it loses focus ( UGameViewportClient::LostFocus ).
-	 * By default this is true for all Input Modes except for GameAndUI. When you are using the "GameAndUI" input mode 
+	 * By default this is true for all Input Modes except for GameAndUI. When you are using the "GameAndUI" input mode
 	 * then you don't normally want the input to be flushed because it would reset the player controller's inputs if you bring
 	 * up any in-game UI.
 	 */
 	bool bShouldFlushInputWhenViewportFocusChanges : 1;
+
+	/**
+	 * Set by SetInputMode based on FInputModeDataBase::ShouldSuppressLegacyInputDelegates.
+	 * When true, UPlayerInput::EvaluateInputDelegates skips legacy action/axis dispatch.
+	 * Enhanced Input continues to evaluate normally.
+	 */
+	bool bSuppressLegacyInputDelegates : 1;
+
+	/**
+	 * Set externally via SetForceSuppressionOfLegacyInputDelegates. OR'd with bSuppressLegacyInputDelegates
+	 * by ShouldSuppressLegacyInputDelegates(). Lets external systems (e.g. UI-mode bridges) request legacy-
+	 * delegate suppression without driving APlayerController::SetInputMode.
+	 */
+	bool bForceSuppressionOfLegacyInputDelegates : 1;
 
 #if UE_ENABLE_DEBUG_DRAWING
 	/** Keep track of the current input mode debug string here. Set in APlayerController::SetInputMode */
@@ -2311,6 +2365,7 @@ private:
 	* This is 0 on the server */
 	int32 NetworkPhysicsTickOffset = 0;
 	bool bNetworkPhysicsTickOffsetAssigned = false;
+	double NetworkPhysicsTickOffsetLastAssignedTime = 0.0;
 
 	/** Tick Offset sync interval timer */
 	float TickOffsetSyncCountdown = 0.f;
@@ -2357,6 +2412,9 @@ public:
 
 	/** True if the NetworkPhysicsTickOffset is setup, before this is setup the GetNetworkPhysicsTickOffset() and GetPhysicsTimestamp() functions will not return valid results */
 	bool GetNetworkPhysicsTickOffsetAssigned() const { return bNetworkPhysicsTickOffsetAssigned; }
+
+	/** World time at which this controller last received a NetworkPhysicsTickOffset calibration from the server */
+	double GetNetworkPhysicsTickOffsetLastAssignedTime() const { return NetworkPhysicsTickOffsetLastAssignedTime; }
 
 	/** Get the current buffer added to the physics tick-offset */
 	float GetTickOffsetBufferTime() const { return TickOffsetBufferTime; }

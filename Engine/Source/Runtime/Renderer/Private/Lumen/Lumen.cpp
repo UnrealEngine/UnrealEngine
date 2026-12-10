@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Lumen.h"
 #include "HAL/IConsoleManager.h"
@@ -65,16 +66,34 @@ bool DoesRuntimePlatformSupportLumen()
 	return UE::PixelFormat::HasCapabilities(PF_R16_UINT, EPixelFormatCapabilities::TypedUAVLoad);
 }
 
+Lumen::FSurfaceCacheKeptWorkScope::FSurfaceCacheKeptWorkScope(FRDGBuilder& InGraphBuilder)
+	: GraphBuilder(InGraphBuilder)
+	, bActive(GRHIKeptWorkScopeHook != nullptr)
+{
+	if (bActive)
+	{
+		GraphBuilder.AddPass(RDG_EVENT_NAME("LumenSurfaceCacheKeptWorkBegin"), ERDGPassFlags::NeverCull, [](FRHICommandList& RHICmdList)
+		{
+			RHICmdList.EnqueueLambda(TEXT("LumenSurfaceCacheKeptWorkBegin"), [](FRHICommandListBase&) { if (void (*Hook)(bool) = GRHIKeptWorkScopeHook) { Hook(true); } });
+		});
+	}
+}
+
+Lumen::FSurfaceCacheKeptWorkScope::~FSurfaceCacheKeptWorkScope()
+{
+	if (bActive)
+	{
+		GraphBuilder.AddPass(RDG_EVENT_NAME("LumenSurfaceCacheKeptWorkEnd"), ERDGPassFlags::NeverCull, [](FRHICommandList& RHICmdList)
+		{
+			RHICmdList.EnqueueLambda(TEXT("LumenSurfaceCacheKeptWorkEnd"), [](FRHICommandListBase&) { if (void (*Hook)(bool) = GRHIKeptWorkScopeHook) { Hook(false); } });
+		});
+	}
+}
+
 bool Lumen::UseAsyncCompute(const FViewFamilyInfo& ViewFamily)
 {
 	bool bUseAsync = GSupportsEfficientAsyncCompute
 		&& CVarLumenAsyncCompute.GetValueOnRenderThread() != 0;
-		
-	if (Lumen::UseHardwareRayTracing(ViewFamily))
-	{
-		// Async for Lumen HWRT path can only be used by inline ray tracing or if RHI support async ray trace dispatch calls
-		bUseAsync &= CVarLumenAsyncCompute.GetValueOnRenderThread() != 0 && (GRHIGlobals.RayTracing.SupportsAsyncRayTraceDispatch || Lumen::UseHardwareInlineRayTracing(ViewFamily));
-	}
 
 	return bUseAsync;
 }
@@ -143,27 +162,8 @@ namespace Lumen
 
 		const bool bLumenReflections = ShouldRenderLumenReflections(View);
 
-		if (bLumenGI
-			&& (UseHardwareRayTracedScreenProbeGather(*View.Family) 
-				|| UseHardwareRayTracedRadianceCache(*View.Family) 
-				|| UseHardwareRayTracedDirectLighting(*View.Family)
-				|| UseHardwareRayTracedTranslucencyVolume(*View.Family)))
-		{
-			return true;
-		}
-
-		if (bLumenReflections
-			&& UseHardwareRayTracedReflections(*View.Family))
-		{
-			return true;
-		}
-
-		if ((bLumenGI || bLumenReflections) && Lumen::ShouldVisualizeHardwareRayTracing(*View.Family))
-		{
-			return true;
-		}
-
-		if ((bLumenGI || bLumenReflections) && Lumen::ShouldRenderRadiosityHardwareRayTracing(*View.Family))
+		if ((bLumenGI || bLumenReflections)
+			&& Lumen::UseHardwareRayTracing(*View.Family))
 		{
 			return true;
 		}
@@ -174,16 +174,6 @@ namespace Lumen
 		}
 #endif
 		return false;
-	}
-
-	bool AnyLumenHardwareInlineRayTracingPassEnabled(const FScene* Scene, const FViewInfo& View)
-	{
-		if (!AnyLumenHardwareRayTracingPassEnabled(Scene, View))
-		{
-			return false;
-		}
-
-		return Lumen::UseHardwareInlineRayTracing(*View.Family);
 	}
 
 	bool SupportsMultipleClosureEvaluation(EShaderPlatform ShaderPlatform)
@@ -222,7 +212,7 @@ bool Lumen::IsUsingDistanceFieldRepresentationBit(const FViewInfo& View)
 {
 	// TODO: When HWRT is enabled, we mark pixels based on whether instance is represented in ray tracing scene.
 	// So this could be extended to also work with Lumen HWRT.
-	return !Lumen::UseHardwareRayTracedScreenProbeGather(*View.Family) && !IsRayTracingEnabled();
+	return !Lumen::UseHardwareRayTracing(*View.Family) && !IsRayTracingEnabled(View.GetShaderPlatform());
 }
 
 bool Lumen::ShouldHandleSkyLight(const FScene* Scene, const FSceneViewFamily& ViewFamily)
@@ -242,9 +232,9 @@ bool ShouldRenderLumenForViewFamily(const FScene* Scene, const FSceneViewFamily&
 		&& DoesPlatformSupportLumenGI(Scene->GetShaderPlatform(), bSkipProjectCheck);
 }
 
-bool Lumen::IsSoftwareRayTracingSupported()
+bool Lumen::IsSoftwareRayTracingSupported(EShaderPlatform ShaderPlatform)
 {
-	return DoesProjectSupportDistanceFields();
+	return DoesProjectSupportDistanceFields() && ShouldCompileDistanceFieldShaders(ShaderPlatform);
 }
 
 bool Lumen::IsLumenFeatureAllowedForView(const FScene* Scene, const FSceneView& View, bool bSkipTracingDataCheck, bool bSkipProjectCheck)
@@ -256,23 +246,17 @@ bool Lumen::IsLumenFeatureAllowedForView(const FScene* Scene, const FSceneView& 
 		&& !View.bIsPlanarReflection
 		&& !View.bIsReflectionCapture
 		&& View.State
-		&& (bSkipTracingDataCheck || Lumen::UseHardwareRayTracing(*View.Family) || IsSoftwareRayTracingSupported());
+		&& (bSkipTracingDataCheck || Lumen::UseHardwareRayTracing(*View.Family) || IsSoftwareRayTracingSupported(View.GetShaderPlatform()));
 }
 
 bool Lumen::UseGlobalSDFObjectGrid(const FSceneViewFamily& ViewFamily)
 {
-	if (!Lumen::IsSoftwareRayTracingSupported())
+	if (!Lumen::IsSoftwareRayTracingSupported(ViewFamily.GetShaderPlatform()))
 	{
 		return false;
 	}
 
-	// All features use Hardware RayTracing, no need to update voxel lighting
-	if (Lumen::UseHardwareRayTracedSceneLighting(ViewFamily)
-		&& Lumen::UseHardwareRayTracedScreenProbeGather(ViewFamily)
-		&& Lumen::UseHardwareRayTracedReflections(ViewFamily)
-		&& Lumen::UseHardwareRayTracedRadianceCache(ViewFamily)
-		&& Lumen::UseHardwareRayTracedTranslucencyVolume(ViewFamily)
-		&& Lumen::UseHardwareRayTracedVisualize(ViewFamily))
+	if (Lumen::UseHardwareRayTracing(ViewFamily))
 	{
 		return false;
 	}

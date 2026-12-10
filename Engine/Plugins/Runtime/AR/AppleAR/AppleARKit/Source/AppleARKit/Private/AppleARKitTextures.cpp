@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "AppleARKitTextures.h"
 #include "AppleARKitModule.h"
@@ -929,7 +930,7 @@ public:
 			PassParameters->InputTextureCbCr = VideoTextureCbCr;
 			PassParameters->InputTextureCbCrSize = FVector2f(CapturedCbCrImageSize);
 
-			TShaderMapRef<FComputeShaderYCbCrToRGB> ComputeShader(GetGlobalShaderMap(GMaxRHIFeatureLevel));
+			TShaderMapRef<FComputeShaderYCbCrToRGB> ComputeShader(GetGlobalShaderMap(GMaxRHIShaderPlatform));
 			
 			const auto GroupSize = FComputeShaderUtils::kGolden2DGroupSize;
 			check(GroupSize * GroupSize <= GetMaxWorkGroupInvocations());

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 	ShaderCompilerFlags.inl: Flags used in ECompilerFlags enumeration.
@@ -68,6 +69,8 @@ SHADER_COMPILER_FLAGS_ENTRY(Wave32)
 SHADER_COMPILER_FLAGS_ENTRY(InlineRayTracing)
 // Enable support of C-style data types for platforms that can. Check for PLATFORM_SUPPORTS_REAL_TYPES and FDataDrivenShaderPlatformInfo::GetSupportsRealTypes()
 SHADER_COMPILER_FLAGS_ENTRY(AllowRealTypes)
+// Mobile-preview half-precision emulation on D3D PCD3D_ES3_1: enables PLATFORM_SUPPORTS_RELAXED_PRECISION so 'half' aliases to 'min16float'.
+SHADER_COMPILER_FLAGS_ENTRY(UseHalfFloatPrecision)
 // Precompile HLSL to optimized HLSL then forward to FXC. Speeds up some shaders that take longer with FXC and works around crashes in FXC.
 SHADER_COMPILER_FLAGS_ENTRY(PrecompileWithDXC)
 // Enable HLSL 2021 version. Enables templates, operator overloading, and C++ style function overloading. Contains breaking change with short-circuiting evaluation.

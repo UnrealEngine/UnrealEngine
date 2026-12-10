@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #if defined(__AUTORTFM) && __AUTORTFM
 
@@ -108,6 +109,11 @@ private:
 
 	struct FTransaction
 	{
+		FDisableHandle DisableHandle() const
+		{
+			return reinterpret_cast<void*>(static_cast<uintptr_t>(ID));
+		}
+
 		TransactionID const ID;
 		FTransaction* const Parent;
 		FStackRange const StackRange;
@@ -198,14 +204,14 @@ FDisableHandle FSanitizer::DisableTransaction()
 	{
 		CurrentTransaction->DisableCount++;
 	}
-	return CurrentTransaction;
+	return CurrentTransaction ? CurrentTransaction->DisableHandle() : nullptr;
 }
 
 void FSanitizer::ReenableTransaction(FDisableHandle Handle)
 {
 	for (FTransaction* Transaction = CurrentTransaction; Transaction; Transaction = Transaction->Parent)
 	{
-		if (Handle == Transaction)
+		if (Handle == Transaction->DisableHandle())
 		{
 			AUTORTFM_ASSERT(Transaction->DisableCount > 0);
 			Transaction->DisableCount--;

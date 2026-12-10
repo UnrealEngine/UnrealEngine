@@ -1,14 +1,13 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "MuCOE/GenerateMutableSource/GenerateMutableSourceMesh.h"
 
 #include "Algo/Count.h"
 #include "Animation/PoseAsset.h"
-#include "Animation/AnimBlueprintGeneratedClass.h"
-#include "Animation/AnimInstance.h"
-#include "AnimGraphNode_RigidBody.h"
 #include "ClothConfigBase.h"
 #include "ClothingAsset.h"
+#include "GenerateMutableSourceBool.h"
 #include "GenerateMutableSourceExternal.h"
 #include "GenerateMutableSourceImage.h"
 #include "GenerateMutableSourceSkeletalMesh.h"
@@ -40,7 +39,6 @@
 #include "MuCOE/Nodes/CustomizableObjectNodeSkeletalMeshParameter.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeSkeletalMesh.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeStaticMesh.h"
-#include "MuCOE/Nodes/CustomizableObjectNodeStaticString.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeTable.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeTunnel.h"
 #include "MuCOE/UnrealEditorPortabilityHelpers.h"
@@ -53,21 +51,22 @@
 #include "MuT/NodeMeshVariation.h"
 #include "MuT/NodeMeshSkeletalMeshObjectBreak.h"
 #include "MuR/ConvertData.h"
+#include "MuR/SkeletalMeshConversionUtils.h"
 #include "PhysicsEngine/PhysicsAsset.h"
-#include "PhysicsEngine/SkeletalBodySetup.h"
 #include "Engine/SkinnedAssetCommon.h"
 #include "Engine/SkeletalMeshSocket.h"
-#include "AssetRegistry/AssetRegistryModule.h"
 #include "Hash/CityHash.h"
 #include "PackedNormal.h"
 #include "MuCOE/Nodes/CONodeClipMeshWithMesh.h"
 #include "MuCOE/Nodes/CONodeTransformWithBone.h"
-#include "MuCO/CustomizableObjectInstanceAssetUserData.h"
+#include "MuCOE/Nodes/CONodeConditional.h"
 #include "MuCOE/Nodes/CONodeExternalOperation.h"
 #include "MuCOE/Nodes/CONodeRemoveMesh.h"
 #include "MuCOE/Nodes/CONodeTransformInMesh.h"
 #include "MuCOE/Nodes/CONodeSwitch.h"
+#include "MuT/NodeBool.h"
 #include "MuT/NodeMeshClipWithMesh.h"
+#include "MuT/NodeMeshConditional.h"
 #include "MuT/NodeMeshExternal.h"
 #include "MuT/NodeMeshRemoveMesh.h"
 #include "MuT/NodeMeshTransform.h"
@@ -590,72 +589,6 @@ TArray<FName> GetUsedRealTimeMorphsNames(const FMutableSourceMeshData& SourceMes
 	return Result;
 }
 
-TArray<TTuple<UPhysicsAsset*, int32>> GetPhysicsAssetsFromAnimInstance(const TSoftClassPtr<UAnimInstance>& AnimInstance)
-{
-	// TODO: Consider caching the result in the GenerationContext.
-	TArray<TTuple<UPhysicsAsset*, int32>> Result;
-
-	if (AnimInstance.IsNull())
-	{
-		return Result;
-	}
-
-	// TODO: Get Physics Asset using AssetRegistry
-	UClass* AnimInstanceClass = nullptr;
-	if (IsInGameThread())
-	{
-		AnimInstanceClass = UE::Mutable::Private::LoadClass(AnimInstance);
-	}
-	else
-	{
-		AnimInstanceClass = AnimInstance.Get();
-		check(AnimInstanceClass);
-	}
-
-	UAnimBlueprintGeneratedClass* AnimClass = Cast<UAnimBlueprintGeneratedClass>(AnimInstanceClass);
-
-	if (AnimClass)
-	{
-		const int32 AnimNodePropertiesNum = AnimClass->AnimNodeProperties.Num();
-		for ( int32 PropertyIndex = 0; PropertyIndex < AnimNodePropertiesNum; ++PropertyIndex)
-		{
-			FStructProperty* StructProperty = AnimClass->AnimNodeProperties[PropertyIndex];
-
-			if (StructProperty->Struct->IsChildOf(FAnimNode_RigidBody::StaticStruct()))
-			{
-				FAnimNode_RigidBody* Rban = StructProperty->ContainerPtrToValuePtr<FAnimNode_RigidBody>(AnimInstanceClass->GetDefaultObject());
-			
-				if (Rban && Rban->OverridePhysicsAsset)
-				{
-					Result.Emplace(Rban->OverridePhysicsAsset, PropertyIndex);
-				}
-			}
-		}
-	}		
-
-	return Result;
-}
-
-TArray<TTuple<UPhysicsAsset*, int32>> GetPhysicsAssetsFromAnimInstance(FMutableGraphGenerationContext& GenerationContext, const TSoftClassPtr<UAnimInstance>& AnimInstance)
-{
-	// TODO: Consider caching the result in the GenerationContext.
-	TArray<TTuple<UPhysicsAsset*, int32>> Result;
-
-	if (AnimInstance.IsNull())
-	{
-		return Result;
-	}
-
-	UClass* AnimInstanceClass = GenerationContext.LoadClass(AnimInstance);
-	if (AnimInstanceClass)
-	{
-		Result = GetPhysicsAssetsFromAnimInstance(AnimInstance);
-	}
-
-	return Result;
-}
-
-
 namespace UE::Mutable::Private
 {
 	UE::Tasks::FTask ConvertSkeletalMeshDefaultBuffers(UE::Mutable::Private::TManagedPtr<UE::Mutable::Private::FMesh> MutableMesh, const FSkeletalMeshLODModel& LODModel, const FSkelMeshSection& MeshSection, TSharedPtr<FMutableConvertSkeletalMeshContext>& MeshContext)
@@ -894,7 +827,7 @@ UE::Tasks::FTask ConvertSkeletalMeshToMutable(TSharedRef<FMeshConversionContext>
 	}
 
 	// Data tables may allow missing data. Don't throw warnings of missing LODs or sections.
-	const bool bIgnoreMissingData = Source.TableReferenceSkeletalMesh || Context.RootObject->GetPrivate()->bDisableTableMissingDataWarning;
+	const bool bIgnoreMissingData = Source.TableReferenceSkeletalMesh.IsLoaded() || Context.RootObject->GetPrivate()->bDisableTableMissingDataWarning;
 
 	// If we are using automatic LODs and not generating the base LOD generate a mesh even if empty.
 	const bool bMeshMustExist = Source.LODOffset == 0;
@@ -970,26 +903,11 @@ UE::Tasks::FTask ConvertSkeletalMeshToMutable(TSharedRef<FMeshConversionContext>
 		{
 			if (AssetUserData)
 			{
-				MutableMesh->AssetUserData.AddUnique(Context.PassthroughObjectFactory.Add(*AssetUserData, true));
+				MutableMesh->AssetUserDataIds.AddUnique(Context.PassthroughObjectFactory.Add(*AssetUserData, true));
 			}
 		}
 	}
 	
-	const int32 NumGameplayTags = Source.GameplayTags.Num();
-	
-	TArray<FName> GameplayTags;
-	GameplayTags.Reserve(NumGameplayTags);
-	for (int32 Index = 0; Index < NumGameplayTags; ++Index)
-	{
-		GameplayTags.Add(Source.GameplayTags.GetByIndex(Index).GetTagName());
-	}
-	
-	MutableMesh->GameplayTags = GameplayTags;
-	if (UClass* AnimInstance = UE::Mutable::Private::LoadClass(Source.AnimInstance))
-	{
-		MutableMesh->AnimationSlots.Emplace(Source.AnimBPSlotName, Context.PassthroughObjectFactory.Add(*AnimInstance, false));
-	}
-
 	bool bBoneMapModified = false;
 	TArray<FBoneIndexType> BoneMap;
 
@@ -1004,7 +922,7 @@ UE::Tasks::FTask ConvertSkeletalMeshToMutable(TSharedRef<FMeshConversionContext>
 			return UE::Tasks::MakeCompletedTask<void>();
 		}
 
-		MutableMesh->SkeletonObjects.AddUnique(Context.PassthroughObjectFactory.Add(*const_cast<USkeleton*>(Skeleton), false));
+		MutableMesh->SkeletonIds.AddUnique(Context.PassthroughObjectFactory.Add(*const_cast<USkeleton*>(Skeleton), false));
 		
 		// RefSkeleton check
 		{
@@ -1169,7 +1087,7 @@ UE::Tasks::FTask ConvertSkeletalMeshToMutable(TSharedRef<FMeshConversionContext>
 		UnrealConversionUtils::SetMorphData(
 				MutableMesh.Get(), SkeletalMesh, 
 				LODIndex, SectionIndex, Section.BaseVertexIndex, Section.NumVertices, LODModel.NumVertices,
-				nullptr);
+				nullptr, true);
 	}
 
 	if (!bIgnoreSkinning)
@@ -1323,7 +1241,7 @@ UE::Tasks::FTask ConvertSkeletalMeshToMutable(TSharedRef<FMeshConversionContext>
 		if (PhysicsBody)
 		{
 			MutableMesh->SetPhysicsBody(PhysicsBody);
-			MutableMesh->PhysicsAssets.Emplace(Context.PassthroughObjectFactory.Add(PhysicsAsset, false));
+			MutableMesh->PhysicsAssetIds.Emplace(Context.PassthroughObjectFactory.Add(PhysicsAsset, false));
 
 			// Set Physics usage flag
 			const int32 NumBodySetups = PhysicsBody->GetBodyCount();
@@ -1340,41 +1258,13 @@ UE::Tasks::FTask ConvertSkeletalMeshToMutable(TSharedRef<FMeshConversionContext>
 	// Set Bone Parenting usages. This has to be done after all primary usages are set.
 	UnrealConversionUtils::PropagateBoneUsageFlagsThroughMeshPose(*MutableMesh);
 
-	const bool bAnimPhysicsManipulationEnabled = Context.Options.bAnimBpPhysicsManipulationEnabled;
-
-	if (!bIgnorePhysics && !Source.AnimInstance.IsNull() && MutableMesh->GetSkeleton() && bAnimPhysicsManipulationEnabled)
-	{
-		using AnimPhysicsInfoType = TTuple<UPhysicsAsset*, int32>;
-		const TArray<AnimPhysicsInfoType> AnimPhysicsInfo = GetPhysicsAssetsFromAnimInstance(Source.AnimInstance);
-
-		for (const AnimPhysicsInfoType PropertyInfo : AnimPhysicsInfo)
-		{
-			UPhysicsAsset* const PropertyAsset = PropertyInfo.Get<UPhysicsAsset*>();
-			const int32 PropertyIndex = PropertyInfo.Get<int32>();
-
-			FAnimBpOverridePhysicsAssetsInfo Info;
-			{
-				Info.AnimInstanceClass = Source.AnimInstance;
-				Info.PropertyIndex = PropertyIndex;
-			}
-
-			const int32 PhysicsAssetId = Context.AnimBpOverridePhysicsAssetsInfo.AddUnique(Info);
-
-			UE::Mutable::Private::TManagedPtr<UE::Mutable::Private::FPhysicsBody> MutableBody = UnrealConversionUtils::CreatePhysicsBodyForMesh(*PropertyAsset, *MutableMesh);
-
-			MutableBody->CustomId = PhysicsAssetId;
-
-			MutableMesh->AddAdditionalPhysicsBody(MutableBody);
-			MutableMesh->AdditionalPhysicsAssets.Emplace(Context.PassthroughObjectFactory.Add(*PropertyAsset, false));
-		}
-	}
-	
 	// Ensure Surface Data
 	UE::Mutable::Private::FMeshSurface& MeshSurface = MutableMesh->Surfaces.Emplace_GetRef();
 	MutableMesh->ClothSections.AddDefaulted();
 	MeshSurface.BoneMapCount = MutableMesh->BoneMap.Num();
 	MeshSurface.bCastShadow = MeshSection.bCastShadow;
 	MeshSurface.bRecomputeTangent = MeshSection.bRecomputeTangent;
+	MeshSurface.RecomputeTangentsVertexMaskChannel = UE::Mutable::Private::SkeletalMeshConversionUtils::ConvertRecomputeTangentsVertexMaskChannel(MeshSection.RecomputeTangentsVertexMaskChannel);
 
 	MeshSurface.SubMeshes.Emplace(
 		UE::Mutable::Private::FSurfaceSubMesh
@@ -1391,7 +1281,7 @@ UE::Tasks::FTask ConvertSkeletalMeshToMutable(TSharedRef<FMeshConversionContext>
 		UClothingAssetBase* ClothingAsset = SkeletalMesh->GetClothingAsset(Section.ClothingData.AssetGuid);
 		if (bHasClothData && ClothingAsset)
 		{
-			MutableMesh->ClothSections[0].ClothingAsset = Context.PassthroughObjectFactory.Add(*ClothingAsset, true);
+			MutableMesh->ClothSections[0].ClothingAssetId = Context.PassthroughObjectFactory.Add(*ClothingAsset, true);
 			MutableMesh->ClothSections[0].AssetLODIndex = Section.ClothingData.AssetLodIndex;
 
 			if (MeshSection.ClothMappingDataLODs.Num() > 1)
@@ -1461,7 +1351,6 @@ UE::Mutable::Private::TManagedPtr<UE::Mutable::Private::FMesh> ConvertSkeletalMe
 
 		MeshConversionContext->ReferencedObjects.Emplace(TStrongObjectPtr<UObject>(UE::Mutable::Private::LoadObject(Source.Mesh)));
 		MeshConversionContext->ReferencedObjects.Emplace(TStrongObjectPtr<UObject>(UE::Mutable::Private::LoadObject(Source.TableReferenceSkeletalMesh)));
-		MeshConversionContext->ReferencedObjects.Emplace(TStrongObjectPtr<UObject>(UE::Mutable::Private::LoadClass(Source.AnimInstance)));
 
 		UE::Tasks::FTask MeshConversionTask = ConvertSkeletalMeshToMutable(MeshConversionContext);
 		MeshConversionTask.Wait();
@@ -1655,7 +1544,7 @@ UE::Mutable::Private::TManagedPtr<UE::Mutable::Private::FMesh> GenerateMutableSk
 	// Get the mesh generation flags to use
 	EMutableMeshConversionFlags CurrentFlags = GenerationContext.MeshGenerationFlags.Last();
 	
-	FMutableGraphGenerationContext::FGeneratedMeshData::FKey Key = { Source.Mesh, LODIndexConnected, GenerationContext.CurrentLOD, GenerationContext.FromLOD, SectionIndexConnected, CurrentFlags, CurrentNode, Source.GameplayTags, Source.AnimBPSlotName, Source.AnimInstance};
+	FMutableGraphGenerationContext::FGeneratedMeshData::FKey Key = { Source.Mesh, LODIndexConnected, GenerationContext.CurrentLOD, GenerationContext.FromLOD, SectionIndexConnected, CurrentFlags, CurrentNode };
 	UE::Mutable::Private::TManagedPtr<UE::Mutable::Private::FMesh> MutableMesh = GenerationContext.FindGeneratedMesh(Key);
 	if (MutableMesh)
 	{
@@ -1914,7 +1803,16 @@ TArray<FMorphNodeData> GenerateMeshMorphStackDefinition(const UEdGraphPin* Pin, 
 
 	else if (const UCustomizableObjectNodeMacroInstance* TypedNodeMacro = Cast<UCustomizableObjectNodeMacroInstance>(Node))
 	{
-		if (const UEdGraphPin* OutputPin = TypedNodeMacro->GetMacroTunnelPin(ECOMacroIOType::COMVT_Output, Pin->PinName))
+		if (Node->IsNodeOutDatedAndNeedsRefresh())
+		{
+			Node->SetRefreshNodeWarning();
+		}
+
+		if (TypedNodeMacro->IsParentMacroRemoved())
+		{
+			GenerationContext.Log(LOCTEXT("MacroInstanceError_MacroRemoved", "The macro of this Macro Instance node was removed from its Macro Library."), Node, EMessageSeverity::Error);
+		}
+		else if (const UEdGraphPin* OutputPin = TypedNodeMacro->GetMacroTunnelPin(ECOMacroIOType::COMVT_Output, Pin->PinName))
 		{
 			if (const UEdGraphPin* FollowPin = FollowInputPin(*OutputPin))
 			{
@@ -1930,7 +1828,7 @@ TArray<FMorphNodeData> GenerateMeshMorphStackDefinition(const UEdGraphPin* Pin, 
 		}
 		else
 		{
-			FText Msg = FText::Format(LOCTEXT("MacroInstanceError_PinNameNotFound", "Macro Output node does not contain a pin with name {0}."), FText::FromName(Pin->PinName));
+			FText Msg = FText::Format(LOCTEXT("MacroInstanceError_PinNameNotFound", "Macro Output node does not contain an output pin with name {0}."), FText::FromName(Pin->PinName));
 			GenerationContext.Log(Msg, Node);
 		}
 	}
@@ -1943,7 +1841,7 @@ TArray<FMorphNodeData> GenerateMeshMorphStackDefinition(const UEdGraphPin* Pin, 
 		const UCustomizableObjectNodeMacroInstance* MacroInstanceNode = GenerationContext.MacroNodesStack.Pop();
 		check(MacroInstanceNode);
 
-		if (const UEdGraphPin* InputPin = MacroInstanceNode->FindPin(Pin->PinName, EEdGraphPinDirection::EGPD_Input))
+		if (const UEdGraphPin* InputPin = MacroInstanceNode->GetVariablePin(*Pin))
 		{
 			if (const UEdGraphPin* FollowPin = FollowInputPin(*InputPin))
 			{
@@ -1952,7 +1850,7 @@ TArray<FMorphNodeData> GenerateMeshMorphStackDefinition(const UEdGraphPin* Pin, 
 		}
 		else
 		{
-			FText Msg = FText::Format(LOCTEXT("MacroTunnelError_PinNameNotFound", "Macro Instance Node does not contain a pin with name {0}."), FText::FromName(Pin->PinName));
+			FText Msg = FText::Format(LOCTEXT("MacroTunnelError_PinNameNotFound", "Macro Instance Node does not contain an input pin with name {0}."), FText::FromName(Pin->PinName));
 			GenerationContext.Log(Msg, Node);
 		}
 
@@ -1967,6 +1865,52 @@ TArray<FMorphNodeData> GenerateMeshMorphStackDefinition(const UEdGraphPin* Pin, 
 
 	return OutMorphData;
 }
+
+
+
+UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMesh> GenerateMutableMeshConditional(const UCONodeConditional& Node, FMutableGraphGenerationContext& GenerationContext, const FMutableSourceMeshData& BaseMeshData, const bool bLinkedToExtendMaterial,
+	const bool bOnlyConnectedLOD)
+{
+	// Create a new compiled node that has:
+	UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMeshConditional> Result = new UE::Mutable::Private::NodeMeshConditional();
+
+	// Condition branch
+	{
+		UEdGraphPin* ConditionalInputPin = Node.ConditionPinReference.Get();
+		check(ConditionalInputPin);
+		if (const UEdGraphPin* ConditionPin = FollowInputPin(*ConditionalInputPin))
+		{
+			Result->Condition = GenerateMutableSourceBool(ConditionPin, GenerationContext);
+		}
+		else
+		{
+			const FText Message = LOCTEXT("MeshConditional_MissingCondition", "Unable to generate Mesh conditional node. Required Conditional connection not found.");
+			GenerationContext.Log(Message, &Node, EMessageSeverity::Error);
+		}
+	}
+		
+	// True option
+	{
+		UEdGraphPin* TrueOptionPin = Node.TrueOptionPinReference.Get();
+		check(TrueOptionPin);
+		if (const UEdGraphPin* TruePin = FollowInputPin(*TrueOptionPin))
+		{
+			Result->True = GenerateMutableSourceMesh(TruePin, GenerationContext, BaseMeshData, bLinkedToExtendMaterial, bOnlyConnectedLOD);
+		}
+	}
+		
+	// false option
+	{
+		UEdGraphPin* FalseOptionPin = Node.FalseOptionPinReference.Get();
+		check(FalseOptionPin);
+		if (const UEdGraphPin* FalsePin = FollowInputPin(*FalseOptionPin))
+		{
+			Result->False = GenerateMutableSourceMesh(FalsePin, GenerationContext, BaseMeshData, bLinkedToExtendMaterial, bOnlyConnectedLOD);
+		}
+	}
+		
+	return Result;
+};
 
 
 UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMesh> GenerateMutableSourceMesh(const UEdGraphPin* Pin,
@@ -2016,10 +1960,7 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMesh> GenerateMutableSourceM
 
 			FMutableSourceMeshData Source = BaseMeshData;
 			Source.Mesh = TypedNodeSkel->SkeletalMesh;
-			Source.AnimInstance = TypedNodeSkel->AnimInstance;
-			Source.GameplayTags = TypedNodeSkel->AnimationGameplayTags;
-			Source.AnimBPSlotName = TypedNodeSkel->AnimBlueprintSlotName;
-			
+
 			UE::Mutable::Private::TManagedPtr<UE::Mutable::Private::FMesh> MutableMesh = GenerateMutableSkeletalMesh(Source, BaseLODIndex, BaseSectionIndex, GenerationContext, TypedNodeSkel, bOnlyConnectedLOD);
 			MeshNode->Value = MutableMesh;
 			
@@ -2565,6 +2506,7 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMesh> GenerateMutableSourceM
 
 		TransformNode->BoneName = *TransformWithBoneNode->BoneName;
 		TransformNode->ThresholdFactor = TransformWithBoneNode->ThresholdFactor;
+		TransformNode->bTransformBonePose = TransformWithBoneNode->bTransformBonePose;
 
 		const UEdGraphPin* BaseMeshPin = TransformWithBoneNode->BaseMeshPin.Get();
 		if (const UEdGraphPin* ConnectedPin = FollowInputPin(*BaseMeshPin))
@@ -2883,18 +2825,33 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMesh> GenerateMutableSourceM
 		}
 	}
 
-	else if (const UCustomizableObjectNodeSkeletalMeshParameter* TypedNodeParam = Cast<UCustomizableObjectNodeSkeletalMeshParameter>(Node))
+	else if (Cast<UCustomizableObjectNodeSkeletalMeshParameter>(Node) || Cast<UCustomizableObjectNodeSkeletalMesh>(Node))
+	{	
+		UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeSkeletalMeshObject> ObjectNode;
+
+		const ICustomizableObjectNodeMeshInterface* MeshInterface = nullptr;
+
+		if (const UCustomizableObjectNodeSkeletalMeshParameter* TypedNodeParam = Cast<UCustomizableObjectNodeSkeletalMeshParameter>(Node))
+		{
+			MeshInterface = TypedNodeParam;
+			ObjectNode = UE::Mutable::Private::GenerateMutableSourceSkeletalMeshObjectParameter(*TypedNodeParam, GenerationContext);
+		}
+		else if (const UCustomizableObjectNodeSkeletalMesh* TypedNodeRef = Cast<UCustomizableObjectNodeSkeletalMesh>(Node))
 	{
-		UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeSkeletalMeshObjectParameter> ParameterNode = UE::Mutable::Private::GenerateMutableSourceSkeletalMeshObjectParameter(*TypedNodeParam, GenerationContext);
+			MeshInterface = TypedNodeRef;
+			ObjectNode = UE::Mutable::Private::GenerateMutableSourceSkeletalMeshObjectReference(*TypedNodeRef, GenerationContext);
+		}
+
+		check(MeshInterface);
 		
 		UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMeshSkeletalMeshObjectBreak> BreakNode = new UE::Mutable::Private::NodeMeshSkeletalMeshObjectBreak();
-		BreakNode->SkeletalMeshObject = ParameterNode;
+		BreakNode->SkeletalMeshObject = ObjectNode;
 		
 		int32 BaseLODIndex = 0;
 		int32 BaseSectionIndex = 0;
 
 		{
-			TypedNodeParam->GetPinSection(*Pin, BaseLODIndex, BaseSectionIndex);
+			MeshInterface->GetPinSection(*Pin, BaseLODIndex, BaseSectionIndex);
 			BreakNode->BaseLODIndex = BaseLODIndex;
 			BreakNode->BaseSectionIndex = BaseSectionIndex;
 			BreakNode->LODBias = GenerationContext.CurrentLOD - GenerationContext.FromLOD;
@@ -2905,14 +2862,14 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMesh> GenerateMutableSourceM
 		BreakNode->SocketPriority = GenerationContext.SocketPriorityStack.Last();
 
 
-		TSoftObjectPtr<UStreamableRenderAsset> NodeMesh = TypedNodeParam->GetMesh();
+		TSoftObjectPtr<UStreamableRenderAsset> NodeMesh = MeshInterface->GetMesh();
 		FMutableSourceMeshData Source;
 		Source.Mesh = NodeMesh;
 		// Layouts
 		{
 			const FLayoutGenerationFlags& LayoutFlags = GenerationContext.LayoutGenerationFlags.Last();
 
-			const TArray<UCustomizableObjectLayout*>& Layouts = TypedNodeParam->GetLayouts(*Pin);
+			const TArray<UCustomizableObjectLayout*>& Layouts = MeshInterface->GetLayouts(*Pin);
 			const int32 NumLayouts = Layouts.Num();
 
 			BreakNode->Layouts.SetNum(NumLayouts);
@@ -2965,11 +2922,7 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMesh> GenerateMutableSourceM
 		const bool bEnableRealTimeMorphTargets = GenerationContext.CompilationContext->Options.bRealTimeMorphTargetsEnabled;
 		Source.bUseAllRealTimeMorphs = true; // TODO: Remove, this should be selected similarly to the constant case, meanwhile use all morphs from the Reference Mesh.
 		BreakNode->RealTimeMorphNames = GetUsedRealTimeMorphsNames(Source, bEnableRealTimeMorphTargets, GenerationContext.CompilationContext->RealTimeMorphTargetsOverrides);
-
-		// For constants we also have:
-		// animbp instance?
-		// gameplay tags?
-
+		
 		Result = BreakNode;
 	}
 
@@ -2991,7 +2944,11 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMesh> GenerateMutableSourceM
 		// Can't use the GenerateMutableSourceMacro function here because GenerateMutableSourceMesh needs some extra parameters
 		bCacheNode = false;
 
-		if (const UEdGraphPin* OutputPin = TypedNodeMacro->GetMacroTunnelPin(ECOMacroIOType::COMVT_Output, Pin->PinName))
+		if (TypedNodeMacro->IsParentMacroRemoved())
+		{
+			GenerationContext.Log(LOCTEXT("MacroInstanceError_MacroRemoved_Mesh", "The macro of this Macro Instance node was removed from its Macro Library."), Node, EMessageSeverity::Error);
+		}
+		else if (const UEdGraphPin* OutputPin = TypedNodeMacro->GetMacroTunnelPin(ECOMacroIOType::COMVT_Output, Pin->PinName))
 		{
 			if (const UEdGraphPin* FollowPin = FollowInputPin(*OutputPin))
 			{
@@ -3007,7 +2964,7 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMesh> GenerateMutableSourceM
 		}
 		else
 		{
-			FText Msg = FText::Format(LOCTEXT("MacroInstanceError_PinNameNotFound_Mesh", "Macro Output node does not contain a pin with name {0}."), FText::FromName(Pin->PinName));
+			FText Msg = FText::Format(LOCTEXT("MacroInstanceError_PinNameNotFound_Mesh", "Macro Output node does not contain an output pin with name {0}."), FText::FromName(Pin->PinName));
 			GenerationContext.Log(Msg, Node);
 		}
 	}
@@ -3023,7 +2980,7 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMesh> GenerateMutableSourceM
 		const UCustomizableObjectNodeMacroInstance* MacroInstanceNode = GenerationContext.MacroNodesStack.Pop();
 		check(MacroInstanceNode);
 
-		if (const UEdGraphPin* InputPin = MacroInstanceNode->FindPin(Pin->PinName, EEdGraphPinDirection::EGPD_Input))
+		if (const UEdGraphPin* InputPin = MacroInstanceNode->GetVariablePin(*Pin))
 		{
 			if (const UEdGraphPin* FollowPin = FollowInputPin(*InputPin))
 			{
@@ -3032,7 +2989,7 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMesh> GenerateMutableSourceM
 		}
 		else
 		{
-			FText Msg = FText::Format(LOCTEXT("MacroTunnelError_PinNameNotFound_Mesh", "Macro Instance Node does not contain a pin with name {0}."), FText::FromName(Pin->PinName));
+			FText Msg = FText::Format(LOCTEXT("MacroTunnelError_PinNameNotFound_Mesh", "Macro Instance Node does not contain an input pin with name {0}."), FText::FromName(Pin->PinName));
 			GenerationContext.Log(Msg, Node);
 		}
 
@@ -3040,6 +2997,11 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMesh> GenerateMutableSourceM
 		GenerationContext.MacroNodesStack.Push(MacroInstanceNode);
 	}
 
+	else if (const UCONodeConditional* ConditionalNode = CastConditional(Node, UEdGraphSchema_CustomizableObject::PC_Mesh))
+	{
+		Result = GenerateMutableMeshConditional(*ConditionalNode, GenerationContext, BaseMeshData, bLinkedToExtendMaterial, bOnlyConnectedLOD);
+	}
+	
 	else
 	{
 		GenerationContext.Log(LOCTEXT("UnimplementedMeshNode", "Mesh node type not implemented yet."), Node);

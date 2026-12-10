@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Fonts/FontCache.h"
 #include "Misc/ScopeLock.h"
@@ -2036,6 +2037,11 @@ bool FSlateFontCache::EnsurePreprocessedFontGeometry(FFontFaceDataRef FontFaceDa
 	return true;
 }
 #endif
+
+int32 FSlateFontCache::ConvertCombinedAtlasIndexToAllFontTexturesIndex(const int32 InCombinedIndex) const
+{
+	return GetAllFontTexturesIndex(InCombinedIndex);
+}
 
 int32 FSlateFontCache::GetAllFontTexturesIndex(const int32 InIndex) const
 {

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "InterchangeCommonAnimationPayload.h"
 
@@ -335,6 +336,7 @@ void FInterchangeCurve::ToRichCurve(FRichCurve& OutRichCurve) const
 void FInterchangeCurve::Serialize(FArchive& Ar)
 {
 	Ar << Keys;
+	Ar << ChannelName;
 }
 
 void FInterchangeStepCurve::RemoveRedundantKeys(float Threshold)
@@ -391,6 +393,7 @@ void FInterchangeStepCurve::Serialize(FArchive& Ar)
 	Ar << BooleanKeyValues;
 	Ar << IntegerKeyValues;
 	Ar << StringKeyValues;
+	Ar << ChannelName;
 }
 
 template<typename ValueType>

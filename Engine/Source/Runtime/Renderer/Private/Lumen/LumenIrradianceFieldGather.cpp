@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "SceneUtils.h"
 #include "PipelineStateCache.h"
@@ -15,7 +16,11 @@
 #include "SceneViewState.h"
 #include "DeferredShadingRenderer.h"
 
-int32 GLumenIrradianceFieldNumClipmaps = 4;
+#if RHI_RAYTRACING
+#include "RayTracing/RaytracingOptions.h"
+#endif // RHI_RAYTRACING
+
+int32 GLumenIrradianceFieldNumClipmaps = 6;
 FAutoConsoleVariableRef CVarLumenIrradianceFieldNumClipmaps(
 	TEXT("r.Lumen.IrradianceFieldGather.NumClipmaps"),
 	GLumenIrradianceFieldNumClipmaps,
@@ -43,7 +48,7 @@ static TAutoConsoleVariable<int32> CVarLumenIrradianceFieldNumProbesToTraceBudge
 	TEXT("r.Lumen.IrradianceFieldGather.NumProbesToTraceBudget"),
 	100,
 	TEXT("Number of radiance cache probes that can be updated per frame."),
-	ECVF_RenderThreadSafe
+	ECVF_Scalability | ECVF_RenderThreadSafe
 );
 
 int32 GLumenIrradianceFieldGridResolution = 64;
@@ -58,8 +63,8 @@ int32 GLumenIrradianceFieldProbeResolution = 16;
 FAutoConsoleVariableRef CVarLumenIrradianceFieldProbeResolution(
 	TEXT("r.Lumen.IrradianceFieldGather.ProbeResolution"),
 	GLumenIrradianceFieldProbeResolution,
-	TEXT("Resolution of the probe's 2d radiance layout.  The number of rays traced for the probe will be ProbeResolution ^ 2"),
-	ECVF_RenderThreadSafe
+	TEXT("Resolution of the probe's 2d radiance layout.  The number of rays traced for the probe will be ProbeResolution ^ 2. This must match occlusion probe resolution currently."),
+	ECVF_Scalability | ECVF_RenderThreadSafe
 );
 
 int32 GLumenIrradianceFieldProbeIrradianceResolution = 6;
@@ -67,22 +72,22 @@ FAutoConsoleVariableRef CVarLumenIrradianceFieldProbeIrradianceResolution(
 	TEXT("r.Lumen.IrradianceFieldGather.IrradianceProbeResolution"),
 	GLumenIrradianceFieldProbeIrradianceResolution,
 	TEXT("Resolution of the probe's 2d irradiance layout."),
-	ECVF_RenderThreadSafe
+	ECVF_Scalability | ECVF_RenderThreadSafe
 );
 
 int32 GLumenIrradianceFieldProbeOcclusionResolution = 16;
 FAutoConsoleVariableRef CVarLumenIrradianceFieldProbeOcclusionResolution(
 	TEXT("r.Lumen.IrradianceFieldGather.OcclusionProbeResolution"),
 	GLumenIrradianceFieldProbeOcclusionResolution,
-	TEXT("Resolution of the probe's 2d occlusion layout."),
-	ECVF_RenderThreadSafe
+	TEXT("Resolution of the probe's 2d occlusion layout. This must match radiance probe resolution currently."),
+	ECVF_Scalability | ECVF_RenderThreadSafe
 );
 
 static TAutoConsoleVariable<int32> CVarLumenIrradianceFieldNumMipmaps(
 	TEXT("r.Lumen.IrradianceFieldGather.NumMipmaps"),
 	3,
 	TEXT("Number of radiance cache mipmaps."),
-	ECVF_RenderThreadSafe
+	ECVF_Scalability | ECVF_RenderThreadSafe
 );
 
 int32 GLumenIrradianceFieldProbeAtlasResolutionInProbes = 128;
@@ -90,7 +95,7 @@ FAutoConsoleVariableRef CVarLumenIrradianceFieldProbeAtlasResolutionInProbes(
 	TEXT("r.Lumen.IrradianceFieldGather.ProbeAtlasResolutionInProbes"),
 	GLumenIrradianceFieldProbeAtlasResolutionInProbes,
 	TEXT("Number of probes along one dimension of the probe atlas cache texture.  This controls the memory usage of the cache.  Overflow currently results in incorrect rendering."),
-	ECVF_RenderThreadSafe
+	ECVF_Scalability | ECVF_RenderThreadSafe
 );
 
 float GLumenIrradianceFieldProbeOcclusionBias = .8f;
@@ -122,7 +127,7 @@ FAutoConsoleVariableRef CVarLumenIrradianceFieldInterpolateDownsampleFactor(
 	TEXT("r.Lumen.IrradianceFieldGather.InterpolateDownsampleFactor"),
 	GLumenIrradianceFieldInterpolateDownsampleFactor,
 	TEXT("Downsample factor for Irradiance Field interpolation and shading."),
-	ECVF_RenderThreadSafe
+	ECVF_Scalability | ECVF_RenderThreadSafe
 );
 
 int32 GLumenIrradianceFieldAdaptivePlacement = 0;
@@ -130,7 +135,7 @@ FAutoConsoleVariableRef CVarLumenIrradianceFieldAdaptivePlacement(
 	TEXT("r.Lumen.IrradianceFieldGather.AdaptivePlacement"),
 	GLumenIrradianceFieldAdaptivePlacement,
 	TEXT("Whether to place new probes where interpolation fails due to occlusion."),
-	ECVF_RenderThreadSafe
+	ECVF_Scalability | ECVF_RenderThreadSafe
 );
 
 int32 GLumenIrradianceFieldAdaptivePlacementInterpolationFeedbackTileSize = 8;
@@ -138,7 +143,7 @@ FAutoConsoleVariableRef CVarLumenIrradianceFieldAdaptivePlacementInterpolationFe
 	TEXT("r.Lumen.IrradianceFieldGather.AdaptivePlacement.InterpolationFeedbackTileSize"),
 	GLumenIrradianceFieldAdaptivePlacementInterpolationFeedbackTileSize,
 	TEXT("One pixel in every screen tile will process interpolation failures for adaptive probe placement."),
-	ECVF_RenderThreadSafe
+	ECVF_Scalability | ECVF_RenderThreadSafe
 );
 
 float GLumenIrradianceFieldMaxRoughnessToEvaluateRoughSpecular = .8f;
@@ -146,7 +151,7 @@ FAutoConsoleVariableRef CVarLumenIrradianceFieldMaxRoughnessToEvaluateRoughSpecu
 	TEXT("r.Lumen.IrradianceFieldGather.MaxRoughnessToEvaluateRoughSpecular"),
 	GLumenIrradianceFieldMaxRoughnessToEvaluateRoughSpecular,
 	TEXT("Maximum material roughness to evaluate rough specular for. Pixels with roughness larger than this will reuse diffuse GI as their specular GI."),
-	ECVF_RenderThreadSafe
+	ECVF_Scalability | ECVF_RenderThreadSafe
 );
 
 int32 GLumenIrradianceFieldMarkProbesDownsampleFactor = 2;
@@ -157,6 +162,13 @@ FAutoConsoleVariableRef CVarLumenIrradianceFieldMarkProbesDownsampleFactor(
 	ECVF_Scalability | ECVF_RenderThreadSafe
 );
 
+static TAutoConsoleVariable<bool> CVarLumenIrradianceFieldDebug(
+	TEXT("r.Lumen.IrradianceFieldGather.Debug"),
+	false,
+	TEXT("Whether to enable debug mode, which prints various extra debug information for irradiance field gather."),
+	ECVF_RenderThreadSafe
+);
+
 namespace LumenIrradianceFieldGather
 {
 	int32 GetNumMipmaps()
@@ -164,15 +176,57 @@ namespace LumenIrradianceFieldGather
 		return FMath::Clamp(CVarLumenIrradianceFieldNumMipmaps.GetValueOnRenderThread(), 1, LumenRadianceCache::MaxMipmaps);
 	}
 
-	LumenRadianceCache::FRadianceCacheInputs SetupRadianceCacheInputs()
+	float GetSceneRadius(const FViewInfo& View, const FSceneViewFamily& ViewFamily)
+	{
+		float SceneRadius = 2000000.0f;
+		const bool bHWRT = Lumen::UseHardwareRayTracing(ViewFamily);
+
+		if (bHWRT)
+		{
+			#if RHI_RAYTRACING
+			// Limit to ray tracing culling radius if ray tracing is used
+			if (RayTracing::GetCullingMode(View.Family->EngineShowFlags) != RayTracing::ECullingMode::Disabled)
+			{
+				SceneRadius = GetRayTracingCullingRadius();
+
+				if (Lumen::UseFarField(ViewFamily))
+				{
+					SceneRadius = Lumen::GetFarFieldMaxTraceDistance();
+				}
+			}
+			#endif
+		}
+		else
+		{
+			const float LastClipmapExtent = Lumen::GetGlobalDFClipmapExtent(Lumen::GetNumGlobalDFClipmaps(View) - 1);
+			SceneRadius = LastClipmapExtent;
+		}
+		
+		return SceneRadius;
+	}
+
+	LumenRadianceCache::FRadianceCacheInputs SetupRadianceCacheInputs(const FViewInfo& View)
 	{
 		LumenRadianceCache::FRadianceCacheInputs Parameters = LumenRadianceCache::GetDefaultRadianceCacheInputs();
 		Parameters.ReprojectionRadiusScale = 1.5f;
 		Parameters.ClipmapWorldExtent = GLumenIrradianceFieldClipmapWorldExtent;
-		Parameters.ClipmapDistributionBase = GLumenIrradianceFieldClipmapDistributionBase;
+		Parameters.ClipmapDistributionBase = FMath::Clamp<float>(GLumenIrradianceFieldClipmapDistributionBase, .1f, 10.0f);
 		Parameters.RadianceProbeClipmapResolution = FMath::Clamp(GLumenIrradianceFieldGridResolution, 1, 256);
 		Parameters.ProbeAtlasResolutionInProbes = LumenRadianceCache::GetProbeAtlasResolutionInProbes(GLumenIrradianceFieldProbeAtlasResolutionInProbes);
-		Parameters.NumRadianceProbeClipmaps = FMath::Clamp(GLumenIrradianceFieldNumClipmaps, 1, LumenRadianceCache::MaxClipmaps);
+		Parameters.InvProbeAtlasResolutionInProbes = FVector2f(1.0f / Parameters.ProbeAtlasResolutionInProbes.X, 1.0f / Parameters.ProbeAtlasResolutionInProbes.Y);
+
+		{
+			const bool bTranslucencyVolumeShareRadianceCacheWithOpaque = LumenTranslucencyVolumeRadianceCache::ShareWithOpaque();
+			// Don't cull clipmaps that will be used by the translucency volume
+			const int32 MinClipmapIndex = bTranslucencyVolumeShareRadianceCacheWithOpaque ? LumenTranslucencyVolumeRadianceCache::GetClipmapBias() : 0;
+			const int32 NumClipmapsCVar = FMath::Clamp<int32>(GLumenIrradianceFieldNumClipmaps, MinClipmapIndex + 1, LumenRadianceCache::MaxClipmaps);
+			const float SceneRadius = GetSceneRadius(View, *View.Family);
+
+			// Solve for the number of clipmaps needed to cover the scene radius, rounded up
+			float MaxClipmapFloat = FMath::Log2(SceneRadius / Parameters.ClipmapWorldExtent) / FMath::Log2(Parameters.ClipmapDistributionBase);
+			Parameters.NumRadianceProbeClipmaps = FMath::Clamp<int32>(FMath::CeilToInt(MaxClipmapFloat) + 1, MinClipmapIndex + 1, NumClipmapsCVar);
+		}
+
 		Parameters.RadianceProbeResolution = FMath::Max(GLumenIrradianceFieldProbeResolution, LumenRadianceCache::MinRadianceProbeResolution);
 		Parameters.FinalProbeResolution = GLumenIrradianceFieldProbeResolution + 2 * (1 << (GetNumMipmaps() - 1));
 		Parameters.FinalRadianceAtlasMaxMip = GetNumMipmaps() - 1;
@@ -187,9 +241,9 @@ namespace LumenIrradianceFieldGather
 		return Parameters;
 	}
 
-	bool NeedsStochasticLightingDownsample()
+	bool IsUsingDownsampledDepthAndNormal()
 	{
-		return LumenShortRangeAO::GetDownsampleFactor() != 1;
+		return GLumenIrradianceFieldInterpolateDownsampleFactor > 1 || LumenShortRangeAO::GetDownsampleFactor() > 1;
 	}
 
 	float GetProbeOcclusionBias()
@@ -201,43 +255,14 @@ namespace LumenIrradianceFieldGather
 	{
 		return GLumenIrradianceFieldMaxRoughnessToEvaluateRoughSpecular;
 	}
+
+	bool IsDebugMode(const FViewInfo& View)
+	{
+		return CVarLumenIrradianceFieldDebug.GetValueOnRenderThread()
+			&& ShaderPrint::IsSupported(View.GetShaderPlatform())
+			&& ShaderPrint::IsValid(View.ShaderPrintData);
+	}
 }
-
-class FDownsampleDepthAndNormalCS : public FGlobalShader
-{
-	DECLARE_GLOBAL_SHADER(FDownsampleDepthAndNormalCS)
-	SHADER_USE_PARAMETER_STRUCT(FDownsampleDepthAndNormalCS, FGlobalShader)
-
-	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
-		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<float>, RWDownsampledSceneDepth)
-		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<UNORM float3>, RWDownsampledNormal)
-		SHADER_PARAMETER_STRUCT_REF(FViewUniformShaderParameters, View)
-		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FSceneTextureUniformParameters, SceneTexturesStruct)
-		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FSubstrateGlobalUniformParameters, Substrate)
-		SHADER_PARAMETER_STRUCT_INCLUDE(FLumenUpsampleParameters, UpsampleParameters)
-	END_SHADER_PARAMETER_STRUCT()
-
-	using FPermutationDomain = TShaderPermutationDomain<>;
-
-	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
-	{
-		return DoesPlatformSupportLumenGI(Parameters.Platform);
-	}
-
-	static int32 GetGroupSize()
-	{
-		return 8;
-	}
-
-	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
-	{
-		FGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
-		OutEnvironment.SetDefine(TEXT("THREADGROUP_SIZE"), GetGroupSize());
-	}
-};
-
-IMPLEMENT_GLOBAL_SHADER(FDownsampleDepthAndNormalCS, "/Engine/Private/Lumen/LumenIrradianceFieldGather.usf", "DownsampleDepthAndNormalCS", SF_Compute);
-
 
 class FMarkProbesUsedByGBufferCS : public FGlobalShader
 {
@@ -247,9 +272,11 @@ class FMarkProbesUsedByGBufferCS : public FGlobalShader
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER_STRUCT_REF(FViewUniformShaderParameters, View)
 		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FSceneTextureUniformParameters, SceneTexturesStruct)
+		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FSubstrateGlobalUniformParameters, Substrate)
 		SHADER_PARAMETER_STRUCT_INCLUDE(LumenRadianceCache::FRadianceCacheMarkParameters, RadianceCacheMarkParameters)
 		SHADER_PARAMETER_STRUCT_INCLUDE(FLumenUpsampleParameters, UpsampleParameters)
 		SHADER_PARAMETER(uint32, MarkProbesDownsampleFactor)
+		SHADER_PARAMETER(float, ProbeOcclusionBias)
 	END_SHADER_PARAMETER_STRUCT()
 
 	class FInterpolateDownsampleFactor : SHADER_PERMUTATION_RANGE_INT("INTERPOLATE_DOWNSAMPLE_FACTOR", 1, 2);
@@ -257,20 +284,41 @@ class FMarkProbesUsedByGBufferCS : public FGlobalShader
 
 public:
 
+	static FPermutationDomain RemapPermutation(FPermutationDomain PermutationVector)
+	{
+		return PermutationVector;
+	}
+
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
+		const FPermutationDomain PermutationVector(Parameters.PermutationId);
+
+		if (RemapPermutation(PermutationVector) != PermutationVector)
+		{
+			return false;
+		}
+
 		return DoesPlatformSupportLumenGI(Parameters.Platform);
 	}
 
-	static uint32 GetGroupSize()
+	static FIntPoint GetGroupSize(EShaderPlatform ShaderPlatform)
 	{
-		return 8;
+		switch (FDataDrivenShaderPlatformInfo::GetThreadGroupSizeMode(ShaderPlatform))
+		{
+		case 1:
+			return FIntPoint(16, 8);
+		case 0:
+		default:
+			return FIntPoint(8, 8);
+		}
 	}
 
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
 	{
 		FGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
-		OutEnvironment.SetDefine(TEXT("THREADGROUP_SIZE"), GetGroupSize());
+		const FIntPoint GroupSize = GetGroupSize(Parameters.Platform);
+		OutEnvironment.SetDefine(TEXT("THREADGROUP_SIZE_X"), GroupSize.X);
+		OutEnvironment.SetDefine(TEXT("THREADGROUP_SIZE_Y"), GroupSize.Y);
 	}
 };
 
@@ -288,12 +336,13 @@ class FInterpolateIrradianceProbesToPixelsCS : public FGlobalShader
 		SHADER_PARAMETER_STRUCT_INCLUDE(LumenRadianceCache::FRadianceCacheInterpolationParameters, RadianceCacheParameters)
 		SHADER_PARAMETER_STRUCT_INCLUDE(LumenReflections::FCompositeParameters, ReflectionsCompositeParameters)
 		SHADER_PARAMETER_STRUCT_INCLUDE(FLumenUpsampleParameters, UpsampleParameters)
+		SHADER_PARAMETER_STRUCT_INCLUDE(ShaderPrint::FShaderParameters, ShaderPrintUniformBuffer)
 		SHADER_PARAMETER_STRUCT_REF(FViewUniformShaderParameters, View)
 		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FSceneTextureUniformParameters, SceneTexturesStruct)
 		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FSubstrateGlobalUniformParameters, Substrate)
 		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FReflectionUniformParameters, ReflectionStruct)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer<uint>, ProbeAdaptiveIndices)
-		SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer<uint>, ProbeValid)
+		SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer<float>, ProbeValid)
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWBuffer<uint>, RWProbeLastUsedFrame)
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWBuffer<uint>, RWProbeInterpolationMisses)
 		SHADER_PARAMETER(uint32, InterpolationFeedbackTileWrapMask)
@@ -301,15 +350,36 @@ class FInterpolateIrradianceProbesToPixelsCS : public FGlobalShader
 		SHADER_PARAMETER(uint32, MaxNumProbes)
 		SHADER_PARAMETER(float, ProbeOcclusionBias)
 		SHADER_PARAMETER(float, MaxRoughnessToEvaluateRoughSpecular)
+		SHADER_PARAMETER(float, SkylightPrefilterMipBias)
 	END_SHADER_PARAMETER_STRUCT()
 
 	class FInterpolateDownsampleFactor : SHADER_PERMUTATION_RANGE_INT("INTERPOLATE_DOWNSAMPLE_FACTOR", 1, 2);
 	class FAdaptiveProbes : SHADER_PERMUTATION_BOOL("ADAPTIVE_PROBES");
-	using FPermutationDomain = TShaderPermutationDomain<FInterpolateDownsampleFactor, FAdaptiveProbes>;
+	class FDebugMode : SHADER_PERMUTATION_BOOL("IRRADIANCE_FIELD_GATHER_DEBUG_PRINT");
+	using FPermutationDomain = TShaderPermutationDomain<FInterpolateDownsampleFactor, FAdaptiveProbes, FDebugMode>;
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
+		FPermutationDomain PermutationVector(Parameters.PermutationId);
+		
+		if (PermutationVector.Get<FDebugMode>() && !ShaderPrint::IsSupported(Parameters.Platform))
+		{
+			return false;
+		}
+
 		return DoesPlatformSupportLumenGI(Parameters.Platform);
+	}
+
+	static EShaderPermutationPrecacheRequest ShouldPrecachePermutation(const FGlobalShaderPermutationParameters& Parameters)
+	{
+		FPermutationDomain PermutationVector(Parameters.PermutationId);
+
+		if (PermutationVector.Get<FDebugMode>())
+		{
+			return EShaderPermutationPrecacheRequest::NotPrecached;
+		}
+
+		return FGlobalShader::ShouldPrecachePermutation(Parameters);
 	}
 
 	static int32 GetGroupSize() 
@@ -320,6 +390,7 @@ class FInterpolateIrradianceProbesToPixelsCS : public FGlobalShader
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
 	{
 		FGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
+		ShaderPrint::ModifyCompilationEnvironment(Parameters, OutEnvironment);
 		OutEnvironment.SetDefine(TEXT("THREADGROUP_SIZE"), GetGroupSize());
 	}
 };
@@ -345,24 +416,30 @@ static void IrradianceFieldMarkUsedProbes(
 	const FLumenUpsampleParameters& UpsampleParameters,
 	ERDGPassFlags ComputePassFlags)
 {
+	const uint32 MarkDownsampleFactor = FMath::Clamp<uint32>(GLumenIrradianceFieldMarkProbesDownsampleFactor, 1, 8);
+
 	FMarkProbesUsedByGBufferCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FMarkProbesUsedByGBufferCS::FParameters>();
 	PassParameters->View = View.ViewUniformBuffer;
 	PassParameters->SceneTexturesStruct = SceneTextures.UniformBuffer;
+	PassParameters->Substrate = Substrate::BindSubstrateGlobalUniformParameters(View);
 	PassParameters->RadianceCacheMarkParameters = RadianceCacheMarkParameters;
 	PassParameters->UpsampleParameters = UpsampleParameters;
-	PassParameters->MarkProbesDownsampleFactor = FMath::Clamp<uint32>(GLumenIrradianceFieldMarkProbesDownsampleFactor, 1, 8);
+	PassParameters->MarkProbesDownsampleFactor = MarkDownsampleFactor;
+	PassParameters->ProbeOcclusionBias = LumenIrradianceFieldGather::GetProbeOcclusionBias();
 
 	FMarkProbesUsedByGBufferCS::FPermutationDomain PermutationVector;
 	PermutationVector.Set<FMarkProbesUsedByGBufferCS::FInterpolateDownsampleFactor>(UpsampleParameters.DownsampleFactor);
 	auto ComputeShader = View.ShaderMap->GetShader<FMarkProbesUsedByGBufferCS>(PermutationVector);
 
+	const FIntVector GroupCount = FComputeShaderUtils::GetGroupCount(FIntPoint::DivideAndRoundUp(UpsampleParameters.IntegrateViewSize, MarkDownsampleFactor), FMarkProbesUsedByGBufferCS::GetGroupSize(View.GetShaderPlatform()));
+
 	FComputeShaderUtils::AddPass(
 		GraphBuilder,
-		RDG_EVENT_NAME("MarkProbesUsedByGBuffer InterpolateDownsample=%u, MarkDownsample=%u", UpsampleParameters.DownsampleFactor, PassParameters->MarkProbesDownsampleFactor),
+		RDG_EVENT_NAME("MarkProbesUsedByGBuffer InterpFactor=%u, MarkFactor=%u", UpsampleParameters.DownsampleFactor, MarkDownsampleFactor),
 		ComputePassFlags,
 		ComputeShader,
 		PassParameters,
-		FComputeShaderUtils::GetGroupCount(FIntPoint::DivideAndRoundUp(UpsampleParameters.IntegrateViewSize, PassParameters->MarkProbesDownsampleFactor), FInterpolateIrradianceProbesToPixelsCS::GetGroupSize()));
+		GroupCount);
 
 	// When view has some hair strands, mark probes
 	if (HairStrands::HasViewHairStrandsData(View))
@@ -393,6 +470,7 @@ FSSDSignalTextures FDeferredShadingSceneRenderer::RenderLumenIrradianceFieldGath
 	const FLumenSceneFrameTemporaries& FrameTemporaries,
 	FRDGTextureRef LightingChannelsTexture,
 	FViewInfo& View,
+	int32 ViewIndex,
 	FLumenScreenSpaceBentNormalParameters& ScreenSpaceBentNormalParameters,
 	FLumenUpsampleParameters& UpsampleParameters,
 	LumenRadianceCache::FRadianceCacheInterpolationParameters& TranslucencyVolumeRadianceCacheParameters,
@@ -400,7 +478,7 @@ FSSDSignalTextures FDeferredShadingSceneRenderer::RenderLumenIrradianceFieldGath
 {
 	RDG_EVENT_SCOPE_STAT(GraphBuilder, LumenIrradianceFieldGather, "LumenIrradianceFieldGather");
 
-	const LumenRadianceCache::FRadianceCacheInputs RadianceCacheInputs = LumenIrradianceFieldGather::SetupRadianceCacheInputs();
+	const LumenRadianceCache::FRadianceCacheInputs RadianceCacheInputs = LumenIrradianceFieldGather::SetupRadianceCacheInputs(View);
 	const int32 MaxNumProbes = RadianceCacheInputs.ProbeAtlasResolutionInProbes.X * RadianceCacheInputs.ProbeAtlasResolutionInProbes.Y;
 	const int32 InterpolateDownsampleFactor = FMath::Clamp<int32>(GLumenIrradianceFieldInterpolateDownsampleFactor, 1, 2);
 	const FIntPoint DownsampledBufferSize = FIntPoint::DivideAndRoundUp(SceneTextures.Config.Extent, InterpolateDownsampleFactor);
@@ -415,49 +493,11 @@ FSSDSignalTextures FDeferredShadingSceneRenderer::RenderLumenIrradianceFieldGath
 
 	if (InterpolateDownsampleFactor != 1)
 	{
-		FRDGTextureRef DownsampledSceneDepth = nullptr;
-		FRDGTextureRef DownsampledWorldNormal = nullptr;
+		UpsampleParameters.DownsampledSceneDepth = FrameTemporaries.StochasticLighting.DownsampledSceneDepth2x2.GetRenderTarget();
+		UpsampleParameters.DownsampledSceneWorldNormal = FrameTemporaries.StochasticLighting.DownsampledWorldNormal2x2.GetRenderTarget();
+		UpsampleParameters.LumenPackedPixelDataTexture = FrameTemporaries.StochasticLighting.LumenPackedPixelData.GetRenderTarget();
 
-		// If the Stochastic Lighting downsample pass ran then reuse that
-		if (FrameTemporaries.StochasticLighting.DownsampledSceneDepth2x2.GetRenderTarget() != nullptr
-			&& FrameTemporaries.StochasticLighting.DownsampledWorldNormal2x2.GetRenderTarget() != nullptr)
-		{
-			DownsampledSceneDepth = FrameTemporaries.StochasticLighting.DownsampledSceneDepth2x2.GetRenderTarget();
-			DownsampledWorldNormal = FrameTemporaries.StochasticLighting.DownsampledWorldNormal2x2.GetRenderTarget();
-		}
-		else
-		{
-			ensureMsgf(!LumenIrradianceFieldGather::NeedsStochasticLightingDownsample(), TEXT("InternalRequiresStochasticLightingPass needs to be updated"));
-
-			// Otherwise run our own dedicated downsample (which is faster since it runs only on downsampled pixels)
-			FRDGTextureDesc DownsampledSceneDepthDesc = FRDGTextureDesc::Create2D(DownsampledBufferSize, PF_R32_FLOAT, FClearValueBinding::Black, TexCreate_ShaderResource | TexCreate_UAV);
-			DownsampledSceneDepth = GraphBuilder.CreateTexture(DownsampledSceneDepthDesc, TEXT("r.Lumen.IrradianceFieldGather.DownsampledSceneDepth"));
-
-			FRDGTextureDesc DownsampledWorldNormalDesc = FRDGTextureDesc::Create2D(DownsampledBufferSize, PF_A2B10G10R10, FClearValueBinding::Black, TexCreate_ShaderResource | TexCreate_UAV);
-			DownsampledWorldNormal = GraphBuilder.CreateTexture(DownsampledWorldNormalDesc, TEXT("r.Lumen.IrradianceFieldGather.DownsampledWorldNormal"));
-
-			FDownsampleDepthAndNormalCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FDownsampleDepthAndNormalCS::FParameters>();
-			PassParameters->RWDownsampledSceneDepth = GraphBuilder.CreateUAV(FRDGTextureUAVDesc(DownsampledSceneDepth));
-			PassParameters->RWDownsampledNormal = GraphBuilder.CreateUAV(FRDGTextureUAVDesc(DownsampledWorldNormal));
-			PassParameters->View = View.ViewUniformBuffer;
-			PassParameters->SceneTexturesStruct = SceneTextures.UniformBuffer;
-			PassParameters->Substrate = Substrate::BindSubstrateGlobalUniformParameters(View);
-			PassParameters->UpsampleParameters = UpsampleParameters;
-
-			FDownsampleDepthAndNormalCS::FPermutationDomain PermutationVector;
-			auto ComputeShader = View.ShaderMap->GetShader<FDownsampleDepthAndNormalCS>(PermutationVector);
-
-			FComputeShaderUtils::AddPass(
-				GraphBuilder,
-				RDG_EVENT_NAME("DownsampleDepthAndNormal DownsampleFactor=%u", InterpolateDownsampleFactor),
-				ComputePassFlags,
-				ComputeShader,
-				PassParameters,
-				FComputeShaderUtils::GetGroupCount(UpsampleParameters.IntegrateViewSize, FDownsampleDepthAndNormalCS::GetGroupSize()));
-		}
-
-		UpsampleParameters.DownsampledSceneDepth = DownsampledSceneDepth;
-		UpsampleParameters.DownsampledSceneWorldNormal = DownsampledWorldNormal;
+		check(UpsampleParameters.DownsampledSceneDepth && UpsampleParameters.DownsampledSceneWorldNormal && UpsampleParameters.LumenPackedPixelDataTexture);
 	}
 
 	const bool bTranslucencyVolumeShareRadianceCacheWithOpaque = LumenTranslucencyVolumeRadianceCache::ShareWithOpaque();
@@ -526,6 +566,7 @@ FSSDSignalTextures FDeferredShadingSceneRenderer::RenderLumenIrradianceFieldGath
 		RadianceCacheInputs,
 		FRadianceCacheConfiguration(),
 		View,
+		ViewIndex,
 		nullptr,
 		nullptr,
 		MoveTemp(GraphicsMarkUsedRadianceCacheProbesCallbacks),
@@ -542,6 +583,7 @@ FSSDSignalTextures FDeferredShadingSceneRenderer::RenderLumenIrradianceFieldGath
 		LumenRadianceCache::FUpdateInputs TranslucencyVolumeRadianceCacheUpdateInputs = GetLumenTranslucencyGIVolumeRadianceCacheInputs(
 			GraphBuilder,
 			View,
+			ViewIndex,
 			FrameTemporaries,
 			ComputePassFlags);
 
@@ -621,10 +663,19 @@ FSSDSignalTextures FDeferredShadingSceneRenderer::RenderLumenIrradianceFieldGath
 		PassParameters->MaxNumProbes = MaxNumProbes;
 		PassParameters->ProbeOcclusionBias = LumenIrradianceFieldGather::GetProbeOcclusionBias();
 		PassParameters->MaxRoughnessToEvaluateRoughSpecular = LumenIrradianceFieldGather::GetMaxRoughnessToEvaluateRoughSpecular();
+		PassParameters->SkylightPrefilterMipBias = FMath::Clamp<float>(CVarLumenSkylightPrefilterMipBias.GetValueOnRenderThread(), 0.0f, 16.0f);
+
+		const bool bDebug = LumenIrradianceFieldGather::IsDebugMode(View);
+		if (bDebug)
+		{
+			ShaderPrint::SetEnabled(true);
+			ShaderPrint::SetParameters(GraphBuilder, View.ShaderPrintData, PassParameters->ShaderPrintUniformBuffer);
+		}
 
 		FInterpolateIrradianceProbesToPixelsCS::FPermutationDomain PermutationVector;
 		PermutationVector.Set<FInterpolateIrradianceProbesToPixelsCS::FInterpolateDownsampleFactor>(InterpolateDownsampleFactor);
 		PermutationVector.Set<FInterpolateIrradianceProbesToPixelsCS::FAdaptiveProbes>(bAdaptivePlacement);
+		PermutationVector.Set<FInterpolateIrradianceProbesToPixelsCS::FDebugMode>(bDebug);
 		auto ComputeShader = View.ShaderMap->GetShader<FInterpolateIrradianceProbesToPixelsCS>(PermutationVector);
 
 		FComputeShaderUtils::AddPass(

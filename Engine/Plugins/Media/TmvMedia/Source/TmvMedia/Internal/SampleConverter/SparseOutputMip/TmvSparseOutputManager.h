@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -9,6 +10,7 @@
 #include "HAL/CriticalSection.h"
 #include "Math/IntPoint.h"
 #include "PixelFormat.h"
+#include "RHIFwd.h"
 #include "Templates/SharedPointer.h"
 
 class FOutputDevice;
@@ -57,18 +59,17 @@ struct FTmvSparseOutputFrameRequest
  * that isn't already mapped. The backend may steal from another texture
  * to satisfy a commit - when it does, the manager raises the prior owner's
  * ResidentFloor and the swizzler's below-floor write skip picks up the new
- * floor on the next pass. No timer ever decommits. Physical memory is released only
- * when an FRHITexture unregisters explicitly (called from process drain
- * at OnEnginePreExit); there is no in-session GC tick, because
- * FMediaTextureResource may still hold an SRV bound to materials after
- * its converter stops calling RequestFloor - unmapping under a live SRV
- * faults the GPU.
+ * floor on the next pass. No timer ever decommits.
+ *
+ * A texture FMediaTextureResource drops (OnMediaTextureResourceReleased_RenderThread) is
+ * pinned and only unregistered once a GPU fence written at release time signals, so the
+ * backend unmaps it after the GPU has finished the work recorded before the release.
  *
  * Threading: all public methods are render-thread; internal state is guarded
  * by a single critical section since the manager is rarely contended (one
  * RequestFloor per output per converter pass).
  */
-class TMVMEDIA_API FTmvSparseOutputManager
+class FTmvSparseOutputManager
 {
 public:
 	/** Process-wide singleton. Lazily constructs on first access. */
@@ -85,7 +86,7 @@ public:
 	 */
 	bool RegisterOutput(FRHITexture* Texture, const FTmvSparseOutputLayout& Layout);
 
-	/** Per-resource teardown. Forwards to the backend, drops LRU entry. */
+	/** Per-resource teardown. A texture whose release is still waiting on its GPU fence is left to the fence. */
 	void UnregisterOutput(FRHITexture* Texture);
 
 	/**
@@ -139,16 +140,34 @@ private:
 		TBitArray<> SparseEligible; // size NumMips
 	};
 
+	/** A texture FMediaTextureResource has dropped, waiting for the GPU to finish with it. */
+	struct FPendingRelease
+	{
+		FTextureRHIRef Texture;
+		FGPUFenceRHIRef Fence;
+	};
+
 	void DrainAll_NoLock();
 
+	/** Stops tracking a registered texture and queues its backend release behind a GPU fence. */
 	void HandleMediaTextureReleased(FRHITexture* Texture);
+
+	/** Index of Texture in PendingReleases, or INDEX_NONE. */
+	int32 FindPendingRelease_NoLock(const FRHITexture* Texture) const;
+
+	/** Unregisters every pending release whose fence has signalled. Runs once per frame on the render thread. */
+	void ProcessPendingReleases();
+	void ProcessPendingReleases_NoLock();
 
 	// Backend ownership and per-texture state are guarded by Lock.
 	mutable FCriticalSection Lock;
 	TSharedPtr<FTmvSparseOutputBackend, ESPMode::ThreadSafe> Backend;
 	TMap<FRHITexture*, FTextureState> States;
 	TArray<FRHITexture*> Lru; // most-recently-requested at end
+	TArray<FPendingRelease> PendingReleases;
+	bool bShutdownDrained = false;
 
 	FDelegateHandle OnEnginePreExitHandle;
 	FDelegateHandle OnMediaTextureReleasedHandle;
+	FDelegateHandle OnEndFrameRTHandle;
 };

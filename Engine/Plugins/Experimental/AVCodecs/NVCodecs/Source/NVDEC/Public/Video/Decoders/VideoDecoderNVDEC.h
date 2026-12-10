@@ -1,8 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
 #include "Video/VideoDecoder.h"
+#include "Video/VideoResource.h"
 
 #include "Containers/Queue.h"
 
@@ -33,6 +35,10 @@ private:
 
 	int32 FramesCount = 0;
 	TQueue<FFrame> Frames;
+
+	// Latched from the sequence header (CUVIDEOFORMAT.video_signal_description.matrix_coefficients)
+	// and applied to every decoded frame's descriptor in ReceiveFrame.
+	EVideoColorMatrix StreamColorMatrix = EVideoColorMatrix::Unknown;
 	
 public:
 	FVideoDecoderNVDEC() = default;

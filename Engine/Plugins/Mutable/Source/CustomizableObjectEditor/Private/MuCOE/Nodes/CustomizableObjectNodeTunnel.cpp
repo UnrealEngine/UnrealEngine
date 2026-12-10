@@ -1,7 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "MuCOE/Nodes/CustomizableObjectNodeTunnel.h"
 
+#include "MuCO/CustomizableObjectCustomVersion.h"
 #include "MuCOE/EdGraphSchema_CustomizableObject.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(CustomizableObjectNodeTunnel)
@@ -99,6 +101,36 @@ void UCustomizableObjectNodeTunnel::AllocateDefaultPins(UCustomizableObjectNodeR
 			PinData->VariableId = Variable->UniqueId;
 
 			CustomCreatePin(PinDirection, Variable->PinCategoryType, Variable->Name, FText::FromName(Variable->Name), PinData);
+		}
+	}
+}
+
+
+void UCustomizableObjectNodeTunnel::BackwardsCompatibleFixup(int32 CustomizableObjectCustomVersion)
+{
+	Super::BackwardsCompatibleFixup(CustomizableObjectCustomVersion);
+
+	if (CustomizableObjectCustomVersion == FCustomizableObjectCustomVersion::MacroPinsFollowUniqueVariableNames)
+	{
+		for (UEdGraphPin* Pin : Pins)
+		{
+			const UCustomizableObjectNodePinData* NodePinData = GetPinData(*Pin);
+			const UCustomizableObjectNodeTunnelPinData* PinData = Cast<UCustomizableObjectNodeTunnelPinData>(NodePinData);
+			if (!PinData)
+			{
+				continue;
+			}
+
+			const TObjectPtr<UCustomizableObjectMacroInputOutput>* Variable = ParentMacro->InputOutputs.FindByPredicate(
+				[PinData](const UCustomizableObjectMacroInputOutput* Candidate) -> bool
+				{
+					return Candidate && Candidate->UniqueId == PinData->VariableId;
+				});
+			if (Variable && !(*Variable)->Name.IsEqual(Pin->PinName, ENameCase::CaseSensitive))
+			{
+				Pin->PinName = (*Variable)->Name;
+				Pin->PinFriendlyName = FText::FromName((*Variable)->Name);
+			}
 		}
 	}
 }

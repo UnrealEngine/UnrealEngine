@@ -1,21 +1,18 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 using System;
 using System.Collections.Generic;
 using System.Text;
 using System.IO;
-using System.Xml;
 using System.Diagnostics;
-using UnrealBuildTool;
-using EpicGames.Core;
 using System.Linq;
-using System.Reflection;
-using OpenTracing;
-using OpenTracing.Util;
+using EpicGames.Core;
 using UnrealBuildBase;
+using UnrealBuildTool;
 
 using CommandLine = UnrealBuildBase.CommandLine;
 using Microsoft.Extensions.Logging;
-
+using OpenTelemetry.Trace;
 using static AutomationTool.CommandUtils;
 
 namespace AutomationTool
@@ -40,7 +37,7 @@ namespace AutomationTool
 	[Help("ForceNonUnity", "Toggle to disable the unity build system")]
 	[Help("ForceUnity", "Toggle to force enable the unity build system")]
 	[Help("Licensee", "If set, this build is being compiled by a licensee")]
-	public class UnrealBuild
+	public partial class UnrealBuild
 	{
 		private BuildCommand OwnerCommand;
 
@@ -63,8 +60,9 @@ namespace AutomationTool
 		static bool IsBuildReceipt(string FileName)
 		{
 			return FileName.EndsWith(".version", StringComparison.InvariantCultureIgnoreCase)
-				|| FileName.EndsWith(".target", StringComparison.InvariantCultureIgnoreCase) 
+				|| FileName.EndsWith(".target", StringComparison.InvariantCultureIgnoreCase)
 				|| FileName.EndsWith(".modules", StringComparison.InvariantCultureIgnoreCase)
+				|| FileName.EndsWith(".uclasses", StringComparison.InvariantCultureIgnoreCase)
 				|| FileName.EndsWith("buildid.txt", StringComparison.InvariantCultureIgnoreCase);
 		}
 
@@ -111,11 +109,11 @@ namespace AutomationTool
 			AddArgs += " " + InAddArgs;
 
 			PrepareUBT();
-			using (IScope Scope = GlobalTracer.Instance.BuildSpan("Compile").StartActive())
+			using (TelemetrySpan Scope = GlobalTracer.StartActiveSpan("Compile"))
 			{
-				Scope.Span.SetTag("target", TargetName);
-				Scope.Span.SetTag("platform", Platform.ToString());
-				Scope.Span.SetTag("config", Config.ToString());
+				Scope.SetAttribute("target", TargetName);
+				Scope.SetAttribute("platform", Platform.ToString());
+				Scope.SetAttribute("config", Config.ToString());
 				CommandUtils.RunUBT(CommandUtils.CmdEnv, UnrealBuildToolDll: UnrealBuildToolDll, Project: UprojectPath, Target: TargetName, Platform: Platform, Config: Config, AdditionalArgs: "-Clean -NoHotReload" + AddArgs);
 			}
         }
@@ -332,8 +330,11 @@ namespace AutomationTool
 				Branch = CommandUtils.P4Enabled ? CommandUtils.EscapePath(CommandUtils.P4Env.Branch) : "";
 			}
 
+			UpdateVersionFilesInner(ActuallyUpdateVersionFiles, ChangelistNumberOverride, CompatibleChangelistNumberOverride, ref bDoUpdateVersionFiles, ref ChangelistNumber, ref CompatibleChangelistNumber, ref Branch);
 			return StaticUpdateVersionFiles(ChangelistNumber, CompatibleChangelistNumber, Branch, Build, BuildURL, bIsLicenseeVersion, bIsPromotedBuild, bDoUpdateVersionFiles);
 		}
+
+		static partial void UpdateVersionFilesInner(bool ActuallyUpdateVersionFiles, int? ChangelistNumberOverride, int? CompatibleChangelistNumberOverride, ref bool bDoUpdateVersionFiles, ref int ChangelistNumber, ref int CompatibleChangelistNumber, ref string Branch);
 
 		public static List<FileReference> StaticUpdateVersionFiles(int ChangelistNumber, int CompatibleChangelistNumber, string Branch, string Build, string BuildURL, bool bIsLicenseeVersion, bool bIsPromotedBuild, bool bDoUpdateVersionFiles)
 		{

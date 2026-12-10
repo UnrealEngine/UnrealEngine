@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 
 /*=============================================================================================
@@ -123,7 +124,7 @@ struct FUnixPlatformMisc : public FGenericPlatformMisc
 	 */
 	static CORE_API bool HasOverriddenReturnCode(uint8 * OverriddenReturnCodeToUsePtr);
 	static CORE_API void GetOSVersions(FString& out_OSVersionLabel, FString& out_OSSubVersionLabel);
-	static CORE_API FString GetOSVersion();
+	AUTORTFM_OPEN static CORE_API FString GetOSVersion();
 	static CORE_API FString GetLoginId();
 
 	static CORE_API void CreateGuid(FGuid& Result);

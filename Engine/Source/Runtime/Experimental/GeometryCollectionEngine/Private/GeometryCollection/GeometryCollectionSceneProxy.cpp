@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "GeometryCollection/GeometryCollectionSceneProxy.h"
 
@@ -209,14 +210,6 @@ FGeometryCollectionSceneProxyBase::~FGeometryCollectionSceneProxyBase()
 
 void FGeometryCollectionSceneProxyBase::CreateRenderThreadResources(FRHICommandListBase& RHICmdList)
 {
-#if RHI_RAYTRACING
-	if (IsRayTracingAllowed() && bHasRayTracingRepresentation)
-	{
-		// copy RayTracingGeometryGroupHandle from FGeometryCollectionRayTracingResources since FGeometryCollectionRenderData can be released before the proxy is destroyed
-		RayTracingGeometryGroupHandle = RayTracingResources.GroupHandle;
-	}
-#endif
-
 	if (!bIsNanite || bHasRayTracingRepresentation)
 	{
 		if (bUseShaderBoneTransform)
@@ -537,6 +530,7 @@ void FGeometryCollectionSceneProxyBase::UpdatingRayTracingGeometry_RenderingThre
 			Initializer.bAllowUpdate = false;
 			Initializer.TotalPrimitiveCount = 0;
 			Initializer.IndexBuffer = MeshResource.IndexBuffer.IndexBufferRHI;
+			Initializer.IndexBufferStride = MeshResource.IndexBuffer.Is32Bit() ? 4 : 2;
 
 			RayTracingGeometry.SetInitializer(Initializer);
 
@@ -631,7 +625,16 @@ void FGeometryCollectionSceneProxyBase::GetDynamicRayTracingInstances(FRayTracin
 
 		FRayTracingInstance RayTracingInstance;
 		RayTracingInstance.Geometry = &RayTracingGeometry;
-		RayTracingInstance.InstanceTransforms.Emplace(LocalToWorld);
+		if (bIsNanite)
+		{
+			// can't use GPUScene for combined BLAS here since Nanite GC proxy stores bone transforms in GPUScene instance data
+			// (see UpdateInstanceSceneDataBuffers)
+			RayTracingInstance.InstanceTransforms.Emplace(LocalToWorld);
+		}
+		else
+		{
+			RayTracingInstance.NumTransforms = 1;
+		}
 		RayTracingInstance.MaterialsView = CollectorMeshBatches;
 
 		const bool bAlwaysUpdate = bAnyMaterialHasWorldPositionOffset || (CVarRayTracingGeometryCollectionForceUpdate.GetValueOnRenderThread() != 0);
@@ -687,12 +690,8 @@ void FGeometryCollectionSceneProxyBase::GetDynamicRayTracingInstances(FRayTracin
 			PartInstanceTransforms[TransformIndex] = FMatrix(DynamicData->Transforms[TransformIndex]) * LocalToWorld;
 		}
 
-		bool bInstanceMaskAndFlagsDirty = false;
-
 		if (SectionArray.Num() != CachedPartRayTracingMaterials.Num())
 		{
-			bInstanceMaskAndFlagsDirty = true;
-
 			CachedPartRayTracingMaterials.Reset();
 			CachedPartRayTracingMaterials.Reserve(SectionArray.Num());
 
@@ -717,7 +716,6 @@ void FGeometryCollectionSceneProxyBase::GetDynamicRayTracingInstances(FRayTracin
 			RayTracingInstance.Geometry = &RayTracingResources.PartGeometries[SectionIndex];
 			RayTracingInstance.InstanceTransformsView = MakeConstArrayView(&PartInstanceTransforms[Section.TransformIndex], 1);
 			RayTracingInstance.MaterialsView = MakeConstArrayView(&CachedPartRayTracingMaterials[SectionIndex], 1);
-			RayTracingInstance.bInstanceMaskAndFlagsDirty = bInstanceMaskAndFlagsDirty;
 
 			for (int32 ViewIndex = 0; ViewIndex < Views.Num(); ViewIndex++)
 			{
@@ -788,7 +786,7 @@ void FGeometryCollectionSceneProxyBase::GetStaticRayTracingInstances(FStaticRayT
 RayTracing::FGeometryGroupHandle FGeometryCollectionSceneProxyBase::GetRayTracingGeometryGroupHandle() const
 {
 	check(IsInRenderingThread() || IsInParallelRenderingThread());
-	return RayTracingGeometryGroupHandle;
+	return bHasRayTracingRepresentation ? RayTracingResources.GroupHandle : RayTracing::FGeometryGroupHandle();
 }
 
 #endif
@@ -1288,8 +1286,6 @@ FNaniteGeometryCollectionSceneProxy::FNaniteGeometryCollectionSceneProxy(UGeomet
 {
 	LLM_SCOPE_BYTAG(Nanite);
 
-	// Nanite requires GPUScene
-	checkSlow(UseGPUScene(GetScene().GetShaderPlatform()));
 	checkSlow(DoesPlatformSupportNanite(GMaxRHIShaderPlatform));
 	checkSlow(GeometryCollection->HasNaniteData());
 
@@ -1568,6 +1564,7 @@ Nanite::FResourceMeshInfo FNaniteGeometryCollectionSceneProxy::GetResourceMeshIn
 	OutInfo.DebugName = GeometryCollection->GetFName();
 
 	OutInfo.NumResidentClusters = NaniteResources.NumResidentClusters;
+	OutInfo.MaxRayTracingCutClusters = NaniteResources.MaxRayTracingCutClusters;
 
 	// TODO: SegmentMapping
 	OutInfo.NumSegments = 0;

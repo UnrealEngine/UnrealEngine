@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -226,6 +227,9 @@ public:
 
 	// [InterfaceMetadata]
 	static UE_API const FName MD_CannotImplementInterfaceInBlueprint;
+
+	/** If true, no message nodes are generated for the interface's functions */
+	static UE_API const FName MD_CannotGenerateMessageNodes;
 	static UE_API const FName MD_ProhibitedInterfaces;
 
 	/** Keywords used when searching for functions */

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -348,6 +349,9 @@ public:
 	static UE_API void AddReferencedObjects(UObject* InThis, FReferenceCollector& Collector);
 
 private:
+	// Whether exactly one call is counted, meaning no other call is nested around it.
+	bool HasSingleActiveCall() const;
+
 	void PreparePhase(UE::Editor::DataStorage::EQueryTickPhase Phase, float DeltaTime);
 	void FinalizePhase(UE::Editor::DataStorage::EQueryTickPhase Phase, float DeltaTime);
 	void Reset();

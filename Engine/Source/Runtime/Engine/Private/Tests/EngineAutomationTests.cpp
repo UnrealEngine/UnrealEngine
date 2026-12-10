@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 
 #include "Engine/Level.h"
@@ -23,6 +24,8 @@
 
 namespace
 {
+	const float FloatModifier = 1.0f;
+
 	UWorld* GetSimpleEngineAutomationTestGameWorld(const EAutomationTestFlags TestFlags)
 	{
 		// Accessing the game world is only valid for game-only 
@@ -607,7 +610,7 @@ protected:
 	static const float PositiveHalfDifference;
 
 	// Max mutation masks for complex classes/structs
-	// Each bit represents whether (value 1) or not (value 0) mutation will be applied to the object's constructor paramter
+	// Each bit represents whether (value 1) or not (value 0) mutation will be applied to the object's constructor parameter
 	static const uint32 MaxFVectorMutationBitMask;
 	static const uint32 MaxFRotatorMutationBitMask;
 	static const uint32 MaxFTransformMutationBitMask;
@@ -2355,5 +2358,398 @@ bool FAutomationTagsForComplexSuite::RunTest(const FString& Parameters)
 	TestEqual(TEXT("Tags dynamically registered for intended complex test"), MyTags, ExpectedTags);
 	return true;
 }
+
+///////////////////////////////////////////////////////////////////////
+// TScopedCDOProperty tests
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTScopedCDOPropertySetAndGet, "System.Engine.Automation.Environment.TScopedCDOPropertySetAndGet", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FTScopedCDOPropertySetAndGet::RunTest(const FString& Parameters)
+{
+	const float OriginalValue = GetDefault<UAutomationTestSettings>()->PIETestDuration;
+	const float TestValue = OriginalValue + FloatModifier;
+
+	{
+		TScopedCDOProperty<UAutomationTestSettings, float> Guard(TEXT("PIETestDuration"));
+		Guard.Set(TestValue);
+
+		TestEqual(TEXT("Get returns the set value"), Guard.Get(), TestValue);
+		TestEqual(TEXT("CDO reflects the set value"), GetDefault<UAutomationTestSettings>()->PIETestDuration, TestValue);
+	}
+
+	TestEqual(TEXT("CDO restored to original value by destructor"), GetDefault<UAutomationTestSettings>()->PIETestDuration, OriginalValue);
+
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTScopedCDOPropertyRestoreReverts, "System.Engine.Automation.Environment.TScopedCDOPropertyRestoreReverts", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FTScopedCDOPropertyRestoreReverts::RunTest(const FString& Parameters)
+{
+	const float OriginalValue = GetDefault<UAutomationTestSettings>()->PIETestDuration;
+
+	TScopedCDOProperty<UAutomationTestSettings, float> Guard(TEXT("PIETestDuration"));
+	Guard.Set(OriginalValue + FloatModifier);
+	Guard.Restore();
+
+	TestEqual(TEXT("CDO restored to original value after Restore()"), GetDefault<UAutomationTestSettings>()->PIETestDuration, OriginalValue);
+
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTScopedCDOPropertyDestructorWithoutSetIsNoop, "System.Engine.Automation.Environment.TScopedCDOPropertyDestructorWithoutSetIsNoop", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FTScopedCDOPropertyDestructorWithoutSetIsNoop::RunTest(const FString& Parameters)
+{
+	const float OriginalValue = GetDefault<UAutomationTestSettings>()->PIETestDuration;
+	{
+		TScopedCDOProperty<UAutomationTestSettings, float> Guard(TEXT("PIETestDuration"));
+		// Set() is never called, Restore() in the destructor should be a safe no-op.
+	}
+
+	TestEqual(TEXT("CDO unchanged when guard is destroyed without Set()"), GetDefault<UAutomationTestSettings>()->PIETestDuration, OriginalValue);
+
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTScopedCDOPropertyMultipleSetOnlySavesOriginalOnce, "System.Engine.Automation.Environment.TScopedCDOPropertyMultipleSetOnlySavesOriginalOnce", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FTScopedCDOPropertyMultipleSetOnlySavesOriginalOnce::RunTest(const FString& Parameters)
+{
+	const float OriginalValue = GetDefault<UAutomationTestSettings>()->PIETestDuration;
+	const float DoubleModifier = FloatModifier * 2;
+
+	TScopedCDOProperty<UAutomationTestSettings, float> Guard(TEXT("PIETestDuration"));
+	Guard.Set(OriginalValue + FloatModifier);
+	Guard.Set(OriginalValue + DoubleModifier);
+
+	TestEqual(TEXT("CDO has the last set value after second Set()"), GetDefault<UAutomationTestSettings>()->PIETestDuration, OriginalValue + DoubleModifier);
+
+	Guard.Restore();
+
+	TestEqual(TEXT("Restore returns to original, not the intermediate value"), GetDefault<UAutomationTestSettings>()->PIETestDuration, OriginalValue);
+
+	return true;
+}
+
+///////////////////////////////////////////////////////////////////////
+// FScopedTestEnvironment CDO override tests
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FFScopedTestEnvironmentSetCDOPropertyValue, "System.Engine.Automation.Environment.FScopedTestEnvironmentSetCDOPropertyValue", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FFScopedTestEnvironmentSetCDOPropertyValue::RunTest(const FString& Parameters)
+{
+	const float OriginalValue = GetDefault<UAutomationTestSettings>()->PIETestDuration;
+	const float TestValue = OriginalValue + FloatModifier;
+
+	{
+		TSharedPtr<FScopedTestEnvironment> Env = FScopedTestEnvironment::Get();
+		Env->SetCDOPropertyValue<UAutomationTestSettings>(TEXT("PIETestDuration"), TestValue);
+
+		TestEqual(TEXT("CDO reflects the set value"), GetDefault<UAutomationTestSettings>()->PIETestDuration, TestValue);
+	}
+
+	TestEqual(TEXT("CDO restored after environment is destroyed"), GetDefault<UAutomationTestSettings>()->PIETestDuration, OriginalValue);
+
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FFScopedTestEnvironmentSetCDOPropertyValueDeduplication, "System.Engine.Automation.Environment.FScopedTestEnvironmentSetCDOPropertyValueDeduplication", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FFScopedTestEnvironmentSetCDOPropertyValueDeduplication::RunTest(const FString& Parameters)
+{
+	const float OriginalValue = GetDefault<UAutomationTestSettings>()->PIETestDuration;
+	const float DoubleModifier = FloatModifier * 2;
+
+	TSharedPtr<FScopedTestEnvironment> Env = FScopedTestEnvironment::Get();
+	Env->SetCDOPropertyValue<UAutomationTestSettings>(TEXT("PIETestDuration"), OriginalValue + FloatModifier);
+	Env->SetCDOPropertyValue<UAutomationTestSettings>(TEXT("PIETestDuration"), OriginalValue + DoubleModifier);
+
+	TestEqual(TEXT("CDO has the last set value"), GetDefault<UAutomationTestSettings>()->PIETestDuration, OriginalValue + DoubleModifier);
+
+	Env->Restore();
+
+	TestEqual(TEXT("Restore returns to original, not the intermediate value"), GetDefault<UAutomationTestSettings>()->PIETestDuration, OriginalValue);
+
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTScopedCDOPropertyBoolSetAndGet, "System.Engine.Automation.Environment.TScopedCDOPropertyBoolSetAndGet", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FTScopedCDOPropertyBoolSetAndGet::RunTest(const FString& Parameters)
+{
+	const bool OriginalValue = GetDefault<UAutomationTestSettings>()->bUseAllProjectMapsToPlayInPIE;
+	const bool TestValue = !OriginalValue;
+
+	{
+		TScopedCDOProperty<UAutomationTestSettings, bool> Guard(TEXT("bUseAllProjectMapsToPlayInPIE"));
+		Guard.Set(TestValue);
+
+		TestEqual(TEXT("Get returns the set value"), Guard.Get(), TestValue);
+		TestEqual(TEXT("CDO reflects the set value"), GetDefault<UAutomationTestSettings>()->bUseAllProjectMapsToPlayInPIE, TestValue);
+	}
+
+	TestEqual(TEXT("CDO restored to original value by destructor"), GetDefault<UAutomationTestSettings>()->bUseAllProjectMapsToPlayInPIE, OriginalValue);
+
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTScopedCDOPropertyRestoreIsIdempotent, "System.Engine.Automation.Environment.TScopedCDOPropertyRestoreIsIdempotent", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FTScopedCDOPropertyRestoreIsIdempotent::RunTest(const FString& Parameters)
+{
+	const float OriginalValue = GetDefault<UAutomationTestSettings>()->PIETestDuration;
+
+	TScopedCDOProperty<UAutomationTestSettings, float> Guard(TEXT("PIETestDuration"));
+	Guard.Set(OriginalValue + FloatModifier);
+	Guard.Restore();
+	Guard.Restore();
+
+	TestEqual(TEXT("CDO still at original after double Restore()"), GetDefault<UAutomationTestSettings>()->PIETestDuration, OriginalValue);
+
+	return true;
+}
+
+// Regression test: latent commands enqueued via ADD_LATENT_AUTOMATION_COMMAND
+// from within a BeforeEach lambda must run before It-body commands.
+//
+// Uses only a shared bool flag — no map loading or PIE required. The BeforeEach sets the flag
+// via a latent command; the It body verifies it was set before it ran. Without the fix, the
+// latent command is appended behind the It body and the flag is never set in time.
+namespace
+{
+	struct FLatentCommandOrderingContext
+	{
+		bool bBeforeEachLatentCommandRan = false;
+	};
+
+	DEFINE_LATENT_AUTOMATION_COMMAND_ONE_PARAMETER(FSetFlagLatentCommand, TSharedPtr<FLatentCommandOrderingContext>, Context);
+	bool FSetFlagLatentCommand::Update()
+	{
+		Context->bBeforeEachLatentCommandRan = true;
+		return true;
+	}
+}
+
+BEGIN_DEFINE_SPEC(FLatentCommandOrderingSpec,
+	"TestFramework.LatentCommands.Ordering",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+	TSharedPtr<FLatentCommandOrderingContext> Context;
+END_DEFINE_SPEC(FLatentCommandOrderingSpec)
+
+void FLatentCommandOrderingSpec::Define()
+{
+	Describe(TEXT("BeforeEach"), [this]()
+	{
+		BeforeEach([this]()
+		{
+			Context = MakeShared<FLatentCommandOrderingContext>();
+			// This ADD_LATENT_AUTOMATION_COMMAND call happens from within a running latent
+			// command (the BeforeEach wrapper). The fix ensures it is inserted before the
+			// It-body command rather than appended after it.
+			ADD_LATENT_AUTOMATION_COMMAND(FSetFlagLatentCommand(Context));
+		});
+
+		It(TEXT("latent commands run before the It body"), [this]()
+		{
+			TestTrue(
+				TEXT("BeforeEach latent command must have run before the It body. Latent command ordering is broken if this fails."),
+				Context.IsValid() && Context->bBeforeEachLatentCommandRan);
+		});
+	});
+
+	Describe(TEXT("LatentBeforeEach"), [this]()
+	{
+		// Regression test for LatentBeforeEach + ADD_LATENT_AUTOMATION_COMMAND interaction.
+		//
+		// LatentBeforeEach wraps the lambda in a FUntilDoneLatentCommand. If that command
+		// blocks forward progress (IsYielding() == false), the commands enqueued inside the
+		// lambda (FSetFlagLatentCommand + the DoneDelegate-firing command) can never run,
+		// causing a deadlock and timeout. IsYielding() allows the loop to advance past the
+		// waiting FUntilDoneLatentCommand so those subsequent commands can execute and
+		// ultimately fire the DoneDelegate.
+		LatentBeforeEach([this](const FDoneDelegate& Done)
+		{
+			Context = MakeShared<FLatentCommandOrderingContext>();
+			// Enqueue a latent command that sets the flag, then fires Done.
+			// Without IsYielding(), FUntilDoneLatentCommand blocks these from running.
+			ADD_LATENT_AUTOMATION_COMMAND(FSetFlagLatentCommand(Context));
+			ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([Done]()
+			{
+				Done.ExecuteIfBound();
+				return true;
+			}));
+		});
+
+		It(TEXT("latent commands enqueued inside LatentBeforeEach run before the It body"), [this]()
+		{
+			TestTrue(
+				TEXT("LatentBeforeEach latent command must have run before the It body. IsYielding() is broken if this fails."),
+				Context.IsValid() && Context->bBeforeEachLatentCommandRan);
+		});
+	});
+
+	Describe(TEXT("LatentIt"), [this]()
+	{
+		// Regression test: latent commands enqueued inside a LatentIt lambda must run
+		// before AfterEach, and DoneDelegate controls test completion.
+		//
+		// LatentIt wraps the lambda in FUntilDoneLatentCommand. Commands enqueued inside
+		// the lambda must execute before AfterEach runs. Without IsYielding() +
+		// PendingOwnedCommandCount, either the enqueued commands never run (old deadlock),
+		// or AfterEach runs before DoneDelegate fires (premature teardown).
+
+		AfterEach([this]()
+		{
+			// Verify that all owned latent commands ran before AfterEach.
+			// If PendingOwnedCommandCount tracking is broken, AfterEach runs while
+			// FSetFlagLatentCommand is still pending and this check fails.
+			TestTrue(
+				TEXT("AfterEach must not run until all LatentIt-enqueued latent commands have completed."),
+				!Context.IsValid() || Context->bBeforeEachLatentCommandRan);
+		});
+
+		LatentIt(TEXT("latent commands enqueued inside LatentIt run before AfterEach and DoneDelegate controls completion"),
+			FTimespan::FromSeconds(10.0),
+			[this](const FDoneDelegate& Done)
+		{
+			Context = MakeShared<FLatentCommandOrderingContext>();
+			// Enqueue a latent command that sets the flag, then fires Done.
+			// AfterEach must not run until both commands complete.
+			ADD_LATENT_AUTOMATION_COMMAND(FSetFlagLatentCommand(Context));
+			ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([Done]()
+			{
+				Done.ExecuteIfBound();
+				return true;
+			}));
+		});
+	});
+
+	Describe(TEXT("LatentBeforeEach_PureAsync"), [this]()
+	{
+		// Regression test: LatentBeforeEach with no ADD_LATENT_AUTOMATION_COMMAND calls
+		// inside the lambda (Done fires directly). PendingOwnedCommandCount stays 0 so
+		// IsYielding() returns false immediately — the loop must not attempt to advance
+		// past the FUntilDoneLatentCommand and must not run the It body until Done fires.
+
+		LatentBeforeEach([this](const FDoneDelegate& Done)
+		{
+			Context = MakeShared<FLatentCommandOrderingContext>();
+			// Fire Done directly with no latent commands enqueued. This is the pure-async
+			// path — simulates a ticker or async callback rather than latent commands.
+			// IsYielding() must return false (count==0) so the loop breaks and waits.
+			Done.ExecuteIfBound();
+		});
+
+		It(TEXT("pure-async LatentBeforeEach with no enqueued commands completes correctly"), [this]()
+		{
+			// If we get here, Done fired and the It body ran — correct behavior.
+			TestTrue(TEXT("Context must be valid after pure-async LatentBeforeEach."), Context.IsValid());
+		});
+	});
+
+	Describe(TEXT("LatentBeforeEach_MultipleBlocks"), [this]()
+	{
+		// Regression test: two sequential LatentBeforeEach blocks. The second must not
+		// run until the first has fully completed (Done fired). Tests that stacked
+		// FUntilDoneLatentCommand instances don't interfere and Reset() correctly clears
+		// PendingOwnedCommandCount between runs.
+
+		LatentBeforeEach([this](const FDoneDelegate& Done)
+		{
+			Context = MakeShared<FLatentCommandOrderingContext>();
+			ADD_LATENT_AUTOMATION_COMMAND(FSetFlagLatentCommand(Context));
+			ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([Done]()
+			{
+				Done.ExecuteIfBound();
+				return true;
+			}));
+		});
+
+		LatentBeforeEach([this](const FDoneDelegate& Done)
+		{
+			// First LatentBeforeEach must have completed before this runs.
+			// If ordering is broken, bBeforeEachLatentCommandRan is still false here.
+			if (Context.IsValid() && !Context->bBeforeEachLatentCommandRan)
+			{
+				AddError(TEXT("Second LatentBeforeEach ran before first LatentBeforeEach completed."));
+			}
+			Done.ExecuteIfBound();
+		});
+
+		It(TEXT("second LatentBeforeEach runs only after first LatentBeforeEach completes"), [this]()
+		{
+			TestTrue(
+				TEXT("First LatentBeforeEach must have set the flag before the It body ran."),
+				Context.IsValid() && Context->bBeforeEachLatentCommandRan);
+		});
+	});
+
+	Describe(TEXT("LatentBeforeEach_NestedEnqueue"), [this]()
+	{
+		// Regression test: a command enqueued by LatentBeforeEach itself enqueues another
+		// command (depth-2 nesting). Tests the SavedInsertionIndex save/restore path and
+		// that the grandchild command also runs before the It body.
+
+		LatentBeforeEach([this](const FDoneDelegate& Done)
+		{
+			Context = MakeShared<FLatentCommandOrderingContext>();
+			// FSetFlagLatentCommand runs, and from within its Update() it enqueues
+			// FFunctionLatentCommand which fires Done. This is depth-2 nesting.
+			ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([this, Done]()
+			{
+				// From inside a running latent command, enqueue another latent command.
+				// SavedInsertionIndex must correctly place this before Done fires.
+				ADD_LATENT_AUTOMATION_COMMAND(FSetFlagLatentCommand(Context));
+				ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([Done]()
+				{
+					Done.ExecuteIfBound();
+					return true;
+				}));
+				return true;
+			}));
+		});
+
+		It(TEXT("grandchild latent command enqueued from within a child command runs before the It body"), [this]()
+		{
+			TestTrue(
+				TEXT("Grandchild FSetFlagLatentCommand must have run before the It body. Nested enqueue ordering is broken if this fails."),
+				Context.IsValid() && Context->bBeforeEachLatentCommandRan);
+		});
+	});
+
+	Describe(TEXT("LatentBeforeEach_MultipleItBlocks"), [this]()
+	{
+		// Regression test: a single LatentBeforeEach shared across multiple It blocks.
+		// FUntilDoneLatentCommand is reused — Reset() must clear PendingOwnedCommandCount
+		// between runs so the second It block starts with count=0.
+
+		LatentBeforeEach([this](const FDoneDelegate& Done)
+		{
+			Context = MakeShared<FLatentCommandOrderingContext>();
+			ADD_LATENT_AUTOMATION_COMMAND(FSetFlagLatentCommand(Context));
+			ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([Done]()
+			{
+				Done.ExecuteIfBound();
+				return true;
+			}));
+		});
+
+		It(TEXT("first It block: LatentBeforeEach ran correctly"), [this]()
+		{
+			TestTrue(
+				TEXT("First It: LatentBeforeEach latent command must have run. Reset() between It blocks is broken if this fails."),
+				Context.IsValid() && Context->bBeforeEachLatentCommandRan);
+		});
+
+		It(TEXT("second It block: LatentBeforeEach ran correctly after Reset"), [this]()
+		{
+			TestTrue(
+				TEXT("Second It: LatentBeforeEach latent command must have run. PendingOwnedCommandCount not reset between It blocks if this fails."),
+				Context.IsValid() && Context->bBeforeEachLatentCommandRan);
+		});
+	});
+}
+
 
 #endif //WITH_DEV_AUTOMATION_TESTS

@@ -1,4 +1,5 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "VariableBindingPropertyCustomization.h"
 
@@ -126,7 +127,13 @@ void FVariableBindingPropertyCustomization::CustomizeHeader(TSharedRef<IProperty
 		+SHorizontalBox::Slot()
 		.AutoWidth()
 		[
+			// Picking a struct on a non-Input variable writes binding data the compiler
+			// rejects, so hide the picker too.
 			SNew(SInstancedStructPicker, BindingDataHandle, InCustomizationUtils.GetPropertyUtilities())
+			.Visibility_Lambda([this]()
+			{
+				return bShowBindingSelector ? EVisibility::Visible : EVisibility::Collapsed;
+			})
 			.OnStructPicked_Lambda([this](const UScriptStruct* InStruct)
 			{
 				OnBindingChanged();
@@ -179,6 +186,27 @@ void FVariableBindingPropertyCustomization::Refresh()
 {
 	bShowBindingSelector = false;
 
+	// A binding is only allowed on Input-scope variables
+	if(PropertyHandle.IsValid())
+	{
+		TArray<UObject*> OuterObjects;
+		PropertyHandle->GetOuterObjects(OuterObjects);
+		for(const UObject* Object : OuterObjects)
+		{
+			if(const UAnimNextVariableEntry* VariableEntry = Cast<UAnimNextVariableEntry>(Object))
+			{
+				if(VariableEntry->GetVariableScope() != EUAFVariableScope::Input)
+				{
+					NameText = LOCTEXT("InputScopeRequired", "Input Scope Required");
+					TooltipText = LOCTEXT("InputScopeRequiredTooltip", "Bindings are only allowed on Input-scope variables.");
+					bIsBindingValid = true;
+					bShowBindingSelector = false;
+					return;
+				}
+			}
+		}
+	}
+
 	if(!Type.IsValid())
 	{
 		NameText = LOCTEXT("MultipleTypes", "Multiple Types");
@@ -196,6 +224,13 @@ void FVariableBindingPropertyCustomization::Refresh()
 	TOptional<TInstancedStruct<FAnimNextVariableBindingData>> CommonBindingData;
 	BindingDataHandle->EnumerateConstRawData([this, &CommonBindingData, &CommonBindingStruct](const void* RawData, const int32 DataIndex, const int32 NumDatas)
 	{
+		if (RawData == nullptr)
+		{
+			CommonBindingData = TInstancedStruct<FAnimNextVariableBindingData>();
+			CommonBindingStruct = nullptr;
+			return true;
+		}
+		
 		const TInstancedStruct<FAnimNextVariableBindingData>& BindingData = *static_cast<const TInstancedStruct<FAnimNextVariableBindingData>*>(RawData);
 		if(!CommonBindingData.IsSet())
 		{
@@ -314,6 +349,12 @@ TSharedRef<SWidget> FVariableBindingPropertyCustomization::CreateBindingWidget()
 	TOptional<const UScriptStruct*> CommonBindingStruct;
 	BindingDataHandle->EnumerateConstRawData([&CommonBindingStruct](const void* RawData, const int32 DataIndex, const int32 NumDatas)
 	{
+		if (RawData == nullptr)
+		{
+			CommonBindingStruct = nullptr;
+			return false;
+		}
+		
 		const TInstancedStruct<FAnimNextVariableBindingData>& BindingData = *static_cast<const TInstancedStruct<FAnimNextVariableBindingData>*>(RawData);
 		if(!CommonBindingStruct.IsSet())
 		{

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 
 #include "EvaluateChooserNode.h"
@@ -97,11 +98,10 @@ void UK2Node_EvaluateChooser::ResultTypeChanged(const UClass*)
 
 void UK2Node_EvaluateChooser::PreloadRequiredAssets()
 {
-	if (Chooser)
-	{
-		Chooser->ConditionalPreload();
-	}
-    		
+	// This node's pins come from GetContextData() / GetOutputObjectType(), which follow the Signature
+	// chain, so the whole chain has to be serialized - preloading the table alone is not enough.
+	UE::Chooser::PreloadSignatureChain(Chooser);
+
 	Super::PreloadRequiredAssets();
 }
 
@@ -111,9 +111,9 @@ void UK2Node_EvaluateChooser::AllocateDefaultPins()
 	
 	UClass* ChooserResultType = UObject::StaticClass();
 
-   	if (Chooser && Chooser->OutputObjectType)
+   	if (Chooser && Chooser->GetOutputObjectType())
    	{
-   		ChooserResultType = Chooser->OutputObjectType;
+   		ChooserResultType = Chooser->GetOutputObjectType();
    	}
 
 	if (UEdGraphPin* ResultPin = FindPin(TEXT("Result"), EGPD_Output))
@@ -222,10 +222,10 @@ void UK2Node_EvaluateChooser::ExpandNode(class FKismetCompilerContext& CompilerC
 
 		UEdGraphPin* OutputPin = CallFunction->GetReturnValuePin();
 
-		if (Chooser && Chooser->OutputObjectType)
+		if (Chooser && Chooser->GetOutputObjectType())
 		{
 			UEdGraphPin* OutputClassPin = CallFunction->FindPin(TEXT("ObjectClass"));
-			CallFunction->GetSchema()->TrySetDefaultObject(*OutputClassPin, Chooser->OutputObjectType);
+			CallFunction->GetSchema()->TrySetDefaultObject(*OutputClassPin, Chooser->GetOutputObjectType());
 		}
 
 		CompilerContext.MovePinLinksToIntermediate(*ResultPin, *OutputPin);
@@ -363,7 +363,7 @@ void UK2Node_EvaluateChooser2::ChooserChanged()
 			Chooser->OnOutputObjectTypeChanged.AddUObject(this, &UK2Node_EvaluateChooser2::ResultTypeChanged);
 			Chooser->OnContextClassChanged.AddUObject(this, &UK2Node::ReconstructNode);
 			
-			if (Chooser->ResultType != EObjectChooserResultType::NoPrimaryResult)
+			if (Chooser->GetResultType() != EObjectChooserResultType::NoPrimaryResult)
 			{
 				bShowModeSetting = true;
 			}
@@ -387,11 +387,10 @@ void UK2Node_EvaluateChooser2::ResultTypeChanged(const UClass*)
 
 void UK2Node_EvaluateChooser2::PreloadRequiredAssets()
 {
-	if (Chooser)
-	{
-		Chooser->ConditionalPreload();
-	}
-    		
+	// This node's pins come from GetContextData() / GetOutputObjectType(), which follow the Signature
+	// chain, so the whole chain has to be serialized - preloading the table alone is not enough.
+	UE::Chooser::PreloadSignatureChain(Chooser);
+
 	Super::PreloadRequiredAssets();
 }
 
@@ -419,7 +418,7 @@ void UK2Node_EvaluateChooser2::AllocateDefaultPins()
 		FCreatePinParams StructContextPinCreationParams;
 		StructContextPinCreationParams.bIsReference = true;
 		
-		for (FInstancedStruct& ContextDataEntry : Chooser->ContextData)
+		for (const FInstancedStruct& ContextDataEntry : Chooser->GetContextData())
 		{
 			if (ContextDataEntry.IsValid())
 			{
@@ -492,7 +491,7 @@ void UK2Node_EvaluateChooser2::AllocateDefaultPins()
 		}
 		
 		UEdGraphPin* ResultPin = FindPin(TEXT("Result"), EGPD_Output);
-		if (Chooser->ResultType == EObjectChooserResultType::NoPrimaryResult)
+		if (Chooser->GetResultType() == EObjectChooserResultType::NoPrimaryResult)
 		{
 			// No need to keep existing result pin if this chooser doesn't work with primary results
 			if (ResultPin)
@@ -504,11 +503,11 @@ void UK2Node_EvaluateChooser2::AllocateDefaultPins()
 		{
 			UClass* ResultType = UObject::StaticClass();
 			bool bResultIsClass = false;
-			if (Chooser->OutputObjectType)
+			if (Chooser->GetOutputObjectType())
 			{
-				ResultType = Chooser->OutputObjectType;
+				ResultType = Chooser->GetOutputObjectType();
 				// For class results, in Array mode, we can't easily do the CastToClass - we have to just return an Array of Objects
-				bResultIsClass = Chooser->ResultType == EObjectChooserResultType::ClassResult && (Mode != EEvaluateChooserMode::AllResults);
+				bResultIsClass = Chooser->GetResultType() == EObjectChooserResultType::ClassResult && (Mode != EEvaluateChooserMode::AllResults);
 			}
 
 			if (ResultPin)
@@ -562,13 +561,16 @@ void UK2Node_EvaluateChooser2::PostPlacedNewNode()
 
 void UK2Node_EvaluateChooser2::PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent)
 {
-	FString PropertyName = PropertyChangedEvent.Property->GetName();
-	
-	if (PropertyName == "Chooser")
+	// Property can be null (eg on a category-wide reset, or some undo paths), in which case
+	// we can't tell what changed, so refresh everything to be safe.
+	const FString PropertyName = PropertyChangedEvent.Property ? PropertyChangedEvent.Property->GetName() : FString();
+	const bool bUnknownProperty = PropertyChangedEvent.Property == nullptr;
+
+	if (bUnknownProperty || PropertyName == "Chooser")
 	{
 		ChooserChanged();
 	}
-	if (PropertyName == "Mode" || PropertyName == "StructOutputMode" || PropertyName == "bReturnSoftObjectReference")
+	if (bUnknownProperty || PropertyName == "Mode" || PropertyName == "StructOutputMode" || PropertyName == "bReturnSoftObjectReference")
 	{
 		ReconstructNode();
 	}
@@ -586,7 +588,7 @@ void UK2Node_EvaluateChooser2::PostLoad()
 		Chooser->OnOutputObjectTypeChanged.AddUObject(this, &UK2Node_EvaluateChooser2::ResultTypeChanged);
 		Chooser->OnContextClassChanged.AddUObject(this, &UK2Node::ReconstructNode);
 		
-		if (Chooser->ResultType != EObjectChooserResultType::NoPrimaryResult)
+		if (Chooser->GetResultType() != EObjectChooserResultType::NoPrimaryResult)
 		{
 			bShowModeSetting = true;
 		}
@@ -634,7 +636,7 @@ void UK2Node_EvaluateChooser2::ExpandNode(class FKismetCompilerContext& Compiler
 	UEdGraphPin* ExecInput = GetExecPin();
 	UEdGraphPin* ExecOutput = GetPassThroughPin(ExecInput);
 	UEdGraphPin* ResultPin = FindPin(TEXT("Result"));
-	ensure(Chooser == nullptr || ResultPin || Chooser->ResultType == EObjectChooserResultType::NoPrimaryResult);
+	ensure(Chooser == nullptr || ResultPin || Chooser->GetResultType() == EObjectChooserResultType::NoPrimaryResult);
 
 	UEdGraphPin* PreviousNodeExecOutput = nullptr;
 	
@@ -687,10 +689,10 @@ void UK2Node_EvaluateChooser2::ExpandNode(class FKismetCompilerContext& Compiler
 		if (Chooser)
 		{
 			bool bFoundObject = false;
-			int ContextDataCount = Chooser->ContextData.Num();
+			int ContextDataCount = Chooser->GetContextData().Num();
 			for(int ContextDataIndex = 0; ContextDataIndex < ContextDataCount; ContextDataIndex++)
 			{
-				FInstancedStruct& ContextDataEntry = Chooser->ContextData[ContextDataIndex];
+				const FInstancedStruct& ContextDataEntry = Chooser->GetContextData()[ContextDataIndex];
 				if (ContextDataEntry.IsValid())
 				{
 					const UScriptStruct* EntryType = ContextDataEntry.GetScriptStruct();
@@ -860,21 +862,21 @@ void UK2Node_EvaluateChooser2::ExpandNode(class FKismetCompilerContext& Compiler
 
 		if (Chooser) 
 		{
-			if (Chooser->OutputObjectType)
+			if (Chooser->GetOutputObjectType())
 			{
 				if (UEdGraphPin* OutputClassPin = CallFunction->FindPin(TEXT("ObjectClass")))
 				{
-					CallFunction->GetSchema()->TrySetDefaultObject(*OutputClassPin, Chooser->OutputObjectType);
+					CallFunction->GetSchema()->TrySetDefaultObject(*OutputClassPin, Chooser->GetOutputObjectType());
 				}
 			}
 
 			if (UEdGraphPin* ResultIsClassPin = CallFunction->FindPin(TEXT("bResultIsClass")))
 			{
 				// this ensures that the function does the right kind of type validation
-				CallFunction->GetSchema()->TrySetDefaultValue(*ResultIsClassPin, Chooser->ResultType == EObjectChooserResultType::ClassResult ? TEXT("true") : TEXT("false"));
+				CallFunction->GetSchema()->TrySetDefaultValue(*ResultIsClassPin, Chooser->GetResultType() == EObjectChooserResultType::ClassResult ? TEXT("true") : TEXT("false"));
 
 				// For class results, in Array mode, we can't easily do the CastToClass - we have to just return an Array of Objects
-				if (Chooser->ResultType == EObjectChooserResultType::ClassResult && Mode != EEvaluateChooserMode::AllResults)
+				if (Chooser->GetResultType() == EObjectChooserResultType::ClassResult && Mode != EEvaluateChooserMode::AllResults)
 				{
 					// if it's a class we need to add a CastToClass function to cast it from an Object pointer to a Class pointer
 					UK2Node_CallFunction* CastToClass = CompilerContext.SpawnIntermediateNode<UK2Node_CallFunction>(this, SourceGraph);
@@ -885,7 +887,7 @@ void UK2Node_EvaluateChooser2::ExpandNode(class FKismetCompilerContext& Compiler
 
 					if (UEdGraphPin* ClassPin = CastToClass->FindPin(TEXT("Class")))
 					{
-						CastToClass->GetSchema()->TrySetDefaultObject(*ClassPin, Chooser->OutputObjectType);
+						CastToClass->GetSchema()->TrySetDefaultObject(*ClassPin, Chooser->GetOutputObjectType());
 					}
 
 					if (UEdGraphPin* ObjectPin = CastToClass->FindPin(FName("Object")))

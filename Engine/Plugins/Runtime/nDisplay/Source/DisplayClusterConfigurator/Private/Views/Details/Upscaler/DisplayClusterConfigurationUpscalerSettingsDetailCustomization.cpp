@@ -1,12 +1,11 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Views/Details/Upscaler/DisplayClusterConfigurationUpscalerSettingsDetailCustomization.h"
 
 #include "DetailLayoutBuilder.h"
 #include "DisplayClusterConfigurationTypes.h"
 #include "DisplayClusterConfigurationTypes_Enums.h"
-
-#include "IUpscalerModularFeature.h"
 
 #include "UObject/EnumProperty.h"
 #include "UObject/UnrealType.h"
@@ -16,8 +15,6 @@
 
 #include "DetailWidgetRow.h"
 #include "DisplayClusterRootActor.h"
-
-#include "Features/IModularFeatures.h"
 
 #include "PropertyEditorModule.h"
 #include "PropertyEditorDelegates.h"
@@ -30,88 +27,12 @@
 
 #define LOCTEXT_NAMESPACE "DisplayClusterConfigurationUpscalerSettingsDetailCustomization"
 
-using namespace UE::VirtualProduction;
-
 namespace UE::DisplayClusterConfigurator::UpscalerSettingsDetailCustomization
 {
-	/** Returns true if only the enabled upscaling methods can be seen by the user. */
-	static bool ShouldShowOnlyEnabledUpscalingMethods()
-	{
-		static IConsoleVariable* const ICVar = IConsoleManager::Get().FindConsoleVariable(TEXT("nDisplay.render.upscaling.HideDisabledMethods"));
-		if (ICVar && ICVar->GetInt() == 0)
-		{
-			return false;
-		}
-
-		return true;
-	}
-
-	/** Returns true if the method is enabled for the current project settings/hardware. */
-	static bool IsUpscalingMethodEnabled(const EDisplayClusterConfigurationUpscalingMethod InMethod)
-	{
-		return true;
-	}
-
-	/** Iterate over all default upscaler methods. */
-	static void ForeachDefaultUpscalerMethod(TFunction<void(const UEnum&, const int32, const EDisplayClusterConfigurationUpscalingMethod)> IteratorFunc)
-	{
-		// Collect embedded values from the EDisplayClusterConfigurationUpscalingMethod
-		if (const UEnum* EnumSource = StaticEnum<EDisplayClusterConfigurationUpscalingMethod>())
-		{
-			for (int32 EnumIndex = 0; EnumIndex < EnumSource->NumEnums() - 1; ++EnumIndex)
-			{
-				const bool bIsHidden = EnumSource->HasMetaData(TEXT("Hidden"), EnumIndex);
-				if (!bIsHidden)
-				{
-					const EDisplayClusterConfigurationUpscalingMethod UpscalingMethod = static_cast<EDisplayClusterConfigurationUpscalingMethod>(EnumIndex);
-					if (!ShouldShowOnlyEnabledUpscalingMethods() || IsUpscalingMethodEnabled(UpscalingMethod))
-					{
-						IteratorFunc(*EnumSource, EnumIndex, UpscalingMethod);
-					}
-				}
-			}
-		}
-	}
-
-	/** Iterate over all upscaler interfaces. */
-	static void ForeachUpscaler(TFunction<void(IUpscalerModularFeature&)> IteratorFunc)
-	{
-		static IModularFeatures& ModularFeatures = IModularFeatures::Get();
-
-		ModularFeatures.LockModularFeatureList();
-		ON_SCOPE_EXIT
-		{
-			ModularFeatures.UnlockModularFeatureList();
-		};
-
-		const TArray<IUpscalerModularFeature*> Extenders = ModularFeatures.GetModularFeatureImplementations<IUpscalerModularFeature>(IUpscalerModularFeature::ModularFeatureName);
-		for (IUpscalerModularFeature* Extender : Extenders)
-		{
-			// Iterate over active upscalers
-			if (Extender
-				&& (!ShouldShowOnlyEnabledUpscalingMethods() || Extender->IsFeatureEnabled()))
-			{
-				IteratorFunc(*Extender);
-			}
-		}
-	}
-
 	/** Get upscaling settings for method name. */
 	static void GetMethodSettings(const FName& InMethodName, FInstancedPropertyBag& InOutEditableData)
 	{
-		if (InMethodName.IsNone())
-		{
-			return;
-		}
-
-		// Get settings from the custom upscaler
-		ForeachUpscaler([&](IUpscalerModularFeature& Upscaler)
-			{
-				if (Upscaler.GetName() == InMethodName)
-				{
-					Upscaler.GetSettings(InOutEditableData);
-				}
-			});
+		InOutEditableData = FDisplayClusterConfigurationUpscalerSettings::GetDefaultMethodSettings(InMethodName);
 	}
 	
 	class FPropertyBagCustomization : public FPropertyBagInstanceDataDetails
@@ -380,29 +301,10 @@ void FDisplayClusterConfigurationUpscalerSettingsDetailCustomization::CustomizeC
 
 	auto RebuildUpscalerMethods = [&]()
 		{
-			// Collect embedded values from the EDisplayClusterConfigurationUpscalingMethod
-			ForeachDefaultUpscalerMethod([&](
-				const UEnum& StaticEnum,
-				const int32 ElementIndex,
-				const EDisplayClusterConfigurationUpscalingMethod InUpscalingMethod)
+			// Built-in methods, then custom upscalers
+			FDisplayClusterConfigurationUpscalerSettings::ForEachUpscalingMethod([&](const FName& InName, const FText& InDisplayName, const FText& InTooltip)
 				{
-					TSharedPtr<FUpscalerMethodEntry> NewElement = MakeShared<FUpscalerMethodEntry>(
-						FName(StaticEnum.GetNameStringByIndex(ElementIndex)),
-						StaticEnum.GetDisplayNameTextByIndex(ElementIndex),
-						StaticEnum.GetToolTipTextByIndex(ElementIndex));
-
-					UpscalerMethods.Add(NewElement);
-				});
-
-			// Collect custom  upscalers
-			ForeachUpscaler([&](IUpscalerModularFeature& Upscaler)
-				{
-					TSharedPtr<FUpscalerMethodEntry> NewElement = MakeShared<FUpscalerMethodEntry>(
-						Upscaler.GetName(),
-						Upscaler.GetDisplayName(),
-						Upscaler.GetTooltipText());
-
-					UpscalerMethods.Add(NewElement);
+					UpscalerMethods.Add(MakeShared<FUpscalerMethodEntry>(InName, InDisplayName, InTooltip));
 				});
 		};
 
@@ -548,32 +450,15 @@ bool FDisplayClusterConfigurationUpscalerSettingsDetailCustomization::UpdateEdit
 			bool bNewUpscalerMethodApplied = false;
 			
 			FInstancedPropertyBag* EditingDataBag = static_cast<FInstancedPropertyBag*>(StructPointer);
-			if (bResetEditingData)
+
+			// Rebuild a copy first, so the handle is only notified when the bag changes
+			FInstancedPropertyBag NewEditingData = *EditingDataBag;
+			if (FDisplayClusterConfigurationUpscalerSettings::RefreshEditingData(CurrentUpscalerMethod->Name, NewEditingData, bResetEditingData))
 			{
 				EditingDataHandle->NotifyPreChange();
-				EditingDataBag->Reset();
+				*EditingDataBag = MoveTemp(NewEditingData);
 				bEditingDataChanged = true;
-			}
-
-			if(!EditingDataBag->IsValid() || EditingDataBag->GetNumPropertiesInBag()==0)
-			{
-				// Get new settings
-				FInstancedPropertyBag NewSettingsBag;
-				GetMethodSettings(CurrentUpscalerMethod->Name, NewSettingsBag);
-
-				const bool bTheSame = NewSettingsBag.Identical(EditingDataBag, PPF_None);
-				if (!bTheSame)
-				{
-					// If we haven't already notified for the change, do it now
-					if (!bEditingDataChanged)
-					{
-						EditingDataHandle->NotifyPreChange();
-					}
-					
-					EditingDataBag->MigrateToNewBagInstance(NewSettingsBag);
-					bEditingDataChanged = true;
-					bNewUpscalerMethodApplied = true;
-				}
+				bNewUpscalerMethodApplied = true;
 			}
 
 			if (bEditingDataChanged)

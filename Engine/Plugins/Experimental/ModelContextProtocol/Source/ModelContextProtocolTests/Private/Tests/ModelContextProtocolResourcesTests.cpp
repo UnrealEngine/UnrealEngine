@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "ModelContextProtocolResources.h"
 #include "Mocks/MockModelContextProtocolResourceProvider.h"
@@ -8,7 +9,7 @@
 
 #if WITH_DEV_AUTOMATION_TESTS
 
-BEGIN_DEFINE_SPEC(FModelContextProtocolResourcesTests, "AI.ModelContextProtocol.Resources", EAutomationTestFlags::ProductFilter | EAutomationTestFlags_ApplicationContextMask)
+BEGIN_DEFINE_SPEC(FModelContextProtocolResourcesTests, "AIAssistant.ModelContextProtocol.Resources", EAutomationTestFlags::ProductFilter | EAutomationTestFlags_ApplicationContextMask)
 	TSharedPtr<FMockModelContextProtocolResourceProvider> MockProvider;
 END_DEFINE_SPEC(FModelContextProtocolResourcesTests)
 
@@ -197,6 +198,32 @@ void FModelContextProtocolResourcesTests::Define()
 			TSharedPtr<const IModelContextProtocolResourceProvider> FoundProvider = List.FindResourceProvider(TEXT("file:///test_lookup.txt"));
 			TestTrue("Should find the provider", FoundProvider.IsValid());
 			TestEqual("Should be our mock provider", FoundProvider.Get(), static_cast<const IModelContextProtocolResourceProvider*>(MockProvider.Get()));
+		});
+
+		It("keeps providers for case-distinct URI paths separate", [this]()
+		{
+			FModelContextProtocolResourceDescriptorList List;
+			auto OtherProvider = MakeShared<FMockModelContextProtocolResourceProvider>();
+			List.Add(FModelContextProtocolResourceDescriptor(TEXT("https://example.com/A")), MockProvider.ToSharedRef());
+			List.Add(FModelContextProtocolResourceDescriptor(TEXT("https://example.com/a")), OtherProvider);
+			TestEqual(TEXT("The upper path resolves its own provider"), List.FindResourceProvider(TEXT("https://example.com/A")).Get(), static_cast<const IModelContextProtocolResourceProvider*>(MockProvider.Get()));
+			TestEqual(TEXT("The lower path resolves its own provider"), List.FindResourceProvider(TEXT("https://example.com/a")).Get(), static_cast<const IModelContextProtocolResourceProvider*>(&OtherProvider.Get()));
+		});
+
+		It("retains temporary providers until the descriptor list resets", [this]()
+		{
+			FModelContextProtocolResourceDescriptorList List;
+			const FString Uri = TEXT("unreal://test/cached-provider-lifetime");
+			List.Add(FModelContextProtocolResourceDescriptor(Uri), MockProvider.ToSharedRef());
+			const TWeakPtr<FMockModelContextProtocolResourceProvider> WeakProvider = MockProvider;
+			const auto Descriptors = List.GetJsonArray();
+			List.ReleaseJsonArray();
+			MockProvider.Reset();
+			TestTrue(TEXT("The descriptor list retains its provider"), WeakProvider.IsValid());
+			TestTrue(TEXT("The list resolves a provider after the caller releases it"), List.FindResourceProvider(Uri).IsValid());
+			List.Reset();
+			TestFalse(TEXT("Reset releases the provider"), WeakProvider.IsValid());
+			TestEqual(TEXT("The returned descriptor remains available"), Descriptors->AsArray().Num(), 1);
 		});
 
 		It("should return nullptr for unknown URIs", [this]()

@@ -1,8 +1,11 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "CustomizableObjectInstanceUpdateUtility.h"
 
 #include "Commandlets/Commandlet.h"
+#include "ContentStreaming.h"
+#include "ValidationUtils.h"
 #include "MuCO/CustomizableObject.h"
 #include "MuCO/CustomizableObjectSystem.h"
 #include "Engine/TextureStreamingTypes.h"
@@ -15,9 +18,13 @@
 bool FCustomizableObjectInstanceUpdateUtility::UpdateInstance(UCustomizableObjectInstance& InInstance)
 {
 	LLM_SCOPE_BYNAME(TEXT("FCustomizableObjectInstanceUpdateUtility/UpdateInstance"));
-	const FScopedLogSection UpdateSection (EMutableLogSection::Update);	
 	
-	check (ComponentsBeingUpdated.IsEmpty());
+	const FScopedLogSection UpdateSection(EMutableLogSection::Update);
+
+	check(ComponentsBeingUpdated.IsEmpty());
+
+	// Use all the mips. If you do not do this, the wait loop below can stall the commandlet.
+	const TGuardConsoleVariable<int32> UseAllMips(TEXT("r.Streaming.UseAllMips"), 1);
 	
 	// Cache the instance being updated for reference once in the update end callback
 	Instance = TStrongObjectPtr(&InInstance);
@@ -44,6 +51,9 @@ bool FCustomizableObjectInstanceUpdateUtility::UpdateInstance(UCustomizableObjec
 		
 		// Tick the engine
 		CommandletHelpers::TickEngine();
+
+		// Complete the rendering thread and RHI work at each tick. This prevents a large backlog at engine shutdown.
+		FlushPendingRenderingResources();
 
 		// Debug
 		// LowLevelMemoryTracker.UpdateStatsPerFrame();
@@ -84,9 +94,27 @@ bool FCustomizableObjectInstanceUpdateUtility::UpdateInstance(UCustomizableObjec
 			}
 		}
 	}
-	
+
+	// Release the forced residency on all the exit paths. 
+	ReleaseForcedResidency();
+
 	// Return true if the update was successful and false if not
 	return !bInstanceFailedUpdate;
+}
+
+
+void FCustomizableObjectInstanceUpdateUtility::ReleaseForcedResidency()
+{
+	for (const TStrongObjectPtr<UStreamableRenderAsset>& ForcedAsset : AssetsForcedResident)
+	{
+		if (ForcedAsset)
+		{
+			ForcedAsset->bForceMiplevelsToBeResident = false;
+			ForcedAsset->bIgnoreStreamingMipBias = false;
+		}
+	}
+
+	AssetsForcedResident.Reset();
 }
 
 
@@ -126,7 +154,23 @@ void FCustomizableObjectInstanceUpdateUtility::OnInstanceUpdateResult(const FUpd
 
 			for (const FStreamingRenderAssetPrimitiveInfo& Info : RenderAssetInfoArray)
 			{
+				UE_LOGF(LogMutable, Display, "Requesting StreamIn of '%ls' asset", *Info.RenderAsset.GetName());
+
+				// Make the streaming manager want all the LODs of this asset, and continue to want them. A StreamIn
+				// request alone is not sufficient. It goes to MaxNumLODs immediately, but the manager cancels it at the
+				// next update. The manager may want fewer LODs here, because we never register the components that we make
+				// above. No object in the scene uses these assets, thus the screen size heuristic has no data.
+				Info.RenderAsset->bForceMiplevelsToBeResident = true;
+				Info.RenderAsset->bIgnoreStreamingMipBias = true;
+				AssetsForcedResident.Add(TStrongObjectPtr(Info.RenderAsset.Get()));
+
+				// capture the asset to be streamed
 				Info.RenderAsset->StreamIn(MAX_int32, true);
+
+				// Make the manager use the flags now. It must not wait for its next periodic update. Because
+				// ForceFullyLoad is set, the manager sets WantedMips to the maximum permitted, and sends the request
+				// immediately.
+				IStreamingManager::Get().GetRenderAssetStreamingManager().UpdateIndividualRenderAsset(Info.RenderAsset);
 			}
 			
 			ComponentsBeingUpdated.Add(SkeletalComponent);

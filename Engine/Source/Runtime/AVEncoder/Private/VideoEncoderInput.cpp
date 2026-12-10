@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "VideoEncoderInput.h"
 #include "VideoEncoderInputImpl.h"
@@ -251,9 +252,9 @@ namespace AVEncoder
 
 		CollectAvailableEncoders();
 		return true;
-
-#endif
+#else
 		return false;
+#endif
 	}
 
 	bool FVideoEncoderInputImpl::SetupForD3D11Shared(void* InApplicationD3DDevice)
@@ -303,9 +304,9 @@ namespace AVEncoder
 
 		CollectAvailableEncoders();
 		return true;
-
-#endif
+#else
 		return false;
+#endif
 	}
 
 	bool FVideoEncoderInputImpl::SetupForD3D12(void* InApplicationD3DDevice)
@@ -342,10 +343,9 @@ namespace AVEncoder
 
 		CollectAvailableEncoders();
 		return true;
-
-#endif
-
+#else
 		return false;
+#endif
 	}
 
 	bool FVideoEncoderInputImpl::SetupForD3D12Shared(void* InApplicationD3DDevice)
@@ -404,10 +404,9 @@ namespace AVEncoder
 
 		CollectAvailableEncoders();
 		return true;
-
-#endif
-
+#else
 		return false;
+#endif
 	}
 
 
@@ -614,8 +613,7 @@ namespace AVEncoder
 
 		TSharedPtr<FVideoEncoderInputFrameImpl> InFramePtr = *InFramePtrPtr;
 		int32 NumRemoved = ActiveFrames.Remove(InFramePtr);
-		check(NumRemoved == 1);
-		if (NumRemoved > 0)
+		if (ensure(NumRemoved == 1))
 		{
 			// drop frame if format changed
 			PRAGMA_DISABLE_DEPRECATION_WARNINGS

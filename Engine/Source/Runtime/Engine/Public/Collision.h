@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 	Collision.h: Common collision code.
@@ -32,6 +33,7 @@ DECLARE_CYCLE_STAT_EXTERN(TEXT("PreFilter"), STAT_Collision_PreFilter, STATGROUP
 DECLARE_CYCLE_STAT_EXTERN(TEXT("SpherecastMultipleInternal"), STAT_Collision_SpherecastMultiple_Internal, STATGROUP_Collision, );
 DECLARE_CYCLE_STAT_EXTERN(TEXT("GeomSweepMultipleInternal"), STAT_Collision_GeomSweepMultiple_Internal, STATGROUP_Collision, );
 DECLARE_CYCLE_STAT_EXTERN(TEXT("RaycastMultipleInternal"), STAT_Collision_RaycastMultiple_Internal, STATGROUP_Collision, );
+DECLARE_CYCLE_STAT_EXTERN(TEXT("GeomOverlapMultipleInternal"), STAT_Collision_GeomOverlapMultiple_Internal, STATGROUP_Collision, );
 
 /** Enable collision analyzer support */
 #if (1 && !(UE_BUILD_SHIPPING || UE_BUILD_TEST) && WITH_EDITOR && WITH_UNREAL_DEVELOPER_TOOLS)

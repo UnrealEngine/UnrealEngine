@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Widgets/SShaderAuditWidget.h"
 
@@ -178,11 +179,36 @@ void SShaderAuditWidget::ShowBrowserTab()
 
 void SShaderAuditWidget::HandleSessionsChanged()
 {
-	// Auto-open the most recently loaded session
-	TArray<TSharedPtr<FShaderAuditSession>>& Sessions = FShaderAuditSession::GetSessions();
-	if (Sessions.Num() > 0)
+	// Sessions can also be closed from outside the tab, for example from Python.
+	TArray<TSharedPtr<SDockTab>> TabsToClose;
+	for (auto It = OpenSessionTabs.CreateIterator(); It; ++It)
 	{
-		SpawnSessionTab(Sessions.Last());
+		if (!FShaderAuditSession::FindSession(It.Key()).IsValid())
+		{
+			if (TSharedPtr<SDockTab> Tab = It.Value().Pin())
+			{
+				TabsToClose.Add(Tab);
+			}
+			It.RemoveCurrent();
+		}
+	}
+	for (const TSharedPtr<SDockTab>& Tab : TabsToClose)
+	{
+		Tab->RequestCloseTab();
+	}
+
+	// One notification can cover several new sessions, so open every session without a tab.
+	for (const TSharedPtr<FShaderAuditSession>& Session : FShaderAuditSession::GetSessions())
+	{
+		if (!Session.IsValid())
+		{
+			continue;
+		}
+		const TWeakPtr<SDockTab>* Existing = OpenSessionTabs.Find(Session->SessionId);
+		if (Existing == nullptr || !Existing->IsValid())
+		{
+			SpawnSessionTab(Session);
+		}
 	}
 }
 

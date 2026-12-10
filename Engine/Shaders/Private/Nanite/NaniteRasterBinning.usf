@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "../Common.ush"
 #include "../SceneData.ush"
@@ -15,7 +16,6 @@
 #include "NaniteAttributeDecode.ush"
 #include "NaniteTessellation.ush"
 
-#define RASTER_BIN_INIT						(RASTER_BIN_PASS == NANITE_RASTER_BIN_INIT)
 #define RASTER_BIN_COUNT					(RASTER_BIN_PASS == NANITE_RASTER_BIN_COUNT)
 #define RASTER_BIN_SCATTER					(RASTER_BIN_PASS == NANITE_RASTER_BIN_SCATTER)
 #define RASTER_BIN_RESERVE					(RASTER_BIN_PASS == NANITE_RASTER_BIN_RESERVE)
@@ -39,13 +39,13 @@ uint MinSupportedWaveSize;
 uint MaxVisiblePatches;
 uint MaxClusterIndirections;
 
-RWStructuredBuffer<FNaniteRasterBinMeta>	OutRasterBinMeta;
+StructuredBuffer<FNaniteRasterBinMeta>		InRasterBinMeta;
 RWStructuredBuffer<FNaniteRasterGroupMeta>	OutRasterGroupMeta;
 RWStructuredBuffer<uint>					OutDepthBuckets;
 
 FNaniteMaterialFlags GetRasterBinMaterialFlags(uint RasterBin)
 {
-	return GetRasterBinMaterialFlags(OutRasterBinMeta, RasterBin);
+	return GetRasterBinMaterialFlags(InRasterBinMeta, RasterBin);
 }
 
 uint GetRasterBinGroup(uint RasterBinIndex)
@@ -54,19 +54,7 @@ uint GetRasterBinGroup(uint RasterBinIndex)
 	{
 		return NANITE_INVALID_RASTER_GROUP;
 	}
-	return OutRasterBinMeta[RasterBinIndex].GroupIndex;
-}
-
-uint GetRasterBinDepthBlock(uint GroupIndex)
-{
-	return OutRasterGroupMeta[GroupIndex].MaterialFlags_DepthBlock >> 16;
-}
-
-void InitRasterGroup(uint GroupIndex)
-{
-	OutRasterGroupMeta[GroupIndex].ClusterOffset	= 0;
-	OutRasterGroupMeta[GroupIndex].SWCount			= 0;
-	OutRasterGroupMeta[GroupIndex].HWCount			= 0;
+	return InRasterBinMeta[RasterBinIndex].GroupIndex;
 }
 
 uint2 GetRasterGroupCount(uint GroupIndex)
@@ -78,6 +66,11 @@ uint GetRasterGroupCapacity(uint GroupIndex)
 {
 	const uint2 GroupCount = GetRasterGroupCount(GroupIndex);
 	return (GroupCount.x + GroupCount.y);
+}
+
+uint GetRasterGroupDepthBlock(uint GroupIndex)
+{
+	return OutRasterGroupMeta[GroupIndex].MaterialFlags_DepthBlock >> 16;
 }
 
 void SetRasterGroupOffset(uint GroupIndex, uint Offset)
@@ -103,7 +96,7 @@ uint GetRemappedRasterBinFromIndex(
 {
 	FNaniteMaterialFlags MaterialFlags = (FNaniteMaterialFlags)0;
 	uint RasterBin = GetMaterialRasterBinAndFlagsFromIndex(
-		OutRasterBinMeta,
+		InRasterBinMeta,
 		NaniteView,
 		InRelativeMaterialIndex,
 		InPrimitiveIndex,
@@ -130,20 +123,7 @@ void InitVisiblePatchesArgs()
 
 #endif
 
-#if RASTER_BIN_INIT
-
-uint RasterGroupCount;
-
-[numthreads(64, 1, 1)]
-void RasterGroupInit(uint RasterGroupIndex : SV_DispatchThreadID)
-{
-	if (RasterGroupIndex < RasterGroupCount)
-	{
-		InitRasterGroup(RasterGroupIndex);
-	}
-}
-
-#elif RASTER_BIN_RESERVE
+#if RASTER_BIN_RESERVE
 
 uint RasterGroupCount;
 
@@ -266,7 +246,7 @@ void RasterGroupDepthBlock(uint DepthBlockIndex : SV_GroupID, uint ThreadIndex :
 
 Buffer<uint> InClusterOffsetSWHW;
 
-StructuredBuffer<uint2> InClusterCountSWHW;
+Buffer<uint> InRasterizerArgsSWHW;
 StructuredBuffer<uint2> InTotalPrevDrawClusters;
 
 uint bUsePrimOrMeshShader;
@@ -412,22 +392,32 @@ void ExportRasterGroup(uint RasterGroup, uint RasterBin, FNaniteMaterialFlags Ma
 
 	// TODO: Consider resolving RasterGroup in here
 
-	if (MinSupportedWaveSize < 32 && MaterialFlags.bPixelProgrammable)
+	const bool bExtinctionSplat = (RenderFlags & NANITE_RENDER_FLAG_EXTINCTION_SPLAT) != 0u;
+
+	const bool bSWPixelProgrammable = MaterialFlags.bPixelProgrammable || (bExtinctionSplat && MaterialFlags.bTranslucent);
+	const bool bSWPixelProgrammableViable = !(MinSupportedWaveSize < 32 && bSWPixelProgrammable);
+
+	if (!bSWPixelProgrammableViable)
 	{
-		// SW pixel programmable path requires wave size >= 32. Fall back to HW raster when that is not guaranteed.
+		// Fall back to HW raster when the >= 32 wave size is not guaranteed.
 		bSoftware = false;
 	}
 
-	if (!MaterialFlags.bNoDerivativeOps)
+	if (!MaterialFlags.bNoDerivativeOps && !bExtinctionSplat)
 	{
 		// Materials requiring finite differences must run the HW path (SW lanes are processing random triangles)
 		bSoftware = false;
 	}
-	
+
 	if (MaterialFlags.bTranslucent)
 	{
-		// Translucency is currently only supported with hardware raster
-		bSoftware = false;
+		if (!bExtinctionSplat)
+		{
+			// Translucency is otherwise only supported with hardware raster.
+			bSoftware = false;
+		}
+		// else: keep the cull's split (hybrid: by size; force-SW: only clusters needing clipping stay HW).
+		// HW clusters are replayed from this cull's grid bins.
 	}
 
 #if FORCE_BATCHING
@@ -460,7 +450,7 @@ void ExportRasterGroup(uint RasterGroup, uint RasterBin, FNaniteMaterialFlags Ma
 
 	uint FlatDepthBucket = 0xFFFFFFFFu;
 #if DEPTH_BUCKETING
-	uint DepthBlock = GetRasterBinDepthBlock(RasterBin);
+	uint DepthBlock = GetRasterGroupDepthBlock(RasterGroup);
 	if (DepthBlock != 0u)
 	{
 		DepthBlock += (bSoftware ? 0u : 1u) - 1u;
@@ -598,8 +588,8 @@ void RasterBinBuild(uint RelativeClusterIndex : SV_DispatchThreadID, uint GroupT
 	#endif
 	}
 #else
-	const uint SWClusterCount = InClusterCountSWHW[0].x;
-	const uint HWClusterCount = InClusterCountSWHW[0].y;
+	const uint SWClusterCount = InRasterizerArgsSWHW[0];
+	const uint HWClusterCount = InRasterizerArgsSWHW[GetHWClusterCounterIndex(RenderFlags)];
 
 	const bool bSoftware = RelativeClusterIndex < SWClusterCount;
 	const uint ClusterCount = SWClusterCount + HWClusterCount;

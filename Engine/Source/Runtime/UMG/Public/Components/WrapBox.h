@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -18,7 +19,10 @@ class UWrapBoxSlot;
  * * Flows
  * * Wraps
  */
-UCLASS(MinimalAPI)
+UCLASS(MinimalAPI, meta = (
+	NavigationChildFocusPolicy = "Directional navigation between focusable children resolves spatially against the wrapped (left-to-right / top-to-bottom, multi-line) arrangement produced by OnArrangeChildren. The box does not gate, capture, or scroll child focus (it has no scrolling); wrapped lines mean Left/Right/Up/Down map to the visual grid layout, not slot order.",
+	NavigationRelatedProperties = "Orientation, WrapSize, bExplicitWrapSize"
+))
 class UWrapBox : public UPanelWidget
 {
 	GENERATED_UCLASS_BODY()

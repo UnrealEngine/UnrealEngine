@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Nodes/HyprsenseRealtimeNode.h"
 
@@ -18,6 +19,7 @@
 
 #include "GuiToRawControlsUtils.h"
 #include "OpenCVHelperLocal.h"
+#include <limits>
 
 #ifdef USE_OPENCV
 #include "PreOpenCVHeaders.h"
@@ -1766,7 +1768,7 @@ FTransform FHyprsenseRealtimeNode::LandmarkAwareSmooth(const TArray<FVector2D>& 
 		{924, 954}};  // Right eye
 
     //	Iterate over groups
-	double MinGroupDistance = INFINITY;
+	double MinGroupDistance = std::numeric_limits<double>::infinity();
 	for (int32 GroupId = 0; GroupId < NumGroups; ++GroupId)
 	{
 		double SumDistance = 0.0f;

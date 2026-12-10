@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Traits/InlineSubGraph.h"
 
@@ -112,11 +113,36 @@ namespace UE::UAF
 				continue;
 			}
 
-			// Wrap the outer child as an inline graph bundle and write it directly into the inner graph variable
+			// Wrap the outer child as an inline graph bundle and write it directly into the inner graph variable.
+			// The slot owns the child, so the bundle only holds a weak view: it must not keep the child alive or release it during variable teardown.
 			InSlot.GraphInstance->AccessVariable<FUAFValueBundle>(InnerVar, [&ChildPtr](FUAFValueBundle& InBundle)
 			{
-				InBundle.SetAs<FVirtualValueBundle_InlineGraph>(ChildPtr);
+				InBundle.SetAs<FVirtualValueBundle_InlineGraph>(FTraitPtr(FWeakTraitPtr(ChildPtr)));
 			});
+		}
+	}
+
+	void FUAFInlineSubGraphTrait::ClearInputsFromInnerGraph(const TTraitBinding<IDiscreteBlend>& Binding, const FSubGraphSlot& InSlot) const
+	{
+		if (!InSlot.GraphInstance.IsValid())
+		{
+			return;
+		}
+
+		const FInstanceData* InstanceData = Binding.GetInstanceData<FInstanceData>();
+		for (const FUAFInlineSubGraphInputBinding& InputBinding : InstanceData->ResolvedInputs)
+		{
+			const FAnimNextVariableReference& InnerVar = InputBinding.Variable;
+			if (InnerVar.IsNone())
+			{
+				continue;
+			}
+
+			const EPropertyBagResult Result = InSlot.GraphInstance->AccessVariable<FUAFValueBundle>(InnerVar, [](FUAFValueBundle& InBundle)
+			{
+				InBundle.SetAsRefPose();
+			});
+			ensureMsgf(Result == EPropertyBagResult::Success, TEXT("Failed to clear an inline input bundle before releasing slot-owned child ptrs."));
 		}
 	}
 
@@ -273,6 +299,7 @@ namespace UE::UAF
 			FSubGraphSlot& Slot = InstanceData->SubGraphSlots[ChildIndex];
 			if (Slot.State == ESlotState::ActiveWithGraph)
 			{
+				ClearInputsFromInnerGraph(Binding, Slot);
 				Slot.GraphInstance.Reset();
 			}
 			Slot.InputChildPtrs.Reset();

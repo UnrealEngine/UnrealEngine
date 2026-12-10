@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -13,6 +14,7 @@ namespace ENodeTitleType { enum Type : int; }
 class UCustomizableObjectNodeRemapPins;
 class UEdGraphPin;
 class UObject;
+class USkeletalMesh;
 struct FPropertyChangedEvent;
 
 
@@ -37,8 +39,12 @@ public:
 	UPROPERTY()
 	uint32 ReferenceSkeletonIndex_DEPRECATED = 0;
 
+	UPROPERTY()
+	FName ReferenceSkeletonComponent_DEPRECATED;
+
+	/** Skeleton the projector is snapped to. */
 	UPROPERTY(EditAnywhere, Category = ProjectorSnapToBone)
-	FName ReferenceSkeletonComponent;
+	TObjectPtr<USkeletalMesh> ReferenceSkeletalMesh;
 
 	UPROPERTY(EditAnywhere, Category = ProjectorSnapToBone)
 	FName ProjectorBone;

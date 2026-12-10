@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /**
  * Shader Pipeline Precompilation Cache
@@ -1289,6 +1290,7 @@ bool FShaderPipelineCacheTask::Precompile(FRHICommandListImmediate& RHICmdList, 
 					FRayTracingPipelineStateInitializer Initializer;
 					Initializer.bPartial = true; // Indicates that this RTPSO is used only as input for later RTPSO linking step (not for rendering)						
 					Initializer.MaxPayloadSizeInBytes = RayTracingShader->RayTracingPayloadSize;
+					Initializer.bAllowOpacityMicromaps = AreOpacityMicromapsEnabled();
 					Initializer.ShaderBindingLayout = PSO.RayTracingDesc.ShaderBindingLayout.GetNumUniformBufferEntries() > 0 ? &PSO.RayTracingDesc.ShaderBindingLayout : nullptr;
 
 					FRHIRayTracingShader* ShaderTable[] =
@@ -1502,7 +1504,7 @@ void UE::ShaderPipeline::CompileJob::ReleasePreloadedShaders()
 			}
 		}
 
-		bShadersPreloaded = true;
+		bShadersPreloaded = false;
 	}
 }
 
@@ -1768,6 +1770,12 @@ bool FShaderPipelineCache::ReadyForAutoSave() const
 {
 	bool bAutoSave = false;
 	uint32 SaveAfterNum = CVarPSOFileCacheSaveAfterPSOsLogged.GetValueOnAnyThread();
+	// With autosave off (SaveAfterNum 0, the default) the answer is false whatever the count,
+	// and NumPSOsLogged walks every new PSO under the file cache lock; IsTickable asks every render-thread frame.
+	if (SaveAfterNum == 0)
+	{
+		return false;
+	}
 	uint32 NumLogged = FPipelineFileCacheManager::NumPSOsLogged();
 
 	const double TimeSinceSave = FPlatformTime::Seconds() - LastAutoSaveTime;

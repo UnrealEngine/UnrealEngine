@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "MuR/OpMeshReshape.h"
 
@@ -700,7 +701,7 @@ namespace UE::Mutable::Private
 		PBody.bBodiesModified = bAnyModified;
 	}
 
-	void ApplyToAllPhysicsBodies(
+	void ApplyToMeshPhysicsBody(
 		FMesh& Mesh, const FSkeleton& BaseSkeleton,
 		TArrayView<const FReshapePointBindingData> BindingData,
 		TArrayView<const int32> UsedIndices,
@@ -713,38 +714,21 @@ namespace UE::Mutable::Private
 			return; // Nothing to do.
 		}
 
+		check(BodyOffsets.Num() == 2);
+
 		int32 NumProcessedBindPoints = 0;
 
-		auto ApplyPhysicsBody = [&](FPhysicsBody& OutBody, int32 IndicesBegin, int32 IndicesEnd) -> void
-		{
-			TArrayView<const int32> BodyUsedIndices(UsedIndices.GetData() + IndicesBegin, IndicesEnd - IndicesBegin);
-
-			ApplyToPhysicsBodies(OutBody, NumProcessedBindPoints, Mesh, BaseSkeleton, BindingData, BodyUsedIndices, Shape, MessageLogger);
-		};
-
-
-		check(BodyOffsets.Num() > 1);
-		check(Mesh.AdditionalPhysicsBodies.Num() + 1 == BodyOffsets.Num() - 1);
-		const int32 PhysicsBodiesNum = BodyOffsets.Num() - 1;
-		
-		// Apply main physics body
 		if (Mesh.PhysicsBody)
 		{
 			TManagedPtr<FPhysicsBody> NewBody = Mesh.PhysicsBody->Clone();
-			ApplyPhysicsBody(*NewBody, 0, BodyOffsets[1]);
+
+			TArrayView<const int32> BodyUsedIndices(UsedIndices.GetData(), BodyOffsets[1]);
+			ApplyToPhysicsBodies(*NewBody, NumProcessedBindPoints, Mesh, BaseSkeleton, BindingData, BodyUsedIndices, Shape, MessageLogger);
+
 			Mesh.PhysicsBody = NewBody;
 		}
 
-
-		// Apply additional physics bodies
-		for (int32 I = 1; I < PhysicsBodiesNum; ++I)
-		{	
-			TManagedPtr<FPhysicsBody> NewBody = Mesh.AdditionalPhysicsBodies[I - 1]->Clone();
-			ApplyPhysicsBody(*NewBody, BodyOffsets[I], BodyOffsets[I + 1]);
-			Mesh.AdditionalPhysicsBodies[I - 1] = NewBody;
-		}
-
-		check(NumProcessedBindPoints == BindingData.Num());	
+		check(NumProcessedBindPoints == BindingData.Num());
 	}
 
 
@@ -800,7 +784,7 @@ namespace UE::Mutable::Private
 
 		// Early out if nothing will be modified and the vertices discarted.
 		const bool bSkeletonModification = Mesh->GetSkeleton() && bReshapeSkeleton;
-		const bool bPhysicsModification = (Mesh->GetPhysicsBody() || Mesh->AdditionalPhysicsBodies.Num()) && bReshapePhysicsVolumes;
+		const bool bPhysicsModification = Mesh->GetPhysicsBody() && bReshapePhysicsVolumes;
 
 		if (!bReshapeVertices && !bSkeletonModification && !bPhysicsModification)
 		{
@@ -896,9 +880,8 @@ namespace UE::Mutable::Private
 
 		// Transform physics volumes based on the deformed sampling points.
 		const FPhysicsBody* OldPhysicsBody = Mesh->PhysicsBody.Get();
-		const int32 AdditionalPhysicsBodiesNum = Mesh->AdditionalPhysicsBodies.Num();
 
-		if (bReshapePhysicsVolumes && Mesh->GetSkeleton() && (OldPhysicsBody || AdditionalPhysicsBodiesNum))
+		if (bReshapePhysicsVolumes && Mesh->GetSkeleton() && OldPhysicsBody)
 		{	
 			MUTABLE_CPUPROFILER_SCOPE(ReshapePhysicsBodies);
 			
@@ -943,7 +926,7 @@ namespace UE::Mutable::Private
 						(const int32*)PhyiscsBindOffsetsBuffer.GetBufferData(0), 
 					    PhyiscsBindOffsetsBuffer.GetElementCount());
 
-				ApplyToAllPhysicsBodies(*Mesh, *Mesh->GetSkeleton(), BindingData, UsedIndices, Offsets, TargetShape, MessageLogger);
+				ApplyToMeshPhysicsBody(*Mesh, *Mesh->GetSkeleton(), BindingData, UsedIndices, Offsets, TargetShape, MessageLogger);
 			}
 		}
 

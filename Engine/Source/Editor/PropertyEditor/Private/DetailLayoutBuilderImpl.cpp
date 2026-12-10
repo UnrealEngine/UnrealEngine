@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "DetailLayoutBuilderImpl.h"
 #include "CategoryPropertyNode.h"
@@ -418,6 +419,21 @@ void FDetailLayoutBuilderImpl::GenerateDetailLayout()
 		}
 
 		SubCategoryMap.Empty();
+
+		// EditCategory() moves entries to CustomCategoryMap, bypassing the dedup pass.
+		// Fold pipe-named ones back so they end up in SubCategoryMap as intended.
+		FString CustomCategoryNameStr;
+		for (FCategoryMap::TIterator It(CustomCategoryMap); It; ++It)
+		{
+			CustomCategoryNameStr.Reset();
+			It.Key().AppendString(CustomCategoryNameStr);
+			int32 PipeIndex = INDEX_NONE;
+			if (CustomCategoryNameStr.FindChar(FPropertyNodeConstants::CategoryDelimiterChar, PipeIndex))
+			{
+				DefaultCategoryMap.Add(It.Key(), It.Value());
+				It.RemoveCurrent();
+			}
+		}
 
 		for (FCategoryMap::TIterator It(DefaultCategoryMap); It; ++It)
 		{

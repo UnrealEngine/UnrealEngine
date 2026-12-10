@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "/Engine/Private/Common.ush"
 #include "/Engine/Private/SceneData.ush"
@@ -24,10 +25,15 @@ Buffer<uint> HashToCollisionGroups;
 uint MaxRetraces;
 
 #if NIAGARA_SUPPORTS_COLLISION_GROUPS
-bool FindCollisionGroup(int GPUSceneIndexId, out int CollisionGroup)
+bool FindCollisionGroup(uint GPUSceneInstanceId, out uint CollisionGroup)
 {
-	uint Index = MurmurMix(GPUSceneIndexId);
-	if (HashTableFind(GPUSceneIndexId, Index))
+	uint PrimitiveId;
+	uint InstanceFlags;
+	LoadInstancePrimitiveIdAndFlags(GPUSceneInstanceId, PrimitiveId, InstanceFlags);
+
+	// Collision groups are keyed by PrimitiveId so every instance of a primitive resolves to the same group.
+	uint Index = MurmurMix(PrimitiveId);
+	if (HashTableFind(PrimitiveId, Index))
 	{
 		CollisionGroup = HashToCollisionGroups[Index];
 		return true;
@@ -97,20 +103,20 @@ RAY_TRACING_ENTRY_RAYGEN(NiagaraCollisionRayTraceRG)
 				); 
 			#endif
 
-			uint PrimCollisionGroup; 
-			if (FindCollisionGroup(Payload.GPUSceneInstanceId, PrimCollisionGroup))
+			// Discard hits on primitives assigned to the same group as ray by attempting to recast just infront of it.
+			// Misses and hits on other (or no) groups are final, retracing them would return the same result.
+			uint PrimCollisionGroup;
+			if (Payload.IsHit()
+				&& FindCollisionGroup(Payload.GPUSceneInstanceId, PrimCollisionGroup)
+				&& PrimCollisionGroup == RayCollisionGroup)
 			{
-				//If we collide with something of a different group to the Ray then break and allow the collision. Otherwise loop and attempt to recast just infront of the hit we're discarding.
-				if (PrimCollisionGroup == RayCollisionGroup)
-				{
-					Ray.TMin = asfloat(asuint(Payload.HitT) + 1);
-					//Clear the hit state on the payload in case we don't attempt a retrace
-					Payload.HitT = -1;
-				}
-				else
-				{
-					break;
-				}
+				Ray.TMin = asfloat(asuint(Payload.HitT) + 1);
+				// Clear the hit state on the payload in case we don't attempt a retrace
+				Payload.HitT = -1;
+			}
+			else
+			{
+				break;
 			}
 		}
 	}

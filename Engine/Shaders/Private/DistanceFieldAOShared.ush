@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 	DistanceFieldAOShared.ush
@@ -43,25 +44,40 @@ uint2 TileListGroupSize;
 Texture2D DistanceFieldNormalTexture;
 SamplerState DistanceFieldNormalSampler;
 
-float4 EncodeDownsampledGBuffer(in float3 WorldNormal, float SceneDepth)
+float4 EncodeDownsampledGBuffer(in float3 WorldNormal, float DeviceZ)
 {
+	bool bValid = DeviceZ > 0.0;
+	float SceneDepth = ConvertFromDeviceZ(DeviceZ);
+
 	#if METAL_ES3_1_PROFILE 
 		// clamp max depth to avoid #inf
 		SceneDepth = min(SceneDepth, 65500.0f);
 	#endif
-	return float4(WorldNormal, SceneDepth);
+
+	return float4(WorldNormal, bValid ? SceneDepth : -SceneDepth);
 } 
 
-void GetDownsampledGBuffer(float2 ScreenUV, out float3 OutNormal, out float OutDepth)
+struct FDownsampledGBuffer
+{
+	float3 WorldNormal;
+	float SceneDepth;
+	bool bValid;
+};
+
+FDownsampledGBuffer GetDownsampledGBuffer(float2 ScreenUV)
 {
 	float4 TextureValue = Texture2DSampleLevel(DistanceFieldNormalTexture, DistanceFieldNormalSampler, ScreenUV, 0);
-	OutNormal = TextureValue.xyz;
-	OutDepth = TextureValue.w;
+
+	FDownsampledGBuffer Out;
+	Out.WorldNormal = TextureValue.xyz;
+	Out.SceneDepth = abs(TextureValue.w);
+	Out.bValid = TextureValue.w > 0.0;
+	return Out;
 }
 
 float GetDownsampledDepth(float2 ScreenUV)
 {
-	return abs(Texture2DSampleLevel(DistanceFieldNormalTexture, DistanceFieldNormalSampler, ScreenUV, 0).w);
+	return GetDownsampledGBuffer(ScreenUV).SceneDepth;
 }
 
 float2 BaseLevelTexelSize;

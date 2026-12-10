@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "MVVM/ViewModels/TrackModel.h"
 
@@ -216,7 +217,7 @@ void FTrackModel::ForceUpdate()
 				SectionModel = SectionModelStorage->CreateModelForSection(Section, SectionInterface);
 				bNeedsLayout = true;
 			}
-			else
+			else if (SectionModel)
 			{
 				TViewModelPtr<IOutlinerExtension> Outliner = SectionModel->FindAncestorOfType<IOutlinerExtension>();
 				if (Outliner && (Outliner->IsExpanded() == false))
@@ -416,8 +417,10 @@ FSortingKey FTrackModel::GetSortingKey() const
 
 void FTrackModel::SetCustomOrder(int32 InCustomOrder)
 {
-	if (UMovieSceneTrack* Track = GetTrack())
+	UMovieSceneTrack* const Track = GetTrack();
+	if (Track && Track->GetSortingOrder() != InCustomOrder)
 	{
+		Track->Modify();
 		Track->SetSortingOrder(InCustomOrder);
 	}
 }
@@ -835,7 +838,7 @@ void FTrackModel::BuildContextMenu(FMenuBuilder& MenuBuilder)
 	WeakTracks.Add(Track);
 	SequencerHelpers::BuildEditTrackMenu(Sequencer, WeakTracks, MenuBuilder, true);
 
-	if (Track->GetSupportedBlendTypes().Num() > 0)
+	if (CanAddSectionsFromTrackMenu())
 	{
 		SequencerHelpers::BuildNewSectionMenu(Sequencer, 1, GetTrack(), MenuBuilder);
 	}
@@ -851,6 +854,12 @@ void FTrackModel::BuildContextMenu(FMenuBuilder& MenuBuilder)
 	}
 
 	FOutlinerItemModel::BuildContextMenu(MenuBuilder);
+}
+
+bool FTrackModel::CanAddSectionsFromTrackMenu() const
+{
+	const UMovieSceneTrack* Track = GetTrack();
+	return Track && Track->GetSupportedBlendTypes().Num() > 0;
 }
 
 void FTrackModel::BuildSidebarMenu(FMenuBuilder& MenuBuilder)
@@ -883,7 +892,7 @@ void FTrackModel::BuildSidebarMenu(FMenuBuilder& MenuBuilder)
 	SequencerHelpers::BuildEditTrackMenu(Sequencer, WeakTracks, MenuBuilder, false);
 
 
-	if (Track->GetSupportedBlendTypes().Num() > 0)
+	if (CanAddSectionsFromTrackMenu())
 	{
 		SequencerHelpers::BuildNewSectionMenu(Sequencer, 1, GetTrack(), MenuBuilder);
 	}

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Misc/OutputDeviceRedirector.h"
 
@@ -219,22 +220,22 @@ struct FOutputDeviceRedirectorState
 		return LocalPanicThreadId == MAX_uint32 || LocalPanicThreadId == ThreadId;
 	}
 
-	void AddOutputDevice(FOutputDevice* OutputDevice);
-	void RemoveOutputDevice(FOutputDevice* OutputDevice);
+	AUTORTFM_DISABLE void AddOutputDevice(FOutputDevice* OutputDevice);
+	AUTORTFM_DISABLE void RemoveOutputDevice(FOutputDevice* OutputDevice);
 
-	bool TryStartThread();
-	bool TryStopThread();
+	AUTORTFM_DISABLE bool TryStartThread();
+	AUTORTFM_DISABLE bool TryStopThread();
 
-	void ThreadLoop();
+	AUTORTFM_DISABLE void ThreadLoop();
 
-	void ConditionalFlushBufferedItems(EOutputDeviceRedirectorFlushOptions Options);
-	void FlushBufferedItems();
+	AUTORTFM_DISABLE void ConditionalFlushBufferedItems(EOutputDeviceRedirectorFlushOptions Options);
+	AUTORTFM_DISABLE void FlushBufferedItems();
 
 	template <typename VisitorType>
-	void FlushBufferedItemsTo(VisitorType&& Visitor);
+	AUTORTFM_DISABLE void FlushBufferedItemsTo(VisitorType&& Visitor);
 
-	uint64 CreateFence();
-	void WaitFence(uint64 Index);
+	AUTORTFM_DISABLE uint64 CreateFence();
+	AUTORTFM_DISABLE void WaitFence(uint64 Index);
 
 	template <typename OutputDevicesType, typename FunctionType, typename... ArgTypes>
 	FORCEINLINE void BroadcastTo(
@@ -255,9 +256,9 @@ struct FOutputDeviceRedirectorState
 		}
 	}
 
-	FORCENOINLINE bool EnableBacklog(bool bEnable);
-	FORCENOINLINE void AddToBacklog(const FLogRecord& Record);
-	FORCENOINLINE void AddToBacklog(const TCHAR* Data, ELogVerbosity::Type Verbosity, const FName& Category, double Time);
+	AUTORTFM_DISABLE FORCENOINLINE bool EnableBacklog(bool bEnable);
+	AUTORTFM_DISABLE FORCENOINLINE void AddToBacklog(const FLogRecord& Record);
+	AUTORTFM_DISABLE FORCENOINLINE void AddToBacklog(const TCHAR* Data, ELogVerbosity::Type Verbosity, const FName& Category, double Time);
 	FORCENOINLINE void SerializeBacklog(TNotNull<FOutputDevice*> OutputDevice);
 };
 
@@ -425,7 +426,6 @@ private:
 	bool bLocked = false;
 };
 
-UE_AUTORTFM_NOAUTORTFM
 void FOutputDeviceRedirectorState::AddOutputDevice(FOutputDevice* OutputDevice)
 {
 	const auto AddTo = [OutputDevice](TArray<FOutputDevice*>& OutputDevices, TBitArray<TInlineAllocator<1>>& Flags)
@@ -447,7 +447,6 @@ void FOutputDeviceRedirectorState::AddOutputDevice(FOutputDevice* OutputDevice)
 	}
 }
 
-UE_AUTORTFM_NOAUTORTFM
 void FOutputDeviceRedirectorState::RemoveOutputDevice(FOutputDevice* OutputDevice)
 {
 	const auto RemoveFrom = [OutputDevice](TArray<FOutputDevice*>& OutputDevices, TBitArray<TInlineAllocator<1>>& Flags)
@@ -463,7 +462,6 @@ void FOutputDeviceRedirectorState::RemoveOutputDevice(FOutputDevice* OutputDevic
 	RemoveFrom(UnbufferedOutputDevices, UnbufferedOutputDevicesCanBeUsedOnPanicThread);
 }
 
-UE_AUTORTFM_NOAUTORTFM
 bool FOutputDeviceRedirectorState::TryStartThread()
 {
 	if (FWriteScopeLock ThreadScopeLock(ThreadLock); !bThreadStarted.exchange(true, std::memory_order_relaxed))
@@ -473,7 +471,6 @@ bool FOutputDeviceRedirectorState::TryStartThread()
 	return true;
 }
 
-UE_AUTORTFM_NOAUTORTFM
 bool FOutputDeviceRedirectorState::TryStopThread()
 {
 	if (FWriteScopeLock ThreadScopeLock(ThreadLock); bThreadStarted.exchange(false, std::memory_order_relaxed))
@@ -484,7 +481,6 @@ bool FOutputDeviceRedirectorState::TryStopThread()
 	return true;
 }
 
-UE_AUTORTFM_NOAUTORTFM
 void FOutputDeviceRedirectorState::ThreadLoop()
 {
 	const uint32 ThreadId = FPlatformTLS::GetCurrentThreadId();
@@ -513,7 +509,6 @@ void FOutputDeviceRedirectorState::ThreadLoop()
 	}
 }
 
-UE_AUTORTFM_NOAUTORTFM
 void FOutputDeviceRedirectorState::ConditionalFlushBufferedItems(EOutputDeviceRedirectorFlushOptions Options)
 {
 	if (FReadScopeLock Lock(ThreadLock); bThreadStarted.load(std::memory_order_relaxed))
@@ -534,7 +529,6 @@ void FOutputDeviceRedirectorState::ConditionalFlushBufferedItems(EOutputDeviceRe
 	}
 }
 
-UE_AUTORTFM_NOAUTORTFM
 void FOutputDeviceRedirectorState::FlushBufferedItems()
 {
 	if (!BufferedItemCount.load(std::memory_order_relaxed))
@@ -565,7 +559,6 @@ void FOutputDeviceRedirectorState::FlushBufferedItems()
 }
 
 template <typename VisitorType>
-UE_AUTORTFM_NOAUTORTFM
 void FOutputDeviceRedirectorState::FlushBufferedItemsTo(VisitorType&& Visitor)
 {
 	if (!BufferedItemCount.load(std::memory_order_relaxed))
@@ -616,7 +609,6 @@ void FOutputDeviceRedirectorState::FlushBufferedItemsTo(VisitorType&& Visitor)
 	}
 }
 
-UE_AUTORTFM_NOAUTORTFM
 uint64 FOutputDeviceRedirectorState::CreateFence()
 {
 	uint64 Index = FenceCreateIndex.fetch_add(1, std::memory_order_relaxed) + 1;
@@ -628,7 +620,6 @@ uint64 FOutputDeviceRedirectorState::CreateFence()
 	return Index;
 }
 
-UE_AUTORTFM_NOAUTORTFM
 void FOutputDeviceRedirectorState::WaitFence(uint64 Index)
 {
 	for (;;)
@@ -649,7 +640,6 @@ void FOutputDeviceRedirectorState::WaitFence(uint64 Index)
 	}
 }
 
-UE_AUTORTFM_NOAUTORTFM
 bool FOutputDeviceRedirectorState::EnableBacklog(bool bEnable)
 {
 	FWriteScopeLock ScopeLock(BacklogLock);
@@ -691,7 +681,6 @@ bool FOutputDeviceRedirectorState::EnableBacklog(bool bEnable)
 	return bWasEnabled;
 }
 
-UE_AUTORTFM_NOAUTORTFM
 void FOutputDeviceRedirectorState::AddToBacklog(const FLogRecord& Record)
 {
 	TStringBuilder<512> Text;
@@ -699,7 +688,6 @@ void FOutputDeviceRedirectorState::AddToBacklog(const FLogRecord& Record)
 	AddToBacklog(*Text, Record.GetVerbosity(), Record.GetCategory(), FPlatformTime::Seconds() - GStartTime);
 }
 
-UE_AUTORTFM_NOAUTORTFM
 void FOutputDeviceRedirectorState::AddToBacklog(
 	const TCHAR* const Data,
 	const ELogVerbosity::Type Verbosity,
@@ -729,17 +717,18 @@ void FOutputDeviceRedirectorState::SerializeBacklog(TNotNull<FOutputDevice*> Out
 
 } // UE::Private
 
-UE_AUTORTFM_NOAUTORTFM // FOutputDeviceRedirector cannot be constructed in a closed transaction
 FOutputDeviceRedirector::FOutputDeviceRedirector()
 	: State(MakePimpl<UE::Private::FOutputDeviceRedirectorState>())
 {
+	AutoRTFM::UnreachableIfClosed();
 }
 
 static bool GWasGLogDestroyed = false;
 
-UE_AUTORTFM_NOAUTORTFM // FOutputDeviceRedirector cannot be destructed in a closed transaction
 FOutputDeviceRedirector::~FOutputDeviceRedirector()
 {
+	AutoRTFM::UnreachableIfClosed();
+
 	if (this == FOutputDeviceRedirector::Get())
 	{
 		GWasGLogDestroyed = true;
@@ -752,9 +741,10 @@ FOutputDeviceRedirector* FOutputDeviceRedirector::Get()
 	return &Singleton;
 }
 
-UE_AUTORTFM_NOAUTORTFM // Not currently supported in a closed transaction
 void FOutputDeviceRedirector::AddOutputDevice(FOutputDevice* OutputDevice)
 {
+	AutoRTFM::UnreachableIfClosed();
+
 	if (OutputDevice)
 	{
 		if (State->bEnableBacklog)
@@ -773,43 +763,43 @@ void FOutputDeviceRedirector::AddOutputDevice(FOutputDevice* OutputDevice)
 	}
 }
 
-UE_AUTORTFM_NOAUTORTFM // Not currently supported in a closed transaction
 void FOutputDeviceRedirector::RemoveOutputDevice(FOutputDevice* OutputDevice)
 {
+	AutoRTFM::UnreachableIfClosed();
+
 	if (OutputDevice)
 	{
 		State->RemoveOutputDevice(OutputDevice);
 	}
 }
 
-UE_AUTORTFM_ALWAYS_OPEN
 bool FOutputDeviceRedirector::IsRedirectingTo(FOutputDevice* OutputDevice)
 {
 	UE::Private::FOutputDevicesReadScopeLock Lock(*State);
 	return State->BufferedOutputDevices.Contains(OutputDevice) || State->UnbufferedOutputDevices.Contains(OutputDevice);
 }
 
-UE_AUTORTFM_ALWAYS_OPEN
 void FOutputDeviceRedirector::FlushThreadedLogs(EOutputDeviceRedirectorFlushOptions Options)
 {
 	State->ConditionalFlushBufferedItems(Options);
 }
 
-UE_AUTORTFM_ALWAYS_OPEN
 void FOutputDeviceRedirector::SerializeBacklog(FOutputDevice* OutputDevice)
 {
 	// Deprecated. Do nothing because AddOutputDevice now serializes the backlog.
 }
 
-UE_AUTORTFM_NOAUTORTFM // Not currently supported in a closed transaction
 bool FOutputDeviceRedirector::EnableBacklog(bool bEnable)
 {
+	AutoRTFM::UnreachableIfClosed();
+
 	return State->EnableBacklog(bEnable);
 }
 
-UE_AUTORTFM_NOAUTORTFM // Not currently supported in a closed transaction
 void FOutputDeviceRedirector::SetCurrentThreadAsPrimaryThread()
 {
+	AutoRTFM::UnreachableIfClosed();
+
 	const uint32 ThreadId = FPlatformTLS::GetCurrentThreadId();
 
 	if (UE::Private::FOutputDevicesPrimaryScopeLock Lock(*State); !Lock.IsLocked() || State->PrimaryThreadId.load(std::memory_order_relaxed) == ThreadId)
@@ -825,13 +815,13 @@ void FOutputDeviceRedirector::SetCurrentThreadAsPrimaryThread()
 	State->TryStopThread();
 }
 
-UE_AUTORTFM_NOAUTORTFM // Not currently supported in a closed transaction
 bool FOutputDeviceRedirector::TryStartDedicatedPrimaryThread()
 {
+	AutoRTFM::UnreachableIfClosed();
+
 	return FApp::ShouldUseThreadingForPerformance() && State->TryStartThread();
 }
 
-UE_AUTORTFM_ALWAYS_OPEN
 void FOutputDeviceRedirector::SerializeRecord(const UE::FLogRecord& Record)
 {
 	using namespace UE::Private;
@@ -878,7 +868,6 @@ void FOutputDeviceRedirector::SerializeRecord(const UE::FLogRecord& Record)
 	}
 }
 
-UE_AUTORTFM_ALWAYS_OPEN
 void FOutputDeviceRedirector::Serialize(const TCHAR* const Data, const ELogVerbosity::Type Verbosity, const FName& Category, const double Time)
 {
 	using namespace UE::Private;
@@ -956,16 +945,16 @@ void FOutputDeviceRedirector::RedirectLog(const FLazyName& Category, ELogVerbosi
 	Serialize(Data, Verbosity, Category, -1.0);
 }
 
-UE_AUTORTFM_NOAUTORTFM
 FOutputDeviceFence FOutputDeviceRedirector::CreateFence()
 {
+	AutoRTFM::UnreachableIfClosed();
+
 	FOutputDeviceFence Fence;
 	Fence.State = State.Get();
 	Fence.Index = State->CreateFence();
 	return Fence;
 }
 
-UE_AUTORTFM_ALWAYS_OPEN
 void FOutputDeviceRedirector::Flush()
 {
 	if (UE::Private::FOutputDevicesPrimaryScopeLock Lock(*State); Lock.IsLocked())
@@ -977,7 +966,6 @@ void FOutputDeviceRedirector::Flush()
 	}
 }
 
-UE_AUTORTFM_ALWAYS_OPEN
 void FOutputDeviceRedirector::Panic()
 {
 	uint32 PreviousThreadId = MAX_uint32;
@@ -1015,9 +1003,10 @@ void FOutputDeviceRedirector::Panic()
 	}
 }
 
-UE_AUTORTFM_NOAUTORTFM // Not currently supported in a closed transaction
 void FOutputDeviceRedirector::TearDown()
 {
+	AutoRTFM::UnreachableIfClosed();
+
 	SetCurrentThreadAsPrimaryThread();
 
 	Flush();
@@ -1046,7 +1035,6 @@ void FOutputDeviceRedirector::TearDown()
 	}
 }
 
-UE_AUTORTFM_ALWAYS_OPEN
 bool FOutputDeviceRedirector::IsBacklogEnabled() const
 {
 	return HasBacklogForCrash();
@@ -1070,6 +1058,8 @@ CORE_API FOutputDeviceRedirector* GetGlobalLogSingleton()
 
 void FOutputDeviceFence::Wait() const
 {
+	AutoRTFM::UnreachableIfClosed();
+
 	State->WaitFence(Index);
 }
 

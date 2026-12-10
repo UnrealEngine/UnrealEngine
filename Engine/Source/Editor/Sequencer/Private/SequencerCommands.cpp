@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "SequencerCommands.h"
 
@@ -80,11 +81,11 @@ void FSequencerCommands::RegisterCommands()
 	UI_COMMAND( ClearSelectionRange, "Clear Selection Range", "Clear the selection range", EUserInterfaceActionType::Button, FInputChord(EModifierKey::Control|EModifierKey::Shift, EKeys::X) );
 	UI_COMMAND( SelectKeysInSelectionRange, "Select Keys in Selection Range", "Select all keys that fall into the selection range", EUserInterfaceActionType::Button, FInputChord() );
 	UI_COMMAND( SelectSectionsInSelectionRange, "Select Sections in Selection Range", "Select all sections that fall into the selection range", EUserInterfaceActionType::Button, FInputChord() );
-	UI_COMMAND( SelectMarkersInSelectionRange, "Select Markers in Selection Range", "Select all markers that fall into the selection range", EUserInterfaceActionType::Button, FInputChord() );
-	UI_COMMAND( SelectAllInSelectionRange, "Select All in Selection Range", "Select all keys and section that fall into the selection range", EUserInterfaceActionType::Button, FInputChord() );
+	UI_COMMAND( SelectMarkersInSelectionRange, "Select Marks and Mark Ranges in Selection Range", "Select all marks and mark ranges that fall into the selection range", EUserInterfaceActionType::Button, FInputChord() );
+	UI_COMMAND( SelectAllInSelectionRange, "Select All in Selection Range", "Select all keys, sections, marks and mark ranges that fall into the selection range", EUserInterfaceActionType::Button, FInputChord() );
 
-	UI_COMMAND( SelectForward, "Select All Keys, Sections and Markers Forward", "Select all keys, sections and markers forward from the current time", EUserInterfaceActionType::Button, FInputChord(EModifierKey::Control, EKeys::RightBracket) );
-	UI_COMMAND( SelectBackward, "Select All Keys, Sections and Markers Backward", "Select all keys, sections and markers backward from the current time", EUserInterfaceActionType::Button, FInputChord(EModifierKey::Control, EKeys::LeftBracket) );
+	UI_COMMAND( SelectForward, "Select All Keys, Sections, Marks and Mark Ranges Forward", "Select all keys, sections, marks and mark ranges forward from the current time", EUserInterfaceActionType::Button, FInputChord(EModifierKey::Control, EKeys::RightBracket) );
+	UI_COMMAND( SelectBackward, "Select All Keys, Sections, Marks and Mark Ranges Backward", "Select all keys, sections, marks and mark ranges backward from the current time", EUserInterfaceActionType::Button, FInputChord(EModifierKey::Control, EKeys::LeftBracket) );
 	UI_COMMAND( SelectNone, "Select None", "Select none", EUserInterfaceActionType::Button, FInputChord(EKeys::Escape));
 
 	UI_COMMAND( AddActorsToSequencer, "Add Actors", "Add actors to sequencer", EUserInterfaceActionType::Button, FInputChord(EModifierKey::Control, EKeys::A) );
@@ -125,13 +126,25 @@ void FSequencerCommands::RegisterCommands()
 	UI_COMMAND( SetKeyGroup, "Key Group", "Key the groups channels/properties when only one of them changes. ie. Keys all three translation channels when only translation Y changes", EUserInterfaceActionType::RadioButton, FInputChord());
 	UI_COMMAND( SetKeyAll, "Key All", "Key all channels/properties when only one of them changes. ie. Keys all translation, rotation, scale channels when only translation Y changes", EUserInterfaceActionType::RadioButton, FInputChord());
 
-	UI_COMMAND( ToggleShowMarkedFrames, "Marked Frames", "Show marked frames.", EUserInterfaceActionType::ToggleButton, FInputChord());
-	UI_COMMAND( ToggleMarkAtPlayPosition, "Toggle Mark", "Sets or clears a mark at the current play position.", EUserInterfaceActionType::Button, FInputChord(EKeys::M) );
-	UI_COMMAND( StepToNextMark, "Step to Next Marked Frame", "Step to the next marked frame", EUserInterfaceActionType::Button, FInputChord(EModifierKey::Control | EModifierKey::Shift, EKeys::Period) );
-	UI_COMMAND( StepToPreviousMark, "Step to Previous Marked Frame", "Step to the previous marked frame", EUserInterfaceActionType::Button, FInputChord(EModifierKey::Control | EModifierKey::Shift, EKeys::Comma) );
-	UI_COMMAND( ToggleMarksLocked, "Marked Frames Locked", "Prevent editing the marked frames.", EUserInterfaceActionType::ToggleButton, FInputChord() );
-	UI_COMMAND( ToggleShowMarkedFramesGlobally, "Marked Frames Globally", "Makes marked frames in this sub-sequence visible in parent/sibling sequences for the current editor session.", EUserInterfaceActionType::ToggleButton, FInputChord() );
-	UI_COMMAND( ClearGlobalMarkedFrames, "Clear Global Marked Frames", "Set all marked frames in all sub-sequences to not be globally displayed.", EUserInterfaceActionType::Button, FInputChord() );
+	UI_COMMAND( ToggleShowMarkedFrames, "Marks and Mark Ranges", "Show marks and mark ranges.", EUserInterfaceActionType::ToggleButton, FInputChord());
+	UI_COMMAND( ToggleMarkAtPlayPosition, "Toggle Mark", "Adds a mark at the current play position. When exactly one mark starts on that frame it is deleted instead, and when two or more start there the command does nothing. Mark ranges on that frame are left alone.", EUserInterfaceActionType::Button, FInputChord(EKeys::M), FInputChord(EModifierKey::Control | EModifierKey::Shift, EKeys::M) );
+	UI_COMMAND( ToggleMarkAtPlayPositionWithoutDialog, "Toggle Mark without Dialog", "Adds a mark at the current play position without opening the mark edit dialog. When exactly one mark starts on that frame it is deleted instead, and when two or more start there the command does nothing. Mark ranges on that frame are left alone.", EUserInterfaceActionType::Button, FInputChord(EModifierKey::Shift, EKeys::M) );
+	UI_COMMAND( ToggleMarkRangeAtPlayPosition, "Toggle Mark Range", "Adds a mark range starting at the current play position. When exactly one mark range starts on that frame it is deleted instead, and when two or more start there the command does nothing. Single marks on that frame are left alone.", EUserInterfaceActionType::Button, FInputChord(EModifierKey::Control | EModifierKey::Shift, EKeys::R) );
+	UI_COMMAND( AddMarkedFrameFromSelection, "Add Mark or Mark Range from Selection", "Create a mark range that spans the selected keys, sections, marks, mark ranges, and tracks, or a mark when the selection is a single frame.", EUserInterfaceActionType::Button, FInputChord() );
+	UI_COMMAND( SetViewRangeFromMarkRange, "Set View Range from Mark Range", "Frame the Sequencer view range to the selected mark range's start and end frames.", EUserInterfaceActionType::Button, FInputChord(EModifierKey::Control | EModifierKey::Alt, EKeys::F) );
+	UI_COMMAND( SetSelectionRangeFromMarkRange, "Set Selection Range from Mark Range", "Set the active selection range to the selected mark range's start and end frames.", EUserInterfaceActionType::Button, FInputChord(EModifierKey::Control | EModifierKey::Alt, EKeys::G) );
+	UI_COMMAND( SelectAllKeysInMarkRange, "Select All Keys in Mark Range", "Select keys on visible filtered tracks that fall within the selected mark range.", EUserInterfaceActionType::Button, FInputChord(EModifierKey::Control | EModifierKey::Alt, EKeys::A) );
+	UI_COMMAND( CycleMarkedFrameDisplayMode, "Cycle Display", "Cycle mark and mark range display between Hidden, Stack, Compact, and Layer.", EUserInterfaceActionType::Button, FInputChord(EModifierKey::Control | EModifierKey::Shift, EKeys::Five) );
+	UI_COMMAND( SetMarkedFrameDisplayMode_Hidden, "Hidden", "Hide all marks, mark ranges, and the mark timeline area.", EUserInterfaceActionType::RadioButton, FInputChord(EModifierKey::Control | EModifierKey::Shift, EKeys::One) );
+	UI_COMMAND( SetMarkedFrameDisplayMode_Stack, "Stack", "Draw marks and mark ranges over each other without adding rows.", EUserInterfaceActionType::RadioButton, FInputChord(EModifierKey::Control | EModifierKey::Shift, EKeys::Two) );
+	UI_COMMAND( SetMarkedFrameDisplayMode_Compact, "Compact", "Use available rows and place non-overlapping mark ranges on the same row.", EUserInterfaceActionType::RadioButton, FInputChord(EModifierKey::Control | EModifierKey::Shift, EKeys::Three) );
+	UI_COMMAND( SetMarkedFrameDisplayMode_Layer, "Layer", "Draw each mark range on its own row.", EUserInterfaceActionType::RadioButton, FInputChord(EModifierKey::Control | EModifierKey::Shift, EKeys::Four) );
+	UI_COMMAND( StepToNextMark, "Step to Next Mark or Mark Range", "Step to the next mark or mark range", EUserInterfaceActionType::Button, FInputChord(EModifierKey::Control | EModifierKey::Shift, EKeys::Period) );
+	UI_COMMAND( StepToPreviousMark, "Step to Previous Mark or Mark Range", "Step to the previous mark or mark range", EUserInterfaceActionType::Button, FInputChord(EModifierKey::Control | EModifierKey::Shift, EKeys::Comma) );
+	UI_COMMAND( ToggleSyncSelectionRangeToMarkRange, "Sync Selection Range to Mark Range", "Set the selection range to a mark range's start and end frames when that mark range is clicked or stepped to. If the sequence has no selection range yet, playback switches to Loop Selection Range.", EUserInterfaceActionType::ToggleButton, FInputChord(EModifierKey::Control | EModifierKey::Shift, EKeys::L) );
+	UI_COMMAND( ToggleMarksLocked, "Marks and Mark Ranges Locked", "Prevent moving and editing marks and mark ranges in this sequence. Marks and mark ranges can still be added and deleted.", EUserInterfaceActionType::ToggleButton, FInputChord() );
+	UI_COMMAND( ToggleShowMarkedFramesGlobally, "Marks and Mark Ranges Globally", "Makes marks and mark ranges in this sub-sequence visible in parent/sibling sequences for the current editor session.", EUserInterfaceActionType::ToggleButton, FInputChord() );
+	UI_COMMAND( ClearGlobalMarkedFrames, "Clear Global Marks and Mark Ranges", "Set all marks and mark ranges in all sub-sequences to not be globally displayed.", EUserInterfaceActionType::Button, FInputChord() );
 
 	UI_COMMAND( ToggleAutoScroll, "Auto Scroll", "Toggle auto-scroll: When enabled, automatically scrolls the sequencer view to keep the current time visible", EUserInterfaceActionType::ToggleButton, FInputChord(EModifierKey::Shift, EKeys::S) );
 
@@ -149,12 +162,12 @@ void FSequencerCommands::RegisterCommands()
 	UI_COMMAND( ToggleShowInfoButton, "Info Button", "Enables and disables showing the information button in the playback controls", EUserInterfaceActionType::ToggleButton, FInputChord());
 	UI_COMMAND( ToggleIsSnapEnabled, "Enable Snapping", "Enables and disables snapping", EUserInterfaceActionType::ToggleButton, FInputChord() );
 
-	UI_COMMAND( ToggleSnapKeyTimesToElements, "Snap Keys to Elements", "Snap keys to other keys, sections, markers, playback range, selection range, playhead, and previous position", EUserInterfaceActionType::ToggleButton, FInputChord() );
-	UI_COMMAND( ToggleSnapSectionTimesToElements, "Snap Sections to Elements", "Snap sections to other sections, keys, markers, playback range, selection range, and playhead", EUserInterfaceActionType::ToggleButton, FInputChord() );
+	UI_COMMAND( ToggleSnapKeyTimesToElements, "Snap Keys to Elements", "Snap keys to other keys, sections, marks, mark ranges, playback range, selection range, playhead, and previous position", EUserInterfaceActionType::ToggleButton, FInputChord() );
+	UI_COMMAND( ToggleSnapSectionTimesToElements, "Snap Sections to Elements", "Snap sections to other sections, keys, marks, mark ranges, playback range, selection range, and playhead", EUserInterfaceActionType::ToggleButton, FInputChord() );
 
 	UI_COMMAND( ToggleSnapPlayTimeToKeys, "Snap to Keys While Scrubbing", "Snap the playhead to keys of the selected track while scrubbing", EUserInterfaceActionType::ToggleButton, FInputChord() );
 	UI_COMMAND( ToggleSnapPlayTimeToSections, "Snap to Sections While Scrubbing", "Snap the playhead to section bounds while scrubbing", EUserInterfaceActionType::ToggleButton, FInputChord() );
-	UI_COMMAND( ToggleSnapPlayTimeToMarkers, "Snap to Markers While Scrubbing", "Snap the playhead to markers while scrubbing", EUserInterfaceActionType::ToggleButton, FInputChord() );
+	UI_COMMAND( ToggleSnapPlayTimeToMarkers, "Snap to Marks and Mark Ranges While Scrubbing", "Snap the playhead to marks and mark ranges while scrubbing", EUserInterfaceActionType::ToggleButton, FInputChord() );
 	UI_COMMAND( ToggleSnapPlayTimeToPressedKey, "Snap to the Pressed Key", "Snap the playhead to the pressed key", EUserInterfaceActionType::ToggleButton, FInputChord() );
 	UI_COMMAND( ToggleSnapPlayTimeToDraggedKey, "Snap to the Dragged Key", "Snap the playhead to the dragged key", EUserInterfaceActionType::ToggleButton, FInputChord() );
 

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 #pragma once
 
 #include "Chaos/Core.h"
@@ -14,6 +15,7 @@ namespace Chaos
 		enum class ESolverPartitionManagerType : uint8
 		{
 			GreedyConstraintColoring,
+			SpatialRegions, // spatial region partitioning
 		};
 
 		// Stable counting sort: groups Elements into contiguous blocks by partition index, preserving the original relative order of elements within each block.
@@ -152,6 +154,53 @@ namespace Chaos
 			 * This is equivalent to the prefix sum of all colors.
 			 */
 			TArray<int32> ColorStartIndices;
+		};
+
+		/**
+		 * spatial region partitioning: K slab regions along the longest axis of the
+		 * container's awake dynamic bodies, cut by cumulative constraint count. Serial batch 0 holds the K regions, solved in parallel
+		 * (a constraint whose awake dynamic bodies all lie in one region belongs to it); serial batch 1 holds the boundary constraints
+		 * (awake dynamic bodies in two regions), solved by one task after them in every sweep. No two constraints solved at the same
+		 * time share an awake dynamic body: static, kinematic and sleeping bodies have zero inverse mass in the solver and are never
+		 * written. Within a region the island's order is kept (stable partition sort). Deterministic for a fixed region count.
+		 */
+		class FSpatialRegionPartitioning : public FSolverPartitionManager
+		{
+		public:
+			FSpatialRegionPartitioning(Chaos::FConstraintContainerSolver& ContainerIn, FPasskey Passkey);
+			virtual ESolverPartitionManagerType GetType(FPasskey Passkey) const override final { return ESolverPartitionManagerType::SpatialRegions; }
+
+			UE_INTERNAL virtual int32 PreparePartitions() override final;
+
+		private:
+			void Reset();
+			bool SortBodiesParallel(const int32 NumBodies); // parallel prepare
+
+			TArray<const FGeometryParticleHandle*> ConstrainedParticles; // 2 per constraint
+			TArray<int32> SlotBody;        // per particle slot: index into the awake dynamic bodies, or INDEX_NONE
+			TArray<int32> SlotUniqueIdx;   // per particle slot: UniqueIdx of an awake dynamic particle, else INDEX_NONE (parallel particle reads)
+			TArray<FVec3> SlotX;           // per particle slot: its position, for awake dynamic particles (parallel particle reads)
+			TArray<int32> BodyUniqueIdx;   // awake dynamic bodies, in first-appearance order
+			TArray<FReal> BodyKey;         // position along the split axis
+			TArray<FVec3> BodyPos;
+			TArray<int32> BodyWeight;      // constraints owned by the body
+			TArray<int32> BodyRegion;
+			TArray<int32> BodyOrder;
+			TArray<int32> UniqueIdxToBody; // grow-only direct table; the slots set are cleared after each use
+			TArray<int32> PartitionIndices;
+			TArray<int32> PrefixSum;
+			TArray<int32> Counts;
+
+			// parallel prepare (p.Chaos.Solver.ParallelPrepare): the bodies' sort items (key, UniqueIdx, body) for the parallel
+			// chunk sort and merge, and the per-chunk partition counts
+			struct FBodySortItem
+			{
+				FReal Key;
+				int32 UniqueIdx;
+				int32 Body;
+			};
+			TArray<FBodySortItem> BodySortItems;
+			TArray<int32> ChunkCounts;
 		};
 
 	}

@@ -1,9 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
+#include "HAL/PlatformCrt.h"
 #include "HAL/PlatformCrt.h"
 #include "Misc/AssertionMacros.h"
 #include "MuR/Operations.h"
-#include "MuR/Parameters.h"
 #include "MuR/Parameters.h"
 #include "MuR/Ptr.h"
 #include "MuR/RefCounted.h"
@@ -12,10 +13,11 @@
 #include "MuT/ASTOpConstantBool.h"
 #include "MuT/ASTOpParameter.h"
 #include "MuT/ASTOpBoolAnd.h"
+#include "MuT/ASTOpBoolOr.h"
 #include "MuT/ASTOpBoolNot.h"
+#include "MuT/ASTOpBoolIsStrongObjectNull.h"
 #include "MuT/CodeGenerator.h"
 #include "MuT/NodeBool.h"
-#include "MuT/NodeRange.h"
 
 
 namespace UE::Mutable::Private
@@ -33,14 +35,10 @@ namespace UE::Mutable::Private
 		FGeneratedCacheKey Key;
 		Key.Node = Untyped;
 		Key.Options = Options;
+		if (TOptional<FBoolGenerationResult> Found = GeneratedBools.Find(Key))
 		{
-			UE::TUniqueLock Lock(GeneratedBools.Mutex);
-			FGeneratedBoolsMap::ValueType* Found = GeneratedBools.Map.Find(Key);
-			if (Found)
-			{
-				Result = *Found;
-				return;
-			}
+			Result = *Found;
+			return;
 		}
 
 		// Generate for each different type of node
@@ -64,16 +62,33 @@ namespace UE::Mutable::Private
 			const NodeBoolAnd* From = static_cast<const NodeBoolAnd*>(Untyped.get());
 			GenerateBool_And(Result, Options, From);
 		}
+		else if (Untyped->GetType() == NodeBoolOr::GetStaticType())
+		{
+			const NodeBoolOr* From = static_cast<const NodeBoolOr*>(Untyped.get());
+			GenerateBool_Or(Result, Options, From);
+		}
+		else if (Untyped->GetType() == NodeBoolIsSkeletalMeshObjectNull::GetStaticType())
+		{
+			const NodeBoolIsSkeletalMeshObjectNull* From = static_cast<const NodeBoolIsSkeletalMeshObjectNull*>(Untyped.get());
+			GenerateBool_IsSkeletalMeshObjectNull(Result, Options, From);
+		}
+		else if (Untyped->GetType() == NodeBoolIsImageObjectNull::GetStaticType())
+		{
+			const NodeBoolIsImageObjectNull* From = static_cast<const NodeBoolIsImageObjectNull*>(Untyped.get());
+			GenerateBool_IsImageObjectNull(Result, Options, From);
+		}
+		else if (Untyped->GetType() == NodeBoolIsMaterialObjectNull::GetStaticType())
+		{
+			const NodeBoolIsMaterialObjectNull* From = static_cast<const NodeBoolIsMaterialObjectNull*>(Untyped.get());
+			GenerateBool_IsMaterialObjectNull(Result, Options, From);
+		}
 		else
 		{
 			check(false);
 		}
 
 		// Cache the result
-		{
-			UE::TUniqueLock Lock(GeneratedBools.Mutex);
-			GeneratedBools.Map.Add(Key, Result);
-		}
+		Result = GeneratedBools.FindOrAdd(Key, Result);
 	}
 
 
@@ -114,17 +129,6 @@ namespace UE::Mutable::Private
 			}
 		}
 
-		if (!Found)
-		{
-			// Generate the code for the ranges
-			for (int32 a = 0; a < Node->Ranges.Num(); ++a)
-			{
-				FRangeGenerationResult RangeResult;
-				GenerateRange(RangeResult, Options, Node->Ranges[a]);
-				op->Ranges.Emplace(op.get(), RangeResult.sizeOp, RangeResult.rangeName, RangeResult.rangeUID);
-			}
-		}
-
 		result.op = op;
 	}
 
@@ -154,6 +158,60 @@ namespace UE::Mutable::Private
 
 		result.op = op;
 	}
+	
+	void CodeGenerator::GenerateBool_Or(FBoolGenerationResult& result, const FGenericGenerationOptions& Options, const Ptr<const NodeBoolOr>& Node)
+	{
+		Ptr<ASTOpBoolOr> op = new ASTOpBoolOr;
 
+		FBoolGenerationResult ChildResult;
+		GenerateBool(ChildResult, Options, Node->A);
+		op->A = ChildResult.op;
+
+		GenerateBool(ChildResult, Options, Node->B);
+		op->B = ChildResult.op;
+
+		result.op = op;
+	}
+
+	void CodeGenerator::GenerateBool_IsSkeletalMeshObjectNull(FBoolGenerationResult& Result, const FGenericGenerationOptions& Options, const Ptr<const NodeBoolIsSkeletalMeshObjectNull>& Node)
+	{
+		FSkeletalMeshObjectGenerationResult ObjectResult;
+		const FSkeletalMeshGenerationOptions ObjectOptions(Options, nullptr);
+		GenerateSkeletalMeshObject(ObjectResult, ObjectOptions, Node->Object);
+
+		GenerateBool_IsStrongObjectNull(Result, ObjectResult.SkeletalMeshOp, Node->GetMessageContext());
+	}
+
+	void CodeGenerator::GenerateBool_IsImageObjectNull(FBoolGenerationResult& Result, const FGenericGenerationOptions& Options, const Ptr<const NodeBoolIsImageObjectNull>& Node)
+	{
+		FImageGenerationOptions ObjectOptions(-1, -1);
+		ObjectOptions.GenericOptions = Options;
+		const Ptr<ASTOp> ObjectOp = GenerateImageObject(ObjectOptions, Node->Object.get());
+
+		GenerateBool_IsStrongObjectNull(Result, ObjectOp, Node->GetMessageContext());
+	}
+
+	void CodeGenerator::GenerateBool_IsMaterialObjectNull(FBoolGenerationResult& Result, const FGenericGenerationOptions& Options, const Ptr<const NodeBoolIsMaterialObjectNull>& Node)
+	{
+		FMaterialObjectGenerationResult ObjectResult;
+		GenerateMaterialObject(ObjectResult, Options, Node->Object);
+
+		GenerateBool_IsStrongObjectNull(Result, ObjectResult.MaterialObjectOp, Node->GetMessageContext());
+	}
+
+	void CodeGenerator::GenerateBool_IsStrongObjectNull(FBoolGenerationResult& Result, const Ptr<ASTOp>& ObjectOp, const void* MessageContext)
+	{
+		// Without an object op the runtime would have no object to check
+		if (!ObjectOp)
+		{
+			Result.op = GenerateMissingBoolCode(TEXT("Is Null object"), true, MessageContext);
+			return;
+		}
+
+		Ptr<ASTOpBoolIsStrongObjectNull> IsNullASTOp = new ASTOpBoolIsStrongObjectNull;
+		IsNullASTOp->Object = ObjectOp;
+
+		Result.op = IsNullASTOp;
+	}
 
 }

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 
 #include "InstancedActorsInitializerProcessor.h"
@@ -37,7 +38,7 @@ void UInstancedActorsInitializerProcessor::ConfigureQueries(const TSharedRef<FMa
 * is initialized.
 */
 template<bool bApplyManagerTranslationOnly, bool bFilterInstanceTransforms>
-void InitInstanceFragments(UInstancedActorsData* InstanceData, int32& NextInstanceIndex, const FVector& ManagerLocation
+void InitInstanceFragments(UInstancedActorsData* InstanceData, const int32 InstanceDataId, int32& NextInstanceIndex, const FVector& ManagerLocation
 	, const FTransform& ManagerTransform, FMassExecutionContext& Context, TArray<FMassEntityHandle>& InOutEntitiesToSignal)
 {
 	const int32 NumEntities = Context.GetNumEntities();
@@ -81,7 +82,6 @@ void InitInstanceFragments(UInstancedActorsData* InstanceData, int32& NextInstan
 		InstancedActorFragment.InstanceIndex = FInstancedActorsInstanceIndex(NextInstanceIndex);
 		InstanceData->Entities[NextInstanceIndex] = EntityHandle;
 
-		const int32 InstanceDataId = Manager.GetAllInstanceData().Find(InstanceData);
 		check(InstanceDataId != INDEX_NONE);
 		MassActorInstanceFragment.Handle = FActorInstanceHandle::MakeDehydratedActorHandle(Manager
 			, FInstancedActorsInstanceIndex::BuildCompositeIndex(InstanceDataId, NextInstanceIndex));
@@ -117,8 +117,8 @@ void UInstancedActorsInitializerProcessor::Execute(FMassEntityManager& EntityMan
 	UInstancedActorsData* InstanceData = AuxData.InstanceData.Get();
 	check(InstanceData);
 
-
 	const AInstancedActorsManager& Manager = InstanceData->GetManagerChecked();
+	const int32 InstanceDataId = Manager.GetAllInstanceData().Find(InstanceData);
 	const FVector ManagerLocation = Manager.GetActorLocation();
 	const FTransform& ManagerTransform = Manager.GetActorTransform();
 	const bool bApplyManagerTranslationOnly = (Manager.GetActorQuat().IsIdentity() && Manager.GetActorScale().Equals(FVector::OneVector));
@@ -129,28 +129,28 @@ void UInstancedActorsInitializerProcessor::Execute(FMassEntityManager& EntityMan
 
 	TArray<FMassEntityHandle> EntitiesToSignal;
 
-	EntityQuery.ForEachEntityChunk(Context, [InstanceData, &NumInitializedEntities, &NextInstanceIndex, &ManagerLocation, &ManagerTransform, bApplyManagerTranslationOnly, bFilterInstanceTransforms, &EntitiesToSignal](FMassExecutionContext& Context)
+	EntityQuery.ForEachEntityChunk(Context, [InstanceData, InstanceDataId, &NumInitializedEntities, &NextInstanceIndex, &ManagerLocation, &ManagerTransform, bApplyManagerTranslationOnly, bFilterInstanceTransforms, &EntitiesToSignal](FMassExecutionContext& Context)
 	{
 		if (bApplyManagerTranslationOnly)
 		{
 			if (bFilterInstanceTransforms)
 			{
-				InitInstanceFragments<true, true>(InstanceData, NextInstanceIndex, ManagerLocation, ManagerTransform, Context, EntitiesToSignal);
+				InitInstanceFragments<true, true>(InstanceData, InstanceDataId, NextInstanceIndex, ManagerLocation, ManagerTransform, Context, EntitiesToSignal);
 			}
 			else
 			{
-				InitInstanceFragments<true, false>(InstanceData, NextInstanceIndex, ManagerLocation, ManagerTransform, Context, EntitiesToSignal);
+				InitInstanceFragments<true, false>(InstanceData, InstanceDataId, NextInstanceIndex, ManagerLocation, ManagerTransform, Context, EntitiesToSignal);
 			}
 		}
 		else
 		{
 			if (bFilterInstanceTransforms)
 			{
-				InitInstanceFragments<false, true>(InstanceData, NextInstanceIndex, ManagerLocation, ManagerTransform, Context, EntitiesToSignal);
+				InitInstanceFragments<false, true>(InstanceData, InstanceDataId, NextInstanceIndex, ManagerLocation, ManagerTransform, Context, EntitiesToSignal);
 			}
 			else
 			{
-				InitInstanceFragments<false, false>(InstanceData, NextInstanceIndex, ManagerLocation, ManagerTransform, Context, EntitiesToSignal);
+				InitInstanceFragments<false, false>(InstanceData, InstanceDataId, NextInstanceIndex, ManagerLocation, ManagerTransform, Context, EntitiesToSignal);
 			}
 		}
 

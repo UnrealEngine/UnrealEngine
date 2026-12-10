@@ -1,9 +1,11 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "ChaosMover/Character/Transitions/ChaosCharacterFallingCheck.h"
 
 #include "Chaos/ParticleHandle.h"
 #include "ChaosMover/ChaosMoverConsoleVariables.h"
+#include "ChaosMover/ChaosCompositeMovementMode.h"
 #include "ChaosMover/ChaosMoverLog.h"
 #include "ChaosMover/ChaosMoverSimulation.h"
 #include "ChaosMover/ChaosMoverSimulationTypes.h"
@@ -82,7 +84,7 @@ FTransitionEvalResult UChaosCharacterFallingCheck::Evaluate_Implementation(const
 
 		if (TStrongObjectPtr<const UBaseMovementMode> BaseMode = Simulation->FindMovementModeByName(Params.StartState.SyncState.MovementMode).Pin())
 		{
-			if (const IChaosCharacterMovementModeInterface* Mode = Cast<IChaosCharacterMovementModeInterface>(BaseMode.Get()))
+			if (const IChaosCharacterFloorInterface* Mode = UE::ChaosMover::GetModeInterface<IChaosCharacterFloorInterface>(BaseMode.Get()))
 			{
 				const float DeltaSeconds = Params.TimeStep.StepMs * 0.001f;
 				const FVector ProjectedVelocity = StartingSyncState->GetVelocity_WorldSpace() + SimInputs->Gravity * DeltaSeconds;
@@ -104,7 +106,7 @@ FTransitionEvalResult UChaosCharacterFallingCheck::Evaluate_Implementation(const
 					bIsLiftingOffSurface = true;
 				}
 
-				const bool bIsWithinReach = FloorResult.FloorDist - Mode->GetTargetHeight() <= SharedSettings->MaxStepHeight;
+				const bool bIsWithinReach = FloorResult.FloorDist - Mode->GetExpectedFloorDistance() <= SharedSettings->MaxStepHeight;
 				bool bIsSupported = bIsWithinReach && !bIsLiftingOffSurface;
 				float TimeSinceSupported = MaxUnsupportedTimeBeforeFalling;
 				Blackboard->TryGet(CommonBlackboard::TimeSinceSupported, TimeSinceSupported);

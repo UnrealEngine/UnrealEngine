@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "EntitySystem/MovieSceneEntitySystemGraphs.h"
 #include "EntitySystem/MovieSceneEntitySystem.h"
@@ -604,7 +605,7 @@ void FMovieSceneEntitySystemGraph::Shutdown()
 		//    to become null during a GC pass which is also likely to be when Shutdown is called,
 		//    so we have to check for null here, even though that is not necessary if reference
 		//    elimination is disabled
-		UMovieSceneEntitySystem* System = Nodes.Array.IsAllocated(Index) ? Nodes.Array[Index].System : nullptr;
+		UMovieSceneEntitySystem* System = Nodes.Array.IsAllocated(Index) ? Nodes.Array[Index].System.Get() : nullptr;
 		if (System)
 		{
 			System->Abandon();

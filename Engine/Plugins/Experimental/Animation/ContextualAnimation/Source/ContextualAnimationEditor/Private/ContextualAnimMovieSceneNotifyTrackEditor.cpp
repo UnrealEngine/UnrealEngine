@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "ContextualAnimMovieSceneNotifyTrackEditor.h"
 #include "ContextualAnimMovieSceneNotifyTrack.h"
@@ -432,7 +433,7 @@ UContextualAnimMovieSceneNotifySection* FContextualAnimMovieSceneNotifyTrackEdit
 		GetMovieSceneSequence().GetViewModel().AnimationModified(Animation);
 
 		// Add section to the track
-		Track->AddSection(*NewSection);
+		Track->UMovieSceneTrack::AddSection(*NewSection);
 		Track->UpdateEasing();
 		Track->Modify();
 

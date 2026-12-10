@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "MVVMPropertyPath.h"
 #include "BlueprintCompilationManager.h"
@@ -229,7 +230,7 @@ void FMVVMBlueprintFieldPath::SetDeprecatedSelfReference(const UBlueprint* InCon
 
 	if (UClass* ParentClass = BindingReference.GetMemberParentClass())
 	{
-		ParentClass->ConditionalPostLoad();
+		ParentClass->ConditionalPreload();
 		bool bIsSelf = (InContext->GeneratedClass && InContext->GeneratedClass->IsChildOf(ParentClass))
 			|| (InContext->SkeletonGeneratedClass && InContext->SkeletonGeneratedClass->IsChildOf(ParentClass));
 		if (bIsSelf)
@@ -294,7 +295,7 @@ TArray<UE::MVVM::FMVVMConstFieldVariant> FMVVMBlueprintPropertyPath::GetComplete
 			{
 				if (UMVVMBlueprintView* View = CastChecked<UMVVMWidgetBlueprintExtension_View>(Extension)->GetBlueprintView())
 				{
-					if (const FMVVMBlueprintViewModelContext* Viewmodel = View->FindViewModel(GetViewModelId()))
+					if (const FMVVMBlueprintViewModelContext* Viewmodel = View->FindViewModelInHierarchy(GetViewModelId()))
 					{
 						Result[0] = UE::MVVM::FMVVMConstFieldVariant(ContextClass->FindPropertyByName(Viewmodel->GetViewModelName()));
 					}
@@ -466,7 +467,7 @@ UMVVMBlueprintView* GetView(const UBlueprint* Blueprint)
 FName GetViewModelName(const UBlueprint* Blueprint, FGuid Id)
 {
 	UMVVMBlueprintView* BlueprintView = GetView(Blueprint);
-	const FMVVMBlueprintViewModelContext* ViewModel = BlueprintView ? BlueprintView->FindViewModel(Id) : nullptr;
+	const FMVVMBlueprintViewModelContext* ViewModel = BlueprintView ? BlueprintView->FindViewModelInHierarchy(Id) : nullptr;
 	return ViewModel ? ViewModel->GetViewModelName() : NAME_None;
 }
 
@@ -492,7 +493,7 @@ FText GetViewModelDisplayName(const UWidgetBlueprint* WidgetBlueprint, FGuid Id,
 {
 	UMVVMWidgetBlueprintExtension_View* ExtensionView = UMVVMWidgetBlueprintExtension_View::GetExtension<UMVVMWidgetBlueprintExtension_View>(WidgetBlueprint);
 	UMVVMBlueprintView* BlueprintView = ExtensionView ? ExtensionView->GetBlueprintView() : nullptr;
-	const FMVVMBlueprintViewModelContext* ViewModel = BlueprintView ? BlueprintView->FindViewModel(Id) : nullptr;
+	const FMVVMBlueprintViewModelContext* ViewModel = BlueprintView ? BlueprintView->FindViewModelInHierarchy(Id) : nullptr;
 	if (bUseDisplayName)
 	{
 		return ViewModel ? ViewModel->GetDisplayName() : LOCTEXT("None", "<None>");
@@ -599,7 +600,7 @@ bool FMVVMBlueprintPropertyPath::OnFieldRenamed(const UBlueprint* InContext, UCl
 					}
 					else
 					{
-						UE_LOGFMT(LogMVVM, Error, "OnFieldRenamed: Field name '{Field}' does not exist in class '{Struct}'. Binding won't compile.",
+						UE_LOGFMT(LogMVVM, Warning, "OnFieldRenamed: Field name '{Field}' does not exist in class '{Struct}'. Binding won't compile.",
 							("Field", FieldName.ToString()),
 							("Struct", OwnerStruct->GetName()));
 					}

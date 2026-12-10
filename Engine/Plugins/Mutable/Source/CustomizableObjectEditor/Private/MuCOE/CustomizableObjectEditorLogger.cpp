@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "MuCOE/CustomizableObjectEditorLogger.h"
 
@@ -28,7 +29,7 @@ class FCustomizableObjectToken : public IMessageToken
 {
 public:
 	/** Factory method, tokens can only be constructed as shared refs */
-	CUSTOMIZABLEOBJECTEDITOR_API static TSharedRef<IMessageToken> Create(const UEdGraphNode* Node)
+	static TSharedRef<IMessageToken> Create(const UEdGraphNode* Node)
 	{
 		return MakeShareable(new FCustomizableObjectToken(Node));
 	}
@@ -40,7 +41,7 @@ public:
 	}
 
 	// Own interface
-	CUSTOMIZABLEOBJECTEDITOR_API const UEdGraphNode* GetNode() const
+	const UEdGraphNode* GetNode() const
 	{
 		return Cast<UEdGraphNode>(NodeBeingReferenced.Get());
 	}

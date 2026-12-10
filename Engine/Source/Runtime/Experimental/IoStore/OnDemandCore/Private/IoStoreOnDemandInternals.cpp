@@ -1,8 +1,12 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "IO/IoStoreOnDemandInternals.h"
 
 #include "Logging/StructuredLog.h"
+#include "ProfilingDebugging/CountersTrace.h"
+
+TRACE_DECLARE_ATOMIC_INT_COUNTER(GIoStoreContentHandleCount, TEXT("Iax/Installer/ContentHandleCount"));
 
 namespace UE::IoStore
 {
@@ -42,10 +46,12 @@ FOnDemandInternalContentHandle::FOnDemandInternalContentHandle()
 FOnDemandInternalContentHandle::FOnDemandInternalContentHandle(FSharedString InDebugName)
 	: DebugName(MoveTemp(InDebugName))
 {
+	TRACE_COUNTER_INCREMENT(GIoStoreContentHandleCount);
 }
 
 FOnDemandInternalContentHandle::~FOnDemandInternalContentHandle()
 {
+	TRACE_COUNTER_DECREMENT(GIoStoreContentHandleCount);
 	if (TSharedPtr<IOnDemandIoStore, ESPMode::ThreadSafe> Pinned = IoStore.Pin(); Pinned.IsValid())
 	{
 		Pinned->ReleaseContent(*this);

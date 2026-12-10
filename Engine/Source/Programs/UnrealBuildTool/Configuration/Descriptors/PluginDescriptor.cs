@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 using System;
 using System.Collections.Generic;
@@ -240,6 +241,16 @@ namespace UnrealBuildTool
 		public bool bHasExplicitPlatforms;
 
 		/// <summary>
+		/// Set of pre-clean steps to execute, keyed by host platform name.
+		/// </summary>
+		public CustomBuildSteps? PreCleanSteps;
+
+		/// <summary>
+		/// Set of post-clean steps to execute, keyed by host platform name.
+		/// </summary>
+		public CustomBuildSteps? PostCleanSteps;
+
+		/// <summary>
 		/// Set of pre-build steps to execute, keyed by host platform name.
 		/// </summary>
 		public CustomBuildSteps? PreBuildSteps;
@@ -412,6 +423,8 @@ namespace UnrealBuildTool
 			RawObject.TryGetBoolField("ExplicitlyLoaded", out bExplicitlyLoaded);
 			RawObject.TryGetBoolField("HasExplicitPlatforms", out bHasExplicitPlatforms);
 
+			CustomBuildSteps.TryRead(RawObject, "PreCleanSteps", out PreCleanSteps);
+			CustomBuildSteps.TryRead(RawObject, "PostCleanSteps", out PostCleanSteps);
 			CustomBuildSteps.TryRead(RawObject, "PreBuildSteps", out PreBuildSteps);
 			CustomBuildSteps.TryRead(RawObject, "PostBuildSteps", out PostBuildSteps);
 
@@ -590,6 +603,10 @@ namespace UnrealBuildTool
 
 			LocalizationTargetDescriptor.WriteArray(Writer, "LocalizationTargets", LocalizationTargets);
 
+			PreCleanSteps?.Write(Writer, "PreCleanSteps");
+
+			PostCleanSteps?.Write(Writer, "PostCleanSteps");
+
 			PreBuildSteps?.Write(Writer, "PreBuildSteps");
 
 			PostBuildSteps?.Write(Writer, "PostBuildSteps");
@@ -696,6 +713,16 @@ namespace UnrealBuildTool
 			}
 
 			LocalizationTargetDescriptor.UpdateJson(CachedJson, "LocalizationTargets", LocalizationTargets);
+
+			if (PreCleanSteps != null)
+			{
+				CachedJson.AddOrSetFieldValue("PreCleanSteps", PreCleanSteps.ToJsonObject());
+			}
+
+			if (PostCleanSteps != null)
+			{
+				CachedJson.AddOrSetFieldValue("PostCleanSteps", PostCleanSteps.ToJsonObject());
+			}
 
 			if (PreBuildSteps != null)
 			{

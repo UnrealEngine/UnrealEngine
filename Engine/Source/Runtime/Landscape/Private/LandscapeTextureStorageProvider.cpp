@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 LandscapeTextureStorageProvider.cpp: Alternative Texture Storage for Landscape Textures
@@ -76,9 +77,18 @@ bool FLandscapeTextureMipEdgeOverrideProvider::PollMips(const FTextureUpdateSync
 		return bSuccess;
 	}
 
-	if ((EdgeFixup == nullptr) || !EdgeFixup->IsActive())
+	if (EdgeFixup == nullptr)
 	{
-		// this heightmap is not yet registered and active -- we can't patch yet.
+		AdvanceTo(ETickState::Done, ETickThread::None);
+		return bSuccess;
+	}
+
+	// take the shared landscape group lock BEFORE looking at the fixup, so the game thread cannot unregister / unmap it while we read it
+	FReadScopeLock ScopeReadLock(FLandscapeGroup::GetLock());
+
+	if (!EdgeFixup->IsActive() || !EdgeFixup->bMapped)
+	{
+		// this heightmap is not (or no longer) registered and active -- we can't patch.
 		// not to worry though!  When it DOES register, it will fix all existing mips.
 		// (so this mip will be handled at that point)
 		PROVIDER_DEBUG_LOG_DETAIL(TEXT("---- PollMips Coord Mips (%d ... %d) -- NOT READY"), PendingFirstLODIdx, CurrentFirstLODIdx - 1);
@@ -88,8 +98,12 @@ bool FLandscapeTextureMipEdgeOverrideProvider::PollMips(const FTextureUpdateSync
 
 	int32 PatchedEdges = 0;
 
-	// ensure no one modifies neighbor mapping or snapshots while we are reading them
-	FReadScopeLock ScopeReadLock(EdgeFixup->ActiveGroup->RWLock);
+	if (!EdgeFixup->IsReadyToPatchEdges())
+	{
+		PROVIDER_DEBUG_LOG_DETAIL("---- PollMips Coord Mips (%d ... %d) -- NOT READY (edge snapshot)", PendingFirstLODIdx, CurrentFirstLODIdx - 1);
+		AdvanceTo(ETickState::Done, ETickThread::None);
+		return bSuccess;
+	}
 
 	// Grab neighbor snapshots (null if they don't exist) -- IN A THREAD SAFE MANNER
 	FNeighborSnapshots NeighborSnapshots;
@@ -457,7 +471,7 @@ bool ULandscapeTextureStorageProviderFactory::GetInitialMipData(int32 FirstMipTo
 }
 
 
-#if WITH_EDITORONLY_DATA
+#if WITH_EDITOR
 ULandscapeTextureStorageProviderFactory* ULandscapeTextureStorageProviderFactory::ApplyTo(UTexture2D* InTargetTexture, const FVector& InLandsapeGridScale, int32 InHeightmapCompressionMipThreshold, int32 InNumSubsections, int32 InSubsectionSizeQuads)
 {
 	check(InTargetTexture);
@@ -536,7 +550,7 @@ void ULandscapeTextureStorageProviderFactory::UpdateCompressedDataFromSource(UTe
 		Mip->SizeY = MipHeight;
 
 		TArray64<uint8> MipData;
-		InTargetTexture->Source.GetMipData(MipData, MipIndex);
+		UE::Landscape::Private::ReadTextureSourceMip(InTargetTexture, MipIndex, MipData, UE::Landscape::Private::EUnreadableTextureSourceReset::SourceOnly);
 
 		// Store mips below the threshold size uncompressed
 		if ((MipWidth < InHeightmapCompressionMipThreshold) || (MipHeight < InHeightmapCompressionMipThreshold))
@@ -554,7 +568,7 @@ void ULandscapeTextureStorageProviderFactory::UpdateCompressedDataFromSource(UTe
 		MipHeight = FMath::Max(MipHeight / 2, 1);
 	}
 }
-#endif // WITH_EDITORONLY_DATA
+#endif // WITH_EDITOR
 
 
 void ULandscapeTextureStorageProviderFactory::SetupEdgeFixup(ULandscapeHeightmapTextureEdgeFixup* InEdgeFixup)
@@ -765,24 +779,27 @@ bool FLandscapeTextureStorageMipProvider::PollMips(const FTextureUpdateSyncOptio
 		{
 			// run mip patching if EdgeFixup is valid
 			ULandscapeHeightmapTextureEdgeFixup* EdgeFixup = Factory->EdgeFixup;
-			if ((EdgeFixup != nullptr) && EdgeFixup->IsActive())
+			if (EdgeFixup != nullptr)
 			{
-				int32 PatchedEdges = 0;
-			
-				// ensure no one modifies neighbor mapping or snapshots while we are reading them
-				FReadScopeLock ScopeReadLock(EdgeFixup->ActiveGroup->RWLock);
+				// take the shared landscape group lock BEFORE looking at the fixup (see FLandscapeTextureMipEdgeOverrideProvider::PollMips)
+				FReadScopeLock ScopeReadLock(FLandscapeGroup::GetLock());
 
-				// Grab neighbor snapshots (null if they don't exist)
-				FNeighborSnapshots NeighborSnapshots;
-				EdgeFixup->GetNeighborSnapshots(NeighborSnapshots);
-
-				// patch edges for ALL mips that are requested
-				if (NeighborSnapshots.ExistingNeighbors != ENeighborFlags::None)
+				if (EdgeFixup->IsActive() && EdgeFixup->bMapped)
 				{
-					PatchedEdges += EdgeFixup->PatchTextureEdgesForStreamingMips(PendingFirstLODIdx, CurrentFirstLODIdx, DestMipInfos, NeighborSnapshots);
-				}
+					int32 PatchedEdges = 0;
 
-				PROVIDER_DEBUG_LOG(TEXT("---- PollMips Coord (%d,%d) Mips (%d ... %d) -- PATCHED COMPRESSED %d edges"), EdgeFixup->GetGroupCoord().X, EdgeFixup->GetGroupCoord().Y, PendingFirstLODIdx, CurrentFirstLODIdx - 1, PatchedEdges);
+					// Grab neighbor snapshots (null if they don't exist)
+					FNeighborSnapshots NeighborSnapshots;
+					EdgeFixup->GetNeighborSnapshots(NeighborSnapshots);
+
+					// patch edges for ALL mips that are requested, if the edge snapshot is ready
+					if (EdgeFixup->IsReadyToPatchEdges() && (NeighborSnapshots.ExistingNeighbors != ENeighborFlags::None))
+					{
+						PatchedEdges += EdgeFixup->PatchTextureEdgesForStreamingMips(PendingFirstLODIdx, CurrentFirstLODIdx, DestMipInfos, NeighborSnapshots);
+					}
+
+					PROVIDER_DEBUG_LOG(TEXT("---- PollMips Coord (%d,%d) Mips (%d ... %d) -- PATCHED COMPRESSED %d edges"), EdgeFixup->GetGroupCoord().X, EdgeFixup->GetGroupCoord().Y, PendingFirstLODIdx, CurrentFirstLODIdx - 1, PatchedEdges);
+				}
 			}
 		}
 	}

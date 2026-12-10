@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*==============================================================================
 NiagaraGPURayTracingTransformsShader.cpp : Niagara shader to generate the ray tracing instances information.

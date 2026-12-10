@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "NavigationSystem.h"
 #include "AbstractNavData.h"
@@ -107,6 +108,8 @@ DEFINE_STAT(STAT_Navigation_DoWork);
 DEFINE_STAT(STAT_Navigation_RemoveLayers);
 DEFINE_STAT(STAT_Navigation_RecastBuildCompressedLayers);
 DEFINE_STAT(STAT_Navigation_RecastCreateHeightField);
+DEFINE_STAT(STAT_Navigation_RecastCreateModifiersHeightField);
+DEFINE_STAT(STAT_Navigation_RecastBuildModifiersHeightFieldFromModifierAreas);
 DEFINE_STAT(STAT_Navigation_RecastComputeRasterizationMasks);
 DEFINE_STAT(STAT_Navigation_RecastRasterizeTriangles);
 DEFINE_STAT(STAT_Navigation_RecastVoxelFilter);
@@ -337,7 +340,7 @@ bool ShouldLoadNavigationOnClient(ANavigationData& NavData)
 		const UNavigationSystemV1* NavSys = Cast<UNavigationSystemV1>(World->GetNavigationSystem());
 		return NavSys && NavSys->ShouldLoadNavigationOnClient(&NavData);
 	}
-	else if (GEngine->NavigationSystemClass && GEngine->NavigationSystemClass->IsChildOf<UNavigationSystemV1>())
+	else if (GEngine && GEngine->NavigationSystemClass && GEngine->NavigationSystemClass->IsChildOf<UNavigationSystemV1>())
 	{
 		const UNavigationSystemV1* NavSysCDO = GEngine->NavigationSystemClass->GetDefaultObject<const UNavigationSystemV1>();
 		return NavSysCDO && NavSysCDO->ShouldLoadNavigationOnClient(&NavData);
@@ -934,6 +937,7 @@ UNavigationSystemV1::UNavigationSystemV1(const FObjectInitializer& ObjectInitial
 	NextInvokersUpdateTime = 0.;
 	ActiveTilesUpdateInterval = 1.f;
 	bGenerateNavigationOnlyAroundNavigationInvokers = false;
+	bPreserveTilesOutsideInvokerRadius = false;
 	DataGatheringMode = ENavDataGatheringModeConfig::Instant;
 	bShouldDiscardSubLevelNavData = true;
 
@@ -1213,9 +1217,8 @@ void UNavigationSystemV1::ConstructNavOctree()
 
 bool UNavigationSystemV1::ConditionalPopulateNavOctree()
 {
-	// Discard all navigation updates caused by octree construction
-	UE_LOGF(LogNavigationDirtyArea, VeryVerbose, "%s: Reseting Dirty Areas added during octree construction. DirtyAreas.Num = [%d].", __FUNCTION__, DefaultDirtyAreasController.DirtyAreas.Num());
-	TGuardValue<TArray<FNavigationDirtyArea>> DirtyGuard(DefaultDirtyAreasController.DirtyAreas, TArray<FNavigationDirtyArea>());
+	// Suppress dirty areas that are side-effects of registering elements into the octree.
+	FGuardValue_Bitfield(DefaultDirtyAreasController.bIsSuppressingDirtyAreas, true);
 
 	// See if any of registered navigation data need navoctree
 	bSupportRebuilding = RequiresNavOctree();
@@ -1279,6 +1282,7 @@ void UNavigationSystemV1::PostEditChangeChainProperty(FPropertyChangedChainEvent
 	static const FName NAME_NavDataClass = FNavDataConfig::GetNavigationDataClassPropertyName();
 	static const FName NAME_SupportedAgents = GET_MEMBER_NAME_CHECKED(UNavigationSystemV1, SupportedAgents);
 	static const FName NAME_AllowClientSideNavigation = GET_MEMBER_NAME_CHECKED(UNavigationSystemV1, bAllowClientSideNavigation);
+	static const FProperty* SupportedAgentsProperty = UNavigationSystemV1::StaticClass()->FindPropertyByName(NAME_SupportedAgents);
 
 	Super::PostEditChangeChainProperty(PropertyChangedEvent);
 
@@ -1287,7 +1291,7 @@ void UNavigationSystemV1::PostEditChangeChainProperty(FPropertyChangedChainEvent
 		FName PropName = PropertyChangedEvent.Property->GetFName();
 		if (PropName == NAME_NavDataClass)
 		{
-			int32 SupportedAgentIndex = PropertyChangedEvent.GetArrayIndex(NAME_SupportedAgents.ToString());
+			int32 SupportedAgentIndex = PropertyChangedEvent.GetArrayIndex(SupportedAgentsProperty);
 			if (SupportedAgents.IsValidIndex(SupportedAgentIndex))
 			{
 				// reflect the change to SupportedAgent's 
@@ -5430,7 +5434,7 @@ void UNavigationSystemV1::OnGenerateNavigationOnlyAroundNavigationInvokersChange
 		DefaultOctreeController.NavOctree->SetDataGatheringMode(DataGatheringMode);
 	}
 
-	for (auto NavData : NavDataSet)
+	for (auto& NavData : NavDataSet)
 	{
 		if (NavData)
 		{
@@ -5906,6 +5910,16 @@ void UNavigationSystemV1::UnregisterInvoker_Internal(const UObject& Invoker)
 {
 	UE_VLOG(this, LogNavInvokers, Log, TEXT("Removing %s from invokers list"), *Invoker.GetName());
 	Invokers.Remove(&Invoker);
+}
+
+void UNavigationSystemV1::ForEachNavigationInvoker(TFunctionRef<void(const FNavigationInvoker&)> Function) const
+{
+	check(IsInGameThread());
+
+	for (const TPair<UObject*, FNavigationInvoker>& InvokerPair : Invokers)
+	{
+		Function(InvokerPair.Value);
+	}
 }
 
 void UNavigationSystemV1::RegisterToRepositoryDelegates()
@@ -6462,6 +6476,18 @@ void UNavigationSystemV1::Configure(const UNavigationSystemConfig& Config)
 	}
 	SetSupportedAgentsMask(Config.SupportedAgentsMask);
 
+	// Per-world invoker/preserve overrides (UNavigationSystemConfig), applied on every config path before nav data is
+	// created. ProgressiveBuildOverride is applied later, at navmesh generator construction.
+	if (Config.InvokerGenerationModeOverride != ENavConfigOverride::UseProjectSetting)
+	{
+		SetGenerateNavigationOnlyAroundNavigationInvokers(Config.InvokerGenerationModeOverride == ENavConfigOverride::ForceEnabled);
+	}
+
+	if (Config.PreserveTilesOutsideInvokerRadiusOverride != ENavConfigOverride::UseProjectSetting)
+	{
+		SetPreserveTilesOutsideInvokerRadius(Config.PreserveTilesOutsideInvokerRadiusOverride == ENavConfigOverride::ForceEnabled);
+	}
+
 	if (DefaultAgentName == NAME_None)
 	{
 		if (SupportedAgents.Num() == 1)
@@ -6508,6 +6534,32 @@ void UNavigationSystemV1::AppendConfig(const UNavigationSystemConfig& NewConfig)
 			DefaultAgentName = NewConfig.DefaultAgentName;
 		}
 	}
+}
+
+const UNavigationSystemV1* UNavigationSystemV1::GetProjectSettingsNavigationSystemCDO()
+{
+	return (GEngine != nullptr && *GEngine->NavigationSystemClass != nullptr && GEngine->NavigationSystemClass->IsChildOf(UNavigationSystemV1::StaticClass()))
+		? GetDefault<UNavigationSystemV1>(GEngine->NavigationSystemClass)
+		: GetDefault<UNavigationSystemV1>();
+}
+
+TArray<FName> UNavigationSystemV1::GetSupportedAgentNames()
+{
+	TArray<FName> SupportedAgentNames;
+
+	const UNavigationSystemV1* NavigationSystem = GetProjectSettingsNavigationSystemCDO();
+	if (NavigationSystem == nullptr)
+	{
+		return SupportedAgentNames;
+	}
+
+	SupportedAgentNames.Reserve(NavigationSystem->GetSupportedAgents().Num());
+	for (const FNavDataConfig& Config : NavigationSystem->GetSupportedAgents())
+	{
+		SupportedAgentNames.Add(Config.Name);
+	}
+
+	return SupportedAgentNames;
 }
 
 //----------------------------------------------------------------------//

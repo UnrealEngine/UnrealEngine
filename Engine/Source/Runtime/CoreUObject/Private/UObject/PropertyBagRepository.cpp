@@ -1,8 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "UObject/PropertyBagRepository.h"
 
 #include "UObject/PropertyPathFunctions.h"
+#include "UObject/UObjectDebugHelpers.h"
 
 #if WITH_EDITORONLY_DATA
 
@@ -26,6 +28,7 @@
 #include "UObject/UObjectThreadContext.h"
 #include "UObject/OverridableManager.h"
 #include "UObject/PropertyPathNameTree.h"
+#include "UObject/ReferenceChainSearch.h"
 #include "Templates/UnrealTemplate.h"
 #include "VerseVM/VVMVerseClass.h"
 
@@ -60,26 +63,32 @@ public:
 
 	void Remove(const UStruct* Type)
 	{
-		PlaceholderTypes.Remove(Type);
+		FPropertyBagRepository::Get().PlaceholderTypes.Remove(Type);
 	}
 
 	bool Contains(const UStruct* Type)
 	{
 		ConsumePendingPlaceholderTypes();
-		return PlaceholderTypes.Contains(Type);
+		return FPropertyBagRepository::Get().PlaceholderTypes.Contains(Type);
 	}
 
 	void GetTypes(TSet<TObjectPtr<const UStruct>>& OutTypes)
 	{
 		ConsumePendingPlaceholderTypes();
-		
+
 		FScopeLock ScopeLock(&CriticalSection);
-		OutTypes.Append(PlaceholderTypes);
+		OutTypes.Append(FPropertyBagRepository::Get().PlaceholderTypes);
 	}
 
 	int32 Num() const
 	{
-		return PlaceholderTypes.Num();
+		return FPropertyBagRepository::Get().PlaceholderTypes.Num();
+	}
+
+	// Exposed so FPropertyBagRepository can bind a reference for natvis access via the repo (which has wide PDB visibility).
+	const TSet<TObjectPtr<const UStruct>>& GetPlaceholderTypes() const
+	{
+		return FPropertyBagRepository::Get().PlaceholderTypes;
 	}
 
 protected:
@@ -94,18 +103,15 @@ protected:
 			FScopeLock ScopeLock(&CriticalSection);
 
 			TObjectPtr<const UStruct> PendingType;
-			while(PendingPlaceholderTypes.Dequeue(PendingType))
+			while (PendingPlaceholderTypes.Dequeue(PendingType))
 			{
-				PlaceholderTypes.Add(PendingType);
+				FPropertyBagRepository::Get().PlaceholderTypes.Add(PendingType);
 			}
 		}
 	}
 
 private:
 	FCriticalSection CriticalSection;
-
-	// List of types that have been registered.
-	TSet<TObjectPtr<const UStruct>> PlaceholderTypes;
 
 	// Types that have been added but not yet registered. Utilizes a thread-safe queue so we can avoid race conditions during an async load.
 	TQueue<TObjectPtr<const UStruct>> PendingPlaceholderTypes;
@@ -186,6 +192,9 @@ FPropertyBagRepository::FPropertyBagRepository()
 #if WITH_EDITOR
 	FCoreUObjectDelegates::OnPostObjectPropertyChanged.AddRaw(this, &FPropertyBagRepository::PostEditChangeChainProperty);
 #endif // WITH_EDITOR
+#if !UE_BUILD_SHIPPING
+	FUObjectDebugHelpers::RegisterPropertyBagRepo(this);
+#endif
 }
 
 FPropertyBagRepository& FPropertyBagRepository::Get()
@@ -373,7 +382,7 @@ public:
 			else if (FArrayProperty* ResolvedArrayProperty = ResolvedField.Get<FArrayProperty>())
 			{
 				FArrayProperty* SourceArrayProperty = SourceField.Get<FArrayProperty>();
-				int32 ArrayIndex = SourceEvent.GetArrayIndex(SourceArrayProperty->GetName());
+				int32 ArrayIndex = SourceEvent.GetArrayIndex(SourceArrayProperty);
 				if (ArrayIndex == INDEX_NONE)
 				{
 					checkf(SourceChainNode->GetNextNode() == nullptr, TEXT("Expected this to be the last property because there's no index"));
@@ -397,7 +406,7 @@ public:
 							ResolvedMemoryPtr = nullptr;
 						}
 	                }
-	                ResolvedArrayIndices[SourceEvent.ObjectIteratorIndex].Add(ResolvedArrayProperty->GetName(), ArrayIndex);
+	                ResolvedArrayIndices[SourceEvent.ObjectIteratorIndex].Add(ResolvedArrayProperty, ArrayIndex);
 	                SourceMemoryPtr = SourceMemoryPtr ? SourceArrayHelper.GetRawPtr(ArrayIndex) : nullptr;
 	                ResolvedMemoryPtr = ResolvedMemoryPtr ? ResolvedArrayHelper.GetRawPtr(ArrayIndex) : nullptr;
 	                SourceField = SourceArrayProperty->Inner;
@@ -407,7 +416,7 @@ public:
 			else if (FSetProperty* ResolvedSetProperty = ResolvedField.Get<FSetProperty>())
 			{
 				FSetProperty* SourceSetProperty = SourceField.Get<FSetProperty>();
-                int32 SetIndex = SourceEvent.GetArrayIndex(SourceSetProperty->GetName());
+                int32 SetIndex = SourceEvent.GetArrayIndex(SourceSetProperty);
                 if (SetIndex == INDEX_NONE)
                 {
                 	checkf(SourceChainNode->GetNextNode() == nullptr, TEXT("Expected this to be the last property because there's no index"));
@@ -432,7 +441,7 @@ public:
 							ResolvedMemoryPtr = nullptr;
 						}
                 	}
-                    ResolvedArrayIndices[SourceEvent.ObjectIteratorIndex].Add(ResolvedSetProperty->GetName(), SetIndex);
+                    ResolvedArrayIndices[SourceEvent.ObjectIteratorIndex].Add(ResolvedSetProperty, SetIndex);
                 	SourceMemoryPtr = SourceMemoryPtr ? SourceSetHelper.GetElementPtr(SetIndex) : nullptr;
                 	ResolvedMemoryPtr = ResolvedMemoryPtr ? ResolvedSetHelper.GetElementPtr(SetIndex) : nullptr;
                 	SourceField = SourceSetProperty->ElementProp;
@@ -442,7 +451,7 @@ public:
 			else if (FMapProperty* ResolvedMapProperty = ResolvedField.Get<FMapProperty>())
 			{
 				FMapProperty* SourceMapProperty = SourceField.Get<FMapProperty>();
-				int32 MapIndex = SourceEvent.GetArrayIndex(SourceMapProperty->GetName());
+				int32 MapIndex = SourceEvent.GetArrayIndex(SourceMapProperty);
 				if (MapIndex == INDEX_NONE)
 				{
 					checkf(SourceChainNode->GetNextNode() == nullptr, TEXT("Expected this to be the last property because there's no index"));
@@ -467,7 +476,7 @@ public:
 							ResolvedMemoryPtr = nullptr;
 						}
 					}
-	                ResolvedArrayIndices[SourceEvent.ObjectIteratorIndex].Add(ResolvedMapProperty->GetName(), MapIndex);
+	                ResolvedArrayIndices[SourceEvent.ObjectIteratorIndex].Add(ResolvedMapProperty, MapIndex);
 					SourceMemoryPtr = SourceMemoryPtr ? SourceMapHelper.GetValuePtr(MapIndex) : nullptr;
 					ResolvedMemoryPtr = ResolvedMemoryPtr ? ResolvedMapHelper.GetValuePtr(MapIndex) : nullptr;
 					SourceField = SourceMapProperty->ValueProp;
@@ -546,9 +555,9 @@ public:
 		}
 
 		// For add changes, SourceField probably has one more array index that needs to be added. Add that here
-		if (int32 AddChangeIndex = SourceEvent.GetArrayIndex(SourceField.GetName()); AddChangeIndex != INDEX_NONE)
+		if (int32 AddChangeIndex = SourceEvent.GetArrayIndex(SourceField.Get<FProperty>()); AddChangeIndex != INDEX_NONE)
 		{
-			ResolvedArrayIndices[SourceEvent.ObjectIteratorIndex].Add(ResolvedField.GetName(), AddChangeIndex);
+			ResolvedArrayIndices[SourceEvent.ObjectIteratorIndex].Add(ResolvedField.Get<FProperty>(), AddChangeIndex);
 		}
 	}
 
@@ -561,7 +570,7 @@ public:
 		}
 		if (FProperty* SourceProperty = SourceField.Get<FProperty>())
 		{
-			if (SourceEvent.GetArrayIndex(SourceProperty->GetName()) != INDEX_NONE && SourceProperty->Owner.Get<FProperty>() == SourceEvent.Property)
+			if (SourceEvent.GetArrayIndex(SourceProperty) != INDEX_NONE && SourceProperty->Owner.Get<FProperty>() == SourceEvent.Property)
 			{
 				return false;
 			}
@@ -603,7 +612,7 @@ public:
 	FEditPropertyChain::TDoubleLinkedListNode* SourceChainNode;
 	
 	FEditPropertyChain::TDoubleLinkedListNode* ResolvedChainNode;
-	TArray<TMap<FString, int32>> ResolvedArrayIndices;
+	TArray<TMap<FPropertyChangeEventContainerKey, int32>> ResolvedArrayIndices;
 	
 	FFieldVariant SourceField;
 	FFieldVariant ResolvedField;
@@ -1094,6 +1103,11 @@ UStruct* FPropertyBagRepository::CreatePropertyBagPlaceholderType(UObject* Outer
 		PlaceholderTypeAsVerseClass->SolClassFlags |= VCLASS_FinalSuper | VCLASS_Castable | VCLASS_Concrete;
 	}
 	
+	// Set the DisplayName for the newly created placeholder type.
+	// Setting it here at type creation allows for consistent use by editor widgets that call GetDisplayNameText().
+	PlaceholderType->SetMetaData(TEXT("DisplayName"),
+		*FString::Printf(TEXT("(Unresolved) %s"), *PlaceholderType->GetName()));
+
 	// Use the property bag repository for now to register property bag placeholder types for query purposes.
 	// Note: Object lifetimes of this type and its instances depend on existing references that are serialized.
 	FPropertyBagPlaceholderTypeRegistry::Get().Add(PlaceholderType);
@@ -1129,6 +1143,33 @@ void FPropertyBagRepository::GatherStats(FPropertyBagRepositoryStats& Stats)
 
 	Stats.NumPlaceholderTypes = FPropertyBagPlaceholderTypeRegistry::Get().Num();
 
+	{
+		TSet<TObjectPtr<const UStruct>> Types;
+		FPropertyBagPlaceholderTypeRegistry::Get().GetTypes(Types);
+
+		for (TObjectPtr<const UStruct> Type : Types)
+		{
+			const UClass* TypeAsClass = Cast<UClass>(Type.Get());
+			if (!TypeAsClass)
+			{
+				continue;
+			}
+
+			constexpr bool bIncludeDerivedClasses = false;
+			constexpr EObjectFlags ExcludeFlags = RF_ClassDefaultObject;
+			constexpr EInternalObjectFlags ExclusionInternalFlags = EInternalObjectFlags::Garbage;
+
+			ForEachObjectOfClass(TypeAsClass, [&Stats](UObject* Instance)
+			{
+				if (Instance->GetPackage() != GetTransientPackage())
+				{
+					++Stats.NumPlaceholderObjects;
+				}
+			},
+			bIncludeDerivedClasses, ExcludeFlags, ExclusionInternalFlags);
+		}
+	}
+
 	FPropertyBagRepositoryLock LockRepo(this);
 
 	for (const TPair<const UObject*, FPropertyBagAssociationData>& Pair : AssociatedData)
@@ -1153,6 +1194,7 @@ void FPropertyBagRepository::GatherStats(FPropertyBagRepositoryStats& Stats)
 
 void FPropertyBagRepository::DumpIDOs(FOutputDevice& OutputDevice)
 {
+	OutputDevice.Log(TEXT("------------------------------"));
 	OutputDevice.Log(TEXT("Instance Data Objects:"));
 	OutputDevice.Log(TEXT("------------------------------"));
 
@@ -1178,6 +1220,7 @@ void FPropertyBagRepository::DumpIDOs(FOutputDevice& OutputDevice)
 
 void FPropertyBagRepository::DumpPropertyBagPlaceholderTypes(FOutputDevice& OutputDevice)
 {
+	OutputDevice.Log(TEXT("------------------------------"));
 	OutputDevice.Log(TEXT("Placeholder Types:"));
 	OutputDevice.Log(TEXT("------------------------------"));
 
@@ -1190,6 +1233,67 @@ void FPropertyBagRepository::DumpPropertyBagPlaceholderTypes(FOutputDevice& Outp
 	}
 
 	OutputDevice.Logf(TEXT("%d Placeholder type(s)"), Types.Num());
+}
+
+void FPropertyBagRepository::DumpPropertyBagPlaceholderObjects(FOutputDevice& OutputDevice, bool bIncludeReferenceChains)
+{
+	OutputDevice.Log(TEXT("------------------------------"));
+	OutputDevice.Log(TEXT("Placeholder Objects:"));
+	OutputDevice.Log(TEXT("------------------------------"));
+
+	TSet<TObjectPtr<const UStruct>> Types;
+	FPropertyBagPlaceholderTypeRegistry::Get().GetTypes(Types);
+
+	int32 NumObjects = 0;
+
+	for (TObjectPtr<const UStruct> Type : Types)
+	{
+		const UClass* TypeAsClass = Cast<UClass>(Type.Get());
+		if (!TypeAsClass)
+		{
+			continue;
+		}
+
+		TArray<UObject*> ObjectsOfThisType;
+
+		constexpr bool bIncludeDerivedClasses = false;
+		constexpr EObjectFlags ExcludeFlags = RF_ClassDefaultObject;
+		constexpr EInternalObjectFlags ExclusionInternalFlags = EInternalObjectFlags::Garbage;
+
+		ForEachObjectOfClass(TypeAsClass, [&ObjectsOfThisType](UObject* Instance)
+		{
+			if (Instance->GetPackage() != GetTransientPackage())
+			{
+				ObjectsOfThisType.Add(Instance);
+			}
+		},
+		bIncludeDerivedClasses, ExcludeFlags, ExclusionInternalFlags);
+
+		if (ObjectsOfThisType.Num() > 0)
+		{
+			NumObjects += ObjectsOfThisType.Num();
+
+			OutputDevice.Logf(TEXT("%d object(s) of type %s:"), ObjectsOfThisType.Num(), *Type->GetFullName());
+
+			if (bIncludeReferenceChains)
+			{
+				FReferenceChainSearch Search(MakeArrayView(ObjectsOfThisType), EReferenceChainSearchMode::Default);
+				for (UObject* Object : ObjectsOfThisType)
+				{
+					OutputDevice.Log(*Search.GetRootPath(Object));
+				}
+			}
+			else
+			{
+				for (UObject* Object : ObjectsOfThisType)
+				{
+					OutputDevice.Log(*Object->GetFullName());
+				}
+			}
+		}
+	}
+
+	OutputDevice.Logf(TEXT("%d Placeholder object(s) total"), NumObjects);
 }
 
 } // UE

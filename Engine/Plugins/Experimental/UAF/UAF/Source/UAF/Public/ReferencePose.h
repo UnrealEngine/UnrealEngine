@@ -1,11 +1,12 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
 #include "CoreMinimal.h"
 #include "Containers/ContainersFwd.h"
 #include "UObject/WeakObjectPtr.h"
-#include "DataRegistry.h"
+#include "UAFDataRegistry.h"
 #include <algorithm>
 #include "Animation/AnimTypes.h"
 #include "ReferenceSkeleton.h"
@@ -103,6 +104,18 @@ struct TReferencePose
 	bool IsFastPath() const
 	{
 		return (GenerationFlags & EReferencePoseGenerationFlags::FastPath) != EReferencePoseGenerationFlags::None;
+	}
+
+	/**
+	 * Changes each time the skeleton bone index maps are generated or updated.
+	 * GenerateReferencePose and FGenerationTools::UpdateSkeletonBoneIndices set a value that no earlier generation or update used.
+	 * A copy keeps the value of its source.
+	 * 0 means that GenerateReferencePose did not set the value, for example on a pose built with Initialize().
+	 * A cache of skeleton bone indices compares it to detect an in-place update, or a new pose at the address of a freed pose.
+	 */
+	uint32 GetSerialNumber() const
+	{
+		return SerialNumber;
 	}
 
 	void Initialize(const FReferenceSkeleton& RefSkeleton
@@ -327,6 +340,12 @@ struct TReferencePose
 		}
 		return MeshComponent->GetPredictedLODLevel();
 	}
+
+private:
+	// Only FGenerationTools sets the serial number, because the caches rely on it to detect a change of the skeleton bone indices.
+	friend class FGenerationTools;
+
+	uint32 SerialNumber = 0;
 };
 
 /**

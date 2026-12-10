@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 LandscapeEditInterface.cpp: Landscape editing interface
@@ -1510,18 +1511,44 @@ void FLandscapeEditDataInterface::DeleteLayer(ULandscapeLayerInfoObject* LayerIn
 		return;
 	}
 
-	for (auto& XYComponentPair : LandscapeInfo->XYtoComponentMap)
+	// A target layer without a layer info has no weight data of its own : a null layer info would only match the weightmap allocations
+	// orphaned by a layer info asset that is gone, which FixupWeightmaps removes on load
+	if (LayerInfo == nullptr)
 	{
-		ULandscapeComponent* Component = XYComponentPair.Value;
-		Component->DeleteLayerInternal(LayerInfo, *this, GetEditLayer());
+		return;
 	}
+
+	const auto DeleteComponentsLayer = [this, LayerInfo](const FGuid& EditLayerGuid)
+	{
+		for (auto& XYComponentPair : LandscapeInfo->XYtoComponentMap)
+		{
+			ULandscapeComponent* Component = XYComponentPair.Value;
+			Component->DeleteLayerInternal(LayerInfo, *this, EditLayerGuid);
+		}
+	};
+
+	// The main runtime layer
+	DeleteComponentsLayer(FGuid());
 
 	if (LandscapeInfo->LandscapeActor.IsValid())
 	{
+		// Like ReplaceLayer, delete the layer from every edit layer : weightmap data left in an edit layer would come back if a target layer
+		// was added again with the same layer info
+		LandscapeInfo->LandscapeActor->ForEachEditLayerConst([&DeleteComponentsLayer](const ULandscapeEditLayerBase* EditLayer)
+		{
+			DeleteComponentsLayer(EditLayer->GetGuid());
+			return true;
+		});
 		LandscapeInfo->LandscapeActor->RequestLayersContentUpdate(ELandscapeLayerUpdateMode::Update_All);
 	}
 	else
 	{
+		// The edit layers can't be listed without the landscape actor : delete the layer from the one this interface edits, if any
+		if (GetEditLayer().IsValid())
+		{
+			DeleteComponentsLayer(GetEditLayer());
+		}
+
 		TSet<ULandscapeComponent*> Components;
 		Algo::Transform(LandscapeInfo->XYtoComponentMap, Components, &TPair<FIntPoint, ULandscapeComponent*>::Value);
 		ALandscapeProxy::InvalidateGeneratedComponentData(Components);
@@ -4072,9 +4099,7 @@ void* FLandscapeTextureDataInfo::GetMipData(int32 InMipIndex)
 	if (!MipInfo[InMipIndex].MipData)
 	{
 		// will Unlock in destructor
-		MipInfo[InMipIndex].MipData = Texture->Source.LockMip(InMipIndex);
-		// probably should check that we got the lock :
-		//check( MipInfo[InMipIndex].MipData != nullptr );
+		MipInfo[InMipIndex].MipData = UE::Landscape::Private::LockTextureSourceMip(Texture, InMipIndex);
 	}
 	return MipInfo[InMipIndex].MipData;
 }

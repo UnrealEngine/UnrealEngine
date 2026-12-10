@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Sequencer/ControlRigSequencerFilter.h"
 #include "ControlRig.h"
@@ -29,8 +30,8 @@ class FSequencerTrackFilter_ControlRigControlsCommands
 public:
 	FSequencerTrackFilter_ControlRigControlsCommands()
 		: TCommands<FSequencerTrackFilter_ControlRigControlsCommands>(
-			TEXT("FSequencerTrackFilter_ControlRigControls"),
-			LOCTEXT("FSequencerTrackFilter_ControlRigControls", "Control Rig Filters"),
+			TEXT("SequencerTrackFilter_ControlRigControls"),
+			LOCTEXT("SequencerTrackFilter_ControlRigControls", "Sequencer Track Filter - Control Rig Controls"),
 			NAME_None,
 			FAppStyle::GetAppStyleSetName())
 	{}
@@ -120,8 +121,8 @@ class FSequencerTrackFilter_ControlRigSelectedControlsCommands
 public:
 	FSequencerTrackFilter_ControlRigSelectedControlsCommands()
 		: TCommands<FSequencerTrackFilter_ControlRigSelectedControlsCommands>(
-			TEXT("FSequencerTrackFilter_ControlRigSelectedControls"),
-			LOCTEXT("FSequencerTrackFilter_ControlRigSelectedControls", "Control Rig Selected Control Filters"),
+			TEXT("SequencerTrackFilter_ControlRigSelectedControls"),
+			LOCTEXT("SequencerTrackFilter_ControlRigSelectedControls", "Sequencer Track Filter - Control Rig Selected Controls"),
 			NAME_None,
 			FAppStyle::GetAppStyleSetName())
 	{}
@@ -201,7 +202,8 @@ public:
 			const FRigControlElement* const ControlElement = Cast<FRigControlElement>(SelectedControl);
 			if (ControlElement && ControlElement->CanDriveControls())
 			{
-				for (const FRigElementKey& DrivenKey : ControlElement->Settings.DrivenControls)
+				const FControlSettingsData& ControlElementSettings = ControlRigHierarchy->GetControlSettingsData(ControlElement);
+				for (const FRigElementKey& DrivenKey : ControlElementSettings.DrivenControls)
 				{
 					const FRigBaseElement* const DrivenKeyElement = ControlRigHierarchy->Find(DrivenKey);
 					if (DrivenKeyElement && ShouldShowElement(DrivenKeyElement))

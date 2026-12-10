@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -46,17 +47,7 @@ class UCustomizableObjectNodeMacroInstance : public UCustomizableObjectNode
 {
 public:
 	GENERATED_BODY()
-
-	/** Macro Library where the macro to instantiate belongs. */
-	UPROPERTY(EditAnywhere, Category = MacroInstance)
-	TObjectPtr<UCustomizableObjectMacroLibrary> ParentMacroLibrary;
-
-	/** Macro that represent that instantiates the node. */
-	UPROPERTY(EditAnywhere, Category = MacroInstance)
-	TObjectPtr<UCustomizableObjectMacro> ParentMacro;
-
-public:
-
+	
 	// EdGraphNode interface
 	UE_API virtual FText GetNodeTitle(ENodeTitleType::Type TitleType) const override;
 	UE_API virtual FText GetTooltipText() const override;
@@ -67,13 +58,41 @@ public:
 	UE_API virtual void JumpToDefinition() const override;
 
 	// UCustomizableObjectNode interface
-	UE_API virtual void AllocateDefaultPins(UCustomizableObjectNodeRemapPins* RemapPins) override;
-	UE_API virtual UCustomizableObjectNodeMacroInstanceRemapPins* CreateRemapPinsDefault() const override;
 	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+	UE_API virtual void BackwardsCompatibleFixup(int32 CustomizableObjectCustomVersion) override;
+	UE_API virtual bool IsNodeOutDatedAndNeedsRefresh() override;
+	UE_API virtual FString GetRefreshMessage() const override;
 
 	// Node MacroInstance Interface
-	/** Given a Macro pin, this function returns its I/O tunnel pin. */
+	/** Given a Macro pin, this function returns its I/O tunnel pin. Nullptr if there is no such tunnel pin, or it is of another variable (the node is out of date). */
 	UE_API UEdGraphPin* GetMacroTunnelPin(ECOMacroIOType IONodeType, const FName& PinName) const;
+
+	/** This node's pin for the variable of TunnelPin, a pin of the macro's I/O tunnel node. Nullptr if this node has no pin of that variable (the node is out of date). */
+	UE_API UEdGraphPin* GetVariablePin(const UEdGraphPin& TunnelPin) const;
+
+	/** True if the macro this node instantiates is no longer in its Macro Library. */
+	UE_API bool IsParentMacroRemoved() const;
+
+protected:
+
+	// UCustomizableObjectNode interface
+	UE_API virtual void AllocateDefaultPins(UCustomizableObjectNodeRemapPins* RemapPins) override;
+	UE_API virtual UCustomizableObjectNodeMacroInstanceRemapPins* CreateRemapPinsDefault() const override;
+
+private:
+
+	/** True if InstancePin, a pin of this node, and TunnelPin are pins of the same variable, or if either pin has no variable id. */
+	bool IsSameVariable(const UEdGraphPin& InstancePin, const UEdGraphPin& TunnelPin) const;
+
+public:
+	
+	/** Macro Library where the macro to instantiate belongs. */
+	UPROPERTY(EditAnywhere, Category = MacroInstance)
+	TObjectPtr<UCustomizableObjectMacroLibrary> ParentMacroLibrary;
+
+	/** Macro that represent that instantiates the node. */
+	UPROPERTY(EditAnywhere, Category = MacroInstance)
+	TObjectPtr<UCustomizableObjectMacro> ParentMacro;
 };
 
 #undef UE_API

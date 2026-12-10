@@ -1,9 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
 #include "ControlRigEditorAsset.h"
-#include "Editor/Hierarchy/RigHierarchyImportSettings.h"
 #include "Editor/Hierarchy/Widgets/SRigHierarchyTreeView.h"
 #include "EditorUndoClient.h"
 #include "Engine/SkeletalMesh.h"
@@ -105,6 +105,7 @@ private:
 	bool CanPasteItems() const;
 	bool CanCopyOrPasteItems() const;
 	void HandleCopyItems();
+	void HandleCopyRigElementKeys();
 	void HandlePasteItems();
 	void HandlePasteLocalTransforms();
 	void HandlePasteGlobalTransforms();
@@ -145,9 +146,6 @@ private:
 
 	FRigHierarchyTreeDisplaySettings DisplaySettings;
 	const FRigHierarchyTreeDisplaySettings& GetDisplaySettings() const { return DisplaySettings; }
-
-	// struct for import hierarchy dialog (not on stack to allow non-modal dialog)
-	FRigHierarchyImportSettings ImportSettings;
 
 	/** Search box widget */
 	TSharedPtr<SSearchBox> FilterBox;
@@ -217,8 +215,8 @@ private:
 	bool FindClosestBone(const FVector& Point, FName& OutRigElementName, FTransform& OutGlobalTransform) const;
 	void HandleTestSpaceSwitching();
 
-	void HandleParent(const FToolMenuContext& Context);
-	void HandleAlign(const FToolMenuContext& Context);
+	static void HandleParent(const FToolMenuContext& Context);
+	static void HandleAlign(const FToolMenuContext& Context);
 	FReply ReparentOrMatchTransform(const TArray<FRigHierarchyKey>& DraggedKeys, FRigHierarchyKey TargetKey, bool bReparentItems, int32 LocalIndex = INDEX_NONE);
 	FReply ResolveConnector(const FRigElementKey& DraggedKey, const FRigElementKey& TargetKey);
 	FReply ResolveConnectorToArray(const FRigElementKey& DraggedKey, const TArray<FRigElementKey>& TargetKeys);
@@ -239,7 +237,8 @@ private:
 
 	bool bIsConstructionEventRunning;
 	bool bRestrictRefreshToMeshBones = false;
-	uint32 LastHierarchyHash;
+	uint32 LastHierarchyVersion;
+	uint32 LastDisplayedTopologyHash;
 	TArray<FRigHierarchyKey> SelectionBeforeConstruction;
 	TMap<FRigElementKey, FModularRigResolveResult> DragRigResolveResults;
 

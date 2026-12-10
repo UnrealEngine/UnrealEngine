@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -47,6 +48,11 @@ class FPackedMaterialClosestHitPayloadMS : public FBuiltInRayTracingShader
 	DECLARE_EXPORTED_SHADER_TYPE(FPackedMaterialClosestHitPayloadMS, Global, RENDERCORE_API);
 public:
 	static ERayTracingPayloadType GetRayTracingPayloadType(const int32 PermutationId);
+
+	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
+	{
+		return ShouldCompileRayTracingShadersForProject(Parameters.Platform, /*bSupportsSimplifiedMaterial*/ true);
+	}
 
 	FPackedMaterialClosestHitPayloadMS() = default;
 	FPackedMaterialClosestHitPayloadMS(const ShaderMetaType::CompiledShaderInitializerType& Initializer)

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "StateMachineConnectionDrawingPolicy.h"
 
@@ -54,6 +55,8 @@ void FStateMachineConnectionDrawingPolicy::DetermineWiringStyle(UEdGraphPin* Out
 			Params.bUserFlag1 = TransNode->Bidirectional;
 		}
 	}
+
+	ApplyWireThicknessFromColorAlpha(/*inout*/ Params);
 
 	const bool bDeemphasizeUnhoveredPins = HoveredPins.Num() > 0;
 	if (bDeemphasizeUnhoveredPins && !Params.bUserFlag2)

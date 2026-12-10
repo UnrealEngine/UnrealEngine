@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "ChaosMover/Character/Executors/ChaosCharacterAirExecutor.h"
 
@@ -11,11 +12,8 @@
 #include "ChaosMover/ChaosMoverSimulationTypes.h"
 #include "ChaosMover/Character/Settings/SharedChaosCharacterMovementSettings.h"
 #include "ChaosMover/Utilities/ChaosMoverQueryUtils.h"
-#include "Components/CapsuleComponent.h"
 #include "Components/PrimitiveComponent.h"
-#include "Components/SkeletalMeshComponent.h"
 #include "DefaultMovementSet/CharacterMoverSimulationTypes.h"
-#include "GameFramework/Character.h"
 #include "Math/UnitConversion.h"
 #include "MoverComponent.h"
 #include "MoveLibrary/FloorQueryUtils.h"
@@ -33,26 +31,14 @@
 
 void UChaosCharacterAirExecutor::OnModeRegistered(const FName ModeName)
 {
-	if (TargetHeightOverride.IsSet())
-	{
-		TargetHeight = TargetHeightOverride.GetValue();
-	}
-	else if (const ACharacter* CharacterOwner = GetTypedOuter<ACharacter>())
-	{
-		TargetHeight = -CharacterOwner->GetMesh()->GetRelativeLocation().Z;
-	}
+	float GeometryGroundToOriginHeight = TargetHeight;
+	float GeometryRadius = QueryRadius;
+	UE::ChaosMover::GetBodyCapsuleDimensions(this, GeometryGroundToOriginHeight, GeometryRadius);
 
-	if (QueryRadiusOverride.IsSet())
-	{
-		QueryRadius = QueryRadiusOverride.GetValue();
-	}
-	else if (const ACharacter* CharacterOwner = GetTypedOuter<ACharacter>())
-	{
-		if (const UCapsuleComponent* CapsuleComp = CharacterOwner->GetCapsuleComponent())
-		{
-			QueryRadius = FMath::Max(CapsuleComp->GetScaledCapsuleRadius() - 5.0f, 0.0f);
-		}
-	}
+	TargetHeight = TargetHeightOverride.IsSet() ? TargetHeightOverride.GetValue() : GeometryGroundToOriginHeight;
+	QueryRadius = QueryRadiusOverride.IsSet() ? QueryRadiusOverride.GetValue() : FMath::Max(GeometryRadius - 5.0f, 0.0f);
+
+	FloorQueryRadius = FMath::Max(FloorQueryRadiusFraction * GeometryRadius + FloorQueryRadiusOffset, 0.0f);
 
 	if (UMoverComponent* MoverComp = GetTypedOuter<UMoverComponent>())
 	{
@@ -67,8 +53,20 @@ void UChaosCharacterAirExecutor::OnModeRegistered(const FName ModeName)
 void UChaosCharacterAirExecutor::OnModeUnregistered()
 {
 	SharedSettingsWeakPtr.Reset();
-	MaxSpeedOverride.Reset();
-	AccelerationOverride.Reset();
+}
+
+void UChaosCharacterAirExecutor::SetTargetHeightOverride(float InTargetHeight)
+{
+	TargetHeightOverride = InTargetHeight;
+	TargetHeight = InTargetHeight;
+}
+
+void UChaosCharacterAirExecutor::ClearTargetHeightOverride()
+{
+	TargetHeightOverride.Reset();
+	TargetHeight = GetDefault<UChaosCharacterAirExecutor>(GetClass())->TargetHeight;
+	float GeometryRadius = QueryRadius;
+	UE::ChaosMover::GetBodyCapsuleDimensions(this, TargetHeight, GeometryRadius);
 }
 
 // ---------------------------------------------------------------------------
@@ -81,21 +79,21 @@ void UChaosCharacterAirExecutor::ExecuteMove_Async(const FSimulationTickParams& 
 
 	if (!Simulation)
 	{
-		UE_LOG(LogChaosMover, Warning, TEXT("UChaosCharacterAirExecutor (%s): No Simulation set. Check you have a Chaos Backend."), *GetName());
+		UE_LOGF(LogChaosMover, Warning, "UChaosCharacterAirExecutor (%ls): No Simulation set. Check you have a Chaos Backend.", *GetName());
 		return;
 	}
 
 	const FChaosMoverSimulationDefaultInputs* DefaultSimInputs = Simulation->GetLocalSimInput().FindDataByType<FChaosMoverSimulationDefaultInputs>();
 	if (!DefaultSimInputs)
 	{
-		UE_LOG(LogChaosMover, Warning, TEXT("UChaosCharacterAirExecutor (%s): Requires FChaosMoverSimulationDefaultInputs."), *GetName());
+		CHAOSMOVER_STEP_LOGF(Warning, Simulation, Params.TimeStep, "UChaosCharacterAirExecutor (%ls): Requires FChaosMoverSimulationDefaultInputs.", *GetName());
 		return;
 	}
 
 	const FMoverDefaultSyncState* StartingSyncState = Params.StartState.SyncState.SyncStateCollection.FindDataByType<FMoverDefaultSyncState>();
 	if (!StartingSyncState)
 	{
-		UE_LOG(LogChaosMover, Warning, TEXT("UChaosCharacterAirExecutor (%s): Requires FMoverDefaultSyncState in the sync state collection."), *GetName());
+		UE_LOGF(LogChaosMover, Warning, "UChaosCharacterAirExecutor (%ls): Requires FMoverDefaultSyncState in the sync state collection.", *GetName());
 		return;
 	}
 
@@ -137,7 +135,7 @@ void UChaosCharacterAirExecutor::ExecuteMove_Async(const FSimulationTickParams& 
 }
 
 // ---------------------------------------------------------------------------
-// IChaosCharacterMovementModeInterface
+// IChaosCharacterFloorInterface
 // ---------------------------------------------------------------------------
 
 float UChaosCharacterAirExecutor::GetMaxWalkSlopeCosine() const
@@ -150,116 +148,6 @@ float UChaosCharacterAirExecutor::GetMaxWalkSlopeCosine() const
 	return 0.707f;
 }
 
-float UChaosCharacterAirExecutor::GetMaxSpeed() const
-{
-	if (MaxSpeedOverride.IsSet())
-	{
-		return MaxSpeedOverride.GetValue();
-	}
-
-	if (TStrongObjectPtr<const USharedChaosCharacterMovementSettings> SharedSettingsStrongPtr = SharedSettingsWeakPtr.Pin())
-	{
-		return SharedSettingsStrongPtr->MaxSpeed;
-	}
-
-	UE_LOGF(LogChaosMover, Warning, "UChaosCharacterAirExecutor (%ls): Unable to read MaxSpeed from shared settings.", *GetName());
-	return 0.0f;
-}
-
-void UChaosCharacterAirExecutor::OverrideMaxSpeed(float Value)
-{
-	MaxSpeedOverride = Value;
-}
-
-void UChaosCharacterAirExecutor::ClearMaxSpeedOverride()
-{
-	MaxSpeedOverride.Reset();
-}
-
-float UChaosCharacterAirExecutor::GetAcceleration() const
-{
-	if (AccelerationOverride.IsSet())
-	{
-		return AccelerationOverride.GetValue();
-	}
-
-	if (TStrongObjectPtr<const USharedChaosCharacterMovementSettings> SharedSettingsStrongPtr = SharedSettingsWeakPtr.Pin())
-	{
-		return SharedSettingsStrongPtr->Acceleration;
-	}
-
-	UE_LOGF(LogChaosMover, Warning, "UChaosCharacterAirExecutor (%ls): Unable to read Acceleration from shared settings.", *GetName());
-	return 0.0f;
-}
-
-void UChaosCharacterAirExecutor::OverrideAcceleration(float Value)
-{
-	AccelerationOverride = Value;
-}
-
-void UChaosCharacterAirExecutor::ClearAccelerationOverride()
-{
-	AccelerationOverride.Reset();
-}
-
-void UChaosCharacterAirExecutor::UpdateCurrentFloor(const FMoverTimeStep& TimeStep) const
-{
-	check(Simulation);
-
-	UMoverBlackboard* SimBlackboard = Simulation->GetBlackboard_Mutable();
-	if (!SimBlackboard)
-	{
-		return;
-	}
-
-	bool bFloorCheckSucceeded = false;
-
-	if (const FChaosMoverSimulationDefaultInputs* SimInputs = Simulation->GetLocalSimInput().FindDataByType<FChaosMoverSimulationDefaultInputs>())
-	{
-		Chaos::FReadPhysicsObjectInterface_Internal ReadInterface = Chaos::FPhysicsObjectInternalInterface::GetRead();
-		if (const Chaos::FPBDRigidParticleHandle* UpdatedParticle = ReadInterface.GetRigidParticle(SimInputs->PhysicsObject))
-		{
-			FFloorCheckResult FloorResult;
-			FWaterCheckResult WaterResult;
-
-			const float DeltaSeconds = TimeStep.StepMs * 0.001f;
-			const FVector VelocityWithGravity = UpdatedParticle->GetV() + UMovementUtils::ComputeVelocityFromGravity(SimInputs->Gravity, DeltaSeconds);
-
-			UE::ChaosMover::Utils::FFloorSweepParams SweepParams{
-				.ResponseParams     = SimInputs->CollisionResponseParams,
-				.QueryParams        = SimInputs->CollisionQueryParams,
-				.Location           = UpdatedParticle->GetX(),
-				.DeltaPos           = VelocityWithGravity * DeltaSeconds,
-				.UpDir              = SimInputs->UpDir,
-				.World              = SimInputs->World,
-				.QueryDistance      = 1.5f * GetTargetHeight(),
-				.QueryRadius        = FMath::Min(GetGroundQueryRadius(), FMath::Max(SimInputs->PawnCollisionRadius - 5.0f, 0.0f)),
-				.MaxWalkSlopeCosine = GetMaxWalkSlopeCosine(),
-				.TargetHeight       = GetTargetHeight(),
-				.CollisionChannel   = SimInputs->CollisionChannel
-			};
-
-			UE::ChaosMover::Utils::FloorSweep_Internal(SweepParams, FloorResult, WaterResult);
-
-			SimBlackboard->Set(CommonBlackboard::LastFloorResult, FloorResult);
-			SimBlackboard->Set(CommonBlackboard::LastWaterResult, WaterResult);
-			SimBlackboard->Set(UE::ChaosMover::Blackboard::GroundDynamicsInfo, UE::ChaosMover::FGroundDynamicsInfo(FloorResult));
-
-			bFloorCheckSucceeded = true;
-		}
-	}
-
-	if (!bFloorCheckSucceeded)
-	{
-		SimBlackboard->Invalidate(CommonBlackboard::LastFloorResult);
-		SimBlackboard->Invalidate(CommonBlackboard::LastWaterResult);
-		SimBlackboard->Invalidate(UE::ChaosMover::Blackboard::GroundDynamicsInfo);
-	}
-}
-
-// ---------------------------------------------------------------------------
-// IChaosCharacterConstraintMovementModeInterface
-// ---------------------------------------------------------------------------
 
 void UChaosCharacterAirExecutor::UpdateConstraintSettings(Chaos::FCharacterGroundConstraintSettings& ConstraintSettings) const
 {
@@ -275,24 +163,3 @@ void UChaosCharacterAirExecutor::UpdateConstraintSettings(Chaos::FCharacterGroun
 	ConstraintSettings.RadialForceMotionTargetScaling = 0.0f;
 }
 
-// ---------------------------------------------------------------------------
-// IChaosPreSimulationTickInterface
-// ---------------------------------------------------------------------------
-
-void UChaosCharacterAirExecutor::PreSimulationTick_Async(FChaosMoverPreSimContext& Context)
-{
-	UE::ChaosMover::ProcessCharacterInputs(Context);
-	UE::ChaosMover::UpdateCurrentFloor(Context, *this);
-}
-
-// ---------------------------------------------------------------------------
-// IChaosPostSimulationTickInterface
-// ---------------------------------------------------------------------------
-
-void UChaosCharacterAirExecutor::PostSimulationTick_Async(FChaosMoverPostSimContext& Context)
-{
-	QUICK_SCOPE_CYCLE_COUNTER(ChaosCharacterAirExecutor_PostSimulationTick);
-	UE::ChaosMover::ReconcileParticleVelocity(Context, this);
-	UE::ChaosMover::ApplyGroundAndWaterResults(Context, this);
-	UE::ChaosMover::ConfigureCharacterGroundConstraint(Context, this, this);
-}

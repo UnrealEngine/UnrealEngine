@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 #include "Serialization/BulkData.h"
 
 #include "Async/MappedFileHandle.h"
@@ -372,6 +373,47 @@ FIoOffsetAndLength FBulkMetaData::GetOffsetAndLength() const
 }
 
 } // namespace UE::BulkData::Private
+
+#if UE_ENABLE_BULKDATA_PAYLOAD_TAGGING
+
+thread_local FBulkDataMetaDataScope::FCallback FBulkDataMetaDataScope::Callback;
+
+FBulkDataMetaDataScope::FBulkDataMetaDataScope(FArchive& Ar)
+{
+	// This scope is only considered active if ::GatherMetaData will actually be called.
+	// This requires that the archive being used for serialization is set up for 
+	// bulkdata cooking and the tagging mode is enabled.
+	bActive = Ar.IsCooking()
+		&& !Ar.ShouldSkipBulkData()
+		&& UE::BulkDataExperimental::ShouldWriteAdditionalMetaData();
+}
+
+void FBulkDataMetaDataScope::RegisterCallback(FCallback&& InCallback)
+{
+	checkf(bActive, TEXT("SetCallback called on an inactive FBulkDataMetaDataScope."));
+	checkf(!Callback.IsSet(), TEXT("Cannot have multiple FBulkDataMetaDataScope active on the same thread!"));
+
+	Callback = MoveTemp(InCallback);
+	bWasSet = true;
+}
+
+FBulkDataMetaDataScope::~FBulkDataMetaDataScope()
+{
+	if (bWasSet)
+	{
+		Callback.Reset();
+	}
+}
+
+void FBulkDataMetaDataScope::GatherMetaData(TArray<FMetaData>& MetaData)
+{
+	if (Callback.IsSet())
+	{
+		Callback(MetaData);
+	}
+}
+
+#endif // UE_ENABLE_BULKDATA_PAYLOAD_TAGGING
 
 /*-----------------------------------------------------------------------------
 	Memory management
@@ -1768,3 +1810,38 @@ void FFormatContainer::SerializeAttemptMappedLoad(FArchive& Ar, UObject* Owner)
 		Bulk.Serialize(Ar, Owner, -1, true);
 	}
 }
+
+namespace UE::BulkDataExperimental
+{
+
+struct FCachedConfigBool
+{
+	FCachedConfigBool(const TCHAR* Value, bool bDefault)
+		: bValue(bDefault)
+	{
+		GConfig->GetBool(TEXT("Core.System.Experimental"), Value, bValue, GEngineIni);
+	}
+
+	bool bValue;
+};
+
+bool ShouldWriteInfoToOpLog()
+{
+	static FCachedConfigBool OutputToOpLog(TEXT("WriteBulkDataMetadataToOpLog"), false);
+	return OutputToOpLog.bValue;
+}
+
+bool ShouldWriteAdditionalMetaData()
+{
+	static FCachedConfigBool OutputToOpLog(TEXT("WriteAdditionalBulkDataMetadata"), true);
+	return ShouldWriteInfoToOpLog() && OutputToOpLog.bValue;
+}
+
+bool ShouldUseClassPath()
+{
+	static FCachedConfigBool OutputToOpLog(TEXT("BulkDataOwnerUseClassPath"), true);
+	return OutputToOpLog.bValue;
+}
+
+}
+

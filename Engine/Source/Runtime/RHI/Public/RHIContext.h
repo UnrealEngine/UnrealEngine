@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 	RHIContext.h: Interface for RHI Contexts
@@ -29,6 +30,7 @@ struct FViewportBounds;
 struct FRayTracingShaderBindings;
 struct FRayTracingGeometrySegment;
 struct FRayTracingGeometryBuildParams;
+struct FRHIOpacityMicromapBuildParams;
 struct FRayTracingClusterOperationParams;
 struct FRayTracingSceneBuildParams;
 struct FRayTracingLocalShaderBindings;
@@ -284,6 +286,9 @@ public:
 	virtual void RHISetAsyncComputeBudget(EAsyncComputeBudget Budget) {}
 	virtual void RHISetComputeBudget(ESyncComputeBudget Budget) {}
 
+	/** Performance hint: the following work prefers lower latency over throughput on other queues. */
+	virtual void RHISetLowLatencyHint(bool bLowLatencyHint) {}
+
 	virtual void RHIBeginTransitions(TArrayView<const FRHITransition*> Transitions) = 0;
 
 	virtual void RHIEndTransitions(TArrayView<const FRHITransition*> Transitions) = 0;
@@ -361,7 +366,7 @@ public:
 
 	virtual void RHISetStaticUniformBuffer(FUniformBufferStaticSlot Slot, FRHIUniformBuffer* UniformBuffer) = 0;
 
-	virtual void RHISetUniformBufferDynamicOffset(FUniformBufferStaticSlot Slot, uint32 Offset)
+	virtual void RHISetUniformBlockOffset(FRHIShaderResourceView* SRV, uint32 Offset)
 	{
 		/* empty default implementation */
 	}
@@ -472,6 +477,11 @@ public:
 	}
 
 	virtual void RHIBuildAccelerationStructures(TConstArrayView<FRayTracingGeometryBuildParams> Params, const FRHIBufferRange& ScratchBufferRange)
+	{
+		checkNoEntry();
+	}
+
+	virtual void RHIBuildAccelerationStructures(TConstArrayView<FRHIOpacityMicromapBuildParams> Params, const FRHIBufferRange& ScratchBufferRange)
 	{
 		checkNoEntry();
 	}
@@ -592,6 +602,18 @@ struct FRayTracingGeometryBuildParams
 	// Optional array of geometry segments that can be used to change per-segment vertex buffers.
 	// Only fields related to vertex buffer are used. If empty, then geometry vertex buffers are not changed.
 	TConstArrayView<FRayTracingGeometrySegment> Segments;
+};
+
+struct FRHIOpacityMicromapBuildParams
+{
+	// Micromap array to be built. Must have been created with RHICreateOpacityMicromapArray().
+	FRHIOpacityMicromapArray* MicromapArray = nullptr;
+
+	// Raw micromap input data (packed OMM data).
+	FRHIBuffer* InputBuffer = nullptr;
+
+	// Descriptor of each micromap in the array.
+	TConstArrayView<FRHIOpacityMicromapDesc> Descs;
 };
 
 struct FRayTracingSceneBuildParams

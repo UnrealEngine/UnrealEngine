@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Misc/AppTime.h"
 #include "CoreGlobals.h"
@@ -11,6 +12,13 @@ thread_local TSharedPtr<const FAppTime> FAppTime::TLSInstance;
 	if (IsInSlateThread())
 	{
 		// @todo delta time refactor - ignore races with the slate thread for now
+		return MakeShared<FAppTime>(GameThreadInstance);
+	}
+
+	// Catch tasks spawned from threads with no context, but are running on the game thread 
+	// e.g. std::thread([]() { AsyncTask(ENamedThreads::GameThread, [](){ ... }); })
+	if (!TLSInstance.IsValid() && IsInGameThread())
+	{
 		return MakeShared<FAppTime>(GameThreadInstance);
 	}
 

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -91,6 +92,8 @@ public:
 	bool GetPlayerFeatureFlag(EFeatureFlag InFlag) const override;
 	bool SetAsyncResourceReleaseNotification(IAsyncResourceReleaseNotificationRef InAsyncDestructNotification) override;
 	uint32 GetNewResourcesOnOpen() const override;
+	bool SetOutputProtectionLevel(EMediaTrackType InTrackType, EMediaObscureOutputLevel InLevel) override;
+	EMediaObscureOutputLevel GetOutputProtectionLevel(EMediaTrackType InTrackType) const override;
 
 	//-------------------------------------------------------------------------
 	// Methods from IMediaCache
@@ -315,6 +318,9 @@ private:
 		float CurrentPlayRate;
 		EMediaState State;
 		EMediaStatus Status;
+		EMediaObscureOutputLevel VideoProtectionLevel;
+		EMediaObscureOutputLevel AudioProtectionLevel;
+		bool bProtectionLevelChanged;
 
 		void Reset()
 		{
@@ -322,6 +328,9 @@ private:
 			CurrentPlayRate = 0.0f;
 			State = EMediaState::Closed;
 			Status = EMediaStatus::None;
+			VideoProtectionLevel = EMediaObscureOutputLevel::Off;
+			AudioProtectionLevel = EMediaObscureOutputLevel::Off;
+			bProtectionLevelChanged = false;
 		}
 
 		float GetRate() const;

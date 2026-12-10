@@ -1,8 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
 #include "CoreMinimal.h"
+#include "IShaderAuditExtension.h" // for FOnBuildShaderContextMenu
 #include "ShaderAuditTypes.h"
 #include "ShaderAuditSession.h"
 #include "Widgets/SCompoundWidget.h"
@@ -42,6 +44,10 @@ public:
 		/** Optional hook: invoked when the user requests "open in content browser" from the
 		 *  detail panel. If unbound, the widget logs and falls through. */
 		SLATE_EVENT(FOnOpenShaderAssetInContentBrowser, OnOpenAssetInContentBrowser)
+
+		/** Aggregated extension hook used to append entries to a single shader's right-click menu
+		 *  in the shader-detail list. */
+		SLATE_EVENT(FOnBuildShaderContextMenu, OnBuildShaderContextMenu)
 	SLATE_END_ARGS()
 
 	void Construct(const FArguments& InArgs);
@@ -140,6 +146,7 @@ private:
 	// --- Editor hooks (bound by caller via Slate args) ---
 	FOnExtendShaderAssetContextMenu OnExtendAssetContextMenuHook;
 	FOnOpenShaderAssetInContentBrowser OnOpenAssetInContentBrowserHook;
+	FOnBuildShaderContextMenu OnBuildShaderContextMenuHook;
 
 	/** Build the right-click context menu for a material asset node. Used by both the
 	 *  treemap right-click handler and the folder tree context menu.

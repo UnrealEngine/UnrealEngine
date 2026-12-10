@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 namespace UnrealBuildTool.Rules
 {
@@ -6,6 +7,8 @@ namespace UnrealBuildTool.Rules
 	{
 		public UAFControlRig(ReadOnlyTargetRules Target) : base(Target)
 		{
+			bAllowUETypesInNamespaces = true;
+
 			PublicDependencyModuleNames.AddRange(
 				new string[]
 				{
@@ -16,6 +19,14 @@ namespace UnrealBuildTool.Rules
 					"RigVM",
 					"UAF",
 					"UAFAnimGraph",
+					"UAFAnimNode",
+				}
+			);
+
+			PrivateDependencyModuleNames.AddRange(
+				new string[]
+				{
+					"AnimationCore",
 				}
 			);
 
@@ -36,7 +47,6 @@ namespace UnrealBuildTool.Rules
 						"Slate",
 						"UAFUncookedOnly",
 						"RigVMDeveloper",
-						"AnimationCore",
 				   });
 			}
 		}

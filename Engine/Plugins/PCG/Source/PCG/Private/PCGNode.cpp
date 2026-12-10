@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "PCGNode.h"
 
@@ -127,7 +128,7 @@ void UPCGNode::ApplyDeprecationBeforeUpdatePins()
 
 void UPCGNode::ApplyDeprecation()
 {
-	UPCGPin* DefaultOutputPin = OutputPins.IsEmpty() ? nullptr : OutputPins[0];
+	UPCGPin* DefaultOutputPin = OutputPins.IsEmpty() ? nullptr : OutputPins[0].Get();
 	for (const TObjectPtr<UPCGNode>& OutboundNode : OutboundNodes_DEPRECATED)
 	{
 		UPCGPin* OtherNodeInputPin = OutboundNode->InputPins.IsEmpty() ? nullptr : OutboundNode->InputPins[0];
@@ -155,7 +156,7 @@ void UPCGNode::ApplyDeprecation()
 		UPCGPin* OutputPin = nullptr;
 		if (OutboundEdge->InboundLabel_DEPRECATED == NAME_None)
 		{
-			OutputPin = OutputPins.IsEmpty() ? nullptr : OutputPins[0];
+			OutputPin = OutputPins.IsEmpty() ? nullptr : OutputPins[0].Get();
 		}
 		else
 		{
@@ -178,7 +179,7 @@ void UPCGNode::ApplyDeprecation()
 		UPCGPin* OtherNodeInputPin = nullptr;
 		if (OutboundEdge->OutboundLabel_DEPRECATED == NAME_None)
 		{
-			OtherNodeInputPin = OtherNode->InputPins.IsEmpty() ? nullptr : OtherNode->InputPins[0];
+			OtherNodeInputPin = OtherNode->InputPins.IsEmpty() ? nullptr : OtherNode->InputPins[0].Get();
 		}
 		else
 		{
@@ -868,7 +869,7 @@ void UPCGNode::PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChan
 
 void UPCGNode::OnSettingsChanged(UPCGSettings* InSettings, EPCGChangeType ChangeType)
 {
-	if (InSettings == GetSettings())
+	if (InSettings && InSettings == GetSettings())
 	{
 		EPCGChangeType PinChangeType = ChangeType | UpdatePins();
 		if (InSettings->HasDynamicPins())

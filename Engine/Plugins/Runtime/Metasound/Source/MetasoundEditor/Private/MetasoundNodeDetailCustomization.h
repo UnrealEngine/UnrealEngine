@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 #pragma once
 
 #include "Components/Widget.h"
@@ -135,12 +136,22 @@ namespace Metasound
 				{
 					if (const UMetasoundEditorGraphVertex* Vertex = Cast<UMetasoundEditorGraphVertex>(GraphMember.Get()))
 					{
-						return Vertex->GetConstNodeHandle()->GetDisplayName();
+						if (const FMetasoundFrontendClassVertex* ClassVertex = Vertex->GetFrontendClassVertex())
+						{
+							return ClassVertex->Metadata.GetDisplayName();
+						}
+
+						return FText::GetEmpty();
 					}
 
 					if (const UMetasoundEditorGraphVariable* Variable = Cast<UMetasoundEditorGraphVariable>(GraphMember.Get()))
 					{
-						return Variable->GetConstVariableHandle()->GetDisplayName();
+						if (const FMetasoundFrontendVariable* FrontendVariable = Variable->GetFrontendVariable())
+						{
+							return FrontendVariable->DisplayName;
+						}
+
+						return FText::GetEmpty();
 					}
 
 					return GraphMember->GetDisplayName();

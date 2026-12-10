@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -10,12 +11,18 @@
 #include "MuR/Serialisation.h"
 #include "MuR/Operations.h"
 #include "MuR/ExtensionData.h"
+#include "MuR/GeneratedResourceCache.h"
 #include "MuR/Image.h"
 #include "MuR/Mesh.h"
+#include "MuR/PrimitiveExpr.h"
+#include "MuR/ResourceID.h"
 #include "MuR/MutableRuntimeModule.h"
+#include "MuR/MutableMeshUVChannelInfo.h"
 
+#include "Logging/LogMacros.h"
 #include "Templates/SharedPointer.h"
 #include "ExternalOperationProvider.h"
+#include "ModelStreamableData.h"
 #include "RomManager.h"
 
 class UMaterialInterface;
@@ -258,6 +265,8 @@ namespace UE::Mutable::Private
 
     	/** */
     	TArray<TArray<bool>> ConstantBoolLists;
+
+    	TArray<TArray<FMutableMeshUVChannelInfo>> ConstantUVChannelDensitiesLists;
     	
         /** Constant layout data */
 		TArray<TManagedPtr<const FLayout>> ConstantLayouts;
@@ -277,6 +286,9 @@ namespace UE::Mutable::Private
         /** Constant curves */
 		TArray<FRichCurve> ConstantCurves;
 
+		/** Constant primitives */
+		TArray<FPrimitiveExpr> ConstantPrimitiveExprs;
+
         /** Constant skeletons */
 		TArray<TManagedPtr<const FSkeleton>> ConstantSkeletons;
 
@@ -287,8 +299,8 @@ namespace UE::Mutable::Private
         /** The value stored here is the default value. */
 		TArray<FParameterDesc> Parameters;
 
-        /** Ranges for iteration of the model operations. */
-		TArray<FRangeDesc> Ranges;
+		/** Index in Parameters of every parameter, by name. Not serialized, \see RebuildParameterIndices. */
+		TMap<FString, int32> ParameterIndices;
 
         /** 
 		 * List of parameter lists. These are used in several places, like storing the
@@ -299,6 +311,9 @@ namespace UE::Mutable::Private
 
     	/** Given an instruction, parameters that are in the subtree. */
 	   	TMap<FOperation::ADDRESS, int32> RelevantParameterList;
+
+    	/** Given an instruction, parameters that are in the subtree. Not exhaustive. */
+	   	TMap<FOperation::ADDRESS, int32> PartialRelevantParameterList;
     	
 		/** Constant Material Data */
 		TArray<TManagedPtr<const FMaterial>> ConstantMaterials;
@@ -326,6 +341,9 @@ namespace UE::Mutable::Private
 
 		void PostLoad();
 
+		/** Rebuild ParameterIndices from Parameters. Must be called every time Parameters changes. */
+		UE_API void RebuildParameterIndices();
+
         /** Debug method that logs the top used instruction types. */
         void LogHistogram() const;
 
@@ -340,12 +358,6 @@ namespace UE::Mutable::Private
     	UE_API ERomDataType GetRomDataType(int32 Index) const;
 
     	UE_API bool IsRomHighRes(int32 Index) const;
-   
-    	/** 
-		 * Returns the ConstantImageIndex LODIndex rom id. In case ConstantImageIndex does not have LODIndex 
-		 * returns -1.
-		 */
-    	UE_API int32 GetConstantImageRomId(int32 ConstantImageIndex, int32 LODIndex) const;
 
 #if WITH_EDITOR    	
         UE_API FOperation::ADDRESS AddConstant(const TManagedPtr<const FLayout>& Layout);
@@ -379,12 +391,18 @@ namespace UE::Mutable::Private
         UE_API FOperation::ADDRESS AddConstant(const FProjector& Constant);
     	
         UE_API FOperation::ADDRESS AddConstant(const FRichCurve& Constant);
+
+        UE_API FOperation::ADDRESS AddConstant(const FPrimitiveExpr& Constant);
     	
         UE_API FOperation::ADDRESS AddConstant(const TManagedPtr<const FMaterial>& Material);
     	
     	UE_API FOperation::ADDRESS AddConstant(const TArray<float>& FloatList);
 
     	UE_API FOperation::ADDRESS AddConstant(const TArray<bool>& BoolList);
+
+    	UE_API FOperation::CONSTANT_LIST_UVCHANNELDENSITIES AddConstant(const TArray<FMutableMeshUVChannelInfo>& UVChannelDensitiesList);
+
+    	UE_API FOperation::ADDRESS AddParameterList(const TSet<FString>& ParameterNames);
 
 #endif //WITH_EDITOR
     	
@@ -455,13 +473,6 @@ namespace UE::Mutable::Private
 		// Own interface
 		//-----------------------------------------------------------------------------------------
 
-		//! Create a set of new parameters of the model with the default values.
-		//! If old parameters are provided, they will be reused when possible instead of the
-		//! default values.
-        static UE_API TSharedPtr<FParameters> NewParameters(TSharedPtr<const FModel> Model, const FParameters* OldParameters = nullptr);
-
-		/** Return true if the parameter is multi-dimensional */
-		UE_API bool IsParameterMultidimensional(int32 ParameterIndex) const;
 
 		//! Get the number of states in the model.
 		UE_API int32 GetStateCount() const;
@@ -584,7 +595,14 @@ namespace UE::Mutable::Private
 					ResultImage = CreateImage(SizeX, SizeY, NumLODs - LOD, Format, EInitializationType::NotInitialized);
 					ResultImage->Flags = Program.ConstantImages[ConstantIndex].Flags;
 				}
-	
+
+				if (!ResultImage)
+				{
+					UE_LOGF(LogMutableCore, Error, "All mips from the constant image with id [%i] are missing or have not been loaded.", ConstantIndex);
+					Result = nullptr;
+					return;
+				}
+
 				check(ResultImage);
 
 				// Some non-block pixel formats require manual resize.
@@ -693,7 +711,8 @@ namespace UE::Mutable::Private
         void GetConstant(
 				uint32 MeshConstantIndex, 
 				int32 SkeletonConstantIndex,
-				const TPassthroughObjectPtr<UClothingAssetBase>& ClothAsset,
+				PASSTHROUGH_ID ClothAssetId,
+				const UE::Tasks::TTask<TStrongObjectPtr<UClothingAssetBase>>& ClothAsset,
 				TManagedPtr<const FMesh>& OutMesh, 
 				EMeshContentFlags FilterContentFlags, 
 				const TFunction<TManagedPtr<const FMesh>(int32)>&& RomsStreamed,
@@ -703,6 +722,9 @@ namespace UE::Mutable::Private
 
 			FMeshContentRange MeshContentRange = Program.ConstantMeshes[MeshConstantIndex];
 
+			// A rom that failed to load must fail the op. An empty mesh in its place asserts in the descriptor pass
+			// below, or silently drops the section from a result that is then reported as a success.
+			bool bMissingRom = false;
 			TManagedPtr<const FMesh> EmptyMesh = nullptr;
 			auto GetMeshAtResourceIndex = [&](FConstantResourceIndex ResourceIndex) -> TManagedPtr<const FMesh>
 			{
@@ -719,17 +741,14 @@ namespace UE::Mutable::Private
 					{
 						EmptyMesh = MakeManaged<FMesh>();
 					}
-					
+
 					return EmptyMesh;
 				}
 				else
 				{
 					TManagedPtr<const FMesh> Found = RomsStreamed(ResourceIndex.Index);
-					if (!Found)
-					{
-						Found = MakeManaged<FMesh>();
-					}
-					
+					bMissingRom |= !Found;
+
 					return Found;
 				}
 			};
@@ -773,6 +792,13 @@ namespace UE::Mutable::Private
 			MeshRomCurrentIndex += (int32)EnumHasAnyFlags(MeshContentRange.GetContentFlags(), EMeshContentFlags::MetaData);
 
 			check(MeshRomCurrentIndex - MeshContentRange.GetFirstIndex() == FMath::CountBits((uint32)MeshContentRange.GetContentFlags()));
+
+			if (bMissingRom)
+			{
+				UE_LOGF(LogMutableCore, Error, "A rom of the constant mesh with id [%u] failed to load.", MeshConstantIndex);
+				OutMesh = nullptr;
+				return;
+			}
 
 			uint32 MeshBudgetReserve = 0;
 			MeshBudgetReserve += GeometryMesh ? GeometryMesh->GetDataSize() : 0;
@@ -873,10 +899,8 @@ namespace UE::Mutable::Private
 						Result->ClothSections = MetaDataMesh->ClothSections;
 					}
 
-					Result->GameplayTags = MetaDataMesh->GameplayTags; 
 					Result->SkeletonObjects = MetaDataMesh->SkeletonObjects;
-					Result->AssetUserData = MetaDataMesh->AssetUserData; 
-					Result->AnimationSlots = MetaDataMesh->AnimationSlots; 
+					Result->AssetUserData = MetaDataMesh->AssetUserData;
 					Result->Morph = MetaDataMesh->Morph;
 				}
 			}
@@ -892,7 +916,8 @@ namespace UE::Mutable::Private
 
 			if (Result->ClothSections.Num())
 			{
-				Result->ClothSections[0].ClothingAsset = ClothAsset;	
+				Result->ClothSections[0].ClothingAssetId = ClothAssetId;
+				Result->ClothSections[0].ClothingAsset = ClothAsset;
 			}
 			
 			OutMesh = Result;
@@ -913,6 +938,24 @@ namespace UE::Mutable::Private
     	
     public:
     	FRomManager RomManager;
+
+		/** Host-owned data backing the external files of this model. Set by the host when the model is
+		  * assigned, never serialised. The runtime only keeps it alive; see FModelStreamableDataBase. */
+		TSharedPtr<FModelStreamableDataBase> StreamableData;
+
+		/** Registries of the ids of the resources generated from this model. Ids are only meaningful for the program
+		  * that generated them, so they live and die with the model: once it is replaced, ids handed out by it stop
+		  * resolving and never compare equal to ids of the new one. Never serialised. */
+		TSharedRef<FImageIdRegistry> ImageIdRegistry = MakeShared<FImageIdRegistry>();
+		TSharedRef<FMaterialIdRegistry> MaterialIdRegistry = MakeShared<FMaterialIdRegistry>();
+		TSharedRef<FSkeletalMeshIdRegistry> SkeletalMeshIdRegistry = MakeShared<FSkeletalMeshIdRegistry>();
+		TSharedRef<FSkeletalMeshGeometryIdRegistry> SkeletalMeshGeometryIdRegistry = MakeShared<FSkeletalMeshGeometryIdRegistry>();
+		TSharedRef<FAnimClassIdRegistry> AnimClassIdRegistry = MakeShared<FAnimClassIdRegistry>();
+
+		/** Skeletal Meshes, Materials and Textures generated from this model, keyed by the ids above. Passthrough
+		  * resources are not contemplated. A resource published here is shared between instances and must not be
+		  * modified; see FGeneratedResourceCache::AcquireExclusive to reuse one instead. Never serialised. */
+		TSharedRef<FGeneratedResourceCache> ResourceCache = MakeShared<FGeneratedResourceCache>();
 	};
 
 }

@@ -1,4 +1,5 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Components/DisplayClusterLabelComponent.h"
 
@@ -49,7 +50,10 @@ void UDisplayClusterLabelComponent::SetRootActor(ADisplayClusterRootActor* InAct
 void UDisplayClusterLabelComponent::SetWidgetScale(float NewValue)
 {
 	WidgetScale = NewValue;
-	WidgetComponent->SetWidgetScale(WidgetScale);
+	if (IsValid(WidgetComponent))
+	{
+		WidgetComponent->SetWidgetScale(WidgetScale);
+	}
 }
 
 float UDisplayClusterLabelComponent::GetWidgetScale() const
@@ -91,13 +95,18 @@ void UDisplayClusterLabelComponent::OnRegister()
 
 	CheckForVisibilityChange();
 	
-	WidgetComponent->SetupAttachment(this);
-	WidgetComponent->SetWidgetClass(WidgetClass.LoadSynchronous());
+	// The widget component can be missing or garbage when Multi-User brings back a light card that was deleted locally.
+	if (IsValid(WidgetComponent))
+	{
+		WidgetComponent->SetupAttachment(this);
+		WidgetComponent->SetWidgetClass(WidgetClass.LoadSynchronous());
+	}
 }
 
 UWidgetComponent* UDisplayClusterLabelComponent::GetWidgetComponent() const
 {
-	return WidgetComponent.Get();
+	// A garbage widget component is reported as missing. See UDisplayClusterWidgetComponent.
+	return IsValid(WidgetComponent) ? WidgetComponent.Get() : nullptr;
 }
 
 #if WITH_EDITOR
@@ -106,7 +115,7 @@ void UDisplayClusterLabelComponent::PostEditChangeProperty(FPropertyChangedEvent
 {
 	Super::PostEditChangeProperty(PropertyChangedEvent);
 
-	if (PropertyChangedEvent.GetPropertyName() == GET_MEMBER_NAME_CHECKED(UDisplayClusterLabelComponent, WidgetClass))
+	if (IsValid(WidgetComponent) && PropertyChangedEvent.GetPropertyName() == GET_MEMBER_NAME_CHECKED(UDisplayClusterLabelComponent, WidgetClass))
 	{
 		WidgetComponent->SetWidgetClass(WidgetClass.Get());
 	}
@@ -116,6 +125,12 @@ void UDisplayClusterLabelComponent::PostEditChangeProperty(FPropertyChangedEvent
 
 void UDisplayClusterLabelComponent::UpdateWidgetComponent()
 {
+	if (!IsValid(WidgetComponent))
+	{
+		// Without its widget component the label cannot be displayed. See UDisplayClusterWidgetComponent.
+		return;
+	}
+
 	FString LabelString;
 	if (const ADisplayClusterLightCardActor* LightCardActor = Cast<ADisplayClusterLightCardActor>(GetOwner()))
 	{
@@ -207,7 +222,7 @@ void UDisplayClusterLabelComponent::CheckForVisibilityChange()
 		bDisplayWidget = false;
 	}
 	
-	if (bDisplayWidget != WidgetComponent->GetVisibleFlag())
+	if (IsValid(WidgetComponent) && bDisplayWidget != WidgetComponent->GetVisibleFlag())
 	{
 		WidgetComponent->SetVisibility(bDisplayWidget);
 	}

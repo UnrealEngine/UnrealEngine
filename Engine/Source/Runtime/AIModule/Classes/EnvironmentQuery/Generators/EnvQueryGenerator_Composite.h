@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -38,6 +39,11 @@ class UEnvQueryGenerator_Composite : public UEnvQueryGenerator
 	TSubclassOf<UEnvQueryItemType> ForcedItemType;
 
 	AIMODULE_API void VerifyItemTypes();
+
+#if WITH_EDITOR
+	AIMODULE_API virtual void PostLoad() override;
+	AIMODULE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+#endif // WITH_EDITOR
 
 protected:
 	AIMODULE_API virtual void GenerateItems(FEnvQueryInstance& QueryInstance) const override;

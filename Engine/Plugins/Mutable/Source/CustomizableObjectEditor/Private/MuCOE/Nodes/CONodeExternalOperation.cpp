@@ -1,4 +1,5 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "MuCOE/Nodes/CONodeExternalOperation.h"
 
@@ -26,7 +27,14 @@ FText UCONodeExternalOperation::GetNodeTitle(ENodeTitleType::Type TitleType) con
 
 FLinearColor UCONodeExternalOperation::GetNodeTitleColor() const
 {
-	const FName Category = UEdGraphSchema_CustomizableObject::GetPinCategoryName(OutputPin.Get()->PinType.PinCategory);
+	// Without its operation (none set, or its module not loaded) the node has no pins
+	const UEdGraphPin* Pin = OutputPin.Get();
+	if (!Pin)
+	{
+		return Super::GetNodeTitleColor();
+	}
+
+	const FName Category = UEdGraphSchema_CustomizableObject::GetPinCategoryName(Pin->PinType.PinCategory);
 	return UEdGraphSchema_CustomizableObject::GetPinTypeColor(Category);
 }
 

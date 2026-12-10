@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "CrashReporterHandler.h"
 #include "UObject/Object.h"
@@ -33,7 +34,7 @@ namespace CrashReporter
 				ID = GenerateID();
 			}
 
-			UE_AUTORTFM_ALWAYS_OPEN
+			AUTORTFM_OPEN
 			static uint32 GenerateID()
 			{
 				// This ID only needs to be unique; it doesn't need to be rolled back if an AutoRTFM transaction fails.

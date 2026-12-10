@@ -1,13 +1,17 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "MoviePipelineBasicConfig.h"
 
 #include "Graph/MovieGraphConfig.h"
 #include "Graph/MovieGraphNode.h"
+#include "Graph/MovieGraphQuickRenderSettings.h"
 #include "Graph/Nodes/MovieGraphFileOutputNode.h"
 #include "Graph/Nodes/MovieGraphGlobalOutputSettingNode.h"
 #include "Graph/Nodes/MovieGraphSamplingMethodNode.h"
 #include "Graph/Nodes/MovieGraphWarmUpSettingNode.h"
+#include "Kismet/KismetSystemLibrary.h"
+#include "Misc/PackageName.h"
 #include "MovieRenderPipelineCoreModule.h"
 #include "UObject/Package.h"
 #include "UObject/UObjectGlobals.h"
@@ -212,6 +216,12 @@ void UMoviePipelineBasicConfig::PostEditChangeProperty(FPropertyChangedEvent& Pr
 {
 	Super::PostEditChangeProperty(PropertyChangedEvent);
 	EnforceInvariants();
+
+	// Forward nested Quick Render Basic edits so the owning settings asset is queued for save.
+	if (UMovieGraphQuickRenderModeSettings* QuickRenderSettings = GetTypedOuter<UMovieGraphQuickRenderModeSettings>())
+	{
+		QuickRenderSettings->PostEditChange();
+	}
 }
 #endif
 
@@ -465,7 +475,8 @@ const UMoviePipelineBasicConfig* UMoviePipelineBasicConfig::GetSavedDefault()
 
 	// Use FindPackage first to avoid triggering the async loading path if already in memory.
 	const UPackage* Package = FindPackage(nullptr, *DefaultBasicConfigPath);
-	if (!Package)
+	// Most users never save a default, and loading a package that isn't on disk logs a missing-package warning
+	if (!Package && FPackageName::DoesPackageExist(DefaultBasicConfigPath))
 	{
 		Package = LoadPackage(nullptr, *DefaultBasicConfigPath, LOAD_None);
 	}
@@ -485,13 +496,20 @@ void UMoviePipelineBasicConfig::SaveAsDefault(const UMoviePipelineBasicConfig* I
 
 	if (!InConfig)
 	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("UMoviePipelineBasicConfig::SaveAsDefault: InConfig is null."));
 		return;
 	}
 
 	UPackage* Package = CreatePackage(*DefaultBasicConfigPath);
-	UMoviePipelineBasicConfig* DuplicatedConfig = CastChecked<UMoviePipelineBasicConfig>(
-		StaticDuplicateObject(InConfig, Package, TEXT("BasicConfigDefaults")));
-	DuplicatedConfig->SetFlags(RF_Public | RF_Transactional | RF_Standalone);
+
+	// Duplicating the live default onto itself would reconstruct it in place before its values were copied.
+	UMoviePipelineBasicConfig* SavedConfig = Cast<UMoviePipelineBasicConfig>(FindObjectWithOuter(Package, StaticClass()));
+	if (SavedConfig != InConfig)
+	{
+		SavedConfig = CastChecked<UMoviePipelineBasicConfig>(
+			StaticDuplicateObject(InConfig, Package, TEXT("BasicConfigDefaults")));
+		SavedConfig->SetFlags(RF_Public | RF_Transactional | RF_Standalone);
+	}
 
 	// Zero out shot-only bOverride_ flags via reflection. Preserve flags that also have job-level meaning.
 	for (TFieldIterator<FBoolProperty> It(StaticClass()); It; ++It)
@@ -502,7 +520,7 @@ void UMoviePipelineBasicConfig::SaveAsDefault(const UMoviePipelineBasicConfig* I
 			&& It->GetFName() != GET_MEMBER_NAME_CHECKED(UMoviePipelineBasicConfig, bOverride_DeferredAntiAliasingMethod)
 			&& It->GetFName() != GET_MEMBER_NAME_CHECKED(UMoviePipelineBasicConfig, bOverride_PathTracedDenoiserType))
 		{
-			It->SetPropertyValue_InContainer(DuplicatedConfig, false);
+			It->SetPropertyValue_InContainer(SavedConfig, false);
 		}
 	}
 
@@ -518,8 +536,11 @@ void UMoviePipelineBasicConfig::SaveAsDefault(const UMoviePipelineBasicConfig* I
 
 	if (!bSuccess)
 	{
+		// RaiseScriptError is a no-op outside a script call, so the editor menu path still relies on this log.
 		UE_LOGF(LogMovieRenderPipeline, Warning,
 			"UMoviePipelineBasicConfig::SaveAsDefault: Failed to save default config to '%ls'.", *PackageFileName);
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(
+			TEXT("UMoviePipelineBasicConfig::SaveAsDefault: Failed to save default config to '%s'."), *PackageFileName));
 	}
 }
 #endif // WITH_EDITOR

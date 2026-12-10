@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -25,6 +26,7 @@ namespace UE::ConcertClientSharedSlate
 		
 		//~ Begin IPropertySourceModel Interface
 		virtual ConcertSharedSlate::FSourceDisplayInfo GetDisplayInfo() const override;
+		UE_DEPRECATED_OVERRIDE(5.5, "No longer in use")
 		virtual uint32 GetNumSelectableItems() const override { return NumProperties; }
 		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		virtual void EnumerateSelectableItems(TFunctionRef<EBreakBehavior(const ConcertSharedSlate::FSelectablePropertyInfo& SelectableOption)> Delegate) const override;

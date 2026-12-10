@@ -1,8 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Component/SkinnedMeshComponentExtensions.h"
 #include "GenerationTools.h"
 #include "Components/SkinnedMeshComponent.h"
+#include "Components/SkeletalMeshComponent.h"
 #include "Animation/AnimTrace.h"
 #include "Module/AnimNextModuleInstance.h"
 
@@ -11,7 +13,7 @@ namespace UE::Anim::Private
 	// When enabled, we mark the component render data as being dirty on the main thread and we'll send the data
 	// to the render thread at the end of the frame, same as AnimBP
 	// When disabled, we do it inline here
-	static bool GUseDeferredRenderDataUpdate = true;
+	bool GUseDeferredRenderDataUpdate = true;
 	FAutoConsoleVariableRef CVar_UseDeferredRenderDataUpdate(TEXT("a.AnimNext.UseDeferredRenderDataUpdate"), GUseDeferredRenderDataUpdate, TEXT("Whether or not to defer the render data update to the end of frame"));
 }
 
@@ -166,6 +168,16 @@ void FSkinnedMeshComponentExtensions::CompleteAndDispatch(
 				if (GameThreadCallback)
 				{
 					GameThreadCallback(Component);
+				}
+
+				// USkeletalMeshComponent::PostAnimEvaluation doesn't run for UAF-driven meshes, so kinematic bodies need to be moved to the animated pose here
+				if (USkeletalMeshComponent* SkeletalMeshComponent = Cast<USkeletalMeshComponent>(Component))
+				{
+					if (SkeletalMeshComponent->Bodies.Num() > 0 || SkeletalMeshComponent->bEnablePerPolyCollision)
+					{
+						const bool bNeedsSkinning = true;
+						SkeletalMeshComponent->UpdateKinematicBonesToAnim(SkeletalMeshComponent->GetComponentSpaceTransforms(), ETeleportType::None, bNeedsSkinning);
+					}
 				}
 
 				if (UE::Anim::Private::GUseDeferredRenderDataUpdate)

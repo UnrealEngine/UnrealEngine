@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 //
 // A network connection.
@@ -808,7 +809,7 @@ public:
 	void SetEngineVersion(const FEngineVersion& InEngineVersion) { EngineVersion = InEngineVersion; }
 
 	/** Set version information on an archive that can be used for compatibility checks */
-	void SetNetVersionsOnArchive(FArchive& Ar) const;
+	ENGINE_API void SetNetVersionsOnArchive(FArchive& Ar) const;
 
 	void AddDestructionInfo(FActorDestructionInfo* DestructionInfo)
 	{

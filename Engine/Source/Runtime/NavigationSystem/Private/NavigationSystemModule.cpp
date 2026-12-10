@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "NavigationSystemModule.h"
 #include "EngineDefines.h"
@@ -8,6 +9,7 @@
 #include "Engine/World.h"
 #include "NavLinkCustomInterface.h"
 #include "NavMesh/NavMeshBoundsVolume.h"
+#include "Modules/ModuleManager.h"
 
 #define LOCTEXT_NAMESPACE "NavigationSystem"
 
@@ -37,9 +39,13 @@ FDelegateHandle FNavigationSystemModule::OnPostEngineInitHandle;
 #endif
 
 void FNavigationSystemModule::StartupModule()
-{ 
+{
+#if WITH_UNREAL_DEVELOPER_TOOLS
+	FModuleManager::Get().LoadModule("NavigationTestSuite");
+#endif // WITH_UNREAL_DEVELOPER_TOOLS
+
 	// mz@todo bind to all the delegates in FNavigationSystem
-#if WITH_EDITOR 
+#if WITH_EDITOR
 	OnPreWorldInitializationHandle = FWorldDelegates::OnPreWorldInitialization.AddStatic(&INavLinkCustomInterface::OnPreWorldInitialization);
 	OnPostEngineInitHandle = FCoreDelegates::GetOnPostEngineInit().AddStatic(&ANavMeshBoundsVolume::OnPostEngineInit);
 #endif

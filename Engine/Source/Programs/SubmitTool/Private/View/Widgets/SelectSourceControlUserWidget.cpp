@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "SelectSourceControlUserWidget.h"
 
@@ -13,7 +14,7 @@
 #include "Widgets/Layout/SScrollBox.h"
 #include "Widgets/SToolTip.h"
 #include "Framework/Application/SlateApplication.h"
-#include "SubmitToolUtils.h"
+#include "Utils/SubmitToolUtils.h"
 
 namespace P4UserColumns
 {
@@ -205,6 +206,7 @@ FReply SSelectSourceControlUserWidget::OpenDialog()
 			[
 				SNew(SScrollBox)
 				.Orientation(EOrientation::Orient_Horizontal)
+				.ConsumeMouseWheel(EConsumeMouseWheel::Never)
 				+ SScrollBox::Slot()
 				.FillSize(1)
 				[

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /**
 	Concrete implementation of FAudioDevice for XAudio2
@@ -179,12 +180,8 @@ namespace Audio
 
 			return true;
 		}
-		else
-		{
-			UE_LOGF(LogAudioMixer, Warning, "FMixerPlatformXAudio2::PreDeviceSwap - null device swap context");
-			return false;
-		}
-
+	
+		UE_LOGF(LogAudioMixer, Warning, "FMixerPlatformXAudio2::PreDeviceSwap - null device swap context");
 		return false;
 	}
 	

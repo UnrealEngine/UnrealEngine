@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -39,11 +40,20 @@ public:
 
 	bool IsSimulationStarted() const;
 
-	/** @return whether hosted EntityManager is currently, actively being used for processing purposes. Equivalent to calling FMassEntityManager.IsProcessing() */
+	/**
+	 * @return whether hosted EntityManager is currently, actively being used for processing purposes. Equivalent to
+	 *	calling FMassEntityManager.IsProcessing(). Note that code deciding between direct synchronous mutation and
+	 *	deferred commands should use FMassEntityManager.RequiresDeferredCommands() instead.
+	 */
 	MASSSIMULATION_API bool IsDuringMassProcessing() const;
 
 	/** Starts/stops simulation ticking for all worlds, based on new `mass.SimulationTickingEnabled` cvar value */
 	MASSSIMULATION_API static void HandleSimulationTickingEnabledCVarChange(IConsoleVariable*);
+
+#if WITH_EDITOR
+	/** Applies the new `mass.Simulation.BlockMainThreadInEditorWorlds` cvar value to the editor worlds it affects */
+	MASSSIMULATION_API static void HandleBlockMainThreadInEditorWorldsCVarChange(IConsoleVariable*);
+#endif // WITH_EDITOR
 
 	/**
 	 * Determine if this Simulation is currently paused.

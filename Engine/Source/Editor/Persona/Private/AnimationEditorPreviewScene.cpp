@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "AnimationEditorPreviewScene.h"
 
@@ -29,7 +30,8 @@
 #include "GameFramework/WorldSettings.h"
 #include "Misc/MessageDialog.h"
 #include "Modules/ModuleManager.h"
-#include "Particles/ParticleSystemComponent.h"
+#include "FXCommon.h"
+#include "FXSystemComponent.h"
 #include "PhysicsEngine/PhysicsSettings.h"
 #include "Preferences/PersonaOptions.h"
 #include "Styling/AppStyle.h"
@@ -553,10 +555,10 @@ bool FAnimationEditorPreviewScene::AttachObjectToPreviewComponent( UObject* Obje
 
 		FComponentAssetBrokerage::AssignAssetToComponent(SceneComponent, Object);
 
-		if(UParticleSystemComponent* NewPSysComp = Cast<UParticleSystemComponent>(SceneComponent))
+		if(FCascadeTypeLookup::IsParticleSystemComponent(SceneComponent))
 		{
 			//maybe this should happen in FComponentAssetBrokerage::AssignAssetToComponent?
-			NewPSysComp->SetTickGroup(TG_PostUpdateWork);
+			CastChecked<UFXSystemComponent>(SceneComponent)->SetTickGroup(TG_PostUpdateWork);
 		}
 
 		//set up preview component for undo
@@ -761,7 +763,8 @@ void FAnimationEditorPreviewScene::ShowReferencePose(bool bShowRefPose, bool bRe
 		if(bResetBoneTransforms && SkeletalMeshComponent->GetSkeletalMeshAsset() != nullptr)
 		{
 			bool bModified = false;
-			FScopedTransaction Transaction(LOCTEXT("ResetBoneTransforms", "Reset Bone Transforms"));
+			// Can be reached from PostUndo/PostRedo via the preview controller's InitializeView, so don't open a transaction while one is being applied
+			FScopedTransaction Transaction(LOCTEXT("ResetBoneTransforms", "Reset Bone Transforms"), !GIsTransacting);
 
 			int32 NumBones = SkeletalMeshComponent->GetSkeletalMeshAsset()->GetRefSkeleton().GetNum();
 			for (int32 BoneIndex = 0; BoneIndex < NumBones; ++BoneIndex)
@@ -940,7 +943,7 @@ void FAnimationEditorPreviewScene::SetSelectedBones(const TArray<FName>& InBoneN
 			{
 				SelectedBoneIndex = MeshBoneIndex;
 			}
-			SkeletalMeshComponent->BonesOfInterest.Add(SelectedBoneIndex);
+			SkeletalMeshComponent->BonesOfInterest.AddUnique(MeshBoneIndex);
 		}
 	}
 
@@ -1299,19 +1302,25 @@ void FAnimationEditorPreviewScene::HandleSkeletonTreeSelectionChanged(const TArr
 		}
 		else
 		{
+			TArray<FName> SelectedBoneNames;
 			for(const TSharedPtr<ISkeletonTreeItem>& Item : InSelectedItems)
 			{
 				if(Item->IsOfTypeByName("FSkeletonTreeBoneItem"))
 				{
-					SetSelectedBone(Item->GetRowItemName(), InSelectInfo);
+					SelectedBoneNames.Add(Item->GetRowItemName());
 				}
-				else if(Item->IsOfTypeByName("FSkeletonTreeSocketItem"))
+				else if(SelectedBoneNames.IsEmpty() && Item->IsOfTypeByName("FSkeletonTreeSocketItem"))
 				{
 					FSelectedSocketInfo SocketInfo;
 					SocketInfo.Socket = CastChecked<USkeletalMeshSocket>(Item->GetObject());
 					SocketInfo.bSocketIsOnSkeleton = !SocketInfo.Socket->GetOuter()->IsA<USkeletalMesh>();
 					SetSelectedSocket(SocketInfo);
 				}
+			}
+
+			if (!SelectedBoneNames.IsEmpty())
+			{
+				SetSelectedBones(SelectedBoneNames, InSelectInfo);
 			}
 		}
 	}

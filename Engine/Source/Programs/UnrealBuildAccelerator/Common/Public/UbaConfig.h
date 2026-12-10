@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -49,6 +50,9 @@ namespace uba
 		friend Config;
 	};
 
+	// Rejects rather than truncates, since u8 truncation is silent: 300 becomes 44 and 256 becomes 0, which a threshold reads as "disabled"
+	void GetValueAsU8InRange(u8& out, const ConfigTable& table, const tchar* key, u32 minValue, u32 maxValue, Logger& logger);
+	void GetValueAsMemPercent(u8& out, const ConfigTable& table, const tchar* key, Logger& logger); // 1-100
 
 	class Config : public ConfigTable
 	{

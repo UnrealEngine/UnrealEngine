@@ -26,6 +26,11 @@
 			"Optional": false
 		},
 		{
+			"Name": "ControlRig",
+			"Enabled": true,
+			"Optional": false
+		},
+		{
 			"Name": "EditorScriptingUtilities",
 			"Enabled": true
 		},

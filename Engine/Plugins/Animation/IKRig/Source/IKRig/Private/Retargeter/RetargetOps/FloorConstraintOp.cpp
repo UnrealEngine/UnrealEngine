@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Retargeter/RetargetOps/FloorConstraintOp.h"
 
@@ -522,7 +523,13 @@ bool FIKRetargetFloorConstraintOp::Initialize(
     FIKRigLogger& InLog)
 {
 	bIsInitialized = false;
-	
+
+	// this op requires a parent to supply an IK Rig
+	if (!ensure(InParentOp))
+	{
+		return false;
+	}
+
 	// validate that an IK rig has been assigned to the parent op
 	const FIKRetargetRunIKRigOp* ParentOp = reinterpret_cast<const FIKRetargetRunIKRigOp*>(InParentOp);
 	if (ParentOp->Settings.IKRigAsset == nullptr)
@@ -764,12 +771,20 @@ void FIKRetargetFloorConstraintOp::DebugDraw(
 
 FIKRetargetFloorConstraintOpSettings UIKRetargetFloorConstraintController::GetSettings()
 {
+	if (!HasOpSettings(TEXT("GetSettings")))
+	{
+		return {};
+	}
 	return *reinterpret_cast<FIKRetargetFloorConstraintOpSettings*>(OpSettingsToControl);
 }
 
 void UIKRetargetFloorConstraintController::SetSettings(FIKRetargetFloorConstraintOpSettings InSettings)
 {
-	OpSettingsToControl->CopySettingsAtRuntime(&InSettings);
+	if (!HasOpSettings(TEXT("SetSettings")))
+	{
+		return;
+	}
+	ApplySettings(TEXT("SetSettings"), FIKRetargetFloorConstraintOpSettings::StaticStruct(), InSettings);
 }
 
 #undef LOCTEXT_NAMESPACE

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Injection/InjectionCallbackProxy.h"
 #include "Animation/AnimSequence.h"
@@ -15,11 +16,12 @@ UInjectionCallbackProxy* UInjectionCallbackProxy::CreateProxyObjectForInjection(
 	UObject* Object,
 	FAnimNextFactoryParams FactoryParams,
 	UE::UAF::FInjectionBlendSettings BlendInSettings,
-	UE::UAF::FInjectionBlendSettings BlendOutSettings)
+	UE::UAF::FInjectionBlendSettings BlendOutSettings,
+	EAnimNextInjectionLifetimeType LifetimeType)
 {
 	UInjectionCallbackProxy* Proxy = NewObject<UInjectionCallbackProxy>();
 	Proxy->SetFlags(RF_StrongRefOnFrame);
-	Proxy->Inject(AnimNextComponent, Site, Object, MoveTemp(FactoryParams), BlendInSettings, BlendOutSettings);
+	Proxy->Inject(AnimNextComponent, Site, Object, MoveTemp(FactoryParams), BlendInSettings, BlendOutSettings, LifetimeType);
 	return Proxy;
 }
 
@@ -29,7 +31,8 @@ bool UInjectionCallbackProxy::Inject(
 	UObject* Object,
 	FAnimNextFactoryParams&& FactoryParams,
 	const UE::UAF::FInjectionBlendSettings& BlendInSettings,
-	const UE::UAF::FInjectionBlendSettings& BlendOutSettings)
+	const UE::UAF::FInjectionBlendSettings& BlendOutSettings,
+	EAnimNextInjectionLifetimeType LifetimeType)
 {
 	if (AnimNextComponent == nullptr)
 	{
@@ -43,6 +46,7 @@ bool UInjectionCallbackProxy::Inject(
 	RequestArgs.BlendInSettings = BlendInSettings;
 	RequestArgs.BlendOutSettings = BlendOutSettings;
 	RequestArgs.FactoryParams = MoveTemp(FactoryParams);
+	RequestArgs.LifetimeType = LifetimeType;
 
 	UE::UAF::FInjectionLifetimeEvents LifetimeEvents;
 	LifetimeEvents.OnCompleted.BindUObject(this, &UInjectionCallbackProxy::OnInjectionCompleted);

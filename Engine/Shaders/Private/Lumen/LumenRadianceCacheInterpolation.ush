@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -30,9 +31,11 @@
 	#define ReprojectionRadiusScale  RadianceCacheInterpolation.ReprojectionRadiusScale
 	#define InvClipmapFadeSize  RadianceCacheInterpolation.InvClipmapFadeSize
 	#define ProbeAtlasResolutionInProbes  RadianceCacheInterpolation.ProbeAtlasResolutionInProbes
+	#define InvProbeAtlasResolutionInProbes  RadianceCacheInterpolation.InvProbeAtlasResolutionInProbes
 	#define InvProbeFinalRadianceAtlasResolution  RadianceCacheInterpolation.InvProbeFinalRadianceAtlasResolution
 
 	#define InvProbeDepthAtlasResolution  RadianceCacheInterpolation.InvProbeDepthAtlasResolution
+	#define RadianceProbeUVToFinalUVScaleBias RadianceCacheInterpolation.RadianceProbeUVToFinalUVScaleBias
 	#define NumRadianceProbeClipmaps  RadianceCacheInterpolation.NumRadianceProbeClipmaps
 	#define RadianceProbeClipmapResolution  RadianceCacheInterpolation.RadianceProbeClipmapResolution
 	#define RadianceProbeResolution  RadianceCacheInterpolation.RadianceProbeResolution
@@ -60,8 +63,11 @@
 	float InvClipmapFadeSize;
 
 	uint2 ProbeAtlasResolutionInProbes;
+	float2 InvProbeAtlasResolutionInProbes;
 	float2 InvProbeFinalRadianceAtlasResolution;
 	float2 InvProbeDepthAtlasResolution;
+
+	float2 RadianceProbeUVToFinalUVScaleBias;
 
 	uint NumRadianceProbeClipmaps;
 	uint RadianceProbeClipmapResolution;
@@ -82,6 +88,11 @@
 float GetRadianceProbeTMin(uint ClipmapIndex)
 {
 	return RadianceProbeSettings[ClipmapIndex].x; // must match with LumenRadianceCacheInterpolation.h
+}
+
+float GetRadianceProbeClipmapInvCellSize(uint ClipmapIndex)
+{
+	return RadianceProbeSettings[ClipmapIndex].w;
 }
 
 // The minimum coordinate of the clipmap, in translated world space
@@ -242,51 +253,51 @@ struct FRadianceCacheSample
 	bool bBackface;
 };
 
-FRadianceCacheSample SampleRadianceCacheProbe(uint ProbeIndex, float3 WorldSpaceDirection, float MipLevel)
+FRadianceCacheSample SampleRadianceCacheProbe(float2 ProbeAtlasBaseUV, float2 FinalProbeUV, float MipLevel)
 {
-	FRadianceCacheSample Sample;
-	Sample.Radiance = 0.0f;
-	Sample.SkyVisibility = 0.0f;
-	Sample.TraceHitDistance = 0.0f;
+	FRadianceCacheSample Sample = (FRadianceCacheSample)0;
 
-	float2 ProbeUV = InverseEquiAreaSphericalMapping(WorldSpaceDirection);
-
-#define VISUALIZE_PROBE_DEPTH 0
-#if VISUALIZE_PROBE_DEPTH
+	#define VISUALIZE_PROBE_DEPTH 0
+	#if VISUALIZE_PROBE_DEPTH
 	{
-		uint2 ProbeAtlasCoord = RadianceProbeResolution * uint2(ProbeIndex & ProbeAtlasResolutionModuloMask, ProbeIndex >> ProbeAtlasResolutionDivideShift);
-		float2 ProbeTexelCoord = ProbeUV * RadianceProbeResolution;
+		float2 ProbeAtlasCoord = ProbeAtlasBaseUV * (ProbeAtlasResolutionInProbes * RadianceProbeResolution);
+		float2 ProbeTexelCoord = FinalProbeUV * FinalProbeResolution - (1u << FinalRadianceAtlasMaxMip);
 		Sample.Radiance = DecodeProbeDepth(RadianceCacheDepthAtlas[ProbeAtlasCoord + ProbeTexelCoord].x).HitDistance / 10000.0f;
 	}
-#else
+	#else
 	{
-		uint2 ProbeAtlasCoord = FinalProbeResolution * uint2(ProbeIndex & ProbeAtlasResolutionModuloMask, ProbeIndex >> ProbeAtlasResolutionDivideShift);
-		float2 ProbeTexelCoord = ProbeUV * RadianceProbeResolution + (1u << FinalRadianceAtlasMaxMip);
-		float2 ProbeAtlasUV = (ProbeAtlasCoord + ProbeTexelCoord) * InvProbeFinalRadianceAtlasResolution;
-
-		Sample.Radiance = 0.0f;
-		// Uncomment to show bright green when an unallocated probe is sampled
-		//Sample.Radiance = float3(0.0f, 10.0f, 0.0f);
-		if (ProbeIndex != INVALID_PROBE_INDEX)
-		{
-			Sample.Radiance = RadianceCacheFinalRadianceAtlas.SampleLevel(GlobalTrilinearClampedSampler, ProbeAtlasUV, MipLevel) * RadianceCacheOneOverCachedLightingPreExposure;
-		}
-
-		#if RADIANCE_CACHE_SKY_VISIBILITY
-		if (ProbeIndex != INVALID_PROBE_INDEX)
-		{
-			Sample.SkyVisibility = RadianceCacheFinalSkyVisibilityAtlas.SampleLevel(GlobalBilinearClampedSampler, ProbeAtlasUV, MipLevel);	
-		}
-		#endif
+		float2 ProbeAtlasUV = FinalProbeUV * InvProbeAtlasResolutionInProbes + ProbeAtlasBaseUV;
+		Sample.Radiance = RadianceCacheFinalRadianceAtlas.SampleLevel(GlobalTrilinearClampedSampler, ProbeAtlasUV, MipLevel);
+	#if RADIANCE_CACHE_SKY_VISIBILITY
+		Sample.SkyVisibility = RadianceCacheFinalSkyVisibilityAtlas.SampleLevel(GlobalBilinearClampedSampler, ProbeAtlasUV, MipLevel);	
+	#endif
 	}
-#endif
+	#endif
 
 	{
-		uint2 ProbeAtlasCoord = RadianceProbeResolution * uint2(ProbeIndex & ProbeAtlasResolutionModuloMask, ProbeIndex >> ProbeAtlasResolutionDivideShift);
-		float2 ProbeTexelCoord = ProbeUV * RadianceProbeResolution;
+		float2 ProbeAtlasCoord = ProbeAtlasBaseUV * (ProbeAtlasResolutionInProbes * RadianceProbeResolution);
+		float2 ProbeTexelCoord = FinalProbeUV * FinalProbeResolution - (1u << FinalRadianceAtlasMaxMip);
 		FProbeDepth ProbeDepth = DecodeProbeDepth(RadianceCacheDepthAtlas[ProbeAtlasCoord + ProbeTexelCoord].x);
 		Sample.TraceHitDistance = ProbeDepth.HitDistance;
 		Sample.bBackface = !ProbeDepth.bFrontface && !ProbeDepth.bTwoSided;
+	}
+
+	return Sample;
+}
+
+FRadianceCacheSample SampleRadianceCacheProbe(uint ProbeIndex, float3 WorldSpaceDirection, float MipLevel)
+{
+	FRadianceCacheSample Sample = (FRadianceCacheSample)0;
+
+	// Uncomment to show bright green when an unallocated probe is sampled
+	//Sample.Radiance = float3(0.0f, 10.0f, 0.0f);
+
+	if (ProbeIndex != INVALID_PROBE_INDEX)
+	{
+		float2 ProbeAtlasBaseUV = float2(ProbeIndex & ProbeAtlasResolutionModuloMask, ProbeIndex >> ProbeAtlasResolutionDivideShift) * InvProbeAtlasResolutionInProbes;
+		float2 FinalProbeUV = InverseEquiAreaSphericalMapping(WorldSpaceDirection) * RadianceProbeUVToFinalUVScaleBias.x + RadianceProbeUVToFinalUVScaleBias.y;
+
+		Sample = SampleRadianceCacheProbe(ProbeAtlasBaseUV, FinalProbeUV, MipLevel);
 	}
 
 	return Sample;
@@ -492,6 +503,7 @@ FRadianceCacheSample SampleRadianceCacheInterpolated(FRadianceCacheCoverage Cove
 	FRadianceCacheSample InterpolatedSample = LerpRadianceCacheSample(YLerp0, YLerp1, LerpAlphas.x);
 #endif
 
+	InterpolatedSample.Radiance *= RadianceCacheOneOverCachedLightingPreExposure;
 	InterpolatedSample = RadianceCacheResolveSky(InterpolatedSample, WorldSpaceDirection);
 	return InterpolatedSample;
 }

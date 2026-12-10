@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -55,7 +56,11 @@ struct FStaticLightingDescriptors
 	TArray<FActorPackage> StaleMapDataActorsPackage;
 	TArray<FActorPackage> MapDataActorsPackage;
 	UWorld* World;
-	UNREALED_API void InitializeFromWorld(UWorld* World);
+	/**
+	 * Describes the cells of the world and its map build data actors. Returns false when the cells can't be generated:
+	 * map build data actors are still listed in MapDataActorsPackage, but none is matched to a cell or listed as stale.
+	 */
+	UNREALED_API bool InitializeFromWorld(UWorld* World);
 
 	UNREALED_API UMapBuildDataRegistry* GetOrCreateRegistryForActor(AActor* Actor);
 	UNREALED_API UMapBuildDataRegistry* GetRegistryForActor(AActor* Actor, bool bCreateIfNotFound = false);

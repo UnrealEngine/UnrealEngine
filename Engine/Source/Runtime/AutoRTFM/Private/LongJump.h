@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -36,8 +37,8 @@ public:
 
 private:
 #if AUTORTFM_USE_SAVE_RESTORE_CONTEXT
-	static bool SaveContext(void* Buffer);
-	[[noreturn]] static void RestoreContext(void* Context);
+	AUTORTFM_DISABLE static bool SaveContext(void* Buffer);
+	AUTORTFM_DISABLE [[noreturn]] static void RestoreContext(void* Context);
 	static constexpr size_t ContextSize = 256;
 	static constexpr size_t ContextAlignment = 16;
 	alignas(ContextAlignment) std::byte Context[ContextSize];

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "SubtitlesTrackEditor.h"
 
@@ -113,9 +114,9 @@ TSharedPtr<SWidget> FSubtitlesTrackEditor::BuildOutlinerEditWidget(const FGuid& 
 
 bool FSubtitlesTrackEditor::HandleAssetAdded(UObject* Asset, const FGuid& TargetObjectGuid)
 {
-	if (Asset->IsA<USubtitleAssetUserData>())
+	if (Asset->IsA<USubtitleAsset>())
 	{
-		auto Subtitle = Cast<USubtitleAssetUserData>(Asset);
+		auto Subtitle = Cast<USubtitleAsset>(Asset);
 		UMovieSceneSubtitlesTrack* DummyTrack = nullptr;
 		const FScopedTransaction Transaction(LOCTEXT("AddSubtitle_Transaction", "Add Subtitle"));
 		if (TargetObjectGuid.IsValid())
@@ -147,7 +148,7 @@ TSharedRef<SWidget> FSubtitlesTrackEditor::BuildSubMenu(FOnAssetSelected OnAsset
 
 	FAssetRegistryModule& AssetRegistryModule = FModuleManager::LoadModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry"));
 	TArray<FTopLevelAssetPath> ClassNames;
-	ClassNames.Add(USubtitleAssetUserData::StaticClass()->GetClassPathName());
+	ClassNames.Add(USubtitleAsset::StaticClass()->GetClassPathName());
 	TSet<FTopLevelAssetPath> DerivedClassNames;
 	AssetRegistryModule.Get().GetDerivedClassNames(ClassNames, TSet<FTopLevelAssetPath>(), DerivedClassNames);
 
@@ -196,7 +197,7 @@ void FSubtitlesTrackEditor::OnAssetSelected(const FAssetData& AssetData, UMovieS
 		return;
 	}
 
-	const USubtitleAssetUserData* NewAsset = CastChecked<const USubtitleAssetUserData>(AssetData.GetAsset());
+	const USubtitleAsset* NewAsset = CastChecked<const USubtitleAsset>(AssetData.GetAsset());
 	if (!NewAsset)
 	{
 		return;
@@ -263,7 +264,7 @@ bool FSubtitlesTrackEditor::OnAllowDrop(const FDragDropEvent& DragDropEvent, FSe
 		{
 			continue;
 		}
-		if (USubtitleAssetUserData* SubtitleAsset = Cast<USubtitleAssetUserData>(AssetData.GetAsset()))
+		if (USubtitleAsset* SubtitleAsset = Cast<USubtitleAsset>(AssetData.GetAsset()))
 		{
 			FFrameRate TickResolution = DragDropInfo.SequencerPtr->GetFocusedTickResolution();
 			FFrameNumber LengthInFrames = TickResolution.AsFrameNumber(SubtitleAsset->GetMaximumDuration());
@@ -296,7 +297,7 @@ FReply FSubtitlesTrackEditor::OnDrop(const FDragDropEvent& DragDropEvent, const 
 			continue;
 		}
 
-		USubtitleAssetUserData* SubtitleAsset = Cast<USubtitleAssetUserData>(AssetData.GetAsset());
+		USubtitleAsset* SubtitleAsset = Cast<USubtitleAsset>(AssetData.GetAsset());
 
 		if (SubtitleAsset)
 		{
@@ -325,7 +326,7 @@ FReply FSubtitlesTrackEditor::OnDrop(const FDragDropEvent& DragDropEvent, const 
 }
 
 /** Delegate for AnimatablePropertyChanged in HandleAssetAdded and OnDrop for adding subtitles.  */
-FKeyPropertyResult FSubtitlesTrackEditor::AddNewSubtitle(FFrameNumber KeyTime, USubtitleAssetUserData* Subtitle, UMovieSceneSubtitlesTrack* InDestinationTrack, int32 RowIndex)
+FKeyPropertyResult FSubtitlesTrackEditor::AddNewSubtitle(FFrameNumber KeyTime, USubtitleAsset* Subtitle, UMovieSceneSubtitlesTrack* InDestinationTrack, int32 RowIndex)
 {
 	FKeyPropertyResult KeyPropertyResult;
 
@@ -374,7 +375,7 @@ FKeyPropertyResult FSubtitlesTrackEditor::AddNewSubtitle(FFrameNumber KeyTime, U
 }
 
 /** Delegate for AnimatablePropertyChanged in HandleAssetAdded and OnDrop for attached subtitles.  */
-FKeyPropertyResult FSubtitlesTrackEditor::AddNewAttachedSubtitle(FFrameNumber KeyTime, class USubtitleAssetUserData* Subtitle, UMovieSceneSubtitlesTrack* InDestinationTrack, TArray<TWeakObjectPtr<UObject>> ObjectsToAttachTo)
+FKeyPropertyResult FSubtitlesTrackEditor::AddNewAttachedSubtitle(FFrameNumber KeyTime, class USubtitleAsset* Subtitle, UMovieSceneSubtitlesTrack* InDestinationTrack, TArray<TWeakObjectPtr<UObject>> ObjectsToAttachTo)
 {
 	FKeyPropertyResult KeyPropertyResult;
 

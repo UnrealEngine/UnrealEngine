@@ -1,9 +1,12 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
+#include "UbaOrphanReaperPosix.h"
 #include "UbaApplication.h"
 #include "UbaAWS.h"
 #include "UbaConfig.h"
 #include "UbaDirectoryIterator.h"
+#include "UbaIoStallDetector.h"
 #include "UbaNetworkBackendMemory.h"
 #include "UbaNetworkBackendQuic.h"
 #include "UbaNetworkBackendTcp.h"
@@ -49,7 +52,10 @@ namespace uba
 		if constexpr (IsWindows)
 			ExpandEnvironmentStringsW(TC("%ProgramData%\\Epic\\" UE_APP_NAME), buf, sizeof(buf));
 		else
-			GetFullPathNameW(TC("~/" UE_APP_NAME), sizeof_array(buf), buf, nullptr);
+		{
+			const char* home = getenv("HOME");
+			GetFullPathNameW(home && *home ? TC("~/" UE_APP_NAME) : TC("./" UE_APP_NAME), sizeof_array(buf), buf, nullptr);
+		}
 		return buf;
 	}();
 	u32				DefaultProcessorCount = []() { return GetLogicalProcessorCount(); }();
@@ -93,8 +99,9 @@ namespace uba
 		logger.Info(TC("  -nocustomalloc          Disable custom allocator for processes. If you see odd crashes this can be tested"));
 		logger.Info(TC("  -storeraw               Disable compression of storage. This will use more storage and might improve performance"));
 		logger.Info(TC("  -sendraw                Disable compression of send. This will use more bandwidth but less cpu"));
-		logger.Info(TC("  -sendsize               Max size of messages being sent from client to server (does not affect server to client)"));
+		logger.Info(TC("  -sendsize               Max size of messages being sent from client to server (does not affect server to client). Accepts b/kb/mb/gb/tb suffix"));
 		logger.Info(TC("  -named=<name>           Use named events and file mappings by providing the base name in this option"));
+		logger.Info(TC("  -trace                  Enable local live trace creation for this agent"));
 		logger.Info(TC("  -nopoll                 Does not keep polling for work; attempts to connect once then exits"));
 		logger.Info(TC("  -nostore                Does not use storage to store files (with a few exceptions such as binaries)"));
 		logger.Info(TC("  -nodetoursdownload      Does not download UbaDetours library from server and instead use local."));
@@ -364,6 +371,7 @@ namespace uba
 		TString agentName;
 		bool useListen = false;
 		bool logToFile = false;
+		bool enableTrace = false;
 		bool storeCompressed = true;
 		bool sendCompressed = true;
 		bool disableCustomAllocator = false;
@@ -372,7 +380,7 @@ namespace uba
 		bool poll = true;
 		bool allowProxy = true;
 		bool proxyUseLocalStorage = false;
-		bool couldBeCloud = true;
+		[[maybe_unused]] bool couldBeCloud = true; // Only read with UBA_USE_CLOUD
 		bool printTips = true;
 		bool useStorage = true;
 		bool resetStore = false;
@@ -419,6 +427,20 @@ namespace uba
 					std::decay_t<decltype(out)> temp;
 					if (value.Parse(temp))
 						out = temp;
+					else
+						LoggerWithWriter(g_consoleLogWriter, TC("")).Warning(TC("Invalid value for %s, ignoring and will use default!"), name.data);
+					return true;
+				};
+
+			auto parseBytesValue = [&](auto& out)
+				{
+					if (value.IsEmpty())
+						return PrintHelp(StringBuffer().Appendf(TC("%s needs a value"), name.data).data);
+					if (!ExpandEnvironmentVariables(value, PrintHelp))
+						return false;
+					u64 temp;
+					if (value.ParseBytes(temp))
+						out = std::decay_t<decltype(out)>(temp);
 					else
 						LoggerWithWriter(g_consoleLogWriter, TC("")).Warning(TC("Invalid value for %s, ignoring and will use default!"), name.data);
 					return true;
@@ -518,6 +540,10 @@ namespace uba
 			{
 				logToFile = true;
 			}
+			else if (name.Equals(TCV("-trace")))
+			{
+				enableTrace = true;
+			}
 			else if (name.Equals(TCV("-quiet")))
 			{
 				quiet = true;
@@ -536,7 +562,7 @@ namespace uba
 			}
 			else if (name.Equals(TCV("-sendsize")))
 			{
-				if (!parseValue(sendSize))
+				if (!parseBytesValue(sendSize))
 					return false;
 			}
 			else if (name.Equals(TCV("-dir")))
@@ -755,7 +781,7 @@ namespace uba
 		SetMemoryWorkingSet(DefaultMemoryWorkingSet);
 
 		#if !PLATFORM_WINDOWS
-		SetupOrphanReaper();
+		SetupOrphanReaper(true);
 		#endif
 
 		if (useExceptionHandler)
@@ -816,6 +842,19 @@ namespace uba
 		auto sentryGuard = MakeGuard([&]() { if (!sentryUrl.empty()) sentry_close(); });
 		#endif
 
+		#if PLATFORM_WINDOWS
+		// Detoured processes send 8.3 names to the host to expand, which can't resolve paths on this machine and isn't connected yet when the process starts
+		if (g_rootDir.Contains('~'))
+		{
+			DirectoryCache dirCache;
+			if (!dirCache.CreateDirectory(logger, g_rootDir.data))
+				return false;
+			u32 len = GetLongPathNameW(g_rootDir.data, g_rootDir.data, g_rootDir.capacity);
+			if (!len || len >= g_rootDir.capacity)
+				return logger.Error(TC("Failed to get long path name of %s (%s)"), g_rootDir.data, LastErrorToText().data);
+			g_rootDir.count = len;
+		}
+		#endif
 
 		// Check if cloud (AWS/google cloud etc)
 		#if UBA_USE_CLOUD
@@ -824,17 +863,20 @@ namespace uba
 		{
 			DirectoryCache dirCache;
 			dirCache.CreateDirectory(logger, g_rootDir.data);
-			cloud.QueryInformation(logger, extraInfo, g_rootDir.data);
+			if (cloud.QueryInformation(logger, extraInfo, g_rootDir.data))
+				GetIoStallDetector().Start(); // Cloud storage can hold single ios for minutes; watch for it
 			if (zone.IsEmpty())
 				zone.Append(cloud.GetAvailabilityZone());
 		}
 		#endif
 
-		if (agentName.empty())
+		StringBuffer<128> machineName;
+		if (GetComputerNameW(machineName))
 		{
-			StringBuffer<128> temp;
-			if (GetComputerNameW(temp))
-				agentName = temp.ToString();
+			if (agentName.empty())
+				agentName = machineName.ToString();
+			else if (!machineName.Equals(agentName.c_str()))
+				extraInfo.Append(TCV(", Host:")).Append(machineName);
 		}
 
 		if (!zone.count)
@@ -861,7 +903,7 @@ namespace uba
 		#if UBA_DEBUG
 		dbgStr = TC(" (DEBUG)");
 		#endif
-		logger.Info(TC("UbaAgent v%s%s (Cpu%s: %u, MaxCon: %u, Dir: \"%s\", StoreCapacity: %uGb, Zone: %s%s)"), Version, dbgStr, (IsArmBinary ? TC("[Arm]") : TC("")), maxProcessCount, maxConnectionCount, g_rootDir.data, storageCapacityGb, zone.count ? zone.data : TC("none"), extraInfo.data);
+		logger.Info(TC("UbaAgent v%s%s (Cpu%s: %u, MaxCon: %u, Dir: \"%s\", StoreCapacity: %uGb, Zone: %s%s)"), Version, dbgStr, (IsHostArm ? TC("[Arm64]") : TC("")), maxProcessCount, maxConnectionCount, g_rootDir.data, storageCapacityGb, zone.count ? zone.data : TC("none"), extraInfo.data);
 		
 		Config config;
 		if (!configFile.empty())
@@ -870,7 +912,7 @@ namespace uba
 		if (!eventFile.IsEmpty())
 			logger.Info(TC("  Will poll for external events in file %s"), eventFile.data);
 
-		if constexpr (!IsArmBinary)
+		if constexpr (!IsHostArm)
 			if (IsRunningArm())
 				logger.Warning(TC("  Running x64 binary on arm64 system. Use arm binaries instead"));
 
@@ -951,7 +993,8 @@ namespace uba
 							FILE* getver = popen(command.data, "r");
 							if (getver == nullptr || fgets(xcodeVer.data, xcodeVer.capacity, getver) == nullptr)
 							{
-								pclose(getver);
+								if (getver)
+									pclose(getver);
 								logger.Error("Failed to get DTXcodeBuild from /Applications/%s", e.name);
 								return;
 							}
@@ -1122,6 +1165,8 @@ namespace uba
 					return logger.Error(TC("Failed to get start listening on port %u"), u32(port));
 				}
 
+				auto abortListen = MakeGuard([&]() { client->Disconnect(); networkBackend->StopListen(); });
+
 				u64 startTime = GetTime();
 				while (!client->IsOrWasConnected(200))
 				{
@@ -1131,8 +1176,18 @@ namespace uba
 					u64 waitTime = GetTime() - startTime;
 					if (!poll)
 					{
-						if (TimeToMs(waitTime) > listenTimeoutSec*1000)
-							return logger.Error(TC("Failed to get connection while listening for %s"), TimeToText(waitTime).str);
+						if (TimeToMs(waitTime) > listenTimeoutSec*1000 && !client->IsOrWasConnecting())
+						{
+							StringBuffer<2048> status;
+							networkBackend->AppendListenStatus(status, port);
+							return logger.Error(TC("Failed to get connection while listening for %s%s"), TimeToText(waitTime).str, status.data);
+						}
+						if (TimeToMs(waitTime) > (listenTimeoutSec + 60)*1000) // Handshake started but never finished. Something is stuck
+						{
+							StringBuffer<2048> status;
+							networkBackend->AppendListenStatus(status, port);
+							return logger.Error(TC("Connection handshake did not finish while listening for %s%s"), TimeToText(waitTime).str, status.data);
+						}
 						continue;
 					}
 
@@ -1143,6 +1198,8 @@ namespace uba
 					if (isTerminating)
 						return logger.Error(TC("Terminating.. (%s)"), terminationReason.data);
 				}
+
+				abortListen.Cancel();
 			}
 			else
 			{
@@ -1206,14 +1263,22 @@ namespace uba
 			StorageClient* storageClient = nullptr;
 
 
+			Futex proxyLock; // Guards storageProxy/proxyNetworkServer lifetime transitions
 			StorageProxy* storageProxy = nullptr;
 			Atomic<NetworkServer*> proxyNetworkServer = nullptr;
-			auto psg = MakeGuard([&]() { delete proxyNetworkServer; });
-			auto pg = MakeGuard([&]() { delete storageProxy; });
+			Atomic<bool> proxyDisabled = false; // Set when session teardown is stuck; server must not be able to re-assign a zombie as proxy
+			u16 activeProxyPort = 0;
+			auto pg = MakeGuard([&]() { NetworkServer* proxyServer = proxyNetworkServer.exchange(nullptr); delete storageProxy; delete proxyServer; });
 			TString proxyNetworkServerPrefix;
 
 			auto startProxy = [&](u16 proxyPort, const Guid& storageServerUid)
 				{
+					SCOPED_FUTEX(proxyLock, lock);
+					if (proxyDisabled)
+						return false;
+					if (proxyNetworkServer.load())
+						return true; // Already running a proxy. Storage server can re-send the assignment; reuse instead of binding the same port again
+
 					NetworkServerCreateInfo nsci(g_consoleLogWriter);
 					nsci.workerCount = 192;
 					nsci.receiveTimeoutSeconds = 5*60; // 5min timeout
@@ -1231,33 +1296,50 @@ namespace uba
 					proxyInfo.useLocalStorage = proxyUseLocalStorage;
 					proxyInfo.Apply(config);
 
-					storageProxy = new StorageProxy(proxyInfo);
+					StorageProxy* newProxy = new StorageProxy(proxyInfo);
 
 					proxyServer->RegisterOnClientConnected(0, [&wakeupSessionWait](const Guid& clientUid, u32 clientId) { wakeupSessionWait.Set(); return true; });
 					proxyServer->SetWorkTracker(client->GetWorkTracker());
 					proxyServer->StartListen(networkBackendMem, proxyPort);
-					
+
 
 					if (!proxyServer->StartListen(*networkBackend, proxyPort))
 					{
 						if (sessionClient)
 							sessionClient->SendNotification(TCV("Failed to create proxy server"));
 						//NetworkBackendTcp::KillTcpHogs(logger, proxyPort)
-						delete storageProxy;
-						storageProxy = nullptr;
+						delete newProxy;
 						delete proxyServer;
-						proxyServer = nullptr;
 						return false;
 					}
 
+					activeProxyPort = proxyPort;
+					storageProxy = newProxy;
 					proxyNetworkServer = proxyServer;
 					wakeupSessionWait.Set();
 					targetConnectionCount = maxConnectionCount;
 					return true;
 				};
 
+			// Full teardown. A proxy that has lost its uplink must not keep accepting helpers, so stop listening,
+			// kick all clients and destroy. A new proxy is created by startProxy if server re-assigns us
+			auto stopProxy = [&]()
+				{
+					SCOPED_FUTEX(proxyLock, lock);
+					NetworkServer* proxyServer = proxyNetworkServer.exchange(nullptr);
+					if (!proxyServer)
+						return;
+					StorageProxy* proxy = storageProxy;
+					storageProxy = nullptr;
+					networkBackend->StopListen(activeProxyPort);
+					networkBackendMem.StopListen(activeProxyPort);
+					proxyServer->DisconnectClients();
+					delete proxy;
+					delete proxyServer;
+				};
+
 			Atomic<bool> isDisconnected = false;
-			client->RegisterOnDisconnected([&]() { isDisconnected = true; networkBackend->StopListen(); if (auto proxyServer = proxyNetworkServer.load()) proxyServer->DisconnectClients(); });
+			client->RegisterOnDisconnected([&]() { isDisconnected = true; networkBackend->StopListen(); SCOPED_FUTEX(proxyLock, lock); if (auto proxyServer = proxyNetworkServer.load()) proxyServer->DisconnectClients(); });
 
 			struct NetworkBackends
 			{
@@ -1282,6 +1364,8 @@ namespace uba
 			storageInfo.allowProxy = allowProxy;
 			storageInfo.startProxyCallback = [](void* userData, u16 proxyPort, const Guid& storageServerUid) { return (*(decltype(startProxy)*)userData)(proxyPort, storageServerUid); };;
 			storageInfo.startProxyUserData = &startProxy;
+			storageInfo.stopProxyCallback = [](void* userData) { (*(decltype(stopProxy)*)userData)(); };
+			storageInfo.stopProxyUserData = &stopProxy;
 			storageInfo.zone = zone.data;
 			storageInfo.proxyPort = proxyPort;
 			storageInfo.proxyAddress = proxyAddr.c_str();
@@ -1321,6 +1405,9 @@ namespace uba
 			info.memKillLoadPercent = u8(memKillLoadPercent);
 			info.useDependencyCrawler = useCrawler;
 			info.osVersion = osVersion;
+			info.detailedTrace = enableTrace;
+			info.traceEnabled = enableTrace;
+
 			info.Apply(config);
 
 			if (!quiet)
@@ -1367,20 +1454,36 @@ namespace uba
 				storageClient->StopProxy();
 				sessionClient->Stop();
 
-				auto proxyServer = proxyNetworkServer.load();
-				if (proxyServer)
 				{
-					// Let's give the active fetches some time (60 seconds)
-					u32 waitCount = 60*10;
-					while (storageProxy->GetActiveFetchCount())
+					SCOPED_FUTEX(proxyLock, lock);
+					if (proxyNetworkServer.load())
 					{
-						Sleep(100);
-						if (!waitCount--)
-							break;
+						// Let's give the active fetches some time (60 seconds).. but only as long as they
+						// make progress - when upstream is gone they will never drain and every sibling
+						// agent waiting on us is stuck until we disconnect them
+						u32 waitCount = 60*10;
+						u32 lastActiveCount = ~0u;
+						u32 noProgressCount = 0;
+						while (storageProxy)
+						{
+							u32 activeCount = storageProxy->GetActiveFetchCount();
+							if (!activeCount)
+								break;
+							if (activeCount != lastActiveCount)
+							{
+								lastActiveCount = activeCount;
+								noProgressCount = 0;
+							}
+							else if (++noProgressCount == 5*10)
+								break;
+							Sleep(100);
+							if (!waitCount--)
+								break;
+						}
+						proxyNetworkServer.load()->DisconnectClients();
 					}
-					proxyServer->DisconnectClients();
 				}
-				sessionClient->SendSummary([&](Logger& logger) { if (proxyServer) proxyServer->PrintSummary(logger); });
+				sessionClient->SendSummary([&](Logger& logger) { SCOPED_FUTEX(proxyLock, lock); if (auto proxyServer = proxyNetworkServer.load()) proxyServer->PrintSummary(logger); });
 				client->Disconnect();
 
 				loopLogging = false;
@@ -1394,6 +1497,8 @@ namespace uba
 				logger.Info(TC("----------- Session %s started -----------"), sessionClient->GetId());
 
 			u32 connectionCount = 1;
+			u64 sessionLoopDoneTime = 0;
+			bool teardownCallstacksPrinted = false;
 
 			//#if PLATFORM_WINDOWS
 			//SetPriorityClass(GetCurrentProcess(), ABOVE_NORMAL_PRIORITY_CLASS);
@@ -1452,7 +1557,11 @@ namespace uba
 				if (systemError)
 				{
 					isTerminating = true;
-					sessionClient->SetIsTerminating(TStrdup(LastErrorToText(systemError).data), 0); // Leak allocation
+					tchar* reason = TStrdup(LastErrorToText(systemError).data);
+					sessionClient->SetIsTerminating(reason, 0); // Leak allocation
+					#if defined(__clang_analyzer__)
+					free(reason); // analyzer doesn't see that it is handed over
+					#endif
 				}
 
 				if (sessionClient->Wait(sessionWaitTimeout, &wakeupSessionWait))
@@ -1474,10 +1583,37 @@ namespace uba
 					break;
 				}
 
-				// If we are the proxy server and have external connections we lower max process count. Note that it will always have one connection which is itself
-				if (auto proxyServer = proxyNetworkServer.load())
+				// Session has decided to shut down but the loop thread has not returned. Teardown must stay bounded:
+				// a wedged teardown otherwise keeps the proxy alive as a zombie, holding helpers without serving them
+				if (!sessionClient->IsLoopActive())
 				{
-					u32 clientCount = proxyServer->GetClientCount();
+					if (!sessionLoopDoneTime)
+						sessionLoopDoneTime = GetTime();
+					u64 teardownMs = TimeToMs(GetTime() - sessionLoopDoneTime);
+					if (teardownMs > 30'000 && proxyNetworkServer.load())
+					{
+						logger.Warning(TC("Session teardown has taken %s, shutting down proxy so helpers can be reassigned"), TimeToText(MsToTime(teardownMs)).str);
+						proxyDisabled = true;
+						stopProxy();
+					}
+					if (teardownMs > 60'000 && !teardownCallstacksPrinted)
+					{
+						teardownCallstacksPrinted = true;
+						logger.Warning(TC("Session teardown stuck for %s, printing callstacks"), TimeToText(MsToTime(teardownMs)).str);
+						PrintAllCallstacks(logger);
+					}
+				}
+
+				// If we are the proxy server and have external connections we lower max process count. Note that it will always have one connection which is itself
+				u32 proxyClientCount = 0;
+				{
+					SCOPED_FUTEX(proxyLock, lock);
+					if (auto proxyServer = proxyNetworkServer.load())
+						proxyClientCount = proxyServer->GetClientCount();
+				}
+				if (proxyClientCount)
+				{
+					u32 clientCount = proxyClientCount;
 					if (clientCount > 1) // when having a proxy the agent itself is always connected to it
 					{
 						if (maxIdleSeconds < 30) // A bit hacky solution.. but we really want to try preventing idling out the proxy if possible when other agents are connected
@@ -1528,6 +1664,8 @@ namespace uba
 					if (isTerminating)
 					{
 						sessionClient->SetIsTerminating(terminationReason.data, terminationTimeMs);
+						proxyDisabled = true; // Do not leave helpers attached to a proxy whose session is terminating.
+						stopProxy();
 						if (quiet)
 							LoggerWithWriter(g_consoleLogWriter, TC("")).Info(TC("%s"), terminationReason.data);
 					}

@@ -1,4 +1,5 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "FilterBarEvaluation.h"
 
@@ -38,6 +39,7 @@ void InvokePreFilter(const FSequencerFilterContext& InFilters)
 
 namespace FilterEval
 {
+
 template<typename TFilter> requires std::is_base_of_v<FSequencerTrackFilter, TFilter>
 static EItemFilterState EvaluateFilter(
 	const TViewModelPtr<IOutlinerExtension>& InItem, 
@@ -47,19 +49,37 @@ static EItemFilterState EvaluateFilter(
 {
 	return InFilter ? EvaluateSingle(InItem, *InFilter.GetValue(), InOverrides) : EItemFilterState::DoNotCare;
 }
+
+static EItemFilterState EvaluateHideIsolateFilter(
+	const TViewModelPtr<IOutlinerExtension>& InItem,
+	const TOptional<TNotNull<FSequencerTrackFilter_HideIsolate*>> InFilter,
+	FRecursiveFilterOverrides& InOverrides,
+	const bool bInEvaluateForKeying
+	)
+{
+	// Keying evaluation ignores isolation, but hidden items must remain excluded
+	if (bInEvaluateForKeying && InFilter)
+	{
+		const bool bPasses = InFilter.GetValue()->PassesFilterForKeying(InItem.AsModel());
+		return bPasses ? EItemFilterState::Include : EItemFilterState::Exclude;
+	}
+	return EvaluateFilter(InItem, InFilter, InOverrides);
 }
+
+} // namespace FilterEval
 
 FSequencerFilterEvaluation EvaluateSequencerFilterBar(
 	const TViewModelPtr<IOutlinerExtension>& InItem, 
 	const FSequencerFilterContext& InFilters,
-	const FRecursiveFilterOverrides& InOverrides
+	const FRecursiveFilterOverrides& InOverrides,
+	const bool bInEvaluateForKeying
 	)
 {
 	FRecursiveFilterOverrides NewOverrides = InOverrides;
 	
 	// The below is sorted in the order we expect to evaluate the fastest.
 	
-	const EItemFilterState HideIsolateFilterResult = FilterEval::EvaluateFilter(InItem, InFilters.HideIsolate, NewOverrides);
+	const EItemFilterState HideIsolateFilterResult = FilterEval::EvaluateHideIsolateFilter(InItem, InFilters.HideIsolate, NewOverrides, bInEvaluateForKeying);
 	if (!PassesFilterState(HideIsolateFilterResult))
 	{
 		return FSequencerFilterEvaluation(HideIsolateFilterResult, NewOverrides);

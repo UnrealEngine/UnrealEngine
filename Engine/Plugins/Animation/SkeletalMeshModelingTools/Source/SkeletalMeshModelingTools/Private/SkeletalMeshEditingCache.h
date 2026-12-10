@@ -1,4 +1,5 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -6,6 +7,7 @@
 #include "SkeletalMeshNotifier.h"
 #include "Animation/DebugSkelMeshComponent.h"
 #include "Changes/ValueWatcher.h"
+#include "Components/SKMBackedDynaMeshComponent.h"
 #include "DynamicSubmesh3.h"
 #include "GroupTopology.h"
 #include "Selections/GeometrySelection.h"
@@ -91,7 +93,7 @@ public:
 
 	void DiscardChanges();
 
-	void HandleComponentChanged();
+	void HandleComponentChanged(USkeletalMeshBackedDynamicMeshComponent::EChangeFlags ChangeFlags);
 	void HandleSkeletonChanged();
 	
 	void Tick();
@@ -141,10 +143,12 @@ public:
 	void  ApplyCurrentWeightToMorphTarget(FName InName);
 	void  GenerateFlippedMorphTargets(const TArray<TPair<FName, FName>>& InPairs);
 
-	void HandleGeometryUpdate(const UE::Geometry::FDynamicMesh3& InMesh, FName MorphTargetName);
+	void HandleGeometryUpdate(const UE::Geometry::FDynamicMesh3& InMesh, FName MorphTargetName, const TArray<int32>* InTransformedEditingMeshVertices = nullptr);
 
 	const UE::Geometry::FMeshPlanarSymmetry* GetBaseMeshSymmetry();
-	
+
+	bool IsBoneWeighted(FName BoneName);
+
 	URefSkeletonPoser* GetSkeletonPoser() const;
 
 	// Geometry isolation — high-level APIs that compute 
@@ -275,6 +279,10 @@ protected:
 	FSimpleMulticastDelegate OnIsolationChanged;
 
 	void RebuildPreviewMesh();
+
+	// Builds IsolationSubmesh from IsolatedTrianglesFromFullMesh and the current editing mesh. The submesh keeps a
+	// pointer to the editing mesh and a copy of its data, so it has to be rebuilt whenever that mesh changes.
+	void RebuildIsolationSubmesh();
 
 	// Pure computation: given an operation and current selection, computes the new isolation
 	// triangle set (in full mesh space)

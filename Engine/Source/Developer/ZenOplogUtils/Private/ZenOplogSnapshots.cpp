@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Experimental/ZenOplogSnapshots.h"
 #include "Experimental/BuildServerInterface.h"
@@ -180,9 +181,14 @@ namespace UE
 				Context->FoundNamespace = NamespaceAndBucket.Key;
 				Context->FoundBucket = NamespaceAndBucket.Value;
 				Context->BuildService->ListBuilds(NamespaceAndBucket.Key, NamespaceAndBucket.Value, FCbObject{},
-					[Context](TArray<UE::Zen::Build::FBuildServiceInstance::FBuildRecord>&& BuildRecords)
+					[Context](TIoStatusOr<UE::Zen::Build::FBuildServiceInstance::FListBuildsResult>&& Result)
 				{
-					OnBuildsFound(Context, MoveTemp(BuildRecords));
+					if (!Result.IsOk())
+					{
+						UE_LOGF(LogOplogSnapshotUtils, Warning, "Failed to list builds: %ls", *Result.Status().ToString());
+					}
+					UE::Zen::Build::FBuildServiceInstance::FListBuildsResult Data = Result.IsOk() ? Result.ConsumeValueOrDie() : UE::Zen::Build::FBuildServiceInstance::FListBuildsResult{};
+					OnBuildsFound(Context, MoveTemp(Data.BuildRecords));
 				});
 				return;
 			}
@@ -196,7 +202,7 @@ namespace UE
 	void OnBuildServiceConnected(TSharedPtr<FFindSnapshotDescriptorContext> Context)
 	{
 		Context->FoundHostname = FString(Context->BuildService->GetEffectiveDomain());
-		Context->BuildService->RefreshNamespacesAndBuckets([Context]()
+		Context->BuildService->RefreshNamespacesAndBuckets([Context](const FIoStatus& /*Status*/)
 		{
 			ExecuteOnGameThread(UE_SOURCE_LOCATION, [Context]()
 			{

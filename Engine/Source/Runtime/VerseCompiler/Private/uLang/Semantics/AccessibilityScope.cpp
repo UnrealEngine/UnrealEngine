@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "uLang/Semantics/AccessibilityScope.h"
 #include "uLang/Common/Text/UTF8StringBuilder.h"
@@ -182,14 +183,9 @@ SAccessibilityScope GetAccessibilityScope(const CDefinition& Definition)
     return GetAccessibilityScope(Definition, SAccessLevel::EKind::Public);
 }
 
-SAccessibilityScope GetConstructorAccessibilityScope(const CClassDefinition& Class)
+SAccessibilityScope GetConstructorAccessibilityScope(const CClass& Class)
 {
     return GetAccessibilityScope(Class, Class.DerivedConstructorAccessLevel());
-}
-
-SAccessibilityScope GetConstructorAccessibilityScope(const CInterface& Interface)
-{
-    return GetAccessibilityScope(Interface, Interface.DerivedConstructorAccessLevel());
 }
 
 } // namespace uLang

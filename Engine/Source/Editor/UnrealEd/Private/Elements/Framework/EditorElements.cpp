@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Elements/Framework/EditorElements.h"
 
@@ -11,6 +12,7 @@
 #include "Elements/Component/ComponentElementDetailsInterface.h"
 #include "Elements/Component/ComponentElementEditorSelectionInterface.h"
 #include "Elements/Component/ComponentElementEditorWorldInterface.h"
+#include "Elements/Component/ComponentElementTedsTypedElementBridgeInterface.h"
 #include "Elements/Framework/TypedElementRegistry.h"
 #include "Elements/Interfaces/TypedElementAssetDataInterface.h"
 #include "Elements/Interfaces/TypedElementDetailsInterface.h"
@@ -66,6 +68,7 @@ void RegisterEditorComponentElements()
 	Registry->RegisterElementInterface<ITypedElementDetailsInterface>(NAME_Components, NewObject<UComponentElementDetailsInterface>());
 	Registry->RegisterElementInterface<ITypedElementWorldInterface>(NAME_Components, NewObject<UComponentElementEditorWorldInterface>(), /*bAllowOverride*/true);
 	Registry->RegisterElementInterface<ITypedElementSelectionInterface>(NAME_Components, NewObject<UComponentElementEditorSelectionInterface>(), /*bAllowOverride*/true);
+	Registry->RegisterElementInterface<ITedsTypedElementBridgeInterface>(NAME_Components, NewObject<UComponentElementTedsTypedElementBridgeInterface>());
 }
 
 void RegisterEditorSMInstanceElements()

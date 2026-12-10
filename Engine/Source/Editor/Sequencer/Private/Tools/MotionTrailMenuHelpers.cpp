@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Tools/MotionTrailMenuHelpers.h"
 
@@ -306,7 +307,9 @@ TSharedRef<SWidget> CreateTrailStyleWidget(UMotionTrailToolOptions* Settings)
 										TArray <TPair<FText, FText>>& TrailStyles = Settings->GetTrailStyles();
 										for (int32 Index = 0; Index < TrailStyles.Num(); ++Index)
 										{
-											FUIAction ItemAction(FExecuteAction::CreateUObject(Settings, &UMotionTrailToolOptions::SetTrailStyle, Index));
+											FUIAction ItemAction(
+												FExecuteAction::CreateUObject(Settings, &UMotionTrailToolOptions::SetTrailStyle, Index),
+												FCanExecuteAction::CreateLambda([Settings, Index]() { return Settings->IsTrailStyleAvailable((EMotionTrailTrailStyle)(uint8)Index); }));
 											MenuBuilder.AddMenuEntry(TrailStyles[Index].Key, TAttribute<FText>(), FSlateIcon(), ItemAction);
 										}
 
@@ -649,6 +652,16 @@ void CreateAdvancedSubMenu(UToolMenu* InSubMenu, UMotionTrailToolOptions* Settin
 		TrailSettings.AddEntry(CreateProperty<double>(Settings, DoubleProperty, Label));
 	}
 	{
+		const FName DoubleProperty("CurrentFrameMarkSize");
+		const FName Label("Current Mark Size");
+		TrailSettings.AddEntry(CreateProperty<double>(Settings, DoubleProperty, Label));
+	}
+	{
+		const FName DoubleProperty("CurrentFrameMarkWidth");
+		const FName Label("Current Mark Width");
+		TrailSettings.AddEntry(CreateProperty<double>(Settings, DoubleProperty, Label));
+	}
+	{
 		const FName DoubleProperty("TrailThickness");
 		const FName Label("Trail Thickness");
 		TrailSettings.AddEntry(CreateProperty<double>(Settings, DoubleProperty, Label));
@@ -858,76 +871,81 @@ void PopulateMotionTrailMenu(UToolMenu* InMenu, ETrailCategory Category)
 			}));
 }
 
-FToolUIAction MakeMotionTrailToggleAction(ETrailCategory Category)
+void ToggleMotionTrailCategory(ETrailCategory Category, bool bApplyModifierKeys)
 {
 	UMotionTrailToolOptions* Settings = GetMutableDefault<UMotionTrailToolOptions>();
 
+	const bool bAltDown = bApplyModifierKeys && FSlateApplication::Get().GetModifierKeys().IsAltDown();
+	const bool bControlDown = bApplyModifierKeys && FSlateApplication::Get().GetModifierKeys().IsControlDown();
+	const bool bShiftDown = bApplyModifierKeys && FSlateApplication::Get().GetModifierKeys().IsShiftDown();
+	const bool bModifierDown = bAltDown || bControlDown || bShiftDown;
+	auto HandleModifier = [Settings, Category, bAltDown, bControlDown, bShiftDown]() {
+		if (bAltDown)
+		{
+			Settings->UnPinSelection(Category);
+			return;
+		}
+		if (bControlDown)
+		{
+			Settings->DeleteAllPinned(Category);
+			Settings->PinSelection(Category);
+			return;
+		}
+		if (bShiftDown)
+		{
+			Settings->PinSelection(Category);
+			return;
+		}
+	};
+
+	const bool bCurrentlyVisible = FTrailCategoryRegistry::IsCategoryVisible(Category);
+
+	if (bCurrentlyVisible && bModifierDown)
+	{
+		HandleModifier();
+		return;
+	}
+
+	// Toggle this category's visibility
+	FTrailCategoryRegistry::SetCategoryVisible(Category, !bCurrentlyVisible);
+
+	// Ensure bShowTrails is on if any category is now visible
+	if (!bCurrentlyVisible)
+	{
+		if (!Settings->bShowTrails)
+		{
+			Settings->bShowTrails = true;
+			FPropertyChangedEvent ShowTrailEvent(UMotionTrailToolOptions::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UMotionTrailToolOptions, bShowTrails)));
+			Settings->PostEditChangeProperty(ShowTrailEvent);
+		}
+		if (Settings->GetNumPinned() == 0)
+		{
+			Settings->PinSelection(Category);
+		}
+		else if (bModifierDown)
+		{
+			HandleModifier();
+		}
+	}
+	else
+	{
+		// If no categories are visible anymore, turn off the toggle
+		if (FTrailCategoryRegistry::GetVisibleCategories() == ETrailCategory::None)
+		{
+			Settings->bShowTrails = false;
+			FPropertyChangedEvent ShowTrailEvent(UMotionTrailToolOptions::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UMotionTrailToolOptions, bShowTrails)));
+			Settings->PostEditChangeProperty(ShowTrailEvent);
+		}
+	}
+}
+
+FToolUIAction MakeMotionTrailToggleAction(ETrailCategory Category)
+{
 	FToolUIAction CheckboxMenuAction;
 	CheckboxMenuAction.ExecuteAction = FToolMenuExecuteAction::CreateLambda(
-		[Settings, Category](const FToolMenuContext& Context) -> void
+		[Category](const FToolMenuContext& Context) -> void
 		{
-			const bool bAltDown = FSlateApplication::Get().GetModifierKeys().IsAltDown();
-			const bool bControlDown = FSlateApplication::Get().GetModifierKeys().IsControlDown();
-			const bool bShiftDown = FSlateApplication::Get().GetModifierKeys().IsShiftDown();
-			const bool bModifierDown = bAltDown || bControlDown || bShiftDown;
-			auto HandleModifier = [Settings, Category, bAltDown, bControlDown, bShiftDown]() {
-				if (bAltDown)
-				{
-					Settings->UnPinSelection(Category);
-					return;
-				}
-				if (bControlDown)
-				{
-					Settings->DeleteAllPinned(Category);
-					Settings->PinSelection(Category);
-					return;
-				}
-				if (bShiftDown)
-				{
-					Settings->PinSelection(Category);
-					return;
-				}
-			};
-
-			const bool bCurrentlyVisible = FTrailCategoryRegistry::IsCategoryVisible(Category);
-
-			if (bCurrentlyVisible && bModifierDown)
-			{
-				HandleModifier();
-				return;
-			}
-
-			// Toggle this category's visibility
-			FTrailCategoryRegistry::SetCategoryVisible(Category, !bCurrentlyVisible);
-
-			// Ensure bShowTrails is on if any category is now visible
-			if (!bCurrentlyVisible)
-			{
-				if (!Settings->bShowTrails)
-				{
-					Settings->bShowTrails = true;
-					FPropertyChangedEvent ShowTrailEvent(UMotionTrailToolOptions::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UMotionTrailToolOptions, bShowTrails)));
-					Settings->PostEditChangeProperty(ShowTrailEvent);
-				}
-				if (Settings->GetNumPinned() == 0)
-				{
-					Settings->PinSelection(Category);
-				}
-				else if (bModifierDown)
-				{
-					HandleModifier();
-				}
-			}
-			else
-			{
-				// If no categories are visible anymore, turn off the toggle
-				if (FTrailCategoryRegistry::GetVisibleCategories() == ETrailCategory::None)
-				{
-					Settings->bShowTrails = false;
-					FPropertyChangedEvent ShowTrailEvent(UMotionTrailToolOptions::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UMotionTrailToolOptions, bShowTrails)));
-					Settings->PostEditChangeProperty(ShowTrailEvent);
-				}
-			}
+			ToggleMotionTrailCategory(Category);
 		}
 	);
 	CheckboxMenuAction.GetActionCheckState = FToolMenuGetActionCheckState::CreateLambda(

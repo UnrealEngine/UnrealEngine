@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 	GPUSortManager.h: Interface manage sorting between different FXSystemInterface
@@ -74,6 +75,20 @@ FAutoConsoleVariableRef CVarGPUSortBitonicAutoThresholdLog2(
 
 EGPUSortAlgorithm GetPreferredGPUSortAlgorithm(int32 Count)
 {
+	if (!GRHISupportsRWTextureBuffers)
+	{
+		return EGPUSortAlgorithm::Radix;
+	}
+
+	// A device that allows fewer invocations per workgroup than the bitonic sort's 512-thread groups (256 on many phone GPUs)
+	// cannot create its pipelines: only the radix sort (128-thread groups) runs there. Each RHI sets GMaxWorkGroupInvocations
+	// from its device (the web RHI from the adapter's maxComputeInvocationsPerWorkgroup) before any sort runs. The radix sort is
+	// the one this manager already picks above the bitonic threshold on every device
+	if (!CanUseBitonicSort())
+	{
+		return EGPUSortAlgorithm::Radix;
+	}
+
 	switch (static_cast<EGPUSortAlgorithm>(GGPUSortAlgorithm))
 	{
 	case EGPUSortAlgorithm::Bitonic: return EGPUSortAlgorithm::Bitonic;
@@ -246,7 +261,8 @@ void CopyUIntBufferToTargets(FRHICommandList& RHICmdList, ERHIFeatureLevel::Type
 {
 	// No that resource transition must be made outside this call as we don't know how the content of those have been generated, and will be used.
 
-	TShaderMapRef<FCopyUIntBufferCS> CopyBufferCS(GetGlobalShaderMap(FeatureLevel));
+	//ue-todo: Refactor to use EShaderPlatform directly instead of converting from FeatureLevel
+	TShaderMapRef<FCopyUIntBufferCS> CopyBufferCS(GetGlobalShaderMap(GShaderPlatformForFeatureLevel[FeatureLevel]));
 	SetComputePipelineState(RHICmdList, CopyBufferCS.GetComputeShader());
 	
 	CopyBufferCS->Begin(RHICmdList);
@@ -974,4 +990,81 @@ void FGPUSortManager::ReleaseSortBuffers()
 	}
 
 	SortBuffersPool.Empty();
+}
+
+/*------------------------------------------------------------------------------
+	Buffers used to hold sorting results.
+------------------------------------------------------------------------------*/
+
+void FParticleSortBuffers::InitRHI(FRHICommandListBase& RHICmdList)
+{
+	for (int32 BufferIndex = 0; BufferIndex < 2; ++BufferIndex)
+	{
+		{
+			const FRHIBufferCreateDesc CreateDesc =
+				FRHIBufferCreateDesc::CreateVertex<uint32>(TEXT("PartialSortKeyBuffer"), BufferSize)
+				.AddUsage(EBufferUsageFlags::Static | EBufferUsageFlags::ShaderResource | EBufferUsageFlags::UnorderedAccess)
+				.DetermineInitialState();
+
+			KeyBuffers[BufferIndex] = RHICmdList.CreateBuffer(CreateDesc);
+			KeyBufferSRVs[BufferIndex] = RHICmdList.CreateShaderResourceView(
+				KeyBuffers[BufferIndex],
+				FRHIViewDesc::CreateBufferSRV()
+					.SetType(FRHIViewDesc::EBufferType::Typed)
+					.SetFormat(PF_R32_UINT));
+			KeyBufferUAVs[BufferIndex] = RHICmdList.CreateUnorderedAccessView(
+				KeyBuffers[BufferIndex],
+				FRHIViewDesc::CreateBufferUAV()
+					.SetType(FRHIViewDesc::EBufferType::Typed)
+					.SetFormat(PF_R32_UINT));
+		}
+
+		{
+			const FRHIBufferCreateDesc CreateDesc =
+				FRHIBufferCreateDesc::CreateVertex<uint32>(TEXT("PartialSortVertexBuffer"), BufferSize)
+				.AddUsage(EBufferUsageFlags::Static | EBufferUsageFlags::ShaderResource | EBufferUsageFlags::UnorderedAccess)
+				.DetermineInitialState();
+
+			VertexBuffers[BufferIndex] = RHICmdList.CreateBuffer(CreateDesc);
+			VertexBufferSortSRVs[BufferIndex] = RHICmdList.CreateShaderResourceView(
+				VertexBuffers[BufferIndex],
+				FRHIViewDesc::CreateBufferSRV()
+					.SetType(FRHIViewDesc::EBufferType::Typed)
+					.SetFormat(PF_R32_UINT));
+			VertexBufferSortUAVs[BufferIndex] = RHICmdList.CreateUnorderedAccessView(
+				VertexBuffers[BufferIndex],
+				FRHIViewDesc::CreateBufferUAV()
+					.SetType(FRHIViewDesc::EBufferType::Typed)
+					.SetFormat(PF_R32_UINT));
+		}
+	}
+}
+
+void FParticleSortBuffers::ReleaseRHI()
+{
+	for (int32 BufferIndex = 0; BufferIndex < 2; ++BufferIndex)
+	{
+		KeyBufferUAVs[BufferIndex].SafeRelease();
+		KeyBufferSRVs[BufferIndex].SafeRelease();
+		KeyBuffers[BufferIndex].SafeRelease();
+
+		VertexBufferSortUAVs[BufferIndex].SafeRelease();
+		VertexBufferSortSRVs[BufferIndex].SafeRelease();
+		VertexBuffers[BufferIndex].SafeRelease();
+	}
+}
+
+FGPUSortBuffers FParticleSortBuffers::GetSortBuffers()
+{
+	FGPUSortBuffers SortBuffers;
+
+	for (int32 BufferIndex = 0; BufferIndex < 2; ++BufferIndex)
+	{
+		SortBuffers.RemoteKeySRVs[BufferIndex] = KeyBufferSRVs[BufferIndex];
+		SortBuffers.RemoteKeyUAVs[BufferIndex] = KeyBufferUAVs[BufferIndex];
+		SortBuffers.RemoteValueSRVs[BufferIndex] = VertexBufferSortSRVs[BufferIndex];
+		SortBuffers.RemoteValueUAVs[BufferIndex] = VertexBufferSortUAVs[BufferIndex];
+	}
+
+	return SortBuffers;
 }

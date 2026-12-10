@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #if WITH_TESTS
 
@@ -15,7 +16,7 @@
 #endif
 
 /** Ensure RapidJsonUtils parses with the same quirks as the default Json loader, e.g. converting between types correctly **/
-TEST_CASE_NAMED(FProjectsLoadingRapidJsonPluginLoading, "System::Engine::Projects::Loading::RapidJsonPluginLoading", "[ApplicationContextMask][SmokeFilter]")
+TEST_CASE_NAMED(FProjectsLoadingRapidJsonPluginLoading, "System::Engine::Projects::Loading::RapidJsonPluginLoading::Base", "[ApplicationContextMask][SmokeFilter]")
 {
 	const TCHAR JsonText[] = TEXT(R"json(
 {

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -132,8 +133,8 @@ struct FNavigationInvoker
 	FNavigationInvoker(AActor& InActor, float InGenerationRadius, float InRemovalRadius, const FNavAgentSelector& InSupportedAgents, ENavigationInvokerPriority InPriority);
 	FNavigationInvoker(INavigationInvokerInterface& InObject, float InGenerationRadius, float InRemovalRadius, const FNavAgentSelector& InSupportedAgents, ENavigationInvokerPriority InPriority);
 
-	FString GetName() const;
-	bool GetLocation(FVector& OutLocation) const;
+	NAVIGATIONSYSTEM_API FString GetName() const;
+	NAVIGATIONSYSTEM_API bool GetLocation(FVector& OutLocation) const;
 };
 
 namespace NavigationHelper

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "RCBehaviourSetAssetByPathModel.h"
 
@@ -372,7 +373,7 @@ void FRCSetAssetByPathBehaviourModel::OnAssetPathFinishedChangingProperties(cons
 		// if the actual PropertyName is the AssetPath than it means that we want to add a controller since we force this in the Customization
 		if (InEvent.GetPropertyName() == GET_MEMBER_NAME_CHECKED(FRCSetAssetPath, AssetPath))
 		{
-			const int32 Index = InEvent.GetArrayIndex(InEvent.GetMemberPropertyName().ToString());
+			const int32 Index = InEvent.GetArrayIndex(InEvent.MemberProperty);
 
 			URCSetAssetByPathBehaviour* SetAssetByPathBehaviour = SetAssetByPathBehaviourWeakPtr.Get();
 			if (!SetAssetByPathBehaviour || Index == INDEX_NONE)

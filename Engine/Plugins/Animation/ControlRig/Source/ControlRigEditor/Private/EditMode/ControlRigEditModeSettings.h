@@ -1,9 +1,11 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
 #include "CoreMinimal.h"
 #include "Engine/DeveloperSettings.h"
+#include "EditMode/ConstraintVisualization/Data/ConstraintVisualizationConfig.h"
 #include "Settings/ControlRigUIRestoreStates.h"
 #include "UObject/Object.h"
 #include "ControlRigEditModeSettings.generated.h"
@@ -37,6 +39,7 @@ class UControlRigEditModeSettings : public UDeveloperSettings
 		, bShowControlsAsOverlay(false)
 		, bDisplayAxesOnSelection(false)
 		, AxisScale(10.f)
+		, AxisThickness(0.f)
 		, bCoordSystemPerWidgetMode(true)
 		, bOnlySelectRigControls(false)
 		, bLocalTransformsInEachLocalSpace(true)
@@ -53,6 +56,17 @@ class UControlRigEditModeSettings : public UDeveloperSettings
 public:
 
 	static UControlRigEditModeSettings* Get() { return GetMutableDefault<UControlRigEditModeSettings>(); }
+
+	/** @return The user-configurable settings for the in-viewport constraint visualization. */
+	const FControlRigEditor_ConstraintVisualizationConfig& GetConstraintVisualizationConfig() const { return ConstraintVisualizationConfig; }
+
+	/** Persists whether constraints should be visualized in the viewport. */
+	void SetConstraintsShouldVisualize(bool bShouldVisualize)
+	{
+		ConstraintVisualizationConfig.bShouldVisualize = bShouldVisualize;
+		SaveConfig();
+		OnSettingsChange.Broadcast(this);
+	}
 
 	/** Whether to show all bones in the hierarchy */
 	UPROPERTY(config, EditAnywhere, Category = "Animation Settings")
@@ -90,6 +104,10 @@ public:
 	UPROPERTY(config, EditAnywhere, Category = "Animation Settings")
 	float AxisScale;
 
+	/** The thickness for axes to draw on the selection */
+	UPROPERTY(config, EditAnywhere, Category = "Animation Settings")
+	float AxisThickness;
+
 	/** If true we restore the coordinate space when changing Widget Modes in the Viewport*/
 	UPROPERTY(config, EditAnywhere, Category = "Animation Settings")
 	bool bCoordSystemPerWidgetMode;
@@ -101,6 +119,30 @@ public:
 	/** If true when we transform multiple selected objects in the viewport they each transforms along their own local transform space */
 	UPROPERTY(config, EditAnywhere, Category = "Animation Settings")
 	bool bLocalTransformsInEachLocalSpace;
+
+	/**
+	 * When mirroring controls, if there are selected keys (Curve Editor first, otherwise Sequencer) mirror those
+	 * keys at their key times and key only the channels that have selected keys. When disabled, only the current
+	 * pose is mirrored.
+	 */
+	UPROPERTY(config, EditAnywhere, Category = "Animation Settings|Mirroring")
+	bool bMirrorControlsOnKeys = true;
+
+	/**
+	 * When mirroring on keys, write the mirrored keys starting at the current time using each key's offset from
+	 * the earliest selected key, instead of at the original key times. e.g. keys at 10/15/20 with the time at 50
+	 * are written at 50/55/60.
+	 */
+	UPROPERTY(config, EditAnywhere, Category = "Animation Settings|Mirroring", meta = (EditCondition = "bMirrorControlsOnKeys"))
+	bool bMirrorControlsAtCurrentTime = false;
+
+	/** When mirroring on keys, copy the tangent information of the selected keys onto the mirrored keys. */
+	UPROPERTY(config, EditAnywhere, Category = "Animation Settings|Mirroring", meta = (EditCondition = "bMirrorControlsOnKeys"))
+	bool bMirrorControlsCopyTangents = true;
+
+	/** When copying tangents, flip the tangents on channels whose values are mirrored (negated) so the tangent shape follows the mirrored motion. */
+	UPROPERTY(config, EditAnywhere, Category = "Animation Settings|Mirroring", meta = (EditCondition = "bMirrorControlsOnKeys && bMirrorControlsCopyTangents"))
+	bool bMirrorControlsFlipTangents = true;
 
 	/** Data to restore the UI state control rig had last time it was open. */
 	UPROPERTY(config)
@@ -115,13 +157,17 @@ public:
 	 * If disabled, the DragAnimSliderTool hotkey will leave the widget where you placed it if the widget was visible when you pressed it.
 	 */
 	UPROPERTY(config, EditAnywhere, Category = "Animation Settings|Tween")
-	bool bIndirectSliderMovementShouldSnapSliderToMouse = false;
+	bool bIndirectSliderMovementShouldSnapSliderToMouse = true;
 
 	/**
 	 * Enables the tab menu customization so that users can register contextual utility actions.
 	 */
 	UPROPERTY(config, EditAnywhere, Category = "Animation Settings|Workflow")
 	bool bSupportUtilityActions = true;
+	
+	/** User-configurable settings for the in-viewport constraint visualization. */
+	UPROPERTY(config, EditAnywhere, Category = "Animation Settings|Constraints")
+	FControlRigEditor_ConstraintVisualizationConfig ConstraintVisualizationConfig;
 	
 	/**
 	 * Enables or disables click-and-drag selection and defines how it behaves.

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Skeletonization/MeshMedialAxisSampling.h"
 
@@ -1016,7 +1017,7 @@ namespace MeshMedialAxisSamplingLocals
 						continue;
 					}
 
-					if (!EdgeQ.IsEmpty() && EdgeQ.HeapTop().Error < EdgeInfo.Error)
+					if (!EdgeQ.IsEmpty() && (EdgeQ.HeapTop().Error) < EdgeInfo.Error) // Parenthesis is to work around compiler bug
 					{
 						// after updating error, there's a cheaper edge on top of heap --
 						// need just re-insert this one and continue to pick up the smaller edge instead
@@ -2152,7 +2153,7 @@ namespace UE::Geometry::MedialAxis
 		{
 			int32 Start = Range * IsIntersectingStart;
 			int32 Count = (Range ? Edges.Num() : IsIntersectingStart) - Start;;
-			TConstArrayView<FIndex2i> EdgesView(Edges.GetData() + Start, Count);
+			TArrayView<FIndex2i> EdgesView(Edges.GetData() + Start, Count);
 			if (EdgesView.IsEmpty())
 			{
 				continue;

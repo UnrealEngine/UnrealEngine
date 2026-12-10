@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "VCamEditorLibrary.h"
 #include "UObject/UObjectIterator.h"
@@ -16,7 +17,7 @@ void UVCamEditorLibrary::GetAllVCamComponentsInLevel(TArray<UVCamComponent*>& VC
 
 	// Loop all VCamComponents which are not pending kill or CDOs
 	const EObjectFlags ExcludeFlags = RF_ClassDefaultObject;
-	for (TObjectIterator<UVCamComponent> It(ExcludeFlags, true, EInternalObjectFlags::Garbage); It; ++It)
+	for (TObjectIterator<UVCamComponent> It(ExcludeFlags, EInternalObjectFlags::Garbage); It; ++It)
 	{
 		UVCamComponent* VCamComponent = *It;
 		if (IsValid(VCamComponent))

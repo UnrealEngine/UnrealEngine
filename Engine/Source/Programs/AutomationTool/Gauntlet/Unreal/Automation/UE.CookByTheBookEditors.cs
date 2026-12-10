@@ -1,7 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
-using System.Linq;
 using Gauntlet;
+using System.Linq;
 
 namespace UE
 {
@@ -10,7 +11,9 @@ namespace UE
 	/// </summary>
 	public class CookByTheBookEditors : CookByTheBookEditor
 	{
-		protected bool IsEditorRestarted;
+		protected int CookRunIndex;
+
+		protected override CookRunConfig CurrentCookRun => CookRuns.ElementAtOrDefault(CookRunIndex);
 
 		public CookByTheBookEditors(UnrealTestContext InContext) : base(InContext)
 		{
@@ -19,20 +22,31 @@ namespace UE
 
 		public override void CleanupTest()
 		{
-			IsEditorRestarted = false;
+			CookRunIndex = 0;
+			base.CleanupTest();
 		}
 
 		public override UnrealTestConfiguration GetConfiguration()
 		{
 			UnrealTestConfiguration Config = base.GetConfiguration();
 
-			SetEditorRole(Config, true);
+			foreach (CookRunConfig RunConfig in CookRuns.Skip(1))
+			{
+				SetEditorRole(Config, true, RunConfig);
+			}
 
 			return Config;
 		}
 
 		protected void RestartEditorRole()
 		{
+			if (CookRunIndex >= CookRuns.Length - 1)
+			{
+				ReportError("No more editor runs available");
+				CompleteTest(TestResult.Failed);
+				return;
+			}
+
 			ReportInfo("Restart the editor");
 
 			StopRunningRoles();
@@ -45,7 +59,7 @@ namespace UE
 				return;
 			}
 
-			IsEditorRestarted = true;
+			CookRunIndex++;
 			InitTest();
 		}
 

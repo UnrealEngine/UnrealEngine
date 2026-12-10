@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Renderers/StaticMeshes/Text3DStaticMeshesRenderer.h"
 
@@ -348,11 +349,13 @@ void UText3DStaticMeshesRenderer::OnIterateManagedPrimitives(TFunctionRef<void(T
 
 void UText3DStaticMeshesRenderer::AllocateComponents(int32 InCount)
 {
-	CharacterMeshes.RemoveAll([](const UStaticMeshComponent* InComponent)
+	auto IsInvalidComponent = [](const UStaticMeshComponent* InComponent)
 		{
-			return !InComponent;
-		}
-	);
+			return !IsValid(InComponent);
+		};
+
+	CharacterMeshes.RemoveAll(IsInvalidComponent);
+	CharacterMeshesPool.RemoveAll(IsInvalidComponent);
 
 	if (CharacterMeshes.Num() == InCount)
 	{
@@ -541,7 +544,7 @@ void UText3DStaticMeshesRenderer::PostRename(UObject* InOldOuter, const FName In
 	// The renderer's old outer gives the only remaining context to the 'old actor' (if it was outered to one), which would allow these components to be removed themselves from it.
 	auto RenameComponent = [InOldOuter, this](UActorComponent* InComponent)
 		{
-			if (InComponent)
+			if (IsValid(InComponent))
 			{
 				// Force trigger PostRename on the components as its one of the few places where the cached owner is updated
 				InComponent->PostRename(InOldOuter, InComponent->GetFName());

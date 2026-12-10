@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -2065,7 +2066,7 @@ public:
 #if WITH_EDITORONLY_DATA
 	ENGINE_API static void AppendToClassSchema(FAppendToClassSchemaContext& Context);
 	ENGINE_API virtual void GetAssetRegistryTags(FAssetRegistryTagsContext Context) const override;
-	UE_DEPRECATED(5.4, "Implement the version that takes FAssetRegistryTagsContext instead.")
+	UE_DEPRECATED_OVERRIDE(5.4, "Implement the version that takes FAssetRegistryTagsContext instead.")
 	ENGINE_API virtual void GetAssetRegistryTags(TArray<FAssetRegistryTag>& OutTags) const override;
 #endif
 #if WITH_EDITOR
@@ -2202,7 +2203,8 @@ public:
 
 #if WITH_EDITORONLY_DATA
 	/**
-	 * Creates a Guid for the texture based on the current texture values. Default version returns a new unique Guid.
+	 * Creates a Guid for the texture based on the current texture values. Default version returns a new unique Guid,
+	 * except while cooking, where it derives the Guid from the object's full name so cooked output is repeatable.
 	 * Some subclasses override this to calculate it from a hash.
 	 */
 	ENGINE_API virtual FGuid BuildLightingGuid();

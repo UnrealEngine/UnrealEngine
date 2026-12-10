@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "LiveLinkFaceMetadataExtractor.h"
 
@@ -13,7 +14,7 @@ namespace UE::CaptureManager
 {
 
 TValueOrError<FTakeMetadata, ELiveLinkFaceExtractionError>
-ExtractLiveLinkFaceMetadata(const FString& InTakeDirectoryPath, const FExtractionConfig& InConfig)
+ExtractLiveLinkFaceMetadata(const FString& InTakeDirectoryPath, const FExtractionConfig& InConfig, const FStopToken* InStopToken)
 {
 	if (InTakeDirectoryPath.IsEmpty())
 	{
@@ -47,12 +48,18 @@ ExtractLiveLinkFaceMetadata(const FString& InTakeDirectoryPath, const FExtractio
 	{
 		TValueOrError<FTakeMetadata, ETakeArchiveExtractionError> Result = ExtractTakeArchiveMetadata(
 			FPaths::Combine(TakeDirectoryPath, TakeFiles[0]),
-			InConfig
+			InConfig,
+			InStopToken
 		);
 
 		if (Result.HasValue())
 		{
 			return MakeValue(Result.StealValue());
+		}
+
+		if (Result.GetError() == ETakeArchiveExtractionError::Canceled)
+		{
+			return MakeError(ELiveLinkFaceExtractionError::Canceled);
 		}
 
 		return MakeError(ELiveLinkFaceExtractionError::MetadataFormatNotRecognized);

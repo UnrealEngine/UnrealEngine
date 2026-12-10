@@ -169,12 +169,12 @@
 	<Macro Name="Platform_Agent_Target_Win64_Licensee"/>
 	<Macro Name="Platform_Agent_Target_Mac_Licensee"/>
 	<Macro Name="Platform_Agent_Target_Linux_Licensee"/>
-	<Macro Name="Platform_AddInstalledRequirements"/>
-	<Macro Name="Platform_AddFilterRequirements"/>
+	<Macro Name="Platform_AddRequirements" Arguments="HostPlatform"/>
 	<Macro Name="Platform_TagCsToolsRedistUATSource"/>
 	<Macro Name="Platform_Build_Tools_CS_Binaries"/>
 	<Macro Name="Platform_Append_DDCPlatformsWin64"/>
 	<Macro Name="Platform_Append_DDCPlatformsMac"/>
+	<Macro Name="Platform_Append_DDCPlatformsLinux"/>
 	<Macro Name="Platform_TagDDCFiles"/>
 	<Macro Name="Platform_Tag_UnrealGame" Arguments="HostPlatform"/>
 	<Macro Name="Platform_ExtraSignFiles" Arguments="HostPlatform"/>
@@ -218,13 +218,21 @@
 		<Node Name="Compile UnrealEditor Win64" Requires="Update Version Files" Produces="#UnrealEditor Win64;#UnrealEditor Win64 Unstripped;#UnrealEditor Win64 Stripped;#UnrealEditor Win64 Unsigned;#UnrealEditor Win64 Signed;#UnrealEditor Win64 WithExceptions">
 			<!-- We invoke QueryTargets to generate LiveLinkHub's TargetInfo.json file which would otherwise be missing since we're invoking UBT without a -project arg. -->
 			<QueryTargets ProjectFile="Engine/Source/Programs/LiveLinkHub/LiveLinkHub.uproject" Tag="#UnrealEditor Win64"/>
+			<!-- Same for UnrealCanvasApp. -->
+			<QueryTargets ProjectFile="Engine/Source/Programs/UnrealCanvasApp/UnrealCanvasApp.uproject" Tag="#UnrealEditor Win64"/>
 			
 			<Compile Target="UnrealEditor" Platform="Win64" Configuration="DebugGame" Tag="#UnrealEditor Win64" Arguments="-precompile -allmodules $(ExtraCompileArgs) $(Win64NoPCHArg) $(VS2022Arg)"/>
 			<Compile Target="UnrealEditor" Platform="Win64" Configuration="Development" Tag="#UnrealEditor Win64" Arguments="-precompile -allmodules $(ExtraCompileArgs) $(Win64NoPCHArg) $(VS2022Arg)"/>
 			
 			<!-- Note: We compile LiveLinkHub here because we share a modular build environment with the editor. This drastically reduces its build time and prevents having duplicate files in the MakeInstalledBuild step. -->
 			<Compile Target="LiveLinkHub" Configuration="Development" Platform="Win64" Tag="#UnrealEditor Win64" Arguments="-precompile $(ExtraCompileArgs) $(Win64NoPCHArg) $(VS2022Arg)" />
+
+			<!-- UnrealCanvasApp shares the editor's modular build environment the same way. Its post-build step copies the receipt into the app's project Binaries folder, where startup reads the enabled plugins. -->
+			<Compile Target="UnrealCanvasApp" Configuration="Development" Platform="Win64" Tag="#UnrealEditor Win64" Arguments="-precompile $(ExtraCompileArgs) $(Win64NoPCHArg) $(VS2022Arg)" Clean="false" />
+
+			<!-- Keep the Tags below every Compile. Any other task ends the batch, and a target built in a separate UBT call can stamp a new BuildId on only the manifests it owns, leaving the rest stale (UE-418855). -->
 			<Tag Files="Engine/Source/Programs/LiveLinkHub/Binaries/Win64/LiveLinkHub.target" With="#UnrealEditor Win64"/>
+			<Tag Files="Engine/Source/Programs/UnrealCanvasApp/Binaries/Win64/UnrealCanvasApp.target" With="#UnrealEditor Win64"/>
 
 			<Do If="$(EmbedSrcSrvInfo)">
 				<!-- Embed source info into the PDB files. Should be done from this machine to ensure that paths are correct. -->
@@ -266,13 +274,21 @@
 			
 			<!-- We invoke QueryTargets to generate LiveLinkHub's TargetInfo.json file which would otherwise be missing since we're invoking UBT without a -project arg. -->
 			<QueryTargets ProjectFile="Engine/Source/Programs/LiveLinkHub/LiveLinkHub.uproject" Tag="#UnrealEditor Mac"/>
+			<!-- Same for UnrealCanvasApp. -->
+			<QueryTargets ProjectFile="Engine/Source/Programs/UnrealCanvasApp/UnrealCanvasApp.uproject" Tag="#UnrealEditor Mac"/>
 
 			<Compile Target="UnrealEditor" Platform="Mac" Configuration="DebugGame" Tag="#UnrealEditor Mac" Arguments="-precompile -EnableDSYM $(ExtraCompileArgsMac) $(AllModulesArg) $(MacArchitectureArg)"/>
 			<Compile Target="UnrealEditor" Platform="Mac" Configuration="Development" Tag="#UnrealEditor Mac" Arguments="-precompile -EnableDSYM $(ExtraCompileArgsMac) $(AllModulesArg) $(MacArchitectureArg)"/>
 
 			<!-- Note: We compile LiveLinkHub here because we share a modular build environment with the editor. This drastically reduces its build time and prevents having duplicate files in the MakeInstalledBuild step. -->
 			<Compile Target="LiveLinkHub" Configuration="Development" Platform="Mac" Tag="#UnrealEditor Mac" Arguments="-precompile -EnableDSYM $(ExtraCompileArgsMac) $(MacArchitectureArg)" />
+
+			<!-- UnrealCanvasApp shares the editor's modular build environment the same way. Its post-build step copies the receipt into the app's project Binaries folder, where startup reads the enabled plugins. -->
+			<Compile Target="UnrealCanvasApp" Configuration="Development" Platform="Mac" Tag="#UnrealEditor Mac" Arguments="-precompile -EnableDSYM $(ExtraCompileArgsMac) $(MacArchitectureArg)" Clean="false" />
+
+			<!-- Keep the Tags below every Compile. Any other task ends the batch, and a target built in a separate UBT call can stamp a new BuildId on only the manifests it owns, leaving the rest stale (UE-418855). -->
 			<Tag Files="Engine/Source/Programs/LiveLinkHub/Binaries/Mac/LiveLinkHub.target" With="#UnrealEditor Mac"/>
+			<Tag Files="Engine/Source/Programs/UnrealCanvasApp/Binaries/Mac/UnrealCanvasApp.target" With="#UnrealEditor Mac"/>
 
 			<Property Name="UnrealEditorExceptions" Value=""/>
 			<Property Name="UnrealEditorExceptions" Value="$(PluginsExceptions)" If="$(CompileDatasmithPlugins)"/>
@@ -304,12 +320,20 @@
 	<Agent Name="Editor Linux" Type="Linux_Licensee">
 		<Node Name="Compile UnrealEditor Linux" Requires="Update Version Files" Produces="#UnrealEditor Linux;#UnrealEditor Linux Unstripped;#UnrealEditor Linux Stripped;#UnrealEditor Linux WithExceptions">
 			<QueryTargets ProjectFile="Engine/Source/Programs/LiveLinkHub/LiveLinkHub.uproject" Tag="#UnrealEditor Linux" />
+			<!-- Same for UnrealCanvasApp. -->
+			<QueryTargets ProjectFile="Engine/Source/Programs/UnrealCanvasApp/UnrealCanvasApp.uproject" Tag="#UnrealEditor Linux"/>
 			<Compile Target="UnrealEditor" Platform="Linux" Configuration="DebugGame" Tag="#UnrealEditor Linux" Arguments="-precompile -allmodules $(ExtraCompileArgs)"/>
 			<Compile Target="UnrealEditor" Platform="Linux" Configuration="Development" Tag="#UnrealEditor Linux" Arguments="-precompile -allmodules $(ExtraCompileArgs)"/>
 
 			<!-- Note: We compile LiveLinkHub here because we share a modular build environment with the editor. This drastically reduces its build time and prevents having duplicate files in the MakeInstalledBuild step. -->
 			<Compile Target="LiveLinkHub" Configuration="Development" Platform="Linux" Tag="#UnrealEditor Linux" Arguments="-precompile $(ExtraCompileArgs)" />
+
+			<!-- UnrealCanvasApp shares the editor's modular build environment the same way. Its post-build step copies the receipt into the app's project Binaries folder, where startup reads the enabled plugins. -->
+			<Compile Target="UnrealCanvasApp" Configuration="Development" Platform="Linux" Tag="#UnrealEditor Linux" Arguments="-precompile $(ExtraCompileArgs)" Clean="false" />
+
+			<!-- Keep the Tags below every Compile. Any other task ends the batch, and a target built in a separate UBT call can stamp a new BuildId on only the manifests it owns, leaving the rest stale (UE-418855). -->
 			<Tag Files="Engine/Source/Programs/LiveLinkHub/Binaries/Linux/LiveLinkHub.target" With="#UnrealEditor Linux"/>
+			<Tag Files="Engine/Source/Programs/UnrealCanvasApp/Binaries/Linux/UnrealCanvasApp.target" With="#UnrealEditor Linux"/>
 
 			<Tag Files="#UnrealEditor Linux" Filter="$(LinuxStripFilter)" With="#UnrealEditor Linux Unstripped"/>
 			<Tag Files="#UnrealEditor Linux" Except="$(PluginsExceptions)" With="#UnrealEditor Linux WithExceptions"/>
@@ -552,6 +576,7 @@
 			<Compile Target="ShaderCompileWorker" Configuration="Development" Platform="Win64" Tag="#Build Tools Win64" Arguments="$(ExtraCompileArgs)"/>
 			<Compile Target="EpicWebHelper" Configuration="Shipping" Platform="Win64" Tag="#Build Tools Win64" Arguments="$(ExtraCompileArgs)"/>
 			<Compile Target="UnrealInsights" Configuration="Development" Platform="Win64" Tag="#Build Tools Win64" Arguments="$(ExtraCompileArgs)"/>
+			<Compile Target="UnrealInsightsMCP" Configuration="Development" Platform="Win64" Tag="#Build Tools Win64" Arguments="$(ExtraCompileArgs)"/>
 			<Compile Target="UnrealFrontend" Configuration="Development" Platform="Win64" Tag="#Build Tools Win64" Arguments="$(ExtraCompileArgs)"/>
 			<Compile Target="UnrealLightmass" Configuration="Development" Platform="Win64" Tag="#Build Tools Win64" Arguments="$(ExtraCompileArgs)"/>
 			<Compile Target="InterchangeWorker" Configuration="Development" Platform="Win64" Tag="#Build Tools Win64" Arguments="$(ExtraCompileArgs)"/>
@@ -641,6 +666,7 @@
 			<Compile Target="ShaderCompileWorker" Configuration="Development" Platform="Linux" Tag="#Build Tools Linux" Arguments="$(ExtraCompileArgs)"/>
 			<Compile Target="EpicWebHelper" Configuration="Shipping" Platform="Linux" Tag="#Build Tools Linux" Arguments="$(ExtraCompileArgs)"/>
 			<Compile Target="UnrealInsights" Configuration="Development" Platform="Linux" Tag="#Build Tools Linux" Arguments="$(ExtraCompileArgs)"/>
+			<Compile Target="UnrealInsightsMCP" Configuration="Development" Platform="Linux" Tag="#Build Tools Linux" Arguments="$(ExtraCompileArgs)"/>
 			<Compile Target="UnrealLightmass" Configuration="Development" Platform="Linux" Tag="#Build Tools Linux" Arguments="$(ExtraCompileArgs)"/>
 			<Compile Target="InterchangeWorker" Configuration="Development" Platform="Linux" Tag="#Build Tools Linux" Arguments="$(ExtraCompileArgs)"/>
 			<Compile Target="UnrealPak" Configuration="Development" Platform="Linux" Tag="#Build Tools Linux" Arguments="$(ExtraCompileArgs)"/>
@@ -710,6 +736,7 @@
 			<Compile Target="ShaderCompileWorker" Configuration="Development" Platform="Mac" Tag="#Build Tools Mac" Arguments="-EnableDSYM $(ExtraCompileArgsMac)"/>
 			<Compile Target="EpicWebHelper" Configuration="Shipping" Platform="Mac" Tag="#Build Tools Mac" Arguments="-EnableDSYM $(ExtraCompileArgsMac)"/>
 			<Compile Target="UnrealInsights" Configuration="Development" Platform="Mac" Tag="#Build Tools Mac" Arguments="-EnableDSYM $(ExtraCompileArgsMac)"/>
+			<Compile Target="UnrealInsightsMCP" Configuration="Development" Platform="Mac" Tag="#Build Tools Mac" Arguments="-EnableDSYM $(ExtraCompileArgsMac)"/>
 			<Compile Target="UnrealFrontend" Configuration="Development" Platform="Mac" Tag="#Build Tools Mac" Arguments="-EnableDSYM $(ExtraCompileArgsMac)"/>
 			<Compile Target="UnrealLightmass" Configuration="Development" Platform="Mac" Tag="#Build Tools Mac" Arguments="-EnableDSYM $(ExtraCompileArgsMac)"/>
 			<Compile Target="InterchangeWorker" Configuration="Development" Platform="Mac" Tag="#Build Tools Mac" Arguments="-EnableDSYM $(ExtraCompileArgsMac)"/>
@@ -734,6 +761,7 @@
 			<Compile Target="ShaderCompileWorker" Configuration="Development" Platform="Linux" Tag="#Build Tools LinuxNative" Arguments="$(ExtraCompileArgs)"/>
 			<Compile Target="EpicWebHelper" Configuration="Shipping" Platform="Linux" Tag="#Build Tools LinuxNative" Arguments="$(ExtraCompileArgs)"/>
 			<Compile Target="UnrealInsights" Configuration="Development" Platform="Linux" Tag="#Build Tools LinuxNative" Arguments="$(ExtraCompileArgs)"/>
+			<Compile Target="UnrealInsightsMCP" Configuration="Development" Platform="Linux" Tag="#Build Tools LinuxNative" Arguments="$(ExtraCompileArgs)"/>
 			<Compile Target="UnrealFrontend" Configuration="Development" Platform="Linux" Tag="#Build Tools LinuxNative" Arguments="$(ExtraCompileArgs)"/>
 			<Compile Target="UnrealLightmass" Configuration="Development" Platform="Linux" Tag="#Build Tools LinuxNative" Arguments="$(ExtraCompileArgs)"/>
 			<Compile Target="InterchangeWorker" Configuration="Development" Platform="Linux" Tag="#Build Tools LinuxNative" Arguments="$(ExtraCompileArgs)"/>
@@ -879,7 +907,6 @@
 			<Tag Files="Engine\Build\Build.version" With="#ToCopy"/>
 			<Tag Files="Engine\Build\BatchFiles\..."  With="#ToCopy"/>
 			<Tag Files="Engine\Binaries\DotNET\Ionic.Zip.Reduced.dll" With="#ToCopy"/>
-			<Tag Files="Engine\Binaries\DotNET\OneSky.dll" With="#ToCopy"/>
 			<Tag Files="Engine\Binaries\Win64\crashpad_handler.exe" With="#ToCopy"/>
 			<Tag Files="Engine\Binaries\Win64\zen.*" With="#ToCopy"/>
 			<Tag Files="Engine\Binaries\Win64\zenserver.*" With="#ToCopy"/>
@@ -934,7 +961,6 @@
 			<Tag Files="Engine/Build/Build.version" With="#ToCopy"/>
 			<Tag Files="Engine/Build/BatchFiles/Mac/..."  With="#ToCopy"/>
 			<Tag Files="Engine/Binaries/DotNET/Ionic.Zip.Reduced.dll" With="#ToCopy"/>
-			<Tag Files="Engine/Binaries/DotNET/OneSky.dll" With="#ToCopy"/>
 			<Tag Files="Engine/Binaries/Mac/crashpad_handler" With="#ToCopy"/>
 			<Tag Files="Engine/Binaries/Mac/zen" With="#ToCopy"/>
 			<Tag Files="Engine/Binaries/Mac/zenserver" With="#ToCopy"/>
@@ -964,6 +990,7 @@
 	<Do If="'$(HostPlatformDDCOnly)' == false">
 		<Property Name="DDCPlatformsLinux" Value="$(DDCPlatformsLinux)+LinuxArm64" If="'$(WithLinuxArm64)' == true"/>
 		<Property Name="DDCPlatformsLinux" Value="$(DDCPlatformsLinux)+Android_ATC" If="'$(WithAndroid)' == true"/>
+		<Expand Name="Platform_Append_DDCPlatformsLinux"/>
 	</Do>
 
 	<Agent Name="DDC Group Linux" Type="Linux">
@@ -986,7 +1013,6 @@
 			<Tag Files="Engine/Plugins/....uplugin;Engine/Plugins/.../Config/...;Engine/Plugins/.../Content/...;Engine/Plugins/.../Resources/...;Engine/Plugins/.../Shaders/...;Engine/Plugins/.../Templates/..." Except="Engine/Plugins/Runtime/TwitchLiveStreaming/...;Engine/Plugins/.../Binaries/Mac/..." With="#ToCopy"/>
 			<Tag Files="Engine/Shaders/..." With="#ToCopy"/>
 			<Tag Files="Engine/Binaries/DotNET/Ionic.Zip.Reduced.dll" With="#ToCopy"/>
-			<Tag Files="Engine/Binaries/DotNET/OneSky.dll" With="#ToCopy"/>
 			<Tag Files="Engine/Binaries/Linux/zen" With="#ToCopy"/>
 			<Tag Files="Engine/Binaries/Linux/zenserver" With="#ToCopy"/>
 			<Tag Files="Engine/Binaries/Linux/UnrealBuildAccelerator/..." With="#ToCopy"/>
@@ -1033,8 +1059,6 @@
 		<Property Name="UnrealEditor" Value="#UnrealEditor Win64" />
 		<Property Name="UnrealEditor" Value="#UnrealEditor Win64 WithExceptions" If="$(CompileDatasmithPlugins)" />
 		<Property Name="InstalledRequirements" Value="Update Version Files;$(UnrealEditor);#UnrealEditor Win64 Unstripped;#UnrealEditor Win64 Stripped;#UnrealEditor Win64 Unsigned;#UnrealEditor Win64 Signed;#Build Tools Win64;#Build Tools CS Binaries;#Rules Assemblies"/>
-		<!-- Optional Target Platform requirements -->
-		<Expand Name="Platform_AddInstalledRequirements"/>
 		<Property Name="InstalledRequirements" Value="$(InstalledRequirements);#UnrealGame Win64;#UnrealGame Win64 Unstripped;#UnrealGame Win64 Stripped;#UnrealGame Win64 Unsigned;#UnrealGame Win64 Signed" If="'$(WithWin64)' == true"/>
 		<Property Name="InstalledRequirements" Value="$(InstalledRequirements);#UnrealGame Android;#UnrealGame Android Unstripped;#UnrealGame Android Stripped" If="'$(WithAndroid)' == true"/>
 		<Property Name="InstalledRequirements" Value="$(InstalledRequirements);#UnrealGame IOS;#UnrealGame IOS Unstripped;#UnrealGame IOS Stripped;#Update Version Files" If="'$(WithIOS)' == true"/>
@@ -1046,6 +1070,9 @@
 		<Property Name="InstalledRequirements" Value="$(InstalledRequirements);#Compile Datasmith Plugins Win64;#DatasmithPluginBinaries Win64" If="$(WithWin64) And $(CompileDatasmithPlugins)"/>
 		<!-- Feature packs -->
 		<Property Name="InstalledRequirements" Value="$(InstalledRequirements);Make Feature Packs"/>
+
+		<!-- Optional Target Platform requirements -->
+		<Expand Name="Platform_AddRequirements" HostPlatform="Win64" />
 
 		<!-- Filters the build products required for an installed build into groups depending on whether they need to be stripped, signed or just copied -->
 		<Node Name="Make Installed Build Win64" Requires="$(InstalledRequirements)" Produces="#Installed Build Win64 Files">
@@ -1220,7 +1247,8 @@
 		<Property Name="FilterRequirements" Value="$(FilterRequirements);#CompressedDDCMac" If="$(WithDDC) And $(WithMac)"/>
 		<Property Name="FilterRequirements" Value="$(FilterRequirements);#Compile Datasmith Plugins Mac;#DatasmithPluginBinaries Mac" If="$(WithMac) And $(CompileDatasmithPlugins)"/>
 
-		<Expand Name="Platform_AddFilterRequirements" />
+		<!-- <Expand Name="Platform_AddFilterRequirements" HostPlatform="Mac" /> -->
+		<Expand Name="Platform_AddRequirements" HostPlatform="Mac" />
 
 		<!-- Feature packs -->
 		<Property Name="FilterRequirements" Value="$(FilterRequirements);Make Feature Packs Mac"/>
@@ -1367,6 +1395,8 @@
 
 		<!-- Feature packs -->
 		<Property Name="InstalledRequirements" Value="$(InstalledRequirements);Make Feature Packs LinuxNative"/>
+
+		<Expand Name="Platform_AddRequirements" HostPlatform="Linux" />
 
 		<!-- Filters the build products required for an installed build into groups depending on whether they need to be stripped or just copied -->
 		<Node Name="Make Installed Build Linux" Requires="$(InstalledRequirements)" Produces="#Installed Build Linux Files">

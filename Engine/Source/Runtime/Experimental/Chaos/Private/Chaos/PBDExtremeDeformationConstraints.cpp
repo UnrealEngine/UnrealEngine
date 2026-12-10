@@ -1,6 +1,13 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Chaos/PBDExtremeDeformationConstraints.h"
+#include "Chaos/Deformable/DeformableDebugDraw.h"
+
+#if CHAOS_DEBUG_DRAW
+#include "Chaos/ChaosDebugDrawInterface.h"
+#endif
+
 #include "HAL/IConsoleManager.h"
 
 namespace Chaos::Softs
@@ -104,5 +111,27 @@ TArray<TVec2<int32>> FPBDExtremeDeformationConstraints::GetExtremelyDeformedEdge
 	}
 	return OutEdges;
 }
+
+#if CHAOS_DEBUG_DRAW
+void FPBDExtremeDeformationConstraints::DebugDraw(const FSolverParticlesRange& Particles, const Chaos::FDebugDrawHandle& Handle, const FDeformableDebugDrawParams& Params) const
+{
+	Chaos::IDebugDrawInterface& Draw = Handle.GetInterface();
+	static const FLinearColor DynamicColor = FColor::Red;
+	static const FLinearColor KinematicColor = FColor::Purple;
+
+	const TArray<TVec2<int32>> DeformedEdges = GetExtremelyDeformedEdges(Particles.XArray());
+	for (int32 EdgeIndex = 0; EdgeIndex < DeformedEdges.Num(); ++EdgeIndex)
+	{
+		const TVec2<int32>& Edge = DeformedEdges[EdgeIndex];
+		if (!DeformableDebugDrawFilter::ShouldDrawEdge(Params.Filter, Edge[0], Edge[1]))
+		{
+			continue;
+		}
+		const bool bIsKinematic = (Particles.InvM(Edge[0]) == (FSolverReal)0.) && (Particles.InvM(Edge[1]) == (FSolverReal)0.);
+		Draw.SetColor(bIsKinematic ? KinematicColor : DynamicColor);
+		Draw.DrawLine(DeformableDebugDraw::GetWorldPosition(Params, FVector(Particles.X(Edge[0]))), DeformableDebugDraw::GetWorldPosition(Params, FVector(Particles.X(Edge[1]))));
+	}
+}
+#endif // CHAOS_DEBUG_DRAW
 
 } // End namespace Chaos::Softs

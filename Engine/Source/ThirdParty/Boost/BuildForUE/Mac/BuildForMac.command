@@ -30,6 +30,10 @@ UsageAndExit()
     echo "    $BUILD_SCRIPT_NAME $CURRENT_LIBRARY_VERSION all"
     echo "      -- Installs $LIBRARY_NAME version $CURRENT_LIBRARY_VERSION with all of its libraries."
     echo
+    echo "    BOOST_INSTALL_LOCATION=~/boost-stage $BUILD_SCRIPT_NAME $CURRENT_LIBRARY_VERSION python"
+    echo "      -- Builds only boost::python (for the Python python_versions.sh selects) into ~/boost-stage,"
+    echo "         leaving Deploy untouched; copy the new boost_python files into Deploy afterwards."
+    echo
     exit 1
 }
 
@@ -55,8 +59,11 @@ done
 UE_MODULE_LOCATION=`cd $BUILD_SCRIPT_DIR/../..; pwd`
 UE_ENGINE_LOCATION=`cd $UE_MODULE_LOCATION/../../..; pwd`
 
-PYTHON_EXECUTABLE_LOCATION="$UE_ENGINE_LOCATION/Binaries/ThirdParty/Python3/Mac/bin/python3"
-PYTHON_VERSION=3.11
+# Python locations and version come from Python3/python_versions.sh (it sets PYTHON_VERSION, PYTHON_EXE and the
+# other paths). Set UE_PYTHON_VERSION=<major.minor> to build boost::python for a checked-in version other than the default.
+. "$UE_ENGINE_LOCATION/Source/ThirdParty/Python3/python_versions.sh"
+python_versions "$UE_PYTHON_VERSION" Mac || exit 1
+PYTHON_EXECUTABLE_LOCATION="$PYTHON_EXE"
 
 echo [`date +"%r"`] Building $LIBRARY_NAME for Unreal Engine
 echo "    Version  : $LIBRARY_VERSION"
@@ -71,7 +78,10 @@ BUILD_LOCATION="$UE_MODULE_LOCATION/Intermediate"
 
 INSTALL_INCLUDEDIR=include
 
-INSTALL_LOCATION="$UE_MODULE_LOCATION/Deploy/$REPOSITORY_NAME-$LIBRARY_VERSION"
+# Set BOOST_INSTALL_LOCATION=<folder> to install somewhere other than Deploy, e.g. to build one library (such as
+# boost::python for a new Python version) without replacing the deployed ones: the install location's include and
+# platform folders are deleted before installing, so pointing it at a scratch folder leaves Deploy untouched.
+INSTALL_LOCATION="${BOOST_INSTALL_LOCATION:-$UE_MODULE_LOCATION/Deploy/$REPOSITORY_NAME-$LIBRARY_VERSION}"
 INSTALL_INCLUDE_LOCATION="$INSTALL_LOCATION/$INSTALL_INCLUDEDIR"
 INSTALL_MAC_LOCATION="$INSTALL_LOCATION/Mac"
 INSTALL_LIB_LOCATION="$INSTALL_MAC_LOCATION/lib"
@@ -130,8 +140,17 @@ else
     # Set tool set to current UE tool set.
     BOOST_TOOLSET=clang
 
-    # Provide user config to specify Python configuration.
-    BOOST_USER_CONFIG="$BUILD_SCRIPT_DIR/user-config.jam"
+    # Provide user config to specify Python configuration. It's generated from python_versions.sh's paths
+    # rather than checked in, so it follows the selected Python version.
+    mkdir -p "$BUILD_LOCATION"
+    BOOST_USER_CONFIG="$BUILD_LOCATION/user-config.jam"
+    cat > "$BOOST_USER_CONFIG" <<EOF
+using python : $PYTHON_VERSION
+    : "$PYTHON_EXE"
+    : "$PYTHON_INCLUDE"
+    : "$PYTHON_BIN_DIR/lib"
+    ;
+EOF
 
     MACOS_DEPLOYMENT_TARGET=14.0
 

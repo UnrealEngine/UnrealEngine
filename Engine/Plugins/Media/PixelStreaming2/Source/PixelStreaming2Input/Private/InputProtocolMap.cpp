@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "InputProtocolMap.h"
 #include "InputMessage.h"
@@ -18,7 +19,7 @@ namespace UE::PixelStreaming2Input
 			checkf(false, TEXT("Cannot add message to the protocol because the key used, key=%s, is already in use."), *Key);
 			return TSharedPtr<IPixelStreaming2InputMessage>();
 		}
-		TSharedPtr<FInputMessage> NewMessage = TSharedPtr<FInputMessage>(new FInputMessage(Id, InStructure));
+		TSharedPtr<FInputMessage> NewMessage = TSharedPtr<FInputMessage>(new FInputMessage(Key, Id, InStructure));
 		Ids.Add(Id);
 		return InnerMap.Add(Key, NewMessage);
 	}
@@ -82,6 +83,21 @@ namespace UE::PixelStreaming2Input
 			return *MaybeValue;
 		}
 		return TSharedPtr<IPixelStreaming2InputMessage>();
+	}
+
+	TSharedPtr<IPixelStreaming2InputMessage> FInputProtocolMap::Find(uint8 Id) 
+	{
+		TSharedPtr<IPixelStreaming2InputMessage> MaybeValue = nullptr;
+		for (auto&& [Key, Value] : InnerMap)
+		{
+			if (Value && Value->GetID() == Id)
+			{
+				MaybeValue = Value;
+				break;
+			}
+		}
+
+		return MaybeValue;
 	}
 
 	const TSharedPtr<IPixelStreaming2InputMessage> FInputProtocolMap::Find(FString Key) const

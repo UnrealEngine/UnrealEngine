@@ -24,13 +24,11 @@
 	"Plugins": [
 		{
 			"Name": "LevelSequenceEditor",
-			"Enabled": true,
-			"Optional": true
+			"Enabled": true
 		},
 		{
 			"Name": "SequenceNavigator",
-			"Enabled": true,
-			"Optional": true
+			"Enabled": true
 		}
 	]
 }

@@ -1,8 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "SChooserTableRow.h"
 #include "Chooser.h"
 #include "ChooserEditorStyle.h"
+#include "ChooserTableEditing.h"
 #include "ChooserTableEditor.h"
 #include "IContentBrowserSingleton.h"
 #include "IObjectChooser.h"
@@ -13,6 +15,12 @@
 #include "DragAndDrop/AssetDragDropOp.h"
 #include "Widgets/Colors/SColorBlock.h"
 #include "Widgets/Input/SComboButton.h"
+#include "Brushes/SlateRoundedBoxBrush.h"
+#include "Widgets/Layout/SBox.h"
+#include "Widgets/SBoxPanel.h"
+#include "Widgets/Text/STextBlock.h"
+#include "Widgets/Text/SInlineEditableTextBlock.h"
+#include "Widgets/Views/SExpanderArrow.h"
 #include "Widgets/Views/STableRow.h"
 #include "Widgets/Layout/SSeparator.h"
 #include "Chooser.h"
@@ -26,21 +34,47 @@ namespace UE::ChooserEditor
 	static const FLinearColor DisabledColor(0.0105f, 0.0105f, 0.0105f, 0.5f);
 	static const FLinearColor TestPassedColor(0.0f, 1.0f, 0.0f, 0.3f);
 	static const FLinearColor TestFailedColor(1.0f, 0.0f, 0.0f, 0.2f);
-	
+
+	// The column names SChooserTableWidget gives its header row columns.
+	static const FName ResultColumnName = "Result";
+	static const FName HandlesColumnName = "Handles";
+	static const FName AddColumnName = "Add";
+
+	int32 FChooserTableRow::GetChooserRowIndex() const
+	{
+		switch (RowType)
+		{
+		case EChooserTableRowType::ResultRow:
+			return Index;
+		case EChooserTableRowType::FallbackRow:
+			return ColumnWidget_SpecialIndex_Fallback;
+		default:
+			return INDEX_NONE;
+		}
+	}
+
 	void SChooserTableRow::Construct(const FArguments& Args, const TSharedRef<STableViewBase>& OwnerTableView)
 	{
 		TableHasFocus = Args._TableHasFocus;
-		RowIndex = Args._Entry;
+		RowItem = Args._Entry;
 		Chooser = Args._Chooser;
 		ChooserViewModel = Args._ViewModel;
 		check(ChooserViewModel);
 
-		SMultiColumnTableRow<TSharedPtr<FChooserTableRow>>::Construct(
-			FSuperRowType::FArguments(),
-			OwnerTableView
-		);
+		const EChooserTableRowType RowType = RowItem->RowType;
+		FSuperRowType::FArguments RowArgs;
+		if (RowType == EChooserTableRowType::SpacerRow)
+		{
+			RowArgs.Style(&FAppStyle::Get().GetWidgetStyle<FTableRowStyle>("TableView.NoHoverTableRow")).ShowSelection(false);
+		}
+		else if (RowType == EChooserTableRowType::GroupRow)
+		{
+			// Result rows drag by their handle, but group rows have no handle, so the whole header row drags.
+			RowArgs.OnDragDetected(this, &SChooserTableRow::OnGroupDragDetected);
+		}
+		SMultiColumnTableRow<TSharedPtr<FChooserTableRow>>::Construct(RowArgs, OwnerTableView);
 
-		if (RowIndex->RowIndex >=0)
+		if (RowType == EChooserTableRowType::GroupRow || RowType == EChooserTableRowType::ResultRow)
 		{
 			SetContent(SNew(SOverlay)
 					+ SOverlay::Slot()
@@ -63,7 +97,7 @@ namespace UE::ChooserEditor
 					]
 				);
 		}
-		else if (RowIndex->RowIndex == SpecialIndex_Fallback || RowIndex->RowIndex == SpecialIndex_AddRow )
+		else if (RowType == EChooserTableRowType::FallbackRow || RowType == EChooserTableRowType::AddRow)
 		{
 			SetContent(
 					SNew(SOverlay)
@@ -85,21 +119,26 @@ namespace UE::ChooserEditor
 	/** Overridden from SMultiColumnTableRow.  Generates a widget for this column of the list view. */
 	TSharedRef<SWidget> SChooserTableRow::GenerateWidgetForColumn(const FName& ColumnName)
 	{
-		static FName Result = "Result";
-		static FName Handles = "Handles";
-		static FName AddColumn = "Add";
-	
-		if (Chooser->ResultsStructs.IsValidIndex(RowIndex->RowIndex))
+		const EChooserTableRowType RowType = RowItem->RowType;
+		if (RowType == EChooserTableRowType::GroupRow)
 		{
-			if (ColumnName == AddColumn || ColumnName == Handles)
+			return GenerateGroupWidgetForColumn(ColumnName);
+		}
+		else if (RowType == EChooserTableRowType::SpacerRow)
+		{
+			return ColumnName == HandlesColumnName ? SNew(SBox).HeightOverride(12.0f) : SNullWidget::NullWidget;
+		}
+		else if (RowType == EChooserTableRowType::ResultRow && Chooser->ResultsStructs.IsValidIndex(RowItem->Index))
+		{
+			if (ColumnName == AddColumnName || ColumnName == HandlesColumnName)
 			{
-				bool bShowHandleImage = ColumnName == Handles;
+				bool bShowHandleImage = ColumnName == HandlesColumnName;
 				
 				// row drag handle
 				return SNew(SOverlay)
 						+ SOverlay::Slot()
 						[
-							SNew(SChooserRowHandle, bShowHandleImage).ViewModel(ChooserViewModel).RowIndex(RowIndex->RowIndex)
+							SNew(SChooserRowHandle, bShowHandleImage).ViewModel(ChooserViewModel).RowIndex(RowItem->Index)
 						]
 						+ SOverlay::Slot()
 						[
@@ -107,7 +146,7 @@ namespace UE::ChooserEditor
 									.Visibility_Lambda(
 									[this]()
 									{
-										if (Chooser->IsRowDisabled(RowIndex->RowIndex))
+										if (Chooser->IsRowDisabled(RowItem->Index))
 										{
 											return EVisibility::HitTestInvisible;
 										}
@@ -116,12 +155,12 @@ namespace UE::ChooserEditor
 									
 						];
 			}
-			else if (ColumnName == Result) 
+			else if (ColumnName == ResultColumnName) 
 			{
 				FChooserWidgetValueChanged ChooserWidgetValueChanged = FChooserWidgetValueChanged::CreateLambda([this]()
 					{
 						check(ChooserViewModel);
-						ChooserViewModel->AutoPopulateRow(RowIndex->RowIndex);
+						ChooserViewModel->AutoPopulateRow(RowItem->Index);
 					});
 
 				UChooserTable* ContextOwner = Chooser->GetRootChooser();
@@ -129,23 +168,24 @@ namespace UE::ChooserEditor
 					false, 
 					Chooser,
 					FObjectChooserBase::StaticStruct(),
-					Chooser->ResultsStructs[RowIndex->RowIndex].GetMutableMemory(),
-					Chooser->ResultsStructs[RowIndex->RowIndex].GetScriptStruct(),
-					ContextOwner->OutputObjectType,
+					Chooser->ResultsStructs[RowItem->Index].GetMutableMemory(),
+					Chooser->ResultsStructs[RowItem->Index].GetScriptStruct(),
+					ContextOwner->GetOutputObjectType(),
 
-					FOnStructPicked::CreateLambda([this, InRowIndex = RowIndex->RowIndex, ChooserWidgetValueChanged](const UScriptStruct* ChosenStruct)
+					FOnStructPicked::CreateLambda([this, InRowIndex = RowItem->Index, ChooserWidgetValueChanged](const UScriptStruct* ChosenStruct)
 				{
 					UChooserTable* ContextOwner = Chooser->GetRootChooser();
 					const FScopedTransaction Transaction(LOCTEXT("Change Row Result Type", "Change Row Result Type"));
 					Chooser->Modify(true);
 					Chooser->ResultsStructs[InRowIndex].InitializeAs(ChosenStruct);
+					Chooser->PostEditChange();
 							FObjectChooserWidgetFactories::CreateWidget(
 								false,
 								Chooser,
 								FObjectChooserBase::StaticStruct(),
 								Chooser->ResultsStructs[InRowIndex].GetMutableMemory(),
 								ChosenStruct,
-								ContextOwner->OutputObjectType,
+								ContextOwner->GetOutputObjectType(),
 								FOnStructPicked(),
 								&CacheBorder,
 								ChooserWidgetValueChanged);
@@ -166,7 +206,7 @@ namespace UE::ChooserEditor
 									.Visibility_Lambda(
 									[this]()
 									{
-										if (Chooser->IsRowDisabled(RowIndex->RowIndex))
+										if (Chooser->IsRowDisabled(RowItem->Index))
 										{
 											return EVisibility::HitTestInvisible;
 										}
@@ -183,7 +223,7 @@ namespace UE::ChooserEditor
 					FChooserColumnBase* Column = &Chooser->ColumnsStructs[ColumnIndex].GetMutable<FChooserColumnBase>();
 					const UStruct * ColumnStruct = Chooser->ColumnsStructs[ColumnIndex].GetScriptStruct();
 
-					TSharedPtr<SWidget> ColumnWidget = FObjectChooserWidgetFactories::CreateColumnWidget(Column, ColumnStruct, Chooser, RowIndex->RowIndex);
+					TSharedPtr<SWidget> ColumnWidget = FObjectChooserWidgetFactories::CreateColumnWidget(Column, ColumnStruct, Chooser, RowItem->Index);
 				
 					if (ColumnWidget.IsValid())
 					{
@@ -224,9 +264,9 @@ namespace UE::ChooserEditor
 										{
 											if (Column->HasCosts())
 											{
-												if (!Column->HasFilters() || Column->EditorTestFilter(RowIndex->RowIndex))
+												if (!Column->HasFilters() || Column->EditorTestFilter(RowItem->Index))
 												{
-													const double Cost = Column->EditorTestCost(RowIndex->RowIndex);
+													const double Cost = Column->EditorTestCost(RowItem->Index);
 
 													const FLinearColor Low(0.0f, 1.0f, 0.0f, 0.30f);
 													const FLinearColor Mid(0.8f, 0.8f, 0.0f, 0.30f);
@@ -244,7 +284,7 @@ namespace UE::ChooserEditor
 											}
 											else if (Column->HasFilters())
 											{
-												if (Column->EditorTestFilter(RowIndex->RowIndex))
+												if (Column->EditorTestFilter(RowItem->Index))
 												{
 													return TestPassedColor;
 												}
@@ -264,7 +304,7 @@ namespace UE::ChooserEditor
 									.Visibility_Lambda(
 									[this,Column]()
 									{
-										if (Chooser->IsRowDisabled(RowIndex->RowIndex) || Column->bDisabled)
+										if (Chooser->IsRowDisabled(RowItem->Index) || Column->bDisabled)
 										{
 											return EVisibility::HitTestInvisible;
 										}
@@ -277,9 +317,9 @@ namespace UE::ChooserEditor
 				}
 			}
 		}
-		else if (RowIndex->RowIndex == SpecialIndex_Fallback)
+		else if (RowType == EChooserTableRowType::FallbackRow)
 		{
-			if (ColumnName == Handles)
+			if (ColumnName == HandlesColumnName)
 			{
 				return SNew(SOverlay)
 				+ SOverlay::Slot()
@@ -298,18 +338,18 @@ namespace UE::ChooserEditor
 						SNew(SImage)
 						.Visibility_Lambda([this]()
 						{
-							return Chooser->GetDebugTestValuesValid() && Chooser->GetDebugSelectedRows().Contains(RowIndex->RowIndex) ? EVisibility::HitTestInvisible : EVisibility::Hidden;
+							return Chooser->GetDebugTestValuesValid() && Chooser->GetDebugSelectedRows().Contains(ColumnWidget_SpecialIndex_Fallback) ? EVisibility::HitTestInvisible : EVisibility::Hidden;
 						})
 						.Image(FAppStyle::Get().GetBrush("Icons.ArrowRight"))
 					]
 				];
 			}
-			else if (ColumnName == Result) 
+			else if (ColumnName == ResultColumnName) 
 			{
 				FChooserWidgetValueChanged ChooserWidgetValueChanged = FChooserWidgetValueChanged::CreateLambda([this]()
 					{
 						check(ChooserViewModel);
-						ChooserViewModel->AutoPopulateRow(RowIndex->RowIndex);
+						ChooserViewModel->AutoPopulateRow(ColumnWidget_SpecialIndex_Fallback);
 					});
 
 				UChooserTable* ContextOwner = Chooser->GetRootChooser();
@@ -318,20 +358,21 @@ namespace UE::ChooserEditor
 					Chooser,
 					FObjectChooserBase::StaticStruct(),
 					Chooser->FallbackResult.GetMutableMemory(),
-					Chooser->FallbackResult.GetScriptStruct(), ContextOwner->OutputObjectType,
-					FOnStructPicked::CreateLambda([this, InRowIndex = RowIndex->RowIndex, ChooserWidgetValueChanged](const UScriptStruct* ChosenStruct)
+					Chooser->FallbackResult.GetScriptStruct(), ContextOwner->GetOutputObjectType(),
+					FOnStructPicked::CreateLambda([this, ChooserWidgetValueChanged](const UScriptStruct* ChosenStruct)
 						{
 							UChooserTable* ContextOwner = Chooser->GetRootChooser();
 							const FScopedTransaction Transaction(LOCTEXT("Change Row Result Type", "Change Row Result Type"));
 							Chooser->Modify(true);
 							Chooser->FallbackResult.InitializeAs(ChosenStruct);
+							Chooser->PostEditChange();
 							FObjectChooserWidgetFactories::CreateWidget(
 								false,
 								Chooser,
 								FObjectChooserBase::StaticStruct(),
 								Chooser->FallbackResult.GetMutableMemory(),
 								ChosenStruct,
-								ContextOwner->OutputObjectType,
+								ContextOwner->GetOutputObjectType(),
 								FOnStructPicked(),
 								&CacheBorder,
 								ChooserWidgetValueChanged,
@@ -391,24 +432,10 @@ namespace UE::ChooserEditor
 				}
 			}
 		}
-		else if (RowIndex->RowIndex == SpecialIndex_AddRow)
+		else if (RowType == EChooserTableRowType::AddRow)
 		{
 			// on the row past the end, show an Add button in the first column available
-			bool bIsLeftmostColumn;
-			if (Chooser->ResultType != EObjectChooserResultType::NoPrimaryResult)
-			{
-				bIsLeftmostColumn = ColumnName == Result;
-			}
-			else if (Chooser->ColumnsStructs.IsEmpty())
-			{
-				bIsLeftmostColumn = ColumnName == AddColumn;
-			}
-			else
-			{
-				bIsLeftmostColumn = ColumnName.GetNumber() == 1;
-			}
-			
-			if (bIsLeftmostColumn)
+			if (IsLeftmostColumn(ColumnName))
 			{
 				return SNew(SHorizontalBox)
 								+SHorizontalBox::Slot().AutoWidth()
@@ -421,6 +448,164 @@ namespace UE::ChooserEditor
 		return SNullWidget::NullWidget;
 	}
 
+	TSharedRef<SWidget> SChooserTableRow::GenerateGroupWidgetForColumn(const FName& ColumnName)
+	{
+		// 1.5x the height of a typical result row.
+		static constexpr float GroupRowHeight = 36.0f;
+		static const FSlateRoundedBoxBrush RowCountPillBrush(FLinearColor::FromSRGBColor(FColor(48, 48, 48)), 9.0f);
+
+		const bool bIsLeftmostColumn = IsLeftmostColumn(ColumnName);
+		// The Add column fills the rest of the row, so its right edge is the right side of the row.
+		const bool bIsRightmostColumn = ColumnName == AddColumnName;
+
+		TSharedRef<SWidget> CellContent = SNullWidget::NullWidget;
+		if (ColumnName == HandlesColumnName)
+		{
+			CellContent = SNew(SExpanderArrow, SharedThis(this));
+		}
+		else if (bIsLeftmostColumn || bIsRightmostColumn)
+		{
+			TSharedRef<SHorizontalBox> CellBox = SNew(SHorizontalBox);
+			if (bIsLeftmostColumn)
+			{
+				AddGroupNameSlots(CellBox);
+			}
+			if (bIsRightmostColumn)
+			{
+				CellBox->AddSlot().FillWidth(1.0f).HAlign(HAlign_Right).VAlign(VAlign_Center).Padding(FMargin(4, 0))
+				[
+					SNew(SBorder)
+						.BorderImage(&RowCountPillBrush)
+						.Padding(FMargin(8, 1))
+					[
+						SNew(STextBlock)
+							.Text(FText::Format(LOCTEXT("GroupRowCount", "{0} {0}|plural(one=row,other=rows)"), RowItem->Children.Num()))
+							.ColorAndOpacity(FLinearColor::White)
+					]
+				];
+			}
+			CellContent = CellBox;
+		}
+
+		return SNew(SBorder)
+			.BorderImage(FAppStyle::GetBrush("Brushes.Header"))
+			.Padding(0.0f)
+			[
+				SNew(SBox)
+					.MinDesiredHeight(GroupRowHeight)
+					.VAlign(VAlign_Center)
+					.HAlign(ColumnName == HandlesColumnName ? HAlign_Center : HAlign_Fill)
+				[
+					CellContent
+				]
+			];
+	}
+
+	void SChooserTableRow::AddGroupNameSlots(const TSharedRef<SHorizontalBox>& CellBox)
+	{
+		CellBox->AddSlot().AutoWidth().VAlign(VAlign_Center).Padding(FMargin(4, 0))
+		[
+			SAssignNew(GroupNameText, SInlineEditableTextBlock)
+				.Font(FAppStyle::GetFontStyle("BoldFont"))
+				.Text_Lambda([this]()
+				{
+					return Chooser->Groups.IsValidIndex(RowItem->Index) ? FText::FromString(Chooser->Groups[RowItem->Index].GroupName) : FText();
+				})
+				.IsSelected(this, &SChooserTableRow::IsSelectedExclusively)
+				.OnTextCommitted(this, &SChooserTableRow::CommitGroupName)
+		];
+		CellBox->AddSlot().AutoWidth().VAlign(VAlign_Center)
+		[
+			SNew(SChooserCreateRowButton).ViewModel(ChooserViewModel).GroupIndex(RowItem->Index)
+		];
+	}
+
+	void SChooserTableRow::CommitGroupName(const FText& NewName, ETextCommit::Type CommitType)
+	{
+		if (!Chooser->Groups.IsValidIndex(RowItem->Index))
+		{
+			return;
+		}
+
+		const FString NewNameString = NewName.ToString();
+		if (Chooser->Groups[RowItem->Index].GroupName != NewNameString)
+		{
+			const FScopedTransaction Transaction(LOCTEXT("Rename Group", "Rename Group"));
+			Chooser->Modify(true);
+			Chooser->Groups[RowItem->Index].GroupName = NewNameString;
+			Chooser->PostEditChange();
+		}
+	}
+
+	void SChooserTableRow::RequestRename()
+	{
+		if (GroupNameText)
+		{
+			GroupNameText->EnterEditingMode();
+		}
+	}
+
+	bool SChooserTableRow::IsLeftmostColumn(const FName& ColumnName) const
+	{
+		if (Chooser->GetResultType() != EObjectChooserResultType::NoPrimaryResult)
+		{
+			return ColumnName == ResultColumnName;
+		}
+		else if (Chooser->ColumnsStructs.IsEmpty())
+		{
+			return ColumnName == AddColumnName;
+		}
+		return ColumnName.GetNumber() == 1;
+	}
+
+	void SChooserTableRow::GetDropInsertIndex(int32& OutInsertIndex, bool& bOutJoinPreviousGroup, int32& OutTargetGroupIndex) const
+	{
+		const int32 NumRows = Chooser->ResultsStructs.Num();
+		bOutJoinPreviousGroup = false;
+		OutTargetGroupIndex = INDEX_NONE;
+
+		if (RowItem->IsGroup())
+		{
+			if (Chooser->Groups.IsValidIndex(RowItem->Index))
+			{
+				int32 EndRow;
+				TableEditing::GetGroupRowRange(Chooser, RowItem->Index, OutInsertIndex, EndRow);
+				if (bDropAbove)
+				{
+					// Above the header, the rows join the end of the previous group.
+					// With no previous group, bJoinPreviousGroup pushes this header past the rows, which leaves them ungrouped.
+					OutTargetGroupIndex = RowItem->Index - 1;
+					bOutJoinPreviousGroup = true;
+				}
+				else
+				{
+					// Below the header, the rows go at the start of this group.
+					// Targeting the group explicitly matters for an empty group, which shares its row index with the next group.
+					OutTargetGroupIndex = RowItem->Index;
+				}
+			}
+			else
+			{
+				OutInsertIndex = NumRows;
+			}
+		}
+		else if (RowItem->RowType != EChooserTableRowType::ResultRow || !Chooser->ResultsStructs.IsValidIndex(RowItem->Index))
+		{
+			// Rows dropped on the fallback, spacer or "Add Row" rows go at the end.
+			OutInsertIndex = NumRows;
+		}
+		else if (bDropAbove)
+		{
+			OutInsertIndex = RowItem->Index;
+		}
+		else
+		{
+			// Rows dropped below the last row of a group join that group, not the next one.
+			OutInsertIndex = RowItem->Index + 1;
+			bOutJoinPreviousGroup = true;
+		}
+	}
+
 	void SChooserTableRow::OnDragEnter(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent)
 	{
 		bDropSupported = false;
@@ -430,7 +615,7 @@ namespace UE::ChooserEditor
 		}
 		else if (TSharedPtr<FAssetDragDropOp> ContentDragDropOp = DragDropEvent.GetOperationAs<FAssetDragDropOp>())
 		{
-			if (Chooser->ResultType == EObjectChooserResultType::ObjectResult)
+			if (Chooser->GetResultType() == EObjectChooserResultType::ObjectResult)
 			{
 				bDropSupported = true;
 				FAssetReferenceFilterContext AssetReferenceFilterContext;
@@ -450,7 +635,7 @@ namespace UE::ChooserEditor
 						}
 					}
 					
-					if (ContextOwner->OutputObjectType) // if OutputObjectType is null, then any kind of object is supported, don't need to check all of them
+					if (ContextOwner->GetOutputObjectType()) // if OutputObjectType is null, then any kind of object is supported, don't need to check all of them
 					{
 						const UClass* AssetClass = Asset.GetClass();
 
@@ -459,15 +644,15 @@ namespace UE::ChooserEditor
 							const UChooserTable* DraggedChooserTable = Cast<UChooserTable>(Asset.GetAsset());
 
 							// verify dragged chooser result type matches this chooser result type
-							if (DraggedChooserTable->ResultType == EObjectChooserResultType::ClassResult
-							    || DraggedChooserTable->OutputObjectType == nullptr
-							    || !DraggedChooserTable->OutputObjectType->IsChildOf(ContextOwner->OutputObjectType))
+							if (DraggedChooserTable->GetResultType() == EObjectChooserResultType::ClassResult
+							    || DraggedChooserTable->GetOutputObjectType() == nullptr
+							    || !DraggedChooserTable->GetOutputObjectType()->IsChildOf(ContextOwner->GetOutputObjectType()))
 							{
 								bDropSupported = false;
 								break;
 							}
 						}
-						else if(!AssetClass->IsChildOf(ContextOwner->OutputObjectType))
+						else if(!AssetClass->IsChildOf(ContextOwner->GetOutputObjectType()))
                         {
 							bDropSupported = false;
 							break;
@@ -504,23 +689,14 @@ namespace UE::ChooserEditor
 			return FReply::Unhandled();
 		}
 		
+		int32 InsertRowIndex;
+		bool bJoinPreviousGroup;
+		int32 TargetGroupIndex;
+		GetDropInsertIndex(InsertRowIndex, bJoinPreviousGroup, TargetGroupIndex);
+
 		if (TSharedPtr<FChooserRowDragDropOp> Operation = DragDropEvent.GetOperationAs<FChooserRowDragDropOp>())
 		{
-			int NewRowIndex;
-			if (!Chooser->ResultsStructs.IsValidIndex(RowIndex->RowIndex))
-			{
-				// for special (negative) indices, move to the end
-				NewRowIndex = Chooser->ResultsStructs.Num();
-			}
-			else if (bDropAbove)
-			{
-				NewRowIndex = RowIndex->RowIndex;
-			}
-			else
-			{
-				NewRowIndex = RowIndex->RowIndex+1;
-			}
-			ChooserViewModel->PasteInternal(Operation->RowData, NewRowIndex);
+			ChooserViewModel->PasteInternal(Operation->RowData, InsertRowIndex, bJoinPreviousGroup, TargetGroupIndex);
 			GEditor->EndTransaction();
 		}
 		else if (TSharedPtr<FAssetDragDropOp> ContentDragDropOp = DragDropEvent.GetOperationAs<FAssetDragDropOp>())
@@ -528,19 +704,8 @@ namespace UE::ChooserEditor
 			FScopedTransaction ScopedTransaction(LOCTEXT("DragDropAssets","Drag and Drop Assets into Chooser"));
 			Chooser->Modify(true);
 			
-			if (Chooser->ResultType == EObjectChooserResultType::ObjectResult)
+			if (Chooser->GetResultType() == EObjectChooserResultType::ObjectResult)
 			{
-				int InsertRowIndex = RowIndex->RowIndex;
-				if (!Chooser->ResultsStructs.IsValidIndex(RowIndex->RowIndex))
-				{
-					// for special (negative) indices, move to the end
-					InsertRowIndex = Chooser->ResultsStructs.Num();
-				}
-				else if (!bDropAbove)
-				{
-					InsertRowIndex = RowIndex->RowIndex + 1;
-				}
-				
 				if (bDropSupported)
 				{
 					TArray<FInstancedStruct> NewResults;
@@ -562,7 +727,7 @@ namespace UE::ChooserEditor
 						else
 						{
 							UChooserTable* ContextOwner = Chooser->GetRootChooser();
-							if (ContextOwner->OutputObjectType == nullptr || ensure(AssetClass->IsChildOf(ContextOwner->OutputObjectType)))
+							if (ContextOwner->GetOutputObjectType() == nullptr || ensure(AssetClass->IsChildOf(ContextOwner->GetOutputObjectType())))
 							{
 								NewResult.InitializeAs(FAssetChooser::StaticStruct());
 								NewResult.GetMutable<FAssetChooser>().Asset = Asset.GetAsset();
@@ -572,13 +737,16 @@ namespace UE::ChooserEditor
 
 					Chooser->ResultsStructs.Insert(NewResults, InsertRowIndex);
 					Chooser->DisabledRows.InsertZeroed(InsertRowIndex, NewResults.Num());
-					
+
 					// Make sure each column has the same number of row datas as there are results
 					for(FInstancedStruct& ColumnData : Chooser->ColumnsStructs)
 					{
 						FChooserColumnBase& Column = ColumnData.GetMutable<FChooserColumnBase>();
 						Column.InsertRows(InsertRowIndex, NewResults.Num());
 					}
+					TableEditing::ShiftGroupsForInsertedRows(Chooser, InsertRowIndex, NewResults.Num(), bJoinPreviousGroup, TargetGroupIndex);
+
+					Chooser->PostEditChange();
 
 					ChooserViewModel->ClearSelectedRows();
 					ChooserViewModel->RefreshAll();
@@ -599,6 +767,13 @@ namespace UE::ChooserEditor
 	}
 
 	
+	FReply SChooserTableRow::OnGroupDragDetected(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
+	{
+		// Pressing the header has already selected it, so the drag takes the selection: with only groups selected, it moves just their headers.
+		TSharedRef<FChooserRowDragDropOp> DragDropOp = FChooserRowDragDropOp::New(ChooserViewModel, 0);
+		return FReply::Handled().BeginDragDrop(DragDropOp);
+	}
+
 	void SChooserTableRow::Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime)
 	{
 		DragActiveCounter --;

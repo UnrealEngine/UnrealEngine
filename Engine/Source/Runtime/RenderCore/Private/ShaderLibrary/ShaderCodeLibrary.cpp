@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 ShaderCodeLibrary.cpp: Bound shader state cache implementation.
@@ -261,21 +262,17 @@ namespace UE::ShaderLibrary::Private
 		void DumpLibraryContents(const FString& Prefix);
 #endif
 	};
-
-	static bool bUseFixForDeferredShaderLibraryDeletion = true;
-	static FAutoConsoleVariableRef CVarUseFixForDeferredShaderLibraryDeletion(
-		TEXT("r.ShaderCodeLibrary.UseFixForDeferredShaderLibraryDeletion"),
-		bUseFixForDeferredShaderLibraryDeletion,
-		TEXT("Rollback CVar for potential crash fix\n")
-		TEXT(" 1: (default) New code - defers a particular deletion of a shader library to happen on the game thread to prevent FlushRenderingCommands() from being called on a background thread\n")
-		TEXT(" 0: Old code - in this particular case, deletes the shader library directly instead of deferring its deletion"),
-		ECVF_Default);
 } // UE::ShaderLibrary::Private
 
 TSet<UE::ShaderLibrary::Private::FMountedPakFileInfo> UE::ShaderLibrary::Private::FMountedPakFileInfo::KnownPakFiles;
 FCriticalSection UE::ShaderLibrary::Private::FMountedPakFileInfo::KnownPakFilesAccessLock;
 
 FSharedShaderMapResourceExplicitRelease OnSharedShaderMapResourceExplicitRelease;
+
+namespace UE::ShaderLibrary
+{
+	RENDERCORE_API TUniqueFunction<void(TFunctionRef<void()>)> GUnloadShaderLibraryWithRenderStateRecreate;
+}
 
 FORCEINLINE FName ParseFNameCached(const FStringView& Src, TMap<uint32,FName>& NameCache)
 {
@@ -868,6 +865,9 @@ class FShaderLibrariesCollection
 #endif //WITH_EDITOR
 	bool bSupportsPipelines;
 	bool bNativeFormat;
+
+	TMap<FShaderHash, TArray<TRefCountPtr<FShaderMapResource_SharedCode>, TInlineAllocator<1>>> ActivePreloads;
+	FCriticalSection ActivePreloadsCS;
 
 	/** This function only exists because I'm not able yet to untangle editor and non-editor usage (or rather cooking and not cooking). */
 	inline bool IsLibraryInitializedForRuntime() const
@@ -2111,7 +2111,12 @@ public:
 			FShaderLibraryInstance* LibraryInstance = FindShaderLibraryForShaderMap(ShaderMapHash, ShaderMapIndex);
 			if (LibraryInstance)
 			{
-				LibraryInstance->PreloadPackageShaderMap(ShaderMapIndex, AttachShaderReadRequestFunc);
+				TRefCountPtr<FShaderMapResource_SharedCode> Resource = LibraryInstance->PreloadPackageShaderMap(ShaderMapIndex, AttachShaderReadRequestFunc);
+				if (Resource)
+				{
+					FScopeLock ScopeLock(&ActivePreloadsCS);
+					ActivePreloads.FindOrAdd(ShaderMapHash).Add(MoveTemp(Resource));
+				}
 			}
 		}
 	}
@@ -2120,11 +2125,20 @@ public:
 	{
 		for (const FShaderHash& ShaderMapHash : ShaderMapHashes)
 		{
-			int32 ShaderMapIndex;
-			FShaderLibraryInstance* LibraryInstance = FindShaderLibraryForShaderMap(ShaderMapHash, ShaderMapIndex);
-			if (LibraryInstance)
+			TRefCountPtr<FShaderMapResource_SharedCode> ResourceToRelease;
 			{
-				LibraryInstance->ReleasePreloadedPackageShaderMap(ShaderMapIndex);
+				FScopeLock ScopeLock(&ActivePreloadsCS);
+				if (auto* Entry = ActivePreloads.Find(ShaderMapHash))
+				{
+					if (!Entry->IsEmpty())
+					{
+						ResourceToRelease = Entry->Pop(EAllowShrinking::No);
+					}
+					if (Entry->IsEmpty())
+					{
+						ActivePreloads.Remove(ShaderMapHash);
+					}
+				}
 			}
 		}
 	}
@@ -2974,8 +2988,36 @@ class FDeferredShaderLibraryInstanceDeleter
 		checkf(IsInGameThread(), TEXT("Shader library instances must be released on the game thread"));
 		FScopeLock ScopeLock(&Lock);
 
-		// Reset the container. This will flush the delete operations.
-		ComponentsEnqueuedForRelease.Reset();
+		if (!ComponentsEnqueuedForRelease.IsEmpty())
+		{
+			// See whether the upcoming destruction could destroy any FRHIShaders.
+			bool bAnyShaderWillBeDestroyed = false;
+			for (const FShaderLibraryInstancePriorityPair& Pair : ComponentsEnqueuedForRelease)
+			{
+				if (const FShaderLibraryInstance* Inst = Pair.Value.Get())
+				{
+					if (Inst->HasAnyShaderRHICreated())
+					{
+						bAnyShaderWillBeDestroyed = true;
+						break;
+					}
+				}
+			}
+
+			auto DoUnload = [this]()
+			{
+				ComponentsEnqueuedForRelease.Reset();
+			};
+
+			if (bAnyShaderWillBeDestroyed && UE::ShaderLibrary::GUnloadShaderLibraryWithRenderStateRecreate)
+			{
+				UE::ShaderLibrary::GUnloadShaderLibraryWithRenderStateRecreate(DoUnload);
+			}
+			else
+			{
+				DoUnload();
+			}
+		}
 
 		// Remove OnEndFrame delegate handle to avoid being invoked in further frames
 		if (OnEndFrameDelegateHandle.IsValid())
@@ -3079,17 +3121,11 @@ bool UE::ShaderLibrary::Private::FNamedShaderLibrary::OpenShaderCode(const FStri
 	{
 		if (Component.Value->HasContentFrom(ShaderCodeDir, Library))
 		{
+			// Defer deletion of the library instance to the game thread - the FShaderLibraryInstance destructor calls FlushRenderingCommands(), which must not run on a background thread.
+			FShaderLibraryInstancePriorityPair Pair(Priority, LibraryInstance);
+			FDeferredShaderLibraryInstanceDeleter::Get().EnqueueRelease(MoveTemp(Pair));
+
 			// in this context, "false" means "no new library was opened"
-			if (bUseFixForDeferredShaderLibraryDeletion)
-			{
-				// Defer deletion of the library instance to the game thread - the FShaderLibraryInstance destructor calls FlushRenderingCommands(), which must not run on a background thread.
-				FShaderLibraryInstancePriorityPair Pair(Priority, LibraryInstance);
-				FDeferredShaderLibraryInstanceDeleter::Get().EnqueueRelease(MoveTemp(Pair));
-			}
-			else
-			{
-				delete LibraryInstance;
-			}
 			return false;
 		}
 	}

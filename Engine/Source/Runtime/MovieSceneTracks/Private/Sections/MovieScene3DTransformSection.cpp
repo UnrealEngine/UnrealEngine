@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Sections/MovieScene3DTransformSection.h"
 #include "Channels/IMovieSceneChannelOverrideProvider.h"
@@ -1103,6 +1104,18 @@ bool UMovieScene3DTransformSection::ShowCurveForChannel(const void *ChannelPtr) 
 		return ChannelPtr != &Rotation[0] && ChannelPtr != &Rotation[1] && ChannelPtr != &Rotation[2];
 	}
 	return true;
+}
+
+bool UMovieScene3DTransformSection::ShouldPrevent(EMovieSceneKeyExemptionOperation InOperation, const FMovieSceneChannel* InChannel, FFrameNumber InTime) const
+{
+	// Every exemption operation (snap and key navigation) wants the same constraint-boundary companion excluded,
+	// so detection does not yet branch on InOperation.
+	return FMovieSceneConstrainedSectionHelper::IsConstraintBoundaryCompanionKey(*this, InChannel, InTime);
+}
+
+bool UMovieScene3DTransformSection::IsSwitchChannel(const FMovieSceneChannel* InChannel) const
+{
+	return FMovieSceneConstrainedSectionHelper::IsConstraintSwitchChannel(*this, InChannel);
 }
 
 void UMovieScene3DTransformSection::SetBlendType(EMovieSceneBlendType InBlendType)

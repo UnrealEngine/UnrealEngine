@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -1435,6 +1436,14 @@ public:
 	/** Property to set if UpdateBasedMovement should ignore collision with actors part of the current MovementBase, if the base is simulated by physics */
 	UPROPERTY(Category = "Character Movement (General Settings)", EditAnywhere, BlueprintReadWrite)
 	bool bBasedMovementIgnorePhysicsBase = false;
+
+	/**
+	 * If true, UpdateBasedMovement ignores collision with the MovementBase and every actor attached to its attachment root,
+	 * regardless of whether the base is simulating physics. Use this for kinematic platforms (e.g. moved by SetActorLocation)
+	 * that carry attached child actors. Without it, movement on platforms composed of multiple actors may have errors.
+	 */
+	UPROPERTY(Category = "Character Movement (General Settings)", EditAnywhere, BlueprintReadWrite)
+	bool bBasedMovementIgnoreAttachedActors = false;
 
 	/** Property to set if characters should stay based on objects attachment root instead of the traced object */
 	UPROPERTY(Category = "Character Movement (General Settings)", EditAnywhere, BlueprintReadWrite)

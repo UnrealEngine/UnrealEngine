@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 using System.Text;
 using EpicGames.Core;
@@ -96,6 +97,13 @@ namespace EpicGames.UHT.Types
 				CppForm == UhtObjectCppForm.VerseCastableConcreteType || CppForm == UhtObjectCppForm.VerseCastableConcreteSubtype ?
 					"true" :
 					"false";
+		}
+
+		/// <inheritdoc/>
+		public override void CollectHeaders(UhtHeaders headers, UhtPropertyHeaderMode mode)
+		{
+			base.CollectHeaders(headers, mode);
+			headers.VerseClassProperty = true;
 		}
 	}
 }

@@ -4,6 +4,7 @@
 //
 // This file is distributed under the University of Illinois Open Source
 // License. See LICENSE.TXT for details.
+//
 //===----------------------------------------------------------------------===//
 #ifndef LLVM_CLANG_SPIRV_EMITVISITOR_H
 #define LLVM_CLANG_SPIRV_EMITVISITOR_H
@@ -49,15 +50,15 @@ public:
   EmitTypeHandler(ASTContext &astCtx, SpirvContext &spvContext,
                   const SpirvCodeGenOptions &opts, FeatureManager &featureMgr,
                   std::vector<uint32_t> *debugVec,
-                  std::vector<uint32_t> *decVec,
+                  std::vector<uint32_t> *decVec, std::vector<uint32_t> *fwdVec,
                   std::vector<uint32_t> *typesVec,
                   const std::function<uint32_t()> &takeNextIdFn)
       : astContext(astCtx), context(spvContext), featureManager(featureMgr),
         debugVariableBinary(debugVec), annotationsBinary(decVec),
-        typeConstantBinary(typesVec), takeNextIdFunction(takeNextIdFn),
-        emittedConstantInts({}), emittedConstantFloats({}),
-        emittedConstantComposites({}), emittedConstantNulls({}),
-        emittedConstantBools() {
+        fwdDeclBinary(fwdVec), typeConstantBinary(typesVec),
+        takeNextIdFunction(takeNextIdFn), emittedConstantInts({}),
+        emittedConstantFloats({}), emittedConstantComposites({}),
+        emittedConstantNulls({}), emittedUndef({}), emittedConstantBools() {
     assert(decVec);
     assert(typesVec);
   }
@@ -78,11 +79,12 @@ public:
   uint32_t emitType(const SpirvType *);
 
   // Emits OpDecorate (or OpMemberDecorate if memberIndex is non-zero)
-  // targetting the given type. Uses the given decoration kind and its
+  // targeting the given type. Uses the given decoration kind and its
   // parameters.
   void emitDecoration(uint32_t typeResultId, spv::Decoration,
                       llvm::ArrayRef<uint32_t> decorationParams,
-                      llvm::Optional<uint32_t> memberIndex = llvm::None);
+                      llvm::Optional<uint32_t> memberIndex = llvm::None,
+                      bool usesIdParams = false);
 
   uint32_t getOrCreateConstant(SpirvConstant *);
 
@@ -107,7 +109,9 @@ public:
   uint32_t getOrCreateConstantFloat(SpirvConstantFloat *);
   uint32_t getOrCreateConstantComposite(SpirvConstantComposite *);
   uint32_t getOrCreateConstantNull(SpirvConstantNull *);
+  uint32_t getOrCreateUndef(SpirvUndef *);
   uint32_t getOrCreateConstantBool(SpirvConstantBoolean *);
+  uint32_t getOrCreateConstantString(SpirvConstantString *);
   template <typename vecType>
   void emitLiteral(const SpirvConstant *, vecType &outInst);
   template <typename vecType>
@@ -119,7 +123,7 @@ public:
 
 private:
   void initTypeInstruction(spv::Op op);
-  void finalizeTypeInstruction();
+  void finalizeTypeInstruction(bool isFwdDecl = false);
 
   // Returns the result-id for the given type and decorations. If a type with
   // the same decorations have already been used, it returns the existing
@@ -130,6 +134,10 @@ private:
   // memberIndex is provided) for the given target result-id.
   void emitNameForType(llvm::StringRef name, uint32_t targetTypeId,
                        llvm::Optional<uint32_t> memberIndex = llvm::None);
+
+  void
+  emitDecorationsForNodePayloadArrayTypes(const NodePayloadArrayType *npaType,
+                                          uint32_t id);
 
   // There is no guarantee that an instruction or a function or a basic block
   // has been assigned result-id. This method returns the result-id for the
@@ -160,6 +168,7 @@ private:
   std::vector<uint32_t> curDecorationInst;
   std::vector<uint32_t> *debugVariableBinary;
   std::vector<uint32_t> *annotationsBinary;
+  std::vector<uint32_t> *fwdDeclBinary;
   std::vector<uint32_t> *typeConstantBinary;
   std::function<uint32_t()> takeNextIdFunction;
 
@@ -170,8 +179,10 @@ private:
       emittedConstantInts;
   llvm::DenseMap<std::pair<uint64_t, const SpirvType *>, uint32_t>
       emittedConstantFloats;
+  llvm::DenseMap<StringRef, const SpirvConstantString *> emittedConstantStrings;
   llvm::SmallVector<SpirvConstantComposite *, 8> emittedConstantComposites;
   llvm::SmallVector<SpirvConstantNull *, 8> emittedConstantNulls;
+  llvm::SmallVector<SpirvUndef *, 8> emittedUndef;
   SpirvConstantBoolean *emittedConstantBools[2];
   llvm::DenseSet<const SpirvInstruction *> emittedSpecConstantInstructions;
 
@@ -205,7 +216,7 @@ public:
       : Visitor(opts, spvCtx), astContext(astCtx), featureManager(featureMgr),
         id(0),
         typeHandler(astCtx, spvCtx, opts, featureMgr, &debugVariableBinary,
-                    &annotationsBinary, &typeConstantBinary,
+                    &annotationsBinary, &fwdDeclBinary, &typeConstantBinary,
                     [this]() -> uint32_t { return takeNextId(); }),
         debugMainFileId(0), debugInfoExtInstId(0), debugLineStart(0),
         debugLineEnd(0), debugColumnStart(0), debugColumnEnd(0),
@@ -226,12 +237,15 @@ public:
   bool visit(SpirvEmitVertex *) override;
   bool visit(SpirvEndPrimitive *) override;
   bool visit(SpirvEntryPoint *) override;
-  bool visit(SpirvExecutionMode *) override;
+  bool visit(SpirvExecutionModeBase *) override;
   bool visit(SpirvString *) override;
   bool visit(SpirvSource *) override;
   bool visit(SpirvModuleProcessed *) override;
   bool visit(SpirvDecoration *) override;
   bool visit(SpirvVariable *) override;
+  bool visit(SpirvUntypedVariableKHR *) override;
+  bool visit(SpirvUntypedAccessChainKHR *) override;
+  bool visit(SpirvUntypedImageTexelPointerEXT *) override;
   bool visit(SpirvFunctionParameter *) override;
   bool visit(SpirvLoopMerge *) override;
   bool visit(SpirvSelectionMerge *) override;
@@ -244,6 +258,11 @@ public:
   bool visit(SpirvAccessChain *) override;
   bool visit(SpirvAtomic *) override;
   bool visit(SpirvBarrier *) override;
+  bool visit(SpirvIsNodePayloadValid *inst) override;
+  bool visit(SpirvNodePayloadArrayLength *inst) override;
+  bool visit(SpirvAllocateNodePayloads *inst) override;
+  bool visit(SpirvEnqueueNodePayloads *inst) override;
+  bool visit(SpirvFinishWritingNodePayload *inst) override;
   bool visit(SpirvBinaryOp *) override;
   bool visit(SpirvBitFieldExtract *) override;
   bool visit(SpirvBitFieldInsert *) override;
@@ -251,15 +270,17 @@ public:
   bool visit(SpirvConstantInteger *) override;
   bool visit(SpirvConstantFloat *) override;
   bool visit(SpirvConstantComposite *) override;
+  bool visit(SpirvConstantString *) override;
   bool visit(SpirvConstantNull *) override;
+  bool visit(SpirvConvertPtrToU *) override;
+  bool visit(SpirvConvertUToPtr *) override;
+  bool visit(SpirvUndef *) override;
   bool visit(SpirvCompositeConstruct *) override;
   bool visit(SpirvCompositeExtract *) override;
   bool visit(SpirvCompositeInsert *) override;
   bool visit(SpirvExtInst *) override;
   bool visit(SpirvFunctionCall *) override;
-  bool visit(SpirvNonUniformBinaryOp *) override;
-  bool visit(SpirvNonUniformElect *) override;
-  bool visit(SpirvNonUniformUnaryOp *) override;
+  bool visit(SpirvGroupNonUniformOp *) override;
   bool visit(SpirvImageOp *) override;
   bool visit(SpirvImageQuery *) override;
   bool visit(SpirvImageSparseTexelsResident *) override;
@@ -296,6 +317,7 @@ public:
   bool visit(SpirvDebugExpression *) override;
   bool visit(SpirvDebugTypeBasic *) override;
   bool visit(SpirvDebugTypeVector *) override;
+  bool visit(SpirvDebugTypeMatrix *) override;
   bool visit(SpirvDebugTypeArray *) override;
   bool visit(SpirvDebugTypeFunction *) override;
   bool visit(SpirvDebugTypeComposite *) override;
@@ -397,6 +419,11 @@ private:
     emittedSource[fileId] = dbg_src_id;
   }
 
+  // Emits an OpCooperativeMatrixLength instruction into the main binary
+  // section. It will replace the operand with the id of the type of the
+  // operand.
+  bool emitCooperativeMatrixLength(SpirvUnaryOp *inst);
+
 private:
   /// Emits error to the diagnostic engine associated with this visitor.
   template <unsigned N>
@@ -431,7 +458,9 @@ private:
   // All annotation instructions: OpDecorate, OpMemberDecorate, OpGroupDecorate,
   // OpGroupMemberDecorate, and OpDecorationGroup.
   std::vector<uint32_t> annotationsBinary;
-  // All type and constant instructions
+  // All forward pointer type declaration instructions
+  std::vector<uint32_t> fwdDeclBinary;
+  // All other type and constant instructions
   std::vector<uint32_t> typeConstantBinary;
   // All global variable declarations (all OpVariable instructions whose Storage
   // Class is not Function)
@@ -442,6 +471,10 @@ private:
   std::vector<uint32_t> mainBinary;
   // String literals to SpirvString objects
   llvm::StringMap<uint32_t> stringIdMap;
+  // String literals to SpirvConstantString objects
+  llvm::StringMap<uint32_t> stringConstantIdMap;
+  // String spec constants
+  llvm::DenseSet<const SpirvInstruction *> stringSpecConstantInstructions;
   // Main file information for debugging that will be used by OpLine.
   uint32_t debugMainFileId;
   // Id for Vulkan DebugInfo extended instruction set. Used when generating

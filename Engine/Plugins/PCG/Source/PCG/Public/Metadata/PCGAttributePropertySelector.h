@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -281,7 +282,8 @@ struct TStructOpsTypeTraits<FPCGAttributePropertySelector> : public TStructOpsTy
 		WithExportTextItem = true,
 		WithImportTextItem = true,
 		WithPostSerialize = true,
-		WithSerializer = true
+		WithSerializer = true,
+		WithIdenticalViaEquality = true
 	};
 };
 
@@ -330,11 +332,20 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "PCG|PCGAttributePropertySelector", meta = (ScriptMethod))
 	static bool SetDomainName(UPARAM(ref) FPCGAttributePropertySelector& Selector, FName InDomainName, bool bResetExtraNames = true);
 
+	/** Sets the selector from a selector string, e.g. "MyAttr", "$Position.X" or "@Data.MyAttr". Returns true if the selector changed. */
+	UFUNCTION(BlueprintCallable, Category = "PCG|PCGAttributePropertySelector", meta = (ScriptMethod))
+	static bool SetFromString(UPARAM(ref) FPCGAttributePropertySelector& Selector, const FString& InString);
+
 	UFUNCTION(BlueprintCallable, Category = "PCG|PCGAttributePropertySelector", meta = (ScriptMethod))
 	static EPCGAttributePropertySelection GetSelection(UPARAM(const, ref) const FPCGAttributePropertySelector& Selector);
 
-	UFUNCTION(BlueprintCallable, Category = "PCG|PCGAttributePropertySelector", meta = (ScriptMethod))
+	/** Can return the hidden EPCGPointProperties::Invalid, which Python cannot represent, so Python uses TryGetPointProperty instead. */
+	UFUNCTION(BlueprintCallable, Category = "PCG|PCGAttributePropertySelector", meta = (ScriptNoExport))
 	static EPCGPointProperties GetPointProperty(UPARAM(const, ref) const FPCGAttributePropertySelector& Selector);
+
+	/** Returns false if the selector is not a point property. In Python, returns None in that case, otherwise the point property. */
+	UFUNCTION(meta = (PythonCallable, ScriptMethod = "GetPointProperty", ScriptName = "GetPointProperty"))
+	static bool TryGetPointProperty(UPARAM(const, ref) const FPCGAttributePropertySelector& Selector, EPCGPointProperties& OutPointProperty);
 
 	UFUNCTION(BlueprintCallable, Category = "PCG|PCGAttributePropertySelector", meta = (ScriptMethod))
 	static FName GetAttributeName(UPARAM(const, ref) const FPCGAttributePropertySelector& Selector);

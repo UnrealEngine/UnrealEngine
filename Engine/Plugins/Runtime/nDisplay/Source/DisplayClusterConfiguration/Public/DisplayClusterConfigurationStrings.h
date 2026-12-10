@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -30,6 +31,7 @@ namespace DisplayClusterConfigurationStrings
 		static constexpr const TCHAR* LightcardCategory            = TEXT("Light Cards");
 		static constexpr const TCHAR* OCIOCategory                 = TEXT("OCIO");
 		static constexpr const TCHAR* ExposureCategory             = TEXT("Exposure");
+		static constexpr const TCHAR* BloomCategory                = TEXT("Bloom");
 		static constexpr const TCHAR* MediaCategory                = TEXT("Media");
 		static constexpr const TCHAR* TileCategory                 = TEXT("Tile Rendering");
 		static constexpr const TCHAR* OverrideCategory             = TEXT("Texture Replacement");

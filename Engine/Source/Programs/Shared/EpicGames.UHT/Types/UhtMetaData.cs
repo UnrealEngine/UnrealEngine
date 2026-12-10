@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 using System;
 using System.Collections.Generic;
@@ -28,7 +29,7 @@ namespace EpicGames.UHT.Types
 	/// <summary>
 	/// Uniquely identifies a meta data element
 	/// </summary>
-	public struct UhtMetaDataKey
+	public struct UhtMetaDataKey : IEquatable<UhtMetaDataKey>, IComparable<UhtMetaDataKey>
 	{
 
 		/// <summary>
@@ -66,7 +67,7 @@ namespace EpicGames.UHT.Types
 		/// Write to the archive writer
 		/// </summary>
 		/// <param name="writer">Destination cache writer</param>
-		public void Write(UhtInputCacheWriter writer)
+		public readonly void Write(UhtInputCacheWriter writer)
 		{
 			writer.WriteString(Name);
 			writer.WriteInt32(Index);
@@ -87,51 +88,70 @@ namespace EpicGames.UHT.Types
 				return $"{Name}:{Index}";
 			}
 		}
-	}
 
-	/// <summary>
-	/// Comparer for meta data keys
-	/// </summary>
-	sealed class UhtMetaDataKeyComparer : IEqualityComparer<UhtMetaDataKey>, IComparer<UhtMetaDataKey>
-	{
-		/// <summary>
-		/// Compare two keys
-		/// </summary>
-		/// <param name="x">First key</param>
-		/// <param name="y">Second key</param>
-		/// <returns>-1, 0, or 1 depending on the relationship</returns>
-		public int Compare([AllowNull] UhtMetaDataKey x, [AllowNull] UhtMetaDataKey y)
+		/// <inheritdoc/>
+		public override readonly bool Equals(object? obj) => obj is UhtMetaDataKey other && Equals(other);
+
+		/// <inheritdoc/>
+		public override readonly int GetHashCode()
 		{
-			if (x.Index < y.Index)
+			return Index.GetHashCode() ^ Name.GetHashCode(StringComparison.OrdinalIgnoreCase);
+		}
+
+		/// <inheritdoc/>
+		public readonly bool Equals(UhtMetaDataKey other)
+		{
+			return Index == other.Index && Name.Equals(other.Name, StringComparison.OrdinalIgnoreCase);
+		}
+
+		/// <inheritdoc/>
+		public readonly int CompareTo(UhtMetaDataKey other)
+		{
+			if (Index < other.Index)
 			{
 				return -1;
 			}
-			else if (x.Index > y.Index)
+			else if (Index > other.Index)
 			{
 				return 1;
 			}
-			return String.Compare(x.Name, y.Name, StringComparison.OrdinalIgnoreCase);
+			return String.Compare(Name, other.Name, StringComparison.OrdinalIgnoreCase);
 		}
 
-		/// <summary>
-		/// Test to see if two meta data keys are equal
-		/// </summary>
-		/// <param name="x">First key</param>
-		/// <param name="y">Second key</param>
-		/// <returns>True if the keys match</returns>
-		public bool Equals([AllowNull] UhtMetaDataKey x, [AllowNull] UhtMetaDataKey y)
+		/// <inheritdoc/>
+		public static bool operator ==(UhtMetaDataKey left, UhtMetaDataKey right)
 		{
-			return x.Index == y.Index && x.Name.Equals(y.Name, StringComparison.OrdinalIgnoreCase);
+			return left.Equals(right);
 		}
 
-		/// <summary>
-		/// Get the hash code of the meta data key
-		/// </summary>
-		/// <param name="obj">Key</param>
-		/// <returns>Hash code</returns>
-		public int GetHashCode([DisallowNull] UhtMetaDataKey obj)
+		/// <inheritdoc/>
+		public static bool operator !=(UhtMetaDataKey left, UhtMetaDataKey right)
 		{
-			return obj.Index.GetHashCode() ^ obj.Name.GetHashCode(StringComparison.OrdinalIgnoreCase);
+			return !(left == right);
+		}
+
+		/// <inheritdoc/>
+		public static bool operator <(UhtMetaDataKey left, UhtMetaDataKey right)
+		{
+			return left.CompareTo(right) < 0;
+		}
+
+		/// <inheritdoc/>
+		public static bool operator <=(UhtMetaDataKey left, UhtMetaDataKey right)
+		{
+			return left.CompareTo(right) <= 0;
+		}
+
+		/// <inheritdoc/>
+		public static bool operator >(UhtMetaDataKey left, UhtMetaDataKey right)
+		{
+			return left.CompareTo(right) > 0;
+		}
+
+		/// <inheritdoc/>
+		public static bool operator >=(UhtMetaDataKey left, UhtMetaDataKey right)
+		{
+			return left.CompareTo(right) >= 0;
 		}
 	}
 
@@ -141,12 +161,6 @@ namespace EpicGames.UHT.Types
 	/// </summary>
 	public class UhtMetaData
 	{
-
-		/// <summary>
-		/// Helper comparer for meta data keys
-		/// </summary>
-		private static readonly UhtMetaDataKeyComparer s_comparer = new();
-
 		/// <summary>
 		/// Empty collection of meta data
 		/// </summary>
@@ -180,8 +194,7 @@ namespace EpicGames.UHT.Types
 		/// Contains the meta data entries.  Due to the small size of these dictionaries, a SortedList performs
 		/// better than a Dictionary.
 		/// </summary>
-		[SuppressMessage("Usage", "CA2227:Collection properties should be read only", Justification = "")]
-		public SortedList<UhtMetaDataKey, string>? Dictionary { get; set; } = null;
+		public IReadOnlyDictionary<UhtMetaDataKey, string> Dictionary => _dictionary ?? s_emptyDictionary;
 
 		/// <summary>
 		/// Enumerations implement this interface so that the index part of the key can be converted to a string
@@ -192,6 +205,9 @@ namespace EpicGames.UHT.Types
 		/// Index for a meta data key associated with the owning object
 		/// </summary>
 		public const int IndexNone = -1;
+
+		private SortedList<UhtMetaDataKey, string>? _dictionary = null;
+		private static readonly SortedList<UhtMetaDataKey, string> s_emptyDictionary = [];
 
 		/// <summary>
 		/// Construct new meta data
@@ -228,14 +244,14 @@ namespace EpicGames.UHT.Types
 		public void Write(UhtInputCacheWriter writer)
 		{
 			writer.WriteInt32(LineNumber);
-			if (Dictionary == null)
+			if (_dictionary == null)
 			{
 				writer.WriteInt32(0);
 			}
 			else
 			{
-				writer.WriteInt32(Dictionary.Count);
-				foreach (KeyValuePair<UhtMetaDataKey, string> kvp in Dictionary)
+				writer.WriteInt32(_dictionary.Count);
+				foreach (KeyValuePair<UhtMetaDataKey, string> kvp in _dictionary)
 				{
 					kvp.Key.Write(writer);
 					writer.WriteString(kvp.Value);
@@ -249,7 +265,7 @@ namespace EpicGames.UHT.Types
 		/// <returns>True if the meta data object contains no entries</returns>
 		public bool IsEmpty()
 		{
-			return Dictionary == null || Dictionary.Count == 0;
+			return _dictionary == null || _dictionary.Count == 0;
 		}
 
 		/// <summary>
@@ -257,7 +273,7 @@ namespace EpicGames.UHT.Types
 		/// </summary>
 		public void Clear()
 		{
-			Dictionary?.Clear();
+			_dictionary?.Clear();
 		}
 
 		/// <summary>
@@ -268,11 +284,11 @@ namespace EpicGames.UHT.Types
 		/// <returns>True if the key is found</returns>
 		public bool ContainsKey(string name, int nameIndex = IndexNone)
 		{
-			if (Dictionary == null)
+			if (_dictionary == null)
 			{
 				return false;
 			}
-			return Dictionary.ContainsKey(new UhtMetaDataKey(name, nameIndex));
+			return _dictionary.ContainsKey(new UhtMetaDataKey(name, nameIndex));
 		}
 
 		/// <summary>
@@ -324,12 +340,12 @@ namespace EpicGames.UHT.Types
 		/// <returns>True if the key is found</returns>
 		public bool TryGetValue(string name, int nameIndex, [NotNullWhen(true)] out string? value)
 		{
-			if (Dictionary == null)
+			if (_dictionary == null)
 			{
 				value = String.Empty;
 				return false;
 			}
-			return Dictionary.TryGetValue(new UhtMetaDataKey(name, nameIndex), out value);
+			return _dictionary.TryGetValue(new UhtMetaDataKey(name, nameIndex), out value);
 		}
 
 		/// <summary>
@@ -524,10 +540,10 @@ namespace EpicGames.UHT.Types
 		/// <param name="metaData"></param>
 		public void Add(UhtMetaData metaData)
 		{
-			if (metaData.Dictionary != null)
+			if (metaData._dictionary != null)
 			{
 				SortedList<UhtMetaDataKey, string> dictionary = GetDictionary();
-				foreach (KeyValuePair<UhtMetaDataKey, string> kvp in metaData.Dictionary)
+				foreach (KeyValuePair<UhtMetaDataKey, string> kvp in metaData._dictionary)
 				{
 					AddInternal(dictionary, kvp.Key, kvp.Value, true);
 				}
@@ -582,7 +598,7 @@ namespace EpicGames.UHT.Types
 		/// <param name="nameIndex">Index of the meta data key</param>
 		public void Remove(string name, int nameIndex = IndexNone)
 		{
-			Dictionary?.Remove(new UhtMetaDataKey(name, nameIndex));
+			_dictionary?.Remove(new UhtMetaDataKey(name, nameIndex));
 		}
 
 		/// <summary>
@@ -624,26 +640,28 @@ namespace EpicGames.UHT.Types
 		/// <returns>List of meta data key and value pairs</returns>
 		public List<KeyValuePair<string, string>> GetSorted()
 		{
-			List<KeyValuePair<string, string>> output = new(Dictionary != null ? Dictionary.Count : 0);
-			if (Dictionary != null && Dictionary.Count > 0)
+			if (_dictionary == null || _dictionary.Count == 0)
 			{
-				foreach (KeyValuePair<UhtMetaDataKey, string> kvp in Dictionary)
-				{
-					output.Add(new KeyValuePair<string, string>(GetKeyString(kvp.Key), kvp.Value));
-				}
-
-				output.Sort((lhs, rhs) =>
-				{
-					return StringComparerUE.OrdinalIgnoreCase.Compare(lhs.Key, rhs.Key);
-				});
+				return [];
 			}
+
+			List<KeyValuePair<string, string>> output = new(_dictionary.Count);
+			foreach (KeyValuePair<UhtMetaDataKey, string> kvp in _dictionary)
+			{
+				output.Add(new KeyValuePair<string, string>(GetKeyString(kvp.Key), kvp.Value));
+			}
+
+			output.Sort((lhs, rhs) =>
+			{
+				return StringComparerUE.OrdinalIgnoreCase.Compare(lhs.Key, rhs.Key);
+			});
 			return output;
 		}
 
 		private SortedList<UhtMetaDataKey, string> GetDictionary()
 		{
-			Dictionary ??= new SortedList<UhtMetaDataKey, string>(s_comparer);
-			return Dictionary;
+			_dictionary ??= [];
+			return _dictionary;
 		}
 	}
 }

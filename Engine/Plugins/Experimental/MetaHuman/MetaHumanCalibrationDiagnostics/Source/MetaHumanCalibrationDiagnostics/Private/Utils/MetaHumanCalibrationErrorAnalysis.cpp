@@ -1,9 +1,12 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "MetaHumanCalibrationErrorAnalysis.h"
 
 namespace UE::MetaHuman::Private
 {
+// These values and the pixel thresholds in CreateNormalizedSettings are quoted in FMetaHumanCalibrationQualityScores'
+// docs (MetaHumanCalibrationDiagnosticsTypes.h), which AI callers read: update both together.
 struct FCalibrationScoringSettings
 {
 	// Error thresholds as % of diagonal (normalized units)

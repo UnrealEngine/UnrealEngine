@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 
 #include "RigUnit_EvaluateChooser.h"
@@ -66,7 +67,11 @@ FName FRigVMDispatch_EvaluateChooser::GetArgumentNameForOperandIndex(int32 InOpe
 		ContextObjectName,
 		ResultName,
 	};
-	check(InTotalOperands == UE_ARRAY_COUNT(ArgumentNames));
+	// NAME_None, not an assert: InTotalOperands comes from bytecode and ValidateOperandTypes_NoLock reports a mismatch.
+	if(InTotalOperands != UE_ARRAY_COUNT(ArgumentNames) || InOperandIndex < 0 || InOperandIndex >= (int32)UE_ARRAY_COUNT(ArgumentNames))
+	{
+		return NAME_None;
+	}
 	return ArgumentNames[InOperandIndex];
 }
 
@@ -98,6 +103,11 @@ void FRigVMDispatch_EvaluateChooser::Execute(FRigVMExtendedExecuteContext& InCon
 	TObjectPtr<UChooserTable>* Chooser = reinterpret_cast<TObjectPtr<UChooserTable>*>(Handles[0].GetOutputData());
 	TObjectPtr<UObject>* ContextObject = reinterpret_cast<TObjectPtr<UObject>*>(Handles[1].GetOutputData());
 
+	// A chooser table that was garbage collected while the VM still references it corrupts the stack inside EvaluateChooser
+	if (ResultProperty == nullptr || Chooser == nullptr || ContextObject == nullptr || !IsValid(*Chooser))
+	{
+		return;
+	}
 
 	FChooserEvaluationContext ChooserContext;
 	if (InContext.GetContextPublicDataStruct()->IsChildOf(FAnimNextExecuteContext::StaticStruct()))

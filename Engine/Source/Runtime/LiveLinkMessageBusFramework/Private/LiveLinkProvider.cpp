@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "LiveLinkProvider.h"
 #include "LiveLinkProviderImpl.h"
@@ -570,8 +571,6 @@ void FLiveLinkProvider::HandlePingMessage(const FLiveLinkPingMessage& Message, c
 
 void FLiveLinkProvider::HandleConnectMessage(const FLiveLinkConnectMessage& Message, const TSharedRef<IMessageContext, ESPMode::ThreadSafe>& Context)
 {
-	FScopeLock Lock(&CriticalSection);
-
 	if (Message.LiveLinkVersion < LIVELINK_SupportedVersion)
 	{
 		UE_LOGF(LogLiveLinkMessageBus, Error, "A unsupported version of LiveLink is trying to connect. Requested version: '%d'. Supported version: '%d'.", Message.LiveLinkVersion, LIVELINK_SupportedVersion)
@@ -579,9 +578,21 @@ void FLiveLinkProvider::HandleConnectMessage(const FLiveLinkConnectMessage& Mess
 	}
 
 	const FMessageAddress& ConnectionAddress = Context->GetSender();
+	auto IsConnectionAddress = [ConnectionAddress](const FTrackedAddress& Address) { return Address.Address == ConnectionAddress; };
 
-	if (!ConnectedAddresses.ContainsByPredicate([=](const FTrackedAddress& Address) { return Address.Address == ConnectionAddress; }))
+	TArray<FMessageAddress> MessageAddress;
+	MessageAddress.Add(ConnectionAddress);
+
+	TMap<FName, FString> Annotations;
+
 	{
+		FScopeLock Lock(&CriticalSection);
+
+		if (ConnectedAddresses.ContainsByPredicate(IsConnectionAddress))
+		{
+			return;
+		}
+
 		// Keep track of what clients supports compressed payloads to avoid sending them data they can't interpret.
 		const bool bSupportsCompressedPayloads = Context->GetAnnotations().Contains(FLiveLinkMessageAnnotation::CompressedPayloadSupport);
 		ConnectedAddresses.Add(FTrackedAddress(ConnectionAddress, bSupportsCompressedPayloads));
@@ -590,28 +601,40 @@ void FLiveLinkProvider::HandleConnectMessage(const FLiveLinkConnectMessage& Mess
 		for (const auto& Subject : Subjects)
 		{
 			SendSubject(Subject.Key, Subject.Value);
-			FPlatformProcess::Sleep(0.1f); //HACK: Try to help these go in order, editor needs extra buffering support to make sure this isn't needed in future.
-			SendSubjectFrame(Subject.Key, Subject.Value);
 		}
 
 		// LiveLink version 2 path
-		TArray<FMessageAddress> MessageAddress;
-		MessageAddress.Add(ConnectionAddress);
-
-		TMap<FName, FString> Annotations = GetAnnotations();
+		Annotations = GetAnnotations();
 		Annotations.Add(FLiveLinkMessageAnnotation::SubjectAnnotation, TEXT(""));
 		Annotations.Add(FLiveLinkMessageAnnotation::RoleAnnotation, TEXT(""));
 
 		for (const FTrackedStaticData& Data : StaticDatas)
 		{
-			UClass* RoleClass = Data.RoleClass.Get();
 			Annotations.Append(Data.Annotations);
 
 			MessageEndpoint->Send(Data.StaticData.CloneData(), const_cast<UScriptStruct*>(Data.StaticData.GetStruct()), EMessageFlags::Reliable, Annotations, nullptr, MessageAddress, FTimespan::Zero(), FDateTime::MaxValue());
 		}
+	}
 
-		FPlatformProcess::Sleep(0.1f); //HACK: Try to help these go in order, editor needs extra buffering support to make sure this isn't needed in future.
+	// Sleep without the lock so a connect request can't stall the threads pushing subject data.
+	FPlatformProcess::Sleep(0.1f); //HACK: Try to help these go in order, editor needs extra buffering support to make sure this isn't needed in future.
 
+	{
+		FScopeLock Lock(&CriticalSection);
+
+		// The connection may have been closed or timed out while sleeping.
+		if (!ConnectedAddresses.ContainsByPredicate(IsConnectionAddress))
+		{
+			return;
+		}
+
+		// LiveLink version 1 path
+		for (const auto& Subject : Subjects)
+		{
+			SendSubjectFrame(Subject.Key, Subject.Value);
+		}
+
+		// LiveLink version 2 path
 		for (const FTrackedFrameData& Data : FrameDatas)
 		{
 			Annotations.Append(Data.Annotations);

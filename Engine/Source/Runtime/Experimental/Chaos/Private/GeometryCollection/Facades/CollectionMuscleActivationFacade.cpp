@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 	FleshCollection.cpp: FFleshCollection methods.
@@ -26,10 +27,17 @@ namespace GeometryCollection::Facades
 	const FName FMuscleActivationFacade::FiberLengthRatioAtMaxActivation("FiberLengthRatioAtMaxActivation");
 	const FName FMuscleActivationFacade::MuscleLengthRatioThresholdForMaxActivation("MuscleLengthRatioThresholdForMaxActivation");
 	const FName FMuscleActivationFacade::InflationVolumeScale("InflationVolumeScale");
-	const FName FMuscleActivationFacade::FiberStreamline("FiberStreamline");
-	const FName FMuscleActivationFacade::FiberStreamlineRestLength("FiberStreamlineRestLength");
+	const FName FMuscleActivationFacade::PeakIsometricTension("PeakIsometricTension");
 	const FName FMuscleActivationFacade::MuscleActivationCurveName("MuscleActivationCurveName");
 	const FName FMuscleActivationFacade::LengthActivationCurve("LengthActivationCurve");
+	const FName FMuscleActivationFacade::StreamlineGroupName("MuscleStreamline");
+	const FName FMuscleActivationFacade::StreamlineMuscleIndex("StreamlineMuscleIndex");
+	const FName FMuscleActivationFacade::StreamlineRestLength("StreamlineRestLength");
+	const FName FMuscleActivationFacade::StreamlinePointStart("StreamlinePointStart");
+	const FName FMuscleActivationFacade::StreamlinePointCount("StreamlinePointCount");
+	const FName FMuscleActivationFacade::StreamlinePointGroupName("MuscleStreamlinePoint");
+	const FName FMuscleActivationFacade::StreamlinePointPosition("StreamlinePointPosition");
+	const FName FMuscleActivationFacade::StreamlineBindingsMeshId("MuscleStreamlines");
 	
 	FMuscleActivationFacade::FMuscleActivationFacade(FManagedArrayCollection& InCollection)
 		: ConstCollection(InCollection)
@@ -43,10 +51,14 @@ namespace GeometryCollection::Facades
 		, FiberLengthRatioAtMaxActivationAttribute(InCollection, FiberLengthRatioAtMaxActivation, GroupName)
 		, MuscleLengthRatioThresholdForMaxActivationAttribute(InCollection, MuscleLengthRatioThresholdForMaxActivation, GroupName)
 		, InflationVolumeScaleAttribute(InCollection, InflationVolumeScale, GroupName)
-		, FiberStreamlineAttribute(InCollection, FiberStreamline, GroupName)
-		, FiberStreamlineRestLengthAttribute(InCollection, FiberStreamlineRestLength, GroupName)
+		, PeakIsometricTensionAttribute(InCollection, PeakIsometricTension, GroupName)
 		, MuscleActivationCurveNameAttribute(InCollection, MuscleActivationCurveName, GroupName)
 		, LengthActivationCurveAttribute(InCollection, LengthActivationCurve, GroupName)
+		, StreamlineMuscleIndexAttribute(InCollection, StreamlineMuscleIndex, StreamlineGroupName, GroupName)
+		, StreamlineRestLengthAttribute(InCollection, StreamlineRestLength, StreamlineGroupName)
+		, StreamlinePointStartAttribute(InCollection, StreamlinePointStart, StreamlineGroupName, StreamlinePointGroupName)
+		, StreamlinePointCountAttribute(InCollection, StreamlinePointCount, StreamlineGroupName)
+		, StreamlinePointPositionAttribute(InCollection, StreamlinePointPosition, StreamlinePointGroupName)
 	{
 		DefineSchema();
 	}
@@ -63,12 +75,16 @@ namespace GeometryCollection::Facades
 		, FiberLengthRatioAtMaxActivationAttribute(InCollection, FiberLengthRatioAtMaxActivation, GroupName)
 		, MuscleLengthRatioThresholdForMaxActivationAttribute(InCollection, MuscleLengthRatioThresholdForMaxActivation, GroupName)
 		, InflationVolumeScaleAttribute(InCollection, InflationVolumeScale, GroupName)
-		, FiberStreamlineAttribute(InCollection, FiberStreamline, GroupName)
-		, FiberStreamlineRestLengthAttribute(InCollection, FiberStreamlineRestLength, GroupName)
+		, PeakIsometricTensionAttribute(InCollection, PeakIsometricTension, GroupName)
 		, MuscleActivationCurveNameAttribute(InCollection, MuscleActivationCurveName, GroupName)
 		, LengthActivationCurveAttribute(InCollection, LengthActivationCurve, GroupName)
+		, StreamlineMuscleIndexAttribute(InCollection, StreamlineMuscleIndex, StreamlineGroupName, GroupName)
+		, StreamlineRestLengthAttribute(InCollection, StreamlineRestLength, StreamlineGroupName)
+		, StreamlinePointStartAttribute(InCollection, StreamlinePointStart, StreamlineGroupName, StreamlinePointGroupName)
+		, StreamlinePointCountAttribute(InCollection, StreamlinePointCount, StreamlineGroupName)
+		, StreamlinePointPositionAttribute(InCollection, StreamlinePointPosition, StreamlinePointGroupName)
 	{
-		
+
 	}
 
 	bool FMuscleActivationFacade::IsValid() const
@@ -88,13 +104,17 @@ namespace GeometryCollection::Facades
 		OriginInsertionRestLengthAttribute.Add();
 		FiberDirectionMatrixAttribute.Add();
 		ContractionVolumeScaleAttribute.Add();
-		FiberLengthRatioAtMaxActivationAttribute.Add(); 
+		FiberLengthRatioAtMaxActivationAttribute.Add();
 		MuscleLengthRatioThresholdForMaxActivationAttribute.Add();
 		InflationVolumeScaleAttribute.Add();
-		FiberStreamlineAttribute.Add();
-		FiberStreamlineRestLengthAttribute.Add();
+		PeakIsometricTensionAttribute.Add();
 		MuscleActivationCurveNameAttribute.Add();
 		LengthActivationCurveAttribute.Add();
+		StreamlineMuscleIndexAttribute.Add(ManageArrayAccessor::EPersistencePolicy::MakePersistent, GroupName);
+		StreamlineRestLengthAttribute.Add();
+		StreamlinePointStartAttribute.Add(ManageArrayAccessor::EPersistencePolicy::MakePersistent, StreamlinePointGroupName);
+		StreamlinePointCountAttribute.Add();
+		StreamlinePointPositionAttribute.Add();
 	}
 
 	int32 FMuscleActivationFacade::AddMuscleActivationData(const FMuscleActivationData& InputData)
@@ -123,8 +143,7 @@ namespace GeometryCollection::Facades
 			FiberLengthRatioAtMaxActivationAttribute.Modify()[DataIndex] = InputData.FiberLengthRatioAtMaxActivation;
 			MuscleLengthRatioThresholdForMaxActivationAttribute.Modify()[DataIndex] = InputData.MuscleLengthRatioThresholdForMaxActivation;
 			InflationVolumeScaleAttribute.Modify()[DataIndex] = InputData.InflationVolumeScale;
-			FiberStreamlineAttribute.Modify()[DataIndex] = InputData.FiberStreamline;
-			FiberStreamlineRestLengthAttribute.Modify()[DataIndex] = InputData.FiberStreamlineRestLength;
+			PeakIsometricTensionAttribute.Modify()[DataIndex] = InputData.PeakIsometricTension;
 			return true;
 		}
 		return false;
@@ -144,8 +163,11 @@ namespace GeometryCollection::Facades
 			ReturnData.FiberLengthRatioAtMaxActivation = FiberLengthRatioAtMaxActivationAttribute[DataIndex];
 			ReturnData.MuscleLengthRatioThresholdForMaxActivation = MuscleLengthRatioThresholdForMaxActivationAttribute[DataIndex];
 			ReturnData.InflationVolumeScale = InflationVolumeScaleAttribute[DataIndex];
-			ReturnData.FiberStreamline = FiberStreamlineAttribute[DataIndex];
-			ReturnData.FiberStreamlineRestLength = FiberStreamlineRestLengthAttribute[DataIndex];
+			// Guard so collections authored before PeakIsometricTension still load.
+			if (PeakIsometricTensionAttribute.IsValid() && PeakIsometricTensionAttribute.IsValidIndex(DataIndex))
+			{
+				ReturnData.PeakIsometricTension = PeakIsometricTensionAttribute[DataIndex];
+			}
 		}
 		return ReturnData;
 	}
@@ -181,6 +203,15 @@ namespace GeometryCollection::Facades
 			{
 				return (*BoneName)[(*TransformIndex)[MuscleGeometryIndex]];
 			}
+		}
+		return FString();
+	}
+
+	FString FMuscleActivationFacade::FindMuscleCurveName(const int32 MuscleIndex) const
+	{
+		if (MuscleActivationCurveNameAttribute.IsValid() && MuscleActivationCurveNameAttribute.IsValidIndex(MuscleIndex))
+		{
+			return MuscleActivationCurveNameAttribute[MuscleIndex];
 		}
 		return FString();
 	}
@@ -469,11 +500,70 @@ namespace GeometryCollection::Facades
 		return Chaos::FLinearCurve();
 	}
 
-	TArray<TArray<TArray<FVector3f>>> FMuscleActivationFacade::BuildStreamlines(const TArray<int32>& Origin, const TArray<int32>& Insertion,
+	void FMuscleActivationFacade::UpdateGlobalPeakIsometricTension(float InGlobalPeakIsometricTension)
+	{
+		check(!IsConst());
+		for (int32 MuscleIndex = 0; MuscleIndex < NumMuscles(); ++MuscleIndex)
+		{
+			UpdatePeakIsometricTension(MuscleIndex, InGlobalPeakIsometricTension);
+		}
+	}
+
+	bool FMuscleActivationFacade::UpdatePeakIsometricTension(int32 MuscleIndex, float InPeakIsometricTension)
+	{
+		check(!IsConst());
+		if (PeakIsometricTensionAttribute.IsValid() && IsValidMuscleIndex(MuscleIndex))
+		{
+			PeakIsometricTensionAttribute.Modify()[MuscleIndex] = InPeakIsometricTension;
+			return true;
+		}
+		return false;
+	}
+
+	float FMuscleActivationFacade::GetPeakIsometricTension(int32 MuscleIndex) const
+	{
+		if (PeakIsometricTensionAttribute.IsValid() && PeakIsometricTensionAttribute.IsValidIndex(MuscleIndex))
+		{
+			return PeakIsometricTensionAttribute[MuscleIndex];
+		}
+		return 1.f;
+	}
+
+	FMuscleStreamlineData FMuscleActivationFacade::GetStreamlineData(int32 StreamlineIndex) const
+	{
+		FMuscleStreamlineData ReturnData;
+		if (IsValidStreamlineIndex(StreamlineIndex) && StreamlinePointPositionAttribute.IsValid())
+		{
+			ReturnData.MuscleIndex = StreamlineMuscleIndexAttribute[StreamlineIndex];
+			ReturnData.RestLength = StreamlineRestLengthAttribute[StreamlineIndex];
+			const int32 PointStart = StreamlinePointStartAttribute[StreamlineIndex];
+			const int32 PointCount = StreamlinePointCountAttribute[StreamlineIndex];
+			ReturnData.Points.Reserve(PointCount);
+			for (int32 LocalIdx = 0; LocalIdx < PointCount; ++LocalIdx)
+			{
+				if (StreamlinePointPositionAttribute.IsValidIndex(PointStart + LocalIdx))
+				{
+					ReturnData.Points.Add(StreamlinePointPositionAttribute[PointStart + LocalIdx]);
+				}
+			}
+		}
+		return ReturnData;
+	}
+
+	TArray<FVector3f> FMuscleActivationFacade::GetAllStreamlinePoints() const
+	{
+		if (StreamlinePointPositionAttribute.IsValid())
+		{
+			return StreamlinePointPositionAttribute.Get().GetConstArray();
+		}
+		return TArray<FVector3f>();
+	}
+
+	TArray<FMuscleStreamlineData> FMuscleActivationFacade::BuildStreamlines(const TArray<int32>& Origin, const TArray<int32>& Insertion,
 		int32 NumLinesMultiplier, int32 MaxStreamlineIterations, int32 MaxPointsPerLine)
 	{
 		TArray<TArray<FVector3f>> LineSegments;
-		TArray<TArray<TArray<FVector3f>>> MuscleLineSegments;
+		TArray<FMuscleStreamlineData> OutStreamlines;
 		TArray<int32> StreamlineStartElements;
 		// Vertices and fiber field
 		if (!(ConstCollection.FindAttribute<FVector3f>("Vertex", FGeometryCollection::VerticesGroup)
@@ -482,7 +572,7 @@ namespace GeometryCollection::Facades
 			&& ConstCollection.FindAttribute<int32>("TetrahedronStart", FGeometryCollection::GeometryGroup)
 			&& ConstCollection.FindAttribute<int32>("TetrahedronCount", FGeometryCollection::GeometryGroup)))
 		{
-			return MuscleLineSegments;
+			return OutStreamlines;
 		}
 		const TArray<FVector3f>& Vertices = ConstCollection.FindAttribute<FVector3f>("Vertex", FGeometryCollection::VerticesGroup)->GetConstArray();
 		const TArray<FIntVector4>& Elements = ConstCollection.FindAttribute<FIntVector4>("Tetrahedron", "Tetrahedral")->GetConstArray();
@@ -552,7 +642,7 @@ namespace GeometryCollection::Facades
 
 		TArray<bool> bEndElement;
 		bEndElement.Init(false, Elements.Num());
-		for (int32 e = 0; e < Elements.Num() / 4; ++e)
+		for (int32 e = 0; e < Elements.Num(); ++e)
 		{
 			for (int32 ie = 0; ie < 4; ++ie)
 			{
@@ -694,17 +784,14 @@ namespace GeometryCollection::Facades
 			}
 		}
 
-		//Split line segments by muscle groups
-		TArray<TArray<float>> MuscleLineSegmentRestLength;
-		MuscleLineSegments.SetNum(NumMuscles());
-		MuscleLineSegmentRestLength.SetNum(NumMuscles());
+		//Map each streamline's start element to its owning muscle
 		TArray<int32> ElementToMuscleIndexArray;
 		TArray<int32> GroupIndexToMuscleIndexArray;
 		GroupIndexToMuscleIndexArray.Init(INDEX_NONE, TetrahedronStart.Num());
 		ElementToMuscleIndexArray.Init(INDEX_NONE, Elements.Num());
 		for (int32 MuscleIndex = 0; MuscleIndex < NumMuscles(); ++MuscleIndex)
 		{
-			FMuscleActivationData MuscleActivationData = GetMuscleActivationData(MuscleIndex);	
+			FMuscleActivationData MuscleActivationData = GetMuscleActivationData(MuscleIndex);
 			if (0 <= MuscleActivationData.GeometryGroupIndex && MuscleActivationData.GeometryGroupIndex < GroupIndexToMuscleIndexArray.Num())
 				GroupIndexToMuscleIndexArray[MuscleActivationData.GeometryGroupIndex] = MuscleIndex;
 		}
@@ -715,30 +802,58 @@ namespace GeometryCollection::Facades
 				ElementToMuscleIndexArray[TetrahedronStart[GroupIndex] + LocalIdx] = GroupIndexToMuscleIndexArray[GroupIndex];
 			}
 		}
+		// Flatten streamlines into the per-fiber Streamline group + per-point StreamlinePoint group.
 		for (int32 LineIndex = 0; LineIndex < StreamlineStartElements.Num(); ++LineIndex)
 		{
-			int32 MuscleIndex = ElementToMuscleIndexArray[StreamlineStartElements[LineIndex]];
+			const int32 MuscleIndex = ElementToMuscleIndexArray[StreamlineStartElements[LineIndex]];
 			if (MuscleIndex >= 0)
 			{
-				MuscleLineSegments[MuscleIndex].Add(LineSegments[LineIndex]);
 				float TotalLength = 0;
 				for (int32 j = 1; j < LineSegments[LineIndex].Num(); ++j)
 				{
 					TotalLength += (LineSegments[LineIndex][j - 1] - LineSegments[LineIndex][j]).Size();
 				}
-				MuscleLineSegmentRestLength[MuscleIndex].Add(TotalLength);
+				FMuscleStreamlineData StreamlineData;
+				StreamlineData.MuscleIndex = MuscleIndex;
+				StreamlineData.RestLength = TotalLength;
+				StreamlineData.Points = LineSegments[LineIndex];
+				OutStreamlines.Add(MoveTemp(StreamlineData));
 			}
 		}
-		
-		//Save streamline data
-		for (int32 MuscleIndex = 0; MuscleIndex < NumMuscles(); ++MuscleIndex)
+
+		// Save flat streamline data into the collection.
+		if (!IsConst())
 		{
-			FMuscleActivationData MuscleActivationData = GetMuscleActivationData(MuscleIndex);
-			MuscleActivationData.FiberStreamline = MuscleLineSegments[MuscleIndex];
-			MuscleActivationData.FiberStreamlineRestLength = MuscleLineSegmentRestLength[MuscleIndex];
-			UpdateMuscleActivationData(MuscleIndex, MuscleActivationData);
+			// Clear any previously authored streamline data so re-authoring is idempotent.
+			Collection->EmptyGroup(StreamlineGroupName);
+			Collection->EmptyGroup(StreamlinePointGroupName);
+			int32 TotalPoints = 0;
+			for (const FMuscleStreamlineData& StreamlineData : OutStreamlines)
+			{
+				TotalPoints += StreamlineData.Points.Num();
+			}
+			const int32 StreamlineStart = StreamlineMuscleIndexAttribute.AddElements(OutStreamlines.Num());
+			const int32 PointStart = StreamlinePointPositionAttribute.AddElements(TotalPoints);
+			TManagedArray<int32>& MuscleIndices = StreamlineMuscleIndexAttribute.Modify();
+			TManagedArray<float>& RestLengths = StreamlineRestLengthAttribute.Modify();
+			TManagedArray<int32>& PointStarts = StreamlinePointStartAttribute.Modify();
+			TManagedArray<int32>& PointCounts = StreamlinePointCountAttribute.Modify();
+			TManagedArray<FVector3f>& PointPositions = StreamlinePointPositionAttribute.Modify();
+			int32 PointCursor = PointStart;
+			for (int32 i = 0; i < OutStreamlines.Num(); ++i)
+			{
+				const FMuscleStreamlineData& StreamlineData = OutStreamlines[i];
+				MuscleIndices[StreamlineStart + i] = StreamlineData.MuscleIndex;
+				RestLengths[StreamlineStart + i] = StreamlineData.RestLength;
+				PointStarts[StreamlineStart + i] = PointCursor;
+				PointCounts[StreamlineStart + i] = StreamlineData.Points.Num();
+				for (const FVector3f& Point : StreamlineData.Points)
+				{
+					PointPositions[PointCursor++] = Point;
+				}
+			}
 		}
-		return MuscleLineSegments;
+		return OutStreamlines;
 	}
 
 	int32 FMuscleActivationFacade::AssignCurveName(const FString& CurveName, const FString& MuscleName)

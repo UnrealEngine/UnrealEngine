@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -8,7 +9,7 @@
 #include "SubstrateMaterial.h"
 #include "MaterialShared.h"
 #include "MaterialExpressionIO.h"
-#include "Materials/MaterialIREmitter.h"
+#include "Materials/MIR/MIREmitter.h"
 #include "Containers/Array.h"
 
 
@@ -266,6 +267,8 @@ struct FSubstrateTranslatorData : public FSubstrateTranslatorDataInterface
 		FString& DescriptionStringCommentForDebug,
 		FSubstrateDefines* OutSubstrateDefines
 	);
+
+	void EnableAnisotropy(bool bUsesAnisotropy);
 
 	FExpressionInput* GetThinTranslucentTransmittanceColor()	{ return ThinTranslucentTransmittanceColor; }
 	FExpressionInput* GetThinTranslucentSurfaceCoverage()		{ return ThinTranslucentSurfaceCoverage; }

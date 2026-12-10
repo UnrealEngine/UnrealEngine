@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "ElectraProtronPlayerImpl.h"
 #include "ElectraProtronPrivate.h"
@@ -256,7 +257,8 @@ void FElectraProtronPlayer::FImpl::FDecoderThread::SetPlaybackRange(TRange<FTime
 
 bool FElectraProtronPlayer::FImpl::FDecoderThread::HasReachedEnd()
 {
-	return bReachedEnd;
+	// The last sample was handed to the decoder; it can still hold frames until it has drained.
+	return bReachedEnd && !bIsDrainingAtEOS;
 }
 
 void FElectraProtronPlayer::FImpl::FDecoderThread::Pause()
@@ -633,6 +635,12 @@ void FElectraProtronPlayer::FImpl::FDecoderThread::DecodeOneFrame()
 						CurrentInputSample.Reset();
 						++SeekTimeNumFramesSkipped;
 					}
+					else if (bDecoderSupportsDroppingOutput && End <= X)
+					{
+						// Decoded only as a reference for frames up to the seek target. Its picture is never shown,
+						// so the decoder need not produce it (for Media Foundation that is a copy out of the decoder).
+						CurrentInputSample->DecAU.Flags |= EElectraDecoderFlags::DoNotOutput;
+					}
 				}
 			}
 
@@ -662,6 +670,13 @@ void FElectraProtronPlayer::FImpl::FDecoderThread::DecodeOneFrame()
 						CurrentInputSample->LoopIndex = LoopIndex;
 						InDecoderInput.Emplace(NextUserValue, MoveTemp(CurrentInputSample));
 						++NextUserValue;
+					}
+					else
+					{
+						// No output will come for it, but its bitstream metadata still applies to the frames that follow.
+						UpdateColorimetryAndHDRFromBitstream(CurrentInputSample->BSI);
+						CurrentInputSample.Reset();
+						++SeekTimeNumFramesDecoded;
 					}
 					bWaitForSyncSample = false;
 					bWarnedMissingSyncSample = false;
@@ -814,6 +829,13 @@ bool FElectraProtronPlayer::FImpl::FDecoderThread::HandleOutputFrame()
 			SeekTimeToDecodeTo = SeekTimeToHandleTo = PlaybackRange.GetLowerBoundValue();
 			SeekTimeNumFramesDecoded = SeekTimeNumFramesSkipped = 0;
 		}
+		else if (OutputStatus == IElectraDecoder::EOutputStatus::Error && bIsDrainingAtEOS)
+		{
+			// A decoder that failed while draining delivers nothing more, so the end is reached.
+			UE_LOGF(LogElectraProtron, Warning, "The decoder failed while draining at the end of the stream: %ls",
+				DecoderInstance->GetError().IsSet() ? *DecoderInstance->GetError().GetMessage() : TEXT("no error message"));
+			bIsDrainingAtEOS = false;
+		}
 	}
 	// Handle the output.
 	if (CurrentDecoderOutput.IsValid() && InputForCurrentDecoderOutput.IsValid() && Params.SampleQueueInterface.IsValid())
@@ -866,56 +888,7 @@ bool FElectraProtronPlayer::FImpl::FDecoderThread::HandleOutputFrame()
 			if (!bSendToOutput || (Params.SampleQueueInterface->CanEnqueueVideoSample(RawPTS) && Params.SampleQueueInterface->AreRequiredSamplesReady()))
 			{
 				// First perform any processing that needs to be done regardless of whether the output will be sent or not.
-
-				// Get information from the bitstream that the decoder does not provide.
-				if (DecoderBitstreamProcessor.IsValid())
-				{
-					TMap<FString, FVariant> BSIProperties;
-					DecoderBitstreamProcessor->SetPropertiesOnOutput(BSIProperties, InputForCurrentDecoderOutput->BSI);
-					if (BSIProperties.Num())
-					{
-						// Colorimetry?
-						TArray<uint8> CommonColorimetry(ElectraDecodersUtil::GetVariantValueUInt8Array(BSIProperties, IElectraDecoderBitstreamProcessorInfo::CommonColorimetry));
-						if (CommonColorimetry.Num() == sizeof(ElectraDecodersUtil::MPEG::FCommonColorimetry))
-						{
-							const ElectraDecodersUtil::MPEG::FCommonColorimetry& Colorimetry(*reinterpret_cast<const ElectraDecodersUtil::MPEG::FCommonColorimetry*>(CommonColorimetry.GetData()));
-							if (!CurrentColorimetry.IsSet())
-							{
-								CurrentColorimetry = Electra::MPEG::FColorimetryHelper();
-							}
-							CurrentColorimetry.GetValue().Update(Colorimetry.colour_primaries, Colorimetry.transfer_characteristics, Colorimetry.matrix_coeffs, Colorimetry.video_full_range_flag, Colorimetry.video_format);
-						}
-
-						// HDR parameters?
-						TArray<uint8> Mdcv(ElectraDecodersUtil::GetVariantValueUInt8Array(BSIProperties, IElectraDecoderBitstreamProcessorInfo::SeiMasteringDisplayColorVolume));
-						if (Mdcv.Num() == sizeof(ElectraDecodersUtil::MPEG::FSEImastering_display_colour_volume))
-						{
-							if (!CurrentHDR.IsSet())
-							{
-								CurrentHDR = Electra::MPEG::FHDRHelper();
-							}
-							CurrentHDR.GetValue().UpdateWith(*reinterpret_cast<const ElectraDecodersUtil::MPEG::FSEImastering_display_colour_volume*>(Mdcv.GetData()));
-						}
-						TArray<uint8> Clli(ElectraDecodersUtil::GetVariantValueUInt8Array(BSIProperties, IElectraDecoderBitstreamProcessorInfo::SeiContentLightLeveInfo));
-						if (Clli.Num() == sizeof(ElectraDecodersUtil::MPEG::FSEIcontent_light_level_info))
-						{
-							if (!CurrentHDR.IsSet())
-							{
-								CurrentHDR = Electra::MPEG::FHDRHelper();
-							}
-							CurrentHDR.GetValue().UpdateWith(*reinterpret_cast<const ElectraDecodersUtil::MPEG::FSEIcontent_light_level_info*>(Clli.GetData()));
-						}
-						TArray<uint8> Altc(ElectraDecodersUtil::GetVariantValueUInt8Array(BSIProperties, IElectraDecoderBitstreamProcessorInfo::SeiAlternateTransferCharacteristics));
-						if (Altc.Num() == sizeof(ElectraDecodersUtil::MPEG::FSEIalternative_transfer_characteristics))
-						{
-							if (!CurrentHDR.IsSet())
-							{
-								CurrentHDR = Electra::MPEG::FHDRHelper();
-							}
-							CurrentHDR.GetValue().UpdateWith(*reinterpret_cast<const ElectraDecodersUtil::MPEG::FSEIalternative_transfer_characteristics*>(Altc.GetData()));
-						}
-					}
-				}
+				UpdateColorimetryAndHDRFromBitstream(InputForCurrentDecoderOutput->BSI);
 
 				FTimespan PTS(RawPTS);
 				FTimespan Dur(RawDur);
@@ -1107,6 +1080,59 @@ bool FElectraProtronPlayer::FImpl::FDecoderThread::HandleOutputFrame()
 }
 
 
+void FElectraProtronPlayer::FImpl::FDecoderThread::UpdateColorimetryAndHDRFromBitstream(const TSharedPtr<IElectraDecoderBitstreamInfo, ESPMode::ThreadSafe>& InBSI)
+{
+	// Get information from the bitstream that the decoder does not provide.
+	if (!DecoderBitstreamProcessor.IsValid())
+	{
+		return;
+	}
+	TMap<FString, FVariant> BSIProperties;
+	DecoderBitstreamProcessor->SetPropertiesOnOutput(BSIProperties, InBSI);
+	if (BSIProperties.Num())
+	{
+		// Colorimetry?
+		TArray<uint8> CommonColorimetry(ElectraDecodersUtil::GetVariantValueUInt8Array(BSIProperties, IElectraDecoderBitstreamProcessorInfo::CommonColorimetry));
+		if (CommonColorimetry.Num() == sizeof(ElectraDecodersUtil::MPEG::FCommonColorimetry))
+		{
+			const ElectraDecodersUtil::MPEG::FCommonColorimetry& Colorimetry(*reinterpret_cast<const ElectraDecodersUtil::MPEG::FCommonColorimetry*>(CommonColorimetry.GetData()));
+			if (!CurrentColorimetry.IsSet())
+			{
+				CurrentColorimetry = Electra::MPEG::FColorimetryHelper();
+			}
+			CurrentColorimetry.GetValue().Update(Colorimetry.colour_primaries, Colorimetry.transfer_characteristics, Colorimetry.matrix_coeffs, Colorimetry.video_full_range_flag, Colorimetry.video_format);
+		}
+
+		// HDR parameters?
+		TArray<uint8> Mdcv(ElectraDecodersUtil::GetVariantValueUInt8Array(BSIProperties, IElectraDecoderBitstreamProcessorInfo::SeiMasteringDisplayColorVolume));
+		if (Mdcv.Num() == sizeof(ElectraDecodersUtil::MPEG::FSEImastering_display_colour_volume))
+		{
+			if (!CurrentHDR.IsSet())
+			{
+				CurrentHDR = Electra::MPEG::FHDRHelper();
+			}
+			CurrentHDR.GetValue().UpdateWith(*reinterpret_cast<const ElectraDecodersUtil::MPEG::FSEImastering_display_colour_volume*>(Mdcv.GetData()));
+		}
+		TArray<uint8> Clli(ElectraDecodersUtil::GetVariantValueUInt8Array(BSIProperties, IElectraDecoderBitstreamProcessorInfo::SeiContentLightLeveInfo));
+		if (Clli.Num() == sizeof(ElectraDecodersUtil::MPEG::FSEIcontent_light_level_info))
+		{
+			if (!CurrentHDR.IsSet())
+			{
+				CurrentHDR = Electra::MPEG::FHDRHelper();
+			}
+			CurrentHDR.GetValue().UpdateWith(*reinterpret_cast<const ElectraDecodersUtil::MPEG::FSEIcontent_light_level_info*>(Clli.GetData()));
+		}
+		TArray<uint8> Altc(ElectraDecodersUtil::GetVariantValueUInt8Array(BSIProperties, IElectraDecoderBitstreamProcessorInfo::SeiAlternateTransferCharacteristics));
+		if (Altc.Num() == sizeof(ElectraDecodersUtil::MPEG::FSEIalternative_transfer_characteristics))
+		{
+			if (!CurrentHDR.IsSet())
+			{
+				CurrentHDR = Electra::MPEG::FHDRHelper();
+			}
+			CurrentHDR.GetValue().UpdateWith(*reinterpret_cast<const ElectraDecodersUtil::MPEG::FSEIalternative_transfer_characteristics*>(Altc.GetData()));
+		}
+	}
+}
 
 void FElectraProtronPlayer::FImpl::FDecoderThread::DestroyDecoder()
 {
@@ -1121,6 +1147,7 @@ void FElectraProtronPlayer::FImpl::FDecoderThread::DestroyDecoder()
 		DecoderInstance->Close();
 		DecoderInstance.Reset();
 	}
+	bDecoderSupportsDroppingOutput = false;
 	if (DecoderBitstreamProcessor.IsValid())
 	{
 		DecoderBitstreamProcessor->Clear();
@@ -1223,6 +1250,9 @@ bool FElectraProtronPlayer::FImpl::FDecoderThread::CreateDecoder()
 		LastErrorMessage = DecoderInstance->GetError().GetMessage();
 		return false;
 	}
+	TMap<FString, FVariant> DecoderFeatures;
+	DecoderInstance->GetFeatures(DecoderFeatures);
+	bDecoderSupportsDroppingOutput = ElectraDecodersUtil::GetVariantValueSafeI64(DecoderFeatures, IElectraDecoderFeature::SupportsDroppingOutput, 0) != 0;
 	// Get the bitstream processor for this decoder, if it requires one.
 	DecoderBitstreamProcessor = DecoderInstance->CreateBitstreamProcessor();
 	return true;

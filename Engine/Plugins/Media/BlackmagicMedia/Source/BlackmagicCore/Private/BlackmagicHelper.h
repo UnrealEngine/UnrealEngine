@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -35,6 +36,10 @@ namespace BlackmagicDesign
 			static bool Is10Bits(BMDPixelFormat InPixelFormat);
 			static bool Is10Bits(EPixelFormat InPixelFormat);
 			static bool IsYUV(BMDPixelFormat InPixelFormat);
+			static bool IsRGB(EPixelFormat InPixelFormat);
+			// Divides a frame's byte stride into the horizontal unit the timecode burn-in expects:
+			// pixels for the 4 byte formats, 6-pixel blocks for v210.
+			static uint32_t GetStrideToWidthDivisor(EPixelFormat InPixelFormat);
 			static bool IsSDFormat(const BMDDisplayMode InMode);
 			static bool IsHDFormat(const BMDDisplayMode InMode);
 			static bool Is2kFormat(const BMDDisplayMode InMode);

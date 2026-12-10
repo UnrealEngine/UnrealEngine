@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 	Canvas.h: Unreal canvas definition.
@@ -643,6 +644,9 @@ private:
 	bool bScaledToRenderTarget;
 	/** Feature level that we are currently rendering with */
 	ERHIFeatureLevel::Type FeatureLevel;
+
+	/** Shader platform cached at construction from GShaderPlatformForFeatureLevel[FeatureLevel].*/
+	EShaderPlatform ShaderPlatform;
 
 	/** true, if Canvas should be rendered in stereo */
 	bool bStereoRendering;

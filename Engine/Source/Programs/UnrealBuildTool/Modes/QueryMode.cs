@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 using System;
 using System.Collections.Concurrent;
@@ -11,7 +12,6 @@ using System.Threading.Tasks;
 using EpicGames.Core;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
-using OpenTracing.Util;
 using UnrealBuildBase;
 
 namespace UnrealBuildTool
@@ -92,8 +92,7 @@ namespace UnrealBuildTool
 		public static string Name => "Query";
 		public static ToolModeOptions Options => ToolModeOptions.BuildPlatforms | ToolModeOptions.XmlConfig | ToolModeOptions.UseStartupTraceListener;
 
-		[CommandLine("-LogDirectory=")]
-		public DirectoryReference? LogDirectory = null;
+		public static string BaseLogName => "Log_Query";
 
 		[CommandLine("-OutputPath=")]
 		public FileReference? OutputPath = null;
@@ -127,28 +126,6 @@ namespace UnrealBuildTool
 		public Task<int> ExecuteAsync(CommandLineArguments Arguments, ILogger Logger)
 		{
 			Arguments.ApplyTo(this);
-
-			if (LogDirectory == null)
-			{
-				LogDirectory = DirectoryReference.Combine(Unreal.EngineProgramSavedDirectory, "UnrealBuildTool", "QueryMode");
-			}
-
-			DirectoryReference.CreateDirectory(LogDirectory);
-
-			string LogFileName;
-			switch (Query)
-			{
-				case QueryType.TargetDetails:
-					LogFileName = $"Log_{TargetName}_{TargetConfiguration}_{TargetPlatform}.txt";
-					break;
-				default:
-					LogFileName = $"Log_{Query}.txt";
-					break;
-
-			}
-
-			FileReference LogFile = FileReference.Combine(LogDirectory, LogFileName);
-			Log.AddFileWriter("DefaultLogTraceListener", LogFile);
 
 			XmlConfig.ApplyTo(BuildConfiguration);
 			Arguments.ApplyTo(BuildConfiguration);
@@ -271,7 +248,7 @@ namespace UnrealBuildTool
 							TargetDescriptors[0].IntermediateEnvironment = UnrealIntermediateEnvironment.Query;
 
 							UEBuildTarget CurrentTarget;
-							using (GlobalTracer.Instance.BuildSpan("UEBuildTarget.Create()").StartActive())
+							using (UbtTracer.StartActiveSpan("UEBuildTarget.Create()"))
 							{
 								bool bUsePrecompiled = false;
 
@@ -368,7 +345,7 @@ namespace UnrealBuildTool
 			try
 			{
 				UEBuildTarget CurrentTarget;
-				using (GlobalTracer.Instance.BuildSpan("UEBuildTarget.Create()").StartActive())
+				using (UbtTracer.StartActiveSpan("UEBuildTarget.Create()"))
 				{
 					bool bUsePrecompiled = false;
 
@@ -550,7 +527,7 @@ namespace UnrealBuildTool
 			try
 			{
 				UEBuildTarget CurrentTarget;
-				using (GlobalTracer.Instance.BuildSpan("UEBuildTarget.Create()").StartActive())
+				using (UbtTracer.StartActiveSpan("UEBuildTarget.Create()"))
 				{
 					bool bUsePrecompiled = false;
 

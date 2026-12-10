@@ -1,4 +1,5 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -9,6 +10,7 @@
 #include "SkeletonClipboard.generated.h"
 
 class USkeletonModifier;
+struct FBoneReference;
 
 /**
  * The functions below are helper functions that simplify usage of copying/pasting bones on a FReferenceSkeleton
@@ -32,6 +34,13 @@ namespace SkeletonClipboard
 	SKELETALMESHMODIFIERS_API void CopyBonesToClipboard(
 		const USkeletonModifier& InModifier, 
 		const TArray<FName>& InBonesToCopy);
+
+	/**
+	 * Copies InBonesReferencesToCopy into the clipboard as FBoneReference data. Unlike CopyBonesToClipboard this doesn't copy children.
+	 *
+	 * @param InBonesReferencesToCopy	The bone references to copy
+	 */
+	SKELETALMESHMODIFIERS_API void CopyBoneReferencesToClipboard(const TArray<FBoneReference>& InBonesReferencesToCopy);
 
 	/** DEPRECATED 5.8, instead use PasteBonesFromClipboard	 */
 	UE_DEPRECATED(5.8, "Instead use the PasteBonesFromClipboard that offers the bUsingGlobalTransforms argument")

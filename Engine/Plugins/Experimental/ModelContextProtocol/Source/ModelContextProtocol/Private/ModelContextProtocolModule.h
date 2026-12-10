@@ -1,8 +1,11 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
 #include "IModelContextProtocolModule.h"
+#include "IModelContextProtocolResourceProvider.h"
+#include "ModelContextProtocolToolsetRegistryAdapter.h"
 
 #include "HAL/CriticalSection.h"
 #include "UObject/GCObject.h"
@@ -10,6 +13,11 @@
 class FModelContextProtocolServer;
 struct IModelContextProtocolResourceProvider;
 struct IModelContextProtocolTool;
+
+namespace UE::ModelContextProtocol
+{
+	class FServerAccessor;
+}
 
 class FModelContextProtocolModule : public IModelContextProtocolModule, FGCObject
 {
@@ -21,10 +29,13 @@ public:
 	virtual bool RemoveTool(const TSharedRef<IModelContextProtocolTool>& Tool) override;
 	virtual FOnRefreshTools& OnRefreshTools() override { return OnRefreshToolsDelegate; }
 	virtual void RefreshTools() override;
+	virtual FOnGatherInstructions& OnGatherInstructions() override { return OnGatherInstructionsDelegate; }
+	[[nodiscard]] virtual TArray<FString> GatherInstructions() const override;
 
 	[[nodiscard]] virtual FModelContextProtocolServer* GetServer() override;
-	virtual void StartServer(uint32 Port = UE::ModelContextProtocol::DefaultServerPort, const FString& UrlPath = UE::ModelContextProtocol::DefaultServerUrlPath) override;
+	virtual void StartServer(uint32 Port, const FString& UrlPath) override;
 	virtual void StopServer() override;
+	virtual void AutoStartServer() override;
 
 	virtual void SetAnalyticsProvider(const TSharedPtr<IAnalyticsProviderET>& InAnalyticsProvider) override;
 	[[nodiscard]] virtual TSharedPtr<IAnalyticsProviderET> GetAnalyticsProvider() const override;
@@ -46,13 +57,27 @@ public:
 	virtual void AddReferencedObjects(FReferenceCollector& Collector) override;
 	virtual FString GetReferencerName() const override;
 	//~ End FGCObject implementation
+
+	/** See FToolsetRegistryToolAdapterManager::IsToolsetRegistrySubscriptionBound. */
+	bool IsToolsetRegistrySubscriptionBound() const { return ToolsetRegistryAdapterManager.IsToolsetRegistrySubscriptionBound(); }
+
+	friend class FModelContextProtocolServer;
+	friend class UE::ModelContextProtocol::FServerAccessor;
+
 protected:
 
+	DECLARE_MULTICAST_DELEGATE(FOnToolsListChanged);
+	DECLARE_MULTICAST_DELEGATE_OneParam(FOnResourceChanged, const FString&);
+
+	FDelegateHandle PostEngineInitHandle;
 	FOnRefreshTools OnRefreshToolsDelegate;
+	FOnToolsListChanged OnToolsListChangedDelegate;
+	FOnGatherInstructions OnGatherInstructionsDelegate;
 	TArray<TSharedRef<IModelContextProtocolTool>> Tools;
 	TArray<TSharedRef<IModelContextProtocolResourceProvider>> ResourceProviders;
+	TMap<IModelContextProtocolResourceProvider*, FDelegateHandle> ResourceProviderChangedHandles;
+	FOnResourceChanged OnResourceChangedDelegate;
 	TUniquePtr<FModelContextProtocolServer> Server;
-	FDelegateHandle OnRefreshToolsDelegateHandle;
 
 	/** Guards AnalyticsProvider and AnalyticsEventNamespace. Reads (RecordAnalyticsEvent)
 	 *  may occur from any thread via tool-completion callbacks; writes come from setter
@@ -60,4 +85,7 @@ protected:
 	mutable FCriticalSection AnalyticsMutex;
 	TSharedPtr<IAnalyticsProviderET> AnalyticsProvider;
 	FString AnalyticsEventNamespace = TEXT("ModelContextProtocol");
+
+	// Bridges ToolsetRegistry-registered tools into the MCP server
+	FToolsetRegistryToolAdapterManager ToolsetRegistryAdapterManager;
 };

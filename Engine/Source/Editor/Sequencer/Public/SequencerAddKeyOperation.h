@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -23,6 +24,7 @@ class ISequencerTrackEditor;
 class UMovieSceneSection;
 class UMovieSceneTrack;
 struct FFrameNumber;
+struct FSequencerFilterData;
 
 namespace UE::Sequencer
 {
@@ -54,11 +56,27 @@ struct FAddKeyOperation
 	 */
 	static UE_API FAddKeyOperation FromNodes(const TSet<TWeakViewModelPtr<IOutlinerExtension>>& InModels);
 
+	/**
+	 * Construct an operation using explicit filter data to determine which descendant key areas are keyable.
+	 *
+	 * @param InModels A set of all the models to key
+	 * @param InFilterData The filter data that decides which descendant key areas are keyable
+	 */
+	static UE_API FAddKeyOperation FromNodes(const TSet<TWeakViewModelPtr<IOutlinerExtension>>& InModels, const FSequencerFilterData& InFilterData);
+
 
 	/**
 	 * Construct an operation from a single display node. Every key area underneath this node will receive keys.
 	 */
 	static UE_API FAddKeyOperation FromNode(TWeakPtr<FViewModel> InModel);
+
+	/**
+	 * Construct an operation from a single display node using explicit filter data.
+	 *
+	 * @param InModel The display node to key
+	 * @param InFilterData The filter data that decides which descendant key areas are keyable
+	 */
+	static UE_API FAddKeyOperation FromNode(TWeakPtr<FViewModel> InModel, const FSequencerFilterData& InFilterData);
 
 
 	/**
@@ -89,25 +107,25 @@ private:
 	 *
 	 * @param InNodes     A set of nodes to add to this operation that contains no child nodes
 	 */
-	UE_API void AddPreFilteredNodes(TArrayView<const TWeakPtr<FViewModel>> InNodes);
+	void AddPreFilteredNodes(TArrayView<const TWeakPtr<FViewModel>> InNodes);
 
 
 	/**
 	 * Add any keyable areas to the list of potential things to key
 	 *
-	 * @param InTrackEditor         The track editor
+	 * @param InSectionOwner        The section owner whose sections provide the keyable areas
 	 * @param InKeyAnythingBeneath  A node to search within for key areas
 	 */
-	UE_API bool ConsiderKeyableAreas(TViewModelPtr<ISectionOwnerExtension> InSectionOwner, FViewModelPtr InKeyAnythingBeneath);
+	bool ConsiderKeyableAreas(TViewModelPtr<ISectionOwnerExtension> InSectionOwner, FViewModelPtr InKeyAnythingBeneath);
 
 
 	/**
 	 * Add key areas for a key area display node to this operation
 	 *
-	 * @param InTrackNode         The current track node
-	 * @param InKeyAreaNode       The key area node to add key areas from
+	 * @param InTrackEditor        The track editor responsible for the key areas
+	 * @param InChannelGroupModel  The channel group model to add key areas from
 	 */
-	UE_API bool ProcessKeyArea(ISequencerTrackEditor* InTrackEditor, TViewModelPtr<FChannelGroupModel> InChannelGroupModel);
+	bool ProcessKeyArea(ISequencerTrackEditor* InTrackEditor, TViewModelPtr<FChannelGroupModel> InChannelGroupModel);
 
 
 	/**
@@ -116,17 +134,43 @@ private:
 	 * @param InTrackEditor       The track editor responsible for the key area
 	 * @param InKeyArea           The key area to add
 	 */
-	UE_API bool ProcessKeyArea(ISequencerTrackEditor* InTrackEditor, TSharedPtr<IKeyArea> InKeyArea);
+	bool ProcessKeyArea(ISequencerTrackEditor* InTrackEditor, TSharedPtr<IKeyArea> InKeyArea);
 
 
 	/**
 	 * Retrieve the operation that relates to a specific track editor instance
 	 */
-	UE_API FKeyOperation& GetTrackOperation(ISequencerTrackEditor* TrackEditor);
+	FKeyOperation& GetTrackOperation(ISequencerTrackEditor* TrackEditor);
 
 private:
 
 	FAddKeyOperation() {}
+
+	/**
+	 * Shared implementation for the public FromNodes overloads
+	 *
+	 * @param InModels A set of all the models to key
+	 * @param InFilterData The filter data that decides which descendant key areas are keyable, or nullptr to use each node's cached filter state
+	 */
+	static FAddKeyOperation FromNodes(const TSet<TWeakViewModelPtr<IOutlinerExtension>>& InModels, const FSequencerFilterData* const InFilterData);
+
+	/**
+	 * Shared implementation for the public FromNode overloads.
+	 *
+	 * @param InModel The display node to key
+	 * @param InFilterData The filter data that decides which descendant key areas are keyable, or nullptr to use each node's cached filter state
+	 */
+	static FAddKeyOperation FromNode(const TWeakPtr<FViewModel>& InModel, const FSequencerFilterData* const InFilterData);
+
+	/**
+	 * Returns whether the node is excluded from keying, using FilterData when set and the node's cached filter state otherwise.
+	 * A null node is never excluded.
+	 */
+	bool IsNodeFilteredOut(const TViewModelPtr<IOutlinerExtension>& InNode) const;
+
+	/** Filter data that decides which key areas are keyable, or null to use each node's cached filter state.
+	 * Only read while a factory builds the operation and cleared before the factory returns. */
+	const FSequencerFilterData* FilterData = nullptr;
 
 	/** Map of key operations stored by their track editor. */
 	TMap<ISequencerTrackEditor*, FKeyOperation> OperationsByTrackEditor;

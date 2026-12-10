@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -20,6 +21,9 @@ struct FInteractionValidator
 
 	const UObject* ValidatingAnimContext = nullptr;
 	FInteractionIsland* ValidatingIsland = nullptr;
+	// Set by the constructors when the PoseSearch.Interaction.EnableValidator CVar is false so
+	// the destructor knows to skip its counter bookkeeping.
+	bool bSkipValidation = false;
 };
 
 #define CheckInteractionThreadSafety(ValidationContext) const FInteractionValidator InteractionValidator(ValidationContext)

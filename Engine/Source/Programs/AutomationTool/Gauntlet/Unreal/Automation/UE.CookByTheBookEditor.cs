@@ -1,11 +1,11 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 using Gauntlet;
 using System.IO;
 using System.Linq;
 using System.Text;
 using UnrealBuildTool;
-using Log = Gauntlet.Log;
 
 namespace UE
 {
@@ -27,10 +27,13 @@ namespace UE
 		protected string BaseEditorCommandLine = " -run=cook -log";
 		protected UnrealLogStreamParser EditorLogParser;
 		protected Checker Checker;
-		protected bool IsZenStoreUsed;
+		protected CookRunConfig[] CookRuns;
+
+		protected virtual CookRunConfig CurrentCookRun => CookRuns.FirstOrDefault();
 
 		public CookByTheBookEditor(UnrealTestContext InContext) : base(InContext)
 		{
+			CookRuns = [new CookRunConfig()];
 			CleanContentDir();
 		}
 
@@ -49,7 +52,14 @@ namespace UE
 
 			Config.AllRolesExit = true;
 
-			SetEditorRole(Config, false);
+			if (CurrentCookRun is null)
+			{
+				ReportError("An editor role must be configured");
+				CompleteTest(TestResult.Failed);
+				return Config;
+			}
+
+			SetEditorRole(Config, false, CurrentCookRun);
 
 			return Config;
 		}
@@ -109,12 +119,13 @@ namespace UE
 			return base.GetExitCodeAndReason(InReason, InLog, InArtifacts, out ExitReason, out ExitCode);
 		}
 
-		protected void SetEditorRole(UnrealTestConfiguration Config, bool IsDeferred)
+		protected void SetEditorRole(UnrealTestConfiguration Config, bool IsDeferred, CookRunConfig RunConfig)
 		{
 			string TargetPlatformName = GetTargetPlatformName();
-			string ZenStoreArg = IsZenStoreUsed ? "-zenstore" : "-skipzenstore";
+			string ZenStoreArg = RunConfig.IsZenStoreUsed ? "-zenstore" : "-skipzenstore";
+			string IncrementalCookArg = RunConfig.IsIncrementalCook ? " -cookincremental" : "";
 			UnrealTestRole EditorRole = CookHelpers.AddRequiredRole(Config, UnrealTargetRole.Editor);
-			EditorRole.CommandLine += $@" {BaseEditorCommandLine} -targetplatform={TargetPlatformName} {ZenStoreArg}";
+			EditorRole.CommandLine += $@" {BaseEditorCommandLine} -targetplatform={TargetPlatformName} {ZenStoreArg} {IncrementalCookArg}";
 			EditorRole.DeferredLaunch = IsDeferred;
 		}
 
@@ -125,7 +136,7 @@ namespace UE
 				TargetPlatform = GetTargetPlatform(),
 				TargetPlatformName = GetTargetPlatformName(),
 				ProjectName = Context.Options.Project,
-				IsZenStoreUsed = IsZenStoreUsed
+				IsZenStoreUsed = CurrentCookRun.IsZenStoreUsed
 			};
 
 			CookedContentProviderFactory ContentProviderFactory = new CookedContentProviderFactory(Config);
@@ -298,6 +309,12 @@ namespace UE
 		{
 			MarkTestComplete();
 			SetUnrealTestResult(TestResult);
+		}
+
+		protected class CookRunConfig
+		{
+			public bool IsZenStoreUsed { get; init; }
+			public bool IsIncrementalCook { get; init; }
 		}
 	}
 }

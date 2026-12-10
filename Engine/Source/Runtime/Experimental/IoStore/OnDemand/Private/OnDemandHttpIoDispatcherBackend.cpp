@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "OnDemandHttpIoDispatcherBackend.h"
 
@@ -335,6 +336,8 @@ void FHttpIoDispatcherBackend::CompleteRequest(FResolvedRequest& ResolvedRequest
 			return FResolvedRequest::Release(&ResolvedRequest);
 		}
 	}
+
+	TRACE_CPUPROFILER_EVENT_SCOPE(FHttpIoDispatcherBackend::CompleteRequest);
 
 	check(ResolvedRequest.DispatcherRequest != nullptr);
 	FIoBuffer Chunk						= HttpResponse.GetBody();

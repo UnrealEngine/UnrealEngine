@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
  
 #include "Iris/ReplicationSystem/ReplicationSystem.h"
 #include "Iris/Core/IrisCsv.h"
@@ -1223,13 +1224,17 @@ void UReplicationSystem::PostSendUpdate()
 		UDataStream::FUpdateParameters DataStreamUpdateParams = { .UpdateType = UDataStream::EUpdateType::PostTickFlush };
 		Impl->UpdateDataStreams(DataStreamUpdateParams);
 
+#if UE_NET_IRIS_TYPE_STATS_ENABLED
+		{
+			FNetTypeStats& TypeStats = Impl->ReplicationSystemInternal.GetNetTypeStats();
+			TypeStats.ReportStats(GetId(), GFrameCounter);
+		}
+#endif
+
 #if UE_NET_IRIS_CSV_STATS
 		{
 			FNetSendStats& SendStats = Impl->ReplicationSystemInternal.GetSendStats();
 			SendStats.ReportCsvStats();
-
-			FNetTypeStats& TypeStats = Impl->ReplicationSystemInternal.GetNetTypeStats();
-			TypeStats.ReportCSVStats();
 
 			FReplicationStats& ReplicationStats = Impl->ReplicationSystemInternal.GetTickReplicationStats();
 			ReplicationStats.ReportCSVStats();

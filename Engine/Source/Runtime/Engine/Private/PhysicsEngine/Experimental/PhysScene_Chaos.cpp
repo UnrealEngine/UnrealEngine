@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Physics/Experimental/PhysScene_Chaos.h"
 
@@ -1133,63 +1134,77 @@ FORCEINLINE void FPhysScene_Chaos::HandleEachCollisionEvent(const TArray<int32>&
 void FPhysScene_Chaos::HandleCollisionEvents(const Chaos::FCollisionEventData& Event)
 {
 	QUICK_SCOPE_CYCLE_COUNTER(STAT_HandleCollisionEvents);
-	ContactPairToPendingNotifyMap.Reset();
 
-	TMap<IPhysicsProxyBase*, TArray<int32>> const& PhysicsProxyToCollisionIndicesMap = Event.PhysicsProxyToCollisionIndices.PhysicsProxyToIndicesMap;
-	Chaos::FCollisionDataArray const& CollisionData = Event.CollisionData.AllCollisionsArray;
-	const Chaos::FReal MinDeltaVelocityThreshold = UPhysicsSettings::Get()->MinDeltaVelocityForHitEvents;
-	int32 NumCollisions = CollisionData.Num();
-
-	if (NumCollisions > 0 && LastEventDispatchTime < Event.CollisionData.TimeCreated)
+	auto HandleCollisionEventsCallback = [this, &Event]()
 	{
-		LastEventDispatchTime = Event.CollisionData.TimeCreated;
+		ContactPairToPendingNotifyMap.Reset();
 
-		UE_CHAOS_ASYNC_INITBODY_READSCOPELOCK(CollisionEventRegistrationsLock);
-		// Iterate through the smallest between events registration and physics proxies
-		if (PhysicsProxyToCollisionIndicesMap.Num() <= CollisionEventRegistrations.Num())
+		TMap<IPhysicsProxyBase*, TArray<int32>> const& PhysicsProxyToCollisionIndicesMap = Event.PhysicsProxyToCollisionIndices.PhysicsProxyToIndicesMap;
+		Chaos::FCollisionDataArray const& CollisionData = Event.CollisionData.AllCollisionsArray;
+		const Chaos::FReal MinDeltaVelocityThreshold = UPhysicsSettings::Get()->MinDeltaVelocityForHitEvents;
+		int32 NumCollisions = CollisionData.Num();
+
+		if (NumCollisions > 0 && LastEventDispatchTime < Event.CollisionData.TimeCreated)
 		{
-			for (const TPair<IPhysicsProxyBase*, TArray<int32>>& Pair : PhysicsProxyToCollisionIndicesMap)
+			LastEventDispatchTime = Event.CollisionData.TimeCreated;
+
+			UE_CHAOS_ASYNC_INITBODY_READSCOPELOCK(CollisionEventRegistrationsLock);
+			// Iterate through the smallest between events registration and physics proxies
+			if (PhysicsProxyToCollisionIndicesMap.Num() <= CollisionEventRegistrations.Num())
 			{
-				IPhysicsProxyBase*  PhysicsProxy0 = Pair.Key;
-				const TArray<int32>& CollisionIndices = Pair.Value;
-
-				UPrimitiveComponent* Comp0 = GetOwningComponent<UPrimitiveComponent>(PhysicsProxy0);
-
-				if (Comp0 != nullptr && CollisionEventRegistrations.Contains(Comp0))
+				for (const TPair<IPhysicsProxyBase*, TArray<int32>>& Pair : PhysicsProxyToCollisionIndicesMap)
 				{
-					HandleEachCollisionEvent(CollisionIndices, PhysicsProxy0, Comp0, CollisionData, MinDeltaVelocityThreshold);
+					IPhysicsProxyBase*  PhysicsProxy0 = Pair.Key;
+					const TArray<int32>& CollisionIndices = Pair.Value;
+
+					UPrimitiveComponent* Comp0 = GetOwningComponent<UPrimitiveComponent>(PhysicsProxy0);
+
+					if (Comp0 != nullptr && CollisionEventRegistrations.Contains(Comp0))
+					{
+						HandleEachCollisionEvent(CollisionIndices, PhysicsProxy0, Comp0, CollisionData, MinDeltaVelocityThreshold);
+					}
 				}
 			}
-		}
-		else
-		{
-			// look through all the components that someone is interested in, and see if they had a collision
-			// note that we only need to care about the interaction from the POV of the registered component,
-			// since if anyone wants notifications for the other component it hit, it's also registered and we'll get to that elsewhere in the list
-			for (UPrimitiveComponent* const Comp0 : CollisionEventRegistrations)
+			else
 			{
-				const TArray<IPhysicsProxyBase*>* PhysicsProxyArray = GetOwnedPhysicsProxies(Comp0);
-
-				if (PhysicsProxyArray)
+				// look through all the components that someone is interested in, and see if they had a collision
+				// note that we only need to care about the interaction from the POV of the registered component,
+				// since if anyone wants notifications for the other component it hit, it's also registered and we'll get to that elsewhere in the list
+				for (UPrimitiveComponent* const Comp0 : CollisionEventRegistrations)
 				{
-					for (IPhysicsProxyBase* PhysicsProxy0 : *PhysicsProxyArray)
+					const TArray<IPhysicsProxyBase*>* PhysicsProxyArray = GetOwnedPhysicsProxies(Comp0);
+
+					if (PhysicsProxyArray)
 					{
-						TArray<int32> const* const CollisionIndices = PhysicsProxyToCollisionIndicesMap.Find(PhysicsProxy0);
-						if (CollisionIndices)
+						for (IPhysicsProxyBase* PhysicsProxy0 : *PhysicsProxyArray)
 						{
-							HandleEachCollisionEvent(*CollisionIndices, PhysicsProxy0, Comp0, CollisionData, MinDeltaVelocityThreshold);
+							TArray<int32> const* const CollisionIndices = PhysicsProxyToCollisionIndicesMap.Find(PhysicsProxy0);
+							if (CollisionIndices)
+							{
+								HandleEachCollisionEvent(*CollisionIndices, PhysicsProxy0, Comp0, CollisionData, MinDeltaVelocityThreshold);
+							}
 						}
 					}
 				}
 			}
 		}
-	}
 
-	// Tell the world and actors about the collisions
-	DispatchPendingCollisionNotifies();
+		// Tell the world and actors about the collisions
+		DispatchPendingCollisionNotifies();
 
-	HandleGlobalCollisionEvent(CollisionData);
+		HandleGlobalCollisionEvent(CollisionData);
+	};
 
+	// Event dispatch resolves TWeakObjectPtr<UPrimitiveComponent>/<AActor> entries that may
+	// reference objects migrated to another server. The remote object resolver requires an
+	// active transaction (asserts on TransferQueue->ActiveRequest in MigrateObjectFromRemoteServer),
+	// so wrap the handler body in ExecuteTransactional when remote object handles are enabled.
+#if UE_WITH_REMOTE_OBJECT_HANDLE && UE_AUTORTFM
+	static FName TransactionalWorkName("FPhysScene_Chaos::HandleCollisionEvents");
+	UE::RemoteExecutor::ExecuteTransactional(TransactionalWorkName, HandleCollisionEventsCallback);
+#else
+	HandleCollisionEventsCallback();
+#endif
 }
 
 void FPhysScene_Chaos::DispatchPendingCollisionNotifies()
@@ -1295,118 +1310,174 @@ void FPhysScene_Chaos::HandleBreakingEvents(const Chaos::FBreakingEventData& Eve
 {
 	QUICK_SCOPE_CYCLE_COUNTER(STAT_HandleGlobalBreakingEvents);
 
-	if (Event.BreakingData.bHasGlobalEvent && LastBreakEventDispatchTime < Event.BreakingData.TimeCreated)
+	auto HandleBreakingEventsCallback = [this, &Event]()
 	{
-		LastBreakEventDispatchTime = Event.BreakingData.TimeCreated;
-		Chaos::FBreakingDataArray const& BreakingDataArray = Event.BreakingData.AllBreakingsArray;
-		TArray<FChaosBreakEvent> PendingBreakEvents;
-		for (const Chaos::FBreakingData& BreakingData: BreakingDataArray)
+		if (Event.BreakingData.bHasGlobalEvent && LastBreakEventDispatchTime < Event.BreakingData.TimeCreated)
 		{
-			if ((BreakingData.EmitterFlag & Chaos::EventEmitterFlag::GlobalDispatcher) && BreakingData.Proxy)
+			LastBreakEventDispatchTime = Event.BreakingData.TimeCreated;
+			Chaos::FBreakingDataArray const& BreakingDataArray = Event.BreakingData.AllBreakingsArray;
+			TArray<FChaosBreakEvent> PendingBreakEvents;
+			for (const Chaos::FBreakingData& BreakingData: BreakingDataArray)
 			{
-				UPrimitiveComponent* Comp = GetOwningComponent<UPrimitiveComponent>(BreakingData.Proxy);
-				FChaosBreakEvent& BreakEvent = PendingBreakEvents.Emplace_GetRef(BreakingData);
-				BreakEvent.Component = Comp;
+				if ((BreakingData.EmitterFlag & Chaos::EventEmitterFlag::GlobalDispatcher) && BreakingData.Proxy)
+				{
+					UPrimitiveComponent* Comp = GetOwningComponent<UPrimitiveComponent>(BreakingData.Proxy);
+					FChaosBreakEvent& BreakEvent = PendingBreakEvents.Emplace_GetRef(BreakingData);
+					BreakEvent.Component = Comp;
+				}
+			}
+			if (PendingBreakEvents.Num() > 0)
+			{
+				ChaosEventRelay->DispatchPhysicsBreakEvents(PendingBreakEvents);
 			}
 		}
-		if (PendingBreakEvents.Num() > 0)
-		{
-			ChaosEventRelay->DispatchPhysicsBreakEvents(PendingBreakEvents);
-		}
-	}
+	};
+
+	// Event dispatch resolves TWeakObjectPtr<UPrimitiveComponent>/<AActor> entries that may
+	// reference objects migrated to another server. The remote object resolver requires an
+	// active transaction (asserts on TransferQueue->ActiveRequest in MigrateObjectFromRemoteServer),
+	// so wrap the handler body in ExecuteTransactional when remote object handles are enabled.
+#if UE_WITH_REMOTE_OBJECT_HANDLE && UE_AUTORTFM
+	static FName TransactionalWorkName("FPhysScene_Chaos::HandleBreakingEvents");
+	UE::RemoteExecutor::ExecuteTransactional(TransactionalWorkName, HandleBreakingEventsCallback);
+#else
+	HandleBreakingEventsCallback();
+#endif
 }
 
 void FPhysScene_Chaos::HandleRemovalEvents(const Chaos::FRemovalEventData& Event)
 {
 	QUICK_SCOPE_CYCLE_COUNTER(STAT_HandleGlobalRemovalEvents);
-	
-	const float RemovalDataTimestamp = Event.RemovalData.TimeCreated;
-	if (RemovalDataTimestamp > LastRemovalEventDispatchTime)
+
+	auto HandleRemovalEventsCallback = [this, &Event]()
 	{
-		LastRemovalEventDispatchTime = RemovalDataTimestamp;
-		TArray<FChaosRemovalEvent> PendingRemovalEvents;
-		Chaos::FRemovalDataArray const& RemovalData = Event.RemovalData.AllRemovalArray;
-		for (Chaos::FRemovalData const& RemovalDataItem : RemovalData)
+		const float RemovalDataTimestamp = Event.RemovalData.TimeCreated;
+		if (RemovalDataTimestamp > LastRemovalEventDispatchTime)
 		{
-			if (RemovalDataItem.Proxy)
+			LastRemovalEventDispatchTime = RemovalDataTimestamp;
+			TArray<FChaosRemovalEvent> PendingRemovalEvents;
+			Chaos::FRemovalDataArray const& RemovalData = Event.RemovalData.AllRemovalArray;
+			for (Chaos::FRemovalData const& RemovalDataItem : RemovalData)
 			{
-				UPrimitiveComponent* Comp = GetOwningComponent<UPrimitiveComponent>(RemovalDataItem.Proxy);
-				if (GlobalRemovalEventRegistrations.Contains(Comp))
+				if (RemovalDataItem.Proxy)
 				{
-					FChaosRemovalEvent& RemovalEvent = PendingRemovalEvents.AddZeroed_GetRef();
-					RemovalEvent.Component = Comp;
-					RemovalEvent.Location = RemovalDataItem.Location;
-					RemovalEvent.Mass = RemovalDataItem.Mass;
+					UPrimitiveComponent* Comp = GetOwningComponent<UPrimitiveComponent>(RemovalDataItem.Proxy);
+					if (GlobalRemovalEventRegistrations.Contains(Comp))
+					{
+						FChaosRemovalEvent& RemovalEvent = PendingRemovalEvents.AddZeroed_GetRef();
+						RemovalEvent.Component = Comp;
+						RemovalEvent.Location = RemovalDataItem.Location;
+						RemovalEvent.Mass = RemovalDataItem.Mass;
+					}
 				}
 			}
+			if (PendingRemovalEvents.Num() > 0)
+			{
+				ChaosEventRelay->DispatchPhysicsRemovalEvents(PendingRemovalEvents);
+			}
 		}
-		if (PendingRemovalEvents.Num() > 0)
-		{
-			ChaosEventRelay->DispatchPhysicsRemovalEvents(PendingRemovalEvents);
-		}
-	}
+	};
+
+	// Event dispatch resolves TWeakObjectPtr<UPrimitiveComponent>/<AActor> entries that may
+	// reference objects migrated to another server. The remote object resolver requires an
+	// active transaction (asserts on TransferQueue->ActiveRequest in MigrateObjectFromRemoteServer),
+	// so wrap the handler body in ExecuteTransactional when remote object handles are enabled.
+#if UE_WITH_REMOTE_OBJECT_HANDLE && UE_AUTORTFM
+	static FName TransactionalWorkName("FPhysScene_Chaos::HandleRemovalEvents");
+	UE::RemoteExecutor::ExecuteTransactional(TransactionalWorkName, HandleRemovalEventsCallback);
+#else
+	HandleRemovalEventsCallback();
+#endif
 }
 
 void FPhysScene_Chaos::HandleCrumblingEvents(const Chaos::FCrumblingEventData& Event)
 {
 	QUICK_SCOPE_CYCLE_COUNTER(STAT_HandleGlobalCrumblingEvents);
 
-	const float CrumblingDataTimestamp = Event.CrumblingData.TimeCreated;
-	if (Event.CrumblingData.bHasGlobalEvent && CrumblingDataTimestamp > LastCrumblingEventDispatchTime)
+	auto HandleCrumblingEventsCallback = [this, &Event]()
 	{
-		LastCrumblingEventDispatchTime = CrumblingDataTimestamp;
-		TArray<FChaosCrumblingEvent> PendingCrumblingEvent;
-		for (const Chaos::FCrumblingData& CrumblingDataItem : Event.CrumblingData.AllCrumblingsArray)
+		const float CrumblingDataTimestamp = Event.CrumblingData.TimeCreated;
+		if (Event.CrumblingData.bHasGlobalEvent && CrumblingDataTimestamp > LastCrumblingEventDispatchTime)
 		{
-			if ((CrumblingDataItem.EmitterFlag & Chaos::EventEmitterFlag::GlobalDispatcher) && CrumblingDataItem.Proxy)
+			LastCrumblingEventDispatchTime = CrumblingDataTimestamp;
+			TArray<FChaosCrumblingEvent> PendingCrumblingEvent;
+			for (const Chaos::FCrumblingData& CrumblingDataItem : Event.CrumblingData.AllCrumblingsArray)
 			{
-				FChaosCrumblingEvent& CrumblingEvent = PendingCrumblingEvent.AddZeroed_GetRef();
-				CrumblingEvent.Component = GetOwningComponent<UPrimitiveComponent>(CrumblingDataItem.Proxy);
-				CrumblingEvent.Location = CrumblingDataItem.Location;
-				CrumblingEvent.Orientation = CrumblingDataItem.Orientation;
-				CrumblingEvent.LinearVelocity = CrumblingDataItem.LinearVelocity;
-				CrumblingEvent.AngularVelocity = CrumblingDataItem.AngularVelocity;
-				CrumblingEvent.Mass = static_cast<float>(CrumblingDataItem.Mass);
-				CrumblingEvent.LocalBounds = FBox(CrumblingDataItem.LocalBounds.Min(), CrumblingDataItem.LocalBounds.Max());
-				CrumblingEvent.Children = CrumblingDataItem.Children;
+				if ((CrumblingDataItem.EmitterFlag & Chaos::EventEmitterFlag::GlobalDispatcher) && CrumblingDataItem.Proxy)
+				{
+					FChaosCrumblingEvent& CrumblingEvent = PendingCrumblingEvent.AddZeroed_GetRef();
+					CrumblingEvent.Component = GetOwningComponent<UPrimitiveComponent>(CrumblingDataItem.Proxy);
+					CrumblingEvent.Location = CrumblingDataItem.Location;
+					CrumblingEvent.Orientation = CrumblingDataItem.Orientation;
+					CrumblingEvent.LinearVelocity = CrumblingDataItem.LinearVelocity;
+					CrumblingEvent.AngularVelocity = CrumblingDataItem.AngularVelocity;
+					CrumblingEvent.Mass = static_cast<float>(CrumblingDataItem.Mass);
+					CrumblingEvent.LocalBounds = FBox(CrumblingDataItem.LocalBounds.Min(), CrumblingDataItem.LocalBounds.Max());
+					CrumblingEvent.Children = CrumblingDataItem.Children;
+				}
+			}
+			if (PendingCrumblingEvent.Num() > 0)
+			{
+				ChaosEventRelay->DispatchPhysicsCrumblingEvents(PendingCrumblingEvent);
 			}
 		}
-		if (PendingCrumblingEvent.Num() > 0)
-		{
-			ChaosEventRelay->DispatchPhysicsCrumblingEvents(PendingCrumblingEvent);
-		}
-	}
+	};
+
+	// Event dispatch resolves TWeakObjectPtr<UPrimitiveComponent>/<AActor> entries that may
+	// reference objects migrated to another server. The remote object resolver requires an
+	// active transaction (asserts on TransferQueue->ActiveRequest in MigrateObjectFromRemoteServer),
+	// so wrap the handler body in ExecuteTransactional when remote object handles are enabled.
+#if UE_WITH_REMOTE_OBJECT_HANDLE && UE_AUTORTFM
+	static FName TransactionalWorkName("FPhysScene_Chaos::HandleCrumblingEvents");
+	UE::RemoteExecutor::ExecuteTransactional(TransactionalWorkName, HandleCrumblingEventsCallback);
+#else
+	HandleCrumblingEventsCallback();
+#endif
 }
 
 void FPhysScene_Chaos::HandleTrailingEvents(const Chaos::FTrailingEventData& Event)
 {
 	QUICK_SCOPE_CYCLE_COUNTER(STAT_HandleGlobalTrailingEvents);
 
-	const float TrailingDataTimestamp = Event.TrailingData.TimeCreated;
-	if (Event.TrailingData.bHasGlobalEvent && TrailingDataTimestamp > LastTrailingEventDispatchTime)
+	auto HandleTrailingEventsCallback = [this, &Event]()
 	{
-		LastTrailingEventDispatchTime = TrailingDataTimestamp;
-		TArray<FChaosTrailingEvent> PendingTrailingEvent;
-		for (const Chaos::FTrailingData& TrailingDataItem : Event.TrailingData.AllTrailingsArray)
+		const float TrailingDataTimestamp = Event.TrailingData.TimeCreated;
+		if (Event.TrailingData.bHasGlobalEvent && TrailingDataTimestamp > LastTrailingEventDispatchTime)
 		{
-			if ((TrailingDataItem.EmitterFlag & Chaos::EventEmitterFlag::GlobalDispatcher) && TrailingDataItem.Proxy)
+			LastTrailingEventDispatchTime = TrailingDataTimestamp;
+			TArray<FChaosTrailingEvent> PendingTrailingEvent;
+			for (const Chaos::FTrailingData& TrailingDataItem : Event.TrailingData.AllTrailingsArray)
 			{
-				FChaosTrailingEvent& TrailingEvent = PendingTrailingEvent.AddZeroed_GetRef();
-				TrailingEvent.Component = GetOwningComponent<UPrimitiveComponent>(TrailingDataItem.Proxy);
-				TrailingEvent.Location = TrailingDataItem.Location;
-				TrailingEvent.Orientation = TrailingDataItem.Orientation;
-				TrailingEvent.LinearVelocity = TrailingDataItem.Velocity;
-				TrailingEvent.AngularVelocity = TrailingDataItem.AngularVelocity;
-				TrailingEvent.Mass = static_cast<float>(TrailingDataItem.Mass);
-				TrailingEvent.LocalBounds = FBox(TrailingDataItem.BoundingBox.Min(), TrailingDataItem.BoundingBox.Max());
-				TrailingEvent.Index = TrailingDataItem.TransformGroupIndex;
+				if ((TrailingDataItem.EmitterFlag & Chaos::EventEmitterFlag::GlobalDispatcher) && TrailingDataItem.Proxy)
+				{
+					FChaosTrailingEvent& TrailingEvent = PendingTrailingEvent.AddZeroed_GetRef();
+					TrailingEvent.Component = GetOwningComponent<UPrimitiveComponent>(TrailingDataItem.Proxy);
+					TrailingEvent.Location = TrailingDataItem.Location;
+					TrailingEvent.Orientation = TrailingDataItem.Orientation;
+					TrailingEvent.LinearVelocity = TrailingDataItem.Velocity;
+					TrailingEvent.AngularVelocity = TrailingDataItem.AngularVelocity;
+					TrailingEvent.Mass = static_cast<float>(TrailingDataItem.Mass);
+					TrailingEvent.LocalBounds = FBox(TrailingDataItem.BoundingBox.Min(), TrailingDataItem.BoundingBox.Max());
+					TrailingEvent.Index = TrailingDataItem.TransformGroupIndex;
+				}
+			}
+			if (PendingTrailingEvent.Num() > 0)
+			{
+				ChaosEventRelay->DispatchPhysicsTrailingEvents(PendingTrailingEvent);
 			}
 		}
-		if (PendingTrailingEvent.Num() > 0)
-		{
-			ChaosEventRelay->DispatchPhysicsTrailingEvents(PendingTrailingEvent);
-		}
-	}
+	};
+
+	// Event dispatch resolves TWeakObjectPtr<UPrimitiveComponent>/<AActor> entries that may
+	// reference objects migrated to another server. The remote object resolver requires an
+	// active transaction (asserts on TransferQueue->ActiveRequest in MigrateObjectFromRemoteServer),
+	// so wrap the handler body in ExecuteTransactional when remote object handles are enabled.
+#if UE_WITH_REMOTE_OBJECT_HANDLE && UE_AUTORTFM
+	static FName TransactionalWorkName("FPhysScene_Chaos::HandleTrailingEvents");
+	UE::RemoteExecutor::ExecuteTransactional(TransactionalWorkName, HandleTrailingEventsCallback);
+#else
+	HandleTrailingEventsCallback();
+#endif
 }
 
 
@@ -1511,6 +1582,11 @@ void FPhysScene_Chaos::RegisterForReplicationCache(UPrimitiveComponent* RootComp
 
 void FPhysScene_Chaos::CreatePhysicsReplicationQuantization()
 {
+	if (!UE::PhysicsReplicationQuantization::IsEnabled())
+	{
+		return;
+	}
+
 	if (!PhysicsReplicationQuantization)
 	{
 		PhysicsReplicationQuantization = MakeUnique<FPhysicsReplicationQuantization>(this);

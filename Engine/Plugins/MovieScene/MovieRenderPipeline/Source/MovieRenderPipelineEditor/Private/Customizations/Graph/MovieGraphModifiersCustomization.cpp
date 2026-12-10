@@ -1,7 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "MovieGraphModifiersCustomization.h"
 
+#include "Customizations/Graph/MovieGraphConnectedPinUtils.h"
 #include "DetailCategoryBuilder.h"
 #include "DetailLayoutBuilder.h"
 #include "DetailWidgetRow.h"
@@ -27,6 +29,9 @@ void FMovieGraphModifiersCustomization::CustomizeDetails(IDetailLayoutBuilder& I
 	{
 		return;
 	}
+
+	// Disable any node property whose input pin is connected (the value comes from the connection, not the details panel).
+	UE::MovieRenderPipelineEditor::ApplyConnectedPinLockToNodeProperties(InDetailBuilder);
 
 	// Replace the "Collection" category row with a custom whole-row widget which includes an add-collection button
 	IDetailCategoryBuilder& CollectionCategory = InDetailBuilder.EditCategory(FName("Collection"), FText::GetEmpty(), ECategoryPriority::Uncommon);

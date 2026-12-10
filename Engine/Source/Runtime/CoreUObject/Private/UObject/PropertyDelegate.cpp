@@ -1,8 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "CoreMinimal.h"
 #include "UObject/ObjectMacros.h"
 #include "UObject/Class.h"
+#include "UObject/DynamicDelegatePayload.h"
 #include "UObject/ObjectInstancingGraph.h"
 #include "UObject/UnrealType.h"
 #include "UObject/UnrealTypePrivate.h"
@@ -83,7 +85,10 @@ bool FDelegateProperty::Identical(TNotNull<const void*> A, const void* B, uint32
 
 void FDelegateProperty::SerializeItem(FStructuredArchive::FSlot Slot, TNotNull<void*> Value, void const* Defaults) const
 {
-	Slot << *GetPropertyValuePtr(Value);
+#if UE_USE_DYNAMIC_DELEGATE_PAYLOADS
+	UE::Core::Private::FDelegatePayloadSchema Schema = UE::CoreUObject::Private::BuildSchemaFromUFunction(SignatureFunction);
+#endif
+	SerializeScriptDelegateWithSchema(Slot, *GetPropertyValuePtr(Value) UE_IF_DYNAMIC_DELEGATE_PAYLOADS(, &Schema));
 }
 
 

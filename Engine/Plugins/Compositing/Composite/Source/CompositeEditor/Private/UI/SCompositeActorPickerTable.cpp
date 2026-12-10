@@ -1,4 +1,5 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "SCompositeActorPickerTable.h"
 
@@ -8,6 +9,7 @@
 #include "Components/PrimitiveComponent.h"
 #include "SceneOutlinerFilters.h"
 #include "CompositeEditorCommands.h"
+#include "CompositeEditorLibrary.h"
 #include "CompositeEditorPanelSettings.h"
 #include "CompositeEditorStyle.h"
 #include "ContentBrowserModule.h"
@@ -120,11 +122,7 @@ public:
 					})
 					.OnCheckStateChanged_Lambda([this](ECheckBoxState CheckState)
 					{
-						if (UCompositeEditorPanelSettings* Settings = GetMutableDefault<UCompositeEditorPanelSettings>())
-						{
-							Settings->bSyncActorSelection = CheckState == ECheckBoxState::Checked;
-							Settings->SaveConfig();
-						}
+						UCompositeEditorLibrary::SetSyncActorSelection(CheckState == ECheckBoxState::Checked);
 					})
 					[
 						SNew(SImage)
@@ -311,7 +309,7 @@ class SCompositeActorListItemRow : public SMultiColumnTableRow<SCompositeActorPi
 	using FOnGenerateColumnWidget = SCompositeActorPickerTable::FOnGenerateColumnWidget;
 
 public:
-	SLATE_BEGIN_ARGS(SCompositeActorListItemRow) { }
+	SLATE_BEGIN_ARGS(SCompositeActorListItemRow) : _SpawnableBindings(nullptr) { }
 		SLATE_EVENT(FOnGenerateColumnWidget, OnGenerateColumnWidget)
 		SLATE_ARGUMENT(const FCompositeSpawnableBindings*, SpawnableBindings)
 		SLATE_ARGUMENT(TWeakObjectPtr<UObject>, BindingsOwner)
@@ -464,8 +462,8 @@ void FCompositeActorPickerListRef::NotifyPostEditChangeList(EPropertyChangeType:
 		
 		// TODO: Full implementation would require an FPropertyChangedChainEvent
 
-		TMap<FString, int32> ArrayIndexPerObject;
-		ArrayIndexPerObject.Add(ActorListPropertyName.ToString(), LastModifiedIndex);
+		TMap<FPropertyChangeEventContainerKey, int32> ArrayIndexPerObject;
+		ArrayIndexPerObject.Add(ActorListProperty, LastModifiedIndex);
 		ChangedEvent.ObjectIteratorIndex = 0;
 		ChangedEvent.SetArrayIndexPerObject(MakeArrayView(&ArrayIndexPerObject, 1));
 

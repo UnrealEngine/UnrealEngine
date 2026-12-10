@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -490,6 +491,48 @@ public:
 		: IPerforceSourceControlWorker(InSourceControlProvider)
 	{}
 	virtual ~FPerforceRevisionInfoWorker() = default;
+
+	// IPerforceSourceControlWorker interface
+	virtual FName GetName() const override;
+	virtual bool Execute(FPerforceSourceControlCommand& InCommand) override;
+	virtual bool UpdateStates() const override;
+};
+
+class FPerforceGetWorkspaceRevisionWorker final : public IPerforceSourceControlWorker
+{
+public:
+	FPerforceGetWorkspaceRevisionWorker(FPerforceSourceControlProvider& InSourceControlProvider)
+		: IPerforceSourceControlWorker(InSourceControlProvider)
+	{}
+	virtual ~FPerforceGetWorkspaceRevisionWorker() = default;
+
+	// IPerforceSourceControlWorker interface
+	virtual FName GetName() const override;
+	virtual bool Execute(FPerforceSourceControlCommand& InCommand) override;
+	virtual bool UpdateStates() const override;
+};
+
+class FPerforceGetChangedFilesWorker final : public IPerforceSourceControlWorker
+{
+public:
+	FPerforceGetChangedFilesWorker(FPerforceSourceControlProvider& InSourceControlProvider)
+		: IPerforceSourceControlWorker(InSourceControlProvider)
+	{}
+	virtual ~FPerforceGetChangedFilesWorker() = default;
+
+	// IPerforceSourceControlWorker interface
+	virtual FName GetName() const override;
+	virtual bool Execute(FPerforceSourceControlCommand& InCommand) override;
+	virtual bool UpdateStates() const override;
+};
+
+class FPerforceCompareRevisionsWorker final : public IPerforceSourceControlWorker
+{
+public:
+	FPerforceCompareRevisionsWorker(FPerforceSourceControlProvider& InSourceControlProvider)
+		: IPerforceSourceControlWorker(InSourceControlProvider)
+	{}
+	virtual ~FPerforceCompareRevisionsWorker() = default;
 
 	// IPerforceSourceControlWorker interface
 	virtual FName GetName() const override;

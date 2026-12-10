@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 	Character.cpp: ACharacter implementation
@@ -1155,7 +1156,14 @@ void ACharacter::SetBase(FMovementBaseInterfaceData* MovementBaseInterfaceData, 
 	const FName BoneName = (MovementBaseInterfaceData ? InBoneName : NAME_None);
 
 	// See what changed.
-	const bool bBaseChanged = MovementBaseInterfaceData ? (MovementBaseInterfaceData->GetBodyInstanceOwner() != BasedMovement.MovementBaseInterfaceData.GetBodyInstanceOwner()) : BasedMovement.MovementBaseInterfaceData.IsValid();
+	const bool bHadBase = !BasedMovement.MovementBaseInterfaceData.PhysicsObjectOwner.IsExplicitlyNull();
+	bool bBaseChanged = bHadBase;
+	if (MovementBaseInterfaceData)
+	{
+		const bool bHasNewBase = !MovementBaseInterfaceData->PhysicsObjectOwner.IsExplicitlyNull();
+		const bool bBodyInstanceOwnerChanged = MovementBaseInterfaceData->GetBodyInstanceOwner() != BasedMovement.MovementBaseInterfaceData.GetBodyInstanceOwner();
+		bBaseChanged = bHasNewBase != bHadBase || bBodyInstanceOwnerChanged;
+	}
 	const bool bBoneChanged = (BoneName != BasedMovement.BoneName);
 
 	if (bBaseChanged || bBoneChanged)

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Dom/JsonValue.h"
 #include "Dom/JsonObject.h"
@@ -361,6 +362,8 @@ TSharedPtr<FJsonValue> FJsonValue::Duplicate(const TSharedPtr<FJsonValue>& Src)
 {
 	switch (Src->Type)
 	{
+		case EJson::Null:
+			return MakeShared<FJsonValueNull>();
 		case EJson::Boolean:
 		{
 			bool BoolValue;

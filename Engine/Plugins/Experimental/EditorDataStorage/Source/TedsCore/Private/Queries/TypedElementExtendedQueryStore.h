@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -213,6 +214,7 @@ namespace UE::Editor::DataStorage
 		bool SetupDynamicColumns(FQueryDescription& Query, FEnvironment& Environment);
 		bool SetupHierarchyDependencies(FQueryDescription& Query, FEnvironment& Environment);
 		bool SetupSelectedColumns(FQueryDescription& Query, FMassEntityQuery& NativeQuery);
+		bool SetupFromTables(FQueryDescription& Query, FEnvironment& Environment);
 		bool SetupConditions(FQueryDescription& Query, FEnvironment& Environment, FMassEntityQuery& NativeQuery);
 		bool SetupChunkFilters(Handle QueryHandle, FQueryDescription& Query, FEnvironment& Environment, FMassEntityQuery& NativeQuery);
 		bool SetupDependencies(FQueryDescription& Query, FMassEntityQuery& NativeQuery);

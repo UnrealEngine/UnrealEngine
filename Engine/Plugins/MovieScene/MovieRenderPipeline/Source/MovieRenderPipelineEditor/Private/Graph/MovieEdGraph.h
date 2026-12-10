@@ -1,10 +1,12 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 #include "CoreMinimal.h"
 #include "EdGraph/EdGraph.h"
 #include "MovieEdGraph.generated.h"
 
+class UEdGraphNode_Comment;
 class UMoviePipelineEdGraphNodeBase;
 class UMovieGraphNode;
 class UMovieGraphConfig;
@@ -20,6 +22,21 @@ class UMoviePipelineEdGraph : public UEdGraph
 	GENERATED_BODY()
 
 public:
+	/**
+	 * Gets the editor graph of InGraph, creating it first if it doesn't exist yet, then initializes it from InGraph (see InitFromRuntimeGraph())
+	 * so it's in sync with the runtime graph.
+	 */
+	static UMoviePipelineEdGraph* GetOrCreateEditorGraph(UMovieGraphConfig* InGraph);
+
+	/**
+	 * Adds a new comment node to the graph, as a copy of InCommentTemplate placed at InLocation (snapped to the editor's grid). Comment nodes are
+	 * editor-only; they have no runtime node equivalent. Returns the new comment node.
+	 *
+	 * With bSelectNewNode, the node is added as a user action, the same as the graph editor's Create Comment command: an open graph editor
+	 * selects it and starts renaming it. Without it, an open graph editor shows the node but leaves the selection alone.
+	 */
+	UEdGraphNode_Comment* AddCommentNode(UEdGraphNode_Comment* InCommentTemplate, const FVector2f& InLocation, bool bSelectNewNode = false);
+
 	/**
 	 * Initialize this Editor Graph from a Runtime Graph.
 	 *

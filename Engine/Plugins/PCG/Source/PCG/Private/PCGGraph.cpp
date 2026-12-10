@@ -1,10 +1,12 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "PCGGraph.h"
 
 #include "PCGCommon.h"
 #include "PCGComponent.h"
 #include "PCGEdge.h"
+#include "PCGGraphExecutionStateInterface.h"
 #include "PCGInputOutputSettings.h"
 #include "PCGModule.h"
 #include "PCGNode.h"
@@ -12,6 +14,7 @@
 #include "PCGSubgraph.h"
 #include "PCGSubsystem.h"
 #include "Data/PCGUserParametersData.h"
+#include "Data/Registry/PCGDataTypeCommon.h"
 #include "Editor/IPCGEditorModule.h"
 #include "Elements/PCGHiGenGridSize.h"
 #include "Elements/PCGUserParameterGet.h"
@@ -23,6 +26,9 @@
 #include "Helpers/PCGPropertyHelpers.h"
 
 #include "AssetRegistry/AssetData.h"
+#include "Containers/Array.h"
+#include "Containers/Set.h"
+#include "HAL/IConsoleManager.h"
 #include "Interfaces/ITargetPlatform.h"
 #include "Logging/StructuredLog.h"
 #include "Serialization/ArchiveReplaceObjectRef.h"
@@ -47,6 +53,11 @@
 
 namespace PCGGraph
 {
+	static TAutoConsoleVariable<bool> CVarCheckConnectionCycles(
+		TEXT("pcg.CheckConnectionCycles"),
+		true,
+		TEXT("Prevents graph connections from creating cycles, including programmatic connections."));
+
 	static TAutoConsoleVariable<bool> CVarFixInvalidEdgesOnPostLoad(
 		TEXT("pcg.Graph.FixInvalidEdgesOnPostLoad"),
 		true,
@@ -819,6 +830,15 @@ bool UPCGGraph::ShouldCookForPlatform(const ITargetPlatform* TargetPlatform) con
 		return EmbeddedParentGraph->ShouldCookForPlatform(TargetPlatform);
 	}
 
+#if WITH_EDITORONLY_DATA
+	if (TargetPlatform &&
+		TargetPlatform->RequiresCookedData() &&
+		TargetPlatform->GetRuntimePlatformType() == EBuildTargetType::Editor)
+	{
+		return bAllowUseInCookedEditor;
+	}
+#endif // WITH_EDITORONLY_DATA
+
 #if WITH_EDITOR || WITH_PREVIEW_PPX_DATA
 	return ShouldCook.GetValueForPlatform(TargetPlatform ? FName(*TargetPlatform->IniPlatformName()) : NAME_None);
 #else
@@ -981,8 +1001,15 @@ void UPCGGraph::PreSave(FObjectPreSaveContext ObjectSaveContext)
 	{
 		FPCGGraphCompiler GraphCompiler(/*bIsCooking=*/true);
 
+		const bool bHiGenEnabled = IsHierarchicalGenerationEnabled();
+
+		// HiGenCookScope only governs cook scope when hierarchical generation is enabled. When HiGen is disabled the
+		// hierarchical grid sets don't exist, so we always cook the uninitialized grid set (the only set non-HiGen components use).
+		const bool bCookHiGen = bHiGenEnabled && (HiGenCookScope != EPCGHiGenCookScope::NonHiGenOnly);
+		const bool bCookNonHiGen = !bHiGenEnabled || (HiGenCookScope != EPCGHiGenCookScope::HiGenOnly);
+
 		// Compile graph for all grid sizes in preparation for cooking.
-		if (IsHierarchicalGenerationEnabled())
+		if (bCookHiGen)
 		{
 			bool bHasUnbounded = true;
 			PCGHiGenGrid::FSizeArray GridSizes;
@@ -1001,7 +1028,8 @@ void UPCGGraph::PreSave(FObjectPreSaveContext ObjectSaveContext)
 			}
 		}
 
-		// Always cook unitialized grid tasks which are used if component is not partitioned.
+		// The uninitialized grid set is used by non-partitioned components and by partitioned components running a non-HiGen graph.
+		if (bCookNonHiGen)
 		{
 			FPCGStackContext StackContext;
 			GraphCompiler.GetCompiledTasks(this, PCGHiGenGrid::UninitializedGridSize(), StackContext);
@@ -1416,7 +1444,7 @@ void UPCGGraph::OnNodesAdded(TArrayView<UPCGNode*> InNodes, bool bNotify)
 
 	if (bNotify)
 	{
-		NotifyGraphStructureChanged(ChangeType);
+		NotifyGraphChanged(ChangeType);
 	}
 #endif
 }
@@ -1443,39 +1471,168 @@ void UPCGGraph::OnNodesRemoved(TArrayView<UPCGNode*> InNodes, bool bNotify)
 
 	if (bNotify)
 	{
-		NotifyGraphStructureChanged(bAnyGridSizeNodes ? (EPCGChangeType::Structural | EPCGChangeType::GenerationGrid) : EPCGChangeType::Structural);
+		NotifyGraphChanged(bAnyGridSizeNodes ? (EPCGChangeType::Structural | EPCGChangeType::GenerationGrid) : EPCGChangeType::Structural);
 	}
 #endif
 }
 
 UPCGNode* UPCGGraph::AddEdge(UPCGNode* From, const FName& FromPinLabel, UPCGNode* To, const FName& ToPinLabel)
 {
-	AddLabeledEdge(From, FromPinLabel, To, ToPinLabel);
+	FText Reason;
+	if (TryAddEdge(From, FromPinLabel, To, ToPinLabel, Reason) != EPCGGraphConnectionResult::Success)
+	{
+		UE_LOGF(LogPCG, Warning, "Cannot add edge in graph '%ls': %ls", *GetName(), *Reason.ToString());
+		return nullptr;
+	}
+
 	return To;
+}
+
+EPCGGraphConnectionResult UPCGGraph::ValidateEdge(const UPCGNode* From, const FName& FromPinLabel, const UPCGNode* To, const FName& ToPinLabel, FText& OutReason) const
+{
+	OutReason = FText::GetEmpty();
+	if (!From || !To)
+	{
+		OutReason = LOCTEXT("ConnectionInvalidNodes", "Both connection nodes must be valid.");
+		return EPCGGraphConnectionResult::InvalidNode;
+	}
+
+	const bool bContainsFrom = From == InputNode || From == OutputNode || Nodes.Contains(From);
+	const bool bContainsTo = To == InputNode || To == OutputNode || Nodes.Contains(To);
+	if (From->GetGraph() != this || To->GetGraph() != this || !bContainsFrom || !bContainsTo)
+	{
+		OutReason = LOCTEXT("ConnectionWrongGraph", "Both nodes must belong to this graph.");
+		return EPCGGraphConnectionResult::InvalidNode;
+	}
+
+	if (From == To)
+	{
+		OutReason = LOCTEXT("ConnectionSameNode", "Both pins are on the same node.");
+		return EPCGGraphConnectionResult::InvalidNode;
+	}
+
+	const UPCGPin* FromPin = From->GetOutputPin(FromPinLabel);
+	if (!FromPin)
+	{
+		OutReason = FText::Format(LOCTEXT("ConnectionMissingOutput", "Node '{0}' has no output pin named '{1}'."),
+			FText::FromString(From->GetName()), FText::FromName(FromPinLabel));
+		return EPCGGraphConnectionResult::InvalidPin;
+	}
+
+	const UPCGPin* ToPin = To->GetInputPin(ToPinLabel);
+	if (!ToPin)
+	{
+		OutReason = FText::Format(LOCTEXT("ConnectionMissingInput", "Node '{0}' has no input pin named '{1}'."),
+			FText::FromString(To->GetName()), FText::FromName(ToPinLabel));
+		return EPCGGraphConnectionResult::InvalidPin;
+	}
+
+	if (PCGGraph::CVarCheckConnectionCycles.GetValueOnAnyThread())
+	{
+		// Check reachability before querying dynamic pin types or proposing conversion nodes.
+		TSet<const UPCGNode*> VisitedNodes;
+		TArray<const UPCGNode*> NodesToVisit{From};
+		while (!NodesToVisit.IsEmpty())
+		{
+			const UPCGNode* Node = NodesToVisit.Pop(EAllowShrinking::No);
+			if (Node == To)
+			{
+				OutReason = LOCTEXT("ConnectionCycleDetected", "Connection would create a cycle.");
+				return EPCGGraphConnectionResult::CycleDetected;
+			}
+
+			if (VisitedNodes.Contains(Node))
+			{
+				continue;
+			}
+
+			VisitedNodes.Add(Node);
+			for (const UPCGPin* InputPin : Node->GetInputPins())
+			{
+				if (!InputPin)
+				{
+					continue;
+				}
+
+				for (const UPCGEdge* Edge : InputPin->Edges)
+				{
+					const UPCGPin* UpstreamPin = Edge ? Edge->GetOtherPin(InputPin) : nullptr;
+					if (UpstreamPin && UpstreamPin->Node)
+					{
+						NodesToVisit.Add(UpstreamPin->Node);
+					}
+				}
+			}
+		}
+	}
+
+	switch (FromPin->GetCompatibilityWithOtherPin(ToPin, &OutReason))
+	{
+	case EPCGDataTypeCompatibilityResult::Compatible:
+		OutReason = FText::GetEmpty();
+		return EPCGGraphConnectionResult::Success;
+	case EPCGDataTypeCompatibilityResult::RequireFilter:
+		if (OutReason.IsEmpty())
+		{
+			OutReason = LOCTEXT("ConnectionRequiresFilter", "Insert a type filter before connecting these pins.");
+		}
+
+		return EPCGGraphConnectionResult::RequiresFilter;
+	case EPCGDataTypeCompatibilityResult::RequireConversion:
+		if (OutReason.IsEmpty())
+		{
+			OutReason = LOCTEXT("ConnectionRequiresConversion", "Insert a conversion node before connecting these pins.");
+		}
+
+		return EPCGGraphConnectionResult::RequiresConversion;
+	case EPCGDataTypeCompatibilityResult::NotCompatible:
+	case EPCGDataTypeCompatibilityResult::TypeCompatibleSubtypeNotCompatible:
+	case EPCGDataTypeCompatibilityResult::UnknownType:
+		break;
+	default:
+		checkNoEntry();
+		break;
+	}
+
+	if (OutReason.IsEmpty())
+	{
+		OutReason = LOCTEXT("ConnectionIncompatibleTypes", "Pins have incompatible types.");
+	}
+
+	return EPCGGraphConnectionResult::IncompatibleTypes;
+}
+
+EPCGGraphConnectionResult UPCGGraph::TryAddEdge(UPCGNode* From, const FName& FromPinLabel, UPCGNode* To, const FName& ToPinLabel, FText& OutReason)
+{
+	const EPCGGraphConnectionResult Result = ValidateEdge(From, FromPinLabel, To, ToPinLabel, OutReason);
+	if (Result == EPCGGraphConnectionResult::Success)
+	{
+		AddValidatedEdge(From->GetOutputPin(FromPinLabel), To->GetInputPin(ToPinLabel));
+	}
+
+	return Result;
 }
 
 bool UPCGGraph::AddLabeledEdge(UPCGNode* From, const FName& FromPinLabel, UPCGNode* To, const FName& ToPinLabel)
 {
-	if (!From || !To)
+	FText Reason;
+	if (ValidateEdge(From, FromPinLabel, To, ToPinLabel, Reason) != EPCGGraphConnectionResult::Success)
 	{
-		UE_LOGF(LogPCG, Error, "Invalid edge nodes");
+		UE_LOGF(LogPCG, Warning, "Cannot add edge in graph '%ls': %ls", *GetName(), *Reason.ToString());
 		return false;
 	}
 
-	UPCGPin* FromPin = From->GetOutputPin(FromPinLabel);
+	return AddValidatedEdge(From->GetOutputPin(FromPinLabel), To->GetInputPin(ToPinLabel));
+}
 
-	if (!FromPin)
+bool UPCGGraph::AddValidatedEdge(UPCGPin* FromPin, UPCGPin* ToPin)
+{
+	for (const UPCGEdge* Edge : FromPin->Edges)
 	{
-		UE_LOGF(LogPCG, Error, "From node %ls does not have the %ls label", *From->GetName(), *FromPinLabel.ToString());
-		return false;
-	}
-
-	UPCGPin* ToPin = To->GetInputPin(ToPinLabel);
-
-	if (!ToPin)
-	{
-		UE_LOGF(LogPCG, Error, "To node %ls does not have the %ls label", *To->GetName(), *ToPinLabel.ToString());
-		return false;
+		if (Edge && Edge->GetOtherPin(FromPin) == ToPin)
+		{
+			return false;
+		}
 	}
 
 #if WITH_EDITOR
@@ -1501,7 +1658,7 @@ bool UPCGGraph::AddLabeledEdge(UPCGNode* From, const FName& FromPinLabel, UPCGNo
 	// After all nodes are notified, re-enable graph notifications and send graph change notification.
 	EnableNotificationsForEditor();
 
-	NotifyGraphStructureChanged(ChangeType);
+	NotifyGraphChanged(ChangeType);
 #endif
 
 	return bToPinBrokeOtherEdges;
@@ -1683,7 +1840,7 @@ bool UPCGGraph::RemoveEdge(UPCGNode* From, const FName& FromLabel, UPCGNode* To,
 
 	if (TouchedNodes.Num() > 0)
 	{
-		NotifyGraphStructureChanged(ChangeType);
+		NotifyGraphChanged(ChangeType);
 	}
 #endif
 
@@ -1766,7 +1923,7 @@ bool UPCGGraph::RemoveInboundEdges(UPCGNode* InNode, const FName& InboundLabel)
 
 	if (TouchedNodes.Num() > 0)
 	{
-		NotifyGraphStructureChanged(ChangeType);
+		NotifyGraphChanged(ChangeType);
 	}
 #endif
 
@@ -1796,7 +1953,7 @@ bool UPCGGraph::RemoveOutboundEdges(UPCGNode* InNode, const FName& OutboundLabel
 
 	if (TouchedNodes.Num() > 0)
 	{
-		NotifyGraphStructureChanged(ChangeType);
+		NotifyGraphChanged(ChangeType);
 	}
 #endif
 
@@ -1994,11 +2151,28 @@ void UPCGGraph::ToggleUserPausedNotificationsForEditor()
 
 void UPCGGraph::SetExtraEditorNodes(const TArray<TObjectPtr<const UObject>>& InNodes)
 {
+	SetExtraEditorNodes(InNodes, /*OutNodeMapping=*/nullptr);
+}
+
+void UPCGGraph::SetExtraEditorNodes(const TArray<TObjectPtr<const UObject>>& InNodes, TMap<const UObject*, UObject*>* OutNodeMapping)
+{
 	ExtraEditorNodes.Empty();
+
+	if (OutNodeMapping)
+	{
+		OutNodeMapping->Reset();
+	}
 
 	for (const UObject* Node : InNodes)
 	{
-		ExtraEditorNodes.Add(DuplicateObject(Node, this));
+		UObject* StoredNode = DuplicateObject(Node, this);
+
+		ExtraEditorNodes.Add(StoredNode);
+
+		if (OutNodeMapping)
+		{
+			OutNodeMapping->Add(Node, StoredNode);
+		}
 	}
 }
 
@@ -2196,29 +2370,9 @@ bool UPCGGraph::UpdateTrackedSelectionKeys(FPCGSelectionKeyToSettingsMap& InExis
 	return InOutUpdatedKeys.Num() != FoundKeys || !InExistingKeys.IsEmpty();
 }
 
+// Deprecated (5.9)
 void UPCGGraph::NotifyGraphStructureChanged(EPCGChangeType ChangeType, bool bForce)
 {
-	bool bExecutionAffected = true;
-
-	if (PCGGraph::CVarRecompileGraphOnChange.GetValueOnAnyThread())
-	{
-		// If settings were not changed, we can gate the change notification based on whether compiled graph output changed. This compilation check
-		// does not support settings changes.
-		if (!bForce && !(ChangeType & EPCGChangeType::Settings))
-		{
-			bExecutionAffected = Recompile();
-		}
-
-		if (!bExecutionAffected)
-		{
-			// Remove a range of change types related to graph editing which may prevent unnecessary execution. Note settings changes always recompile (checked above).
-			ChangeType &= ~(EPCGChangeType::Structural | EPCGChangeType::GenerationGrid | EPCGChangeType::Node | EPCGChangeType::Edge);
-
-			// Positively flagging as cosmetic is required because downstream things specifically test for this currently.
-			ChangeType |= EPCGChangeType::Cosmetic;
-		}
-	}
-
 	NotifyGraphChanged(ChangeType);
 }
 
@@ -2254,6 +2408,27 @@ void UPCGGraph::NotifyGraphChanged(EPCGChangeType ChangeType)
 		bDelayedChangeNotification = true;
 		DelayedChangeType |= ChangeType;
 		return;
+	}
+
+	if (bNonCosmeticChange && PCGGraph::CVarRecompileGraphOnChange.GetValueOnAnyThread())
+	{
+		bool bExecutionAffected = true;
+
+		// If settings were not changed, we can gate the change notification based on whether compiled graph output changed. This compilation check
+		// does not support settings changes.
+		if (!(ChangeType & EPCGChangeType::Settings))
+		{
+			bExecutionAffected = Recompile();
+		}
+
+		if (!bExecutionAffected)
+		{
+			// Remove a range of change types related to graph editing which may prevent unnecessary execution. Note settings changes always recompile (checked above).
+			ChangeType &= ~(EPCGChangeType::Structural | EPCGChangeType::GenerationGrid | EPCGChangeType::Node | EPCGChangeType::Edge);
+
+			// Positively flagging as cosmetic is required because downstream things specifically test for this currently.
+			ChangeType |= EPCGChangeType::Cosmetic;
+		}
 	}
 
 	// Skip recursive cases which can happen either through direct recursivity (A -> A) or indirectly (A -> B -> A)
@@ -2328,7 +2503,7 @@ void UPCGGraph::OnNodeChanged(UPCGNode* InNode, EPCGChangeType ChangeType)
 
 	if ((ChangeType & ~EPCGChangeType::Cosmetic) != EPCGChangeType::None)
 	{
-		NotifyGraphStructureChanged(ChangeType);
+		NotifyGraphChanged(ChangeType);
 	}
 }
 
@@ -3028,20 +3203,20 @@ void UPCGGraphInstance::OnGraphChanged(UPCGGraphInterface* InGraph, EPCGChangeTy
 
 bool UPCGGraphInstance::CanEditChange(const FProperty* InProperty) const
 {
-	UPCGComponent* Component = Cast<UPCGComponent>(GetOuter());
-	AActor* ComponentOwner = Component ? Component->GetOwner() : nullptr;
+	IPCGGraphExecutionSource* ExecutionSource = Cast<IPCGGraphExecutionSource>(GetOuter());
+	AActor* TargetActor = ExecutionSource ? ExecutionSource->GetExecutionState().GetTypedTarget<AActor>() : nullptr;
 		
-	if(ComponentOwner && ComponentOwner->IsInLevelInstance() && !ComponentOwner->IsInEditLevelInstance())
+	if (TargetActor && TargetActor->IsInLevelInstance() && !TargetActor->IsInEditLevelInstance())
 	{
 		return false;
 	}
 
-	// Graph can only be changed if it is not in a local PCGComponent
+	// Local sources inherit their graph from the original source.
 	if (InProperty && InProperty->GetFName() == GET_MEMBER_NAME_CHECKED(UPCGGraphInstance, Graph))
 	{
-		if (Component)
+		if (ExecutionSource)
 		{
-			return !Component->IsLocalComponent();
+			return !ExecutionSource->GetExecutionState().IsLocalSource();
 		}
 	}
 
@@ -3077,6 +3252,12 @@ TOptional<FPCGGraphToolData> UPCGGraphInstance::GetGraphToolData() const
 void UPCGGraphInstance::SetupCallbacks()
 {
 	if (FPCGContext::IsInitializingSettings())
+	{
+		return;
+	}
+
+	// Component undo runs first, so our own undo must not reconnect a removed component's graph instance.
+	if (const UPCGComponent* Component = Cast<UPCGComponent>(GetOuter()); Component && !IsValid(Component))
 	{
 		return;
 	}
@@ -3336,7 +3517,8 @@ FString UPCGGraphInstance::ExportOverriddenPropertyIdsChangeForEditor(const FPro
 
 bool UPCGGraphInstance::IsGraphParameterOverridden(const FName PropertyName) const
 {
-	return (ParametersOverrides.Parameters.FindPropertyDescByName(PropertyName) != nullptr);
+	const FPropertyBagPropertyDesc* PropertyDesc = ParametersOverrides.Parameters.FindPropertyDescByName(PropertyName);
+	return PropertyDesc && IsPropertyOverridden(PropertyDesc->CachedProperty);
 }
 
 bool UPCGGraphInstance::CanGraphInterfaceBeSet(const UPCGGraphInterface* GraphInterface) const

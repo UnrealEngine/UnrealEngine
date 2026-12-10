@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "SkinnedMeshDebugView.h"
 #include "Components/InstancedSkinnedMeshComponent.h"
@@ -47,7 +48,6 @@ class FSkinnedMeshDrawLineVS : public FGlobalShader
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER_STRUCT_REF(FViewUniformShaderParameters, View)
 		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FSceneUniformParameters, Scene)
-		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FBatchedPrimitiveParameters, BatchedPrimitive)
 		SHADER_PARAMETER(uint32, bPreviousTransform)
 		SHADER_PARAMETER(uint32, PersistentPrimitiveIndex)
 	END_SHADER_PARAMETER_STRUCT()
@@ -178,7 +178,7 @@ void FSkinnedMeshDebugViewExtension::RenderSkeletons(FRDGBuilder& GraphBuilder, 
 		return;
 	}
 
-	const FGlobalShaderMap* ShaderMap = GetGlobalShaderMap(View.GetFeatureLevel());
+	const FGlobalShaderMap* ShaderMap = GetGlobalShaderMap(View.GetShaderPlatform());
 
 	TShaderMapRef<FSkinnedMeshDrawLineVS> VertexShader(ShaderMap);
 	TShaderMapRef<FSkinnedMeshDrawLinePS> PixelShader(ShaderMap);
@@ -196,12 +196,6 @@ void FSkinnedMeshDebugViewExtension::RenderSkeletons(FRDGBuilder& GraphBuilder, 
 	PassParameters->VSParameters.View = View.ViewUniformBuffer;
 	PassParameters->VSParameters.Scene = SceneUniformParameters;
 	PassParameters->PSParameters.RenderTargets[0] = Output.GetRenderTargetBinding();
-
-	{
-		FBatchedPrimitiveParameters* UniformParameters = GraphBuilder.AllocParameters<FBatchedPrimitiveParameters>();
-		UniformParameters->Data = GraphBuilder.CreateSRV(GSystemTextures.GetDefaultStructuredBuffer(GraphBuilder, 4));
-		PassParameters->VSParameters.BatchedPrimitive = GraphBuilder.CreateUniformBuffer(UniformParameters);
-	}
 
 	GraphBuilder.AddPass(
 		RDG_EVENT_NAME("RenderSkinnedMeshDebug"),

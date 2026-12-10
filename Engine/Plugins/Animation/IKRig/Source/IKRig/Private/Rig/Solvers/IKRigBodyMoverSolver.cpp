@@ -1,8 +1,11 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Rig/Solvers/IKRigBodyMoverSolver.h"
 #include "Rig/IKRigDataTypes.h"
 #include "Rig/IKRigSkeleton.h"
+#include "IKRigLogger.h"
+#include "Kismet/KismetSystemLibrary.h"
 #include "Rig/Solvers/PointsToRotation.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(IKRigBodyMoverSolver)
@@ -183,25 +186,56 @@ void FIKRigBodyMoverSolver::SetStartBone(const FName& InStartBoneName)
 
 FIKRigBodyMoverSettings UIKRigBodyMoverController::GetSolverSettings()
 {
+	if (!HasSolver(TEXT("GetSolverSettings")))
+	{
+		return FIKRigBodyMoverSettings();
+	}
+
 	return *static_cast<FIKRigBodyMoverSettings*>(SolverToControl->GetSolverSettings());
 }
 
 void UIKRigBodyMoverController::SetSolverSettings(FIKRigBodyMoverSettings InSettings)
 {
+	if (!HasSolver(TEXT("SetSolverSettings")))
+	{
+		return;
+	}
+
+	FScopedSolverEdit Edit(*this);
 	SolverToControl->SetSolverSettings(&InSettings);
 }
 
 FIKRigBodyMoverGoalSettings UIKRigBodyMoverController::GetGoalSettings(const FName InGoalName)
 {
+	if (!HasSolver(TEXT("GetGoalSettings")))
+	{
+		return FIKRigBodyMoverGoalSettings();
+	}
+
 	if (FIKRigGoalSettingsBase* GoalSettings = SolverToControl->GetGoalSettings(InGoalName))
 	{
 		return *static_cast<FIKRigBodyMoverGoalSettings*>(GoalSettings);
 	}
+
+	UE_LOGF(LogIKRig, Warning, "GetGoalSettings: Goal is not connected to this solver: %ls.", *InGoalName.ToString());
+	UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("GetGoalSettings: Goal is not connected to this solver: %s."), *InGoalName.ToString()));
 	return FIKRigBodyMoverGoalSettings();
 }
 
 void UIKRigBodyMoverController::SetGoalSettings(const FName InGoalName, FIKRigBodyMoverGoalSettings InSettings)
 {
+	if (!HasSolver(TEXT("SetGoalSettings")))
+	{
+		return;
+	}
+
+	if (!SolverToControl->GetGoalSettings(InGoalName))
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("SetGoalSettings: Goal has no settings on this solver: %s."), *InGoalName.ToString()));
+		return;
+	}
+
+	FScopedSolverEdit Edit(*this);
 	SolverToControl->SetGoalSettings(InGoalName, &InSettings);
 }
 

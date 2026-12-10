@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "SparseVolumeTextureFactory.h"
 
@@ -469,6 +470,25 @@ UObject* USparseVolumeTextureFactory::ImportInternal(UClass* InClass, UObject* I
 		{
 			bOutOperationCanceled = true;
 			return nullptr;
+		}
+	}
+
+	// Reimport must keep the existing asset's class (static vs. animated)
+	if (bIsReimport)
+	{
+		const bool bIsExistingAssetASequence = InClass->IsChildOf<UAnimatedSparseVolumeTexture>();
+
+		// Sequence discovery stops at the first numbering gap, so a missing frame can leave a sequence that no longer contains the recorded source file
+		if (bIsExistingAssetASequence && !PreviewData.SequenceFilenames.ContainsByPredicate([&Filename](const FString& SequenceFilename) { return FPaths::IsSamePath(SequenceFilename, Filename); }))
+		{
+			UE_LOGF(LogSparseVolumeTextureFactory, Error, "Reimport failed! The OpenVDB sequence for '%ls' is incomplete (missing frames?); the existing asset was left unchanged.", *Filename);
+			return nullptr;
+		}
+
+		if (ImportOptions.bIsSequence != bIsExistingAssetASequence)
+		{
+			UE_LOGF(LogSparseVolumeTextureFactory, Warning, "Reimport cannot change SparseVolumeTexture type; keeping existing type for '%ls'.", *Filename);
+			ImportOptions.bIsSequence = bIsExistingAssetASequence;
 		}
 	}
 

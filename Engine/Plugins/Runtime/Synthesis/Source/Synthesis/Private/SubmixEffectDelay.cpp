@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "SubmixEffects/SubmixEffectDelay.h"
 #include "DSP/Delay.h"
@@ -166,11 +167,17 @@ void USubmixEffectDelayPreset::SetSettings(const FSubmixEffectDelaySettings& InS
 // 	USubmixEffectDelayStatics::SetDelayLength(DynamicSettings, DynamicSettings.DelayLength);
 // 	USubmixEffectDelayStatics::SetMaximumDelayLength(DynamicSettings, DynamicSettings.MaximumDelayLength);
 
-	UpdateSettings(DynamicSettings);
+	// Skips UpdateSettings, which saves an editor script's change: this one is runtime-only, and SetDefaultSettings saves.
+	{
+		FScopeLock ScopeLock(&SettingsCritSect);
+		SettingsCopy = DynamicSettings;
+	}
+	Update();
 }
 
 void USubmixEffectDelayPreset::SetDefaultSettings(const FSubmixEffectDelaySettings& InSettings)
 {
+	Modify();
 	Settings = InSettings;
 
 // 	USubmixEffectDelayStatics::SetDelayLength(Settings, Settings.DelayLength);

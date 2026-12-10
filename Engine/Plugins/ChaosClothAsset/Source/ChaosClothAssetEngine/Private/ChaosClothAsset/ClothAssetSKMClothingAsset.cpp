@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "ChaosClothAsset/ClothAssetSKMClothingAsset.h"
 #include "ChaosClothAsset/ClothAssetBase.h"
@@ -130,6 +131,16 @@ UChaosClothAssetSKMClothingAsset::UChaosClothAssetSKMClothingAsset(const FObject
 	}
 }
 
+FGuid UChaosClothAssetSKMClothingAsset::GetRenderDataKeyGuid() const
+{
+	// Rolls whenever the cloth simulation model is rebuilt, so bound meshes re-key on a cloth change
+	if (Asset && ClothSimulationModelIndex >= 0 && ClothSimulationModelIndex < Asset->GetNumClothSimulationModels())
+	{
+		return Asset->GetAssetGuid(ClothSimulationModelIndex);
+	}
+	return FGuid();
+}
+
 #if WITH_EDITOR
 void UChaosClothAssetSKMClothingAsset::SetAsset(const UChaosClothAssetBase* InAsset)
 {
@@ -175,8 +186,9 @@ void UChaosClothAssetSKMClothingAsset::OnAssetChanged(const bool bReregisterComp
 
 				if (ModelIndex == NumClothSimulationModels)
 				{
-					// Or reset to the first model if there isn't one
-					ModelIndex = 0;
+					// Or keep the current model index, since a rebuilt asset can renew every model's guid and name.
+					// Reset to the first model when the current index is out of range.
+					ModelIndex = (ClothSimulationModelIndex >= 0 && ClothSimulationModelIndex < NumClothSimulationModels) ? ClothSimulationModelIndex : 0;
 				}
 			}
 
@@ -231,6 +243,57 @@ void UChaosClothAssetSKMClothingAsset::OnAssetChanged(const bool bReregisterComp
 				}
 			}
 		}
+	}
+}
+
+void UChaosClothAssetSKMClothingAsset::PostLoad()
+{
+	Super::PostLoad();
+
+	// Keep the stored model id in sync when the Skeletal Mesh reloads or rebuilds
+	if (USkeletalMesh* const SkeletalMesh = Cast<USkeletalMesh>(GetOuter()))
+	{
+		SkeletalMesh->OnPostMeshCached().AddUObject(this, &UChaosClothAssetSKMClothingAsset::OnPostMeshCached);
+	}
+}
+
+void UChaosClothAssetSKMClothingAsset::BeginDestroy()
+{
+	Super::BeginDestroy();
+
+	if (USkeletalMesh* const SkeletalMesh = Cast<USkeletalMesh>(GetOuter()))
+	{
+		SkeletalMesh->OnPostMeshCached().RemoveAll(this);
+	}
+}
+
+void UChaosClothAssetSKMClothingAsset::OnPostMeshCached(USkeletalMesh* /*SkeletalMesh*/)
+{
+	// The mesh derived data was just cached against the live model guid, so re-sync the stored id.
+	// Assign directly, since OnModelChanged would rebuild the mesh again. No Modify, the id re-derives on every load.
+	using namespace UE::Chaos::ClothAsset::Private;
+	if (Asset && ClothSimulationModelIndex >= 0 && ClothSimulationModelIndex < Asset->GetNumClothSimulationModels())
+	{
+		// Skip an index left stale by a model reorder, since OnAssetChanged still has to re-resolve it from the stored id
+		const FName ModelName = Asset->GetClothSimulationModelName(ClothSimulationModelIndex);
+		const FGuid ModelGuid = Asset->GetAssetGuid(ClothSimulationModelIndex);
+		const FGuid StoredModelGuid = GetClothSimulationModelGuid();
+		if (ModelGuid != StoredModelGuid)
+		{
+			if (ModelName != GetClothSimulationModelName())
+			{
+				return;
+			}
+			for (int32 ModelIndex = 0; ModelIndex < Asset->GetNumClothSimulationModels(); ++ModelIndex)
+			{
+				if (Asset->GetAssetGuid(ModelIndex) == StoredModelGuid)
+				{
+					return;
+				}
+			}
+		}
+
+		ClothSimulationModelId = MakeClothSimulationModelIdString(ModelName, ModelGuid);
 	}
 }
 
@@ -595,7 +658,7 @@ void UChaosClothAssetSKMClothingAsset::OnModelChanged()
 		TArray<ClothingAssetUtils::FClothingAssetMeshBinding> ClothingBindings;
 		UnbindClothingAndBackup(*SkeletalMesh, *this, ClothingBindings);
 		RestoreClothingFromBackup(*SkeletalMesh, *this, ClothingBindings);
-		SkeletalMesh->InvalidateDeriveDataCacheGUID();  // The DDC key only changes with the ClothingAsset GUID, but a model change still requires a mesh rebuild
+		SkeletalMesh->InvalidateDeriveDataCacheGUID();  // Force the render data to rebuild
 	}
 
 	// Invalidate the transient simulation model.

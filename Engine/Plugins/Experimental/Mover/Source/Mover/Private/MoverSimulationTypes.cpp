@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "MoverSimulationTypes.h"
 #include "MoverGameplayTagLog.h"
@@ -53,6 +54,7 @@ namespace UE::Mover
 		AdditionalOutputData.Interpolate(From.AdditionalOutputData, To.AdditionalOutputData, Alpha);
 		InternalGameplayTags = From.InternalGameplayTags;
 		Events.Empty();
+		bIsValid = From.bIsValid && To.bIsValid;
 	}
 
 	void FSimulationOutputRecord::FData::Reset()
@@ -87,7 +89,7 @@ namespace UE::Mover
 			return;
 		}
 
-		MOVER_TAG_LOG(LogMover, "[GT:Interpolate] Actor=%s Role=%s Frame=%d..%d TimeMs=%.3f IsInterpolated=%d PrevIsResim=%d CurrIsResim=%d | PendingEvents=%d",
+		MOVER_TAG_LOGF(LogMover, "[GT:Interpolate] Actor=%ls Role=%ls Frame=%d..%d TimeMs=%.3f IsInterpolated=%d PrevIsResim=%d CurrIsResim=%d | PendingEvents=%d",
 			*DebugOwnerName, *DebugOwnerRole, Data[PrevIndex].TimeStep.ServerFrame, Data[CurrentIndex].TimeStep.ServerFrame, AtBaseTimeMs, (int32)bIsInterpolated, (int32)Data[PrevIndex].TimeStep.bIsResimulating, (int32)Data[CurrentIndex].TimeStep.bIsResimulating, Events.Num());
 
 		for (const TSharedPtr<FMoverSimulationEventData>& PendingEvt : Events)
@@ -98,8 +100,8 @@ namespace UE::Mover
 			}
 			if (const FMoverGameplayTagChangeEventData* TagEvt = PendingEvt->CastTo<FMoverGameplayTagChangeEventData>())
 			{
-				MOVER_TAG_LOG(LogMover, "[GT:Interpolate:PendingEvent] Actor=%s Role=%s Frame=%d TimeMs=%.3f IsResim=%d IsRollback=%d Tag=%s Change=%s",
-					*DebugOwnerName, *DebugOwnerRole, PendingEvt->Context.ServerFrame, PendingEvt->Context.EventTimeMs, (int32)PendingEvt->Context.bIsDuringResimulation, (int32)PendingEvt->Context.bIsCausedByRollback, *TagEvt->Tag.ToString(), TagEvt->bWasAdded ? TEXT("Added") : TEXT("Removed"));
+				MOVER_TAG_LOGF(LogMover, "[GT:Interpolate:PendingEvent] Actor=%ls Role=%ls Frame=%d TimeMs=%.3f IsResim=%d IsRollback=%d Tag=%ls Change=%s",
+					*DebugOwnerName, *DebugOwnerRole, PendingEvt->Context.ServerFrame, PendingEvt->Context.EventTimeMs, (int32)PendingEvt->Context.bIsDuringResimulation, (int32)PendingEvt->Context.bIsCausedByRollback, *TagEvt->Tag.ToString(), TagEvt->bWasAdded ? "Added" : "Removed");
 			}
 		}
 	}
@@ -183,8 +185,8 @@ namespace UE::Mover
 
 				if (const FMoverGameplayTagChangeEventData* TagDispatch = Event->CastTo<FMoverGameplayTagChangeEventData>())
 				{
-					MOVER_TAG_LOG(LogMover, "[GT:Interpolate:TagEventOutput] Actor=%s Role=%s Frame=%d TimeMs=%.3f Tag=%s Change=%s InternalTags=[%s]",
-						*DebugOwnerName, *DebugOwnerRole, Event->Context.ServerFrame, Event->Context.EventTimeMs, *TagDispatch->Tag.ToString(), TagDispatch->bWasAdded ? TEXT("Added") : TEXT("Removed"), *OutData.InternalGameplayTags.ToStringSimple());
+					MOVER_TAG_LOGF(LogMover, "[GT:Interpolate:TagEventOutput] Actor=%ls Role=%ls Frame=%d TimeMs=%.3f Tag=%ls Change=%s InternalTags=[%ls]",
+						*DebugOwnerName, *DebugOwnerRole, Event->Context.ServerFrame, Event->Context.EventTimeMs, *TagDispatch->Tag.ToString(), TagDispatch->bWasAdded ? "Added" : "Removed", *OutData.InternalGameplayTags.ToStringSimple());
 				}
 
 				OutData.Events.Add(MoveTemp(Event));
@@ -197,7 +199,7 @@ namespace UE::Mover
 
 		if (bIsInterpolated)
 		{
-			MOVER_TAG_LOG(LogMover, "[GT:Interpolate:TagState] Actor=%s Role=%s Frame=%d..%d TimeMs=%.3f PrevTags=[%s] InternalTags=[%s]",
+			MOVER_TAG_LOGF(LogMover, "[GT:Interpolate:TagState] Actor=%ls Role=%ls Frame=%d..%d TimeMs=%.3f PrevTags=[%ls] InternalTags=[%ls]",
 				*DebugOwnerName, *DebugOwnerRole, Data[PrevIndex].TimeStep.ServerFrame, Data[CurrentIndex].TimeStep.ServerFrame, AtBaseTimeMs, *LastInterpolatedTags.ToStringSimple(), *OutData.InternalGameplayTags.ToStringSimple());
 
 			LastInterpolatedGeneration = NextInterpolatedGeneration;

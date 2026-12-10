@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -43,10 +44,19 @@ class UDisplayClusterStageGeometryComponent;
 class UDisplayClusterStageIsosphereComponent;
 class UDisplayClusterSyncTickComponent;
 class UProceduralMeshComponent;
+class UTextureRenderTarget2D;
 struct FDisplayClusterRootActorPropertyOverrides;
 
 /**
- * VR root. This contains nDisplay VR hierarchy in the game.
+ * nDisplay stage: the placed instance of an nDisplay config asset (nDisplay Blueprint). It holds the stage's own copy of
+ * the config (CurrentConfigData) and the nDisplay hierarchy in the game.
+ *
+ * Script edits: change properties with `obj.edit_property(name)` (a context manager) or `obj.modify_property(name, fn)`,
+ * or wrap writes in `with unreal.ScopedEditorTransaction("..."):`. These record an undo transaction, and for placed
+ * nDisplay stages Multi-User replicates it to render nodes. `set_editor_property()` and attribute assignment alone are
+ * neither undoable nor replicated. Edit asset defaults on the asset's config
+ * (`unreal.get_default_object(bp.generated_class()).current_config_data`); stages placed in the level follow in the same
+ * transaction unless they override the value (see `DisplayClusterConfiguratorEditorSubsystem.get_stage_config_overrides`).
  */
 UCLASS(notplaceable, HideCategories=(Replication, Collision, Input, Actor, HLOD, Cooking, Physics, Activation, AssetUserData, ActorTick, Advanced, DataLayers, Events), meta = (DisplayName = "nDisplay Root Actor"))
 class DISPLAYCLUSTER_API ADisplayClusterRootActor
@@ -260,6 +270,27 @@ public:
 	UFUNCTION(BlueprintSetter)
 	void SetPreviewEnableHoldoutComposite(const bool bNewPreviewEnableHoldoutComposite);
 
+	/** ICVFX camera component names in inner frustum priority order, highest first. Before the editor has built the
+	 *  priority list (it does when the stage is placed or edited), this is the cameras sorted by render order. */
+	UFUNCTION(meta = (PythonCallable), Category = "NDisplay|ICVFX")
+	TArray<FString> GetInnerFrustumPriority() const;
+
+	/** Reorders inner frustum priority, highest first, and sets each camera's render order to its index. CameraNames must
+	 *  name each of the stage's ICVFX camera components exactly once (names are case-insensitive).
+	 *  Records an undo transaction in the editor. Raises for a missing, extra, duplicate or unknown name. */
+	UFUNCTION(meta = (PythonCallable), Category = "NDisplay|ICVFX")
+	void SetInnerFrustumPriority(const TArray<FString>& CameraNames);
+
+	/** The editor preview render target of a viewport: what the stage's screen meshes show. It is transient and linear,
+	 *  in the viewport's render format (usually floating point; export it as EXR). Its size is the viewport's size scaled
+	 *  by preview_render_target_ratio_mult and limited by preview_max_texture_dimension.
+	 *  The preview renders every node's viewports, a few per frame (viewports_per_frame), so a newly enabled preview
+	 *  needs some editor ticks. Read the texture with unreal.RenderingLibrary.read_render_target or export_render_target.
+	 *  Raises if the viewport doesn't exist, preview_enable is off, or no preview frame of the viewport has rendered yet.
+	 *  Color grading shows only with preview_enable_post_process. Editor only (raises in game builds). */
+	UFUNCTION(meta = (PythonCallable), Category = "NDisplay|Preview")
+	UTextureRenderTarget2D* GetPreviewTexture(const FString& ViewportId) const;
+
 public:
 	/** Get ViewportManager API. */
 	IDisplayClusterViewportManager* GetViewportManager() const;
@@ -357,6 +388,40 @@ private:
 
 	UPROPERTY(EditAnywhere, Transient, Category = "Exposure", meta = (PropertyPath = "CurrentConfigData.StageSettings.AutoExposureSettings.ExcludeSettings"))
 	FDisplayClusterEditorPropertyReference AutoExposureExcludeSettingsRef;
+
+	UPROPERTY(EditAnywhere, Transient, Category = "Bloom", meta = (PropertyPath = "CurrentConfigData.StageSettings.BloomSettings.bEnabled"))
+	FDisplayClusterEditorPropertyReference BloomEnabledRef;
+
+	UPROPERTY(EditAnywhere, Transient, Category = "Bloom", meta = (PropertyPath = "CurrentConfigData.StageSettings.BloomSettings.ViewPoint", EditConditionPath = "CurrentConfigData.StageSettings.BloomSettings.bEnabled", ComponentPicker = "/Script/DisplayCluster.DisplayClusterCameraComponent", ComponentPickerDefaultOption = "Default ViewPoint"))
+	FDisplayClusterEditorPropertyReference BloomViewPointRef;
+
+	UPROPERTY(EditAnywhere, Transient, Category = "Bloom", meta = (PropertyPath = "CurrentConfigData.StageSettings.BloomSettings.MapSize", EditConditionPath = "CurrentConfigData.StageSettings.BloomSettings.bEnabled"))
+	FDisplayClusterEditorPropertyReference BloomMapSizeRef;
+
+	UPROPERTY(EditAnywhere, Transient, Category = "Bloom", meta = (PropertyPath = "CurrentConfigData.StageSettings.BloomSettings.CaptureSize", EditConditionPath = "CurrentConfigData.StageSettings.BloomSettings.bEnabled"))
+	FDisplayClusterEditorPropertyReference BloomCaptureSizeRef;
+
+	UPROPERTY(EditAnywhere, Transient, Category = "Bloom", meta = (PropertyPath = "CurrentConfigData.StageSettings.BloomSettings.bTemporalAntiAliasing", EditConditionPath = "CurrentConfigData.StageSettings.BloomSettings.bEnabled"))
+	FDisplayClusterEditorPropertyReference BloomTemporalAntiAliasingRef;
+
+	UPROPERTY(EditAnywhere, Transient, Category = "Bloom", meta = (PropertyPath = "CurrentConfigData.StageSettings.BloomSettings.TemporalFrames", EditConditionPath = "CurrentConfigData.StageSettings.BloomSettings.bEnabled&&CurrentConfigData.StageSettings.BloomSettings.bTemporalAntiAliasing"))
+	FDisplayClusterEditorPropertyReference BloomTemporalFramesRef;
+
+	UPROPERTY(EditAnywhere, Transient, Category = "Bloom", meta = (PropertyPath = "CurrentConfigData.StageSettings.BloomSettings.bInnerFrustum", EditConditionPath = "CurrentConfigData.StageSettings.BloomSettings.bEnabled"))
+	FDisplayClusterEditorPropertyReference BloomInnerFrustumRef;
+
+	// The map's transport is set with the nDisplay configuration, like the other media.
+	UPROPERTY(EditDefaultsOnly, Transient, Category = "Bloom", meta = (PropertyPath = "CurrentConfigData.StageSettings.BloomSettings.Encoding", EditConditionPath = "CurrentConfigData.StageSettings.BloomSettings.bEnabled"))
+	FDisplayClusterEditorPropertyReference BloomMapEncodingRef;
+
+	UPROPERTY(EditDefaultsOnly, Transient, Category = "Bloom", meta = (PropertyPath = "CurrentConfigData.StageSettings.BloomSettings.TransportExposure", EditConditionPath = "CurrentConfigData.StageSettings.BloomSettings.bEnabled"))
+	FDisplayClusterEditorPropertyReference BloomMapTransportExposureRef;
+
+	UPROPERTY(EditDefaultsOnly, Transient, Category = "Bloom", meta = (PropertyPath = "CurrentConfigData.StageSettings.BloomSettings.MediaOutputGroups", EditConditionPath = "CurrentConfigData.StageSettings.BloomSettings.bEnabled"))
+	FDisplayClusterEditorPropertyReference BloomMapMediaOutputsRef;
+
+	UPROPERTY(EditDefaultsOnly, Transient, Category = "Bloom", meta = (PropertyPath = "CurrentConfigData.StageSettings.BloomSettings.MediaInputGroups", EditConditionPath = "CurrentConfigData.StageSettings.BloomSettings.bEnabled"))
+	FDisplayClusterEditorPropertyReference BloomMapMediaInputsRef;
 
 	UPROPERTY(EditAnywhere, Transient, Category = Chromakey, meta = (PropertyPath = "CurrentConfigData.StageSettings.GlobalChromakey.ChromakeyColor"))
 	FDisplayClusterEditorPropertyReference GlobalChromakeyColorRef;

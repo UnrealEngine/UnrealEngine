@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -149,7 +150,7 @@ namespace ModularQuantize
 		return true;
 	}
 
-	// Required because we seialize quantized vector in seperate parts depending on input type
+	// Required because we seialize quantized vector in separate parts depending on input type
 	template<int32 MaxValue, uint32 NumBits>
 	bool SerializeFixedFloat(double& InOutValue, FArchive& Ar)
 	{
@@ -613,16 +614,24 @@ public:
 
 	void AverageValueAtIndex(int Index, const FModuleInputValue& InValue, EModuleInputQuantizationType InInputQuantizationType)
 	{
+		// Quantize the incoming value before averaging, then re-quantize the result since the average of two quantized values might land outside of the quantization grid.
 		InputValues[Index].Average(InValue.ReturnQuantized(InInputQuantizationType));
+		InputValues[Index].Set(InputValues[Index].ReturnQuantized(InInputQuantizationType));
 	}
+
 	void MergeValueAtIndex(int Index, const FModuleInputValue& InValue, EModuleInputQuantizationType InInputQuantizationType)
 	{
+		// Quantize the incoming value before merging, then re-quantize the result since the merging of two quantized values might land outside of the quantization grid.
 		InputValues[Index].Merge(InValue.ReturnQuantized(InInputQuantizationType));
+		InputValues[Index].Set(InputValues[Index].ReturnQuantized(InInputQuantizationType));
 	}
 
 	void CombineValueAtIndex(int Index, const FModuleInputValue& InValue, EModuleInputQuantizationType InInputQuantizationType)
 	{
+		// Quantize the incoming value before combining, then re-quantize the result since the combining of two quantized values might land outside of the quantization grid.
+		// NOTE: At the time of writing Combine chooses the largest absolute value, which means it will choose a quantized value already but if that changes this will catch the potential off-grid new value.
 		InputValues[Index].Combine(InValue.ReturnQuantized(InInputQuantizationType));
+		InputValues[Index].Set(InputValues[Index].ReturnQuantized(InInputQuantizationType));
 	}
 
 	FModuleInputContainer& operator=(const FModuleInputContainer& Other)

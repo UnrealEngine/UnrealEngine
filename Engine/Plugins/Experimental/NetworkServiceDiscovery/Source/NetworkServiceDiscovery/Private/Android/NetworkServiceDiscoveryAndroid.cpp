@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Android/NetworkServiceDiscoveryAndroid.h"
 #include "NetworkServiceDiscoveryModule.h"
@@ -369,18 +370,21 @@ void FNetworkServiceDiscoveryAndroid::HandleServiceLost(const FString& ServiceNa
 
 void FNetworkServiceDiscoveryAndroid::HandleServiceResolved(const FNetworkServiceInfo& Service)
 {
+	FNetworkServiceInfo Resolved = Service;
+	NetworkServiceDiscovery::ApplyResolvedAddressHint(Resolved);
+
 	{
 		FScopeLock Lock(&ServicesLock);
 		for (FNetworkServiceInfo& Existing : DiscoveredServices)
 		{
-			if (Existing.ServiceName == Service.ServiceName && Existing.ServiceType == Service.ServiceType)
+			if (Existing.ServiceName == Resolved.ServiceName && Existing.ServiceType == Resolved.ServiceType)
 			{
-				Existing = Service;
+				Existing = Resolved;
 				break;
 			}
 		}
 	}
-	OnServiceResolvedDelegate.Broadcast(Service);
+	OnServiceResolvedDelegate.Broadcast(Resolved);
 }
 
 void FNetworkServiceDiscoveryAndroid::HandleServiceRegistered(const FString& ServiceName, const FString& ServiceType, int32 Port)

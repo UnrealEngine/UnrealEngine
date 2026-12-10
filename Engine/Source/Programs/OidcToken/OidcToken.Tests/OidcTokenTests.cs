@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 using System.Diagnostics;
 using System.Net.Mime;
@@ -188,7 +189,7 @@ namespace OidcToken.Tests
 				TokenService tokenService = host.Services.GetService<TokenService>()!;
 				Assert.IsNotNull(tokenService);
 
-				await Assert.ThrowsExceptionAsync<LoginFailedException>(async () =>
+				await Assert.ThrowsAsync<LoginFailedException>(async () =>
 				{
 					await tokenService.Main();
 				});

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "CoreMinimal.h"
 #include "ComponentRecreateRenderStateContext.h"
@@ -23,7 +24,6 @@
 #include "Lumen/Lumen.h"
 #include "Lumen/LumenMeshCards.h"
 #include "Lumen/LumenSceneData.h"
-#include "Lumen/LumenSceneGPUDrivenUpdate.h"
 #include "Lumen/LumenSparseSpanArray.h"
 #include "Lumen/LumenSurfaceCacheFeedback.h"
 #include "Lumen/LumenUniqueList.h"
@@ -322,7 +322,7 @@ class FLumenCardPageGPUData
 {
 public:
 	// Must match usf
-	enum { DataStrideInFloat4s = 5 };
+	enum { DataStrideInFloat4s = 4 };
 	enum { DataStrideInBytes = DataStrideInFloat4s * sizeof(FVector4f) };
 
 	static void FillData(const FLumenPageTableEntry& RESTRICT PageTableEntry, uint32 ResLevelPageTableOffset, FIntPoint ResLevelSizeInTiles, FVector2D InvPhysicalAtlasSize, FVector4f* RESTRICT OutData)
@@ -348,15 +348,7 @@ public:
 		OutData[3].Z = *(float*)&ResLevelSizeInTiles.X;
 		OutData[3].W = *(float*)&ResLevelSizeInTiles.Y;
 
-		const uint32 LastUpdateFrame = 0;
-		OutData[4].X = *(float*)&LastUpdateFrame;
-		OutData[4].Y = *(float*)&LastUpdateFrame;
-		OutData[4].Z = *(float*)&LastUpdateFrame;
-		// This is only used to rotate through the texels in a quad when using adaptive direct lighting shadow rays.
-		// So we can store a TemporalIndexMod4 and use only 2 bits if needed.
-		OutData[4].W = *(float*)&LastUpdateFrame;
-
-		static_assert(DataStrideInFloat4s == 5, "Data stride doesn't match");
+		static_assert(DataStrideInFloat4s == 4, "Data stride doesn't match");
 	}
 };
 
@@ -773,6 +765,14 @@ void FLumenSceneData::UploadPageTable(FRDGBuilder& GraphBuilder, FRDGScatterUplo
 		FrameTemporaries.CardPageBufferSRV = GraphBuilder.CreateSRV(CardPageBufferRDG);
 		FrameTemporaries.CardPageBufferUAV = GraphBuilder.CreateUAV(CardPageBufferRDG);
 
+		FRDGBufferRef CardPageUpdateDataBufferRDG = ResizeStructuredBufferIfNeeded(
+			GraphBuilder,
+			CardPageUpdateDataBuffer,
+			NumElements * sizeof(FUintVector4),
+			TEXT("Lumen.CardPageUpdateDataBuffer"));
+		FrameTemporaries.CardPageUpdateDataBufferSRV = GraphBuilder.CreateSRV(CardPageUpdateDataBufferRDG);
+		FrameTemporaries.CardPageUpdateDataBufferUAV = GraphBuilder.CreateUAV(CardPageUpdateDataBufferRDG);
+
 		if (NumElementsToUpload > 0)
 		{
 			UploadBuilder.AddPass(
@@ -817,6 +817,25 @@ void FLumenSceneData::UploadPageTable(FRDGBuilder& GraphBuilder, FRDGScatterUplo
 						{
 							FLumenCardPageGPUData::FillData(NullPageTableEntry, ResLevelPageTableOffset, ResLevelSizeInTiles, InvPhysicalAtlasSize, Data);
 						}
+					}
+				}
+			});
+
+			UploadBuilder.AddPass(
+				GraphBuilder,
+				CardPageUpdateDataUploadBuffer,
+				CardPageUpdateDataBufferRDG,
+				NumElementsToUpload,
+				sizeof(FUintVector4),
+				TEXT("Lumen.CardPageUpdateDataUpload"),
+				[this](FRDGScatterUploader& Uploader)
+			{
+				for (int32 PageIndex : PageTableIndicesToUpdateInBuffer)
+				{
+					if (PageIndex < PageTable.Num())
+					{
+						FUintVector4* Data = (FUintVector4*)Uploader.Add_GetRef(PageIndex);
+						Data[0] = FUintVector4::ZeroValue;
 					}
 				}
 			});
@@ -1115,7 +1134,6 @@ void UpdateLumenScenePrimitives(FRHIGPUMask GPUMask, FScene* Scene)
 							LumenSceneData->RemoveMeshCards(PrimitiveGroupIndex, /*bUpdateCullingInfo*/ false);
 							LumenSceneData->RemovePrimitiveGroupCullingInfo(PrimitiveGroup);
 							LumenSceneData->PrimitiveGroups.RemoveAt(PrimitiveGroupIndex);
-							LumenSceneData->UpdatePrimitiveGroupGPUBufferEntry(PrimitiveGroupIndex);
 						}
 					}
 				}
@@ -1148,8 +1166,6 @@ void UpdateLumenScenePrimitives(FRHIGPUMask GPUMask, FScene* Scene)
 				}
 				LumenSceneData->UpdatePrimitiveGroupCullingInfo(PrimitiveGroup, WorldSpaceBoundingBox);
 			}
-
-			LumenSceneData->UpdatePrimitiveGroupGPUBufferEntry(PrimitiveGroupIndex);
 		}
 	}
 
@@ -1247,7 +1263,6 @@ void UpdateLumenScenePrimitives(FRHIGPUMask GPUMask, FScene* Scene)
 					{
 						PrimitiveGroupIndex = LumenSceneData->PrimitiveGroups.AddDefaulted();
 						ScenePrimitiveInfo->LumenPrimitiveGroupIndices.Add(PrimitiveGroupIndex);
-						LumenSceneData->UpdatePrimitiveGroupGPUBufferEntry(PrimitiveGroupIndex);
 
 						FLumenPrimitiveGroup& PrimitiveGroup = LumenSceneData->PrimitiveGroups[PrimitiveGroupIndex];
 						PrimitiveGroup.RayTracingGroupMapElementId = RayTracingGroupMapElementId;
@@ -1307,7 +1322,6 @@ void UpdateLumenScenePrimitives(FRHIGPUMask GPUMask, FScene* Scene)
 							{
 								const int32 PrimitiveGroupIndex = LumenSceneData->PrimitiveGroups.AddDefaulted();
 								ScenePrimitiveInfo->LumenPrimitiveGroupIndices.Add(PrimitiveGroupIndex);
-								LumenSceneData->UpdatePrimitiveGroupGPUBufferEntry(PrimitiveGroupIndex);
 
 								FLumenPrimitiveGroup& PrimitiveGroup = LumenSceneData->PrimitiveGroups[PrimitiveGroupIndex];
 								PrimitiveGroup.PrimitiveInstanceIndex = -1;
@@ -1357,7 +1371,6 @@ void UpdateLumenScenePrimitives(FRHIGPUMask GPUMask, FScene* Scene)
 							{
 								const int32 PrimitiveGroupIndex = LumenSceneData->PrimitiveGroups.AddDefaulted();
 								ScenePrimitiveInfo->LumenPrimitiveGroupIndices[PrimitiveGroupOffset + InstanceIndex] = PrimitiveGroupIndex;
-								LumenSceneData->UpdatePrimitiveGroupGPUBufferEntry(PrimitiveGroupIndex);
 
 								FLumenPrimitiveGroup& PrimitiveGroup = LumenSceneData->PrimitiveGroups[PrimitiveGroupIndex];
 								PrimitiveGroup.PrimitiveInstanceIndex = InstanceIndex;
@@ -1387,7 +1400,6 @@ void UpdateLumenScenePrimitives(FRHIGPUMask GPUMask, FScene* Scene)
 					{
 						const int32 PrimitiveGroupIndex = LumenSceneData->PrimitiveGroups.AddDefaulted();
 						ScenePrimitiveInfo->LumenPrimitiveGroupIndices.Add(PrimitiveGroupIndex);
-						LumenSceneData->UpdatePrimitiveGroupGPUBufferEntry(PrimitiveGroupIndex);
 
 						FLumenPrimitiveGroup& PrimitiveGroup = LumenSceneData->PrimitiveGroups[PrimitiveGroupIndex];
 						PrimitiveGroup.PrimitiveInstanceIndex = 0;
@@ -1475,8 +1487,6 @@ void UpdateLumenScenePrimitives(FRHIGPUMask GPUMask, FScene* Scene)
 
 							LumenSceneData->UpdateMeshCards(LocalToWorld, PrimitiveGroup.MeshCardsIndex, CardRepresentationData->MeshCardsBuildData);
 							LumenSceneData->UpdatePrimitiveGroupCullingInfo(PrimitiveGroup, WorldSpaceBoundingBox);
-
-							LumenSceneData->UpdatePrimitiveGroupGPUBufferEntry(PrimitiveGroupIndex);
 						}
 					}
 				}
@@ -1540,8 +1550,6 @@ void FLumenSceneData::ReleaseAtlas()
 	RadiosityNumFramesAccumulatedAtlas.SafeRelease();
 	FinalLightingAtlas.SafeRelease();
 	TileShadowDownsampleFactorAtlas.SafeRelease();
-	DiffuseLightingAndSecondMomentHistoryAtlas.SafeRelease();
-	NumFramesAccumulatedHistoryAtlas.SafeRelease();
 
 	RadiosityTraceRadianceAtlas.SafeRelease();
 	RadiosityTraceHitDistanceAtlas.SafeRelease();
@@ -2061,9 +2069,6 @@ void FLumenSceneData::UpdateGPUMask(FRDGBuilder& GraphBuilder, const FLumenScene
 			ADD_LUMEN_FRAME_TEMPORARY(RadiosityNumFramesAccumulatedAtlas);
 			ADD_LUMEN_FRAME_TEMPORARY(FinalLightingAtlas);
 
-			ADD_LUMEN_FRAME_TEMPORARY(DiffuseLightingAndSecondMomentHistoryAtlas);
-			ADD_LUMEN_FRAME_TEMPORARY(NumFramesAccumulatedHistoryAtlas);
-
 			#undef ADD_LUMEN_FRAME_TEMPORARY
 
 			AddPass(GraphBuilder, RDG_EVENT_NAME("LumenCrossGPUTransfer"),
@@ -2084,6 +2089,7 @@ void FLumenSceneData::UpdateGPUMask(FRDGBuilder& GraphBuilder, const FLumenScene
 						TRANSFER_LUMEN_RESOURCE(HeightfieldBuffer);
 						TRANSFER_LUMEN_RESOURCE(SceneInstanceIndexToMeshCardsIndexBuffer);
 						TRANSFER_LUMEN_RESOURCE(CardPageBuffer);
+						TRANSFER_LUMEN_RESOURCE(CardPageUpdateDataBuffer);
 
 						TRANSFER_LUMEN_RESOURCE(CardPageLastUsedBuffer);
 						TRANSFER_LUMEN_RESOURCE(CardPageHighResLastUsedBuffer);
@@ -2098,9 +2104,6 @@ void FLumenSceneData::UpdateGPUMask(FRDGBuilder& GraphBuilder, const FLumenScene
 						TRANSFER_LUMEN_RESOURCE(RadiosityNumFramesAccumulatedAtlas);
 						TRANSFER_LUMEN_RESOURCE(FinalLightingAtlas);
 						TRANSFER_LUMEN_RESOURCE(TileShadowDownsampleFactorAtlas);
-
-						TRANSFER_LUMEN_RESOURCE(DiffuseLightingAndSecondMomentHistoryAtlas);
-						TRANSFER_LUMEN_RESOURCE(NumFramesAccumulatedHistoryAtlas);
 
 						TRANSFER_LUMEN_RESOURCE(RadiosityTraceRadianceAtlas);
 						TRANSFER_LUMEN_RESOURCE(RadiosityTraceHitDistanceAtlas);
@@ -2308,7 +2311,7 @@ void FLumenSceneData::DumpStats(const FDistanceFieldSceneData& DistanceFieldScen
 	UE_LOGF(LogRenderer, Log, "  CardBuffer: %.3fMb", TryGetSize(CardBuffer) / (1024.0f * 1024.0f));
 	UE_LOGF(LogRenderer, Log, "  MeshCardsBuffer: %.3fMb", TryGetSize(MeshCardsBuffer) / (1024.0f * 1024.0f));
 	UE_LOGF(LogRenderer, Log, "  PageTable: %.3fMb", TryGetSize(PageTableBuffer) / (1024.0f * 1024.0f));
-	UE_LOGF(LogRenderer, Log, "  CardPages: %.3fMb", TryGetSize(CardPageBuffer) / (1024.0f * 1024.0f));
+	UE_LOGF(LogRenderer, Log, "  CardPages: %.3fMb", (TryGetSize(CardPageBuffer) + TryGetSize(CardPageUpdateDataBuffer)) / (1024.0f * 1024.0f));
 	UE_LOGF(LogRenderer, Log, "  SceneInstanceIndexToMeshCardsIndexBuffer: %.3fMb", TryGetSize(SceneInstanceIndexToMeshCardsIndexBuffer) / (1024.0f * 1024.0f));
 
 	if (bDumpMeshDistanceFields)

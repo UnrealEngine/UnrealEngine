@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "ReplicatedTestObject.h"
 #include "ReplicatedTestObjectFactory.h"
@@ -576,6 +577,21 @@ void UTestReplicatedIrisPushModelObject::SetIntB(int32 InValue)
 int32 UTestReplicatedIrisPushModelObject::GetIntB() const
 {
 	return IntB;
+}
+
+//////////////////////////////////////////////////////////////////////////
+// Implementation for UTestReplicatedIrisObjectWithClassReference
+//////////////////////////////////////////////////////////////////////////
+void UTestReplicatedIrisObjectWithClassReference::GetLifetimeReplicatedProps(TArray<class FLifetimeProperty>& OutLifetimeProps) const
+{
+	DOREPLIFETIME(ThisClass, RawClassRef);
+	DOREPLIFETIME(ThisClass, TypedClassRef);
+}
+
+void UTestReplicatedIrisObjectWithClassReference::RegisterReplicationFragments(UE::Net::FFragmentRegistrationContext& Context, UE::Net::EFragmentRegistrationFlags RegistrationFlags)
+{
+	this->ReplicationFragments.Reset();
+	UE::Net::FReplicationFragmentUtil::CreateAndRegisterFragmentsForObject(this, Context, RegistrationFlags, &this->ReplicationFragments);
 }
 
 //////////////////////////////////////////////////////////////////////////

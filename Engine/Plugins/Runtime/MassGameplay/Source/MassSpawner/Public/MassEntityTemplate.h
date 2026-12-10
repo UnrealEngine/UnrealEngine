@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -278,12 +279,19 @@ struct FMassEntityTemplateData
 		}
 	}
 
+	/** Replace existing const shared fragment(s) with new values of the same type(s).
+	 *  Each type in Replacements must already exist in SharedFragmentValues. */
+	void ReplaceConstSharedFragment(TArrayView<FConstSharedStruct> Replacements)
+	{
+		SharedFragmentValues.ReplaceSharedFragments(Replacements);
+	}
+
 	template<UE::Mass::CFragment T>
 	bool HasFragment() const
 	{
 		return Composition.GetElementsBitSet().Contains<T>();
 	}
-	
+
 	bool HasFragment(TNotNull<const UScriptStruct*> ScriptStruct) const
 	{
 		check(UE::Mass::IsA<FMassFragment>(ScriptStruct))

@@ -1,9 +1,11 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "PCGData.h"
 
 #include "PCGCommon.h"
 #include "PCGContext.h"
+#include "PCGDataLog.h"
 #include "PCGNode.h"
 #include "PCGParamData.h"
 #include "PCGPin.h"
@@ -14,6 +16,7 @@
 #include "Data/PCGUnionData.h"
 
 #include "HAL/IConsoleManager.h"
+#include "Misc/StringBuilder.h"
 #include "Serialization/ArchiveCrc32.h"
 #include "UObject/Package.h"
 
@@ -50,6 +53,30 @@ void UPCGData::GetResourceSizeEx(FResourceSizeEx& CumulativeResourceSize)
 		Metadata->GetResourceSizeEx(CumulativeResourceSize);
 	}
 }
+
+#if !NO_LOGGING
+bool UPCGData::GetDescriptionString(const FPCGDescriptionParams& Params, FString* OutDescription) const
+{
+	// The base description is always synchronous and final, so the readiness probe (null out) is trivially ready.
+	if (!OutDescription)
+	{
+		return true;
+	}
+
+	TStringBuilder<2048> Description;
+	Description.Appendf(TEXT("%s (Type: %s)"), *GetName(), *GetClass()->GetName());
+
+	Description.Append(PCGDataLog::BuildMetadataDomainsDescription(*this, Params));
+
+	// Reaching the base implementation means this data type has no bespoke description; types with meaningful native content
+	// (points, textures, GPU proxies, attribute sets, etc.) override GetDescriptionString. Always nudge implementers to do so.
+	Description.Append(TEXT("\n  (No detailed description for this data type - override UPCGData::GetDescriptionString to log its contents.)"));
+
+	*OutDescription = Description.ToString();
+
+	return true;
+}
+#endif // !NO_LOGGING
 
 FPCGCrc UPCGData::GetOrComputeCrc(bool bFullDataCrc) const
 {

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 #include "SoundModulationDestinationLayout.h"
 
 #include "Algo/AnyOf.h"
@@ -48,6 +49,7 @@
 #include "Widgets/DeclarativeSyntaxSupport.h"
 #include "Widgets/Images/SImage.h"
 #include "Widgets/Input/SButton.h"
+#include "Widgets/Input/SCheckBox.h"
 #include "Widgets/SBoxPanel.h"
 #include "Widgets/Text/STextBlock.h"
 #include "Widgets/Input/SNumericEntryBox.h"
@@ -76,6 +78,57 @@ namespace ModDestinationLayoutUtils
 	bool IsModulationEnabled()
 	{
 		return GetEditorModulationManager() != nullptr;
+	}
+
+	static void ModifyOuterObjects(TSharedRef<IPropertyHandle> Handle);
+
+	// Per selected object, whether it has modulation turned on or any modulators. Reads the data itself: the set handle's element
+	// count lags behind writes made outside the panel.
+	TArray<bool> GetModulatedPerObject(const TSharedRef<IPropertyHandle>& EnablementHandle, const TSharedRef<IPropertyHandle>& ModulatorsHandle)
+	{
+		using FModulatorSet = decltype(FSoundModulationDestinationSettings::Modulators);
+
+		TArray<const void*> Flags;
+		TArray<const void*> ModulatorSets;
+		EnablementHandle->AccessRawData(Flags);
+		ModulatorsHandle->AccessRawData(ModulatorSets);
+
+		TArray<bool> Modulated;
+		for (int32 Index = 0; Index < ModulatorSets.Num(); ++Index)
+		{
+			const bool bFlag = Flags.IsValidIndex(Index) && Flags[Index] && *static_cast<const bool*>(Flags[Index]);
+			const bool bHasModulators = ModulatorSets[Index] && !static_cast<const FModulatorSet*>(ModulatorSets[Index])->IsEmpty();
+			Modulated.Add(bFlag || bHasModulators);
+		}
+		return Modulated;
+	}
+
+	bool IsDestinationModulated(const TSharedRef<IPropertyHandle>& EnablementHandle, const TSharedRef<IPropertyHandle>& ModulatorsHandle)
+	{
+		return GetModulatedPerObject(EnablementHandle, ModulatorsHandle).Contains(true);
+	}
+
+	ECheckBoxState GetModulationCheckState(const TSharedRef<IPropertyHandle>& EnablementHandle, const TSharedRef<IPropertyHandle>& ModulatorsHandle)
+	{
+		const TArray<bool> Modulated = GetModulatedPerObject(EnablementHandle, ModulatorsHandle);
+		if (!Modulated.Contains(true))
+		{
+			return ECheckBoxState::Unchecked;
+		}
+		return Modulated.Contains(false) ? ECheckBoxState::Undetermined : ECheckBoxState::Checked;
+	}
+
+	void DisableDestinationModulation(const TSharedRef<IPropertyHandle>& EnablementHandle, const TSharedRef<IPropertyHandle>& ModulatorsHandle)
+	{
+		const FScopedTransaction Transaction(LOCTEXT("DisableModulation", "Disable Modulation"));
+		ModifyOuterObjects(EnablementHandle);
+		EnablementHandle->SetValue(false);
+
+		// The flag's change callback also clears the modulators, but it doesn't fire when the flag was already off.
+		if (TSharedPtr<IPropertyHandleSet> ModulatorSet = ModulatorsHandle->AsSet())
+		{
+			ModulatorSet->Empty();
+		}
 	}
 
 	FName GetParameterNameFromMetaData(const TSharedRef<IPropertyHandle>& InHandle)
@@ -387,7 +440,27 @@ namespace ModDestinationLayoutUtils
 				.Padding(4.0f, 0.0f, 0.0f, 0.0f)
 				.VAlign(VAlign_Center)
 				[
-					EnablementHandle->CreatePropertyValueWidget()
+					SNew(SCheckBox)
+					.ToolTipText(EnablementHandle->GetToolTipText())
+					.IsEnabled_Lambda([EnablementHandle, ModulatorsHandle]()
+					{
+						return EnablementHandle->IsEditable() && ModulatorsHandle->IsEditable();
+					})
+					.IsChecked_Lambda([EnablementHandle, ModulatorsHandle]()
+					{
+						return GetModulationCheckState(EnablementHandle, ModulatorsHandle);
+					})
+					.OnCheckStateChanged_Lambda([EnablementHandle, ModulatorsHandle](ECheckBoxState NewState)
+					{
+						if (NewState == ECheckBoxState::Checked)
+						{
+							EnablementHandle->SetValue(true);
+						}
+						else
+						{
+							DisableDestinationModulation(EnablementHandle, ModulatorsHandle);
+						}
+					})
 				]
 			+ SHorizontalBox::Slot()
 				.AutoWidth()
@@ -490,11 +563,9 @@ namespace ModDestinationLayoutUtils
 	{
 		const FText DisplayName = StructPropertyHandle->GetPropertyDisplayName();
 
-		auto ModEnabled = [EnablementHandle]()
+		auto ModEnabled = [EnablementHandle, ModulatorsHandle]()
 		{
-			bool bModulationEnabled = false;
-			EnablementHandle->GetValue(bModulationEnabled);
-			return bModulationEnabled
+			return IsDestinationModulated(EnablementHandle, ModulatorsHandle)
 				? EVisibility::Visible
 				: EVisibility::Collapsed;
 		};

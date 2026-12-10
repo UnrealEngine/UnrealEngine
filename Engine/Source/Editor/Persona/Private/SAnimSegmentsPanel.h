@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 
 #pragma once
@@ -47,7 +48,12 @@ public:
 	virtual void RegisterCommands() override;
 };
 
-// TODO: comment about segment panel
+/**
+ * Timeline panel for the segments of a single FAnimTrack, hosted by the montage slot and anim composite panels.
+ * Segments are authored by dragging animation assets in from the content browser or along the track itself.
+ * They are always laid out over two STrack rows, alternating by segment index, so a node index within a row is
+ * not an FAnimTrack segment index.
+ */
 class SAnimSegmentsPanel: public SCompoundWidget
 {
 public:

@@ -1,8 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 #include "AutoRTFM/Defines.h"
 #include "HAL/Platform.h"
+#include <type_traits>
 
 #define UE_API CORE_API
 
@@ -18,11 +20,11 @@ constexpr size_t PooledObjectSize = 16;
 UE_API void* Allocate();
 
 /** Constructs a new state object, taking it from the pool. */
-template <typename T>
+template <typename T, typename... ArgsType>
 	requires (sizeof(T) <= PooledObjectSize)
-UE_REWRITE T* New()
+UE_REWRITE T* New(ArgsType&&... Args)
 {
-	return new (UE::Private::TransactionallySafeMutexPool::Allocate()) T;
+	return new (UE::Private::TransactionallySafeMutexPool::Allocate()) T(std::forward<ArgsType>(Args)...);
 }
 
 /** Returns `PooledObjectSize` raw bytes to the mutex pool. */

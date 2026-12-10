@@ -1,4 +1,5 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -34,8 +35,12 @@ protected:
 	static void AddPlaybackRangeSection(UToolMenu* const InMenu);
 	static void AddSelectionRangeSection(UToolMenu* const InMenu);
 	static void AddParentChainSection(UToolMenu* const InMenu);
-	static void AddMarksSection(UToolMenu* const InMenu);
+	/** @return True when the click resolved to a single mark and that mark is now the selection */
+	static bool AddMarkedFramesSection(UToolMenu* const InMenu);
+	static void AddMarkedFrameRangesSection(UToolMenu* const InMenu, const bool bInSelectMarkRangeUnderMouse);
+	static void AddMarkedFramesAndRangesSection(UToolMenu* const InMenu);
 
+	static void AddEditSection(UToolMenu* const InMenu);
 	static void AddGeneralSection(UToolMenu* const InMenu);
 	static void AddKeyDisplaySection(UToolMenu* const InMenu);
 	static void AddSnapSection(UToolMenu* const InMenu);

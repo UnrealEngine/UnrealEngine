@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "EdGraph/RigVMEdGraphPanelPinFactory.h"
 #include "EdGraph/RigVMEdGraphSchema.h"
@@ -22,9 +23,30 @@
 #include "RigVMCore/RigVMExecuteContext.h"
 #include "Widgets/SRigVMGraphPinEnumPicker.h"
 
+namespace UE::RigVM::Editor::Private
+{
+	static TMap<const UScriptStruct*, FRigVMOnCreateCustomStructPinWidget>& GetCustomStructPinWidgetProviders()
+	{
+		static TMap<const UScriptStruct*, FRigVMOnCreateCustomStructPinWidget> Providers;
+		return Providers;
+	}
+}
+
 FName FRigVMEdGraphPanelPinFactory::GetFactoryName() const
 {
 	return IRigVMEditorAssetInterface::RigVMPanelPinFactoryName;
+}
+
+void FRigVMEdGraphPanelPinFactory::RegisterCustomStructPinWidgetProvider(TNonNullPtr<const UScriptStruct> InPinStruct, FRigVMOnCreateCustomStructPinWidget InProvider)
+{
+	check(IsInGameThread());
+	UE::RigVM::Editor::Private::GetCustomStructPinWidgetProviders().Add(InPinStruct, MoveTemp(InProvider));
+}
+
+void FRigVMEdGraphPanelPinFactory::UnregisterCustomStructPinWidgetProvider(TNonNullPtr<const UScriptStruct> InPinStruct)
+{
+	check(IsInGameThread());
+	UE::RigVM::Editor::Private::GetCustomStructPinWidgetProviders().Remove(InPinStruct);
 }
 
 TSharedPtr<SGraphPin> FRigVMEdGraphPanelPinFactory::CreatePin(UEdGraphPin* InPin) const
@@ -148,6 +170,19 @@ TSharedPtr<SGraphPin> FRigVMEdGraphPanelPinFactory::CreatePin_Internal(UEdGraphP
 				if (ModelPin && (InPin->PinType.PinSubCategoryObject == TBaseStructure<FQuat>::Get()))
 				{
 					return SNew(SRigVMGraphPinQuat, InPin).ModelPin(ModelPin);
+				}
+				if (const UScriptStruct* PinStruct = Cast<UScriptStruct>(InPin->PinType.PinSubCategoryObject))
+				{
+					if (const FRigVMOnCreateCustomStructPinWidget* Provider = UE::RigVM::Editor::Private::GetCustomStructPinWidgetProviders().Find(PinStruct))
+					{
+						if (Provider->IsBound())
+						{
+							if (TSharedPtr<SGraphPin> CustomPin = Provider->Execute(InPin))
+							{
+								return CustomPin;
+							}
+						}
+					}
 				}
 			}
 		}

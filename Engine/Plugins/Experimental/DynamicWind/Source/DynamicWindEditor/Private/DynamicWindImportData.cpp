@@ -1,7 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "DynamicWindImportData.h"
 #include "Engine/SkeletalMesh.h"
+
+DEFINE_LOG_CATEGORY_STATIC(LogDynamicWindImport, Log, All);
 
 namespace DynamicWind
 {
@@ -64,8 +67,11 @@ UDynamicWindSkeletalData* ImportSkeletalData(
 		}
 	}
 
+	TargetSkeletalMesh.Modify();
+
 	auto AssetUserData = TargetSkeletalMesh.GetAssetUserData<UDynamicWindSkeletalData>();
-	if (AssetUserData == nullptr)
+	const bool bCreatedUserData = (AssetUserData == nullptr);
+	if (bCreatedUserData)
 	{
 		AssetUserData = NewObject<UDynamicWindSkeletalData>(&TargetSkeletalMesh);
 		TargetSkeletalMesh.AddAssetUserData(AssetUserData);
@@ -79,10 +85,36 @@ UDynamicWindSkeletalData* ImportSkeletalData(
 		AssetUserData->ExtraBonesData.Reset();
 	}
 
-	AssetUserData->bIsEnabled			= true;
+	if (bCreatedUserData)
+	{
+		// Only a freshly imported mesh opts itself in. A re-import must not resurrect wind on a mesh the
+		// user deliberately disabled.
+		AssetUserData->bIsEnabled = true;
+	}
+
 	AssetUserData->bIsGroundCover		= ImportData.bIsGroundCover;
 	AssetUserData->GustAttenuation		= ImportData.GustAttenuation;
 	AssetUserData->SimulationGroups		= ImportData.SimulationGroups;
+
+	AssetUserData->AuthoredBoneStructure.Reset();
+	AssetUserData->AuthoredBoneStructure.SetNum(TargetSkeletalMesh.GetRefSkeleton().GetRawRefBoneInfo().Num());
+	for (const FDynamicWindJointImportData& Joint : ImportData.Joints)
+	{
+		const int32 BoneIndex = SkeletonRef.FindRawBoneIndex(Joint.JointName);
+		if (AssetUserData->AuthoredBoneStructure.IsValidIndex(BoneIndex))
+		{
+			AssetUserData->AuthoredBoneStructure[BoneIndex].SegmentLengthM = Joint.AuthoredSegmentLengthM;
+			AssetUserData->AuthoredBoneStructure[BoneIndex].RadiusSamplesM = Joint.AuthoredRadiusSamplesM;
+			AssetUserData->AuthoredBoneStructure[BoneIndex].SampleDistancesM = Joint.AuthoredSampleDistancesM;
+		}
+		else
+		{
+			UE_LOGF(LogDynamicWindImport, Warning,
+				"Dynamic wind import for %ls: joint '%ls' does not resolve to a bone in the reference skeleton; "
+				"its authored structural data is discarded.",
+				*TargetSkeletalMesh.GetName(), *Joint.JointName.ToString());
+		}
+	}
 
 	// To be fault tolerant, add default data for simulation groups assigned to joints that are not represented
 	// in the import data
@@ -134,10 +166,10 @@ UDynamicWindSkeletalData* ImportSkeletalData(
 	}
 	
 	AssetUserData->RecalculateSkeletalDataHash();
-	
+	AssetUserData->RegenerateMeshBoneDataIfNeeded();
+
 	TargetSkeletalMesh.MarkPackageDirty();
 	TargetSkeletalMesh.PostEditChange();
-	TargetSkeletalMesh.Modify();
 
 	return AssetUserData;
 }

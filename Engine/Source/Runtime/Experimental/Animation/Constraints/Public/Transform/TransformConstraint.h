@@ -1,4 +1,5 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -232,7 +233,7 @@ protected:
 
 public:
 	/** Defines the local child's translation offset in the parent space. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Offset", meta=(EditCondition="bMaintainOffset"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Offset", meta=(EditCondition="bMaintainOffset && !bUseCurrentOffset"))
 	FVector OffsetTranslation = FVector::ZeroVector;
 
 	/** Defines which translation axis is constrained. */
@@ -280,7 +281,7 @@ protected:
 
 public:
 	/** Defines the local child's rotation offset in the parent space. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Offset", meta=(EditCondition="bMaintainOffset"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Offset", meta=(EditCondition="bMaintainOffset && !bUseCurrentOffset"))
 	FQuat OffsetRotation = FQuat::Identity;
 
 	/** Defines which rotation axis is constrained. */
@@ -327,7 +328,7 @@ protected:
 
 public:
 	/** Defines the local child's scale offset in the parent space. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Offset", meta=(EditCondition="bMaintainOffset"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Offset", meta=(EditCondition="bMaintainOffset && !bUseCurrentOffset"))
 	FVector OffsetScale = FVector::OneVector;
 
 	/** Defines which scale axis is constrained. */
@@ -386,7 +387,7 @@ protected:
 
 public:
 	/** Defines the local child's transform offset in the parent space. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Offset", meta=(EditCondition="bMaintainOffset"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Offset", meta=(EditCondition="bMaintainOffset && !bUseCurrentOffset"))
 	FTransform OffsetTransform = FTransform::Identity;
 
 	/** Defines whether we propagate the parent scale. */

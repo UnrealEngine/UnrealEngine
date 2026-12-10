@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -11,6 +12,7 @@
 #include "Math/Vector2D.h"
 #include "Misc/Optional.h"
 #include "Modification/Utils/ScopedCurveChange.h"
+#include "Modification/Utils/ScopedKeyMoveContext.h"
 
 class FCurveEditor;
 struct FPointerEvent;
@@ -49,6 +51,8 @@ private:
 		FCurveModelID CurveID;
 		/** All the handles within a given curve that we are dragging */
 		TArray<FKeyHandle> Handles;
+		/** ShouldSnapKeyInput per handle, frozen at drag start (parallels Handles). See OnBeginDrag. */
+		TArray<bool> ShouldSnapInputByKey;
 		/** The extended key info for each of the above handles */
 		TArray<FKeyPosition> StartKeyPositions;
 		/** Used in OnEndDrag to send final key updates */
@@ -76,4 +80,7 @@ private:
 	FAccumulatedMouseMovement& GetOrAddAccumulatedMouseMovement(const FVector2D& InitialPosition);
 
 	void UpdateFromDrag(const FVector2D& InitialPosition, const FVector2D& MousePosition);
+
+	/** Snapshot every curve and its moving handles as the move context published around this drag's writes. */
+	TArray<UE::CurveEditor::FKeyMoveEntry> BuildMoveEntries() const;
 };

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "ControlRigThumbnailRenderer.h"
 #include "Materials/Material.h"
@@ -12,6 +13,7 @@
 #include "Components/SkeletalMeshComponent.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "ControlRig.h"
+#include "ControlRigGizmoLibrary.h"
 #include "CanvasTypes.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(ControlRigThumbnailRenderer)
@@ -44,21 +46,25 @@ bool UControlRigThumbnailRenderer::CanVisualizeAsset(UObject* Object)
 
 		for(const TSoftObjectPtr<UControlRigShapeLibrary>& ShapeLibrary : InRigBlueprint->GetShapeLibraries())
 		{
-			if (ShapeLibrary.IsValid())
+			if (ShapeLibrary.IsValid()) 
 			{
-				InRigBlueprint->GetHierarchy()->ForEach<FRigControlElement>([&](FRigControlElement* ControlElement) -> bool
+				if (const URigHierarchy* Hierarchy = InRigBlueprint->GetHierarchy())
 				{
-					if (const FControlRigShapeDefinition* ShapeDef = ShapeLibrary->GetShapeByName(ControlElement->Settings.ShapeName))
+					Hierarchy->ForEach<FRigControlElement>([&](FRigControlElement* ControlElement) -> bool
 					{
-						constexpr bool bDoNotLoad = false;
-						if (!ShapeDef->GetShapeProxy(bDoNotLoad)) // not yet loaded
+						const FRigControlShapeData& ShapeData = Hierarchy->GetControlSettingsShapeData(ControlElement);
+						if (const FControlRigShapeDefinition* ShapeDef = ShapeLibrary->GetShapeByName(ShapeData.ShapeName))
 						{
-							MissingMeshCount++;
+							constexpr bool bDoNotLoad = false;
+							if (!ShapeDef->GetShapeProxy(bDoNotLoad)) // not yet loaded
+							{
+								MissingMeshCount++;
+							}
 						}
-					}
 
-					return true; // continue the iteration
-				});
+						return true; // continue the iteration
+					});
+				}
 			}
 		}
 		return MissingMeshCount == 0;
@@ -147,7 +153,8 @@ void UControlRigThumbnailRenderer::AddAdditionalPreviewSceneContent(UObject* Obj
 		{
 			Hierarchy->ForEach<FRigControlElement>([&](FRigControlElement* ControlElement) -> bool
 			{
-				switch (ControlElement->Settings.ControlType)
+				const FControlSettingsTopology& ControlElementSettings = Hierarchy->GetControlSettingsTopology(ControlElement);
+				switch (ControlElementSettings.ControlType)
 				{
 					case ERigControlType::Float:
 					case ERigControlType::ScaleFloat:
@@ -160,7 +167,7 @@ void UControlRigThumbnailRenderer::AddAdditionalPreviewSceneContent(UObject* Obj
 					case ERigControlType::TransformNoScale:
 					case ERigControlType::EulerTransform:
 					{
-						if (const FControlRigShapeDefinition* ShapeDef = RigBlueprint->GetControlShapeByName(ControlElement->Settings.ShapeName))
+						if (const FControlRigShapeDefinition* ShapeDef = RigBlueprint->GetControlShapeByName(Hierarchy->GetControlSettingsShapeData(ControlElement).ShapeName))
 						{
 							constexpr bool bDoNotLoad = false;
 							UObject* Proxy = ShapeDef->GetShapeProxy(bDoNotLoad);
@@ -211,7 +218,7 @@ void UControlRigThumbnailRenderer::AddAdditionalPreviewSceneContent(UObject* Obj
 								}
 
 								UMaterialInstanceDynamic* MaterialInstance = UMaterialInstanceDynamic::Create(DefaultMaterial, ShapeActor);
-								MaterialInstance->SetVectorParameterValue(ShapeLibrary->MaterialColorParameter, FVector(ControlElement->Settings.ShapeColor));
+								MaterialInstance->SetVectorParameterValue(ShapeLibrary->MaterialColorParameter, FVector(Hierarchy->GetControlSettingsShapeData(ControlElement).ShapeColor));
 
 								UPrimitiveComponent* Component = [ShapeActor]() -> UPrimitiveComponent*
 								{
@@ -237,8 +244,15 @@ void UControlRigThumbnailRenderer::AddAdditionalPreviewSceneContent(UObject* Obj
 									}
 								}
 
-								const FTransform ShapeGlobalTransform = Hierarchy->GetGlobalControlShapeTransform(ControlElement->GetKey());
-								ShapeActor->SetActorTransform(ShapeDef->Transform * ShapeGlobalTransform);
+								// the hierarchy's global shape transform is itself composed with a plain
+								// multiply, so build it from the local one here to keep a non-uniform
+								// control scale on the control's axes
+								const FTransform ShapeLocalTransform = Hierarchy->GetControlShapeTransform(ControlElement, ERigTransformType::CurrentLocal);
+								const FTransform ControlGlobalTransform = Hierarchy->GetGlobalTransform(ControlElement->GetKey());
+								ShapeActor->SetActorTransform(
+									UControlRigShapeLibrary::ComposeShapeTransform(
+										UControlRigShapeLibrary::ComposeShapeTransform(ShapeDef->Transform, ShapeLocalTransform),
+										ControlGlobalTransform));
 								
 								ShapeActors.Add(ControlElement->GetFName(), ShapeActor);
 							}

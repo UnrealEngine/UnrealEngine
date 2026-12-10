@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "AnimNextFunctionReference.h"
 #include "RigVMCore/RigVMGraphFunctionDefinition.h"
@@ -8,10 +9,10 @@
 FAnimNextFunctionReference FAnimNextFunctionReference::FromHeader(const FRigVMGraphFunctionHeader& InHeader, const UObject* InAsset)
 {
 	FAnimNextFunctionReference Ref;
-	Ref.FunctionGuid = InHeader.Variant.Guid;
+	// Function identity Guid, not Variant.Guid — variant Guids are shared across variants of the same function.
+	Ref.FunctionGuid = InHeader.LibraryPointer.GetGuid();
 #if WITH_EDITORONLY_DATA
-	// Note: prefix must match UE::UAF::UncookedOnly::FUtils::MakeFunctionWrapperEventName()
-	Ref.EventName = FName(TEXT("__InternalCall_") + InHeader.Name.ToString());
+	Ref.EventName = FName(UE::UAF::MakeInternalCallEventName(InHeader.Name.ToString()));
 #endif
 	Ref.Object = InAsset;
 	return Ref;

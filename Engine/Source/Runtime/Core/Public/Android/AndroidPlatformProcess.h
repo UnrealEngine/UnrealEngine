@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 
 /*=============================================================================================
@@ -21,6 +22,18 @@ public:
 	UE_FORCEINLINE_HINT explicit FProcHandle( HandleType Other )
 		: TProcHandle( Other )
 	{}
+};
+
+struct FPlatformMemoryHooks : public FGenericMemoryHooks 
+{
+};
+
+template<FPlatformMemoryHooks* StatePtr> 
+struct TAllocatorHooks
+{ 
+	inline static const FPlatformMemoryHooks Value
+	{
+	}; 
 };
 
 /**

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -242,22 +243,23 @@ namespace UE::StateTree
 		}
 
 		/** Set the status of all tasks to running. */
-		void ResetStatus(int32 NumberOfTasksInTheCompletionMask)
+		void ResetStatus(int32 NumberOfBitsInTheCompletionMask)
 		{
-			T ClearBuffer = 0;
-			if (NumberOfTasksInTheCompletionMask == 0)
+			using FBufType = std::remove_cv_t<T>;
+			FBufType ClearBuffer = 0;
+			if (NumberOfBitsInTheCompletionMask == 0)
 			{
 				// All mask as at least one bit to mark the state.
-				ClearBuffer = 1 << BitIndex;
+				ClearBuffer = FBufType(1) << BitIndex;
 			}
-			else if (NumberOfTasksInTheCompletionMask == MaxNumTasks)
+			else if (NumberOfBitsInTheCompletionMask == MaxNumTasks)
 			{
 				// Prevent buffer overflow.
-				ClearBuffer = (T)(-1);
+				ClearBuffer = static_cast<FBufType>(-1);
 			}
 			else
 			{
-				ClearBuffer = ((1 << NumberOfTasksInTheCompletionMask) - 1) << BitIndex;
+				ClearBuffer = ((FBufType(1) << NumberOfBitsInTheCompletionMask) - 1) << BitIndex;
 			}
 			const T ClearMask = ~ClearBuffer;
 			(*FirstCompletionBits) &= ClearMask;
@@ -267,7 +269,7 @@ namespace UE::StateTree
 	private:
 		uint8 GetStatusInternal(int32 Index) const
 		{
-			T Result = ((*SecondCompletionBits) >> Index) & 0x1;
+			std::remove_cv_t<T> Result = ((*SecondCompletionBits) >> Index) & 0x1;
 			Result <<= 1;
 			Result += ((*FirstCompletionBits) >> Index) & 0x1;
 			return static_cast<uint8>(Result);

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 	ShaderParameters.cpp: Shader parameter implementation.
@@ -304,23 +305,6 @@ static void CreateHLSLUniformBufferStructMembersDeclaration(
 		Decl.Remappings << TEXT(",") << GlobalName << TEXT(");\n");
 	};
 
-	if (EnumHasAnyFlags(UniformBufferStruct.GetUsageFlags(), FShaderParametersMetadata::EUsageFlags::UniformView))
-	{
-		// UniformView struct is expected to have a single SRV member which serves as a uniform view
-		check(StructMembers.Num() == 1);
-		const FShaderParametersMetadata::FMember& Member = StructMembers[0];
-		check(Member.GetBaseType() == UBMT_SRV || Member.GetBaseType() == UBMT_RDG_BUFFER_SRV);
-
-		FTempParameterStringBuilder GlobalParameterName;
-		GenerateGlobalMemberName(GlobalParameterName, Member);
-
-		Decl.ConstantBufferMembers.Appendf(TEXT("UB_CB_UNIFORM_BLOCK(%s, %s);\n"), *UniformBufferName, *GlobalParameterName);
-
-		AddRemapping(Member, GlobalParameterName, EShaderParameterType::LooseData);
-
-		return;
-	}
-
 	const TCHAR* PreviousBaseTypeName = TEXT("UB_FLOAT");
 	for (int32 MemberIndex = 0; MemberIndex < StructMembers.Num(); ++MemberIndex)
 	{
@@ -425,6 +409,21 @@ static void CreateHLSLUniformBufferStructMembersDeclaration(
 	for (int32 MemberIndex = 0; MemberIndex < StructMembers.Num(); ++MemberIndex)
 	{
 		const FShaderParametersMetadata::FMember& Member = StructMembers[MemberIndex];
+		if (IsShaderParameterTypeUniformBlock(Member.GetBaseType()))
+		{
+			FTempParameterStringBuilder GlobalParameterName;
+			GenerateGlobalMemberName(GlobalParameterName, Member);
+
+			// The shader type of a uniform block is "ElementType, NumElements", passed through to the shader macros.
+			Decl.ResourceDecls.Appendf(TEXT("UB_UNIFORM_BLOCK_DECL(%s, %s, %s);\n"), *UniformBufferName, *GlobalParameterName, Member.GetShaderType());
+			Decl.ResourceMembers.Appendf(TEXT("UB_UNIFORM_BLOCK_MEMBER(%s, %s, %s);\n"), *UniformBufferName, *GlobalParameterName, Member.GetShaderType());
+
+			// The bindless uniform buffer path would load the block as a bindless SRV, which is wrong for the cbuffer form and drops dynamic offsets.
+			checkf(!bBindlessAccessible, TEXT("Uniform block %s::%s is not supported in a bindless accessible uniform buffer."), UniformBufferStruct.GetStructTypeName(), Member.GetName());
+
+			AddRemapping(Member, GlobalParameterName, EShaderParameterType::SRV);
+			continue;
+		}
 
 		if (IsShaderParameterTypeForUniformBufferLayout(Member.GetBaseType()))
 		{

@@ -1,11 +1,11 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "CompositeCoreSceneViewExtension.h"
 
 #include "CompositeCoreModule.h"
 #include "Passes/CompositeCorePassDilate.h"
 #include "Passes/CompositeCorePassFXAAProxy.h"
-#include "Passes/CompositeCorePassMergeProxy.h"
 
 #include "CommonRenderResources.h"
 #include "Components/PrimitiveComponent.h"
@@ -40,7 +40,7 @@ public:
 		: FCustomRenderPassBase(TEXT("CompositeCoreCustomRenderPass"), ERenderMode::DepthAndBasePass, ERenderOutput::SceneColorAndAlpha, InRenderTargetSize)
 		, ParentExtension(InParentExtension)
 		, ViewId(InView.GetViewKey())
-		, ViewFeatureLevel(InView.GetFeatureLevel())
+		, ViewShaderPlatform(InView.GetShaderPlatform())
 		, Inputs({ InOptions.DilationSize, InOptions.bOpacifyOutput })
 	{
 		bSceneColorWithTranslucent = true;
@@ -58,7 +58,7 @@ public:
 		const FRDGTextureDesc TextureDesc = FRDGTextureDesc::Create2D(RenderTargetTexture->Desc.Extent, PF_FloatRGBA, FClearValueBinding::Black, TexCreate_UAV | TexCreate_ShaderResource | TexCreate_RenderTargetable);
 		FRDGTextureRef Output = GraphBuilder.CreateTexture(TextureDesc, TEXT("CompositeCoreProcessedTexture"));
 
-		UE::CompositeCore::Private::AddDilatePass(GraphBuilder, RenderTargetTexture, Output, ViewFeatureLevel, Inputs);
+		UE::CompositeCore::Private::AddDilatePass(GraphBuilder, RenderTargetTexture, Output, ViewShaderPlatform, Inputs);
 
 		ParentExtension->CollectCustomRenderTarget(ViewId, GraphBuilder.ConvertToExternalTexture(Output));
 	}
@@ -67,7 +67,7 @@ private:
 
 	FCompositeCoreSceneViewExtension* ParentExtension;
 	const uint32 ViewId;
-	const ERHIFeatureLevel::Type ViewFeatureLevel;
+	const EShaderPlatform ViewShaderPlatform;
 	const UE::CompositeCore::Private::FDilateInputs Inputs;
 };
 
@@ -513,10 +513,9 @@ void FCompositeCoreSceneViewExtension::ApplyPreprocessing(FRDGBuilder& GraphBuil
 
 		FPassTexture Output;
 		PassContext.OutputViewRect = ExternalTexture->Texture.ViewRect;
-		constexpr int32 LastMergePassIndex = -1;
 		constexpr int32 RecursionLevel = 0;
 
-		ApplyPassesRecursive(GraphBuilder, InView, PassInputs, PassInputs, PassContext, Passes, ExternalTextures, LastMergePassIndex, RecursionLevel, Output);
+		ApplyPassesRecursive(GraphBuilder, InView, PassInputs, PassInputs, PassContext, Passes, ExternalTextures, RecursionLevel, Output);
 	}
 }
 
@@ -631,7 +630,6 @@ bool FCompositeCoreSceneViewExtension::ApplyPassesRecursive(
 	UE::CompositeCore::FPassContext& PassContext,
 	const TArray<const FCompositeCorePassProxy*> InPasses,
 	const UE::CompositeCore::FScopedExternalTextureMap& InExternalTextures,
-	const int32 LastMergePassIndex,
 	const int32 RecursionLevel,
 	UE::CompositeCore::FPassTexture& Output) const
 {
@@ -651,14 +649,11 @@ bool FCompositeCoreSceneViewExtension::ApplyPassesRecursive(
 	{
 		const FCompositeCorePassProxy* Pass = InPasses[PassIndex];
 		
-		// Last merge pass is used to output values compatible with scene color
-		bool bIsLastMergePass = false;
 		// Last pass writes to the viewport render target
 		bool bIsLastPass = false;
 		
 		if (RecursionLevel == 0)
 		{
-			bIsLastMergePass = (PassIndex == LastMergePassIndex);
 			bIsLastPass = (PassIndex == InPasses.Num() - 1);
 		}
 
@@ -681,7 +676,7 @@ bool FCompositeCoreSceneViewExtension::ApplyPassesRecursive(
 				{
 					PassInputs[InputIndex] = *PreProducedOutput;
 				}
-				else if(ApplyPassesRecursive(GraphBuilder, InView, PassInputs, OriginalInputs, PassContext, { ChildPassProxy }, InExternalTextures, INDEX_NONE, RecursionLevel + 1, ChildPassOutput))
+				else if(ApplyPassesRecursive(GraphBuilder, InView, PassInputs, OriginalInputs, PassContext, { ChildPassProxy }, InExternalTextures, RecursionLevel + 1, ChildPassOutput))
 				{
 					PassInputs[InputIndex] = ChildPassOutput;
 				}
@@ -747,12 +742,6 @@ bool FCompositeCoreSceneViewExtension::ApplyPassesRecursive(
 		}
 		else
 		{
-			if (bIsLastMergePass)
-			{
-				// Merge pass proxies will handle alpha inversion, lens distortion and color encodings when writing back to scene color
-				PassContext.bOutputSceneColor = true;
-			}
-
 			if (!bIsLastPass)
 			{
 				// Only apply the output override on the last pass
@@ -789,18 +778,13 @@ FScreenPassTexture FCompositeCoreSceneViewExtension::PostProcessWork_RenderThrea
 	PassContext.SceneTextures = Inputs.SceneTextures;
 	PassContext.OutputViewRect = Inputs.GetInput(EPostProcessMaterialInput::SceneColor).ViewRect;
 	PassContext.Location = InLocation;
-	PassContext.bOutputSceneColor = false;
 
 	FPassInputArray ResolvedInputs(GraphBuilder, InView, Inputs, InLocation);
 	FPassTexture Output;
 
-	const int32 LastMergePassIndex = Passes.FindLastByPredicate([](const FCompositeCorePassProxy* InPass)
-		{
-			return InPass ? (InPass->GetTypeName() == GetMergePassPassName()) : false;
-		});
 	constexpr int32 RecursionLevel = 0;
 	
-	if (ApplyPassesRecursive(GraphBuilder, InView, ResolvedInputs, ResolvedInputs, PassContext, Passes, ExternalTextures, LastMergePassIndex, RecursionLevel, Output))
+	if (ApplyPassesRecursive(GraphBuilder, InView, ResolvedInputs, ResolvedInputs, PassContext, Passes, ExternalTextures, RecursionLevel, Output))
 	{
 		return MoveTemp(Output.Texture);
 	}

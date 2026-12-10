@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -63,4 +64,7 @@ public:
 
 	/** Checks if a token key is in our undefined list. */
 	TAKERECORDER_API bool IsTokenKeyUndefined(const FString& InTokenKey) const;
+
+	/** Whether a token key may be given a user-defined value; the built-in slate and take tokens may not. */
+	static TAKERECORDER_API bool CanTokenBeUserDefined(const FString& InTokenKey);
 };

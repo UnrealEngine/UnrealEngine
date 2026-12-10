@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 	ShaderMaterial.h: Shader materials helper definitions.
@@ -201,6 +202,12 @@ struct FShaderMaterialPropertyDefines
 
 	uint8 PROJECT_OIT : 1;
 
+	uint8 PROJECT_AVBOIT : 1;
+
+	// Base pass PS permutation flag (FBasePassPS::FSupportAVBOITDim). Only the AVBOIT permutation writes the
+	// weighted-accumulation MRTs, so the layout must gate on this too - not just the per-material PROJECT_AVBOIT.
+	uint8 PERMUTATION_SUPPORTS_AVBOIT : 1;
+
 	uint8 DUAL_SOURCE_COLOR_BLENDING_ENABLED : 1;
 
 	uint8 IS_MATERIAL_SHADER : 1;
@@ -298,6 +305,8 @@ struct FShaderMaterialDerivedDefines
 	bool SHADER_SUBSTRATE_TRANSLUCENT_ENABLED;
 
 	bool OIT_ENABLED;
+
+	bool AVBOIT_ENABLED;
 
 	bool THIN_TRANSLUCENT_USE_DUAL_BLEND;
 	bool MATERIAL_WORKS_WITH_DUAL_SOURCE_COLOR_BLENDING;

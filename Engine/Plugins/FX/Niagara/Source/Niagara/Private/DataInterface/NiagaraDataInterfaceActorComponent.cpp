@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "DataInterface/NiagaraDataInterfaceActorComponent.h"
 #include "Components/PrimitiveComponent.h"
@@ -151,6 +152,26 @@ void UNiagaraDataInterfaceActorComponent::PostInitProperties()
 	}
 }
 
+void UNiagaraDataInterfaceActorComponent::PostLoad()
+{
+	Super::PostLoad();
+
+#if WITH_EDITORONLY_DATA
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	// Migrate the deprecated TLazyObjectPtr GUID to the new TSoftObjectPtr.
+	if (SourceActorRef.IsNull() && SourceActor_DEPRECATED.GetUniqueID().IsValid())
+	{
+		const FSoftObjectPath MigratedPath = SourceActor_DEPRECATED.ToSoftObjectPath();
+		if (!MigratedPath.IsNull())
+		{
+			SourceActorRef = MigratedPath;
+			SourceActor_DEPRECATED.Reset();
+		}
+	}
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+#endif
+}
+
 UActorComponent* UNiagaraDataInterfaceActorComponent::ResolveComponent(FNiagaraSystemInstance* SystemInstance, const void* PerInstanceData) const
 {
 	using namespace NDIActorComponentLocal;
@@ -183,7 +204,7 @@ UActorComponent* UNiagaraDataInterfaceActorComponent::ResolveComponent(FNiagaraS
 		}
 	}
 
-	return SourceActor.IsValid() ? SourceActor->GetRootComponent() : nullptr;
+	return SourceActorRef.IsValid() ? SourceActorRef.Get()->GetRootComponent() : nullptr;
 }
 
 #if WITH_EDITORONLY_DATA
@@ -421,7 +442,7 @@ bool UNiagaraDataInterfaceActorComponent::Equals(const UNiagaraDataInterface* Ot
 	}
 
 	const UNiagaraDataInterfaceActorComponent* OtherTyped = CastChecked<const UNiagaraDataInterfaceActorComponent>(Other);
-	return OtherTyped->SourceActor == SourceActor
+	return OtherTyped->SourceActorRef == SourceActorRef
 		&& OtherTyped->ActorOrComponentParameter == ActorOrComponentParameter
 		&& OtherTyped->SourceMode == SourceMode
 		&& OtherTyped->LocalPlayerIndex == LocalPlayerIndex
@@ -438,7 +459,7 @@ bool UNiagaraDataInterfaceActorComponent::CopyToInternal(UNiagaraDataInterface* 
 	UNiagaraDataInterfaceActorComponent* OtherTyped = CastChecked<UNiagaraDataInterfaceActorComponent>(Destination);
 	OtherTyped->SourceMode = SourceMode;
 	OtherTyped->LocalPlayerIndex = LocalPlayerIndex;
-	OtherTyped->SourceActor = SourceActor;
+	OtherTyped->SourceActorRef = SourceActorRef;
 	OtherTyped->ActorOrComponentParameter = ActorOrComponentParameter;
 	OtherTyped->bRequireCurrentFrameData = bRequireCurrentFrameData;
 	return true;

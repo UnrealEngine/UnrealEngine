@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -58,6 +59,8 @@ namespace UE::NearestNeighborModel
 		virtual bool IsMorphWeightClampingSupported() const override	{ return false; }	// We already do input clamping, so output clamping really isn't needed.
 		// ~END UMLDeformerMorphModelEditorModel overrides.
 
+		/** Rebuild neighbor coefficients and morph resources without neural training or dialogs. */
+		UE_API EOpFlag Update();
 		UE_API void OnUpdateClicked();
 		UE_API void ClearReferences();
 
@@ -69,8 +72,6 @@ namespace UE::NearestNeighborModel
 		UE_API virtual bool IsAnimIndexValid(int32 Index) const override; 
 
 	private:
-		static constexpr int32 DefaultState = INDEX_NONE; 
-
 		// Some helpers that cast to this model's variants of some classes.
 		UE_API UNearestNeighborModel* GetCastModel() const;
 		UE_API UNearestNeighborModelVizSettings* GetCastVizSettings() const;
@@ -79,7 +80,6 @@ namespace UE::NearestNeighborModel
 		UE_API UNearestNeighborModelInstance* GetTestNearestNeighborModelInstance() const;
 		UE_API void CreateDefaultSection();
 
-		UE_API EOpFlag Update();
 		UE_API EOpFlag CheckNetwork();
 		UE_API EOpFlag UpdateNearestNeighborData();
 		UE_API EOpFlag UpdateMorphDeltas();

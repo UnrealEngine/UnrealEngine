@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Converters/GLTFMaterialConverters.h"
 #include "Converters/GLTFMaterialUtilities.h"
@@ -9,8 +10,13 @@ void FGLTFMaterialConverter::Sanitize(const UMaterialInterface*& Material, const
 {
 	Material = Builder.ResolveProxy(Material);
 
+	// Materials imported from glTF are re-exported from their import parameters rather than baked, so they
+	// never consume mesh data. See FGLTFDelayedMaterialTask::HandleGLTFImported. Without this they would
+	// needlessly build a mesh description, be duplicated once per mesh (MeshData is part of the converter
+	// key) and have the mesh name appended to theirs.
 	if (MeshData == nullptr ||
 		Builder.ExportOptions->BakeMaterialInputs != EGLTFMaterialBakeMode::UseMeshData ||
+		FGLTFMaterialUtilities::IsGLTFImportedMaterial(Material) ||
 		!FGLTFMaterialUtilities::NeedsMeshData(Material))
 	{
 		MeshData = nullptr;

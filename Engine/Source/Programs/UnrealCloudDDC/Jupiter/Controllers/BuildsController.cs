@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 using System;
 using System.Collections.Concurrent;
@@ -369,6 +370,8 @@ namespace Jupiter.Controllers
 					newObjectWriter.WriteField(field);
 				}
 
+				newObjectWriter.WriteBool("isFinalized", buildRecord.IsFinalized);
+
 				// inject the build parts into the object
 				// we know the object fields will all have the same type so make it a uniform object to please compact binary validation
 				newObjectWriter.BeginUniformObject("parts", CbFieldType.ObjectId | CbFieldType.HasFieldName);
@@ -713,7 +716,12 @@ namespace Jupiter.Controllers
 			}
 
 			NamespaceId targetNamespace = request.NewNamespace ?? ns;
-			BucketId targetBucket = request.NewBucket;
+			BucketId targetBucket = request.NewBucket ?? bucket;
+
+			if (targetBucket.Equals(bucket) && targetNamespace.Equals(ns))
+			{
+				return BadRequest("You need to set at least one of newNamespace or newBucket when copying a build and at least one of them needs to be different from the original build");
+			}
 			ActionResult? accessResultTarget = await _requestHelper.HasAccessToScopeAsync(User, Request, new AccessScope(targetNamespace, targetBucket), new[] { JupiterAclAction.WriteObject });
 			if (accessResultTarget != null)
 			{
@@ -725,8 +733,11 @@ namespace Jupiter.Controllers
 				BuildRecord? build = await GetBuildWithRetriesAsync(ns, bucket, buildId);
 				if (build == null)
 				{
-					return NotFound($"Build \"{build}\" in bucket {bucket} and namespace {ns}");
+					return NotFound($"Build \"{build}\" in bucket {bucket} and namespace {ns} not found");
 				}
+
+				using TelemetrySpan scope = _tracer.StartActiveSpan("build.copy").SetAttribute("operation.name", "build.copy")
+					.SetAttribute("targetNamespace", targetNamespace.ToString()).SetAttribute("targetBucket", targetBucket.ToString());
 
 				CbObject originalBuildObject = build.BuildObject;
 
@@ -751,6 +762,12 @@ namespace Jupiter.Controllers
 					fieldsToNotCopy.Add("platform");
 				}
 
+				if (!string.IsNullOrEmpty(request.NewType))
+				{
+					cbWriter.WriteString("type", request.NewType);
+					fieldsToNotCopy.Add("type");
+				}
+
 				foreach (CbField field in originalBuildObject)
 				{
 					string fieldName = field.Name.ToString();
@@ -764,7 +781,13 @@ namespace Jupiter.Controllers
 
 				cbWriter.EndObject();
 
+				List<string> buildsPartsToCopy = request.PartsToCopy ?? new List<string>();
+				bool copyAllParts = request.PartsToCopy == null || request.PartsToCopy.Contains("*");
+
 				CbObject newBuildObject = cbWriter.ToObject();
+
+				scope.SetAttribute("newBuildId", newBuildObject.ToString());
+
 				uint ttl = (uint)_namespacePolicyResolver.GetPoliciesForNs(ns).DefaultTTL.TotalSeconds;
 				CbObjectId newBuildId = CbObjectId.NewObjectId();
 				await _buildStore.PutBuildAsync(targetNamespace, targetBucket, newBuildId, newBuildObject, ttl);
@@ -878,12 +901,20 @@ namespace Jupiter.Controllers
 
 				await foreach ((string partName, CbObjectId partId) in _buildStore.GetBuildPartsAsync(ns, bucket, buildId))
 				{
+					bool partShouldBeCopied = copyAllParts || buildsPartsToCopy.Contains(partName, StringComparer.OrdinalIgnoreCase);
+
+					if (!partShouldBeCopied)
+					{
+						continue;
+					}
+
 					RefId oldRefId = RefId.FromName($"{buildId}/{partId}");
 					RefId newRefId = RefId.FromName($"{newBuildId}/{partId}");
 					await CopyRefAsync(ns, bucket, oldRefId, targetNamespace, targetBucket, newRefId, buildPart: partId);
 					await _buildStore.PutBuildPartAsync(targetNamespace, targetBucket, newBuildId, partId, partName, ttl);
 				}
 
+				await _buildStore.FinalizeBuildAsync(targetNamespace, targetBucket, newBuildId, ttl);
 				return Ok(new CopyBuildResponse {BuildId = newBuildId});
 			}
 			catch (RemoteServiceException e)
@@ -2655,8 +2686,8 @@ namespace Jupiter.Controllers
 
 	public class CopyBuildRequest
 	{
-		[CbField("bucketId")]
-		public BucketId NewBucket { get; set; }
+		[CbField("newBucket")]
+		public BucketId? NewBucket { get; set; } = null;
 
 		[CbField("newNamespace")] 
 		public NamespaceId? NewNamespace { get; set; } = null;
@@ -2669,6 +2700,14 @@ namespace Jupiter.Controllers
 
 		[CbField("newPlatform")]
 		public string? NewPlatform { get; set; }
+
+		[CbField("newType")]
+		public string? NewType { get; set; }
+
+		[CbField("partsToCopy")]
+#pragma warning disable CA2227
+		public List<string>? PartsToCopy { get; set; } = null;
+#pragma warning restore CA2227
 	}
 
 	public class ListAppendixFileResponse

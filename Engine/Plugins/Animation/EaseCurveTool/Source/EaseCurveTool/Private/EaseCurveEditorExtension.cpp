@@ -1,17 +1,14 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "EaseCurveEditorExtension.h"
-#include "EaseCurvePreset.h"
 #include "EaseCurveStyle.h"
 #include "EaseCurveTool.h"
-#include "EaseCurveToolCommands.h"
 #include "EaseCurveToolExtender.h"
 #include "EaseCurveToolSettings.h"
-#include "EngineAnalytics.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "Framework/MultiBox/MultiBoxExtender.h"
 #include "Menus/CurveEditorToolBarMenu.h"
-#include "Widgets/Input/SButton.h"
 
 #define LOCTEXT_NAMESPACE "EaseCurveEditorExtension"
 
@@ -42,19 +39,33 @@ TSharedPtr<FExtender> FEaseCurveEditorExtension::MakeToolbarExtender(const TShar
 
 void FEaseCurveEditorExtension::ExtendCurveEditorToolbar(FToolBarBuilder& ToolBarBuilder)
 {
-	ToolBarBuilder.BeginSection(TEXT("EaseCurveTool"));
+	const TAttribute<EVisibility> VisibilityAttribute = TAttribute<EVisibility>::CreateRaw(this, &FEaseCurveEditorExtension::GetToolbarButtonVisibility);
+
+	// The section separator is added with no visibility override, so it is added manually to hide with the buttons
+	ToolBarBuilder.BeginSection(TEXT("EaseCurveTool"), /*bInSectionShouldHaveSeparator=*/false);
+
+	// Match the section separator this replaces, which is skipped when the section is first in the toolbar
+	if (ToolBarBuilder.GetMultiBox()->GetBlocks().Num() > 0)
+	{
+		ToolBarBuilder.AddSeparator(NAME_None, VisibilityAttribute);
+	}
 
 	ToolBarBuilder.SetLabelVisibility(EVisibility::Collapsed);
 
 	const FSlateIcon Icon = FSlateIcon(FEaseCurveStyle::Get().GetStyleSetName(), TEXT("Icon.ToolBar"));
 
+	// The quick ease combo button below is a simple combo box, so the multibox absorbs it as this button's options
+	// block and renders it as the attached ellipsis
 	ToolBarBuilder.AddToolBarButton(FUIAction(
 			FExecuteAction::CreateRaw(this, &FEaseCurveEditorExtension::PopupToolbarMenu),
 			FCanExecuteAction::CreateRaw(this, &FEaseCurveEditorExtension::IsButtonEnabled))
 		, NAME_None
 		, LOCTEXT("EaseCurvePresetsLabel", "Ease Curve Presets")
 		, TAttribute<FText>::CreateRaw(this, &FEaseCurveEditorExtension::GetEaseCurveTooltipText)
-		, Icon);
+		, Icon
+		, EUserInterfaceActionType::Button
+		, NAME_None
+		, VisibilityAttribute);
 
 	ToolBarBuilder.AddComboButton(FUIAction(
 			FExecuteAction(),
@@ -65,7 +76,7 @@ void FEaseCurveEditorExtension::ExtendCurveEditorToolbar(FToolBarBuilder& ToolBa
 		, Icon
 		, true
 		, NAME_None
-		, TAttribute<EVisibility>::CreateRaw(this, &FEaseCurveEditorExtension::GetToolbarButtonVisibility));
+		, VisibilityAttribute);
 
 	ToolBarBuilder.EndSection();
 }
@@ -86,24 +97,21 @@ void FEaseCurveEditorExtension::PopupToolbarMenu()
 		return;
 	}
 
-	const TSharedPtr<SButton> ButtonWidget = StaticCastSharedRef<SButton>(WidgetPath.GetLastWidget());
-	if (!ButtonWidget.IsValid())
-	{
-		return;
-	}
+	const FArrangedWidget& ArrangedButton = WidgetPath.Widgets.Last();
+	const FSlateRect ButtonRect = ArrangedButton.Geometry.GetLayoutBoundingRect();
 
-	const FVector2D SummonLocation = FSlateApplication::Get().GetCursorPos();
-
-	ButtonMenu = MakeShared<FCurveEditorToolBarMenu>(GetToolInstance());
+	ButtonMenu = MakeShared<FCurveEditorToolBarMenu>(ToolInstance);
 
 	FSlateApplication::Get().PushMenu(FSlateApplication::Get().GetActiveTopLevelWindow().ToSharedRef()
-		, WidgetPath//FWidgetPath()
+		, WidgetPath
 		, ButtonMenu->GenerateWidget()
-		, SummonLocation
-		, FPopupTransitionEffect(FPopupTransitionEffect::ContextMenu));
+		, ButtonRect.GetTopLeft()
+		, FPopupTransitionEffect(FPopupTransitionEffect::ComboButton)
+		, /*bFocusImmediately=*/true
+		, ButtonRect.GetSize());
 }
 
-TSharedRef<SWidget> FEaseCurveEditorExtension::GetToolbarButtonMenuContent()
+TSharedRef<SWidget> FEaseCurveEditorExtension::GetToolbarButtonMenuContent() const
 {
 	const TSharedPtr<FEaseCurveTool> ToolInstance = GetToolInstance();
 	if (!ToolInstance.IsValid())
@@ -113,7 +121,7 @@ TSharedRef<SWidget> FEaseCurveEditorExtension::GetToolbarButtonMenuContent()
 
 	FMenuBuilder MenuBuilder(true, ToolInstance->GetCommandList());
 
-	const FName ToolId = FEaseCurveToolExtender::GetToolInstanceId(*ToolInstance);
+	const FName ToolId = ToolInstance->GetToolId();
 	const TSharedRef<SWidget> QuickPresetMenuWidget = FEaseCurveToolExtender::MakeQuickPresetMenu(ToolId);
 	MenuBuilder.AddWidget(QuickPresetMenuWidget, FText::GetEmpty());
 
@@ -133,7 +141,7 @@ TSharedPtr<FEaseCurveTool> FEaseCurveEditorExtension::GetToolInstance() const
 {
 	if (const TSharedPtr<FCurveEditor> CurveEditor = WeakCurveEditor.Pin())
 	{
-		return FEaseCurveToolExtender::Get().FindToolInstanceByCurveEditor(CurveEditor.ToSharedRef());
+		return FEaseCurveToolExtender::FindToolInstanceByCurveEditor(CurveEditor.ToSharedRef());
 	}
 	return nullptr;
 }

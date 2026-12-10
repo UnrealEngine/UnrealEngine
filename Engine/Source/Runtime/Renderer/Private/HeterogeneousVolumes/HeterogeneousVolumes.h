@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -685,6 +686,11 @@ namespace HeterogeneousVolumes {
 		const FLightSceneInfo* LightSceneInfo
 	);
 
+	TRDGUniformBufferRef<FBeerShadowMapUniformBufferParameters> GetBeerShadowCameraMapUniformBuffer(
+		FRDGBuilder& GraphBuilder,
+		FSceneViewState* ViewState
+	);
+
 	void DestroyBeerShadowMapUniformBuffer(
 		TRDGUniformBufferRef<FBeerShadowMapUniformBufferParameters>& BeerShadowMapUniformBuffer
 	);
@@ -855,17 +861,6 @@ void CombineVolumetricShadowMap(
 	FRDGBufferRef& VolumetricShadowLinkedListBuffer
 );
 
-void ConvertBeerLawShadowMapToVolumetricShadowMap(
-	FRDGBuilder& GraphBuilder,
-	FViewInfo& View,
-	// Input
-	FIntPoint ShadowMapResolution,
-	FRDGTextureRef BeerShadowMapTexture,
-	// Output
-	FRDGBufferRef& VolumetricShadowIndirectionBuffer,
-	FRDGBufferRef& VolumetricShadowTransmittanceBuffer
-);
-
 void ConvertVolumetricShadowMapToBeerLawShadowMap(
 	FRDGBuilder& GraphBuilder,
 	const FSceneTextures& SceneTextures,
@@ -924,9 +919,7 @@ void CreateBeerShadowMapUniformBufferParameters(
 	int32 NumShadowMatrices,
 	uint32 VolumetricShadowMapMaxSampleCount,
 	bool bIsDirectionalLight,
-	FRDGBufferRef VolumetricShadowMapLinkedListBuffer,
-	FRDGBufferRef VolumetricShadowMapIndirectionBuffer,
-	FRDGBufferRef VolumetricShadowMapSampleBuffer,
+	FRDGTextureRef BeerShadowMapTexture,
 	FBeerShadowMapUniformBufferParameters*& BeerShadowMapUniformBufferParameters
 );
 

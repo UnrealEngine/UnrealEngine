@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "RHI.h"
+#include "RenderUtils.h"
 
 #if RHI_RAYTRACING
 
@@ -174,6 +176,7 @@ void RenderRayTracingBarycentricsRGS(FRDGBuilder& GraphBuilder, const FScene& Sc
 	auto ClosestHitShader = View.ShaderMap->GetShader<FRayTracingBarycentricsCHS>();
 
 	FRayTracingPipelineStateInitializer Initializer;
+	Initializer.bAllowOpacityMicromaps = AreOpacityMicromapsEnabled();
 
 	const FShaderBindingLayout* ShaderBindingLayout = RayTracing::GetShaderBindingLayout(View.GetShaderPlatform());
 	if (ShaderBindingLayout)
@@ -199,7 +202,7 @@ void RenderRayTracingBarycentricsRGS(FRDGBuilder& GraphBuilder, const FScene& Sc
 	RayGenParameters->TLAS = View.GetRayTracingSceneLayerViewChecked(LayerToTrace);
 	RayGenParameters->ViewUniformBuffer = View.ViewUniformBuffer;
 	RayGenParameters->Scene = View.GetSceneUniforms().GetBuffer(GraphBuilder);
-	RayGenParameters->NaniteRayTracing = Nanite::GRayTracingManager.GetUniformBuffer();
+	RayGenParameters->NaniteRayTracing = Nanite::GetRayTracingUniformBuffer(GraphBuilder);
 	RayGenParameters->Output = GraphBuilder.CreateUAV(SceneColor);
 
 	RayGenParameters->TimingScale = GetRayTracingDebugTimingScale();

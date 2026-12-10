@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -120,6 +121,9 @@ public:
 	TSharedPtr<ISequencer> GetSequencer() const { return WeakSequencer.Pin(); }
 	FGuid GetCachedHierarchyGuid() const { return CachedHierarchyGuid; }
 	UMovieSceneSection* GetSection() const;
+
+	/** Color for a key-to-key line drawn while evaluating: the style color at InFrame from the pre-evaluation draw cache. */
+	FLinearColor GetEvaluatingSegmentColor(const FFrameNumber& InFrame) const;
 
 	void SetOffsetTransform(const FTransform& InOffsetTransform) { OffsetTransform = InOffsetTransform; ClearCachedData(); }
 	const UE::AIE::FSequencerTransformDependencies& GetTransformDependencies() { return TransformDependencies; }
@@ -263,6 +267,9 @@ public:
 	virtual FText GetName() const override;
 	virtual TUniquePtr<FMotionTrailState> GetMotionTrailState() const;
 	virtual bool HandleObjectsChanged(const TMap<UObject*, UObject*>& ReplacementMap);
+
+	/** Sockets have no keys: INDEX_NONE keeps the key tool off the owner's track channels. */
+	virtual int32 GetChannelOffset() const override { return INDEX_NONE; }
 
 
 private:

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 #pragma once
 
 #include "SceneTypes.h"
@@ -31,6 +32,8 @@ public:
 	/** Material resource stats never requires a synchronous compilation, otherwise opening up empty (newly created) material instance will block compiling default mat's shaders. */
 	virtual bool RequiresSynchronousCompilation() const override { return false; }
 
+	virtual bool IsUsedForMaterialStats() const override { return true; }
+
 	/** this will enable shader source extraction and pass paths to (eventual) offline shader compilers */
 	UE_API virtual void SetupExtraCompilationSettings(FExtraShaderCompilerSettings& Settings) const override;
 };
@@ -39,8 +42,7 @@ public:
 enum class EPlatformCategoryType : int32
 {
 	Desktop,
-	Android,
-	IOS,
+	Mobile,
 	Console,
 
 	Num
@@ -112,7 +114,7 @@ public:
 	* Gets instruction counts that best represent the likely usage of this material based on shading model and other factors.
 	* @param Results - an array of descriptions to be populated
 	*/
-	static void GetRepresentativeInstructionCounts(TArray<FShaderInstructionsInfo>& Results, const class FMaterialResource* Target);
+	MATERIALEDITOR_API static void GetRepresentativeInstructionCounts(TArray<FShaderInstructionsInfo>& Results, const class FMaterialResource* Target);
 
 	MATERIALEDITOR_API static void GetRepresentativeShaderTypesAndDescriptions(TMap<FName, TArray<FRepresentativeShaderInfo>>& OutShaderTypeNameAndDescriptions, const class FMaterial* TargetMaterial);
 	MATERIALEDITOR_API static void ExtractMatertialStatsInfo(EShaderPlatform ShaderPlatform, struct FShaderStatsInfo& OutInfo, const FMaterialResource* Target);

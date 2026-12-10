@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Internationalization/Text.h"
 #include "Algo/Transform.h"
@@ -72,6 +73,11 @@ FTextId FTextInspector::GetTextId(const FText& Text)
 const FString* FTextInspector::GetSourceString(const FText& Text)
 {
 	return &Text.GetTextData().GetSourceString();
+}
+
+const FString& FTextInspector::GetSourceStringRef(const FText& Text)
+{
+	return Text.GetTextData().GetSourceString();
 }
 
 const FString& FTextInspector::GetDisplayString(const FText& Text)

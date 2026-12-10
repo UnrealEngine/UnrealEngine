@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "SMLDeformerTimeline.h"
 #include "AnimPreviewInstance.h"
@@ -87,8 +88,8 @@ namespace UE::MLDeformer
 		virtual FAnimatedRange GetViewRange() const override { return TimeSliderArgs.ViewRange.Get(); }
 		virtual FAnimatedRange GetClampRange() const override { return TimeSliderArgs.ClampRange.Get(); }
 		virtual TRange<FFrameNumber> GetPlayRange() const override { return TimeSliderArgs.PlaybackRange.Get(TRange<FFrameNumber>()); }
-		virtual FFrameTime GetScrubPosition() const { return TimeSliderArgs.ScrubPosition.Get(); }
-		virtual void SetScrubPosition(FFrameTime InTime, bool bEvaluate) { TimeSliderArgs.OnScrubPositionChanged.ExecuteIfBound(InTime, false, bEvaluate); }
+		virtual FFrameTime GetScrubPosition() const override { return TimeSliderArgs.ScrubPosition.Get(); }
+		virtual void SetScrubPosition(FFrameTime InTime, bool bEvaluate) override { TimeSliderArgs.OnScrubPositionChanged.ExecuteIfBound(InTime, false, bEvaluate); }
 
 		/**
 		 * Clamp the given range to the clamp range.
@@ -228,9 +229,6 @@ namespace UE::MLDeformer
 
 		/** Geometry on mouse down. */
 		FGeometry MouseDownGeometry;
-
-		/** Range stack. */
-		TArray<TRange<double>> ViewRangeStack;
 	};
 
 	/** Utility struct for converting between scrub range space and local/absolute screen space. */
@@ -1486,7 +1484,6 @@ namespace UE::MLDeformer
 			FillCoefficient_1.Bind(TAttribute<float>::FGetter::CreateSP(this, &SMLDeformerTimeline::GetColumnFillCoefficient, 1));
 		}
 
-		const float CommonPadding = 3.0f;
 		const FMargin ResizeBarPadding(4.0f, 0, 0, 0);
 
 		ChildSlot

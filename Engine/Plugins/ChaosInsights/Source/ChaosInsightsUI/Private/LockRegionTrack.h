@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -21,6 +22,7 @@ namespace ChaosInsights
 		// ITimingViewExtender interface
 		virtual void OnBeginSession(UE::Insights::Timing::ITimingViewSession& InSession) override;
 		virtual void OnEndSession(UE::Insights::Timing::ITimingViewSession& InSession) override;
+		UE_DEPRECATED_OVERRIDE(5.7, "Use newer Tick overload taking TimingViewExtenderTickParams. Be advised that one can be called with a null AnalysisSession.")
 		virtual void Tick(UE::Insights::Timing::ITimingViewSession& InSession, const TraceServices::IAnalysisSession& InAnalysisSession) override;
 
 		void ShowHideRegionsTrack();

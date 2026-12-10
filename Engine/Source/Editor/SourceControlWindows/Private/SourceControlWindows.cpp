@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "SourceControlWindows.h"
 #include "SSourceControlSubmit.h"
@@ -6,7 +7,7 @@
 #include "AssetViewUtils.h"
 #include "FileHelpers.h"
 #include "ISourceControlModule.h"
-#include "ISourceControlWindowsModule.h"
+#include "SourceControlSubmitOverride.h"
 #include "SourceControlHelpers.h"
 #include "SourceControlOperations.h"
 #include "Framework/Application/SlateApplication.h"
@@ -392,8 +393,8 @@ bool FSourceControlWindows::PromptForCheckin(FCheckinResultInfo& OutResultInfo, 
 	FSubmitTitleOverrideParameters SubmitTitleOverrideParameters;
 	SubmitTitleOverrideParameters.ToSubmit.SetSubtype<TArray<FString>>(AllFiles);
 
-	const FText Title = ISourceControlWindowsModule::Get().SubmitTitleOverrideDelegate.IsBound()
-		? ISourceControlWindowsModule::Get().SubmitTitleOverrideDelegate.Execute(SubmitTitleOverrideParameters)
+	const FText Title = ISourceControlModule::GetSubmitOverrides().SubmitTitleOverrideDelegate.IsBound()
+		? ISourceControlModule::GetSubmitOverrides().SubmitTitleOverrideDelegate.Execute(SubmitTitleOverrideParameters)
 		: NSLOCTEXT("SourceControl.ConfirmSubmit", "Title", "Confirm Submit");
 
 	//~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -450,7 +451,7 @@ bool FSourceControlWindows::PromptForCheckin(FCheckinResultInfo& OutResultInfo, 
 	{
 		SourceControlHelpers::RevertUnchangedFiles(SourceControlProvider, Description.FilesForSubmit);
 
-		if (ISourceControlModule::Get().GetCustomProjects().IsEmpty())
+		if (!bUsesSnapshots)
 		{
 			// Make sure all files are still checked out
 			for (int32 VerifyIndex = Description.FilesForSubmit.Num() - 1; VerifyIndex >= 0; --VerifyIndex)
@@ -464,8 +465,8 @@ bool FSourceControlWindows::PromptForCheckin(FCheckinResultInfo& OutResultInfo, 
 		}
 		else
 		{
-			// For project-based source control, we want to go through with a check in attempt even when 
-			// files are not checked out by the current user, and generate a warning dialog
+			// For snapshot-based source control, checked out means locked rather than part of the submission,
+			// so modified files that aren't locked must still go through with a check in attempt
 		}
 	}
 
@@ -507,13 +508,13 @@ bool FSourceControlWindows::PromptForCheckin(FCheckinResultInfo& OutResultInfo, 
 
 	//~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 	// First check if there is a submit override bound
-	if (ISourceControlWindowsModule::Get().SubmitOverrideDelegate.IsBound())
+	if (ISourceControlModule::GetSubmitOverrides().SubmitOverrideDelegate.IsBound())
 	{
 		SSubmitOverrideParameters SubmitOverrideParameters;
 		SubmitOverrideParameters.Description = Description.Description.ToString();
 		SubmitOverrideParameters.ToSubmit.SetSubtype<TArray<FString>>(CombinedFileList);
 
-		FSubmitOverrideReply SubmitOverrideReply = ISourceControlWindowsModule::Get().SubmitOverrideDelegate.Execute(SubmitOverrideParameters);
+		FSubmitOverrideReply SubmitOverrideReply = ISourceControlModule::GetSubmitOverrides().SubmitOverrideDelegate.Execute(SubmitOverrideParameters);
 		switch (SubmitOverrideReply)
 		{
 			//////////////////////////////////////////////////////////
@@ -543,7 +544,7 @@ bool FSourceControlWindows::PromptForCheckin(FCheckinResultInfo& OutResultInfo, 
 	//~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 	// Virtualize the files that need to be submitted
 	FText VirtualizationFailureMsg;
-	if (!TryToVirtualizeFilesToSubmit(CombinedFileList, Description.Description, VirtualizationFailureMsg))
+	if (!USourceControlHelpers::RunPreSubmitSteps(CombinedFileList, Description.Description, VirtualizationFailureMsg))
 	{
 		FMessageLog("SourceControl").Notify(VirtualizationFailureMsg);
 

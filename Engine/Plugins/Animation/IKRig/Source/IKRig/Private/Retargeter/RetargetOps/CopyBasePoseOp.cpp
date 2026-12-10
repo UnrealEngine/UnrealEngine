@@ -1,4 +1,5 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Retargeter/RetargetOps/CopyBasePoseOp.h"
 
@@ -203,27 +204,44 @@ const UScriptStruct* FIKRetargetCopyBasePoseOp::GetType() const
 
 FIKRetargetCopyBasePoseOpSettings UIKRetargetCopyBasePoseController::GetSettings()
 {
+	if (!HasOpSettings(TEXT("GetSettings")))
+	{
+		return {};
+	}
 	return *reinterpret_cast<FIKRetargetCopyBasePoseOpSettings*>(OpSettingsToControl);
 }
 
 void UIKRetargetCopyBasePoseController::SetSettings(FIKRetargetCopyBasePoseOpSettings InSettings)
 {
-	OpSettingsToControl->CopySettingsAtRuntime(&InSettings);
+	if (!HasOpSettings(TEXT("SetSettings")))
+	{
+		return;
+	}
+	ApplySettings(TEXT("SetSettings"), FIKRetargetCopyBasePoseOpSettings::StaticStruct(), InSettings);
 }
 
 void UIKRetargetCopyBasePoseController::SetCopyFromStart(const FName InBoneName) const
 {
+	if (!HasOpSettings(TEXT("SetCopyFromStart")))
+	{
+		return;
+	}
 	FIKRetargetCopyBasePoseOpSettings* Settings = reinterpret_cast<FIKRetargetCopyBasePoseOpSettings*>(OpSettingsToControl);
 	if (!Settings)
 	{
 		return;
 	}
 
+	ModifyOwningRetargeter();
 	Settings->CopyFromStart.BoneName = InBoneName;
 }
 
 FName UIKRetargetCopyBasePoseController::GetCopyFromStart() const
 {
+	if (!HasOpSettings(TEXT("GetCopyFromStart")))
+	{
+		return {};
+	}
 	FIKRetargetCopyBasePoseOpSettings* Settings = reinterpret_cast<FIKRetargetCopyBasePoseOpSettings*>(OpSettingsToControl);
 	if (!Settings)
 	{
@@ -235,17 +253,26 @@ FName UIKRetargetCopyBasePoseController::GetCopyFromStart() const
 
 void UIKRetargetCopyBasePoseController::AddBoneToExclude(const FName InBoneName) const
 {
+	if (!HasOpSettings(TEXT("AddBoneToExclude")))
+	{
+		return;
+	}
 	FIKRetargetCopyBasePoseOpSettings* Settings = reinterpret_cast<FIKRetargetCopyBasePoseOpSettings*>(OpSettingsToControl);
 	if (!Settings)
 	{
 		return;
 	}
 
+	ModifyOwningRetargeter();
 	Settings->BonesToExclude.Add(InBoneName);
 }
 
 TArray<FName> UIKRetargetCopyBasePoseController::GetBonesToExclude() const
 {
+	if (!HasOpSettings(TEXT("GetBonesToExclude")))
+	{
+		return {};
+	}
 	FIKRetargetCopyBasePoseOpSettings* Settings = reinterpret_cast<FIKRetargetCopyBasePoseOpSettings*>(OpSettingsToControl);
 	if (!Settings)
 	{
@@ -264,12 +291,17 @@ TArray<FName> UIKRetargetCopyBasePoseController::GetBonesToExclude() const
 
 void UIKRetargetCopyBasePoseController::ResetBonesToExclude() const
 {
+	if (!HasOpSettings(TEXT("ResetBonesToExclude")))
+	{
+		return;
+	}
 	FIKRetargetCopyBasePoseOpSettings* Settings = reinterpret_cast<FIKRetargetCopyBasePoseOpSettings*>(OpSettingsToControl);
 	if (!Settings)
 	{
 		return;
 	}
 
+	ModifyOwningRetargeter();
 	Settings->BonesToExclude.Reset();
 }
 

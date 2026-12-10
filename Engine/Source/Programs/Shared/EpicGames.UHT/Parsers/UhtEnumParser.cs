@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 using System.Diagnostics.CodeAnalysis;
 using EpicGames.Core;
@@ -37,7 +38,7 @@ namespace EpicGames.UHT.Parsers
 
 					// Parse the specifiers
 					UhtSpecifierContext specifierContext = new(topScope, topScope.TokenReader, enumObject.MetaData);
-					UhtSpecifierParser specifiers = UhtSpecifierParser.GetThreadInstance(specifierContext, ScopeName, parentScope.Session.GetSpecifierTable(UhtTableNames.Enum));
+					UhtSpecifierParser specifiers = UhtSpecifierParser.GetThreadInstance(topScope.TokenReader, specifierContext, ScopeName, parentScope.Session.GetSpecifierTable(UhtTableNames.Enum));
 					specifiers.ParseSpecifiers();
 
 					// Read the name and the CPP type

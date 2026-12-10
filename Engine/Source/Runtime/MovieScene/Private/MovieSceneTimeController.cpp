@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "MovieSceneTimeController.h"
 #include "Engine/World.h"
@@ -24,6 +25,27 @@ static TAutoConsoleVariable<bool> CVarSequencerAllowPausedClock(
 	true,
 	TEXT("Allow game pause to pause the sequencer clock."),
 	ECVF_Default);
+
+namespace UE::MovieScene::Private
+{
+	/** Total time the game world has spent paused since it began play, or 0 if paused clocks are disallowed */
+	static double GetGameWorldPausedTime()
+	{
+		if (!CVarSequencerAllowPausedClock->GetBool() || !GEngine)
+		{
+			return 0.0;
+		}
+
+		for (const FWorldContext& Context : GEngine->GetWorldContexts())
+		{
+			if (((Context.WorldType == EWorldType::PIE) || (Context.WorldType == EWorldType::Game)) && (Context.World() != nullptr))
+			{
+				return Context.World()->RealTimeSeconds - Context.World()->AudioTimeSeconds;
+			}
+		}
+		return 0.0;
+	}
+}
 
 void FMovieSceneTimeController::Tick(float DeltaSeconds, float InPlayRate)
 {
@@ -88,7 +110,12 @@ FFrameTime FMovieSceneTimeController::RequestCurrentTime(const FQualifiedFrameTi
 
 void FMovieSceneTimeController_ExternalClock::OnStartPlaying(const FQualifiedFrameTime& InStartTime)
 {
-	ClockStartTime = ClockLastUpdateTime = GetCurrentTime();
+	const double CurrentTime = GetCurrentTime();
+	ClockLastUpdateTime = CurrentTime;
+
+	// The world's paused time is a running total, so pre-offset the start time by the amount already paused
+	// before playback began. Only pauses that happen during playback are then subtracted in OnRequestCurrentTime.
+	ClockStartTime = CurrentTime - UE::MovieScene::Private::GetGameWorldPausedTime();
 }
 
 void FMovieSceneTimeController_ExternalClock::OnStopPlaying(const FQualifiedFrameTime& InStopTime)
@@ -115,19 +142,7 @@ FFrameTime FMovieSceneTimeController_ExternalClock::OnRequestCurrentTime(const F
 
 	ClockLastUpdateTime = CurrentTime;
 
-	double PausedTime = 0;
-	if (CVarSequencerAllowPausedClock->GetBool())
-	{
-		const TIndirectArray<FWorldContext>& WorldContexts = GEngine->GetWorldContexts();
-		for (const FWorldContext& Context : WorldContexts)
-		{	
-			if (((Context.WorldType == EWorldType::PIE) || (Context.WorldType == EWorldType::Game)) && (Context.World() != NULL))
-			{
-				PausedTime = Context.World()->RealTimeSeconds - Context.World()->AudioTimeSeconds;
-				break;
-			}
-		}
-	}
+	double PausedTime = UE::MovieScene::Private::GetGameWorldPausedTime();
 
 	double CurrentSequenceTimeSeconds = UndilatedDeltaTime + AccumulatedDilation - PausedTime;
 

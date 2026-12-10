@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -36,6 +37,9 @@ public:
 	FRDGBufferRef CardPageIndexData;
 	FRDGBufferRef DrawCardPageIndicesIndirectArgs;
 	FRDGBufferRef DispatchCardPageIndicesIndirectArgs;
+
+	FRDGBufferRef CardTileAllocator;
+	FRDGBufferRef DispatchCardTilesIndirectArgs;
 
 	FIntPoint UpdateAtlasSize;
 	uint32 MaxUpdateTiles;
@@ -155,16 +159,6 @@ enum class ELumenLightType
 	MAX
 };
 
-struct FLumenDirectLightingStochasticData
-{
-	bool IsValid() const { return LightSamples != nullptr; }
-
-	FRDGBufferRef  CompactedLightSampleData = nullptr;
-	FRDGBufferRef  CompactedLightSampleAllocator = nullptr;
-	FRDGTextureRef SceneDataTexture = nullptr;
-	FRDGTextureRef LightSamples = nullptr;
-};
-
 enum class ELumenDispatchCardTilesIndirectArgsOffset
 {
 	OneThreadPerCardTile = 0 * sizeof(FRHIDispatchIndirectParameters),
@@ -185,15 +179,6 @@ namespace Lumen
 		const FViewInfo& View,
 		const FLightSceneInfo* LightSceneInfo,
 		TUniformBufferBinding<FDeferredLightUniformStruct>& UniformBuffer);
-
-	void CombineLumenSceneLighting(
-		FScene* Scene,
-		const FViewInfo& View,
-		FRDGBuilder& GraphBuilder,
-		const FLumenSceneFrameTemporaries& FrameTemporaries,
-		const FLumenCardUpdateContext& CardUpdateContext,
-		const FLumenCardTileUpdateContext& CardTileUpdateContext,
-		ERDGPassFlags ComputePassFlags);
 
 	void BuildCardUpdateContext(
 		FRDGBuilder& GraphBuilder,
@@ -237,7 +222,6 @@ namespace LumenSceneDirectLighting
 	float GetGlobalSDFShadowRayBias();
 	float GetHardwareRayTracingShadowRayBias();
 
-	bool UseStochasticLighting(const FSceneViewFamily& ViewFamily);
 	bool UseLightTilesPerLightType();
 	bool ShowStandaloneLightNames();
 }
@@ -248,9 +232,7 @@ void TraceLumenHardwareRayTracedDirectLightingShadows(
 	const FViewInfo& View,
 	int32 ViewIndex,
 	const FLumenSceneFrameTemporaries& FrameTemporaries,
-	const FLumenDirectLightingStochasticData& StochasticData,
 	const LumenSceneDirectLighting::FLightDataParameters& LumenLightData,
-	FRDGBufferRef ShadowTraceIndirectArgs,
 	FRDGBufferRef ShadowTraceAllocator,
 	FRDGBufferRef ShadowTraces,
 	FRDGBufferRef LightTileAllocator,

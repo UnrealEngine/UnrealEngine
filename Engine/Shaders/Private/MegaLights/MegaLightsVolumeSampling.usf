@@ -1,19 +1,19 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "../Common.ush"
 #include "../BlueNoise.ush"
 #include "MegaLights.ush"
 #include "MegaLightsVolume.ush"
+#include "MegaLightsVolumeShading.ush"
 #include "MegaLightsRayTracing.ush"
 #include "MegaLightsSampling.ush"
-#include "MegaLightsEstimateLight.ush"
 #include "MegaLightsVisibility.ush"
 
 uint DebugVisualizeTraces;
 float3 VolumeFrameJitterOffset;
 uint3 NumSamplesPerVoxel;
 float VolumeMinSampleWeight;
-float MinSampleWeightEstimate;
 uint3 DownsampledVolumeViewSize;
 float VolumeInverseSquaredLightDistanceBiasScale;
 uint DebugVisualizeLight;
@@ -132,14 +132,13 @@ void SampleLocalLight(
 
 	const FDeferredLightData LightData = ConvertToDeferredLight(LocalLightData);
 
-	float LightWeightEstimate = EstimateLocalLight(LightData, TranslatedWorldPosition);
-	if (LightWeightEstimate >= MinSampleWeightEstimate)
+	if (PassesLightGridEnergyCull(LightData, TranslatedWorldPosition, ForwardLightStruct.LightCullingMinSampleWeightEstimate))
 	{
 		const float VolumetricScatteringIntensity = UnpackVolumetricScatteringIntensity(LocalLightData);
 
 		SampleLight(
 			TranslatedWorldPosition, CameraVector, DistanceBiasSqr, LightVolumetricSoftFadeDistance, 
-			VisibleLightHash, bHasValidHistory, LocalLightIndex, LocalLightData.Internal.LightSceneId, LightData, VolumetricScatteringIntensity, LocalLightData.Internal.PrevLocalLightIndex,
+			VisibleLightHash, bHasValidHistory, LocalLightIndex, LocalLightData.Internal.DebugLightSceneId, LightData, VolumetricScatteringIntensity, LocalLightData.Internal.PrevLocalLightIndex,
 			LightSampler,
 			DebugContext);
 	}
@@ -175,7 +174,7 @@ void SampleDirectionalLight(
 
 	SampleLight(
 		TranslatedWorldPosition, CameraVector, DistanceBiasSqr, LightVolumetricSoftFadeDistance, 
-		VisibleLightHash, bHasValidHistory, LightIndex, ForwardLightData.LightSceneId, LightData, VolumetricScatteringIntensity, ForwardLightData.PrevLocalLightIndex,
+		VisibleLightHash, bHasValidHistory, LightIndex, ForwardLightData.DebugLightSceneId, LightData, VolumetricScatteringIntensity, ForwardLightData.PrevLocalLightIndex,
 		LightSampler,
 		DebugContext);
 }
@@ -198,7 +197,7 @@ void VolumeGenerateLightSamplesCS(
 #if !TRANSLUCENCY_LIGHTING_VOLUME
 		// #ml_todo: FroxelFootprintMargin should be calculated based on DownsampleFactor
 		const float FroxelFootprintMargin = 3.0f; // Sampling is done at half res, so we need a 3 froxel margin to cover all neighbors during the shading pass
-		if (IsFroxelVisible(VolumeCoord, FroxelFootprintMargin))
+		if (IsVolumeCellVisible(VolumeCoord, FroxelFootprintMargin))
 #endif // !TRANSLUCENCY_LIGHTING_VOLUME
 		{
 			float SceneDepth;
@@ -223,10 +222,8 @@ void VolumeGenerateLightSamplesCS(
 #if REPROJECT_HISTORY_FOR_GUIDING
 			if (bGuideByHistory)
 			{
-				float4 NDCPosition = mul(float4(TranslatedWorldPosition, 1), UnjitteredPrevTranslatedWorldToClip);
-				NDCPosition.xy /= NDCPosition.w;
-
-				float3 HistoryUV = float3(NDCPosition.xy * float2(.5f, -.5f) + .5f, ComputeMegaLightsNormalizedZSliceFromDepth(NDCPosition.w));
+				const float4 ClipPos = mul(float4(TranslatedWorldPosition, 1), UnjitteredPrevTranslatedWorldToClip);
+				const float3 HistoryUV = ComputeFroxelGridUVFromClipPos(VolumeViewSize, MegaLightsVolumeZParams, ClipPos);
 				bHasValidHistory = all(HistoryUV >= 0.0f) && all(HistoryUV <= 1.0f);
 				PrevVolumeCoord = floor(saturate(HistoryUV) * VolumeViewSize);
 			}
@@ -351,7 +348,7 @@ void VolumeGenerateLightSamplesCS(
 			}
 
 			// sample directional lights
-			for (uint Index = ForwardLightStruct.DirectionalMegaLightsSupportedStartIndex; Index < ForwardLightStruct.NumDirectionalLights; ++Index)
+			for (uint Index = ForwardLightStruct.DirectionalStochasticLightingSupportedStartIndex; Index < ForwardLightStruct.NumDirectionalLights; ++Index)
 			{
 				SampleDirectionalLight(Index, TranslatedWorldPosition, CameraVector, DistanceBiasSqr, LightVolumetricSoftFadeDistance, VisibleLightHash, bHasValidHistory, LightSampler, DebugContext);
 			}
@@ -454,7 +451,7 @@ void VolumeGenerateLightSamplesCS(
 					if (DebugContext.bIsActive)
 					{
 						Newline(DebugContext);
-						Print(DebugContext, ForwardLightData.LightSceneId, Select(ForwardLightData.LightSceneId == DebugLightId, FontSelected, FontValue), 9, 1);
+						Print(DebugContext, ForwardLightData.DebugLightSceneId, Select(ForwardLightData.DebugLightSceneId == DebugLightId, FontSelected, FontValue), 9, 1);
 						Print(DebugContext, LightSample.Weight, FontValue);
 						Print(DebugContext, bWasHiddenInLastFrame ? 1u : 0u, FontValue, 8);
 						Print(DebugContext, LightSample.bGuidedAsVisible ? 1u : 0u, FontValue, 8);

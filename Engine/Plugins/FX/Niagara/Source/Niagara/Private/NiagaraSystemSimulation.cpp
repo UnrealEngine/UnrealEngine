@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "NiagaraSystemSimulation.h"
 #include "NiagaraEmitterInstance.h"
@@ -1614,12 +1615,12 @@ void FNiagaraSystemSimulation::SimCacheTick_GameThread(UNiagaraSimCache* SimCach
 		// Execute concurrent work
 		UE::Tasks::FTask ConcurrentTask = UE::Tasks::Launch(
 			TEXT("Niagara::SimCacheTick_Concurrent"),
-			[this, SimCache, DeltaSeconds, FinalizeTickBatch]()
+			[this, SimCache, DeltaSeconds, FinalizeTickBatch, ConcurrentCompleteEvent=ConcurrentTickGraphEvent]()
 			{
 				TRACE_CPUPROFILER_EVENT_SCOPE(Niagara::SimCacheTick_Concurrent);
 
 				SimCacheTick_Concurrent(SimCache, DeltaSeconds);
-				ConcurrentTickGraphEvent->DispatchSubsequents();
+				ConcurrentCompleteEvent->DispatchSubsequents();
 
 				TArray<FNiagaraSystemInstance*>& RunningSystemInstances = GetSystemInstances(ENiagaraSystemInstanceState::Running);
 				FinalizeTickBatch->Instances.Reserve(RunningSystemInstances.Num());
@@ -1637,9 +1638,9 @@ void FNiagaraSystemSimulation::SimCacheTick_GameThread(UNiagaraSimCache* SimCach
 		);
 
 		// Execute finalize work
-		UE::Tasks::Launch(
+		SimCacheFinalizeTask = UE::Tasks::Launch(
 			TEXT("Niagara::SimCacheTick_Finalize"),
-			[this, FinalizeTickBatch]()
+			[this, FinalizeTickBatch, AllWorkCompleteEvent=AllWorkCompleteGraphEvent]()
 			{
 				TRACE_CPUPROFILER_EVENT_SCOPE(Niagara::SimCacheTick_Finalize);
 
@@ -1653,7 +1654,7 @@ void FNiagaraSystemSimulation::SimCacheTick_GameThread(UNiagaraSimCache* SimCach
 			#if DO_CHECK
 				ensureMsgf(FinalizeTickBatch->DebugCounter.load() == 0, TEXT("Finalize batch is complete but counter is %d when it should be zero"), FinalizeTickBatch->DebugCounter.load());
 			#endif
-				AllWorkCompleteGraphEvent->DispatchSubsequents();
+				AllWorkCompleteEvent->DispatchSubsequents();
 			},
 			ConcurrentTask,
 			UE::Tasks::ETaskPriority::Normal,
@@ -1784,6 +1785,13 @@ void FNiagaraSystemSimulation::WaitForConcurrentTickComplete(bool bEnsureComplet
 void FNiagaraSystemSimulation::WaitForInstancesTickComplete(bool bEnsureComplete)
 {
 	check(IsInGameThread());
+
+	// We must wait on the sim cache task here to ensure AllWorkCompleteGraphEvent is triggered
+	if (SimCacheFinalizeTask.IsAwaitable())
+	{
+		SimCacheFinalizeTask.Wait();
+		SimCacheFinalizeTask = UE::Tasks::FTask();
+	}
 
 	// If our AllWorkCompleteGraphEvent is not complete we need to wait on all instances to complete manually
 	const bool bConcurrentInFlight = ConcurrentTickGraphEvent.IsValid() && !ConcurrentTickGraphEvent->IsComplete();

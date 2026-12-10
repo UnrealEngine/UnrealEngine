@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "LandscapePatchComponent.h"
 
@@ -69,7 +70,6 @@ namespace LandscapePatchComponentLocals
 		// Iterate through all patches
 		for (TObjectIterator<ULandscapePatchComponent> It(
 			/*AdditionalExclusionFlags = */RF_ClassDefaultObject,
-			/*bIncludeDerivedClasses = */true,
 			/*InInternalExclusionFlags = */EInternalObjectFlags::Garbage); It; ++It)
 		{
 			ULandscapePatchComponent* Patch = *It;

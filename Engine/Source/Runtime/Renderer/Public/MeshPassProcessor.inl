@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 MeshPassProcessor.inl:
@@ -124,15 +125,25 @@ void FMeshPassProcessor::BuildMeshDrawCommands(
 	VertexFactory->GetStreams(FeatureLevel, InputStreamType, SharedMeshDrawCommand.VertexStreams);
 
 #if PSO_PRECACHING_VALIDATE
-	if (PSOCollectorStats::IsFullPrecachingValidationEnabled())
+	if (PSOCollectorStats::IsFullPrecachingValidationEnabled() || PSOCollectorStats::IsShaderPreloadingFullValidationEnabled())
 	{
 		PSOCollectorStats::CheckShaderOnlyStateInCache(PipelineState, MaterialResource, VertexFactory->GetType(), PrimitiveSceneProxy, PSOCollectorIndex);
+	}
+
+	if (PSOCollectorStats::IsFullPrecachingValidationEnabled())
+	{
 		PSOCollectorStats::CheckMinimalPipelineStateInCache(PipelineState, MaterialResource, VertexFactory->GetType(), PrimitiveSceneProxy, PSOCollectorIndex);
 	}
 #endif // PSO_PRECACHING_VALIDATE
 
-	SharedMeshDrawCommand.PrimitiveIdStreamIndex = static_cast<int8>(VertexFactory->GetPrimitiveIdStreamIndex(FeatureLevel, InputStreamType));
-
+	SharedMeshDrawCommand.PrimitiveIdStreamIndex = INDEX_NONE;
+	if (VertexFactory->SupportsGPUScene(FeatureLevel))
+	{
+		SharedMeshDrawCommand.PrimitiveIdStreamIndex = VertexFactory->GetPrimitiveIdStreamIndex(InputStreamType);
+		// Expected to be initialized when VF supports GPUScene. Make sure AddPrimitiveIdStreamElement is called in your VF
+		check(SharedMeshDrawCommand.PrimitiveIdStreamIndex != INDEX_NONE);
+	}
+		
 	if (SharedMeshDrawCommand.PrimitiveIdStreamIndex != INDEX_NONE)
 	{
 		SharedFlags |= EFVisibleMeshDrawCommandFlags::HasPrimitiveIdStreamIndex;
@@ -268,6 +279,18 @@ void FMeshPassProcessor::AddGraphicsPipelineStateInitializer(
 	if (IsPSOShaderPreloadingEnabled())
 	{
 		PSOPrecacheData.ShaderPreloadData.Shaders.Append(PassShaders.GetUntypedShaders().GetValidShaders());
+#if PSO_PRECACHING_VALIDATE
+		if (PSOCollectorStats::IsShaderPreloadingFullValidationEnabled())
+		{
+			PSOCollectorStats::GetShadersOnlyPSOPrecacheStatsCollector().AddStateToCache(
+				EPSOPrecacheType::MeshPass,
+				PSOPrecacheData.ShaderPreloadData,
+				PSOCollectorStats::GetShaderPreloadHash,
+				&MaterialResource,
+				InPSOCollectorIndex,
+				VertexFactoryData.VertexFactoryType);
+		}
+#endif
 	}
 	else
 	{
@@ -299,7 +322,7 @@ void FMeshPassProcessor::AddGraphicsPipelineStateInitializer(
 
 		MinimalPipelineStateInitializer.BlendState = DrawRenderState.GetBlendState();
 		MinimalPipelineStateInitializer.DepthStencilState = DrawRenderState.GetDepthStencilState();
-		MinimalPipelineStateInitializer.DrawShadingRate = GetShadingRateFromMaterial(MaterialResource.GetShadingRate());
+		MinimalPipelineStateInitializer.DrawShadingRate = PipelineVariableRateShadingEnabled() ? GetShadingRateFromMaterial(MaterialResource.GetShadingRate()) : VRSSR_1x1;
 		MinimalPipelineStateInitializer.bAllowVariableRateShading = ShouldMaterialAllowHardwareVariableRateShading(MaterialResource, MaterialResource.MaterialUsesPixelDepthOffset_GameThread()) && HardwareVariableRateShadingSupportedByPlatform(GMaxRHIShaderPlatform);
 
 		// NOTE: AsGraphicsPipelineStateInitializer will create the RHIShaders internally if they are not cached yet

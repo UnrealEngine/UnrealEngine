@@ -9,7 +9,7 @@
                     }
                 }
             },
-            "LibraryPath": "../../../../../Source/ThirdParty/USD/Mac/lib/sdrGlslfx.dylib",
+            "LibraryPath": "../../../../../Source/ThirdParty/USD/3.13/Mac/lib/sdrGlslfx.dylib",
             "Name": "sdrGlslfx",
             "ResourcePath": "resources",
             "Root": "..",

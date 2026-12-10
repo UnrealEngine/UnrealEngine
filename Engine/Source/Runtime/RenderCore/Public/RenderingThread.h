@@ -1,8 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
-
-/*=============================================================================
-	RenderingThread.h: Rendering thread definitions.
-=============================================================================*/
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -128,6 +125,23 @@ public:
 ////////////////////////////////////
 
 UE_TRACE_CHANNEL_EXTERN(RenderCommandsChannel, RENDERCORE_API);
+
+#if UE_TRACE_ENABLED
+#define UE_RENDER_COMMAND_BEGIN_REGION(Region) \
+	if (RenderCommandsChannel) \
+	{ \
+		TRACE_BEGIN_REGION(Region) \
+	}
+
+#define UE_RENDER_COMMAND_END_REGION(Region) \
+	if (RenderCommandsChannel) \
+	{ \
+		TRACE_END_REGION(Region) \
+	}
+#else
+#define UE_RENDER_COMMAND_BEGIN_REGION(Region)
+#define UE_RENDER_COMMAND_END_REGION(Region)
+#endif
 
 //
 // Macros for using render commands.
@@ -943,7 +957,7 @@ private:
 	inline UE::RenderCommandPipe::FCommandList& Get(FRenderCommandPipe* Pipe)
 	{
 		LazyInit();
-		return Pipe && Pipe->IsValid() ? CommandLists[Pipe->GetIndex()] : GetRenderThread();
+		return Pipe && Pipe->IsValid() && !bSerialized ? CommandLists[Pipe->GetIndex()] : GetRenderThread();
 	}
 
 	FMemStackBase Allocator;
@@ -956,6 +970,7 @@ private:
 	uint8 bInitialized : 1 = false;
 	uint8 bRecording   : 1 = true;
 	uint8 bSubmitted   : 1 = false;
+	uint8 bSerialized  : 1 = false;
 
 #if DO_CHECK
 	uint8 NumRecordScopeRefs = 0;
@@ -973,6 +988,7 @@ private:
 
 	FRenderCommandPipeBitArray PipeEnqueueFailedBits;
 
+	friend class FRenderCommandPipeRegistry;
 	friend class FRenderCommandDispatcher;
 };
 

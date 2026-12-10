@@ -1,10 +1,17 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "MuR/CodeRunner.h"
+
+#include "PhysicsEngine/PhysicsAsset.h" // Needed to resolve the typed passthrough object futures.
+#include "Engine/SkeletalMeshLODSettings.h" // Needed to resolve the typed passthrough object futures.
+#include "Animation/Skeleton.h" // Needed to resolve the typed passthrough object futures.
 
 #include "GenericPlatform/GenericPlatformMath.h"
 #include "HAL/UnrealMemory.h"
 #include "Logging/LogMacros.h"
+#include "Math/Box.h"
+#include "Math/BoxSphereBounds.h"
 #include "Math/IntPoint.h"
 #include "Math/UnrealMathUtility.h"
 #include "Math/Vector2D.h"
@@ -15,6 +22,7 @@
 #include "MuR/Material.h"
 #include "MuR/Mesh.h"
 #include "MuR/SkeletalMesh.h"
+#include "MuR/AnimClass.h"
 #include "MuR/MeshBufferSet.h"
 #include "MuR/Model.h"
 #include "MuR/MutableMath.h"
@@ -46,16 +54,21 @@
 #include "MuR/OpMeshExtractLayoutBlock.h"
 #include "MuR/OpMeshFormat.h"
 #include "MuR/OpMeshMerge.h"
+#include "MuR/OpMeshBakeSkinWeightProfile.h"
 #include "MuR/OpMeshMorph.h"
 #include "MuR/OpMeshRemove.h"
 #include "MuR/OpMeshReshape.h"
+#include "MuR/OpMeshRemapUVs.h"
 #include "MuR/OpMeshTransform.h"
 #include "MuR/OpMeshTransformWithMesh.h"
 #include "MuR/OpMeshTransformWithBone.h"
 #include "MuR/OpSkeletalMeshMerge.h"
+#include "MuR/OpPrimitiveExprBuild.h"
+#include "MuR/OpPrimitiveExprTransform.h"
 #include "MuR/Operations.h"
 #include "MuR/Parameters.h"
 #include "MuR/System.h"
+#include "MuR/SkeletalMeshConversionUtils.h"
 #include "MuR/External/FloatAdapter.h"
 #include "MuR/External/MaterialAdapter.h"
 #include "MuR/External/TextureAdapter.h"
@@ -64,6 +77,10 @@
 #include "MuR/External/VectorAdapter.h"
 #include "StructUtils/InstancedStruct.h"
 #include "Templates/Tuple.h"
+
+#include "MuR/PrimitiveExpr.h"
+#include "MuR/OpPrimitiveSdfExprEval.h"
+
 
 #if MUTABLE_DEBUG_CODERUNNER_TASK_SCHEDULE_CALLSTACK
 #include "GenericPlatform/GenericPlatformStackWalk.h"
@@ -126,10 +143,6 @@ FAutoConsoleVariableRef CVarMutableMeshesLODBias(
 	TEXT("LOD Bias applied to Mutable-generated meshes when Mesh LOD streaming is turned off."),
 	ECVF_Default);
 
-TAutoConsoleVariable<bool> CVarUseMergeLODMeshesForConversion(
-	TEXT("mutable.UseOptimizedMergeForConversion"),
-	true,
-	TEXT("If set to true, Merge all LOD meshes and strips data that not required for the final conversion to UObject."));
 }
 
 
@@ -163,18 +176,44 @@ namespace UE::Mutable::Private::Private
 
 namespace UE::Mutable::Private
 {
+	/** Material slots of a skeletal mesh targeted by a material modification: the one at the index, or all those with the
+	  * name when the index is INDEX_NONE. Empty when the target does not exist. */
+	static TArray<int32, TInlineAllocator<4>> FindMaterialSlotsToModify(const FProgram& Program, const FSkeletalMesh& SkeletalMesh, FOperation::CONSTANT_NAME MaterialSlotName, int8 MaterialSlotIndex)
+	{
+		TArray<int32, TInlineAllocator<4>> SlotIndexes;
+
+		if (MaterialSlotIndex != INDEX_NONE)
+		{
+			if (SkeletalMesh.MaterialSlotMaterials.IsValidIndex(MaterialSlotIndex))
+			{
+				SlotIndexes.Add(MaterialSlotIndex);
+			}
+		}
+		else
+		{
+			const FName TargetMaterialSlotName = Program.ConstantNames[MaterialSlotName];
+			for (int32 SlotIndex = 0; SlotIndex < SkeletalMesh.MaterialSlotNames.Num(); ++SlotIndex)
+			{
+				if (SkeletalMesh.MaterialSlotNames[SlotIndex] == TargetMaterialSlotName)
+				{
+					SlotIndexes.Add(SlotIndex);
+				}
+			}
+		}
+
+		return SlotIndexes;
+	}
+
 
 	TSharedRef<CodeRunner> CodeRunner::Create(
 		const TSharedRef<FLiveInstance>& InLiveInstance,
 		const FSettings& InSettings,
-		FSystem& InSystem,
-		EExecutionStrategy InExecutionStrategy,
-		FOperation::ADDRESS At,
-		uint16 ExecutionOptions,
-		FScheduledOp::EType Type)
+		const TSharedRef<FSystem>& InSystem,
+		EExecutionStrategy InExecutionStrategy)
 	{
+		// The root runner picks its execution stream in StartRun.
 		return MakeShared<CodeRunner>(InLiveInstance, FPrivateToken {},
-				InSettings, InSystem, InExecutionStrategy, At, ExecutionOptions, Type);
+				InSettings, InSystem, InExecutionStrategy, EExecutionStreamId::WorkerThread);
 	}
 
 
@@ -182,42 +221,27 @@ namespace UE::Mutable::Private
 		const TSharedRef<FLiveInstance>& InLiveInstance,
     	FPrivateToken PrivateToken, 
 		const FSettings& InSettings,
-		FSystem& InSystem,
+		const TSharedRef<FSystem>& InSystem,
 		EExecutionStrategy InExecutionStrategy,
-		FOperation::ADDRESS At,
-		uint16 ExecutionOptions,
-		FScheduledOp::EType Type)
+		EExecutionStreamId InExecutionStreamId)
 		: Settings(InSettings)
 		, LiveInstance(InLiveInstance)
+		, TaskGraph(InSystem->GetTaskGraph())
+		, ExecutionStreamId(InExecutionStreamId)
 		, ExecutionStrategy(InExecutionStrategy)
 		, System(InSystem)
 		, Model(*InLiveInstance->Model.Get())
 		, Program(InLiveInstance->Model->GetProgram())
-		, Parameters(*InLiveInstance->Parameters)
+		, Parameters(InLiveInstance->Parameters.Get())
 		, ExternalResourceProvider(InLiveInstance->ExternalResourceProvider)
 	{
 		MUTABLE_CPUPROFILER_SCOPE(CodeRunner_Create)
-		
-		RootOPAddress = At;
-		RootOpExecutionOptions = ExecutionOptions;
-		RootOpType = Type;
-		
-		if (Type == FScheduledOp::EType::ImageDesc)
-		{
-			ImageDescConstantImages.Reserve(32);
 		}
 	
-		// We will read this in the end, so make sure we keep it.
-		GetMemory().UpdateHitCount(FCacheAddress(At, 0, ExecutionOptions, Type), 1);
-		
-		// Push the root operation
-		FScheduledOp RootOp;
-		RootOp.At = At;
-		RootOp.ExecutionOptions = ExecutionOptions;
-		RootOp.Type = static_cast<uint16>(Type);
-		AddOp(RootOp);
+	const FProgramCache& CodeRunner::GetMemory() const
+    {
+		return *LiveInstance->Cache;
 	}
-
 
 	FProgramCache& CodeRunner::GetMemory()
     {
@@ -229,7 +253,13 @@ namespace UE::Mutable::Private
 		return *LiveInstance->UpdateLogger;
 	}
 
-	TTuple<UE::Tasks::FTask, TFunction<void()>> CodeRunner::LoadExternalImageAsync(FExternalResourceId Id, uint8 MipmapsToSkip, TFunction<void(TManagedPtr<FImage>)>& ResultCallback)
+	FMutableTaskGraph& CodeRunner::GetTaskGraph()
+	{
+		check(TaskGraph);
+		return *TaskGraph;
+	}
+
+	TTuple<UE::Tasks::FTask, TFunction<void()>> CodeRunner::LoadExternalImageAsync(FExternalResourceId Id, uint8 MipmapsToSkip, TFunction<void(TManagedPtr<FImage>, bool)>& ResultCallback)
     {
 		MUTABLE_CPUPROFILER_SCOPE(LoadExternalImageAsync);
 		
@@ -257,7 +287,7 @@ namespace UE::Mutable::Private
 	}
 
 
-	TTuple<UE::Tasks::FTask, TFunction<void()>> CodeRunner::LoadExternalMeshAsync(FExternalResourceId Id, int32 BaseLODIndex, int32 BaseSectionIndex, int32 LODBias, uint8 ConversionFlags, TFunction<void(TManagedPtr<FMesh>)>& ResultCallback)
+	TTuple<UE::Tasks::FTask, TFunction<void()>> CodeRunner::LoadExternalMeshAsync(FExternalResourceId Id, int32 BaseLODIndex, int32 BaseSectionIndex, int32 LODBias, uint8 ConversionFlags, TFunction<void(TManagedPtr<FMesh>, bool)>& ResultCallback)
 	{
 		MUTABLE_CPUPROFILER_SCOPE(LoadExternalImageAsync);
 
@@ -283,22 +313,16 @@ namespace UE::Mutable::Private
 		return MakeTuple(UE::Tasks::MakeCompletedTask<void>(), []() -> void {});
 	}
 
-	TTuple<UE::Tasks::FTask, TFunction<void()>> CodeRunner::LoadExternalSkeletalMeshAsync(FExternalResourceId Id, int32 LODBegin, int32 LODEnd, int32 GeometryLODBegin, int32 GeometryLODEnd, uint8 ConversionFlags, TFunction<void(TManagedPtr<FSkeletalMesh>)>& ResultCallback)
+	TTuple<UE::Tasks::FTask, TFunction<void()>> CodeRunner::LoadSkeletalMeshObjectAsync(const TStrongObjectPtr<USkeletalMesh>& Object, int32 LODBegin, int32 LODEnd, int32 GeometryLODBegin, int32 GeometryLODEnd, uint8 ConversionFlags, TFunction<void(TManagedPtr<FSkeletalMesh>, bool)>& ResultCallback)
 	{
 		MUTABLE_CPUPROFILER_SCOPE(LoadExternalSkeletalMeshAsync);
 
 		if (ExternalResourceProvider)
 		{
-			if (Id.ReferenceResourceId == PASSTHROUGH_ID_INVALID)
+			if (Object.IsValid())
 			{
-				// It's a parameter mesh
 				return ExternalResourceProvider->GetSkeletalMeshAsync(
-						Id.MeshParameter, LODBegin, LODEnd, GeometryLODBegin, GeometryLODEnd, ConversionFlags, ResultCallback);
-			}
-			else
-			{
-				// It's a mesh reference
-				check(false);
+						Object.Get(), LODBegin, LODEnd, GeometryLODBegin, GeometryLODEnd, ConversionFlags, ResultCallback);
 			}
 		}
 		else
@@ -310,6 +334,30 @@ namespace UE::Mutable::Private
 		return MakeTuple(UE::Tasks::MakeCompletedTask<void>(), []() -> void {});
 	}
 
+	
+	UE::Tasks::TTask<TStrongObjectPtr<UObject>> CodeRunner::LoadObjectAsync(const TSoftObjectPtr<UObject>& SoftObject)
+	{
+		MUTABLE_CPUPROFILER_SCOPE(LoadObjectAsync);
+
+		// The load may have been requested already during the begin pass, in which case it is reused.
+		if (ExternalResourceProvider)
+		{
+			return ExternalResourceProvider->LoadSoftObject(SoftObject);
+		}
+
+		return UE::Tasks::MakeCompletedTask<TStrongObjectPtr<UObject>>();
+	}
+
+
+	TSoftObjectPtr<UObject> CodeRunner::GetSoftObject(uint32 Id)
+	{
+		if (ExternalResourceProvider)
+		{
+			return ExternalResourceProvider->GetSoftObject(Id);
+		}
+
+		return TSoftObjectPtr<UObject>();
+	}
 
 	
 	FExtendedImageDesc CodeRunner::GetExternalImageDesc(UTexture* Image)
@@ -357,7 +405,7 @@ namespace UE::Mutable::Private
 
             // If there is no expression, we'll assume true.
             bool value = true;
-            value = LoadBool( FCacheAddress(Args.condition, Item.ExecutionIndex, Item.ExecutionOptions) );
+            value = LoadBool( FCacheAddress(Args.condition, Item.ExecutionOptions) );
 
             FOperation::ADDRESS resultAt = value ? Args.yes : Args.no;
 
@@ -390,6 +438,12 @@ namespace UE::Mutable::Private
 			case EDataType::ExtensionData:	StoreExtensionData( cat, LoadExtensionData(rat) ); break;
 			case EDataType::Material:		StoreMaterial( cat, LoadMaterial(rat) ); break;
 			case EDataType::SkeletalMesh:	StoreSkeletalMesh( cat, LoadSkeletalMesh(rat) ); break;
+			case EDataType::Matrix:				StoreMatrix( cat, LoadMatrix(rat) ); break;
+            case EDataType::InstancedStruct:	StoreInstancedStruct( cat, LoadInstancedStruct(rat) ); break;
+            case EDataType::LOD:				StoreLOD( cat, LoadLOD(rat) ); break;
+			case EDataType::AnimClass:		StoreAnimClass( cat, LoadAnimClass(rat) ); break;
+			case EDataType::PrimitiveExpr:	GetMemory().StorePrimitiveExpr( cat, GetMemory().LoadPrimitiveExpr(rat) ); break;
+			case EDataType::StrongObject:	StoreObjectFuture( cat, LoadObjectFuture(rat) ); break;
             default:
                 // Not implemented
                 check( false );
@@ -440,6 +494,7 @@ namespace UE::Mutable::Private
 				case EDataType::Scalar:				StoreScalar(Item, 0.0f); break;
 				case EDataType::String:				StoreString(Item, nullptr); break;
 				case EDataType::Color:				StoreColor(Item, FVector4f()); break;
+				case EDataType::Matrix:				StoreMatrix(Item, FMatrix44f::Identity); break;
 				case EDataType::Projector:			StoreProjector(Item, FProjector()); break;
 				case EDataType::Mesh:				StoreMesh(Item, nullptr); break;
 				case EDataType::Image:				StoreImage(Item, nullptr); break;
@@ -449,6 +504,9 @@ namespace UE::Mutable::Private
 				case EDataType::Material:			StoreMaterial(Item, MakeManaged<FMaterial>()); break;
 				case EDataType::InstancedStruct:	StoreInstancedStruct(Item, MakeManaged<FInstancedStruct>()); break;
 				case EDataType::SkeletalMesh:		StoreSkeletalMesh(Item, MakeManaged<FSkeletalMesh>()); break;
+				case EDataType::PrimitiveExpr:		GetMemory().StorePrimitiveExpr(Item, MakeManaged<FPrimitiveExpr>()); break;
+				case EDataType::AnimClass:			StoreAnimClass(Item, MakeManaged<FAnimClass>()); break;
+				case EDataType::StrongObject:		StoreObjectFuture(Item, FProgramCache::GetNullObjectFuture()); break;
 				default:
 					// Not implemented
 					check(false);
@@ -529,6 +587,7 @@ namespace UE::Mutable::Private
             case EDataType::Scalar:				StoreScalar(ItemAddress, LoadScalar(ResultAddress)); break;
             case EDataType::String:				StoreString(ItemAddress, LoadString(ResultAddress)); break;
             case EDataType::Color:				StoreColor(ItemAddress, LoadColor(ResultAddress)); break;
+            case EDataType::Matrix:				StoreMatrix(ItemAddress, LoadMatrix(ResultAddress)); break;
             case EDataType::Projector:			StoreProjector(ItemAddress, LoadProjector(ResultAddress)); break;
 			case EDataType::Mesh:				StoreMesh(ItemAddress, LoadMesh(ResultAddress)); break;
             case EDataType::Image:				StoreImage(ItemAddress, LoadImage(ResultAddress)); break;
@@ -538,6 +597,9 @@ namespace UE::Mutable::Private
 			case EDataType::Material:			StoreMaterial(ItemAddress, LoadMaterial(ResultAddress)); break;
 			case EDataType::InstancedStruct:	StoreInstancedStruct(ItemAddress, LoadInstancedStruct(ResultAddress)); break;
 			case EDataType::SkeletalMesh:		StoreSkeletalMesh(ItemAddress, LoadSkeletalMesh(ResultAddress)); break;
+			case EDataType::PrimitiveExpr:		GetMemory().StorePrimitiveExpr(ItemAddress, GetMemory().LoadPrimitiveExpr(ResultAddress)); break;
+			case EDataType::AnimClass:			StoreAnimClass(ItemAddress, LoadAnimClass(ResultAddress)); break;
+			case EDataType::StrongObject:		StoreObjectFuture(ItemAddress, LoadObjectFuture(ResultAddress)); break;
             default:
                 // Not implemented
                 check(false);
@@ -705,7 +767,7 @@ namespace UE::Mutable::Private
 
         				if (Args.Material)
         				{
-        					const FMaterialId MaterialId = FSystem::GetMaterialId(LiveInstance->MaterialIdRegistry, Model, Parameters, Args.Material);
+        					const FMaterialId MaterialId = FSystem::GetMaterialId(Model, *Parameters, Args.Material);
         					
         					const FName SlotName = Args.SlotName == TNumericLimits<uint32>::Max() ? FName() : FName(Program.ConstantNames[Args.SlotName]);
         					if (SlotName.IsNone())
@@ -758,7 +820,7 @@ namespace UE::Mutable::Private
 
         				if (Args.Material)
         				{
-        					FMaterialId MaterialId = FSystem::GetMaterialId(LiveInstance->MaterialIdRegistry, Model, Parameters, Args.Material);
+        					FMaterialId MaterialId = FSystem::GetMaterialId(Model, *Parameters, Args.Material);
         					const FString& SlotName = Program.ConstantStrings[Args.SlotName];
         					Result->AddOverrideMaterial(0, FName(SlotName), MaterialId);
         				}
@@ -809,8 +871,11 @@ namespace UE::Mutable::Private
 
         				if (Args.value)
         				{
-        					FSkeletalMeshId SkeletalMeshId = FSystem::GetSkeletalMeshId(LiveInstance->SkeletalMeshIdRegistry, Model, Parameters, Args.value);
+        					FSkeletalMeshId SkeletalMeshId = FSystem::GetSkeletalMeshId(Model, *Parameters, Args.value);
         					Instance->SetSkeletalMeshId(0, SkeletalMeshId);
+
+        					FSkeletalMeshGeometryId SkeletalMeshGeometryId = FSystem::GetSkeletalMeshGeometryId(Model, *Parameters, Args.value);
+        					Instance->SetSkeletalMeshGeometryId(0, SkeletalMeshGeometryId);
         				}
 						
         				StoreInstance( Item, Instance);
@@ -824,6 +889,104 @@ namespace UE::Mutable::Private
         		break;
         	}
         	
+		case EOpType::IN_ADDANIMCLASS:
+        	{
+        		MUTABLE_CPUPROFILER_SCOPE(IN_ADDANIMCLASS);
+
+        		FOperation::InstanceAddArgs Args = Program.GetOpArgs<FOperation::InstanceAddArgs>(Item.At);
+        		switch (Item.Stage)
+        		{
+        		case 0:
+        			{
+        				AddOp(FScheduledOp(Item.At, Item, 1),
+        					FScheduledOp(Args.instance, Item));
+        				break;
+        			}
+
+        		case 1:
+        			{
+        				TManagedPtr<const FInstance> InInstance;
+        				if (Args.instance)
+        				{
+        					InInstance = LoadInstance(FCacheAddress(Args.instance, Item));
+        				}
+
+        				TManagedPtr<FInstance> Instance;
+        				if (InInstance)
+        				{
+        					Instance = UE::Mutable::Private::CloneOrTakeOver<FInstance>(MoveTemp(InInstance));
+        				}
+        				else
+        				{
+        					Instance = MakeManaged<FInstance>();
+        				}
+
+        				if (Args.value)
+        				{
+        					FAnimClassId AnimClassId = FSystem::GetAnimClassId(Model, *Parameters, Args.value);
+        					Instance->SetAnimClassId(0, AnimClassId);
+        				}
+
+        				StoreInstance( Item, Instance);
+        				break;
+        			}
+
+        		default:
+        			unimplemented();
+        		}
+
+        		break;
+        	}
+        	
+		case EOpType::IN_ADDPOSTPROCESSANIMCLASS:
+			{
+				MUTABLE_CPUPROFILER_SCOPE(IN_ADDPOSTPROCESSANIMCLASS);
+
+				FOperation::InstanceAddArgs Args = Program.GetOpArgs<FOperation::InstanceAddArgs>(Item.At);
+				switch (Item.Stage)
+				{
+				case 0:
+					{
+						AddOp(FScheduledOp(Item.At, Item, 1),
+							FScheduledOp(Args.instance, Item));
+						break;
+					}
+
+				case 1:
+					{
+						TManagedPtr<const FInstance> InInstance;
+						if (Args.instance)
+						{
+							InInstance = LoadInstance(FCacheAddress(Args.instance, Item));
+						}
+
+						TManagedPtr<FInstance> Instance;
+						if (InInstance)
+						{
+							Instance = UE::Mutable::Private::CloneOrTakeOver<FInstance>(MoveTemp(InInstance));
+						}
+						else
+						{
+							Instance = MakeManaged<FInstance>();
+						}
+
+						if (Args.value)
+						{
+							FAnimClassId AnimClassId = FSystem::GetAnimClassId(Model, *Parameters, Args.value);
+							Instance->SetPostProcessAnimClassId(0, AnimClassId);
+						}
+
+						StoreInstance(Item, Instance);
+						break;
+					}
+
+				default:
+					unimplemented();
+				}
+
+				break;
+			}
+
         default:
 			check(false);
         }
@@ -846,7 +1009,7 @@ namespace UE::Mutable::Private
 
 			// Assume the ROM has been loaded previously
 			TManagedPtr<UE::Mutable::Private::FExtensionData> ExtensionData = MakeManaged<UE::Mutable::Private::FExtensionData>();
-			ExtensionData->PassthroughObject = FindPassthrough<UObject>(Args.ExternalObjectId);
+			ExtensionData->PassthroughObject = GetLoadedObjectAsync<UObject>(Args.ExternalObjectId);
 
             StoreExtensionData(Item, ExtensionData);
             break;
@@ -862,9 +1025,23 @@ namespace UE::Mutable::Private
        		check(SourceConst);
         		
 			TManagedPtr<FMaterial> Source = UE::Mutable::Private::CloneOrTakeOver<FMaterial>(MoveTemp(SourceConst));
-        	Source->PassthroughObject = FindPassthrough<UMaterialInterface>(Args.ID);
+        	Source->PassthroughId = Args.ID;
+        	Source->PassthroughObject = GetLoadedObjectAsync<UMaterialInterface>(Args.ID);
         		
 			StoreMaterial(Item, Source);
+			break;
+		}
+
+		case EOpType::AC_CONSTANT:
+		{
+			MUTABLE_CPUPROFILER_SCOPE(AC_CONSTANT);
+
+			FOperation::FAnimClassConstantArgs Args = Program.GetOpArgs<FOperation::FAnimClassConstantArgs>(Item.At);
+
+			TManagedPtr<FAnimClass> Result = MakeManaged<FAnimClass>();
+			Result->PassthroughObject = GetLoadedObjectAsync<UClass>(Args.AnimClassId);
+
+			StoreAnimClass(Item, Result);
 			break;
 		}
 
@@ -2483,68 +2660,29 @@ namespace UE::Mutable::Private
 
 					if (OpArgs.SkeletonId != PASSTHROUGH_ID_INVALID)
 					{
-						Result->SkeletonObjects.Add(FindPassthrough<USkeleton>(OpArgs.SkeletonId));
+						Result->SkeletonIds.Add(OpArgs.SkeletonId);
+						Result->SkeletonObjects.Add(GetLoadedObjectAsync<USkeleton>(OpArgs.SkeletonId));
 					}
 
 					using OpEnumFlags = FOperation::MeshAddMetadataArgs::EnumFlags;
 
-					// Append Tags
-					if (EnumHasAnyFlags(OpArgs.Flags, OpEnumFlags::IsGameplayTagList))
-					{
-						const TArray<uint32>& ConstantGameplayTagList = Program.ConstantUInt32Lists[OpArgs.GameplayTags.ListIndex];
-						Result->GameplayTags.Reserve(Result->GameplayTags.Num() + ConstantGameplayTagList.Num());
-
-						for (uint32 Index : ConstantGameplayTagList)
-						{
-							Result->GameplayTags.Add(Program.ConstantNames[Index]);
-						}
-					}
-					else if (EnumHasAnyFlags(OpArgs.Flags, OpEnumFlags::HasGameplayTags))
-					{
-						Result->GameplayTags.Add(Program.ConstantNames[OpArgs.GameplayTags.NameIndex]);
-					}
-					
 					// Asset User Data
 					if (EnumHasAnyFlags(OpArgs.Flags, OpEnumFlags::IsAssetUserDataList))
 					{
 						for (uint32 PassthroughId : Program.ConstantUInt32Lists[OpArgs.AssetUserDataIds.ListAddress])
 						{
 							check(PassthroughId != PASSTHROUGH_ID_INVALID);
-							Result->AssetUserData.Emplace(FindPassthrough<UAssetUserData>(PassthroughId));
+							Result->AssetUserDataIds.Emplace(PassthroughId);
+							Result->AssetUserData.Emplace(GetLoadedObjectAsync<UAssetUserData>(PassthroughId));
 						}
 					}
 					else if (EnumHasAnyFlags(OpArgs.Flags, OpEnumFlags::HasAssetUserData))
 					{
 						check(OpArgs.AssetUserDataIds.PassthroughId != PASSTHROUGH_ID_INVALID);
-						Result->AssetUserData.Add(FindPassthrough<UAssetUserData>(OpArgs.AssetUserDataIds.PassthroughId));
+						Result->AssetUserDataIds.Add(OpArgs.AssetUserDataIds.PassthroughId);
+						Result->AssetUserData.Add(GetLoadedObjectAsync<UAssetUserData>(OpArgs.AssetUserDataIds.PassthroughId));
 					}
-					
-					// Animation Slots
-					if (EnumHasAnyFlags(OpArgs.Flags, OpEnumFlags::IsAnimationSlotList))
-					{
-						const TArray<uint32>& AnimSlotNames = Program.ConstantUInt32Lists[OpArgs.AnimSlotNames.ListIndex];
-						const TArray<uint32>& AnimInstances = Program.ConstantUInt32Lists[OpArgs.AnimInstances.ListAddress];
-						
-						for (int32 Index = 0; Index < AnimSlotNames.Num(); ++Index)
-						{
-							const FName& AnimationSlotName = Program.ConstantNames[AnimSlotNames[Index]];
 
-							PASSTHROUGH_ID AnimInstanceId = AnimInstances[Index];
-							check(AnimInstanceId != PASSTHROUGH_ID_INVALID);
-							TPassthroughObjectPtr<UClass> AnimInstance = FindPassthrough<UClass>(AnimInstanceId);
-							
-							Result->AnimationSlots.Emplace(AnimationSlotName, AnimInstance);
-						}
-					}
-					else if (EnumHasAnyFlags(OpArgs.Flags, OpEnumFlags::HasAnimationSlots))
-					{
-						check(OpArgs.AnimInstances.PassthroughId != PASSTHROUGH_ID_INVALID);
-
-						const FName& AnimationSlotName = Program.ConstantNames[OpArgs.AnimSlotNames.NameIndex];
-						TPassthroughObjectPtr<UClass> AnimInstance = FindPassthrough<UClass>(OpArgs.AnimInstances.PassthroughId);
-						Result->AnimationSlots.Emplace(AnimationSlotName, AnimInstance);
-					}
-					
 					// Pose Priority
 					if (OpArgs.BonePosePriority != 0)
 					{
@@ -2581,25 +2719,8 @@ namespace UE::Mutable::Private
 
 					if (OpArgs.PhysicsAssetId != PASSTHROUGH_ID_INVALID)
 					{
-						Result->PhysicsAssets.Emplace(FindPassthrough<UPhysicsAsset>(OpArgs.PhysicsAssetId));
-					}
-
-					if (EnumHasAnyFlags(OpArgs.Flags, OpEnumFlags::IsAdditionalPhysicsAssetList) &&
-						Program.ConstantUInt32Lists.IsValidIndex(OpArgs.AdditionalPhysicsAssetsIds.ListAddress))
-					{
-						const TArray<uint32>& ConstantPassthroughIdList = Program.ConstantUInt32Lists[OpArgs.AdditionalPhysicsAssetsIds.ListAddress];
-						Result->AdditionalPhysicsAssets.Reserve(Result->AdditionalPhysicsAssets.Num() + ConstantPassthroughIdList.Num());
-
-						for (uint32 PassthroughId : ConstantPassthroughIdList)
-						{
-							check(PassthroughId != PASSTHROUGH_ID_INVALID);
-							Result->AdditionalPhysicsAssets.Emplace(FindPassthrough<UPhysicsAsset>(PassthroughId));
-						}
-					}
-					else if (EnumHasAnyFlags(OpArgs.Flags, OpEnumFlags::HasAdditionalPhysicsAsset))
-					{
-						check(OpArgs.AdditionalPhysicsAssetsIds.PassthroughId != PASSTHROUGH_ID_INVALID);
-						Result->AdditionalPhysicsAssets.Emplace(FindPassthrough<UPhysicsAsset>(OpArgs.AdditionalPhysicsAssetsIds.PassthroughId));
+						Result->PhysicsAssetIds.Emplace(OpArgs.PhysicsAssetId);
+						Result->PhysicsAssets.Emplace(GetLoadedObjectAsync<UPhysicsAsset>(OpArgs.PhysicsAssetId));
 					}
 
 					check(Result->Morph.Names.Num() == Result->Morph.UsageFlagsPerMorph.Num());
@@ -2884,7 +3005,7 @@ namespace UE::Mutable::Private
 					{
 						TManagedPtr<FMesh> Result = CloneOrTakeOver(MoveTemp(SourceMesh));
 
-						MeshTransformWithBoneInline(Result.Get(), Transform, BoneName, Args.ThresholdFactor);
+						MeshTransformWithBoneInline(Result.Get(), Transform, BoneName, Args.ThresholdFactor, Args.bTransformBonePose != 0);
 						StoreMesh(Item, Result);
 					}
 					else
@@ -2907,14 +3028,22 @@ namespace UE::Mutable::Private
 			switch (Item.Stage)
 			{
 			case 0:
-				AddOp(FScheduledOp(Item.At, Item, 1), FScheduledOp(Args.SkeletalMeshParameter, Item));
+				AddOp(FScheduledOp(Item.At, Item, 1), FScheduledOp(Args.SkeletalMeshObject, Item));
 				break;
 
 			case 1:
-				{
-					// This has been moved to a task. It should have been intercepted in IssueOp.
-					check(false);
-				}
+			{
+				// The conversion reads the engine skeletal mesh. It is tasked in IssueOp once the mesh has loaded.
+				AddOpAfterObjectResolves(FScheduledOp(Item.At, Item, 2), FCacheAddress(Args.SkeletalMeshObject, Item));
+
+				break;
+			}
+			case 2:
+			{
+				// This has been moved to a task. It should have been intercepted in IssueOp.
+				check(false);
+				break;
+			}
 
 			default:
 				check(false);
@@ -3016,262 +3145,6 @@ namespace UE::Mutable::Private
 					check(false);
 				}
 			}
-
-            break;
-        }
-
-        case EOpType::IM_MULTILAYER:
-        {
-			FOperation::ImageMultiLayerArgs Args = Program.GetOpArgs<FOperation::ImageMultiLayerArgs>(Item.At);
-            switch (Item.Stage)
-            {
-            case 0:
-                AddOp( FScheduledOp( Item.At, Item, 1),
-                       FScheduledOp( Args.rangeSize, Item ),
-					   FScheduledOp(Args.base, Item));
-                break;
-
-            case 1:
-            {
-           		MUTABLE_CPUPROFILER_SCOPE(IM_MULTILAYER_1)
-            		
-                // We now know the number of iterations
-                int32 Iterations = 0;
-                if (Args.rangeSize)
-                {
-                    FCacheAddress RangeAddress(Args.rangeSize,Item);
-
-                    // We support both integers and scalars here, which is not common.
-                    // \todo: review if this is necessary or we can enforce it at compile time.
-                    EDataType RangeSizeType = GetOpDataType(Program.GetOpType(Args.rangeSize) );
-                    if (RangeSizeType == EDataType::Int)
-                    {
-						Iterations = LoadInt(RangeAddress);
-                    }
-                    else if (RangeSizeType == EDataType::Scalar)
-                    {
-						Iterations = int32( LoadScalar(RangeAddress) );
-                    }
-                }
-
-				TManagedPtr<const FImage> Base = LoadImage(FCacheAddress(Args.base, Item));
-
-				if (Iterations <= 0)
-				{
-					// There are no layers: return the base
-					StoreImage(Item, Base);
-				}
-				else
-				{
-					// Store the base
-					TManagedPtr<FImage> New = CloneOrTakeOver(MoveTemp(Base));
-					EImageFormat InitialBaseFormat = New->GetFormat();
-
-					// Reset relevancy map.
-					New->Flags &= ~FImage::EImageFlags::IF_HAS_RELEVANCY_MAP;
-
-					// This shouldn't happen in optimised models, but it could happen in editors, etc.
-					// \todo: raise a performance warning?
-					EImageFormat BaseFormat = GetUncompressedFormat(New->GetFormat());
-					if (New->GetFormat() != BaseFormat)
-					{
-						TManagedPtr<FImage> Formatted = CreateImage( New->GetSizeX(), New->GetSizeY(), New->GetLODCount(), BaseFormat, EInitializationType::NotInitialized );
-
-						bool bSuccess = false;
-						ImOp.ImagePixelFormat(bSuccess, Settings.ImageCompressionQuality, Formatted.Get(), New.Get());
-						check(bSuccess); // Decompression cannot fail
-
-						New = Formatted;
-					}
-
-					FScheduledOpData Data;
-					Data.Resource = New;
-					Data.MultiLayer.Iterations = Iterations;
-					Data.MultiLayer.OriginalBaseFormat = InitialBaseFormat;
-					Data.MultiLayer.bBlendOnlyOneMip = false;
-					int32 HeapDataIndex = HeapData.Add(Data);
-
-					// Request the first layer
-					int32 CurrentIteration = 0;
-					FScheduledOp ItemForFirstLayerBlend = Item;
-
-					ItemForFirstLayerBlend.ExecutionIndex = 
-							GetMemory().GetOrAddModifiedExecutionIndex(Item.ExecutionIndex, Args.rangeId, CurrentIteration);
-
-					AddOp(FScheduledOp(Item.At, Item, 2, HeapDataIndex), 
-							FScheduledOp(Args.base, Item), 
-							FScheduledOp(Args.blended, ItemForFirstLayerBlend), 
-							FScheduledOp(Args.mask, ItemForFirstLayerBlend));
-				}
-
-                break;
-            }
-
-            default:
-            {
-            	MUTABLE_CPUPROFILER_SCOPE(IM_MULTILAYER_default)
-
-				FScheduledOpData& Data = HeapData[Item.CustomState];
-
-				int32 Iterations = Data.MultiLayer.Iterations;
-				int32 CurrentIteration = Item.Stage - 2;
-				check(CurrentIteration >= 0 && CurrentIteration < 120);
-
-				TRACE_CPUPROFILER_EVENT_SCOPE_TEXT(*FString::Printf(TEXT("Layer %d of %d"), CurrentIteration, Iterations));
-
-				// Process the current layer
-
-				TManagedPtr<FImage> Base = StaticCastManagedPtr<FImage>(ConstCastManagedPtr<FResource>(Data.Resource));
-				 
-  
-				
-                FScheduledOp ItemForLayerBlend = Item;
-                {
-                    ItemForLayerBlend.ExecutionIndex = 
-							GetMemory().GetOrAddModifiedExecutionIndex(Item.ExecutionIndex, Args.rangeId, CurrentIteration);
-
-					ItemForLayerBlend.CustomState = 0;
-
-                    TManagedPtr<const FImage> Blended = LoadImage(FCacheAddress(Args.blended, ItemForLayerBlend));
-                    TManagedPtr<const FImage> Mask = LoadImage(FCacheAddress(Args.mask, ItemForLayerBlend));
-
-					if (Blended)
-					{
-						// This shouldn't happen in optimised models, but it could happen in editors, etc.
-						// \todo: raise a performance warning?
-						if (Blended->GetFormat() != Base->GetFormat())
-						{
-							MUTABLE_CPUPROFILER_SCOPE(ImageFormat_BlendedFixForMultilayer);
-
-							TManagedPtr<FImage> Formatted = CreateImage(Blended->GetSizeX(), Blended->GetSizeY(), Blended->GetLODCount(), Base->GetFormat(), EInitializationType::NotInitialized);
-
-							bool bSuccess = false;
-							ImOp.ImagePixelFormat(bSuccess, Settings.ImageCompressionQuality, Formatted.Get(), Blended.Get());
-							check(bSuccess);
-
-							Blended = Formatted;
-						}
-
-						// TODO: This shouldn't happen, but be defensive.
-						FImageSize ResultSize = Base->GetSize();
-						if (Blended->GetSize() != ResultSize)
-						{
-							MUTABLE_CPUPROFILER_SCOPE(ImageResize_BlendedFixForMultilayer);
-
-							TManagedPtr<FImage> Resized = CreateImage(ResultSize[0], ResultSize[1], Blended->GetLODCount(), Blended->GetFormat(), EInitializationType::NotInitialized);
-							ImOp.ImageResizeLinear(Resized.Get(), 0, Blended.Get());
-
-							Blended = Resized;
-						}
-
-						if (Mask && !(Mask->GetFormat() == EImageFormat::L_UByte || Mask->GetFormat() == EImageFormat::L_UByteRLE))
-						{
-							MUTABLE_CPUPROFILER_SCOPE(ImageFormat_MaskFixForMultilayer);
-							
-							TManagedPtr<FImage> Formatted = CreateImage(Mask->GetSizeX(), Mask->GetSizeY(), Mask->GetLODCount(), EImageFormat::L_UByte, EInitializationType::NotInitialized);
-
-							bool bSuccess = false;
-							ImOp.ImagePixelFormat(bSuccess, Settings.ImageCompressionQuality, Formatted.Get(), Mask.Get());
-							check(bSuccess);
-
-							Mask = Formatted;
-						}
-
-						if (Mask && Mask->GetSize() != ResultSize)
-						{
-							MUTABLE_CPUPROFILER_SCOPE(ImageResize_MaskFixForMultilayer);
-
-							TManagedPtr<FImage> Resized = CreateImage(ResultSize[0], ResultSize[1], Mask->GetLODCount(), Mask->GetFormat(), EInitializationType::NotInitialized);
-							ImOp.ImageResizeLinear(Resized.Get(), 0, Mask.Get());
-
-							Mask = Resized;
-						}
-
-						if (Blended->GetLODCount() < Base->GetLODCount())
-						{
-							Data.MultiLayer.bBlendOnlyOneMip = true;
-						}
-
-						bool bApplyColorBlendToAlpha = false;
-
-						// This becomes true if we need to update the mips of the resulting image
-						// This could happen in the base image has mips, but one of the blended one doesn't.
-						bool bBlendOnlyOneMip = Data.MultiLayer.bBlendOnlyOneMip;
-					
-						const int32 LODBegin = 0;
-						const int32 LODEnd   = bBlendOnlyOneMip ? 1 : Base->GetLODCount();
-
-						bool bUseBaseSourceFromBaseAlpha = false;   //(Args.flags & OP::ImageLayerArgs::F_BASE_RGB_FROM_ALPHA) != 0;
-						bool bUseBlendSourceFromBlendAlpha = false; //(Args.flags & OP::ImageLayerArgs::F_BLENDED_RGB_FROM_ALPHA) != 0;
-					
-						if (EBlendType(Args.blendType) != EBlendType::BT_NORMAL_COMBINE)
-						{
-							bool bUseMaskFromBlendAlpha = static_cast<bool>(Args.bUseMaskFromBlended);
-
-							FBlendFuncType* ColorBlendFunc = SelectBlendFunc(EBlendType(Args.blendType));
-							FBlendFuncType* AlphaBlendFunc = nullptr; //ColorBlendFunc;
-
-							if (!bApplyColorBlendToAlpha)
-							{
-								AlphaBlendFunc = SelectBlendFunc(EBlendType(Args.blendTypeAlpha));
-							}
-
-							constexpr uint8 BlendAlphaSourceChannel = 3;
-
-							ImageLayerBlend(
-									Base.Get(), Base.Get(), Blended.Get(), Mask.Get(), 
-									ColorBlendFunc, AlphaBlendFunc, 
-									LODBegin, LODEnd, 
-									bApplyColorBlendToAlpha, 
-									bUseMaskFromBlendAlpha, 
-									bUseBaseSourceFromBaseAlpha,
-									bUseBlendSourceFromBlendAlpha, 
-									BlendAlphaSourceChannel);
-						}
-						else
-						{
-							ImageLayerCombine(
-									Base.Get(), Base.Get(), Blended.Get(), Mask.Get(),
-									OpImageLayerCombineOps::NormalCombine,
-									LODBegin, LODEnd);
-						}
-					}
-				}
-
-				// Are we done?
-				if (CurrentIteration + 1 == Iterations)
-				{
-					if (Data.MultiLayer.bBlendOnlyOneMip)
-					{
-						MUTABLE_CPUPROFILER_SCOPE(ImageLayer_MipFix);
-						FMipmapGenerationSettings DummyMipSettings{};
-						ImageMipmapInPlace(Settings.ImageCompressionQuality, Base.Get(), DummyMipSettings);
-					}
-
-					// TODO: Reconvert to OriginalBaseFormat if necessary?
-
-					Data.Resource = nullptr;
-					StoreImage(Item, Base);
-					break;
-				}
-				else
-				{
-					// Request a new layer
-					++CurrentIteration;
-					FScheduledOp ItemForNextLayerBlend = Item;
-					ItemForNextLayerBlend.ExecutionIndex = 
-							GetMemory().GetOrAddModifiedExecutionIndex(Item.ExecutionIndex, Args.rangeId, CurrentIteration);
-
-					AddOp(FScheduledOp(Item.At, Item, 2+CurrentIteration, Item.CustomState), 
-							FScheduledOp(Args.blended, ItemForNextLayerBlend), 
-							FScheduledOp(Args.mask, ItemForNextLayerBlend));
-
-				}
-
-                break;
-            }
-
-            } // switch stage
 
             break;
         }
@@ -3684,6 +3557,15 @@ namespace UE::Mutable::Private
                     }
                 }
 
+				// Image sides are 16 bit and each LOD is one buffer with a 32 bit size: abort instead of wrapping or failing the allocation.
+				if (ImageSizeInPixels.X > MAX_uint16 || ImageSizeInPixels.Y > MAX_uint16 ||
+					FImage::CalculateLODDataSize(ImageSizeInPixels.X, ImageSizeInPixels.Y, EImageFormat(Args.Format)) > MAX_int32)
+				{
+					GetLogger().LogError(TEXT("Layout image of %d x %d pixels is too large to be generated."), ImageSizeInPixels.X, ImageSizeInPixels.Y);
+					GetMemory().SetAborted(FCacheAddress(Item));
+					break;
+				}
+
 				// It needs to be initialized in case it has gaps.
                 TManagedPtr<FImage> New = CreateImage(ImageSizeInPixels.X, ImageSizeInPixels.Y, MipsToGenerate, EImageFormat(Args.Format), EInitializationType::Black );
                 StoreImage(Item, New);
@@ -3944,7 +3826,7 @@ namespace UE::Mutable::Private
 					int32 SourceImageLOD = Data.MultiCompose.SourceLOD;
 
 					TManagedPtr<const FImage> SourceImage = 
-							LoadImage(FCacheAddress(Args.SourceImage, Item.ExecutionIndex, SourceImageLOD));
+							LoadImage(FCacheAddress(Args.SourceImage, SourceImageLOD));
 
 					if (SourceImage)
 					{
@@ -4588,8 +4470,7 @@ namespace UE::Mutable::Private
 				}
 				else
 				{
-					TPassthroughObjectPtr<UTexture> ExternalObject = FindPassthrough<UTexture>(Args.ID);
-					Result = FImage::CreateAsReference(ExternalObject, Args.ImageDesc, false);
+					Result = FImage::CreateAsReference(Args.ID, GetLoadedObjectAsync<UTexture>(Args.ID), Args.ImageDesc, false);
 				}
 				StoreImage(Item, Result);
 				break;
@@ -4602,16 +4483,35 @@ namespace UE::Mutable::Private
 			break;
 		}
 
-		case EOpType::IM_PARAMETER:
-        {
-			FOperation::ParameterArgs Args = Program.GetOpArgs<FOperation::ParameterArgs>(Item.At);
-			TSharedPtr<FRangeIndex> Index = BuildCurrentOpRangeIndex(Item, Args.variable);
-			UTexture* Image = Parameters.GetTextureValue(Args.variable, Index.Get());
+		case EOpType::IM_PARAMETER_FROM_MATERIAL:
+		{
+			FOperation::MaterialBreakImageParameterArgs Args = Program.GetOpArgs<FOperation::MaterialBreakImageParameterArgs>(Item.At);
+			switch (Item.Stage)
+			{
+			case 0:
+				AddOp(FScheduledOp(Item.At, Item, 1), FScheduledOp(Args.MaterialObject, Item));
+				break;
 
-       		TPassthroughObjectPtr<UTexture> ExternalObject(Image);
-			TManagedPtr<FImage> Result = FImage::CreateAsReference(ExternalObject, FImageDesc(), false);
-        		
-			StoreImage(Item, Result);
+			case 1:
+			{
+				// The texture parameter is read from the engine material. It is tasked in IssueOp once the material has loaded.
+				AddOpAfterObjectResolves(FScheduledOp(Item.At, Item, 2), FCacheAddress(Args.MaterialObject, Item));
+
+				break;
+			}
+
+			case 2:
+			{
+				// IssueOp only builds a load task when the material actually exposes the texture parameter,
+				// so reaching this means there is no image to produce.
+				StoreImage(Item, nullptr);
+				break;
+			}
+
+			default:
+				check(false);
+			}
+
 			break;
 		}
 
@@ -4867,14 +4767,12 @@ namespace UE::Mutable::Private
 						FMath::Max(Args.sizeX >> MipsToSkip, 1),
 						FMath::Max(Args.sizeY >> MipsToSkip, 1));
 					FVector2f SourceImageSizeF = FVector2f(Args.SourceSizeX, Args.SourceSizeY);
-						
-					if (Mesh)
-					{ 
-						const float ComputedMip = ComputeProjectedFootprintBestMip(Mesh.Get(), Projector, TargetImageSizeF, SourceImageSizeF);
+					
+					// Smallest mip is computed if them mesh is null or empty.
+					const float ComputedMip = ComputeProjectedFootprintBestMip(Mesh.Get(), Projector, TargetImageSizeF, SourceImageSizeF);
 
-						Data.RasterMesh.MipValue = FMath::Max(0.0f, ComputedMip + GlobalProjectionLodBias);
-						Data.RasterMesh.Mip = static_cast<uint8>(FMath::FloorToInt32(Data.RasterMesh.MipValue));
-					}
+					Data.RasterMesh.MipValue = FMath::Max(0.0f, ComputedMip + GlobalProjectionLodBias);
+					Data.RasterMesh.Mip = static_cast<uint8>(FMath::FloorToInt32(Data.RasterMesh.MipValue));
 				}
 		
 				const int32 DataHeapAddress = HeapData.Add(Data);
@@ -4909,13 +4807,6 @@ namespace UE::Mutable::Private
 				TManagedPtr<const FMesh> Mesh = StaticCastManagedPtr<FMesh>(ConstCastManagedPtr<FResource>(Data.Resource));
 				Data.Resource = nullptr;
 
-				if (!Mesh)
-				{
-					check(false);
-					StoreImage(Item, nullptr);
-					break;
-				}
-
 				uint16 SizeX = Args.sizeX;
 				uint16 SizeY = Args.sizeY;
 				UE::Math::TIntVector2<uint16> CropMin(Args.CropMinX, Args.CropMinY);
@@ -4939,7 +4830,7 @@ namespace UE::Mutable::Private
 				}
 
 				// Raster with projection
-				TManagedPtr<const FImage> Source = LoadImage(FCacheAddress(Args.image, Item.ExecutionIndex, Data.RasterMesh.Mip));
+				TManagedPtr<const FImage> Source = LoadImage(FCacheAddress(Args.image, Data.RasterMesh.Mip));
 
 				TManagedPtr<const FImage> Mask = nullptr;
 				if (Args.mask)
@@ -5015,8 +4906,9 @@ namespace UE::Mutable::Private
 
 				// Allocate memory for the temporary buffers
 				FScratchImageProject Scratch;
-				Scratch.Vertices.SetNum(Mesh->GetVertexCount());
-				Scratch.CulledVertex.SetNum(Mesh->GetVertexCount());
+				const int32 NumVertices = Mesh ? Mesh->GetVertexCount() : 0;
+				Scratch.Vertices.SetNum(NumVertices);
+				Scratch.CulledVertex.SetNum(NumVertices);
 
 				ESamplingMethod SamplingMethod = Invoke([&]() -> ESamplingMethod
 				{
@@ -5050,7 +4942,9 @@ namespace UE::Mutable::Private
 				// Allocate new image after bilinear mip generation to reduce operation memory peak.
 				TManagedPtr<FImage> New = CreateImage(SizeX, SizeY, 1, Format, EInitializationType::Black);
 
-				if (Args.projector && Source && Source->GetSizeX() > 0 && Source->GetSizeY() > 0)
+				// A null or empty mesh, like the result of projecting with no mesh set, rasterizes nothing. An empty mesh
+				// is not in a project format either, and the rasterizers assert on that.
+				if (Mesh && Mesh->GetFaceCount() > 0 && Args.projector && Source && Source->GetSizeX() > 0 && Source->GetSizeY() > 0)
 				{
 					FProjector Projector = LoadProjector(FScheduledOp::FromOpAndOptions(Args.projector, Item, 0));
 
@@ -5310,7 +5204,7 @@ namespace UE::Mutable::Private
 				const FScheduledOpData OpHeapData = HeapData[Item.CustomState];
 
 				const uint8 Mip = static_cast<uint8>(FMath::Max(0, FMath::FloorToInt(OpHeapData.ImageTransform.MipValue)));
-				TManagedPtr<const FImage> Source = LoadImage(FCacheAddress(Args.Base, Item.ExecutionIndex, Mip));
+				TManagedPtr<const FImage> Source = LoadImage(FCacheAddress(Args.Base, Mip));
 
 				const FVector2f Offset = FVector2f(
                         Args.OffsetX ? LoadScalar(FCacheAddress(Args.OffsetX, Item)) : 0.0f,
@@ -5435,6 +5329,13 @@ namespace UE::Mutable::Private
 				bool bSuccess = GetMemory().GetMaterialIfSet(FCacheAddress(Args.Material, Item), Material);
 				check(bSuccess);
 
+				if (!Material)
+				{
+					GetLogger().LogError(TEXT("Null material found in Break Material node."));
+					GetMemory().SetAborted(FCacheAddress(Item));
+					break;
+				}
+
 				const FName& ParameterName = Program.ConstantNames[Args.ParameterName];
 				const FParameterKey ParameterKey = { ParameterName, Args.LayerIndex };
 				const FMaterial::FImageParameterData* ImageParameterData = Material->ImageParameters.Find(ParameterKey);
@@ -5442,23 +5343,24 @@ namespace UE::Mutable::Private
 
 				if (ImageParameterData)
 				{
-					const TVariant<FOperation::ADDRESS, TManagedPtr<const FImage>> ImageParameter = ImageParameterData->ImageParameter;
+					const TVariant<FCacheAddress, TManagedPtr<const FImage>> ImageParameter = ImageParameterData->ImageParameter;
 					bParameterFound = true;
 
-					if (ImageParameter.IsType<FOperation::ADDRESS>())
+					if (ImageParameter.IsType<FCacheAddress>())
 					{
-						FScheduledOp ItemNextStage(Item.At, Item, 2);
-						ItemNextStage.CustomState = ImageParameter.Get<FOperation::ADDRESS>();
+						const FCacheAddress ImageAddress(ImageParameter.Get<FCacheAddress>().At, Item);
 
-						AddOp(ItemNextStage,
-							FScheduledOp(ImageParameter.Get<FOperation::ADDRESS>(), Item));
+						const int32 HeapDataIndex = HeapData.Emplace();
+						HeapData[HeapDataIndex].CacheAddress = ImageAddress;
+
+						AddOp(FScheduledOp(Item.At, Item, 2, HeapDataIndex), FScheduledOp(ImageAddress));
 					}
 					else
 					{
 						StoreImage(Item, ImageParameter.Get<TManagedPtr<const FImage>>());
 					}
 				}
-				else if (const UMaterialInterface* MaterialInterface = Material->PassthroughObject.Get())
+				else if (const TStrongObjectPtr<UMaterialInterface> MaterialInterface = GetPassthroughObjectIfCompleted(Material->PassthroughObject); MaterialInterface.IsValid())
 				{
 					UTexture* ParameterValue = nullptr;
 					FHashedMaterialParameterInfo ParameterInfo;
@@ -5471,8 +5373,7 @@ namespace UE::Mutable::Private
 
 					if (bParameterFound)
 					{
-						TPassthroughObjectPtr<UTexture> ExternalObject(ParameterValue);
-						TManagedPtr<FImage> Result = FImage::CreateAsReference(ExternalObject, FImageDesc(), false);
+						TManagedPtr<FImage> Result = FImage::CreateAsReference(PASSTHROUGH_ID_INVALID, UE::Tasks::MakeCompletedTask<TStrongObjectPtr<UTexture>>(TStrongObjectPtr<UTexture>(ParameterValue)), FImageDesc(), false);
 
 						StoreImage(Item, Result);
 					}
@@ -5488,23 +5389,11 @@ namespace UE::Mutable::Private
 			}
 			case 2:
 			{
-				TManagedPtr<const FMaterial> Material = LoadMaterial(FCacheAddress(Args.Material, Item));
-				const FName& ParameterName = Program.ConstantNames[Args.ParameterName];
-				const FParameterKey ParameterKey = { ParameterName, Args.LayerIndex };
-				const FMaterial::FImageParameterData* ImageParameterData = Material->ImageParameters.Find(ParameterKey);
+				// Stage only used when the Texture Parameter is lazy. Must be evaluated before storing it.
+				
+				const FScheduledOpData& OpHeapData = HeapData[Item.CustomState];
 
-				if (!ImageParameterData)
-				{
-					StoreImage(Item, nullptr);
-				}
-				else
-				{
-					const TVariant<FOperation::ADDRESS, TManagedPtr<const FImage>>& ImageParameter = ImageParameterData->ImageParameter;
-					TManagedPtr<const FImage> pImage = LoadImage(FCacheAddress(ImageParameter.Get<FOperation::ADDRESS>(), Item));
-
-					StoreImage(Item, pImage);
-				}
-
+				StoreImage(Item, LoadImage(OpHeapData.CacheAddress));
 				break;
 			}
 
@@ -5515,19 +5404,36 @@ namespace UE::Mutable::Private
 			break;
 		}
 
-		case EOpType::IM_PARAMETER_CONVERT:
+		case EOpType::IM_TOMUTABLE:
         {
-        	FOperation::ImageParameterConvertArgs Args = Program.GetOpArgs<FOperation::ImageParameterConvertArgs>(Item.At);
+        	FOperation::FImageConvertArgs Args = Program.GetOpArgs<FOperation::FImageConvertArgs>(Item.At);
         	switch (Item.Stage)
         	{
         	case 0:
-        		AddOp(FScheduledOp(Item.At, Item, 1), FScheduledOp(Args.ImageParameter, Item));
+			{
+        		AddOp(FScheduledOp(Item.At, Item, 1), FScheduledOp(Args.Object, Item));
         		break;
-
+			}
         	case 1:
         	{
-        		// This has been moved to a task. It should have been intercepted in IssueOp.
-        		check(false);
+        		if (Args.bAsPassthrough)
+        		{
+        			// The engine texture is handed over untouched, so its load is not waited for.
+        			// A null object has a completed future too, so the image is still a reference.
+        			UE::Tasks::TTask<TStrongObjectPtr<UTexture>> TextureFuture = LoadObjectFutureAs<UTexture>(FCacheAddress(Args.Object, Item));
+
+        			TManagedRef<FImage> PassthroughImage = FImage::CreateAsReference(PASSTHROUGH_ID_INVALID, TextureFuture, FImageDesc(), false);
+        			check(PassthroughImage->IsReference());
+
+        			StoreImage(Item, PassthroughImage);
+        		}
+        		else
+        		{
+        			// The conversion reads the engine texture. It is tasked in IssueOp once the texture has loaded.
+        			AddOpAfterObjectResolves(FScheduledOp(Item.At, Item, 2), FCacheAddress(Args.Object, Item));
+        		}
+
+        		break;
         	}
 
         	default:
@@ -5547,40 +5453,6 @@ namespace UE::Mutable::Private
         }
     }	
 	
-    TSharedPtr<FRangeIndex> BuildCurrentOpRangeIndex(const FScheduledOp& Item, const FParameters& Params, const FModel& InModel, FProgramCache& ProgramCache, int32 ParameterIndex)
-    {
-        if (!Item.ExecutionIndex)
-        {
-            return nullptr;
-        }
-
-        // TODO: optimise to avoid allocating the index here, we could access internal
-        // data directly.
-		TSharedPtr<FRangeIndex> Index = Params.NewRangeIndex(ParameterIndex);
-        if (!Index)
-        {
-            return nullptr;
-        }
-
-		const FProgram& Program = InModel.GetProgram();
-		const FParameterDesc& ParamDesc = Program.Parameters[ParameterIndex];
-        for (int32 RangeIndexInParam = 0; RangeIndexInParam < ParamDesc.Ranges.Num(); ++RangeIndexInParam)
-        {
-            uint32 RangeIndexInModel = ParamDesc.Ranges[RangeIndexInParam];
-            
-            int32 Position = ProgramCache.GetExecutionIndexValue(Item.ExecutionIndex, RangeIndexInModel);
-
-			Index->Values[RangeIndexInParam] = Position;
-        }
-
-        return Index;
-    }
-	
-	TSharedPtr<FRangeIndex> CodeRunner::BuildCurrentOpRangeIndex(const FScheduledOp& Item, int32 ParameterIndex)
-	{
-		return UE::Mutable::Private::BuildCurrentOpRangeIndex(Item, Parameters, Model, GetMemory(), ParameterIndex);
-	}
-
     void CodeRunner::RunCode_Bool(const FScheduledOp& Item)
     {
         MUTABLE_CPUPROFILER_SCOPE(RunCode_Bool);
@@ -5601,8 +5473,7 @@ namespace UE::Mutable::Private
         {
 			FOperation::ParameterArgs Args = Program.GetOpArgs<FOperation::ParameterArgs>(Item.At);
             bool result = false;
-			TSharedPtr<FRangeIndex> Index = BuildCurrentOpRangeIndex( Item, Args.variable );
-            result = Parameters.GetBoolValue( Args.variable, Index.Get() );
+            result = Parameters->GetBoolValue( Args.variable);
             StoreBool( Item, result );
             break;
         }
@@ -5788,6 +5659,38 @@ namespace UE::Mutable::Private
             break;
         }
 
+    case EOpType::BO_IS_STRONGOBJECT_NULL:
+        {
+        	FOperation::BoolIsStrongObjectNullArgs Args = Program.GetOpArgs<FOperation::BoolIsStrongObjectNullArgs>(Item.At);
+        	switch(Item.Stage)
+        	{
+        	case 0:
+        		{
+        			AddOp(FScheduledOp(Item.At, Item, 1), 
+        				FScheduledOp(Args.Object, Item));
+
+        			break;
+        		}
+
+        	case 1:
+        		{
+        			// Is Null is generated on an object: a load (HO_LOAD), or a switch or conditional of objects.
+        			check(GetOpDataType(Program.GetOpType(Args.Object)) == EDataType::StrongObject);
+
+        			// An unset parameter, an empty constant or a missing option is the shared null future. Any other object is not null, so
+        			// its load is not waited for, and a load that fails still counts as not null, whenever it fails.
+        			const UE::Tasks::TTask<TStrongObjectPtr<UObject>> ObjectFuture = LoadObjectFuture(FCacheAddress(Args.Object, Item));
+        			StoreBool(Item, ObjectFuture == FProgramCache::GetNullObjectFuture());
+        			break;
+        		}
+
+        	default:
+        		unimplemented();
+        	}
+			
+        	break;
+        }
+        	
         default:
             check( false );
             break;
@@ -5814,16 +5717,15 @@ namespace UE::Mutable::Private
         case EOpType::NU_PARAMETER:
         {
 			FOperation::ParameterArgs Args = Program.GetOpArgs<FOperation::ParameterArgs>(Item.At);
-			TSharedPtr<FRangeIndex> Index = BuildCurrentOpRangeIndex( Item, Args.variable );
-            int32 result = Parameters.GetIntValue( Args.variable, Index.Get());
+            int32 result = Parameters->GetIntValue( Args.variable);
 
             // Check that the value is actually valid. Otherwise set the default.
-            if ( Parameters.GetIntPossibleValueCount( Args.variable ) )
+            if ( Parameters->GetIntPossibleValueCount( Args.variable ) )
             {
                 bool valid = false;
-                for (int32 ValueIndex = 0; !valid && ValueIndex < Parameters.GetIntPossibleValueCount(Args.variable); ++ValueIndex)
+                for (int32 ValueIndex = 0; !valid && ValueIndex < Parameters->GetIntPossibleValueCount(Args.variable); ++ValueIndex)
                 {
-                    if ( result == Parameters.GetIntPossibleValue( Args.variable, ValueIndex ))
+                    if ( result == Parameters->GetIntPossibleValue( Args.variable, ValueIndex ))
                     {
                         valid = true;
                     }
@@ -5831,7 +5733,7 @@ namespace UE::Mutable::Private
 
                 if (!valid)
                 {
-                    result = Parameters.GetIntPossibleValue( Args.variable, 0 );
+                    result = Parameters->GetIntPossibleValue( Args.variable, 0 );
                 }
             }
 
@@ -5865,8 +5767,7 @@ namespace UE::Mutable::Private
         case EOpType::SC_PARAMETER:
         {
 			FOperation::ParameterArgs Args = Program.GetOpArgs<FOperation::ParameterArgs>(Item.At);
-			TSharedPtr<FRangeIndex> Index = BuildCurrentOpRangeIndex( Item, Args.variable );
-            float result = Parameters.GetFloatValue( Args.variable, Index.Get());
+            float result = Parameters->GetFloatValue( Args.variable);
             StoreScalar( Item, result );
             break;
         }
@@ -5963,6 +5864,13 @@ namespace UE::Mutable::Private
 			case 1:
 			{
 				TManagedPtr<const FMaterial> Material = LoadMaterial(FCacheAddress(Args.Material, Item));
+				if (!Material)
+				{
+					GetLogger().LogError(TEXT("Null material found in Break Material node."));
+					GetMemory().SetAborted(FCacheAddress(Item));
+					break;
+				}
+
 				const FName& ParameterName = Program.ConstantNames[Args.ParameterName];
 				const FParameterKey ParameterKey = { ParameterName, Args.LayerIndex };
 				const float* Value = Material->ScalarParameters.Find(ParameterKey);
@@ -5974,7 +5882,7 @@ namespace UE::Mutable::Private
 
 					StoreScalar(Item, *Value);
 				}
-				else if (const UMaterialInterface* MaterialInterface = Material->PassthroughObject.Get())
+				else if (const TStrongObjectPtr<UMaterialInterface> MaterialInterface = GetPassthroughObjectIfCompleted(Material->PassthroughObject); MaterialInterface.IsValid())
 				{
 					float ParameterValue = 0.0f;
 
@@ -6000,6 +5908,88 @@ namespace UE::Mutable::Private
 
 				break;
 			}
+
+			default:
+				unimplemented();
+			}
+
+			break;
+		}
+
+		case EOpType::SC_SKELETALMESH_BREAK:
+		{
+			MUTABLE_CPUPROFILER_SCOPE(SC_SKELETALMESH_BREAK);
+
+			FOperation::ScalarSkeletalMeshBreakArgs Args = Program.GetOpArgs<FOperation::ScalarSkeletalMeshBreakArgs >(Item.At);
+		
+			const uint16 Options = SkeletalMeshOptionsPack(true, MAX_uint8, 0, 0, 0); // Do not schedule geometry.
+
+			switch (Item.Stage)
+			{
+			case 0:
+				{
+					// Request the preparation of the skeletal mesh before doing any work
+					AddOp(FScheduledOp( Item.At, Item, 1),
+						FScheduledOp::FromOpAndOptions(Args.SkeletalMesh, Item, Options));
+					break;
+				}
+			case 1:
+				{
+					if (const TManagedPtr<const FSkeletalMesh> SkeletalMesh = LoadSkeletalMesh(FScheduledOp::FromOpAndOptions(Args.SkeletalMesh, Item, Options)))
+					{
+						StoreScalar(Item, SkeletalMesh->OverlayMaterialMaxDrawDistance);
+					}
+					else
+					{
+						StoreScalar(Item, 0);
+					}
+					
+					break;
+				}
+
+			default:
+				unimplemented();
+			}
+
+			break;
+		}
+
+		case EOpType::SC_SKELETALMESHOBJECT_BREAK:
+		{
+			MUTABLE_CPUPROFILER_SCOPE(SC_SKELETALMESHOBJECT_BREAK);
+
+			FOperation::ScalarSkeletalMeshObjectBreakArgs Args = Program.GetOpArgs<FOperation::ScalarSkeletalMeshObjectBreakArgs>(Item.At);
+
+			switch (Item.Stage)
+			{
+			case 0:
+				{
+					// Request the preparation of the skeletal mesh before doing any work
+					AddOp(FScheduledOp(Item.At, Item, 1),
+						FScheduledOp(Args.SkeletalMeshObject, Item));
+					break;
+				}
+			case 1:
+				{
+					AddOpAfterObjectResolves(FScheduledOp(Item.At, Item, 2), FCacheAddress(Args.SkeletalMeshObject, Item));
+					break;
+				}
+			case 2:
+				{
+					TStrongObjectPtr<UObject> LoadedObject = LoadResolvedObject(FCacheAddress(Args.SkeletalMeshObject, Item));
+
+					if (const USkeletalMesh* EngineSkeletalMesh = Cast<USkeletalMesh>(LoadedObject.Get()))
+					{
+						StoreScalar(Item, EngineSkeletalMesh->GetOverlayMaterialMaxDrawDistance());
+					}
+					else
+					{
+						UE_LOGF(LogMutableCore, Error, "Found invalid SkeletalMesh in operation Scalar SkeletalMeshObjectBreak. Overlay material max draw distance not set.");
+						StoreScalar(Item, 0);
+					}
+
+					break;
+				}
 
 			default:
 				unimplemented();
@@ -6037,9 +6027,8 @@ namespace UE::Mutable::Private
         case EOpType::ST_PARAMETER:
         {
 			FOperation::ParameterArgs Args = Program.GetOpArgs<FOperation::ParameterArgs>( Item.At );
-			TSharedPtr<FRangeIndex> Index = BuildCurrentOpRangeIndex( Item, Args.variable );
 			FString Result;
-			Parameters.GetStringValue(Args.variable, Result, Index.Get());
+			Parameters->GetStringValue(Args.variable, Result);
             StoreString( Item, MakeManaged<String>(Result) );
             break;
         }
@@ -6071,9 +6060,8 @@ namespace UE::Mutable::Private
         case EOpType::CO_PARAMETER:
         {
 			FOperation::ParameterArgs Args = Program.GetOpArgs<FOperation::ParameterArgs>(Item.At);
-			TSharedPtr<FRangeIndex> Index = BuildCurrentOpRangeIndex( Item, Args.variable );
             FVector4f V;
-            Parameters.GetColorValue( Args.variable, V, Index.Get());
+            Parameters->GetColorValue( Args.variable, V);
             StoreColor( Item, V );
             break;
         }
@@ -6301,6 +6289,13 @@ namespace UE::Mutable::Private
 			case 1:
 			{
 				TManagedPtr<const FMaterial> Material = LoadMaterial(FCacheAddress(Args.Material, Item));
+				if (!Material)
+				{
+					GetLogger().LogError(TEXT("Null material found in Break Material node."));
+					GetMemory().SetAborted(FCacheAddress(Item));
+					break;
+				}
+
 				const FName& ParameterName = Program.ConstantNames[Args.ParameterName];
 				const FParameterKey ParameterKey = { ParameterName, Args.LayerIndex };
 				const FVector4f* Value = Material->ColorParameters.Find(ParameterKey);
@@ -6312,7 +6307,7 @@ namespace UE::Mutable::Private
 
 					StoreColor(Item, *Value);
 				}
-				else if (const UMaterialInterface* MaterialInterface = Material->PassthroughObject.Get())
+				else if (const TStrongObjectPtr<UMaterialInterface> MaterialInterface = GetPassthroughObjectIfCompleted(Material->PassthroughObject); MaterialInterface.IsValid())
 				{
 					FLinearColor ParameterValue;
 
@@ -6373,8 +6368,7 @@ namespace UE::Mutable::Private
         case EOpType::PR_PARAMETER:
         {
 			FOperation::ParameterArgs Args = Program.GetOpArgs<FOperation::ParameterArgs>(Item.At);
-			TSharedPtr<FRangeIndex> Index = BuildCurrentOpRangeIndex( Item, Args.variable );
-            FProjector Result = Parameters.GetProjectorValue(Args.variable,Index.Get());
+            FProjector Result = Parameters->GetProjectorValue(Args.variable);
 
             // The type cannot be changed, take it from the default value
             const FProjector& def = Program.Parameters[Args.variable].DefaultValue.Get<FParamProjectorType>();
@@ -6409,9 +6403,8 @@ namespace UE::Mutable::Private
 		case EOpType::MA_PARAMETER:
 			{
 				FOperation::ParameterArgs Args = Program.GetOpArgs<FOperation::ParameterArgs>(Item.At);
-				TSharedPtr<FRangeIndex> Index = BuildCurrentOpRangeIndex( Item, Args.variable );
 				FMatrix44f Value;
-				Parameters.GetMatrixValue( Args.variable, Value, Index.Get());
+				Parameters->GetMatrixValue( Args.variable, Value);
 				StoreMatrix( Item, Value );
 				break;
 			}
@@ -6427,66 +6420,88 @@ namespace UE::Mutable::Private
 
 		switch (type)
 		{
-		case EOpType::MI_PARAMETER:
+		case EOpType::MI_TOMUTABLE:
 		{
-			MUTABLE_CPUPROFILER_SCOPE(RunCodeImageDesc_MI_PARAMETER);
-			check(Item.Stage == 0);
+			MUTABLE_CPUPROFILER_SCOPE(RunCode_MI_TOMUTABLE);
 
-			FOperation::MaterialParameterArgs Args = Program.GetOpArgs<FOperation::MaterialParameterArgs >(Item.At);
-			TSharedPtr<FRangeIndex> Index = BuildCurrentOpRangeIndex(Item, Args.Variable);
-
-			UMaterialInterface* MaterialInterface = Parameters.GetMaterialValue(Args.Variable, Index.Get());
-			TManagedPtr<FMaterial> Material = MakeManaged<FMaterial>();
-			
-			Material->PassthroughObject = TPassthroughObjectPtr(MaterialInterface);
- 
-			if (MaterialInterface)
+			FOperation::FMaterialConvertArgs Args = Program.GetOpArgs<FOperation::FMaterialConvertArgs>(Item.At);
+			switch (Item.Stage)
 			{
-				// Get Name indexes for each type of parameters
-				//Images
-				const TArray<uint32>& ImageParameterNames = Program.ConstantUInt32Lists[Args.ImageParameterNames];
-				const TArray<uint32>& ImageParameterOperations = Program.ConstantUInt32Lists[Args.ImageParameterAddress];
+			case 0:
+			{
+				AddOp(FScheduledOp(Item.At, Item, 1), FScheduledOp(Args.Object, Item));
+				break;
+			}
+			case 1:
+			{
+				// The image parameters are read from the engine material.
+				AddOpAfterObjectResolves(FScheduledOp(Item.At, Item, 2), FCacheAddress(Args.Object, Item));
 
-				// Get Parameter layers from program bytecode
-				const uint8* Data = Program.GetOpArgsPointer(Item.At);
-				Data += sizeof(FOperation::MaterialParameterArgs);
-
-				// Textures
-				for (int32 ParameterIndex = 0; ParameterIndex < ImageParameterNames.Num(); ++ParameterIndex)
-				{
-					// Get Image Parameter Name
-					const FName& ParameterName = Program.ConstantNames[ImageParameterNames[ParameterIndex]];
-
-					// Get Image Parameter Layer
-					int8 LayerIndex;
-					FMemory::Memcpy(&LayerIndex, Data, sizeof(int8));
-					Data += sizeof(int8);
-
-					// Construct image parameter info
-					FHashedMaterialParameterInfo ImageParameterInfo;
-					ImageParameterInfo.Name = FScriptName(ParameterName);
-					ImageParameterInfo.Index = (int32)LayerIndex;
-					ImageParameterInfo.Association = ImageParameterInfo.Index == INDEX_NONE ? GlobalParameter : LayerParameter;
-
-					// Find Texture using the parameter info
-					UTexture* Texture = nullptr;
-					bool bParameterFound = MaterialInterface->GetTextureParameterValue(ImageParameterInfo, Texture);
-
-					// Store Texture into the FMaterial
-					if (bParameterFound)
-					{
-						TVariant<FOperation::ADDRESS, TManagedPtr<const FImage>> NewParameterImage;
-						NewParameterImage.Set<FOperation::ADDRESS>(ImageParameterOperations[ParameterIndex]);
-
-						FMaterial::FImageParameterData NewImageParameter;
-						NewImageParameter.ImageParameter = NewParameterImage;
-
-						Material->ImageParameters.Add({ParameterName, LayerIndex}, NewImageParameter);
-					}
-				}
+				break;
 			}
 
-			StoreMaterial(Item, Material);
+			case 2:
+			{
+				TStrongObjectPtr<UObject> Object = LoadResolvedObject(FCacheAddress(Args.Object, Item));
+				UMaterialInterface* MaterialInterface = Cast<UMaterialInterface>(Object.Get());
+
+				TManagedPtr<FMaterial> Material = MakeManaged<FMaterial>();
+
+				Material->PassthroughObject = UE::Tasks::MakeCompletedTask<TStrongObjectPtr<UMaterialInterface>>(TStrongObjectPtr<UMaterialInterface>(MaterialInterface));
+
+				if (MaterialInterface)
+				{
+					// Get Name indexes for each type of parameters
+					//Images
+					const TArray<uint32>& ImageParameterNames = Program.ConstantUInt32Lists[Args.ImageParameterNames];
+					const TArray<uint32>& ImageParameterOperations = Program.ConstantUInt32Lists[Args.ImageParameterAddress];
+
+					// Get Parameter layers from program bytecode
+					const uint8* Data = Program.GetOpArgsPointer(Item.At);
+					Data += sizeof(FOperation::FMaterialConvertArgs);
+
+					// Textures
+					for (int32 ParameterIndex = 0; ParameterIndex < ImageParameterNames.Num(); ++ParameterIndex)
+					{
+						// Get Image Parameter Name
+						const FName& ParameterName = Program.ConstantNames[ImageParameterNames[ParameterIndex]];
+
+						// Get Image Parameter Layer
+						int8 LayerIndex;
+						FMemory::Memcpy(&LayerIndex, Data, sizeof(int8));
+						Data += sizeof(int8);
+
+						// Construct image parameter info
+						FHashedMaterialParameterInfo ImageParameterInfo;
+						ImageParameterInfo.Name = FScriptName(ParameterName);
+						ImageParameterInfo.Index = (int32)LayerIndex;
+						ImageParameterInfo.Association = ImageParameterInfo.Index == INDEX_NONE ? GlobalParameter : LayerParameter;
+
+						// Find Texture using the parameter info
+						UTexture* Texture = nullptr;
+						bool bParameterFound = MaterialInterface->GetTextureParameterValue(ImageParameterInfo, Texture);
+
+						// Store Texture into the FMaterial
+						if (bParameterFound)
+						{
+							TVariant<FCacheAddress, TManagedPtr<const FImage>> NewParameterImage;
+							NewParameterImage.Set<FCacheAddress>(FCacheAddress(ImageParameterOperations[ParameterIndex], Item));
+
+							FMaterial::FImageParameterData NewImageParameter;
+							NewImageParameter.ImageParameter = NewParameterImage;
+
+							Material->ImageParameters.Add({ParameterName, LayerIndex}, NewImageParameter);
+						}
+					}
+				}
+
+				StoreMaterial(Item, Material);
+				break;
+			}
+
+			default:
+				unimplemented();
+			}
 
 			break;
 		}
@@ -6598,8 +6613,8 @@ namespace UE::Mutable::Private
 						case EDataType::Image:
 						{
 							//TODO: Evaluate the non-lazy textures
-							TVariant<FOperation::ADDRESS, TManagedPtr<const FImage>> NewParameterImage;
-							NewParameterImage.Set<FOperation::ADDRESS>(ParameterOperations[ParameterIndex]);
+							TVariant<FCacheAddress, TManagedPtr<const FImage>> NewParameterImage;
+							NewParameterImage.Set<FCacheAddress>(FCacheAddress(ParameterOperations[ParameterIndex], Item));
 
 							FMaterial::FImageParameterData ImageParameterData;
 							ImageParameterData.ImageParameter = NewParameterImage;
@@ -6681,16 +6696,32 @@ namespace UE::Mutable::Private
 				}
 			case 1:
 				{
-					TManagedPtr<const FSkeletalMesh> LoadedSkeletalMesh = LoadSkeletalMesh(FCacheAddress(Args.SkeletalMeshObject, Item));
-					
-					TPassthroughObjectPtr<USkeletalMesh> PassthroughMesh = LoadedSkeletalMesh->PassthroughObject;
-					check(PassthroughMesh);
-					
-					TObjectPtr<UMaterialInterface> FoundMaterialInterface = nullptr;
-					if (USkeletalMesh* EngineSkeletalMesh = PassthroughMesh.Get())
+					AddOpAfterObjectResolves(FScheduledOp(Item.At, Item, 2), FCacheAddress(Args.SkeletalMeshObject, Item));
+					break;
+				}
+			case 2:
+				{
+					TStrongObjectPtr<UObject> LoadedObject = LoadResolvedObject(FCacheAddress(Args.SkeletalMeshObject, Item));
+
+					USkeletalMesh* EngineSkeletalMesh = Cast<USkeletalMesh>(LoadedObject.Get());
+					if (!EngineSkeletalMesh)
 					{
-						// From the Skeletal mesh get the material in the override slot with the provided name.
+						UE_LOGF(LogMutableCore, Error, "Found invalid SkeletalMesh in operation Material SkeletalMeshObjectBreak. Material not set.");
+					}
+
+					TObjectPtr<UMaterialInterface> FoundMaterialInterface = nullptr;
+					if (EngineSkeletalMesh)
+					{
 						const FName& SlotName = Program.ConstantNames[Args.SlotName];
+
+						// Get me the overlay material if no Slot name is provided
+						if (SlotName == NAME_None)
+						{
+							FoundMaterialInterface = EngineSkeletalMesh->GetOverlayMaterial();
+						}
+						else
+						{
+						// From the Skeletal mesh get the material in the override slot with the provided name.
 						FSkeletalMaterial* FoundSlotNameMaterial = EngineSkeletalMesh->GetMaterials().FindByPredicate(
 						[SlotName](const FSkeletalMaterial& Material)
 						{
@@ -6702,9 +6733,10 @@ namespace UE::Mutable::Private
 							FoundMaterialInterface = FoundSlotNameMaterial->MaterialInterface;
 						}
 					}
+					}
 
 					TManagedPtr<FMaterial> MutableMaterial = MakeManaged<FMaterial>();
-					MutableMaterial->PassthroughObject = TPassthroughObjectPtr(FoundMaterialInterface.Get());
+					MutableMaterial->PassthroughObject = UE::Tasks::MakeCompletedTask<TStrongObjectPtr<UMaterialInterface>>(TStrongObjectPtr<UMaterialInterface>(FoundMaterialInterface.Get()));
 
 					StoreMaterial(Item, MutableMaterial);
 
@@ -6737,46 +6769,74 @@ namespace UE::Mutable::Private
 				}
 			case 1:
 				{
+					if (const TManagedPtr<const FSkeletalMesh> SkeletalMesh = LoadSkeletalMesh(FScheduledOp::FromOpAndOptions(Args.SkeletalMesh, Item, Options)))
+					{
 					const FName& SlotName = Program.ConstantNames[Args.SlotName];
 			
-					const TManagedPtr<const FSkeletalMesh> SkeletalMesh = LoadSkeletalMesh(FScheduledOp::FromOpAndOptions(Args.SkeletalMesh, Item, Options));
-					if (SkeletalMesh)
+						auto GenerateAndStoreFMaterial = [&](const TVariant<FCacheAddress, TManagedPtr<const FMaterial>>& LazyMaterial)-> void
 					{
+							const FCacheAddress& MaterialAddress = LazyMaterial.Get<FCacheAddress>();
+							if (!MaterialAddress.At)
+							{
+								// Same as the rest of the material ops, no material is an empty material, never a null one.
+								StoreMaterial(Item, MakeManaged<FMaterial>());
+								return;
+							}
+
+							const int32 HeapDataIndex = HeapData.Emplace();
+							HeapData[HeapDataIndex].CacheAddress = MaterialAddress;
+
+							AddOp(FScheduledOp(Item.At, Item, 2, HeapDataIndex), FScheduledOp(MaterialAddress));
+						};
+						
+						// Get me the overlay material if no Slot name is provided
+						if (SlotName == NAME_None)
+						{
+							const TVariant<FCacheAddress, TManagedPtr<const FMaterial>>& LazyOverlayMaterial = SkeletalMesh->OverlayMaterial;
+							if (LazyOverlayMaterial.IsType<TManagedPtr<const FMaterial>>())
+							{
+								StoreMaterial(Item, LazyOverlayMaterial.Get<TManagedPtr<const FMaterial>>());
+							}
+							else
+							{
+								GenerateAndStoreFMaterial(LazyOverlayMaterial);
+							}
+						}
+						else
+						{
+							// Get the material from a given material slot
+							
 						const int32 Index = SkeletalMesh->MaterialSlotNames.Find(SlotName);
 						if (Index != INDEX_NONE)
 						{
-							const TVariant<FOperation::ADDRESS, TManagedPtr<const FMaterial>>& LazyMaterial = SkeletalMesh->MaterialSlotMaterials[Index];
+							const TVariant<FCacheAddress, TManagedPtr<const FMaterial>>& LazyMaterial = SkeletalMesh->MaterialSlotMaterials[Index];
 							if (LazyMaterial.IsType<TManagedPtr<const FMaterial>>())
 							{
 								StoreMaterial(Item, LazyMaterial.Get<TManagedPtr<const FMaterial>>());
 							}
 							else
 							{
-								FScheduledOp NewItem = Item;
-								NewItem.CustomState = LazyMaterial.Get<FOperation::ADDRESS>();
-								NewItem.Stage = 2;
-								
-								AddOp(NewItem,
-									FScheduledOp(LazyMaterial.Get<FOperation::ADDRESS>(), Item));
+									GenerateAndStoreFMaterial(LazyMaterial);
 							}
 						}
 						else
 						{
-							StoreMaterial(Item, nullptr);
+								StoreMaterial(Item, MakeManaged<FMaterial>());
+							}
 						}
 					}
 					else
 					{
-						StoreMaterial(Item, nullptr);
+						StoreMaterial(Item, MakeManaged<FMaterial>());
 					}
 					
 					break;
 				}
 			case 2:
 				{
-					const FOperation::ADDRESS Address = Item.CustomState;
-					
-					TManagedPtr<const FMaterial> Material = LoadMaterial(FCacheAddress(Address, Item));
+					const FScheduledOpData& OpHeapData = HeapData[Item.CustomState];
+
+					TManagedPtr<const FMaterial> Material = LoadMaterial(OpHeapData.CacheAddress);
 					StoreMaterial(Item, Material);
 					break;
 				}
@@ -7008,13 +7068,19 @@ namespace UE::Mutable::Private
 		case EOpType::ED_CONDITIONAL:
 		case EOpType::MI_CONDITIONAL:
 		case EOpType::SK_CONDITIONAL:
+		case EOpType::AC_CONDITIONAL:
 		case EOpType::LD_CONDITIONAL:
 		case EOpType::IS_CONDITIONAL:
+		case EOpType::MA_CONDITIONAL:
+		case EOpType::PR_CONDITIONAL:
+		case EOpType::PE_CONDITIONAL:
+		case EOpType::HO_CONDITIONAL:
             RunCode_Conditional(Item);
             break;
 
 		case EOpType::ED_CONSTANT:
 		case EOpType::MI_CONSTANT:
+		case EOpType::AC_CONSTANT:
             RunCode_ConstantResource(Item);
             break;
 
@@ -7027,15 +7093,22 @@ namespace UE::Mutable::Private
         case EOpType::IN_SWITCH:
 		case EOpType::ED_SWITCH:
 		case EOpType::MI_SWITCH:
+		case EOpType::MA_SWITCH:
 		case EOpType::IS_SWITCH:
 		case EOpType::SK_SWITCH:
+		case EOpType::AC_SWITCH:
 		case EOpType::LD_SWITCH:
+		case EOpType::PE_SWITCH:
+		case EOpType::PR_SWITCH:
+		case EOpType::HO_SWITCH:
             RunCode_Switch(Item);
             break;
 
         case EOpType::IN_ADDOVERLAYMATERIAL:
         case EOpType::IN_ADDOVERRIDEMATERIAL:
     	case EOpType::IN_ADDSKELETALMESH:
+    	case EOpType::IN_ADDANIMCLASS:
+    	case EOpType::IN_ADDPOSTPROCESSANIMCLASS:
             RunCode_InstanceAddResource(Item);
             break;
 
@@ -7243,23 +7316,258 @@ namespace UE::Mutable::Private
 		case EOpType::IS_PARAMETER:
 			{
 				FOperation::ParameterArgs Args = Program.GetOpArgs<FOperation::ParameterArgs>(Item.At);
-				TSharedPtr<FRangeIndex> Index = BuildCurrentOpRangeIndex(Item, Args.variable);
-				TManagedPtr<const FInstancedStruct> Result = Parameters.GetInstancedStructValue(Args.variable, Index.Get());
+				TManagedPtr<const FInstancedStruct> Result = Parameters->GetInstancedStructValue(Args.variable);
 				StoreInstancedStruct(Item, Result);
 
 				break;
 			}
 
-		case EOpType::SK_PARAMETER:
+		case EOpType::SO_PARAMETER:
 			{
 				FOperation::ParameterArgs Args = Program.GetOpArgs<FOperation::ParameterArgs>(Item.At);
-				TSharedPtr<FRangeIndex> Index = BuildCurrentOpRangeIndex(Item, Args.variable);
-				USkeletalMesh* SkeletalMesh = Parameters.GetSkeletalMeshValue(Args.variable, Index.Get());
 
-				TManagedPtr<FSkeletalMesh> Result = MakeManaged<FSkeletalMesh>();
-				Result->PassthroughObject = TPassthroughObjectPtr<USkeletalMesh>(SkeletalMesh);
+				StoreSoftObject(Item, Parameters->GetSoftObjectValue(Args.variable));
+				break;
+			}
+
+		case EOpType::SO_CONSTANT:
+			{
+				FOperation::FSoftObjectConstantArgs Args = Program.GetOpArgs<FOperation::FSoftObjectConstantArgs>(Item.At);
+
+				// A constant compiled without an object (e.g. an empty Texture node) is a null object. The provider is skipped since it logs an error for the invalid id.
+				TSoftObjectPtr<UObject> SoftObject;
+				if (Args.ObjectID != PASSTHROUGH_ID_INVALID)
+				{
+					SoftObject = GetSoftObject(Args.ObjectID);
+				}
+
+				StoreSoftObject(Item, SoftObject);
+				break;
+			}
+
+		case EOpType::HO_LOAD:
+			{
+				FOperation::FObjectLoadArgs Args = Program.GetOpArgs<FOperation::FObjectLoadArgs>(Item.At);
+				switch (Item.Stage)
+				{
+				case 0:
+					AddOp(FScheduledOp(Item.At, Item, 1), FScheduledOp(Args.SoftObject, Item));
+					break;
+
+				case 1:
+				{
+					// Not waited for here: ops that only pass the object along move the future, and the ones that inspect
+					// the object wait for it. The pending load makes the run's end events include it.
+					UE::Tasks::TTask<TStrongObjectPtr<UObject>> ObjectFuture = FProgramCache::GetNullObjectFuture();
+
+					const TSoftObjectPtr<UObject> SoftObject = LoadSoftObject(FCacheAddress(Args.SoftObject, Item));
+					if (!SoftObject.IsNull())
+					{
+						ObjectFuture = LoadObjectAsync(SoftObject);
+						check(ObjectFuture.IsValid());
+
+						if (!ObjectFuture.IsCompleted())
+						{
+							GetMemory().AddPendingLoad(ObjectFuture);
+						}
+					}
+
+					StoreObjectFuture(Item, ObjectFuture);
+
+					// Loaded Object references should be kept to avoid load assets multiple times 
+					// An Object load can take a lot of time to materialize as it needs to sync with 
+					// the GameThread. In general, the assets that we will be loading should be shells
+					// containing only metadata and a bulk to load the data from so it should not be a 
+					// problem to keep those around.
+					GetMemory().MarkAddressToKeep(Item);
+					break;
+				}
+
+				default:
+					unimplemented();
+				}
+
+				break;
+			}
+		case EOpType::AC_TOMUTABLE:
+			{
+				FOperation::FAnimClassConvertArgs Args = Program.GetOpArgs<FOperation::FAnimClassConvertArgs>(Item.At);
+				switch (Item.Stage)
+				{
+				case 0:
+					AddOp(FScheduledOp(Item.At, Item, 1), FScheduledOp(Args.Object, Item));
+					break;
+
+				case 1:
+					{
+						TManagedPtr<FAnimClass> Result = MakeManaged<FAnimClass>();
+						Result->PassthroughObject = LoadObjectFutureAs<UClass>(FCacheAddress(Args.Object, Item));
+
+						StoreAnimClass(Item, Result);
+						break;
+					}
+
+				default:
+					unimplemented();
+				}
+
+				break;
+			}
+
+		case EOpType::AC_LINK:
+			{
+				const FOperation::FAnimClassLinkArgs Args = Program.GetOpArgs<FOperation::FAnimClassLinkArgs>(Item.At);
+				switch (Item.Stage)
+				{
+				case 0:
+				{
+					AddOp(FScheduledOp(Item.At, Item, 1),
+						FScheduledOp(Args.BaseAnimClass, Item),
+						FScheduledOp(Args.AddedAnimClass, Item));
+					break;
+				}
+
+				case 1:
+				{
+					// Base is required: without it the link produces nothing.
+					if (TManagedPtr<const FAnimClass> Base = LoadAnimClass(FCacheAddress(Args.BaseAnimClass, Item)))
+					{
+						TManagedPtr<FAnimClass> Result = Base->Clone();
+
+						const FName Tag = Program.ConstantNames[Args.Tag];
+						TManagedPtr<const FAnimClass> Added = LoadAnimClass(FCacheAddress(Args.AddedAnimClass, Item));
+						Result->LinkedAnimClass.Add(Tag, Added);
+
+						StoreAnimClass(Item, Result);
+					}
+					else
+					{
+						StoreAnimClass(Item, nullptr);
+					}
+						
+					break;
+				}
+
+				default:
+					unimplemented();
+				}
         		
-				StoreSkeletalMesh(Item, Result);
+				break;
+			}
+
+		case EOpType::AC_SKELETALMESH_BREAK:
+			{
+				MUTABLE_CPUPROFILER_SCOPE(AC_SKELETALMESH_BREAK);
+
+				const FOperation::FAnimClassSkeletalMeshBreakArgs Args = Program.GetOpArgs<FOperation::FAnimClassSkeletalMeshBreakArgs>(Item.At);
+
+				const uint16 Options = SkeletalMeshOptionsPack(true, MAX_uint8, 0, 0, 0); // Do not schedule geometry.
+
+				switch (Item.Stage)
+				{
+				case 0:
+				{
+					AddOp(FScheduledOp(Item.At, Item, 1),
+						FScheduledOp::FromOpAndOptions(Args.SkeletalMesh, Item, Options));
+					break;
+				}
+
+				case 1:
+				{
+					const TManagedPtr<const FSkeletalMesh> SkeletalMesh = LoadSkeletalMesh(FScheduledOp::FromOpAndOptions(Args.SkeletalMesh, Item, Options));
+					if (!SkeletalMesh)
+					{
+						StoreAnimClass(Item, nullptr);
+						break;
+					}
+
+					const TVariant<FCacheAddress, TManagedPtr<const FAnimClass>>& LazyAnimClass = SkeletalMesh->PostProcessAnimClass;
+					if (LazyAnimClass.IsType<TManagedPtr<const FAnimClass>>())
+					{
+						StoreAnimClass(Item, LazyAnimClass.Get<TManagedPtr<const FAnimClass>>());
+						break;
+					}
+
+					const FCacheAddress& AnimClassAddress = LazyAnimClass.Get<FCacheAddress>();
+					if (!AnimClassAddress.At)
+					{
+						StoreAnimClass(Item, nullptr);
+						break;
+					}
+
+					// Lazy anim class
+					const int32 HeapDataIndex = HeapData.Emplace();
+					HeapData[HeapDataIndex].CacheAddress = AnimClassAddress;
+
+					AddOp(FScheduledOp(Item.At, Item, 2, HeapDataIndex), FScheduledOp(AnimClassAddress));
+					break;
+				}
+
+				case 2:
+				{
+					const FScheduledOpData& OpHeapData = HeapData[Item.CustomState];
+					StoreAnimClass(Item, LoadAnimClass(OpHeapData.CacheAddress));
+					break;
+				}
+
+				default:
+					unimplemented();
+				}
+
+				break;
+			}
+
+		case EOpType::AC_SKELETALMESHOBJECT_BREAK:
+			{
+				MUTABLE_CPUPROFILER_SCOPE(AC_SKELETALMESHOBJECT_BREAK);
+
+				const FOperation::FAnimClassSkeletalMeshObjectBreakArgs Args = Program.GetOpArgs<FOperation::FAnimClassSkeletalMeshObjectBreakArgs>(Item.At);
+
+				switch (Item.Stage)
+				{
+				case 0:
+				{
+					AddOp(FScheduledOp(Item.At, Item, 1),
+						FScheduledOp(Args.SkeletalMeshObject, Item));
+					break;
+				}
+
+				case 1:
+				{
+					AddOpAfterObjectResolves(FScheduledOp(Item.At, Item, 2), FCacheAddress(Args.SkeletalMeshObject, Item));
+					break;
+				}
+
+				case 2:
+				{
+					TStrongObjectPtr<UObject> LoadedObject = LoadResolvedObject(FCacheAddress(Args.SkeletalMeshObject, Item));
+
+					const USkeletalMesh* EngineSkeletalMesh = Cast<USkeletalMesh>(LoadedObject.Get());
+					if (!EngineSkeletalMesh)
+					{
+						UE_LOGF(LogMutableCore, Error, "Found invalid SkeletalMesh in operation AnimClass SkeletalMeshObjectBreak. Post Process Anim Blueprint not set.");
+						StoreAnimClass(Item, nullptr);
+						break;
+					}
+
+					UClass* PostProcessAnimBlueprint = EngineSkeletalMesh->GetPostProcessAnimBlueprint();
+					if (!PostProcessAnimBlueprint)
+					{
+						StoreAnimClass(Item, nullptr);
+						break;
+					}
+
+					TManagedPtr<FAnimClass> Result = MakeManaged<FAnimClass>();
+					Result->PassthroughObject = UE::Tasks::MakeCompletedTask<TStrongObjectPtr<UClass>>(TStrongObjectPtr<UClass>(PostProcessAnimBlueprint));
+
+					StoreAnimClass(Item, Result);
+					break;
+				}
+
+				default:
+					unimplemented();
+				}
+
 				break;
 			}
 
@@ -7287,7 +7595,7 @@ namespace UE::Mutable::Private
 					TManagedPtr<FSkeletalMesh> Result = UE::Mutable::Private::CloneOrTakeOver<FSkeletalMesh>(MoveTemp(BaseMesh));
 					TManagedPtr<FSkeletalMesh> Added = UE::Mutable::Private::CloneOrTakeOver<FSkeletalMesh>(MoveTemp(AddedMesh));
 
-					SkeletalMeshMerge(*Result.Get(), *Added.Get());
+					SkeletalMeshMerge(*Result.Get(), *Added.Get(), Args.bBakeAddedOverlayMaterial != 0);
 
 					StoreSkeletalMesh(Item, Result);
 				}
@@ -7356,6 +7664,7 @@ namespace UE::Mutable::Private
 				const TArray<FOperation::ADDRESS>& MaterialSlotMaterials = Program.ConstantUInt32Lists[Args.MaterialSlotMaterials];
 				const TArray<FOperation::CONSTANT_NAME>& MaterialSlotNames = Program.ConstantUInt32Lists[Args.MaterialSlotNames];
 				const TArray<uint32>& MaterialSlotIds = Program.ConstantUInt32Lists[Args.MaterialSlotIds];
+				const TArray<FMutableMeshUVChannelInfo>& MaterialSlotUVChannelDensities = Program.ConstantUVChannelDensitiesLists[Args.MaterialSlotUVChannelDensities];
 				const TArray<FOperation::ADDRESS>& LODs = Program.ConstantUInt32Lists[Args.LODs];
 				
 				const bool bForceGeometryGeneration = CVarForceGeometryOnFirstGeneration.GetValueOnAnyThread();
@@ -7405,6 +7714,12 @@ namespace UE::Mutable::Private
 							Deps.Add(LODOp);
 						}
 						
+						if (Args.OverlayMaterialMaxDrawDistance)
+						{
+							// The scalar must not inherit the skeletal mesh execution options.
+							Deps.Add(FScheduledOp::FromOpAndOptions(Args.OverlayMaterialMaxDrawDistance, Item, 0));
+						}
+						
 						AddOp(FScheduledOp(Item.At, Item, 1), Deps);
 						break;
 					}
@@ -7412,18 +7727,40 @@ namespace UE::Mutable::Private
 				case 1:
 					{
 						TManagedPtr<FSkeletalMesh> Result = MakeManaged<FSkeletalMesh>();
+							
+						Result->OverlayMaterial = TVariant<FCacheAddress, TManagedPtr<const FMaterial>>();
+						// Same as the material slots: the material must not inherit the skeletal mesh execution options.
+						const FCacheAddress CachedOverlayMaterialOp(Args.OverlayMaterial, 0, static_cast<FScheduledOp::EType>(Item.Type));
+						Result->OverlayMaterial.Set<FCacheAddress>(CachedOverlayMaterialOp);
+
+						if (Args.OverlayMaterialMaxDrawDistance)
+						{
+							Result->OverlayMaterialMaxDrawDistance = LoadScalar(FScheduledOp::FromOpAndOptions(Args.OverlayMaterialMaxDrawDistance, Item, 0));
+						}
+						
+						// Lazy, as the overlay material
+						const FCacheAddress CachedPostProcessAnimationClass(FCacheAddress(Args.PostProcessAnimClass, 0, static_cast<FScheduledOp::EType>(Item.Type)));
+						Result->PostProcessAnimClass.Set<FCacheAddress>(CachedPostProcessAnimationClass);
+
 						Result->LODs.SetNum(NumLODs);
 							
-						if (bInitialGeneration)
-						{
+						// Material slots are also filled when streaming a LOD, since operations that read them must produce the
+						// same surfaces as the initial generation: SK_MERGE remaps clashing slot Ids into the surface Ids that
+						// streamed sections are matched by, the material modify operations replace slot materials, and SK_COLLAPSEMESHSECTIONS
+						// groups sections by them.
 							for (int32 MaterialIndex = 0; MaterialIndex < MaterialSlotMaterials.Num(); ++MaterialIndex)
 							{
 								const FOperation::ADDRESS MaterialAddress = MaterialSlotMaterials[MaterialIndex];
-							
-								TVariant<FOperation::ADDRESS, TManagedPtr<const FMaterial>> LazyMaterial;
-								LazyMaterial.Set<FOperation::ADDRESS>(MaterialAddress);
-							
+								
+								const FCacheAddress LazyMaterialAddress(MaterialAddress, 0, static_cast<FScheduledOp::EType>(Item.Type));
+
+								TVariant<FCacheAddress, TManagedPtr<const FMaterial>> LazyMaterial;
+								LazyMaterial.Set<FCacheAddress>(LazyMaterialAddress);
+
 								Result->MaterialSlotMaterials.Add(LazyMaterial);
+
+								// The operation has no per slot overlay materials. The address 0 produces no material.
+								Result->MaterialSlotOverlayMaterials.AddDefaulted();
 							
 								const FOperation::CONSTANT_NAME MaterialNameIndex = MaterialSlotNames[MaterialIndex];
 								const FName& Name = Program.ConstantNames[MaterialNameIndex];
@@ -7431,8 +7768,12 @@ namespace UE::Mutable::Private
 							
 								const uint32 Id = MaterialSlotIds[MaterialIndex];
 								Result->MaterialSlotIds.Add(Id);
+
+								Result->MaterialSlotUVChannelDensities.Add(MaterialSlotUVChannelDensities[MaterialIndex]);
 							}
 							
+						if (bInitialGeneration)
+						{
 							for (uint8 LODIndex = FirstLODAvailable; LODIndex < NumLODs; ++LODIndex)
 							{
 								const FOperation::ADDRESS LODAddress = LODs[LODIndex];
@@ -7446,7 +7787,7 @@ namespace UE::Mutable::Private
 									}
 								}
 								
-								TManagedPtr<const FLOD> SkeletalMeshLOD = LoadLOD(FCacheAddress(LODAddress, Item.ExecutionIndex, static_cast<uint8>(MeshContentFilter)));
+								TManagedPtr<const FLOD> SkeletalMeshLOD = LoadLOD(FCacheAddress(LODAddress, static_cast<uint8>(MeshContentFilter)));
 								Result->LODs[LODIndex] = SkeletalMeshLOD;
 							}
 						}
@@ -7454,7 +7795,7 @@ namespace UE::Mutable::Private
 						{
 							const FOperation::ADDRESS LODAddress = LODs[ItemLODIndex];
 
-							TManagedPtr<const FLOD> SkeletalMeshLOD = LoadLOD(FCacheAddress(LODAddress, Item.ExecutionIndex, static_cast<uint8>(EMeshContentFlags::AllFlags)));
+							TManagedPtr<const FLOD> SkeletalMeshLOD = LoadLOD(FCacheAddress(LODAddress, static_cast<uint8>(EMeshContentFlags::AllFlags)));
 							Result->LODs[ItemLODIndex] = SkeletalMeshLOD;
 						}
 
@@ -7479,7 +7820,8 @@ namespace UE::Mutable::Private
 				bool bStreamMeshLODs;
 				uint8 LODIndex;
 				SkeletalMeshObjectOptionsUnpack(Item.ExecutionOptions, bInitialGeneration, bStreamMeshLODs, LODIndex);
-				
+				check(bInitialGeneration);
+
 				int8 FirstLODAvailable = FMath::Clamp(Args.FirstLODAvailable + MutableMeshesLODBias, Args.FirstLODAvailable, Args.NumLODs - 1);
 				
 				int32 FirstLODResident = bStreamMeshLODs ? Args.FirstLODResident : FirstLODAvailable;
@@ -7491,80 +7833,48 @@ namespace UE::Mutable::Private
 				{
 				case 0:
 				{
-					AddOp(FScheduledOp(Item.At, Item, 1), FScheduledOp::FromOpAndOptions(Args.SkeletalMesh, Item, Options));
+					AddOp(FScheduledOp(Item.At, Item, 1),
+						FScheduledOp::FromOpAndOptions(Args.SkeletalMesh, Item, Options));
 					break;
 				}
 
 				case 1:
 				{
 					TManagedPtr<const FSkeletalMesh> SkeletalMesh = LoadSkeletalMesh(FScheduledOp::FromOpAndOptions(Args.SkeletalMesh, Item, Options));
-					
 
-					auto MergeLODMeshes = [this, bInitialGeneration](FLOD& LOD)
+
+					auto MergeLODMeshes = [this](FLOD& LOD)
 						{
-							if (CVarUseMergeLODMeshesForConversion.GetValueOnAnyThread())
+							int32 FinalMeshSize = 0;
+							for (const TManagedPtr<const FMesh>& Mesh : LOD.Meshes)
 							{
-
-								int32 FinalMeshSize = 0;
-								for (const TManagedPtr<const FMesh>& Mesh : LOD.Meshes)
+								if (Mesh)
 								{
-									if (Mesh)
-									{
-										FinalMeshSize += Mesh->GetDataSize();
-									}
+									FinalMeshSize += Mesh->GetDataSize();
 								}
-
-								TManagedPtr<FMesh> Result = CreateMesh(FinalMeshSize);
-
-								MergeLODMeshesForConversion(Result.Get(), LOD.Meshes, bInitialGeneration);
-
-								LOD.Meshes.SetNum(1);
-								LOD.Meshes[0] = Result;
 							}
-							else
-							{
-								TManagedPtr<const FMesh> LastMesh;
-								for (TManagedPtr<const FMesh>& Mesh : LOD.Meshes)
-								{
-									if (Mesh && Mesh->GetVertexCount() > 0)
-									{
-										if (LastMesh)
-										{
-											TManagedPtr<FMesh> Result = CreateMesh(LastMesh->GetDataSize() + Mesh->GetDataSize());
 
-											MeshMerge(Result.Get(), LastMesh, Mesh, false);
+							TManagedPtr<FMesh> Result = CreateMesh(FinalMeshSize);
 
-											LastMesh = Result;
-										}
-										else
-										{
-											LastMesh = Mesh;
-										}
-									}
+							SkeletalMeshConversionUtils::MergeLODMeshesForConversion(Result.Get(), LOD.Meshes);
 
-									Mesh.Reset();
-								}
-
-								LOD.Meshes.SetNum(1);
-								LOD.Meshes[0] = LastMesh;
-							}
+							LOD.Meshes.SetNum(1);
+							LOD.Meshes[0] = Result;
 						};
 
 
-					if (bInitialGeneration)
-					{
-						[&]()
+					[&]()
 						{
 							if (!SkeletalMesh || SkeletalMesh->LODs.IsEmpty())
 							{
-								StoreSkeletalMesh(Item, nullptr); 
+								StoreSkeletalMesh(Item, nullptr);
 								return;
-							}	
-								
+							}
+
 							bool bValid = true;
-					
+
 							const FName& Name = Program.ConstantNames[Args.Name];
-							
+
 #if DO_CHECK			
 							for (int32 LocalLODIndex = 0; LocalLODIndex < FirstLODAvailable; ++LocalLODIndex)
 							{
@@ -7574,7 +7884,7 @@ namespace UE::Mutable::Private
 									bValid = false;
 									break;
 								}
-							
+
 								if (SkeletalMesh->LODs[LocalLODIndex])
 								{
 									check(false);
@@ -7583,7 +7893,7 @@ namespace UE::Mutable::Private
 								}
 							}
 #endif	
-								
+
 							for (int32 LocalLODIndex = FirstLODAvailable; LocalLODIndex < Args.NumLODs; ++LocalLODIndex)
 							{
 								if (!SkeletalMesh->LODs.IsValidIndex(LocalLODIndex))
@@ -7592,7 +7902,7 @@ namespace UE::Mutable::Private
 									bValid = false;
 									break;
 								}
-								
+
 								if (!SkeletalMesh->LODs[LocalLODIndex] || SkeletalMesh->LODs[LocalLODIndex]->Meshes.IsEmpty())
 								{
 									GetLogger().LogError(TEXT("Skeletal Mesh %s LOD %i does not contain data."), *Name.ToString(), LocalLODIndex);
@@ -7600,11 +7910,11 @@ namespace UE::Mutable::Private
 									break;
 								}
 							}
-								
+
 							if (bValid)
 							{
 								TManagedPtr<FSkeletalMesh> NewSkeletalMesh = UE::Mutable::Private::CloneOrTakeOver<FSkeletalMesh>(MoveTemp(SkeletalMesh));
-							
+
 								NewSkeletalMesh->FirstLODAvailable = FirstLODAvailable;
 								NewSkeletalMesh->FirstLODResident = FirstLODResident;
 
@@ -7614,7 +7924,7 @@ namespace UE::Mutable::Private
 #if WITH_EDITORONLY_DATA
 									const TArray<uint32>& Keys = Program.ConstantUInt32Lists[Args.MinLODsKeys];
 									const TArray<int32>& Values = Program.ConstantInt32Lists[Args.MinLODsValues];
-								
+
 									NewSkeletalMesh->MinLODs.PerPlatform.Reserve(Keys.Num());
 									for (int32 Index = 0; Index < Keys.Num(); ++Index)
 									{
@@ -7622,73 +7932,93 @@ namespace UE::Mutable::Private
 									}
 #endif
 								}
-								
+
 								{
 									NewSkeletalMesh->MinQualityLevelLODs.Default = Args.MinQualityLevelLODsDefault;
 
 									const TArray<int32>& Keys = Program.ConstantInt32Lists[Args.MinQualityLevelLODsKeys];
 									const TArray<int32>& Values = Program.ConstantInt32Lists[Args.MinQualityLevelLODsValues];
-								
+
 									NewSkeletalMesh->MinQualityLevelLODs.PerQuality.Reserve(Keys.Num());
 									for (int32 Index = 0; Index < Keys.Num(); ++Index)
 									{
 										NewSkeletalMesh->MinQualityLevelLODs.PerQuality.Add(Keys[Index], Values[Index]);
 									}
 								}
-								
-								NewSkeletalMesh->ScreenSize = Program.ConstantFloatLists[Args.ScreenSize];
-								NewSkeletalMesh->LODHysteresis = Program.ConstantFloatLists[Args.LODHysteresis];
-								NewSkeletalMesh->bSupportUniformlyDistributedSampling = Program.ConstantBoolLists[Args.bSupportUniformlyDistributedSampling];
-								NewSkeletalMesh->bAllowCPUAccess = Program.ConstantBoolLists[Args.bAllowCPUAccess];
-								NewSkeletalMesh->Name = Program.ConstantNames[Args.Name];
-								
-								MUTABLE_CPUPROFILER_SCOPE(SKO_CONVERT_MeshMerge);
 
-								for (int32 LocalLODIndex = FirstLODAvailable; LocalLODIndex < Args.NumLODs; ++LocalLODIndex)
+								NewSkeletalMesh->bAllowCPUAccess = Program.ConstantBoolLists[Args.bAllowCPUAccess];
+								NewSkeletalMesh->bSupportUniformlyDistributedSampling = Program.ConstantBoolLists[Args.bSupportUniformlyDistributedSampling];
+								NewSkeletalMesh->Name = Program.ConstantNames[Args.Name];
+								NewSkeletalMesh->PhysicsAsset = GetLoadedObjectAsync<UPhysicsAsset>(Args.PhysicsAssetId);
+								NewSkeletalMesh->ShadowPhysicsAsset = GetLoadedObjectAsync<UPhysicsAsset>(Args.ShadowPhysicsAssetId);
+								NewSkeletalMesh->LODSettings = GetLoadedObjectAsync<USkeletalMeshLODSettings>(Args.LODSettingsId);
+								NewSkeletalMesh->Skeleton = GetLoadedObjectAsync<USkeleton>(Args.SkeletonId);
+								NewSkeletalMesh->bEnablePerPolyCollision = Args.bEnablePerPolyCollision;
+
+								// Temp: Required for LOD stream in requests
+								NewSkeletalMesh->SkeletalMeshAddress = Args.SkeletalMesh;
+
+								// Gather the data required to build the USkeletalMesh from the meshes of each LOD. Done before
+								// merging them, so that the merge does not have to preserve this data.
+								SkeletalMeshConversionUtils::PrepareInitialGenerationData(*NewSkeletalMesh.Get());
+
 								{
-									if (!NewSkeletalMesh->LODs[LocalLODIndex] || NewSkeletalMesh->LODs[LocalLODIndex]->Meshes.Num() <= 1)
+									MUTABLE_CPUPROFILER_SCOPE(SKO_CONVERT_MeshMerge);
+
+									for (int32 LocalLODIndex = FirstLODAvailable; LocalLODIndex < Args.NumLODs; ++LocalLODIndex)
 									{
-										continue;
+										if (!NewSkeletalMesh->LODs[LocalLODIndex] || NewSkeletalMesh->LODs[LocalLODIndex]->Meshes.Num() <= 1)
+										{
+											continue;
+										}
+
+										TManagedPtr<FLOD> LOD = UE::Mutable::Private::CloneOrTakeOver<FLOD>(MoveTemp(NewSkeletalMesh->LODs[LocalLODIndex]));
+
+										MergeLODMeshes(*LOD.Get());
+
+										NewSkeletalMesh->LODs[LocalLODIndex] = LOD;
+									}
+								}
+
+								// Resolve the lazy Post Process Anim Blueprint
+								const TVariant<FCacheAddress, TManagedPtr<const FAnimClass>>& LazyAnimClass = NewSkeletalMesh->PostProcessAnimClass;
+								if (LazyAnimClass.IsType<FCacheAddress>())
+								{
+									const FCacheAddress AnimClassAddress = LazyAnimClass.Get<FCacheAddress>();
+									if (AnimClassAddress.At)
+									{
+										const int32 HeapDataIndex = HeapData.Emplace();
+										HeapData[HeapDataIndex].CacheAddress = AnimClassAddress;
+										HeapData[HeapDataIndex].Resource = NewSkeletalMesh;
+
+										AddOp(FScheduledOp(Item.At, Item, 2, HeapDataIndex), FScheduledOp(AnimClassAddress));
+										return;
 									}
 
-									TManagedPtr<FLOD> LOD = UE::Mutable::Private::CloneOrTakeOver<FLOD>(MoveTemp(NewSkeletalMesh->LODs[LocalLODIndex]));
-
-									MergeLODMeshes(*LOD.Get());
-
-									NewSkeletalMesh->LODs[LocalLODIndex] = LOD;
+									NewSkeletalMesh->PostProcessAnimClass.Set<TManagedPtr<const FAnimClass>>(nullptr);
 								}
 
 								StoreSkeletalMesh(Item, NewSkeletalMesh); // TODO SKMPIN This should be StoreSkeletalMeshObject and store a TPassthroughObject<USkeletalMesh>(new USkeletalMesh)
 							}
 							else
 							{
-								StoreSkeletalMesh(Item, nullptr); 
+								StoreSkeletalMesh(Item, nullptr);
 							}
 						}();
-					}
-					else
-					{
-						if (SkeletalMesh && SkeletalMesh->LODs.IsValidIndex(LODIndex))
-						{ 
-							TManagedPtr<FSkeletalMesh> NewSkeletalMesh = UE::Mutable::Private::CloneOrTakeOver<FSkeletalMesh>(MoveTemp(SkeletalMesh));
 
-							if (NewSkeletalMesh->LODs[LODIndex] && NewSkeletalMesh->LODs[LODIndex]->Meshes.Num() > 1)
-							{
-								TManagedPtr<FLOD> LOD = Private::CloneOrTakeOver<FLOD>(MoveTemp(NewSkeletalMesh->LODs[LODIndex]));
-								
-								MergeLODMeshes(*LOD.Get());
+					break;
+				}
 
-								NewSkeletalMesh->LODs[LODIndex] = LOD;
-							}
+				case 2:
+				{
+					FScheduledOpData& OpHeapData = HeapData[Item.CustomState];
 
-							StoreSkeletalMesh(Item, NewSkeletalMesh);
-						}
-						else
-						{
-							StoreSkeletalMesh(Item, SkeletalMesh);
-						}
-					}
-					
+					TManagedPtr<FSkeletalMesh> NewSkeletalMesh = ConstCastManagedPtr<FSkeletalMesh>(StaticCastManagedPtr<const FSkeletalMesh>(OpHeapData.Resource));
+					OpHeapData.Resource = nullptr;
+
+					NewSkeletalMesh->PostProcessAnimClass.Set<TManagedPtr<const FAnimClass>>(LoadAnimClass(OpHeapData.CacheAddress));
+
+					StoreSkeletalMesh(Item, NewSkeletalMesh);
 					break;
 				}
 
@@ -7699,7 +8029,7 @@ namespace UE::Mutable::Private
 				break;
 			}
 
-		case EOpType::SK_CONVERT:
+		case EOpType::SK_TOMUTABLE:
         {
         	FOperation::FSkeletalMeshConvertArgs Args = Program.GetOpArgs<FOperation::FSkeletalMeshConvertArgs>(Item.At);
         	switch (Item.Stage)
@@ -7711,8 +8041,25 @@ namespace UE::Mutable::Private
 
         	case 1:
         	{
-        		// This has been moved to a task. It should have been intercepted in IssueOp.
-        		check(false);
+
+				// TODO: Remove, this is a hack to encapsulate the USkeletalMesh object as a passthrough FSkeletalMesh,
+				// which is the expected type. PassthroughObject should have type Object and could move through the system 
+				// untyped
+				if (Args.bAsPassthrough)
+				{
+					// The engine skeletal mesh is handed over untouched, so its load is not waited for.
+					TManagedPtr<FSkeletalMesh> PassthroughMesh = MakeManaged<FSkeletalMesh>();
+					PassthroughMesh->PassthroughObject = LoadObjectFutureAs<USkeletalMesh>(FCacheAddress(Args.SkeletalMeshObject, Item));
+
+					StoreSkeletalMesh(Item, PassthroughMesh);
+				}
+				else
+				{
+					// The conversion reads the engine skeletal mesh. It is tasked in IssueOp once the mesh has loaded.
+					AddOpAfterObjectResolves(FScheduledOp(Item.At, Item, 2), FCacheAddress(Args.SkeletalMeshObject, Item));
+				}
+
+				break;
         	}
 
         	default:
@@ -7980,7 +8327,7 @@ namespace UE::Mutable::Private
 		case EOpType::SK_MATERIALMODIFY:
 		{
 			MUTABLE_CPUPROFILER_SCOPE(SK_MATERIALMODIFY);
-			
+
 			FOperation::FSkeletalMeshMaterialModifyArgs Args = Program.GetOpArgs<FOperation::FSkeletalMeshMaterialModifyArgs>(Item.At);
 	
 			switch (Item.Stage)
@@ -7994,49 +8341,39 @@ namespace UE::Mutable::Private
 
 			case 1:
 			{
-				TArray<int32> FoundMaterialSlotIndexes;
-
 				TManagedPtr<const FSkeletalMesh> SkeletalMesh = LoadSkeletalMesh(FCacheAddress(Args.SkeletalMesh, Item));
-				if (SkeletalMesh)
+				if (!SkeletalMesh)
 				{
-					// Target the material slot by name.
-					const FName TargetMaterialSlotName = FName(Program.ConstantNames[Args.MaterialSlotName]);
-						
-					const int32 SkeletalMeshMaterialSlotsCount = SkeletalMesh->MaterialSlotNames.Num();
-					FoundMaterialSlotIndexes.Reserve(SkeletalMeshMaterialSlotsCount);
-						
-					for (int32 MaterialSlotIndex = 0; MaterialSlotIndex < SkeletalMeshMaterialSlotsCount; ++MaterialSlotIndex)
-					{
-						const FName SkeletalMeshMaterialSlotName = SkeletalMesh->MaterialSlotNames[MaterialSlotIndex];
-						if (TargetMaterialSlotName == SkeletalMeshMaterialSlotName)
-						{
-							FoundMaterialSlotIndexes.Add(MaterialSlotIndex);
-						}
-					}
-
-					if (FoundMaterialSlotIndexes.Num() == 0)
-					{
-						GetLogger().LogInfo(TEXT("Material Modify: SkeletalMesh - Material slot name [%s] not found."), *TargetMaterialSlotName.ToString());
-					}
+					StoreSkeletalMesh(Item, nullptr);
+					break;
 				}
 
-				if (FoundMaterialSlotIndexes.Num() > 0)
+				const TArray<int32, TInlineAllocator<4>> SlotIndexes = FindMaterialSlotsToModify(Program, *SkeletalMesh, Args.MaterialSlotName, Args.MaterialSlotIndex);
+				if (SlotIndexes.IsEmpty())
 				{
-					TManagedPtr<FSkeletalMesh> Result = UE::Mutable::Private::CloneOrTakeOver<FSkeletalMesh>(MoveTemp(SkeletalMesh));
-					
-					for (const int32& FoundMaterialSlotIndex : FoundMaterialSlotIndexes)
+					if (Args.MaterialSlotIndex != INDEX_NONE)
 					{
-						check(Result->MaterialSlotMaterials.IsValidIndex(FoundMaterialSlotIndex));
-						Result->MaterialSlotMaterials[FoundMaterialSlotIndex].Emplace<FOperation::ADDRESS>(Args.NewMaterial);
+						GetLogger().LogInfo(TEXT("Material Modify: SkeletalMesh - Material slot index [%d] out of range."), Args.MaterialSlotIndex);
 					}
-					
-					StoreSkeletalMesh(Item, Result);
-				}
-				else
-				{
+					else
+					{
+						GetLogger().LogInfo(TEXT("Material Modify: SkeletalMesh - Material slot name [%s] not found."), *Program.ConstantNames[Args.MaterialSlotName].ToString());
+					}
+
 					StoreSkeletalMesh(Item, SkeletalMesh);
+					break;
 				}
-				
+
+				TManagedPtr<FSkeletalMesh> Result = UE::Mutable::Private::CloneOrTakeOver<FSkeletalMesh>(MoveTemp(SkeletalMesh));
+
+				// The material must not inherit the skeletal mesh execution options.
+				const FCacheAddress NewMaterialAddress(Args.NewMaterial, 0, static_cast<FScheduledOp::EType>(Item.Type));
+				for (const int32 SlotIndex : SlotIndexes)
+				{
+					Result->MaterialSlotMaterials[SlotIndex].Emplace<FCacheAddress>(NewMaterialAddress);
+				}
+
+				StoreSkeletalMesh(Item, Result);
 				break;
 			}
 
@@ -8045,7 +8382,77 @@ namespace UE::Mutable::Private
 			}
 
 			break;
+		}
 
+		case EOpType::SK_OVERLAYMATERIALMODIFY:
+		{
+			MUTABLE_CPUPROFILER_SCOPE(SK_OVERLAYMATERIALMODIFY);
+
+			FOperation::FSkeletalMeshOverlayMaterialModifyArgs Args = Program.GetOpArgs<FOperation::FSkeletalMeshOverlayMaterialModifyArgs>(Item.At);
+
+			switch (Item.Stage)
+			{
+			case 0:
+			{
+				AddOp(FScheduledOp(Item.At, Item, 1), FScheduledOp(Args.SkeletalMesh, Item));
+				break;
+			}
+
+			case 1:
+			{
+				TManagedPtr<const FSkeletalMesh> SkeletalMesh = LoadSkeletalMesh(FCacheAddress(Args.SkeletalMesh, Item));
+				if (!SkeletalMesh)
+				{
+					StoreSkeletalMesh(Item, nullptr);
+					break;
+				}
+
+				// No material leaves the target without an overlay material, stored as the default address like every
+				// other producer does so that slots keep comparing equal. The material must not inherit the skeletal mesh
+				// execution options.
+				const FCacheAddress NewMaterialAddress = Args.NewMaterial
+					? FCacheAddress(Args.NewMaterial, 0, static_cast<FScheduledOp::EType>(Item.Type))
+					: FCacheAddress();
+
+				if (Args.bMeshOverlayMaterial)
+				{
+					TManagedPtr<FSkeletalMesh> Result = UE::Mutable::Private::CloneOrTakeOver<FSkeletalMesh>(MoveTemp(SkeletalMesh));
+					Result->OverlayMaterial.Emplace<FCacheAddress>(NewMaterialAddress);
+					StoreSkeletalMesh(Item, Result);
+					break;
+				}
+
+				const TArray<int32, TInlineAllocator<4>> SlotIndexes = FindMaterialSlotsToModify(Program, *SkeletalMesh, Args.MaterialSlotName, Args.MaterialSlotIndex);
+				if (SlotIndexes.IsEmpty())
+				{
+					if (Args.MaterialSlotIndex != INDEX_NONE)
+					{
+						GetLogger().LogInfo(TEXT("Overlay Material Modify: SkeletalMesh - Material slot index [%d] out of range."), Args.MaterialSlotIndex);
+					}
+					else
+					{
+						GetLogger().LogInfo(TEXT("Overlay Material Modify: SkeletalMesh - Material slot name [%s] not found."), *Program.ConstantNames[Args.MaterialSlotName].ToString());
+					}
+
+					StoreSkeletalMesh(Item, SkeletalMesh);
+					break;
+				}
+
+				TManagedPtr<FSkeletalMesh> Result = UE::Mutable::Private::CloneOrTakeOver<FSkeletalMesh>(MoveTemp(SkeletalMesh));
+				for (const int32 SlotIndex : SlotIndexes)
+				{
+					Result->MaterialSlotOverlayMaterials[SlotIndex].Emplace<FCacheAddress>(NewMaterialAddress);
+				}
+
+				StoreSkeletalMesh(Item, Result);
+				break;
+			}
+
+			default:
+				check(false);
+			}
+
+			break;
 		}
 
 		case EOpType::SK_CLIPMESHWITHMESH:
@@ -8170,7 +8577,104 @@ namespace UE::Mutable::Private
 			};
 			break;
 		}
-			
+		
+		case EOpType::SK_MAKEFROMPRIMITIVE:
+		{
+			break;
+		}
+
+		case EOpType::SK_CLIPWITHPRIMITIVE:
+		{	
+			FOperation::FSkeletalMeshClipWithPrimitiveExprArgs Args = Program.GetOpArgs<FOperation::FSkeletalMeshClipWithPrimitiveExprArgs>(Item.At);
+		
+			switch (Item.Stage)
+			{
+				case 0:
+				{
+					AddOp(FScheduledOp(Item.At, Item, 1),
+							FScheduledOp(Args.Source, Item),
+							FScheduledOp(Args.Primitive, Item));
+					break;
+				}
+				case 1:
+				{
+					MUTABLE_CPUPROFILER_SCOPE(SK_CLIPMESHWITHMESH);
+
+					TManagedPtr<const FSkeletalMesh> Source = GetMemory().LoadSkeletalMesh(FScheduledOp(Args.Source, Item));
+					TManagedPtr<const FPrimitiveExpr> ClipPrimitive = GetMemory().LoadPrimitiveExpr(FScheduledOp(Args.Primitive, Item));
+
+					if (Source && ClipPrimitive)
+					{
+						bool bInitialGeneration;
+						uint8 ItemLODIndex;
+						uint8 ItemFirstLODResident;
+						uint8 ItemFirstLODAvailable;
+						uint8 ItemNumLODs;
+						SkeletalMeshOptionsUnpack(Item.ExecutionOptions, bInitialGeneration, ItemLODIndex, ItemFirstLODResident, ItemFirstLODAvailable, ItemNumLODs);
+					
+						const int32 GeometryLODBegin = bInitialGeneration ? ItemFirstLODResident : ItemLODIndex;
+						const int32 GeometryLODEnd   = bInitialGeneration ? ItemNumLODs : ItemLODIndex + 1;
+
+						TManagedPtr<FSkeletalMesh> Result = UE::Mutable::Private::CloneOrTakeOver<FSkeletalMesh>(MoveTemp(Source));
+
+						FCompiledPrimitiveSdfExpr CompiledSdfExpr;
+						CompilePrimitiveExprForSdfEvaluation(CompiledSdfExpr, *ClipPrimitive);
+
+						for (int32 LODIndex = GeometryLODBegin; LODIndex < GeometryLODEnd; ++LODIndex)
+						{
+							if (!Result->LODs.IsValidIndex(LODIndex) || !Result->LODs[LODIndex])
+							{
+								continue;
+							}
+							
+							TManagedPtr<FLOD> MutableLOD = UE::Mutable::Private::CloneOrTakeOver<FLOD>(MoveTemp(Result->LODs[LODIndex]));
+
+							const int32 NumMeshes = MutableLOD->Meshes.Num();
+							for (int32 MeshIndex = 0; MeshIndex < NumMeshes; ++MeshIndex)
+							{
+								if (!MutableLOD->Meshes[MeshIndex]) 
+								{
+									continue;
+								}	
+
+								check(!MutableLOD->Meshes[MeshIndex]->GetVertexBuffers().IsDescriptor());
+
+								TBitArray<> VerticesToCull;
+
+								MeshClipClassifyVerticesWithSdfEvaluation(
+										VerticesToCull,
+										TNotNull<const FMesh*>(MutableLOD->Meshes[MeshIndex].Get()),
+										CompiledSdfExpr);
+
+								if (VerticesToCull.Find(true) != INDEX_NONE)
+								{
+									TManagedPtr<FMesh> MutableMesh = CloneOrTakeOver(MoveTemp(MutableLOD->Meshes[MeshIndex]));
+
+									const bool bRemoveIfAllVerticesCulled = Args.FaceCullStrategy == EFaceCullStrategy::AllVerticesCulled;
+									MeshRemoveVerticesWithCullSet(MutableMesh.Get(), VerticesToCull, bRemoveIfAllVerticesCulled);
+
+									MutableLOD->Meshes[MeshIndex] = MutableMesh;
+								}
+							}
+
+							Result->LODs[LODIndex] = MutableLOD;
+						}
+
+						StoreSkeletalMesh(Item, Result);
+					}
+					else
+					{
+						StoreSkeletalMesh(Item, Source);
+					}
+
+					break;
+				}
+				
+				default: 
+					check(false);
+			};
+			break;
+		}
 		case EOpType::SK_TRANSFORM:
 		{
 			MUTABLE_CPUPROFILER_SCOPE(SK_TRANSFORM)
@@ -8250,7 +8754,6 @@ namespace UE::Mutable::Private
 
 			break;
 		}
-
 			
 		case EOpType::SK_TRANSFORMWITHBONE:
 		{
@@ -8300,7 +8803,7 @@ namespace UE::Mutable::Private
 
 								TManagedPtr<FMesh> MutableMesh = CloneOrTakeOver(MoveTemp(Mesh));
 
-								MeshTransformWithBoneInline(MutableMesh.Get(), Transform, BoneName, Args.ThresholdFactor);
+								MeshTransformWithBoneInline(MutableMesh.Get(), Transform, BoneName, Args.ThresholdFactor, Args.bTransformBonePose != 0);
 								Mesh = MutableMesh;
 							}
 
@@ -8321,7 +8824,899 @@ namespace UE::Mutable::Private
 			}
 			break;
 		}
+
+		case EOpType::SK_CLAMPLODS:
+		{
+			MUTABLE_CPUPROFILER_SCOPE(SK_CLAMPLODS)
+
+			FOperation::FSkeletalMeshClampLODsArgs Args = Program.GetOpArgs<FOperation::FSkeletalMeshClampLODsArgs>(Item.At);
+
+			bool bInitialGeneration;
+			uint8 LODIndex;
+			uint8 FirstLODResident;
+			uint8 FirstLODAvailable;
+			uint8 NumLODs;
+			SkeletalMeshOptionsUnpack(Item.ExecutionOptions, bInitialGeneration, LODIndex, FirstLODResident, FirstLODAvailable, NumLODs);
+
+			bool bIsValidRange = false;
+
+			if (bInitialGeneration)
+			{
+				// A request with no LODs only wants the mesh-level data (overlay material, max draw distance...), which the
+				// clamp does not affect. Forward it instead of storing an empty mesh.
+				const bool bMeshLevelDataOnly = NumLODs == 0;
+
+				// Do not clamp FirstLODAvailable or FirstResidentLOD to NumLODs. Store empty mesh if the values are outside the requested range.
+				FirstLODAvailable = FMath::Max(FirstLODAvailable, Args.MinLODIndex);
+				FirstLODResident = FMath::Max(FirstLODResident, FirstLODAvailable);
+				NumLODs = static_cast<uint8>(FMath::Min<int32>(NumLODs, Args.MaxLODIndex + 1));
+
+				bIsValidRange = bMeshLevelDataOnly || FirstLODAvailable < NumLODs;
+			}
+			else
+			{
+				// Only one LOD is requested, so the clamp can just discard it. The rest of the unpacked
+				// range values are not meaningful here and have to be forwarded untouched.
+				bIsValidRange = LODIndex >= Args.MinLODIndex && LODIndex <= Args.MaxLODIndex;
+			}
+
+			// The clamp is applied by narrowing the LOD range requested to the source operation, so the LODs
+			// left out of the range are never generated.
+			const uint16 SourceOptions = SkeletalMeshOptionsPack(bInitialGeneration, LODIndex, FirstLODResident, FirstLODAvailable, NumLODs);
+
+			switch (Item.Stage)
+			{
+			case 0:
+			{
+				if (Args.Source && bIsValidRange)
+				{
+					AddOp(FScheduledOp(Item.At, Item, 1),
+						FScheduledOp::FromOpAndOptions(Args.Source, Item, SourceOptions));
+				}
+				else
+				{
+					StoreSkeletalMesh(Item, nullptr);
+				}
+				break;
+			}
+			case 1:
+			{
+				TManagedPtr<const FSkeletalMesh> Source = LoadSkeletalMesh(FScheduledOp::FromOpAndOptions(Args.Source, Item, SourceOptions));
+
+				StoreSkeletalMesh(Item, Source);
+				break;
+			}
+
+			default:
+				unimplemented();
+			}
+			break;
+		}
+
+		case EOpType::SK_COLLAPSEMESHSECTIONS:
+		{
+			MUTABLE_CPUPROFILER_SCOPE(SK_COLLAPSEMESHSECTIONS)
+
+			FOperation::FSkeletalMeshCollapseMeshSectionsArgs Args = Program.GetOpArgs<FOperation::FSkeletalMeshCollapseMeshSectionsArgs>(Item.At);
+			switch (Item.Stage)
+			{
+			case 0:
+			{
+				if (Args.Source)
+				{
+					AddOp(FScheduledOp(Item.At, Item, 1),
+						FScheduledOp(Args.Source, Item));
+				}
+				else
+				{
+					StoreSkeletalMesh(Item, nullptr);
+				}
+				break;
+			}
+			case 1:
+			{
+				TManagedPtr<const FSkeletalMesh> Source = LoadSkeletalMesh(FCacheAddress(Args.Source, Item));
+				if (!Source)
+				{
+					StoreSkeletalMesh(Item, nullptr);
+					break;
+				}
+
+				// Lazy materials have to be evaluated to compare them with the resolved ones, e.g., the materials
+				// of a Skeletal Mesh coming from a parameter. Slots with the same lazy address are the same material,
+				// so evaluation is skipped when there are not at least two different materials to compare.
+				TArray<FCacheAddress, TInlineAllocator<16>> DistinctLazyMaterials;
+				int32 NumResolvedMaterials = 0;
+				for (const TVariant<FCacheAddress, TManagedPtr<const FMaterial>>& SlotMaterial : Source->MaterialSlotMaterials)
+				{
+					if (SlotMaterial.IsType<FCacheAddress>())
+					{
+						DistinctLazyMaterials.AddUnique(SlotMaterial.Get<FCacheAddress>());
+					}
+					else
+					{
+						++NumResolvedMaterials;
+					}
+				}
+
+				// Slots also have to match by overlay material. Most slots have none, which is the address 0 and
+				// neither needs evaluation nor counts as a material to compare.
+				for (const TVariant<FCacheAddress, TManagedPtr<const FMaterial>>& SlotOverlayMaterial : Source->MaterialSlotOverlayMaterials)
+				{
+					if (SlotOverlayMaterial.IsType<FCacheAddress>())
+					{
+						if (SlotOverlayMaterial.Get<FCacheAddress>().At != 0)
+						{
+							DistinctLazyMaterials.AddUnique(SlotOverlayMaterial.Get<FCacheAddress>());
+						}
+					}
+					else if (SlotOverlayMaterial.Get<TManagedPtr<const FMaterial>>())
+					{
+						++NumResolvedMaterials;
+					}
+				}
+
+				const bool bEvaluateMaterials = DistinctLazyMaterials.Num() + NumResolvedMaterials > 1;
+
+				TArray<FScheduledOp> Deps;
+				if (bEvaluateMaterials)
+				{
+					Deps.Reserve(DistinctLazyMaterials.Num());
+					for (const FCacheAddress& LazyMaterial : DistinctLazyMaterials)
+					{
+						Deps.Add(FScheduledOp(LazyMaterial));
+					}
+				}
+
+				const int32 HeapDataIndex = HeapData.Emplace();
+				HeapData[HeapDataIndex].Resource = MoveTemp(Source);
+
+				AddOp(FScheduledOp(Item.At, Item, bEvaluateMaterials ? 2 : 3, HeapDataIndex), Deps);
+				break;
+			}
+			case 2:
+			{
+				// Released from the heap data so that the mesh can be taken over instead of cloned.
+				FScheduledOpData& Data = HeapData[Item.CustomState];
+				TManagedPtr<const FSkeletalMesh> Source = StaticCastManagedPtr<const FSkeletalMesh>(Data.Resource);
+				Data.Resource = nullptr;
+
+				TManagedPtr<FSkeletalMesh> Result = UE::Mutable::Private::CloneOrTakeOver<FSkeletalMesh>(MoveTemp(Source));
+
+				// Each distinct address was scheduled once, so it is loaded once and shared with the slots that repeat it.
+				TArray<TPair<FCacheAddress, TManagedPtr<const FMaterial>>, TInlineAllocator<16>> LoadedMaterials;
+				const auto ResolveLazyMaterial = [this, &LoadedMaterials](TVariant<FCacheAddress, TManagedPtr<const FMaterial>>& SlotMaterial)
+				{
+					if (!SlotMaterial.IsType<FCacheAddress>())
+					{
+						return;
+					}
+
+					const FCacheAddress LazyMaterial = SlotMaterial.Get<FCacheAddress>();
+
+					TPair<FCacheAddress, TManagedPtr<const FMaterial>>* LoadedMaterial = LoadedMaterials.FindByPredicate(
+						[&LazyMaterial](const TPair<FCacheAddress, TManagedPtr<const FMaterial>>& Loaded) { return Loaded.Key == LazyMaterial; });
+					if (!LoadedMaterial)
+					{
+						LoadedMaterial = &LoadedMaterials.Emplace_GetRef(LazyMaterial, LoadMaterial(LazyMaterial));
+					}
+
+					// A material that evaluates to none stays lazy. A null resolved material has no id to generate it from, which
+					// aborts the update, while the lazy one is generated as an empty material, as without this operation.
+					if (LoadedMaterial->Value)
+					{
+						SlotMaterial.Set<TManagedPtr<const FMaterial>>(LoadedMaterial->Value);
+					}
+				};
+
+				for (TVariant<FCacheAddress, TManagedPtr<const FMaterial>>& SlotMaterial : Result->MaterialSlotMaterials)
+				{
+					ResolveLazyMaterial(SlotMaterial);
+				}
+
+				// Overlay materials at the address 0 were not scheduled. They stay lazy and match each other by address.
+				for (TVariant<FCacheAddress, TManagedPtr<const FMaterial>>& SlotOverlayMaterial : Result->MaterialSlotOverlayMaterials)
+				{
+					if (!SlotOverlayMaterial.IsType<FCacheAddress>() || SlotOverlayMaterial.Get<FCacheAddress>().At != 0)
+					{
+						ResolveLazyMaterial(SlotOverlayMaterial);
+					}
+				}
+
+				// Materials are compared by their passthrough object, so it has to be loaded first.
+				TArray<UE::Tasks::FTask, TInlineAllocator<16>> PassthroughObjects;
+				const auto AddPassthroughObject = [&PassthroughObjects](const TVariant<FCacheAddress, TManagedPtr<const FMaterial>>& SlotMaterial)
+				{
+					if (!SlotMaterial.IsType<TManagedPtr<const FMaterial>>())
+					{
+						return;
+					}
+
+					if (const TManagedPtr<const FMaterial>& Material = SlotMaterial.Get<TManagedPtr<const FMaterial>>())
+					{
+						PassthroughObjects.Add(Material->PassthroughObject);
+					}
+				};
+
+				for (const TVariant<FCacheAddress, TManagedPtr<const FMaterial>>& SlotMaterial : Result->MaterialSlotMaterials)
+				{
+					AddPassthroughObject(SlotMaterial);
+				}
+
+				for (const TVariant<FCacheAddress, TManagedPtr<const FMaterial>>& SlotOverlayMaterial : Result->MaterialSlotOverlayMaterials)
+				{
+					AddPassthroughObject(SlotOverlayMaterial);
+				}
+
+				Data.Resource = Result;
+
+				AddOp(FScheduledOp(Item.At, Item, 3, Item.CustomState), PassthroughObjects);
+				break;
+			}
+			case 3:
+			{
+				// Released from the heap data so that the mesh is taken over when it already was in stage 2.
+				FScheduledOpData& Data = HeapData[Item.CustomState];
+				TManagedPtr<const FSkeletalMesh> Source = StaticCastManagedPtr<const FSkeletalMesh>(Data.Resource);
+				Data.Resource = nullptr;
+
+				TManagedPtr<FSkeletalMesh> Result = UE::Mutable::Private::CloneOrTakeOver<FSkeletalMesh>(MoveTemp(Source));
+
+				// Material slots are merged into the first slot that has the same material.
+				TMap<uint32, uint32> MergedSlotIdToSlotId;
+				TArray<int32, TInlineAllocator<16>> KeptSlotIndices;
+
+				const auto IsSameMaterial = [](const TVariant<FCacheAddress, TManagedPtr<const FMaterial>>& SlotMaterial, const TVariant<FCacheAddress, TManagedPtr<const FMaterial>>& KeptSlotMaterial) -> bool
+				{
+					// Lazy materials are only left when there was at most one distinct material or when they evaluate to
+					// none, so equal addresses are the only possible match.
+					if (SlotMaterial.IsType<FCacheAddress>() || KeptSlotMaterial.IsType<FCacheAddress>())
+					{
+						return SlotMaterial.IsType<FCacheAddress>() && KeptSlotMaterial.IsType<FCacheAddress>()
+							&& SlotMaterial.Get<FCacheAddress>() == KeptSlotMaterial.Get<FCacheAddress>();
+					}
+
+					const TManagedPtr<const FMaterial>& Material = SlotMaterial.Get<TManagedPtr<const FMaterial>>();
+					const TManagedPtr<const FMaterial>& KeptMaterial = KeptSlotMaterial.Get<TManagedPtr<const FMaterial>>();
+					if (Material == KeptMaterial)
+					{
+						return true;
+					}
+
+					if (!Material || !KeptMaterial
+						|| !(Material->ImageParameters == KeptMaterial->ImageParameters)
+						|| !(Material->ColorParameters == KeptMaterial->ColorParameters)
+						|| !(Material->ScalarParameters == KeptMaterial->ScalarParameters))
+					{
+						return false;
+					}
+
+					// The loaded passthrough object identifies the material, since materials that wrap an already
+					// loaded object have no PassthroughId. The PassthroughId is only meaningful when there are no
+					// futures, i.e., at compile time.
+					if (Material->PassthroughObject.IsValid() && KeptMaterial->PassthroughObject.IsValid())
+					{
+						UE::Tasks::TTask<TStrongObjectPtr<UMaterialInterface>> PassthroughObject = Material->PassthroughObject;
+						UE::Tasks::TTask<TStrongObjectPtr<UMaterialInterface>> KeptPassthroughObject = KeptMaterial->PassthroughObject;
+
+						return PassthroughObject.GetResult().Get() == KeptPassthroughObject.GetResult().Get();
+					}
+
+					return !Material->PassthroughObject.IsValid()
+						&& !KeptMaterial->PassthroughObject.IsValid()
+						&& Material->PassthroughId == KeptMaterial->PassthroughId;
+				};
+
+				// Slots are the same when both their material and their overlay material are the same.
+				const int32 NumMaterialSlots = Result->MaterialSlotMaterials.Num();
+				check(Result->MaterialSlotOverlayMaterials.Num() == NumMaterialSlots);
+				for (int32 SlotIndex = 0; SlotIndex < NumMaterialSlots; ++SlotIndex)
+				{
+					int32 SameMaterialSlotIndex = INDEX_NONE;
+					for (const int32 KeptSlotIndex : KeptSlotIndices)
+					{
+						if (IsSameMaterial(Result->MaterialSlotMaterials[SlotIndex], Result->MaterialSlotMaterials[KeptSlotIndex])
+							&& IsSameMaterial(Result->MaterialSlotOverlayMaterials[SlotIndex], Result->MaterialSlotOverlayMaterials[KeptSlotIndex]))
+						{
+							SameMaterialSlotIndex = KeptSlotIndex;
+							break;
+						}
+					}
+
+					if (SameMaterialSlotIndex != INDEX_NONE)
+					{
+						// The merged section keeps a single density per UV channel. The highest one is kept so that no part
+						// of it streams lower mips than it did as its own section.
+						FMutableMeshUVChannelInfo& KeptDensities = Result->MaterialSlotUVChannelDensities[SameMaterialSlotIndex];
+						const FMutableMeshUVChannelInfo& MergedDensities = Result->MaterialSlotUVChannelDensities[SlotIndex];
+						for (int32 UVIndex = 0; UVIndex < TEXSTREAM_MAX_NUM_UVCHANNELS; ++UVIndex)
+						{
+							KeptDensities.Densities[UVIndex] = FMath::Max(KeptDensities.Densities[UVIndex], MergedDensities.Densities[UVIndex]);
+						}
+
+						KeptDensities.bOverrideDensities |= MergedDensities.bOverrideDensities;
+
+						MergedSlotIdToSlotId.Add(Result->MaterialSlotIds[SlotIndex], Result->MaterialSlotIds[SameMaterialSlotIndex]);
+					}
+					else
+					{
+						KeptSlotIndices.Add(SlotIndex);
+					}
+				}
+
+				if (!MergedSlotIdToSlotId.IsEmpty())
+				{
+					TArray<TVariant<FCacheAddress, TManagedPtr<const FMaterial>>> MaterialSlotMaterials;
+					TArray<TVariant<FCacheAddress, TManagedPtr<const FMaterial>>> MaterialSlotOverlayMaterials;
+					TArray<FName> MaterialSlotNames;
+					TArray<uint32> MaterialSlotIds;
+					TArray<FMutableMeshUVChannelInfo> MaterialSlotUVChannelDensities;
+
+					MaterialSlotMaterials.Reserve(KeptSlotIndices.Num());
+					MaterialSlotOverlayMaterials.Reserve(KeptSlotIndices.Num());
+					MaterialSlotNames.Reserve(KeptSlotIndices.Num());
+					MaterialSlotIds.Reserve(KeptSlotIndices.Num());
+					MaterialSlotUVChannelDensities.Reserve(KeptSlotIndices.Num());
+
+					for (const int32 KeptSlotIndex : KeptSlotIndices)
+					{
+						MaterialSlotMaterials.Add(Result->MaterialSlotMaterials[KeptSlotIndex]);
+						MaterialSlotOverlayMaterials.Add(Result->MaterialSlotOverlayMaterials[KeptSlotIndex]);
+						MaterialSlotNames.Add(Result->MaterialSlotNames[KeptSlotIndex]);
+						MaterialSlotIds.Add(Result->MaterialSlotIds[KeptSlotIndex]);
+						MaterialSlotUVChannelDensities.Add(Result->MaterialSlotUVChannelDensities[KeptSlotIndex]);
+					}
+
+					Result->MaterialSlotMaterials = MoveTemp(MaterialSlotMaterials);
+					Result->MaterialSlotOverlayMaterials = MoveTemp(MaterialSlotOverlayMaterials);
+					Result->MaterialSlotNames = MoveTemp(MaterialSlotNames);
+					Result->MaterialSlotIds = MoveTemp(MaterialSlotIds);
+					Result->MaterialSlotUVChannelDensities = MoveTemp(MaterialSlotUVChannelDensities);
+				}
+
+				// Each mesh of a LOD is a section. Meshes whose surface ends up in the same material slot are merged
+				// into the first one of them, keeping the order of the sections. Per section attributes are part of the
+				// key since MeshMerge combines them into a single surface, which would change how the section renders.
+				using FSectionKey = TTuple<uint32, bool, bool>; // Surface Id, bCastShadow, bRecomputeTangent.
+				TMap<FSectionKey, int32> SectionKeyToGroupIndex;
+
+				/** Meshes merged into the section at MeshIndex of the collapsed meshes, besides the one already there. */
+				struct FSectionGroup
+				{
+					int32 MeshIndex = INDEX_NONE;
+					uint32 SurfaceId = 0;
+					TArray<TManagedPtr<const FMesh>, TInlineAllocator<4>> MergedMeshes;
+				};
+				TArray<FSectionGroup> SectionGroups;
+
+				for (TManagedPtr<const FLOD>& LOD : Result->LODs)
+				{
+					if (!LOD)
+					{
+						continue;
+					}
+
+					TManagedPtr<FLOD> MutableLOD = UE::Mutable::Private::CloneOrTakeOver<FLOD>(MoveTemp(LOD));
+
+					TArray<TManagedPtr<const FMesh>> CollapsedMeshes;
+					CollapsedMeshes.Reserve(MutableLOD->Meshes.Num());
+
+					SectionKeyToGroupIndex.Reset();
+					SectionGroups.Reset();
+
+					for (TManagedPtr<const FMesh>& Mesh : MutableLOD->Meshes)
+					{
+						if (!Mesh)
+						{
+							CollapsedMeshes.Add(MoveTemp(Mesh));
+							continue;
+						}
+
+						bool bRemapSurfaceIds = false;
+						for (const FMeshSurface& Surface : Mesh->Surfaces)
+						{
+							if (MergedSlotIdToSlotId.Contains(Surface.Id))
+							{
+								bRemapSurfaceIds = true;
+								break;
+							}
+						}
+
+						// MeshMerge can not merge reference meshes nor two meshes with cloth, so meshes with cloth are
+						// kept as their own section. Empty meshes do not produce a section.
+						const bool bCanMerge = Mesh->GetSurfaceCount() == 1
+							&& Mesh->GetVertexCount() > 0
+							&& Mesh->GetIndexCount() > 0
+							&& !Mesh->IsReference()
+							&& !(Mesh->ClothSections.IsValidIndex(0) && Mesh->ClothSections[0].IsValid());
+
+						if (bCanMerge)
+						{
+							const FMeshSurface& Surface = Mesh->Surfaces[0];
+
+							uint32 SurfaceId = Surface.Id;
+							if (const uint32* SlotId = MergedSlotIdToSlotId.Find(SurfaceId))
+							{
+								SurfaceId = *SlotId;
+							}
+
+							const FSectionKey SectionKey(SurfaceId, Surface.bCastShadow, Surface.bRecomputeTangent);
+							if (const int32* GroupIndex = SectionKeyToGroupIndex.Find(SectionKey))
+							{
+								SectionGroups[*GroupIndex].MergedMeshes.Add(MoveTemp(Mesh));
+								continue;
+							}
+
+							SectionKeyToGroupIndex.Add(SectionKey, SectionGroups.Num());
+
+							FSectionGroup& SectionGroup = SectionGroups.AddDefaulted_GetRef();
+							SectionGroup.MeshIndex = CollapsedMeshes.Num();
+							SectionGroup.SurfaceId = SurfaceId;
+						}
+
+						if (bRemapSurfaceIds)
+						{
+							TManagedPtr<FMesh> RemappedMesh = CloneOrTakeOver(MoveTemp(Mesh));
+							for (FMeshSurface& Surface : RemappedMesh->Surfaces)
+							{
+								if (const uint32* SlotId = MergedSlotIdToSlotId.Find(Surface.Id))
+								{
+									Surface.Id = *SlotId;
+								}
+							}
+
+							CollapsedMeshes.Add(RemappedMesh);
+						}
+						else
+						{
+							CollapsedMeshes.Add(MoveTemp(Mesh));
+						}
+					}
+
+					// Merged pairwise, so that each vertex is copied log(N) times instead of N times when merging one mesh
+					// at a time. The pairing order is fixed, so streaming produces the same surfaces as the initial generation.
+					for (FSectionGroup& SectionGroup : SectionGroups)
+					{
+						if (SectionGroup.MergedMeshes.IsEmpty())
+						{
+							continue;
+						}
+
+						TArray<TManagedPtr<const FMesh>, TInlineAllocator<8>> Level;
+						Level.Reserve(SectionGroup.MergedMeshes.Num() + 1);
+						Level.Add(MoveTemp(CollapsedMeshes[SectionGroup.MeshIndex]));
+						Level.Append(MoveTemp(SectionGroup.MergedMeshes));
+
+						TManagedPtr<FMesh> MergedMesh;
+						while (Level.Num() > 1)
+						{
+							TArray<TManagedPtr<const FMesh>, TInlineAllocator<8>> NextLevel;
+							NextLevel.Reserve((Level.Num() + 1) / 2);
+
+							for (int32 Index = 0; Index + 1 < Level.Num(); Index += 2)
+							{
+								MergedMesh = CreateMesh(Level[Index]->GetDataSize() + Level[Index + 1]->GetDataSize());
+								MeshMerge(MergedMesh.Get(), Level[Index], Level[Index + 1], true);
+								NextLevel.Add(MergedMesh);
+							}
+
+							if (Level.Num() % 2)
+							{
+								NextLevel.Add(MoveTemp(Level.Last()));
+							}
+
+							Level = MoveTemp(NextLevel);
+						}
+
+						// The last merge always produces the root, since it is the only one of the last level.
+						check(MergedMesh && Level[0].Get() == MergedMesh.Get() && MergedMesh->GetSurfaceCount() == 1);
+						MergedMesh->Surfaces[0].Id = SectionGroup.SurfaceId;
+
+						CollapsedMeshes[SectionGroup.MeshIndex] = MoveTemp(MergedMesh);
+					}
+
+					MutableLOD->Meshes = MoveTemp(CollapsedMeshes);
+					LOD = MutableLOD;
+				}
+
+				StoreSkeletalMesh(Item, Result);
+				break;
+			}
+
+			default:
+				unimplemented();
+			}
+			break;
+		}
+
+		case EOpType::SK_REMAPUVS:
+		{
+			FOperation::FSkeletalMeshRemapUVsArgs Args = Program.GetOpArgs<FOperation::FSkeletalMeshRemapUVsArgs>(Item.At);
+			switch (Item.Stage)
+			{
+			case 0:
+			{
+				if (Args.Source)
+				{
+					AddOp(FScheduledOp(Item.At, Item, 1),
+						FScheduledOp(Args.Source, Item));
+				}
+				else
+				{
+					StoreSkeletalMesh(Item, nullptr);
+				}
+				break;
+			}
+			case 1:
+			{
+				MUTABLE_CPUPROFILER_SCOPE(SK_REMAPUVS)
+
+				TManagedPtr<const FSkeletalMesh> Source = LoadSkeletalMesh(FCacheAddress(Args.Source, Item));
+				if (!Source)
+				{
+					StoreSkeletalMesh(Item, nullptr);
+					break;
+				}
+
+				TManagedPtr<FSkeletalMesh> Result = UE::Mutable::Private::CloneOrTakeOver<FSkeletalMesh>(MoveTemp(Source));
+
+				int32 NumMeshesMissingSources = 0;
+				int32 NumMeshesUnsupported = 0;
+				for (TManagedPtr<const FLOD>& LOD : Result->LODs)
+				{
+					if (!LOD)
+					{
+						continue;
+					}
+
+					TManagedPtr<FLOD> MutableLOD = UE::Mutable::Private::CloneOrTakeOver<FLOD>(MoveTemp(LOD));
+					for (TManagedPtr<const FMesh>& Mesh : MutableLOD->Meshes)
+					{
+						if (!Mesh)
+						{
+							continue;
+						}
+
+						TManagedPtr<FMesh> MutableMesh = CloneOrTakeOver(MoveTemp(Mesh));
+						const EMeshRemapUVsResult RemapResult = MeshRemapUVs(*MutableMesh, Args.UVSources);
+						if (RemapResult == EMeshRemapUVsResult::MissingSources)
+						{
+							++NumMeshesMissingSources;
+						}
+						else if (RemapResult == EMeshRemapUVsResult::Unsupported)
+						{
+							++NumMeshesUnsupported;
+						}
+
+						Mesh = MutableMesh;
+					}
+
+					LOD = MutableLOD;
+				}
+
+				// The densities describe the texture coordinates of each channel, so they move with them.
+				for (FMutableMeshUVChannelInfo& SlotDensities : Result->MaterialSlotUVChannelDensities)
+				{
+					RemapUVChannelDensities(SlotDensities, Args.UVSources);
+				}
+
+				if (NumMeshesMissingSources > 0)
+				{
+					GetLogger().LogInfo(TEXT("Remap UVs: SkeletalMesh - [%d] meshes do not have some of the source UV channels. The UV channels remapped from them have been set to zero."), NumMeshesMissingSources);
+				}
+
+				if (NumMeshesUnsupported > 0)
+				{
+					GetLogger().LogInfo(TEXT("Remap UVs: SkeletalMesh - [%d] meshes have a UV layout that cannot be remapped. Their UVs have not been remapped."), NumMeshesUnsupported);
+				}
+
+				StoreSkeletalMesh(Item, Result);
+				break;
+			}
+
+			default:
+				unimplemented();
+			}
+			break;
+		}
+
+		case EOpType::SK_SETPOSTPROCESSANIMCLASS:
+		{
+			MUTABLE_CPUPROFILER_SCOPE(SK_SETPOSTPROCESSANIMCLASS)
+
+			FOperation::FSkeletalMeshSetPostProcessAnimClassArgs Args = Program.GetOpArgs<FOperation::FSkeletalMeshSetPostProcessAnimClassArgs>(Item.At);
+
+			switch (Item.Stage)
+			{
+			case 0:
+			{
+				if (Args.SkeletalMesh)
+				{
+					AddOp(FScheduledOp(Item.At, Item, 1),
+						FScheduledOp(Args.SkeletalMesh, Item));
+				}
+				else
+				{
+					StoreSkeletalMesh(Item, nullptr);
+				}
+				break;
+			}
+			case 1:
+			{
+				TManagedPtr<const FSkeletalMesh> SkeletalMesh = LoadSkeletalMesh(FCacheAddress(Args.SkeletalMesh, Item));
+				if (!SkeletalMesh)
+				{
+					StoreSkeletalMesh(Item, nullptr);
+					break;
+				}
+
+				// Without an anim class op the mesh keeps its own. A null anim class clears it.
+				if (!Args.PostProcessAnimClass)
+				{
+					StoreSkeletalMesh(Item, SkeletalMesh);
+					break;
+				}
+
+				// Lazy, as the overlay material
+				TManagedPtr<FSkeletalMesh> Result = UE::Mutable::Private::CloneOrTakeOver<FSkeletalMesh>(MoveTemp(SkeletalMesh));
+				Result->PostProcessAnimClass.Set<FCacheAddress>(FCacheAddress(Args.PostProcessAnimClass, 0, static_cast<FScheduledOp::EType>(Item.Type)));
+
+				StoreSkeletalMesh(Item, Result);
+				break;
+			}
+
+			default:
+				unimplemented();
+			}
+			break;
+		}
+
+		case EOpType::SK_BAKESKINWEIGHTPROFILE:
+		{
+			FOperation::FSkeletalMeshBakeSkinWeightProfileArgs Args = Program.GetOpArgs<FOperation::FSkeletalMeshBakeSkinWeightProfileArgs>(Item.At);
+			switch (Item.Stage)
+			{
+			case 0:
+			{
+				if (Args.Source)
+				{
+					AddOp(FScheduledOp(Item.At, Item, 1),
+						FScheduledOp(Args.Source, Item));
+				}
+				else
+				{
+					StoreSkeletalMesh(Item, nullptr);
+				}
+				break;
+			}
+			case 1:
+			{
+				MUTABLE_CPUPROFILER_SCOPE(SK_BAKESKINWEIGHTPROFILE)
+
+				TManagedPtr<const FSkeletalMesh> Source = LoadSkeletalMesh(FCacheAddress(Args.Source, Item));
+				const FName* ProfileNamePtr = Program.ConstantNames.Find(Args.ProfileName);
+				if (!Source || !ProfileNamePtr)
+				{
+					StoreSkeletalMesh(Item, Source);
+					break;
+				}
+
+				const FName ProfileName = *ProfileNamePtr;
+
+				auto HasProfile = [ProfileName](const TManagedPtr<const FMesh>& Mesh)
+				{
+					return Mesh && Mesh->SkinWeightProfiles.ContainsByPredicate(
+						[ProfileName](const FSkinWeightProfile& Profile) { return Profile.Name == ProfileName; });
+				};
+
+				auto LODHasProfile = [&HasProfile](const TManagedPtr<const FLOD>& LOD)
+				{
+					return LOD && LOD->Meshes.ContainsByPredicate(HasProfile);
+				};
+
+				// Nothing to do. Avoid cloning the skeletal mesh.
+				if (!Source->LODs.ContainsByPredicate(LODHasProfile))
+				{
+					GetLogger().LogInfo(TEXT("Bake Skin Weight Profile: SkeletalMesh - SkeletalMesh does not contain a profile named [%s]."), *ProfileName.ToString());
+
+					StoreSkeletalMesh(Item, Source);
+					break;
+				}
+
+				TManagedPtr<FSkeletalMesh> Result = UE::Mutable::Private::CloneOrTakeOver<FSkeletalMesh>(MoveTemp(Source));
+
+				for (TManagedPtr<const FLOD>& LOD : Result->LODs)
+				{
+					// Only the LODs and meshes with the profile are cloned and modified.
+					if (!LODHasProfile(LOD))
+					{
+						continue;
+					}
+
+					TManagedPtr<FLOD> MutableLOD = UE::Mutable::Private::CloneOrTakeOver<FLOD>(MoveTemp(LOD));
+					for (TManagedPtr<const FMesh>& Mesh : MutableLOD->Meshes)
+					{
+						if (!HasProfile(Mesh))
+						{
+							continue;
+						}
+
+						TManagedPtr<FMesh> MutableMesh = CloneOrTakeOver(MoveTemp(Mesh));
+						MeshBakeSkinWeightProfileInline(MutableMesh.Get(), ProfileName);
+						Mesh = MutableMesh;
+					}
+
+					LOD = MutableLOD;
+				}
+
+				StoreSkeletalMesh(Item, Result);
+				break;
+			}
+
+			default:
+				unimplemented();
+			}
+			break;
+		}
+
+		case EOpType::PE_CONSTANT:
+		{	
+			FOperation::PrimitiveExprConstantArgs Args = Program.GetOpArgs<FOperation::PrimitiveExprConstantArgs>(Item.At);
+
+			TManagedPtr<FPrimitiveExpr> Result = MakeManaged<FPrimitiveExpr>();
 			
+			if (Program.ConstantPrimitiveExprs.IsValidIndex(Args.Value))
+			{
+				*Result = Program.ConstantPrimitiveExprs[Args.Value];
+			}
+			else
+			{
+				UE_LOGF(LogMutableCore, Error, "Invalid constant Primitive found. Using empty primitive.");
+				*Result = MakeEmpty();
+			}
+
+			GetMemory().StorePrimitiveExpr(Item, Result);
+
+			break;
+		}
+
+		case EOpType::PE_PARAMETER:
+		{
+			FOperation::ParameterArgs Args = Program.GetOpArgs<FOperation::ParameterArgs>(Item.At);
+            
+			TManagedPtr<FPrimitiveExpr> V = MakeManaged<FPrimitiveExpr>();
+
+            Parameters->GetPrimitiveValue(Args.variable, *V);
+
+            GetMemory().StorePrimitiveExpr(Item, V);
+
+			break;
+		}
+
+		case EOpType::PE_TRANSFORM:
+		{
+			FOperation::FPrimitiveExprTransformArgs Args = Program.GetOpArgs<FOperation::FPrimitiveExprTransformArgs>(Item.At);
+
+			switch (Item.Stage)
+			{
+			case 0:
+			{
+				AddOp(FScheduledOp(Item.At, Item, 1),
+					FScheduledOp(Args.Source, Item),
+					FScheduledOp(Args.Matrix, Item));
+
+				break;
+			}
+			case 1:
+			{
+				MUTABLE_CPUPROFILER_SCOPE(PE_TRANSFORM_1)
+
+				TManagedPtr<const FPrimitiveExpr> Source = GetMemory().LoadPrimitiveExpr(FCacheAddress(Args.Source, Item));
+				FMatrix44f Matrix = LoadMatrix(FCacheAddress(Args.Matrix, Item));
+				
+				TManagedPtr<FPrimitiveExpr> Result = MakeManaged<FPrimitiveExpr>();
+
+				*Result = Source ? *Source : MakeEmpty();
+
+				FTransform3f Transform;
+				EPrimitiveTransformError TransformSanitizeResult = OpPrimitiveExprTransformGetSanitizedTransform(Matrix, Transform);
+
+				OpPrimitiveExprTransform(Result.Get(), Transform);
+				GetMemory().StorePrimitiveExpr(Item, Result);
+
+				if (TransformSanitizeResult == EPrimitiveTransformError::InvalidValues)
+				{
+					GetLogger().LogError(TEXT("Primitive Transform: Invalid values found in the provided transform. Leaving the primitive unchanged."));
+				}
+				else if (TransformSanitizeResult == EPrimitiveTransformError::NonUniformScale)
+				{
+					GetLogger().LogWarn(TEXT("Primitive Transform: Non-uniform scaling is not supported. Using the largest absolute scale component as uniform scale, preserving reflections."));
+				}
+
+				break;
+			}
+
+			default:
+				unimplemented();
+				break;
+			}
+			break;
+		}
+
+		case EOpType::PE_BUILDEXPR:
+		{
+			FOperation::FPrimitiveExprBuildArgs Args = Program.GetOpArgs<FOperation::FPrimitiveExprBuildArgs>(Item.At);
+			const uint8* OperantsDataBegin = Program.GetOpArgsPointer(Item.At) + sizeof(FOperation::FPrimitiveExprBuildArgs);
+
+			TArray<FOperation::ADDRESS, TInlineAllocator<2>> OperantAddress;
+			OperantAddress.SetNumUninitialized(Args.NumOperants);
+
+			for (int32 I = 0; I < Args.NumOperants; ++I)
+			{
+				const uint8* OperantData = OperantsDataBegin + I*sizeof(FOperation::ADDRESS);
+				FMemory::Memcpy(&OperantAddress[I], OperantData, sizeof(FOperation::ADDRESS)); 
+			}
+
+			switch (Item.Stage)
+			{
+				case 0:
+				{
+					TArray<FScheduledOp, TInlineAllocator<2>> Deps;
+					Deps.SetNum(Args.NumOperants);
+
+					for (int32 I = 0; I < Args.NumOperants; ++I)
+					{
+						Deps[I] = FScheduledOp(OperantAddress[I], Item, 0);
+					}
+
+					AddOp(FScheduledOp(Item.At, Item, 1), Deps);
+
+					break;
+				}
+				case 1:
+				{
+					TArray<TManagedPtr<const FPrimitiveExpr>, TInlineAllocator<2>> Operants;
+					Operants.SetNum(Args.NumOperants);
+
+					for (int32 I = 0; I < Args.NumOperants; ++I)
+					{
+						Operants[I] = GetMemory().LoadPrimitiveExpr(FCacheAddress(OperantAddress[I], Item));
+					}
+
+					TArray<TNotNull<const FPrimitiveExpr*>, TInlineAllocator<2>> SanitizedOperants;
+					
+					const FPrimitiveExpr Empty = MakeEmpty();
+
+					for (TManagedPtr<const FPrimitiveExpr>& ManagedOp : Operants)
+					{
+						if (ManagedOp)
+						{
+							SanitizedOperants.Add(ManagedOp.Get());
+						}
+						else
+						{
+							SanitizedOperants.Add(&Empty);
+						}
+					}
+
+					TManagedPtr<FPrimitiveExpr> Result = MakeManaged<FPrimitiveExpr>();
+					BuildPrimitiveExpr(*Result, static_cast<FPrimitiveExpr::EOpType>(Args.OpType), SanitizedOperants);
+
+					GetMemory().StorePrimitiveExpr(Item, Result);
+
+					break;
+				}
+				default:
+				{
+					unimplemented();
+					break;
+				}
+			};
+
+			break;
+		}
+
+
 		default:
 		{
 			EDataType DataType = GetOpDataType(type);
@@ -8415,8 +9810,11 @@ namespace UE::Mutable::Private
 
 			int32 LODIndexIndex = Program.ConstantImages[ImageIndex].FirstIndex;
 			{
+				// The compacted mip tail occupies one index entry.
+				const int32 FirstTailLOD = Result.m_lods - Program.ConstantImages[ImageIndex].NumLODsInTail;
+
 				int32 LODIndex = 0;
-				for (; LODIndex < Result.m_lods; ++LODIndex)
+				for (; LODIndex <= FirstTailLOD; ++LODIndex)
 				{
 					const int32 CurrentIndexIndex = LODIndexIndex + LODIndex;
 					const FConstantResourceIndex CurrentIndex = Program.ConstantImageLODIndices[CurrentIndexIndex];
@@ -8429,7 +9827,7 @@ namespace UE::Mutable::Private
 					else
 					{
 						uint32 RomId = CurrentIndex.Index;
-						bIsLODAvailable = System.StreamInterface->DoesBlockExist(&Model, RomId);
+						bIsLODAvailable = Model.StreamableData && Model.StreamableData->DoesBlockExist(RomId);
 					}
 
 					if (bIsLODAvailable)
@@ -8438,33 +9836,51 @@ namespace UE::Mutable::Private
 					}
 				}
 
-				Result.FirstLODAvailable = LODIndex;
+				// LODCount means no mip is available, including the tail.
+				Result.FirstLODAvailable = LODIndex <= FirstTailLOD ? LODIndex : Result.m_lods;
 			}
-
-			ImageDescConstantImages.Add(ImageIndex);
 
 			StoreImageDesc(Item, Result);
 			break;
 		}
 
-		case EOpType::IM_PARAMETER_CONVERT:
+		case EOpType::IM_TOMUTABLE:
 		{
-			MUTABLE_CPUPROFILER_SCOPE(RunCodeImageDesc_IM_PARAMETER_CONVERT);
+			MUTABLE_CPUPROFILER_SCOPE(RunCodeImageDesc_IM_TOMUTABLE);
 
-			FOperation::ImageParameterConvertArgs Args = Program.GetOpArgs<FOperation::ImageParameterConvertArgs>(Item.At);
+			FOperation::FImageConvertArgs Args = Program.GetOpArgs<FOperation::FImageConvertArgs>(Item.At);
+
+			// A passthrough image only references the engine texture and is never generated, like its FImage it has no descriptor.
+			if (Args.bAsPassthrough)
+			{
+				StoreImageDesc(Item, FExtendedImageDesc());
+				break;
+			}
+
 			switch (Item.Stage)
 			{
 			case 0:
 			{
-				AddOp(FScheduledOp(Item.At, Item, 1), 
-						FScheduledOp(Args.ImageParameter, Item));
-					
+				// The descriptor of the converted image comes from the resolved engine texture, so the object has to be fully loaded.
+				FScheduledOp FullObjectOp(Args.Object, Item);
+				FullObjectOp.Type = static_cast<uint16>(FScheduledOp::EType::Full);
+
+				AddOp(FScheduledOp(Item.At, Item, 1), FullObjectOp);
 				break;
 			}
 
 			case 1:
 			{
-				StoreImageDesc(Item, LoadImageDesc(FCacheAddress(Args.ImageParameter, Item)));
+				AddOpAfterObjectResolves(FScheduledOp(Item.At, Item, 2), FCacheAddress(Args.Object, Item.ExecutionOptions));
+
+				break;
+			}
+
+			case 2:
+			{
+				TStrongObjectPtr<UObject> Object = LoadResolvedObject(FCacheAddress(Args.Object, Item.ExecutionOptions));
+
+				StoreImageDesc(Item, GetExternalImageDesc(Cast<UTexture>(Object.Get())));
 				break;
 			}
 
@@ -8486,18 +9902,6 @@ namespace UE::Mutable::Private
 			break;
 		}
 
-		case EOpType::IM_PARAMETER:
-		{
-			MUTABLE_CPUPROFILER_SCOPE(RunCodeImageDesc_IM_PARAMETER);
-			check(Item.Stage == 0);
-
-			FOperation::ParameterArgs Args = Program.GetOpArgs<FOperation::ParameterArgs>(Item.At);
-			UTexture* Image = Parameters.GetTextureValue(Args.variable);
-
-			StoreImageDesc(Item, GetExternalImageDesc(Image));
-			break;
-		}
-
 		case EOpType::IM_CONDITIONAL:
 		{
 			MUTABLE_CPUPROFILER_SCOPE(RunCodeImageDesc_IM_CONDITIONAL);
@@ -8516,7 +9920,7 @@ namespace UE::Mutable::Private
 
 			case 1:
 			{
-				bool bValue = LoadBool(FCacheAddress(Args.condition, Item.ExecutionIndex, Item.ExecutionOptions));
+				bool bValue = LoadBool(FCacheAddress(Args.condition, Item.ExecutionOptions));
 				FOperation::ADDRESS ResultAt = bValue ? Args.yes : Args.no;
 
 				AddOp(FScheduledOp(Item.At, Item, 2, ResultAt), 
@@ -8572,7 +9976,7 @@ namespace UE::Mutable::Private
 			case 1:
 			{
 				// Get the variable result
-				int32 Var = LoadInt(FCacheAddress(VarAddress, Item.ExecutionIndex, Item.ExecutionOptions, FScheduledOp::EType::Full));
+				int32 Var = LoadInt(FCacheAddress(VarAddress, Item.ExecutionOptions, FScheduledOp::EType::Full));
 
 				FOperation::ADDRESS ValueAt = DefAddress;
 
@@ -8711,30 +10115,6 @@ namespace UE::Mutable::Private
 				}
 		
 				StoreImageDesc(Item, Result); 
-				break;
-			}
-			default: check(false);
-			}
-			break;
-		}
-
-		case EOpType::IM_MULTILAYER:
-		{
-			MUTABLE_CPUPROFILER_SCOPE(RunCodeImageDesc_IM_MULTILAYER);
-			FOperation::ImageMultiLayerArgs Args = Program.GetOpArgs<FOperation::ImageMultiLayerArgs>(Item.At);
-			switch (Item.Stage)
-			{
-			case 0:
-			{
-				//TODO: For now multilayer operations will only check the base to get the descriptor.
-				// but all iterations should be checked for available mips. 
-				AddOp(FScheduledOp(Item.At, Item, 1), 
-						FScheduledOp(Args.base, Item, 0));
-				break;
-			}
-			case 1: 
-			{
-				StoreImageDesc(Item, LoadImageDesc(FCacheAddress(Args.base, Item))); 
 				break;
 			}
 			default: check(false);
@@ -9024,7 +10404,7 @@ namespace UE::Mutable::Private
 			case 1:
 			{
 				
-				TManagedPtr<const FLayout> Layout = LoadLayout(FCacheAddress(Args.Layout, Item.ExecutionIndex, Item.ExecutionOptions, FScheduledOp::EType::Full));
+				TManagedPtr<const FLayout> Layout = LoadLayout(FCacheAddress(Args.Layout, Item.ExecutionOptions, FScheduledOp::EType::Full));
 
 				FIntPoint SizeInBlocks = Layout->GetGridSize();
 				FIntPoint BlockSizeInPixels(Args.BlockSize[0], Args.BlockSize[1]);
@@ -9544,6 +10924,12 @@ namespace UE::Mutable::Private
 				CacheMaterialOp.Type =  static_cast<uint16>(FScheduledOp::EType::Full);
 
 				TManagedPtr<const FMaterial> Material = LoadMaterial(CacheMaterialOp);
+				if (!Material)
+				{
+					// Same as a parameter not found.
+					StoreImageDesc(Item, FExtendedImageDesc{});
+					break;
+				}
 
 				int32 HeapDataIndex = HeapData.Emplace();	
 				FScheduledOpData& OpHeapData = HeapData[HeapDataIndex];
@@ -9559,20 +10945,21 @@ namespace UE::Mutable::Private
 				{
 					bParameterFound = true;
 
-					const TVariant<FOperation::ADDRESS, TManagedPtr<const FImage>> ImageParameter = ImageParameterData->ImageParameter;
-					if (ImageParameter.IsType<FOperation::ADDRESS>())
+					const TVariant<FCacheAddress, TManagedPtr<const FImage>> ImageParameter = ImageParameterData->ImageParameter;
+					if (ImageParameter.IsType<FCacheAddress>())
 					{
-						OpHeapData.MaterialBreak.ImageAddress = ImageParameter.Get<FOperation::ADDRESS>();
+						const FCacheAddress ImageAddress(ImageParameter.Get<FCacheAddress>().At, Item);
 
-						AddOp(FScheduledOp(Item.At, Item, 2, HeapDataIndex), 
-							FScheduledOp(OpHeapData.MaterialBreak.ImageAddress, Item));
+						OpHeapData.CacheAddress = ImageAddress;
+
+						AddOp(FScheduledOp(Item.At, Item, 2, HeapDataIndex), FScheduledOp(ImageAddress));
 					}
 					else
 					{
 						StoreImageDesc(Item, FExtendedImageDesc{});
 					}
 				}
-				else if (const UMaterialInterface* MaterialInterface = Material->PassthroughObject.Get())
+				else if (const TStrongObjectPtr<UMaterialInterface> MaterialInterface = GetPassthroughObjectIfCompleted(Material->PassthroughObject); MaterialInterface.IsValid())
 				{
 					UTexture* ParameterValue = nullptr;
 					FHashedMaterialParameterInfo ParameterInfo;
@@ -9598,19 +10985,9 @@ namespace UE::Mutable::Private
 			}
 			case 2:
 			{
-				FCacheAddress CacheMaterialOp(Args.Material, Item);
-				CacheMaterialOp.Type =  static_cast<uint16>(FScheduledOp::EType::Full);
+				const FScheduledOpData& OpHeapData = HeapData[Item.CustomState];
 
-				FScheduledOpData& OpHeapData = HeapData[Item.CustomState];
-
-				TManagedPtr<const FMaterial> Material = StaticCastManagedPtr<const FMaterial>(OpHeapData.Resource);
-				FOperation::ADDRESS ImageAddress = OpHeapData.MaterialBreak.ImageAddress;
-
-				const FName& ParameterName = Program.ConstantNames[Args.ParameterName];
-				const FParameterKey ParameterKey = { ParameterName, Args.LayerIndex };
-				const FMaterial::FImageParameterData* ImageParameterData = Material->ImageParameters.Find(ParameterKey);
-					
-				StoreImageDesc(Item, LoadImageDesc(FCacheAddress(ImageAddress, Item)));
+				StoreImageDesc(Item, LoadImageDesc(OpHeapData.CacheAddress));
 				break;
 			}
 
@@ -9623,39 +11000,62 @@ namespace UE::Mutable::Private
 
 		case EOpType::IM_PARAMETER_FROM_MATERIAL:
 		{
-			check(Item.Stage == 0);
-
 			const FOperation::MaterialBreakImageParameterArgs Args = Program.GetOpArgs<FOperation::MaterialBreakImageParameterArgs>(Item.At);
-
-			TSharedPtr<FRangeIndex> Index = BuildCurrentOpRangeIndex(Item, Args.MaterialParameter);
-
-			// Get material parameter from the array of parameters
-			UMaterialInterface* MaterialInterface = Parameters.GetMaterialValue(Args.MaterialParameter, Index.Get());
-
-			// Get the texture parameter name
-			const FName& ParameterName = Program.ConstantNames[Args.ParameterName];
-
-			UTexture* Image = nullptr;
-
-			// Get the parameter texture from the UMaterial
-			if (MaterialInterface)
+			switch (Item.Stage)
 			{
-				FHashedMaterialParameterInfo ParameterInfo;
-				ParameterInfo.Name = FScriptName(ParameterName);
-				ParameterInfo.Index = (int32)Args.LayerIndex;
-				ParameterInfo.Association = ParameterInfo.Index == INDEX_NONE ? GlobalParameter : LayerParameter;
+			case 0:
+			{
+				// The descriptor comes from the resolved engine material, so the object has to be fully loaded.
+				FScheduledOp FullObjectOp(Args.MaterialObject, Item);
+				FullObjectOp.Type = static_cast<uint16>(FScheduledOp::EType::Full);
 
-				MaterialInterface->GetTextureParameterValue(ParameterInfo, Image);
+				AddOp(FScheduledOp(Item.At, Item, 1), FullObjectOp);
+				break;
 			}
 
-			if (Image)
+			case 1:
 			{
-				StoreImageDesc(Item, GetExternalImageDesc(Image));
+				AddOpAfterObjectResolves(FScheduledOp(Item.At, Item, 2), FCacheAddress(Args.MaterialObject, Item.ExecutionOptions));
+
+				break;
 			}
-			else
+
+			case 2:
 			{
-				StoreImageDesc(Item, FExtendedImageDesc{});
+				TStrongObjectPtr<UObject> Object = LoadResolvedObject(FCacheAddress(Args.MaterialObject, Item.ExecutionOptions));
+				UMaterialInterface* MaterialInterface = Cast<UMaterialInterface>(Object.Get());
+
+				// Get the texture parameter name
+				const FName& ParameterName = Program.ConstantNames[Args.ParameterName];
+
+				UTexture* Image = nullptr;
+
+				// Get the parameter texture from the UMaterial
+				if (MaterialInterface)
+				{
+					FHashedMaterialParameterInfo ParameterInfo;
+					ParameterInfo.Name = FScriptName(ParameterName);
+					ParameterInfo.Index = (int32)Args.LayerIndex;
+					ParameterInfo.Association = ParameterInfo.Index == INDEX_NONE ? GlobalParameter : LayerParameter;
+
+					MaterialInterface->GetTextureParameterValue(ParameterInfo, Image);
+				}
+
+				if (Image)
+				{
+					StoreImageDesc(Item, GetExternalImageDesc(Image));
+				}
+				else
+				{
+					StoreImageDesc(Item, FExtendedImageDesc{});
+				}
+				break;
 			}
+
+			default:
+				check(false);
+			}
+
 			break;
 		}
 

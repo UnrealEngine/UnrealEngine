@@ -1,13 +1,21 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 #pragma once
 
 #if !COMPILE_WITHOUT_UNREAL_SUPPORT
+#include "Chaos/Declares.h"
 #include "Chaos/Core.h"
 #include "Chaos/CollectionPropertyFacade.h"
 #include "Chaos/PBDSoftsEvolutionFwd.h"
 #include "Chaos/PBDSoftsSolverParticles.h"
 #include "Chaos/SoftsSolverParticlesRange.h"
 #include "Containers/Set.h"
+
+namespace Chaos
+{
+	class FDebugDrawHandle;
+}
+struct FDeformableDebugDrawParams;
 
 namespace Chaos::Softs
 {
@@ -33,6 +41,10 @@ namespace Chaos::Softs
 		const TArray<TVec2<int32>>& GetConstraints() const { return Constraints; }
 		const TSet<int32>* GetVertexSet() const { return VertexSetNoOffset; }
 		FSolverReal GetRadius() const { return Radius; }
+
+#if CHAOS_DEBUG_DRAW
+		CHAOS_API void DebugDraw(const FSolverParticlesRange& Particles, const Chaos::FDebugDrawHandle& Handle, const FDeformableDebugDrawParams& Params) const;
+#endif
 
 	protected:
 		TArray<TVec2<int32>> Constraints;

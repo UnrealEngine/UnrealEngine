@@ -14,6 +14,14 @@ services:
     ports:
     - "9000:9000"
     - "9001:9001" 
+  redis:
+    image: redis
+    restart: always
+    command: redis-server --requirepass 1cea56e1-c66c-41d3-92ac-79966145c1b5 
+    networks:
+    - network_bridge
+    ports:
+    - "6379:6379"  
   mongo:
     image: mongo
     # Use to disable logging which can be spammy but also useful

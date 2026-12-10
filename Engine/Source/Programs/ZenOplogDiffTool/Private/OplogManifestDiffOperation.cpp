@@ -1,10 +1,11 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "OplogManifestDiffOperation.h"
 #include "ZenOplogDiffLogging.h"
 #include "Experimental/DiffCompactBinary.h"
 #include "Experimental/ZenOplogDiff.h"
-#include "Async/TaskGraphInterfaces.h"
+#include "Tasks/Task.h"
 
 FOplogManifestDiff::FOplogManifestDiff(FString Manifest1, FString Manifest2)
 	: ManifestToDiff1(Manifest1)
@@ -28,9 +29,9 @@ IOplogDiffOperation::ERunningState FOplogManifestDiff::Run()
 bool FOplogManifestDiff::LoadManifests()
 {
 	UE_LOGF(LogZenOplogDiffTool, Display, "Loading oplogs...");
-	FGraphEventArray LoadingTasks;
+	TArray<UE::Tasks::FTask> LoadingTasks;
 	TAtomic<bool> bLoadedOk = true;
-	LoadingTasks.Add(FFunctionGraphTask::CreateAndDispatchWhenReady([this, &bLoadedOk]()
+	LoadingTasks.Add(UE::Tasks::Launch(UE_SOURCE_LOCATION, [this, &bLoadedOk]()
 	{
 		UE::FLoadOplogManifestResult LoadedManifest1 = UE::LoadOplogManifestFromFile(ManifestToDiff1);
 		if (LoadedManifest1.Result != UE::FLoadOplogManifestResult::EStatus::Ok)
@@ -43,7 +44,7 @@ bool FOplogManifestDiff::LoadManifests()
 			Manifest1 = MoveTemp(*LoadedManifest1.Manifest);
 		}
 	}));
-	LoadingTasks.Add(FFunctionGraphTask::CreateAndDispatchWhenReady([this, &bLoadedOk]()
+	LoadingTasks.Add(UE::Tasks::Launch(UE_SOURCE_LOCATION, [this, &bLoadedOk]()
 	{
 		UE::FLoadOplogManifestResult LoadedManifest2 = UE::LoadOplogManifestFromFile(ManifestToDiff2);
 		if (LoadedManifest2.Result != UE::FLoadOplogManifestResult::EStatus::Ok)
@@ -56,7 +57,7 @@ bool FOplogManifestDiff::LoadManifests()
 			Manifest2 = MoveTemp(*LoadedManifest2.Manifest);
 		}
 	}));
-	FTaskGraphInterface::Get().WaitUntilTasksComplete(LoadingTasks);
+	UE::Tasks::Wait(LoadingTasks);
 
 	return bLoadedOk;
 }

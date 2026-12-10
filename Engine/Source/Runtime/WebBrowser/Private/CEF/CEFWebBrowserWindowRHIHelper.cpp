@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "CEFWebBrowserWindowRHIHelper.h"
 #include "WebBrowserLog.h"
@@ -171,33 +172,35 @@ FSlateUpdatableTexture* FCEFWebBrowserWindowRHIHelper::ResizeSlateUpdatableTextu
 {
 #if WITH_ENGINE
 #if PLATFORM_WINDOWS
-	if (!SlateTexture)
-	{
-		UE_LOGF(LogWebBrowser, Error, "FCEFWebBrowserWindowRHIHelper::ResizeSlateUpdatableTexture() - invalid SlateTexture!");
-		return nullptr;
-	}
-
 	if (TextureSize.X <= 0 || TextureSize.Y <= 0)
 	{
-		UE_LOGF(LogWebBrowser, Error, "FCEFWebBrowserWindowRHIHelper::ResizeSlateUpdatableTexture() - invalid SlateTexture!");
-		return nullptr;
+		UE_LOGF(LogWebBrowser, Error, "FCEFWebBrowserWindowRHIHelper::ResizeSlateUpdatableTexture() - invalid TextureSize %dx%d!", TextureSize.X, TextureSize.Y);
+		return SlateTexture;
 	}
 
-	if (!EnsureShareable(SlateTexture))
-	{
-		UE_LOGF(LogWebBrowser, Error, "FCEFWebBrowserWindowRHIHelper::ResizeSlateUpdatableTexture() - SlateTexture not shareable!");
-		ReleaseSlateUpdatableTexture(SlateTexture);
-		return nullptr;
-	}
-
-	if (SlateTexture->GetSlateResource()->GetWidth() == TextureSize.X && SlateTexture->GetSlateResource()->GetHeight() == TextureSize.Y)
+	if (SlateTexture && SlateTexture->GetSlateResource()->GetWidth() == TextureSize.X && SlateTexture->GetSlateResource()->GetHeight() == TextureSize.Y)
 	{
 		return SlateTexture;
 	}
 
 	FSlateUpdatableTexture* NewSlateTexture = CreateSlateUpdatableTexture(TextureSize);
-	// Needed so we can copy the existing contents in the new texture now
+	// Initializes the new texture so the old contents can be copied into it now, and the old texture too: a browser
+	// creates its first texture moments before its first resize, and that initialization may not have run yet.
 	FlushRenderingCommands();
+
+	if (!SlateTexture)
+	{
+		// A texture lost earlier: start again rather than leave the browser without one for good.
+		return NewSlateTexture;
+	}
+
+	if (!EnsureShareable(SlateTexture))
+	{
+		// The old contents cannot be copied over; the new texture starts empty.
+		UE_LOGF(LogWebBrowser, Warning, "FCEFWebBrowserWindowRHIHelper::ResizeSlateUpdatableTexture() - SlateTexture not shareable, its contents are not kept");
+		ReleaseSlateUpdatableTexture(SlateTexture);
+		return NewSlateTexture;
+	}
 
 	FIntRect DirtyRect = {
 		0,

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #if WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR
 
@@ -9,9 +10,11 @@
 
 #include "GameFeaturePluginOperationResult.h"
 #include "GameFeaturePluginStateMachine.h"
-#include "GameFeaturePluginTestsHelper.h"
 #include "GameFeaturesSubsystem.h"
 #include "GameFeatureTypes.h"
+#include "Tests/GameFeaturePluginTestHelper.h"
+
+using namespace UE::GameFeatures::Testing;
 
 DEFINE_LATENT_AUTOMATION_COMMAND_ONE_PARAMETER(FWaitForTrue, bool*, bVariableToWaitFor);
 bool FWaitForTrue::Update()

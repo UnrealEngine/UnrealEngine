@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -41,6 +42,7 @@ struct FClientApiWrapper
 		Connection->SetBreak(&KeepAlive);
 	}
 
+	std::atomic<bool> bCanCancel = true;
 	std::atomic<bool> bIsReady = true;
 	FSTP4KeepAlive KeepAlive;
 	TUniquePtr<ClientApi> Connection;
@@ -64,13 +66,14 @@ class FConnectionPool
 public:
 	FConnectionPool() = default;
 	~FConnectionPool();
-	TUniquePtr<FP4Connection> GetAvailableConnection();	
+	TUniquePtr<FP4Connection> GetAvailableConnection(bool bCanCancel = true);
 	void CancelCurrentRequests();
+	bool HasCancellableRequests() const;
 private:
 	int32 CreateConnection();
 	std::atomic<bool> bConnectionFailed = false;
 	TArray<TUniquePtr<FClientApiWrapper>> P4Connections;
-	FCriticalSection Mutex;
+	mutable FCriticalSection Mutex;
 };
 
 class FSubmitToolPerforce final : public ISTSourceControlService
@@ -85,7 +88,7 @@ public:
 	virtual void GetGroups(const FOnGroupsGet::FDelegate& Callback) override;
 	virtual void GetUsersAndGroups(const FOnUsersAndGroupsGet::FDelegate& Callback) override;
 
-	virtual UE::Tasks::TTask<bool> DownloadFiles(TArray<FString>&& FilePaths, TMap<FString, FSharedBuffer>& OutFileBuffers, bool bSilentErrors = false) override;
+	virtual UE::Tasks::TTask<bool> DownloadFiles(TArray<FString>&& FilePaths, TSharedPtr<TMap<FString, FSharedBuffer>> OutFileBuffers, bool bSilentErrors = false) override;
 
 	virtual const TArray<TSharedPtr<FUserData>>& GetRecentUsers() const override;
 	virtual void AddRecentUser(TSharedPtr<FUserData>& User) override;
@@ -101,6 +104,7 @@ public:
 	virtual int32 GetDepotStreamDepth(const FString& InDepotName) override;
 	virtual const FAuthTicket& GetAuthTicket() override;
 	virtual void RequestCancel() override;
+	virtual bool CanCancel() const override;
 	virtual bool IsBusy() const override;
 			
 protected:

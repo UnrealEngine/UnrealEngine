@@ -1,10 +1,13 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 	VertexFactory.cpp: Vertex factory implementation
 =============================================================================*/
 
 #include "VertexFactory.h"
+#include "LateShaderRegistration.h"
+#include "ShaderCore.h"
 #include "PipelineStateCache.h"
 #include "RHICommandList.h"
 #include "ShaderCompilerCore.h"
@@ -144,10 +147,35 @@ FVertexFactoryType::FVertexFactoryType(
 
 	// This will trigger if an IMPLEMENT_VERTEX_FACTORY_TYPE was in a module not loaded before InitializeShaderTypes
 	// Vertex factory types need to be implemented in modules that are loaded before that
-	checkf(!bVertexFactoriesInitialized, TEXT("VF type was loaded after engine init, use ELoadingPhase::PostConfigInit on your module to cause it to load earlier."));
+	checkf(GAllowLateShaderRegistration || !bVertexFactoriesInitialized, TEXT("VF type was loaded after engine init, use ELoadingPhase::PostConfigInit on your module to cause it to load earlier."));
+
+	checkf(!GAllowLateShaderRegistration || !GetVFTypeMap().Contains(HashedName), TEXT("Two vertex factory types with the same name %s found!"), InName);
 
 	// Add this vertex factory type to the global list.
-	GlobalListLink.LinkHead(GetTypeList()); 
+#if WITH_EDITOR
+	if (UE::LateShaderRegistration::Private::ShouldStageLateTypes())
+	{
+		UE::LateShaderRegistration::Private::StageLateType(this, [this]() { AddToTypeLists(); });
+		return;
+	}
+#endif
+	AddToTypeLists();
+}
+
+FVertexFactoryType::~FVertexFactoryType()
+{
+#if WITH_EDITOR
+	if (UE::LateShaderRegistration::Private::UnstageLateType(this))
+	{
+		return;
+	}
+#endif
+	RemoveFromTypeLists();
+}
+
+void FVertexFactoryType::AddToTypeLists()
+{
+	GlobalListLink.LinkHead(GetTypeList());
 	GetVFTypeMap().Add(HashedName, this);
 
 	if (IsUsedWithMaterials())
@@ -160,7 +188,7 @@ FVertexFactoryType::FVertexFactoryType(
 	++NumVertexFactories;
 }
 
-FVertexFactoryType::~FVertexFactoryType()
+void FVertexFactoryType::RemoveFromTypeLists()
 {
 	GlobalListLink.Unlink();
 	verify(GetVFTypeMap().Remove(HashedName) == 1);
@@ -176,6 +204,15 @@ FVertexFactoryType::~FVertexFactoryType()
 	check(NumVertexFactories > 0u);
 	--NumVertexFactories;
 }
+
+#if WITH_EDITOR
+void FLateShaderRegistrationAccess::Restage(FVertexFactoryType* Type)
+{
+	check(IsInGameThread());
+	Type->RemoveFromTypeLists();
+	UE::LateShaderRegistration::Private::StageLateType(Type, [Type]() { Type->AddToTypeLists(); });
+}
+#endif // WITH_EDITOR
 
 bool FVertexFactoryType::CheckManualVertexFetchSupport(ERHIFeatureLevel::Type InFeatureLevel)
 {
@@ -347,36 +384,28 @@ void FVertexFactory::ReleaseRHI()
 	PositionAndNormalStream.Empty();
 }
 
-bool FVertexFactory::AddPrimitiveIdStreamElement(EVertexInputStreamType InputStreamType, FVertexDeclarationElementList& Elements, uint8 AttributeIndex, uint8 AttributeIndex_Mobile)
+bool FVertexFactory::AddPrimitiveIdStreamElement(EVertexInputStreamType InputStreamType, FVertexDeclarationElementList& Elements, uint8 AttributeIndex)
 {
-	if (GetType()->SupportsPrimitiveIdStream() && UseGPUScene(GMaxRHIShaderPlatform))
+	if (GetType()->SupportsGPUScene(GMaxRHIFeatureLevel))
 	{
-		// mobile PrimitiveId stream should either disabled or same as desktop
-		check(AttributeIndex_Mobile == 0xff || AttributeIndex == AttributeIndex_Mobile);
-
-		if (GMaxRHIFeatureLevel > ERHIFeatureLevel::ES3_1 || AttributeIndex_Mobile != 0xff)
+		// UniformView path does not use PrimitiveId stream, we still need to set it to a non-negative index
+		int32 AddedStreamIndex = TNumericLimits<int8>::Max();
+		if (!PlatformGPUSceneUsesUniformBufferView(GMaxRHIShaderPlatform))
 		{
-			// UniformView path does not use PrimitiveId stream, we still need to set it to a non-negative index
-			int32 AddedStreamIndex = 0;
-			if (!PlatformGPUSceneUsesUniformBufferView(GMaxRHIShaderPlatform))
-			{
-				// When the VF is used for rendering in normal mesh passes, this vertex buffer and offset will be overridden
-				Elements.Add(AccessStreamComponent(FVertexStreamComponent(&GPrimitiveIdDummy, 0, 0, 0u, VET_UInt, EVertexStreamUsage::Instancing), AttributeIndex, InputStreamType));
-				AddedStreamIndex = Elements.Last().StreamIndex;
-			}
-			
-			SetPrimitiveIdStreamIndex(GMaxRHIFeatureLevel, InputStreamType, AddedStreamIndex);
-			
-			if (GIsEditor && (AttributeIndex_Mobile != 0xff && GMaxRHIFeatureLevel != ERHIFeatureLevel::ES3_1))
-			{
-				SetPrimitiveIdStreamIndex(ERHIFeatureLevel::ES3_1, InputStreamType, AddedStreamIndex);
-			}
+			// When the VF is used for rendering in normal mesh passes, this vertex buffer and offset will be overridden
+			Elements.Add(AccessStreamComponent(FVertexStreamComponent(&GPrimitiveIdDummy, 0, 0, 0u, VET_UInt, EVertexStreamUsage::Instancing), AttributeIndex, InputStreamType));
+			AddedStreamIndex = Elements.Last().StreamIndex;
 		}
 
+		SetPrimitiveIdStreamIndex(InputStreamType, AddedStreamIndex);
 		return true;
 	}
-
 	return false;
+}
+
+bool FVertexFactory::AddPrimitiveIdStreamElement(EVertexInputStreamType InputStreamType, FVertexDeclarationElementList& Elements, uint8 AttributeIndex, uint8 AttributeIndex_Mobile)
+{
+	return AddPrimitiveIdStreamElement(InputStreamType, Elements, AttributeIndex);
 }
 
 FVertexElement FVertexFactory::AccessStreamComponent(const FVertexStreamComponent& Component, uint8 AttributeIndex, EVertexInputStreamType InputStreamType)

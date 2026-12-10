@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -55,6 +56,8 @@ public:
 private:
 	//~ Begin UObject Interface
 #if WITH_EDITOR
+	virtual void PostLoad() override;
+	virtual void BeginDestroy() override;
 	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 	//~ End UObject Interface
 
@@ -66,6 +69,7 @@ private:
 	virtual TArray<TPair<FText, FText>> GetStats() const override;
 	virtual USkinnedAsset* GetSkinnedAssetDependency() const override;
 #endif  // #if WITH_EDITOR
+	virtual FGuid GetRenderDataKeyGuid() const override;
 	virtual void RefreshBoneMapping(USkeletalMesh* SkeletalMesh) override;
 	virtual bool IsValid() const override
 	{
@@ -76,6 +80,7 @@ private:
 
 #if WITH_EDITOR
 	void OnModelChanged();
+	void OnPostMeshCached(USkeletalMesh* SkeletalMesh);
 
 	FName GetClothSimulationModelName() const;
 	FGuid GetClothSimulationModelGuid() const;

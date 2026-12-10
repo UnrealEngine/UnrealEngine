@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 #pragma once
 
 #include "UObject/WeakObjectPtr.h"
@@ -17,6 +18,35 @@ namespace Audio
 	 * Typed identifier for Audio Device Id
 	 */
 	using FDeviceId = uint32;
+
+	/**
+	 * How an audio device renders. NonRealtime and Deterministic devices render offline, when they're
+	 * updated, rather than at the pace of an output endpoint.
+	 */
+	enum class EDeviceRenderMode : uint8
+	{
+		// Renders to an output endpoint in real time.
+		Realtime,
+		// Renders offline.
+		NonRealtime,
+		// Renders offline, and aims to produce the same samples for the same game input.
+		Deterministic
+	};
+
+	inline const TCHAR* DeviceRenderModeToString(EDeviceRenderMode InRenderMode)
+	{
+		switch (InRenderMode)
+		{
+			case EDeviceRenderMode::Realtime:
+				return TEXT("Realtime");
+			case EDeviceRenderMode::NonRealtime:
+				return TEXT("NonRealtime");
+			case EDeviceRenderMode::Deterministic:
+				return TEXT("Deterministic");
+			default:
+				return TEXT("Unknown");
+		}
+	}
 }
 
 class FAudioDevice;

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "RigVMTrait_OverrideVariables.h"
 #include "VariableOverrides.h"
@@ -69,7 +70,7 @@ void FRigVMTrait_OverrideVariablesForAsset::GenerateOverrides(const FRigVMTraitS
 		TArray<UE::UAF::FVariableOverrides::FOverride> AssetOverrides;
 		AssetOverrides.Reserve(NumVariables);
 
-		const FInstancedPropertyBag& PropertyBag = Asset->GetVariableDefaults();
+		const FInstancedPropertyBag& PropertyBag = Asset->GetInternalVariableDefaults();
 		for (int32 VariableIndex = 0; VariableIndex < NumVariables; ++VariableIndex)
 		{
 			const FAnimNextVariableOverrideInfo& OverrideInfo = Overrides[VariableIndex];

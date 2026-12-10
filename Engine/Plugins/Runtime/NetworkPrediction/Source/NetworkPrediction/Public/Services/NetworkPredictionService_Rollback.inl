@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -11,7 +12,7 @@
 
 namespace NetworkPredictionCVars
 {
-	NETSIM_DEVCVAR_SHIPCONST_INT(ForceReconcile,			0, "np.ForceReconcile",				"Force a single reconcile back to the last server-acknoledged frame. When used with np.ForceReconcileExtraFrames, additional frames can be rolled back. No effect on server. Resets after use.");
+	NETSIM_DEVCVAR_SHIPCONST_INT(ForceReconcile,			0, "np.ForceReconcile",				"Force a single reconcile back to the last server-acknowledged frame. When used with np.ForceReconcileExtraFrames, additional frames can be rolled back. No effect on server. The next fixed-tick predicted client simulation that receives a server update consumes it, resetting it to 0 and logging which simulation did. Until then it stays at 1, for example with no simulation, only simulated proxies, or a stalled server.");
 	NETSIM_DEVCVAR_SHIPCONST_INT(ForceReconcileExtraFrames, 0, "np.ForceReconcileExtraFrames",	"Roll back this extra number of frames during the next targeted reconcile. Must be positive and reasonable given the buffer sizes.");
 	NETSIM_DEVCVAR_SHIPCONST_INT(SkipReconcile,				0, "np.SkipReconcile",				"Skip all reconciles");
 	NETSIM_DEVCVAR_SHIPCONST_INT(PrintReconciles,			0, "np.PrintReconciles",			"Print reconciles to log");
@@ -101,6 +102,7 @@ public:
 				}
 
 				NetworkPredictionCVars::SetForceReconcile(0); // reset
+				UE_LOGF(LogNetworkPrediction, Display, "np.ForceReconcile consumed by %ls (TraceID=%d, RollbackFrame=%i).", ModelDef::GetName() ? ModelDef::GetName() : TEXT("unnamed ModelDef"), ClientRecvData.TraceID, RollbackFrame);
 			}
 			else if (FNetworkPredictionDriver<ModelDef>::ShouldReconcile(InstanceData.Info.Driver, SyncAuxType(LocalFrameData.SyncState, LocalFrameData.AuxState), SyncAuxType(ClientRecvData.SyncState, ClientRecvData.AuxState)))
 			{
@@ -147,7 +149,7 @@ public:
 		return RollbackFrame;
 	}
 
-	void PreStepRollback(const FNetSimTimeStep& Step, const FServiceTimeStep& ServiceStep, const int32 Offset, const bool bFirstStepInResim)
+	void PreStepRollback(const FNetSimTimeStep& Step, const FServiceTimeStep& ServiceStep, const int32 Offset, const bool bFirstStepInResim) override
 	{
 		if (bFirstStepInResim)
 		{

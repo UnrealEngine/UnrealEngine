@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "VariablesOutlinerHierarchy.h"
 
@@ -179,6 +180,10 @@ void FVariablesOutlinerHierarchy::CreateItemsForAsset(const UUAFRigVMAssetEditor
 
 					if (FSceneOutlinerTreeItemPtr Item = Mode->CreateItemFor<FVariablesOutlinerStructSharedVariablesItem>(Struct))
 					{
+						if (FVariablesOutlinerStructSharedVariablesItem* StructItem = Item->CastTo<FVariablesOutlinerStructSharedVariablesItem>())
+						{
+							StructItem->WeakSharedVariablesEntry = InSharedVariablesEntry;
+						}
 						OutItems.Add(Item);
 					}
 					
@@ -219,6 +224,10 @@ void FVariablesOutlinerHierarchy::CreateItemsForAsset(const UUAFRigVMAssetEditor
 					
 					if (FSceneOutlinerTreeItemPtr Item = Mode->CreateItemFor<FVariablesOutlinerRigVMAssetSharedVariablesItem>(InSharedVariablesEntry->GetRigVMAsset()))
 					{
+						if (FVariablesOutlinerRigVMAssetSharedVariablesItem* RigVMItem = Item->CastTo<FVariablesOutlinerRigVMAssetSharedVariablesItem>())
+						{
+							RigVMItem->WeakSharedVariablesEntry = InSharedVariablesEntry;
+						}
 						OutItems.Add(Item);
 					}
 
@@ -232,7 +241,6 @@ void FVariablesOutlinerHierarchy::CreateItemsForAsset(const UUAFRigVMAssetEditor
 							{
 								FVariablesOutlinerEntryItem* EntryItem = Item->CastTo<FVariablesOutlinerEntryItem>();
 								EntryItem->WeakSharedVariablesEntry = InSharedVariablesEntry;
-								EntryItem->SetAccessSpecifier(EAnimNextExportAccessSpecifier::Public);
 								OutItems.Add(Item);
 							}
 						}

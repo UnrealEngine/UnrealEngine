@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "ComponentTransformDetails.h"
 
@@ -1212,10 +1213,39 @@ void FComponentTransformDetails::CacheDetails()
 				Rot = (bEditingRotationInUI && !Object->IsTemplate() && FoundRotator) ? *FoundRotator : SceneComponent->GetRelativeRotation();
 				if (bIsAxisDisplayLeftUpForward)
 				{
-					FVector Euler = ConvertFromUnrealSpace_EulerDeg(Rot);
-					Rot = FRotator(Euler.X, Euler.Y, Euler.Z);
-					
-					
+					if (bEditingRotationInUI && CachedLUFDisplayEuler.IsSet())
+					{
+						// During drag: use cached display euler directly (avoids ToLUFEuler singularity)
+						const FVector& Euler = CachedLUFDisplayEuler.GetValue();
+						Rot = FRotator(Euler.X, Euler.Y, Euler.Z);
+					}
+					else if (ExpectedRotationQuat.IsSet())
+					{
+						// Post-commit: compare quat to detect external changes (gizmo, undo)
+						const FQuat CurrentQuat = Rot.Quaternion();
+						if (CurrentQuat.Equals(ExpectedRotationQuat.GetValue(), UE_DOUBLE_KINDA_SMALL_NUMBER)
+							|| CurrentQuat.Equals(-ExpectedRotationQuat.GetValue(), UE_DOUBLE_KINDA_SMALL_NUMBER))
+						{
+							// Quat unchanged, keep cached euler
+							const FVector& Euler = CachedLUFDisplayEuler.GetValue();
+							Rot = FRotator(Euler.X, Euler.Y, Euler.Z);
+						}
+						else
+						{
+							// External change; re-derive
+							ExpectedRotationQuat.Reset();
+							FVector Euler = ConvertFromUnrealSpace_EulerDeg(Rot);
+							Rot = FRotator(Euler.X, Euler.Y, Euler.Z);
+							if (ObjectIndex == 0) { CachedLUFDisplayEuler = Euler; }
+						}
+					}
+					else
+					{
+						// Normal re-derivation
+						FVector Euler = ConvertFromUnrealSpace_EulerDeg(Rot);
+						Rot = FRotator(Euler.X, Euler.Y, Euler.Z);
+						if (ObjectIndex == 0) { CachedLUFDisplayEuler = Euler; }
+					}
 				}
 				Scale = SceneComponent->GetRelativeScale3D();
 
@@ -1437,7 +1467,18 @@ void FComponentTransformDetails::OnSetTransform(ETransformField::Type TransformF
 					{
 						OldComponentRotator = SceneComponent->GetRelativeRotation();
 					}
-					OldComponentValue = ConvertFromUnrealSpace_EulerDeg(OldComponentRotator);
+					if (bIsAxisDisplayLeftUpForward && ObjectIndex == 0 && CachedLUFDisplayEuler.IsSet())
+					{
+						// Use cached LUF display euler to avoid ToLUFEuler's Asin singularity
+						// at Up=+/- 90 deg when merging unchanged axes. The cache is populated
+						// only from ObjectIndex 0, so other objects in a multi-selection must
+						// derive from their own rotator to preserve their own unchanged axes.
+						OldComponentValue = CachedLUFDisplayEuler.GetValue();
+					}
+					else
+					{
+						OldComponentValue = ConvertFromUnrealSpace_EulerDeg(OldComponentRotator);
+					}
 					break;
 				case ETransformField::Scale:
 					OldComponentValue = SceneComponent->GetRelativeScale3D();
@@ -1575,6 +1616,14 @@ void FComponentTransformDetails::OnSetTransform(ETransformField::Type TransformF
 							}
 
 							SceneComponent->SetRelativeRotationExact(NewRotation);
+
+							// Update display caches so subsequent reads skip ToLUFEuler (Asin singularity at Up near +/- 90 deg).
+							if (bIsAxisDisplayLeftUpForward && ObjectIndex == 0)
+							{
+								CachedLUFDisplayEuler = NewComponentValue;
+								CachedRotation.Set(FRotator(NewComponentValue.X, NewComponentValue.Y, NewComponentValue.Z));
+								ExpectedRotationQuat = NewRotation.Quaternion();
+							}
 
 							// If it's a template, propagate the change out to any current instances of the object
 							if (bIsEditingTemplateObject)

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "UAF/ValueRuntime/BoundMapCollection.h"
 
@@ -31,7 +32,7 @@ namespace UE::UAF
 	}
 
 	FBoundMapCollection::FBoundMapCollection(FBoundMapCollection&& Other)
-		: NamedSet(MoveTemp(Other.NamedSet))
+		: NamedSet(Other.NamedSet)
 		, Maps(Other.Maps)
 		, MapCount(Other.MapCount)
 		, MapCapacity(Other.MapCapacity)
@@ -42,11 +43,16 @@ namespace UE::UAF
 		Other.MapCapacity = 0;
 	}
 
-	FBoundMapCollection::FBoundMapCollection(const FAttributeNamedSetPtr& InNamedSet, FReallocFun InReallocFun)
-		: NamedSet(InNamedSet)
+	FBoundMapCollection::FBoundMapCollection(const FNamedSetSchema& InNamedSet, FReallocFun InReallocFun)
+		: NamedSet(&InNamedSet)
 		, ReallocFun(InReallocFun)
 	{
 		check(InReallocFun != nullptr);
+	}
+
+	// Everything stays at its default, which is inert and safe to destroy
+	FBoundMapCollection::FBoundMapCollection(FIntrusiveUnsetOptionalState)
+	{
 	}
 
 	FBoundMapCollection::~FBoundMapCollection()
@@ -96,7 +102,7 @@ namespace UE::UAF
 			// Free anything we might be holding
 			Empty();
 
-			NamedSet = MoveTemp(Other.NamedSet);
+			NamedSet = Other.NamedSet;
 			Maps = Other.Maps;
 			MapCount = Other.MapCount;
 			MapCapacity = Other.MapCapacity;
@@ -114,12 +120,12 @@ namespace UE::UAF
 		return MapCount == 0;
 	}
 
-	const FAttributeNamedSetPtr& FBoundMapCollection::GetNamedSet() const
+	const FNamedSetSchema& FBoundMapCollection::GetNamedSet() const
 	{
-		return NamedSet;
+		return *NamedSet;
 	}
 
-	void FBoundMapCollection::Reset(const FAttributeNamedSetPtr& InNamedSet)
+	void FBoundMapCollection::Reset(const FNamedSetSchema& InNamedSet)
 	{
 		// Free our maps but retain the arrays that contains them
 		for (int32 MapIndex = 0; MapIndex < MapCount; ++MapIndex)
@@ -128,7 +134,7 @@ namespace UE::UAF
 		}
 		MapCount = 0;
 
-		NamedSet = InNamedSet;
+		NamedSet = &InNamedSet;
 	}
 
 	void FBoundMapCollection::Empty()
@@ -145,8 +151,6 @@ namespace UE::UAF
 			MapCount = 0;
 			MapCapacity = 0;
 		}
-
-		NamedSet = nullptr;
 	}
 
 	FReallocFun FBoundMapCollection::GetAllocator() const
@@ -159,23 +163,32 @@ namespace UE::UAF
 		return MapCount;
 	}
 
-	FBoundValueMap* FBoundMapCollection::Add(const FAttributeMappingKey& MappingKey)
+	void FBoundMapCollection::Reserve(int32 Capacity)
 	{
-		if (!NamedSet)
+		if (MapCapacity >= Capacity)
 		{
-			// We are not initialized
-			return nullptr;
+			return;	// Nothing to do, already large enough
 		}
 
-		FAttributeTypedSetPtr TypedSet = NamedSet->FindTypedSet(MappingKey.GetAttributeType());
-		if (!TypedSet)
+		Maps = reinterpret_cast<FMapEntry*>((*ReallocFun)(
+			reinterpret_cast<uint8*>(Maps),
+			sizeof(FMapEntry) * MapCapacity,
+			sizeof(FMapEntry) * Capacity));
+
+		MapCapacity = Capacity;
+	}
+
+	FBoundValueMap* FBoundMapCollection::Add(const FAttributeMappingKey& MappingKey)
+	{
+		const FTypedSetSchema* TypedSet = NamedSet->FindTypedSet(MappingKey.GetAttributeType());
+		if (TypedSet == nullptr)
 		{
 			// Unknown attribute type, it isn't contained within our named set
 			return nullptr;
 		}
 
 		// Use default construction arguments
-		const FBoundValueMap::FConstructArgs Args(TypedSet, MappingKey.GetValueType(), ReallocFun);
+		const FBoundValueMap::FConstructArgs Args(*TypedSet, MappingKey.GetValueType(), ReallocFun);
 
 		// We don't know the concrete type of the map, use indirection to construct it
 		constexpr bool bConstructMap = true;
@@ -185,8 +198,8 @@ namespace UE::UAF
 
 	FBoundValueMap** FBoundMapCollection::AddImpl(const FBoundValueMap::FConstructArgs& Args, bool bConstructMap)
 	{
-		UScriptStruct* AttributeType = Args.TypedSet->GetType();
-		UScriptStruct* ValueType = Args.ValueType;
+		const UScriptStruct* AttributeType = Args.TypedSet.GetType();
+		const UScriptStruct* ValueType = Args.ValueType;
 
 		const FAttributeMappingKey Key(AttributeType, ValueType);
 

@@ -1,11 +1,15 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
 #include "RHIFwd.h"
 #include "SampleConverter/TmvMediaFrameMipBufferFwd.h"
+#include "Templates/Function.h"
 #include "TmvMediaFrameInfo.h"
 #include "TmvMediaShaderDefines.h"
+
+#include <atomic>
 
 #define UE_API TMVMEDIA_API
 
@@ -173,6 +177,22 @@ public:
 	 */
 	UE_API bool IsAllocatedVirtualized() const;
 
+	/**
+	 * Media frame id of the last tile upload, or INDEX_NONE before the first one. Shared-mode buffers are never
+	 * pool-reused, so for those it identifies the frame their pool owner holds.
+	 */
+	int32 GetLastUploadFrameId() const
+	{
+		return LastUploadFrameId.load(std::memory_order_relaxed);
+	}
+
+	/**
+	 * Calls InFunc for every mip buffer whose tiles live in a shared tile pool, for debug tools. Their mip info and residency
+	 * pool binding are set before they are listed and never change, so InFunc may read those; decode threads write the rest.
+	 * Buffers can't be allocated or deleted while it runs, so InFunc must not do either.
+	 */
+	UE_API static void ForEachSharedPoolBuffer(TFunctionRef<void(const FTmvMediaFrameMipBuffer&)> InFunc);
+
 	// --- Render gate -----------------------------------------------------------
 	// Monotonic upload-sequence tracking so the converter doesn't sample a buffer
 	// before its latest decoded tiles have landed in the shader-access buffer
@@ -190,6 +210,7 @@ public:
 	{
 		UploadEnqueuedSeq = 0;
 		UploadRecordedSeq = 0;
+		LastUploadFrameId.store(INDEX_NONE, std::memory_order_relaxed);
 		// Virtualized decode routing is per-frame; start clean for the new owner.
 		PendingDecodeTileCoords.Reset();
 		PendingDecodeTileDstSlots.Reset();
@@ -264,6 +285,9 @@ protected:
 	// CopyTileRegions, RecordedSeq written on the render thread in the copy command.
 	uint64 UploadEnqueuedSeq = 0;
 	uint64 UploadRecordedSeq = 0;
+
+	/** Written by the worker in CopyTileRegions, read by debug tools on other threads. */
+	std::atomic<int32> LastUploadFrameId = INDEX_NONE;
 
 	// Virtualized decode routing (see SetPendingDecodeRouting / GetPendingDecode*).
 	// Set by the reader, read by the decoder via the request's MipBuffer handle;

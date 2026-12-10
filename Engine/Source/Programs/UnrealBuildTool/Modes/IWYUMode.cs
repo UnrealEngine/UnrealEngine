@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 using System;
 using System.Collections.Concurrent;
@@ -13,6 +14,7 @@ using System.Threading.Tasks;
 using EpicGames.Core;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.ObjectPool;
+using OpenTelemetry.Trace;
 using UnrealBuildBase;
 
 // IWYUMode is a mode that can be used to clean up includes in source code. It uses the clang based tool include-what-you-use (IWYU) to figure out what is needed in each .h/.cpp file
@@ -224,12 +226,7 @@ namespace UnrealBuildTool
 	{
 		public static string Name => "IWYU";
 		public static ToolModeOptions Options => ToolModeOptions.XmlConfig | ToolModeOptions.BuildPlatforms | ToolModeOptions.SingleInstance | ToolModeOptions.StartPrefetchingEngine | ToolModeOptions.ShowExecutionTime;
-
-		/// <summary>
-		/// Specifies the file to use for logging.
-		/// </summary>
-		[XmlConfigFile(Category = "BuildConfiguration")]
-		public string? IWYUBaseLogFileName;
+		public static string? BaseLogName => "IWYULog";
 
 		/// <summary>
 		/// Will check out files from p4 and write to disk
@@ -390,19 +387,6 @@ namespace UnrealBuildTool
 			Logger.LogInformation("Running IWYU. {PreviewMode}", bWrite ? "" : "(Preview mode. Add -Write to write modifications to files)");
 			Logger.LogInformation($"====================================================");
 
-			// Fixup the log path if it wasn't overridden by a config file
-			IWYUBaseLogFileName ??= FileReference.Combine(Unreal.EngineProgramSavedDirectory, "UnrealBuildTool", "IWYULog.txt").FullName;
-
-			// Create the log file, and flush the startup listener to it
-			if (!Arguments.HasOption("-NoLog") && !Log.HasFileWriter())
-			{
-				Log.AddFileWriter("DefaultLogTraceListener", new(IWYUBaseLogFileName));
-			}
-			else
-			{
-				Log.RemoveStartupTraceListener();
-			}
-
 			// Create the build configuration object, and read the settings
 			CommandLineArguments BuildArguments = Arguments.Append(new[] { "-IWYU" }); // Add in case it is not added (it is needed for iwyu toolchain)
 			BuildConfiguration BuildConfiguration = new BuildConfiguration();
@@ -461,7 +445,7 @@ namespace UnrealBuildTool
 			Dictionary<string, UEBuildModule> NameToModule = [];
 			List<string> systemPaths = [];
 			{
-				using ITimelineEvent _ = Timeline.ScopeEvent("CreatingTargets");
+				using TelemetrySpan _ = UbtTracer.StartActiveSpan("CreatingTargets");
 				// Create target to be able to traverse all existing modules
 				Logger.LogInformation("Creating BuildTarget for {Target}...", TargetName);
 				UEBuildTarget Target = UEBuildTarget.Create(TargetDescriptors[0], BuildConfiguration, Logger);
@@ -711,7 +695,7 @@ namespace UnrealBuildTool
 
 				// First parse all iwyu files and add main entry to lookup (that is the last entry in each file)
 				Logger.LogInformation("Parsing {IWYUFileCount} .iwyu files...", TocContent.Count);
-				using ITimelineEvent parsingIwyu = Timeline.ScopeEvent("ParsingIwyu");
+				using TelemetrySpan parsingIwyu = UbtTracer.StartActiveSpan("ParsingIwyu");
 				Parallel2.ForEach(TocContent, (IWYUFilePath) =>
 				{
 					string? JsonContent = File.ReadAllText(IWYUFilePath);
@@ -762,7 +746,7 @@ namespace UnrealBuildTool
 						return;
 					}
 				});
-				parsingIwyu.Finish();
+				parsingIwyu.End();
 
 				ConcurrentBag<(IWYUInfo mainInfo, List<IWYUInfo> generatedHeaders)> generatedHeadersToFixup = new();
 
@@ -993,6 +977,7 @@ namespace UnrealBuildTool
 					GetInfo("UObject/ScriptMacros.h", "Source/Runtime/CoreUObject/Public/UObject/ScriptMacros.h"),
 					GetInfo("VerseInteropUtils.h", "Restricted/NotForLicensees/Plugins/Solaris/Source/VerseNative/Public/VerseInteropTypes.h"),
 					GetInfo("Containers/ContainersFwd.h", "Source/Runtime/Core/Public/Containers/ContainersFwd.h"),
+					GetInfo("Containers/EnumAsByteFwd.h", "Source/Runtime/Core/Public/Containers/EnumAsByteFwd.h"),
 					GetInfo("Misc/OptionalFwd.h", "Source/Runtime/Core/Public/Misc/OptionalFwd.h"),
 					GetInfo("Templates/SharedPointerFwd.h", "Source/Runtime/Core/Public/Templates/SharedPointerFwd.h"),
 					GetInfo("Misc/ExpressionParserTypesFwd.h", "Source/Runtime/Core/Public/Misc/ExpressionParserTypesFwd.h"),
@@ -1008,6 +993,7 @@ namespace UnrealBuildTool
 				{ "TSet", SpecialIncludes["Containers/ContainersFwd.h"] },
 				{ "TArray", SpecialIncludes["Containers/ContainersFwd.h"] },
 				{ "TArrayView", SpecialIncludes["Containers/ContainersFwd.h"] },
+				{ "TEnumAsByte", SpecialIncludes["Containers/EnumAsByteFwd.h"] },
 				{ "TOptional", SpecialIncludes["Misc/OptionalFwd.h"] },
 				{ "TSharedPtr", SpecialIncludes["Templates/SharedPointerFwd.h"] },
 				{ "TSharedRef", SpecialIncludes["Templates/SharedPointerFwd.h"] },
@@ -1060,7 +1046,7 @@ namespace UnrealBuildTool
 			Logger.LogInformation("Found {IWYUEntryCount} IWYU entries...", Infos.Count);
 
 			Logger.LogInformation($"Resolving Includes...");
-			using ITimelineEvent resolvingIncludes = Timeline.ScopeEvent("ResolvingIncludes");
+			using TelemetrySpan resolvingIncludes = UbtTracer.StartActiveSpan("ResolvingIncludes");
 
 			ConcurrentDictionary<IWYUInfo, IWYUInfo> IncludedInsideDecl = new();
 			Dictionary<string, IWYUInfo> SkippedHeaders = new();
@@ -1202,9 +1188,9 @@ namespace UnrealBuildTool
 					Infos.TryGetValue(include.Full, out include.Resolved);
 				}
 			});
-			resolvingIncludes.Finish();
+			resolvingIncludes.End();
 
-			using ITimelineEvent parsingSkipped = Timeline.ScopeEvent("ParsingSkippedHeaders");
+			using TelemetrySpan parsingSkipped = UbtTracer.StartActiveSpan("ParsingSkippedHeaders");
 			int InfosCount = Infos.Count;
 			Logger.LogInformation($"Parsing included headers not supporting being compiled...");
 			ParseSkippedHeaders(SkippedHeaders, Infos, PathToModule, NameToModule);
@@ -1219,10 +1205,10 @@ namespace UnrealBuildTool
 				Info.Includes.Clear();
 				Info.ForwardDeclarations.Clear();
 			}
-			parsingSkipped.Finish();
+			parsingSkipped.End();
 
 			Logger.LogInformation($"Generating transitive include lists and forward declaration lists...");
-			using ITimelineEvent generateTransitive = Timeline.ScopeEvent("GenerateTransitiveIncludeLists");
+			using TelemetrySpan generateTransitive = UbtTracer.StartActiveSpan("GenerateTransitiveIncludeLists");
 			ObjectPool<StringBuilder> stacks = ObjectPool.Create<StringBuilder>();
 			Parallel2.ForEach(Infos.Values, Info =>
 			{
@@ -1232,7 +1218,7 @@ namespace UnrealBuildTool
 				CalculateTransitive(Info, Info, stack, Info.TransitiveIncludes, Info.TransitiveForwardDeclarations, false);
 				stacks.Return(stack);
 			});
-			generateTransitive.Finish();
+			generateTransitive.End();
 
 			// If we have built .gen.cpp it means that it is not inlined in another cpp file
 			// And we need to promote the includes needed to the header since we can never modify the .gen.cpp file
@@ -1344,7 +1330,7 @@ namespace UnrealBuildTool
 
 			if (!String.IsNullOrEmpty(ExportMetadataPath))
 			{
-				using ITimelineEvent exportEvent = Timeline.ScopeEvent("ExportMetadata");
+				using TelemetrySpan exportEvent = UbtTracer.StartActiveSpan("ExportMetadata");
 				ExportMetadata(ExportMetadataPath, Infos, NameToModule, systemPaths, TargetDescriptors[0], HeaderDeprecationTag);
 				Logger.LogInformation("Exported IWYU metadata to {Path}", ExportMetadataPath);
 
@@ -1357,12 +1343,12 @@ namespace UnrealBuildTool
 
 			if (bCompare)
 			{
-				using ITimelineEvent compareFiles = Timeline.ScopeEvent("CompareFiles");
+				using TelemetrySpan compareFiles = UbtTracer.StartActiveSpan("CompareFiles");
 				return CompareFiles(Infos, ValidPaths, PathToModule, NameToModule, Logger);
 			}
 			else
 			{
-				using ITimelineEvent updateFiles = Timeline.ScopeEvent("UpdateFiles");
+				using TelemetrySpan updateFiles = UbtTracer.StartActiveSpan("UpdateFiles");
 				return UpdateFiles(Infos, ValidPaths, Logger);
 			}
 		}

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 // This file contains the classes used when converting strings between
 // standards (ANSI, UNICODE, etc.)
@@ -10,7 +11,6 @@
 #include "Containers/ContainerAllocationPolicies.h"
 #include "Containers/Array.h"
 #include "Misc/CString.h"
-#include "Templates/IsArray.h"
 #include "Templates/UnrealTemplate.h"
 #include "Templates/UnrealTypeTraits.h"
 #include "Traits/ElementType.h"
@@ -760,7 +760,7 @@ public:
 		typename FromRangeCharType = std::remove_cv_t<std::remove_pointer_t<decltype(GetData(std::declval<FromRangeType>()))>>
 		UE_REQUIRES(
 			TIsContiguousContainer<FromRangeType>::Value &&
-			!TIsArray<std::remove_reference_t<FromRangeType>>::Value &&
+			!std::is_array_v<std::remove_reference_t<FromRangeType>> &&
 			TIsCharEncodingCompatibleWith<FromRangeCharType, FromType>::Value
 		)
 	>
@@ -891,7 +891,7 @@ public:
 		typename FromRangeCharType = std::remove_cv_t<std::remove_pointer_t<decltype(GetData(std::declval<FromRangeType>()))>>
 		UE_REQUIRES(
 			TIsContiguousContainer<FromRangeType>::Value &&
-			!TIsArray<std::remove_reference_t<FromRangeType>>::Value &&
+			!std::is_array_v<std::remove_reference_t<FromRangeType>> &&
 			TIsCharEncodingCompatibleWith<FromRangeCharType, FromType>::Value
 		)
 	>

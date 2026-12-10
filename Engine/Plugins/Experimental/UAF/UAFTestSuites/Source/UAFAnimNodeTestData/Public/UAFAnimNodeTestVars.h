@@ -1,10 +1,11 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
 #include "CoreMinimal.h"
 #include "Animation/TrajectoryTypes.h"
-#include "UAF/AnimNodeCore/UAFAnimNodeData.h"
+#include "UAF/AnimNodeCore/UAFAnimNodeDesc.h"
 #include "BindableValue/UAFBindableTypes.h"
 #include "UAFAnimNodeTestVars.generated.h"
 
@@ -103,13 +104,15 @@ enum class EUAFAnimNodeTestEnum : uint8
 	Gamma = 2,
 };
 
-USTRUCT(DisplayName = "Test Anim Node", meta=(Hidden))
-struct FUAFTestAnimNodeData : public FUAFAnimNodeData
+USTRUCT(DisplayName = "Test Anim Node")
+struct FUAFTestAnimNodeData : public FUAFAnimNodeDesc
 {
 	GENERATED_BODY()
 
-	// FUAFAnimNodeData impl
-	virtual FUAFAnimNodePtr CreateInstance(FUAFAnimGraphUpdateContext& Context) const override { return nullptr; }
+	// FUAFAnimNodeDesc impl
+	// This description exists only to carry test variables, and thus it makes a node that gives an empty
+	// pose. CreateInstance must always give a valid node.
+	UAFANIMNODETESTDATA_API virtual FUAFAnimNodePtr CreateInstance(FUAFAnimGraphUpdateContext& Context) const override;
 
 	UPROPERTY(EditAnywhere, Category = "NodeData")
 	FBindableBool BoolVal = true;
@@ -158,6 +161,23 @@ struct FUAFTestAnimNodeData : public FUAFAnimNodeData
 
 	UPROPERTY(EditAnywhere, Category = "NodeData")
 	FBindableStruct TransformVal = FBindableStruct(FTransform());
+
+	UPROPERTY(EditAnywhere, Category = "NodeData", meta = (BindableStructType = "/Script/Engine.TransformTrajectory"))
+	FBindableStruct TransformTrajectoryViaMeta;
+
+	// Array element types are restricted via meta tags (elements are default-constructed, so the
+	// type cannot be set from a constructor as it is for the single-property members above).
+	UPROPERTY(EditAnywhere, Category = "NodeData", meta = (BindableStructType = "/Script/Engine.TransformTrajectory"))
+	TArray<FBindableStruct> ArrayOfTrajectories;
+
+	UPROPERTY(EditAnywhere, Category = "NodeData", meta = (BindableObjectType = "/Script/Engine.Actor"))
+	TArray<FBindableObject> ArrayOfActors;
+
+	UPROPERTY(EditAnywhere, Category = "NodeData")
+	TArray<FBindableStruct> ArrayOfAllStructsIsInvalid;
+
+	UPROPERTY(EditAnywhere, Category = "NodeData")
+	TArray<FBindableObject> ArrayOfObjects;
 };
 
 } // namespace UE::UAF

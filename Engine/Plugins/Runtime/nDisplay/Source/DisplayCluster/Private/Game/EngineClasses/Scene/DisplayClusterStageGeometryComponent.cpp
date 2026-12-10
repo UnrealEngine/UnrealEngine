@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Components/DisplayClusterStageGeometryComponent.h"
 
@@ -269,6 +270,10 @@ void UDisplayClusterStageGeometryComponent::GenerateGeometryMap(bool bIsNorthMap
 		RenderSettings.RenderType = EDisplayClusterMeshProjectionOutput::Normals;
 		RenderSettings.ProjectionType = EDisplayClusterMeshProjectionType::Azimuthal;
 		RenderSettings.NormalCorrectionMatrix = FMatrix44f(FRotationMatrix::Make(InverseRootRotation));
+
+		// The map is read back at once and kept until the stage changes, so the screens' shaders must be ready: in the
+		// editor they compile on demand, and a screen whose material isn't ready leaves the map empty
+		RenderSettings.bCompileMissingShaders = true;
 
 		GetSceneViewInitOptions(NormalMapDirection, RenderSettings.ViewInitOptions);
 		GeometryMap.ViewMatrices = FViewMatrices(RenderSettings.ViewInitOptions);

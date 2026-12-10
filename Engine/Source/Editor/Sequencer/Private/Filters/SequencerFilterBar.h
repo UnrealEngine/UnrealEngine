@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -147,6 +148,7 @@ public:
 	virtual bool HasSelectedTracks() const override;
 
 	virtual FSequencerFilterData& GetFilterData() override;
+	virtual const FSequencerFilterData& GetFilterDataForKeying() override;
 
 	virtual const FTextFilterExpressionEvaluator& GetTextFilterExpressionEvaluator() const override;
 	virtual TArray<TSharedRef<ISequencerTextFilterExpressionContext>> GetTextFilterExpressionContexts() const override;
@@ -288,6 +290,20 @@ protected:
 	
 	/** Caches the applied filter state. */
 	FSequencerFilterData FilterData;
+	/** Caches the applied filter state with isolation omitted so view isolation cannot restrict manual keying.
+	 * Only computed when GetFilterDataForKeying() is called while isolation is active. */
+	FSequencerFilterData KeyingFilterData;
+
+	enum class EKeyingDataState : uint8
+	{
+		/** Must be recomputed on the next GetFilterDataForKeying() call */
+		Dirty,
+		/** Computed. No isolation was active, so the view filter data is also correct for keying */
+		UsesViewData,
+		/** Computed. The keying pass with isolation ignored produced KeyingFilterData */
+		Computed,
+	};
+	EKeyingDataState KeyingDataState = EKeyingDataState::Dirty;
 
 	/** Bumped once per FilterNodes() call. See GetFilterSerial(). */
 	uint32 FilterSerial = 0;
@@ -339,9 +355,10 @@ private:
 	 */
 	FName FilterAreaConfigId;
 
+	UE_DEPRECATED_OVERRIDE(5.8, "This function was removed")
 	bool IsFilterBarVisible() const;
 	void ToggleFilterBarVisibilityCommand();
-	
+
 	/** @return Gets the selected IOutlinerExtensions, or all of them if nothing is selected. */
 	TSet<UE::Sequencer::TWeakViewModelPtr<UE::Sequencer::IOutlinerExtension>> GetSelectedTracksOrAll() const;
 
@@ -350,18 +367,36 @@ private:
 
 	/** Binds all commands that the filter bar or its filters handle. */
 	void BindCommands();
-	
+
 	/** New algorithm for filtering nodes. */
 	void EvaluateFilters();
+
+	/** Runs the keying filter pass into KeyingFilterData when isolation requires one.
+	 * Called on demand by GetFilterDataForKeying(). */
+	void EvaluateKeyingFilters();
+
 	/** @return Filter that are active and should be evaluated. */
 	UE::Sequencer::FSequencerFilterContext BuildActiveFilters();
-	/** Do not call directly! Should only be called by FilterNodes(). */
+
+	/**
+	 * Do not call directly! Should only be called by EvaluateFilters() or EvaluateKeyingFilters().
+	 *
+	 * @param InStartNode The node to evaluate, recursing into its children
+	 * @param InFilters The filters that are active and should be evaluated
+	 * @param InOverrides Filter results inherited from ancestor nodes
+	 * @param InOutFilterData The filter data that receives the results of this pass
+	 * @param bEvaluateForKeying True to evaluate for keying, where the hide/isolate filter ignores isolation, as for the keying filter data
+	 * @param bApplyFilterSideEffects True to allow side effects beyond the filter data, such as auto-expanding passing tracks
+	 */
 	bool FilterNodesRecursive(
 		const UE::Sequencer::TViewModelPtr<UE::Sequencer::IOutlinerExtension>& InStartNode,
 		const UE::Sequencer::FSequencerFilterContext& InFilters,
-		const UE::Sequencer::FRecursiveFilterOverrides& InOverrides
-		);
-	
+		const UE::Sequencer::FRecursiveFilterOverrides& InOverrides,
+		FSequencerFilterData& InOutFilterData,
+		bool bEvaluateForKeying,
+		bool bApplyFilterSideEffects
+	);
+
 	/** Invoked when the text filter changes. */
 	void HandleTextFilterChanged();
 };

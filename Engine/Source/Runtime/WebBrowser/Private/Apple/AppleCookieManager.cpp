@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "AppleCookieManager.h"
 
@@ -12,6 +13,15 @@
 
 #if !PLATFORM_TVOS
 #import "WebKit/WebKit.h"
+
+WKWebsiteDataStore* FAppleCookieManager::GetAssiciatedWebsiteDataStore()
+{
+	if (@available(macOS 14.0, iOS 17.0, *))
+	{
+		return [WKWebsiteDataStore dataStoreForIdentifier: CookieManagerIdentifier];
+	}
+	return [WKWebsiteDataStore defaultDataStore];
+}
 #endif
 
 NSUUID *FAppleCookieManager::CookieManagerIdentifier = [[NSUUID alloc] initWithUUIDString: @"0986df82-fc1b-4dd1-864d-e149a7e79119"];
@@ -42,7 +52,7 @@ void FAppleCookieManager::DeleteCookies(const FString& URL, const FString& Cooki
 	dispatch_async(dispatch_get_main_queue(), ^
 	{
 		// Delete matching cookies
-		WKHTTPCookieStore* Storage = [WKWebsiteDataStore dataStoreForIdentifier: CookieManagerIdentifier].httpCookieStore;
+		WKHTTPCookieStore* Storage = GetAssiciatedWebsiteDataStore().httpCookieStore;
 		bool CapturedURLEmpty = CapturedURL.IsEmpty();
 		
 		[Storage getAllCookies: ^(NSArray<NSHTTPCookie*>* Cookies) 

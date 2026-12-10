@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -16,7 +17,7 @@ public:
 
 	//~ Begin UObject Interface
 	CHAOSCACHING_API virtual void GetAssetRegistryTags(FAssetRegistryTagsContext Context) const override;
-	UE_DEPRECATED(5.4, "Implement the version that takes FAssetRegistryTagsContext instead.")
+	UE_DEPRECATED_OVERRIDE(5.4, "Implement the version that takes FAssetRegistryTagsContext instead.")
 	CHAOSCACHING_API virtual void GetAssetRegistryTags(TArray<FAssetRegistryTag>& OutTags) const override;
 #if WITH_EDITOR
 	CHAOSCACHING_API virtual void PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent);
@@ -35,6 +36,9 @@ public:
 
 	/** Return the max number of frames of all the caches stored in the collection */
 	CHAOSCACHING_API uint32 GetMaxNumFrames() const;
+
+	/** Return the cached time range [earliest start, latest end] across all caches in the collection. */
+	CHAOSCACHING_API void GetCachedTimeRange(float& OutStartTime, float& OutEndTime) const;
 
 	/** Set the interpolation mode on this cache collection */
 	CHAOSCACHING_API void SetInterpolationMode(EChaosCacheInterpolationMode Mode);

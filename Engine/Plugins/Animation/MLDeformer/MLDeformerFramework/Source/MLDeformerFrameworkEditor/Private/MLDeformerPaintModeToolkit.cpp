@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "MLDeformerPaintModeToolkit.h"
 #include "MLDeformerEditorToolkit.h"
@@ -154,7 +155,6 @@ namespace UE::MLDeformer
 	void FMLDeformerPaintModeToolkit::RegisterPalettes()
 	{
 		const FModelingToolsManagerCommands& Commands = FModelingToolsManagerCommands::Get();
-		const TSharedPtr<FUICommandList> CommandList = GetToolkitCommands();
 	
 		ToolkitSections = MakeShared<FToolkitSections>();
 

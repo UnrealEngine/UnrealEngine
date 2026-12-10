@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "PoseSearch/PoseSearchTrajectoryTypes.h"
 #include "Animation/AnimInstanceProxy.h"
@@ -167,9 +168,8 @@ void FPoseSearchQueryTrajectory::DebugDrawTrajectory(const UObject* Owner, const
 {
 #if ENABLE_VISUAL_LOG
 
-	UWorld* World = nullptr;
-	FVisualLogEntry* CurrentEntry = nullptr;
-	if (FVisualLogger::CheckVisualLogInputInternal(Owner, Category.GetCategoryName(), Verbosity, &World, &CurrentEntry) == false)
+	FVisualLogEntry* CurrentEntry = FVisualLogger::GetEntryToWrite(Owner, Category.GetCategoryName(), Verbosity);
+	if (CurrentEntry == nullptr)
 	{
 		return;
 	}

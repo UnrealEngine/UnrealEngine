@@ -1,11 +1,15 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #if WITH_EDITOR
 
+#include "ColorManagement/ColorSpace.h"
 #include "Curves/CurveLinearColorAtlas.h"
 #include "Engine/Engine.h"
 #include "Engine/Font.h"
-#include "MaterialIRInternal.h"
+#include "Engine/SpecularProfile.h"
+#include "Engine/SubsurfaceProfile.h"
+#include "Engine/ToonProfile.h"
 #include "MaterialDomain.h"
 #include "MaterialExpressionIO.h"
 #include "Materials/Material.h"
@@ -117,6 +121,7 @@
 #include "Materials/MaterialExpressionMaterialFunctionCall.h"
 #include "Materials/MaterialExpressionMaterialProxyReplace.h"
 #include "Materials/MaterialExpressionMax.h"
+#include "Materials/MaterialExpressionMeshPaintTextureObject.h"
 #include "Materials/MaterialExpressionMeshPaintTextureReplace.h"
 #include "Materials/MaterialExpressionMin.h"
 #include "Materials/MaterialExpressionModulo.h"
@@ -153,6 +158,7 @@
 #include "Materials/MaterialExpressionPerInstanceCustomData.h"
 #include "Materials/MaterialExpressionPerInstanceFadeAmount.h"
 #include "Materials/MaterialExpressionPerInstanceRandom.h"
+#include "Materials/MaterialExpressionPrimitiveData.h"
 #include "Materials/MaterialExpressionPixelDepth.h"
 #include "Materials/MaterialExpressionPixelNormalWS.h"
 #include "Materials/MaterialExpressionPower.h"
@@ -165,6 +171,7 @@
 #include "Materials/MaterialExpressionSphericalParticleOpacity.h"
 #include "Materials/MaterialExpressionQualitySwitch.h"
 #include "Materials/MaterialExpressionRayTracingQualitySwitch.h"
+#include "Materials/MaterialExpressionRecordTextureStreamingInfo.h"
 #include "Materials/MaterialExpressionReflectionCapturePassSwitch.h"
 #include "Materials/MaterialExpressionReflectionVectorWS.h"
 #include "Materials/MaterialExpressionRequiredSamplersSwitch.h"
@@ -200,6 +207,8 @@
 #include "Materials/MaterialExpressionSkyLightEnvMapSample.h"
 #include "Materials/MaterialExpressionSmoothStep.h"
 #include "Materials/MaterialExpressionSobol.h"
+#include "Materials/MaterialExpressionSparseVolumeTextureObject.h"
+#include "Materials/MaterialExpressionSparseVolumeTextureSample.h"
 #include "Materials/MaterialExpressionSpeedTree.h"
 #include "Materials/MaterialExpressionSphereMask.h"
 #include "Materials/MaterialExpressionSquareRoot.h"
@@ -250,30 +259,33 @@
 #include "Materials/MaterialExpressionFloatToUInt.h"
 #include "Materials/MaterialExternalCodeRegistry.h"
 #include "Materials/MaterialFunctionInterface.h"
+#include "StaticParameterSet.h"
+#include "UObject/StrongObjectPtr.h"
+#include "Async/TaskGraphInterfaces.h"
 #include "Materials/MaterialParameterCollection.h"
 #include "Materials/MaterialExpressionOperator.h"
 #include "Materials/MaterialExpressionAggregate.h"
 #include "Materials/MaterialSharedPrivate.h"
+#include "Materials/MaterialExpressionMainDirectionalLight.h"
 #include "Materials/MaterialExpressionMotionVectorWorldOffsetOutput.h"
+#include "Materials/MaterialExpressionTemporalResponsivenessOutput.h"
 #include "Materials/MaterialExpressionSubsurfaceMediumMaterialOutput.h"
 #include "Materials/MaterialExpressionPostVolumeUserFlagTest.h"
 #include "Materials/MaterialExpressionBindlessSwitch.h"
 #include "Materials/MaterialExpressionSubstrate.h"
 #include "Materials/MaterialExpressionsToMIRCommon.h"
 #include "MaterialShared.h"
-#include "Materials/MaterialIREmitter.h"
-#include "Materials/MaterialIRModule.h"
-#include "Materials/MaterialIRExtern.h"
+#include "Materials/MIR/MIREmitter.h"
+#include "Materials/MIR/MIRModule.h"
+#include "Materials/MIR/MIRExtern.h"
+#include "Materials/MIRToHLSLTranslator.h"
 #include "Misc/MemStackUtility.h"
 #include "RenderUtils.h"
 #include "Shader/Preshader2.h"
 #include "ShaderPlatformConfig.h"
-#include "TextureResource.h"
-#include "ColorManagement/ColorSpace.h"
+#include "SparseVolumeTexture/SparseVolumeTexture.h"
 #include "SubstrateTranslatorCommon.h"
-#include "Engine/SubsurfaceProfile.h"
-#include "Engine/SpecularProfile.h"
-#include "Engine/ToonProfile.h"
+#include "TextureResource.h"
 
 #include "PostProcess/PostProcessMaterialInputs.h"
 
@@ -295,8 +307,9 @@ static FValueRef MaterialExpressionExternalCodeBase_EmitExtern(MIR::FEmitter& Em
 {
 	CheckExternalCodeIdentifierIsValid(InExpression, InExternalCodeIdentifierIndex);
 
+	// Read of leaf extern value -- mark as passthrough to allow scoping of precision markup via FPrecisionCast, to avoid affecting all instances of the value.
 	const FName ExternalCodeIdentifier = InExpression.ExternalCodeIdentifiers[InExternalCodeIdentifierIndex];
-	return Em.Extern<MIR::FExternFromMaterialDecl>({ ExternalCodeIdentifier }, InArguments...);
+	return Em.Extern<MIR::FExternFromMaterialDecl>({ ExternalCodeIdentifier }, InArguments...).AsPassthrough();
 }
 
 template <typename... TArguments>
@@ -306,7 +319,24 @@ static void BuildMaterialExpressionExternalCodeBase(MIR::FEmitter& Em, UMaterial
 	// If the external code expression has only one identifier, evaluate it and flow its result to all expression outputs.
 	if (InExpression.ExternalCodeIdentifiers.Num() == 1)
 	{
-		Em.OutputsWithComponentMask(MaterialExpressionExternalCodeBase_EmitExtern(Em, InExpression, 0, InArguments...));
+		FValueRef ExternValue = MaterialExpressionExternalCodeBase_EmitExtern(Em, InExpression, 0, InArguments...);
+
+		// The "else" case below calls Em.Output, which handles precision markup, but OutputsWithComponentMask does not.  It never calls
+		// Em.Output(int32,FValueRef), and instead directly calls the lower level Em.Output(const FExpressionOutput*, FValueRef).
+		// Handle precision here.
+		const MIR::EPrecisionFlags PrecisionMarkup =
+			(InExpression.Precision == EMaterialExpressionPrecision::Full) ? MIR::EPrecisionFlags::FullRequested :
+			(InExpression.Precision == EMaterialExpressionPrecision::Half) ? MIR::EPrecisionFlags::HalfRequested :
+			MIR::EPrecisionFlags::None;
+
+		if (PrecisionMarkup != MIR::EPrecisionFlags::None)
+		{
+			// We don't want to add precision markup to the canonical version of the external code value, otherwise a single reference
+			// with precision markup affects all instances.  Use a precision cast to avoid this.
+			ExternValue = Em.PrecisionCast(ExternValue, PrecisionMarkup);
+		}
+
+		Em.OutputsWithComponentMask(ExternValue);
 	}
 	else 
 	{
@@ -342,27 +372,203 @@ void UMaterialExpressionMaterialFunctionCall::Build(MIR::FEmitter& Em)
 		OutputMappings[i].Expression  = FunctionOutputs[i].ExpressionOutput.Get();
 		OutputMappings[i].OutputIndex = 0; // Note: UMaterialExpressionFunctionOutput have a single bypass expression output
 	}
-	Em.Subgraph(FunctionInputs.Num(), OutputMappings);
+	const FName ScopeName = MaterialFunction ? MaterialFunction->GetFName() : NAME_None;
+	// Use the deprecated API to pass FunctionParameterInfo
+	// Then material parameters inside layer/blend functions are correctly scoped with {Name, LayerParameter/BlendParameter, Index}.
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	Em.Subgraph(ScopeName, FunctionInputs.Num(), OutputMappings, FunctionParameterInfo);
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+}
+
+// Owns the transient material function call instances that realize the layer/blend chain.
+// TStrongObjectPtr keeps them GC-alive; the array is freed when BuildUserData is destroyed at end of build.
+struct FMaterialLayersTranslationState
+{
+	TArray<TStrongObjectPtr<UMaterialExpressionMaterialFunctionCall>> LayerCallers;
+	TArray<TStrongObjectPtr<UMaterialExpressionMaterialFunctionCall>> BlendCallers;
+};
+
+static void BuildMaterialAttributeLayers(UMaterialExpressionMaterialAttributeLayers& Self, MIR::FEmitter& Em)
+{
+	// Only one MaterialAttributeLayers expression is supported per material.
+	if (Em.BuildUserData().Get<FMaterialLayersTranslationState>())
+	{
+		Em.Error(TEXT("Material has more than one MaterialAttributeLayers expression. Only one is allowed."));
+		return;
+	}
+
+	FMaterialLayersTranslationState* State = Em.BuildUserData().SetNew<FMaterialLayersTranslationState>();
+
+	// Resolve effective layer stack: instance override from the static parameter set, else the expression's defaults.
+	// When an override is present, also stash a copy keyed by FMaterialLayersFunctions for later feedback to FMaterialResource.
+	const FStaticParameterSet* StaticParameters = Em.GetStaticParameterSet();
+	const FMaterialLayersFunctions* EffectiveLayers = &Self.DefaultLayers;
+	{
+		FMaterialLayersFunctions OverrideLayers;
+		if (StaticParameters && StaticParameters->GetMaterialLayers(OverrideLayers))
+		{
+			EffectiveLayers = Em.BuildUserData().New<FMaterialLayersFunctions>(MoveTemp(OverrideLayers));
+		}
+	}
+	const TArray<bool>& LayerStates = EffectiveLayers->EditorOnly.LayerStates;
+
+	if (!Self.ValidateLayerConfiguration(*EffectiveLayers, /*Compiler*/ nullptr, /*bReportErrors*/ true))
+	{
+		Em.Error(TEXT("MaterialAttributeLayers: invalid layer configuration."));
+		return;
+	}
+
+	// Build transient layer callers in build-scoped storage.
+	int32 NumLocalActiveLayerCallers = 0;
+	for (int32 LayerIndex = 0; LayerIndex < EffectiveLayers->Layers.Num(); ++LayerIndex)
+	{
+		if (!EffectiveLayers->Layers[LayerIndex] || !LayerStates[LayerIndex])
+		{
+			continue;
+		}
+
+		UMaterialExpressionMaterialFunctionCall* Caller = NewObject<UMaterialExpressionMaterialFunctionCall>();
+		Caller->MaterialFunction = EffectiveLayers->Layers[LayerIndex];
+		Caller->FunctionParameterInfo.Association = EMaterialParameterAssociation::LayerParameter;
+		Caller->FunctionParameterInfo.Index = LayerIndex;
+		EffectiveLayers->Layers[LayerIndex]->GetInputsAndOutputs(Caller->FunctionInputs, Caller->FunctionOutputs);
+		for (FFunctionExpressionOutput& FunctionOutput : Caller->FunctionOutputs)
+		{
+			Caller->Outputs.Add(FunctionOutput.Output);
+		}
+		// Wire the layers expression Input pin into the first layer caller's first input (base material attributes).
+		if (Caller->FunctionInputs.Num() > 0 && Self.Input.GetTracedInput().Expression)
+		{
+			Caller->FunctionInputs[0].Input = Self.Input;
+		}
+		Caller->UpdateFromFunctionResource();
+
+		Self.WireExtraInputsToCaller(Caller);
+
+		State->LayerCallers.Emplace(Caller);
+		++NumLocalActiveLayerCallers;
+	}
+
+	// Build transient blend callers. Null blend functions are kept as empty entries (opaque layers).
+	int32 NumLocalActiveBlendCallers = 0;
+	for (int32 BlendIndex = 0; BlendIndex < EffectiveLayers->Blends.Num(); ++BlendIndex)
+	{
+		const int32 LayerIndex = BlendIndex + 1;
+		if (LayerIndex >= EffectiveLayers->Layers.Num() || !EffectiveLayers->Layers[LayerIndex] || !LayerStates[LayerIndex])
+		{
+			continue;
+		}
+
+		UMaterialExpressionMaterialFunctionCall* Caller = NewObject<UMaterialExpressionMaterialFunctionCall>();
+		if (EffectiveLayers->Blends[BlendIndex])
+		{
+			Caller->MaterialFunction = EffectiveLayers->Blends[BlendIndex];
+			Caller->FunctionParameterInfo.Association = EMaterialParameterAssociation::BlendParameter;
+			Caller->FunctionParameterInfo.Index = BlendIndex;
+			EffectiveLayers->Blends[BlendIndex]->GetInputsAndOutputs(Caller->FunctionInputs, Caller->FunctionOutputs);
+			for (FFunctionExpressionOutput& FunctionOutput : Caller->FunctionOutputs)
+			{
+				Caller->Outputs.Add(FunctionOutput.Output);
+			}
+			Caller->UpdateFromFunctionResource();
+
+			Self.WireExtraInputsToCaller(Caller);
+		}
+
+		State->BlendCallers.Emplace(Caller);
+		++NumLocalActiveBlendCallers;
+	}
+
+	// Connect blend inputs so each blend mixes (previous result, current layer).
+	if (NumLocalActiveLayerCallers >= 2 && NumLocalActiveBlendCallers >= 1)
+	{
+		UMaterialExpressionMaterialFunctionCall* Blend0 = State->BlendCallers[0].Get();
+		if (Blend0->MaterialFunction)
+		{
+			UMaterialExpressionMaterialAttributeLayers::FBlendCallerMAInputs Slots = UMaterialExpressionMaterialAttributeLayers::ResolveBlendCallerMAInputs(Blend0);
+			if (Slots.Bottom) { Slots.Bottom->Input.Connect(0, State->LayerCallers[0].Get()); }
+			if (Slots.Top) { Slots.Top->Input.Connect(0, State->LayerCallers[1].Get()); }
+		}
+
+		for (int32 LayerIndex = 2; LayerIndex < NumLocalActiveLayerCallers; ++LayerIndex)
+		{
+			UMaterialExpressionMaterialFunctionCall* CurrentBlend = State->BlendCallers[LayerIndex - 1].Get();
+			if (!CurrentBlend->MaterialFunction)
+			{
+				continue;
+			}
+
+			// Active blend input is previous blend, or the direct layer if previous was opaque.
+			UMaterialExpressionMaterialFunctionCall* PrevBlend = State->BlendCallers[LayerIndex - 2].Get();
+			UMaterialExpressionMaterialFunctionCall* BlendInput = PrevBlend->MaterialFunction ? PrevBlend : State->LayerCallers[LayerIndex - 1].Get();
+
+			UMaterialExpressionMaterialAttributeLayers::FBlendCallerMAInputs Slots = UMaterialExpressionMaterialAttributeLayers::ResolveBlendCallerMAInputs(CurrentBlend);
+			if (Slots.Bottom) { Slots.Bottom->Input.Connect(0, BlendInput); }
+			if (Slots.Top) { Slots.Top->Input.Connect(0, State->LayerCallers[LayerIndex].Get()); }
+		}
+	}
+
+	// Pick the terminal expression that produces the final material attributes:
+	// the last blend caller with a non-null function, or the last active layer if none.
+	UMaterialExpressionMaterialFunctionCall* TerminalCaller = nullptr;
+	for (int32 i = NumLocalActiveBlendCallers - 1; i >= 0; --i)
+	{
+		if (State->BlendCallers[i]->MaterialFunction)
+		{
+			TerminalCaller = State->BlendCallers[i].Get();
+			break;
+		}
+	}
+	if (!TerminalCaller && NumLocalActiveLayerCallers > 0)
+	{
+		TerminalCaller = State->LayerCallers[NumLocalActiveLayerCallers - 1].Get();
+	}
+
+	if (!TerminalCaller)
+	{
+		// No active layers: pass through the Input pin.
+		FValueRef InputValue = Em.TryInput(&Self.Input);
+		UE_MIR_CHECKPOINT(Em);
+		Em.Output(0, InputValue ? InputValue : Em.Aggregate(MaterialAttributesAggregate::Get()));
+		return;
+	}
+
+	// Declare this expression as a subgraph whose single output maps to the terminal caller's first output.
+	// NumInputs = 0 because the Input pin is already wired into the first layer caller above.
+	MIR::FSubgraphOutputMapping OutputMapping = {
+		.Expression = TerminalCaller,
+	};
+	Em.Subgraph(NAME_None, 0, { &OutputMapping, 1 });
+}
+
+void UMaterialExpressionMaterialAttributeLayers::Build(MIR::FEmitter& Em)
+{
+	// NewObject + TStrongObjectPtr in the body below are not safe off the game thread.
+	if (IsInGameThread())
+	{
+		BuildMaterialAttributeLayers(*this, Em);
+	}
+	else
+	{
+		FGraphEventRef Task = FFunctionGraphTask::CreateAndDispatchWhenReady(
+			[this, &Em]() { BuildMaterialAttributeLayers(*this, Em); },
+			TStatId(), nullptr, ENamedThreads::GameThread);
+		FTaskGraphInterface::Get().WaitUntilTaskCompletes(Task);
+	}
 }
 
 void UMaterialExpressionFunctionInput::Build(MIR::FEmitter& Em)
 {
+	FValueRef OutputValue{};
+
 	// When inside a function call, find our input index and fetch the caller-provided value.
 	if (UMaterialExpressionMaterialFunctionCall* Call = Cast<UMaterialExpressionMaterialFunctionCall>(Em.GetSubgraphExpression()))
 	{
 		int32 InputIndex = Call->FunctionInputs.IndexOfByPredicate([this](const FFunctionExpressionInput& FI) { return FI.ExpressionInput.Get() == this; });
 		if (InputIndex != INDEX_NONE)
 		{
-			FValueRef CallerValue = bUsePreviewValueAsDefault ? Em.TrySubgraphInput(InputIndex) : Em.SubgraphInput(InputIndex);
+			OutputValue = bUsePreviewValueAsDefault ? Em.TrySubgraphInput(InputIndex) : Em.SubgraphInput(InputIndex);
 			UE_MIR_CHECKPOINT(Em);
-
-			if (CallerValue)
-			{
-				MIR::FType Type = MIR::FType::FromMaterialValueType(GetInputValueType(0));
-				Em.Output(0, Em.Cast(CallerValue, Type));
-				return;
-			}
-			// Optional input not connected, fall through to preview/default.
 		}
 		else
 		{
@@ -371,60 +577,128 @@ void UMaterialExpressionFunctionInput::Build(MIR::FEmitter& Em)
 		}
 	}
 
-	// Not inside a call, or function input not found. Use the preview connection or a default constant.
-	FValueRef OutputValue = Em.TryInput(&Preview);
-	if (OutputValue)
+	// Not inside a call or no provided value. Use the preview connection or a default constant.
+	if (!OutputValue)
 	{
-		Em.Output(0, OutputValue);
-		return;
+		OutputValue = Em.TryInput(&Preview);
 	}
 
-	switch (InputType)
+	// If a Value is available (either from the call or the preview input) cast it to our type.
+	if (OutputValue)
 	{
-		case FunctionInput_Scalar:
-			OutputValue = Em.ConstantFloat(PreviewValue.X);
-			break;
+		MIR::FType Type = MIR::FType::FromMaterialValueType(GetInputValueType(0));
 
-		case FunctionInput_Vector2:
-			OutputValue = Em.ConstantFloat2({ PreviewValue.X, PreviewValue.Y });
-			break;
+		// Compatibility profile: UI prevents connecting an aggregate to a primitive input. But there is legacy content that has that pattern.
+		// The legacy translator "handles" this by selecting the chunk for the compiler's current MaterialAttribute stack entry.
+		// The eager nature of MIR can't fully simulate that, but in compatibility mode we avoid an error by selecting the EmissiveColor slot.
+		// We choose that because that is what legacy translation does when there is no current material attribute on the compiler stack.
+		if (Em.IsCompatibilityProfile() && Type.AsPrimitive() && OutputValue->Type.AsAggregate() == MaterialAttributesAggregate::Get())
+		{
+			const int32 EmissiveColorIndex = MaterialAttributesAggregate::MaterialPropertyToAttributeIndex(MP_EmissiveColor);
+			OutputValue = Em.Subscript(OutputValue, EmissiveColorIndex);
+		}
 
-		case FunctionInput_Vector3:
-			OutputValue = Em.ConstantFloat3({ PreviewValue.X, PreviewValue.Y, PreviewValue.Z });
-			break;
+		if (OutputValue->Type.IsDouble())
+		{
+			// Preserve LWC scalar kind when the input value is LWC.
+			Type = Type.GetPrimitive().ToScalarKind(MIR::EScalarKind::Double);
+		}
 
-		case FunctionInput_Vector4:
-			OutputValue = Em.ConstantFloat4(PreviewValue);
-			break;
+		// Compatibility profile: mirror legacy ValidCast() polymorphic scalar behavior. 
+		// Legacy translator types most scalar-producing expressions as MCT_Float (the bitmask of Float1|2|3|4), 
+		// so ValidCast to MCT_FloatN is a no-op and the scalar stays scalar through the function body. 
+		// The MIR strict cast MIR splats scalar -> vectorN instead.
+		// The different behavior can lead to downstream differences, and cause errors for MIR on legacy materials.
+		const bool bSkipPolymorphicScalarCast = Em.IsCompatibilityProfile() && OutputValue->Type.IsScalar() && Type.IsPrimitive() && Type.GetPrimitive().NumColumns > 1;
 
-		case FunctionInput_Bool:
-		case FunctionInput_StaticBool:
-			OutputValue = Em.ConstantBool(PreviewValue.X != 0.0f);
-			break;
+		// Compatibility profile: legacy ValidCast permits any source type to flow into a MaterialAttributes socket as a pass-through.
+		// In strict provile we error and require explicit type matching for function inputs. 
+		const bool bSkipMaterialAttributesCast = Em.IsCompatibilityProfile() && Type.AsAggregate() == MaterialAttributesAggregate::Get() && OutputValue->Type.AsAggregate() != MaterialAttributesAggregate::Get();
 
-		case FunctionInput_MaterialAttributes:
-			OutputValue = Em.Aggregate(MaterialAttributesAggregate::Get());
-			break;
+		if (!bSkipMaterialAttributesCast && !bSkipPolymorphicScalarCast)
+		{
+			OutputValue = Em.Cast(OutputValue, Type);
+		}
+	}
+	else
+	{
+		switch (InputType)
+		{
+			case FunctionInput_Scalar:
+				OutputValue = Em.ConstantFloat(PreviewValue.X);
+				break;
 
-		case FunctionInput_Texture2D:
-		case FunctionInput_TextureCube:
-		case FunctionInput_Texture2DArray:
-		case FunctionInput_VolumeTexture:
-		case FunctionInput_TextureExternal:
-		case FunctionInput_Substrate:
-			Em.Error(TEXT("Function input of object type requires preview input to be provided."));
-			return;
+			case FunctionInput_Vector2:
+				OutputValue = Em.ConstantFloat2({ PreviewValue.X, PreviewValue.Y });
+				break;
 
-		default:
-			UE_MIR_UNREACHABLE();
+			case FunctionInput_Vector3:
+				OutputValue = Em.ConstantFloat3({ PreviewValue.X, PreviewValue.Y, PreviewValue.Z });
+				break;
+
+			case FunctionInput_Vector4:
+				OutputValue = Em.ConstantFloat4(PreviewValue);
+				break;
+
+			case FunctionInput_Bool:
+			case FunctionInput_StaticBool:
+				OutputValue = Em.ConstantBool(PreviewValue.X != 0.0f);
+				break;
+
+			case FunctionInput_MaterialAttributes:
+				OutputValue = Em.Aggregate(MaterialAttributesAggregate::Get());
+				break;
+
+			case FunctionInput_Texture2D:
+			case FunctionInput_TextureCube:
+			case FunctionInput_Texture2DArray:
+			case FunctionInput_VolumeTexture:
+			case FunctionInput_TextureExternal:
+			case FunctionInput_Substrate:
+				Em.Error(TEXT("Function input of object type requires preview input to be provided."));
+				return;
+
+			default:
+				UE_MIR_UNREACHABLE();
+		}
 	}
 
 	Em.Output(0, OutputValue);
 }
 
+static MIR::EPrecisionFlags GetPrecisionFlags(EMaterialExpressionPrecision Precision)
+{
+	static_assert((uint8)EMaterialExpressionPrecision::Default == 0 && (uint8)EMaterialExpressionPrecision::Full == 1 && (uint8)EMaterialExpressionPrecision::Half == 2);
+
+	static const MIR::EPrecisionFlags PrecisionLookup[3] =
+	{
+		MIR::EPrecisionFlags::None,				// EMaterialExpressionPrecision::Default
+		MIR::EPrecisionFlags::FullRequested,	// EMaterialExpressionPrecision::Full
+		MIR::EPrecisionFlags::HalfRequested		// EMaterialExpressionPrecision::Half
+	};
+
+	check((uint8)Precision < 3);
+	return  PrecisionLookup[(uint8)Precision];
+}
+
 void UMaterialExpressionFunctionOutput::Build(MIR::FEmitter& Em)
 {
-	Em.Output(0, Em.Input(&A));
+	MIR::FValueRef Value = Em.Input(&A);
+
+	// Precision markup for a function's output is authored on the MaterialFunctionCall node in the parent material.
+	// Pull the precision flags markup from there, and add a precision cast if present, so precision changes will only
+	// affect the given instance of the material function output, and not all usages.
+	MIR::EPrecisionFlags CallPrecision = MIR::EPrecisionFlags::None;
+	if (UMaterialExpression* CallExpr = Em.GetSubgraphExpression())
+	{
+		CallPrecision = GetPrecisionFlags(CallExpr->Precision);
+	}
+	if (CallPrecision != MIR::EPrecisionFlags::None && !Value->IsConstant() && !Value->HasFlags(MIR::EValueFlags::Uniform))
+	{
+		Value = Em.PrecisionCast(Value, CallPrecision);
+	}
+
+	Em.Output(0, Value);
 }
 
 void UMaterialExpressionConstant::Build(MIR::FEmitter& Em)
@@ -461,6 +735,7 @@ void UMaterialExpressionConstant4Vector::Build(MIR::FEmitter& Em)
 	{
 		Em.Output(i + 1, Em.Subscript(Value, i));
 	}
+	Em.Output(5, Em.Swizzle(Value, MIR::FSwizzleMask::XYZ()));
 }
 
 void UMaterialExpressionGenericConstant::Build(MIR::FEmitter& Em)
@@ -490,13 +765,19 @@ static FMaterialParameterMetadata GetMaterialExpressionParameterMetadata(MIR::FE
 
 	const FName ParameterName = Expr->GetParameterName();
 
+	// Honor parameter overrides set on the enclosing function or layer chain.
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	const FMaterialParameterInfo ParameterInfo = Em.MakeParameterInfo(ParameterName);
+	Em.ApplySubgraphParameterOverride(ParameterName, ParameterMetadata);
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
 	// Apply eventual parameter overrides
 	switch (ParameterMetadata.Value.Type)
 	{
 		case EMaterialParameterType::StaticSwitch:
 			for (const FStaticSwitchParameter& Param : Em.GetStaticParameterSet()->GetRuntime().StaticSwitchParameters)
 			{
-				if (Param.IsOverride() && Param.ParameterInfo.Name == ParameterName)
+				if (Param.ParameterInfo == ParameterInfo)
 				{
 					ParameterMetadata.Value.Bool[0] = Param.Value;
 					break;
@@ -504,11 +785,10 @@ static FMaterialParameterMetadata GetMaterialExpressionParameterMetadata(MIR::FE
 			}
 			break;
 
-		
 		case EMaterialParameterType::StaticComponentMask:
 			for (const FStaticComponentMaskParameter& Param : Em.GetStaticParameterSet()->EditorOnly.StaticComponentMaskParameters)
 			{
-				if (Param.IsOverride() && Param.ParameterInfo.Name == ParameterName)
+				if (Param.ParameterInfo == ParameterInfo)
 				{
 					ParameterMetadata.Value.Bool[0] = Param.R;
 					ParameterMetadata.Value.Bool[1] = Param.G;
@@ -597,12 +877,28 @@ void UMaterialExpressionChannelMaskParameter::Build(MIR::FEmitter& Em)
 	Em.Output(0, Em.Dot(Em.CastToFloat(Em.Input(&Input), 4), Value));
 }
 
+static MIR::FValueRef BuildBoolParameterValue(MIR::FEmitter& Em, UMaterialExpressionStaticBoolParameter* Expr)
+{
+	FMaterialParameterMetadata Metadata = GetMaterialExpressionParameterMetadata(Em, Expr);
+	if (Em.IsInvalid())
+	{
+		return Em.Poison();
+	}
+
+	check(Metadata.Value.Type == EMaterialParameterType::StaticSwitch);
+
+	if (Expr->DynamicBranch)
+	{
+		MIR::FValueRef DefaultValue = Em.ConstantBool(Metadata.Value.Bool[0]);
+		return Em.NamedPrimitiveUniform(Expr->GetParameterName(), DefaultValue);
+	}
+
+	return Em.ConstantBool(Metadata.Value.Bool[0]);
+}
+
 void UMaterialExpressionStaticBoolParameter::Build(MIR::FEmitter& Em)
 {
-	FMaterialParameterMetadata Metadata = GetMaterialExpressionParameterMetadata(Em, this);
-	UE_MIR_CHECKPOINT(Em);
-
-	Em.Output(0, Em.ConstantBool(Metadata.Value.Bool[0]));
+	Em.Output(0, BuildBoolParameterValue(Em, this));
 }
 
 void UMaterialExpressionStaticComponentMaskParameter::Build(MIR::FEmitter& Em)
@@ -629,30 +925,168 @@ void UMaterialExpressionStaticComponentMaskParameter::Build(MIR::FEmitter& Em)
 	{
 		Mask.Append(MIR::EVectorComponent::W);
 	}
-	
-	Em.Output(0, Em.Swizzle(Em.Input(&Input), Mask));
+
+	FValueRef Value = Em.Input(&Input);
+
+	// Treat scalar input with multi-component mask as a splat.
+	if (Value.IsValid() && Value->Type.IsScalar())
+	{
+		for (int32 Index = 0; Index < Mask.NumComponents; ++Index)
+		{
+			Mask.Components[Index] = MIR::EVectorComponent::X;
+		}
+	}
+
+	Em.Output(0, Em.Swizzle(Value, Mask));
 }
 
 void UMaterialExpressionStaticSwitch::Build(MIR::FEmitter& Em)
 {
-	bool bCondition = Em.ToConstantBool(Em.InputDefaultBool(&Value, DefaultValue));
-	UE_MIR_CHECKPOINT(Em); // Make sure that the bCondition value was available and didn't raise an error
+	FValueRef const ConditionValue = Em.CheckIsBoolean(Em.InputDefaultBool(&Value, DefaultValue));
+	UE_MIR_CHECKPOINT(Em);
 
-	Em.Output(0, Em.Input(bCondition ? &A : &B));
+	// Common static permutation case takes a StaticBool or a StaticBoolParameter with Dynamic=false.
+	if (ConditionValue->IsA(MIR::VK_Constant))
+	{
+		const bool bCondition = Em.ToConstantBool(ConditionValue);
+		FExpressionInput* ActiveInput = bCondition ? &A : &B;
+
+		// Compatibility profile: legacy translator falls back to the connected branch when the selected one is disconnected.
+		if (Em.IsCompatibilityProfile() && !ActiveInput->IsConnected())
+		{
+			FExpressionInput* const OtherInput = bCondition ? &B : &A;
+			if (!OtherInput->IsConnected())
+			{
+				// Both branches unwired.
+				return;
+			}
+			ActiveInput = OtherInput;
+		}
+
+		Em.Output(0, Em.Input(ActiveInput));
+		return;
+	}
+
+	// Also support branching for StaticBoolParameter with Dynamic=true.
+	FValueRef AValue = Em.TryInput(&A);
+	FValueRef BValue = Em.TryInput(&B);
+
+	// DynamicBranch falls back to the connected side when only one input is wired.
+	if (!AValue && !BValue)
+	{
+		// Both branches unwired. This is an error for strict profile.
+		if (!Em.IsCompatibilityProfile())
+		{
+			Em.Errorf(TEXT("Static switch with a non-constant condition requires at least one of the True/False inputs to be connected."));
+		}
+		return;
+	}
+	if (!AValue)
+	{
+		Em.Output(0, BValue);
+		return;
+	}
+	if (!BValue)
+	{
+		Em.Output(0, AValue);
+		return;
+	}
+
+	Em.Output(0, Em.Branch(ConditionValue, AValue, BValue));
+}
+
+FExpressionInput* UMaterialExpressionStaticSwitch::GetEffectiveInputMIR(MIR::FEmitter& Em)
+{
+	// Substrate topology runs in Step_Initialize, before the main expression build loop, so we cannot use Emitter input resolution here. 
+	//We have to resolve the condition by inspecting the connected source directly.
+	bool bValue = DefaultValue;
+
+	FExpressionInput const TracedValue = Value.GetTracedInput();
+	if (UMaterialExpression* SourceExpr = TracedValue.Expression)
+	{
+		if (UMaterialExpressionStaticBool* StaticBool = Cast<UMaterialExpressionStaticBool>(SourceExpr))
+		{
+			bValue = StaticBool->Value != 0;
+		}
+		else if (UMaterialExpressionStaticBoolParameter* BoolParam = Cast<UMaterialExpressionStaticBoolParameter>(SourceExpr))
+		{
+			// Dynamic bool params cannot resolve to a static value, topology depends on the runtime value.
+			if (BoolParam->DynamicBranch)
+			{
+				return nullptr;
+			}
+
+			FMaterialParameterMetadata const Meta = GetMaterialExpressionParameterMetadata(Em, BoolParam);
+			if (Em.IsInvalid())
+			{
+				return nullptr;
+			}
+			bValue = Meta.Value.Bool[0];
+		}
+		else
+		{
+			// Unknown source, cannot statically resolve.
+			return nullptr;
+		}
+	}
+
+	FExpressionInput* EffectiveInput = bValue ? &A : &B;
+
+	// Compatibility profile: legacy translator falls back to the connected branch when the selected one is disconnected.
+	if (Em.IsCompatibilityProfile() && !EffectiveInput->IsConnected())
+	{
+		FExpressionInput* const OtherInput = bValue ? &B : &A;
+		if (OtherInput->IsConnected())
+		{
+			EffectiveInput = OtherInput;
+		}
+	}
+
+	return EffectiveInput;
 }
 
 void UMaterialExpressionStaticSwitchParameter::Build(MIR::FEmitter& Em)
 {
-	FMaterialParameterMetadata Metadata = GetMaterialExpressionParameterMetadata(Em, this);
+	if (Em.IsCompatibilityProfile())
+	{
+		MaterialToMIR::CheckInputIsConnected(Em, A, TEXT("A"));
+		MaterialToMIR::CheckInputIsConnected(Em, B, TEXT("B"));
+	}
+
+	MIR::FValueRef Condition = BuildBoolParameterValue(Em, this);
 	UE_MIR_CHECKPOINT(Em);
 
-	check(Metadata.Value.Type == EMaterialParameterType::StaticSwitch);
+	MIR::FValueRef Result;
+	if (Condition->IsConstant())
+	{
+		bool bValue = Em.ToConstantBool(Condition);
+		Result = Em.Input(bValue ? &A : &B);
+	}
+	else
+	{
+		Result = Em.Branch(Condition, Em.Input(&A), Em.Input(&B));
+	}
 
-	// Make sure both input pins are always connected to some expression even if we don't build one.
-	MaterialToMIR::CheckInputIsConnected(Em, A, TEXT("A"));
-	MaterialToMIR::CheckInputIsConnected(Em, B, TEXT("B"));
+	Em.Output(0, Result);
+}
+
+FExpressionInput* UMaterialExpressionStaticSwitchParameter::GetEffectiveInputMIR(MIR::FEmitter& Em)
+{
+	if (Em.IsCompatibilityProfile())
+	{
+		MaterialToMIR::CheckInputIsConnected(Em, A, TEXT("A"));
+		MaterialToMIR::CheckInputIsConnected(Em, B, TEXT("B"));
+	}
 	
-	Em.Output(0, Em.Input(Metadata.Value.Bool[0] ? &A : &B));
+	const MIR::FValueRef Condition = BuildBoolParameterValue(Em, this);
+	const bool bValue = Em.ToConstantBool(Condition);
+
+	if (Em.IsInvalid())
+	{
+		return nullptr;
+	}
+
+	return bValue ? &A : &B;
 }
 
 void UMaterialExpressionDataDrivenShaderPlatformInfoSwitch::Build(MIR::FEmitter& Em)
@@ -674,9 +1108,12 @@ void UMaterialExpressionDistanceFieldsRenderingSwitch::Build(MIR::FEmitter& Em)
 	bool bDistanceFieldsEnabled = IsMobilePlatform(ShaderPlatform) ? IsMobileDistanceFieldEnabled(ShaderPlatform) : IsUsingDistanceFields(ShaderPlatform);
 
 	// Make sure both input pins are always connected to some expression even if we don't build one.
-	MaterialToMIR::CheckInputIsConnected(Em, Yes, TEXT("Yes"));
-	MaterialToMIR::CheckInputIsConnected(Em, No, TEXT("No"));
-	
+	if (Em.IsCompatibilityProfile())
+	{
+		MaterialToMIR::CheckInputIsConnected(Em, Yes, TEXT("Yes"));
+		MaterialToMIR::CheckInputIsConnected(Em, No, TEXT("No"));
+	}
+
 	Em.Output(0, Em.Input(bDistanceFieldsEnabled ? &Yes : &No));
 }
 
@@ -689,7 +1126,7 @@ void UMaterialExpressionFeatureLevelSwitch::Build(MIR::FEmitter& Em)
 	{
 		Result = Em.Input(&Default);
 	}
-	else
+	else if (Em.IsCompatibilityProfile())
 	{
 		// Make sure the default pin is always connected to some expression even if we don't build it.
 		MaterialToMIR::CheckInputIsConnected(Em, Default, TEXT("Default"));
@@ -710,7 +1147,7 @@ void UMaterialExpressionQualitySwitch::Build(MIR::FEmitter& Em)
 		{
 			Result = Em.Input(&Default);
 		}
-		else
+		else if (Em.IsCompatibilityProfile())
 		{
 			// Make sure the default pin is always connected to some expression even if we don't build it.
 			MaterialToMIR::CheckInputIsConnected(Em, Default, TEXT("Default"));
@@ -721,6 +1158,23 @@ void UMaterialExpressionQualitySwitch::Build(MIR::FEmitter& Em)
 	{
 		Em.Output(0, Em.Input(&Default));
 	}
+}
+
+FExpressionInput* UMaterialExpressionQualitySwitch::GetEffectiveInputMIR(MIR::FEmitter& Em)
+{
+	FExpressionInput* EffectiveInput = nullptr;
+
+	const EMaterialQualityLevel::Type QualityLevel = Em.GetQualityLevel();
+	if (QualityLevel < EMaterialQualityLevel::Num)
+	{
+		EffectiveInput = Inputs[QualityLevel].GetTracedInput().Expression ? &Inputs[QualityLevel] : nullptr;
+	}
+	if (EffectiveInput == nullptr)
+	{
+		EffectiveInput = &Default;
+	}
+
+	return EffectiveInput;
 }
 
 void UMaterialExpressionRequiredSamplersSwitch::Build(MIR::FEmitter& Em)
@@ -759,7 +1213,7 @@ void UMaterialExpressionShadingPathSwitch::Build(MIR::FEmitter& Em)
 	{
 		Result = Em.Input(&Default);
 	}
-	else
+	else if (Em.IsCompatibilityProfile())
 	{
 		// Make sure the default pin is always connected to some expression even if we don't build it.
 		MaterialToMIR::CheckInputIsConnected(Em, Default, TEXT("Default"));
@@ -767,11 +1221,20 @@ void UMaterialExpressionShadingPathSwitch::Build(MIR::FEmitter& Em)
 	Em.Output(0, Result);
 }
 
+FExpressionInput* UMaterialExpressionShadingPathSwitch::GetEffectiveInputMIR(MIR::FEmitter& Em)
+{
+	const ERHIShadingPath::Type ShadingPath = GetShadingPathToCompile(Em.GetShaderPlatform(), Em.GetFeatureLevel(), Em.GetQualityLevel());
+	return Inputs[ShadingPath].GetTracedInput().Expression ? &Inputs[ShadingPath] : &Default;
+}
+
 void UMaterialExpressionVirtualTextureFeatureSwitch::Build(MIR::FEmitter& Em)
 {
 	// Make sure both input pins are always connected to some expression even if we don't build one.
-	MaterialToMIR::CheckInputIsConnected(Em, Yes, TEXT("Yes"));
-	MaterialToMIR::CheckInputIsConnected(Em, No, TEXT("No"));
+	if (Em.IsCompatibilityProfile())
+	{
+		MaterialToMIR::CheckInputIsConnected(Em, Yes, TEXT("Yes"));
+		MaterialToMIR::CheckInputIsConnected(Em, No, TEXT("No"));
+	}
 
 	Em.Output(0, Em.Input(UseVirtualTexturing(Em.GetShaderPlatform()) ? &Yes : &No));
 }
@@ -817,6 +1280,11 @@ void UMaterialExpressionShadowReplace::Build(MIR::FEmitter& Em)
 	EmitExternalCodeConditionalReplace(Em, FName("ShadowReplace"), Default, Shadow);
 }
 
+void UMaterialExpressionRuntimeVirtualTextureReplace::Build(MIR::FEmitter& Em)
+{
+	EmitExternalCodeConditionalReplace(Em, FName("RuntimeVirtualTextureReplace"), Default, VirtualTextureOutput);
+}
+
 void UMaterialExpressionAppendVector::Build(MIR::FEmitter& Em)
 {
 	FValueRef AVal = Em.CheckIsScalarOrVector(Em.Input(&A));
@@ -833,8 +1301,6 @@ void UMaterialExpressionAppendVector::Build(MIR::FEmitter& Em)
 		Em.Errorf(TEXT("The resulting vector would have %d component (it can have at most 4)."), Dimensions);
 		return;
 	}
-
-	check(Dimensions >= 2 && Dimensions <= 4);
 
 	// Construct the output vector type.
 	MIR::EScalarKind ResultKind = (AType.IsDouble() || (BVal && BType.IsDouble())) ? MIR::EScalarKind::Double : MIR::EScalarKind::Float;
@@ -858,7 +1324,11 @@ void UMaterialExpressionAppendVector::Build(MIR::FEmitter& Em)
 
 	// Create the vector value and output it.
 	FValueRef Output{};
-	if (Dimensions == 2)
+	if (Dimensions == 1)
+	{
+		Output = Components[0];
+	}
+	else if (Dimensions == 2)
 	{
 		Output = Em.Vector2(Components[0], Components[1]);
 	}
@@ -1001,6 +1471,15 @@ void UMaterialExpressionComponentMask::Build(MIR::FEmitter& Em)
 		Mask.Append(MIR::EVectorComponent::W);
 	}
 
+	// Treat scalar input with multi-component mask as a splat.
+	if (Value.IsValid() && Value->Type.IsScalar())
+	{
+		for (int32 Index = 0; Index < Mask.NumComponents; ++Index)
+		{
+			Mask.Components[Index] = MIR::EVectorComponent::X;
+		}
+	}
+
 	Em.Output(0, Em.Swizzle(Value, Mask));
 }
 
@@ -1072,6 +1551,55 @@ void UMaterialExpressionExternalCodeBase::Build(MIR::FEmitter& Em)
 	BuildMaterialExpressionExternalCodeBase(Em, *this);
 }
 
+// Dispatches between FEmitter::TextureUniform and FEmitter::VirtualTextureUniform based on whether the
+// supplied UTexture is a virtual texture asset. Used at call sites where a single UTexture parameter
+// might be a regular asset texture or a virtual texture asset.
+static FValueRef EmitTextureUniformPossiblyVT(MIR::FEmitter& Em, FName Name, UTexture* Texture, EMaterialSamplerType SamplerType)
+{
+	if (Texture && Texture->GetMaterialType() == MCT_TextureVirtual)
+	{
+		return Em.VirtualTextureUniform(Name, Texture, SamplerType);
+	}
+	return Em.TextureUniform(Name, Texture, SamplerType);
+}
+
+void UMaterialExpressionMeshPaintTextureObject::Build(MIR::FEmitter& Em)
+{
+	// The MIR Type carries the ETypeKind::MeshPaintVirtualTexture discriminator that drives downstream
+	// HLSL emission, env-define generation, sampler-type promotion, and stack matching.
+	struct FMeshPaintVirtualTextureObjectExtern
+	{
+		MIR::FExternInfo GetInfo() const
+		{
+			return
+			{
+				.Name             = TEXTVIEW("MeshPaintTextureObject"),
+				.Type             = MIR::FType::MakeMeshPaintVirtualTexture(),
+				.DifferentialType = MIR::FType::MakeMeshPaintVirtualTexture(),
+				.Flags            = MIR::EExternFlags::Inline | MIR::EExternFlags::ZeroDifferentials,
+			};
+		}
+
+		void ToHLSL(MIR::FExternPrinterHLSL& Printer) const
+		{
+			Printer << TEXTVIEW("GetMeshPaintTextureDescriptor(GetPrimitiveData(Parameters))");
+		}
+	};
+
+	Em.Output(0, Em.Extern<FMeshPaintVirtualTextureObjectExtern>({}));
+}
+
+void UMaterialExpressionPrimitiveData::Build(MIR::FEmitter& Em)
+{
+	const int32 IdentifierIndex = ExternalCodeIdentifiers.IndexOfByKey(SelectedPrimitiveProperty);
+	if (IdentifierIndex == INDEX_NONE)
+	{
+		Em.Errorf(TEXT("PrimitiveData: identifier '%s' not found in BaseMaterialExpressions.ini"), *SelectedPrimitiveProperty.ToString());
+		return;
+	}
+	Em.OutputsWithComponentMask(Em.Extern<MIR::FExternFromMaterialDecl>({ SelectedPrimitiveProperty }));
+}
+
 /* Binary Operators */
 
 void UMaterialExpressionDesaturation::Build(MIR::FEmitter& Em)
@@ -1120,7 +1648,8 @@ void UMaterialExpressionMultiply::Build(MIR::FEmitter& Em)
 
 void UMaterialExpressionDivide::Build(MIR::FEmitter& Em)
 {
-	BuildBinaryOperatorWithDefaults(Em, MIR::BO_Divide, &A, ConstA, &B, ConstB);
+	// Fast divide is the default behavior of the legacy translator, for all divides
+	BuildBinaryOperatorWithDefaults(Em, MIR::BO_DivideFast, &A, ConstA, &B, ConstB);
 }
 
 void UMaterialExpressionMax::Build(MIR::FEmitter& Em)
@@ -1251,7 +1780,7 @@ void UMaterialExpressionIf::Build(MIR::FEmitter& Em)
 	Em.Output(0, OutputValue);
 }
 
-static void ErrorUnlessFeatureLevelSupported(FMaterialIRModule* Module, ERHIFeatureLevel::Type RequiredFeatureLevel, const TCHAR* Message)
+static void ErrorUnlessFeatureLevelSupported(MIR::FModule* Module, ERHIFeatureLevel::Type RequiredFeatureLevel, const TCHAR* Message)
 {
 	ERHIFeatureLevel::Type FeatureLevel = Module->GetFeatureLevel();
 	if (FeatureLevel < RequiredFeatureLevel)
@@ -1270,6 +1799,8 @@ enum class EScreenTexture : uint8
 	SceneDepth,
 	SceneDepthWithoutWater,
 	DBufferTexture,
+	// Forces NEEDS_SCENE_TEXTURES + bNeedsSceneTextures on without marking any specific PPI id as used (we don't know which).
+	SceneTextureForceNeeds,
 };
 
 // Reference to various types of full screen textures accessible by expressions.  These
@@ -1358,6 +1889,11 @@ struct FScreenTextureExtern
 				CompilationOutput.bNeedsSceneTextures = true;
 				CompilationOutput.SetIsSceneTextureUsed(SceneTextureId);
 
+				if (SceneTextureId == PPI_SceneDepth)
+				{
+					Context.Module->SetUsesSceneDepth();
+				}
+
 				// Substrate TODO:
 				// When SceneTexture lookup is used, simple and single paths are disabled to ensure correct decoding.
 				// Reading SceneTexture with Substrate implies unpacking material buffer data.
@@ -1392,7 +1928,10 @@ struct FScreenTextureExtern
 
 					if (SceneTextureId == PPI_WorldNormal)
 					{
-						ErrorUnlessFeatureLevelSupported(Context.Module, ERHIFeatureLevel::SM5, TEXT("Deferred decals require SM5 for world normal access."));
+						if (IsMobilePlatform(Platform) && !IsMobileDeferredShadingEnabled(Platform))
+						{
+							Context.Module->AddError(nullptr, TEXT("Deferred decals require deferred shading for world normal access."));
+						}
 					}
 
 					if (SceneTextureId == PPI_WorldNormal && !IsUsingDBuffers(Platform))
@@ -1422,7 +1961,7 @@ struct FScreenTextureExtern
 
 				if (MaterialDomain != MD_DeferredDecal && MaterialDomain != MD_PostProcess)
 				{
-					if (!bHasSingleLayerWaterSM && IsOpaqueOrMaskedBlendMode(Material->BlendMode))
+					if (!bHasSingleLayerWaterSM && IsOpaqueOrMaskedBlendMode(Context.Module->GetBlendMode()))
 					{
 						Context.Module->AddError(nullptr, TEXT("SceneTexture expressions cannot be used in opaque materials except with Single Layer Water."));
 					}
@@ -1432,7 +1971,7 @@ struct FScreenTextureExtern
 					}
 				}
 
-				if (SceneTextureId == PPI_SceneDepth && bTextureLookup && MaterialDomain != MD_PostProcess && !IsTranslucentBlendMode(Material->BlendMode))
+				if (SceneTextureId == PPI_SceneDepth && bTextureLookup && MaterialDomain != MD_PostProcess && !IsTranslucentBlendMode(Context.Module->GetBlendMode()))
 				{
 					Context.Module->AddError(nullptr, TEXT("Only transparent or post process materials can read from SceneDepth."));
 				}
@@ -1448,12 +1987,25 @@ struct FScreenTextureExtern
 					Context.Module->AddError(nullptr, TEXT("SceneColor lookups are only available when MaterialDomain is Surface."));
 				}
 
-				ErrorUnlessFeatureLevelSupported(Context.Module, ERHIFeatureLevel::SM5, TEXT("SceneColor access requires SM5."));
+				const EShaderPlatform Platform = Context.Module->GetShaderPlatform();
+				if (IsMobilePlatform(Platform) && !IsMobileDeferredShadingEnabled(Platform))
+				{
+					Context.Module->AddError(nullptr, TEXT("SceneColor lookups are only available when deferred shading is used."));
+				}
+				break;
+			}
+
+			case EScreenTexture::SceneTextureForceNeeds:
+			{
+				// Inline helper call with an unresolved id: force the define so it compiles, but don't mark any id used.
+				Context.Module->AddIntegerEnvironmentDefine(FName("NEEDS_SCENE_TEXTURES"), 1);
+				CompilationOutput.bNeedsSceneTextures = true;
 				break;
 			}
 
 			case EScreenTexture::SceneDepth:
 			{
+				Context.Module->SetUsesSceneDepth();
 				CompilationOutput.SetIsSceneTextureUsed(PPI_SceneDepth);
 
 				if (Context.MaterialInterface->IsTranslucencyWritingVelocity())
@@ -1461,7 +2013,7 @@ struct FScreenTextureExtern
 					Context.Module->AddError(nullptr, TEXT("Translucent materials writing velocity cannot read from SceneDepth."));
 				}
 
-				if (MaterialDomain != MD_PostProcess && !IsTranslucentBlendMode(Material->BlendMode))
+				if (MaterialDomain != MD_PostProcess && !IsTranslucentBlendMode(Context.Module->GetBlendMode()))
 				{
 					Context.Module->AddError(nullptr, TEXT("Only transparent or post process materials can read from SceneDepth."));
 				}
@@ -1520,7 +2072,11 @@ struct FScreenTextureExtern
 			case EScreenTexture::SceneDepth:
 				if (Stage == MIR::Stage_Vertex)
 				{
-					ErrorUnlessFeatureLevelSupported(Context.Module, ERHIFeatureLevel::SM5, TEXT("Reading SceneDepth from the vertex shader requires SM5."));
+					EShaderPlatform Platform = Context.Module->GetShaderPlatform();
+					if (IsMobilePlatform(Platform) && MobileAllowFramebufferFetch(Platform) && !MobileUsesFullDepthPrepass(Platform))
+					{
+						Context.Module->AddError(nullptr, TEXT("Cannot read scene depth from the vertex shader with the current Mobile configuration (full depth prepass required)."));
+					}
 				}
 				break;
 
@@ -1620,7 +2176,7 @@ void UMaterialExpressionSceneColor::Build(MIR::FEmitter& Em)
 
 	// We need a dependency on ScreenTexture as a second argument, so the value analyzer can see it, even though it's technically not used in the code.
 	FValueRef ScreenTexture = Em.Extern<FScreenTextureExtern>({ EScreenTexture::SceneColor });
-	Em.Output(0, Em.Extern<MIR::FExternSimpleHLSL>({ MIR::EExternSimpleType::Float4, TEXT("DecodeSceneColorAndAlpharForMaterialNode($0)") }, TexCoords, ScreenTexture));
+	Em.OutputsWithComponentMask(Em.Extern<MIR::FExternSimpleHLSL>({ MIR::EExternSimpleType::Float4, TEXT("DecodeSceneColorAndAlpharForMaterialNode($0)") }, TexCoords, ScreenTexture));
 }
 
 void UMaterialExpressionSceneDepth::Build(MIR::FEmitter& Em)
@@ -1646,7 +2202,7 @@ void UMaterialExpressionDBufferTexture::Build(MIR::FEmitter& Em)
 	FValueRef TexCoords = SceneTextureExpressionTexCoords(Em, Em.ConstantInt(0), Coordinates);
 
 	FValueRef ScreenTexture = Em.Extern<FScreenTextureExtern>({ DBufferTextureId.GetValue() });
-	Em.Output(0, Em.Extern<MIR::FExternSimpleHLSL>({ MIR::EExternSimpleType::Float4, TEXT("MaterialExpressionDBufferTextureLookup(Parameters, $0, $1)") }, TexCoords, ScreenTexture));
+	Em.OutputsWithComponentMask(Em.Extern<MIR::FExternSimpleHLSL>({ MIR::EExternSimpleType::Float4, TEXT("MaterialExpressionDBufferTextureLookup(Parameters, $0, $1)") }, TexCoords, ScreenTexture));
 }
 
 void UMaterialExpressionSphericalParticleOpacity::Build(MIR::FEmitter& Em)
@@ -1697,7 +2253,12 @@ void UMaterialExpressionShadingModel::Build(MIR::FEmitter& Em)
 
 void UMaterialExpressionTextureObject::Build(MIR::FEmitter& Em)
 {
-	Em.Output(0, Em.TextureUniform(Texture->GetFName(), Texture, SamplerType));
+	if (!Texture)
+	{
+		Em.Error(TEXT("No texture specified for this expression."));
+		return;
+	}
+	Em.Output(0, EmitTextureUniformPossiblyVT(Em, Texture->GetFName(), Texture, SamplerType));
 }
 
 static MIR::ETextureReadMode TextureGatherModeToMIR(::ETextureGatherMode Mode)
@@ -1712,9 +2273,91 @@ static MIR::ETextureReadMode TextureGatherModeToMIR(::ETextureGatherMode Mode)
 	}
 }
 
+// Bundles the MIR Externs and the auto-emit helper that produce the texture streaming analysis markup picked up by the texture streaming build 
+// and the DVSM_MaterialTextureScaleAccuracy view mode when TEX_COORD_SCALE_ANALYSIS is enabled in the shader.
+struct FTextureStreamingMarkup
+{
+	// Emits MaterialStoreTexCoordScale().
+	struct FStoreTexCoordScaleExtern
+	{
+		MIR::FExternInfo GetInfo() const
+		{
+			return {
+				.Name  = TEXT("StoreTexCoordScale"),
+				.Type  = MIR::FType::MakeVoid(),
+				.Flags = MIR::EExternFlags::ZeroDifferentials,
+			};
+		}
+
+		void ToHLSL(MIR::FExternPrinterHLSL& Printer) const
+		{
+			const MIR::FValue* Texture = Printer.Arg(1);
+			const int32 UniformIndex = Texture ? Texture->GetUniformIndex() : INDEX_NONE;
+			check(UniformIndex != INDEX_NONE);
+			Printer << TEXT("MaterialStoreTexCoordScale(Parameters, ") << Printer.Arg(0) << TEXT(", ") << UniformIndex << TEXT(")");
+		}
+	};
+
+	// Emits MaterialStoreTexSample() after the sample.
+	struct FStoreTexSampleExtern
+	{
+		MIR::FExternInfo GetInfo() const
+		{
+			return {
+				.Name  = TEXT("StoreTexSample"),
+				.Type  = MIR::FType::MakeVoid(),
+				.Flags = MIR::EExternFlags::ZeroDifferentials,
+			};
+		}
+
+		void ToHLSL(MIR::FExternPrinterHLSL& Printer) const
+		{
+			const MIR::FValue* Texture = Printer.Arg(1);
+			const int32 UniformIndex = Texture ? Texture->GetUniformIndex() : INDEX_NONE;
+			check(UniformIndex != INDEX_NONE);
+			Printer << TEXT("MaterialStoreTexSample(Parameters, ") << Printer.Arg(0) << TEXT(", ") << UniformIndex << TEXT(")");
+		}
+	};
+
+	// Wraps a texture read value with StoreTexCoordScale (pre-sample) and StoreTexSample (post-sample) markup for the pixel stage only.
+	static FValueRef Emit(MIR::FEmitter& Em, FValueRef Texture, FValueRef TexCoords, FValueRef TextureRead)
+	{
+		if (!Texture || !TexCoords || !TextureRead || !Texture->GetTextureObject())
+		{
+			return TextureRead;
+		}
+
+		const FValueRef FloatUV = Em.CastToFloatKind(TexCoords);
+		const FValueRef PreSampleStore = Em.Extern<FStoreTexCoordScaleExtern>({}, FloatUV, Texture);
+		const FValueRef PostSampleStore = Em.Extern<FStoreTexSampleExtern>({}, TextureRead, Texture);
+		const FValueRef Wrapped = Em.SideEffect(Em.SideEffect(TextureRead, PreSampleStore), PostSampleStore);
+
+		return Em.StageSwitch(TextureRead->Type, /*Vertex*/ TextureRead, /*Pixel*/ Wrapped, /*Compute*/ TextureRead);
+	}
+};
+
 static FValueRef BuildTextureSample(MIR::FEmitter& Em, UMaterialExpressionTextureSample* Expr, FValueRef Texture, EMaterialValueType TextureType, FValueRef TexCoords, bool bAutomaticViewMipBias)
 {
+	const MIR::EPrecisionFlags PrecisionFlags = GetPrecisionFlags(Expr->Precision);
+
+	MIR::FTextureSampleAttributes Attrs{ PrecisionFlags, Expr->SamplerSource };
+	if (!Texture->GetTextureObject())
+	{
+		// Textures with no backing UObject (e.g. FExtern-produced, collection-derived) have no asset-bound
+		// sampler type, so propagate the expression's SamplerType explicitly.
+		Attrs.SamplerType = Expr->SamplerType;
+		
+		// SSM_FromTextureAsset is meaningless for externs (e.g. mesh-paint VT) since they have no companion
+		// sampler asset. Silently fall back to a shared sampler.
+		if (Attrs.SamplerSourceMode == SSM_FromTextureAsset && Texture->IsA(MIR::VK_Extern))
+		{
+			Attrs.SamplerSourceMode = SSM_Wrap_WorldGroupSettings;
+		}
+	}
+	Attrs = MaterialToMIR::GetTextureSampleAttributes(Em, Texture, Attrs);
+
 	FValueRef TextureRead{};
+
 	if (Expr->GatherMode != TGM_None)
 	{
 		if (Expr->MipValueMode != TMVM_None)
@@ -1723,7 +2366,7 @@ static FValueRef BuildTextureSample(MIR::FEmitter& Em, UMaterialExpressionTextur
 			return TextureRead;
 		}
 
-		TextureRead = Em.TextureGather(Texture, TexCoords, TextureGatherModeToMIR(Expr->GatherMode), { Expr->SamplerSource });
+		TextureRead = Em.TextureGather(Texture, TexCoords, TextureGatherModeToMIR(Expr->GatherMode), Attrs);
 	}
 	else
 	{
@@ -1737,34 +2380,38 @@ static FValueRef BuildTextureSample(MIR::FEmitter& Em, UMaterialExpressionTextur
 		FValueRef MipValue;
 		if (Expr->MipValueMode == TMVM_MipLevel || Expr->MipValueMode == TMVM_MipBias)
 		{
-			MipValue = Em.CheckIsScalar(Em.InputDefaultInt(&Expr->MipValue, Expr->ConstMipValue));
+			MipValue = Em.InputDefaultInt(&Expr->MipValue, Expr->ConstMipValue);
+			// Legacy translator coerces the MipValue input to MCT_Float1 so do the same in compatibility profile.
+			MipValue = Em.IsCompatibilityProfile() ? Em.CastToScalar(MipValue) : Em.CheckIsScalar(MipValue);
 		}
 
 		switch (Expr->MipValueMode)
 		{
 			case TMVM_None:
-				TextureRead = Em.TextureSample(Texture, TexCoords, bAutomaticViewMipBias, { Expr->SamplerSource });
+				TextureRead = Em.TextureSample(Texture, TexCoords, bAutomaticViewMipBias, Attrs);
 				break;
-		
+
 			case TMVM_MipBias:
-				TextureRead = Em.TextureSampleBias(Texture, TexCoords, MipValue, bAutomaticViewMipBias, { Expr->SamplerSource });
+				TextureRead = Em.TextureSampleBias(Texture, TexCoords, MipValue, bAutomaticViewMipBias, Attrs);
 				break;
-		
+
 			case TMVM_MipLevel:
-				TextureRead = Em.TextureSampleLevel(Texture, TexCoords, MipValue, bAutomaticViewMipBias, { Expr->SamplerSource });
+				TextureRead = Em.TextureSampleLevel(Texture, TexCoords, MipValue, bAutomaticViewMipBias, Attrs);
 				break;
 
 			case TMVM_Derivative:
 			{
-				FValueRef TexCoordsDdx = Em.Cast(Em.Input(&Expr->CoordinatesDX), TexCoords->Type);
-				FValueRef TexCoordsDdy = Em.Cast(Em.Input(&Expr->CoordinatesDY), TexCoords->Type);
-				TextureRead = Em.TextureSampleGrad(Texture, TexCoords, TexCoordsDdx, TexCoordsDdy, bAutomaticViewMipBias, { Expr->SamplerSource });
+				// Match column count to TexCoords then demote any LWC to float.
+				FValueRef TexCoordsDdx = Em.CastToFloatKind(Em.Cast(Em.Input(&Expr->CoordinatesDX), TexCoords->Type));
+				FValueRef TexCoordsDdy = Em.CastToFloatKind(Em.Cast(Em.Input(&Expr->CoordinatesDY), TexCoords->Type));
+				TextureRead = Em.TextureSampleGrad(Texture, TexCoords, TexCoordsDdx, TexCoordsDdy, bAutomaticViewMipBias, Attrs);
 				break;
 			}
 		}
 	}
 
-	return TextureRead;
+	const FValueRef TextureReadWithMarkup = FTextureStreamingMarkup::Emit(Em, Texture, TexCoords, TextureRead);
+	return TextureReadWithMarkup;
 }
 
 static FValueRef BuildTextureValue(MIR::FEmitter& Em, UMaterialExpressionTextureSample* Expr)
@@ -1778,23 +2425,44 @@ static FValueRef BuildTextureValue(MIR::FEmitter& Em, UMaterialExpressionTexture
 			return Em.Poison();
 		}
 
-		TextureValue = Em.TextureUniform(Expr->Texture->GetFName(), Expr->Texture.Get(), Expr->SamplerType);
+		TextureValue = EmitTextureUniformPossiblyVT(Em, Expr->Texture->GetFName(), Expr->Texture.Get(), Expr->SamplerType);
 	}
 	return TextureValue;
 }
 
-static void BuildTextureSampleExpression(MIR::FEmitter& Em, UMaterialExpressionTextureSample* Expr, FValueRef Texture, EMaterialValueType TextureType)
+static void BuildTextureSampleExpression(MIR::FEmitter& Em, UMaterialExpressionTextureSample* Expr, FValueRef Texture, EMaterialValueType TextureType, bool bMarkPotentiallyManipulateTexCoords = false)
 {
 	FValueRef TexCoords = Em.TryInput(&Expr->Coordinates);
-	if (!TexCoords)
+	if (TexCoords)
+	{
+		if (bMarkPotentiallyManipulateTexCoords)
+		{
+			TexCoords = MaterialToMIR::EmitPotentiallyManipulatedTexCoord(Em, TexCoords);
+		}
+	}
+	else
 	{
 		TexCoords = MaterialToMIR::EmitTexCoord(Em, Expr->ConstCoordinate);
 	}
 
-	// Determine if automatic view mip bias should be used, by trying to acquire its input as a static boolean.
-	const bool bAutomaticViewMipBias = Em.ToConstantBool(Em.InputDefaultBool(&Expr->AutomaticViewMipBiasValue, Expr->AutomaticViewMipBias));
+	// Named parameter nodes ignore the pin and use the property (legacy parity); base nodes read the pin.
+	bool bAutomaticViewMipBias;
+	if (const UMaterialExpressionTextureSampleParameter* Param = Cast<UMaterialExpressionTextureSampleParameter>(Expr);
+		Param && Param->GetParameterName().IsValid() && !Param->GetParameterName().IsNone())
+	{
+		bAutomaticViewMipBias = Expr->AutomaticViewMipBias;
+	}
+	else
+	{
+		bAutomaticViewMipBias = Em.ToConstantBool(Em.InputDefaultBool(&Expr->AutomaticViewMipBiasValue, Expr->AutomaticViewMipBias));
+	}
 
 	FValueRef TextureRead = BuildTextureSample(Em, Expr, Texture, TextureType, TexCoords, bAutomaticViewMipBias);
+
+	// Outputs 0-4 are masked views of TextureRead. Register the unmasked source so the Compatibility profile can honor legacy connection-mask form.
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	Em.SetPreMaskOutputValue(TextureRead);
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	Em.Output(0, Em.Swizzle(TextureRead, MIR::FSwizzleMask::XYZ()));
 	Em.Output(1, Em.Subscript(TextureRead, 0));
@@ -1815,24 +2483,26 @@ void UMaterialExpressionTextureSample::Build(MIR::FEmitter& Em)
 			return;
 		}
 
-		TextureValue = Em.TextureUniform(Texture->GetFName(), Texture.Get(), SamplerType);
+		TextureValue = EmitTextureUniformPossiblyVT(Em, Texture->GetFName(), Texture.Get(), SamplerType);
 	}
 
 	UE_MIR_CHECKPOINT(Em);
 
+	// Prefer the source texture asset's material type, falling back to the MIR type kind for sources with no associated UObject (e.g. textures resolved from a UTextureCollection, or mesh-paint VT carried on the MIR type).
 	UObject* DefaultTexture = TextureValue->GetTextureObject();
-	if (!DefaultTexture)
+	EMaterialValueType TextureType = DefaultTexture ? MIR::GetTextureMaterialValueType(DefaultTexture) : MaterialToMIR::MaterialValueTypeFromMIRType(TextureValue->Type);
+	if (TextureType == MCT_Unknown)
 	{
 		Em.Error(TEXT("Missing texture object from input"));
 		return;
 	}
 
-	BuildTextureSampleExpression(Em, this, TextureValue, MIR::Internal::GetTextureMaterialValueType(DefaultTexture));
+	BuildTextureSampleExpression(Em, this, TextureValue, TextureType);
 }
 
 static void EmitParticleSubUV(MIR::FEmitter& Em, UMaterialExpressionTextureSample* Expr, FValueRef TextureValue, bool bBlend, FValueRef DummyDependency)
 {
-	EMaterialValueType TextureType = MIR::Internal::GetTextureMaterialValueType(TextureValue->GetTextureObject());
+	EMaterialValueType TextureType = MIR::GetTextureMaterialValueType(TextureValue->GetTextureObject());
 
 	// Although the parent UMaterialExpressionTextureSample class includes an automatic view mip bias flag, it is specifically ignored by ParticleSubUV.
 	const bool bAutomaticViewMipBias = false;
@@ -1842,17 +2512,17 @@ static void EmitParticleSubUV(MIR::FEmitter& Em, UMaterialExpressionTextureSampl
 	static FName NAME_ParticleSubUVLerp("ParticleSubUVLerp");
 
 	FValueRef TexCoords0 = DummyDependency
-		? Em.Extern<MIR::FExternFromMaterialDecl>(NAME_ParticleSubUVCoords0, DummyDependency)
-		: Em.Extern<MIR::FExternFromMaterialDecl>(NAME_ParticleSubUVCoords0);
+		? MaterialToMIR::EmitParticleSubUVCoords0(Em, DummyDependency)
+		: MaterialToMIR::EmitParticleSubUVCoords0(Em);
 	
 	FValueRef Sample0 = BuildTextureSample(Em, Expr, TextureValue, TextureType, TexCoords0, bAutomaticViewMipBias);
 
 	if (bBlend)
 	{
-		FValueRef TexCoords1 = Em.Extern<MIR::FExternFromMaterialDecl>(NAME_ParticleSubUVCoords1);
+		FValueRef TexCoords1 = MaterialToMIR::EmitParticleSubUVCoords1(Em);
 		FValueRef Sample1 = BuildTextureSample(Em, Expr, TextureValue, TextureType, TexCoords1, bAutomaticViewMipBias);
 
-		FValueRef SubImageLerp = Em.Extern<MIR::FExternFromMaterialDecl>(NAME_ParticleSubUVLerp);
+		FValueRef SubImageLerp = MaterialToMIR::EmitParticleSubUVLerp(Em);
 
 		Sample0 = Em.Lerp(Sample0, Sample1, SubImageLerp);
 	}
@@ -1881,7 +2551,7 @@ void UMaterialExpressionTextureSampleParameterSubUV::Build(MIR::FEmitter& Em)
 	FMaterialParameterMetadata Metadata = GetMaterialExpressionParameterMetadata(Em, this);
 	UE_MIR_CHECKPOINT(Em);
 
-	FValueRef ParameterValue = Em.TextureUniform(GetParameterName(), Metadata.Value.Texture, SamplerType);
+	FValueRef ParameterValue = EmitTextureUniformPossiblyVT(Em, GetParameterName(), Metadata.Value.Texture, SamplerType);
 	UE_MIR_CHECKPOINT(Em);
 
 	// while this expression does provide a TextureCoordinate input pin, it is, and has always been, ignored.  And only
@@ -1937,10 +2607,10 @@ static void BuildTextureSampleParameter(MIR::FEmitter& Em, UMaterialExpressionTe
 	FMaterialParameterMetadata Metadata = GetMaterialExpressionParameterMetadata(Em, Expr);
 	UE_MIR_CHECKPOINT(Em);
 
-	FValueRef ParameterValue = Em.TextureUniform(Expr->GetParameterName(), Metadata.Value.Texture, Expr->SamplerType);
+	FValueRef ParameterValue = EmitTextureUniformPossiblyVT(Em, Expr->GetParameterName(), Metadata.Value.Texture, Expr->SamplerType);
 	UE_MIR_CHECKPOINT(Em);
 
-	BuildTextureSampleExpression(Em, Expr, ParameterValue, Expr->Texture->GetMaterialType());
+	BuildTextureSampleExpression(Em, Expr, ParameterValue, Expr->Texture->GetMaterialType(), /*bMarkPotentiallyManipulateTexCoords=*/true);
 }
 
 void UMaterialExpressionTextureSampleParameter::Build(MIR::FEmitter& Em)
@@ -1976,23 +2646,97 @@ void UMaterialExpressionTextureObjectParameter::Build(MIR::FEmitter& Em)
 	FMaterialParameterMetadata Metadata = GetMaterialExpressionParameterMetadata(Em, this);
 	UE_MIR_CHECKPOINT(Em);
 
-	Em.Output(0, Em.TextureUniform(GetParameterName(), Metadata.Value.Texture, SamplerType));
+	Em.Output(0, EmitTextureUniformPossiblyVT(Em, GetParameterName(), Metadata.Value.Texture, SamplerType));
+}
+
+// Shared output emission for UMaterialExpressionTextureCollection and UMaterialExpressionTextureCollectionParameter.
+// Output 0 is the collection value, output 1 is its runtime element count.
+static void EmitTextureCollectionOutputs(MIR::FEmitter& Em, FName ParameterName, UTextureCollection* TextureCollection)
+{
+	FValueRef CollectionValue = Em.TextureCollection(ParameterName, TextureCollection);
+	UE_MIR_CHECKPOINT(Em);
+
+	Em.Output(0, CollectionValue);
+	Em.Output(1, Em.TextureCollectionCount(CollectionValue));
+}
+
+void UMaterialExpressionTextureCollection::Build(MIR::FEmitter& Em)
+{
+	EmitTextureCollectionOutputs(Em, NAME_None, TextureCollection);
+}
+
+void UMaterialExpressionTextureCollectionParameter::Build(MIR::FEmitter& Em)
+{
+	EmitTextureCollectionOutputs(Em, ParameterName, TextureCollection);
+}
+
+// Maps the front-end ETextureCollectionMemberType to the MIR FType expected by Em.TextureFromCollection.
+// Keeps the enum confined to the material-graph adapter layer; MIR speaks only in FType.
+static MIR::FType MIRTypeForCollectionMember(ETextureCollectionMemberType MemberType)
+{
+	switch (MemberType)
+	{
+		case ETextureCollectionMemberType::Texture2D:        return MIR::FType::MakeTexture2D();
+		case ETextureCollectionMemberType::TextureCube:      return MIR::FType::MakeTextureCube();
+		case ETextureCollectionMemberType::Texture2DArray:   return MIR::FType::MakeTexture2DArray();
+		case ETextureCollectionMemberType::TextureCubeArray: return MIR::FType::MakeTextureCubeArray();
+		case ETextureCollectionMemberType::TextureVolume:    return MIR::FType::MakeTexture3D();
+	}
+	checkNoEntry();
+	return MIR::FType::MakeTexture2D();
+}
+
+void UMaterialExpressionTextureObjectFromCollection::Build(MIR::FEmitter& Em)
+{
+	FValueRef CollectionValue = Em.TryInput(&TextureCollection);
+	if (!CollectionValue)
+	{
+		CollectionValue = Em.TextureCollection(NAME_None, TextureCollectionObject);
+	}
+	UE_MIR_CHECKPOINT(Em);
+
+	FValueRef IndexValue = Em.TryInput(&CollectionIndex);
+	if (!IndexValue)
+	{
+		IndexValue = Em.ConstantInt(ConstCollectionIndex);
+	}
+	UE_MIR_CHECKPOINT(Em);
+
+	Em.Output(0, Em.TextureFromCollection(CollectionValue, IndexValue, MIRTypeForCollectionMember(TextureType)));
 }
 
 void UMaterialExpressionTextureCoordinate::Build(MIR::FEmitter& Em)
 {
+	FValueRef OutputValue = MaterialToMIR::EmitTexCoord(Em, CoordinateIndex);
+
 	if (UnMirrorU || UnMirrorV)
 	{
-		Em.Error(TEXT("Unmirroring unsupported"));
-		return;
+		// Parameters.UnMirrored is +1 for non-mirrored fragments, -1 for mirrored ones,
+		// It is written per-pixel by every vertex factory from TangentToWorld2.w.
+		FValueRef UnMirroredParam = MaterialToMIR::EmitUnMirrored(Em);
+		FValueRef Scale = Em.Multiply(UnMirroredParam, Em.ConstantFloat(0.5f));
+		FValueRef Bias = Em.ConstantFloat(0.5f);
+
+		FValueRef U = Em.Swizzle(OutputValue, MIR::EVectorComponent::X);
+		FValueRef V = Em.Swizzle(OutputValue, MIR::EVectorComponent::Y);
+
+		if (UnMirrorU)
+		{
+			U = Em.Add(Em.Multiply(U, Scale), Bias);
+		}
+		if (UnMirrorV)
+		{
+			V = Em.Add(Em.Multiply(V, Scale), Bias);
+		}
+
+		OutputValue = Em.Vector2(U, V);
 	}
 
-	FValueRef OutputValue = MaterialToMIR::EmitTexCoord(Em, CoordinateIndex);
-	
 	// Multiply the UV input by the UV tiling constants
 	OutputValue = Em.Multiply(OutputValue, Em.ConstantFloat2({ UTiling, VTiling }));
-	
-	Em.Output(0, OutputValue);
+
+	// Mark this UV path as potentially manipulating texcoords.
+	Em.Output(0, MaterialToMIR::EmitPotentiallyManipulatedTexCoord(Em, OutputValue));
 }
 
 void UMaterialExpressionTextureProperty::Build(MIR::FEmitter& Em)
@@ -2010,7 +2754,7 @@ void UMaterialExpressionTextureProperty::Build(MIR::FEmitter& Em)
 		return;
 	}
 
-	const EMaterialValueType TextureType = MIR::Internal::GetTextureMaterialValueType(SourceParameterTexture);
+	const EMaterialValueType TextureType = MIR::GetTextureMaterialValueType(SourceParameterTexture);
 	const EMaterialValueType PropertyType = UE::MaterialTranslatorUtils::GetTexturePropertyValueType(TextureType);
 
 	Em.Output(0, Em.PreshaderParameter(MIR::FType::FromMaterialValueType(PropertyType), PreshaderOpcode, TextureValue));
@@ -2057,7 +2801,7 @@ void UMaterialExpressionFontSample::Build(MIR::FEmitter& Em)
 			Em.TextureUniform(Texture->GetFName(), Texture, ExpectedSamplerType),
 			MaterialToMIR::EmitTexCoord(Em, 0),
 			false,
-			{ SSM_FromTextureAsset, ExpectedSamplerType }
+			{ MIR::EPrecisionFlags::None, SSM_FromTextureAsset, ExpectedSamplerType }
 		);
 
 		Em.OutputsWithComponentMask(OutputValue);
@@ -2088,7 +2832,7 @@ void UMaterialExpressionFontSampleParameter::Build(MIR::FEmitter& Em)
 			return;
 		}
 
-		FValueRef OutputValue = Em.TextureSample( TextureParameter, MaterialToMIR::EmitTexCoord(Em, 0), false, { SSM_FromTextureAsset, ExpectedSamplerType });
+		FValueRef OutputValue = Em.TextureSample( TextureParameter, MaterialToMIR::EmitTexCoord(Em, 0), false, { MIR::EPrecisionFlags::None, SSM_FromTextureAsset, ExpectedSamplerType });
 
 		Em.OutputsWithComponentMask(OutputValue);
 	}
@@ -2124,7 +2868,7 @@ void UMaterialExpressionCurveAtlasRowParameter::Build(MIR::FEmitter& Em)
 	{
 		// Retrieve the curve index directly from the atlas rather than relying on the scalar parameter defaults
 		Slot = Em.NamedPrimitiveUniform(ParameterName, Em.ConstantFloat((float)CurveIndex));
-	} 
+	}
 
 	UE_MIR_CHECKPOINT(Em);
 
@@ -2164,6 +2908,7 @@ void UMaterialExpressionCurveAtlasRowParameter::Build(MIR::FEmitter& Em)
 
 	// Sample the atlas texture.
 	FValueRef Sample = Em.TextureSample(AtlasTexture, UV, false, {
+		.Precision = GetPrecisionFlags(Precision),
 		.SamplerSourceMode = SSM_Clamp_WorldGroupSettings,
 		.SamplerType       = SAMPLERTYPE_LinearColor,
 	});
@@ -2176,11 +2921,6 @@ void UMaterialExpressionCurveAtlasRowParameter::Build(MIR::FEmitter& Em)
 	Em.Output(5, Sample);
 }
 
-static MIR::FValueRef BuildVirtualTextureWorldToUV(MIR::FEmitter& Em, MIR::FValueRef WorldPositionValue, MIR::FValueRef P0, MIR::FValueRef P1, MIR::FValueRef P2, EPositionOrigin PositionOrigin)
-{
-	return Em.Extern<MIR::FExternSimpleHLSL>({ MIR::EExternSimpleType::Float2, TEXT("VirtualTextureWorldToUV($0, $1, $2, $3)") }, WorldPositionValue, P0, P1, P2);
-}
-
 static MIR::FValueRef EmitFloatArrayToConstant(MIR::FEmitter& Em, TArrayView<float> InConstants)
 {
 	switch (InConstants.Num())
@@ -2191,157 +2931,6 @@ static MIR::FValueRef EmitFloatArrayToConstant(MIR::FEmitter& Em, TArrayView<flo
 		case 4: return Em.ConstantFloat4(FVector4f{ InConstants[0], InConstants[1], InConstants[2], InConstants[3] });
 		default: UE_MIR_UNREACHABLE();
 	}
-}
-
-static FValueRef EmitWorldPosition(MIR::FEmitter& Em, EWorldPositionIncludedOffsets WorldPositionShaderOffset)
-{
-	struct FWorldPosition
-	{
-		EWorldPositionIncludedOffsets WorldPositionShaderOffset;
-
-		MIR::FExternInfo GetInfo() const
-		{
-			return {
-				.Name = TEXTVIEW("WorldPosition"),
-				.Type = (WorldPositionShaderOffset == WPT_Default || WorldPositionShaderOffset == WPT_ExcludeAllShaderOffsets)
-				            ? MIR::FType::MakeDoubleVector(3)
-				            : MIR::FType::MakeFloatVector(3),
-			};
-		}
-
-		void Analyze(MIR::FExternAnalysisContext& Context)
-		{
-			Context.Module->GetCompilationOutput().SetIsSceneTextureUsed(PPI_SceneDepth);
-		}
-
-		void ToHLSL(MIR::FExternPrinterHLSL& Printer) const
-		{
-			switch (Printer.Differential)
-			{
-				case MIR::EExternDifferential::None:
-					// Various function permutations exist to fetch world position.  "Prev" permutations are only available in the vertex shader, while
-					// "MoMaterialOffsets" permutations are only available in the pixel shader, so we need to cobble together the permutation string
-					// factoring in those limitations.  Logic adapted from FHLSLMaterialTranslator::WorldPosition.
-					// 
-					// Format:  Get[Prev][Translated]WorldPosition[_NoMaterialOffsets](Parameters)
-					//
-					Printer << TEXTVIEW("Get") << MIR::ExternTag_Prev;
-
-					if (WorldPositionShaderOffset == WPT_CameraRelative || WorldPositionShaderOffset == WPT_CameraRelativeNoOffsets)
-					{
-						Printer << TEXTVIEW("Translated");
-					}
-
-					Printer << TEXTVIEW("WorldPosition");
-
-					if (Printer.Stage == MIR::Stage_Pixel && (WorldPositionShaderOffset == WPT_ExcludeAllShaderOffsets || WorldPositionShaderOffset == WPT_CameraRelativeNoOffsets))
-					{
-						Printer << TEXTVIEW("_NoMaterialOffsets");
-					}
-
-					Printer << TEXTVIEW("(Parameters)");
-					break;
-
-				default:
-					// Camera-relative variants use float vectors others require promotion to LWC.
-					if (WorldPositionShaderOffset == WPT_Default || WorldPositionShaderOffset == WPT_ExcludeAllShaderOffsets)
-					{
-						Printer << TEXTVIEW("WSPromote(Parameters.WorldPosition_") << MIR::ExternTag_DD << TEXT(')');
-					}
-					else
-					{
-						Printer << TEXTVIEW("Parameters.WorldPosition_") << MIR::ExternTag_DD;
-					}
-					break;
-			}
-		}
-	};
-
-	FValueRef WorldPosition = Em.Extern<FWorldPosition>({ WorldPositionShaderOffset });
-
-	// CastToNonLWCIfDisabled
-	if (!UE::MaterialTranslatorUtils::IsLWCEnabled())
-	{
-		WorldPosition = Em.CastToFloatKind(WorldPosition);
-	}
-
-	return WorldPosition;
-}
-
-static FValueRef EmitLocalPosition(MIR::FEmitter& Em, ELocalPositionOrigin LocalOrigin, EPositionIncludedOffsets LocalShaderOffset)
-{
-	struct FLocalPosition
-	{
-		bool bLocalOriginIsInstance;
-		bool bIncludeOffsets;
-
-		MIR::FExternInfo GetInfo() const
-		{
-			return {
-				.Name = TEXTVIEW("LocalPosition"),
-				.Type = MIR::FType::MakeFloatVector(3),
-				.Flags = MIR::EExternFlags::Inline,
-			};
-		}
-
-		void ToHLSL(MIR::FExternPrinterHLSL& Printer) const
-		{
-			switch (Printer.Differential)
-			{
-				case MIR::EExternDifferential::None:
-					// Various function permutations exist to fetch local position.  "Prev" permutations are only available in the vertex shader, while
-					// "MoMaterialOffsets" permutations are only available in the pixel shader, so we need to cobble together the permutation string
-					// factoring in those limitations.  Logic adapted from FHLSLMaterialTranslator::LocalPosition (and similar to WorldPosition above).
-					// 
-					// Format:  Get[Prev]Position[Instance|Primitive]Space[_NoMaterialOffsets](Parameters)
-					//
-					Printer << TEXTVIEW("Get") << MIR::ExternTag_Prev << TEXTVIEW("Position");
-					Printer << (bLocalOriginIsInstance ? TEXTVIEW("Instance") : TEXTVIEW("Primitive"));
-					Printer << TEXTVIEW("Space");
-
-					if (Printer.Stage == MIR::Stage_Pixel && !bIncludeOffsets)
-					{
-						Printer << TEXTVIEW("_NoMaterialOffsets");
-					}
-
-					Printer << TEXTVIEW("(Parameters)");
-					break;
-
-				default:
-					Printer << TEXTVIEW("mul(Parameters.WorldPosition_") << MIR::ExternTag_DD;
-					// Local position derivatives reuse the world position derivatives, transforming them to local space
-					if (bLocalOriginIsInstance)
-					{
-						Printer << TEXTVIEW(", DFToFloat3x3(GetWorldToInstanceDF(Parameters)))");
-					}
-					else
-					{
-						Printer << (Printer.bIsPreviousFrame ? TEXTVIEW(", DFToFloat3x3(GetPrevWorldToLocalDF(Parameters)))") : TEXTVIEW(", DFToFloat3x3(GetWorldToLocalDF(Parameters)))"));
-					}
-					break;
-			}
-		}
-	};
-
-	// ELocalPositionOrigin::InstancePreSkinning just uses an external code declaration, and doesn't have variations for offsets.
-	if (LocalOrigin == ELocalPositionOrigin::InstancePreSkinning)
-	{
-		return Em.Extern<MIR::FExternFromMaterialDecl>({ TEXT("PreSkinnedPosition") });
-	}
-
-	// Make sure ELocalPositionOrigin / EPositionIncludedOffsets have the number of entries we expect.
-	if ((int)LocalOrigin >= 3)
-	{
-		Em.Errorf(TEXT("Unsupported LocalPositionOrigin with value '%s'."), *UEnum::GetValueAsString(LocalOrigin));
-		return Em.Poison();
-	}
-	else if ((int)LocalShaderOffset >= 2)
-	{
-		Em.Errorf(TEXT("Unsupported PositionIncludedOffsets with value '%s'."), *UEnum::GetValueAsString(LocalShaderOffset));
-		return Em.Poison();
-	}
-
-	return Em.Extern<FLocalPosition>({ LocalOrigin == ELocalPositionOrigin::Instance, LocalShaderOffset == EPositionIncludedOffsets::IncludeOffsets });
 }
 
 static FValueRef EmitTransformVector(
@@ -2405,6 +2994,12 @@ void UMaterialExpressionRuntimeVirtualTextureSample::Build(MIR::FEmitter& Em)
 
 			UniformName = GetParameterName();
 			TheVirtualTexture = Metadata.Value.RuntimeVirtualTexture;
+
+			if (!TheVirtualTexture)
+			{
+				Em.Error(TEXT("No default virtual texture object specified for this parameter."));
+				return;
+			}
 		}
 		else if (VirtualTexture)
 		{
@@ -2417,7 +3012,7 @@ void UMaterialExpressionRuntimeVirtualTextureSample::Build(MIR::FEmitter& Em)
 			return;
 		}
 
-		TextureObjects[TextureLayerIndex] = Em.VirtualTextureUniform(UniformName, TheVirtualTexture, TextureLayerIndex, PageTableLayerIndex);
+		TextureObjects[TextureLayerIndex] = Em.VirtualTextureUniform(UniformName, TheVirtualTexture, SAMPLERTYPE_VirtualMasks, TextureLayerIndex, PageTableLayerIndex);
 	}
 
 	UE_MIR_CHECKPOINT(Em);
@@ -2447,37 +3042,27 @@ void UMaterialExpressionRuntimeVirtualTextureSample::Build(MIR::FEmitter& Em)
 		if (WorldPosition.GetTracedInput().Expression != nullptr)
 		{
 			WorldPositionValue = Em.Input(&WorldPosition);
+			if (WorldPositionOriginType == EPositionOrigin::CameraRelative)
+			{
+				// Promote camera relative world position to LWC for calculating texture coordinates.
+				// This can all be done in single precision if we can guarantee that world is small enough. 
+				// todo: Consider making that an option on the RVT sample material expression for "float precision only" or something.
+				WorldPositionValue = EmitTransformVector(Em, WorldPositionValue, MCB_TranslatedWorld, MCB_World, true, {}, {});
+			}
 		}
 		else
 		{
-			WorldPositionValue = EmitWorldPosition(Em, UE::MaterialTranslatorUtils::GetWorldPositionTypeWithOrigin(WorldPositionOriginType));
-			ensure(WorldPositionValue);
+			WorldPositionValue = MaterialToMIR::EmitWorldPosition(Em, UE::MaterialTranslatorUtils::GetWorldPositionTypeWithOrigin(EPositionOrigin::Absolute));
 		}
 
-		if (WorldPositionValue)
+		if (ensure(WorldPositionValue))
 		{
-			if (WorldPositionOriginType == EPositionOrigin::Absolute)
-			{
-				MIR::FValueRef P0 = Uniforms[ERuntimeVirtualTextureShaderUniform_WorldToUVTransform0];
-				MIR::FValueRef P1 = Uniforms[ERuntimeVirtualTextureShaderUniform_WorldToUVTransform1];
-				MIR::FValueRef P2 = Uniforms[ERuntimeVirtualTextureShaderUniform_WorldToUVTransform2];
-				CoordinateValue = BuildVirtualTextureWorldToUV(Em, WorldPositionValue, P0, P1, P2, EPositionOrigin::Absolute);
-			}
-			else if (WorldPositionOriginType == EPositionOrigin::CameraRelative)
-			{
-				//TODO: optimize by calculating translated world to VT directly.
-				//This requires some more work as the transform is currently fed in through a preshader variable, which is cached.
-				MIR::FValueRef AbsWorldPosIndex = EmitTransformVector(Em, WorldPositionValue, EMaterialCommonBasis::MCB_TranslatedWorld, EMaterialCommonBasis::MCB_World, true, {}, {});
-
-				MIR::FValueRef P0 = Uniforms[ERuntimeVirtualTextureShaderUniform_WorldToUVTransform0];
-				MIR::FValueRef P1 = Uniforms[ERuntimeVirtualTextureShaderUniform_WorldToUVTransform1];
-				MIR::FValueRef P2 = Uniforms[ERuntimeVirtualTextureShaderUniform_WorldToUVTransform2];
-				CoordinateValue = BuildVirtualTextureWorldToUV(Em, AbsWorldPosIndex, P0, P1, P2, EPositionOrigin::Absolute);
-			}
-			else
-			{
-				checkNoEntry();
-			}
+			const MIR::FValueRef O = Uniforms[ERuntimeVirtualTextureShaderUniform_WorldToUVTransform0];
+			const MIR::FValueRef U = Uniforms[ERuntimeVirtualTextureShaderUniform_WorldToUVTransform1];
+			const MIR::FValueRef V = Uniforms[ERuntimeVirtualTextureShaderUniform_WorldToUVTransform2];
+			const MIR::FValueRef P = Em.Subtract(WorldPositionValue, O);
+			
+			CoordinateValue = Em.Vector2(Em.Dot(P, U), Em.Dot(P, V));
 		}
 	}
 
@@ -2499,47 +3084,25 @@ void UMaterialExpressionRuntimeVirtualTextureSample::Build(MIR::FEmitter& Em)
 	}
 	else if (MipValueMode == RVTMVM_DerivativeUV || MipValueMode == RVTMVM_DerivativeWorld)
 	{
-		if (DDX.GetTracedInput().Expression == nullptr || DDY.GetTracedInput().Expression == nullptr)
-		{
-			Em.Error(TEXT("Derivative MipValueMode requires connected DDX and DDY pins."));
-		}
-
 		TextureMipLevelMode = TMVM_Derivative;
 		MIR::FValueRef Ddx = Em.Input(&DDX);
 		MIR::FValueRef Ddy = Em.Input(&DDY);
 
 		if (MipValueMode == RVTMVM_DerivativeUV)
 		{
-			MipValue0Value = Ddx;
-			MipValue1Value = Ddy;
+			MipValue0Value = Em.CastToFloatKind(Ddx);
+			MipValue1Value = Em.CastToFloatKind(Ddy);
 		}
 		else if (MipValueMode == RVTMVM_DerivativeWorld)
 		{
 			MIR::FValueRef UDdx = Em.Dot(Ddx, Uniforms[ERuntimeVirtualTextureShaderUniform_WorldToUVTransform1]);
 			MIR::FValueRef VDdx = Em.Dot(Ddx, Uniforms[ERuntimeVirtualTextureShaderUniform_WorldToUVTransform2]);
-			MipValue0Value = Em.Vector2(UDdx, VDdx);
+			MipValue0Value = Em.CastToFloatKind(Em.Vector2(UDdx, VDdx));
 
 			MIR::FValueRef UDdy = Em.Dot(Ddy, Uniforms[ERuntimeVirtualTextureShaderUniform_WorldToUVTransform1]);
 			MIR::FValueRef VDdy = Em.Dot(Ddy, Uniforms[ERuntimeVirtualTextureShaderUniform_WorldToUVTransform2]);
-			MipValue1Value = Em.Vector2(UDdy, VDdy);
+			MipValue1Value = Em.CastToFloatKind(Em.Vector2(UDdy, VDdy));
 		}
-	}
-	else if (MipValueMode == RVTMVM_RecalculateDerivatives)
-	{
-		// Calculate derivatives from world position.
-		// This is legacy/hidden, and is better implemented in the material graph using RVTMVM_DerivativeWorld.
-		TextureMipLevelMode = TMVM_Derivative;
-
-		MIR::FValueRef WorldPos = EmitWorldPosition(Em, WPT_CameraRelative);
-		MIR::FValueRef WorldPositionDdx = Em.AnalyticalPartialDerivative(WorldPos, MIR::EDerivativeAxis::X);
-		MIR::FValueRef UDdx = Em.Dot(WorldPositionDdx, Uniforms[ERuntimeVirtualTextureShaderUniform_WorldToUVTransform1]);
-		MIR::FValueRef VDdx = Em.Dot(WorldPositionDdx, Uniforms[ERuntimeVirtualTextureShaderUniform_WorldToUVTransform2]);
-		MipValue0Value = Em.Vector2(UDdx, VDdx);
-
-		MIR::FValueRef WorldPositionDdy = Em.AnalyticalPartialDerivative(WorldPos, MIR::EDerivativeAxis::Y);
-		MIR::FValueRef UDdy = Em.Dot(WorldPositionDdy, Uniforms[ERuntimeVirtualTextureShaderUniform_WorldToUVTransform1]);
-		MIR::FValueRef VDdy = Em.Dot(WorldPositionDdy, Uniforms[ERuntimeVirtualTextureShaderUniform_WorldToUVTransform2]);
-		MipValue1Value = Em.Vector2(UDdy, VDdy);
 	}
 
 	// We can support disabling feedback for MipLevel mode.
@@ -2553,28 +3116,28 @@ void UMaterialExpressionRuntimeVirtualTextureSample::Build(MIR::FEmitter& Em)
 		.SamplerSourceMode = GetSamplerSourceMode(),
 		.SamplerType = SAMPLERTYPE_VirtualMasks,
 		.bEnableFeedback = bEnableFeedback || bForceEnableFeedback,
-		.bIsAdaptive = bAdaptive
 	};
 
 	MIR::FValueRef SampleCodeValues[RuntimeVirtualTexture::MaxTextureLayers];
 	for (int32 TexureLayerIndex = 0; TexureLayerIndex < TextureLayerCount; TexureLayerIndex++)
 	{
+		const MIR::FTextureSampleAttributes LayerSampleAttributes = MaterialToMIR::GetTextureSampleAttributes(Em, TextureObjects[TexureLayerIndex], SampleAttributes);
 		switch (TextureMipLevelMode)
 		{
 			case TMVM_None:
-				SampleCodeValues[TexureLayerIndex] = Em.TextureSample(TextureObjects[TexureLayerIndex], CoordinateValue, bAutomaticMipViewBias, SampleAttributes);
+				SampleCodeValues[TexureLayerIndex] = Em.TextureSample(TextureObjects[TexureLayerIndex], CoordinateValue, bAutomaticMipViewBias, LayerSampleAttributes);
 				break;
 
 			case TMVM_MipBias:
-				SampleCodeValues[TexureLayerIndex] = Em.TextureSampleBias(TextureObjects[TexureLayerIndex], CoordinateValue, MipValue0Value, bAutomaticMipViewBias, SampleAttributes);
+				SampleCodeValues[TexureLayerIndex] = Em.TextureSampleBias(TextureObjects[TexureLayerIndex], CoordinateValue, MipValue0Value, bAutomaticMipViewBias, LayerSampleAttributes);
 				break;
 
 			case TMVM_MipLevel:
-				SampleCodeValues[TexureLayerIndex] = Em.TextureSampleLevel(TextureObjects[TexureLayerIndex], CoordinateValue, MipValue0Value, bAutomaticMipViewBias, SampleAttributes);
+				SampleCodeValues[TexureLayerIndex] = Em.TextureSampleLevel(TextureObjects[TexureLayerIndex], CoordinateValue, MipValue0Value, bAutomaticMipViewBias, LayerSampleAttributes);
 				break;
 
 			case TMVM_Derivative:
-				SampleCodeValues[TexureLayerIndex] = Em.TextureSampleGrad(TextureObjects[TexureLayerIndex], CoordinateValue, MipValue0Value, MipValue1Value, bAutomaticMipViewBias, SampleAttributes);
+				SampleCodeValues[TexureLayerIndex] = Em.TextureSampleGrad(TextureObjects[TexureLayerIndex], CoordinateValue, MipValue0Value, MipValue1Value, bAutomaticMipViewBias, LayerSampleAttributes);
 				break;
 
 			default:
@@ -2663,7 +3226,7 @@ void UMaterialExpressionRuntimeVirtualTextureOutput::Build(MIR::FEmitter& Em)
 		TEXTVIEW("VirtualTextureOutput"),
 		OutputValues,
 		MIR::EMaterialOutputFrequency::PerPixel,
-		[AttributeMask](FMaterialIRModule& Module)
+		[AttributeMask](MIR::FModule& Module)
 		{
 			FMaterialCompilationOutput& Out = Module.GetCompilationOutput();
 			Out.bHasRuntimeVirtualTextureOutputNode |= (AttributeMask != 0);
@@ -2672,12 +3235,406 @@ void UMaterialExpressionRuntimeVirtualTextureOutput::Build(MIR::FEmitter& Em)
 	);
 }
 
+void UMaterialExpressionSparseVolumeTextureObject::Build(MIR::FEmitter& Em)
+{
+	if (!SparseVolumeTexture)
+	{
+		Em.Error(TEXT("No SparseVolumeTexture specified."));
+		return;
+	}
+	Em.Output(0, Em.TextureUniform(SparseVolumeTexture->GetFName(), SparseVolumeTexture.Get(), SAMPLERTYPE_LinearColor));
+}
+
+void UMaterialExpressionSparseVolumeTextureObjectParameter::Build(MIR::FEmitter& Em)
+{
+	FMaterialParameterMetadata Metadata = GetMaterialExpressionParameterMetadata(Em, this);
+	UE_MIR_CHECKPOINT(Em);
+
+	if (!Metadata.Value.SparseVolumeTexture)
+	{
+		Em.Error(TEXT("No SparseVolumeTexture specified."));
+		return;
+	}
+	Em.Output(0, Em.TextureUniform(GetParameterName(), Metadata.Value.SparseVolumeTexture, SAMPLERTYPE_LinearColor));
+}
+
+// Emits the SVT address-mode enumerant (SVTADDRESSMODE_WRAP / _CLAMP / _MIRROR) for a TextureAddress value.
+static void EmitSVTAddressMode(MIR::FExternPrinterHLSL& Printer, TextureAddress Addr)
+{
+	switch (Addr)
+	{
+		case TA_Clamp:  Printer << TEXTVIEW("SVTADDRESSMODE_CLAMP");  break;
+		case TA_Mirror: Printer << TEXTVIEW("SVTADDRESSMODE_MIRROR"); break;
+		case TA_Wrap:   
+		default:		Printer << TEXTVIEW("SVTADDRESSMODE_WRAP");   break; // Fall back to Wrap.
+	}
+}
+
+// Resolves the three per-axis TextureAddress modes from the SVT asset and the requested SamplerSourceMode.
+static void ResolveSVTAddressModes(USparseVolumeTexture const* SVT, ESamplerSourceMode SamplerSourceMode, TextureAddress& OutAddressX, TextureAddress& OutAddressY, TextureAddress& OutAddressZ)
+{
+	OutAddressX = OutAddressY = OutAddressZ = TA_Wrap;
+	if (!SVT)
+	{
+		return;
+	}
+	switch (SamplerSourceMode)
+	{
+		case SSM_FromTextureAsset:
+			OutAddressX = SVT->GetTextureAddressX();
+			OutAddressY = SVT->GetTextureAddressY();
+			OutAddressZ = SVT->GetTextureAddressZ();
+			break;
+		case SSM_Wrap_WorldGroupSettings:
+			OutAddressX = OutAddressY = OutAddressZ = TA_Wrap;
+			break;
+		case SSM_Clamp_WorldGroupSettings:
+		case SSM_TerrainWeightmapGroupSettings:
+			OutAddressX = OutAddressY = OutAddressZ = TA_Clamp;
+			break;
+		default:
+			checkNoEntry();
+			break;
+	}
+}
+
+// Emits a SparseVolumeTexture sample as a chain of three small FExterns.
+static FValueRef EmitSparseVolumeTextureReadExtern(MIR::FEmitter& Em, FValueRef SVTValue, FValueRef UVW, FValueRef MipValue, FValueRef TexCoordDdx, FValueRef TexCoordDdy, int32 AttributeSet, MIR::ETextureReadMode Mode, ESamplerSourceMode SamplerSourceMode)
+{
+	using namespace MIR::PrintTokens;
+
+	// MipLevel extern: produces float value.
+	struct FSVTMipLevelExtern
+	{
+		MIR::ETextureReadMode Mode;
+
+		MIR::FExternInfo GetInfo() const
+		{
+			return {
+				.Name  = TEXTVIEW("SVTMipLevel"),
+				.Type  = MIR::FType::MakeFloatScalar(),
+				.Flags = MIR::EExternFlags::ZeroDifferentials,
+			};
+		}
+
+		void ToHLSL(MIR::FExternPrinterHLSL& Printer) const
+		{
+			if (Mode == MIR::ETextureReadMode::MipLevel)
+			{
+				Printer << Printer.Arg(0);
+				return;
+			}
+
+			Printer << TEXTVIEW("SparseVolumeTextureCalculateMipLevel") << BeginArgs;
+			Printer << ListSeparator << Printer.Arg(0);
+			switch (Mode)
+			{
+				case MIR::ETextureReadMode::MipAuto:
+					Printer << ListSeparator << TEXTVIEW("DDX(") << Printer.Arg(1) << TEXTVIEW(")");
+					Printer << ListSeparator << TEXTVIEW("DDY(") << Printer.Arg(1) << TEXTVIEW(")");
+					Printer << ListSeparator << TEXTVIEW("0.0");
+					break;
+				case MIR::ETextureReadMode::MipBias:
+					Printer << ListSeparator << TEXTVIEW("DDX(") << Printer.Arg(1) << TEXTVIEW(")");
+					Printer << ListSeparator << TEXTVIEW("DDY(") << Printer.Arg(1) << TEXTVIEW(")");
+					Printer << ListSeparator << Printer.Arg(2);
+					break;
+				case MIR::ETextureReadMode::Derivatives:
+					Printer << ListSeparator << Printer.Arg(1);
+					Printer << ListSeparator << Printer.Arg(2);
+					Printer << ListSeparator << TEXTVIEW("0.0");
+					break;
+				default:
+					UE_MIR_UNREACHABLE();
+			}
+			Printer << ListSeparator << TEXTVIEW("Parameters.SvPosition.xy");
+			Printer << EndArgs;
+		}
+
+		void EmitDebugInfo(FString& Out) const
+		{
+			Out.Appendf(TEXT("Mode=%d"), (int32)Mode);
+		}
+
+		void CopyTo(FSVTMipLevelExtern& Other) const
+		{
+			Other.Mode = Mode;
+		}
+	};
+
+	// PageTableSample extern: produces float3 voxel-space coords for a single integer mip level.
+	struct FSVTPageTableSampleExtern
+	{
+		TextureAddress AddressX;
+		TextureAddress AddressY;
+		TextureAddress AddressZ;
+		bool bIsSecondMip;
+
+		MIR::FExternInfo GetInfo() const
+		{
+			return {
+				.Name  = TEXTVIEW("SVTPageTableSample"),
+				.Type  = MIR::FType::MakeFloatVector(3),
+				.Flags = MIR::EExternFlags::ZeroDifferentials,
+			};
+		}
+
+		void ToHLSL(MIR::FExternPrinterHLSL& Printer) const
+		{
+			MIR::FTextureUniform const* SVTUniform = Printer.Arg(0)->As<MIR::FTextureUniform>();
+			check(SVTUniform && SVTUniform->Type.IsSparseVolumeTexture() && SVTUniform->Analysis_UniformIndex != INDEX_NONE);
+			const int32 N = SVTUniform->Analysis_UniformIndex;
+			const TCHAR* UBName = GetMaterialUBName(Printer.Stage);
+
+			const FStringView PageTableFn = bIsSecondMip ? TEXTVIEW("SparseVolumeTextureSamplePageTableSecondMipWrapper") : TEXTVIEW("SparseVolumeTextureSamplePageTable");
+
+			Printer << PageTableFn << BeginArgs;
+			Printer << ListSeparator << UBName << TEXTVIEW(".SparseVolumeTexturePageTable_") << N;
+			Printer << ListSeparator << Printer.Arg(0);  // Unpacked SVT uniform struct
+			Printer << ListSeparator << Printer.Arg(1);  // TexCoord
+			Printer << ListSeparator; EmitSVTAddressMode(Printer, AddressX);
+			Printer << ListSeparator; EmitSVTAddressMode(Printer, AddressY);
+			Printer << ListSeparator; EmitSVTAddressMode(Printer, AddressZ);
+			Printer << ListSeparator << Printer.Arg(2);  // Pre-rounded mip level
+			Printer << EndArgs;
+		}
+
+		void EmitDebugInfo(FString& Out) const
+		{
+			Out.Appendf(TEXT("bIsSecondMip=%d, AddressX=%d, AddressY=%d, AddressZ=%d"), bIsSecondMip ? 1 : 0, (int32)AddressX, (int32)AddressY, (int32)AddressZ);
+		}
+
+		void CopyTo(FSVTPageTableSampleExtern& Other) const
+		{
+			Other.AddressX = AddressX;
+			Other.AddressY = AddressY;
+			Other.AddressZ = AddressZ;
+			Other.bIsSecondMip = bIsSecondMip;
+		}
+	};
+
+	// PhysicalSample extern: produces float4 sample from the physical tile data textures.
+	struct FSVTPhysicalSampleExtern
+	{
+		int32 AttributeSet;
+		bool bIsSecondMip;
+
+		MIR::FExternInfo GetInfo() const
+		{
+			return {
+				.Name  = TEXTVIEW("SVTPhysicalSample"),
+				.Type  = MIR::FType::MakeFloatVector(4),
+				.Flags = MIR::EExternFlags::ZeroDifferentials,
+			};
+		}
+
+		void ToHLSL(MIR::FExternPrinterHLSL& Printer) const
+		{
+			MIR::FTextureUniform const* SVTUniform = Printer.Arg(0)->As<MIR::FTextureUniform>();
+			check(SVTUniform && SVTUniform->Type.IsSparseVolumeTexture() && SVTUniform->Analysis_UniformIndex != INDEX_NONE);
+			const int32 N = SVTUniform->Analysis_UniformIndex;
+			const TCHAR* UBName = GetMaterialUBName(Printer.Stage);
+
+			const FStringView Fn = bIsSecondMip ? TEXTVIEW("SparseVolumeTextureSamplePhysicalTileDataSecondMipWrapper") : TEXTVIEW("SparseVolumeTextureSamplePhysicalTileData");
+
+			Printer << Fn << BeginArgs;
+			Printer << ListSeparator << UBName << TEXTVIEW(".SparseVolumeTexturePhysicalA_") << N;
+			Printer << ListSeparator << UBName << TEXTVIEW(".SparseVolumeTexturePhysicalB_") << N;
+			Printer << ListSeparator << UBName << TEXTVIEW(".SparseVolumeTexturePhysical_") << N << TEXTVIEW("Sampler");
+			Printer << ListSeparator << Printer.Arg(1);  // Page-table coord
+			Printer << ListSeparator << AttributeSet;
+			Printer << EndArgs;
+		}
+
+		void EmitDebugInfo(FString& Out) const
+		{
+			Out.Appendf(TEXT("AttributeSet=%d, bIsSecondMip=%d"), AttributeSet, bIsSecondMip ? 1 : 0);
+		}
+
+		void CopyTo(FSVTPhysicalSampleExtern& Other) const
+		{
+			Other.AttributeSet = AttributeSet;
+			Other.bIsSecondMip = bIsSecondMip;
+		}
+	};
+
+	// CombineMips extern: produces float4 by lerping the two physical samples.
+	struct FSVTCombineMipsExtern
+	{
+		MIR::FExternInfo GetInfo() const
+		{
+			return {
+				.Name  = TEXTVIEW("SVTCombineMips"),
+				.Type  = MIR::FType::MakeFloatVector(4),
+				.Flags = MIR::EExternFlags::ZeroDifferentials,
+			};
+		}
+
+		void ToHLSL(MIR::FExternPrinterHLSL& Printer) const
+		{
+			Printer << TEXTVIEW("SparseVolumeTextureCombineMipSamples") << BeginArgs;
+			Printer << ListSeparator << Printer.Arg(0);
+			Printer << ListSeparator << Printer.Arg(1);
+			Printer << ListSeparator << Printer.Arg(2);
+			Printer << EndArgs;
+		}
+	};
+
+	TextureAddress AddrX = TA_Wrap;
+	TextureAddress AddrY = TA_Wrap;
+	TextureAddress AddrZ = TA_Wrap;
+	if (MIR::FTextureUniform const* SVTUniform = SVTValue->As<MIR::FTextureUniform>(); SVTUniform && SVTUniform->Type.IsSparseVolumeTexture())
+	{
+		ResolveSVTAddressModes(Cast<USparseVolumeTexture>(SVTUniform->Texture), SamplerSourceMode, AddrX, AddrY, AddrZ);
+	}
+
+	auto BuildOneStage = [&](MIR::ETextureReadMode StageMode, FValueRef DdxArg, FValueRef DdyArg) -> FValueRef
+	{
+		FValueRef MipLevel;
+		switch (StageMode)
+		{
+			case MIR::ETextureReadMode::MipLevel:		MipLevel = Em.Extern<FSVTMipLevelExtern>({ StageMode }, MipValue);					break;
+			case MIR::ETextureReadMode::MipAuto:		MipLevel = Em.Extern<FSVTMipLevelExtern>({ StageMode }, SVTValue, UVW);				break;
+			case MIR::ETextureReadMode::MipBias:		MipLevel = Em.Extern<FSVTMipLevelExtern>({ StageMode }, SVTValue, UVW, MipValue);	break;
+			case MIR::ETextureReadMode::Derivatives:	MipLevel = Em.Extern<FSVTMipLevelExtern>({ StageMode }, SVTValue, DdxArg, DdyArg);	break;
+			default: UE_MIR_UNREACHABLE();
+		}
+
+		const FValueRef FloorMip = Em.Floor(MipLevel);
+		const FValueRef CeilMip  = Em.Ceil(MipLevel);
+		const FValueRef FracMip  = Em.Frac(MipLevel);
+
+		const FValueRef PageTableLo = Em.Extern<FSVTPageTableSampleExtern>({ AddrX, AddrY, AddrZ, /*bIsSecondMip=*/false }, SVTValue, UVW, FloorMip);
+		const FValueRef PageTableHi = Em.Extern<FSVTPageTableSampleExtern>({ AddrX, AddrY, AddrZ, /*bIsSecondMip=*/true  }, SVTValue, UVW, CeilMip);
+
+		const FValueRef SampleLo = Em.Extern<FSVTPhysicalSampleExtern>({ AttributeSet, /*bIsSecondMip=*/false }, SVTValue, PageTableLo);
+		const FValueRef SampleHi = Em.Extern<FSVTPhysicalSampleExtern>({ AttributeSet, /*bIsSecondMip=*/true  }, SVTValue, PageTableHi);
+
+		return Em.Extern<FSVTCombineMipsExtern>({}, SampleLo, SampleHi, FracMip);
+	};
+
+	const MIR::FType ResultType = MIR::FType::MakeFloatVector(4);
+	const FValueRef VertexValue = Em.AnalysisError(ResultType, TEXTVIEW("SparseVolumeTextureSample is not supported in the vertex shader"));
+	const FValueRef PixelValue = BuildOneStage(Mode, TexCoordDdx, TexCoordDdy);
+	
+	FValueRef ComputeValue = PixelValue;
+	if (Mode == MIR::ETextureReadMode::MipAuto)
+	{
+		FValueRef AnalyticalDdx = Em.TryAnalyticalPartialDerivative(UVW, MIR::EDerivativeAxis::X);
+		FValueRef AnalyticalDdy = AnalyticalDdx.IsValid() ? Em.TryAnalyticalPartialDerivative(UVW, MIR::EDerivativeAxis::Y) : FValueRef{};
+		if (AnalyticalDdy.IsValid())
+		{
+			ComputeValue = BuildOneStage(MIR::ETextureReadMode::Derivatives, AnalyticalDdx, AnalyticalDdy);
+		}
+	}
+
+	return Em.StageSwitch(ResultType, VertexValue, PixelValue, ComputeValue);
+}
+
+static void BuildSparseVolumeTextureSampleExpression(MIR::FEmitter& Em, UMaterialExpressionSparseVolumeTextureSample* Expr, FValueRef SVTValue)
+{
+	FValueRef UVW = Em.TryInput(&Expr->Coordinates);
+	if (!UVW)
+	{
+		// Default to UVW normalized in local bounds.
+		const FValueRef WorldPos = MaterialToMIR::EmitWorldPosition(Em, UE::MaterialTranslatorUtils::GetWorldPositionTypeWithOrigin(EPositionOrigin::Absolute));
+		const FValueRef LocalPos = EmitTransformVector(Em, WorldPos, MCB_World, MCB_Local, /*bIsPositionTransform=*/true, {}, {});
+		const FValueRef BoundsMin = MaterialToMIR::EmitObjectLocalBoundsMin(Em);
+		const FValueRef BoundsMax = MaterialToMIR::EmitObjectLocalBoundsMax(Em);
+		UVW = Em.Saturate(Em.Divide(Em.Subtract(LocalPos, BoundsMin), Em.Subtract(BoundsMax, BoundsMin)));
+	}
+
+	FValueRef MipValueRef;
+	if (Expr->MipValueMode == TMVM_MipLevel || Expr->MipValueMode == TMVM_MipBias)
+	{
+		MipValueRef = Em.InputDefaultInt(&Expr->MipValue, Expr->ConstMipValue);
+		// Legacy translator coerces the MipValue input to MCT_Float1 so do the same in compatibility profile.
+		MipValueRef = Em.IsCompatibilityProfile() ? Em.CastToScalar(MipValueRef) : Em.CheckIsScalar(MipValueRef);
+	}
+
+	// For Derivative mode the explicit DDX/DDY inputs are evaluated once and shared across both attribute channels.
+	FValueRef ExplicitDdx;
+	FValueRef ExplicitDdy;
+	if (Expr->MipValueMode == TMVM_Derivative)
+	{
+		// Match column count to UVW then demote any LWC to float.
+		ExplicitDdx = Em.CastToFloatKind(Em.Cast(Em.Input(&Expr->CoordinatesDX), UVW->Type));
+		ExplicitDdy = Em.CastToFloatKind(Em.Cast(Em.Input(&Expr->CoordinatesDY), UVW->Type));
+	}
+
+	static constexpr int32 NumSVTAttributeSets = 2;
+	for (int32 Channel = 0; Channel < NumSVTAttributeSets; ++Channel)
+	{
+		MIR::ETextureReadMode ReadMode;
+		switch (Expr->MipValueMode)
+		{
+			case TMVM_None:       ReadMode = MIR::ETextureReadMode::MipAuto;     break;
+			case TMVM_MipBias:    ReadMode = MIR::ETextureReadMode::MipBias;     break;
+			case TMVM_MipLevel:   ReadMode = MIR::ETextureReadMode::MipLevel;    break;
+			case TMVM_Derivative: ReadMode = MIR::ETextureReadMode::Derivatives; break;
+			default: UE_MIR_UNREACHABLE();
+		}
+
+		Em.Output(Channel, EmitSparseVolumeTextureReadExtern(Em, SVTValue, UVW, MipValueRef, ExplicitDdx, ExplicitDdy, Channel, ReadMode, Expr->SamplerSource));
+	}
+}
+
+void UMaterialExpressionSparseVolumeTextureSample::Build(MIR::FEmitter& Em)
+{
+	FValueRef SVTValue = Em.TryInput(&TextureObject);
+	if (!SVTValue)
+	{
+		if (!SparseVolumeTexture)
+		{
+			Em.Error(TEXT("No SparseVolumeTexture specified."));
+			return;
+		}
+		SVTValue = Em.TextureUniform(SparseVolumeTexture->GetFName(), SparseVolumeTexture.Get(), SAMPLERTYPE_LinearColor);
+	}
+
+	UE_MIR_CHECKPOINT(Em);
+	BuildSparseVolumeTextureSampleExpression(Em, this, SVTValue);
+}
+
+void UMaterialExpressionSparseVolumeTextureSampleParameter::Build(MIR::FEmitter& Em)
+{
+	FValueRef SVTValue = Em.TryInput(&TextureObject);
+	if (!SVTValue)
+	{
+		FMaterialParameterMetadata Metadata = GetMaterialExpressionParameterMetadata(Em, this);
+		UE_MIR_CHECKPOINT(Em);
+		SVTValue = Em.TextureUniform(GetParameterName(), Metadata.Value.SparseVolumeTexture, SAMPLERTYPE_LinearColor);
+	}
+
+	UE_MIR_CHECKPOINT(Em);
+	BuildSparseVolumeTextureSampleExpression(Em, this, SVTValue);
+}
+
+void UMaterialExpressionRecordTextureStreamingInfo::Build(MIR::FEmitter& Em)
+{
+	// Reuse the FStoreTexCoordScaleExtern used by BuildTextureSample().
+	const FValueRef TextureValue = Em.CheckIsTexture(Em.Input(&TextureObject));
+	const FValueRef CoordinatesValue = Em.CastToFloat(Em.Input(&Coordinates), 2);
+	const FValueRef StoreScaleValue = Em.Extern<FTextureStreamingMarkup::FStoreTexCoordScaleExtern>({}, CoordinatesValue, TextureValue);
+
+	// Emit a side-effect node to forward the texture object while keeping StoreScaleValue live.
+	Em.Output(0, Em.SideEffect(TextureValue, StoreScaleValue));
+}
+
 void UMaterialExpressionTime::Build(MIR::FEmitter& Em)
 {
 	// When pausing the game is ignored for this time expression, use real-time instead of game-time.
 	if (!bOverride_Period)
 	{
-		Em.Output(0, Em.Extern<MIR::FExternSimpleHLSL>({ MIR::EExternSimpleType::Float1, bIgnorePause ? TEXT("View.<PREVFRAME>RealTime") : TEXT("View.<PREVFRAME>GameTime") }));
+		FValueRef TimeValue = bIgnorePause ? MaterialToMIR::EmitRealTime(Em) : MaterialToMIR::EmitGameTime(Em);
+
+		// Mark the raw View time extern as Unbounded so the precision analyzer keeps any downstream subexpression that
+		// depends on this value at full precision.  Half loses the precision necessary to represent frame time deltas after just a
+		// handful of seconds.  Bounded-output ops (sin/cos/fmod/frac/saturate, etc) further down the graph cancel out Unbounded
+		// and allow demotion past that point, similar to the logic that was already applied when Period is used (see below).
+		// If the user wants to prevent the auto-demotion, they can manually override precision on the relevant node.
+		TimeValue->PrecisionFlags |= MIR::EPrecisionFlags::Unbounded;
+		Em.Output(0, TimeValue);
 	}
 	else if (Period == 0.0f)
 	{
@@ -2685,10 +3642,13 @@ void UMaterialExpressionTime::Build(MIR::FEmitter& Em)
 	}
 	else
 	{
-		// Note: Don't use IR intrinsic for Fmod() here to avoid conversion to fp16 on mobile.
-		// We want full 32 bit float precision until the fmod when using a period.
+		// Originally a forced full float precision fmod was emitted as HLSL here, with the output implicitly demoted to
+		// MaterialFloat (half when half precision is enabled).  The "Unbounded" flag now makes this sort of demotion
+		// happen everywhere in the graph automatically, so we can use a standard Fmod.
+		FValueRef TimeValue = bIgnorePause ? MaterialToMIR::EmitRealTime(Em) : MaterialToMIR::EmitGameTime(Em);
+		TimeValue->PrecisionFlags |= MIR::EPrecisionFlags::Unbounded;
 		FValueRef PeriodValue = Em.ConstantFloat(Period);
-		Em.Output(0, Em.Extern<MIR::FExternSimpleHLSL>({ MIR::EExternSimpleType::Float1, bIgnorePause ? TEXT("fmod(View.<PREVFRAME>RealTime, $0)") : TEXT("fmod(View.<PREVFRAME>GameTime, $0)") }, PeriodValue));
+		Em.Output(0, Em.Fmod(TimeValue, PeriodValue));
 	}
 }
 
@@ -2720,11 +3680,6 @@ static FValueRef EmitPeriodicWorldPositionOrigin(MIR::FEmitter& Em, FValueRef Ti
 	return Em.Extern<MIR::FExternSimpleHLSL>({ MIR::EExternSimpleType::Float3, IsConstFloatOfPow2Expression(TileScaleIndexValue) ? TEXT("GetPeriodicWorldOrigin_Pow2($0)") : TEXT("GetPeriodicWorldOrigin($0)") }, TileScaleIndexValue);
 }
 
-static FValueRef EmitFixedExternalCode(MIR::FEmitter& Em, FName InExternalCodeIdentifier)
-{
-	return Em.Extern<MIR::FExternFromMaterialDecl>(InExternalCodeIdentifier);
-}
-
 static FValueRef EmitMatrixCastTo3x3(MIR::FEmitter& Em, FValueRef MatrixValue)
 {
 	return Em.Extern<MIR::FExternSimpleHLSL>({ MIR::EExternSimpleType::Float3x3, MatrixValue->Type.IsDouble() ? TEXT("DFToFloat3x3($0)") : TEXT("(float3x3)$0") }, MatrixValue);
@@ -2732,26 +3687,35 @@ static FValueRef EmitMatrixCastTo3x3(MIR::FEmitter& Em, FValueRef MatrixValue)
 
 static FValueRef EmitMatrixMultiply(MIR::FEmitter& Em, FValueRef VectorValue, FValueRef MatrixValue, bool bHasWComponent)
 {
-	return bHasWComponent
-		? Em.Swizzle(Em.MatrixMultiply(VectorValue, MatrixValue), MIR::FSwizzleMask::XYZ())  // mul(Float4(V, 1.0), V).xyz
-		: Em.MatrixMultiply(VectorValue, EmitMatrixCastTo3x3(Em, MatrixValue)); // mul(V, (Float3x3)M)
+	if (bHasWComponent)
+	{
+		// mul(Float4(V, 1.0), M).xyz
+		FValueRef const Vector4Value = Em.Vector4(VectorValue, Em.ConstantOne(MIR::EScalarKind::Float));
+		return Em.Swizzle(Em.MatrixMultiply(Vector4Value, MatrixValue), MIR::FSwizzleMask::XYZ());
+	}
+	return Em.MatrixMultiply(VectorValue, EmitMatrixCastTo3x3(Em, MatrixValue)); // mul(V, (Float3x3)M)
 }
 
 static FValueRef EmitMultiplyTransposeMatrix(MIR::FEmitter& Em, FValueRef MatrixValue, FValueRef VectorValue, bool bHasWComponent)
 {
 	// TODO: this should be removed when the Transpose operator is added to the translator.
-	return bHasWComponent
-		? Em.Swizzle(Em.MatrixMultiply(MatrixValue, VectorValue), MIR::FSwizzleMask::XYZ())  // mul(M, Float4(V, 1.0)).xyz
-		: Em.MatrixMultiply(EmitMatrixCastTo3x3(Em, MatrixValue), VectorValue); // mul((Float3x3)M, V)
+	if (bHasWComponent)
+	{
+		// mul(M, Float4(V, 1.0)).xyz
+		FValueRef const Vector4Value = Em.Vector4(VectorValue, Em.ConstantOne(MIR::EScalarKind::Float));
+		return Em.Swizzle(Em.MatrixMultiply(MatrixValue, Vector4Value), MIR::FSwizzleMask::XYZ());
+	}
+	return Em.MatrixMultiply(EmitMatrixCastTo3x3(Em, MatrixValue), VectorValue); // mul((Float3x3)M, V)
 }
 
 static FValueRef EmitMultiplyTranslatedMatrix(MIR::FEmitter& Em, FValueRef VectorValue, FValueRef MatrixPreTranslation, bool bHasWComponent)
 {
 	if (bHasWComponent)
 	{
-		// mul(Float4(V, 1.0), DFFastToTranslatedWorld(M, ResolvedView.PreViewTranslation))
+		// mul(Float4(V, 1.0), DFFastToTranslatedWorld(M, ResolvedView.PreViewTranslation)).xyz
 		MatrixPreTranslation = Em.Extern<MIR::FExternSimpleHLSL>({ MIR::EExternSimpleType::Float4x4, TEXT("DFFastToTranslatedWorld($0, ResolvedView.<PREV>PreViewTranslation)") }, MatrixPreTranslation);
-		return Em.MatrixMultiply(Em.Vector4(VectorValue, Em.ConstantOne(MIR::EScalarKind::Float)), MatrixPreTranslation);
+		FValueRef const Vector4Value = Em.Vector4(VectorValue, Em.ConstantOne(MIR::EScalarKind::Float));
+		return Em.Swizzle(Em.MatrixMultiply(Vector4Value, MatrixPreTranslation), MIR::FSwizzleMask::XYZ());
 	}
 	else
 	{
@@ -2766,9 +3730,13 @@ static FValueRef EmitMultiplyLWCMatrix(MIR::FEmitter& Em, FValueRef VectorValue,
 	static const MIR::FExternInlineDeclaration DeclB{ .Type = MIR::FType::MakeDoubleVector(3), .CodeHLSL = TEXT("WSMultiply($0, $1)") };
 	static const MIR::FExternInlineDeclaration DeclC{ .Type = MIR::FType::MakeFloatVector(3), .CodeHLSL = TEXT("WSMultiplyVector($0, $1)") };
 
-	const MIR::FExternInlineDeclaration& Decl = bHasWComponent
-		? ( bDemote ? DeclA : DeclB )
-		: DeclC;
+	const MIR::FExternInlineDeclaration& Decl = bHasWComponent ? ( bDemote ? DeclA : DeclB ) : DeclC;
+	const bool bRequiresVectorDouble = (bHasWComponent && bDemote);
+
+	if (VectorValue->Type.IsDouble() != bRequiresVectorDouble)
+	{
+		VectorValue = Em.CastToScalarKind(VectorValue, bRequiresVectorDouble ? MIR::EScalarKind::Double : MIR::EScalarKind::Float);
+	}
 
 	return Em.Extern<MIR::FExternFromInlineDecl>(&Decl, VectorValue, MatrixValue);
 }
@@ -2784,8 +3752,17 @@ static FValueRef EmitTransformVector(MIR::FEmitter& Em, FValueRef InputValue, EM
 		InputValue = Em.Vector3(Zero, Zero, InputValue);
 	}
 	
-	// Cast the input value to a float3 then make sure it's valid.
+	// Cast the input value to a 3 component vector then make sure it's valid.
 	InputValue = Em.CastToVector(InputValue, 3);
+	if (!InputValue.IsValid())
+	{
+		return InputValue.ToPoison();
+	}
+
+	// Only world space position transforms keep LWC precision. 
+	// Every other basis is single-precision, so demote LWC inputs to float before the transform.
+	const bool bKeepLWC = (TransformSourceBasis == MCB_World && bIsPositionTransform);
+	InputValue = Em.CastToScalarKind(InputValue, bKeepLWC ? MIR::EScalarKind::Double : MIR::EScalarKind::Float);
 	if (!InputValue.IsValid())
 	{
 		return InputValue.ToPoison();
@@ -2801,7 +3778,7 @@ static FValueRef EmitTransformVector(MIR::FEmitter& Em, FValueRef InputValue, EM
 			check(!bIsPositionTransform);
 			if (TransformDestBasis == MCB_World)
 			{
-				return Em.MatrixMultiply(InputValue, Em.Extern<MIR::FExternFromMaterialDecl>({ TEXT("TangentToWorld") }));
+				return Em.MatrixMultiply(InputValue, MaterialToMIR::EmitTangentToWorld(Em));
 			}
 			// else use MCB_World as intermediary basis
 			break;
@@ -2813,7 +3790,7 @@ static FValueRef EmitTransformVector(MIR::FEmitter& Em, FValueRef InputValue, EM
 				{
 					return Em.Extern<MIR::FExternSimpleHLSL>(
 						{
-							MIR::EExternSimpleType::Float3,
+							bIsPositionTransform ? MIR::EExternSimpleType::Double3 : MIR::EExternSimpleType::Float3,
 							bIsPositionTransform ? TEXT("TransformLocalPositionTo<PREV>World(Parameters, $0)") : TEXT("TransformLocalVectorTo<PREV>World(Parameters, $0)")
 						}, InputValue);
 				}
@@ -2821,7 +3798,7 @@ static FValueRef EmitTransformVector(MIR::FEmitter& Em, FValueRef InputValue, EM
 				case MCB_TranslatedWorld:
 					if (bIsPositionTransform)
 					{
-						return EmitMultiplyTranslatedMatrix(Em, InputValue, EmitFixedExternalCode(Em, TEXT("GetLocalToWorldDF")), bIsPositionTransform);
+						return EmitMultiplyTranslatedMatrix(Em, InputValue, MaterialToMIR::EmitGetLocalToWorldDF(Em), bIsPositionTransform);
 					}
 					break;
 
@@ -2840,27 +3817,28 @@ static FValueRef EmitTransformVector(MIR::FEmitter& Em, FValueRef InputValue, EM
 			switch (TransformDestBasis)
 			{
 				case MCB_World:
+					// Use Negate then Add to avoid Subtract behavior which assumes we want a relative offset demotes to float.
 					return bIsPositionTransform
-						? Em.Subscript(InputValue, EmitFixedExternalCode(Em, TEXT("GetPreViewTranslation")))
+						? Em.Add(Em.Negate(MaterialToMIR::EmitGetPreViewTranslation(Em)), InputValue)
 						: InputValue;
 
 				case MCB_Camera:
-					return EmitMatrixMultiply(Em, InputValue, EmitFixedExternalCode(Em, TEXT("TranslatedWorldToCameraView")), bIsPositionTransform);
+					return EmitMatrixMultiply(Em, InputValue, MaterialToMIR::EmitTranslatedWorldToCameraView(Em), bIsPositionTransform);
 
 				case MCB_View:
-					return EmitMatrixMultiply(Em, InputValue, EmitFixedExternalCode(Em, TEXT("TranslatedWorldToView")), bIsPositionTransform);
+					return EmitMatrixMultiply(Em, InputValue, MaterialToMIR::EmitTranslatedWorldToView(Em), bIsPositionTransform);
 
 				case MCB_Tangent:
-					return EmitMultiplyTransposeMatrix(Em, EmitFixedExternalCode(Em, TEXT("TangentToWorld")), InputValue, bIsPositionTransform);
+					return EmitMultiplyTransposeMatrix(Em, MaterialToMIR::EmitTangentToWorld(Em), InputValue, bIsPositionTransform);
 
 				case MCB_Local:
-					return EmitMultiplyTranslatedMatrix(Em, InputValue, EmitFixedExternalCode(Em, TEXT("GetWorldToLocalDF")), bIsPositionTransform);
+					return EmitMultiplyTranslatedMatrix(Em, InputValue, MaterialToMIR::EmitGetWorldToLocalDF(Em), bIsPositionTransform);
 
 				case MCB_MeshParticle:
-					return EmitMultiplyTranslatedMatrix(Em, InputValue, EmitFixedExternalCode(Em, TEXT("WorldToParticle")), bIsPositionTransform);
+					return EmitMultiplyTranslatedMatrix(Em, InputValue, MaterialToMIR::EmitWorldToParticle(Em), bIsPositionTransform);
 
 				case MCB_Instance:
-					return EmitMultiplyTranslatedMatrix(Em, InputValue, EmitFixedExternalCode(Em, TEXT("GetWorldToInstanceDF")), bIsPositionTransform);
+					return EmitMultiplyTranslatedMatrix(Em, InputValue, MaterialToMIR::EmitGetWorldToInstanceDF(Em), bIsPositionTransform);
 
 				case MCB_PeriodicWorld:
 					if (!PeriodicWorldTileSizeValue.IsValid())
@@ -2891,21 +3869,21 @@ static FValueRef EmitTransformVector(MIR::FEmitter& Em, FValueRef InputValue, EM
 			switch (TransformDestBasis)
 			{
 				case MCB_Tangent:
-					return EmitMultiplyTransposeMatrix(Em, EmitFixedExternalCode(Em, TEXT("TangentToWorld")), InputValue, bIsPositionTransform);
+					return EmitMultiplyTransposeMatrix(Em, MaterialToMIR::EmitTangentToWorld(Em), InputValue, bIsPositionTransform);
 
 				case MCB_Local:
-					return EmitMultiplyLWCMatrix(Em, InputValue, EmitFixedExternalCode(Em, TEXT("GetWorldToLocal")), bIsPositionTransform, true);
+					return EmitMultiplyLWCMatrix(Em, InputValue, MaterialToMIR::EmitGetWorldToLocal(Em), bIsPositionTransform, true);
 
 				case MCB_TranslatedWorld:
 					return bIsPositionTransform
-						? Em.Add(InputValue, EmitFixedExternalCode(Em, TEXT("GetPreViewTranslation")))
+						? Em.Add(InputValue, MaterialToMIR::EmitGetPreViewTranslation(Em))
 						: InputValue;
 
 				case MCB_MeshParticle:
-					return EmitMultiplyLWCMatrix(Em, InputValue, EmitFixedExternalCode(Em, TEXT("GetWorldToParticle")), bIsPositionTransform, true);
+					return EmitMultiplyLWCMatrix(Em, InputValue, MaterialToMIR::EmitGetWorldToParticle(Em), bIsPositionTransform, true);
 
 				case MCB_Instance:
-					return EmitMultiplyLWCMatrix(Em, InputValue, EmitFixedExternalCode(Em, TEXT("GetWorldToInstance")), bIsPositionTransform, true);
+					return EmitMultiplyLWCMatrix(Em, InputValue, MaterialToMIR::EmitGetWorldToInstance(Em), bIsPositionTransform, true);
 
 				default:
 					// else use MCB_TranslatedWorld as intermediary basis
@@ -2917,7 +3895,7 @@ static FValueRef EmitTransformVector(MIR::FEmitter& Em, FValueRef InputValue, EM
 		case MCB_Camera:
 			if (TransformDestBasis == MCB_TranslatedWorld)
 			{
-				return EmitMatrixMultiply(Em, InputValue, EmitFixedExternalCode(Em, TEXT("CameraViewToTranslatedWorld")), bIsPositionTransform);
+				return EmitMatrixMultiply(Em, InputValue, MaterialToMIR::EmitCameraViewToTranslatedWorld(Em), bIsPositionTransform);
 			}
 			
 			// else use MCB_TranslatedWorld as intermediary basis
@@ -2927,7 +3905,7 @@ static FValueRef EmitTransformVector(MIR::FEmitter& Em, FValueRef InputValue, EM
 		case MCB_View:
 			if (TransformDestBasis == MCB_TranslatedWorld)
 			{
-				return EmitMatrixMultiply(Em, InputValue, EmitFixedExternalCode(Em, TEXT("ViewToTranslatedWorld")), bIsPositionTransform);
+				return EmitMatrixMultiply(Em, InputValue, MaterialToMIR::EmitViewToTranslatedWorld(Em), bIsPositionTransform);
 			}
 
 			// else use MCB_TranslatedWorld as intermediary basis
@@ -2938,10 +3916,10 @@ static FValueRef EmitTransformVector(MIR::FEmitter& Em, FValueRef InputValue, EM
 			switch (TransformDestBasis)
 			{
 				case MCB_World:
-					return EmitMultiplyLWCMatrix(Em, InputValue, EmitFixedExternalCode(Em, TEXT("GetParticleToWorld")), bIsPositionTransform, false);
+					return EmitMultiplyLWCMatrix(Em, InputValue, MaterialToMIR::EmitGetParticleToWorld(Em), bIsPositionTransform, false);
 
 				case MCB_TranslatedWorld:
-					return EmitMultiplyTranslatedMatrix(Em, InputValue, EmitFixedExternalCode(Em, TEXT("ParticleToWorld")), bIsPositionTransform);
+					return EmitMultiplyTranslatedMatrix(Em, InputValue, MaterialToMIR::EmitParticleToWorld(Em), bIsPositionTransform);
 
 				case MCB_PeriodicWorld:
 				case MCB_FirstPerson:
@@ -2957,10 +3935,10 @@ static FValueRef EmitTransformVector(MIR::FEmitter& Em, FValueRef InputValue, EM
 			switch(TransformDestBasis)
 			{
 				case MCB_World:
-					return EmitMultiplyLWCMatrix(Em, InputValue, EmitFixedExternalCode(Em, TEXT("GetInstanceToWorld")), bIsPositionTransform, false);
+					return EmitMultiplyLWCMatrix(Em, InputValue, MaterialToMIR::EmitGetInstanceToWorld(Em), bIsPositionTransform, false);
 
 				case MCB_TranslatedWorld:
-					return EmitMultiplyTranslatedMatrix(Em, InputValue, EmitFixedExternalCode(Em, TEXT("GetInstanceToWorldDF")), bIsPositionTransform);
+					return EmitMultiplyTranslatedMatrix(Em, InputValue, MaterialToMIR::EmitGetInstanceToWorldDF(Em), bIsPositionTransform);
 
 				case MCB_PeriodicWorld:
 				case MCB_FirstPerson:
@@ -3017,7 +3995,7 @@ static void BuildTransformVector(
 
 	FValueRef OutputValue = EmitTransformVector(Em, InputValue, TransformSourceBasis, TransformDestBasis, bIsPositionTransform, PeriodicWorldTileSizeValue, FirstPersonInterpolationAlphaValue);
 
-	if (TransformSourceBasis == MCB_World && bIsPositionTransform)
+	if (TransformDestBasis == MCB_World && bIsPositionTransform)
 	{
 		if (!OutputValue->Type.IsDouble())
 		{
@@ -3074,10 +4052,30 @@ void UMaterialExpressionNamedRerouteUsage::Build(MIR::FEmitter& Em)
 {
 	if (!IsDeclarationValid())
 	{
+		// Legacy silently treats a broken named reroute usage as a disconnected input.
+		// Mirror that here and emit nothing so that downstream Inputs fall back to their pin defaults.
+		if (Em.IsCompatibilityProfile())
+		{
+			return;
+		}
 		Em.Error(TEXT("Named reroute expression does not have a valid declaration."));
 		return;
 	}
-	Em.Output(0, Em.TryInput(&Declaration->Input));
+
+	MIR::FValueRef Value = Em.TryInput(&Declaration->Input);
+
+	// Named reroute can have precision defined on either the Declaration or the Usage.  If set on both,
+	// the Usage takes precedence.  The "Output" call below will handle precision on the Usage if present,
+	// so we only need to consider precision on the Declaration (when Usage precision isn't set).
+	if (Value.IsValid() && (Precision == EMaterialExpressionPrecision::Default) && (Declaration->Precision != EMaterialExpressionPrecision::Default))
+	{
+		const MIR::EPrecisionFlags PrecisionMarkup =
+			Declaration->Precision == EMaterialExpressionPrecision::Full ? MIR::EPrecisionFlags::FullRequested : MIR::EPrecisionFlags::HalfRequested;
+
+		Value = Em.PrecisionCast(Value, PrecisionMarkup);
+	}
+
+	Em.Output(0, Value);
 }
 
 void UMaterialExpressionClamp::Build(MIR::FEmitter& Em)
@@ -3363,81 +4361,30 @@ void UMaterialExpressionConvert::Build(MIR::FEmitter& Em)
 	}
 }
 
-static FValueRef BuildViewProperty(MIR::FEmitter& Em, EMaterialExposedViewProperty InProperty, bool bInvProperty = false)
-{
-	check(InProperty < MEVP_MAX);
-
-	struct FViewPropertyExtern
-	{
-		const FMaterialExposedViewPropertyMeta* PropertyMeta;
-		bool bInvProperty;
-
-		MIR::FExternInfo GetInfo() const
-		{
-			return {
-				.Name = TEXT("ViewProperty"),
-				.Type = MIR::FType::FromMaterialValueType(PropertyMeta->Type),
-				.Flags = MIR::EExternFlags::Inline | MIR::EExternFlags::ZeroDifferentials,
-			};
-		}
-
-		void ToHLSL(MIR::FExternPrinterHLSL& Printer) const
-		{
-			Printer << (bInvProperty ? PropertyMeta->InvPropertyCode : PropertyMeta->PropertyCode);
-		}
-
-		void CopyTo(FViewPropertyExtern& Other) const
-		{
-			Other.PropertyMeta = PropertyMeta;
-			Other.bInvProperty = bInvProperty;
-		}
-	};
-
-	const FMaterialExposedViewPropertyMeta& PropertyMeta = MaterialExternalCodeRegistry::Get().GetExternalViewPropertyCode(InProperty);
-	const bool bHasCustomInverseCode = PropertyMeta.InvPropertyCode != nullptr;
-
-	FValueRef Result = Em.Extern<FViewPropertyExtern>({ &PropertyMeta, bInvProperty && bHasCustomInverseCode });
-
-	// CastToNonLWCIfDisabled
-	TOptional<MIR::FPrimitive> PrimitiveType = MIR::FType::FromMaterialValueType(PropertyMeta.Type).AsPrimitive();
-	if (PrimitiveType && PrimitiveType->IsDouble() && !UE::MaterialTranslatorUtils::IsLWCEnabled())
-	{
-		Result = Em.CastToFloatKind(Result);
-	}
-
-	// Fall back to compute the property's inverse from PropertyCode, if no custom inverse
-	if (bInvProperty && !bHasCustomInverseCode)
-	{
-		Result = Em.Divide(Em.ConstantFloat(1.0f), Result);
-	}
-
-	return Result;
-}
-
 void UMaterialExpressionViewProperty::Build(MIR::FEmitter& Em)
 {
 	for (int32 OutputIndex = 0; OutputIndex < 2; ++OutputIndex)
 	{
 		const bool bInvProperty = OutputIndex == 1;
-		Em.Output(OutputIndex, BuildViewProperty(Em, Property, bInvProperty));
+		Em.Output(OutputIndex, MaterialToMIR::EmitViewProperty(Em, Property, bInvProperty));
 	}
 }
 
 void UMaterialExpressionViewSize::Build(MIR::FEmitter& Em)
 {
-	Em.Output(0, BuildViewProperty(Em, MEVP_ViewSize));
+	Em.Output(0, MaterialToMIR::EmitViewProperty(Em, MEVP_ViewSize));
 }
 
 void UMaterialExpressionSceneTexelSize::Build(MIR::FEmitter& Em)
 {
 	// To make sure any material that were correctly handling BufferUV != ViewportUV, we just lie to material
 	// to make it believe ViewSize == BufferSize, so they are still compatible with SceneTextureLookup().
-	Em.Output(0, BuildViewProperty(Em, MEVP_ViewSize, true));
+	Em.Output(0, MaterialToMIR::EmitViewProperty(Em, MEVP_ViewSize, true));
 }
 
 void UMaterialExpressionCameraPositionWS::Build(MIR::FEmitter& Em)
 {
-	Em.Output(0, BuildViewProperty(Em, MEVP_WorldSpaceCameraPosition));
+	Em.Output(0, MaterialToMIR::EmitViewProperty(Em, MEVP_WorldSpaceCameraPosition));
 }
 
 void UMaterialExpressionPixelNormalWS::Build(MIR::FEmitter& Em)
@@ -3528,107 +4475,19 @@ void UMaterialExpressionTruncateLWC::Build(MIR::FEmitter& Em)
 	Em.Output(0, InputValue);
 }
 
-enum class EActorOrObjectPosition
-{
-	Actor, Object,
-};
-
-static FValueRef EmitActorOrObjectPosition(MIR::FEmitter& Em, EActorOrObjectPosition Mode, EPositionOrigin Origin)
-{
-	struct FActorAndObjectPositionExtern
-	{
-		EActorOrObjectPosition Mode;
-		bool bIsAbsolute;
-
-		FActorAndObjectPositionExtern(EActorOrObjectPosition Mode, bool bIsAbsolute)
-		: Mode { Mode }
-		, bIsAbsolute { bIsAbsolute }
-		{}
-
-		MIR::FExternInfo GetInfo() const
-		{
-			return {
-				.Name = TEXTVIEW("ActorAndObjectPosition"),
-				.Type = bIsAbsolute ? MIR::FType::MakeDoubleVector(3) : MIR::FType::MakeFloatVector(3),
-			};
-		}
-
-		void ToHLSL(MIR::FExternPrinterHLSL& Printer) const
-		{
-			if (Printer.Differential != MIR::EExternDifferential::None)
-			{
-				Printer << (bIsAbsolute ? TEXTVIEW("WSPromote((MaterialFloat3)0)") : TEXTVIEW("(MaterialFloat3)0"));
-				return;
-			}
-			// Get<Previous><Actor|Object><Translated>WorldPosition(Parameters)
-			Printer << TEXTVIEW("Get");
-			if (Mode == EActorOrObjectPosition::Actor && Printer.bIsPreviousFrame)
-			{
-				// Object doesn't have previous
-				Printer << TEXTVIEW("Previous");
-			}
-			Printer << (Mode == EActorOrObjectPosition::Actor ? TEXTVIEW("Actor") : TEXTVIEW("Object"));
-			if (!bIsAbsolute)
-			{
-				Printer << TEXTVIEW("Translated");
-			}
-			Printer << TEXTVIEW("WorldPosition(Parameters)");
-		}
-
-		void EmitDebugInfo(FString& Out) const
-		{
-			Out.Appendf(TEXT("IsActorPosition=%d, bIsAbsolute=%d"), Mode == EActorOrObjectPosition::Actor, bIsAbsolute);
-		}
-
-		void CopyTo(FActorAndObjectPositionExtern& Other) const
-		{
-			Other.Mode = Mode;
-			Other.bIsAbsolute = bIsAbsolute;
-		}
-	};
-
-	FValueRef Value = Em.Extern<FActorAndObjectPositionExtern>({ Mode, Origin == EPositionOrigin::Absolute });
-	if (Origin == EPositionOrigin::Absolute && !UE::MaterialTranslatorUtils::IsLWCEnabled())
-	{
-		Value = Em.CastToFloatKind(Value);
-	}
-
-	return Value;
-}
-
 void UMaterialExpressionActorPositionWS::Build(MIR::FEmitter& Em)
 {
-	Em.Output(0, EmitActorOrObjectPosition(Em, EActorOrObjectPosition::Actor, OriginType));
+	Em.Output(0, MaterialToMIR::EmitActorOrObjectPosition(Em, MaterialToMIR::EActorOrObjectPosition::Actor, OriginType));
 }
 
 void UMaterialExpressionObjectPositionWS::Build(MIR::FEmitter& Em)
 {
-	Em.Output(0, EmitActorOrObjectPosition(Em, EActorOrObjectPosition::Object, OriginType));
-}
-
-// Adapted from FHLSLMaterialTranslator::GetWorldPositionOrDefault.  WorldPosition input is optional, a default is provided if not set.
-static FValueRef EmitWorldPositionOrDefault(MIR::FEmitter& Em, FValueRef WorldPosition, EPositionOrigin PositionOrigin)
-{
-	if (PositionOrigin != EPositionOrigin::Absolute && PositionOrigin != EPositionOrigin::CameraRelative)
-	{
-		Em.Error(TEXT("Invalid EPositionOrigin enum value."));
-		return Em.Poison();
-	}
-	if (WorldPosition)
-	{
-		// Sanitize the explicitly provided input to the correct vector type if needed.
-		return Em.Cast(WorldPosition, PositionOrigin == EPositionOrigin::Absolute ? MIR::FType::MakeDoubleVector(3) : MIR::FType::MakeFloatVector(3));
-	}
-	else
-	{
-		// Return default world position.
-		return EmitWorldPosition(Em, PositionOrigin == EPositionOrigin::CameraRelative ? EWorldPositionIncludedOffsets::WPT_CameraRelative : EWorldPositionIncludedOffsets::WPT_Default);
-	}
+	Em.Output(0, MaterialToMIR::EmitActorOrObjectPosition(Em, MaterialToMIR::EActorOrObjectPosition::Object, OriginType));
 }
 
 void UMaterialExpressionWorldPosition::Build(MIR::FEmitter& Em)
 {
-	FValueRef WorldPosition = EmitWorldPosition(Em, WorldPositionShaderOffset);
+	FValueRef WorldPosition = MaterialToMIR::EmitWorldPosition(Em, WorldPositionShaderOffset);
 
 	Em.Output(0, WorldPosition);
 	Em.Output(1, Em.Swizzle(WorldPosition, MIR::FSwizzleMask::XY()));
@@ -3637,11 +4496,27 @@ void UMaterialExpressionWorldPosition::Build(MIR::FEmitter& Em)
 
 void UMaterialExpressionLocalPosition::Build(MIR::FEmitter& Em)
 {
-	FValueRef LocalPosition = EmitLocalPosition(Em, LocalOrigin, IncludedOffsets);
+	FValueRef LocalPosition = MaterialToMIR::EmitLocalPosition(Em, LocalOrigin, IncludedOffsets);
 
 	Em.Output(0, LocalPosition);
 	Em.Output(1, Em.Swizzle(LocalPosition, MIR::FSwizzleMask::XY()));
 	Em.Output(2, Em.Subscript(LocalPosition, 2));
+}
+
+// A full FMaterialAttributes value is prevented by UI from feeding a single attribute pin of Make/SetMaterialAttributes.
+// But there are legacy materials created before the UI restriction and the legacy translator handles this by subscripting the matching slot out of the aggregate.
+// We will error on this setup in strict mode.
+static FValueRef ExtractAttributeIfMaterialAttributes(MIR::FEmitter& Em, FValueRef Value, FString const& AttributeName)
+{
+	if (Em.IsCompatibilityProfile() && Value.IsValid() && Value->Type.AsAggregate() == MaterialAttributesAggregate::Get())
+	{
+		int32 const SlotIndex = MaterialAttributesAggregate::Get()->FindAttributeIndexByName(*AttributeName);
+		if (SlotIndex != INDEX_NONE)
+		{
+			return Em.Subscript(Value, SlotIndex);
+		}
+	}
+	return Value;
 }
 
 void UMaterialExpressionMakeMaterialAttributes::Build(MIR::FEmitter& Em)
@@ -3653,7 +4528,14 @@ void UMaterialExpressionMakeMaterialAttributes::Build(MIR::FEmitter& Em)
 	{
 		if (FValueRef Value = Em.TryInput(Input))
 		{
-			Assignments[NumAssignments++] = { *FMaterialAttributeDefinitionMap::GetAttributeName(Property), Value };
+			FString const& AttributeName = FMaterialAttributeDefinitionMap::GetAttributeName(Property);
+			Value = ExtractAttributeIfMaterialAttributes(Em, Value, AttributeName);
+			if (!Value)
+			{
+				return;
+			}
+
+			Assignments[NumAssignments++] = { *AttributeName, Value };
 		}
 	};
 
@@ -3687,9 +4569,20 @@ void UMaterialExpressionMakeMaterialAttributes::Build(MIR::FEmitter& Em)
 
 void UMaterialExpressionBreakMaterialAttributes::Build(MIR::FEmitter& Em)
 {
-	FValueRef Prototype = Em.CheckIsAggregate(Em.Input(&MaterialAttributes), MaterialAttributesAggregate::Get());
+	FValueRef Input = Em.Input(&MaterialAttributes);
+
+	// Legacy translator can silently pass a non MaterialAttributes value through a FunctionInput and it broadcasts to all properties.
+	// Allow on compatibility profile, though this is likely never an intentional setup. Error on strict profile.
+	const bool bBroadcastNonAggregate = Em.IsCompatibilityProfile() && Input.IsValid() && Input->Type.AsAggregate() != MaterialAttributesAggregate::Get();
+
+	FValueRef Prototype;
+	if (!bBroadcastNonAggregate)
+	{
+		Prototype = Em.CheckIsAggregate(Input, MaterialAttributesAggregate::Get());
+	}
 	UE_MIR_CHECKPOINT(Em);
 
+	// Order must match UMaterialExpressionBreakMaterialAttributes constructor output pins.
 	static const EMaterialProperty Properties[] = {
 		MP_BaseColor,
 		MP_Metallic,
@@ -3703,24 +4596,36 @@ void UMaterialExpressionBreakMaterialAttributes::Build(MIR::FEmitter& Em)
 		MP_Tangent,
 		MP_WorldPositionOffset,
 		MP_SubsurfaceColor,
-		MP_CustomData0, // ClearColor
-		MP_CustomData1, // ClearColorRoughness
+		MP_CustomData0, // ClearCoat
+		MP_CustomData1, // ClearCoatRoughness
 		MP_AmbientOcclusion,
 		MP_Refraction,
+		MP_CustomizedUVs0,
+		MP_CustomizedUVs1,
+		MP_CustomizedUVs2,
+		MP_CustomizedUVs3,
+		MP_CustomizedUVs4,
+		MP_CustomizedUVs5,
+		MP_CustomizedUVs6,
+		MP_CustomizedUVs7,
 		MP_PixelDepthOffset,
 		MP_ShadingModel,
 		MP_Displacement
 	};
+	check(UE_ARRAY_COUNT(Properties) == Outputs.Num());
 
 	for (int32 Index = 0; Index < UE_ARRAY_COUNT(Properties); ++Index)
 	{
-		Em.Output(Index, Em.Subscript(Prototype, MaterialAttributesAggregate::MaterialPropertyToAttributeIndex(Properties[Index])));
+		FValueRef OutputValue = bBroadcastNonAggregate ? Input : Em.Subscript(Prototype, MaterialAttributesAggregate::MaterialPropertyToAttributeIndex(Properties[Index]));
+		Em.Output(Index, OutputValue);
 	}
 }
 
 // Verifies that the attribute ids in the MaterialAttributes expression are valid (e.g. no duplicates, proper mapping).
 static void CheckMaterialAttributesExpression(MIR::FEmitter& Em, TConstArrayView<FGuid> AttributeIds)
 {
+	const UMaterialAggregate* Aggregate = MaterialAttributesAggregate::Get();
+
 	for (int32 i = 0; i < AttributeIds.Num(); ++i)
 	{
 		for (int j = i + 1; j < AttributeIds.Num(); ++j)
@@ -3732,9 +4637,17 @@ static void CheckMaterialAttributesExpression(MIR::FEmitter& Em, TConstArrayView
 			}
 		}
 
-		if (FMaterialAttributeDefinitionMap::GetProperty(AttributeIds[i]) == MP_MAX)
+		const FString& AttributeName = FMaterialAttributeDefinitionMap::GetAttributeName(AttributeIds[i]);
+		if (Aggregate->FindAttributeIndexByName(*AttributeName) == INDEX_NONE)
 		{
-			Em.Error(TEXT("Property type doesn't exist, needs re-mapping?"));
+			// Deprecated attributes (e.g. WorldDisplacement, TessellationMultiplier) are still registered in FMaterialAttributeDefinitionMap but were dropped from MaterialAttributesAggregate.
+			// The legacy translator silently no-ops them so mirror that in Compatibility profile. Strict profile still errors so authors fix stale slots.
+			// MIREmitter::Aggregate drops unknown-name assignments at lowering, so a continue here is enough.
+			if (Em.IsCompatibilityProfile())
+			{
+				continue;
+			}
+			Em.Errorf(TEXT("Unknown material attribute '%s' on Get/SetMaterialAttributes pin %d."), *AttributeName, i);
 			return;
 		}
 	}
@@ -3744,44 +4657,147 @@ void UMaterialExpressionGetMaterialAttributes::Build(MIR::FEmitter& Em)
 {
 	CheckMaterialAttributesExpression(Em, AttributeGetTypes);
 
-	FValueRef Prototype = Em.CheckIsAggregate(Em.TryInput(&MaterialAttributes), MaterialAttributesAggregate::Get());
-	
-	UE_MIR_CHECKPOINT(Em);
-	
-	Em.Output(0, Prototype);
+	FValueRef Input = Em.TryInput(&MaterialAttributes);
 
-	const UMaterialAggregate* MaterialAttributesAggregate = MaterialAttributesAggregate::Get();
+	// Legacy translator can silently pass a non MaterialAttributes value through a FunctionInput and it broadcasts to all properties.
+	// Allow on compatibility profile, though this is likely never an intentional setup. Error on strict profile.
+	const bool bBroadcastNonAggregate = Em.IsCompatibilityProfile() && Input.IsValid() && Input->Type.AsAggregate() != MaterialAttributesAggregate::Get();
+
+	FValueRef Prototype;
+	if (!bBroadcastNonAggregate)
+	{
+		Prototype = Em.CheckIsAggregate(Input, MaterialAttributesAggregate::Get());
+
+		// When the MaterialAttributes input is disconnected, fall back to a default aggregate.
+		if (!Prototype)
+		{
+			Prototype = Em.Aggregate(MaterialAttributesAggregate::Get());
+		}
+	}
+
+	UE_MIR_CHECKPOINT(Em);
+
+	Em.Output(0, bBroadcastNonAggregate ? Input : Prototype);
+
+	// Lookup by AttributeID-derived name covers both standard and custom-output slots uniformly.
+	const UMaterialAggregate* Aggregate = MaterialAttributesAggregate::Get();
 	for (int32 i = 0; i < AttributeGetTypes.Num(); ++i)
 	{
-		EMaterialProperty Property = FMaterialAttributeDefinitionMap::GetProperty(AttributeGetTypes[i]);
-		check(Property != MP_MAX);
+		FString const& AttributeName = FMaterialAttributeDefinitionMap::GetAttributeName(AttributeGetTypes[i]);
+		int32 const AttributeIndex = Aggregate->FindAttributeIndexByName(*AttributeName);
+		if (AttributeIndex == INDEX_NONE)
+		{
+			// CheckMaterialAttributesExpression should have rejected this; guard against reaching Subscript with -1.
+			Em.Output(i + 1, Em.Poison());
+			continue;
+		}
 
-		int32 AttributeIndex = MaterialAttributesAggregate->FindAttributeIndexByName(*FMaterialAttributeDefinitionMap::GetAttributeName(Property));
+		FValueRef SlotValue;
+		if (bBroadcastNonAggregate)
+		{
+			SlotValue = Input;
+		}
+		else
+		{
+			SlotValue = Em.Subscript(Prototype, AttributeIndex);
 
-		Em.Output(i + 1, Em.Subscript(Prototype, AttributeIndex));
+			// Custom output slots are intentionally left null by FEmitter::Aggregate so CustomAttributesBitmask
+			// tracks which slots were explicitly assigned. That null leaks through Subscript here as an invalid
+			// FValueRef, which would cause Em.Output to skip binding, and any downstream reader to error.
+			// Mirror the legacy behavior and fall back to the attribute default.
+			if (!SlotValue.IsValid() && Prototype.IsValid())
+			{
+				SlotValue = Em.ConstantAttributeDefault(Aggregate->Attributes[AttributeIndex]);
+			}
+		}
+
+		Em.Output(i + 1, SlotValue);
 	}
 }
 
 void UMaterialExpressionSetMaterialAttributes::Build(MIR::FEmitter& Em)
 {
 	CheckMaterialAttributesExpression(Em, AttributeSetTypes);
-	
-	FValueRef Prototype = Em.CheckIsAggregate(Em.TryInput(&Inputs[0]), MaterialAttributesAggregate::Get());
-	
+
+	FValueRef Prototype = Em.TryInput(&Inputs[0]);
+
+	// Compatibility profile: a non-MaterialAttributes value on the MA base pin is routed to BaseColor only (the rest default), matching legacy CompileStaticSwitchBranch. Strict profile errors via CheckIsAggregate.
+	if (Em.IsCompatibilityProfile())
+	{
+		if (Prototype.IsValid() && Prototype->Type.AsAggregate() != MaterialAttributesAggregate::Get())
+		{
+			// Seed a prototype carrying only BaseColor; the attribute pins below layer over it, so an explicit BaseColor pin takes precedence.
+			const MIR::FAttributeAssignment BaseColorAssignment = { *FMaterialAttributeDefinitionMap::GetAttributeName(MP_BaseColor), Prototype };
+			Prototype = Em.Aggregate(MaterialAttributesAggregate::Get(), {}, MakeArrayView(&BaseColorAssignment, 1));
+		}
+	}
+	else
+	{
+		Prototype = Em.CheckIsAggregate(Prototype, MaterialAttributesAggregate::Get());
+	}
+
 	UE_MIR_CHECKPOINT(Em);
 
-	const UMaterialAggregate* MaterialAttributesAggregate = MaterialAttributesAggregate::Get();
-	MIR::TTemporaryArray<MIR::FAttributeAssignment> Assignments{ AttributeSetTypes.Num() };
+	// Som custom output attributes are grouped as siblings under the same custom output expression class.
+	// For example TransmittanceColor and ThinTranslucentSurfaceCoverage are both managed by UMaterialExpressionThinTranslucentMaterialOutput.
+	// If we only partially set the group attributes, then we want to at default all the unset siblings here.
+	TArray<FMaterialCustomOutputAttributeDefinition> AllCustomAttribs;
+	FMaterialAttributeDefinitionMap::GetCustomAttributeList(AllCustomAttribs);
+
+	MIR::TTemporaryArray<MIR::FAttributeAssignment> Assignments{ AttributeSetTypes.Num() + AllCustomAttribs.Num() };
 	int32 NumAssignments = 0;
+
+	TSet<UClass*> TouchedClasses;
+	TSet<FGuid> UserSetGuids;
 
 	for (int32 i = 0; i < AttributeSetTypes.Num(); ++i)
 	{
-		EMaterialProperty Property = FMaterialAttributeDefinitionMap::GetProperty(AttributeSetTypes[i]);
-		check(Property != MP_MAX);
-
 		if (FValueRef Value = Em.TryInput(&Inputs[i + 1]))
 		{
-			Assignments[NumAssignments++] = { *FMaterialAttributeDefinitionMap::GetAttributeName(Property), Value };
+			FGuid const& AttributeID = AttributeSetTypes[i];
+			FString const& AttributeName = FMaterialAttributeDefinitionMap::GetAttributeName(AttributeID);
+			Value = ExtractAttributeIfMaterialAttributes(Em, Value, AttributeName);
+			if (!Value)
+			{
+				continue;
+			}
+
+			Assignments[NumAssignments++] = { *AttributeName, Value };
+			UserSetGuids.Add(AttributeID);
+
+			if (FMaterialCustomOutputAttributeDefinition const* Custom = FMaterialAttributeDefinitionMap::GetCustomAttribute(AttributeID))
+			{
+				if (Custom->CustomOutputExpressionStaticClass)
+				{
+					TouchedClasses.Add(Custom->CustomOutputExpressionStaticClass);
+				}
+			}
+		}
+	}
+
+	if (!TouchedClasses.IsEmpty())
+	{
+		const UMaterialAggregate* Aggregate = MaterialAttributesAggregate::Get();
+		const int32 FirstCustomSlot = Aggregate->Attributes.Num() - AllCustomAttribs.Num();
+
+		for (int32 i = 0; i < AllCustomAttribs.Num(); ++i)
+		{
+			FMaterialCustomOutputAttributeDefinition const& Sibling = AllCustomAttribs[i];
+			if (!TouchedClasses.Contains(Sibling.CustomOutputExpressionStaticClass))
+			{
+				continue;
+			}
+			if (UserSetGuids.Contains(Sibling.AttributeID))
+			{
+				continue;
+			}
+			// If the prototype already carries this sibling, let it pass through unchanged.
+			const int32 SiblingSlotIndex = FirstCustomSlot + i;
+			if (Prototype && Em.Subscript(Prototype, SiblingSlotIndex))
+			{
+				continue;
+			}
+			Assignments[NumAssignments++] = { *Sibling.AttributeName, Em.ConstantAttributeDefault(Aggregate->Attributes[SiblingSlotIndex]) };
 		}
 	}
 
@@ -3814,12 +4830,7 @@ static EMaterialExpressionBlendMode ConvertMaterialAttributeBlend(EMaterialAttri
 static FValueRef Blend(MIR::FEmitter& Em, EMaterialExpressionBlendMode PixelAttributeBlendMode, EMaterialExpressionBlendMode VertexAttributeBlendMode, FValueRef A, FValueRef B, FValueRef Alpha);
 
 // Blends two argument aggregate values based on [0-1] alpha value. See Blend() below for more info.
-static FValueRef BlendAggregate(MIR::FEmitter& Em,
-						   EMaterialExpressionBlendMode PixelAttributesBlendMode,
-						   EMaterialExpressionBlendMode VertexAttributesBlendMode,
-						   FValueRef A,
-						   FValueRef B,
-						   FValueRef Alpha)
+static FValueRef BlendAggregate(MIR::FEmitter& Em, EMaterialExpressionBlendMode PixelAttributesBlendMode, EMaterialExpressionBlendMode VertexAttributesBlendMode, FValueRef A, FValueRef B, FValueRef Alpha)
 {
 	const UMaterialAggregate* MaterialAggregate = A->Type.AsAggregate();
 	MIR::TTemporaryArray<MIR::FValueRef> AttributeValues{ MaterialAggregate->Attributes.Num() };
@@ -3843,16 +4854,34 @@ static FValueRef BlendAggregate(MIR::FEmitter& Em,
 		}
 		else if (BlendMode == EMaterialExpressionBlendMode::Blend)
 		{
-			AttributeValues[i] = Blend(Em, PixelAttributesBlendMode, VertexAttributesBlendMode, Em.Subscript(A, i), Em.Subscript(B, i), Alpha);
+			FValueRef AVal = Em.Subscript(A, i);
+			FValueRef BVal = Em.Subscript(B, i);
+			if (!AVal && !BVal)
+			{
+				// Neither side assigned this slot. Custom output slots should be left null by when unassigned.
+				AttributeValues[i] = FValueRef{};
+			}
+			else
+			{
+				// For custom output slots, exactly one side may be null. Set a default for the unassigned side so that Blend produces a true lerp against the default.
+				if (!AVal)
+				{
+					AVal = Em.ConstantAttributeDefault(MaterialAggregate->Attributes[i]);
+				}
+				if (!BVal)
+				{
+					BVal = Em.ConstantAttributeDefault(MaterialAggregate->Attributes[i]);
+				}
+				AttributeValues[i] = Blend(Em, PixelAttributesBlendMode, VertexAttributesBlendMode, AVal, BVal, Alpha);
+			}
 		}
 	}
 
 	return Em.Aggregate(MaterialAggregate, {}, AttributeValues);
 }
 
-// Blends two argument values based on [0-1] alpha value. If argument values are or contain MaterialAttributes aggregates,
-// PixelAttributeBlendMode and VertexAttributeBlendMode instruct on how to blend the attributes depending on whether
-// they're evaluated in pixel or vertex shaders.
+// Blends two argument values based on [0-1] alpha value. 
+// If argument values are or contain MaterialAttributes aggregates, PixelAttributeBlendMode and VertexAttributeBlendMode instruct on how to blend the attributes depending on whether they're evaluated in pixel or vertex shaders.
 // Note: VertexAttributeBlendMode are only used when blending MaterialAttributes. Otherwise, PixelAttributeBlendMode is used.
 static FValueRef Blend(MIR::FEmitter& Em, EMaterialExpressionBlendMode PixelAttributeBlendMode, EMaterialExpressionBlendMode VertexAttributeBlendMode, FValueRef A, FValueRef B, FValueRef Alpha)
 {
@@ -4163,14 +5192,13 @@ void UMaterialExpressionCollectionTransform::Build(MIR::FEmitter& Em)
 void UMaterialExpressionAtmosphericFogColor::Build(MIR::FEmitter& Em)
 {
 	// This node is deprecated in favor of UMaterialExpressionSkyAtmosphereAerialPerspective, and falls through to the newer expression
-	FValueRef PositionValue = EmitWorldPositionOrDefault(Em, Em.TryInput(&WorldPosition), WorldPositionOriginType);
+	FValueRef PositionValue = MaterialToMIR::EmitWorldPositionOrDefault(Em, Em.TryInput(&WorldPosition), WorldPositionOriginType);
 	Em.Output(0, MaterialExpressionExternalCodeBase_EmitExtern(Em, *this, 0, PositionValue));
 }
 
 void UMaterialExpressionBlackBody::Build(MIR::FEmitter& Em)
 {
-	FValueRef TempValue = Em.CastToFloat(Em.InputDefaultFloat(&Temp, 0.f), 1);
-	Em.Output(0, Em.Extern<MIR::FExternSimpleHLSL>({ MIR::EExternSimpleType::Float3, TEXT("MaterialExpressionBlackBody($0)") }, TempValue));
+	Em.Output(0, MaterialToMIR::EmitBlackBody(Em, Em.InputDefaultFloat(&Temp, 0.f)));
 }
 
 void UMaterialExpressionDepthFade::Build(MIR::FEmitter& Em)
@@ -4181,7 +5209,7 @@ void UMaterialExpressionDepthFade::Build(MIR::FEmitter& Em)
 	FValueRef FadeDistanceValue = Em.Max(Em.InputDefaultFloat(&FadeDistance, FadeDistanceDefault), Em.ConstantFloat(UE_DELTA));
 
 	static FName NAME_PixelDepth("PixelDepth");
-	FValueRef PixelDepth = Em.Extern<MIR::FExternFromMaterialDecl>(NAME_PixelDepth);
+	FValueRef PixelDepth = MaterialToMIR::EmitPixelDepth(Em);
 	// On mobile scene depth is limited to 65500 
 	// to avoid false fading on objects that are close or exceed this limit we clamp pixel depth to (65500 - FadeDistance)
 	if (Em.GetFeatureLevel() <= ERHIFeatureLevel::ES3_1)
@@ -4210,13 +5238,27 @@ void UMaterialExpressionDeriveNormalZ::Build(MIR::FEmitter& Em)
 	
 void UMaterialExpressionDistanceFieldApproxAO::Build(MIR::FEmitter& Em)
 {
-	FValueRef PositionValue = EmitWorldPositionOrDefault(Em, Em.TryInput(&Position), WorldPositionOriginType);
+	// The web fallback (UsesWebDistanceFieldFallback, as the HLSL translator): unoccluded
+	if (UsesWebDistanceFieldFallback(Em.GetShaderPlatform()))
+	{
+		Em.Output(0, Em.ConstantFloat(WebDistanceFieldFallback::ApproxAO));
+		return;
+	}
+
+	// The inputs on demand (MIR_OnDemandInputRequest): all of them, as the builder would, once the fallback above is ruled out
+	Em.TryInput(&Position);
+	Em.TryInput(&Normal);
+	Em.TryInput(&BaseDistance);
+	Em.TryInput(&Radius);
+	UE_MIR_CHECKPOINT(Em);
+
+	FValueRef PositionValue = MaterialToMIR::EmitWorldPositionOrDefault(Em, Em.TryInput(&Position), WorldPositionOriginType);
 
 	FValueRef NormalValue = Em.TryInput(&Normal);
 	if (!NormalValue)
 	{
 		static FName NAME_VertexNormal("VertexNormal");
-		NormalValue = Em.Extern<MIR::FExternFromMaterialDecl>(NAME_VertexNormal);
+		NormalValue = MaterialToMIR::EmitVertexNormal(Em);
 	}
 
 	FValueRef BaseDistanceValue = Em.InputDefaultFloat(&BaseDistance, BaseDistanceDefault);
@@ -4322,7 +5364,20 @@ static void EmitDistanceFieldExpression(MIR::FEmitter& Em, FExpressionInput& Pos
 		}
 	};
 
-	FValueRef PositionValue = EmitWorldPositionOrDefault(Em, Em.TryInput(&Position), WorldPositionOriginType);
+	// The web fallback (UsesWebDistanceFieldFallback, as the HLSL translator)
+	if (UsesWebDistanceFieldFallback(Em.GetShaderPlatform()))
+	{
+		Em.Output(0, Type == MCT_Float3
+			? Em.ConstantFloat3({ WebDistanceFieldFallback::GradientX, WebDistanceFieldFallback::GradientY, WebDistanceFieldFallback::GradientZ })
+			: Em.ConstantFloat(WebDistanceFieldFallback::DistanceToNearestSurface));
+		return;
+	}
+
+	// The input on demand (MIR_OnDemandInputRequest), once the fallback above is ruled out
+	Em.TryInput(&Position);
+	UE_MIR_CHECKPOINT(Em);
+
+	FValueRef PositionValue = MaterialToMIR::EmitWorldPositionOrDefault(Em, Em.TryInput(&Position), WorldPositionOriginType);
 	FValueRef Extern = Em.Extern<FDistanceFieldHelper>({ Type, FunctionName }, PositionValue);
 	Em.Output(0, Extern);
 }
@@ -4339,31 +5394,11 @@ void UMaterialExpressionDistanceToNearestSurface::Build(MIR::FEmitter& Em)
 
 void UMaterialExpressionFresnel::Build(MIR::FEmitter& Em)
 {
-	// pow(1 - max(0,Normal dot Camera),Exponent) * (1 - BaseReflectFraction) + BaseReflectFraction
-	//
-	FValueRef NormalArg = Em.TryInput(&Normal);
-	if (NormalArg)
-	{
-		NormalArg = Em.Cast(NormalArg, MIR::FType::MakeFloatVector(3));
-	}
-	else
-	{
-		NormalArg = MaterialToMIR::EmitPixelNormalWS(Em);
-	}
-
-	FValueRef DotArg = Em.Dot(NormalArg, Em.Extern<MIR::FExternFromMaterialDecl>({ NAME_CameraVector }));
-	FValueRef MaxArg = Em.Max(Em.ConstantFloat(0.f), DotArg);
-	FValueRef MinusArg = Em.Subtract(Em.ConstantFloat(1.f), MaxArg);
-	FValueRef ExponentArg = Em.InputDefaultFloat(&ExponentIn, Exponent);
-	
-	// Compiler->Power got changed to call PositiveClampedPow instead of ClampedPow
-	// Manually implement ClampedPow to maintain backwards compatibility in the case where the input normal is not normalized (length > 1)
-	FValueRef AbsBaseArg = Em.Max(Em.Abs(MinusArg), Em.ConstantFloat(UE_KINDA_SMALL_NUMBER));
-	FValueRef PowArg = Em.Pow(AbsBaseArg, ExponentArg);
-	FValueRef BaseReflectFractionArg = Em.InputDefaultFloat(&BaseReflectFractionIn, BaseReflectFraction);
-	FValueRef ScaleArg = Em.Multiply(PowArg, Em.Subtract(Em.ConstantFloat(1.f), BaseReflectFractionArg));
-	
-	Em.Output(0, Em.Add(ScaleArg, BaseReflectFractionArg));
+	Em.Output(0, MaterialToMIR::EmitFresnel(
+		Em,
+		Em.TryInput(&Normal),                                             // null when unconnected -> pixel normal
+		Em.InputDefaultFloat(&ExponentIn, Exponent),
+		Em.InputDefaultFloat(&BaseReflectFractionIn, BaseReflectFraction)));
 }
 
 void UMaterialExpressionReflectionVectorWS::Build(MIR::FEmitter& Em)
@@ -4381,13 +5416,13 @@ void UMaterialExpressionReflectionVectorWS::Build(MIR::FEmitter& Em)
 		}
 
 		// Normal * dot(Normal, CameraVector) * 2.0 - CameraVector;
-		FValueRef CameraVector = Em.Extern<MIR::FExternFromMaterialDecl>({ NAME_CameraVector });
+		FValueRef CameraVector = MaterialToMIR::EmitCameraVector(Em);
 		Em.Output(0, Em.Subtract(Em.Multiply(NormalValue, Em.Multiply(Em.Dot(NormalValue, CameraVector), Em.ConstantFloat(2.0f))), CameraVector));
 	}
 	else
 	{
 		static FName NAME_ReflectionVector("ReflectionVector");
-		Em.Output(0, Em.Extern<MIR::FExternFromMaterialDecl>({ NAME_ReflectionVector }));
+		Em.Output(0, MaterialToMIR::EmitReflectionVector(Em));
 	}
 }
 
@@ -4397,6 +5432,16 @@ void UMaterialExpressionRgbToHsv::Build(MIR::FEmitter& Em)
 	UE_MIR_CHECKPOINT(Em);
 
 	MIR::FPrimitive Primitive = *InputValue->Type.AsPrimitive();
+
+	// Allow scalar inputs in compatibility mode (treated as greyscale intensity)
+	if (Em.IsCompatibilityProfile() && Primitive.IsScalar())
+	{
+		// Hue is arbitrary, and saturation zero for a greyscale value
+		FValueRef Zero = Em.ConstantZero(MIR::EScalarKind::Float);
+		Em.Output(0, Em.Vector3(Zero, Zero, InputValue));
+		return;
+	}
+
 	if ((!Primitive.IsRowVector() && !Primitive.IsColumnVector()) || Primitive.NumComponents() < 3)
 	{
 		Em.Error(InputValue, TEXT("Expected a 3D or 4D vector."));
@@ -4490,7 +5535,10 @@ void UMaterialExpressionRotator::Build(MIR::FEmitter& Em)
 	FValueRef TimeValue = Em.TryInput(&Time);
 	if (!TimeValue)
 	{
-		TimeValue = Em.Extern<MIR::FExternSimpleHLSL>({ MIR::EExternSimpleType::Float1, TEXT("View.<PREVFRAME>GameTime") });
+		TimeValue = MaterialToMIR::EmitGameTime(Em);
+		
+		// See comments in UMaterialExpressionTime::Build.
+		TimeValue->PrecisionFlags |= MIR::EPrecisionFlags::Unbounded;
 	}
 	TimeValue = Em.Multiply(TimeValue, Em.ConstantFloat(Speed));
 
@@ -4520,7 +5568,7 @@ void UMaterialExpressionRotator::Build(MIR::FEmitter& Em)
 
 void UMaterialExpressionSkyAtmosphereAerialPerspective::Build(MIR::FEmitter& Em)
 {
-	FValueRef PositionValue = EmitWorldPositionOrDefault(Em, Em.TryInput(&WorldPosition), WorldPositionOriginType);
+	FValueRef PositionValue = MaterialToMIR::EmitWorldPositionOrDefault(Em, Em.TryInput(&WorldPosition), WorldPositionOriginType);
 	Em.Output(0, MaterialExpressionExternalCodeBase_EmitExtern(Em, *this, 0, PositionValue));
 }
 
@@ -4546,7 +5594,7 @@ void UMaterialExpressionSkyAtmosphereLightDiskLuminance::Build(MIR::FEmitter& Em
 
 void UMaterialExpressionSkyAtmosphereLightIlluminance::Build(MIR::FEmitter& Em)
 {
-	FValueRef PositionValue = EmitWorldPositionOrDefault(Em, Em.TryInput(&WorldPosition), WorldPositionOriginType);
+	FValueRef PositionValue = MaterialToMIR::EmitWorldPositionOrDefault(Em, Em.TryInput(&WorldPosition), WorldPositionOriginType);
 	Em.Output(0, MaterialExpressionExternalCodeBase_EmitExtern(Em, *this, 0, PositionValue, Em.ConstantInt(LightIndex)));
 }
 
@@ -4560,14 +5608,14 @@ void UMaterialExpressionSkyAtmosphereViewLuminance::Build(MIR::FEmitter& Em)
 	FValueRef WorldDirectionValue = Em.TryInput(&WorldDirection);
 	if (!WorldDirectionValue)
 	{
-		WorldDirectionValue = Em.Multiply(Em.ConstantFloat(-1.0f), Em.Extern<MIR::FExternFromMaterialDecl>({ NAME_CameraVector }));
+		WorldDirectionValue = Em.Multiply(Em.ConstantFloat(-1.0f), MaterialToMIR::EmitCameraVector(Em));
 	}
 	Em.Output(0, MaterialExpressionExternalCodeBase_EmitExtern(Em, *this, 0, WorldDirectionValue));
 }
 
 void UMaterialExpressionSkyLightEnvMapSample::Build(MIR::FEmitter& Em)
 {
-	if (Material->bIsSky)
+	if (Material && Material->bIsSky)
 	{
 		UE_LOGF(LogMaterial, Warning, "Using SkyLightEnvMapSample from a IsSky material can result in visual artifact. For instance, if the previous frame capture was super bright, it might leak onto a new frame, e.g. transtion from menu to game.");
 	}
@@ -4630,24 +5678,31 @@ static MIR::FType CustomMaterialOutputTypeToMIR(ECustomMaterialOutputType Type)
 
 void UMaterialExpressionCustom::Build(MIR::FEmitter& Em)
 {
+	using UE::MaterialTranslatorUtils::FCustomHLSLSceneTextureRef;
+
 	// Convert the description to a valid HLSL identifier
 	FString Name = DescriptionToIdentifier(Description);
 
-	MIR::TTemporaryArray<MIR::FValueRef> InputArgs { Inputs.Num() };
+	// Fixup scene texture identifiers, and scan for inline scene-texture helper calls. Each scanned ref becomes a
+	// synthetic input-only param below so analyze sets NEEDS_SCENE_TEXTURES + UsedSceneTextures for it.
+	TArray<int8> SceneTextureInfo;
+	TArray<FCustomHLSLSceneTextureRef> ScannedSceneTextureRefs;
+	FString FixedCode = UE::MaterialTranslatorUtils::CustomExpressionSceneTextureInputFixup(this, *Code, SceneTextureInfo, ScannedSceneTextureRefs);
+
+	// Sized to hold an argument for every input-only parameter (expression inputs + synthetic scene-texture refs)
+	// plus every input-output parameter (additional outputs, declared "inout" and passed a zero argument below).
+	MIR::TTemporaryArray<MIR::FValueRef> InputArgs { Inputs.Num() + ScannedSceneTextureRefs.Num() + AdditionalOutputs.Num() };
 
 	// Prepare a description of the user-defined HLSL function for the emitter.
 	MIR::FFunctionHLSLDesc FuncDesc;
 	FuncDesc.Name = Name;
 	FuncDesc.ReturnType = CustomMaterialOutputTypeToMIR(OutputType);
-	
-	// Fixup the scene texture identifiers in the source string
-	TArray<int8> SceneTextureInfo;
-	FString FixedCode = UE::MaterialTranslatorUtils::CustomExpressionSceneTextureInputFixup(this, *Code, SceneTextureInfo);
 	FuncDesc.Code = FixedCode;
 	if (FuncDesc.Code.IsEmpty())
 	{
 		FuncDesc.Code = Code;
 	}
+	FuncDesc.Preamble = Preamble;
 
 	// Turn each expression input into an input-only parameter.
 	for (int32 i = 0; i < Inputs.Num(); ++i)
@@ -4674,7 +5729,7 @@ void UMaterialExpressionCustom::Build(MIR::FEmitter& Em)
 		// Declare an input-only parameter
 		if (!FuncDesc.PushInputOnlyParameter(Input.InputName, InputArgs[FuncDesc.NumInputOnlyParams]->Type))
 		{
-			Em.Errorf(TEXT("Too many inputs. Custom expressions can have at most %d input/output pins."), MIR::MaxNumFunctionParameters);
+			Em.Errorf(TEXT("Too many input/output pins. Custom expressions can have at most %d combined."), MIR::MaxNumFunctionParameters);
 			return;
 		}
 	}
@@ -4682,7 +5737,40 @@ void UMaterialExpressionCustom::Build(MIR::FEmitter& Em)
 	// Some Input() call might have generated an error
 	UE_MIR_CHECKPOINT(Em);
 
-	// Turn each expression additional output into a output-only parameter.
+	// Append a synthetic unused int param per scanned ref, wired (via Nop) to an FScreenTextureExtern so analyze reaches
+	// it and fires the scene-texture side effects. Unresolved ids use SceneTextureForceNeeds (define only, no id marked).
+	for (int32 i = 0; i < ScannedSceneTextureRefs.Num(); ++i)
+	{
+		const FCustomHLSLSceneTextureRef& Ref = ScannedSceneTextureRefs[i];
+		MIR::FValueRef Extern;
+		if (Ref.bForceNeedsSceneTextures)
+		{
+			Extern = Em.Extern<FScreenTextureExtern>({ EScreenTexture::SceneTextureForceNeeds });
+		}
+		else if (Ref.bIsUserSceneTexture)
+		{
+			Extern = Em.Extern<FScreenTextureExtern>({ Ref.UserSceneTexture });
+		}
+		else
+		{
+			Extern = Em.Extern<FScreenTextureExtern>({ Ref.SceneTextureId });
+		}
+
+		InputArgs[FuncDesc.NumInputOnlyParams] = Em.Nop(Extern);
+
+		FName SyntheticName(*FString::Printf(TEXT("__MIR_SceneTextureRef_%d"), i));
+		if (!FuncDesc.PushInputOnlyParameter(SyntheticName, InputArgs[FuncDesc.NumInputOnlyParams]->Type))
+		{
+			Em.Errorf(TEXT("Too many input/output pins. Custom expressions can have at most %d combined."), MIR::MaxNumFunctionParameters);
+			return;
+		}
+	}
+
+	UE_MIR_CHECKPOINT(Em);
+
+	// Turn each expression additional output into an input-output parameter.  Declaring output parameters "inout"
+	// and zero initializing their value lets custom HLSL code optionally leave some outputs unset without producing
+	// uninitialized values, which will fail DXC validation.
 	for (FCustomOutput const& AdditionalOutput : AdditionalOutputs)
 	{
 		// Ignore output parameters with "None" name.
@@ -4691,11 +5779,19 @@ void UMaterialExpressionCustom::Build(MIR::FEmitter& Em)
 			continue;
 		}
 
-		if (!FuncDesc.PushOutputOnlyParameter(AdditionalOutput.OutputName, CustomMaterialOutputTypeToMIR(AdditionalOutput.OutputType)))
+		const MIR::FType OutputParamType = CustomMaterialOutputTypeToMIR(AdditionalOutput.OutputType);
+
+		// The argument slot for this input-output parameter (the input-only parameters precede it).
+		const uint32 ArgIndex = FuncDesc.NumInputOnlyParams + FuncDesc.NumInputOutputParams;
+
+		if (!FuncDesc.PushInputOutputParameter(AdditionalOutput.OutputName, OutputParamType))
 		{
-			Em.Errorf(TEXT("Too many input/outputs. Custom expressions can have at most %d input/output pins."), MIR::MaxNumFunctionParameters);
+			Em.Errorf(TEXT("Too many input/output pins. Custom expressions can have at most %d combined."), MIR::MaxNumFunctionParameters);
 			return;
 		}
+
+		// Zero initialize the incoming argument value.
+		InputArgs[ArgIndex] = Em.ConstantDefault(OutputParamType);
 	}
 
 	// Generate the array of additional defines
@@ -4737,7 +5833,9 @@ void UMaterialExpressionCustom::Build(MIR::FEmitter& Em)
 	
 	UE_MIR_CHECKPOINT(Em); // To guarantee a function was succesfully emitted.
 
-	FValueRef Call = Em.Call(Func, { InputArgs.GetData(), (int32)FuncDesc.NumInputOnlyParams });
+	// Pass arguments for every input parameter: the input-only parameters followed by the input-output parameters
+	// (the latter carrying the zero-initialized incoming values prepared above).
+	FValueRef Call = Em.Call(Func, { InputArgs.GetData(), (int32)Func->NumInputAndOutputParams });
 
 	// Output the call return value through the first output pin
 	Em.Output(0, Call);
@@ -4776,7 +5874,7 @@ void UMaterialExpressionBumpOffset::Build(MIR::FEmitter& Em)
 	Em.Output(0,
 		Em.Add(
 			Em.Multiply(
-				Em.Swizzle(EmitTransformVector(Em, Em.Extern<MIR::FExternFromMaterialDecl>({ NAME_CameraVector }), MCB_World, MCB_Tangent, false, nullptr, nullptr), MIR::FSwizzleMask(MIR::EVectorComponent::X, MIR::EVectorComponent::Y)),
+				Em.Swizzle(EmitTransformVector(Em, MaterialToMIR::EmitCameraVector(Em), MCB_World, MCB_Tangent, false, nullptr, nullptr), MIR::FSwizzleMask(MIR::EVectorComponent::X, MIR::EVectorComponent::Y)),
 				Em.Add(
 					Em.Multiply(
 						HeightRatioArg,
@@ -4808,8 +5906,10 @@ void UMaterialExpressionDynamicParameter::Build(MIR::FEmitter& Em)
 
 		void Analyze(MIR::FExternAnalysisContext& Context)
 		{
-			const uint32 DynamicParametersMask = 1 << ParameterIndex;
-			Context.Module->GetStatistics().DynamicParticleParameterMask |= DynamicParametersMask;
+			// Accumulate this expression's index bit into the module-wide mask.
+			// AddIntegerEnvironmentDefine() overwrites with latest value.
+			uint32& DynamicParametersMask = Context.Module->GetStatistics().DynamicParticleParameterMask;
+			DynamicParametersMask |= 1 << ParameterIndex;
 			Context.Module->AddIntegerEnvironmentDefine(TEXT("USE_DYNAMIC_PARAMETERS"), 1);
 			Context.Module->AddIntegerEnvironmentDefine(TEXT("DYNAMIC_PARAMETERS_MASK"), DynamicParametersMask);
 		}
@@ -4853,7 +5953,7 @@ void UMaterialExpressionDynamicParameter::Build(MIR::FEmitter& Em)
 
 void UMaterialExpressionNoise::Build(MIR::FEmitter& Em)
 {
-	FValueRef PositionInput = EmitWorldPositionOrDefault(Em, Em.TryInput(&Position), WorldPositionOriginType);
+	FValueRef PositionInput = MaterialToMIR::EmitWorldPositionOrDefault(Em, Em.TryInput(&Position), WorldPositionOriginType);
 
 	if (WorldPositionOriginType == EPositionOrigin::CameraRelative)
 	{
@@ -4892,7 +5992,7 @@ void UMaterialExpressionNoise::Build(MIR::FEmitter& Em)
 
 void UMaterialExpressionVectorNoise::Build(MIR::FEmitter& Em)
 {
-	FValueRef PositionInput = EmitWorldPositionOrDefault(Em, Em.TryInput(&Position), WorldPositionOriginType);
+	FValueRef PositionInput = MaterialToMIR::EmitWorldPositionOrDefault(Em, Em.TryInput(&Position), WorldPositionOriginType);
 
 	if (WorldPositionOriginType == EPositionOrigin::CameraRelative)
 	{
@@ -4935,7 +6035,10 @@ void UMaterialExpressionPanner::Build(MIR::FEmitter& Em)
 	}
 	else
 	{
-		TimeArg = Em.Extern<MIR::FExternSimpleHLSL>({ MIR::EExternSimpleType::Float1, TEXT("View.<PREVFRAME>GameTime") });
+		TimeArg = MaterialToMIR::EmitGameTime(Em);
+
+		// See comments in UMaterialExpressionTime::Build.
+		TimeArg->PrecisionFlags |= MIR::EPrecisionFlags::Unbounded;
 	}
 	
 	FValueRef SpeedVectorArg = Em.InputDefaultFloat2(&Speed, FVector2f(SpeedX, SpeedY));
@@ -4986,8 +6089,26 @@ void UMaterialExpressionPerInstanceCustomData3Vector::Build(MIR::FEmitter& Em)
 
 void UMaterialExpressionPreviousFrameSwitch::Build(MIR::FEmitter& Em)
 {
-	FValueRef CurrentFrameValue = Em.Input(&CurrentFrame);
-	FValueRef PreviousFrameValue = Em.Input(&PreviousFrame);
+	FValueRef CurrentFrameValue;
+	FValueRef PreviousFrameValue;
+	if (Em.IsCompatibilityProfile())
+	{
+		// Compatibility profile: legacy silently drops unconnected nodes instead of erroring.  Because this is passed through Em.Branch
+		// below, we need to return zero instead of Poison, because the latter will eliminate connected nodes paired with unconnected, by
+		// forcing the entire Branch result to Poison.  This won't necessarily produce identical results if fed through downstream math,
+		// but works for the sample material where the error was produced, where it's connected directly to a material output.  To make
+		// this work identically, we would need to separately translate entire material outputs for each previous frame state (where a
+		// switch is present), as the legacy translator does, and adding that doesn't seem worthwhile to solve this rare error.
+		CurrentFrameValue = Em.TryInput(&CurrentFrame);
+		PreviousFrameValue = Em.TryInput(&PreviousFrame);
+		CurrentFrameValue = CurrentFrameValue ? CurrentFrameValue : Em.ConstantZero(MIR::EScalarKind::Float);
+		PreviousFrameValue = PreviousFrameValue ? PreviousFrameValue : Em.ConstantZero(MIR::EScalarKind::Float);
+	}
+	else
+	{
+		CurrentFrameValue = Em.Input(&CurrentFrame);
+		PreviousFrameValue = Em.Input(&PreviousFrame);
+	}
 	UE_MIR_CHECKPOINT(Em);
 
 	struct FPreviousFrame
@@ -5160,16 +6281,32 @@ void UMaterialExpressionClearCoatNormalCustomOutput::Build(MIR::FEmitter& Em)
 void UMaterialExpressionFirstPersonOutput::Build(MIR::FEmitter& Em)
 {
 	FValueRef InputValue = Em.CastToFloat(Em.InputDefaultFloat(&FirstPersonInterpolationAlpha, ConstFirstPersonInterpolationAlpha), 1);
-	Em.SetCustomOutputs(TEXTVIEW("FirstPersonOutput"), { &InputValue, 1 }, MIR::EMaterialOutputFrequency::PerVertex, [] (FMaterialIRModule& Module)
+	Em.SetCustomOutputs(TEXTVIEW("FirstPersonOutput"), { &InputValue, 1 }, MIR::EMaterialOutputFrequency::PerVertex, [] (MIR::FModule& Module)
 	{
 		Module.GetCompilationOutput().bModifiesMeshPosition |= true;
 	});
 }
 
+void UMaterialExpressionMainDirectionalLight::Build(MIR::FEmitter& Em)
+{
+	Em.Output(0, MaterialToMIR::EmitMainDirectionalLightIlluminance(Em));
+	Em.Output(1, MaterialToMIR::EmitMainDirectionalLightDirection(Em));
+}
+
 void UMaterialExpressionMotionVectorWorldOffsetOutput::Build(MIR::FEmitter& Em)
 {
-	FValueRef InputValue = Em.CastToFloat(Em.Input(&Input), 3);
+	// Compatibility profile: legacy silently drops unconnected nodes instead of erroring.
+	FValueRef SourceValue = Em.IsCompatibilityProfile() ? Em.TryInput(&Input) : Em.Input(&Input);
+	FValueRef InputValue = Em.CastToFloat(SourceValue, 3);
 	Em.SetCustomOutputs(TEXTVIEW("MotionVectorWorldOffsetOutput"), { &InputValue, 1 }, MIR::EMaterialOutputFrequency::PerPixel);
+}
+
+void UMaterialExpressionTemporalResponsivenessOutput::Build(MIR::FEmitter& Em)
+{
+	// Compatibility profile: legacy silently drops unconnected nodes instead of erroring.
+	FValueRef SourceValue = Em.IsCompatibilityProfile() ? Em.TryInput(&Input) : Em.Input(&Input);
+	FValueRef InputValue = Em.CastToFloat(SourceValue, 1);
+	Em.SetCustomOutputs(TEXTVIEW("TemporalResponsivenessOutput"), { &InputValue, 1 }, MIR::EMaterialOutputFrequency::PerPixel);
 }
 
 void UMaterialExpressionSingleLayerWaterMaterialOutput::Build(MIR::FEmitter& Em)
@@ -5197,10 +6334,10 @@ void UMaterialExpressionSingleLayerWaterMaterialOutput::Build(MIR::FEmitter& Em)
 
 void UMaterialExpressionSubsurfaceMediumMaterialOutput::Build(MIR::FEmitter& Em)
 {
-	FValueRef OutputValues[] = 
+	FValueRef OutputValues[] =
 	{
-		Em.CastToFloat(Em.Input(&MeanFreePath), 3),
-		Em.CastToFloat(Em.Input(&ScatteringDistribution), 1),
+		Em.CastToFloat(Em.TryInput(&MeanFreePath), 3),
+		Em.CastToFloat(Em.TryInput(&ScatteringDistribution), 1),
 	};
 	Em.SetCustomOutputs(TEXTVIEW("SubsurfaceMediumMaterialOutput"), OutputValues, MIR::EMaterialOutputFrequency::PerPixel);
 }
@@ -5215,13 +6352,6 @@ void UMaterialExpressionThinTranslucentMaterialOutput::Build(MIR::FEmitter& Em)
 	Em.SetCustomOutputs(TEXTVIEW("ThinTranslucentMaterialOutput"), OutputValues, MIR::EMaterialOutputFrequency::PerPixel);
 }
 
-void UMaterialExpressionVolumetricAdvancedMaterialInput::Build(MIR::FEmitter& Em)
-{
-	FValueRef VolumeSampleConservativeDensity = Em.Extern<MIR::FExternFromMaterialDecl>({ TEXT("GetVolumeSampleConservativeDensity") });
-	Em.Output(0, Em.CastToFloat(VolumeSampleConservativeDensity, 3));
-	Em.Output(1, VolumeSampleConservativeDensity);
-}
-
 void UMaterialExpressionVolumetricAdvancedMaterialOutput::Build(MIR::FEmitter& Em)
 {
 	FValueRef OutputValues[] =
@@ -5234,7 +6364,10 @@ void UMaterialExpressionVolumetricAdvancedMaterialOutput::Build(MIR::FEmitter& E
 		Em.CastToFloat(Em.InputDefaultFloat(&MultiScatteringEccentricity, ConstMultiScatteringEccentricity), 1),
 		Em.CastToFloat(Em.InputDefaultFloat4(&ConservativeDensity, FVector4f{ 1.0f, 1.0f, 1.0f, 1.0f }), 4),
 	};
-	Em.SetCustomOutputs(TEXTVIEW("VolumetricAdvancedMaterialOutput"), OutputValues, MIR::EMaterialOutputFrequency::PerPixel);
+
+	// ConservativeDensity (index 6) is read in the cloud ray march loop, so its getter must be inline rather than reading a cached field.
+	const bool InlineGetterFlags[] = { false, false, false, false, false, false, true };
+	Em.SetCustomOutputs(TEXTVIEW("VolumetricAdvancedMaterialOutput"), OutputValues, MIR::EMaterialOutputFrequency::PerPixel, InlineGetterFlags);
 }
 
 void UMaterialExpressionAbsorptionMediumMaterialOutput::Build(MIR::FEmitter& Em)
@@ -5246,12 +6379,23 @@ void UMaterialExpressionAbsorptionMediumMaterialOutput::Build(MIR::FEmitter& Em)
 	Em.SetCustomOutputs(TEXTVIEW("AbsorptionMediumMaterialOutput"), OutputValues, MIR::EMaterialOutputFrequency::PerPixel);
 }
 
+void UMaterialExpressionVolumetricCloudEmptySpaceSkippingOutput::Build(MIR::FEmitter& Em)
+{
+	Em.CheckMaterialDomainIsAnyOf({ MD_Volume });
+
+	FValueRef InputValue = Em.CastToFloat(Em.InputDefaultFloat(&ContainsMatter, 1.0f), 1);
+	Em.SetCustomOutputs(TEXTVIEW("VolumetricCloudEmptySpaceSkippingOutput"), { &InputValue, 1 }, MIR::EMaterialOutputFrequency::PerPixel, [](MIR::FModule& Module)
+	{
+		Module.AddEnvironmentDefine(TEXT("MATERIAL_VOLUMETRIC_CLOUD_EMPTY_SPACE_SKIPPING_OUTPUT"));
+	});
+}
+
 void UMaterialExpressionDecalDerivative::Build(MIR::FEmitter& Em)
 {
 	Em.CheckMaterialDomainIsAnyOf({ MD_DeferredDecal });
 
-	Em.Output(0, Em.Extern<MIR::FExternSimpleHLSL>({ MIR::EExternSimpleType::Float2, TEXT("ComputeDecalDDX(Parameters)") }));
-	Em.Output(1, Em.Extern<MIR::FExternSimpleHLSL>({ MIR::EExternSimpleType::Float2, TEXT("ComputeDecalDDY(Parameters)") }));
+	Em.Output(0, MaterialToMIR::EmitDecalDDX(Em));
+	Em.Output(1, MaterialToMIR::EmitDecalDDY(Em));
 }
 
 void UMaterialExpressionDecalMipmapLevel::Build(MIR::FEmitter& Em)
@@ -5267,7 +6411,7 @@ void UMaterialExpressionDepthOfFieldFunction::Build(MIR::FEmitter& Em)
 	FValueRef DepthValue = Em.CastToFloat(Em.TryInput(&Depth), 1);
 	if (!DepthValue)
 	{
-		DepthValue = Em.Extern<MIR::FExternFromMaterialDecl>({ TEXT("PixelDepth") });
+		DepthValue = MaterialToMIR::EmitPixelDepth(Em);
 	}
 
 	UE_MIR_CHECKPOINT(Em);
@@ -5308,7 +6452,7 @@ void UMaterialExpressionGIReplace::Build(MIR::FEmitter& Em)
 
 	// Note: StaticIndirect is unused.
 	FValueRef LocalDynamicIndirectValue = Em.InputDefault(&DynamicIndirect, DefaultValue);
-	FValueRef GIReplaceStateValue = Em.Extern<MIR::FExternSimpleHLSL>({ MIR::EExternSimpleType::Bool1, TEXT("GetGIReplaceState()") });
+	FValueRef GIReplaceStateValue = MaterialToMIR::EmitGIReplaceState(Em);
 
 	Em.Output(0, Em.Branch(GIReplaceStateValue, LocalDynamicIndirectValue, DefaultValue));
 }
@@ -5413,7 +6557,7 @@ void UMaterialExpressionPathTracingBufferTexture::Build(MIR::FEmitter& Em)
 		}
 	};
 
-	Em.Output(0, Em.Extern<FPathTracingBufferTextureExtern>({ PathTracingBufferTextureId }, CoordinatesValue, PathTracingBufferTextureIndexValue));
+	Em.OutputsWithComponentMask(Em.Extern<FPathTracingBufferTextureExtern>({ PathTracingBufferTextureId }, CoordinatesValue, PathTracingBufferTextureIndexValue));
 }
 
 void UMaterialExpressionPostVolumeUserFlagTest::Build(MIR::FEmitter& Em)
@@ -5437,10 +6581,10 @@ void UMaterialExpressionPreSkinnedLocalBounds::Build(MIR::FEmitter& Em)
 	Em.CheckMaterialDomainIsAnyOf( { MD_Surface, MD_Volume });
 	UE_MIR_CHECKPOINT(Em);
 
-	Em.Output(0, Em.Extern<MIR::FExternFromMaterialDecl>({ TEXT("PreSkinnedLocalBoundsHalf") })); // Half extents
-	Em.Output(1, Em.Extern<MIR::FExternFromMaterialDecl>({ TEXT("PreSkinnedLocalBoundsFull") })); // Full extents
-	Em.Output(2, Em.Extern<MIR::FExternFromMaterialDecl>({ TEXT("PreSkinnedLocalBoundsMin") }));  // Min point
-	Em.Output(3, Em.Extern<MIR::FExternFromMaterialDecl>({ TEXT("PreSkinnedLocalBoundsMax") }));  // Max point
+	Em.Output(0, MaterialToMIR::EmitPreSkinnedLocalBoundsHalf(Em)); // Half extents
+	Em.Output(1, MaterialToMIR::EmitPreSkinnedLocalBoundsFull(Em)); // Full extents
+	Em.Output(2, MaterialToMIR::EmitPreSkinnedLocalBoundsMin(Em));  // Min point
+	Em.Output(3, MaterialToMIR::EmitPreSkinnedLocalBoundsMax(Em));  // Max point
 }
 
 static void EmitRayOrPathTracingQualitySwitch(MIR::FEmitter& Em, const TCHAR* ConditionHLSL, FValueRef NormalValue, FValueRef TracedValue)
@@ -5529,7 +6673,7 @@ static FValueRef EmitProcessPhysicsField(MIR::FEmitter& Em, FExpressionInput* Po
 	FValueRef PositionValue = Em.TryInput(PositionInput);
 	if (!PositionValue)
 	{
-		PositionValue = EmitWorldPosition(Em, UE::MaterialTranslatorUtils::GetWorldPositionTypeWithOrigin(PositionOriginType));
+		PositionValue = MaterialToMIR::EmitWorldPosition(Em, UE::MaterialTranslatorUtils::GetWorldPositionTypeWithOrigin(PositionOriginType));
 	}
 
 	if (Em.GetFeatureLevel() == ERHIFeatureLevel::ES3_1)
@@ -5723,7 +6867,7 @@ void UMaterialExpressionTemporalSobol::Build(MIR::FEmitter& Em)
 
     FValueRef IndexValue = Em.CastToInt(Em.InputDefaultInt(&Index, ConstIndex), 1);
     FValueRef SeedValue  = Em.CastToFloat(Em.InputDefaultFloat2(&Seed, { (float)ConstSeed.X, (float)ConstSeed.Y }), 2);
-	FValueRef FrameMod8  = Em.Extern<MIR::FExternSimpleHLSL>({ MIR::EExternSimpleType::Int1, TEXT("int(View.StateFrameIndexMod8)") });
+	FValueRef FrameMod8  = MaterialToMIR::EmitStateFrameIndexMod8(Em);
 
     // View.StateFrameIndexMod8 + 8 * Index
     FValueRef FrameIndex  = Em.Add(FrameMod8, Em.Multiply(IndexValue, Em.ConstantInt(8)));
@@ -5758,7 +6902,7 @@ void UMaterialExpressionNeuralNetworkInput::Build(MIR::FEmitter& Em)
 	}
 	else
 	{
-		FValueRef ViewportUV = Em.Extern<MIR::FExternFromMaterialDecl>({ TEXT("ViewportUV") });
+		FValueRef ViewportUV = MaterialToMIR::EmitViewportUV(Em);
 		float     BatchIndex = bUseTextureAsInput ? -1.0f : 0.0f;
 		CoordinatesValue     = Em.Vector4(Em.ConstantFloat2({ BatchIndex, 0.0f }), ViewportUV);
 	}
@@ -5785,7 +6929,7 @@ void UMaterialExpressionNeuralNetworkOutput::Build(MIR::FEmitter& Em)
 
 	if (!ViewportUV)
 	{
-		ViewportUV = Em.Extern<MIR::FExternFromMaterialDecl>({ TEXT("ViewportUV") });
+		ViewportUV = MaterialToMIR::EmitViewportUV(Em);
 		BufferIndex = Em.Vector(Em.ConstantFloat2({ 0.0f, 0.0f }), ViewportUV);
 	}
 
@@ -5839,15 +6983,17 @@ void UMaterialExpressionVertexInterpolator::Build(MIR::FEmitter& Em)
 
 using namespace Substrate;
 
-struct FSubstrateRegisteredSharedLocalBasisSearchResult
+namespace MIR {
+
+struct FSubstrateSharedLocalBasisLookupResult
 {
 	bool bFound = false;
 	FSubstrateSharedLocalBasesInfo BasisInfo;
 };
 
-FSubstrateRegisteredSharedLocalBasisSearchResult SubstrateCompilationFindExistingSharedLocalBasis(Substrate::FSubstrateTranslatorData* SubstrateTranslatorData, uint32 NormalCodeChunkHash, uint32 TangentCodeChunkHash)
+static FSubstrateSharedLocalBasisLookupResult FindSubstrateSharedLocalBasis(Substrate::FSubstrateTranslatorData* SubstrateTranslatorData, uint32 NormalCodeChunkHash, uint32 TangentCodeChunkHash)
 {
-	FSubstrateRegisteredSharedLocalBasisSearchResult Result;
+	FSubstrateSharedLocalBasisLookupResult Result;
 
 	FSubstrateCompilationContext& SubstrateCtx = SubstrateTranslatorData->SubstrateCompilationContext[SubstrateTranslatorData->CurrentSubstrateCompilationContext];
 
@@ -5868,7 +7014,7 @@ FSubstrateRegisteredSharedLocalBasisSearchResult SubstrateCompilationFindExistin
 	return Result;
 }
 
-FSubstrateRegisteredSharedLocalBasis MIRSubstrateCompilationInfoCreateSharedLocalBasis2(Substrate::FSubstrateTranslatorData* SubstrateTranslatorData, FValueRef* NormalArg, FValueRef* TangentArg)
+FSubstrateRegisteredSharedLocalBasis RegisterSubstrateSharedLocalBasis(Substrate::FSubstrateTranslatorData* SubstrateTranslatorData, FValueRef* NormalArg, FValueRef* TangentArg)
 {
 	// Specific implementation for IR emitter on the common FSubstrateTranslatorData
 	// Note that:
@@ -5876,7 +7022,7 @@ FSubstrateRegisteredSharedLocalBasis MIRSubstrateCompilationInfoCreateSharedLoca
 	//  - And we do not have any unique hash for the generated IR tree.
 	//  - So there is no local basis deduplication right now with the new translator based on IR.
 
-	MIR::FEmitter* Em = SubstrateTranslatorData->GetCompilerNew();
+	FEmitter* Em = SubstrateTranslatorData->GetCompilerNew();
 	check(Em); // This function is meant to be used with the new translator only.
 
 	FString SubstrateSharedNormalParamCode;
@@ -5888,14 +7034,14 @@ FSubstrateRegisteredSharedLocalBasis MIRSubstrateCompilationInfoCreateSharedLoca
 
 	SubstrateSharedNormalParamName = FString(TEXT("SubstrateNormal"));
 	SubstrateSharedNormalParamName.AppendInt(FinalSharedLocalBasisIndex);
-	Em->SetCustomOutputs(SubstrateSharedNormalParamName, { NormalArg, 1 }, MIR::EMaterialOutputFrequency::PerPixel);
+	Em->SetCustomOutputs(SubstrateSharedNormalParamName, { NormalArg, 1 }, EMaterialOutputFrequency::PerPixel);
 	SubstrateSharedNormalParamCode = FString::Printf(TEXT("Parameters.%s0"), *SubstrateSharedNormalParamName);
 
 	// Always write tangent even if not used later for now.
 	SubstrateSharedTangentParamName = FString(TEXT("SubstrateTangent"));
 	SubstrateSharedTangentParamName.AppendInt(FinalSharedLocalBasisIndex);
 	FValueRef DefaultTangent = MaterialToMIR::EmitVertexTangent(*Em);
-	Em->SetCustomOutputs(SubstrateSharedTangentParamName, { TangentArg ? TangentArg : &DefaultTangent, 1}, MIR::EMaterialOutputFrequency::PerPixel);
+	Em->SetCustomOutputs(SubstrateSharedTangentParamName, { TangentArg ? TangentArg : &DefaultTangent, 1}, EMaterialOutputFrequency::PerPixel);
 	SubstrateSharedTangentParamCode = FString::Printf(TEXT("Parameters.%s0"), *SubstrateSharedTangentParamName);
 
 	FSubstrateCompilationContext& SubstrateCtx = SubstrateTranslatorData->SubstrateCompilationContext[SubstrateTranslatorData->CurrentSubstrateCompilationContext];
@@ -5927,31 +7073,30 @@ FSubstrateRegisteredSharedLocalBasis MIRSubstrateCompilationInfoCreateSharedLoca
 			NormalInfo->SharedData.TangentCodeChunk = FinalSharedLocalBasisIndex;
 			NormalInfo->SharedData.TangentCodeChunkHash = SubstrateRegisteredSharedLocalBasis.TangentCodeChunkHash;
 			NormalInfo->TangentCode = SubstrateSharedTangentParamCode;
-			NormalInfo->TangentArg = TangentArg != nullptr ? *TangentArg : MIR::FValueRef();
+			NormalInfo->TangentArg = TangentArg != nullptr ? *TangentArg : FValueRef();
 			return NormalInfo->SharedData;
 		}
 	}
 
 	// Allocate a new slot for a new shared local basis
-	SubstrateCtx.CodeChunkToSubstrateSharedLocalBasis.Add(SubstrateRegisteredSharedLocalBasis.NormalCodeChunkHash, { SubstrateRegisteredSharedLocalBasis, *SubstrateSharedNormalParamCode, *SubstrateSharedTangentParamCode, *NormalArg, TangentArg != nullptr ? *TangentArg : MIR::FValueRef()});
+	SubstrateCtx.CodeChunkToSubstrateSharedLocalBasis.Add(SubstrateRegisteredSharedLocalBasis.NormalCodeChunkHash, { SubstrateRegisteredSharedLocalBasis, *SubstrateSharedNormalParamCode, *SubstrateSharedTangentParamCode, *NormalArg, TangentArg != nullptr ? *TangentArg : FValueRef()});
 	return SubstrateRegisteredSharedLocalBasis;
 }
 
-static bool IsTangentSpaceNormal(UMaterial* Material)
+} // namespace MIR
+
+static bool IsTangentSpaceNormal(const MIR::FEmitter& Em)
 {
-	check(Material); // SUBSTRATE_TODO We should never have a null material here, but it seems to happen in some cases. Figure out why and fix if this can result in bad tangent space normal.
-	if (!Material)
-	{
-		return true; // This is here to fall back to using tangent space when debugging and working with the new translator.
-	}
+	const UMaterial* Material = Em.GetBaseMaterial();
+	check(Material);
 	return Material->MaterialDomain == MD_DeferredDecal || Material->bTangentSpaceNormal;
 }
 
-static FValueRef TransformNormalFromRequestedBasisToWorld(MIR::FEmitter& Em, UMaterial* Material, FValueRef NormalArg)
+static FValueRef TransformNormalFromRequestedBasisToWorld(MIR::FEmitter& Em, FValueRef NormalArg)
 {
 	// When feeding tangent space or world space, we want to have the final normal/tangent normalized when stored in SharedLocalBases.
 	// So that we do not have to normalise it later in any forward processes and avoid overhead in instructions.
-	if (IsTangentSpaceNormal(Material))
+	if (IsTangentSpaceNormal(Em))
 	{
 		// See TransformTangentNormalToWorld definitions in MaterialTemplate.ush
 		return EmitTransformVector(Em, NormalArg, MCB_Tangent, MCB_World, false, {}, {});
@@ -5974,6 +7119,7 @@ static FValueRef CompileWithDefaultFloat1(MIR::FEmitter& Em, FExpressionInput& I
 	}
 	FValueRef ResultArg = Input.GetTracedInput().Expression ? Em.TryInput(&Input) : DefaultResultArg;
 	ResultArg = Em.CastToFloatKind(ResultArg);	// Move to non LWC
+	ResultArg = Em.CastToFloat(ResultArg, 1);	// Enforce the advertised width so callers always see a float
 	return !ResultArg.IsValid() ? DefaultResultArg : ResultArg;
 }
 
@@ -5986,6 +7132,7 @@ static FValueRef CompileWithDefaultFloat2(MIR::FEmitter& Em, FExpressionInput& I
 	}
 	FValueRef ResultArg = Input.GetTracedInput().Expression ? Em.TryInput(&Input) : DefaultResultArg;
 	ResultArg = Em.CastToFloatKind(ResultArg);	// Move to non LWC
+	ResultArg = Em.CastToFloat(ResultArg, 2);	// Enforce the advertised width so callers always see a float2
 	return !ResultArg.IsValid() ? DefaultResultArg : ResultArg;
 }
 
@@ -5998,6 +7145,7 @@ static FValueRef CompileWithDefaultFloat3(MIR::FEmitter& Em, FExpressionInput& I
 	}
 	FValueRef ResultArg = Input.GetTracedInput().Expression ? Em.TryInput(&Input) : DefaultResultArg;
 	ResultArg = Em.CastToFloatKind(ResultArg);	// Move to non LWC
+	ResultArg = Em.CastToFloat(ResultArg, 3);	// Enforce the advertised width so callers always see a float3
 	return !ResultArg.IsValid() ? DefaultResultArg : ResultArg;
 }
 
@@ -6007,7 +7155,7 @@ enum EDefaultDirection
 	EDefaultDirectionTangent
 };
 
-static FValueRef CompileWithDefaultDirectionWS(MIR::FEmitter& Em, UMaterial* Material, FExpressionInput& DirectionInput, bool bConvertToRequestedSpace, EDefaultDirection DefaultDirection)
+static FValueRef CompileWithDefaultDirectionWS(MIR::FEmitter& Em, FExpressionInput& DirectionInput, bool bConvertToRequestedSpace, EDefaultDirection DefaultDirection)
 {
 	FSubstrateTranslatorData* SubstrateTranslatorData = Em.GetSubstrateTranslatorData();
 
@@ -6044,7 +7192,7 @@ static FValueRef CompileWithDefaultDirectionWS(MIR::FEmitter& Em, UMaterial* Mat
 		// Transform into world space normal if needed. BSDF nodes always expects world space normal as input.
 		if (bConvertToRequestedSpace)
 		{
-			DirectionArg = TransformNormalFromRequestedBasisToWorld(Em, Material, DirectionArg);
+			DirectionArg = TransformNormalFromRequestedBasisToWorld(Em, DirectionArg);
 		}
 		return DirectionArg;
 	}
@@ -6052,14 +7200,14 @@ static FValueRef CompileWithDefaultDirectionWS(MIR::FEmitter& Em, UMaterial* Mat
 	return EmitDefaultDirection();
 }
 
-static FValueRef CompileWithDefaultNormalWS(MIR::FEmitter& Em, UMaterial* Material, FExpressionInput& NormalInput, bool bConvertToRequestedSpace = true)
+static FValueRef CompileWithDefaultNormalWS(MIR::FEmitter& Em, FExpressionInput& NormalInput, bool bConvertToRequestedSpace = true)
 {
-	return CompileWithDefaultDirectionWS(Em, Material, NormalInput, bConvertToRequestedSpace, EDefaultDirection::EDefaultDirectionNormal);
+	return CompileWithDefaultDirectionWS(Em, NormalInput, bConvertToRequestedSpace, EDefaultDirection::EDefaultDirectionNormal);
 }
 
-static FValueRef CompileWithDefaultTangentWS(MIR::FEmitter& Em, UMaterial* Material, FExpressionInput& TangentInput, bool bConvertToRequestedSpace = true)
+static FValueRef CompileWithDefaultTangentWS(MIR::FEmitter& Em, FExpressionInput& TangentInput, bool bConvertToRequestedSpace = true)
 {
-	return CompileWithDefaultDirectionWS(Em, Material, TangentInput, bConvertToRequestedSpace, EDefaultDirection::EDefaultDirectionTangent);
+	return CompileWithDefaultDirectionWS(Em, TangentInput, bConvertToRequestedSpace, EDefaultDirection::EDefaultDirectionTangent);
 }
 
 FValueRef EmitSubstrateSharedLocalBasis(MIR::FEmitter& Em, const FSubstrateRegisteredSharedLocalBasis& SharedLocalBasis, ESubstrateCompilationContext Context)
@@ -6165,11 +7313,11 @@ void UMaterialExpressionSubstrateSlabBSDF::Build(MIR::FEmitter& Em)
 	// We also cannot ignore the tangent when using the default Tangent because GetTangentBasis
 	// used in SubstrateGetBSDFSharedBasis cannot be relied on for smooth tangent used for lighting on any mesh.
 	const bool bHasAnisotropy = SubstrateOperator.Has(ESubstrateBsdfFeature::Anisotropy);
-	FValueRef NormalArg = CompileWithDefaultNormalWS(Em, Material, Normal);
-	FValueRef TangentArg = CompileWithDefaultTangentWS(Em, Material, Tangent);
+	FValueRef NormalArg = CompileWithDefaultNormalWS(Em, Normal);
+	FValueRef TangentArg = CompileWithDefaultTangentWS(Em, Tangent);
 	const bool bHasValidTangent = bHasAnisotropy && TangentArg.IsValid();
 
-	const FSubstrateRegisteredSharedLocalBasis NewRegisteredSharedLocalBasis = MIRSubstrateCompilationInfoCreateSharedLocalBasis2(SubstrateTranslatorData, &NormalArg, bHasValidTangent ? &TangentArg : nullptr);
+	const FSubstrateRegisteredSharedLocalBasis NewRegisteredSharedLocalBasis = MIR::RegisterSubstrateSharedLocalBasis(SubstrateTranslatorData, &NormalArg, bHasValidTangent ? &TangentArg : nullptr);
 	SubstrateOperator.BSDFRegisteredSharedLocalBasis = NewRegisteredSharedLocalBasis;
 
 	FValueRef ThicknessArg;
@@ -6324,11 +7472,11 @@ MIR::FValueRef UMaterialExpressionSubstrateShadingModels::BuildCommon(MIR::FEmit
 	// We also cannot ignore the tangent when using the default Tangent because GetTangentBasis
 	// used in SubstrateGetBSDFSharedBasis cannot be relied on for smooth tangent used for lighting on any mesh.
 //	const bool bHasAnisotropy = SubstrateOperator.Has(ESubstrateBsdfFeature::Anisotropy);
-	FValueRef NormalArg = CompileWithDefaultNormalWS(Em, Material, Normal);
-	FValueRef TangentArg = CompileWithDefaultTangentWS(Em, Material, Tangent);
+	FValueRef NormalArg = CompileWithDefaultNormalWS(Em, Normal);
+	FValueRef TangentArg = CompileWithDefaultTangentWS(Em, Tangent);
 	const bool bHasValidTangent = bHasAnisotropy && TangentArg.IsValid();
 
-	const FSubstrateRegisteredSharedLocalBasis NewRegisteredSharedLocalBasis = MIRSubstrateCompilationInfoCreateSharedLocalBasis2(SubstrateTranslatorData, &NormalArg, bHasValidTangent ? &TangentArg : nullptr);
+	const FSubstrateRegisteredSharedLocalBasis NewRegisteredSharedLocalBasis = MIR::RegisterSubstrateSharedLocalBasis(SubstrateTranslatorData, &NormalArg, bHasValidTangent ? &TangentArg : nullptr);
 	SubstrateOperator.BSDFRegisteredSharedLocalBasis = NewRegisteredSharedLocalBasis;
 	FValueRef BasisIndexMacroArg = EmitSubstrateSharedLocalBasis(Em, NewRegisteredSharedLocalBasis, SubstrateTranslatorData->CurrentSubstrateCompilationContext);
 
@@ -6338,7 +7486,12 @@ MIR::FValueRef UMaterialExpressionSubstrateShadingModels::BuildCommon(MIR::FEmit
 	FValueRef MetallicArg = CompileWithDefaultFloat1(Em, Metallic, 0.0f, EditorOnlyData ? &EditorOnlyData->Metallic : nullptr);
 	FValueRef RoughnessArg = CompileWithDefaultFloat1(Em, Roughness, 0.5f, EditorOnlyData ? &EditorOnlyData->Roughness : nullptr);
 	FValueRef AnisotropyArg = CompileWithDefaultFloat1(Em, Anisotropy, 0.0f, EditorOnlyData ? &EditorOnlyData->Anisotropy : nullptr);
-	FValueRef SubSurfaceColorArg = CompileWithDefaultFloat3(Em, SubSurfaceColor, 1.0f, 1.0f, 1.0f, EditorOnlyData ? &EditorOnlyData->SubsurfaceColor : nullptr);
+	// TWOSIDEDFOLIAGE_SUBSURFACECOLOR_HACK
+	// For TwoSidedFoliage we default SubsurfaceColor to (0,0,0) instead of the usual default (1,1,1).
+	const bool bIsTwoSidedFoliage = Material && Material->GetShadingModels().HasShadingModel(MSM_TwoSidedFoliage);
+	FValueRef SubSurfaceColorArg = bIsTwoSidedFoliage
+		? CompileWithDefaultFloat3(Em, SubSurfaceColor, 0.0f, 0.0f, 0.0f, EditorOnlyData ? &EditorOnlyData->SubsurfaceColor : nullptr)
+		: CompileWithDefaultFloat3(Em, SubSurfaceColor, 1.0f, 1.0f, 1.0f, EditorOnlyData ? &EditorOnlyData->SubsurfaceColor : nullptr);
 	FValueRef ClearCoatArg = CompileWithDefaultFloat1(Em, ClearCoat, 1.0f, EditorOnlyData ? &EditorOnlyData->ClearCoat : nullptr);
 	FValueRef ClearCoatRoughnessArg = CompileWithDefaultFloat1(Em, ClearCoatRoughness, 0.1f, EditorOnlyData ? &EditorOnlyData->ClearCoatRoughness : nullptr);
 	FValueRef ThinTranslucentTransmittanceColorArg = CompileWithDefaultFloat3(Em, TransmittanceColor, 1.0f, 1.0f, 1.0f);
@@ -6346,7 +7499,7 @@ MIR::FValueRef UMaterialExpressionSubstrateShadingModels::BuildCommon(MIR::FEmit
 	FValueRef WaterAbsorptionCoefficientsArg = CompileWithDefaultFloat3(Em, WaterAbsorptionCoefficients, 0.0f, 0.0f, 0.0f);
 	FValueRef WaterPhaseGArg = CompileWithDefaultFloat1(Em, WaterPhaseG, 0.0f);
 	FValueRef ColorScaleBehindWaterArg = CompileWithDefaultFloat3(Em, ColorScaleBehindWater, 1.0f, 1.0f, 1.0f);
-	FValueRef CustomTangentArg = CompileWithDefaultTangentWS(Em, Material, CustomTangent);
+	FValueRef CustomTangentArg = CompileWithDefaultTangentWS(Em, CustomTangent);
 	FValueRef ThinTranslucentSurfaceCoverageArg = CompileWithDefaultFloat1(Em, ThinTranslucentSurfaceCoverage, 1.0f);
 
 
@@ -6358,8 +7511,8 @@ MIR::FValueRef UMaterialExpressionSubstrateShadingModels::BuildCommon(MIR::FEmit
 	FSubstrateRegisteredSharedLocalBasis ClearCoat_NewRegisteredSharedLocalBasis = NewRegisteredSharedLocalBasis;
 	if (bHasCoatNormal)
 	{
-		ClearCoatNormalArg = CompileWithDefaultNormalWS(Em, Material, ClearCoatNormal);
-		ClearCoat_NewRegisteredSharedLocalBasis = MIRSubstrateCompilationInfoCreateSharedLocalBasis2(SubstrateTranslatorData, &ClearCoatNormalArg, bHasValidTangent ? &ClearCoatTangentArg : nullptr);
+		ClearCoatNormalArg = CompileWithDefaultNormalWS(Em, ClearCoatNormal);
+		ClearCoat_NewRegisteredSharedLocalBasis = MIR::RegisterSubstrateSharedLocalBasis(SubstrateTranslatorData, &ClearCoatNormalArg, bHasValidTangent ? &ClearCoatTangentArg : nullptr);
 		//SubstrateCompilationInfoCreateSharedLocalBasis(Compiler, ClearCoat_NormalCodeChunk, ClearCoat_TangentCodeChunk);
 		ClearCoat_BasisIndexMacroArg = EmitSubstrateSharedLocalBasis(Em, ClearCoat_NewRegisteredSharedLocalBasis, SubstrateTranslatorData->CurrentSubstrateCompilationContext);
 	}
@@ -6488,7 +7641,7 @@ void UMaterialExpressionSubstrateConvertMaterialAttributes::Build(MIR::FEmitter&
 	{
 		NormalArg = MaterialToMIR::EmitVertexNormal(Em);
 	}
-	NormalArg = TransformNormalFromRequestedBasisToWorld(Em, Material.Get(), NormalArg);
+	NormalArg = TransformNormalFromRequestedBasisToWorld(Em, NormalArg);
 
 	// Tangent in world space. Always computed (FSubstrateShadingModelsDesc.Tangent must not be null),
 	// though bHasValidTangent gates whether the shared local basis actually uses it.
@@ -6499,10 +7652,10 @@ void UMaterialExpressionSubstrateConvertMaterialAttributes::Build(MIR::FEmitter&
 	{
 		TangentArg = MaterialToMIR::EmitVertexTangent(Em);
 	}
-	TangentArg = TransformNormalFromRequestedBasisToWorld(Em, Material.Get(), TangentArg);
+	TangentArg = TransformNormalFromRequestedBasisToWorld(Em, TangentArg);
 	const bool bHasValidTangent = bHasAnisotropy && TangentArg.IsValid();
 
-	const FSubstrateRegisteredSharedLocalBasis NewRegisteredSharedLocalBasis = MIRSubstrateCompilationInfoCreateSharedLocalBasis2(SubstrateTranslatorData, &NormalArg, bHasValidTangent ? &TangentArg : nullptr);
+	const FSubstrateRegisteredSharedLocalBasis NewRegisteredSharedLocalBasis = MIR::RegisterSubstrateSharedLocalBasis(SubstrateTranslatorData, &NormalArg, bHasValidTangent ? &TangentArg : nullptr);
 	SubstrateOperator.BSDFRegisteredSharedLocalBasis = NewRegisteredSharedLocalBasis;
 	FValueRef BasisIndexMacroArg = EmitSubstrateSharedLocalBasis(Em, NewRegisteredSharedLocalBasis, SubstrateTranslatorData->CurrentSubstrateCompilationContext);
 
@@ -6604,8 +7757,8 @@ void UMaterialExpressionSubstrateSimpleClearCoatBSDF::Build(MIR::FEmitter& Em)
 	const bool bIsThinSurface = Material ? Material->IsThinSurface() : false;
 	float ClearCoatUseSecondNormal = 0.0f; // Constant(ClearCoatBottomNormal != Normal ? 1.0f : 0.0f);SUBSTRATE_TODO
 
-	FValueRef NormalArg = CompileWithDefaultNormalWS(Em, Material, Normal);
-	const FSubstrateRegisteredSharedLocalBasis NewRegisteredSharedLocalBasis = MIRSubstrateCompilationInfoCreateSharedLocalBasis2(SubstrateTranslatorData, &NormalArg, nullptr);
+	FValueRef NormalArg = CompileWithDefaultNormalWS(Em, Normal);
+	const FSubstrateRegisteredSharedLocalBasis NewRegisteredSharedLocalBasis = MIR::RegisterSubstrateSharedLocalBasis(SubstrateTranslatorData, &NormalArg, nullptr);
 	SubstrateOperator.BSDFRegisteredSharedLocalBasis = NewRegisteredSharedLocalBasis;
 	FValueRef SharedLocalBasisIndexMacroArg = EmitSubstrateSharedLocalBasis(Em, NewRegisteredSharedLocalBasis, SubstrateTranslatorData->CurrentSubstrateCompilationContext);
 
@@ -6655,13 +7808,13 @@ void UMaterialExpressionSubstrateEyeBSDF::Build(MIR::FEmitter& Em)
 	FValueRef EmissiveColorArg		= CompileWithDefaultFloat3(Em, EmissiveColor,	0.0f, 0.0f, 0.0f);
 	FValueRef IrisMaskArg			= CompileWithDefaultFloat1(Em, IrisMask,		0.0f);
 	FValueRef IrisDistanceArg		= CompileWithDefaultFloat1(Em, IrisDistance,	0.0f);
-	FValueRef IrisNormalArg			= CompileWithDefaultNormalWS(Em, Material,		IrisNormal);
-	FValueRef IrisPlaneNormalArg	= CompileWithDefaultNormalWS(Em, Material,		IrisPlaneNormal);
+	FValueRef IrisNormalArg			= CompileWithDefaultNormalWS(Em, IrisNormal);
+	FValueRef IrisPlaneNormalArg	= CompileWithDefaultNormalWS(Em, IrisPlaneNormal);
 
 	FValueRef SubsurfaceProfileArg	= Em.ConstantFloat(0.0f);	// SUBSTRATE_TODO when profile is supported with NMT
 
-	FValueRef NormalArg = CompileWithDefaultNormalWS(Em, Material, CorneaNormal);
-	const FSubstrateRegisteredSharedLocalBasis NewRegisteredSharedLocalBasis = MIRSubstrateCompilationInfoCreateSharedLocalBasis2(SubstrateTranslatorData, &NormalArg, nullptr);
+	FValueRef NormalArg = CompileWithDefaultNormalWS(Em, CorneaNormal);
+	const FSubstrateRegisteredSharedLocalBasis NewRegisteredSharedLocalBasis = MIR::RegisterSubstrateSharedLocalBasis(SubstrateTranslatorData, &NormalArg, nullptr);
 	SubstrateOperator.BSDFRegisteredSharedLocalBasis = NewRegisteredSharedLocalBasis;
 	FValueRef SharedLocalBasisIndexMacroArg = EmitSubstrateSharedLocalBasis(Em, NewRegisteredSharedLocalBasis, SubstrateTranslatorData->CurrentSubstrateCompilationContext);
 
@@ -6697,8 +7850,8 @@ void UMaterialExpressionSubstrateHairBSDF::Build(MIR::FEmitter& Em)
 	FValueRef ScatterArg		= CompileWithDefaultFloat1(Em, Scatter,			0.0f);
 	FValueRef BacklitArg		= CompileWithDefaultFloat1(Em, Backlit,			0.0f);
 
-	FValueRef TangentArg		= CompileWithDefaultTangentWS(Em, Material, Tangent);
-	const FSubstrateRegisteredSharedLocalBasis NewRegisteredSharedLocalBasis = MIRSubstrateCompilationInfoCreateSharedLocalBasis2(SubstrateTranslatorData, &TangentArg, nullptr);
+	FValueRef TangentArg		= CompileWithDefaultTangentWS(Em, Tangent);
+	const FSubstrateRegisteredSharedLocalBasis NewRegisteredSharedLocalBasis = MIR::RegisterSubstrateSharedLocalBasis(SubstrateTranslatorData, &TangentArg, nullptr);
 	SubstrateOperator.BSDFRegisteredSharedLocalBasis = NewRegisteredSharedLocalBasis;
 	FValueRef SharedLocalBasisIndexMacroArg = EmitSubstrateSharedLocalBasis(Em, NewRegisteredSharedLocalBasis, SubstrateTranslatorData->CurrentSubstrateCompilationContext);
 
@@ -6785,8 +7938,8 @@ void UMaterialExpressionSubstrateSingleLayerWaterBSDF::Build(MIR::FEmitter& Em)
 		return Em.Errorf(TEXT("Substrate SingleLayerWater BSDF node cannot be the root of a parameter blending sub tree."));
 	}
 
-	FValueRef NormalArg = CompileWithDefaultNormalWS(Em, Material, Normal);
-	const FSubstrateRegisteredSharedLocalBasis NewRegisteredSharedLocalBasis = MIRSubstrateCompilationInfoCreateSharedLocalBasis2(SubstrateTranslatorData, &NormalArg, nullptr);
+	FValueRef NormalArg = CompileWithDefaultNormalWS(Em, Normal);
+	const FSubstrateRegisteredSharedLocalBasis NewRegisteredSharedLocalBasis = MIR::RegisterSubstrateSharedLocalBasis(SubstrateTranslatorData, &NormalArg, nullptr);
 	SubstrateOperator.BSDFRegisteredSharedLocalBasis = NewRegisteredSharedLocalBasis;
 	FValueRef SharedLocalBasisIndexMacroArg = EmitSubstrateSharedLocalBasis(Em, NewRegisteredSharedLocalBasis, SubstrateTranslatorData->CurrentSubstrateCompilationContext);
 
@@ -6830,7 +7983,7 @@ void UMaterialExpressionSubstrateUnlitBSDF::Build(MIR::FEmitter& Em)
 
 	FValueRef EmissiveColorArg = CompileWithDefaultFloat3(Em, EmissiveColor, 0.0f, 0.0f, 0.0f);
 	FValueRef TransmittanceColorArg = CompileWithDefaultFloat3(Em, TransmittanceColor, 1.0f, 1.0f, 1.0f);
-	FValueRef NormalArg = CompileWithDefaultNormalWS(Em, Material, Normal);
+	FValueRef NormalArg = CompileWithDefaultNormalWS(Em, Normal);
 
 	FValueRef UnlitBSDF = Em.Extern<MIR::FExternSimpleHLSL>(
 		{
@@ -6851,20 +8004,24 @@ void UMaterialExpressionSubstrateToonBSDF::Build(MIR::FEmitter& Em)
 	FGuid PathUniqueId = SubstrateTranslatorData->SubstrateTreeStackGetPathUniqueId();
 	FSubstrateOperator& SubstrateOperator = SubstrateTranslatorData->SubstrateCompilationGetOperator(PathUniqueId);
 
-	FValueRef NormalArg = CompileWithDefaultNormalWS(Em, Material, Normal);
-	const FSubstrateRegisteredSharedLocalBasis NewRegisteredSharedLocalBasis = MIRSubstrateCompilationInfoCreateSharedLocalBasis2(SubstrateTranslatorData, &NormalArg, nullptr);
+	FValueRef NormalArg = CompileWithDefaultNormalWS(Em, Normal);
+	FValueRef TangentArg = CompileWithDefaultTangentWS(Em, Tangent);
+	const bool bHasAnisotropy = SubstrateOperator.Has(ESubstrateBsdfFeature::Anisotropy);
+	const bool bHasValidTangent = bHasAnisotropy && TangentArg.IsValid();
+
+	const FSubstrateRegisteredSharedLocalBasis NewRegisteredSharedLocalBasis = MIR::RegisterSubstrateSharedLocalBasis(SubstrateTranslatorData, &NormalArg, bHasValidTangent ? &TangentArg : nullptr);
 	SubstrateOperator.BSDFRegisteredSharedLocalBasis = NewRegisteredSharedLocalBasis;
 	FValueRef SharedLocalBasisIndexMacroArg = EmitSubstrateSharedLocalBasis(Em, NewRegisteredSharedLocalBasis, SubstrateTranslatorData->CurrentSubstrateCompilationContext);
 
 	FValueRef ToonProfileIdArg;
-	if (ToonProfile != nullptr)
+	if (ToonProfile.GetTracedInput().Expression)
 	{
- 		const FName ToonProfileParameterName = ToonProfile::CreateToonProfileParameterName(ToonProfile);
-		ToonProfileIdArg = Em.CastToFloat(Em.NamedPrimitiveUniform(ToonProfileParameterName, Em.ConstantFloat(0.0f)), 1);
+		ToonProfileIdArg = CompileWithDefaultFloat1(Em, ToonProfile, 0.0f);
 	}
-	else
+
+	if (!ToonProfileIdArg.IsValid())
 	{
-		ToonProfileIdArg = Em.ConstantFloat(0.0f);
+		ToonProfileIdArg = Em.SubstrateDefaultToonProfileId();
 	}
 
 	FValueRef BaseColorArg = CompileWithDefaultFloat3(Em, BaseColor, 0.18f, 0.18f, 0.18f);
@@ -6872,6 +8029,7 @@ void UMaterialExpressionSubstrateToonBSDF::Build(MIR::FEmitter& Em)
 	FValueRef SpecularArg = CompileWithDefaultFloat1(Em, Specular, 0.5f);
 	FValueRef RoughnessArg = CompileWithDefaultFloat1(Em, Roughness, 0.5f);
 	FValueRef EmissiveColorArg = CompileWithDefaultFloat3(Em, EmissiveColor, 0.0f, 0.0f, 0.0f);
+	FValueRef AnisotropyArg = CompileWithDefaultFloat1(Em, Anisotropy, 0.0f);
 
 	// Unplugged PatternUVs result in UV0 being used, scaled by 10 to make offset/hatching textures visible by default.
 	FValueRef PatternUVsArg = PatternUVs.GetTracedInput().Expression ? CompileWithDefaultFloat2(Em, PatternUVs, 0.0f, 0.0f) : Em.Multiply(MaterialToMIR::EmitTexCoord(Em, 0), Em.ConstantFloat(10.0f));
@@ -6886,25 +8044,31 @@ void UMaterialExpressionSubstrateToonBSDF::Build(MIR::FEmitter& Em)
 			RoughnessArg,
 			EmissiveColorArg,
 			PatternUVsArg,
+			AnisotropyArg,
 			bIsAtTheBottomOfTopology ? Em.ConstantTrue() : Em.ConstantFalse(),
 			SharedLocalBasisIndexMacroArg };
 
 	FValueRef ToonBSDF = Em.SubstrateToon(SubstrateToonDesc);
 
 	FinalizeBSDFAndPromoteToOperatorIfNeeded(Em, SubstrateOperator, ToonBSDF);
-
 }
 
 void UMaterialExpressionSubstrateLightFunction::Build(MIR::FEmitter& Em)
 {
+	BuildCommon(Em, Color);
+}
+
+MIR::FValueRef UMaterialExpressionSubstrateLightFunction::BuildCommon(MIR::FEmitter& Em, FExpressionInput& Color, const UMaterialEditorOnlyData* EditorOnlyData)
+{
 	FSubstrateTranslatorData* SubstrateTranslatorData = Em.GetSubstrateTranslatorData();
 
 	FGuid PathUniqueId = SubstrateTranslatorData->SubstrateTreeStackGetPathUniqueId();
 	FSubstrateOperator& SubstrateOperator = SubstrateTranslatorData->SubstrateCompilationGetOperator(PathUniqueId);
 
-	FValueRef ColorArg = CompileWithDefaultFloat3(Em, Color, 0.0f, 0.0f, 0.0f);				// Light function color
-	FValueRef TransmittanceColorArg = Em.ConstantFloat3(FVector3f(1.0f, 1.0f, 1.0f));		// Opacity / Transmittance is ignored by light functions
-	FValueRef NormalArg = Em.ConstantFloat3(FVector3f(0.0f, 0.0f, 1.0f));					// place holder normal
+	// For the substrate hidden conversion path the root node EmissiveColor pin feeds Color, so its default also comes from EditorOnlyData.
+	FValueRef ColorArg = CompileWithDefaultFloat3(Em, Color, 0.0f, 0.0f, 0.0f, EditorOnlyData ? &EditorOnlyData->EmissiveColor : nullptr); // Light function color
+	FValueRef TransmittanceColorArg = Em.ConstantFloat3(FVector3f(1.0f, 1.0f, 1.0f)); // Opacity / Transmittance is ignored by light functions
+	FValueRef NormalArg = Em.ConstantFloat3(FVector3f(0.0f, 0.0f, 1.0f)); // place holder normal
 
 	FValueRef UnlitBSDF = Em.Extern<MIR::FExternSimpleHLSL>(
 		{
@@ -6915,21 +8079,27 @@ void UMaterialExpressionSubstrateLightFunction::Build(MIR::FEmitter& Em)
 		TransmittanceColorArg,
 		NormalArg);
 
-	FinalizeBSDFAndPromoteToOperatorIfNeeded(Em, SubstrateOperator, UnlitBSDF);
+	return FinalizeBSDFAndPromoteToOperatorIfNeeded(Em, SubstrateOperator, UnlitBSDF);
 }
 
 void UMaterialExpressionSubstratePostProcess::Build(MIR::FEmitter& Em)
 {
+	BuildCommon(Em, Color, Opacity);
+}
+
+MIR::FValueRef UMaterialExpressionSubstratePostProcess::BuildCommon(MIR::FEmitter& Em, FExpressionInput& Color, FExpressionInput& Opacity, const UMaterialEditorOnlyData* EditorOnlyData)
+{
 	FSubstrateTranslatorData* SubstrateTranslatorData = Em.GetSubstrateTranslatorData();
 
 	FGuid PathUniqueId = SubstrateTranslatorData->SubstrateTreeStackGetPathUniqueId();
 	FSubstrateOperator& SubstrateOperator = SubstrateTranslatorData->SubstrateCompilationGetOperator(PathUniqueId);
 
-	FValueRef OpacityArg = CompileWithDefaultFloat1(Em, Opacity, 1.0f);
+	FValueRef OpacityArg = CompileWithDefaultFloat1(Em, Opacity, 1.0f, EditorOnlyData ? &EditorOnlyData->Opacity : nullptr);
 	FValueRef TransmittanceColorArg = Em.Saturate(Em.Subtract(Em.ConstantFloat(1.0f), OpacityArg));	// Transmittance from Opacity
 
-	FValueRef ColorArg = CompileWithDefaultFloat3(Em, Color, 0.0f, 0.0f, 0.0f);						// Post process color
-	FValueRef NormalArg = Em.ConstantFloat3(FVector3f(0.0f, 0.0f, 1.0f));							// place holder normal
+	// For the substrate hidden conversion path the root node EmissiveColor pin feeds Color, so its default also comes from EditorOnlyData.
+	FValueRef ColorArg = CompileWithDefaultFloat3(Em, Color, 0.0f, 0.0f, 0.0f, EditorOnlyData ? &EditorOnlyData->EmissiveColor : nullptr); // Post process color
+	FValueRef NormalArg = Em.ConstantFloat3(FVector3f(0.0f, 0.0f, 1.0f)); // place holder normal
 
 	FValueRef UnlitBSDF = Em.Extern<MIR::FExternSimpleHLSL>(
 		{
@@ -6940,18 +8110,23 @@ void UMaterialExpressionSubstratePostProcess::Build(MIR::FEmitter& Em)
 		TransmittanceColorArg,
 		NormalArg);
 
-	FinalizeBSDFAndPromoteToOperatorIfNeeded(Em, SubstrateOperator, UnlitBSDF);
+	return FinalizeBSDFAndPromoteToOperatorIfNeeded(Em, SubstrateOperator, UnlitBSDF);
 }
 
 void UMaterialExpressionSubstrateUI::Build(MIR::FEmitter& Em)
+{
+	BuildCommon(Em, Color, Opacity);
+}
+
+MIR::FValueRef UMaterialExpressionSubstrateUI::BuildCommon(MIR::FEmitter& Em, FExpressionInput& Color, FExpressionInput& Opacity, const UMaterialEditorOnlyData* EditorOnlyData)
 {
 	FSubstrateTranslatorData* SubstrateTranslatorData = Em.GetSubstrateTranslatorData();
 	FGuid PathUniqueId = SubstrateTranslatorData->SubstrateTreeStackGetPathUniqueId();
 	FSubstrateOperator& SubstrateOperator = SubstrateTranslatorData->SubstrateCompilationGetOperator(PathUniqueId);
 
-	// Compile inputs with defaults like the legacy code did.
-	FValueRef ColorArg = CompileWithDefaultFloat3(Em, Color, 0.0f, 0.0f, 0.0f);		// Color
-	FValueRef OpacityArg = CompileWithDefaultFloat1(Em, Opacity, 1.0f);				// Opacity
+	// For the substrate hidden conversion path the root node EmissiveColor pin feeds Color, so its default also comes from EditorOnlyData.
+	FValueRef ColorArg = CompileWithDefaultFloat3(Em, Color, 0.0f, 0.0f, 0.0f, EditorOnlyData ? &EditorOnlyData->EmissiveColor : nullptr); // Color
+	FValueRef OpacityArg = CompileWithDefaultFloat1(Em, Opacity, 1.0f, EditorOnlyData ? &EditorOnlyData->Opacity : nullptr); // Opacity
 
 	// Call the Substrate UI BSDF helper and finalize/promote the resulting BSDF as needed.
 	FValueRef UIBSDF = Em.Extern<MIR::FExternSimpleHLSL>(
@@ -6960,7 +8135,7 @@ void UMaterialExpressionSubstrateUI::Build(MIR::FEmitter& Em)
 		OpacityArg
 	);
 
-	FinalizeBSDFAndPromoteToOperatorIfNeeded(Em, SubstrateOperator, UIBSDF);
+	return FinalizeBSDFAndPromoteToOperatorIfNeeded(Em, SubstrateOperator, UIBSDF);
 }
 
 void UMaterialExpressionSubstrateConvertToDecal::Build(MIR::FEmitter& Em)
@@ -7074,8 +8249,8 @@ void UMaterialExpressionSubstrateHorizontalMixing::Build(MIR::FEmitter& Em)
 			return Em.Errorf(TEXT("Missing input on Horizontal blending node."));
 		}
 
-		FSubstrateRegisteredSharedLocalBasisSearchResult ForegroundBasis = SubstrateCompilationFindExistingSharedLocalBasis(SubstrateTranslatorData, ForegroundBSDFOperator->BSDFRegisteredSharedLocalBasis.NormalCodeChunkHash, ForegroundBSDFOperator->BSDFRegisteredSharedLocalBasis.TangentCodeChunkHash);
-		FSubstrateRegisteredSharedLocalBasisSearchResult BackgroundBasis = SubstrateCompilationFindExistingSharedLocalBasis(SubstrateTranslatorData, BackgroundBSDFOperator->BSDFRegisteredSharedLocalBasis.NormalCodeChunkHash, BackgroundBSDFOperator->BSDFRegisteredSharedLocalBasis.TangentCodeChunkHash);
+		MIR::FSubstrateSharedLocalBasisLookupResult ForegroundBasis = MIR::FindSubstrateSharedLocalBasis(SubstrateTranslatorData, ForegroundBSDFOperator->BSDFRegisteredSharedLocalBasis.NormalCodeChunkHash, ForegroundBSDFOperator->BSDFRegisteredSharedLocalBasis.TangentCodeChunkHash);
+		MIR::FSubstrateSharedLocalBasisLookupResult BackgroundBasis = MIR::FindSubstrateSharedLocalBasis(SubstrateTranslatorData, BackgroundBSDFOperator->BSDFRegisteredSharedLocalBasis.NormalCodeChunkHash, BackgroundBSDFOperator->BSDFRegisteredSharedLocalBasis.TangentCodeChunkHash);
 
 		if (!ForegroundBasis.bFound || !BackgroundBasis.bFound)
 		{
@@ -7100,7 +8275,7 @@ void UMaterialExpressionSubstrateHorizontalMixing::Build(MIR::FEmitter& Em)
 		{
 			NewTangentArg = BackgroundBasis.BasisInfo.TangentArg;
 		}
-		const FSubstrateRegisteredSharedLocalBasis NewRegisteredSharedLocalBasis = MIRSubstrateCompilationInfoCreateSharedLocalBasis2(SubstrateTranslatorData, &NewNormalArg, NewTangentArg.IsValid() ? &NewTangentArg : nullptr);
+		const FSubstrateRegisteredSharedLocalBasis NewRegisteredSharedLocalBasis = MIR::RegisterSubstrateSharedLocalBasis(SubstrateTranslatorData, &NewNormalArg, NewTangentArg.IsValid() ? &NewTangentArg : nullptr);
 
 		FValueRef SharedLocalBasisIndexMacroArg = EmitSubstrateSharedLocalBasis(Em, NewRegisteredSharedLocalBasis, SubstrateTranslatorData->CurrentSubstrateCompilationContext);
 
@@ -7109,7 +8284,7 @@ void UMaterialExpressionSubstrateHorizontalMixing::Build(MIR::FEmitter& Em)
 			Em.Errorf(TEXT("Invalid Horizontal operator Foreground, Background, Mix or NormalMix input."));
 		}
 
-		FValueRef CameraVectorArg = Em.Extern<MIR::FExternFromMaterialDecl>(NAME_CameraVector);
+		FValueRef CameraVectorArg = MaterialToMIR::EmitCameraVector(Em);
 		FValueRef BackgroundNoV = Em.Saturate(Em.Dot(BackgroundBasis.BasisInfo.NormalArg, CameraVectorArg));
 		FValueRef ForegroundNoV = Em.Saturate(Em.Dot(ForegroundBasis.BasisInfo.NormalArg, CameraVectorArg));
 
@@ -7214,8 +8389,8 @@ void UMaterialExpressionSubstrateVerticalLayering::Build(MIR::FEmitter& Em)
 			return Em.Errorf(TEXT("Missing input on Vertical blending node."));
 		}
 
-		FSubstrateRegisteredSharedLocalBasisSearchResult BaseBasis = SubstrateCompilationFindExistingSharedLocalBasis(SubstrateTranslatorData, BaseBSDFOperator->BSDFRegisteredSharedLocalBasis.NormalCodeChunkHash, BaseBSDFOperator->BSDFRegisteredSharedLocalBasis.TangentCodeChunkHash);
-		FSubstrateRegisteredSharedLocalBasisSearchResult TopBasis  = SubstrateCompilationFindExistingSharedLocalBasis(SubstrateTranslatorData, TopBSDFOperator->BSDFRegisteredSharedLocalBasis.NormalCodeChunkHash,  TopBSDFOperator->BSDFRegisteredSharedLocalBasis.TangentCodeChunkHash);
+		MIR::FSubstrateSharedLocalBasisLookupResult BaseBasis = MIR::FindSubstrateSharedLocalBasis(SubstrateTranslatorData, BaseBSDFOperator->BSDFRegisteredSharedLocalBasis.NormalCodeChunkHash, BaseBSDFOperator->BSDFRegisteredSharedLocalBasis.TangentCodeChunkHash);
+		MIR::FSubstrateSharedLocalBasisLookupResult TopBasis  = MIR::FindSubstrateSharedLocalBasis(SubstrateTranslatorData, TopBSDFOperator->BSDFRegisteredSharedLocalBasis.NormalCodeChunkHash,  TopBSDFOperator->BSDFRegisteredSharedLocalBasis.TangentCodeChunkHash);
 
 		if (!BaseBasis.bFound || !TopBasis.bFound)
 		{
@@ -7240,7 +8415,7 @@ void UMaterialExpressionSubstrateVerticalLayering::Build(MIR::FEmitter& Em)
 		{
 			NewTangentArg = BaseBasis.BasisInfo.TangentArg;
 		}
-		const FSubstrateRegisteredSharedLocalBasis NewRegisteredSharedLocalBasis = MIRSubstrateCompilationInfoCreateSharedLocalBasis2(SubstrateTranslatorData, &NewNormalArg, NewTangentArg.IsValid() ? &NewTangentArg : nullptr);
+		const FSubstrateRegisteredSharedLocalBasis NewRegisteredSharedLocalBasis = MIR::RegisterSubstrateSharedLocalBasis(SubstrateTranslatorData, &NewNormalArg, NewTangentArg.IsValid() ? &NewTangentArg : nullptr);
 
 		FValueRef SharedLocalBasisIndexMacroArg = EmitSubstrateSharedLocalBasis(Em, NewRegisteredSharedLocalBasis, SubstrateTranslatorData->CurrentSubstrateCompilationContext);
 
@@ -7249,7 +8424,7 @@ void UMaterialExpressionSubstrateVerticalLayering::Build(MIR::FEmitter& Em)
 			Em.Errorf(TEXT("Invalid Vertical operator Base, Top, Thickness or NormalMix input."));
 		}
 
-		FValueRef CameraVectorArg = Em.Extern<MIR::FExternFromMaterialDecl>(NAME_CameraVector);
+		FValueRef CameraVectorArg = MaterialToMIR::EmitCameraVector(Em);
 		FValueRef TopNoV = Em.Saturate(Em.Dot(TopBasis.BasisInfo.NormalArg, CameraVectorArg));
 		FValueRef BaseNoV = Em.Saturate(Em.Dot(BaseBasis.BasisInfo.NormalArg, CameraVectorArg));
 
@@ -7418,8 +8593,8 @@ void UMaterialExpressionSubstrateAdd::Build(MIR::FEmitter& Em)
 			return Em.Errorf(TEXT("Missing input on Add blending node."));
 		}
 
-		FSubstrateRegisteredSharedLocalBasisSearchResult ABasis = SubstrateCompilationFindExistingSharedLocalBasis(SubstrateTranslatorData, ABSDFOperator->BSDFRegisteredSharedLocalBasis.NormalCodeChunkHash, ABSDFOperator->BSDFRegisteredSharedLocalBasis.TangentCodeChunkHash);
-		FSubstrateRegisteredSharedLocalBasisSearchResult BBasis = SubstrateCompilationFindExistingSharedLocalBasis(SubstrateTranslatorData, BBSDFOperator->BSDFRegisteredSharedLocalBasis.NormalCodeChunkHash, BBSDFOperator->BSDFRegisteredSharedLocalBasis.TangentCodeChunkHash);
+		MIR::FSubstrateSharedLocalBasisLookupResult ABasis = MIR::FindSubstrateSharedLocalBasis(SubstrateTranslatorData, ABSDFOperator->BSDFRegisteredSharedLocalBasis.NormalCodeChunkHash, ABSDFOperator->BSDFRegisteredSharedLocalBasis.TangentCodeChunkHash);
+		MIR::FSubstrateSharedLocalBasisLookupResult BBasis = MIR::FindSubstrateSharedLocalBasis(SubstrateTranslatorData, BBSDFOperator->BSDFRegisteredSharedLocalBasis.NormalCodeChunkHash, BBSDFOperator->BSDFRegisteredSharedLocalBasis.TangentCodeChunkHash);
 
 		if (!ABasis.bFound || !BBasis.bFound)
 		{
@@ -7444,7 +8619,7 @@ void UMaterialExpressionSubstrateAdd::Build(MIR::FEmitter& Em)
 		{
 			NewTangentArg = BBasis.BasisInfo.TangentArg;
 		}
-		const FSubstrateRegisteredSharedLocalBasis NewRegisteredSharedLocalBasis = MIRSubstrateCompilationInfoCreateSharedLocalBasis2(SubstrateTranslatorData, &NewNormalArg, NewTangentArg.IsValid() ? &NewTangentArg : nullptr);
+		const FSubstrateRegisteredSharedLocalBasis NewRegisteredSharedLocalBasis = MIR::RegisterSubstrateSharedLocalBasis(SubstrateTranslatorData, &NewNormalArg, NewTangentArg.IsValid() ? &NewTangentArg : nullptr);
 
 		FValueRef SharedLocalBasisIndexMacroArg = EmitSubstrateSharedLocalBasis(Em, NewRegisteredSharedLocalBasis, SubstrateTranslatorData->CurrentSubstrateCompilationContext);
 
@@ -7453,7 +8628,7 @@ void UMaterialExpressionSubstrateAdd::Build(MIR::FEmitter& Em)
 			Em.Errorf(TEXT("Invalid Add operator A, B, Mix or NormalMix input."));
 		}
 
-		FValueRef CameraVectorArg = Em.Extern<MIR::FExternFromMaterialDecl>(NAME_CameraVector);
+		FValueRef CameraVectorArg = MaterialToMIR::EmitCameraVector(Em);
 		FValueRef BNoV = Em.Saturate(Em.Dot(BBasis.BasisInfo.NormalArg, CameraVectorArg));
 		FValueRef ANoV = Em.Saturate(Em.Dot(ABasis.BasisInfo.NormalArg, CameraVectorArg));
 
@@ -7564,8 +8739,8 @@ void UMaterialExpressionSubstrateSelect::Build(MIR::FEmitter& Em)
 			return Em.Errorf(TEXT("Missing input on Select node."));
 		}
 
-		FSubstrateRegisteredSharedLocalBasisSearchResult ABasis = SubstrateCompilationFindExistingSharedLocalBasis(SubstrateTranslatorData, ABSDFOperator->BSDFRegisteredSharedLocalBasis.NormalCodeChunkHash, ABSDFOperator->BSDFRegisteredSharedLocalBasis.TangentCodeChunkHash);
-		FSubstrateRegisteredSharedLocalBasisSearchResult BBasis = SubstrateCompilationFindExistingSharedLocalBasis(SubstrateTranslatorData, BBSDFOperator->BSDFRegisteredSharedLocalBasis.NormalCodeChunkHash, BBSDFOperator->BSDFRegisteredSharedLocalBasis.TangentCodeChunkHash);
+		MIR::FSubstrateSharedLocalBasisLookupResult ABasis = MIR::FindSubstrateSharedLocalBasis(SubstrateTranslatorData, ABSDFOperator->BSDFRegisteredSharedLocalBasis.NormalCodeChunkHash, ABSDFOperator->BSDFRegisteredSharedLocalBasis.TangentCodeChunkHash);
+		MIR::FSubstrateSharedLocalBasisLookupResult BBasis = MIR::FindSubstrateSharedLocalBasis(SubstrateTranslatorData, BBSDFOperator->BSDFRegisteredSharedLocalBasis.NormalCodeChunkHash, BBSDFOperator->BSDFRegisteredSharedLocalBasis.TangentCodeChunkHash);
 
 		if (!ABasis.bFound || !BBasis.bFound)
 		{
@@ -7590,7 +8765,7 @@ void UMaterialExpressionSubstrateSelect::Build(MIR::FEmitter& Em)
 		{
 			NewTangentArg = BBasis.BasisInfo.TangentArg;
 		}
-		const FSubstrateRegisteredSharedLocalBasis NewRegisteredSharedLocalBasis = MIRSubstrateCompilationInfoCreateSharedLocalBasis2(SubstrateTranslatorData, &NewNormalArg, NewTangentArg.IsValid() ? &NewTangentArg : nullptr);
+		const FSubstrateRegisteredSharedLocalBasis NewRegisteredSharedLocalBasis = MIR::RegisterSubstrateSharedLocalBasis(SubstrateTranslatorData, &NewNormalArg, NewTangentArg.IsValid() ? &NewTangentArg : nullptr);
 
 		FValueRef SharedLocalBasisIndexMacroArg = EmitSubstrateSharedLocalBasis(Em, NewRegisteredSharedLocalBasis, SubstrateTranslatorData->CurrentSubstrateCompilationContext);
 
@@ -7690,16 +8865,15 @@ void UMaterialExpressionSubstrateHazinessToSecondaryRoughness::Build(MIR::FEmitt
 
 void UMaterialExpressionSubstrateThinFilm::Build(MIR::FEmitter& Em)
 {
-	UMaterial* DummyMaterial = nullptr;
 	bool bConvertToRequestedSpace = false;
-	FValueRef NormalArg		= CompileWithDefaultNormalWS(Em, DummyMaterial, Normal, bConvertToRequestedSpace);
+	FValueRef NormalArg		= CompileWithDefaultNormalWS(Em, Normal, bConvertToRequestedSpace);
 
 	FValueRef F0Arg			= F0.GetTracedInput().Expression ?			Em.TryInput(&F0)		: Em.ConstantFloat(0.04f);
 	FValueRef F90Arg		= F90.GetTracedInput().Expression ?			Em.TryInput(&F90)		: Em.ConstantFloat(1.0f);
 	FValueRef ThicknessArg	= Thickness.GetTracedInput().Expression ?	Em.TryInput(&Thickness)	: Em.ConstantFloat(1.0f);
 	FValueRef IORArg		= IOR.GetTracedInput().Expression ?			Em.TryInput(&IOR)		: Em.ConstantFloat(1.44f);
 
-	FValueRef CameraVector = Em.Extern<MIR::FExternFromMaterialDecl>(NAME_CameraVector);
+	FValueRef CameraVector = MaterialToMIR::EmitCameraVector(Em);
 
 	MIR::FValueRef OutF0Arg = Em.Extern<MIR::FExternSimpleHLSL>({ MIR::EExternSimpleType::Float3, TEXT("SubstrateGetThinFilmF0F90($0, $1, $2, $3, $4).F0") },
 		Em.Dot(NormalArg, CameraVector),
@@ -7718,6 +8892,45 @@ void UMaterialExpressionSubstrateThinFilm::Build(MIR::FEmitter& Em)
 
 	Em.Output(0, OutF0Arg);
 	Em.Output(1, OutF90Arg);
+}
+
+void UMaterialExpressionSubstrateToonProfileParameter::Build(MIR::FEmitter& Em)
+{
+	FValueRef ToonProfileIdArg;
+	if (ParameterName != NAME_None)
+	{
+		ToonProfileIdArg = Em.NamedPrimitiveUniform(ParameterName, Em.SubstrateDefaultToonProfileId());
+	}
+	if (!ToonProfileIdArg.IsValid())
+	{
+		ToonProfileIdArg = Em.SubstrateDefaultToonProfileId();
+	}
+
+	Em.Output(0, ToonProfileIdArg);
+}
+
+void UMaterialExpressionSubstrateSelectToonProfile::Build(MIR::FEmitter& Em)
+{
+
+	if (!A.GetTracedInput().Expression)
+	{
+		return Em.Errorf(TEXT("Missing A input"));
+	}
+	if (!B.GetTracedInput().Expression)
+	{
+		return Em.Errorf(TEXT("Missing B input"));
+	}
+
+	FValueRef AArg = Em.TryInput(&A);
+	FValueRef BArg = Em.TryInput(&B);
+
+	// if SelectValue is not pluggedin, need to be 0. Otherwise it must be a float value.
+	FValueRef SelectValueArg = SelectValue.GetTracedInput().Expression ? Em.TryInput(&SelectValue) : Em.ConstantFloat(0.0f);
+	FValueRef ThresholdArg = Em.ConstantFloat(Threshold);
+
+	FValueRef SelectedToonProfileValueArg = Em.Select(Em.LessThanOrEquals(SelectValueArg, ThresholdArg), AArg, BArg);
+
+	Em.Output(0, SelectedToonProfileValueArg);
 }
 
 #endif // WITH_EDITOR

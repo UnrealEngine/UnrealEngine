@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "UObject/UnrealNames.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
@@ -845,6 +846,14 @@ private:
 			FNameEntry* Terminator = (FNameEntry*)(Blocks[CurrentBlock] + CurrentByteCursor);
 			Terminator->Header.Len = 0;
 			Terminator->NumberedName = {}; // Might be unaligned but only DebugDumpBlock will read it
+		}
+		else if (CurrentByteCursor + FNameEntry::GetDataOffset() <= BlockSizeBytes)
+		{
+			// Not enough room for a numbered entry, but enough for a header null terminator.
+			// DebugDumpBlock's End sentinel is Block + BlockSize - GetDataOffset(), so without
+			// this the loop can enter uninitialized tail bytes and misread garbage as a string entry.
+			FNameEntry* Terminator = (FNameEntry*)(Blocks[CurrentBlock] + CurrentByteCursor);
+			Terminator->Header.Len = 0;
 		}
 #else
 		if (CurrentByteCursor + FNameEntry::GetDataOffset() <= BlockSizeBytes)
@@ -1770,7 +1779,7 @@ public:
 	TArray<const FNameEntry*> DebugDump() const;
 
 #if UE_TRACE_ENABLED
-	UE::Trace::FEventRef32 Trace(const FNameEntryId& EntryId);
+	AUTORTFM_OPEN UE::Trace::FEventRef32 Trace(const FNameEntryId& EntryId);
 	UE::Trace::FEventRef32 TraceDefinition(const FNameEntryId& EntryId) const;
 	void RetraceAll() const;
 #endif
@@ -2084,7 +2093,6 @@ uint32 FNamePool::NumSlots() const
 }
 
 #if UE_TRACE_ENABLED
-UE_AUTORTFM_ALWAYS_OPEN
 UE::Trace::FEventRef32 FNamePool::Trace(const FNameEntryId& EntryId)
 {
 	const FNameEntryHandle Handle(EntryId);
@@ -2438,6 +2446,7 @@ void FNameEntry::GetUnterminatedName(TCHAR* OutName, uint32 OutLen) const
 
 void FNameEntry::GetName(TCHAR(&OutName)[NAME_SIZE]) const
 {
+	checkSlow(GetNameLength() < NAME_SIZE);
 	CopyAndConvertUnterminatedName(OutName, Header.Len);
 	OutName[GetNameLength()] = TEXT('\0');
 }

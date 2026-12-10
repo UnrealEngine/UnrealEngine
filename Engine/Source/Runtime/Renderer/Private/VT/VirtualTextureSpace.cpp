@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "VirtualTextureSpace.h"
 #include "VirtualTexturePhysicalSpace.h"
@@ -436,7 +437,8 @@ bool FVirtualTextureSpace::BeginUpdates(FVirtualTextureSystem* System, FRDGBuild
 
 void FVirtualTextureSpace::ApplyUpdates(FRDGBuilder& GraphBuilder, FUpdateContext const& Context)
 {
-	auto ShaderMap = GetGlobalShaderMap(GetFeatureLevel());
+	//ue-todo: Refactor to use EShaderPlatform directly instead of converting from FeatureLevel
+	auto ShaderMap = GetGlobalShaderMap(GShaderPlatformForFeatureLevel[GetFeatureLevel()]);
 	TShaderRef<FPageTableUpdateVS> VertexShader;
 	if (Description.PageTableFormat == EVTPageTableFormat::UInt16)
 	{

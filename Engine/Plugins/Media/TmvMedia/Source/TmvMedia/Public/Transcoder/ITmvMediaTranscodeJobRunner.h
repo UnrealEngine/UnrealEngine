@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -46,10 +47,14 @@ public:
 	 */
 	virtual void EnqueueJob(UTmvMediaTranscodeJob* InJob, const FTmvMediaTranscodeJobRunOptions& InOptions = {}) = 0;
 
-	/** Cancel the active job and discard all pending jobs. */
+	/** Cancel the active job and discard all pending jobs. The active job stops asynchronously, as with CancelJob. */
 	virtual void CancelAll() = 0;
 
-	/** Cancel a specific job by id, whether it is currently active or pending. */
+	/**
+	 * Cancel a specific job by id, whether it is currently active or pending. A pending job is finished at once. The
+	 * active job stops asynchronously: it stays active, stopping, until the work it has in flight is done, and is
+	 * finished then. To wait for the cancel, wait for OnJobFinished.
+	 */
 	virtual void CancelJob(const FGuid& InJobId) = 0;
 
 	/** Returns true if the job with the given id is currently active or queued. */
@@ -67,14 +72,15 @@ public:
 
 	/**
 	 * Delegate fired (game thread) when a job leaves the runner. Fires for completed jobs,
-	 * cancelled active jobs, cancelled pending jobs, and jobs whose Start() failed synchronously.
+	 * cancelled active jobs once they have stopped, cancelled pending jobs, and jobs whose Start() failed synchronously.
 	 * Safe to access the job pointer for read-only inspection until the broadcast returns.
 	 */
 	virtual FOnRunnerJobEvent& GetOnJobFinished() = 0;
 
 	/**
-	 * Delegate fired (game thread) when the runner observes the last active job complete via Tick
-	 * with no pending jobs left. Does NOT fire when EnqueueJob() drains the queue synchronously
+	 * Delegate fired (game thread) when the last active job finishes with no pending jobs left, from Tick or from a
+	 * CancelJob that stopped it at once; fired once, when the runner call returns. Does NOT fire for a job that CancelAll
+	 * stopped at once, nor when EnqueueJob() drains the queue synchronously
 	 * (e.g., a single submission whose Start() fails); callers wanting to detect that case should
 	 * check HasActiveOrPendingJobs() after EnqueueJob() instead.
 	 */

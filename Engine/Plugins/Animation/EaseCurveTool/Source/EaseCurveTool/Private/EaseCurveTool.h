@@ -1,22 +1,23 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
-#include "CurveEditorSelection.h"
 #include "Curves/RichCurve.h"
 #include "EaseCurve.h"
 #include "EaseCurveKeySelection.h"
+#include "EaseCurveToolSettings.h"
 #include "EditorUndoClient.h"
 #include "Internationalization/Text.h"
+#include "Templates/Function.h"
 #include "Templates/SharedPointer.h"
 #include "TickableEditorObject.h"
 #include "UObject/WeakObjectPtrTemplates.h"
-#include "Widgets/SEaseCurvePreset.h"
 
 class FUICommandList;
 class ISequencer;
 class UEaseCurve;
-class UEaseCurveToolSettings;
+class UEaseCurveLibrary;
 enum class EMovieSceneDataChangeType;
 struct FEaseCurvePreset;
 struct FEaseCurveTangents;
@@ -39,11 +40,12 @@ enum class EEaseCurveToolMode : uint8
 	SingleKeyEdit
 };
 
-enum class EEaseCurveToolOperation : uint8
+/** The places a tool can be shown. Each one is handed its own widget, because a widget can sit under
+ * only one parent. */
+enum class EEaseCurveToolHost : uint8
 {
-	InOut,
-	In,
-	Out
+	Tab,
+	Sidebar
 };
 
 DECLARE_DELEGATE_RetVal(UEaseCurveLibrary*, FOnGetEaseCurveSelectedLibrary)
@@ -69,12 +71,43 @@ public:
 
 	TSharedPtr<ISequencer> GetSequencer() const;
 
+	/** Reads this tool's saved settings, binds the tool commands and sets up the tool tab
+	 * @param InToolId The extender's id for this tool, which the tab builds its tab id from */
+	void Init(const FName InToolId);
+
+	/** @return The extender's id for this tool, which its tab id is built from */
+	FName GetToolId() const { return ToolId; }
+
+	/** @return The extender's id for the Sequencer type this tool edits, which its settings are keyed on */
+	FName GetSequencerTypeId() const { return SequencerTypeId; }
+
+	/** Saves this tool's view settings, and whether it means to be showing a tab when asked to */
+	void SaveToolInstanceSettings(const bool bInSaveToolTabVisible = false);
+
+	bool ShouldShowToolTab() const;
 	bool IsToolTabVisible() const;
 	void ShowHideToolTab(const bool bInVisible);
 	void ToggleToolTabVisible();
 
-	TSharedRef<SWidget> GenerateWidget();
-	TSharedPtr<SEaseCurveTool> GetToolWidget() const;
+	TSharedRef<SWidget> GenerateWidget(const EEaseCurveToolHost InHost);
+
+	/** Runs the provided function on each widget this tool has built */
+	void ForEachToolWidget(TFunctionRef<void(SEaseCurveTool&)> InFunction);
+
+	int32 GetGraphSize() const;
+	void SetGraphSize(const int32 InNewSize);
+
+	int32 GetGridSize() const;
+	void SetGridSize(const int32 InNewSize);
+
+	bool GetGridSnap() const;
+	void ToggleGridSnap();
+
+	bool GetAutoZoomToFit() const;
+	void ToggleAutoZoomToFit();
+
+	bool GetAutoFlipTangents() const;
+	void ToggleAutoFlipTangents();
 
 	UEaseCurveLibrary* GetPresetLibrary() const;
 	void SetPresetLibrary(const TWeakObjectPtr<UEaseCurveLibrary>& InPresetLibrary);
@@ -109,6 +142,15 @@ public:
 
 	bool CanApplyQuickEaseToSequencerKeySelections() const;
 	void ApplyQuickEaseToSequencerKeySelections(const EEaseCurveToolOperation InOperation = EEaseCurveToolOperation::InOut);
+
+	/** The keys selected right now, read from the Sequencer rather than from the cache a tick fills */
+	FEaseCurveKeySelection ReadKeySelection() const;
+
+	/** Eases the keys of InSelection, which the caller read and checked, with InTangents, then shows the eased
+	 * keys on the graph and widgets
+	 * @return False when no float or double key in InSelection has a key after it to ease to, in which case nothing changes */
+	bool ApplyTangentsToKeySelection(const FEaseCurveKeySelection& InSelection
+		, const FEaseCurveTangents& InTangents, const EEaseCurveToolOperation InOperation);
 
 	/** Updates the ease curve graph view based on the active sequencer or curve editor key selection. */
 	void UpdateEaseCurveFromKeySelections();
@@ -165,8 +207,13 @@ public:
 	FEaseCurveTangents GetAverageTangentsFromKeyCache();
 
 protected:
+	/** Reads the settings saved for this tool's Sequencer type onto this tool, falling back to the
+	 * defaults when that type has none saved
+	 * @return The record that was read, so a caller that also needs the tab flag does not look it up again */
+	FEaseCurveToolSequencerTypeSettings LoadToolInstanceSettings();
+
 	void ApplyTangents();
-	void ZoomToFit() const;
+	void ZoomToFit();
 
 	void BindCommands();
 
@@ -176,7 +223,19 @@ protected:
 	 */
 	void SetEaseCurveTangents_Internal(const FEaseCurveTangents& InTangents, const EEaseCurveToolOperation InOperation, const bool bInBroadcastUpdate) const;
 
+	/** The transacted body of SetEaseCurveTangents, run whether or not the graph already shows InTangents. The caller has
+	 * checked that the ease curve object is live. */
+	void SetEaseCurveTangentsTransacted(const FEaseCurveTangents& InTangents
+		, const EEaseCurveToolOperation InOperation
+		, const bool bInBroadcastUpdate
+		, const bool bInSetSequencerTangents
+		, const FText& InTransactionText);
+
 	void UpdateEaseCurveFromKeyCache();
+
+	/** Draws the interpolation the cached keys play, a step for constant keys and a line for linear ones, with InTangents as
+	 * the ease when they play cubic */
+	void ShowPlayedInterpMode(const FEaseCurveTangents& InTangents);
 
 	TWeakPtr<ISequencer> SequencerWeak;
 
@@ -194,22 +253,41 @@ protected:
 	EEaseCurveToolMode ToolMode = EEaseCurveToolMode::DualKeyEdit;
 	EEaseCurveToolOperation OperationMode = EEaseCurveToolOperation::InOut;
 
-	TSharedPtr<SEaseCurveTool> ToolWidget;
+	/** The widget each host was handed, kept for as long as the tool lives so a host that asks for one
+	 * again gets back the graph view state it had. Nothing under them holds the tool with a shared
+	 * pointer, so a widget no host shows cannot keep the tool alive. */
+	TSharedPtr<SEaseCurveTool> TabToolWidget;
+	TSharedPtr<SEaseCurveTool> SidebarToolWidget;
+
+	/** The extender's id for this tool, which its tab id is built from */
+	FName ToolId;
+
+	/** The extender's id for the Sequencer type this tool edits, which its settings are keyed on. Cached
+	 * because the Sequencer is only held weakly, so a later save may not be able to resolve it. */
+	FName SequencerTypeId;
+
+	/** View settings this tool owns, read from its Sequencer type's saved record when the tool is set up
+	 * and again whenever another tool on that type changes one */
+	int32 GraphSize = EaseCurveToolDefaults::GraphSize;
+	int32 GridSize = EaseCurveToolDefaults::GridSize;
+	bool bGridSnap = EaseCurveToolDefaults::bGridSnap;
+	bool bAutoZoomToFit = EaseCurveToolDefaults::bAutoZoomToFit;
+	bool bAutoFlipTangents = EaseCurveToolDefaults::bAutoFlipTangents;
 
 	/** Cached data set when a new sequencer selection is made. */
 	FEaseCurveKeySelection KeyCache;
 
 	bool bRefreshForKeySelectionChange = false;
 
-	FCurveEditorSelection LastCurveEditorSelection;
-
 private:
 	void OnSequencerSelectionChanged(TArray<FGuid> InObjectGuids);
 	void OnMovieSceneDataChanged(const EMovieSceneDataChangeType InMetaData);
 
-	void OnTabVisibilityChanged(const bool bInVisible);
-	
 	void OnCurveEditorSelectionChanged();
+
+	/** Reads the saved settings back onto this tool when the ones its Sequencer type shares are changed
+	 * by another tool on that type */
+	void OnSequencerTypeSettingsChanged(const FName InSequencerTypeId);
 };
 
 } // namespace UE::EaseCurveTool

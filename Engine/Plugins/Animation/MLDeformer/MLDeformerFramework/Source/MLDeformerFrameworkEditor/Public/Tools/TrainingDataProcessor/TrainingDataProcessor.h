@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -12,12 +13,7 @@ class USkeleton;
 
 namespace UE::MLDeformer::TrainingDataProcessor
 {
-	/**
-	 * The training data processor algorithm, which is executed when you press the Generate button.
-	 * This will take a set of animation sequences as input, then find the 'best' N number of frames.
-	 * After that it can remix the poses based on a set of bone groups. Basically the keyframes of the
-	 * bones inside the groups get shuffled. So all the bones in the bone group will change together.
-	 */
+	/** Processes sampled poses with optional bone group remixing followed by greedy frame reduction. */
 	class FTrainingDataProcessor final
 	{
 	public:
@@ -28,7 +24,15 @@ namespace UE::MLDeformer::TrainingDataProcessor
 		 * @param Skeleton The skeleton to use when sampling animations and apply the transforms on in the output animation.
 		 * @return Returns true if successful, or false if not. Errors will be logged in case false is returned. 
 		 */
-		UE_API bool Execute(const UMLDeformerTrainingDataProcessorSettings& Settings, const USkeleton* Skeleton);
+		UE_API bool Execute(const UMLDeformerTrainingDataProcessorSettings& Settings, const USkeleton* Skeleton, bool bShowProgressDialogs = true);
+
+		/** Returns an empty string when every enabled input and the output can be processed safely, without modifying animations. */
+		static UE_API FString ValidateSettings(const UMLDeformerTrainingDataProcessorSettings& Settings, const USkeleton* Skeleton);
+
+		/** Sampling and writing require the game thread. ProcessSamples can run on a worker with immutable settings and skeleton snapshots. */
+		UE_API bool Sample(const UMLDeformerTrainingDataProcessorSettings& Settings, const USkeleton& Skeleton, bool bInShowProgressDialogs = false);
+		UE_API bool ProcessSamples(const UMLDeformerTrainingDataProcessorSettings& Settings, const FReferenceSkeleton& RefSkeleton);
+		UE_API bool Write(const UMLDeformerTrainingDataProcessorSettings& Settings, const FReferenceSkeleton& RefSkeleton);
 
 	private:
 		UE_API void Clear();
@@ -46,14 +50,7 @@ namespace UE::MLDeformer::TrainingDataProcessor
 		static UE_API FTransform3f GetRefPoseTransform(const FReferenceSkeleton& RefSkeleton, FName BoneName);
 		
 	private:
-		/**
-		 * The animation data represented as buffers of vectors and quaternions.
-		 * The size of the arrays are the number of bones in the reference skeleton, multiplied by the number of frames.
-		 * So the layout for a two bone skeleton would be like this:
-		 * [(Bone1, Bone2), (Bone1, Bone2), (Bone1, Bone2), ...] where each (Bone1, Bone2) represents a single frame.
-		 * In case of positions and scales, the value for Bone1 and Bone2 would be a FVector.
-		 * For the rotations it is an FQuat.
-		 */
+		/** Bone transforms stored by frame, with a separate reference pose and sampled bone metadata. */
 		struct FAnimFrameData
 		{
 			// NumRefSkelBones * GetNumFrames().
@@ -72,8 +69,11 @@ namespace UE::MLDeformer::TrainingDataProcessor
 			int32 NumRefSkelBones = 0;
 		};
 
-		/** The animation data as flat float arrays. @see FAnimFrameData for more information. */
+		/** Sampled animation transforms, reference pose and bone metadata. */
 		FAnimFrameData AnimFrameData;
+		TArray<int32> ProcessedFrameIndices;
+
+		bool bShowProgressDialogs = true;
 	};
 } // namespace UE::MLDeformer::TrainingDataProcessor
 

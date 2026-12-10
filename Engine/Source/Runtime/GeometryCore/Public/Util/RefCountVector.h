@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 // Port of geometry3cpp FRefCountVector
 
@@ -581,11 +582,11 @@ public:
 			// Serialize ref counts.
 			if (bUseCompression)
 			{
-				RefCounts.Serialize<true, true>(Ar);
+				RefCounts.template Serialize<true, true>(Ar);
 			}
 			else
 			{
-				RefCounts.Serialize<true, false>(Ar);
+				RefCounts.template Serialize<true, false>(Ar);
 			}
 
 			if (UsedCount == RefCounts.Num())
@@ -621,7 +622,7 @@ public:
 				}
 				else
 				{
-					FreeIndices.Serialize<true, false>(Ar);
+					FreeIndices.template Serialize<true, false>(Ar);
 				}
 			}
 		}

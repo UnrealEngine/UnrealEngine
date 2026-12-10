@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 #include "Units/RigUnit.h"
@@ -147,6 +148,7 @@ protected:
 	void UpdateCurveHash(const URigHierarchy* InHierarchy, const UPoseAsset* InPoseAsset, const TArrayView<const FPoseCurve>& InPoses, const TArrayView<const FRigElementKey>& InItems);
 	TArrayView<const FRigElementKey> FilterBoneItems(const UPoseAsset* InPoseAsset, const URigHierarchy* InHierarchy, const TArrayView<const FRigElementKey>& InItems, const TArray<FPoseAssetInfluenceForPose>& InInfluences);
 	TArrayView<const FRigElementKey> FilterCurveItems(const UPoseAsset* InPoseAsset, const URigHierarchy* InHierarchy, const TArrayView<const FRigElementKey>& InItems);
+	void GetInfluencedItems(const UPoseAsset* InPoseAsset, int32 InPoseIndex, const TArrayView<const FRigElementKey>& InItems, TArrayView<const FRigElementKey>& OutBoneKeys, TArrayView<const FRigElementKey>& OutCurveKeys);
 	bool GetAnimationPose(const FControlRigExecuteContext& ExecuteContext, const UPoseAsset* InPoseAsset, const URigHierarchy* InHierarchy, const TArrayView<const FPoseCurve>& InPoses, const TArrayView<const FRigElementKey>& InItems, TArrayView<const FRigElementKey>& OutKeys, TArray<FTransform>& OutBoneTransforms, TArrayView<const FRigElementKey>& OutCurveKeys, TArray<float>& OutCurveValues);
 	
 	friend struct FRigUnit_PoseAssetContainsPose;
@@ -372,19 +374,21 @@ struct FRigUnit_PoseAssetGetInfluences : public FRigUnit_PoseAssetGetter
 	 */ 
 	UPROPERTY(meta = (Input, DisplayName = "Filtered Items"))
 	TArray<FRigElementKey> Items;
-	
+
 	/**
-	 * The names of the retrieved bones
+	 * The bones driven by the pose. These are the bones stored in the pose asset,
+	 * so the hierarchy does not necessarily contain them.
 	 */
 	UPROPERTY(meta = (Output))
 	TArray<FRigElementKey> Bones;
 
 	/**
-	 * The names of the retrieved curves
+	 * The curves driven by the pose asset. These are the curves stored in the pose asset,
+	 * so the hierarchy does not necessarily contain them.
 	 */
 	UPROPERTY(meta = (Output))
 	TArray<FRigElementKey> Curves;
-	
+
 	/**
 	 * True if the bones / curves were retrieved successfully from the pose asset
 	 */

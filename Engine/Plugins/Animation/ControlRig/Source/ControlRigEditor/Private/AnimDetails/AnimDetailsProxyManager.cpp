@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "AnimDetailsProxyManager.h"
 
@@ -206,6 +207,8 @@ bool UAnimDetailsProxyManager::UpdateSequencer()
 	SetupBingings();
 	RequestUpdateProxies();
 
+	LastScrubFrame = WeakSequencer.IsValid() ? WeakSequencer.Pin()->GetLocalTime() : FQualifiedFrameTime{};
+
 	return true;
 }
 
@@ -356,9 +359,15 @@ void UAnimDetailsProxyManager::ForceUpdateProxies()
 								{
 									if (FRigControlElement* Control = Cast<FRigControlElement>(BaseElement))
 									{
+										// URigHierarchy::ShouldBeGrouped requires an animation control parent, so test the child's own settings to cover a proxy control parent too.
+										const FControlSettingsTopology& ChildControlSettings = Hierarchy->GetControlSettingsTopology(Control);
+										const bool bGroupsWithParentControl =
+											ChildControlSettings.ShouldBeGrouped() &&
+											Hierarchy->GetChildren(Control).IsEmpty();
+
 										//if groupable and not contained/selected add it to the array
 										FRigElementKey ChildKey = Control->GetKey();
-										if (SelectedKeys.Value.Contains(ChildKey) == false && Hierarchy->ShouldBeGrouped(Control))
+										if (SelectedKeys.Value.Contains(ChildKey) == false && bGroupsWithParentControl)
 										{
 											Index = SelectedKeys.Value.Insert(ChildKey, Index);
 										}
@@ -382,7 +391,7 @@ void UAnimDetailsProxyManager::ForceUpdateProxies()
 				}
 			}
 
-			for (const TTuple<UControlRig*, TArray<FRigElementKey>>& ControlRigToSelectedKeysPair : ControlRigToSelectedKeysMap)
+			for (TTuple<UControlRig*, TArray<FRigElementKey>>& ControlRigToSelectedKeysPair : ControlRigToSelectedKeysMap)
 			{
 				UControlRig* ControlRig = ControlRigToSelectedKeysPair.Key;
 				URigHierarchy* Hierarchy = ControlRig ? ControlRig->GetHierarchy() : nullptr;
@@ -425,7 +434,8 @@ void UAnimDetailsProxyManager::ForceUpdateProxies()
 						continue;
 					}
 
-					const TArray<FRigElementKey>& DrivenKeys = ControlElement->Settings.DrivenControls;
+					const FControlSettingsData& ControlSettingsData = Hierarchy->GetControlSettingsData(ControlElement);
+					const TArray<FRigElementKey>& DrivenKeys = ControlSettingsData.DrivenControls;
 					for (const FRigElementKey& DrivenKey : DrivenKeys)
 					{
 						if (FRigControlElement* DrivenControlElement = Hierarchy->Find<FRigControlElement>(DrivenKey))
@@ -557,6 +567,37 @@ void UAnimDetailsProxyManager::ForceUpdateProxyValues()
 		return;
 	}
 
+	// Don't update values while the user is actively scrubbing, unless thee user 
+	// stopped moving the playhead for several consecutive frames.
+	const TSharedPtr<ISequencer> Sequencer = GetSequencer();
+	if (Sequencer.IsValid() &&
+		Sequencer->GetPlaybackStatus() == EMovieScenePlayerStatus::Scrubbing)
+	{
+		const FQualifiedFrameTime CurrentFrame = Sequencer->GetLocalTime();
+		const bool bFrameUnchanged = CurrentFrame.Time == LastScrubFrame.Time;
+		LastScrubFrame = CurrentFrame;
+
+		// Defer while the playhead keeps moving; once it holds still past the threshold, let the update through.
+		const bool bShouldDeferScrubValueUpdate = [this, bFrameUnchanged]()
+		{
+			constexpr int32 FrameThreshold = 3;
+			UpdateDuringScrubCounter = bFrameUnchanged ? UpdateDuringScrubCounter + 1 : 0;
+			if (UpdateDuringScrubCounter <= FrameThreshold)
+			{
+				return true;
+			}
+
+			UpdateDuringScrubCounter = 0;
+			return false;
+		}();
+
+		if (bShouldDeferScrubValueUpdate)
+		{
+			RequestUpdateProxyValues();
+			return;
+		}
+	}
+
 	if (UWorld* World = GCurrentLevelEditingViewportClient ? GCurrentLevelEditingViewportClient->GetWorld() : nullptr)
 	{
 		const FConstraintsManagerController& Controller = FConstraintsManagerController::Get(World);
@@ -608,7 +649,7 @@ UAnimDetailsProxyBase* UAnimDetailsProxyManager::GetOrCreateControlRigProxy(UCon
 	{
 		const FName ProxyName = ControlElement->GetKey().Name;
 
-		const FRigControlSettings& Settings = ControlElement->Settings;
+		const FControlSettingsTopology& Settings = ControlRig->GetHierarchy()->GetControlSettingsTopology(ControlElement);
 		Proxy = NewProxyFromType(this, Settings.ControlType, Settings.ControlEnum, ProxyName);
 		if (!Proxy)
 		{

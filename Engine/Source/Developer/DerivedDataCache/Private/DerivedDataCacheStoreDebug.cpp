@@ -152,16 +152,9 @@ public:
 		}
 	}
 
-	// ILegacyCacheStore Interface
-
-	void LegacyStats(FDerivedDataCacheStatsNode& OutNode) final
-	{
-		GetInnerStore()->LegacyStats(OutNode);
-	}
-
 	// ICacheStoreOwner Interface
 
-	ICacheStoreStats* CreateStats(ILegacyCacheStore* CacheStore, ECacheStoreFlags Flags, FStringView Type, FStringView Name, FStringView Path) final
+	ICacheStoreStats* CreateStats(ICacheStore* CacheStore, ECacheStoreFlags Flags, FStringView Type, FStringView Name, FStringView Path) final
 	{
 		ICacheStoreStats* Stats = FCacheStoreProxy::CreateStats(CacheStore, Flags, Type, Name, Path);
 		TUniqueLock Lock(StoreStatsMutex);

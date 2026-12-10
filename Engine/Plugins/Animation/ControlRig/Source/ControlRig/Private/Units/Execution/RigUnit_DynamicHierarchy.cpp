@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Units/Execution/RigUnit_DynamicHierarchy.h"
 #include "Engine/SkeletalMesh.h"
@@ -8,6 +9,7 @@
 #include "ModularRig.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Units/Execution/RigUnit_PrepareForExecution.h"
+#include "UObject/UObjectIterator.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(RigUnit_DynamicHierarchy)
 
@@ -47,6 +49,39 @@ bool FRigUnit_DynamicHierarchyBase::IsValidToRunInContext(
 	return true;
 }
 
+#if WITH_EDITOR
+
+TArray<const UStruct*> FRigUnit_DynamicHierarchyBaseMutable::GetUnitStructsForSpawning()
+{
+	TArray<const UStruct*> Structs;
+
+	for (TObjectIterator<UScriptStruct> StructIterator; StructIterator; ++StructIterator)
+	{
+		if (!StructIterator->IsChildOf(FRigUnit_DynamicHierarchyBaseMutable::StaticStruct()))
+		{
+			continue;
+		}
+
+		if (StructIterator->HasMetaData(FRigVMStruct::AbstractMetaName))
+		{
+			continue;
+		}
+
+		FStructOnScope StructOnScope(*StructIterator);
+		const FRigUnit_DynamicHierarchyBaseMutable* Instance =
+			reinterpret_cast<const FRigUnit_DynamicHierarchyBaseMutable*>(StructOnScope.GetStructMemory());
+		if (!Instance->CanSpawnElements())
+		{
+			continue;
+		}
+		Structs.Add(*StructIterator);
+	}
+
+	return Structs;
+}
+
+#endif
+
 FRigUnit_AddParent_Execute()
 {
 	if(!FRigUnit_DynamicHierarchyBase::IsValidToRunInContext(ExecuteContext, true))
@@ -71,7 +106,7 @@ FRigUnit_AddParent_Execute()
 	FRigHierarchyEnableControllerBracket EnableController(ExecuteContext.Hierarchy, true);
 	if(URigHierarchyController* Controller = ExecuteContext.Hierarchy->GetController(true))
 	{
-		Controller->AddParent(ChildElement, ParentElement, 0.f, true, false, DisplayLabel);
+		Controller->AddParent(ChildElement->GetKey(), ParentElement->GetKey(), 0.f, true, DisplayLabel, false);
 	}
 }
 
@@ -96,10 +131,48 @@ FRigUnit_SetDefaultParent_Execute()
 		return;
 	}
 
+	const FRigElementKey ChildKey = ChildElement->GetKey();
+	const FRigElementKey ParentKey = ParentElement->GetKey();
+
+	bool bIsExistingParent = false;
+	FName ParentLabel = NAME_None;
+	TArray<FRigElementKeyWithLabel> OtherParents;
+	if(const FRigMultiParentElement* MultiParentElement = Cast<FRigMultiParentElement>(ChildElement))
+	{
+		for(const FRigElementParentConstraintTopology& ParentConstraint : ExecuteContext.Hierarchy->GetRigElementParentConstraintsTopology(MultiParentElement))
+		{
+			const FRigElementKey ConstraintParentKey = ParentConstraint.GetParentElementKey();
+			if(ConstraintParentKey == ParentKey)
+			{
+				bIsExistingParent = true;
+				ParentLabel = ParentConstraint.GetDisplayLabel();
+			}
+			else
+			{
+				OtherParents.Emplace(ConstraintParentKey, ParentConstraint.GetDisplayLabel());
+			}
+		}
+	}
+
 	FRigHierarchyEnableControllerBracket EnableController(ExecuteContext.Hierarchy, true);
 	if(URigHierarchyController* Controller = ExecuteContext.Hierarchy->GetController(true))
 	{
-		Controller->AddParent(ChildElement, ParentElement, 1.0f, true, true);
+		if(bIsExistingParent)
+		{
+			// AddParent rejects a parent the child already has, and there is no way to reorder the
+			// constraints, so they are rebuilt with the existing parent first. The other parents stay
+			// available as spaces.
+			Controller->RemoveAllParents(ChildKey, true, false);
+			Controller->AddParent(ChildKey, ParentKey, 1.f, true, ParentLabel, false);
+			for(const FRigElementKeyWithLabel& OtherParent : OtherParents)
+			{
+				Controller->AddParent(ChildKey, OtherParent.Key, 0.f, true, OtherParent.Label, false);
+			}
+		}
+		else
+		{
+			Controller->AddParent(ChildKey, ParentKey, 1.0, true, ERemoveAllParents::Yes, NAME_None, false);
+		}
 	}
 }
 
@@ -124,7 +197,7 @@ FRigUnit_AddAvailableSpaces_Execute()
 		{
 			if(const FRigTransformElement* TransformElement = ExecuteContext.Hierarchy->Find<FRigTransformElement>(Space.Key))
 			{
-				(void)Controller->AddAvailableSpace(ControlElement, TransformElement, Space.Label);
+				(void)Controller->AddAvailableSpace(ControlElement->GetKey(), TransformElement->GetKey(), Space.Label);
 			}
 			else
 			{
@@ -193,42 +266,33 @@ FRigUnit_SwitchParent_Execute()
 	
 	const FTransform Transform = ExecuteContext.Hierarchy->GetTransform(ChildElement, TransformTypeToMaintain);
 
-	switch(Mode)
+	FRigHierarchyEnableControllerBracket EnableController(ExecuteContext.Hierarchy, true);
+	if (URigHierarchyController* Controller = ExecuteContext.Hierarchy->GetController(true))
 	{
-		case ERigSwitchParentMode::World:
+		switch(Mode)
 		{
-			if(!ExecuteContext.Hierarchy->SwitchToWorldSpace(ChildElement, false, true))
+			case ERigSwitchParentMode::World:
 			{
-				return;
-			}
-			break;
-		}
-		case ERigSwitchParentMode::DefaultParent:
-		{
-			if(!ExecuteContext.Hierarchy->SwitchToDefaultParent(ChildElement, false, true))
-			{
-				return;
-			}
-			break;
-		}
-		case ERigSwitchParentMode::ParentItem:
-		default:
-		{
-			FString FailureReason;
-			static const FEmptyRigDependenciesProvider NoDependencyProvider;
-			if(!ExecuteContext.Hierarchy->SwitchToParent(ChildElement, ParentElement, false, true, NoDependencyProvider, &FailureReason))
-			{
-				if(!FailureReason.IsEmpty())
+				if(!Controller->SwitchToWorldSpace(Child, false, true))
 				{
-					UE_CONTROLRIG_RIGUNIT_REPORT_WARNING(TEXT("%s"), *FailureReason);
+					return;
 				}
-				return;
+				break;
 			}
-
-			// during construction and post-construction events also change the initial weights
-			if(ExecuteContext.IsRunningAConstructionEvent())
+			case ERigSwitchParentMode::DefaultParent:
 			{
-				if(!ExecuteContext.Hierarchy->SwitchToParent(ChildElement, ParentElement, true, true, NoDependencyProvider, &FailureReason))
+				if(!Controller->SwitchToDefaultParent(Child, false, true))
+				{
+					return;
+				}
+				break;
+			}
+			case ERigSwitchParentMode::ParentItem:
+			default:
+			{
+				FString FailureReason;
+				static const FEmptyRigDependenciesProvider NoDependencyProvider;
+				if(!Controller->SwitchToParent(Child, Parent, false, true, NoDependencyProvider, &FailureReason))
 				{
 					if(!FailureReason.IsEmpty())
 					{
@@ -236,12 +300,25 @@ FRigUnit_SwitchParent_Execute()
 					}
 					return;
 				}
+
+				// during construction and post-construction events also change the initial weights
+				if(ExecuteContext.IsRunningAConstructionEvent())
+				{
+					if(!Controller->SwitchToParent(Child, Parent, true, true, NoDependencyProvider, &FailureReason))
+					{
+						if(!FailureReason.IsEmpty())
+						{
+							UE_CONTROLRIG_RIGUNIT_REPORT_WARNING(TEXT("%s"), *FailureReason);
+						}
+						return;
+					}
+				}
+				break;
 			}
-			break;
 		}
 	}
 	
-	ExecuteContext.Hierarchy->SetTransform(ChildElement, Transform, TransformTypeToMaintain, true);
+	ExecuteContext.Hierarchy->SetTransform(ExecuteContext.Hierarchy->Find<FRigTransformElement>(Child), Transform, TransformTypeToMaintain, true);
 }
 
 FRigUnit_HierarchyGetParentWeights_Execute()
@@ -487,24 +564,26 @@ FTransform FRigUnit_HierarchyAddControlElement::ProjectOffsetTransform(const FTr
 	return InOffsetTransform;
 }
 
-void FRigUnit_HierarchyAddControl_Settings::ConfigureFrom(const FRigControlElement* InControlElement, const FRigControlSettings& InSettings)
+void FRigUnit_HierarchyAddControl_Settings::ConfigureFrom(const URigHierarchy* InHierarchy, const FRigControlElement* InControlElement, const FRigControlSettings& InSettings)
 {
 	DisplayName = InSettings.DisplayName;
 	bSelectable = InSettings.AnimationType != ERigControlAnimationType::VisualCue;
+	LayeredCombineMode = InSettings.LayeredCombineMode;
 }
 
 void FRigUnit_HierarchyAddControl_Settings::Configure(FRigControlSettings& OutSettings) const
 {
 	OutSettings.DisplayName = DisplayName;
 	OutSettings.AnimationType = bSelectable ? ERigControlAnimationType::AnimationControl : ERigControlAnimationType::VisualCue;
+	OutSettings.LayeredCombineMode = LayeredCombineMode;
 }
 
-void FRigUnit_HierarchyAddControl_ShapeSettings::ConfigureFrom(const FRigControlElement* InControlElement, const FRigControlSettings& InSettings)
+void FRigUnit_HierarchyAddControl_ShapeSettings::ConfigureFrom(const URigHierarchy* InHierarchy, const FRigControlElement* InControlElement, const FRigControlSettings& InSettings)
 {
 	bVisible = InSettings.bShapeVisible;
 	Name = InSettings.ShapeName;
 	Color = InSettings.ShapeColor;
-	Transform = InControlElement->GetShapeTransform().Get(ERigTransformType::InitialLocal);
+	Transform = InControlElement->GetShapeTransform().Get(InHierarchy->GetRigHierarchyStorage(), ERigTransformType::InitialLocal);
 }
 
 void FRigUnit_HierarchyAddControl_ShapeSettings::Configure(FRigControlSettings& OutSettings) const
@@ -512,10 +591,9 @@ void FRigUnit_HierarchyAddControl_ShapeSettings::Configure(FRigControlSettings& 
 	OutSettings.bShapeVisible = bVisible;
 	OutSettings.ShapeName = Name;
 	OutSettings.ShapeColor = Color;
-	OutSettings.ShapeTransform = Transform;
 }
 
-void FRigUnit_HierarchyAddControl_ProxySettings::ConfigureFrom(const FRigControlElement* InControlElement, const FRigControlSettings& InSettings)
+void FRigUnit_HierarchyAddControl_ProxySettings::ConfigureFrom(const URigHierarchy* InHierarchy, const FRigControlElement* InControlElement, const FRigControlSettings& InSettings)
 {
 	bIsProxy = InSettings.AnimationType == ERigControlAnimationType::ProxyControl;
 	DrivenControls = InSettings.DrivenControls;
@@ -532,7 +610,7 @@ void FRigUnit_HierarchyAddControl_ProxySettings::Configure(FRigControlSettings& 
 	OutSettings.ShapeVisibility = ShapeVisibility;
 }
 
-void FRigUnit_HierarchyAddControlFloat_LimitSettings::ConfigureFrom(const FRigControlElement* InControlElement, const FRigControlSettings& InSettings)
+void FRigUnit_HierarchyAddControlFloat_LimitSettings::ConfigureFrom(const URigHierarchy* InHierarchy, const FRigControlElement* InControlElement, const FRigControlSettings& InSettings)
 {
 	Limit = InSettings.LimitEnabled[0];
 	MinValue = InSettings.MinimumValue.Get<float>();
@@ -544,21 +622,21 @@ void FRigUnit_HierarchyAddControlFloat_LimitSettings::Configure(FRigControlSetti
 {
 	OutSettings.SetupLimitArrayForType(false, false, false);
 	OutSettings.LimitEnabled[0] = Limit;
-	OutSettings.MinimumValue = FRigControlValue::Make<float>(MinValue);
-	OutSettings.MaximumValue = FRigControlValue::Make<float>(MaxValue);
+	OutSettings.MinimumValue.Set<float>(MinValue);
+	OutSettings.MaximumValue.Set<float>(MaxValue);
 	OutSettings.bDrawLimits = bDrawLimits;
 }
 
-void FRigUnit_HierarchyAddControlFloat_Settings::ConfigureFrom(const FRigControlElement* InControlElement, const FRigControlSettings& InSettings)
+void FRigUnit_HierarchyAddControlFloat_Settings::ConfigureFrom(const URigHierarchy* InHierarchy, const FRigControlElement* InControlElement, const FRigControlSettings& InSettings)
 {
-	FRigUnit_HierarchyAddControl_Settings::ConfigureFrom(InControlElement, InSettings);
+	FRigUnit_HierarchyAddControl_Settings::ConfigureFrom(InHierarchy, InControlElement, InSettings);
 
 	bIsScale = InSettings.ControlType == ERigControlType::ScaleFloat;
 	PrimaryAxis = InSettings.PrimaryAxis;
 
-	Proxy.ConfigureFrom(InControlElement, InSettings);
-	Limits.ConfigureFrom(InControlElement, InSettings);
-	Shape.ConfigureFrom(InControlElement, InSettings);
+	Proxy.ConfigureFrom(InHierarchy, InControlElement, InSettings);
+	Limits.ConfigureFrom(InHierarchy, InControlElement, InSettings);
+	Shape.ConfigureFrom(InHierarchy, InControlElement, InSettings);
 }
 
 void FRigUnit_HierarchyAddControlFloat_Settings::Configure(FRigControlSettings& OutSettings) const
@@ -602,7 +680,7 @@ FRigUnit_HierarchyAddControlFloat_Execute()
 	}
 }
 
-void FRigUnit_HierarchyAddControlInteger_LimitSettings::ConfigureFrom(const FRigControlElement* InControlElement, const FRigControlSettings& InSettings)
+void FRigUnit_HierarchyAddControlInteger_LimitSettings::ConfigureFrom(const URigHierarchy* InHierarchy, const FRigControlElement* InControlElement, const FRigControlSettings& InSettings)
 {
 	Limit = InSettings.LimitEnabled[0];
 	MinValue = InSettings.MinimumValue.Get<int32>();
@@ -614,28 +692,21 @@ void FRigUnit_HierarchyAddControlInteger_LimitSettings::Configure(FRigControlSet
 {
 	OutSettings.SetupLimitArrayForType(false, false, false);
 	OutSettings.LimitEnabled[0] = Limit;
-	OutSettings.MinimumValue = FRigControlValue::Make<int32>(MinValue);
-	if (OutSettings.ControlEnum)
-	{
-		OutSettings.MaximumValue = FRigControlValue::Make<int32>(OutSettings.ControlEnum->GetMaxEnumValue());
-	}
-	else
-	{
-		OutSettings.MaximumValue = FRigControlValue::Make<int32>(MaxValue);
-	}
+	OutSettings.MinimumValue.Set<int32>(MinValue);
+	OutSettings.MaximumValue.Set<int32>(MaxValue);
 	OutSettings.bDrawLimits = bDrawLimits;
 }
 
-void FRigUnit_HierarchyAddControlInteger_Settings::ConfigureFrom(const FRigControlElement* InControlElement, const FRigControlSettings& InSettings)
+void FRigUnit_HierarchyAddControlInteger_Settings::ConfigureFrom(const URigHierarchy* InHierarchy, const FRigControlElement* InControlElement, const FRigControlSettings& InSettings)
 {
-	FRigUnit_HierarchyAddControl_Settings::ConfigureFrom(InControlElement, InSettings);
+	FRigUnit_HierarchyAddControl_Settings::ConfigureFrom(InHierarchy, InControlElement, InSettings);
 
 	PrimaryAxis = InSettings.PrimaryAxis;
 	ControlEnum = InSettings.ControlEnum;
 
-	Proxy.ConfigureFrom(InControlElement, InSettings);
-	Limits.ConfigureFrom(InControlElement, InSettings);
-	Shape.ConfigureFrom(InControlElement, InSettings);
+	Proxy.ConfigureFrom(InHierarchy, InControlElement, InSettings);
+	Limits.ConfigureFrom(InHierarchy, InControlElement, InSettings);
+	Shape.ConfigureFrom(InHierarchy, InControlElement, InSettings);
 }
 
 void FRigUnit_HierarchyAddControlInteger_Settings::Configure(FRigControlSettings& OutSettings) const
@@ -680,7 +751,7 @@ FRigUnit_HierarchyAddControlInteger_Execute()
 	}
 }
 
-void FRigUnit_HierarchyAddControlVector2D_LimitSettings::ConfigureFrom(const FRigControlElement* InControlElement, const FRigControlSettings& InSettings)
+void FRigUnit_HierarchyAddControlVector2D_LimitSettings::ConfigureFrom(const URigHierarchy* InHierarchy, const FRigControlElement* InControlElement, const FRigControlSettings& InSettings)
 {
 	LimitX = InSettings.LimitEnabled[0];
 	LimitY = InSettings.LimitEnabled[1];
@@ -694,21 +765,21 @@ void FRigUnit_HierarchyAddControlVector2D_LimitSettings::Configure(FRigControlSe
 	OutSettings.SetupLimitArrayForType(false, false, false);
 	OutSettings.LimitEnabled[0] = LimitX;
 	OutSettings.LimitEnabled[1] = LimitY;
-	OutSettings.MinimumValue = FRigControlValue::Make<FVector3f>(FVector3f(MinValue.X, MinValue.Y, 0.f));
-	OutSettings.MaximumValue = FRigControlValue::Make<FVector3f>(FVector3f(MaxValue.X, MaxValue.Y, 0.f));
+	OutSettings.MinimumValue.Set<FVector3f>(FVector3f(MinValue.X, MinValue.Y, 0.f));
+	OutSettings.MaximumValue.Set<FVector3f>(FVector3f(MaxValue.X, MaxValue.Y, 0.f));
 	OutSettings.bDrawLimits = bDrawLimits;
 }
 
-void FRigUnit_HierarchyAddControlVector2D_Settings::ConfigureFrom(const FRigControlElement* InControlElement, const FRigControlSettings& InSettings)
+void FRigUnit_HierarchyAddControlVector2D_Settings::ConfigureFrom(const URigHierarchy* InHierarchy, const FRigControlElement* InControlElement, const FRigControlSettings& InSettings)
 {
-	FRigUnit_HierarchyAddControl_Settings::ConfigureFrom(InControlElement, InSettings);
+	FRigUnit_HierarchyAddControl_Settings::ConfigureFrom(InHierarchy, InControlElement, InSettings);
 
 	PrimaryAxis = InSettings.PrimaryAxis;
 	FilteredChannels = InSettings.FilteredChannels;
 
-	Proxy.ConfigureFrom(InControlElement, InSettings);
-	Limits.ConfigureFrom(InControlElement, InSettings);
-	Shape.ConfigureFrom(InControlElement, InSettings);
+	Proxy.ConfigureFrom(InHierarchy, InControlElement, InSettings);
+	Limits.ConfigureFrom(InHierarchy, InControlElement, InSettings);
+	Shape.ConfigureFrom(InHierarchy, InControlElement, InSettings);
 }
 
 void FRigUnit_HierarchyAddControlVector2D_Settings::Configure(FRigControlSettings& OutSettings) const
@@ -753,7 +824,7 @@ FRigUnit_HierarchyAddControlVector2D_Execute()
 	}
 }
 
-void FRigUnit_HierarchyAddControlVector_LimitSettings::ConfigureFrom(const FRigControlElement* InControlElement, const FRigControlSettings& InSettings)
+void FRigUnit_HierarchyAddControlVector_LimitSettings::ConfigureFrom(const URigHierarchy* InHierarchy, const FRigControlElement* InControlElement, const FRigControlSettings& InSettings)
 {
 	LimitX = InSettings.LimitEnabled[0];
 	LimitY = InSettings.LimitEnabled[1];
@@ -769,21 +840,21 @@ void FRigUnit_HierarchyAddControlVector_LimitSettings::Configure(FRigControlSett
 	OutSettings.LimitEnabled[0] = LimitX;
 	OutSettings.LimitEnabled[1] = LimitY;
 	OutSettings.LimitEnabled[2] = LimitZ;
-	OutSettings.MinimumValue = FRigControlValue::Make<FVector3f>(FVector3f(MinValue));
-	OutSettings.MaximumValue = FRigControlValue::Make<FVector3f>(FVector3f(MaxValue));
+	OutSettings.MinimumValue.Set<FVector3f>(FVector3f(MinValue));
+	OutSettings.MaximumValue.Set<FVector3f>(FVector3f(MaxValue));
 	OutSettings.bDrawLimits = bDrawLimits;
 }
 
-void FRigUnit_HierarchyAddControlVector_Settings::ConfigureFrom(const FRigControlElement* InControlElement, const FRigControlSettings& InSettings)
+void FRigUnit_HierarchyAddControlVector_Settings::ConfigureFrom(const URigHierarchy* InHierarchy, const FRigControlElement* InControlElement, const FRigControlSettings& InSettings)
 {
-	FRigUnit_HierarchyAddControl_Settings::ConfigureFrom(InControlElement, InSettings);
+	FRigUnit_HierarchyAddControl_Settings::ConfigureFrom(InHierarchy, InControlElement, InSettings);
 
 	bIsPosition = InSettings.ControlType == ERigControlType::Position;
 	FilteredChannels = InSettings.FilteredChannels;
 
-	Proxy.ConfigureFrom(InControlElement, InSettings);
-	Limits.ConfigureFrom(InControlElement, InSettings);
-	Shape.ConfigureFrom(InControlElement, InSettings);
+	Proxy.ConfigureFrom(InHierarchy, InControlElement, InSettings);
+	Limits.ConfigureFrom(InHierarchy, InControlElement, InSettings);
+	Shape.ConfigureFrom(InHierarchy, InControlElement, InSettings);
 }
 
 void FRigUnit_HierarchyAddControlVector_Settings::Configure(FRigControlSettings& OutSettings) const
@@ -843,7 +914,7 @@ FRigUnit_HierarchyAddControlVector_Execute()
 	}
 }
 
-void FRigUnit_HierarchyAddControlRotator_LimitSettings::ConfigureFrom(const FRigControlElement* InControlElement, const FRigControlSettings& InSettings)
+void FRigUnit_HierarchyAddControlRotator_LimitSettings::ConfigureFrom(const URigHierarchy* InHierarchy, const FRigControlElement* InControlElement, const FRigControlSettings& InSettings)
 {
 	LimitPitch = InSettings.LimitEnabled[0];
 	LimitYaw = InSettings.LimitEnabled[1];
@@ -859,20 +930,20 @@ void FRigUnit_HierarchyAddControlRotator_LimitSettings::Configure(FRigControlSet
 	OutSettings.LimitEnabled[0] = LimitPitch;
 	OutSettings.LimitEnabled[1] = LimitYaw;
 	OutSettings.LimitEnabled[2] = LimitRoll;
-	OutSettings.MinimumValue = FRigControlValue::Make<FVector3f>(FVector3f(MinValue.Euler()));
-	OutSettings.MaximumValue = FRigControlValue::Make<FVector3f>(FVector3f(MaxValue.Euler()));
+	OutSettings.MinimumValue.Set<FVector3f>(FVector3f(MinValue.Euler()));
+	OutSettings.MaximumValue.Set<FVector3f>(FVector3f(MaxValue.Euler()));
 	OutSettings.bDrawLimits = bDrawLimits;
 }
 
-void FRigUnit_HierarchyAddControlRotator_Settings::ConfigureFrom(const FRigControlElement* InControlElement, const FRigControlSettings& InSettings)
+void FRigUnit_HierarchyAddControlRotator_Settings::ConfigureFrom(const URigHierarchy* InHierarchy, const FRigControlElement* InControlElement, const FRigControlSettings& InSettings)
 {
-	FRigUnit_HierarchyAddControl_Settings::ConfigureFrom(InControlElement, InSettings);
+	FRigUnit_HierarchyAddControl_Settings::ConfigureFrom(InHierarchy, InControlElement, InSettings);
 
 	FilteredChannels = InSettings.FilteredChannels;
 
-	Proxy.ConfigureFrom(InControlElement, InSettings);
-	Limits.ConfigureFrom(InControlElement, InSettings);
-	Shape.ConfigureFrom(InControlElement, InSettings);
+	Proxy.ConfigureFrom(InHierarchy, InControlElement, InSettings);
+	Limits.ConfigureFrom(InHierarchy, InControlElement, InSettings);
+	Shape.ConfigureFrom(InHierarchy, InControlElement, InSettings);
 
 	bUsePreferredRotationOrder = InSettings.bUsePreferredRotationOrder;
 	PreferredRotationOrder = InSettings.PreferredRotationOrder;
@@ -932,7 +1003,7 @@ FRigUnit_HierarchyAddControlRotator_Execute()
 	}
 }
 
-void FRigUnit_HierarchyAddControlTransform_LimitSettings::ConfigureFrom(const FRigControlElement* InControlElement, const FRigControlSettings& InSettings)
+void FRigUnit_HierarchyAddControlTransform_LimitSettings::ConfigureFrom(const URigHierarchy* InHierarchy, const FRigControlElement* InControlElement, const FRigControlSettings& InSettings)
 {
 	switch (InSettings.ControlType)
 	{
@@ -1025,22 +1096,22 @@ void FRigUnit_HierarchyAddControlTransform_LimitSettings::Configure(FRigControlS
 		{
 		}
 	}
-	OutSettings.MinimumValue = FRigControlValue::Make<FRigControlValue::FEulerTransform_Float>(MinValue);
-	OutSettings.MaximumValue = FRigControlValue::Make<FRigControlValue::FEulerTransform_Float>(MaxValue);
+	OutSettings.MinimumValue.Set<FRigControlValue::FEulerTransform_Float>(MinValue);
+	OutSettings.MaximumValue.Set<FRigControlValue::FEulerTransform_Float>(MaxValue);
 	OutSettings.bDrawLimits = bDrawLimits;
 }
 
-void FRigUnit_HierarchyAddControlTransform_Settings::ConfigureFrom(const FRigControlElement* InControlElement, const FRigControlSettings& InSettings)
+void FRigUnit_HierarchyAddControlTransform_Settings::ConfigureFrom(const URigHierarchy* InHierarchy, const FRigControlElement* InControlElement, const FRigControlSettings& InSettings)
 {
-	FRigUnit_HierarchyAddControl_Settings::ConfigureFrom(InControlElement, InSettings);
+	FRigUnit_HierarchyAddControl_Settings::ConfigureFrom(InHierarchy, InControlElement, InSettings);
 
 	FilteredChannels = InSettings.FilteredChannels;
 	bUsePreferredRotationOrder = InSettings.bUsePreferredRotationOrder;
 	PreferredRotationOrder = InSettings.PreferredRotationOrder;
 
-	Proxy.ConfigureFrom(InControlElement, InSettings);
-	Limits.ConfigureFrom(InControlElement, InSettings);
-	Shape.ConfigureFrom(InControlElement, InSettings);
+	Proxy.ConfigureFrom(InHierarchy, InControlElement, InSettings);
+	Limits.ConfigureFrom(InHierarchy, InControlElement, InSettings);
+	Shape.ConfigureFrom(InHierarchy, InControlElement, InSettings);
 }
 
 void FRigUnit_HierarchyAddControlTransform_Settings::Configure(FRigControlSettings& OutSettings) const
@@ -1128,6 +1199,7 @@ FRigUnit_HierarchyAddAnimationChannelBool_Execute()
 		ControlSettings.MinimumValue = FRigControlValue::Make<bool>(MinimumValue);
 		ControlSettings.MaximumValue = FRigControlValue::Make<bool>(MaximumValue);
 		ControlSettings.DisplayName = Controller->GetHierarchy()->GetSafeNewDisplayName(Parent, Name);
+		ControlSettings.LayeredCombineMode = LayeredCombineMode;
 		const FRigControlValue Value = FRigControlValue::Make<bool>(InitialValue);
 
 		FRigHierarchyControllerInstructionBracket InstructionBracket(Controller, ExecuteContext.GetInstructionIndex());
@@ -1178,6 +1250,7 @@ FRigUnit_HierarchyAddAnimationChannelFloat_Execute()
 		ControlSettings.MinimumValue = FRigControlValue::Make<float>(MinimumValue);
 		ControlSettings.MaximumValue = FRigControlValue::Make<float>(MaximumValue);
 		ControlSettings.DisplayName = Controller->GetHierarchy()->GetSafeNewDisplayName(Parent, Name);
+		ControlSettings.LayeredCombineMode = LayeredCombineMode;
 		const FRigControlValue Value = FRigControlValue::Make<float>(InitialValue);
 		
 		FRigHierarchyControllerInstructionBracket InstructionBracket(Controller, ExecuteContext.GetInstructionIndex());
@@ -1228,6 +1301,7 @@ FRigUnit_HierarchyAddAnimationChannelScaleFloat_Execute()
 		ControlSettings.MinimumValue = FRigControlValue::Make<float>(MinimumValue);
 		ControlSettings.MaximumValue = FRigControlValue::Make<float>(MaximumValue);
 		ControlSettings.DisplayName = Controller->GetHierarchy()->GetSafeNewDisplayName(Parent, Name);
+		ControlSettings.LayeredCombineMode = LayeredCombineMode;
 		const FRigControlValue Value = FRigControlValue::Make<float>(InitialValue);
 		
 		FRigHierarchyControllerInstructionBracket InstructionBracket(Controller, ExecuteContext.GetInstructionIndex());
@@ -1276,17 +1350,11 @@ FRigUnit_HierarchyAddAnimationChannelInteger_Execute()
 		ControlSettings.SetupLimitArrayForType(true, true, true);
 		ControlSettings.LimitEnabled[0] = LimitsEnabled.Enabled;
 		ControlSettings.MinimumValue = FRigControlValue::Make<int32>(MinimumValue);
+		ControlSettings.MaximumValue = FRigControlValue::Make<int32>(MaximumValue);
 		ControlSettings.DisplayName = Controller->GetHierarchy()->GetSafeNewDisplayName(Parent, Name);
+		ControlSettings.LayeredCombineMode = LayeredCombineMode;
 		ControlSettings.ControlEnum = ControlEnum;
 
-		if (ControlEnum)
-		{
-			ControlSettings.MaximumValue = FRigControlValue::Make<int32>(ControlEnum->GetMaxEnumValue());
-		}
-		else
-		{
-			ControlSettings.MaximumValue = FRigControlValue::Make<int32>(MaximumValue);
-		}
 		const FRigControlValue Value = FRigControlValue::Make<int32>(InitialValue);
 		
 		FRigHierarchyControllerInstructionBracket InstructionBracket(Controller, ExecuteContext.GetInstructionIndex());
@@ -1338,6 +1406,7 @@ FRigUnit_HierarchyAddAnimationChannelVector2D_Execute()
 		ControlSettings.MinimumValue = FRigControlValue::Make<FVector3f>(FVector3f(MinimumValue.X, MinimumValue.Y, 0.f));
 		ControlSettings.MaximumValue = FRigControlValue::Make<FVector3f>(FVector3f(MaximumValue.X, MaximumValue.Y, 0.f));
 		ControlSettings.DisplayName = Controller->GetHierarchy()->GetSafeNewDisplayName(Parent, Name);
+		ControlSettings.LayeredCombineMode = LayeredCombineMode;
 		const FRigControlValue Value = FRigControlValue::Make<FVector3f>(FVector3f(InitialValue.X, InitialValue.Y, 0.f));
 		
 		FRigHierarchyControllerInstructionBracket InstructionBracket(Controller, ExecuteContext.GetInstructionIndex());
@@ -1390,6 +1459,7 @@ FRigUnit_HierarchyAddAnimationChannelVector_Execute()
 		ControlSettings.MinimumValue = FRigControlValue::Make<FVector3f>(FVector3f(MinimumValue));
 		ControlSettings.MaximumValue = FRigControlValue::Make<FVector3f>(FVector3f(MaximumValue));
 		ControlSettings.DisplayName = Controller->GetHierarchy()->GetSafeNewDisplayName(Parent, Name);
+		ControlSettings.LayeredCombineMode = LayeredCombineMode;
 		const FRigControlValue Value = FRigControlValue::Make<FVector3f>(FVector3f(InitialValue));
 		
 		FRigHierarchyControllerInstructionBracket InstructionBracket(Controller, ExecuteContext.GetInstructionIndex());
@@ -1442,6 +1512,7 @@ FRigUnit_HierarchyAddAnimationChannelScaleVector_Execute()
 		ControlSettings.MinimumValue = FRigControlValue::Make<FVector3f>(FVector3f(MinimumValue));
 		ControlSettings.MaximumValue = FRigControlValue::Make<FVector3f>(FVector3f(MaximumValue));
 		ControlSettings.DisplayName = Controller->GetHierarchy()->GetSafeNewDisplayName(Parent, Name);
+		ControlSettings.LayeredCombineMode = LayeredCombineMode;
 		const FRigControlValue Value = FRigControlValue::Make<FVector3f>(FVector3f(InitialValue));
 		
 		FRigHierarchyControllerInstructionBracket InstructionBracket(Controller, ExecuteContext.GetInstructionIndex());
@@ -1494,6 +1565,7 @@ FRigUnit_HierarchyAddAnimationChannelRotator_Execute()
 		ControlSettings.MinimumValue = FRigControlValue::Make<FVector3f>(FVector3f(MinimumValue.Euler()));
 		ControlSettings.MaximumValue = FRigControlValue::Make<FVector3f>(FVector3f(MaximumValue.Euler()));
 		ControlSettings.DisplayName = Controller->GetHierarchy()->GetSafeNewDisplayName(Parent, Name);
+		ControlSettings.LayeredCombineMode = LayeredCombineMode;
 		const FRigControlValue Value = FRigControlValue::Make<FVector3f>(FVector3f(InitialValue.Euler()));
 		
 		FRigHierarchyControllerInstructionBracket InstructionBracket(Controller, ExecuteContext.GetInstructionIndex());
@@ -1519,9 +1591,10 @@ FRigUnit_HierarchyGetShapeSettings_Execute()
 	{
 		if(const FRigControlElement* ControlElement = Hierarchy->Find<FRigControlElement>(Item))
 		{
-			Settings.bVisible = ControlElement->Settings.bShapeVisible;
-			Settings.Color = ControlElement->Settings.ShapeColor;
-			Settings.Name = ControlElement->Settings.ShapeName;
+			const FRigControlShapeData& ControlShapeData = Hierarchy->GetControlSettingsShapeData(ControlElement);
+			Settings.bVisible = ControlShapeData.bShapeVisible;
+			Settings.Color = ControlShapeData.ShapeColor;
+			Settings.Name = ControlShapeData.ShapeName;
 			Settings.Transform = Hierarchy->GetControlShapeTransform((FRigControlElement*)ControlElement, ERigTransformType::InitialLocal);
 		}
 		else
@@ -1537,16 +1610,17 @@ FRigUnit_HierarchySetShapeSettings_Execute()
 	{
 		if(FRigControlElement* ControlElement = Hierarchy->Find<FRigControlElement>(Item))
 		{
-			FRigControlSettings& CurrentSettings = ControlElement->Settings;
+
+			FRigControlShapeData& CurrentShapeData = Hierarchy->GetControlSettingsShapeData(ControlElement);
 
 			const bool bNotifySettingsChanged =
-				CurrentSettings.bShapeVisible != Settings.bVisible ||
-				CurrentSettings.ShapeColor != Settings.Color ||
-				CurrentSettings.ShapeName != Settings.Name;
+				CurrentShapeData.bShapeVisible != Settings.bVisible ||
+				CurrentShapeData.ShapeColor != Settings.Color ||
+				CurrentShapeData.ShapeName != Settings.Name;
 
-			CurrentSettings.bShapeVisible = Settings.bVisible;
-			CurrentSettings.ShapeColor = Settings.Color;
-			CurrentSettings.ShapeName = Settings.Name;
+			CurrentShapeData.bShapeVisible = Settings.bVisible;
+			CurrentShapeData.ShapeColor = Settings.Color;
+			CurrentShapeData.ShapeName = Settings.Name;
 
 			if (bNotifySettingsChanged)
 			{

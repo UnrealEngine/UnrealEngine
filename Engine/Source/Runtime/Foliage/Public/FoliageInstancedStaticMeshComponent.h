@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -42,6 +43,7 @@ public:
 #if WITH_EDITOR
 	FOLIAGE_API virtual uint64 GetHiddenEditorViews() const override;
 	FOLIAGE_API virtual void PreEditChange(FProperty* PropertyAboutToChange) override;
+	FOLIAGE_API virtual void DestroyComponent(bool bPromoteChildren = false) override;
 #endif// WITH_EDITOR
 
 	/** Used by procedural generation to link generated component with its creator */

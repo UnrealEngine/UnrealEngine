@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Compute/Elements/PCGComputeGraphElement.h"
 
@@ -226,21 +227,6 @@ bool FPCGComputeGraphElement::ExecuteInternal(FPCGContext* InContext) const
 		return true;
 	}
 
-	auto SleepUntilNextFrame = [Context]()
-	{
-		Context->bIsPaused = true;
-		FPCGModule::GetPCGModuleChecked().ExecuteNextTick([ContextHandle = Context->GetOrCreateHandle()]()
-		{
-			if (TSharedPtr<FPCGContextHandle> SharedHandle = ContextHandle.Pin())
-			{
-				if (FPCGContext* ContextPtr = SharedHandle->GetContext())
-				{
-					ContextPtr->bIsPaused = false;
-				}
-			}
-		});
-	};
-
 	switch (Context->ExecutionSubPhase)
 	{
 	case EPCGComputeGraphExecutionPhase::GetComputeGraph:
@@ -413,7 +399,7 @@ bool FPCGComputeGraphElement::ExecuteInternal(FPCGContext* InContext) const
 			// @todo_pcg: Move this to a worker thread.
 			if (!DataBinding->InitializeKernelParams(Context))
 			{
-				SleepUntilNextFrame();
+				Context->PauseUntilNextFrame();
 				return false;
 			}
 		}
@@ -448,7 +434,7 @@ bool FPCGComputeGraphElement::ExecuteInternal(FPCGContext* InContext) const
 		}
 		else
 		{
-			SleepUntilNextFrame();
+			Context->PauseUntilNextFrame();
 			return false;
 		}
 
@@ -497,7 +483,7 @@ bool FPCGComputeGraphElement::ExecuteInternal(FPCGContext* InContext) const
 
 		if (!Context->DataDescrPrimeAndValidateTask.IsCompleted())
 		{
-			SleepUntilNextFrame();
+			Context->PauseUntilNextFrame();
 			return false;
 		}
 
@@ -540,8 +526,20 @@ bool FPCGComputeGraphElement::ExecuteInternal(FPCGContext* InContext) const
 		}
 		else
 		{
-			SleepUntilNextFrame();
+			Context->PauseUntilNextFrame();
 			return false;
+		}
+
+		// Now that every provider has prepared, give each a chance to veto execution.
+		for (UComputeDataProvider* ComputeDataProvider : Context->ComputeGraphInstance->GetDataProviders())
+		{
+			const UPCGComputeDataProvider* DataProvider = Cast<UPCGComputeDataProvider>(ComputeDataProvider);
+			if (DataProvider && !DataProvider->ShouldExecute(Context->DataBinding.Get()))
+			{
+				UE_LOGF(LogPCG, Verbose, "Skipping compute graph '%ls': data provider '%ls' declared it should not execute.", *Context->ComputeGraph->GetName(), *DataProvider->GetName());
+				Context->ExecutionSubPhase = EPCGComputeGraphExecutionPhase::Done;
+				return true;
+			}
 		}
 
 #if PCG_PROFILING_ENABLED
@@ -564,7 +562,7 @@ bool FPCGComputeGraphElement::ExecuteInternal(FPCGContext* InContext) const
 		if (Context->ComputeGraph->HasKernelResourcesPendingShaderCompilation())
 		{
 			UE_LOGF(LogPCG, Verbose, "Deferring until next frame as the kernel has pending shader compilations.");
-			SleepUntilNextFrame();
+			Context->PauseUntilNextFrame();
 			return false;
 		}
 		else if (!Context->ComputeGraph->GetRenderProxy())
@@ -573,7 +571,7 @@ bool FPCGComputeGraphElement::ExecuteInternal(FPCGContext* InContext) const
 
 			Context->ComputeGraph->UpdateResources(/*bSync=*/!ComputeFramework::IsDeferredCompilation());
 
-			SleepUntilNextFrame();
+			Context->PauseUntilNextFrame();
 			return false;
 		}
 		else
@@ -668,7 +666,7 @@ bool FPCGComputeGraphElement::ExecuteInternal(FPCGContext* InContext) const
 			Context->ExecutionSubPhase = EPCGComputeGraphExecutionPhase::WaitForExecutionComplete;
 		}
 
-		SleepUntilNextFrame();
+		Context->PauseUntilNextFrame();
 
 		return false;
 	}
@@ -685,7 +683,7 @@ bool FPCGComputeGraphElement::ExecuteInternal(FPCGContext* InContext) const
 		if (Context->HasPendingAsyncOperations())
 		{
 			// Still running. Likely we need a frame to pass in order to make progress with readbacks etc.
-			SleepUntilNextFrame();
+			Context->PauseUntilNextFrame();
 
 			return false;
 		}
@@ -723,7 +721,7 @@ bool FPCGComputeGraphElement::ExecuteInternal(FPCGContext* InContext) const
 
 		if (!Context->DataProvidersPendingPostExecute.IsEmpty())
 		{
-			SleepUntilNextFrame();
+			Context->PauseUntilNextFrame();
 			return false;
 		}
 
@@ -774,7 +772,7 @@ bool FPCGComputeGraphElement::ExecuteInternal(FPCGContext* InContext) const
 
 		if (!bAllReady)
 		{
-			SleepUntilNextFrame();
+			Context->PauseUntilNextFrame();
 			return false;
 		}
 
@@ -803,7 +801,7 @@ bool FPCGComputeGraphElement::ExecuteInternal(FPCGContext* InContext) const
 
 		if (!bAllFuturesReady)
 		{
-			SleepUntilNextFrame();
+			Context->PauseUntilNextFrame();
 			return false;
 		}
 

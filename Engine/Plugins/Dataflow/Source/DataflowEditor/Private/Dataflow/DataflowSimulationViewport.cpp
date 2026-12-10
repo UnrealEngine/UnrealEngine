@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Dataflow/DataflowSimulationViewport.h"
 
@@ -64,6 +65,18 @@ void SDataflowSimulationViewport::Construct(const FArguments& InArgs, const FAss
 	}
 }
 
+void SDataflowSimulationViewport::OnMouseEnter(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
+{
+	SBaseCharacterFXEditorViewport::OnMouseEnter(MyGeometry, MouseEvent);
+	PendingFocus.SetPendingFocusIfNeeded(ViewportWidget);
+}
+
+void SDataflowSimulationViewport::OnMouseLeave(const FPointerEvent& MouseEvent)
+{
+	SBaseCharacterFXEditorViewport::OnMouseLeave(MouseEvent);
+	PendingFocus.ResetPendingFocus();
+}
+
 FText SDataflowSimulationViewport::GetDisplayString() const
 {
 	using namespace UE::Dataflow;
@@ -79,13 +92,35 @@ FText SDataflowSimulationViewport::GetDisplayString() const
 
 	FText DisplayText;
 
+	// Show what the viewport is currently displaying, set by the last user action (live sim / scrub / record).
+	if (const TSharedPtr<FDataflowSimulationScene> SimulationScene = GetSimulationScene())
+	{
+		FText ModeText;
+		switch (SimulationScene->GetPreviewMode())
+		{
+		case EDataflowPreviewMode::LiveSimulation:
+			ModeText = LOCTEXT("SimulationModeLive", "Mode: Live Simulation");
+			break;
+		case EDataflowPreviewMode::CachePlayback:
+			ModeText = LOCTEXT("SimulationModeCachePlayback", "Mode: Cache Playback");
+			break;
+		case EDataflowPreviewMode::Recording:
+			ModeText = LOCTEXT("SimulationModeRecording", "Mode: Recording");
+			break;
+		default:
+			ModeText = LOCTEXT("SimulationModeAnimation", "Mode: Animation");
+			break;
+		}
+		DisplayText = ConcatenateLine(DisplayText, ModeText);
+	}
+
 	const TMap<FName, TUniquePtr<IDataflowSimulationVisualization>>& Visualizations = FDataflowSimulationVisualizationRegistry::GetInstance().GetVisualizations();
 	for (const TPair<FName, TUniquePtr<IDataflowSimulationVisualization>>& Visualization : Visualizations)
 	{
 		FText Text = Visualization.Value->GetDisplayString(GetSimulationScene().Get());
 		DisplayText = ConcatenateLine(DisplayText, Text);
 	}
-	
+
 	return DisplayText;
 }
 

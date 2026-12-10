@@ -1,13 +1,18 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
 #include "RollbackCircularBuffer.h"
 #include "MoverLog.h"
+#include "Misc/GeneratedTypeName.h"
+#include "Misc/TransactionallySafeRWLock.h"
 #include "UObject/Interface.h"
 #include "UObject/Object.h"
 #include "Templates/SharedPointer.h"
 #include "Templates/Casts.h"
+#include <atomic>
+#include <type_traits>
 #include "RollbackBlackboard.generated.h"
 
 struct FMoverTimeStep;
@@ -123,6 +128,61 @@ public:
 
 		uint32                       FixedSize = 0;
 		double                       MaxLifetimeSecs = -1.0;
+
+		/** Returns true if every setting is identical, meaning both settings describe the same entry. */
+		UE_API bool Matches(const EntrySettings& Other) const;
+	};
+
+	struct FEntryDebugInfo
+	{
+		FName EntryName;
+		FName EntryTypeName;
+		EntrySettings Settings;
+		uint32 BufferCapacity = 0;
+
+		/** True once a value has been committed, meaning external readers have something to read. */
+		bool bHasCommittedValue = false;
+	};
+
+	struct FSnapshotSlot
+	{
+		uint32 SlotIndex = 0;
+		uint32 Frame = 0;
+		double TimeMs = -1.0;
+		bool bIsValid = false;
+
+		/** True for the slot holding the last committed value, which is what external readers see. */
+		bool bIsCommitted = false;
+
+		/** True for the slot an in-progress simulation frame reads and writes. Differs from the committed slot only mid-frame. */
+		bool bIsInProgress = false;
+
+		bool bIsPredictive = false;
+
+		/** False when another thread may be mid-write on this slot, in which case the value was deliberately not read. */
+		bool bIsReadable = true;
+
+		FString ValueDescription;
+	};
+
+	struct FEntrySnapshot
+	{
+		FName EntryName;
+		FName EntryTypeName;
+
+		/** The committed and in-progress views. These reference the same slot unless a simulation frame is underway. */
+		FSnapshotSlot CommittedSlot;
+		FSnapshotSlot InProgressSlot;
+
+		/** The predictive view. Only meaningful when the blackboard was created with prediction support. */
+		FSnapshotSlot PredictiveSlot;
+		bool bHasPredictiveSlot = false;
+
+		/** True while a prediction series is open, which distinguishes live predicted data from data left over from an earlier series. */
+		bool bIsPredictionInProgress = false;
+
+		/** Every buffer slot, followed by the predictive slot. Only populated when all slots are requested. */
+		TArray<FSnapshotSlot> Slots;
 	};
 
 private:
@@ -164,11 +224,69 @@ private:
 		virtual ~BlackboardEntryBase()
 		{
 		}
+
+		bool HasMatchingSettings(const EntrySettings& InSettings) const
+		{
+			return Settings.Matches(InSettings);
+		}
+
+		bool HasMatchingType(FName InEntryTypeName) const
+		{
+			return EntryTypeName == InEntryTypeName;
+		}
+
+		FName GetEntryTypeName() const
+		{
+			return EntryTypeName;
+		}
+
+		const EntrySettings& GetSettings() const
+		{
+			return Settings;
+		}
+
+		uint32 GetBufferCapacity() const
+		{
+			return Timestamps.Capacity();
+		}
+
+		uint32 GetExternalIndex() const
+		{
+			return GetExternalIdx();
+		}
+
+		uint32 GetExternalSlotIndex() const
+		{
+			return Timestamps.GetSlotIndex(GetExternalIndex());
+		}
+
+		uint32 GetInternalIndex() const
+		{
+			return GetInternalIdx();
+		}
+
+		uint32 GetInternalSlotIndex() const
+		{
+			return Timestamps.GetSlotIndex(GetInternalIndex());
+		}
+
+		const EntryTimeStamp& GetTimestampAtIndex(uint32 Index) const
+		{
+			return Timestamps[Index];
+		}
+
+		const EntryTimeStamp& GetPredictiveTimestamp() const
+		{
+			return Timestamps.GetPredictiveElement();
+		}
+
+		virtual FString DescribeValueAtIndex(uint32 Index) const = 0;
+		virtual FString DescribePredictiveValue() const = 0;
 		
 		void OnSimulationFrameEnd()
 		{
 			//Advances the external index to match
-			ExternalIdx = InternalIdx;
+			SetExternalIdx(GetInternalIdx());
 		}
 
 		// Note that NewPendingFrame means the frame that will now be re-simulated. So any existing entries with a Frame >= NewPendingFrame can be invalidated.
@@ -185,12 +303,37 @@ private:
 
 		virtual void ResetPredictiveElement() {}
 
+		FORCEINLINE uint32 GetExternalIdx() const
+		{
+			return ExternalIdx.load(std::memory_order_relaxed);
+		}
+
+		FORCEINLINE void SetExternalIdx(uint32 InIdx)
+		{
+			ExternalIdx.store(InIdx, std::memory_order_relaxed);
+		}
+
+		FORCEINLINE uint32 GetInternalIdx() const
+		{
+			return InternalIdx.load(std::memory_order_relaxed);
+		}
+
+		FORCEINLINE void SetInternalIdx(uint32 InIdx)
+		{
+			InternalIdx.store(InIdx, std::memory_order_relaxed);
+		}
+
 		EntrySettings Settings;
+
+		// Identifies the type this entry stores. Entries are held type-erased, so this is the only way to detect a a differing type.
+		FName EntryTypeName;
 		
 		TRollbackCircularBuffer<EntryTimeStamp> Timestamps;
 
-		uint32 ExternalIdx;	// Indexes to the last entry on a committed frame
-		uint32 InternalIdx;	// Indexes to where in-progress simulations should read/write (matches ExternalIdx when not mid-simulation, and advances if written during simulation)
+		// Atomic because introspection reads these from other threads while the simulation advances them. Relaxed ordering is
+		// enough to avoid a torn index, but it does not make an index, its timestamp and its value a consistent triple.
+		std::atomic<uint32> ExternalIdx;	// Indexes to the external (committed) view. Matches InternalIdx when no simulation frame is underway; lags behind during an active frame.
+		std::atomic<uint32> InternalIdx;	// Indexes to where in-progress simulations should read/write (matches ExternalIdx when not mid-simulation, and advances if written during simulation)
 	};
 
 	template<typename EntryT>
@@ -207,6 +350,8 @@ private:
 			: BlackboardEntryBase(InSettings, InBufferSize, InBufferFlags)
 			, EntryBuffer(InBufferSize, InBufferFlags), DefaultValue()
 		{
+			EntryTypeName = GetGeneratedTypeName<EntryT>();
+
 			// JAH TODO: Consider making the initial object required, so we can also initialize where in the buffer we point to
 			if (OptionalInitialObj)
 			{
@@ -221,15 +366,16 @@ private:
 
 		void SetValueAtTime_External(const EntryT& Value, const EntryTimeStamp& TimeStamp)
 		{
-			EntryBuffer[ExternalIdx] = Value;
-			Timestamps[ExternalIdx] = TimeStamp;
+			const uint32 CommittedIdx = GetExternalIdx();
+			EntryBuffer[CommittedIdx] = Value;
+			Timestamps[CommittedIdx] = TimeStamp;
 		}
 
 		bool TryGetValueAtTime_External(const EntryTimeStamp& CurrentExternalTime, EntryT& ValueOut) const
 		{
 			if (CanReadEntryAtTime(CurrentExternalTime, EEntryIndexType::External))
 			{
-				ValueOut = EntryBuffer[ExternalIdx];
+				ValueOut = EntryBuffer[GetExternalIdx()];
 				return true;
 			}
 
@@ -241,7 +387,7 @@ private:
 		{
 			if (CanReadEntryAtTime(CurrentExternalTime, EEntryIndexType::External))
 			{ 
-				return &EntryBuffer[ExternalIdx];
+				return &EntryBuffer[GetExternalIdx()];
 			}
 
 			return nullptr;
@@ -251,7 +397,7 @@ private:
 		{
 			if (CanReadEntryAtTime(InternalTime, EEntryIndexType::Internal))
 			{
-				ValueOut = EntryBuffer[InternalIdx];
+				ValueOut = EntryBuffer[GetInternalIdx()];
 				return true;
 			}
 
@@ -262,7 +408,7 @@ private:
 		{
 			if (CanReadEntryAtTime(InternalTime, EEntryIndexType::Internal))
 			{
-				return &EntryBuffer[InternalIdx];
+				return &EntryBuffer[GetInternalIdx()];
 			}
 
 			return nullptr;
@@ -270,10 +416,11 @@ private:
 
 		void SetValueAtTime_Internal(const EntryT& Value, const EntryTimeStamp& TimeStamp)
 		{
-			InternalIdx = ExternalIdx + 1;	// always writing internal, one slot ahead of external slot
+			const uint32 InProgressIdx = GetExternalIdx() + 1;	// always writing internal, one slot ahead of external slot
+			SetInternalIdx(InProgressIdx);
 
-			EntryBuffer[InternalIdx] = Value;
-			Timestamps[InternalIdx] = TimeStamp;
+			EntryBuffer[InProgressIdx] = Value;
+			Timestamps[InProgressIdx] = TimeStamp;
 		}
 
 		bool TryGetValueAtTime_Predictive(const EntryTimeStamp& PredictiveReaderTime, EntryT& ValueOut) const
@@ -333,10 +480,37 @@ private:
 			EntryBuffer.GetPredictiveElement() = DefaultValue;
 		}
 
+		virtual FString DescribeValueAtIndex(uint32 Index) const override
+		{
+			return DescribeValue(EntryBuffer[Index]);
+		}
+
+		virtual FString DescribePredictiveValue() const override
+		{
+			return DescribeValue(EntryBuffer.GetPredictiveElement());
+		}
+
 	
 		TRollbackCircularBuffer<EntryT> EntryBuffer;
 		EntryT DefaultValue;
 
+	private:
+		template<typename ValueT>
+		static FString DescribeValue(const ValueT& Value)
+		{
+			if constexpr (requires { requires std::is_same_v<decltype(LexToString(Value)), FString>; })
+			{
+				return LexToString(Value);
+			}
+			else if constexpr (requires { requires std::is_same_v<decltype(Value.ToString()), FString>; })
+			{
+				return Value.ToString();
+			}
+			else
+			{
+				return FString::Printf(TEXT("<%s: unprintable>"), GetGeneratedTypeName<ValueT>());
+			}
+		}
 
 	};	// end BlackboardEntry
 	
@@ -346,10 +520,20 @@ public:
 	template<typename EntryT>
 	bool CreateEntry(FName EntryName, const EntrySettings& InSettings)
 	{
-		if (EntryMap.Contains(EntryName))
+		if (BlackboardEntryBase* ExistingEntry = FindEntry(EntryName))
 		{
-			UE_LOGF(LogMover, Verbose, "Skipping attempt to create a new blackboard entry named %ls since it already exists. Policy settings from the first entry will be retained.", *EntryName.ToString());
-			return false;
+			// Prevent entry name collisions where the type and/or settings don't match
+			const FName RequestedTypeName(GetGeneratedTypeName<EntryT>());
+			if (!ExistingEntry->HasMatchingType(RequestedTypeName))
+			{
+				UE_LOGF(LogMover, Warning, "Rejecting attempt to create a blackboard entry named %ls holding type %ls, because it already exists holding type %ls. The existing entry is left untouched.",
+					*EntryName.ToString(), *RequestedTypeName.ToString(), *ExistingEntry->GetEntryTypeName().ToString());
+				return false;
+			}
+
+			const bool bSettingsMatch = ExistingEntry->HasMatchingSettings(InSettings);
+			UE_LOGF(LogMover, Verbose, "Skipping attempt to create a new blackboard entry named %ls since it already exists. Existing policy settings will be retained.", *EntryName.ToString());
+			return bSettingsMatch;
 		}
 
 		const uint32 BufferSize = BlackboardEntryBase::ComputeBufferSize(InSettings.SizingPolicy, InSettings.FixedSize);
@@ -362,14 +546,40 @@ public:
 		return EntryMap.Contains(EntryName);
 	}
 
+	/** Returns true while any thread holds an open prediction series. */
+	UE_API bool IsPredictionInProgress() const;
+
+	/** Returns true if a simulation frame or rollback is underway, meaning the in-progress slot may be written at any moment. */
+	UE_API bool IsSimulationInProgress() const;
+
+	/** Fetches info about all entries in this blackboard */
+	UE_API void GetEntryDebugInfo(TArray<FEntryDebugInfo>& OutEntries) const;
+
+	/** Returns a formatted string describing all entries in this blackboard */
+	UE_API FString GetEntryManifestDebugText() const;
+	
+	/** Returns a formatted string of sizing information based on the settings */
+	UE_API static FString DescribeSizingPolicy(const EntrySettings& Settings);
+	
+	/** Fetches info about a single entry. The "current" value may be inconsistent if queried concurrently with 
+	 * an active simulation. Safe to call concurrently with a predictive simulation.
+	 */
+	UE_API bool CaptureEntrySnapshot(FName EntryName, bool bIncludeAllSlots, FEntrySnapshot& OutSnapshot) const;
+	
+	/** Returns a formatted string describing a single entry. Has the same concurrency notes as @CaptureEntrySnapshot */
+	UE_API FString GetEntrySnapshotDebugText(FName EntryName, bool bIncludeAllSlots) const;
+
 private:
+	/** Formats an already-captured snapshot. This is run outside of capture-time synchronization. */
+	static FString FormatEntrySnapshotDebugText(const FEntrySnapshot& Snapshot, bool bIncludeAllSlots);
+
 	/** Store object by a named key, overwriting any existing object */
 	template<typename EntryT>
 	bool TrySet_External(FName ObjName, const EntryT& Obj)
 	{
 		// TODO: Verify this isn't happening mid-sim on the sim thread (_Internal should be used instead)
 
-		if (BlackboardEntry<EntryT>* Entry = static_cast<BlackboardEntry<EntryT>*>(FindEntry(ObjName)))
+		if (BlackboardEntry<EntryT>* Entry = FindTypedEntry<EntryT>(ObjName))
 		{
 			Entry->SetValueAtTime_External(Obj, CurrentSimTimeStamp);
 			return true;
@@ -383,7 +593,7 @@ private:
 	template<typename EntryT>
 	bool TryGet_External(FName ObjName, EntryT& OutFoundValue) const
 	{
-		if (BlackboardEntry<EntryT>* Entry = static_cast<BlackboardEntry<EntryT>*>(FindEntry(ObjName)))
+		if (BlackboardEntry<EntryT>* Entry = FindTypedEntry<EntryT>(ObjName))
 		{
 			return Entry->TryGetValueAtTime_External(CurrentSimTimeStamp, OutFoundValue);
 		}
@@ -397,7 +607,7 @@ private:
 	template<typename EntryT>
 	const EntryT* TryGetRef_External(FName ObjName) const
 	{
-		if (BlackboardEntry<EntryT>* Entry = static_cast<BlackboardEntry<EntryT>*>(FindEntry(ObjName)))
+		if (BlackboardEntry<EntryT>* Entry = FindTypedEntry<EntryT>(ObjName))
 		{
 			return Entry->TryGetRefAtTime_External(CurrentSimTimeStamp);
 		}
@@ -413,7 +623,7 @@ private:
 		check((bIsSimulationInProgress && (InProgressSimFrameThreadId == FPlatformTLS::GetCurrentThreadId())) || 
 			  (bIsRollbackInProgress && (InRollbackThreadId == FPlatformTLS::GetCurrentThreadId()))) ;
 
-		if (BlackboardEntry<EntryT>* Entry = static_cast<BlackboardEntry<EntryT>*>(FindEntry(ObjName)))
+		if (BlackboardEntry<EntryT>* Entry = FindTypedEntry<EntryT>(ObjName))
 		{
 			Entry->SetValueAtTime_Internal(Obj, InProgressSimTimeStamp);
 			return true;
@@ -428,7 +638,7 @@ private:
 		check((bIsSimulationInProgress && (InProgressSimFrameThreadId == FPlatformTLS::GetCurrentThreadId())) ||
 			  (bIsRollbackInProgress && (InRollbackThreadId == FPlatformTLS::GetCurrentThreadId())));
 
-		if (BlackboardEntry<EntryT>* Entry = static_cast<BlackboardEntry<EntryT>*>(FindEntry(ObjName)))
+		if (BlackboardEntry<EntryT>* Entry = FindTypedEntry<EntryT>(ObjName))
 		{
 			return Entry->TryGetValueAtTime_Internal(InProgressSimTimeStamp, OutFoundValue);
 		}
@@ -442,7 +652,7 @@ private:
 		check((bIsSimulationInProgress && (InProgressSimFrameThreadId == FPlatformTLS::GetCurrentThreadId())) ||
 			  (bIsRollbackInProgress && (InRollbackThreadId == FPlatformTLS::GetCurrentThreadId())));
 
-		if (BlackboardEntry<EntryT>* Entry = static_cast<BlackboardEntry<EntryT>*>(FindEntry(ObjName)))
+		if (BlackboardEntry<EntryT>* Entry = FindTypedEntry<EntryT>(ObjName))
 		{
 			return Entry->TryGetRefAtTime_Internal(InProgressSimTimeStamp);
 		}
@@ -455,9 +665,9 @@ private:
 	template<typename EntryT>
 	bool TrySet_Predictive(FName ObjName, const EntryT& Obj)
 	{
-		check(bIsPredictionInProgress && (InPredictionThreadId == FPlatformTLS::GetCurrentThreadId()));
+		check(InPredictionThreadId == FPlatformTLS::GetCurrentThreadId());
 
-		if (BlackboardEntry<EntryT>* Entry = static_cast<BlackboardEntry<EntryT>*>(FindEntry(ObjName)))
+		if (BlackboardEntry<EntryT>* Entry = FindTypedEntry<EntryT>(ObjName))
 		{
 			Entry->SetValueAtTime_Predictive(Obj, InProgressSimTimeStamp);
 			return true;
@@ -469,9 +679,9 @@ private:
 	template<typename EntryT>
 	bool TryGet_Predictive(FName ObjName, EntryT& OutFoundValue) const
 	{
-		check(bIsPredictionInProgress && (InPredictionThreadId == FPlatformTLS::GetCurrentThreadId()));
+		check(InPredictionThreadId == FPlatformTLS::GetCurrentThreadId());
 
-		if (BlackboardEntry<EntryT>* Entry = static_cast<BlackboardEntry<EntryT>*>(FindEntry(ObjName)))
+		if (BlackboardEntry<EntryT>* Entry = FindTypedEntry<EntryT>(ObjName))
 		{
 			return Entry->TryGetValueAtTime_Predictive(InProgressSimTimeStamp, OutFoundValue);
 		}
@@ -482,9 +692,9 @@ private:
 	template<typename EntryT>
 	const EntryT* TryGetRef_Predictive(FName ObjName) const
 	{
-		check(bIsPredictionInProgress && (InPredictionThreadId == FPlatformTLS::GetCurrentThreadId()));
+		check(InPredictionThreadId == FPlatformTLS::GetCurrentThreadId());
 
-		if (BlackboardEntry<EntryT>* Entry = static_cast<BlackboardEntry<EntryT>*>(FindEntry(ObjName)))
+		if (BlackboardEntry<EntryT>* Entry = FindTypedEntry<EntryT>(ObjName))
 		{
 			return Entry->TryGetRefAtTime_Predictive(InProgressSimTimeStamp);
 		}
@@ -504,6 +714,28 @@ private:
 		return nullptr;
 	}
 
+	template<typename EntryT>
+	BlackboardEntry<EntryT>* FindTypedEntry(FName EntryName) const
+	{
+		BlackboardEntryBase* FoundEntry = FindEntry(EntryName);
+		if (FoundEntry == nullptr)
+		{
+			return nullptr;
+		}
+
+#if !UE_BUILD_SHIPPING && !UE_BUILD_TEST
+		const FName RequestedTypeName(GetGeneratedTypeName<EntryT>());
+		if (!FoundEntry->HasMatchingType(RequestedTypeName))
+		{
+			UE_LOGF(LogMover, Error, "Cannot find blackboard entry named %ls as type %ls, because it holds type %ls. Treating it as missing.",
+				*EntryName.ToString(), *RequestedTypeName.ToString(), *FoundEntry->GetEntryTypeName().ToString());
+			return nullptr;
+		}
+#endif
+
+		return static_cast<BlackboardEntry<EntryT>*>(FoundEntry);
+	}
+
 
 public:	// Administration functions for keeping the blackboard in sync with the simulation
 
@@ -515,8 +747,9 @@ public:	// Administration functions for keeping the blackboard in sync with the 
 	UE_API void BeginRollback(const FMoverTimeStep& NewBaseTimeStep);	// NewBaseTimeStep represents the current time and the PENDING step that's next to be resimulated
 	UE_API void EndRollback();
 
-	// BeginPredictionFrame/EndPrediction: this is for predictive simulation that is temporary and can't rollback. Note there may be multiple calls to BeginPredictionFrame before a single call to EndPrediction.
-	UE_API void BeginPredictionFrame(const FMoverTimeStep& PendingTimeStep);	// Called to start a new prediction OR continue a sequential frame
+	// BeginPrediction/BeginPredictionFrame/EndPrediction: this is for predictive simulation that is temporary and can't rollback. Call BeginPrediction before calling BeginPredictionFrame multiple times. Finish with a single call to EndPrediction.
+	UE_API void BeginPrediction(); // Called to start a new series of predicted frames, blocking if another thread is already predicting
+	UE_API void BeginPredictionFrame(const FMoverTimeStep& PendingTimeStep);	// Called to start each sequential predicted frame
 	UE_API void EndPrediction();	// Called at the end of ALL prediction frames
 
 private:
@@ -528,15 +761,16 @@ private:
 	TMap<FName, TUniquePtr<BlackboardEntryBase>> EntryMap;
 
 
-	bool bIsSimulationInProgress = false;
+	// These are read by introspection from other threads to decide whether a slot is safe to inspect, so they must not tear
+	std::atomic<bool> bIsSimulationInProgress = false;
 	bool bIsResimulating = false;
-	uint32 InProgressSimFrameThreadId = 0;
+	std::atomic<uint32> InProgressSimFrameThreadId = 0;
 
-	bool bIsRollbackInProgress = false;
-	uint32 InRollbackThreadId = 0;
+	std::atomic<bool> bIsRollbackInProgress = false;
+	std::atomic<uint32> InRollbackThreadId = 0;
 
-	bool bIsPredictionInProgress = false;
-	uint32 InPredictionThreadId = 0;
+	mutable FTransactionallySafeRWLock PredictionSeriesLock;	// used to prevent multiple threads from predicting concurrently
+	std::atomic<uint32> InPredictionThreadId = 0;
 
 	EntryTimeStamp CurrentSimTimeStamp;	// this is the "committed" simulation time, and will lag behind InProgressSimTimeStamp while in the middle of a simulation frame
 	EntryTimeStamp InProgressSimTimeStamp;	// this is the sim time that's actively being used mid-simulation. It is only valid during a simulation step.

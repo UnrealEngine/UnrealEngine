@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "MetaHumanCharacterEditorMakeupTool.h"
 #include "MetaHumanCharacterEditorActor.h"
@@ -137,12 +138,14 @@ void UMetaHumanCharacterEditorMakeupTool::Shutdown(EToolShutdownType InShutdownT
 	UMetaHumanCharacter* Character = UE::ToolTarget::GetTargetMetaHumanCharacter(Target);
 	check(Character);
 
-	if (bActorWasModified)
+	// The subsystem is already gone when the tool is shut down at editor exit
+	UMetaHumanCharacterEditorSubsystem* Subsystem = UMetaHumanCharacterEditorSubsystem::Get();
+	if (bActorWasModified && Subsystem)
 	{
 		FMetaHumanCharacterMakeupSettings CurrentMakeupSettings;
 		MakeupProperties->CopyTo(CurrentMakeupSettings);
 
-		UMetaHumanCharacterEditorSubsystem::Get()->CommitMakeupSettings(Character, CurrentMakeupSettings);
+		Subsystem->CommitMakeupSettings(Character, CurrentMakeupSettings);
 
 		// Add the undo command
 		TUniquePtr<FMakeupToolCommandChange> CommandChange = MakeUnique<FMakeupToolCommandChange>(PreviousMakeupSettings, CurrentMakeupSettings, GetToolManager());

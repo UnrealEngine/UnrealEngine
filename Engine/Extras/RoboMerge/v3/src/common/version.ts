@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 import semver = require('semver')
 import { ContextualLogger } from './logger';
@@ -29,7 +30,7 @@ export class VersionReader {
             return JSON.parse(versionStr);
         }
         catch (err) {
-            throw new Error(`Please check Robomerge files. Error processing version.json: ${err.toString()}`)
+            throw new Error(`Please check Robomerge files. Error processing version.json: ${String(err)}`)
         }
     }
 
@@ -51,7 +52,7 @@ export class VersionReader {
             return packageSemVer
         }
         catch (err) {
-            throw new Error(`Please check Robomerge files. Error processing package.json: ${err.toString()}`)
+            throw new Error(`Please check Robomerge files. Error processing package.json: ${String(err)}`)
         }
     }
 

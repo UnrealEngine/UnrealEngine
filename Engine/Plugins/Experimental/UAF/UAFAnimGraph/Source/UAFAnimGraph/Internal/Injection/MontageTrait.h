@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -62,13 +63,17 @@ namespace UE::UAF
 
 		struct FMontageEvalTaskData
 		{
-			FMontageEvalTaskData(float InAnimPosition, UAnimSequence* InAnimSequence)
-				: AnimPosition(InAnimPosition)
+			FMontageEvalTaskData(const float InAnimPosition, UAnimSequence* InAnimSequence, bool InIsLooping, const FDeltaTimeRecord& InDeltaTimeRecord)
+				: bIsLooping(InIsLooping)
+				, AnimPosition(InAnimPosition)
+				, DeltaTimeRecord(InDeltaTimeRecord)
 				, WeakAnimationSequence(InAnimSequence)
 			{
 			}
 
+			bool bIsLooping = false;
 			float AnimPosition = 0.0f;
+			FDeltaTimeRecord DeltaTimeRecord = FDeltaTimeRecord();
 			TWeakObjectPtr<UAnimSequence> WeakAnimationSequence = nullptr;
 		};
 

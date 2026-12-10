@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Navigation/CrowdFollowingComponent.h"
 #include "NavigationSystem.h"
@@ -877,9 +878,24 @@ void UCrowdFollowingComponent::SetMoveSegment(int32 SegmentStartIndex)
 			RecastNavData->GetClosestPointOnPoly(NavMeshPath->PathCorridor[PathPartEndIdx], Path->GetPathPoints().Last().Location, CurrentTargetPt);
 		}
 
-		// not safe to read those directions yet, you have to wait until crowd manager gives you next corner of string pulled path
-		CrowdAgentMoveDirection = FVector::ZeroVector;
-		MoveSegmentDirection = FVector::ZeroVector;
+		// SegmentStartIndex > 0 only happens via SwitchToNextPathPart - other callers reset
+		// PathStartIndex through OnPathUpdated and land in the == 0 branch. On a mid-part
+		// transition the corridor is continuous, so preserving the prior direction for one
+		// frame is a close approximation and avoids a focus glitch on AIs with strafing
+		// disabled (GetMoveFocus falls back to GetForwardVector when the direction is zero).
+		if (SegmentStartIndex == 0)
+		{
+			// not safe to read those directions yet, you have to wait until crowd manager gives you next corner of string pulled path
+			CrowdAgentMoveDirection = FVector::ZeroVector;
+			MoveSegmentDirection = FVector::ZeroVector;
+		}
+		else
+		{
+			// Cached "near end of path" refers to the previous part; clear it so the
+			// preserved direction can't fire bMovedTooFar against the new part's target
+			// before ApplyCrowdAgentVelocity refreshes both.
+			bCanCheckMovingTooFar = false;
+		}
 
 		CurrentDestination.Set(Path->GetBaseActor(), CurrentTargetPt);
 

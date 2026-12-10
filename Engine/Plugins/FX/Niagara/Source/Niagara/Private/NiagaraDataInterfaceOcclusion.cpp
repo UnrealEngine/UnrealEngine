@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "NiagaraDataInterfaceOcclusion.h"
 #include "Containers/StridedView.h"
@@ -11,6 +12,7 @@
 #include "SceneView.h"
 #include "Internationalization/Internationalization.h"
 #include "SceneManagement.h"
+#include "SystemTextures.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(NiagaraDataInterfaceOcclusion)
 
@@ -235,7 +237,8 @@ void UNiagaraDataInterfaceOcclusion::SetShaderParameters(const FNiagaraDataInter
 		FRDGTextureRef CloudTexture = View && View->State ? View->State->GetVolumetricCloudTexture(Context.GetGraphBuilder()) : nullptr;
 		if (CloudTexture == nullptr)
 		{
-			CloudTexture = Context.GetComputeDispatchInterface().GetBlackTexture(Context.GetGraphBuilder(), ETextureDimension::Texture2D);
+			const FRDGSystemTextures& SystemTextures = FRDGSystemTextures::Get(Context.GetGraphBuilder());
+			CloudTexture = SystemTextures.BlackAlphaOne;
 		}
 		ShaderParameters->CloudVolumetricTexture = CloudTexture;
 		ShaderParameters->CloudVolumetricTextureUVScale = View && View->State ? View->State->GetVolumetricCloudTextureUVScale() : FVector2f(1.0f, 1.0f);

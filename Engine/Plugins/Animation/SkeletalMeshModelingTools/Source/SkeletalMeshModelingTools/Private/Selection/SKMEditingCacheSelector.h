@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -28,6 +29,7 @@ public:
 	const UE::Geometry::FDynamicSubmesh3* IsolationSubmeshMapping = nullptr;
 	const UE::Geometry::FGroupTopology* PreviewGroupTopology = nullptr;
 	UE_API virtual void BeginTransform(const UE::Geometry::FGeometrySelection& Selection) override;
+	UE_API TArray<int32> GetTransformedEditingMeshVertices() const;
 };
 
 class FSkeletalMeshEditingCachePolygroupTransformer : public FDynamicMeshPolygroupTransformer
@@ -36,6 +38,7 @@ public:
 	const UE::Geometry::FDynamicSubmesh3* IsolationSubmeshMapping = nullptr;
 	const UE::Geometry::FGroupTopology* PreviewGroupTopology = nullptr;
 	UE_API virtual void BeginTransform(const UE::Geometry::FGeometrySelection& Selection) override;
+	UE_API TArray<int32> GetTransformedEditingMeshVertices() const;
 };
 
 
@@ -70,6 +73,7 @@ public:
 	// --- Lifecycle ---
 
 	UE_API virtual void Shutdown() override;
+	UE_API virtual bool Restore() override;
 
 	// --- Selection topology overrides (use EditingMesh) ---
 
@@ -100,11 +104,17 @@ public:
 
 	// --- Rendering overrides (remap editing IDs to preview IDs for visualization) ---
 
-	UE_API virtual void AccumulateSelectionElements(
-		const FGeometrySelection& Selection,
-		FGeometrySelectionElements& Elements,
-		bool bTransformToWorld,
-		UE::Geometry::EEnumerateSelectionMapping Flags = UE::Geometry::EEnumerateSelectionMapping::Default) override;
+	/** Also passes the preview mesh component, which is what the visualizer draws over. */
+	UE_API virtual TScriptInterface<IGeometrySelectionVisualizer> CreateVisualizer(UObject* Outer, UWorld* World) override;
+
+	UE_API virtual void UpdateVisualizerSelection(
+		IGeometrySelectionVisualizer* InVisualizer,
+		const FGeometrySelection& Selection) override;
+
+	UE_API virtual void UpdateVisualizerHover(
+		IGeometrySelectionVisualizer* InVisualizer,
+		const TOptional<FInputDeviceRayQueryInfo>& HoverRayInfo,
+		const FGeometrySelection& CurrentSelection) override;
 
 	UE_API virtual void AccumulateSelectionBounds(
 		const FGeometrySelection& Selection,
@@ -119,13 +129,14 @@ public:
 	// --- Raycast overrides (hit preview mesh, emit editing-mesh IDs) ---
 
 	UE_API virtual void UpdateSelectionViaRaycast(
-		const FWorldRayQueryInfo& RayInfo,
+		const FInputDeviceRayQueryInfo& RayInfo,
 		FGeometrySelectionEditor& SelectionEditor,
 		const FGeometrySelectionUpdateConfig& UpdateConfig,
 		FGeometrySelectionUpdateResult& ResultOut) override;
 
+	UE_DEPRECATED_OVERRIDE(5.9, "Use UpdateVisualizerHover to drive hover highlighting instead.")
 	UE_API virtual void GetSelectionPreviewForRaycast(
-		const FWorldRayQueryInfo& RayInfo,
+		const FInputDeviceRayQueryInfo& RayInfo,
 		FGeometrySelectionEditor& PreviewEditor) override;
 
 	UE_API virtual void UpdateSelectionViaShape(
@@ -134,35 +145,53 @@ public:
 		const FGeometrySelectionUpdateConfig& UpdateConfig,
 		FGeometrySelectionUpdateResult& ResultOut) override;
 
+	UE_API virtual void UpdateSelectionViaRectangleMarquee(
+		const FRectangleMarqueeQueryInfo& RectangleMarqueeInfo,
+		FGeometrySelectionEditor& SelectionEditor,
+		const FGeometrySelectionUpdateConfig& UpdateConfig,
+		FGeometrySelectionUpdateResult& ResultOut) override;
+
+	UE_API virtual void UpdateSelectionViaPolyLassoMarquee(
+		const FPolyLassoMarqueeQueryInfo& PolyLassoMarqueeInfo,
+		FGeometrySelectionEditor& SelectionEditor,
+		const FGeometrySelectionUpdateConfig& UpdateConfig,
+		FGeometrySelectionUpdateResult& ResultOut) override;
+
+	// --- Loop override (walks the preview mesh while isolated, emits editing-mesh IDs) ---
+
+	PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
+	UE_EXPERIMENTAL(5.9, "Loop selection is experimental while the API is under active development.")
+	UE_API virtual void UpdateSelectionViaLoop(
+		uint64 FromElement,
+		uint64 ToElement,
+		FGeometrySelectionEditor& SelectionEditor,
+		FGeometrySelectionUpdateResult& ResultOut) override;
+	PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
+
 	// --- Transformation ---
 
 	UE_API virtual IGeometrySelectionTransformer* InitializeTransformation(const FGeometrySelection& Selection) override;
 	UE_API virtual void ShutdownTransformation(IGeometrySelectionTransformer* Transformer) override;
 
 protected:
-	// --- Raycast sub-method overrides ---
-
-	UE_API virtual void UpdateSelectionViaRaycast_MeshTopology(
-		const FWorldRayQueryInfo& RayInfo,
-		FGeometrySelectionEditor& SelectionEditor,
-		const FGeometrySelectionUpdateConfig& UpdateConfig,
-		FGeometrySelectionUpdateResult& ResultOut) override;
-
-	UE_API virtual void UpdateSelectionViaRaycast_GroupEdges(
-		const FWorldRayQueryInfo& RayInfo,
-		FGeometrySelectionEditor& SelectionEditor,
-		const FGeometrySelectionUpdateConfig& UpdateConfig,
-		FGeometrySelectionUpdateResult& ResultOut) override;
-
 	// --- Editing Mesh State ---
 
 	TWeakObjectPtr<UDynamicMesh> EditingMesh;
 	FDelegateHandle EditingMesh_OnMeshChangedHandle;
 	FGeometryIdentifier EditingMeshIdentifier;
 	TPimplPtr<UE::Geometry::FGroupTopology> EditingGroupTopology;
+	// Set while CommitMeshTransform writes to the editing mesh; such commits never change topology.
+	bool bCommittingVertexOnlyEdit = false;
 
 	UE_API const UE::Geometry::FGroupTopology* GetEditingMeshGroupTopology();
 	UE_API void InvalidateEditingMeshCaches();
+
+	// --- Preview Group Topology ---
+
+	/** Replaces the base class preview mesh-changed binding so the preview group topology is rebuilt right after it is reset. */
+	UE_API void BindPreviewMeshChangedHandler();
+	/** While isolated, fills an empty preview group topology with the editing mesh corners forced, keeping corners and group edges one-to-one with the editing topology. */
+	UE_API void RebuildPreviewGroupTopologyIfNeeded();
 
 	// --- Submesh Mapping ---
 
@@ -190,7 +219,7 @@ protected:
 	TWeakObjectPtr<USkeletalMeshEditingCache> WeakEditingCache;
 	TFunction<FName()> GetEditingMorphTargetFunc;
 	TSharedPtr<FBasicDynamicMeshSelectionTransformer> ActiveTransformer;
-	UE_API void CommitMeshTransform();
+	UE_API void CommitMeshTransform(const TArray<int32>& TransformedEditingMeshVertices);
 
 	friend class FSkeletalMeshEditingCacheSelectorFactory;
 };

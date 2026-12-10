@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "MediaPlateModule.h"
 
@@ -12,16 +13,20 @@ UMediaPlayer* FMediaPlateModule::GetMediaPlayer(UObject* Object, UObject*& Playe
 {
 	UMediaPlayer* MediaPlayer = nullptr;
 
-	// Is this a media plate?
-	AMediaPlate* MediaPlate = Cast<AMediaPlate>(Object);
-	if (MediaPlate != nullptr)
+	// Is this a media plate or its component?
+	UMediaPlateComponent* MediaPlateComponent = Cast<UMediaPlateComponent>(Object);
+	if (MediaPlateComponent == nullptr)
 	{
-		UMediaPlateComponent* MediaPlateComponent = MediaPlate->MediaPlateComponent;
-		if (MediaPlateComponent != nullptr)
+		if (AMediaPlate* MediaPlate = Cast<AMediaPlate>(Object))
 		{
-			MediaPlayer = MediaPlateComponent->GetMediaPlayer();
-			PlayerProxy = MediaPlateComponent;
+			MediaPlateComponent = MediaPlate->MediaPlateComponent;
 		}
+	}
+
+	if (MediaPlateComponent != nullptr)
+	{
+		MediaPlayer = MediaPlateComponent->GetMediaPlayer();
+		PlayerProxy = MediaPlateComponent;
 	}
 
 	return MediaPlayer;

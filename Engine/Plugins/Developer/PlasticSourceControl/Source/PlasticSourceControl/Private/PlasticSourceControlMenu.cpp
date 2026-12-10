@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "PlasticSourceControlMenu.h"
 
@@ -74,9 +75,13 @@ void FPlasticSourceControlMenu::ExtendToolbarWithStatusBarWidget()
 	UToolMenu* ToolbarMenu = UToolMenus::Get()->ExtendMenu("LevelEditor.StatusBar.ToolBar");
 	FToolMenuSection& Section = ToolbarMenu->AddSection("Unity Version Control", FText::GetEmpty(), FToolMenuInsert("SourceControl", EToolMenuInsertType::Before));
 
-	Section.AddEntry(
-		FToolMenuEntry::InitWidget("UnityVersionControlStatusBar", SNew(SPlasticSourceControlStatusBar), FText::GetEmpty(), true, false)
-	);
+	Section.AddDynamicEntry("UnityVersionControlStatusBar", FNewToolMenuSectionDelegate::CreateLambda(
+		[](FToolMenuSection& InSection)
+		{
+			InSection.AddEntry(
+				FToolMenuEntry::InitWidget("UnityVersionControlStatusBar", SNew(SPlasticSourceControlStatusBar), FText::GetEmpty(), true, false)
+			);
+		}));
 }
 
 void FPlasticSourceControlMenu::ExtendRevisionControlMenu()

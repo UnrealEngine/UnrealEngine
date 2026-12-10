@@ -1,31 +1,26 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "PreflightService.h"
+
 #include "GenericPlatform/GenericPlatformProcess.h"
 #include "HttpModule.h"
 #include "Interfaces/IHttpResponse.h"
-#include "JsonObjectConverter.h"
-#include "Misc/Paths.h"
-#include "Modules/ModuleManager.h"
-#include "Serialization/JsonSerializer.h"
-#include "Widgets/Docking/SDockTab.h"
 #include "Internationalization/Regex.h"
-#include "Widgets/Input/SCheckBox.h"
-#include "Widgets/Input/SButton.h"
-#include "Widgets/Text/STextBlock.h"
+#include "JsonObjectConverter.h"
+#include "PlatformHttp.h"
+#include "Widgets/Docking/SDockTab.h"
 
-#include "CommandLine/CmdLineParameters.h"
-#include "Logic/Services/Interfaces/ISubmitToolExtensions.h"
-#include "Configuration/Configuration.h"
-#include "Logic/Services/Interfaces/ISTSourceControlService.h"
-#include "Logic/Services/Interfaces/ICredentialsService.h"
-#include "Logic/Services/Interfaces/ITagService.h"
 #include "Logging/SubmitToolLog.h"
+#include "Logic/Services/Interfaces/ICredentialsService.h"
+#include "Logic/Services/Interfaces/ISTSourceControlService.h"
+#include "Logic/Services/Interfaces/ISubmitToolExtensions.h"
+#include "Logic/Services/Interfaces/ITagService.h"
+#include "Logic/Services/Interfaces/ITelemetryService.h"
 #include "Models/ModelInterface.h"
 #include "Models/SubmitToolUserPrefs.h"
-#include "Telemetry/TelemetryService.h"
 #include "Parameters/SubmitToolParameters.h"
-#include "SubmitToolUtils.h"
+#include "Utils/SubmitToolUtils.h"
 
 FPreflightService::FPreflightService(
 	const FHordeParameters& InSettings,
@@ -68,7 +63,8 @@ bool FPreflightService::Tick(float DeltaTime)
 
 			//////////////////////////////////////////////////
 		case EPreflightServiceState::StartPreflight:
-			StartPreflight();
+			StartPreflight(TemplateId);
+			TemplateId.Reset();
 			break;
 
 			//////////////////////////////////////////////////
@@ -93,21 +89,7 @@ TMap<FString, FStringFormatArg> FPreflightService::GetFormatParameters(const FSt
 	FormatMap.Add(TEXT("Stream"), StreamName);
 	FormatMap.Add(TEXT("Template"), InTemplate);
 	FormatMap.Add(TEXT("AdditionalTasks"), FString());
-
-
-	if (InTemplate.IsEmpty())
-	{
-		FPreflightTemplateDefinition Template;
-		if(SelectPreflightTemplate(Template))
-		{
-			FormatMap[TEXT("Template")] = Template.Template;
-			FormatMap[TEXT("AdditionalTasks")] = GetAdditionalTasksString(Template);
-		}
-		else
-		{
-			FormatMap[TEXT("Template")] = Definition.DefaultPreflightTemplate;
-		}
-	}
+	FormatMap.Add(TEXT("QueryParams"), FString());
 
 	return FormatMap;
 }
@@ -506,7 +488,7 @@ void FPreflightService::FetchUnlinkedPreflight(const FString& InPreflightId, boo
 	UnlinkedPFRequest->ProcessRequest();
 }
 
-void FPreflightService::StartPreflight()
+void FPreflightService::StartPreflight(const FString& InTemplateId)
 {
 	const TArray<FSCFileRef>& ShelvedFiles = ServiceProvider.Pin()->GetService<IChangelistService>()->GetShelvedFilesInCL();
 
@@ -517,18 +499,38 @@ void FPreflightService::StartPreflight()
 		return;
 	}
 
-	FString StartPreflightUrl = FString::Format(*Definition.StartPreflightURLFormat, GetFormatParameters(TemplateId));
-	TemplateId = FString();
+	TMap<FString, FStringFormatArg> FormatMap = GetFormatParameters(InTemplateId);
+
+	if (InTemplateId.IsEmpty())
+	{
+		FPreflightTemplateDefinition Template;
+		if (SelectPreflightTemplate(Template))
+		{
+			FormatMap[TEXT("Template")] = Template.Template;
+			FormatMap[TEXT("AdditionalTasks")] = GetAdditionalTasksString(Template);
+			FormatMap[TEXT("QueryParams")] = GetQueryParamsString(Template);
+		}
+		else
+		{
+			FormatMap[TEXT("Template")] = Definition.DefaultPreflightTemplate;
+		}
+	}
+
+	FString StartPreflightUrl = FString::Format(*Definition.StartPreflightURLFormat, FormatMap);
 
 	// If for some reason, our preflight settings are missing, this will be empty, let's not popup a browser with nothing in it
 	if(!StartPreflightUrl.IsEmpty())
 	{
 		UE_LOGF(LogSubmitTool, Log, "Preflight: Starting preflight with URL: \"%ls\"", *StartPreflightUrl);
 
-		FTelemetryService::Get()->CustomEvent(TEXT("SubmitTool.PreflightLaunched"), MakeAnalyticsEventAttributeArray(
-			TEXT("PreflightURL"), StartPreflightUrl,
-			TEXT("Stream"), StreamName
-		));
+		if (TSharedPtr<ITelemetryService> TelemetryService = ServiceProvider.Pin()->GetService<ITelemetryService>())
+		{
+			TelemetryService->CustomEvent(TEXT("SubmitTool.PreflightLaunched"), MakeAnalyticsEventAttributeArray(
+				TEXT("PreflightURL"), StartPreflightUrl,
+				TEXT("Template"), FString::Format(TEXT("{Template}"), FormatMap),
+				TEXT("Stream"), StreamName
+			));
+		}
 
 		FPlatformProcess::LaunchURL(*StartPreflightUrl, nullptr, nullptr);
 		State = EPreflightServiceState::Idle;
@@ -594,7 +596,7 @@ TArray<const FPreflightData*> FPreflightService::GetTaggedPreflights() const
 	return FoundPreflights;
 }
 
-bool FPreflightService::SelectPreflightTemplate(FPreflightTemplateDefinition& OutTemplate) const
+bool FPreflightService::SelectPreflightTemplate(FPreflightTemplateDefinition& OutTemplate, bool bCheckShelveInstead) const
 {
 	TSharedPtr<IChangelistService> ChangelistService = ServiceProvider.Pin()->GetService<IChangelistService>();
 
@@ -630,7 +632,7 @@ bool FPreflightService::SelectPreflightTemplate(FPreflightTemplateDefinition& Ou
 	return false;
 }
 
-FString FPreflightService::GetAdditionalTasksString(const FPreflightTemplateDefinition& InTemplate) const
+FString FPreflightService::GetAdditionalTasksString(const FPreflightTemplateDefinition& InTemplate, bool bCheckShelveInstead) const
 {
 	TStringBuilder<256> AdditionalTaskStrBuilder;
 	const FString BaseString = TEXT("&id-additional-tasks.");
@@ -656,6 +658,49 @@ FString FPreflightService::GetAdditionalTasksString(const FPreflightTemplateDefi
 
 	return AdditionalTaskStrBuilder.ToString();
 }
+
+FString FPreflightService::GetQueryParamsString(const FPreflightTemplateDefinition& InTemplate, bool bCheckShelveInstead) const
+{
+	TStringBuilder<256> QueryParamsStrBuilder;
+	TSharedPtr<IChangelistService> ChangelistService = ServiceProvider.Pin()->GetService<IChangelistService>();
+
+	const TArray<FSCFileRef>& FilesInCl = bCheckShelveInstead ? ChangelistService->GetShelvedFilesInCL() : ChangelistService->GetFilesInCL();
+
+	for (const FPreflightQueryParam& QueryParam : InTemplate.QueryParams)
+	{
+		bool bApplyParameter = QueryParam.RegexPath.IsEmpty();
+
+		if (!bApplyParameter)
+		{
+			FString RegexPat = QueryParam.RegexPath.Replace(TEXT("$(StreamRoot)"), *StreamName, ESearchCase::IgnoreCase);
+			FRegexPattern Pattern = FRegexPattern(RegexPat, ERegexPatternFlags::CaseInsensitive);
+			for (const FSCFileRef& File : FilesInCl)
+			{
+				FRegexMatcher regex = FRegexMatcher(Pattern, File->GetDepotPath());
+				if (regex.FindNext())
+				{
+					bApplyParameter = true;
+					break;
+				}
+			}
+		}
+
+		if (bApplyParameter)
+		{
+			QueryParamsStrBuilder.Append(TEXT("&"));
+			QueryParamsStrBuilder.Append(QueryParam.Key);
+			if (!QueryParam.Value.IsEmpty())
+			{
+				QueryParamsStrBuilder.Append(TEXT("="));
+				QueryParamsStrBuilder.Append(FPlatformHttp::UrlEncode(QueryParam.Value));
+			}
+		}
+	}
+
+	return QueryParamsStrBuilder.ToString();
+}
+
+
 
 void FPreflightService::RefreshStreamName()
 {
@@ -715,5 +760,5 @@ EDialogFactoryResult FPreflightService::ShowUpdatePreflightTagDialog() const
 	const FText TextTitle = FText::FromString(FString::Printf(TEXT("Preflight CL %s: Newer preflight available"), *ServiceProvider.Pin()->GetService<IChangelistService>()->GetCLID()));
 	const FText TextDescription = FText::FromString(FString::Printf(TEXT("There is a newer preflight for this changelist:\n<a id=\"browser\" style=\"Hyperlink\" href=\"%sjob/%s\">%s - %s</>\n\nDo you want to update the #preflight tag?"), *Definition.HordeServerAddress, *HordePreflights->PreflightList[0].ID, *HordePreflights->PreflightList[0].Name, *HordePreflights->PreflightList[0].ID));
 
-	return FDialogFactory::ShowDialog(TextTitle, TextDescription, TArray<FString>{ TEXT("Update Tag Value"), TEXT("Cancel") }, FSubmitToolUtils::BuildUserPrefCheckboxUI(FSubmitToolUserPrefs::Get()->bAutoUpdatePreflight, FText::FromString(TEXT("Always update, Don't ask again"))));
+	return ServiceProvider.Pin()->GetService<IDialogService>()->ShowDialog(TextTitle, TextDescription, TArray<FString>{ TEXT("Update Tag Value"), TEXT("Cancel") }, FSubmitToolUtils::BuildUserPrefCheckboxUI(FSubmitToolUserPrefs::Get()->bAutoUpdatePreflight, FText::FromString(TEXT("Always update, Don't ask again"))));
 }

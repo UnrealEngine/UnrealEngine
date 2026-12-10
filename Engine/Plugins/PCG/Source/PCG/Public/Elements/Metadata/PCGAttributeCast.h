@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -38,6 +39,7 @@ public:
 #endif
 	virtual bool HasDynamicPins() const override { return true; }
 	virtual FString GetAdditionalTitleInformation() const override;
+	UE_DEPRECATED_OVERRIDE(5.4, "AdditionalTaskName is deprecated and is replaced with GetAdditionalTitleInformation.")
 	virtual FName AdditionalTaskName() const override;
 	virtual void ApplyPreconfiguredSettings(const FPCGPreConfiguredSettingsInfo& PreconfiguredInfo) override;
 	virtual FPCGElementPtr CreateElement() const override;

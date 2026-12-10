@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "FloatRangeColumnEditor.h"
 
@@ -95,6 +96,7 @@ TSharedRef<SWidget> CreateFloatRangeColumnWidget(UChooserTable* Chooser, FChoose
 					const FScopedTransaction Transaction(LOCTEXT("Edit Min Value", "Edit Min Value"));
 					Chooser->Modify(true);
 					FloatRangeColumn->RowValues[Row].Min = NewValue;
+					Chooser->PostEditChange();
 				}
 			})
 		]
@@ -136,6 +138,7 @@ TSharedRef<SWidget> CreateFloatRangeColumnWidget(UChooserTable* Chooser, FChoose
 					const FScopedTransaction Transaction(LOCTEXT("Edit Max", "Edit Max Value"));
 					Chooser->Modify(true);
 					FloatRangeColumn->RowValues[Row].Max = NewValue;
+					Chooser->PostEditChange();
 				}
 			})
 		]

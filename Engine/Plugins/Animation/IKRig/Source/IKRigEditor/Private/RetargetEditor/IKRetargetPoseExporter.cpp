@@ -1,4 +1,5 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "RetargetEditor/IKRetargetPoseExporter.h"
 
@@ -264,48 +265,13 @@ FReply FIKRetargetPoseExporter::ImportPoseAsset() const
 		return FReply::Handled();
 	}
 
-	// get pelvis bone name
-	const FName PelvisBoneName = IKRig->GetPelvis();
-
-	// get transforms of loaded pose
-	TArray<FTransform> LocalBoneTransformFromPose;
-	PoseAsset->GetFullPose(IndexOfPoseToImport, LocalBoneTransformFromPose);
-
-	// create a new retarget pose to store the data from the selected retarget pose asset
-	const FName NewPoseName = ControllerPtr->AssetController->CreateRetargetPose(FName(PoseAsset->GetName()), SourceOrTarget);
-	FIKRetargetPose& NewPose = ControllerPtr->AssetController->GetRetargetPoses(SourceOrTarget)[NewPoseName];
-	
-	// iterate over all bones in the reference skeleton and compare against bone in the pose asset
-	// store sparse set of deltas in the new retarget pose 
-	FReferenceSkeleton& RefSkeleton = Mesh->GetRefSkeleton();
-	const TArray<FTransform>& RefPose = RefSkeleton.GetRefBonePose();
-	for (int32 BoneIndex=0; BoneIndex<RefSkeleton.GetNum(); ++BoneIndex)
+	// create a new retarget pose from the selected pose (the scripting API does the import, so both give the same pose)
+	const FName NewPoseName = ControllerPtr->AssetController->ImportRetargetPoseFromPoseAsset(PoseAsset, NameOfPoseToImport, SourceOrTarget, FName(PoseAsset->GetName()));
+	if (NewPoseName.IsNone())
 	{
-		const FName BoneName = RefSkeleton.GetBoneName(BoneIndex);
-		const int32 PoseTrackIndex = PoseAsset->GetTrackIndexByName(BoneName);
-		if (PoseTrackIndex == INDEX_NONE)
-		{
-			continue;
-		}
-		
-		// record a global space translation offset for the root bone
-		if (BoneName == PelvisBoneName)
-		{
-			FTransform GlobalRefTransform = FAnimationRuntime::GetComponentSpaceTransform(RefSkeleton, RefPose, BoneIndex);
-			FTransform GlobalImportedTransform = PoseAsset->GetComponentSpaceTransform(BoneName, LocalBoneTransformFromPose);
-			NewPose.SetRootTranslationDelta(GlobalImportedTransform.GetLocation() - GlobalRefTransform.GetLocation());
-		}
-		
-		// record a local space delta rotation (if there is one)
-		const FTransform& LocalRefTransform = RefPose[BoneIndex];
-		const FTransform& LocalImportedTransform = LocalBoneTransformFromPose[PoseTrackIndex];
-		const FQuat DeltaRotation = LocalRefTransform.GetRotation().Inverse() * LocalImportedTransform.GetRotation();
-		const double DeltaAngle = FMath::RadiansToDegrees(DeltaRotation.GetAngle());
-		constexpr double MinAngleThreshold = 0.05;
-		if (DeltaAngle >= MinAngleThreshold)
-		{
-			NewPose.SetDeltaRotationForBone(BoneName, DeltaRotation);
-		}
+		const FText Message = LOCTEXT("ImportFailedPoseRefused", "The pose could not be imported as a retarget pose (see the Output Log). Import aborted.");
+		NotifyUser(Message, SNotificationItem::CS_Fail);
+		return FReply::Handled();
 	}
 
 	// update view with new pose
@@ -552,76 +518,16 @@ FReply FIKRetargetPoseExporter::OnImportPoseFromSequence()
 		return FReply::Handled();
 	}
 	
-	// ensure we evaluate the source animation using the skeletal mesh proportions that were evaluated in the viewport
-	FAnimPoseEvaluationOptions EvaluationOptions = FAnimPoseEvaluationOptions();
-	EvaluationOptions.OptionalSkeletalMesh = Mesh;
-	
-	// evaluate the sequence at the desired frame
-	FAnimPose ImportedPose;
-	FrameOfSequenceToImport = FMath::Clamp(FrameOfSequenceToImport, 0, AnimSequence->GetNumberOfSampledKeys());
-	UAnimPoseExtensions::GetAnimPoseAtFrame(AnimSequence, FrameOfSequenceToImport, EvaluationOptions, ImportedPose);
+	// keep the frame within the sequence (a frame past the end evaluates as the last one)
+	FrameOfSequenceToImport = FMath::Clamp(FrameOfSequenceToImport, 0, FMath::Max(0, AnimSequence->GetNumberOfSampledKeys() - 1));
 
-	// create a new retarget pose to hold imported data
-	const FName NewPose = ControllerPtr->AssetController->CreateRetargetPose(FName(ImportedPoseName.ToString()), SourceOrTarget);
-
-	// record delta pose for all bones being retargeted
-	FIKRetargetPose& ImportedRetargetPose = ControllerPtr->AssetController->GetRetargetPoses(SourceOrTarget)[NewPose];
-	
-	// get all imported bone transforms and record them in the retarget pose
-	const FReferenceSkeleton& RefSkeleton = Mesh->GetRefSkeleton();
-	const TArray<FTransform>& RefPose = RefSkeleton.GetRefBonePose();
-	int32 NumBones = RefSkeleton.GetNum();
-	const FName PelvisBoneName = ControllerPtr->AssetController->GetPelvisBone(ControllerPtr->GetSourceOrTarget());
-	for (int32 BoneIndex = 0; BoneIndex < NumBones; BoneIndex++)
+	// create a new retarget pose from the frame (the scripting API does the import, so both give the same pose)
+	const FName NewPose = ControllerPtr->AssetController->ImportRetargetPoseFromAnimSequence(AnimSequence, FrameOfSequenceToImport, SourceOrTarget, FName(ImportedPoseName.ToString()));
+	if (NewPose.IsNone())
 	{
-		const FName& BoneName = RefSkeleton.GetBoneName(BoneIndex);
-		
-		// if this is the pelvis, we want to record the translation delta as well
-		if (BoneName == PelvisBoneName)
-		{
-			const FTransform GlobalTransformImported = UAnimPoseExtensions::GetBonePose(ImportedPose, BoneName, EAnimPoseSpaces::World);
-			const FTransform GlobalTransformReference = UAnimPoseExtensions::GetRefBonePose(ImportedPose, BoneName, EAnimPoseSpaces::World);
-			const FVector TranslationDelta = GlobalTransformImported.GetLocation() - GlobalTransformReference.GetLocation();
-			ImportedRetargetPose.SetRootTranslationDelta(TranslationDelta);
-
-			// rotation offsets are interpreted as relative to the parent (local), but in the case of the pelvis bone,
-			// when we generate the retarget pose, it's parents will be left at ref pose, so we need to generate a local
-			// rotation offset relative to the ref pose parent, NOT the (potentially) posed parent transform from the animation.
-			FTransform GlobalParentTransformInRefPose = FTransform::Identity;
-			const int32 ParentIndex = RefSkeleton.GetParentIndex(BoneIndex);
-			if (ParentIndex != INDEX_NONE)
-			{
-				const FName& ParentBoneName = RefSkeleton.GetBoneName(ParentIndex);
-				GlobalParentTransformInRefPose = UAnimPoseExtensions::GetRefBonePose(ImportedPose, ParentBoneName, EAnimPoseSpaces::World);
-			}
-
-			// this is a bit crazy, but we have to generate a delta rotation in the local space of the pelvis
-			// bone while treating the root bone as being in global space since the retarget pose does not consider any
-			// bones above it.
-			const FQuat GlobalDeltaRotation = GlobalTransformImported.GetRotation() * GlobalTransformReference.GetRotation().Inverse();
-			const FQuat BoneGlobalOrig = GlobalTransformReference.GetRotation();
-			const FQuat BoneGlobalPlusOffset = GlobalDeltaRotation * BoneGlobalOrig;
-			const FQuat ParentInv = GlobalParentTransformInRefPose.GetRotation().Inverse();
-			const FQuat BoneLocal = ParentInv * BoneGlobalOrig;
-			const FQuat BoneLocalPlusOffset = ParentInv * BoneGlobalPlusOffset;
-			const FQuat BoneLocalOffset = BoneLocal * BoneLocalPlusOffset.Inverse();
-			
-			ImportedRetargetPose.SetDeltaRotationForBone(BoneName, BoneLocalOffset.Inverse());
-		}
-		else
-		{
-			// record the delta rotation
-			const FTransform LocalTransformImported = UAnimPoseExtensions::GetBonePose(ImportedPose, BoneName, EAnimPoseSpaces::Local);
-			const FTransform LocalTransformReference = RefPose[BoneIndex];
-			const FQuat DeltaRotation = LocalTransformReference.GetRotation().Inverse() * LocalTransformImported.GetRotation();
-			// only if it's different than the ref pose
-			const double DeltaAngle = FMath::RadiansToDegrees(DeltaRotation.GetAngle());
-			constexpr double MinAngleThreshold = 0.05;
-			if (DeltaAngle >= MinAngleThreshold)
-			{
-				ImportedRetargetPose.SetDeltaRotationForBone(BoneName, DeltaRotation);
-			}
-		}
+		const FText Message = LOCTEXT("ImportFailedSeqRefused", "The sequence could not be imported as a retarget pose (see the Output Log). Import aborted.");
+		NotifyUser(Message, SNotificationItem::CS_Fail);
+		return FReply::Handled();
 	}
 
 	// notify user of new pose

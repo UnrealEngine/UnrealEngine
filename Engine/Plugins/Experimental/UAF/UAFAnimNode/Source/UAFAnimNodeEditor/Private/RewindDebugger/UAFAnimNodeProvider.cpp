@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "UAFAnimNodeProvider.h"
 
@@ -19,11 +20,14 @@ FUAFAnimNodeProvider::FUAFAnimNodeProvider(TraceServices::IAnalysisSession& InSe
 {
 }
 
-void FUAFAnimNodeProvider::AppendAnimOpList(double ProfileTime, double RecordingTime, uint64 OuterObjectId, uint64 GraphInstanceId, const TArrayView<const uint8>& ListData)
+void FUAFAnimNodeProvider::AppendAnimOpList(double ProfileTime, double RecordingTime, uint64 OuterObjectId, uint64 GraphInstanceId, const TArrayView<const uint64>& OpList)
 {
 	EditAccessCheck();
 
-	EvaluationGraphs.Add(OuterObjectId, GraphInstanceId);
+	if (!EvaluationGraphs.FindPair(OuterObjectId, GraphInstanceId))
+	{
+		EvaluationGraphs.Add(OuterObjectId, GraphInstanceId);
+	}
 
 	const TSharedRef<FAnimOpData>* Data = AnimOpData.Find(GraphInstanceId);
 	if (Data == nullptr)
@@ -34,13 +38,13 @@ void FUAFAnimNodeProvider::AppendAnimOpList(double ProfileTime, double Recording
 		Data = AnimOpData.Find(GraphInstanceId);
 	}
 
-	if (!ListData.IsEmpty())
+	if (!OpList.IsEmpty())
 	{
-		(*Data)->AnimOpTimeline.AppendEvent(ProfileTime, TArray<uint8>(ListData));
+		(*Data)->AnimOpTimeline.AppendEvent(ProfileTime, TArray<uint64>(OpList));
 	}
 }
 
-void FUAFAnimNodeProvider::AppendAnimNodeUpdate(double ProfileTime, double RecordingTime, uint64 RootGraphId, uint64 NodeId, uint64 ParentNodeId, float TotalWeight)
+void FUAFAnimNodeProvider::AppendAnimNodeUpdate(double ProfileTime, double RecordingTime, uint64 RootGraphId, uint64 NodeId, uint64 ParentNodeId)
 {
 	EditAccessCheck();
     
@@ -53,7 +57,7 @@ void FUAFAnimNodeProvider::AppendAnimNodeUpdate(double ProfileTime, double Recor
 		Data = AnimNodeUpdateTimelineData.Find(RootGraphId);
 	}
 
-	(*Data)->NodeUpdateTimeline.AppendEvent(ProfileTime, { ProfileTime, RecordingTime, ParentNodeId, NodeId, TotalWeight });
+	(*Data)->NodeUpdateTimeline.AppendEvent(ProfileTime, { ProfileTime, RecordingTime, ParentNodeId, NodeId });
 }
 
 
@@ -77,16 +81,8 @@ void FUAFAnimNodeProvider::AppendAnimNodeValue(double ProfileTime, double Record
 	ValueData.NodeId = NodeId;
 	ValueData.NameId = NameId;
 	ValueData.Type = Type;
-	if (StructType != 0)
-	{
-		if (const IGameplayProvider* GameplayProvider = Session.ReadProvider<IGameplayProvider>("GameplayProvider"))
-		{
-			GameplayProvider->BeginRead();
-			const FObjectInfo& StructInfo = GameplayProvider->GetObjectInfo(StructType);
-			GameplayProvider->EndRead();
-			ValueData.StructType = FindObject<UScriptStruct>(nullptr, StructInfo.PathName);
-		}
-	}
+	ValueData.StructTypeId = StructType;
+
 	ValueData.Value = Value;
 
 	(*Data)->NodeValueTimeline.AppendEvent(ProfileTime, ValueData);
@@ -130,6 +126,19 @@ const FAnimNodeValueTimelineData* FUAFAnimNodeProvider::GetAnimNodeValueTimeline
 	return nullptr;
 }
 
+const FAssetInfoTimelineData* FUAFAnimNodeProvider::GetAssetInfoTimelineData(uint64 GraphInstanceId) const
+{
+	ReadAccessCheck();
+	
+	const TSharedRef<FAssetInfoTimelineData>* Data = AssetInfoTimelineData.Find(GraphInstanceId);
+	if (Data)
+	{
+		return &Data->Get();
+	}
+
+	return nullptr;
+}
+
 void FUAFAnimNodeProvider::EnumerateEvaluationGraphs(uint64 OuterObjectId, TFunctionRef<void(uint64 GraphInstanceId)> Callback) const
 {
 	ReadAccessCheck();
@@ -141,6 +150,22 @@ void FUAFAnimNodeProvider::EnumerateEvaluationGraphs(uint64 OuterObjectId, TFunc
 	{
 		Callback(GraphId);
 	}
+}
+
+void FUAFAnimNodeProvider::AppendAssetInfo(double ProfileTime, double RecordingTime, uint64 RootGraphId, uint64 InstanceId, uint64 AssetId, float Weight, uint32 PropertyNameId)
+{
+	EditAccessCheck();
+    
+	const TSharedRef<FAssetInfoTimelineData>* Data = AssetInfoTimelineData.Find(RootGraphId);
+	if (Data == nullptr)
+	{
+		TSharedRef<FAssetInfoTimelineData> NewData = MakeShared<FAssetInfoTimelineData>(Session);
+		NewData->GraphInstanceId = RootGraphId;
+		AssetInfoTimelineData.Add(RootGraphId, NewData);
+		Data = AssetInfoTimelineData.Find(RootGraphId);
+	}
+
+	(*Data)->NodeUpdateTimeline.AppendEvent(ProfileTime, { ProfileTime, RecordingTime, RootGraphId, InstanceId, AssetId, PropertyNameId, Weight });
 }
 
 #undef LOCTEXT_NAMESPACE

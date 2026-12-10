@@ -1,8 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
 #include "MuCOE/Nodes/CustomizableObjectNode.h"
+#include "MuCOE/RemapPins/CustomizableObjectNodeRemapPinsByName.h"
 
 #include "CustomizableObjectNodeTextureLayer.generated.h"
 
@@ -11,8 +13,34 @@ namespace ENodeTitleType { enum Type : int; }
 class FArchive;
 class UCustomizableObjectNodeRemapPins;
 class UEdGraph;
+class UEdGraphPin;
 class UObject;
 struct FPropertyChangedEvent;
+
+
+/**
+ * Remap pins action for the Texture Layer node.
+ *
+ * The Layer and Mask input pins embed the layer index in their name ("Layer 0", "Mask 0", ...), so remapping
+ * purely by name reconnects the wrong layers (or orphans still-connected ones) whenever a layer is inserted,
+ * removed or reordered. The node records the exact old-to-new pin correspondence while it recreates the pins;
+ * those pairings are applied here. Any remaining pins (Base, Texture) fall back to the by-name behaviour.
+ */
+UCLASS()
+class UCustomizableObjectNodeRemapPinsByTextureLayer : public UCustomizableObjectNodeRemapPinsByName
+{
+	GENERATED_BODY()
+
+public:
+	/** Records an explicit old-to-new pin pairing captured during AllocateDefaultPins. Ignored if either pin is null. */
+	void AddPinPair(UEdGraphPin* OldPin, UEdGraphPin* NewPin);
+
+	virtual void RemapPins(const UCustomizableObjectNode& Node, const TArray<UEdGraphPin*>& OldPins, const TArray<UEdGraphPin*>& NewPins, TMap<UEdGraphPin*, UEdGraphPin*>& PinsToRemap, TArray<UEdGraphPin*>& PinsToOrphan) override;
+
+private:
+	/** Old pin -> new pin pairs for the indexed Layer/Mask pins. Only valid during a single node reconstruction. */
+	TMap<UEdGraphPin*, UEdGraphPin*> ExplicitRemap;
+};
 
 
 UENUM()
@@ -73,7 +101,11 @@ public:
 	virtual void AllocateDefaultPins(UCustomizableObjectNodeRemapPins* RemapPins) override;
 	virtual void BackwardsCompatibleFixup(int32 CustomizableObjectCustomVersion) override;
 	virtual TArray<FName> GetPinAllowedTypes(const UEdGraphPin& Pin) const override;
-		
+
+protected:
+	virtual UCustomizableObjectNodeRemapPins* CreateRemapPinsDefault() const override;
+
+public:
 	UEdGraphPin* GetLayerPin(int32 Index) const
 	{
 		if (Layers.IsValidIndex(Index))

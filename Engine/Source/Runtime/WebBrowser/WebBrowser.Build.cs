@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 using UnrealBuildTool;
 using System.IO;
@@ -8,6 +9,8 @@ public class WebBrowser : ModuleRules
 	public WebBrowser(ReadOnlyTargetRules Target) : base(Target)
 	{
 		bRequiresPlatformSDK = true;
+
+		PrivateIncludePathModuleNames.Add("DesktopPlatform");
 
 		PrivateDependencyModuleNames.AddRange(
 			new string[]
@@ -74,6 +77,8 @@ public class WebBrowser : ModuleRules
 		if (Target.Platform == UnrealTargetPlatform.Android)
 		{
 			PublicSystemLibraries.Add("libjnigraphics");
+
+			PrivateIncludePathModuleNames.Add("VulkanRHI");
 
 			string ModulePath = Utils.MakePathRelativeTo(ModuleDirectory, Target.RelativeEnginePath);
 			AdditionalPropertiesForReceipt.Add("AndroidPlugin", Path.Combine(ModulePath, "WebBrowser_UPL.xml"));

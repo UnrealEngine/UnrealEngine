@@ -2,8 +2,10 @@
 
 #pragma once
 
+#include "Containers/ArrayView.h"
 #include "CoreTypes.h"
 #include "Misc/EnumClassFlags.h"
+#include "Tasks/TaskFwd.h"
 #include "Templates/Invoke.h"
 #include "Templates/RefCounting.h"
 #include "Templates/UniquePtr.h"
@@ -85,14 +87,15 @@ public:
 	virtual bool IsCanceled() const = 0;
 
 	/**
-	 * Launches a task that executes the task body when scheduled.
+	 * Launches a task that executes the task body when scheduled, with an optional array of 
+	 * dependent tasks that must complete before the launched task begins.
 	 *
 	 * The task inherits the current priority of this request owner.
 	 * The task is launched as a new request within this request owner.
 	 *
 	 * @note The debug name is not copied and must remain valid for the duration of the task.
 	 */
-	UE_API void LaunchTask(const TCHAR* DebugName, TUniqueFunction<void ()>&& TaskBody);
+	UE_API void LaunchTask(const TCHAR* DebugName, TUniqueFunction<void ()>&& TaskBody, TConstArrayView<UE::Tasks::FTask> Dependencies = {});
 };
 
 /**
@@ -132,10 +135,10 @@ public:
 	/** Returns whether the owner has been canceled, which new requests are expected to check. */
 	inline bool IsCanceled() const { return Owner->IsCanceled(); }
 
-	/** Launches a task that executes the task body when scheduled. See IRequestOwner::LaunchTask. */
-	inline void LaunchTask(const TCHAR* DebugName, TUniqueFunction<void ()>&& TaskBody)
+	/** Launches a task that executes the task body when scheduled after all provided dependencies. See IRequestOwner::LaunchTask. */
+	inline void LaunchTask(const TCHAR* DebugName, TUniqueFunction<void ()>&& TaskBody, TConstArrayView<UE::Tasks::FTask> Dependencies = {})
 	{
-		Owner->LaunchTask(DebugName, MoveTemp(TaskBody));
+		Owner->LaunchTask(DebugName, MoveTemp(TaskBody), Dependencies);
 	}
 
 	/** Access as a request owner. */

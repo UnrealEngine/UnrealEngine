@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 import { ContextualLogger } from './logger';
 import * as request from '../common/request';
@@ -55,7 +56,7 @@ export class Badge {
 			}
 			catch (err) {
 				Badge.badgeLogger.printException(err, 'Unexpected badge error')
-				error = err
+				error = String(err)
 			}
 
 			if (!error && (!shouldRetry || !shouldRetry(response as string))) {
@@ -79,12 +80,12 @@ export class Badge {
 	}
 
 	// {
-	// "Stream": "//Fortnite/Release-15.10",
-	// "Change": 14680690,
+	// "Stream": "//Depot/Release-1.0",
+	// "Change": 12345,
 	// "Badges": [
 	// 	{
 	// 		"Name": "Merge",
-	// 		"Url": "https://robomerge.epicgames.net/",
+	// 		"Url": "https://robomerge.example.com/",
 	// 		"State": "Starting"
 	// 	}
 	// ]

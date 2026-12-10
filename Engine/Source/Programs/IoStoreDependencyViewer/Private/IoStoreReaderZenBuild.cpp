@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "IoStoreReaderZenBuild.h"
 #include "IoStoreConfigHelpers.h"
@@ -915,9 +916,31 @@ void FIoStoreReaderZenBuild::PollZenCompletion(FProcHandle ProcHandle, TArray<TS
 		UE_LOGF(LogZenBuildReader, Error, "Zen batch #%d partition %d download failed (exit code: %d, timeout: %ls)",
 			BatchId, PartitionIndex, ReturnCode, bTimedOut ? TEXT("yes") : TEXT("no"));
 
-		// Log last portion of output for error diagnosis (last 2000 chars to see the error)
+		// Surface the specific error lines from zen output. Zen prints lots of trace/info,
+		// and the trailing-2000-char dump frequently truncates the actual error. Scan for
+		// "Error" / "error:" / "FAIL" tokens so the cause is visible in the log.
 		if (ZenOutput.Len() > 0)
 		{
+			TArray<FString> Lines;
+			ZenOutput.ParseIntoArrayLines(Lines, /*bCullEmpty=*/true);
+			int32 ErrorLinesLogged = 0;
+			constexpr int32 MaxErrorLinesLogged = 20;
+			for (const FString& Line : Lines)
+			{
+				// Match common error markers (case-sensitive). Zen sometimes prefixes with ANSI codes.
+				if (Line.Contains(TEXT("Error")) || Line.Contains(TEXT("error:")) || Line.Contains(TEXT("FAIL")))
+				{
+					UE_LOGF(LogZenBuildReader, Error, "  Zen batch #%d: %ls", BatchId, *Line.TrimStartAndEnd());
+					if (++ErrorLinesLogged >= MaxErrorLinesLogged)
+					{
+						UE_LOGF(LogZenBuildReader, Error, "  Zen batch #%d: (truncated; max %d error lines logged)",
+							BatchId, MaxErrorLinesLogged);
+						break;
+					}
+				}
+			}
+
+			// Fallback: log the trailing 2000 chars for context (helps when no "Error" token was emitted).
 			FString ErrorOutput = ZenOutput.Right(2000);
 			UE_LOGF(LogZenBuildReader, Error, "Zen batch #%d partition %d output (last 2000 chars):\n%ls",
 				BatchId, PartitionIndex, *ErrorOutput);
@@ -974,7 +997,7 @@ void FIoStoreReaderZenBuild::ProcessBatchSuccess(const TArray<TSharedPtr<FZenChu
 		// Verify size matches - if not, fail the request to prevent out-of-bounds access during decompression
 		if ((uint64)FileData.Num() != Request->Length)
 		{
-			UE_LOGF(LogZenBuildReader, Error, "Part file size mismatch: expected %llu, got %d - failing request to prevent memory corruption", Request->Length, FileData.Num());
+			UE_LOGF(LogZenBuildReader, Error, "Part file size mismatch: expected %llu, got %lld - failing request to prevent memory corruption", Request->Length, (int64)FileData.Num());
 			Request->bFailed = true;
 			Request->bCompleted = true;
 			if (Request->CompletionEvent)

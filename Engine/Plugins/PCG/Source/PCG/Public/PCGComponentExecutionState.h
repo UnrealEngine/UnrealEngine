@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -57,7 +58,7 @@ public:
 	virtual FPCGSourceDataContainer* GetSourceDataContainer() override;
 	virtual const FPCGSourceDataContainer* GetSourceDataContainer() const override;
 
-	UE_DEPRECATED(5.8, "Call/Implement Generate instead.")
+	UE_DEPRECATED_OVERRIDE(5.8, "Call/Implement Generate instead.")
 	virtual FPCGTaskId GenerateLocalGetTaskId(EPCGHiGenGrid Grid = EPCGHiGenGrid::Uninitialized) override;
 
 	virtual FPCGTaskId Cleanup(const FCleanupParams& InCleanupParams = {}) override;

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /**
  * MaterialTemplate.usf: Filled in by FHLSLMaterialTranslator::GetMaterialShaderCode for each material being compiled.
@@ -96,6 +97,7 @@
 #define PPI_WorldTangent 29
 #define PPI_Anisotropy 30
 #define PPI_IsFirstPerson 31
+#define PPI_ToonShadingId 32
 
 #ifdef POST_PROCESS_PROPAGATE_ALPHA_INPUT
 // Arbitrary internal value to fetch local variable propagated alpha stored in the SceneTextureLookup function
@@ -156,8 +158,8 @@
 
 #define IS_MESHPARTICLE_FACTORY (PARTICLE_MESH_FACTORY || NIAGARA_MESH_FACTORY)
 
-#define HAS_INSTANCE_LOCAL_TO_WORLD_PS	(NEEDS_INSTANCE_LOCAL_TO_WORLD_PS && (USE_INSTANCING || USE_INSTANCE_CULLING || IS_MESHPARTICLE_FACTORY || IS_NANITE_PASS))
-#define HAS_INSTANCE_WORLD_TO_LOCAL_PS	(NEEDS_INSTANCE_WORLD_TO_LOCAL_PS && (USE_INSTANCING || USE_INSTANCE_CULLING || IS_MESHPARTICLE_FACTORY || IS_NANITE_PASS))
+#define HAS_INSTANCE_LOCAL_TO_WORLD_PS	(NEEDS_INSTANCE_LOCAL_TO_WORLD_PS && (USE_INSTANCE_CULLING || IS_MESHPARTICLE_FACTORY || IS_NANITE_PASS))
+#define HAS_INSTANCE_WORLD_TO_LOCAL_PS	(NEEDS_INSTANCE_WORLD_TO_LOCAL_PS && (USE_INSTANCE_CULLING || IS_MESHPARTICLE_FACTORY || IS_NANITE_PASS))
 
 #define IS_HAIR_FACTORY (HAIR_STRAND_MESH_FACTORY || HAIR_CARD_MESH_FACTORY)
 
@@ -535,7 +537,7 @@ struct FMaterialPixelParameters
 
 	half PerInstanceRandom;
 
-#if USE_INSTANCING || USE_INSTANCE_CULLING || IS_NANITE_PASS
+#if USE_INSTANCE_CULLING || IS_NANITE_PASS
 	float4 PerInstanceParams;
 #endif
 
@@ -696,20 +698,20 @@ struct FMaterialVertexParameters
 
 	float PerInstanceRandom;
 	
-#if USE_INSTANCING || USE_INSTANCE_CULLING || IS_MESHPARTICLE_FACTORY || IS_NANITE_PASS
+#if USE_INSTANCE_CULLING || IS_MESHPARTICLE_FACTORY || IS_NANITE_PASS
 	FDFMatrix InstanceLocalToWorld;
 	FDFInverseMatrix InstanceWorldToLocal;
 #endif
-#if USE_INSTANCING || USE_INSTANCE_CULLING || IS_NANITE_PASS
+#if USE_INSTANCE_CULLING || IS_NANITE_PASS
 	/** Per-instance properties. */
 	float4 PerInstanceParams;
-#if !USE_INSTANCE_CULLING
+#endif
+
+#if IS_NANITE_PASS
 	uint InstanceId;
 #endif
-	uint InstanceOffset;
-#endif
-	// If either USE_INSTANCING or (IS_MESHPARTICLE_FACTORY && FEATURE_LEVEL >= FEATURE_LEVEL_SM4)
-	// is true, PrevFrameLocalToWorld is a per-instance transform
+
+	// If IS_MESHPARTICLE_FACTORY is true, PrevFrameLocalToWorld is a per-instance transform
 	FDFMatrix PrevFrameLocalToWorld;
 
 	float3 PreSkinnedPosition;
@@ -843,7 +845,7 @@ MaterialFloat3x3 GetLocalToWorld3x3()
 
 FDFInverseMatrix GetWorldToInstanceDF(FMaterialVertexParameters Parameters)
 {
-	#if USE_INSTANCING || USE_INSTANCE_CULLING || IS_MESHPARTICLE_FACTORY || IS_NANITE_PASS
+	#if USE_INSTANCE_CULLING || IS_MESHPARTICLE_FACTORY || IS_NANITE_PASS
 		return Parameters.InstanceWorldToLocal;
 	#else
 		return GetPrimitiveData(Parameters).WorldToLocal;
@@ -863,7 +865,7 @@ FWSInverseMatrix GetWorldToInstance(FMaterialPixelParameters Parameters) { retur
 
 FDFMatrix GetInstanceToWorldDF(FMaterialVertexParameters Parameters)
 {
-	#if USE_INSTANCING || USE_INSTANCE_CULLING || IS_MESHPARTICLE_FACTORY || IS_NANITE_PASS
+	#if USE_INSTANCE_CULLING || IS_MESHPARTICLE_FACTORY || IS_NANITE_PASS
 		return Parameters.InstanceLocalToWorld;
 	#else
 		return GetPrimitiveData(Parameters).LocalToWorld;
@@ -873,7 +875,7 @@ FWSMatrix GetInstanceToWorld(FMaterialVertexParameters Parameters) { return Para
 
 FDFMatrix GetPrevInstanceToWorldDF(FMaterialVertexParameters Parameters)
 {
-#if USE_INSTANCING || USE_INSTANCE_CULLING || IS_MESHPARTICLE_FACTORY || IS_NANITE_PASS
+#if USE_INSTANCE_CULLING || IS_MESHPARTICLE_FACTORY || IS_NANITE_PASS
 	return Parameters.PrevFrameLocalToWorld;
 #else
 	return GetPrimitiveData(Parameters).PreviousLocalToWorld;
@@ -1514,15 +1516,6 @@ float GetPerInstanceCustomData(FMaterialPixelParameters Parameters, int Index, f
 			return Float4Packed[FloatIndex & 0x3u];
 		}
 	#endif
-#elif USE_INSTANCING && USES_PER_INSTANCE_CUSTOM_DATA
-	const uint FloatIndex = uint(Index);
-	BRANCH
-	if (FloatIndex < InstanceVF.NumCustomDataFloats)
-	{
-		const uint InstanceDataIndex = asuint(Parameters.PerInstanceParams.w);
-		const uint BufferStartIndex = InstanceDataIndex * InstanceVF.NumCustomDataFloats;
-		return InstanceVF.InstanceCustomDataBuffer[BufferStartIndex + FloatIndex];
-	}
 #endif
 	return DefaultValue;
 }
@@ -1535,7 +1528,7 @@ float GetPerInstanceCustomData(FMaterialVertexParameters Parameters, int Index, 
 	const uint FloatIndex = uint(Index);
 	#if SHADER_USES_PRIMITIVE_UBO
 		// Note: Not actually primitive ID here (DrawInstanceId)
-		return LoadInstanceCustomDataElementUBO(Parameters.PrimitiveId, FloatIndex, DefaultValue);
+		return LoadInstanceCustomDataElementUBO(Parameters.SceneData.PrimitiveId, FloatIndex, DefaultValue);
 	#else
 		BRANCH
 		if (FloatIndex < Parameters.CustomDataCount)
@@ -1545,15 +1538,6 @@ float GetPerInstanceCustomData(FMaterialVertexParameters Parameters, int Index, 
 			return Float4Packed[FloatIndex & 0x3u];
 		}
 	#endif
-#elif USE_INSTANCING && USES_PER_INSTANCE_CUSTOM_DATA
-	const uint FloatIndex = uint(Index);
-	BRANCH
-	if (FloatIndex < InstanceVF.NumCustomDataFloats)
-	{
-		const uint InstanceDataIndex = Parameters.InstanceId + Parameters.InstanceOffset;
-		const uint BufferStartIndex = InstanceDataIndex * InstanceVF.NumCustomDataFloats;
-		return InstanceVF.InstanceCustomDataBuffer[BufferStartIndex + FloatIndex];
-	}
 #endif
 
 	return DefaultValue;
@@ -1568,17 +1552,6 @@ MaterialFloat3 GetPerInstanceCustomData3Vector(FMaterialPixelParameters Paramete
 		GetPerInstanceCustomData(Parameters, Index + 1, DefaultValue.y),
 		GetPerInstanceCustomData(Parameters, Index + 2, DefaultValue.z));
 
-#elif USE_INSTANCING && USES_PER_INSTANCE_CUSTOM_DATA
-	const uint FloatIndex = uint(Index);
-	BRANCH
-	if (FloatIndex + 2 < InstanceVF.NumCustomDataFloats)
-	{
-		const uint InstanceDataIndex = asuint(Parameters.PerInstanceParams.w);
-		const uint BufferStartIndex = InstanceDataIndex * InstanceVF.NumCustomDataFloats;
-		return float3(InstanceVF.InstanceCustomDataBuffer[BufferStartIndex + FloatIndex],
-			InstanceVF.InstanceCustomDataBuffer[BufferStartIndex + FloatIndex + 1],
-			InstanceVF.InstanceCustomDataBuffer[BufferStartIndex + FloatIndex + 2]);
-	}
 #endif
 	return DefaultValue;
 }
@@ -1591,18 +1564,6 @@ MaterialFloat3 GetPerInstanceCustomData3Vector(FMaterialVertexParameters Paramet
 		return float3(GetPerInstanceCustomData(Parameters, Index, DefaultValue.x), 
 					  GetPerInstanceCustomData(Parameters, Index + 1, DefaultValue.y),
 					  GetPerInstanceCustomData(Parameters, Index + 2, DefaultValue.z));
-#elif USE_INSTANCING && USES_PER_INSTANCE_CUSTOM_DATA
-	const uint FloatIndex = uint(Index);
-	BRANCH
-	if (FloatIndex + 2 < InstanceVF.NumCustomDataFloats)
-	{
-		const uint InstanceDataIndex = Parameters.InstanceId + Parameters.InstanceOffset;
-
-		const uint BufferStartIndex = InstanceDataIndex * InstanceVF.NumCustomDataFloats;
-		return float3(InstanceVF.InstanceCustomDataBuffer[BufferStartIndex + FloatIndex], 
-		              InstanceVF.InstanceCustomDataBuffer[BufferStartIndex + FloatIndex + 1],
-					  InstanceVF.InstanceCustomDataBuffer[BufferStartIndex + FloatIndex + 2]);
-	}
 #endif
 
 	return DefaultValue;
@@ -1620,7 +1581,7 @@ FDFMatrix GetLocalToWorldDF(FMaterialVertexParameters Parameters)
 {
 #if DECAL_PRIMITIVE
 	return MakeDFMatrix(DecalPositionHigh.xyz, DecalToWorld);
-#elif USE_INSTANCING || USE_INSTANCE_CULLING || IS_MESHPARTICLE_FACTORY
+#elif USE_INSTANCE_CULLING || IS_MESHPARTICLE_FACTORY
 	return Parameters.InstanceLocalToWorld;
 #else
 	return GetPrimitiveData(Parameters).LocalToWorld;
@@ -1648,7 +1609,7 @@ FWSMatrix GetLocalToWorld(FMaterialPixelParameters Parameters)
 
 FDFMatrix GetPrevLocalToWorldDF(FMaterialVertexParameters Parameters)
 {
-#if USE_INSTANCING || USE_INSTANCE_CULLING || IS_MESHPARTICLE_FACTORY
+#if USE_INSTANCE_CULLING || IS_MESHPARTICLE_FACTORY
 	return Parameters.PrevFrameLocalToWorld;
 #else
 	return GetPrimitiveData(Parameters).PreviousLocalToWorld;
@@ -1720,7 +1681,7 @@ MaterialFloat3 TransformLocalVectorToWorld(FMaterialPixelParameters Parameters, 
 /** Transforms a vector from local space to world space (VS version) */
 MaterialFloat3 TransformLocalVectorToWorld(FMaterialVertexParameters Parameters,MaterialFloat3 InLocalVector)
 {
-	#if USE_INSTANCING || USE_INSTANCE_CULLING || IS_MESHPARTICLE_FACTORY
+	#if USE_INSTANCE_CULLING || IS_MESHPARTICLE_FACTORY
 		return DFMultiplyVector(InLocalVector, Parameters.InstanceLocalToWorld);
 	#else
 		return mul(InLocalVector, GetLocalToWorld3x3(Parameters));
@@ -1730,7 +1691,7 @@ MaterialFloat3 TransformLocalVectorToWorld(FMaterialVertexParameters Parameters,
 /** Transforms a vector from local space to previous frame world space (VS version) */
 MaterialFloat3 TransformLocalVectorToPrevWorld(FMaterialVertexParameters Parameters, MaterialFloat3 InLocalVector)
 {
-#if USE_INSTANCING || USE_INSTANCE_CULLING || IS_MESHPARTICLE_FACTORY
+#if USE_INSTANCE_CULLING || IS_MESHPARTICLE_FACTORY
 	return DFMultiplyVector(InLocalVector, Parameters.PrevFrameLocalToWorld);
 #else
 	return mul(InLocalVector, GetPreviousLocalToWorld3x3(Parameters));
@@ -1875,7 +1836,7 @@ FMaterialLWCData MakeMaterialLWCData(FMaterialVertexParameters Parameters)
 
 #else //DECAL_PRIMITIVE
 	
-#if USE_INSTANCING || USE_INSTANCE_CULLING || IS_MESHPARTICLE_FACTORY
+#if USE_INSTANCE_CULLING || IS_MESHPARTICLE_FACTORY
 	// TODO: Rename PRIMITIVE_SCENE_DATA_FLAG_UNUSED_2
 	bool bEnableObjectWorldPositionFix = (GetPrimitiveData(Parameters).Flags & PRIMITIVE_SCENE_DATA_FLAG_UNUSED_2) != 0;
 	if (bEnableObjectWorldPositionFix)
@@ -1993,7 +1954,7 @@ float GetPerInstanceRandom(FMaterialPixelParameters Parameters)
 /** Get the per-instance fade-out amount when instancing */
 float GetPerInstanceFadeAmount(FMaterialPixelParameters Parameters)
 {
-#if USES_PER_INSTANCE_FADE_AMOUNT && (USE_INSTANCING || USE_INSTANCE_CULLING)
+#if USES_PER_INSTANCE_FADE_AMOUNT && USE_INSTANCE_CULLING
 	return float(Parameters.PerInstanceParams.x);
 #else
 	return float(1.0);
@@ -2003,7 +1964,7 @@ float GetPerInstanceFadeAmount(FMaterialPixelParameters Parameters)
 /** Get the per-instance fade-out amount when instancing */
 float GetPerInstanceFadeAmount(FMaterialVertexParameters Parameters)
 {
-#if USES_PER_INSTANCE_FADE_AMOUNT && (USE_INSTANCING || USE_INSTANCE_CULLING)
+#if USES_PER_INSTANCE_FADE_AMOUNT && USE_INSTANCE_CULLING
 	return float(Parameters.PerInstanceParams.x);
 #else
 	return float(1.0);
@@ -2870,7 +2831,7 @@ float3 GetSpeedTreeVertexOffsetInner(FMaterialVertexParameters Parameters, int G
 		return float4(0,0,0);
 	#endif
 
-	#if USE_INSTANCING || USE_INSTANCE_CULLING
+	#if USE_INSTANCE_CULLING
 		float3x3 LocalToWorld = DFToFloat3x3(Parameters.InstanceLocalToWorld);
 		float3 LocalPosition = Parameters.PositionInstanceSpace;
 
@@ -2888,7 +2849,7 @@ float3 GetSpeedTreeVertexOffsetInner(FMaterialVertexParameters Parameters, int G
 
 	// compute LOD by finding screen space size
 	float LodInterp = 1.0;
-#if !USE_INSTANCING || !USE_DITHERED_LOD_TRANSITION
+#if !USE_DITHERED_LOD_TRANSITION
 	if (LODType == SPEEDTREE_LOD_TYPE_SMOOTH) 
 	{
 		const float Dist = length(WSSubtractDemote(TreePos, DFToWS(ResolvedView.WorldCameraOrigin)));
@@ -2935,7 +2896,7 @@ float3 GetSpeedTreeVertexOffsetInner(FMaterialVertexParameters Parameters, int G
 		if (GeometryType == SPEEDTREE_GEOMETRY_TYPE_BRANCH || GeometryType == SPEEDTREE_GEOMETRY_TYPE_FROND) 
 		{
 			// smooth LOD
-			#if !USE_INSTANCING
+			#if 1 // maybe !USE_DITHERED_LOD_TRANSITION
 				if (LODType == SPEEDTREE_LOD_TYPE_SMOOTH) 
 				{
 					float3 LODPos = float3(Parameters.TexCoords[3].x, Parameters.TexCoords[3].y, Parameters.TexCoords[4].x);
@@ -2979,7 +2940,7 @@ float3 GetSpeedTreeVertexOffsetInner(FMaterialVertexParameters Parameters, int G
 			}
 
 			// smooth LOD
-			#if !USE_INSTANCING
+			#if 1 // maybe !USE_DITHERED_LOD_TRANSITION
 				if (LODType == SPEEDTREE_LOD_TYPE_SMOOTH) 
 				{
 					if (GeometryType == SPEEDTREE_GEOMETRY_TYPE_LEAF)
@@ -3358,7 +3319,7 @@ float4 SceneTextureLookup(float2 UV, int SceneTextureIndex, bool bFiltered)
 		case PPI_StoredSpecular:		return 0.0f;
 		case PPI_WorldTangent:			return 0.0f;
 		case PPI_Anisotropy:			return 0.0f;
-		case PPI_IsFirstPerson:			return 0.0f;
+		case PPI_ToonShadingId:			return -1.0f;
 		}
 	}
 	#elif SUBSTRATE_ENABLED && (SUBSTRATE_GBUFFER_FORMAT==0 || SUBSTRATE_GBUFFER_FORMAT==1) && !SHADING_PATH_MOBILE // Not on mobile that is not using dbuffer decal but the legacy GBuffer blending.
@@ -3385,6 +3346,7 @@ float4 SceneTextureLookup(float2 UV, int SceneTextureIndex, bool bFiltered)
 			case PPI_WorldTangent:			return float4(SubstrateGBuffer.WorldTangent, 0);
 			case PPI_Anisotropy:			return SubstrateGBuffer.Anisotropy;
 			case PPI_IsFirstPerson:			return SubstrateGBuffer.bIsFirstPerson ? 1.0f : 0.0f;
+			case PPI_ToonShadingId:			return SubstrateGBuffer.ShadingModelID == SHADINGMODELID_SUBSTRATE_TOON ? SubstrateGBuffer.ToonShadingId : -1.0f;
 		}
 		#endif
 	}
@@ -3415,6 +3377,7 @@ float4 SceneTextureLookup(float2 UV, int SceneTextureIndex, bool bFiltered)
 			case PPI_WorldTangent:			return float4(ScreenSpaceData.GBuffer.WorldTangent, 0);
 			case PPI_Anisotropy:			return ScreenSpaceData.GBuffer.Anisotropy;
 			case PPI_IsFirstPerson:			return IsFirstPerson(ScreenSpaceData.GBuffer) ? 1.0f : 0.0f;
+			case PPI_ToonShadingId:			return ScreenSpaceData.GBuffer.ShadingModelID == SHADINGMODELID_SUBSTRATE_TOON ? ScreenSpaceData.GBuffer.CustomData.a * 255.0f : -1.0f; // GBuffer.CustomData.a is the 8 bits Toon Profile Index.
 		}
 	}
 	#endif // SUBSTRATE_ENABLED
@@ -3631,9 +3594,9 @@ SHADER_DISABLE_WARNINGS
 
 %{uniform_material_expressions}
 
-%{custom_outputs}
-
 %{custom_functions}
+
+%{custom_outputs}
 
 SHADER_POP_WARNINGS_STATE
 
@@ -3756,7 +3719,7 @@ half3 GetMaterialEmissive(FPixelMaterialInputs PixelMaterialInputs)
 	return EmissiveColor;
 }
 
-half3 GetMaterialEmissiveForCS(FMaterialPixelParameters Parameters)
+half3 GetMaterialEmissiveForCS(FMaterialPixelParameters Parameters, FPixelMaterialInputs PixelMaterialInputs)
 {
 SHADER_PUSH_WARNINGS_STATE
 SHADER_DISABLE_WARNINGS
@@ -4504,9 +4467,9 @@ void ClipLODTransition(FMaterialPixelParameters Parameters, float DitherFactor)
 }
 
 
-#define REQUIRES_VF_ATTRIBUTES_FOR_CLIPPING ((USE_INSTANCING || USE_INSTANCE_CULLING) && USE_DITHERED_LOD_TRANSITION)
+#define REQUIRES_VF_ATTRIBUTES_FOR_CLIPPING (USE_INSTANCE_CULLING && USE_DITHERED_LOD_TRANSITION)
 
-#if (USE_INSTANCING  || USE_INSTANCE_CULLING) && USE_DITHERED_LOD_TRANSITION
+#if USE_INSTANCE_CULLING && USE_DITHERED_LOD_TRANSITION
 void ClipLODTransition(FMaterialPixelParameters Parameters)
 {
 	float LODFactor = select(PrimitiveDither.LODFactor != 0.0f, PrimitiveDither.LODFactor, Parameters.PerInstanceParams.z);

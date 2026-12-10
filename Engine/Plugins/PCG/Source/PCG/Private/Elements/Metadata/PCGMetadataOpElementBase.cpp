@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Elements/Metadata/PCGMetadataOpElementBase.h"
 
@@ -892,6 +893,12 @@ bool FPCGMetadataElementBase::PrepareDataInternal(FPCGContext* Context) const
 			FPCGTaggedData& OutputTaggedData = Outputs.Add_GetRef(InputTaggedData[PrimaryPinIndex]);
 			OutputTaggedData.Pin = Settings->GetOutputPinLabel(OutputIndex);
 
+			// The type we get here is always the element type, the settings tell us if the result is packed into an array of it.
+			const bool bOutputIsArray = Settings->IsOutputTypeArray(OutputIndex);
+			const FPCGMetadataAttributeDesc OutputDesc = bOutputIsArray
+				? PCG::Private::GetDefaultAttributeDesc<TArray<AttributeType>>()
+				: PCG::Private::GetDefaultAttributeDesc<AttributeType>();
+
 			// In case of property or attribute with extra accessor, we need to validate that the property/attribute can accept the output type.
 			// Verify this before duplicating, because an extra allocation is certainly less costly than duplicating the data.
 			// Do it with a const accessor, since OutputTaggedData.Data is still pointing on the const input data.
@@ -906,12 +913,14 @@ bool FPCGMetadataElementBase::PrepareDataInternal(FPCGContext* Context) const
 					return false;
 				}
 
-				if (!PCG::Private::IsBroadcastable(PCG::Private::MetadataTypes<AttributeType>::Id, TempConstAccessor->GetUnderlyingType()))
+				// Compare descriptors rather than bare type ids, as GetUnderlyingType() deliberately returns Unknown for anything that is not a single value,
+				// so the type id alone cannot express (nor reason about) containers.
+				if (!PCG::Private::IsBroadcastable(OutputDesc, TempConstAccessor->GetUnderlyingDesc()))
 				{
 					PCGE_LOG(Error, GraphAndLog, FText::Format(LOCTEXT("AttributeTypeBroadcastFailed_Updated", "Output Attribute/Property '{0}' ({1}) is not compatible with operation output type ({2})."),
 						OutputTarget.GetDisplayText(),
-						PCG::Private::GetTypeNameText(TempConstAccessor->GetUnderlyingType()),
-						PCG::Private::GetTypeNameText<AttributeType>()));
+						TempConstAccessor->GetUnderlyingDesc().GetTypeText(),
+						OutputDesc.GetTypeText()));
 					return false;
 				}
 
@@ -928,16 +937,26 @@ bool FPCGMetadataElementBase::PrepareDataInternal(FPCGContext* Context) const
 			check(OutputData);
 			OutputTaggedData.Data = OutputData;
 
+			// Delete any pre-existing attribute of that name first, so the output attribute always matches the operation output type.
 			if (OutputTarget.IsBasicAttribute())
 			{
-				FPCGMetadataAttributeBase* OutputAttribute = PCGMetadataElementCommon::ClearOrCreateAttribute<AttributeType>(OutputData->MutableMetadata(), OutputTarget);
-				if (!OutputAttribute)
+				const FPCGMetadataDomainID DomainID = OutputData->GetMetadataDomainIDFromSelector(OutputTarget);
+				FPCGMetadataDomain* Domain = OutputData->MutableMetadata() ? OutputData->MutableMetadata()->GetMetadataDomain(DomainID) : nullptr;
+				if (Domain && Domain->HasAttribute(OutputTarget.GetAttributeName()))
 				{
-					return false;
+					Domain->DeleteAttribute(OutputTarget.GetAttributeName());
 				}
 			}
 
-			OperationData.OutputAccessors[OutputIndex] = PCGAttributeAccessorHelpers::CreateAccessor(OutputData, OutputTarget);
+			// Container attributes are not covered by ClearOrCreateAttribute, so create from the descriptor for both single values and arrays.
+			PCGAttributeAccessorHelpers::FPCGCreateAccessorWithAttributeCreationParams Params =
+			{
+				.InData = OutputData,
+				.InSelector = &OutputTarget,
+				.InExpectedDesc = OutputDesc
+			};
+
+			OperationData.OutputAccessors[OutputIndex] = PCGAttributeAccessorHelpers::CreateAccessorWithAttributeCreation(Params);
 
 			if (!OperationData.OutputAccessors[OutputIndex].IsValid())
 			{

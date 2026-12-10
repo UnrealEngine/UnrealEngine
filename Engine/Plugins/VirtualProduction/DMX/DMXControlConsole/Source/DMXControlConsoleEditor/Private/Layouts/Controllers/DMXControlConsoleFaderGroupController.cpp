@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "DMXControlConsoleFaderGroupController.h"
 
@@ -306,7 +307,7 @@ void UDMXControlConsoleFaderGroupController::DeleteElementController(UDMXControl
 	ElementControllers.Remove(ElementController);
 }
 
-void UDMXControlConsoleFaderGroupController::SortElementControllersByStartingAddress() const
+void UDMXControlConsoleFaderGroupController::SortElementControllersByStartingAddress()
 {
 	// Sort elements
 	for (UDMXControlConsoleElementController* ElementController : ElementControllers)

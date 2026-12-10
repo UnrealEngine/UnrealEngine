@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "uLang/Toolchain/Toolchain.h"
 #include "uLang/Common/Common.h"
@@ -217,7 +218,7 @@ void CToolchain::FillInVst(Verse::Vst::Project* VstProject, SBuildResults& Build
     // Loop over all packages and build a giant Vst
     for (const CSourceProject::SPackage& Package : SourceProject._Packages)
     {
-        Verse::Vst::TNodeRef<Verse::Vst::Package> VstPackage = Verse::Vst::TNodeRef<Verse::Vst::Package>::New(Package._Package->GetName());
+        Verse::Vst::TNodeRef<Verse::Vst::Package> VstPackage = Verse::Vst::TNodeRef<Verse::Vst::Package>::New(Package._Package->GetName(), Package._Package->GetPublicName());
         const CSourcePackage::SSettings& PackageSettings = Package._Package->GetSettings();
         VstPackage->_DirPath = Package._Package->GetDirPath();
         VstPackage->_FilePath = Package._Package->GetFilePath();
@@ -232,6 +233,7 @@ void CToolchain::FillInVst(Verse::Vst::Project* VstProject, SBuildResults& Build
         VstPackage->_bAllowExperimental = PackageSettings._bAllowExperimental;
         VstPackage->_bEnableSceneGraph = PackageSettings._bEnableSceneGraph;
         VstPackage->_bEnableSceneGraphAnimation = PackageSettings._bEnableSceneGraphAnimation;
+        VstPackage->_bEnableVNI = PackageSettings._bEnableVNI;
         if (VstPackage->_FilePath.IsFilled())
         {
             VstPackage->SetWhence(Verse::SLocus(0, 0, 0, 0)); // Set locus to beginning of package file

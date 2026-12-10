@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Materials/MaterialExpressionLandscapePhysicalMaterialOutput.h"
 
@@ -6,6 +7,8 @@
 #include "Engine/Engine.h"
 #include "EngineGlobals.h"
 #include "MaterialCompiler.h"
+#include "Materials/MIR/MIREmitter.h"
+#include "Materials/MIR/MIRTypes.h"
 #include "PhysicalMaterials/PhysicalMaterial.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MaterialExpressionLandscapePhysicalMaterialOutput)
@@ -87,6 +90,26 @@ int32 UMaterialExpressionLandscapePhysicalMaterialOutput::Compile(class FMateria
 	}
 
 	return INDEX_NONE;
+}
+
+void UMaterialExpressionLandscapePhysicalMaterialOutput::Build(MIR::FEmitter& Em)
+{
+	TArray<MIR::FValueRef, TInlineAllocator<MaxPhysicalMaterials>> PhysicalMaterialRefs;
+
+	for (int32 InputIndex = 0; InputIndex < Inputs.Num(); ++InputIndex)
+	{
+		const FPhysicalMaterialInput& PhysicalMaterialInput = Inputs[InputIndex];
+		if (PhysicalMaterialInput.PhysicalMaterial == nullptr)
+		{
+			Em.Errorf(TEXT("Physical material not set on input [%i]."), InputIndex);
+		}
+		else
+		{
+			PhysicalMaterialRefs.Add(Em.Input(&PhysicalMaterialInput.Input));
+		}
+	}
+
+	Em.SetCustomOutputs(TEXTVIEW("PhysicalMaterial"), PhysicalMaterialRefs, MIR::EMaterialOutputFrequency::PerPixel);
 }
 
 void UMaterialExpressionLandscapePhysicalMaterialOutput::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)

@@ -1,8 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "UbaTest.h"
 #include "UbaProcess.h"
 #include "UbaSessionServer.h"
+#include "UbaBinaryReaderWriter.h"
 
 UBA_DEFINE_TEST_GROUP(Verb, 170)
 
@@ -47,8 +49,141 @@ namespace uba
 		static uba::TestRegistrar UBA_TEST_CONCAT(Verb##name##RemoteReg, __LINE__){ g_Verb, &UBA_TEST_CONCAT(Verb##name##RemoteNode, __LINE__) };
 
 	VN(Basics,                  TC("write=a.txt,hello read=a.txt,hello size=a.txt,5 stat=a.txt isfile=a.txt unlink=a.txt notexists=a.txt"))
+	#if PLATFORM_WINDOWS
+	VN(LongNames,               TC("longnames=1100"))
+	#endif
+	#if PLATFORM_LINUX
+	VN(SessionTagOwner, TC("sessiontagowner=1"))
+	VN(CloneNamespace, TC("clonenamespace=success stat=/etc/hosts"))
+	VN(CloneNamespaceFailure, TC("clonenamespace=failure stat=/etc/hosts spawn=stat=/etc/hosts"))
+	VN(SessionTagInherited, TC("sessiontag=inherit"))
+	VN(SessionTagEmptySpawn, TC("sessiontag=empty"))
+	VN(SessionTagEmptyExec, TC("sessiontag=exec"))
+	VN(SessionTagSpoofed, TC("sessiontag=spoof"))
+	VN(SessionTagMutated, TC("sessiontag=mutate"))
+	VN(SessionTagCleared, TC("sessiontag=clear"))
+	static bool TestSessionTagRootEnvironment(LoggerWithWriter& logger, const StringBufferBase& testRootDir, bool remote)
+	{
+		const char* previous = getenv("UBA_SESSION_PROCESS");
+		TString saved = previous ? previous : "";
+		auto restore = MakeGuard([&]() { if (previous) setenv("UBA_SESSION_PROCESS", saved.c_str(), 1); else unsetenv("UBA_SESSION_PROCESS"); });
+		CHECK_TRUE(setenv("UBA_SESSION_PROCESS", "1:unrelated", 1) == 0);
+		return remote ? RunRemote(logger, testRootDir, RunVerbSessionTagOwner) : RunLocal(logger, testRootDir, RunVerbSessionTagOwner);
+	}
+	UBA_TEST(Verb, SessionTagRootEnvironment)
+	{
+		return TestSessionTagRootEnvironment(logger, testRootDir, false);
+	}
+	UBA_TEST(Verb, SessionTagRootEnvironmentRemote)
+	{
+		return TestSessionTagRootEnvironment(logger, testRootDir, true);
+	}
+	VN(FortifiedReadlink, TC("mkdir=chkdir symlink=/missing-target,chkdir/link readlinkchk=chkdir/link,/missing-target"))
+	VN(ProcFdReadlink, TC("write=file,payload mkdir=dir procfdlink=file procfdlink=dir"))
+	VN(ProcFdReadlinkInput, TC("write=file,payload mkdir=dir"), TC("procfdlink=file procfdlink=dir"))
+	VN(ReadlinkatProcAbsolute, TC("readlinkatproc=absolute"))
+	VN(ReadlinkatProcCwd, TC("readlinkatproc=cwd"))
+	VN(ReadlinkatProcDirfd, TC("readlinkatproc=dirfd"))
+	VN(ReadlinkatProcRootfd, TC("readlinkatproc=rootfd"))
+	VN(XattrGenerated, TC("mkdir=dir touch=file xattr=dir,present xattr=file,present"))
+	VN(XattrInput, TC("mkdir=dir touch=file"), TC("xattr=dir,present xattr=file,present"))
+	VN(XattrMissing, TC("xattr=missing,missing xattr=,missing"))
+	VN(XattrSymlink, TC("touch=file symlink=file,link symlink=missing,dangling xattr=link,symlink xattr=dangling,dangling"))
+	VN(XattrCwd, TC("mkdir=dir chdir=dir xattr=.,present"))
+	VN(XattrVfs, TC("mkdir=src touch=src/file bindmount=src,/uba-xattr/parent/mount xattr=/uba-xattr/parent,present xattr=/uba-xattr/parent/mount/file,present xattr=/uba-xattr/parent/mount/missing,missing"))
+	VN(XattrKernel, TC("xattrkernel=1"))
+	static bool RunExistingInputWrite(LoggerWithWriter& logger, const tchar* workingDir, const RunProcessFunction& runProcess, const tchar* mode, bool vfs = false)
+	{
+		// Seed a host input, not a generated overlay entry: the remote writer must copy it from CAS.
+		CHECK_TRUE(CreateTestFile(logger, ToView(workingDir), TCV("input"), ToView(TStrcmp(mode, TC("empty")) ? TC("012345") : TC(""))));
+		const tchar* expected = !TStrcmp(mode, TC("append")) ? TC("012345X") : !TStrcmp(mode, TC("truncate")) || !TStrcmp(mode, TC("empty")) ? TC("Z") : TC("Z12345");
+		StringBuffer<> expectedPath, inputPath(workingDir), verbs;
+		CHECK_TRUE(CreateTestFile(expectedPath, logger, ToView(workingDir), TCV("expected"), ToView(expected)));
+		inputPath.Append(TCV("input"));
+		if (vfs) verbs.Append(TCV("bindmount=.,/uba-existing-input "));
+		verbs.Append(TCV("existingwrite=")).Append(vfs ? TC("/uba-existing-input/input,") : TC("input,")).Append(mode);
+		CHECK_TRUE(RunV(logger, workingDir, runProcess, verbs.data));
+		return FilesEqual(logger, inputPath.data, expectedPath.data);
+	}
+	#define EXISTING_INPUT_TEST(Name, Mode, Vfs) \
+		UBA_TEST_LOCAL_AND_REMOTE(Verb, Name)(LoggerWithWriter& logger, SessionServer&, const tchar* wd, const RunProcessFunction& rp, uintptr_t) { return RunExistingInputWrite(logger, wd, rp, TC(Mode), Vfs); }
+	EXISTING_INPUT_TEST(ExistingInputRdwr, "rdwr", false)
+	EXISTING_INPUT_TEST(ExistingInputAppend, "append", false)
+	EXISTING_INPUT_TEST(ExistingInputWriteOnly, "wronly", false)
+	EXISTING_INPUT_TEST(ExistingInputTruncate, "truncate", false)
+	EXISTING_INPUT_TEST(ExistingInputEmpty, "empty", false)
+	EXISTING_INPUT_TEST(ExistingInputVfs, "rdwr", true)
+	#undef EXISTING_INPUT_TEST
+	#endif
+	#if PLATFORM_LINUX
+	VN(ParentDeathOwner, TC("parentdeathowner=1"))
+	static bool TestParentExitInputFlush(LoggerWithWriter& logger, const tchar* workingDir, const RunProcessFunction& runProcess, bool exec)
+	{
+		CHECK_TRUE(CreateTestFile(logger, ToView(workingDir), TCV("early-parent-input"), TCV("x")));
+		StringBuffer<> app;
+		GetTestAppPath(logger, app);
+		ProcessStartInfo info;
+		info.application = app.data;
+		info.arguments = exec ? TC("parentexitflush=exec") : TC("parentexitflush=fork");
+		info.workingDir = workingDir;
+		info.trackInputs = true;
+		ProcessHandle process = runProcess(info);
+		CHECK_TRUE(process.IsValid() && process.WaitForExit(GetTimeoutTime()));
+		CHECK_TRUE(process.GetExitCode() == 0);
+		CHECK_TRUE(RunV(logger, workingDir, runProcess, TC("read=late-child-output,done")));
+		const auto& data = process.GetTrackedInputs();
+		CHECK_TRUE(data.size() > 65536); // The child must finish multiple input batches after its parent exits.
+		BinaryReader reader(data);
+		while (reader.GetLeft())
+		{
+			StringBuffer<MaxPath> path;
+			CHECK_TRUE(reader.TryReadString(path));
+		}
+		return true;
+	}
+	UBA_TEST_LOCAL_AND_REMOTE(Verb, ParentExitInputFlush)(LoggerWithWriter& logger, SessionServer&, const tchar* workingDir, const RunProcessFunction& runProcess, uintptr_t)
+	{
+		return TestParentExitInputFlush(logger, workingDir, runProcess, false);
+	}
+	UBA_TEST_LOCAL_AND_REMOTE(Verb, ParentExitExecInputFlush)(LoggerWithWriter& logger, SessionServer&, const tchar* workingDir, const RunProcessFunction& runProcess, uintptr_t)
+	{
+		return TestParentExitInputFlush(logger, workingDir, runProcess, true);
+	}
+	UBA_TEST_LOCAL_AND_REMOTE(Verb, ExitInputStream)(LoggerWithWriter& logger, SessionServer&, const tchar* workingDir, const RunProcessFunction& runProcess, uintptr_t)
+	{
+		CHECK_TRUE(CreateTestFile(logger, ToView(workingDir), TCV("exit-input.txt"), TCV("x")));
+		StringBuffer<> app;
+		GetTestAppPath(logger, app);
+		for (u32 i = 0; i < 16; ++i)
+		{
+			StringBuffer<> args(TC("exitinputstress=exit-input.txt,"));
+			args.AppendValue(i * 137);
+			ProcessStartInfo info;
+			info.application = app.data;
+			info.arguments = args.data;
+			info.workingDir = workingDir;
+			info.trackInputs = true;
+			ProcessHandle process = runProcess(info);
+			CHECK_TRUE(process.IsValid() && process.WaitForExit(GetTimeoutTime()));
+			CHECK_TRUE(process.GetExitCode() == 0);
+			const auto& data = process.GetTrackedInputs();
+			CHECK_TRUE(data.size() > 65536); // Exercise chunked batches, not just one RPC.
+			BinaryReader reader(data);
+			while (reader.GetLeft())
+			{
+				StringBuffer<MaxPath> path;
+				CHECK_TRUEF(reader.TryReadString(path), TC("Corrupt tracked input stream at %llu/%llu, iteration %u"),
+					reader.GetPosition(), u64(data.size()), i);
+			}
+		}
+		return true;
+	}
+	#endif
 	// Reopen-after-rename: llvm-objcopy's FileOutputBuffer (write tmp → rename → reopen final) hit a fresh-backing-path bug in Session::CreateFile remote fast-path.
 	VN(WriteRenameReopenWrite,  TC("write=wrrw.tmp,A rename=wrrw.tmp,wrrw write=wrrw,B read=wrrw,B size=wrrw,1"))
+	#if PLATFORM_LINUX
+	VN(AnonymousTmpfileFallback, TC("mkdir=anonymous anonymous_tmpfile=anonymous listdir=anonymous,0"))
+	#endif
 	VN(DirCycle,                TC("mkdir=d isdir=d touch=d/x stat=d/x isfile=d/x listdir=d,1 listcontains=d,x unlink=d/x listdir=d,0 rmdir=d notexists=d"))
 	VN(Copy,                    TC("write=src.txt,abc copy=src.txt,dst.txt read=dst.txt,abc size=dst.txt,3 unlink=src.txt unlink=dst.txt"))
 	VN(Append,                  TC("write=f.txt,foo append=f.txt,bar read=f.txt,foobar size=f.txt,6"))
@@ -57,6 +192,13 @@ namespace uba
 	VN(DeleteFlow,              TC("touch=q stat=q unlink=q notexists=q touch=q stat=q unlink=q notexists=q"))
 	VN(StatNonexistent,         TC("notexists=ghost.txt notexists=nodir/file"))
 	VN(CwdRel,                  TC("mkdir=sub touch=sub/inside chdir=sub stat=inside isfile=inside"))
+#if !PLATFORM_WINDOWS
+	VN(ChdirErrors,             TC("touch=file mkdir=dir symlink=missing,dangling chdirerrors"))
+	VN(FchdirErrors,            TC("touch=file mkdir=dir fchdirerrors"))
+#else
+	// Rooted (\x) and drive relative (X:x) paths resolve against the virtual working dir like Windows does, and directory handles report their name
+	VN(WinPathTypes,            TC("mkdir=wpt write=wpt/f.txt,x winpaths=wpt"), TC("winpaths=wpt"))
+#endif
 	VN(ReadAfterRename,         TC("write=r1.txt,one rename=r1.txt,r2.txt read=r2.txt,one rename=r2.txt,r3.txt read=r3.txt,one"))
 	// AOSP sbox pattern: parent dirs created in-process were never materialized on host before rename → MoveFile RPC ENOENT-asserts in UbaFile.cpp:954.
 	VN(RenameStagedToFinal,     TC("mkdir=sbox_out mkdir=ints_gen write=sbox_out/foo.txt,sandboxed-bytes rename=sbox_out/foo.txt,ints_gen/foo.txt notexists=sbox_out/foo.txt read=ints_gen/foo.txt,sandboxed-bytes size=ints_gen/foo.txt,15"))
@@ -70,6 +212,19 @@ namespace uba
 	// VN(RenameClobber, ...) — platform-specific: Win32 MoveFile fails, Posix rename(2) overwrites silently. Skipped to keep the suite cross-platform.
 	VN(DotPath,                 TC("write=dp.txt,abc read=./dp.txt,abc isfile=./dp.txt unlink=./dp.txt notexists=dp.txt"))
 	VN(DotDotPath,              TC("mkdir=dd touch=dd/x stat=dd/../dd/x isfile=dd/../dd/x"))
+	VN(LeadingDotDotFile,
+		TC("mkdir=dd mkdir=dd/sub write=dd/file,abc"),
+		TC("chdir=dd/sub isfile=../file size=../file,3 read=../file,abc isfile=./../file isfile=../../dd/file"))
+	VN(LeadingDotDotDirectory,
+		TC("mkdir=dd mkdir=dd/sub"),
+		TC("chdir=dd/sub isdir=.. isdir=../ isdir=../sub isdir=../../dd"))
+	VN(LeadingDotDotName,
+		TC("write=..file,abc mkdir=..dir touch=..dir/file"),
+		TC("isfile=..file isdir=..dir isfile=..dir/file"))
+#if !PLATFORM_WINDOWS
+	VN(DotDotMissingPrefix,     TC("touch=file mustfail=stat=missing/../file"))
+	VN(StatEmptyPath,           TC("mustfail=stat="))
+#endif
 	VN(ReadEmpty,               TC("touch=e size=e,0 read=e, isfile=e unlink=e"))
 	VN(Rewrite,                 TC("write=rw,one read=rw,one size=rw,3 write=rw,longer read=rw,longer size=rw,6"))
 	VN(DeepNest,                TC("mkdir=A mkdir=A/B mkdir=A/B/C mkdir=A/B/C/D mkdir=A/B/C/D/E touch=A/B/C/D/E/leaf isfile=A/B/C/D/E/leaf listdir=A/B/C/D/E,1"))
@@ -205,6 +360,10 @@ namespace uba
 		TC("listdir=d,2 listcontains=d,a listcontains=d,b read=f1,one read=f2,two"))
 	VN(NestedSpawn,   TC("touch=p spawn=stat=p;touch=c;spawn=stat=p;stat=c;touch=g stat=c stat=g unlink=p unlink=c unlink=g"))
 	VN(SpawnRewrite,  TC("write=sr,init spawn=read=sr,init;write=sr,after read=sr,after"))
+	VN(SpawnRewriteCached, TC("write=src,old read=src,old spawn=write=src,new read=src,new"))
+	VN(SpawnRewriteEmptyCached, TC("write=srec,nonempty read=srec,nonempty spawn=write=srec,;size=srec,0;read=srec, size=srec,0 read=srec,"))
+	VN(SpawnRewriteAlternating, TC("write=sra,p0 read=sra,p0 spawn=write=sra,c1;read=sra,c1 read=sra,c1 write=sra,p2 read=sra,p2 spawn=read=sra,p2;write=sra,c3;read=sra,c3 read=sra,c3"))
+	VN(SpawnDeleteRecreateCached, TC("write=sdrc,old read=sdrc,old spawn=unlink=sdrc notexists=sdrc touch=sdrc size=sdrc,0 read=sdrc,"))
 	VN(SpawnList,     TC("mkdir=sl nfiles=sl,e,4 spawn=listdir=sl,4;listcontains=sl,e0;listcontains=sl,e3"))
 	VN(MultiProcList,
 		TC("mkdir=mpl nfiles=mpl,k,6"),
@@ -248,6 +407,30 @@ namespace uba
 	// Parent's overlay isn't disturbed by a sibling child's transient state.
 	VN(SpawnTransient, TC("write=parent,p spawn=read=parent,p;write=child,c read=parent,p read=child,c"))
 
+	#if !PLATFORM_WINDOWS // The Windows rename verb uses MoveFileW without replacement.
+	static bool RunInputRenameOverOutput(LoggerWithWriter& logger, const tchar* wd, const RunProcessFunction& run, const tchar* verbs)
+	{
+		CHECK_TRUE(CreateTestFile(logger, ToView(wd), TCV("external"), TCV("source")));
+		StringBuffer<> expected, output(wd);
+		CHECK_TRUE(CreateTestFile(expected, logger, ToView(wd), TCV("expected"), TCV("source")));
+		output.EnsureEndsWithSlash().Append(TCV("output"));
+		CHECK_TRUE(RunV(logger, wd, run, verbs));
+		return FilesEqual(logger, output.data, expected.data);
+	}
+	UBA_TEST_LOCAL_AND_REMOTE(Verb, InputRenameOverOutput)(LoggerWithWriter& logger, SessionServer&, const tchar* wd, const RunProcessFunction& run, uintptr_t)
+	{
+		return RunInputRenameOverOutput(logger, wd, run, TC("write=output,own rename=external,output notexists=external spawn=read=output,source;size=output,6"));
+	}
+	UBA_TEST_LOCAL_AND_REMOTE(Verb, InputChainRenameOverOutput)(LoggerWithWriter& logger, SessionServer&, const tchar* wd, const RunProcessFunction& run, uintptr_t)
+	{
+		return RunInputRenameOverOutput(logger, wd, run, TC("write=output,own rename=external,intermediate rename=intermediate,output notexists=external notexists=intermediate spawn=read=output,source;size=output,6"));
+	}
+	UBA_TEST_LOCAL_AND_REMOTE(Verb, InputRenameOverOutputPublished)(LoggerWithWriter& logger, SessionServer&, const tchar* wd, const RunProcessFunction& run, uintptr_t)
+	{
+		return RunInputRenameOverOutput(logger, wd, run, TC("write=output,own rename=external,output"));
+	}
+	#endif
+
 
 	VN(SpawnSpawn,                  TC("touch=ss spawn=spawn=read=ss,;write=ssc, read=ss, read=ssc,"))
 	VN(SpawnSiblings,               TC("write=ssA,a write=ssB,b spawn=read=ssA,a;read=ssB,b spawn=read=ssA,a;read=ssB,b"))
@@ -265,6 +448,9 @@ namespace uba
 	VN(StatBeforeAfter,             TC("notexists=sba write=sba,x stat=sba unlink=sba notexists=sba write=sba,y stat=sba unlink=sba notexists=sba"))
 	VN(RapidCreateDelete,           TC("touch=rc unlink=rc touch=rc unlink=rc touch=rc unlink=rc touch=rc unlink=rc notexists=rc"))
 	VN(DeleteRecreate,              TC("write=dr,old unlink=dr write=dr,new read=dr,new size=dr,3"))
+	// Dependency writers can close, unlink, and reopen the same mapped path. Detours
+	// may reuse the first shared-memory generation for the second open.
+	VN(DeleteRecreateMapped,        TC("write=dr.d,old unlink=dr.d write=dr.d,new read=dr.d,new size=dr.d,3"))
 	VN(AppendThenRename,            TC("append=atr,foo rename=atr,atr2 read=atr2,foo append=atr2,bar read=atr2,foobar"))
 	VN(CopyThenAppend,              TC("write=cta,seed copy=cta,cta2 append=cta2,!! read=cta,seed read=cta2,seed!!"))
 	VN(RenameToDifDir,              TC("mkdir=rd1 mkdir=rd2 write=rd1/f,1 rename=rd1/f,rd2/g read=rd2/g,1 notexists=rd1/f"))
@@ -378,7 +564,7 @@ namespace uba
 	VN(Fail_StatThroughFile,        TC("touch=stf mustfail=stat=stf/inside"))
 #if !PLATFORM_WINDOWS
 	// VN(Fail_ReadDir, ...) — read on dir succeeds in remote (UBA returns 0 bytes via CAS path); kernel-level EISDIR not surfaced.
-	VN(Fail_RmdirRoot,              TC("mustfail=rmdir=/"))
+	VN(Fail_RmdirRoot,              TC("mustfail=rmdir=/ isdir=/ mustfail=rmdir=/// isdir=/"))
 	VN(Fail_UnlinkRoot,             TC("mustfail=unlink=/"))
 #endif
 	// VN(Fail_RenameMissing, ...) — hits existing UBA bug: MoveFile-missing-source asserts. See memory project_posix_rename_missing_assert.md
@@ -584,6 +770,44 @@ namespace uba
 	VN(BindThenUmount2Detach,  TC("mkdir=bsrc write=bsrc/f,hi mkdir=bdst bindmount=bsrc,bdst read=bdst/f,hi umount2=bdst,2 mustfail=read=bdst/f,hi"))
 	VN(BindChained,            TC("mkdir=ba write=ba/f,A mkdir=bb mkdir=bc bindmount=ba,bb bindmount=bb,bc read=bc/f,A"))
 	VN(BindNested,             TC("mkdir=outer mkdir=outer/inner write=outer/inner/file,nested mkdir=mnt bindmount=outer,mnt isfile=mnt/inner/file read=mnt/inner/file,nested"))
+	VN(Realpath,
+		TC("mkdir=src touch=src/file symlink=file,src/link realpath=src/./file,src/file realpath=src/link,src/file"))
+	VN(VfsRealpathIdentity,
+		TC("mkdir=src mkdir=src/nested touch=src/nested/file bindmount=src,/uba_realpath/root bindmount=src,/uba_realpath/alias"
+		   " bindmount=src/nested,/uba_realpath/leaf realpath=/uba_realpath/root,/uba_realpath/root"
+		   " realpath=/uba_realpath/alias,/uba_realpath/alias realpath=/uba_realpath/root/nested/file,/uba_realpath/root/nested/file"
+		   " chdir=/uba_realpath/alias realpath=./nested/../nested/file,/uba_realpath/alias/nested/file"))
+	VN(VfsRealpathSymlink,
+		TC("mkdir=src mkdir=src/dir touch=src/dir/file symlink=dir,src/link symlink=dir/file,src/filelink bindmount=src,/uba_realpath/root"
+		   " realpath=/uba_realpath/root/link/file,/uba_realpath/root/dir/file realpath=/uba_realpath/root/filelink,/uba_realpath/root/dir/file"))
+	VN(VfsRealpathInput,
+		TC("mkdir=src mkdir=src/dir touch=src/dir/file symlink=dir,src/link"),
+		TC("bindmount=src,/uba_realpath/root realpath=/uba_realpath/root/dir/file,/uba_realpath/root/dir/file"
+		   " realpath=/uba_realpath/root/link/file,/uba_realpath/root/dir/file"))
+	VN(VfsRealpathRoot,
+		TC("mkdir=root touch=root/file fchdirroot=root realpath=/,/ realpath=./file,/file"))
+	VN(VfsFchdirLongest,
+		TC("mkdir=src mkdir=src/nested touch=src/nested/marker bindmount=src,/uba_vfs/parent bindmount=src/nested,/uba_vfs/leaf"
+		   " fchdir=/uba_vfs/leaf cwd=/uba_vfs/leaf isfile=marker"))
+	VN(VfsFchdirBoundary,
+		TC("mkdir=src mkdir=src2 touch=src2/marker bindmount=src,/uba_vfs/short"
+		   " fchdir=src2 chdir=.. isfile=src2/marker"))
+	VN(VfsForwardBoundary,
+		TC("mkdir=src mkdir=src2 write=src2/marker,sibling bindmount=src,/uba_vfs/dir"
+		   " mustfail=read=/uba_vfs/dir2/marker,sibling bindmount=src,/uba_vfs/other"
+		   " mustfail=read=/uba_vfs/dir2/marker,sibling"))
+	VN(VfsForwardCase,
+		TC("mkdir=src touch=src/marker bindmount=src,/uba_vfs/Case bindmount=src,/uba_vfs/other"
+		   " isfile=/uba_vfs/Case/marker mustfail=isfile=/uba_vfs/case/marker"))
+	VN(VfsFchdirRebind,
+		TC("mkdir=src mkdir=src/nested mkdir=other bindmount=src,/uba_vfs/parent bindmount=other,/uba_vfs/leaf"
+		   " bindmount=src/nested,/uba_vfs/leaf fchdir=/uba_vfs/leaf cwd=/uba_vfs/leaf"))
+	VN(VfsFchdirRemove,
+		TC("mkdir=src mkdir=src/nested bindmount=src,/uba_vfs/parent bindmount=src/nested,/uba_vfs/leaf"
+		   " umount=/uba_vfs/leaf fchdir=/uba_vfs/parent/nested cwd=/uba_vfs/parent/nested"))
+	VN(VfsFchdirRoot,
+		TC("mkdir=root mkdir=root/dir touch=root/dir/marker fchdirroot=root cwd=/"
+		   " fchdir=/dir cwd=/dir isfile=marker"))
 	VN(BindOverwriteFlatThenList, TC("mkdir=br1 touch=br1/x mkdir=br2 touch=br2/y bindmount=br1,br2 listdir=br2,1 listcontains=br2,x"))
 	// pivot_root and chroot virtualized into per-process root rebases so these pass without CAP_SYS_ADMIN.
 	VN(ChrootBasic,            TC("mkdir=cr mkdir=cr/sub touch=cr/sub/f chrt=cr isfile=/sub/f"))
@@ -627,8 +851,10 @@ namespace uba
 		   " passthrough_check=/uba_iter70_pt"))
 
 #if !UBA_BUILD_MACHINE
-	// dlopen VFS-overlay devirt in local-binary mode: rust bindgen via libloading dlopens absolute namespace paths. The local-binary fast path skipped agent fetch but didn't translate VFS overlays — kernel dlopen returned NULL. Fix: DevirtualizePath before TRUE_WRAPPER(dlopen) when g_isUsingLocalBinary && IsVfsEnabled && absolute.
-	VN(BindVfsThenDlopen,           TC("findlibc=/sb/lib/libfake.so dlopenok=/sb/lib/libfake.so"))
+	// Translate bind aliases before both local loading and remote lookup, including aliases with a known-system basename.
+	VN(BindVfsThenDlopen,
+		TC("findlibc=/sb/lib/libfake.so dlopenok=/sb/lib/libfake.so dlopenok=/sb/lib/libfake.so"),
+		TC("findlibc=/sb/lib/libc.so.6 dlopenok=/sb/lib/libc.so.6"))
 #endif
 
 	VN(3P_BuildPyramid,
@@ -654,7 +880,48 @@ namespace uba
 	VN(SymlinkBasic,                TC("write=tgt,abc symlink=tgt,lnk islink=lnk readlink=lnk,tgt"))
 	VN(SymlinkReadThrough,          TC("write=tgt,abc symlink=tgt,lnk read=lnk,abc size=lnk,3"))
 	VN(SymlinkLstatVsStat,          TC("write=tgt,1 symlink=tgt,lnk islink=lnk isfile=tgt isfile=lnk"))
+	#if PLATFORM_LINUX
+	VN(SymlinkCreateLibc,
+		TC("mkdir=dir write=file,payload symlink=dir,alias symlink=missing,dangling symlinkcreate=libc"),
+		TC("readlink=created,file read=created,payload read=dir/dirfd,payload read=dir/parent,payload read=absolute,payload islink=created-dangling read=file,payload notexists=empty-target notexists=new"))
+	VN(SymlinkCreateSyscall,
+		TC("mkdir=dir write=file,payload symlink=dir,alias symlink=missing,dangling symlinkcreate=syscall"),
+		TC("readlink=created,file read=created,payload read=dir/dirfd,payload read=dir/parent,payload read=absolute,payload islink=created-dangling read=file,payload notexists=empty-target notexists=new"))
+	VN(SymlinkCreateLibcVfs, TC("write=file,payload mkdir=src mkdir=src/dir write=src/file,payload symlink=dir,src/alias symlink=missing,src/dangling bindmount=src,/uba_symlink_create symlinkcreate=libc,/uba_symlink_create"))
+	VN(SymlinkCreateSyscallVfs, TC("write=file,payload mkdir=src mkdir=src/dir write=src/file,payload symlink=dir,src/alias symlink=missing,src/dangling bindmount=src,/uba_symlink_create symlinkcreate=syscall,/uba_symlink_create"))
+	#ifdef SYS_symlink
+	VN(SymlinkCreateLegacy,
+		TC("mkdir=dir write=file,payload symlink=dir,alias symlink=missing,dangling symlinkcreate=legacy"),
+		TC("readlink=created,file read=created,payload read=dir/parent,payload read=absolute,payload islink=created-dangling read=file,payload notexists=empty-target notexists=new"))
+	VN(SymlinkCreateLegacyVfs, TC("write=file,payload mkdir=src mkdir=src/dir write=src/file,payload symlink=dir,src/alias symlink=missing,src/dangling bindmount=src,/uba_symlink_create symlinkcreate=legacy,/uba_symlink_create"))
+	#endif
+	VN(SymlinkStatxFile,           TC("write=tgt,abc symlink=tgt,lnk statxcheck=tgt,ff statxcheck=lnk,fl"))
+	VN(SymlinkStatxChain,          TC("write=tgt,abc symlink=tgt,mid symlink=mid,lnk statxcheck=lnk,fl"))
+	VN(SymlinkStatxDirectory,      TC("mkdir=dir symlink=dir,lnk statxcheck=dir,dd statxcheck=lnk,dl"))
+	VN(SymlinkStatxDangling,       TC("symlink=missing,lnk statxcheck=lnk,ml statxcheck=missing,mm"))
+	VN(SymlinkStatxParent,         TC("mkdir=dir write=dir/tgt,abc symlink=tgt,dir/ref symlink=dir,alias statxcheck=alias/tgt,ff statxcheck=alias/ref,fl"))
+	VN(SymlinkStatxInput,
+		TC("mkdir=dir write=dir/tgt,abc symlink=tgt,dir/ref symlink=missing,dir/dangling symlink=dir,alias"),
+		TC("statxcheck=alias/ref,fl statxcheck=alias/dangling,ml"))
+	VN(SymlinkStatxProc,           TC("statxcheck=/proc/self,dl"))
+	#endif
+	VN(SymlinkIdentityFile,         TC("write=tgt,abc symlink=tgt,lnk fileidentity=tgt,lnk"))
+	VN(SymlinkIdentityChain,        TC("write=tgt,abc symlink=tgt,mid symlink=mid,lnk fileidentity=tgt,lnk"))
+	VN(SymlinkIdentityDirectory,    TC("mkdir=dir symlink=dir,lnk fileidentity=dir,lnk"))
+	VN(SymlinkIdentityParent,       TC("mkdir=dir write=dir/file,abc symlink=dir,lnk fileidentity=dir/file,lnk/file"))
+	VN(SymlinkIdentityInput,
+		TC("write=tgt,abc symlink=tgt,lnk"),
+		TC("fileidentity=tgt,lnk"))
+	VN(SymlinkIdentityVfs,          TC("mkdir=src write=src/tgt,abc symlink=tgt,src/lnk bindmount=src,/uba_identity fileidentity=/uba_identity/tgt,/uba_identity/lnk"))
 	VN(SymlinkReadlink,             TC("symlink=some_target_path,rl readlink=rl,some_target_path"))
+	#if PLATFORM_LINUX
+	VN(SymlinkReadlinkParent, TC("mkdir=dir write=dir/file,abc symlink=file,dir/ref symlink=dir,alias readlink=alias/ref,file readlinkchk=alias/ref,file"))
+	VN(SymlinkReadlinkParentLeaf, TC("mkdir=dir touch=dir/file symlink=missing,dir/dangling symlink=dangling,dir/chain symlink=dir,alias symlink=alias,alias2 readlink=alias2/chain,dangling readlinkchk=alias2/dangling,missing readlinkerr=alias2/file,EINVAL"))
+	VN(SymlinkReadlinkParentInput,
+		TC("mkdir=dir symlink=missing,dir/ref symlink=dir,alias"),
+		TC("readlink=alias/ref,missing readlinkchk=alias/ref,missing"))
+	VN(SymlinkReadlinkParentVfs, TC("mkdir=src mkdir=src/dir symlink=missing,src/dir/ref symlink=dir,src/alias bindmount=src,/uba_readlink_parent readlink=/uba_readlink_parent/alias/ref,missing readlinkchk=/uba_readlink_parent/alias/ref,missing"))
+	#endif
 	VN(SymlinkAbsoluteTarget,       TC("write=tgt,abs mkdir=sub symlink=../tgt,sub/lnk read=sub/lnk,abs"))
 	VN(SymlinkRelativeTarget,       TC("mkdir=peer write=peer/data,rel symlink=peer/data,beside read=beside,rel"))
 	VN(SymlinkParentTraversal,      TC("mkdir=outer write=outer/file,parent mkdir=outer/inside symlink=../file,outer/inside/up read=outer/inside/up,parent"))

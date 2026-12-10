@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "ChaosMover/ChaosCompositeMovementMode.h"
 #include "ChaosMover/ChaosMoverLog.h"
@@ -18,6 +19,11 @@ void UChaosCompositeMovementMode::OnRegistered(const FName ModeName, const FMove
 {
 	Super::OnRegistered(ModeName, SimContext);
 
+	if (MoveSource && Simulation)
+	{
+		MoveSource->SetSimulation(Simulation);
+	}
+
 	if (MoveExecutor && Simulation)
 	{
 		MoveExecutor->SetSimulation(Simulation);
@@ -27,10 +33,21 @@ void UChaosCompositeMovementMode::OnRegistered(const FName ModeName, const FMove
 	{
 		MoveExecutor->OnModeRegistered(ModeName);
 	}
+
+	if (MoveSource)
+	{
+		MoveSource->OnModeRegistered(ModeName);
+	}
 }
 
 void UChaosCompositeMovementMode::OnUnregistered(const FMoverSimContext& SimContext)
 {
+	if (MoveSource)
+	{
+		MoveSource->OnModeUnregistered();
+		MoveSource->SetSimulation(nullptr);
+	}
+
 	if (MoveExecutor)
 	{
 		MoveExecutor->OnModeUnregistered();
@@ -72,6 +89,19 @@ void UChaosCompositeMovementMode::GenerateMove_Implementation(const FMoverSimCon
 		return;
 	}
 
+	// Pre-populate the source's persistent state staging area from StartState so the source
+	// can read/write it freely during GenerateMove_Async without touching the const StartState.
+	// Clear first so stale entries from previous ticks (or any path other than this populate
+	// loop) do not survive into the output.
+	MoveSource->PersistentState.Empty();
+	for (const UScriptStruct* Type : MoveSource->GetPersistentSyncStateTypes())
+	{
+		if (const FMoverDataStructBase* Entry = StartState.SyncState.SyncStateCollection.FindDataByType(Type))
+		{
+			MoveSource->PersistentState.AddDataByCopy(Entry);
+		}
+	}
+
 	UMoverBlackboard* SimBlackboard = Simulation ? Simulation->GetBlackboard_Mutable() : nullptr;
 	MoveSource->GenerateMove_Async(StartState, TimeStep, SimBlackboard, OutProposedMove);
 }
@@ -89,6 +119,18 @@ void UChaosCompositeMovementMode::SimulationTick_Implementation(const FSimulatio
 
 	if (MoveSource)
 	{
+		// Dump only the declared persistent types back into the output so ChaosMoverSimulation
+		// carries them forward as the StartState for the next tick. Restricting to declared
+		// types prevents undeclared entries (e.g. written directly to PersistentState by a
+		// subclass) from leaking into the networked SyncState.
+		for (const UScriptStruct* Type : MoveSource->GetPersistentSyncStateTypes())
+		{
+			if (const FMoverDataStructBase* Entry = MoveSource->PersistentState.FindDataByType(Type))
+			{
+				OutputState.SyncState.SyncStateCollection.AddDataByCopy(Entry);
+			}
+		}
+
 		const double CurrentSimTimeMs = Params.TimeStep.BaseSimTimeMs;
 		if (!bMoveSourceEnded && MoveSource->IsFinished(CurrentSimTimeMs))
 		{
@@ -107,12 +149,12 @@ void UChaosCompositeMovementMode::CollectSimulationInterfaces(FChaosMoverSimulat
 {
 	Super::CollectSimulationInterfaces(OutCache);
 
-	if (IChaosPreSimulationTickInterface* PreSim = Cast<IChaosPreSimulationTickInterface>(MoveExecutor))
+	if (IChaosMoverSimulationTickInterface* SimTick = Cast<IChaosMoverSimulationTickInterface>(MoveExecutor))
 	{
-		OutCache.PreSimInterfaces.AddUnique(PreSim);
+		OutCache.SimTickInterfaces.AddUnique(SimTick);
 	}
-	if (IChaosPostSimulationTickInterface* PostSim = Cast<IChaosPostSimulationTickInterface>(MoveExecutor))
+	if (IChaosMoverSimulationTickInterface* SimTick = Cast<IChaosMoverSimulationTickInterface>(MoveSource))
 	{
-		OutCache.PostSimInterfaces.AddUnique(PostSim);
+		OutCache.SimTickInterfaces.AddUnique(SimTick);
 	}
 }

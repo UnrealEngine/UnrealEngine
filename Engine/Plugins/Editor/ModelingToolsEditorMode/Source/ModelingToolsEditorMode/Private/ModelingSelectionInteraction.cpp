@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 
 #include "ModelingSelectionInteraction.h"
@@ -167,7 +168,7 @@ void UModelingSelectionInteraction::ComputeSceneHits(const FInputDeviceRay& Clic
 	bool& bHitInactiveObjectFirst, FInputRayHit& InactiveObjectHit)
 {
 	ActiveObjectHit = FInputRayHit();
-	bHitActiveObjects = SelectionManager->RayHitTest(ClickPos.WorldRay, ActiveObjectHit);
+	bHitActiveObjects = SelectionManager->RayHitTest(ClickPos, ActiveObjectHit);
 
 	// We want to filter out hits against nearer objects. This is...tricky.
 	// TODO: we probably should not actually do this here. Modeling Mode probably needs to 
@@ -278,7 +279,7 @@ void UModelingSelectionInteraction::OnClicked(const FInputDeviceRay& ClickPos)
 
 	FGeometrySelectionUpdateResult Result;
 	SelectionManager->UpdateSelectionViaRaycast(
-		ClickPos.WorldRay,
+		ClickPos,
 		UpdateConfig,
 		Result);
 }
@@ -323,12 +324,12 @@ FInputRayHit UModelingSelectionInteraction::BeginHoverSequenceHitTest(const FInp
 
 void UModelingSelectionInteraction::OnBeginHover(const FInputDeviceRay& DevicePos)
 {
-	SelectionManager->UpdateSelectionPreviewViaRaycast(DevicePos.WorldRay);
+	SelectionManager->UpdateSelectionPreviewViaRaycast(DevicePos);
 }
 
 bool UModelingSelectionInteraction::OnUpdateHover(const FInputDeviceRay& DevicePos)
 {
-	return SelectionManager->UpdateSelectionPreviewViaRaycast(DevicePos.WorldRay);
+	return SelectionManager->UpdateSelectionPreviewViaRaycast(DevicePos);
 }
 
 void UModelingSelectionInteraction::OnEndHover()
@@ -498,7 +499,7 @@ void UPathSelectionInteraction::OnClickPress(const FInputDeviceRay& PressPos)
 	if (SelectionManager->BeginTrackedSelectionChange(UpdateConfig, bInitialClear))
 	{
 		FGeometrySelectionUpdateResult Result;
-		SelectionManager->AccumulateSelectionUpdate_Raycast(PressPos.WorldRay, Result);
+		SelectionManager->AccumulateSelectionUpdate_Raycast(PressPos, Result);
 	}
 }
 
@@ -508,7 +509,7 @@ void UPathSelectionInteraction::OnClickDrag(const FInputDeviceRay& DragPos)
 	if (SelectionManager->IsInTrackedSelectionChange())
 	{
 		FGeometrySelectionUpdateResult Result;
-		SelectionManager->AccumulateSelectionUpdate_Raycast(DragPos.WorldRay, Result);		
+		SelectionManager->AccumulateSelectionUpdate_Raycast(DragPos, Result);		
 	}
 }
 

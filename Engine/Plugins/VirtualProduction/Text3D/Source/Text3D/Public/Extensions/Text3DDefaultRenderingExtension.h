@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -94,11 +95,11 @@ protected:
 	UPROPERTY(EditAnywhere, DisplayName = "Hidden Shadow", Getter = "GetCastShadow", Setter = "SetCastShadow", Category = "Rendering", meta = (AllowPrivateAccess = "true"))
 	bool bCastHiddenShadow = false;
 
-	/** Controls whether the primitive should influence indirect lighting. */
+	/** Controls whether the primitive is visible to indirect lighting (including reflection) rays. */
 	UPROPERTY(EditAnywhere, Getter = "GetAffectDynamicIndirectLighting", Setter = "SetAffectDynamicIndirectLighting", Category = "Rendering", meta = (AllowPrivateAccess = "true"))
 	bool bAffectDynamicIndirectLighting = true;
 
-	/** Controls whether the primitive should affect indirect lighting when hidden. This flag is only used if bAffectDynamicIndirectLighting is true. */
+	/** Controls whether the primitive is visible to indirect lighting (including reflection) rays when hidden. This flag is only used if bAffectDynamicIndirectLighting is true. */
 	UPROPERTY(EditAnywhere, Getter="GetAffectIndirectLightingWhileHidden", Setter="SetAffectIndirectLightingWhileHidden", Category = "Rendering", meta = (EditCondition = "bAffectDynamicIndirectLighting", AllowPrivateAccess = "true"))
 	bool bAffectIndirectLightingWhileHidden = false;
 	

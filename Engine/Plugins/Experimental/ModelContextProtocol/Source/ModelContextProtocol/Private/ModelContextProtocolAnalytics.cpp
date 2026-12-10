@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "ModelContextProtocolAnalytics.h"
 #include "IModelContextProtocolModule.h"
@@ -59,6 +60,15 @@ namespace UE::ModelContextProtocol::Analytics
 		return ToolsetName;
 	}
 
+	FString MakeQualifiedToolName(FStringView ToolsetName, FStringView ToolName)
+	{
+		if (ToolsetName.IsEmpty())
+		{
+			return FString(ToolName);
+		}
+		return FString::Printf(TEXT("%.*s.%.*s"), ToolsetName.Len(), ToolsetName.GetData(), ToolName.Len(), ToolName.GetData());
+	}
+
 	static void RecordEvent(const FString& EventName, const TArray<FAnalyticsEventAttribute>& Attributes)
 	{
 		if (!bEnableAnalytics)
@@ -88,7 +98,10 @@ namespace UE::ModelContextProtocol::Analytics
 		const FString ToolsetName = ParseToolsetName(ToolName);
 
 		TArray<FAnalyticsEventAttribute> Attributes;
-		Attributes.Emplace(TEXT("SessionId"), SessionId);
+		if (!SessionId.IsEmpty())
+		{
+			Attributes.Emplace(TEXT("SessionId"), SessionId);
+		}
 		Attributes.Emplace(TEXT("ToolsetNameHash"), HashToolIdentifier(ToolsetName));
 		Attributes.Emplace(TEXT("ToolNameHash"), HashToolIdentifier(ToolName));
 		Attributes.Emplace(TEXT("Duration"), DurationSeconds);

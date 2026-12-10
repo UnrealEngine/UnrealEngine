@@ -1,4 +1,5 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -12,19 +13,6 @@
 #define UE_API MODELCONTEXTPROTOCOL_API
 
 struct FModelContextProtocolResourceDescriptor;
-
-UENUM(meta = (Bitflags))
-enum class EModelContextProtocolToolResultType
-{
-	None = 0,
-	Text = 1 << 0,
-	Image = 1 << 1,
-	Audio = 1 << 2,
-	ResourceLink = 1 << 3 UMETA(Hidden), 
-	EmbeddedResource = 1 << 4 UMETA(Hidden),
-	StructuredContent = 1 << 5
-};
-ENUM_CLASS_FLAGS(EModelContextProtocolToolResultType)
 
 UENUM(meta = (Bitflags))
 enum class EModelContextProtocolAudience
@@ -47,12 +35,22 @@ USTRUCT(BlueprintType)
 struct FModelContextProtocolToolResult : public FJsonObjectWrapper
 {
 	GENERATED_BODY()
-	
+
 	FModelContextProtocolToolResult() = default;
 	FModelContextProtocolToolResult(const TSharedPtr<FJsonObject>& InJsonObject)
 	{
 		JsonObject = InJsonObject;
 	}
+
+	/**
+	 * Transient analytics annotation: when a tool dispatches to another tool (e.g. `call_tool`
+	 * resolving an inner toolset tool), it sets this to the resolved fully-qualified name so the
+	 * server can emit a second `ToolCall` analytics event for the inner target. Empty means no
+	 * inner dispatch occurred and only the outer tool's event is recorded; the MCP spec guarantees
+	 * tool names are non-empty, so the empty string is an unambiguous sentinel. Not reflected,
+	 * not serialized, not replicated.
+	 */
+	FString ResolvedInnerToolName;
 };
 
 namespace UE::ModelContextProtocol
@@ -78,6 +76,7 @@ namespace UE::ModelContextProtocol
 	}
 
 	// @see https://modelcontextprotocol.io/specification/2025-06-18/server/tools#image-content
+	UE_API TSharedRef<FJsonObject> MakeImageContentObject(const FString& MimeType, FString&& Base64EncodedData, EModelContextProtocolAudience Audience = EModelContextProtocolAudience::All);
 	UE_API FModelContextProtocolToolResult MakeImageResult(const FString& MimeType, TArrayView<uint8> Data, EModelContextProtocolAudience Audience = EModelContextProtocolAudience::All);
 	UE_API FModelContextProtocolToolResult MakeImageResult(const FString& MimeType, FString&& Base64EncodedData, EModelContextProtocolAudience Audience = EModelContextProtocolAudience::All);
 

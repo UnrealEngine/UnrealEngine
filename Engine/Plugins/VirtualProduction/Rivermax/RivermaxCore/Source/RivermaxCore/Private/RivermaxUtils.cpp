@@ -1,8 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "RivermaxUtils.h"
 
 #include "HAL/IConsoleManager.h"
+#include "Misc/CoreMiscDefines.h"
 #include "RivermaxLog.h"
 #include "RivermaxPTPUtils.h"
 #include "RivermaxTypes.h"
@@ -116,7 +118,17 @@ namespace UE::RivermaxCore::Private::Utils
 		}
 
 		{
-			uint8 NibTensF = (BCDFrames >> 4) & 0xF;
+			// Frames-tens is only b4-b5; masking to 0x3 keeps tens>=4 out of the DF (b6)/CF (b7) flags.
+			if (BCDFrames > 0x29)
+			{
+				UE_CALL_ONCE([]
+				{
+					UE_LOGF(LogRivermax, Warning, "Frame numbers above 29 are outside SMPTE 12M ATC timecode, and frame-pair "
+						"encoding for rates above 30fps is not implemented. Frames 40 and above are transmitted wrong.");
+				});
+			}
+
+			uint8 NibTensF = (BCDFrames >> 4) & 0x3;
 			uint8 Flags = 0;
 			if (bDropFrame) Flags |= 0x40;          // DF -> b6
 			if (bColorFrame) Flags |= 0x80;         // CF -> b7

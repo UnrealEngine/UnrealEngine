@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 using System;
 using System.Collections;
@@ -524,7 +525,6 @@ namespace UnrealBuildTool
 			Settings.NewLineChars = "\n";
 			Settings.NewLineHandling = NewLineHandling.Replace;
 			Settings.OmitXmlDeclaration = true;
-			Settings.Encoding = new UTF8Encoding(false);
 
 			// Work around the fact that it embeds an empty declaration list to the document type which codesign dislikes...
 			// Replacing InternalSubset with null if it's empty.  The property is readonly, so we have to reconstruct it entirely

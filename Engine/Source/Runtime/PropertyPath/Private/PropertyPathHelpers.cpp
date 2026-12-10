@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "PropertyPathHelpers.h"
 #include "UObject/UnrealType.h"
@@ -853,7 +854,7 @@ void FCachedPropertyPath::MakeFromChangeEvent(const FPropertyChangedEvent& Prope
 	{
 		FProperty* Property = *It;
 		FString PropertySegment = Property->GetName();
-		const int32 ArrayIndex = PropertyChangedEvent.GetArrayIndex(PropertySegment);
+		const int32 ArrayIndex = PropertyChangedEvent.GetArrayIndex(Property);
 		if (ArrayIndex != INDEX_NONE)
 		{
 			PropertySegment += FString::Printf(TEXT("[%d]"), ArrayIndex);

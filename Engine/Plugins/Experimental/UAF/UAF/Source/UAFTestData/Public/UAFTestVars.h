@@ -1,8 +1,11 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
 #include "CoreMinimal.h"
+#include "BindableValue/UAFBindableTypes.h"
+
 #include "UAFTestVars.generated.h"
 
 UENUM()
@@ -12,6 +15,16 @@ enum class EUAFTestEnum : uint8
 	ValueB = 1,
 	ValueC = 2,
 };
+
+UENUM(Flags)
+enum class EUAFTestFlagsEnum : uint8
+{
+	None = 0,
+	FlagA = 1 << 0,
+	FlagB = 1 << 1,
+	FlagC = 1 << 2,
+};
+ENUM_CLASS_FLAGS(EUAFTestFlagsEnum);
 
 /** Old-style enum for TEnumAsByte / FByteProperty testing. */
 UENUM()
@@ -24,6 +37,39 @@ namespace EUAFTestByteEnum
 		ByteC = 2,
 	};
 }
+
+/** Enum with a wider-than-byte underlying type. */
+UENUM()
+enum class EUAFTestWideEnum : int32
+{
+	Negative = -1,
+	Small = 3,
+	Large = 70000,
+};
+
+/** Enum with an unsigned underlying type and a value above the signed range. */
+UENUM()
+enum class EUAFTestUnsignedEnum : uint16
+{
+	Small = 1,
+	Large = 40000,
+};
+
+/** Struct holding a wide enum between guard fields. */
+USTRUCT()
+struct FUAFWideEnumStruct
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	uint8 Before = 0;
+
+	UPROPERTY()
+	EUAFTestWideEnum EnumVal = EUAFTestWideEnum::Large;
+
+	UPROPERTY()
+	uint8 After = 0;
+};
 
 /** Struct with adjacent small fields for testing SubProperty overread safety. */
 USTRUCT()
@@ -42,6 +88,19 @@ struct FUAFPackedByteStruct
 
 	UPROPERTY()
 	float FloatVal = 0.0f;
+};
+
+/** Struct whose first field shares a name with FAnimNextVariableReference, for FBindableStruct legacy text tests. */
+USTRUCT()
+struct FUAFNameFirstTestStruct
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	FName Name;
+
+	UPROPERTY()
+	int32 Value = 0;
 };
 
 /** Nested struct for FBindableStruct SubProperty binding tests. */
@@ -463,4 +522,175 @@ struct FUAFPerfVars10
 
 	UPROPERTY()
 	FUAFNestedTestStruct ns9;
+};
+
+// ---------------------------------------------------------------------------
+// SerializeFromMismatchedTag — test structs
+// ---------------------------------------------------------------------------
+
+/** Old-format struct with plain value types. Property names must match the new-format struct. */
+USTRUCT()
+struct FUAFBindableMismatchOldFormat
+{
+    GENERATED_BODY()
+
+    UPROPERTY()
+    bool bBoolVal = true;
+
+    UPROPERTY()
+    float FloatVal = 42.5f;
+
+    UPROPERTY()
+    double DoubleVal = 3.14;
+
+    UPROPERTY()
+    int32 Int32Val = 123;
+
+    UPROPERTY()
+    int64 Int64Val = 9876543210LL;
+
+    UPROPERTY()
+    uint8 ByteVal = 7;
+
+    UPROPERTY()
+    FName NameVal = TEXT("TestName");
+
+    UPROPERTY()
+    FVector VectorVal = FVector(1.0, 2.0, 3.0);
+
+    UPROPERTY()
+    FQuat QuatVal = FQuat(0.0, 0.0, 0.707, 0.707);
+
+    UPROPERTY()
+    FTransform TransformVal = FTransform(FQuat::Identity, FVector(10.0, 20.0, 30.0));
+
+    UPROPERTY()
+    EUAFTestEnum EnumVal = EUAFTestEnum::ValueB;
+
+    UPROPERTY()
+    FUAFNestedTestStruct StructVal;
+
+    UPROPERTY()
+    TObjectPtr<UObject> ObjectVal = nullptr;
+        
+	UPROPERTY()
+	TEnumAsByte<EUAFTestByteEnum::Type> ByteEnumVal = EUAFTestByteEnum::ByteB;
+};
+
+/** New-format struct — FBindableXxx types with matching property names. */
+USTRUCT()
+struct FUAFBindableMismatchNewFormat
+{
+    GENERATED_BODY()
+
+    UPROPERTY()
+    FBindableBool bBoolVal;
+
+    UPROPERTY()
+    FBindableFloat FloatVal;
+
+    UPROPERTY()
+    FBindableDouble DoubleVal;
+
+    UPROPERTY()
+    FBindableInt32 Int32Val;
+
+    UPROPERTY()
+    FBindableInt64 Int64Val;
+
+    UPROPERTY()
+    FBindableByte ByteVal;
+
+    UPROPERTY()
+    FBindableName NameVal;
+
+    UPROPERTY()
+    FBindableVector VectorVal;
+
+    UPROPERTY()
+    FBindableQuat QuatVal;
+
+    UPROPERTY()
+    FBindableTransform TransformVal;
+
+    UPROPERTY()
+    FBindableEnum EnumVal;
+
+    UPROPERTY()
+    FBindableStruct StructVal;
+
+    UPROPERTY()
+    FBindableObject ObjectVal;
+
+	UPROPERTY()
+	FBindableEnum ByteEnumVal;
+};
+
+/** Incompatible old-format struct — property types that should NOT convert successfully.
+ *  e.g. float → FBindableStruct, int32 → FBindableObject. */
+USTRUCT()
+struct FUAFBindableMismatchIncompatible
+{
+    GENERATED_BODY()
+
+    UPROPERTY()
+    float StructVal = 99.f;
+
+    UPROPERTY()
+    int32 ObjectVal = 42;
+
+    UPROPERTY()
+    bool EnumVal = true;
+};
+
+// ---------------------------------------------------------------------------
+// SerializeFromMismatchedTag — LWC precision variant test structs
+// ---------------------------------------------------------------------------
+
+/** Old-format struct with explicit float-precision math types (LWC off). */
+USTRUCT()
+struct FUAFBindableMismatchLWCFloat
+{
+    GENERATED_BODY()
+
+    UPROPERTY()
+    FVector3f VectorVal = FVector3f(1.0f, 2.0f, 3.0f);
+
+    UPROPERTY()
+    FQuat4f QuatVal = FQuat4f(0.0f, 0.0f, 0.707f, 0.707f);
+
+    UPROPERTY()
+    FTransform3f TransformVal = FTransform3f(FQuat4f::Identity, FVector3f(10.0f, 20.0f, 30.0f));
+};
+
+/** Old-format struct with explicit double-precision math types (LWC on). */
+USTRUCT()
+struct FUAFBindableMismatchLWCDouble
+{
+    GENERATED_BODY()
+
+    UPROPERTY()
+    FVector3d VectorVal = FVector3d(1.0, 2.0, 3.0);
+
+    UPROPERTY()
+    FQuat4d QuatVal = FQuat4d(0.0, 0.0, 0.707, 0.707);
+
+    UPROPERTY()
+    FTransform3d TransformVal = FTransform3d(FQuat4d::Identity, FVector3d(10.0, 20.0, 30.0));
+};
+
+/** New-format struct with bindable math types — matching property names for LWC tests. */
+USTRUCT()
+struct FUAFBindableMismatchLWCNewFormat
+{
+    GENERATED_BODY()
+
+    UPROPERTY()
+    FBindableVector VectorVal;
+
+    UPROPERTY()
+    FBindableQuat QuatVal;
+
+    UPROPERTY()
+    FBindableTransform TransformVal;
 };

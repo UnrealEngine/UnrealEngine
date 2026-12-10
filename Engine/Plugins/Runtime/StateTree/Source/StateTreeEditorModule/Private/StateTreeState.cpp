@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "StateTreeState.h"
 #include "StateTree.h"
@@ -8,12 +9,20 @@
 #include "StateTreeConsiderationBase.h"
 #include "StateTreeTaskBase.h"
 #include "StateTreeDelegates.h"
+#include "StateTreeNodeRulesPrivate.h"
+#include "StateTreePropertyBindings.h"
 #include "StateTreePropertyHelpers.h"
 #include "StateTreeViewModel.h"
+
+#include "Blueprint/StateTreeConditionBlueprintBase.h"
+#include "Blueprint/StateTreeConsiderationBlueprintBase.h"
+#include "Blueprint/StateTreeTaskBlueprintBase.h"
 
 #include "Customizations/StateTreeEditorNodeUtils.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(StateTreeState)
+
+#define LOCTEXT_NAMESPACE "StateTreeState"
 
 namespace UE::StateTree::Editor
 {
@@ -73,14 +82,6 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	}
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 #endif // WITH_EDITORONLY_DATA
-}
-
-void FStateTreeTransition::OnNodeAdded(TNotNull<UStateTreeState*> InState, FStateTreeEditorNode& EditorNode)
-{
-	if (UStateTree* StateTree = InState->GetTypedOuter<UStateTree>())
-	{
-		UStateTreeEditingSubsystem::MarkAsModified(StateTree);
-	}
 }
 
 //////////////////////////////////////////////////////////////////////////
@@ -523,11 +524,6 @@ void UStateTreeState::SetParametersPropertyOverridden(const FGuid PropertyID, co
 			}
 		}
 	}
-
-	if (UStateTree* StateTree = GetTypedOuter<UStateTree>())
-	{
-		UStateTreeEditingSubsystem::MarkAsModified(StateTree);
-	}
 }
 
 const FInstancedPropertyBag* UStateTreeState::GetDefaultParameters() const
@@ -665,11 +661,6 @@ void UStateTreeState::SetLinkedState(FStateTreeStateLink InStateLink)
 	Parameters.bFixedLayout = true;
 	UpdateParametersFromLinkedSubtree();
 	SelectionBehavior = EStateTreeStateSelectionBehavior::TryEnterState;
-
-	if (UStateTree* StateTree = GetTypedOuter<UStateTree>())
-	{
-		UStateTreeEditingSubsystem::MarkAsModified(StateTree);
-	}
 }
 
 void UStateTreeState::SetLinkedStateAsset(UStateTree* InLinkedAsset)
@@ -682,34 +673,162 @@ void UStateTreeState::SetLinkedStateAsset(UStateTree* InLinkedAsset)
 	Parameters.bFixedLayout = true;
 	UpdateParametersFromLinkedSubtree();
 	SelectionBehavior = EStateTreeStateSelectionBehavior::TryEnterState;
-
-	if (UStateTree* StateTree = GetTypedOuter<UStateTree>())
-	{
-		UStateTreeEditingSubsystem::MarkAsModified(StateTree);
-	}
 }
 
 UStateTreeState& UStateTreeState::AddChildState(const FName ChildName, const EStateTreeStateType StateType)
 {
-	UStateTreeState* ChildState = NewObject<UStateTreeState>(this, FName(), RF_Transactional);
+	UStateTreeEditorData* EditorData = GetTypedOuter<UStateTreeEditorData>();
+	UObject* Outer = EditorData ? static_cast<UObject*>(EditorData) : static_cast<UObject*>(this);
+
+	UStateTreeState* ChildState = NewObject<UStateTreeState>(Outer, FName(), RF_Transactional);
 	check(ChildState);
 	ChildState->Name = ChildName;
 	ChildState->Parent = this;
 	ChildState->Type = StateType;
+	ChildState->ColorRef = ColorRef;
 	Children.Add(ChildState);
-	if (UStateTree* StateTree = GetTypedOuter<UStateTree>())
-	{
-		UStateTreeEditingSubsystem::MarkAsModified(StateTree);
-	}
 	return *ChildState;
 }
 
-void UStateTreeState::OnNodeAdded(FStateTreeEditorNode& EditorNode)
+UStateTreeState* UStateTreeState::K2_AddChildState(FName ChildName, EStateTreeStateType StateType)
 {
-	if (UStateTree* StateTree = GetTypedOuter<UStateTree>())
+	if (UE::StateTree::Editor::Private::RaiseScriptErrorIfStateTypeRefused(GetTypedOuter<UStateTreeEditorData>(), StateType))
 	{
-		UStateTreeEditingSubsystem::MarkAsModified(StateTree);
+		return nullptr;
 	}
+
+	Modify();
+	return &AddChildState(ChildName, StateType);
+}
+
+bool UStateTreeState::K2_MoveChildState(UStateTreeState* ChildState, int32 Index)
+{
+	using namespace UE::StateTree::Editor::Private;
+	const int32 CurrentIndex = FindStateIndexOrRaiseScriptError(Children, ChildState, TEXT("child state"), TEXT("move"), GetScriptErrorName(*this));
+	if (CurrentIndex == INDEX_NONE
+		|| RaiseScriptErrorIfMoveIndexInvalid(Index, Children.Num(), TEXT("child states"), GetScriptErrorName(*this))
+		|| CurrentIndex == Index)
+	{
+		return false;
+	}
+
+	Modify();
+	Children.RemoveAt(CurrentIndex);
+	Children.Insert(ChildState, FMath::Clamp(Index, 0, Children.Num()));
+	return true;
+}
+
+namespace UE::StateTree::Editor::Private
+{
+	/**
+	 * As when the editor deletes a node: drops the bindings left without a source or target, recorded so an undo restores
+	 * them with what was removed. Otherwise a later validation drops them outside the caller's transaction.
+	 */
+	static void RemoveBindingsIntoRemoved(const UStateTreeState& InState)
+	{
+		if (UStateTreeEditorData* EditorData = InState.GetTypedOuter<UStateTreeEditorData>())
+		{
+			EditorData->Modify();
+			EditorData->RemoveInvalidBindings();
+		}
+	}
+
+	static TSharedPtr<FStateTreeViewModel> FindViewModel(const UStateTreeState& InState)
+	{
+		const UStateTree* StateTree = InState.GetTypedOuter<UStateTree>();
+		UStateTreeEditingSubsystem* EditingSubsystem = (StateTree && GEditor) ? GEditor->GetEditorSubsystem<UStateTreeEditingSubsystem>() : nullptr;
+		return EditingSubsystem ? EditingSubsystem->FindViewModel(StateTree) : nullptr;
+	}
+
+	/**
+	 * Runs InEdit on InState's transitions as the editor's own edits do: in a transaction, between PreEditChange and
+	 * PostEditChangeChainProperty, so the asset is marked modified and an open editor's view models are notified.
+	 * InArrayIndex is the edited transition, or INDEX_NONE when PostEditChange must not treat one transition as edited.
+	 */
+	static void EditTransitions(UStateTreeState& InState, const FText& InDescription, const int32 InArrayIndex, const EPropertyChangeType::Type InChangeType,
+		TFunctionRef<void()> InEdit)
+	{
+		// PostEditChangeChainProperty reaches the editing subsystem through GEditor without checking it.
+		UStateTreeEditorData* EditorData = InState.GetTypedOuter<UStateTreeEditorData>();
+		if (EditorData == nullptr || GEditor == nullptr)
+		{
+			InState.Modify();
+			InEdit();
+			if (UStateTree* StateTree = InState.GetTypedOuter<UStateTree>())
+			{
+				UStateTreeEditingSubsystem::MarkAsModified(StateTree);
+			}
+			return;
+		}
+
+		UE::StateTree::PropertyHelpers::ModifyStateInPreAndPostEdit(InDescription, &InState, EditorData, TEXT("Transitions"),
+			[&InEdit](TNotNull<UStateTreeState*> OwnerState, TNotNull<UStateTreeEditorData*>, const FStateTreeEditPropertyPath&)
+			{
+				OwnerState->Modify();
+				InEdit();
+			},
+			InArrayIndex, InChangeType);
+
+		// The state rows of the tree view, which summarize the transitions, refresh on the first, as after an edit in the details
+		// panel. The editor mode rebuilds an open details panel on the second, as after the view model's own node edits.
+		if (const TSharedPtr<FStateTreeViewModel> ViewModel = FindViewModel(InState))
+		{
+			const FPropertyChangedEvent ChangedEvent(FindFProperty<FProperty>(UStateTreeState::StaticClass(), GET_MEMBER_NAME_CHECKED(UStateTreeState, Transitions)), InChangeType);
+			ViewModel->NotifyStatesChangedExternally({ &InState }, ChangedEvent);
+			ViewModel->GetOnStateNodesChanged().Broadcast(&InState);
+		}
+	}
+
+	/**
+	 * Edits a setting of the transition with InTransitionID on InState with EditTransitions, unless the transition is missing, InIsRefused
+	 * raises a script error, or the edit would change nothing, which then neither opens a transaction nor marks the tree modified.
+	 */
+	static void EditTransitionSetting(UStateTreeState& InState, const FGuid& InTransitionID, const FText& InDescription,
+		TFunctionRef<bool(const FStateTreeTransition&)> InIsRefused, TFunctionRef<void(FStateTreeTransition&)> InEdit)
+	{
+		const int32 TransitionIndex = FindTransitionIndexOrRaiseScriptError(InState.Transitions, InTransitionID, GetScriptErrorName(InState));
+		if (TransitionIndex == INDEX_NONE || InIsRefused(InState.Transitions[TransitionIndex]))
+		{
+			return;
+		}
+
+		FStateTreeTransition EditedCopy = InState.Transitions[TransitionIndex];
+		InEdit(EditedCopy);
+		if (FStateTreeTransition::StaticStruct()->CompareScriptStruct(&EditedCopy, &InState.Transitions[TransitionIndex], PPF_None))
+		{
+			return;
+		}
+
+		const UScriptStruct* PreviousPayloadStruct = InState.Transitions[TransitionIndex].RequiredEvent.PayloadStruct;
+		EditTransitions(InState, InDescription, TransitionIndex, EPropertyChangeType::ValueSet,
+			[&InState, TransitionIndex, &InEdit, PreviousPayloadStruct]()
+			{
+				FStateTreeTransition& EditedTransition = InState.Transitions[TransitionIndex];
+				InEdit(EditedTransition);
+				// Bindings from the replaced payload struct no longer resolve, and a later validation could drop them outside this transaction.
+				if (EditedTransition.RequiredEvent.PayloadStruct != PreviousPayloadStruct)
+				{
+					RemoveBindingsIntoRemoved(InState);
+				}
+			});
+	}
+}
+
+bool UStateTreeState::K2_RemoveChildState(UStateTreeState* ChildState)
+{
+	using namespace UE::StateTree::Editor::Private;
+	const int32 Index = FindStateIndexOrRaiseScriptError(Children, ChildState, TEXT("child state"), TEXT("remove"), GetScriptErrorName(*this));
+	if (Index == INDEX_NONE)
+	{
+		return false;
+	}
+
+	Modify();
+	ChildState->Modify();
+	Children.RemoveAt(Index);
+	ChildState->Parent = nullptr;
+	RemoveBindingsIntoRemoved(*this);
+	return true;
 }
 
 FStateTreeTransition& UStateTreeState::AddTransition(const EStateTreeTransitionTrigger InTrigger, const EStateTreeTransitionType InType, const UStateTreeState* InState)
@@ -729,8 +848,470 @@ FStateTreeTransition& UStateTreeState::AddTransition(const EStateTreeTransitionT
 void UStateTreeState::AddTransitionImpl(FStateTreeTransition& Transition)
 {
 	Transition.ID = FGuid::NewGuid();
-	if (UStateTree* StateTree = GetTypedOuter<UStateTree>())
-	{
-		UStateTreeEditingSubsystem::MarkAsModified(StateTree);
-	}
 }
+
+FGuid UStateTreeState::K2_AddTransition(const EStateTreeTransitionTrigger Trigger, const EStateTreeTransitionType TransitionType, UStateTreeState* TargetState, const FGameplayTag EventTag)
+{
+	using namespace UE::StateTree::Editor::Private;
+	if (RaiseScriptErrorIfTransitionRefused(*this, Trigger, TransitionType, TargetState, EventTag))
+	{
+		return FGuid();
+	}
+
+	// PostEditChange treats an added transition at a known index as the add button's default and rewrites a transition with
+	// no target state to On State Completed. The index is withheld to keep what the caller asked for, so the add is
+	// announced to the view model here instead.
+	FGuid NewTransition;
+	EditTransitions(*this, LOCTEXT("AddTransitionTransaction", "Add Transition"), INDEX_NONE, EPropertyChangeType::ArrayAdd,
+		[this, Trigger, EventTag, TransitionType, TargetState, &NewTransition]()
+		{
+			NewTransition = AddTransition(Trigger, EventTag, TransitionType, TargetState).ID;
+		});
+	if (const TSharedPtr<FStateTreeViewModel> ViewModel = FindViewModel(*this))
+	{
+		ViewModel->GetTransitionViewModel().HandleOnTransitionsAdded(this, { NewTransition });
+	}
+	return NewTransition;
+}
+
+bool UStateTreeState::K2_MoveTransition(FGuid Transition, int32 Index)
+{
+	using namespace UE::StateTree::Editor::Private;
+	const int32 CurrentIndex = FindTransitionIndexOrRaiseScriptError(Transitions, Transition, GetScriptErrorName(*this));
+	if (CurrentIndex == INDEX_NONE
+		|| RaiseScriptErrorIfMoveIndexInvalid(Index, Transitions.Num(), TEXT("transitions"), GetScriptErrorName(*this))
+		|| CurrentIndex == Index)
+	{
+		return false;
+	}
+
+	EditTransitions(*this, LOCTEXT("MoveTransitionTransaction", "Move Transition"), INDEX_NONE, EPropertyChangeType::ArrayMove,
+		[this, CurrentIndex, Index]()
+		{
+			FStateTreeTransition MovedTransition = MoveTemp(Transitions[CurrentIndex]);
+			Transitions.RemoveAt(CurrentIndex);
+			Transitions.Insert(MoveTemp(MovedTransition), FMath::Clamp(Index, 0, Transitions.Num()));
+		});
+	return true;
+}
+
+bool UStateTreeState::K2_RemoveTransition(FGuid Transition)
+{
+	using namespace UE::StateTree::Editor::Private;
+	const int32 Index = FindTransitionIndexOrRaiseScriptError(Transitions, Transition, GetScriptErrorName(*this));
+	if (Index == INDEX_NONE)
+	{
+		return false;
+	}
+
+	// No index: after the removal it would name the transition that took the removed one's place.
+	EditTransitions(*this, LOCTEXT("RemoveTransitionTransaction", "Remove Transition"), INDEX_NONE, EPropertyChangeType::ArrayRemove,
+		[this, Index]()
+		{
+			Transitions.RemoveAt(Index);
+			RemoveBindingsIntoRemoved(*this);
+		});
+	return true;
+}
+
+FStateTreeTransition UStateTreeState::K2_GetTransition(FGuid Transition) const
+{
+	using namespace UE::StateTree::Editor::Private;
+	const int32 Index = FindTransitionIndexOrRaiseScriptError(Transitions, Transition, GetScriptErrorName(*this));
+	return Transitions.IsValidIndex(Index) ? Transitions[Index] : FStateTreeTransition();
+}
+
+void UStateTreeState::K2_SetTransitionTrigger(FGuid Transition, EStateTreeTransitionTrigger Trigger, FGameplayTag EventTag, const UScriptStruct* PayloadStruct)
+{
+	using namespace UE::StateTree::Editor::Private;
+	EditTransitionSetting(*this, Transition, LOCTEXT("SetTransitionTriggerTransaction", "Set Transition Trigger"),
+		[this, Trigger, &EventTag, PayloadStruct](const FStateTreeTransition& EditedTransition)
+		{
+			return RaiseScriptErrorIfTransitionTriggerRefused(*this, EditedTransition, Trigger, EventTag, PayloadStruct);
+		},
+		[Trigger, &EventTag, PayloadStruct](FStateTreeTransition& EditedTransition)
+		{
+			EditedTransition.Trigger = Trigger;
+			if (Trigger == EStateTreeTransitionTrigger::OnEvent)
+			{
+				EditedTransition.RequiredEvent.Tag = EventTag;
+				EditedTransition.RequiredEvent.PayloadStruct = PayloadStruct;
+			}
+			// PostEditChange does this too, but the edit skips it when there is no editor.
+			if (EnumHasAnyFlags(Trigger, EStateTreeTransitionTrigger::OnStateCompleted))
+			{
+				EditedTransition.bDelayTransition = false;
+			}
+		});
+}
+
+void UStateTreeState::K2_SetTransitionTarget(FGuid Transition, EStateTreeTransitionType TransitionType, UStateTreeState* TargetState)
+{
+	using namespace UE::StateTree::Editor::Private;
+	EditTransitionSetting(*this, Transition, LOCTEXT("SetTransitionTargetTransaction", "Set Transition Target"),
+		[this, TransitionType, TargetState](const FStateTreeTransition& EditedTransition)
+		{
+			return RaiseScriptErrorIfTransitionTargetRefused(*this, EditedTransition, TransitionType, TargetState);
+		},
+		[TransitionType, TargetState](FStateTreeTransition& EditedTransition)
+		{
+			EditedTransition.State = TargetState ? TargetState->GetLinkToState() : FStateTreeStateLink(TransitionType);
+		});
+}
+
+void UStateTreeState::K2_SetTransitionPriority(FGuid Transition, EStateTreeTransitionPriority Priority)
+{
+	using namespace UE::StateTree::Editor::Private;
+	EditTransitionSetting(*this, Transition, LOCTEXT("SetTransitionPriorityTransaction", "Set Transition Priority"),
+		[this, Priority](const FStateTreeTransition& EditedTransition)
+		{
+			return RaiseScriptErrorIfTransitionPriorityRefused(*this, EditedTransition, Priority);
+		},
+		[Priority](FStateTreeTransition& EditedTransition)
+		{
+			EditedTransition.Priority = Priority;
+		});
+}
+
+void UStateTreeState::K2_SetTransitionDelay(FGuid Transition, bool bDelayTransition, float Duration, float RandomVariance)
+{
+	using namespace UE::StateTree::Editor::Private;
+	EditTransitionSetting(*this, Transition, LOCTEXT("SetTransitionDelayTransaction", "Set Transition Delay"),
+		[this, Duration, RandomVariance](const FStateTreeTransition& EditedTransition)
+		{
+			return RaiseScriptErrorIfTransitionDelayRefused(*this, EditedTransition, Duration, RandomVariance);
+		},
+		[bDelayTransition, Duration, RandomVariance](FStateTreeTransition& EditedTransition)
+		{
+			EditedTransition.bDelayTransition = bDelayTransition;
+			EditedTransition.DelayDuration = Duration;
+			EditedTransition.DelayRandomVariance = RandomVariance;
+		});
+}
+
+void UStateTreeState::K2_SetTransitionRequiredEvent(FGuid Transition, FGameplayTag EventTag, const UScriptStruct* PayloadStruct, bool bConsumeEventOnSelect)
+{
+	using namespace UE::StateTree::Editor::Private;
+	EditTransitionSetting(*this, Transition, LOCTEXT("SetTransitionRequiredEventTransaction", "Set Transition Required Event"),
+		[this, &EventTag, PayloadStruct](const FStateTreeTransition& EditedTransition)
+		{
+			return RaiseScriptErrorIfTransitionRequiredEventRefused(*this, EditedTransition, EventTag, PayloadStruct);
+		},
+		[&EventTag, PayloadStruct, bConsumeEventOnSelect](FStateTreeTransition& EditedTransition)
+		{
+			EditedTransition.RequiredEvent.Tag = EventTag;
+			EditedTransition.RequiredEvent.PayloadStruct = PayloadStruct;
+			EditedTransition.RequiredEvent.bConsumeEventOnSelect = bConsumeEventOnSelect;
+		});
+}
+
+void UStateTreeState::K2_SetTransitionReactivateTargetState(FGuid Transition, EStateTreeTransitionChangeTypeRules ReactivateTargetState)
+{
+	using namespace UE::StateTree::Editor::Private;
+	EditTransitionSetting(*this, Transition, LOCTEXT("SetTransitionReactivateTargetStateTransaction", "Set Transition Reactivate Target State"),
+		[this](const FStateTreeTransition& EditedTransition)
+		{
+			return RaiseScriptErrorIfTransitionReactivationRefused(*this, EditedTransition);
+		},
+		[ReactivateTargetState](FStateTreeTransition& EditedTransition)
+		{
+			EditedTransition.ReactivateTargetState = ReactivateTargetState;
+		});
+}
+
+void UStateTreeState::K2_SetTransitionEnabled(FGuid Transition, bool bTransitionEnabled)
+{
+	using namespace UE::StateTree::Editor::Private;
+	EditTransitionSetting(*this, Transition, LOCTEXT("SetTransitionEnabledTransaction", "Set Transition Enabled"),
+		[](const FStateTreeTransition&)
+		{
+			return false;
+		},
+		[bTransitionEnabled](FStateTreeTransition& EditedTransition)
+		{
+			EditedTransition.bTransitionEnabled = bTransitionEnabled;
+		});
+}
+
+FGuid UStateTreeState::K2_AddTransitionCondition(FGuid Transition, UScriptStruct* Condition)
+{
+	using namespace UE::StateTree::Editor::Private;
+	const int32 TransitionIndex = FindTransitionIndexOrRaiseScriptError(Transitions, Transition, GetScriptErrorName(*this));
+	if (TransitionIndex == INDEX_NONE
+		|| RaiseScriptErrorIfTransitionConditionRefused(GetTypedOuter<UStateTreeEditorData>(), Condition))
+	{
+		return FGuid();
+	}
+
+	FGuid NewCondition;
+	EditTransitions(*this, LOCTEXT("AddTransitionConditionTransaction", "Add Transition Condition"), TransitionIndex, EPropertyChangeType::ValueSet,
+		[this, TransitionIndex, Condition, &NewCondition]()
+		{
+			FStateTreeEditorNode& CondNode = Transitions[TransitionIndex].Conditions.AddDefaulted_GetRef();
+			CondNode.InitializeAs(this, Condition);
+			NewCondition = CondNode.ID;
+		});
+	return NewCondition;
+}
+
+FGuid UStateTreeState::K2_AddBlueprintTransitionCondition(FGuid Transition, TSubclassOf<UStateTreeConditionBlueprintBase> Condition)
+{
+	using namespace UE::StateTree::Editor::Private;
+	const int32 TransitionIndex = FindTransitionIndexOrRaiseScriptError(Transitions, Transition, GetScriptErrorName(*this));
+	if (TransitionIndex == INDEX_NONE
+		|| RaiseScriptErrorIfBlueprintTransitionConditionRefused(GetTypedOuter<UStateTreeEditorData>(), Condition))
+	{
+		return FGuid();
+	}
+
+	FGuid NewCondition;
+	EditTransitions(*this, LOCTEXT("AddTransitionConditionTransaction", "Add Transition Condition"), TransitionIndex, EPropertyChangeType::ValueSet,
+		[this, TransitionIndex, Condition, &NewCondition]()
+		{
+			FStateTreeEditorNode& EditorNode = Transitions[TransitionIndex].Conditions.AddDefaulted_GetRef();
+			FStateTreeBlueprintConditionWrapper ConditionWrapper;
+			ConditionWrapper.ConditionClass = Condition;
+			EditorNode.InitializeAs<FStateTreeBlueprintConditionWrapper>(this, MoveTemp(ConditionWrapper));
+			NewCondition = EditorNode.ID;
+		});
+	return NewCondition;
+}
+
+bool UStateTreeState::K2_MoveTransitionCondition(FGuid Transition, FGuid Condition, int32 Index)
+{
+	using namespace UE::StateTree::Editor::Private;
+	const int32 TransitionIndex = FindTransitionIndexOrRaiseScriptError(Transitions, Transition, GetScriptErrorName(*this));
+	if (TransitionIndex == INDEX_NONE)
+	{
+		return false;
+	}
+
+	TArray<FStateTreeEditorNode>& Conditions = Transitions[TransitionIndex].Conditions;
+	const int32 CurrentIndex = FindTransitionConditionIndexOrRaiseScriptError(Conditions, Condition, GetScriptErrorName(*this));
+	if (CurrentIndex == INDEX_NONE
+		|| RaiseScriptErrorIfMoveIndexInvalid(Index, Conditions.Num(), TEXT("transition conditions"), GetScriptErrorName(*this))
+		|| CurrentIndex == Index)
+	{
+		return false;
+	}
+
+	EditTransitions(*this, LOCTEXT("MoveTransitionConditionTransaction", "Move Transition Condition"), TransitionIndex, EPropertyChangeType::ValueSet,
+		[this, TransitionIndex, CurrentIndex, Index]()
+		{
+			TArray<FStateTreeEditorNode>& EditedConditions = Transitions[TransitionIndex].Conditions;
+			FStateTreeEditorNode CondNode = MoveTemp(EditedConditions[CurrentIndex]);
+			EditedConditions.RemoveAt(CurrentIndex);
+			EditedConditions.Insert(MoveTemp(CondNode), FMath::Clamp(Index, 0, EditedConditions.Num()));
+		});
+	return true;
+}
+
+bool UStateTreeState::K2_RemoveTransitionCondition(FGuid Transition, FGuid Condition)
+{
+	using namespace UE::StateTree::Editor::Private;
+	const int32 TransitionIndex = FindTransitionIndexOrRaiseScriptError(Transitions, Transition, GetScriptErrorName(*this));
+	if (TransitionIndex == INDEX_NONE)
+	{
+		return false;
+	}
+
+	TArray<FStateTreeEditorNode>& Conditions = Transitions[TransitionIndex].Conditions;
+	const int32 Index = FindTransitionConditionIndexOrRaiseScriptError(Conditions, Condition, GetScriptErrorName(*this));
+	if (Index == INDEX_NONE)
+	{
+		return false;
+	}
+
+	EditTransitions(*this, LOCTEXT("RemoveTransitionConditionTransaction", "Remove Transition Condition"), TransitionIndex, EPropertyChangeType::ValueSet,
+		[this, TransitionIndex, Index]()
+		{
+			Transitions[TransitionIndex].Conditions.RemoveAt(Index);
+			RemoveBindingsIntoRemoved(*this);
+		});
+	return true;
+}
+
+FGuid UStateTreeState::K2_AddEnterCondition(UScriptStruct* EnterCondition)
+{
+	if (UE::StateTree::Editor::Private::RaiseScriptErrorIfNodeRefused(GetTypedOuter<UStateTreeEditorData>(), EStateTreeBindableStructSource::Condition, EnterCondition))
+	{
+		return FGuid();
+	}
+
+	Modify();
+	FStateTreeEditorNode& CondNode = EnterConditions.AddDefaulted_GetRef();
+	CondNode.InitializeAs(this, EnterCondition);
+	return CondNode.ID;
+}
+
+FGuid UStateTreeState::K2_AddBlueprintEnterCondition(TSubclassOf<UStateTreeConditionBlueprintBase> EnterCondition)
+{
+	if (UE::StateTree::Editor::Private::RaiseScriptErrorIfBlueprintNodeRefused(GetTypedOuter<UStateTreeEditorData>(), EStateTreeBindableStructSource::Condition, EnterCondition))
+	{
+		return FGuid();
+	}
+
+	Modify();
+	FStateTreeEditorNode& EditorNode = EnterConditions.AddDefaulted_GetRef();
+	FStateTreeBlueprintConditionWrapper ConditionWrapper;
+	ConditionWrapper.ConditionClass = EnterCondition;
+	EditorNode.InitializeAs<FStateTreeBlueprintConditionWrapper>(this, MoveTemp(ConditionWrapper));
+	return EditorNode.ID;
+}
+
+bool UStateTreeState::K2_MoveEnterCondition(FGuid EnterCondition, int32 Index)
+{
+	using namespace UE::StateTree::Editor::Private;
+	const int32 CurrentIndex = FindNodeIndexOrRaiseScriptError(EnterConditions, EnterCondition, EStateTreeBindableStructSource::Condition, GetScriptErrorName(*this));
+	if (CurrentIndex == INDEX_NONE
+		|| RaiseScriptErrorIfMoveIndexInvalid(Index, EnterConditions.Num(), TEXT("enter conditions"), GetScriptErrorName(*this))
+		|| CurrentIndex == Index)
+	{
+		return false;
+	}
+
+	Modify();
+	FStateTreeEditorNode CondNode = MoveTemp(EnterConditions[CurrentIndex]);
+	EnterConditions.RemoveAt(CurrentIndex);
+	EnterConditions.Insert(MoveTemp(CondNode), FMath::Clamp(Index, 0, EnterConditions.Num()));
+	return true;
+}
+
+bool UStateTreeState::K2_RemoveEnterCondition(FGuid EnterCondition)
+{
+	using namespace UE::StateTree::Editor::Private;
+	const int32 Index = FindNodeIndexOrRaiseScriptError(EnterConditions, EnterCondition, EStateTreeBindableStructSource::Condition, GetScriptErrorName(*this));
+	if (Index == INDEX_NONE)
+	{
+		return false;
+	}
+
+	Modify();
+	EnterConditions.RemoveAt(Index);
+	RemoveBindingsIntoRemoved(*this);
+	return true;
+}
+
+FGuid UStateTreeState::K2_AddTask(UScriptStruct* Task)
+{
+	if (UE::StateTree::Editor::Private::RaiseScriptErrorIfNodeRefused(GetTypedOuter<UStateTreeEditorData>(), EStateTreeBindableStructSource::Task, Task))
+	{
+		return FGuid();
+	}
+
+	Modify();
+	FStateTreeEditorNode& TaskNode = Tasks.AddDefaulted_GetRef();
+	TaskNode.InitializeAs(this, Task);
+	return TaskNode.ID;
+}
+
+FGuid UStateTreeState::K2_AddBlueprintTask(TSubclassOf<UStateTreeTaskBlueprintBase> Task)
+{
+	if (UE::StateTree::Editor::Private::RaiseScriptErrorIfBlueprintNodeRefused(GetTypedOuter<UStateTreeEditorData>(), EStateTreeBindableStructSource::Task, Task))
+	{
+		return FGuid();
+	}
+
+	Modify();
+	FStateTreeEditorNode& EditorNode = Tasks.AddDefaulted_GetRef();
+	FStateTreeBlueprintTaskWrapper TaskWrapper;
+	TaskWrapper.TaskClass = Task;
+	EditorNode.InitializeAs<FStateTreeBlueprintTaskWrapper>(this, MoveTemp(TaskWrapper));
+	return EditorNode.ID;
+}
+
+bool UStateTreeState::K2_MoveTask(FGuid Task, int32 Index)
+{
+	using namespace UE::StateTree::Editor::Private;
+	const int32 CurrentIndex = FindNodeIndexOrRaiseScriptError(Tasks, Task, EStateTreeBindableStructSource::Task, GetScriptErrorName(*this));
+	if (CurrentIndex == INDEX_NONE
+		|| RaiseScriptErrorIfMoveIndexInvalid(Index, Tasks.Num(), TEXT("tasks"), GetScriptErrorName(*this))
+		|| CurrentIndex == Index)
+	{
+		return false;
+	}
+
+	Modify();
+	FStateTreeEditorNode TaskNode = MoveTemp(Tasks[CurrentIndex]);
+	Tasks.RemoveAt(CurrentIndex);
+	Tasks.Insert(MoveTemp(TaskNode), FMath::Clamp(Index, 0, Tasks.Num()));
+	return true;
+}
+
+bool UStateTreeState::K2_RemoveTask(FGuid Task)
+{
+	using namespace UE::StateTree::Editor::Private;
+	const int32 Index = FindNodeIndexOrRaiseScriptError(Tasks, Task, EStateTreeBindableStructSource::Task, GetScriptErrorName(*this));
+	if (Index == INDEX_NONE)
+	{
+		return false;
+	}
+
+	Modify();
+	Tasks.RemoveAt(Index);
+	RemoveBindingsIntoRemoved(*this);
+	return true;
+}
+
+FGuid UStateTreeState::K2_AddConsideration(UScriptStruct* Consideration)
+{
+	if (UE::StateTree::Editor::Private::RaiseScriptErrorIfNodeRefused(GetTypedOuter<UStateTreeEditorData>(), EStateTreeBindableStructSource::Consideration, Consideration))
+	{
+		return FGuid();
+	}
+
+	Modify();
+	FStateTreeEditorNode& ConsiderationNode = Considerations.AddDefaulted_GetRef();
+	ConsiderationNode.InitializeAs(this, Consideration);
+	return ConsiderationNode.ID;
+}
+
+FGuid UStateTreeState::K2_AddBlueprintConsideration(TSubclassOf<UStateTreeConsiderationBlueprintBase> Consideration)
+{
+	if (UE::StateTree::Editor::Private::RaiseScriptErrorIfBlueprintNodeRefused(GetTypedOuter<UStateTreeEditorData>(), EStateTreeBindableStructSource::Consideration, Consideration))
+	{
+		return FGuid();
+	}
+
+	Modify();
+	FStateTreeEditorNode& EditorNode = Considerations.AddDefaulted_GetRef();
+	FStateTreeBlueprintConsiderationWrapper ConsiderationWrapper;
+	ConsiderationWrapper.ConsiderationClass = Consideration;
+	EditorNode.InitializeAs<FStateTreeBlueprintConsiderationWrapper>(this, MoveTemp(ConsiderationWrapper));
+	return EditorNode.ID;
+}
+
+bool UStateTreeState::K2_MoveConsideration(FGuid Consideration, int32 Index)
+{
+	using namespace UE::StateTree::Editor::Private;
+	const int32 CurrentIndex = FindNodeIndexOrRaiseScriptError(Considerations, Consideration, EStateTreeBindableStructSource::Consideration, GetScriptErrorName(*this));
+	if (CurrentIndex == INDEX_NONE
+		|| RaiseScriptErrorIfMoveIndexInvalid(Index, Considerations.Num(), TEXT("considerations"), GetScriptErrorName(*this))
+		|| CurrentIndex == Index)
+	{
+		return false;
+	}
+
+	Modify();
+	FStateTreeEditorNode ConsiderationNode = MoveTemp(Considerations[CurrentIndex]);
+	Considerations.RemoveAt(CurrentIndex);
+	Considerations.Insert(MoveTemp(ConsiderationNode), FMath::Clamp(Index, 0, Considerations.Num()));
+	return true;
+}
+
+bool UStateTreeState::K2_RemoveConsideration(FGuid Consideration)
+{
+	using namespace UE::StateTree::Editor::Private;
+	const int32 Index = FindNodeIndexOrRaiseScriptError(Considerations, Consideration, EStateTreeBindableStructSource::Consideration, GetScriptErrorName(*this));
+	if (Index == INDEX_NONE)
+	{
+		return false;
+	}
+
+	Modify();
+	Considerations.RemoveAt(Index);
+	RemoveBindingsIntoRemoved(*this);
+	return true;
+}
+
+#undef LOCTEXT_NAMESPACE

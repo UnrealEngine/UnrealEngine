@@ -1,20 +1,63 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "DynamicWindData.h"
-#include "DynamicWindSkeletalData.h"
-#include "DynamicWindProvider.h"
-#include "Engine/SkeletalMesh.h"
-#include "RenderingThread.h"
-#include "RenderUtils.h"
-#include "RenderTransform.h"
-#include "Math/MathFwd.h"
-#include "ScenePrivate.h"
-#include "SkeletalRenderPublic.h"
-#include "SkinningSceneExtensionProxy.h"
-#include "SkinningDefinitions.h"
+#include "Animation/Skeleton.h"
 #include "Components/InstancedSkinnedMeshComponent.h"
+#include "DynamicWindLog.h"
+#include "DynamicWindProvider.h"
+#include "DynamicWindSkeletalData.h"
+#include "DynamicWindSubsystem.h"
+#include "Engine/SkeletalMesh.h"
+#include "HAL/IConsoleManager.h"
+#include "Rendering/SkeletalMeshRenderData.h"
+#include "RenderingThread.h"
+#include "SceneInterface.h"
+#include "SkeletalRenderPublic.h"
+#include "SkinningDefinitions.h"
+#include "SkinningSceneExtensionProxy.h"
 
-class FSceneInterface;
+extern int32 GDynamicWindMaxActiveInstances;
+extern int32 GDynamicWindMinActiveInstances;
+
+namespace
+{
+	const UDynamicWindSkeletalData* GetDynamicWindSkeletalData(const USkinnedAsset* SkinnedAsset)
+	{
+		const USkeletalMesh* SkeletalMesh = Cast<const USkeletalMesh>(SkinnedAsset);
+		return SkeletalMesh ? const_cast<USkeletalMesh*>(SkeletalMesh)->GetAssetUserData<UDynamicWindSkeletalData>() : nullptr;
+	}
+
+	// Resolve the elastic pool's committed-slot interval [Min = floor, Max = ceiling].
+	// Each honors a per-asset override, else the global CVar. Min semantics:
+	//   < 0 : disable elasticity — Min = Max (static, fully committed).
+	//   = 0 : keep nothing initially (grow entirely on demand).
+	//   > 0 : that many up front, clamped to Max.
+	TInterval<uint32> ResolvePoolBounds(const UDynamicWindSkeletalData* SkeletalData)
+	{
+		int32 MaxActive = 0;
+		if (UDynamicWindSubsystem::IsForceSimulationEnabled() && !IsDynamicWindParametricMode())
+		{
+			MaxActive = (SkeletalData && SkeletalData->bOverrideMaxActiveInstances)
+				? SkeletalData->MaxActiveInstances
+				: GDynamicWindMaxActiveInstances;
+		}
+		MaxActive = FMath::Clamp(MaxActive, 0, DYNAMIC_WIND_MAX_ACTIVE_INSTANCES_LIMIT);
+
+		int32 MinActive = 0;
+		if (MaxActive > 0)
+		{
+			const int32 MinSource = (SkeletalData && SkeletalData->bOverrideMinActiveInstances)
+				? SkeletalData->MinActiveInstances
+				: GDynamicWindMinActiveInstances;
+			MinActive = (MinSource < 0)
+				? MaxActive
+				: FMath::Min(MinSource, MaxActive);
+		}
+
+		return TInterval<uint32>(uint32(MinActive), uint32(MaxActive));
+	}
+}
 
 bool UDynamicWindData::IsEnabled() const
 {
@@ -32,9 +75,9 @@ bool UDynamicWindData::UsesSkeletonBatching() const
 	return true;
 }
 
-uint32 UDynamicWindData::GetUniqueAnimationCount() const
+uint32 UDynamicWindData::GetUniqueAnimationCount(const USkinnedAsset* SkinnedAsset) const
 {
-	return DYNAMIC_WIND_DIRECTIONALITY_SLICES;
+	return DYNAMIC_WIND_DIRECTIONALITY_SLICES + ResolvePoolBounds(GetDynamicWindSkeletalData(SkinnedAsset)).Min;
 }
 
 bool UDynamicWindData::HasAnimationBounds() const
@@ -62,23 +105,56 @@ uint32 UDynamicWindData::GetSkinningDataOffset(int32 InstanceIndex, const FTrans
 
 FTransformProviderRenderProxy* UDynamicWindData::CreateRenderProxy(FInstancedSkinningSceneExtensionProxy* SceneExtensionProxy) const
 {
-	return new FDynamicWindDataProxy(this, SceneExtensionProxy);
+	if (!UDynamicWindSubsystem::IsEnabled() || SceneExtensionProxy == nullptr)
+	{
+		return nullptr;
+	}
+
+	const USkeletalMesh* SkeletalMesh = Cast<USkeletalMesh>(SceneExtensionProxy->GetSkinnedAsset());
+	if (!SkeletalMesh || !SkeletalMesh->GetSkeleton())
+	{
+		return nullptr;
+	}
+
+	const UDynamicWindSkeletalData* SkeletalData = GetDynamicWindSkeletalData(SkeletalMesh);
+	if (!SkeletalData)
+	{
+		return nullptr;
+	}
+
+#if WITH_EDITOR
+	if (SkeletalData->IsCompiling())
+	{
+		return nullptr;
+	}
+#endif
+
+	// Unified bone map is required for non-Nanite primitives because section bone maps
+	// remap per-LOD into different index spaces; without unification there's no stable
+	// transform-buffer slot. Nanite uses the full skeleton with no per-LOD remap, so the
+	// skeleton bone index can be used directly as the slot.
+	const FSkeletalMeshObject* MeshObject = SceneExtensionProxy->GetMeshObject();
+	const bool bIsNanite = MeshObject && MeshObject->IsNaniteMesh();
+
+	const FSkeletalMeshRenderData* RenderData = SkeletalMesh->GetResourceForRendering();
+	const bool bHasUnifiedMap = RenderData && RenderData->HasUnifiedBoneMap();
+	if (!bHasUnifiedMap && !bIsNanite)
+	{
+		UE_LOGF(LogDynamicWind, Warning,
+			"DynamicWind: '%ls' is non-Nanite and lacks a unified bone map. "
+			"Enable 'Optimized for Instancing' on the Skeletal Mesh asset. Skipping registration.",
+			*GetNameSafe(SkeletalMesh));
+		return nullptr;
+	}
+
+	return new FDynamicWindDataProxy(this, SceneExtensionProxy, SkeletalData);
 }
 
-FDynamicWindDataProxy::FDynamicWindDataProxy(const UDynamicWindData* BankData, FInstancedSkinningSceneExtensionProxy* InSceneExtensionProxy)
+FDynamicWindDataProxy::FDynamicWindDataProxy(const UDynamicWindData* InData, FInstancedSkinningSceneExtensionProxy* InSceneExtensionProxy, const UDynamicWindSkeletalData* InSkeletalData)
 	: SceneExtensionProxy(InSceneExtensionProxy)
+	, SkeletalData(InSkeletalData)
 {
-	const USkinnedAsset* SkinnedAsset = SceneExtensionProxy->GetSkinnedAsset();
-	check(SkinnedAsset != nullptr);
-	
-	const USkeletalMesh* SkeletalMesh = CastChecked<USkeletalMesh>(SkinnedAsset);
-	SkeletalData = const_cast<USkeletalMesh*>(SkeletalMesh)->GetAssetUserData<UDynamicWindSkeletalData>();
-
-	// GW-TODO: Need a validation method on the base data type to check per-proxy if ref pose fallback is needed.
-}
-
-FDynamicWindDataProxy::~FDynamicWindDataProxy()
-{
+	ActiveInstances = ResolvePoolBounds(InSkeletalData);
 }
 
 void FDynamicWindDataProxy::CreateRenderThreadResources(FSceneInterface& InScene, FRHICommandListBase& RHICmdList)
@@ -86,7 +162,7 @@ void FDynamicWindDataProxy::CreateRenderThreadResources(FSceneInterface& InScene
 	TransformProvider = FDynamicWindTransformProvider::FindForScene(&InScene);
 	if (TransformProvider)
 	{
-		TransformProvider->RegisterProxy(SceneExtensionProxy, SkeletalData);
+		TransformProvider->RegisterProxy(SceneExtensionProxy, SkeletalData, ActiveInstances);
 	}
 }
 

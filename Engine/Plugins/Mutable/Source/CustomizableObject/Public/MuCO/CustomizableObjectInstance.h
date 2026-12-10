@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -11,6 +12,7 @@
 
 class UCustomizableObject;
 class USkeletalMesh;
+class USkeletalMeshComponent;
 class UAnimInstance;
 class UMaterialInterface;
 class FProperty;
@@ -184,6 +186,9 @@ struct FBakingConfiguration
 
 	UPROPERTY(BlueprintReadWrite, Blueprintable, Category = "CustomizableObjectInstanceBaker|ResourceNameGeneration")
 	FString PhysicsAssetPrefix = TEXT("PHYS_");
+
+	UPROPERTY(BlueprintReadWrite, Blueprintable, Category = "CustomizableObjectInstanceBaker|ResourceNameGeneration")
+	FString LODSettingsAssetPrefix = TEXT("LODS_");
 	
 	UPROPERTY(BlueprintReadWrite, Blueprintable, Category = "CustomizableObjectInstanceBaker|ResourceNameGeneration")
 	FString TextureAssetPrefix = TEXT("T_");
@@ -357,12 +362,40 @@ public:
 	
 	UFUNCTION(BlueprintCallable, Category = CustomizableObjectInstance)
 	CUSTOMIZABLEOBJECT_API TArray<UMaterialInterface*> GetSkeletalMeshComponentOverrideMaterials(const FName& ComponentName) const;
-	
+
+	/** Given a Mesh Component name, return its generated overlay material (nullptr if none). */
+	UFUNCTION(BlueprintCallable, Category = CustomizableObjectInstance)
+	CUSTOMIZABLEOBJECT_API UMaterialInterface* GetSkeletalMeshComponentOverlayMaterial(const FName& ComponentName) const;
+
+	/** Given a Mesh Component name, return its generated per material slot overlay materials (entries may be nullptr). */
+	UFUNCTION(BlueprintCallable, Category = CustomizableObjectInstance)
+	CUSTOMIZABLEOBJECT_API TArray<UMaterialInterface*> GetSkeletalMeshComponentMaterialSlotsOverlayMaterials(const FName& ComponentName) const;
+
+	/**
+	 * Apply to Component what Mutable manages for the given Mesh Component name. Each is set to the generated object, or to
+	 * nullptr (empty) when Mutable generated none, overriding anything set by other code:
+	 * - Skeletal mesh, override materials, overlay material, per material slot overlay materials (exactly): always.
+	 * - Anim class (and its linked anim sub-graphs): when the CO has an anim class connected to the component (the
+	 *   generated class, or nullptr if it evaluated to none). Otherwise left alone.
+	 * - Post Process Anim Blueprint override (SetOverridePostProcessAnimBP): the same, when the CO has one connected to the
+	 *   component. The linked anim sub-graphs of the one in use (the override, else the mesh's) are applied.
+	 * Linked anim sub-graphs are applied to the anim instances the component has: apply to a registered component.
+	 * - Physics asset (the generated mesh's): only if SetReplacePhysicsAssets is enabled. Otherwise left alone.
+	 * Values are compared before setting, so applying an unchanged state does nothing.
+	 *
+	 * Used by the instance update on the attach parents of its usages, and by callers that manage their components
+	 * themselves. If this instance has no data for ComponentName, everything above that is managed is cleared.
+	 *
+	 * @return true if anything on Component changed. Does nothing and returns false if Component is null.
+	 */
+	UFUNCTION(BlueprintCallable, Category = CustomizableObjectInstance)
+	CUSTOMIZABLEOBJECT_API bool ApplyToSkeletalMeshComponent(const FName& ComponentName, USkeletalMeshComponent* Component);
+
 	/** Return true if a skeletal mesh has been generated for any component of this instance. */
 	UFUNCTION(BlueprintCallable, Category = CustomizableObjectInstance)
 	CUSTOMIZABLEOBJECT_API bool HasAnySkeletalMesh() const;
 	
-	/** Return true if the instance has any parameters. */
+	/** Return true if the Customizable Object has any parameters. Requires the Customizable Object to be compiled. */
 	UFUNCTION(BlueprintCallable, Category = CustomizableObjectInstance)
 	CUSTOMIZABLEOBJECT_API bool HasAnyParameters() const;
 	
@@ -421,34 +454,25 @@ public:
 	UFUNCTION(BlueprintCallable, Category = CustomizableObjectInstance)
 	CUSTOMIZABLEOBJECT_API bool IsParameterDirty(const FString& ParamName, int32 RangeIndex = -1) const;
 	
-	/** For multidimensional parameters, return the number of dimensions that the given projector parameter supports. */
-	UFUNCTION(BlueprintCallable, Category = CustomizableObjectInstance)
+	/** Ranges are no longer supported. Always returns 0. */
+	UE_DEPRECATED(5.9, "Ranges are no longer supported. This function has no effect.")
+	UFUNCTION(BlueprintCallable, Category = CustomizableObjectInstance, meta = (DeprecatedFunction, DeprecationMessage = "Ranges are no longer supported. This function has no effect."))
 	CUSTOMIZABLEOBJECT_API int32 GetProjectorValueRange(const FString& ParamName) const;
 
-	/** For multidimensional parameters, return the number of dimensions that the given int parameter supports. */
-	UFUNCTION(BlueprintCallable, Category = CustomizableObjectInstance)
-	CUSTOMIZABLEOBJECT_API int32 GetIntValueRange(const FString& ParamName) const;
-
-	/** For multidimensional parameters, return the number of dimensions that the given float parameter supports. */
-	UFUNCTION(BlueprintCallable, Category = CustomizableObjectInstance)
+	/** Ranges are no longer supported. Always returns 0. */
+	UE_DEPRECATED(5.9, "Ranges are no longer supported. This function has no effect.")
+	UFUNCTION(BlueprintCallable, Category = CustomizableObjectInstance, meta = (DeprecatedFunction, DeprecationMessage = "Ranges are no longer supported. This function has no effect."))
 	CUSTOMIZABLEOBJECT_API int32 GetFloatValueRange(const FString& ParamName) const;
 
-	/** For multidimensional parameters, return the number of dimensions that the given texture parameter supports. */
-	UFUNCTION(BlueprintCallable, Category = CustomizableObjectInstance)
+	/** Ranges are no longer supported. Always returns 0. */
+	UE_DEPRECATED(5.9, "Ranges are no longer supported. This function has no effect.")
+	UFUNCTION(BlueprintCallable, Category = CustomizableObjectInstance, meta = (DeprecatedFunction, DeprecationMessage = "Ranges are no longer supported. This function has no effect."))
 	CUSTOMIZABLEOBJECT_API int32 GetTextureValueRange(const FString& ParamName) const;
-
-	// DEPRECATED. Use GetEnumParameterSelectedOption instead.
-	UFUNCTION(BlueprintCallable, Category = CustomizableObjectInstance)
-	CUSTOMIZABLEOBJECT_API const FString& GetIntParameterSelectedOption(const FString& ParamName, int32 RangeIndex = -1) const;
 
 	/** Return the name of the option currently set in the given parameter. */
 	UFUNCTION(BlueprintCallable, Category = CustomizableObjectInstance)
-	CUSTOMIZABLEOBJECT_API const FString& GetEnumParameterSelectedOption(const FString& ParamName, int32 RangeIndex = -1) const;
+	CUSTOMIZABLEOBJECT_API FString GetEnumParameterSelectedOption(const FString& ParamName, int32 RangeIndex = -1) const;
 	
-	// DEPRECATED. Use SetEnumParameterSelectedOption instead.
-	UFUNCTION(BlueprintCallable, Category = CustomizableObjectInstance)
-	CUSTOMIZABLEOBJECT_API void SetIntParameterSelectedOption(const FString& ParamName, const FString& SelectedOptionName, int32 RangeIndex = -1);
-
 	/** Set the currently selected option value for the given parameter, by parameter name and option name. */
 	UFUNCTION(BlueprintCallable, Category = CustomizableObjectInstance)
 	CUSTOMIZABLEOBJECT_API void SetEnumParameterSelectedOption(const FString& ParamName, const FString& SelectedOptionName, int32 RangeIndex = -1);
@@ -476,6 +500,14 @@ public:
 	/** Sets the Skeletal Mesh value "SkeletalMeshValue" of a Skeletal Mesh parameter with index "SkeletalMeshParamName". */
 	UFUNCTION(BlueprintCallable, Category = CustomizableObjectInstance)
 	CUSTOMIZABLEOBJECT_API void SetSkeletalMeshParameterSelectedOption(const FString& SkeletalMeshParamName, USkeletalMesh* SkeletalMeshValue, int32 RangeIndex = -1);
+
+	/** Gets the value of an Anim Class parameter with name "AnimClassParamName". */
+	UFUNCTION(BlueprintCallable, Category = CustomizableObjectInstance)
+	CUSTOMIZABLEOBJECT_API TSubclassOf<UAnimInstance> GetAnimClassParameterSelectedOption(const FString& AnimClassParamName, int32 RangeIndex = -1);
+
+	/** Sets the Anim Class value "AnimClassValue" of an Anim Class parameter with name "AnimClassParamName". */
+	UFUNCTION(BlueprintCallable, Category = CustomizableObjectInstance)
+	CUSTOMIZABLEOBJECT_API void SetAnimClassParameterSelectedOption(const FString& AnimClassParamName, TSubclassOf<UAnimInstance> AnimClassValue, int32 RangeIndex = -1);
 
 	/** Gets the value of a Material parameter with name "MaterialParamName". */
 	UFUNCTION(BlueprintCallable, Category = CustomizableObjectInstance)
@@ -524,7 +556,15 @@ public:
 	/** Sets the transform value "TransformValue" of a transform parameter with name "TransformParamName". */
 	UFUNCTION(BlueprintCallable, Category = CustomizableObjectInstance)
 	CUSTOMIZABLEOBJECT_API void SetTransformParameterSelectedOption(const FString& TransformParamName, const FTransform& TransformValue);
-	
+
+	/** Sets the transform value "TransformValue" of a transform parameter with name "TransformParamName". */
+	UFUNCTION(BlueprintCallable, Category = CustomizableObjectInstance)
+	CUSTOMIZABLEOBJECT_API void SetPrimitiveParameterSelectedOption(const FString& PrimitiveParamName, const TInstancedStruct<FCustomizableObjectPrimitive>& PrimitiveValue);
+
+	/** Gets the value of an Primitive parameter with name "PrimitiveParamName" */
+	UFUNCTION(BlueprintCallable, Category = CustomizableObjectInstance)
+	CUSTOMIZABLEOBJECT_API TInstancedStruct<FCustomizableObjectPrimitive> GetPrimitiveParameterSelectedOption(const FString& PrimitiveParamName) const;
+
 	/** Sets the projector values of a projector parameter with index "ProjectorParamIndex". */
 	UE_DEPRECATED(5.8, "Use the 'SetProjectorParameterSelectedOption' method that takes a 'FCustomizableObjectProjector' instead.")
 	UFUNCTION(BlueprintCallable, Category = CustomizableObjectInstance, meta = (DeprecatedFunction, DeprecationMessage = "Use the 'SetProjectorParameterSelectedOption' method that takes a 'FCustomizableObjectProjector' instead."))
@@ -613,82 +653,76 @@ public:
 	UFUNCTION(BlueprintCallable, Category = CustomizableObjectInstance)
 	CUSTOMIZABLEOBJECT_API FCustomizableObjectProjector GetProjectorParameterSelectedOption(const FString& ParamName, int32 RangeIndex = -1) const;
 	
-	// DEPRECATED. Use ContainsEnumParameter instead.
-	UFUNCTION(BlueprintCallable, Category = CustomizableObjectInstance)
-	CUSTOMIZABLEOBJECT_API bool ContainsIntParameter(const FString& ParameterName) const;
-
-	/** Return true if the Int Parameter exists. */
+	/** Return true if the Enum Parameter exists in the Customizable Object. Requires the Customizable Object to be compiled. */
 	UFUNCTION(BlueprintCallable, Category = CustomizableObjectInstance)
 	CUSTOMIZABLEOBJECT_API bool ContainsEnumParameter(const FString& ParameterName) const;
 	
-	/** Return true if the Float Parameter exists. */
+	/** Return true if the Float Parameter exists in the Customizable Object. Requires the Customizable Object to be compiled. */
 	UFUNCTION(BlueprintCallable, Category = CustomizableObjectInstance)
 	CUSTOMIZABLEOBJECT_API bool ContainsFloatParameter(const FString& ParameterName) const;
 
-	/** Return true if the Texture Parameter exists. */
+	/** Return true if the Texture Parameter exists in the Customizable Object. Requires the Customizable Object to be compiled. */
 	UFUNCTION(BlueprintCallable, Category = CustomizableObjectInstance)
 	CUSTOMIZABLEOBJECT_API bool ContainsTextureParameter(const FString& ParameterName) const;
 	
-	/** Return true if the Skeletal Mesh Parameter exists. */
+	/** Return true if the Skeletal Mesh Parameter exists in the Customizable Object. Requires the Customizable Object to be compiled. */
 	UFUNCTION(BlueprintCallable, Category = CustomizableObjectInstance)
 	CUSTOMIZABLEOBJECT_API bool ContainsSkeletalMeshParameter(const FString& ParameterName) const;
+
+	/** Return true if the Anim Class Parameter exists in the Customizable Object. Requires the Customizable Object to be compiled. */
+	UFUNCTION(BlueprintCallable, Category = CustomizableObjectInstance)
+	CUSTOMIZABLEOBJECT_API bool ContainsAnimClassParameter(const FString& ParameterName) const;
 	
-	/** Return true if the Material Parameter exists. */
+	/** Return true if the Material Parameter exists in the Customizable Object. Requires the Customizable Object to be compiled. */
 	UFUNCTION(BlueprintCallable, Category = CustomizableObjectInstance)
 	CUSTOMIZABLEOBJECT_API bool ContainsMaterialParameter(const FString& ParameterName) const;
 
-	/** Return true if the External Type Parameter exists. */
+	/** Return true if the External Type Parameter exists in the Customizable Object. Requires the Customizable Object to be compiled. */
 	UFUNCTION(BlueprintCallable, Category = CustomizableObjectInstance)
 	CUSTOMIZABLEOBJECT_API bool ContainsExternalTypeParameter(const FString& ParameterName) const;
-	
-	/** Return true if the Bool Parameter exists. */
+
+	/** Return true if the Primitive Parameter exists in the Customizable Object. Requires the Customizable Object to be compiled. */
+	UFUNCTION(BlueprintCallable, Category = CustomizableObjectInstance)
+	CUSTOMIZABLEOBJECT_API bool ContainsPrimitiveParameter(const FString& ParameterName) const;
+
+	/** Return true if the Bool Parameter exists in the Customizable Object. Requires the Customizable Object to be compiled. */
 	UFUNCTION(BlueprintCallable, Category = CustomizableObjectInstance)
 	CUSTOMIZABLEOBJECT_API bool ContainsBoolParameter(const FString& ParameterName) const;
 
-	/** Return true if the Color Parameter exists. */
+	/** Return true if the Color Parameter exists in the Customizable Object. Requires the Customizable Object to be compiled. */
 	UFUNCTION(BlueprintCallable, Category = CustomizableObjectInstance)
 	CUSTOMIZABLEOBJECT_API bool ContainsColorParameter(const FString& ParameterName) const;
 	
-	/** Return true if the Vector Parameter exists. */
+	/** Return true if the Vector Parameter exists in the Customizable Object. Requires the Customizable Object to be compiled. */
 	UFUNCTION(BlueprintCallable, Category = CustomizableObjectInstance)
 	CUSTOMIZABLEOBJECT_API bool ContainsVectorParameter(const FString& ParameterName) const;
 
-	/** Return true if the Projector Parameter exists. */
+	/** Return true if the Projector Parameter exists in the Customizable Object. Requires the Customizable Object to be compiled. */
 	UFUNCTION(BlueprintCallable, Category = CustomizableObjectInstance)
 	CUSTOMIZABLEOBJECT_API bool ContainsProjectorParameter(const FString& ParameterName) const;
 
-	/** Return true if the Transform Parameter exists. */
+	/** Return true if the Transform Parameter exists in the Customizable Object. Requires the Customizable Object to be compiled. */
 	UFUNCTION(BlueprintCallable, Category = CustomizableObjectInstance)
 	CUSTOMIZABLEOBJECT_API bool ContainsTransformParameter(const FString& ParameterName) const;
 
-	/** Increases the range of values of the integer with ParamName and returns the index of the new integer value, -1 otherwise.
-	  * The added value is initialized with the first integer option and is the last one of the range. */
-	UFUNCTION(BlueprintCallable, Category = CustomizableObjectInstance)
-	CUSTOMIZABLEOBJECT_API int32 AddValueToIntRange(const FString& ParamName);
-
-	/** Increases the range of values of the float with ParamName, returns the index of the new float value, -1 otherwise.
-	  * The added value is initialized with 0.5f and is the last one of the range. */
-	UFUNCTION(BlueprintCallable, Category = CustomizableObjectInstance)
+	/** Ranges are no longer supported. Does nothing and returns -1. */
+	UE_DEPRECATED(5.9, "Ranges are no longer supported. This function has no effect.")
+	UFUNCTION(BlueprintCallable, Category = CustomizableObjectInstance, meta = (DeprecatedFunction, DeprecationMessage = "Ranges are no longer supported. This function has no effect."))
 	CUSTOMIZABLEOBJECT_API int32 AddValueToFloatRange(const FString& ParamName);
 
-	/** Increases the range of values of the projector with ParamName, returns the index of the new projector value, -1 otherwise.
-	  * The added value is initialized with the default projector as set up in the editor and is the last one of the range. */
-	UFUNCTION(BlueprintCallable, Category = CustomizableObjectInstance)
+	/** Ranges are no longer supported. Does nothing and returns -1. */
+	UE_DEPRECATED(5.9, "Ranges are no longer supported. This function has no effect.")
+	UFUNCTION(BlueprintCallable, Category = CustomizableObjectInstance, meta = (DeprecatedFunction, DeprecationMessage = "Ranges are no longer supported. This function has no effect."))
 	CUSTOMIZABLEOBJECT_API int32 AddValueToProjectorRange(const FString& ParamName);
 
-	/** Remove the FRangeIndex element of the integer range of values from the parameter ParamName. If RangeValue is -1 removes the last of the integer range of values.
-		Returns the index of the last valid integer, -1 if no values left. */
-	UFUNCTION(BlueprintCallable, Category = CustomizableObjectInstance)
-	CUSTOMIZABLEOBJECT_API int32 RemoveValueFromIntRange(const FString& ParamName, int32 RangeIndex = -1);
-
-	/** Remove the FRangeIndex element of the float range of values from the parameter ParamName. If RangeValue is -1 removes the last of the float range of values.
-		Returns the index of the last valid float, -1 if no values left. */
-	UFUNCTION(BlueprintCallable, Category = CustomizableObjectInstance)
+	/** Ranges are no longer supported. Does nothing and returns -1. */
+	UE_DEPRECATED(5.9, "Ranges are no longer supported. This function has no effect.")
+	UFUNCTION(BlueprintCallable, Category = CustomizableObjectInstance, meta = (DeprecatedFunction, DeprecationMessage = "Ranges are no longer supported. This function has no effect."))
 	CUSTOMIZABLEOBJECT_API int32 RemoveValueFromFloatRange(const FString& ParamName, int32 RangeIndex = -1);
 
-	/** Remove the FRangeIndex element of the projector range of values from the parameter ParamName. If RangeValue is -1 removes the last of the projector range of values.
-		Returns the index of the last valid projector, -1 if no values left. */
-	UFUNCTION(BlueprintCallable, Category = CustomizableObjectInstance)
+	/** Ranges are no longer supported. Does nothing and returns -1. */
+	UE_DEPRECATED(5.9, "Ranges are no longer supported. This function has no effect.")
+	UFUNCTION(BlueprintCallable, Category = CustomizableObjectInstance, meta = (DeprecatedFunction, DeprecationMessage = "Ranges are no longer supported. This function has no effect."))
 	CUSTOMIZABLEOBJECT_API int32 RemoveValueFromProjectorRange(const FString& ParamName, int32 RangeIndex = -1);
 
 	// ------------------------------------------------------------
@@ -697,24 +731,29 @@ public:
 	
 	// Layers
 
-	/** See FMultilayerProjector::NumLayers. */
-	UFUNCTION(BlueprintCallable, Category = CustomizableObjectInstance)
+	/** Multilayer projectors are no longer supported. Always returns -1. */
+	UE_DEPRECATED(5.9, "Multilayer projectors rely on ranges, which are no longer supported. This function has no effect.")
+	UFUNCTION(BlueprintCallable, Category = CustomizableObjectInstance, meta = (DeprecatedFunction, DeprecationMessage = "Multilayer projectors rely on ranges, which are no longer supported. This function has no effect."))
 	CUSTOMIZABLEOBJECT_API int32 MultilayerProjectorNumLayers(const FName& ProjectorParamName) const;
 
-	/** See FMultilayerProjector::CreateLayer. */
-	UFUNCTION(BlueprintCallable, Category = CustomizableObjectInstance)
+	/** Multilayer projectors are no longer supported. Does nothing. */
+	UE_DEPRECATED(5.9, "Multilayer projectors rely on ranges, which are no longer supported. This function has no effect.")
+	UFUNCTION(BlueprintCallable, Category = CustomizableObjectInstance, meta = (DeprecatedFunction, DeprecationMessage = "Multilayer projectors rely on ranges, which are no longer supported. This function has no effect."))
 	CUSTOMIZABLEOBJECT_API void MultilayerProjectorCreateLayer(const FName& ProjectorParamName, int32 Index);
 
-	/** See FMultilayerProjector::RemoveLayerAt. */
-	UFUNCTION(BlueprintCallable, Category = CustomizableObjectInstance)
+	/** Multilayer projectors are no longer supported. Does nothing. */
+	UE_DEPRECATED(5.9, "Multilayer projectors rely on ranges, which are no longer supported. This function has no effect.")
+	UFUNCTION(BlueprintCallable, Category = CustomizableObjectInstance, meta = (DeprecatedFunction, DeprecationMessage = "Multilayer projectors rely on ranges, which are no longer supported. This function has no effect."))
 	CUSTOMIZABLEOBJECT_API void MultilayerProjectorRemoveLayerAt(const FName& ProjectorParamName, int32 Index);
 
-	/** See FMultilayerProjector::GetLayer. */
-	UFUNCTION(BlueprintCallable, Category = CustomizableObjectInstance)
+	/** Multilayer projectors are no longer supported. Returns a default layer. */
+	UE_DEPRECATED(5.9, "Multilayer projectors rely on ranges, which are no longer supported. This function has no effect.")
+	UFUNCTION(BlueprintCallable, Category = CustomizableObjectInstance, meta = (DeprecatedFunction, DeprecationMessage = "Multilayer projectors rely on ranges, which are no longer supported. This function has no effect."))
 	CUSTOMIZABLEOBJECT_API FMultilayerProjectorLayer MultilayerProjectorGetLayer(const FName& ProjectorParamName, int32 Index) const;
 
-	/** See FMultilayerProjector::UpdateLayer. */
-	UFUNCTION(BlueprintCallable, Category = CustomizableObjectInstance)
+	/** Multilayer projectors are no longer supported. Does nothing. */
+	UE_DEPRECATED(5.9, "Multilayer projectors rely on ranges, which are no longer supported. This function has no effect.")
+	UFUNCTION(BlueprintCallable, Category = CustomizableObjectInstance, meta = (DeprecatedFunction, DeprecationMessage = "Multilayer projectors rely on ranges, which are no longer supported. This function has no effect."))
 	CUSTOMIZABLEOBJECT_API void MultilayerProjectorUpdateLayer(const FName& ProjectorParamName, int32 Index, const FMultilayerProjectorLayer& Layer);
 	
 	// ------------------------------------------------------------
@@ -726,7 +765,7 @@ public:
 
 	// ------------------------------------------------------------
 
-	/** Returns the animation BP for the parameter component and slot, gathered from all the meshes that compose this instance. */
+	/** Returns the animation BP for the parameter component and slot. */
 	UFUNCTION(BlueprintCallable, Category = CustomizableObjectInstance)
 	CUSTOMIZABLEOBJECT_API TSubclassOf<UAnimInstance> GetAnimBP(FName ComponentName, const FName& Slot) const;
 
@@ -734,27 +773,32 @@ public:
 	UFUNCTION(BlueprintCallable, Category = CustomizableObjectInstance)
 	CUSTOMIZABLEOBJECT_API FGameplayTagContainer GetAnimationGameplayTags() const;
 	
-	/** Execute a delegate for each animation instance involved in this customizable object instance. */
-	UFUNCTION(BlueprintCallable, Category = CustomizableObjectInstance)
-	CUSTOMIZABLEOBJECT_API void ForEachComponentAnimInstance(FName ComponentName, FEachComponentAnimInstanceClassDelegate Delegate) const;
-
-	CUSTOMIZABLEOBJECT_API void ForEachComponentAnimInstance(FName ComponentName, FEachComponentAnimInstanceClassNativeDelegate Delegate) const;
-
-	/** Check if the given UAnimInstance class requires to be fixed up. */
-	CUSTOMIZABLEOBJECT_API bool AnimInstanceNeedsFixup(TSubclassOf<UAnimInstance> AnimInstance) const;
-
-	/** Fix the given UAnimInstance instance. */
-	CUSTOMIZABLEOBJECT_API void AnimInstanceFixup(UAnimInstance* AnimInstance) const;
-	
-	/** See FCustomizableObjectInstanceDescriptor::SaveDescriptor. */
+	/** Serialize the parameter values and state of this instance.
+	 *
+	 * Backwards compatibility is not guaranteed.
+	 *
+	 * @param bUseCompactDescriptor If true only the values set in the instance are saved, without their names nor the default values,
+	 * in the order of the parameters of the compiled Customizable Object, which must be the same on both ends of the serialisation.
+	 * If false every parameter is saved by name, including the default values of the parameters that have not been set. Does not
+	 * require the Customizable Object, but without a compiled one only the values set in the instance are saved.
+	 *
+	 * External type (FInstancedStruct) parameter values are not supported and are not saved. */
 	CUSTOMIZABLEOBJECT_API void SaveDescriptor(FArchive &CustomizableObjectDescriptor, bool bUseCompactDescriptor);
 
-	/** See FCustomizableObjectInstanceDescriptor::LoadDescriptor. */
+	/** Deserialize the parameter values and state of this instance. The loaded values replace the current ones.
+	 *
+	 * Backwards compatibility is not guaranteed.
+	 * Compact descriptors require the same compiled Customizable Object used to save them. */
 	CUSTOMIZABLEOBJECT_API void LoadDescriptor(FArchive &CustomizableObjectDescriptor);
 
-	/** Enable physics asset replacement so that generated skeletal meshes have the merged physics assets of their skeletal mesh parts and reference mesh. */
+	/** Enable physics asset replacement so that generated skeletal meshes have the merged physics assets of their skeletal mesh parts and reference mesh.
+	 * When enabled, the physics asset of the components is always set to the generated skeletal mesh's (or none). When disabled (default), it is left alone. */
 	UFUNCTION(BlueprintCallable, Category = CustomizableObjectInstance)
 	CUSTOMIZABLEOBJECT_API void SetReplacePhysicsAssets(bool bReplaceEnabled);
+
+	/** See SetReplacePhysicsAssets. */
+	UFUNCTION(BlueprintCallable, Category = CustomizableObjectInstance)
+	CUSTOMIZABLEOBJECT_API bool GetReplacePhysicsAssets() const;
 
 	/** If true, Mutable will keep the ownership of the generated resources. This means that Mutable may decide to modify or reuse them for performance considerations. */
 	UFUNCTION(BlueprintCallable, Category = CustomizableObjectInstance)

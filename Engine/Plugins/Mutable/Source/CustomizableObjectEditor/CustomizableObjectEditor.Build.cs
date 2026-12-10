@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 using UnrealBuildTool;
 using System.IO;
@@ -42,8 +43,10 @@ public class CustomizableObjectEditor : ModuleRules
 				"LevelEditor",
 				"AssetTools",
 				"GraphEditor",
+				"MaterialEditor",
 				"InputCore",
 				"Kismet",
+				"BlueprintGraph",
 				"AdvancedPreviewScene",
 				"AppFramework",
 				"Projects",
@@ -53,6 +56,7 @@ public class CustomizableObjectEditor : ModuleRules
 				"ToolMenus",
 				"ToolWidgets",
 				"EditorFramework",
+				"EditorViewport",
 				"UMG",
 				"Persona",
 				"CurveEditor",
@@ -65,6 +69,7 @@ public class CustomizableObjectEditor : ModuleRules
 				
 				"AssetDefinition",
 				"ContentBrowser",
+				"ContentBrowserData",
 				
 				"TextureCompressor",
 				"TextureBuildUtilities",
@@ -72,6 +77,11 @@ public class CustomizableObjectEditor : ModuleRules
 				"KismetWidgets",
 				"MeshDescription",
 				"StructUtilsEditor",
+
+				"GeometryFramework",
+				"GeometryCore",
+
+				"EditorStyle",
 			}
 		);
 
@@ -92,6 +102,9 @@ public class CustomizableObjectEditor : ModuleRules
 				"CustomizableObject",
 				"DerivedDataCache",
 				"MutableTools",
+				"EditorSubsystem", // UCustomizableObjectScriptingSubsystem
+				"ToolsetCore",     // UCustomizableObjectScriptingSubsystem is also an AI agent toolset (IToolsetProvider)
+				"AsyncFunctionResult", // UCustomizableObjectScriptingCompileAsyncResult
 			}
 		);
 	}

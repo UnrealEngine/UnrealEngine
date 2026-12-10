@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "SActorDetails.h"
 
@@ -236,6 +237,11 @@ public:
 	virtual bool HideComponentsTree(TArrayView<UObject*> Context) const override;
 	virtual bool HideComponentsFilterBox(TArrayView<UObject*> Context) const override;
 	virtual const FSlateBrush* GetIconBrush(const FSubobjectData&) const override;
+	virtual TArray<SLayeredImage::ImageLayer> GetIconOverlay(const FSubobjectData&) const override;
+	virtual FSlateColor GetIconColorAndOpacity(const FSubobjectData&) const override;
+	virtual FSlateColor GetRowNameColorAndOpacity(const FSubobjectData&) const override;
+	virtual FSlateFontInfo GetRowNameFont(const FSubobjectData&) const override;
+	virtual bool IsRowSelectable(const FSubobjectData&) const override;
 	virtual TSharedPtr<SWidget> GetControlsWidget(TSharedRef<SSubobjectEditor>& InSubobjectEditor, const FSubobjectData&) const override;
 	virtual bool OverrideDesiredVisibility(const UE::Editor::FSubobjectEditorContext& Context, EVisibility& VisibilityOut) const override;
 	virtual EChildActorComponentTreeViewVisualizationMode GetChildActorVisualizationMode() const override;
@@ -300,8 +306,53 @@ const FSlateBrush* SActorDetails::FInternalSubobjectCustomization::GetIconBrush(
 	{
 		return ParentCustomization->GetIconBrush(SubobjectData);
 	}
-	
+
 	return ISCSEditorUICustomization::GetIconBrush(SubobjectData);
+}
+
+TArray<SLayeredImage::ImageLayer> SActorDetails::FInternalSubobjectCustomization::GetIconOverlay(const FSubobjectData& SubobjectData) const
+{
+	if (ParentCustomization)
+	{
+		return ParentCustomization->GetIconOverlay(SubobjectData);
+	}
+	return ISCSEditorUICustomization::GetIconOverlay(SubobjectData);
+}
+
+FSlateColor SActorDetails::FInternalSubobjectCustomization::GetIconColorAndOpacity(const FSubobjectData& SubobjectData) const
+{
+	if (ParentCustomization)
+	{
+		return ParentCustomization->GetIconColorAndOpacity(SubobjectData);
+	}
+	return ISCSEditorUICustomization::GetIconColorAndOpacity(SubobjectData);
+}
+
+FSlateColor SActorDetails::FInternalSubobjectCustomization::GetRowNameColorAndOpacity(const FSubobjectData& SubobjectData) const
+{
+	if (ParentCustomization)
+	{
+		return ParentCustomization->GetRowNameColorAndOpacity(SubobjectData);
+	}
+	return ISCSEditorUICustomization::GetRowNameColorAndOpacity(SubobjectData);
+}
+
+FSlateFontInfo SActorDetails::FInternalSubobjectCustomization::GetRowNameFont(const FSubobjectData& SubobjectData) const
+{
+	if (ParentCustomization)
+	{
+		return ParentCustomization->GetRowNameFont(SubobjectData);
+	}
+	return ISCSEditorUICustomization::GetRowNameFont(SubobjectData);
+}
+
+bool SActorDetails::FInternalSubobjectCustomization::IsRowSelectable(const FSubobjectData& SubobjectData) const
+{
+	if (ParentCustomization)
+	{
+		return ParentCustomization->IsRowSelectable(SubobjectData);
+	}
+	return ISCSEditorUICustomization::IsRowSelectable(SubobjectData);
 }
 
 TSharedPtr<SWidget> SActorDetails::FInternalSubobjectCustomization::GetControlsWidget(TSharedRef<SSubobjectEditor>& InSubobjectEditor, const FSubobjectData& SubobjectData) const
@@ -1352,9 +1403,8 @@ void SActorDetails::OnObjectsReinstanced(const TMap<UObject*, UObject*>& InRepla
 	}
 	else
 	{
-		// Enable the selection guard to prevent OnTreeSelectionChanged() from altering the editor's component selection
-		TGuardValue<bool> SelectionGuard(bSelectionGuard, true);
-		SubobjectEditor->UpdateTree();
+		// Do a subobject editor update next tick, when reinstancing and all its callbacks are complete
+		bSubobjectTreeUpdatePending = true;
 	}
 }
 
@@ -1396,6 +1446,20 @@ FReply SActorDetails::OnKeyDown(const FGeometry& InGeometry, const FKeyEvent& In
     }
 
 	return SCompoundWidget::OnKeyDown(InGeometry, InKeyEvent);
+}
+
+void SActorDetails::Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime)
+{
+	SCompoundWidget::Tick(AllottedGeometry, InCurrentTime, InDeltaTime);
+
+	if (bSubobjectTreeUpdatePending)
+	{
+		bSubobjectTreeUpdatePending = false;
+
+		// Enable the selection guard to prevent OnTreeSelectionChanged() from altering the editor's component selection
+		TGuardValue<bool> SelectionGuard(bSelectionGuard, true);
+		SubobjectEditor->UpdateTree();
+	}
 }
 
 #undef LOCTEXT_NAMESPACE

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "RectLightSceneProxy.h"
 #include "RectLightSceneProxyDesc.h"
@@ -109,6 +110,12 @@ bool FRectLightSceneProxy::GetWholeSceneProjectedShadowInitializer(const FSceneV
 	if (ViewFamily.GetFeatureLevel() >= ERHIFeatureLevel::SM5
 		&& GAllowPointLightCubemapShadows != 0)
 	{
+		// UE59 web: one perspective shadow per front-hemisphere cube face where one-pass cube shadows cannot be rendered (WebGPU SM5)
+		if (GetCubeFaceShadowInitializers(ViewFamily, true, OutInitializers))
+		{
+			return true;
+		}
+
 		FWholeSceneProjectedShadowInitializer& OutInitializer = *new(OutInitializers) FWholeSceneProjectedShadowInitializer;
 		OutInitializer.PreShadowTranslation = -GetLightToWorld().GetOrigin();
 		OutInitializer.WorldToLight = GetWorldToLight().RemoveTranslation();

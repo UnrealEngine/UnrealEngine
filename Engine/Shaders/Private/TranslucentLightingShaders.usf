@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 
 /**
@@ -16,10 +17,19 @@ struct FWriteToSliceVertexOutput
 	FScreenVertexOutput Vertex;
 #if USING_VERTEX_SHADER_LAYER
 	uint LayerIndex : SV_RenderTargetArrayIndex;
+#elif COMPILER_WGSL
+	nointerpolation uint LayerIndex : TEXCOORD1;
 #else
 	uint LayerIndex : TEXCOORD1;
 #endif
 };
+
+#if COMPILER_WGSL
+// WebGPU has neither geometry shaders nor a layer output: the pixel shaders read the slice index from the vertex shader
+#define FWriteToSlicePixelInput FWriteToSliceVertexOutput
+#else
+#define FWriteToSlicePixelInput FWriteToSliceGeometryOutput
+#endif
 
 /** Z index of the minimum slice in the range. */
 int MinZ;
@@ -38,7 +48,33 @@ void WriteToSliceMainVS(
 	Output.Vertex.Position = float4( InPosition, 0, 1 );
 	// Remap UVs based on the subregion of the volume texture being rendered to
     Output.Vertex.UV = InUV * UVScaleBias.xy + UVScaleBias.zw;
+#if COMPILER_WGSL
+	// MinZ's upper bits select the slice atlas (bits 16-23: tiles per row, bits 24-30: rows; 0 = draw into the volume): the
+	// target is a 2D texture with each depth slice in a tile, and every instance's quad is placed in its slice's tile, so a
+	// single pass draws all slices (AddVolumeSliceAtlasCS then adds the atlas into the volume).
+	const uint EncodedMinZ = asuint(MinZ);
+	const uint AtlasTilesX = (EncodedMinZ >> 16) & 0xFF;
+	const uint AtlasTilesY = (EncodedMinZ >> 24) & 0x7F;
+	// Otherwise the web RHI runs a draw into every slice of a volume once per depth slice, each pass with that slice as its
+	// attachment. It passes the slice plus one in the upper 16 bits of the instance index (0 when the pass targets a single
+	// slice), so only the instance of the pass's slice is drawn there.
+	const uint PassSlicePlusOne = LayerIndex >> 16;
+	Output.LayerIndex = (LayerIndex & 0xFFFF) + (EncodedMinZ & 0xFFFF);
+	if (AtlasTilesX != 0)
+	{
+		// The viewport covers the whole atlas; the quad covers the bounds' part of the slice's tile, so a pixel's UV is the
+		// same as in the volume. Clip-space Y points up, against the UVs (FVolumeRasterizeVertexBuffer).
+		const float2 Tile = float2(Output.LayerIndex % AtlasTilesX, Output.LayerIndex / AtlasTilesX);
+		const float2 AtlasUV = (Tile + Output.Vertex.UV) / float2(AtlasTilesX, AtlasTilesY);
+		Output.Vertex.Position = float4(AtlasUV.x * 2 - 1, 1 - AtlasUV.y * 2, 0, 1);
+	}
+	else if (PassSlicePlusOne != 0 && Output.LayerIndex + 1 != PassSlicePlusOne)
+	{
+		Output.Vertex.Position = float4(2, 2, 2, 1);	// outside the clip volume: the quad is not drawn in this slice
+	}
+#else
 	Output.LayerIndex = LayerIndex + MinZ;
+#endif
 }
 
 /** Encodes HDR linear scene color for storage in the 8 bit light attenuation texture. */
@@ -89,14 +125,9 @@ void WriteToSliceMainGS(triangle FWriteToSliceVertexOutput Input[3], inout Trian
 	OutStream.Append(Vertex2);
 }
 
-float3 GetTranslatedWorldPositionFromVolumeCoord(uint3 VolumeCoord, uint CascadeIndex)
-{
-	return View.TranslucencyLightingVolumeMin[CascadeIndex].xyz + (VolumeCoord + .5f) * View.TranslucencyLightingVolumeInvSize[CascadeIndex].w;
-}
-
 float3 GetTranslatedWorldPositionFromVolumeCoord(uint3 VolumeCoord)
 {
-	return View.TranslucencyLightingVolumeMin[VolumeCascadeIndex].xyz + (VolumeCoord + .5f) * View.TranslucencyLightingVolumeInvSize[VolumeCascadeIndex].w;
+	return GetTranslatedWorldPositionFromVolumeCoord(VolumeCoord, VolumeCascadeIndex);
 }
 
 #ifdef DilateMarkedVoxelsCS
@@ -166,7 +197,7 @@ void GatherMarkedVoxelsCS(uint3 DispatchThreadId : SV_DispatchThreadID)
 
 	uint PackedVoxelIndex;
 	InterlockedAdd(RWVoxelAllocator[0], 1, PackedVoxelIndex);
-	RWVoxelData[PackedVoxelIndex] = (VolumeCoord.x) | (VolumeCoord.y << 10) | (VolumeCoord.z << 20);
+	RWVoxelData[PackedVoxelIndex] = PackTranslucencyVolumeVoxelCoord(VolumeCoord);
 }
 
 #endif // GatherMarkedVoxelsCS
@@ -369,7 +400,7 @@ void FilterTranslucentVolumeCS(uint3 DispatchThreadId : SV_DispatchThreadID)
 
 /** Add AmbientCubemap color to the volume. */
 void InjectAmbientCubemapMainPS(
-	FWriteToSliceGeometryOutput Input,
+	FWriteToSlicePixelInput Input,
 	out float4 OutColor : SV_Target0
 	)
 {
@@ -431,6 +462,34 @@ void FrustumCullVoxelsCS(
 	}
 }
 #endif // FrustumCullVoxelsCS
+
+#ifdef AddVolumeSliceAtlasCS
+
+// Adds a slice atlas (WriteToSliceMainVS, COMPILER_WGSL) into a cascade's volume textures: tile (Z % AtlasTilesX, Z / AtlasTilesX)
+// holds slice Z. The sum goes to new textures, since a volume cannot be read and written as one storage texture.
+Texture3D<float4> VolumeAmbient;
+Texture3D<float4> VolumeDirectional;
+Texture2D<float4> AtlasAmbient;
+Texture2D<float4> AtlasDirectional;
+RWTexture3D<float4> RWVolumeAmbient;
+RWTexture3D<float4> RWVolumeDirectional;
+uint3 VolumeSize;
+uint AtlasTilesX;
+
+[numthreads(THREADGROUP_SIZE, THREADGROUP_SIZE, THREADGROUP_SIZE)]
+void AddVolumeSliceAtlasCS(uint3 DispatchThreadId : SV_DispatchThreadID)
+{
+	const uint3 VolumeCoord = DispatchThreadId;
+	if (any(VolumeCoord >= VolumeSize))
+	{
+		return;
+	}
+	const uint2 AtlasCoord = uint2(VolumeCoord.z % AtlasTilesX, VolumeCoord.z / AtlasTilesX) * VolumeSize.xy + VolumeCoord.xy;
+	RWVolumeAmbient[VolumeCoord] = VolumeAmbient[VolumeCoord] + AtlasAmbient[AtlasCoord];
+	RWVolumeDirectional[VolumeCoord] = VolumeDirectional[VolumeCoord] + AtlasDirectional[AtlasCoord];
+}
+
+#endif // AddVolumeSliceAtlasCS
 
 
 #ifdef DebugTranslucencyLightingVolumeCS

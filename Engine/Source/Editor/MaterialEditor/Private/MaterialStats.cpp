@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "MaterialStats.h"
 #include "MaterialStatsGrid.h"
@@ -11,6 +12,9 @@
 #include "Widgets/Layout/SScrollBox.h"
 #include "Widgets/Layout/SSplitter.h"
 #include "Widgets/Text/SMultiLineEditableText.h"
+#include "Widgets/Input/SSearchBox.h"
+#include "Widgets/SCompoundWidget.h"
+#include "Framework/Application/SlateApplication.h"
 #include "Text/HLSLSyntaxHighlighterMarshaller.h"
 #include "HAL/PlatformApplicationMisc.h"
 #include "MaterialEditorActions.h"
@@ -23,6 +27,9 @@
 #include "Modules/ModuleManager.h"
 #include "MessageLogModule.h"
 #include "Interfaces/IShaderFormat.h"
+#include "Interfaces/ITargetPlatformManagerModule.h"
+#include "Interfaces/IProjectManager.h"
+#include "Misc/DataDrivenPlatformInfoRegistry.h"
 
 #define LOCTEXT_NAMESPACE "MaterialStats"
 
@@ -659,54 +666,57 @@ void FMaterialStats::BuildShaderPlatformDB(const bool bAllowIgnoringCompilationE
 		bArrStatsQualitySelector[EMaterialQualityLevel::High] = true;
 	}
 
-#if PLATFORM_WINDOWS
-	// DirectX
-	AddShaderPlatform(EPlatformCategoryType::Desktop, SP_PCD3D_SM5, TEXT("DirectX SM5"), true, TEXT("Desktop, DirectX, Shader Model 5"));
-	AddShaderPlatform(EPlatformCategoryType::Desktop, SP_PCD3D_SM6, TEXT("DirectX SM6"), true, TEXT("Desktop, DirectX, Shader Model 6"), !bAllowIgnoringCompilationErrors);
-	AddShaderPlatform(EPlatformCategoryType::Desktop, SP_PCD3D_ES3_1, TEXT("DirectX  Mobile"), true, TEXT("Desktop, DirectX, Mobile"), !bAllowIgnoringCompilationErrors);
-#endif
+	FProjectStatus ProjectStatus;
+	const bool bHasProjectStatus = IProjectManager::Get().QueryStatusForCurrentProject(ProjectStatus);
 
-	// Vulkan
-	AddShaderPlatform(EPlatformCategoryType::Desktop, SP_VULKAN_SM5, TEXT("Vulkan SM5"), true, TEXT("Desktop, Vulkan, Shader Model 5"));
-	AddShaderPlatform(EPlatformCategoryType::Desktop, SP_VULKAN_SM6, TEXT("Vulkan SM6"), true, TEXT("Desktop, Vulkan, Shader Model 6"));
-	AddShaderPlatform(EPlatformCategoryType::Desktop, SP_VULKAN_PCES3_1, TEXT("Vulkan Mobile"), true, TEXT("Desktop, Vulkan, Mobile"));
-
-	// Android
-	AddShaderPlatform(EPlatformCategoryType::Android, SP_OPENGL_ES3_1_ANDROID, TEXT("Android GLES Mobile"), true, TEXT("Android, OpenGLES Mobile"));
-	AddShaderPlatform(EPlatformCategoryType::Android, SP_VULKAN_ES3_1_ANDROID, TEXT("Android Vulkan Mobile"), true, TEXT("Android, Vulkan Mobile"));
-	AddShaderPlatform(EPlatformCategoryType::Android, SP_VULKAN_SM5_ANDROID, TEXT("Android Vulkan SM5"), true, TEXT("Android, Vulkan SM5"));
-
-#if PLATFORM_MAC
-	// macOS
-	AddShaderPlatform(EPlatformCategoryType::Desktop, SP_METAL_SM5, TEXT("Metal SM5"), true, TEXT("macOS, Metal, Shader Model 5"));
-	AddShaderPlatform(EPlatformCategoryType::Desktop, SP_METAL_SM6, TEXT("Metal SM6"), true, TEXT("macOS, Metal, Shader Model 6"), !bAllowIgnoringCompilationErrors);
-#endif
-
-	// iOS
-	AddShaderPlatform(EPlatformCategoryType::IOS, SP_METAL_ES3_1_IOS, TEXT("IOS Metal ES3_1"), true, TEXT("iOS, Metal, Mobile"));
-	AddShaderPlatform(EPlatformCategoryType::IOS, SP_METAL_SM5_IOS, TEXT("IOS Metal SM5"), true, TEXT("iOS, Metal, Shader Model 5"));
-	AddShaderPlatform(EPlatformCategoryType::IOS, SP_METAL_SM6_IOS, TEXT("IOS Metal SM6"), true, TEXT("iOS, Metal, Shader Model 6"));
-	AddShaderPlatform(EPlatformCategoryType::IOS, SP_METAL_SIM, TEXT("Metal Simulator"), true, TEXT("iOS, Metal, Mobile"));
-
-	ITargetPlatformManagerModule& TPM = GetTargetPlatformManagerRef();
-
-	// Add platform extensions
-	for (int32 StaticPlatform = SP_StaticPlatform_First; StaticPlatform <= SP_StaticPlatform_Last; ++StaticPlatform)
+	// Map DDPI PlatformGroupName ("Desktop"/"Mobile"/"Console") to enum
+	auto CategoryFromPlatformGroup = [](const FName InPlatformGroupName) -> EPlatformCategoryType
 	{
-		EShaderPlatform ShaderPlatform = (EShaderPlatform)StaticPlatform;
-		if (FDataDrivenShaderPlatformInfo::IsValid(ShaderPlatform))
+		if (InPlatformGroupName == TEXT("Desktop"))
 		{
-			bool bIsConsole = FDataDrivenShaderPlatformInfo::GetIsConsole(ShaderPlatform);
-
-			const FName ShaderFormat = LegacyShaderPlatformToShaderFormat(ShaderPlatform);
-			if (TPM.FindShaderFormat(ShaderFormat) != nullptr)
-			{
-				const FName PlatformName = ShaderPlatformToPlatformName(ShaderPlatform);
-				AddShaderPlatform(bIsConsole ? EPlatformCategoryType::Console : EPlatformCategoryType::Desktop, ShaderPlatform, PlatformName, true, PlatformName.ToString());
-			}
+			return EPlatformCategoryType::Desktop;
 		}
-	}
+		if (InPlatformGroupName == TEXT("Mobile"))
+		{
+			return EPlatformCategoryType::Mobile;
+		}
+		return EPlatformCategoryType::Console;
+	};
 
+	for (int32 PlatformIndex = 0; PlatformIndex < SP_CUSTOM_PLATFORM_FIRST; ++PlatformIndex)
+	{
+		const EShaderPlatform ShaderPlatform = (EShaderPlatform)PlatformIndex;
+		if (!FDataDrivenShaderPlatformInfo::IsValid(ShaderPlatform))
+		{
+			continue;
+		}
+
+		const FName ShaderFormat = LegacyShaderPlatformToShaderFormat(ShaderPlatform);
+		const IShaderFormat* ShaderFormatModule = GetTargetPlatformManagerRef().FindShaderFormat(ShaderFormat);
+		if (ShaderFormatModule == nullptr || !ShaderFormatModule->CanCompileBinaryShaders())
+		{
+			continue;
+		}
+
+		const FName IniPlatformName = FDataDrivenShaderPlatformInfo::GetPlatformName(ShaderPlatform);
+		if (IniPlatformName.IsNone())
+		{
+			continue;
+		}
+
+		if (bHasProjectStatus && !ProjectStatus.IsTargetPlatformSupported(IniPlatformName))
+		{
+			continue;
+		}
+
+		const FText FriendlyName = FDataDrivenShaderPlatformInfo::GetFriendlyName(ShaderPlatform);
+		const FName DisplayName = FriendlyName.IsEmpty() ? FDataDrivenShaderPlatformInfo::GetName(ShaderPlatform) : FName(*FriendlyName.ToString());
+		const FName PlatformGroupName = FDataDrivenPlatformInfoRegistry::GetPlatformInfo(IniPlatformName).PlatformGroupName;	
+		// When bAllowIgnoringCompilationErrors=false, the GMaxRHIShaderPlatform is always on.
+		const bool bAlwaysOn = (ShaderPlatform == GMaxRHIShaderPlatform) && !bAllowIgnoringCompilationErrors;
+		
+		AddShaderPlatform(CategoryFromPlatformGroup(PlatformGroupName), ShaderPlatform, DisplayName, true, DisplayName.ToString(), bAlwaysOn);
+	}
 }
 
 TSharedPtr<FShaderPlatformSettings> FMaterialStats::AddShaderPlatform(const EPlatformCategoryType PlatformType, const EShaderPlatform PlatformID, const FName PlatformName, const bool bAllowCodeView, const FString& Description, const bool bAlwaysOn)
@@ -1040,9 +1050,54 @@ static FText GenerateLineNoTextForCodeView(const FString& InSourceCode)
 	return FText::FromString(MoveTemp(LineNumberStr));
 }
 
-TSharedRef<SWidget> FMaterialStats::BuildShaderCodeWidget(FText TextLabel, TFunction<FText(void)>&& InShaderCodeCallback, TFunction<FReply(void)>&& InCopyCodeCallback, TAttribute<EVisibility> InVisibilityAttribute)
+// A read-only HLSL code panel with an inline Find bar (Ctrl+F to open, F3 / Shift+F3 to step matches, Esc to close).
+class SShaderCodeView : public SCompoundWidget
 {
-	TSharedRef<SVerticalBox> Box = SNew(SVerticalBox)
+public:
+	SLATE_BEGIN_ARGS(SShaderCodeView) {}
+		SLATE_ARGUMENT(FText, Label)
+		SLATE_ARGUMENT(TSharedPtr<FHLSLSyntaxHighlighterMarshaller>, SyntaxHighlighter)
+		SLATE_ATTRIBUTE(EVisibility, PanelVisibility)
+	SLATE_END_ARGS()
+
+	void Construct(const FArguments& InArgs, TFunction<FText(void)> InShaderCodeCallback, TFunction<FReply(void)> InCopyCodeCallback);
+
+	virtual FReply OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent) override;
+
+private:
+	// Reveals the Find bar and focuses it, seeding it with any single-line selection in the code.
+	void OpenFindBar();
+	// Hides the Find bar, clears search highlighting and returns focus to the code.
+	void CloseFindBar();
+	// Steps to the next (or previous) match for the current Find text and scrolls it into view.
+	void StepSearch(bool bReverse);
+	// Scrolls the outer scroll box so the line containing the cursor is brought into view.
+	void ScrollCursorIntoView();
+
+	void OnSearchTextChanged(const FText& InText);
+	void OnSearchTextCommitted(const FText& InText, ETextCommit::Type InCommitType);
+	void OnSearchButtonClicked(SSearchBox::SearchDirection InDirection);
+	FReply OnFindBoxKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent);
+	FReply OnCloseFindClicked();
+	EActiveTimerReturnType FocusFindBox(double InCurrentTime, float InDeltaTime);
+
+	EVisibility GetFindBarVisibility() const;
+	TOptional<SSearchBox::FSearchResultData> GetSearchResultData() const;
+
+	TSharedPtr<SMultiLineEditableText> CodeText;
+	TSharedPtr<SSearchBox> FindBox;
+	TSharedPtr<SScrollBox> CodeScrollBox;
+	bool bFindBarVisible = false;
+};
+
+void SShaderCodeView::Construct(const FArguments& InArgs, TFunction<FText(void)> InShaderCodeCallback, TFunction<FReply(void)> InCopyCodeCallback)
+{
+	TSharedPtr<FHLSLSyntaxHighlighterMarshaller> Marshaller = InArgs._SyntaxHighlighter;
+	const FText Label = InArgs._Label;
+
+	ChildSlot
+	[
+		SNew(SVerticalBox)
 		+ SVerticalBox::Slot()
 		.AutoHeight()
 		[
@@ -1071,7 +1126,7 @@ TSharedRef<SWidget> FMaterialStats::BuildShaderCodeWidget(FText TextLabel, TFunc
 						.HAlign(HAlign_Center)
 						[
 							SNew(STextBlock)
-								.Text(TextLabel)
+								.Text(Label)
 						]
 				]
 				// Separator
@@ -1081,10 +1136,42 @@ TSharedRef<SWidget> FMaterialStats::BuildShaderCodeWidget(FText TextLabel, TFunc
 					SNew(SSeparator)
 				]
 		]
+		// Find bar
+		+ SVerticalBox::Slot()
+		.AutoHeight()
+		.Padding(2.0f, 2.0f)
+		[
+			SNew(SHorizontalBox)
+				.Visibility(this, &SShaderCodeView::GetFindBarVisibility)
+				+ SHorizontalBox::Slot()
+				.FillWidth(1.0f)
+				.VAlign(VAlign_Center)
+				[
+					SAssignNew(FindBox, SSearchBox)
+						.HintText(LOCTEXT("FindHintText", "Find"))
+						.ToolTipText(LOCTEXT("FindToolTipText", "Find in code (Ctrl+F). Press F3 / Shift+F3 to step through matches."))
+						.OnTextChanged(this, &SShaderCodeView::OnSearchTextChanged)
+						.OnTextCommitted(this, &SShaderCodeView::OnSearchTextCommitted)
+						.OnSearch(this, &SShaderCodeView::OnSearchButtonClicked)
+						.OnKeyDownHandler(this, &SShaderCodeView::OnFindBoxKeyDown)
+						.SearchResultData(this, &SShaderCodeView::GetSearchResultData)
+				]
+				+ SHorizontalBox::Slot()
+				.AutoWidth()
+				.VAlign(VAlign_Center)
+				.Padding(4.0f, 0.0f, 0.0f, 0.0f)
+				[
+					SNew(SButton)
+						.Text(LOCTEXT("FindCloseButton", "Close"))
+						.ToolTipText(LOCTEXT("FindCloseToolTip", "Close the find bar (Esc)."))
+						.ContentPadding(3)
+						.OnClicked(this, &SShaderCodeView::OnCloseFindClicked)
+				]
+		]
 		+ SVerticalBox::Slot()
 		.FillHeight(1)
 		[
-			SNew(SScrollBox)
+			SAssignNew(CodeScrollBox, SScrollBox)
 				+ SScrollBox::Slot().Padding(5)
 				[
 					SNew(SSplitter)
@@ -1103,18 +1190,199 @@ TSharedRef<SWidget> FMaterialStats::BuildShaderCodeWidget(FText TextLabel, TFunc
 						]
 						+ SSplitter::Slot()
 						[
-							SNew(SMultiLineEditableText)
+							SAssignNew(CodeText, SMultiLineEditableText)
 								.Text_Lambda([InShaderCodeCallback]() { return InShaderCodeCallback(); })
 								.TextStyle(FAppStyle::Get(), "MessageLog")
 								.IsReadOnly(true)
-								.Marshaller(SyntaxHighlighter)
+								.Marshaller(Marshaller)
 						]
 				]
-		];
+		]
+	];
 
-	Box->SetVisibility(InVisibilityAttribute);
+	SetVisibility(InArgs._PanelVisibility);
+}
 
-	return Box;
+FReply SShaderCodeView::OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent)
+{
+	const FKey Key = InKeyEvent.GetKey();
+
+	if (Key == EKeys::F && InKeyEvent.IsControlDown() && !InKeyEvent.IsAltDown())
+	{
+		OpenFindBar();
+		return FReply::Handled();
+	}
+
+	if (Key == EKeys::Escape && bFindBarVisible)
+	{
+		CloseFindBar();
+		return FReply::Handled();
+	}
+
+	if (Key == EKeys::F3 && !InKeyEvent.IsControlDown() && !InKeyEvent.IsAltDown())
+	{
+		StepSearch(InKeyEvent.IsShiftDown());
+		return FReply::Handled();
+	}
+
+	return FReply::Unhandled();
+}
+
+void SShaderCodeView::OpenFindBar()
+{
+	bFindBarVisible = true;
+
+	if (CodeText.IsValid() && FindBox.IsValid())
+	{
+		const FText SelectedText = CodeText->GetSelectedText();
+		if (!SelectedText.IsEmpty() && !SelectedText.ToString().Contains(TEXT("\n")))
+		{
+			FindBox->SetText(SelectedText);
+		}
+	}
+
+	RegisterActiveTimer(0.0f, FWidgetActiveTimerDelegate::CreateSP(this, &SShaderCodeView::FocusFindBox));
+}
+
+void SShaderCodeView::CloseFindBar()
+{
+	bFindBarVisible = false;
+
+	if (!CodeText.IsValid())
+	{
+		return;
+	}
+
+	CodeText->BeginSearch(FText::GetEmpty());
+	FSlateApplication::Get().SetKeyboardFocus(CodeText, EFocusCause::SetDirectly);
+}
+
+void SShaderCodeView::StepSearch(bool bReverse)
+{
+	if (!CodeText.IsValid() || !FindBox.IsValid())
+	{
+		return;
+	}
+
+	const FText SearchText = FindBox->GetText();
+	if (SearchText.IsEmpty())
+	{
+		return;
+	}
+
+	if (CodeText->GetSearchText().EqualTo(SearchText))
+	{
+		CodeText->AdvanceSearch(bReverse);
+	}
+	else
+	{
+		CodeText->BeginSearch(SearchText, ESearchCase::IgnoreCase, bReverse);
+	}
+
+	ScrollCursorIntoView();
+}
+
+void SShaderCodeView::ScrollCursorIntoView()
+{
+	if (!CodeText.IsValid() || !CodeScrollBox.IsValid())
+	{
+		return;
+	}
+
+	const int32 LineCount = static_cast<const SMultiLineEditableText*>(CodeText.Get())->GetTextLineCount();
+	if (LineCount <= 1)
+	{
+		return;
+	}
+
+	const int32 CursorLine = CodeText->GetCursorLocation().GetLineIndex();
+	const float Fraction = static_cast<float>(CursorLine) / static_cast<float>(LineCount - 1);
+	CodeScrollBox->SetScrollOffset(Fraction * CodeScrollBox->GetScrollOffsetOfEnd());
+}
+
+void SShaderCodeView::OnSearchTextChanged(const FText& InText)
+{
+	if (!CodeText.IsValid())
+	{
+		return;
+	}
+
+	CodeText->BeginSearch(InText);
+	ScrollCursorIntoView();
+}
+
+void SShaderCodeView::OnSearchTextCommitted(const FText& InText, ETextCommit::Type InCommitType)
+{
+	if (InCommitType == ETextCommit::OnEnter)
+	{
+		StepSearch(false);
+	}
+}
+
+void SShaderCodeView::OnSearchButtonClicked(SSearchBox::SearchDirection InDirection)
+{
+	StepSearch(InDirection == SSearchBox::Previous);
+}
+
+FReply SShaderCodeView::OnFindBoxKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent)
+{
+	const FKey Key = InKeyEvent.GetKey();
+
+	if (Key == EKeys::F3 && !InKeyEvent.IsControlDown() && !InKeyEvent.IsAltDown())
+	{
+		StepSearch(InKeyEvent.IsShiftDown());
+		return FReply::Handled();
+	}
+
+	if (Key == EKeys::Escape)
+	{
+		CloseFindBar();
+		return FReply::Handled();
+	}
+
+	return FReply::Unhandled();
+}
+
+FReply SShaderCodeView::OnCloseFindClicked()
+{
+	CloseFindBar();
+	return FReply::Handled();
+}
+
+EActiveTimerReturnType SShaderCodeView::FocusFindBox(double InCurrentTime, float InDeltaTime)
+{
+	if (FindBox.IsValid())
+	{
+		FSlateApplication::Get().SetKeyboardFocus(FindBox, EFocusCause::SetDirectly);
+	}
+
+	return EActiveTimerReturnType::Stop;
+}
+
+EVisibility SShaderCodeView::GetFindBarVisibility() const
+{
+	return bFindBarVisible ? EVisibility::Visible : EVisibility::Collapsed;
+}
+
+TOptional<SSearchBox::FSearchResultData> SShaderCodeView::GetSearchResultData() const
+{
+	if (!CodeText.IsValid() || !FindBox.IsValid() || FindBox->GetText().IsEmpty())
+	{
+		return TOptional<SSearchBox::FSearchResultData>();
+	}
+
+	SSearchBox::FSearchResultData ResultData;
+	ResultData.NumSearchResults = CodeText->GetNumSearchResults();
+	ResultData.CurrentSearchResultIndex = CodeText->GetSearchResultIndex();
+	return ResultData;
+}
+
+TSharedRef<SWidget> FMaterialStats::BuildShaderCodeWidget(FText TextLabel, TFunction<FText(void)>&& InShaderCodeCallback, TFunction<FReply(void)>&& InCopyCodeCallback, TAttribute<EVisibility> InVisibilityAttribute)
+{
+	return SNew(SShaderCodeView, MoveTemp(InShaderCodeCallback), MoveTemp(InCopyCodeCallback))
+		.Label(TextLabel)
+		.SyntaxHighlighter(SyntaxHighlighter)
+		.PanelVisibility(InVisibilityAttribute);
 }
 
 TSharedRef<class SDockTab> FMaterialStats::SpawnTab_HLSLCode(const class FSpawnTabArgs& Args)

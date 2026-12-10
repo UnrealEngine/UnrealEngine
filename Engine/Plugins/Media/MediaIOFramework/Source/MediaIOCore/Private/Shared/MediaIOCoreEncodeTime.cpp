@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "MediaIOCoreEncodeTime.h"
 
@@ -29,6 +30,31 @@ FMediaIOCoreEncodeTime::FMediaIOCoreEncodeTime(EMediaIOCoreEncodePixelFormat InF
 		ColorWhite = FColor::White.ToPackedARGB();
 	}
 	else if (Format == EMediaIOCoreEncodePixelFormat::YUVv210)
+	{
+		// Handled directly in SetPixel()
+	}
+	else if (Format == EMediaIOCoreEncodePixelFormat::R210)
+	{
+		// r210 legal range (SMPTE 64-960), packed 2:10:10:10 then byte-swapped to big-endian
+		auto PackR210 = [](uint32 InLevel)
+		{
+			uint32 Packed = (InLevel << 20) | (InLevel << 10) | InLevel;
+			return ((Packed & 0x000000ff) << 24) | ((Packed & 0x0000ff00) << 8) | ((Packed & 0x00ff0000) >> 8) | ((Packed & 0xff000000) >> 24);
+		};
+		ColorBlack = static_cast<TColor>(PackR210(64));
+		ColorWhite = static_cast<TColor>(PackR210(960));
+	}
+	else if (Format == EMediaIOCoreEncodePixelFormat::RGB10_LE || Format == EMediaIOCoreEncodePixelFormat::RGB10_LE_FULL)
+	{
+		auto PackRGB10LE = [](uint32 InLevel)
+		{
+			return (3u << 30) | (InLevel << 20) | (InLevel << 10) | InLevel;
+		};
+		const bool bFullRange = Format == EMediaIOCoreEncodePixelFormat::RGB10_LE_FULL;
+		ColorBlack = static_cast<TColor>(PackRGB10LE(bFullRange ? 4 : 64));
+		ColorWhite = static_cast<TColor>(PackRGB10LE(bFullRange ? 1019 : 940));
+	}
+	else if (Format == EMediaIOCoreEncodePixelFormat::YUVP216)
 	{
 		// Handled directly in SetPixel()
 	}
@@ -141,6 +167,22 @@ void FMediaIOCoreEncodeTime::SetPixel(uint32 InX, uint32 InY, bool InSet) const
 		// Always clear Chroma
 		BlockPointer[0] &= 0xff00ff00;
 		BlockPointer[0] |= 0x00800080;
+	}
+	else if (Format == EMediaIOCoreEncodePixelFormat::YUVP216)
+	{
+		// Narrow-range 10-bit codes in the high bits of each 16-bit sample.
+		uint16* Luma = reinterpret_cast<uint16*>(reinterpret_cast<char*>(Buffer) + (Pitch * InY)) + InX;
+		*Luma = static_cast<uint16>((InSet ? 940 : 64) << 6);
+
+		// Always clear Chroma. The CbCr plane holds one Cb and one Cr per pair of pixels. With an odd width, the pitch
+		// may have no room for the Cr of the last pair.
+		const uint32 PairX = InX & ~1u;
+		uint16* Chroma = reinterpret_cast<uint16*>(reinterpret_cast<char*>(Buffer) + (Pitch * (Height + InY))) + PairX;
+		Chroma[0] = static_cast<uint16>(512 << 6);
+		if ((PairX + 2) * sizeof(uint16) <= Pitch)
+		{
+			Chroma[1] = static_cast<uint16>(512 << 6);
+		}
 	}
 	else
 	{

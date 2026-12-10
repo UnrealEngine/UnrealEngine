@@ -29,6 +29,11 @@
 			"Name": "AudioInsightsEditor",
 			"Type": "EditorNoCommandlet",
 			"LoadingPhase": "Default"
+		},
+		{
+			"Name": "AudioInsightsTests",
+			"Type": "EditorNoCommandlet",
+			"LoadingPhase": "Default"
 		}
 	],
 	"Plugins": [

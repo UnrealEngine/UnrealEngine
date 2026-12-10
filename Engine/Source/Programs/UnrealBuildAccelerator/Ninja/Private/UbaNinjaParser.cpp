@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "UbaNinjaParser.h"
 #include "UbaEnvironment.h"
@@ -278,6 +279,8 @@ namespace uba
 					MemoryBlock* myArena = m_workerArenas[firstWorkerArenaIdx + w];
 					while (true)
 					{
+						if (failedFlag.load(std::memory_order_relaxed))
+							break;
 						SubninjaWork sw;
 						bool gotWork = false;
 						{
@@ -386,7 +389,7 @@ namespace uba
 
 	bool NinjaParser::ParseFile(Logger& logger, const tchar* filename, u32 scopeId,
 	                             ParseOutputs outputs, SubninjaQueueRef subninja,
-	                             MemoryBlock* tokenArena)
+	                             MemoryBlock* tokenArena, ParseContext* includeParent)
 	{
 		FileAccessor fa(logger, filename);
 		if (!fa.OpenMemoryRead())
@@ -404,6 +407,7 @@ namespace uba
 		ctx.pos             = 0;
 		ctx.line            = 1;
 		ctx.scopeId         = scopeId;
+		ctx.includeParent   = includeParent;
 		ctx.outputs         = outputs;
 		ctx.subninja        = subninja;
 		ctx.tokenArena      = tokenArena ? tokenArena : &m_tokenArena;
@@ -789,6 +793,15 @@ namespace uba
 			}
 		}
 
+		{
+			auto it = edge.variables.find(m_restatId);
+			if (it != edge.variables.end())
+			{
+				const char* v = m_stringPool.GetCStr(it->second);
+				edge.restat = (strcmp(v, "1") == 0 || strcmp(v, "true") == 0);
+			}
+		}
+
 		// Phase 1 fires callback inline; phase 2 fires it during merge.
 		if (ctx.outputs.edges == &m_edges)
 		{
@@ -880,19 +893,75 @@ namespace uba
 		return true;
 	}
 
+	bool NinjaParser::ExpandIncludePath(ParseContext& ctx, const char*& path, const char*& end)
+	{
+		// Literal filenames (the common Chromium case) need no scratch allocation.
+		if (memchr(path, '$', end - path))
+		{
+			ctx.tokenBuffer.clear();
+			ExpandVariables(path, u32(end - path), ctx.tokenBuffer, nullptr, ctx.scopeId);
+			if (ctx.tokenBuffer.empty())
+				return ctx.logger.Error(TC("Empty ninja include filename at line %u"), ctx.line);
+			path = ctx.tokenBuffer.data();
+			end = path + ctx.tokenBuffer.size();
+		}
+		if (path == end)
+			return ctx.logger.Error(TC("Empty ninja include filename at line %u"), ctx.line);
+		return true;
+	}
+
+	bool NinjaParser::ScopeCanChange(ParseContext& ctx)
+	{
+		// Scan each file tail at most once, and only if it schedules a subninja.
+		// Includes share their caller's scope, so its unparsed tail matters too.
+		for (ParseContext* parent = &ctx; parent; parent = parent->includeParent)
+		{
+			if (parent->lastScopeMutation == ~u64(0))
+			{
+				parent->lastScopeMutation = 0;
+				ParseContext scan { parent->logger };
+				scan.data = parent->data;
+				scan.size = parent->size;
+				scan.pos = parent->pos;
+				const char* line;
+				u32 len;
+				while (ReadLine(scan, line, len))
+				{
+					bool block = (len >= 6 && !memcmp(line, "build ", 6)) ||
+						(len >= 5 && (!memcmp(line, "rule ", 5) || !memcmp(line, "pool ", 5)));
+					if (block)
+					{
+						// Match ReadIndentedLines without interning edge/rule bindings.
+						while (scan.pos < scan.size && (scan.data[scan.pos] == ' ' || scan.data[scan.pos] == '\t'))
+							if (!ReadLine(scan, line, len))
+								break;
+					}
+					else if (!((len >= 8 && !memcmp(line, "default ", 8)) ||
+						(len >= 9 && !memcmp(line, "subninja ", 9))))
+						parent->lastScopeMutation = scan.pos;
+				}
+			}
+			if (parent->pos < parent->lastScopeMutation)
+				return true;
+		}
+		return false;
+	}
+
 	bool NinjaParser::ParseInclude(ParseContext& ctx, const char* line, u32 lineLen)
 	{
 		const char* p = line + 8; // skip "include "
 		const char* end = line + lineLen;
 		while (p < end && (*p == ' ' || *p == '\t'))
 			++p;
+		if (!ExpandIncludePath(ctx, p, end))
+			return false;
 
 		StringBuffer<512> fullPath;
-		bool isAbsolute = (p < end && (p[0] == '/' || (p[1] == ':')));
+		bool isAbsolute = p[0] == '/' || (end - p > 1 && p[1] == ':');
 
 		if (!isAbsolute)
 		{
-			CharStringView workingDir = m_stringPool.GetString(ctx.workingDirId);
+			CharStringView workingDir = m_stringPool.GetString(m_buildRootDirId);
 			fullPath.Append(workingDir.data, workingDir.length);
 		}
 		fullPath.Append(p, u32(end - p));
@@ -902,7 +971,7 @@ namespace uba
 			fullPathW.Append((tchar)(u8)fullPath.data[i]);
 
 		// `include` shares the parent's scope (unlike `subninja`).
-		return ParseFile(ctx.logger, fullPathW.data, ctx.scopeId, ctx.outputs, ctx.subninja, ctx.tokenArena);
+		return ParseFile(ctx.logger, fullPathW.data, ctx.scopeId, ctx.outputs, ctx.subninja, ctx.tokenArena, &ctx);
 	}
 
 	bool NinjaParser::ParseSubninja(ParseContext& ctx, const char* line, u32 lineLen)
@@ -911,9 +980,11 @@ namespace uba
 		const char* end = line + lineLen;
 		while (p < end && (*p == ' ' || *p == '\t'))
 			++p;
+		if (!ExpandIncludePath(ctx, p, end))
+			return false;
 
 		StringBuffer<512> fullPath;
-		bool isAbsolute = (p < end && (p[0] == '/' || (p[1] == ':')));
+		bool isAbsolute = p[0] == '/' || (end - p > 1 && p[1] == ':');
 
 		if (!isAbsolute)
 		{
@@ -930,8 +1001,9 @@ namespace uba
 		// New scope: variables don't leak to parent but can read it via parent walk.
 		u32 newScopeId = AllocateScopeId(ctx.scopeId);
 
-		// Queue for the work-stealing pool so nested subninjas parallelize.
-		if (ctx.subninja.queue)
+		// Filename expansion observes bindings at this statement, not after a
+		// parent reassignment. Only immutable ancestors are safe to queue.
+		if (ctx.subninja.queue && !ScopeCanChange(ctx))
 		{
 			SubninjaWork sw;
 			sw.filename      = fullPathW.data;
@@ -951,8 +1023,7 @@ namespace uba
 			return true;
 		}
 
-		// Fallback: no queue (would be a Parse() bug). Recurse defensively.
-		return ParseFile(ctx.logger, fullPathW.data, newScopeId, ctx.outputs, ctx.subninja, ctx.tokenArena);
+		return ParseFile(ctx.logger, fullPathW.data, newScopeId, ctx.outputs, {}, ctx.tokenArena);
 	}
 
 	bool NinjaParser::ReadLine(ParseContext& ctx, const char*& outLine, u32& outLen)
@@ -1436,7 +1507,9 @@ namespace uba
 							valueId = it->second;
 							break;
 						}
-						s = (s - 1) < m_scopeParents.size() ? m_scopeParents[s - 1] : 0;
+						// Every published scope has a parent entry. Avoid reading the
+						// vector's size while another parser worker allocates a scope.
+						s = m_scopeParents[s - 1];
 					}
 				}
 

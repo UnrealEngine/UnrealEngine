@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -19,9 +20,9 @@ class WidgetStyle;
 enum class ESlateDrawEffect : uint8;
 class FSlateWindowElementList;
 
-#if UE_INSIGHTS_CORE_BACKWARD_COMPATIBILITY_UE54
+#if UE_INSIGHTS_CORE_OLD_DRAWCONTEXT
 struct FDrawContext;
-#endif // UE_INSIGHTS_CORE_BACKWARD_COMPATIBILITY_UE54
+#endif // UE_INSIGHTS_CORE_OLD_DRAWCONTEXT
 
 namespace UE::Insights
 {
@@ -54,14 +55,14 @@ public:
 	FDrawContext(const FDrawContext&) = delete;
 	FDrawContext& operator=(const FDrawContext&) = delete;
 
-#if UE_INSIGHTS_CORE_BACKWARD_COMPATIBILITY_UE54
+#if UE_INSIGHTS_CORE_OLD_DRAWCONTEXT
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	using FDrawContextOld = ::FDrawContext;
 	inline explicit FDrawContext(FDrawContextOld&);
 	inline FDrawContext& operator=(FDrawContextOld&);
 	inline operator FDrawContextOld& ();
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
-#endif // UE_INSIGHTS_CORE_BACKWARD_COMPATIBILITY_UE54
+#endif // UE_INSIGHTS_CORE_OLD_DRAWCONTEXT
 
 	inline void DrawBox(const float X, const float Y, const float W, const float H, const FSlateBrush* Brush, const FLinearColor& Color) const
 	{
@@ -141,10 +142,9 @@ public:
 
 } // namespace UE::Insights
 
-#if UE_INSIGHTS_CORE_BACKWARD_COMPATIBILITY_UE54
+#if UE_INSIGHTS_CORE_OLD_DRAWCONTEXT
 
-//struct UE_DEPRECATED(5.5, "FDrawContext struct was moved inside UE::Insights namespace") FDrawContext;
-struct FDrawContext final : public UE::Insights::FDrawContext
+struct UE_DEPRECATED(5.5, "FDrawContext struct was moved inside UE::Insights namespace") FDrawContext final : public UE::Insights::FDrawContext
 {
 	FDrawContext(
 			const FGeometry& InGeometry,
@@ -208,4 +208,4 @@ FDrawContext::operator FDrawContextOld& ()
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 } // namespace UE::Insights
 
-#endif // UE_INSIGHTS_CORE_BACKWARD_COMPATIBILITY_UE54
+#endif // UE_INSIGHTS_CORE_OLD_DRAWCONTEXT

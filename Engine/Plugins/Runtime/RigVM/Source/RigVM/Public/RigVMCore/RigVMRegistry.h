@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -257,6 +258,9 @@ public:
 	// Returns the type index given only its cpp type
 	UE_API virtual TRigVMTypeIndex GetTypeIndexFromCPPType_NoLock(const FString& InCPPType) const;
 
+	// Returns the type index given only its cpp type
+	UE_API virtual TRigVMTypeIndex GetTypeIndexFromCPPType_NoLock(const FName& InCPPType) const;
+
 	// Returns true if the type is an array
 	UE_API virtual bool IsArrayType_NoLock(TRigVMTypeIndex InTypeIndex) const;
 
@@ -365,9 +369,51 @@ public:
 	UE_API virtual uint32 GetHashForEnum_NoLock(const UEnum* InEnum, bool bCheckTypeIndex = true) const;
 	UE_API virtual uint32 GetHashForProperty_NoLock(const FProperty* InProperty) const;
 
-	UE_API virtual void RebuildRegistry_NoLock(); 
+	/**
+	 * Registers a nativized callable by mapping a callable hash to an existing function index.
+	 * This allows the compiler to substitute a nativized StaticExecute for interpreted execution.
+	 * Re-registering the same hash with the same function index is a no-op;
+	 * re-registering with a different function index logs a warning (conflict).
+	 * @param InCallableHash  The hash identifying the callable (from FunctionHash).
+	 * @param InFunctionIndex Index into the Functions array for the nativized function.
+	 */
+	UE_API void RegisterNativizedCallable_NoLock(uint32 InCallableHash, int32 InFunctionIndex);
+
+	/**
+	 * Looks up a nativized function by callable hash.
+	 * @param InCallableHash  The hash identifying the callable.
+	 * @return Pointer to the FRigVMFunction if found, or nullptr on miss.
+	 */
+	UE_API const FRigVMFunction* FindFunctionByCallableHash_NoLock(uint32 InCallableHash) const;
+
+	/**
+	 * Scans all registered functions for USTRUCT meta "NativizedCallableHash"
+	 * and populates NativizedCallableHashToFunctionIndex for each match.
+	 * @return Number of nativized callables registered.
+	 */
+	UE_API int32 RegisterNativizedCallables_NoLock();
+
+	/**
+	 * True if the struct was emitted by RigVM nativization. Tests the same meta that
+	 * RegisterNativizedCallables_NoLock keys its lookup on, so it answers for a struct that has
+	 * not been registered yet. Always false outside the editor, where meta is stripped.
+	 */
+	static UE_API bool IsNativizedCallableStruct(const UScriptStruct* InScriptStruct);
+
+	UE_API virtual void RebuildRegistry_NoLock();
 
 	static inline const FLazyName TemplateNameMetaName = FLazyName(TEXT("TemplateName"));
+
+	// Written by the codegen templates onto every nativized callable struct.
+	static inline const FLazyName NativizedCallableHashMetaName = FLazyName(TEXT("NativizedCallableHash"));
+
+	/**
+	 * The key a nativized callable is registered and looked up under. Both halves are needed: two
+	 * library assets can define byte identical functions, which nativization emits as a file each.
+	 * @param InFunctionHeaderName FRigVMGraphFunctionHeader::GetHash() - host path and function name.
+	 * @param InFunctionHash       The function's compilation hash.
+	 */
+	static UE_API uint32 GetNativizedCallableKey(const FString& InFunctionHeaderName, uint32 InFunctionHash);
 
 	static UE_API void OnEngineInit();
 
@@ -467,6 +513,27 @@ protected:
 	// Previous value for name lookups - this can happen to functions which get deregistered
 	TMap<FName, int32> PreviousFunctionNameToIndex;
 
+	// WeakStructPtr lets revival detect an unloaded module without dereferencing the freed Struct/FunctionPtr.
+	struct FDormantFunction
+	{
+		FRigVMFunction Function;
+		TWeakObjectPtr<UScriptStruct> WeakStructPtr;
+	};
+
+	// Stashed by RemoveFunction_NoLock; revived while resident, dropped (reload re-registers) if the module unloaded.
+	TMap<FName, FDormantFunction> DormantFunctions;
+
+	// Factory structs stashed by RemoveFactory_NoLock, held weakly so revival skips unloaded ones.
+	TMap<FName, TWeakObjectPtr<UScriptStruct>> DormantFactoryStructs;
+
+	// Maps a nativized callable hash (uint32) to a function index in Functions.
+	// Used by the compiler to look up nativized functions by hash and substitute
+	// StaticExecute for interpreted execution.
+	// Invariant: this map is only populated on the global registry instance
+	// (FRigVMRegistry::Get()), never on localized registry clones. The compiler
+	// always uses the global registry for nativized callable lookups.
+	TMap<uint32, int32> NativizedCallableHashToFunctionIndex;
+
 	// lookup all the predicate functions of this struct
 	TMap<FName, TArray<FRigVMFunction>> StructNameToPredicates;
 
@@ -492,6 +559,10 @@ protected:
 	// When that happens, it won't be safe to reload deleted assets so only type names are reliable
 	TMap<FSoftObjectPath, TRigVMTypeIndexTriple> SoftObjectPathToTypeIndex;
 	
+	// Reverse map to associate a stale RigVM type string to a soft object path.
+	// We can't just store the index that would be stale at lookup. IE: Population -> rename (stale) -> lookup.
+	TMap<FName, FSoftObjectPath> StaleTypeStringToSoftObjectPath;
+
 	// All allowed classes
 	TSet<TObjectPtr<const UClass>> AllowedClasses;
 
@@ -557,6 +628,16 @@ protected:
 			}
 			else if (DesiredLockType == LockType_Write)
 			{
+				// Same re-entrancy guard the read path applies: a second write lock on the owning thread is
+				// undefined behaviour and usually a deadlock. Advanced Copy workflows that process many assets
+				// can double-write-lock: resolving a user-defined type loads its asset while the registry is
+				// still locked from an earlier asset, and that load calls back into the registry.
+				if (Registry->WriteLockOwnerThread == FPlatformTLS::GetCurrentThreadId())
+				{
+					bLockEnabled = false;
+					return;
+				}
+
 				Registry->Lock.WriteLock();
 				UE_AUTORTFM_OPEN
 				{
@@ -867,6 +948,28 @@ public:
 		return Super::GetTypeIndex_NoLock(InType);
 	}
 
+	// Returns whether the type object (enum, struct, or class) may be registered and used as a RigVM type
+	bool IsAllowedType(const UObject* InCPPTypeObject) const
+	{
+		FConditionalReadScopeLock _(*this);
+		if (const UClass* Class = Cast<UClass>(InCPPTypeObject))
+		{
+			return Super::IsAllowedType_NoLock(Class);
+		}
+
+		if (const UEnum* Enum = Cast<UEnum>(InCPPTypeObject))
+		{
+			return Super::IsAllowedType_NoLock(Enum);
+		}
+
+		if (const UStruct* Struct = Cast<UStruct>(InCPPTypeObject))
+		{
+			return Super::IsAllowedType_NoLock(Struct);
+		}
+		
+		return false;
+	}
+
 	// Returns the type index given a cpp type and a type object
 	TRigVMTypeIndex GetTypeIndex(const FName& InCPPType, UObject* InCPPTypeObject) const
 	{
@@ -904,6 +1007,12 @@ public:
 
 	// Returns the type index given only its cpp type
 	TRigVMTypeIndex GetTypeIndexFromCPPType(const FString& InCPPType) const
+	{
+		FConditionalReadScopeLock _(*this);
+		return Super::GetTypeIndexFromCPPType_NoLock(InCPPType);
+	}
+	
+	TRigVMTypeIndex GetTypeIndexFromCPPType(const FName& InCPPType) const
 	{
 		FConditionalReadScopeLock _(*this);
 		return Super::GetTypeIndexFromCPPType_NoLock(InCPPType);
@@ -1134,6 +1243,36 @@ public:
 	{
 		const FConditionalReadScopeLock _(*this);
 		return Super::GetHashForProperty_NoLock(InProperty);
+	}
+
+	/**
+	 * Registers a nativized callable hash to function index mapping (write-locked).
+	 * @see FRigVMRegistry_NoLock::RegisterNativizedCallable_NoLock
+	 */
+	void RegisterNativizedCallable(uint32 InCallableHash, int32 InFunctionIndex)
+	{
+		FConditionalWriteScopeLock _(*this);
+		Super::RegisterNativizedCallable_NoLock(InCallableHash, InFunctionIndex);
+	}
+
+	/**
+	 * Looks up a nativized function by callable hash (read-locked).
+	 * @see FRigVMRegistry_NoLock::FindFunctionByCallableHash_NoLock
+	 */
+	const FRigVMFunction* FindFunctionByCallableHash(uint32 InCallableHash) const
+	{
+		FConditionalReadScopeLock _(*this);
+		return Super::FindFunctionByCallableHash_NoLock(InCallableHash);
+	}
+
+	/**
+	 * Scans all registered functions for nativized callable metadata (write-locked).
+	 * @see FRigVMRegistry_NoLock::RegisterNativizedCallables_NoLock
+	 */
+	int32 RegisterNativizedCallables()
+	{
+		FConditionalWriteScopeLock _(*this);
+		return Super::RegisterNativizedCallables_NoLock();
 	}
 
 	void RebuildRegistry()

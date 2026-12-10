@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -62,7 +63,7 @@ private:
 	void GetAdditionalHardlockedPaths();
 	FString GetFilePath(const FString& InConfigId);
 
-	TMap<FString, FSharedBuffer> DownloadedFiles;
+	TSharedPtr<TMap<FString, FSharedBuffer>> DownloadedFiles;
 	UE::Tasks::TTask<bool> DownloadTask;
 	TWeakPtr<FSubmitToolServiceProvider> ServiceProvider;
 	const FP4LockdownParameters& Parameters;

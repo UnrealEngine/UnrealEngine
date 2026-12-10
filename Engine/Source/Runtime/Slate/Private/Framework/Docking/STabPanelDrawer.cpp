@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Framework/Docking/STabPanelDrawer.h"
+#include "DockingUtilities.h"
 
 #include "Framework/Application/SlateApplication.h"
 #include "Framework/Docking/FDockingDragOperation.h"
@@ -400,7 +402,6 @@ FReply STabPanelDrawer::OnButtonOpenTabInNewWindowClicked() const
 
 void STabPanelDrawer::OpenTabInNewWindow() const
 {
-	// This should be refactored into a utility function post 5.7
 	const TSharedPtr<FTabManager> MyTabManager = DisplayedTab->GetTabManagerPtr();
 	if (!MyTabManager.IsValid())
 	{
@@ -409,73 +410,14 @@ void STabPanelDrawer::OpenTabInNewWindow() const
 
 	DisplayedTab->RemoveTabFromParent_Internal();
 
-	TSharedPtr<SWindow> NewWindowParent = MyTabManager->GetPrivateApi().GetParentWindow();
-
-	TSharedRef<SWindow> NewWindow = SNew(SWindow)
-#if PLATFORM_MAC && ALPHA_BLENDED_WINDOWS
-		// this is needed to allow Slate-rendered Metal views to show up on XCode's view debugger
-		// and for multi-view rendering to function properly
-		.SupportsTransparency(EWindowTransparency::PerPixel)
-#endif
-		.Title(FGlobalTabmanager::Get()->GetApplicationTitle())
-		.AutoCenter(EAutoCenter::None)
-		// Divide out scale, it is already factored into position
-		.ScreenPosition(GetCachedGeometry().LocalToAbsolute(FVector2D(0, 0)))
-		// Make room for the title bar; otherwise windows will get progressive smaller whenver you float them.
-		.ClientSize(SWindow::ComputeWindowSizeForContent(DisplayedTab->GetContent()->GetTickSpaceGeometry().GetLocalSize()))
-		.CreateTitleBar(false);
-
-	TSharedPtr<SDockingTabStack> NewDockNode;
-	TSharedPtr<FTabManager> TabManagerToUse;
-	if (DisplayedTab->GetTabRole() == ETabRole::NomadTab)
-	{
-		TabManagerToUse = FGlobalTabmanager::Get();
-		DisplayedTab->SetTabManager(FGlobalTabmanager::Get());
-	}
-	else
-	{
-		TabManagerToUse = MyTabManager;
-	}
-
-	// Create a new dockarea
-	TSharedRef<SDockingArea> NewDockArea =
-		SNew(SDockingArea, TabManagerToUse.ToSharedRef(), FTabManager::NewPrimaryArea())
-		.ParentWindow(NewWindow)
-		.InitialContent
-		(
-			SAssignNew(NewDockNode, SDockingTabStack, FTabManager::NewStack())
-		);
-
-	if (DisplayedTab->GetTabRole() == ETabRole::MajorTab || DisplayedTab->GetTabRole() == ETabRole::NomadTab)
-	{
-		TSharedPtr<SWindow> RootWindow = FGlobalTabmanager::Get()->GetRootWindow();
-		if (RootWindow.IsValid())
-		{
-			// We have a root window, so all MajorTabs are nested under it.
-			FSlateApplication::Get().AddWindowAsNativeChild(NewWindow, RootWindow.ToSharedRef())->SetContent(NewDockArea);
-		}
-		else
-		{
-			// App tabs get put in top-level windows. They show up on the taskbar.
-			FSlateApplication::Get().AddWindow(NewWindow)->SetContent(NewDockArea);
-		}
-	}
-	else
-	{
-		// Other tab types are placed in child windows. Their life is controlled by the top-level windows.
-		// They do not show up on the taskbar.
-		if (NewWindowParent.IsValid())
-		{
-			FSlateApplication::Get().AddWindowAsNativeChild(NewWindow, NewWindowParent.ToSharedRef())->SetContent(NewDockArea);
-		}
-		else
-		{
-			FSlateApplication::Get().AddWindow(NewWindow)->SetContent(NewDockArea);
-		}
-	}
-
-	// Do this after the window parenting so that the window title is set correctly
-	NewDockNode->OpenTab(DisplayedTab.ToSharedRef());
+	const TSharedPtr<SWindow> NewWindowParent = MyTabManager->GetPrivateApi().GetParentWindow();
+	const TSharedRef<SWindow> NewWindow = UE::Slate::Private::CreateFloatingWindowForTab(
+		DisplayedTab.ToSharedRef(),
+		MyTabManager.ToSharedRef(),
+		NewWindowParent,
+		GetCachedGeometry().LocalToAbsolute(FVector2D(0, 0)),
+		SWindow::ComputeWindowSizeForContent(DisplayedTab->GetContent()->GetTickSpaceGeometry().GetLocalSize())
+	);
 
 	MyTabManager->GetPrivateApi().SetCanDoDeferredLayoutSave(true);
 

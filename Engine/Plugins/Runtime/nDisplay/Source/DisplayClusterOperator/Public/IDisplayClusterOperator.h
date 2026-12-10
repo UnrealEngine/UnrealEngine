@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -52,6 +53,12 @@ public:
 		return FModuleManager::Get().IsModuleLoaded(ModuleName);
 	}
 
+	/** The id of the nomad tab that hosts the operator panel (the In-Camera VFX panel) in the global tab manager */
+	static inline FName GetOperatorTabId()
+	{
+		return FName(TEXT("DisplayClusterOperatorTab"));
+	}
+
 	/** Register an app with the operator panel */
 	virtual FDelegateHandle RegisterApp(const FOnGetAppInstance& InGetAppInstanceDelegate) = 0;
 
@@ -93,4 +100,13 @@ public:
 
 	/** Forces the operator panel to dismiss any open drawers */
 	virtual void ForceDismissDrawers() = 0;
+
+	/** Opens the drawer with the specified ID on a later tick (retrying until the panel has been painted), unless it is already open. Does nothing if the operator panel isn't open */
+	virtual void OpenDrawer(const FName DrawerId) = 0;
+
+	/** Gets whether the drawer with the specified ID is open. False if the operator panel isn't open */
+	virtual bool IsDrawerOpen(const FName DrawerId) const = 0;
+
+	/** Gets the IDs of the drawers registered with the open operator panel, in registration order. Empty if the operator panel isn't open */
+	virtual TArray<FName> GetRegisteredDrawerIds() const = 0;
 };

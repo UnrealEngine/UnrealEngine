@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "WorldConditionQuery.h"
+#include "Algo/AnyOf.h"
 #include "Containers/StringFwd.h"
 #include "Misc/ScopeExit.h"
 #include "Misc/StringBuilder.h"
@@ -9,6 +11,7 @@
 #include "Serialization/CustomVersion.h"
 #include "UObject/GarbageCollection.h"
 #include "UObject/UObjectThreadContext.h"
+#include "UObject/UnrealType.h"
 #include "WorldConditionContext.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(WorldConditionQuery)
@@ -482,6 +485,75 @@ bool FWorldConditionQueryDefinition::Initialize(const UObject* Outer, const TSub
 	EditableConditions = InConditions;
 	return Initialize(Outer);
 }
+
+void FWorldConditionQueryDefinition::GetValidationIssues(TArray<FText>& OutIssues) const
+{
+	const UWorldConditionSchema* Schema = ::IsValid(SchemaClass) ? SchemaClass.GetDefaultObject() : nullptr;
+	if (Schema == nullptr)
+	{
+		if (!EditableConditions.IsEmpty())
+		{
+			OutIssues.Add(LOCTEXT("ValidationMissingSchema", "The query has conditions but no schema, so none of them is used."));
+		}
+		return;
+	}
+
+	// The runtime state counts conditions in a uint8.
+	if (EditableConditions.Num() > MAX_uint8)
+	{
+		OutIssues.Add(FText::Format(LOCTEXT("ValidationTooManyConditions", "The query has {0} conditions; at most {1} are supported."),
+			EditableConditions.Num(), MAX_uint8));
+	}
+
+	const TConstArrayView<FWorldConditionContextDataDesc> ContextDataDescs = Schema->GetContextDataDescs();
+	for (int32 ConditionIndex = 0; ConditionIndex < EditableConditions.Num(); ConditionIndex++)
+	{
+		if (EditableConditions[ConditionIndex].ExpressionDepth >= UE::WorldCondition::MaxExpressionDepth)
+		{
+			OutIssues.Add(FText::Format(LOCTEXT("ValidationExpressionTooDeep", "Condition {0} has expression depth {1}; it is used at depth {2}, the deepest supported."),
+				ConditionIndex, EditableConditions[ConditionIndex].ExpressionDepth, UE::WorldCondition::MaxExpressionDepth - 1));
+		}
+
+		const UScriptStruct* ConditionStruct = EditableConditions[ConditionIndex].Condition.GetScriptStruct();
+		if (ConditionStruct == nullptr)
+		{
+			OutIssues.Add(FText::Format(LOCTEXT("ValidationEmptyCondition", "Condition {0} is empty."), ConditionIndex));
+			continue;
+		}
+
+		if (!Schema->IsStructAllowed(ConditionStruct))
+		{
+			OutIssues.Add(FText::Format(LOCTEXT("ValidationConditionNotAllowed", "Condition {0} ({1}) is not allowed by schema {2} and is not used."),
+				ConditionIndex, FText::FromString(ConditionStruct->GetName()), FText::FromString(Schema->GetClass()->GetName())));
+			continue;
+		}
+
+		// Only references a user picks (editable) are checked; conditions resolve their internal references themselves.
+		const uint8* ConditionMemory = EditableConditions[ConditionIndex].Condition.GetMemory();
+		for (TFieldIterator<FStructProperty> PropertyIt(ConditionStruct); PropertyIt; ++PropertyIt)
+		{
+			const FStructProperty* StructProperty = *PropertyIt;
+			if (StructProperty->Struct != FWorldConditionContextDataRef::StaticStruct() || !StructProperty->HasAnyPropertyFlags(CPF_Edit))
+			{
+				continue;
+			}
+
+			// An unset reference is how a condition leaves optional context data out.
+			const FName DataName = StructProperty->ContainerPtrToValuePtr<FWorldConditionContextDataRef>(ConditionMemory)->GetName();
+			if (DataName.IsNone())
+			{
+				continue;
+			}
+			const bool bDefined = Algo::AnyOf(ContextDataDescs, [DataName](const FWorldConditionContextDataDesc& Desc) { return Desc.Name == DataName; });
+			if (!bDefined)
+			{
+				OutIssues.Add(FText::Format(LOCTEXT("ValidationUnknownContextData", "Condition {0} ({1}): {2} names context data '{3}', which schema {4} does not define."),
+					ConditionIndex, FText::FromString(ConditionStruct->GetName()), FText::FromString(StructProperty->GetName()), FText::FromName(DataName),
+					FText::FromString(Schema->GetClass()->GetName())));
+			}
+		}
+	}
+}
 #endif
 
 FText FWorldConditionQueryDefinition::GetDescription() const
@@ -538,6 +610,14 @@ FText FWorldConditionQueryDefinition::GetDescription() const
 			Builder.AppendChar('(');
 		}
 
+		// Inversion. The evaluator applies bInvert to the condition's result, so the description must show it too,
+		// otherwise an inverted condition reads as its own opposite.
+		if (Condition.ShouldInvertResult())
+		{
+			Builder.Append(LOCTEXT("NotOperator", "NOT").ToString());
+			Builder.AppendChar(' ');
+		}
+
 		// Item desc
 		FText ConditionDesc = Condition.GetDescription();
 		Builder.AppendChar('[');
@@ -591,7 +671,8 @@ bool FWorldConditionQueryDefinition::Initialize(const UObject* Outer, const EIni
 			{
 				FWorldConditionBase& Condition = EditableCondition.Condition.GetMutable<FWorldConditionBase>();
 				// Store expression depth temporarily into NextExpressionDepth, it will be update below.
-				Condition.NextExpressionDepth = EditableCondition.ExpressionDepth;
+				// Clamped as the editor's depth picker does: the evaluator keeps one result per depth up to MaxExpressionDepth.
+				Condition.NextExpressionDepth = FMath::Min<uint8>(EditableCondition.ExpressionDepth, UE::WorldCondition::MaxExpressionDepth - 1);
 				Condition.Operator = EditableCondition.Operator;
 				Condition.bInvert = EditableCondition.bInvert;
 

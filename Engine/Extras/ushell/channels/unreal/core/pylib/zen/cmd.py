@@ -1,4 +1,5 @@
 # Copyright Epic Games, Inc. All Rights Reserved.
+# Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 import os
 import sys
@@ -388,7 +389,7 @@ class ZenBaseCmd(unrealcmd.Cmd):
         )
 
         if project := ue_context.get_project():
-            oidcargs = (*oidcargs, "--Project=" + str(project.get_path()))
+            oidcargs = (*oidcargs, "--Project=" + str(project.get_dir()))
 
         cmd = self.get_exec_context().create_runnable(bin_path, *oidcargs)
         ret, output = cmd.run2()
@@ -650,15 +651,26 @@ class ZenUETargetBaseCmd(ZenBaseCmd):
 
 
 #-------------------------------------------------------------------------------
+_ZEN_BINARY_OVERRIDE_KEY = "zen_binary_override"
+
+def _get_zen_binary_override(cmd):
+    session = cmd.get_noticeboard(cmd.Noticeboard.SESSION)
+    if session_override := session.get(_ZEN_BINARY_OVERRIDE_KEY, None):
+        return session_override, "'.zen use'"
+    if env_override := os.environ.get("UE_ZEN_BINARY_PATH"):
+        return env_override, "UE_ZEN_BINARY_PATH"
+    return None, None
+
+#-------------------------------------------------------------------------------
 class ZenUtilityBaseCmd(ZenBaseCmd):
     zenargs  = unrealcmd.Arg([str], "Additional arguments to pass to zen utility")
 
     def get_zen_utility_command(self, cmdargs):
-        override = os.environ.get("UE_ZEN_BINARY_PATH")
+        override, source = _get_zen_binary_override(self)
         if override:
             from pathlib import Path
             bin_path = Path(override)
-            self.print_info(f"Using zen binary from UE_ZEN_BINARY_PATH: {bin_path}")
+            self.print_info(f"Using zen binary from {source}: {bin_path}")
         else:
             ue_context = self.get_unreal_context()
             engine = ue_context.get_engine()

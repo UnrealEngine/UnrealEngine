@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "ScenePrivate.h"
 #include "SceneUtils.h"
@@ -15,6 +16,7 @@
 #include "ShaderPrintParameters.h"
 #include "SceneViewState.h"
 #include "RayTracing/RaytracingOptions.h"
+#include "VelocityRendering.h"
 
 int32 GLumenReflectionScreenTraces = 1;
 FAutoConsoleVariableRef CVarLumenReflectionScreenTraces(
@@ -64,6 +66,14 @@ FAutoConsoleVariableRef GVarLumenReflectionHierarchicalScreenTraceHistoryDepthTe
 	TEXT("r.Lumen.Reflections.HierarchicalScreenTraces.HistoryDepthTestRelativeThickness"),
 	GLumenReflectionHierarchicalScreenTraceHistoryDepthTestRelativeThickness,
 	TEXT("Distance between HZB trace hit and previous frame scene depth from which to allow hits, as a relative depth threshold."),
+	ECVF_Scalability | ECVF_RenderThreadSafe
+);
+
+static TAutoConsoleVariable<bool> CVarLumenReflectionHierarchicalScreenTraceIncludeTranslucencyDepth(
+	TEXT("r.Lumen.Reflections.HierarchicalScreenTraces.IncludeTranslucencyDepth"),
+	false,
+	TEXT("Whether to include translucency depth during tracing.\n")
+	TEXT("Allows screen traces to intersect the front most layer of translucency that writes depth at some extra cost."),
 	ECVF_Scalability | ECVF_RenderThreadSafe
 );
 
@@ -257,6 +267,11 @@ bool LumenReflections::UseScreenTraces(const FViewInfo& View)
 	return GLumenReflectionScreenTraces != 0 && View.Family->EngineShowFlags.LumenScreenTraces && View.FinalPostProcessSettings.LumenReflectionsScreenTraces;
 }
 
+bool LumenReflections::ScreenTracesIncludeTranslucencyDepth()
+{
+	return CVarLumenReflectionHierarchicalScreenTraceIncludeTranslucencyDepth.GetValueOnRenderThread();
+}
+
 bool LumenReflections::UseDistantScreenTraces(const FViewInfo& View, bool bUseFarField, bool bUseRadianceCache)
 {
 	return !bUseRadianceCache
@@ -322,7 +337,7 @@ bool RayTracedTranslucency::IsEnabled(const FViewInfo& View)
 	return bTranslucencyEnabled
 		&& View.Family->EngineShowFlags.Translucency
 		&& View.AntiAliasingMethod != AAM_MSAA
-		&& LumenHardwareRayTracing::IsRayGenSupported()
+		&& LumenHardwareRayTracing::IsRayGenSupported(View.GetShaderPlatform())
 		&& Lumen::UseHardwareRayTracing(*View.Family);
 }
 
@@ -663,6 +678,7 @@ class FSetupReflectionCompactedTracesIndirectArgsCS : public FGlobalShader
 		SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer<uint>, CompactedTraceTexelAllocator)
 		SHADER_PARAMETER_STRUCT_INCLUDE(FLumenReflectionTracingParameters, ReflectionTracingParameters)
 		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FSubstrateGlobalUniformParameters, Substrate)
+		SHADER_PARAMETER(FIntVector, MaxDispatchThreadGroupsPerDimension)
 	END_SHADER_PARAMETER_STRUCT()
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
@@ -965,6 +981,7 @@ FCompactedReflectionTraceParameters LumenReflections::CompactTraces(
 		PassParameters->RWReflectionCompactRayTraceDispatchIndirectArgs = GraphBuilder.CreateUAV(CompactedTraceParameters.RayTraceDispatchIndirectArgs, PF_R32_UINT);
 		PassParameters->CompactedTraceTexelAllocator = GraphBuilder.CreateSRV(FRDGBufferSRVDesc(CompactedTraceTexelAllocator, PF_R32_UINT));
 		PassParameters->Substrate = Substrate::BindSubstrateGlobalUniformParameters(View);
+		PassParameters->MaxDispatchThreadGroupsPerDimension = GRHIMaxDispatchThreadGroupsPerDimension;
 
 		auto ComputeShader = View.ShaderMap->GetShader<FSetupReflectionCompactedTracesIndirectArgsCS>(0);
 
@@ -1063,7 +1080,11 @@ FLumenHZBScreenTraceParameters SetupHZBScreenTraceParameters(
 	FRDGBuilder& GraphBuilder, 
 	const FViewInfo& View,
 	const FSceneTextures& SceneTextures,
-	EHZBType HZBType)
+	EHZBType HZBType,
+	TOptional<ELumenScreenTracingSource> ScreenTracingSourceOverride,
+	FRDGTextureRef ClosestHZBOverride,
+	FRDGTextureRef FurthestHZBOverride,
+	FRDGTextureRef PrevDepthOverride)
 {
 	FRDGTextureRef CurrentSceneColor = SceneTextures.Color.Resolve;
 
@@ -1073,6 +1094,8 @@ FLumenHZBScreenTraceParameters SetupHZBScreenTraceParameters(
 	FIntPoint PrevColorBufferSize = SceneTextures.Config.Extent;
 	int32 InputColorSliceIndex = INDEX_NONE;
 
+	const ELumenScreenTracingSource ScreenTracingSource = ScreenTracingSourceOverride.IsSet() ? ScreenTracingSourceOverride.GetValue() : ELumenScreenTracingSource(GLumenScreenTracingSource);
+
 	if (View.PrevViewInfo.CustomSSRInput.IsValid())
 	{
 		InputColor = GraphBuilder.RegisterExternalTexture(View.PrevViewInfo.CustomSSRInput.RT[0]);
@@ -1080,7 +1103,7 @@ FLumenHZBScreenTraceParameters SetupHZBScreenTraceParameters(
 		ViewportExtent = View.PrevViewInfo.CustomSSRInput.ViewportRect.Size();
 		PrevColorBufferSize = InputColor->Desc.Extent;
 	}
-	else if (View.PrevViewInfo.TemporalAAHistory.IsValid() && GLumenScreenTracingSource == 1)
+	else if (View.PrevViewInfo.TemporalAAHistory.IsValid() && ScreenTracingSource == ELumenScreenTracingSource::AntialiasedSceneColorWithTranslucency)
 	{
 		InputColor = GraphBuilder.RegisterExternalTexture(View.PrevViewInfo.TemporalAAHistory.RT[0]);
 		ViewportOffset = View.PrevViewInfo.TemporalAAHistory.ViewportRect.Min;
@@ -1101,7 +1124,11 @@ FLumenHZBScreenTraceParameters SetupHZBScreenTraceParameters(
 	}
 
 	FLumenHZBScreenTraceParameters Parameters;
-	Parameters.HZBParameters = GetHZBParameters(GraphBuilder, View, HZBType);
+	{
+		FRDGTextureRef ClosestHZB = ClosestHZBOverride != nullptr ? ClosestHZBOverride : View.ClosestHZB;
+		FRDGTextureRef FurthestHZB = FurthestHZBOverride != nullptr ? FurthestHZBOverride : View.HZB;
+		Parameters.HZBParameters = GetHZBParameters(GraphBuilder, View, HZBType, ClosestHZB, FurthestHZB);
+	}
 
 	{
 		const float InvPrevColorBufferSizeX = 1.0f / PrevColorBufferSize.X;
@@ -1141,7 +1168,12 @@ FLumenHZBScreenTraceParameters SetupHZBScreenTraceParameters(
 	Parameters.PrevSceneColorTexture = InputColorSliceIndex >= 0 ?
 		GraphBuilder.CreateSRV(FRDGTextureSRVDesc::CreateForSlice(InputColor, InputColorSliceIndex)) :
 		GraphBuilder.CreateSRV(InputColor);
-	Parameters.HistorySceneDepth = View.ViewState && View.ViewState->StochasticLighting.SceneDepthHistory ? GraphBuilder.RegisterExternalTexture(View.ViewState->StochasticLighting.SceneDepthHistory) : SceneTextures.Depth.Target;
+
+	Parameters.HistorySceneDepth = PrevDepthOverride != nullptr ?
+		PrevDepthOverride :
+		(View.ViewState && View.ViewState->StochasticLighting.SceneDepthHistory ?
+			GraphBuilder.RegisterExternalTexture(View.ViewState->StochasticLighting.SceneDepthHistory) :
+			SceneTextures.Depth.Target);
 
 	return Parameters;
 }
@@ -1150,6 +1182,7 @@ void TraceReflections(
 	FRDGBuilder& GraphBuilder,
 	const FScene* Scene,
 	const FViewInfo& View,
+	int32 ViewIndex,
 	const FLumenSceneFrameTemporaries& FrameTemporaries,
 	bool bTraceMeshObjects,
 	const FSceneTextures& SceneTextures,
@@ -1185,7 +1218,7 @@ void TraceReflections(
 	}
 
 	FLumenCardTracingParameters TracingParameters;
-	GetLumenCardTracingParameters(GraphBuilder, View, *Scene->GetLumenSceneData(View), FrameTemporaries, LumenReflections::UseSurfaceCacheFeedback(), TracingParameters);
+	GetLumenCardTracingParameters(GraphBuilder, View, ViewIndex, *Scene->GetLumenSceneData(View), FrameTemporaries, LumenReflections::UseSurfaceCacheFeedback(), TracingParameters);
 
 	FLumenIndirectTracingParameters IndirectTracingParameters;
 	SetupIndirectTracingParametersForReflections(View, IndirectTracingParameters);
@@ -1197,12 +1230,73 @@ void TraceReflections(
 
 	if (bScreenTraces)
 	{
+		TOptional<ELumenScreenTracingSource> ScreenTracingSourceOverride;
+		FRDGTextureRef SceneDepthOverride = nullptr;
+		FRDGTextureRef GBufferVelocityOverride = nullptr;
+		FRDGTextureRef ClosestHZBOverride = nullptr;
+		FRDGTextureRef PrevDepthOverride = nullptr;
+
+		if (FrameTemporaries.TranslucencyVelocityContext
+			&& FrameTemporaries.TranslucencyVelocityContext->EarlyDepth
+			&& FrameTemporaries.TranslucencyVelocityContext->EarlyVelocity
+			&& FrameTemporaries.TranslucencyClosestHZBs[ViewIndex]
+			// Current frame scene color doesn't have any translucency at this point so
+			// no point test against translucency depth if we cannot reproject
+			&& View.ViewState
+			&& !View.bCameraCut
+			&& !View.bPrevTransformsReset
+			// Need a color source that contains translucency
+			&& (View.PrevViewInfo.TemporalAAHistory.IsValid() || View.PrevViewInfo.CustomSSRInput.IsValid()))
+		{
+			const ELumenReflectionPass ReflectionPass = (ELumenReflectionPass)ReflectionTracingParameters.ReflectionPass;
+			const FReflectionTemporalState* ReflectionState = nullptr;
+			switch (ReflectionPass)
+			{
+			default:
+				checkNoEntry();
+			case ELumenReflectionPass::Opaque:
+				ReflectionState = &View.ViewState->Lumen.ReflectionState;
+				break;
+			case ELumenReflectionPass::SingleLayerWater:
+				ReflectionState = &View.ViewState->Lumen.WaterReflectionState;
+				break;
+			case ELumenReflectionPass::FrontLayerTranslucency:
+				ReflectionState = &View.ViewState->Lumen.TranslucentReflectionState;
+				break;
+			}
+
+			ScreenTracingSourceOverride = ELumenScreenTracingSource::AntialiasedSceneColorWithTranslucency;
+			SceneDepthOverride = FrameTemporaries.TranslucencyVelocityContext->EarlyDepth;
+			GBufferVelocityOverride = FrameTemporaries.TranslucencyVelocityContext->EarlyVelocity;
+			ClosestHZBOverride = FrameTemporaries.TranslucencyClosestHZBs[ViewIndex];
+
+			if (ReflectionState && ReflectionState->DepthWithTranslucencyHistory)
+			{
+				PrevDepthOverride = GraphBuilder.RegisterExternalTexture(ReflectionState->DepthWithTranslucencyHistory);
+			}
+		}
+
 		FReflectionTraceScreenTexturesCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FReflectionTraceScreenTexturesCS::FParameters>();
 
-		PassParameters->HZBScreenTraceParameters = SetupHZBScreenTraceParameters(GraphBuilder, View, SceneTextures);
+		PassParameters->HZBScreenTraceParameters = SetupHZBScreenTraceParameters(
+			GraphBuilder,
+			View,
+			SceneTextures,
+			EHZBType::ClosestHZB,
+			ScreenTracingSourceOverride,
+			ClosestHZBOverride,
+			/*FurthestHZBOverride*/ nullptr,
+			PrevDepthOverride);
+
 		PassParameters->TracingParameters = TracingParameters;
-		
 		PassParameters->SceneTextures = SceneTextureParameters;
+
+		if (SceneDepthOverride && GBufferVelocityOverride)
+		{
+			// Need to override SceneDepthTexture too because HZB_TRACE_INCLUDE_FULL_RES_DEPTH is set to 1
+			PassParameters->SceneTextures.SceneDepthTexture = SceneDepthOverride;
+			PassParameters->SceneTextures.GBufferVelocityTexture = GBufferVelocityOverride;
+		}
 
 		if (PassParameters->HZBScreenTraceParameters.PrevSceneColorTexture->GetParent() == SceneTextures.Color.Resolve || !PassParameters->SceneTextures.GBufferVelocityTexture)
 		{
@@ -1255,7 +1349,7 @@ void TraceReflections(
 	
 	bool bNeedTraceHairVoxel = HairStrands::HasViewHairStrandsVoxelData(View) && GLumenReflectionHairStrands_VoxelTrace > 0;
 
-	if (Lumen::UseHardwareRayTracedReflections(*View.Family))
+	if (Lumen::UseHardwareRayTracing(*View.Family))
 	{
 		RenderLumenHardwareRayTracingReflections(
 			GraphBuilder,
@@ -1437,6 +1531,7 @@ void TraceTranslucency(
 	FRDGBuilder& GraphBuilder,
 	const FScene* Scene,
 	const FViewInfo& View,
+	int32 ViewIndex,
 	const FLumenSceneFrameTemporaries& FrameTemporaries,
 	const FSceneTextures& SceneTextures,
 	const FLumenReflectionTracingParameters& ReflectionTracingParameters,
@@ -1467,7 +1562,7 @@ void TraceTranslucency(
 	}
 
 	FLumenCardTracingParameters TracingParameters;
-	GetLumenCardTracingParameters(GraphBuilder, View, *Scene->GetLumenSceneData(View), FrameTemporaries, LumenReflections::UseSurfaceCacheFeedback(), TracingParameters);
+	GetLumenCardTracingParameters(GraphBuilder, View, ViewIndex, *Scene->GetLumenSceneData(View), FrameTemporaries, LumenReflections::UseSurfaceCacheFeedback(), TracingParameters);
 
 	FLumenIndirectTracingParameters IndirectTracingParameters;
 	SetupIndirectTracingParametersForReflections(View, IndirectTracingParameters);

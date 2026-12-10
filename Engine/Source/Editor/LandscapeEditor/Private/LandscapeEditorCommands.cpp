@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 
 #include "LandscapeEditorCommands.h"
@@ -12,6 +13,7 @@
 #include "Styling/AppStyle.h"
 #include "UObject/NameTypes.h"
 #include "UObject/UnrealNames.h"
+#include "LandscapeEditorPrivate.h"
 
 #define LOCTEXT_NAMESPACE "LandscapeEditorCommands"
 
@@ -79,6 +81,9 @@ void FLandscapeEditorCommands::RegisterCommands()
 	UI_COMMAND(BlueprintBrushTool, "Blueprint", "Custom Blueprint-based brushes that will procedurally affect the landscape's heightmaps and/or weightmaps.", EUserInterfaceActionType::RadioButton, FInputChord());
 	NameToCommandMap.Add("Tool_BlueprintBrush", BlueprintBrushTool);
 
+	UI_COMMAND(NoTool, "NoTool", "Interact with any actor/component inside the Landscape edit mode", EUserInterfaceActionType::RadioButton, FInputChord());
+	NameToCommandMap.Add("Tool_NoTool", NoTool);
+
 	UI_COMMAND(SelectComponentTool, "Select", "Select components to use with other tools", EUserInterfaceActionType::RadioButton, FInputChord());
 	NameToCommandMap.Add("Tool_Select", SelectComponentTool);
 
@@ -93,8 +98,10 @@ void FLandscapeEditorCommands::RegisterCommands()
 
 	UI_COMMAND(RegionSelectTool, "Select", "Select a region of landscape to use as a mask for other tools", EUserInterfaceActionType::RadioButton, FInputChord());
 	NameToCommandMap.Add("Tool_Mask", RegionSelectTool);
+
 	UI_COMMAND(RegionCopyPasteTool, "Copy", "Copy/Paste areas of the landscape, or import/export a copied area of landscape from disk", EUserInterfaceActionType::RadioButton, FInputChord());
 	NameToCommandMap.Add("Tool_CopyPaste", RegionCopyPasteTool);
+
 	UI_COMMAND(MirrorTool, "Mirror", "Copies one side of a landscape to the other, to easily create a mirrored landscape.", EUserInterfaceActionType::RadioButton, FInputChord());
 	NameToCommandMap.Add("Tool_Mirror", MirrorTool);
 
@@ -144,6 +151,10 @@ void FLandscapeEditorCommands::RegisterCommands()
 	UI_COMMAND(DragBrushSize, "Change Brush Size", "Hold this key and then drag to increase or decrease brush size.", EUserInterfaceActionType::RadioButton, FInputChord());
 	UI_COMMAND(DragBrushFalloff, "Change Brush Falloff", "Hold this key and then drag to increase or decrease brush falloff.", EUserInterfaceActionType::RadioButton, FInputChord());
 	UI_COMMAND(DragBrushStrength, "Change Brush Strength", "Hold this key and then drag to increase or decrease brush strength.", EUserInterfaceActionType::RadioButton, FInputChord());
+
+	UI_COMMAND(ExitCurrentTool, "Exit Current Tool", "Deselects the currently selected landscape tool.", EUserInterfaceActionType::Button, FInputChord(EKeys::Escape));
+	UI_COMMAND(PreviousTool, "Previous Tool", "Activates the previous landscape tool of the current tool mode.", EUserInterfaceActionType::Button, FInputChord(EKeys::Comma));
+	UI_COMMAND(NextTool, "Next Tool", "Activates the next landscape tool of the current tool mode.", EUserInterfaceActionType::Button, FInputChord(EKeys::Period));
 }
 
 #undef LOCTEXT_NAMESPACE

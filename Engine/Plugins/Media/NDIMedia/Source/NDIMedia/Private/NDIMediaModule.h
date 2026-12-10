@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -91,6 +92,7 @@ public:
 	virtual FName GetPlayerName() const override;
 	virtual FGuid GetPlayerPluginGUID() const override;
 	virtual const TArray<FString>& GetSupportedPlatforms() const override;
+	virtual TArray<FString> GetSupportedUriSchemes() const override;
 	virtual bool SupportsFeature(EMediaFeature Feature) const override;
 	//~ End IMediaPlayerFactory
 
@@ -98,6 +100,12 @@ public:
 
 private:
 	bool LoadModuleDependencies();
+
+	/** Creates and registers the device provider. Does nothing if one is already registered. */
+	void RegisterDeviceProvider();
+
+	/** Unregisters and destroys the device provider. Does nothing if none is registered. */
+	void UnregisterDeviceProvider();
 
 #if UE_EDITOR
 	void OnNDIMediaSettingsChanged(UObject* InSettings, struct FPropertyChangedEvent& InPropertyChangedEvent);

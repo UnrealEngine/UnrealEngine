@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 using System.ComponentModel.DataAnnotations;
 using System.Text.Json.Serialization;
@@ -66,6 +67,16 @@ namespace HordeServer.Jobs.Templates
 		public string? SubmitDescription { get; set; }
 
 		/// <summary>
+		/// Whether to show the "Latest Change" option in the change dropdown on the dashboard. Defaults to true.
+		/// </summary>
+		public bool ShowLatestChange { get; set; } = true;
+
+		/// <summary>
+		/// Whether to allow freeform changelist number entry in the change dropdown on the dashboard. Defaults to true.
+		/// </summary>
+		public bool AllowFreeformChange { get; set; } = true;
+
+		/// <summary>
 		/// Default change to build at. Each object has a condition parameter which can evaluated by the server to determine which change to use.
 		/// </summary>
 		[ConfigMergeStrategy(ConfigMergeStrategy.Append)]
@@ -119,6 +130,9 @@ namespace HordeServer.Jobs.Templates
 
 		/// <inheritdoc/>
 		public CommitTag? CommitTag { get; set; }
+
+		/// <inheritdoc/>
+		public bool Default { get; set; }
 	}
 
 	/// <summary>

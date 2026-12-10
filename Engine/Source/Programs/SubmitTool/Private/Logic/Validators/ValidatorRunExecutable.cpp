@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 
 #include "ValidatorRunExecutable.h"
@@ -8,6 +9,7 @@
 #include "Configuration/Configuration.h"
 #include "HAL/FileManagerGeneric.h"
 #include "Internationalization/Regex.h"
+#include "Logic/Services/Interfaces/ITelemetryService.h"
 #include "Logic/Validators/ValidatorFactory.h"
 #include "Misc/FileHelper.h"
 #include "Misc/PathViews.h"
@@ -20,7 +22,6 @@
 #include "Serialization/JsonReader.h"
 #include "Serialization/JsonSerializer.h"
 #include "Serialization/JsonWriter.h"
-#include "Telemetry/TelemetryService.h"
 
 // Both "CustomValidator" and "Executable" will resolve to this same type, CustomValidator will eventually be deprecated
 REGISTER_VALIDATOR_TYPE(SubmitToolParseConstants::CustomValidator, FValidatorRunExecutable)
@@ -139,8 +140,16 @@ bool FValidatorRunExecutable::Activate()
 	FValidatorRunExecutableDefinition* ModifiableDefinition = const_cast<FValidatorRunExecutableDefinition*>(TypedDefinition);
 
 	ModifiableDefinition->ExecutablePath = FConfiguration::SubstituteAndNormalizeFilename(TypedDefinition->ExecutablePath);
-	ModifiableDefinition->BuiltRegexError = MakeShared<FRegexPattern>(ModifiableDefinition->RegexErrorParsing, ERegexPatternFlags::CaseInsensitive);
-	ModifiableDefinition->BuiltRegexWarning = MakeShared<FRegexPattern>(ModifiableDefinition->RegexWarningParsing, ERegexPatternFlags::CaseInsensitive);
+
+	if (!ModifiableDefinition->RegexErrorParsing.IsEmpty())
+	{
+		ModifiableDefinition->BuiltRegexError = MakeShared<FRegexPattern>(ModifiableDefinition->RegexErrorParsing, ERegexPatternFlags::CaseInsensitive);
+	}
+
+	if (!ModifiableDefinition->RegexWarningParsing.IsEmpty())
+	{
+		ModifiableDefinition->BuiltRegexWarning = MakeShared<FRegexPattern>(ModifiableDefinition->RegexWarningParsing, ERegexPatternFlags::CaseInsensitive);
+	}
 
 	for (FRegexLockdownTrigger& LockdownTrigger : ModifiableDefinition->LogLockdownTriggers)
 	{
@@ -215,6 +224,37 @@ void FValidatorRunExecutable::StopInternalValidations()
 	}
 }
 
+bool FValidatorRunExecutable::GetShowPopupWhenFailed() const
+{
+	if (!FValidatorBase::GetShowPopupWhenFailed())
+	{
+		return false;
+	}
+
+	const FValidatorRunExecutableDefinition* Def = GetTypedDefinition<FValidatorRunExecutableDefinition>();
+	if (Def->ShowPopupMessageOnlyForExitCodes.IsEmpty())
+	{
+		return true;
+	}
+
+	for (const FProcessWrapper& Process : Processes)
+	{
+		if (!Process.bIsComplete)
+		{
+			continue;
+		}
+
+		const FProcessTrackingData* Data = ProcessesData.Find(Process.GetProcessName());
+		const bool bProcessFailed = !Data || !Data->bSuccess.IsSet() || !Data->bSuccess.GetValue();
+
+		if (bProcessFailed && Def->ShowPopupMessageOnlyForExitCodes.Contains(Process.ExitCode))
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
 bool FValidatorRunExecutable::QueueProcess(const FString& InId, const FString& LocalPath, const FString& Args)
 {
 	if (!IFileManager::Get().FileExists(*LocalPath))
@@ -286,7 +326,10 @@ void FValidatorRunExecutable::OnProcessOutputLine(const FString& ProcessId, FStr
 			FString TelemetryMsg = FormattedMessage;
 			ProcessSingleMessageForTelemetry(TelemetryMsg);
 
-			FTelemetryService::Get()->CustomEvent(TEXT("SubmitTool.Task.Warning"), GetSingleMessageTelemetryAttributes(TelemetryMsg));
+			if (TSharedPtr<ITelemetryService> TelemetryService = ServiceProvider.Pin()->GetService<ITelemetryService>())
+			{
+				TelemetryService->CustomEvent(TEXT("SubmitTool.Task.Warning"), GetSingleMessageTelemetryAttributes(TelemetryMsg));
+			}
 		}, LowLevelTasks::ETaskPriority::Normal, UE::Tasks::EExtendedTaskPriority::GameThreadNormalPri);
 	}
 	else
@@ -350,6 +393,7 @@ bool FValidatorRunExecutable::IsLineAnError(const FString& InLine, const EProces
 		return true;
 	}
 
+	if(TypedDefinition->BuiltRegexError != nullptr)
 	{
 		FRegexMatcher Regex = FRegexMatcher(*TypedDefinition->BuiltRegexError, InLine);
 		if(Regex.FindNext())
@@ -358,14 +402,17 @@ bool FValidatorRunExecutable::IsLineAnError(const FString& InLine, const EProces
 		}
 	}
 
-	FRegexMatcher Regex = FRegexMatcher(*TypedDefinition->BuiltRegexWarning, InLine);
-	if (Regex.FindNext())
+	if (TypedDefinition->BuiltRegexWarning != nullptr)
 	{
-		OutbIsWarning = true;
-
-		if(Definition->bTreatWarningsAsErrors && !InOutbIgnoringWarningsAsErrors)
+		FRegexMatcher Regex = FRegexMatcher(*TypedDefinition->BuiltRegexWarning, InLine);
+		if (Regex.FindNext())
 		{
-			return true;
+			OutbIsWarning = true;
+
+			if(Definition->bTreatWarningsAsErrors && !InOutbIgnoringWarningsAsErrors)
+			{
+				return true;
+			}
 		}
 	}
 
@@ -495,12 +542,12 @@ const TArray<FAnalyticsEventAttribute> FValidatorRunExecutable::GetTelemetryAttr
 		else
 		{
 			AppendAnalyticsEventAttributeArray(Attributes,
-				FString::Printf(TEXT("Executable #%i"), i) , ProcessWrapper.GetExecutable(),
-				FString::Printf(TEXT("Args #%i"), i), ProcessWrapper.GetArgs(),
-				FString::Printf(TEXT("Started #%i"), i), ProcessWrapper.bStarted,
-				FString::Printf(TEXT("ExeExitCode #%i"), i), ProcessWrapper.ExitCode,
-				FString::Printf(TEXT("ExeRunTime #%i"), i), ProcessWrapper.ExecutingTime,
-				FString::Printf(TEXT("ErrorCount #%i"), i), ProcessesData[ProcessWrapper.GetProcessName()].ErrorList.Num()
+				FString::Printf(TEXT("Executable #%zu"), i) , ProcessWrapper.GetExecutable(),
+				FString::Printf(TEXT("Args #%zu"), i), ProcessWrapper.GetArgs(),
+				FString::Printf(TEXT("Started #%zu"), i), ProcessWrapper.bStarted,
+				FString::Printf(TEXT("ExeExitCode #%zu"), i), ProcessWrapper.ExitCode,
+				FString::Printf(TEXT("ExeRunTime #%zu"), i), ProcessWrapper.ExecutingTime,
+				FString::Printf(TEXT("ErrorCount #%zu"), i), ProcessesData[ProcessWrapper.GetProcessName()].ErrorList.Num()
 			);
 		}
 

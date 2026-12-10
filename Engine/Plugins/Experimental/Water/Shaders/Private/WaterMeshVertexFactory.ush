@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "/Engine/Private/VertexFactoryCommon.ush"
 
@@ -246,6 +247,11 @@ FMaterialVertexParameters GetMaterialVertexParameters(
 
 	Result.LWCData = MakeMaterialLWCData(Result);
 
+#if ENABLE_NEW_HLSL_GENERATOR
+	// This needs to be called after MakeMaterialLWCData, so that GetWorldPosition can be used :
+	EvaluateVertexMaterialAttributes(Result);
+#endif
+	
 	return Result;
 }
 

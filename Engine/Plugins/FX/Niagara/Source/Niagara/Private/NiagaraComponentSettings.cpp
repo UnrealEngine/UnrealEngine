@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "NiagaraComponentSettings.h"
 #include "NiagaraComputeExecutionContext.h"
@@ -70,7 +71,8 @@ namespace FNiagaraComponentSettings
 		{
 			OutSet.Emplace(Name);
 		}
-		return ExistingSet.Difference(OutSet).Num() > 0;
+
+		return ExistingSet.SymmetricDifference(OutSet).Num() > 0;
 	}
 
 	static bool ParseIntoSet(const FString& StringList, TSet<FNiagaraEmitterNameSettingsRef>& OutSet)
@@ -88,7 +90,7 @@ namespace FNiagaraComponentSettings
 				OutSet.Emplace(EmitterRef);
 			}
 		}
-		return ExistingSet.Difference(OutSet).Num() > 0;
+		return ExistingSet.SymmetricDifference(OutSet).Num() > 0;
 	}
 
 	static void UpdateScalabilityForSystems()

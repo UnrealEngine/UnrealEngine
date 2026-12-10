@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 using System.Text;
 using EpicGames.Core;
@@ -525,6 +526,94 @@ namespace HordeServer.Tests.Issues
 			Assert.AreEqual(1, groupedIssues[1].Keys.Count);
 			Assert.IsTrue(groupedIssues[1].Keys.Contains(new IssueKey("MaterialTemplate.ush", IssueKeyType.File)));
 			Assert.IsFalse(groupedIssues[1].Metadata.FindValues("Material").Any());
+		}
+
+		[TestMethod]
+		public void VerseBuildIssueHandler_GroupsByVerseSourceFile()
+		{
+			// Real Verse script errors and a warning from LogVerseBuild (SolBuildDiagnostic.cpp).
+			// The Gauntlet matcher follow-up stamps Verse_Build (112) and lifts the .verse path
+			// to the "file" property the handler keys on via AddSourceFiles.
+			string[] jsonStructuredLogs =
+			{
+				// Two errors in the same .verse file at different line numbers -> share key
+				"{ \"time\":\"2026-05-13T01:18:10.000Z\",\"level\":\"Error\",\"message\":\"LogVerseBuild: Error: boost_pad_fx_component.verse(103,21, 103,67): Script error 3512: This invocation calls a function that has the 'dictates' effect, which is not allowed by its context.\",\"format\":\"{_channel}: {_severity}: {message}\",\"properties\":{ \"_channel\":{ \"$type\":\"Channel\",\"$text\":\"LogVerseBuild\"},\"_severity\":{ \"$type\":\"Severity\",\"$text\":\"Error\"},\"id\":112,\"file\":\"D:/build/Lyra/UEFNProjects/Lyra/UEFNProjects/Lyra/Content/BoostPad/boost_pad_fx_component.verse\"} }",
+				"{ \"time\":\"2026-05-13T01:18:11.000Z\",\"level\":\"Error\",\"message\":\"LogVerseBuild: Error: boost_pad_fx_component.verse(107,9, 107,15): Script error 3512: This data read has the 'dictates' effect, which is not allowed by its context.\",\"format\":\"{_channel}: {_severity}: {message}\",\"properties\":{ \"_channel\":{ \"$type\":\"Channel\",\"$text\":\"LogVerseBuild\"},\"_severity\":{ \"$type\":\"Severity\",\"$text\":\"Error\"},\"id\":112,\"file\":\"D:/build/Lyra/UEFNProjects/Lyra/UEFNProjects/Lyra/Content/BoostPad/boost_pad_fx_component.verse\"} }",
+				// Error in a different .verse file -> distinct key
+				"{ \"time\":\"2026-05-13T01:18:12.000Z\",\"level\":\"Error\",\"message\":\"LogVerseBuild: Error: grant_boost_effect_component.verse(27,86, 27,92): Script error 3512: This data read has the 'dictates' effect, which is not allowed by its context.\",\"format\":\"{_channel}: {_severity}: {message}\",\"properties\":{ \"_channel\":{ \"$type\":\"Channel\",\"$text\":\"LogVerseBuild\"},\"_severity\":{ \"$type\":\"Severity\",\"$text\":\"Error\"},\"id\":112,\"file\":\"D:/build/Lyra/UEFNProjects/Lyra/UEFNProjects/Lyra/Content/BoostPad/grant_boost_effect_component.verse\"} }",
+				// Warning-level diagnostic in a third file -> still produces a group
+				"{ \"time\":\"2026-05-13T01:18:13.000Z\",\"level\":\"Warning\",\"message\":\"LogVerseBuild: Warning: scene_graph_extensions.verse(96,5, 96,30): Script warning 2009: deprecated\",\"format\":\"{_channel}: {_severity}: {message}\",\"properties\":{ \"_channel\":{ \"$type\":\"Channel\",\"$text\":\"LogVerseBuild\"},\"_severity\":{ \"$type\":\"Severity\",\"$text\":\"Warning\"},\"id\":112,\"file\":\"D:/build/Lyra/UEFNProjects/Lyra/UEFNProjects/Lyra/Content/Util/scene_graph_extensions.verse\"} }",
+			};
+
+			VerseBuildIssueHandler handler = new VerseBuildIssueHandler();
+			List<IssueEventGroup> groupedIssues = TestSingleIssueHandler(handler, jsonStructuredLogs);
+
+			// Each event creates an IssueEventGroup; downstream dedup happens by shared keys.
+			Assert.AreEqual(4, groupedIssues.Count);
+
+			foreach (IssueEventGroup group in groupedIssues)
+			{
+				Assert.AreEqual("VerseBuild", group.Type);
+			}
+
+			// First two events share the same source-file key (boost_pad_fx_component.verse).
+			Assert.AreEqual(1, groupedIssues[0].Keys.Count);
+			Assert.IsTrue(groupedIssues[0].Keys.Contains(new IssueKey("boost_pad_fx_component.verse", IssueKeyType.File)));
+			Assert.IsTrue(groupedIssues[1].Keys.Contains(new IssueKey("boost_pad_fx_component.verse", IssueKeyType.File)));
+
+			// Third event keys to a different file.
+			Assert.IsTrue(groupedIssues[2].Keys.Contains(new IssueKey("grant_boost_effect_component.verse", IssueKeyType.File)));
+
+			// Warning-severity event is still accepted by the handler (no Warning-skip filter).
+			Assert.IsTrue(groupedIssues[3].Keys.Contains(new IssueKey("scene_graph_extensions.verse", IssueKeyType.File)));
+		}
+
+		[TestMethod]
+		public void VerseBuildIssueHandler_MasksDownstreamExitCodeWhenVerseIssuePresent()
+		{
+			// Verse build failures typically cascade into ExitCode / XGE-failed / UAT-crash exit-code
+			// events. Once a Verse build issue has been recorded, the handler claims those downstream
+			// events (return true) without producing additional issues, so the Hub doesn't get
+			// duplicate symptom issues for the same root cause.
+			string[] jsonStructuredLogs =
+			{
+				"{ \"time\":\"2026-05-13T01:18:10.000Z\",\"level\":\"Error\",\"message\":\"LogVerseBuild: Error: boost_pad_fx_component.verse(103,21, 103,67): Script error 3512: dictates\",\"format\":\"{_channel}: {_severity}: {message}\",\"properties\":{ \"_channel\":{ \"$type\":\"Channel\",\"$text\":\"LogVerseBuild\"},\"_severity\":{ \"$type\":\"Severity\",\"$text\":\"Error\"},\"id\":112,\"file\":\"D:/build/boost_pad_fx_component.verse\"} }",
+				// ExitCode event (id=3) - should be masked because a Verse_Build issue already exists
+				"{ \"time\":\"2026-05-13T01:18:14.000Z\",\"level\":\"Error\",\"message\":\"Process exited with code 1\",\"format\":\"{message}\",\"properties\":{ \"id\":3} }",
+				// AutomationTool_CrashExitCode (id=402) - also masked
+				"{ \"time\":\"2026-05-13T01:18:15.000Z\",\"level\":\"Error\",\"message\":\"UAT crashed\",\"format\":\"{message}\",\"properties\":{ \"id\":402} }",
+			};
+
+			VerseBuildIssueHandler handler = new VerseBuildIssueHandler();
+			List<IssueEventGroup> groupedIssues = TestSingleIssueHandler(handler, jsonStructuredLogs);
+
+			// Only the Verse_Build event produces a group; the two downstream noise events are
+			// claimed-and-dropped by IsMaskedEventId.
+			Assert.AreEqual(1, groupedIssues.Count);
+			Assert.AreEqual("VerseBuild", groupedIssues[0].Type);
+		}
+
+		[TestMethod]
+		public void VerseBuildIssueHandler_DoesNotClaimMaskedEventsWithoutPrecedingVerseIssue()
+		{
+			// Masking is gated on _issues.Count > 0. ExitCode / XGE-failed / UAT-crash events that
+			// arrive when no Verse_Build issue has been seen MUST fall through (HandleEvent returns
+			// false) so they route to SystemicIssueHandler or whichever handler normally claims them.
+			string[] jsonStructuredLogs =
+			{
+				"{ \"time\":\"2026-05-13T01:18:14.000Z\",\"level\":\"Error\",\"message\":\"Process exited with code 1\",\"format\":\"{message}\",\"properties\":{ \"id\":3} }",
+				"{ \"time\":\"2026-05-13T01:18:15.000Z\",\"level\":\"Error\",\"message\":\"UAT crashed\",\"format\":\"{message}\",\"properties\":{ \"id\":402} }",
+			};
+
+			VerseBuildIssueHandler handler = new VerseBuildIssueHandler();
+			IssueHandlerTestData parsed = ParseJSONStructuredLogs(jsonStructuredLogs);
+
+			foreach (IssueEvent issueEvent in parsed.IssueEvents)
+			{
+				Assert.IsFalse(handler.HandleEvent(issueEvent), "Masked event was claimed despite no preceding Verse_Build");
+			}
+
+			Assert.AreEqual(0, handler.GetIssues().Count(), "Handler produced an issue from a masked event with no preceding Verse_Build");
 		}
 	}
 }

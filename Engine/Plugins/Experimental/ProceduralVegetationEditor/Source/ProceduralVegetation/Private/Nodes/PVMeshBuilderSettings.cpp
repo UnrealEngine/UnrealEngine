@@ -1,4 +1,5 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "PVMeshBuilderSettings.h"
 #include "ProceduralVegetationModule.h"
@@ -16,6 +17,7 @@
 #include "GeometryCollection/ManagedArrayCollection.h"
 #include "Helpers/PCGSettingsHelpers.h"
 #include "Helpers/PVAnalyticsHelper.h"
+#include "Helpers/PVUtilities.h"
 #include "Implementations/PVMeshBuilder.h"
 #include "Implementations/PVTrunkTextureSetup.h"
 #include "Materials/MaterialInstanceDynamic.h"
@@ -90,7 +92,8 @@ void UPVMeshBuilderSettings::PostEditChangeChainProperty(FPropertyChangedChainEv
 			
 			if(Name == "Material")
 			{
-				int Index = PropertyChangedEvent.GetArrayIndex("MaterialSetups");
+				static const FProperty* MaterialSetupsProperty = FPVMaterialSettings::StaticStruct()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(FPVMaterialSettings, MaterialSetups));
+				int Index = PropertyChangedEvent.GetArrayIndex(MaterialSetupsProperty);
 
 				if (Index >= 0 && MesherSettings.MaterialDetails.MaterialSetups.Num() > Index)
 				{
@@ -266,7 +269,9 @@ bool FPVMeshBuilderElement::ExecuteInternal(FPCGContext* InContext) const
 	{
 		if (const UPVGrowthData* InputData = Cast<UPVGrowthData>(Inputs[0].Data))
 		{
-			const FManagedArrayCollection& SkeletonCollection = InputData->GetCollection();
+			FManagedArrayCollection RepairedCollection;
+			const FManagedArrayCollection& SkeletonCollection = PV::Utilities::RepairBranchStructure(InputData->GetCollection(),
+				/*bKeepSeeds=*/false, RepairedCollection, InContext);
 
 			// Build a local copy of the mesh params so we can patch per-entry
 			// bDeriveFromTrunkTextureSetup overrides without mutating the settings asset.

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "SRigHierarchy.h"
 
@@ -13,6 +14,7 @@
 #include "Editor/Hierarchy/DragDrop/ModularRigHierarchyElementDragDropOp.h"
 #include "Editor/Hierarchy/DragDrop/RigHierarchyElementDragDropOp.h"
 #include "Editor/Hierarchy/DragDrop/RigHierarchyTagDragDropOp.h"
+#include "Editor/Hierarchy/RigHierarchyImportSettings.h"
 #include "Editor/Hierarchy/RigHierarchyTreePersistentStateStore.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
@@ -30,6 +32,8 @@
 #include "Styling/AppStyle.h"
 #include "ToolMenus.h"
 #include "Types/WidgetActiveTimerDelegate.h"
+#include "UObject/StrongObjectPtr.h"
+#include "UObject/UObjectGlobals.h"
 #include "Widgets/Images/SImage.h"
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Input/SComboButton.h"
@@ -195,7 +199,8 @@ void SRigHierarchy::Construct(const FArguments& InArgs, TSharedRef<IControlRigBa
 	];
 
 	bIsChangingRigHierarchy = false;
-	LastHierarchyHash = INDEX_NONE;
+	LastHierarchyVersion = TNumericLimits<uint32>::Max();
+	LastDisplayedTopologyHash = TNumericLimits<uint32>::Max();
 	bIsConstructionEventRunning = false;
 	
 	RefreshTreeView();
@@ -313,6 +318,10 @@ void SRigHierarchy::BindCommands()
 
 	CommandList->MapAction(Commands.CopyItems,
 		FExecuteAction::CreateSP(this, &SRigHierarchy::HandleCopyItems),
+		FCanExecuteAction::CreateSP(this, &SRigHierarchy::CanCopyOrPasteItems));
+
+	CommandList->MapAction(Commands.CopyRigElementKeys,
+		FExecuteAction::CreateSP(this, &SRigHierarchy::HandleCopyRigElementKeys),
 		FCanExecuteAction::CreateSP(this, &SRigHierarchy::CanCopyOrPasteItems));
 
 	CommandList->MapAction(Commands.PasteItems,
@@ -525,27 +534,33 @@ EVisibility SRigHierarchy::IsSearchbarVisible() const
 
 FReply SRigHierarchy::OnImportSkeletonClicked()
 {
-	TSharedPtr<FStructOnScope> StructToDisplay = MakeShareable(new FStructOnScope(FRigHierarchyImportSettings::StaticStruct(), (uint8*)&ImportSettings));
+	// The dialog is modeless and keeps no reference back to this widget, so it must own the settings it edits.
+	TStrongObjectPtr<URigHierarchyImportSettingsObject> ImportSettingsObject(NewObject<URigHierarchyImportSettingsObject>(GetTransientPackage()));
+
 #if WITH_RIGVMLEGACYEDITOR
 	TSharedRef<SKismetInspector> KismetInspector = SNew(SKismetInspector);
 #else
 	TSharedRef<SRigVMDetailsInspector> KismetInspector = SNew(SRigVMDetailsInspector);
 #endif
-	KismetInspector->ShowSingleStruct(StructToDisplay);
+	KismetInspector->ShowDetailsForSingleObject(ImportSettingsObject.Get());
 
 	SGenericDialogWidget::FArguments DialogArguments;
-	DialogArguments.OnOkPressed_Lambda([this] ()
+	DialogArguments.OnOkPressed_Lambda([WeakSelf = TWeakPtr<SRigHierarchy>(SharedThis(this)), ImportSettingsObject] ()
 	{
-		if (ImportSettings.Mesh != nullptr)
+		USkeletalMesh* Mesh = ImportSettingsObject->Settings.Mesh;
+		const TSharedPtr<SRigHierarchy> Self = WeakSelf.Pin();
+		if (Mesh == nullptr || !Self.IsValid() || !Self->ControlRigBlueprint.IsValid())
 		{
-			if(ControlRigBlueprint->IsControlRigModule())
-			{
-				UpdateMesh(ImportSettings.Mesh, true);
-			}
-			else
-			{
-				ImportHierarchy(FAssetData(ImportSettings.Mesh));
-			}
+			return;
+		}
+
+		if (Self->ControlRigBlueprint->IsControlRigModule())
+		{
+			Self->UpdateMesh(Mesh, true);
+		}
+		else
+		{
+			Self->ImportHierarchy(FAssetData(Mesh));
 		}
 	});
 
@@ -652,6 +667,7 @@ void SRigHierarchy::OnSelectionChanged(TSharedPtr<FRigHierarchyTreeElement> Sele
 
 	// an element to use for the control rig editor's detail panel
 	FRigHierarchyKey LastSelectedElement;
+	TArray<FRigHierarchyKey> NewSelection;
 
 	URigHierarchy* Hierarchy = GetHierarchy();
 	if (Hierarchy)
@@ -671,12 +687,10 @@ void SRigHierarchy::OnSelectionChanged(TSharedPtr<FRigHierarchyTreeElement> Sele
 		}
 
 		TGuardValue<bool> SuspendDetailsPanelRefreshGuard(*SuspensionFlagPtr, true);
-		
-		const TArray<FRigHierarchyKey> NewSelection = GetSelectedKeys();
-		if(!Controller->SetHierarchySelection(NewSelection, true))
-		{
-			return;
-		}
+
+		NewSelection = GetSelectedKeys();
+
+		Controller->SetHierarchySelection(NewSelection, true);
 
 		if (NewSelection.Num() > 0)
 		{
@@ -696,7 +710,7 @@ void SRigHierarchy::OnSelectionChanged(TSharedPtr<FRigHierarchyTreeElement> Sele
 	{
 		if(LastSelectedElement.IsValid())
 		{
-			ControlRigEditor.Pin()->SetDetailViewForRigElements();
+			ControlRigEditor.Pin()->SetDetailViewForRigElements(NewSelection);
 		}
 		else
 		{
@@ -722,12 +736,9 @@ void SRigHierarchy::OnHierarchyModified(ERigHierarchyNotification InNotif, URigH
 		return;
 	}
 
-	const FRigBaseElement* InElement = InSubject.Element;
-	const FRigBaseComponent* InComponent = InSubject.Component;
-
-	if(InElement)
+	if(InSubject.ElementKey.IsValid())
 	{
-		if(InElement->IsTypeOf(ERigElementType::Curve))
+		if(InSubject.ElementKey.IsTypeOf(ERigElementType::Curve))
 		{
 			return;
 		}
@@ -737,9 +748,9 @@ void SRigHierarchy::OnHierarchyModified(ERigHierarchyNotification InNotif, URigH
 	{
 		case ERigHierarchyNotification::ElementAdded:
 		{
-			if(InElement)
+			if(const FRigBaseElement* Element = InHierarchy->Find(InSubject.ElementKey))
 			{
-				if(TreeView->AddElement(InElement))
+				if(TreeView->AddElement(Element))
 				{
 					RefreshTreeView(false);
 				}
@@ -748,9 +759,9 @@ void SRigHierarchy::OnHierarchyModified(ERigHierarchyNotification InNotif, URigH
 		}
 		case ERigHierarchyNotification::ElementRemoved:
 		{
-			if(InElement)
+			if(InSubject.ElementKey.IsValid())
 			{
-				if(TreeView->RemoveElement(InElement->GetKey()))
+				if(TreeView->RemoveElement(InSubject.ElementKey))
 				{
 					RefreshTreeView(false);
 				}
@@ -759,9 +770,9 @@ void SRigHierarchy::OnHierarchyModified(ERigHierarchyNotification InNotif, URigH
 		}
 		case ERigHierarchyNotification::ComponentAdded:
 		{
-			if(InComponent)
+			if(const FRigBaseComponent* Component = InHierarchy->FindComponent(InSubject.ComponentKey))
 			{
-				if(TreeView->AddComponent(InComponent))
+				if(TreeView->AddComponent(Component))
 				{
 					RefreshTreeView(false);
 				}
@@ -770,9 +781,9 @@ void SRigHierarchy::OnHierarchyModified(ERigHierarchyNotification InNotif, URigH
 		}
 		case ERigHierarchyNotification::ComponentRemoved:
 		{
-			if(InComponent)
+			if(InSubject.ComponentKey.Name != NAME_None)
 			{
-				if(TreeView->RemoveElement(InComponent->GetKey()))
+				if(TreeView->RemoveElement(InSubject.ComponentKey))
 				{
 					RefreshTreeView(false);
 				}
@@ -782,10 +793,10 @@ void SRigHierarchy::OnHierarchyModified(ERigHierarchyNotification InNotif, URigH
 		case ERigHierarchyNotification::ParentChanged:
 		{
 			check(InHierarchy);
-			if(InElement)
+			if(InSubject.ElementKey.IsValid())
 			{
-				const FRigElementKey ParentKey = InHierarchy->GetFirstParent(InElement->GetKey());
-				if(TreeView->ReparentElement(InElement->GetKey(), ParentKey))
+				const FRigElementKey ParentKey = InHierarchy->GetFirstParent(InSubject.ElementKey);
+				if(TreeView->ReparentElement(InSubject.ElementKey, ParentKey))
 				{
 					RefreshTreeView(false);
 				}
@@ -796,12 +807,12 @@ void SRigHierarchy::OnHierarchyModified(ERigHierarchyNotification InNotif, URigH
 		{
 			if(URigHierarchy* Hierarchy = GetHierarchy())
 			{
-				if(InElement)
+				if(InSubject.ElementKey.IsValid())
 				{
-					TArray<FRigElementWeight> ParentWeights = Hierarchy->GetParentWeightArray(InElement->GetKey());
+					TArray<FRigElementWeight> ParentWeights = Hierarchy->GetParentWeightArray(InSubject.ElementKey);
 					if(ParentWeights.Num() > 0)
 					{
-						TArray<FRigElementKey> ParentKeys = Hierarchy->GetParents(InElement->GetKey());
+						TArray<FRigElementKey> ParentKeys = Hierarchy->GetParents(InSubject.ElementKey);
 						check(ParentKeys.Num() == ParentWeights.Num());
 						for(int32 ParentIndex=0;ParentIndex<ParentKeys.Num();ParentIndex++)
 						{
@@ -810,7 +821,7 @@ void SRigHierarchy::OnHierarchyModified(ERigHierarchyNotification InNotif, URigH
 								continue;
 							}
 
-							if(TreeView->ReparentElement(InElement->GetKey(), ParentKeys[ParentIndex]))
+							if(TreeView->ReparentElement(InSubject.ElementKey, ParentKeys[ParentIndex]))
 							{
 								RefreshTreeView(false);
 							}
@@ -835,17 +846,17 @@ void SRigHierarchy::OnHierarchyModified(ERigHierarchyNotification InNotif, URigH
 		case ERigHierarchyNotification::ComponentSelected:
 		case ERigHierarchyNotification::ComponentDeselected:
 		{
-			if(InElement || InComponent)
+			const bool bIsComponent = InSubject.ComponentKey.Name != NAME_None;
+			if(InSubject.ElementKey.IsValid() || bIsComponent)
 			{
 				const bool bSelected =
-					(InNotif == ERigHierarchyNotification::ElementSelected) || 
-					(InNotif == ERigHierarchyNotification::ComponentSelected);;
+					(InNotif == ERigHierarchyNotification::ElementSelected) ||
+					(InNotif == ERigHierarchyNotification::ComponentSelected);
 
-				const FRigHierarchyKey Key =
-					InElement ?
-					FRigHierarchyKey(InElement->GetKey()) :
-					FRigHierarchyKey(InComponent->GetKey()) ;
-					
+				const FRigHierarchyKey Key = bIsComponent
+					? FRigHierarchyKey(InSubject.ComponentKey)
+					: FRigHierarchyKey(InSubject.ElementKey);
+
 				for (int32 RootIndex = 0; RootIndex < TreeView->RootElements.Num(); ++RootIndex)
 				{
 					TSharedPtr<FRigHierarchyTreeElement> Found = TreeView->FindElement(Key, TreeView->RootElements[RootIndex]);
@@ -877,14 +888,15 @@ void SRigHierarchy::OnHierarchyModified(ERigHierarchyNotification InNotif, URigH
 		case ERigHierarchyNotification::SocketColorChanged:
 		{
 			// update color and other settings of the item
-			if(InElement && (
-				(InElement->GetType() == ERigElementType::Control) ||
-				(InElement->GetType() == ERigElementType::Connector) ||
-				(InElement->GetType() == ERigElementType::Socket)))
+			const ERigElementType ElementType = InSubject.ElementKey.Type;
+			if(InSubject.ElementKey.IsValid() && (
+				(ElementType == ERigElementType::Control) ||
+				(ElementType == ERigElementType::Connector) ||
+				(ElementType == ERigElementType::Socket)))
 			{
 				for (int32 RootIndex = 0; RootIndex < TreeView->RootElements.Num(); ++RootIndex)
 				{
-					TSharedPtr<FRigHierarchyTreeElement> TreeElement = TreeView->FindElement(InElement->GetKey(), TreeView->RootElements[RootIndex]);
+					TSharedPtr<FRigHierarchyTreeElement> TreeElement = TreeView->FindElement(InSubject.ElementKey, TreeView->RootElements[RootIndex]);
 					if (TreeElement.IsValid())
 					{
 						const FRigHierarchyTreeDisplaySettings& Settings = TreeView->GetRigTreeDelegates().GetDisplaySettings();
@@ -896,11 +908,11 @@ void SRigHierarchy::OnHierarchyModified(ERigHierarchyNotification InNotif, URigH
 		}
 		case ERigHierarchyNotification::ComponentContentChanged:
 		{
-			if(InComponent)
+			if(InSubject.ComponentKey.Name != NAME_None)
 			{
 				for (int32 RootIndex = 0; RootIndex < TreeView->RootElements.Num(); ++RootIndex)
 				{
-					TSharedPtr<FRigHierarchyTreeElement> TreeElement = TreeView->FindElement(InComponent->GetKey(), TreeView->RootElements[RootIndex]);
+					TSharedPtr<FRigHierarchyTreeElement> TreeElement = TreeView->FindElement(InSubject.ComponentKey, TreeView->RootElements[RootIndex]);
 					if (TreeElement.IsValid())
 					{
 						const FRigHierarchyTreeDisplaySettings& Settings = TreeView->GetRigTreeDelegates().GetDisplaySettings();
@@ -939,24 +951,15 @@ void SRigHierarchy::OnHierarchyModified_AnyThread(ERigHierarchyNotification InNo
 		return;
 	}
 
-	const FRigBaseElement* InElement = InSubject.Element;
-	const FRigBaseComponent* InComponent = InSubject.Component;
-
 	if(IsInGameThread())
 	{
 		OnHierarchyModified(InNotif, InHierarchy, InSubject);
 	}
 	else
 	{
-		FRigElementKey Key;
-		if(InElement)
-		{
-			Key = InElement->GetKey();
-		}
-
 		TWeakObjectPtr<URigHierarchy> WeakHierarchy = InHierarchy;
 
-		ExecuteOnGameThread(UE_SOURCE_LOCATION, [this, InNotif, WeakHierarchy, Key]()
+		ExecuteOnGameThread(UE_SOURCE_LOCATION, [this, InNotif, WeakHierarchy, Key = InSubject.ElementKey]()
         {
             if(!WeakHierarchy.IsValid())
             {
@@ -966,7 +969,7 @@ void SRigHierarchy::OnHierarchyModified_AnyThread(ERigHierarchyNotification InNo
             {
 	            OnHierarchyModified(InNotif, WeakHierarchy.Get(), Element);
             }
-			
+
         });
 	}
 }
@@ -1065,7 +1068,8 @@ void SRigHierarchy::HandleSetObjectBeingDebugged(UObject* InObject)
 		ControlRig->OnPreConstructionForUI_AnyThread().AddSP(this, &SRigHierarchy::OnPreConstruction_AnyThread);
 		ControlRig->OnPostConstruction_AnyThread().RemoveAll(this);
 		ControlRig->OnPostConstruction_AnyThread().AddSP(this, &SRigHierarchy::OnPostConstruction_AnyThread);
-		LastHierarchyHash = INDEX_NONE;
+		LastHierarchyVersion = TNumericLimits<uint32>::Max();
+		LastDisplayedTopologyHash = TNumericLimits<uint32>::Max();
 	}
 
 	RefreshTreeView();
@@ -1091,48 +1095,65 @@ void SRigHierarchy::OnPostConstruction_AnyThread(UControlRig* InRig, const FName
 	bIsConstructionEventRunning = false;
 
 	const URigHierarchy* Hierarchy = InRig->GetHierarchy();
-	const int32 HierarchyHash = HashCombine(
-		Hierarchy->GetTopologyHash(false),
-		InRig->ElementKeyRedirector.GetHash());
 
-	if(LastHierarchyHash != HierarchyHash)
+	// selecting a Bone or a Null adds a transient control and deselecting it takes that control away
+	// again, which bumps the topology version even though the tree filters transient controls out of
+	// its rows. rebuilding on the version alone therefore throws away and recreates every row on each
+	// pick, so compare the structural hash that leaves transient controls out. the version is still
+	// the cheap first test, since the hash walk is not cached for the filtered variant.
+	bool bTopologyChanged = false;
+	const uint32 HierarchyVersion = Hierarchy->GetTopologyVersion();
+	if(LastHierarchyVersion != HierarchyVersion)
 	{
-		LastHierarchyHash = HierarchyHash;
-		
-		auto Task = [this]()
+		LastHierarchyVersion = HierarchyVersion;
+
+		constexpr bool bIncludeTopologyVersion = false;
+		constexpr bool bIncludeTransientControls = false;
+		const uint32 TopologyHash = Hierarchy->GetTopologyHash(bIncludeTopologyVersion, bIncludeTransientControls);
+		bTopologyChanged = LastDisplayedTopologyHash != TopologyHash;
+		LastDisplayedTopologyHash = TopologyHash;
+	}
+
+	auto Task = [this, bTopologyChanged]()
+	{
+		if(bTopologyChanged)
 		{
 			TGuardValue<bool> GuardRigHierarchyChanges(bIsChangingRigHierarchy, true);
 
 			RefreshTreeView(true);
 
 			TreeView->ClearSelection();
-			if(!SelectionBeforeConstruction.IsEmpty())
+		}
+
+		// Construction recreates the elements, leaving the hierarchy with nothing selected. Restore onto the
+		// hierarchy rather than onto the tree, since the hierarchy owns selection and its notifications are
+		// what keep the tree in step. A tree holding a selection the hierarchy has dropped pushes that stale
+		// superset back out on the next pick, so the newly picked element joins the old one.
+		if(!SelectionBeforeConstruction.IsEmpty())
+		{
+			if(URigHierarchy* HierarchyToSelectOn = GetHierarchy())
 			{
-				for (int32 RootIndex = 0; RootIndex < TreeView->RootElements.Num(); ++RootIndex)
+				if(URigHierarchyController* Controller = HierarchyToSelectOn->GetController(true))
 				{
-					for(const FRigHierarchyKey& Key : SelectionBeforeConstruction)
-					{
-						TSharedPtr<FRigHierarchyTreeElement> Found = TreeView->FindElement(Key, TreeView->RootElements[RootIndex]);
-						if (Found.IsValid())
-						{
-							TreeView->SetItemSelection(Found, true, ESelectInfo::OnNavigation);
-						}
-					}
+					Controller->SetHierarchySelection(SelectionBeforeConstruction);
 				}
 			}
-		};
-				
-		if(IsInGameThread())
-		{
-			Task();
 		}
-		else
+	};
+
+	if(IsInGameThread())
+	{
+		Task();
+	}
+	else
+	{
+		ExecuteOnGameThread(UE_SOURCE_LOCATION, [WeakThis = AsWeak(), Task]()
 		{
-			ExecuteOnGameThread(UE_SOURCE_LOCATION, [Task]()
+			if(WeakThis.IsValid())
 			{
 				Task();
-			});
-		}
+			}
+		});
 	}
 }
 
@@ -1281,7 +1302,7 @@ void SRigHierarchy::OnItemClicked(TSharedPtr<FRigHierarchyTreeElement> InItem)
 	{
 		if (ControlRigEditor.IsValid())
 		{
-			ControlRigEditor.Pin()->SetDetailViewForRigElements();
+			ControlRigEditor.Pin()->SetDetailViewForRigElements(GetSelectedKeys());
 		}
 
 		if(InItem->Key.IsElement())
@@ -1371,57 +1392,55 @@ void SRigHierarchy::CreateDragDropMenu()
 		return;
 	}
 
-	if (UToolMenu* Menu = ToolMenus->ExtendMenu(MenuName))
+	UToolMenu* Menu = ToolMenus->ExtendMenu(MenuName);
+	if (!Menu)
 	{
-		Menu->AddDynamicSection(NAME_None, FNewToolMenuDelegate::CreateLambda([](UToolMenu* InMenu)
-			{
-				UToolMenus* ToolMenus = UToolMenus::Get();
-				UControlRigContextMenuContext* MainContext = InMenu->FindContext<UControlRigContextMenuContext>();
-				
-				if (SRigHierarchy* RigHierarchyPanel = MainContext->GetRigHierarchyPanel())
-				{
-					FToolMenuEntry ParentEntry = FToolMenuEntry::InitMenuEntry(
-                        TEXT("Parent"),
-                        LOCTEXT("DragDropMenu_Parent", "Parent"),
-                        LOCTEXT("DragDropMenu_Parent_ToolTip", "Parent Selected Items to the Target Item"),
-                        FSlateIcon(),
-                        FToolMenuExecuteAction::CreateSP(RigHierarchyPanel, &SRigHierarchy::HandleParent)
-                    );
-		
-                    ParentEntry.InsertPosition.Position = EToolMenuInsertType::First;
-                    InMenu->AddMenuEntry(NAME_None, ParentEntry);
-		
-                    UToolMenu* AlignMenu = InMenu->AddSubMenu(
-                        ToolMenus->CurrentOwner(),
-                        NAME_None,
-                        TEXT("Align"),
-                        LOCTEXT("DragDropMenu_Align", "Align"),
-                        LOCTEXT("DragDropMenu_Align_ToolTip", "Align Selected Items' Transforms to Target Item's Transform")
-                    );
-		
-                    if (FToolMenuSection* DefaultSection = InMenu->FindSection(NAME_None))
-                    {
-                        if (FToolMenuEntry* AlignMenuEntry = DefaultSection->FindEntry(TEXT("Align")))
-                        {
-                            AlignMenuEntry->InsertPosition.Name = ParentEntry.Name;
-                            AlignMenuEntry->InsertPosition.Position = EToolMenuInsertType::After;
-                        }
-                    }
-		
-                    FToolMenuEntry AlignAllEntry = FToolMenuEntry::InitMenuEntry(
-                        TEXT("All"),
-                        LOCTEXT("DragDropMenu_Align_All", "All"),
-                        LOCTEXT("DragDropMenu_Align_All_ToolTip", "Align Selected Items' Transforms to Target Item's Transform"),
-                        FSlateIcon(),
-                        FToolMenuExecuteAction::CreateSP(RigHierarchyPanel, &SRigHierarchy::HandleAlign)
-                    );
-                    AlignAllEntry.InsertPosition.Position = EToolMenuInsertType::First;
-		
-                    AlignMenu->AddMenuEntry(NAME_None, AlignAllEntry);	
-				}
-			})
-		);
+		return;
 	}
+
+	FToolMenuEntry ParentEntry = FToolMenuEntry::InitMenuEntry(
+		TEXT("Parent"),
+		LOCTEXT("DragDropMenu_Parent", "Parent"),
+		LOCTEXT("DragDropMenu_Parent_ToolTip", "Parent Selected Items to the Target Item"),
+		FSlateIcon(),
+		FToolMenuExecuteAction::CreateStatic(&SRigHierarchy::HandleParent)
+	);
+
+	ParentEntry.InsertPosition.Position = EToolMenuInsertType::First;
+	Menu->AddMenuEntry(NAME_None, ParentEntry);
+
+	UToolMenu* AlignMenu = Menu->AddSubMenu(
+		ToolMenus->CurrentOwner(),
+		NAME_None,
+		TEXT("Align"),
+		LOCTEXT("DragDropMenu_Align", "Align"),
+		LOCTEXT("DragDropMenu_Align_ToolTip", "Align Selected Items' Transforms to Target Item's Transform")
+	);
+
+	if (FToolMenuSection* DefaultSection = Menu->FindSection(NAME_None))
+	{
+		if (FToolMenuEntry* AlignMenuEntry = DefaultSection->FindEntry(TEXT("Align")))
+		{
+			AlignMenuEntry->InsertPosition.Name = ParentEntry.Name;
+			AlignMenuEntry->InsertPosition.Position = EToolMenuInsertType::After;
+		}
+	}
+
+	if (!ensure(AlignMenu))
+	{
+		return;
+	}
+
+	FToolMenuEntry AlignAllEntry = FToolMenuEntry::InitMenuEntry(
+		TEXT("All"),
+		LOCTEXT("DragDropMenu_Align_All", "All"),
+		LOCTEXT("DragDropMenu_Align_All_ToolTip", "Align Selected Items' Transforms to Target Item's Transform"),
+		FSlateIcon(),
+		FToolMenuExecuteAction::CreateStatic(&SRigHierarchy::HandleAlign)
+	);
+	AlignAllEntry.InsertPosition.Position = EToolMenuInsertType::First;
+
+	AlignMenu->AddMenuEntry(NAME_None, AlignAllEntry);
 }
 
 UToolMenu* SRigHierarchy::GetDragDropMenu(const TArray<FRigHierarchyKey>& DraggedKeys, FRigElementKey TargetKey)
@@ -1637,11 +1656,15 @@ void SRigHierarchy::CreateContextMenu()
 											{
 												if(URigVMNode* Node = Cast<URigVMNode>(ControlRig->VM->GetByteCode().GetSubjectForInstruction(InstructionIndex)))
 												{
-													if(URigVMController* Controller = CurrentControlRigBlueprint->GetRigVMAssetInterface()->GetController(Node->GetGraph()))
+													if(IRigVMEditorAssetInterface* NodeAsset = Node->GetImplementingOuter<IRigVMEditorAssetInterface>())
 													{
-														Controller->SelectNode(Node);
-														(void)Controller->RequestJumpToHyperlinkDelegate.ExecuteIfBound(Node);
+														if(URigVMController* Controller = NodeAsset->GetOrCreateController(Node->GetGraph()))
+														{
+															Controller->SelectNode(Node);
+														}
 													}
+
+													(void)CurrentControlRigBlueprint->GetRigVMAssetInterface()->OnRequestJumpToHyperlink().ExecuteIfBound(Node);
 												}
 											}
 										}
@@ -1666,6 +1689,7 @@ void SRigHierarchy::CreateContextMenu()
 
 					FToolMenuSection& CopyPasteSection = InMenu->AddSection(TEXT("Copy&Paste"), LOCTEXT("Copy&PasteHeader", "Copy & Paste"));
 					CopyPasteSection.AddMenuEntry(Commands.CopyItems);
+					CopyPasteSection.AddMenuEntry(Commands.CopyRigElementKeys);
 					CopyPasteSection.AddMenuEntry(Commands.PasteItems);
 					CopyPasteSection.AddMenuEntry(Commands.PasteLocalTransforms);
 					CopyPasteSection.AddMenuEntry(Commands.PasteGlobalTransforms);
@@ -2325,7 +2349,7 @@ void SRigHierarchy::HandleDeleteItem()
 				{
 					if (FRigBoneElement* BoneElement = Hierarchy->Find<FRigBoneElement>(SelectedKey.GetElement()))
 					{
-						if (BoneElement->BoneType == ERigBoneType::Imported && BoneElement->ParentElement != nullptr)
+						if (BoneElement->BoneType == ERigBoneType::Imported && BoneElement->HasParent())
 						{
 							if (!bConfirmedByUser)
 							{
@@ -2549,7 +2573,7 @@ void SRigHierarchy::HandleNewItem(ERigElementType InElementType, bool bIsAnimati
 							}
 						}
 
-						const TArray<FRigConnectorElement*> Connectors = Hierarchy->GetConnectors(false);
+						const TArray<FRigConnectorElement*> Connectors = Hierarchy->GetConnectorElements();
 						const bool bIsPrimary = !Connectors.ContainsByPredicate([](const FRigConnectorElement* Connector) { return Connector->IsPrimary(); });
 						
 						FRigConnectorSettings Settings;
@@ -2755,7 +2779,8 @@ bool SRigHierarchy::CanRenameItem() const
 				{
 					if(FRigControlElement* ControlElement = DebuggedHierarchy->Find<FRigControlElement>(Key.GetElement()))
 					{
-						if(ControlElement->Settings.bIsTransientControl)
+						const FControlSettingsTopology& ControlElementSettings = DebuggedHierarchy->GetControlSettingsTopology(ControlElement);
+						if(ControlElementSettings.bIsTransientControl)
 						{
 							return false;
 						}
@@ -2847,6 +2872,28 @@ void SRigHierarchy::HandleCopyItems()
 		const TArray<FRigElementKey> Selection = GetHierarchy()->GetSelectedKeys();
 		const FString Content = Controller->ExportToText(Selection);
 		FPlatformApplicationMisc::ClipboardCopy(*Content);
+	}
+}
+
+void SRigHierarchy::HandleCopyRigElementKeys()
+{
+	if (URigHierarchy* Hierarchy = GetHierarchy())
+	{
+		const TArray<FRigElementKey> Selection = Hierarchy->GetSelectedKeys();
+
+		// Format as array to enable pasting into TArray<FRigElementKey> properties in details panels
+		FRigElementKey DefaultKey;
+		TArray<FString> ExportedItems;
+		Algo::Transform(Selection, ExportedItems,
+			[&DefaultKey](const FRigElementKey& ElementKey)
+			{
+				FString ItemText;
+				FRigElementKey::StaticStruct()->ExportText(ItemText, &ElementKey, &DefaultKey, nullptr, PPF_None, nullptr);
+				return ItemText;
+			});
+
+		FString ClipboardText = FString::Printf(TEXT("(%s)"), *FString::Join(ExportedItems, TEXT(",")));
+		FPlatformApplicationMisc::ClipboardCopy(*ClipboardText);
 	}
 }
 
@@ -2988,28 +3035,55 @@ URigHierarchy* SRigHierarchy::GetDefaultHierarchy() const
 
 FName SRigHierarchy::CreateUniqueName(const FName& InBaseName, ERigElementType InElementType) const
 {
-	return GetHierarchy()->GetSafeNewName(InBaseName, InElementType);
+	return GetHierarchy()->GetSafeNewName(FRigName(InBaseName), InElementType);
 }
 
-void SRigHierarchy::PostRedo(bool bSuccess) 
+void SRigHierarchy::PostRedo(bool bSuccess)
+{
+	PostUndo(bSuccess);
+}
+
+void SRigHierarchy::PostUndo(bool bSuccess)
 {
 	if (bSuccess)
 	{
 		RefreshTreeView();
-	}
-}
 
-void SRigHierarchy::PostUndo(bool bSuccess) 
-{
-	if (bSuccess)
-	{
-		RefreshTreeView();
+		// the transient control creation site is gated on !GIsTransacting, so a transaction restores the
+		// selection without its gizmo and nothing repairs it afterwards. wait a tick before repairing:
+		// UTransBuffer::Undo still holds the flag while it broadcasts to us, and recreating the control
+		// under it loses the transform stack entries and routes the first ControlModified to the wrong
+		// branch.
+		if (ControlRigEditor.IsValid() && ControlRigEditor.Pin()->GetEventQueueComboValue() == 1)
+		{
+			RegisterActiveTimer(0.f, FWidgetActiveTimerDelegate::CreateLambda([this](double, float) {
+				if (ControlRigEditor.IsValid())
+				{
+					TGuardValue<bool> GuardRigHierarchyChanges(bIsChangingRigHierarchy, true);
+					HandleControlBoneOrSpaceTransform();
+				}
+				return EActiveTimerReturnType::Stop;
+			}));
+		}
 	}
 }
 
 FReply SRigHierarchy::OnDragDetected(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
 {
 	TArray<FRigHierarchyKey> DraggedElements = GetSelectedKeys();
+
+	// A ctrl + click on an already selected row removes that row from the selection (see STableRow::OnMouseButtonDown),
+	// so the element the user grabbed is no longer part of the selection by the time the drag is detected. MyGeometry is
+	// the geometry of the row the drag started on, so pick up the item under its center and drag that as well.
+	const FVector2f RowCenterInScreenSpace = MyGeometry.LocalToAbsolute(MyGeometry.GetLocalSize() * 0.5f);
+	if (const TSharedPtr<FRigHierarchyTreeElement>* GrabbedItem = TreeView->FindItemAtPosition(FVector2D(RowCenterInScreenSpace)))
+	{
+		if ((*GrabbedItem)->Key.IsValid())
+		{
+			DraggedElements.AddUnique((*GrabbedItem)->Key);
+		}
+	}
+
 	if (MouseEvent.IsMouseButtonDown(EKeys::LeftMouseButton) && DraggedElements.Num() > 0)
 	{
 		if (TSharedPtr<IControlRigBaseEditor> EditorPtr = ControlRigEditor.Pin())
@@ -3078,6 +3152,10 @@ TOptional<EItemDropZone> SRigHierarchy::OnCanAcceptDrop(const FDragDropEvent& Dr
 
 				if(RigDragDropOp->IsDraggingSingleConnector() || RigDragDropOp->IsDraggingSingleSocket())
 				{
+					if(RigDragDropOp->IsDraggingSingleConnector() && TargetKey.GetElement().Type == ERigElementType::Connector)
+					{
+						return InvalidDropZone;
+					}
 					if(const FModularRigResolveResult* ResolveResult = DragRigResolveResults.Find(DraggedKey.GetElement()))
 					{
 						if(!ResolveResult->ContainsMatch(TargetKey.GetElement()))
@@ -3204,6 +3282,10 @@ TOptional<EItemDropZone> SRigHierarchy::OnCanAcceptDrop(const FDragDropEvent& Dr
 			{
 				if(DraggedKey.Type == ERigElementType::Connector)
 				{
+					if(TargetItem->Key.GetElement().Type == ERigElementType::Connector)
+					{
+						return InvalidDropZone;
+					}
 					if(const FModularRigResolveResult* ResolveResult = DragRigResolveResults.Find(DraggedKey))
 					{
 						if(!ResolveResult->ContainsMatch(TargetItem->Key.GetElement()))
@@ -3323,7 +3405,7 @@ TOptional<EItemDropZone> SRigHierarchy::OnCanAcceptDrop(const FDragDropEvent& Dr
 
 FReply SRigHierarchy::OnAcceptDrop(const FDragDropEvent& DragDropEvent, EItemDropZone DropZone, TSharedPtr<FRigHierarchyTreeElement> TargetItem)
 {
-	bool bSummonDragDropMenu = DragDropEvent.GetModifierKeys().IsAltDown() && DragDropEvent.GetModifierKeys().IsShiftDown(); 
+	bool bSummonDragDropMenu = TargetItem.IsValid() && DragDropEvent.GetModifierKeys().IsAltDown() && DragDropEvent.GetModifierKeys().IsShiftDown();
 	bool bMatchTransforms = DragDropEvent.GetModifierKeys().IsAltDown();
 	bool bReparentItems = !bMatchTransforms;
 	UpdateConnectorMatchesOnDrag({});
@@ -3476,7 +3558,7 @@ FReply SRigHierarchy::OnAcceptDrop(const FDragDropEvent& DragDropEvent, EItemDro
 					if(TargetItem.IsValid() && !ModuleName.IsNone())
 					{
 						FRigElementKey PrimaryConnectorKey;
-						TArray<FRigConnectorElement*> Connectors = GetHierarchy()->GetElementsOfType<FRigConnectorElement>();
+						TArray<FRigConnectorElement*> Connectors = GetHierarchy()->GetConnectorElements();
 
 						const FString ModuleNameString = ModuleName.ToString();
 						for (FRigConnectorElement* Connector : Connectors)
@@ -3577,8 +3659,7 @@ FName SRigHierarchy::HandleRenameElement(const FRigHierarchyKey& OldKey, const F
 		URigHierarchyController* Controller = Hierarchy->GetController(true);
 		check(Controller);
 
-		FRigName SanitizedName(NewName);
-		Hierarchy->SanitizeName(SanitizedName);
+		FRigName SanitizedName = Hierarchy->GetSanitizedName(FRigName(NewName), true);
 
 		FName ResultingName = NAME_None;
 		if(OldKey.IsElement())
@@ -3719,10 +3800,7 @@ void SRigHierarchy::HandleResetTransform(bool bSelectionOnly)
 				TArray<FRigElementKey> KeysToReset = GetSelectedElementKeys();
 				if (!bSelectionOnly)
 				{
-					KeysToReset = DebuggedHierarchy->GetAllKeys(true, ERigElementType::Control);
-
-					// Bone Transforms can also be modified, support reset for them as well
-					KeysToReset.Append(DebuggedHierarchy->GetAllKeys(true, ERigElementType::Bone));
+					KeysToReset = DebuggedHierarchy->GetAllKeys(true, ERigElementType::TransformTypes);
 				}
 
 				for (FRigElementKey Key : KeysToReset)
@@ -3931,7 +4009,8 @@ void SRigHierarchy::HandleZeroControlShape()
 			}
 			if (FRigControlElement* ControlElement = DebuggedHierarchy->Find<FRigControlElement>(SelectedItem->Key.GetElement()))
 			{
-				if (!ControlElement->Settings.SupportsShape())
+				const FControlSettingsTopology& ControlElementSettings = DebuggedHierarchy->GetControlSettingsTopology(ControlElement);
+				if (!ControlElementSettings.SupportsShape())
 				{
 					continue;
 				}
@@ -4237,8 +4316,11 @@ void SRigHierarchy::HandleParent(const FToolMenuContext& Context)
 {
 	if (UControlRigContextMenuContext* MenuContext = Cast<UControlRigContextMenuContext>(Context.FindByClass(UControlRigContextMenuContext::StaticClass())))
 	{
-		const FControlRigRigHierarchyDragAndDropContext DragAndDropContext = MenuContext->GetRigHierarchyDragAndDropContext();
-		ReparentOrMatchTransform(DragAndDropContext.DraggedHierarchyKeys, DragAndDropContext.TargetHierarchyKey, true);
+		if (SRigHierarchy* RigHierarchyPanel = MenuContext->GetRigHierarchyPanel())
+		{
+			const FControlRigRigHierarchyDragAndDropContext DragAndDropContext = MenuContext->GetRigHierarchyDragAndDropContext();
+			RigHierarchyPanel->ReparentOrMatchTransform(DragAndDropContext.DraggedHierarchyKeys, DragAndDropContext.TargetHierarchyKey, true);
+		}
 	}
 }
 
@@ -4246,8 +4328,11 @@ void SRigHierarchy::HandleAlign(const FToolMenuContext& Context)
 {
 	if (UControlRigContextMenuContext* MenuContext = Cast<UControlRigContextMenuContext>(Context.FindByClass(UControlRigContextMenuContext::StaticClass())))
 	{
-		const FControlRigRigHierarchyDragAndDropContext DragAndDropContext = MenuContext->GetRigHierarchyDragAndDropContext();
-		ReparentOrMatchTransform(DragAndDropContext.DraggedHierarchyKeys, DragAndDropContext.TargetHierarchyKey, false);
+		if (SRigHierarchy* RigHierarchyPanel = MenuContext->GetRigHierarchyPanel())
+		{
+			const FControlRigRigHierarchyDragAndDropContext DragAndDropContext = MenuContext->GetRigHierarchyDragAndDropContext();
+			RigHierarchyPanel->ReparentOrMatchTransform(DragAndDropContext.DraggedHierarchyKeys, DragAndDropContext.TargetHierarchyKey, false);
+		}
 	}
 }
 
@@ -4267,7 +4352,7 @@ FReply SRigHierarchy::ReparentOrMatchTransform(const TArray<FRigHierarchyKey>& D
 		{
 			return FReply::Unhandled();
 		}
-		if(!TargetKey.IsElement())
+		if(!TargetKey.IsElement() && bMatchTransforms)
 		{
 			return FReply::Unhandled();
 		}
@@ -4313,7 +4398,7 @@ FReply SRigHierarchy::ReparentOrMatchTransform(const TArray<FRigHierarchyKey>& D
 				{
 					if(FRigBoneElement* BoneElement = Hierarchy->Find<FRigBoneElement>(DraggedKey.GetElement()))
 					{
-						if (BoneElement->BoneType == ERigBoneType::Imported && BoneElement->ParentElement != nullptr)
+						if (BoneElement->BoneType == ERigBoneType::Imported && BoneElement->HasParent())
 						{
 							FText ConfirmText = bMatchTransforms ?
 								LOCTEXT("ConfirmMatchTransform", "Matching transforms of imported(white) bones can cause issues with animation - are you sure ?") :
@@ -4384,7 +4469,10 @@ FReply SRigHierarchy::ReparentOrMatchTransform(const TArray<FRigHierarchyKey>& D
 
 			if(DraggedKey.IsComponent())
 			{
-				Controller->ReparentComponent(DraggedKey.GetComponent(), ParentKey, true, true);
+				if(ParentKey.IsValid())
+				{
+					Controller->ReparentComponent(DraggedKey.GetComponent(), ParentKey, true, true);
+				}
 			}
 
 			if(DraggedKey.IsElement())
@@ -4469,6 +4557,12 @@ FReply SRigHierarchy::ResolveConnector(const FRigElementKey& DraggedKey, const F
 
 FReply SRigHierarchy::ResolveConnectorToArray(const FRigElementKey& DraggedKey, const TArray<FRigElementKey>& TargetKeys)
 {
+	// Module assets don't run the connection rules on drag and drop, which would otherwise exclude connectors as targets
+	if (TargetKeys.ContainsByPredicate([](const FRigElementKey& TargetKey) { return TargetKey.Type == ERigElementType::Connector; }))
+	{
+		return FReply::Unhandled();
+	}
+
 	if (FControlRigAssetInterfacePtr Blueprint = ControlRigEditor.Pin()->GetControlRigAssetInterface())
 	{
 		if (const URigHierarchy* DebuggedHierarchy = GetHierarchy())

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 	MacTargetSettings.h: Declares the UMacTargetSettings class.
@@ -122,6 +123,14 @@ public:
 	 */
 	UPROPERTY(EditAnywhere, config, Category=Rendering, meta = (DisplayName = "Enable Fast-Math optimisations", ConfigRestartRequired = true))
 	bool EnableMathOptimisations;
+
+	/**
+	 * Whether a game resizes its window, Slate and viewport on every step while the user drags the window's edge.
+	 * When disabled, the game resizes once when the drag ends and scales the last frame to fit the window until then.
+	 * The editor and programs always resize live.
+	 */
+	UPROPERTY(EditAnywhere, config, Category=Window, meta = (DisplayName = "Live Resize Game Window", ConfigRestartRequired = true))
+	bool bLiveResizeGameWindow;
 
 	/** Sample rate to run the audio mixer with. */
 	UPROPERTY(config, EditAnywhere, Category = "Audio", Meta = (DisplayName = "Audio Mixer Sample Rate"))

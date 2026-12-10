@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "GameplayTagsManager.h"
 #include "Containers/AllowShrinking.h"
@@ -1192,7 +1193,7 @@ bool UGameplayTagsManager::ImportSingleGameplayTag(FGameplayTag& Tag, FName Impo
 	return bRetVal;
 }
 
-UE_AUTORTFM_ALWAYS_OPEN void UGameplayTagsManager::InitializeManager()
+void UGameplayTagsManager::InitializeManager()
 {
 	// This should never be called during shutdown, use GetIfAllocated
 	check(!IsEngineExitRequested());

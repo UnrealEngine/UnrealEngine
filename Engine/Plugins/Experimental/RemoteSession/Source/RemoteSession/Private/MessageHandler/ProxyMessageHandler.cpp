@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "ProxyMessageHandler.h"
 
@@ -223,6 +224,33 @@ void FProxyMessageHandler::OnEndGesture()
 	{
 		TargetHandler->OnEndGesture();
 	}
+}
+
+bool FProxyMessageHandler::OnNativeGestureBegin(EGestureEvent GestureType, const FVector2D& Delta, float Value, bool bIsDirectionInvertedFromDevice, FPlatformUserId PlatformUserId, FInputDeviceId DeviceId)
+{
+	if (TargetHandler.IsValid())
+	{
+		return TargetHandler->OnNativeGestureBegin(GestureType, Delta, Value, bIsDirectionInvertedFromDevice, PlatformUserId, DeviceId);
+	}
+	return false;
+}
+
+bool FProxyMessageHandler::OnNativeGestureUpdate(EGestureEvent GestureType, const FVector2D& Delta, float Value, bool bIsDirectionInvertedFromDevice, FPlatformUserId PlatformUserId, FInputDeviceId DeviceId)
+{
+	if (TargetHandler.IsValid())
+	{
+		return TargetHandler->OnNativeGestureUpdate(GestureType, Delta, Value, bIsDirectionInvertedFromDevice, PlatformUserId, DeviceId);
+	}
+	return false;
+}
+
+bool FProxyMessageHandler::OnNativeGestureEnd(EGestureEvent GestureType, const FVector2D& Delta, float Value, bool bIsDirectionInvertedFromDevice, FPlatformUserId PlatformUserId, FInputDeviceId DeviceId)
+{
+	if (TargetHandler.IsValid())
+	{
+		return TargetHandler->OnNativeGestureEnd(GestureType, Delta, Value, bIsDirectionInvertedFromDevice, PlatformUserId, DeviceId);
+	}
+	return false;
 }
 
 bool FProxyMessageHandler::OnTouchStarted(const TSharedPtr< FGenericWindow >& Window, const FVector2D& Location, float Force, int32 TouchIndex, int32 ControllerId)

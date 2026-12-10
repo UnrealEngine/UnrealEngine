@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "CoreTypes.h"
 #include "RenderGraphBuilder.h"
@@ -9,13 +10,112 @@
 #include "Tests/CompositeTestHelpers.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
+#include "EntitySystem/MovieScenePropertyBinding.h"
+#include "EntitySystem/MovieScenePropertyRegistry.h"
 #include "Misc/AutomationTest.h"
+#include "TrackInstancePropertyBindings.h"
+#include "UObject/UnrealType.h"
 #endif
 
 namespace UE::Composite::Tests
 {
 
 #if WITH_DEV_AUTOMATION_TESTS
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCompositeTransform2DScaleSetterTest,
+	"Composite.UnitTests.Transform2D.ScaleSetters",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FCompositeTransform2DScaleSetterTest::RunTest(const FString& Parameter)
+{
+	UCompositePassTransform2D* Pass = NewObject<UCompositePassTransform2D>();
+	Pass->SetManualScale(FVector2f(2.0f, 4.0f));
+	Pass->SetEnableUniformManualScale(true);
+	TestEqual(TEXT("Uniform proxy starts at the current average"), Pass->GetUniformManualScale(), 3.0f);
+	Pass->SetUniformManualScale(6.0f);
+	TestEqual(TEXT("Uniform setter preserves the per-axis aspect"), Pass->GetManualScale(), FVector2f(4.0f, 8.0f));
+	for (const FVector2f MirroredScale : { FVector2f(-1.0f, 1.0f), FVector2f(1.0f, -1.0f),
+		FVector2f(-1.0f, -1.0f), FVector2f(-1.001f, 1.0f) })
+	{
+		Pass->SetManualScale(MirroredScale);
+		Pass->SetEnableUniformManualScale(true);
+		Pass->SetUniformManualScale(Pass->GetUniformManualScale() * 2.0f);
+		TestEqual(TEXT("Uniform scaling preserves mirrors, including cancelling signed axes"),
+			Pass->GetManualScale(), MirroredScale * 2.0f);
+		TestTrue(TEXT("The uniform editor proxy is a positive magnitude"), Pass->UniformManualScale > 0.0f);
+	}
+	Pass->SetManualScale(FVector2f(0.0f, -200.0f));
+	TestEqual(TEXT("Per-axis setter clamps magnitude and preserves flips"), Pass->GetManualScale(),
+		FVector2f(UCompositePassTransform2D::MinManualScale, -UCompositePassTransform2D::MaxManualScale));
+
+#if WITH_EDITOR
+	// A component edit reports X as the leaf property and ManualScale as the member.
+	FStructProperty* ScaleProperty = FindFProperty<FStructProperty>(Pass->GetClass(), GET_MEMBER_NAME_CHECKED(UCompositePassTransform2D, ManualScale));
+	FProperty* AxisProperty = FindFProperty<FProperty>(ScaleProperty->Struct, TEXT("X"));
+	Pass->PreEditChange(ScaleProperty);
+	Pass->ManualScale.X = 0.0f;
+	FPropertyChangedEvent Event(AxisProperty, EPropertyChangeType::ValueSet);
+	Event.MemberProperty = ScaleProperty;
+	Pass->PostEditChangeProperty(Event);
+	TestEqual(TEXT("Editing an individual axis uses the same clamp"), Pass->ManualScale.X, UCompositePassTransform2D::MinManualScale);
+#endif
+
+	Pass->SetEnableUniformManualScale(false);
+	Pass->SetManualScale(FVector2f(2.0f, 6.0f));
+	TestEqual(TEXT("Uniform getter tracks per-axis edits while disabled"), Pass->GetUniformManualScale(), 4.0f);
+	TestEqual(TEXT("Per-axis setter also refreshes the editor proxy"), Pass->UniformManualScale, 4.0f);
+	Pass->ManualScale = FVector2f(8.0f, 12.0f);
+	TestEqual(TEXT("Uniform getter reflects direct property writes"), Pass->GetUniformManualScale(), 10.0f);
+	Pass->SetEnableUniformManualScale(false);
+	TestEqual(TEXT("Disabling uniform editing also refreshes the editor proxy"), Pass->UniformManualScale, 10.0f);
+	Pass->SetEnableUniformManualScale(true);
+	TestEqual(TEXT("Toggling uniform editing preserves the per-axis scale"), Pass->GetManualScale(), FVector2f(8.0f, 12.0f));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCompositeTransform2DScaleEvaluationTest,
+	"Composite.UnitTests.Transform2D.ScaleEvaluation",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FCompositeTransform2DScaleEvaluationTest::RunTest(const FString& Parameter)
+{
+	UCompositePassTransform2D* Pass = NewObject<UCompositePassTransform2D>();
+	Pass->ScaleMode = ECompositePassScaleMode::Manual;
+	const FVector2f Inputs[] = { FVector2f(0.0f, -200.0f), FVector2f(-0.001f, 0.001f), FVector2f(-2.0f, 4.0f) };
+	for (const FVector2f& Input : Inputs)
+	{
+		// Deliberately bypass all setters, as a direct property write or deserialization can do.
+		Pass->ManualScale = Input;
+		const FVector2f DirectScaleUV = Pass->CalculateScale();
+		TestEqual(TEXT("Evaluation does not rewrite the stored animation value"), Pass->ManualScale, Input);
+		Pass->SetManualScale(Input);
+		TestEqual(TEXT("Direct writes and setters produce the same safe UV scale"), DirectScaleUV, Pass->CalculateScale());
+	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCompositeTransform2DSequencerScaleSetterTest,
+	"Composite.UnitTests.Transform2D.SequencerScaleSetter",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FCompositeTransform2DSequencerScaleSetterTest::RunTest(const FString& Parameter)
+{
+	using namespace UE::MovieScene;
+	UCompositePassTransform2D* Pass = NewObject<UCompositePassTransform2D>();
+	const FName PropertyName = GET_MEMBER_NAME_CHECKED(UCompositePassTransform2D, ManualScale);
+	TOptional<FResolvedProperty> Resolved = FPropertyRegistry::ResolveProperty(Pass,
+		FMovieScenePropertyBinding(PropertyName, PropertyName.ToString()), FCustomAccessorView());
+	UTEST_TRUE(TEXT("Sequencer resolves ManualScale"), Resolved.IsSet());
+	TSharedPtr<FTrackInstancePropertyBindings>* Bindings = Resolved->TryGet<TSharedPtr<FTrackInstancePropertyBindings>>();
+	if (!TestNotNull(TEXT("Sequencer uses the setter binding instead of a direct memory offset"), Bindings))
+	{
+		return false;
+	}
+	(*Bindings)->CallFunction<FVector2f>(*Pass, FVector2f(0.0f, -200.0f));
+	TestEqual(TEXT("Sequencer invokes the signed scale clamp"), Pass->GetManualScale(),
+		FVector2f(UCompositePassTransform2D::MinManualScale, -UCompositePassTransform2D::MaxManualScale));
+	return true;
+}
 
 // -- Upload/download parameter structs --
 
@@ -88,6 +188,8 @@ static const FTransform2DScenario GScenarios[] =
 	{ TEXT("Identity"),        FVector2f(1.0f,  1.0f),  FVector2f(0.0f, 0.0f), 0.0f,  FVector2f(0.5f, 0.5f), 1.0f },
 	{ TEXT("ZoomIn"),          FVector2f(0.5f,  0.5f),  FVector2f(0.0f, 0.0f), 0.0f,  FVector2f(0.5f, 0.5f), 1.0f },
 	{ TEXT("ZoomOut"),         FVector2f(2.0f,  2.0f),  FVector2f(0.0f, 0.0f), 0.0f,  FVector2f(0.5f, 0.5f), 1.0f },
+	{ TEXT("ZoomOutMirrorX"),  FVector2f(-2.0f, 1.0f),  FVector2f(0.0f, 0.0f), 0.0f,  FVector2f(0.5f, 0.5f), 1.0f },
+	{ TEXT("ZoomOutMirrorXY"), FVector2f(-2.0f, -2.0f), FVector2f(0.0f, 0.0f), 0.0f,  FVector2f(0.5f, 0.5f), 1.0f },
 	{ TEXT("HorizontalOnly"), FVector2f(0.75f, 1.0f),  FVector2f(0.0f, 0.0f), 0.0f,  FVector2f(0.5f, 0.5f), 1.0f },
 	// Translation
 	{ TEXT("TranslateX"),      FVector2f(1.0f, 1.0f),  FVector2f(0.1f, 0.0f), 0.0f,  FVector2f(0.5f, 0.5f), 1.0f },
@@ -123,11 +225,18 @@ bool FCompositeTransform2DPassTest::RunTest(const FString& Parameter)
 	{
 		const FTransform2DScenario& S = GScenarios[i];
 		FTransform2DPassProxy Proxy(GetDefaultInputDeclArray());
-		Proxy.ScaleUV = S.ScaleUV;
-		Proxy.Translation = S.Translation;
-		Proxy.RotationRadians = -FMath::DegreesToRadians(S.RotationDegrees);
-		Proxy.Pivot = S.Pivot;
-		Proxy.AspectRatio = S.AspectRatio;
+		Proxy.Transform.ScaleUV = S.ScaleUV;
+		Proxy.Transform.Translation = S.Translation;
+		Proxy.Transform.RotationRadians = -FMath::DegreesToRadians(S.RotationDegrees);
+		Proxy.Transform.Pivot = S.Pivot;
+		Proxy.Transform.AspectRatio = S.AspectRatio;
+		const FVector2f OutputUV((GTestViewSize.X / 4 + 0.5f) / GTestViewSize.X, (GTestViewSize.Y / 2 + 0.5f) / GTestViewSize.Y);
+		const FVector2f InputUV = Proxy.Transform.OutputUVToInputUV(OutputUV);
+		TestTrue(TEXT("Shared transform round-trips output UV"), Proxy.Transform.InputUVToOutputUV(InputUV).Equals(OutputUV, 1e-5f));
+		const float ExpectedR = Transform2DExpectedR(S.ScaleUV, S.Translation, S.RotationDegrees, S.Pivot, S.AspectRatio,
+			GTestViewSize.X / 4, GTestViewSize.Y / 2, GTestViewSize.X, GTestViewSize.Y);
+		TestNearlyEqual(TEXT("Shared sampling transform matches the independent shader reference"),
+			FMath::Clamp(InputUV.X * GTestViewSize.X - 0.5f, 0.0f, float(GTestViewSize.X - 1)) / (GTestViewSize.X - 1), ExpectedR, 1e-5f);
 		Proxies.Emplace(MoveTemp(Proxy));
 	}
 

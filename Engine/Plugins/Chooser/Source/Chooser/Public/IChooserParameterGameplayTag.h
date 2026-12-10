@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -29,7 +30,7 @@ USTRUCT()
 struct FChooserParameterGameplayTagBase : public FChooserParameterBase
 {
 	GENERATED_BODY()
-	virtual bool GetValue(FChooserEvaluationContext& Context, const FGameplayTagContainer*& OutResult) const { return false; }
+	virtual bool GetValue(FChooserEvaluationContext& Context, FGameplayTagContainer& OutResult) const { return false; }
 	virtual bool SetValue(FChooserEvaluationContext& Context, const FGameplayTagContainer& Value) const { return false; }
 };
 

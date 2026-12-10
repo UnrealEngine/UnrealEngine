@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -9,6 +10,7 @@
 #include "ScopedTransaction.h"
 #include "Channels/MovieSceneChannelHandle.h"
 #include "Curves/RealCurve.h"
+#include "Engine/TimerHandle.h"
 #include "MVVM/ViewModelPtr.h"
 #include "MVVM/Extensions/IOutlinerExtension.h"
 
@@ -165,10 +167,79 @@ private:
 	void AddPasteMenuForTrackType(FMenuBuilder& MenuBuilder, int32 DestinationIndex);
 
 	void BeginPasteInto();
-	bool PasteInto(int32 DestinationIndex, FName KeyAreaName, TSet<FSequencerSelectedKey>& NewSelection);
+
+	/**
+	 * Pastes the clipboard into one key area, creating the channels the key area needs first.
+	 * When bRequireAutoPaste is set, the paste runs only when the reconciler over the current layout auto pastes.
+	 *
+	 * @return true if the reconciler pasted into the key area. A channel created by this call that received no key is removed again.
+	 */
+	bool PasteInto(
+		int32 DestinationIndex,
+		FName KeyAreaName,
+		bool bRequireAutoPaste,
+		TSet<FSequencerSelectedKey>& NewSelection);
 	void EndPasteInto(bool bAnythingPasted, const TSet<FSequencerSelectedKey>& NewSelection);
 
-	void GatherPasteDestinationsForNode(const UE::Sequencer::TViewModelPtr<UE::Sequencer::IOutlinerExtension>& InNode, UMovieSceneSection* InSection, const FName& CurrentScope, TMap<FName, FSequencerClipboardReconciler>& Map);
+	/** A channel a section creates for the paste into its key area. Its name is the name of the clipboard key track it receives. */
+	struct FChannelToCreate
+	{
+		TWeakObjectPtr<UMovieSceneSection> WeakSection;
+		FName ChannelName;
+	};
+
+	/**
+	 * One key area's reconciler, and the channels its sections create before the paste.
+	 *
+	 * A channel in ChannelsToCreate is named as one clipboard key track, and the key area's node shows it once it exists.
+	 * One exact name match in a group sets the reconciler's auto paste, so CanPaste and CanAutoPaste hold for the key
+	 * area once the channel is created.
+	 */
+	struct FKeyAreaPaste
+	{
+		explicit FKeyAreaPaste(const TSharedRef<const FMovieSceneClipboard>& InClipboard);
+
+		/** Returns true if the reconciler pastes, or a channel is still to be created. */
+		bool CanPaste();
+
+		/** Returns true if the reconciler auto pastes, or a channel is still to be created. */
+		bool CanAutoPaste();
+
+		FSequencerClipboardReconciler Reconciler;
+		TArray<FChannelToCreate> ChannelsToCreate;
+	};
+
+	/**
+	 * Adds the key area of InNode and of each node below it to Map, over the channels of InSection.
+	 * A channel in SectionChannelsToCreate joins two key areas, the section owner node and the category node named as
+	 * its group. The outliner shows the channel under those two nodes once it exists.
+	 */
+	void GatherPasteDestinationsForNode(
+		const UE::Sequencer::TViewModelPtr<UE::Sequencer::IOutlinerExtension>& InNode,
+		UMovieSceneSection* InSection,
+		const FName& CurrentScope,
+		const TArray<FMovieSceneChannelToCreate>& SectionChannelsToCreate,
+		TMap<FName, FKeyAreaPaste>& Map);
+
+	/**
+	 * Creates ChannelsToCreate on their sections. When any was created, gathers every destination again from the
+	 * rebuilt track layout.
+	 *
+	 * @return The channels the sections created.
+	 */
+	TArray<FChannelToCreate> CreateChannels(const TArray<FChannelToCreate>& ChannelsToCreate);
+
+	/** Removes CreatedChannels from their sections, then gathers every destination again from the rebuilt track layout. */
+	void RemoveChannels(const TArray<FChannelToCreate>& CreatedChannels);
+
+	/** Returns the channel names of Channels grouped by the section that holds them, skipping a section that is gone. */
+	static TMap<UMovieSceneSection*, TArray<FName>> GroupChannelNamesBySection(const TArray<FChannelToCreate>& Channels);
+
+	/**
+	 * Rebuilds the track layout and the curve editor after a section created or removed a channel, then gathers
+	 * every destination again from the new layout, since two destinations can hold the same section.
+	 */
+	void RebuildLayoutForChannelChange();
 
 	/** The sequencer */
 	TWeakPtr<FSequencer> WeakSequencer;
@@ -176,12 +247,29 @@ private:
 	/** Paste destinations are organized by track type primarily, then by key area name  */
 	struct FPasteDestination
 	{
+		/** An outliner node and one section below it. A layout rebuild recycles the node by name, so Node stays the node of the new layout. */
+		struct FSource
+		{
+			UE::Sequencer::TViewModelPtr<UE::Sequencer::IOutlinerExtension> Node;
+			TWeakObjectPtr<UMovieSceneSection> WeakSection;
+		};
+
 		FText Name;
-		TMap<FName, FSequencerClipboardReconciler> Reconcilers;
+		TArray<FSource> Sources;
+		TMap<FName, FKeyAreaPaste> KeyAreaPastes;
+
+		/** True when only a key area that can auto paste stays in KeyAreaPastes. */
+		bool bRequiresAutoPaste = false;
 	};
 	TArray<FPasteDestination> PasteDestinations;
 
+	/** Replaces the key area pastes of Destination with the ones its sources hold in the current track layout. */
+	void GatherDestinationKeyAreaPastes(FPasteDestination& Destination);
+
 	bool bPasteFirstOnly;
+
+	/** Handle of the pending curve editor recreate. */
+	FTimerHandle RecreateCurveEditorTimer;
 
 	/** Paste arguments */
 	FPasteContextMenuArgs Args;

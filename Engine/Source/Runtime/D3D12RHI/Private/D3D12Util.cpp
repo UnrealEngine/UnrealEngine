@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 D3D12Util.h: D3D RHI utility implementation.
@@ -1940,7 +1941,7 @@ DEFINE_STAT(STAT_ExplicitUsedViewDescriptors);
 
 
 //--------------------------------------------------------------------------------------------------
-// BuildComputeShaderRootSignature - Build a serialized root signature from a UE shader blob
+// BuildComputeShaderRootSignature — Build a serialized root signature from a UE shader blob
 // Uses the same root signature construction logic as RHICreateComputeShader.
 // Can be called without an initialized D3D12 RHI.
 //--------------------------------------------------------------------------------------------------
@@ -2117,4 +2118,3 @@ bool BuildGraphicsShaderRootSignature(const TArray<uint8> ShaderBlobs[SF_NumGrap
 }
 
 #undef LOCTEXT_NAMESPACE
-

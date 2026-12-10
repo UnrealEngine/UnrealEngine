@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -13,10 +14,11 @@
 namespace TraceServices
 {
 
-class FAnalysisSession;
-class FTimingProfilerProvider;
+class IAnalysisSession;
 class IEditableCounter;
 class IEditableCounterProvider;
+class IEditableTimingProfilerProvider;
+class ITimingProfilerProvider;
 
 // The New GPU Profiler
 class FGpuProfilerAnalyzer : public UE::Trace::IAnalyzer
@@ -76,7 +78,7 @@ private:
 	};
 
 public:
-	FGpuProfilerAnalyzer(FAnalysisSession& Session, FTimingProfilerProvider& TimingProfilerProvider, IEditableCounterProvider& EditableCounterProvider);
+	FGpuProfilerAnalyzer(IAnalysisSession& Session, IEditableTimingProfilerProvider& TimingProfilerProvider, IEditableCounterProvider& EditableCounterProvider);
 	virtual void OnAnalysisBegin(const FOnAnalysisContext& Context) override;
 	virtual void OnAnalysisEnd() override;
 	virtual bool OnEvent(uint16 RouteId, EStyle Style, const FOnEventContext& Context) override;
@@ -96,8 +98,9 @@ private:
 	void InitCountersDesc(FQueue& FoundQueue, uint8 Gpu, uint8 Index, const TCHAR* Name);
 
 private:
-	FAnalysisSession& Session;
-	FTimingProfilerProvider& TimingProfilerProvider;
+	IAnalysisSession& Session;
+	IEditableTimingProfilerProvider& TimingProfilerProvider;
+	const ITimingProfilerProvider* ReadProvider = nullptr; // from TimingProfilerProvider.GetReadProvider() (required)
 	IEditableCounterProvider& EditableCounterProvider;
 
 	uint32 Version = 0;

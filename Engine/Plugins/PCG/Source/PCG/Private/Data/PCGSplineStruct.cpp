@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Data/PCGSplineStruct.h"
 
@@ -919,9 +920,52 @@ float FPCGSplineStruct::FindInputKeyOnSegmentClosestToWorldLocation(const FVecto
 
 TTuple<int, float> FPCGSplineStruct::GetSegmentStartIndexAndKeyAtInputKey(float InKey) const
 {
-	const int32 Index = GetSplinePointsPosition().GetPointIndexForInputValue(InKey);
-	return {Index, GetInputKeyAtSegmentStart(Index)};
+	const FPCGSplineStruct::FSegmentInfo Info = GetSegmentInfoAtInputKey(InKey);
+	return {Info.StartIndex, Info.InputKeyAtSegmentStart};
 }
+
+FPCGSplineStruct::FSegmentInfo FPCGSplineStruct::GetSegmentInfoAtInputKey(float InKey) const
+{
+	const int32 Index = GetSplinePointsPosition().GetPointIndexForInputValue(InKey);
+	
+	if (Index == INDEX_NONE)
+	{
+		return {};
+	}
+	
+	const float InputKeyAtSegmentStart =  GetInputKeyAtSegmentStart(Index);
+	
+	int32 NextIndex = Index + 1;
+	float NextInputKey = 0;
+	// In case the spline is not closed, we cannot go further than the last point.
+	// In case the spline is closed, we have to get the input key first (to get the input key associated with the last point, not the first point)
+	// then reset it to zero if it is the last point.
+	if (!IsClosedLoop())
+	{
+		NextIndex = FMath::Min(NextIndex, GetNumberOfPoints() - 1);
+		NextInputKey = GetInputKeyAtSegmentStart(NextIndex);
+	}
+	else
+	{
+		NextInputKey = GetInputKeyAtSegmentStart(NextIndex);
+		NextIndex %= GetNumberOfPoints();
+	}
+	
+	float Ratio = 0.f;
+	if (Index != NextIndex && !FMath::IsNearlyEqual(InputKeyAtSegmentStart, NextInputKey))
+	{
+		Ratio = (InKey - InputKeyAtSegmentStart) / (NextInputKey - InputKeyAtSegmentStart);
+	}
+	
+	return FPCGSplineStruct::FSegmentInfo
+	{
+		.StartIndex = Index,
+		.NextIndex = NextIndex,
+		.InputKeyAtSegmentStart = InputKeyAtSegmentStart,
+		.Ratio = Ratio,
+	};
+}
+
 
 float FPCGSplineStruct::GetInputKeyAtSegmentStart(int InSegmentIndex) const
 {

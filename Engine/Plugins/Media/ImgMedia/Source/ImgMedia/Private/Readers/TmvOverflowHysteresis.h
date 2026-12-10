@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -39,6 +40,15 @@ public:
 	 * shared-pool mode. Reads the virtualization CVars itself.
 	 */
 	bool ShouldForceUpscaleFallback() const;
+
+	/**
+	 * Records an overflow now, before the frame's RecordFrame. True for the first caller after the hysteresis window
+	 * has passed with clean frames, so concurrent reads warn about an overflow once, when it starts.
+	 */
+	bool ClaimOverflowWarning()
+	{
+		return ConsecutiveCleanFrames.exchange(0, std::memory_order_relaxed) >= FallbackHysteresisFrames;
+	}
 
 private:
 	/** Frames the fallback stays on after the last overflow. */

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Tools/EditToolDragOperations.h"
 #include "ISequencer.h"
@@ -9,15 +10,18 @@
 #include "SSequencer.h"
 #include "SequencerSettings.h"
 #include "SequencerCommonHelpers.h"
+#include "SequencerMarkedFrameHelper.h"
+#include "Framework/Application/SlateApplication.h"
+#include "Framework/Application/SlateUser.h"
 #include "MVVM/Selection/Selection.h"
 #include "MVVM/ViewModels/ViewModel.h"
+#include "MVVM/ViewModels/ChannelModel.h"
 #include "MVVM/SectionModelStorageExtension.h"
 #include "MVVM/Extensions/IDraggableTrackAreaExtension.h"
 #include "MVVM/ViewModels/SectionModel.h"
 #include "MVVM/ViewModels/TrackModel.h"
 #include "MVVM/ViewModels/TrackRowModel.h"
 #include "MVVM/ViewModels/SequencerEditorViewModel.h"
-#include "MVVM/ViewModels/TrackAreaViewModel.h"
 #include "MVVM/ViewModels/VirtualTrackArea.h"
 #include "Algo/AllOf.h"
 #include "MovieScene.h"
@@ -42,8 +46,20 @@ struct FInvalidKeyAndSectionSnappingCandidates : UE::Sequencer::ISnapCandidate
 	{
 		using namespace UE::Sequencer;
 
-		TSharedPtr<FChannelModel> Channel = Owner.ImplicitCast();
-		return !Channel || (!KeysToExclude.Contains(FSequencerSelectedKey(*Channel->GetSection(), Channel, KeyHandle)) && !SectionsToExclude.Contains(Channel->GetSection()));
+		const TSharedPtr<FChannelModel> Channel = Owner.ImplicitCast();
+		if (!Channel.IsValid())
+		{
+			return true;
+		}
+
+		UMovieSceneSection* const Section = Channel->GetSection();
+		if (!Section)
+		{
+			return true;
+		}
+
+		return !KeysToExclude.Contains(FSequencerSelectedKey(*Section, Channel, KeyHandle))
+			&& !SectionsToExclude.Contains(Section);
 	}
 
 	virtual bool AreSectionBoundsApplicable(UMovieSceneSection* Section) const override
@@ -58,14 +74,89 @@ protected:
 
 
 /** How many pixels near the mouse has to be before snapping occurs */
-const float PixelSnapWidth = 20.f;
-
+constexpr float PixelSnapWidth = 20.f;
 
 
 FEditToolDragOperation::FEditToolDragOperation( FSequencer& InSequencer )
 	: Sequencer(InSequencer)
 {
 	Settings = Sequencer.GetSequencerSettings();
+
+	// Bound once, every inline, flushed, and release apply routes through the replay
+	DragUpdateCoalescer.SetApplyFunction([this](const FPendingDragUpdate& InUpdate)
+		{
+			ReplayOnDrag(InUpdate);
+		});
+}
+
+namespace
+{
+	/** Copy a pointer event without its event path, which does not outlive the Slate callback that delivered it.
+	 * The pressed-button set is dropped, leaving replays positions, the effecting button, and the modifier keys. */
+	FPointerEvent CopyPointerEventForReplay(const FPointerEvent& InPointerEvent)
+	{
+		static const TSet<FKey> NoPressedButtons;
+
+		return FPointerEvent(InPointerEvent.GetUserIndex()
+			, InPointerEvent.GetPointerIndex()
+			, InPointerEvent.GetScreenSpacePosition()
+			, InPointerEvent.GetLastScreenSpacePosition()
+			, NoPressedButtons
+			, InPointerEvent.GetEffectingButton()
+			, 0.f
+			, InPointerEvent.GetModifierKeys());
+	}
+}
+
+bool FEditToolDragOperation::ShouldApplyDragUpdate(const FPointerEvent& InPointerEvent
+	, const FVector2D& InLocalMousePosition, const UE::Sequencer::FVirtualTrackArea& InVirtualTrackArea)
+{
+	// Ask the gate first, the payload copies are only worth paying on the coalesce branch
+	if (DragUpdateCoalescer.ShouldApplyInline())
+	{
+		return true;
+	}
+
+	DragUpdateCoalescer.CoalescePending(FPendingDragUpdate { CopyPointerEventForReplay(InPointerEvent), InLocalMousePosition, InVirtualTrackArea });
+
+	return false;
+}
+
+void FEditToolDragOperation::ResetPendingDragUpdate()
+{
+	DragUpdateCoalescer.Reset();
+}
+
+void FEditToolDragOperation::ApplyReleaseDragUpdate(const FPointerEvent& InPointerEvent
+	, const FVector2D& InLocalMousePosition, const UE::Sequencer::FVirtualTrackArea& InVirtualTrackArea)
+{
+	if (!DragUpdateCoalescer.HasPending() && !DragUpdateCoalescer.HasApplied())
+	{
+		DragUpdateCoalescer.Reset();
+		return;
+	}
+
+	const FPendingDragUpdate ReleaseUpdate { CopyPointerEventForReplay(InPointerEvent), InLocalMousePosition, InVirtualTrackArea };
+	DragUpdateCoalescer.ApplyNow(ReleaseUpdate);
+}
+
+void FEditToolDragOperation::ReplayOnDrag(const FPendingDragUpdate& InUpdate)
+{
+	// The stored track area can outlive its widgets, skip the replay rather than run on a dead view
+	if (!InUpdate.VirtualTrackArea.IsTreeViewValid())
+	{
+		return;
+	}
+
+	// A drag abandoned by capture loss must not replay while its cleanup is deferred.
+	// The release replay runs inside the mouse up handler, where the capture is still held.
+	const TSharedPtr<FSlateUser> SlateUser = FSlateApplication::Get().GetUser(InUpdate.MouseEvent);
+	if (!SlateUser.IsValid() || !SlateUser->HasCursorCapture())
+	{
+		return;
+	}
+
+	OnDrag(InUpdate.MouseEvent, InUpdate.LocalMousePos, InUpdate.VirtualTrackArea);
 }
 
 FCursorReply FEditToolDragOperation::GetCursor() const
@@ -76,6 +167,14 @@ FCursorReply FEditToolDragOperation::GetCursor() const
 int32 FEditToolDragOperation::OnPaint(const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId) const
 {
 	return LayerId;
+}
+
+void FEditToolDragOperation::OnDragAbandoned()
+{
+	// Cancel any coalesced update, an abandoned drag must not replay from the flush or a later release
+	ResetPendingDragUpdate();
+
+	EndTransaction();
 }
 
 void FEditToolDragOperation::BeginTransaction( TSet<UMovieSceneSection*>& Sections, const FText& TransactionDesc )
@@ -143,6 +242,7 @@ FResizeSection::FResizeSection( FSequencer& InSequencer, bool bInDraggingByEnd, 
 	: FEditToolDragOperation( InSequencer )
 	, bDraggingByEnd(bInDraggingByEnd)
 	, bIsSlipping(bInIsSlipping)
+	, bIsDilating(false)
 	, MouseDownTime(0)
 {
 	TSet<UMovieSceneSection*> SelectedSections = Sequencer.GetViewModel()->GetSelection()->GetSelectedSections();
@@ -171,6 +271,12 @@ void FResizeSection::OnBeginDrag(const FPointerEvent& MouseEvent, FVector2D Loca
 
 	UE::MovieScene::FScopedSignedObjectModifyDefer DeferMarkAsChanged;
 
+	// This drag notifies the owning track via OnSectionMoved on every tick, so
+	// suppress the duplicate notification a section's range setters would emit.
+	SuppressAutoSectionMovedNotify.Emplace();
+
+	ResetPendingDragUpdate();
+
 	BeginTransaction( Sections, NSLOCTEXT("Sequencer", "DragSectionEdgeTransaction", "Resize section") );
 
 	MouseDownTime = VirtualTrackArea.PixelToFrame(LocalMousePos.X);
@@ -182,7 +288,8 @@ void FResizeSection::OnBeginDrag(const FPointerEvent& MouseEvent, FVector2D Loca
 
 	SectionInitTimes.Empty();
 
-	bool bIsDilating = MouseEvent.IsControlDown();
+	// Pinned for the whole drag, dilate and resize initialize different state
+	bIsDilating = MouseEvent.IsControlDown();
 	PreDragSectionData.Empty();
 
 	for (UMovieSceneSection* Section : Sections)
@@ -236,11 +343,24 @@ void FResizeSection::OnBeginDrag(const FPointerEvent& MouseEvent, FVector2D Loca
 
 void FResizeSection::OnEndDrag(const FPointerEvent& MouseEvent, FVector2D LocalMousePos, const UE::Sequencer::FVirtualTrackArea& VirtualTrackArea)
 {
-	bool bIsDilating = MouseEvent.IsControlDown();
+	ApplyReleaseDragUpdate(MouseEvent, LocalMousePos, VirtualTrackArea);
 
+	FinishDrag(bIsDilating);
+}
+
+void FResizeSection::OnDragAbandoned()
+{
+	// Cancel any coalesced update, it must not replay after the transaction closes
+	ResetPendingDragUpdate();
+
+	FinishDrag(bIsDilating);
+}
+
+void FResizeSection::FinishDrag(const bool bInIsDilating)
+{
 	TOptional<EMovieSceneDataChangeType> ChangeNotification;
 
-	if (!bIsDilating)
+	if (!bInIsDilating)
 	{
 		TSet<UMovieSceneTrack*> Tracks;
 		FMovieSceneSectionMovedParams SectionMovedParams(EPropertyChangeType::ValueSet);
@@ -277,11 +397,15 @@ void FResizeSection::OnDrag(const FPointerEvent& MouseEvent, FVector2D LocalMous
 {
 	using namespace UE::Sequencer;
 
+	// Coalesce the O(keys/sections) writes and broadcast to a bounded per-frame cost
+	if (!ShouldApplyDragUpdate(MouseEvent, LocalMousePos, VirtualTrackArea))
+	{
+		return;
+	}
+
 	UE::MovieScene::FScopedSignedObjectModifyDefer DeferMarkAsChanged(true);
 
 	ISequencerModule& SequencerModule = FModuleManager::Get().LoadModuleChecked<ISequencerModule>("Sequencer");
-
-	bool bIsDilating = MouseEvent.IsControlDown();
 
 	ESequencerScrubberStyle ScrubStyle = Sequencer.GetScrubStyle();
 
@@ -292,9 +416,9 @@ void FResizeSection::OnDrag(const FPointerEvent& MouseEvent, FVector2D LocalMous
 	FFrameNumber DeltaTime = (VirtualTrackArea.PixelToFrame(LocalMousePos.X) - MouseDownTime).RoundToFrame();
 
 	// Snapping
-	const bool bSnapEnabled = (Settings->GetIsSnapEnabled() || MouseEvent.IsShiftDown());
-	const bool bSnapToInterval = Settings->GetForceWholeFrames();
-	const bool bSnapToLikeTypes = bSnapEnabled && Settings->GetSnapSectionTimesToElements();
+	const bool bSnapEnabled = (Settings && Settings->GetIsSnapEnabled()) || MouseEvent.IsShiftDown();
+	const bool bSnapToInterval = Settings && Settings->GetForceWholeFrames();
+	const bool bSnapToLikeTypes = bSnapEnabled && Settings && Settings->GetSnapSectionTimesToElements();
 	
 	SnapField.GetValue().SetSnapToInterval(bSnapToInterval);
 	SnapField.GetValue().SetSnapToLikeTypes(bSnapToLikeTypes);
@@ -383,7 +507,10 @@ void FResizeSection::OnDrag(const FPointerEvent& MouseEvent, FVector2D LocalMous
 			FFrameNumber NewPosition    = bDraggingByEnd ? FMath::Clamp(StartPosition + DeltaTime, DilationOrigin, RightMovementMaximum.Get(TNumericLimits<int32>::Max()))
 														 : FMath::Clamp(StartPosition + DeltaTime, LeftMovementMaximum.Get(TNumericLimits<int32>::Lowest()), DilationOrigin);
 
-			float DilationFactor = FMath::Abs(NewPosition.Value - DilationOrigin.Value) / static_cast<float>(DataRange.Size<FFrameNumber>().Value);
+			// A degenerate range cannot dilate, factor one leaves the keys where they sit
+			const int32 DataRangeSize = DataRange.Size<FFrameNumber>().Value;
+			const int32 NewRangeSize = FMath::Abs(NewPosition.Value - DilationOrigin.Value);
+			const float DilationFactor = (DataRangeSize != 0) ? (NewRangeSize / static_cast<float>(DataRangeSize)) : 1.f;
 
 			if (bDraggingByEnd)
 			{
@@ -450,7 +577,7 @@ void FResizeSection::OnDrag(const FPointerEvent& MouseEvent, FVector2D LocalMous
 		{
 			FFrameNumber MinFrame = Section->HasStartFrame() ? Section->GetInclusiveStartFrame() : TNumericLimits<int32>::Lowest();
 
-			if (Settings->GetForceWholeFrames())
+			if (Settings && Settings->GetForceWholeFrames())
 			{
 				int32 IntervalSnapThreshold = FMath::RoundToInt( ( TickResolution / DisplayRate ).AsDecimal() );
 				MinFrame = MinFrame + IntervalSnapThreshold;
@@ -474,7 +601,7 @@ void FResizeSection::OnDrag(const FPointerEvent& MouseEvent, FVector2D LocalMous
 		{
 			FFrameNumber MaxFrame = Section->HasEndFrame() ? Section->GetExclusiveEndFrame()-1 : TNumericLimits<int32>::Max();
 
-			if (Settings->GetForceWholeFrames())
+			if (Settings && Settings->GetForceWholeFrames())
 			{
 				int32 IntervalSnapThreshold = FMath::RoundToInt( ( TickResolution / DisplayRate ).AsDecimal() );
 				MaxFrame = MaxFrame - IntervalSnapThreshold;
@@ -623,9 +750,9 @@ void FManipulateSectionEasing::OnDrag(const FPointerEvent& MouseEvent, FVector2D
 	}
 
 	// Snapping
-	const bool bSnapEnabled = Settings->GetIsSnapEnabled() || MouseEvent.IsShiftDown();
-	const bool bSnapToInterval = Settings->GetForceWholeFrames();
-	const bool bSnapToLikeTypes = bSnapEnabled && Settings->GetSnapSectionTimesToElements();
+	const bool bSnapEnabled = (Settings && Settings->GetIsSnapEnabled()) || MouseEvent.IsShiftDown();
+	const bool bSnapToInterval = Settings && Settings->GetForceWholeFrames();
+	const bool bSnapToLikeTypes = bSnapEnabled && Settings && Settings->GetSnapSectionTimesToElements();
 
 	SnapField.GetValue().SetSnapToInterval(bSnapToInterval);
 	SnapField.GetValue().SetSnapToLikeTypes(bSnapToLikeTypes);
@@ -715,7 +842,26 @@ FMoveKeysAndSections::FMoveKeysAndSections(FSequencer& InSequencer, ESequencerMo
 	}
 
 	// Always move selected marked frames along with keys and/or sections.
-	MarkedFrames = Sequencer.GetViewModel()->GetSelection()->MarkedFrames.GetSelected();
+	const UMovieSceneSequence* const FocusedSequence = Sequencer.GetFocusedMovieSceneSequence();
+	const UMovieScene* const FocusedMovieScene = FocusedSequence ? FocusedSequence->GetMovieScene() : nullptr;
+	if (FocusedMovieScene)
+	{
+		const TArray<FMovieSceneMarkedFrame>& AllMarkedFrames = FocusedMovieScene->GetMarkedFrames();
+		for (const int32 MarkIndex : Sequencer.GetViewModel()->GetSelection()->MarkedFrames.GetSelected())
+		{
+			if (AllMarkedFrames.IsValidIndex(MarkIndex))
+			{
+				MarkedFrameStartFrames.Add(MarkIndex, AllMarkedFrames[MarkIndex].GetStartFrame());
+			}
+		}
+	}
+}
+
+FMoveKeysAndSections::~FMoveKeysAndSections()
+{
+	// The destructor runs on every end path, including a drag cancelled by lost capture that
+	// never reaches OnEndDrag, so this drag's published hints are discarded here
+	KeyEditHintRecord.DiscardPublished();
 }
 
 void FMoveKeysAndSections::AddSnapTime(FFrameNumber SnapTime)
@@ -780,8 +926,18 @@ void FMoveKeysAndSections::OnBeginDrag(const FPointerEvent& MouseEvent, FVector2
 		return;
 	}
 
+	// Pinned at drag start, replayed updates carry no pressed-button set
+	bLeftButtonDrag = MouseEvent.IsMouseButtonDown(EKeys::LeftMouseButton);
+
 	// Remember which track area's coordinate space the drag started in so the drop preview paints there.
 	DragVirtualTrackArea.Emplace(VirtualTrackArea);
+
+	// This drag notifies the owning track via OnSectionMoved itself, so suppress
+	// the duplicate notification a section's range setters would emit.
+	SuppressAutoSectionMovedNotify.Emplace();
+
+	ResetPendingDragUpdate();
+	bAppliedFirstUpdate = false;
 
 	BeginTransaction(Sections, NSLOCTEXT("Sequencer", "MoveKeyAndSectionTransaction", "Move Keys or Sections"));
 
@@ -862,12 +1018,18 @@ void FMoveKeysAndSections::OnBeginDrag(const FPointerEvent& MouseEvent, FVector2
 
 void FMoveKeysAndSections::OnDrag(const FPointerEvent& MouseEvent, FVector2D LocalMousePos, const UE::Sequencer::FVirtualTrackArea& VirtualTrackArea)
 {
-	UE::MovieScene::FScopedSignedObjectModifyDefer DeferMarkAsChanged(true);
-
 	if (!Sections.Num() && !Keys.Num())
 	{
 		return;
 	}
+
+	// Coalesce the O(keys/sections) writes and broadcast to a bounded per-frame cost
+	if (!ShouldApplyDragUpdate(MouseEvent, LocalMousePos, VirtualTrackArea))
+	{
+		return;
+	}
+
+	UE::MovieScene::FScopedSignedObjectModifyDefer DeferMarkAsChanged(true);
 
 	// Keep the drop-preview coordinate space in sync with the track area the drag is currently over.
 	DragVirtualTrackArea.Emplace(VirtualTrackArea);
@@ -884,9 +1046,9 @@ void FMoveKeysAndSections::OnDrag(const FPointerEvent& MouseEvent, FVector2D Loc
 	TArray<FFrameTime> ValidSnapMarkers;
 
 	// If they have both keys and settings selected then we snap to the interval if either one of them is enabled, otherwise respect the individual setting.
-	const bool bSnapEnabled = (Settings->GetIsSnapEnabled() || MouseEvent.IsShiftDown());
-	const bool bSnapToInterval = (Settings->GetForceWholeFrames() && (KeysAsArray.Num() > 0 || Sections.Num()));
-	const bool bSnapToLikeTypes = bSnapEnabled && ((KeysAsArray.Num() > 0 && Settings->GetSnapKeyTimesToElements()) || (Sections.Num() > 0 && Settings->GetSnapSectionTimesToElements()));
+	const bool bSnapEnabled = (Settings && Settings->GetIsSnapEnabled()) || MouseEvent.IsShiftDown();
+	const bool bSnapToInterval = (Settings && Settings->GetForceWholeFrames() && (KeysAsArray.Num() > 0 || Sections.Num()));
+	const bool bSnapToLikeTypes = bSnapEnabled && Settings && ((KeysAsArray.Num() > 0 && Settings->GetSnapKeyTimesToElements()) || (Sections.Num() > 0 && Settings->GetSnapSectionTimesToElements()));
 
 	SnapField.GetValue().SetSnapToInterval(bSnapToInterval);
 	SnapField.GetValue().SetSnapToLikeTypes(bSnapToLikeTypes);
@@ -921,8 +1083,18 @@ void FMoveKeysAndSections::OnDrag(const FPointerEvent& MouseEvent, FVector2D Loc
 	// We'll calculate a DeltaX based on limits on movement (snapping, section collision) and then use them on keys and sections below.
 	TOptional<FFrameNumber> MaxDeltaX = GetMovementDeltaX(MouseEvent, MouseTime);
 
-	FFrameNumber MouseDeltaTime = (MouseTime - MouseTimePrev).FloorToFrame();
-	MouseTimePrev = MouseTimePrev + MaxDeltaX.Get(MouseDeltaTime);
+	const FFrameNumber MouseDeltaTime = (MouseTime - MouseTimePrev).FloorToFrame();
+	const FFrameNumber AppliedDeltaTime = MaxDeltaX.Get(MouseDeltaTime);
+	MouseTimePrev = MouseTimePrev + AppliedDeltaTime;
+
+	// Skip repeat messages that quantize to the same tick frame, the first update always runs the full pass
+	const bool bKeyOnlyDrag = Sections.IsEmpty() && MarkedFrameStartFrames.IsEmpty();
+	if (bAppliedFirstUpdate && bKeyOnlyDrag && AppliedDeltaTime == 0)
+	{
+		// The keys do not move, but the playhead may still need the snap
+		SnapPlayTimeToDraggedKey(MouseEvent);
+		return;
+	}
 
 	// Move sections horizontally (limited by our calculated delta) and vertically based on mouse cursor.
 	bool bSectionMovementModifiedStructure = HandleSectionMovement(MouseTime, VirtualMousePos, LocalMousePos, MaxDeltaX, MouseDeltaTime);
@@ -964,9 +1136,26 @@ void FMoveKeysAndSections::OnDrag(const FPointerEvent& MouseEvent, FVector2D Loc
 	{
 		Sequencer.NotifyMovieSceneDataChanged(EMovieSceneDataChangeType::TrackValueChanged);
 	}
+
+	bAppliedFirstUpdate = true;
 }
 
 void FMoveKeysAndSections::OnEndDrag(const FPointerEvent& MouseEvent, FVector2D LocalMousePos, const UE::Sequencer::FVirtualTrackArea& VirtualTrackArea)
+{
+	ApplyReleaseDragUpdate(MouseEvent, LocalMousePos, VirtualTrackArea);
+
+	FinishDrag();
+}
+
+void FMoveKeysAndSections::OnDragAbandoned()
+{
+	// Cancel any coalesced update, it must not replay after the transaction closes
+	ResetPendingDragUpdate();
+
+	FinishDrag();
+}
+
+void FMoveKeysAndSections::FinishDrag()
 {
 	using namespace UE::Sequencer;
 
@@ -1068,7 +1257,22 @@ void FMoveKeysAndSections::OnEndDrag(const FPointerEvent& MouseEvent, FVector2D 
 		}
 	}
 
+	// Marks moved during the drag are deliberately left unsorted so indices stay stable.
+	// Restore sort order and remap the selection before the transaction closes.
+	bool bMarksReordered = false;
+	if (bMovedAnyMarkedFrames)
+	{
+		bMarksReordered = Sequencer.SortMarkedFramesAndRemapSelection();
+	}
+
 	EndTransaction();
+
+	// Subscribers that mirror the mark list need a structure refresh after the sorted order changes.
+	// Notify after the transaction closes, matching FSequencer::OnMarkEndDrag.
+	if (bMovedAnyMarkedFrames)
+	{
+		Sequencer.NotifyMarkedFramesSorted(bMarksReordered);
+	}
 }
 
 int32 FMoveKeysAndSections::OnPaint(const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId) const
@@ -1079,9 +1283,11 @@ int32 FMoveKeysAndSections::OnPaint(const FGeometry& AllottedGeometry, const FSl
 	if (bAllowVerticalMovement && Sections.Num() > 0)
 	{
 		// Use the track area captured during the drag so previews draw in the correct coordinate
-		// space (pinned or main); fall back to the main track area if a drag isn't in progress yet.
+		// space (pinned or main), falling back to the main track area when it is unset or dead.
 		TSharedRef<SSequencer> SequencerWidget = Sequencer.GetUnderlyingSequencerWidget();
-		FVirtualTrackArea VirtualTrackArea = DragVirtualTrackArea.IsSet() ? DragVirtualTrackArea.GetValue() : SequencerWidget->GetVirtualTrackArea();
+		FVirtualTrackArea VirtualTrackArea = DragVirtualTrackArea.IsSet() && DragVirtualTrackArea->IsTreeViewValid()
+			? DragVirtualTrackArea.GetValue()
+			: SequencerWidget->GetVirtualTrackArea();
 
 		FSectionModelStorageExtension* SectionStorage = Sequencer.GetViewModel()->GetRootModel()->CastDynamic<FSectionModelStorageExtension>();
 		if (SectionStorage)
@@ -1269,6 +1475,10 @@ bool FMoveKeysAndSections::HandleSectionMovement(FFrameTime MouseTime, FVector2D
 
 	// @todo_sequencer_mvvm: really this code should all be operating on models rather than looking directly at UMovieSceneSections and tracks
 	FSectionModelStorageExtension* SectionStorage = Sequencer.GetViewModel()->GetRootModel()->CastDynamic<FSectionModelStorageExtension>();
+	if (!SectionStorage)
+	{
+		return false;
+	}
 
 	bool bRowIndexChanged = false;
 	for (UMovieSceneSection* Section : Sections)
@@ -1367,9 +1577,57 @@ bool FMoveKeysAndSections::HandleSectionMovement(FFrameTime MouseTime, FVector2D
 
 void FMoveKeysAndSections::HandleKeyMovement(const FPointerEvent& MouseEvent, TOptional<FFrameNumber> MaxDeltaX, FFrameNumber DesiredDeltaX)
 {
-	if (KeysAsArray.Num() == 0)
+	using namespace UE::Sequencer;
+
+	if (KeysAsArray.Num() == 0 || (bAppliedFirstUpdate && MaxDeltaX.Get(DesiredDeltaX) == 0))
 	{
+		// The keys do not move, but the playhead may still need the snap
+		SnapPlayTimeToDraggedKey(MouseEvent);
 		return;
+	}
+
+	// Hints are never recorded when sections are dragged alongside the keys, so the pre-edit
+	// signatures are only needed when they are not
+	const bool bMayRecordKeyEditHints = Sections.IsEmpty();
+
+	// A hint names every channel one edit wrote, so a channel whose model has gone would leave
+	// behind a hint that wrongly excludes it. Pin all of them or record none of them.
+	ChannelsToHint.Reset();
+	KeyEditHintRecord.Reset();
+	if (bMayRecordKeyEditHints)
+	{
+		// Keys sharing a channel resolve to the same hint, and KeysAsArray is fixed for the
+		// drag, so the unique channels are gathered once
+		if (!bUniqueChannelsToHintBuilt)
+		{
+			bUniqueChannelsToHintBuilt = true;
+
+			TSet<TWeakPtr<FChannelModel>> SeenChannels;
+			for (const FSequencerSelectedKey& SelectedKey : KeysAsArray)
+			{
+				bool bAlreadyInSet = false;
+				SeenChannels.Add(SelectedKey.WeakChannel, &bAlreadyInSet);
+				if (!bAlreadyInSet)
+				{
+					UniqueChannelsToHint.Emplace(SelectedKey.WeakChannel, SelectedKey.Section);
+				}
+			}
+		}
+
+		// Capture each section's signature before anything is written. A key edit hint is only
+		// honored by a cache that still holds the signature the edit started from.
+		for (const TPair<TWeakPtr<FChannelModel>, UMovieSceneSection*>& ChannelToHint : UniqueChannelsToHint)
+		{
+			TSharedPtr<FChannelModel> Channel = ChannelToHint.Key.Pin();
+			if (!Channel.IsValid())
+			{
+				ChannelsToHint.Reset();
+				break;
+			}
+
+			ChannelsToHint.Add(MoveTemp(Channel));
+			KeyEditHintRecord.CaptureSection(*ChannelToHint.Value);
+		}
 	}
 
 	// Apply the delta to our key times. We need to get our key time so that we can add the delta
@@ -1407,7 +1665,10 @@ void FMoveKeysAndSections::HandleKeyMovement(const FPointerEvent& MouseEvent, TO
 	// Now set the times back to the keys.
 	SetKeyTimes(KeysAsArray, CurrentKeyTimes);
 
-	// Expand any sections containing those keys to encompass their new location
+	// Expand any sections containing those keys to encompass their new location. SetRange below
+	// skips ExpandToFrame's FixupRelativeKeyframes pairing, so a range changed by this loop
+	// suppresses every hint recorded for the tick.
+	bool bAnySectionRangeChanged = false;
 	for (int32 Index = 0; Index < CurrentKeyTimes.Num(); ++Index)
 	{
 		FSequencerSelectedKey SelectedKey = KeysAsArray[Index];
@@ -1427,28 +1688,17 @@ void FMoveKeysAndSections::HandleKeyMovement(const FPointerEvent& MouseEvent, TO
 			{
 				TRange<FFrameNumber> NewRange = TRange<FFrameNumber>::Hull(SectionRange, TRange<FFrameNumber>(NewKeyTime));
 				Section->SetRange(NewRange);
+
+				bAnySectionRangeChanged |= Section->GetRange() != SectionRange;
 			}
 		}
 	}
 
 
-	// Snap the play time to the new dragged key time if all the keyframes were dragged to the same time
-	const bool bSnapPlayTimeToDraggedKey = 
-		((Settings->GetIsSnapEnabled() && Settings->GetSnapPlayTimeToDraggedKey()) || (MouseEvent.IsShiftDown() && MouseEvent.IsMouseButtonDown(EKeys::LeftMouseButton))) &&
-		CurrentKeyTimes.Num();
-	if (bSnapPlayTimeToDraggedKey)
-	{
-		FFrameNumber FirstFrame = CurrentKeyTimes[0];
-		auto         EqualsFirstFrame = [=](FFrameNumber In)
-		{
-			return In == FirstFrame;
-		};
-
-		if (Algo::AllOf(CurrentKeyTimes, EqualsFirstFrame))
-		{
-			Sequencer.SetLocalTime(FirstFrame);
-		}
-	}
+	// Defer the change broadcasts until the hints are committed. A listener that writes a
+	// companion channel then bumps the signature past the hint's post-edit signature, so its
+	// write can never be folded into the hint's window.
+	const UE::MovieScene::FScopedSignedObjectModifyDefer DeferBroadcasts(/*bInForceFlush*/ true);
 
 	// Explicitly mark everything as changed to ensure that the UI is responsive during a drag
 	for (UObject* OwningObject : ModifiedNonSelectedObjects)
@@ -1456,38 +1706,109 @@ void FMoveKeysAndSections::HandleKeyMovement(const FPointerEvent& MouseEvent, TO
 		if (UMovieSceneSignedObject* SignedObject = Cast<UMovieSceneSignedObject>(OwningObject))
 		{
 			SignedObject->MarkAsChanged();
-			SignedObject->BroadcastChanged();
 		}
+	}
+
+	if (bAnySectionRangeChanged || ChannelsToHint.IsEmpty())
+	{
+		KeyEditHintRecord.Abort();
+	}
+	else
+	{
+		for (const TSharedPtr<FChannelModel>& ChannelToHint : ChannelsToHint)
+		{
+			if (!KeyEditHintRecord.AddChannelEdit(*ChannelToHint))
+			{
+				break;
+			}
+		}
+
+		KeyEditHintRecord.Commit();
+	}
+
+	// Snap the play time to the new dragged key time if all the keyframes were dragged to the
+	// same time. Runs after the hint record resolves, so a listener keying during the
+	// evaluation cannot land inside the hint window.
+	SnapPlayTimeToDraggedKey(MouseEvent, CurrentKeyTimes);
+}
+
+void FMoveKeysAndSections::SnapPlayTimeToDraggedKey(const FPointerEvent& InPointerEvent, const TConstArrayView<FFrameNumber> InKeyTimes)
+{
+	const bool bSnapSettingEnabled = Settings && Settings->GetIsSnapEnabled() && Settings->GetSnapPlayTimeToDraggedKey();
+	// Shift forces the snap only when the left button was held as the drag began
+	const bool bShiftDragging = InPointerEvent.IsShiftDown() && bLeftButtonDrag;
+	const bool bSnapPlayTimeToDraggedKey = (bSnapSettingEnabled || bShiftDragging) && KeysAsArray.Num() > 0;
+	if (!bSnapPlayTimeToDraggedKey)
+	{
+		return;
+	}
+
+	TArray<FFrameNumber> FetchedKeyTimes;
+	TConstArrayView<FFrameNumber> KeyTimes = InKeyTimes;
+	if (KeyTimes.IsEmpty())
+	{
+		FetchedKeyTimes.SetNum(KeysAsArray.Num());
+		GetKeyTimes(KeysAsArray, FetchedKeyTimes);
+		KeyTimes = FetchedKeyTimes;
+	}
+
+	const FFrameNumber FirstFrame = KeyTimes[0];
+	auto EqualsFirstFrame = [&FirstFrame](const FFrameNumber InFrame)
+	{
+		return InFrame == FirstFrame;
+	};
+
+	if (Algo::AllOf(KeyTimes, EqualsFirstFrame))
+	{
+		Sequencer.SetLocalTime(FirstFrame);
 	}
 }
 
 void FMoveKeysAndSections::HandleMarkedFrameMovement(TOptional<FFrameNumber> MaxDeltaX, FFrameNumber DesiredDeltaX)
 {
-	if (MarkedFrames.Num() == 0)
+	if (MarkedFrameStartFrames.Num() == 0)
 	{
 		return;
 	}
 
 	const FFrameNumber EffectiveDelta = MaxDeltaX.Get(DesiredDeltaX);
-	UMovieScene* FocusedMovieScene = Sequencer.GetFocusedMovieSceneSequence()->GetMovieScene();
-	if (!FocusedMovieScene || FocusedMovieScene->AreMarkedFramesLocked())
+
+	const UMovieSceneSequence* const FocusedSequence = Sequencer.GetFocusedMovieSceneSequence();
+	UMovieScene* FocusedMovieScene = FocusedSequence ? FocusedSequence->GetMovieScene() : nullptr;
+	if (!FocusedMovieScene || !UE::Sequencer::FSequencerMarkedFrameHelper::CanEditMarkedFrames(FocusedMovieScene, /*bInShowError=*/false))
 	{
+		// Marks cannot become editable mid-drag, so clearing stops every later update early. OnEndDrag
+		// still sorts and rebuilds when this drag moved marks before the lock.
+		MarkedFrameStartFrames.Empty();
 		return;
 	}
 
-	FocusedMovieScene->Modify();
-
 	const TArray<FMovieSceneMarkedFrame>& AllMarkedFrames = FocusedMovieScene->GetMarkedFrames();
 
-	for (TSet<int32>::TConstIterator It = MarkedFrames.CreateConstIterator(); It; ++It)
+	// The marks can change while the button is held (M hotkey, Delete key, remote edits). Clearing stops
+	// the mark writes for the rest of the drag, matching the stale guards on the other mark drag paths.
+	for (const TPair<int32, FFrameNumber>& Pair : MarkedFrameStartFrames)
 	{
-		const int32 MarkIndex = *It;
+		if (!AllMarkedFrames.IsValidIndex(Pair.Key) || AllMarkedFrames[Pair.Key].GetStartFrame() != Pair.Value)
+		{
+			MarkedFrameStartFrames.Empty();
+			return;
+		}
+	}
+
+	for (TPair<int32, FFrameNumber>& Pair : MarkedFrameStartFrames)
+	{
+		const int32 MarkIndex = Pair.Key;
 		const FMovieSceneMarkedFrame& MarkedFrame = AllMarkedFrames[MarkIndex];
-		const FFrameNumber NewMarkTime = MarkedFrame.FrameNumber + EffectiveDelta;
-		FocusedMovieScene->SetMarkedFrame(MarkIndex, NewMarkTime);
+		const FFrameNumber NewStartFrame = MarkedFrame.GetStartFrame() + EffectiveDelta;
+		const FFrameNumber NewEndFrame = MarkedFrame.GetEndFrame() + EffectiveDelta;
+
+		// The write fires the marked-frame-changed event for its subscribers
+		Sequencer.SetMarkedFrame(MarkIndex, NewStartFrame, NewEndFrame);
+		Pair.Value = NewStartFrame;
+		bMovedAnyMarkedFrames = true;
 	}
 
 	FocusedMovieScene->MarkAsChanged();
 	FocusedMovieScene->BroadcastChanged();
 }
-

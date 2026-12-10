@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "TedsOutlinerHelpers.h"
 
@@ -30,6 +31,7 @@
 #include "ActorDescTreeItem.h"
 #include "ActorDesc/TedsActorDescUtils.h"
 #include "ActorFolders/TedsActorFolderUtils.h"
+#include "TedsActorTableNames.h"
 
 namespace UE::Editor::Outliner::Helpers
 {
@@ -341,7 +343,8 @@ namespace UE::Editor::Outliner::Helpers
     	DataStorage::RowHandle WidgetRow)
     {
 		TOptional<FLinearColor> ColorOverride;
-		if(DataStorage->HasColumns<DataStorage::FPieObjectTag, FTypedElementActorTag>(DataRow))
+		if (DataStorage->IsInTable(DataRow, DataStorage::ActorCompatibility::StandardActorTableName)
+			&& DataStorage->HasColumns<DataStorage::FPieObjectTag>(DataRow))
 		{
 			if (const FTypedElementUObjectColumn* ObjectColumn = DataStorage->GetColumn<FTypedElementUObjectColumn>(DataRow))
 			{

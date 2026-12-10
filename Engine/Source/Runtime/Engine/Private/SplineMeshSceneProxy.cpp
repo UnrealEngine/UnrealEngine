@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "SplineMeshSceneProxy.h"
 #include "Engine/StaticMesh.h"
@@ -150,16 +151,14 @@ FSplineMeshSceneProxy::FSplineMeshSceneProxy(const FStaticMeshSceneProxyDesc& In
 	// If we're using GPU Scene, we place the spline mesh parameters in the instance data buffer, with the
 	// exception of mobile platforms that are unable to pull this data from the structured buffer in the VS
 	const ERHIFeatureLevel::Type FeatureLevel = GetScene().GetFeatureLevel();
-	if (FeatureLevel > ERHIFeatureLevel::ES3_1 && UseGPUScene(GetScene().GetShaderPlatform()))
+	if (FeatureLevel > ERHIFeatureLevel::ES3_1)
 	{
 		SplineMeshInstanceData.Setup(SplineParams);
 		SetupInstanceSceneDataBuffers(&SplineMeshInstanceData);
 	}
 	else
 	{
-		FSplineMeshVFPrimitiveShaderParameters SplineMeshVFPrimitiveShaderParameters;
-		PackSplineMeshParams(SplineParams, SplineMeshVFPrimitiveShaderParameters.SplineParams);
-		SplineMeshVFPrimitiveShaderParametersUB = CreateUniformBufferImmediate(SplineMeshVFPrimitiveShaderParameters, EUniformBufferUsage::UniformBuffer_MultiFrame);
+		bCreateSplineMeshVFPrimitiveShaderParametersUB = true;
 	}
 
 	for (int32 LODIndex = 0; LODIndex < LODs.Num(); LODIndex++)
@@ -396,15 +395,10 @@ void FSplineMeshSceneProxy::GetDynamicRayTracingInstances(FRayTracingInstanceCol
 
 		CachedRayTracingMaterialsLODIndex = LODIndex;
 	}
-	else
-	{
-		RayTracingInstance.bInstanceMaskAndFlagsDirty = false;
-	}
 
 	RayTracingInstance.Geometry = &Geometry;
-	// scene proxies live for the duration of Render(), making array views below safe
-	const FMatrix& ThisLocalToWorld = GetLocalToWorld();
-	RayTracingInstance.InstanceTransformsView = MakeArrayView(&ThisLocalToWorld, 1);
+	RayTracingInstance.NumTransforms = 1;
+	// scene proxies live for the duration of Render(), so referencing it with an array view here is safe
 	RayTracingInstance.MaterialsView = MakeArrayView(CachedRayTracingMaterials);
 
 	const bool bAlwaysUpdate = bAnyMaterialHasWorldPositionOffset || (CVarRayTracingSplineMeshesForceUpdate.GetValueOnRenderThread() != 0);
@@ -459,6 +453,18 @@ void FSplineMeshSceneProxy::GetDynamicRayTracingInstances(FRayTracingInstanceCol
 }
 #endif // RHI_RAYTRACING
 
+
+void FSplineMeshSceneProxy::CreateRenderThreadResources(FRHICommandListBase& RHICmdList)
+{
+	FStaticMeshSceneProxy::CreateRenderThreadResources(RHICmdList);
+
+	if (bCreateSplineMeshVFPrimitiveShaderParametersUB)
+	{
+		FSplineMeshVFPrimitiveShaderParameters SplineMeshVFPrimitiveShaderParameters;
+		PackSplineMeshParams(SplineParams, SplineMeshVFPrimitiveShaderParameters.SplineParams);
+		SplineMeshVFPrimitiveShaderParametersUB = CreateUniformBufferImmediate(SplineMeshVFPrimitiveShaderParameters, EUniformBufferUsage::UniformBuffer_MultiFrame);
+	}
+}
 
 void FSplineMeshSceneProxy::OnTransformChanged(FRHICommandListBase& RHICmdList)
 {

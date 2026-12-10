@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "GameplayTasksComponent.h"
 #include "UObject/Package.h"
@@ -69,7 +70,7 @@ void UGameplayTasksComponent::ReadyForReplication()
 	{
 		for (UGameplayTask* SimulatedTask : SimulatedTasks)
 		{
-			if (SimulatedTask)
+			if (IsValid(SimulatedTask))
 			{
 				AddReplicatedSubObject(SimulatedTask, COND_SkipOwner);
 			}

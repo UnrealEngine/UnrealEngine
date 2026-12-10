@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -23,12 +24,7 @@ public:
 	// UObject interface
 	virtual void BackwardsCompatibleFixup(int32 CustomizableObjectCustomVersion) override;
 	
-	/** All the Skeletal Meshes generated for this component will use the Reference Skeletal Mesh properties
-	 * for everything Mutable doesn't create or modify. This includes data like LOD distances, Physics
-	 * properties, Bounding Volumes, Base Skeleton, and more.
-	 *
-	 * The Reference Skeletal Mesh can be used as a placeholder mesh when there are too many actors or in 
-	 * situations of stress where the generation of the Skeletal Mesh might take a few seconds to complete. */
+	/** Optional placeholder Skeletal Mesh. */
 	UPROPERTY(EditAnywhere, Category = ComponentMesh)
 	TObjectPtr<USkeletalMesh> ReferenceSkeletalMesh;
 

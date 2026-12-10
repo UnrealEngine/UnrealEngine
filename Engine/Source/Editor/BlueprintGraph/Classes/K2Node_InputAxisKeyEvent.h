@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -68,7 +69,17 @@ class UK2Node_InputAxisKeyEvent : public UK2Node_Event
 	UE_API virtual void ExpandNode(FKismetCompilerContext& CompilerContext, UEdGraph* SourceGraph) override;
 	//~ End UK2Node Interface
 
+	//~ Begin IK2Node_EventNodeInterface Interface.
+	UE_API virtual FString GetReferenceFamily() const override;
+	UE_API virtual FString GetReferenceIdentity() const override;
+	UE_API virtual bool InitializeFromReferenceIdentity(const FString& Identity, FString& OutError) override;
+	UE_API virtual FString CanonicalizeReferenceIdentity(const FString& Identity, FString& OutError) const override;
+	//~ End IK2Node_EventNodeInterface Interface.
+
 	UE_API void Initialize(const FKey AxisKey);
+
+	/** Whether this node's palette offers an event for Key; when it does not, OutWhyNot says why, as in "is not a 1D axis". */
+	UE_API virtual bool IsOfferedKey(const FKey& Key, FString& OutWhyNot) const;
 
 private:
 	/** Constructing FText strings can be costly, so we cache the node's tooltip */

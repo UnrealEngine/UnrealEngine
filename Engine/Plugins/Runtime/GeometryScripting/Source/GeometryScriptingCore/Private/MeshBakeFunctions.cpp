@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "GeometryScript/MeshBakeFunctions.h"
 #include "UDynamicMesh.h"
@@ -489,6 +490,8 @@ namespace GeometryScriptBakeLocals
 						TextureEval->MultiTextures[MaterialId] = MakeShared<TImageBuilder<FVector4f>>();
 						if (!UE::AssetUtils::ReadTexture(Texture, *TextureEval->MultiTextures[MaterialId], false))
 						{
+							// An unread image is empty, so leave this material without a texture rather than sample it
+							TextureEval->MultiTextures[MaterialId].Reset();
 							UE::Geometry::AppendError(Debug, EGeometryScriptErrorType::InvalidInputs, FText::Format(LOCTEXT("Bake_InvalidMultiTexture", "{0}: Failed to read MaterialIDSourceTexture"), DebugPrefix));
 						}
 					}

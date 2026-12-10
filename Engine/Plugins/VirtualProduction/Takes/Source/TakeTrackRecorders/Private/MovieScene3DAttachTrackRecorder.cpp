@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "TrackRecorders/MovieScene3DAttachTrackRecorder.h"
 #include "Tracks/MovieScene3DAttachTrack.h"
@@ -99,7 +100,7 @@ void UMovieScene3DAttachTrackRecorder::RecordSampleImpl(const FQualifiedFrameTim
 			if (!MovieSceneSection.IsValid() || bTargetActorChanged)
 			{
 				MovieSceneSection = Cast<UMovieScene3DAttachSection>(AttachTrack->CreateNewSection());
-				AttachTrack->AddSection(*MovieSceneSection);
+				AttachTrack->UMovieSceneTrack::AddSection(*MovieSceneSection);
 
 				MovieSceneSection->AttachSocketName = SocketName;
 				MovieSceneSection->AttachComponentName = ComponentName;

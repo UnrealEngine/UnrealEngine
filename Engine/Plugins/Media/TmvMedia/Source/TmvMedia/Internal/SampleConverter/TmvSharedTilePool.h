@@ -1,7 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
+#include "Async/EventCount.h"
 #include "Containers/Array.h"
 #include "Containers/Map.h"
 #include "Containers/Set.h"
@@ -15,6 +17,8 @@
 #include <atomic>
 
 #define UE_API TMVMEDIA_API
+
+class FTmvMediaUploadStaging;
 
 /**
  * Global shared tile pool for virtualized mip buffers.
@@ -119,7 +123,9 @@ public:
 	 * Non-blocking: enqueues the grow render command and returns immediately.
 	 * If another grow is already in flight, this is a no-op (the next call
 	 * after grow completes will see the larger pool).
-	 * Returns true if grow was initiated or already sufficient.
+	 * Returns true if grow was initiated or already sufficient, false if the
+	 * pool can't grow (the grown buffer would pass the 4 GB RHI limit). That
+	 * Error is logged once per pool.
 	 */
 	UE_API bool EnsureCapacityFor(int32 InMinCapacity);
 
@@ -200,6 +206,8 @@ public:
 	UE_API FShaderResourceViewRHIRef GetShaderResourceView() const;
 	UE_API FBufferRHIRef GetUploadBuffer() const;
 	UE_API FBufferRHIRef GetShaderAccessBuffer() const;
+	/** The CPU memory GetMappedBuffer points to on RHIs that can't keep the upload buffer mapped; null elsewhere. */
+	UE_API TSharedPtr<FTmvMediaUploadStaging, ESPMode::ThreadSafe> GetUploadStaging() const;
 
 	int32 GetCapacity() const   { return Capacity; }
 	int32 GetSlotBytes() const  { return Key.PerTileBytes; }
@@ -215,6 +223,41 @@ public:
 	 * section.
 	 */
 	UE_API int32 GetTotalVisibleTileCount() const;
+
+	/** Which list a slot is in, as reported by CopyDebugSnapshot. */
+	enum class EDebugSlotList : uint8
+	{
+		Free,
+		/** Pinned by its owner's visible set. */
+		Visible,
+		Evictable,
+	};
+
+	struct FDebugSlot
+	{
+		int32 OwnerId = INDEX_NONE;
+		FIntPoint Tile = FIntPoint(INT32_MIN, INT32_MIN);
+		/** Next slot of the same LRU list, toward the least recently used end. INDEX_NONE at the end. */
+		int32 NextInList = INDEX_NONE;
+		EDebugSlotList List = EDebugSlotList::Free;
+	};
+
+	/** A copy of the slot bookkeeping, for debug tools. */
+	struct FDebugSnapshot
+	{
+		/** The pool's address. Only for telling pools apart; never dereference it. */
+		uint64 PoolId = 0;
+		int32 SlotBytes = 0;
+		int32 NumOwners = 0;
+		/** Most recently used slot of each LRU list, INDEX_NONE when the list is empty. */
+		int32 VisibleListHead = INDEX_NONE;
+		int32 EvictableListHead = INDEX_NONE;
+		/** In slot index order, which is byte order in the GPU buffer. */
+		TArray<FDebugSlot> Slots;
+	};
+
+	/** Copies the slot bookkeeping. Holds the lock slot allocation uses for the duration of the copy only. */
+	UE_API void CopyDebugSnapshot(FDebugSnapshot& OutSnapshot) const;
 
 private:
 	/**
@@ -316,27 +359,11 @@ private:
 	/** True while an async grow render command is in flight; suppresses duplicate triggers. */
 	std::atomic<bool> bGrowing{false};
 
-	/**
-	 * Auto-reset event triggered when bGrowing transitions back to false at
-	 * the end of a grow render command. Workers blocked in WaitForGrowComplete
-	 * wake up here. Auto-reset (not manual-reset like GpuReadyEvent) because
-	 * grows happen repeatedly - each grow should wake exactly the threads
-	 * that were waiting for it, and the next grow's waiters should block
-	 * again until that grow's own trigger.
-	 *
-	 * Multi-waiter pattern: many workers can call WaitForGrowComplete
-	 * concurrently; the grow render command should Trigger() this event
-	 * enough times for all of them. We track the wait count atomically and
-	 * Trigger as many times as needed.
-	 */
-	FEvent* GrowDoneEvent = nullptr;
+	/** Notified each time bGrowing goes back to false; one Notify() wakes every thread in WaitForGrowComplete. */
+	UE::FEventCount GrowDoneEvent;
 
-	/**
-	 * Number of threads currently parked inside WaitForGrowComplete. The
-	 * grow-completion code uses this to Trigger() the auto-reset event the
-	 * right number of times (one trigger per blocked thread).
-	 */
-	std::atomic<int32> GrowWaiters{0};
+	/** Set once the 4 GB RHI limit Error has been logged; every tile that can't get a slot asks to grow again. */
+	std::atomic<bool> bLoggedGrowLimit{false};
 
 	TArray<FSlot> Slots;
 	TMap<TPair<int32, FIntPoint>, int32> OwnerKeyToSlot;
@@ -348,6 +375,7 @@ private:
 	// locks see consistent state.
 	FBufferRHIRef UploadBufferRef;
 	void* UploadBufferMapped = nullptr;
+	TSharedPtr<FTmvMediaUploadStaging, ESPMode::ThreadSafe> UploadStaging;
 	FBufferRHIRef ShaderAccessBufferRef;
 	FShaderResourceViewRHIRef ShaderResourceView;
 };
@@ -371,6 +399,9 @@ public:
 	UE_API void ReleaseOwner(const TSharedPtr<FTmvSharedTilePool, ESPMode::ThreadSafe>& InPool, FTmvSharedTilePool::FOwnerHandle InOwner);
 
 	UE_API void ReleaseAll(); // for shutdown
+
+	/** FTmvSharedTilePool::CopyDebugSnapshot of every live pool. */
+	UE_API void CopyDebugSnapshots(TArray<FTmvSharedTilePool::FDebugSnapshot>& OutSnapshots);
 
 private:
 	TMap<FTmvSharedTilePool::FKey, TSharedPtr<FTmvSharedTilePool, ESPMode::ThreadSafe>> Pools;

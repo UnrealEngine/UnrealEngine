@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "NearestNeighborModelInstance.h"
 
@@ -400,7 +401,7 @@ void UNearestNeighborModelInstance::RunNearestNeighborModel(float DeltaTime, flo
 	if (NumMorphTargets == NumNetworkWeights + 1 + TotalNumNeighbors)
 	{
 		InitInstanceData(NumMorphTargets);
-		bNeedsReset = PreviousWeights.Num() != NumMorphTargets;
+		bNeedsReset = bNeedsReset || PreviousWeights.Num() != NumMorphTargets;
 		if (bNeedsReset)
 		{
 			PreviousWeights.SetNumZeroed(NumMorphTargets);

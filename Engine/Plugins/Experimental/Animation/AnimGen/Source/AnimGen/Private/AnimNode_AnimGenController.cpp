@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "AnimNode_AnimGenController.h"
 
@@ -110,7 +111,7 @@ void FAnimNode_AnimGenController::Update_AnyThread(const FAnimationUpdateContext
 
 		check(ActiveController->AutoEncoder);
 		EncoderInference = ActiveController->AutoEncoder->EncoderNetwork->GetNetwork()->CreateInferenceObject(1);
-		DecoderInference = ActiveController->AutoEncoder->DecoderNetwork->GetNetwork()->CreateInferenceObject(1);
+		DecoderInference = ActiveController->AutoEncoder->DecoderNetwork->GetNetwork()->CreateInferenceObject(UE::AnimGen::Controller::PredictedPoseNum);
 
 		// Reset Pose State
 
@@ -118,7 +119,7 @@ void FAnimNode_AnimGenController::Update_AnyThread(const FAnimationUpdateContext
 
 		PrevPoseData.Resize(1, RequiredBoneNum, ActiveController->AutoEncoder->GetAttributeTypes(), ActiveController->AutoEncoder->GetAttributeNames());
 		CurrPoseData.Resize(1, RequiredBoneNum, ActiveController->AutoEncoder->GetAttributeTypes(), ActiveController->AutoEncoder->GetAttributeNames());
-		OutputPoseData.Resize(1, RequiredBoneNum, ActiveController->AutoEncoder->GetAttributeTypes(), ActiveController->AutoEncoder->GetAttributeNames());
+		OutputPoseData.Resize(UE::AnimGen::Controller::PredictedPoseNum, RequiredBoneNum, ActiveController->AutoEncoder->GetAttributeTypes(), ActiveController->AutoEncoder->GetAttributeNames());
 
 		ActiveController->AutoEncoder->SetDefaultPoseData(PrevPoseData.View(), ActiveController->AutoEncoder->AutoEncodedRequiredBoneIndices);
 		ActiveController->AutoEncoder->SetDefaultPoseData(CurrPoseData.View(), ActiveController->AutoEncoder->AutoEncodedRequiredBoneIndices);
@@ -129,16 +130,29 @@ void FAnimNode_AnimGenController::Update_AnyThread(const FAnimationUpdateContext
 		PoseVectorSize = ActiveController->AutoEncoder->GetPoseVectorSize();
 		EncodedPoseVectorSize = ActiveController->AutoEncoder->GetEncodingSize();
 
-		PoseVector.SetNumUninitialized({ 1, PoseVectorSize });
-		UnnormalizedEncodedPoseVector.SetNumUninitialized({ 1, EncodedPoseVectorSize });
+		PoseVector.SetNumUninitialized({ UE::AnimGen::Controller::PredictedPoseNum, PoseVectorSize });
+		UnnormalizedEncodedPoseVector.SetNumUninitialized({ UE::AnimGen::Controller::PredictedPoseNum, EncodedPoseVectorSize });
 		EncodedPoseVector.SetNumUninitialized({ 1, EncodedPoseVectorSize });
-		EncodedPoseVectorBlock.SetNumUninitialized({ 4, EncodedPoseVectorSize });
-		DenoiserInputVector.SetNumUninitialized({ 1, EncodedPoseVectorSize * 5 + EncodedControlVectorSize });
+		EncodedPoseVectorBlock.SetNumUninitialized({ UE::AnimGen::Controller::PredictedPoseNum, EncodedPoseVectorSize });
+		DenoiserInputVector.SetNumUninitialized({ 1, EncodedPoseVectorSize * (UE::AnimGen::Controller::PredictedPoseNum + 1) + EncodedControlVectorSize });
 		UE::Learning::Array::Zero(PoseVector);
 		UE::Learning::Array::Zero(UnnormalizedEncodedPoseVector);
 		UE::Learning::Array::Zero(EncodedPoseVector);
 		UE::Learning::Array::Zero(EncodedPoseVectorBlock);
 		UE::Learning::Array::Zero(DenoiserInputVector);
+
+		DebugDrawReferenceRootLocations.SetNumUninitialized({ UE::AnimGen::Controller::PredictedPoseNum });
+		DebugDrawReferenceRootRotations.SetNumUninitialized({ UE::AnimGen::Controller::PredictedPoseNum });
+
+		for (int32 PoseIdx = 0; PoseIdx < UE::AnimGen::Controller::PredictedPoseNum; PoseIdx++)
+		{
+			DebugDrawReferenceRootLocations[PoseIdx] = FVector::ZeroVector;
+			DebugDrawReferenceRootRotations[PoseIdx] = FQuat4f::Identity;
+		}
+
+		DebugDrawGlobalBoneData.Resize(UE::AnimGen::Controller::PredictedPoseNum, RequiredBoneNum);
+
+		ActiveController->AutoEncoder->GetRequiredBoneIndicesAndParents(DebugDrawBoneIndices, DebugDrawBoneParents);
 
 		// Pose Needs Reset
 
@@ -355,25 +369,25 @@ void FAnimNode_AnimGenController::Update_AnyThread(const FAnimationUpdateContext
 			PrevPoseData.RootData.RootScales[0] = (FVector3f)ComponentRootTransform.GetScale3D();
 		}
 
-		AutoEncoder->ToPoseVectors(PoseVector, CurrPoseData.ConstView(), AutoEncoder->AutoEncodedRequiredBoneIndices);
-		AutoEncoder->ClampPoseVectors(PoseVector);
-		AutoEncoder->NormalizePoseVectors(PoseVector);
+		AutoEncoder->ToPoseVectors(PoseVector.Slice(0, 1), CurrPoseData.ConstView(), AutoEncoder->AutoEncodedRequiredBoneIndices);
+		AutoEncoder->ClampPoseVectors(PoseVector.Slice(0, 1));
+		AutoEncoder->NormalizePoseVectors(PoseVector.Slice(0, 1));
 
 		// Encode Pose Vector
 
 		if (EncoderInference->GetInputSize() == PoseVector.Num<1>() &&
 			EncoderInference->GetOutputSize() == UnnormalizedEncodedPoseVector.Num<1>())
 		{
-			EncoderInference->Evaluate(UnnormalizedEncodedPoseVector, PoseVector);
+			EncoderInference->Evaluate(UnnormalizedEncodedPoseVector.Slice(0, 1), PoseVector.Slice(0, 1));
 		}
 		else
 		{
-			UE::Learning::Array::Zero(UnnormalizedEncodedPoseVector);
+			UE::Learning::Array::Zero(UnnormalizedEncodedPoseVector[0]);
 		}
 
 		// Normalize Encoded Pose Vector
 
-		ActiveController->NormalizeEncodedPoseVectors(EncodedPoseVector, UnnormalizedEncodedPoseVector);
+		ActiveController->NormalizeEncodedPoseVectors(EncodedPoseVector, UnnormalizedEncodedPoseVector.Slice(0, 1));
 		ActiveController->ClampNormalizedPoseVectorsInplace(EncodedPoseVector);
 	}
 
@@ -391,31 +405,46 @@ void FAnimNode_AnimGenController::Update_AnyThread(const FAnimationUpdateContext
 
 	// Evaluate Denoiser
 
-	if (DenoiserInputVector.Num() == LOD0Inference->GetInputSize() &&
+	float PoseIndex = 0.0f;
+
+	const bool bBlockPredictionValid =
+		DenoiserInputVector.Num() == LOD0Inference->GetInputSize() &&
 		DenoiserInputVector.Num() == LOD1Inference->GetInputSize() &&
 		DenoiserInputVector.Num() == LOD2Inference->GetInputSize() &&
 		EncodedPoseVectorBlock.Num() == LOD0Inference->GetOutputSize() &&
 		EncodedPoseVectorBlock.Num() == LOD1Inference->GetOutputSize() &&
-		EncodedPoseVectorBlock.Num() == LOD2Inference->GetOutputSize())
+		EncodedPoseVectorBlock.Num() == LOD2Inference->GetOutputSize();
+
+	if (bBlockPredictionValid)
 	{
 		if (bForceEvaluation || bPoseStateRequiresReset || EvaluationPeriodInFrames == 0.0f || (BlockTime + DeltaTime) * ActiveController->FrameRate.AsDecimal() >= EvaluationPeriodInFrames)
 		{
 			UE::Learning::Random::SampleClippedGaussianArray(EncodedPoseVectorBlock.Flatten(), RandomState, 0.0f, 1.0f, 3.0f);
 			ActiveController->ScaleSamplingNoiseInplace(EncodedPoseVectorBlock);
 
-			UE::Learning::Array::Copy(DenoiserInputVector[0].Slice(0 * EncodedPoseVectorSize, EncodedPoseVectorSize), EncodedPoseVector[0]);
-			UE::Learning::Array::Copy(DenoiserInputVector[0].Slice(1 * EncodedPoseVectorSize, EncodedPoseVectorSize), EncodedPoseVectorBlock[0]);
-			UE::Learning::Array::Copy(DenoiserInputVector[0].Slice(2 * EncodedPoseVectorSize, EncodedPoseVectorSize), EncodedPoseVectorBlock[1]);
-			UE::Learning::Array::Copy(DenoiserInputVector[0].Slice(3 * EncodedPoseVectorSize, EncodedPoseVectorSize), EncodedPoseVectorBlock[2]);
-			UE::Learning::Array::Copy(DenoiserInputVector[0].Slice(4 * EncodedPoseVectorSize, EncodedPoseVectorSize), EncodedPoseVectorBlock[3]);
-			UE::Learning::Array::Copy(DenoiserInputVector[0].Slice(5 * EncodedPoseVectorSize, EncodedControlVectorSize), EncodedControlVector[0]);
+			// [ CurrentPose | Noise(PredictedPoseNum) | EncodedControl ]
+
+			int32 InputOffset = 0;
+
+			UE::Learning::Array::Copy(DenoiserInputVector[0].Slice(InputOffset, EncodedPoseVectorSize), EncodedPoseVector[0]);
+			InputOffset += EncodedPoseVectorSize;
+
+			for (int32 PoseIdx = 0; PoseIdx < UE::AnimGen::Controller::PredictedPoseNum; PoseIdx++)
+			{
+				UE::Learning::Array::Copy(DenoiserInputVector[0].Slice(InputOffset, EncodedPoseVectorSize), EncodedPoseVectorBlock[PoseIdx]);
+				InputOffset += EncodedPoseVectorSize;
+			}
+
+			UE::Learning::Array::Copy(DenoiserInputVector[0].Slice(InputOffset, EncodedControlVectorSize), EncodedControlVector[0]);
+
+			const TLearningArrayShape<2> BlockOutputShape = { 1, UE::AnimGen::Controller::PredictedPoseNum * EncodedPoseVectorSize };
 
 			switch (LODLevel)
 			{
 			default:
-			case 0: LOD0Inference->Evaluate(TLearningArrayView<2, float>(EncodedPoseVectorBlock.GetData(), { 1, 4 * EncodedPoseVectorSize }), DenoiserInputVector); break;
-			case 1: LOD1Inference->Evaluate(TLearningArrayView<2, float>(EncodedPoseVectorBlock.GetData(), { 1, 4 * EncodedPoseVectorSize }), DenoiserInputVector); break;
-			case 2: LOD2Inference->Evaluate(TLearningArrayView<2, float>(EncodedPoseVectorBlock.GetData(), { 1, 4 * EncodedPoseVectorSize }), DenoiserInputVector); break;
+			case 0: LOD0Inference->Evaluate(TLearningArrayView<2, float>(EncodedPoseVectorBlock.GetData(), BlockOutputShape), DenoiserInputVector); break;
+			case 1: LOD1Inference->Evaluate(TLearningArrayView<2, float>(EncodedPoseVectorBlock.GetData(), BlockOutputShape), DenoiserInputVector); break;
+			case 2: LOD2Inference->Evaluate(TLearningArrayView<2, float>(EncodedPoseVectorBlock.GetData(), BlockOutputShape), DenoiserInputVector); break;
 			}
 
 			BlockTime = DeltaTime;
@@ -427,42 +456,42 @@ void FAnimNode_AnimGenController::Update_AnyThread(const FAnimationUpdateContext
 
 		// Interpolate / Extrapolate using BlockTime
 
-		const float PoseIndex = BlockTime * ActiveController->FrameRate.AsDecimal();
+		PoseIndex = BlockTime * ActiveController->FrameRate.AsDecimal();
 
-		if (PoseIndex <= 1.0f)
 		{
-			UE::AnimDatabase::Math::LerpToTargetInplace(
-				EncodedPoseVector[0],
-				EncodedPoseVectorBlock[0],
-				FMath::Clamp(PoseIndex, 0.0f, 1.0f));
-		}
-		else if (PoseIndex > 1.0f && PoseIndex <= 2.0f)
-		{
-			UE::AnimDatabase::Math::ArrayInterpolateLinear(
-				EncodedPoseVector[0],
-				EncodedPoseVectorBlock[0],
-				EncodedPoseVectorBlock[1],
-				FMath::Clamp(PoseIndex - 1.0f, 0.0f, 1.0f));
-		}
-		else if (PoseIndex > 2.0f && PoseIndex <= 4.0f)
-		{
-			UE::AnimDatabase::Math::ArrayInterpolateLinear(
-				EncodedPoseVector[0],
-				EncodedPoseVectorBlock[1],
-				EncodedPoseVectorBlock[2],
-				FMath::Clamp((PoseIndex - 2.0f) / 2.0f, 0.0f, 1.0f));
-		}
-		else if (PoseIndex > 4.0f && PoseIndex <= 8.0f)
-		{
-			UE::AnimDatabase::Math::ArrayInterpolateLinear(
-				EncodedPoseVector[0],
-				EncodedPoseVectorBlock[2],
-				EncodedPoseVectorBlock[3],
-				FMath::Clamp((PoseIndex - 4.0f) / 4.0f, 0.0f, 1.0f));
-		}
-		else
-		{
-			UE::Learning::Array::Copy(EncodedPoseVector[0], EncodedPoseVectorBlock[3]);
+			int32 BlockIdx = 0;
+			while (BlockIdx < UE::AnimGen::Controller::PredictedPoseNum &&
+				PoseIndex > (float)UE::AnimGen::Controller::PredictedPoseFrameOffsets[BlockIdx])
+			{
+				BlockIdx++;
+			}
+
+			if (BlockIdx == UE::AnimGen::Controller::PredictedPoseNum)
+			{
+				UE::Learning::Array::Copy(EncodedPoseVector[0], EncodedPoseVectorBlock[UE::AnimGen::Controller::PredictedPoseNum - 1]);
+			}
+			else
+			{
+				const float BlockStartFrame = BlockIdx == 0 ? 0.0f : (float)UE::AnimGen::Controller::PredictedPoseFrameOffsets[BlockIdx - 1];
+				const float BlockEndFrame = (float)UE::AnimGen::Controller::PredictedPoseFrameOffsets[BlockIdx];
+				const float BlockAlpha = FMath::Clamp((PoseIndex - BlockStartFrame) / (BlockEndFrame - BlockStartFrame), 0.0f, 1.0f);
+
+				if (BlockIdx == 0)
+				{
+					UE::AnimDatabase::Math::LerpToTargetInplace(
+						EncodedPoseVector[0],
+						EncodedPoseVectorBlock[0],
+						BlockAlpha);
+				}
+				else
+				{
+					UE::AnimDatabase::Math::ArrayInterpolateLinear(
+						EncodedPoseVector[0],
+						EncodedPoseVectorBlock[BlockIdx - 1],
+						EncodedPoseVectorBlock[BlockIdx],
+						BlockAlpha);
+				}
+			}
 		}
 
 		// Clamp in-place
@@ -472,16 +501,16 @@ void FAnimNode_AnimGenController::Update_AnyThread(const FAnimationUpdateContext
 
 	// Evaluate Decoder
 
-	ActiveController->DenormalizeEncodedPoseVectors(UnnormalizedEncodedPoseVector, EncodedPoseVector);
+	ActiveController->DenormalizeEncodedPoseVectors(UnnormalizedEncodedPoseVector.Slice(0, 1), EncodedPoseVector);
 
 	if (DecoderInference->GetInputSize() == UnnormalizedEncodedPoseVector.Num<1>() &&
 		DecoderInference->GetOutputSize() == PoseVector.Num<1>())
 	{
-		DecoderInference->Evaluate(PoseVector, UnnormalizedEncodedPoseVector);
+		DecoderInference->Evaluate(PoseVector.Slice(0, 1), UnnormalizedEncodedPoseVector.Slice(0, 1));
 	}
 	else
 	{
-		UE::Learning::Array::Zero(PoseVector);
+		UE::Learning::Array::Zero(PoseVector[0]);
 	}
 
 	// Update Previous Pose
@@ -492,32 +521,33 @@ void FAnimNode_AnimGenController::Update_AnyThread(const FAnimationUpdateContext
 
 	const FTransform ComponentTransform = Context.AnimInstanceProxy->GetComponentTransform();
 
-	AutoEncoder->DenormalizePoseVectors(PoseVector);
-	AutoEncoder->ClampPoseVectors(PoseVector);
-	AutoEncoder->FromPoseVectors(OutputPoseData.View(), PoseVector,
+	AutoEncoder->DenormalizePoseVectors(PoseVector.Slice(0, 1));
+	AutoEncoder->ClampPoseVectors(PoseVector.Slice(0, 1));
+	AutoEncoder->FromPoseVectors(OutputPoseData.Slice(0, 1), PoseVector.Slice(0, 1),
 		{ ComponentTransform.GetLocation() },
 		{ (FQuat4f)ComponentTransform.GetRotation() },
 		ActiveController->AutoEncoder->AutoEncodedRequiredBoneIndices);
 
-	CurrPoseData.RootData = OutputPoseData.RootData;
+	UE::AnimDatabase::PoseData::Copy(CurrPoseData.RootData.View(), OutputPoseData.RootData.ConstSlice(0, 1));
 
 	if (bPoseStateRequiresReset)
 	{
-		CurrPoseData.LocalBoneData = OutputPoseData.LocalBoneData;
-		CurrPoseData.AttributeData = OutputPoseData.AttributeData;
+		UE::AnimDatabase::PoseData::Copy(CurrPoseData.LocalBoneData.View(), OutputPoseData.LocalBoneData.ConstSlice(0, 1));
+		UE::AnimDatabase::PoseData::Copy(CurrPoseData.AttributeData.View(), OutputPoseData.AttributeData.ConstSlice(0, 1));
 	}
 	else
 	{
 		UE::AnimDatabase::PoseData::DampInplaceUsingAdaptiveVelocityIntegrationMix(
 			CurrPoseData.LocalBoneData.View(),
-			OutputPoseData.LocalBoneData.ConstView(),
+			OutputPoseData.LocalBoneData.ConstSlice(0, 1),
 			DeltaTime,
 			MinPoseSmoothingTime,
-			MaxPoseSmoothingTime);
+			MaxPoseSmoothingTime,
+			VelocitySmoothingTime);
 
 		UE::AnimDatabase::PoseData::DampAttributesInPlace(
 			CurrPoseData.AttributeData.View(),
-			OutputPoseData.AttributeData.ConstView(),
+			OutputPoseData.AttributeData.ConstSlice(0, 1),
 			DeltaTime,
 			AttributeSmoothingTime);
 	}
@@ -525,6 +555,120 @@ void FAnimNode_AnimGenController::Update_AnyThread(const FAnimationUpdateContext
 	// Update Delta Time
 
 	PoseDeltaTime = DeltaTime;
+
+	// Debug Draw
+
+	if (bDebugDrawPredictionBlock && bBlockPredictionValid &&
+		DecoderInference->GetInputSize() == UnnormalizedEncodedPoseVector.Num<1>() &&
+		DecoderInference->GetOutputSize() == PoseVector.Num<1>())
+	{
+		const FDebugDrawer Drawer = FDebugDrawer::MakeDebugDrawer(Context.AnimInstanceProxy);
+
+		FDrawDebugSkeletonSettings SkeletonSettings;
+		SkeletonSettings.bDrawSimpleSkeleton = true;
+		SkeletonSettings.BoneRadius = DebugDrawThickness;
+
+		UE::AnimDatabase::PoseData::ForwardKinematics(
+			DebugDrawGlobalBoneData.Slice(0, 1),
+			CurrPoseData.LocalBoneData.ConstView(),
+			CurrPoseData.RootData.ConstView(),
+			DebugDrawBoneParents);
+
+		UDrawDebugLibrary::DrawDebugSkeletonArrayView(
+			Drawer,
+			CurrPoseData.RootData.RootLocations[0],
+			CurrPoseData.RootData.RootRotations[0],
+			DebugDrawGlobalBoneData.BoneLocations[0],
+			DebugDrawGlobalBoneData.BoneRotations[0],
+			DebugDrawBoneIndices,
+			DebugDrawBoneParents,
+			DebugDrawCurrentPoseColor,
+			false,
+			SkeletonSettings);
+
+		ActiveController->DenormalizeEncodedPoseVectors(UnnormalizedEncodedPoseVector, EncodedPoseVectorBlock);
+
+		DecoderInference->Evaluate(PoseVector, UnnormalizedEncodedPoseVector);
+
+		AutoEncoder->DenormalizePoseVectors(PoseVector);
+		AutoEncoder->ClampPoseVectors(PoseVector);
+
+		AutoEncoder->FromPoseVectors(
+			OutputPoseData.View(),
+			PoseVector,
+			DebugDrawReferenceRootLocations,
+			DebugDrawReferenceRootRotations,
+			AutoEncoder->AutoEncodedRequiredBoneIndices);
+
+		// Integrate root velocities
+		
+		const FVector3f CurrentLocalRootLinearVelocity = CurrPoseData.RootData.RootRotations[0].UnrotateVector(CurrPoseData.RootData.RootLinearVelocities[0]);
+		const FVector3f CurrentLocalRootAngularVelocity = CurrPoseData.RootData.RootRotations[0].UnrotateVector(CurrPoseData.RootData.RootAngularVelocities[0]);
+
+		const float FrameRate = ActiveController->FrameRate.AsDecimal();
+
+		FTransform PredictedRootTransform = FTransform(
+			((FQuat)CurrPoseData.RootData.RootRotations[0]).GetNormalized(),
+			CurrPoseData.RootData.RootLocations[0]);
+
+		float SegmentStartFrame = 0.0f;
+		FVector3f SegmentStartLinearVelocity = CurrentLocalRootLinearVelocity;
+		FVector3f SegmentStartAngularVelocity = CurrentLocalRootAngularVelocity;
+
+		int32 FirstDrawnPoseIdx = UE::AnimGen::Controller::PredictedPoseNum;
+
+		for (int32 PoseIdx = 0; PoseIdx < UE::AnimGen::Controller::PredictedPoseNum; PoseIdx++)
+		{
+			const float SegmentEndFrame = FMath::Max((float)UE::AnimGen::Controller::PredictedPoseFrameOffsets[PoseIdx] - PoseIndex, 0.0f);
+
+			if (SegmentEndFrame > SegmentStartFrame)
+			{
+				const FVector3f SegmentEndLinearVelocity = OutputPoseData.RootData.RootLinearVelocities[PoseIdx];
+				const FVector3f SegmentEndAngularVelocity = OutputPoseData.RootData.RootAngularVelocities[PoseIdx];
+
+				const float SegmentDeltaTime = (SegmentEndFrame - SegmentStartFrame) / FrameRate;
+
+				PredictedRootTransform = FTransform(
+					FQuat::MakeFromRotationVector(0.5 * SegmentDeltaTime * (FVector)(SegmentStartAngularVelocity + SegmentEndAngularVelocity)),
+					0.5 * SegmentDeltaTime * (FVector)(SegmentStartLinearVelocity + SegmentEndLinearVelocity)) * PredictedRootTransform;
+
+				SegmentStartFrame = SegmentEndFrame;
+				SegmentStartLinearVelocity = SegmentEndLinearVelocity;
+				SegmentStartAngularVelocity = SegmentEndAngularVelocity;
+
+				FirstDrawnPoseIdx = FMath::Min(FirstDrawnPoseIdx, PoseIdx);
+			}
+
+			OutputPoseData.RootData.RootLocations[PoseIdx] = PredictedRootTransform.GetLocation();
+			OutputPoseData.RootData.RootRotations[PoseIdx] = ((FQuat4f)PredictedRootTransform.GetRotation()).GetNormalized();
+		}
+
+		UE::AnimDatabase::PoseData::ForwardKinematics(
+			DebugDrawGlobalBoneData.View(),
+			OutputPoseData.LocalBoneData.ConstView(),
+			OutputPoseData.RootData.ConstView(),
+			DebugDrawBoneParents);
+
+		for (int32 PoseIdx = FirstDrawnPoseIdx; PoseIdx < UE::AnimGen::Controller::PredictedPoseNum; PoseIdx++)
+		{
+			const FLinearColor PoseColor = FMath::Lerp(
+				DebugDrawCurrentPoseColor,
+				DebugDrawFuturePoseColor,
+				(float)(PoseIdx + 1) / (float)UE::AnimGen::Controller::PredictedPoseNum);
+
+			UDrawDebugLibrary::DrawDebugSkeletonArrayView(
+				Drawer,
+				OutputPoseData.RootData.RootLocations[PoseIdx],
+				OutputPoseData.RootData.RootRotations[PoseIdx],
+				DebugDrawGlobalBoneData.BoneLocations[PoseIdx],
+				DebugDrawGlobalBoneData.BoneRotations[PoseIdx],
+				DebugDrawBoneIndices,
+				DebugDrawBoneParents,
+				PoseColor,
+				false,
+				SkeletonSettings);
+		}
+	}
 
 	// Write Anim Notifies
 
@@ -568,8 +712,8 @@ void FAnimNode_AnimGenController::Update_AnyThread(const FAnimationUpdateContext
 		if (bPrevTimeUntilEventKnown &&
 			bCurrTimeUntilEventKnown &&
 			PrevTimeUntilEvent > AnimNotifyOutput.Apprehension &&
-			CurrTimeUntilEvent < AnimNotifyOutput.Apprehension &&
-			FMath::Abs(PrevTimeUntilEvent - CurrTimeUntilEvent) < 0.1f)
+			CurrTimeUntilEvent <= AnimNotifyOutput.Apprehension &&
+			FMath::Abs((PrevTimeUntilEvent - CurrTimeUntilEvent) - DeltaTime) < 0.1f)
 		{
 			FAnimNotifyEvent& NotifyEvent = AnimNotifyEvents.AddDefaulted_GetRef();
 			NotifyEvent.Notify = AnimNotifyOutput.AnimNotify;
@@ -869,7 +1013,7 @@ void FAnimNode_AnimGenController::Evaluate_AnyThread(FPoseContext& Output)
 					{
 						FIntegerAnimationAttribute* Attr = Output.CustomAttributes.FindOrAdd<FIntegerAnimationAttribute>(AttributeId);
 						Attr->Value = CurrPoseData.AttributeData.GetAttributeActive(0, AttributeIdx) ? 1 : 0;
-						break;
+						continue;
 					}
 					else if (CurrPoseData.AttributeData.GetAttributeActive(0, AttributeIdx))
 					{

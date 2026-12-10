@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "ComposurePostMoveSettingsPropertyTrackEditor.h"
 #include "MovieScene/MovieSceneComposurePostMoveSettingsSection.h"
@@ -164,7 +165,7 @@ void FComposurePostMoveSettingsPropertyTrackEditor::ImportPostMoveSettings(FStri
 	FScopedTransaction ImportPostMoveSettingsTransaction(NSLOCTEXT("PostMoveSettingsPropertyTrackEditor", "ImportTransaction", "Import post move settings from file"));
 	PostMoveSettingsTrack->Modify();
 	PostMoveSettingsTrack->RemoveAllAnimationData();
-	PostMoveSettingsTrack->AddSection(*PostMoveSettingsSection);
+	PostMoveSettingsTrack->UMovieSceneTrack::AddSection(*PostMoveSettingsSection);
 	GetSequencer()->NotifyMovieSceneDataChanged(EMovieSceneDataChangeType::MovieSceneStructureItemsChanged);
 }
 

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 	MacPlatformProcess.mm: Mac implementations of Process functions
@@ -697,23 +698,45 @@ namespace UE::Mac
 				return SigInfo.si_pid;
 			};
 			
-			auto Reap = [](pid_t PId) -> bool
+			// Returns waitpid's result: the pid if reaped, 0 if it has not exited yet, -1 with OutErrNo set otherwise.
+			auto Reap = [](pid_t PId, int& OutErrNo) -> pid_t
 			{
+				if (PId <= 0)
+				{
+					// waitpid would read these as "my process group" or "any child" and collect something we never spawned.
+					OutErrNo = EINVAL;
+					return -1;
+				}
+
 				do
 				{
 					if (pid_t Result = waitpid(PId, nullptr, WNOHANG); Result >= 0)
 					{
+						OutErrNo = 0;
 						return Result;
 					}
 				}
 				while (errno == EINTR);
-				return false;
+				OutErrNo = errno;
+				return -1;
+			};
+
+			// Only ECHILD proves the child is gone for good; on any other failure it stays tracked for a later attempt.
+			auto WasCollectedElsewhere = [](pid_t ReapResult, int ErrNo) -> bool
+			{
+				return ReapResult < 0 && ErrNo == ECHILD;
 			};
 			
+			int64 CollectedElsewhereCount = 0;
+			int64 NextReapFailureReport = 1;
+
 			for (;;)
 			{
 				AcquireProcessReaper();
 				
+				pid_t LostPId = 0;
+				int LostErrNo = 0;
+
 				while (pid_t PId = Get())
 				{
 					verify(pthread_mutex_lock(&ProcessesToReapMutex) == 0);
@@ -722,11 +745,21 @@ namespace UE::Mac
 						verify(pthread_mutex_unlock(&ProcessesToReapMutex) == 0);
 					};
 
-					if (!ProcessesToReap.Remove(PId))
+					if (!ProcessesToReap.Contains(PId))
 					{
 						for (TSet<pid_t>::TIterator Iterator = ProcessesToReap.CreateIterator(); Iterator; ++Iterator)
 						{
-							if (Reap(*Iterator))
+							int SweepErrNo = 0;
+							const pid_t SweepResult = Reap(*Iterator, SweepErrNo);
+							const bool bSweptAway = WasCollectedElsewhere(SweepResult, SweepErrNo);
+							if (bSweptAway)
+							{
+								++CollectedElsewhereCount;
+								LostPId = *Iterator;
+								LostErrNo = SweepErrNo;
+							}
+
+							if (SweepResult > 0 || bSweptAway)
 							{
 								Iterator.RemoveCurrent();
 							}
@@ -734,7 +767,34 @@ namespace UE::Mac
 						break;
 					}
 
-					verify(Reap(PId));
+					int ErrNo = 0;
+					const pid_t ReapResult = Reap(PId, ErrNo);
+					const bool bCollectedElsewhere = WasCollectedElsewhere(ReapResult, ErrNo);
+					if (ReapResult <= 0 && !bCollectedElsewhere)
+					{
+						// Get() reports this pid until it is collected, so stop draining rather than retrying it in a tight loop.
+						break;
+					}
+
+					ProcessesToReap.Remove(PId);
+
+					if (bCollectedElsewhere)
+					{
+						++CollectedElsewhereCount;
+						LostPId = PId;
+						LostErrNo = ErrNo;
+					}
+				}
+
+				// Anything else sharing this process can reap our children or suppress SIGCHLD, so losing one is not ours
+				// to assert on. Reported outside the lock, and at each order of magnitude so a bulk collector still shows up.
+				if (LostPId != 0 && CollectedElsewhereCount >= NextReapFailureReport)
+				{
+					NextReapFailureReport = CollectedElsewhereCount * 10;
+
+					// This thread is never joined and outlives the log system, so route around it instead of testing for it.
+					FPlatformMisc::LowLevelOutputDebugStringf(TEXT("Child %d could not be reaped (errno=%d); something else in this process collected it first (%lld so far).\n"),
+						static_cast< int32 >(LostPId), LostErrNo, CollectedElsewhereCount);
 				}
 			}
 		}, nullptr) == 0);

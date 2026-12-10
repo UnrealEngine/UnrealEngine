@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -60,9 +61,6 @@ class UNiagaraStackSimulationStageGroup : public UNiagaraStackScriptItemGroup
 	GENERATED_BODY()
 
 public:
-	DECLARE_DELEGATE(FOnModifiedSimulationStages);
-
-public:
 	NIAGARAEDITOR_API void Initialize(
 		FRequiredEntryData InRequiredEntryData,
 		TSharedRef<FNiagaraScriptViewModel> InScriptViewModel,
@@ -70,7 +68,6 @@ public:
 
 	NIAGARAEDITOR_API UNiagaraSimulationStageBase* GetSimulationStage() const;
 	const TObjectPtr<UNiagaraStackSimulationStagePropertiesItem>& GetSimulationStagePropertiesItem() const { return SimulationStageProperties; }
-	NIAGARAEDITOR_API void SetOnModifiedSimulationStages(FOnModifiedSimulationStages OnModifiedSimulationStages);
 
 	virtual bool SupportsDelete() const override { return true; }
 	NIAGARAEDITOR_API virtual bool TestCanDeleteWithMessage(FText& OutCanDeleteMessage) const override;
@@ -108,14 +105,10 @@ private:
 
 	NIAGARAEDITOR_API bool HasBaseSimulationStage() const;
 
-	void StageAdded(FGuid AddedEventHandlerId, UNiagaraSimulationStageBase* AddedSimulationStage) const;
-	
 private:
 	TWeakObjectPtr<UNiagaraSimulationStageBase> SimulationStage;
 
 	mutable TOptional<bool> bHasBaseSimulationStageCache;
-
-	FOnModifiedSimulationStages OnModifiedSimulationStagesDelegate;
 
 	UPROPERTY()
 	TObjectPtr<UNiagaraStackSimulationStagePropertiesItem> SimulationStageProperties;

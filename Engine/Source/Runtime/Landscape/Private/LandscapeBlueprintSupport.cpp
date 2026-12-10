@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 	LandscapeBlueprintSupport.cpp: Landscape blueprint functions
@@ -100,6 +101,7 @@ void ALandscapeProxy::EditorSetLandscapeMaterial(UMaterialInterface* NewLandscap
 #if WITH_EDITOR
 	if (!GetWorld()->IsGameWorld())
 	{
+		Modify();
 		LandscapeMaterial = NewLandscapeMaterial;
 		FPropertyChangedEvent PropertyChangedEvent(FindFieldChecked<FProperty>(GetClass(), FName("LandscapeMaterial")));
 		PostEditChangeProperty(PropertyChangedEvent);

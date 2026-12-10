@@ -1,4 +1,5 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -9,11 +10,9 @@
 class IRigVMRuntimeAssetInterface;
 struct FRigVMExternalVariableRuntimeData;
 struct FRigVMExternalVariableDef;
-struct FUAFInstanceVariableContainerProxy;
 struct FAnimNextModuleInstance;
 struct FUAFAssetInstance;
 struct FUAFInstanceVariableData;
-struct FUAFInstanceVariableDataProxy;
 struct FAnimNextParamType;
 struct FUAFRigVMComponent;
 
@@ -23,6 +22,11 @@ namespace UE::UAF
 	struct FVariableOverrides;
 	struct FStructDataCache;
 	struct FUAFTrace;
+}
+
+namespace UE::UAF::Tests
+{
+	struct FInternalVariableRegistryTestFixture;
 }
 
 // A 'shared' variable container, either a user-defined FInstancedPropertyBag or a natively-defined struct wrapped in a FInstancedStruct
@@ -44,12 +48,11 @@ private:
 	friend FUAFInstanceVariableData;
 	friend FUAFAssetInstance;
 	friend FAnimNextModuleInstance;
-	friend FUAFInstanceVariableContainerProxy;
-	friend FUAFInstanceVariableDataProxy;
 	template<typename, ESPMode>
 	friend class SharedPointerInternals::TIntrusiveReferenceController;
 	friend UE::UAF::FUAFTrace;
 	friend FUAFRigVMComponent;
+	friend struct UE::UAF::Tests::FInternalVariableRegistryTestFixture;
 
 	// Construct from struct data, copying the defaults. Optional overrides provided.
 	explicit FUAFInstanceVariableContainer(const FUAFAssetInstance& InHostInstance, const UScriptStruct* InStruct, const TSharedPtr<const UE::UAF::FVariableOverridesCollection>& InOverrides = nullptr, int32 InOverridesIndex = INDEX_NONE);
@@ -60,8 +63,11 @@ private:
 	// Construct from a IRigVMRuntimeAssetInterface, copying the variables. Optional overrides provided.
 	explicit FUAFInstanceVariableContainer(const FUAFAssetInstance& InHostInstance, const IRigVMRuntimeAssetInterface* InAsset, const TSharedPtr<const UE::UAF::FVariableOverridesCollection>& InOverrides = nullptr, int32 InOverridesIndex = INDEX_NONE);
 
+	// Construct from generic UObject, copying the variables. Optional overrides provided.
+	explicit FUAFInstanceVariableContainer(const FUAFAssetInstance& InHostInstance, const UObject* InAsset, const TSharedPtr<const UE::UAF::FVariableOverridesCollection>& InOverrides = nullptr, int32 InOverridesIndex = INDEX_NONE);
+
 	// Gets the value of the specified variable. If the type does not match exactly then a conversion will be attempted.
-	EPropertyBagResult GetVariable(int32 InVariableIndex, const FAnimNextParamType& InType, TArrayView<uint8> OutResult) const;
+	EPropertyBagResult GetVariable(int32 InVariableIndex, const FAnimNextParamType& InType, TArrayView<uint8> OutResult, const FProperty* InDestProperty = nullptr) const;
 
 	// Access the memory of the variable directly. Type must match strictly, no conversions are performed
 	EPropertyBagResult AccessVariable(int32 InVariableIndex, const FAnimNextParamType& InType, TArrayView<uint8>& OutResult);
@@ -83,6 +89,15 @@ private:
 
 	// Get the name of the underlying object (asset, struct etc) that this instance variable container is initialized from
 	FName GetFName() const;
+
+public:
+	// Get the asset/struct/interface object this container's variables come from, if any
+	const UObject* GetSourceObject() const;
+
+	// Find the index of a variable by name, INDEX_NONE if not present
+	int32 FindVariableIndex(FName InName) const;
+
+private:
 
 #if WITH_EDITOR
 	// Used during compilation, migrate all variables to new bags according to new defaults.

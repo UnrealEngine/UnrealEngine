@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -24,6 +25,7 @@ public:
 	virtual bool CanGetDeviceParametersFromJson() override { return true; }
 	virtual const EShaderPlatform GetPreviewShaderPlatform() override;
 	virtual void SetSelectorProperties(const TMap<FString, FString>& InSelectorProperties) override;
+	virtual TMap<FString, FString> GetSelectorProperties() const override;
 	virtual bool GetSelectorPropertyValue(const FName& PropertyType, FString& PropertyValueOUT) override;
 #endif
 	//~ End IDeviceProfileSelectorModule Interface

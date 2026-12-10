@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "SMVVMSourceSelector.h"
 
@@ -247,6 +248,12 @@ void SBindingContextSelector::Refresh()
 			{
 				ViewModelSources.Add(FBindingSource::CreateForViewModel(WidgetBlueprint.Get(), ViewModel));
 			}
+		}
+
+		TArray<FMVVMBlueprintViewModelContext> InheritedViewModels = EditorSubsystem->GetInheritedViewModels(WidgetBlueprint.Get());
+		for (const FMVVMBlueprintViewModelContext& ViewModel : InheritedViewModels)
+		{
+			ViewModelSources.Add(FBindingSource::CreateForViewModel(WidgetBlueprint.Get(), ViewModel));
 		}
 	}
 

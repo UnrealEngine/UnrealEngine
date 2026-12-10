@@ -1,4 +1,5 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Retargeter/IKRetargetOverrides.h"
 
@@ -479,6 +480,87 @@ FProperty* FRetargetOpPropertyOverride::FindProperty(const UStruct* InStruct, co
 	}
 
 	return nullptr;
+}
+
+bool FRetargetOpPropertyOverride::RedirectRenamedProperties(const UStruct* InSettingsStruct)
+{
+	if (!InSettingsStruct || PropertyPath.IsEmpty())
+	{
+		return false;
+	}
+
+	TArray<FString> Parts;
+	PropertyPath.ParseIntoArray(Parts, TEXT("->"), true);
+
+	const UStruct* CurrentStruct = InSettingsStruct;
+	bool bChanged = false;
+	for (FString& Part : Parts)
+	{
+		// split off any array index like "Chains[0]"
+		FString Name = Part;
+		FString IndexSuffix;
+		int32 BracketIndex = INDEX_NONE;
+		if (Part.EndsWith(TEXT("]")) && Part.FindChar(TEXT('['), BracketIndex))
+		{
+			Name = Part.Left(BracketIndex);
+			IndexSuffix = Part.Mid(BracketIndex);
+		}
+
+		const FProperty* Property = CurrentStruct->FindPropertyByName(*Name);
+		if (!Property)
+		{
+			// the property may have been renamed. The redirect is declared on the struct that owns the property
+			// which can be a base of the struct that the path is relative to
+			for (const UStruct* Search = CurrentStruct; Search && !Property; Search = Search->GetSuperStruct())
+			{
+				const FName NewName = FProperty::FindRedirectedPropertyName(Search, FName(*Name));
+				if (!NewName.IsNone())
+				{
+					Property = CurrentStruct->FindPropertyByName(NewName);
+					if (Property)
+					{
+						Part = NewName.ToString() + IndexSuffix;
+						bChanged = true;
+					}
+				}
+			}
+		}
+
+		if (!Property)
+		{
+			break; // cannot resolve this part, leave the rest of the path untouched
+		}
+
+		// descend into nested structs and arrays of structs
+		if (const FStructProperty* StructProperty = CastField<FStructProperty>(Property))
+		{
+			CurrentStruct = StructProperty->Struct;
+		}
+		else if (const FArrayProperty* ArrayProperty = CastField<FArrayProperty>(Property))
+		{
+			if (const FStructProperty* InnerStructProperty = CastField<FStructProperty>(ArrayProperty->Inner))
+			{
+				CurrentStruct = InnerStructProperty->Struct;
+			}
+		}
+	}
+
+	if (bChanged)
+	{
+		PropertyPath = FString::Join(Parts, TEXT("->"));
+		PropertyPathHash = GetTypeHash(PropertyPath);
+	}
+	return bChanged;
+}
+
+bool FRetargetOpOverrides::RedirectRenamedProperties(const UStruct* InSettingsStruct)
+{
+	bool bChanged = false;
+	for (FRetargetOpPropertyOverride& PropertyOverride : PropertyOverrides)
+	{
+		bChanged |= PropertyOverride.RedirectRenamedProperties(InSettingsStruct);
+	}
+	return bChanged;
 }
 
 bool FRetargetOpOverrides::AddPropertyOverride(

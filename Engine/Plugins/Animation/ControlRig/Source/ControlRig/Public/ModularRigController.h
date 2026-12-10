@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -28,8 +29,11 @@ class UModularRigController : public UObject
 	FModularRigModifiedEvent ModifiedEvent;
 	bool bSuspendNotifications;
 
+	UE_DEPRECATED(5.9, "Use AddModuleFromAssetReference instead.")
 	UFUNCTION(BlueprintCallable, Category = "Control Rig | Modules", meta=(DeprecatedFunction, DeprecationMessage="Use AddModuleFromAssetReference"))
 	UE_API FName AddModule(const FName& InModuleName, TSubclassOf<UControlRig> InClass, const FName& InParentModuleName, bool bSetupUndo = true);
+
+	UFUNCTION(BlueprintCallable, Category = "Control Rig | Modules")
 	UE_API FName AddModuleFromAssetReference(const FName& InModuleName, FControlRigAssetStrongReference InHandle, const FName& InParentModuleName, bool bSetupUndo = true);
 
 	UFUNCTION(BlueprintCallable, Category = "Control Rig | Modules")
@@ -39,17 +43,20 @@ class UModularRigController : public UObject
 	UE_API bool CanConnectConnectorToElements(const FRigElementKey& InConnectorKey, const TArray<FRigElementKey>& InTargetKeys, FText& OutErrorMessage);
 
 	UFUNCTION(BlueprintCallable, Category = "Control Rig | Modules")
-	UE_API bool ConnectConnectorToElement(const FRigElementKey& InConnectorKey, const FRigElementKey& InTargetKey, bool bSetupUndo = true, bool bAutoResolveOtherConnectors = true, bool bCheckValidConnection = true);
+	UE_API TArray<FRigElementKey> FilterTargetsForConnector(const FRigElementKey& InConnectorKey, const TArray<FRigElementKey>& InTargetKeys);
 
 	UFUNCTION(BlueprintCallable, Category = "Control Rig | Modules")
-	UE_API bool ConnectConnectorToElements(const FRigElementKey& InConnectorKey, const TArray<FRigElementKey>& InTargetKeys, bool bSetupUndo = true, bool bAutoResolveOtherConnectors = true, bool bCheckValidConnection = true);
+	UE_API bool ConnectConnectorToElement(FRigElementKey InConnectorKey, const FRigElementKey& InTargetKey, bool bSetupUndo = true, bool bAutoResolveOtherConnectors = true, bool bCheckValidConnection = true);
 
 	UFUNCTION(BlueprintCallable, Category = "Control Rig | Modules")
-	UE_API bool AddTargetToArrayConnector(const FRigElementKey& InConnectorKey, const FRigElementKey& InTargetKey, bool bSetupUndo = true, bool bAutoResolveOtherConnectors = true, bool bCheckValidConnection = true);
+	UE_API bool ConnectConnectorToElements(FRigElementKey InConnectorKey, const TArray<FRigElementKey>& InTargetKeys, bool bSetupUndo = true, bool bAutoResolveOtherConnectors = true, bool bCheckValidConnection = true);
 
 	UFUNCTION(BlueprintCallable, Category = "Control Rig | Modules")
-	UE_API bool DisconnectConnector(const FRigElementKey& InConnectorKey, bool bDisconnectSubModules = false, bool bSetupUndo = true);
-	UE_API bool DisconnectConnector_Internal(const FRigElementKey& InConnectorKey, bool bDisconnectSubModules = false, TMap<FRigElementKey, TArray<FRigElementKey>>*OutRemovedConnections = nullptr, bool bSetupUndo = true);
+	UE_API bool AddTargetToArrayConnector(FRigElementKey InConnectorKey, FRigElementKey InTargetKey, bool bSetupUndo = true, bool bAutoResolveOtherConnectors = true, bool bCheckValidConnection = true);
+
+	UFUNCTION(BlueprintCallable, Category = "Control Rig | Modules")
+	UE_API bool DisconnectConnector(FRigElementKey InConnectorKey, bool bDisconnectSubModules = false, bool bSetupUndo = true);
+	UE_API bool DisconnectConnector_Internal(FRigElementKey InConnectorKey, bool bDisconnectSubModules = false, TMap<FRigElementKey, TArray<FRigElementKey>>*OutRemovedConnections = nullptr, bool bSetupUndo = true);
 
 	UFUNCTION(BlueprintCallable, Category = "Control Rig | Modules")
 	UE_API TArray<FRigElementKey> DisconnectCyclicConnectors(bool bSetupUndo = true);
@@ -92,11 +99,13 @@ class UModularRigController : public UObject
 	UFUNCTION(BlueprintCallable, Category = "ControlRig | Modules")
 	UE_API FName MirrorModule(const FName& InModuleName, const FRigVMMirrorSettings& InSettings, bool bSetupUndo = true);
 
+	UE_DEPRECATED(5.9, "Use SwapModuleSource instead.")
 	UFUNCTION(BlueprintCallable, Category = "ControlRig | Modules", meta=(DeprecatedFunction, DeprecationMessage="Use SwapModuleSource"))
 	UE_API bool SwapModuleClass(const FName& InModuleName, TSubclassOf<UControlRig> InNewClass, bool bSetupUndo = true);
 	UFUNCTION(BlueprintCallable, Category = "ControlRig | Modules")
 	UE_API bool SwapModuleSource(const FName& InModuleName, FControlRigAssetStrongReference InNewSource, bool bSetupUndo = true);
 
+	UE_DEPRECATED(5.9, "Use SwapModulesWithSource instead.")
 	UFUNCTION(BlueprintCallable, Category = "ControlRig | Modules", meta=(DeprecatedFunction, DeprecationMessage="Use SwapModulesWithSource"))
 	UE_API bool SwapModulesOfClass(TSubclassOf<UControlRig> InOldClass, TSubclassOf<UControlRig> InNewClass, bool bSetupUndo = true);
 	UFUNCTION(BlueprintCallable, Category = "ControlRig | Modules")
@@ -118,7 +127,12 @@ class UModularRigController : public UObject
 	UE_API TArray<FName> GetSelectedModules() const;
 
 	UE_API void RefreshModuleVariables(bool bSetupUndo = true);
-	UE_API void RefreshModuleVariables(const FRigModuleReference* InModule, bool bSetupUndo = true);
+	/**
+	 * Re-binds InModule's overrides and bindings to the source it currently references. Returns false
+	 * if that source is unavailable: leaving the module and its overrides on different sources writes
+	 * them against a class nothing loads, and they are dropped on the next load.
+	 */
+	UE_API bool RefreshModuleVariables(const FRigModuleReference* InModule, bool bSetupUndo = true);
 	
 	UFUNCTION(BlueprintPure, Category = "ControlRig | Modules")
 	UE_API FString ExportModuleSettingsToString(TArray<FName> InModuleNames) const;
@@ -148,6 +162,14 @@ class UModularRigController : public UObject
 	 */
 	UFUNCTION(BlueprintPure, Category = "ControlRig | Modules")
 	UE_API TArray<FRigElementKey> GetConnectorsForModule(FName InModuleName) const;
+
+	/** Returns the module name recorded for each module path, which an element key stored before module names were unique holds. */
+	UFUNCTION(BlueprintPure, Category = "ControlRig | Modules")
+	UE_API TMap<FString, FName> GetPreviousModulePaths() const;
+
+	/** Records InModuleName as the module that InModulePath names, so an element key stored with InModulePath resolves to that module. Refuses an empty path. */
+	UFUNCTION(BlueprintCallable, Category = "ControlRig | Modules")
+	UE_API bool SetPreviousModulePath(const FString& InModulePath, const FName& InModuleName, bool bSetupUndo = true);
 
 private:
 

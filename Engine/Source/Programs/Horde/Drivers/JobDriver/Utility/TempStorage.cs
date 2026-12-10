@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
@@ -277,10 +278,17 @@ namespace JobDriver.Utility
 		/// <summary>
 		/// Determines whether to generate a digest for the current file
 		/// </summary>
+		/// <remarks>
+		/// The metadata manifests WriteMetadata produces are timestamp-touched on every build even
+		/// when their contents are unchanged, so comparing them by timestamp reports a spurious
+		/// modification whenever a later node builds a target sharing the same binaries directory.
+		/// </remarks>
 		/// <returns>True to generate a digest for this file, rather than relying on timestamps</returns>
 		bool GenerateDigest()
 		{
-			return RelativePath.EndsWith(".version", StringComparison.OrdinalIgnoreCase) || RelativePath.EndsWith(".modules", StringComparison.OrdinalIgnoreCase);
+			return RelativePath.EndsWith(".version", StringComparison.OrdinalIgnoreCase)
+				|| RelativePath.EndsWith(".modules", StringComparison.OrdinalIgnoreCase)
+				|| RelativePath.EndsWith(".uclasses", StringComparison.OrdinalIgnoreCase);
 		}
 
 		/// <summary>

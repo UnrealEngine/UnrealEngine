@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -218,6 +219,12 @@ public:
 	 * Returns the full path for the test, e.g. System.Audio.PlaySoundTest.
 	 */
 	virtual const FString& GetFullTestPath() const = 0;
+
+	/** Sort priority for dispatch ordering. Lower runs earlier. Default 0. */
+	virtual int32 GetSortPriority() const = 0;
+
+	/** Set the sort priority for dispatch ordering. */
+	virtual void SetSortPriority(int32 InSortPriority) = 0;
 
 	/**
 	 * Returns the name of this level in the test hierarchy for the purposes of UI.

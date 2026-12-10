@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "ConvertToPolygonsTool.h"
 #include "InteractiveToolManager.h"
@@ -26,6 +27,7 @@
 #include "PropertySets/GeometrySelectionVisualizationProperties.h"
 #include "ToolTargetManager.h"
 #include "Polygroups/GroupSetAdapter.h"
+#include "TargetInterfaces/SkeletalMeshBackedTarget.h"
 
 #include "Polygroups/PolygroupsGenerator.h"
 
@@ -285,6 +287,21 @@ void UConvertToPolygonsTool::Setup()
 	Settings = NewObject<UConvertToPolygonsToolProperties>(this);
 	Settings->RestoreProperties(this);
 	AddToolPropertySource(Settings);
+
+	if (Cast<ISkeletalMeshBackedTarget>(Target) != nullptr)
+	{
+		// Only skeletal meshes commit Default groups back as polygons (other targets always commit triangles)
+		TSet<int32> GroupIDs;
+		GroupIDs.Reserve(OriginalDynamicMesh->TriangleCount());
+		for (const int32 TriangleID : OriginalDynamicMesh->TriangleIndicesItr())
+		{
+			GroupIDs.Add(OriginalDynamicMesh->GetTriangleGroup(TriangleID));
+		}
+		// Triangle-only imports leave every triangle in group 0
+		bSourceHasImportedPolygons = OriginalDynamicMesh->HasTriangleGroups()
+			&& GroupIDs.Num() > 1 && GroupIDs.Num() < OriginalDynamicMesh->TriangleCount();
+	}
+
 	FTransform MeshTransform = (FTransform)UE::ToolTarget::GetLocalToWorldTransform(Target);
 	UE::ToolTarget::HideSourceObject(Target);
 
@@ -413,6 +430,8 @@ void UConvertToPolygonsTool::Setup()
 				}
 			}
 		}
+
+		UpdateImportedPolygonsWarning();
 	});
 
 	if (bUsingSelection)
@@ -446,6 +465,22 @@ void UConvertToPolygonsTool::Setup()
 	GetToolManager()->DisplayMessage(
 		LOCTEXT("OnStartTool", "Cluster triangles of the Mesh into PolyGroups using various strategies"),
 		EToolMessageLevel::UserNotification);
+
+	UpdateImportedPolygonsWarning();
+}
+
+void UConvertToPolygonsTool::UpdateImportedPolygonsWarning()
+{
+	if (bSourceHasImportedPolygons && Settings->GroupLayer == UE::PolygroupUtilLocals::DefaultLayer)
+	{
+		GetToolManager()->DisplayMessage(
+			LOCTEXT("ReplaceImportedPolygonsWarning", "This mesh has imported quads/polygons in the Default PolyGroup layer. Accepting will replace them. Choose 'Create New...' as Output Layer to keep them."),
+			EToolMessageLevel::UserWarning);
+	}
+	else
+	{
+		GetToolManager()->DisplayMessage(FText::GetEmpty(), EToolMessageLevel::UserWarning);
+	}
 }
 
 void UConvertToPolygonsTool::UpdateOpParameters(FConvertToPolygonsOp& ConvertToPolygonsOp) const

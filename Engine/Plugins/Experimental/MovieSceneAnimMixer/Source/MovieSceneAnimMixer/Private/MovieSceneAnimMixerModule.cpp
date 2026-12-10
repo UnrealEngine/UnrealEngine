@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "MovieSceneAnimMixerModule.h"
 
@@ -34,6 +35,20 @@ namespace UE::MovieScene
 	TEXT("(Default: None) Specifies the default injection site name for Sequencer Anim Next Targets that is used when none is specified on the target itself."),
 	ECVF_Default
 	);
+
+	static bool GUseAnimOpMixer = false;
+	static FAutoConsoleVariableRef CVarUseAnimOpMixer(
+	TEXT("Sequencer.AnimMixer.UseAnimOps"),
+	GUseAnimOpMixer,
+	TEXT("(Default: false) Consume the mixer's result as a UAF anim node tree instead of as an evaluation program. ")
+	TEXT("A UAF target that injects into an anim graph injection site can only take a program and keeps it either way."),
+	ECVF_Default
+	);
+
+	bool ShouldUseAnimOpMixer()
+	{
+		return GUseAnimOpMixer;
+	}
 
 void FMovieSceneAnimMixerModule::StartupModule()
 {

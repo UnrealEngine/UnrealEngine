@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "EnvironmentQuery/EnvQueryManager.h"
 #include "UObject/UObjectIterator.h"
@@ -23,6 +24,7 @@
 #include "Misc/Paths.h"
 #include "HAL/FileManager.h"
 #include "ProfilingDebugging/CsvProfiler.h"
+#include "HAL/IConsoleManager.h"
 
 
 #if WITH_EDITOR
@@ -34,6 +36,13 @@ extern UNREALED_API UEditorEngine* GEditor;
 #include "Misc/TimeGuard.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(EnvQueryManager)
+
+namespace UE::AI::EQS::Private
+{
+	void RegisterManagerConsoleVariables(UEnvQueryManager& DefaultManager);
+	void ApplyManagerConsoleVariableOverrides(UEnvQueryManager& Manager);
+	void UnregisterManagerConsoleVariables();
+}
 
 DEFINE_LOG_CATEGORY(LogEQS);
 
@@ -206,6 +215,15 @@ void UEnvQueryManager::PostLoad()
 void UEnvQueryManager::PostInitProperties()
 {
 	Super::PostInitProperties();
+
+	if (HasAnyFlags(RF_ClassDefaultObject))
+	{
+		if (GetClass() == UEnvQueryManager::StaticClass())
+		{
+			UE::AI::EQS::Private::RegisterManagerConsoleVariables(*this);
+		}
+		UE::AI::EQS::Private::ApplyManagerConsoleVariableOverrides(*this);
+	}
 #if WITH_EDITOR
 	if (GEditor)
 	{
@@ -216,6 +234,10 @@ void UEnvQueryManager::PostInitProperties()
 
 void UEnvQueryManager::FinishDestroy()
 {
+	if (HasAnyFlags(RF_ClassDefaultObject) && GetClass() == UEnvQueryManager::StaticClass())
+	{
+		UE::AI::EQS::Private::UnregisterManagerConsoleVariables();
+	}
 	FCoreUObjectDelegates::PreLoadMap.RemoveAll(this);
 	Super::FinishDestroy();
 }
@@ -444,6 +466,8 @@ void UEnvQueryManager::Tick(float DeltaTime)
 #endif
 
 	double TimeLeft = MaxAllowedTestingTime;
+	// A finish delegate can change the setting (Configure, ai.eqs.TestQueriesUsingBreadth); the removal below must match how this update stepped.
+	const bool bTestUsingBreadthThisUpdate = bTestQueriesUsingBreadth;
 	int32 QueriesFinishedDuringUpdate = 0;
 
 	{
@@ -547,7 +571,7 @@ void UEnvQueryManager::Tick(float DeltaTime)
 				}
 				// If we're testing queries using breadth, move on to the next query.
 				// If we're testing queries using depth, we only move on to the next query when we finish the current one.
-				else if (bTestQueriesUsingBreadth)
+				else if (bTestUsingBreadthThisUpdate)
 				{
 					++Index;
 				}
@@ -564,7 +588,7 @@ void UEnvQueryManager::Tick(float DeltaTime)
 			}
 
 			// Start over at the beginning if we are testing using breadth and we've reached the end of the list
-			if (bTestQueriesUsingBreadth && (Index == NumRunningQueries))
+			if (bTestUsingBreadthThisUpdate && (Index == NumRunningQueries))
 			{
 				Index = 0;
 			}
@@ -600,7 +624,7 @@ void UEnvQueryManager::Tick(float DeltaTime)
 			// so we have to go through all the queries.
 			// When doing depth without any queries aborted since the last update we know how many to remove.
 			// Or if we have finished all the queries.  In that case we don't need to check if the queries are finished)
-			if ((NumQueriesFinished != RunningQueries.Num()) && (bTestQueriesUsingBreadth || (NumRunningQueriesAbortedSinceLastUpdate > 0)))
+			if ((NumQueriesFinished != RunningQueries.Num()) && (bTestUsingBreadthThisUpdate || (NumRunningQueriesAbortedSinceLastUpdate > 0)))
 			{
 				for (int32 Index = RunningQueries.Num() - 1, FinishedQueriesCounter = NumQueriesFinished; Index >= 0 && FinishedQueriesCounter > 0; --Index)
 				{
@@ -1159,7 +1183,115 @@ void UEnvQueryManager::Configure(const FEnvQueryManagerConfig& NewConfig)
 	QueryCountWarningInterval = NewConfig.QueryCountWarningInterval;
 	ExecutionTimeWarningSeconds = NewConfig.ExecutionTimeWarningSeconds;
 	HandlingResultTimeWarningSeconds = NewConfig.HandlingResultTimeWarningSeconds;
-	GenerationTimeWarningSeconds = NewConfig.GenerationTimeWarningSeconds;	
+	GenerationTimeWarningSeconds = NewConfig.GenerationTimeWarningSeconds;
+}
+
+FEnvQueryManagerConfig UEnvQueryManager::GetConfig() const
+{
+	FEnvQueryManagerConfig Config;
+	Config.MaxAllowedTestingTime = MaxAllowedTestingTime;
+	Config.bTestQueriesUsingBreadth = bTestQueriesUsingBreadth;
+	Config.QueryCountWarningThreshold = QueryCountWarningThreshold;
+	Config.QueryCountWarningInterval = QueryCountWarningInterval;
+	Config.ExecutionTimeWarningSeconds = ExecutionTimeWarningSeconds;
+	Config.HandlingResultTimeWarningSeconds = HandlingResultTimeWarningSeconds;
+	Config.GenerationTimeWarningSeconds = GenerationTimeWarningSeconds;
+	return Config;
+}
+
+namespace UE::AI::EQS::Private
+{
+	/**
+	 * The ai.eqs.* console variables mirror the EnvQueryManager config so that the EQS time budget and warnings can be changed
+	 * from the console and scripts. The class default object registers them once its config is loaded, so they start from the
+	 * config values (the project's ini stays the place to persist them). A change applies only its own setting, to the class
+	 * defaults (new worlds) and to every live manager. Values set above the constructor (ini [ConsoleVariables], command line,
+	 * console) also apply to the class defaults of manager subclasses created later (AISystem's EnvQueryManagerClass).
+	 */
+	struct FManagerConsoleVariable
+	{
+		IConsoleVariable* Variable = nullptr;
+		TFunction<void(FEnvQueryManagerConfig&, IConsoleVariable&)> Setter;
+	};
+	TArray<FManagerConsoleVariable> ManagerConsoleVariables;
+
+	bool IsSetAboveConstructor(const IConsoleVariable& Variable)
+	{
+		return (Variable.GetFlags() & ECVF_SetByMask) > ECVF_SetByConstructor;
+	}
+
+	void ApplyManagerConsoleVariableOverrides(UEnvQueryManager& Manager)
+	{
+		FEnvQueryManagerConfig Config = Manager.GetConfig();
+		bool bChanged = false;
+		for (const FManagerConsoleVariable& Entry : ManagerConsoleVariables)
+		{
+			if (IsSetAboveConstructor(*Entry.Variable))
+			{
+				Entry.Setter(Config, *Entry.Variable);
+				bChanged = true;
+			}
+		}
+		if (bChanged)
+		{
+			Manager.Configure(Config);
+		}
+	}
+
+	template <typename ValueType>
+	void RegisterManagerConsoleVariable(const TCHAR* Name, ValueType DefaultValue, const TCHAR* Help, TFunction<void(FEnvQueryManagerConfig&, IConsoleVariable&)> Setter)
+	{
+		IConsoleVariable* Variable = IConsoleManager::Get().RegisterConsoleVariable(Name, DefaultValue, Help, ECVF_Default);
+		Variable->OnChangedDelegate().AddLambda([Setter](IConsoleVariable* ChangedVariable)
+		{
+			for (TObjectIterator<UEnvQueryManager> It(RF_NoFlags); It; ++It)
+			{
+				FEnvQueryManagerConfig Config = It->GetConfig();
+				Setter(Config, *ChangedVariable);
+				It->Configure(Config);
+			}
+		});
+		ManagerConsoleVariables.Add({ Variable, MoveTemp(Setter) });
+	}
+
+	void RegisterManagerConsoleVariables(UEnvQueryManager& DefaultManager)
+	{
+		if (!ManagerConsoleVariables.IsEmpty())
+		{
+			return;
+		}
+		const FEnvQueryManagerConfig Defaults = DefaultManager.GetConfig();
+		RegisterManagerConsoleVariable(TEXT("ai.eqs.MaxAllowedTestingTime"), Defaults.MaxAllowedTestingTime,
+			TEXT("How long EQS may test per update, in seconds (EnvQueryManager MaxAllowedTestingTime)."),
+			[](FEnvQueryManagerConfig& Config, IConsoleVariable& Variable) { Config.MaxAllowedTestingTime = Variable.GetFloat(); });
+		RegisterManagerConsoleVariable(TEXT("ai.eqs.TestQueriesUsingBreadth"), Defaults.bTestQueriesUsingBreadth,
+			TEXT("True runs one test of each query in turn (breadth), false finishes a query before the next (depth) (EnvQueryManager bTestQueriesUsingBreadth)."),
+			[](FEnvQueryManagerConfig& Config, IConsoleVariable& Variable) { Config.bTestQueriesUsingBreadth = Variable.GetBool(); });
+		RegisterManagerConsoleVariable(TEXT("ai.eqs.QueryCountWarningThreshold"), Defaults.QueryCountWarningThreshold,
+			TEXT("If greater than zero, warn when this many queries run at once (EnvQueryManager QueryCountWarningThreshold)."),
+			[](FEnvQueryManagerConfig& Config, IConsoleVariable& Variable) { Config.QueryCountWarningThreshold = Variable.GetInt(); });
+		RegisterManagerConsoleVariable(TEXT("ai.eqs.QueryCountWarningInterval"), static_cast<float>(Defaults.QueryCountWarningInterval),
+			TEXT("How often the query count warning can repeat, in seconds (EnvQueryManager QueryCountWarningInterval)."),
+			[](FEnvQueryManagerConfig& Config, IConsoleVariable& Variable) { Config.QueryCountWarningInterval = Variable.GetFloat(); });
+		RegisterManagerConsoleVariable(TEXT("ai.eqs.ExecutionTimeWarningSeconds"), static_cast<float>(Defaults.ExecutionTimeWarningSeconds),
+			TEXT("Warn when a query runs longer than this, in seconds (EnvQueryManager ExecutionTimeWarningSeconds)."),
+			[](FEnvQueryManagerConfig& Config, IConsoleVariable& Variable) { Config.ExecutionTimeWarningSeconds = Variable.GetFloat(); });
+		RegisterManagerConsoleVariable(TEXT("ai.eqs.HandlingResultTimeWarningSeconds"), static_cast<float>(Defaults.HandlingResultTimeWarningSeconds),
+			TEXT("Warn when handling a query's result takes longer than this, in seconds (EnvQueryManager HandlingResultTimeWarningSeconds)."),
+			[](FEnvQueryManagerConfig& Config, IConsoleVariable& Variable) { Config.HandlingResultTimeWarningSeconds = Variable.GetFloat(); });
+		RegisterManagerConsoleVariable(TEXT("ai.eqs.GenerationTimeWarningSeconds"), static_cast<float>(Defaults.GenerationTimeWarningSeconds),
+			TEXT("Warn when a generator runs longer than this, in seconds (EnvQueryManager GenerationTimeWarningSeconds)."),
+			[](FEnvQueryManagerConfig& Config, IConsoleVariable& Variable) { Config.GenerationTimeWarningSeconds = Variable.GetFloat(); });
+	}
+
+	void UnregisterManagerConsoleVariables()
+	{
+		for (const FManagerConsoleVariable& Entry : ManagerConsoleVariables)
+		{
+			IConsoleManager::Get().UnregisterConsoleObject(Entry.Variable, false);
+		}
+		ManagerConsoleVariables.Reset();
+	}
 }
 
 //----------------------------------------------------------------------//

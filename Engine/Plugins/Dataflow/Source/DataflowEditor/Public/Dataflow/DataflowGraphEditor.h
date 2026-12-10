@@ -1,10 +1,12 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
 #include "CoreMinimal.h"
 
 #include "Dataflow/DataflowEditorCommands.h"
+#include "Dataflow/DataflowPendingWidgetFocus.h"
 #include "Dataflow/DataflowSEditorInterface.h"
 #include "EdGraphUtilities.h"
 #include "Framework/Commands/GenericCommands.h"
@@ -81,6 +83,8 @@ public:
 	UE_API virtual FReply OnKeyUp(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent) override;
 	UE_API virtual FReply OnDragOver(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent) override;
 	UE_API virtual FReply OnDrop(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent) override;
+	UE_API virtual void OnMouseEnter(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
+	UE_API virtual void OnMouseLeave(const FPointerEvent& MouseEvent) override;
 	UE_API bool IsControlDown() const;
 	UE_API bool IsAltDown() const;
 	//virtual void OnDragEnter(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent) override;
@@ -184,6 +188,9 @@ public:
 	/** Return the currently selected editor. Only valid for the duration of the OnSelectedNodesChanged callback where the property editor is updated. */
 	static const TWeakPtr<SDataflowGraphEditor>& GetSelectedGraphEditor() { return SelectedGraphEditor; }
 
+	/** Return the editor that last had a selection change. Unlike GetSelectedGraphEditor() this remains valid after that callback returns. */
+	static const TWeakPtr<SDataflowGraphEditor>& GetLastSelectedGraphEditor() { return LastSelectedGraphEditor; }
+
 	static const TWeakPtr<SDataflowGraphEditor>& GetLastActionMenuGraphEditor() { return LastActionMenuGraphEditor; }
 
 	bool GetFilterActionMenyByAssetType() const { return bFilterActionMenyByAssetType; }
@@ -222,6 +229,12 @@ private:
 	/** get the dataflow asset from the edGraph being edited */
 	UE_API UDataflow* GetDataflowAsset() const;
 
+	/**
+	* Rebuild the details view after an undo on our asset
+	* The struct on scope it holds points at the node itself, so a node the undo removed has to be dropped
+	*/
+	UE_API void OnDataflowPostEditUndo(UDataflow& InDataflowAsset);
+
 	FOnDragDropEventCallback OnDragDropEventCallback;
 	FGraphEvaluationCallback EvaluateGraphCallback;
 	FIsEditableCallback IsEditableCallback;
@@ -248,19 +261,19 @@ private:
 	/** The current graph editor when the selection callback is invoked. */
 	static UE_API TWeakPtr<SDataflowGraphEditor> SelectedGraphEditor;
 
+	/** The last graph editor to have had a selection change. Unlike SelectedGraphEditor this is not reset when the callback returns. */
+	static UE_API TWeakPtr<SDataflowGraphEditor> LastSelectedGraphEditor;
+
 	/** The last graph editor used when a action context  menu was brough up in the graph. */
 	static UE_API TWeakPtr<SDataflowGraphEditor> LastActionMenuGraphEditor;
 
 	/** Editor for the content */
 	UDataflowEditor* DataflowEditor = nullptr;
 
-	bool VKeyDown = false;
-	bool LeftControlKeyDown = false;
-	bool RightControlKeyDown = false;
-	bool LeftAltKeyDown = false;
-	bool RightAltKeyDown = false;
-
 	bool bFilterActionMenyByAssetType = true;
+
+	/** Lets hovering this graph editor give it the keyboard focus, see FDataflowPendingWidgetFocus. */
+	FDataflowPendingWidgetFocus PendingFocus;
 
 	FDelegateHandle CVarChangedDelegateHandle;
 	TSharedPtr<SWidget> MessageBar;

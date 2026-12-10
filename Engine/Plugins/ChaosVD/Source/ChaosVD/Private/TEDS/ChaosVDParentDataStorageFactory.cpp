@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 
 #include "ChaosVDParentDataStorageFactory.h"
@@ -16,12 +17,14 @@
 #include "Elements/Columns/TypedElementMiscColumns.h"
 #include "Elements/Columns/TypedElementTypeInfoColumns.h"
 #include "Elements/Framework/TypedElementQueryBuilder.h"
+#include "TedsActorTableNames.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(ChaosVDParentDataStorageFactory)
 
 namespace Chaos::VD::ParentDataStorageUtils::Private
 {
 	using namespace UE::Editor::DataStorage::Queries;
+	using namespace UE::Editor::DataStorage::ActorCompatibility;
 
 	void UpdateParentData(ICoreProvider& DataStorage, IQueryContext& Context, FChaosVDTableRowParentColumn& RowParentColumn, RowHandle ItemRowHandle, RowHandle NewParentRowHandle)
 	{
@@ -69,6 +72,7 @@ void UChaosVDParentDataStorageFactory::RegisterQueries(UE::Editor::DataStorage::
 void UChaosVDParentDataStorageFactory::RegisterAddParentColumn(UE::Editor::DataStorage::ICoreProvider& DataStorage) const
 {
 	using namespace UE::Editor::DataStorage::Queries;
+	using namespace UE::Editor::DataStorage::ActorCompatibility;
 
 	DataStorage.RegisterQuery(
 		Select(
@@ -94,8 +98,9 @@ void UChaosVDParentDataStorageFactory::RegisterAddParentColumn(UE::Editor::DataS
 					}
 				}
 			})
+		.From(StandardActorTableName)
 		.Where()
-			.All<FTypedElementSyncFromWorldTag, FTypedElementActorTag, FTypedElementFromCVDWorldTag>()
+			.All<FTypedElementSyncFromWorldTag, FTypedElementFromCVDWorldTag>()
 			.None<FChaosVDTableRowParentColumn>()
 		.Compile());
 }
@@ -103,6 +108,7 @@ void UChaosVDParentDataStorageFactory::RegisterAddParentColumn(UE::Editor::DataS
 void UChaosVDParentDataStorageFactory::RegisterUpdateOrRemoveParentColumn(UE::Editor::DataStorage::ICoreProvider& DataStorage) const
 {
 	using namespace UE::Editor::DataStorage::Queries;
+	using namespace UE::Editor::DataStorage::ActorCompatibility;
 	using namespace Chaos::VD::ParentDataStorageUtils::Private;
 	
 	DataStorage.RegisterQuery(
@@ -154,8 +160,9 @@ void UChaosVDParentDataStorageFactory::RegisterUpdateOrRemoveParentColumn(UE::Ed
 					UpdateParentData(DataStorage, Context, Parent, Row, NewParentRowHandle);
 				}
 			})
+		.From(StandardActorTableName)
 		.Where()
-			.All<FTypedElementActorTag, FTypedElementSyncFromWorldTag>()
+			.All<FTypedElementSyncFromWorldTag>()
 		.Compile());
 
 	DataStorage.RegisterQuery(

@@ -1,4 +1,5 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -15,8 +16,11 @@
 #include "Changes/ValueWatcher.h"
 #include "Mechanics/RectangleMarqueeMechanic.h"
 #include "Misc/EnumClassFlags.h"
-#include "Selection/MeshTopologySelectionMechanic.h"
 #include "Framework/Commands/Commands.h"
+
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_9
+#include "Selection/MeshTopologySelectionMechanic.h"
+#endif
 
 #include "SkeletonEditingTool.generated.h"
 
@@ -31,6 +35,7 @@ class USkeletonTransformProxy;
 class USkeletalMeshGizmoContextObjectBase;
 class USkeletalMeshGizmoWrapperBase;
 class UPolygonSelectionMechanic;
+class UDynamicMeshElementSelectionMechanic;
 class ISkeletonCommitter;
 
 namespace SkeletonEditingTool
@@ -81,6 +86,7 @@ public:
 
 	// Copy & Paste commands
 	TSharedPtr<FUICommandInfo> CopyBones;
+	TSharedPtr<FUICommandInfo> CopyBoneReferences;
 	TSharedPtr<FUICommandInfo> CopyBoneTransforms;
 	TSharedPtr<FUICommandInfo> PasteBonesLocal;
 	TSharedPtr<FUICommandInfo> PasteBonesGlobal;		
@@ -131,6 +137,18 @@ enum class EEditingOperation : uint8
 };
 
 /**
+ * ESkeletonSnapMode is the part of the snapped transform applied to the bone.
+ */
+
+UENUM()
+enum class ESkeletonSnapMode : uint8
+{
+	Translation UMETA(DisplayName = "Position", ToolTip = "Only the location is snapped, the bone keeps its current global rotation and scale. (Shift+V)"),
+	Orientation UMETA(DisplayName = "Rotation", ToolTip = "Only the rotation is snapped, the bone keeps its current global location and scale. (Alt+V)"),
+	Full UMETA(DisplayName = "Position and Rotation", ToolTip = "Both location and rotation are snapped, the bone keeps its current global scale.")
+};
+
+/**
  * USkeletonEditingTool is a tool to edit a the ReferenceSkeleton of a SkeletalMesh (target)
  * Changed are actually commit to the SkeletalMesh and it's mesh description on Accept.
  */
@@ -162,8 +180,6 @@ public:
 	virtual bool HasAccept() const override { return true; }
 	virtual bool CanAccept() const override { return true; }
 
-	UE_API virtual void OnPropertyModified(UObject* PropertySet, FProperty* Property) override;
-
 	// ICLickDragBehaviorTarget overrides
 	UE_API virtual FInputRayHit CanBeginClickDragSequence(const FInputDeviceRay& InPressPos) override;
 	
@@ -184,7 +200,17 @@ public:
 	UE_API void OrientBones();
 	UE_API void RemoveBones();
 	UE_API void UnParentBones();
-	UE_API void SnapBoneToComponentSelection(const bool bCreate);
+	UE_API void SnapBoneToComponentSelection(const bool bCreate, const ESkeletonSnapMode InSnapMode = ESkeletonSnapMode::Full);
+
+	/** Snap mode used by the Snap button and V */
+	ESkeletonSnapMode GetSnapMode() const
+	{
+		return SnapMode;
+	}
+	void SetSnapMode(const ESkeletonSnapMode InSnapMode)
+	{
+		SnapMode = InSnapMode;
+	}
 	
 	UE_API const TArray<FName>& GetSelection() const;
 
@@ -211,7 +237,7 @@ public:
 	UE_API virtual bool IsInputSelectionValidOnOutput() override;
 
 	// IHotkeyHintProvider
-	UE_API virtual void GetHotkeyHints(TArray<FHotkeyHint>& OutHints) const override;
+	UE_API virtual FName GetHotkeyCommandContextName() const override;
 protected:
 
 	// UInteractiveTool overrides
@@ -243,13 +269,17 @@ public:
 	UPROPERTY()
 	TObjectPtr<UOrientingProperties> OrientingProperties;
 
-	UPROPERTY()
+	UE_DEPRECATED(5.9, "Component selection now uses a UDynamicMeshElementSelectionMechanic, this mechanic is no longer created.")
+	UPROPERTY(meta = (DeprecatedProperty, DeprecationMessage = "Component selection now uses a UDynamicMeshElementSelectionMechanic, this mechanic is no longer created."))
 	TObjectPtr<UPolygonSelectionMechanic> SelectionMechanic;
 	
 protected:
 	
 	UPROPERTY()
 	TObjectPtr<USkeletonModifier> Modifier = nullptr;
+
+	UPROPERTY()
+	TObjectPtr<UDynamicMeshElementSelectionMechanic> ComponentSelectionMechanic = nullptr;
 	
 	UPROPERTY()
 	TObjectPtr<USingleClickInputBehavior> LeftClickBehavior = nullptr;
@@ -265,6 +295,9 @@ protected:
 
 	UPROPERTY()
 	EEditingOperation Operation = EEditingOperation::Select;
+
+	UPROPERTY()
+	ESkeletonSnapMode SnapMode = ESkeletonSnapMode::Full;
 
 	// gizmo
 	UPROPERTY()
@@ -326,6 +359,9 @@ private:
 	UE_API void SelectBone(const FName& InBoneName);
 	UE_API FName GetCurrentBone() const;
 
+	// Returns true when BoneName is weighted
+	bool IsBoneWeighted(FName BoneName) const;
+
 	UE_API void NormalizeSelection();
 
 	// setup
@@ -344,6 +380,7 @@ private:
 	UE_API void RegisterParentAction(FInteractiveToolActionSet& InOutActionSet, const int32 InActionId);
 	UE_API void RegisterUnParentAction(FInteractiveToolActionSet& InOutActionSet, const int32 InActionId);
 	UE_API void RegisterCopyAction(FInteractiveToolActionSet& InOutActionSet, const int32 InActionId);
+	UE_API void RegisterCopyBoneReferencesAction(FInteractiveToolActionSet& InOutActionSet, const int32 InActionId);
 	UE_API void RegisterPasteBonesLocalAction(FInteractiveToolActionSet& InOutActionSet, const int32 InActionId);
 	UE_API void RegisterPasteBonesGlobalAction(FInteractiveToolActionSet& InOutActionSet, const int32 InActionId);
 	UE_API void RegisterCopyBoneTransformsAction(FInteractiveToolActionSet& InOutActionSet, const int32 InActionId);
@@ -353,6 +390,8 @@ private:
 	UE_API void RegisterSelectComponentsAction(FInteractiveToolActionSet& InOutActionSet, const int32 InActionId);
 	UE_API void RegisterSelectionFilterCyclingAction(FInteractiveToolActionSet& InOutActionSet, const int32 InActionId);
 	UE_API void RegisterSnapAction(FInteractiveToolActionSet& InOutActionSet, const int32 InActionId);
+	UE_API void RegisterSnapTranslationAction(FInteractiveToolActionSet& InOutActionSet, const int32 InActionId);
+	UE_API void RegisterSnapOrientationAction(FInteractiveToolActionSet& InOutActionSet, const int32 InActionId);
 	
 	void PerformPasteBonesAction(const bool bUsingGlobalTransforms);
 	void PerformPasteBoneTransformsAction(const bool bUsingGlobalTransforms);
@@ -363,6 +402,7 @@ private:
 	
 	TValueWatcher<TArray<FName>> SelectionWatcher;
 	TValueWatcher<EToolContextCoordinateSystem> CoordinateSystemWatcher; 
+	TValueWatcher<bool> ComponentSelectionWatcher;
 	
 	int32 ParentIndex = INDEX_NONE;
 
@@ -370,10 +410,10 @@ private:
 	TFunction<void()> PendingReleaseFunction;
 	TFunction<void()> DeferredFocusFunction;
 
-	TUniquePtr<UE::Geometry::FTriangleGroupTopology> Topology = nullptr;
-
 	// Defer pending function on tick to allow other external notification to be handled. 
 	bool bDeferUntilFocused = false;
+
+	bool bShutdownForMissingGizmo = false;
 
 	TWeakObjectPtr<USkeletalMesh> WeakMesh = nullptr;
 

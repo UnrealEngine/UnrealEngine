@@ -1,426 +1,18 @@
-// Copyright Epic Games, Inc. All Rights Reserved. 
+// Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "JsonSchema/JsonSchemaGeneratorEditor.h"
 
-#include "EdGraphSchema_K2.h"
-#include "ObjectTools.h"
-#include "UObject/UnrealType.h"
-#include "UObject/TextProperty.h"
-#include "UObject/EnumProperty.h"
-#include "UObject/StrProperty.h"
-#include "UObject/Utf8StrProperty.h"
-#include "UObject/PropertyOptional.h"
-#include "Misc/ScopeExit.h"
+#include "JsonSchema/JsonSchemaMetadata.h"
 #include "JsonSchema/JsonSchemaVisitorStack.h"
-#include "JsonSchema/JsonSchemaGenerator.h"
 #include "StructUtils/InstancedStruct.h"
 #include "StructUtils/PropertyBag.h"
+#include "UObject/Class.h"
+#include "UObject/PropertyOptional.h"
+#include "UObject/StrProperty.h"
+#include "UObject/UnrealType.h"
 
 using namespace UE::JsonSchema;
-
-//
-// Internal FJsonSchemaMetadataPropertyDefaults
-//
-// Used for setting function struct param property defaults in the Json schema metadata.
-//
-
-namespace FJsonSchemaMetadataPropertyDefaults
-{
-	static const FString ParameterDefaultStringErrorPhraseString = 
-		"Unable to convert default string to default value for metadata"; 
-	
-	template <typename T>
-	void GetSoftPathStringsFromStructMemory(const uint8* const StructMemory, 
-		FString& AssetPathDebugString, 
-		FString& PackageNameString,
-		FString& AssetNameString,
-		FString& SubPathString,
-		bool& bIsNullSoftPath)
-	{
-		static_assert(std::is_same_v<T, FSoftObjectPath> || std::is_same_v<T, FSoftClassPath>,
-			"GetSoftPathStringsFromStructMemory() - T must be FSoftObjectPath or FSoftClassPath.");
-		
-		const FSoftObjectPath* SoftObjectPath = reinterpret_cast<const T*>(StructMemory);
-		AssetPathDebugString = SoftObjectPath->GetAssetPathString();
-		PackageNameString = SoftObjectPath->GetLongPackageName();
-		AssetNameString = SoftObjectPath->GetAssetName();
-		SubPathString = SoftObjectPath->GetSubPathString();
-		bIsNullSoftPath = SoftObjectPath->IsNull();
-	}
-	
-	bool SetFunctionStructPropertyDefaultAsNamedNumbersInPropertyMetadata(
-		const FString& FunctionDebugName, const FString& FunctionParamPropertyDebugName,
-		const FString& ParameterDefaultString, 
-		const TArray<FString>& NumberValueNames,
-		const TSharedRef<FJsonObject>& OutPropertyMetadata)
-	{
-		static const FString Delimiter = TEXT(",");
-		static const FString DelimiterErrorPhraseTemplate = TEXT("(when delimited by \"") + Delimiter + TEXT("\")");
-
-		TArray<FString> Parts;
-		ParameterDefaultString.ParseIntoArray(Parts, *Delimiter);
-
-		if (Parts.Num() != NumberValueNames.Num())
-		{
-			UE_LOGF(LogJson, Error, "Function \"%ls\", param property \"%ls\". " 
-				"%ls.\n"
-				"Reason: Default string contains %d values, but %d values were expected.",
-				*FunctionDebugName, *FunctionParamPropertyDebugName,
-				*ParameterDefaultStringErrorPhraseString,
-				Parts.Num(), NumberValueNames.Num());
-			
-			return false;
-		}
-
-		const TSharedPtr<FJsonObject> JsonObject = MakeShared<FJsonObject>();
-		for (int32 I = 0; I < Parts.Num(); I++)
-		{
-			const FString NumericString = Parts[I].TrimStartAndEnd();
-			
-			if (double Value = 0.0;
-				LexTryParseString(Value, *NumericString))
-			{
-				JsonObject->SetNumberField(*NumberValueNames[I], Value);
-			}				
-			else
-			{
-				UE_LOGF(LogJson, Error, "Function \"%ls\", param property \"%ls\". " 
-					"%ls.\n"
-					"Reason: Parameter default string contains non-double numeric string \"%ls\".\n"
-					"Default string: \"%ls\"",
-					*FunctionDebugName, *FunctionParamPropertyDebugName,
-					*ParameterDefaultStringErrorPhraseString,
-					*NumericString, 
-					*ParameterDefaultString);
-	
-				return false;
-			}
-		}
-		OutPropertyMetadata->SetObjectField(TEXT("default"), JsonObject);
-		
-		return true;
-	}
-	
-	bool SetFunctionStructPropertyDefaultInPropertyMetadata(
-		const FString& FunctionDebugName,
-		const FStructProperty* StructProperty, const FString& ParameterDefaultString, 
-		const TSharedRef<FJsonObject>& OutPropertyMetadata)
-	{	
-		// This is an struct property. This needs to become a JSON object.
-		if (const UScriptStruct* ScriptStruct = StructProperty->Struct)
-		{
-			const int32 StructMemorySize = ScriptStruct->GetStructureSize(); 
-			uint8* StructMemory = static_cast<uint8*>(FMemory_Alloca_Aligned(StructMemorySize, 
-				ScriptStruct->GetMinAlignment()));
-			FMemory::Memzero(StructMemory, StructMemorySize);
-			
-			ScriptStruct->InitializeStruct(StructMemory);
-			
-			ON_SCOPE_EXIT
-			{
-				ScriptStruct->DestroyStruct(StructMemory);
-			};
-			
-			if (StructProperty->ImportText_Direct(*ParameterDefaultString, StructMemory, 
-				nullptr, PPF_None))
-			{
-				// 'Import text' process succeeded, and we can convert the struct to Json directly.
-				// But we also need special handling for some particular struct types.
-				
-				if (ScriptStruct == TBaseStructure<FSoftObjectPath>::Get() ||
-					ScriptStruct == TBaseStructure<FSoftClassPath>::Get())
-				{
-					// Special handling of FSoftObjectPath/FSoftClassPath, to prevent getting the 
-					// specialized default, which is a single combined string.
-					// NOTE - We initialize from raw memory, so we can't safely use type
-					// punning between FSoftObjectPath and derived FSoftClassPath, due to 
-					// potential differences in memory layout.
-					
-					FString AssetPathDebugString, PackageNameString, AssetNameString, SubPathString;
-					bool bIsNullSoftPath = false;
-					if (ScriptStruct == TBaseStructure<FSoftObjectPath>::Get())
-					{
-						GetSoftPathStringsFromStructMemory<FSoftObjectPath>(StructMemory, 
-							AssetPathDebugString, PackageNameString, AssetNameString, SubPathString, 
-							bIsNullSoftPath);
-					}
-					else
-					{
-						GetSoftPathStringsFromStructMemory<FSoftClassPath>(StructMemory, 
-							AssetPathDebugString, PackageNameString, AssetNameString, SubPathString, 
-							bIsNullSoftPath);
-					}
-					
-					if (bIsNullSoftPath || (!PackageNameString.IsEmpty() && !AssetNameString.IsEmpty()))
-					{
-						const TSharedPtr<FJsonObject> PackageAssetJsonObject = MakeShared<FJsonObject>();
-						PackageAssetJsonObject->SetStringField(TEXT("packageName"), PackageNameString);
-						PackageAssetJsonObject->SetStringField(TEXT("assetName"), AssetNameString);
-						
-						const TSharedPtr<FJsonObject> JsonObject = MakeShared<FJsonObject>();
-						JsonObject->SetObjectField(TEXT("assetPath"), PackageAssetJsonObject);
-						JsonObject->SetStringField(TEXT("subPathString"), SubPathString);
-						OutPropertyMetadata->SetObjectField(TEXT("default"), JsonObject);
-
-						return true;
-					}
-					else
-					{
-						UE_LOGF(LogJson, Error, "Function \"%ls\", param property \"%ls\". "
-							"%ls.\n"
-							"Reason: Property is non-empty soft object or class path struct property, "
-							"but asset path \"%ls\" is missing package name \"%ls\" or asset name \"%ls\".\n",
-							*FunctionDebugName, 
-							*StructProperty->GetName(), 
-							*ParameterDefaultStringErrorPhraseString,
-							*AssetPathDebugString, 
-							*PackageNameString, 
-							*AssetNameString);
-
-						return false;
-					}
-				}
-				else
-				{
-					// All other struct types can use standard Struct->JsonObject conversion.
-					
-					if (const TSharedPtr<FJsonObject> JsonObject = MakeShared<FJsonObject>();
-						FJsonObjectConverter::UStructToJsonObject(
-							ScriptStruct, StructMemory, JsonObject.ToSharedRef()))
-					{
-						OutPropertyMetadata->SetObjectField(TEXT("default"), JsonObject);
-
-						return true;
-					}
-					else
-					{
-						UE_LOGF(LogJson, Error, "Function \"%ls\", param property \"%ls\". "
-							"%ls.\n"
-							"Reason: Property is a struct property, "
-							"but property's ScriptStruct type \"%ls\" could not be converted to a JSON object.\n",
-							*FunctionDebugName, 
-							*StructProperty->GetName(), 
-							*ParameterDefaultStringErrorPhraseString,
-							*ScriptStruct->GetPathName());
-						return false;
-					}
-				}
-			}
-			else
-			{
-				// ImportText_Direct() failed, usually because the parameter default string is a simple 
-				// list of numbers, which some properties like FVector will yield. For example, 
-				// FVector's default string will be something like "1.00,2.00,3.00", which 
-				// ImportText_Direct() can't handle (see above.) We still want these sorts of defaults 
-				// to become JSON objects with named values, so we have to handle these parameter default
-				// string manually.
-				// NOTE - FTransform does not need to be handled here, it works with ImportText_Direct() above.
-				
-				TArray<FString> NumberValueNames;
-				
-				if (ScriptStruct == TBaseStructure<FVector>::Get() ||
-					ScriptStruct == TBaseStructure<FIntVector>::Get())
-				{
-					NumberValueNames = {"x", "y", "z"}; 
-				}
-				else if (ScriptStruct == TBaseStructure<FVector2D>::Get() ||
-					ScriptStruct == TBaseStructure<FIntPoint>::Get())
-				{
-					NumberValueNames = {"x", "y"}; 
-				}
-				else if (ScriptStruct == TBaseStructure<FVector4>::Get() ||
-					ScriptStruct == TBaseStructure<FQuat>::Get())
-				{
-					NumberValueNames = {"x", "y", "z", "w"}; 
-				}
-				else if (ScriptStruct == TBaseStructure<FRotator>::Get())
-				{
-					NumberValueNames = {"pitch", "yaw", "roll"}; 
-				}
-				else if (ScriptStruct == TBaseStructure<FLinearColor>::Get() ||
-					ScriptStruct == TBaseStructure<FColor>::Get())
-				{
-					NumberValueNames = {"r", "g", "b", "a"}; 
-				}
-				else
-				{
-					UE_LOGF(LogJson, Error, "Function \"%ls\", param property \"%ls\". "
-						"%ls.\n"
-						"Reason: Property is a struct property, "
-						"but property's ScriptStruct type \"%ls\" is currently unsupported.",
-						*FunctionDebugName, 
-						*StructProperty->GetName(), 
-						*ParameterDefaultStringErrorPhraseString, 
-						*ScriptStruct->GetPathName());
-
-					return false;
-				}
-				
-				return SetFunctionStructPropertyDefaultAsNamedNumbersInPropertyMetadata(
-					FunctionDebugName, StructProperty->GetName(),
-					ParameterDefaultString, NumberValueNames, OutPropertyMetadata);
-			}
-		}
-		else
-		{
-			UE_LOGF(LogJson, Error, "Function \"%ls\", param property \"%ls\". "
-				"%ls.\n"
-				"Reason: Property is struct property, but has no underlying ScriptStruct. "
-				"It may be part of an unloaded module, or reflection data may be incomplete.",
-				*FunctionDebugName, 
-				*StructProperty->GetName(), 
-				*ParameterDefaultStringErrorPhraseString);
-			
-			return false;
-		}
-	}	
-
-	void SetFunctionPropertyDefaultInPropertyMetadata(
-		const UFunction* PropertyOwnerFunction, const FProperty* Property, 
-		const FJsonSchemaPropertyFilter& PropertyFilter, const TSharedRef<FJsonObject>& OutPropertyMetadata)
-	{
-		if (Property->HasAnyPropertyFlags(CPF_ReturnParm))
-		{
-			// Return values don't have defaults.
-			return;
-		}
-		
-		const FString FunctionDebugName = PropertyOwnerFunction->GetName();
-		
-		FString ParameterDefaultString;
-		UEdGraphSchema_K2::FindFunctionParameterDefaultValue(PropertyOwnerFunction, Property, ParameterDefaultString);
-		if (!ParameterDefaultString.IsEmpty())
-		{
-			if (PropertyFilter.CustomCb && PropertyFilter.CustomCb->IsBound())
-			{
-				if (PropertyFilter.CustomCb->Execute(Property, ParameterDefaultString, OutPropertyMetadata))
-				{
-					return;
-				}
-			}
-
-			if (const FEnumProperty* EnumProperty = CastField<FEnumProperty>(Property))
-			{
-				if (const UEnum* Enum = EnumProperty->GetEnum())
-				{
-					if (int64 Value = 0;
-						LexTryParseString(Value, *ParameterDefaultString))
-					{
-						const FString Name = Enum->GetNameStringByValue(Value);
-						OutPropertyMetadata->SetStringField(TEXT("default"), (Name.IsEmpty() ? ParameterDefaultString : Name));
-					}
-					else
-					{
-						OutPropertyMetadata->SetStringField(TEXT("default"), ParameterDefaultString);
-					}
-				}
-				else
-				{
-					UE_LOGF(LogJson, Error, "Function \"%ls\", param property \"%ls\". "
-						"%ls.\n"
-						"Reason: Property is enum property, but has no underlying enum field. "
-						"It may be part of an unloaded module, or reflection data may be incomplete.",
-						*FunctionDebugName, 
-						*Property->GetName(), 
-						*ParameterDefaultStringErrorPhraseString);
-				}
-			}
-			else if (const FNumericProperty* NumericProperty = CastField<FNumericProperty>(Property))
-			{
-				if (const UEnum* Enum = NumericProperty->GetIntPropertyEnum())
-				{
-					if (int64 Value = 0;
-						LexTryParseString(Value, *ParameterDefaultString))
-					{
-						const FString Name = Enum->GetNameStringByValue(Value);
-						OutPropertyMetadata->SetStringField(TEXT("default"), (Name.IsEmpty() ? ParameterDefaultString : Name));
-					}
-					else
-					{
-						UE_LOGF(LogJson, Error, "Function \"%ls\", param property \"%ls\". "
-							"%ls.\n"
-							"Reason: Property is numeric enum property, "
-							"but the default string for the Property is not integer type "
-							"and cannot be resolved into an Enum entry.\n"
-							"Default string: \"%ls\"",
-							*FunctionDebugName, 
-							*Property->GetName(), 
-							*ParameterDefaultStringErrorPhraseString,
-							*ParameterDefaultString);
-					}
-				}
-				else
-				{
-					// This is a normal numeric property. Convert default string to double (ints will end up being rounded in the JSON.)
-					OutPropertyMetadata->SetNumberField(TEXT("default"), FCString::Atod(*ParameterDefaultString));
-				}
-			}
-			else if (Property->IsA<FBoolProperty>())
-			{
-				// Default string will be either 'true' or 'false' only, and needs to become a bool.
-				OutPropertyMetadata->SetBoolField(TEXT("default"), (ParameterDefaultString.Compare(TEXT("true"), ESearchCase::IgnoreCase) == 0));
-			}
-			else if (Property->IsA<FStrProperty>() || Property->IsA<FNameProperty>() || Property->IsA<FTextProperty>())
-			{
-				// Default is one of the string properties, and we can use the default as-is.
-				OutPropertyMetadata->SetStringField(TEXT("default"), ParameterDefaultString);
-			}
-			else if (const FStructProperty* StructProperty = CastField<FStructProperty>(Property))
-			{
-				// This is an struct property. This needs to become a JSON object, which 
-				// requires some special handling.
-				if (!SetFunctionStructPropertyDefaultInPropertyMetadata(FunctionDebugName, StructProperty, ParameterDefaultString, OutPropertyMetadata))
-				{
-					UE_LOGF(LogJson, Error, "Function \"%ls\", param property \"%ls\". " 
-						"%ls.\n"
-						"Default string: \"%ls\"",
-						*FunctionDebugName, 
-						*Property->GetName(), 
-						*ParameterDefaultStringErrorPhraseString,
-						*ParameterDefaultString);
-				}
-			}
-			else if (Property->IsA<FObjectProperty>())
-			{
-				if (ParameterDefaultString == "None")
-				{
-					OutPropertyMetadata->SetField(TEXT("default"), MakeShared<FJsonValueNull>());
-				}
-				else
-				{
-					OutPropertyMetadata->SetStringField(TEXT("default"), ParameterDefaultString);
-				}
-			}
-			else if (const FOptionalProperty* OptionalProperty = CastField<FOptionalProperty>(Property))
-			{
-				// First see if there is a default based on the property the optional contains.
-				SetFunctionPropertyDefaultInPropertyMetadata(
-					PropertyOwnerFunction, OptionalProperty->GetValueProperty(), PropertyFilter, OutPropertyMetadata);
-				// If that fails, make sure there is a default and that it's empty/none.
-				if (!(OutPropertyMetadata->HasField(TEXT("default"))))
-				{
-					OutPropertyMetadata->SetField(TEXT("default"), MakeShared<FJsonValueNull>());
-				}
-			}
-			else
-			{
-				UE_LOGF(LogJson, Error, "Function \"%ls\", param property \"%ls\". " 
-					"%ls.\n"
-					"Reason: Property type \"%ls\" is not recognized.\n"
-					"Default string: \"%ls\"",
-					*FunctionDebugName, 
-					*Property->GetName(), 
-					*ParameterDefaultStringErrorPhraseString,
-					*Property->GetClass()->GetName(),
-					*ParameterDefaultString);
-			}
-		}
-	}
-};
-
-//
-// Internal FJsonSchemaMetadataVisitor
-//
 
 class FJsonSchemaMetadataVisitor
 {
@@ -431,23 +23,25 @@ public:
 		OutputEditorMetadata(InOutputEditorMetadata)
 	{
 	}
-		
-	void VisitRoot(const FVisitorTarget& VisitorTarget, 
+
+	void VisitRoot(const FVisitorTarget& VisitorTarget,
 		const FJsonSchemaMemberPath& MemberPath, const FJsonSchemaPropertyFilter& PropertyFilter,
 		const void* InstanceMemory)
 	{
-		const EVisitorStackElementFlags Flags = (VisitorTarget.IsType<FValidConstUStruct>() ? 
+		const EVisitorStackElementFlags Flags = (VisitorTarget.IsType<FValidConstUStruct>() ?
 			EVisitorStackElementFlags::IsRootStruct : EVisitorStackElementFlags::None);
-    
+
 		VisitorStack.Empty(); // Precaution.
 
 		const FVisitorStackElement RootStackElement(VisitorTarget, Flags, MemberPath, PropertyFilter, nullptr, InstanceMemory);
 		VisitorStack.Add(RootStackElement);
-		
+
 		while (!VisitorStack.IsEmpty())
 		{
 			const FVisitorStackElement StackElement = VisitorStack.Pop();
-			
+			const int32 FirstChildIndex = VisitorStack.Num();
+			bool bChildStructDefaultsOverridden = EnumHasAnyFlags(StackElement.Flags, EVisitorStackElementFlags::EnclosingDefaultOverridesStruct);
+
 			if (StackElement.VisitorTarget.IsType<FValidConstUStruct>())
 			{
 				VisitUStruct(StackElement.VisitorTarget.Get<FValidConstUStruct>(),
@@ -456,66 +50,38 @@ public:
 			}
 			else if (StackElement.VisitorTarget.IsType<FValidConstFProperty>())
 			{
-				VisitFProperty(StackElement.VisitorTarget.Get<FValidConstFProperty>(),
+				const FValidConstFProperty Property = StackElement.VisitorTarget.Get<FValidConstFProperty>();
+				VisitFProperty(Property,
 					StackElement.MemberPath, StackElement.PropertyFilter, StackElement.Flags, StackElement.InstanceMemory);
+				// A default that differs from its struct's own applies to what is below, not to the member itself.
+				bChildStructDefaultsOverridden |= UE::JsonSchema::Metadata::HasOverriddenNestedStructDefaults(Property);
+			}
+
+			if (bChildStructDefaultsOverridden)
+			{
+				for (int32 ChildIndex = FirstChildIndex; ChildIndex < VisitorStack.Num(); ++ChildIndex)
+				{
+					VisitorStack[ChildIndex].Flags |= EVisitorStackElementFlags::EnclosingDefaultOverridesStruct;
+				}
 			}
 		}
 	}
 
-	void VisitFProperty(const FValidConstFProperty Property, 
+	void VisitFProperty(const FValidConstFProperty Property,
 		const FJsonSchemaMemberPath& MemberPath, const FJsonSchemaPropertyFilter& PropertyFilter,
 		const EVisitorStackElementFlags Flags, const void* InstanceMemory)
 	{
 		OutputEditorMetadata.CurrentPropertyMemberPath = MemberPath;
-		
-		const UStruct* PropertyOwnerStruct = Property->GetOwnerStruct();
-		const UFunction* PropertyOwnerFunction = Cast<UFunction>(PropertyOwnerStruct);
-		
+
 		// Check to see if we should ignore this property.
 		if (PropertyFilter.IsPropertyIgnored(Property))
 		{
 			return;
 		}
-		
-		const TSharedRef<FJsonObject> PropertyMetadata = MakeShared<FJsonObject>();
-		
-		const FString PropertyName = Property->GetAuthoredName();
-		
-		if (const FText PropertyToolTip = Property->GetToolTipText(); 
-			!PropertyToolTip.IsEmpty())
-		{
-			PropertyMetadata->SetStringField(TEXT("description"), PropertyToolTip.ToString());
-		}
-		else if (PropertyOwnerFunction)
-		{
-			const FString FunctionParamTooltip = (Property->HasAnyPropertyFlags(CPF_ReturnParm) ?
-				ObjectTools::GetDefaultTooltipForFunctionReturn(PropertyOwnerFunction) :
-				ObjectTools::GetDefaultTooltipForFunctionParam(PropertyOwnerFunction, PropertyName));
-			if (!FunctionParamTooltip.IsEmpty())
-			{
-				PropertyMetadata->SetStringField(TEXT("description"), FunctionParamTooltip);
-			}
-		}
 
-		// Add minimum/maximum for numeric properties.
-		if (const FNumericProperty* NumericProperty = CastField<FNumericProperty>(Property))
-		{
-			if (NumericProperty->HasMetaData("ClampMin"))
-			{
-				PropertyMetadata->SetNumberField(TEXT("minimum"), NumericProperty->GetDoubleMetaData("ClampMin"));
-			}
-			if (NumericProperty->HasMetaData("ClampMax"))
-			{
-				PropertyMetadata->SetNumberField(TEXT("maximum"), NumericProperty->GetDoubleMetaData("ClampMax"));
-			}
-		}
+		const TSharedRef<FJsonObject> PropertyMetadata = UE::JsonSchema::Metadata::GetPropertyMetadata(
+			Property, PropertyFilter, EnumHasAnyFlags(Flags, EVisitorStackElementFlags::EnclosingDefaultOverridesStruct));
 
-		// If function, add any parameter defaults.
-		if (PropertyOwnerFunction)
-		{
-			FJsonSchemaMetadataPropertyDefaults::SetFunctionPropertyDefaultInPropertyMetadata(PropertyOwnerFunction, Property, PropertyFilter, PropertyMetadata);
-		}
-		
 		if (PropertyMetadata->Values.Num())
 		{
 			OutputEditorMetadata.SetPropertyMetadataForCurrentPropertyMemberPath(PropertyMetadata);
@@ -556,46 +122,40 @@ public:
 				ResolveStructForRecursion(InnerStructProp->Struct, OptValueMemory, InnerStruct, InnerInstanceMemory);
 				if (InnerStruct)
 				{
+					// The generator reads this metadata back, so the defaults collected here must follow the same rule as
+					// BuildJsonForOptionalProperty.
 					VisitorStack.Emplace(
 						FVisitorTarget(TInPlaceType<FValidConstUStruct>(), InnerStruct),
-						EVisitorStackElementFlags::None, OutputEditorMetadata.CurrentPropertyMemberPath,
-						NewPropertyFilter, nullptr, InnerInstanceMemory);
+						OptValueMemory ? EVisitorStackElementFlags::None : EVisitorStackElementFlags::EnclosingDefaultOverridesStruct,
+						OutputEditorMetadata.CurrentPropertyMemberPath, NewPropertyFilter, nullptr, InnerInstanceMemory);
 				}
 			}
 		}
-		else if (const UStruct* CollectionInnerStruct = GetFPropertyInnerStruct(*Property))
+		else if (FStringView ElementSegment;
+			const UStruct* CollectionInnerStruct = GetFPropertyInnerStruct(*Property, ElementSegment))
 		{
 			// Array/Set/Map inner struct types. No representative instance memory is available
-			// (elements may differ at runtime), so metadata is collected statically.
+			// (elements may differ at runtime), so metadata is collected statically. Must match the
+			// element segment BuildJsonForArrayProperty/Set/Map push in JsonSchemaGenerator.cpp.
+			UE_JSON_SCHEMA_SCOPED_MEMBER_PATH_PUSH(OutputEditorMetadata.CurrentPropertyMemberPath, ElementSegment, true);
 			VisitorStack.Emplace(
 				FVisitorTarget(TInPlaceType<FValidConstUStruct>(), CollectionInnerStruct),
 				EVisitorStackElementFlags::None, OutputEditorMetadata.CurrentPropertyMemberPath,
 				NewPropertyFilter, nullptr, nullptr);
 		}
 	}
-	
-	void VisitUStruct(const FValidConstUStruct Struct, 
+
+	void VisitUStruct(const FValidConstUStruct Struct,
 		const FJsonSchemaMemberPath& MemberPath, const FJsonSchemaPropertyFilter& PropertyFilter,
 		const EVisitorStackElementFlags Flags, const void* InstanceMemory)
 	{
 		OutputEditorMetadata.CurrentPropertyMemberPath = MemberPath;
-		
-		const UFunction* StructAsFunction = Cast<UFunction>(Struct);
-		
+
 		if (EnumHasAnyFlags(Flags, EVisitorStackElementFlags::IsRootStruct))
 		{
-			OutputEditorMetadata.RootStructMetadata = MakeShared<FJsonObject>();
-			
-			if (const FString Description = (
-					StructAsFunction ?
-					ObjectTools::GetDefaultTooltipForFunction(StructAsFunction, false) :
-					Struct->GetToolTipText().ToString());
-				!Description.IsEmpty())
-			{
-				OutputEditorMetadata.RootStructMetadata->SetStringField(TEXT("description"), Description);
-			}
+			OutputEditorMetadata.RootStructMetadata = UE::JsonSchema::Metadata::GetStructMetadata(Struct);
 		}
-		
+
 		for (const FProperty* Property : TFieldRange<FProperty>(Struct))
 		{
 			const FString PropertyName = Property->GetAuthoredName();
@@ -612,7 +172,7 @@ public:
 				EVisitorStackElementFlags::None, OutputEditorMetadata.CurrentPropertyMemberPath, PropertyFilter, nullptr, PropertyInstanceMemory);
 		}
 	}
-	
+
 private:
 
 	// Resolves the inner struct type and instance memory to use for metadata recursion.
@@ -660,15 +220,17 @@ private:
 		OutInstanceMemory = InstanceMemory;
 	}
 
-	// Returns the inner struct type for collection properties (Array/Set/Map), or nullptr.
+	// Returns the inner struct type for collection properties (Array/Set/Map), or nullptr, plus the
+	// matching element segment (see JsonSchemaGenerator.cpp's BuildJsonForArrayProperty et al.).
 	// FStructProperty and FOptionalProperty are handled directly in VisitFProperty via
 	// ResolveStructForRecursion so that instance memory can be propagated correctly.
-	const UStruct* GetFPropertyInnerStruct(const FProperty& Property) const
+	const UStruct* GetFPropertyInnerStruct(const FProperty& Property, FStringView& OutElementSegment) const
 	{
 		if (const FArrayProperty* ArrayProperty = CastField<FArrayProperty>(&Property))
 		{
 			if (const FStructProperty* InnerStructProperty = CastField<FStructProperty>(ArrayProperty->Inner))
 			{
+				OutElementSegment = TEXTVIEW("$element");
 				return InnerStructProperty->Struct;
 			}
 		}
@@ -676,6 +238,7 @@ private:
 		{
 			if (const FStructProperty* ElementStructProperty = CastField<FStructProperty>(SetProperty->ElementProp))
 			{
+				OutElementSegment = TEXTVIEW("$element");
 				return ElementStructProperty->Struct;
 			}
 		}
@@ -685,33 +248,30 @@ private:
 			{
 				if (const FStructProperty* ValueStructProperty = CastField<FStructProperty>(MapProperty->ValueProp))
 				{
+					OutElementSegment = TEXTVIEW("$value");
 					return ValueStructProperty->Struct;
 				}
 			}
 		}
 		return nullptr;
 	}
-	
-	FVisitorStack VisitorStack;
-	FJsonSchemaEditorMetadata& OutputEditorMetadata; 
-};
 
-//
-// FJsonSchemaGeneratorEditor
-//
+	FVisitorStack VisitorStack;
+	FJsonSchemaEditorMetadata& OutputEditorMetadata;
+};
 
 /*static*/ FJsonSchemaEditorMetadata FJsonSchemaGeneratorEditor::FPropertyToJsonSchemaMetadata(TNotNull<const FProperty*> Property,
 	const FJsonSchemaPropertyFilter& PropertyFilter, const void* InstanceMemory)
 {
 	FJsonSchemaEditorMetadata EditorMetadata;
-	
+
 	FJsonSchemaMetadataVisitor JsonSchemaMetadataVisitor(EditorMetadata, PropertyFilter);
 	JsonSchemaMetadataVisitor.VisitRoot(
-		FVisitorTarget(TInPlaceType<FValidConstFProperty>(), Property), 
+		FVisitorTarget(TInPlaceType<FValidConstFProperty>(), Property),
 		FJsonSchemaMemberPath(*Property->GetAuthoredName()),
 		PropertyFilter,
 		InstanceMemory);
-	
+
 	return EditorMetadata;
 }
 
@@ -719,13 +279,13 @@ private:
 	const FJsonSchemaPropertyFilter& PropertyFilter, const void* InstanceMemory)
 {
 	FJsonSchemaEditorMetadata EditorMetadata;
-	
+
 	FJsonSchemaMetadataVisitor JsonSchemaMetadataVisitor(EditorMetadata, PropertyFilter);
 	JsonSchemaMetadataVisitor.VisitRoot(
-		FVisitorTarget(TInPlaceType<FValidConstUStruct>(), Struct), 
+		FVisitorTarget(TInPlaceType<FValidConstUStruct>(), Struct),
 		FJsonSchemaMemberPath(),
 		PropertyFilter,
 		InstanceMemory);
-	
+
 	return EditorMetadata;
 }

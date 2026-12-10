@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "VulkanTransientResourceAllocator.h"
 
@@ -39,7 +40,7 @@ FVulkanTransientHeap::FVulkanTransientHeap(const FInitializer& Initializer, FVul
 FVulkanTransientHeap::~FVulkanTransientHeap()
 {
 	Device.GetMemoryManager().FreeVulkanAllocation(InternalAllocation);
-	Device.GetDeferredDeletionQueue().EnqueueResource(VulkanRHI::FDeferredDeletionQueue2::EType::Buffer, VulkanBuffer);
+	Device.GetDeferredDeletionQueue().EnqueueResource(FVulkanDeferredDeletionQueue::EType::Buffer, VulkanBuffer);
 	VulkanBuffer = VK_NULL_HANDLE;
 	HandleID = 0;
 }

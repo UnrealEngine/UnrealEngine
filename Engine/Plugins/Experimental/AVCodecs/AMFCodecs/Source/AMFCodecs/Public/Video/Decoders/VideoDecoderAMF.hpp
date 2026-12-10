@@ -1,7 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
+#include "components/ColorSpace.h"
 #include "components/VideoDecoderUVD.h"
 
 template <typename TResource>
@@ -217,7 +219,30 @@ FAVResult TVideoDecoderAMF<TResource>::ReceiveFrame(TResolvableVideoResource<TRe
 			amf::AMFSurfacePtr const FrameSurface(FrameData);
 			amf::AMFPlanePtr const FramePlane = FrameSurface->GetPlaneAt(0);
 
-			if (!InOutResource.Resolve(this->GetDevice(), FVideoDescriptor(EVideoFormat::NV12, FramePlane->GetWidth(), FramePlane->GetHeight())))
+			// AMF surfaces its parsed VUI matrix via the AMF_VIDEO_DECODER_COLOR_PROFILE property.
+			// Map the enum onto our generic tag; everything outside the explicit profiles falls
+			// through to Unknown so the consumer's heuristic can take over.
+			amf_int64 ColorProfile = AMF_VIDEO_CONVERTER_COLOR_PROFILE_UNKNOWN;
+			Decoder->GetProperty(AMF_VIDEO_DECODER_COLOR_PROFILE, &ColorProfile);
+
+			EVideoColorMatrix ColorMatrix = EVideoColorMatrix::Unknown;
+			switch (ColorProfile)
+			{
+				case AMF_VIDEO_CONVERTER_COLOR_PROFILE_601:
+				case AMF_VIDEO_CONVERTER_COLOR_PROFILE_JPEG: // == FULL_601 alias, same matrix
+					ColorMatrix = EVideoColorMatrix::BT601;
+					break;
+				case AMF_VIDEO_CONVERTER_COLOR_PROFILE_709:
+					ColorMatrix = EVideoColorMatrix::BT709;
+					break;
+				case AMF_VIDEO_CONVERTER_COLOR_PROFILE_2020:
+					ColorMatrix = EVideoColorMatrix::BT2020;
+					break;
+				default:
+					break;
+			}
+
+			if (!InOutResource.Resolve(this->GetDevice(), FVideoDescriptor(EVideoFormat::NV12, FramePlane->GetWidth(), FramePlane->GetHeight(), ColorMatrix)))
 			{
 				return FAVResult(EAVResult::ErrorResolving, TEXT("Failed to resolve frame resource"), TEXT("AMF"));
 			}

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "RemoteSessionClient.h"
 #include "BackChannel/Protocol/OSC/BackChannelOSCConnection.h"
@@ -177,8 +178,8 @@ void FRemoteSessionClient::BindEndpoints(TBackChannelSharedPtr<IBackChannelConne
 		
 	// both legacy and new channel messages can go to the same delegate
 	auto Delegate = FBackChannelRouteDelegate::FDelegate::CreateRaw(this, &FRemoteSessionClient::OnReceiveChannelList);
-	InConnection->AddRouteDelegate(kLegacyChannelSelectionEndPoint, Delegate);
-	InConnection->AddRouteDelegate(kChannelListEndPoint, Delegate);
+	RegisterAdditionalRouteDelegate(kLegacyChannelSelectionEndPoint, Delegate);
+	RegisterAdditionalRouteDelegate(kChannelListEndPoint, Delegate);
 
 	Delegate = FBackChannelRouteDelegate::FDelegate::CreateRaw(this, &FRemoteSessionClient::OnReceiveHello);
 	RegisterHelloRouteMessageDelegate(Delegate);

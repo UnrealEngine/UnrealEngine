@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*******************************************************************************************************
  * NOTICE                                                                                              *
@@ -24,7 +25,6 @@
 #include "Misc/UEOps.h"
 #include "HAL/UnrealMemory.h"
 #include "Templates/IsArithmetic.h"
-#include "Templates/IsArray.h"
 #include "Templates/UnrealTypeTraits.h"
 #include "Templates/UnrealTemplate.h"
 #include "Math/NumericLimits.h"

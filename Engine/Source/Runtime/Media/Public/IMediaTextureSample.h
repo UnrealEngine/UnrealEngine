@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -76,7 +77,7 @@ enum class EMediaTextureSampleFormat
 	/** Four 8-bit unsigned integer components (YVYU packing) per texel. */
 	CharYVYU,
 
-	/** Three 16-bit floating point components (Red, Green, Blue) per texel. */
+	/** Three floating point components (Red, Green, Blue) per texel, half float or R11G11B10 depending on the producer. */
 	FloatRGB,
 
 	/** Four 16-bit floating point components (Red, Green, Blue, Alpha) per texel. */
@@ -129,11 +130,32 @@ enum class EMediaTextureSampleFormat
 
 	/** External texture with 4 components (VYUX) per texel. */
 	ExternalVYU,
+
+	/** BC6H HDR (linear half-float RGB, no alpha). Maps to PF_BC6H. */
+	BC6H,
+
+	/** 4:4:4 RGB, 10-bit per component, big-endian 2:10:10:10, SMPTE video levels (r210). */
+	RGB10_BE,
+
+	/** Single-channel 16-bit float scalar data (e.g. depth), passed through without color processing. Maps to PF_R16F. */
+	FloatR16,
+
+	/** Single-channel 32-bit float scalar data (e.g. depth), passed through without color processing. Maps to PF_R32_FLOAT. */
+	FloatR32,
+
+	/** 4:4:4 RGB, 10-bit per component, little-endian 2:10:10:10 with red in the low bits (the PF_A2B10G10R10 layout), SMPTE video levels. */
+	RGB10_LE,
 };
 
 namespace MediaTextureSampleFormat
 {
 	 MEDIA_API const TCHAR* EnumToString(const EMediaTextureSampleFormat InSampleFormat);
+
+	 /** Scalar data formats are linear, independent of color metadata inherited from a video sample base. */
+	 static inline bool IsScalarFloatFormat(EMediaTextureSampleFormat InSampleFormat)
+	 {
+		 return InSampleFormat == EMediaTextureSampleFormat::FloatR16 || InSampleFormat == EMediaTextureSampleFormat::FloatR32;
+	 }
 
 	 static inline bool IsBlockCompressedFormat(EMediaTextureSampleFormat InSampleFormat)
 	 {
@@ -143,6 +165,7 @@ namespace MediaTextureSampleFormat
 		case EMediaTextureSampleFormat::DXT1:
 		case EMediaTextureSampleFormat::DXT5:
 		case EMediaTextureSampleFormat::BC4:
+		case EMediaTextureSampleFormat::BC6H:
 		case EMediaTextureSampleFormat::YCoCg_DXT5:
 		case EMediaTextureSampleFormat::YCoCg_DXT5_Alpha_BC4:
 		 return true;
@@ -171,6 +194,14 @@ enum class EMediaOrientation
 	CW90,
 	CW180,
 	CW270
+};
+
+enum class EMediaTextureOutputProtection
+{
+	None,
+	FullyBlack,
+	ColorBars,
+	Mosaic
 };
 
 namespace MediaTextureSample
@@ -405,7 +436,7 @@ public:
 	{
 		return false;
 	}
-	
+
 	/**
 	 * Get the ScaleRotation (2x2 matrix) for the sample.
 	 *
@@ -455,6 +486,9 @@ public:
 	/**
 	* Get complete 4x4 matrix to apply to the sample's pixels to yield RGB data in the sample's gamut
 	 *
+	 * Builds a limited-range YUV-to-RGB transform. Full-range samples must override this function:
+	 * GetFullRange() alone does not change the transform.
+	 *
 	 * @return Conversion Matrix
 	*/
 	virtual FMatrix44f GetSampleToRGBMatrix() const
@@ -474,7 +508,7 @@ public:
 		Pre.M[0][3] = -Off.X;
 		Pre.M[1][3] = -Off.Y;
 		Pre.M[2][3] = -Off.Z;
-		return FMatrix44f(MediaShaders::YuvToRgbRec709Scaled * Pre);	// assumes sRGB & video range
+		return FMatrix44f(GetYUVToRGBMatrix() * Pre);
 	}
 
 	/*
@@ -579,6 +613,15 @@ public:
 	virtual MediaShaders::EToneMapMethod GetToneMapMethod() const
 	{
 		return MediaShaders::EToneMapMethod::None;
+	}
+
+	/**
+	 * Get the intended output protection, which is used in the format conversion
+	 * to produce an obscured texture.
+	 */
+	virtual EMediaTextureOutputProtection GetOutputProtection() const
+	{
+		return EMediaTextureOutputProtection::None;
 	}
 
 	/**

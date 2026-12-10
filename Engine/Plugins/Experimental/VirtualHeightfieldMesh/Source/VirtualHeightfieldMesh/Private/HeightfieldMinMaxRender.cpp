@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "HeightfieldMinMaxRender.h"
 
@@ -95,7 +96,7 @@ namespace
 	/** Initial pass that reads from R16 height. */
 	void AddFirstMinMaxPass(FRDGBuilder& GraphBuilder, FRDGTextureSRVRef Src, FIntPoint SrcSize, int32 SrcMipLevel, FRDGTextureUAVRef Dst)
 	{
-		TShaderMapRef<TMinMaxTextureCS_R16ToRG16> ComputeShader(GetGlobalShaderMap(GMaxRHIFeatureLevel));
+		TShaderMapRef<TMinMaxTextureCS_R16ToRG16> ComputeShader(GetGlobalShaderMap(GMaxRHIShaderPlatform));
 
 		FMinMaxTextureCS::FParameters* Parameters = GraphBuilder.AllocParameters<FMinMaxTextureCS::FParameters>();
 		Parameters->SrcTexture = Src;
@@ -114,7 +115,7 @@ namespace
 	template<typename ShaderType>
 	void AddMinMaxMipPass(FRDGBuilder& GraphBuilder, FRDGTextureSRVRef Src, FIntPoint SrcSize, int32 SrcMipLevel, FRDGTextureUAVRef Dst)
 	{
-		TShaderMapRef<ShaderType> ComputeShader(GetGlobalShaderMap(GMaxRHIFeatureLevel));
+		TShaderMapRef<ShaderType> ComputeShader(GetGlobalShaderMap(GMaxRHIShaderPlatform));
 
 		FMinMaxTextureCS::FParameters* Parameters = GraphBuilder.AllocParameters<FMinMaxTextureCS::FParameters>();
 		Parameters->SrcTexture = Src;
@@ -138,7 +139,7 @@ namespace
 	/** Final pass that writes packed result to a specific location in a destination texture. */
 	void AddLastMinMaxPass(FRDGBuilder& GraphBuilder, FRDGTextureSRVRef Src, FIntPoint SrcSize, int32 SrcMipLevel, FRDGTextureUAVRef Dst, FIntPoint DstCoord)
 	{
-		TShaderMapRef<TMinMaxTextureCS_RG16ToRGBA8_Texel> ComputeShader(GetGlobalShaderMap(GMaxRHIFeatureLevel));
+		TShaderMapRef<TMinMaxTextureCS_RG16ToRGBA8_Texel> ComputeShader(GetGlobalShaderMap(GMaxRHIShaderPlatform));
 
 		FMinMaxTextureCS::FParameters* Parameters = GraphBuilder.AllocParameters<FMinMaxTextureCS::FParameters>();
 		Parameters->SrcTexture = Src;

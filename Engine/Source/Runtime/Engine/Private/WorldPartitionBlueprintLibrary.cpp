@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "WorldPartition/WorldPartitionBlueprintLibrary.h"
 #include "WorldPartition/DataLayer/DataLayerManager.h"
@@ -7,11 +8,44 @@
 
 #if WITH_EDITOR
 #include "Subsystems/UnrealEditorSubsystem.h"
+#include "Engine/World.h" // UWorld::GetWorldPartition()
+#include "Internationalization/Internationalization.h"
+#include "WorldPartition/ActorDescContainerInstance.h"
 #include "WorldPartition/LoaderAdapter/LoaderAdapterActorList.h"
 #include "WorldPartition/WorldPartition.h"
 #include "WorldPartition/WorldPartitionHelpers.h"
 #include "WorldPartition/WorldPartitionActorDescInstance.h"
 #include "Editor.h"
+#include "WorldPartition/WorldPartitionHandle.h"
+#endif
+
+#define LOCTEXT_NAMESPACE "WorldPartitionBlueprintLibrary"
+
+#if WITH_EDITOR
+namespace UE::WorldPartitionBlueprintLibrary::Private
+{
+	/** First descriptor with this GUID, searching the level instances' containers too. Null when no container has it. */
+	const FWorldPartitionActorDescInstance* FindActorDescInstance(const UWorldPartition* WorldPartition, const FGuid& ActorGuid)
+	{
+		const FWorldPartitionActorDescInstance* FoundActorDescInstance = nullptr;
+		WorldPartition->ForEachActorDescContainerInstanceBreakable([&ActorGuid, &FoundActorDescInstance](const UActorDescContainerInstance* ContainerInstance)
+		{
+			FoundActorDescInstance = ContainerInstance->GetActorDescInstance(ActorGuid);
+			return FoundActorDescInstance == nullptr;
+		}, /*bRecursive=*/true);
+		return FoundActorDescInstance;
+	}
+
+	bool ReportIfPlayInEditor()
+	{
+		if (GEditor && GEditor->IsPlaySessionInProgress())
+		{
+			FWorldPartitionHelpers::ReportScriptError(LOCTEXT("UnavailableInPIE", "Not available while PIE is active."));
+			return true;
+		}
+		return false;
+	}
+}
 #endif
 
 FActorDesc::FActorDesc()
@@ -25,6 +59,20 @@ FActorDesc::FActorDesc()
 FActorDesc::FActorDesc(const FWorldPartitionActorDescInstance& InActorDesc)
 {
 	Guid = InActorDesc.GetGuid();
+
+	const UActorDescContainerInstance* ContainerInstance = InActorDesc.GetContainerInstance();
+	InstanceGuid = ContainerInstance ? ContainerInstance->GetContainerID().GetActorGuid(Guid) : Guid;
+
+	// Always recorded: an invalid guid means the actor is not inside a level instance. A level instance's
+	// container has no parent container instance when the world isn't World Partition, and its owner is then in
+	// the main container.
+	ParentInstanceGuid = FGuid();
+	if (ContainerInstance && ContainerInstance->GetContainerActorGuid().IsValid())
+	{
+		const UActorDescContainerInstance* ParentContainerInstance = ContainerInstance->GetParentContainerInstance();
+		ParentInstanceGuid = (ParentContainerInstance ? ParentContainerInstance->GetContainerID() : FActorContainerID())
+			.GetActorGuid(ContainerInstance->GetContainerActorGuid());
+	}
 
 	NativeClass = InActorDesc.GetActorNativeClass();
 
@@ -52,6 +100,8 @@ FActorDesc::FActorDesc(const FWorldPartitionActorDescInstance& InActorDesc)
 	}
 	
 	ActorPath = *InActorDesc.GetActorSoftPath().ToString();
+
+	FolderPath = InActorDesc.GetFolderPath();
 }
 
 TMap<UWorldPartition*, TUniquePtr<FLoaderAdapterActorList>> UWorldPartitionBlueprintLibrary::LoaderAdapterActorListMap;
@@ -223,9 +273,51 @@ void UWorldPartitionBlueprintLibrary::UnloadActors(const TArray<FGuid>& InActors
 void UWorldPartitionBlueprintLibrary::PinActors(const TArray<FGuid>& InActorsToPin)
 {
 #if WITH_EDITOR
-	if (UWorldPartition* WorldPartition = GetWorldPartition())
+	if (UE::WorldPartitionBlueprintLibrary::Private::ReportIfPlayInEditor())
 	{
-		WorldPartition->PinActors(InActorsToPin);
+		return;
+	}
+	UWorldPartition* WorldPartition = GetWorldPartition();
+	if (!WorldPartition)
+	{
+		return;
+	}
+
+	TArray<FWorldPartitionHandle> PinnableActors;
+	TArray<FText> Refusals;
+	for (const FGuid& ActorGuid : InActorsToPin)
+	{
+		FWorldPartitionHandle ActorHandle(WorldPartition, ActorGuid);
+		if (ActorHandle.IsValid())
+		{
+			PinnableActors.Add(MoveTemp(ActorHandle));
+			continue;
+		}
+		if (const FWorldPartitionActorDescInstance* ActorDescInstance = UE::WorldPartitionBlueprintLibrary::Private::FindActorDescInstance(WorldPartition, ActorGuid))
+		{
+			Refusals.Add(FText::Format(LOCTEXT("ActorInLevelInstance", "{0} ({1}): inside a level instance, it cannot be pinned individually. It loads and unloads with its level instance."),
+				FText::FromName(ActorDescInstance->GetActorLabelOrName()), FText::FromString(ActorGuid.ToString())));
+		}
+		else
+		{
+			Refusals.Add(FText::Format(LOCTEXT("UnknownActorGuid", "{0}: the editor world has no actor descriptor with that GUID."), FText::FromString(ActorGuid.ToString())));
+		}
+	}
+
+	WorldPartition->PinActors(InActorsToPin);
+
+	for (const FWorldPartitionHandle& ActorHandle : PinnableActors)
+	{
+		if (!ActorHandle->IsLoaded())
+		{
+			Refusals.Add(FText::Format(LOCTEXT("ActorPinnedUnloaded", "{0} ({1}): pinned but still unloaded ({2})."),
+				FText::FromName(ActorHandle->GetActorLabelOrName()), FText::FromString(ActorHandle->GetGuid().ToString()), ActorHandle->GetUnloadedReason()));
+		}
+	}
+	if (!Refusals.IsEmpty())
+	{
+		FWorldPartitionHelpers::ReportScriptError(FText::Format(LOCTEXT("PinActorsLeftUnloaded", "PinActors left {0} of {1} actors unloaded:\n{2}"),
+			FText::AsNumber(Refusals.Num()), FText::AsNumber(InActorsToPin.Num()), FText::Join(INVTEXT("\n"), Refusals)));
 	}
 #endif
 }
@@ -233,6 +325,10 @@ void UWorldPartitionBlueprintLibrary::PinActors(const TArray<FGuid>& InActorsToP
 void UWorldPartitionBlueprintLibrary::UnpinActors(const TArray<FGuid>& InActorsToUnpin)
 {
 #if WITH_EDITOR
+	if (UE::WorldPartitionBlueprintLibrary::Private::ReportIfPlayInEditor())
+	{
+		return;
+	}
 	if (UWorldPartition* WorldPartition = GetWorldPartition())
 	{
 		WorldPartition->UnpinActors(InActorsToUnpin);
@@ -292,3 +388,5 @@ UDataLayerManager* UWorldPartitionBlueprintLibrary::GetDataLayerManagerForObject
 {
 	return UDataLayerManager::GetDataLayerManager(Object);
 }
+
+#undef LOCTEXT_NAMESPACE

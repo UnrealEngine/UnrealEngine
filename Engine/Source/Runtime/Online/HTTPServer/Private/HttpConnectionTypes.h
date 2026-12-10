@@ -1,7 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 #pragma once
 #include "CoreMinimal.h"
-#include "Containers/Set.h"
+#include "Containers/Array.h"
 
 struct FHttpConnection;
 
@@ -10,10 +11,8 @@ struct FHttpConnection;
  */
 typedef FGuid HttpConnectionIdType;
 
-/**
- * FHttpConnectionPool
- */
-typedef TSet<TSharedPtr<FHttpConnection>> FHttpConnectionPool;
+/** Newly allocated connections need no uniqueness check, and index iteration stays valid when a nested tick appends them. */
+typedef TArray<TSharedPtr<FHttpConnection>> FHttpConnectionPool;
 
 /**
  * FHttpConnection state model

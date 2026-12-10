@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Retargeter/IKRetargeter.h"
+#include "IKRigLogger.h"
 
 #include "IKRigObjectVersion.h"
 #include "Retargeter/IKRetargetOps.h"
@@ -115,6 +117,15 @@ void UIKRetargeter::Serialize(FArchive& Ar)
 	Ar.UsingCustomVersion(FIKRigObjectVersion::GUID);
 };
 
+#if WITH_EDITOR
+void UIKRetargeter::PostEditUndo()
+{
+	Super::PostEditUndo();
+	// the undo or redo restored the asset, so processors using it must re-initialize; the version is not transacted, so it only moves forward
+	IncrementVersion();
+}
+#endif
+
 void UIKRetargeter::PostLoad()
 {
 	Super::PostLoad();
@@ -149,6 +160,28 @@ void UIKRetargeter::PostLoad()
 	// give ops a chance to post load patch themselves
 	// plugin architecture here allows ops in other plugins to load-patch
 	PostLoadOpStack();
+
+	// property overrides store property names as strings (which CoreRedirects do not touch): upgrade the paths of any renamed property
+	for (TPair<FName, FRetargetOverrideSet>& SetEntry : OverrideSets)
+	{
+		for (FRetargetOpOverrides& OpOverrides : SetEntry.Value.OpOverrides)
+		{
+			const UStruct* SettingsStruct = OpOverrides.ScriptStruct;
+			if (!SettingsStruct)
+			{
+				for (const FInstancedStruct& OpStruct : RetargetOps)
+				{
+					const FIKRetargetOpBase* Op = OpStruct.GetPtr<FIKRetargetOpBase>();
+					if (Op && Op->GetName() == OpOverrides.OpName)
+					{
+						SettingsStruct = Op->GetSettingsType();
+						break;
+					}
+				}
+			}
+			OpOverrides.RedirectRenamedProperties(SettingsStruct);
+		}
+	}
 
 #if WITH_EDITOR
 	// NOTE: must run after PostLoadOpStack() to properly patch blend to source "Affect IK"
@@ -251,7 +284,7 @@ void UIKRetargeter::PostLoadOldOpsToNewStructOps()
 		}
 		else
 		{
-			UE_LOGF(LogTemp, Warning, "IK Retargeter: unable to load old UObject-based op type. Conversion failed for type:  %ls", *DeprecatedOp->GetName());
+			UE_LOGF(LogIKRig, Warning, "IK Retargeter: unable to load old UObject-based op type. Conversion failed for type:  %ls", *DeprecatedOp->GetName());
 		}
 	}
 	
@@ -779,7 +812,7 @@ void UIKRetargeter::PostLoadSplitOps()
 					// Add the new ops
 					OpsToAdd.Append(MoveTemp(NewOps));
 
-					UE_LOGF(LogTemp, Log, "IK Retargeter: Op %ls split into %d new ops during PostLoad", *Op->GetName().ToString(), NewOps.Num());
+					UE_LOGF(LogIKRig, Log, "IK Retargeter: Op %ls split into %d new ops during PostLoad", *Op->GetName().ToString(), NewOps.Num());
 				}
 			}
 		}
@@ -1168,7 +1201,7 @@ int32 UIKRetargeter::GetIndexOfRetargetOp(const FIKRetargetOpBase* InOp) const
 
 const FIKRetargetPose* UIKRetargeter::GetCurrentRetargetPose(const ERetargetSourceOrTarget& SourceOrTarget) const
 {
-	return SourceOrTarget == ERetargetSourceOrTarget::Source ? &SourceRetargetPoses[CurrentSourceRetargetPose] : &TargetRetargetPoses[CurrentTargetRetargetPose];
+	return SourceOrTarget == ERetargetSourceOrTarget::Source ? SourceRetargetPoses.Find(CurrentSourceRetargetPose) : TargetRetargetPoses.Find(CurrentTargetRetargetPose);
 }
 
 FName UIKRetargeter::GetCurrentRetargetPoseName(const ERetargetSourceOrTarget& SourceOrTarget) const

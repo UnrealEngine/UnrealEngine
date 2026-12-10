@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -7,7 +8,9 @@
 #include "Styling/SlateStyleRegistry.h"
 #include "Styling/SlateStyleMacros.h"
 #include "Styling/SlateTypes.h"
+#include "Styling/StarshipCoreStyle.h"
 #include "Styling/StyleColors.h"
+#include "Styling/ToolBarStyle.h"
 #include "Brushes/SlateNoResource.h"
 #include "Brushes/SlateRoundedBoxBrush.h"
 
@@ -50,6 +53,7 @@ public:
 		const FVector2D Icon40x40(40.0f, 40.0f);
 		const FVector2D Icon128x128(128.0f, 128.0f);
 		const FString ControlRigPluginContentDir = FPaths::EnginePluginsDir() / TEXT("Animation/ControlRig/Content");
+		const FString ControlRigPluginResourcesDir = FPaths::EnginePluginsDir() / TEXT("Animation/ControlRig/Resources");
 		const FString EngineSlateDir = FPaths::EngineContentDir() / TEXT("Slate");
 		const FString EngineEditorSlateDir = FPaths::EngineContentDir() / TEXT("Editor/Slate");
 		SetContentRoot(ControlRigPluginContentDir);
@@ -157,7 +161,11 @@ public:
 			}
 		}
 
-
+		// Colors shared by the views that list hierarchy elements
+		{
+			Set("ControlRig.Colors.Procedural", FLinearColor(0.9f, 0.8f, 0.4f));
+			Set("ControlRig.Colors.Procedural.Subdued", FLinearColor(0.9f, 0.8f, 0.4f) * 0.5f);
+		}
 
 		// Font?
 		{
@@ -276,6 +284,116 @@ public:
 			Set("ControlRig.Constrain.Spaces", new IMAGE_BRUSH_SVG("Slate/AnimationSpaces_16", Icon16x16));
 			Set("ControlRig.Constrain.Constraints", new IMAGE_BRUSH_SVG("Slate/AnimationConstraint_16", Icon16x16));
 			Set("ControlRig.Constrain.Snapper", new IMAGE_BRUSH_SVG("Slate/AnimationControlRigSnapper_16", Icon16x16));
+
+			// Arrow shown between the child and parent labels of a constraint list row.
+			Set("ControlRig.Constraints.ChildToParent", new IMAGE_BRUSH("Slate/ChildToParent_24x", Icon16x16));
+
+			// Key status icons for a constraint list row (ported from Sequencer's SetKeyAll/SetKeyChanged).
+			Set("ControlRig.Constraints.Keyed", new IMAGE_BRUSH_SVG("Slate/ConstraintKeyed", Icon16x16));
+			Set("ControlRig.Constraints.Unkeyed", new IMAGE_BRUSH_SVG("Slate/ConstraintUnkeyed", Icon16x16));
+
+			// Icon-only action buttons on a constraint list row (key status / delete): an always-visible rounded box
+			// that brightens on hover and darkens when pressed.
+			Set("ControlRig.Constraints.IconButton", FButtonStyle()
+				.SetNormal(FSlateRoundedBoxBrush(FStyleColors::Dropdown, 4.f))
+				.SetHovered(FSlateRoundedBoxBrush(FStyleColors::Hover, 4.f))
+				.SetPressed(FSlateRoundedBoxBrush(FStyleColors::Header, 4.f))
+				.SetNormalForeground(FStyleColors::Foreground)
+				.SetHoveredForeground(FStyleColors::ForegroundHover)
+				.SetPressedForeground(FStyleColors::ForegroundHover)
+				.SetNormalPadding(FMargin(2.f, 1.f, 2.f, 1.f))
+				.SetPressedPadding(FMargin(2.f, 2.f, 2.f, 0.f))
+			);
+			Set("ControlRig.Constraints.IconButtonPadding", 2.f);
+
+			const auto MakeOutlinedButtonStyle = [](FButtonStyle InStyle, const FVector4& InCornerRadii) -> FButtonStyle
+			{
+				const float OutlineThickness = CoreStyleConstants::InputFocusThickness;
+				return InStyle
+					.SetNormal(FSlateRoundedBoxBrush(FStyleColors::Secondary, InCornerRadii, FStyleColors::Input, OutlineThickness))
+					.SetHovered(FSlateRoundedBoxBrush(FStyleColors::Hover, InCornerRadii, FStyleColors::Input, OutlineThickness))
+					.SetPressed(FSlateRoundedBoxBrush(FStyleColors::Header, InCornerRadii, FStyleColors::Input, OutlineThickness))
+					.SetDisabled(FSlateRoundedBoxBrush(FStyleColors::Dropdown, InCornerRadii, FStyleColors::Recessed, OutlineThickness));
+			};
+
+			const FToolBarStyle& CalloutToolBarStyle = FStarshipCoreStyle::GetCoreStyle().GetWidgetStyle<FToolBarStyle>("CalloutToolbar");
+
+			constexpr float CornerRadius = 4.f;
+			const FVector4 AllCorners(CornerRadius, CornerRadius, CornerRadius, CornerRadius);
+			const FVector4 LeftCorners(CornerRadius, 0.f, 0.f, CornerRadius);
+			const FVector4 RightCorners(0.f, CornerRadius, CornerRadius, 0.f);
+
+			// Height every button of the bake row sizes its content to, so the row's buttons all come out equally tall.
+			constexpr float ContentHeight = 16.f;
+			Set("ControlRig.Constraints.BakeButtonContentHeight", ContentHeight);
+
+			// Standalone buttons of the bake row (Compensate Key / Compensate All).
+			Set("ControlRig.Constraints.BakeButton", MakeOutlinedButtonStyle(CalloutToolBarStyle.ButtonStyle, AllCorners));
+
+			// Bake is a split control: this button is its left half, the settings combo below is its right half.
+			Set("ControlRig.Constraints.BakeSplitButton", MakeOutlinedButtonStyle(CalloutToolBarStyle.SettingsButtonStyle, LeftCorners));
+
+			// The vertical ellipsis is authored for a 20px toolbar row, so bring it down to the shared content height.
+			FComboButtonStyle BakeSettingsComboButtonStyle = FComboButtonStyle(CalloutToolBarStyle.SettingsComboButton)
+				.SetButtonStyle(MakeOutlinedButtonStyle(CalloutToolBarStyle.SettingsComboButton.ButtonStyle, RightCorners));
+			BakeSettingsComboButtonStyle.DownArrowImage.SetImageSize(FVector2f(6.f, ContentHeight));
+			Set("ControlRig.Constraints.BakeSettingsComboButton", BakeSettingsComboButtonStyle);
+
+			// Rounded panel behind each constraint list row: gray fill with a light-gray outline.
+			Set("ControlRig.Constraints.RowBackground", new FSlateRoundedBoxBrush(FStyleColors::Panel, 4.0f, FStyleColors::Secondary, 1.0f));
+
+			// Same panel as above, but with a primary (blue) outline; used to indicate the selected row.
+			Set("ControlRig.Constraints.RowBackground.Selected", new FSlateRoundedBoxBrush(FStyleColors::Select, 4.0f, FStyleColors::Select, 1.0f));
+
+			// Rounded box behind a constraint's relationship summary. One brush per active/selected combination,
+			// chosen by SConstraintRelationship to reflect the constraint's state.
+			Set("ControlRig.Constraints.RelationshipBackground.Active.Selected", new FSlateRoundedBoxBrush(FStyleColors::PrimaryHover, 4.0f));
+			Set("ControlRig.Constraints.RelationshipBackground.Active.Unselected", new FSlateRoundedBoxBrush(FStyleColors::SelectInactive, 4.0f));
+			Set("ControlRig.Constraints.RelationshipBackground.Inactive.Selected", new FSlateRoundedBoxBrush(FStyleColors::Recessed, 4.0f));
+			Set("ControlRig.Constraints.RelationshipBackground.Inactive.Unselected", new FSlateRoundedBoxBrush(FStyleColors::Transparent, 4.0f));
+
+			// Table row style for constraint list rows: PlacementBrowser.PlaceableItemRow without the focus
+			// selector outline, since the selected row is indicated by its own blue border instead.
+			FTableRowStyle ConstraintListRowStyle = FAppStyle::Get().GetWidgetStyle<FTableRowStyle>("PlacementBrowser.PlaceableItemRow");
+			ConstraintListRowStyle.SetSelectorFocusedBrush(FSlateNoResource());
+			Set("ControlRig.Constraints.TableRow", ConstraintListRowStyle);
+
+			// Rounded recessed container behind the constraint list.
+			Set("ControlRig.Constraints.ListBackground", new FSlateRoundedBoxBrush(FStyleColors::Background, 4.0f));
+		}
+		
+		{
+			FCheckBoxStyle BaseCheckBoxStyle = FAppStyle::Get().GetWidgetStyle<FCheckBoxStyle>("ToggleButtonCheckbox");
+			
+			const FString CreateConstraintsName = TEXT("Slate/AnimationConstraint_16");
+			const FString ViewConstraintsName = TEXT("Slate/AnimationControlRigSnapper_16");
+			const FString AllBrushName = TEXT("Slate/AnimationSpaces_16");
+			const FVector2d IconSize(16.f, 16.f);
+
+			// Swap parent/child icon button in the constraint creation form.
+			Set("ControlRig.Constraints.Swap", new IMAGE_BRUSH("Slate/Swap", IconSize));
+
+			// Auto-mode toggle in the constraint creation form: the Cycle icon, foreground (off) vs primary blue (on).
+			const FString CycleAutoModeName = TEXT("Slate/AutoMode_Cycle");
+			Set("ControlRig.Constraints.CycleAutoModeToggle", BaseCheckBoxStyle
+				.SetUncheckedImage(IMAGE_BRUSH_SVG(CycleAutoModeName, IconSize, FStyleColors::Foreground))
+				.SetUncheckedHoveredImage(IMAGE_BRUSH_SVG(CycleAutoModeName, IconSize, FStyleColors::ForegroundHover))
+				.SetUncheckedPressedImage(IMAGE_BRUSH_SVG(CycleAutoModeName, IconSize, FStyleColors::ForegroundHover))
+				.SetCheckedImage(IMAGE_BRUSH_SVG(CycleAutoModeName, IconSize, FStyleColors::Primary))
+				.SetCheckedHoveredImage(IMAGE_BRUSH_SVG(CycleAutoModeName, IconSize, FStyleColors::PrimaryHover))
+				.SetCheckedPressedImage(IMAGE_BRUSH_SVG(CycleAutoModeName, IconSize, FStyleColors::PrimaryHover))
+			);
+
+			// Visualization toggle in the active-constraints header: the constraint icon, foreground (off) vs primary blue (on).
+			const FString VisualizationName = TEXT("Slate/AnimationConstraint_16");
+			Set("ControlRig.Constraints.VisualizationToggle", BaseCheckBoxStyle
+				.SetUncheckedImage(IMAGE_BRUSH_SVG(VisualizationName, IconSize, FStyleColors::Foreground))
+				.SetUncheckedHoveredImage(IMAGE_BRUSH_SVG(VisualizationName, IconSize, FStyleColors::ForegroundHover))
+				.SetUncheckedPressedImage(IMAGE_BRUSH_SVG(VisualizationName, IconSize, FStyleColors::ForegroundHover))
+				.SetCheckedImage(IMAGE_BRUSH_SVG(VisualizationName, IconSize, FStyleColors::Primary))
+				.SetCheckedHoveredImage(IMAGE_BRUSH_SVG(VisualizationName, IconSize, FStyleColors::PrimaryHover))
+				.SetCheckedPressedImage(IMAGE_BRUSH_SVG(VisualizationName, IconSize, FStyleColors::PrimaryHover))
+			);
 		}
 		
 		FSlateStyleRegistry::RegisterSlateStyle(*this);

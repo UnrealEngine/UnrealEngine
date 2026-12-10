@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -10,7 +11,7 @@
 #define RT_PAYLOAD_TYPE_RAYTRACING_DEBUG		(1 << 3)	// FRayTracingDebugPayload
 #define RT_PAYLOAD_TYPE_DEFERRED				(1 << 4)	// FDeferredMaterialPayload
 #define RT_PAYLOAD_TYPE_PATHTRACING_MATERIAL	(1 << 5)	// FPackedPathTracingPayload
-#define RT_PAYLOAD_TYPE_LUMEN_MINIMAL			(1 << 6)	// FLumenMinimalPayload
+//												(1 << 6)    // Not used
 #define RT_PAYLOAD_TYPE_VFX   					(1 << 7)	// FVFXTracePayload
 #define RT_PAYLOAD_TYPE_DECALS					(1 << 8)	// FDecalShaderPayload 
 #define RT_PAYLOAD_TYPE_SPARSE_VOXEL			(1 << 9)	// FSparseVoxelPayload
@@ -36,7 +37,6 @@ enum ERayTracingPayloadType : uint // HLSL
 	RayTracingDebug = RT_PAYLOAD_TYPE_RAYTRACING_DEBUG,
 	Deferred = RT_PAYLOAD_TYPE_DEFERRED,
 	PathTracingMaterial = RT_PAYLOAD_TYPE_PATHTRACING_MATERIAL,
-	LumenMinimal = RT_PAYLOAD_TYPE_LUMEN_MINIMAL,
 	VFX = RT_PAYLOAD_TYPE_VFX,
 	Decals = RT_PAYLOAD_TYPE_DECALS,
 	SparseVoxel = RT_PAYLOAD_TYPE_SPARSE_VOXEL,

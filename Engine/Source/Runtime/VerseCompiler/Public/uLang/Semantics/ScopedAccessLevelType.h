@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 // uLang Compiler Public API
 
 #pragma once
@@ -16,11 +17,7 @@ namespace uLang
     /**
      * AccessLevelDefinition type
      **/
-    // HACK! This is convoluted, but attributes need to be CClass types because the semantic attribute processing demands it right now
-    // HACK! CClass expects its associated definition to be a CClassDefinition type, so our CScopedAccessLevelDefinition also needs to be a CClassDefinition type
-    // HACK! Ordinarily, we could just use CClassDefinition directly without this extra child type, except the CClassDefinition linkage to the AST demands
-    // HACK! that the CExpr* type be CExprClassDefinition even though it ultimately relaxes to CExpressionBase.
-    class CScopedAccessLevelDefinition : public CClassDefinition
+    class CScopedAccessLevelDefinition : public CClass
     {
     public:
         UE_API CScopedAccessLevelDefinition(TOptional<CSymbol> ClassName, CScope& EnclosingScope);

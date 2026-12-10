@@ -1,11 +1,17 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "MLDeformerGeomCacheTrainingModel.h"
 #include "MLDeformerGeomCacheTrainingInputAnim.h"
 #include "MLDeformerGeomCacheEditorModel.h"
 #include "MLDeformerGeomCacheModel.h"
-#include "Misc/FileHelper.h"
+#include "HAL/FileManager.h"
 #include "Misc/ScopedSlowTask.h"
+#include "Misc/ScopeExit.h"
+#include "Serialization/Archive.h"
+#include "Templates/UniquePtr.h"
+#include "HAL/PlatformTime.h"
+#include "HAL/IConsoleManager.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MLDeformerGeomCacheTrainingModel)
 
@@ -61,7 +67,12 @@ bool UMLDeformerGeomCacheTrainingModel::SampleNextFrame()
 		return false;
 	}
 
-	UMLDeformerGeomCacheModel* GeomCacheModel = Cast<UMLDeformerGeomCacheModel>(EditorModel->GetModel());
+	UMLDeformerGeomCacheModel* GeomCacheModel = EditorModel ? Cast<UMLDeformerGeomCacheModel>(EditorModel->GetModel()) : nullptr;
+	if (!GeomCacheModel || !GeomCacheModel->GetTrainingInputAnims().IsValidIndex(SampleAnimIndex))
+	{
+		bFinishedSampling = true;
+		return false;
+	}
 
 	// Get the animation to sample from and validate some things.
 	const FMLDeformerGeomCacheTrainingInputAnim& InputAnim = GeomCacheModel->GetTrainingInputAnims()[SampleAnimIndex];
@@ -102,6 +113,11 @@ bool UMLDeformerGeomCacheTrainingModel::SampleNextFrame()
 
 namespace
 {
+	TAutoConsoleVariable<float> CVarSamplingProgressInterval(
+		TEXT("MLDeformer.SamplingProgressInterval"),
+		0.1f,
+		TEXT("Seconds between sampling progress text updates. Zero updates the text every frame."));
+
 	FString ConvertSecondsToTimeString(double TotalSeconds)
 	{
 		// Convert total seconds to hours, minutes, and seconds
@@ -117,11 +133,6 @@ namespace
 
 bool UMLDeformerGeomCacheTrainingModel::GenerateBasicInputsAndOutputBuffers(const FString& InputsFilePath, const FString& OutputsFilePath)
 {
-	// Create the task window and show it.
-	const int32 NumFrames = NumSamples();
-	FScopedSlowTask Task(NumFrames + 1, LOCTEXT("SamplingTaskTitle", "Sampling frames"));
-	Task.MakeDialog(true);
-
 	// Create our buffer files that store the sampled inputs and outputs of all frames.
 	IFileManager& FileManager = IFileManager::Get();
 	const TUniquePtr<FArchive> InputsArchive = TUniquePtr<FArchive>(FileManager.CreateFileWriter(*InputsFilePath));
@@ -130,8 +141,14 @@ bool UMLDeformerGeomCacheTrainingModel::GenerateBasicInputsAndOutputBuffers(cons
 	// Make sure we free the data whenever we leave this function.
 	ON_SCOPE_EXIT
 	{
-		InputsArchive->Close();
-		OutputArchive->Close();
+		if (InputsArchive)
+		{
+			InputsArchive->Close();
+		}
+		if (OutputArchive)
+		{
+			OutputArchive->Close();
+		}
 	};
 
 	// Make sure the archives are valid.
@@ -151,11 +168,19 @@ bool UMLDeformerGeomCacheTrainingModel::GenerateBasicInputsAndOutputBuffers(cons
 		return false;
 	}
 
+	// Create the task window and show it.
+	const int32 NumFrames = NumSamples();
+	FScopedSlowTask Task(NumFrames + 1, LOCTEXT("SamplingTaskTitle", "Sampling frames"));
+	Task.MakeDialog(true);
+
 	// Update the number of floats per curve.
 	SetNumFloatsPerCurve(GetModel()->GetNumFloatsPerCurve());
 	
 	// Sample all the frames.
 	const double StartTime = FPlatformTime::Seconds();
+	const double ProgressInterval = FMath::Max(0.0f, CVarSamplingProgressInterval.GetValueOnGameThread());
+	double NextProgressTime = 0.0;
+	FText ProgressText;
 	for (int32 SampleIndex = 0; SampleIndex < NumFrames; SampleIndex++)
 	{
 		if (Task.ShouldCancel())
@@ -188,20 +213,24 @@ bool UMLDeformerGeomCacheTrainingModel::GenerateBasicInputsAndOutputBuffers(cons
 			return false;
 		}
 
-		// Calculate remaining time.
 		const double ElapsedTime = FPlatformTime::Seconds() - StartTime;
-		const int32 SamplesRemaining = NumFrames - SampleIndex;
-		const double AverageTimePerSample = ElapsedTime / (SampleIndex + 1);
-		const double RemainingSeconds = SamplesRemaining * AverageTimePerSample;
-		const FString RemainingTimeString = ConvertSecondsToTimeString(RemainingSeconds);
-		const FString ElapsedTimeString = ConvertSecondsToTimeString(ElapsedTime);
+		if (ElapsedTime >= NextProgressTime || SampleIndex == NumFrames - 1)
+		{
+			// Calculate remaining time.
+			const int32 SamplesRemaining = NumFrames - SampleIndex;
+			const double AverageTimePerSample = ElapsedTime / (SampleIndex + 1);
+			const double RemainingSeconds = SamplesRemaining * AverageTimePerSample;
+			const FString RemainingTimeString = ConvertSecondsToTimeString(RemainingSeconds);
+			const FString ElapsedTimeString = ConvertSecondsToTimeString(ElapsedTime);
 
-		// Update the progress in the task window.
-		const FText ProgressText = FText::Format(LOCTEXT("SamplingProgressText", "Sampling frame {0} of {1} - Elapsed: {2} - Remaining: {3}"),
-		                                         SampleIndex + 1,
-		                                         NumFrames,
-		                                         FText::FromString(ElapsedTimeString),
-		                                         FText::FromString(RemainingTimeString));
+			// Update the progress in the task window.
+			ProgressText = FText::Format(LOCTEXT("SamplingProgressText", "Sampling frame {0} of {1} - Elapsed: {2} - Remaining: {3}"),
+				SampleIndex + 1,
+				NumFrames,
+				FText::FromString(ElapsedTimeString),
+				FText::FromString(RemainingTimeString));
+			NextProgressTime = ElapsedTime + ProgressInterval;
+		}
 		Task.EnterProgressFrame(1.0f, ProgressText);
 	}
 

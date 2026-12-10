@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Tasks/AnimNextStateTreeGraphInstanceTask.h"
 
@@ -11,8 +12,8 @@
 #include "Traits/SequencePlayerTraitData.h"
 #include "UAF/UAFAssetFactory.h"
 #include "UObject/FortniteMainBranchObjectVersion.h"
-#include "UAF/AnimNodeCore/UAFAnimNode.h"
-#include "UAF/AnimNodes/IUAFAnimNodeTimeline.h"
+#include "UAF/AnimNodeCore/UAFTransitionDesc.h"
+#include "UAFStateTreeTransitionPayloads.h"
 
 #define LOCTEXT_NAMESPACE "AnimNextStateTreeGraphInstanceTask"
 
@@ -161,6 +162,7 @@ void FAnimNextGraphInstanceTaskInstanceData::PostSerialize(const FArchive& Ar)
 #endif
 
 FAnimNextStateTreeGraphInstanceTask::FAnimNextStateTreeGraphInstanceTask()
+	: TransitionDesc(UE::UAF::MakeDefaultTransitionDesc())
 {
 	// Re-selecting the same state should not cause a re-trigger of EnterState()
 	bShouldStateChangeOnReselect = false;
@@ -176,6 +178,17 @@ EStateTreeRunStatus FAnimNextStateTreeGraphInstanceTask::EnterState(FStateTreeEx
 {
 	FUAFStateTreeContext& ExecContext = Context.GetExternalData(TraitContextHandle);
 	FInstanceDataType& InstanceData = Context.GetInstanceData(*this);
+	
+	// if NodeDesc is set, then it has priority.  note: StartAnimation will fail when running in a Traits context, and we will fall back to AssetData
+	// A blend payload on the transition that was taken overrides this task's default blend
+	if (NodeDesc.IsValid())
+	{
+		const UE::UAF::FUAFTransitionDesc* Blend = UE::UAF::StateTree::PickTransitionBlend(Transition, TransitionDesc);
+		if (ExecContext.StartAnimation(NodeDesc.Get().GetPtr(), Blend))
+		{
+			return EStateTreeRunStatus::Running;
+		}
+	}
 
 	if (ExecContext.PushAssetOntoBlendStack(InstanceData.AssetData, InstanceData.BlendOptions, InstanceData.BlendProfile))
 	{

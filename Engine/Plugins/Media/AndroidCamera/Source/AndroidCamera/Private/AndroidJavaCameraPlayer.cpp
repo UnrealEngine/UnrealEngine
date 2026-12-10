@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "AndroidJavaCameraPlayer.h"
 #include "Android/AndroidApplication.h"
@@ -303,8 +304,8 @@ void FJavaAndroidCameraPlayer::UpdateScaleRotationOffset()
 	{
 		OrientationFactorsMap.Add(EDeviceScreenOrientation::Portrait, FVector2f(-1.0f, 0.0f));
 		OrientationFactorsMap.Add(EDeviceScreenOrientation::PortraitUpsideDown, FVector2f(1.0f, 0.0f));
-		OrientationFactorsMap.Add(EDeviceScreenOrientation::LandscapeRight, FVector2f(0.0f, -1.0f));
-		OrientationFactorsMap.Add(EDeviceScreenOrientation::LandscapeLeft, FVector2f(0.0f, 1.0f));
+		OrientationFactorsMap.Add(EDeviceScreenOrientation::LandscapeRight, FVector2f(0.0f, 1.0f));
+		OrientationFactorsMap.Add(EDeviceScreenOrientation::LandscapeLeft, FVector2f(0.0f, -1.0f));
 	}
 
 	EDeviceScreenOrientation DeviceOrientation = FAndroidMisc::GetDeviceOrientation();

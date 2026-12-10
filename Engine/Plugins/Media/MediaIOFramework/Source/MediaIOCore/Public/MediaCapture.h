@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -584,6 +585,9 @@ protected:
 	/** Should we call OnFrameCaptured_RenderingThread() with a RHI resource -or- readback the memory to CPU ram and call OnFrameCaptured_RenderingThread(). */
 	virtual bool ShouldCaptureRHIResource() const { return false; }
 
+	/** Whether to fence RHI resource captures like readbacks, for captures lacking GPUTextureTransfer's own GPU sync. Only honored with MediaIO.EnableExperimentalScheduling. */
+	virtual bool ShouldFenceRHIResourceCapture() const { return false; }
+
 	/** Allows capture implementaion to decide whether to discard a frame based on its base data. */ 
 	virtual bool ShouldCaptureThisFrame(const FCaptureBaseData& InBaseData) const { return true; }
 
@@ -710,7 +714,7 @@ protected:
 
 #if WITH_EDITOR
 	/** Gets the prefix to attach to engine analytics events for this media capture */
-	UE_API virtual FString GetAnalyticsEventPrefix() const { return TEXT("MediaFramework.MediaCapture"); }
+	virtual FString GetAnalyticsEventPrefix() const { return TEXT("MediaFramework.MediaCapture"); }
 	
 	/** Allows media captures to add additional analytics event attributes to an analytics event being recorded */
 	UE_API virtual void GetAnalyticsEventAttributes(const FString& EventName, TArray<FAnalyticsEventAttribute>& InOutAttributes) const;
@@ -722,7 +726,7 @@ protected:
 	 * Gets whether the media capture should automatically record a capture started event after InitializeCapture is called.
 	 * Media captures that operate asynchronously should set this to false and call RecordCaptureStartedEvent manually when appropriate.
 	 */
-	UE_API virtual bool ShouldAutoRecordCaptureStartedEvent() const { return true; }
+	virtual bool ShouldAutoRecordCaptureStartedEvent() const { return true; }
 #endif
 
 private:

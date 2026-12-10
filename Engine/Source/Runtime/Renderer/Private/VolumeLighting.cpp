@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 	LightShadowShaderParameters.h
@@ -95,7 +96,7 @@ void GetVolumeShadowingShaderParameters(
 			Planes[0] = FVector4f(FVector3f(TranslatedPlane), -TranslatedPlane.W);
 		}
 
-		uint32 CascadeCount = LightSceneInfo->Proxy->GetNumViewDependentWholeSceneShadows(View, LightSceneInfo->IsPrecomputedLightingValid());
+		uint32 CascadeCount = GetNumViewDependentWholeSceneShadows(*LightSceneInfo, View, LightSceneInfo->IsPrecomputedLightingValid());
 
 		// far cascade plane
 		if (InnerSplitIndex != CascadeCount - 1)
@@ -106,7 +107,7 @@ void GetVolumeShadowingShaderParameters(
 			Planes[1] = FVector4f(FVector3f(TranslatedPlane), -TranslatedPlane.W);
 		}
 
-		const FVector2D FadeParams = LightSceneInfo->Proxy->GetDirectionalLightDistanceFadeParameters(View.GetFeatureLevel(), LightSceneInfo->IsPrecomputedLightingValid(), View.MaxShadowCascades);
+		const FVector2D FadeParams = GetDirectionalLightDistanceFadeParameters(*LightSceneInfo, View.GetFeatureLevel(), LightSceneInfo->IsPrecomputedLightingValid(), View.MaxShadowCascades);
 
 		// setup constants for the MAD in shader
 		ShadowInjectParamValue.Z = FadeParams.Y;

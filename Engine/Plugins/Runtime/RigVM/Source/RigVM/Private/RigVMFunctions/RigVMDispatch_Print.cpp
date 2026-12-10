@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "RigVMFunctions/RigVMDispatch_Print.h"
 #include "RigVMCore/RigVMStruct.h"
@@ -17,7 +18,10 @@ FName FRigVMDispatch_Print::GetArgumentNameForOperandIndex(int32 InOperandIndex,
 		ScreenDurationName,
 		ScreenColorName
 	};
-	check(InTotalOperands == UE_ARRAY_COUNT(ArgumentNames));
+	if(InTotalOperands != UE_ARRAY_COUNT(ArgumentNames) || InOperandIndex < 0 || InOperandIndex >= InTotalOperands)
+	{
+		return NAME_None;
+	}
 	return ArgumentNames[InOperandIndex];
 }
 
@@ -61,7 +65,7 @@ FRigVMTemplateTypeMap FRigVMDispatch_Print::OnNewArgumentType(const FName& InArg
 
 #if WITH_EDITOR
 
-FString FRigVMDispatch_Print::GetArgumentDefaultValue(const FName& InArgumentName, TRigVMTypeIndex InTypeIndex) const
+FString FRigVMDispatch_Print::GetArgumentDefaultValue_NoLock(const FName& InArgumentName, TRigVMTypeIndex InTypeIndex, FRigVMRegistryHandle& InRegistry) const
 {
 	if(InArgumentName == EnabledName)
 	{
@@ -71,7 +75,7 @@ FString FRigVMDispatch_Print::GetArgumentDefaultValue(const FName& InArgumentNam
 	{
 		return TEXT("0.0");
 	}
-	return FRigVMDispatchFactory::GetArgumentDefaultValue(InArgumentName, InTypeIndex);
+	return FRigVMDispatchFactory::GetArgumentDefaultValue_NoLock(InArgumentName, InTypeIndex, InRegistry);
 }
 
 FString FRigVMDispatch_Print::GetArgumentMetaData(const FName& InArgumentName, const FName& InMetaDataKey) const
@@ -135,7 +139,7 @@ void FRigVMDispatch_Print::Execute(FRigVMExtendedExecuteContext& InContext, FRig
 	}
 
 	FString String;
-	ValueProperty->ExportText_Direct(String, Value, Value, nullptr, PPF_None, nullptr);
+	ValueProperty->ExportText_Direct(String, Value, Value, nullptr, PPF_ExternalEditor, nullptr);
 
 	FString ObjectPath;
 	if(InContext.GetVM())

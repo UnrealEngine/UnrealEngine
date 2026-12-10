@@ -1,7 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
+#include "Framework/Text/SlateHyperlinkRun.h"
 #include "Input/Reply.h"
 #include "StatusBarSubsystem.h"
 #include "Styling/SlateBrush.h"
@@ -36,12 +38,13 @@ struct FStatusBarMessage
 	FStatusBarMessage(const TAttribute<FText>& InMessageText, const TAttribute<FText>& InHintText, FStatusBarMessageHandle InHandle);
 
 	FStatusBarMessage(const TAttribute<FText>& InMessageText, const TAttribute<FText>& InHintText, FStatusBarMessageHandle InHandle,
-		const TAttribute<const FSlateBrush*>& InIconBrush, const TAttribute<FSlateColor>& InIconColor);
+		const TAttribute<const FSlateBrush*>& InIconBrush, const TAttribute<FSlateColor>& InIconColor, const FSimpleDelegate& InOnMessageClicked);
 
 	TAttribute<FText> MessageText;
 	TAttribute<FText> HintText;
 	TAttribute<const FSlateBrush*> IconBrush;
 	TAttribute<FSlateColor> IconColor;
+	FSimpleDelegate OnMessageClicked;
 	FStatusBarMessageHandle Handle;
 };
 
@@ -65,7 +68,7 @@ struct FStatusBarProgress
 
 class SStatusBar : public SCompoundWidget
 {
-	SLATE_BEGIN_ARGS(SStatusBar)	
+	SLATE_BEGIN_ARGS(SStatusBar)
 	{}
 		SLATE_ARGUMENT_DEFAULT(bool, CreateSourceControlSection) = true;
 	SLATE_END_ARGS()
@@ -75,7 +78,7 @@ public:
 
 	/** SWidget interface */
 	virtual bool SupportsKeyboardFocus() const { return false; }
-	void Construct(const FArguments& InArgs, FName InStatusBarName, const TSharedRef<SDockTab> InParentTab, TArray<UStatusBarSubsystem::FTabIdAndButtonLabel>&& PanelDrawerSummons);
+	void Construct(const FArguments& InArgs, FName InStatusBarName, const TSharedRef<SDockTab> InParentTab, UE::Slate::FStatusBarPanelDrawerArgs&& InPanelDrawer, TArray<UStatusBarSubsystem::FPanelDrawerSummonButton>&& InSummonableTabs);
 
 	/**
 	 * Pushes a new status bar message
@@ -97,6 +100,18 @@ public:
 	 */
 	void PushMessage(FStatusBarMessageHandle InHandle, const TAttribute<FText>& InMessage, const TAttribute<FText>& InHintText,
 		const TAttribute<const FSlateBrush*>& InIconBrush, const TAttribute<FSlateColor>& InIconColor);
+
+	/**
+	 * Pushes a new status bar message that runs an action when clicked
+	 *
+	 * @param InHandle A handle to the message for clearing it later
+	 * @param InMessage The message to display
+	 * @param InHintText Optional hint text. Highlighted to stand out
+	 * @param InIconBrush Custom icon brush. Pass nullptr to use the default help icon
+	 * @param InIconColor Color/opacity for the icon, supports dynamic attributes for pulsing effects
+	 * @param InOnMessageClicked The action to run when the message is clicked
+	 */
+	void PushMessage(FStatusBarMessageHandle InHandle, const TAttribute<FText>& InMessage, const TAttribute<FText>& InHintText, const TAttribute<const FSlateBrush*>& InIconBrush, const TAttribute<FSlateColor>& InIconColor, const FSimpleDelegate& InOnMessageClicked);
 
 	/**
 	 * Removes a message from the status bar.  When messages are removed the previous message on the stack (if any) is displayed
@@ -177,7 +192,7 @@ public:
 	/** Is any drawer other than the one specified by DrawerId opened */
 	bool IsAnyOtherDrawerOpened(const FName DrawerId) const;
 
-	/** Get unique name of this status bar */
+	/** App-level name, shared across every bar of one editor instance. (Drawer routing tells bars apart by widget instance, not by this name.) */
 	FName GetStatusBarName() const;
 
 private:
@@ -186,11 +201,13 @@ private:
 	const FSlateBrush* GetIconBrush() const;
 	EVisibility GetIconVisibility() const;
 	FText GetStatusBarMessage() const;
+	FText GetStatusBarMessageToolTip() const;
+	void OnStatusBarMessageClicked(const FSlateHyperlinkRun::FMetadata& InMetadata);
 
 	TSharedRef<SWidget> MakeStatusBarToolBarWidget();
 	TSharedRef<SWidget> MakeStatusMessageWidget();
 	TSharedRef<SWidget> MakeProgressBar();
-	TSharedPtr<SWidget> MakeSummonPanelDrawer(TArray<UStatusBarSubsystem::FTabIdAndButtonLabel>&& InTabIdAndLabels);
+	TSharedPtr<SWidget> MakeSummonPanelDrawer(TArray<UStatusBarSubsystem::FPanelDrawerSummonButton>&& InSummonButtons);
 
 	FReply OnDrawerButtonClicked(const FName DrawerId);
 
@@ -203,14 +220,15 @@ private:
 	void OpenProgressBar();
 	void DismissProgressBar();
 	
-	void UpdateSummonPanelDrawerArrowRotation(const FTabManager& TabManager);
+	/** Polled by the summon button's arrow image attribute; flips the chevron based on the drawer's current open state. */
+	const FSlateBrush* GetPanelDrawerArrowBrush() const;
 	FReply ToggleTabInPanelDrawer(FName TabId);
 	FReply ClosePanelDrawer();
 
 	TSharedRef<SWidget> OnGetProgressBarMenuContent();
 
 	FName GetToolbarName() const;
-	
+
 private:
 	
 	TArray<FStatusBarMessage> MessageStack;
@@ -220,11 +238,11 @@ private:
 	TSharedPtr<SWidgetDrawer> WidgetDrawer;
 	TSharedPtr<SStatusBarProgressArea> ProgressBar;
 
-	TSharedPtr<SImage> PanelDrawerArrow;
-	static TUniquePtr<FSlateRoundedBoxBrush> SummonPanelDrawerRoundedBox;
+	/** App-level unique name (e.g. "BlueprintEditorApp"). */
+	FName StatusBarName;
 
-	const FSlateBrush* UpArrow = nullptr;
-	const FSlateBrush* DownArrow = nullptr;
+	UE::Slate::FStatusBarPanelDrawerArgs PanelDrawerControls;
+	static TUniquePtr<FSlateRoundedBoxBrush> SummonPanelDrawerRoundedBox;
 
 	/** Whether or not to create the source control section. */
 	bool bCreateSourceControlSection = true;

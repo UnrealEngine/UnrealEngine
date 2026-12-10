@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "AnimDetailsProxyTransform.h"
 
@@ -66,7 +67,7 @@ namespace UE::ControlRigEditor
 		{
 			FEulerTransform EulerTransform = FEulerTransform::Identity;
 
-			switch (ControlElement->Settings.ControlType)
+			switch (ControlRig->GetHierarchy()->GetControlType(ControlElement))
 			{
 			case ERigControlType::Transform:
 			{
@@ -598,7 +599,7 @@ void UAnimDetailsProxyTransform::SetControlRigElementValueFromCurrent(const FRig
 		AdoptValues(ERigControlValueType::Current);
 		return;
 	}
-	switch (ControlElement->Settings.ControlType)
+	switch (ControlRig->GetHierarchy()->GetControlType(ControlElement))
 	{
 	case ERigControlType::Transform:
 	{

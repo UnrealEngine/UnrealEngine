@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "UAF/AbstractSkeleton/Labels/LabelCollectionAssetDefinition.h"
 
@@ -26,9 +27,11 @@ EAssetCommandResult UAssetDefinition_AbstractSkeletonLabelCollection::OpenAssets
 {
 	if (OpenArgs.OpenMethod == EAssetOpenMethod::Edit)
 	{
-		TArray<UObject*> Assets = OpenArgs.LoadObjects<UObject>();
-		
-		MakeShared<UE::UAF::Editor::FLabelCollectionEditorToolkit>()->InitEditor(Assets);
+		// The toolkit can edit only one asset.
+		for (UAbstractSkeletonLabelCollection* LabelCollection : OpenArgs.LoadObjects<UAbstractSkeletonLabelCollection>())
+		{
+			MakeShared<UE::UAF::Editor::FLabelCollectionEditorToolkit>()->InitEditor(LabelCollection);
+		}
 	}
 
 	return EAssetCommandResult::Handled;

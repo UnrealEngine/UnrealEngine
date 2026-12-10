@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Graph/MovieGraphDefaultAudioRenderer.h"
 
@@ -8,14 +9,11 @@
 #include "AudioMixerSubmix.h"
 #include "DSP/BufferVectorOperations.h"
 #include "Engine/Engine.h"
-#include "EntitySystem/MovieSceneSharedPlaybackState.h"
 #include "Graph/MovieGraphBlueprintLibrary.h"
 #include "Graph/MovieGraphPipeline.h"
-#include "Graph/MovieGraphSequenceDataSource.h"
 #include "Graph/MovieGraphUtils.h"
 #include "Graph/Nodes/MovieGraphGlobalOutputSettingNode.h"
 #include "HAL/IConsoleManager.h"
-#include "LevelSequencePlayer.h"
 #include "Misc/Optional.h"
 #include "MoviePipelineQueue.h"
 #include "MovieRenderPipelineCoreModule.h"
@@ -42,31 +40,12 @@ namespace
 	// restored from the const teardown path without header changes; only one pipeline renders at a time.
 	TOptional<int32> PrevNeverDisableSubmixesValue;
 
-	// Sets the FMovieSceneAudioRecordingCapability flag on the pipeline's sequence player, if it
-	// exposes one. When true, the audio-component playhead is preserved across shot boundaries.
+	// When true, the data source preserves the audio-component playhead across shot boundaries.
 	void SetMovieSceneAudioRecording(const UMovieGraphPipeline* InPipeline, const bool bInIsRecording)
 	{
-		if (!InPipeline)
+		if (UMovieGraphDataSourceBase* DataSource = InPipeline ? InPipeline->GetDataSourceInstance() : nullptr)
 		{
-			return;
-		}
-
-		const UMovieGraphSequenceDataSource* SequenceDataSource = Cast<UMovieGraphSequenceDataSource>(InPipeline->GetDataSourceInstance());
-		if (!SequenceDataSource)
-		{
-			return;
-		}
-
-		UMovieSceneSequencePlayer* SequencePlayer = SequenceDataSource->GetSequencePlayer();
-		if (!SequencePlayer)
-		{
-			return;
-		}
-
-		const TSharedRef<UE::MovieScene::FSharedPlaybackState> SharedPlaybackState = SequencePlayer->GetSharedPlaybackState();
-		if (UE::MovieScene::FMovieSceneAudioRecordingCapability* AudioRecordingCapability = SharedPlaybackState->FindCapability<UE::MovieScene::FMovieSceneAudioRecordingCapability>())
-		{
-			AudioRecordingCapability->bIsRecordingAudio = bInIsRecording;
+			DataSource->SetIsRecordingAudio(bInIsRecording);
 		}
 	}
 }
@@ -282,15 +261,15 @@ void UMovieGraphDefaultAudioRenderer::SetupAudioRendering()
 		NeverDisableSubmixesCvar->SetWithCurrentPriority(1, NAME_None, ECVF_SetByConsole, ECVF_SetByScalability);
 	}
 
-	// Suppress audio latency compensation for PIE renders only. The cvar's default (and any user-set value)
-	// is the project's compensation for new-process renders; PIE's per-world NRT device is aligned natively
-	// and doesn't need it. Snapshot the current value either way so Teardown restores it cleanly.
+	// Suppress audio latency compensation for local (PIE and editor-world) renders only. The cvar's default (and any
+	// user-set value) is the project's compensation for new-process renders; a local render's per-world NRT device is
+	// aligned natively and doesn't need it. Snapshot the current value either way so Teardown restores it cleanly.
 	{
 		AudioState.PrevAudioLatencyCompensationFrames = CVarAudioLatencyCompensationFrames.GetValueOnGameThread();
 
 		const UWorld* SetupWorldContext = GetOwningGraph() ? GetOwningGraph()->GetWorld() : nullptr;
-		const bool bSetupIsPIE = SetupWorldContext && SetupWorldContext->IsPlayInEditor();
-		if (bSetupIsPIE)
+		const bool bSetupIsLocal = SetupWorldContext && (SetupWorldContext->IsPlayInEditor() || SetupWorldContext->WorldType == EWorldType::Editor);
+		if (bSetupIsLocal)
 		{
 			CVarAudioLatencyCompensationFrames.AsVariable()->SetWithCurrentPriority(0, NAME_None, ECVF_SetByConsole, ECVF_SetByScalability);
 		}

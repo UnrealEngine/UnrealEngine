@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "SCurveEditorPanel.h"
 
@@ -326,7 +327,11 @@ void SCurveEditorPanel::Construct(const FArguments& InArgs, TSharedRef<FCurveEdi
 
 
 	KeyDetailsView = SNew(SCurveKeyDetailPanel, CurveEditor.ToSharedRef())
-		.IsEnabled(this, &SCurveEditorPanel::IsInlineEditPanelEditable);
+		.IsEnabled(this, &SCurveEditorPanel::IsInlineEditPanelEditable)
+		.KeyDataSerialNumber(this, &SCurveEditorPanel::GetKeyDataSerialNumber);
+
+	// When a curve changes, update KeyDataSerialNumber, so KeyDetailsView can show the current values of the selected keys
+	CurveViewsContainer->OnCurveHasChangedExternally().AddSP(this, &SCurveEditorPanel::MarkKeyDataChanged);
 
 	UpdateEditBox();
 
@@ -399,6 +404,22 @@ void SCurveEditorPanel::BindCommands()
 		{
 			CommandList->MapAction(FCurveEditorCommands::Get().InterpolationToggleWeighted, ToggleWeighted, CanToggleWeighted, IsCubicWeightCommon);
 		}
+		if (SupportedTangentTypes & (int32)ECurveEditorTangentTypes::InterpolationCubicBreak)
+		{
+			FExecuteAction ToggleLockBrokenTangentsAngle = FExecuteAction::CreateLambda([this]()
+			{
+				CurveEditor->SetBrokenTangentsAngleLocked(!CurveEditor->IsBrokenTangentsAngleLocked());
+			});
+			FIsActionChecked IsLockBrokenTangentsAngleChecked = FIsActionChecked::CreateLambda([this]()
+			{
+				return CurveEditor->IsBrokenTangentsAngleLocked();
+			});
+			FUIAction LockBrokenTangentsAngleAction(
+				ToggleLockBrokenTangentsAngle,
+				FCanExecuteAction(),
+				IsLockBrokenTangentsAngleChecked);
+			CommandList->MapAction(FCurveEditorCommands::Get().LockBrokenTangentsAngle, LockBrokenTangentsAngleAction);
+		}
 	}
 
 	const FCanExecuteAction CanExtrapolate = FCanExecuteAction::CreateLambda([this](){ return CanSetKeyInterpolation(); });
@@ -462,11 +483,12 @@ void SCurveEditorPanel::BindCommands()
 
 	{
 		// Deselect Current Keys
-		TSharedPtr<FCurveEditor> LocalCurveEditor = CurveEditor;
-		FExecuteAction DeselectAllAction = FExecuteAction::CreateLambda([LocalCurveEditor] { if (LocalCurveEditor.IsValid())
+		FExecuteAction DeselectAllAction = FExecuteAction::CreateLambda([WeakCurveEditor = CurveEditor.ToWeakPtr()] 
+		{ 
+			if (const TSharedPtr<FCurveEditor> CurveEditor = WeakCurveEditor.Pin())
 			{
-				const UE::CurveEditor::FScopedSelectionChange Transaction(LocalCurveEditor, LOCTEXT("DeselectAllKeys", "Deselect all keys"));
-				LocalCurveEditor->GetSelection().Clear();
+				const UE::CurveEditor::FScopedSelectionChange Transaction(CurveEditor, LOCTEXT("DeselectAllKeys", "Deselect all keys"));
+				CurveEditor->GetSelection().Clear();
 			} 
 		});
 		CommandList->MapAction(FCurveEditorCommands::Get().DeselectAllKeys, DeselectAllAction);
@@ -492,9 +514,9 @@ void SCurveEditorPanel::BindCommands()
 
 }
 
-void SCurveEditorPanel::SetViewMode(const ECurveEditorViewID NewViewMode)
+void SCurveEditorPanel::SetViewMode(const ECurveEditorViewID InViewMode)
 {
-	DefaultViewID = NewViewMode;
+	DefaultViewID = InViewMode;
 	bNeedsRefresh = true;
 }
 
@@ -767,6 +789,15 @@ void SCurveEditorPanel::UpdateTime()
 	}
 }
 
+void SCurveEditorPanel::MarkKeyDataChanged(const FCurveModelID& InCurveModelID)
+{
+	const bool bHoldsSelectedKey = CurveEditor.IsValid() && CurveEditor->Selection.FindForCurve(InCurveModelID);
+	if (bHoldsSelectedKey)
+	{
+		++KeyDataSerialNumber;
+	}
+}
+
 void SCurveEditorPanel::UpdateEditBox()
 {
 	const FCurveEditorSelection& Selection = CurveEditor->Selection;
@@ -922,6 +953,16 @@ FSlateIcon SCurveEditorPanel::GetTangentModeIcon() const
 	case ETangentModeComboState::NoKeys: return FSlateIcon(FAppStyle::Get().GetStyleSetName(), "GenericCurveEditor.InterpolationMixed");
 	default: checkNoEntry(); return FSlateIcon();
 	}
+}
+
+FSlateIcon SCurveEditorPanel::GetLockBrokenTangentsAngleIcon() const
+{
+	const bool bIsAngleLocked = CurveEditor->IsBrokenTangentsAngleLocked();
+	const FName IconStyleName = bIsAngleLocked ?
+		"GenericCurveEditor.LockBrokenTangentsAngle.Locked" :
+		"GenericCurveEditor.LockBrokenTangentsAngle.Unlocked";
+
+	return FSlateIcon(FAppStyle::Get().GetStyleSetName(), IconStyleName);
 }
 
 SCurveEditorPanel::ETangentModeComboState SCurveEditorPanel::DetermineTangentMode() const
@@ -1164,9 +1205,9 @@ void SCurveEditorPanel::EnablePendingFocusOnHovering(const bool InEnabled)
 	PendingFocus.Enable(InEnabled);
 }
 
-TSharedRef<SWidget> SCurveEditorPanel::MakeCurveEditorCurveViewOptionsMenu(TSharedPtr<FExtender> InExtender)
+TSharedRef<SWidget> SCurveEditorPanel::MakeCurveEditorCurveViewOptionsMenu(TSharedPtr<FExtender> InBaseExtender)
 {
-	FMenuBuilder MenuBuilder(true, CurveEditor->GetCommands(), InExtender);
+	FMenuBuilder MenuBuilder(true, CurveEditor->GetCommands(), InBaseExtender);
 
 	// Framing
 	MenuBuilder.BeginSection("Framing", LOCTEXT("FrameHeader", "Frame"));
@@ -1212,9 +1253,9 @@ TSharedRef<SWidget> SCurveEditorPanel::MakeCurveEditorCurveViewOptionsMenu(TShar
 	return MenuBuilder.MakeWidget();
 }
 
-TSharedRef<SWidget> SCurveEditorPanel::MakeCurvesMenu(TSharedPtr<FExtender> InExtender)
+TSharedRef<SWidget> SCurveEditorPanel::MakeCurvesMenu(TSharedPtr<FExtender> InBaseExtender)
 {
-	FMenuBuilder MenuBuilder(true, CurveEditor->GetCommands(), InExtender);
+	FMenuBuilder MenuBuilder(true, CurveEditor->GetCommands(), InBaseExtender);
 	AddPreInfinityToMenu(MenuBuilder);
 	AddPostInfinityToMenu(MenuBuilder);
 	return MenuBuilder.MakeWidget();
@@ -1333,35 +1374,19 @@ const FGeometry& SCurveEditorPanel::GetViewContainerGeometry() const
 	return CurveViewsContainer->GetCachedGeometry();
 }
 
-namespace UE::CurveEditor::PanelDetail
-{
-	
-static void FillToolbar(
-	FToolBarBuilder& ToolBarBuilder,
-	TSharedRef<SCurveKeyDetailPanel> InKeyDetailsPanel,
-	TSharedRef<SCurveEditorPanel> InEditorPanel,
-	TSharedRef<FPromotedFilterContainer> InToolbarPromotedFilters,
-	TSharedPtr<FExtender> InExtender
-	)
-{
-	
-} 
-}
-
 TSharedPtr<FExtender> SCurveEditorPanel::GetToolbarExtender()
 {
-	using namespace UE::CurveEditor::PanelDetail;
-	
 	// We're going to create a new Extender and add the main Curve Editor icons to it.
 	// We combine this with the extender provided by the Curve Editor Module as that extender has been extended by tools
-	TSharedPtr<FExtender> Extender = CombineEditorExtensions();
-
-	Extender->AddToolBarExtension(
+	TSharedPtr<FExtender> BaseExternalExtenders = CombineEditorExtensions();
+	
+	const TSharedRef<FExtender> RootExtender = MakeShared<FExtender>();
+	RootExtender->AddToolBarExtension(
 		"Asset", EExtensionHook::After, GetCommands(),
-		FToolBarExtensionDelegate::CreateSP(this, &SCurveEditorPanel::BuildToolbar, Extender)
+		FToolBarExtensionDelegate::CreateSP(this, &SCurveEditorPanel::BuildToolbar, BaseExternalExtenders)
 	);
-
-	return Extender;
+	
+	return FExtender::Combine({ BaseExternalExtenders, RootExtender });
 }
 
 TSharedPtr<FExtender> SCurveEditorPanel::CombineEditorExtensions() const
@@ -1535,6 +1560,15 @@ void SCurveEditorPanel::BuildToolbar(FToolBarBuilder& InToolBarBuilder, TSharedP
 			NAME_None, {}, {}, {}, NAME_None, {}, {}, {},
 			MakeResizeParams(TEXT("StraightenTangents"))
 			);
+		if (SupportedTangentTypes & (int32)ECurveEditorTangentTypes::InterpolationCubicBreak)
+		{
+			InToolBarBuilder.AddToolBarButton(FCurveEditorCommands::Get().LockBrokenTangentsAngle,
+				NAME_None, {}, {},
+				TAttribute<FSlateIcon>::CreateSP(this, &SCurveEditorPanel::GetLockBrokenTangentsAngleIcon),
+				NAME_None, {}, {}, {},
+				MakeResizeParams(TEXT("LockBrokenTangentsAngle"))
+				);
+		}
 	}
 	InToolBarBuilder.EndSection();
 
@@ -1639,9 +1673,9 @@ EVisibility SCurveEditorPanel::ShouldInstructionOverlayBeVisible() const
 	return bCurvesAreVisible ? EVisibility::Hidden : EVisibility::HitTestInvisible;
 }
 
-TSharedRef<SWidget> SCurveEditorPanel::MakeToolsComboMenu(TSharedPtr<FExtender> InExtender)
+TSharedRef<SWidget> SCurveEditorPanel::MakeToolsComboMenu(TSharedPtr<FExtender> InBaseExtender)
 {
-	FMenuBuilder MenuBuilder(true, CurveEditor->GetCommands(), InExtender);
+	FMenuBuilder MenuBuilder(true, CurveEditor->GetCommands(), InBaseExtender);
 
 	MenuBuilder.BeginSection(TEXT("Tools"));
 	MenuBuilder.AddMenuEntry(FCurveEditorCommands::Get().DeactivateCurrentTool);
@@ -1684,4 +1718,4 @@ void SCurveEditorPanel::OnColumnFillCoefficientChanged(float FillCoefficient, in
 	ColumnFillCoefficients[ColumnIndex] = FillCoefficient;
 }
 
-#undef LOCTEXT_NAMESPACE
+#undef LOCTEXT_NAMESPACE // "SCurveEditorPanel"

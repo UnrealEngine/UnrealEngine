@@ -1,9 +1,11 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
 #include "Apple/ScopeAutoreleasePool.h"
 #include "CoreMinimal.h"
+#include "GenericPlatform/CoalescingReentrantDispatcher.h"
 #include "GenericPlatform/GenericApplication.h"
 #include "Mac/MacWindow.h"
 #include "Mac/MacTextInputMethodSystem.h"
@@ -218,6 +220,9 @@ public:
 	
 	void OnWindowWillResize(TSharedRef<FMacWindow> Window);
 
+	/** Whether a live resize reports the window's size once when the drag ends instead of on every step. Safe to call from any thread. */
+	static bool ShouldCoalesceLiveResize();
+
 	/** Queues a window for text layout invalidation when safe */
 	void InvalidateTextLayout(FCocoaWindow* Window);
 
@@ -253,6 +258,9 @@ public:
 	
 	inline bool IsDisplayReconfiguring() const { return bDisplayReconfiguring; }
 
+	/** Resolution most recently requested through the system resolution setting, or zero before the first request. */
+	FIntPoint GetRequestedSystemResolution() const { return FIntPoint((int32)SystemResolutionX, (int32)SystemResolutionY); }
+
 public:
     virtual IInputInterface* GetInputInterface() override { return this; }
     
@@ -264,6 +272,7 @@ public:
 	virtual void SetLightColor(int32 ControllerId, FColor Color) override;
 	virtual void ResetLightColor(int32 ControllerId) override;
 	virtual void SetDeviceProperty(int32 ControllerId, const FInputDeviceProperty* Property) override;
+	APPLICATIONCORE_API virtual TArray<TSharedPtr<class IInputDevice>> GetAllInputDevices() const override;
 public:
 
 	static void UpdateScreensArray();
@@ -308,6 +317,10 @@ private:
 	void ProcessKeyUpEvent(const FDeferredMacEvent& Event);
 
 	void OnWindowDidMove(TSharedRef<FMacWindow> Window);
+
+	/** Publishes the current position if Window is still registered with the application. */
+	void HandleWindowDidMove(TSharedRef<FMacWindow> Window);
+
 	bool OnWindowDestroyed(TSharedRef<FMacWindow> DestroyedWindow);
 	void OnWindowActivated(TSharedRef<FMacWindow> Window);
 
@@ -344,8 +357,6 @@ private:
 	void OnAccessibleEventRaised(const FAccessibleEventArgs& Args);
 	#endif
 
-	void OnInputDeviceModuleRegistered(const FName& Type, IModularFeature* ModularFeature);
-
 private:
 
 	bool bUsingHighPrecisionMouseInput;
@@ -375,10 +386,6 @@ private:
 	TSharedPtr<FAppleMouseController> MouseController;
 	
 	void HandleMouseControllerMovement(FIntVector2 Delta);
-
-	/** List of input devices implemented in external modules. */
-	TArray<TSharedPtr<class IInputDevice>> ExternalInputDevices;
-	bool bHasLoadedInputPlugins;
 
 	FCocoaWindow* DraggedWindow;
 	FCocoaWindow* WindowUnderCursor;
@@ -443,6 +450,9 @@ private:
 	NSEvent* LastNativeEvent;
 	
 	bool bDisplayReconfiguring;
+
+	/** Game-thread-only move replays; ProcessDeferredEvents resumes work beyond the drain budget. */
+	TCoalescingReentrantDispatcher<TSharedRef<FMacWindow>> WindowMoveDispatcher;
 
 	friend class FMacWindow;
 };

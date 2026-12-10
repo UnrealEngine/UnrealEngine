@@ -1,6 +1,16 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Systems/MovieSceneAnimNextTargetSystem.h"
+
+#include "AnimMixerOutputTakeover.h"
+#include "UAF/AnimNodes/UAFAnimNodeDescAsset.h"
+#include "UAF/AnimNodes/UAFInstantTransitionDesc.h"
+#include "UAF/AnimNodes/UAFOverrideAssetRequest.h"
+#include "MovieSceneAnimMixerSettings.h"
+
+#include "Module/AnimNextModuleInstance.h"
+#include "Module/ModuleTaskContext.h"
 
 #include "EntitySystem/BuiltInComponentTypes.h"
 #include "EntitySystem/Interrogation/MovieSceneInterrogationLinker.h"
@@ -45,15 +55,23 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MovieSceneAnimNextTargetSystem)
 
+FMovieSceneAnimNextInjectionTarget::FMovieSceneAnimNextInjectionTarget(const FAnimNextSoftVariableReference& InVariableReference)
+	: InjectionSite(InVariableReference)
+{
+}
+
 namespace UE::MovieScene
 {
+
+	/** Takes the mixer back off a graph's output. Defined with the publisher it forwards to. */
+	static void ClearTakeoverTree(UUAFComponent* AnimNextComponent);
+
+	/** Empties the variable a Sequencer layer reads, so the layer fades out. */
+	static void ClearPublishedMixerRequest(UUAFComponent* AnimNextComponent, const FAnimNextVariableReference& RequestVariable);
 
 	/** Pre-animated state for skeletal animations */
 	struct FPreAnimatedAnimNextState
 	{
-		// Handle to the injection request instance (used to uninject when animation done)
-		UE::UAF::FInjectionRequestPtr InjectionHandle;
-
 		TObjectPtr<UMovieSceneAnimNextTargetSystem> System;
 	
 		// Pointer to the UAF Component's module. Since the system sets the value on the component, this is a strong ptr to prevent GC. 	
@@ -69,24 +87,33 @@ namespace UE::MovieScene
 	/** Pre-animation traits for skeletal animations */
 	struct FPreAnimatedAnimNextMixedSkeletalAnimationTraits : FBoundObjectPreAnimatedStateTraits
 	{
-		using KeyType = TTuple<FObjectKey, FAnimNextVariableReference>;
+		using KeyType = TTuple<FObjectKey, FMovieSceneAnimNextInjectionTarget>;
 		using StorageType = FPreAnimatedAnimNextState;
 
-		void RestorePreAnimatedValue(const KeyType& ObjectAndInjectionSite, StorageType& InOutCachedValue, const FRestoreStateParams& Params)
+		void RestorePreAnimatedValue(const KeyType& ObjectAndTarget, StorageType& InOutCachedValue, const FRestoreStateParams& Params)
 		{
-			// Uninject
-			if (InOutCachedValue.InjectionHandle.IsValid())
+			if (InOutCachedValue.System)
 			{
-				if (InOutCachedValue.System)
-				{
-					InOutCachedValue.System->CurrentTargets.RemoveAll([&InOutCachedValue](const FMovieSceneAnimNextTargetData& TargetData) { return TargetData.InjectionRequestHandle == InOutCachedValue.InjectionHandle;});
-				}
-				UE::UAF::FInjectionUtils::Uninject(InOutCachedValue.InjectionHandle);
+				// Delivery stops before the target is dropped. A published tree outlives the entity that
+				// published it, and OnUnlink only walks CurrentTargets, so nothing could stop it later.
+				const FObjectKey BoundComponent = ObjectAndTarget.Get<0>();
+				const FMovieSceneAnimNextInjectionTarget& Target = ObjectAndTarget.Get<1>();
+
+				InOutCachedValue.System->CurrentTargets.RemoveAll([&BoundComponent, &Target](FMovieSceneAnimNextTargetData& TargetData)
+					{
+						if (TargetData.BoundComponent != BoundComponent || !(TargetData.Target == Target))
+						{
+							return false;
+						}
+
+						UMovieSceneAnimNextTargetSystem::StopDelivery(TargetData);
+						return true;
+					});
 			}
 
 			if (InOutCachedValue.bModuleReplaced)
 			{
-				if (UUAFComponent* AnimNextComponent = Cast<UUAFComponent>(ObjectAndInjectionSite.Key.ResolveObjectPtr()))
+				if (UUAFComponent* AnimNextComponent = Cast<UUAFComponent>(ObjectAndTarget.Key.ResolveObjectPtr()))
 				{
 					// TODO the animation needs to be updated, or the post needs to be reset to ref pose when restoring to a previous module.
 					// Currently there is no support for this in UAF.
@@ -100,7 +127,7 @@ namespace UE::MovieScene
 			// Reset the anim next module back to not being enabled if applicable
 			if (!InOutCachedValue.bAnimNextModuleEnabled)
 			{
-				if (UUAFComponent* AnimNextComponent = Cast<UUAFComponent>(ObjectAndInjectionSite.Key.ResolveObjectPtr()))
+				if (UUAFComponent* AnimNextComponent = Cast<UUAFComponent>(ObjectAndTarget.Key.ResolveObjectPtr()))
 				{
 					AnimNextComponent->SetActive(false);
 				}
@@ -148,7 +175,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	{
 		static TAutoRegisterPreAnimatedStorageID<FPreAnimatedAnimNextMixedSkeletalAnimationStorage> StorageID;
 
-		void BeginTrackingEntity(FMovieSceneEntityID EntityID, bool bWantsRestoreState, FRootInstanceHandle RootInstanceHandle, UUAFComponent* Component, FAnimNextVariableReference InjectionSite)
+		void BeginTrackingEntity(FMovieSceneEntityID EntityID, bool bWantsRestoreState, FRootInstanceHandle RootInstanceHandle, UUAFComponent* Component, const FMovieSceneAnimNextInjectionTarget& Target)
 		{
 			if (!this->ParentExtension->IsCapturingGlobalState() && !bWantsRestoreState)
 			{
@@ -157,7 +184,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 			FPreAnimatedEntityCaptureSource* EntityMetaData = this->ParentExtension->GetOrCreateEntityMetaData();
 
-			KeyType Key{ Component, InjectionSite };
+			KeyType Key{ Component, Target };
 	
 			FPreAnimatedStorageIndex       StorageIndex = this->GetOrCreateStorageIndex(Key);
 			FPreAnimatedStorageGroupHandle GroupHandle  = this->Traits.MakeGroup(Component);
@@ -167,13 +194,13 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		}
 
 		template<typename OnCacheValue /* StorageType(const KeyType&) */>
-		void CachePreAnimatedValue(UUAFComponent* Component, FAnimNextVariableReference InjectionSite, OnCacheValue&& CacheCallback)
+		void CachePreAnimatedValue(UUAFComponent* Component, const FMovieSceneAnimNextInjectionTarget& Target, OnCacheValue&& CacheCallback)
 		{
 			EPreAnimatedCaptureSourceTracking TrackingMode = EPreAnimatedCaptureSourceTracking::CacheIfTracked;
 
-			if (this->ShouldTrackCaptureSource(TrackingMode, Component, InjectionSite))
+			if (this->ShouldTrackCaptureSource(TrackingMode, Component, Target))
 			{
-				KeyType Key{ Component, InjectionSite };
+				KeyType Key{ Component, Target };
 	
 				FPreAnimatedStorageIndex       StorageIndex = this->GetOrCreateStorageIndex(Key);
 				FPreAnimatedStorageGroupHandle GroupHandle  = this->Traits.MakeGroup(Component);
@@ -221,12 +248,147 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			PreAnimatedSkelMeshCompStorage = InLinker->PreAnimatedState.GetOrCreateStorage<FPreAnimatedSkelMeshComponentStorage>();
 		}
 
+		/**
+		 * Hands a tree to the component that runs the mixer over whatever the graph writes.
+		 *
+		 * Queued rather than written directly, because module instance components belong to the module's
+		 * own update and there is no instance to reach from here until it runs.
+		 */
+		static void PublishTakeoverTree(
+			UUAFComponent* AnimNextComponent,
+			const FAnimMixerNodeDescPtr& NodeDesc,
+			USkeletalMeshComponent* MeshComponent,
+			ETickingGroup TakeoverTickGroup)
+		{
+			if (!AnimNextComponent)
+			{
+				return;
+			}
+
+			AnimNextComponent->QueueTask(NAME_None,
+				[NodeDesc, MeshComponent, TakeoverTickGroup](const UE::UAF::FModuleTaskContext& InContext)
+				{
+					if (FAnimNextModuleInstance* ModuleInstance = InContext.GetModuleInstance())
+					{
+						FMovieSceneMixerOutputTakeoverComponent& Takeover =
+							static_cast<FMovieSceneMixerOutputTakeoverComponent&>(
+								ModuleInstance->GetOrAddComponent(FMovieSceneMixerOutputTakeoverComponent::StaticStruct()));
+
+						Takeover.SetMixerTree(NodeDesc, MeshComponent, TakeoverTickGroup);
+					}
+				});
+		}
+
+		/**
+		 * Hands a tree to a Sequencer layer by writing an override request for its asset to the variable that
+		 * layer reads. A null asset stops the request, and the layer blends out.
+		 *
+		 * Written straight through the component rather than queued, because the variable is buffered:
+		 * the write lands in a pending value that the module copies into the live one before its next
+		 * evaluation reads it.
+		 */
+		static void PublishMixerRequest(
+			UUAFComponent* AnimNextComponent,
+			const FAnimNextVariableReference& RequestVariable,
+			UUAFAnimNodeDescAsset* Asset)
+		{
+			if (!AnimNextComponent || RequestVariable.IsNone())
+			{
+				return;
+			}
+
+			// Instant both ways, since the sequence's own easing blends the mixer in and out
+			UE::UAF::FUAFOverrideAssetRequest Request;
+			Request.Asset = Asset;
+			Request.BlendInOverride.InitializeAs<UE::UAF::FUAFInstantTransitionDesc>();
+			Request.BlendOutOverride.InitializeAs<UE::UAF::FUAFInstantTransitionDesc>();
+			Request.bAutoBlendOut = false;
+
+			AnimNextComponent->SetVariable(FUAFInputVariableReference(RequestVariable), Request);
+		}
+
+		/**
+		 * Resolves where a target delivers, from the system its component runs, and starts that delivery.
+		 *
+		 * Only an injection has anything to start, since the other routes publish every evaluation. An
+		 * unchanged route keeps its delivery running, so re-resolving does not disturb it.
+		 */
+		void ResolveRoute(
+			FMovieSceneAnimNextTargetData& TargetData,
+			UUAFComponent* AnimNextComponent,
+			const UUAFSystem* UAFSystem,
+			const FAnimMixerUAFRouteSettings& Settings) const
+		{
+			FAnimMixerUAFRoutes Routes = GatherUAFRoutes(UAFSystem);
+			const FAnimMixerUAFRoute NewRoute = ResolveUAFRoute(TargetData.Target, Routes, Settings);
+
+			TargetData.ResolvedSystem = UAFSystem;
+			TargetData.bResolvedWithAnimOps = Settings.bUseAnimOps;
+#if WITH_EDITOR
+			TargetData.ResolvedAtCompileCount = System->GetCompileCount();
+#endif
+
+			if (NewRoute == TargetData.Route)
+			{
+				return;
+			}
+
+			// A component has one layer variable and one takeover, so only one of its targets can use each
+			const bool bSingleSlotRoute = NewRoute.Kind == EMovieSceneAnimMixerUAFRoute::Layer || NewRoute.Kind == EMovieSceneAnimMixerUAFRoute::Takeover;
+			const bool bHeldByAnotherTarget = bSingleSlotRoute && System->CurrentTargets.ContainsByPredicate([&TargetData, &NewRoute](const FMovieSceneAnimNextTargetData& Other)
+				{
+					return &Other != &TargetData && Other.BoundComponent == TargetData.BoundComponent && Other.Route.Kind == NewRoute.Kind;
+				});
+
+			UMovieSceneAnimNextTargetSystem::StopDelivery(TargetData);
+
+			if (bHeldByAnotherTarget)
+			{
+				UE_CLOGF(!TargetData.bRouteHeldByAnotherTarget, LogMovieSceneAnimMixer, Warning,
+					"Sequencer can't deliver to %ls by route %ls, because another animation track already does. That track has to stop before this one delivers.",
+					*GetNameSafe(AnimNextComponent), *StaticEnum<EMovieSceneAnimMixerUAFRoute>()->GetNameStringByValue(static_cast<int64>(NewRoute.Kind)));
+				TargetData.bRouteHeldByAnotherTarget = true;
+				return;
+			}
+
+			TargetData.bRouteHeldByAnotherTarget = false;
+			TargetData.Route = NewRoute;
+
+			if (NewRoute.Kind != EMovieSceneAnimMixerUAFRoute::LegacyInjection)
+			{
+				return;
+			}
+
+			UE::UAF::FInjectionSite InjectionSite(NewRoute.InjectionSite);
+			InjectionSite.bUseModuleFallback = NewRoute.bUseModuleFallback;
+
+			TargetData.Modifier = MakeShared<FMovieSceneAnimMixerEvaluationModifier>(nullptr);
+			TargetData.InjectionRequestHandle = UE::UAF::FInjectionUtils::InjectEvaluationModifier(
+				AnimNextComponent, TargetData.Modifier.ToSharedRef(), InjectionSite);
+
+			if (!TargetData.InjectionRequestHandle.IsValid() && Settings.bUseAnimOps)
+			{
+				// The system had nowhere to inject after all, so it is resolved again as a system with no
+				// injection sites. That never resolves to an injection, so this cannot repeat.
+				UE_LOGF(LogMovieSceneAnimMixer, Warning,
+					"Sequencer could not inject into injection site %ls on %ls, and uses another route instead.",
+					*NewRoute.InjectionSite.GetName().ToString(), *GetNameSafe(UAFSystem));
+
+				Routes.InjectionSites.Reset();
+				Routes.DefaultInjectionSite.Reset();
+
+				TargetData.Modifier.Reset();
+				TargetData.Route = ResolveUAFRoute(TargetData.Target, Routes, Settings);
+			}
+		}
+
 		void ForEachEntity
 		(
 			FMovieSceneEntityID EntityID,
 			FObjectComponent ObjectComponent,
 			const TInstancedStruct<FMovieSceneMixedAnimationTarget>& Target,
-			TSharedPtr<FAnimNextEvaluationTask> MixerTask
+			TSharedPtr<FAnimNextEvaluationTask> MixerTask,
+			FAnimMixerNodeDescPtr MixerNodeDesc
 		) const
 		{
 			// Invalid or incompatible target, return.
@@ -276,38 +438,80 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 					bModuleReplaced = true;
 				}
-				UE::UAF::FInjectionSite InjectionSite(InjectionTarget->InjectionSite);
-				if (InjectionSite.DesiredSite.IsNone())
-				{
-					PRAGMA_DISABLE_DEPRECATION_WARNINGS
-					InjectionSite.DesiredSite = FAnimNextVariableReference(GSequencerDefaultAnimNextInjectionSite);
-					PRAGMA_ENABLE_DEPRECATION_WARNINGS
-					InjectionSite.bUseModuleFallback = true;
-				}
+				FMovieSceneAnimNextTargetData* TargetData = System->CurrentTargets.FindByPredicate([AnimNextComponent, InjectionTarget](const FMovieSceneAnimNextTargetData& Data)
+					{
+						return Data.AnimNextComponent == AnimNextComponent && Data.Target == *InjectionTarget;
+					});
 
-				// If not currently injected, inject
-				FMovieSceneAnimNextTargetData* TargetData = System->CurrentTargets.FindByPredicate([AnimNextComponent, InjectionSite](const FMovieSceneAnimNextTargetData& Data) { return Data.AnimNextComponent == AnimNextComponent && Data.InjectionSite.DesiredSite == InjectionSite.DesiredSite;});
-
-				if (!TargetData)
+				const bool bIsNewTarget = (TargetData == nullptr);
+				if (bIsNewTarget)
 				{
 					TargetData = &System->CurrentTargets.AddDefaulted_GetRef();
 					TargetData->AnimNextComponent = AnimNextComponent;
-					TargetData->InjectionSite = InjectionSite;
-					TargetData->Modifier = MakeShared<FMovieSceneAnimMixerEvaluationModifier>(MixerTask);
+					TargetData->BoundComponent = FObjectKey(AnimNextComponent);
+					TargetData->Target = *InjectionTarget;
+				}
 
-					// Inject
-					TargetData->InjectionRequestHandle = UE::UAF::FInjectionUtils::InjectEvaluationModifier(AnimNextComponent, TargetData->Modifier.ToSharedRef(), TargetData->InjectionSite);
+				// Resolved once, and again only when what it was resolved from changes
+				const UUAFSystem* UAFSystem = FAnimMixerUtils::GetUAFModule(AnimNextComponent);
+				const FAnimMixerUAFRouteSettings RouteSettings = FAnimMixerUAFRouteSettings::FromProject();
 
+				bool bNeedsResolve = bIsNewTarget
+					|| TargetData->ResolvedSystem.Get() != UAFSystem
+					|| TargetData->bResolvedWithAnimOps != RouteSettings.bUseAnimOps
+					|| TargetData->bRouteHeldByAnotherTarget;
+#if WITH_EDITOR
+				bNeedsResolve |= TargetData->ResolvedAtCompileCount != System->GetCompileCount();
+#endif
+				if (bNeedsResolve)
+				{
+					ResolveRoute(*TargetData, AnimNextComponent, UAFSystem, RouteSettings);
+				}
+
+				switch (TargetData->Route.Kind)
+				{
+				case EMovieSceneAnimMixerUAFRoute::LegacyInjection:
+					if (TargetData->Modifier.IsValid())
+					{
+						TargetData->Modifier->TaskToInject = MixerTask;
+					}
+					break;
+
+				case EMovieSceneAnimMixerUAFRoute::Layer:
+				{
+					// A new asset only for a new tree, since the layer restarts its content when the asset changes
+					const bool bHasTree = MixerNodeDesc.IsValid() && MixerNodeDesc->IsValid();
+					if (!bHasTree)
+					{
+						TargetData->LayerAsset = nullptr;
+					}
+					else if (TargetData->LayerAsset == nullptr || TargetData->LayerAsset->GetNodeDesc() != MixerNodeDesc)
+					{
+						TargetData->LayerAsset = UUAFAnimNodeDescAsset::Create(MixerNodeDesc);
+					}
+					PublishMixerRequest(AnimNextComponent, TargetData->Route.RequestVariable, TargetData->LayerAsset);
+					break;
+				}
+
+				case EMovieSceneAnimMixerUAFRoute::Takeover:
+					PublishTakeoverTree(AnimNextComponent, MixerNodeDesc, SkeletalMeshComponent, TargetData->Route.Phase);
+					break;
+
+				default:
+					break;
+				}
+
+				if (bIsNewTarget)
+				{
 					// For now, we always restore state
-					PreAnimatedStorage->BeginTrackingEntity(EntityID, true, FRootInstanceHandle(), AnimNextComponent, InjectionSite.DesiredSite);
+					PreAnimatedStorage->BeginTrackingEntity(EntityID, true, FRootInstanceHandle(), AnimNextComponent, *InjectionTarget);
 					PreAnimatedSkelMeshCompStorage->BeginTrackingEntity(EntityID, true, FRootInstanceHandle(), SkeletalMeshComponent);
 
 					bool bAnimNextModuleEnabled = AnimNextComponent->IsActive();
 
-					auto OnCacheAnimatedState = [this, TargetData, bAnimNextModuleEnabled, bModuleReplaced, PreAnimatedModule](UUAFComponent*)
+					auto OnCacheAnimatedState = [this, bAnimNextModuleEnabled, bModuleReplaced, PreAnimatedModule](UUAFComponent*)
 					{
 						FPreAnimatedAnimNextState State;
-						State.InjectionHandle = TargetData->InjectionRequestHandle;
 						State.System = this->System;
 						State.bAnimNextModuleEnabled = bAnimNextModuleEnabled;
 						State.bModuleReplaced = bModuleReplaced;
@@ -315,7 +519,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 						return State;
 					};
 
-					PreAnimatedStorage->CachePreAnimatedValue(AnimNextComponent, InjectionSite.DesiredSite, OnCacheAnimatedState);
+					PreAnimatedStorage->CachePreAnimatedValue(AnimNextComponent, *InjectionTarget, OnCacheAnimatedState);
 					PreAnimatedSkelMeshCompStorage->CachePreAnimatedValue(FCachePreAnimatedValueParams(), SkeletalMeshComponent);
 
 					// Force enable the anim next module if not currently enabled
@@ -324,15 +528,20 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 						AnimNextComponent->SetActive(true);
 					}
 				}
-				else if(TargetData->Modifier.IsValid())
-				{
-					// Update Task
-					TargetData->Modifier->TaskToInject = MixerTask;
-				}
 			}
 
 		}
 	};
+
+	static void ClearTakeoverTree(UUAFComponent* AnimNextComponent)
+	{
+		FEvaluateAnimNextTasks::PublishTakeoverTree(AnimNextComponent, nullptr, nullptr, TG_PrePhysics);
+	}
+
+	static void ClearPublishedMixerRequest(UUAFComponent* AnimNextComponent, const FAnimNextVariableReference& RequestVariable)
+	{
+		FEvaluateAnimNextTasks::PublishMixerRequest(AnimNextComponent, RequestVariable, nullptr);
+	}
 
 } // namespace UE::MovieScene
 
@@ -362,6 +571,64 @@ void FMovieSceneAnimNextInjectionTarget::PostSerialize(const FArchive& Ar)
 }
 #endif
 
+#if WITH_EDITOR
+FText FMovieSceneAnimNextInjectionTarget::GetShortDisplayName() const
+{
+	switch (Route)
+	{
+	case EMovieSceneAnimMixerUAFRoute::Layer:
+		return FText::Format(NSLOCTEXT("MovieSceneAnimNextInjectionTarget", "UAFLayer", "UAF Layer: {0}"), FText::FromName(LayerRequest));
+
+	case EMovieSceneAnimMixerUAFRoute::Takeover:
+		return FText::Format(NSLOCTEXT("MovieSceneAnimNextInjectionTarget", "UAFTakeover", "UAF Takeover: {0}"), UE::MovieScene::GetUAFPhaseDisplayName(TakeoverPhase));
+
+	default:
+		break;
+	}
+
+	if (!InjectionSite.IsNone())
+	{
+		return FText::FromName(InjectionSite.GetName());
+	}
+	return NSLOCTEXT("MovieSceneAnimNextInjectionTarget", "UAFAutomatic", "UAF Automatic");
+}
+#endif
+
+void UMovieSceneAnimNextTargetSystem::StopDelivery(FMovieSceneAnimNextTargetData& TargetData)
+{
+	using namespace UE::MovieScene;
+
+	UUAFComponent* AnimNextComponent = TargetData.AnimNextComponent.Get();
+
+	switch (TargetData.Route.Kind)
+	{
+	case EMovieSceneAnimMixerUAFRoute::LegacyInjection:
+		if (TargetData.InjectionRequestHandle.IsValid())
+		{
+			UE::UAF::FInjectionUtils::Uninject(TargetData.InjectionRequestHandle);
+		}
+		TargetData.InjectionRequestHandle = nullptr;
+		TargetData.Modifier.Reset();
+		break;
+
+	// A published tree outlives the entity that published it, so it is taken back rather than left
+	// holding a description nothing updates any more
+	case EMovieSceneAnimMixerUAFRoute::Layer:
+		ClearPublishedMixerRequest(AnimNextComponent, TargetData.Route.RequestVariable);
+		TargetData.LayerAsset = nullptr;
+		break;
+
+	case EMovieSceneAnimMixerUAFRoute::Takeover:
+		ClearTakeoverTree(AnimNextComponent);
+		break;
+
+	default:
+		break;
+	}
+
+	TargetData.Route = FAnimMixerUAFRoute();
+}
+
 UMovieSceneAnimNextTargetSystem::UMovieSceneAnimNextTargetSystem(const FObjectInitializer& ObjInit)
 	: Super(ObjInit)
 {
@@ -388,25 +655,36 @@ void UMovieSceneAnimNextTargetSystem::AddReferencedObjects(UObject* InThis, FRef
 
 	Super::AddReferencedObjects(InThis, Collector);
 
-	for (const FMovieSceneAnimNextTargetData& TargetData : This->CurrentTargets)
+	for (FMovieSceneAnimNextTargetData& TargetData : This->CurrentTargets)
 	{
 		if (TargetData.InjectionRequestHandle)
 		{
 			TargetData.InjectionRequestHandle->ExternalAddReferencedObjects(Collector);
 		}
+		Collector.AddReferencedObject(TargetData.LayerAsset);
 	}
+}
+
+void UMovieSceneAnimNextTargetSystem::OnLink()
+{
+#if WITH_EDITOR
+	CompileFinishedHandle = UUAFRigVMAsset::OnCompileJobFinished().AddWeakLambda(this, [this](UUAFRigVMAsset*)
+		{
+			CompileCount.fetch_add(1, std::memory_order_relaxed);
+		});
+#endif
 }
 
 void UMovieSceneAnimNextTargetSystem::OnUnlink()
 {
-	// Clean up system data
-	for (const FMovieSceneAnimNextTargetData& TargetData : CurrentTargets)
+#if WITH_EDITOR
+	UUAFRigVMAsset::OnCompileJobFinished().Remove(CompileFinishedHandle);
+	CompileFinishedHandle.Reset();
+#endif
+
+	for (FMovieSceneAnimNextTargetData& TargetData : CurrentTargets)
 	{
-		// Remove injection
-		if (TargetData.InjectionRequestHandle.IsValid())
-		{
-			UE::UAF::FInjectionUtils::Uninject(TargetData.InjectionRequestHandle);
-		}
+		StopDelivery(TargetData);
 	}
 
 	CurrentTargets.Empty();
@@ -428,6 +706,7 @@ void UMovieSceneAnimNextTargetSystem::OnSchedulePersistentTasks(UE::MovieScene::
 		.Read(AnimMixerComponents->MeshComponent)
 		.Read(AnimMixerComponents->Target)
 		.Read(AnimMixerComponents->MixerTask)
+		.Read(AnimMixerComponents->MixerNodeDesc)
 		.SetParams(Params)
 		.Schedule_PerEntity<FEvaluateAnimNextTasks>(&Linker->EntityManager, TaskScheduler,
 			Linker, this);

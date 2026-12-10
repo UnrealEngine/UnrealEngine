@@ -16,5 +16,6 @@ public interface StoreHelper
 	public String GetBillingCountryCode();
 	public boolean GetIsAlternativeBillingOnlyAvailable();
 	public boolean ShowAlternativeBillingOnlyInformationDialog();
+	public void RequestStoreReview();
 	public void	onDestroy();
 }

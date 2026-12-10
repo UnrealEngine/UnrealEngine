@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -54,7 +55,6 @@ namespace UE::NeuralMorphModel
 		TWeakPtr<FNeuralMorphCurveGroupsTreeElement> ParentGroup;
 		FSlateColor TextColor;
 		int32 GroupIndex = INDEX_NONE;
-		int32 GroupCurveIndex = INDEX_NONE;
 	};
 
 

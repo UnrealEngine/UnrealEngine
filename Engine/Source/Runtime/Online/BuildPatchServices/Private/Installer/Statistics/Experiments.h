@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 #pragma once
 
 #include "CoreMinimal.h"
@@ -10,15 +11,21 @@ namespace BuildPatchServices
 	public:
 		enum class EExperiment : uint32
 		{
-			DownloadSpeed = 1u,
+			HTTP2 = 1u,
 		};
-		
+
+		enum class EVariant : uint32
+		{
+			Control = 0,
+			USE_HTTP2,
+		};
+
 		struct Variant
 		{
-			FString VariantId;
-			unsigned RolloutPercent;
-			Variant() : VariantId(), RolloutPercent(0u) {}
-			Variant(const FString& Id, unsigned Percent) : VariantId(Id), RolloutPercent(Percent) {}
+			EVariant VariantId;
+			uint32 RolloutPercent;
+			Variant() : VariantId(EVariant::Control), RolloutPercent(0u) {}
+			Variant(EVariant Id, uint32 Percent) : VariantId(Id), RolloutPercent(Percent) {}
 		};
 
 		struct Experiment
@@ -29,12 +36,12 @@ namespace BuildPatchServices
 		};
 
 		// If a user is in an experiment, choose the variant of the experiment they are in.
-		// returns the variant, or if they are not in the experiment returns nullptr
-		static const FString GetVariant(const Experiment& Experiment, const FString& UserId);
+		// returns the variant, defaulting to Control
+		static EVariant GetVariant(const Experiment& Experiment, const FString& UserId);
 
-		// Download Speed Experiment
-		// This experiment will be used to test various methods for improving the download speed for users in the launcher
-		static const Experiment& DownloadSpeed();
+		// HTTP2 Experiment
+		// This experiment will be used to test HTTP/2 performance for users in the launcher
+		static const Experiment& HTTP2();
 
 	private:
 		Experiments();
@@ -45,8 +52,21 @@ inline const TCHAR* LexToString(BuildPatchServices::Experiments::EExperiment Val
 {
 	switch (Value)
 	{
-	case BuildPatchServices::Experiments::EExperiment::DownloadSpeed:
-		return TEXT("DownloadSpeed_20250827");
+	case BuildPatchServices::Experiments::EExperiment::HTTP2:
+		return TEXT("USE_HTTP2");
+	default:
+		return TEXT("");
+	}
+}
+
+inline const TCHAR* LexToString(BuildPatchServices::Experiments::EVariant Value)
+{
+	switch (Value)
+	{
+	case BuildPatchServices::Experiments::EVariant::Control:
+		return TEXT("Control");
+	case BuildPatchServices::Experiments::EVariant::USE_HTTP2:
+		return TEXT("USE_HTTP2");
 	default:
 		return TEXT("");
 	}

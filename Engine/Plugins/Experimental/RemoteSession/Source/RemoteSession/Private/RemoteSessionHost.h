@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -12,6 +13,16 @@ class FFrameGrabber;
 class IImageWrapper;
 class FRemoteSessionInputChannel;
 
+namespace UE::PixelStreaming2Servers
+{
+	class IServer;
+}
+
+
+// In editor builds, the peer's IP receives a PixelStreaming Origin-filter bypass after a compatible modern
+// handshake advertises PixelStreaming support, before the host hello is sent to avoid a signalling race.
+// This is compatibility negotiation, not authentication: other processes at that IP share the bypass.
+// The bypass is revoked when the RemoteSession connection closes or is detected as dropped.
 
 class FRemoteSessionHost : public FRemoteSessionRole, public TSharedFromThis<FRemoteSessionHost>
 {
@@ -41,6 +52,27 @@ protected:
 
 	void			OnReceiveHello(IBackChannelPacket& Message);
 	virtual void	AppendExtraInfoToBackChannelPacket(TBackChannelSharedPtr<IBackChannelPacket> Packet) override;
+	virtual void	AppendExtraHelloV2Pairs(IBackChannelPacket& Packet) override;
+
+	/* Adds the connected peer's address to the PixelStreaming Origin filtering bypass list. */
+	void			AllowPixelStreamingClient();
+
+	/* Clears any address added by AllowPixelStreamingClient. */
+	void			RevokePixelStreamingClient();
+
+	/* Stands up a signalling server and starts the default streamer, for hosts launched from -game clients. */
+	void			StartStandalonePixelStreaming();
+
+	/* Stops the streamer and signalling server started by StartStandalonePixelStreaming. */
+	void			StopStandalonePixelStreaming();
+
+	/* False when no signalling server will serve the client, such as when the standalone launch failed,
+	   so the client falls back to MJPEG instead of negotiating PixelStreaming. */
+	bool			IsPixelStreamingServerAvailable() const;
+
+	/* Player endpoint port to advertise to the client, from whichever side owns the signalling server.
+	   Returns 0 when this build cannot host PixelStreaming, so there is nothing to advertise. */
+	int32			GetPixelStreamingViewerPort() const;
 
 	TSharedPtr<IBackChannelSocketConnection> Listener;
 
@@ -52,4 +84,10 @@ protected:
 
 	/** True if the host TCP socket is connected*/
 	bool IsListenerConnected;
+
+	/** Address added to the signalling server's bypass list, kept so teardown can drop the same value */
+	FString AllowedPixelStreamingClientIP;
+
+	/** Signalling server this host launched itself; only valid when no editor module supplied one */
+	TSharedPtr<UE::PixelStreaming2Servers::IServer> OwnedSignallingServer;
 };

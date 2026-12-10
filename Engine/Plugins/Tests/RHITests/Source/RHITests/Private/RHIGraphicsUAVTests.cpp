@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "RHIGraphicsUAVTests.h"
 #include "RHIBufferTests.h" // for VerifyBufferContents
@@ -29,6 +30,11 @@ class FTestGraphicsUAVWriteVS : public FGlobalShader
 	: FGlobalShader(Initializer)
 	{
 		RWVertexShaderOutput.Bind(Initializer.ParameterMap, TEXT("RWVertexShaderOutput"), SPF_Mandatory);
+	}
+	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
+	{
+		// Without UAVs in vertex shaders the output UAV is compiled out and the mandatory bind would fail
+		return FDataDrivenShaderPlatformInfo::GetSupportsVertexShaderUAVs(Parameters.Platform) != ERHIFeatureSupport::Unsupported;
 	}
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
 	{
@@ -114,8 +120,8 @@ bool FRHIGraphicsUAVTests::Test_GraphicsUAV_PixelShader(FRHICommandListImmediate
 		return true;
 	}
 
-	TShaderMapRef<FTestGraphicsUAVTrivialVS> VertexShader(GetGlobalShaderMap(GMaxRHIFeatureLevel));
-	TShaderMapRef<FTestGraphicsUAVWritePS> PixelShader(GetGlobalShaderMap(GMaxRHIFeatureLevel));
+	TShaderMapRef<FTestGraphicsUAVTrivialVS> VertexShader(GetGlobalShaderMap(GMaxRHIShaderPlatform));
+	TShaderMapRef<FTestGraphicsUAVWritePS> PixelShader(GetGlobalShaderMap(GMaxRHIShaderPlatform));
 
 	static constexpr uint32 MaxInstances = 8;
 	static constexpr uint32 OutputBufferStride = sizeof(uint32);
@@ -161,12 +167,13 @@ bool FRHIGraphicsUAVTests::Test_GraphicsUAV_PixelShader(FRHICommandListImmediate
 
 bool FRHIGraphicsUAVTests::Test_GraphicsUAV_VertexShader(FRHICommandListImmediate& RHICmdList)
 {
-	if (!GRHIGlobals.SupportsVertexShaderUAVs)
+	if (!GRHIGlobals.SupportsVertexShaderUAVs
+		|| FDataDrivenShaderPlatformInfo::GetSupportsVertexShaderUAVs(GMaxRHIShaderPlatform) == ERHIFeatureSupport::Unsupported)
 	{
 		return true;
 	}
 
-	TShaderMapRef<FTestGraphicsUAVWriteVS> VertexShader(GetGlobalShaderMap(GMaxRHIFeatureLevel));
+	TShaderMapRef<FTestGraphicsUAVWriteVS> VertexShader(GetGlobalShaderMap(GMaxRHIShaderPlatform));
 
 	static const uint32 MaxVertices = 3;
 	static constexpr uint32 OutputBufferStride = sizeof(uint32);

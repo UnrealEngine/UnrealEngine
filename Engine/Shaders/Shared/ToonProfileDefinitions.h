@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -13,7 +14,14 @@
 #define TOON_PROFILE_EVAL_PARAMS2_X		1
 #define TOON_PROFILE_SHADOW_PARAMS_X	2
 #define TOON_PROFILE_GI_PARAMS_X		3
+#define TOON_PROFILE_GIREFL_PARAMS_X	4
 
 #define TOON_PROFILE_TEXTURE_RAMPOFFSET_IDX			0
 #define TOON_PROFILE_TEXTURE_SHADOWHATCHING_IDX		1
-#define TOON_PROFILE_TEXTURE_COUNT					2
+#define TOON_PROFILE_TEXTURE_SPEC_IND_CUBE_IDX		2
+#define TOON_PROFILE_TEXTURE_COUNT					3
+
+#define TOON_PROFILE_INDREFLECTION_MODE_DISABLED	0
+#define TOON_PROFILE_INDREFLECTION_MODE_2DVIEW		1
+#define TOON_PROFILE_INDREFLECTION_MODE_OCTVIEW		2
+#define TOON_PROFILE_INDREFLECTION_MODE_OCTWORLD	3

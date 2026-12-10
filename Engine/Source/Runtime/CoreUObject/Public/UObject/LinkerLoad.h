@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -30,6 +31,7 @@
 #include "UObject/ObjectHandle.h"
 #include "UObject/ObjectMacros.h"
 #include "UObject/ObjectResource.h"
+#include "UObject/PackageOffsetTable.h"
 #include "UObject/PackageResourceManager.h"
 #include "UObject/PersistentObjectPtr.h"
 #include "UObject/SoftObjectPath.h"
@@ -173,6 +175,8 @@ public:
 
 	// Used to protect LinkerLoad from multithreaded access
 	UE::FRecursiveMutex     Mutex;
+
+	FPackageOffsetTable OffsetTable;
 
 	/** True if Loader is FAsyncArchive  */
 	bool					bIsAsyncLoader;
@@ -1293,6 +1297,11 @@ private:
 	 * Updates the linker, loader and root package with data from the package file summary.
 	 * */
 	ELinkerStatus UpdateFromPackageFileSummary();
+	
+	/** 
+	 * Serializes the package offset table
+	 */
+	ELinkerStatus SerializePackageOffsetTable();
 	
 	/** 
 	 * Serializes the header for the package trailer, allowing us to identify the payloads of the package 

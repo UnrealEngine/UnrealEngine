@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 function goHome() {
     location.href = '/' + location.hash
@@ -110,7 +111,7 @@ function skipVerify() {
                     return
                 }
                 
-                doSkip(data, requestedEdgeName, requestedBranchCl, skipText)
+                doSkip(data, requestedEdgeName, requestedBranchCl, skipText, selectedReason)
             })
 
             // Now that we have setup the div, display to user
@@ -174,12 +175,13 @@ function verifySkipRequest(requestedBotName, requestedBranchName, requestedEdgeN
     return requestedBranchData
 }
 
-function doSkip(fullData, edgeName, branchCl, skipText) {
+function doSkip(fullData, edgeName, branchCl, skipText, reasonCode) {
     // Data all verified, time to perform the node operation.
     let queryData = {
         // If the forced CL is the same as the conflict CL, the conflict will be skipped
         cl: branchCl,
         reason: skipText,
+        skipReasonCode: reasonCode,
         unblock: 'true',
         isSkip: 'true'
     }
@@ -207,14 +209,19 @@ function doSkip(fullData, edgeName, branchCl, skipText) {
 
 function skipFailure(message) {
     removeOnBeforeUnload()
-    $(`<div class="alert alert-danger show" role="alert">`).html(`<strong>ERROR:</strong> ${message}`).appendTo($('#result'))
+    $('<div class="alert alert-danger show" role="alert">')
+        .append($('<strong>').text('ERROR:'))
+        .append(document.createTextNode(' ' + message))
+        .appendTo($('#result'))
     $('#reasonSelectDiv').addClass('hidden')
     $('#returnbutton').removeClass("initiallyHidden")
 }
 
 function skipSuccess(message) {
     removeOnBeforeUnload()
-    $(`<div class="alert alert-success show" role="alert">`).html(message).appendTo($('#result'))
+    $('<div class="alert alert-success show" role="alert">')
+        .append(document.createTextNode(message))
+        .appendTo($('#result'))
     $('#reasonSelectDiv').addClass('hidden')
     $('#returnbutton').removeClass("initiallyHidden")
 }

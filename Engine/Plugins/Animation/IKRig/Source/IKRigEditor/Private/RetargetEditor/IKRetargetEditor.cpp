@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "RetargetEditor/IKRetargetEditor.h"
 
@@ -31,6 +32,35 @@
 #include "Styling/AppStyle.h"
 
 #define LOCTEXT_NAMESPACE "IKRetargeterEditor"
+
+namespace
+{
+	// warn (in the retarget editor's output log) about quality tiers that can never be used: they are tested in order from the highest quality,
+	// so Max LOD must rise with each tier and only the last tier can have no limit
+	void LogQualityTierWarnings(const FIKRetargetQualitySettings& InQualitySettings, const FIKRigLogger& InLog)
+	{
+		const TArray<FIKRetargetQualityTier>& QualityTiers = InQualitySettings.QualityTiers;
+		for (int32 TierIndex = 0; TierIndex < QualityTiers.Num() - 1; ++TierIndex)
+		{
+			const int32 MaxLOD = QualityTiers[TierIndex].MaxLOD;
+			if (MaxLOD == INDEX_NONE)
+			{
+				InLog.LogWarning(FText::Format(
+					LOCTEXT("QualityTierNoLimit", "Quality tier {0} has no Max LOD limit, so the tiers after it are never used. Only the last tier should have no limit."),
+					TierIndex));
+				break;
+			}
+
+			const int32 PreviousMaxLOD = TierIndex > 0 ? QualityTiers[TierIndex - 1].MaxLOD : INDEX_NONE;
+			if (MaxLOD <= PreviousMaxLOD)
+			{
+				InLog.LogWarning(FText::Format(
+					LOCTEXT("QualityTierOrder", "Quality tier {0} has a Max LOD ({1}) that is not higher than the tier before it ({2}), so it is never used. Tiers run from the highest quality to the lowest."),
+					TierIndex, MaxLOD, PreviousMaxLOD));
+			}
+		}
+	}
+}
 
 const FName IKRetargetApplicationModes::IKRetargetApplicationMode("IKRetargetApplicationMode");
 const FName IKRetargetEditorAppName = FName(TEXT("IKRetargetEditorApp"));
@@ -380,9 +410,16 @@ void FIKRetargetEditor::Tick(float DeltaTime)
 	// retargeter IK planting must be reset when time is reversed or playback jumps ahead 
 	const float CurrentTime = EditorController->SourceAnimInstance->GetCurrentTime();
 	constexpr float MaxSkipTimeBeforeReset = 0.25f;
-	if (CurrentTime < PreviousTime || CurrentTime > PreviousTime + MaxSkipTimeBeforeReset)
+	// Only reset on "big" time jumps, this is slightly incorrect for backward play, but is nicer than resetting filters every -frame
+	if (FMath::Abs(CurrentTime-PreviousTime) > MaxSkipTimeBeforeReset)
 	{
 		EditorController->OnPlaybackReset();
+	}
+	
+	// If we are fixed-ticking update dt when we scrub/move time
+	if (CurrentTime != PreviousTime)
+	{
+		EditorController->TargetAnimInstance->RequestFixedTick();
 	}
 	PreviousTime = CurrentTime;
 	
@@ -581,6 +618,17 @@ void FIKRetargetEditor::OnFinishedChangingDetails(const FPropertyChangedEvent& P
 	{
 		USkeletalMesh* Mesh = AssetController->GetPreviewMesh(ERetargetSourceOrTarget::Target);
 		AssetController->SetPreviewMesh(ERetargetSourceOrTarget::Target, Mesh);
+	}
+
+	// check the quality tiers (quality settings do not reinitialize the retargeter, so the output log is not cleared by this edit)
+	const bool bQualitySettingsChanged = PropertyChangedEvent.GetMemberPropertyName() == GET_MEMBER_NAME_CHECKED(UIKRetargeter, QualitySettings);
+	if (bQualitySettingsChanged)
+	{
+		const FIKRetargetProcessor* Processor = EditorController->GetRetargetProcessor();
+		if (Processor && Processor->IsInitialized())
+		{
+			LogQualityTierWarnings(AssetController->GetAsset()->QualitySettings, Processor->Log);
+		}
 	}
 }
 

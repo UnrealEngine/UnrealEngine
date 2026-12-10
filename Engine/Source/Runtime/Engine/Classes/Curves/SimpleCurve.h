@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -65,7 +66,7 @@ struct TStructOpsTypeTraits<FSimpleCurveKey>
 
 
 /** A rich, editable float curve */
-USTRUCT()
+USTRUCT(meta=(PythonType))
 struct FSimpleCurve
 	: public FRealCurve
 {
@@ -210,6 +211,8 @@ public:
 	UPROPERTY()
 	TEnumAsByte<ERichCurveInterpMode> InterpMode;
 
+	// UE 5.9 (5.8 compatibility): UE6 59384974 marks Keys ScriptNoExport; 5.9 keeps 5.8's editor property "keys"
+	// (get_editor_property/set_editor_property) beside the script methods (get_keys, set_keys, add_key, ...).
 	/** Sorted array of keys */
 	UPROPERTY(EditAnywhere, EditFixedSize, Category="Curve", meta=(EditFixedOrder))
 	TArray<FSimpleCurveKey> Keys;

@@ -1,11 +1,11 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Internationalization/Internationalization.h"
 #include "Internationalization/TextLocalizationResource.h"
 #include "GenericPlatform/GenericPlatformFile.h"
 #include "HAL/FileManager.h"
 #include "HAL/LowLevelMemTracker.h"
-#include "Misc/LazySingleton.h"
 #include "Misc/Paths.h"
 #include "Internationalization/Culture.h"
 #include "Internationalization/CustomCultureImplementation.h"
@@ -18,20 +18,30 @@
 
 #define LOCTEXT_NAMESPACE "Internationalization"
 
+FInternationalization* FInternationalization::Singleton = nullptr;
+
 FInternationalization& FInternationalization::Get()
 {
-	return TLazySingleton<FInternationalization>::Get();
+	UE_CALL_ONCE([]
+	{
+		check(!FInternationalization::Singleton);
+		FInternationalization::Singleton = new FInternationalization;
+	});
+	return *Singleton;
 }
 
 bool FInternationalization::IsAvailable()
 {
-	FInternationalization* Singleton = TLazySingleton<FInternationalization>::TryGet();
 	return Singleton && Singleton->bIsInitialized;
 }
 
 void FInternationalization::TearDown()
 {
-	TLazySingleton<FInternationalization>::TearDown();
+	if (Singleton)
+	{
+		delete Singleton;
+		Singleton = nullptr;
+	}
 }
 
 bool FInternationalization::SetCurrentCulture(const FString& InCultureName)

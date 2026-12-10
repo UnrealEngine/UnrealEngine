@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "RigVMCore/RigVMByteCode.h"
 #include "UObject/AnimObjectVersion.h"
@@ -6,6 +7,7 @@
 #include "UObject/FortniteMainBranchObjectVersion.h"
 #include "RigVMCore/RigVM.h"
 #include "RigVMCore/RigVMTrait.h"
+#include "RigVMModule.h"
 #include "RigVMCore/RigVMTraitScope.h"
 #include "RigVMObjectVersion.h"
 #include "RigVMStringUtils.h"
@@ -238,48 +240,88 @@ FRigVMInstructionArray::FRigVMInstructionArray()
 
 FRigVMInstructionArray::FRigVMInstructionArray(const FRigVMByteCode& InByteCode, bool bByteCodeIsAligned)
 {
+	const int32 NumBytes = InByteCode.Num();
+	const uint8* Bytes = InByteCode.GetByteCode().GetData();
+
+	// Every op is checked against the end of the byte code before it is read or recorded. The first op that does not
+	// fit, or whose op code is unknown, discards the whole program; the structural validation pass then refuses a VM
+	// whose byte code produced no instructions.
+	auto Discard = [this, NumBytes](int32 InByteIndex, const TCHAR* InReason)
+	{
+		UE_LOGF(LogRigVM, Error, "Byte code op at byte %d of %d %ls; the program is discarded.", InByteIndex, NumBytes, InReason);
+		Instructions.Reset();
+	};
+
 	int32 ByteIndex = 0;
-	while (ByteIndex < InByteCode.Num())
+	while (ByteIndex < NumBytes)
 	{
 		const ERigVMOpCode OpCode = InByteCode.GetOpCodeAt(ByteIndex);
-		if (OpCode >= ERigVMOpCode::Invalid)
+		// The deprecated array op codes keep their size and alignment, so a program saved with them parses as it always
+		// did: such assets still load and the editor recompiles them, and the validation passes refuse the program if it
+		// is ever initialized as saved. ChangeType and the Execute_N op codes have no size or alignment to measure (the
+		// aligner asserted on them before), so they are refused with the values outside the enum.
+		const bool bHasNoSize = OpCode <= ERigVMOpCode::Execute_64_Operands || OpCode == ERigVMOpCode::ChangeType;
+		if (OpCode >= ERigVMOpCode::Invalid || bHasNoSize)
 		{
-			checkNoEntry();
-			Instructions.Reset();
-			break;
+			Discard(ByteIndex, TEXT("has an unknown or unsupported op code"));
+			return;
 		}
-
-		uint8 OperandAlignment = 0;
 
 		if (bByteCodeIsAligned)
 		{
-			int32 Alignment = InByteCode.GetOpAlignment(OpCode);
+			const int32 Alignment = InByteCode.GetOpAlignment(OpCode);
 			if (Alignment > 0)
 			{
-				while (!IsAligned(&InByteCode[ByteIndex], Alignment))
+				// Padding bytes repeat the op code, so the op code read above is also the one at the aligned index.
+				while (ByteIndex < NumBytes && !IsAligned(Bytes + ByteIndex, Alignment))
 				{
 					ByteIndex++;
 				}
 			}
+		}
 
-			if (FRigVMByteCode::IsCallableOpCode(OpCode))
+		// The header must fit before the operand count can be read from it, and the whole op must fit before it is recorded.
+		if (ByteIndex >= NumBytes)
+		{
+			Discard(ByteIndex, TEXT("begins past the end of the byte code"));
+			return;
+		}
+		// Sums in int64: the sizes are asset data and a byte array can hold up to INT32_MAX bytes.
+		if ((int64)ByteIndex + (int64)InByteCode.GetOpNumBytesAt(ByteIndex, false) > (int64)NumBytes)
+		{
+			Discard(ByteIndex, TEXT("has a header that ends past the end of the byte code"));
+			return;
+		}
+		const int32 OpBytes = InByteCode.GetOpNumBytesAt(ByteIndex, true);
+		if (OpBytes <= 0)
+		{
+			Discard(ByteIndex, TEXT("has no size"));
+			return;
+		}
+		if ((int64)ByteIndex + (int64)OpBytes > (int64)NumBytes)
+		{
+			Discard(ByteIndex, TEXT("has operands that end past the end of the byte code"));
+			return;
+		}
+
+		uint8 OperandAlignment = 0;
+		if (bByteCodeIsAligned && FRigVMByteCode::IsCallableOpCode(OpCode))
+		{
+			const int32 OperandByteIndex = ByteIndex + FRigVMByteCode::GetCallableOpSize(OpCode);
+			const int32 Alignment = InByteCode.GetOperandAlignment();
+			if (Alignment > 0)
 			{
-				const int32 OperandByteIndex = ByteIndex + FRigVMByteCode::GetCallableOpSize(OpCode);
-
-				Alignment = InByteCode.GetOperandAlignment();
-				if (Alignment > 0)
+				// Test the address without indexing, because an op whose bytes end the byte code puts the index one past its end.
+				while (!IsAligned(Bytes + OperandByteIndex + OperandAlignment, Alignment))
 				{
-					while (!IsAligned(&InByteCode[OperandByteIndex + OperandAlignment], Alignment))
-					{
-						OperandAlignment++;
-					}
+					OperandAlignment++;
 				}
 			}
 		}
 
-		const int32 InstructionIndex = Instructions.Num(); 
+		const int32 InstructionIndex = Instructions.Num();
 		Instructions.Add(FRigVMInstruction(OpCode, InstructionIndex, ByteIndex, OperandAlignment));
-		ByteIndex += InByteCode.GetOpNumBytesAt(ByteIndex, true);
+		ByteIndex += OpBytes;
 	}
 }
 
@@ -536,6 +578,7 @@ void FRigVMByteCode::Save(FArchive& Ar)
 
 	Ar << PublicContextAssetPath;
 	UE_RIGVM_ARCHIVETRACE_ENTRY(Ar, TEXT("PublicContextAssetPath"));
+
 }
 
 void FRigVMByteCode::Load(FArchive& Ar)
@@ -782,6 +825,7 @@ void FRigVMByteCode::Load(FArchive& Ar)
 		PublicContextAssetPath = FTopLevelAssetPath(PublicContextPathName);
 		bHasPublicContextAssetPath = true;
 	}
+
 }
 
 void FRigVMByteCode::Reset()
@@ -1210,7 +1254,10 @@ int32 FRigVMByteCode::GetOpNumBytesAt(int32 InByteCodeIndex, bool bIncludeOperan
 					static const uint64 OperandAlignment = GetOperandAlignment();
 					if (OperandAlignment > 0)
 					{
-						while (!IsAligned(&ByteCode[InByteCodeIndex + NumBytes], OperandAlignment))
+						// Test the address without indexing: the instruction parser asks for the size before it has proven that
+						// the operands fit, so the padded index can sit at or past the end of the byte code.
+						const uint8* Bytes = ByteCode.GetData();
+						while (!IsAligned(Bytes + InByteCodeIndex + NumBytes, OperandAlignment))
 						{
 							NumBytes++;
 						}
@@ -2193,6 +2240,11 @@ void FRigVMByteCode::AlignByteCode()
 	}
 
 	const FRigVMInstructionArray Instructions(*this, false);
+	// A program the parser discarded is left as it is, so that the refusal names its real cause whenever it is parsed again.
+	if (Instructions.Num() == 0)
+	{
+		return;
+	}
 	int32 BytesToReserve = ByteCode.Num();
 
 	for (int32 InstructionIndex = 0; InstructionIndex < Instructions.Num(); InstructionIndex++)
@@ -2220,7 +2272,7 @@ void FRigVMByteCode::AlignByteCode()
 
 		if (OpAlignment > 0)
 		{
-			while (!IsAligned(&AlignedByteCode[AlignedByteCodeIndex], OpAlignment))
+			while (!IsAligned(AlignedByteCode.GetData() + AlignedByteCodeIndex, OpAlignment))
 			{
 				AlignedByteCode[AlignedByteCodeIndex] = static_cast<uint8>(Instruction.OpCode);
 				AlignedByteCodeIndex++;
@@ -2242,7 +2294,8 @@ void FRigVMByteCode::AlignByteCode()
 			static const int32 OperandAlignment = GetOperandAlignment();
 			if (OperandAlignment > 0)
 			{
-				while (!IsAligned(&AlignedByteCode[AlignedByteCodeIndex], OperandAlignment))
+				// Test the address without indexing, because an op whose bytes end the array puts the index one past its end.
+				while (!IsAligned(AlignedByteCode.GetData() + AlignedByteCodeIndex, OperandAlignment))
 				{
 					AlignedByteCodeIndex++;
 					ShiftedBytes++;

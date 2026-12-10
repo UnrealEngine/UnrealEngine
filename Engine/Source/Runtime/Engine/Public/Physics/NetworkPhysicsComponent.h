@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 #include "Engine/EngineTypes.h"
@@ -408,7 +409,7 @@ struct TNetRewindHistory : public Chaos::TDataRewindHistory<DataType>
 		return false;
 	}
 
-	UE_DEPRECATED(5.6, "Deprecated, use the NetSerialize call with parameter that takes a function DataSetupFunction, pass in nullptr to opt out of implementing a function.")
+	UE_DEPRECATED_OVERRIDE(5.6, "Deprecated, use the NetSerialize call with parameter that takes a function DataSetupFunction, pass in nullptr to opt out of implementing a function.")
 	virtual void NetSerialize(FArchive& Ar, UPackageMap* InPackageMap) override
 	{
 		NetSerialize(Ar, InPackageMap, [](void* Data, const int32 DataIndex) {});
@@ -1608,7 +1609,8 @@ struct FNetworkPhysicsCallback : public Chaos::IRewindCallback
 	{
 		if (SimCallbackObject && SimCallbackObject->HasOption(Chaos::ESimCallbackOptions::Rewind))
 		{
-			RewindableCallbackObjects.Add(SimCallbackObject);
+			// Insert into the callback list keeping ascending ExecutionOrder.
+			Chaos::Private::AddByExecutionOrder(RewindableCallbackObjects, SimCallbackObject);
 		}
 	}
 
@@ -2069,7 +2071,7 @@ struct FNetworkPhysicsData : public FNetworkPhysicsPayload
 	}
 
 	// Base API Wrapper
-	UE_DEPRECATED(5.7, "Temporary virtual function for backwards compatibility with FNetworkPhysicsData. Use the InterpolateData function that passes the LerpAlpha instead")
+	UE_DEPRECATED_OVERRIDE(5.7, "Temporary virtual function for backwards compatibility with FNetworkPhysicsData. Use the InterpolateData function that passes the LerpAlpha instead")
 	void DoInterpolateData(const FNetworkPhysicsPayload& MinData, const FNetworkPhysicsPayload& MaxData) override { this->InterpolateData(static_cast<const FNetworkPhysicsData&>(MinData), static_cast<const FNetworkPhysicsData&>(MaxData)); }
 	void MergeData(const FNetworkPhysicsPayload& FromData) override { this->MergeData(static_cast<const FNetworkPhysicsData&>(FromData)); }
 	bool CompareData(const FNetworkPhysicsPayload& PredictedData) const override { return const_cast<FNetworkPhysicsData*>(this)->CompareData(static_cast<const FNetworkPhysicsData&>(PredictedData)); }
@@ -3304,8 +3306,8 @@ private:
 	TOptional<int32> SimProxyCachedLastInputFrame;
 
 	// Properties for dynamic scaling of buffered inputs
-	float InputBufferAverageMs = 90.0;
-	float InputBufferTargetSizeMs = 90.0;
+	float InputBufferAverageMs = 33.3f;
+	float InputBufferTargetSizeMs = 33.3f;
 	float InputBufferDynamicMinSizeMs = 0.0f;
 
 	// Simulation Decay properties

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 using System;
 using System.Collections.Generic;
@@ -155,15 +156,15 @@ namespace UnrealBuildTool
 				_serviceProvider = services.BuildServiceProvider();
 
 				IHordeClient hordeClient;
-				using (ITimelineEvent _ = Timeline.ScopeEvent($"HordeGetService"))
+				using (UbtTracer.StartActiveSpan("HordeGetService"))
 				{
 					hordeClient = _serviceProvider.GetRequiredService<IHordeClient>();
 				}
 
 				IComputeClient computeClient = hordeClient.Compute;
 				using (HordeHttpClient httpClient = hordeClient.CreateHttpClient())
+				using (UbtTracer.StartActiveSpan("HordeConnect"))
 				{
-					using ITimelineEvent _ = Timeline.ScopeEvent($"HordeConnect");
 					GetServerInfoResponse serverInfo = await httpClient.GetServerInfoAsync(cancellationToken);
 					_logger.LogInformation("Horde server: {ServerVersion}, agent: {AgentVersion}", serverInfo.ServerVersion, serverInfo.AgentVersion);
 				}

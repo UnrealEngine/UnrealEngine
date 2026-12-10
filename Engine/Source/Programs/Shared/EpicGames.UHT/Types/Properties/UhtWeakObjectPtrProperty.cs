@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
-using System;
 using System.Diagnostics.CodeAnalysis;
 using System.Text;
 using EpicGames.Core;
@@ -10,8 +10,6 @@ using EpicGames.UHT.Utils;
 
 namespace EpicGames.UHT.Types
 {
-	using static EpicGames.UHT.Exporters.CodeGen.UhtExpressionFactory;
-
 	/// <summary>
 	/// Represents a FWeakObjectProperty
 	/// </summary>
@@ -91,13 +89,13 @@ namespace EpicGames.UHT.Types
 		/// <inheritdoc/>
 		protected override StringBuilder AppendParamsDefExtra(StringBuilder builder, IUhtPropertyMemberContext context, UhtCppIdentifier identifier)
 		{
-			return AppendParamsDefRef(builder, context, Class, Exporters.CodeGen.UhtSingletonType.Unregistered);
+			return AppendParamsDefRef(builder, context, Class, UhtSingletonType.Unregistered);
 		}
 
 		/// <inheritdoc/>
 		protected override StringBuilder AppendConstInitDefExtra(StringBuilder builder, IUhtPropertyMemberContext context, UhtCppIdentifier identifier)
 		{
-			return builder.Append($"{ConstInitSingletonRef(context, Class, true)}, ");
+			return builder.Append($"{context.ConstInitSingletonRef(Class)}, ");
 		}
 
 		/// <inheritdoc/>
@@ -137,13 +135,10 @@ namespace EpicGames.UHT.Types
 		[SuppressMessage("Style", "IDE0060:Remove unused parameter", Justification = "Attribute accessed method")]
 		private static UhtProperty? WeakObjectProperty(UhtPropertyResolveArgs args)
 		{
-			UhtClass? propertyClass = args.ParseTemplateObject(UhtTemplateObjectMode.Normal);
-			if (propertyClass == null)
+			return args.ParseTemplateClassProperty(UhtTemplateObjectMode.Class, (propertyClass, typeStartPos) =>
 			{
-				return null;
-			}
-
-			return CreateWeakProperty(args.PropertySettings, args.TokenReader, propertyClass);
+				return CreateWeakProperty(args.PropertySettings, args.TokenReader, propertyClass);
+			});
 		}
 
 		[UhtPropertyType(Keyword = "TAutoWeakObjectPtr")]
@@ -151,13 +146,10 @@ namespace EpicGames.UHT.Types
 		[SuppressMessage("Style", "IDE0060:Remove unused parameter", Justification = "Attribute accessed method")]
 		private static UhtProperty? AutoWeakObjectProperty(UhtPropertyResolveArgs args)
 		{
-			UhtClass? propertyClass = args.ParseTemplateObject(UhtTemplateObjectMode.Normal);
-			if (propertyClass == null)
+			return args.ParseTemplateClassProperty(UhtTemplateObjectMode.Class, (propertyClass, typeStartPos) =>
 			{
-				return null;
-			}
-
-			return CreateWeakProperty(args.PropertySettings, args.TokenReader, propertyClass, EPropertyFlags.AutoWeak);
+				return CreateWeakProperty(args.PropertySettings, args.TokenReader, propertyClass, EPropertyFlags.AutoWeak);
+			});
 		}
 		#endregion
 	}

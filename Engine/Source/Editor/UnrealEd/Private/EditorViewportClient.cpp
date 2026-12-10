@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "EditorViewportClient.h"
 
@@ -3495,6 +3496,7 @@ bool FEditorViewportClient::SupportsPreviewResolutionFraction() const
 	case VMI_GroupLODColoration:
 	case VMI_VisualizeGPUSkinCache:
 	case VMI_ShadowCasters:
+	case VMI_FarShadowCasters:
 		return false;
 	}
 
@@ -4957,6 +4959,11 @@ void FEditorViewportClient::Draw(FViewport* InViewport, FCanvas* Canvas)
 				// Force screen percentage's engine show flag to be turned on for preview screen percentage.
 				ViewFamily.EngineShowFlags.ScreenPercentage = (GlobalResolutionFraction != 1.0);
 			}
+			else if (!ViewFamily.SupportsScreenPercentage())
+			{
+				// Game View show flags enable screen percentage, and cinematic control viewports skip the reset above.
+				ViewFamily.EngineShowFlags.SetScreenPercentage(false);
+			}
 
 			// In editor viewport, we ignore r.ScreenPercentage and FPostProcessSettings::ScreenPercentage by design.
 			ViewFamily.SetScreenPercentageInterface(new FLegacyScreenPercentageDriver(
@@ -6018,6 +6025,17 @@ float FEditorViewportClient::GetNearClipPlane() const
 void FEditorViewportClient::OverrideNearClipPlane(float InNearPlane)
 {
 	NearPlane = InNearPlane;
+}
+
+void FEditorViewportClient::SetFOVAngle(float InFOVAngle)
+{
+	FOVAngle = InFOVAngle;
+	ViewFOV = InFOVAngle;
+}
+
+void FEditorViewportClient::SetNearClipPlane(float InNearPlane)
+{
+	OverrideNearClipPlane(InNearPlane);
 }
 
 float FEditorViewportClient::GetFarClipPlaneOverride() const

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -62,7 +63,7 @@ enum class ESmartObjectSlotShape : uint8
  * Abstract class that can be extended to bind a new type of behavior framework
  * to the smart objects by defining the required definition.
  */
-UCLASS(MinimalAPI, Abstract, NotBlueprintable, EditInlineNew, CollapseCategories, HideDropdown)
+UCLASS(MinimalAPI, Abstract, NotBlueprintable, EditInlineNew, CollapseCategories, HideDropdown, meta = (PythonType))
 class USmartObjectBehaviorDefinition : public UObject
 {
 	GENERATED_BODY()
@@ -555,6 +556,14 @@ private:
 #if WITH_EDITOR
 	void EnsureValidGuids();
 	void UpdatePropertyBindings();
+
+	/**
+	 * Gives slots and definition data missing or duplicated IDs new ones (logging a warning for a duplicate), and sets the definition's
+	 * schema on queries whose schema is missing or is not the definition's schema or one of its bases, as PostLoad does for missing ones.
+	 * The editor's Add Slot does this through ArrayAdd; a script replaces the whole Slots array instead.
+	 * @return true if a query's schema was changed, so the queries need compiling again.
+	 */
+	bool EnsureValidSlotsAndQuerySchemas();
 #endif // WITH_EDITOR
 
 	/** Used internally by USmartObjectDefinition to store a variation of a definition asset. */

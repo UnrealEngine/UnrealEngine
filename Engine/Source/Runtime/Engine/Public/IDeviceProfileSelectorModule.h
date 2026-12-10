@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 	IDeviceProfileSelectorModule.h: Declares the IDeviceProfileSelectorModule interface.
@@ -95,6 +96,12 @@ public:
 	* @param SelectorProperties	A map of parameters to be used by device profile matching logic.
 	*/
 	virtual void SetSelectorProperties(const TMap<FString, FString>& SelectorProperties) { }
+
+	/**
+	* Get the selector's current properties so a caller can save and restore them around a transient SetSelectorProperties.
+	* Returns empty if the implementation has no state (or has never been set).
+	*/
+	virtual TMap<FString, FString> GetSelectorProperties() const { return {}; }
 
 	/*
 	* Find a custom profile selector property value.

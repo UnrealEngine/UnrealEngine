@@ -1,13 +1,12 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "UAFAssetInstance.h"
 
-#include "AnimNextFunctionReference.h"
-#include "AnimNextFunctionHandle.h"
 #include "AnimNextRigVMAsset.h"
 #include "ObjectTrace.h"
 #include "Logging/StructuredLog.h"
-#include "Script/UAFRigVMComponent.h"
+#include "Variables/AnimNextSharedVariables.h"
 #include "Variables/VariableOverrides.h"
 #include "Variables/VariableOverridesCollection.h"
 #include "UAFAssetInstanceComponent.h"
@@ -15,9 +14,23 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(UAFAssetInstance)
 
-void FUAFAssetInstance::InitializeVariables(const TSharedPtr<const UE::UAF::FVariableOverridesCollection>& InOverrides)
+void FUAFAssetInstance::InitializeVariables(const TSharedPtr<const UE::UAF::FVariableOverridesCollection>& InOverrides, bool bInstanceLocalOwnVariables)
 {
-	Variables.Initialize(*this, InOverrides);
+	Variables.Initialize(*this, InOverrides, bInstanceLocalOwnVariables);
+}
+
+void FUAFAssetInstance::InitializeFromStruct(const UScriptStruct* InStruct)
+{
+	check(Asset == nullptr && HostInstance == nullptr);
+
+	if (InStruct == nullptr)
+	{
+		return;
+	}
+
+	Variables.Reset();
+	Variables.OwningInstance = this;
+	Variables.AddVariablesContainer(InStruct, *this, nullptr);
 }
 
 #if WITH_EDITOR
@@ -34,9 +47,12 @@ void FUAFAssetInstance::CopyDefaultComponents()
 
 void FUAFAssetInstance::BindDefaultComponents()
 {
-	for (TInstancedStruct<FUAFAssetInstanceComponent>& InstancedStruct : Components)
+	// A bind can add components through GetOrAddComponent, which binds them itself and may reallocate the array.
+	// Each component lives in its own allocation, so the one being bound stays valid.
+	const int32 NumComponentsToBind = Components.Num();
+	for (int32 ComponentIndex = 0; ComponentIndex < NumComponentsToBind; ++ComponentIndex)
 	{
-		FUAFAssetInstanceComponent& Component = InstancedStruct.GetMutable<FUAFAssetInstanceComponent>();
+		FUAFAssetInstanceComponent& Component = Components[ComponentIndex].GetMutable<FUAFAssetInstanceComponent>();
 		Component.Instance = this;
 		Component.OnBindToInstance();
 	}
@@ -47,56 +63,6 @@ void FUAFAssetInstance::ReleaseComponents()
 	Components.Empty();
 }
 
-bool FUAFAssetInstance::ExecuteParameterlessFunction(const FAnimNextFunctionReference& InFunction, void* OutReturnValue, int32 ReturnValueSize)
-{
-	// Find the instance whose asset matches the function reference's owning asset.
-	// The bindable value may live on a child graph instance, but the function is
-	// typically defined on a parent system asset.
-	const UObject* FunctionOwnerAsset = InFunction.GetObject();
-	FUAFAssetInstance* TargetInstance = this;
-	if (FunctionOwnerAsset)
-	{
-		while (TargetInstance && TargetInstance->GetAsset<UUAFRigVMAsset>() != FunctionOwnerAsset)
-		{
-			TargetInstance = TargetInstance->GetHost();
-		}
-	}
-	if (!TargetInstance)
-	{
-		return false;
-	}
-
-	FUAFRigVMComponent* Component = TargetInstance->TryGetComponent<FUAFRigVMComponent>();
-	if (!Component)
-	{
-		return false;
-	}
-
-	UUAFRigVMAsset* TargetAsset = const_cast<UUAFRigVMAsset*>(TargetInstance->GetAsset<UUAFRigVMAsset>());
-	if (!TargetAsset)
-	{
-		return false;
-	}
-
-	// Try GUID lookup first (rename-robust), fall back to EventName in editor (backward compat)
-	UE::UAF::FFunctionHandle Handle = TargetAsset->GetFunctionHandle(InFunction.GetFunctionGuid());
-#if WITH_EDITORONLY_DATA
-	if (!Handle.IsValid())
-	{
-		Handle = TargetAsset->GetFunctionHandle(InFunction.GetEventName());
-	}
-#endif
-	if (!Handle.IsValid())
-	{
-		return false;
-	}
-
-	return TargetAsset->ExecuteParameterlessFunction(
-		Handle, Component->GetExtendedExecuteContext(), OutReturnValue, ReturnValueSize);
-}
-
-
-
 FUAFAssetInstance::FUAFAssetInstance(UScriptStruct* InScriptStruct)
 	: ScriptStruct(InScriptStruct)
 {
@@ -104,6 +70,34 @@ FUAFAssetInstance::FUAFAssetInstance(UScriptStruct* InScriptStruct)
 #if UAF_TRACE_ENABLED
 	UniqueId = FObjectTrace::AllocateInstanceId();
 #endif
+}
+
+FUAFAssetInstance::FUAFAssetInstance(const UUAFSharedVariables* InAsset, FUAFAssetInstance* InHost)
+	: FUAFAssetInstance(StaticStruct())
+{
+	InitializeFromAsset(InAsset, InHost);
+}
+
+void FUAFAssetInstance::InitializeFromAsset(const UUAFSharedVariables* InAsset, FUAFAssetInstance* InHost)
+{
+	Asset = InAsset;
+	HostInstance = InHost;
+
+	ReleaseComponents();
+
+	if (Asset == nullptr)
+	{
+		Variables.Reset();
+		return;
+	}
+
+	CopyDefaultComponents();
+
+	// Variables declared on the asset itself are per instance, so each instance of the asset holds its own copy
+	InitializeVariables(nullptr, /*bInstanceLocalOwnVariables*/ true);
+
+	// Components bind only once the variables they read are in place
+	BindDefaultComponents();
 }
 
 #if DO_CHECK
@@ -173,9 +167,9 @@ FUAFAssetInstanceComponent* FUAFAssetInstance::TryGetComponent(const UScriptStru
 
 FAnimNextModuleInstance* FUAFAssetInstance::GetRootInstance()
 {
-	for (FUAFAssetInstance* CurrentHost = this; CurrentHost != nullptr; CurrentHost = CurrentHost->HostInstance.Pin().Get())
+	for (FUAFAssetInstance* CurrentHost = this; CurrentHost != nullptr; CurrentHost = CurrentHost->HostInstance)
 	{
-		if (!CurrentHost->HostInstance.IsValid())
+		if (CurrentHost->HostInstance == nullptr)
 		{
 			return CurrentHost->AsPtr<FAnimNextModuleInstance>();
 		}

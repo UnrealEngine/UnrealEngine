@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 	OpenGLUniformBuffer.cpp: OpenGL Uniform buffer RHI implementation.
@@ -414,7 +415,7 @@ FOpenGLUniformBuffer::FOpenGLUniformBuffer(const FRHIUniformBufferLayout* InLayo
 	, bStreamDraw(false)
 	, bOwnsResource(true)
 {
-	bIsEmulatedUniformBuffer = GUseEmulatedUniformBuffers && !EnumHasAnyFlags(InLayout->Flags, ERHIUniformBufferFlags::NoEmulatedUniformBuffer|ERHIUniformBufferFlags::UniformView);
+	bIsEmulatedUniformBuffer = GUseEmulatedUniformBuffers && !EnumHasAnyFlags(InLayout->Flags, ERHIUniformBufferFlags::NoEmulatedUniformBuffer);
 	RangeSize = InLayout->ConstantBufferSize;
 }
 
@@ -619,52 +620,6 @@ static FUniformBufferRHIRef CreateUniformBuffer(const void* Contents, const FRHI
 	return NewUniformBuffer;
 }
 
-static FOpenGLUniformBuffer* CreateUniformBufferView(FRHICommandListImmediate& RHICmdList, const FRHIUniformBufferLayout* Layout, const void* Contents)
-{
-	FOpenGLUniformBuffer* UniformBufferView = nullptr;
-	
-	if (EnumHasAnyFlags(Layout->Flags, ERHIUniformBufferFlags::UniformView))
-	{
-		UniformBufferView = new FOpenGLUniformBuffer(Layout);
-		UniformBufferView->SetLayoutTable(Contents, EUniformBufferValidation::None);
-
-		FRHIShaderResourceView* UniformViewSRV = nullptr;
-		for (int32 Index = 0; Index < Layout->Resources.Num() && !UniformViewSRV; ++Index)
-		{
-			EUniformBufferBaseType ResourceBaseType = Layout->Resources[Index].MemberType;
-			if (ResourceBaseType == UBMT_SRV || 
-				ResourceBaseType == UBMT_RDG_BUFFER_SRV)
-			{
-				UniformViewSRV = (FRHIShaderResourceView*)GetShaderParameterResourceRHI(Contents, Layout->Resources[Index].MemberOffset, ResourceBaseType);
-			}
-		}
-		
-		check(UniformViewSRV);
-
-		RHICmdList.EnqueueLambda([UniformBufferView, UniformViewSRV](FRHICommandListImmediate&)
-		{
-			VERIFY_GL_SCOPE();
-			
-			FOpenGLBuffer* UBO = FOpenGLDynamicRHI::ResourceCast(UniformViewSRV->GetBuffer());
-			const FRHIViewDesc::FBufferSRV& SRVInfo = UniformViewSRV->GetDesc().Buffer.SRV;
-			
-			check(UBO->Resource);
-			check(UBO->GetSize() >= PLATFORM_MAX_UNIFORM_BUFFER_RANGE);
-
-			UniformBufferView->Resource = UBO->Resource;
-			UniformBufferView->AllocatedSize = UBO->GetSize();
-			UniformBufferView->bOwnsResource = false;
-			UniformBufferView->Offset = SRVInfo.OffsetInBytes;
-			UniformBufferView->RangeSize = PLATFORM_MAX_UNIFORM_BUFFER_RANGE;
-			UniformBufferView->PersistentlyMappedBuffer = nullptr;
-			UniformBufferView->EmulatedBufferData = nullptr;
-			UniformBufferView->bStreamDraw = false;
-		});
-	}
-	
-	return UniformBufferView;
-}
-
 FUniformBufferRHIRef FOpenGLDynamicRHI::RHICreateUniformBuffer(const void* Contents, const FRHIUniformBufferLayout* Layout, EUniformBufferUsage Usage, EUniformBufferValidation Validation)
 {
 	FRHICommandListImmediate& RHICmdList = FRHICommandListImmediate::Get();
@@ -678,13 +633,6 @@ FUniformBufferRHIRef FOpenGLDynamicRHI::RHICreateUniformBuffer(const void* Conte
 	if (Contents && Validation == EUniformBufferValidation::ValidateResources)
 	{
 		ValidateShaderParameterResourcesRHI(Contents, *Layout);
-	}
-
-	// 
-	FOpenGLUniformBuffer* UniformBufferView = CreateUniformBufferView(RHICmdList, Layout, Contents);
-	if (UniformBufferView)
-	{
-		return UniformBufferView;
 	}
 
 	bool bUseEmulatedUBs = GUseEmulatedUniformBuffers && !EnumHasAnyFlags(Layout->Flags, ERHIUniformBufferFlags::NoEmulatedUniformBuffer);

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -10,8 +11,13 @@
 #include "InstanceData/InstanceDataManager.h"
 #include "InstancedSkinnedMeshSceneProxyDesc.h"
 #include "Matrix3x4.h"
+#include "MeshComponentDebugRenderingDefines.h"
 #include "SkinningSceneExtensionProxy.h"
 #include "InstancedSkinnedMeshComponent.generated.h"
+
+#if ENABLE_MESH_COMPONENT_DEBUG_RENDERING
+#include "PhysicsEngine/AggregateGeom.h"
+#endif
 
 class FPrimitiveSceneProxy;
 class USkinnedMeshComponent;
@@ -145,8 +151,24 @@ public:
 #endif
 	//~ End UObject Interface
 
+public:
+	DECLARE_MULTICAST_DELEGATE_OneParam(FOnRegister, UInstancedSkinnedMeshComponent* /*Component*/);
+	DECLARE_MULTICAST_DELEGATE_TwoParams(FOnTransformProviderChanged, UInstancedSkinnedMeshComponent* /*Component*/, class UTransformProviderData* /*NewProvider*/);
+
+	/** Broadcast on the game thread after the component finishes registering with its world. */
+	static ENGINE_API FOnRegister OnRegistered;
+
+	/** Broadcast on the game thread before the component begins unregistering from its world. */
+	static ENGINE_API FOnRegister OnUnregistered;
+
+	/** Broadcast on the game thread after SetTransformProvider assigns a new transform provider. */
+	static ENGINE_API FOnTransformProviderChanged OnTransformProviderChanged;
+
 	//~ Begin UActorComponent Interface
 	virtual void OnRegister() override;
+	virtual void OnUnregister() override;
+	virtual void Activate(bool bReset = false) override;
+	virtual void RegisterComponentTickFunctions(bool bRegister) override;
 	virtual void SendRenderInstanceData_Concurrent() override;
 	virtual void TickComponent(float DeltaTime, enum ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction) override;
 	virtual bool IsHLODRelevant() const override;
@@ -158,6 +180,27 @@ public:
 
 	virtual TStructOnScope<FActorComponentInstanceData> GetComponentInstanceData() const override;
 	//~ End UActorComponent Interface
+
+	/**
+	 * True when the proxy's GPU-instance-LOD path will be active, meaning per-LOD vertex factories
+	 * are all built and FInstancedSkeletalMeshObject::GetLOD derives the rendered LOD on the render
+	 * thread. In that mode the legacy game-thread UpdateLODStatus -> DynamicData->LODIndex chain
+	 * is dead work and the primary component tick can be disabled.
+	 *
+	 * Mirrors the gate in FInstancedSkeletalMeshObject's constructor:
+	 *   NumLODs > 1 && bUseGpuLodSelection && (bRenderStatic || HasUnifiedBoneMap)
+	 * Plus the Nanite and single-LOD shortcuts.
+	 */
+	ENGINE_API bool CanDisableTick() const;
+
+	/** Recomputes whether the primary component tick should be enabled, honouring CanDisableTick + the EnableTick CVar. */
+	ENGINE_API void RefreshTickFunctionEnable();
+
+	/** Whether socket bones are always animated, which adds them to the bone map transform providers evaluate. */
+	bool ShouldForceAnimateSockets() const
+	{
+		return bForceAnimateSockets;
+	}
 
 	//~ Begin USceneComponent Interface
 	virtual FBoxSphereBounds CalcBounds(const FTransform& LocalToWorld) const override;
@@ -297,6 +340,15 @@ public:
 	ENGINE_API void SetTransformProvider(class UTransformProviderData* InTransformProvider);
 
 	/**
+	 * Call when the transform provider's state changes. Sends the change to the renderer, and recreates the render state
+	 * when the provider became enabled or disabled since the scene proxy was created.
+	 */
+	ENGINE_API void MarkTransformProviderDirty();
+
+	/** Marks animation-derived instance bounds dirty and schedules their render-thread update. */
+	ENGINE_API void MarkAnimationBoundsDirty();
+
+	/**
 	 * Optimize the instance data by performing sorting according to spatial hash on the _source_ data.
 	 * Note that this reorders the instances and thus any indexing will change. By default resets the ID mapping to identity.
 	 *  @param bShouldRetainIdMap	If true, the id mapping is updated instead of reset to identity, this retains the validity of the IDs but adds some memory and storage cost (for the ID mapping).
@@ -345,8 +397,12 @@ public:
 	int32 GetMinDrawDistance() const { return InstanceMinDrawDistance; }
 	void GetCullDistances(int32& OutStartCullDistance, int32& OutEndCullDistance) const { OutStartCullDistance = InstanceStartCullDistance; OutEndCullDistance = InstanceEndCullDistance; }
 	ENGINE_API void SetCullDistances(int32 StartCullDistance, int32 EndCullDistance);
-protected:
 
+#if ENABLE_MESH_COMPONENT_DEBUG_RENDERING	
+	const TSharedPtr<const FKAggregateGeom, ESPMode::ThreadSafe>& GetDebugDrawCollisionGeometry() const { return DebugDrawCollisionGeometry; }
+#endif
+
+protected:
 	/** Handle changes that must happen before the proxy is recreated. */
 	void PreApplyComponentInstanceData(struct FInstancedSkinnedMeshComponentInstanceData* ComponentInstanceData);
 
@@ -403,6 +459,11 @@ private:
 	UPROPERTY(Transient)
 	TObjectPtr<UBodySetup> MergedBodySetup;
 
+#if ENABLE_MESH_COMPONENT_DEBUG_RENDERING
+	/** Render-thread-friendly copy of MergedBodySetup's geometry for the purpose of debug drawing. */
+	TSharedPtr<const FKAggregateGeom, ESPMode::ThreadSafe> DebugDrawCollisionGeometry;
+#endif
+
 	static ENGINE_API bool ShouldForceRefPose();
 	static ENGINE_API bool ShouldUseAnimationBounds();
 
@@ -416,6 +477,9 @@ private:
 	TSharedPtr<FInstanceDataSceneProxy, ESPMode::ThreadSafe> CreateInstanceDataProxyGPUOnly() const;
 
 	FInstanceDataManager InstanceDataManager;
+
+	/** Whether the transform provider was enabled when the scene proxy was last created. */
+	bool bProxyBuiltWithEnabledProvider = false;
 
 	struct FBoneAttachmentSocketRef
 	{

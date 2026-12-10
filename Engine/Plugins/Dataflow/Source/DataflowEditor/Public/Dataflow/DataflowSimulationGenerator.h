@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -59,6 +60,9 @@ namespace UE::Dataflow
 
 		/** Boolean to check if we should restart the simulation in the range */
 		bool bRestartSimulation = false;
+
+		/** Boolean to check if recording should stop at the first non-finite (exploded) frame */
+		bool bStopCacheOnNonFinite = false;
 	};
 
 	/** Async simulation resource that will be used while simulating */

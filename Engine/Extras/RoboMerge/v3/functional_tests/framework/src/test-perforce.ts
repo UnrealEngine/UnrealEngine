@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 import { ChildProcess, execFile, ExecFileOptions } from 'child_process'
 
 class ExecOpts {
@@ -18,6 +19,10 @@ export interface DescribeResult {
 
 type Type = 'string' | 'integer' | 'boolean'
 
+// p4 resolve modes: -at accept theirs (clobber), -ay accept yours (null merge),
+// -am auto-merge, -as safe-merge.
+export type ResolveMode = 'at' | 'ay' | 'am' | 'as'
+
 type ParseOptions = {
 	expected?: {[field: string]: Type}
 	optional?: {[field: string]: Type}
@@ -28,15 +33,59 @@ export class Perforce {
 	static readonly P4_EXE = process.platform === 'win32' ? 'p4.exe' : 'p4'
 	static readonly REGEX_NEWLINE = /\r\n|\n|\r/g
 
-	init() {
-		return this.exec(process.platform === 'darwin' ? ['-plocalhost:1666', 'login', '-s'] : ['login', '-s'])
+	// If serverPort is set, every command is prefixed with -p <port>. Lets a single test
+	// driver talk to multiple p4d instances (used by cross-server transfer tests).
+	constructor(private readonly serverPort?: string) {}
+
+	// Populated by init() from `p4 info`. Used to gate command flags that changed
+	// behaviour across p4d releases (e.g. -F on stream integrate from 2024.1 on).
+	serverVersion: number = 0
+
+	async init() {
+		if (this.serverPort) {
+			await this.exec(['login', '-s'])
+		}
+		else {
+			await this.exec(process.platform === 'darwin' ? ['-plocalhost:1666', 'login', '-s'] : ['login', '-s'])
+		}
+		await this.detectServerVersion()
+	}
+
+	private async detectServerVersion() {
+		try {
+			const raw = await this.exec(['-ztag', '-F', '%serverVersion%', 'info'])
+			// Format example: P4D/LINUX26X86_64/2025.1/2616671 (2025/03/18)
+			const match = raw.match(/.*\/(\d+\.\d+)(?:\.[^\/]+)?\/.*/)
+			if (match) {
+				this.serverVersion = parseFloat(match[1])
+			}
+		}
+		catch {
+			// Leave serverVersion at 0; callers fall back to pre-2024.1 behaviour.
+		}
 	}
 
 	depot(depotType: string, spec: string)  { return this.exec(['depot', '-t', depotType],  {stdin:spec}) }
 	user(spec: string)                      { return this.exec(['user', '-fi'],             {stdin:spec}) }
 	stream(spec: string)                    { return this.exec(['stream'],                  {stdin:spec}) }
+
+	// Poll an edge/replica until a stream has replicated from the commit. Throws if not visible
+	// within timeoutSec. Used to gate edge-pinned client creation on metadata replication.
+	async waitForStream(streamPath: string, timeoutSec = 30) {
+		const deadline = Date.now() + timeoutSec * 1000
+		while (Date.now() < deadline) {
+			try {
+				const out = await this.exec(['streams', '-F', `Stream=${streamPath}`])
+				if (out.includes(streamPath)) return
+			}
+			catch { /* swallow and retry */ }
+			await new Promise(r => setTimeout(r, 250))
+		}
+		throw new Error(`Timed out waiting for stream ${streamPath} on ${this.serverPort || 'default p4'}`)
+	}
 	client(user: string, spec: string)      { return this.exec(['-u', user, 'client'],      {stdin:spec}) }
 	branch(spec: string)                    { return this.exec(['branch', '-i'],            {stdin:spec}) }
+	group(spec: string)                     { return this.exec(['group', '-i', '-A'],       {stdin:spec}) }
 
 	add(user: string, workspace: string, path: string, binary?: boolean)
 	{
@@ -47,7 +96,12 @@ export class Perforce {
 	edit(user: string, workspace: string, path: string, opts?: string[]) { 
 		return this.exec(['-u', user, '-c', workspace, 'edit', ...(opts || []), path]) 
 	}
-	delete(user: string, workspace: string, path: string) { return this.exec(['-u', user, '-c', workspace, 'delete', path]) }
+	delete(user: string, workspace: string, path: string, opts?: string[]) {
+		return this.exec(['-u', user, '-c', workspace, 'delete', ...(opts || []), path])
+	}
+	move(user: string, workspace: string, fromPath: string, toPath: string) {
+		return this.exec(['-u', user, '-c', workspace, 'move', fromPath, toPath])
+	}
 	sync(user: string, workspace: string) { return this.exec(['-u', user, '-c', workspace, 'sync']) }
 	populate(stream: string, description: string) { return this.exec(['populate', '-S', stream, '-r', '-d', description]) }
 	print(client: string, path: string) { return this.exec(['-c', client, 'print', '-q', path]) }
@@ -60,8 +114,61 @@ export class Perforce {
 		return this.exec(['-u', user, '-c', workspace, 'shelve', '-d', '-c', cl.toString()])
 	}
 
-	resolve(user: string, workspace: string, cl: number, clobber: boolean) {
-		return this.exec(['-u', user, '-c', workspace, 'resolve', clobber ? '-at' : '-ay', '-c', cl.toString(), '//...'])
+	// Create an empty pending changelist with this description, returning its number
+	async newChange(user: string, workspace: string, description: string) {
+		const spec = await this.exec(['-u', user, '-c', workspace, 'change', '-o'])
+		const filled = spec.replace('<enter description here>', description.replace(/\n/g, '\n\t'))
+		const created = await this.exec(['-u', user, '-c', workspace, 'change'], {stdin: filled})
+		return parseInt(created.match(/Change (\d+) created/)![1])
+	}
+
+	// promote: shelve on an edge server and copy the shelf to the commit server (p4 shelve -p)
+	shelve(user: string, workspace: string, cl: number, promote = false) {
+		return this.exec(['-u', user, '-c', workspace, 'shelve', ...(promote ? ['-p'] : []), '-c', cl.toString()])
+	}
+
+	revert(user: string, workspace: string, cl: number) {
+		return this.exec(['-u', user, '-c', workspace, 'revert', '-c', cl.toString(), '//...'])
+	}
+
+	// Head content of a depot file, read on this server with no client (so it works when the
+	// test's own workspaces are on an edge server that may not have replicated it yet)
+	printDepot(depotPath: string) {
+		return this.exec(['print', '-q', depotPath])
+	}
+
+	// Latest submitted change under a depot path, with no client
+	async latestChange(depotPath: string): Promise<Change> {
+		const entry = (await this.execAndParse(['changes', '-l', '-m', '1', '-s', 'submitted', depotPath + '/...'],
+			undefined, {expected: {change: 'integer', desc: 'string'}}))[0]
+		return {change: entry.change as number, description: entry.desc as string}
+	}
+
+	// Depot paths of the files shelved in a changelist
+	async shelvedFiles(cl: number) {
+		const described = await this.exec(['-ztag', 'describe', '-S', '-s', cl.toString()])
+		return [...described.matchAll(/^\.\.\. depotFile\d+ (.*)$/gm)].map(match => match[1])
+	}
+
+	resolve(user: string, workspace: string, mode: ResolveMode, cl?: number) {
+		const args = ['-u', user, '-c', workspace, 'resolve', `-${mode}`]
+		if (cl !== undefined) {
+			args.push('-c', cl.toString())
+		}
+		args.push('//...')
+		return this.exec(args)
+	}
+
+	integrate(user: string, workspace: string, srcPath: string, dstPath: string, extraFlags?: string[]) {
+		const args = ['-u', user, '-c', workspace, 'integrate']
+		if (this.serverVersion >= 2024.1) {
+			args.push('-F')
+		}
+		if (extraFlags && extraFlags.length > 0) {
+			args.push(...extraFlags)
+		}
+		args.push(srcPath, dstPath)
+		return this.exec(args)
 	}
 
 	fstat(p4DepotPath: string): Promise<string>;
@@ -113,6 +220,12 @@ export class Perforce {
 		let result = (await this.execAndParseArray(['describe', cl.toString()], undefined, this.describeHeaderExpectedShape, this.describeEntryExpectedShape))[0]
 
 		return result.entries as DescribeResult[];
+	}
+
+	// The owner (User field) of a submitted changelist.
+	async changeOwner(cl: number): Promise<string> {
+		const result = (await this.execAndParseArray(['describe', '-s', cl.toString()], undefined, this.describeHeaderExpectedShape, this.describeEntryExpectedShape))[0]
+		return result.user as string
 	}
 
 	private parseValue(key: string, value: any, parseOptions?: ParseOptions)
@@ -256,6 +369,9 @@ export class Perforce {
 	}
 
 	private exec(args: string[], optOpts?: ExecOpts): Promise<string> {
+		if (this.serverPort) {
+			args = ['-p', this.serverPort, ...args]
+		}
 		if (VERBOSE) console.log('Running: ' + args.join(' '))
 		let options: ExecFileOptions = {maxBuffer: 1024*1024}
 

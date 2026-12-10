@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 using System;
 using System.Collections.Concurrent;
@@ -35,6 +36,7 @@ namespace Jupiter.Implementation
 		private readonly PreparedStatement _getObjectsLastAccessForPartitionRangeStatement;
 
 		private readonly ConcurrentDictionary<NamespaceId, ConcurrentDictionary<BucketId, DateTime>> _addedBuckets = new ConcurrentDictionary<NamespaceId, ConcurrentDictionary<BucketId, DateTime>>();
+		private readonly ConcurrentDictionary<string, int> _previousBucketsForDeletion = new ConcurrentDictionary<string, int>();
 
 		public ScyllaReferencesStore(IScyllaSessionManager scyllaSessionManager, IOptionsMonitor<ScyllaSettings> settings, INamespacePolicyResolver namespacePolicyResolver, Tracer tracer, ILogger<ScyllaReferencesStore> logger)
 		{
@@ -781,8 +783,7 @@ namespace Jupiter.Implementation
 						NamespaceId ns = new NamespaceId(row.GetValue<string>(0));
 						BucketId bucket = new BucketId(row.GetValue<string>(1));
 
-						ConcurrentDictionary<BucketId, bool> bucketTracking =
-							namespacesWithRefs.GetOrAdd(ns, new ConcurrentDictionary<BucketId, bool>());
+						ConcurrentDictionary<BucketId, bool> bucketTracking = namespacesWithRefs.GetOrAdd(ns, new ConcurrentDictionary<BucketId, bool>());
 						bucketTracking.TryAdd(bucket, true);
 					}
 				}
@@ -799,9 +800,12 @@ namespace Jupiter.Implementation
 
 					await foreach (BucketId bucket in GetBucketsAsync(ns, CancellationToken.None))
 					{
+						string key = $"{ns}.{bucket}";
+
 						// if the bucket had a ref we should not remove its tracking
 						if (foundBuckets.ContainsKey(bucket))
 						{
+							_previousBucketsForDeletion.TryRemove(key, out _);
 							refFound = true;
 							continue;
 						}
@@ -810,8 +814,16 @@ namespace Jupiter.Implementation
 
 						if (_settings.CurrentValue.CleanupOldTrackedState)
 						{
-							await _session.ExecuteAsync(new SimpleStatement("DELETE FROM buckets_v2 WHERE namespace = ? and bucket = ?",
-								ns.ToString(), bucket.ToString()));
+							if (_previousBucketsForDeletion.TryGetValue(key, out _))
+							{
+								// bucket was found in a previous iteration as a candidate, we now allow this to be deleted
+								await _session.ExecuteAsync(new SimpleStatement("DELETE FROM buckets_v2 WHERE namespace = ? and bucket = ?", ns.ToString(), bucket.ToString()));
+								_previousBucketsForDeletion.Remove(key, out _);
+							}
+							else
+							{
+								_previousBucketsForDeletion.TryAdd(key, 0);
+							}
 						}
 					}
 

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "DisplayClusterOperatorModule.h"
 
@@ -18,7 +19,7 @@
 
 #define LOCTEXT_NAMESPACE "DisplayClusterOperator"
 
-const FName FDisplayClusterOperatorModule::OperatorPanelTabName = TEXT("DisplayClusterOperatorTab");
+const FName FDisplayClusterOperatorModule::OperatorPanelTabName = IDisplayClusterOperator::GetOperatorTabId();
 
 void FDisplayClusterOperatorModule::StartupModule()
 {
@@ -99,6 +100,30 @@ void FDisplayClusterOperatorModule::ForceDismissDrawers()
 	{
 		ActiveOperatorPanel.Pin()->ForceDismissDrawers();
 	}
+}
+
+void FDisplayClusterOperatorModule::OpenDrawer(const FName DrawerId)
+{
+	if (const TSharedPtr<SDisplayClusterOperatorPanel> OperatorPanel = ActiveOperatorPanel.Pin())
+	{
+		OperatorPanel->OpenDrawer(DrawerId);
+	}
+}
+
+bool FDisplayClusterOperatorModule::IsDrawerOpen(const FName DrawerId) const
+{
+	const TSharedPtr<SDisplayClusterOperatorPanel> OperatorPanel = ActiveOperatorPanel.Pin();
+	return OperatorPanel.IsValid() && OperatorPanel->IsDrawerOpen(DrawerId);
+}
+
+TArray<FName> FDisplayClusterOperatorModule::GetRegisteredDrawerIds() const
+{
+	if (const TSharedPtr<SDisplayClusterOperatorPanel> OperatorPanel = ActiveOperatorPanel.Pin())
+	{
+		return OperatorPanel->GetRegisteredDrawerIds();
+	}
+
+	return TArray<FName>();
 }
 
 void FDisplayClusterOperatorModule::RegisterTabSpawners()

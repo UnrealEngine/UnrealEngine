@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Components/WidgetSwitcher.h"
 #include "SlateFwd.h"
@@ -52,8 +53,9 @@ void UWidgetSwitcher::SetActiveWidgetIndex(int32 Index)
 	if (ActiveWidgetIndex != Index)
 	{
 		ActiveWidgetIndex = Index;
-		BroadcastFieldValueChanged(FFieldNotificationClassDescriptor::ActiveWidgetIndex);
+		// Update Slate first; GetActiveWidgetIndex reads from it.
 		SetActiveWidgetIndexForSlateWidget();
+		BroadcastFieldValueChanged(FFieldNotificationClassDescriptor::ActiveWidgetIndex);
 	}
 }
 
@@ -64,8 +66,9 @@ void UWidgetSwitcher::SetActiveWidget(UWidget* Widget)
 	if (ActiveWidgetIndex != NewIndex)
 	{
 		ActiveWidgetIndex = NewIndex;
-		BroadcastFieldValueChanged(FFieldNotificationClassDescriptor::ActiveWidgetIndex);
+		// Update Slate first; GetActiveWidgetIndex reads from it.
 		SetActiveWidgetIndexForSlateWidget();
+		BroadcastFieldValueChanged(FFieldNotificationClassDescriptor::ActiveWidgetIndex);
 	}
 }
 

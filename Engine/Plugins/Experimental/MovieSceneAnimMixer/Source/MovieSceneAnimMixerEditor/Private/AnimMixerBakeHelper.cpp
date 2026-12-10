@@ -1,8 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "AnimMixerBakeHelper.h"
 
 #include "AnimMixerBakeEvaluation.h"
+#include "AnimMixerFocusedInstance.h"
 #include "Animation/AnimSequence.h"
 #include "Animation/AnimData/IAnimationDataController.h"
 #include "Animation/AnimData/AnimDataModel.h"
@@ -19,10 +21,13 @@
 #include "Components/SkeletalMeshComponent.h"
 #include "ISequencer.h"
 #include "MovieScene.h"
+#include "MovieSceneAnimationMixerLayer.h"
 #include "MovieSceneAnimationMixerTrack.h"
+#include "MovieSceneSequence.h"
 #include "Evaluation/MovieSceneEvaluationTemplateInstance.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "Subsystems/AssetEditorSubsystem.h"
+#include "TrackEditors/CommonAnimationTrackEditor.h"
 #include "Editor.h"
 
 #define LOCTEXT_NAMESPACE "AnimMixerBakeHelper"
@@ -76,7 +81,7 @@ bool ExportMixerToAnimSequence(
 
 	UMovieSceneEntitySystemLinker* Linker = InSequencer->GetEvaluationTemplate().GetEntitySystemLinker();
 	if (!Linker) { return false; }
-	UE::MovieScene::FRootInstanceHandle RootInstanceHandle = InSequencer->GetEvaluationTemplate().GetRootInstanceHandle();
+	const auto BakeSequence = UE::Sequencer::GetFocusedBakeSequence(InSequencer);
 
 	// Determine frame range and sample rate from export options
 	UMovieSceneSequence* FocusedSequence = InSequencer->GetFocusedMovieSceneSequence();
@@ -102,7 +107,7 @@ bool ExportMixerToAnimSequence(
 	const FFrameTime FrameStep = FFrameRate::TransformTime(FFrameTime(1), SampleRate, TickResolution);
 
 	// Batch-evaluate the mixer track (Filter may be empty for whole-track, or populated for per-layer)
-	TArray<FBakeResult> BakeResults = EvaluateRange(Linker, RootInstanceHandle, MixerTrack, FFrameTime(StartTick), FrameStep, NumSamples, Filter);
+	TArray<FBakeResult> BakeResults = EvaluateRange(Linker, BakeSequence, MixerTrack, FFrameTime(StartTick), FrameStep, NumSamples, Filter);
 
 	if (BakeResults.Num() == 0) { return false; }
 
@@ -131,15 +136,24 @@ bool ExportMixerToAnimSequence(
 		}
 	}
 
-	// Flip bEnableRootMotion when the mixer produced motion. Anim-space ignores any
-	// component-level transform on the binding so we don't claim root motion that was
-	// really the actor moving.
+	// Select which root motion transform gets composited onto the root bone.
+	// By default we use anim-space root motion, which ignores any component-level transform on the
+	// binding so we don't claim root motion that was really the actor moving. When "Map Skeletal
+	// Motion to Root" is enabled the user is intentionally asking for that actor/component animated
+	// motion to be folded into the root bone, so we use the world-space root motion instead which
+	// the ConvertRootMotionToWorldSpaceTask has folded the component-to-world transform into.
+	auto GetRootMotionForResult = [ExportOptions](const FBakeResult& InResult) -> const FTransform&
+	{
+		return ExportOptions->bMapSkeletalMotionToRoot ? InResult.RootMotionTransform : InResult.AnimationSpaceRootMotion;
+	};
+
+	// Flip bEnableRootMotion when the mixer produced motion
 	bool bHasRootMotion = false;
 	if (!Filter.bSkipRootMotionConversion)
 	{
 		for (const FBakeResult& Result : BakeResults)
 		{
-			if (Result.IsValid() && !Result.AnimationSpaceRootMotion.Equals(FTransform::Identity))
+			if (Result.IsValid() && !GetRootMotionForResult(Result).Equals(FTransform::Identity))
 			{
 				bHasRootMotion = true;
 				break;
@@ -205,14 +219,18 @@ bool ExportMixerToAnimSequence(
 						LocalTransform = RefSkeleton.GetRawRefBonePose()[BoneIdx];
 					}
 
-					// Composite anim-space root motion onto bone 0. World-space would fold in
-					// the binding's component transform and double-apply on playback.
+					// Composite root motion onto bone 0. Anim-space is the default (world-space would fold in the
+					// binding's component transform and double-apply on playback). Map Skeletal Motion to Root opts
+					// into the world-space transform instead.
 					if (BoneIdx == 0
 						&& !Filter.bSkipRootMotionConversion
-						&& Result.IsValid()
-						&& !Result.AnimationSpaceRootMotion.Equals(FTransform::Identity))
+						&& Result.IsValid())
 					{
-						LocalTransform = LocalTransform * Result.AnimationSpaceRootMotion;
+						const FTransform& RootMotion = GetRootMotionForResult(Result);
+						if (!RootMotion.Equals(FTransform::Identity))
+						{
+							LocalTransform = LocalTransform * RootMotion;
+						}
 					}
 
 					PosKeys.Add(FVector3f(LocalTransform.GetTranslation()));
@@ -331,6 +349,105 @@ bool ExportMixerToAnimSequence(
 	return AnimSequence->GetDataModel()->HasBeenPopulated();
 }
 
+UE::MovieScene::AnimMixerBakeEvaluation::FBakeFilter MakeLayerBakeFilter(int32 FirstLayer, int32 LastLayer)
+{
+	UE::MovieScene::AnimMixerBakeEvaluation::FBakeFilter Filter;
+	Filter.MinPriority = FirstLayer;
+	Filter.MaxPriority = LastLayer;
+	Filter.bSkipRootMotionConversion = false;
+	return Filter;
+}
+
+UMovieSceneTrack* BakeToControlRig(
+	const TSharedPtr<ISequencer>& Sequencer,
+	UMovieSceneAnimationMixerTrack* MixerTrack,
+	int32 FirstLayer,
+	int32 LastLayer,
+	UObject* ControlRigAsset,
+	FText* OutError)
+{
+	auto Fail = [OutError](const FText& Reason) -> UMovieSceneTrack*
+	{
+		if (OutError)
+		{
+			*OutError = Reason;
+		}
+		return nullptr;
+	};
+
+	UMovieScene* MovieScene = Sequencer && Sequencer->GetFocusedMovieSceneSequence() ? Sequencer->GetFocusedMovieSceneSequence()->GetMovieScene() : nullptr;
+	FGuid ObjectBinding;
+	if (!MixerTrack || !MovieScene || !MovieScene->FindTrackBinding(*MixerTrack, ObjectBinding))
+	{
+		return Fail(LOCTEXT("BakeNoBinding", "The mixer track is not bound to an object in the focused sequence."));
+	}
+	USkeletalMeshComponent* SkelMeshComp = FCommonAnimationTrackEditor::AcquireSkeletalMeshFromObjectGuid(ObjectBinding, Sequencer);
+	USkeleton* Skeleton = SkelMeshComp && SkelMeshComp->GetSkeletalMeshAsset() ? SkelMeshComp->GetSkeletalMeshAsset()->GetSkeleton() : nullptr;
+	if (!Skeleton)
+	{
+		return Fail(LOCTEXT("BakeNoSkeleton", "The mixer track's binding has no skeletal mesh with a skeleton."));
+	}
+
+	TArray<IMovieSceneAnimMixerBakeProvider*> BakeProviders =
+		IModularFeatures::Get().GetModularFeatureImplementations<IMovieSceneAnimMixerBakeProvider>(
+			IMovieSceneAnimMixerBakeProvider::GetModularFeatureName());
+	if (BakeProviders.IsEmpty())
+	{
+		return Fail(LOCTEXT("BakeNoProvider", "No Control Rig bake provider is loaded."));
+	}
+
+	const UE::MovieScene::AnimMixerBakeEvaluation::FBakeFilter Filter = MakeLayerBakeFilter(FirstLayer, LastLayer);
+	const TWeakObjectPtr<UMovieSceneAnimationMixerTrack> WeakMixerTrack(MixerTrack);
+	const bool bWholeTrack = LastLayer == INDEX_NONE;
+	const int32 NewRowIndex = bWholeTrack ? MixerTrack->ComputeNextAvailableRowIndex() : LastLayer + 1;
+
+	FAnimMixerBakeMenuParams Params;
+	Params.Sequencer = Sequencer;
+	Params.SkelMeshComp = SkelMeshComp;
+	Params.Skeleton = Skeleton;
+	Params.ObjectBinding = ObjectBinding;
+	Params.BoundObject = Sequencer->FindSpawnedObjectOrTemplate(ObjectBinding);
+	Params.PopulateAnimSequence.BindLambda(
+		[Sequencer, WeakMixerTrack, Filter](UAnimSequence* AnimSeq, UAnimSeqExportOption* Opts, USkeletalMeshComponent* Mesh) -> bool
+		{
+			UMovieSceneAnimationMixerTrack* LiveMixerTrack = WeakMixerTrack.Get();
+			return LiveMixerTrack && ExportMixerToAnimSequence(Sequencer, AnimSeq, Opts, Mesh, LiveMixerTrack, Filter);
+		});
+	Params.ChildTrackFactory = [WeakMixerTrack, ObjectBinding, bWholeTrack, NewRowIndex](UMovieScene*, TSubclassOf<UMovieSceneTrack> TrackClass) -> UMovieSceneTrack*
+	{
+		UMovieSceneAnimationMixerTrack* LiveMixerTrack = WeakMixerTrack.Get();
+		if (!LiveMixerTrack)
+		{
+			return nullptr;
+		}
+		LiveMixerTrack->Modify();
+		if (!bWholeTrack)
+		{
+			LiveMixerTrack->InsertLayer(NewRowIndex);
+		}
+		return LiveMixerTrack->AddChildTrack(ObjectBinding, TrackClass, NewRowIndex);
+	};
+
+	const int32 LayerCountBefore = MixerTrack->GetLayers().Num();
+	FText ProviderError;
+	UMovieSceneTrack* BakedTrack = BakeProviders[0]->BakeToControlRig(Params, ControlRigAsset, &ProviderError);
+	if (!BakedTrack)
+	{
+		// A failed rig initialization removes the track from the movie scene; the layer made for it goes too.
+		if (MixerTrack->GetLayers().Num() > LayerCountBefore && MixerTrack->GetLayers().IsValidIndex(NewRowIndex))
+		{
+			if (UMovieSceneTrack* ChildTrack = MixerTrack->GetLayer(NewRowIndex)->GetChildTrack())
+			{
+				MixerTrack->RemoveChildTrack(ChildTrack);
+			}
+			MixerTrack->RemoveLayer(NewRowIndex);
+		}
+		return Fail(ProviderError);
+	}
+	Sequencer->NotifyMovieSceneDataChanged(EMovieSceneDataChangeType::MovieSceneStructureItemAdded);
+	return BakedTrack;
+}
+
 void BuildBakeMenuSection(
 	FMenuBuilder& MenuBuilder,
 	const TSharedPtr<ISequencer>& Sequencer,
@@ -339,7 +456,6 @@ void BuildBakeMenuSection(
 	USkeleton* Skeleton,
 	FGuid ObjectBinding,
 	UObject* BoundObject,
-	bool& bFilterAssetBySkeleton,
 	const UE::MovieScene::AnimMixerBakeEvaluation::FBakeFilter& Filter,
 	TFunction<UMovieSceneTrack*(UMovieScene*, TSubclassOf<UMovieSceneTrack>)> ChildTrackFactory,
 	TFunction<void(UMovieSceneTrack*, UObject*, bool)> OnComplete,
@@ -404,6 +520,19 @@ void BuildBakeMenuSection(
 							UAnimSeqExportOption* ExportOptions = NewObject<UAnimSeqExportOption>(GetTransientPackage(), NAME_None);
 							ExportOptions->CustomDisplayRate = SequencerShared->GetFocusedDisplayRate();
 
+							// Let the user review and adjust the export options before baking. Cancelling aborts the bake.
+							if (!FCommonAnimationTrackEditor::ShowAnimSequenceExportOptionsWindow(ExportOptions
+								, FText::FromString(AnimSequence->GetName())
+								, /*bInShowMapSkeletalMotionToRoot=*/true))
+							{
+								ExportOptions->MarkAsGarbage();
+								return false;
+							}
+
+							// Reset to Default restores the generic 30 fps default, so reapply the focused sequence's
+							// display rate before interpreting any custom frame range.
+							ExportOptions->CustomDisplayRate = SequencerShared->GetFocusedDisplayRate();
+
 							bool bResult = ExportMixerToAnimSequence(SequencerShared, AnimSequence, ExportOptions, SkelMeshComp, MixerTrack, Filter);
 
 							if (bResult)
@@ -453,7 +582,6 @@ void BuildBakeMenuSection(
 			BakeParams.Skeleton = Skeleton;
 			BakeParams.ObjectBinding = ObjectBinding;
 			BakeParams.BoundObject = BoundObject;
-			BakeParams.bFilterAssetBySkeleton = &bFilterAssetBySkeleton;
 			BakeParams.EntryLabelVerb = ResolvedVerb;
 			BakeParams.PopulateAnimSequence.BindLambda(
 				[SequencerShared, WeakMixerTrack, Filter](UAnimSequence* AnimSeq, UAnimSeqExportOption* Opts, USkeletalMeshComponent* Mesh) -> bool

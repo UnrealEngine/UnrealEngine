@@ -1,16 +1,24 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "ExtensionLibraries/MovieScenePropertyTrackExtensions.h"
+#include "SequencerScriptingAccess.h"
 #include "Tracks/MovieSceneByteTrack.h"
+#include "Tracks/MovieSceneEnumTrack.h"
 #include "Tracks/MovieSceneObjectPropertyTrack.h"
+#include "UObject/Stack.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MovieScenePropertyTrackExtensions)
 
 void UMovieScenePropertyTrackExtensions::SetPropertyNameAndPath(UMovieScenePropertyTrack* Track, const FName& InPropertyName, const FString& InPropertyPath)
 {
-	if (!Track)
+	if (!UE::SequencerScripting::CheckObjectAccessForScripting(Track, true, TEXT("Cannot call SetPropertyNameAndPath on a null track")))
 	{
-		FFrame::KismetExecutionMessage(TEXT("Cannot call SetPropertyNameAndPath on a null track"), ELogVerbosity::Error);
+		return;
+	}
+	if (InPropertyName.IsNone() || InPropertyPath.IsEmpty())
+	{
+		UE::SequencerScripting::RaiseScriptingChannelError(TEXT("Property name and path must be non-empty"));
 		return;
 	}
 
@@ -83,9 +91,8 @@ UClass* UMovieScenePropertyTrackExtensions::GetObjectPropertyClass(UMovieSceneOb
 
 void UMovieScenePropertyTrackExtensions::SetByteTrackEnum(UMovieSceneByteTrack* Track, UEnum* InEnum)
 {
-	if (!Track)
+	if (!UE::SequencerScripting::CheckObjectAccessForScripting(Track, true, TEXT("Cannot call SetByteTrackEnum on a null track")))
 	{
-		FFrame::KismetExecutionMessage(TEXT("Cannot call SetByteTrackEnum on a null track"), ELogVerbosity::Error);
 		return;
 	}
 
@@ -102,6 +109,47 @@ UEnum* UMovieScenePropertyTrackExtensions::GetByteTrackEnum(UMovieSceneByteTrack
 	}
 
 	return Track->GetEnum();
+}
+
+void UMovieScenePropertyTrackExtensions::SetEnumTrackEnum(UMovieSceneEnumTrack* Track, UEnum* InEnum)
+{
+	if (!UE::SequencerScripting::CheckObjectAccessForScripting(Track, true, TEXT("Cannot call SetEnumTrackEnum on a null track")))
+	{
+		return;
+	}
+	if (!InEnum)
+	{
+		UE::SequencerScripting::RaiseScriptingChannelError(TEXT("An enum is required"));
+		return;
+	}
+	if (!UE::SequencerScripting::CheckAssetReferenceForScripting(Track, InEnum))
+	{
+		return;
+	}
+
+	// SetEnum also updates the enum on every section of the track.
+	Track->Modify();
+	for (UMovieSceneSection* Section : Track->GetAllSections())
+	{
+		Section->Modify();
+	}
+	Track->SetEnum(InEnum);
+}
+
+UEnum* UMovieScenePropertyTrackExtensions::GetEnumTrackEnum(UMovieSceneEnumTrack* Track)
+{
+	if (!UE::SequencerScripting::CheckObjectAccessForScripting(Track, false, TEXT("Cannot call GetEnumTrackEnum on a null track")))
+	{
+		return nullptr;
+	}
+	UEnum* Enum = Track->GetEnum();
+	FString AccessError;
+	if (!UE::SequencerScripting::IsAssetAccessibleForScripting(Enum, false, AccessError))
+	{
+		UE::SequencerScripting::RaiseScriptingChannelError(TEXT("The track's enum is not visible in this editor"));
+		return nullptr;
+	}
+	return Enum;
 }
 
 

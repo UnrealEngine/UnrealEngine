@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "MiscTraceAnalysis.h"
 
@@ -92,7 +93,9 @@ void FMiscTraceAnalyzer::OnThreadInfo(const FThreadInfo& ThreadInfo)
 
 	FAnalysisSessionEditScope _(Session);
 
-	ThreadProvider.AddThread(ThreadId, *Name, EThreadPriority(ThreadInfo.GetSortHint()));
+	ThreadProvider.AddThread(ThreadId, *Name, ThreadInfo.GetPriority());
+	ThreadProvider.SetThreadSystemId(ThreadId, ThreadInfo.GetSystemId());
+	ThreadProvider.SetThreadSortHint(ThreadId, ThreadInfo.GetSortHint());
 
 	const ANSICHAR* GroupNameA = ThreadInfo.GetGroupName();
 	if (*GroupNameA)

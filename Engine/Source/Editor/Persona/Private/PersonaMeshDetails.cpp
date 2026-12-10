@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "PersonaMeshDetails.h"
+#include "PersonaUtils.h"
 #include "StaticMeshResources.h"
 #include "Widgets/Input/SCheckBox.h"
 #include "Misc/MessageDialog.h"
@@ -63,6 +65,7 @@
 #include "IEditableSkeleton.h"
 #include "IMeshReductionManagerModule.h"
 #include "SkinWeightProfileHelpers.h"
+#include "SkinWeightProfileDetailsEditLock.h"
 #include "Factories/FbxSkeletalMeshImportData.h"
 #include "IPropertyUtilities.h"
 #include "LODInfoUILayout.h"
@@ -3348,15 +3351,15 @@ void FPersonaMeshDetails::CustomizeSkinWeightProfiles(IDetailLayoutBuilder& Deta
 	TSharedRef<IPropertyHandle> SkinWeightProfilesProperty = DetailLayout.GetProperty(FName("SkinWeightProfiles"), USkeletalMesh::StaticClass());
 	DetailLayout.EditCategory("SkinWeights", LOCTEXT("SkinWeightsCategory", "Skin Weights"));
 
-	IDetailPropertyRow& Row = DetailLayout.AddPropertyToCategory(SkinWeightProfilesProperty);	
+	IDetailPropertyRow& Row = DetailLayout.AddPropertyToCategory(SkinWeightProfilesProperty);
 	Row.CustomWidget(true)
 	.NameContent()
 	[
 		SkinWeightProfilesProperty->CreatePropertyNameWidget()
-	]	
+	]
 	.ValueContent()
-	[		
-		SNew(SHorizontalBox)		
+	[
+		SNew(SHorizontalBox)
 		+ SHorizontalBox::Slot()
 		.AutoWidth()
 		.Padding(0.0f, 0.0f, 4.0f, 0.0f)
@@ -3383,7 +3386,12 @@ void FPersonaMeshDetails::CustomizeSkinWeightProfiles(IDetailLayoutBuilder& Deta
 			.OnGetMenuContent(this, &FPersonaMeshDetails::CreateSkinWeightProfileMenuContent)
 			.ToolTipText(LOCTEXT("ImportSkinWeightButtonToolTip", "Import a new Skin Weight Profile"))
 		]
-	];	
+	];
+
+	Row.IsEnabled(TAttribute<bool>::CreateLambda([WeakMesh = SkeletalMeshPtr]()
+	{
+		return !FSkinWeightProfileDetailsEditLock::IsLocked(WeakMesh.Get());
+	}));
 }
 
 TSharedRef<SWidget> FPersonaMeshDetails::CreateSkinWeightProfileMenuContent()
@@ -5390,43 +5398,7 @@ void FPersonaMeshDetails::OnDeleteMaterialSlot(int32 MaterialIndex)
 	}
 
 	FScopedTransaction Transaction(LOCTEXT("PersonaOnDeleteMaterialSlotTransaction", "Persona editor: Delete material slot"));
-	SkeletalMeshPtr->Modify();
-	{
-		FScopedSkeletalMeshPostEditChange ScopedPostEditChange(SkeletalMeshPtr.Get());
-		//When we delete a material slot we must invalidate the DDC because material index is not part of the DDC key by design
-		SkeletalMeshPtr->InvalidateDeriveDataCacheGUID();
-
-		SkeletalMeshPtr->GetMaterials().RemoveAt(MaterialIndex);
-		FSkeletalMeshModel* Model = SkeletalMeshPtr->GetImportedModel();
-
-		int32 NumLODInfos = SkeletalMeshPtr->GetLODNum();
-
-		//When we delete a material slot we need to fix all MaterialIndex after the deleted index
-		for (int32 LODInfoIdx = 0; LODInfoIdx < NumLODInfos; LODInfoIdx++)
-		{
-			TArray<FSkelMeshSection>& Sections = Model->LODModels[LODInfoIdx].Sections;
-			TArray<int32>& LODMaterialMap = SkeletalMeshPtr->GetLODInfo(LODInfoIdx)->LODMaterialMap;
-			for (int32 SectionIndex = 0; SectionIndex < Sections.Num(); ++SectionIndex)
-			{
-				int32 SectionMaterialIndex = Sections[SectionIndex].MaterialIndex;
-				if (LODMaterialMap.IsValidIndex(SectionIndex) && LODMaterialMap[SectionIndex] != INDEX_NONE)
-				{
-					SectionMaterialIndex = LODMaterialMap[SectionIndex];
-				}
-				if (SectionMaterialIndex > MaterialIndex)
-				{
-					SectionMaterialIndex--;
-					//Patch the lod material map
-					while (!LODMaterialMap.IsValidIndex(SectionIndex))
-					{
-						LODMaterialMap.Add(INDEX_NONE);
-					}
-					LODMaterialMap[SectionIndex] = SectionMaterialIndex;
-					Sections[SectionIndex].MaterialIndex--;
-				}
-			}
-		}
-	}
+	PersonaUtils::RemoveMaterialSlot(SkeletalMeshPtr.Get(), MaterialIndex);
 }
 
 bool FPersonaMeshDetails::OnMaterialListDirty()
@@ -6645,47 +6617,7 @@ void FPersonaMeshDetails::OnSectionChanged(int32 LODIndex, int32 SectionIndex, i
 		// Begin a transaction for undo/redo the first time we encounter a material to replace.  
 		// There is only one transaction for all replacement
 		FScopedTransaction Transaction(LOCTEXT("PersonaOnSectionChangedTransaction", "Persona editor: Section material slot changed"));
-		Mesh->Modify();
-		{
-			FScopedSkeletalMeshPostEditChange ScopedPostEditChange(Mesh);
-			int32 NumSections = ImportedResource->LODModels[LODIndex].Sections.Num();
-			FSkeletalMeshLODInfo& Info = *(Mesh->GetLODInfo(LODIndex));
-
-			auto SetLODMaterialMapValue = [&LODIndex, &Info, &ImportedResource](int32 InSectionIndex, int32 OverrideMaterialIndex)
-			{
-				if (ImportedResource->LODModels[LODIndex].Sections[InSectionIndex].MaterialIndex == OverrideMaterialIndex)
-				{
-					if (Info.LODMaterialMap.IsValidIndex(InSectionIndex))
-					{
-						Info.LODMaterialMap[InSectionIndex] = INDEX_NONE;
-					}
-				}
-				else
-				{
-					while (Info.LODMaterialMap.Num() <= InSectionIndex)
-					{
-						Info.LODMaterialMap.Add(INDEX_NONE);
-					}
-					check(InSectionIndex < Info.LODMaterialMap.Num());
-					Info.LODMaterialMap[InSectionIndex] = OverrideMaterialIndex;
-				}
-			};
-
-			SetLODMaterialMapValue(SectionIndex, NewSkeletalMaterialIndex);
-			//Set the chunked section 
-			for (int32 SectionIdx = SectionIndex+1; SectionIdx < NumSections; SectionIdx++)
-			{
-				if (ImportedResource->LODModels[LODIndex].Sections[SectionIdx].ChunkedParentSectionIndex == SectionIndex)
-				{
-					SetLODMaterialMapValue(SectionIdx, NewSkeletalMaterialIndex);
-				}
-				else
-				{
-					//Chunked section are contiguous
-					break;
-				}
-			}
-		}
+		PersonaUtils::SetSectionMaterialSlot(Mesh, LODIndex, SectionIndex, NewSkeletalMaterialIndex);
 		// Redraw viewports to reflect the material changes 
 		GUnrealEd->RedrawLevelEditingViewports();
 	}
@@ -6807,7 +6739,9 @@ void FPersonaMeshDetails::UpdateClothingEntries()
 		{
 			if (UClothingAssetCommon* const ClothingAssetCommon = Cast<UClothingAssetCommon>(ClothingAsset))
 			{
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 				const int32 NumAssetLods = ClothingAssetCommon->GetNumLods();
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 				for (int32 AssetLodIndex = 0; AssetLodIndex < NumAssetLods; ++AssetLodIndex)
 				{
 					TSharedPtr<FClothingEntry> NewEntry = MakeShared<FClothingEntry>();

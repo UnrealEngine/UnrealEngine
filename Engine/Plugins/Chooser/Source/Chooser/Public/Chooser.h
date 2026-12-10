@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 #pragma once
 
 #include "AssetRegistry/AssetData.h"
@@ -9,11 +10,29 @@
 #include "IChooserColumn.h"
 #include "IHasContext.h"
 #include "ChooserSignature.h"
-#if WITH_EDITOR
-#include "Kismet2/StructureEditorUtils.h"
-#endif
 
 #include "Chooser.generated.h"
+
+/**
+* Editor-only named header row in the chooser table editor.
+* A group contains the rows from its RowIndex up to the next group's RowIndex.
+*/
+USTRUCT()
+struct FChooserRowGroup
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	FString GroupName;
+
+	// Index of the first row in the group.
+	// Equals the number of rows for an empty group at the end of the table.
+	UPROPERTY()
+	int32 RowIndex = 0;
+
+	UPROPERTY()
+	bool bExpanded = true;
+};
 
 /**
 * Data table used to choose an asset based on input parameters
@@ -29,8 +48,12 @@ public:
 	CHOOSER_API virtual void PostLoad() override;
 	CHOOSER_API virtual void Compile(bool bForce = false) override;
 	CHOOSER_API virtual void Serialize(FArchive& Ar) override;
+#if WITH_EDITOR
+	CHOOSER_API virtual void PreSave(FObjectPreSaveContext ObjectSaveContext) override;
+#endif
 
 #if WITH_EDITORONLY_DATA
+	CHOOSER_API virtual void CompileAll(bool bForce = false);
 	CHOOSER_API void RemoveDisabledData();
 	CHOOSER_API void PopulateCookedData(bool bCooking);
 	CHOOSER_API void DeleteNestedChooser(UChooserTable* NestedChooser);
@@ -49,18 +72,17 @@ public:
 	CHOOSER_API	virtual EDataValidationResult IsDataValid(class FDataValidationContext& Context) const override;
 
 	CHOOSER_API virtual void GetAssetRegistryTags(FAssetRegistryTagsContext Context) const override;
-	UE_DEPRECATED(5.4, "Implement the version that takes FAssetRegistryTagsContext instead.")
+	UE_DEPRECATED_OVERRIDE(5.4, "Implement the version that takes FAssetRegistryTagsContext instead.")
 	CHOOSER_API virtual void GetAssetRegistryTags(TArray<FAssetRegistryTag>& OutTags) const override;
 
 	void OnDependentStructChanged(UUserDefinedStruct* Blueprint) { Compile(true); }
 	void OnDependencyCompiled(UBlueprint* Blueprint) { Compile(true); }
 	CHOOSER_API virtual void AddCompileDependency(const UStruct* Struct) override;
-	FChooserOutputObjectTypeChanged OnOutputObjectTypeChanged;
-	
-	CHOOSER_API virtual void PostEditUndo() override;
-	CHOOSER_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 
-	
+	// OnOutputObjectTypeChanged, PostEditUndo and PostEditChangeProperty all live on UChooserSignature now,
+	// so that standalone Chooser Signature assets broadcast their changes too.
+
+
 	void SetDebugSelectedRow(int32 Index) const { DebugSelectedRows = { Index }; }
 	void SetDebugSelectedRows(const TArray<int32>& Indices) const { DebugSelectedRows = Indices; }
 	const TArray<int32>& GetDebugSelectedRows() const { return DebugSelectedRows; }
@@ -77,7 +99,11 @@ public:
 	
 	static CHOOSER_API const FName PropertyNamesTag;
 	static CHOOSER_API const FString PropertyTagDelimiter;
-
+	
+	// Broadcast by chooser editors after columns/rows change, so all editor widgets will update
+	// only used on Root Chooser (nested choosers will all trigger Root Chooser delegates)
+	FSimpleMulticastDelegate ColumnsChanged;
+	FSimpleMulticastDelegate RowsChanged;
 		
 	void SetEnableDebugTesting(bool bValue)
 	{
@@ -103,10 +129,6 @@ private:
 	// enable display of which cells pass/fail based on current TestValue for each column
 	bool bEnableDebugTesting = false;
 	mutable bool bDebugTestValuesValid = false;
-	
-	// caching the OutputObjectType and ContextObjectType so that on Undo, we can tell if we should fire the changed delegate
-	UClass* CachedPreviousOutputObjectType = nullptr;
-	EObjectChooserResultType CachedPreviousResultType = EObjectChooserResultType::ObjectResult;
 	
 	// objects this chooser has been recently evaluated on
 	mutable TArray<FString> RecentContextObjects;
@@ -150,9 +172,19 @@ public:
 	UPROPERTY()
 	FInstancedStruct FallbackResult;
 	
-	// IHasContextClass implementation
-	virtual TConstArrayView<FInstancedStruct> GetContextData() const override { return GetRootChooser()->ContextData; }
-	
+protected:
+	// Nested choosers always share the root chooser's signature (ResultType, OutputObjectType, ContextData).
+	// This supersedes the old GetContextData() override, and additionally makes GetResultType() and
+	// GetOutputObjectType() resolve to the root for nested choosers.
+	virtual const UChooserSignature* GetSignatureOwner() const override { return GetRootChooser(); }
+
+#if WITH_EDITOR
+	// Compile nested choosers as well: Compile() only handles this table's own columns and results.
+	CHOOSER_API virtual void CompileForSignatureChange() override;
+#endif
+
+public:
+
 #if WITH_EDITORONLY_DATA
 	// Each possible Result (Rows of chooser table)
 	UPROPERTY()
@@ -160,6 +192,16 @@ public:
 
 	UPROPERTY()
 	TArray<bool> DisabledRows;
+
+	// Row groups displayed in the editor, sorted by RowIndex.
+	// Groups only organize the editor, so they're excluded from derived data keys which hash the chooser (eg pose search databases).
+	UPROPERTY(meta = (ExcludeFromHash))
+	TArray<FChooserRowGroup> Groups;
+
+	// Shifts Groups so each group keeps its rows when rows are deleted.
+	// DeletedRows holds indices from before the delete.
+	// Negative indices such as ChooserColumn_SpecialIndex_Fallback are ignored, and so are duplicates.
+	CHOOSER_API void ShiftGroupsForDeletedRows(TConstArrayView<int32> DeletedRows);
 
 	UPROPERTY()
 	TArray<TObjectPtr<UChooserTable>> NestedChoosers;
@@ -175,6 +217,11 @@ public:
 	CHOOSER_API void RemoveNestedObject(UObject* Object);
 	FSimpleMulticastDelegate NestedObjectsChanged;
 
+	DECLARE_MULTICAST_DELEGATE_OneParam(FOnDisabledDataRemoved, UChooserTable*);
+	// Broadcast after RemoveDisabledData has removed rows or columns of a table in place. Cook saves strip tables this way
+	// outside any editor transaction, so no PostEditChange follows for data derived from the table layout to refresh on
+	static CHOOSER_API FOnDisabledDataRemoved OnDisabledDataRemoved;
+
 	// deprecated in favor of RootChooser
 	UPROPERTY()
 	TObjectPtr<UChooserTable> ParentTable;
@@ -185,9 +232,12 @@ public:
 	UPROPERTY()
 	uint32 Version = 0;
 
-	static constexpr int CurrentVersion = 3;
+	static constexpr int CurrentVersion = 4;
 
 private:
+	bool HasDisabledData() const;
+	bool AreCookedResultsCurrent() const;
+
 	bool bIsCookedPackage = false;
 
 public:

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 VirtualShadowMapProjectionCommon.ush:
@@ -157,9 +158,19 @@ FVirtualShadowMapSample InitVirtualShadowMapSample()
 	return Result;
 }
 
+#if VISUALIZE_OUTPUT
+// Array slice used for depth sampling. Normally 0 (merged).
+// Used to sample static-only depth for the static page visualization mode.
+static uint VSMCacheSliceOverride = 0;
+#endif
+
 float SampleVirtualShadowMapPhysicalDepth(uint2 PhysicalTexelAddress)
 {
+#if VISUALIZE_OUTPUT
+	return asfloat(VirtualShadowMap.PhysicalPagePool.Load(uint4(PhysicalTexelAddress, VSMCacheSliceOverride, 0)));
+#else
 	return asfloat(VirtualShadowMap.PhysicalPagePool.Load(uint4(PhysicalTexelAddress, 0, 0)));
+#endif
 }
 
 FVirtualShadowMapSample SampleVirtualShadowMapLevel(FVirtualShadowMapHandle VirtualShadowMapHandle, float2 ShadowMapUV, uint MipLevel)
@@ -214,6 +225,22 @@ struct FVirtualShadowMapClipmapRelativeTransform
 	float3 Bias;
 };
 
+FVirtualShadowMapClipmapRelativeTransform MakeIdentityClipmapTransform()
+{
+	FVirtualShadowMapClipmapRelativeTransform Result;
+	Result.Scale = 1;
+	Result.Bias = 0;
+	return Result;
+}
+
+FVirtualShadowMapClipmapRelativeTransform WaveReadLaneFirstStruct(FVirtualShadowMapClipmapRelativeTransform In)
+{
+	FVirtualShadowMapClipmapRelativeTransform Result;
+	Result.Scale = WaveReadLaneFirst(In.Scale);
+	Result.Bias = WaveReadLaneFirst(In.Bias);
+	return Result;
+}
+
 // Resulting transform takes UV's/depths from clipmap level ClipmapId to ClipmapId + LevelOffset 
 // ClipmapId + LevelOffset should be a valid level in the same clipmap
 // See VirtualShadowMapClipmap.cpp for construction details
@@ -251,11 +278,41 @@ uint2 CalcClipmapOffsetLevelPage(uint2 BasePage, FVirtualShadowMapHandle Clipmap
 	return (BasePage - BasePageOffset + (LevelPageOffset << LevelOffset)) >> LevelOffset;
 }
 
+struct FVSMSampleMetadata
+{
+	// true if the page table walk succeeded (physical page is allocated)
+	bool bValid;
+	uint2 VirtualPageAddress;
+	// offset from the input clipmap to the resolved clipmap
+	int LevelOffset;
+	FVirtualShadowMapClipmapRelativeTransform LevelTransform; 
+	// resolved page that is allocated
+	FShadowPhysicalPage PhysicalPage; 
+};
+
+FVSMSampleMetadata WaveReadLaneFirstStruct(FVSMSampleMetadata In)
+{
+	FVSMSampleMetadata Result;
+	Result.bValid = (bool)WaveReadLaneFirst((uint)In.bValid);
+	Result.VirtualPageAddress = WaveReadLaneFirst(In.VirtualPageAddress);
+	Result.LevelOffset = WaveReadLaneFirst(In.LevelOffset);
+	Result.LevelTransform = WaveReadLaneFirstStruct(In.LevelTransform);
+	Result.PhysicalPage = WaveReadLaneFirstStruct(In.PhysicalPage);
+	return Result;
+}
+
+FVSMSampleMetadata MakeInvalidSampleMetadata()
+{
+	FVSMSampleMetadata C = (FVSMSampleMetadata)0;
+	return C;
+}
+
 // Will sample from the given clipmap level Id, onwards to coarser levels if no valid data is present
 // ShadowMapUVs are in terms of the given clipmap level/virtual shadow map
-FVirtualShadowMapSample SampleVirtualShadowMapClipmap(FVirtualShadowMapHandle VirtualShadowMapHandle, float2 ShadowMapUV)
+FVirtualShadowMapSample SampleVirtualShadowMapClipmap(FVirtualShadowMapHandle VirtualShadowMapHandle, float2 ShadowMapUV, out FVSMSampleMetadata OutMetadata)
 {
 	FVirtualShadowMapSample Result = InitVirtualShadowMapSample();
+	OutMetadata = MakeInvalidSampleMetadata();
 
 #define DEBUG_VSM_CLIPMAP_LEVEL_SEARCH 0
 #if !DEBUG_VSM_CLIPMAP_LEVEL_SEARCH
@@ -266,24 +323,24 @@ FVirtualShadowMapSample SampleVirtualShadowMapClipmap(FVirtualShadowMapHandle Vi
 		uint ClipmapLevelOffset = PhysicalPageEntry.LODOffset;
 		FVirtualShadowMapHandle ClipmapLevelHandle = VirtualShadowMapHandle.MakeOffset(ClipmapLevelOffset);
 
+		uint2 vPage = BasePage;
+
 		Result.VirtualTexelAddressFloat = ShadowMapUV * float(CalcLevelDimsTexels(0));
 		Result.VirtualTexelAddress = uint2(Result.VirtualTexelAddressFloat);
-		float DepthLevelScale = 1.0f;
-		float DepthLevelBias = 0.0f;
+
+		FVirtualShadowMapClipmapRelativeTransform LevelTransform = MakeIdentityClipmapTransform();
 
 		// Need to use a coarser clipmap to find a valid page
 		if (ClipmapLevelOffset > 0)
 		{
 			// Compute the virtual page in the offset level by integer math and clamp to the edges to avoid any precision
 			// issues at borders that may cause us to miss the mapped page.
-			uint2 vPage = CalcClipmapOffsetLevelPage(BasePage, VirtualShadowMapHandle, ClipmapLevelOffset);
+			vPage = CalcClipmapOffsetLevelPage(BasePage, VirtualShadowMapHandle, ClipmapLevelOffset);
 			uint2 VirtualTexelAddressMin = vPage * VSM_PAGE_SIZE;
 			uint2 VirtualTexelAddressMax = VirtualTexelAddressMin + (VSM_PAGE_SIZE - 1);
 
-			FVirtualShadowMapClipmapRelativeTransform Transform = CalcClipmapRelativeTransform(VirtualShadowMapHandle, ClipmapLevelOffset);
-			float2 ClipmapUV = ShadowMapUV * Transform.Scale + Transform.Bias.xy;
-			DepthLevelScale = Transform.Scale;
-			DepthLevelBias = Transform.Bias.z;
+			LevelTransform = CalcClipmapRelativeTransform(VirtualShadowMapHandle, ClipmapLevelOffset);
+			float2 ClipmapUV = ShadowMapUV * LevelTransform.Scale + LevelTransform.Bias.xy;
 
 			// NOTE: Do not clamp the float address as it messes with optimal slope bias calculations
 			Result.VirtualTexelAddressFloat = ClipmapUV * float(CalcLevelDimsTexels(0));
@@ -299,11 +356,17 @@ FVirtualShadowMapSample SampleVirtualShadowMapClipmap(FVirtualShadowMapHandle Vi
 				PhysicalPageEntry.PhysicalAddress * VSM_PAGE_SIZE +
 				(Result.VirtualTexelAddress & VSM_PAGE_SIZE_MASK);
 
-			// Convert depth into back into the original reference clipmap level range
-			Result.Depth = (SampleVirtualShadowMapPhysicalDepth(Result.PhysicalTexelAddress) - DepthLevelBias) / DepthLevelScale;
+			// Convert depth back into the original reference clipmap level range.
+			Result.Depth = (SampleVirtualShadowMapPhysicalDepth(Result.PhysicalTexelAddress) - LevelTransform.Bias.z) / LevelTransform.Scale;
 			Result.MipLevel = 0;
 			Result.VirtualShadowMapHandle = ClipmapLevelHandle;
 			Result.bValid = true;
+
+			OutMetadata.bValid = true;
+			OutMetadata.VirtualPageAddress = vPage;
+			OutMetadata.LevelOffset = int(ClipmapLevelOffset);
+			OutMetadata.LevelTransform = LevelTransform;
+			OutMetadata.PhysicalPage = PhysicalPageEntry;
 		}
 	}
 #else // DEBUG_VSM_CLIPMAP_LEVEL_SEARCH
@@ -324,6 +387,12 @@ FVirtualShadowMapSample SampleVirtualShadowMapClipmap(FVirtualShadowMapHandle Vi
 #endif // DEBUG_VSM_CLIPMAP_LEVEL_SEARCH
 
 	return Result;
+}
+
+FVirtualShadowMapSample SampleVirtualShadowMapClipmap(FVirtualShadowMapHandle VirtualShadowMapHandle, float2 ShadowMapUV)
+{
+	FVSMSampleMetadata Unused;
+	return SampleVirtualShadowMapClipmap(VirtualShadowMapHandle, ShadowMapUV, Unused);
 }
 
 float ComputeVirtualShadowMapOptimalSlopeBias(

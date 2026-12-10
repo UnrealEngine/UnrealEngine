@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "DataflowEditorTools/DataflowEditorVertexAttributePaintTool.h"
 
@@ -12,6 +13,7 @@
 #include "Dataflow/DataflowContent.h"
 #include "Dataflow/DataflowEditorCollectionComponent.h"
 #include "Dataflow/DataflowEditorMode.h"
+#include "Dataflow/DataflowEditorOptions.h"
 #include "Dataflow/DataflowNode.h"
 #include "Dataflow/DataflowRenderingViewMode.h"
 #include "DataflowEditorTools/DataflowEditorWeightMapPaintBrushOps.h"
@@ -484,15 +486,16 @@ void UDataflowEditorVertexAttributePaintTool::Setup()
 
 void UDataflowEditorVertexAttributePaintTool::SetFocusInViewport() const
 {
+	const UDataflowEditorOptions* const Options = GetDefault<UDataflowEditorOptions>();
+	if (Options && Options->bPendingFocusOnHover)
+	{
+		return;
+	}
+
 	if (ensure(Mode))
 	{
 		Mode->SetInputFocusOnConstructionViewport();
 	}
-
-	//if (UPersonaEditorModeManagerContext* PersonaModeManagerContext = GetToolManager()->GetContextObjectStore()->FindContext<UPersonaEditorModeManagerContext>())
-	//{
-	//	PersonaModeManagerContext->SetFocusInViewport();
-	//}
 }
 
 void UDataflowEditorVertexAttributePaintTool::SetDataflowEditorContextObject(TObjectPtr<UDataflowContextObject> InDataflowEditorContextObject)

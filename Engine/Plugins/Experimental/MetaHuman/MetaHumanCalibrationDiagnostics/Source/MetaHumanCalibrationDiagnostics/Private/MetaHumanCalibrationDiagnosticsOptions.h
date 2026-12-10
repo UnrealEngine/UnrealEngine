@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -24,7 +25,10 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Options")
 	TObjectPtr<UCameraCalibration> CameraCalibration = nullptr;
 
-	/** Area for which the calibration diagnostics will be presented */
+	/**
+	 * Area for which the calibration diagnostics will be presented, as a pixel rectangle per camera in image sequence order.
+	 * MetaHumanRobustFeatureMatcher returns only the points inside it. A zero-size area means the full frame.
+	 */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Options")
 	TArray<FMetaHumanAreaOfInterest> AreaOfInterestsForCameras;
 

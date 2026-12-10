@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
  
 #include "Widgets/Views/SHeaderRow.h"
 #include "Widgets/Layout/SSplitter.h"
@@ -869,9 +870,14 @@ void SHeaderRow::RegenerateWidgets()
 		.AutoWidth()
 		.Padding( 0 )
 		[
-			SNew( SSpacer )
-			.Size( ScrollBarThickness )
+			SNew( SBorder )
+			.BorderImage( &Style->ColumnStyle.NormalBrush )
+			.Padding( 0.f )
 			.Visibility( ScrollBarVisibility )
+			[
+				SNew( SSpacer )
+				.Size( ScrollBarThickness )
+			]
 		];
 
 	// Construct widgets for all columns

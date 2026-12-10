@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 // 
 
 
@@ -56,6 +57,7 @@
 #include "Net/NetworkGranularMemoryLogging.h"
 #include "Net/Core/Trace/NetTrace.h"
 #include "Engine/ServerStatReplicator.h"
+#include "Kismet/KismetSystemLibrary.h"
 #include "Stats/StatsTrace.h"
 #include <limits>
 
@@ -94,25 +96,17 @@ int32 CVar_RepGraph_Frequency_MatchTargetInPIE = 1;
 static FAutoConsoleVariableRef CVarRepGraphFrequencyMatchTargetInPIE(TEXT("Net.RepGraph.Frequency.MatchTargetInPIE"), CVar_RepGraph_Frequency_MatchTargetInPIE,
 	TEXT("In PIE, repgraph will update at the UNetDriver::NetServerMaxTickRate rate"), ECVF_Default);
 
-int32 CVar_RepGraph_UseLegacyBudget = 1;
-static FAutoConsoleVariableRef CVarRepGraphUseLegacyBudget(TEXT("Net.RepGraph.UseLegacyBudget"), CVar_RepGraph_UseLegacyBudget,
-	TEXT("Use legacy IsNetReady() to make dynamic packget budgets"), ECVF_Default);
-
-float CVar_RepGraph_FixedBudget = 0;
-static FAutoConsoleVariableRef CVarRepGraphFixedBudge(TEXT("Net.RepGraph.FixedBudget"), CVar_RepGraph_FixedBudget,
-	TEXT("Set fixed (independent of frame rate) packet budget. In BIts/frame"), ECVF_Default);
-
 int32 CVar_RepGraph_SkipDistanceCull = 0;
 static FAutoConsoleVariableRef CVarRepGraphSkipDistanceCull(TEXT("Net.RepGraph.SkipDistanceCull"), CVar_RepGraph_SkipDistanceCull,
 	TEXT("Debug option to skip distance culling during evaluation"), ECVF_Default);
 
 int32 CVar_RepGraph_PrintCulledOnConnectionClasses = 0;
 static FAutoConsoleVariableRef CVarRepGraphPrintCulledOnConnectionClasses(TEXT("Net.RepGraph.PrintCulledOnConnectionClasses"), CVar_RepGraph_PrintCulledOnConnectionClasses,
-	TEXT("Debug option to print culling stats"), ECVF_Default);
+	TEXT("Enables logging of culling stats for every connection on every replication frame."), ECVF_Default);
 
 int32 CVar_RepGraph_TrackClassReplication = 0;
 static FAutoConsoleVariableRef CVarRepGraphTrackClassReplication(TEXT("Net.RepGraph.TrackClassReplication"), CVar_RepGraph_TrackClassReplication,
-	TEXT("Debug option to track class replication stats"), ECVF_Default);
+	TEXT("Enables counting of replications and culls per native actor class across frames, for Net.RepGraph.PrintTrackClassReplication and UReplicationGraph::GetConnectionClassReplicationCounts. Disabling it clears the counts at the next replication frame."), ECVF_Default);
 
 int32 CVar_RepGraph_NbDestroyedGridsToTriggerGC = 100;
 static FAutoConsoleVariableRef CVarRepGraphNbDestroyedGridsToTriggerGC(TEXT("Net.RepGraph.NbDestroyedGridsToTriggerGC"), CVar_RepGraph_NbDestroyedGridsToTriggerGC,
@@ -120,7 +114,7 @@ static FAutoConsoleVariableRef CVarRepGraphNbDestroyedGridsToTriggerGC(TEXT("Net
 
 int32 CVar_RepGraph_PrintTrackClassReplication = 0;
 static FAutoConsoleVariableRef CVarRepGraphPrintTrackClassReplication(TEXT("Net.RepGraph.PrintTrackClassReplication"), CVar_RepGraph_PrintTrackClassReplication,
-	TEXT("Debug option to print class replication stats"), ECVF_Default);
+	TEXT("Logs the class replication counts once, then resets to 0; without Net.RepGraph.TrackClassReplication 1 the counts cover one frame."), ECVF_Default);
 
 int32 CVar_RepGraph_DormantDynamicActorsDestruction = 0;
 static FAutoConsoleVariableRef CVarRepGraphDormantDynamicActorsDestruction(TEXT("Net.RepGraph.DormantDynamicActorsDestruction"), CVar_RepGraph_DormantDynamicActorsDestruction,
@@ -186,9 +180,10 @@ CSV_DEFINE_CATEGORY(ReplicationGraphRedundantMS, WITH_SERVER_CODE);
 CSV_DEFINE_CATEGORY(ReplicationGraph, WITH_SERVER_CODE);
 
 static TAutoConsoleVariable<FString> CVarRepGraphConditionalBreakpointActorName(TEXT("Net.RepGraph.ConditionalBreakpointActorName"), TEXT(""), 
-	TEXT("Helper CVar for debugging. Set this string to conditionally log/breakpoint various points in the repgraph pipeline. Useful for bugs like 'why is this actor channel closing'"), ECVF_Default );
+	TEXT("Logs the replication of actors whose name contains this substring to LogReplicationGraph. To stop in a debugger for only those actors, set a breakpoint on those log lines. ")
+	TEXT("UReplicationGraph::SetLoggedActor selects one exact actor."), ECVF_Default );
 
-// Variable that can be programatically set to a specific actor/connection 
+// Variable that can be programmatically set to a specific actor/connection 
 FActorConnectionPair DebugActorConnectionPair;
 
 /** Used to call Describe on a Connection or Channel, handling the null case. */
@@ -216,12 +211,15 @@ FORCEINLINE bool RepGraphConditionalActorBreakpoint(AActor* Actor, UNetConnectio
 }
 
 // CVar that can be set to catch actor channel open/closing problems. This catches if we open/close actor channels for the same actor/connection pair too many times.
-REPGRAPH_DEVCVAR_SHIPCONST(int32, "Net.RepGraph.ActorChannelWarnThreshold", CVar_RepGraph_WarnThreshold, 0, "");
+REPGRAPH_DEVCVAR_SHIPCONST(int32, "Net.RepGraph.ActorChannelWarnThreshold", CVar_RepGraph_WarnThreshold, 0, "Above 0, counts actor channel opens and closes per actor and connection until the opens or the closes for one pair go above this count, then warns.");
 TMap<FActorConnectionPair, int32> ActorChannelCreateCounter;
 TMap<FActorConnectionPair, int32> ActorChannelDestroyCounter;
 
 #if WITH_SERVER_CODE
-static TAutoConsoleVariable<FString> CVarRepGraphConditionalPairActorName(TEXT("Net.RepGraph.ConditionalPairName"), TEXT(""), TEXT(""), ECVF_Default );
+static TAutoConsoleVariable<FString> CVarRepGraphConditionalPairActorName(TEXT("Net.RepGraph.ConditionalPairName"), TEXT(""),
+	TEXT("Limits the actor channel churn check to actors whose name contains this substring; empty checks all actors. The check is off unless Net.RepGraph.ActorChannelWarnThreshold is above 0. ")
+	TEXT("The first actor whose channel to one connection opens or closes more times than the threshold logs a warning and becomes the logged actor on that connection (UReplicationGraph::SetLoggedActor); ")
+	TEXT("the check then stops until that actor is cleared."), ECVF_Default );
 void UpdateActorConnectionCounter(AActor* InActor, UNetConnection* InConnection, TMap<FActorConnectionPair, int32>& Counter)
 {
 #if !(UE_BUILD_SHIPPING)
@@ -503,6 +501,22 @@ void UReplicationGraph::AddConnectionGraphNode(UReplicationGraphNode* GraphNode,
 void UReplicationGraph::RemoveConnectionGraphNode(UReplicationGraphNode* GraphNode, UNetReplicationGraphConnection* ConnectionManager)
 {
 	ConnectionManager->RemoveConnectionGraphNode(GraphNode);
+}
+
+TArray<UReplicationGraphNode*> UReplicationGraph::GetGlobalGraphNodes() const
+{
+	return GlobalGraphNodes;
+}
+
+TArray<UReplicationGraphNode*> UReplicationGraph::GetConnectionGraphNodes(const UNetReplicationGraphConnection* Connection) const
+{
+	if (Connection == nullptr)
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("Connection must not be null."));
+		return {};
+	}
+
+	return Connection->GetConnectionGraphNodes();
 }
 
 UNetReplicationGraphConnection* UReplicationGraph::FindConnectionManager(UNetConnection* NetConnection) const
@@ -1109,6 +1123,53 @@ FNativeClassAccumulator NoChangeClassAccumulator;
 	const bool bTrackClassReplication = false;
 #endif
 
+namespace UE::Net::Private
+{
+	static TMap<TSubclassOf<AActor>, int32> ToClassCountMap(const FNativeClassAccumulator& Accumulator)
+	{
+		TMap<TSubclassOf<AActor>, int32> Counts;
+		Counts.Reserve(Accumulator.Map.Num());
+		for (const TPair<UClass*, int32>& ClassCount : Accumulator.Map)
+		{
+			Counts.Add(ClassCount.Key, ClassCount.Value);
+		}
+		return Counts;
+	}
+}
+
+FReplicationGraphClassCounts UReplicationGraph::GetConnectionClassReplicationCounts(const UNetReplicationGraphConnection* Connection)
+{
+	FReplicationGraphClassCounts Counts;
+	if (!Connection)
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("Connection must not be null."));
+		return Counts;
+	}
+
+	if (CVar_RepGraph_TrackClassReplication <= 0)
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("Class replication is not tracked; set Net.RepGraph.TrackClassReplication 1 first."));
+		return Counts;
+	}
+
+	const FRepGraphConnectionClassAccumulators& Accumulators = Connection->ClassAccumulators;
+	Counts.Changed = UE::Net::Private::ToClassCountMap(Accumulators.Changed);
+	Counts.Unchanged = UE::Net::Private::ToClassCountMap(Accumulators.Unchanged);
+	Counts.DormancyCulled = UE::Net::Private::ToClassCountMap(Accumulators.DormancyCulled);
+	Counts.DistanceCulled = UE::Net::Private::ToClassCountMap(Accumulators.DistanceCulled);
+	return Counts;
+}
+
+void UReplicationGraph::ResetClassReplicationCounts()
+{
+	ChangeClassAccumulator.Reset();
+	NoChangeClassAccumulator.Reset();
+	for (TObjectIterator<UNetReplicationGraphConnection> It; It; ++It)
+	{
+		It->ClassAccumulators.Reset();
+	}
+}
+
 int32 UReplicationGraph::ServerReplicateActors(float DeltaSeconds)
 {
 	LLM_SCOPE_BYTAG(NetRepGraph);
@@ -1188,6 +1249,20 @@ int32 UReplicationGraph::ServerReplicateActors(float DeltaSeconds)
 
 	// Wrap around connection selector
 	HeavyComputationConnectionSelector = (HeavyComputationConnectionSelector + 1) % Connections.Num();
+
+#if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
+	// Set before gathering: some nodes replicate actors while gathering.
+	bTrackClassReplication = (CVar_RepGraph_TrackClassReplication > 0 || CVar_RepGraph_PrintTrackClassReplication > 0);
+	if (CVar_RepGraph_TrackClassReplication <= 0)
+	{
+		ChangeClassAccumulator.Reset();
+		NoChangeClassAccumulator.Reset();
+		for (UNetReplicationGraphConnection* Connection : Connections)
+		{
+			Connection->ClassAccumulators.Reset();
+		}
+	}
+#endif
 
 	for (UNetReplicationGraphConnection* ConnectionManager: Connections)
 	{
@@ -1435,6 +1510,15 @@ int32 UReplicationGraph::ServerReplicateActors(float DeltaSeconds)
 		CVar_RepGraph_PrintTrackClassReplication = 0;
 		UE_LOGF(LogReplicationGraph, Display, "Changed Classes: %ls", *ChangeClassAccumulator.BuildString());
 		UE_LOGF(LogReplicationGraph, Display, "No Change Classes: %ls", *NoChangeClassAccumulator.BuildString());
+		if (CVar_RepGraph_TrackClassReplication <= 0)
+		{
+			ChangeClassAccumulator.Reset();
+			NoChangeClassAccumulator.Reset();
+			for (UNetReplicationGraphConnection* Connection : Connections)
+			{
+				Connection->ClassAccumulators.Reset();
+			}
+		}
 	}
 #endif
 
@@ -1453,13 +1537,6 @@ void UReplicationGraph::ReplicateActorListsForConnections_Default(UNetReplicatio
 	const bool bEnableFullActorPrioritizationDetails = DO_REPGRAPH_DETAILS(bEnableFullActorPrioritizationDetailsAllConnections || ConnectionManager->bEnableFullActorPrioritizationDetails);
 	const bool bDoDistanceCull = (CVar_RepGraph_SkipDistanceCull == 0);
 	const bool bDoCulledOnConnectionCount = (CVar_RepGraph_PrintCulledOnConnectionClasses == 1);
-	bTrackClassReplication = (CVar_RepGraph_TrackClassReplication > 0 || CVar_RepGraph_PrintTrackClassReplication > 0);
-	if (!bTrackClassReplication)
-	{
-		ChangeClassAccumulator.Reset();
-		NoChangeClassAccumulator.Reset();
-	}
-
 #else
 	const bool bEnableFullActorPrioritizationDetails = false;
 	const bool bDoDistanceCull = true;
@@ -1527,6 +1604,10 @@ void UReplicationGraph::ReplicateActorListsForConnections_Default(UNetReplicatio
 				{
 					DormancyClassAccumulator.Increment(Actor->GetClass());
 				}
+				if (bTrackClassReplication)
+				{
+					ConnectionManager->ClassAccumulators.DormancyCulled.Increment(Actor->GetClass());
+				}
 				continue;
 			}
 
@@ -1584,6 +1665,10 @@ void UReplicationGraph::ReplicateActorListsForConnections_Default(UNetReplicatio
 					if (bDoCulledOnConnectionCount)
 					{
 						DistanceClassAccumulator.Increment(Actor->GetClass());
+					}
+					if (bTrackClassReplication)
+					{
+						ConnectionManager->ClassAccumulators.DistanceCulled.Increment(Actor->GetClass());
 					}
 					continue;
 				}
@@ -2166,10 +2251,12 @@ int64 UReplicationGraph::ReplicateSingleActor(const FActorRepListType& Actor, FC
 		if (bWasDataSent)
 		{
 			ChangeClassAccumulator.Increment(ActorClass);
+			ConnectionManager.ClassAccumulators.Changed.Increment(ActorClass);
 		}
 		else
 		{
 			NoChangeClassAccumulator.Increment(ActorClass);
+			ConnectionManager.ClassAccumulators.Unchanged.Increment(ActorClass);
 		}
 	}
 #endif
@@ -2654,10 +2741,11 @@ bool UReplicationGraph::IsConnectionReady(UNetConnection* Connection)
 
 void UReplicationGraph::SetActorDiscoveryBudget(int32 ActorDiscoveryBudgetInKBytesPerSec)
 {
-	// Disable the seperate actor discovery budget when 0
+	// Disable the separate actor discovery budget when 0
 	if (ActorDiscoveryBudgetInKBytesPerSec <= 0)
 	{
 		ActorDiscoveryMaxBitsPerFrame = 0;
+		ActorDiscoveryBudgetKBytesPerSec = 0;
 		UE_LOGF(LogReplicationGraph, Display, "SetActorDiscoveryBudget disabled the ActorDiscovery budget.");
 		return;
 	}
@@ -2665,13 +2753,34 @@ void UReplicationGraph::SetActorDiscoveryBudget(int32 ActorDiscoveryBudgetInKByt
 	if (NetDriver == nullptr)
 	{
 		UE_LOGF(LogReplicationGraph, Warning, "SetActorDiscoveryBudget ignored since NetDriver was not initialized.");
+		UKismetSystemLibrary::RaiseScriptError(TEXT("SetActorDiscoveryBudget needs the replication graph's net driver, which is not set yet."));
 		return;
 	}
 
-	int32 MaxNetworkFPS = NetDriver->GetNetServerMaxTickRate();
+	const int32 MaxNetworkFPS = NetDriver->GetNetServerMaxTickRate();
+	if (MaxNetworkFPS <= 0)
+	{
+		UE_LOGF(LogReplicationGraph, Warning, "SetActorDiscoveryBudget ignored since the net driver max tick rate is %d.", MaxNetworkFPS);
+		UKismetSystemLibrary::RaiseScriptError(TEXT("SetActorDiscoveryBudget needs a net driver max tick rate above 0."));
+		return;
+	}
 
-	ActorDiscoveryMaxBitsPerFrame = (ActorDiscoveryBudgetInKBytesPerSec * 1000 * 8) / MaxNetworkFPS;
+	const int64 MaxBitsPerFrame = (int64(ActorDiscoveryBudgetInKBytesPerSec) * 1000 * 8) / MaxNetworkFPS;
+	if (MaxBitsPerFrame < 1 || MaxBitsPerFrame > MAX_int32)
+	{
+		UE_LOGF(LogReplicationGraph, Warning, "SetActorDiscoveryBudget ignored since %d kBps gives %lld bits per network tick at %d Hz.", ActorDiscoveryBudgetInKBytesPerSec, MaxBitsPerFrame, MaxNetworkFPS);
+		UKismetSystemLibrary::RaiseScriptError(TEXT("SetActorDiscoveryBudget budget is out of range for the net driver max tick rate."));
+		return;
+	}
+
+	ActorDiscoveryMaxBitsPerFrame = static_cast<int32>(MaxBitsPerFrame);
+	ActorDiscoveryBudgetKBytesPerSec = ActorDiscoveryBudgetInKBytesPerSec;
 	UE_LOGF(LogReplicationGraph, Display, "SetActorDiscoveryBudget set to %d kBps (%d bits per network tick).", ActorDiscoveryBudgetInKBytesPerSec, ActorDiscoveryMaxBitsPerFrame);
+}
+
+int32 UReplicationGraph::GetActorDiscoveryBudget() const
+{
+	return ActorDiscoveryBudgetKBytesPerSec;
 }
 
 void UReplicationGraph::SetAllCullDistanceSettingsForActor(const FActorRepListType& Actor, float CullDistanceSquared)
@@ -2756,6 +2865,7 @@ void UNetReplicationGraphConnection::Serialize(FArchive& Ar)
 		GRANULAR_NETWORK_MEMORY_TRACKING_INIT(Ar, "UNetReplicationGraphConnection::Serialize");
 
 		GRANULAR_NETWORK_MEMORY_TRACKING_TRACK("ActorInfoMap", ActorInfoMap.CountBytes(Ar));
+		GRANULAR_NETWORK_MEMORY_TRACKING_TRACK("ClassAccumulators", ClassAccumulators.CountBytes(Ar));
 		GRANULAR_NETWORK_MEMORY_TRACKING_TRACK("OnClientVisibleLevelNameAddMap", OnClientVisibleLevelNameAddMap.CountBytes(Ar));
 
 		GRANULAR_NETWORK_MEMORY_TRACKING_TRACK("PendingDestructionInfoList",
@@ -3386,6 +3496,28 @@ void UReplicationGraphNode::CleanChildNodes(UReplicationGraphNode::NodeOrdering 
 
 }
 
+TArray<UReplicationGraphNode*> UReplicationGraphNode::GetChildNodes() const
+{
+	TArray<UReplicationGraphNode*> ChildNodes(AllChildNodes);
+	ChildNodes.Remove(nullptr);
+	return ChildNodes;
+}
+
+TArray<AActor*> UReplicationGraphNode::GetActors() const
+{
+	TArray<FActorRepListType> NodeActors;
+	GetAllActorsInNode_Debugging(NodeActors);
+
+	// A spatial grid lists a dynamic actor in every cell it overlaps.
+	TSet<AActor*> UniqueActors;
+	for (AActor* Actor : NodeActors)
+	{
+		UniqueActors.Add(Actor);
+	}
+	UniqueActors.Remove(nullptr);
+	return UniqueActors.Array();
+}
+
 void UReplicationGraphNode::TearDown()
 {
 	for (UReplicationGraphNode* Node : AllChildNodes)
@@ -3695,10 +3827,7 @@ void UReplicationGraphNode_ActorList::GetAllActorsInNode_Debugging(TArray<FActor
 {
 	ReplicationActorList.AppendToTArray(OutArray);
 	StreamingLevelCollection.GetAll_Debug(OutArray);
-	for (UReplicationGraphNode* ChildNode : AllChildNodes)
-	{
-		ChildNode->GetAllActorsInNode_Debugging(OutArray);
-	}
+	Super::GetAllActorsInNode_Debugging(OutArray);
 }
 
 void UReplicationGraphNode_ActorList::VerifyActorReferencesInternal()
@@ -3977,10 +4106,7 @@ void UReplicationGraphNode_ActorListFrequencyBuckets::GetAllActorsInNode_Debuggi
 		List.AppendToTArray(OutArray);
 	}
 	StreamingLevelCollection.GetAll_Debug(OutArray);
-	for (UReplicationGraphNode* ChildNode : AllChildNodes)
-	{
-		ChildNode->GetAllActorsInNode_Debugging(OutArray);
-	}
+	Super::GetAllActorsInNode_Debugging(OutArray);
 }
 
 void UReplicationGraphNode_ActorListFrequencyBuckets::VerifyActorReferencesInternal()
@@ -5297,9 +5423,6 @@ void UReplicationGraphNode_GridCell::GetAllActorsInNode_Debugging(TArray<FActorR
 {
 	Super::GetAllActorsInNode_Debugging(OutArray);
 }
-
-int32 CVar_RepGraph_DebugNextNewActor = 0;
-static FAutoConsoleVariableRef CVarRepGraphDebugNextActor(TEXT("Net.RepGraph.Spatial.DebugNextNewActor"), CVar_RepGraph_DebugNextNewActor, TEXT(""), ECVF_Default );
 
 // -------------------------------------------------------
 
@@ -6651,6 +6774,15 @@ void UReplicationGraphNode_TearOff_ForConnection::NotifyTearOffActor(AActor* Act
 	TearOffActors.Emplace( Actor, FrameNum);
 }
 
+void UReplicationGraphNode_TearOff_ForConnection::GetAllActorsInNode_Debugging(TArray<FActorRepListType>& OutArray) const
+{
+	Super::GetAllActorsInNode_Debugging(OutArray);
+	for (const FTearOffActorInfo& TearOffInfo : TearOffActors)
+	{
+		OutArray.Add(TearOffInfo.Actor);
+	}
+}
+
 // -------------------------------------------------------
 
 void UReplicationGraphNode_AlwaysRelevant_ForConnection::AddCachedRelevantActor(const FConnectionGatherActorListParameters& Params, AActor* NewActor, TWeakObjectPtr<AActor>& LastActor)
@@ -6728,6 +6860,24 @@ void UReplicationGraphNode_AlwaysRelevant_ForConnection::TearDown()
 	ReplicationActorList.TearDown();
 }
 
+void UReplicationGraphNode_AlwaysRelevant_ForConnection::GetAllActorsInNode_Debugging(TArray<FActorRepListType>& OutArray) const
+{
+	Super::GetAllActorsInNode_Debugging(OutArray);
+
+	// The viewer list is only rebuilt on gather, so it can hold destroyed actors. The graph stops tracking an actor when it is destroyed.
+	const FGlobalActorReplicationInfoMap* GlobalInfoMap = GraphGlobals.IsValid() ? GraphGlobals->GlobalActorReplicationInfoMap : nullptr;
+	if (GlobalInfoMap)
+	{
+		for (const FActorRepListType& Actor : ReplicationActorList)
+		{
+			if (GlobalInfoMap->Find(Actor))
+			{
+				OutArray.Add(Actor);
+			}
+		}
+	}
+}
+
 void UReplicationGraphNode_AlwaysRelevant_ForConnection::OnCollectActorRepListStats(FActorRepListStatCollector& StatsCollector) const
 {
 	StatsCollector.VisitRepList(this, ReplicationActorList);
@@ -6738,9 +6888,14 @@ void UReplicationGraphNode_AlwaysRelevant_ForConnection::OnCollectActorRepListSt
 // -------------------------------------------------------
 #if WITH_SERVER_CODE
 
-FAutoConsoleCommandWithWorldAndArgs NetRepGraphPrintChannelCounters(TEXT("Net.RepGraph.PrintActorChannelCounters"),TEXT(""),
+FAutoConsoleCommandWithWorldAndArgs NetRepGraphPrintChannelCounters(TEXT("Net.RepGraph.PrintActorChannelCounters"),TEXT("Logs actor channel opens per actor and connection, counted while Net.RepGraph.ActorChannelWarnThreshold is above 0."),
 	FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
 	{
+		if (CVar_RepGraph_WarnThreshold <= 0)
+		{
+			UE_LOGF(LogReplicationGraph, Display, "Actor channel opens are not being counted; set Net.RepGraph.ActorChannelWarnThreshold above 0 first.");
+		}
+
 		for (auto& MapIt: ActorChannelCreateCounter)
 		{
 			FActorConnectionPair& Pair = MapIt.Key;
@@ -6752,17 +6907,37 @@ FAutoConsoleCommandWithWorldAndArgs NetRepGraphPrintChannelCounters(TEXT("Net.Re
 
 // ------------------------------------------------------------------------------
 
-FAutoConsoleCommandWithWorldAndArgs ChangeActorDiscoveryBudget(TEXT("Net.RepGraph.ActorDiscoveryBudget"), TEXT("Set a separate network traffic budget for data sent when opening a new actor channel. Value in kilobytes per second"), FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray< FString >& Args, UWorld* World)
+FAutoConsoleCommand ChangeActorDiscoveryBudget(TEXT("Net.RepGraph.ActorDiscoveryBudget"), TEXT("Set a separate network traffic budget for data sent when opening a new actor channel, on every replication graph. Value in kilobytes per second; 0 turns it off. Prints each graph's resulting budget; with no value, only prints."), FConsoleCommandWithWorldArgsAndOutputDeviceDelegate::CreateLambda([](const TArray< FString >& Args, UWorld* World, FOutputDevice& Ar)
 {
 	int32 BudgetInKBPS = 0;
 	if (Args.Num() > 0)
 	{
-		LexTryParseString<int32>(BudgetInKBPS, *Args[0]);
+		TCHAR* ParseEnd = nullptr;
+		const int64 ParsedBudget = FCString::Strtoi64(*Args[0], &ParseEnd, 10);
+		if (ParseEnd == *Args[0] || *ParseEnd != TEXT('\0') || ParsedBudget < MIN_int32 || ParsedBudget > MAX_int32)
+		{
+			Ar.Logf(ELogVerbosity::Display, TEXT("Could not parse %s as an integer."), *Args[0]);
+			return;
+		}
+		BudgetInKBPS = static_cast<int32>(ParsedBudget);
 	}
 
 	for (TObjectIterator<UReplicationGraph> It; It; ++It)
 	{
-		It->SetActorDiscoveryBudget(BudgetInKBPS);
+		// A torn-down graph is marked as garbage but keeps its net driver until it is collected.
+		if (!IsValid(*It) || It->HasAnyFlags(RF_ClassDefaultObject) || It->NetDriver == nullptr)
+		{
+			continue;
+		}
+
+		// The setter logs why it rejects a value; printing the resulting budget shows the caller whether it applied.
+		if (Args.Num() > 0)
+		{
+			It->SetActorDiscoveryBudget(BudgetInKBPS);
+		}
+
+		Ar.Logf(ELogVerbosity::Display, TEXT("%s (%s): actor discovery budget %d kBps%s."), *It->GetName(), *It->NetDriver->NetDriverName.ToString(),
+			It->GetActorDiscoveryBudget(), It->GetActorDiscoveryBudget() == 0 ? TEXT(" (off)") : TEXT(""));
 	}
 }));
 

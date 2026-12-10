@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -36,6 +37,18 @@ namespace UE::MVVM::ConversionFunctionHelper
 	/** Set the property path of a given argument in the conversion function. */
 	MODELVIEWVIEWMODELBLUEPRINT_API void SetPropertyPathForPin(const UBlueprint* Blueprint, const FMVVMBlueprintPropertyPath& PropertyPath, UEdGraphPin* Pin);
 	
+	/** Is the node a conversion function used as the argument of another conversion function. */
+	MODELVIEWVIEWMODELBLUEPRINT_API bool IsNestedConversionNode(const UEdGraphNode* Node);
+
+	/** Find the nested conversion function node that feeds the pin, skipping auto promote nodes. */
+	MODELVIEWVIEWMODELBLUEPRINT_API UK2Node* FindNestedConversionNode(const UEdGraphPin* Pin);
+
+	/** Find the nested conversion function that feeds the pin. */
+	MODELVIEWVIEWMODELBLUEPRINT_API FMVVMBlueprintFunctionReference GetConversionFunctionForPin(const UBlueprint* Blueprint, const UEdGraphPin* Pin);
+
+	/** Feed the pin with a nested conversion function. Only UFunction in a non-async graph are supported. Returns the new node, or null with the graph unchanged if it can't connect. */
+	MODELVIEWVIEWMODELBLUEPRINT_API UK2Node* SetConversionFunctionForPin(const UBlueprint* Blueprint, const FMVVMBlueprintFunctionReference& ConversionFunction, UEdGraphPin* Pin);
+
 	/** Find the property path of a given argument in the conversion function. */
 	MODELVIEWVIEWMODELBLUEPRINT_API FMVVMBlueprintPropertyPath GetPropertyPathForArgument(const UBlueprint* WidgetBlueprint, const UK2Node_CallFunction* Function, FName ArgumentName, bool bSkipResolve);
 

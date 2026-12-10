@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "VT/RuntimeVirtualTextureRender.h"
 
@@ -21,12 +22,14 @@
 #include "ScenePrivate.h"
 #include "SceneRendering.h"
 #include "ShaderPlatformCachedIniValue.h"
+#include "ShaderPlatformConfig.h"
 #include "ShaderBaseClasses.h"
 #include "SimpleMeshDrawCommandPass.h"
 #include "StaticMeshBatch.h"
 #include "VT/RuntimeVirtualTexture.h"
 #include "VT/RuntimeVirtualTextureSceneExtension.h"
 #include "VT/RuntimeVirtualTextureSceneProxy.h"
+#include "VT/VirtualTextureSystem.h"
 
 CSV_DECLARE_CATEGORY_EXTERN(VirtualTexturing);
 
@@ -71,6 +74,29 @@ namespace RuntimeVirtualTexture
 		0,
 		TEXT("When using ASTC compression, produce higher quality output at roughly 2x the time spent encoding."),
 		ECVF_Default);
+
+	static TAutoConsoleVariable<int32> CVarRVTDynamicCompressQuality(
+		TEXT("r.VT.RVT.DynamicCompressQuality"),
+		0,
+		TEXT("Quality level of the realtime BCn encoders used when compressing Runtime Virtual Texture pages.\n")
+		TEXT("Only used on shader platforms that set bRuntimeVirtualTextureCompressDynamicQuality in their [ShaderPlatformConfig] section.\n")
+		TEXT(" 0: Low (default)\n")
+		TEXT(" 1: Medium, better quality at roughly 15-20% more encode time\n")
+		TEXT(" 2: High, slightly better than Medium at roughly 30-35% more encode time than Low"),
+		FConsoleVariableDelegate::CreateLambda([](IConsoleVariable* InVariable)
+		{
+			// Ini values are applied when the cvar registers, which can be before the VT system exists.
+			if (!FVirtualTextureSystem::IsInitialized())
+			{
+				return;
+			}
+
+			ENQUEUE_RENDER_COMMAND(FlushVTForRVTDynamicCompressQuality)([](FRHICommandListImmediate& RHICmdList)
+			{
+				FVirtualTextureSystem::Get().FlushCache();
+			});
+		}),
+		ECVF_RenderThreadSafe);
 
 	BEGIN_GLOBAL_SHADER_PARAMETER_STRUCT(FEtcParameters, )
 		SHADER_PARAMETER_ARRAY(FVector4f, ALPHA_DISTANCE_TABLES, [16])
@@ -509,9 +535,6 @@ namespace RuntimeVirtualTexture
 
 	bool UseAstcProfile(EShaderPlatform ShaderPlatform)
 	{
-		if (!CVarRVTAstc.GetValueOnAnyThread()) {
-			return false;
-		}
 		switch (ShaderPlatform)
 		{
 		case SP_METAL_ES3_1_IOS:
@@ -523,7 +546,10 @@ namespace RuntimeVirtualTexture
 		case SP_VULKAN_ES3_1_ANDROID:
 		case SP_OPENGL_ES3_1_ANDROID:
 		case SP_VULKAN_SM5_ANDROID:
-			return true;
+		{
+			static FShaderPlatformCachedIniValue<bool> AstcIniValue(TEXT("r.VT.RVT.ASTC"));
+			return AstcIniValue.Get(ShaderPlatform);
+		}
 		default:
 			break;
 		}
@@ -1579,10 +1605,7 @@ namespace RuntimeVirtualTexture
 			Collector.Start(RHICmdList, DynamicVertexBuffer, DynamicIndexBuffer, RuntimeVirtualReadBuffer);
 
 			// Create a new primitive collector for this page set only
-			if (Scene->GPUScene.IsEnabled())
-			{
-				View->DynamicPrimitiveCollector = FGPUScenePrimitiveCollector(Scene->GPUScene.GetCurrentDynamicContext());
-			}
+			View->DynamicPrimitiveCollector = FGPUScenePrimitiveCollector(Scene->GPUScene.GetCurrentDynamicContext());
 
 			Collector.AddViewMeshArrays(
 				View,
@@ -1599,10 +1622,7 @@ namespace RuntimeVirtualTexture
 			DynamicVertexBuffer.Commit();
 			DynamicIndexBuffer.Commit();
 
-			if (Scene->GPUScene.IsEnabled())
-			{
-				View->DynamicPrimitiveCollector.Commit();
-			}
+			View->DynamicPrimitiveCollector.Commit();
 
 			// Avoid uploads on empty submissions
 			if (MeshBatchAndRelevances.IsEmpty())
@@ -1659,9 +1679,6 @@ namespace RuntimeVirtualTexture
 	/** Collect meshes to draw. */
 	void GatherMeshesToDraw(FDynamicPassMeshDrawListContext* DynamicMeshPassContext, FRDGBuilder& GraphBuilder, FScene* Scene, FViewInfo* View, ERuntimeVirtualTextureMaterialType MaterialType, int32 RuntimeVirtualTextureId, uint8 vLevel, uint8 MaxLevel, bool bAllowCachedMeshDrawCommands)
 	{
-		// Cached draw command collectors
-		const FCachedPassMeshDrawList& SceneDrawList = Scene->CachedDrawLists[EMeshPass::VirtualTexture];
-
 		// Uncached mesh processor
 		FRuntimeVirtualTextureMeshProcessor MeshProcessor(Scene, Scene->GetFeatureLevel(), View, DynamicMeshPassContext);
 
@@ -1735,14 +1752,11 @@ namespace RuntimeVirtualTexture
 						if (StaticMeshCommandInfoIndex >= 0)
 						{
 							FCachedMeshDrawCommandInfo& CachedMeshDrawCommand = PrimitiveSceneInfo->StaticMeshCommandInfos[StaticMeshCommandInfoIndex];
-
-							const FMeshDrawCommand* MeshDrawCommand = CachedMeshDrawCommand.StateBucketId >= 0
-								? &Scene->CachedMeshDrawCommandStateBuckets[EMeshPass::VirtualTexture].GetByElementId(CachedMeshDrawCommand.StateBucketId).Key
-								: &SceneDrawList.MeshDrawCommands[CachedMeshDrawCommand.CommandIndex];
+							const FMeshDrawCommand& MeshDrawCommand = Scene->CachedMeshDrawCommandStateBuckets[EMeshPass::VirtualTexture].GetByElementId(CachedMeshDrawCommand.StateBucketId).Key;
 
 							FVisibleMeshDrawCommand NewVisibleMeshDrawCommand;
 							NewVisibleMeshDrawCommand.Setup(
-								MeshDrawCommand,
+								&MeshDrawCommand,
 								IdInfo,
 								CachedMeshDrawCommand.StateBucketId,
 								CachedMeshDrawCommand.MeshFillMode,
@@ -1796,6 +1810,7 @@ namespace RuntimeVirtualTexture
 		BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 			SHADER_PARAMETER(FUintVector4, SourceRect)
 			SHADER_PARAMETER_SCALAR_ARRAY(int32, DestPos, [MaxRenderPageBatch * MaxTextureLayers * 2])
+			SHADER_PARAMETER(uint32, BCnCompressQuality)
 			SHADER_PARAMETER_STRUCT_REF(FEtcParameters, EtcParameters)
 			SHADER_PARAMETER_STRUCT_REF(FAstcParameters, AstcParameters)
 			SHADER_PARAMETER_RDG_TEXTURE(Texture2D<float4>, RenderTexture0)
@@ -1815,7 +1830,25 @@ namespace RuntimeVirtualTexture
 		class FUseSrcTextureArray : SHADER_PERMUTATION_BOOL("USE_SRC_TEXTURE_ARRAY");
 		class FUseDstTextureArray : SHADER_PERMUTATION_BOOL("USE_DST_TEXTURE_ARRAY");
 		class FAstcHighProfile : SHADER_PERMUTATION_BOOL("ASTC_HIGH_PROFILE");
-		using FPermutationDomain = TShaderPermutationDomain<FUseSrcTextureArray, FUseDstTextureArray, FAstcHighProfile>;
+		// BCn encoder quality. 0-2 bake the level in. DynamicBCnQuality reads it from the BCnCompressQuality uniform.
+		static constexpr int32 DynamicBCnQuality = 3;
+		class FBCnQuality : SHADER_PERMUTATION_RANGE_INT("RVT_BCN_QUALITY", 0, DynamicBCnQuality + 1);
+		using FPermutationDomain = TShaderPermutationDomain<FUseSrcTextureArray, FUseDstTextureArray, FAstcHighProfile, FBCnQuality>;
+
+		/** The FBCnQuality permutation used on a shader platform. */
+		static int32 GetBCnQualityPermutation(EShaderPlatform ShaderPlatform)
+		{
+			if (UseEtcProfile(ShaderPlatform) || UseAstcProfile(ShaderPlatform))
+			{
+				// Quality only affects the BCn encoders.
+				return 0;
+			}
+			if (FShaderPlatformConfig::GetRuntimeVirtualTextureCompressDynamicQuality(ShaderPlatform))
+			{
+				return DynamicBCnQuality;
+			}
+			return static_cast<int32>(FShaderPlatformConfig::GetRuntimeVirtualTextureCompressQuality(ShaderPlatform));
+		}
 
 		static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
 		{
@@ -1831,6 +1864,7 @@ namespace RuntimeVirtualTexture
 			const FPermutationDomain PermutationVector(Parameters.PermutationId);
 			const bool bUseSrcTextureArray = PermutationVector.Get<FUseSrcTextureArray>();
 			OutEnvironment.SetDefine(TEXT("BLOCK_COMPRESS_SRC_TEXTURE_ARRAY"), bUseSrcTextureArray ? 1 : 0);
+			OutEnvironment.SetDefine(TEXT("RVT_BCN_QUALITY_DYNAMIC"), DynamicBCnQuality);
 		}
 
 		static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
@@ -1841,21 +1875,15 @@ namespace RuntimeVirtualTexture
 				// No compress pass goes from simple source texture to destination array texture.
 				return false;
 			}
-			if (PermutationVector.Get<FAstcHighProfile>())
+			if (PermutationVector.Get<FAstcHighProfile>() && !UseAstcProfile(Parameters.Platform))
 			{
-				return UseAstcHighProfile(Parameters.Platform);
+				// Test UseAstcProfile() rather than UseAstcHighProfile(), since r.VT.RVT.ASTC.High can be toggled at runtime.
+				return false;
 			}
-			return true;
+			return PermutationVector.Get<FBCnQuality>() == GetBCnQualityPermutation(Parameters.Platform);
 		}
 
-		FShader_VirtualTextureCompress()
-		{}
-
-		FShader_VirtualTextureCompress(const ShaderMetaType::CompiledShaderInitializerType& Initializer)
-			: FGlobalShader(Initializer)
-		{
-			Bindings.BindForLegacyShaderParameters(this, Initializer.PermutationId, Initializer.ParameterMap, *FParameters::FTypeInfo::GetStructMetadata());
-		}
+		SHADER_USE_PARAMETER_STRUCT(FShader_VirtualTextureCompress, FGlobalShader);
 	};
 
 	template< ERuntimeVirtualTextureMaterialType MaterialType >
@@ -1874,7 +1902,9 @@ namespace RuntimeVirtualTexture
 
 		static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 		{
-			return UseVirtualTexturing(Parameters.Platform) && RuntimeVirtualTexture::IsMaterialTypeSupported(MaterialType, Parameters.Platform);
+			return FShader_VirtualTextureCompress::ShouldCompilePermutation(Parameters)
+				&& UseVirtualTexturing(Parameters.Platform)
+				&& RuntimeVirtualTexture::IsMaterialTypeSupported(MaterialType, Parameters.Platform);
 		}
 	};
 
@@ -1891,12 +1921,15 @@ namespace RuntimeVirtualTexture
 	template< ERuntimeVirtualTextureMaterialType MaterialType >
 	void AddCompressPass(FRDGBuilder& GraphBuilder, ERHIFeatureLevel::Type FeatureLevel, FShader_VirtualTextureCompress::FParameters* Parameters, FIntVector GroupCount, bool bDirectAliasing)
 	{
-		FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(FeatureLevel);
+		//ue-todo: Refactor to use EShaderPlatform directly instead of converting from FeatureLevel
+		FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(GShaderPlatformForFeatureLevel[FeatureLevel]);
 
 		FShader_VirtualTextureCompress::FPermutationDomain PermutationVector;
 		PermutationVector.Set<FShader_VirtualTextureCompress::FUseSrcTextureArray>(GroupCount.Z > 1);
 		PermutationVector.Set<FShader_VirtualTextureCompress::FUseDstTextureArray>(GroupCount.Z > 1 && !bDirectAliasing);
-		PermutationVector.Set<FShader_VirtualTextureCompress::FAstcHighProfile>(UseAstcHighProfile(GShaderPlatformForFeatureLevel[FeatureLevel]));
+		const EShaderPlatform ShaderPlatform = GShaderPlatformForFeatureLevel[FeatureLevel];
+		PermutationVector.Set<FShader_VirtualTextureCompress::FAstcHighProfile>(UseAstcHighProfile(ShaderPlatform));
+		PermutationVector.Set<FShader_VirtualTextureCompress::FBCnQuality>(FShader_VirtualTextureCompress::GetBCnQualityPermutation(ShaderPlatform));
 		TShaderMapRef< FShader_VirtualTextureCompress_CS< MaterialType > > ComputeShader(GlobalShaderMap, PermutationVector);
 
 		FComputeShaderUtils::AddPass(
@@ -1960,14 +1993,8 @@ namespace RuntimeVirtualTexture
 			SHADER_PARAMETER_SAMPLER(SamplerState, TextureSampler2)
 		END_SHADER_PARAMETER_STRUCT()
 
-		FShader_VirtualTextureCopy()
-		{}
-
-		FShader_VirtualTextureCopy(const ShaderMetaType::CompiledShaderInitializerType& Initializer)
-			: FGlobalShader(Initializer)
-		{
-			Bindings.BindForLegacyShaderParameters(this, Initializer.PermutationId, Initializer.ParameterMap, *FParameters::FTypeInfo::GetStructMetadata());
-		}
+		FShader_VirtualTextureCopy() = default;
+		FShader_VirtualTextureCopy(const ShaderMetaType::CompiledShaderInitializerType& Initializer) : FGlobalShader(Initializer) {}
 
 		static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
 		{
@@ -1981,13 +2008,7 @@ namespace RuntimeVirtualTexture
 	{
 	public:
 		DECLARE_SHADER_TYPE(FShader_VirtualTextureCopy_VS, Global);
-
-		FShader_VirtualTextureCopy_VS()
-		{}
-
-		FShader_VirtualTextureCopy_VS(const ShaderMetaType::CompiledShaderInitializerType& Initializer)
-			: FShader_VirtualTextureCopy(Initializer)
-		{}
+		SHADER_USE_PARAMETER_STRUCT(FShader_VirtualTextureCopy_VS, FShader_VirtualTextureCopy);
 	};
 
 	IMPLEMENT_SHADER_TYPE(, FShader_VirtualTextureCopy_VS, TEXT("/Engine/Private/VirtualTextureCompress.usf"), TEXT("CopyVS"), SF_Vertex);
@@ -1998,13 +2019,7 @@ namespace RuntimeVirtualTexture
 	public:
 		typedef FShader_VirtualTextureCopy_PS< MaterialType > ClassName; // typedef is only so that we can use in DECLARE_SHADER_TYPE macro
 		DECLARE_SHADER_TYPE(ClassName, Global);
-
-		FShader_VirtualTextureCopy_PS()
-		{}
-
-		FShader_VirtualTextureCopy_PS(const ShaderMetaType::CompiledShaderInitializerType& Initializer)
-			: FShader_VirtualTextureCopy(Initializer)
-		{}
+		SHADER_USE_PARAMETER_STRUCT(FShader_VirtualTextureCopy_PS, FShader_VirtualTextureCopy);
 	};
 
 	IMPLEMENT_SHADER_TYPE(template<>, FShader_VirtualTextureCopy_PS< ERuntimeVirtualTextureMaterialType::BaseColor >, TEXT("/Engine/Private/VirtualTextureCompress.usf"), TEXT("CopyBaseColorPS"), SF_Pixel);
@@ -2019,7 +2034,8 @@ namespace RuntimeVirtualTexture
 	template< ERuntimeVirtualTextureMaterialType MaterialType >
 	void AddCopyPass(FRDGBuilder& GraphBuilder, ERHIFeatureLevel::Type FeatureLevel, FShader_VirtualTextureCopy::FParameters* Parameters, FIntPoint TextureSize)
 	{
-		FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(FeatureLevel);
+		//ue-todo: Refactor to use EShaderPlatform directly instead of converting from FeatureLevel
+		FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(GShaderPlatformForFeatureLevel[FeatureLevel]);
 		TShaderMapRef< FShader_VirtualTextureCopy_VS > VertexShader(GlobalShaderMap);
 		TShaderMapRef< FShader_VirtualTextureCopy_PS< MaterialType > > PixelShader(GlobalShaderMap);
 
@@ -2100,7 +2116,7 @@ namespace RuntimeVirtualTexture
 			// Workaround fix for an issue where runtime virtual texture page corruption causes square artifacts from corrupt pages.
 			// Repro of the bug in cooked builds is rare. But there is a reliable editor repro when editing layered materials parameters: UE-323864. 
 			// It's been found that inserting a single call to ID3D12GraphicsCommandList::SetPipelineState() before rendering any RVT pages resolves the issue.
-			FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(GMaxRHIFeatureLevel);
+			FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(GMaxRHIShaderPlatform);
 			TShaderMapRef<FShader_VirtualTextureCopy_VS> VertexShader(GlobalShaderMap);
 			TShaderMapRef<FShader_VirtualTextureCopy_PS<ERuntimeVirtualTextureMaterialType::BaseColor>> PixelShader(GlobalShaderMap);
 
@@ -2314,6 +2330,7 @@ namespace RuntimeVirtualTexture
 
 		FShader_VirtualTextureCompress::FParameters* PassParameters = GraphBuilder.AllocParameters<FShader_VirtualTextureCompress::FParameters>();
 		PassParameters->SourceRect = FUintVector4(0, 0, TextureSize.X, TextureSize.Y);
+		PassParameters->BCnCompressQuality = static_cast<uint32>(FMath::Clamp(CVarRVTDynamicCompressQuality.GetValueOnRenderThread(), 0, 2));
 		PassParameters->EtcParameters = GetEtcParametersUniformBufferRef();
 		PassParameters->AstcParameters = GetAstcParametersUniformBufferRef();
 		PassParameters->RenderTexture0 = GraphSetup.RenderTexture0;

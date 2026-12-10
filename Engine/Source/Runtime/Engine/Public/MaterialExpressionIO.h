@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -92,6 +93,9 @@ struct FExpressionInput
 		MaskB = B;
 		MaskA = A;
 	}
+
+	/** Returns the connected output index if this input is connected to one, INDEX_NONE otherwise. */
+	int32 GetConnectedOutputIndex() const;
 
 	/** Returns the connected expression output if this input is connected to one,	nullptr otherwise. */
 	FExpressionOutput* GetConnectedOutput() const;

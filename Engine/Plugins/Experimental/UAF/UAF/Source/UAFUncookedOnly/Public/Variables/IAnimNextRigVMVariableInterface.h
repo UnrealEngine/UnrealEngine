@@ -1,9 +1,11 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
 #include "UObject/Interface.h"
 #include "StructUtils/PropertyBag.h"
+#include "Variables/UAFVariableScope.h"
 #include "IAnimNextRigVMVariableInterface.generated.h"
 
 #define UE_API UAFUNCOOKEDONLY_API
@@ -34,6 +36,13 @@ public:
 
 	// Set the variable name
 	virtual void SetVariableName(FName InName, bool bSetupUndoRedo = true) = 0;
+
+	// Get the variable scope
+	virtual EUAFVariableScope GetVariableScope() const = 0;
+
+	// Set the variable scope. Returns false if the scope is not allowed on the owning
+	// asset type.
+	virtual bool SetVariableScope(EUAFVariableScope InScope, bool bSetupUndoRedo = true) = 0;
 
 	// Set the default value
 	virtual bool SetDefaultValue(TConstArrayView<uint8> InValue, bool bSetupUndoRedo = true) = 0;

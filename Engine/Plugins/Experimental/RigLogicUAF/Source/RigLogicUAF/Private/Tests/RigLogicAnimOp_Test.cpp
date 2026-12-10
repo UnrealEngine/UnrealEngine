@@ -1,14 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
-
-#ifndef RIGLOGIC_UAF_TESTS_ENABLED
-#define RIGLOGIC_UAF_TESTS_ENABLED 0
-#endif
-
-#if RIGLOGIC_UAF_TESTS_ENABLED
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #if WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR
 
-#include "RigLogicAnimOp.h"
+#include "UAFRigLogicAnimOp.h"
 #include "Misc/AutomationTest.h"
 
 #include "Animation/AnimData/AttributeIdentifier.h"
@@ -33,10 +28,11 @@
 #include "RigLogic.h"
 
 #include "UAF/AbstractSkeleton/AbstractSkeletonSetBinding.h"
+#include "UAF/AbstractSkeleton/AbstractSkeletonLabelBinding.h"
 #include "UAF/AbstractSkeleton/AbstractSkeletonSetCollection.h"
 #include "UAF/AnimOpCore/UAFAnimOpValueEvaluator.h"
-#include "UAF/Attributes/AttributeNamedSet.h"
-#include "UAF/Attributes/AttributeTypedSet.h"
+#include "UAF/Attributes/NamedSetSchema.h"
+#include "UAF/Attributes/TypedSetSchema.h"
 #include "UAF/Attributes/EngineAttributes.h"
 #include "UAF/ValueRuntime/AttributeMappingKey.h"
 #include "UAF/ValueRuntime/PoseValueBundle.h"
@@ -165,7 +161,7 @@ namespace UE::UAF::Tests
 		const int32 NumBones = RefSkeleton.GetNum();
 		for (int32 BoneIndex = 0; BoneIndex < NumBones; ++BoneIndex)
 		{
-			Binding->AddBoneToSet(RefSkeleton.GetBoneName(BoneIndex), NAME_None);
+			Binding->AddBoneToSet(RefSkeleton.GetBoneName(BoneIndex), FUAFSetGuid());
 		}
 
 		// Curve attribute bindings. RigLogicInstanceData::Init resolves curve names against
@@ -175,7 +171,7 @@ namespace UE::UAF::Tests
 		UScriptStruct* FloatType = FFloatAnimationAttribute::StaticStruct();
 		auto AddFloatAttr = [Binding, FloatType](const FName Name)
 		{
-			Binding->AddAttributeToSet(FAnimationAttributeIdentifier(Name, INDEX_NONE, NAME_None, FloatType), NAME_None);
+			Binding->AddAttributeToSet(Name, FloatType, FUAFSetGuid());
 		};
 
 		// Raw controls: DNA names use "<obj>.<attr>", FDNAIndexMapping rewrites them to
@@ -252,25 +248,26 @@ namespace UE::UAF::Tests
 	static void PushIdentityPose(FUAFAnimOpValueEvaluator& Evaluator)
 	{
 		FPoseValueBundleStack Bundle(Evaluator.GetActiveNamedSet());
-		Bundle.InitWithValueSpace(FValueSpace(EValueSpaceType::Local));
+		// RigLogic joints carry per-axis (non-uniform) scale, so request the VQV bone format.
+		// The default (VQSd) stores a single uniform scalar and would truncate scale to its X
+		// component (firing the IsUniform ensure in BoundValueMap_BoneTransform.cpp).
+		Bundle.InitPoseWithValueSpace(FValueSpace(EValueSpaceType::Local), { .TransformType = EBoneTransformType::VQVd });
 		(void)Bundle.GetBoundValueMaps().FindOrAdd<FBoneTransformAnimationAttribute>(FAttributeMappingKey::MakeFromTo<FBoneTransformAnimationAttribute>());
 		(void)Bundle.GetBoundValueMaps().FindOrAdd<FFloatAnimationAttribute>(FAttributeMappingKey::MakeFromTo<FFloatAnimationAttribute>());
 		if (TBoundValueMap<FBoneTransformAnimationAttribute>* BoneTransforms = Bundle.FindBoneTransforms())
 		{
 			const int32 NumBones = BoneTransforms->Num();
-			FBoneTransformAnimationAttribute* BoneData = BoneTransforms->GetData();
-			for (int32 BoneIndex = 0; BoneIndex < NumBones; ++BoneIndex)
+			for (FAttributeSetIndex BoneIndex(0); BoneIndex < NumBones; ++BoneIndex)
 			{
-				BoneData[BoneIndex].Value = FTransform::Identity;
+				BoneTransforms->SetValue(BoneIndex, FBoneTransformAnimationAttribute{ FTransform::Identity });
 			}
 		}
 		if (TBoundValueMap<FFloatAnimationAttribute>* FloatCurves = Bundle.FindFloatCurves())
 		{
 			const int32 NumCurves = FloatCurves->Num();
-			FFloatAnimationAttribute* CurveData = FloatCurves->GetData();
-			for (int32 CurveIndex = 0; CurveIndex < NumCurves; ++CurveIndex)
+			for (FAttributeSetIndex CurveIndex(0); CurveIndex < NumCurves; ++CurveIndex)
 			{
-				CurveData[CurveIndex].Value = 0.f;
+				FloatCurves->SetValue(CurveIndex, FFloatAnimationAttribute{ 0.0f });
 			}
 		}
 		FPoseValueBundleCoWRef Ref = FPoseValueBundleCoWRef::MakeFrom(static_cast<FPoseValueBundle&&>(Bundle));
@@ -283,7 +280,7 @@ namespace UE::UAF::Tests
 	{
 		FPoseValueBundleCoWRef* Ref = Evaluator.GetEvaluationStack().PeekMutable(0);
 		check(Ref != nullptr);
-		return *FPoseValueBundle::AsMutable(*Ref);
+		return FPoseValueBundle::AsMutable(*Ref);
 	}
 
 	static TMap<FName, float> SnapshotCurves(const FPoseValueBundle& Bundle)
@@ -295,17 +292,13 @@ namespace UE::UAF::Tests
 			return Result;
 		}
 
-		const FAttributeTypedSetPtr TypedSet = FloatCurves->GetTypedSet();
-		if (!TypedSet.IsValid())
-		{
-			return Result;
-		}
+		const FTypedSetSchema& TypedSet = FloatCurves->GetTypedSet();
 
 		const int32 Num = FloatCurves->Num();
 		const FFloatAnimationAttribute* CurveData = FloatCurves->GetData();
 		for (int32 i = 0; i < Num; ++i)
 		{
-			const FName Name = TypedSet->GetName(FAttributeSetIndex(i));
+			const FName Name = TypedSet.GetName(FAttributeSetIndex(i));
 			Result.Add(Name, CurveData[i].Value);
 		}
 		return Result;
@@ -315,13 +308,12 @@ namespace UE::UAF::Tests
 	{
 		if (TBoundValueMap<FFloatAnimationAttribute>* FloatCurves = Bundle.FindFloatCurves())
 		{
-			const FAttributeTypedSetPtr TypedSet = FloatCurves->GetTypedSet();
-			if (TypedSet.IsValid())
+			const FTypedSetSchema& TypedSet = FloatCurves->GetTypedSet();
 			{
-				const FAttributeSetIndex Index = TypedSet->FindIndex(CurveName);
+				const FAttributeSetIndex Index = TypedSet.FindIndex(CurveName);
 				if (Index.IsValid())
 				{
-					(*FloatCurves)[Index].Value = Value;
+					FloatCurves->SetValue(Index, FFloatAnimationAttribute{ Value });
 				}
 			}
 		}
@@ -399,12 +391,16 @@ namespace UE::UAF::Tests
 			}
 			SetCollection.Reset(const_cast<UAbstractSkeletonSetCollection*>(Binding->GetSetCollection().Get()));
 
-			Evaluator = MakeUnique<FUAFAnimOpValueEvaluator>(Mesh.Get(), Binding.Get(), Mesh.Get(), NAME_None, 0);
-			if (!Evaluator->GetActiveEvaluationContext().IsValid())
+			const UAbstractSkeletonLabelBinding* LabelBinding = NewObject<UAbstractSkeletonLabelBinding>();
+
+			TOptional<FUAFAnimOpValueEvaluationContext> RootContext = FUAFAnimOpValueEvaluationContext::Create(Binding.Get(), LabelBinding, Mesh.Get(), NAME_None);
+			if (!RootContext.IsSet())
 			{
 				Test.AddError(TEXT("Evaluator context is invalid -- check binding/mesh/named-set wiring"));
 				return false;
 			}
+
+			Evaluator = MakeUnique<FUAFAnimOpValueEvaluator>(Mesh.Get(), MoveTemp(*RootContext), 0);
 
 			CacheDNAJointMapping();
 			CacheExpectedCurveNames();
@@ -415,14 +411,8 @@ namespace UE::UAF::Tests
 		void CacheDNAJointMapping()
 		{
 			DNAJointToSetIndex.Reset();
-			const FAttributeNamedSetPtr& NamedSet = Evaluator->GetActiveNamedSet();
-			if (!NamedSet.IsValid())
-			{
-				return;
-			}
-
-			const FAttributeTypedSetPtr BoneTypedSet = NamedSet->FindTypedSet(FBoneTransformAnimationAttribute::StaticStruct());
-			if (!BoneTypedSet.IsValid())
+			const FTypedSetSchema* BoneTypedSet = Evaluator->GetActiveNamedSet().FindTypedSet(FBoneTransformAnimationAttribute::StaticStruct());
+			if (BoneTypedSet == nullptr)
 			{
 				return;
 			}
@@ -500,7 +490,7 @@ namespace UE::UAF::Tests
 				return false;
 			}
 
-			const FTransform& T = (*BoneTransforms)[SetIndex].Value;
+			const FTransform& T = BoneTransforms->GetValue(SetIndex).Value;
 			return !T.Equals(FTransform::Identity, Tolerance);
 		}
 
@@ -561,7 +551,7 @@ namespace UE::UAF::Tests
 			return;
 		}
 
-		const FTransform Posed = (*BoneTransforms)[SetIndex].Value;
+		const FTransform Posed = BoneTransforms->GetValue(SetIndex).Value;
 		const FVector T = Posed.GetTranslation();
 		const FQuat   R = Posed.GetRotation();
 		const float QuatLength = static_cast<float>(R.Size());
@@ -606,7 +596,7 @@ namespace UE::UAF::Tests
 			return;
 		}
 
-		FRigLogicAnimOp Op;
+		FUAFRigLogicAnimOp Op;
 		PushIdentityPose(*Fixture.Evaluator);
 		FPoseValueBundle& Input = TopBundle(*Fixture.Evaluator);
 		SeedAllRawControlsZero(Input, Fixture);
@@ -656,7 +646,7 @@ bool FRigLogicAnimOp_Evaluate_WritesNoNaN::RunTest(const FString&)
 		return false;
 	}
 
-	FRigLogicAnimOp Op;
+	FUAFRigLogicAnimOp Op;
 	PushIdentityPose(*Fixture.Evaluator);
 	FPoseValueBundle& Input = TopBundle(*Fixture.Evaluator);
 	SeedAllRawControlsZero(Input, Fixture);
@@ -671,13 +661,12 @@ bool FRigLogicAnimOp_Evaluate_WritesNoNaN::RunTest(const FString&)
 	if (BoneTransforms != nullptr)
 	{
 		const int32 Num = BoneTransforms->Num();
-		const FBoneTransformAnimationAttribute* Data = BoneTransforms->GetData();
-		const FAttributeTypedSetPtr TypedSet = BoneTransforms->GetTypedSet();
-		for (int32 i = 0; i < Num; ++i)
+		const FTypedSetSchema& TypedSet = BoneTransforms->GetTypedSet();
+		for (FAttributeSetIndex BoneIndex(0); BoneIndex < Num; ++BoneIndex)
 		{
-			if (Data[i].Value.ContainsNaN())
+			if (BoneTransforms->GetValue(BoneIndex).Value.ContainsNaN())
 			{
-				const FName BoneName = TypedSet.IsValid() ? TypedSet->GetName(FAttributeSetIndex(i)) : NAME_None;
+				const FName BoneName = TypedSet.GetName(BoneIndex);
 				AddError(FString::Printf(TEXT("Bone transform contains NaN: %s"), *BoneName.ToString()));
 				return false;
 			}
@@ -689,10 +678,9 @@ bool FRigLogicAnimOp_Evaluate_WritesNoNaN::RunTest(const FString&)
 	if (FloatCurves != nullptr)
 	{
 		const int32 Num = FloatCurves->Num();
-		const FFloatAnimationAttribute* Data = FloatCurves->GetData();
-		for (int32 i = 0; i < Num; ++i)
+		for (FAttributeSetIndex i(0); i < Num; ++i)
 		{
-			if (FMath::IsNaN(Data[i].Value))
+			if (FMath::IsNaN(FloatCurves->GetValue(i).Value))
 			{
 				bCurveNaN = true;
 				break;
@@ -768,7 +756,7 @@ bool FRigLogicAnimOp_Fixtures_AnimMapCurvesAtZero::RunTest(const FString&)
 		return false;
 	}
 
-	FRigLogicAnimOp Op;
+	FUAFRigLogicAnimOp Op;
 	PushIdentityPose(*Fixture.Evaluator);
 	FPoseValueBundle& Input = TopBundle(*Fixture.Evaluator);
 	SeedAllRawControlsZero(Input, Fixture);
@@ -807,7 +795,7 @@ bool FRigLogicAnimOp_Fixtures_BlendShapeCurvesAtZero::RunTest(const FString&)
 		return false;
 	}
 
-	FRigLogicAnimOp Op;
+	FUAFRigLogicAnimOp Op;
 	PushIdentityPose(*Fixture.Evaluator);
 	FPoseValueBundle& Input = TopBundle(*Fixture.Evaluator);
 	SeedAllRawControlsZero(Input, Fixture);
@@ -849,7 +837,7 @@ bool FRigLogicAnimOp_Fixtures_JointsAtZero::RunTest(const FString&)
 		return false;
 	}
 
-	FRigLogicAnimOp Op;
+	FUAFRigLogicAnimOp Op;
 	PushIdentityPose(*Fixture.Evaluator);
 	FPoseValueBundle& Input = TopBundle(*Fixture.Evaluator);
 	SeedAllRawControlsZero(Input, Fixture);
@@ -962,7 +950,7 @@ bool FRigLogicAnimOp_Fixtures_SingleControlAtRB1::RunTest(const FString&)
 		return false;
 	}
 
-	FRigLogicAnimOp Op;
+	FUAFRigLogicAnimOp Op;
 	PushIdentityPose(*Fixture.Evaluator);
 	FPoseValueBundle& Input = TopBundle(*Fixture.Evaluator);
 	SeedAllRawControlsZero(Input, Fixture);
@@ -1017,27 +1005,27 @@ bool FRigLogicAnimOp_Fixtures_RawControlScalesLinearly::RunTest(const FString&)
 		return false;
 	}
 
-	FRigLogicAnimOp Op;
+	FUAFRigLogicAnimOp Op;
 
 	PushIdentityPose(*Fixture.Evaluator);
 	FPoseValueBundle& NeutralIn = TopBundle(*Fixture.Evaluator);
 	SeedAllRawControlsZero(NeutralIn, Fixture);
 	Op.EvaluateValues(*Fixture.Evaluator);
-	const FTransform Neutral = (*TopBundle(*Fixture.Evaluator).FindBoneTransforms())[Fixture.DNAJointToSetIndex[0]].Value;
+	const FTransform Neutral = TopBundle(*Fixture.Evaluator).FindBoneTransforms()->GetValue(Fixture.DNAJointToSetIndex[0]).Value;
 
 	PushIdentityPose(*Fixture.Evaluator);
 	FPoseValueBundle& HalfIn = TopBundle(*Fixture.Evaluator);
 	SeedAllRawControlsZero(HalfIn, Fixture);
 	SetRawControlCurve(HalfIn, Fixture.RawControlNames[1], 0.5f);
 	Op.EvaluateValues(*Fixture.Evaluator);
-	const FTransform Half = (*TopBundle(*Fixture.Evaluator).FindBoneTransforms())[Fixture.DNAJointToSetIndex[0]].Value;
+	const FTransform Half = TopBundle(*Fixture.Evaluator).FindBoneTransforms()->GetValue(Fixture.DNAJointToSetIndex[0]).Value;
 
 	PushIdentityPose(*Fixture.Evaluator);
 	FPoseValueBundle& FullIn = TopBundle(*Fixture.Evaluator);
 	SeedAllRawControlsZero(FullIn, Fixture);
 	SetRawControlCurve(FullIn, Fixture.RawControlNames[1], 1.0f);
 	Op.EvaluateValues(*Fixture.Evaluator);
-	const FTransform Full = (*TopBundle(*Fixture.Evaluator).FindBoneTransforms())[Fixture.DNAJointToSetIndex[0]].Value;
+	const FTransform Full = TopBundle(*Fixture.Evaluator).FindBoneTransforms()->GetValue(Fixture.DNAJointToSetIndex[0]).Value;
 
 	const FVector NeutralT = Neutral.GetTranslation();
 	const FVector HalfDelta = Half.GetTranslation() - NeutralT;
@@ -1172,7 +1160,7 @@ bool FRigLogicAnimOp_Fixtures_MultiControlPSDActivation::RunTest(const FString&)
 		return false;
 	}
 
-	FRigLogicAnimOp Op;
+	FUAFRigLogicAnimOp Op;
 	PushIdentityPose(*Fixture.Evaluator);
 	FPoseValueBundle& Input = TopBundle(*Fixture.Evaluator);
 	SeedAllRawControlsZero(Input, Fixture);
@@ -1238,7 +1226,7 @@ bool FRigLogicAnimOp_Fixtures_ConditionalAtNonZeroInput::RunTest(const FString&)
 		return false;
 	}
 
-	FRigLogicAnimOp Op;
+	FUAFRigLogicAnimOp Op;
 	PushIdentityPose(*Fixture.Evaluator);
 	FPoseValueBundle& Input = TopBundle(*Fixture.Evaluator);
 	SeedAllRawControlsZero(Input, Fixture);
@@ -1309,7 +1297,7 @@ bool FRigLogicAnimOp_Config_LoadJointsFalseSkipsJoints::RunTest(const FString&)
 
 		OverrideRigLogicConfig(Fixture.DNA.Get(), ConfigMutator);
 
-		FRigLogicAnimOp Op;
+		FUAFRigLogicAnimOp Op;
 		PushIdentityPose(*Fixture.Evaluator);
 		FPoseValueBundle& Input = TopBundle(*Fixture.Evaluator);
 		SeedAllRawControlsZero(Input, Fixture);
@@ -1330,7 +1318,7 @@ bool FRigLogicAnimOp_Config_LoadJointsFalseSkipsJoints::RunTest(const FString&)
 				JointTransforms.Add(FTransform::Identity);
 				continue;
 			}
-			JointTransforms.Add((*Output.FindBoneTransforms())[SetIndex].Value);
+			JointTransforms.Add(Output.FindBoneTransforms()->GetValue(SetIndex).Value);
 		}
 		return MakeTuple(true, JointTransforms, SnapshotCurves(Output));
 	};
@@ -1395,7 +1383,7 @@ bool FRigLogicAnimOp_Config_LoadBlendShapesFalseSkipsMorphs::RunTest(const FStri
 		Cfg.LoadBlendShapes = false;
 	});
 
-	FRigLogicAnimOp Op;
+	FUAFRigLogicAnimOp Op;
 	PushIdentityPose(*Fixture.Evaluator);
 	FPoseValueBundle& Input = TopBundle(*Fixture.Evaluator);
 	SeedAllRawControlsZero(Input, Fixture);
@@ -1437,7 +1425,7 @@ bool FRigLogicAnimOp_Config_LoadAnimatedMapsFalseSkipsAnimMaps::RunTest(const FS
 		Cfg.LoadAnimatedMaps = false;
 	});
 
-	FRigLogicAnimOp Op;
+	FUAFRigLogicAnimOp Op;
 	PushIdentityPose(*Fixture.Evaluator);
 	FPoseValueBundle& Input = TopBundle(*Fixture.Evaluator);
 	SeedAllRawControlsZero(Input, Fixture);
@@ -1483,7 +1471,7 @@ bool FRigLogicAnimOp_NoInputClamping::RunTest(const FString&)
 	// clamping is happening.
 	auto MaBb = [&](float ControlValue) -> float
 	{
-		FRigLogicAnimOp Op;
+			FUAFRigLogicAnimOp Op;
 		PushIdentityPose(*Fixture.Evaluator);
 		FPoseValueBundle& Input = TopBundle(*Fixture.Evaluator);
 		SeedAllRawControlsZero(Input, Fixture);
@@ -1504,7 +1492,7 @@ bool FRigLogicAnimOp_NoInputClamping::RunTest(const FString&)
 // =============================================================================
 // LOD switching - TODO
 //
-// FRigLogicAnimOp picks the LOD via Evaluator.GetCurrentLOD(); the test fixture
+// FUAFRigLogicAnimOp picks the LOD via Evaluator.GetCurrentLOD(); the test fixture
 // constructs the evaluator with LOD=0. A proper LOD test would parameterize the
 // LOD, drive an evaluation at LOD 1, confirm that joints {4, 5, 7} are not
 // written, and confirm that joint 0 still gets its full delta.
@@ -1514,5 +1502,3 @@ bool FRigLogicAnimOp_NoInputClamping::RunTest(const FString&)
 // =============================================================================
 
 #endif // WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR
-
-#endif // RIGLOGIC_UAF_TESTS_ENABLED

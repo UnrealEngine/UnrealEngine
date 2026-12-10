@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -97,6 +98,14 @@ private:
 	 * @return	Total height of constructed nodes (used to arrange next new node)
 	 */
 	int32 RecursivelyConstructChildNodes(class USoundClassGraphNode* ParentNode, const TMap<class USoundClass*, int32>& InChildCounts, bool bSelectNewNode = true);
+	/**
+	 * Move every node into the layout RecursivelyConstructChildNodes gives its tree. Each tree's top node stays where it is.
+	 */
+	void RelayoutTrees();
+	/**
+	 * Recursively move the existing nodes for the children of a SoundClass into the layout RecursivelyConstructChildNodes gives them
+	 */
+	void RecursivelyPositionChildNodes(class USoundClassGraphNode* ParentNode, const TMap<class USoundClass*, int32>& InChildCounts, const TMap<class USoundClass*, class USoundClassGraphNode*>& InNodesByClass);
 	/**
 	 * Recursively remove a node and its children from the graph
 	 */

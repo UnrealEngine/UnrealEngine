@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 using System.Security.Claims;
 using EpicGames.Analytics;
@@ -6,7 +7,6 @@ using EpicGames.Analytics.PerformanceTrends;
 using EpicGames.Horde.PerformanceTrends;
 using HordeServer.PerformanceTrends;
 using HordeServer.PerformanceTrends.Responses;
-using HordeServer.Streams;
 using HordeServer.Users;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;

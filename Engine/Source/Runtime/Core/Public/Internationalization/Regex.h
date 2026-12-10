@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 #pragma once
 
 #include "CoreTypes.h"
@@ -32,6 +33,9 @@ public:
 	FRegexPattern(FRegexPattern&&) = default;
 	FRegexPattern& operator=(FRegexPattern&&) = default;
 
+	/** Returns true if this pattern compiled successfully and can be matched against. An invalid pattern can never match. */
+	CORE_API bool IsValid() const;
+
 private:
 	TSharedRef<FRegexPatternImplementation> Implementation;
 };
@@ -51,6 +55,9 @@ public:
 
 	FRegexMatcher(FRegexMatcher&&) = default;
 	FRegexMatcher& operator=(FRegexMatcher&&) = default;
+
+	/** Returns true if this matcher is usable. An invalid matcher can never match. */
+	CORE_API bool IsValid() const;
 
 	CORE_API bool FindNext();
 

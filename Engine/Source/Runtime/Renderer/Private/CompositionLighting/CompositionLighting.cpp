@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 	CompositionLighting.cpp: The center for all deferred lighting activities.
@@ -17,6 +18,7 @@
 #include "SceneTextureParameters.h"
 #include "RenderGraphUtils.h"
 #include "SceneViewState.h"
+#include "RenderUtils.h"
 
 DECLARE_GPU_STAT_NAMED(CompositionBeforeBasePass, TEXT("Composition BeforeBasePass") );
 DECLARE_GPU_STAT_NAMED(CompositionPreLighting, TEXT("Composition PreLighting") );
@@ -80,6 +82,12 @@ static bool IsSkylightActive(const FViewInfo& View)
 
 bool ShouldRenderScreenSpaceAmbientOcclusion(const FViewInfo& View, bool bLumenWantsSSAO)
 {
+	// The reduced web shader set has no screen-space AO shaders on this platform (r.Shaders.WebReducedGlobalShaders)
+	if (IsAmbientOcclusionLeftOutOfWebReducedSet(View.GetShaderPlatform()))
+	{
+		return false;
+	}
+
 	bool bEnabled = true;
 
 	bEnabled = View.FinalPostProcessSettings.AmbientOcclusionIntensity > 0
@@ -488,7 +496,7 @@ FCompositionLighting::FCompositionLighting(FDecalVisibilityTaskData* InDecalVisi
 
 	for (int32 Index = 0; Index < Views.Num(); ++Index)
 	{
-		ViewAOConfigs[Index].bRequested = RequestSSAOFunction(Index);
+		ViewAOConfigs[Index].bRequested = RequestSSAOFunction(Index) && !IsAmbientOcclusionLeftOutOfWebReducedSet(Views[Index].GetShaderPlatform());
 	}
 }
 

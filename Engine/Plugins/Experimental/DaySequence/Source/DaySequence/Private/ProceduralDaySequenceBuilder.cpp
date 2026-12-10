@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "ProceduralDaySequenceBuilder.h"
 
@@ -645,9 +646,24 @@ FGuid UProceduralDaySequenceBuilder::GetOrCreateProceduralBinding(UObject* Objec
 	}
 
 	// If we're trying to animate the actor, just return the root binding
-	if (Actor)
+	if (Actor == TargetActor)
 	{
 		return RootGuid;
+	}
+
+	// Any other actor gets its own binding
+	if (Actor)
+	{
+		FGuid ActorGuid = ProceduralDaySequence->FindBindingFromObject(Actor, SharedPlaybackState);
+		if (!ActorGuid.IsValid())
+		{
+			MovieScene->MarkAsChanged();
+
+			ActorGuid = MovieScene->AddPossessable(Actor->GetName(), Actor->GetClass());
+			ProceduralDaySequence->BindPossessableObject(ActorGuid, *Actor, TargetActor);
+		}
+
+		return ActorGuid;
 	}
 
 	// If we're trying to animate a component within the actor, retrieve or create a child binding for that
@@ -686,7 +702,7 @@ TrackType* UProceduralDaySequenceBuilder::CreateOrAddOverrideTrack(FName Name)
 		Section->SetFlags(RF_Transient);
 		Section->SetRange(TRange<FFrameNumber>::All());
 
-		Track->AddSection(*Section);
+		Track->UMovieSceneTrack::AddSection(*Section);
 		MovieScene->AddGivenTrack(Track, ActiveBinding);
 	}
 

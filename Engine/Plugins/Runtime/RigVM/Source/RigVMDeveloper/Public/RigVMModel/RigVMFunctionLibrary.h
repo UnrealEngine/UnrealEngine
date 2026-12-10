@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -58,7 +59,7 @@ public:
 	* @param PerReferenceFunction The function to invoke for each reference
 	* @param bLoadIfNecessary If true, will load packages when needed
 	*/
-	UE_API void ForEachReference(const FName& InFunctionName, TFunction<void(URigVMFunctionReferenceNode*)> PerReferenceFunction, bool bLoadIfNecessary = true) const;
+	UE_API void ForEachReference(const FName& InFunctionName, TFunction<void(URigVMFunctionReferenceNode*)> PerReferenceFunction, bool bLoadIfNecessary) const;
 
 	/**
 	* Iterator function to invoke a lambda / TFunction for each reference of a function
@@ -71,6 +72,15 @@ public:
 	// We maintain meta data on what functions have been created locally based on which other ones,
 	// and use this method to avoid redundant localizations.
 	UE_API URigVMLibraryNode* FindPreviouslyLocalizedFunction(FRigVMGraphFunctionIdentifier InFunctionToLocalize);
+
+	// Returns a function of this library which carries the same name and argument signature as the
+	// provided header, or nullptr. Unlike FindPreviouslyLocalizedFunction this doesn't rely on the
+	// localization meta data, nor on the header's function being resolvable - so it also matches
+	// functions that got into this library by other means, such as copy / paste.
+	UE_API URigVMLibraryNode* FindFunctionMatchingHeader(const FRigVMGraphFunctionHeader& InHeader) const;
+
+	// Returns true if the provided function's arguments match the ones of the provided header.
+	static UE_API bool DoesFunctionMatchHeaderArguments(const URigVMLibraryNode* InFunction, const FRigVMGraphFunctionHeader& InHeader);
 
 	UE_API const FSoftObjectPath GetFunctionHostObjectPath() const;
 	URigVMFunctionLibrary_GetFunctionHostObjectPath GetFunctionHostObjectPathDelegate;

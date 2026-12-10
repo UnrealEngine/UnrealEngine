@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 // uLang Compiler Public API
 
 #pragma once
@@ -7,6 +8,7 @@
 #include "uLang/Common/Containers/SharedPointerArray.h"
 #include "uLang/Common/Containers/UniquePointer.h"
 #include "uLang/Semantics/SemanticClass.h"
+#include "uLang/Semantics/Expression.h"
 
 #define UE_API VERSECOMPILER_API
 
@@ -43,7 +45,7 @@ public:
 /**
  * Error expression - "~er~" produced when an expression couldn't be analyzed due to an error.
  **/
-class CExprError : public CExpressionBase
+class AUTORTFM_DISABLE CExprError : public CExpressionBase
 {
 public:
     UE_API CExprError(TUPtr<CUnknownType>&& ExprType = nullptr, bool bCanFail = false);
@@ -68,7 +70,7 @@ private:
 /**
  * Placeholder expression - "~ph~" produced by placeholder nodes in the Vst.
  **/
-class CExprPlaceholder : public CExpressionBase
+class AUTORTFM_DISABLE CExprPlaceholder : public CExpressionBase
 {
 public:
     UE_API CExprPlaceholder(TUPtr<CUnknownType>&& ExprType = nullptr);

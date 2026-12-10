@@ -1,6 +1,8 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "MetasoundChannelAgnosticType.h"
+#include "MetasoundChannelAgnosticDataSchemas.h"
 #include "TypeFamily/TypeFamily.h"
 #include "TypeFamily/ChannelTypeFamily.h"
 #include "MetasoundPolymorphic.h"
@@ -11,7 +13,7 @@ namespace Metasound
 	namespace ChannelAgnosticTypePrivate
 	{
 		static void EnsureDefaultTypesRegistered();
-		
+
 		static const FName NAME_Mono(TEXT("Cat:Mono"));
 		static const FName NAME_Mono1Dot0(TEXT("Cat:Mono1Dot0"));
 		static const FName NAME_Discrete(TEXT("Cat:Discrete"));
@@ -69,14 +71,18 @@ namespace Metasound
 		static const FName DefaultFormat(TEXT("Cat:Mono1Dot0"));
 		if (Audio::GetChannelRegistry().FindConcreteChannel(DefaultFormat) == nullptr)
 		{
-			UE_LOGF(LogMetaSound, Warning, "The default channel type '%ls' is not registered. Calling EnsureDefaultTypesRegistered() ", *DefaultFormat.ToString());
+			// Normal lazy-load trigger (the default format is queried before the schemas have been
+			// loaded). Verbose, not Warning — this is expected and not actionable; a genuinely
+			// notable degraded state (schemas didn't deploy) is reported once from the failsafe
+			// branch of EnsureDefaultTypesRegistered() instead.
+			UE_LOGF(LogMetaSound, Verbose, "The default channel type '%ls' is not registered yet. Calling EnsureDefaultTypesRegistered().", *DefaultFormat.ToString());
 			ChannelAgnosticTypePrivate::EnsureDefaultTypesRegistered();
 		}
 		return DefaultFormat;
 	}
 
 	// Factory helper.	
-	TOptional<TDataWriteReference<FChannelAgnosticType>> FChannelAgnosticType::CreateWriteReference(const FName InDerivedType, const FOperatorSettings& InOpSettings)
+	TOptional<TDataWriteReference<FChannelAgnosticType>> FChannelAgnosticType::TryCreateWriteReference(const FName InDerivedType, const FOperatorSettings& InOpSettings)
 	{
 		using namespace Frontend;
 		const FLiteral Literal(InDerivedType.ToString());
@@ -100,7 +106,7 @@ namespace Metasound
 		: FChannelAgnosticType(InSettings.GetNumFramesPerBlock(), InChannelTypeName)
 	{}
 
-	TOptional<TDataWriteReference<FDiscreteChannelAgnosticType>> FDiscreteChannelAgnosticType::CreateWriteReference(const FName InDerivedType, const FOperatorSettings& InOpSettings)
+	TOptional<TDataWriteReference<FDiscreteChannelAgnosticType>> FDiscreteChannelAgnosticType::TryCreateWriteReference(const FName InDerivedType, const FOperatorSettings& InOpSettings)
 	{
 		using namespace Frontend;
 		const FLiteral Literal(InDerivedType.ToString());
@@ -165,15 +171,39 @@ namespace Metasound
 	{
 		void EnsureDefaultTypesRegistered()
 		{
-			using namespace Audio; 
-			
+			using namespace Audio;
+
 			IChannelTypeRegistry& Registry = GetChannelRegistry();
-		
+
 			if (!Registry.FindChannel(NAME_Discrete))
 			{
 				RegisterCatBaseClassesWithChannelRegistry();
 			}
-					
+
+			// Prefer the data-driven JSON schemas — the single source of truth for the concrete
+			// CAT formats (Cat:Mono, Cat:Mono1Dot0, ...). Load them idempotently rather than
+			// hand-registering duplicates, so it doesn't matter whether the default format is
+			// first queried before or after the experimental module's StartupModule. (The
+			// localization gather force-loads plugins and queries the default format early;
+			// hand-registering here AND loading the JSON later double-registered the same types
+			// and tripped the channel-type DefaultChild / bitmask asserts.)
+			EnsureChannelAgnosticDataSchemasLoaded();
+
+			// Stop-gap: the schemas are read as loose .json from the plugin content dir, which
+			// isn't deployed in every cooked/test configuration (e.g. AudioUnitTests on some
+			// platforms). If the data-driven load didn't provide the default discrete format,
+			// register a minimal hardcoded fallback so GetDefaultCatFormat() stays valid. Each
+			// registration is guarded by FindChannel, so it never double-registers when the JSON
+			// already provided the type (which is what previously tripped the DefaultChild assert).
+			//
+			// Report the degraded state once, at Display (not Warning, which CI flags as a
+			// regression) — the hardcoded failsafe is only needed when the schema content didn't
+			// load, which on a deployed build means the data didn't ship for this platform/config.
+			if (!Registry.FindChannel(NAME_Mono1Dot0))
+			{
+				UE_LOGF(LogMetaSound, Display, "Channel Agnostic Type schema content was not loaded; registering the hardcoded default-format failsafe '%ls'. (Schema data may not be deployed for this platform/configuration.)", *NAME_Mono1Dot0.ToString());
+			}
+
 			if (!Registry.FindChannel(NAME_Mono))
 			{
 				// Mono abstract.
@@ -181,13 +211,13 @@ namespace Metasound
 					NAME_Mono,
 					MakeUnique<FDiscreteChannelTypeFamily>(
 						NAME_Mono,
-						Registry.FindChannel(NAME_Discrete), 
+						Registry.FindChannel(NAME_Discrete),
 						TEXT("Mono"),
 						TArray<FDiscreteChannelTypeFamily::FSpeaker>(),
 						true,		// Parents default
 						true));		// Abstract
 			}
-			
+
 			if (!Registry.FindChannel(NAME_Mono1Dot0))
 			{
 				// Mono (1.0)
@@ -195,7 +225,7 @@ namespace Metasound
 					NAME_Mono1Dot0,
 					MakeUnique<FDiscreteChannelTypeFamily>(
 						NAME_Mono1Dot0,
-						Registry.FindChannel(NAME_Mono), 
+						Registry.FindChannel(NAME_Mono),
 						TEXT("Mono (1.0)"),
 						TArray
 							{

@@ -1,4 +1,5 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Retargeter/RetargetOps/ScaleGoalsOp.h"
 
@@ -184,12 +185,20 @@ void FIKRetargetScaleGoalsOp::RegenerateChainSettings(const FIKRetargetOpBase* I
 
 FIKRetargetScaleGoalsOpSettings UIKRetargetScaleGoalsController::GetSettings()
 {
+	if (!HasOpSettings(TEXT("GetSettings")))
+	{
+		return {};
+	}
 	return *reinterpret_cast<FIKRetargetScaleGoalsOpSettings*>(OpSettingsToControl);
 }
 
 void UIKRetargetScaleGoalsController::SetSettings(FIKRetargetScaleGoalsOpSettings InSettings)
 {
-	reinterpret_cast<FIKRetargetScaleGoalsOpSettings*>(OpSettingsToControl)->CopySettingsAtRuntime(&InSettings);
+	if (!HasOpSettings(TEXT("SetSettings")))
+	{
+		return;
+	}
+	ApplySettings(TEXT("SetSettings"), FIKRetargetScaleGoalsOpSettings::StaticStruct(), InSettings);
 }
 
 #if WITH_EDITOR

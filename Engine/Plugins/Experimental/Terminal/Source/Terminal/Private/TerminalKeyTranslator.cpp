@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "TerminalKeyTranslator.h"
 
@@ -41,6 +42,16 @@ namespace UE::Terminal
 		uint8 ComputeModifierParam(const FEffectiveModifiers& Modifiers)
 		{
 			return static_cast<uint8>(1 + (Modifiers.bShift ? 1 : 0) + (Modifiers.bAlt ? 2 : 0) + (Modifiers.bCtrl ? 4 : 0));
+		}
+
+		uint32 ComputeWin32ControlKeyState(const FKeyEvent& KeyEvent)
+		{
+			constexpr uint32 RightAltPressed = 0x0001;
+			constexpr uint32 LeftAltPressed = 0x0002;
+			constexpr uint32 RightCtrlPressed = 0x0004;
+			constexpr uint32 LeftCtrlPressed = 0x0008;
+			constexpr uint32 ShiftPressed = 0x0010;
+			return (KeyEvent.IsRightAltDown() ? RightAltPressed : 0) | (KeyEvent.IsLeftAltDown() ? LeftAltPressed : 0) | (KeyEvent.IsRightControlDown() ? RightCtrlPressed : 0) | (KeyEvent.IsLeftControlDown() ? LeftCtrlPressed : 0) | (KeyEvent.IsShiftDown() ? ShiftPressed : 0);
 		}
 
 		void AppendAnsi(TArray<uint8>& Out, const char* Bytes)
@@ -95,6 +106,26 @@ namespace UE::Terminal
 		TArray<uint8> MakeSs3(char Final)
 		{
 			return { 0x1B, 'O', static_cast<uint8>(Final) };
+		}
+
+		TArray<uint8> MakeKittyKey(uint32 Codepoint, uint8 ModParam)
+		{
+			const FString Sequence = ModParam > 1
+				? FString::Printf(TEXT("\x1B[%u;%uu"), Codepoint, static_cast<uint32>(ModParam))
+				: FString::Printf(TEXT("\x1B[%uu"), Codepoint);
+			const FTCHARToUTF8 SequenceUtf8(*Sequence);
+			TArray<uint8> Out;
+			Out.Append(reinterpret_cast<const uint8*>(SequenceUtf8.Get()), SequenceUtf8.Length());
+			return Out;
+		}
+
+		TArray<uint8> MakeWin32InputKey(uint32 VirtualKeyCode, uint32 ScanCode, uint32 Codepoint, uint32 ControlKeyState)
+		{
+			const FString Sequence = FString::Printf(TEXT("\x1B[%u;%u;%u;1;%u;1_"), VirtualKeyCode, ScanCode, Codepoint, ControlKeyState);
+			const FTCHARToUTF8 SequenceUtf8(*Sequence);
+			TArray<uint8> Out;
+			Out.Append(reinterpret_cast<const uint8*>(SequenceUtf8.Get()), SequenceUtf8.Length());
+			return Out;
 		}
 
 		/** Translate unmodified cursor / Home / End keys honoring DECCKM (bApplicationCursorKeys). */
@@ -195,6 +226,46 @@ namespace UE::Terminal
 			}
 			return -1;
 		}
+
+		uint32 KittyCodepointForKey(const FKeyEvent& KeyEvent)
+		{
+			uint32 Codepoint = KeyEvent.GetCharacter();
+			if (Codepoint >= 'A' && Codepoint <= 'Z')
+			{
+				Codepoint += 'a' - 'A';
+			}
+			if (Codepoint != 0)
+			{
+				return Codepoint;
+			}
+
+			const FKey Key = KeyEvent.GetKey();
+			if (const char Letter = LetterFromKey(Key))
+			{
+				return Letter - 'A' + 'a';
+			}
+			if (Key == EKeys::SpaceBar)
+			{
+				return ' ';
+			}
+			if (Key == EKeys::LeftBracket)
+			{
+				return '[';
+			}
+			if (Key == EKeys::Backslash)
+			{
+				return '\\';
+			}
+			if (Key == EKeys::RightBracket)
+			{
+				return ']';
+			}
+			if (Key == EKeys::Slash)
+			{
+				return '/';
+			}
+			return 0;
+		}
 	}
 
 	TArray<uint8> TranslateKeyToBytes(const FKeyEvent& KeyEvent, const FKeyTranslationOptions& Options)
@@ -203,6 +274,8 @@ namespace UE::Terminal
 		const FEffectiveModifiers Modifiers = GetEffectiveModifiers(KeyEvent);
 		const uint8 ModParam = ComputeModifierParam(Modifiers);
 		const bool bModified = ModParam > 1;
+		const bool bKittyDisambiguateEscapeCodes = (Options.KittyKeyboardFlags & 0x01) != 0;
+		const uint32 Win32ControlKeyState = ComputeWin32ControlKeyState(KeyEvent);
 
 		// Pure modifier presses produce no input.
 		if (Key == EKeys::LeftShift || Key == EKeys::RightShift
@@ -258,6 +331,10 @@ namespace UE::Terminal
 		// Tab / Shift+Tab.
 		if (Key == EKeys::Tab)
 		{
+			if (bKittyDisambiguateEscapeCodes && bModified)
+			{
+				return MakeKittyKey(9, ModParam);
+			}
 			if (Modifiers.bShift && !Modifiers.bCtrl && !Modifiers.bAlt)
 			{
 				return { 0x1B, '[', 'Z' };
@@ -267,16 +344,40 @@ namespace UE::Terminal
 
 		if (Key == EKeys::Enter)
 		{
+			if (bKittyDisambiguateEscapeCodes && bModified)
+			{
+				return MakeKittyKey(13, ModParam);
+			}
+			if (Modifiers.bShift && !Modifiers.bCtrl && !Modifiers.bAlt)
+			{
+				if (Options.bWin32InputMode)
+				{
+					return MakeWin32InputKey(13, 28, 13, Win32ControlKeyState);
+				}
+				return { 0x1B, 0x0D };
+			}
 			return { 0x0D };
 		}
 
 		if (Key == EKeys::Escape)
 		{
+			if (bKittyDisambiguateEscapeCodes)
+			{
+				return MakeKittyKey(27, ModParam);
+			}
+			if (Options.bWin32InputMode)
+			{
+				return MakeWin32InputKey(27, 1, 27, Win32ControlKeyState);
+			}
 			return { 0x1B };
 		}
 
 		if (Key == EKeys::BackSpace)
 		{
+			if (bKittyDisambiguateEscapeCodes && bModified)
+			{
+				return MakeKittyKey(127, ModParam);
+			}
 			if (Modifiers.bCtrl && !Modifiers.bAlt)
 			{
 				return { 0x08 };
@@ -292,6 +393,14 @@ namespace UE::Terminal
 		//
 		// xterm meta convention: when Alt is held (and not AltGr), prefix ESC regardless of Ctrl.
 		// Ctrl+letter folds via `ch & 0x1F`; plain Alt+letter emits the lowercase letter.
+		if (bKittyDisambiguateEscapeCodes && (Modifiers.bCtrl || Modifiers.bAlt))
+		{
+			if (const uint32 Codepoint = KittyCodepointForKey(KeyEvent))
+			{
+				return MakeKittyKey(Codepoint, ModParam);
+			}
+		}
+
 		int32 InnerByte = -1;
 		if (Modifiers.bCtrl)
 		{

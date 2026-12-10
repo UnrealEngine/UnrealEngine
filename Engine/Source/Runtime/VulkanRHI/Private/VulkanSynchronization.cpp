@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "VulkanRHIPrivate.h"
 #include "VulkanSynchronization.h"
@@ -189,6 +190,8 @@ FVulkanSemaphore::FVulkanSemaphore(FVulkanDevice& InDevice, EVulkanSemaphoreFlag
 	, SemaphoreHandle(VK_NULL_HANDLE)
 	, Flags(InFlags)
 {
+	INC_DWORD_STAT(STAT_VulkanNumSemaphores);
+
 	// Create semaphore
 	VkSemaphoreCreateInfo CreateInfo;
 	ZeroVulkanStruct(CreateInfo, VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO);
@@ -210,10 +213,13 @@ FVulkanSemaphore::FVulkanSemaphore(FVulkanDevice& InDevice, const VkSemaphore& I
 	: Device(InDevice)
 	, SemaphoreHandle(InExternalSemaphore)
 	, Flags(EVulkanSemaphoreFlags::ExternallySignaled)
-{}
+{
+	INC_DWORD_STAT(STAT_VulkanNumSemaphores);
+}
 
 FVulkanSemaphore::~FVulkanSemaphore()
 {
+	DEC_DWORD_STAT(STAT_VulkanNumSemaphores);
 	check(SemaphoreHandle != VK_NULL_HANDLE);
 	if (EnumHasAnyFlags(Flags, EVulkanSemaphoreFlags::ImmediateDeletion))
 	{
@@ -221,7 +227,7 @@ FVulkanSemaphore::~FVulkanSemaphore()
 	}
 	else if (!IsExternallyOwned())
 	{
-		Device.GetDeferredDeletionQueue().EnqueueResource(VulkanRHI::FDeferredDeletionQueue2::EType::Semaphore, SemaphoreHandle);
+		Device.GetDeferredDeletionQueue().EnqueueResource(FVulkanDeferredDeletionQueue::EType::Semaphore, SemaphoreHandle);
 	}
 	SemaphoreHandle = VK_NULL_HANDLE;
 }

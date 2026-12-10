@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -234,6 +235,16 @@ struct FGenericPlatformApplicationMisc
 	}
 
 	/*
+	 * Return true if dock-tab dragging should be represented by the mouse cursor instead of a
+	 * top-level decorator window that follows the pointer. Needed where a cursor-following top-level
+	 * cannot be positioned (pure Wayland) or steals input focus from the drag source (X11).
+	 */
+	static bool RequiresCursorBasedTabDrag()
+	{
+		return false;
+	}
+
+	/*
 	* Set whether gamepads are allowed at the platform level.
 	*/
 	static void SetGamepadsAllowed(bool bAllowed)
@@ -305,6 +316,15 @@ struct FGenericPlatformApplicationMisc
 
 	/** Pastes in text from the operating system clipboard. */
 	static APPLICATIONCORE_API void ClipboardPaste(class FString& Dest);
+
+	/** Returns true when Platform.UseInProcessClipboard is enabled; used by platform overrides to redirect to in-process clipboard. */
+	static APPLICATIONCORE_API bool IsUsingInProcessClipboard();
+
+	/** Copies text into the in-process clipboard buffer (no OS interaction). */
+	static APPLICATIONCORE_API void InProcessClipboardCopy(const TCHAR* Str);
+
+	/** Reads text from the in-process clipboard buffer (no OS interaction). */
+	static APPLICATIONCORE_API void InProcessClipboardPaste(FString& Dest);
 
 	/**
 	 * Gets the physical size of the screen if possible.  Some platforms lie, some platforms don't know.

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "NaniteComposition.h"
 #include "Rendering/NaniteResources.h"
@@ -65,7 +66,8 @@ class FEmitSceneDepthPS : public FNaniteGlobalShader
 	class FVelocityExportDim : SHADER_PERMUTATION_BOOL("VELOCITY_EXPORT");
 	class FShadingMaskExportDim : SHADER_PERMUTATION_BOOL("SHADING_MASK_EXPORT");
 	class FSkinningDim : SHADER_PERMUTATION_BOOL("USE_SKINNING");
-	using FPermutationDomain = TShaderPermutationDomain<FVelocityExportDim, FShadingMaskExportDim, FSkinningDim>;
+	class FCurveSkinningDim : SHADER_PERMUTATION_BOOL("USE_CURVE_SKINNING");
+	using FPermutationDomain = TShaderPermutationDomain<FVelocityExportDim, FShadingMaskExportDim, FSkinningDim, FCurveSkinningDim>;
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
@@ -80,6 +82,20 @@ class FEmitSceneDepthPS : public FNaniteGlobalShader
 			if (!PermutationVector.Get<FVelocityExportDim>())
 			{
 				// Skinning is only needed when velocity will be exported
+				return false;
+			}
+		}
+
+		if (PermutationVector.Get<FCurveSkinningDim>())
+		{
+			if (!NaniteCurvesSupported())
+			{
+				return false;
+			}
+
+			if (!PermutationVector.Get<FVelocityExportDim>())
+			{
+				// Curve Skinning is only needed when velocity will be exported
 				return false;
 			}
 		}
@@ -131,14 +147,7 @@ class FEmitSceneStencilPS : public FNaniteGlobalShader
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER_STRUCT_REF(FViewUniformShaderParameters, View)
 		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FSceneUniformParameters, Scene)
-
-		SHADER_PARAMETER_RDG_BUFFER_SRV(ByteAddressBuffer, VisibleClustersSWHW)
-		SHADER_PARAMETER(FIntVector4, PageConstants)
-		SHADER_PARAMETER_RDG_BUFFER_SRV(ByteAddressBuffer, ClusterPageData)
-		SHADER_PARAMETER_RDG_BUFFER_SRV(ByteAddressBuffer, HierarchyBuffer)
-
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D<uint>, ShadingMask)
-		SHADER_PARAMETER_RDG_TEXTURE(Texture2D<UlongType>, VisBuffer64)
 		RENDER_TARGET_BINDING_SLOTS()
 	END_SHADER_PARAMETER_STRUCT()
 };
@@ -193,7 +202,8 @@ class FDepthExportCS : public FNaniteGlobalShader
 	class FVelocityExportDim : SHADER_PERMUTATION_BOOL("VELOCITY_EXPORT");
 	class FShadingMaskExportDim : SHADER_PERMUTATION_BOOL("SHADING_MASK_EXPORT");
 	class FSkinningDim : SHADER_PERMUTATION_BOOL("USE_SKINNING");
-	using FPermutationDomain = TShaderPermutationDomain<FVelocityExportDim, FShadingMaskExportDim, FSkinningDim>;
+	class FCurveSkinningDim : SHADER_PERMUTATION_BOOL("USE_CURVE_SKINNING");
+	using FPermutationDomain = TShaderPermutationDomain<FVelocityExportDim, FShadingMaskExportDim, FSkinningDim, FCurveSkinningDim>;
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
@@ -208,6 +218,20 @@ class FDepthExportCS : public FNaniteGlobalShader
 			if (!PermutationVector.Get<FVelocityExportDim>())
 			{
 				// Skinning is only needed when velocity will be exported
+				return false;
+			}
+		}
+
+		if (PermutationVector.Get<FCurveSkinningDim>())
+		{
+			if (!NaniteCurvesSupported())
+			{
+				return false;
+			}
+
+			if (!PermutationVector.Get<FVelocityExportDim>())
+			{
+				// Curve skinning is only needed when velocity will be exported
 				return false;
 			}
 		}
@@ -364,6 +388,7 @@ void EmitDepthTargets(
 		PermutationVectorCS.Set<FDepthExportCS::FVelocityExportDim>(bEmitVelocity);
 		PermutationVectorCS.Set<FDepthExportCS::FShadingMaskExportDim>(true);
 		PermutationVectorCS.Set<FDepthExportCS::FSkinningDim>(bEmitVelocity && NaniteSkinnedMeshesSupported());
+		PermutationVectorCS.Set<FDepthExportCS::FCurveSkinningDim>(bEmitVelocity && NaniteCurvesSupported());
 		auto ComputeShader = View.ShaderMap->GetShader<FDepthExportCS>(PermutationVectorCS);
 
 		FComputeShaderUtils::AddPass(GraphBuilder, RDG_EVENT_NAME("DepthExport"), ComputeShader, PassParameters, DispatchDim);
@@ -383,6 +408,7 @@ void EmitDepthTargets(
 			PermutationVectorPS.Set<FEmitSceneDepthPS::FVelocityExportDim>(bEmitVelocity);
 			PermutationVectorPS.Set<FEmitSceneDepthPS::FShadingMaskExportDim>(true);
 			PermutationVectorPS.Set<FEmitSceneDepthPS::FSkinningDim>(bEmitVelocity && NaniteSkinnedMeshesSupported());
+			PermutationVectorPS.Set<FEmitSceneDepthPS::FCurveSkinningDim>(bEmitVelocity && NaniteCurvesSupported());
 			auto  PixelShader = View.ShaderMap->GetShader<FEmitSceneDepthPS>(PermutationVectorPS);
 			
 			auto* PassParameters = GraphBuilder.AllocParameters<FEmitSceneDepthPS::FParameters>();
@@ -424,12 +450,7 @@ void EmitDepthTargets(
 
 			PassParameters->View						= View.ViewUniformBuffer;
 			PassParameters->Scene						= View.GetSceneUniforms().GetBuffer(GraphBuilder);
-			PassParameters->VisibleClustersSWHW			= GraphBuilder.CreateSRV(RasterResults.VisibleClustersSWHW);
-			PassParameters->PageConstants				= RasterResults.PageConstants;
-			PassParameters->ClusterPageData				= Nanite::GStreamingManager.GetClusterPageDataSRV(GraphBuilder);
-			PassParameters->HierarchyBuffer				= Nanite::GStreamingManager.GetHierarchySRV(GraphBuilder);
 			PassParameters->ShadingMask					= RasterResults.ShadingMask;
-			PassParameters->VisBuffer64					= VisBuffer64;
 			PassParameters->RenderTargets.DepthStencil	= FDepthStencilBinding
 			(
 				SceneDepth,
@@ -446,7 +467,7 @@ void EmitDepthTargets(
 				View.ViewRect,
 				TStaticBlendState<>::GetRHI(),
 				TStaticRasterizerState<>::GetRHI(),
-				TStaticDepthStencilState<false, CF_DepthNearOrEqual, true, CF_Always, SO_Keep, SO_Keep, SO_Replace>::GetRHI(),
+				TStaticDepthStencilState<false, CF_Always, true, CF_Always, SO_Keep, SO_Keep, SO_Replace>::GetRHI(),
 				StencilDecalMask | GET_STENCIL_BIT_MASK(RAY_TRACING_REPRESENTATION, 1)
 			);
 		}
@@ -468,6 +489,7 @@ void EmitDepthTargets(
 		PermutationVectorPS.Set<FEmitSceneDepthPS::FVelocityExportDim>(false);
 		PermutationVectorPS.Set<FEmitSceneDepthPS::FShadingMaskExportDim>(false);
 		PermutationVectorPS.Set<FEmitSceneDepthPS::FSkinningDim>(false);
+		PermutationVectorPS.Set<FEmitSceneDepthPS::FCurveSkinningDim>(false);
 		auto  PixelShader = View.ShaderMap->GetShader<FEmitSceneDepthPS>(PermutationVectorPS);
 
 		auto* PassParameters = GraphBuilder.AllocParameters<FEmitSceneDepthPS::FParameters>();
@@ -653,6 +675,7 @@ void EmitCustomDepthStencilTargets(
 			PermutationVectorCS.Set<FDepthExportCS::FVelocityExportDim>(false);
 			PermutationVectorCS.Set<FDepthExportCS::FShadingMaskExportDim>(false);
 			PermutationVectorCS.Set<FDepthExportCS::FSkinningDim>(false);
+			PermutationVectorCS.Set<FDepthExportCS::FCurveSkinningDim>(false);
 			auto ComputeShader = View.ShaderMap->GetShader<FDepthExportCS>(PermutationVectorCS);
 
 			FComputeShaderUtils::AddPass(
@@ -677,6 +700,7 @@ void EmitCustomDepthStencilTargets(
 
 		// If we aren't emitting stencil, clear it so it's not garbage
 		ERenderTargetLoadAction StencilLoadAction = OutCustomStencil ? ERenderTargetLoadAction::ENoAction : ERenderTargetLoadAction::EClear;
+		FExclusiveDepthStencil DepthStencilAccess = OutCustomStencil ? FExclusiveDepthStencil::DepthWrite_StencilNop : FExclusiveDepthStencil::DepthWrite_StencilWrite;
 
 		PassParameters->View						= View.ViewUniformBuffer;
 		PassParameters->Scene						= View.GetSceneUniforms().GetBuffer(GraphBuilder);
@@ -690,7 +714,7 @@ void EmitCustomDepthStencilTargets(
 		PassParameters->CustomDepth					= CustomDepth;
 		PassParameters->CustomStencil				= CustomStencilSRV;
 		PassParameters->RenderTargets[0]			= OutCustomStencil ? FRenderTargetBinding(OutCustomStencil, ERenderTargetLoadAction::ENoAction) : FRenderTargetBinding();
-		PassParameters->RenderTargets.DepthStencil	= FDepthStencilBinding(OutCustomDepth, ERenderTargetLoadAction::ENoAction, StencilLoadAction, FExclusiveDepthStencil::DepthWrite_StencilNop);
+		PassParameters->RenderTargets.DepthStencil	= FDepthStencilBinding(OutCustomDepth, ERenderTargetLoadAction::ENoAction, StencilLoadAction, DepthStencilAccess);
 
 		FPixelShaderUtils::AddFullscreenPass(
 			GraphBuilder,
@@ -801,6 +825,7 @@ void EmitSceneDepthRects(
 	PermutationVectorPS.Set<FEmitSceneDepthPS::FVelocityExportDim>(false);
 	PermutationVectorPS.Set<FEmitSceneDepthPS::FShadingMaskExportDim>(false);
 	PermutationVectorPS.Set<FEmitSceneDepthPS::FSkinningDim>(false);
+	PermutationVectorPS.Set<FEmitSceneDepthPS::FCurveSkinningDim>(false);
 	auto PixelShader = SharedView->ShaderMap->GetShader<FEmitSceneDepthPS>(PermutationVectorPS);
 
 	FPixelShaderUtils::AddRasterizeToRectsPass(GraphBuilder,

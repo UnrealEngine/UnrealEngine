@@ -1,11 +1,14 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 	LightRendering.cpp: Light rendering implementation.
 =============================================================================*/
 
 #include "LightRendering.h"
+#include "ShadowRendering.h"
 #include "LogRenderer.h"
+#include "GlobalShaderRequestRecord.h"
 #include "DeferredShadingRenderer.h"
 #include "ScenePrivate.h"
 #include "PostProcess/SceneFilterRendering.h"
@@ -31,6 +34,7 @@
 #include "MobileBasePassRendering.h"
 #include "TranslucentLighting.h"
 #include "MegaLights/MegaLights.h"
+#include "LumenPT/LumenPT.h"
 #include "LightFunctionAtlas.h"
 #include "HeterogeneousVolumes/HeterogeneousVolumes.h"
 #include "Materials/MaterialRenderProxy.h"
@@ -83,9 +87,18 @@ static FAutoConsoleVariableRef CVarAllowSimpleLights(
 static TAutoConsoleVariable<int32> CVarRayTracingOcclusion(
 	TEXT("r.RayTracing.Shadows"),
 	0,
+	TEXT("Deprecated: Requires setting r.RayTracing.Shadows.Supported=1.\n")
 	TEXT("0: use traditional rasterized shadow map (default)\n")
 	TEXT("1: use ray tracing shadows"),
 	ECVF_RenderThreadSafe | ECVF_Scalability);
+
+
+bool GRayTracingOcclusionSupported = true;
+static FAutoConsoleVariableRef CVarRayTracingOcclusionSupported(
+	TEXT("r.RayTracing.Shadows.Supported"),
+	GRayTracingOcclusionSupported,
+	TEXT("Enables support for RayTracing Shadows in the project (Deprecated)"),
+	ECVF_RenderThreadSafe | ECVF_ReadOnly);
 
 static int32 GShadowRayTracingSamplesPerPixel = -1;
 static FAutoConsoleVariableRef CVarShadowRayTracingSamplesPerPixel(
@@ -226,6 +239,10 @@ static bool IsExperimentalToonUnifiedDiffuseEnabled()
 
 static bool ShouldRenderRayTracingShadowsForLightType(ELightComponentType LightType)
 {
+	if (!GRayTracingOcclusionSupported)
+	{
+		return false;
+	}
 	switch(LightType)
 	{
 	case LightType_Directional:
@@ -243,6 +260,10 @@ static bool ShouldRenderRayTracingShadowsForLightType(ELightComponentType LightT
 
 bool ShouldRenderRayTracingShadows(const FSceneViewFamily& ViewFamily)
 {
+	if (!GRayTracingOcclusionSupported)
+	{
+		return false;
+	}
 	return ShouldRenderRayTracingEffect(
 		(CVarRayTracingOcclusion.GetValueOnRenderThread() > 0),
 		ERayTracingPipelineCompatibilityFlags::FullPipeline | ERayTracingPipelineCompatibilityFlags::Inline, 
@@ -252,6 +273,10 @@ bool ShouldRenderRayTracingShadows(const FSceneViewFamily& ViewFamily)
 
 bool ShouldRenderRayTracingShadowsForLight(const FSceneViewFamily& ViewFamily, ELightComponentType LightType, ECastRayTracedShadow::Type CastRayTracedShadow)
 {
+	if (!GRayTracingOcclusionSupported)
+	{
+		return false;
+	}
 	if (   !ShouldRenderRayTracingEffect(true, ERayTracingPipelineCompatibilityFlags::FullPipeline | ERayTracingPipelineCompatibilityFlags::Inline, ViewFamily)
 		|| !ShouldRenderRayTracingShadowsForLightType(LightType))
 	{
@@ -640,7 +665,7 @@ FDeferredLightUniformStruct GetDeferredLightParameters(const FSceneView& View, c
 
 	const bool bIsRayTracedLight = ShouldRenderRayTracingShadowsForLight(*View.Family, *LightSceneInfo.Proxy);
 
-	const FVector2D FadeParams = LightSceneInfo.Proxy->GetDirectionalLightDistanceFadeParameters(View.GetFeatureLevel(), !bIsRayTracedLight && LightSceneInfo.IsPrecomputedLightingValid(), View.MaxShadowCascades);
+	const FVector2D FadeParams = GetDirectionalLightDistanceFadeParameters(LightSceneInfo, View.GetFeatureLevel(), !bIsRayTracedLight && LightSceneInfo.IsPrecomputedLightingValid(), View.MaxShadowCascades);
 	
 	// use MAD for efficiency in the shader
 	Out.DistanceFadeMAD = FVector2f(FadeParams.Y, -FadeParams.X * FadeParams.Y);
@@ -754,17 +779,27 @@ FDeferredLightUniformStruct GetSimpleDeferredLightParameters(
 	return GetSimpleDeferredLightParameters(View, SimpleLight, SimpleLightPerViewData.Position);
 }
 
+static EStochasticLightingMode GetStochasticLightingMode(const FSceneViewFamily& ViewFamily, uint8 LightType, bool bLightAllowsMegaLights, TEnumAsByte<EMegaLightsShadowMethod::Type> ShadowMethod)
+{
+	if (LumenPT::IsEnabledForDirectLighting(ViewFamily))
+	{
+		return EStochasticLightingMode::EnabledRT;
+	}
+
+	return MegaLights::GetStochasticLightingMode(ViewFamily, LightType, bLightAllowsMegaLights, ShadowMethod);
+}
+
 ELightOcclusionType GetLightOcclusionType(const FLightSceneProxy& Proxy, const FSceneViewFamily& ViewFamily)
 {
 	bool bUseRaytracing = false;
 #if RHI_RAYTRACING
 	bUseRaytracing = ShouldRenderRayTracingShadowsForLight(ViewFamily, Proxy);
 #endif
-	EMegaLightsMode MegaLightsMode = MegaLights::GetMegaLightsMode(ViewFamily, Proxy.GetLightType(), Proxy.AllowMegaLights(), Proxy.GetMegaLightsShadowMethod());
+	EStochasticLightingMode StochasticLightingMode = GetStochasticLightingMode(ViewFamily, Proxy.GetLightType(), Proxy.AllowMegaLights(), Proxy.GetMegaLightsShadowMethod());
 
-	if (MegaLightsMode != EMegaLightsMode::Disabled)
+	if (StochasticLightingMode != EStochasticLightingMode::Disabled)
 	{
-		return MegaLightsMode == EMegaLightsMode::EnabledVSM ? ELightOcclusionType::MegaLightsVSM : ELightOcclusionType::MegaLights;
+		return StochasticLightingMode == EStochasticLightingMode::EnabledVSM ? ELightOcclusionType::MegaLightsVSM : ELightOcclusionType::MegaLights;
 	}
 
 	return bUseRaytracing ? ELightOcclusionType::Raytraced : ELightOcclusionType::Shadowmap;
@@ -776,11 +811,11 @@ ELightOcclusionType GetLightOcclusionType(const FLightSceneInfoCompact& LightInf
 #if RHI_RAYTRACING
 	bUseRaytracing = ShouldRenderRayTracingShadowsForLight(ViewFamily, LightInfo);
 #endif
-	EMegaLightsMode MegaLightsMode = MegaLights::GetMegaLightsMode(ViewFamily, LightInfo.LightType, LightInfo.bAllowMegaLights, LightInfo.MegaLightsShadowMethod);
+	EStochasticLightingMode StochasticLightingMode = GetStochasticLightingMode(ViewFamily, LightInfo.LightType, LightInfo.bAllowMegaLights, LightInfo.MegaLightsShadowMethod);
 
-	if (MegaLightsMode != EMegaLightsMode::Disabled)
+	if (StochasticLightingMode != EStochasticLightingMode::Disabled)
 	{
-		return MegaLightsMode == EMegaLightsMode::EnabledVSM ? ELightOcclusionType::MegaLightsVSM : ELightOcclusionType::MegaLights;
+		return StochasticLightingMode == EStochasticLightingMode::EnabledVSM ? ELightOcclusionType::MegaLightsVSM : ELightOcclusionType::MegaLights;
 	}
 
 	return bUseRaytracing ? ELightOcclusionType::Raytraced : ELightOcclusionType::Shadowmap;
@@ -976,7 +1011,7 @@ class FDeferredLightPS : public FGlobalShader
 
 	static bool SupportsHairComplexTransmittance(EShaderPlatform InPlatform)
 	{
-		return IsHairStrandsSupported(EHairStrandsShaderType::All, InPlatform);
+		return IsHairStrandsSupported(EHairStrandsShaderType::All, InPlatform) || IsHairComplexTransmittanceEnabled(InPlatform);
 	}
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
@@ -1433,6 +1468,15 @@ void FSceneRenderer::GatherAndSortLights(FSortedLightSetSceneInfo& OutSortedLigh
 	const bool bUseLightFunctionAtlas = LightFunctionAtlas::IsEnabled(*Scene, ELightFunctionAtlasSystem::DeferredLighting);
 	bool bDynamicShadows = ViewFamily.EngineShowFlags.DynamicShadows && GetShadowQuality() > 0;
 
+	bool bIncludeOffscreenLights = false;
+	for (const FViewInfo& View : Views)
+	{
+		bIncludeOffscreenLights |= ShouldBuildWorldLightGrid(View);
+	}
+
+	TArray<FSortedLightSceneInfo, SceneRenderingAllocator> OffscreenSortedLights;
+	OffscreenSortedLights.Empty(bIncludeOffscreenLights ? Scene->Lights.Num() : 0);
+
 #if ENABLE_DEBUG_DISCARD_PROP
 	int32 Total = Scene->Lights.Num() + SimpleLights.InstanceData.Num();
 	int32 NumToKeep = int32(float(Total) * (1.0f - GDebugLightDiscardProp));
@@ -1460,59 +1504,81 @@ void FSceneRenderer::GatherAndSortLights(FSortedLightSetSceneInfo& OutSortedLigh
 			&& !ViewFamily.EngineShowFlags.ReflectionOverride)
 		{
 			// Check if the light is visible in any of the views.
-			for (int32 ViewIndex = 0; ViewIndex < Views.Num(); ViewIndex++)
+			bool bVisibleOnscreen = false;
+			for (int32 ViewIndex = 0; ViewIndex < Views.Num() && !bVisibleOnscreen; ViewIndex++)
 			{
-				if (LightSceneInfo->ShouldRenderLight(Views[ViewIndex]))
+				bVisibleOnscreen = LightSceneInfo->ShouldRenderLight(Views[ViewIndex]);
+			}
+
+			bool bVisibleOffscreen = false;
+			if (bIncludeOffscreenLights && !bVisibleOnscreen)
+			{
+				for (int32 ViewIndex = 0; ViewIndex < Views.Num() && !bVisibleOffscreen; ViewIndex++)
 				{
-					FSortedLightSceneInfo* SortedLightInfo = new(SortedLights) FSortedLightSceneInfo(LightSceneInfo);
+					bVisibleOffscreen = LightSceneInfo->ShouldRenderLight(Views[ViewIndex], /*bOffscreen*/ true);
+				}
+			}
 
-					// Check for shadows and light functions.
-					SortedLightInfo->SortKey.Fields.LightType = LightSceneInfoCompact.LightType;
-					SortedLightInfo->SortKey.Fields.bIESProfile = ViewFamily.EngineShowFlags.TexturedLightProfiles && (LightSceneInfo->Proxy->GetIESTextureResource() != 0);
-					SortedLightInfo->SortKey.Fields.bShadowed = bDynamicShadows && CheckForProjectedShadows(LightSceneInfo);
-					SortedLightInfo->SortKey.Fields.bLightFunction = ViewFamily.EngineShowFlags.LightFunctions && CheckForLightFunction(LightSceneInfo);
-					SortedLightInfo->SortKey.Fields.bUsesLightingChannels = LightSceneInfo->Proxy->GetLightingChannelMask() != GetDefaultLightingChannelMask();
+			if (bVisibleOnscreen || bVisibleOffscreen)
+			{
+				TArray<FSortedLightSceneInfo, SceneRenderingAllocator>& DestSortedLights = bVisibleOffscreen ? OffscreenSortedLights : SortedLights;
+				FSortedLightSceneInfo* SortedLightInfo = new(DestSortedLights) FSortedLightSceneInfo(LightSceneInfo);
 
-					// Cached once here and the material is never queried again later.
-					SortedLightInfo->bIsCompatibleWithLightFunctionAtlas = CanLightUsesAtlasForUnbatchedLight(FeatureLevel, LightSceneInfo->Proxy);
+				// Check for shadows and light functions.
+				SortedLightInfo->SortKey.Fields.LightType = LightSceneInfoCompact.LightType;
+				SortedLightInfo->SortKey.Fields.bIESProfile = ViewFamily.EngineShowFlags.TexturedLightProfiles && (LightSceneInfo->Proxy->GetIESTextureResource() != 0);
+				SortedLightInfo->SortKey.Fields.bShadowed = bDynamicShadows && CheckForProjectedShadows(LightSceneInfo);
+				SortedLightInfo->SortKey.Fields.bLightFunction = ViewFamily.EngineShowFlags.LightFunctions && CheckForLightFunction(LightSceneInfo);
+				SortedLightInfo->SortKey.Fields.bUsesLightingChannels = LightSceneInfo->Proxy->GetLightingChannelMask() != GetDefaultLightingChannelMask();
 
-					// These are not simple lights.
-					SortedLightInfo->SortKey.Fields.bIsNotSimpleLight = 1;
+				// Cached once here and the material is never queried again later.
+				SortedLightInfo->bIsCompatibleWithLightFunctionAtlas = CanLightUsesAtlasForUnbatchedLight(FeatureLevel, LightSceneInfo->Proxy);
 
-					// Lights handled by Mega Lights
-					const bool bHandledByMegaLights = MegaLights::GetMegaLightsMode(ViewFamily, LightSceneInfoCompact.LightType, LightSceneInfoCompact.bAllowMegaLights, LightSceneInfoCompact.MegaLightsShadowMethod) != EMegaLightsMode::Disabled;
+				// These are not simple lights.
+				SortedLightInfo->SortKey.Fields.bIsNotSimpleLight = 1;
 
-					const bool bCastsFirstPersonSelfShadow = LightCastsFirstPersonSelfShadow(*LightSceneInfo);
+				// Lights handled by stochastic lighting (MegaLights or LumenPT)
+				const bool bStochasticLighting = GetStochasticLightingMode(ViewFamily, LightSceneInfoCompact.LightType, LightSceneInfoCompact.bAllowMegaLights, LightSceneInfoCompact.MegaLightsShadowMethod) != EStochasticLightingMode::Disabled;
 
-					// NOTE: bClusteredDeferredSupported==false means "lights cannot be batched" (tiled or clustered). When false, light will go the slower unbatched render path.
-					// Tiled and clustered deferred lighting only support certain lights that don't use any additional features (like shadow or light function not compatible with the atlas.)
-					// And also that are not directional (mostly because it doesn't make so much sense to insert them into every grid cell in the universe).
-					// In the forward case one directional light gets put into its own variables, and in the deferred case it gets a full-screen pass.
-					// Usually it'll have shadows and stuff anyway.
-					// Contact shadow are not supported. Same for first person self shadow.
-					const bool bClusteredDeferredSupported =
-						(!SortedLightInfo->SortKey.Fields.bShadowed || bShadowedLightsInClustered) &&
-						(!SortedLightInfo->SortKey.Fields.bLightFunction || (bUseLightFunctionAtlas && SortedLightInfo->bIsCompatibleWithLightFunctionAtlas)) // If not compatible with the LightFunctionAtlas, light with light function materials must go the unbatched route.
-						&& LightSceneInfoCompact.LightType != LightType_Directional
-						&& LightSceneInfo->Proxy->GetContactShadowLength() == 0
-						&& !bCastsFirstPersonSelfShadow
-						&& !bHandledByMegaLights;
+				const bool bCastsFirstPersonSelfShadow = LightCastsFirstPersonSelfShadow(*LightSceneInfo);
 
-					// Track feature available accross all lights
-					if (SortedLightInfo->SortKey.Fields.LightType == LightType_Rect)	{ OutSortedLights.bHasRectLights = true; }
-					if (SortedLightInfo->SortKey.Fields.bUsesLightingChannels)			{ OutSortedLights.bHasLightChannels = true; }
-					if (SortedLightInfo->SortKey.Fields.bLightFunction) 				{ OutSortedLights.bHasLightFunctions = true; }
-					if (bCastsFirstPersonSelfShadow) 									{ OutSortedLights.bHasFirstPersonSelfShadowLights = true; }
+				// NOTE: bClusteredDeferredSupported==false means "lights cannot be batched" (tiled or clustered). When false, light will go the slower unbatched render path.
+				// Tiled and clustered deferred lighting only support certain lights that don't use any additional features (like shadow or light function not compatible with the atlas.)
+				// And also that are not directional (mostly because it doesn't make so much sense to insert them into every grid cell in the universe).
+				// In the forward case one directional light gets put into its own variables, and in the deferred case it gets a full-screen pass.
+				// Usually it'll have shadows and stuff anyway.
+				// Contact shadow are not supported. Same for first person self shadow.
+				const bool bClusteredDeferredSupported =
+					(!SortedLightInfo->SortKey.Fields.bShadowed || bShadowedLightsInClustered) &&
+					(!SortedLightInfo->SortKey.Fields.bLightFunction || (bUseLightFunctionAtlas && SortedLightInfo->bIsCompatibleWithLightFunctionAtlas)) // If not compatible with the LightFunctionAtlas, light with light function materials must go the unbatched route.
+					&& LightSceneInfoCompact.LightType != LightType_Directional
+					&& LightSceneInfo->Proxy->GetContactShadowLength() == 0
+					&& !bCastsFirstPersonSelfShadow
+					&& !bStochasticLighting;
 
-					SortedLightInfo->SortKey.Fields.bClusteredDeferredNotSupported = !bClusteredDeferredSupported;
+				// Track feature available accross all lights
+				if (SortedLightInfo->SortKey.Fields.LightType == LightType_Rect)	{ OutSortedLights.bHasRectLights = true; }
+				if (SortedLightInfo->SortKey.Fields.bUsesLightingChannels)			{ OutSortedLights.bHasLightChannels = true; }
+				if (SortedLightInfo->SortKey.Fields.bLightFunction) 				{ OutSortedLights.bHasLightFunctions = true; }
+				if (bCastsFirstPersonSelfShadow) 									{ OutSortedLights.bHasFirstPersonSelfShadowLights = true; }
 
-					if (bHandledByMegaLights)
+				SortedLightInfo->SortKey.Fields.bClusteredDeferredNotSupported = !bClusteredDeferredSupported;
+
+				if (bStochasticLighting)
+				{
+					extern bool IsLightBufferUsingStableIndices();
+					if (IsLightBufferUsingStableIndices())
 					{
+						// Stable indices require sorting by light index
 						SortedLightInfo->SortKey.Fields.LightSceneId = LightSceneInfo->Id.GetIndex() & LIGHT_ID_MASK;
-						SortedLightInfo->SortKey.Fields.bHandledByMegaLights = true;
+					}
+					else
+					{
+						// Otherwise stochastic lights should be mainly sorted by type in order to keep sampling coherent
+						SortedLightInfo->SortKey.Fields.LightSceneId = LightSceneInfoCompact.LightType;
 					}
 
-					break;
+					SortedLightInfo->SortKey.Fields.bStochasticLighting = true;
 				}
 			}
 		}
@@ -1533,7 +1599,7 @@ void FSceneRenderer::GatherAndSortLights(FSortedLightSetSceneInfo& OutSortedLigh
 
 		const int32 MegaLightsSimpleLightMode = CVarMegaLightsSimpleLightMode.GetValueOnRenderThread();
 		const bool bLightAllowsMegaLights = MegaLightsSimpleLightMode != 0 && (MegaLightsSimpleLightMode == 2 || SimpleLights.InstanceData[SimpleLightIndex].bAllowMegaLights);
-		const bool bHandledByMegaLights = MegaLights::GetMegaLightsMode(ViewFamily, LightType_Point, bLightAllowsMegaLights, EMegaLightsShadowMethod::Default) != EMegaLightsMode::Disabled;
+		const bool bStochasticLighting = GetStochasticLightingMode(ViewFamily, LightType_Point, bLightAllowsMegaLights, EMegaLightsShadowMethod::Default) != EStochasticLightingMode::Disabled;
 
 		FSortedLightSceneInfo* SortedLightInfo = new(SortedLights) FSortedLightSceneInfo(SimpleLightIndex);
 		SortedLightInfo->SortKey.Fields.LightType = LightType_Point;
@@ -1544,9 +1610,9 @@ void FSceneRenderer::GatherAndSortLights(FSortedLightSetSceneInfo& OutSortedLigh
 		// These are simple lights.
 		SortedLightInfo->SortKey.Fields.bIsNotSimpleLight = 0;
 
-		// Simple lights are ok to use with tiled and clustered deferred lighting unless they are handled by MegaLights
-		SortedLightInfo->SortKey.Fields.bClusteredDeferredNotSupported = bHandledByMegaLights;
-		SortedLightInfo->SortKey.Fields.bHandledByMegaLights = bHandledByMegaLights;
+		// Simple lights are ok to use with tiled and clustered deferred lighting unless they are handled by stochastic lighting
+		SortedLightInfo->SortKey.Fields.bClusteredDeferredNotSupported = bStochasticLighting;
+		SortedLightInfo->SortKey.Fields.bStochasticLighting = bStochasticLighting;
 	}
 
 	// Sort non-shadowed, non-light function lights first to avoid render target switches.
@@ -1558,6 +1624,7 @@ void FSceneRenderer::GatherAndSortLights(FSortedLightSetSceneInfo& OutSortedLigh
 		}
 	};
 	SortedLights.Sort( FCompareFSortedLightSceneInfo() );
+	OffscreenSortedLights.Sort( FCompareFSortedLightSceneInfo() );
 
 	// Scan and find ranges.
 	OutSortedLights.SimpleLightsEnd = SortedLights.Num();
@@ -1578,19 +1645,19 @@ void FSceneRenderer::GatherAndSortLights(FSortedLightSetSceneInfo& OutSortedLigh
 		// Otherwise, those light are pushed in the non-shadowed non-lightfunction render path that still supports light function atlas sampling.
 		const bool bDrawLightFunction = SortedLightInfo.SortKey.Fields.bLightFunction && (!bUseLightFunctionAtlas || !SortedLightInfo.bIsCompatibleWithLightFunctionAtlas);
 
-		if (SortedLightInfo.SortKey.Fields.bHandledByMegaLights && OutSortedLights.MegaLightsLightStart == SortedLights.Num())
+		if (SortedLightInfo.SortKey.Fields.bStochasticLighting && OutSortedLights.MegaLightsLightStart == SortedLights.Num())
 		{
 			// Mark the first index that needs to be rendered
 			OutSortedLights.MegaLightsLightStart = LightIndex;
 		}
 
-		if (SortedLightInfo.SortKey.Fields.bHandledByMegaLights && SortedLightInfo.SortKey.Fields.bIsNotSimpleLight && OutSortedLights.MegaLightsSimpleLightsEnd == SortedLights.Num())
+		if (SortedLightInfo.SortKey.Fields.bStochasticLighting && SortedLightInfo.SortKey.Fields.bIsNotSimpleLight && OutSortedLights.MegaLightsSimpleLightsEnd == SortedLights.Num())
 		{
 			// Mark one past the last index of simple lights handled by MegaLights
 			OutSortedLights.MegaLightsSimpleLightsEnd = LightIndex;
 		}
 
-		if ((SortedLightInfo.SortKey.Fields.bIsNotSimpleLight || SortedLightInfo.SortKey.Fields.bHandledByMegaLights) && OutSortedLights.SimpleLightsEnd == SortedLights.Num())
+		if ((SortedLightInfo.SortKey.Fields.bIsNotSimpleLight || SortedLightInfo.SortKey.Fields.bStochasticLighting) && OutSortedLights.SimpleLightsEnd == SortedLights.Num())
 		{
 			// Mark the first index to not be simple
 			OutSortedLights.SimpleLightsEnd = LightIndex;
@@ -1604,7 +1671,7 @@ void FSceneRenderer::GatherAndSortLights(FSortedLightSetSceneInfo& OutSortedLigh
 
 		if ((bDrawShadows || bDrawLightFunction || bLightingChannels) 
 			&& SortedLightInfo.SortKey.Fields.bClusteredDeferredNotSupported
-			&& !SortedLightInfo.SortKey.Fields.bHandledByMegaLights
+			&& !SortedLightInfo.SortKey.Fields.bStochasticLighting
 			&& OutSortedLights.UnbatchedLightStart == SortedLights.Num())
 		{
 			OutSortedLights.UnbatchedLightStart = LightIndex;
@@ -1619,6 +1686,51 @@ void FSceneRenderer::GatherAndSortLights(FSortedLightSetSceneInfo& OutSortedLigh
 	if (OutSortedLights.UnbatchedLightStart > OutSortedLights.MegaLightsLightStart)
 	{
 		OutSortedLights.UnbatchedLightStart = OutSortedLights.MegaLightsLightStart;
+	}
+
+	// Merge onscreen and offscreen lights into WorldSortedLights, while preserving global sort order
+	OutSortedLights.bHasOffscreenLights = OffscreenSortedLights.Num() > 0;
+	if (OutSortedLights.bHasOffscreenLights)
+	{
+		TArray<FSortedLightSceneInfo, SceneRenderingAllocator>& WorldSortedLights = OutSortedLights.WorldSortedLights;
+		const int32 NumWorldLights = SortedLights.Num() + OffscreenSortedLights.Num();
+		WorldSortedLights.Empty(NumWorldLights);
+
+		OutSortedLights.WorldSimpleLightsEnd = NumWorldLights;
+		OutSortedLights.WorldMegaLightsLightStart = NumWorldLights;
+		OutSortedLights.WorldMegaLightsSimpleLightsEnd = NumWorldLights;
+
+		int32 OnscreenIndex = 0;
+		int32 OffscreenIndex = 0;
+		for (int32 LightIndex = 0; LightIndex < NumWorldLights; LightIndex++)
+		{
+			const bool bTakeOffscreen = OnscreenIndex >= SortedLights.Num()
+				|| (OffscreenIndex < OffscreenSortedLights.Num() && FCompareFSortedLightSceneInfo()(OffscreenSortedLights[OffscreenIndex], SortedLights[OnscreenIndex]));
+			const FSortedLightSceneInfo& SortedLightInfo = WorldSortedLights.Add_GetRef(bTakeOffscreen ? OffscreenSortedLights[OffscreenIndex++] : SortedLights[OnscreenIndex++]);
+
+			if (SortedLightInfo.SortKey.Fields.bStochasticLighting && OutSortedLights.WorldMegaLightsLightStart == NumWorldLights)
+			{
+				OutSortedLights.WorldMegaLightsLightStart = LightIndex;
+			}
+
+			if (SortedLightInfo.SortKey.Fields.bStochasticLighting && SortedLightInfo.SortKey.Fields.bIsNotSimpleLight && OutSortedLights.WorldMegaLightsSimpleLightsEnd == NumWorldLights)
+			{
+				OutSortedLights.WorldMegaLightsSimpleLightsEnd = LightIndex;
+			}
+
+			if ((SortedLightInfo.SortKey.Fields.bIsNotSimpleLight || SortedLightInfo.SortKey.Fields.bStochasticLighting) && OutSortedLights.WorldSimpleLightsEnd == NumWorldLights)
+			{
+				OutSortedLights.WorldSimpleLightsEnd = LightIndex;
+			}
+		}
+
+		check(OutSortedLights.WorldMegaLightsSimpleLightsEnd >= OutSortedLights.WorldMegaLightsLightStart);
+	}
+	else
+	{
+		OutSortedLights.WorldSimpleLightsEnd = OutSortedLights.SimpleLightsEnd;
+		OutSortedLights.WorldMegaLightsLightStart = OutSortedLights.MegaLightsLightStart;
+		OutSortedLights.WorldMegaLightsSimpleLightsEnd = OutSortedLights.MegaLightsSimpleLightsEnd;
 	}
 }
 
@@ -1661,7 +1773,11 @@ void FDeferredShadingSceneRenderer::RenderLights(
 		RDG_EVENT_SCOPE(GraphBuilder, "DirectLighting");
 
 		// Update the stencil buffer, marking single/simple/complex Substrate material once for all passes (lights, env., ...)
-		if (ViewFamily.EngineShowFlags.DirectLighting && Substrate::IsSubstrateEnabled() && Substrate::GetStencilPassStage() == Substrate::EStencilPassStage::Standalone)
+		const bool bAnyRasterizedDeferredLight = MegaLightsLightStart > 0;
+		if (ViewFamily.EngineShowFlags.DirectLighting
+			&& bAnyRasterizedDeferredLight
+			&& Substrate::IsSubstrateEnabled()
+			&& Substrate::GetStencilPassStage() == Substrate::EStencilPassStage::Standalone)
 		{
 			Substrate::AddSubstrateStencilPass(GraphBuilder, Scene, Views, SceneTextures, SubstrateSceneData);
 		}
@@ -1706,7 +1822,7 @@ void FDeferredShadingSceneRenderer::RenderLights(
 			{
 			
 			// Update the stencil buffer, marking single/simple/complex Substrate material only if not already done.
-			if (Substrate::IsSubstrateEnabled() && Substrate::GetStencilPassStage() == Substrate::EStencilPassStage::StandaloneAdaptive)
+			if (Substrate::IsSubstrateEnabled() && Substrate::UsesStandaloneStencilPass())
 			{
 				Substrate::AddSubstrateStencilPass(GraphBuilder, Scene, Views, SceneTextures, SubstrateSceneData);
 			}
@@ -1894,7 +2010,13 @@ void FDeferredShadingSceneRenderer::RenderLights(
 
 					if (!SharedScreenShadowMaskTexture || !SharedScreenShadowMaskSubPixelTexture)
 					{
-						const FRDGTextureDesc SharedScreenShadowMaskTextureDesc(FRDGTextureDesc::Create2D(SceneTextures.Config.Extent, PF_B8G8R8A8, FClearValueBinding::White, TexCreate_RenderTargetable | TexCreate_ShaderResource | GFastVRamConfig.ScreenSpaceShadowMask));
+						ETextureCreateFlags TexFlags = ETextureCreateFlags::RenderTargetable | ETextureCreateFlags::ShaderResource | GFastVRamConfig.ScreenSpaceShadowMask;
+						// UAV is needed for VSM DirectWrite to write the shadow mask directly from the projection CS.
+						if (ShadowSceneRenderer.GetVirtualShadowMapArray().HasAnyShadowData())
+						{
+							TexFlags |= ETextureCreateFlags::UAV;
+						}
+						const FRDGTextureDesc SharedScreenShadowMaskTextureDesc(FRDGTextureDesc::Create2D(SceneTextures.Config.Extent, PF_B8G8R8A8, FClearValueBinding::White, TexFlags));
 						
 						if (!SharedScreenShadowMaskTexture && !bElideScreenShadowMask)
 						{
@@ -2290,13 +2412,17 @@ void FDeferredShadingSceneRenderer::RenderLights(
 					}
 					else // (OcclusionType == FOcclusionType::Shadowmap)
 					{					
-						const auto ClearShadowMask = [&](FRDGTextureRef InScreenShadowMaskTexture)
+						FShadowMaskTexture ShadowMask(ScreenShadowMaskTexture);
+						FShadowMaskTexture SubPixelShadowMask(ScreenShadowMaskSubPixelTexture);
+
+						const auto ClearShadowMask = [&](FShadowMaskTexture& InShadowMask)
 						{
 							// Clear light attenuation for local lights with a quad covering their extents
 							const bool bClearLightScreenExtentsOnly = CVarAllowClearLightSceneExtentsOnly.GetValueOnRenderThread() && SortedLightInfo.SortKey.Fields.LightType != LightType_Directional;
 
 							if (bClearLightScreenExtentsOnly)
 							{
+								FRDGTextureRef InScreenShadowMaskTexture = InShadowMask.Get(/*bForWrite*/ false);
 								FRenderTargetParameters* PassParameters = GraphBuilder.AllocParameters<FRenderTargetParameters>();
 								PassParameters->RenderTargets[0] = FRenderTargetBinding(InScreenShadowMaskTexture, ERenderTargetLoadAction::ENoAction);
 
@@ -2331,27 +2457,28 @@ void FDeferredShadingSceneRenderer::RenderLights(
 							}
 							else
 							{
-								AddClearRenderTargetPass(GraphBuilder, InScreenShadowMaskTexture);
+								InShadowMask.Clear(GraphBuilder);
 							}
 						};
 
 						// Skip clearing if it doesn't exist (due to being elided by VSM projection)
-						if (ScreenShadowMaskTexture)
+						if (!ShadowMask.IsNull())
 						{
-							ClearShadowMask(ScreenShadowMaskTexture);
+							ClearShadowMask(ShadowMask);
 						}
-						if (ScreenShadowMaskSubPixelTexture)
+						if (!SubPixelShadowMask.IsNull())
 						{
-							ClearShadowMask(ScreenShadowMaskSubPixelTexture);
+							ClearShadowMask(SubPixelShadowMask);
 						}
 
+						FShadowMaskTexture NullShadowMask {};
 						if (bIsHairPass)
 						{
-							RenderDeferredShadowProjections(GraphBuilder, SceneTextures, &LightSceneInfo, nullptr, ScreenShadowMaskSubPixelTexture);
+							RenderDeferredShadowProjections(GraphBuilder, SceneTextures, &LightSceneInfo, NullShadowMask, SubPixelShadowMask);
 						}
 						else
 						{
-							RenderDeferredShadowProjections(GraphBuilder, SceneTextures, &LightSceneInfo, ScreenShadowMaskTexture, nullptr);
+							RenderDeferredShadowProjections(GraphBuilder, SceneTextures, &LightSceneInfo, ShadowMask, NullShadowMask);
 						}
 					}
 
@@ -2414,7 +2541,7 @@ void FDeferredShadingSceneRenderer::RenderLights(
 				if (bDirectLighting && !bIsHairPass)
 				{
 					// Update the stencil buffer, marking single/simple/complex Substrate material only if not already done.
-					if (Substrate::IsSubstrateEnabled() && Substrate::GetStencilPassStage() == Substrate::EStencilPassStage::StandaloneAdaptive)
+					if (Substrate::IsSubstrateEnabled() && Substrate::UsesStandaloneStencilPass())
 					{
 						Substrate::AddSubstrateStencilPass(GraphBuilder, Scene, Views, SceneTextures, SubstrateSceneData);
 					}
@@ -2505,6 +2632,12 @@ void FDeferredShadingSceneRenderer::RenderLights(
 
 		if (Substrate::IsSubstrateEnabled() && IsExperimentalToonUnifiedDiffuseEnabled())
 		{
+			// Update the stencil buffer, marking single/simple/complex Substrate material only if not already done.
+			if (Substrate::UsesStandaloneStencilPass())
+			{
+				Substrate::AddSubstrateStencilPass(GraphBuilder, Scene, Views, SceneTextures, SubstrateSceneData);
+			}
+
 			for (int32 ViewIndex = 0, ViewCount = Views.Num(); ViewIndex < ViewCount; ++ViewIndex)
 			{
 				FViewInfo& View = Views[ViewIndex];
@@ -3152,7 +3285,7 @@ static void RenderLight(
 	const ELightComponentType LightType = (ELightComponentType)LightProxy->GetLightType();
 	const bool bIsRadial = LightType != LightType_Directional;
 	const bool bUseVirtualShadowMapMask = VirtualShadowMapId != INDEX_NONE && ShadowMaskBits;
-	const bool bNeedComplexTransmittanceSupport = View.HairCardsMeshElements.Num() && FDeferredLightPS::SupportsHairComplexTransmittance(View.GetShaderPlatform());
+	const bool bNeedComplexTransmittanceSupport = (View.HairCardsMeshElements.Num() > 0 || IsHairComplexTransmittanceEnabled(View.GetShaderPlatform())) && FDeferredLightPS::SupportsHairComplexTransmittance(View.GetShaderPlatform());
 
 	const bool bSupportAnisotropyPermutation = ShouldRenderAnisotropicLighting(View);
 
@@ -3760,7 +3893,7 @@ static void InternalRenderSimpleLightsStandardDeferred(
 		SortedLightSet.SimpleLights.InstanceData[0], // Use a dummy light to create the PassParameter buffer. The light data will be
 		FVector(0, 0, 0));		  // update dynamically with the pass light loop for efficiency purpose
 
-	const bool bNeedComplexTransmittanceSupport = View.HairCardsMeshElements.Num() && FDeferredLightPS::SupportsHairComplexTransmittance(View.GetShaderPlatform());
+	const bool bNeedComplexTransmittanceSupport = (View.HairCardsMeshElements.Num() > 0 || IsHairComplexTransmittanceEnabled(View.GetShaderPlatform())) && FDeferredLightPS::SupportsHairComplexTransmittance(View.GetShaderPlatform());
 
 	FDeferredLightPS::FPermutationDomain PermutationVector;
 	PermutationVector.Set< FDeferredLightPS::FSourceShapeDim >(ELightSourceShape::Capsule);
@@ -3863,7 +3996,7 @@ void FDeferredShadingSceneRenderer::RenderSimpleLightsStandardDeferred(
 	INC_DWORD_STAT_BY(STAT_NumLightsUsingStandardDeferred, NumSimpleLights);
 
 	// Update the stencil buffer, marking single/simple/complex Substrate material only if not already done.
-	if (Substrate::IsSubstrateEnabled() && Substrate::GetStencilPassStage() == Substrate::EStencilPassStage::StandaloneAdaptive)
+	if (Substrate::IsSubstrateEnabled() && Substrate::UsesStandaloneStencilPass())
 	{
 		Substrate::AddSubstrateStencilPass(GraphBuilder, Scene, Views, SceneTextures, SubstrateSceneData);
 	}
@@ -3909,22 +4042,45 @@ void FDeferredShadingSceneRenderer::RenderSimpleLightsStandardDeferred(
 	}
 }
 
-class FCopyStencilToLightingChannelsPS : public FGlobalShader
+class FCopyStencilToLightingChannelsCS : public FGlobalShader
 {
 public:
-	DECLARE_GLOBAL_SHADER(FCopyStencilToLightingChannelsPS);
-	SHADER_USE_PARAMETER_STRUCT(FCopyStencilToLightingChannelsPS, FGlobalShader);
+	DECLARE_GLOBAL_SHADER(FCopyStencilToLightingChannelsCS);
+	SHADER_USE_PARAMETER_STRUCT(FCopyStencilToLightingChannelsCS, FGlobalShader);
 
 	class FNaniteCompositeDim : SHADER_PERMUTATION_BOOL("NANITE_COMPOSITE");
 	using FPermutationDomain = TShaderPermutationDomain<FNaniteCompositeDim>;
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
+		SHADER_PARAMETER(uint32, bStencilHasCastShadowBit)
 		SHADER_PARAMETER_STRUCT_INCLUDE(FViewShaderParameters, View)
 		SHADER_PARAMETER_RDG_TEXTURE_SRV(Texture2D<float>, SceneStencilTexture)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D<uint>, NaniteShadingMask)
-		SHADER_PARAMETER(uint32, bStencilHasCastShadowBit)
-		RENDER_TARGET_BINDING_SLOTS()
+		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<uint>, RWLightingChannels)
 	END_SHADER_PARAMETER_STRUCT()
+
+	static FIntPoint GetGroupSize(EShaderPlatform ShaderPlatform)
+	{
+		switch (FDataDrivenShaderPlatformInfo::GetThreadGroupSizeMode(ShaderPlatform))
+		{
+		default:
+		case 0:
+			return FIntPoint(8, 8);
+		case 1:
+			return FIntPoint(16, 8);
+		}
+	}
+
+	static FIntPoint GetTexelsPerThread(const FIntPoint& GroupSize)
+	{
+		return FIntPoint(2, GroupSize.X / GroupSize.Y * 2);
+	}
+
+	static FIntPoint GetTileSize(EShaderPlatform ShaderPlatform)
+	{
+		const FIntPoint GroupSize = GetGroupSize(ShaderPlatform);
+		return GroupSize * GetTexelsPerThread(GroupSize);
+	}
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
@@ -3941,12 +4097,18 @@ public:
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
 	{
 		FGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
+
+		const FIntPoint GroupSize = GetGroupSize(Parameters.Platform);
+		const FIntPoint TexelsPerThread = GetTexelsPerThread(GroupSize);
 		OutEnvironment.SetDefine(TEXT("STENCIL_LIGHTING_CHANNELS_SHIFT"), STENCIL_LIGHTING_CHANNELS_BIT_ID);
-		OutEnvironment.SetRenderTargetOutputFormat(0, PF_R16_UINT);
+		OutEnvironment.SetDefine(TEXT("THREADGROUP_SIZE_X"), GroupSize.X);
+		OutEnvironment.SetDefine(TEXT("THREADGROUP_SIZE_Y"), GroupSize.Y);
+		OutEnvironment.SetDefine(TEXT("TEXELS_PER_THREAD_X"), TexelsPerThread.X);
+		OutEnvironment.SetDefine(TEXT("TEXELS_PER_THREAD_Y"), TexelsPerThread.Y);
 	}
 };
 
-IMPLEMENT_GLOBAL_SHADER(FCopyStencilToLightingChannelsPS, "/Engine/Private/DownsampleDepthPixelShader.usf", "CopyStencilToLightingChannelsPS", SF_Pixel);
+IMPLEMENT_GLOBAL_SHADER(FCopyStencilToLightingChannelsCS, "/Engine/Private/DownsampleDepthPixelShader.usf", "CopyStencilToLightingChannelsCS", SF_Compute);
 
 FRDGTextureRef FDeferredShadingSceneRenderer::CopyStencilToLightingChannelTexture(
 	FRDGBuilder& GraphBuilder,
@@ -3973,21 +4135,22 @@ FRDGTextureRef FDeferredShadingSceneRenderer::CopyStencilToLightingChannelTextur
 		{
 			check(SceneStencilTexture && SceneStencilTexture->Desc.Texture);
 			const FIntPoint TextureExtent = SceneStencilTexture->Desc.Texture->Desc.Extent;
-			const FRDGTextureDesc Desc = FRDGTextureDesc::Create2D(TextureExtent, PF_R8_UINT, FClearValueBinding::None, TexCreate_RenderTargetable | TexCreate_ShaderResource);
+			const FRDGTextureDesc Desc = FRDGTextureDesc::Create2D(TextureExtent, PF_R8_UINT, FClearValueBinding::None, TexCreate_UAV | TexCreate_ShaderResource);
 			LightingChannelsTexture = GraphBuilder.CreateTexture(Desc, TEXT("LightingChannels"));
 		}
 
-		const ERenderTargetLoadAction LoadAction = ERenderTargetLoadAction::ENoAction;
-
+		FRDGTextureUAVRef LightingChannelsUAV = GraphBuilder.CreateUAV(LightingChannelsTexture, ERDGUnorderedAccessViewFlags::SkipBarrier);
 		const bool bNaniteComposite = NaniteShadingMasks.Num() == Views.Num();
 
 		for (int32 ViewIndex = 0, ViewCount = Views.Num(); ViewIndex < ViewCount; ++ViewIndex)
 		{
 			const FViewInfo& View = Views[ViewIndex];
-			RDG_GPU_MASK_SCOPE(GraphBuilder, View.GPUMask);
 
-			auto* PassParameters = GraphBuilder.AllocParameters<FCopyStencilToLightingChannelsPS::FParameters>();
-			PassParameters->RenderTargets[0] = FRenderTargetBinding(LightingChannelsTexture, View.DecayLoadAction(LoadAction));
+			RDG_GPU_MASK_SCOPE(GraphBuilder, View.GPUMask);
+			RDG_EVENT_SCOPE_CONDITIONAL(GraphBuilder, ViewCount > 1, "View%d", ViewIndex);
+
+			auto* PassParameters = GraphBuilder.AllocParameters<FCopyStencilToLightingChannelsCS::FParameters>();
+			PassParameters->RWLightingChannels = LightingChannelsUAV;
 			PassParameters->SceneStencilTexture = SceneStencilTexture;
 			PassParameters->NaniteShadingMask = bNaniteComposite ? NaniteShadingMasks[ViewIndex] : nullptr;
 			PassParameters->View = View.GetShaderParameters();
@@ -3996,13 +4159,16 @@ FRDGTextureRef FDeferredShadingSceneRenderer::CopyStencilToLightingChannelTextur
 			const static bool bSubstrateDGufferPassEnabled = Substrate::IsSubstrateEnabled() && Substrate::IsDBufferPassEnabled(GShaderPlatformForFeatureLevel[FeatureLevel]);
 			PassParameters->bStencilHasCastShadowBit = bSubstrateDGufferPassEnabled ? 0 : 1;
 
-			const FScreenPassTextureViewport Viewport(LightingChannelsTexture, View.ViewRect);
+			FCopyStencilToLightingChannelsCS::FPermutationDomain PermutationVector;
+			PermutationVector.Set<FCopyStencilToLightingChannelsCS::FNaniteCompositeDim>(PassParameters->NaniteShadingMask != nullptr);
+			TShaderMapRef<FCopyStencilToLightingChannelsCS> ComputeShader(View.ShaderMap, PermutationVector);
 
-			FCopyStencilToLightingChannelsPS::FPermutationDomain PermutationVector;
-			PermutationVector.Set<FCopyStencilToLightingChannelsPS::FNaniteCompositeDim>(PassParameters->NaniteShadingMask != nullptr);
-			TShaderMapRef<FCopyStencilToLightingChannelsPS> PixelShader(View.ShaderMap, PermutationVector);
-
-			AddDrawScreenPass(GraphBuilder, RDG_EVENT_NAME("CopyStencilToLightingChannels View%d", ViewIndex), View, Viewport, Viewport, PixelShader, PassParameters);
+			FComputeShaderUtils::AddPass(
+				GraphBuilder,
+				RDG_EVENT_NAME("CopyStencilToLightingChannels ShadingMask=%d", PassParameters->NaniteShadingMask ? 1 : 0),
+				ComputeShader,
+				PassParameters,
+				FComputeShaderUtils::GetGroupCount(View.ViewRect.Size(), FCopyStencilToLightingChannelsCS::GetTileSize(View.GetShaderPlatform())));
 		}
 	}
 
@@ -4129,6 +4295,7 @@ void DeferredLightGlobalPSOCollector(const FSceneTexturesConfig& SceneTexturesCo
 
 	FShaderType* ShaderType = FShaderType::GetShaderTypeByName(FDeferredLightPS::GetStaticType().GetName());
 	FGlobalShaderType* GlobalShaderType = ShaderType->GetGlobalShaderType();
+	UE_GLOBAL_SHADER_REQUEST_SUPPRESS_SCOPE(); // global shader request record: a PSO precache enumeration, not a request
 	for (int32 PermutationId = 0; PermutationId < GlobalShaderType->GetPermutationCount(); PermutationId++)
 	{
 		if (GlobalShaderType->ShouldCompilePermutation(ShaderPlatform, PermutationId, PermutationFlags) &&

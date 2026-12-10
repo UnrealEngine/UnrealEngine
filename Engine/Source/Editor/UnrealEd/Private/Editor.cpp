@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 
 #include "Editor.h"
@@ -109,19 +110,19 @@ FEditorDelegates::FOnEditorModeTransitioned				FEditorDelegates::EditorModeEnter
 FEditorDelegates::FOnEditorModeTransitioned				FEditorDelegates::EditorModeExit;
 FEditorDelegates::FOnEditorModeIDTransitioned			FEditorDelegates::EditorModeIDEnter;
 FEditorDelegates::FOnEditorModeIDTransitioned			FEditorDelegates::EditorModeIDExit;
-FEditorDelegates::FOnPIEEvent							FEditorDelegates::StartPIE;
-FEditorDelegates::FOnPIEEvent							FEditorDelegates::PreBeginPIE;
-FEditorDelegates::FOnPIEEvent							FEditorDelegates::BeginPIE;
-FEditorDelegates::FOnPIEEvent							FEditorDelegates::PrePIEEnded;
-FEditorDelegates::FOnPIEEvent							FEditorDelegates::PostPIEStarted;
-FEditorDelegates::FOnPIEEvent							FEditorDelegates::EndPIE;
-FEditorDelegates::FOnPIEEvent							FEditorDelegates::ShutdownPIE;
-FEditorDelegates::FOnPIEEvent							FEditorDelegates::PausePIE;
-FEditorDelegates::FOnPIEEvent							FEditorDelegates::ResumePIE;
-FEditorDelegates::FOnPIEEvent							FEditorDelegates::SingleStepPIE;
-FEditorDelegates::FOnPIEEvent							FEditorDelegates::OnPreSwitchBeginPIEAndSIE;
-FEditorDelegates::FOnPIEEvent							FEditorDelegates::OnSwitchBeginPIEAndSIE;
-FSimpleMulticastDelegate								FEditorDelegates::CancelPIE;
+FEditorDelegates::FOnPIEEvent&						FEditorDelegates::StartPIE = UE::Editor::PIE::OnStart;
+FEditorDelegates::FOnPIEEvent&						FEditorDelegates::PreBeginPIE = UE::Editor::PIE::OnPreBegin;
+FEditorDelegates::FOnPIEEvent&						FEditorDelegates::BeginPIE = UE::Editor::PIE::OnBegin;
+FEditorDelegates::FOnPIEEvent&						FEditorDelegates::PrePIEEnded = UE::Editor::PIE::OnPreEnd;
+FEditorDelegates::FOnPIEEvent&						FEditorDelegates::PostPIEStarted = UE::Editor::PIE::OnPostStarted;
+FEditorDelegates::FOnPIEEvent&						FEditorDelegates::EndPIE = UE::Editor::PIE::OnEnd;
+FEditorDelegates::FOnPIEEvent&						FEditorDelegates::ShutdownPIE = UE::Editor::PIE::OnShutdown;
+FEditorDelegates::FOnPIEEvent&						FEditorDelegates::PausePIE = UE::Editor::PIE::OnPause;
+FEditorDelegates::FOnPIEEvent&						FEditorDelegates::ResumePIE = UE::Editor::PIE::OnResume;
+FEditorDelegates::FOnPIEEvent&						FEditorDelegates::SingleStepPIE = UE::Editor::PIE::OnSingleStep;
+FEditorDelegates::FOnPIEEvent&						FEditorDelegates::OnPreSwitchBeginPIEAndSIE = UE::Editor::PIE::OnPreSwitchPIEandSIE;
+FEditorDelegates::FOnPIEEvent&						FEditorDelegates::OnSwitchBeginPIEAndSIE = UE::Editor::PIE::OnSwitchPIEandSIE;
+FSimpleMulticastDelegate&							FEditorDelegates::CancelPIE = UE::Editor::PIE::OnCancel;
 FEditorDelegates::FOnStandaloneLocalPlayEvent			FEditorDelegates::BeginStandaloneLocalPlay;
 FSimpleMulticastDelegate								FEditorDelegates::PropertySelectionChange;
 FSimpleMulticastDelegate								FEditorDelegates::PostLandscapeLayerUpdated;
@@ -359,6 +360,16 @@ UE::Interchange::FAssetImportResultRef FReimportManager::ReimportAsync(UObject* 
 		bool bValidSourceFilename = false;
 		TArray<FString> SourceFilenames;
 
+		// A handler can prompt from CanReimport, so it needs the caller's automated flag before it is asked.
+		auto CanHandlerReimport = [Obj, bAutomated](FReimportHandler* Handler, TArray<FString>& OutFilenames)
+		{
+			const bool bOriginalAutomated = Handler->IsAutomatedReimport();
+			Handler->SetAutomatedReimport(bAutomated);
+			const bool bCanReimport = Handler->CanReimport(Obj, OutFilenames);
+			Handler->SetAutomatedReimport(bOriginalAutomated);
+			return bCanReimport;
+		};
+
 		FReimportHandler *CanReimportHandler = SpecifiedReimportHandler;
 		if (CanReimportHandler)
 		{
@@ -370,7 +381,7 @@ UE::Interchange::FAssetImportResultRef FReimportManager::ReimportAsync(UObject* 
 				{
 					SourceFilenames.Empty();
 					Handlers[HandlerIndex]->SetPreferredReimportPath(PreferredReimportFile);
-					if (Handlers[HandlerIndex]->CanReimport(Obj, SourceFilenames))
+					if (CanHandlerReimport(Handlers[HandlerIndex], SourceFilenames))
 					{
 						CanReimportHandler = Handlers[HandlerIndex];
 						break;
@@ -378,7 +389,7 @@ UE::Interchange::FAssetImportResultRef FReimportManager::ReimportAsync(UObject* 
 				}
 			};
 
-		if (CanReimportHandler == nullptr || !CanReimportHandler->CanReimport(Obj, SourceFilenames))
+		if (CanReimportHandler == nullptr || !CanHandlerReimport(CanReimportHandler, SourceFilenames))
 		{
 			TryToSetCanReimportHandler();
 		}
@@ -542,7 +553,7 @@ UE::Interchange::FAssetImportResultRef FReimportManager::ReimportAsync(UObject* 
 							{
 								Handlers[NewFileHandlerIndex]->SetPreferredReimportPath(PreferredReimportFile);
 							}
-							if (Handlers[NewFileHandlerIndex]->CanReimport(Obj, SourceFilenames))
+							if (CanHandlerReimport(Handlers[NewFileHandlerIndex], SourceFilenames))
 							{
 								CanReimportHandler = Handlers[NewFileHandlerIndex];
 								break;
@@ -555,7 +566,7 @@ UE::Interchange::FAssetImportResultRef FReimportManager::ReimportAsync(UObject* 
 				{
 					// Make sure SourceFilenames reflects the source filenames in Obj
 					SourceFilenames.Empty();
-					if ( CanReimportHandler->CanReimport(Obj, SourceFilenames) )
+					if (CanHandlerReimport(CanReimportHandler, SourceFilenames))
 					{
 						check( SourceFilenames.Num() > 0 );
 

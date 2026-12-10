@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 #include "WebSocket.h"
 #include "WebSocketNetworkingPrivate.h" // IWYU pragma: keep
 
@@ -83,7 +84,7 @@ FWebSocket::FWebSocket(
 	Wsi = lws_client_connect_via_info(&ConnectInfo);
 	check(Wsi);
 
-#else // ! USE_LIBWEBSOCKET -- HTML5 uses BSD network API
+#else // ! USE_LIBWEBSOCKET -- Wasm uses BSD network API
 
 	SockFd = socket(PF_INET, SOCK_STREAM, IPPROTO_TCP);
 	if (SockFd == -1)
@@ -122,7 +123,7 @@ FWebSocket::FWebSocket(
 	RemoteAddr.sin_family = AF_INET;
 	RemoteAddr.sin_port = htons(ServerAddress.GetPort());
 
-#if !USE_LIBWEBSOCKET // HTML5 uses BSD network API
+#if !USE_LIBWEBSOCKET // Wasm uses BSD network API
 	int Ret = connect(SockFd, (struct sockaddr *)&RemoteAddr, sizeof(RemoteAddr));
 	UE_LOGF(LogWebSocketNetworking, Warning, " Connect socket returned %d to %ls. Error Code: %d", Ret, *ServerAddress.ToString(false), ((Ret != 0) ? errno : 0));
 #endif
@@ -229,7 +230,7 @@ FString FWebSocket::LocalEndPoint(bool bAppendPort)
 #endif
 
 	return remote;
-#else // ! USE_LIBWEBSOCKET -- HTML5 uses BSD network API
+#else // ! USE_LIBWEBSOCKET -- Wasm uses BSD network API
 	// NOTE: there's no way to get this info from browsers...
 	// return generic localhost without port #
 	return FString(TEXT("127.0.0.1"));
@@ -280,7 +281,7 @@ void FWebSocket::HandlePacket()
 	if (!IsServerSide)
 		lws_callback_on_writable_all_protocol(Context, &Protocols[0]);
 
-#else // ! USE_LIBWEBSOCKET -- HTML5 uses BSD network API
+#else // ! USE_LIBWEBSOCKET -- Wasm uses BSD network API
 
 	fd_set Fdr;
 	fd_set Fdw;
@@ -300,7 +301,7 @@ void FWebSocket::HandlePacket()
 
 	if (FD_ISSET(SockFd, &Fdr)) {
 		// we can read!
-		OnRawRecieve(NULL, NULL);
+		OnRawReceive(NULL, NULL);
 	}
 
 	if (FD_ISSET(SockFd, &Fdw)) {
@@ -365,7 +366,7 @@ void FWebSocket::OnReceive(void* Data, uint32 Size)
 #endif
 }
 
-void FWebSocket::OnRawRecieve(void* Data, uint32 Size)
+void FWebSocket::OnRawReceive(void* Data, uint32 Size)
 {
 #if USE_LIBWEBSOCKET
 
@@ -384,7 +385,7 @@ void FWebSocket::OnRawRecieve(void* Data, uint32 Size)
 		}
 	}
 
-#else // ! USE_LIBWEBSOCKET -- HTML5 uses BSD network API
+#else // ! USE_LIBWEBSOCKET -- Wasm uses BSD network API
 
 	// browser was crashing when using ReceiveBuffer...
 
@@ -447,7 +448,7 @@ void FWebSocket::OnRawWebSocketWritable(WebSocketInternal* wsi)
 
 	check(Wsi == wsi);
 
-#else // ! USE_LIBWEBSOCKET -- HTML5 uses BSD network API
+#else // ! USE_LIBWEBSOCKET -- Wasm uses BSD network API
 
 	uint32 TotalDataSize = Packet.Num();
 	uint32 DataToSend = TotalDataSize;
@@ -494,7 +495,7 @@ FWebSocket::~FWebSocket()
 		Protocols = NULL;
 	}
 
-#else // ! USE_LIBWEBSOCKET -- HTML5 uses BSD network API
+#else // ! USE_LIBWEBSOCKET -- Wasm uses BSD network API
 
 	close(SockFd);
 
@@ -529,7 +530,7 @@ static int unreal_networking_client(
 	case LWS_CALLBACK_CLIENT_RECEIVE:
 		{
 			// push it on the socket.
-			Socket->OnRawRecieve(In, (uint32)Len);
+			Socket->OnRawReceive(In, (uint32)Len);
 			check(Socket->Wsi == Wsi);
 			lws_set_timeout(Wsi, NO_PENDING_TIMEOUT, 0);
 			break;

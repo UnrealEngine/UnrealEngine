@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -11,7 +12,10 @@
 
 class IDetailLayoutBuilder;
 class UBlendSpace;
+class UBlendSpaceController;
 class UAnimGraphNode_BlendSpaceGraphBase;
+enum class EBlendSpaceNotifyType : uint8;
+struct FBlendSpaceNotifyPayload;
 
 class FBlendSpaceDetails : public IDetailCustomization, public FEditorUndoClient
 {
@@ -36,10 +40,13 @@ private:
 	FReply HandleClearSamples();
 	FReply HandleAnalyzeSamples();
 	void HandleAnalysisFunctionChanged(int32 AxisIndex, TSharedPtr<FString> NewItem);
+	void HandleBlendSpaceModified(UBlendSpace* InBlendSpace, EBlendSpaceNotifyType NotifyType, const FBlendSpaceNotifyPayload& Payload);
 	void RefreshDetails() const;
+	UBlendSpaceController& GetController() const;
 
 	IDetailLayoutBuilder* Builder;
 	UBlendSpace* BlendSpace;
+	TWeakObjectPtr<UBlendSpaceController> Controller;
 	TWeakObjectPtr<UAnimGraphNode_BlendSpaceGraphBase> BlendSpaceNode;
 	TArray<TSharedPtr<FString>> AnalysisFunctionNames[3];
 };

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 using AutomationTool;
 using EpicGames.Core;
 using Microsoft.Extensions.Logging;
@@ -245,7 +246,7 @@ public static class RemoteWinSupport
 
 	public static string GetTargetDeviceName(string DeviceName)
 	{
-		string[] Tokens = DeviceName.Split(['@', ' ', '(']); // 'platform@devicename (extra)'   or '@device (extra)' or just 'device'
+		string[] Tokens = DeviceName.Split('@'); // 'platform@devicename'   or '@device' or just 'device'
 		if (Tokens.Length > 1)
 		{
 			return Tokens[1];
@@ -256,7 +257,7 @@ public static class RemoteWinSupport
 
 	private static UnrealTargetPlatform GetTargetDevicePlatform(string DeviceName, UnrealTargetPlatform DefaultPlatform)
 	{
-		string[] Tokens = DeviceName.Split(['@', ' ', '(']); // 'platform@devicename (extra)'   or '@device (extra)' or just 'device'
+		string[] Tokens = DeviceName.Split('@'); // 'platform@devicename'   or '@device' or just 'device'
 		if (Tokens.Length > 1)
 		{
 			if (Tokens[0] == "Windows")

@@ -1,4 +1,5 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -97,6 +98,12 @@ struct FRetargetOpPropertyOverride
 	
 	/** validate that this property exists and is accessible */
 	bool IsValid(const UScriptStruct* InSettingsStruct) const;
+
+	/** Property paths store property names as strings, which CoreRedirects do not touch. This rewrites the stored path so that any
+	 * property that was renamed (see the PropertyRedirects in DefaultIKRig.ini) uses its new name.
+	 * @param InSettingsStruct	the op settings struct the path is relative to
+	 * @return true if the path was changed */
+	UE_API bool RedirectRenamedProperties(const UStruct* InSettingsStruct);
 
 	/** return true if the given property path is at the default value */
 	UE_API static bool IsStructPropertyAtDefault(const UScriptStruct* InStruct, uint8* InStructData, const FString& InPropertyPath);
@@ -206,6 +213,11 @@ struct FRetargetOpOverrides
 	/** * returns the total count of properties currently overridden for this operation. 
 	 */
 	UE_API int32 GetNumPropertyOverrides() const;
+
+	/** Upgrade the stored property paths of any property that was renamed (see FRetargetOpPropertyOverride::RedirectRenamedProperties)
+	 * @param InSettingsStruct	the settings struct of the op these overrides apply to
+	 * @return true if any path was changed */
+	UE_API bool RedirectRenamedProperties(const UStruct* InSettingsStruct);
 
 	/** Get the version of the values stored for this op (incremented on edit) */
 	int32 GetValueVersion() const { return Version; }

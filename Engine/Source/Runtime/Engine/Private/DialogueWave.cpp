@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Sound/DialogueWave.h"
 
@@ -589,7 +590,8 @@ void UDialogueWave::PostEditChangeChainProperty(FPropertyChangedChainEvent& Prop
 {
 	Super::PostEditChangeChainProperty(PropertyChangedEvent);
 
-	int32 NewArrayIndex = PropertyChangedEvent.GetArrayIndex(TEXT("ContextMappings"));
+	static const FProperty* ContextMappingsProperty = UDialogueWave::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UDialogueWave, ContextMappings));
+	int32 NewArrayIndex = PropertyChangedEvent.GetArrayIndex(ContextMappingsProperty);
 
 	if (ContextMappings.IsValidIndex(NewArrayIndex))
 	{

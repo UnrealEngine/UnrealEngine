@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "CinePrestreamingRecorderSetting.h"
 
@@ -408,12 +409,12 @@ void UCinePrestreamingRecorderSetting::ModifyTargetSequences(const TArray<FMovie
 		// Remove any existing sections, as they may point to an old object, or have the wrong length, etc.
 		while (PrestreamingTrack->GetAllSections().Num() > 0)
 		{
-			PrestreamingTrack->RemoveSectionAt(0);
+			PrestreamingTrack->UMovieSceneTrack::RemoveSectionAt(0);
 		}
 
 		// Now create a new section to configure
 		UMovieSceneCinePrestreamingSection* Section = Cast<UMovieSceneCinePrestreamingSection>(PrestreamingTrack->CreateNewSection());
-		PrestreamingTrack->AddSection(*Section);
+		PrestreamingTrack->UMovieSceneTrack::AddSection(*Section);
 
 		Section->SetPrestreamingAsset(Data.StreamingData);
 		Section->SetRange(Data.Range);

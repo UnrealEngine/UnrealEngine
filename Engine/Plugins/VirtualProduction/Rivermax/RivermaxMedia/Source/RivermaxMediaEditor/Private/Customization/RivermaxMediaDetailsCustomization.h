@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -21,5 +22,5 @@ public:
 private:
 
 	/** Shows up a path selection dialog and exports SDP there. Currently only works in Media Output and not in ndisplay. */
-	FReply OnExportSDP(URivermaxMediaOutput* Output);
+	FReply OnExportSDP(TWeakObjectPtr<URivermaxMediaOutput> WeakOutput);
 };

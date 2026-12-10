@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -41,10 +42,6 @@ struct FOpenExrWrapperTmvEncoderOptions : public FTmvMediaEncoderOptions
 	/** Height of a tile in pixels. If 0, then do not make tiles. */
 	UPROPERTY(EditAnywhere, Category = Tiles, meta = (EditCondition = "bEnableTiling", ClampMin = "0.0"))
 	int32 TileSizeY = 256;
-
-	/** Number of worker thread to encode tiles (0 = automatically use the available number of cores). */
-	UPROPERTY(EditAnywhere, Category = "Advanced", meta = (ClampMin = "0.0"))
-	int32 NumThreads = 0;
 
 	/** 
 	* This option removes alpha channel.

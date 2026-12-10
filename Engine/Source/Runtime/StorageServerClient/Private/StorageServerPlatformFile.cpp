@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "StorageServerPlatformFile.h"
 #include "Algo/Replace.h"
@@ -723,11 +724,18 @@ public:
 				Entry.Buffer.SetNum(BytesRead);
 				FMemory::Memcpy(Entry.Buffer.GetData(), TempBuffer.GetData(), BytesRead);
 
-				ensure(Entry.TryReadFromCache(FilePos, Destination, BytesToRead, BytesRead));
+				if (ensure(Entry.TryReadFromCache(FilePos, Destination, BytesToRead, BytesRead)))
+				{
+					if (ensure(BytesToRead == 0))
+					{
+						return;
+					}
+					// Failure; Cached some but not all bytes. Caller can detect the failure by checking (BytesToRead == 0)
+				}
 			}
 		}
 
-		check(BytesToRead == 0);
+		// Failure; Could not cache all bytes. Caller can detect the failure by checking (BytesToRead == 0)
 	}
 
 private:
@@ -1179,9 +1187,11 @@ bool FStorageServerPlatformFile::ShouldBeUsed(IPlatformFile* Inner, const TCHAR*
 					{
 						if (FString RemoteHostNameStr = RemoteHostName->AsString(); !RemoteHostNameStr.IsEmpty())
 						{
-#if PLATFORM_IOS
+							// The Bonjour name is only reachable from an Apple device tethered to that Mac, so
+							// everywhere else it is dropped rather than handed on as a resolvable host address.
 							if (RemoteHostNameStr.StartsWith("macserver://"))
 							{
+#if PLATFORM_IOS
 								FString MacHostName = RemoteHostNameStr.RightChop(12);
 								if (!MacHostName.IsEmpty())
 								{
@@ -1192,10 +1202,9 @@ bool FStorageServerPlatformFile::ShouldBeUsed(IPlatformFile* Inner, const TCHAR*
 									// Some macs drop the ".local", so try that as well, but as a last resort
 									HostAddrs.Add(MacHostName);
 								}
+#endif
 							}
-							else
-#endif 
-							if (RemoteHostNameStr.StartsWith("hostname://"))
+							else if (RemoteHostNameStr.StartsWith("hostname://"))
 							{
 								HostNames.Add(RemoteHostNameStr);
 							}

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -91,6 +92,7 @@ public:
 	virtual const FSlateBrush* GetIconBrush() const override;
 	virtual TSubclassOf<UMovieSceneCommonAnimationTrack> GetTrackClass() const override;
 	virtual bool ShouldActivateSkeletalAnimEditMode() const override { return false; }
+	virtual int32 GetAssetDropPriority() const override { return 0; }
 	virtual void BuildTrackContextMenu(FMenuBuilder& MenuBuilder, UMovieSceneTrack* Track) override;
 
 	// IMovieSceneAnimMixerItemMenuProvider interface
@@ -126,9 +128,6 @@ private:
 	static void UnregisterMakeSectionInterfaceCallback(const UClass* SectionClass);
 
 public:
-	// Filter state for Bake To Control Rig (passed by ref to shared helpers; public for layer model access)
-	bool bFilterAssetBySkeleton = true;
-
 	static TMap<const UClass*, FOnMakeSectionInterfaceDelegate> MakeSectionInterfaceCallbacks;
 	TUniquePtr<FMixerLinkedAnimTrackProvider> MixerLinkedAnimProvider;
 };

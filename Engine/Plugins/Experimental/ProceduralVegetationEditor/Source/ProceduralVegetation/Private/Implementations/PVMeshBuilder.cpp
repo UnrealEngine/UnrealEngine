@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "PVMeshBuilder.h"
 
@@ -6,6 +7,7 @@
 
 #include "ProceduralVegetationModule.h"
 #include "Algo/MaxElement.h"
+#include "Async/ParallelFor.h"
 #include "Facades/PVBoneFacade.h"
 #include "Facades/PVBranchFacade.h"
 #include "Facades/PVBudVectorsFacade.h"
@@ -89,6 +91,7 @@ void FPVMeshBuilder::GenerateGeometryCollection(const FManagedArrayCollection& I
 	PV::AttributesHelper::ComputePointMainTrunkGradient(OutGeometryCollection);
 
 	MeshBuilderParams.MaterialDetails.ApplyMaterialSettings(OutGeometryCollection);
+	ComputeEffectiveRadiusAttribute(OutGeometryCollection, InPlantProfileCollection, MeshBuilderParams);
 	GetLocalDynamicMeshData(OutGeometryCollection, InPlantProfileCollection, MeshBuilderParams, MeshesDataCollection);
 
 	uint32 VertexCount = 0;
@@ -1093,6 +1096,130 @@ void FPVMeshBuilder::TriangulateRings(const TArray<int32>& PreviousIndices, cons
 			++InOutPolyGroupIndex;
 		}
 	}
+}
+
+namespace PV::MeshBuilder::Internal
+{
+	constexpr int32 MinParallelBranchBatchSize = 8;
+
+	float ComputeProfileEffectiveRadius(const float InScale, const float InProfileFallOff, const TConstArrayView<float> InProfileMultipliers)
+	{
+		double MeanRadiusSquared = 0.0;
+
+		for (const float ProfileMultiplier : InProfileMultipliers)
+		{
+			const float SampleMultiplier = FMath::Lerp(1.0f, ProfileMultiplier, InProfileFallOff);
+			MeanRadiusSquared += FMath::Square(InScale * SampleMultiplier);
+		}
+
+		return FMath::Sqrt(static_cast<float>(MeanRadiusSquared / static_cast<double>(InProfileMultipliers.Num())));
+	}
+}
+
+void FPVMeshBuilder::ComputeEffectiveRadiusAttribute(FManagedArrayCollection& Collection, const FManagedArrayCollection& InPlantProfileCollection, const FPVMeshBuilderParams& MeshBuilderParams)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(FPVMeshBuilder::ComputeEffectiveRadiusAttribute);
+
+	using namespace PV::MeshBuilder::Internal;
+
+	const PV::FPointEffectiveRadiusAttributeView EffectiveRadiusAttribute = PV::FPointEffectiveRadiusAttribute::AddAttribute(Collection);
+	const PV::FBranchRootEffectiveRadiusAttributeView BranchRootEffectiveRadiusAttribute = PV::FBranchRootEffectiveRadiusAttribute::AddAttribute(Collection);
+
+	const FManagedArrayCollection& ReadOnlyCollection = Collection;
+	const PV::FPointScaleAttributeConstView PointScaleAttribute = PV::FPointScaleAttribute::GetAttribute(ReadOnlyCollection);
+	const PV::FPointLengthFromRootAttributeConstView LengthFromRootAttribute = PV::FPointLengthFromRootAttribute::GetAttribute(ReadOnlyCollection);
+	const PV::FBranchPointsAttributeConstView BranchPointsAttribute = PV::FBranchPointsAttribute::GetAttribute(ReadOnlyCollection);
+	const PV::FBranchParentNumberAttributeConstView BranchParentNumberAttribute = PV::FBranchParentNumberAttribute::GetAttribute(ReadOnlyCollection);
+
+	for (float& PointEffectiveRadius : EffectiveRadiusAttribute)
+	{
+		PointEffectiveRadius = 0.0f;
+	}
+
+	for (float& BranchRootRadius : BranchRootEffectiveRadiusAttribute)
+	{
+		BranchRootRadius = 0.0f;
+	}
+
+	const int32 NumBranches = BranchPointsAttribute.Num();
+	const PV::Facades::FPlantProfileFacade PlantProfileFacade(InPlantProfileCollection);
+	const bool bHasProfile = PlantProfileFacade.NumProfileEntries() > 0;
+	const FRichCurve* const FallOffCurve = MeshBuilderParams.ProfileDetails.FallOff.GetRichCurveConst();
+	const bool bProfileAvailable = bHasProfile && FallOffCurve != nullptr;
+	constexpr int32 ProfileSamples = 64;
+	TArray<float> ProfileMultipliers;
+
+	if (bProfileAvailable)
+	{
+		const TArray<float>& ProfilePoints = PlantProfileFacade.GetProfilePoints(0);
+		ProfileMultipliers.Reserve(ProfileSamples);
+
+		for (int32 SampleIndex = 0; SampleIndex < ProfileSamples; ++SampleIndex)
+		{
+			const float SampleU = static_cast<float>(SampleIndex) / static_cast<float>(ProfileSamples);
+			ProfileMultipliers.Add(GetProfileMultiplier(ProfilePoints, SampleU) * MeshBuilderParams.ProfileDetails.Scale);
+		}
+	}
+
+	ParallelForTemplate(
+		TEXT("FPVMeshBuilder::ComputeEffectiveRadiusAttribute"),
+		NumBranches,
+		MinParallelBranchBatchSize,
+		[PointScaleAttribute, LengthFromRootAttribute, BranchPointsAttribute, BranchParentNumberAttribute,
+			EffectiveRadiusAttribute, BranchRootEffectiveRadiusAttribute, &ProfileMultipliers, &MeshBuilderParams,
+			FallOffCurve, bProfileAvailable](const int32 BranchIndex)
+			{
+				const TArray<int32>& BranchPoints = BranchPointsAttribute[BranchIndex];
+
+				if (BranchPoints.IsEmpty())
+				{
+					return;
+				}
+
+				const bool bIsTrunk = PV::PlantTraversalHelper::IsTrunk(BranchParentNumberAttribute, BranchIndex);
+				const bool bApplyProfile = bProfileAvailable && (MeshBuilderParams.ProfileDetails.bApplyToBranches || bIsTrunk);
+				const float BaseLength = LengthFromRootAttribute[BranchPoints[0]];
+				const float TipLength = LengthFromRootAttribute[BranchPoints.Last()];
+
+				if (!bIsTrunk)
+				{
+					const float RootScale = PV::AttributesHelper::GetBranchPointScale(
+						PointScaleAttribute, BranchPointsAttribute, BranchParentNumberAttribute, BranchIndex, 0);
+					const float RootGradient = FMath::GetMappedRangeValueClamped(
+						FVector2f(BaseLength, TipLength), FVector2f(0.0f, 1.0f), BaseLength);
+					float RootEffectiveRadius = RootScale;
+
+					if (bApplyProfile && RootScale > 0.0f)
+					{
+						RootEffectiveRadius = ComputeProfileEffectiveRadius(RootScale, FallOffCurve->Eval(RootGradient), ProfileMultipliers);
+					}
+
+					BranchRootEffectiveRadiusAttribute[BranchIndex] = RootEffectiveRadius;
+				}
+
+				for (int32 LocalPointIndex = 0; LocalPointIndex < BranchPoints.Num(); ++LocalPointIndex)
+				{
+					if (LocalPointIndex == 0 && !bIsTrunk)
+					{
+						continue;
+					}
+
+					const int32 PointIndex = BranchPoints[LocalPointIndex];
+					const float PointScale = PointScaleAttribute[PointIndex];
+					float EffectiveRadius = PointScale;
+
+					if (bApplyProfile && PointScale > 0.0f)
+					{
+						const float BranchGradient = FMath::GetMappedRangeValueClamped(
+							FVector2f(BaseLength, TipLength), FVector2f(0.0f, 1.0f), LengthFromRootAttribute[PointIndex]);
+						EffectiveRadius = ComputeProfileEffectiveRadius(PointScale, FallOffCurve->Eval(BranchGradient), ProfileMultipliers);
+					}
+
+					EffectiveRadiusAttribute[PointIndex] = FMath::Max(EffectiveRadius, 0.0f);
+				}
+			},
+		EParallelForFlags::Unbalanced
+	);
 }
 
 float FPVMeshBuilder::GetProfileMultiplier(const TArray<float>& InProfilePoints, const float ProfileUV_U)

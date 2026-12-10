@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "NaniteShading.h"
 #include "CoreMinimal.h"
@@ -22,6 +23,7 @@
 #include "HAL/IConsoleManager.h"
 #include "HAL/LowLevelMemTracker.h"
 #include "LightMapRendering.h"
+#include "LogRenderer.h"
 #include "Logging/LogMacros.h"
 #include "Lumen/LumenSceneCardCapture.h"
 #include "MaterialDomain.h"
@@ -1046,6 +1048,209 @@ bool LoadTranslucencyPassPipeline(
 
 			Pipeline.TranslucencyPassData->ShaderBindingsVSPS.Finalize(&MeshProcessorShaders);
 		}
+
+		// AVBOIT weighted-accumulation pixel shader permutation, sharing the MS/VS above.
+		// Loaded whenever the project supports AVBOIT so the runtime toggle works without a pipeline cache rebuild.
+		if (AVBOIT::IsSupportedForProject(GetFeatureLevelShaderPlatform(FeatureLevel)))
+		{
+			TShaderRef<TBasePassMeshShaderPolicyParamType<FUniformLightMapPolicy>> UnusedMeshShader;
+			TShaderRef<TBasePassVertexShaderPolicyParamType<FUniformLightMapPolicy>> UnusedVertexShader;
+			TShaderRef<TBasePassPixelShaderPolicyParamType<FUniformLightMapPolicy>> AVBOITPixelShader;
+
+			const bool bAVBOITShadersValid = GetBasePassShaders<FUniformLightMapPolicy>(
+				*Pipeline.TranslucencyPassData->Material,
+				NaniteTranslucencyFactoryType,
+				FUniformLightMapPolicy(LightMapPolicyType),
+				FeatureLevel,
+				false /*bRequiresExplicit128bitRT*/,
+				Scene.RequiresDebugMaterials(),
+				GBL_Default,
+				nullptr,
+				nullptr,
+				&AVBOITPixelShader,
+				false /*bIsForOITPass*/,
+				true /*bIsForAVBOITPass*/);
+
+			if (bAVBOITShadersValid && AVBOITPixelShader.IsValid())
+			{
+				Pipeline.TranslucencyPassData->TypedPixelShaderAVBOIT = AVBOITPixelShader;
+
+				// Mesh shader + AVBOIT pixel shader bindings
+				if (Pipeline.TranslucencyPassData->TypedMeshShader.IsValid())
+				{
+					FMeshProcessorShaders MeshProcessorShaders;
+					MeshProcessorShaders.MeshShader = Pipeline.TranslucencyPassData->TypedMeshShader;
+					MeshProcessorShaders.PixelShader = AVBOITPixelShader;
+
+					FMeshDrawShaderBindings& ShaderBindings = Pipeline.TranslucencyPassData->ShaderBindingsMSPSAVBOIT;
+					ShaderBindings.Initialize(MeshProcessorShaders);
+
+					int32 BindingDataOffset = 0;
+					{
+						FMeshDrawSingleShaderBindings SingleShaderBindings = ShaderBindings.GetSingleShaderBindings(SF_Mesh, BindingDataOffset);
+						Pipeline.TranslucencyPassData->TypedMeshShader->GetShaderBindings(
+							&Scene, FeatureLevel, SceneProxy,
+							*Pipeline.TranslucencyPassData->MaterialProxy, *Pipeline.TranslucencyPassData->Material,
+							ShaderElementData, SingleShaderBindings);
+					}
+					{
+						FMeshDrawSingleShaderBindings SingleShaderBindings = ShaderBindings.GetSingleShaderBindings(SF_Pixel, BindingDataOffset);
+						AVBOITPixelShader->GetShaderBindings(
+							&Scene, FeatureLevel, SceneProxy,
+							*Pipeline.TranslucencyPassData->MaterialProxy, *Pipeline.TranslucencyPassData->Material,
+							ShaderElementData, SingleShaderBindings);
+					}
+
+					ShaderBindings.Finalize(&MeshProcessorShaders);
+				}
+
+				// Vertex shader + AVBOIT pixel shader bindings
+				if (Pipeline.TranslucencyPassData->TypedVertexShader.IsValid())
+				{
+					FMeshProcessorShaders MeshProcessorShaders;
+					MeshProcessorShaders.VertexShader = Pipeline.TranslucencyPassData->TypedVertexShader;
+					MeshProcessorShaders.PixelShader = AVBOITPixelShader;
+
+					FMeshDrawShaderBindings& ShaderBindings = Pipeline.TranslucencyPassData->ShaderBindingsVSPSAVBOIT;
+					ShaderBindings.Initialize(MeshProcessorShaders);
+
+					int32 BindingDataOffset = 0;
+					{
+						FMeshDrawSingleShaderBindings SingleShaderBindings = ShaderBindings.GetSingleShaderBindings(SF_Vertex, BindingDataOffset);
+						Pipeline.TranslucencyPassData->TypedVertexShader->GetShaderBindings(
+							&Scene, FeatureLevel, SceneProxy,
+							*Pipeline.TranslucencyPassData->MaterialProxy, *Pipeline.TranslucencyPassData->Material,
+							ShaderElementData, SingleShaderBindings);
+					}
+					{
+						FMeshDrawSingleShaderBindings SingleShaderBindings = ShaderBindings.GetSingleShaderBindings(SF_Pixel, BindingDataOffset);
+						AVBOITPixelShader->GetShaderBindings(
+							&Scene, FeatureLevel, SceneProxy,
+							*Pipeline.TranslucencyPassData->MaterialProxy, *Pipeline.TranslucencyPassData->Material,
+							ShaderElementData, SingleShaderBindings);
+					}
+
+					ShaderBindings.Finalize(&MeshProcessorShaders);
+				}
+			}
+		}
+
+		// AVBOIT extinction splat shaders (vertex shader cluster path only).
+		// Loaded whenever the project supports AVBOIT so the runtime toggle works without a pipeline cache rebuild.
+		if (AVBOIT::IsSupportedForProject(GetFeatureLevelShaderPlatform(FeatureLevel))
+			&& ShouldRenderInAVBOITExtinctionPass(true /*bShouldRenderInMainPass*/, *Pipeline.TranslucencyPassData->Material))
+		{
+			TShaderRef<FAVBOITExtinctionVS> ExtinctionVertexShader;
+			TShaderRef<FAVBOITExtinctionPS> ExtinctionPixelShader;
+			if (GetAVBOITExtinctionShaders(
+					*Pipeline.TranslucencyPassData->Material,
+					NaniteTranslucencyFactoryType,
+					ExtinctionVertexShader,
+					ExtinctionPixelShader))
+			{
+				Pipeline.TranslucencyPassData->AVBOITExtinctionVertexShader = ExtinctionVertexShader;
+				Pipeline.TranslucencyPassData->AVBOITExtinctionPixelShader = ExtinctionPixelShader;
+
+				FMeshProcessorShaders MeshProcessorShaders;
+				MeshProcessorShaders.VertexShader = ExtinctionVertexShader;
+				MeshProcessorShaders.PixelShader = ExtinctionPixelShader;
+
+				FMeshDrawShaderBindings& ShaderBindings = Pipeline.TranslucencyPassData->ShaderBindingsAVBOITExtinctionVSPS;
+				ShaderBindings.Initialize(MeshProcessorShaders);
+
+				int32 BindingDataOffset = 0;
+
+				FMeshMaterialShaderElementData ExtinctionShaderElementData;
+
+				// Vertex
+				{
+					FMeshDrawSingleShaderBindings SingleShaderBindings = ShaderBindings.GetSingleShaderBindings(SF_Vertex, BindingDataOffset);
+					ExtinctionVertexShader->GetShaderBindings(
+						&Scene,
+						FeatureLevel,
+						SceneProxy,
+						*Pipeline.TranslucencyPassData->MaterialProxy,
+						*Pipeline.TranslucencyPassData->Material,
+						ExtinctionShaderElementData,
+						SingleShaderBindings
+					);
+				}
+
+				// Pixel
+				{
+					FMeshDrawSingleShaderBindings SingleShaderBindings = ShaderBindings.GetSingleShaderBindings(SF_Pixel, BindingDataOffset);
+					ExtinctionPixelShader->GetShaderBindings(
+						&Scene,
+						FeatureLevel,
+						SceneProxy,
+						*Pipeline.TranslucencyPassData->MaterialProxy,
+						*Pipeline.TranslucencyPassData->Material,
+						ExtinctionShaderElementData,
+						SingleShaderBindings
+					);
+				}
+
+				ShaderBindings.Finalize(&MeshProcessorShaders);
+			}
+		}
+
+		// Front layer GBuffer shaders, for the Lumen reflection / MegaLights front layer (vertex shader cluster path only).
+		// Most translucency never reaches the front layer (smoke and anything opting out), so filter it here rather
+		// than carrying shaders and bindings per bin and skipping at draw time.
+		if (DoesPlatformSupportLumenGI(GetFeatureLevelShaderPlatform(FeatureLevel))
+			&& ShouldRenderInFrontLayerTranslucencyGBufferPass(true /*bShouldRenderInMainPass*/, *Pipeline.TranslucencyPassData->Material))
+		{
+			TShaderRef<FFrontLayerTranslucencyGBufferVS> FrontLayerVertexShader;
+			TShaderRef<FFrontLayerTranslucencyGBufferPS> FrontLayerPixelShader;
+			if (GetFrontLayerTranslucencyGBufferShaders(
+					*Pipeline.TranslucencyPassData->Material,
+					NaniteTranslucencyFactoryType,
+					FrontLayerVertexShader,
+					FrontLayerPixelShader))
+			{
+				Pipeline.TranslucencyPassData->FrontLayerVertexShader = FrontLayerVertexShader;
+				Pipeline.TranslucencyPassData->FrontLayerPixelShader = FrontLayerPixelShader;
+
+				FMeshProcessorShaders MeshProcessorShaders;
+				MeshProcessorShaders.VertexShader = FrontLayerVertexShader;
+				MeshProcessorShaders.PixelShader = FrontLayerPixelShader;
+
+				FMeshDrawShaderBindings& ShaderBindings = Pipeline.TranslucencyPassData->ShaderBindingsFrontLayerVSPS;
+				ShaderBindings.Initialize(MeshProcessorShaders);
+
+				int32 BindingDataOffset = 0;
+
+				FMeshMaterialShaderElementData FrontLayerShaderElementData;
+
+				{
+					FMeshDrawSingleShaderBindings SingleShaderBindings = ShaderBindings.GetSingleShaderBindings(SF_Vertex, BindingDataOffset);
+					FrontLayerVertexShader->GetShaderBindings(
+						&Scene,
+						FeatureLevel,
+						SceneProxy,
+						*Pipeline.TranslucencyPassData->MaterialProxy,
+						*Pipeline.TranslucencyPassData->Material,
+						FrontLayerShaderElementData,
+						SingleShaderBindings
+					);
+				}
+
+				{
+					FMeshDrawSingleShaderBindings SingleShaderBindings = ShaderBindings.GetSingleShaderBindings(SF_Pixel, BindingDataOffset);
+					FrontLayerPixelShader->GetShaderBindings(
+						&Scene,
+						FeatureLevel,
+						SceneProxy,
+						*Pipeline.TranslucencyPassData->MaterialProxy,
+						*Pipeline.TranslucencyPassData->Material,
+						FrontLayerShaderElementData,
+						SingleShaderBindings
+					);
+				}
+
+				ShaderBindings.Finalize(&MeshProcessorShaders);
+			}
+		}
 	}
 
 	return bLoaded;
@@ -1449,8 +1654,7 @@ static void DispatchComputeShaderBundle(
 					Dispatch.Shader				= bBindless ? ShadingCommand.PipelineGroup->ComputeShader : ShadingCommand.Pipeline->ComputeShader;
 					Dispatch.WorkGraphShader	= bBindless ? ShadingCommand.PipelineGroup->WorkGraphShader : ShadingCommand.Pipeline->WorkGraphShader;
 					Dispatch.Constants = ShadingCommand.PassData;
-					// Fallback-PSO platforms emulate the bundle from Dispatch.Shader and never consume this PipelineState, so don't take a verify-use it can't balance.
-					Dispatch.PipelineState = Dispatch.Shader ? FindComputePipelineState(Dispatch.Shader, !PLATFORM_USE_FALLBACK_PSO) : nullptr;
+					Dispatch.PipelineState = Dispatch.Shader ? FindComputePipelineState(Dispatch.Shader, true) : nullptr;
 
 					if (Dispatch.Shader)
 					{
@@ -2742,6 +2946,10 @@ void FNaniteRasterPipelines::AllocateFixedFunctionBins()
 
 void FNaniteRasterPipelines::ReleaseFixedFunctionBins()
 {
+	// UE-306466: mark the intentional teardown so the Unregister-side ensure doesn't trip on the
+	// FF entries we are deliberately releasing here. Restored via guard in case Unregister throws.
+	TGuardValue<bool> ReleaseGuard(bReleasingFixedFunctionBins, true);
+
 	for (const FFixedFunctionBin& FixedFunctionBin : FixedFunctionBins)
 	{
 		Unregister(FixedFunctionBin.RasterBin);
@@ -2756,7 +2964,18 @@ void FNaniteRasterPipelines::ReloadFixedFunctionBins()
 	{
 		FNaniteRasterPipeline Pipeline = FNaniteRasterPipeline::GetFixedFunctionPipeline(FixedFunctionBin.BinMask);
 		FNaniteRasterEntry* RasterEntry = PipelineMap.Find(Pipeline);
-		check(RasterEntry != nullptr);
+		if (UNLIKELY(RasterEntry == nullptr))
+		{
+			// UE-306466: previously an unconditional check. The entry can go missing if some
+			// path drops the refcount on an FF bin to zero (the Unregister-side ensure above
+			// is intended to identify the culprit). Skip the reload for this bin rather than
+			// crashing; the stored FFixedFunctionBin.RasterBin is now stale and will not
+			// resolve at draw time, but that's preferable to a hard crash for end users.
+			UE_LOG(LogRenderer, Warning,
+				TEXT("FNaniteRasterPipelines::ReloadFixedFunctionBins: FF entry for BinMask=0x%02x missing from PipelineMap (UE-306466). Skipping reload."),
+				FixedFunctionBin.BinMask);
+			continue;
+		}
 		RasterEntry->RasterPipeline = Pipeline;
 	}
 
@@ -2809,6 +3028,11 @@ uint32 FNaniteRasterPipelines::GetBinCount() const
 	return GetRegularBinCount() + PerPixelEvalPipelineBins.FindLast(true) + 1;
 }
 
+static bool HasFrontLayerShaders(const FNaniteRasterPipeline& RasterPipeline)
+{
+	return RasterPipeline.TranslucencyPassData.IsValid() && RasterPipeline.TranslucencyPassData->FrontLayerVertexShader.IsValid();
+}
+
 FNaniteRasterBin FNaniteRasterPipelines::Register(const FNaniteRasterPipeline& InRasterPipeline)
 {
 	FNaniteRasterBin RasterBin;
@@ -2818,11 +3042,24 @@ FNaniteRasterBin FNaniteRasterPipelines::Register(const FNaniteRasterPipeline& I
 	RasterBin.BinId = RasterBinId.GetIndex();
 
 	FNaniteRasterEntry& RasterEntry = PipelineMap.GetByElementId(RasterBinId).Value;
+	const bool bHadFrontLayerShaders = RasterEntry.ReferenceCount > 0 && HasFrontLayerShaders(RasterEntry.RasterPipeline);
+
 	if (RasterEntry.ReferenceCount == 0)
 	{
 		// First reference
 		RasterEntry.RasterPipeline = InRasterPipeline;
 		RasterEntry.BinIndex = AllocateBin(InRasterPipeline.bPerPixelEval);
+	}
+	else if (!bHadFrontLayerShaders && HasFrontLayerShaders(InRasterPipeline))
+	{
+		// Entry identity ignores TranslucencyPassData, so without this the first registration's snapshot pins the
+		// entry for its lifetime - including one that landed while the front layer permutations were still compiling.
+		RasterEntry.RasterPipeline.TranslucencyPassData = InRasterPipeline.TranslucencyPassData;
+	}
+
+	if (!bHadFrontLayerShaders && HasFrontLayerShaders(RasterEntry.RasterPipeline))
+	{
+		++FrontLayerBinCount;
 	}
 
 	++RasterEntry.ReferenceCount;
@@ -2842,7 +3079,28 @@ void FNaniteRasterPipelines::Unregister(const FNaniteRasterBin& InRasterBin)
 	--RasterEntry.ReferenceCount;
 	if (RasterEntry.ReferenceCount == 0)
 	{
+		// UE-306466: if the entry about to be released is one of the fixed-function bins, the
+		// caller has dropped its refcount below the +1 that AllocateFixedFunctionBins gave it.
+		// That should be impossible during the scene's lifetime — capture the caller's stack so we
+		// can identify the path. ReleaseFixedFunctionBins() is the one sanctioned path that drives
+		// an FF entry to zero (at teardown), so skip the check when that's who's calling us.
+		if (!bReleasingFixedFunctionBins)
+		{
+			const FFixedFunctionBin* MatchedFF = FixedFunctionBins.FindByPredicate(
+				[&InRasterBin](const FFixedFunctionBin& Bin) { return Bin.RasterBin.BinId == InRasterBin.BinId; });
+			ensureMsgf(MatchedFF == nullptr,
+				TEXT("Releasing fixed-function raster bin (BinMask=0x%02x, BinIndex=%u) — Register/Unregister imbalance against an FF entry (UE-306466)."),
+				MatchedFF ? MatchedFF->BinMask : 0, InRasterBin.BinIndex);
+		}
+
 		checkf(!ShouldBinRenderInCustomPass(InRasterBin.BinIndex), TEXT("A raster bin has dangling references to Custom Pass on final release."));
+
+		if (HasFrontLayerShaders(RasterEntry.RasterPipeline))
+		{
+			check(FrontLayerBinCount > 0);
+			--FrontLayerBinCount;
+		}
+
 		ReleaseBin(RasterEntry.BinIndex);
 		PipelineMap.RemoveByElementId(RasterBinId);
 	}
@@ -3527,7 +3785,11 @@ void DispatchLumenMeshCapturePass(
 
 				// Record parameters
 				FRHIBatchedShaderParameters& ShadingParameters = RHICmdList.GetScratchShaderParameters();
-				Nanite::RecordLumenCardParameters(ShadingParameters, ShadingCommand, LumenCardPassParameters->LumenCardOutputs->GetRHIRef());
+				Nanite::RecordLumenCardParameters(
+					ShadingParameters,
+					ShadingCommand,
+					LumenCardPassParameters->LumenCardOutputs->GetRHIRef(),
+					CapturePass.TotalTileCount);
 
 				// Record dispatch
 				{
@@ -3540,7 +3802,8 @@ void DispatchLumenMeshCapturePass(
 					}
 
 					RHICmdList.SetBatchedShaderParameters(ComputeShaderRHI, ShadingParameters);
-					RHICmdList.DispatchComputeShader(CapturePass.TotalTileCount, 1, 1);
+					const FIntVector GroupCount = FComputeShaderUtils::GetGroupCountWrapped(CapturePass.TotalTileCount);
+					RHICmdList.DispatchComputeShader(GroupCount.X, GroupCount.Y, GroupCount.Z);
 				}
 			}
 		}

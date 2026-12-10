@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "MegaLights.h"
 #include "MegaLightsDefinitions.h"
@@ -193,18 +194,22 @@ class FShadeLightSamplesCS : public FGlobalShader
 		FPermutationDomain PermutationVector(Parameters.PermutationId);
 
 		EMegaLightsInput InputType = EMegaLightsInput(PermutationVector.Get<FInputType>());
-		int NumSamplesPerPixel1d = PermutationVector.Get<FNumSamplesPerPixel1d>();
-		const FIntPoint NumSamplesPerPixel2d = MegaLights::GetNumSamplesPerPixel2d(InputType);
-		if (NumSamplesPerPixel1d != (NumSamplesPerPixel2d.X * NumSamplesPerPixel2d.Y))
+		const FIntPoint DownsampleFactor(PermutationVector.Get<FDownsampleFactorX>(), PermutationVector.Get<FDownsampleFactorY>());
+		const FIntPoint ExpectedDownsampleFactor = PermutationVector.Get<FReferenceMode>()
+			? FIntPoint(1, 1)
+			: MegaLights::GetDownsampleFactorXY(InputType, Parameters.Platform, 1);
+		if (DownsampleFactor != ExpectedDownsampleFactor)
 		{
 			return EShaderPermutationPrecacheRequest::NotUsed;
 		}
 
-		const FIntPoint DownsampleFactor(PermutationVector.Get<FDownsampleFactorX>(), PermutationVector.Get<FDownsampleFactorY>());
-		const FIntPoint CurrentDownsampleFactor = MegaLights::GetDownsampleFactorXY(InputType, Parameters.Platform);
-		if (DownsampleFactor != CurrentDownsampleFactor)
+		int32 NumSamplesPerPixel1d = PermutationVector.Get<FNumSamplesPerPixel1d>();
+		const FIntPoint NumSamplesPerPixel2d = MegaLights::GetNumSamplesPerPixel2d(InputType);
+		if (NumSamplesPerPixel1d != (NumSamplesPerPixel2d.X * NumSamplesPerPixel2d.Y))
 		{
-			return EShaderPermutationPrecacheRequest::NotUsed;
+			return InputType == EMegaLightsInput::GBuffer
+				? EShaderPermutationPrecacheRequest::NotPrecached
+				: EShaderPermutationPrecacheRequest::NotUsed;
 		}
 
 		if (PermutationVector.Get<FDebugMode>())
@@ -400,14 +405,16 @@ class FVolumeShadeLightSamplesCS : public FGlobalShader
 		const bool bUnifiedVolume = PermutationVector.Get<FResampleVolume>();
 
 		const int32 DownsampleFactor = PermutationVector.Get<FDownsampleFactor>();
-		const int32 CurrentDownsampleFactor = bTranslucencyLightingVolume ?
-			MegaLightsTranslucencyVolume::GetDownsampleFactor(Parameters.Platform, bUnifiedVolume) :
-			MegaLightsVolume::GetDownsampleFactor(Parameters.Platform);
-		if (DownsampleFactor != CurrentDownsampleFactor)
+		const int32 ExpectedDownsampleFactor = PermutationVector.Get<FReferenceMode>()
+			? 1
+			: (bTranslucencyLightingVolume ?
+				MegaLightsTranslucencyVolume::GetDownsampleFactor(Parameters.Platform, bUnifiedVolume, 1) :
+				MegaLightsVolume::GetDownsampleFactor(Parameters.Platform, 1));
+		if (DownsampleFactor != ExpectedDownsampleFactor)
 		{
 			return EShaderPermutationPrecacheRequest::NotUsed;
 		}
-		
+
 		const int32 NumSamplesPerVoxel1D = PermutationVector.Get<FNumSamplesPerVoxel1d>();
 		const FIntVector CurrentNumSamplesPerVoxel = bTranslucencyLightingVolume ?
 			MegaLightsTranslucencyVolume::GetNumSamplesPerVoxel3d(bUnifiedVolume) :
@@ -685,9 +692,6 @@ void FMegaLightsViewContext::InitVolumeVisibleLightHash(ERDGPassFlags ComputePas
 	{
 		VolumeVisibleLightHash = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateStructuredDesc(sizeof(uint32), VolumeVisibleLightHashBufferSize), MEGALIGHTS_RESOURCE_NAME("Volume.VisibleLightHash"));
 		VolumeHiddenLightHash = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateStructuredDesc(sizeof(uint32), VolumeHiddenLightHashBufferSize), MEGALIGHTS_RESOURCE_NAME("Volume.HiddenLightHash"));
-
-		AddClearUAVPass(GraphBuilder, GraphBuilder.CreateUAV(VolumeVisibleLightHash), 0, ComputePassFlags);
-		AddClearUAVPass(GraphBuilder, GraphBuilder.CreateUAV(VolumeHiddenLightHash), 0, ComputePassFlags);
 	}
 
 	if (MegaLights::UseTranslucencyVolume() && bShouldRenderTranslucencyVolume && bTranslucencyVolumeGuideByHistory && !bUnifiedVolume)
@@ -696,9 +700,6 @@ void FMegaLightsViewContext::InitVolumeVisibleLightHash(ERDGPassFlags ComputePas
 		{
 			TranslucencyVolumeVisibleLightHash[CascadeIndex] = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateStructuredDesc(sizeof(uint32), TranslucencyVolumeVisibleLightHashBufferSize), MEGALIGHTS_RESOURCE_NAME("TranslucencyVolume.VisibleLightHash"));
 			TranslucencyVolumeHiddenLightHash[CascadeIndex] = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateStructuredDesc(sizeof(uint32), TranslucencyVolumeHiddenLightHashBufferSize), MEGALIGHTS_RESOURCE_NAME("TranslucencyVolume.HiddenLightHash"));
-
-			AddClearUAVPass(GraphBuilder, GraphBuilder.CreateUAV(TranslucencyVolumeVisibleLightHash[CascadeIndex]), 0, ComputePassFlags);
-			AddClearUAVPass(GraphBuilder, GraphBuilder.CreateUAV(TranslucencyVolumeHiddenLightHash[CascadeIndex]), 0, ComputePassFlags);
 		}
 	}
 }
@@ -859,7 +860,6 @@ FMegaLightsVolume FMegaLightsViewContext::ShadeVolumeLightSamples(uint32 Shading
 
 		// patch relevant parameters to match volumetric fog
 		PassParameters->MegaLightsVolumeParameters.VolumeViewSize = VolumetricFogParamaters.ViewGridSizeInt;
-		PassParameters->MegaLightsVolumeParameters.VolumeInvBufferSize = FVector3f(1.0f / VolumetricFogParamaters.ResourceGridSizeInt.X, 1.0f / VolumetricFogParamaters.ResourceGridSizeInt.Y, 1.0f / VolumetricFogParamaters.ResourceGridSizeInt.Z);
 		PassParameters->MegaLightsVolumeParameters.MegaLightsVolumeZParams = VolumetricFogParamaters.GridZParams;
 		PassParameters->MegaLightsVolumeParameters.MegaLightsVolumePixelSize = VolumetricFogParamaters.FogGridToPixelXY.X;
 
@@ -968,7 +968,7 @@ void FMegaLightsViewContext::Resolve(
 	uint32 ShadingPassIndex,
 	ERDGPassFlags ComputePassFlags)
 {
-	const bool bDebugPass = bDebug && MegaLights::IsDebugEnabledForShadingPass(ShadingPassIndex, View.GetShaderPlatform());
+	const bool bDebugPass = bDebug && MegaLights::IsDebugEnabledForShadingPass(ShadingPassIndex, ReferenceShadingPassCount);
 	const bool bResolveVolumeLighting = MegaLightsVolume != nullptr && (!bVolumeLightingResolved || ShadingPassIndex > 0);
 
 	// Compute transmittance estimate for hair sample
@@ -1034,8 +1034,6 @@ void FMegaLightsViewContext::Resolve(
 
 	VisibleLightHash = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateStructuredDesc(sizeof(uint32), VisibleLightHashBufferSize), MEGALIGHTS_RESOURCE_NAME("VisibleLightHash"));
 	HiddenLightHash = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateStructuredDesc(sizeof(uint32), HiddenLightHashBufferSize), MEGALIGHTS_RESOURCE_NAME("HiddenLightHash"));
-	AddClearUAVPass(GraphBuilder, GraphBuilder.CreateUAV(VisibleLightHash), 0, ComputePassFlags);
-	AddClearUAVPass(GraphBuilder, GraphBuilder.CreateUAV(HiddenLightHash), 0, ComputePassFlags);
 
 	if (bResolveVolumeLighting)
 	{
@@ -1071,7 +1069,12 @@ void FMegaLightsViewContext::Resolve(
 				(int32)MegaLights::ETileType::Empty * sizeof(FRHIDispatchIndirectParameters));
 		}
 
-		const bool bHairComplexTransmittance = InputType == EMegaLightsInput::HairStrands || (View.HairCardsMeshElements.Num() && IsHairStrandsSupported(EHairStrandsShaderType::All, View.GetShaderPlatform()));
+		// "Hair Complex Transmittance" project setting (r.Material.HairComplexTransmittance) extends
+		// complex transmittance to all hair pixels; the per-pixel ShouldUseHairComplexTransmittance
+		// check still gates evaluation in the shader.
+		const bool bHairComplexTransmittance = InputType == EMegaLightsInput::HairStrands
+			|| (View.HairCardsMeshElements.Num() && IsHairStrandsSupported(EHairStrandsShaderType::All, View.GetShaderPlatform()))
+			|| (IsHairComplexTransmittanceEnabled(View.GetShaderPlatform()) && IsHairStrandsSupported(EHairStrandsShaderType::All, View.GetShaderPlatform()));
 
 		for (const int32 ShadingTileType : ShadingTileTypes)
 		{

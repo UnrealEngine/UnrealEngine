@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "MovieSceneSubtitlesTrack.h"
 
@@ -19,12 +20,12 @@ UMovieSceneSubtitlesTrack::UMovieSceneSubtitlesTrack(const FObjectInitializer& O
 {
 }
 
-UMovieSceneSection* UMovieSceneSubtitlesTrack::AddNewSubtitle(const USubtitleAssetUserData& Subtitle, FFrameNumber InStartTime)
+UMovieSceneSection* UMovieSceneSubtitlesTrack::AddNewSubtitle(const USubtitleAsset& Subtitle, FFrameNumber InStartTime)
 {
 	return AddNewSubtitleOnRow(Subtitle, InStartTime, INDEX_NONE);
 }
 
-UMovieSceneSection* UMovieSceneSubtitlesTrack::AddNewSubtitleOnRow(const USubtitleAssetUserData& Subtitle, FFrameNumber InStartTime, int32 InRowIndex)
+UMovieSceneSection* UMovieSceneSubtitlesTrack::AddNewSubtitleOnRow(const USubtitleAsset& Subtitle, FFrameNumber InStartTime, int32 InRowIndex)
 {
 	UMovieSceneSubtitleSection* NewSection = Cast<UMovieSceneSubtitleSection>(CreateNewSection());
 
@@ -46,7 +47,7 @@ UMovieSceneSection* UMovieSceneSubtitlesTrack::AddNewSubtitleOnRow(const USubtit
 		NewSection->SetColorTint(FColor::Orange);
 	}
 
-	SubtitleSections.Add(NewSection);
+	UMovieSceneTrack::AddSection(*NewSection);
 
 	return NewSection;
 }
@@ -58,6 +59,7 @@ bool UMovieSceneSubtitlesTrack::SupportsType(TSubclassOf<UMovieSceneSection> Sec
 
 void UMovieSceneSubtitlesTrack::RemoveAllAnimationData()
 {
+	NotifyAllSectionsRemoved();
 	return SubtitleSections.Empty();
 }
 

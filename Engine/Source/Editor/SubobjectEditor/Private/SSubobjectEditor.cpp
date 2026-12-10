@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "SSubobjectEditor.h"
 
@@ -38,6 +39,7 @@
 #include "Widgets/Text/SInlineEditableTextBlock.h"
 #include "Widgets/Input/SSearchBox.h"
 #include "Widgets/Images/SImage.h"
+#include "Widgets/Images/SLayeredImage.h"
 #include "Widgets/SToolTip.h"
 #include "Widgets/Input/SHyperlink.h"
 #include "Widgets/Layout/SSpacer.h"
@@ -739,14 +741,15 @@ void SSubobject_RowWidget::Construct(const FArguments& InArgs, TWeakPtr<SSubobje
 	SubobjectEditor = InEditor;
 	SubobjectPtr = InNodePtr;
 
-	bool bIsSeparator = InNodePtr->IsSeperator();
+	const bool bIsSeparator = InNodePtr->IsSeperator();
+	const bool bIsSelectable = IsSelectable();
 
 	FSuperRowType::FArguments Args = FSuperRowType::FArguments()
-		.Style(bIsSeparator ?
+		.Style((bIsSeparator || !bIsSelectable) ?
 			&FAppStyle::Get().GetWidgetStyle<FTableRowStyle>("TableView.NoHoverTableRow") :
 			&FAppStyle::Get().GetWidgetStyle<FTableRowStyle>("SceneOutliner.TableViewRow")) //@todo create editor style for the SCS tree
 		.Padding(FMargin(0.f, 4.f, 0.f, 4.f))
-		.ShowSelection(!bIsSeparator)
+		.ShowSelection(!bIsSeparator && bIsSelectable)
 		.OnDragDetected(this, &SSubobject_RowWidget::HandleOnDragDetected)
 		.OnDragEnter(this, &SSubobject_RowWidget::HandleOnDragEnter)
 		.OnDragLeave(this, &SSubobject_RowWidget::HandleOnDragLeave)
@@ -780,17 +783,30 @@ TSharedRef<SWidget> SSubobject_RowWidget::GenerateWidgetForColumn(const FName& C
 		InlineWidget =
 			SNew(SInlineEditableTextBlock)
 			.Text(this, &SSubobject_RowWidget::GetNameLabel)
+			.Font(this, &SSubobject_RowWidget::GetNameLabelFont)
+			.ColorAndOpacity(this, &SSubobject_RowWidget::GetNameLabelColor)
 			.OnVerifyTextChanged(this, &SSubobject_RowWidget::OnNameTextVerifyChanged)
 			.OnTextCommitted(this, &SSubobject_RowWidget::OnNameTextCommit)
 			.IsSelected(this, &SSubobject_RowWidget::IsSelectedExclusively)
-			.IsReadOnly(this, &SSubobject_RowWidget::IsReadOnly);
+			.IsReadOnly(this, &SSubobject_RowWidget::IsReadOnly)
+			.OverflowPolicy(ETextOverflowPolicy::Ellipsis);
 
 		Node->SetRenameRequestedDelegate(FSubobjectEditorTreeNode::FOnRenameRequested::CreateSP(InlineWidget.Get(), &SInlineEditableTextBlock::EnterEditingMode));
 		InlineWidget->AddMetadata<FTagMetaData>(MakeShared<FTagMetaData>(SubobjectEditor_ClearFocusOnDuplicate));
 		
 		const bool IsRootActorNode = Data->IsRootActor();
-		
-		TSharedRef<SHorizontalBox> Contents = 
+
+		TSharedRef<SLayeredImage> IconWidget = SNew(SLayeredImage)
+			.Image(GetIconBrush())
+			.ColorAndOpacity(this, &SSubobject_RowWidget::GetColorTintForIcon);
+
+		// Add overlay layers on top of the base icon
+		for (const SLayeredImage::ImageLayer& Layer : GetIconOverlay())
+		{
+			IconWidget->AddLayer(Layer.Get<0>(), Layer.Get<1>());
+		}
+
+		TSharedRef<SHorizontalBox> Contents =
 		SNew(SHorizontalBox)
 			.ToolTip(CreateToolTipWidget())
 			+ SHorizontalBox::Slot()
@@ -806,14 +822,12 @@ TSharedRef<SWidget> SSubobject_RowWidget::GenerateWidgetForColumn(const FName& C
 			.AutoWidth()
 			.VAlign(VAlign_Center)
 			[
-				SNew(SImage)
-				.Image(GetIconBrush())
-				.ColorAndOpacity(this, &SSubobject_RowWidget::GetColorTintForIcon)
+				IconWidget
 			]
 		+ SHorizontalBox::Slot()
 			.VAlign(VAlign_Center)
 			.HAlign(HAlign_Left)
-			.AutoWidth()
+			.FillWidth(1.0f)
 			.Padding(6.f, 0.f, 0.f, 0.f)
 			[
 				InlineWidget.ToSharedRef()
@@ -821,7 +835,7 @@ TSharedRef<SWidget> SSubobject_RowWidget::GenerateWidgetForColumn(const FName& C
 		+ SHorizontalBox::Slot()
 	        .HAlign(HAlign_Left)
 	        .VAlign(VAlign_Center)
-			.FillWidth(1.0f)
+			.AutoWidth()
 	        .Padding(4.f, 0.f, 0.f, 0.f)
 	        [
 	            SNew(STextBlock)
@@ -959,15 +973,74 @@ const FSlateBrush* SSubobject_RowWidget::GetIconBrush() const
 	return ComponentIcon;
 }
 
+TArray<SLayeredImage::ImageLayer> SSubobject_RowWidget::GetIconOverlay() const
+{
+	if (const FSubobjectEditorTreeNodePtrType NodePtr = GetSubobjectPtr())
+	{
+		if (const FSubobjectData* Data = NodePtr->GetDataSource())
+		{
+			TSharedPtr<SSubobjectEditor> SubobjectEditorPinned = SubobjectEditor.Pin();
+			if (const ISCSEditorUICustomization* UICustomization = SubobjectEditorPinned ? SubobjectEditorPinned->GetUICustomization() : nullptr)
+			{
+				return UICustomization->GetIconOverlay(*Data);
+			}
+		}
+	}
+	return {};
+}
+
 FSlateColor SSubobject_RowWidget::GetColorTintForIcon() const
 {
-	return SubobjectEditor.Pin()->GetColorTintForIcon(GetSubobjectPtr());
+	if (const FSubobjectEditorTreeNodePtrType NodePtr = GetSubobjectPtr())
+	{
+		if (const FSubobjectData* Data = NodePtr->GetDataSource())
+		{
+			TSharedPtr<SSubobjectEditor> SubobjectEditorPinned = SubobjectEditor.Pin();
+			if (const ISCSEditorUICustomization* UICustomization = SubobjectEditorPinned ? SubobjectEditorPinned->GetUICustomization() : nullptr)
+			{
+				return UICustomization->GetIconColorAndOpacity(*Data);
+			}
+		}
+	}
+	return FSlateColor::UseForeground();
+}
+
+FSlateColor SSubobject_RowWidget::GetNameLabelColor() const
+{
+	const FSubobjectEditorTreeNodePtrType NodePtr = GetSubobjectPtr();
+	if (const FSubobjectData* Data = NodePtr ? NodePtr->GetDataSource() : nullptr)
+	{
+		if (TSharedPtr<SSubobjectEditor> PinnedEditor = SubobjectEditor.Pin())
+		{
+			if (const ISCSEditorUICustomization* UICustomization = PinnedEditor->GetUICustomization())
+			{
+				return UICustomization->GetRowNameColorAndOpacity(*Data);
+			}
+		}
+	}
+	return FSlateColor::UseForeground();
+}
+
+FSlateFontInfo SSubobject_RowWidget::GetNameLabelFont() const
+{
+	const FSubobjectEditorTreeNodePtrType NodePtr = GetSubobjectPtr();
+	if (const FSubobjectData* Data = NodePtr ? NodePtr->GetDataSource() : nullptr)
+	{
+		if (TSharedPtr<SSubobjectEditor> PinnedEditor = SubobjectEditor.Pin())
+		{
+			if (const ISCSEditorUICustomization* UICustomization = PinnedEditor->GetUICustomization())
+			{
+				return UICustomization->GetRowNameFont(*Data);
+			}
+		}
+	}
+	return FAppStyle::GetFontStyle(TEXT("NormalFont"));
 }
 
 ESelectionMode::Type SSubobject_RowWidget::GetSelectionMode() const
 {
 	FSubobjectEditorTreeNodePtrType NodePtr = GetSubobjectPtr();
-	if (NodePtr && NodePtr->IsSeperator())
+	if ((NodePtr && NodePtr->IsSeperator()) || !IsSelectable())
 	{
 		return ESelectionMode::None;
 	}
@@ -1539,8 +1612,11 @@ TSharedRef<SToolTip> SSubobject_RowWidget::CreateComponentTooltipWidget(const FS
 			}
 
 			// Add mobility
-			TSharedRef<SImage> MobilityIcon = SNew(SImage).Image(this, &SSubobject_RowWidget::GetMobilityIconImage);
-			AddToToolTipInfoBox(InfoBox, LOCTEXT("TooltipMobility", "Mobility"), MobilityIcon, TAttribute<FText>::Create(TAttribute<FText>::FGetter::CreateSP(this, &SSubobject_RowWidget::GetMobilityToolTipText)), false);
+			if (TreeNodeData->ShouldShowMobilityInTooltip())
+			{
+				TSharedRef<SImage> MobilityIcon = SNew(SImage).Image(this, &SSubobject_RowWidget::GetMobilityIconImage);
+				AddToToolTipInfoBox(InfoBox, LOCTEXT("TooltipMobility", "Mobility"), MobilityIcon, TAttribute<FText>::Create(TAttribute<FText>::FGetter::CreateSP(this, &SSubobject_RowWidget::GetMobilityToolTipText)), false);
+			}
 
 			// Add asset if applicable to this node
 			if (GetAssetVisibility() == EVisibility::Visible)
@@ -1551,7 +1627,10 @@ TSharedRef<SToolTip> SSubobject_RowWidget::CreateComponentTooltipWidget(const FS
 			}
 
 			// If the component is marked as editor only, then display that info here
-			AddToToolTipInfoBox(InfoBox, LOCTEXT("TooltipEditorOnly", "Editor Only"), SNullWidget::NullWidget, TAttribute<FText>::Create(TAttribute<FText>::FGetter::CreateSP(this, &SSubobject_RowWidget::GetComponentEditorOnlyTooltipText)), false);
+			if (TreeNodeData->ShouldShowEditorOnlyInTooltip())
+			{
+				AddToToolTipInfoBox(InfoBox, LOCTEXT("TooltipEditorOnly", "Editor Only"), SNullWidget::NullWidget, TAttribute<FText>::Create(TAttribute<FText>::FGetter::CreateSP(this, &SSubobject_RowWidget::GetComponentEditorOnlyTooltipText)), false);
+			}
 		}
 	}
 
@@ -1984,35 +2063,12 @@ FText SSubobject_RowWidget::GetIntroducedInToolTipText() const
 
 FText SSubobject_RowWidget::GetComponentAddSourceToolTipText() const
 {
-	FText NodeType;
-	
 	if (const FSubobjectData* TreeNode = SubobjectPtr->GetDataSource())
 	{
-		if (TreeNode->IsInheritedComponent())
-		{
-			if (TreeNode->IsNativeComponent())
-			{
-				NodeType = LOCTEXT("InheritedNativeComponent", "Inherited (C++)");
-			}
-			else
-			{
-				NodeType = LOCTEXT("InheritedBlueprintComponent", "Inherited (Blueprint)");
-			}
-		}
-		else
-		{
-			if (TreeNode->IsInstancedComponent())
-			{
-				NodeType = LOCTEXT("ThisInstanceAddedComponent", "This actor instance");
-			}
-			else
-			{
-				NodeType = LOCTEXT("ThisBlueprintAddedComponent", "This Blueprint");
-			}
-		}
+		return TreeNode->GetComponentAddSourceToolTipText();
 	}
 
-	return NodeType;
+	return FText::GetEmpty();
 }
 
 FText SSubobject_RowWidget::GetComponentEditorOnlyTooltipText() const
@@ -2099,6 +2155,24 @@ bool SSubobject_RowWidget::IsReadOnly() const
 	return true;
 }
 
+bool SSubobject_RowWidget::IsSelectable() const
+{
+	const FSubobjectEditorTreeNodePtrType NodePtr = GetSubobjectPtr();
+	if (const FSubobjectData* Data = NodePtr ? NodePtr->GetDataSource() : nullptr)
+	{
+		if (TSharedPtr<SSubobjectEditor> PinnedEditor = SubobjectEditor.Pin())
+		{
+			if (const ISCSEditorUICustomization* UICustomization = PinnedEditor->GetUICustomization())
+			{
+				return UICustomization->IsRowSelectable(*Data);
+			}
+		}
+	}
+	
+	// By default, selection is enabled 
+	return true;
+}
+
 ////////////////////////////////////////////////
 // SSubobjectEditor
 
@@ -2126,6 +2200,14 @@ FMenuBuilder SSubobjectEditor::CreateMenuBuilder()
 		        "Opens the blueprint editor for this asset, showing the event graph"),
 		FSlateIcon(),
 		FUIAction(FExecuteAction::CreateSP(this, &SSubobjectEditor::OnOpenBlueprintEditor, /*bForceCodeEditing=*/ true))
+	);
+
+	EditBlueprintMenuBuilder.AddMenuEntry
+	(
+		LOCTEXT("BrowseToBlueprint", "Browse To Blueprint"),
+		LOCTEXT("BrowseToBlueprint_ToolTip", "Browses to the associated blueprint and selects it in the most recently used Content Browser (summoning one if necessary)"),
+		FSlateIcon(),
+		FUIAction(FExecuteAction::CreateSP(this, &SSubobjectEditor::OnBrowseToBlueprint))
 	);
 
 	return EditBlueprintMenuBuilder;
@@ -2384,6 +2466,7 @@ EVisibility SSubobjectEditor::GetDesiredVisibility() const
 	UE::Editor::FSubobjectEditorContext Context;
 	Context.ObjectContext = GetObjectContext();
 	Context.SelectionSet = SelectionSet;
+
 	if (UICustomization && UICustomization->OverrideDesiredVisibility(Context, CustomizationVisibility))
 	{
 		return CustomizationVisibility;
@@ -3629,6 +3712,19 @@ void SSubobjectEditor::OnOpenBlueprintEditor(bool bForceCodeEditing) const
 		}
 	}
 }
+
+void SSubobjectEditor::OnBrowseToBlueprint() const
+{
+	if (AActor* ActorInstance = Cast<AActor>(GetObjectContext()))
+	{
+		if (UBlueprint* Blueprint = Cast<UBlueprint>(ActorInstance->GetClass()->ClassGeneratedBy))
+		{
+			TArray<UObject*> Assets = { Blueprint };
+			GEditor->SyncBrowserToObjects(Assets);
+		}
+	}
+}
+
 
 ////////////////////////////////////////////////
 // Class filters for creating new components

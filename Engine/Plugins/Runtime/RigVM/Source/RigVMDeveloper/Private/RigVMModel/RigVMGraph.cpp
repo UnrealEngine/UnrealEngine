@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "RigVMModel/RigVMGraph.h"
 #include "RigVMModel/RigVMFunctionLibrary.h"
@@ -39,6 +40,12 @@ void URigVMGraph::PostLoad()
 	Nodes.Remove(nullptr);
 	Links.Remove(nullptr);
 
+#if WITH_EDITOR
+	Algo::Transform(Nodes, NodeNames,
+		[](const TObjectPtr<URigVMNode>& Node){ return Node->GetFName();}
+	);
+#endif
+
 	// nodes and pins are subobjects and are not post-loaded before their graph. Both must be
 	// sound before URigVMNode::PostLoad runs, since overrides of it walk the pins and resolve
 	// URigVMPin::CPPTypeObject.
@@ -70,8 +77,7 @@ void URigVMGraph::PostLoad()
 		// to everything walking Node->GetLinks()
 		if (SourcePin == nullptr || TargetPin == nullptr)
 		{
-			static constexpr TCHAR Format[] = TEXT("Cannot add link %s in package %s. Removing it.");
-			UE_LOG(LogRigVMDeveloper, Warning, Format, *Link->GetPinPathRepresentation(), *GetPackage()->GetPathName());
+			UE_LOGF(LogRigVMDeveloper, Warning, "Cannot add link %ls in package %ls. Removing it.", *Link->GetPinPathRepresentation(), *GetPackage()->GetPathName());
 			UnresolvableLinks.Add(Link);
 			continue;
 		}
@@ -288,8 +294,8 @@ URigVMNode* URigVMGraph::FindNode(const FString& InNodePath) const
 		}
 		else
 		{
-			static constexpr TCHAR Format[] = TEXT("Collapse Node '%s' does not contain a subgraph.");
-			UE_LOG(LogRigVMDeveloper, Warning, Format, *CollapseNode->GetPathName());
+			static constexpr ANSICHAR Format[] = "Collapse Node '%ls' does not contain a subgraph.";
+			UE_LOGF(LogRigVMDeveloper, Warning, Format, *CollapseNode->GetPathName());
 		}
 	}
 
@@ -509,7 +515,21 @@ TArray<FRigVMGraphVariableDescription> URigVMGraph::GetInputVariables() const
 
 URigVMSchema* URigVMGraph::GetSchema() const
 {
-	return SchemaClass ? SchemaClass->GetDefaultObject<URigVMSchema>() : nullptr;
+	// Fall back to the base schema only for the purpose of dereferencing here.
+	// GetSchemaClass() intentionally preserves a nullptr SchemaClass so that callers
+	// (e.g. FRigVMClient::AddModel/CreateController) can detect an unset schema and
+	// substitute the client's DefaultSchemaClass instead of the restrictive base schema.
+	TSubclassOf<URigVMSchema> ResolvedClass = SchemaClass;
+	if (!SchemaClass)
+	{
+		ResolvedClass = URigVMSchema::StaticClass();
+	}
+	return ResolvedClass->GetDefaultObject<URigVMSchema>();
+}
+
+TSubclassOf<URigVMSchema> URigVMGraph::GetSchemaClass() const
+{
+	return SchemaClass;
 }
 
 void URigVMGraph::SetSchemaClass(TSubclassOf<URigVMSchema> InSchemaClass)
@@ -612,6 +632,11 @@ TSharedPtr<FRigVMParserAST> URigVMGraph::GetDiagnosticsAST(bool bForceRefresh, T
 	{
 		FRigVMParserASTSettings Settings = FRigVMParserASTSettings::Fast();
 		Settings.LinksToSkip = InLinksToSkip;
+
+		// The diagnostics AST answers link and cycle queries, so drop its compile messages. Unbound, they reach the script exception handler, and a link query from a script raises them.
+		Settings.ReportDelegate = FRigVMReportDelegate::CreateLambda([](EMessageSeverity::Type Severity, UObject* Subject, const FString& Message)
+		{
+		});
 		DiagnosticsAST = MakeShareable(new FRigVMParserAST({this}, nullptr, Settings));
 	}
 	return DiagnosticsAST;
@@ -673,28 +698,43 @@ bool URigVMGraph::AreSectionsEnabled() const
 	return bSectionsEnabled;
 }
 
-bool URigVMGraph::IsNameAvailable(const FString& InName) const
+#if WITH_EDITOR
+void URigVMGraph::PostDuplicate(bool bDuplicateForPIE)
 {
-	for (const URigVMNode* Node : Nodes)
+	Super::PostDuplicate(bDuplicateForPIE);
+
+	// NodeNames is a transient (non-UPROPERTY) cache; duplication copies Nodes but leaves NodeNames empty
+	// and PostLoad isn't run on a duplicate - rebuild it so IsNameAvailable stays correct on the copy.
+	NodeNames.Reset();
+	for (const TObjectPtr<URigVMNode>& Node : Nodes)
 	{
-		if (Node->GetName() == InName)
+		if (Node)
 		{
-			return false;
+			NodeNames.Add(Node->GetFName());
 		}
 	}
-	return true;
+}
+#endif
+
+bool URigVMGraph::IsNameAvailable(const FString& InName) const
+{
+	return IsNameAvailable(FName(InName));
 }
 
 bool URigVMGraph::IsNameAvailable(FName InName) const
 {
+#if WITH_EDITOR
+	return !NodeNames.Contains(InName);
+#else
 	for (const URigVMNode* Node : Nodes)
 	{
-		if (Node->GetFName() == InName)
+		if (Node && Node->GetFName() == InName)
 		{
 			return false;
 		}
 	}
 	return true;
+#endif
 }
 
 TSharedPtr<FScribbleGraphData> URigVMGraph::SetupScribbleGraph(bool bCreateIfMissing)

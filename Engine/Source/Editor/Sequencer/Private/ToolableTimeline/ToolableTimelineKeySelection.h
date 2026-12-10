@@ -1,4 +1,5 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -61,7 +62,8 @@ public:
 	bool SelectKeys(const TSet<FSequencerSelectedKey>& InKeys, const bool bInAddToSelection = false);
 	bool SelectKeysUnderMouse(const FMouseInputData& InMouseInput, const bool bInAddToSelection = false);
 
-	bool RefreshSelectedKeysFromCurveEditor();
+	/** Reconciles a pre-recache selection against the rebuilt channel cache, remapping keys onto replaced channel models by section and key handle, and re-establishes the Sequencer and Curve Editor sync */
+	bool ReconcileSelectedKeys(const TSet<FSequencerSelectedKey>& InPreviousSelectedKeys);
 
 	void SyncSelectionToSequencerAndCurveEditor();
 
@@ -110,7 +112,7 @@ private:
 	void HandleSequencerKeySelectionChanged();
 	void HandleCurveEditorKeySelectionChanged();
 
-	bool ApplySelectedKeysFromCurveEditor(const TSet<FSequencerSelectedKey>& InSelectedKeys);
+	bool ApplySelectedKeys(const TSet<FSequencerSelectedKey>& InSelectedKeys);
 
 	TSet<FSequencerSelectedKey> BuildSelectedKeysFromSequencer() const;
 	TSet<FSequencerSelectedKey> BuildSelectedKeysFromCurveEditor() const;
@@ -119,7 +121,7 @@ private:
 
 	bool IsSelectionPreviewEqual(const TMap<FSequencerSelectedKey, ESelectionPreviewState>& InPreview) const;
 
-	void SyncKeySelectionToSequencer();
+	void ClearSequencerKeySelection();
 	void SyncKeySelectionToCurveEditor();
 
 	bool IsSimpleView() const;

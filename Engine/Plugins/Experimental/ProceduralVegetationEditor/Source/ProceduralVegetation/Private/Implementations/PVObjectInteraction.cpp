@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 #include "PVObjectInteraction.h"
 
 #include "MeshDescriptionAdapter.h"
@@ -88,9 +89,11 @@ void FPVObjectInteraction::ObjectInteraction(FManagedArrayCollection& OutCollect
 	const auto RemoveBranchSuccessors = [&](const int32 BranchIndex)
 		{
 			BranchesToRemove[BranchIndex] = true;
-			for (const int32 BranchPoint : BranchFacade.GetPoints(BranchIndex))
+			const TArray<int32>& RemovedBranchPoints = BranchFacade.GetPoints(BranchIndex);
+			const int32 FirstRemovedPointIndex = BranchFacade.IsTrunk(BranchIndex) ? 0 : 1;
+			for (int32 RemovedBranchPointIndex = FirstRemovedPointIndex; RemovedBranchPointIndex < RemovedBranchPoints.Num(); ++RemovedBranchPointIndex)
 			{
-				PointsToRemove[BranchPoint] = true;
+				PointsToRemove[RemovedBranchPoints[RemovedBranchPointIndex]] = true;
 			}
 
 			const TArray<int32> BranchChildren = BranchFacade.GetChildren(BranchIndex);
@@ -100,9 +103,10 @@ void FPVObjectInteraction::ObjectInteraction(FManagedArrayCollection& OutCollect
 				if (ChildIndex != INDEX_NONE)
 				{
 					BranchesToRemove[ChildIndex] = true;
-					for (const int32 ChildBranchPoint : BranchFacade.GetPoints(ChildIndex))
+					const TArray<int32>& ChildBranchPoints = BranchFacade.GetPoints(ChildIndex);
+					for (int32 ChildBranchPointIndex = 1; ChildBranchPointIndex < ChildBranchPoints.Num(); ++ChildBranchPointIndex)
 					{
-						PointsToRemove[ChildBranchPoint] = true;
+						PointsToRemove[ChildBranchPoints[ChildBranchPointIndex]] = true;
 					}
 				}
 			}
@@ -269,8 +273,7 @@ void FPVObjectInteraction::ObjectInteraction(FManagedArrayCollection& OutCollect
 						}
 						if (BranchPointIndex <= 1)
 						{
-							PointsToRemove[BranchPoints[0]] = true;
-							BranchesToRemove[BranchIndex] = true;
+							RemoveBranchSuccessors(BranchIndex);
 						}
 
 						const float Ratio = static_cast<float>(BranchPointIndex) / static_cast<float>(BranchPoints.Num());

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -357,7 +358,7 @@ public:
 
 		T Result;
 
-		FMemoryReader Reader(Value, true);
+		FValueReader Reader(Value);
 		Reader << Result;
 
 		return Result;
@@ -374,10 +375,32 @@ public:
 	 */
 	friend FArchive& operator<<( FArchive& Ar, FVariant& Variant )
 	{
-		return Ar << Variant.Type << Variant.Value;
+		Variant.Serialize(Ar);
+		return Ar;
+	}
+
+	/** Serializes this variant from or into the specified archive, for UStruct serialization. */
+	bool Serialize(FArchive& Ar)
+	{
+		Ar << Type << Value;
+		return true;
 	}
 
 private:
+
+	friend struct Z_Construct_UScriptStruct_FVariant_Statics;
+
+	/** Reads the serialized value. A string read from it cannot claim more characters than the value has bytes. */
+	class FValueReader : public FMemoryReader
+	{
+	public:
+		explicit FValueReader(const TArray<uint8>& InBytes)
+			: FMemoryReader(InBytes, true)
+		{
+			// Zero means no limit, and an empty value cannot hold a string anyway
+			ArMaxSerializeSize = FMath::Max<int64>(InBytes.Num(), 1);
+		}
+	};
 
 	/** Holds the type of the variant. */
 	EVariantTypes Type;

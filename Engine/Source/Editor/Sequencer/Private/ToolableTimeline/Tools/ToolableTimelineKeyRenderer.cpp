@@ -1,4 +1,5 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "ToolableTimelineKeyRenderer.h"
 #include "SequencerSelectedKey.h"
@@ -12,7 +13,8 @@
 namespace UE::Sequencer::ToolableTimeline
 {
 
-FToolableTimelineKeyRenderer::FToolableTimelineKeyRenderer(const FToolableTimelineKeySelection& InKeySelection)
+FToolableTimelineKeyRenderer::FToolableTimelineKeyRenderer(const FToolableTimelineKeySelection& InKeySelection, const FSequencerFilterData& InKeyingFilterData)
+	: FKeyingFilterRendererInterface(InKeyingFilterData)
 {
 	// Copy selection state so key rendering uses a stable snapshot for this paint pass
 	SelectedKeys = InKeySelection.GetSelectedKeys();

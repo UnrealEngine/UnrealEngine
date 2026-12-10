@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Transcoder/TmvMediaTranscodeMuxer.h"
 
@@ -56,4 +57,30 @@ TSharedPtr<ITmvMediaMuxerFactory, ESPMode::ThreadSafe> UTmvMediaTranscodeMuxer::
 		}
 	}
 	return nullptr;
+}
+
+FName UTmvMediaTranscodeMuxer::GetDefaultMuxerFactoryName()
+{
+	static const FName TmvMuxerFactoryName(TEXT("Tmv"));
+	if (FindMuxerFactoryByName(TmvMuxerFactoryName))
+	{
+		return TmvMuxerFactoryName;
+	}
+
+	const ITmvMediaModule* TmvMediaModule = ITmvMediaModule::Get();
+	if (!TmvMediaModule)
+	{
+		return NAME_None;
+	}
+
+	TArray<TWeakPtr<ITmvMediaMuxerFactory, ESPMode::ThreadSafe>> MuxerFactories;
+	TmvMediaModule->GetMuxerFactories(MuxerFactories);
+	for (const TWeakPtr<ITmvMediaMuxerFactory, ESPMode::ThreadSafe>& FactoryWeak : MuxerFactories)
+	{
+		if (const TSharedPtr<ITmvMediaMuxerFactory, ESPMode::ThreadSafe> MuxerFactory = FactoryWeak.Pin())
+		{
+			return MuxerFactory->GetName();
+		}
+	}
+	return NAME_None;
 }

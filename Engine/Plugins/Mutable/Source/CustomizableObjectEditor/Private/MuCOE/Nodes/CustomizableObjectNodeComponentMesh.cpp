@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "MuCOE/Nodes/CustomizableObjectNodeComponentMesh.h"
 
@@ -107,7 +108,7 @@ void UCustomizableObjectNodeComponentMesh::BackwardsCompatibleFixup(int32 Custom
 		UCONodeSkeletalMeshObjectMake* MakeMeshNode = nullptr;
 		{
 			MakeMeshNode = Cast<UCONodeSkeletalMeshObjectMake>(FCustomizableObjectSchemaAction_NewNode::CreateNode(Graph, nullptr, DefaultSpawnPosition, Cast<UEdGraphNode>(NewObject<UCONodeSkeletalMeshObjectMake>())));
-			MakeMeshNode->LODSettings = LODSettings_DEPRECATED;
+			MakeMeshNode->LODSettings_DEPRECATED = LODSettings_DEPRECATED;
 			MakeMeshNode->NumLODs = NumLODs_DEPRECATED;
 			MakeMeshNode->PassthroughSkeletalMeshPin.Get()->MakeLinkTo(SkeletalMeshPin.Get(), false);
 		}

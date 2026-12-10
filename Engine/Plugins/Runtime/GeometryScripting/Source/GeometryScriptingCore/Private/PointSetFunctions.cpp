@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "GeometryScript/PointSetFunctions.h"
 
@@ -17,7 +18,8 @@ namespace UE::Private::PointSetFunctionLocals
 	{
 		FClusterKMeans Clustering;
 		Clustering.RandomSeed = Options.RandomSeed;
-		Clustering.MaxIterations = Options.MaxIterations;
+		Clustering.MaxIterations = FMath::Clamp(Options.MaxIterations, 1, 10000);
+		const int32 TargetNumClusters = FMath::Max(Options.TargetNumClusters, 1);
 		const TArray<FVector>* UseInitialCenters = &Options.InitialClusterCenters;
 		TArray<FVector> LocalInitialCenters;
 		if (Options.InitialClusterCenters.IsEmpty())
@@ -25,10 +27,10 @@ namespace UE::Private::PointSetFunctionLocals
 			UseInitialCenters = &LocalInitialCenters;
 			if (Options.InitializeMethod == EGeometryScriptInitKMeansMethod::UniformSpacing)
 			{
-				Clustering.GetUniformSpacedInitialCenters<FVector>(Points, Options.TargetNumClusters, LocalInitialCenters);
+				Clustering.GetUniformSpacedInitialCenters<FVector>(Points, TargetNumClusters, LocalInitialCenters);
 			}
 		}
-		Clustering.ComputeClusters<FVector>(Points, Options.TargetNumClusters, *UseInitialCenters);
+		Clustering.ComputeClusters<FVector>(Points, TargetNumClusters, *UseInitialCenters);
 		return Clustering;
 	}
 
@@ -100,17 +102,22 @@ void UGeometryScriptLibrary_PointSetSamplingFunctions::DownsamplePoints(
 		UE::Geometry::AppendWarning(Debug, EGeometryScriptErrorType::InvalidInputs, 
 			FText::Format(LOCTEXT("DownsamplePointsMissingWeights", "DownsamplePoints: Found {0} points but only {1} PriorityWeights"), Points.Num(), NumWeights));
 	}
-	KeepNumPoints = FMath::Min(Points.Num(), KeepNumPoints);
+	KeepNumPoints = FMath::Clamp(KeepNumPoints, 0, Points.Num());
+
+	const TArrayView<const float> UseWeights = bHasImportanceWeights
+		? TArrayView<const float>(Options.OptionalPriorityWeights.GetData(), Points.Num())
+		: TArrayView<const float>();
+
 	if (Options.bUniformSpacing || bHasImportanceWeights)
 	{
 		FPriorityOrderPoints Order;
 		if (Options.bUniformSpacing)
 		{
-			Order.ComputeUniformSpaced(Points, bHasImportanceWeights ? Options.OptionalPriorityWeights : TArrayView<const float>(), KeepNumPoints);
+			Order.ComputeUniformSpaced(Points, UseWeights, KeepNumPoints);
 		}
 		else // bHasImportanceWeights
 		{
-			Order.ComputeDescendingImportance(Options.OptionalPriorityWeights);
+			Order.ComputeDescendingImportance(UseWeights);
 		}
 		Order.Order.SetNum(KeepNumPoints);
 		(*DownsampledIndices.List) = MoveTemp(Order.Order);
@@ -138,9 +145,22 @@ void UGeometryScriptLibrary_PointSetSamplingFunctions::GetPointsFromIndexList(
 		return;
 	}
 	SelectedPoints.Reset(Indices.List->Num());
+	int32 NumInvalid = 0;
 	for (int32 Idx : *Indices.List)
 	{
-		SelectedPoints.Add(AllPoints[Idx]);
+		if (AllPoints.IsValidIndex(Idx))
+		{
+			SelectedPoints.Add(AllPoints[Idx]);
+		}
+		else
+		{
+			NumInvalid++;
+		}
+	}
+	if (NumInvalid > 0)
+	{
+		UE::Geometry::AppendWarning(static_cast<UGeometryScriptDebug*>(nullptr), EGeometryScriptErrorType::InvalidInputs,
+			FText::Format(LOCTEXT("GetPointsFromIndexListInvalidIndices", "GetPointsFromIndexList: skipped {0} indices outside the points array"), NumInvalid));
 	}
 }
 
@@ -195,7 +215,7 @@ void UGeometryScriptLibrary_PointSetSamplingFunctions::UnflattenPoints(
 		FVector RelPoint;
 		RelPoint[AxesMap[0]] = PointsIn2D[Idx].X;
 		RelPoint[AxesMap[1]] = PointsIn2D[Idx].Y;
-		RelPoint[(int32)Options.DropAxis] = Height;
+		RelPoint[3 - AxesMap[0] - AxesMap[1]] = Height;
 		PointsIn3D[Idx] = Options.Frame.TransformPosition(RelPoint);
 	}
 }
@@ -203,6 +223,11 @@ void UGeometryScriptLibrary_PointSetSamplingFunctions::UnflattenPoints(
 
 FBox UGeometryScriptLibrary_PointSetSamplingFunctions::MakeBoundingBoxFromPoints(const TArray<FVector>& Points, double ExpandBy)
 {
+	// FBox's array constructor reads the first element unconditionally
+	if (Points.IsEmpty())
+	{
+		return FBox(ForceInit);
+	}
 	FBox Bounds(Points);
 	return Bounds.ExpandBy(ExpandBy);
 }

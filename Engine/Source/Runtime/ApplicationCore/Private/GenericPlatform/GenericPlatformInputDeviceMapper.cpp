@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "GenericPlatform/GenericPlatformInputDeviceMapper.h"
 #include "HAL/PlatformApplicationMisc.h"
@@ -7,6 +8,7 @@
 #include "GenericPlatform/GenericApplicationMessageHandler.h"
 #include "GenericPlatform/InputDeviceMappingPolicy.h"
 #include "GenericPlatform/InputDeviceRegistry.h"
+#include "Tasks/Task.h"
 
 ///////////////////////////////////////////////////////////////////////////
 // IPlatformInputDeviceMapper
@@ -19,6 +21,31 @@ IPlatformInputDeviceMapper::FOnUserInputDevicePairingChange IPlatformInputDevice
 
 namespace UE::Input
 {
+	/**
+	 * Executes the given callable on the game thread.
+	 * If the caller is already on the game thread, the callable is invoked immediately.
+	 * Otherwise, it is dispatched to the game thread via UE::Tasks::Launch.
+	 *
+	 * Used to guarantee that input device mapper delegates are always broadcast on the
+	 * game thread, even when the mapper is entered from the input thread.
+	 */
+	template <typename CallableType>
+	static void ExecuteOnGameThread(CallableType&& Callable)
+	{
+		if (IsInGameThread())
+		{
+			Invoke(Callable);
+		}
+		else
+		{
+			UE::Tasks::Launch(
+				UE_SOURCE_LOCATION,
+				Forward<CallableType>(Callable),
+				LowLevelTasks::ETaskPriority::Normal,
+				UE::Tasks::EExtendedTaskPriority::GameThreadNormalPri);
+		}
+	}
+
 	// The cached value of MaxPlatformUserCount from the input config.
 	static int32 CachedMaxUserCount = -1;
 
@@ -390,14 +417,22 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	// If there is a valid FInputDeviceScope at the time of connection, or the device registry is aware of this device,
 	// then the hardware info is available.
-	if (FInputDeviceRegistry::FindDescriptor(DeviceId).IsSet())
-	{
-		OnInputDeviceHardwareInfoAvailable.Broadcast(ConnectionState, UserId, DeviceId);	
-	}
-	
-	// Broadcast delegates to let listeners know that the platform user has had an input device change
-	OnInputDeviceConnectionChange.Broadcast(ConnectionState, UserId, DeviceId);
-	
+	const bool bHasHardwareInfo = FInputDeviceRegistry::FindDescriptor(DeviceId).IsSet();
+
+	// This function may be entered from the input thread, but we guarantee to listeners that the
+	// OnInputDeviceHardwareInfoAvailable and OnInputDeviceConnectionChange delegates are always
+	// broadcast on the game thread.
+	UE::Input::ExecuteOnGameThread(
+		[ConnectionState, UserId, DeviceId, bHasHardwareInfo]()
+		{
+			if (bHasHardwareInfo)
+			{
+				OnInputDeviceHardwareInfoAvailable.Broadcast(ConnectionState, UserId, DeviceId);
+			}
+
+			OnInputDeviceConnectionChange.Broadcast(ConnectionState, UserId, DeviceId);
+		});
+
 	return true;
 }
 
@@ -430,9 +465,15 @@ bool IPlatformInputDeviceMapper::Internal_ChangeInputDeviceUserMapping(FInputDev
 		return false;
 	}
 
-	// Broadcast the delegates letting listeners know that the input device has changed owners
-	OnInputDevicePairingChange.Broadcast(DeviceId, NewUserId, OldUserId);
-	
+	// Broadcast the delegates letting listeners know that the input device has changed owners.
+	// This function may be entered from the input thread, but we guarantee to listeners that the
+	// OnInputDevicePairingChange delegate is always broadcast on the game thread.
+	UE::Input::ExecuteOnGameThread(
+		[DeviceId, NewUserId, OldUserId]()
+		{
+			OnInputDevicePairingChange.Broadcast(DeviceId, NewUserId, OldUserId);
+		});
+
 	return true;
 }
 

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "MuCOE/Nodes/CustomizableObjectNodeGroupProjectorParameter.h"
 
@@ -44,6 +45,12 @@ void UCustomizableObjectNodeGroupProjectorParameter::BackwardsCompatibleFixup(in
 			Pin->PinFriendlyName = LOCTEXT("Group_Projector_Pin_Category", "Group Projector");
 		}
 	}
+}
+
+
+bool UCustomizableObjectNodeGroupProjectorParameter::IsDeprecated() const
+{
+	return true;
 }
 
 

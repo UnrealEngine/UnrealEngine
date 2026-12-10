@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -340,6 +341,9 @@ namespace FNiagaraEditorUtilities
 	NIAGARAEDITOR_API void InfoWithToastAndLog(FText WarningMessage, float ToastDuration = 5.0f);
 
 	NIAGARAEDITOR_API FName GetUniqueObjectName(UObject* Outer, UClass* ObjectClass, const FString& CandidateName);
+
+	/** An emitter name the editor accepts: BaseName if allowed, otherwise a suffixed or default name that fits in an FName. */
+	NIAGARAEDITOR_API FName MakeAllowedEmitterName(FName BaseName);
 
 	template<typename T>
 	FName GetUniqueObjectName(UObject* Outer, const FString& CandidateName)

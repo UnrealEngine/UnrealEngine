@@ -1,4 +1,5 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -11,7 +12,7 @@
 struct FLayeredMoveInstance;
 struct FLayeredMoveInstancedData;
 struct FProposedMove;
-class UMovementMixer;
+class FMovementMixer;
 struct FMoverTickStartData;
 struct FMoverTimeStep;
 class UMoverBlackboard;
@@ -35,7 +36,7 @@ struct FLayeredMoveInstanceGroup
 	/** Checks only whether there are matching LayeredMoves, but NOT necessarily identical states of each move */
 	UE_API bool HasSameContents(const FLayeredMoveInstanceGroup& Other) const;
 	
-	UE_API bool GenerateMixedMove(const FMoverTickStartData& StartState, const FMoverTimeStep& TimeStep, UMovementMixer& MovementMixer, UMoverBlackboard* SimBlackboard, FProposedMove& OutMixedMove);
+	UE_API bool GenerateMixedMove(const FMoverTickStartData& StartState, const FMoverTimeStep& TimeStep, FMovementMixer& MovementMixer, UMoverBlackboard* SimBlackboard, FProposedMove& OutMixedMove);
 	UE_API void ApplyResidualVelocity(FProposedMove& InOutProposedMove);
 	UE_API void NetSerialize(FArchive& Ar, uint8 MaxNumMovesToSerialize = MAX_uint8);
 	UE_API void AddStructReferencedObjects(FReferenceCollector& Collector) const;
@@ -43,16 +44,23 @@ struct FLayeredMoveInstanceGroup
 	UE_API void Reset();
 
 	/**
-	 * Loops through all Queued and Active moves and populates any missing MoveLogic using FLayeredMoveInstance::PopulateMissingActiveMoveLogic.
-	 * See FLayeredMoveInstance::PopulateMissingActiveMoveLogic function for more details.
+	 * Loops through all Queued and Active moves and populates any missing MoveLogic using FLayeredMoveInstance::ResolveMissingLogicObjects.
+	 * Moves whose logic can't be found among RegisteredMoves are removed, since they can't run.
+	 * See FLayeredMoveInstance::ResolveMissingLogicObjects function for more details.
 	 */
-	UE_API void PopulateMissingActiveMoveLogic(const TArray<TObjectPtr<ULayeredMoveLogic>>& RegisteredMoves);
+	UE_API void ResolveMissingLogicObjects(const TArray<TObjectPtr<ULayeredMoveLogic>>& RegisteredMoves);
 	
 	/** Adds the active move to the queued array of the move group */
 	UE_API void QueueLayeredMove(const TSharedPtr<FLayeredMoveInstance>& Move);
 	
 	/** @return True if there are any active or queued moves in this group */
 	bool HasAnyMoves() const { return (!ActiveMoves.IsEmpty() || !QueuedMoves.IsEmpty()); }
+
+	/** @return True if any active move in this group has a matching tag */
+	UE_API bool HasActiveMoveWithTag(FGameplayTag Tag, bool bRequireExactMatch) const;
+
+	/** Adds the gameplay tags of every active move in this group to InOutTags */
+	UE_API void GetActiveMoveTags(FGameplayTagContainer& InOutTags) const;
 	
 	/** @return True if there is at least one layered move that's either active or queued and is associated with the provided logic or data type */
 	template <typename MoveElementT UE_REQUIRES(std::is_base_of_v<FLayeredMoveInstancedData, MoveElementT> || std::is_base_of_v<ULayeredMoveLogic, MoveElementT>)>
@@ -95,8 +103,11 @@ struct FLayeredMoveInstanceGroup
 	/** Cancel any active or queued moves with a matching tag */
 	void CancelMovesByTag(FGameplayTag Tag, bool bRequireExactMatch); 
 
-	// Clears out any finished or invalid active moves and adds any queued moves to the active moves
-	UE_API void FlushMoveArrays(const FMoverTimeStep& TimeStep, UMoverBlackboard* SimBlackboard, bool bIsAsync = false);
+	// Clears out any finished or invalid active moves and adds any queued moves to the active moves. Unless bRemoveFinishedMoves,
+	// finished moves that started at this time are kept.
+	// Pass bRemoveFinishedMoves = false when re-running a substep whose time was fully refunded (e.g. by a mode transition): moves that
+	// expire after this frame's contribution would otherwise be removed before they could contribute to the re-run.
+	UE_API void FlushMoveArrays(const FMoverTimeStep& TimeStep, UMoverBlackboard* SimBlackboard, bool bIsAsync = false, bool bRemoveFinishedMoves = true);
 
 	// Flushes move arrays using async start/end calls, then returns only moves whose logic SupportsAsync()
 	UE_API TArray<TSharedPtr<FLayeredMoveInstance>> GenerateActiveMoves_Async(const FMoverTimeStep& TimeStep, UMoverBlackboard* SimBlackboard);

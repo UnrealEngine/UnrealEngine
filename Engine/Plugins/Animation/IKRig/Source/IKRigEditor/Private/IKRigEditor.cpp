@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "IKRigEditor.h"
 #include "Modules/ModuleManager.h"
@@ -7,6 +8,7 @@
 #include "PropertyEditorModule.h"
 #include "PropertyEditorDelegates.h"
 #include "EditorModeRegistry.h"
+#include "IKRigAssetReferenceFilter.h"
 #include "Rig/IKRigDefinition.h"
 #include "RigEditor/AssetTypeActions_IKRigDefinition.h"
 #include "RetargetEditor/AssetTypeActions_IKRetargeter.h"
@@ -17,6 +19,8 @@
 #include "RetargetEditor/IKRetargeterThumbnailRenderer.h"
 #include "RetargetEditor/IKRetargetOpDetails.h"
 #include "RetargetEditor/IKRetargetOverrideCustomization.h"
+#include "RetargetEditor/IKRetargetQualityTierCustomization.h"
+#include "RetargetEditor/BoneNamePairCustomization.h"
 #include "Retargeter/IKRetargetOps.h"
 #include "RigEditor/IKRigCommands.h"
 #include "RigEditor/IKRigEditMode.h"
@@ -24,8 +28,20 @@
 #include "RigEditor/IKRigDetailCustomizations.h"
 #include "RigEditor/IKRigEditorController.h"
 #include "RigEditor/IKRigThumbnailRenderer.h"
+#include "Toolsets/IKRetargetEvaluationToolset.h"
+#include "Toolsets/IKRetargetOpToolset.h"
+#include "Toolsets/IKRetargeterToolset.h"
+#include "Toolsets/IKRigSolverToolset.h"
+#include "Toolsets/IKRigToolset.h"
+#include "ToolsetCore/ToolsetRegistration.h"
 
 DEFINE_LOG_CATEGORY(LogIKRigEditor);
+
+namespace UE::IKRigEditor::Private
+{
+	// the AI toolsets' registrations, held while the module is loaded (see Public/Toolsets)
+	static TArray<TUniquePtr<UE::Toolset::FToolsetRegistration>> ToolsetRegistrations;
+}
 
 IMPLEMENT_MODULE(FIKRigEditor, IKRigEditor)
 
@@ -33,6 +49,13 @@ IMPLEMENT_MODULE(FIKRigEditor, IKRigEditor)
 
 void FIKRigEditor::StartupModule()
 {
+	// register the AI toolsets
+	for (UClass* ToolsetClass : { UIKRigToolset::StaticClass(), UIKRigSolverToolset::StaticClass(), UIKRetargeterToolset::StaticClass(),
+		UIKRetargetOpToolset::StaticClass(), UIKRetargetEvaluationToolset::StaticClass() })
+	{
+		UE::IKRigEditor::Private::ToolsetRegistrations.Add(MakeUnique<UE::Toolset::FToolsetRegistration>(ToolsetClass));
+	}
+
 	// register commands
 	FIKRigCommands::Register();
 	FIKRigSkeletonCommands::Register();
@@ -124,14 +147,31 @@ void FIKRigEditor::StartupModule()
 	PropertyEditorModule.RegisterCustomPropertyTypeLayout(
 				"RetargetOverrideSet",
 				FOnGetPropertyTypeCustomizationInstance::CreateStatic(&FRetargetOverrideCustomization::MakeInstance));
+	// reusable bone-mapping property
+	PropertyEditorModule.RegisterCustomPropertyTypeLayout(
+				"BoneNamePair",
+				FOnGetPropertyTypeCustomizationInstance::CreateStatic(&FBoneNamePairCustomization::MakeInstance));
+	// quality tier ints (op Min / Max Tier) shown as the tiers named on the retarget asset
+	QualityTierTypeIdentifier = MakeShared<FIKRetargetQualityTierTypeIdentifier>();
+	PropertyEditorModule.RegisterCustomPropertyTypeLayout(
+				NAME_IntProperty,
+				FOnGetPropertyTypeCustomizationInstance::CreateStatic(&FIKRetargetQualityTierCustomization::MakeInstance),
+				QualityTierTypeIdentifier);
 
 	// register a thumbnail renderer for the assets
 	UThumbnailManager::Get().RegisterCustomRenderer(UIKRigDefinition::StaticClass(), UIKRigThumbnailRenderer::StaticClass());
 	UThumbnailManager::Get().RegisterCustomRenderer(UIKRetargeter::StaticClass(), UIKRetargeterThumbnailRenderer::StaticClass());
+
+	// the op controllers (in the runtime module) ask the editor's asset reference filter before they assign an asset reference
+	UIKRetargetOpControllerBase::OnCheckAssetReference().BindStatic(&UE::IKRigEditor::Private::PassesOpAssetReferenceCheck);
 }
 
 void FIKRigEditor::ShutdownModule()
 {
+	UE::IKRigEditor::Private::ToolsetRegistrations.Empty();
+
+	UIKRetargetOpControllerBase::OnCheckAssetReference().Unbind();
+
 	FIKRigCommands::Unregister();
 	FIKRigSkeletonCommands::Unregister();
 	FIKRetargetCommands::Unregister();
@@ -139,6 +179,12 @@ void FIKRigEditor::ShutdownModule()
 	FEditorModeRegistry::Get().UnregisterMode(FIKRigEditMode::ModeName);
 	FEditorModeRegistry::Get().UnregisterMode(FIKRetargetDefaultMode::ModeName);
 	FEditorModeRegistry::Get().UnregisterMode(FIKRetargetEditPoseMode::ModeName);
+
+	// the quality tier identifier is asked about every int property in every details panel, so it must not outlive this module
+	if (FPropertyEditorModule* PropertyEditorModule = FModuleManager::GetModulePtr<FPropertyEditorModule>("PropertyEditor"))
+	{
+		PropertyEditorModule->UnregisterCustomPropertyTypeLayout(NAME_IntProperty, QualityTierTypeIdentifier);
+	}
 
 	// unregister asset actions
 	if (FModuleManager::Get().IsModuleLoaded("AssetTools"))

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 #pragma once
 
 #include "Chaos/CollectionPropertyFacade.h"
@@ -9,8 +10,10 @@
 
 namespace Chaos
 {
-class FTriangleMesh;
+	class FTriangleMesh;
+	class FDebugDrawHandle;
 }
+struct FDeformableDebugDrawParams;
 
 namespace Chaos::Softs
 {
@@ -510,6 +513,10 @@ public:
 
 	const FXPBDAnisotropicEdgeSpringConstraints& GetEdgeConstraints() const { return EdgeConstraints; }
 	const FXPBDAnisotropicAxialSpringConstraints& GetAxialConstraints() const { return AxialConstraints; }
+
+#if CHAOS_DEBUG_DRAW
+	CHAOS_API void DebugDraw(const FSolverParticlesRange& Particles, const Chaos::FDebugDrawHandle& Handle, const FDeformableDebugDrawParams& Params) const;
+#endif
 
 	void ResetRestLengths(const TConstArrayView<FSolverVec3>& Positions)
 	{

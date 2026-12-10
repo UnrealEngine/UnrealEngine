@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Injection/InjectionSiteTrait.h"
 
@@ -155,6 +156,11 @@ namespace UE::UAF
 			InstanceData->CachedGraph = Graph;
 		}
 
+		if (!InstanceData->Source.IsValid())
+		{
+			InstanceData->Source = Context.AllocateNodeInstance(Binding, SharedData->Source);
+		}
+
 		bool bJustTransitioned = false;
 		if (InstanceData->PendingRequest.IsValid() || bInjectionSiteChanged || !bHasActiveSubGraph)
 		{
@@ -197,7 +203,7 @@ namespace UE::UAF
 
 				bRequestValid = true;
 				BlendStackRequest.Type = IBlendStack::EGraphRequestType::Child;
-				BlendStackRequest.ChildPtr = Context.AllocateNodeInstance(Binding, SharedData->Source);
+				BlendStackRequest.ChildPtr = InstanceData->Source;
 
 				const FAnimNextInjectionBlendSettings& DefaultBlendInSettings = SharedData->GetDefaultBlendInSettings(Binding);
 				BlendStackRequest.BlendArgs = DefaultBlendInSettings.Blend;
@@ -265,7 +271,12 @@ namespace UE::UAF
 			if (Binding.GetStackInterface(TimelineTrait))
 			{
 				FTimelineState ChildState;
-				ensure(TimelineTrait.GetState(Context, ChildState));
+				if (!TimelineTrait.GetState(Context, ChildState))
+				{
+					// The state can legitimately be missing, e.g. right after a transition, or in Sequencer preview when
+					// a gameplay graph skipped chooser table initialization
+					continue;
+				}
 
 				// Compute how much time is left before the timeline ends (can be negative if we overshoot)
 				// Note when looping/infinite we dont have a 'time left', so we leave it at FLT_MAX
@@ -355,7 +366,7 @@ namespace UE::UAF
 						// Add a request to blend in our source using blend out time
 						IBlendStack::FGraphRequest BlendStackRequest;
 						BlendStackRequest.Type = IBlendStack::EGraphRequestType::Child;
-						BlendStackRequest.ChildPtr = Context.AllocateNodeInstance(Binding, SharedData->Source);
+						BlendStackRequest.ChildPtr = InstanceData->Source;
 						BlendStackRequest.BlendArgs.BlendTime = BlendOutTime;
 
 						InstanceData->PendingTracker.Initialize(FInjectionRequestPtr(), EInjectionTrackerState::ActiveSource);

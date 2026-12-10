@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -68,12 +69,6 @@ protected:
 		bool bIsAReimport) override;
 
 	virtual void AdjustSettingsForContext(FInterchangePipelineContextParams const& ContextParams) override;
-
-	// NOTE: This is a copied and modified version of UInterchangeGenericMaterialPipeline::CreateSpecularProfileFactoryNode().
-	// This would be handled automatically, but for now the compromise is to just do what the Generic Material Pipeline does, 
-	// in order to remove it as a dependency in the Interchange Pipeline Stack.
-	void CreateSpecularProfileFactoryNode(const UInterchangeSpecularProfileNode* SpecularProfileNode,
-										  UInterchangeBaseNodeContainer* BaseNodeContainer, TObjectPtr<UAxFMaterialObjectNode> AxFNode);
 
 	virtual void PreDialogCleanup(FName const PipelineStackName) override;
 

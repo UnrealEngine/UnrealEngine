@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Sections/MovieScene3DTransformSectionRecorder.h"
 #include "Animation/Skeleton.h"
@@ -71,7 +72,7 @@ void FMovieScene3DTransformSectionRecorder::CreateSection(UObject* InObjectToRec
 	{
 		MovieSceneSection = Cast<UMovieScene3DTransformSection>(MovieSceneTrack->CreateNewSection());
 
-		MovieSceneTrack->AddSection(*MovieSceneSection);
+		MovieSceneTrack->UMovieSceneTrack::AddSection(*MovieSceneSection);
 
 		DefaultTransform = FTransform::Identity;
 		GetTransformToRecord(DefaultTransform);

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "AnimationEditorMenus.h"
 
@@ -21,6 +22,7 @@
 #include "EditorViewportCommands.h"
 #include "IContentBrowserSingleton.h"
 #include "IPinnedCommandList.h"
+#include "Preferences/PersonaOptions.h"
 #include "SAnimationEditorViewport.h"
 #include "ShowFlagMenuCommands.h"
 #include "SimulationEditorExtender.h"
@@ -850,7 +852,7 @@ void FillCharacterAdvancedMenu(UToolMenu* InMenu)
 	{
 		return;
 	}
-
+	
 	// Draw UVs
 	{
 		FToolMenuSection& UVSection =
@@ -858,7 +860,17 @@ void FillCharacterAdvancedMenu(UToolMenu* InMenu)
 
 		if (TSharedPtr<STextComboBox> UVChannelComboBox = AnimEditorViewportTab->UVChannelCombo)
 		{
-			UVSection.AddEntry(FToolMenuEntry::InitWidget("", UVChannelComboBox.ToSharedRef(), FText()));
+			UVSection.AddEntry(FToolMenuEntry::InitWidget("UVChannel", UVChannelComboBox.ToSharedRef(), LOCTEXT("UVChannel_Label", "UV Channel")));
+		}
+
+		if (TSharedPtr<SSpinBox<int32>> TileRangeSpinBox = AnimEditorViewportTab->UVTileRangeSpinBox)
+		{
+			UVSection.AddEntry(FToolMenuEntry::InitWidget("UVTileRange", TileRangeSpinBox.ToSharedRef(), LOCTEXT("UVTileRange_Label", "Tile Range")));
+		}
+
+		if (TSharedPtr<STextComboBox> MaterialSlotComboBox = AnimEditorViewportTab->MaterialSlotCombo)
+		{
+			UVSection.AddEntry(FToolMenuEntry::InitWidget("MaterialSlotFilter", MaterialSlotComboBox.ToSharedRef(), LOCTEXT("MaterialSlotFilter_Label", "Material Slot")));
 		}
 	}
 
@@ -1212,6 +1224,7 @@ void UE::AnimationEditor::AddSceneElementsSection(UToolMenu* InMenu)
 					Section.AddMenuEntry(FAnimViewportShowCommands::Get().UsePreSkinnedBounds);
 					Section.AddMenuEntry(FAnimViewportShowCommands::Get().ShowPreviewMesh);
 					Section.AddMenuEntry(FAnimViewportShowCommands::Get().ShowMorphTargets);
+					Section.AddMenuEntry(FAnimViewportShowCommands::Get().ShowPolygonEdges);
 				}
 				{
 					FToolMenuSection& Section = InSubMenu->AddSection(
@@ -1643,6 +1656,45 @@ void UE::AnimationEditor::ExtendCameraMenu(FName InCameraOptionsMenuName)
 				DefaultCameraSection.AddMenuEntry(FAnimViewportMenuCommands::Get().JumpToDefaultCamera);
 				DefaultCameraSection.AddMenuEntry(FAnimViewportMenuCommands::Get().SaveCameraAsDefault);
 				DefaultCameraSection.AddMenuEntry(FAnimViewportMenuCommands::Get().ClearDefaultCamera);
+
+				// Persona persists the field of view and near view plane, so give a way back to the defaults
+				const TSharedPtr<FEditorViewportClient> ViewportClient = EditorViewport->GetViewportClient();
+				const TWeakPtr<FEditorViewportClient> WeakViewportClient = ViewportClient;
+				const float DefaultFOVAngle = FViewportConfigOptions().ViewFOV;
+
+				FToolMenuEntry& ResetViewEntry = InDynamicMenu->FindOrAddSection("View").AddMenuEntry(
+					"ResetViewToDefault",
+					LOCTEXT("ResetViewToDefaultLabel", "Reset to Default"),
+					LOCTEXT("ResetViewToDefaultTooltip", "Reset the field of view and the near and far view planes to their defaults."),
+					FSlateIcon(FAppStyle::GetAppStyleSetName(), "PropertyWindow.DiffersFromDefault"),
+					FUIAction(
+						FExecuteAction::CreateLambda(
+							[WeakViewportClient, DefaultFOVAngle]()
+							{
+								if (const TSharedPtr<FEditorViewportClient> PinnedViewportClient = WeakViewportClient.Pin())
+								{
+									PinnedViewportClient->SetFOVAngle(DefaultFOVAngle);
+									// Negative disables the near plane override, 0 is an infinite far plane
+									PinnedViewportClient->SetNearClipPlane(-1.0f);
+									PinnedViewportClient->OverrideFarClipPlane(0.0f);
+									PinnedViewportClient->Invalidate();
+								}
+							}
+						),
+						FCanExecuteAction::CreateLambda(
+							[WeakViewportClient, DefaultFOVAngle]()
+							{
+								const TSharedPtr<FEditorViewportClient> PinnedViewportClient = WeakViewportClient.Pin();
+								return PinnedViewportClient
+									&& (!FMath::IsNearlyEqual(PinnedViewportClient->FOVAngle, DefaultFOVAngle)
+										|| !FMath::IsNearlyEqual(PinnedViewportClient->GetNearClipPlane(), GNearClippingPlane)
+										|| !FMath::IsNearlyZero(PinnedViewportClient->GetFarClipPlaneOverride()));
+							}
+						)
+					)
+				);
+				ResetViewEntry.InsertPosition = FToolMenuInsert("CameraFarViewPlane", EToolMenuInsertType::After);
+				ResetViewEntry.Visibility = UE::UnrealEd::GetIsPerspectiveAttribute(ViewportClient);
 			}
 		)
 	);

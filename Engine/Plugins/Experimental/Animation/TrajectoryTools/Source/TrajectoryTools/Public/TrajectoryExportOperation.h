@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -13,6 +14,28 @@
 struct FGameplayTrajectory;
 class UAnimSequence;
 
+UENUM()
+enum class ETrajectoryRootBakeMode : uint8
+{
+	/**
+	 * Use only the recorded path through the world.
+	 * Any root-bone animation captured during recording is dropped.
+	 */
+	TrajectoryOnly UMETA(DisplayName = "Trajectory Only"),
+
+	/** 
+	 * Use the recorded path AND any root-bone animation captured on top of it.
+	 * Pick this to reproduce the recording exactly. 
+	 */
+	TrajectoryAndRootBone UMETA(DisplayName = "Trajectory + Root Bone"),
+
+	/** 
+	 * Use only the root-bone animation, the recorded path through the world is stripped.
+	 * The recorded path stays drawn in the viewport for reference but won't be in the export.
+	 */
+	RootBoneOnly UMETA(DisplayName = "Root Bone Only"),
+};
+
 USTRUCT()
 struct FTrajectoryExportSettings
 {
@@ -23,7 +46,7 @@ struct FTrajectoryExportSettings
 	/** Frame rate for the exported asset */
 	UPROPERTY(EditAnywhere, Category = "Settings")
 	FFrameRate FrameRate;
-	
+
 	/** Range of the trajectory to export. Note that the entire trajectory will be exported if the range is empty (Min == Max). */
 	UPROPERTY(EditAnywhere, meta=(Units="s"), Category = "Settings")
 	FFloatInterval Range;
@@ -31,7 +54,7 @@ struct FTrajectoryExportSettings
 	/** Flag to determine if all trajectory samples should be relative to the frame given by ForceOriginAtTime*/
 	UPROPERTY(EditAnywhere, meta=(DisplayName="Force Origin"), Category = "Settings")
 	bool bShouldForceOrigin = false;
-	
+
 	/** Specific which trajectory sample's position will be position at the origin given by the desired time. Note that if time for origin is less than 0 no origin will be enforced. */
 	UPROPERTY(EditAnywhere, meta=(EditCondition="bShouldForceOrigin", EditConditionHides, Units="s"), Category = "Settings")
 	double OriginTime = 0;
@@ -43,10 +66,18 @@ struct FTrajectoryExportSettings
 	UPROPERTY(EditAnywhere, meta=(DisplayName="Overwrite Existing Files"), Category = "Settings")
 	bool bShouldOverwriteExistingFiles = false;
 
+	/** What the root bone carries on export. Hover each option for details. */
+	UPROPERTY(EditAnywhere, meta=(DisplayName="Root Bake Mode"), Category = "Settings")
+	ETrajectoryRootBakeMode RootBakeMode = ETrajectoryRootBakeMode::TrajectoryAndRootBone;
+
+	/** Sets the exported AnimSequence's Enable Root Motion flag. When enabled, the baked motion drives the actor at runtime, when disabled, the asset plays in place. */
+	UPROPERTY(EditAnywhere, meta=(DisplayName="Enable Root Motion"), Category = "Settings")
+	bool bEnableRootMotion = true;
+
 	/** Will not produce keys on bones that are not animated, reducing size on disk of the resulting files. */
-	UPROPERTY(EditAnywhere, meta=(DisplayName="Export Only Animated Bones"), Category = "Settings")
+	UPROPERTY(EditAnywhere, meta=(DisplayName="Export Only Animated Bones", HideInDetailPanel), Category = "Settings")
 	bool bShouldExportOnlyAnimatedBones = true;
-	
+
 	/** All export settings are valid and trajectory can be generated without issues from them */
 	UE_API bool IsValid() const;
 

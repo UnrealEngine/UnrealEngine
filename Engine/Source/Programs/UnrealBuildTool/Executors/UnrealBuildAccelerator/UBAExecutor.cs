@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 using System;
 using System.Collections.Concurrent;
@@ -70,15 +71,15 @@ namespace UnrealBuildTool
 			{
 				_initTask.Wait();
 
+				using (UbtTracer.StartActiveSpan("DisconnectCache"))
 				{
-					using ITimelineEvent a2 = Timeline.ScopeEvent("DisconnectCache");
 					DisposeCacheClients();
 				}
 
 				_session?.Dispose();
 
+				using (UbtTracer.StartActiveSpan("SaveCasTable"))
 				{
-					using ITimelineEvent a4 = Timeline.ScopeEvent("SaveCasTable");
 					_storageServer?.Dispose();
 				}
 

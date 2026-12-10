@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 using System;
 using System.Collections.Generic;
@@ -43,14 +44,11 @@ namespace UnrealBuildTool
 				Version AppleVersion = new Version(ApplePlatformSDK.InstalledXcodeVersion.Value ?? "0.0");
 
 				// now look up this version in mappings
-				for (int MappingIndex = AppleVersionToLLVMVersion.Length - 1; MappingIndex >= 0; MappingIndex--)
+				Version? LLVMVersion = MapAppleVersionToLLVMVersion(AppleVersion, AppleVersionToLLVMVersion);
+				if (LLVMVersion != null)
 				{
-					if (AppleVersion >= AppleVersionToLLVMVersion[MappingIndex].Item1)
-					{
-						Version LLVMVersion = AppleVersionToLLVMVersion[MappingIndex].Item2;
-						Logger.LogDebug("Converted Apple version {AppleVersion} to LLVM version {LLVMVersion}", AppleVersion, LLVMVersion);
-						return LLVMVersion;
-					}
+					Logger.LogDebug("Converted Apple version {AppleVersion} to LLVM version {LLVMVersion}", AppleVersion, LLVMVersion);
+					return LLVMVersion;
 				}
 
 				throw new BuildException($"Failed to find mapping of Apple clang version {AppleVersion} in Apple_SDK.json");
@@ -58,6 +56,21 @@ namespace UnrealBuildTool
 
 			// get the actual Apple version, not the LLVM version (only Apple platform code should use this)
 			public VersionNumber AppleClangVersion => VersionNumber.Parse(base.QueryClangVersion().ToString());
+		}
+
+		/// <summary>
+		/// Finds the LLVM version for an Xcode version in the AppleVersionToLLVMVersions mapping (the last entry it is at or above)
+		/// </summary>
+		internal static Version? MapAppleVersionToLLVMVersion(Version AppleVersion, Tuple<Version, Version>[] AppleVersionToLLVMVersion)
+		{
+			for (int MappingIndex = AppleVersionToLLVMVersion.Length - 1; MappingIndex >= 0; MappingIndex--)
+			{
+				if (AppleVersion >= AppleVersionToLLVMVersion[MappingIndex].Item1)
+				{
+					return AppleVersionToLLVMVersion[MappingIndex].Item2;
+				}
+			}
+			return null;
 		}
 
 		private readonly Lazy<AppleToolChainSettings> ToolChainSettings;
@@ -101,6 +114,16 @@ namespace UnrealBuildTool
 			InitializePortableToolchain(Target);
 		}
 
+		public override void GetVersionInfo(List<string> Lines)
+		{
+			base.GetVersionInfo(Lines);
+
+			if (PortableToolchain != null)
+			{
+				Lines.Add($"Using Portable toolchain {PortableToolchain.SDKVersion} ({PortableToolchain.ClangPath})");
+			}
+		}
+
 		private void InitializePortableToolchain(ReadOnlyTargetRules? Target)
 		{
 			if (PortableToolchain != null)
@@ -117,7 +140,6 @@ namespace UnrealBuildTool
 			if (ToolChainInfo.IsValid)
 			{
 				PortableToolchain = ToolChainInfo;
-				Logger.LogInformation("Portable toolchain initialized: {Version}", ToolChainInfo.SDKVersion);
 				RegisterUBAPathsForDistribution();
 			}
 		}
@@ -344,6 +366,16 @@ namespace UnrealBuildTool
 			FileReference OutputVersionFile = FileReference.Combine(ProductDirectory, "Intermediate/Build/Versions.xcconfig");
 			DestFile = FileItem.GetItemByFileReference(OutputVersionFile);
 
+			// The generated Xcode project always #includes the engine-dir Versions.xcconfig (see XcodeProject.cs),
+			// so project/program targets must also write that copy - otherwise the .app finalize consumes a stale one.
+			FileItem? EngineVersionFile = null;
+			string EngineDirArg = "";
+			if (ProductDirectory != Unreal.EngineDirectory)
+			{
+				EngineVersionFile = FileItem.GetItemByFileReference(FileReference.Combine(Unreal.EngineDirectory, "Intermediate/Build/Versions.xcconfig"));
+				EngineDirArg = $" \"{Unreal.EngineDirectory}\"";
+			}
+
 			// grab a changlist version if we have it to pass to the script to use if desired
 			int Changelist = 0;
 			BuildVersion? Version;
@@ -359,10 +391,14 @@ namespace UnrealBuildTool
 				VersionScript = FileReference.Combine(Unreal.EngineDirectory, "Build/BatchFiles/Mac/UpdateVersionAfterBuild.sh");
 			}
 			FileItem BundleScript = FileItem.GetItemByFileReference(VersionScript);
-			UpdateVersionAction.CommandArguments = $"\"{BundleScript.AbsolutePath}\" \"{ProductDirectory}\" {LinkEnvironment.Platform} {Changelist}";
+			UpdateVersionAction.CommandArguments = $"\"{BundleScript.AbsolutePath}\" \"{ProductDirectory}\" {LinkEnvironment.Platform} {Changelist}{EngineDirArg}";
 			UpdateVersionAction.PrerequisiteItems.Add(Prerequisite);
 			UpdateVersionAction.PrerequisiteItems.Add(BundleScript);
 			UpdateVersionAction.ProducedItems.Add(DestFile);
+			if (EngineVersionFile != null)
+			{
+				UpdateVersionAction.ProducedItems.Add(EngineVersionFile);
+			}
 			UpdateVersionAction.StatusDescription = $"Updating version file: {OutputVersionFile}";
 
 			return DestFile;
@@ -604,8 +640,7 @@ namespace UnrealBuildTool
 			Arguments.Add("-fmessage-length=0");
 			Arguments.Add("-fpascal-strings");
 
-			string? Override = (CompileEnvironment.bEnableOSX109Support && CompileEnvironment.Platform == UnrealTargetPlatform.Mac) ? "10.9" : null;
-			Arguments.Add($"-target {ToolChainSettings.Value.GetTargetTuple(CompileEnvironment.Architecture, Target!.Platform, Target!.Type, Override)}");
+			Arguments.Add($"-target {ToolChainSettings.Value.GetTargetTuple(CompileEnvironment.Architecture, Target!.Platform, Target!.Type)}");
 		}
 
 		/// <summary>

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "GroomAsset.h"
 
@@ -1156,7 +1157,8 @@ inline void InternalReleaseResource(T*& Resource, bool bResetLoadedSize=false)
 			Resource->InternalResetLoadedSize();
 		}
 
-		ENQUEUE_RENDER_COMMAND(ReleaseHairResourceCommand)(UE::RenderCommandPipe::Groom,
+		// Render thread, not the Groom pipe: the Groom pipe can run ahead of a pending BeginInitResource/InitAtlasTexture on this resource
+		ENQUEUE_RENDER_COMMAND(ReleaseHairResourceCommand)(
 		[InResource](FRHICommandList& RHICmdList)
 		{
 			InResource->ReleaseResource();
@@ -1572,7 +1574,7 @@ void UGroomAsset::PostLoad()
 		bool bAsyncLoadEnabled = (GEnableGroomAsyncLoad > 0) && IsFullyCached();
 
 		// Some contexts like cooking and commandlets are not conducive to async load
-		bAsyncLoadEnabled = bAsyncLoadEnabled && !GIsCookerLoadingPackage && !IsRunningCommandlet() && !FApp::IsUnattended();
+		bAsyncLoadEnabled = bAsyncLoadEnabled && !UE::GetIsCookerLoadingPackage() && !IsRunningCommandlet() && !FApp::IsUnattended();
 		if (bAsyncLoadEnabled)
 		{
 			GroomAssetStrongPtr = TStrongObjectPtr<UGroomAsset>(this); // keeps itself alive while completing the async load
@@ -1723,6 +1725,10 @@ static bool IsStrandsInterpolationAttributes(const FName PropertyName)
 		|| PropertyName == GET_MEMBER_NAME_CHECKED(FHairSolverSettings, EnableSimulation)
 		|| PropertyName == GET_MEMBER_NAME_CHECKED(FHairSolverSettings, bEnableDeformation)
 
+		// Whole-array assignment (e.g. Python/BP SetEditorProperty) only reports the outer member name
+		|| PropertyName == UGroomAsset::GetHairGroupsPhysicsMemberName()
+		|| PropertyName == UGroomAsset::GetHairGroupsInterpolationMemberName()
+
 		// Decimation control needs to force a rebuild
 		|| PropertyName == GET_MEMBER_NAME_CHECKED(FHairLODSettings, CurveDecimation)
 		|| PropertyName == GET_MEMBER_NAME_CHECKED(FHairLODSettings, VertexDecimation)
@@ -1763,6 +1769,22 @@ static bool IsStrandsLODAttributes(const FName PropertyName)
 		|| PropertyName == GET_MEMBER_NAME_CHECKED(FHairLODSettings, BindingType)
 		|| PropertyName == GET_MEMBER_NAME_CHECKED(FHairLODSettings, Simulation)
 		|| PropertyName == GET_MEMBER_NAME_CHECKED(FHairLODSettings, GlobalInterpolation);
+}
+
+// Ensure the groom asset as at least one LOD (a groom requires at least one LOD)
+static bool RestoreEmptyLODs(TArray<FHairGroupsLOD>& InOutGroupsLOD)
+{
+	bool bRestored = false;
+	const FHairGroupsLOD Default = FHairGroupsLOD::GetDefault();
+	for (FHairGroupsLOD& GroupLOD : InOutGroupsLOD)
+	{
+		if (GroupLOD.LODs.IsEmpty())
+		{
+			GroupLOD.LODs = Default.LODs;
+			bRestored = true;
+		}
+	}
+	return bRestored;
 }
 
 static bool IsRiggingSettings(const FName PropertyName)
@@ -1840,6 +1862,13 @@ void UGroomAsset::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedE
 		IsStrandsLODAttributes(PropertyName) || 
 		IsCardsAttributes(PropertyName) || 
 		IsMeshesAttributes(PropertyName);
+
+	// Insure that each group has at least one LOD prior to rebuilding the groom data
+	if (bNeedRebuildDerivedData && RestoreEmptyLODs(GetHairGroupsLOD()))
+	{
+		UE_LOGF(LogHairStrands, Warning, "[Groom] %ls: a hair group had no LOD left. LOD 0 has been restored.", *GetName());
+	}
+
 	if (bNeedRebuildDerivedData)
 	{
 		CacheDerivedDatas();
@@ -2450,6 +2479,10 @@ namespace GroomDerivedDataCacheUtils
 		TArray<uint8> TempBytes;
 		TempBytes.Reserve(512);
 		FMemoryWriter Ar(TempBytes, true);
+
+		// LOD count is part of the key as the serialized mesh data are for each LOD count (even if a LOD index has no mesh data). This takes into account LOD count change.
+		uint32 LODCount = LODs.Num();
+		Ar << LODCount;
 
 		Ar << GroupIndex;
 		for (int32 Index = 0; Index < SourceDescriptions.Num(); ++Index)
@@ -3203,6 +3236,10 @@ bool UGroomAsset::HasChanged_Cards(uint32 GroupIndex, TArray<bool>& OutIsValid) 
 	// The settings might have been previously cached without the data having been built
 	const uint32 LODCount = GetHairGroupsLOD()[GroupIndex].LODs.Num();
 	OutIsValid.Init(false, LODCount);
+
+	// Invalidate data when LOD count change
+	bHasChanged |= uint32(GroupData.Cards.LODs.Num()) != LODCount;
+
 	for (uint32 LODIt = 0; LODIt < LODCount; ++LODIt)
 	{
 		int32 SourceIt = 0;
@@ -3359,6 +3396,10 @@ bool UGroomAsset::HasChanged_Meshes(uint32 GroupIndex, TArray<bool>& OutIsValid)
 	// The settings might have been previously cached without the data having been built
 	const uint32 LODCount = GetHairGroupsLOD()[GroupIndex].LODs.Num();
 	OutIsValid.Init(false, LODCount);
+
+	// Invalidate data when LOD count change
+	bHasChanged |= uint32(GroupData.Meshes.LODs.Num()) != LODCount;
+
 	for (uint32 LODIt = 0; LODIt < LODCount; ++LODIt)
 	{
 		int32 SourceIt = 0;

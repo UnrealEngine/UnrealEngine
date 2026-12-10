@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -21,6 +22,7 @@ class UAnimationAsset;
 class UAnimGraphNode_Base;
 class UBlendProfile;
 class UEditorParentPlayerListObj;
+class UPackage;
 class USkeleton;
 class IEditableSkeleton;
 struct FAnimParentNodeAssetOverride;
@@ -106,6 +108,7 @@ class FBoneReferenceCustomization : public IPropertyTypeCustomization
 {
 public:
 	static TSharedRef<IPropertyTypeCustomization> MakeInstance();
+	virtual ~FBoneReferenceCustomization() override;
 
 	// IPropertyTypeCustomization interface
 	virtual void CustomizeHeader(TSharedRef<IPropertyHandle> StructPropertyHandle, class FDetailWidgetRow& HeaderRow, IPropertyTypeCustomizationUtils& StructCustomizationUtils) override;
@@ -125,6 +128,12 @@ protected:
 	TArray<TWeakObjectPtr<UObject>> SelectedObjects;
 
 private:
+	void CacheSkeletonOwners() const;
+	void OnPackageMarkedDirty(UPackage* Package, bool bWasDirty) const;
+	mutable TArray<TWeakObjectPtr<UObject>> CachedSkeletonOwners;
+	mutable TArray<TWeakObjectPtr<UPackage>> CachedOuterPackages;
+	mutable FDelegateHandle PackageMarkedDirtyHandle;
+	mutable bool bSkeletonOwnersCached = false;
 
 	// Bone tree widget delegates
 	virtual void OnBoneSelectionChanged(FName Name);

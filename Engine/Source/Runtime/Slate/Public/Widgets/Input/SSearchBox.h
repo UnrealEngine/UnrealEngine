@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -15,6 +16,13 @@
 #define LOCTEXT_NAMESPACE "Slate"
 
 class FActiveTimerHandle;
+class SSearchBox;
+
+template <>
+struct TWidgetTypeTraits<SSearchBox>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
 
 /** A text box that is used for searching. Meant to be as easy to use as possible with as few options as possible. */
 class SSearchBox : public SEditableTextBox

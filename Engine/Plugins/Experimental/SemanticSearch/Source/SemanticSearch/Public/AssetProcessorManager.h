@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -18,6 +19,19 @@
 
 namespace UE::SemanticSearch
 {
+
+/**
+ * Three-way slow-path mode driven by the indexing commandlet (`-SlowPath=off|fallback|force`).
+ *  - Disabled: fast path only (default; matches editor behaviour).
+ *  - Fallback: try fast first; on failure, try slow.
+ *  - Force:    slow path only — skip the fast attempt entirely.
+ */
+enum class ESlowPathMode : uint8
+{
+	Disabled = 0,
+	Fallback = 1,
+	Force    = 2,
+};
 
 namespace Private
 {
@@ -111,6 +125,12 @@ public:
 	/** Clear all cached build tasks. Necessary before re-indexing to ensure fresh DDC lookups. */
 	SEMANTICSEARCH_API void ClearBuildCache();
 
+	/** Set the global slow-path mode (commandlet entry point). */
+	SEMANTICSEARCH_API void SetSlowPathMode(ESlowPathMode InMode);
+
+	/** Read the current slow-path mode. Returns Disabled in normal editor sessions. */
+	SEMANTICSEARCH_API ESlowPathMode GetSlowPathMode() const;
+
 	template<typename FAssetProcessor>
 	void RegisterAssetProcessor();
 
@@ -143,6 +163,9 @@ private:
 	mutable TAtomic<int32> CachedSupportedAssetCount{-1};
 	mutable FRWLock AssetTypeToProcessorLock;
 	TMap<FTopLevelAssetPath, TSharedPtr<IAssetProcessor>> AssetTypeToProcessor;
+
+	// Set disabled as default
+	ESlowPathMode SlowPathMode = ESlowPathMode::Disabled;
 
 	TStripedMap<32, DerivedData::FCacheKey, TSharedRef<Private::FSemanticSearchBuildCacheTask>> BuildsJobs;
 };

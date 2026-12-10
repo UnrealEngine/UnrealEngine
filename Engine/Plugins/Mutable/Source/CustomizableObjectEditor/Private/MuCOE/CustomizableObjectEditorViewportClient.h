@@ -1,8 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
 #include "EditorViewportClient.h"
+#include "Math/Box.h"
 #include "MuCO/CustomizableObject.h"
 #include "MuCO/CustomizableObjectInstance.h"
 #include "MuCO/CustomizableObjectParameterTypeDefinitions.h"
@@ -24,8 +26,10 @@ class UCustomizableObjectNodeModifierClipMorph;
 class UCustomizableObjectNodeProjectorConstant;
 class UCustomizableObjectNodeProjectorParameter;
 class UDebugSkelMeshComponent;
+class UDynamicMeshComponent;
 class ULightComponent;
 class UMaterial;
+class UMaterialInstanceDynamic;
 class UMaterialInterface;
 class UObject;
 class UStaticMesh;
@@ -62,6 +66,7 @@ enum class EWidgetType : uint8
 	Projector,
 	ClipMorph,
 	ClipMesh,
+	Primitive,
 	Light,
 };
 
@@ -99,6 +104,7 @@ public:
 	// FEditorViewportClient interface
 	virtual void Draw(const FSceneView* View,FPrimitiveDrawInterface* PDI) override;
 	virtual void Draw(FViewport* Viewport,FCanvas* Canvas) override;
+	virtual void Tick(float DeltaSeconds) override;
 
 	virtual bool InputKey(const FInputKeyEventArgs& EventArgs) override;
 	virtual bool InputWidgetDelta(FViewport* Viewport, EAxisList::Type CurrentAxis, FVector& Drag, FRotator& Rot, FVector& Scale) override;
@@ -146,7 +152,7 @@ private:
 	 * Callback executed after the instance in the editor gets updated for baking its contents.
 	 */
 	void OnInstanceForBakingUpdate(const FUpdateContext& Result);
-	
+
 public:
 	// Callback to show / hide instance geometry data
 	void StateChangeShowGeometryData();
@@ -203,7 +209,17 @@ private:
 public:
 	/** Do not call directly. Use ICustomizableObjectEditor functions instead. */
 	void HideGizmoClipMesh();
-	
+
+	/** Do not call directly. Use ICustomizableObjectEditor functions instead.
+	 *
+	 * @param Node Selected node. Kept alive for as long as the gizmo is shown, so that Primitive stays valid.
+	 * @param Primitive The node's own authored primitive, drawn and written to by the transform handles.
+	 * @param bIsParameterDefault True when Primitive is a parameter's default, which an instance is free to replace. */
+	void ShowGizmoPrimitive(UCustomizableObjectNode& Node, TInstancedStruct<FCustomizableObjectPrimitive>* Primitive, bool bIsParameterDefault);
+
+	/** Do not call directly. Use ICustomizableObjectEditor functions instead. */
+	void HideGizmoPrimitive();
+
 	/** Do not call directly. Use ICustomizableObjectEditor functions instead. */
 	void ShowGizmoProjector(
 		const FWidgetLocationDelegate& WidgetLocationDelegate, const FOnWidgetLocationChangedDelegate& OnWidgetLocationChangedDelegate,
@@ -226,6 +242,10 @@ public:
 
 	/** Play the animation. */
 	void SetAnimation(UAnimationAsset* Animation);
+
+	/** Restore preview animation playback captured in OnPreSetSkeletalMesh, for components whose
+	  * AnimPreviewInstance was reinitialized by a COI update. */
+	void RestorePreviewAnimationStates();
 
 	/** Add Light Component to the scene. */
 	void AddLightToScene(ULightComponent* AddedLight);
@@ -253,6 +273,30 @@ public:
 
 	/** Debug draw a partial cylinder, given by MaxAngle in [0, 2PI] */
 	void DrawCylinderArc(FPrimitiveDrawInterface* PDI, const FMatrix& CylToWorld, const FVector& Base, const FVector& XAxis, const FVector& YAxis, const FVector& ZAxis, float Radius, float HalfHeight, uint32 Sides, const FMaterialRenderProxy* MaterialRenderProxy, uint8 DepthPriority, FColor Color, float MaxAngle);
+
+	/** Show the transform handles only while PrimitiveValue has fields for them to write. Cheap enough to call
+	 * every frame, which is what keeps up with the type of a selected primitive changing under the handles. */
+	void UpdatePrimitiveWidgetVisibility();
+
+	/** Rebuild the surface of PrimitiveValue if it has changed since the last build. Cheap enough to call
+	 * every frame; only a change pays for the mesh generation behind it. */
+	void UpdatePrimitiveSurface();
+
+	/** Drop the primitive surface and hide it. */
+	void ClearPrimitiveSurface();
+
+	/** Box the primitive surface has to cover.
+	 *
+	 * A plane is a half space, so it has no size of its own and is built to reach across this box instead. Sized
+	 * to hold the previewed meshes and PrimitivePosition, so a primitive parked away from the mesh still gets a
+	 * plane long enough to read against it. */
+	FBox GetPrimitiveUniverseBounds(const FVector& PrimitivePosition) const;
+
+	/** Widget basis for the primitive being edited, derived from its orientation. */
+	FMatrix ComputePrimitiveCoordSystem() const;
+
+	/** Radius of the largest previewed mesh, used to size primitives that have no bounds of their own. */
+	float GetPreviewMeshRadius() const;
 
 	/** Getter of viewport's floor visibility */
 	bool GetFloorVisibility();
@@ -334,6 +378,21 @@ private:
 	TStrongObjectPtr<AActor> Actor;
 	TMap<FName, TWeakObjectPtr<UDebugSkelMeshComponent>> SkeletalMeshComponents;
 
+	/** Snapshot of a preview component's animation playback, taken before a mesh swap. */
+	struct FAnimationState
+	{
+		TWeakObjectPtr<UAnimationAsset> AnimationAsset;
+		
+		float Time = 0.0f;
+		
+		bool bPlaying = false;
+		
+		bool bLooping = true;
+	};
+
+	/** Per-component playback captured in OnPreSetSkeletalMesh and restored in OnInstanceUpdate. */
+	TMap<FName, FAnimationState> SavedPerComponentAnimationState;
+
 	/** True if the widget is being dragged. */
 	bool bManipulating = false;
 
@@ -371,6 +430,28 @@ private:
 	float Radius1;
 	float Radius2;
 	float RotationAngle;
+
+	/** Node whose primitive is being drawn. Strong because PrimitiveValue points into it. */
+	TStrongObjectPtr<UObject> PrimitiveNode;
+
+	/** Primitive being drawn and moved, owned by PrimitiveNode. Null when no primitive is selected. */
+	TInstancedStruct<FCustomizableObjectPrimitive>* PrimitiveValue = nullptr;
+
+	/** Surface of the evaluated primitive. */
+	UDynamicMeshComponent* PrimitiveMeshComp;
+
+	/** Material the primitive surface is drawn with, tinted through its Color parameter. */
+	TStrongObjectPtr<UMaterialInstanceDynamic> PrimitiveMaterial;
+
+	/** Hash of the primitive the current surface was built from. */
+	uint32 PrimitiveSurfaceHash = 0;
+
+	/** Set when the primitive drawn is a parameter's default, so the viewport can say so rather than let a value an
+	 * instance can replace pass for the one it will be updated with. */
+	bool bPrimitiveIsParameterDefault = false;
+
+	/** Widget basis captured when a drag starts and held until it ends. */
+	FMatrix PrimitiveDragCoordSystem = FMatrix::Identity;
 
 	/** Light being edited */
 	ULightComponent* SelectedLightComponent;

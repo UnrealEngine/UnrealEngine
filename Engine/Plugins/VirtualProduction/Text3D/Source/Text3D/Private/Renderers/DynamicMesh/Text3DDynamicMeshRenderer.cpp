@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Renderers/DynamicMesh/Text3DDynamicMeshRenderer.h"
 
@@ -283,7 +284,7 @@ void UText3DDynamicMeshRenderer::PostRename(UObject* InOldOuter, const FName InO
 
 	auto RenameComponent = [InOldOuter, this](UActorComponent* InComponent)
 		{
-			if (InComponent)
+			if (IsValid(InComponent))
 			{
 				// Force trigger PostRename on the components as its one of the few places where the cached owner is updated
 				InComponent->PostRename(InOldOuter, InComponent->GetFName());

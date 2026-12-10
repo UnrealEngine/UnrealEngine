@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -174,7 +175,7 @@ class UGLTFExportOptions : public UObject
 	bool bExportCameras;
 
 	/** Mode determining if and how to export material variants that change the materials property on a static or skeletal mesh component. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Config, Category = VariantSets, Meta = (EditCondition = "VariantSetsMode != EGLTFVariantSetsMode::None"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Config, Category = VariantSets)
 	EGLTFMaterialVariantMode ExportMaterialVariants;
 
 	UFUNCTION(BlueprintCallable, Category = General)

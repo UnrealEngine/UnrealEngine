@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -13,6 +14,19 @@ namespace UE::UAF
 {
 	class FUAFAnimOpValueEvaluator;
 
+	// The space a dynamic additive delta is computed in.
+	UENUM()
+	enum class EUAFAdditiveSpace : uint8
+	{
+		// Full local space delta.
+		Local UMETA(DisplayName = "Local Space"),
+		// Rotations relative to the owning component, translation and scale stay in local space.
+		Mesh UMETA(DisplayName = "Mesh Space"),
+		// Rotations relative to the root bone, translation and scale stay in local space.
+		// The additive follows any root rotation (yaw and tilt, e.g. on slopes) and never modifies the root bone when applied.
+		Root UMETA(DisplayName = "Root Space"),
+	};
+
 	// Anim Op to generate an additive animation from Base and Source poses.
 	// The output is (Source - Base) from the stack.
 	USTRUCT()
@@ -22,18 +36,18 @@ namespace UE::UAF
 		UAF_DECLARE_ANIMOP(FUAFMakeDynamicAdditiveAnimOp)
 
 	public:
-		FUAFMakeDynamicAdditiveAnimOp();
+		UE_API FUAFMakeDynamicAdditiveAnimOp();
 
 		// FUAFAnimOp impl
 		UE_API virtual void EvaluateValues(FUAFAnimOpValueEvaluator& Evaluator) override;
 
-		UE_API void SetMeshSpaceAdditive(bool bInMeshSpaceAdditive);
+		UE_API void SetAdditiveSpace(EUAFAdditiveSpace InAdditiveSpace);
 
 	private:
 
-		// Whether to compute the additive delta in mesh space (rotation only).
+		// The space to compute the additive delta in.
 		UPROPERTY(VisibleAnywhere, Category = Properties)
-		bool bMeshSpaceAdditive = false;
+		EUAFAdditiveSpace AdditiveSpace = EUAFAdditiveSpace::Local;
 	};
 }
 

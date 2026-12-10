@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -52,6 +53,8 @@ public:
 	/** Update this sample container settings */
 	void UpdateSettings(const FMediaIOSamplingSettings& InSettings)
 	{
+		// Samples can be added on another thread, which reads the buffer size.
+		FScopeLock Lock(&CriticalSection);
 		EvaluationSettings = InSettings;
 		ResetBufferStats();
 	}
@@ -151,6 +154,11 @@ public:
 				Input->RemoveChannel(this);
 			}
 		}
+	}
+
+	bool IsChannelEnabled() const
+	{
+		return bIsChannelEnabled;
 	}
 
 public:

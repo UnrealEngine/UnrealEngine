@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -54,6 +55,10 @@ enum class EFileRegionType : uint8;
 	#define USE_RUNTIME_BULKDATA 0
 #endif
 
+#ifndef UE_ENABLE_BULKDATA_PAYLOAD_TAGGING
+	#define UE_ENABLE_BULKDATA_PAYLOAD_TAGGING 1
+#endif
+
 // When set to 1 attempting to reload inline data will fail with the old loader in the same way that it fails in
 // the new loader to keep the results consistent.
 #define UE_KEEP_INLINE_RELOADING_CONSISTENT 0
@@ -100,11 +105,15 @@ public:
  */
 enum EBulkDataFlags : uint32
 {
+	// IMPORTANT!
+	// BH-RULE: When editing this enum 'EBulkDataFlags' there must ALWAYS be an accompanying edit to BulkDataFlags.cs to keep the C# version of the enum up to date.
+	// IMPORTANT!
+
 	/** Empty flag set. */
 	BULKDATA_None = 0,
 	/** Indicates that when the payload was saved/cooked as part of a package was stored at the end of the package file rather than inline. */
 	BULKDATA_PayloadAtEndOfFile = 1 << 0,
-	/** If set, payload should be [un]compressed using ZLIB during serialization. */
+	/** If set, payload should be (un)compressed using ZLIB during serialization. */
 	BULKDATA_SerializeCompressedZLIB = 1 << 1,
 	/** Force usage of SerializeElement over bulk serialization. */
 	BULKDATA_ForceSingleElementSerialization = 1 << 2,
@@ -112,7 +121,7 @@ enum EBulkDataFlags : uint32
 	BULKDATA_SingleUse = 1 << 3,
 	/** DEPRECATED */
 	BULKDATA_Unused UE_DEPRECATED(5.3, "This feature is being removed") = 1 << 5,
-	/** Should be set before saing/cooking to force the internal payload to be stored inline */
+	/** Should be set before saving/cooking to force the internal payload to be stored inline */
 	BULKDATA_ForceInlinePayload = 1 << 6,
 	/** @see BULKDATA_SerializeCompressedZLIB */
 	BULKDATA_SerializeCompressed = (BULKDATA_SerializeCompressedZLIB),
@@ -466,6 +475,61 @@ struct FBulkDataSerializationParams
 	/** The group to which the cooked version of the bulkdata payload should be assigned*/
 	FBulkDataCookedIndex CookedIndex;
 };
+
+#if UE_ENABLE_BULKDATA_PAYLOAD_TAGGING
+
+class FBulkDataMetaDataScope
+{
+public:
+	using FMetaData = TPair<FString, FString>;
+	using FCallback = TFunction<void(TArray<FMetaData>&)>;
+
+	COREUOBJECT_API explicit FBulkDataMetaDataScope(FArchive& Ar);
+	COREUOBJECT_API ~FBulkDataMetaDataScope();
+
+	/**
+	 * Returns true when we expect FBulkDataMetaDataScope::GatherMetaData to be called.
+	 * FBulkDataMetaDataScope::SetCallback should only be called if this is returning true.
+	 */
+	bool IsActive() const
+	{
+		return bActive;
+	}
+
+	/**
+	 * Sets the callback used to tag the bulkdata payload with metadata and should only be called
+	 * when FBulkDataMetaDataScope::IsActive() returns true. The callback capture must be small
+	 * enough to fit inside TFunction inline storage so that storing it never triggers a heap allocation.
+	 * This is enforced at compile time with a static assert.
+	 */
+	template <typename FunctorType>
+	void SetCallback(FunctorType&& InCallback)
+	{
+#if TFUNCTION_USES_INLINE_STORAGE
+		static_assert(sizeof(std::decay_t<FunctorType>) <= TFUNCTION_INLINE_SIZE - sizeof(void*),
+			"FBulkDataMetaDataScope callback capture is too large and would force TFunction to heap allocate. Reduce the lambda capture so it fits in TFunction inline storage.");
+#endif // TFUNCTION_USES_INLINE_STORAGE
+
+		RegisterCallback(FCallback(Forward<FunctorType>(InCallback)));
+	}
+
+	/**
+	 * This will be called by package serialization when it is time to gather the metadata tags
+	 * and should not be called by user code.
+	 */
+	COREUOBJECT_API static void GatherMetaData(TArray<FMetaData>& MetaData);
+
+private:
+
+	COREUOBJECT_API void RegisterCallback(FCallback&& InCallback);
+
+	static thread_local FCallback Callback;
+
+	bool bActive = false;
+	bool bWasSet = false;
+};
+
+#endif // UE_ENABLE_BULKDATA_PAYLOAD_TAGGING
 
 /**
  * @documentation @todo documentation
@@ -1194,7 +1258,7 @@ public:
 		Ok,
 		/** The request was cancelled. */
 		Cancelled,
-		/** An error occured while issuing the request. */
+		/** An error occurred while issuing the request. */
 		Error
 	};
 
@@ -1423,3 +1487,13 @@ public:
 	/** Returns a request builder that reads one or more bulk data into a single I/O buffer. */
 	static FScatterGatherBuilder ScatterGather(int32 MaxCount = -1) { return FScatterGatherBuilder(MaxCount); }
 };
+
+/** An interface containing experimental features which may be removed without warning and should not be used. */
+namespace UE::BulkDataExperimental
+{
+
+COREUOBJECT_API bool ShouldWriteInfoToOpLog();
+COREUOBJECT_API bool ShouldWriteAdditionalMetaData();
+COREUOBJECT_API bool ShouldUseClassPath();
+
+}

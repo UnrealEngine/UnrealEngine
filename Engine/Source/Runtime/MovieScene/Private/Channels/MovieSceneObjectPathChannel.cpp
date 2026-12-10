@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Channels/MovieSceneObjectPathChannel.h"
 #include "Engine/World.h"
@@ -34,6 +35,19 @@ FMovieSceneObjectPathChannelKeyValue::FMovieSceneObjectPathChannelKeyValue(UObje
 	, HardPtr(nullptr)
 {
 	*this = InObject;
+}
+
+FMovieSceneObjectPathChannelKeyValue::FMovieSceneObjectPathChannelKeyValue(const FSoftObjectPath& InSoftPath)
+	: SoftPtr(InSoftPath)
+	, HardPtr(nullptr)
+{
+	// Mirror operator=(UObject*): only keep a hard reference for an already-loaded, non-world asset.
+	// The soft path is retained regardless, so an unloaded reference still round-trips correctly.
+	UObject* ResolvedPtr = SoftPtr.Get();
+	if (ResolvedPtr && !ResolvedPtr->GetTypedOuter<UWorld>())
+	{
+		HardPtr = ResolvedPtr;
+	}
 }
 
 FMovieSceneObjectPathChannelKeyValue& FMovieSceneObjectPathChannelKeyValue::operator=(UObject* NewObject)

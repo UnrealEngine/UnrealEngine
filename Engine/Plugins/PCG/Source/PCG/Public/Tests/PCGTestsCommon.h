@@ -1,9 +1,11 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
 #include "PCGData.h"
 #include "PCGGraph.h"
+#include "PCGNode.h"
 #include "PCGPoint.h"
 #include "PCGSettings.h"
 #include "Data/PCGBasePointData.h"
@@ -94,6 +96,7 @@ namespace PCGTestsCommon
 		else if constexpr (std::is_same_v<T, FName>)      { Attr.Type = EPCGMetadataTypes::Name;       Attr.NameValue = Value; }
 		else { static_assert(sizeof(T) == 0, "Unsupported type for AddCreateAttributeSetNode"); }
 
+		Node->UpdateAfterSettingsChangeDuringCreation();
 		return Node;
 	}
 #endif // WITH_EDITOR

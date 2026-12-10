@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "MetaHumanIdentityPoseCustomizations.h"
 #include "MetaHumanIdentityPromotedFrames.h"
@@ -7,9 +8,11 @@
 #include "MetaHumanIdentity.h"
 #include "MetaHumanIdentityStyle.h"
 #include "SMetaHumanCameraCombo.h"
+#include "CaptureData.h"
 
 #include "DetailLayoutBuilder.h"
 #include "DetailCategoryBuilder.h"
+#include "DetailWidgetRow.h"
 #include "IDetailGroup.h"
 #include "IDetailChildrenBuilder.h"
 #include "PropertyCustomizationHelpers.h"
@@ -23,10 +26,15 @@
 #include "Widgets/Views/STileView.h"
 #include "Widgets/Images/SImage.h"
 #include "Widgets/Layout/SScaleBox.h"
+#include "Widgets/Layout/SBorder.h"
+#include "SWarningOrErrorBox.h"
 #include "Styling/StyleColors.h"
+#include "Styling/AppStyle.h"
 #include "ScopedTransaction.h"
 #include "HAL/IConsoleManager.h"
 #include "Interfaces/IPluginManager.h"
+#include "Editor.h"
+#include "Subsystems/AssetEditorSubsystem.h"
 
 #define LOCTEXT_NAMESPACE "MetaHumanIdentityPoseCustomization"
 
@@ -477,6 +485,65 @@ TSharedRef<SWidget> FMetaHumanIdentityPromotedFramePropertyCustomization::MakeNu
 /////////////////////////////////////////////////////
 // FMetaHumanIdentityPoseCustomization
 
+// A warning banner shown in the pose details when the linked footage has a suspicious frame
+// rate. It explains the problem and offers a one-click jump to the Capture Data to fix it.
+// It lives in the always-present "Target" category, where the Capture Data reference sits, so
+// its live visibility can hide the row cleanly when nothing is wrong. Without it, a bad rate
+// surfaces only as a broken timeline, with nothing to explain the cause.
+static void AddSuspiciousFrameRateBanner(IDetailLayoutBuilder& InDetailBuilder, UMetaHumanIdentityPose* InPose)
+{
+	const TWeakObjectPtr<UMetaHumanIdentityPose> WeakPose = InPose;
+
+	auto HasSuspiciousRate = [WeakPose]()
+	{
+		const TStrongObjectPtr<UMetaHumanIdentityPose> Pose = WeakPose.Pin();
+		if (!Pose.IsValid())
+		{
+			return false;
+		}
+		const UFootageCaptureData* FootageCaptureData = Cast<UFootageCaptureData>(Pose->GetCaptureData());
+		return FootageCaptureData && FootageCaptureData->HasSuspiciousFrameRate();
+	};
+
+	IDetailCategoryBuilder& TargetCategory = InDetailBuilder.EditCategory(TEXT("Target"));
+
+	TargetCategory.AddCustomRow(LOCTEXT("SuspiciousFrameRateBannerFilter", "Frame Rate Warning"))
+		.Visibility(
+			TAttribute<EVisibility>::CreateLambda(
+				[HasSuspiciousRate]()
+				{
+					return HasSuspiciousRate() ? EVisibility::Visible : EVisibility::Collapsed;
+				}
+			)
+		)
+		.WholeRowContent()
+		[
+			SNew(SWarningOrErrorBox)
+				.MessageStyle(EMessageStyle::Warning)
+				.Message(LOCTEXT("SuspiciousFrameRateBannerText", "This Capture Data's frame rate looks implausible. The timeline and tracks below may look wrong or be missing until it's corrected."))
+				[
+					SNew(SButton)
+						.Text(LOCTEXT("OpenCaptureDataButton", "Open Capture Data"))
+						.ToolTipText(LOCTEXT("OpenCaptureDataButtonTooltip", "Open the Capture Data asset to set the correct frame rate."))
+						.OnClicked_Lambda(
+							[WeakPose]()
+							{
+								const TStrongObjectPtr<UMetaHumanIdentityPose> Pose = WeakPose.Pin();
+
+								if (Pose.IsValid())
+								{
+									if (UCaptureData* CaptureData = Pose->GetCaptureData())
+									{
+										GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->OpenEditorForAsset(CaptureData);
+									}
+								}
+								return FReply::Handled();
+							}
+						)
+				]
+		];
+}
+
 TSharedRef<IDetailCustomization> FMetaHumanIdentityPoseCustomization::MakeInstance()
 {
 	return MakeShareable(new FMetaHumanIdentityPoseCustomization{});
@@ -491,6 +558,8 @@ void FMetaHumanIdentityPoseCustomization::CustomizeDetails(IDetailLayoutBuilder&
 	{
 		if (UMetaHumanIdentityPose* Pose = Cast<UMetaHumanIdentityPose>(ObjectsBeingCustomized[0]))
 		{
+			AddSuspiciousFrameRateBanner(InDetailBuilder, Pose);
+
 			if (Pose->PoseType != EIdentityPoseType::Neutral)
 			{
 				TSharedRef<IPropertyHandle> FitEyesProperty = InDetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UMetaHumanIdentityPose, bFitEyes));

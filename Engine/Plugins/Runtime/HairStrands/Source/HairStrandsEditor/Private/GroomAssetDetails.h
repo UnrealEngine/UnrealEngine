@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -88,6 +89,8 @@ private:
 	FReply OnSaveCards(int32 GroupIndex, FProperty* Property);
 	FReply OnGenerateCardDataUsingPlugin(int32 GroupIndex);
 	FReply OnSelectBinding(int32 BindingIndex, FProperty* Property);
+	bool CanToggleBindingPreview(int32 BindingIndex) const;
+	FText GetPreviewBindingToolTip(int32 BindingIndex) const;
 	void OnGroomLODTypeChanged();
 	void OnGroomTextureLayoutChanged();
 

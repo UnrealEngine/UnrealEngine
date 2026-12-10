@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -7,6 +8,7 @@
 #include "RigVMHost.h"
 #include "Param/ParamType.h"
 #include "Variables/AnimNextVariableReference.h"
+#include "Variables/UAFVariableScope.h"
 #include "AnimNextRigVMAsset.generated.h"
 
 #define UE_API UAF_API
@@ -18,7 +20,6 @@ class UAnimNextAnimGraphSettings;
 struct FUAFAssetInstance;
 struct FUAFInstanceVariableContainer;
 struct FUAFInstanceVariableData;
-struct FUAFInstanceVariableDataProxy;
 struct FAnimNextRigVMFunctionData;
 struct FUAFRigVMComponent;
 struct FUAFAssetInstanceComponent;
@@ -28,7 +29,6 @@ namespace UE::UAF
 {
 	struct FAnimGraphBuilderContext;
 	struct FSystemBuilderContext;
-	struct FFunctionHandle;
 	struct FModuleEventTickFunction;
 	struct FVariableOverrides;
 	struct FInjectionInfo;
@@ -37,6 +37,13 @@ namespace UE::UAF
 namespace UE::UAF::Tests
 {
 	class FSystemReference_Creation;
+	struct FInputVariableContextTestFixture;
+	struct FOutputVariableContextTestFixture;
+	struct FOutputBindingTestFixture;
+	struct FInternalVariableRegistryTestFixture;
+	struct FRigVMComponentScriptEventsTestFixture;
+	struct FAssetParameterBindingsTestFixture;
+	struct FAssetParameterBindingsRefreshTestFixture;
 }
 
 namespace UE::UAF::UncookedOnly
@@ -77,8 +84,16 @@ protected:
 	friend UE::UAF::FSystemBuilderContext;
 	friend UE::UAF::UncookedOnly::FCompilationScope;
 	friend UE::UAF::Tests::FSystemReference_Creation;
+	friend UE::UAF::Tests::FInputVariableContextTestFixture;
+	friend UE::UAF::Tests::FOutputVariableContextTestFixture;
+	friend UE::UAF::Tests::FOutputBindingTestFixture;
+	friend UE::UAF::Tests::FInternalVariableRegistryTestFixture;
+	friend UE::UAF::Tests::FRigVMComponentScriptEventsTestFixture;
+	friend UE::UAF::Tests::FAssetParameterBindingsTestFixture;
+	friend UE::UAF::Tests::FAssetParameterBindingsRefreshTestFixture;
 	friend FUAFAssetInstance;
 	friend class UUAFTestBlueprintLibrary;
+	friend class UUAFRigVMAssetLibrary;
 	friend struct FAnimNextModuleInstance;
 
 	UE_API UUAFRigVMAsset(const FObjectInitializer& ObjectInitializer);
@@ -89,26 +104,48 @@ protected:
 	UE_API virtual void PostLoad() override;
 	UE_API virtual void GetAssetRegistryTags(FAssetRegistryTagsContext Context) const override;
 	UE_API virtual void PreDuplicate(FObjectDuplicationParameters& DupParams) override;
+	UE_API virtual void PostRename(UObject* OldOuter, const FName OldName) override;
+#if WITH_EDITORONLY_DATA
+	virtual UObject* GetEditorOnlyData() override { return EditorData; }
+	virtual const UObject* GetEditorOnlyData() const override { return EditorData; }
+#endif
 
 public:
-	// Get variable defaults property bag
-	const FInstancedPropertyBag& GetVariableDefaults() const { return VariableDefaults; }
+	// Get the defaults bag for Internal- and Local-scope variables.
+	const FInstancedPropertyBag& GetInternalVariableDefaults() const { return VariableDefaults; }
+
+	// Get the defaults bag for Input-scope variables.
+	const FInstancedPropertyBag& GetInputVariableDefaults() const { return InputVariableDefaults; }
+	const FInstancedPropertyBag& GetReferencedInputVariableDefaults() const { return ReferencedInputVariableDefaults; }
+
+	const FInstancedPropertyBag& GetOutputVariableDefaults() const
+	{
+		return OutputVariableDefaults;
+	}
+
+	const FInstancedPropertyBag& GetReferencedOutputVariableDefaults() const
+	{
+		return ReferencedOutputVariableDefaults;
+	}
+
+	// Get the declared scope of a variable compiled into this asset.
+	// Unknown names return Internal (assets compiled before scope data existed only
+	// contain cross-asset-visible and Local variables).
+	UE_API EUAFVariableScope GetVariableScope(FName InVariableName) const;
+
+	// Get the index of a variable in the compiled VariableDefaults layout, INDEX_NONE
+	// if absent. Shared by every container instantiated from this asset.
+	UE_API int32 GetVariableIndexByName(FName InVariableName) const;
+
+	// Find a variable's compiled property descriptor by name across the Internal/Local, Input
+	// and Output bags. Null if the variable is not compiled into this asset.
+	UE_API const FPropertyBagPropertyDesc* FindVariableDescByName(FName InVariableName) const;
 
 	// Get the RigVM object we host
 	const URigVM* GetRigVM() const { return RigVM; }
 
-	// Call a function handle using a property bag as arguments.
-	UE_API void CallFunctionHandle(UE::UAF::FFunctionHandle InHandle, FRigVMExtendedExecuteContext& InContext, FInstancedPropertyBag& InArgs);
-
-	// Execute a parameterless function and copy its return value into OutReturnValue.
-	// The function must have exactly 1 arg (the return value output). Returns true on success.
-	UE_API bool ExecuteParameterlessFunction(UE::UAF::FFunctionHandle InHandle, FRigVMExtendedExecuteContext& InContext, void* OutReturnValue, int32 ReturnValueSize);
-
-	// Get a function handle given its stable GUID
-	UE_API UE::UAF::FFunctionHandle GetFunctionHandle(const FGuid& InFunctionGuid) const;
-
-	// Get a function handle given its mangled event name (backward compat)
-	UE_API UE::UAF::FFunctionHandle GetFunctionHandle(FName InEventName) const;
+	// Get the injection site used when a request names none. None when the asset does not declare one.
+	const FAnimNextVariableReference& GetDefaultInjectionSite() const { return DefaultInjectionSite; }
 
 #if WITH_EDITOR
 	// Delegate called in editor when an asset's compilation has started (i.e. asset data that instances rely on is going to change)
@@ -118,16 +155,19 @@ public:
 	// Delegate called in editor when an asset's compilation has finished (and instances can be re-allocated)
 	static UE_API FOnCompileJobEvent& OnCompileJobFinished();
 #endif
+
+	// Helper to ensure consistent ordered visiting of referenced assets, use when populating variable containers
+	UE_API void VisitReferencedVariableSources(TFunctionRef<bool(const UObject* InReferencedVariableSource)> VistorFunc) const;
 	
-	// Get all the assets whose variables we will reference/instance at runtime
+	// Get all the assets whose variables we will reference/instance at runtime, use VisitReferencedVariableSources if iterating variables
 	TConstArrayView<TObjectPtr<const UUAFRigVMAsset>> GetReferencedVariableAssets() const { return ReferencedVariableAssets; }
 	
-	// Get all the native structs whose variables we will reference/instance at runtime
+	// Get all the native structs whose variables we will reference/instance at runtime, use VisitReferencedVariableSources if iterating variables
 	TConstArrayView<TObjectPtr<const UScriptStruct>> GetReferencedVariableStructs() const { return ReferencedVariableStructs; }
 
-	// Get all the IRigVMRuntimeAssetInterfaces whose variables we will reference/instance at runtime
+	// Get all the IRigVMRuntimeAssetInterfaces whose variables we will reference/instance at runtime, use VisitReferencedVariableSources if iterating variables
 	TConstArrayView<TScriptInterface<const IRigVMRuntimeAssetInterface>> GetReferencedVariableRigVMAssets() const { return ReferencedVariableRigVMAssets; }
-	
+
 private:
 	// URigVMHost interface
 	UE_API virtual TArray<FRigVMExternalVariable> GetExternalVariablesImpl(bool bFallbackToBlueprint) const;
@@ -143,9 +183,45 @@ protected:
 	UPROPERTY()
 	TObjectPtr<URigVM> RigVM;
 
-	// Variables and their defaults (including public variables, sorted first)
+	// Variables and their defaults for the Internal and Local scopes. Input-scope
+	// variables live in InputVariableDefaults instead.
 	UPROPERTY()
 	FInstancedPropertyBag VariableDefaults;
+
+	// Defaults for Input-scope variables. Kept separate from VariableDefaults because
+	// Input variables have root-context lifetime while Internal/Local have instance lifetime.
+	UPROPERTY()
+	FInstancedPropertyBag InputVariableDefaults;
+
+	// Referenced providers' Input-scope declarations; the first declaration of a name wins.
+	// Compilation snapshots the providers' live declarations so the external set matches
+	// this asset's bytecode.
+	UPROPERTY()
+	FInstancedPropertyBag ReferencedInputVariableDefaults;
+
+	// Compiled defaults for Output-scope variables. Each running System instantiates
+	// them in its FUAFOutputVariableContext, shared by all consumers of this provider.
+	// They are excluded from VariableDefaults and cannot be overridden per instance.
+	UPROPERTY()
+	FInstancedPropertyBag OutputVariableDefaults;
+
+	UPROPERTY()
+	FInstancedPropertyBag ReferencedOutputVariableDefaults;
+
+	// Declared scope of every variable compiled into this asset (all bags), keyed by name
+	UPROPERTY()
+	TMap<FName, EUAFVariableScope> VariableScopes;
+
+	// Cached name -> index into the compiled VariableDefaults layout. Built on load
+	// and after variable compilation (game thread), read lock-free at runtime.
+	TMap<FName, int32> VariableNameToIndex;
+
+	UE_API void RebuildVariableNameIndex();
+
+	// Synthesizes scopes for assets saved before scope data existed:
+	// CPF_NativeAccessSpecifierPublic -> Internal, else Local. No-op once VariableScopes
+	// is populated.
+	UE_API void InitializeVariableScopesFromLegacyData();
 
 	// Variables property bag (including all variables from referenced assets, as external variables need stable property ptrs). 
 	// Default values are not valid, this is just stored here for FProperty stability
@@ -182,6 +258,10 @@ protected:
 
 	UPROPERTY(transient)
 	EAnimNextRigVMAssetState CompilationState = EAnimNextRigVMAssetState::CompiledWithSuccess;
+#endif
+
+#if WITH_EDITOR
+	mutable TOptional<TArray<FRigVMExternalVariable>> CachedExternalVariables;
 #endif
 };
 

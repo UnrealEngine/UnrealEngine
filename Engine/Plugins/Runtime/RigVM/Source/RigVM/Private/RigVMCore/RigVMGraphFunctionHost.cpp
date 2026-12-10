@@ -1,6 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "RigVMCore/RigVMGraphFunctionHost.h"
+#include "RigVMModule.h"
+#include "CoreGlobals.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(RigVMGraphFunctionHost)
 
@@ -27,10 +30,11 @@ const FRigVMGraphFunctionData* FRigVMGraphFunctionStore::FindFunctionImpl(const 
 	{
 		if (bOutIsPublic)
 		{
-			(*bOutIsPublic) = false; 
+			(*bOutIsPublic) = false;
 		}
 		return Info;
 	}
+
 	return nullptr;
 }
 
@@ -42,6 +46,28 @@ const FRigVMGraphFunctionData* FRigVMGraphFunctionStore::FindFunction(const FRig
 FRigVMGraphFunctionData* FRigVMGraphFunctionStore::FindFunction(const FRigVMGraphFunctionIdentifier& InLibraryPointer, bool* bOutIsPublic)
 {
 	return const_cast<FRigVMGraphFunctionData*>(FindFunctionImpl(InLibraryPointer, bOutIsPublic));
+}
+
+void FRigVMGraphFunctionStore::RepairInconsistentSavedPaths()
+{
+#if WITH_EDITOR
+	auto RepairList = [](TArray<FRigVMGraphFunctionData>& Functions)
+	{
+		for (FRigVMGraphFunctionData& Function : Functions)
+		{
+			FRigVMGraphFunctionIdentifier& LibraryPointer = Function.Header.LibraryPointer;
+			if (LibraryPointer.RepairInconsistentSavedPaths())
+			{
+				const FString FuncName = LibraryPointer.GetFunctionFName().ToString();
+				const FString HostPath = LibraryPointer.GetHostPath().ToString();
+				// Display, not Error/Warning: self-heals, so a louder verbosity would fail cook, automation, and commandlets for an in-memory fix. RE-SAVE to persist.
+				UE_LOGF(LogRigVM, Display, UTF8TEXT("Repaired corrupted function definition '%ls' in '%ls': its library-node path named a different asset than the host (asset moved/duplicated without remapping the path). Repaired in memory — RE-SAVE the asset to persist the fix."), *FuncName, *HostPath);
+			}
+		}
+	};
+	RepairList(PublicFunctions);
+	RepairList(PrivateFunctions);
+#endif // WITH_EDITOR
 }
 
 FRigVMGraphFunctionData* FRigVMGraphFunctionStore::FindFunctionByName(const FName& Name, bool* bOutIsPublic)
@@ -199,6 +225,15 @@ FRigVMGraphFunctionData* FRigVMGraphFunctionStore::UpdateFunctionInterface(const
 
 bool FRigVMGraphFunctionStore::UpdateDependencies(const FRigVMGraphFunctionIdentifier& InLibraryPointer, TMap<FRigVMGraphFunctionIdentifier, uint32>& Dependencies)
 {
+	// The dependency hashes only tell the editor whether a function's persisted compilation data is still current, and
+	// the cook recompiles every function it needs regardless. The values handed in are whatever hash each dependency's
+	// store holds at this moment - persisted, freshly recompiled, or none yet - which follows the cook's load order, so
+	// rewriting them during a cook would only put order-dependent bytes into the cooked library.
+	if (IsRunningCookCommandlet())
+	{
+		return false;
+	}
+
 	if (FRigVMGraphFunctionData* Data = FindFunction(InLibraryPointer))
 	{
 		FRigVMGraphFunctionHeader& Header = Data->Header;

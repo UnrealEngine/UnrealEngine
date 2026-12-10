@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "OutputHandler.h"
 
@@ -6,6 +7,7 @@ namespace Electra
 {
 
 	FOutputHandlerVideo::FOutputHandlerVideo()
+		: IOutputHandlerBase(EType::Video)
 	{
 	}
 
@@ -42,13 +44,22 @@ namespace Electra
 
 	void FOutputHandlerVideo::StartOutput()
 	{
-		SendAllPendingSamples();
+		// ReturnOutputSample() decides under this lock whether to hold a sample back. Holding it while the held back
+		// samples are sent keeps a sample returned meanwhile from being held back with nothing left to send it, or from
+		// being sent ahead of them.
+		FScopeLock lock(&PendingOutputSamplesLock);
 		bSendOutput = true;
+		SendAllPendingSamples();
 	}
 
 	void FOutputHandlerVideo::StopOutput()
 	{
 		bSendOutput = false;
+	}
+
+	void FOutputHandlerVideo::SetProtectionLevel(EProtectionLevel InProtectionLevel)
+	{
+		ProtectionLevel = InProtectionLevel;
 	}
 
 	void FOutputHandlerVideo::Flush()
@@ -75,6 +86,9 @@ namespace Electra
 			while(MediaSamples->FetchVideo(AllTime, FlushSample))
 			{ }
 		}
+
+		// Reset the loop tracker.
+		LoopTracker.Reset();
 
 		// Anything that has not been returned by now we drop from the sample info stats.
 		EnqueuedSampleInfosLock.Lock();
@@ -137,6 +151,7 @@ namespace Electra
 		{
 			return false;
 		}
+		LoopTracker.UpdateCommittedLoopSample(MediaSamples, HandlerType);
 		bool bCanRcv = true;
 		PendingOutputSamplesLock.Lock();
 		int32 NumPendingOutputSamples = PendingOutputSamples.Num();
@@ -181,6 +196,7 @@ namespace Electra
 			InTextureSampleToReturn->GetReleaseDelegate().BindThreadSafeSP(AsShared(), &FOutputHandlerVideo::ReleaseSampleToPool, SampleID);
 
 			// When not sending output, send the first frame anyway to get displayed when scrubbing.
+			FScopeLock lock(&PendingOutputSamplesLock);
 			bool bHoldBack = !bSendOutput && bDidSendFirst;
 			if (!bHoldBack)
 			{
@@ -189,6 +205,17 @@ namespace Electra
 				// to ensure the pipeline is not running dry.
 				if (!si.bIsDummy)
 				{
+					if (ProtectionLevel != EProtectionLevel::Off)
+					{
+						InTextureSampleToReturn->SetOutputProtection(ProtectionLevel == EProtectionLevel::Full ? EMediaTextureOutputProtection::FullyBlack :
+																	 ProtectionLevel == EProtectionLevel::Static ? EMediaTextureOutputProtection::ColorBars : EMediaTextureOutputProtection::Mosaic);
+					}
+					else
+					{
+						InTextureSampleToReturn->SetOutputProtection(EMediaTextureOutputProtection::None);
+					}
+
+					TrackNextLoopSample(InTextureSampleToReturn);
 					MediaSamples->AddVideo(InTextureSampleToReturn.ToSharedRef());
 					++NumTotalSamplesAdded;
 				}
@@ -198,9 +225,7 @@ namespace Electra
 				FPendingSample ps;
 				ps.SampleInfo = si;
 				ps.Sample = MoveTemp(InTextureSampleToReturn);
-				PendingOutputSamplesLock.Lock();
 				PendingOutputSamples.Emplace(MoveTemp(ps));
-				PendingOutputSamplesLock.Unlock();
 			}
 		}
 	}
@@ -214,8 +239,18 @@ namespace Electra
 			FPendingSample ps = PendingOutputSamples[0];
 			PendingOutputSamples.RemoveAt(0);
 			PendingOutputSamplesLock.Unlock();
+			if (ProtectionLevel != EProtectionLevel::Off)
+			{
+				ps.Sample->SetOutputProtection(ProtectionLevel == EProtectionLevel::Full ? EMediaTextureOutputProtection::FullyBlack :
+											   ProtectionLevel == EProtectionLevel::Static ? EMediaTextureOutputProtection::ColorBars : EMediaTextureOutputProtection::Mosaic);
+			}
+			else
+			{
+				ps.Sample->SetOutputProtection(EMediaTextureOutputProtection::None);
+			}
 			if (MediaSamples.IsValid() && !ps.SampleInfo.bIsDummy)
 			{
+				TrackNextLoopSample(ps.Sample);
 				MediaSamples->AddVideo(ps.Sample.ToSharedRef());
 				++NumTotalSamplesAdded;
 			}
@@ -225,17 +260,27 @@ namespace Electra
 		PendingOutputSamplesLock.Unlock();
 	}
 
+	void FOutputHandlerVideo::TrackNextLoopSample(FElectraTextureSamplePtr InNextSample)
+	{
+		FLoopTrackedSample ts;
+		ts.Timestamp = InNextSample->GetTime();
+		ts.AddedAt = FPlatformTime::Seconds();
+		LoopTracker.TrackNextLoopSample(ts);
+	}
+
 	void FOutputHandlerVideo::ReleaseSampleToPool(IElectraTextureSampleBase* InTextureSampleToReturn, uint64 InSampleID)
 	{
 		FTimeValue RenderTime;
 
 		// Remove the sample stats.
 		FEnqueuedSampleInfo si;
+		TOptional<FMediaTimeStamp> SampleTime;
 		EnqueuedSampleInfosLock.Lock();
 		for(int32 i=0, iMax=EnqueuedSampleInfos.Num(); i<iMax; ++i)
 		{
 			if (EnqueuedSampleInfos[i].SampleID == InSampleID)
 			{
+				SampleTime = EnqueuedSampleInfos[i].Timestamp;
 				RenderTime.SetFromTimespan(EnqueuedSampleInfos[i].Timestamp.GetTime(), EnqueuedSampleInfos[i].Timestamp.GetIndexValue());
 				EnqueuedSampleDuration -= EnqueuedSampleInfos[i].Duration;
 				EnqueuedSampleInfos.RemoveAt(i);
@@ -247,6 +292,11 @@ namespace Electra
 		if (Clock && RenderTime.IsValid())
 		{
 			Clock->SetCurrentTime(IMediaRenderClock::ERendererType::Video, RenderTime);
+		}
+
+		if (SampleTime.IsSet())
+		{
+			LoopTracker.UpdateCommittedLoopSample(SampleTime.GetValue(), true);
 		}
 	}
 

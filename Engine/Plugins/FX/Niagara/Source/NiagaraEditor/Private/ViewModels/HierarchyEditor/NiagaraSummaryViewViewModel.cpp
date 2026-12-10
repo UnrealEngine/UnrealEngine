@@ -1,6 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "ViewModels/HierarchyEditor/NiagaraSummaryViewViewModel.h"
+
+#include "NiagaraTrace.h"
+#include "ProfilingDebugging/CpuProfilerTrace.h"
 
 #include "EdGraphSchema_Niagara.h"
 #include "GraphEditAction.h"
@@ -32,6 +36,8 @@ bool GetIsFromBaseEmitter(const FVersionedNiagaraEmitter& Emitter, FHierarchyEle
 
 void UNiagaraHierarchyModule::Initialize(const UNiagaraNodeFunctionCall& InModuleNode)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(UNiagaraHierarchyModule::Initialize, NiagaraChannel);
+
 	FHierarchyElementIdentity ModuleIdentity;
 	ModuleIdentity.Guids.Add(InModuleNode.NodeGuid);
 	SetIdentity(ModuleIdentity);
@@ -39,6 +45,8 @@ void UNiagaraHierarchyModule::Initialize(const UNiagaraNodeFunctionCall& InModul
 
 void UNiagaraHierarchyModuleInput::Initialize(const UNiagaraNodeFunctionCall& InModuleNode, FGuid InputGuid)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(UNiagaraHierarchyModuleInput::Initialize, NiagaraChannel);
+
 	FHierarchyElementIdentity InputIdentity;
 	InputIdentity.Guids.Add(InModuleNode.NodeGuid);
 	InputIdentity.Guids.Add(InputGuid);
@@ -47,6 +55,8 @@ void UNiagaraHierarchyModuleInput::Initialize(const UNiagaraNodeFunctionCall& In
 
 void UNiagaraHierarchyAssignmentInput::Initialize(const UNiagaraNodeAssignment& AssignmentNode, FName AssignmentTarget)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(UNiagaraHierarchyAssignmentInput::Initialize, NiagaraChannel);
+
 	FHierarchyElementIdentity InputIdentity;
 	InputIdentity.Guids.Add(AssignmentNode.NodeGuid);
 	InputIdentity.Names.Add(AssignmentTarget);
@@ -55,6 +65,8 @@ void UNiagaraHierarchyAssignmentInput::Initialize(const UNiagaraNodeAssignment& 
 
 void UNiagaraHierarchyEmitterProperties::Initialize(const FVersionedNiagaraEmitter& Emitter)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(UNiagaraHierarchyEmitterProperties::Initialize, NiagaraChannel);
+
 	FHierarchyElementIdentity InputIdentity;
 	InputIdentity.Names.Add(FName(Emitter.Emitter->GetUniqueEmitterName()));
 	InputIdentity.Names.Add("Category");
@@ -64,6 +76,8 @@ void UNiagaraHierarchyEmitterProperties::Initialize(const FVersionedNiagaraEmitt
 
 void UNiagaraHierarchyRenderer::Initialize(const UNiagaraRendererProperties& Renderer)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(UNiagaraHierarchyRenderer::Initialize, NiagaraChannel);
+
 	FHierarchyElementIdentity RendererIdentity;
 	RendererIdentity.Guids.Add(Renderer.GetMergeId());
 	SetIdentity(RendererIdentity);
@@ -71,6 +85,8 @@ void UNiagaraHierarchyRenderer::Initialize(const UNiagaraRendererProperties& Ren
 
 void UNiagaraHierarchyEventHandler::Initialize(const FNiagaraEventScriptProperties& EventHandler)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(UNiagaraHierarchyEventHandler::Initialize, NiagaraChannel);
+
 	FHierarchyElementIdentity EventHandlerIdentity;
 	EventHandlerIdentity.Guids.Add(EventHandler.Script->GetUsageId());
 	EventHandlerIdentity.Guids.Add(EventHandler.SourceEmitterID);
@@ -79,6 +95,8 @@ void UNiagaraHierarchyEventHandler::Initialize(const FNiagaraEventScriptProperti
 
 void UNiagaraHierarchyEventHandlerProperties::Initialize(const FNiagaraEventScriptProperties& EventHandler)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(UNiagaraHierarchyEventHandlerProperties::Initialize, NiagaraChannel);
+
 	SetIdentity(MakeIdentity(EventHandler));
 }
 
@@ -93,6 +111,8 @@ FHierarchyElementIdentity UNiagaraHierarchyEventHandlerProperties::MakeIdentity(
 
 void UNiagaraHierarchySimStage::Initialize(const UNiagaraSimulationStageBase& SimStage)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(UNiagaraHierarchySimStage::Initialize, NiagaraChannel);
+
 	FHierarchyElementIdentity SimStageIdentity;
 	SimStageIdentity.Guids.Add(SimStage.GetMergeId());
 	SetIdentity(SimStageIdentity);
@@ -100,6 +120,8 @@ void UNiagaraHierarchySimStage::Initialize(const UNiagaraSimulationStageBase& Si
 
 void UNiagaraHierarchySimStageProperties::Initialize(const UNiagaraSimulationStageBase& SimStage)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(UNiagaraHierarchySimStageProperties::Initialize, NiagaraChannel);
+
 	SetIdentity(MakeIdentity(SimStage));
 }
 
@@ -114,6 +136,8 @@ FHierarchyElementIdentity UNiagaraHierarchySimStageProperties::MakeIdentity(cons
 
 void UNiagaraHierarchyObjectProperty::Initialize(FGuid ObjectGuid, FString PropertyName)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(UNiagaraHierarchyObjectProperty::Initialize, NiagaraChannel);
+
 	FHierarchyElementIdentity PropertyIdentity;
 	PropertyIdentity.Guids.Add(ObjectGuid);
 	PropertyIdentity.Names.Add(FName(PropertyName));
@@ -122,6 +146,8 @@ void UNiagaraHierarchyObjectProperty::Initialize(FGuid ObjectGuid, FString Prope
 
 void UNiagaraSummaryViewViewModel::Initialize(TSharedRef<FNiagaraEmitterViewModel> EmitterViewModel)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(UNiagaraSummaryViewViewModel::Initialize, NiagaraChannel);
+
 	EmitterViewModelWeak = EmitterViewModel;
 	EmitterViewModel->OnScriptGraphChanged().AddUObject(this, &UNiagaraSummaryViewViewModel::OnScriptGraphChanged);
 	//-TODO:Stateless: Do we need stateless support here?
@@ -137,6 +163,8 @@ void UNiagaraSummaryViewViewModel::Initialize(TSharedRef<FNiagaraEmitterViewMode
 
 void UNiagaraSummaryViewViewModel::FinalizeInternal()
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(UNiagaraSummaryViewViewModel::FinalizeInternal, NiagaraChannel);
+
 	GetEmitterViewModel()->OnScriptGraphChanged().RemoveAll(this);
 
 	if(GetEmitterViewModel()->GetEmitter().Emitter != nullptr)
@@ -214,6 +242,8 @@ bool FNiagaraFunctionViewModel::IsFromBaseEmitter() const
 
 void FNiagaraFunctionViewModel::Initialize()
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(FNiagaraFunctionViewModel::Initialize, NiagaraChannel);
+
 	if(GetFunctionCallNode().IsValid())
 	{
 		OnScriptAppliedHandle = FNiagaraEditorModule::Get().OnScriptApplied().AddLambda([this](UNiagaraScript* Script, FGuid ScriptVersion)
@@ -232,6 +262,8 @@ void FNiagaraFunctionViewModel::Initialize()
 
 FNiagaraFunctionViewModel::~FNiagaraFunctionViewModel()
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(FNiagaraFunctionViewModel::~FNiagaraFunctionViewModel, NiagaraChannel);
+
 	if(OnScriptAppliedHandle.IsValid())
 	{
 		FNiagaraEditorModule::Get().OnScriptApplied().Remove(OnScriptAppliedHandle);
@@ -241,11 +273,15 @@ FNiagaraFunctionViewModel::~FNiagaraFunctionViewModel()
 
 void FNiagaraFunctionViewModel::RefreshChildrenDataInternal()
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(FNiagaraFunctionViewModel::RefreshChildrenDataInternal, NiagaraChannel);
+
 	RefreshChildrenInputs(false);
 }
 
 void FNiagaraFunctionViewModel::RefreshChildrenInputs(bool bClearCache)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(FNiagaraFunctionViewModel::RefreshChildrenInputs, NiagaraChannel);
+
 	TWeakObjectPtr<UNiagaraNodeFunctionCall> FunctionNodeWeak = GetFunctionCallNode();
 	if(FunctionNodeWeak.IsValid())
 	{
@@ -531,6 +567,8 @@ void FNiagaraModuleInputViewModel::ClearCache() const
 
 void FNiagaraModuleInputViewModel::RefreshChildDynamicInputs(bool bClearCache)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(FNiagaraModuleInputViewModel::RefreshChildDynamicInputs, NiagaraChannel);
+
 	TOptional<FInputData> InputData = GetInputData();
 	if(InputData.IsSet())
 	{
@@ -578,6 +616,8 @@ FHierarchyElementViewModel::FResultWithUserFeedback FNiagaraModuleInputViewModel
 
 void FNiagaraModuleInputViewModel::RefreshChildrenDataInternal()
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(FNiagaraModuleInputViewModel::RefreshChildrenDataInternal, NiagaraChannel);
+
 	RefreshChildDynamicInputs(false);
 }
 
@@ -854,6 +894,8 @@ bool FNiagaraHierarchyRendererViewModel::IsFromBaseEmitter() const
 
 void FNiagaraHierarchyRendererViewModel::RefreshChildrenDataInternal()
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(FNiagaraHierarchyRendererViewModel::RefreshChildrenDataInternal, NiagaraChannel);
+
 	TArray<UHierarchyElement*> NewChildren;
 	for (TFieldIterator<FProperty> PropertyIterator(GetRendererProperties()->GetClass(), EFieldIteratorFlags::ExcludeSuper); PropertyIterator; ++PropertyIterator)
 	{
@@ -960,6 +1002,8 @@ bool FNiagaraHierarchyEventHandlerViewModel::IsFromBaseEmitter() const
 
 void FNiagaraHierarchyEventHandlerViewModel::RefreshChildrenDataInternal()
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(FNiagaraHierarchyEventHandlerViewModel::RefreshChildrenDataInternal, NiagaraChannel);
+
 	TArray<UHierarchyElement*> NewChildren;
 
 	// First we add the properties item
@@ -1076,6 +1120,8 @@ bool FNiagaraHierarchyEventHandlerPropertiesViewModel::IsFromBaseEmitter() const
 
 void FNiagaraHierarchyEventHandlerPropertiesViewModel::RefreshChildrenDataInternal()
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(FNiagaraHierarchyEventHandlerPropertiesViewModel::RefreshChildrenDataInternal, NiagaraChannel);
+
 	TArray<UHierarchyElement*> NewPropertiesChildren;
 
 	// todo (me) while this works, the stack needs to access the correct FStructOnScope that points to the FNiagaraEventScriptProperties
@@ -1162,6 +1208,8 @@ bool FNiagaraHierarchySimStageViewModel::IsFromBaseEmitter() const
 
 void FNiagaraHierarchySimStageViewModel::RefreshChildrenDataInternal()
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(FNiagaraHierarchySimStageViewModel::RefreshChildrenDataInternal, NiagaraChannel);
+
 	TArray<UHierarchyElement*> NewChildren;
 
 	// First we add the properties item
@@ -1264,6 +1312,8 @@ bool FNiagaraHierarchySimStagePropertiesViewModel::IsFromBaseEmitter() const
 
 void FNiagaraHierarchySimStagePropertiesViewModel::RefreshChildrenDataInternal()
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(FNiagaraHierarchySimStagePropertiesViewModel::RefreshChildrenDataInternal, NiagaraChannel);
+
 	TArray<UHierarchyElement*> NewPropertiesChildren;
 
 	for (TFieldIterator<FProperty> PropertyIterator(GetSimStage()->GetClass(), EFieldIteratorFlags::IncludeSuper); PropertyIterator; ++PropertyIterator)

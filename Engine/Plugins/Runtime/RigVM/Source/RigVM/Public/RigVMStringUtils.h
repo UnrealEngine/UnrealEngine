@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -16,6 +17,9 @@ namespace RigVMStringUtils
 
 	// Splits a string up into its parts
 	RIGVM_API bool SplitString(const FString& InString, const TCHAR* InSeparator, TArray<FString>& InOutParts);
+	
+	// Splits a string-view up into its parts
+	RIGVM_API bool SplitStringView(FStringView InString, const TCHAR* InSeparator, TArray<FStringView>& InOutParts);
 
 	// Creates a template notation such as "MyTemplate(float,bool,float)"
 	RIGVM_API FString MakeTemplateNotation(const FString& InTemplateName, const TArray<FString>& InArgumentNotations);
@@ -44,6 +48,9 @@ namespace RigVMStringUtils
 
 	// Splits a PinPath into all segments, so for example "Node.Color.R" becomes ["Node", "Color", "R"]
 	RIGVM_API bool SplitPinPath(const FString& InPinPath, TArray<FString>& Parts);
+		
+	// Splits a PinPath (string-view) into all segments, so for example "Node.Color.R" becomes ["Node", "Color", "R"]
+	RIGVM_API bool SplitPinPath(FStringView InPinPath, TArray<FStringView>& Parts);
 
 	// Joins a PinPath from to segments, so for example "Node.Color" and "R" becomes "Node.Color.R"
 	RIGVM_API FString JoinPinPath(const FString& Left, const FString& Right);
@@ -56,6 +63,14 @@ namespace RigVMStringUtils
 
 	// Splits the default value into name-value pairs
 	RIGVM_API TArray<FString> SplitDefaultValue(const FString& InDefaultValue);
+
+	// Wraps a string default value in the quotes expected by ImportText, escaping the content.
+	// FParse::QuotedString stops at a raw quote, newline or carriage return, so a value carrying any
+	// of those has to be escaped or the token cannot be read back.
+	RIGVM_API FString QuoteDefaultValue(const FString& InDefaultValue);
+
+	// Reverses QuoteDefaultValue - removes the delimiting quotes and unescapes the content
+	RIGVM_API FString UnquoteDefaultValue(const FString& InDefaultValue);
 
 	// Sanitizes a name as per ruleset
 	RIGVM_API void SanitizeName(FString& InOutName, bool bAllowPeriod, bool bAllowSpace, int32 InMaxNameLength);

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 	MeshPassProcessor.h
@@ -6,6 +7,7 @@
 
 #pragma once
 
+#include "RayTracingGeometryInstance.h"
 #include "MeshPassProcessor.h"
 #include "SpanAllocator.h"
 
@@ -16,24 +18,30 @@ class FViewUniformShaderParameters;
 struct FRayTracingCachedMeshCommandFlags
 {
 	FRayTracingCachedMeshCommandFlags()
-	{	
+	{
 		Data = 0;
 
 		bAllSegmentsOpaque = true;
+		bAnySegmentsOpaque = false;
+		bAnySegmentsAlphaMasked = false;
+		bAnySegmentsDitherMasked = false;
+		bAllSegmentsTranslucent = true;
+		bAnySegmentsTranslucent = false;
 		bAllSegmentsCastShadow = true;
 		bAnySegmentsCastShadow = false;
+		bAnySegmentsOpaqueCastShadow = false;
+		bAnySegmentsAlphaMaskedCastShadow = false;
+		bAnySegmentsDitherMaskedCastShadow = false;
+		bAnySegmentsTranslucentCastShadow = false;
 		bAnySegmentsDecal = false;
 		bAllSegmentsDecal = true;
 		bTwoSided = false;
 		bIsSky = false;
-		bAllSegmentsTranslucent = true;
-		bAllSegmentsReverseCulling = true;
 	}
 
 	bool operator==(const FRayTracingCachedMeshCommandFlags& Other) const
 	{
-		return CachedMeshCommandHash == Other.CachedMeshCommandHash &&
-			Data == Other.Data;
+		return CachedMeshCommandHash == Other.CachedMeshCommandHash && Data == Other.Data;
 	}
 
 	bool operator!=(const FRayTracingCachedMeshCommandFlags& Other) const
@@ -51,19 +59,34 @@ struct FRayTracingCachedMeshCommandFlags
 	{
 		struct
 		{
-			uint8 InstanceMask;
 			bool bAllSegmentsOpaque : 1;
+			bool bAnySegmentsOpaque : 1;
+			bool bAnySegmentsAlphaMasked : 1; // doesn't include dither masked since path tracing and lightmap tracing handle those differently
+			bool bAnySegmentsDitherMasked : 1;
+			bool bAllSegmentsTranslucent : 1;
+			bool bAnySegmentsTranslucent : 1;
 			bool bAllSegmentsCastShadow : 1;
 			bool bAnySegmentsCastShadow : 1;
+			bool bAnySegmentsOpaqueCastShadow : 1;
+			bool bAnySegmentsAlphaMaskedCastShadow : 1; // doesn't include dither masked since path tracing and lightmap tracing handle those differently
+			bool bAnySegmentsDitherMaskedCastShadow : 1;
+			bool bAnySegmentsTranslucentCastShadow : 1;
 			bool bAnySegmentsDecal : 1;
 			bool bAllSegmentsDecal : 1;
 			bool bTwoSided : 1;
 			bool bIsSky : 1;
-			bool bAllSegmentsTranslucent : 1;
+			UE_DEPRECATED(6.0, "Per-command reverse culling flag is no longer supported in ray tracing.")
 			bool bAllSegmentsReverseCulling : 1;
 		};
 		uint32 Data;
 	};
+};
+static_assert(sizeof(FRayTracingCachedMeshCommandFlags) <= 16, "Increasing the size of FRayTracingCachedMeshCommandFlags will negatively affect performance of ray tracing instance gathering.");
+
+struct FRayTracingInstanceMaskAndFlags
+{
+	uint8 Mask = 0;
+	ERayTracingInstanceFlags Flags = ERayTracingInstanceFlags::None;
 };
 
 class FRayTracingMeshCommand
@@ -74,17 +97,19 @@ public:
 
 	uint32 MaterialShaderIndex = UINT_MAX;
 	uint32 GeometrySegmentIndex = UINT_MAX;
-	uint8 InstanceMask = 0xFF;
 
 	bool bCastRayTracedShadows : 1 = true;
 	bool bOpaque : 1 = true;
 	bool bAlphaMasked : 1 = false;
+	bool bDitherMasked : 1 = false;
+	bool bIsTranslucent : 1 = false;
 	bool bDecal : 1 = false;
 	bool bIsSky : 1 = false;
-	bool bIsTranslucent : 1 = false;
 	bool bTwoSided : 1 = false;
+	UE_DEPRECATED(6.0, "Per-command reverse culling flag is no longer supported in ray tracing.")
 	bool bReverseCulling : 1 = false;
 	bool bNaniteRayTracing : 1 = false;
+	bool bProceduralPrimitive : 1 = false;
 	bool bCanBeCached : 1 = false;
 
 	RENDERER_API void SetRayTracingShaderBindingsForHitGroup(
@@ -111,6 +136,14 @@ public:
 			SceneUniformBufferParameter.IsBound() ||
 			NaniteUniformBufferParameter.IsBound();
 	}
+	
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	FRayTracingMeshCommand() = default;
+	FRayTracingMeshCommand(const FRayTracingMeshCommand&) = default;
+	FRayTracingMeshCommand& operator=(const FRayTracingMeshCommand&) = default;
+	FRayTracingMeshCommand(FRayTracingMeshCommand&&) = default;
+	FRayTracingMeshCommand& operator=(FRayTracingMeshCommand&&) = default;
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 private:
 	FShaderUniformBufferParameter ViewUniformBufferParameter;
@@ -184,17 +217,6 @@ public:
 	{
 	}
 
-	UE_DEPRECATED(5.8, "Please provide bInDynamicRayTracingGeometry.")
-	FRayTracingShaderBindingData(
-		const FRayTracingMeshCommand* InRayTracingMeshCommand,
-		const FRHIRayTracingGeometry* InRayTracingGeometry,
-		uint32 InSBTRecordIndex,
-		ERayTracingLocalShaderBindingType InBindingType,
-		bool bInHidden)
-		: FRayTracingShaderBindingData(InRayTracingMeshCommand, InRayTracingGeometry, InRayTracingGeometry->GetInitializer().bAllowUpdate, InSBTRecordIndex, InBindingType, bInHidden)
-	{
-	}
-
 	FRayTracingShaderBindingData(
 		uint32 InRayTracingMeshCommandIndex,
 		const FRHIRayTracingGeometry* InRayTracingGeometry,
@@ -209,17 +231,6 @@ public:
 		, BindingType(InBindingType)
 		, bHidden(bInHidden)
 		, bDynamicRayTracingGeometry(bInDynamicRayTracingGeometry)
-	{
-	}
-
-	UE_DEPRECATED(5.8, "Please provide bInDynamicRayTracingGeometry.")
-	FRayTracingShaderBindingData(
-		uint32 InRayTracingMeshCommandIndex, 
-		const FRHIRayTracingGeometry* InRayTracingGeometry, 
-		uint32 InSBTRecordIndex, 
-		ERayTracingLocalShaderBindingType InBindingType, 
-		bool bInHidden)
-		: FRayTracingShaderBindingData(InRayTracingMeshCommandIndex, InRayTracingGeometry, InRayTracingGeometry->GetInitializer().bAllowUpdate, InSBTRecordIndex, InBindingType, bInHidden)
 	{
 	}
 
@@ -266,8 +277,6 @@ public:
 
 using FTempRayTracingMeshCommandStorage = TArray<FRayTracingMeshCommand>;
 
-using FCachedRayTracingMeshCommandStorage UE_DEPRECATED(5.7, "Use FRayTracingMeshCommandStorage instead.") = TSparseArray<FRayTracingMeshCommand>;
-
 using FDynamicRayTracingMeshCommandStorage = TChunkedArray<FRayTracingMeshCommand>;
 
 template<class T>
@@ -290,37 +299,21 @@ private:
 	T& DrawListStorage;
 };
 
+/**
+ * Collects dynamic ray tracing mesh commands into task-local storage. 
+ * Commands belonging to a single instance are appended contiguously, so the caller records the resulting [Base, Base + Num) range and emits the shader bindings afterwards.
+ */
 class FDynamicRayTracingMeshCommandContext : public FRayTracingMeshCommandContext
 {
 public:
 	FDynamicRayTracingMeshCommandContext
 	(
 		FDynamicRayTracingMeshCommandStorage& InDynamicCommandStorage,
-		FRayTracingShaderBindingDataOneFrameArray& InShaderBindings,
-		const FRHIRayTracingGeometry* InRayTracingGeometry,
-		uint32 InGeometrySegmentIndex,
-		bool bInDynamicRayTracingGeometry,
-		FRayTracingSBTAllocation* InSBTAllocation
+		uint32 InGeometrySegmentIndex
 	)
 		: DynamicCommandStorage(InDynamicCommandStorage)
-		, ShaderBindings(InShaderBindings)
-		, RayTracingGeometry(InRayTracingGeometry)
 		, GeometrySegmentIndex(InGeometrySegmentIndex)
-		, bDynamicRayTracingGeometry(bInDynamicRayTracingGeometry)
-		, SBTAllocation(InSBTAllocation)
 	{}
-
-	UE_DEPRECATED(5.8, "Please provide bInDynamicRayTracingGeometry.")
-	FDynamicRayTracingMeshCommandContext
-	(
-		FDynamicRayTracingMeshCommandStorage & InDynamicCommandStorage,
-		FRayTracingShaderBindingDataOneFrameArray & InShaderBindings,
-		const FRHIRayTracingGeometry * InRayTracingGeometry,
-		uint32 InGeometrySegmentIndex,
-		FRayTracingSBTAllocation * InSBTAllocation
-	) : FDynamicRayTracingMeshCommandContext(InDynamicCommandStorage, InShaderBindings, InRayTracingGeometry, InGeometrySegmentIndex, InRayTracingGeometry->GetInitializer().bAllowUpdate, InSBTAllocation)
-	{
-	}
 
 	virtual FRayTracingMeshCommand& AddCommand(const FRayTracingMeshCommand& Initializer) override final
 	{
@@ -330,18 +323,28 @@ public:
 		return NewCommand;
 	}
 
-	RENDERER_API virtual void FinalizeCommand(FRayTracingMeshCommand& RayTracingMeshCommand) override final;
+	virtual void FinalizeCommand(FRayTracingMeshCommand& RayTracingMeshCommand) override final
+	{
+		check(GeometrySegmentIndex == RayTracingMeshCommand.GeometrySegmentIndex);
+	}
 
 private:
 	FDynamicRayTracingMeshCommandStorage& DynamicCommandStorage;
-	FRayTracingShaderBindingDataOneFrameArray& ShaderBindings;
-
-	const FRHIRayTracingGeometry* RayTracingGeometry;
 	uint32 GeometrySegmentIndex;
-	bool bDynamicRayTracingGeometry;
-
-	FRayTracingSBTAllocation* SBTAllocation;
 };
+
+/**
+ * Emits the ray tracing shader bindings for a contiguous range of dynamic ray tracing mesh commands.
+ * Mirrors FPrimitiveSceneInfo::CacheRayTracingShaderBindingData, which does the same job for cached static instances.
+ */
+RENDERER_API void EmitDynamicRayTracingShaderBindings(
+	const FDynamicRayTracingMeshCommandStorage& CommandStorage,
+	int32 BaseCommandIndex,
+	int32 NumCommands,
+	const FRHIRayTracingGeometry* RayTracingGeometry,
+	bool bDynamicRayTracingGeometry,
+	const FRayTracingSBTAllocation& SBTAllocation,
+	FRayTracingShaderBindingDataOneFrameArray& OutShaderBindings);
 
 class FRayTracingShaderCommand
 {

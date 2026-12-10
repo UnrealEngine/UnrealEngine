@@ -1,9 +1,11 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "CharacterVariants/Ziplining/ZipliningTransitions.h"
 #include "CharacterVariants/AbilityInputs.h"
 #include "CharacterVariants/Ziplining/ZiplineInterface.h"
 #include "DefaultMovementSet/CharacterMoverComponent.h"
+#include "MoveLibrary/MovementUtils.h"
 #include "GameFramework/Actor.h"
 #include "Kismet/KismetSystemLibrary.h"
 
@@ -19,7 +21,7 @@ FTransitionEvalResult UZiplineStartTransition::Evaluate_Implementation(const FSi
 {
 	FTransitionEvalResult EvalResult = FTransitionEvalResult::NoTransition;
 
-	UCharacterMoverComponent* MoverComp = Cast<UCharacterMoverComponent>(Params.MovingComps.MoverComponent.Get());
+	UCharacterMoverComponent* MoverComp = Cast<UCharacterMoverComponent>(UMovementUtils::GetMovingComponentSet(Params.SimContext).MoverComponent.Get());
 
 	const FMoverSyncState& SyncState = Params.StartState.SyncState;
 
@@ -78,3 +80,4 @@ void UZiplineEndTransition::Trigger_Implementation(const FSimulationTickParams& 
 {
 	//TODO: create a small jump, using current directionality
 }
+

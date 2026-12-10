@@ -1,11 +1,19 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 #pragma once
 
+#include "Chaos/Declares.h"
 #include "Chaos/PBDSoftsEvolutionFwd.h"
 #include "Chaos/PBDSoftsSolverParticles.h"
 #include "Chaos/CollectionPropertyFacade.h"
 #include "Chaos/SoftsSolverParticlesRange.h"
 #include "ChaosStats.h"
+
+namespace Chaos
+{
+	class FDebugDrawHandle;
+}
+struct FDeformableDebugDrawParams;
 #include "Containers/ArrayView.h"
 #include "Containers/ContainersFwd.h"
 #include "Chaos/Framework/Parallel.h"
@@ -341,6 +349,21 @@ public:
 	UE_CHAOS_DECLARE_INDEXLESS_PROPERTYCOLLECTION_NAME(BackstopRadius, float);
 	UE_CHAOS_DECLARE_INDEXLESS_PROPERTYCOLLECTION_NAME(UseLegacyBackstop, bool);
 	UE_CHAOS_DECLARE_INDEXLESS_PROPERTYCOLLECTION_NAME(BackstopMeshName, bool); // Actually just using for string name
+
+#if CHAOS_DEBUG_DRAW
+	CHAOS_API void DebugDrawDistances(
+		const TConstArrayView<FSolverVec3>& InAnimationPositions,
+		const TConstArrayView<FSolverVec3>& InAnimationNormals,
+		const Chaos::FDebugDrawHandle& Handle,
+		const FDeformableDebugDrawParams& Params) const;
+
+	CHAOS_API void DebugDrawBackstops(
+		const TConstArrayView<FSolverVec3>& InAnimationPositions,
+		const TConstArrayView<FSolverVec3>& InAnimationNormals,
+		const TConstArrayView<FSolverVec3>& InParticlePositions,
+		const Chaos::FDebugDrawHandle& Handle,
+		const FDeformableDebugDrawParams& Params) const;
+#endif
 
 private:
 

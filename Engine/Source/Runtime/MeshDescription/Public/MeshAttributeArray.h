@@ -1,8 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
 #include "AttributeArrayContainer.h"
+#include "Concepts/Array.h"
 #include "Containers/Array.h"
 #include "Containers/ArrayView.h"
 #include "Containers/ContainerAllocationPolicies.h"
@@ -24,7 +26,6 @@
 #include "Serialization/Archive.h"
 #include "Templates/CopyQualifiersFromTo.h"
 #include "Templates/EnableIf.h"
-#include "Templates/IsArray.h"
 #include "Templates/Tuple.h"
 #include "Templates/UniquePtr.h"
 #include "Templates/UnrealTemplate.h"
@@ -582,7 +583,7 @@ protected:
 template <typename AttributeType>
 class TMeshAttributeArraySet final : public FMeshAttributeArraySetBase
 {
-	static_assert(!TIsArray<AttributeType>::Value, "TMeshAttributeArraySet must take a simple type.");
+	static_assert(!std::is_array_v<AttributeType>, "TMeshAttributeArraySet must take a simple type.");
 
 	using Super = FMeshAttributeArraySetBase;
 
@@ -1798,8 +1799,8 @@ public:
 	 * 
 	 * Obtain a reference to this with GetAttributesRef<float>(...)
 	 */
-	template <typename T,
-			  typename TEnableIf<!TIsArray<T>::Value, int>::Type = 0>
+	template <typename T>
+		requires (!UE::CArray<T>)
 	TMeshAttributesArray<typename TMeshAttributesRegisterType<T>::RefType> RegisterAttribute(
 		const FName AttributeName,
 		const int32 NumberOfChannels = 1,
@@ -1815,8 +1816,7 @@ public:
 	 * 
 	 * Obtain a reference to this with GetAttributesRef<TArrayView<float>>(...)
 	 */
-	template <typename T,
-			  typename TEnableIf<TIsArray<T>::Value, int>::Type = 0>
+	template <UE::CArray T>
 	TMeshAttributesArray<typename TMeshAttributesRegisterType<T>::RefType> RegisterAttribute(
 		const FName AttributeName,
 		const int32 NumberOfChannels = 1,

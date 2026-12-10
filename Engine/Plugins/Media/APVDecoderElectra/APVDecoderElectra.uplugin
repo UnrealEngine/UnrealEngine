@@ -12,13 +12,13 @@
   "IsBetaVersion": true,
   "IsExperimentalVersion": true,
   "Installed": false,
-  "SupportedTargetPlatforms": [ "Win64" ],
+  "SupportedTargetPlatforms": [ "Win64", "Mac", "Linux" ],
   "Modules": [
     {
       "Name": "APVDecoderElectra",
       "Type": "Runtime",
       "LoadingPhase": "Default",
-      "PlatformAllowList": [ "Win64" ],
+      "PlatformAllowList": [ "Win64", "Mac", "Linux" ],
       "PlatformArchitectureDenyList": [ "Win64:arm64" ],
       "TargetDenyList": [ "Server" ]
     }

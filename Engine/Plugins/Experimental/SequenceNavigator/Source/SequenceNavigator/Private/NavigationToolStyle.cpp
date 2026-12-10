@@ -1,4 +1,5 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "NavigationToolStyle.h"
 #include "Brushes/SlateImageBrush.h"
@@ -56,6 +57,7 @@ FNavigationToolStyle::FNavigationToolStyle()
 	Set("NonEditableTextBox", NonEditableTextBoxStyle);
 
 	Set("Item.Marker.Icon", new CORE_IMAGE_BRUSH_SVG("Sequencer/Marker_16", Icon16x16));
+	Set("Item.MarkerRange.Icon", new CORE_IMAGE_BRUSH_SVG("Starship/GenericCurveEditor/FramingTimeRange", Icon16x16));
 
 	FSlateStyleRegistry::RegisterSlateStyle(*this);
 }

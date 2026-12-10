@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "WidgetBlueprintFactory.h"
 #include "UObject/Interface.h"
@@ -7,7 +8,7 @@
 #include "WidgetBlueprint.h"
 #include "Kismet2/KismetEditorUtilities.h"
 #include "Modules/ModuleManager.h"
-#include "WidgetBlueprintOperationUtils.h"
+#include "WidgetBlueprintEditorSubsystem.h"
 
 #include "UMGEditorProjectSettings.h"
 #include "ClassViewerModule.h"
@@ -183,7 +184,7 @@ UObject* UWidgetBlueprintFactory::FactoryCreateNew(UClass* Class, UObject* InPar
 		RootWidgetClass = GetDefault<UUMGEditorProjectSettings>()->DefaultRootWidget;
 	}
 
-	return FWidgetBlueprintOperationUtils::CreateWidgetBlueprint(InParent, Name, BlueprintType, CurrentParentClass, RootWidgetClass, CallingContext, /*bRegisterAndCompile=*/false);
+	return UWidgetBlueprintEditorSubsystem::CreateWidgetBlueprint(InParent, Name, BlueprintType, CurrentParentClass, RootWidgetClass, CallingContext, /*bRegisterAndCompile=*/false);
 }
 
 UObject* UWidgetBlueprintFactory::FactoryCreateNew(UClass* Class, UObject* InParent, FName Name, EObjectFlags Flags, UObject* Context, FFeedbackContext* Warn)

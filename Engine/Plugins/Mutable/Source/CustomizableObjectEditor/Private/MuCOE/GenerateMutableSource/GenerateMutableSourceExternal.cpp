@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 
 #include "GenerateMutableSourceExternal.h"
@@ -9,12 +10,12 @@
 #include "GenerateMutableSourceMacro.h"
 #include "GenerateMutableSourceMaterial.h"
 #include "GenerateMutableSourceMesh.h"
-#include "MuCO/ICustomizableObjectModulePrivate.h"
+#include "GenerateMutableSourceBool.h"
 #include "MuCOE/GraphTraversal.h"
 #include "MuCOE/Nodes/CONodeExternalOperation.h"
 #include "MuCOE/Nodes/CONodeExternalTypeParameter.h"
 #include "MuCOE/Nodes/CONodeSwitch.h"
-#include "MuCOE/Nodes/ExternalTypeCustomization.h"
+#include "MuCOE/Nodes/CONodeConditional.h"
 #include "MuR/External/FloatAdapter.h"
 #include "MuR/External/MaterialAdapter.h"
 #include "MuR/External/MeshAdapter.h"
@@ -24,6 +25,7 @@
 #include "MuT/NodeExternalOperation.h"
 #include "MuT/NodeExternalParameter.h"
 #include "MuT/NodeExternalSwitch.h"
+#include "MuT/NodeExternalConditional.h"
 
 #define LOCTEXT_NAMESPACE "CustomizableObjectEditor"
 
@@ -213,7 +215,58 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeExternal> GenerateMutableSou
 			return SwitchNode;
 		}(); // invoke lambda.
 	}
-	
+
+	else if (const UCONodeConditional* ConditionalNode = Cast<UCONodeConditional>(EditorNode))
+	{
+		UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeExternalConditional> ConditionalResult = new UE::Mutable::Private::NodeExternalConditional();
+		Result = ConditionalResult;
+
+		// Condition branch
+		{
+			UEdGraphPin* ConditionalInputPin = ConditionalNode->ConditionPinReference.Get();
+			check(ConditionalInputPin);
+			if (const UEdGraphPin* ConditionPin = FollowInputPin(*ConditionalInputPin))
+			{
+				ConditionalResult->Condition = GenerateMutableSourceBool(ConditionPin, GenerationContext);
+			}
+			else
+			{
+				const FText Message = LOCTEXT("ExternalObjectConditional_MissingCondition", "Unable to generate External Object conditional node. Required Conditional connection not found.");
+				GenerationContext.Log(Message, Node, EMessageSeverity::Error);
+			}
+		}
+
+		// True option
+		{
+			UEdGraphPin* TrueOptionPin = ConditionalNode->TrueOptionPinReference.Get();
+			check(TrueOptionPin);
+			if (const UEdGraphPin* TruePin = FollowInputPin(*TrueOptionPin))
+			{
+				ConditionalResult->True = GenerateMutableSourceExternal(TruePin, GenerationContext, Options);
+			}
+			else
+			{
+				const FText Message = LOCTEXT("ExternalObjectConditional_MissingExternal", "Unable to generate External Object conditional node. Required connection not found.");
+				GenerationContext.Log(Message, Node, EMessageSeverity::Error);
+			}
+		}
+
+		// False option
+		{
+			UEdGraphPin* FalseOptionPin = ConditionalNode->FalseOptionPinReference.Get();
+			check(FalseOptionPin);
+			if (const UEdGraphPin* FalsePin = FollowInputPin(*FalseOptionPin))
+			{
+				ConditionalResult->False = GenerateMutableSourceExternal(FalsePin, GenerationContext, Options);
+			}
+			else
+			{
+				const FText Message = LOCTEXT("ExternalObjectConditional_MissingExternal", "Unable to generate External Object conditional node. Required connection not found.");
+				GenerationContext.Log(Message, Node, EMessageSeverity::Error);
+			}
+		}
+	}
+
 	if (const UCONodeExternalTypeParameter* TypeNodeExternalParameter = Cast<UCONodeExternalTypeParameter>(EditorNode))
 	{
 		FString ParameterName = TypeNodeExternalParameter->GetParameterName(&GenerationContext.MacroNodesStack);

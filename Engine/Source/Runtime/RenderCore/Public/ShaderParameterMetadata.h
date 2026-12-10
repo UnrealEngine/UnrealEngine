@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 	ShaderParameterMetadata.h: Meta data about shader parameter structures
@@ -80,6 +81,12 @@ struct FUniformBufferEntry
 	ERHIUniformBufferFlags Flags{ ERHIUniformBufferFlags::None };
 };
 
+namespace UE::ShaderParameters
+{
+	/** Prefix of the standalone cbuffer declared for a uniform block member on UBO platforms (see UB_UNIFORM_BLOCK_DECL in Platform.ush). */
+	inline constexpr TCHAR UniformBlockCBufferPrefix[] = TEXT("UBO_");
+}
+
 /** Parse the shader resource binding from the binding type used in shader code. */
 EShaderCodeResourceBindingType ParseShaderResourceBindingType(const TCHAR* ShaderType);
 
@@ -98,7 +105,22 @@ public:
 
 	RENDERCORE_API void RegisterSlot(FName SlotName);
 
+#if WITH_EDITOR
+	/** For late shader registration. RHI contexts size their static uniform buffer arrays from GetSlotCount() when created, so call before RHIInit. */
+	RENDERCORE_API void ReserveLateSlots(int32 NumSlots);
+#endif
+
+	/** The larger of the registered slots and the reserve. */
 	inline int32 GetSlotCount() const
+	{
+#if WITH_EDITOR
+		return FMath::Max(SlotNames.Num(), SlotCapacity);
+#else
+		return SlotNames.Num();
+#endif
+	}
+
+	inline int32 GetNumRegisteredSlots() const
 	{
 		return SlotNames.Num();
 	}
@@ -129,6 +151,9 @@ public:
 
 private:
 	TArray<FName> SlotNames;
+#if WITH_EDITOR
+	int32 SlotCapacity = 0;
+#endif
 };
 
 /** A uniform buffer struct. */
@@ -155,9 +180,6 @@ public:
 
 		/** On platforms that support emulated uniform buffers, disable them for this uniform buffer */
 		NoEmulatedUniformBuffer = 1 << 0,
-		
-		/** This struct is a view into uniform buffer object, on platforms that support UBO */
-		UniformView = 1 << 1,
 
 		/** This struct needs its members reflected for binding information. */
 		NeedsReflectedMembers = 1 << 2,

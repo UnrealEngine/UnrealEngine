@@ -1,7 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
+#include "Assets/IMediaTiledSequence.h"
 #include "CoreMinimal.h"
 #include "IMediaCache.h"
 #include "IMediaControls.h"
@@ -31,6 +33,7 @@ class FImgMediaPlayer final
 	, protected IMediaCache
 	, protected IMediaControls
 	, protected IMediaSamples
+	, protected IMediaTiledSequence
 	, protected IMediaTracks
 	, public IMediaView
 {
@@ -58,9 +61,12 @@ public:
 	virtual IMediaControls& GetControls() override;
 	virtual FString GetInfo() const override;
 	virtual FVariant GetMediaInfo(FName InfoName) const override;
+	/** Adds an ImgMedia section: visible mips and tiles, skip level, repeated and substituted frames, and bandwidth. */
+	virtual void GetPlaybackInfo(TArray<FMediaPlaybackInfoSection>& OutSections) const override;
 	virtual FGuid GetPlayerPluginGUID() const override;
 	virtual IMediaSamples& GetSamples() override;
 	virtual FString GetStats() const override;
+	virtual IMediaTiledSequence* GetTiledSequence() override;
 	virtual IMediaTracks& GetTracks() override;
 	UE_API virtual FString GetUrl() const override;
 	virtual IMediaView& GetView() override;
@@ -119,7 +125,13 @@ public:
 	virtual EFetchBestSampleResult FetchBestVideoSampleForTimeRange(const TRange<FMediaTimeStamp>& TimeRange, TSharedPtr<IMediaTextureSample, ESPMode::ThreadSafe>& OutSample, bool bReverse, bool bConsistentResult) override;
 	virtual bool PeekVideoSampleTime(FMediaTimeStamp & TimeStamp) override;
 	virtual bool DiscardVideoSamples(const TRange<FMediaTimeStamp>& TimeRange, bool bReverse) override;
+	/** Frames the clock advanced past that were never delivered, see FImgMediaLoader::GetNumSkippedFrames. */
+	virtual uint32 GetNumDroppedVideoSamples(bool bInClearToZero) override;
 	//~ End IMediaSamples
+
+	//~ Begin IMediaTiledSequence
+	virtual bool GetSequenceInfo(int32 InTrackIndex, FMediaSequenceInfo& OutSequenceInfo) const override;
+	//~ End IMediaTiledSequence
 
 	//~ Begin IMediaTracks
 	virtual bool GetAudioTrackFormat(int32 TrackIndex, int32 FormatIndex, FMediaAudioTrackFormat& OutFormat) const override;

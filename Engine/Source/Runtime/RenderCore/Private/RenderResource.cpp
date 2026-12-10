@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 	RenderResource.cpp: Render resource implementation.
@@ -13,6 +14,7 @@
 #include "RenderGraphResources.h"
 #include "Containers/ResourceArray.h"
 #include "RenderCore.h"
+#include "ShaderCore.h"
 #include "Async/RecursiveMutex.h"
 
 static thread_local FName GRenderResourceScopeName = NAME_None;
@@ -33,6 +35,8 @@ public:
 		{
 		case FRenderResource::EInitPhase::Pre:
 			return Get<FRenderResource::EInitPhase::Pre>();
+		case FRenderResource::EInitPhase::PreDefault:
+			return Get<FRenderResource::EInitPhase::PreDefault>();
 		default:
 			return Get<FRenderResource::EInitPhase::Default>();
 		}
@@ -114,6 +118,7 @@ void FRenderResource::ReleaseRHIForAllResources()
 {
 	const auto Lambda = [](FRenderResource* Resource) { check(Resource->IsInitialized()); Resource->ReleaseRHI(); };
 	FRenderResourceList::Get<FRenderResource::EInitPhase::Default>().ForEachReverse(Lambda);
+	FRenderResourceList::Get<FRenderResource::EInitPhase::PreDefault>().ForEachReverse(Lambda);
 	FRenderResourceList::Get<FRenderResource::EInitPhase::Pre>().ForEachReverse(Lambda);
 }
 
@@ -126,15 +131,18 @@ void FRenderResource::InitPreRHIResources()
 	RHICmdList.InitializeImmediateContexts();
 
 	FRenderResourceList& PreResourceList = FRenderResourceList::Get<FRenderResource::EInitPhase::Pre>();
+	FRenderResourceList& PreDefaultResourceList = FRenderResourceList::Get<FRenderResource::EInitPhase::PreDefault>();
 	FRenderResourceList& DefaultResourceList = FRenderResourceList::Get<FRenderResource::EInitPhase::Default>();
 
 	// Notify all initialized FRenderResources that there's a valid RHI device to create their RHI resources for now.
 	const auto Lambda = [&](FRenderResource* Resource) { Resource->InitRHI(RHICmdList); };
 	PreResourceList.ForEach(Lambda);
+	PreDefaultResourceList.ForEach(Lambda);
 	DefaultResourceList.ForEach(Lambda);
 
 #if !PLATFORM_NEEDS_RHIRESOURCELIST
 	PreResourceList.Clear();
+	PreDefaultResourceList.Clear();
 	DefaultResourceList.Clear();
 #endif
 }
@@ -156,6 +164,7 @@ void FRenderResource::ChangeFeatureLevel(ERHIFeatureLevel::Type NewFeatureLevel)
 		};
 
 		FRenderResourceList::Get<FRenderResource::EInitPhase::Pre>().ForEach(Lambda);
+		FRenderResourceList::Get<FRenderResource::EInitPhase::PreDefault>().ForEach(Lambda);
 		FRenderResourceList::Get<FRenderResource::EInitPhase::Default>().ForEach(Lambda);
 	});
 }
@@ -484,6 +493,13 @@ void FTextureWithSRV::ReleaseRHI()
 FTextureReference::FTextureReference()
 	: TextureReferenceRHI(NULL)
 {
+	// UE 5.9: the reference falls back to the global black texture, a Pre resource, and texture
+	// resources created before RHI initialization pick up their owner's reference in their own InitRHI, so it must
+	// initialize between the two. Only with late shader registration (UnrealConsole's opt-in): 5.8's order otherwise.
+	if (GAllowLateShaderRegistration)
+	{
+		SetInitPhase(EInitPhase::PreDefault);
+	}
 }
 
 FTextureReference::~FTextureReference()

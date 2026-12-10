@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -93,7 +94,7 @@ public:
 	 *   struct are returned.
 	 * @return A list of registry names.
 	 */
-	UFUNCTION(meta = (AICallable), Category = "DataRegistry")
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"), Category = "DataRegistry")
 	static TArray<FString> ListRegistries(const UScriptStruct* StructFilter = nullptr);
 
 	/**
@@ -101,7 +102,7 @@ public:
 	 * @param RegistryName The registry name.
 	 * @return Detailed info including description and id format.
 	 */
-	UFUNCTION(meta = (AICallable), Category = "DataRegistry")
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"), Category = "DataRegistry")
 	static FDataRegistryInfo GetRegistryInfo(const FString& RegistryName);
 
 	/**
@@ -109,7 +110,7 @@ public:
 	 * @param RegistryName The registry name.
 	 * @return A JSON string describing the struct's fields and types.
 	 */
-	UFUNCTION(meta = (AICallable), Category = "DataRegistry")
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"), Category = "DataRegistry")
 	static FString GetSchema(const FString& RegistryName);
 
 	/**
@@ -117,7 +118,7 @@ public:
 	 * @param RegistryName The registry name.
 	 * @return All item names defined on the registry, in registry order.
 	 */
-	UFUNCTION(meta = (AICallable), Category = "DataRegistry")
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"), Category = "DataRegistry")
 	static TArray<FString> ListItems(const FString& RegistryName);
 
 	/**
@@ -127,7 +128,7 @@ public:
 	 * @param RegistryName The registry name.
 	 * @return A list of source summaries, in definition order.
 	 */
-	UFUNCTION(meta = (AICallable), Category = "DataRegistry")
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"), Category = "DataRegistry")
 	static TArray<FDataRegistrySourceSummary> ListDataSources(const FString& RegistryName);
 
 	/**
@@ -137,7 +138,7 @@ public:
 	 * @param RegistryName The registry name.
 	 * @return A list of source summaries, in runtime order.
 	 */
-	UFUNCTION(meta = (AICallable), Category = "DataRegistry")
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"), Category = "DataRegistry")
 	static TArray<FDataRegistrySourceSummary> ListRuntimeSources(const FString& RegistryName);
 
 	/**
@@ -148,7 +149,11 @@ public:
 	 * @return A map from item name to its struct data. Names that were not found in the cache
 	 *   are simply omitted from the result.
 	 */
-	UFUNCTION(meta = (AICallable), Category = "DataRegistry")
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"), Category = "DataRegistry")
 	static TMap<FString, FInstancedStruct> GetItems(
 		const FString& RegistryName, const TArray<FString>& ItemNames);
+
+	//~ Begin UToolsetDefinition Interface
+	virtual bool IsToolsetHidden_Implementation(const TScriptInterface<IToolsetPermissionProvider>& Provider) const override;
+	//~ End UToolsetDefinition Interface
 };

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Layers/CompositeLayerSingleLightShadow.h"
 
@@ -23,6 +24,8 @@ class FCompositeSingleLightShadowShader : public FGlobalShader
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, SceneDepthTex)
 		SHADER_PARAMETER_SAMPLER(SamplerState, SceneDepthSampler)
+		SHADER_PARAMETER_STRUCT(FScreenPassTextureViewportParameters, SceneDepth)
+		SHADER_PARAMETER_STRUCT(FScreenPassTextureViewportParameters, Output)
 
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, ShadowDepthTexture)
 		SHADER_PARAMETER_SAMPLER(SamplerState, ShadowDepthTextureSampler)
@@ -84,12 +87,15 @@ namespace UE
 				// The shadow map texture size
 				const FIntVector ShadowMapSize = ShadowMap.Texture->Desc.GetSize();
 
-				FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(InView.GetFeatureLevel());
-				FScreenPassTextureViewport Viewport = FScreenPassTextureViewport(Output);
+				FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(InView.GetShaderPlatform());
+				const FScreenPassTextureViewport InputViewport(SceneDepth);
+				const FScreenPassTextureViewport OutputViewport(Output);
 
 				FCompositeSingleLightShadowShader::FParameters* Parameters = GraphBuilder.AllocParameters<FCompositeSingleLightShadowShader::FParameters>();
 				Parameters->SceneDepthTex				= SceneDepth.Texture;
 				Parameters->SceneDepthSampler			= TStaticSamplerState<SF_Bilinear>::GetRHI();
+				Parameters->SceneDepth					= GetScreenPassTextureViewportParameters(InputViewport);
+				Parameters->Output						= GetScreenPassTextureViewportParameters(OutputViewport);
 				Parameters->ShadowDepthTexture			= ShadowMap.Texture;
 				Parameters->ShadowDepthTextureSampler	= TStaticSamplerState<SF_Point>::GetRHI();
 				Parameters->SceneDepthPositionScaleBias	= SceneDepthPositionScaleBias;
@@ -106,10 +112,10 @@ namespace UE
 				TShaderMapRef<FCompositeSingleLightShadowShader> PixelShader(GlobalShaderMap);
 				AddDrawScreenPass(
 					GraphBuilder,
-					RDG_EVENT_NAME("Composite.SingleLayerShadow (%dx%d)", Viewport.Extent.X, Viewport.Extent.Y),
+					RDG_EVENT_NAME("Composite.SingleLayerShadow (%dx%d)", OutputViewport.Rect.Width(), OutputViewport.Rect.Height()),
 					InView,
-					Viewport,
-					Viewport,
+					OutputViewport,
+					InputViewport,
 					PixelShader,
 					Parameters
 				);
@@ -259,7 +265,7 @@ bool UCompositeLayerSingleLightShadow::GetIsActive() const
 		&& !ShadowCastingActors.IsEmpty();
 }
 
-FCompositeCorePassProxy* UCompositeLayerSingleLightShadow::GetProxy(const UE::CompositeCore::FPassInputDecl& /*InputDecl*/, FCompositeTraversalContext& InContext, FSceneRenderingBulkObjectAllocator& InFrameAllocator) const
+FCompositeCorePassProxy* UCompositeLayerSingleLightShadow::GetProxy(const UE::CompositeCore::FPassInputDecl& InputDecl, FCompositeTraversalContext& InContext, FSceneRenderingBulkObjectAllocator& InFrameAllocator) const
 {
 	using namespace UE::CompositeCore;
 
@@ -336,16 +342,14 @@ FCompositeCorePassProxy* UCompositeLayerSingleLightShadow::GetProxy(const UE::Co
 		FCompositeRenderTargetPool::Get().ConditionalAcquireTarget(CachedSceneDepthCapture.Get(), CachedSceneDepthCapture->TextureTarget, RenderTargetResolution, RTF_R32f);
 	}
 	
-	// Setup child shadow pass proxy
-	FCompositeCorePassProxy* InputProxy;
+	// Scene depth without jitter as an external texture.
+	const ResourceId SceneDepthId = InContext.FindOrCreateExternalTexture(CachedSceneDepthCapture->TextureTarget, { .DebugName = TEXT("CompositSceneDepthTex") });
 
+	// Shadow map texture
+	const ResourceId ShadowMapId = InContext.FindOrCreateExternalTexture(CachedShadowMapCapture->TextureTarget, { .DebugName = TEXT("CompositeShadowMapTex") });
+
+	const FPassInputDecl PassInput = GetSharedLayerPassChain(InContext, [this, SceneDepthId, ShadowMapId, &InContext, &InFrameAllocator]()
 	{
-		// Scene depth without jitter as an external texture.
-		const ResourceId SceneDepthId = InContext.FindOrCreateExternalTexture(CachedSceneDepthCapture->TextureTarget, { .DebugName = TEXT("CompositSceneDepthTex") });
-
-		// Shadow map texture
-		const ResourceId ShadowMapId = InContext.FindOrCreateExternalTexture(CachedShadowMapCapture->TextureTarget, { .DebugName = TEXT("CompositeShadowMapTex") });
-
 		// Setup shadow pass inputs
 		FPassInputDeclArray PassInputs;
 		PassInputs.SetNum(2);
@@ -357,19 +361,17 @@ FCompositeCorePassProxy* UCompositeLayerSingleLightShadow::GetProxy(const UE::Co
 		GetShadowMatrices(*CachedShadowMapCapture, ShadowProxy->ShadowMatrix, ShadowProxy->ShadowInvDeviceZToWorldZ);
 		ShadowProxy->LightWorldDirection = FVector3f(CachedShadowMapCapture->GetComponentTransform().TransformVector(FVector(1, 0, 0)));
 
-		// Set input proxy as shadow pass
-		InputProxy = ShadowProxy;
-	}
+		FPassInputDecl ChainInput;
+		ChainInput.Set<const FCompositeCorePassProxy*>(ShadowProxy);
 
-	FPassInputDecl PassInput;
-	PassInput.Set<const FCompositeCorePassProxy*>(InputProxy);
-
-	AddChildPasses(PassInput, InContext, InFrameAllocator, LayerPasses);
+		AddChildPasses(ChainInput, InContext, InFrameAllocator, LayerPasses);
+		return ChainInput;
+	});
 
 	FPassInputDeclArray Inputs;
 	Inputs.SetNum(FixedNumLayerInputs);
 	Inputs[0] = PassInput;
-	Inputs[1] = GetDefaultSecondInput(InContext);
+	Inputs[1] = InputDecl;
 
 	return InFrameAllocator.Create<FMergePassProxy>(MoveTemp(Inputs), GetMergeOperation(InContext), TEXT("SingleLightShadowCatcher"));
 }

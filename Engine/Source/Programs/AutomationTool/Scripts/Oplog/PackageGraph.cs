@@ -1,6 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 using EpicGames.Core;
+using EpicGames.IoStore;
+using EpicGames.Serialization;
 using System;
 using System.Collections;
 using System.Collections.Concurrent;
@@ -51,7 +54,8 @@ namespace AutomationScripts.Oplog
 		long Size,
 		string Filename,
 		EPackageFileType FileType,
-		IoHash ChunkId
+		IoHash IoHash,
+		CbObjectId ChunkId
 	);
 
 	/// <summary>
@@ -88,6 +92,9 @@ namespace AutomationScripts.Oplog
 		/// <summary>Files from the oplog bulkdata array for this package (e.g. .ubulk, .uptnl).</summary>
 		public IReadOnlyList<PackageFileInfo> BulkDataFiles { get; }
 
+		/// <summary>Metadata about each bulkdata payload in the package. </summary>
+		public IReadOnlyList<BulkDataPayloadMetaData> BulkDataPayloadMetaData { get; }
+
 		internal PackageMetadata(
 			string packageName,
 			ulong packageId,
@@ -96,7 +103,8 @@ namespace AutomationScripts.Oplog
 			string className = "",
 			bool isPrimaryAsset = false,
 			IReadOnlyList<PackageFileInfo>? packageFiles = null,
-			IReadOnlyList<PackageFileInfo>? bulkDataFiles = null)
+			IReadOnlyList<PackageFileInfo>? bulkDataFiles = null,
+			IReadOnlyList<BulkDataPayloadMetaData>? bulkDataPayloadMetaData = null)
 		{
 			PackageName = packageName;
 			PackageId = packageId;
@@ -106,6 +114,7 @@ namespace AutomationScripts.Oplog
 			IsPrimaryAsset = isPrimaryAsset;
 			PackageFiles = packageFiles ?? [];
 			BulkDataFiles = bulkDataFiles ?? [];
+			BulkDataPayloadMetaData = bulkDataPayloadMetaData ?? [];
 		}
 	}
 
@@ -322,17 +331,21 @@ namespace AutomationScripts.Oplog
 		/// </para>
 		/// <para>
 		/// Edges traversed follow the same hard/runtime semantics as <see cref="GetDependencies"/>:
-		/// soft dependencies are <b>not</b> followed. <paramref name="includeRuntimeDependencies"/>
+		/// soft dependencies are <b>not</b> followed by default. <paramref name="includeRuntimeDependencies"/>
 		/// toggles whether runtime deps (from cook artifacts) count as edges, on both the forward
-		/// and reverse traversals.
+		/// and reverse traversals. Pass <paramref name="includeSoftDependencies"/> = <c>true</c> to
+		/// also follow <c>softpackagereferences</c> on the forward walk and treat <c>SoftRefs</c> as
+		/// external-entry edges on the reverse-side taint seed.
 		/// </para>
 		/// </summary>
 		/// <param name="seeds">The input super-set. Duplicates are tolerated; all must belong to this graph.</param>
 		/// <param name="includeRuntimeDependencies">Match <see cref="GetDependencies"/>'s default (true).</param>
+		/// <param name="includeSoftDependencies">Follow soft package references as additional graph edges. Default false.</param>
 		/// <returns>A new <see cref="HashSet{PackageNode}"/> containing the seeds plus all exclusive dependencies.</returns>
 		public HashSet<PackageNode> GetExclusiveDependencyClosure(
 			IEnumerable<PackageNode> seeds,
-			bool includeRuntimeDependencies = true)
+			bool includeRuntimeDependencies = true,
+			bool includeSoftDependencies = false)
 		{
 			if (seeds == null)
 			{
@@ -373,7 +386,7 @@ namespace AutomationScripts.Oplog
 			while (queue.Count > 0)
 			{
 				int n = queue.Dequeue();
-				ExpandForward(n, reachMask, queue, includeRuntimeDependencies);
+				ExpandForward(n, reachMask, queue, includeRuntimeDependencies, includeSoftDependencies);
 			}
 
 			// Step 2: seed taint set T with non-seed R-nodes that have a predecessor outside R.
@@ -388,7 +401,7 @@ namespace AutomationScripts.Oplog
 					continue;
 				}
 
-				if (HasExternalReferencer(n, reachMask, includeRuntimeDependencies))
+				if (HasExternalReferencer(n, reachMask, includeRuntimeDependencies, includeSoftDependencies))
 				{
 					taintMask[n] = true;
 					taintQueue.Enqueue(n);
@@ -399,7 +412,7 @@ namespace AutomationScripts.Oplog
 			while (taintQueue.Count > 0)
 			{
 				int n = taintQueue.Dequeue();
-				PropagateTaint(n, reachMask, seedMask, taintMask, taintQueue, includeRuntimeDependencies);
+				PropagateTaint(n, reachMask, seedMask, taintMask, taintQueue, includeRuntimeDependencies, includeSoftDependencies);
 			}
 
 			// Step 4: result = R \ T. Seeds survive because they are excluded from taint.
@@ -446,6 +459,58 @@ namespace AutomationScripts.Oplog
 			return Results;
 		}
 
+		/// <summary>
+		/// Returns every node whose package name lies under <paramref name="pathPrefix"/>.
+		/// When <paramref name="recursive"/> is true the prefix is treated as a directory
+		/// and any descendant package matches; when false only direct children of the prefix
+		/// match (no additional <c>/</c> after the prefix's terminating slash).
+		/// <paramref name="extraFilter"/> is an optional additional predicate over package
+		/// metadata (e.g. a class filter) applied after the path test.
+		/// </summary>
+		/// <remarks>
+		/// Path comparison is case-insensitive. The prefix may be passed with or without a
+		/// trailing slash; trailing slashes are stripped internally.
+		/// </remarks>
+		public IEnumerable<PackageNode> QueryNodesUnderPath(
+			string pathPrefix,
+			bool recursive,
+			Predicate<PackageMetadata>? extraFilter = null)
+		{
+			if (string.IsNullOrEmpty(pathPrefix))
+			{
+				return Array.Empty<PackageNode>();
+			}
+
+			string normPrefix = pathPrefix.TrimEnd('/');
+			if (normPrefix.Length == 0)
+			{
+				return Array.Empty<PackageNode>();
+			}
+
+			return QueryNodes(meta =>
+			{
+				if (!meta.PackageName.StartsWith(normPrefix, StringComparison.OrdinalIgnoreCase))
+				{
+					return false;
+				}
+				// Require the next character to be a slash so "/Game" doesn't match "/GameABC/...".
+				if (meta.PackageName.Length <= normPrefix.Length || meta.PackageName[normPrefix.Length] != '/')
+				{
+					return false;
+				}
+				if (!recursive)
+				{
+					// Non-recursive: reject anything below the immediate child layer.
+					int extraSlash = meta.PackageName.IndexOf('/', normPrefix.Length + 1);
+					if (extraSlash >= 0)
+					{
+						return false;
+					}
+				}
+				return extraFilter == null || extraFilter(meta);
+			});
+		}
+
 		/// <summary>Returns all startup packages (IsStartupPackage == true).</summary>
 		public IEnumerable<PackageNode> GetStartupPackages()
 		{
@@ -485,7 +550,7 @@ namespace AutomationScripts.Oplog
 			return result;
 		}
 
-		private void ExpandForward(int n, BitArray reachMask, Queue<int> queue, bool includeRuntime)
+		private void ExpandForward(int n, BitArray reachMask, Queue<int> queue, bool includeRuntime, bool includeSoft)
 		{
 			int[] hard = _data.HardDeps[n];
 			if (hard != null)
@@ -501,27 +566,42 @@ namespace AutomationScripts.Oplog
 				}
 			}
 
-			if (!includeRuntime)
+			if (includeRuntime)
 			{
-				return;
+				int[] runtime = _data.RuntimeDeps[n];
+				if (runtime != null)
+				{
+					for (int i = 0; i < runtime.Length; i++)
+					{
+						int outIdx = runtime[i];
+						if (!reachMask[outIdx])
+						{
+							reachMask[outIdx] = true;
+							queue.Enqueue(outIdx);
+						}
+					}
+				}
 			}
 
-			int[] runtime = _data.RuntimeDeps[n];
-			if (runtime != null)
+			if (includeSoft)
 			{
-				for (int i = 0; i < runtime.Length; i++)
+				int[] soft = _data.SoftDeps[n];
+				if (soft != null)
 				{
-					int outIdx = runtime[i];
-					if (!reachMask[outIdx])
+					for (int i = 0; i < soft.Length; i++)
 					{
-						reachMask[outIdx] = true;
-						queue.Enqueue(outIdx);
+						int outIdx = soft[i];
+						if (!reachMask[outIdx])
+						{
+							reachMask[outIdx] = true;
+							queue.Enqueue(outIdx);
+						}
 					}
 				}
 			}
 		}
 
-		private bool HasExternalReferencer(int n, BitArray reachMask, bool includeRuntime)
+		private bool HasExternalReferencer(int n, BitArray reachMask, bool includeRuntime, bool includeSoft)
 		{
 			int[] hard = _data.HardRefs[n];
 			if (hard != null)
@@ -535,26 +615,39 @@ namespace AutomationScripts.Oplog
 				}
 			}
 
-			if (!includeRuntime)
+			if (includeRuntime)
 			{
-				return false;
+				int[] runtime = _data.RuntimeRefs[n];
+				if (runtime != null)
+				{
+					for (int i = 0; i < runtime.Length; i++)
+					{
+						if (!reachMask[runtime[i]])
+						{
+							return true;
+						}
+					}
+				}
 			}
 
-			int[] runtime = _data.RuntimeRefs[n];
-			if (runtime != null)
+			if (includeSoft)
 			{
-				for (int i = 0; i < runtime.Length; i++)
+				int[] soft = _data.SoftRefs[n];
+				if (soft != null)
 				{
-					if (!reachMask[runtime[i]])
+					for (int i = 0; i < soft.Length; i++)
 					{
-						return true;
+						if (!reachMask[soft[i]])
+						{
+							return true;
+						}
 					}
 				}
 			}
 			return false;
 		}
 
-		private void PropagateTaint(int n, BitArray reachMask, BitArray seedMask, BitArray taintMask, Queue<int> taintQueue, bool includeRuntime)
+		private void PropagateTaint(int n, BitArray reachMask, BitArray seedMask, BitArray taintMask, Queue<int> taintQueue, bool includeRuntime, bool includeSoft)
 		{
 			int[] hard = _data.HardDeps[n];
 			if (hard != null)
@@ -570,21 +663,36 @@ namespace AutomationScripts.Oplog
 				}
 			}
 
-			if (!includeRuntime)
+			if (includeRuntime)
 			{
-				return;
+				int[] runtime = _data.RuntimeDeps[n];
+				if (runtime != null)
+				{
+					for (int i = 0; i < runtime.Length; i++)
+					{
+						int outIdx = runtime[i];
+						if (reachMask[outIdx] && !seedMask[outIdx] && !taintMask[outIdx])
+						{
+							taintMask[outIdx] = true;
+							taintQueue.Enqueue(outIdx);
+						}
+					}
+				}
 			}
 
-			int[] runtime = _data.RuntimeDeps[n];
-			if (runtime != null)
+			if (includeSoft)
 			{
-				for (int i = 0; i < runtime.Length; i++)
+				int[] soft = _data.SoftDeps[n];
+				if (soft != null)
 				{
-					int outIdx = runtime[i];
-					if (reachMask[outIdx] && !seedMask[outIdx] && !taintMask[outIdx])
+					for (int i = 0; i < soft.Length; i++)
 					{
-						taintMask[outIdx] = true;
-						taintQueue.Enqueue(outIdx);
+						int outIdx = soft[i];
+						if (reachMask[outIdx] && !seedMask[outIdx] && !taintMask[outIdx])
+						{
+							taintMask[outIdx] = true;
+							taintQueue.Enqueue(outIdx);
+						}
 					}
 				}
 			}

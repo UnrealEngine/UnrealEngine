@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -239,6 +240,7 @@ public:
 	FCluster(
 		const FConstMeshBuildVertexView& InVerts,
 		TArrayView< const FCurveIndex > InCurveIndexes,
+		TArrayView< const uint32 > InCurveSkinningIndexes,
 		TArrayView< const int32 > InMaterialIndexes,
 		const FVertexFormat& InFormat,
 		uint32 Begin, uint32 End,
@@ -277,6 +279,7 @@ public:
 
 	uint32				NumCurves = 0;
 	TArray<FCurveIndex> CurveIndexes;
+	TArray< uint32 >	CurveSkinningIndexes;
 	uint32				CurveFadingIndex = 0;
 
 #if RAY_TRACE_VOXELS

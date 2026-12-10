@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 	ReachabilityAnalysis.h: Utility functions for configuring and running
@@ -13,6 +14,7 @@ struct FUObjectItem;
 
 /**
  * Enables or disables incremental reachability analysis.
+ * Logs a warning and does nothing when UE_WITH_GC_BARRIER=0, in which case the feature is compiled out entirely.
  *
  * @param	bEnabled True if incremental reachability analysis is to be enabled
  */
@@ -25,6 +27,7 @@ COREUOBJECT_API bool GetIncrementalReachabilityAnalysisEnabled();
 
 /**
  * Sets time limit for incremental rachability analysis (if enabled).
+ * Does nothing when UE_WITH_GC_BARRIER=0
  *
  * @param	TimeLimitSeconds Time limit (in seconds) for incremental raachability analysis
  */

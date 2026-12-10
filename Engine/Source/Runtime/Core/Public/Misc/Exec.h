@@ -1,7 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
+#include "AutoRTFM/Defines.h"
 #include "CoreTypes.h"
 #include "Misc/AssertionMacros.h"
 
@@ -25,7 +27,7 @@ class UWorld;
 #endif
 
 // Any object that is capable of taking commands.
-class FExec
+class AUTORTFM_OVERRIDE_MAY_DISABLE FExec
 {
 public:
 	CORE_API virtual ~FExec();

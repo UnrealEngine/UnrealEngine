@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 	MaterialGraphNode_Comment.cpp
@@ -46,6 +47,14 @@ void UMaterialGraphNode_Comment::PostEditChangeProperty(FPropertyChangedEvent& P
 				MaterialExpressionComment->Text = NodeComment;
 			}
 		}
+		else if (PropertyName == FName(TEXT("bLocked")))
+		{
+			if (MaterialExpressionComment)
+			{
+				MaterialExpressionComment->Modify();
+				MaterialExpressionComment->bLocked = bLocked;
+			}
+		}
 	}
 }
 
@@ -67,7 +76,9 @@ void UMaterialGraphNode_Comment::PostDuplicate(bool bDuplicateForPIE)
 
 TSharedPtr<SGraphNode> UMaterialGraphNode_Comment::CreateVisualWidget()
 {
-	return SNew(SGraphNodeMaterialComment, this);
+	TSharedRef<SGraphNodeMaterialComment> Widget = SNew(SGraphNodeMaterialComment, this);
+	MaterialCommentWidget = Widget;
+	return Widget;
 }
 
 void UMaterialGraphNode_Comment::PrepareForCopying()
@@ -121,6 +132,46 @@ void UMaterialGraphNode_Comment::GetNodeContextMenuActions(UToolMenu* Menu, UGra
 					}
 				}));
 		}
+
+		{
+			FToolMenuSection& Section = Menu->AddSection("MaterialEditorCommentResize", LOCTEXT("ResizeHeader", "Resize"));
+			Section.AddMenuEntry(
+				"FitToContainedNodes",
+				LOCTEXT("FitToContainedNodes", "Fit to Contained Nodes"),
+				LOCTEXT("FitToContainedNodesTooltip", "Resize comment to wrap all fully contained nodes with padding"),
+				FSlateIcon(),
+				FUIAction(
+					FExecuteAction::CreateLambda(
+						[this]()
+						{
+							if (TSharedPtr<SGraphNodeMaterialComment> Widget = MaterialCommentWidget.Pin())
+							{
+								Widget->FitToContainedNodes();
+							}
+						}
+					),
+					FCanExecuteAction::CreateLambda([this]() { return !bLocked; })
+				)
+			);
+			Section.AddMenuEntry(
+				"FitToIntersectingNodes",
+				LOCTEXT("FitToIntersectingNodes", "Fit to Intersecting Nodes"),
+				LOCTEXT("FitToIntersectingNodesTooltip", "Resize comment to wrap all nodes that overlap this comment with padding"),
+				FSlateIcon(),
+				FUIAction(
+					FExecuteAction::CreateLambda(
+						[this]()
+						{
+							if (TSharedPtr<SGraphNodeMaterialComment> Widget = MaterialCommentWidget.Pin())
+							{
+								Widget->FitToIntersectingNodes();
+							}
+						}
+					),
+					FCanExecuteAction::CreateLambda([this]() { return !bLocked; })
+				)
+			);
+		}
 	}
 }
 
@@ -147,6 +198,7 @@ void UMaterialGraphNode_Comment::PostPlacedNewNode()
 		bCommentBubblePinned = MaterialExpressionComment->bCommentBubbleVisible_InDetailsPanel;
 		MoveMode = MaterialExpressionComment->bGroupMode ? ECommentBoxMode::GroupMovement : ECommentBoxMode::NoGroupMovement;
 		bColorCommentBubble = MaterialExpressionComment->bColorCommentBubble;
+		bLocked = MaterialExpressionComment->bLocked;
 	}
 }
 
@@ -167,6 +219,11 @@ void UMaterialGraphNode_Comment::OnRenameNode(const FString& NewName)
 
 void UMaterialGraphNode_Comment::ResizeNode(const FVector2f& NewSize)
 {
+	if (bLocked)
+	{
+		return;
+	}
+
 	Super::ResizeNode(NewSize);
 
 	if(MaterialExpressionComment)

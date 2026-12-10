@@ -1,9 +1,11 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "PostProcess/PostProcessWeightedSampleSum.h"
 #include "PixelShaderUtils.h"
 #include "DataDrivenShaderPlatformInfo.h"
 #include "SceneRendering.h"
+#include "RenderUtils.h"
 
 // maximum number of sample using the shader that has the dynamic loop
 #define MAX_FILTER_SAMPLES	128
@@ -28,8 +30,28 @@ TAutoConsoleVariable<int32> CVarLoopMode(
 	TEXT("the loop's stop test at every iterations.\n")
 	TEXT(" 0: Unrolled loop only (default; limited to 32 samples).\n")
 	TEXT(" 1: Fall back to dynamic loop if needs more than 32 samples.\n")
-	TEXT(" 2: Dynamic loop only."),
+	TEXT(" 2: Dynamic loop only.\n")
+	TEXT("Where r.Filter.DynamicLoopOnly is set, 0 and 1 run the dynamic loop too, with the sample counts they allow."),
 	ECVF_Scalability | ECVF_RenderThreadSafe);
+
+TAutoConsoleVariable<bool> CVarFilterDynamicLoopOnly(
+	TEXT("r.Filter.DynamicLoopOnly"),
+	false,
+	TEXT("Whether the platform compiles the Gaussian filter (Gaussian blurs, bloom, Gaussian depth of field) with its dynamic sample loop only. ")
+	TEXT("Read-only. Set to true in [ConsoleVariables] of the platform's engine ini to cook no unrolled sample counts: the filter then ")
+	TEXT("always runs the dynamic loop, with the sample count r.Filter.LoopMode allows (the same weights, fewer shaders). The cook and ")
+	TEXT("the game must read the same value for the platform: a game that reads false for a platform cooked with true asks for unrolled ")
+	TEXT("counts the cook left out and stops at start-up. A shader platform that several target platforms run is cooked with one ")
+	TEXT("platform's value (Windows' for the PC D3D and Vulkan shader platforms; on a Linux host, the host's own for its RHI's shader ")
+	TEXT("platform), so give every target platform that runs it the same value, for example in a config parent they share (VulkanPC ")
+	TEXT("for Windows, Linux and LinuxArm64). A change needs a re-cook and a re-record of recorded pipeline lists.\n"),
+	ECVF_ReadOnly | ECVF_RenderThreadSafe);
+
+static bool IsFilterDynamicLoopOnly(EShaderPlatform Platform)
+{
+	static FShaderPlatformCachedIniValue<bool> CachedValue(TEXT("r.Filter.DynamicLoopOnly"));
+	return CachedValue.Get(Platform);
+}
 
 TAutoConsoleVariable<float> CVarFilterSizeScale(
 	TEXT("r.Filter.SizeScale"),
@@ -226,6 +248,8 @@ public:
 	class FStaticSampleCount : SHADER_PERMUTATION_INT("STATIC_SAMPLE_COUNT", MAX_FILTER_COMPILE_TIME_SAMPLES + 1);
 	class FCombineAdditive : SHADER_PERMUTATION_BOOL("USE_COMBINE_ADDITIVE");
 	class FManualUVBorder : SHADER_PERMUTATION_BOOL("USE_MANUAL_UV_BORDER");
+	// UE59 web: also weight the additive input's edge taps like a border sampler (web shader platforms only).
+	class FAdditiveBorderEmulation : SHADER_PERMUTATION_BOOL("USE_ADDITIVE_BORDER_EMULATION");
 
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
 	{
@@ -235,6 +259,19 @@ public:
 
 	static bool ShouldCompilePermutation(EShaderPlatform Platform, uint32 StaticSampleCount)
 	{
+		// The dynamic sample loop only where the platform asks for it (AddGaussianBlurPass then selects it too)
+		if (StaticSampleCount != 0 && IsFilterDynamicLoopOnly(Platform))
+		{
+			return false;
+		}
+
+		// The reduced web shader set runs the dynamic sample loop only (AddGaussianBlurPass): the same weights, a loop instead of an
+		// unrolled sum, and no FFilterVS
+		if (StaticSampleCount != 0 && IsWebReducedGlobalShaderPlatform(Platform))
+		{
+			return false;
+		}
+
 		if (IsMetalMobileSM5Platform(Platform) || IsMetalMobileSM6Platform(Platform))
 		{
 			return StaticSampleCount <= MAX_FILTER_COMPILE_TIME_SAMPLES_IOS;
@@ -249,6 +286,12 @@ public:
 		}
 	}
 
+	// UE59 web: the additive border emulation only exists on web shader platforms, on top of an additive manual-border pass.
+	static bool ShouldCompileAdditiveBorderEmulation(EShaderPlatform Platform, bool bAdditiveBorderEmulation, bool bCombineAdditive, bool bManualUVBorder)
+	{
+		return !bAdditiveBorderEmulation || (IsWebGPUShaderPlatform(Platform) && bCombineAdditive && bManualUVBorder);
+	}
+
 	FFilterShader() = default;
 	FFilterShader(const CompiledShaderInitializerType& Initializer)
 		: FGlobalShader(Initializer)
@@ -261,7 +304,7 @@ public:
 	DECLARE_GLOBAL_SHADER(FFilterPS);
 	SHADER_USE_PARAMETER_STRUCT(FFilterPS, FFilterShader);
 
-	using FPermutationDomain = TShaderPermutationDomain<FStaticSampleCount, FCombineAdditive, FManualUVBorder>;
+	using FPermutationDomain = TShaderPermutationDomain<FStaticSampleCount, FCombineAdditive, FManualUVBorder, FAdditiveBorderEmulation>;
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER_STRUCT_INCLUDE(FFilterParameters, Filter)
@@ -273,6 +316,11 @@ public:
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
 		const FPermutationDomain PermutationVector(Parameters.PermutationId);
+
+		if (!ShouldCompileAdditiveBorderEmulation(Parameters.Platform, PermutationVector.Get<FAdditiveBorderEmulation>(), PermutationVector.Get<FCombineAdditive>(), PermutationVector.Get<FManualUVBorder>()))
+		{
+			return false;
+		}
 
 		return FFilterShader::ShouldCompilePermutation(Parameters.Platform, PermutationVector.Get<FStaticSampleCount>());
 	}
@@ -313,7 +361,7 @@ public:
 	DECLARE_GLOBAL_SHADER(FFilterCS);
 	SHADER_USE_PARAMETER_STRUCT(FFilterCS, FFilterShader);
 
-	using FPermutationDomain = TShaderPermutationDomain<FStaticSampleCount, FCombineAdditive, FManualUVBorder>;
+	using FPermutationDomain = TShaderPermutationDomain<FStaticSampleCount, FCombineAdditive, FManualUVBorder, FAdditiveBorderEmulation>;
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER_STRUCT_INCLUDE(FFilterParameters, Filter)
@@ -330,6 +378,25 @@ public:
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
+		const FPermutationDomain PermutationVector(Parameters.PermutationId);
+
+		if (!ShouldCompileAdditiveBorderEmulation(Parameters.Platform, PermutationVector.Get<FAdditiveBorderEmulation>(), PermutationVector.Get<FCombineAdditive>(), PermutationVector.Get<FManualUVBorder>()))
+		{
+			return false;
+		}
+
+		// The reduced web shader set runs the dynamic sample loop only (AddGaussianBlurPass)
+		if (PermutationVector.Get<FStaticSampleCount>() != 0 && IsWebReducedGlobalShaderPlatform(Parameters.Platform))
+		{
+			return false;
+		}
+
+		// The dynamic sample loop only where the platform asks for it (AddGaussianBlurPass then selects it too)
+		if (PermutationVector.Get<FStaticSampleCount>() != 0 && IsFilterDynamicLoopOnly(Parameters.Platform))
+		{
+			return false;
+		}
+
 		return IsFeatureLevelSupported(Parameters.Platform, ERHIFeatureLevel::SM5);
 	}
 };
@@ -357,11 +424,22 @@ FScreenPassTexture AddGaussianBlurPass(
 
 	const bool bCombineAdditive = Additive.IsValid();
 
-	const bool bManualUVBorder = Filter.ViewRect.Min != FIntPoint::ZeroValue || Filter.ViewRect.Max != Filter.TextureSRV->Desc.Texture->Desc.Extent;
+	bool bManualUVBorder = Filter.ViewRect.Min != FIntPoint::ZeroValue || Filter.ViewRect.Max != Filter.TextureSRV->Desc.Texture->Desc.Extent;
+
+	// UE59 web: the web RHI has no border address mode (AM_Border becomes clamp-to-edge), so taps past the image edge would
+	// read the edge texel instead of transparent black, brightening bloom near the screen edges. Where the stock path relies
+	// on the hardware border, use the manual UV border instead, plus the matching edge weight on the additive input.
+	const bool bEmulateBorderSampler = !bManualUVBorder && !UseMirrorAddressMode && IsWebGPUShaderPlatform(View.GetShaderPlatform());
+	bManualUVBorder |= bEmulateBorderSampler;
+	const bool bAdditiveBorderEmulation = bEmulateBorderSampler && bCombineAdditive
+		&& Additive.ViewRect.Min == FIntPoint::ZeroValue && Additive.ViewRect.Max == Additive.Texture->Desc.Extent;
 
 	const uint32 SampleCount = SampleOffsets.Num();
 
-	const uint32 StaticSampleCount = GetStaticSampleCount(SampleCount);
+	// The reduced web shader set has no static sample counts (FFilterShader::ShouldCompilePermutation)
+	const uint32 StaticSampleCount = IsWebReducedGlobalShaderPlatform(View.GetShaderPlatform()) ? 0 : GetStaticSampleCount(SampleCount);
+	// Nor where the platform compiles the dynamic sample loop only (r.Filter.DynamicLoopOnly)
+	const uint32 SelectedStaticSampleCount = IsFilterDynamicLoopOnly(View.GetShaderPlatform()) ? 0 : StaticSampleCount;
 
 	FRHISamplerState* SamplerState;
 
@@ -401,8 +479,9 @@ FScreenPassTexture AddGaussianBlurPass(
 
 		FFilterCS::FPermutationDomain PermutationVector;
 		PermutationVector.Set<FFilterCS::FCombineAdditive>(bCombineAdditive);
-		PermutationVector.Set<FFilterCS::FStaticSampleCount>(StaticSampleCount);
+		PermutationVector.Set<FFilterCS::FStaticSampleCount>(SelectedStaticSampleCount);
 		PermutationVector.Set<FFilterPS::FManualUVBorder>(bManualUVBorder);
+		PermutationVector.Set<FFilterCS::FAdditiveBorderEmulation>(bAdditiveBorderEmulation);
 		TShaderMapRef<FFilterCS> ComputeShader(View.ShaderMap, PermutationVector);
 
 		FComputeShaderUtils::AddPass(
@@ -425,14 +504,15 @@ FScreenPassTexture AddGaussianBlurPass(
 
 		FFilterPS::FPermutationDomain PixelPermutationVector;
 		PixelPermutationVector.Set<FFilterPS::FCombineAdditive>(bCombineAdditive);
-		PixelPermutationVector.Set<FFilterPS::FStaticSampleCount>(StaticSampleCount);
+		PixelPermutationVector.Set<FFilterPS::FStaticSampleCount>(SelectedStaticSampleCount);
 		PixelPermutationVector.Set<FFilterPS::FManualUVBorder>(bManualUVBorder);
+		PixelPermutationVector.Set<FFilterPS::FAdditiveBorderEmulation>(bAdditiveBorderEmulation);
 		TShaderMapRef<FFilterPS> PixelShader(View.ShaderMap, PixelPermutationVector);
 
-		if (StaticSampleCount != 0)
+		if (SelectedStaticSampleCount != 0)
 		{
 			FFilterVS::FPermutationDomain VertexPermutationVector;
-			VertexPermutationVector.Set<FFilterVS::FStaticSampleCount>(StaticSampleCount);
+			VertexPermutationVector.Set<FFilterVS::FStaticSampleCount>(SelectedStaticSampleCount);
 			TShaderMapRef<FFilterVS> VertexShader(View.ShaderMap, VertexPermutationVector);
 
 			AddDrawScreenPass(

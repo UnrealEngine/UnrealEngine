@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 
 #include "Widgets/SLayer.h"
@@ -6,16 +7,19 @@
 #include "SlateOptMacros.h"
 #include "UAFLayeringStyle.h"
 #include "Components/VerticalBox.h"
+#include "Layers/LayeringEditorUtils.h"
 #include "Layers/UAFLayer.h"
+#include "Widgets/SLayerMemberView.h"
+#include "Widgets/SLayerName.h"
 #include "Widgets/SOverlay.h"
 #include "Widgets/Images/SImage.h"
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Input/SEditableTextBox.h"
 #include "Widgets/Layout/SBorder.h"
+#include "Widgets/Layout/SBox.h"
+#include "Widgets/Layout/SGridPanel.h"
 #include "Widgets/Layout/SSplitter.h"
-#include "Widgets/Text/SInlineEditableTextBlock.h"
 #include "Widgets/Text/STextBlock.h"
-#include "Widgets/Views/STableRow.h"
 
 #define LOCTEXT_NAMESPACE "FUAFLayerWidget"
 
@@ -25,7 +29,11 @@ namespace UE::UAF::Layering
 void SLayer::Construct(const FArguments& InArgs)
 {
 	Layer = InArgs._Layer;
+	WeakOwnerLayerStackWidget = InArgs._WeakLayerStackWidget;
 	ensure(Layer.IsValid());
+
+	// One object-rooted row generator for the layer, shared by the content/blend provider widgets and the rows below.
+	LayerRowGenerator = MakeLayerRowGenerator(Layer.Get());
 
 	ChildSlot
 	[
@@ -50,8 +58,14 @@ void SLayer::Construct(const FArguments& InArgs)
 						[
 							SNew(SBorder)
 							.BorderImage(FUAFLayeringStyle::Get().GetBrush(TEXT("Layer.WhiteBackground")))
-							.BorderBackgroundColor(this, &SLayer::GetIndicatorColor)
-							.ToolTipText(LOCTEXT("ColorIndicatorTooltip", "The color indicator for this layer, signifying what operations this layer performs"))
+							.BorderBackgroundColor_Lambda([this]() -> FSlateColor
+								{
+									return GetIndicatorConfig().Color;
+								})
+							.ToolTipText_Lambda([this]() -> FText
+								{
+									return GetIndicatorConfig().ToolTip;
+								})
 						]
 						+ SHorizontalBox::Slot()
 						.AutoWidth()
@@ -131,32 +145,51 @@ void SLayer::Construct(const FArguments& InArgs)
 								.AutoHeight()
 								.Padding(10.0f, 10.0f, 0.0f, 0.0f)
 								[
-									SNew(SInlineEditableTextBlock)
-									.OnTextCommitted(this, &SLayer::OnLayerNameCommitted)
-									.ToolTipText(LOCTEXT("LayerNameTooltip", "The name of this layer. The name has to be unique within the layer stack"))
-									.Text(this, &SLayer::GetLayerName)
-									.IsSelected(this, &SLayer::IsSelected)
-									.OnVerifyTextChanged(this, &SLayer::VerifyLayerName)
+									SNew(SLayerName)
+									.Layer(Layer.Get())
+									.WeakLayerStackWidget(WeakOwnerLayerStackWidget)
 								]
 								+ SVerticalBox::Slot()
 								.AutoHeight()
 								.Padding(10.0f, 5.0f)
 								[
 									Layer.IsValid() && Layer->IsLayerContentProviderValid()
-									? Layer->GetLayerContentProvider().GetMutable().CreateLayerContentWidget(Layer.Get())
+									? Layer->GetLayerContentProvider().GetMutable().CreateLayerContentWidget(Layer.Get(), LayerRowGenerator.ToSharedRef())
 									: SNullWidget::NullWidget
 								]
 								+ SVerticalBox::Slot()
 								.AutoHeight()
 								.Padding(10.0f, 0.0f)
 								[
+									// Cached Pose Indicators
 									SNew(SHorizontalBox)
 									+ SHorizontalBox::Slot()
 									.AutoWidth()
+									.Padding(2.0f)
 									[
 										SNew(SImage)
 										.Image(FUAFLayeringStyle::Get().GetBrush(TEXT("Layer.PoseIconSmall")))
 										.ColorAndOpacity(FLinearColor::Yellow)
+										.Visibility_Lambda([this]() -> EVisibility
+										{
+											return Layer.IsValid() && Layer->RequiresCachedPoseModifier()
+												? EVisibility::Visible
+												: EVisibility::Collapsed;
+										})
+									]
+									+ SHorizontalBox::Slot()
+									.AutoWidth()
+									.Padding(2.0f)
+									[
+										SNew(SImage)
+										.Image(FUAFLayeringStyle::Get().GetBrush(TEXT("Layer.AdditivePoseIconSmall")))
+										.ColorAndOpacity(FUAFLayeringStyle::Get().GetSlateColor("Layer.Colors.AdditiveIndicator"))
+										.Visibility_Lambda([this]() -> EVisibility
+										{
+											return Layer.IsValid() && Layer->RequiresAdditiveCachedPoseModifier()
+												? EVisibility::Visible
+												: EVisibility::Collapsed;
+										})
 									]
 								]
 							]
@@ -164,18 +197,16 @@ void SLayer::Construct(const FArguments& InArgs)
 							.Value(0.8)
 							[
 								Layer.IsValid() && Layer->IsLayerBlendProviderValid()
-								? Layer->GetLayerBlendProvider().GetMutable().CreateLayerBlendWidget(Layer.Get())
+								? Layer->GetLayerBlendProvider().GetMutable().CreateLayerBlendWidget(LayerRowGenerator.ToSharedRef())
 								: SNullWidget::NullWidget
 							]
 						]
 						+ SHorizontalBox::Slot()
 						.AutoWidth()
 						.HAlign(HAlign_Right)
-						.Padding(20.0f, 0.0f, 0.0f, 0.0f)
 						[
 							// Advanced Settings button 
 							SNew(SButton)
-							.ContentPadding(FMargin(5.0f, 5.0f, 20.0f, 5.0f))
 							.ButtonStyle(FAppStyle::Get(), "NoBorder")
 							.ForegroundColor(FSlateColor::UseForeground())
 							.HAlign(HAlign_Center)
@@ -183,7 +214,7 @@ void SLayer::Construct(const FArguments& InArgs)
 							.ToolTipText(LOCTEXT("AdvancedLayerSettingsToolTip", "Advanced settings for this layer"))
 							.OnClicked_Lambda([this]() -> FReply
 								{
-									bAdvancedSettingsExpanded = !bAdvancedSettingsExpanded;
+									ToggleAdvancedSettingExpansion();
 									return FReply::Handled();
 								})
 							.Content()
@@ -212,16 +243,18 @@ void SLayer::Construct(const FArguments& InArgs)
 							.PhysicalSplitterHandleSize(4.0f)
 							.HitDetectionSplitterHandleSize(6.0f)
 							+ SSplitter::Slot() // Cached Output Pose
-							.Value(0.2)
+							.Value(0.25f)
+							.SizeRule(SSplitter::ESizeRule::FractionOfParent)
 							[
 								SNew(SVerticalBox)
+								.Clipping(EWidgetClipping::ClipToBounds)
 								+ SVerticalBox::Slot()
 								.Padding(20.0f, 10.0f)
 								.AutoHeight()
 								[
 									SNew(STextBlock)
-									.Text(LOCTEXT("OutputPoseLabel", "Output Pose"))
-									.ToolTipText(LOCTEXT("OutputPoseLabelToolTip", "The optionally cached pose output of this layer"))
+									.Text(LOCTEXT("OutputPoseLabel", "Layer Output Pose"))
+									.ToolTipText(LOCTEXT("OutputPoseLabelToolTip", "Set this to cache the output pose of this layer."))
 								]
 								+ SVerticalBox::Slot()
 								.Padding(20.0f, 0.0f)
@@ -240,102 +273,139 @@ void SLayer::Construct(const FArguments& InArgs)
 									.AutoWidth()
 									.Padding(5.0f, 0.0f)
 									[
-										SNew(SEditableTextBox)
-										.Text(FText::FromString(TEXT("Output Pose Binding")))
-										.IsEnabled(false)
-										.ToolTipText(LOCTEXT("OutputPoseBindingToolTip", "The property binding the cached output pose of this layer is written to"))
+										SNew(SLayerMemberView)
+										.RowGenerator(LayerRowGenerator)
+										.Member(GET_MEMBER_NAME_CHECKED(UUAFLayer, LayerCachedPoseName))
 									]
 								]
 							]
 							+ SSplitter::Slot() // Cached Additive Pose
-							.Value(0.4f)
+							.Value(0.55f)
+							.SizeRule(SSplitter::ESizeRule::FractionOfParent)
 							[
-								SNew(SHorizontalBox) 
-								+ SHorizontalBox::Slot()
-								.Padding(20.0f, 10.0f, 5.0f, 0.0f)
+								SNew(SHorizontalBox)
+								.Clipping(EWidgetClipping::ClipToBounds)
+								+ SHorizontalBox::Slot() // Dynamic additive settings rows
 								.AutoWidth()
-								.HAlign(HAlign_Left)
+								.VAlign(VAlign_Top)
+								.Padding(15.0f, 5.0f)
 								[
-									SNew(SVerticalBox)
-									+ SVerticalBox::Slot()
-									.HAlign(HAlign_Right)
-									.AutoHeight()
-									.Padding(0.0f, 0.0f, 0.0f, 5.0f)
-									[
-										SNew(SHorizontalBox)
-										+ SHorizontalBox::Slot()
-										.AutoWidth()
-										[
-											SNew(STextBlock)
-											.Text(LOCTEXT("AdditiveOutputPoseBindingLabel", "Output Additive Pose"))
-											.ToolTipText(LOCTEXT("AdditiveOutputPoseLabelToolTip", "The optionally cached additive pose output of this layer and a base"))
-										]
-										+ SHorizontalBox::Slot()
-										.AutoWidth()
-										.Padding(5.0f, 0.0f)
-										[
-											SNew(SImage)
-											.Image(FUAFLayeringStyle::Get().GetBrush(TEXT("Layer.PoseIconSmall"))) // TODO: Change to additive icon
-											.ColorAndOpacity(FLinearColor::Yellow)
-										]
-									]
-									+ SVerticalBox::Slot()
-									.Padding(0.0f, 5.0f, 0.0f, 5.0f)
-									.HAlign(HAlign_Right)
+									SNew(SGridPanel)
+									+ SGridPanel::Slot(0, 0)
+									.VAlign(VAlign_Center)
+									.Padding(0.0f, 2.0f)
 									[
 										SNew(STextBlock)
-										.Text(LOCTEXT("AdditiveBaseLabel", "Base"))
-										.ToolTipText(LOCTEXT("AdditiveBaseLabelToolTip", "The base pose for the additive calculation of this layers optional additive output pose"))
+										.Text(LOCTEXT("AdditiveRoleLabel", "Layer Role"))
+										.ToolTipText(LOCTEXT("AdditiveRoleLabelToolTip",
+										"Whether this layer's own pose is used as the Source or the Base for the creation of the dynamic additive.\nIf Base: Result = Counterpart Pose - This Layer's Own pose\nIf Source: Result = This Layer's Own pose - Counterpart Pose."))
+									]
+									+ SGridPanel::Slot(1, 0)
+									.VAlign(VAlign_Center)
+									.Padding(5.0f, 2.0f)
+									[
+										// Source / Base role selector for this layer's cached dynamic additive
+										SNew(SLayerMemberView)
+										.RowGenerator(LayerRowGenerator)
+										.Member(GET_MEMBER_NAME_CHECKED(UUAFLayer, LayerMakeDynamicAdditiveRole))
+									]
+									+ SGridPanel::Slot(0, 1)
+									.VAlign(VAlign_Center)
+									.Padding(0.0f, 2.0f)
+									[
+										// Counterpart label tracks AdditiveRole: "Base Pose" when this layer is the Source, "Source Pose" when it is the Base.
+										SNew(STextBlock)
+										.Text_Lambda([this]() -> FText
+										{
+											return Layer.IsValid()
+												? LayeringEditor::FUAFLayeringEditorUtils::GetAdditiveCounterpartLabel(Layer->LayerMakeDynamicAdditiveRole)
+												: FText::GetEmpty();
+										})
+										.ToolTipText_Lambda([this]() -> FText
+										{
+											return Layer.IsValid()
+												? LayeringEditor::FUAFLayeringEditorUtils::GetAdditiveCounterpartToolTip(Layer->LayerMakeDynamicAdditiveRole)
+												: FText::GetEmpty();
+										})
+									]
+									+ SGridPanel::Slot(1, 1)
+									.VAlign(VAlign_Center)
+									.Padding(5.0f, 2.0f)
+									[
+										SNew(SLayerMemberView)
+										.RowGenerator(LayerRowGenerator)
+										.Member(GET_MEMBER_NAME_CHECKED(UUAFLayer, AdditiveCounterCachedPoseName))
+									]
+									+ SGridPanel::Slot(0, 2)
+									.VAlign(VAlign_Center)
+									.Padding(0.0f, 2.0f)
+									[
+										SNew(STextBlock)
+										.Text(LOCTEXT("CachedAdditiveSpaceLabel", "Additive Space"))
+										.ToolTipText(LOCTEXT("CachedAdditiveSpaceLabelToolTip",
+										"The space the dynamic additive is created in.\nMesh Space: rotations relative to the component.\nRoot Space: rotations relative to the root bone, following any root rotation (yaw and tilt, e.g. on slopes). The root bone is never modified when applied."))
+									]
+									+ SGridPanel::Slot(1, 2)
+									.VAlign(VAlign_Center)
+									.Padding(5.0f, 2.0f)
+									[
+										SNew(SLayerMemberView)
+										.RowGenerator(LayerRowGenerator)
+										.Member(GET_MEMBER_NAME_CHECKED(UUAFLayer, DynamicAdditiveSpace))
 									]
 								]
-								+ SHorizontalBox::Slot()
-								.HAlign(HAlign_Left)
-								.AutoWidth()
+								+ SHorizontalBox::Slot() // Cached additive pose output, centred against the full height of the settings rows
+								.FillWidth(1.0f)
+								.HAlign(HAlign_Center)
+								.VAlign(VAlign_Fill)
+								.Padding(20.0f, 5.0f)
 								[
-									SNew(SVerticalBox)
-									+ SVerticalBox::Slot()
-									.AutoHeight()
-									.Padding(5.0f)
+									SNew(SBox)
+									.HAlign(HAlign_Center)
+									.VAlign(VAlign_Center)
 									[
-										// Additive binding
-										SNew(SEditableTextBox)
-										.Text(FText::FromString(TEXT("Additive Pose Binding")))
-										.IsEnabled(false)
-										.ToolTipText(LOCTEXT("AdditivePoseBindingToolTip", "The property binding the cached additive output pose of this layer is written to"))
-									]
-									+ SVerticalBox::Slot()
-									.Padding(5.0f)
-									.AutoHeight()
-									[
-										SNew(SHorizontalBox)
-										+ SHorizontalBox::Slot()
-										.AutoWidth()
-										[
-											SNew(SEditableTextBox)
-											.Text(FText::FromString(TEXT("Base For Additive")))
-											.IsEnabled(false)
-										]
-										+ SHorizontalBox::Slot()
-										.AutoWidth()
-										.Padding(5.0f, 0.0f, 5.0f, 0.0f)
+										SNew(SVerticalBox)
+										+ SVerticalBox::Slot()
+										.AutoHeight()
+										.Padding(0.0f, 0.0f, 0.0f, 5.0f)
 										[
 											SNew(STextBlock)
-											.Text(LOCTEXT("AdditiveLabel", "Additive"))
+											.Text(LOCTEXT("AdditiveOutputPoseBindingLabel", "Dynamic Additive Output Pose"))
+											.ToolTipText(LOCTEXT("AdditiveOutputPoseLabelToolTip", "Set this to create a dynamic additive pose of this layer and another cached pose and cache it."))
 										]
-										+ SHorizontalBox::Slot()
-										.AutoWidth()
+										+ SVerticalBox::Slot()
+										.AutoHeight()
 										[
-											SNew(SEditableTextBox)
-											.Text(FText::FromString(TEXT("Additive For Additive")))
-											.IsEnabled(false)
+											SNew(SHorizontalBox)
+											+ SHorizontalBox::Slot()
+											.AutoWidth()
+											.VAlign(VAlign_Center)
+											.Padding(0.0f, 5.0f)
+											[
+												SNew(SImage)
+												.Image(FUAFLayeringStyle::Get().GetBrush(TEXT("Layer.AdditivePoseIconMedium")))
+												.ColorAndOpacity(FUAFLayeringStyle::Get().GetSlateColor("Layer.Colors.AdditiveIndicator"))
+											]
+											+ SHorizontalBox::Slot()
+											.AutoWidth()
+											.VAlign(VAlign_Center)
+											.Padding(5.0f, 0.0f)
+											[
+												// Additive binding
+												SNew(SLayerMemberView)
+												.RowGenerator(LayerRowGenerator)
+												.Member(GET_MEMBER_NAME_CHECKED(UUAFLayer, AdditiveLayerCachedPoseName))
+											]
 										]
 									]
 								]
 							]
 							+ SSplitter::Slot() // LOD Threshold
-							.Value(0.4f)
+							.Value(0.2f)
+							.SizeRule(SSplitter::ESizeRule::FractionOfParent)
 							[
 								SNew(SVerticalBox)
+								.Clipping(EWidgetClipping::ClipToBounds)
 								+ SVerticalBox::Slot()
 								.Padding(20.0f, 5.0f)
 								.AutoHeight()
@@ -373,6 +443,17 @@ void SLayer::Construct(const FArguments& InArgs)
 		]
 	];
 
+}
+
+FReply SLayer::OnMouseButtonDoubleClick(const FGeometry& InMyGeometry, const FPointerEvent& InMouseEvent)
+{
+	if (InMouseEvent.GetEffectingButton() == EKeys::LeftMouseButton)
+	{
+		ToggleAdvancedSettingExpansion();
+		return FReply::Handled();
+	}
+
+	return FReply::Unhandled();
 }
 
 const FSlateBrush* SLayer::GetVisibilityBrushForLayer() const
@@ -423,62 +504,34 @@ const FSlateBrush* SLayer::GetBackgroundOverlayBrush() const
 	return FAppStyle::GetNoBrush();
 }
 
-void SLayer::OnLayerNameCommitted(const FText& NewText, ETextCommit::Type CommitInfo) const
+void SLayer::ToggleAdvancedSettingExpansion()
 {
-	if (Layer.IsValid())
+	bAdvancedSettingsExpanded = !bAdvancedSettingsExpanded;
+	if (const TSharedPtr<const SLayerStack> LayerStack = WeakOwnerLayerStackWidget.Pin())
 	{
-		Layer->RenameLayer(FName(NewText.ToString()));
+		LayerStack->RefreshListView();
 	}
 }
 
-FSlateColor SLayer::GetIndicatorColor() const
+FLayerIndicatorConfig SLayer::GetIndicatorConfig() const
 {
-	if (Layer.IsValid() && Layer->IsLayerBlendProviderValid())
+	FLayerIndicatorConfig Indicator;
+	if (Layer.IsValid())
 	{
-		FSlateColor OverrideColor;
-		if (Layer->GetLayerBlendProvider().Get().GetOverrideIndicatorColor(OverrideColor))
+		if (Layer->IsLayerContentProviderValid() && Layer->GetLayerContentProvider().Get().GetIndicatorConfigOverride(Indicator))
 		{
-			return OverrideColor;
+			return Indicator;
+		}
+
+		if (Layer->IsLayerBlendProviderValid() && Layer->GetLayerBlendProvider().Get().GetIndicatorConfigOverride(Indicator))
+		{
+			return Indicator;
 		}
 	}
-
-	return FSlateColor(FLinearColor::White);
-}
 	
-FText SLayer::GetLayerName() const
-{
-	if (Layer.IsValid())
-	{
-		return FText::FromName(Layer->GetLayerName());
-	}
-	return FText();
+	return Indicator;
 }
 
-bool SLayer::IsSelected() const
-{
-	if (TSharedPtr<STableRow<TObjectPtr<UUAFLayer>>> OwningRow = StaticCastSharedPtr<STableRow<TObjectPtr<UUAFLayer>>>(this->GetParentWidget()))
-	{
-		return OwningRow->IsSelected();
-	}
-
-	return false;
-}
-
-bool SLayer::VerifyLayerName(const FText& Text, FText& OutErrorMessage) const
-{
-	if (Layer.IsValid())
-	{
-		if (const bool bValidName = Layer->IsLayerNameValid(FName(Text.ToString())))
-		{
-			return true;
-		}
-		
-		OutErrorMessage = FText::FromString(TEXT("Invalid layer name. Layer names have to be unique within the layer stack and not none."));
-	}
-	
-	return false;
-}
-	
 }
 
 #undef LOCTEXT_NAMESPACE

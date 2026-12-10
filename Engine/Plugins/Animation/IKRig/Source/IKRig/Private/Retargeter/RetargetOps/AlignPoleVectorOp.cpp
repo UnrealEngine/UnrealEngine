@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Retargeter/RetargetOps/AlignPoleVectorOp.h"
 
@@ -190,8 +191,10 @@ const UClass* FIKRetargetAlignPoleVectorOpSettings::GetControllerType() const
 
 void FIKRetargetAlignPoleVectorOpSettings::CopySettingsAtRuntime(const FIKRetargetOpSettingsBase* InSettingsToCopyFrom)
 {
-	// copy everything except the chains
-	const TArray<FName> PropertiesToIgnore = {GET_MEMBER_NAME_CHECKED(FIKRetargetAlignPoleVectorOpSettings, ChainsToAlign)};
+	// copy everything except the chains (copied by chain name below) and the IK Rig (changing it requires reinit, like the Stretch Chain op)
+	const TArray<FName> PropertiesToIgnore = {
+		GET_MEMBER_NAME_CHECKED(FIKRetargetAlignPoleVectorOpSettings, ChainsToAlign),
+		GET_MEMBER_NAME_CHECKED(FIKRetargetAlignPoleVectorOpSettings, IKRigAsset)};
 	FIKRetargetOpBase::CopyStructProperties(
 		FIKRetargetAlignPoleVectorOpSettings::StaticStruct(),
 		InSettingsToCopyFrom,
@@ -432,12 +435,29 @@ void FIKRetargetAlignPoleVectorOp::ApplyIKRigs(const UIKRigDefinition* InSourceI
 
 FIKRetargetAlignPoleVectorOpSettings UIKRetargetAlignPoleVectorController::GetSettings()
 {
+	if (!HasOpSettings(TEXT("GetSettings")))
+	{
+		return {};
+	}
 	return *reinterpret_cast<FIKRetargetAlignPoleVectorOpSettings*>(OpSettingsToControl);
 }
 
 void UIKRetargetAlignPoleVectorController::SetSettings(FIKRetargetAlignPoleVectorOpSettings InSettings)
 {
-	OpSettingsToControl->CopySettingsAtRuntime(&InSettings);
+	if (!HasOpSettings(TEXT("SetSettings")))
+	{
+		return;
+	}
+	ApplySettings(TEXT("SetSettings"), FIKRetargetAlignPoleVectorOpSettings::StaticStruct(), InSettings);
+}
+
+void UIKRetargetAlignPoleVectorController::SetIKRig(UIKRigDefinition* InIKRig)
+{
+	if (!HasOpSettings(TEXT("SetIKRig")))
+	{
+		return;
+	}
+	AssignTargetIKRigToOp(TEXT("SetIKRig"), InIKRig);
 }
 
 #undef LOCTEXT_NAMESPACE

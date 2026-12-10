@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -26,12 +27,20 @@ public:
 
 	UE_API UAnimNotifyState_MotionWarping(const FObjectInitializer& ObjectInitializer);
 
-	/** Called from the MotionWarpingComp when this notify becomes relevant. See: UMotionWarpingComponent::Update */
-	UE_API void OnBecomeRelevant(UMotionWarpingComponent* MotionWarpingComp, const UAnimSequenceBase* Animation, float StartTime, float EndTime) const;
+	/**
+	 * Called from the MotionWarpingComp when this notify becomes relevant. See: UMotionWarpingComponent::Update
+	 * TrackIndex is the notify track this notify is on. It is recorded on the new modifier so that windows with the same
+	 * time range on different tracks each get their own modifier.
+	 */
+	UE_API void OnBecomeRelevant(UMotionWarpingComponent* MotionWarpingComp, const UAnimSequenceBase* Animation, float StartTime, float EndTime, int32 TrackIndex = INDEX_NONE) const;
 
-	/** Creates a root motion modifier from the config class defined in the notify */
-	UFUNCTION(BlueprintNativeEvent, Category = "Motion Warping")
-	UE_API URootMotionModifier* AddRootMotionModifier(UMotionWarpingComponent* MotionWarpingComp, const UAnimSequenceBase* Animation, float StartTime, float EndTime) const;
+	/** Creates a root motion modifier from the config class defined in the notify. TrackIndex is the notify track this notify is on. Explicit CPP_Default to force sub-classed defaults in bp calls to INDEX_NONE rather than 0 */
+	UFUNCTION(BlueprintNativeEvent, Category = "Motion Warping", meta = (CPP_Default_TrackIndex = "-1"))
+	UE_API URootMotionModifier* AddRootMotionModifier(UMotionWarpingComponent* MotionWarpingComp, const UAnimSequenceBase* Animation, float StartTime, float EndTime, int32 TrackIndex = INDEX_NONE) const;
+	UE_API virtual URootMotionModifier* AddRootMotionModifier_Implementation(UMotionWarpingComponent* MotionWarpingComp, const UAnimSequenceBase* Animation, float StartTime, float EndTime, int32 TrackIndex) const;
+
+	UE_DEPRECATED(5.9, "Override the AddRootMotionModifier_Implementation overload that takes a TrackIndex.")
+	UE_API virtual URootMotionModifier* AddRootMotionModifier_Implementation(UMotionWarpingComponent* MotionWarpingComp, const UAnimSequenceBase* Animation, float StartTime, float EndTime) const final;
 
 	UFUNCTION()
 	UE_API void OnRootMotionModifierActivate(UMotionWarpingComponent* MotionWarpingComp, URootMotionModifier* Modifier);

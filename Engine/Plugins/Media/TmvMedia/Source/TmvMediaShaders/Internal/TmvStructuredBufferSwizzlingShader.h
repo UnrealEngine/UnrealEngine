@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -59,6 +60,7 @@ class FTmvStructuredBufferSwizzlePS : public FGlobalShader
 		SHADER_PARAMETER(FIntPoint, TileSize)
 		SHADER_PARAMETER(FIntPoint, NumTiles)
 		SHADER_PARAMETER(int32, TileBufferFullStride)
+		SHADER_PARAMETER(int32, TileBorderThickness)
 		SHADER_PARAMETER(FIntVector4, TileBufferOffsets)
 		SHADER_PARAMETER(FIntVector4, TileBufferStrides)
 		SHADER_PARAMETER(FIntVector4, PlaneBufferOffsets)

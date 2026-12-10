@@ -1,4 +1,5 @@
-// Copyright Epic Games, Inc. All Rights Reserved. 
+// Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "MetaHumanInterchangeDnaTranslator.h"
 #include "MetaHumanDNAImportColorMap.h"
@@ -17,8 +18,10 @@
 #include "InterchangeMeshDefinitions.h"
 #include "InterchangeMeshLODContainerNode.h"
 #include "InterchangeMeshNode.h"
-#include "InterchangeJointNode.h"
+#include "InterchangeBoneNode.h"
+#include "InterchangeSceneNode.h"
 #include "Logging/StructuredLog.h"
+#include "HAL/IConsoleManager.h"
 
 #include <dna/Configuration.h>
 #include <dna/Reader.h>
@@ -29,6 +32,12 @@ DEFINE_LOG_CATEGORY(InterchangeDNATranslator);
 
 namespace UE::MetaHuman
 {
+	static TAutoConsoleVariable<bool> CVarMHDNATriangulate(
+		TEXT("MetaHuman.DNA.Triangulate"),
+		true,
+		TEXT("Triangulate quads and ngons when importing MetaHuman DNA meshes to avoid bad recomputed normals."),
+		ECVF_Default);
+
 	static const TArray<FString> DNAMissingJoints = { "root", "pelvis", "spine_01", "spine_02", "spine_03" };
 	static const TMap<FString, FString> MaterialSlotsMapping = {
 		/* LOD0 meshes */
@@ -310,26 +319,21 @@ bool UMetaHumanInterchangeDnaTranslator::Translate(UInterchangeBaseNodeContainer
 			}
 			// Creating a SkinnedMessNode.
 			NodeContainer.SetupNode(MeshNode, MeshUniqueId, MeshName, EInterchangeNodeContainerType::TranslatedAsset);
-			MeshNode->SetSkinnedMesh(true); // Designate mesh as a skeletal mesh.
 
 			// Add joint dependencies for every mesh by looking at the skin weights.
 			const int32 MeshVertexCount = DNAReader->GetVertexPositionCount(MeshIndex);
 			if (MeshVertexCount > 0)
 			{
-				TArray<FString> JointNodeUniqueIDs;
 				for (int32 VertexIndex = 0; VertexIndex < MeshVertexCount; VertexIndex++)
 				{
 					TArrayView<const uint16> SkinJointIndices = DNAReader->GetSkinWeightsJointIndices(MeshIndex, VertexIndex);
 
-					JointNodeUniqueIDs.Reserve(JointNodeUniqueIDs.Num() + SkinJointIndices.Num());
-					for (int32 JointIndex : SkinJointIndices)
+					if (SkinJointIndices.Num())
 					{
-						FString JointUid = GetJointHierarchyName(DNAReader, JointIndex);
-						if (!JointNodeUniqueIDs.Contains(JointUid))
-						{
-							JointNodeUniqueIDs.Add(JointUid);
-							MeshNode->SetSkeletonDependencyUid(JointUid);
-						}
+						FString JointUid = GetJointHierarchyName(DNAReader, SkinJointIndices[0]);
+						MeshNode->SetSkeletonDependencyUid(JointUid);
+
+						break;
 					}
 				}
 			}
@@ -344,7 +348,7 @@ bool UMetaHumanInterchangeDnaTranslator::Translate(UInterchangeBaseNodeContainer
 			if (ensure(!PayloadContexts.Contains(PayLoadKey)))
 			{
 				TSharedPtr<FDnaMeshPayloadContext> DnaMeshPayload = MakeShared<FDnaMeshPayloadContext>();
-				DnaMeshPayload->bIsSkinnedMesh = MeshNode->IsSkinnedMesh();
+				DnaMeshPayload->bIsSkinnedMesh = MeshNode->IsSkinned();
 				DnaMeshPayload->DnaLodIndex = LODIndex;
 				DnaMeshPayload->DnaMeshIndex = MeshIndex;
 				PayloadContexts.Add(PayLoadKey, DnaMeshPayload);
@@ -460,7 +464,7 @@ bool UMetaHumanInterchangeDnaTranslator::Translate(UInterchangeBaseNodeContainer
 		int32 ParentIndex = DNAReader->GetJointParentIndex(JointIndex);
 		const bool bIsRootNode = JointIndex == ParentIndex;
 
-		UInterchangeJointNode* JointNode = NewObject<UInterchangeJointNode>(&NodeContainer, NAME_None);
+		UInterchangeBoneNode* JointNode = NewObject<UInterchangeBoneNode>(&NodeContainer, NAME_None);
 		if (!ensure(JointNode))
 		{
 			UE_LOGFMT(InterchangeDNATranslator, Error, "Scene (joint) node allocation failed when importing DNA.");
@@ -616,7 +620,7 @@ FString UMetaHumanInterchangeDnaTranslator::AddDNAMissingJoints(UInterchangeBase
 	for (const FString& MissingJoint : UE::MetaHuman::DNAMissingJoints)
 	{
 		Hierarchy = Hierarchy.IsEmpty() ? MissingJoint : Hierarchy + "." + MissingJoint;
-		UInterchangeJointNode* JointNode = NewObject<UInterchangeJointNode>(&NodeContainer, NAME_None);
+		UInterchangeBoneNode* JointNode = NewObject<UInterchangeBoneNode>(&NodeContainer, NAME_None);
 		NodeContainer.SetupNode(JointNode, Hierarchy, MissingJoint, EInterchangeNodeContainerType::TranslatedScene, LastNodeId);
 
 		JointNode->SetDisplayLabel(MissingJoint);
@@ -738,6 +742,15 @@ bool FDnaMeshPayloadContext::FetchMeshPayloadInternal(TSharedPtr<IDNAReader> InD
 			OutJointNames.Add(JointName);
 		}
 
+		// Recompute smooth normals from geometry.
+		// DNA stores per-face-corner normals which produce flat shading when used
+		// directly. We derive smooth normals here so the built skeletal mesh
+		// matches the expected smooth result. Edge hardnesses default to all-soft
+		// (FStaticMeshAttributes::Register sets IsHard=false), so all faces
+		// average together into smooth vertex normals.
+		FStaticMeshOperations::ComputeTriangleTangentsAndNormals(OutMeshDescription, SMALL_NUMBER);
+		FStaticMeshOperations::ComputeTangentsAndNormals(OutMeshDescription, EComputeNTBsFlags::Normals);
+
 		return true;
 	}
 
@@ -851,6 +864,43 @@ void FDnaMeshPayloadContext::PopulateStaticMeshDescription(FMeshDescription& Out
 	OutMeshDescription.ResumePolygonIndexing();
 	OutMeshDescription.ResumePolygonGroupIndexing();
 	OutMeshDescription.ResumeUVIndexing();
+
+	// Triangulate quads and ngons in order to avoid bad recomputed normals (UE-330573)
+	if (UE::MetaHuman::CVarMHDNATriangulate.GetValueOnAnyThread())
+	{
+		TArray<FPolygonID> PolygonsToDelete;
+		for (const FPolygonID PolygonID : OutMeshDescription.Polygons().GetElementIDs())
+		{
+			const int32 PolygonTriangleNum = OutMeshDescription.GetNumPolygonTriangles(PolygonID);
+			if (PolygonTriangleNum > 0)
+			{
+				TConstArrayView<FTriangleID> TriangleIDs = OutMeshDescription.GetPolygonTriangles(PolygonID);
+				if (TriangleIDs.Num() < 2)
+				{
+					continue;
+				}
+
+				const FPolygonGroupID PolygonGroupID = OutMeshDescription.GetPolygonPolygonGroup(PolygonID);
+				// CreateTriangle() appends new polygons/triangles to the mesh description, which
+				// may reallocate the underlying storage and invalidate the TArrayViews returned by
+				// GetPolygonTriangles / GetTriangleVertexInstances. Copy the IDs locally before
+				// calling CreateTriangle so subsequent iterations read from stable storage.
+				const TArray<FTriangleID> TriangleIDsCopy(TriangleIDs);
+				for (const FTriangleID TriangleID : TriangleIDsCopy)
+				{
+					// Copy to local storage so CreateTriangle's internal reallocation can't invalidate our data
+					const TArray<FVertexInstanceID> VertexInstanceIDsCopy(OutMeshDescription.GetTriangleVertexInstances(TriangleID));
+					OutMeshDescription.CreateTriangle(PolygonGroupID, VertexInstanceIDsCopy);
+				}
+				PolygonsToDelete.Add(PolygonID);
+			}
+		}
+
+		for (FPolygonID PolygonID : PolygonsToDelete)
+		{
+			OutMeshDescription.DeletePolygon(PolygonID);
+		}
+	}
 }
 
 bool FDnaMorphTargetPayloadContext::FetchMeshPayload(TSharedPtr<IDNAReader> InDNAReader, const FTransform& MeshGlobalTransform, UE::Interchange::FMeshPayloadData& OutMeshPayloadData)
@@ -895,7 +945,7 @@ bool FDnaMorphTargetPayloadContext::FetchMeshPayloadInternal(TSharedPtr<IDNARead
 			FVertexID AddedVertexId = OutMorphTargetMeshDescription.CreateVertex();
 			if (AddedVertexId.GetValue() != RealVertexIndex)
 			{
-				UE_LOGFMT(InterchangeDNATranslator, Error, "Cannot create valid vertex for the morph target '{MorphTargetName}'.");
+				UE_LOGFMT(InterchangeDNATranslator, Error, "Cannot create valid vertex for the morph target '{MorphTargetName}'.", MorphTargetName);
 				return false;
 			}
 

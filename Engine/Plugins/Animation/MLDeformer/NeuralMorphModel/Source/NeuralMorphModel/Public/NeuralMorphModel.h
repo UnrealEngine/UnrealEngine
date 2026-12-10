@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 #pragma once
 
 #include "CoreTypes.h"
@@ -53,6 +54,10 @@ public:
 	UE_API virtual UMLDeformerInputInfo* CreateInputInfo() override;
 	UE_API virtual int32 GetNumFloatsPerCurve() const override;
 	UE_API virtual bool IsTrained() const override;
+#if WITH_EDITOR
+	UE_API virtual bool IsSettingActive(FName PropertyName) const override;
+	UE_API virtual FString GetSettingValueError(FName PropertyName, const void* Value) const override;
+#endif
 	// ~END UMLDeformerModel overrides.
 
 	/**

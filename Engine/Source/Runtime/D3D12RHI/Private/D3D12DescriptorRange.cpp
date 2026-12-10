@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "D3D12DescriptorRange.h"
 
@@ -14,7 +15,7 @@ static FD3D12View* GetViewFromDescriptorResource(const FRHIDescriptorResource& R
 	case FRHIDescriptorResource::EType::Texture:
 	{
 		FD3D12Texture* D3D12Texture = FD3D12CommandContext::RetrieveTexture(static_cast<FRHITexture*>(Resource.Resource), GpuIndex);
-		return D3D12Texture->GetShaderResourceView();
+		return D3D12Texture->GetShaderResourceView(); //-V522
 	}
 	case FRHIDescriptorResource::EType::ResourceView:
 	{

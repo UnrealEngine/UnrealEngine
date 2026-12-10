@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "ChaosClothAsset/ClothSimulationProxy.h"
 #include "Algo/NoneOf.h"
@@ -646,6 +647,23 @@ namespace UE::Chaos::ClothAsset
 		NumIterations = Solver->GetNumUsedIterations();
 		NumSubsteps = Solver->GetNumUsedSubsteps();
 
+		// Published here with the other stats so a reader gets a value off an atomic rather than walking
+		// collider state this thread is mutating. Counting reads array sizes, so it does not build the
+		// collision data the way GetCollisionData would.
+		FClothCollisionCounts ColliderCounts;
+		for (const TUniquePtr<::Chaos::FClothingSimulationCollider>& Collider : Colliders)
+		{
+			if (Collider)
+			{
+				Collider->AccumulateCollisionCounts(Solver.Get(), ColliderCounts);
+			}
+		}
+		NumColliderSpheres = ColliderCounts.NumSpheres;
+		NumColliderSphereConnections = ColliderCounts.NumSphereConnections;
+		NumColliderConvexes = ColliderCounts.NumConvexes;
+		NumColliderBoxes = ColliderCounts.NumBoxes;
+		NumColliderExtrudedTaperedCapsules = ColliderCounts.NumExtrudedTaperedCapsules;
+
 		// Update simulation time in ms (and provide an instant average instead of the value in real-time)
 		const float CurrSimulationTime = (float)((FPlatformTime::Seconds() - StartTime) * 1000.);
 		static const float SimulationTimeDecay = 0.03f; // 0.03 seems to provide a good rate of update for the instant average
@@ -1048,6 +1066,18 @@ namespace UE::Chaos::ClothAsset
 	const::Chaos::FClothVisualizationNoGC* FClothSimulationProxy::GetClothVisualization() const
 	{
 		return Visualization.Get();
+	}
+
+	FClothCollisionCounts FClothSimulationProxy::GetColliderCounts() const
+	{
+		FClothCollisionCounts Counts;
+		Counts.bIsSupported = true;
+		Counts.NumSpheres = NumColliderSpheres;
+		Counts.NumSphereConnections = NumColliderSphereConnections;
+		Counts.NumConvexes = NumColliderConvexes;
+		Counts.NumBoxes = NumColliderBoxes;
+		Counts.NumExtrudedTaperedCapsules = NumColliderExtrudedTaperedCapsules;
+		return Counts;
 	}
 
 	void FClothSimulationProxy::InitializeConfigs()

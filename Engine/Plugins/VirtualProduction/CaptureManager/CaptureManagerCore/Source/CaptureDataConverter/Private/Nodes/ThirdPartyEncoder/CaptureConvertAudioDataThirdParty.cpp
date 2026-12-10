@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "CaptureConvertAudioDataThirdParty.h"
 
@@ -110,7 +111,7 @@ FCaptureConvertAudioDataThirdParty::FResult FCaptureConvertAudioDataThirdParty::
 			case EProcessRunnerError::LaunchFailed:
 				Message = LOCTEXT("CaptureConvertAudioNodeTP_ProcessNotFound", "Failed to start the process");
 				break;
-			case EProcessRunnerError::Cancelled:
+			case EProcessRunnerError::Canceled:
 				Message = LOCTEXT("CaptureConvertAudioNodeTP_AbortedByUser", "Aborted by user");
 				break;
 			default:

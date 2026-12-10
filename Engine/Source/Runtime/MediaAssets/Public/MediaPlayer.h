@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -19,12 +20,15 @@
 #include "Misc/Timecode.h"
 #include "Engine/LatentActionManager.h"
 #include "MediaPlayerOptions.h"
+#include "MediaPlayerPlaybackInfo.h"
 #include "IMediaTimeSource.h"
 #include "IAudioProxyInitializer.h"
+#include "MediaClockBinding.h"
 
 #include "MediaPlayer.generated.h"
 
 class FMediaPlayerFacade;
+class IMediaClock;
 class IMediaPlayer;
 class IMediaModule;
 class IMediaMetadataItem;
@@ -1238,6 +1242,42 @@ public:
 	}
 
 	/**
+	 * Get information about the opened media, e.g. the name of the video decoder in use.
+	 * Unlike GetMediaInfo, raises a script error if no media is open, or if the player does not provide the information
+	 * (unknown name, not supported by the player, or not known yet, such as the decoder before decoding starts).
+	 *
+	 * @param InfoName Name of the information, e.g. one of ListMediaInfoNames.
+	 * @return The information, of the type its name documents.
+	 */
+	UFUNCTION(meta = (PythonCallable), Category = "Media|MediaPlayer")
+	MEDIAASSETS_API FVariant GetMediaInfoValue(FName InfoName) const;
+
+	/**
+	 * The common information names, with the type of their value: SourceNumMips (int32), SourceNumTiles (FIntPoint),
+	 * StartTimecodeValue (FString, HH:MM:SS:FF), StartTimecodeFrameRate (FString), KeyframeInterval (int32),
+	 * VideoDecoderProvider (FString), AudioDecoderProvider (FString).
+	 * A player may support others, and may not support all of these.
+	 */
+	UFUNCTION(meta = (PythonCallable), Category = "Media|MediaPlayer")
+	static MEDIAASSETS_API TArray<FName> ListMediaInfoNames();
+
+	/**
+	 * Get how well video frames are being delivered: the delivered frame rate, and the dropped and starved frames.
+	 * Raises a script error if no media is open.
+	 */
+	UFUNCTION(meta = (PythonCallable), Category = "Media|MediaPlayer")
+	MEDIAASSETS_API FMediaPlayerPlaybackStats GetPlaybackStats() const;
+
+	/**
+	 * Get human readable diagnostics about the player and its media: a section common to all players, followed by the
+	 * sections the player plugin adds. The values are text to read, and their format can change; use GetPlaybackStats and
+	 * GetMediaInfoValue for values to compute with.
+	 * Raises a script error if no media is open.
+	 */
+	UFUNCTION(meta = (PythonCallable), Category = "Media|MediaPlayer")
+	MEDIAASSETS_API TArray<FMediaPlaybackInfoSection> GetPlaybackInfo() const;
+
+	/**
 	 * Get meta data contained in the current stream
 	 *
 	 * @return Map with arrays of IMediaMetaDataItem entries describing any metadata found in the current stream
@@ -1270,6 +1310,30 @@ public:
 	 * When the player goes out of scope, make sure to clean up the clock sink
 	 */
 	MEDIAASSETS_API void UnregisterWithMediaModule();
+
+	/**
+	 * Run this player on a clock its owner ticks (see UE::Media::CreateClock) instead of the global clock.
+	 *
+	 * Game thread only. Set it before opening media and before attaching a media texture or sound component, which take
+	 * their player's clock when attached: call their SetMediaPlayer again after changing it. A recorder keeps the clock
+	 * it started recording on.
+	 *
+	 * The clock can be ticked from another thread. While it is, that thread alone uses the player and what is attached
+	 * to it: stop ticking before the game thread uses, closes or releases them. Such a player also needs
+	 * SetAreEventsSafeForAnyThread(true) on its facade (its events, Blueprint delegates included, then run on the
+	 * ticking thread), no audio sample sink, and no playlist that opens its next item by itself.
+	 *
+	 * @param InClock The clock to use, or an invalid pointer for the global clock.
+	 * @see GetMediaClock
+	 */
+	MEDIAASSETS_API void SetMediaClock(const TSharedPtr<IMediaClock, ESPMode::ThreadSafe>& InClock);
+
+	/**
+	 * Get the clock set with SetMediaClock.
+	 *
+	 * @return The clock, or an invalid pointer if this player runs on the global clock.
+	 */
+	MEDIAASSETS_API TSharedPtr<IMediaClock, ESPMode::ThreadSafe> GetMediaClock() const;
 
 	/**
 	 * Get the current play list.
@@ -1524,8 +1588,8 @@ private:
 	/** Automatically start playback of next item in play list. */
 	bool PlayOnNext;
 
-	/** Has registered with the media module */
-	bool RegisteredWithMediaModule;
+	/** The player facade's registration on its clock. */
+	FMediaClockSinkBinding ClockSinkBinding;
 
 	/** Proxy instance for integration with Metasound */
 	FMediaPlayerProxyPtr Proxy;

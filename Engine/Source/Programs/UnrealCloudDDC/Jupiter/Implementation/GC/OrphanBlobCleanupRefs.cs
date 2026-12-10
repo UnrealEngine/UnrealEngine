@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 using System;
 using System.Collections.Generic;
@@ -144,73 +145,96 @@ namespace Jupiter.Implementation
 					break;
 				}
 
-				IAsyncEnumerable<BaseBlobReference> references = _blobIndex.GetBlobReferencesAsync(blobNamespace, blob, cancellationToken);
-
-				List<BaseBlobReference> oldReferences = new List<BaseBlobReference>();
-
-				await foreach (BaseBlobReference baseBlobReference in references.WithCancellation(cancellationToken))
+				if (_blobIndex.SupportsBlobReferenceTracking)
 				{
-					if (found)
-					{
-						break;
-					}
+					IAsyncEnumerable<BaseBlobReference> references = _blobIndex.GetBlobReferencesAsync(blobNamespace, blob, cancellationToken);
 
-					if (baseBlobReference is RefBlobReference refBlobReference)
-					{
-						BucketId bucket = refBlobReference.Bucket;
-						RefId key = refBlobReference.Key;
+					List<BaseBlobReference> oldReferences = new List<BaseBlobReference>();
 
-						noReferences = false;
-						try
+					try
+					{
+						await foreach (BaseBlobReference baseBlobReference in references.WithCancellation(cancellationToken))
 						{
-							bool refFound = await _refService.ExistsAsync(blobNamespace, bucket, key, cancellationToken);
-
-							if (refFound)
+							if (found)
 							{
-								found = true;
 								break;
+							}
+
+							if (baseBlobReference is RefBlobReference refBlobReference)
+							{
+								BucketId bucket = refBlobReference.Bucket;
+								RefId key = refBlobReference.Key;
+
+								noReferences = false;
+								try
+								{
+									bool refFound = await _refService.ExistsAsync(blobNamespace, bucket, key, cancellationToken);
+
+									if (refFound)
+									{
+										found = true;
+										break;
+									}
+									else
+									{
+										// this is not a valid reference so we should delete
+										oldReferences.Add(refBlobReference);
+									}
+								}
+								catch (RefNotFoundException)
+								{
+									// this is not a valid reference so we should delete
+									oldReferences.Add(refBlobReference);
+								}
+							}
+							else if (baseBlobReference is BlobToBlobReference blobReference)
+							{
+								noReferences = false;
+								removeBlobScope.SetAttribute("hadBlobReference", bool.TrueString);
+
+								BlobId referringBlob = blobReference.Blob;
+								bool blobFound = await _blobService.ExistsAsync(blobNamespace, referringBlob, cancellationToken: cancellationToken);
+								if (blobFound)
+								{
+									found = true;
+									break;
+								}
+								else
+								{
+									oldReferences.Add(blobReference);
+								}
 							}
 							else
 							{
-								// this is not a valid reference so we should delete
-								oldReferences.Add(refBlobReference);
+								throw new NotImplementedException($"Unknown blob reference type {baseBlobReference.GetType().Name}");
 							}
 						}
-						catch (RefNotFoundException)
-						{
-							// this is not a valid reference so we should delete
-							oldReferences.Add(refBlobReference);
-						}
-					}
-					else if (baseBlobReference is BlobToBlobReference blobReference)
-					{
-						noReferences = false;
-						removeBlobScope.SetAttribute("hadBlobReference", bool.TrueString);
 
-						BlobId referringBlob = blobReference.Blob;
-						bool blobFound = await _blobService.ExistsAsync(blobNamespace, referringBlob, cancellationToken: cancellationToken);
-						if (blobFound)
+						if (found)
 						{
-							found = true;
-							break;
-						}
-						else
-						{
-							oldReferences.Add(blobReference);
+							// if the object is still alive but had old references we remove the old references to keep the size of the references array more reasonable
+							await _blobIndex.RemoveReferencesAsync(blobNamespace, blob, oldReferences, cancellationToken);
 						}
 					}
-					else
+					catch (RemoteServiceException e)
 					{
-						throw new NotImplementedException($"Unknown blob reference type {baseBlobReference.GetType().Name}");
+						// if we have an issue reaching dependent services we just ignore GCing this blob at this time
+						_logger.LogWarning(e, "Remote service issue when GCing blob {Blob}. Ignoring this blob", blob);
+						return false;
 					}
 				}
-
-				if (found)
+				else
 				{
-					// if the object is still alive but had old references we remove the old references to keep the size of the references array more reasonable
-					await _blobIndex.RemoveReferencesAsync(blobNamespace, blob, oldReferences, cancellationToken);
+					// this layer does not track relationships between objects, we just check if the blob exists in the index
+					bool exists = await _blobIndex.BlobExistsInRegionAsync(blobNamespace, blob, cancellationToken: cancellationToken);
+					if (exists)
+					{
+						found = true;
+						break;
+					}
 				}
 			}
+				
 
 			if (cancellationToken.IsCancellationRequested)
 			{

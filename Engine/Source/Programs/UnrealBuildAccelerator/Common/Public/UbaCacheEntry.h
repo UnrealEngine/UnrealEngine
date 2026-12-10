@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -33,6 +34,7 @@ namespace uba
 		Vector<u8> sharedInputCasKeyOffsetRanges;
 		Vector<u8> extraInputCasKeyOffsets;
 		Vector<u8> outputCasKeyOffsets;
+		Vector<u8> inputCasRefs; // Input caskey offsets that hold a ref on their cas entry (inputs whose cas existed in casdb when entry was added)
 		Vector<u8> logLines;
 	};
 
@@ -44,19 +46,20 @@ namespace uba
 		Vector<u8> sharedLogLines;
 		u32 idCounter = 0;
 		u32 primaryId = ~0u; // Id of entry that shared offsets was made from
-		UnorderedSet<u32> inputsThatAreOutputs;
 
 		u64 GetSharedSize();
 		u64 GetEntrySize(CacheEntry& entry, u32 clientVersion, bool toDisk);
 		u64 GetTotalSize(u32 clientVersion, bool toDisk);
 		bool Write(BinaryWriter& writer, u32 clientVersion, bool toDisk);
-		bool ReadFromDisk(Logger& logger, BinaryReader& reader, u32 databaseVersion, StorageImpl& storage, CompactCasKeyTable& table);
+		bool ReadFromDisk(Logger& logger, BinaryReader& reader, u32 databaseVersion);
 		void BuildInputs(CacheEntry& entry, const Set<u32>& inputs);
-		void UpdateEntries(Logger& logger, const HashMap2<u32, u32>& oldToNewCasKeyOffset, Vector<u32>& temp, Vector<u8>& temp2, Vector<u8>& temp3);
+		void UpdateEntries(Logger& logger, const HashMap2<u32, u32>& oldToNewCasKeyOffset, Vector<u32>& temp, Vector<u8>& temp2, Vector<u8>& temp3, const Function<void(const CacheEntry&)>& onCorrupt = {});
 		bool Validate(Logger& logger);
 
-		void Flatten(Vector<u8>& out, const CacheEntry& entry);
-		void Flatten(Vector<u32>& out, const CacheEntry& entry, const Vector<u8>& sharedOffsets);
+		// Return false when the entry has corrupt shared ranges. out then contains only the inputs that could be
+		// resolved - NEVER match against it (fewer input checks than intended turns misses into false hits)
+		bool Flatten(Vector<u8>& out, const CacheEntry& entry);
+		bool Flatten(Vector<u32>& out, const CacheEntry& entry, const Vector<u8>& sharedOffsets);
 
 		template<typename Container>
 		void BuildInputsT(CacheEntry& entry, const Container& sortedInputs, bool populateShared, Vector<u8>& temp);
@@ -64,7 +67,6 @@ namespace uba
 		template<typename Container>
 		void BuildRangesFromExcludedT(CacheEntry& entry, const Container& sortedExcludedInputs);
 
-		void PopulateInputsThatAreOutputs(const Vector<u8>& inputData, StorageImpl& storage, CompactCasKeyTable& table);
 	};
 
 

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Components/MeshComponent.h"
 #include "Materials/Material.h"
@@ -391,6 +392,67 @@ void UMeshComponent::SetOverlayMaterial(UMaterialInterface* NewOverlayMaterial, 
 	{
 		*OverrideOverlaySlot = NewOverlayMaterial;
 		// Precache PSOs again
+		PrecachePSOs();
+		MarkRenderStateDirty();
+	}
+}
+
+void UMeshComponent::ApplyMaterialSlotsOverlayMaterial(const TArray<TObjectPtr<UMaterialInterface>>& NewMaterialSlotsOverlayMaterial)
+{
+	const int32 NumSlots = FMath::Min(NewMaterialSlotsOverlayMaterial.Num(), GetNumMaterials());
+	bool bAnySlotChanged = false;
+	bool bAnyCacheDirty = false;
+
+	for (int32 SlotIndex = 0; SlotIndex < NumSlots; ++SlotIndex)
+	{
+		UMaterialInterface* NewOverlayMaterial = NewMaterialSlotsOverlayMaterial[SlotIndex];
+		if (!MaterialSlotsOverlayMaterial.IsValidIndex(SlotIndex))
+		{
+			if (NewOverlayMaterial == nullptr)
+			{
+				continue;
+			}
+			MaterialSlotsOverlayMaterial.SetNum(SlotIndex + 1);
+		}
+
+		TObjectPtr<UMaterialInterface>& OverrideOverlaySlot = MaterialSlotsOverlayMaterial[SlotIndex];
+		if (OverrideOverlaySlot != NewOverlayMaterial)
+		{
+			// Same rule as SetMaterial: a dynamic instance of the current slot material or a fill of an empty slot keeps the parameter cache valid
+			if (NewOverlayMaterial != nullptr)
+			{
+				const UMaterialInstanceDynamic* DynamicMaterial = Cast<UMaterialInstanceDynamic>(NewOverlayMaterial);
+				const bool bIsDynamicInstanceOfCurrentSlot = DynamicMaterial != nullptr && DynamicMaterial->Parent == OverrideOverlaySlot;
+				const bool bIsFillingEmptySlot = OverrideOverlaySlot == nullptr;
+				if (!bIsDynamicInstanceOfCurrentSlot && !bIsFillingEmptySlot)
+				{
+					bAnyCacheDirty = true;
+				}
+			}
+
+			OverrideOverlaySlot = NewOverlayMaterial;
+			bAnySlotChanged = true;
+		}
+	}
+
+	if (bAnySlotChanged)
+	{
+		if (bAnyCacheDirty)
+		{
+			MarkCachedMaterialParameterNameIndicesDirty();
+		}
+		// Precache PSOs again
+		PrecachePSOs();
+		MarkRenderStateDirty();
+	}
+}
+
+void UMeshComponent::EmptyMaterialSlotsOverlayMaterial()
+{
+	if (MaterialSlotsOverlayMaterial.Num())
+	{
+		MaterialSlotsOverlayMaterial.Reset();
+		MarkCachedMaterialParameterNameIndicesDirty();
 		PrecachePSOs();
 		MarkRenderStateDirty();
 	}

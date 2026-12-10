@@ -1,6 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "ViewModels/Stack/NiagaraStackSystemSettingsGroup.h"
+
+#include "NiagaraTrace.h"
+#include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "ViewModels/Stack/NiagaraStackModuleItem.h"
 #include "ViewModels/NiagaraScriptGraphViewModel.h"
 #include "NiagaraNodeFunctionCall.h"
@@ -119,6 +123,8 @@ private:
 
 void UNiagaraStackSystemPropertiesGroup::Initialize(FRequiredEntryData InRequiredEntryData)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(UNiagaraStackSystemPropertiesGroup::Initialize, NiagaraChannel);
+
 	FText DisplayName = LOCTEXT("SystemPropertiesGroupName", "Properties");
 	FText Tooltip = LOCTEXT("SystemSettingsTooltip", "Properties set for the entire system.");
 	Super::Initialize(InRequiredEntryData, DisplayName, Tooltip, nullptr);
@@ -131,6 +137,8 @@ const FSlateBrush* UNiagaraStackSystemPropertiesGroup::GetIconBrush() const
 
 void UNiagaraStackSystemPropertiesGroup::RefreshChildrenInternal(const TArray<UNiagaraStackEntry*>& CurrentChildren, TArray<UNiagaraStackEntry*>& NewChildren, TArray<FStackIssue>& NewIssues)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(UNiagaraStackSystemPropertiesGroup::RefreshChildrenInternal, NiagaraChannel);
+
 	UNiagaraStackSystemPropertiesItem* SystemPropertiesItem = FindCurrentChildOfTypeByPredicate<UNiagaraStackSystemPropertiesItem>(CurrentChildren,
 		[=](UNiagaraStackSystemPropertiesItem* CurrentItem) { return true; });
 
@@ -149,6 +157,8 @@ void UNiagaraStackSystemUserParametersGroup::Initialize(
 	UObject* InOwner,
 	FNiagaraParameterStore* InParameterStore)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(UNiagaraStackSystemUserParametersGroup::Initialize, NiagaraChannel);
+
 	FText DisplayName = LOCTEXT("SystemUserParametersGroupName", "User Parameters");
 	FText Tooltip = LOCTEXT("SystemUserParametersTooltip", "Brings the User Parameters tab to the front. This button will go away with the next release.\nThe User Parameters tab allows you to set default values and hierarchies for user parameters.\nUser Parameters are exposed to systems outside Niagara (like Blueprints) and can be dynamically changed at runtime.\n");
 	Super::Initialize(InRequiredEntryData, DisplayName, Tooltip, nullptr);

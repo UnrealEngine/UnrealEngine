@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -107,6 +108,9 @@ public:
 	 * @return True if any mouse movement has happened since tracking started
 	 */
 	bool HasReceivedDelta() const { return bHasReceivedAddDelta; }
+
+	/** Sets whether the tracker has received a delta since tracking started. */
+	void SetHasReceivedDelta(bool bInHasReceivedDelta) { bHasReceivedAddDelta = bInHasReceivedDelta; }
 
 	/**
 	 * Marks that something caused the equivalent of mouse dragging, but with other means (keyboard short cut, mouse wheel).  Allows suppression of context menus with flight camera, etc

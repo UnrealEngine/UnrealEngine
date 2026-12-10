@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 
 #include "HairStrandsEnvironment.h"
@@ -265,7 +266,8 @@ class FHairEnvironmentLightingPS : public FGlobalShader
 
 		SHADER_PARAMETER(float, ProbeOcclusionBias)	
 		SHADER_PARAMETER(float, MaxRoughnessToEvaluateRoughSpecular)	
-		SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer<uint>, ProbeValid)
+		SHADER_PARAMETER(float, SkylightPrefilterMipBias)
+		SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer<float>, ProbeValid)
 
 		SHADER_PARAMETER_STRUCT_REF(FViewUniformShaderParameters, ViewUniformBuffer)
 		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FReflectionUniformParameters, ReflectionsParameters)
@@ -436,12 +438,13 @@ static void AddHairStrandsEnvironmentLightingPassPS(
 			LumenPermutation = 2; 
 
 			const FRadianceCacheState& RadianceCacheState = View.ViewState->Lumen.RadianceCacheState;
-			LumenRadianceCache::FRadianceCacheInputs RadianceCacheInputs = LumenIrradianceFieldGather::SetupRadianceCacheInputs();
+			LumenRadianceCache::FRadianceCacheInputs RadianceCacheInputs = LumenIrradianceFieldGather::SetupRadianceCacheInputs(View);
 			RadianceCacheInputs.UseAdaptiveProbes = 0;
 			LumenRadianceCache::GetInterpolationParameters(View, GraphBuilder, RadianceCacheState, RadianceCacheInputs, ParametersPS->RadianceCache);
 			ParametersPS->ProbeValid = LumenRadianceCache::GetProbeValidSRV(GraphBuilder, GraphBuilder.RegisterExternalBuffer(RadianceCacheState.ProbeValid));
 			ParametersPS->ProbeOcclusionBias = LumenIrradianceFieldGather::GetProbeOcclusionBias();
 			ParametersPS->MaxRoughnessToEvaluateRoughSpecular = LumenIrradianceFieldGather::GetMaxRoughnessToEvaluateRoughSpecular();
+			ParametersPS->SkylightPrefilterMipBias = FMath::Clamp<float>(CVarLumenSkylightPrefilterMipBias.GetValueOnRenderThread(), 0.0f, 16.0f);
 		}
 		break;
 		case EHairLightingSourceType::ReflectionProbe : 
@@ -550,6 +553,13 @@ void RenderHairStrandsLumenLighting(
 {
 	const ELumenFinalGatherMethod FinalGatherMethod = Lumen::GetFinalGatherMethod(*View.Family, View.GetShaderPlatform());
 	const EHairLightingSourceType SourceType = FinalGatherMethod == ELumenFinalGatherMethod::IrradianceFieldGather ? EHairLightingSourceType::LumenIrradianceFieldGather : EHairLightingSourceType::LumenScreenProbeGather;
+
+	// Empty until a radiance cache update ran for this view state: an instanced secondary stereo view skips its own (unsupported for hair)
+	if (!View.ViewState || !View.ViewState->Lumen.RadianceCacheState.RadianceProbeIndirectionTexture)
+	{
+		return;
+	}
+
 	InternalRenderHairStrandsEnvironmentLighting(GraphBuilder, Scene, View, SourceType);
 }
 

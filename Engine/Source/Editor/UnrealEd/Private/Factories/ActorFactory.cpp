@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 ActorFactory.cpp: 
@@ -27,11 +28,11 @@ ActorFactory.cpp:
 #include "ActorFactories/ActorFactoryCylinderVolume.h"
 #include "ActorFactories/ActorFactoryDeferredDecal.h"
 #include "ActorFactories/ActorFactoryDirectionalLight.h"
-#include "ActorFactories/ActorFactoryEmitter.h"
 #include "ActorFactories/ActorFactoryEmptyActor.h"
 #include "ActorFactories/ActorFactoryPawn.h"
 #include "ActorFactories/ActorFactoryExponentialHeightFog.h"
 #include "ActorFactories/ActorFactoryLocalFogVolume.h"
+#include "ActorFactories/ActorFactoryAmbientLightingVolume.h"
 #include "ActorFactories/ActorFactoryNote.h"
 #include "ActorFactories/ActorFactoryPhysicsAsset.h"
 #include "ActorFactories/ActorFactoryPlaneReflectionCapture.h"
@@ -66,13 +67,12 @@ ActorFactory.cpp:
 #include "AssetRegistry/AssetData.h"
 #include "Editor/EditorEngine.h"
 #include "Animation/AnimBlueprint.h"
-#include "Particles/ParticleSystem.h"
+#include "VectorField/VectorField.h"
 #include "Engine/Texture2D.h"
 #include "Animation/SkeletalMeshActor.h"
 #include "GameFramework/Character.h"
 #include "Camera/CameraActor.h"
 #include "GameFramework/PlayerStart.h"
-#include "Particles/Emitter.h"
 #include "Engine/StaticMesh.h"
 #include "Sound/SoundBase.h"
 #include "Sound/AmbientSound.h"
@@ -81,6 +81,7 @@ ActorFactory.cpp:
 #include "Atmosphere/AtmosphericFog.h"
 #include "Engine/ExponentialHeightFog.h"
 #include "Engine/LocalFogVolume.h"
+#include "Engine/AmbientLightingVolume.h"
 #include "Engine/SkyLight.h"
 #include "Engine/DirectionalLight.h"
 #include "Engine/PointLight.h"
@@ -119,7 +120,6 @@ ActorFactory.cpp:
 #include "Engine/TextRenderActor.h"
 
 #include "Components/SkeletalMeshComponent.h"
-#include "Particles/ParticleSystemComponent.h"
 #include "PhysicsEngine/PhysicsAsset.h"
 #include "Components/AudioComponent.h"
 #include "Components/BrushComponent.h"
@@ -762,69 +762,6 @@ UActorFactoryTextRender::UActorFactoryTextRender(const FObjectInitializer& Objec
 	NewActorClass = ATextRenderActor::StaticClass();
 	bUseSurfaceOrientation = true;
 }
-
-/*-----------------------------------------------------------------------------
-UActorFactoryEmitter
------------------------------------------------------------------------------*/
-UActorFactoryEmitter::UActorFactoryEmitter(const FObjectInitializer& ObjectInitializer)
-	: Super(ObjectInitializer)
-{
-	DisplayName = LOCTEXT("EmitterDisplayName", "Emitter");
-	NewActorClass = AEmitter::StaticClass();
-}
-
-bool UActorFactoryEmitter::CanCreateActorFrom( const FAssetData& AssetData, FText& OutErrorMsg )
-{
-	if ( !AssetData.IsValid() || !AssetData.IsInstanceOf( UParticleSystem::StaticClass() ) )
-	{
-		OutErrorMsg = NSLOCTEXT("CanCreateActor", "NoParticleSystem", "A valid particle system must be specified.");
-		return false;
-	}
-
-	return true;
-}
-
-void UActorFactoryEmitter::PostSpawnActor(UObject* Asset, AActor* NewActor)
-{
-	Super::PostSpawnActor(Asset, NewActor);
-
-	UParticleSystem* ParticleSystem = CastChecked<UParticleSystem>(Asset);
-	AEmitter* NewEmitter = CastChecked<AEmitter>(NewActor);
-
-	// Term Component
-	NewEmitter->GetParticleSystemComponent()->UnregisterComponent();
-
-	// Change properties
-	NewEmitter->SetTemplate(ParticleSystem);
-
-	// if we're created by Kismet on the server during gameplay, we need to replicate the emitter
-	if (NewEmitter->GetWorld()->HasBegunPlay() && NewEmitter->GetWorld()->GetNetMode() != NM_Client)
-	{
-		NewEmitter->SetReplicates(true);
-		NewEmitter->bAlwaysRelevant = true;
-		NewEmitter->SetNetUpdateFrequency(0.1f); // could also set bNetTemporary but LD might further trigger it or something
-		// call into gameplay code with template so it can set up replication
-		NewEmitter->SetTemplate(ParticleSystem);
-	}
-
-	// Init Component
-	NewEmitter->GetParticleSystemComponent()->RegisterComponent();
-}
-
-UObject* UActorFactoryEmitter::GetAssetFromActorInstance(AActor* Instance)
-{
-	check(Instance->IsA(NewActorClass));
-	AEmitter* Emitter = CastChecked<AEmitter>(Instance);
-	if (Emitter->GetParticleSystemComponent())
-	{
-		return Emitter->GetParticleSystemComponent()->Template;
-	}
-	else
-	{
-		return nullptr;
-	}
-}
-
 
 /*-----------------------------------------------------------------------------
 UActorFactoryPlayerStart
@@ -1754,8 +1691,18 @@ UActorFactoryLocalFogVolume
 UActorFactoryLocalFogVolume::UActorFactoryLocalFogVolume(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 {
-	DisplayName = LOCTEXT("LocalFogVolumeDisplayName", "Local Height Fog");
+	DisplayName = LOCTEXT("LocalFogVolumeDisplayName", "Local Fog Volume");
 	NewActorClass = ALocalFogVolume::StaticClass();
+}
+
+/*-----------------------------------------------------------------------------
+UActorFactoryAmbientLightingVolume
+-----------------------------------------------------------------------------*/
+UActorFactoryAmbientLightingVolume::UActorFactoryAmbientLightingVolume(const FObjectInitializer& ObjectInitializer)
+	: Super(ObjectInitializer)
+{
+	DisplayName = LOCTEXT("AmbientLightingVolumeDisplayName", "Ambient Lighting Volume");
+	NewActorClass = AAmbientLightingVolume::StaticClass();
 }
 
 /*-----------------------------------------------------------------------------
@@ -1857,6 +1804,10 @@ void UActorFactory::CreateBrushForVolumeActor( AVolume* NewActor, UBrushBuilder*
 		{
 			NewActor->BrushBuilder = DuplicateObject<UBrushBuilder>(BrushBuilder, NewActor);
 		}
+
+		// Newly placed volumes must be available to editor tools that skip hidden actors.
+		NewActor->SetHidden(false);
+		NewActor->bHiddenEdLayer = false;
 
 		BrushBuilder->Build( NewActor->GetWorld(), NewActor );
 

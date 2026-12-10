@@ -1,4 +1,5 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -90,7 +91,7 @@ class UOptimusComponentSourceBinding :
 	GENERATED_BODY()
 
 public:
-	/** Returns the owning deformer to operate on this variable */
+	/** Returns the owning deformer to operate on this binding, or null if the binding is no longer in a container */
 	// FIXME: Move to interface-based system.
 	UE_API UOptimusDeformer* GetOwningDeformer() const;
 

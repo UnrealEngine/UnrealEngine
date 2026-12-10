@@ -1,8 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
 #include "Kismet/BlueprintFunctionLibrary.h"
+#include "ToolsetCore/ToolsetProvider.h"
 
 #include "MovieSceneBindingExtensions.generated.h"
 
@@ -16,14 +18,14 @@ template <typename T> class TSubclassOf;
  * Function library containing methods that should be hoisted onto FMovieSceneBindingProxies for scripting
  */
 UCLASS()
-class UMovieSceneBindingExtensions : public UBlueprintFunctionLibrary
+class UMovieSceneBindingExtensions : public UBlueprintFunctionLibrary, public IToolsetProvider
 {
 	GENERATED_BODY()
 public:
 	/**
 	 * Check whether the specified binding is valid
 	 */
-	UFUNCTION(BlueprintPure, Category = "Sequencer|Sequence", meta=(ScriptMethod))
+	UFUNCTION(BlueprintPure, Category = "Sequencer|Sequence", meta=(ScriptMethod, AICallable, AIAccessMode="Read"))
 	static UE_API bool IsValid(const FMovieSceneBindingProxy& InBinding);
 
 	/** Returns true if the values are equal (A == B) */
@@ -49,7 +51,7 @@ public:
 	 * @param InBinding     The binding to get the name of
 	 * @return The display name of the binding
 	 */
-	UFUNCTION(BlueprintCallable, Category = "Sequencer|Sequence", meta=(ScriptMethod))
+	UFUNCTION(BlueprintCallable, Category = "Sequencer|Sequence", meta=(ScriptMethod, AICallable, AIAccessMode="Read"))
 	static UE_API FText GetDisplayName(const FMovieSceneBindingProxy& InBinding);
 
 	/**
@@ -58,7 +60,7 @@ public:
 	 * @param InBinding     The binding to get the name of
 	 * @param InName The display name of the binding
 	 */
-	UFUNCTION(BlueprintCallable, Category = "Sequencer|Sequence", meta=(ScriptMethod, DevelopmentOnly))
+	UFUNCTION(BlueprintCallable, Category = "Sequencer|Sequence", meta=(ScriptMethod, DevelopmentOnly, AICallable, AIAccessMode="Write"))
 	static UE_API void SetDisplayName(const FMovieSceneBindingProxy& InBinding, const FText& InDisplayName);
 
 	/**
@@ -103,7 +105,7 @@ public:
 	 * @param InBinding     The binding to find tracks in
 	 * @return An array containing all the binding's tracks
 	 */
-	UFUNCTION(BlueprintCallable, Category = "Sequencer|Sequence", meta=(ScriptMethod))
+	UFUNCTION(BlueprintCallable, Category = "Sequencer|Sequence", meta=(ScriptMethod, AICallable, AIAccessMode="Read"))
 	static UE_API TArray<UMovieSceneTrack*> GetTracks(const FMovieSceneBindingProxy& InBinding);
 
 	/**
@@ -113,7 +115,7 @@ public:
 	 * @param TrackType     A UMovieSceneTrack class type specifying which types of track to return
 	 * @return An array containing any tracks that match the type specified
 	 */
-	UFUNCTION(BlueprintCallable, Category = "Sequencer|Sequence", meta=(ScriptMethod, DeterminesOutputType="TrackType"))
+	UFUNCTION(BlueprintCallable, Category = "Sequencer|Sequence", meta=(ScriptMethod, DeterminesOutputType="TrackType", AICallable, AIAccessMode="Read"))
 	static UE_API TArray<UMovieSceneTrack*> FindTracksByType(const FMovieSceneBindingProxy& InBinding, TSubclassOf<UMovieSceneTrack> TrackType);
 
 	/**
@@ -132,7 +134,7 @@ public:
 	 * @param InBinding     The binding to remove the track from
 	 * @param TrackToRemove The track to remove
 	 */
-	UFUNCTION(BlueprintCallable, Category = "Sequencer|Sequence", meta=(ScriptMethod))
+	UFUNCTION(BlueprintCallable, Category = "Sequencer|Sequence", meta=(ScriptMethod, AICallable, AIAccessMode="Write"))
 	static UE_API void RemoveTrack(const FMovieSceneBindingProxy& InBinding, UMovieSceneTrack* TrackToRemove);
 
 	/**
@@ -140,7 +142,7 @@ public:
 	 *
 	 * @param InBinding     The binding to remove the track from
 	 */
-	UFUNCTION(BlueprintCallable, Category = "Sequencer|Sequence", meta=(ScriptMethod))
+	UFUNCTION(BlueprintCallable, Category = "Sequencer|Sequence", meta=(ScriptMethod, AICallable, AIAccessMode="Write"))
 	static UE_API void Remove(const FMovieSceneBindingProxy& InBinding);
 
 	/**
@@ -150,16 +152,18 @@ public:
 	 * @param TrackType     A UMovieSceneTrack class type specifying the type of track to create
 	 * @return The newly created track, if successful
 	 */
-	UFUNCTION(BlueprintCallable, Category = "Sequencer|Sequence", meta=(ScriptMethod))
+	UFUNCTION(BlueprintCallable, Category = "Sequencer|Sequence", meta=(ScriptMethod, AICallable, AIAccessMode="Write"))
 	static UE_API UMovieSceneTrack* AddTrack(const FMovieSceneBindingProxy& InBinding, TSubclassOf<UMovieSceneTrack> TrackType);
 
 	/**
-	* Get all the children of this binding
+	* Get all the children of this binding. Actor bindings can own child possessable bindings for their
+	* components (e.g. SkeletalMeshComponent, CameraComponent); use this to find the component binding
+	* when tracks belong on a specific component rather than the actor.
 	*
 	* @param InBinding     The binding to to get children of
 	* @return An array containing all the binding's children
 	*/
-	UFUNCTION(BlueprintCallable, Category = "Sequencer|Sequence", meta=(ScriptMethod))
+	UFUNCTION(BlueprintCallable, Category = "Sequencer|Sequence", meta=(ScriptMethod, AICallable, AIAccessMode="Read"))
 	static UE_API TArray<FMovieSceneBindingProxy> GetChildPossessables(const FMovieSceneBindingProxy& InBinding);
 
 	/**

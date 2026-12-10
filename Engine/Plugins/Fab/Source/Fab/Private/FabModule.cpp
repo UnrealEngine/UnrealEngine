@@ -1,13 +1,18 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "FabModule.h"
 
 #include "Engine.h"
 
+#include "FabActiveWorkflowRegistry.h"
+#include "FabAgentsApi.h"
+#include "FabAssetInstaller.h"
 #include "FabAuthentication.h"
 #include "FabBrowser.h"
 #include "FabDownloader.h"
 #include "FabLog.h"
+#include "FabSettings.h"
 #include "FabSettingsCustomization.h"
 #include "InterchangeManager.h"
 
@@ -33,6 +38,13 @@ class FFabModule : public IFabModule
 public:
 	virtual void StartupModule() override
 	{
+		// FabToolset links against ToolsetRegistry, which Fab lists as optional without enabling it.
+		// Ahead of the Emporium early-out below: the toolset works there too.
+		if (FModuleManager::Get().IsModuleLoaded(TEXT("ToolsetRegistry")))
+		{
+			FModuleManager::Get().LoadModule(TEXT("FabToolset"));
+		}
+
 		if (GIsEditor)
 		{
 			URendererSettings* RendererSettings                = GetMutableDefault<URendererSettings>();
@@ -97,23 +109,151 @@ public:
 
 	virtual void ShutdownModule() override
 	{
+		// First, and unconditional. A workflow can hold the last reference to a BuildPatchServices
+		// installer, which must be released before ShutdownBpsModule below. Workflows may also be in
+		// flight in configurations that skipped the editor-only startup.
+		FFabActiveWorkflowRegistry::Shutdown();
+
+		// Unconditional for the same reason: IFabModule can start a BuildPatchServices download in
+		// an Emporium editor too, and its ticker and module must go before Core's statics do. Does
+		// nothing when no download ever loaded BuildPatchServices.
+		FFabDownloadRequest::ShutdownBpsModule();
+
+		// Unconditional as well: it drops sign-in waits that would otherwise keep a timeout on Core's
+		// ticker past this module's end. Releases nothing where EOS was never set up.
+		FabAuthentication::Shutdown();
+
 		if (GIsEditor && !IsRunningCommandlet())
 		{
+			// Emporium (UEFN) skips the editor-only startup, so it has nothing registered to tear
+			// down. This skips those registrations only: an Emporium editor can still have started
+			// a native install through IFabModule, which is why the teardown above sits outside it.
 			const TSharedPtr<IPlugin> EmporiumPlugin = IPluginManager::Get().FindPlugin(TEXT("Emporium"));
-			if (EmporiumPlugin.IsValid() && EmporiumPlugin->IsEnabled())
+			const bool bEmporiumEnabled = EmporiumPlugin.IsValid() && EmporiumPlugin->IsEnabled();
+			if (!bEmporiumEnabled)
 			{
-				return;
+				if (FModuleManager::Get().IsModuleLoaded("PropertyEditor"))
+				{
+					FPropertyEditorModule& PropertyModule = FModuleManager::GetModuleChecked<FPropertyEditorModule>("PropertyEditor");
+					PropertyModule.UnregisterCustomClassLayout("FabSettings");
+				}
+				FFabBrowser::Shutdown();
 			}
-
-			if (FModuleManager::Get().IsModuleLoaded("PropertyEditor"))
-			{
-				FPropertyEditorModule& PropertyModule = FModuleManager::GetModuleChecked<FPropertyEditorModule>("PropertyEditor");
-				PropertyModule.UnregisterCustomClassLayout("FabSettings");
-			}
-			FabAuthentication::Shutdown();
-			FFabBrowser::Shutdown();
-			FFabDownloadRequest::ShutdownBpsModule();
 		}
+	}
+
+	virtual void InstallAsset(const FString& DownloadUrl, const FFabAssetMetadata& AssetMetadata) override
+	{
+		if (IsRefusedInternalShare(DownloadUrl, AssetMetadata))
+		{
+			return;
+		}
+
+		FabAssetInstaller::InstallAsset(DownloadUrl, AssetMetadata);
+	}
+
+	virtual void InstallPlugin(const FString& DownloadUrl, const FFabAssetMetadata& AssetMetadata, bool bInstallToEngine) override
+	{
+		if (IsRefusedInternalShare(DownloadUrl, AssetMetadata))
+		{
+			return;
+		}
+
+		FabAssetInstaller::InstallPlugin(DownloadUrl, AssetMetadata, bInstallToEngine);
+	}
+
+	virtual void InstallProject(
+		const FString& DownloadUrl,
+		const FFabAssetMetadata& AssetMetadata,
+		const FString& ParentDirectory,
+		const FString& ProjectName) override
+	{
+		// TODO: Refuse the internal share as InstallAsset does, then start an EFabDownloadType::BuildPatchProjectRequest into ParentDirectory/ProjectName.
+		FAB_LOGF_ERROR("Not installing project %ls: project installs are not implemented yet.", *AssetMetadata.AssetId);
+	}
+
+	virtual bool IsAssetOperationInProgress(const FString& AssetId) const override
+	{
+		return FFabActiveWorkflowRegistry::IsInFlight(AssetId);
+	}
+
+	virtual TOptional<FFabListingOperationStatus> GetListingOperationStatus(const FString& ListingId) const override
+	{
+		// TODO: Read the running workflow from FFabActiveWorkflowRegistry, and keep each listing's last result for the session.
+		return {};
+	}
+
+	virtual bool CancelListingOperation(const FString& ListingId) override
+	{
+		// TODO: Cancel the listing's workflow and its FFabDownloadRequest.
+		return false;
+	}
+
+	virtual bool PauseListingOperation(const FString& ListingId) override
+	{
+		// TODO: Call FFabDownloadRequest::Pause on the listing's download.
+		return false;
+	}
+
+	virtual bool ResumeListingOperation(const FString& ListingId) override
+	{
+		// TODO: Call FFabDownloadRequest::Resume on the listing's download.
+		return false;
+	}
+
+	virtual bool UninstallListing(const FString& ListingId, FString& OutError) override
+	{
+		// TODO: Record the files each install adds, and remove them here unless one was changed, is loaded or is referenced.
+		OutError = TEXT("Uninstalling a listing is not implemented yet.");
+		return false;
+	}
+
+	virtual FString GetAgentsApiHost() const override
+	{
+		return FabAgentsApi::GetApiHost();
+	}
+
+	virtual FString GetAuthTokenForUrl(const FString& Url) const override
+	{
+		return FabAgentsApi::GetAuthTokenForUrl(Url);
+	}
+
+	virtual void EnsureSignedIn(FFabSignInDelegate OnComplete) override
+	{
+		FabAgentsApi::EnsureSignedIn(OnComplete);
+	}
+
+	virtual bool SignIn() override
+	{
+		return FabAuthentication::LoginUsingAccountPortal();
+	}
+
+	virtual void SignOut() override
+	{
+		// TODO: Call FabAuthentication::DeletePersistentAuth, as Fab.Logout does, and check that it also ends the live EOS session.
+		FAB_LOGF_ERROR("Not signing out: sign-out is not implemented yet.");
+	}
+
+private:
+	/**
+	 * Whether a download for IFabModule's callers is on the internal build share outside Gamedev, the
+	 * one environment that serves it. Logs why when it is.
+	 *
+	 * Checked here rather than where download-info is parsed, because only this module can see the
+	 * environment. A UNC path makes Windows connect over SMB and offer the user's credentials to
+	 * whichever host answers, which no other environment's response may cause. The Fab web page's own
+	 * downloads do not come through here and keep FabAssetInstaller's rules.
+	 */
+	static bool IsRefusedInternalShare(const FString& DownloadUrl, const FFabAssetMetadata& AssetMetadata)
+	{
+		if (GetDefault<UFabSettings>()->Environment == EFabEnvironment::Gamedev
+			|| !FabAssetInstaller::UsesInternalShare(DownloadUrl, AssetMetadata))
+		{
+			return false;
+		}
+
+		FAB_LOGF_ERROR("Refusing the download for %ls: it is on the internal build share, which only the Gamedev environment serves.", *AssetMetadata.AssetId);
+		return true;
 	}
 };
 

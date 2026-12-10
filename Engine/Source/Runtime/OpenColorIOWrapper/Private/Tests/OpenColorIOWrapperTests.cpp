@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "CoreTypes.h"
 #include "Misc/AutomationTest.h"
@@ -6,8 +7,13 @@
 #if WITH_DEV_AUTOMATION_TESTS && WITH_OCIO
 
 #include "ColorManagement/ColorSpace.h"
+#include "HAL/FileManager.h"
+#include "HAL/PlatformMisc.h"
 #include "Logging/LogMacros.h"
 #include "Math/UnrealMathUtility.h"
+#include "Misc/FileHelper.h"
+#include "Misc/Paths.h"
+#include "Misc/ScopeExit.h"
 #include "OpenColorIOWrapper.h"
 #include "ColorManagement/TransferFunctions.h"
 
@@ -158,6 +164,90 @@ bool FOpenColorIOST2084Test::RunTest(const FString& Parameters)
 	}
 
 	return bSuccess;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FOpenColorIOUtf8NamesTest, "System.OpenColorIO.Utf8NamesRoundTrip", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FOpenColorIOUtf8NamesTest::RunTest(const FString& Parameters)
+{
+	const FString ConfigPath = FPaths::CreateTempFilename(*FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir()), TEXT("OpenColorIOUtf8"), TEXT(".ocio"));
+	ON_SCOPE_EXIT
+	{
+		IFileManager::Get().Delete(*ConfigPath);
+	};
+
+	const TCHAR* ConfigText = TEXT(
+		"ocio_profile_version: 2\n"
+		"roles:\n"
+		"  default: Raw\n"
+		"file_rules:\n"
+		"  - !<Rule> {name: Default, colorspace: default}\n"
+		"displays:\n"
+		"  ASCII Monitor:\n"
+		"    - !<View> {name: Control, colorspace: Raw}\n"
+		"  \u00c9cran:\n"
+		"    - !<View> {name: Vue \u00e9talon, colorspace: Lin\u00e9aire, description: Vue calibr\u00e9e}\n"
+		"colorspaces:\n"
+		"  - !<ColorSpace> {name: Raw, family: Utility, bitdepth: 32f, isdata: true}\n"
+		"  - !<ColorSpace> {name: Lin\u00e9aire, family: R\u00e9f\u00e9rence, description: Espace lin\u00e9aire, bitdepth: 32f, isdata: false}\n");
+	if (!TestTrue(TEXT("Write UTF-8 config"), FFileHelper::SaveStringToFile(ConfigText, *ConfigPath, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM)))
+	{
+		return false;
+	}
+
+	FOpenColorIOWrapperConfig Config(ConfigPath);
+	if (!TestTrue(TEXT("Load UTF-8 config"), Config.IsValid()))
+	{
+		return false;
+	}
+
+	const auto TestExactString = [this](const TCHAR* What, const FString& Actual, const FString& Expected)
+	{
+		if (!Actual.Equals(Expected, ESearchCase::CaseSensitive))
+		{
+			AddError(FString::Printf(TEXT("%s: expected '%s', got '%s'."), What, *Expected, *Actual));
+		}
+	};
+
+	TestExactString(TEXT("ASCII control view"), Config.GetViewNameAll(TEXT("ASCII Monitor"), 0), TEXT("Control"));
+
+	const FString Display = Config.GetDisplayNameAll(1);
+	TestExactString(TEXT("All displays"), Display, TEXT("\u00c9cran"));
+	TestEqual(TEXT("All view count for enumerated display"), Config.GetNumViewsAll(*Display), 1);
+	const FString View = Config.GetViewNameAll(*Display, 0);
+	TestExactString(TEXT("All views"), View, TEXT("Vue \u00e9talon"));
+	TestExactString(TEXT("Description for enumerated display and view"), Config.GetDisplayViewDescription(*Display, *View), TEXT("Vue calibr\u00e9e"));
+
+	const FString ColorSpace = Config.GetColorSpaceNameAll(1);
+	TestExactString(TEXT("All color spaces"), ColorSpace, TEXT("Lin\u00e9aire"));
+	TestTrue(TEXT("Find enumerated color space"), Config.HasColorSpace(*ColorSpace));
+	TestExactString(TEXT("Family of enumerated color space"), Config.GetColorSpaceFamilyName(*ColorSpace), TEXT("R\u00e9f\u00e9rence"));
+	TestExactString(TEXT("Description of enumerated color space"), Config.GetColorSpaceDescription(*ColorSpace), TEXT("Espace lin\u00e9aire"));
+
+	// Process-level OCIO overrides can filter or reorder the active lists.
+	if (FPlatformMisc::GetEnvironmentVariable(TEXT("OCIO_ACTIVE_DISPLAYS")).IsEmpty())
+	{
+		TestExactString(TEXT("Active displays"), Config.GetDisplayName(1), Display);
+	}
+	if (FPlatformMisc::GetEnvironmentVariable(TEXT("OCIO_ACTIVE_VIEWS")).IsEmpty())
+	{
+		TestEqual(TEXT("Active view count for enumerated display"), Config.GetNumViews(*Display), 1);
+		TestExactString(TEXT("Active views"), Config.GetViewName(*Display, 0), View);
+	}
+	if (FPlatformMisc::GetEnvironmentVariable(TEXT("OCIO_INACTIVE_COLORSPACES")).IsEmpty())
+	{
+		TestExactString(TEXT("Active color spaces"), Config.GetColorSpaceName(1), ColorSpace);
+		TestEqual(TEXT("Index of enumerated color space"), Config.GetColorSpaceIndex(*ColorSpace), 1);
+	}
+
+	// A string view may end before the underlying string's null terminator.
+	const FString ColorSpaceWithSuffix = ColorSpace + TEXT(" suffix");
+	const FStringView Source(*ColorSpaceWithSuffix, ColorSpace.Len());
+	const FStringView Raw(TEXT("Raw"));
+	TestTrue(TEXT("Processor from enumerated color space"), FOpenColorIOWrapperProcessor(&Config, Source, Raw).IsValid());
+	TestTrue(TEXT("Processor to enumerated color space"), FOpenColorIOWrapperProcessor(&Config, Raw, Source).IsValid());
+	TestTrue(TEXT("Processor for enumerated display and view"), FOpenColorIOWrapperProcessor(&Config, Source, Display, View).IsValid());
+
+	return true;
 }
 
 #endif

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "TakeRecorderTimeProcessing.h"
 
@@ -26,7 +27,7 @@ void ProcessRecordedTimes(ULevelSequence* InSequence, UMovieSceneTakeTrack* Take
 	TakeTrack->RemoveAllAnimationData();
 
 	UMovieSceneTakeSection* TakeSection = Cast<UMovieSceneTakeSection>(TakeTrack->CreateNewSection());
-	TakeTrack->AddSection(*TakeSection);
+	TakeTrack->UMovieSceneTrack::AddSection(*TakeSection);
 
 	if (FrameRange.IsSet())
 	{

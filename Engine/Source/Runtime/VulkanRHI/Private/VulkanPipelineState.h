@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 	VulkanPipelineState.h: Vulkan pipeline state definitions.
@@ -14,6 +15,7 @@
 #include "VulkanPipeline.h"
 #include "VulkanRHIPrivate.h"
 #include "Containers/ArrayView.h"
+#include "Algo/Find.h"
 
 class FVulkanComputePipeline;
 extern TAutoConsoleVariable<int32> GDynamicGlobalUBs;
@@ -81,6 +83,8 @@ public:
 		}
 	}
 
+	void SetUniformBlock(uint8 DescriptorSet, uint32 BindingIndex, FVulkanShaderResourceView* SRV, uint32 DynamicOffset);
+
 	inline void SetSamplerState(uint8 DescriptorSet, uint32 BindingIndex, const FVulkanSamplerState* Sampler)
 	{
 		check(!bUseBindless);
@@ -94,10 +98,15 @@ public:
 		MarkDirty(DSWriter[DescriptorSet].WriteInputAttachment(BindingIndex, TextureView, Layout));
 	}
 
+	inline void SetDynamicUniformBuffer(uint8 DescriptorSet, uint32 BindingIndex, VkBuffer BufferHandle, uint32 HandleId, VkDeviceSize Offset, VkDeviceSize Range, uint32 DynamicOffset)
+	{
+		MarkDirty(DSWriter[DescriptorSet].WriteDynamicUniformBuffer(BindingIndex, BufferHandle, HandleId, Offset, Range, DynamicOffset));
+	}
+
 	inline void SetUniformBuffer(uint8 DescriptorSet, uint32 BindingIndex, const FVulkanUniformBuffer* UniformBuffer, bool bDynamic)
 	{
 		const VulkanRHI::FVulkanAllocation& Allocation = UniformBuffer->GetAllocation();
-		const VkDeviceSize Range = UniformBuffer->IsUniformView() ? PLATFORM_MAX_UNIFORM_BUFFER_RANGE : UniformBuffer->GetSize();
+		const VkDeviceSize Range = UniformBuffer->GetSize();
 
 		if (bUseBindless)
 		{
@@ -106,7 +115,9 @@ public:
 		}
 		else if (bDynamic)
 		{
-			MarkDirty(DSWriter[DescriptorSet].WriteDynamicUniformBuffer(BindingIndex, Allocation.GetBufferHandle(), Allocation.HandleId, 0, Range, UniformBuffer->GetOffset()));
+			VkDeviceSize Offset = 0;
+			uint32 DynamicOffset = UniformBuffer->GetOffset();
+			SetDynamicUniformBuffer(DescriptorSet, BindingIndex, Allocation.GetBufferHandle(), Allocation.HandleId, Offset, Range, DynamicOffset);
 		}
 		else
 		{
@@ -128,6 +139,35 @@ public:
 
 	virtual TArray<uint32> GetExcludedResources(uint32 SetIndex) const = 0;
 
+	// Uniform block bindings made by the resource table walk. Pipeline state, unlike the offsets they index.
+	// StagedIndex points into the owning context's PendingUniformBlockOffsets.
+	struct FBoundUniformBlock
+	{
+		FRHIShaderResourceView* SRV;
+		uint8                   Stage;
+		uint8                   BindingIndex;
+		int32                   StagedIndex;
+		uint32                  LastAppliedOffset;
+	};
+	TArray<FBoundUniformBlock, TInlineAllocator<4>> BoundUniformBlocks;
+
+	inline void RecordBoundUniformBlock(uint8 Stage, uint8 BindingIndex, FRHIShaderResourceView* SRV, int32 StagedIndex, uint32 AppliedOffset)
+	{
+		FBoundUniformBlock* Existing = Algo::FindByPredicate(BoundUniformBlocks, [Stage, BindingIndex](const FBoundUniformBlock& Entry) { return Entry.Stage == Stage && Entry.BindingIndex == BindingIndex; });
+		if (Existing)
+		{
+			Existing->SRV = SRV;
+			Existing->StagedIndex = StagedIndex;
+			Existing->LastAppliedOffset = AppliedOffset;
+		}
+		else
+		{
+			BoundUniformBlocks.Add({ SRV, Stage, BindingIndex, StagedIndex, AppliedOffset });
+		}
+	}
+
+	void ApplyUniformBlockOffsets(const FVulkanCommandListContext& Context);
+
 protected:
 	void Reset()
 	{
@@ -135,6 +175,7 @@ protected:
 		{
 			Writer.Reset();
 		}
+		BoundUniformBlocks.Reset();
 	}
 	inline void Bind(VkCommandBuffer CmdBuffer, VkPipelineLayout PipelineLayout, VkPipelineBindPoint BindPoint)
 	{

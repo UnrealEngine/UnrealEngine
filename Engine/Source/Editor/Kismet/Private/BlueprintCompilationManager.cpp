@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "BlueprintCompilationManager.h"
 
@@ -556,6 +557,7 @@ struct FCompilerData
 		InternalOptions.bSkipFiBSearchMetaUpdate = (UserOptions & EBlueprintCompileOptions::SkipFiBSearchMetaUpdate) != EBlueprintCompileOptions::None;
 		InternalOptions.bUseDeltaSerializationDuringReinstancing = (UserOptions & EBlueprintCompileOptions::UseDeltaSerializationDuringReinstancing) != EBlueprintCompileOptions::None;
 		InternalOptions.bSkipNewVariableDefaultsDetection = (UserOptions & EBlueprintCompileOptions::SkipNewVariableDefaultsDetection) != EBlueprintCompileOptions::None;
+		InternalOptions.bDisableNativePropertyInitFastPath = (UserOptions & EBlueprintCompileOptions::DisableNativePropertyInitFastPath) != EBlueprintCompileOptions::None;
 		InternalOptions.CompileType = bBytecodeOnly ? EKismetCompileType::BytecodeOnly : EKismetCompileType::Full;
 
 		Compiler = FKismetCompilerContext::GetCompilerForBP(BP, *ActiveResultsLog, InternalOptions);
@@ -579,6 +581,7 @@ struct FCompilerData
 	bool ShouldUpdateBlueprintSearchMetadata() const { return JobType == ECompilationManagerJobType::Normal && !InternalOptions.bSkipFiBSearchMetaUpdate; }
 	bool UseDeltaSerializationDuringReinstancing() const { return InternalOptions.bUseDeltaSerializationDuringReinstancing; }
 	bool ShouldSkipNewVariableDefaultsDetection() const { return InternalOptions.bSkipNewVariableDefaultsDetection; }
+	bool ShouldDisableNativePropertyInitFastPath() const { return InternalOptions.bDisableNativePropertyInitFastPath; }
 	
 	UBlueprint* BP;
 	FCompilerResultsLog* ActiveResultsLog;
@@ -1531,6 +1534,18 @@ void FBlueprintCompilationManagerImpl::FlushCompilationQueueImpl(bool bSuppressB
 			else if(CompilerData.Compiler.IsValid() && BP->GeneratedClass)
 			{
 				CompilerData.Compiler->SetNewClass( CastChecked<UBlueprintGeneratedClass>(BP->GeneratedClass) );
+			}
+		}
+
+		// Handle BPs that choose to opt out of the native property init fast path at construction time.
+		for (FCompilerData& CompilerData : CurrentlyCompilingBPs)
+		{
+			if (CompilerData.JobType == ECompilationManagerJobType::Normal)
+			{
+				if (UBlueprintGeneratedClass* BPGC = Cast<UBlueprintGeneratedClass>(CompilerData.BP->GeneratedClass))
+				{
+					BPGC->bIsNativePropertyInitFastPathDisabled = CompilerData.ShouldDisableNativePropertyInitFastPath();
+				}
 			}
 		}
 
@@ -2853,19 +2868,25 @@ void FBlueprintCompilationManagerImpl::ReinstanceBatch(TArray<FReinstancingJob>&
 	// to an archetype here (e.g. a UClass::ClassDefaultObject member):
 	TArray<FReinstancingJob*> ReinstancersPtr;
 	ReinstancersPtr.Reset(Reinstancers.Num());
+	TMap<UClass*, FReinstancingJob*> OldClassToReinstancingJob;
+	OldClassToReinstancingJob.Reserve(Reinstancers.Num());
 	for (FReinstancingJob& ReinstancingJob : Reinstancers)
 	{
 		ReinstancersPtr.Add(&ReinstancingJob);
+		if (ReinstancingJob.OldToNew.Key)
+		{
+			OldClassToReinstancingJob.Add(ReinstancingJob.OldToNew.Key, &ReinstancingJob);
+		}
 	}
 
-	Algo::TopologicalSort(ReinstancersPtr, [&Reinstancers](FReinstancingJob* ReinstancingJob)
+	Algo::TopologicalSort(ReinstancersPtr, [&OldClassToReinstancingJob](FReinstancingJob* ReinstancingJob)
 	{
 		TArray<FReinstancingJob*> Dependencies;
-		auto AddDependentClass = [&Dependencies,&Reinstancers](UClass* DependentClass)
+		auto AddDependentClass = [&Dependencies, &OldClassToReinstancingJob](UClass* DependentClass)
 		{
-			if (FReinstancingJob* ReinstancingJob = Reinstancers.FindByPredicate([DependentClass](FReinstancingJob& ReinstancingJob) { return ReinstancingJob.OldToNew.Key == DependentClass;}))
+			if (FReinstancingJob* const* DependentJob = OldClassToReinstancingJob.Find(DependentClass))
 			{
-				Dependencies.Add(ReinstancingJob);
+				Dependencies.Add(*DependentJob);
 			}
 		};
 
@@ -3255,8 +3276,8 @@ void FBlueprintCompilationManagerImpl::ReinstanceBatch(TArray<FReinstancingJob>&
 
 				TArray<UClass*> ClassesOfArchetypeOuterChain;
 				FObjectInstancingGraph PrePopulatedInstancingGraph;
-				const bool bUsePrePopulatedInstancingGraph = FBlueprintCompileReinstancer::PrePopulateInstancingGraphForArchetype(GraphCache, PrePopulatedInstancingGraph, OldInstance, Template, &OldArchetypeToNewArchetype);
-				if (bUsePrePopulatedInstancingGraph)
+				FObjectInstancingGraph* InstancingGraph = FBlueprintCompileReinstancer::PrePopulateInstancingGraphForArchetype(GraphCache, PrePopulatedInstancingGraph, OldInstance, Template, &OldArchetypeToNewArchetype);
+				if (InstancingGraph || FOverridableManager::Get().IsEnabled(OldInstance))
 				{
 					// Make sure the old archetype has all it references patched up before using copying
 					FArchiveReplaceObjectRef<UObject> ReplaceInOldInstanceAr(OldInstance, *OldToNewTemplatesForClass);
@@ -3288,7 +3309,7 @@ void FBlueprintCompilationManagerImpl::ReinstanceBatch(TArray<FReinstancingJob>&
 				// reconstruct
 				FMakeClassSpawnableOnScope TemporarilySpawnable(NewClass);
 
-				UObject* NewArchetype = NewObject<UObject>(OriginalOuter, NewClass, OriginalName, OriginalFlags & RF_Reinst, Template, false, bUsePrePopulatedInstancingGraph ? &PrePopulatedInstancingGraph : nullptr);
+				UObject* NewArchetype = NewObject<UObject>(OriginalOuter, NewClass, OriginalName, OriginalFlags & RF_Reinst, Template, false, InstancingGraph);
 
 				OldArchetypeToNewArchetype.Add(OldInstance, NewArchetype);
 				OldToNewTemplatesForClass->Add(OldInstance, NewArchetype);

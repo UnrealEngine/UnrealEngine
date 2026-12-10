@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "AndroidDeviceProfileSelectorModule.h"
 #include "AndroidDeviceProfileSelector.h"
@@ -221,7 +222,8 @@ const EShaderPlatform FAndroidDeviceProfileSelectorModule::GetPreviewShaderPlatf
 	FString ProfileName = ANDROID_DEFAULT_DEVICE_PROFILE_NAME;
 	ProfileName = FAndroidDeviceProfileSelector::FindMatchingProfile(ProfileName);
 	EShaderPlatform ParentShaderPlatform = SP_OPENGL_ES3_1_ANDROID;
-	TMap<FName, FString> DeviceProfileCVars = UDeviceProfileManager::Get().GatherDeviceProfileCVars(ProfileName, UDeviceProfileManager::EDeviceProfileMode::DPM_CacheValues);
+	UDeviceProfileManager::FGatherCVarsContext Context(&ProfileName, UDeviceProfileManager::EDeviceProfileMode::DPM_CacheValues, FConfigCacheIni::ForPlatform(FName("Android")));
+	TMap<FName, FString> DeviceProfileCVars = UDeviceProfileManager::Get().GatherDeviceProfileCVars(Context);
 	if (const FString* DisableVulkanSupport = DeviceProfileCVars.Find(TEXT("r.Android.DisableVulkanSupport")))
 	{
 		bool bIsDisableVulkanSupport = FCString::Atoi(**DisableVulkanSupport) == 1;
@@ -338,4 +340,9 @@ void FAndroidDeviceProfileSelectorModule::SetSelectorProperties(const TMap<FStri
 		ConstrainedAspectRatio = float(ResolutionY) / float(ResolutionX);
 	}
 	FAndroidDeviceProfileSelector::SetSelectorProperties(SelectorPropertiesIn);
+}
+
+TMap<FString, FString> FAndroidDeviceProfileSelectorModule::GetSelectorProperties() const
+{
+	return FAndroidDeviceProfileSelector::GetSelectorProperties();
 }

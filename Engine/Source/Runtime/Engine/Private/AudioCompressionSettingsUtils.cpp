@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "AudioCompressionSettingsUtils.h"
 #include "AudioStreamingCache.h"
@@ -17,6 +18,7 @@
 #endif
 
 #include "Misc/ConfigCacheIni.h"
+#include "Templates/UniquePtr.h"
 
 static float CookOverrideCachingIntervalCvar = 60.0f;
 FAutoConsoleVariableRef CVarCookOverrideCachingIntervalCVar(
@@ -252,47 +254,17 @@ static bool PlatformSupportsCompressionOverrides(const TCHAR* PlatformName=nullp
 
 static FCriticalSection CookOverridesCriticalSection;
 
-static FPlatformAudioCookOverrides& GetCacheableOverridesByPlatform(const TCHAR* InPlatformName, bool& bNeedsToBeInitialized)
-{
-	FScopeLock ScopeLock(&CookOverridesCriticalSection);
-
-	// registry of overrides by platform name, for cooking, etc that may need multiple platforms worth
-	static TMap<FString, FPlatformAudioCookOverrides> OverridesByPlatform;
-
-	// make sure we don't reallocate the memory later
-	if (OverridesByPlatform.Num() == 0)
-	{
-		// give enough space for all known platforms
-		OverridesByPlatform.Reserve(FDataDrivenPlatformInfoRegistry::GetNumDataDrivenIniFiles());
-	}
-
-	FString PlatformName = GetCookOverridePlatformName(InPlatformName);
-	// return one, or make one
-	FPlatformAudioCookOverrides* ExistingOverrides = OverridesByPlatform.Find(PlatformName);
-	if (ExistingOverrides != nullptr)
-	{
-		bNeedsToBeInitialized = false;
-		return *ExistingOverrides;
-	}
-
-	bNeedsToBeInitialized = true;
-	return OverridesByPlatform.Add(PlatformName, FPlatformAudioCookOverrides());
-}
-
 void FPlatformCompressionUtilities::RecacheCookOverrides()
 {
 	if (PlatformSupportsCompressionOverrides())
 	{
-		FScopeLock ScopeLock(&CookOverridesCriticalSection);
-		bool bNeedsToBeInitialized;
-		CacheAudioCookOverrides(GetCacheableOverridesByPlatform(nullptr, bNeedsToBeInitialized));
+		GetCookOverrides(nullptr, true /* bForceRecache */);
 	}
 }
 
 const FPlatformAudioCookOverrides* FPlatformCompressionUtilities::GetCookOverrides(const TCHAR* PlatformName, bool bForceRecache)
 {
-	bool bNeedsToBeInitialized;
-	FPlatformAudioCookOverrides& Overrides = GetCacheableOverridesByPlatform(PlatformName, bNeedsToBeInitialized);
+	bool bRecache = bForceRecache;
 
 #if WITH_EDITOR
 	// In editor situations, the settings can change at any time, so we need to retrieve them.
@@ -305,19 +277,41 @@ const FPlatformAudioCookOverrides* FPlatformCompressionUtilities::GetCookOverrid
 
 		if (bForceRecache || TimeSinceLastCache > CookOverrideCachingIntervalCvar)
 		{
-			bNeedsToBeInitialized = true;
+			bRecache = true;
 			LastCacheTime = CurrentTime;
 		}
 	}
 #endif
-	
-	if (bNeedsToBeInitialized)
+
+	// Callers keep the pointers this returns and read them without the lock, so overrides are built completely before
+	// they're published and are never modified or freed afterwards; a changed setting publishes a new copy instead.
+	// Both guarded by CookOverridesCriticalSection.
+	static TMap<FString, const FPlatformAudioCookOverrides*> PublishedOverrides;
+	static TArray<TUniquePtr<FPlatformAudioCookOverrides>> OverridesStorage;
+
+	const FString OverridesPlatformName = GetCookOverridePlatformName(PlatformName);
+	FScopeLock ScopeLock(&CookOverridesCriticalSection);
+	const FPlatformAudioCookOverrides* Published = PublishedOverrides.FindRef(OverridesPlatformName);
+
+	if (Published == nullptr || bRecache)
 	{
-		FScopeLock ScopeLock(&CookOverridesCriticalSection);
-		CacheAudioCookOverrides(Overrides, PlatformName);
+		TUniquePtr<FPlatformAudioCookOverrides> Overrides = MakeUnique<FPlatformAudioCookOverrides>();
+		CacheAudioCookOverrides(*Overrides, PlatformName);
+
+		// Every member is part of the hash suffix, so equal suffixes mean nothing changed.
+		FString PublishedSuffix;
+		FString NewSuffix;
+		FPlatformAudioCookOverrides::GetHashSuffix(Published, PublishedSuffix);
+		FPlatformAudioCookOverrides::GetHashSuffix(Overrides.Get(), NewSuffix);
+		if (Published == nullptr || PublishedSuffix != NewSuffix)
+		{
+			Published = Overrides.Get();
+			PublishedOverrides.Add(OverridesPlatformName, Published);
+			OverridesStorage.Add(MoveTemp(Overrides));
+		}
 	}
 
-	return &Overrides;
+	return Published;
 }
 
 const FAudioStreamCachingSettings& FPlatformCompressionUtilities::GetStreamCachingSettingsForCurrentPlatform()

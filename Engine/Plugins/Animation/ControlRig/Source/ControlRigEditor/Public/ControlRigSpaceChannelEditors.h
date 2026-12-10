@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -48,6 +49,10 @@ struct FControlRigSpaceChannelHelpers
 	static void SequencerSpaceChannelKeyDeleted(UControlRig* ControlRig, ISequencer* Sequencer, FName ControlName, FMovieSceneControlRigSpaceChannel* Channel, UMovieSceneControlRigParameterSection* SectionToKey, FFrameNumber TimeOfDeletion);
 	static UMovieSceneControlRigParameterSection* GetControlRigSection(ISequencer* Sequencer, const UControlRig* ControlRig);
 	static void CompensateIfNeeded(UControlRig* ControlRig, ISequencer* Sequencer, UMovieSceneControlRigParameterSection* Section, const TOptional<FFrameNumber>& Time, bool bCompPreviousTick);
+	// Re-project the control's keys at the given frames from one space into another, preserving each frame's world
+	// pose. Used when a space switch moves over stationary keys.
+	static void RecompensateFramesIntoSpace(UControlRig* ControlRig, ISequencer* Sequencer, FName ControlName, UMovieSceneControlRigParameterSection* Section,
+		const TArray<FFrameNumber>& Frames, const FMovieSceneControlRigSpaceBaseKey& CaptureSpace, const FMovieSceneControlRigSpaceBaseKey& TargetSpace);
 	static FSpaceChannelAndSection FindSpaceChannelAndSectionForControl(UControlRig* ControlRig, FName ControlName, ISequencer* Sequencer, bool bCreateIfNeeded);
 	static void SequencerBakeControlInSpace(UControlRig* ControlRig, ISequencer* Sequencer, FMovieSceneControlRigSpaceChannel* Channel, UMovieSceneSection* SectionToKey,
 		URigHierarchy* RigHierarchy, const FRigElementKey& ControlKey, FRigSpacePickerBakeSettings InSettings);
@@ -64,6 +69,11 @@ struct FControlRigSpaceChannelHelpers
 	static TPair<FRigControlElement*, FChannelMapInfo*> GetControlAndChannelInfo(UControlRig* ControlRig, UMovieSceneControlRigParameterSection* Section, FName ControlName);
 	// retrieve the number of float channels based on the control type.
 	static int32 GetNumFloatChannels(const ERigControlType InControlType);
+
+	// Offset (from the control's first float channel) of the translation/rotation X channel for this control type, or INDEX_NONE if absent.
+	// Translation: 0 for Position/Transform/EulerTransform/TransformNoScale. Rotation: 0 for Rotator, 3 for Transform/EulerTransform/TransformNoScale.
+	static int32 GetTranslationChannelOffset(const ERigControlType InControlType);
+	static int32 GetRotationChannelOffset(const ERigControlType InControlType);
 };
 
 //template specialization

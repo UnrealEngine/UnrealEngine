@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 // uLang Compiler Public API
 
 #include "uLang/Semantics/ScopedAccessLevelType.h"
@@ -12,10 +13,13 @@ namespace uLang
     //=======================================================================================
 
     CScopedAccessLevelDefinition::CScopedAccessLevelDefinition(TOptional<CSymbol> ClassName, CScope& EnclosingScope)
-        : CClassDefinition(ClassName.IsSet()?*ClassName:CSymbol(), EnclosingScope, EnclosingScope.GetProgram()._scopedClass)
+        : CClass(EClassKind::Class, EnclosingScope,
+            ClassName.IsSet() ? *ClassName : CSymbol(),
+            EnclosingScope.GetProgram()._scopedClass, {}, EffectSets::ClassAndInterfaceDefault, this)
         , _IsAnonymous(!ClassName.IsSet())
     {
-        _bHasCyclesBroken = true;
+        // Built directly with _scopedClass as its fixed superclass, so its inheritance is final here.
+        SetInheritanceInitialized();
     }
 
     // CDefinition interface

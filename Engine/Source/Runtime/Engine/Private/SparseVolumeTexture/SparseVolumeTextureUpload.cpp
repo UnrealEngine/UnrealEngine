@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "SparseVolumeTextureUpload.h"
 #include "SparseVolumeTextureUtility.h"
@@ -282,7 +283,7 @@ void FTileUploader::ResourceUploadTo(FRDGBuilder& GraphBuilder, const TRefCountP
 
 			FSparseVolumeTextureUpdateFromSparseBufferCS::FPermutationDomain CSPermutationDomain;
 			CSPermutationDomain.Set<FSparseVolumeTextureUpdateFromSparseBufferCS::FTextureUpdateMask>(TextureUpdateMask);
-			auto ComputeShader = GetGlobalShaderMap(GMaxRHIFeatureLevel)->GetShader<FSparseVolumeTextureUpdateFromSparseBufferCS>(CSPermutationDomain);
+			auto ComputeShader = GetGlobalShaderMap(GMaxRHIShaderPlatform)->GetShader<FSparseVolumeTextureUpdateFromSparseBufferCS>(CSPermutationDomain);
 	
 			int32 NumUploadedTiles = 0;
 			int32 NumUploadedVoxelsA = 0;
@@ -473,7 +474,7 @@ void FPageTableUpdater::Apply(FRDGBuilder& GraphBuilder)
 		if (NumWrittenUpdates > 0)
 		{
 			const bool bAsyncCompute = UseAsyncComputeForStreaming();
-			auto ComputeShader = GetGlobalShaderMap(GMaxRHIFeatureLevel)->GetShader<FSparseVolumeTextureUpdatePageTableCS>();
+			auto ComputeShader = GetGlobalShaderMap(GMaxRHIShaderPlatform)->GetShader<FSparseVolumeTextureUpdatePageTableCS>();
 
 			// Register page table textures with RDG and set it to internal access mode
 			for (const FBatch& Batch : Batches)

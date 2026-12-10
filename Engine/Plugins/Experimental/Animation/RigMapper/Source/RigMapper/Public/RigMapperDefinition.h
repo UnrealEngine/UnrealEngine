@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -13,6 +14,7 @@
 
 class FJsonObject;
 class FJsonValue;
+class USkeletalMesh;
 class URigMapperLinkedDefinitions;
 class UEdGraph;
 
@@ -111,7 +113,7 @@ struct FRigMapperValidationContext
 	bool HasErrors() const { return GetErrorCount() > 0; }
 	bool HasWarnings() const { return GetWarningCount() > 0; }
 
-	// Flush all messages to UE_LOG
+	// Flush all messages to UE_LOGF
 	UE_API void LogAll() const;
 };
 
@@ -220,6 +222,12 @@ public:
 		}
 	}
 
+	/**
+	 * Number of leading operands the evaluator can read. Operands past the operation's maximum are never read, and
+	 * Multiply and Divide stop once their running result is nearly zero, which constant leading operands can fix.
+	 */
+	UE_API int32 GetEvaluatedInputCount() const;
+
 	static int32 GetMaxInputCount(ERigMapperMathOperation Op)
 	{
 		switch (Op)
@@ -288,7 +296,7 @@ public:
 
 	virtual ERigMapperFeatureType GetFeatureType() const override { return ERigMapperFeatureType::Multiply; }
 
-	UE_API virtual void GetInputs(TArray<FString>& OutInputs) const override { OutInputs = Inputs; }
+	virtual void GetInputs(TArray<FString>& OutInputs) const override { OutInputs = Inputs; }
 
 	UE_API virtual bool BakeInput(URigMapperLinkedDefinitions* LinkedDefinitions, int32 DefinitionIndex, FBakedInput& OutBakedInput, FRigMapperValidationContext* OutContext = nullptr) const override;
 
@@ -331,7 +339,7 @@ struct FRigMapperWsFeature : public FRigMapperFeature
 	GENERATED_BODY()
 
 public:
-	UPROPERTY()
+	UPROPERTY(BlueprintReadOnly, Category="Animation|Rig Mapper")
 	TMap<FString, double> Inputs;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Animation|Rig Mapper", meta=(DisplayPriority=1))
@@ -419,7 +427,7 @@ public:
 
 	UE_API virtual bool BakeInput(URigMapperLinkedDefinitions* LinkedDefinitions, int32 DefinitionIndex, FBakedInput& OutBakedInput, FRigMapperValidationContext* OutContext = nullptr) const override;
 
-	UE_API virtual bool ContainsInput(const FString& InInput) const override { return Input == InInput; };
+	virtual bool ContainsInput(const FString& InInput) const override { return Input == InInput; };
 
 	static UE_API bool BakeKeys(const FRigMapperSdkFeature& InSdk, const FRigMapperSdkFeature& OutSdk, TArray<FRigMapperSdkKey>& BakedKeys);
 
@@ -453,6 +461,15 @@ public:
 	
 	UE_API bool IsValid(const TArray<FString>& InputNames, bool bWarn = false, FRigMapperValidationContext* OutContext = nullptr) const;
 
+	/**
+	 * Finds a feature that depends on itself, directly or through other features. Evaluation and baking
+	 * recurse through feature inputs, so a cycle would overflow the stack. Names compare case-insensitively,
+	 * matching how the evaluator resolves them.
+	 * @param OutCycle	The features along the first cycle found, starting and ending with the same name.
+	 * @return True if a cycle was found.
+	 */
+	UE_API bool FindDependencyCycle(TArray<FString>& OutCycle) const;
+
 	UE_API void Empty();
 	
 	UE_API FRigMapperFeature* Find(const FString& FeatureName, ERigMapperFeatureType& OutFeatureType);
@@ -478,6 +495,11 @@ public:
 	// Delegate to notify listeners that the definition is modified (features added or deleted)
 	FOnRigMapperDefinitionUpdated OnRigMapperDefinitionUpdated;
 
+#if WITH_EDITOR
+	/** Notifies preview tools that either persisted preview mesh path changed. */
+	FSimpleMulticastDelegate OnPreviewMeshesChanged;
+#endif
+
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Animation|Rig Mapper")
 	TArray<FString> Inputs;
 
@@ -494,14 +516,34 @@ public:
 	bool bValidated = false;
 
 #if WITH_EDITORONLY_DATA
+	/** Meshes selected by the editor preview. These are intentionally excluded from JSON and content hashing. */
+	UPROPERTY(EditAnywhere, Category="Animation|Rig Mapper")
+	TSoftObjectPtr<USkeletalMesh> SourceSkeletalMesh;
+
+	UPROPERTY(EditAnywhere, Category="Animation|Rig Mapper")
+	TSoftObjectPtr<USkeletalMesh> TargetSkeletalMesh;
+
 	/** Graph used by the definition editor. */
 	UPROPERTY()
 	TObjectPtr<UEdGraph> EditorGraph;
+
+	/**
+	 * Advanced, outside undo, each time the editor graph overwrites this definition to resolve a sync conflict.
+	 * Transactions still capture it, so undoing an edit made before that restores an older value: the editor
+	 * graph then knows the restored content predates the resolution and must not be rebuilt from it.
+	 * Transient: only compared within an editor session.
+	 */
+	UPROPERTY(Transient)
+	int32 EditorGraphKeepEpoch = 0;
 #endif
 	
 private:
 	UPROPERTY()
 	FString JsonSource;
+
+	// Serializes content to JSON without the validity gate. ExportAsJsonString refuses to export an
+	// invalid definition; ComputeContentHash must still distinguish one invalid definition from another.
+	void WriteAsJsonString(FString& OutJsonString) const;
 
 public:
 	UFUNCTION(BlueprintCallable, Category="Animation|Rig Mapper")
@@ -515,6 +557,16 @@ public:
 
 	UFUNCTION(BlueprintCallable, Category="Animation|Rig Mapper")
 	UE_API bool ExportAsJsonFile(const FFilePath& JsonFilePath) const;
+
+	/**
+	 * Hash over the full definition content, computed from the JSON serialization. The definition
+	 * editor graph uses it to detect content changed outside the graph (bake, JSON import) since the
+	 * graph was last built from or applied to this definition.
+	 *
+	 * Deliberately NOT gated on IsDefinitionValid: two different invalid definitions must still hash
+	 * differently, or the graph sync treats them as identical (both 0) and silently skips the rebuild.
+	 */
+	UE_API uint32 ComputeContentHash() const;
 
 	UFUNCTION(BlueprintCallable, Category = "Animation|Rig Mapper")
 	UE_API bool LoadInputsFromSkeletalMesh(const TArray<FName>& InNewInputCurves);
@@ -544,19 +596,53 @@ private:
 	bool LoadNullOutputsFromJsonObject(const TSharedPtr<FJsonObject>& JsonObject);
 	void SetDefinitionValid(bool bValid);
 
+public:
+	/**
+	 * Advances each time the definition is cleared from the rig mapper cache, which every content edit does,
+	 * including a JSON reload at runtime. Live anim nodes compare it to rebuild their mapping: the validated state
+	 * cannot tell them, as an edit can be validated again before the node next updates.
+	 */
+	uint32 GetCacheRevision() const
+	{
+		return CacheRevision;
+	}
+
+private:
+	friend class FRigMapperDefinitionsSingleton;
+	/** Mutable because the cache is cleared through const definitions. */
+	mutable uint32 CacheRevision = 0;
+	/**
+	 * Content hash at the last Validate, so validating unchanged content does not make anim nodes rebuild. Reset when
+	 * the cache is cleared, as the next compile may then come from other content. Mutable for that reason.
+	 */
+	mutable TOptional<uint32> ValidatedContentHash;
+	/**
+	 * Content hash the cached mapping was compiled from, as a direct edit can be compiled without being validated.
+	 * Validating other content then clears the cache. Editor only; mutable as it is set when compiling a const definition.
+	 */
+	mutable TOptional<uint32> CompiledContentHash;
+
 #if WITH_EDITOR
 public:
 	/**
 	 * Only clears definition from the cache.
 	 */
 	UE_API virtual void InvalidateCache();
+	UE_API virtual void PreEditUndo() override;
+	UE_API virtual void PostEditUndo() override;
 	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 	/**
 	 * Similar to PostEditChangeProperty but for Definition editor graph wrapper changes.
 	 */
 	UE_API virtual void BroadcastDefinitionModified();
 
-private:	
+private:
+	uint32 PreEditUndoContentHash = 0;
+	FSoftObjectPath PreEditUndoSourceMeshPath;
+	FSoftObjectPath PreEditUndoTargetMeshPath;
+	bool bHandlingUndoRedo = false;
+	bool bUndoPreviewMeshChangeBroadcast = false;
+
 	UE_API virtual EDataValidationResult IsDataValid(FDataValidationContext& Context) const override;
 #endif
 	
@@ -590,13 +676,42 @@ public:
 
 	UFUNCTION(BlueprintCallable, Category="Animation|Rig Mapper")
 	UE_API bool AreLinkedDefinitionsValid() const;
-	UE_API bool AreLinkedDefinitionsValid(FRigMapperValidationContext* OutContext) const;
+	/**
+	 * @param bForce Recheck every definition's content instead of trusting a definition that validated before.
+	 * @param bWarn Also report each definition's warnings, such as a high total weight.
+	 */
+	UE_API bool AreLinkedDefinitionsValid(FRigMapperValidationContext* OutContext, bool bForce = false, bool bWarn = false) const;
 
 	UE_API bool GetBakedInputRec(const FString& InputName, const int32 DefinitionIndex, FRigMapperFeature::FBakedInput& OutBakedInput, bool& bOutMissingIsNotNullOutput, FRigMapperValidationContext* OutContext);
+	/** Name of the baked copy of a source feature, kept distinct from the baked definition's raw input names. */
+	UE_API FString MakeBakedFeatureName(const FString& FeatureName, int32 DefinitionIndex) const;
 	UE_API void LogAll(const FRigMapperValidationContext& InContext) const;
 
 private:
+	bool GetBakedInputRecUncached(const FString& InputName, const int32 DefinitionIndex, FRigMapperFeature::FBakedInput& OutBakedInput, bool& bOutMissingIsNotNullOutput, FRigMapperValidationContext* OutContext);
 	bool AddBakedInputFeature(const TSharedPtr<FRigMapperFeature>& Feature) const;
+
+	struct FBakedInputMemo
+	{
+		bool bInProgress = true;
+		bool bBaked = false;
+		FRigMapperFeature::FBakedInput BakedInput;
+	};
+	/**
+	 * Each input the running BakeDefinitions has baked, by name and layer. A feature several drivers share is baked
+	 * once, and its sub-feature list holds each feature once, so baking stays polynomial in the size of the chain
+	 * instead of growing with the number of paths through it. Empty outside BakeDefinitions.
+	 */
+	TMap<TPair<FString, int32>, FBakedInputMemo> BakedInputMemos;
+	bool bBakingDefinitions = false;
+	/** Set when the running BakeDefinitions reaches an input that depends on itself; the whole bake then fails. */
+	bool bBakeFoundCycle = false;
+	/**
+	 * Set when the running BakeDefinitions reaches a product too large to flatten. Like a cycle it fails the whole bake:
+	 * a weighted sum skipping that product would bake into a mapping that silently differs.
+	 */
+	bool bBakeExceededOperandLimit = false;
+	friend struct FRigMapperMultiplyFeature;
 	
 	void AddBakedInputs(const TArray<FRigMapperFeature::FBakedInput>& BakedInputs, const TArray<int32>& BakedOutputIndices, const TArray<TPair<FString, FString>>& PairedOutputs) const;
 	// todo: helper functions to bake to new / existing asset

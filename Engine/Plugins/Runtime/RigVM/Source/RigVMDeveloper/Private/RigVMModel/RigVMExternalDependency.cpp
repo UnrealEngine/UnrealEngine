@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "RigVMModel/RigVMExternalDependency.h"
 
@@ -62,7 +63,7 @@ void IRigVMExternalDependencyManager::CollectExternalDependencies(TArray<FRigVME
 	check(InHeader);
 	if(InCategory == RigVMGraphFunctionCategory)
 	{
-		OutDependencies.AddUnique({InHeader->LibraryPointer.GetLibraryNodePath(), InCategory});
+		OutDependencies.AddUnique({InHeader->LibraryPointer.GetLibraryNodePathString(), InCategory});
 	}
 	for(const FRigVMGraphFunctionArgument& Argument : InHeader->Arguments)
 	{

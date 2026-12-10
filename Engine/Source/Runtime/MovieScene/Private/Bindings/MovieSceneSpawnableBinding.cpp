@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Bindings/MovieSceneSpawnableBinding.h"
 #include "MovieSceneSpawnRegister.h"
@@ -168,7 +169,7 @@ void UMovieSceneSpawnableBindingBase::SetupDefaults(UObject* SpawnedObject, FGui
 		UMovieSceneBoolSection* SpawnSection = Cast<UMovieSceneBoolSection>(SpawnTrack->CreateNewSection());
 		SpawnSection->GetChannel().SetDefault(true);
 		SpawnSection->SetRange(TRange<FFrameNumber>::All());
-		SpawnTrack->AddSection(*SpawnSection);
+		SpawnTrack->UMovieSceneTrack::AddSection(*SpawnSection);
 		SpawnTrack->SetObjectId(ObjectBindingId);
 	}
 }

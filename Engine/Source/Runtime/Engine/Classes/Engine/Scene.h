@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 //===============================s==============================================
 // Scene - script exposed scene enums
@@ -73,9 +74,13 @@ enum ETemperatureMethod : int
 UENUM()
 enum class ETonemappingMethod : uint8
 {
-	Filmic UMETA(DisplayName = "Filmic"),
-	StandardACES UMETA(DisplayName = "Standard ACES", ToolTip = "Film settings do not apply to this method."),
-	MAX,
+	/* Use the Tone Curve selected in Project Settings under Engine > Rendering > Default Settings. */
+	Default = 2 UMETA(DisplayName = "Project Default"),
+	/* Uses Unreal Engine's Filmic tone curve. Slope, Toe, Shoulder, Black Clip, and White Clip adjust this curve. */
+	Filmic = 0 UMETA(DisplayName = "Filmic"),
+	/* Uses the standard ACES 2.0 output transform by default. Film Slope, Toe, Shoulder, Black Clip, and White Clip currently do not apply. Set r.HDR.Aces.Version to 1 to use the standard ACES 1.3 output transform. */
+	StandardACES = 1 UMETA(DisplayName = "Standard ACES"),
+	MAX = 3,
 };
 
 
@@ -113,7 +118,7 @@ UENUM()
 enum class ETranslucencyType : uint8
 {
 	Raster = 0		 UMETA(DisplayName = "Raster"),
-	RayTraced_Deprecated UE_DEPRECATED(5.6, "Use RayTraced instead") = 1 UMETA(DisplayName = "Legacy Ray Tracing (Deprecated)", ToolTip = "The legacy Ray Tracing Translucency Method is deprecated, use Ray Traced instead"),
+	RayTraced_Deprecated UE_DEPRECATED(5.6, "Use RayTraced instead") = 1 UMETA(DisplayName = "Legacy Ray Tracing (Deprecated)", ToolTip = "The legacy Ray Tracing Translucency Method is deprecated, use Ray Traced instead. Requires r.RayTracing.Translucency.Supported=1 cvar."),
 	RayTracing UE_DEPRECATED(5.6, "Use RayTraced instead") = 1 UMETA(Hidden),
 	RayTraced = 2 UMETA(DisplayName = "Ray Traced")
 };
@@ -1593,7 +1598,7 @@ struct FPostProcessSettings
 	UPROPERTY(interp, BlueprintReadWrite, Category = "Color Grading|Misc", meta = (ClampMin = "0.0", UIMax = "1.0", editcondition = "bOverride_ToneCurveAmount"))
 	float ToneCurveAmount;
 
-	/** Controls the method of tonemapping. */
+	/** Controls the method of tonemapping. Defaults to the project's Tone Curve (Project Settings > Engine > Rendering > Default Settings). */
 	UPROPERTY(interp, BlueprintReadWrite, Category="Film", meta=(editcondition = "bOverride_TonemappingMethod", DisplayName = "Method"))
 	ETonemappingMethod TonemappingMethod;
 	/** Controls the overall steepness of the tonemapper curve.  Larger values increase scene contrast and smaller values reduce contrast. */
@@ -2275,7 +2280,7 @@ struct FPostProcessSettings
 	UPROPERTY(interp, BlueprintReadWrite, Category = "Rendering Features|Ambient Occlusion", AdvancedDisplay, meta = (ClampMin = "0.0", UIMax = "0.5", editcondition = "bOverride_AmbientOcclusionTemporalBlendWeight", DisplayName = "Temporal Blend Weight"))
 	float AmbientOcclusionTemporalBlendWeight;
 
-	/** Enables ray tracing ambient occlusion. */
+	/** Enables ray tracing ambient occlusion (Deprecated, requires r.RayTracing.AmbientOcclusion.Supported=1 to enable). */
 	UPROPERTY(interp, EditAnywhere, BlueprintReadWrite, Category = "Rendering Features|Ray Tracing Ambient Occlusion", meta = (editcondition = "bOverride_RayTracingAO", DisplayName = "Enabled"))
 	uint32 RayTracingAO : 1;
 
@@ -2367,7 +2372,7 @@ struct FPostProcessSettings
 	UPROPERTY(interp, EditAnywhere, BlueprintReadWrite, Category="Lens|Mobile Depth of Field", meta=(UIMin = "0.0", UIMax = "10000.0", editcondition = "bOverride_DepthOfFieldNearTransitionRegion", DisplayName = "Near Transition Region"))
 	float DepthOfFieldNearTransitionRegion;
 
-	/** To define the width of the transition region next to the focal region on the near side (cm) */
+	/** To define the width of the transition region next to the focal region on the far side (cm) */
 	UPROPERTY(interp, EditAnywhere, BlueprintReadWrite, Category="Lens|Mobile Depth of Field", meta=(UIMin = "0.0", UIMax = "10000.0", editcondition = "bOverride_DepthOfFieldFarTransitionRegion", DisplayName = "Far Transition Region"))
 	float DepthOfFieldFarTransitionRegion;
 

@@ -1,4 +1,5 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "OptimusComponentSource.h"
 
@@ -74,7 +75,8 @@ FName UOptimusComponentSourceBinding::GetPrimaryBindingName()
 
 UOptimusDeformer* UOptimusComponentSourceBinding::GetOwningDeformer() const
 {
-	const UOptimusComponentSourceBindingContainer* Container = CastChecked<UOptimusComponentSourceBindingContainer>(GetOuter());
+	// the binding is moved to the transient package when it is removed, so the outer is not always a container
+	const UOptimusComponentSourceBindingContainer* Container = Cast<UOptimusComponentSourceBindingContainer>(GetOuter());
 	return Container ? CastChecked<UOptimusDeformer>(Container->GetOuter()) : nullptr;
 }
 
@@ -143,8 +145,10 @@ void UOptimusComponentSourceBinding::PostEditUndo()
 
 	if (BindingNameForUndo != BindingName)
 	{
-		const UOptimusDeformer *Deformer = GetOwningDeformer();
-		Deformer->Notify(EOptimusGlobalNotifyType::ComponentBindingRenamed, this);
+		if (const UOptimusDeformer* Deformer = GetOwningDeformer())
+		{
+			Deformer->Notify(EOptimusGlobalNotifyType::ComponentBindingRenamed, this);
+		}
 	}
 }
 #endif

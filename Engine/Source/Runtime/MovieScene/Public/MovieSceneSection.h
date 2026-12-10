@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -44,6 +45,7 @@ class IMovieScenePlayer;
 class UMovieSceneEntitySystemLinker;
 class UObject;
 class UMovieSceneTrack;
+class FMovieSceneClipboard;
 enum class ECookOptimizationFlags;
 struct FEasingComponentData;
 struct FFrame;
@@ -233,6 +235,13 @@ enum class EMovieSceneTransformChannel : uint32
 	Weight = 0x200,
 
 	All = Translation | Rotation | Scale | Weight,
+};
+
+/** A channel a section creates for a paste, and the metadata group the channel proxy puts it in. */
+struct FMovieSceneChannelToCreate
+{
+	FName ChannelName;
+	FName GroupName;
 };
 
 /**
@@ -590,13 +599,19 @@ public:
 	 */
 	virtual MOVIESCENE_API void InitialPlacementOnRow(const TArray<UMovieSceneSection*>& Sections, FFrameNumber InStartTime, int32 InDuration, int32 InRowIndex);
 
-	/** Whether or not this section is active. */
+	/**
+	 * Whether or not this section is active. This affects this section only; deactivating a row of the Sequencer
+	 * outliner together with what it shows below goes through the outliner of an open Sequencer.
+	 */
 	UFUNCTION(BlueprintCallable, Category = "Sequencer|Section")
 	void SetIsActive(bool bInIsActive) { if (TryModify()) { bIsActive = bInIsActive; } }
 	UFUNCTION(BlueprintPure, Category = "Sequencer|Section")
 	bool IsActive() const { return bIsActive; }
 
-	/** Whether or not this section is locked. */
+	/**
+	 * Whether or not this section is locked. This locks this section only; locking a row of the Sequencer outliner
+	 * together with what it shows below goes through the outliner of an open Sequencer.
+	 */
 	UFUNCTION(BlueprintCallable, Category = "Sequencer|Section")
 	void SetIsLocked(bool bInIsLocked) { Modify(); bIsLocked = bInIsLocked; }
 	UFUNCTION(BlueprintPure, Category = "Sequencer|Section")
@@ -709,6 +724,35 @@ public:
 
 #if WITH_EDITOR
 	MOVIESCENE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+
+	/**
+	 * Returns the channels this section creates for a paste of Clipboard.
+	 *
+	 * ChannelName equals the name of one clipboard key track, so the created channel is that key track's destination.
+	 * GroupName is the metadata group of the created channel, so the outliner shows it under the category node of that name.
+	 */
+	virtual TArray<FMovieSceneChannelToCreate> GetChannelsToCreateForPaste(const FMovieSceneClipboard& Clipboard) const
+	{
+		return TArray<FMovieSceneChannelToCreate>();
+	}
+
+	/**
+	 * Creates the channels named in ChannelNames and rebuilds the channel proxy. Undo removes the channels.
+	 *
+	 * @return The names of the channels this call created. A name whose channel already existed is left out.
+	 */
+	virtual TArray<FName> CreateChannelsForPaste(TConstArrayView<FName> ChannelNames)
+	{
+		return TArray<FName>();
+	}
+
+	/**
+	 * Removes the channels named in ChannelNames and rebuilds the channel proxy. ChannelNames holds names that
+	 * CreateChannelsForPaste returned. A channel that holds a key is kept.
+	 */
+	virtual void RemoveChannelsForPaste(TConstArrayView<FName> ChannelNames)
+	{
+	}
 
 	MOVIESCENE_API virtual void PostPaste();
 #endif

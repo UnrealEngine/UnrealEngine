@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -49,7 +50,7 @@ public:
 	void SetPropertiesFromCell(const FDMXCell& Cell, const int32 InUniverseID, const int32 InStartingChannel);
 
 	/** Sorts the array of Elements by their starting address */
-	void SortElementsByStartingAddress() const;
+	void SortElementsByStartingAddress();
 
 	/** Gets ID index of this Matrix Cell */
 	int32 GetCellID() const { return CellID; }

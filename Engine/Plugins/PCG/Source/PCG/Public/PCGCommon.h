@@ -1,10 +1,12 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
 #include "PCGPointPropertiesTraits.h"
 
 #include "PerQualityLevelProperties.h"
+#include "RHIDefinitions.h"
 #include "Async/LockTags.h"
 #include "Async/Mutex.h"
 #include "Async/RecursiveMutex.h"
@@ -25,6 +27,7 @@ class IPCGElement;
 class IPCGGraphExecutionSource;
 class UPCGComponent;
 class UPCGGraph;
+class UPCGNode;
 struct FPCGContext;
 struct FPCGStack;
 struct FPCGStackContext;
@@ -154,6 +157,12 @@ namespace PCGLog
 {
 	/** Returns the component's owner name. In the case of commandlets, owner full object path will be returned. */
 	FString GetExecutionSourceName(const IPCGGraphExecutionSource* InExecutionSource, bool bUseLabel = false, FString InDefaultName = TEXT("MISSINGOWNER"));
+
+	/**
+	 * Returns a useful display name for a node, usable from non-editor builds.
+	 * Order: user-authored title -> generated title (e.g. CustomHLSL function name, LandscapeGrassType ref) -> class name with PCG/Settings stripped.
+	 */
+	PCG_API FString GetNodeName(const UPCGNode* InNode);
 }
 
 namespace PCGPinIdHelpers
@@ -975,6 +984,14 @@ namespace PCGLevelToAssetConstants
 #else
 #define PCG_PROFILING_ENABLED 0
 #endif
+#endif
+
+#if HAS_GPU_STATS && PCG_PROFILING_ENABLED
+/** GPU timing payload fulfilled by FPCGGPUTimingStat::OnTimingResults from the GPU profiler's end-of-pipe callback. */
+struct FPCGGPUTimingData
+{
+	double BusyMs = 0.0;
+};
 #endif
 
 #undef UE_API

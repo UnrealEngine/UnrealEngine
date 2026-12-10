@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Components/DisplayClusterPreviewShareComponent.h"
 #include "Render/Viewport/DisplayClusterViewportManager.h"
@@ -332,6 +333,12 @@ void UDisplayClusterPreviewShareComponent::CloseAllMedia()
 
 void UDisplayClusterPreviewShareComponent::RestoreDefaultPreviewSettings()
 {
+	// IDisplayClusterViewportManager::Release() must be called before destructor.
+	if (CustomViewportManager.IsValid() && CustomViewportManager.IsUnique())
+	{
+		CustomViewportManager->Release();
+	}
+
 	// Release custom viewport manager (used by 'Send')
 	CustomViewportManager.Reset();
 

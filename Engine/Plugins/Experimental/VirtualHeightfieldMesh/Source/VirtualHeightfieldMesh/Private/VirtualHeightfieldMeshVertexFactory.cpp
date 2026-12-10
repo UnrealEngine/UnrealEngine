@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "VirtualHeightfieldMeshVertexFactory.h"
 
@@ -9,6 +10,8 @@
 #include "RHIResourceUtils.h"
 
 IMPLEMENT_GLOBAL_SHADER_PARAMETER_STRUCT(FVirtualHeightfieldMeshVertexFactoryParameters, "VHM");
+
+#define VF_VHM_SUPPORT_GPU_SCENE 0
 
 namespace
 {
@@ -159,18 +162,9 @@ void FVirtualHeightfieldMeshVertexFactory::InitRHI(FRHICommandListBase& RHICmdLi
 	FVertexDeclarationElementList Elements;
 	//Elements.Add(FVertexElement(0, 0, VET_None, 0, 0, false));
 
-#if 0
-	const bool bCanUseGPUScene = UseGPUScene(GMaxRHIShaderPlatform, GMaxRHIFeatureLevel);
-
+#if VF_VHM_SUPPORT_GPU_SCENE
 	// Add support for primitiveID
-	const uint8 Index = static_cast<uint8>(EVertexInputStreamType::Default);
-	PrimitiveIdStreamIndex[Index] = -1;
-	if (GetType()->SupportsPrimitiveIdStream() && bCanUseGPUScene)
-	{
-		// When the VF is used for rendering in normal mesh passes, this vertex buffer and offset will be overridden
-		Elements.Add(AccessStreamComponent(FVertexStreamComponent(&GPrimitiveIdDummy, 0, 0, sizeof(uint32), VET_UInt, EVertexStreamUsage::Instancing), 13));
-		PrimitiveIdStreamIndex[Index] = Elements.Last().StreamIndex;
-	}
+	AddPrimitiveIdStreamElement(EVertexInputStreamType::Default, Elements, 13);
 #endif
 
 	InitDeclaration(Elements);
@@ -201,22 +195,16 @@ bool FVirtualHeightfieldMeshVertexFactory::ShouldCompilePermutation(const FVerte
 void FVirtualHeightfieldMeshVertexFactory::ModifyCompilationEnvironment(const FVertexFactoryShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
 {
 	OutEnvironment.SetDefine(TEXT("VF_VIRTUAL_HEIGHFIELD_MESH"), 1);
-#if 0
-	const bool bUseGPUSceneAndPrimitiveIdStream =
-		Parameters.VertexFactoryType->SupportsPrimitiveIdStream() 
-		&& UseGPUScene(Parameters.Platform, GetMaxSupportedFeatureLevel(Parameters.Platform))
-		// TODO: support GPUScene on mobile
-		&& !IsMobilePlatform(Parameters.Platform);
-		
-	OutEnvironment.SetDefine(TEXT("VF_SUPPORTS_PRIMITIVE_SCENE_DATA"), bUseGPUSceneAndPrimitiveIdStream);
+#if VF_VHM_SUPPORT_GPU_SCENE
+	const bool bSupportsPrimitiveSceneData = Parameters.VertexFactoryType->SupportsGPUScene(GetMaxSupportedFeatureLevel(Platform));
+	OutEnvironment.SetDefine(TEXT("VF_SUPPORTS_PRIMITIVE_SCENE_DATA"), bSupportsPrimitiveSceneData);
 #endif
 }
 
 void FVirtualHeightfieldMeshVertexFactory::ValidateCompiledResult(const FVertexFactoryType* Type, EShaderPlatform Platform, const FShaderParameterMap& ParameterMap, TArray<FString>& OutErrors)
 {
-#if 0
-	if (Type->SupportsPrimitiveIdStream()
-		&& UseGPUScene(Platform, GetMaxSupportedFeatureLevel(Platform))
+#if VF_VHM_SUPPORT_GPU_SCENE
+	if (Type->SupportsGPUScene(GetMaxSupportedFeatureLevel(Platform))
 		&& ParameterMap.ContainsParameterAllocation(FPrimitiveUniformShaderParameters::FTypeInfo::GetStructMetadata()->GetShaderVariableName()))
 	{
 		OutErrors.AddUnique(*FString::Printf(TEXT("Shader attempted to bind the Primitive uniform buffer even though Vertex Factory %s computes a PrimitiveId per-instance.  This will break auto-instancing.  Shaders should use GetPrimitiveData(Parameters).Member instead of Primitive.Member."), Type->GetName()));
@@ -225,7 +213,7 @@ void FVirtualHeightfieldMeshVertexFactory::ValidateCompiledResult(const FVertexF
 }
 
 IMPLEMENT_VERTEX_FACTORY_TYPE(FVirtualHeightfieldMeshVertexFactory, "/Plugin/VirtualHeightfieldMesh/Private/VirtualHeightfieldMeshVertexFactory.ush",
-	  EVertexFactoryFlags::UsedWithMaterials
+	EVertexFactoryFlags::UsedWithMaterials
 	| EVertexFactoryFlags::SupportsDynamicLighting
-	| EVertexFactoryFlags::SupportsPrimitiveIdStream
+	| (VF_VHM_SUPPORT_GPU_SCENE ? EVertexFactoryFlags::SupportsGPUSceneNonMobile : EVertexFactoryFlags::None) /* TODO: support GPUScene on mobile */
 );

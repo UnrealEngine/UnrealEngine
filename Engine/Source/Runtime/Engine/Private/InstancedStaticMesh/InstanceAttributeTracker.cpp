@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "InstancedStaticMesh/InstanceAttributeTracker.h"
 
@@ -75,6 +76,11 @@ void FInstanceAttributeTracker::Validate() const
 	for (uint32 Flag = 0u; Flag < uint32(EFlag::Num); ++Flag)
 	{
 		check(NumChangedCounts[Flag] == NumChanged[Flag]);
+	}
+
+	for (const ElementType Element : Data)
+	{
+		check((Element & ~AllMasksElementMask) == 0u);
 	}
 
 	if (MaxIndex > 0)

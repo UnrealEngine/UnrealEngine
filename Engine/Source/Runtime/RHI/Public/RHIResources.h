@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -737,6 +738,9 @@ struct FShaderResourceTable
 	/** Mapping of bound Resource Collections to their location in resource tables. */
 	TArray<uint32> ResourceCollectionMap;
 
+	/** Mapping of bound uniform blocks to their location in resource tables. The bind target stored here is the cbuffer's BufferIndex. */
+	TArray<uint32> UniformBlockMap;
+
 	friend bool operator == (const FShaderResourceTable& A, const FShaderResourceTable& B)
 	{
 		bool bEqual = true;
@@ -747,6 +751,7 @@ struct FShaderResourceTable
 		bEqual &= (A.ResourceTableLayoutHashes.Num() == B.ResourceTableLayoutHashes.Num());
 		bEqual &= (A.TextureMap               .Num() == B.TextureMap               .Num());
 		bEqual &= (A.ResourceCollectionMap    .Num() == B.ResourceCollectionMap    .Num());
+		bEqual &= (A.UniformBlockMap          .Num() == B.UniformBlockMap          .Num());
 
 		if (!bEqual)
 		{
@@ -759,6 +764,7 @@ struct FShaderResourceTable
 		bEqual &= (FMemory::Memcmp(A.ResourceTableLayoutHashes.GetData(), B.ResourceTableLayoutHashes.GetData(), A.ResourceTableLayoutHashes.GetTypeSize() * A.ResourceTableLayoutHashes.Num()) == 0);
 		bEqual &= (FMemory::Memcmp(A.TextureMap               .GetData(), B.TextureMap               .GetData(), A.TextureMap               .GetTypeSize() * A.TextureMap               .Num()) == 0);
 		bEqual &= (FMemory::Memcmp(A.ResourceCollectionMap    .GetData(), B.ResourceCollectionMap    .GetData(), A.ResourceCollectionMap    .GetTypeSize() * A.ResourceCollectionMap    .Num()) == 0);
+		bEqual &= (FMemory::Memcmp(A.UniformBlockMap          .GetData(), B.UniformBlockMap          .GetData(), A.UniformBlockMap          .GetTypeSize() * A.UniformBlockMap          .Num()) == 0);
 		return bEqual;
 	}
 
@@ -771,7 +777,8 @@ struct FShaderResourceTable
 		Ar << SRT.ResourceTableLayoutHashes;
 		Ar << SRT.TextureMap;
 		Ar << SRT.ResourceCollectionMap;
-	
+		Ar << SRT.UniformBlockMap;
+
 		return Ar;
 	}
 };
@@ -3475,6 +3482,90 @@ enum class ERayTracingGeometryInitializerType : uint8
 };
 DECLARE_INTRINSIC_TYPE_LAYOUT(ERayTracingGeometryInitializerType);
 
+enum class ERHIOpacityMicromapFormat : uint8
+{
+	TwoState,
+	FourState
+};
+DECLARE_INTRINSIC_TYPE_LAYOUT(ERHIOpacityMicromapFormat);
+
+struct FRHIOpacityMicromapHistogramEntry
+{
+	uint32 Num = 0;
+	uint16 SubdivisionLevel = 0;
+	ERHIOpacityMicromapFormat Format = ERHIOpacityMicromapFormat::TwoState;
+};
+
+struct FRHIOpacityMicromapDesc
+{
+	// Byte offset of this micromap data within the input buffer provided in FRHIOpacityMicromapBuildParams.
+	uint32 ByteOffset = 0;
+	uint16 SubdivisionLevel = 0;
+	ERHIOpacityMicromapFormat Format = ERHIOpacityMicromapFormat::TwoState;
+};
+
+// Describes the input data for building a standalone, shareable opacity micromap array resource (FRHIOpacityMicromapArray).
+// The built micromap array can be referenced by multiple FRHIRayTracingGeometry segments, avoiding a rebuild per geometry.
+struct FRHIOpacityMicromapArrayDesc
+{
+	// Histogram describing the opacity micromap descriptors in the array.
+	TArray<FRHIOpacityMicromapHistogramEntry> HistogramDesc;
+
+	// Use FDebugName for auto-generated debug names with numbered suffixes, it is a variation of FMemoryImageName with optional number postfix.
+	FDebugName DebugName;
+	// Store the path name of the owner object for resource tracking. FMemoryImageName allows a conversion to/from FName.
+	FName OwnerName;
+};
+
+// Size requirements of a built micromap array, returned by RHICalcOpacityMicromapArraySize.
+struct FRHIOpacityMicromapArraySize
+{
+	uint64 ResultSize = 0;
+	uint64 BuildScratchSize = 0;
+};
+
+// Element format of the opacity-micromap link index buffer.
+// Special (predefined) indices such as "fully opaque" / "fully transparent" are also encoded in this format.
+enum class ERHIOpacityMicromapIndexFormat : uint8
+{
+	Uint8,
+	Uint16,
+	Uint32,
+};
+
+inline uint32 GetOpacityMicromapIndexFormatStride(ERHIOpacityMicromapIndexFormat IndexFormat)
+{
+	switch (IndexFormat)
+	{
+	case ERHIOpacityMicromapIndexFormat::Uint8:  return 1;
+	case ERHIOpacityMicromapIndexFormat::Uint16: return 2;
+	case ERHIOpacityMicromapIndexFormat::Uint32: return 4;
+	default: checkNoEntry(); return UINT32_MAX;
+	}
+}
+
+// Per-segment link from a ray tracing geometry to a shared micromap array resource.
+// The micromap array data itself is owned by the FRHIOpacityMicromapArray and the geometry only references it
+// (plus its own per-segment IndexBuffer mapping triangles to micromap array entries).
+struct FRHIRayTracingGeometryOpacityMicromapLink
+{
+	// Shared micromap array referenced by this segment. Kept alive by the owning geometry.
+	// May be null for an "index-only" link that uses only special (predefined) micromap indices.
+	FOpacityMicromapArrayRHIRef MicromapArray = nullptr;
+
+	// Per-segment buffer mapping each triangle to an entry in the micromap array (or to a special index).
+	FBufferRHIRef IndexBuffer = nullptr;
+
+	// Byte offset from the start of IndexBuffer to the first index used by this segment.
+	uint32 IndexBufferOffset = 0;
+
+	// Element format of IndexBuffer.
+	ERHIOpacityMicromapIndexFormat IndexFormat = ERHIOpacityMicromapIndexFormat::Uint32;
+
+	// First micromap-array entry that this segment's indices are relative to.
+	uint32 BaseLocation = 0;
+};
+
 struct FRayTracingGeometrySegment
 {
 public:
@@ -3534,6 +3625,9 @@ public:
 	// All ray tracing geometries must have at least one segment.
 	TArray<FRayTracingGeometrySegment> Segments;
 
+	// Optional per-segment opacity-micromap links. Either empty (no segment uses OMM) or one entry per Segment.
+	TArray<FRHIRayTracingGeometryOpacityMicromapLink> SegmentsOpacityMicromaps;
+
 	// Offline built geometry data. If null, the geometry will be built by the RHI at runtime.
 	FResourceArrayUploadInterface* OfflineData = nullptr;
 	FRayTracingGeometryOfflineDataHeader OfflineDataHeader;
@@ -3563,6 +3657,20 @@ public:
 
 		return 0;
 	}
+
+	const FRHIRayTracingGeometryOpacityMicromapLink* GetSegmentOpacityMicromap(int32 SegmentIndex) const
+	{
+		return SegmentsOpacityMicromaps.IsEmpty() ? nullptr : &SegmentsOpacityMicromaps[SegmentIndex];
+	}
+
+#if DO_CHECK
+	void ValidateOpacityMicromapLinks() const
+	{
+		checkf(SegmentsOpacityMicromaps.Num() == 0 || SegmentsOpacityMicromaps.Num() == Segments.Num(),
+			TEXT("SegmentsOpacityMicromaps must be empty or have exactly one entry per segment (%d segments, %d OMM links)."),
+			Segments.Num(), SegmentsOpacityMicromaps.Num());
+	}
+#endif
 };
 
 #if DO_CHECK
@@ -3760,6 +3868,27 @@ protected:
 	{}
 
 	FRayTracingAccelerationStructureSize SizeInfo = {};
+};
+
+/** Standalone, shareable opacity micromap array resource. */
+class FRHIOpacityMicromapArray
+	: public FRHIResource
+#if ENABLE_RHI_VALIDATION
+	, public RHIValidation::FAccelerationStructureResource
+#endif
+{
+public:
+	FRHIOpacityMicromapArraySize GetSizeInfo() const
+	{
+		return SizeInfo;
+	}
+
+protected:
+	FRHIOpacityMicromapArray()
+		: FRHIResource(RRT_RayTracingOpacityMicromapArray)
+	{}
+
+	FRHIOpacityMicromapArraySize SizeInfo = {};
 };
 
 using FRayTracingAccelerationStructureAddress UE_DEPRECATED(5.7, "FRayTracingAccelerationStructureAddress is deprecated and should no longer be used.") = uint64;
@@ -4259,6 +4388,11 @@ public:
 
 	uint8 MultiViewCount;
 
+	// The sub-region of the render targets the caller will actually access. 
+	// Pixels outside are undefined, empty rect (default) means the entire surface.
+	// See FRHIRenderPassInfo::AccessRect
+	FIntRect AccessRect = FIntRect(0, 0, 0, 0);
+
 	FRHISetRenderTargetsInfo() :
 		NumColorRenderTargets(0),
 		bClearColor(false),
@@ -4324,6 +4458,7 @@ public:
 			bool bClearColor;
 			bool bHasResolveAttachments;
 			uint8 MultiViewCount;
+			FIntRect AccessRect;
 
 			void Set(const FRHISetRenderTargetsInfo& RTInfo)
 			{
@@ -4352,6 +4487,7 @@ public:
 				bClearColor = RTInfo.bClearColor;
 				bHasResolveAttachments = RTInfo.bHasResolveAttachments;
 				MultiViewCount = RTInfo.MultiViewCount;
+				AccessRect = RTInfo.AccessRect;
 			}
 		};
 
@@ -4992,10 +5128,11 @@ public:
 
 	friend uint32 GetTypeHash(const FWorkGraphPipelineStateSignature& Initializer)
 	{
-		return GetTypeHash(Initializer.NameHash) ^ 
-			GetTypeHash(Initializer.NameTableHash) ^ 
-			GetTypeHash(Initializer.ShaderTableHash) ^
-			GetTypeHash(Initializer.GraphicsPSOTableHash);
+		uint32 Hash = GetTypeHash(Initializer.NameHash);
+		Hash = HashCombine(Hash, GetTypeHash(Initializer.NameTableHash));
+		Hash = HashCombine(Hash, GetTypeHash(Initializer.ShaderTableHash));
+		Hash = HashCombine(Hash, GetTypeHash(Initializer.GraphicsPSOTableHash));
+		return Hash;
 	}
 
 	uint64 GetNameHash() const { return NameHash; }
@@ -5083,26 +5220,33 @@ public:
 
 	uint32 MaxAttributeSizeInBytes = 8; // sizeof FRayTracingIntersectionAttributes declared in RayTracingCommon.ush
 	uint32 MaxPayloadSizeInBytes = 24; // sizeof FDefaultPayload declared in RayTracingCommon.ush
+	bool bAllowOpacityMicromaps = false;
 
-	// NOTE: GetTypeHash(const FRayTracingPipelineStateInitializer& Initializer) should also be updated when changing this function
+	// NOTE: GetTypeHash(const FRayTracingPipelineStateSignature& Initializer) should also be updated when changing this function
 	bool operator==(const FRayTracingPipelineStateSignature& rhs) const
 	{
 		return MaxAttributeSizeInBytes == rhs.MaxAttributeSizeInBytes
 			&& MaxPayloadSizeInBytes == rhs.MaxPayloadSizeInBytes
+			&& bAllowOpacityMicromaps == rhs.bAllowOpacityMicromaps
 			&& RayGenHash == rhs.RayGenHash
 			&& MissHash == rhs.MissHash
 			&& HitGroupHash == rhs.HitGroupHash
 			&& CallableHash == rhs.CallableHash;
 	}
 
+	// NOTE: operator==(const FRayTracingPipelineStateSignature& rhs) should also be updated when changing this function
 	friend uint32 GetTypeHash(const FRayTracingPipelineStateSignature& Initializer)
 	{
-		return GetTypeHash(Initializer.MaxAttributeSizeInBytes) ^
-			GetTypeHash(Initializer.MaxPayloadSizeInBytes) ^
-			GetTypeHash(Initializer.GetRayGenHash()) ^
-			GetTypeHash(Initializer.GetRayMissHash()) ^
-			GetTypeHash(Initializer.GetHitGroupHash()) ^
-			GetTypeHash(Initializer.GetCallableHash());
+		check(Initializer.MaxAttributeSizeInBytes < UINT8_MAX);
+		check(Initializer.MaxPayloadSizeInBytes < UINT16_MAX);
+		const uint32 PackedFields = Initializer.MaxAttributeSizeInBytes | (Initializer.MaxPayloadSizeInBytes << 8) | (Initializer.bAllowOpacityMicromaps ? (1u << 31) : 0u);
+		
+		uint32 Hash = GetTypeHash(PackedFields);
+		Hash = HashCombine(Hash, GetTypeHash(Initializer.GetRayGenHash()));
+		Hash = HashCombine(Hash, GetTypeHash(Initializer.GetRayMissHash()));
+		Hash = HashCombine(Hash, GetTypeHash(Initializer.GetHitGroupHash()));
+		Hash = HashCombine(Hash, GetTypeHash(Initializer.GetCallableHash()));
+		return Hash;
 	}
 
 	uint64 GetHitGroupHash() const { return HitGroupHash; }
@@ -5366,6 +5510,14 @@ struct FRHIRenderPassInfo
 
 	// Controls the area for a multisample resolve or raster UAV (i.e. no fixed-function targets) operation.
 	FResolveRect ResolveRect;
+
+	// The sub-region of the render targets the caller will actually access. 
+	// Pixels outside are undefined, empty rect (default) means the entire surface.
+	// Applies to both color AND depth/stencil.
+	// Note that this is NOT a scissor rect: pixels outside the rect may be garbage.
+	FIntRect AccessRect = FIntRect(0, 0, 0, 0);
+
+	bool HasAccessRect() const { return AccessRect.Area() > 0; }
 
 	// Some RHIs can use a texture to control the sampling and/or shading resolution of different areas 
 	FTextureRHIRef ShadingRateTexture = nullptr;

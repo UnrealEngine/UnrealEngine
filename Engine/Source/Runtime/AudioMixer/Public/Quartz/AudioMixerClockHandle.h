@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -6,6 +7,7 @@
 #include "UObject/ObjectMacros.h"
 #include "Curves/RichCurve.h"
 #include "Curves/CurveBase.h"
+#include "Misc/SourceLocation.h"
 #include "Sound/QuartzQuantizationUtilities.h"
 #include "Sound/QuartzSubscription.h"
 #include "Quartz/QuartzSubsystem.h"
@@ -161,8 +163,12 @@ public:
 
 	AUDIOMIXER_API UQuartzClockHandle* SubscribeToClock(const UObject* WorldContextObject, FName ClockName, Audio::FQuartzClockProxy const* InHandlePtr = nullptr);
 
+	// The name of the clock this handle sends commands to; None if it never found one.
+	UFUNCTION(BlueprintCallable, Category = "Quartz Clock")
 	FName GetClockName() const { return CurrentClockId; }
 
+	// False once the clock is deleted, or if the handle never found one.
+	UFUNCTION(BlueprintCallable, Category = "Quartz Clock", meta = (WorldContext = "WorldContextObject"))
 	bool DoesClockExist(const UObject* WorldContextObject) const
 	{
 		return RawHandle.DoesClockExist();
@@ -171,7 +177,10 @@ public:
 	AUDIOMIXER_API bool GetCurrentTickRate(const UObject* WorldContextObject, Audio::FQuartzClockTickRate& OutTickRate) const;
 
 private:
-	AUDIOMIXER_API void SetTickRateInternal(const FQuartzQuantizationBoundary& InQuantizationBoundary, const FOnQuartzCommandEventBP& InDelegate, const Audio::FQuartzClockTickRate& NewTickRate);
+	AUDIOMIXER_API void SetTickRateInternal(const FQuartzQuantizationBoundary& InQuantizationBoundary, const FOnQuartzCommandEventBP& InDelegate, const Audio::FQuartzClockTickRate& NewTickRate, UE::FSourceLocation Location = UE::FSourceLocation::Current());
+
+	// Returns false, and raises naming the caller, if the command can't reach the clock.
+	bool SendCommandOrRaise(TFunction<void(Audio::FQuartzClock*)> InCommand, UE::FSourceLocation Location = UE::FSourceLocation::Current());
 
 	Audio::FQuartzClockProxy RawHandle;
 

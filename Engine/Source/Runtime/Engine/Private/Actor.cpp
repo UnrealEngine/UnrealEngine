@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "GameFramework/Actor.h"
 
@@ -380,11 +381,8 @@ void FActorTickFunction::ExecuteTick(float DeltaTime, enum ELevelTick TickType, 
 		}
 
 #if UE_WITH_REMOTE_OBJECT_HANDLE
-		UE_AUTORTFM_OPEN
-		{
-			CachedDiagnosticContext = DiagnosticContext(true);
-			CachedDiagnosticMessage = DiagnosticMessage();
-		};
+		CachedDiagnosticContext = AutoRTFM::Open([&] { return DiagnosticContext(true); });
+		CachedDiagnosticMessage = AutoRTFM::Open([&] { return DiagnosticMessage(); });
 #endif
 	}
 }
@@ -561,6 +559,18 @@ void AActor::PostInitProperties()
 	{
 		ResetOwnedComponents();
 	}
+
+	// Propagate RF_MigratingAsset from the archetype to runtime-spawned instances.
+	// Loaded objects are skipped (RF_NeedLoad) because Export.ObjectFlags is authoritative
+	// for them and may carry a per-instance override of the archetype state.
+	if (!HasAnyFlags(RF_ClassDefaultObject | RF_NeedLoad))
+	{
+		if (const UObject* Archetype = GetArchetype();
+			Archetype && Archetype->HasAnyFlags(RF_MigratingAsset))
+		{
+			SetFlags(RF_MigratingAsset);
+		}
+	}
 }
 
 bool AActor::CanBeInCluster() const
@@ -637,6 +647,11 @@ void AActor::PreSave(FObjectPreSaveContext ObjectSaveContext)
 #if WITH_EDITOR
 	// Always call FixupDataLayers() on PreSave so that DataLayerAssets SoftObjectPtrs internal WeakPtrs get resolved before UE::IsSavingPackage() gets set to true preventing resolving.
 	FixupDataLayers();
+
+	// Reconcile the RF_MigratingAsset object flag with bMigratingAsset before FObjectExport
+	// snapshots ObjectFlags. Catches any drift introduced by paths that mutate the property
+	// without routing through PostEditChangeProperty (paste, duplicate, programmatic edits).
+	SyncMigratingAssetFlag();
 #endif
 }
 
@@ -1361,11 +1376,6 @@ void AActor::PostMigrate(const FUObjectMigrationContext& MigrationContext)
 		EAddComponentForReplicationBehavior AddComponentForRepType = EAddComponentForReplicationBehavior::NeverAdd;
 		ResetOwnedComponents(AddComponentForRepType);
 
-		// We can get rid of this check further down the road...
-		// Set the actor's world transform if it has a native rootcomponent.
-		const USceneComponent* SceneRootComponent = FixupNativeActorComponents(this);
-		ensureMsgf(SceneRootComponent == RootComponent, TEXT("%hs: We were expecting RootComponent (%s) to be equal to FixupNativeActorComponents (%s). Transform fix-up code would be required to handle this case."), __func__, *GetNameSafe(RootComponent), *GetNameSafe(SceneRootComponent));
-
 		// Add the actor that was migrated from another server to this server's world
 		if (!bActorIsBeingDestroyed)
 		{
@@ -1425,12 +1435,21 @@ void AActor::PostMigrate(const FUObjectMigrationContext& MigrationContext)
 					World->DestroyActor(this);
 				}
 			}
-			else if (bTickFunctionsRegistered != LoanedState.bTickFunctionsRegistered)
+			else
 			{
-				// Remote server changed the tick registration
-				constexpr bool bRegisterComponents = false;
-				bTickFunctionsRegistered = LoanedState.bTickFunctionsRegistered;
-				RegisterAllActorTickFunctions(!bTickFunctionsRegistered, bRegisterComponents);
+				if (bTickFunctionsRegistered != LoanedState.bTickFunctionsRegistered)
+				{
+					// Remote server changed the tick registration
+					constexpr bool bRegisterComponents = false;
+					bTickFunctionsRegistered = LoanedState.bTickFunctionsRegistered;
+					RegisterAllActorTickFunctions(!bTickFunctionsRegistered, bRegisterComponents);
+				}
+
+				// Workaround to mark all replicated properties dirty until UE-362892 is implemented
+				for (const FRepRecord& RepRecord : GetClass()->ClassReps)
+				{
+					MARK_PROPERTY_DIRTY_UNSAFE(this, RepRecord.Property->RepIndex);
+				}
 			}
 		}
 		else if (MigrationRecvType == EObjectMigrationRecvType::Borrowed)
@@ -4437,7 +4456,16 @@ void AActor::PostActorConstruction()
 
 	if (bActorsInitialized)
 	{
-		PreInitializeComponents();
+#if UE_SUPPORT_FOR_ACTOR_TICK_DISABLE
+		if (!GetWorld()->IsActorTickAndUserCallbacksEnabled())
+		{
+			AActor::PreInitializeComponents();
+		}
+		else
+#endif
+		{
+			PreInitializeComponents();
+		}
 	}
 
 	// If this is dynamically spawned replicated actor, defer calls to BeginPlay and UpdateOverlaps until replicated properties are deserialized
@@ -4498,7 +4526,17 @@ void AActor::PostActorConstruction()
 
 		if (IsValidChecked(this))
 		{
-			PostInitializeComponents();
+#if UE_SUPPORT_FOR_ACTOR_TICK_DISABLE
+			if (!GetWorld()->IsActorTickAndUserCallbacksEnabled())
+			{
+				AActor::PostInitializeComponents();
+			}
+			else
+#endif
+			{
+				PostInitializeComponents();
+			}
+			
 			if (IsValidChecked(this))
 			{
 				if (!bActorInitialized)
@@ -5466,14 +5504,22 @@ void AActor::SetNetDriverName(FName NewNetDriverName)
 //
 int32 AActor::GetFunctionCallspace( UFunction* Function, FFrame* Stack )
 {
+	UWorld* World = GetWorld();
 	if (GAllowActorScriptExecutionInEditor)
 	{
-		// Call local, this global is only true when we know it's being called on an editor-placed object
-		DEBUG_CALLSPACE(TEXT("GetFunctionCallspace ScriptExecutionInEditor: %s"), *Function->GetName());
-		return FunctionCallspace::Local;
+		// Under EEditorScriptExecutionGuardCallspacePolicy::ForceLocal, guarded calls execute locally.
+		// Under EEditorScriptExecutionGuardCallspacePolicy::AllowNetCallspace, RPCs in game worlds (including PIE)
+		// use normal routing; other functions and editor/preview worlds execute locally.
+		const bool bUseNetCallspace = FEditorScriptExecutionGuard::GetCurrentPolicy() == EEditorScriptExecutionGuardCallspacePolicy::AllowNetCallspace
+			&& Function->HasAnyFunctionFlags(FUNC_Net) && World && World->IsGameWorld();
+		if (!bUseNetCallspace)
+		{
+			DEBUG_CALLSPACE(TEXT("GetFunctionCallspace ScriptExecutionInEditor: %s"), *Function->GetName());
+			return FunctionCallspace::Local;
+		}
 	}
 
-	if ((Function->FunctionFlags & FUNC_Static) || (GetWorld() == nullptr))
+	if ((Function->FunctionFlags & FUNC_Static) || (World == nullptr))
 	{
 		// Use the same logic as function libraries for static/CDO called functions, will try to use the global context to check authority only/cosmetic
 		DEBUG_CALLSPACE(TEXT("GetFunctionCallspace Static: %s"), *Function->GetName());

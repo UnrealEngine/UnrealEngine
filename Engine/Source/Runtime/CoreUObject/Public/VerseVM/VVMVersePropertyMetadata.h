@@ -1,7 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
-
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 #pragma once
 
+#include "VerseVM/VVMVerseAccessSpecifier.h"
 #include "VerseVM/VVMVerseConstraints.h"
 
 #include "VVMVersePropertyMetadata.generated.h"
@@ -18,7 +19,11 @@ struct FVersePropertyMetadata
 	UPROPERTY()
 	FVerseDoubleConstraints DoubleConstraints;
 
+	// Verse access specifier declared on the field that owns this property.
+	UPROPERTY()
+	FVerseAccessSpecifier AccessSpecifier;
+
 	// Only populated in BPVM
 	UPROPERTY()
-	FString LLMDescription;
+	FString AIDescription;
 };

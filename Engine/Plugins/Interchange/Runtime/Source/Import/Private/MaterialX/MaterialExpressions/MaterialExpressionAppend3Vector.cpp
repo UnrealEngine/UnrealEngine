@@ -1,7 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "MaterialExpressionAppend3Vector.h"
 #include "MaterialCompiler.h"
+#include "Materials/MIR/MIREmitter.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MaterialExpressionAppend3Vector)
 
@@ -48,6 +50,14 @@ int32 UMaterialExpressionMaterialXAppend3Vector::Compile(FMaterialCompiler* Comp
 		return Compiler->AppendVector(Arg1,
 			   Compiler->AppendVector(Arg2, Arg3));
 	}
+}
+
+void UMaterialExpressionMaterialXAppend3Vector::Build(MIR::FEmitter& Em)
+{
+	MIR::FValueRef AValue = Em.Input(&A);
+	MIR::FValueRef BValue = Em.Input(&B);
+	MIR::FValueRef CValue = Em.Input(&C);
+	Em.Output(0, Em.Vector(AValue, BValue, CValue));
 }
 
 void UMaterialExpressionMaterialXAppend3Vector::GetCaption(TArray<FString>& OutCaptions) const

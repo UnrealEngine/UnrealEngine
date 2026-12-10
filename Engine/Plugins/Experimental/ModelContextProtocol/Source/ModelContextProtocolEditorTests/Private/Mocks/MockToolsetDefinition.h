@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -20,6 +21,6 @@ public:
 	static FString Greet(const FString& Name);
 
 	/** Adds two numbers together */
-	UFUNCTION(meta = (AICallable))
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"))
 	static int32 Add(int32 A, int32 B);
 };

@@ -1,37 +1,33 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
 #include "CoreMinimal.h"
-#include "ISinglePropertyView.h"
-#include "Misc/NotifyHook.h"
 #include "Widgets/SCompoundWidget.h"
 
-namespace UE::UAF::Layering
-{
-	class FDefaultLayerBlendStructureDataProvider;
-}
-
-class ISinglePropertyView;
-class UUAFLayer;
+class IPropertyHandle;
+class IPropertyRowGenerator;
 
 namespace UE::UAF::Layering
 {
-class SDefaultBlendProvider : public SCompoundWidget, public FNotifyHook
+class SDefaultBlendProvider : public SCompoundWidget
 {
 public:
 	SLATE_BEGIN_ARGS(SDefaultBlendProvider) {}
-		SLATE_ARGUMENT(UUAFLayer*, Layer)
+		SLATE_ARGUMENT(TSharedPtr<IPropertyRowGenerator>, RowGenerator)
 	SLATE_END_ARGS()
 
-	/** Constructs this widget with InArgs */
 	void Construct(const FArguments& InArgs);
-	
-	virtual void NotifyPreChange( class FEditPropertyChain* PropertyAboutToChange ) override;
-	virtual void NotifyPostChange( const FPropertyChangedEvent& PropertyChangedEvent, class FEditPropertyChain* PropertyThatChanged ) override;
 
 private:
-	TWeakObjectPtr<UUAFLayer> WeakLayer = nullptr;
-};
+	// Finds the blend mode handle again, because the generator replaces its handles when it rebuilds its rows.
+	void RefreshBlendModeHandle();
 
+	// Only Blend layers use the rotation space.
+	EVisibility GetBlendRotationSpaceVisibility() const;
+
+	TSharedPtr<IPropertyRowGenerator> RowGenerator;
+	TSharedPtr<IPropertyHandle> BlendModeHandle;
+};
 }

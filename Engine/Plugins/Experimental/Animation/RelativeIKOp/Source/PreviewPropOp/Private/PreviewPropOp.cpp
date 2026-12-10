@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "PreviewPropOp.h"
 
@@ -9,6 +10,7 @@
 #include "BoneContainer.h"
 #include "BoneIndices.h"
 #include "BonePose.h"
+#include "Misc/MemStack.h"
 #include "PrimitiveDrawingUtils.h"
 #include "SceneView.h"
 #include "SkeletalMeshAttributes.h"
@@ -326,12 +328,15 @@ void FIKRetargetPreviewPropOp::GetAnimSeqFramePose(const UAnimSequenceBase* Anim
 	BoneContainer.InitializeTo(BoneIndices, UE::Anim::FCurveFilterSettings(UE::Anim::ECurveFilterMode::DisallowAll), *AnimSeq->GetSkeleton());
 	BoneContainer.SetUseRAWData(false);
 	
+	// FMemMark is required before any FCompactPose/FMemStack allocations outside the anim graph
+	FMemMark MemMark(FMemStack::Get());
+
 	// Setup bone container
 	FCompactPose CompactPose;
 	FBlendedCurve Curves;
 	UE::Anim::FStackAttributeContainer Attributes;
 	FAnimationPoseData FramePoseData(CompactPose, Curves, Attributes);
-	
+
 	CompactPose.SetBoneContainer(&BoneContainer);
 	Curves.InitFrom(BoneContainer);
 	
@@ -572,12 +577,20 @@ void FIKRetargetPreviewPropOp::GetRefToAnimPoseMatrices(UAnimSequence* InAnimati
 
 FIKRetargetPreviewPropOpSettings UIKRetargetPreviewPropController::GetSettings()
 {
+	if (!HasOpSettings(TEXT("GetSettings")))
+	{
+		return {};
+	}
 	return *reinterpret_cast<FIKRetargetPreviewPropOpSettings*>(OpSettingsToControl);
 }
 
 void UIKRetargetPreviewPropController::SetSettings(FIKRetargetPreviewPropOpSettings InSettings)
 {
-	OpSettingsToControl->CopySettingsAtRuntime(&InSettings);
+	if (!HasOpSettings(TEXT("SetSettings")))
+	{
+		return;
+	}
+	ApplySettings(TEXT("SetSettings"), FIKRetargetPreviewPropOpSettings::StaticStruct(), InSettings);
 }
 
 #undef LOCTEXT_NAMESPACE

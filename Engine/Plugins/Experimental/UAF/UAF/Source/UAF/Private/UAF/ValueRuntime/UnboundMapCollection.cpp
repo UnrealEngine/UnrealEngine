@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "UAF/ValueRuntime/UnboundMapCollection.h"
 
@@ -44,6 +45,11 @@ namespace UE::UAF
 		: ReallocFun(InReallocFun)
 	{
 		check(InReallocFun != nullptr);
+	}
+
+	// Everything stays at its default, which is inert and safe to destroy
+	FUnboundMapCollection::FUnboundMapCollection(FIntrusiveUnsetOptionalState)
+	{
 	}
 
 	FUnboundMapCollection::~FUnboundMapCollection()

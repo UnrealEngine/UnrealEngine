@@ -1,10 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
-import { ContextualLogger } from 'common/logger'
-import { PerforceContext } from '../../common/perforce'
-import { ChangeInfo, MergeAction } from '../branch-interfaces'
-import { EdgeOptions, EdgeProperties, NodeOptions } from '../branchdefs'
-import { ChangelistFilter, ChangelistFilterResult, changelistFilters } from '../targets'
+import { ChangelistFilter, FilterContext, Membership, changelistFilters } from '../targets'
 
 const GROUP_MEMBER_TYPES = ['owners', 'users', 'any'] as const
 type GroupMemberType = typeof GROUP_MEMBER_TYPES[number]
@@ -16,105 +13,78 @@ function toGroupMemberType(value: string): GroupMemberType {
   throw new Error(`Invalid group member type: ${value}`);
 }
 
+// Authorized users are members of a P4 group (Subgroups are followed)
+// parameters[0] = group name, parameters[1] = 'owners' | 'users' | 'any'
 export class PerforceGroupFilter extends ChangelistFilter {
 
 	static {
 		changelistFilters.set("perforcegroup", PerforceGroupFilter)
 	}
 
-	static async shouldFilter(info: ChangeInfo, action: MergeAction, edgeProperties: EdgeOptions, logger: ContextualLogger) {
-
-		const p4 = PerforceContext.getServerContext(logger, action.branch.config.streamServer)
-
-        const authorizedUser = info.userRequest === 'edge-reconsider' ? info.owner || info.author : info.author
-        const memberType: GroupMemberType = toGroupMemberType(edgeProperties.changelistFilter!.parameters[1])
-
-        let result: ChangelistFilterResult = {result: 'allow'}
-
-        let groups = [p4.getGroup(edgeProperties.changelistFilter!.parameters[0])]
-        for (const groupPromise of groups) {
-            const group = (await groupPromise)?.[0]
-            if (group && group.entries) {
-                switch(memberType) {
-                    case 'owners':
-                        if (group.entries.some((entry: any) => entry.Owners === authorizedUser)) {
-                            return result
-                        }
-                        break
-                    case 'users':
-                        if (group.entries.some((entry: any) => entry.Users === authorizedUser)) {
-                            return result
-                        }
-                        break
-                    case 'any':
-                        if (group.entries.some((entry: any) => entry.Owners === authorizedUser || entry.Users === authorizedUser)) {
-                            return result
-                        }
-                        break
-                }
-                group.entries.forEach((entry: any) => { if (entry.Subgroups) { groups.push(p4.getGroup(entry.Subgroups)) }})
-            }
-        }
-
-        const getMemberType = function() {
-            switch(memberType) {
-                case 'owners':
-                    return 'an owner of'
-                case 'users':
-                    return 'a user of'
-                case 'any':
-                    return 'in'
-            }
-        }
-
-        if (edgeProperties.changelistFilter?.mode === 'AllowOrBlock') {
-            result.result = 'block'
-            result.message = `${authorizedUser} not ${getMemberType()} group ${edgeProperties.changelistFilter!.parameters[0]}`
-        }
-        else {
-            result.result = 'skip'
-        }
-		return result
+	static async isMember(user: string, parameters: string[], ctx: FilterContext): Promise<Membership> {
+		const memberType = toGroupMemberType(parameters[1])
+		const groups = [ctx.p4.getGroup(parameters[0])]
+		for (const groupPromise of groups) {
+			const group = (await groupPromise)?.[0]
+			if (group && group.entries) {
+				const matched = group.entries.some((entry: any) => {
+					switch (memberType) {
+						case 'owners': return entry.Owners === user
+						case 'users': return entry.Users === user
+						case 'any': return entry.Owners === user || entry.Users === user
+					}
+				})
+				if (matched) {
+					return 'member'
+				}
+				group.entries.forEach((entry: any) => { if (entry.Subgroups) { groups.push(ctx.p4.getGroup(entry.Subgroups)) } })
+			}
+		}
+		return 'nonmember'
 	}
 
-    static async validate(branches: NodeOptions[], edge: EdgeProperties, isPreviewing: boolean, logger: ContextualLogger): Promise<[string[],string[]]> {
+	static notMemberMessage(user: string, parameters: string[]): string {
+		const memberType = toGroupMemberType(parameters[1])
+		const phrase = memberType === 'owners' ? 'an owner of' : memberType === 'users' ? 'a user of' : 'in'
+		return `${user} not ${phrase} group ${parameters[0]}`
+	}
 
-        const errors: string[] = []
-        const warnings: string[] = []
+	static describe(parameters: string[]): string {
+		return `${parameters[1]} of Perforce group '${parameters[0]}'`
+	}
 
-        const warnWhenPreviewing = (message: string) => {
-            if (isPreviewing) {
-                warnings.push(message)
-            }
-            else {
-                errors.push(message)
-            }
-        }
+	static async validateParameters(parameters: string[], ctx: FilterContext, isPreviewing: boolean): Promise<[string[],string[]]> {
+		const errors: string[] = []
+		const warnings: string[] = []
+		const warnWhenPreviewing = (message: string) => {
+			if (isPreviewing) { 
+				warnings.push(message)
+			}
+			else { 
+				errors.push(message)
+			}
+		}
 
-        if (edge.changelistFilter!.parameters.length != 2) {
-            errors.push("Expected exactly 2 parameters: groupName, groupMemberType")
-        }
+		if (parameters.length != 2) {
+			errors.push("Expected exactly 2 parameters: groupName, groupMemberType")
+		}
 
-        if (edge.changelistFilter!.parameters.length > 1) {
-            try {
-                toGroupMemberType(edge.changelistFilter!.parameters[1])
-            } 
-            catch {
-                errors.push("Parameter 2 is expected to be one of 'owners', 'users', or 'any'")
-            }
-        }
+		if (parameters.length > 1) {
+			try {
+				toGroupMemberType(parameters[1])
+			}
+			catch {
+				errors.push("Parameter 2 is expected to be one of 'owners', 'users', or 'any'")
+			}
+		}
 
-        if (edge.changelistFilter!.parameters.length > 0) {
-            const edgeToUpper = edge.to.toUpperCase()
-            const toServer = branches.filter(branch => branch.name?.toUpperCase() === edgeToUpper)[0].streamServer
-            const p4 = PerforceContext.getServerContext(logger, toServer)
-            
-            if (!(await p4.getGroup(edge.changelistFilter!.parameters[0]))) {
-                warnWhenPreviewing(`Group ${edge.changelistFilter!.parameters[0]} does not exist.`)
-            }
-        }
+		if (parameters.length > 0) {
+			if (!(await ctx.p4.getGroup(parameters[0]))) {
+				warnWhenPreviewing(`Group ${parameters[0]} does not exist.`)
+			}
+		}
 
-        return [errors, warnings]
-    }
+		return [errors, warnings]
+	}
 
 }

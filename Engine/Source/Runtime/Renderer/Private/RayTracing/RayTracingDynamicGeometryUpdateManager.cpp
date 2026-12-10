@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "RayTracingDynamicGeometryUpdateManager.h"
 #include "MeshMaterialShader.h"
@@ -356,6 +357,7 @@ void FRayTracingDynamicGeometryUpdateManager::Clear()
 	InstancedViewUniformBuffers = {};
 
 	BuildParams = nullptr;
+	BuildScratchSizes = nullptr;
 
 	// Clear working arrays - keep max size allocated
 	BuildRequests.Empty(BuildRequests.Max());
@@ -369,6 +371,7 @@ int64 FRayTracingDynamicGeometryUpdateManager::BeginUpdate()
 	check(DispatchCommandsPerView.IsEmpty());
 	check(InstancedViewUniformBuffers.IsEmpty());
 	check(BuildParams == nullptr);
+	check(BuildScratchSizes == nullptr);
 	check(ReferencedUniformBuffers.IsEmpty());
 	check(BuildRequests.IsEmpty());
 	check(UpdateRequests.IsEmpty());
@@ -838,6 +841,10 @@ void FRayTracingDynamicGeometryUpdateManager::AddRequestsToBuildList(FRDGBuilder
 	BuildParams = &GraphBuilder.AllocArray<FRayTracingGeometryBuildParams>();
 	BuildParams->Reserve(TotalNumGeometryBuilds);
 
+	checkf(BuildScratchSizes == nullptr, TEXT("BuildScratchSizes is not empty. Previous frame updates were not dispatched."));
+	BuildScratchSizes = &GraphBuilder.AllocArray<uint64>();
+	BuildScratchSizes->Reserve(TotalNumGeometryBuilds);
+
 	// reserve for worst case (might be wasteful if there are too many views)
 	for (auto& ViewDispatchCommandsPair : DispatchCommandsPerView)
 	{
@@ -846,7 +853,7 @@ void FRayTracingDynamicGeometryUpdateManager::AddRequestsToBuildList(FRDGBuilder
 		ViewDispatchCommandsPair.Value->Reserve(TotalNumGeometryBuilds);
 	}
 
-	uint32 BLASScratchSize = 0;
+	uint64 BLASScratchSize = 0;
 	uint32 NumBuildPrimitives = 0;
 
 	auto AddRequestToBuildList = [this, &GraphBuilder, &BLASScratchSize, &NumBuildPrimitives](FUpdateRequest& UpdateRequest, EAccelerationStructureBuildMode BuildMode)
@@ -927,14 +934,14 @@ void FRayTracingDynamicGeometryUpdateManager::AddRequestsToBuildList(FRDGBuilder
 
 			FRHIRayTracingGeometry* RayTracingGeometryRHI = RayTracingGeometry.GetRHI();
 
+			uint64 ScratchSize = 0;
 			if (BuildMode == EAccelerationStructureBuildMode::Build)
 			{
 				RayTracingGeometry.NumUpdatesSinceLastBuild = 0;
 				RayTracingGeometry.SetRequiresBuild(false);
 				RayTracingGeometry.SetRequiresUpdate(false);
 
-				const uint32 ScratchSize = RayTracingGeometryRHI->GetSizeInfo().BuildScratchSize;
-				BLASScratchSize = Align(BLASScratchSize + ScratchSize, GRHIRayTracingScratchBufferAlignment);
+				ScratchSize = RayTracingGeometry.GetSizeInfo().BuildScratchSize;
 
 				NumBuildPrimitives += GeometryInitializer.TotalPrimitiveCount;
 			}
@@ -943,9 +950,10 @@ void FRayTracingDynamicGeometryUpdateManager::AddRequestsToBuildList(FRDGBuilder
 				RayTracingGeometry.NumUpdatesSinceLastBuild++;
 				RayTracingGeometry.SetRequiresUpdate(false);
 
-				const uint32 ScratchSize = RayTracingGeometryRHI->GetSizeInfo().UpdateScratchSize;
-				BLASScratchSize = Align(BLASScratchSize + ScratchSize, GRHIRayTracingScratchBufferAlignment);
+				ScratchSize = RayTracingGeometry.GetSizeInfo().UpdateScratchSize;
 			}
+
+			BLASScratchSize = Align(BLASScratchSize + ScratchSize, GRHIRayTracingScratchBufferAlignment);
 
 			// Make a copy of GeometryInitializer.Segments that can be passed to RDG pass
 			TArray<FRayTracingGeometrySegment, SceneRenderingAllocator>& Segments = GraphBuilder.AllocArray<FRayTracingGeometrySegment>();
@@ -957,6 +965,7 @@ void FRayTracingDynamicGeometryUpdateManager::AddRequestsToBuildList(FRDGBuilder
 			RTGeoBuildParams.Segments = Segments;
 
 			BuildParams->Add(MoveTemp(RTGeoBuildParams));
+			BuildScratchSizes->Add(ScratchSize);
 		};
 
 	for (FUpdateRequest& BuildRequest : BuildRequests)
@@ -1058,7 +1067,7 @@ void FRayTracingDynamicGeometryUpdateManager::AddDynamicGeometryUpdatePass(FRDGB
 
 	if (bSlowPath)
 	{
-		UE_LOGF(LogRayTracingDynamicGeometryManager, Warning, "Required scratch buffer size (%u) is larger than 2GB. Consider reducing dynamic geometry complexity or number of primitives updated per frame.", ScratchBufferSize);
+		UE_LOGF(LogRayTracingDynamicGeometryManager, Warning, "Required scratch buffer size (%llu) is larger than 2GB. Consider reducing dynamic geometry complexity or number of primitives updated per frame.", ScratchBufferSize);
 	}
 
 	if (ScratchBufferSize > 0)
@@ -1068,7 +1077,7 @@ void FRayTracingDynamicGeometryUpdateManager::AddDynamicGeometryUpdatePass(FRDGB
 		ScratchBufferDesc.BytesPerElement = GRHIRayTracingScratchBufferAlignment;
 
 		// Even when using the slow path we need to allocate scratch buffer in RDG to get correct pass order.
-		ScratchBufferDesc.NumElements = bSlowPath ? 1 : FMath::DivideAndRoundUp(ScratchBufferSize, GRHIRayTracingScratchBufferAlignment);
+		ScratchBufferDesc.NumElements = bSlowPath ? 1 : FMath::DivideAndRoundUp<uint32>(ScratchBufferSize, GRHIRayTracingScratchBufferAlignment);
 
 		OutDynamicGeometryScratchBuffer = GraphBuilder.CreateBuffer(ScratchBufferDesc, TEXT("DynamicGeometry.BLASSharedScratchBuffer"));
 	}
@@ -1092,7 +1101,7 @@ void FRayTracingDynamicGeometryUpdateManager::AddDynamicGeometryUpdatePass(FRDGB
 		PassParams->DynamicGeometryScratchBuffer = OutDynamicGeometryScratchBuffer; 
 
 		GraphBuilder.AddPass(RDG_EVENT_NAME("RayTracingDynamicUpdate"), PassParams, ComputePassFlags | ERDGPassFlags::NeverCull,
-			[SrcResourceAccessPipelines, ResourceAccessPipelines, DispatchCommands = MakeConstArrayView(*ViewDispatchCommands.Value)](FRHICommandList& RHICmdList)
+			[SrcResourceAccessPipelines, ResourceAccessPipelines, DispatchCommands = MakeArrayView(*ViewDispatchCommands.Value)](FRHICommandList& RHICmdList)
 			{
 				DispatchUpdates(RHICmdList, DispatchCommands, SrcResourceAccessPipelines, ResourceAccessPipelines);
 			});
@@ -1106,7 +1115,7 @@ void FRayTracingDynamicGeometryUpdateManager::AddDynamicGeometryUpdatePass(FRDGB
 		PassParams->DynamicGeometryScratchBuffer = OutDynamicGeometryScratchBuffer;
 
 		GraphBuilder.AddPass(RDG_EVENT_NAME("RayTracingDynamicUpdateBuild"), PassParams, ComputePassFlags | ERDGPassFlags::NeverCull,
-			[PassParams, BuildParams = MakeConstArrayView(*BuildParams), bSlowPath](FRHICommandList& RHICmdList)
+			[PassParams, BuildParams = MakeConstArrayView(*BuildParams), BuildScratchSizes = MakeConstArrayView(*BuildScratchSizes), bSlowPath](FRHICommandList& RHICmdList)
 			{
 				// Can't use parallel command list because we have to make sure we are not building BVH data
 				// on the same RTGeometry on multiple threads at the same time. Ideally move the build
@@ -1123,7 +1132,7 @@ void FRayTracingDynamicGeometryUpdateManager::AddDynamicGeometryUpdatePass(FRDGB
 				}
 				else
 				{
-					RHICmdList.BuildAccelerationStructures(BuildParams);
+					RayTracing::BuildAccelerationStructures(RHICmdList, BuildParams, BuildScratchSizes);
 				}
 			});
 	}
@@ -1138,7 +1147,7 @@ void FRayTracingDynamicGeometryUpdateManager::AddDynamicGeometryUpdatePass(FRDGB
 		});
 }
 
-void FRayTracingDynamicGeometryUpdateManager::DispatchUpdates(FRHICommandList& RHICmdList, TConstArrayView<FMeshComputeDispatchCommand> DispatchCommands, ERHIPipeline SrcResourceAccessPipelines, ERHIPipeline DstResourceAccessPipelines)
+void FRayTracingDynamicGeometryUpdateManager::DispatchUpdates(FRHICommandList& RHICmdList, TArrayView<FMeshComputeDispatchCommand> DispatchCommands, ERHIPipeline SrcResourceAccessPipelines, ERHIPipeline DstResourceAccessPipelines)
 {
 	if (DispatchCommands.Num() > 0)
 	{

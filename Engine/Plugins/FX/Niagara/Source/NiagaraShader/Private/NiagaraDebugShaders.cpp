@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "NiagaraDebugShaders.h"
 #include "NiagaraCommon.h"
@@ -191,7 +192,7 @@ void NiagaraDebugShaders::ClearUAV(FRDGBuilder& GraphBuilder, FRDGBufferUAVRef U
 	check(UIntsToSet > 0);
 	check(UAV != nullptr);
 
-	TShaderMapRef<FNiagaraClearUAVCS> ComputeShader(GetGlobalShaderMap(GMaxRHIFeatureLevel));
+	TShaderMapRef<FNiagaraClearUAVCS> ComputeShader(GetGlobalShaderMap(GMaxRHIShaderPlatform));
 	const uint32 NumThreadGroups = FMath::DivideAndRoundUp(UIntsToSet, FNiagaraClearUAVCS::ThreadGroupSize);
 
 	FNiagaraClearUAVCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FNiagaraClearUAVCS::FParameters>();
@@ -214,7 +215,7 @@ void NiagaraDebugShaders::DrawDebugLines(
 	const uint32 LineInstanceCount, FRDGBufferRef LineBuffer
 )
 {
-	const FGlobalShaderMap* ShaderMap = GetGlobalShaderMap(View.GetFeatureLevel());
+	const FGlobalShaderMap* ShaderMap = GetGlobalShaderMap(View.GetShaderPlatform());
 
 	TOptionalShaderMapRef<FNiagaraDebugDrawLineVS> VertexShader(ShaderMap);
 	TOptionalShaderMapRef<FNiagaraDebugDrawLinePS> PixelShader(ShaderMap);
@@ -265,7 +266,7 @@ void NiagaraDebugShaders::DrawDebugLines(
 
 void NiagaraDebugShaders::DrawDebugLines(FRDGBuilder& GraphBuilder, const FSceneView& View, FRDGTextureRef SceneColor, FRDGTextureRef SceneDepth, FRDGBufferRef ArgsBuffer, FRDGBufferRef LineBuffer)
 {
-	const FGlobalShaderMap* ShaderMap = GetGlobalShaderMap(View.GetFeatureLevel());
+	const FGlobalShaderMap* ShaderMap = GetGlobalShaderMap(View.GetShaderPlatform());
 
 	TOptionalShaderMapRef<FNiagaraDebugDrawLineVS> VertexShader(ShaderMap);
 	TOptionalShaderMapRef<FNiagaraDebugDrawLinePS> PixelShader(ShaderMap);
@@ -405,7 +406,7 @@ void NiagaraDebugShaders::VisualizeTexture(
 			break;
 	}
 
-	auto ShaderMap = GetGlobalShaderMap(GMaxRHIFeatureLevel);
+	auto ShaderMap = GetGlobalShaderMap(GMaxRHIShaderPlatform);
 	TShaderMapRef<FScreenVS> VertexShader(ShaderMap);
 	TOptionalShaderMapRef<FNiagaraVisualizeTexturePS> PixelShader(ShaderMap, PermutationVector);
 	if (PixelShader.IsNull())

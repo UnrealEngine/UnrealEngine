@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -18,6 +19,8 @@ namespace UE::Workspace
 // Wrapper widget for a graph editor
 class SGraphDocument : public SCompoundWidget
 {
+	SLATE_DECLARE_WIDGET(SGraphDocument, SCompoundWidget)
+
 	SLATE_BEGIN_ARGS(SGraphDocument) {}
 
 	SLATE_EVENT(FOnCreateActionMenu, OnCreateActionMenu)

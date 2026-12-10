@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "SlateIM.h"
 
@@ -619,7 +620,7 @@ namespace SlateIM
 		FSlateIMManager::Get().PopContainer<FSlateIMTableBody>();
 	}
 
-	bool NextTableCell(bool* bOutRowSelected)
+	bool NextTableCell(bool* bInOutSelected, bool* bOutPressed)
 	{
 		SCOPED_NAMED_EVENT_TEXT("SlateIM::NextTableCell", FColorList::Goldenrod);
 
@@ -668,13 +669,30 @@ namespace SlateIM
 				ensure(Row);
 			}
 
-			if (bOutRowSelected)
+			if (bInOutSelected || bOutPressed)
 			{
 				if (TSharedPtr<SImTableView> OwningTable = Row->GetOwningTable())
 				{
-					*bOutRowSelected = OwningTable->IsItemSelected(Row.ToSharedRef());
+					const bool bIsPressed = OwningTable->IsRowPressedThisFrame(Row.ToSharedRef());
+					if (bInOutSelected)
+					{
+						const bool bIsCurrentlySelected = OwningTable->IsItemSelected(Row.ToSharedRef());
+						const bool bDesiredSelection = bIsPressed ? bIsCurrentlySelected : *bInOutSelected;
+						if (bIsCurrentlySelected != bDesiredSelection)
+						{
+							OwningTable->SetItemSelection(Row.ToSharedRef(), bDesiredSelection, ESelectInfo::Direct);
+						}
+						if (*bInOutSelected != bDesiredSelection)
+						{
+							*bInOutSelected = bDesiredSelection;
+						}
+					}
+					if (bOutPressed)
+					{
+						*bOutPressed = bIsPressed;
+					}
 				}
-			}			
+			}
 
 			// Default table cells to fill (NextHAlign might have been set by the user, so we check first) 
 			if (!FSlateIMManager::Get().NextHAlign.IsSet())

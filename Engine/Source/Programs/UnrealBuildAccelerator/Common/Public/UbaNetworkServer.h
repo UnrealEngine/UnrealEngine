@@ -1,16 +1,19 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
 #include "UbaCrypto.h"
 #include "UbaEvent.h"
 #include "UbaTimer.h"
-#include "UbaNetwork.h"
 #include "UbaNetworkBackend.h"
 #include "UbaLogger.h"
+#include "UbaTcpSocketInfo.h"
 #include "UbaThread.h"
 #include "UbaUnorderedMap.h"
 #include "UbaWorkManager.h"
+
+#define UBA_STALL_DIAGNOSTICS 0 // samples what busy workers are doing when messages stall waiting for a worker; whole feature compiles out at 0
 
 namespace uba
 {
@@ -48,6 +51,8 @@ namespace uba
 		bool useKeepAlive = false;
 		bool useMessagePriority = false;
 		bool useThreadedSend = false;
+		u64 threadedSendHandoffMaxBytes = 0; // >0 (needs useThreadedSend): sends copy + return at enqueue, capped per connection - workers stop being pinned for the wire drain of large responses
+		u64 threadedSendHandoffMaxTotalBytes = 0; // caps the sum of all connections' handoff queues; lets the per-connection cap be large enough to absorb bursts while total memory stays bounded. 0 = unlimited
 
 		u32 recvBufferSize = 0;
 		u32 sendBufferSize = 0;
@@ -107,6 +112,11 @@ namespace uba
 			u64 send = 0;
 			u64 recv = 0;
 			u32 connectionCount = 0;
+			u32 peakConnectionCount = 0;
+			TString disconnectReason; // root cause if server dropped the client (empty = client closed normally)
+			u64 sendQueueBytes = 0; // bytes queued in the client's threaded-send handoff queues (only filled with includeTcpInfo)
+			u64 sendQueuePeakBytes = 0; // worst single-connection handoff queue peak over the client's lifetime (live connections only with includeTcpInfo)
+			TcpSocketInfo tcpInfo; // aggregated over the client's connections (stall times/retrans summed, rtt/windows worst-case)
 		};
 
 		MutableLogger& GetLogger();
@@ -114,14 +124,54 @@ namespace uba
 		u64 GetTotalRecvBytes();
 		Timer& GetTotalSentTimer();
 		u32 GetClientCount();
+		u32 GetActiveClientCount();
 		u32 GetConnectionCount();
-		void GetClientStats(ClientStats& out, u32 clientId);
+		void GetClientStats(ClientStats& out, u32 clientId, bool includeTcpInfo = false); // includeTcpInfo does one getsockopt per connection the client holds
 		bool IsConnectedSlow(u32 clientId);
+		bool DisconnectClient(u32 clientId, const tchar* reason = TC("Disconnected by server")); // returns true first call per client (reason was set); repeat calls return false
+		void SetClientDisconnectReason(u32 clientId, const tchar* reason); // literals only; first set wins
+		void SetClientName(u32 clientId, const tchar* name); // client-provided hint; set once at connect, stamped into warnings so they stay attributable after the client is gone
+		u64 GetMessageCount() { return m_messageCount; }
+		
+		#if UBA_STALL_DIAGNOSTICS
+		static const tchar* SetCurrentThreadWork(const tchar* desc); // tags the calling server worker for stall sampling (static literals only); returns previous tag - restore it when done. No-op on non-worker threads
+		void EnableStallDiagnostics(u64 durationMs); // sample what busy workers are doing when messages stall waiting for a worker; keep calling to extend the window
+		void TraverseStallWork(const Function<void(const tchar* desc, u64 count)>& func); // visits accumulated stall samples per work description
+		u64 GetStallSampleCount() { return m_stallSampleCount; }
+		#endif
+		
+		u64 GetWorkerStallCount() { return m_workerStallCount; }
+		u32 GetWorkerStallDepth() { return m_workerStallDepth; }
+		u32 GetWorkerStallDepthPeak() { return m_workerStallDepthPeak; }
+		u64 GetMessageErrorCount() { return m_messageErrorCount; }
+		u64 GetTimeoutCount() { return m_timeoutCount; }
+		u64 GetCryptoMismatchCount() { return m_cryptoMismatchCount; }
+		u32 GetPeakConnectionCount() { return m_maxActiveConnections; }
 		void ResetTotalStats();
+
+		#if UBA_FIND_MEM_LEAK
+		struct MemoryLeakStats
+		{
+			u32 workerCount = 0;
+			u32 activeWorkerCount = 0;
+			u32 availableWorkerCount = 0;
+			u64 workerWriteBufferBytes = 0;
+			u64 workerMessageBufferCapacityBytes = 0;
+			u64 collectGeneration = 0;
+			u32 collectRequestedWorkers = 0;
+			u32 collectCompletedWorkers = 0;
+			u64 collectStartTime = 0;
+			u64 collectDuration = 0;
+			NetworkBackend::MemoryLeakStats backend;
+		};
+		u64 RequestMemoryLeakCollection();
+		void GetMemoryLeakStats(MemoryLeakStats& out);
+		#endif
 
 		bool DoAdditionalWork();
 
 		bool SendResponse(const MessageInfo& info, const u8* body, u32 bodySize);
+		bool SendResponse(const ConnectionInfo& connectionInfo, u16 messageId, const u8* body, u32 bodySize); // lock-free variant for handlers answering reserved batch ids; the executing handler pins the connection
 		bool SendKeepAlive();
 
 		void RemoveDisconnectedConnections();
@@ -132,11 +182,20 @@ namespace uba
 		class Connection;
 		friend ConnectionInfo;
 
+		void RemoveDisconnectedConnectionsNoLock(List<Connection>& outRemoved);
+		void DestroyRemovedConnections(List<Connection>& removed);
+
+		bool SendResponse(Connection& connection, u16 messageId, const u8* body, u32 bodySize);
 		Worker* PopWorker();
 		Worker* PopWorkerNoLock();
 		void PushWorker(Worker* worker);
 		void PushWorkerNoLock(Worker* worker);
+		void PopWorkersNoLock(u32 count);
 		void FlushWorkers();
+		
+		#if UBA_STALL_DIAGNOSTICS
+		void SampleStallWork();
+		#endif
 
 		bool HandleSystemMessage(const ConnectionInfo& connectionInfo, u8 messageType, BinaryReader& reader, BinaryWriter& writer);
 		bool AddConnection(NetworkBackend& backend, void* backendConnection, const sockaddr& remoteSocketAddr, bool requiresCrypto, CryptoKey cryptoKey);
@@ -156,7 +215,9 @@ namespace uba
 		bool m_allowNewClients = true;
 
 		struct WorkerRec { WorkerFunction func; TypeToNameFunction* toString = nullptr; };
-		WorkerRec m_workerFunctions[4];
+		static constexpr u32 MaxServiceCount = 4; // serviceId is 2 bits on the wire
+		static constexpr u32 MaxMessageTypeCount = 64; // messageType is 6 bits on the wire
+		WorkerRec m_workerFunctions[MaxServiceCount];
 		OnConnectionFunction m_onConnectionFunction;
 		
 		struct OnDisconnectEntry { u8 id; OnDisconnectFunction function; };
@@ -191,7 +252,18 @@ namespace uba
 		bool m_useKeepAlive = false;
 		bool m_useMessagePriority = false;
 		bool m_useThreadedSend = false;
+		bool m_logPopWorkerTimeout = true;
+		u64 m_threadedSendHandoffMaxBytes = 0;
+		u64 m_threadedSendHandoffMaxTotalBytes = 0;
 		bool m_allClientsDisconnected = false;
+
+		#if UBA_FIND_MEM_LEAK
+		Atomic<u64> m_memoryLeakCollectGeneration = 0;
+		Atomic<u32> m_memoryLeakCollectRequestedWorkers = 0;
+		Atomic<u32> m_memoryLeakCollectCompletedWorkers = 0;
+		Atomic<u64> m_memoryLeakCollectStartTime = 0;
+		Atomic<u64> m_memoryLeakCollectDuration = 0;
+		#endif
 
 		Futex m_addConnectionsLock;
 		List<Thread> m_addConnections;
@@ -213,6 +285,24 @@ namespace uba
 		Timer m_decryptTimer;
 		Atomic<u64> m_sendBytes = 0;
 		Atomic<u64> m_recvBytes = 0;
+		Atomic<u64> m_messageCount = 0; // all messages handled by workers
+		Atomic<u64> m_workerStallCount = 0; // times PopWorker had to wait for a free worker
+		Atomic<u32> m_workerStallDepth = 0; // messages currently waiting for a free worker; stays high if workers are hung
+		Atomic<u32> m_workerStallDepthPeak = 0;
+		Atomic<u64> m_workerStallTimeTotal = 0; // summed wait time across all stalls; divided by the count this gives the average wait
+		Atomic<u64> m_workerStallTimePeak = 0; // longest single wait. A wait long enough to hold a connection's receive window shut risks the peer's TCP_USER_TIMEOUT
+
+		#if UBA_STALL_DIAGNOSTICS
+		Atomic<u64> m_stallDiagnosticsDeadline = 0; // stall sampling active until this time; 0 = off (single relaxed load on the stall path)
+		Atomic<u64> m_lastStallSampleTime = 0;
+		Atomic<u64> m_stallSampleCount = 0;
+		Futex m_stallWorkLock;
+		UnorderedMap<const tchar*, u64> m_stallWork; // static literal -> times seen on a busy worker at a stall sample
+		#endif
+
+		Atomic<u64> m_messageErrorCount = 0; // failed/refused message handling incl crypto failures
+		Atomic<u64> m_timeoutCount = 0; // connections dropped by recv/keepalive timeout
+		Atomic<u64> m_cryptoMismatchCount = 0; // connections refused at handshake due to wrong/unregistered crypto key
 		Atomic<u32> m_recvCount = 0;
 
 		Trace* m_trace = nullptr;
@@ -220,4 +310,21 @@ namespace uba
 		NetworkServer(const NetworkServer&) = delete;
 		void operator=(const NetworkServer&) = delete;
 	};
+
+	// Scoped stall-sampling tag. Sprinkle over regions where a worker can block (locks, sends, page-faulting
+	// copies, disk io) - the stall breakdown table on the cache web page shows which region holds the workers.
+	// Compiles out entirely at UBA_STALL_DIAGNOSTICS 0, so tags can be left in place
+	#if UBA_STALL_DIAGNOSTICS
+	struct CurrentThreadWorkScope
+	{
+		CurrentThreadWorkScope(const tchar* desc) : prev(NetworkServer::SetCurrentThreadWork(desc)) {}
+		~CurrentThreadWorkScope() { NetworkServer::SetCurrentThreadWork(prev); }
+		const tchar* prev;
+	};
+	#define UBA_STALL_PASTE_INNER(a, b) a##b
+	#define UBA_STALL_PASTE(a, b) UBA_STALL_PASTE_INNER(a, b)
+	#define UBA_SET_CURRENT_THREAD_WORK(desc) uba::CurrentThreadWorkScope UBA_STALL_PASTE(ubaCtws, __LINE__)(TC(desc))
+	#else
+	#define UBA_SET_CURRENT_THREAD_WORK(desc) do {} while(0)
+	#endif
 }

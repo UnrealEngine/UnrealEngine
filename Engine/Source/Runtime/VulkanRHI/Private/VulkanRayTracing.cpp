@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "VulkanRayTracing.h"
 
@@ -190,6 +191,7 @@ static void GetBLASBuildData(
 	const ERayTracingGeometryType GeometryType,
 	const FBufferRHIRef IndexBufferRHI,
 	const uint32 IndexBufferOffset,
+	const uint32 IndexBufferStride,
 	ERayTracingAccelerationStructureFlags BuildFlags,
 	const EAccelerationStructureBuildMode BuildMode,
 	const EBLASBuildDataUsage Usage,
@@ -204,11 +206,7 @@ static void GetBLASBuildData(
 	if (IndexBufferRHI)
 	{
 		IndexBufferDeviceAddress.deviceAddress = Usage == EBLASBuildDataUsage::Rendering ? IndexBuffer->GetDeviceAddress() + IndexBufferOffset : 0;
-
-		// In case we are just calculating size but index buffer is not yet in valid state we assume the geometry is using uint32 format
-		IndexStrideInBytes = Usage == EBLASBuildDataUsage::Rendering
-			? IndexBuffer->GetStride()
-			: (IndexBuffer->GetSize() > 0) ? IndexBuffer->GetStride() : 4;
+		IndexStrideInBytes = IndexBufferStride;
 	}
 
 	// Pre allocate LSS Segments to avoid memory reallocation
@@ -409,15 +407,7 @@ FVulkanRayTracingGeometry::FVulkanRayTracingGeometry(FRHICommandListBase& RHICmd
 	DebugName = !Initializer.DebugName.IsNone() ? Initializer.DebugName : FDebugName(FName("BLAS"));
 	OwnerName = Initializer.OwnerName;
 
-	uint32 IndexBufferStride = 0;
-	if (Initializer.IndexBuffer)
-	{
-		// In case index buffer in initializer is not yet in valid state during streaming we assume the geometry is using UINT32 format.
-		IndexBufferStride = Initializer.IndexBuffer->GetSize() > 0
-			? Initializer.IndexBuffer->GetStride()
-			: 4;
-	}
-
+	const uint32 IndexBufferStride = Initializer.GetIndexBufferStride();
 	checkf(!Initializer.IndexBuffer || (IndexBufferStride == 2 || IndexBufferStride == 4), TEXT("Index buffer must be 16 or 32 bit if in use."));
 
 	SizeInfo = RHICalcRayTracingGeometrySize(Initializer);
@@ -489,7 +479,7 @@ FVulkanRayTracingGeometry::~FVulkanRayTracingGeometry()
 			DEC_MEMORY_STAT_BY(STAT_VulkanRayTracingStaticBLASMemory, AccelerationStructureBuffer->GetSize());
 		}
 
-		Device->GetDeferredDeletionQueue().EnqueueResource(VulkanRHI::FDeferredDeletionQueue2::EType::AccelerationStructure, Handle);
+		Device->GetDeferredDeletionQueue().EnqueueResource(FVulkanDeferredDeletionQueue::EType::AccelerationStructure, Handle);
 	}	
 
 	RemoveCompactionRequest();
@@ -501,11 +491,11 @@ void FVulkanRayTracingGeometry::Swap(FVulkanRayTracingGeometry& Other)
 	::Swap(Address, Other.Address);
 	::Swap(AccelerationStructureCompactedSize, Other.AccelerationStructureCompactedSize);
 
-	AccelerationStructureBuffer = Other.AccelerationStructureBuffer;
+	::Swap(AccelerationStructureBuffer, Other.AccelerationStructureBuffer);
 
 	Initializer = Other.Initializer;
 
-	// TODO: Update HitGroup Parameters
+	SetupHitGroupSystemParameters();
 }
 
 void FVulkanRayTracingGeometry::RemoveCompactionRequest()
@@ -576,7 +566,7 @@ void FVulkanRayTracingGeometry::CompactAccelerationStructure(FVulkanCommandBuffe
 
 	AccelerationStructureCompactedSize = InSizeAfterCompaction;
 
-	Device->GetDeferredDeletionQueue().EnqueueResource(VulkanRHI::FDeferredDeletionQueue2::EType::AccelerationStructure, OldHandle);
+	Device->GetDeferredDeletionQueue().EnqueueResource(FVulkanDeferredDeletionQueue::EType::AccelerationStructure, OldHandle);
 }
 
 
@@ -602,7 +592,7 @@ void FVulkanRayTracingGeometry::SetupHitGroupSystemParameters()
 	HitGroupSystemParameters.Reset(Initializer.Segments.Num());
 
 	FVulkanBuffer* IndexBuffer = ResourceCast(Initializer.IndexBuffer.GetReference());
-	const uint32 IndexStride = IndexBuffer ? IndexBuffer->GetStride() : 0;
+	const uint32 IndexStride = IndexBuffer ? Initializer.GetIndexBufferStride() : 0;
 	HitGroupSystemIndexView = GetBindlessHandle(IndexBuffer, 0);
 
 	for (const FRayTracingGeometrySegment& Segment : Initializer.Segments)
@@ -645,7 +635,7 @@ void FVulkanRayTracingGeometry::SetupInlineGeometryParameters(uint32 GeometrySeg
 	const FRayTracingGeometryInitializer& GeometryInitializer = GetInitializer();
 	const FVulkanBuffer* IndexBuffer = ResourceCast(GeometryInitializer.IndexBuffer.GetReference());
 
-	const uint32 IndexStride = IndexBuffer ? IndexBuffer->GetStride() : 0;
+	const uint32 IndexStride = IndexBuffer ? GeometryInitializer.GetIndexBufferStride() : 0;
 	const uint32 IndexOffsetInBytes = GeometryInitializer.IndexBufferOffset;
 	const VkDeviceAddress IndexBufferAddress = IndexBuffer ? IndexBuffer->GetDeviceAddress() : VkDeviceAddress(0);
 
@@ -916,7 +906,7 @@ void FVulkanRayTracingShaderTable::ReleaseLocalBuffer(FVulkanDevice& Device, FVu
 {
 	if (Alloc.LocalBuffer != VK_NULL_HANDLE)
 	{
-		Device.GetDeferredDeletionQueue().EnqueueResource(VulkanRHI::FDeferredDeletionQueue2::EType::Buffer, Alloc.LocalBuffer);
+		Device.GetDeferredDeletionQueue().EnqueueResource(FVulkanDeferredDeletionQueue::EType::Buffer, Alloc.LocalBuffer);
 		Alloc.LocalBuffer = VK_NULL_HANDLE;
 	}
 
@@ -1115,6 +1105,7 @@ FRayTracingAccelerationStructureSize FVulkanDynamicRHI::RHICalcRayTracingGeometr
 		Initializer.GeometryType,
 		Initializer.IndexBuffer,
 		Initializer.IndexBufferOffset,
+		Initializer.GetIndexBufferStride(),
 		GetRayTracingAccelerationStructureBuildFlags(Initializer),
 		EAccelerationStructureBuildMode::Build,
 		EBLASBuildDataUsage::Size,
@@ -1213,6 +1204,9 @@ void FVulkanCommandListContext::RHIBuildAccelerationStructures(TConstArrayView<F
 		FVulkanRayTracingGeometry* const Geometry = ResourceCast(P.Geometry.GetReference());
 		const bool bIsUpdate = P.BuildMode == EAccelerationStructureBuildMode::Update;
 
+		// Buffers are resident at build time, so the captured stride must match the live buffer.
+		Geometry->ValidateIndexBufferStride();
+
 		if (bIsUpdate)
 		{
 			INC_DWORD_STAT(STAT_VulkanRayTracingUpdatedBLAS);
@@ -1234,6 +1228,7 @@ void FVulkanCommandListContext::RHIBuildAccelerationStructures(TConstArrayView<F
 			Geometry->Initializer.GeometryType,
 			Geometry->Initializer.IndexBuffer,
 			Geometry->Initializer.IndexBufferOffset,
+			Geometry->Initializer.GetIndexBufferStride(),
 			GetRayTracingAccelerationStructureBuildFlags(Geometry->Initializer),
 			P.BuildMode,
 			EBLASBuildDataUsage::Rendering,
@@ -1306,7 +1301,7 @@ void FVulkanCommandListContext::RHIBuildAccelerationStructures(TConstArrayView<F
 template<typename ShaderType>
 static FRHIRayTracingShader* GetBuiltInRayTracingShader()
 {
-	const FGlobalShaderMap* const ShaderMap = GetGlobalShaderMap(GMaxRHIFeatureLevel);
+	const FGlobalShaderMap* const ShaderMap = GetGlobalShaderMap(GMaxRHIShaderPlatform);
 	auto Shader = ShaderMap->GetShader<ShaderType>();
 	return static_cast<FRHIRayTracingShader*>(Shader.GetRayTracingShader());
 }

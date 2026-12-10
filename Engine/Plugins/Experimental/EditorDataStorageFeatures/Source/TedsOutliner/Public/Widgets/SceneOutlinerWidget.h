@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -98,6 +99,8 @@ public:
 	TEDSOUTLINER_API virtual void GetOnItemDoubleClick(UE::Editor::Outliner::FTedsOutlinerParams& OutlinerParams);
 	/** Binds the delegate called during Tick for whether the Outliner should Populate */
 	TEDSOUTLINER_API virtual void GetOnCanPopulate(UE::Editor::Outliner::FTedsOutlinerParams& OutlinerParams);
+	/** Binds the delegate called in the Mode to create a SceneOutlinerMenuContext hooked into the CreateContextMenu */
+	TEDSOUTLINER_API virtual void GetOnGetSceneOutlinerMenuContext(UE::Editor::Outliner::FTedsOutlinerParams& OutlinerParams);
 	/** Binds the delegate that injects entries into the "Options" section of the View Menu */
 	TEDSOUTLINER_API virtual void GetInitializeOptionsMenuExtender(UE::Editor::Outliner::FTedsOutlinerParams& OutlinerParams, UE::Editor::DataStorage::ICoreProvider* DataStorage);
 	/** Binds the delegate called on item expansion state change */
@@ -106,6 +109,9 @@ public:
 	TEDSOUTLINER_API virtual void GetAdditionalObserverQueries(UE::Editor::Outliner::FTedsOutlinerParams& OutlinerParams);
 	/** Binds the delegate fired by the mode's CustomAddToToolbar so the widget can extend the outliner toolbar */
 	TEDSOUTLINER_API virtual void GetOnCustomAddToToolbar(UE::Editor::Outliner::FTedsOutlinerParams& OutlinerParams, UE::Editor::DataStorage::ICoreProvider* DataStorage);
+	/** Binds the delegate fired by the mode's CustomAddToBanner so the widget can populate the outliner top banner */
+	TEDSOUTLINER_API virtual void GetOnCustomAddToBanner(UE::Editor::Outliner::FTedsOutlinerParams& OutlinerParams,
+		UE::Editor::DataStorage::ICoreProvider* DataStorage, UE::Editor::DataStorage::IUiProvider* DataStorageUi);
 	/** Registers interactive filters */
 	TEDSOUTLINER_API virtual void GetOnRegisterInteractiveFilters(UE::Editor::Outliner::FTedsOutlinerParams& OutlinerParams, UE::Editor::DataStorage::ICoreProvider* DataStorage);
 	/** Whether we should add the Row Handle column to the Outliner, by default this is controlled by a CVar */

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Kismet/KismetStringTableLibrary.h"
 #include "Internationalization/StringTable.h"
@@ -144,6 +145,12 @@ bool UKismetStringTableLibrary::ImportTableFromCSVString(const FName TableId, co
 {
 	if (FStringTablePtr StringTable = FStringTableRegistry::Get().FindMutableStringTable(TableId))
 	{
+		// Importing rewrites the table's entries in place, bypassing the owning asset's
+		// property system entirely, so nothing else marks it dirty for us.
+		if (UStringTable* StringTableAsset = FStringTableRegistry::Get().FindStringTableAsset(TableId))
+		{
+			StringTableAsset->Modify();
+		}
 		return StringTable->ImportStringsFromCSVString(CSVString, *TableId.ToString());
 	}
 
@@ -155,6 +162,12 @@ bool UKismetStringTableLibrary::ImportTableFromCSVFile(const FName TableId, cons
 {
 	if (FStringTablePtr StringTable = FStringTableRegistry::Get().FindMutableStringTable(TableId))
 	{
+		// Importing rewrites the table's entries in place, bypassing the owning asset's
+		// property system entirely, so nothing else marks it dirty for us.
+		if (UStringTable* StringTableAsset = FStringTableRegistry::Get().FindStringTableAsset(TableId))
+		{
+			StringTableAsset->Modify();
+		}
 		return StringTable->ImportStringsFromCSVFile(Filename);
 	}
 

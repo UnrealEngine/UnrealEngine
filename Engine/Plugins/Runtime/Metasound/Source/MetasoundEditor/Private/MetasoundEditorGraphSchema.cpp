@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 #include "MetasoundEditorGraphSchema.h"
 
 #include "AssetDefinitionRegistry.h"
@@ -368,7 +369,7 @@ namespace Metasound::Editor
 
 			UMetasoundEditorGraph* MetaSoundGraph = CastChecked<UMetasoundEditorGraph>(ConnectedNode->GetGraph());
 			FMetaSoundFrontendDocumentBuilder& DocBuilder = MetaSoundGraph->GetBuilderChecked().GetBuilder();
-			const FName NodeName = DocBuilder.GenerateUniqueVariableName(BaseName.ToString());
+			const FName NodeName = DocBuilder.GenerateUniqueMemberName(EMetasoundFrontendClassType::Variable, &BaseName);
 
 			const FScopedTransaction Transaction(FText::Format(
 				LOCTEXT("PromoteNodeVertexToGraphVariableFormat", "Promote MetaSound Node {0} to {1}"),
@@ -1405,7 +1406,7 @@ UEdGraphNode* FMetasoundGraphSchemaAction_NewGraphVariable::PerformAction(UEdGra
 
 	const FMetasoundFrontendNode* NewNode = nullptr;
 
-	const FName NodeName = Builder.GenerateUniqueVariableName(TEXT("Variable"));
+	const FName NodeName = Builder.GenerateUniqueMemberName(EMetasoundFrontendClassType::Variable);
 	FMetasoundFrontendClass VariableClass;
 	if (ensure(IDataTypeRegistry::Get().GetFrontendVariableAccessorClass(DataType, VariableClass)))
 	{
@@ -3649,6 +3650,10 @@ void UMetasoundEditorGraphSchema::QueryNodeClasses(TFunctionRef<void(TUniquePtr<
 		TArray<FMetaSoundClassInfo> ClassInfos = ISearchEngine::Get().FindAllClasses(Options, bIncludeUnloadedAssets);
 		for (const FMetaSoundClassInfo& ClassInfo: ClassInfos)
 		{
+			if (!Metasound::Frontend::IsNodeClassOffered(ClassInfo.AccessFlags))
+			{
+				continue;
+			}
 			OnClassFound(MakeUnique<SchemaPrivate::FSchemaQueryResult>(AssetManager, ClassInfo));
 		}
 	}

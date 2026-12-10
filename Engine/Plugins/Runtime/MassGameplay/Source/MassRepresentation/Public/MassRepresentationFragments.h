@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -12,6 +13,7 @@
 #include "MassSkinnedMeshRepresentationTypes.h"
 #include "MassRepresentationActorManagement.h"
 #include "MassLODCalculator.h"
+#include "Misc/NotNull.h"
 #include "MassRepresentationFragments.generated.h"
 
 
@@ -132,19 +134,77 @@ public:
 USTRUCT()
 struct FMassRepresentationAnimationFragment : public FMassFragment
 {
-    GENERATED_BODY()
+	GENERATED_BODY()
 
 	UPROPERTY(Transient)
 	FAnimSequenceTrackAutoPlayData AnimData;
 };
 
 USTRUCT()
+struct FMassRepresentationAnimationBlendSpaceLayersFragment : public FMassFragment
+{
+	GENERATED_BODY()
+	
+	TArray<FMassBlendSpaceLayerData, TInlineAllocator<1>> BlendSpaceLayers;
+};
+
+
+template<>
+struct TMassFragmentTraits<FMassRepresentationAnimationBlendSpaceLayersFragment> final
+{
+	enum
+	{
+		AuthorAcceptsItsNotTriviallyCopyable = true
+	};
+};
+
+USTRUCT()
+struct FMassRepresentationAnimationManualLayersFragment : public FMassFragment
+{
+	GENERATED_BODY()
+	
+	TArray<FMassManualLayerData, TInlineAllocator<1>> ManualLayers;
+};
+
+
+template<>
+struct TMassFragmentTraits<FMassRepresentationAnimationManualLayersFragment> final
+{
+	enum
+	{
+		AuthorAcceptsItsNotTriviallyCopyable = true
+	};
+};
+
+
+USTRUCT()
 struct FMassRepresentationSubsystemSharedFragment : public FMassSharedFragment
 {
 	GENERATED_BODY()
 
-	UPROPERTY(Transient)
-	TObjectPtr<UMassRepresentationSubsystem> RepresentationSubsystem = nullptr;
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	FMassRepresentationSubsystemSharedFragment() = default;
+	FMassRepresentationSubsystemSharedFragment(const FMassRepresentationSubsystemSharedFragment&) = default;
+	FMassRepresentationSubsystemSharedFragment(FMassRepresentationSubsystemSharedFragment&&) = default;
+	FMassRepresentationSubsystemSharedFragment& operator=(const FMassRepresentationSubsystemSharedFragment&) = default;
+	FMassRepresentationSubsystemSharedFragment& operator=(FMassRepresentationSubsystemSharedFragment&&) = default;
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+	UE_DEPRECATED(5.8, "Direct access to RepresentationSubsystem is deprecated. Use GetRepresentationSubsystem() instead.")
+	/** Weak reference to the representation subsystem, allows GC to collect it during map transitions. */
+	UPROPERTY()
+	TWeakObjectPtr<UMassRepresentationSubsystem> RepresentationSubsystem;
+
+
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	UMassRepresentationSubsystem* GetRepresentationSubsystem() const
+	{
+		return RepresentationSubsystem.Get();
+	}
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+	MASSREPRESENTATION_API void SetRepresentationSubsystem(TNotNull<UMassRepresentationSubsystem*> InSubsystem);
+	MASSREPRESENTATION_API void ClearRepresentationSubsystem();
 };
 
 template<>
@@ -164,6 +224,13 @@ struct FMassRepresentationParameters : public FMassConstSharedFragment
 
 	FMassRepresentationParameters() = default;
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	FMassRepresentationParameters(const FMassRepresentationParameters&) = default;
+	FMassRepresentationParameters(FMassRepresentationParameters&&) = default;
+	FMassRepresentationParameters& operator=(const FMassRepresentationParameters&) = default;
+	FMassRepresentationParameters& operator=(FMassRepresentationParameters&&) = default;
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
 	/** Allow subclasses to override the representation actor management behavior */
 	UPROPERTY(EditAnywhere, Category = "Mass|Visual", meta = (EditCondition = "bCanModifyRepresentationActorManagementClass"))
 	TSubclassOf<UMassRepresentationActorManagement> RepresentationActorManagementClass;
@@ -180,7 +247,7 @@ struct FMassRepresentationParameters : public FMassConstSharedFragment
 	UPROPERTY(EditAnywhere, Category = "Mass|Visualization", config)
 	float NotVisibleUpdateRate = 0.5f;
 
-	// -- all propeties comparable with Memcpy go above this line. 
+	// -- all properties comparable with Memcpy go above this line. 
 	// -- all other properties need to be manually handled in Identical implementation (as long as they are not "transient")
 
 	/** 
@@ -220,18 +287,26 @@ struct FMassRepresentationParameters : public FMassConstSharedFragment
 	uint8 bCanModifyRepresentationActorManagementClass : 1 = true;
 #endif // WITH_EDITORONLY_DATA
 
-	inline void ComputeCachedValues() const;
+	MASSREPRESENTATION_API void ComputeCachedValues() const;
+
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	UMassRepresentationActorManagement* GetCachedRepresentationActorManagement() const
+	{
+		return CachedRepresentationActorManagement.Get();
+	}
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	/** Default representation when unable to spawn an actor, gets calculated at initialization */
 	UPROPERTY(Transient)
 	mutable EMassRepresentationType CachedDefaultRepresentationType = EMassRepresentationType::None;
 
-	UPROPERTY(Transient)
-	mutable TObjectPtr<UMassRepresentationActorManagement> CachedRepresentationActorManagement = nullptr;
+	/** Weak reference to the cached actor management, allows GC. */
+	UE_DEPRECATED(5.8, "Direct access to CachedRepresentationActorManagement is deprecated. Use GetCachedRepresentationActorManagement() instead.")
+	mutable TWeakObjectPtr<UMassRepresentationActorManagement> CachedRepresentationActorManagement;
 
-	/** 
+	/**
 	 * The operation by design ignores CachedDefaultRepresentationType and CachedRepresentationActorManagement,
-	 * since those two properties are fully rutime and are derived from the others.
+	 * since those two properties are fully runtime and are derived from the others.
 	 */
 	bool Identical(const FMassRepresentationParameters* InOtherValue, uint32 /*PortFlags*/) const
 	{
@@ -270,30 +345,6 @@ struct TMassSharedFragmentTraits<FMassRepresentationParameters> final
 	};
 };
 
-
-inline void FMassRepresentationParameters::ComputeCachedValues() const
-{
-	// Calculate the default representation when actor isn't spawned yet.
-	for (int32 LOD = EMassLOD::High; LOD < EMassLOD::Max; LOD++)
-	{
-		// Find the first representation type after any actors
-		if (LODRepresentation[LOD] == EMassRepresentationType::HighResSpawnedActor ||
-			LODRepresentation[LOD] == EMassRepresentationType::LowResSpawnedActor)
-		{
-			continue;
-		}
-
-		CachedDefaultRepresentationType = LODRepresentation[LOD];
-		break;
-	}
-
-	CachedRepresentationActorManagement = RepresentationActorManagementClass.GetDefaultObject();
-	if (CachedRepresentationActorManagement == nullptr)
-	{
-		// We should have warn about it in the traits.
-		CachedRepresentationActorManagement = UMassRepresentationActorManagement::StaticClass()->GetDefaultObject<UMassRepresentationActorManagement>();
-	}
-}
 
 USTRUCT()
 struct FMassVisualizationLODParameters : public FMassConstSharedFragment

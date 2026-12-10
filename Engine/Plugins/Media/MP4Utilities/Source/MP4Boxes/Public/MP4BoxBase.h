@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -180,7 +181,8 @@ namespace MP4Boxes
 			return false;
 		}
 
-		UE_API virtual void ProcessBoxChildrenRecursively(MP4Utilities::FMP4AtomReader& InOutReader, const MP4Utilities::FMP4BoxInfo& InCurrentBoxInfo);
+		// Process the child boxes of a box recursively.
+		UE_API virtual bool ProcessBoxChildrenRecursively(MP4Utilities::FMP4AtomReader& InOutReader, const MP4Utilities::FMP4BoxInfo& InCurrentBoxInfo, int32 InCurrentTreeDepth);
 
 		void SetRootBoxData(const TSharedPtr<MP4Utilities::FMP4BoxInfo, ESPMode::ThreadSafe>& InRootBoxData)
 		{ RootBoxData = InRootBoxData; }
@@ -203,7 +205,7 @@ namespace MP4Boxes
 		TSharedPtr<FMP4BoxBase, ESPMode::ThreadSafe> GetBoxTree() const
 		{ return BoxTree; }
 	private:
-		UE_API bool ParseBoxTreeInternal(const TWeakPtr<FMP4BoxBase, ESPMode::ThreadSafe>& InParent, const MP4Utilities::FMP4BoxInfo& InBox);
+		UE_API bool ParseBoxTreeInternal(const TWeakPtr<FMP4BoxBase, ESPMode::ThreadSafe>& InParent, const MP4Utilities::FMP4BoxInfo& InBox, int32 InCurrentTreeDepth);
 		TSharedPtr<FMP4BoxBase, ESPMode::ThreadSafe> BoxTree;
 	};
 

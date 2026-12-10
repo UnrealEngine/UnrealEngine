@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 
 
@@ -23,6 +24,16 @@ struct FEdGraphSchemaAction;
 struct FInputChord;
 
 UE_DECLARE_TCOMMANDS(class FMaterialEditorCommands, MATERIALEDITOR_API)
+
+/** Target type for material expression conversion commands. */
+enum class EMaterialEditorConvertTarget : uint8
+{
+	ToParameter,
+	ToConstant,
+	ToFunctionInput,
+	ToTextureObject,
+	ToTextureSample,
+};
 
 /**
  * Unreal material editor actions
@@ -145,6 +156,9 @@ public:
 	/** Converts selected objects to constants */
 	TSharedPtr< FUICommandInfo > ConvertToConstant;
 
+	/** Converts selected constants/parameters to material function inputs */
+	TSharedPtr< FUICommandInfo > ConvertToFunctionInput;
+
 	/** Local variables select helpers */
 	TSharedPtr< FUICommandInfo > SelectNamedRerouteDeclaration;
 	TSharedPtr< FUICommandInfo > SelectNamedRerouteUsages;
@@ -198,6 +212,9 @@ public:
 
 	/** Finds expressions in current material */
 	TSharedPtr< FUICommandInfo > FindInMaterial;
+
+	/** Finds expressions across all materials, functions, and instances in the project */
+	TSharedPtr< FUICommandInfo > FindInAllMaterials;
 
 	/** Create component mask node */
 	TSharedPtr< FUICommandInfo > CreateComponentMaskNode;

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "ApvParser.h"
 #include "ApvMediaLog.h"
@@ -62,24 +63,45 @@ namespace UE::ApvMedia
 
 			const int64 PbuStartOffset = InStream.Tell();
 
-			if (PbuSize < 0 || (PbuSize + PbuStartOffset) > AccessUnitEnd)
+			// The pbu header, and for a frame the fixed part of its header: frame_info, the color description and
+			// quantization matrix flags and the tile info without tile sizes (155 bits, byte aligned).
+			constexpr int32 PbuHeaderBytes = 4;
+			constexpr int32 MinFrameHeaderBytes = 20;
+
+			if (PbuSize < PbuHeaderBytes || (PbuSize + PbuStartOffset) > AccessUnitEnd)
 			{
 				UE_LOGF(LogApvMedia, Error, "FApvParser::ParseFrameInfo: Unexpected pbu size (%d).", PbuSize);
 				return false;
 			}
-			
+
 			// Pbu header
 			FApvPbuHeader PbuHeader;
 			PbuHeader.Read(InStream);
-				
+
 			// We only care about primary frame for now.
 			if (PbuHeader.Type == OAPV_PBU_TYPE_PRIMARY_FRAME || PbuHeader.Type == OAPV_PBU_TYPE_NON_PRIMARY_FRAME)
 			{
+				if (PbuSize < PbuHeaderBytes + MinFrameHeaderBytes)
+				{
+					UE_LOGF(LogApvMedia, Error, "FApvParser::ParseFrameInfo: Frame pbu too small for a frame header (%d bytes).", PbuSize);
+					return false;
+				}
+
 				FApvParserFrameHeader ParserFrameHeader;
 				ParserFrameHeader.PbuStartOffset = PbuStartOffset;
 				ParserFrameHeader.PbuSize = PbuSize;
+				ParserFrameHeader.PbuType = PbuHeader.Type;
 				ParserFrameHeader.GroupId = PbuHeader.GroupId;
-				ParserFrameHeader.FrameHeader.Read(InStream);
+				ParserFrameHeader.FrameHeader.Read(InStream, PbuStartOffset + PbuSize);
+
+				// Tile indices are int32 downstream, and the decoder rejects larger grids too.
+				const FApvFrameHeader& FrameHeader = ParserFrameHeader.FrameHeader;
+				const FIntPoint NumTiles = FrameHeader.TileInfo.GetNumTiles(FrameHeader.FrameInfo);
+				if (static_cast<int64>(NumTiles.X) * NumTiles.Y > MAX_int32)
+				{
+					UE_LOGF(LogApvMedia, Error, "FApvParser::ParseFrameInfo: Unsupported tile grid (%dx%d).", NumTiles.X, NumTiles.Y);
+					return false;
+				}
 				OutFrameHeaders.Add(MoveTemp(ParserFrameHeader));
 			}
 			

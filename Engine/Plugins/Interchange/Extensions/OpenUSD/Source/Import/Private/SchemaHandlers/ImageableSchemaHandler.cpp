@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #if USE_USD_SDK
 
@@ -94,8 +95,6 @@ namespace UE::GeomImageableSchemaHandler::Private
 				EInterchangeNodeContainerType::TranslatedAsset
 			);
 		}
-
-		TArray<UInterchangeSceneNode*> LODMeshSceneNodes;
 
 		bool bSwitchedFromInitialVariant = false;
 		TSet<int32> ProcessedLODIndices;
@@ -198,7 +197,10 @@ namespace UE::GeomImageableSchemaHandler::Private
 			);
 		}
 
-		LODContainerInstanceNode->SetCustomAssetInstanceUid(LODContainerNode->GetUniqueID());
+		LODContainerNode->SetSkeletonDependencyUidFromContent(NodeContainer);
+		//Note: for when the LODContainerNode is skinned, we might want to name it something else (legacy named it after the RootBone)
+		SetupMeshNodeAssetInstanceUid(UsdContext, LODContainerInstanceNode, LODContainerNode, TraversalInfo);
+
 		AccumulatedInfo.PrimSceneNodes.Add(LODContainerInstanceNode);
 	}
 
@@ -355,7 +357,10 @@ namespace UE::GeomImageableSchemaHandler::Private
 				);
 			}
 
-			LODContainerInstanceNode->SetCustomAssetInstanceUid(LODContainerNode->GetUniqueID());
+			LODContainerNode->SetSkeletonDependencyUidFromContent(NodeContainer);
+			//Note: for when the LODContainerNode is skinned, we might want to name it something else (legacy named it after the RootBone)
+			SetupMeshNodeAssetInstanceUid(UsdContext, LODContainerInstanceNode, LODContainerNode, TraversalInfo);
+
 			AccumulatedInfo.PrimSceneNodes.Add(LODContainerInstanceNode);
 		}
 	}

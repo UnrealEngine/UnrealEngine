@@ -1,4 +1,5 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Estimation/TimecodeEstimator.h"
 
@@ -7,6 +8,7 @@
 #include "Estimation/IClockedTimeStep.h"
 #include "HAL/IConsoleManager.h"
 #include "ITimeManagementModule.h"
+#include "Misc/LinearRegression.h"
 #include "Misc/QualifiedFrameTime.h"
 
 namespace UE::TimeManagement::TimecodeEstimation
@@ -122,7 +124,15 @@ TOptional<FFetchAndUpdateStats> FTimecodeEstimator::FetchAndUpdate()
 	const double RelativeTime = *ClockTime - *StartClockTime;
 
 	AddSampleAndUpdateSums(FVector2d{ RelativeTime, FrameTimeAsSeconds }, ClockToTimecodeSamples);
-	ComputeLinearRegressionSlopeAndOffset(ClockToTimecodeSamples.CachedSums, LinearRegressionFunction);
+	const bool bHasRegression = ComputeLinearRegressionSlopeAndOffset(ClockToTimecodeSamples.CachedSums, LinearRegressionFunction);
+	// A single-sample buffer never yields a linear regression. Re-anchoring it with a slope of 1 every frame would let a stale timecode move the estimate backwards.
+	const bool bCanEverFitRegression = ClockToTimecodeSamples.Samples.Capacity() > 1;
+	if (!bHasRegression && bCanEverFitRegression)
+	{
+		// No slope can be determined yet (e.g. the first sample after starting, or all samples share one clock time), so assume both clocks advance at the same rate.
+		LinearRegressionFunction.Slope = 1.0;
+		LinearRegressionFunction.Offset = FrameTimeAsSeconds - RelativeTime;
+	}
 
 	constexpr bool bForceSignDisplay = false, bDisplaySubframe = true;
 	UE_CLOGF(CVarLogSampling.GetValueOnAnyThread(), LogTimeManagement, Log,

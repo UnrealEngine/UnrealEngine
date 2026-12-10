@@ -1,9 +1,11 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "SkeletalMeshModelingToolsCommands.h"
 
 #include "MeshGroupPaintTool.h"
 #include "ModelingToolsActions.h"
+#include "SkeletalMesh/SkeletalMeshVertexAttributePaintTool.h"
 #include "SkeletalMesh/SkeletonEditingTool.h"
 #include "SkeletalMesh/SkinWeightsPaintTool.h"
 
@@ -102,6 +104,9 @@ DEFINE_TOOL_ACTION_COMMANDS(FSkinWeightsPaintToolActionCommands,
 DEFINE_TOOL_ACTION_COMMANDS(FMeshGroupPaintToolActionCommands,
 	TEXT("SkeletalMeshModelingToolsMeshGroupPaintTool"), "SkeletalMeshModelingToolsMeshGroupPaintTool",
 	"Skeletal Mesh Modeling Tools - Group Paint Tool", UMeshGroupPaintTool);
+DEFINE_TOOL_ACTION_COMMANDS(FSkeletalMeshVertexAttributePaintToolActionCommands,
+	USkeletalMeshVertexAttributePaintTool::ActionCommandsContextName, "SkeletalMeshModelingToolsPaintMapsTool",
+	"Skeletal Mesh Modeling Tools - Paint Maps Tool", USkeletalMeshVertexAttributePaintTool);
 
 }
 
@@ -110,6 +115,7 @@ void FSkeletalMeshModelingToolsActionCommands::RegisterAllToolActions()
 	UE::SkeletalMeshModelingTools::FSkeletonEditingToolActionCommands::Register();
 	UE::SkeletalMeshModelingTools::FSkinWeightsPaintToolActionCommands::Register();
 	UE::SkeletalMeshModelingTools::FMeshGroupPaintToolActionCommands::Register();
+	UE::SkeletalMeshModelingTools::FSkeletalMeshVertexAttributePaintToolActionCommands::Register();
 }
 
 void FSkeletalMeshModelingToolsActionCommands::UnregisterAllToolActions()
@@ -117,6 +123,7 @@ void FSkeletalMeshModelingToolsActionCommands::UnregisterAllToolActions()
 	UE::SkeletalMeshModelingTools::FSkeletonEditingToolActionCommands::Unregister();
 	UE::SkeletalMeshModelingTools::FSkinWeightsPaintToolActionCommands::Unregister();
 	UE::SkeletalMeshModelingTools::FMeshGroupPaintToolActionCommands::Unregister();
+	UE::SkeletalMeshModelingTools::FSkeletalMeshVertexAttributePaintToolActionCommands::Unregister();
 }
 
 void FSkeletalMeshModelingToolsActionCommands::UpdateToolCommandBinding(UInteractiveTool* Tool, TSharedPtr<FUICommandList> UICommandList, bool bUnbind)
@@ -134,10 +141,15 @@ void FSkeletalMeshModelingToolsActionCommands::UpdateToolCommandBinding(UInterac
 	{
 		UPDATE_BINDING(UE::SkeletalMeshModelingTools::FSkinWeightsPaintToolActionCommands);
 	}
-	
+
 	if (ExactCast<UMeshGroupPaintTool>(Tool) != nullptr)
 	{
 		UPDATE_BINDING(UE::SkeletalMeshModelingTools::FMeshGroupPaintToolActionCommands);
+	}
+
+	if (ExactCast<USkeletalMeshVertexAttributePaintTool>(Tool) != nullptr)
+	{
+		UPDATE_BINDING(UE::SkeletalMeshModelingTools::FSkeletalMeshVertexAttributePaintToolActionCommands);
 	}
 }
 

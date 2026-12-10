@@ -1,7 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
+#include "Customizations/Graph/MovieGraphConnectedPinUtils.h"
 #include "DetailCategoryBuilder.h"
 #include "DetailLayoutBuilder.h"
 #include "Graph/MovieGraphNode.h"
@@ -30,6 +32,7 @@ protected:
 	virtual void CustomizeDetails(IDetailLayoutBuilder& DetailBuilder) override
 	{
 		AddTokenAutocompleteWidgetToAllEligibleProperties(DetailBuilder);
+		UE::MovieRenderPipelineEditor::ApplyConnectedPinLockToNodeProperties(DetailBuilder);
 
 		// Hide the "Properties" category, which houses the dynamic properties, if there are no dynamic properties
 		// on the node. An empty category in the details panel is messy/confusing.

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 	GarbageCollection.cpp: Unreal object garbage collection code.
@@ -42,6 +43,7 @@
 #include "HAL/RunnableThread.h"
 #include "HAL/ThreadHeartBeat.h"
 #include "UObject/FieldPathProperty.h"
+#include "UObject/GarbageCollectionGlobals.h"
 #include "UObject/GarbageCollectionHistory.h"
 #include "UObject/GarbageCollectionInternalFlags.h"
 #include "UObject/GarbageCollectionTesting.h"
@@ -299,13 +301,8 @@ static FAutoConsoleVariableRef CDelayReachabilityIterations(
 );
 #endif // UE_BUILD_SHIPPING
 
+#if UE_WITH_GC_BARRIER
 static int32 GAllowIncrementalReachability = 0;
-static FAutoConsoleVariableRef CVarAllowIncrementalGC(
-	TEXT("gc.AllowIncrementalReachability"),
-	GAllowIncrementalReachability,
-	TEXT("Set to control incremental Reachability Analysis (experimental)"),
-	ECVF_Default
-);
 
 static float GIncrementalReachabilityTimeLimit = 0.005f;
 static FAutoConsoleVariableRef CVarIncrementalReachabilityTimeLimit(
@@ -313,6 +310,41 @@ static FAutoConsoleVariableRef CVarIncrementalReachabilityTimeLimit(
 	GIncrementalReachabilityTimeLimit,
 	TEXT("Time in seconds (game time) we should allow for incremental GC (experimental)."),
 	ECVF_Default
+);
+#else
+// Incremental reachability analysis relies on the GC barriers to catch references that change while it runs, so with
+// the barriers compiled out the feature is permanently off and these constants let its call sites fold away.
+#if USING_CODE_ANALYSIS
+// Left as a variable while code analysis is running, for the same reason as GIsIncrementalReachabilityPending (see GarbageCollectionGlobals.h)
+static int32 GAllowIncrementalReachability = 0;
+#else
+static constexpr int32 GAllowIncrementalReachability = 0;
+#endif
+static constexpr float GIncrementalReachabilityTimeLimit = 0.0f;
+
+// Nothing reads this: it exists only so that gc.AllowIncrementalReachability still has storage to bind to.
+static int32 GRequestedIncrementalReachability = 0;
+
+static void OnAllowIncrementalReachabilityChanged(IConsoleVariable* Variable)
+{
+	UE_CLOGF(Variable->GetInt() != 0, LogGarbage, Warning,
+		"Trying to set gc.AllowIncrementalReachability to %d in a build with the GC barriers compiled out (see UE_WITH_GC_BARRIER). Incremental reachability is not supported.",
+		Variable->GetInt());
+}
+#endif // UE_WITH_GC_BARRIER
+
+static FAutoConsoleVariableRef CVarAllowIncrementalGC(
+	TEXT("gc.AllowIncrementalReachability"),
+#if UE_WITH_GC_BARRIER
+	GAllowIncrementalReachability,
+	TEXT("Set to control incremental Reachability Analysis (experimental)"),
+	ECVF_Default
+#else
+	GRequestedIncrementalReachability,
+	TEXT("Set to control incremental Reachability Analysis (experimental). Unavailable in this build: UE_WITH_GC_BARRIER is 0."),
+	FConsoleVariableDelegate::CreateStatic(&OnAllowIncrementalReachabilityChanged),
+	ECVF_Default
+#endif
 );
 
 static int32 GAllowIncrementalGather = 0;
@@ -604,13 +636,28 @@ namespace UE::GC
 
 	void MarkAsReachable(const UObject* Obj)
 	{
-		Obj->MarkAsReachable();
+		if (Obj)
+		{
+			Obj->MarkAsReachable();
+		}
 	}
 
 	EGCOptions GetReferenceCollectorOptions(bool bPerformFullPurge);
 	EGatherOptions GetObjectGatherOptions();
 
+#if UE_WITH_GC_BARRIER || USING_CODE_ANALYSIS
 	TSAN_ATOMIC(bool) GIsIncrementalReachabilityPending = false;
+#endif
+
+	/** Records whether reachability analysis was suspended mid-way and needs to be resumed. */
+	FORCEINLINE void SetIsIncrementalReachabilityPending(bool bPending)
+	{
+#if UE_WITH_GC_BARRIER
+		GIsIncrementalReachabilityPending = bPending;
+#else
+		checkf(!bPending, TEXT("Incremental reachability is set to 'pending' in a build with the GC barriers compiled out (see UE_WITH_GC_BARRIER)"));
+#endif
+	}
 } // namespace UE::GC
 
 namespace UE::GC::Private
@@ -3562,17 +3609,17 @@ public:
 	virtual void HandleVCellReference(Verse::VCell* InCell, const UObject* InReferencingObject, const FProperty* InReferencingProperty) override;
 #endif
 
-	virtual void AddStableReference(UObject** Object) override
+	PRAGMA_SUPPRESS_NEXT_DEPRECATION_WARNING virtual void AddStableReference(UObject** Object) override
 	{
 		Dispatcher.QueueReference(Dispatcher.Context.GetReferencingObject(), *Object, EMemberlessId::Collector, MayKill());
 	}
 	
-	virtual void AddStableReferenceArray(TArray<UObject*>* Objects) override
+	PRAGMA_SUPPRESS_NEXT_DEPRECATION_WARNING virtual void AddStableReferenceArray(TArray<UObject*>* Objects) override
 	{
 		Dispatcher.QueueArray(Dispatcher.Context.GetReferencingObject(), *Objects, EMemberlessId::Collector, MayKill());
 	}
 
-	virtual void AddStableReferenceSet(TSet<UObject*>* Objects) override
+	PRAGMA_SUPPRESS_NEXT_DEPRECATION_WARNING virtual void AddStableReferenceSet(TSet<UObject*>* Objects) override
 	{
 		Dispatcher.QueueSet(Dispatcher.Context.GetReferencingObject(), *Objects, EMemberlessId::Collector, MayKill());
 	}
@@ -3793,12 +3840,12 @@ public:
 	}
 #endif
 
-	virtual void AddStableReference(UObject** Object) override
+	PRAGMA_SUPPRESS_NEXT_DEPRECATION_WARNING virtual void AddStableReference(UObject** Object) override
 	{
 		HandleObjectReference(*Object, Context.GetReferencingObject(), nullptr);
 	}
 	
-	virtual void AddStableReferenceArray(TArray<UObject*>* Objects) override
+	PRAGMA_SUPPRESS_NEXT_DEPRECATION_WARNING virtual void AddStableReferenceArray(TArray<UObject*>* Objects) override
 	{
 		for (UObject*& Object : *Objects)
 		{
@@ -3806,7 +3853,7 @@ public:
 		}
 	}
 
-	virtual void AddStableReferenceSet(TSet<UObject*>* Objects) override
+	PRAGMA_SUPPRESS_NEXT_DEPRECATION_WARNING virtual void AddStableReferenceSet(TSet<UObject*>* Objects) override
 	{
 		for (UObject*& Object : *Objects)
 		{
@@ -4743,7 +4790,7 @@ void AcquireGCLock()
 	const double StartTime = FPlatformTime::Seconds();
 	FGCCSyncObject::Get().GCLock();
 	const double ElapsedTime = FPlatformTime::Seconds() - StartTime;
-	if (FPlatformProperties::RequiresCookedData() && ElapsedTime > 0.001)
+	if (FPlatformProperties::RequiresCookedData() && !FPlatformProperties::IsProgram() && ElapsedTime > 0.001)
 	{
 		UE_LOGF(LogGarbage, Warning, "%f ms for acquiring GC lock", ElapsedTime * 1000);
 	}
@@ -6052,7 +6099,7 @@ void FReachabilityAnalysisState::PerformReachabilityAnalysisAndConditionallyPurg
 			PerformReachabilityAnalysis();
 		}
 
-		GIsIncrementalReachabilityPending = GReachabilityState.IsSuspended();
+		SetIsIncrementalReachabilityPending(GReachabilityState.IsSuspended());
 
 		const double CurrentTime = FPlatformTime::Seconds();
 		const double ReferenceProcessingElapsedTime = CurrentTime - ReferenceProcessingStartTime;
@@ -6159,7 +6206,11 @@ void FReachabilityAnalysisState::PerformReachabilityAnalysis()
 
 void SetIncrementalReachabilityAnalysisEnabled(bool bEnabled)
 {
+#if UE_WITH_GC_BARRIER
 	GAllowIncrementalReachability = bEnabled;
+#else
+	UE_CLOGF(bEnabled, LogGarbage, Warning, "Trying to enable incremental reachability in a build with the GC barriers compiled out (See UE_WITH_GC_BARRIER).");
+#endif
 }
 
 bool GetIncrementalReachabilityAnalysisEnabled()
@@ -6169,7 +6220,12 @@ bool GetIncrementalReachabilityAnalysisEnabled()
 
 void SetReachabilityAnalysisTimeLimit(float TimeLimitSeconds)
 {
+#if UE_WITH_GC_BARRIER
 	GIncrementalReachabilityTimeLimit = TimeLimitSeconds;
+#else
+	UE_CLOGF(TimeLimitSeconds != 0.0f, LogGarbage, Warning,
+		"Trying to set reachability analysis time limit to %f in a build with the GC barriers compiled out (see UE_WITH_GC_BARRIER).", TimeLimitSeconds);
+#endif
 }
 
 float GetReachabilityAnalysisTimeLimit()
@@ -6641,7 +6697,6 @@ void UE::GC::MarkNativeStructAsReachable(Verse::VNativeStruct* NativeStruct)
 }
 #endif
 
-UE_AUTORTFM_ALWAYS_OPEN
 void UObjectBase::MarkAsReachable() const
 {
 	// It is safe to perform mark as reachable in the open - the worst case is that we'll mark an object reachable that
@@ -6663,7 +6718,6 @@ void UObjectBase::ReleaseRef() const
 
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 
-UE_AUTORTFM_ALWAYS_OPEN
 void UObject::VerseMarkAsReachable() const
 {
 	::MarkAsReachable</*bIsVerse*/ true>(this);

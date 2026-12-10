@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Widgets/SClusterMonitorPanel.h"
 
@@ -16,7 +17,9 @@
 #include "Widgets/SClusterTreeView.h"
 
 #include "DCMonitorEditorStyle.h"
+#include "DisplayClusterMonitorEditorSubsystem.h"
 #include "DisplayClusterMonitorMessenger.h"
+#include "Editor.h"
 #include "EditorFontGlyphs.h"
 #include "ISettingsModule.h"
 #include "LevelEditor.h"
@@ -105,8 +108,20 @@ void SClusterMonitorPanel::Construct(const FArguments& InArgs)
 	// Refresh the reference to this panel intance
 	PanelInstance = StaticCastSharedRef<SClusterMonitorPanel>(AsShared());
 
-	// Instantiate the cluster monitor controller
-	Controller = MakeShared<FClusterMonitorController>();
+	// Use the cluster monitor controller shared with the script API
+	UDisplayClusterMonitorEditorSubsystem* Subsystem = GEditor ? GEditor->GetEditorSubsystem<UDisplayClusterMonitorEditorSubsystem>() : nullptr;
+	if (Subsystem)
+	{
+		MonitorSubsystem = Subsystem;
+		Controller = Subsystem->GetController();
+	}
+	else
+	{
+		Controller = MakeShared<FClusterMonitorController>();
+	}
+
+	// Monitoring may already run (started from script): catch up with what was discovered before this panel existed
+	const bool bWasCommunicating = Controller->IsCommunicating();
 
 	// Build UI
 	ChildSlot
@@ -144,14 +159,34 @@ void SClusterMonitorPanel::Construct(const FArguments& InArgs)
 		]
 	];
 
-	// Start cluster monitoring
-	Controller->StartCommunication();
+	if (bWasCommunicating)
+	{
+		Controller->BroadcastCurrentState();
+	}
+
+	// Start cluster monitoring. It runs while this panel is open or a script keeps it running.
+	if (Subsystem)
+	{
+		Subsystem->AcquireMonitoring(this);
+	}
+	else
+	{
+		Controller->StartCommunication();
+	}
 }
 
 SClusterMonitorPanel::~SClusterMonitorPanel()
 {
-	// Stop monitoring
-	Controller->StopCommunication();
+	// Stop monitoring, unless a script keeps it running
+	if (UDisplayClusterMonitorEditorSubsystem* Subsystem = MonitorSubsystem.Get())
+	{
+		Subsystem->ReleaseMonitoring(this);
+	}
+	else if (Controller.IsValid())
+	{
+		Controller->StopCommunication();
+	}
+
 	// Invalidate the reference to this tab
 	PanelInstance.Reset();
 }
@@ -422,12 +457,7 @@ void SClusterMonitorPanel::PropagateConsoleCommand(const FString& ExecutorName, 
 	if (Controller.IsValid())
 	{
 		// Send to all providers
-		Controller->GetMessenger()->SendToRoles({ EDCMessengerRole::ObservablesProvider },
-			FDCMMessage_ExecuteConsoleCommand
-			{
-				.ExecutorName = ExecutorName,
-				.Command      = Command,
-			});
+		Controller->ExecuteConsoleCommand(ExecutorName, Command, {});
 	}
 }
 

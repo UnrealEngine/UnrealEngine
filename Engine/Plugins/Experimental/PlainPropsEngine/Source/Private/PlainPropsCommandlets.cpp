@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "PlainPropsCommandlets.h"
 #include "PlainPropsEngineBindings.h"
@@ -8,10 +9,15 @@
 #include "AssetRegistry/AssetData.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "Engine/World.h"
+#include "HAL/PlatformFileManager.h"
+#include "IPlatformFileSandboxWrapper.h"
 #include "Misc/AsciiSet.h"
 #include "Misc/CommandLine.h"
 #include "Misc/CoreDelegates.h"
+#include "Misc/CoreMisc.h"
+#include "Misc/FileHelper.h"
 #include "Misc/PackageName.h"
+#include "Misc/ScopeExit.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "UObject/PackageReload.h"
 #include "UObject/UObjectIterator.h"
@@ -22,6 +28,14 @@
 #include "Engine/Blueprint.h"
 #include "Kismet2/KismetEditorUtilities.h"
 #endif
+
+namespace PlainProps::UE
+{
+
+PLAINPROPSUOBJECT_API EBatchType	GetBatchTypeFromCommandLine();
+PLAINPROPSUOBJECT_API EBindMode		GetBindModeFromCommandLine();
+
+} // namespace PlainProps::UE
 
 // Temporary maintained filter to ignore diffs reported by RoundtripViaLinkerBatch
 // that currently relies on IsIdentical property comparisons of loaded objects.
@@ -41,8 +55,6 @@ static PlainProps::UE::FLinkerDiffFilter LinkerDiffFilter
 
 		// Missing struct bindings
 		"InstancedPropertyBag",				// FInstancedPropertyBag in CoreUObject
-		"MovieSceneFrameRange",				// FMovieSceneFrameRange in MovieScene,
-											// requires Math bindings for TRange<T> and TRangeBound<T>
 		"ShaderValueTypeHandle",			// FShaderValueTypeHandle in ComputeFramework
 		"Spline",							// FSpline in Engine,
 											// requires GeometryCore binding for TMultiSpline
@@ -64,7 +76,6 @@ static PlainProps::UE::FLinkerDiffFilter LinkerDiffFilter
 		{"GraphGuid",	"EdGraph"},
 		{"NodeGuid",	"EdGraphNode"},
 	},
-	.IgnoreCastFlags = CASTCLASS_FMulticastInlineDelegateProperty | CASTCLASS_FMulticastSparseDelegateProperty,
 };
 
 static void FlushAsyncOperations(const TCHAR* Context)
@@ -77,6 +88,134 @@ static void FlushAsyncOperations(const TCHAR* Context)
 #if WITH_EDITOR
 	FAssetCompilingManager::Get().FinishAllCompilation();
 #endif
+}
+
+static void LoadObjectsString(TArray<UObject*>& Out, FStringView AssetString)
+{
+	while (!AssetString.IsEmpty())
+	{
+		int32 CommaIdx;
+		bool bHasMore = AssetString.FindChar(',', CommaIdx);
+		FStringView PathStr = bHasMore ? AssetString.Left(CommaIdx) : AssetString;
+		AssetString.RightChopInline(bHasMore ? CommaIdx + 1 : AssetString.Len());
+
+		if (!PathStr.IsEmpty())
+		{
+			FSoftObjectPath AssetPath(PathStr);
+			UObject* Object = AssetPath.TryLoad();
+			checkf(Object, TEXT("Failed to load %s (%s)"), *AssetPath.ToString(), *FString(PathStr));
+			Out.Add(Object);
+		}
+	}
+}
+
+static void LoadObjectsFile(TArray<UObject*>& Out, FStringView FileString)
+{
+	FString FilePath(FileString.RightChop(5));
+	FString AssetString;
+	if (FFileHelper::LoadFileToString(AssetString, *FilePath))
+	{
+		AssetString.ReplaceInline(TEXT("\r\n"), TEXT(","), ESearchCase::CaseSensitive);
+		AssetString.ReplaceInline(TEXT("\n"), TEXT(","), ESearchCase::CaseSensitive);
+		LoadObjectsString(Out, AssetString);
+	}
+	else
+	{
+		checkf(false, TEXT("Failed to read assets file '%s'"), *FilePath);
+	}
+}
+
+static void LoadObjectsTest(TArray<UObject*>& Out)
+{
+	using namespace PlainProps::UE;
+	Out.Append(CreateTestAssets());
+}
+
+static void LoadObjectsAll(TArray<UObject*>& Out, bool bMapsOnly=false)
+{
+	UE_LOGFMT(LogPlainPropsEngine, Display, "Loading asset registry...");
+
+	FAssetRegistryModule& AssetRegistryModule = FModuleManager::LoadModuleChecked<FAssetRegistryModule>(AssetRegistryConstants::ModuleName);
+	AssetRegistryModule.Get().SearchAllAssets(true);
+
+	TArray<FAssetData> Assets;
+
+	if (bMapsOnly)
+	{
+		// find all .umaps in asset registry
+		UE_LOGFMT(LogPlainPropsEngine, Display, "Gathering all maps...");
+		AssetRegistryModule.Get().GetAssetsByClass(FTopLevelAssetPath("/Script/Engine", "World"), /* out */ Assets, true);
+		UE_LOGFMT(LogPlainPropsEngine, Display, "Loading all {Assets} maps...", Assets.Num());
+	}
+	else
+	{
+		// find all .uassets and .umaps in asset registry
+		UE_LOGFMT(LogPlainPropsEngine, Display, "Gathering all assets...");
+		AssetRegistryModule.Get().GetAllAssets(Assets, true);
+		UE_LOGFMT(LogPlainPropsEngine, Display, "Loading all {Assets} assets...", Assets.Num());
+	}
+
+	for (FAssetData& Map : Assets)
+	{
+		FSoftObjectPath AssetPath = Map.GetSoftObjectPath();
+		AssetPath.LoadAsync({});
+	}
+}
+
+static TArray<UObject*> LoadObjects(FStringView Params)
+{
+	TArray<UObject*> Objects;
+
+	// E.g.
+	// -assets=/BRRoot/BRRoot.BRRoot,/Game/Maps/FrontEnd
+	// -assets=maps
+	// -assets=all
+
+	if (int32 Index = Params.Find(TEXT("-load=")); Index != INDEX_NONE)
+	{
+		check(!TEXT("'-load=...' is now '-assets=...'"));
+		return Objects;
+	}
+
+	if (int32 Index = Params.Find(TEXT("-assets=")); Index == INDEX_NONE)
+	{
+		return Objects;
+	}
+	else
+	{
+		Params.RightChopInline(Index + 8);
+	}
+
+	TRACE_CPUPROFILER_EVENT_SCOPE(LoadAssets);
+
+	const TCHAR* It = Params.GetData();
+	FStringView AssetString(It, FAsciiSet::FindFirstOrEnd(It, FAsciiSet(" ")) - It);
+	UE_LOGFMT(LogPlainPropsEngine, Display, "Loading {AssetString}...", AssetString);
+
+	if (AssetString == TEXT("maps"))
+	{
+		LoadObjectsAll(Objects, true);
+	}
+	else if (AssetString == TEXT("all"))
+	{
+		LoadObjectsAll(Objects);
+	}
+	else if (AssetString == TEXT("test"))
+	{
+		LoadObjectsTest(Objects);
+	}
+	else if (AssetString.StartsWith(TEXT("file:")))
+	{
+		LoadObjectsFile(Objects, AssetString);
+	}
+	else
+	{
+		LoadObjectsString(Objects, AssetString);
+	}
+
+
+	FlushAsyncOperations(TEXT("InitialFlush"));
+	return Objects;
 }
 
 static FName GenerateDroppedPackageName(FName Name, int32 NewNumber = INDEX_NONE)
@@ -98,6 +237,12 @@ static FName GenerateDroppedPackageName(FName Name, int32 NewNumber = INDEX_NONE
 // Code inspired by UPackageTools::ReloadPackages
 static void DropPackages(TArray<UPackage*>&& Packages, int32 NewNumber)
 {
+	// Silence benign per package warning "FPathExistence failed to gather correct capitalization" warning per package.
+	// It is triggered from BP->ClearEditorReferences() that forces an AR scan and the GetFilenameOnDisk with the sandbox 
+	// active does not match the original GetFilenameOnDisk path cached on boot.
+	FSelfRegisteringExec::StaticExec(nullptr, TEXT("log LogAssetRegistry Error"), *GLog);
+	ON_SCOPE_EXIT { FSelfRegisteringExec::StaticExec(nullptr, TEXT("log LogAssetRegistry Log"), *GLog); };
+
 	FlushAsyncOperations(TEXT("DropPackages"));
 
 	TArray<UObject*> AllObjects;
@@ -190,6 +335,8 @@ static void InitWorlds()
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(InitWorlds);
 
+	UE_LOGFMT(LogPlainPropsEngine, Display, "Init worlds...");
+
 	// Code inspired by UCookOnTheFlyServer::ValidateSourcePackage
 	FWorldInitializationValues IVS;
 	IVS.AllowAudioPlayback(false);
@@ -212,6 +359,32 @@ static void InitWorlds()
 	}
 }
 
+struct FScopedSandboxFile
+{
+	FScopedSandboxFile(const FString& SandboxDir)
+	{
+		Sandbox = FSandboxPlatformFile::Create(/*bEntireEngineWillUseThisSandbox*/ false);
+		IPlatformFile& CurrentTop = FPlatformFileManager::Get().GetPlatformFile();
+		if (Sandbox->Initialize(&CurrentTop, *FString::Printf(TEXT("-Sandbox=%s"), *SandboxDir)))
+		{
+			bInserted = FPlatformFileManager::Get().InsertPlatformFile(Sandbox.Get());
+		}
+		checkf(bInserted, TEXT("Failed to mount sandbox at %s"), *SandboxDir);
+		UE_LOGFMT(LogPlainPropsEngine, Display, "Mounted sandbox at {Dir}", *Sandbox->GetSandboxDirectory());
+	}
+
+	~FScopedSandboxFile()
+	{
+		if (bInserted)
+		{
+			FPlatformFileManager::Get().RemovePlatformFile(Sandbox.Get());
+		}
+	}
+
+	TUniquePtr<FSandboxPlatformFile> Sandbox;
+	bool bInserted = false;
+};
+
 //////////////////////////////////////////////////////////////////////////
 
 UTestPlainPropsCommandlet::UTestPlainPropsCommandlet(const FObjectInitializer& Init)
@@ -223,103 +396,13 @@ int32 UTestPlainPropsCommandlet::Main(const FString& Params)
 	using namespace PlainProps;
 	using namespace PlainProps::UE;
 
-	TArray<UObject*> Objects;
-	if (int32 LoadIdx = Params.Find("-load="); LoadIdx != INDEX_NONE)
-	{
-		TRACE_CPUPROFILER_EVENT_SCOPE(LoadAssets);
-		// E.g.
-		// -load=/BRRoot/BRRoot.BRRoot,/Game/Maps/FrontEnd
-		// -load=maps
-		// -load=all
+	EBatchType BatchType = GetBatchTypeFromCommandLine();
+	EBindMode Mode = GetBindModeFromCommandLine();
 
-		const TCHAR* It = &Params[LoadIdx + 6];
-		FStringView AssetString(It, FAsciiSet::FindFirstOrEnd(It, FAsciiSet(" ")) - It);
-		UE_LOGFMT(LogPlainPropsEngine, Display, "Loading {AssetString}...", AssetString);
+	TArray<UObject*> Objects = LoadObjects(Params);
 
-		const bool bLoadMaps = AssetString == TEXT("maps");
-		if (bLoadMaps || AssetString == TEXT("all"))
-		{
-			UE_LOGFMT(LogPlainPropsEngine, Display, "Loading asset registry...");
-			FAssetRegistryModule& AssetRegistryModule = FModuleManager::LoadModuleChecked<FAssetRegistryModule>(AssetRegistryConstants::ModuleName);
-			AssetRegistryModule.Get().SearchAllAssets(true);
-
-			TArray<FAssetData> Assets;
-
-			if (bLoadMaps)
-			{
-				// find all .umaps in asset registry
-				UE_LOGFMT(LogPlainPropsEngine, Display, "Gathering all maps...");
-				AssetRegistryModule.Get().GetAssetsByClass(FTopLevelAssetPath("/Script/Engine", "World"), /* out */ Assets, true);
-				UE_LOGFMT(LogPlainPropsEngine, Display, "Loading all {Assets} maps...", Assets.Num());
-			}
-			else
-			{
-				// find all .uassets and .umaps in asset registry
-				UE_LOGFMT(LogPlainPropsEngine, Display, "Gathering all assets...");
-				AssetRegistryModule.Get().GetAllAssets(Assets, true);
-				UE_LOGFMT(LogPlainPropsEngine, Display, "Loading all {Assets} assets...", Assets.Num());
-			}
-
-			for (FAssetData& Map : Assets)
-			{
-				FSoftObjectPath AssetPath = Map.GetSoftObjectPath();
-				AssetPath.LoadAsync({});
-			}
-		}
-		else if (AssetString == TEXT("test"))
-		{
-			Objects.Append(CreateTestAssets());
-		}
-		else
-		{
-			int32 CommaIndex;
-			while (AssetString.FindChar(',', CommaIndex))
-			{
-				FSoftObjectPath AssetPath(AssetString.Left(CommaIndex)); 
-				UObject* Object = AssetPath.TryLoad();
-				checkf(Object, TEXT("Failed to load %s (%s)"), *AssetPath.ToString(), *FString(AssetString.Left(CommaIndex)));
-				Objects.Add(Object);
-				AssetString.RightChopInline(CommaIndex + 1);
-			}
-
-			FSoftObjectPath AssetPath(AssetString);
-			UObject* Object = AssetPath.TryLoad();
-			checkf(Object, TEXT("Failed to load %s (%s)"), *AssetPath.ToString(), *FString(AssetString));
-			Objects.Add(Object);
-		}
-	}
-
-	FlushAsyncOperations(TEXT("InitialFlush"));
-
-	UE_LOGFMT(LogPlainPropsEngine, Display, "Init worlds ...");
 	InitWorlds();
-
-	EBindMode Mode = EBindMode::All;
-	if (Params.Find("-bind=source") != INDEX_NONE)
-	{
-		Mode = EBindMode::Source;
-	}
-	else if (Params.Find("-bind=runtime") != INDEX_NONE)
-	{
-		Mode = EBindMode::Runtime;
-	}
-
-	EBatchType BatchType = EBatchType::Plain;
-	if (Params.Find("-batch=linker") != INDEX_NONE)
-	{
-		BatchType = EBatchType::Linker;
-	}
-
-	UE_LOGFMT(LogPlainPropsEngine, Display, "Binding types to PlainProps schemas...");
-	{
-		TRACE_CPUPROFILER_EVENT_SCOPE(BindAllTypes);
-		SchemaBindAllTypes(Mode, BatchType);
-		CustomBindEngineTypes(Mode);
-		CustomBindAnimationTypes(Mode);
-		CustomBindNiagaraTypes(Mode);
-		CustomBindBlueprintTypes(Mode);
-		CustomBindTestTypes(Mode);
-	}
+	SchemaBindAllTypes(Mode, BatchType);
 
 	// Default roundtrip options
 	ERoundtrip Options = ERoundtrip::PP | ERoundtrip::UPS | ERoundtrip::TPS;
@@ -337,9 +420,9 @@ int32 UTestPlainPropsCommandlet::Main(const FString& Params)
 	{
 		Options = ERoundtrip::PP | ERoundtrip::TextMemory;
 	}
-	else if (Params.Find("-text") != INDEX_NONE)
+	if (Params.Find("-text") != INDEX_NONE)
 	{
-		Options = ERoundtrip::TextMemory | ERoundtrip::TextStable;
+		Options |= ERoundtrip::TextMemory | ERoundtrip::TextStable;
 	}
 
 	if (Params.Find("-json") != INDEX_NONE)
@@ -348,19 +431,65 @@ int32 UTestPlainPropsCommandlet::Main(const FString& Params)
 	}
 
 	UE_LOGFMT(LogPlainPropsEngine, Display, "Starting roundtrip test...");
-	
+
 	// Roundtrip
+	int32 Result;
 	if (BatchType == EBatchType::Linker)
 	{
-		RoundtripViaLinkerBatch(Objects, Options, LinkerDiffFilter, DropPackages);
+		FLinkerRoundtrip Roundtrip;
+		FScopedSandboxFile Sandbox(Roundtrip.Save(Objects, Options));
+		Result = Roundtrip.LoadAndDiff(LinkerDiffFilter, DropPackages);
 	}
 	else
-	{ 
-		RoundtripViaPlainBatch(Objects, Options);
+	{
+		Result = RoundtripViaPlainBatch(Objects, Options);
 	}
 	
 	TRACE_CPUPROFILER_EVENT_FLUSH();
 	FPlatformMisc::RequestExit(true, TEXT("TestPlainProps"));
 	UE_LOGFMT(LogPlainPropsEngine, Display, "Done!");
-	return 0;
+	return Result;
+}
+
+
+
+////////////////////////////////////////////////////////////////////////////////
+UResavePlainPropsCommandlet::UResavePlainPropsCommandlet(const FObjectInitializer& Init)
+: Super(Init)
+{
+}
+
+////////////////////////////////////////////////////////////////////////////////
+int32 UResavePlainPropsCommandlet::Main(const FString& Params)
+{
+	using namespace PlainProps;
+	using namespace PlainProps::UE;
+
+	EResave Options{};
+	if (Params.Find("-text") != INDEX_NONE)
+	{
+		Options = EResave::Stringify | EResave::Yaml | EResave::Json;
+	}
+	if (Params.Find("-stringify") != INDEX_NONE)
+	{
+		Options |= EResave::Stringify;
+	}
+	if (Params.Find("-yaml") != INDEX_NONE)
+	{
+		Options |= EResave::Yaml;
+	}
+	if (Params.Find("-json") != INDEX_NONE)
+	{
+		Options |= EResave::Json;
+	}
+
+	InitWorlds();
+
+	TArray<UObject*> Objects = LoadObjects(Params);
+
+	EBindMode Mode = GetBindModeFromCommandLine();
+	EBatchType BatchType = GetBatchTypeFromCommandLine();
+	SchemaBindAllTypes(Mode, BatchType);
+
+	return RoundtripSavePackages(MoveTemp(Objects), Options);
 }

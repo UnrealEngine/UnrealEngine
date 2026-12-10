@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 using AutomationTool;
 using AutomationUtils;
@@ -74,11 +75,12 @@ namespace AutomationScripts.Oplog
 			string cookPlatform = ParseParamValue("CookPlatform") ?? throw new AutomationException("-CookPlatform is required");
 			string cookDir = ParseParamValue("CookDir") ?? throw new AutomationException("-CookDir is required");
 			string outputDir = ParseParamValue("OutputDir") ?? throw new AutomationException("-OutputDir is required");
+			string chunkAssignerName = ParseParamValue("ChunkAssigner") ?? string.Empty;
 			bool skipLocalization = ParseParam("SkipLocalization");
 
 			ZenRunContext.GetRobustHostNameAndPortStrings(zenHost, zenPort,
 				out string SocketHostNameAndPort, out string HttpHostNameAndPort);
-			Run(ProjectFile, SocketHostNameAndPort, HttpHostNameAndPort, projectId, oplogId, targetName, configName, platform, cookPlatform, cookDir, outputDir, skipLocalization, this);
+			Run(ProjectFile, SocketHostNameAndPort, HttpHostNameAndPort, projectId, oplogId, targetName, configName, platform, cookPlatform, cookDir, outputDir, skipLocalization, this, chunkAssignerName);
 		}
 
 		/// <summary>
@@ -104,7 +106,7 @@ namespace AutomationScripts.Oplog
 
 			ZenRunContext.GetRobustHostNameAndPortStrings(SC.PackageStoreData.ZenServerStore.HostName, SC.PackageStoreData.ZenServerStore.HostPort,
 				out string SocketHostNameAndPort, out string HttpHostNameAndPort);
-			Run(ProjectFile, SocketHostNameAndPort, HttpHostNameAndPort, projectId, oplogId, targetName, configName, platform, cookPlatform, cookDir, outputDir, skipLocalization, context: null);
+			Run(ProjectFile, SocketHostNameAndPort, HttpHostNameAndPort, projectId, oplogId, targetName, configName, platform, cookPlatform, cookDir, outputDir, skipLocalization, context: null, Params.ChunkAssigner);
 		}
 
 		private static void Run(
@@ -120,7 +122,8 @@ namespace AutomationScripts.Oplog
 			string cookDir,
 			string outputDir,
 			bool skipLocalization,
-			BuildCommand? context)
+			BuildCommand? context,
+			string? chunkAssignerName = null)
 		{
 			Logger.LogInformation("OplogChunkAssigner starting.");
 			Logger.LogInformation("  Zen:      {HttpHostNameAndPort}, project={ProjectId}, oplog={OplogId}", HttpHostNameAndPort, projectId, oplogId);
@@ -170,16 +173,46 @@ namespace AutomationScripts.Oplog
 				ConfigHierarchyType.Game,
 				ProjectFile.Directory,
 				TargetPlatform);
-			ChunkAssigner Assigner = ChunkAssigner.CreateFromConfig(ProjectFile, engineIni, gameIni);
+
+			// ---- Create the chunk assigner ----
+			ChunkAssigner assigner;
+			if (!string.IsNullOrEmpty(chunkAssignerName))
+			{
+				assigner = ChunkAssigner.Create(chunkAssignerName);
+			}
+			else
+			{
+				assigner = ChunkAssigner.CreateFromConfig(ProjectFile, engineIni, gameIni);
+			}
+
+			ArgumentNullException.ThrowIfNull(assigner, "Invalid chunk assigner");
 
 			// ---- Read oplog entries from Zen server ----
 			var reader = new OplogReader(SocketHostNameAndPort, HttpHostNameAndPort, projectId, oplogId, gameIni);
-			IReadOnlyList<OplogEntry> entries = reader.ReadEntries();
+			bool ReadRuntimeDependencies = true;
+			IReadOnlyList<OplogEntry> entries = reader.ReadEntries(ReadRuntimeDependencies);
 
 			// ---- Assign packages to chunks ----
-			ChunkAssignments assignments = Assigner.AssignChunks(entries, TargetPlatform, Receipt);
+			ChunkAssignments assignments = assigner.AssignChunks(entries, TargetPlatform, Receipt);
 
 			string normalizedCookDir = cookDir.Replace('/', '\\').TrimEnd('\\');
+
+			// ---- Stamp per-file packaging flags (compress / encrypt / rehydrate) ----
+			{
+				EncryptionAndSigning.CryptoSettings cryptoSettings =
+					EncryptionAndSigning.ParseCryptoSettings(ProjectFile.Directory, TargetPlatform, Log.Logger);
+
+				gameIni.GetBool("/Script/UnrealEd.ProjectPackagingSettings", "bCompressed", out bool bCompressed);
+				gameIni.GetBool("/Script/UnrealEd.ProjectPackagingSettings", "bRehydrateAssets", out bool bRehydrateAssets);
+
+				gameIni.GetArray("/Script/UnrealEd.ProjectPackagingSettings", "FileExtensionsToSkipCompressionInPak", out List<string>? skipCompressionList);
+				HashSet<string>? skipCompression = skipCompressionList != null ? new HashSet<string>(skipCompressionList) : null;
+
+				gameIni.GetArray("/Script/UnrealEd.ProjectPackagingSettings", "FileExtensionsToSkipEncryptionInPak", out List<string>? skipEncryptionList);
+				HashSet<string>? skipEncryption = skipEncryptionList != null ? new HashSet<string>(skipEncryptionList) : null;
+
+				assignments.ApplyPackagingFlags(bCompressed, bRehydrateAssets, cryptoSettings, skipCompression, skipEncryption);
+			}
 
 			// ---- Write chunk_assignments.json (debug-only; oplog op is authoritative) ----
 			var jsonWriter = new ChunkAssignmentJsonWriter();

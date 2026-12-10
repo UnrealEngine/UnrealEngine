@@ -1,8 +1,12 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Misc/CoreDelegates.h"
 
 #include "Misc/CoreDelegatesInternal.h"
+#include "CoreGlobals.h"
+#include "Misc/AssertionMacros.h"
+#include "Misc/ScopeExit.h"
 #include "Misc/Fork.h"
 #include "Math/Vector.h"
 
@@ -191,6 +195,71 @@ TMulticastDelegate<void(bool)> FCoreDelegates::AudioFocusChangedDelegate;
 FSimpleMulticastDelegate& FCoreDelegates::GetOnPostEngineInit()
 {
 	static FSimpleMulticastDelegate Singleton;
+	return Singleton;
+}
+
+static bool GHasBroadcastPostEngineInit = false;
+
+bool FCoreDelegates::HasBroadcastPostEngineInit()
+{
+	return GHasBroadcastPostEngineInit;
+}
+
+void FCoreDelegates::BroadcastPostEngineInit()
+{
+	check(IsInGameThread());
+	GHasBroadcastPostEngineInit = true;
+
+	// A listener calling this again would restart the round count below, so the bound wouldn't hold
+	static bool bBroadcasting = false;
+	if (!ensureMsgf(!bBroadcasting, TEXT("BroadcastPostEngineInit called from one of its own listeners; ignored")))
+	{
+		return;
+	}
+	bBroadcasting = true;
+	ON_SCOPE_EXIT
+	{
+		bBroadcasting = false;
+	};
+
+	// The bindings are moved out before being called, and any a call adds are called too: a broadcast wouldn't call them.
+	// Bounded, so a binding that binds itself again every time can't stall startup. Moving them out is what lets the
+	// host's on-demand module tracking take a starting module's new bindings off the delegate during the broadcast; the
+	// cost is that a binding removed by handle during the broadcast is still called (FN 59882350's behaviour; only the
+	// Unreal Console host calls this).
+	constexpr int32 MaxRounds = 64;
+	for (int32 Round = 0;; ++Round)
+	{
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		FSimpleMulticastDelegate DeprecatedBindings = MoveTemp(OnPostEngineInit);
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+		FSimpleMulticastDelegate Bindings = MoveTemp(GetOnPostEngineInit());
+		if (!DeprecatedBindings.IsBound() && !Bindings.IsBound())
+		{
+			return;
+		}
+		if (!ensureMsgf(Round < MaxRounds, TEXT("OnPostEngineInit bindings kept binding more after %d rounds; leaving the rest bound"), MaxRounds))
+		{
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+			OnPostEngineInit = MoveTemp(DeprecatedBindings);
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+			GetOnPostEngineInit() = MoveTemp(Bindings);
+			return;
+		}
+		DeprecatedBindings.Broadcast();
+		Bindings.Broadcast();
+	}
+}
+
+TMulticastDelegate<void(FName ModuleName)>& FCoreDelegates::GetOnModuleLibraryLoadStarting()
+{
+	static TMulticastDelegate<void(FName ModuleName)> Singleton;
+	return Singleton;
+}
+
+TMulticastDelegate<void(FName ModuleName)>& FCoreDelegates::GetOnModuleLibraryObjectsProcessed()
+{
+	static TMulticastDelegate<void(FName ModuleName)> Singleton;
 	return Singleton;
 }
 

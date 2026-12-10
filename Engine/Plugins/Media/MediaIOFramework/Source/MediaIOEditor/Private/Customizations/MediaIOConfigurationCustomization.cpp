@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Customizations/MediaIOConfigurationCustomization.h"
 
@@ -63,6 +64,7 @@ TSharedRef<SWidget> FMediaIOConfigurationCustomization::HandleSourceComboButtonM
 
 	SelectedConfiguration = *GetPropertyValueFromPropertyHandle<FMediaIOConfiguration>();
 	bool bIsInput = SelectedConfiguration.bIsInput;
+	const bool bHasSavedConfiguration = SelectedConfiguration.IsValid();
 	if (!SelectedConfiguration.IsValid())
 	{
 		SelectedConfiguration = DeviceProviderPtr->GetDefaultConfiguration();
@@ -72,10 +74,45 @@ TSharedRef<SWidget> FMediaIOConfigurationCustomization::HandleSourceComboButtonM
 	bAutoDetectFormat = IsAutoDetected();
 
 	TArray<FMediaIOConfiguration> MediaConfigurations = bIsInput ? DeviceProviderPtr->GetConfigurations(true, false) : DeviceProviderPtr->GetConfigurations(false, true);
+
+	// The selector finds the saved configuration by device identifier, which some providers do not keep stable. A saved
+	// device that isn't listed, such as one that is offline, gets an entry of its own, so it stays selected until another
+	// is chosen. The selector tells devices apart by identifier, so the entry has one that no listed device has.
+	TArray<FMediaIODevice> ListedDevices;
+	Algo::Transform(MediaConfigurations, ListedDevices, [](const FMediaIOConfiguration& InConfiguration) { return InConfiguration.MediaConnection.Device; });
+	UnlistedDevice.Reset();
+	if (const FMediaIODevice* ListedDevice = DeviceProviderPtr->FindListedDevice(SelectedConfiguration.MediaConnection.Device, ListedDevices))
+	{
+		SelectedConfiguration.MediaConnection.Device = *ListedDevice;
+	}
+	else if (bHasSavedConfiguration)
+	{
+		UnlistedDevice = SelectedConfiguration.MediaConnection.Device;
+		UnlistedDeviceIdentifier = IMediaIOCoreDeviceProvider::GetUnusedDeviceIdentifier(ListedDevices);
+		SelectedConfiguration.MediaConnection.Device.DeviceIdentifier = UnlistedDeviceIdentifier;
+		MediaConfigurations.Add(SelectedConfiguration);
+	}
+
 	if (MediaConfigurations.Num() == 0)
 	{
 		return SNew(STextBlock)
 			.Text(LOCTEXT("NoConfigurationFound", "No configuration found"));
+	}
+
+	// A listed device that isn't listed with the saved settings, such as a mode it no longer has, selects one of its
+	// listings, on the same connection (port, link) if there is one.
+	if (!MediaConfigurations.Contains(SelectedConfiguration))
+	{
+		const FMediaIOConnection& Connection = SelectedConfiguration.MediaConnection;
+		const FMediaIOConfiguration* ListedConfiguration = MediaConfigurations.FindByPredicate([&Connection](const FMediaIOConfiguration& InConfiguration) { return InConfiguration.MediaConnection == Connection; });
+		if (!ListedConfiguration)
+		{
+			ListedConfiguration = MediaConfigurations.FindByPredicate([&Connection](const FMediaIOConfiguration& InConfiguration) { return InConfiguration.MediaConnection.Device == Connection.Device; });
+		}
+		if (ListedConfiguration)
+		{
+			SelectedConfiguration = *ListedConfiguration;
+		}
 	}
 
 	auto QuadTypeVisible = [](FName ColumnName, const TArray<FMediaIOConfiguration>& UniquePermutationsForThisColumn)
@@ -153,6 +190,24 @@ TSharedRef<SWidget> FMediaIOConfigurationCustomization::HandleSourceComboButtonM
 		.OnSelectionChanged(this, &FMediaIOConfigurationCustomization::OnSelectionChanged)
 		.OnButtonClicked(this, &FMediaIOConfigurationCustomization::OnButtonClicked)
 		.OnGetExtensions_Lambda(GetExtensions)
+		.OnGetItemTooltip_Lambda([ProviderName = DeviceProviderName, bHasUnlistedDevice = UnlistedDevice.IsSet(), UnlistedIdentifier = UnlistedDeviceIdentifier](FName InColumnName, const FMediaIOConfiguration& InItem)
+		{
+			if (InColumnName != FMediaIOPermutationsSelectorBuilder::NAME_DeviceIdentifier)
+			{
+				return FText::GetEmpty();
+			}
+			if (bHasUnlistedDevice && InItem.MediaConnection.Device.DeviceIdentifier == UnlistedIdentifier)
+			{
+				return FText::Format(LOCTEXT("UnlistedDeviceTooltip", "{0} isn't available now. It stays selected until you choose another device."), FText::FromName(InItem.MediaConnection.Device.DeviceName));
+			}
+			// Looked up again, since the provider can go away while the menu is open.
+			const IMediaIOCoreDeviceProvider* Provider = IMediaIOCoreModule::Get().GetDeviceProvider(ProviderName);
+			return Provider ? Provider->GetDeviceTooltip(InItem.MediaConnection.Device) : FText::GetEmpty();
+		})
+		.IsItemDimmed_Lambda([bHasUnlistedDevice = UnlistedDevice.IsSet(), UnlistedIdentifier = UnlistedDeviceIdentifier](FName InColumnName, const FMediaIOConfiguration& InItem)
+		{
+			return bHasUnlistedDevice && InColumnName == FMediaIOPermutationsSelectorBuilder::NAME_DeviceIdentifier && InItem.MediaConnection.Device.DeviceIdentifier == UnlistedIdentifier;
+		})
 		+ TSelection::Column(FMediaIOPermutationsSelectorBuilder::NAME_DeviceIdentifier)
 		.Label(LOCTEXT("DeviceLabel", "Device"));
 
@@ -193,6 +248,11 @@ void FMediaIOConfigurationCustomization::OnSelectionChanged(FMediaIOConfiguratio
 
 FReply FMediaIOConfigurationCustomization::OnButtonClicked()
 {
+	if (UnlistedDevice.IsSet() && SelectedConfiguration.MediaConnection.Device.DeviceIdentifier == UnlistedDeviceIdentifier)
+	{
+		SelectedConfiguration.MediaConnection.Device = UnlistedDevice.GetValue();
+	}
+
 	AssignValue(SelectedConfiguration);
 	// Make sure to overwrite what was in the config since the auto value is determined by the timecode provider and not the generated configs.
 	SetIsAutoDetected(bAutoDetectFormat);

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -80,9 +81,19 @@ namespace UE::NNE::RuntimeBasic
 		enum class EPaddingMode : uint8
 		{
 			// The input will be padded with zeroes on both sides
-			Zeros = 0, 
+			Zeros = 0,
 			// The input will be padded with wrap around values
 			Circular = 1,
+		};
+
+		/** Pooling method for set pool aggregation. */
+		enum class EPoolingMethod : uint8
+		{
+			Max = 0,
+			Mean = 1,
+			Sum = 2,
+			Min = 3,
+			LogSumExp = 4,
 		};
 
 		/*
@@ -499,6 +510,34 @@ namespace UE::NNE::RuntimeBasic
 			const FModelBuilderElement& ValueLayer);
 
 		/**
+		 * Make a layer which aggregates a set of other observations using pooling (Max, Mean, Sum, Min, LogSumExp).
+		 * This is a simpler alternative to MakeAggregateSet which uses attention.
+		 *
+		 * @param MaxElementNum		Maximum number of elements in the set.
+		 * @param PoolingMethod		Pooling method for aggregation.
+		 * @param SubLayer			Sublayer to evaluate on each element before pooling.
+		 */
+		UE_API FModelBuilderElement MakeAggregateSetPool(
+			const uint32 MaxElementNum,
+			const EPoolingMethod PoolingMethod,
+			const FModelBuilderElement& SubLayer);
+
+		/**
+		 * Make a layer which aggregates a Set observation using cross-attention. An external QuerySubLayer provides
+		 * the shared query, while set elements provide keys and values.
+		 */
+		UE_API FModelBuilderElement MakeAggregateSetCrossAttention(
+			const uint32 MaxElementNum,
+			const uint32 OutputEncodingSize,
+			const uint32 AttentionEncodingSize,
+			const uint32 AttentionHeadNum,
+			const FModelBuilderElement& SubLayer,
+			const FModelBuilderElement& QueryLayer,
+			const FModelBuilderElement& KeyLayer,
+			const FModelBuilderElement& ValueLayer,
+			const FModelBuilderElement& QuerySubLayer);
+
+		/**
 		 * Make a layer which aggregates an Exclusive Or of other observations. This is used by LearningAgents.
 		 */
 		UE_API FModelBuilderElement MakeAggregateOrExclusive(
@@ -517,6 +556,20 @@ namespace UE::NNE::RuntimeBasic
 			const TConstArrayView<FModelBuilderElement> QueryLayers,
 			const TConstArrayView<FModelBuilderElement> KeyLayers,
 			const TConstArrayView<FModelBuilderElement> ValueLayers);
+
+		/**
+		 * Make a layer which aggregates an Inclusive Or of other observations using cross-attention.
+		 * An external QuerySubLayer provides the shared query via CrossQueryLayer, while elements provide keys and values.
+		 */
+		UE_API FModelBuilderElement MakeAggregateOrInclusiveCrossAttention(
+			const uint32 OutputEncodingSize,
+			const uint32 AttentionEncodingSize,
+			const uint32 AttentionHeadNum,
+			const TConstArrayView<FModelBuilderElement> SubLayers,
+			const TConstArrayView<FModelBuilderElement> KeyLayers,
+			const TConstArrayView<FModelBuilderElement> ValueLayers,
+			const FModelBuilderElement& QuerySubLayer,
+			const FModelBuilderElement& CrossQueryLayer);
 
 		/**
 		 * Make a new Top-Two Sparse Mixture of Experts Layer.
@@ -543,6 +596,18 @@ namespace UE::NNE::RuntimeBasic
 		UE_API FModelBuilderElement MakeLayerNorm(
 			const uint32 InputOutputSize,
 			const TConstArrayView<float> Offsets,
+			const TConstArrayView<float> Scales,
+			const float Epsilon = 1e-5f);
+
+		/**
+		 * Makes a new RMS Norm layer.
+		 *
+		 * @param InputOutputSize	Input and Output Vector Size
+		 * @param Scales			Initial Scales
+		 * @param Epsilon			Root Mean Square Epsilon
+		 */
+		UE_API FModelBuilderElement MakeRMSNorm(
+			const uint32 InputOutputSize,
 			const TConstArrayView<float> Scales,
 			const float Epsilon = 1e-5f);
 

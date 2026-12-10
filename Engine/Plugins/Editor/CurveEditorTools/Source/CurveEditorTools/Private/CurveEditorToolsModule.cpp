@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "CurveEditorHelpers.h"
 #include "Modules/ModuleManager.h"
@@ -8,8 +9,8 @@
 #include "Extensions/Tweening/TweenEditorExtension.h"
 #include "CurveEditorToolCommands.h"
 #include "Tools/CurveEditorTransformTool.h"
+#include "Tools/MultiScale/CurveEditorMultiScaleTool.h"
 #include "Tools/Retime/CurveEditorRetimeTool.h"
-#include "Tools/CurveEditorMultiScaleTool.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "Tools/Lattice/CurveEditorLatticeTool.h"
 

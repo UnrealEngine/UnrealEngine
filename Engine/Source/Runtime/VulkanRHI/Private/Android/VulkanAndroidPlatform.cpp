@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "VulkanAndroidPlatform.h"
 #include "../VulkanRayTracing.h"
@@ -895,6 +896,12 @@ bool FVulkanAndroidPlatform::HasUnifiedMemory()
 	return CVarVulkanHasUnifiedMemory.GetValueOnAnyThread();
 }
 #endif
+
+bool FVulkanAndroidPlatform::SupportsCustomCPUAllocator()
+{
+	// PowerVR drivers have been seen passing pfnFree pointers that pfnAllocation never returned, which MallocBinned treats as fatal.
+	return !FAndroidMisc::GetGPUFamily().Contains(TEXT("PowerVR"));
+}
 
 void FVulkanAndroidPlatform::SetupRequiresDepthStencilFullWriteWorkaround(const FVulkanDevice& Device)
 {

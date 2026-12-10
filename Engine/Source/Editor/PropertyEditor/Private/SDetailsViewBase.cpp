@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "SDetailsViewBase.h"
 
@@ -24,6 +25,9 @@
 #include "PropertyPermissionList.h"
 #include "ScopedTransaction.h"
 #include "SDetailNameArea.h"
+#include "DataStorage/Features.h"
+#include "DataStorage/Scope/EditorDataScope.h"
+#include "Elements/Interfaces/TypedElementDataStorageInterface.h"
 #include "ThumbnailRendering/ThumbnailManager.h"
 
 static FString DetailPropertyExpansion = TEXT("DetailPropertyExpansion");
@@ -68,6 +72,14 @@ SDetailsViewBase::SDetailsViewBase() :
 	, bPendingCleanupTimerSet(false)
 	, bRunningDeferredActions(false)
 {
+
+	using namespace UE::Editor::DataStorage;
+	if (ICoreProvider* Storage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName))
+	{
+		ScopeRow = Storage->AddScopeRow(TEXT("DetailsViewBase"));
+		Storage->SetParentScope(ScopeRow, Scope::GetCurrentScope());
+	}
+	
 	UDetailsConfig::Initialize();
 	UDetailsConfig::Get()->LoadEditorConfig();
 
@@ -96,6 +108,13 @@ SDetailsViewBase::~SDetailsViewBase()
 	if (FInternationalization::IsAvailable())
 	{
 		FInternationalization::Get().OnCultureChanged().Remove(OnCultureChangedDelegate);
+	}
+	
+	using namespace UE::Editor::DataStorage;
+	if (ICoreProvider* Storage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName))
+	{
+		Storage->RemoveScopeRow(ScopeRow);
+		ScopeRow = InvalidRowHandle;
 	}
 }
 
@@ -292,6 +311,28 @@ TArray< FPropertyPath > SDetailsViewBase::GetPropertiesInOrderDisplayed() const
 {
 	TArray< FPropertyPath > Ret;
 	GetPropertiesInOrderDisplayedRecursive(RootTreeNodes, Ret);
+	return Ret;
+}
+
+TArray<TSharedRef<IDetailTreeNode>> SDetailsViewBase::GetRootTreeNodes() const
+{
+	// Grab all root nodes from the contained layouts 
+	FDetailNodeList AllNodes;
+	for (const FDetailLayoutData& LayoutData : DetailLayouts)
+	{
+		if (LayoutData.DetailLayout.IsValid())
+		{
+			AllNodes.Append(LayoutData.DetailLayout->GetAllRootTreeNodes());
+		}
+	}
+
+	// Return nodes as IDetailTreeNode as FDetailTreeNode is a private implementation
+	TArray<TSharedRef<IDetailTreeNode>> Ret;
+	Ret.Reserve(AllNodes.Num());
+	for (const TSharedRef<FDetailTreeNode>& Node : AllNodes)
+	{
+		Ret.Add(Node);
+	}
 	return Ret;
 }
 
@@ -1309,6 +1350,8 @@ void SDetailsViewBase::HandlePendingRefreshTimer()
 void SDetailsViewBase::Tick( const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime )
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(SDetailsViewBase::Tick);
+	
+	UE::Editor::DataStorage::Scope::FPushScopeGuard PushScope(ScopeRow);
 
 	HandlePendingCleanup();
 

@@ -1,7 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Toolkits/MediaSourceEditorToolkit.h"
 
+#include "Assets/MediaTileVisibility.h"
 #include "CommonRenderResources.h"
 #include "Engine/TextureRenderTarget2D.h"
 #include "Framework/Docking/TabManager.h"
@@ -10,6 +12,7 @@
 #include "IMediaModule.h"
 #include "IMediaPlayerFactory.h"
 #include "MediaPlayer.h"
+#include "MediaPlayerEditorLog.h"
 #include "MediaSource.h"
 #include "MediaTexture.h"
 #include "Models/MediaPlayerEditorCommands.h"
@@ -272,6 +275,35 @@ END_SLATE_FUNCTION_BUILD_OPTIMIZATION
 
 void FMediaSourceEditorToolkit::GenerateThumbnail()
 {
+	if ((MediaPlayer == nullptr) || !MediaPlayer->IsReady())
+	{
+		UE_LOGF(LogMediaPlayerEditor, Warning,
+			"Thumbnail capture skipped for '%ls': no media is open in the preview.",
+			*MediaSource->GetName());
+		return;
+	}
+
+	// The copy shader below samples an explicit LOD, and reading mip 0 gave a black thumbnail:
+	// the preview's provider never asks the reader to fill it.
+	int32 CaptureMip = 0;
+	const UE::MediaAssets::EMediaCompleteMipResult CompleteMipResult =
+		UE::MediaAssets::FindFinestCompleteMipLevel(MediaTexture, CaptureMip);
+
+	if (CompleteMipResult == UE::MediaAssets::EMediaCompleteMipResult::Incomplete)
+	{
+		UE_LOGF(LogMediaPlayerEditor, Warning,
+			"Thumbnail capture skipped for '%ls': no mip of the preview texture holds a whole frame yet.",
+			*MediaSource->GetName());
+		return;
+	}
+
+	// Sizing to the captured mip also keeps the render target off mip 0, which is far larger
+	// than a thumbnail needs for a high resolution source.
+	const int32 MipDivisor = 1 << CaptureMip;
+	const FIntPoint CaptureDim(
+		FMath::Max(1, MediaTexture->GetWidth() / MipDivisor),
+		FMath::Max(1, MediaTexture->GetHeight() / MipDivisor));
+
 	// Create render target.
 	UTextureRenderTarget2D* ThumbnailTexture =
 		NewObject<UTextureRenderTarget2D>(GetTransientPackage());
@@ -280,12 +312,12 @@ void FMediaSourceEditorToolkit::GenerateThumbnail()
 		ThumbnailTexture->RenderTargetFormat = ETextureRenderTargetFormat::RTF_RGBA8;
 		ThumbnailTexture->ClearColor = FLinearColor::Black;
 		ThumbnailTexture->bAutoGenerateMips = false;
-		ThumbnailTexture->InitAutoFormat(MediaTexture->GetWidth(), MediaTexture->GetHeight());
+		ThumbnailTexture->InitAutoFormat(CaptureDim.X, CaptureDim.Y);
 		ThumbnailTexture->UpdateResourceImmediate(true);
 
 		// Enqueue render command to copy the media texture to the render target.
 		ENQUEUE_RENDER_COMMAND(MediaSourceRenderThumbnail)(
-			[this, ThumbnailTexture](FRHICommandListImmediate& RHICmdList)
+			[this, ThumbnailTexture, CaptureMip, CaptureDim](FRHICommandListImmediate& RHICmdList)
 		{
 			FTextureResource* DestResource = ThumbnailTexture->GetResource();
 			FTextureResource* SourceResource = MediaTexture->GetResource();
@@ -296,13 +328,19 @@ void FMediaSourceEditorToolkit::GenerateThumbnail()
 			FRDGTextureRef RDGSourceTexture = RegisterExternalTexture(GraphBuilder, SourceTexture, TEXT("MediaSourceThumnbailSourceTexture"));
 			FRDGTextureRef RDGDestTexture = RegisterExternalTexture(GraphBuilder, DestTexture, TEXT("MediaSourceThumnbailDestTexture"));
 
-			FGlobalShaderMap* ShaderMap = GetGlobalShaderMap(GMaxRHIFeatureLevel);
+			// The resource is recreated asynchronously on resize, so it may carry fewer mips.
+			const int32 SafeMip = FMath::Clamp(CaptureMip, 0, FMath::Max(0, RDGSourceTexture->Desc.NumMips - 1));
+
+			FGlobalShaderMap* ShaderMap = GetGlobalShaderMap(GMaxRHIShaderPlatform);
 
 			TShaderMapRef<FScreenPassVS> VertexShader(ShaderMap);
-			TShaderMapRef<FCopyRectPS> PixelShader(ShaderMap);
+			TShaderMapRef<FCopyRectSrvPS> PixelShader(ShaderMap);
 
-			FCopyRectPS::FParameters* PixelShaderParameters = GraphBuilder.AllocParameters<FCopyRectPS::FParameters>();
-			PixelShaderParameters->InputTexture = RDGSourceTexture;
+			// FCopyRectSrvPS shares the CopyRectPS entry point, which does SampleLevel(..., 0);
+			// with a mip-level SRV bound that LOD 0 resolves to SafeMip.
+			FCopyRectSrvPS::FParameters* PixelShaderParameters = GraphBuilder.AllocParameters<FCopyRectSrvPS::FParameters>();
+			PixelShaderParameters->InputTexture = GraphBuilder.CreateSRV(
+				FRDGTextureSRVDesc::CreateForMipLevel(RDGSourceTexture, SafeMip));
 			PixelShaderParameters->InputSampler = TStaticSamplerState<SF_Bilinear, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI();
 			PixelShaderParameters->RenderTargets[0] = FRenderTargetBinding(RDGDestTexture, ERenderTargetLoadAction::ELoad);
 
@@ -317,7 +355,8 @@ void FMediaSourceEditorToolkit::GenerateThumbnail()
 				RDG_EVENT_NAME("MediaSourceThumbnailCopy"),
 				PixelShaderParameters,
 				ERDGPassFlags::Raster,
-				[PipelineState, Extent = RDGSourceTexture->Desc.Extent, PixelShader, PixelShaderParameters](FRHICommandList& RHICmdList) {
+				// Source and destination are both the captured mip's size, so this stays 1:1.
+				[PipelineState, Extent = CaptureDim, PixelShader, PixelShaderParameters](FRHICommandList& RHICmdList) {
 				PipelineState.Validate();
 
 				RHICmdList.SetViewport(0.0f, 0.0f, 0.0f, static_cast<float>(Extent.X), static_cast<float>(Extent.Y), 1.0f);

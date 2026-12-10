@@ -1,11 +1,11 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "CoreMinimal.h"
 #include "Modules/ModuleInterface.h"
 #include "Modules/ModuleManager.h"
 #include "Features/IModularFeatures.h"
 #include "MovieScene3DAttachSectionRecorder.h"
-#include "MovieSceneParticleTrackSectionRecorder.h"
 #include "MovieSceneSpawnSectionRecorder.h"
 #include "MovieSceneVisibilitySectionRecorder.h"
 
@@ -18,7 +18,6 @@ class FSequenceRecorderSectionsModule : public IModuleInterface
 	{
 		// register built-in recorders
 		IModularFeatures::Get().RegisterModularFeature(MovieSceneSectionRecorderFactoryName, &MovieScene3DAttachSectionRecorder);
-		IModularFeatures::Get().RegisterModularFeature(MovieSceneSectionRecorderFactoryName, &MovieSceneParticleTrackSectionRecorder);
 		IModularFeatures::Get().RegisterModularFeature(MovieSceneSectionRecorderFactoryName, &MovieSceneSpawnSectionRecorder);
 		IModularFeatures::Get().RegisterModularFeature(MovieSceneSectionRecorderFactoryName, &MovieSceneVisibilitySectionRecorder);
 	}
@@ -26,13 +25,11 @@ class FSequenceRecorderSectionsModule : public IModuleInterface
 	virtual void ShutdownModule() override
 	{
 		IModularFeatures::Get().UnregisterModularFeature(MovieSceneSectionRecorderFactoryName, &MovieScene3DAttachSectionRecorder);
-		IModularFeatures::Get().UnregisterModularFeature(MovieSceneSectionRecorderFactoryName, &MovieSceneParticleTrackSectionRecorder);
 		IModularFeatures::Get().UnregisterModularFeature(MovieSceneSectionRecorderFactoryName, &MovieSceneSpawnSectionRecorder);
 		IModularFeatures::Get().UnregisterModularFeature(MovieSceneSectionRecorderFactoryName, &MovieSceneVisibilitySectionRecorder);
 	}
 
 	FMovieScene3DAttachSectionRecorderFactory MovieScene3DAttachSectionRecorder;
-	FMovieSceneParticleTrackSectionRecorderFactory MovieSceneParticleTrackSectionRecorder;
 	FMovieSceneSpawnSectionRecorderFactory MovieSceneSpawnSectionRecorder;
 	FMovieSceneVisibilitySectionRecorderFactory MovieSceneVisibilitySectionRecorder;
 };

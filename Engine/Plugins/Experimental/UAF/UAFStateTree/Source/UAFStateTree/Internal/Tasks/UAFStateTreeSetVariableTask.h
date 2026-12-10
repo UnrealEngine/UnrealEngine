@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -30,7 +31,7 @@ struct FUAFStateTreeSetVariableTaskInstanceData
 };
 
 /**
- * StateTree task that writes a single UAF shared variable on state entry.
+ * StateTree task that writes a single UAF shared variable.
  * Stack multiple instances of this task in one state to write multiple variables independently.
  */
 USTRUCT(MinimalAPI, DisplayName = "UAF Set Variable")
@@ -40,9 +41,14 @@ struct FUAFStateTreeSetVariableTask : public FAnimNextStateTreeTaskBase
 
 	using FInstanceDataType = FUAFStateTreeSetVariableTaskInstanceData;
 
+public:
+
 	//~ Begin FStateTreeTaskBase Interface
 	virtual bool Link(FStateTreeLinker& Linker) override;
 	virtual EStateTreeRunStatus EnterState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition) const override;
+	virtual void StateCompleted(FStateTreeExecutionContext& Context, const EStateTreeRunStatus CompletionStatus, const FStateTreeActiveStates& CompletedActiveStates) const override;
+	virtual void ExitState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition) const override;
+	virtual EStateTreeRunStatus Tick(FStateTreeExecutionContext& Context, const float DeltaTime) const override;
 	//~ End FStateTreeTaskBase Interface
 
 	//~ Begin FStateTreeNodeBase Interface
@@ -52,5 +58,17 @@ struct FUAFStateTreeSetVariableTask : public FAnimNextStateTreeTaskBase
 #endif
 	//~ End FStateTreeNodeBase Interface
 
+public:
+
+	UPROPERTY(EditAnywhere, Category = "Call Function")
+	EStateTreeFunctionCallFrequency CallFunctionFrequency = EStateTreeFunctionCallFrequency::OnEnter;
+
+public:
+
 	TStateTreeExternalDataHandle<FUAFStateTreeContext> ContextHandle;
+
+protected:
+
+	/** Internal impl to call some RigVM function */
+	EStateTreeRunStatus SetVariable(FStateTreeExecutionContext& Context) const;
 };

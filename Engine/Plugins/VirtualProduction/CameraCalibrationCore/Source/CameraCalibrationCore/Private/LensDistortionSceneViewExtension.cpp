@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "LensDistortionSceneViewExtension.h"
 
@@ -9,6 +10,10 @@
 #include "Containers/DynamicRHIResourceArray.h"
 #include "Engine/TextureRenderTarget2D.h"
 #include "GlobalShader.h"
+#include "MaterialDomain.h"
+#include "MaterialShared.h"
+#include "Materials/MaterialInterface.h"
+#include "Materials/MaterialRenderProxy.h"
 #include "PostProcess/LensDistortion.h"
 #include "PostProcess/PostProcessMaterialInputs.h"
 #include "RHIResourceUtils.h"
@@ -231,7 +236,7 @@ void FLensDistortionSceneViewExtension::CropDisplacementMap_RenderThread(FRDGBui
 	FIntPoint LUTResolution = OutDistortionMap->Desc.Extent;
 	PassParameters->OverscanOffset = (InDistortionMapWithOverscan->Desc.Extent - OutDistortionMap->Desc.Extent) / 2;
 
-	TShaderMapRef<FCropDistortionDisplacementMapCS> ComputeShader(GetGlobalShaderMap(GMaxRHIFeatureLevel));
+	TShaderMapRef<FCropDistortionDisplacementMapCS> ComputeShader(GetGlobalShaderMap(GMaxRHIShaderPlatform));
 	FComputeShaderUtils::AddPass(
 		GraphBuilder,
 		RDG_EVENT_NAME("CropDistortionDisplacementMap"),
@@ -314,7 +319,7 @@ void FLensDistortionSceneViewExtension::BlendDisplacementMaps_RenderThread(FRDGB
 		PassParameters->PatchCorners[3] = BlendState.PatchCorners[3].ToVector();
 	}
 
-	TShaderMapRef<FBlendDistortionDisplacementMapCS> ComputeShader(GetGlobalShaderMap(GMaxRHIFeatureLevel), PermutationVector);
+	TShaderMapRef<FBlendDistortionDisplacementMapCS> ComputeShader(GetGlobalShaderMap(GMaxRHIShaderPlatform), PermutationVector);
 	FComputeShaderUtils::AddPass(
 		GraphBuilder,
 		RDG_EVENT_NAME("BlendDistortionDisplacementMap"),
@@ -358,8 +363,8 @@ void FLensDistortionSceneViewExtension::InvertDistortionMap_RenderThread(FRDGBui
 		{
 			RHICmdList.SetViewport(Output.ViewRect.Min.X, Output.ViewRect.Min.Y, 0.0f, Output.ViewRect.Max.X, Output.ViewRect.Max.Y, 1.0f);
 
-			TShaderMapRef<FInvertDisplacementVS> VertexShader(GetGlobalShaderMap(GMaxRHIFeatureLevel));
-			TShaderMapRef<FInvertDisplacementPS> PixelShader(GetGlobalShaderMap(GMaxRHIFeatureLevel));
+			TShaderMapRef<FInvertDisplacementVS> VertexShader(GetGlobalShaderMap(GMaxRHIShaderPlatform));
+			TShaderMapRef<FInvertDisplacementPS> PixelShader(GetGlobalShaderMap(GMaxRHIShaderPlatform));
 
 			SetScreenPassPipelineState(RHICmdList, FScreenPassPipelineState(VertexShader, PixelShader));
 			SetShaderParameters(RHICmdList, VertexShader, VertexShader.GetVertexShader(), *PassParameters);
@@ -445,8 +450,8 @@ void FLensDistortionSceneViewExtension::FillSTDisplacementMap_RenderThread(FRDGB
 		{
 			RHICmdList.SetViewport(Output.ViewRect.Min.X, Output.ViewRect.Min.Y, 0.0f, Output.ViewRect.Max.X, Output.ViewRect.Max.Y, 1.0f);
 
-			TShaderMapRef<FFillSTDisplacementMapVS> VertexShader(GetGlobalShaderMap(GMaxRHIFeatureLevel));
-			TShaderMapRef<FFillSTDisplacementMapPS> PixelShader(GetGlobalShaderMap(GMaxRHIFeatureLevel));
+			TShaderMapRef<FFillSTDisplacementMapVS> VertexShader(GetGlobalShaderMap(GMaxRHIShaderPlatform));
+			TShaderMapRef<FFillSTDisplacementMapPS> PixelShader(GetGlobalShaderMap(GMaxRHIShaderPlatform));
 
 			SetScreenPassPipelineState(RHICmdList, FScreenPassPipelineState(VertexShader, PixelShader));
 			SetShaderParameters(RHICmdList, VertexShader, VertexShader.GetVertexShader(), *PassParameters);
@@ -515,7 +520,7 @@ void FLensDistortionSceneViewExtension::RecenterSTDisplacementMap_RenderThread(F
 	PassParameters->Overscan = InOverscan;
 	PassParameters->RenderTargets[0] = Output.GetRenderTargetBinding();
 	
-	FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(GMaxRHIFeatureLevel);
+	FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(GMaxRHIShaderPlatform);
 	TShaderMapRef<FScreenPassVS> ScreenPassVS(GlobalShaderMap);
 	TShaderMapRef<FRecenterSTDisplacementMapPS> DistortImageShader(GlobalShaderMap);
 
@@ -713,9 +718,23 @@ void FLensDistortionSceneViewExtension::SubscribeToPostProcessingPass(EPostProce
 	}
 }
 
+namespace UE::CameraCalibration::Private
+{
+	/**
+	 * True if the material resolves to a post-process material on the rendering thread, which AddPostProcessMaterialPass requires.
+	 * A material instance created on the game thread this frame has no parent on the rendering thread until its render command runs,
+	 * and one whose parent failed to load has none at all. Both fall back to the default surface material.
+	 */
+	static bool IsPostProcessMaterial_RenderThread(const UMaterialInterface* Material, ERHIFeatureLevel::Type FeatureLevel)
+	{
+		const FMaterialRenderProxy* MaterialProxy = Material->GetRenderProxy();
+		return MaterialProxy && MaterialProxy->GetIncompleteMaterialWithFallback(FeatureLevel).GetMaterialDomain() == MD_PostProcess;
+	}
+}
+
 FScreenPassTexture FLensDistortionSceneViewExtension::PostProcessPassAfterTonemap_RenderThread(FRDGBuilder& GraphBuilder, const FSceneView& InView, const FPostProcessMaterialInputs& InOutInputs, UMaterialInterface* LensDistortionMaterial)
 {
-	if (IsValid(LensDistortionMaterial))
+	if (IsValid(LensDistortionMaterial) && UE::CameraCalibration::Private::IsPostProcessMaterial_RenderThread(LensDistortionMaterial, InView.GetFeatureLevel()))
 	{
 		// Note: Plugin material could be entirely replaced by shaders should we deprecate the blendable EDistortionRenderingMode::PostProcessMaterial path.
 		return AddPostProcessMaterialPass(GraphBuilder, InView, InOutInputs, LensDistortionMaterial);

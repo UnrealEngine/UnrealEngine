@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "TypedElementDatabase.h"
 
@@ -162,11 +163,13 @@ UEditorDataStorage::FActiveCallScope::FActiveCallScope(const UEditorDataStorage&
 
 UEditorDataStorage::FActiveCallScope::~FActiveCallScope()
 {
-	Owner.ActiveCallsCount--;
-	if (Owner.ActiveCallsCount == 0)
+	// A single counted call means this scope is the outermost one. Flush while it is still counted, as clearing
+	// it first would let an FActiveCallScope opened by a command see a count of zero and flush again on scope exit.
+	if (Owner.HasSingleActiveCall())
 	{
 		Owner.Environment->FlushCommands();
 	}
+	Owner.ActiveCallsCount--;
 }
 
 UEditorDataStorage::~UEditorDataStorage()
@@ -755,6 +758,7 @@ void UEditorDataStorage::AddColumns(UE::Editor::DataStorage::RowHandle Row, TCon
 		{
 			if (ActiveEditorEntityManager->IsEntityActive(Entity))
 			{
+				FActiveCallScope Scope(*this);
 				Legacy::FCommandBuffer::Execute_AddColumnsCommand(*ActiveEditorEntityManager, Row, FragmentsToAdd, TagsToAdd);
 			}
 			else
@@ -1390,8 +1394,17 @@ UE::Editor::DataStorage::RowHandle UEditorDataStorage::CreateRelation(
 	{
 		if (Traits->Subject.bExclusive)
 		{
-			// bExclusive on Subject means this Subject may have at most one Object across all relations
-			// of this type. Reject if the Subject already has ANY Object, not just the specific pair.
+			// Subject.bExclusive: for a given Object, at most one Subject can exist.
+			// Reject if this Object already has a Subject for this relation type.
+			if (HasRelationSubject(Type, Object))
+			{
+				return InvalidRowHandle;
+			}
+		}
+		if (Traits->Object.bExclusive)
+		{
+			// Object.bExclusive: for a given Subject, at most one Object can exist.
+			// Reject if this Subject already has an Object for this relation type.
 			if (HasRelationObject(Type, Subject))
 			{
 				return InvalidRowHandle;
@@ -1579,6 +1592,14 @@ bool UEditorDataStorage::HasRelation(
 	UE::Editor::DataStorage::RowHandle Object) const
 {
 	if (!ActiveEditorEntityManager)
+	{
+		return false;
+	}
+
+	// Mass's RelationManager treats entity handles as valid; returning early
+	// for unassigned rows avoids asking about relations on entities that do
+	// not yet (or no longer) exist.
+	if (!IsRowAssigned(Subject) || !IsRowAssigned(Object))
 	{
 		return false;
 	}
@@ -2310,6 +2331,11 @@ void UEditorDataStorage::ListExtensions(TFunctionRef<void(FName)> Callback) cons
 {
 }
 
+bool UEditorDataStorage::HasSingleActiveCall() const
+{
+	return ActiveCallsCount == 1;
+}
+
 void UEditorDataStorage::PreparePhase(UE::Editor::DataStorage::EQueryTickPhase Phase, float DeltaTime)
 {
 	using namespace UE::Editor::DataStorage;
@@ -2355,11 +2381,10 @@ void UEditorDataStorage::FinalizePhase(UE::Editor::DataStorage::EQueryTickPhase 
 			Environment->GetHierarchicalRelationManager().ProcessRebalancing(*this);
 		}
 
-		// Flush any custom commands that have queued up in between phases.
-		ActiveCallsCount--;
-		checkf(ActiveCallsCount == 0, TEXT("During phase finalization there should be no TEDS running."));
+		// Flush any custom commands that have queued up in between phases. The tick's own active call is deliberately left
+		// counted, as clearing it would let an FActiveCallScope opened by a command flush again on scope exit.
+		checkf(HasSingleActiveCall(), TEXT("Phase finalization expected only the tick's own active call."));
 		Environment->FlushCommands();
-		ActiveCallsCount++;
 	}
 }
 

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "../Common.ush"
 
@@ -7,6 +8,7 @@
 #endif
 
 #include "NaniteCulling.ush"
+#include "NaniteCullingQueue.ush"
 
 #ifndef VIRTUAL_TEXTURE_TARGET
 #define VIRTUAL_TEXTURE_TARGET 0
@@ -20,7 +22,6 @@ uint NumPostPassRasterGroups;
 uint NumShadingBins;
 uint NumShadingGroups;
 
-StructuredBuffer<FQueueState>				QueueState;
 Buffer<uint>								MainPassRasterizeArgsSWHW;
 Buffer<uint>								PostPassRasterizeArgsSWHW;
 
@@ -43,25 +44,33 @@ StructuredBuffer<uint> InClusterStats;
 
 #if SHADER_PRINT_STATS
 
+uint GetStatDigitCount(uint Value)
+{
+	uint Digits = 1;
+	while (Value >= 10)
+	{
+		Value /= 10;
+		Digits++;
+	}
+	return Digits;
+}
+
 void PrintLeftAlign(inout FShaderPrintContext Context, uint Value)
 {
-	int Len = 9;
-	
-	uint Tmp = Value;
-	while (Tmp >= 10)
-	{
-		Tmp /= 10;
-		Len--;
-	}
-
-	while (Len > 0)
-	{
-		PrintSymbol(Context, _SPC_);
-		Len--;
-	}
-		
-
+	Context.Pos.x += (10 - GetStatDigitCount(Value)) * Context.Config.FontSpacing.x;
 	Print(Context, Value);
+}
+
+void PrintClassCounts(inout FShaderPrintContext Context, float ItemX, uint Simple, uint Complex)
+{
+	const uint SimpleDigits = GetStatDigitCount(Simple);
+	const uint ComplexDigits = GetStatDigitCount(Complex);
+	Context.Pos.x = ItemX + (20.0f - float(5 + SimpleDigits + ComplexDigits)) * Context.Config.FontSpacing.x;
+	Print(Context, TEXT("S:"));
+	Print(Context, Simple, FontWhite, SimpleDigits);
+	Print(Context, TEXT(" C:"));
+	Print(Context, Complex, FontWhite, ComplexDigits);
+	Newline(Context);
 }
 
 [numthreads(1, 1, 1)]
@@ -70,8 +79,9 @@ void PrintStats()
 	const uint HWClusterCounterIndex = GetHWClusterCounterIndex(RenderFlags);
 
 	const float TopMargin = 0.05f;
-	const float HeadlineX = 0.77f;
-	const float ItemX = 0.78f;
+	const float RightX = min(0.78f + 20 * ShaderPrintData.FontSpacing.x, 0.98f);
+	const float ItemX = RightX - 20 * ShaderPrintData.FontSpacing.x;
+	const float HeadlineX = ItemX - 0.01f;
 
 	FShaderPrintContext Context = InitShaderPrintContext(true, float2(HeadlineX, TopMargin));
 
@@ -108,14 +118,21 @@ void PrintStats()
 	PrintLeftAlign(Context, InStatsBuffer[0].NumMainInstancesPostCull);
 	Newline(Context);
 
-	Context.Pos.x = ItemX;
-	Print(Context, TEXT("NodeVisits"), FontYellow);
-	PrintLeftAlign(Context, InStatsBuffer[0].NumMainVisitedNodes);
+	Context.Pos.x = ItemX - ShaderPrintData.FontSpacing.x;
+	Print(Context, TEXT("QueuedNodes"), FontYellow);
+	PrintLeftAlign(Context, InStatsBuffer[0].NumMainQueuedNodes);
 	Newline(Context);
+	PrintClassCounts(Context, ItemX, InStatsBuffer[0].NumQueuedNodes[PRINT_PASS][1], InStatsBuffer[0].NumQueuedNodes[PRINT_PASS][0]);
 
 	Context.Pos.x = ItemX;
 	Print(Context, TEXT("Candidates"), FontYellow);
 	PrintLeftAlign(Context, InStatsBuffer[0].NumMainCandidateClusters);
+	Newline(Context);
+	PrintClassCounts(Context, ItemX, InStatsBuffer[0].NumCandidateClusters[PRINT_PASS][1], InStatsBuffer[0].NumCandidateClusters[PRINT_PASS][0]);
+
+	Context.Pos.x = ItemX - ShaderPrintData.FontSpacing.x;
+	Print(Context, TEXT("Cand.Ranges"), FontYellow);
+	PrintLeftAlign(Context, InStatsBuffer[0].NumCandidateRanges[PRINT_PASS][0] + InStatsBuffer[0].NumCandidateRanges[PRINT_PASS][1]);
 	Newline(Context);
 
 	Context.Pos.x = ItemX;
@@ -134,7 +151,7 @@ void PrintStats()
 	Newline(Context);
 	Newline(Context);
 #else
-	Context.Pos.y += (InStatsBuffer[0].NumPrimaryViews > 0 ? 11 : 9) * ShaderPrintData.FontSpacing.y;
+	Context.Pos.y += (InStatsBuffer[0].NumPrimaryViews > 0 ? 15 : 13) * ShaderPrintData.FontSpacing.y;
 #endif // PRINT_PASS == 0
 
 #if TWO_PASS_CULLING
@@ -159,14 +176,21 @@ void PrintStats()
 	PrintLeftAlign(Context, InStatsBuffer[0].NumPostInstancesPostCull);
 	Newline(Context);
 
-	Context.Pos.x = ItemX;
-	Print(Context, TEXT("NodeVisits"), FontYellow);
-	PrintLeftAlign(Context, InStatsBuffer[0].NumPostVisitedNodes);
+	Context.Pos.x = ItemX - ShaderPrintData.FontSpacing.x;
+	Print(Context, TEXT("QueuedNodes"), FontYellow);
+	PrintLeftAlign(Context, InStatsBuffer[0].NumPostQueuedNodes);
 	Newline(Context);
+	PrintClassCounts(Context, ItemX, InStatsBuffer[0].NumQueuedNodes[PRINT_PASS][1], InStatsBuffer[0].NumQueuedNodes[PRINT_PASS][0]);
 
 	Context.Pos.x = ItemX;
 	Print(Context, TEXT("Candidates"), FontYellow);
 	PrintLeftAlign(Context, InStatsBuffer[0].NumPostCandidateClusters);
+	Newline(Context);
+	PrintClassCounts(Context, ItemX, InStatsBuffer[0].NumCandidateClusters[PRINT_PASS][1], InStatsBuffer[0].NumCandidateClusters[PRINT_PASS][0]);
+
+	Context.Pos.x = ItemX - ShaderPrintData.FontSpacing.x;
+	Print(Context, TEXT("Cand.Ranges"), FontYellow);
+	PrintLeftAlign(Context, InStatsBuffer[0].NumCandidateRanges[PRINT_PASS][0] + InStatsBuffer[0].NumCandidateRanges[PRINT_PASS][1]);
 	Newline(Context);
 
 	Context.Pos.x = ItemX;
@@ -185,7 +209,7 @@ void PrintStats()
 	Newline(Context);
 	Newline(Context);
 #else
-	Context.Pos.y += 9 * ShaderPrintData.FontSpacing.y;
+	Context.Pos.y += 13 * ShaderPrintData.FontSpacing.y;
 #endif // PRINT_PASS == 1
 #endif
 
@@ -451,11 +475,23 @@ void CalculateClusterIndirectArgs()
 void CalculateRasterStats()
 {
 	// Other stuff that needs to happen only once
-	OutStatsBuffer[0].NumMainVisitedNodes		= QueueState[0].PassState[0].NodeWriteOffset;
-	OutStatsBuffer[0].NumMainCandidateClusters	= QueueState[0].PassState[0].ClusterWriteOffset;
-	OutStatsBuffer[0].NumPostVisitedNodes		= QueueState[0].PassState[1].NodeWriteOffset;
-	OutStatsBuffer[0].NumPostCandidateClusters	= QueueState[0].PassState[1].ClusterWriteOffset;
-	
+	UNROLL
+	for (uint PassIndex = 0; PassIndex < 2; PassIndex++)
+	{
+		UNROLL
+		for (uint ClassIndex = 0; ClassIndex < 2; ClassIndex++)
+		{
+			OutStatsBuffer[0].NumQueuedNodes[PassIndex][ClassIndex]		= QueueState[0].NodeWriteOffset[PassIndex][ClassIndex];
+			OutStatsBuffer[0].NumCandidateClusters[PassIndex][ClassIndex]	= GetCandidateClusterCountFromCursor(QueueState[0].CandidateRecordCursors[PassIndex][ClassIndex]);
+			OutStatsBuffer[0].NumCandidateRanges[PassIndex][ClassIndex]		= GetCandidateRecordCountFromCursor(QueueState[0].CandidateRecordCursors[PassIndex][ClassIndex]);
+		}
+	}
+
+	OutStatsBuffer[0].NumMainQueuedNodes		= OutStatsBuffer[0].NumQueuedNodes[0][0] 		+ OutStatsBuffer[0].NumQueuedNodes[0][1];
+	OutStatsBuffer[0].NumMainCandidateClusters	= OutStatsBuffer[0].NumCandidateClusters[0][0] 	+ OutStatsBuffer[0].NumCandidateClusters[0][1];
+	OutStatsBuffer[0].NumPostQueuedNodes		= OutStatsBuffer[0].NumQueuedNodes[1][0] 		+ OutStatsBuffer[0].NumQueuedNodes[1][1];
+	OutStatsBuffer[0].NumPostCandidateClusters	= OutStatsBuffer[0].NumCandidateClusters[1][0] 	+ OutStatsBuffer[0].NumCandidateClusters[1][1];
+
 	OutStatsBuffer[0].NumAssemblyTransforms	= QueueState[0].AssemblyTransformsWriteOffset;
 
 	uint NumEmptySWRasterGroups = 0;

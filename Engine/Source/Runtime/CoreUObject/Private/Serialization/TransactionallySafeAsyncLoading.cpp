@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Serialization/TransactionallySafeAsyncLoading.h"
 #include "Serialization/AsyncPackageLoader.h"
@@ -197,14 +198,10 @@ public:
 						// captured transactional local allocations that could be destroyed by the time
 						// we came to destruct all the items in `TransactionallyDeferredLoadPackages`
 						// when we empty it, causing use-after-frees.
-						const AutoRTFM::ETransactionStatus Status = AutoRTFM::Close([&]
+						AutoRTFM::OnAbort<AutoRTFM::EOpenBehavior::SameAsClosed>([this, Index]
 						{
-							AutoRTFM::OnAbort([this, Index]
-							{
-								TransactionallyDeferredLoadPackages[Index].CompletionDelegate.Unbind();
-							});
+							TransactionallyDeferredLoadPackages[Index].CompletionDelegate.Unbind();
 						});
-						ensure(Status == AutoRTFM::ETransactionStatus::Executing);
 					}
 
 					// If we are the first, we need to register our handlers so that
@@ -212,23 +209,30 @@ public:
 					// array of them.
 					if (bFirst)
 					{
-						const AutoRTFM::ETransactionStatus Status = AutoRTFM::Close([&]
+						AutoRTFM::OnCommit<AutoRTFM::EOpenBehavior::SameAsClosed>([this]
 						{
-							AutoRTFM::OnCommit([this] { DrainTransactionallyDeferredLoadPackages(); });
-							AutoRTFM::OnComplete([this]
-							{
-								if (!TransactionallyDeferredLoadPackages.IsEmpty())
-								{
-									for (const FTransactionallyDeferredLoadPackagePayload& Payload : TransactionallyDeferredLoadPackages)
-									{
-										UE_LOGF(LogStreaming, Display, "Ignoring aborted load for package '%ls'", *Payload.PackagePath.GetDebugNameWithExtension());
-									}
-									
-									TransactionallyDeferredLoadPackages.Empty();
-								}
-							});
+							DrainTransactionallyDeferredLoadPackages();
 						});
-						ensure(Status == AutoRTFM::ETransactionStatus::Executing);
+
+						// Counter-intuitive here - but if we issue an async package load and then hit
+						// an unrelated reason for retrying (EG. a lock was taken and we have to abandon
+						// our transaction nest so as not to deadlock), we need to purge any deferred
+						// loads. In the case that we do hit a flush load and are doing a retry *from*
+						// our transactionally safe loader, we query the `bRetryingForSyncLoad` and skip
+						// discarding.
+						AutoRTFM::OnRetry<AutoRTFM::EOpenBehavior::SameAsClosed>([this]
+						{
+							if (!bRetryingForSyncLoad)
+							{
+								DiscardTransactionallyDeferredLoadPackages();
+							}
+							
+						});
+
+						AutoRTFM::OnComplete<AutoRTFM::EOpenBehavior::SameAsClosed>([this]
+						{
+							DiscardTransactionallyDeferredLoadPackages();
+						});
 					}
 
 					return PackageCacheMiss;
@@ -248,31 +252,27 @@ public:
 
 						if (bFirst)
 						{
-							AutoRTFM::ETransactionStatus Status = AutoRTFM::Close([&]
+							AutoRTFM::OnComplete<AutoRTFM::EOpenBehavior::SameAsClosed>([this]
 							{
-								AutoRTFM::OnComplete([this]
+								UE::TScopeLock _(Mutex);
+
+								for (const FString& PackagePathAsString : TransactionallyLoadedPackagesThatDidNotSucceed)
 								{
-									UE::TScopeLock _(Mutex);
+									FMapPayload MapPayload;
 
-									for (const FString& PackagePathAsString : TransactionallyLoadedPackagesThatDidNotSucceed)
+									// This can return false if we've issued multiple async loads to the same failing
+									// package within a transaction. The first would remove the element from the cache
+									// then all subsequent wouldn't find a map payload.
+									if (PackageCache.RemoveAndCopyValue(PackagePathAsString, MapPayload))
 									{
-										FMapPayload MapPayload;
-
-										// This can return false if we've issued multiple async loads to the same failing
-										// package within a transaction. The first would remove the element from the cache
-										// then all subsequent wouldn't find a map payload.
-										if (PackageCache.RemoveAndCopyValue(PackagePathAsString, MapPayload))
-										{
-											// We'll remove this later - but do an additional check that we definitely only
-											// removed a package that did not succeed (as we intended).
-											ensure(MapPayload.Result != EAsyncLoadingResult::Succeeded);
-										}
+										// We'll remove this later - but do an additional check that we definitely only
+										// removed a package that did not succeed (as we intended).
+										ensure(MapPayload.Result != EAsyncLoadingResult::Succeeded);
 									}
+								}
 
-									TransactionallyLoadedPackagesThatDidNotSucceed.Empty();
-								});
+								TransactionallyLoadedPackagesThatDidNotSucceed.Empty();
 							});
-							ensure(Status == AutoRTFM::ETransactionStatus::Executing);
 						}
 					}
 
@@ -284,14 +284,27 @@ public:
 					{
 						ensure(MapPayload->IsStillValid());
 
-						UPackage* const Package = MapPayload->GetPackage().Get();
+						UPackage* Package = MapPayload->GetPackage().Get();
 
 						// Now that the package has come into actual use we rename it to the actual
 						// package name that it originally was conceived with, making it discoverable
 						// in `FindObject` calls.
 						if (Package)
 						{
-							Package->Rename(*CustomPackageName.ToString(), nullptr, REN_DontCreateRedirectors | REN_NonTransactional | REN_DoNotDirty | REN_AllowPackageLinkerMismatch);
+							// Redirectors will cause a package to have appeared as the redirecting package also
+							// causes the redirected package to be loaded. So even though when we began to load
+							// the package didn't exist, we must check *again* that the package doesn't exist
+							// before we try and rename, otherwise we'd try and rename a package over one with the
+							// same name and explode.
+							UPackage* const Existing = FindObject<UPackage>(nullptr, *CustomPackageName.ToString());
+							if (Existing && Existing != Package)
+							{
+								Package = Existing;
+							}
+							else
+							{
+								Package->Rename(*CustomPackageName.ToString(), nullptr, REN_DontCreateRedirectors | REN_NonTransactional | REN_DoNotDirty | REN_AllowPackageLinkerMismatch);
+							}
 						}
 
 						InCompletionDelegate.ExecuteIfBound(CustomPackageName, Package, MapPayload->Result);
@@ -371,14 +384,10 @@ public:
 			{
 				if (RequestIds.IsEmpty() && TransactionallyDeferredLoadPackages.IsEmpty())
 				{
-					const AutoRTFM::ETransactionStatus Status = AutoRTFM::Close([&]
+					AutoRTFM::OnCommit<AutoRTFM::EOpenBehavior::SameAsClosed>([this]
 					{
-						AutoRTFM::OnCommit([this]
-						{
-							WrappedPackageLoader->FlushLoading({});
-						});
+						WrappedPackageLoader->FlushLoading({});
 					});
-					check(Status == AutoRTFM::ETransactionStatus::Executing);
 					return;
 				}
 
@@ -417,19 +426,18 @@ public:
 						RequestIdsClone.Add(RequestId);
 					}
 
-					const AutoRTFM::ETransactionStatus Status = AutoRTFM::Close([&]
+					bRetryingForSyncLoad = true;
+
+					AutoRTFM::OnRetry<AutoRTFM::EOpenBehavior::SameAsClosed>([this, RequestIdsClone = ::MoveTemp(RequestIdsClone)]() mutable
 					{
-						AutoRTFM::OnRetry([this, RequestIdsClone = ::MoveTemp(RequestIdsClone)]() mutable
-						{
-							UE_LOGF(LogStreaming, Display, "A call to `FlushLoading` that is flushing non-cached packages is causing Verse to abort and retry.");
-							DrainTransactionallyDeferredLoadPackages(&RequestIdsClone, true);
-							UpdateMaxFlushedRequestId(RequestIdsClone);
-							WrappedPackageLoader->FlushLoading(RequestIdsClone);
-							UE_LOGF(LogStreaming, Display, "`FlushLoading` has completed after Verse aborted, and we are now retrying.");
-						});
-						AutoRTFM::CascadingRetryTransaction();
+						bRetryingForSyncLoad = false;
+						UE_LOGF(LogStreaming, Display, "A call to `FlushLoading` that is flushing non-cached packages is causing Verse to abort and retry.");
+						DrainTransactionallyDeferredLoadPackages(&RequestIdsClone, true);
+						UpdateMaxFlushedRequestId(RequestIdsClone);
+						WrappedPackageLoader->FlushLoading(RequestIdsClone);
+						UE_LOGF(LogStreaming, Display, "`FlushLoading` has completed after Verse aborted, and we are now retrying.");
 					});
-					check(Status == AutoRTFM::ETransactionStatus::AbortedByCascadingRetry);
+					AutoRTFM::CascadingRetryTransaction();
 				}
 			});
 		}
@@ -637,6 +645,7 @@ private:
 	TMap<FString, FMapPayload> PackageCache;
 	int32 MaxFlushedRequestId = -1;
 	UE::FMutex Mutex;
+	bool bRetryingForSyncLoad = false;
 
 	void UpdateMaxFlushedRequestId(const TConstArrayView<int32> RequestIds)
 	{
@@ -745,6 +754,19 @@ private:
 		}
 
 		TransactionallyDeferredLoadPackages.Empty();
+	}
+
+	void DiscardTransactionallyDeferredLoadPackages()
+	{
+		if (!TransactionallyDeferredLoadPackages.IsEmpty())
+		{
+			for (const FTransactionallyDeferredLoadPackagePayload& Payload : TransactionallyDeferredLoadPackages)
+			{
+				UE_LOGF(LogStreaming, Display, "Ignoring aborted load for package '%ls'", *Payload.PackagePath.GetDebugNameWithExtension());
+			}
+
+			TransactionallyDeferredLoadPackages.Empty();
+		}
 	}
 };
 

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "TypedElementDatabaseCompatibility.h"
 
@@ -476,7 +477,7 @@ void UEditorDataStorageCompatibility::CreateStandardArchetypes()
 		(FName("Editor_StandardUObjectTable"));
 
 	Storage->RegisterTableForeignKey(StandardUObjectTable, FName("Serialization"), 
-			[](TConstQueryContext<RowBatchInfo> Context, TResult<FForeignKey>& Result, TConstBatch<FTypedElementUObjectColumn> Objects)
+			[](TConstQueryContext<CurrentBatchInfo> Context, TResult<FForeignKey>& Result, TConstBatch<FTypedElementUObjectColumn> Objects)
 			{
 				Context.ForEachRow([&Result](RowHandle Row, const FTypedElementUObjectColumn& Object)
 					{
@@ -488,7 +489,7 @@ void UEditorDataStorageCompatibility::CreateStandardArchetypes()
 					}, Objects);
 			});
 	Storage->RegisterTableForeignKey(StandardUObjectTable, FName("Memento"),
-			[](TConstQueryContext<RowBatchInfo> Context, TResult<FForeignKey>& Result, TConstBatch<FTypedElementUObjectColumn> Objects)
+			[](TConstQueryContext<CurrentBatchInfo> Context, TResult<FForeignKey>& Result, TConstBatch<FTypedElementUObjectColumn> Objects)
 			{
 				Context.ForEachRow([&Result](RowHandle Row, const FTypedElementUObjectColumn& Object)
 					{
@@ -1370,13 +1371,25 @@ void UEditorDataStorageCompatibility::OnPostGcUnreachableAnalysis()
 					}
 				}));
 
+			// Remove all deleted objects in a single batch so observers run per batch instead of per row, and deferred commands are
+			// flushed once after all rows are gone instead of after every row.
+			FRowHandleArray Rows;
+			Rows.Reserve(DeletedObjects.Num());
 			for (TPair<FUObjectItem*, RowHandle>& ObjectItem : DeletedObjects)
 			{
 				if (UObject* Object = static_cast<UObject*>(ObjectItem.Key->GetObject())) // No need to delete if this isn't a full UObject.
 				{
-					RemoveCompatibleObjectExplicitTransactionable<false>(Object, ObjectItem.Value);
+					const RowHandle ObjectRow = ObjectItem.Value;
+					const FTypedElementClassTypeInfoColumn* TypeInfoColumn = Storage->GetColumn<FTypedElementClassTypeInfoColumn>(ObjectRow);
+					if (Storage->IsRowAssigned(ObjectRow) &&
+						ensureMsgf(TypeInfoColumn, TEXT("Missing type information for removed UObject at ptr 0x%p [%s]"), Object, *Object->GetName()))
+					{
+						TriggerOnPreObjectRemoved(Object, TypeInfoColumn->TypeInfo.Get(), ObjectRow);
+					}
+					Rows.Add(ObjectRow);
 				}
 			}
+			Storage->BatchRemoveRows(Rows.GetRows());
 		}
 	}
 }

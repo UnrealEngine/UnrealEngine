@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "MuT/CodeGenerator_FirstPass.h"
 
@@ -11,13 +12,17 @@
 #include "MuT/ASTOpConstantBool.h"
 #include "MuT/ASTOpBoolEqualIntConst.h"
 #include "MuT/ASTOpBoolAnd.h"
+#include "MuT/ASTOpBoolNot.h"
 #include "MuT/ASTOpParameter.h"
 #include "MuT/CompilerPrivate.h"
 #include "MuT/ErrorLog.h"
 #include "MuT/NodeComponent.h"
+#include "MuT/NodeComponentConditional.h"
+#include "MuT/NodeMaterialConditional.h"
 #include "MuT/NodeMaterialConstant.h"
 #include "MuT/NodeMaterialExternal.h"
-#include "MuT/NodeMaterialParameter.h"
+#include "MuT/NodeMaterialConvert.h"
+#include "MuT/NodeMaterialObject.h"
 #include "MuT/NodeMaterialSkeletalMeshBreak.h"
 #include "MuT/NodeMaterialSkeletalMeshObjectBreak.h"
 #include "MuT/NodeMaterialSwitch.h"
@@ -36,10 +41,22 @@
 #include "MuT/NodeSkeletalMeshMorph.h"
 #include "MuT/NodeSkeletalMeshReshape.h"
 #include "MuT/NodeSkeletalMeshObjectConvert.h"
+#include "MuT/NodeSkeletalMeshObjectCast.h"
 #include "MuT/NodeSkeletalMeshObjectSwitch.h"
+#include "MuT/NodeAnimClass.h"
 #include "MuT/NodeSkeletalMeshTransform.h"
 #include "MuT/NodeSkeletalMeshTransformWithBone.h"
+#include "MuT/NodePrimitive.h"
+#include "MuT/NodeSkeletalMeshClipWithPrimitive.h"
+#include "MuT/NodeSkeletalMeshClampLODs.h"
+#include "MuT/NodeSkeletalMeshCollapseMeshSections.h"
+#include "MuT/NodeSkeletalMeshRemapUVs.h"
+#include "MuT/NodeSkeletalMeshBakeSkinWeightProfile.h"
 #include "MuT/NodeSkeletalMeshClipWithSkeletalMesh.h"
+#include "MuT/NodeSkeletalMeshConditional.h"
+#include "MuT/NodeSkeletalMeshObjectConditional.h"
+#include "MuT/NodeSurfaceConditional.h"
+#include "MuT/NodeSkeletalMeshObjectReference.h"
 
 
 namespace UE::Mutable::Private
@@ -162,6 +179,10 @@ namespace UE::Mutable::Private
 		{
 			Generate_SurfaceSwitch(static_cast<const NodeSurfaceSwitch*>(Root));
 		}
+		else if (Root->GetType() == NodeSurfaceConditional::GetStaticType())
+		{
+			Generate_SurfaceConditional(static_cast<const NodeSurfaceConditional*>(Root));
+		}
 		else if (Root->GetType() == NodeComponentNew::GetStaticType())
 		{
 			Generate_ComponentNew(static_cast<const NodeComponentNew*>(Root));
@@ -177,6 +198,10 @@ namespace UE::Mutable::Private
 		else if (Root->GetType() == NodeComponentVariation::GetStaticType())
 		{
 			Generate_ComponentVariation(static_cast<const NodeComponentVariation*>(Root));
+		}
+		else if (Root->GetType()->IsA(NodeComponentConditional::GetStaticType()))
+		{
+			Generate_ComponentConditional(static_cast<const NodeComponentConditional*>(Root));
 		}
 		else if (Root->GetType() == NodeObjectNew::GetStaticType())
 		{
@@ -202,6 +227,10 @@ namespace UE::Mutable::Private
 		{
 			// Do nothing.
 		}
+		else if (Root->GetType() == NodeSkeletalMeshObjectReference::GetStaticType())
+		{
+			// Do nothing.
+		}
 		else if (Root->GetType() == NodeSkeletalMeshMerge::GetStaticType())
 		{
 			Generate_SkeletalMeshMerge(static_cast<const NodeSkeletalMeshMerge*>(Root));
@@ -217,6 +246,10 @@ namespace UE::Mutable::Private
 		else if (Root->GetType() == NodeSkeletalMeshObjectConvert::GetStaticType())
 		{
 			Generate_SkeletalMeshObjectConvert(static_cast<const NodeSkeletalMeshObjectConvert*>(Root));
+		}
+		else if (Root->GetType() == NodeSkeletalMeshObjectCast::GetStaticType())
+		{
+			Generate_SkeletalMeshObjectCast(static_cast<const NodeSkeletalMeshObjectCast*>(Root));
 		}
 		else if (Root->GetType() == NodeSkeletalMeshMorph::GetStaticType())
 		{
@@ -242,9 +275,37 @@ namespace UE::Mutable::Private
 		{
 			Generate_SkeletalMeshClipSkeletalMesh(static_cast<const NodeSkeletalMeshClipWithSkeletalMesh*>(Root));
 		}
+		else if (Root->GetType() == NodeSkeletalMeshClipWithPrimitive::GetStaticType())
+		{
+			Generate_SkeletalMeshClipWithPrimitive(static_cast<const NodeSkeletalMeshClipWithPrimitive*>(Root));
+		}
+		else if (Root->GetType() == NodeSkeletalMeshClampLODs::GetStaticType())
+		{
+			Generate_SkeletalMeshClampLODs(static_cast<const NodeSkeletalMeshClampLODs*>(Root));
+		}
+		else if (Root->GetType() == NodeSkeletalMeshCollapseMeshSections::GetStaticType())
+		{
+			Generate_SkeletalMeshCollapseMeshSections(static_cast<const NodeSkeletalMeshCollapseMeshSections*>(Root));
+		}
+		else if (Root->GetType() == NodeSkeletalMeshRemapUVs::GetStaticType())
+		{
+			Generate_SkeletalMeshRemapUVs(static_cast<const NodeSkeletalMeshRemapUVs*>(Root));
+		}
+		else if (Root->GetType() == NodeSkeletalMeshBakeSkinWeightProfile::GetStaticType())
+		{
+			Generate_SkeletalMeshBakeSkinWeightProfile(static_cast<const NodeSkeletalMeshBakeSkinWeightProfile*>(Root));
+		}
+		else if (Root->GetType()->IsA(NodePrimitive::GetStaticType()))
+		{
+			// Do nothing. 
+		}
 		else if (Root->GetType() == NodeSkeletalMeshTransform::GetStaticType())
 		{
 			Generate_SkeletalMeshTransform(static_cast<const NodeSkeletalMeshTransform*>(Root));
+		}
+		else if (Root->GetType() == NodeSkeletalMeshConditional::GetStaticType())
+		{
+			Generate_SkeletalMeshConditional(static_cast<const NodeSkeletalMeshConditional*>(Root));
 		}
 		else if (Root->GetType()->IsA(NodeMaterialModify::GetStaticType()))
 		{
@@ -258,11 +319,19 @@ namespace UE::Mutable::Private
 		{
 			Generate_MaterialVariation(static_cast<const NodeMaterialVariation*>(Root));
 		}
+		else if (Root->GetType()->IsA(NodeMaterialConditional::GetStaticType()))
+		{
+			Generate_MaterialConditional(static_cast<const NodeMaterialConditional*>(Root));
+		}
 		else if (Root->GetType()->IsA(NodeMaterialConstant::GetStaticType()))
 		{
 			// Do nothing.
 		}
-		else if (Root->GetType()->IsA(NodeMaterialParameter::GetStaticType()))
+		else if (Root->GetType()->IsA(NodeMaterialConvert::GetStaticType()))
+		{
+			// Do nothing.
+		}
+		else if (Root->GetType()->IsA(NodeMaterialObject::GetStaticType()))
 		{
 			// Do nothing.
 		}
@@ -286,6 +355,10 @@ namespace UE::Mutable::Private
 		{
 			Generate_SurfaceModifier(static_cast<const NodeSurfaceModifier*>(Root));
 		}
+		else if (Root->GetType()->IsA(NodeSkeletalMeshObjectConditional::GetStaticType()))
+		{
+			Generate_SkeletalMeshObjectConditional(static_cast<const NodeSkeletalMeshObjectConditional*>(Root));
+		}
 		else
 		{
 			// This node type is not supported in this pass.
@@ -293,6 +366,47 @@ namespace UE::Mutable::Private
 		}
 	}
 
+	//---------------------------------------------------------------------------------------------
+	void FirstPassGenerator::Generate_SurfaceConditional(const NodeSurfaceConditional* InNode)                                                                                                                   
+	{                                                                                                                                                                                                            
+     	// Prepare the condition                                                                                                                                                                                   
+     	CodeGenerator::FGenericGenerationOptions Options;                                                                                                                                                          
+     	CodeGenerator::FBoolGenerationResult ConditionBoolResult;                                                                                                                                                  
+     	if (InNode->Condition)                                                                                                                                                                                     
+     	{                                                                                                                                                                                                          
+     		Generator->GenerateBool(ConditionBoolResult, Options, InNode->Condition);                                                                                                                                
+     	}                                                                                                                                                                                                          
+     	else                                                                                                                                                                                                       
+     	{                                                                                                                                                                                                          
+     	  	// This argument is required                                                                                                                                                                             
+     	  	ConditionBoolResult.op = Generator->GenerateMissingBoolCode(TEXT("Conditional Condition"), true, InNode->GetMessageContext());                                                                           
+     	}                                                                                                                                                                                                          
+	
+     	// True option : Will be used when the Condition evaluates to TRUE                                                                                                                                         
+     	{                                                                                                                                                                                                          
+     	  	// Combine the new condition with previous conditions coming from parent objects                                                                                                                         
+     	  	ConditionContext.Push(ConditionBoolResult.op);                                                                                                                                                           
+		
+     	  	Generate_Generic(InNode->True.get());                                                                                                                                                              
+		
+     	  	ConditionContext.Pop();                                                                                                                                                                                  
+     	}                                                                                                                                                                                                          
+	
+     	// False option : Will be used when the Condition evaluates to FALSE                                                                                                                                       
+     	{                                                                                                                                                                                                          
+     	  	// If the value of the conditional evaluates to false then choose this branch                                                                                                                            
+     	  	Ptr<ASTOpBoolNot> ParamOp = new ASTOpBoolNot();                                                                                                                                                          
+     	  	ParamOp->A = ConditionBoolResult.op;                                                                                                                                                                     
+		
+     	  	// Combine the new condition with previous conditions coming from parent objects                                                                                                                         
+     	  	ConditionContext.Push(ParamOp);                                                                                                                                                                          
+		
+     	  	Generate_Generic(InNode->False.get());                                                                                                                                                             
+		
+     	  	ConditionContext.Pop();                                                                                                                                                                                  
+     	}                                                                                                                                                                                                          
+	}   
+	
 	//---------------------------------------------------------------------------------------------
 	void FirstPassGenerator::Generate_SurfaceModifier(const NodeSurfaceModifier* InNode)
 	{
@@ -602,6 +716,50 @@ namespace UE::Mutable::Private
 	}
 
 
+	//---------------------------------------------------------------------------------------------
+	void FirstPassGenerator::Generate_ComponentConditional(const NodeComponentConditional* InNode)
+	{
+		// Prepare the condition
+		CodeGenerator::FBoolGenerationResult ConditionBoolResult;
+		if (InNode->Condition)
+		{
+			CodeGenerator::FGenericGenerationOptions Options;
+			Generator->GenerateBool(ConditionBoolResult, Options, InNode->Condition);
+		}
+		else
+		{
+			// This argument is required
+			ConditionBoolResult.op = Generator->GenerateMissingBoolCode(TEXT("Conditional Condition"), true, InNode->GetMessageContext());
+		}
+
+		// true option : Will be used when the Condition evaluates to TRUE
+		{
+			// Combine the new condition with previous conditions coming from parent objects
+			ConditionContext.Push(ConditionBoolResult.op);
+			
+			Generate_Generic(InNode->True.get());
+			
+			ConditionContext.Pop();
+		}
+		
+		// False : Will be used when the Condition evaluates to FALSE
+		{
+			// Maybe an AND operation can help here
+				
+			// If the value of the conditional evaluates to false then choose this branch
+			Ptr<ASTOpBoolNot> ParamOp = new ASTOpBoolNot();
+			ParamOp->A = ConditionBoolResult.op;			// The true/false of the condition
+			
+			// Combine the new condition with previous conditions coming from parent objects
+			ConditionContext.Push(ParamOp);
+			
+			Generate_Generic(InNode->False.get());
+			
+			ConditionContext.Pop();
+		}
+	}
+
+	
 	void FirstPassGenerator::AddSkeletalMeshDataForNode(const NodeSkeletalMesh* InNode)
 	{
 		FSkeletalMeshData SkeletalMeshData;
@@ -719,6 +877,61 @@ namespace UE::Mutable::Private
 	}
 
 	
+	void FirstPassGenerator::Generate_SkeletalMeshConditional(const NodeSkeletalMeshConditional* InNode)
+	{
+		AddSkeletalMeshDataForNode(InNode);
+		
+		// Prepare the condition
+		CodeGenerator::FBoolGenerationResult ConditionBoolResult;
+		if (InNode->Condition)
+		{
+			CodeGenerator::FGenericGenerationOptions Options;
+			Generator->GenerateBool(ConditionBoolResult, Options, InNode->Condition);
+		}
+		else
+		{
+			// This argument is required
+			ConditionBoolResult.op = Generator->GenerateMissingBoolCode(TEXT("Conditional Condition"), true, InNode->GetMessageContext());
+		}
+
+		// true option : Will be used when the Condition evaluates to TRUE
+		{
+			// Combine the new condition with previous conditions coming from parent objects
+			ConditionContext.Push(ConditionBoolResult.op, true);
+			
+			const bool bOldIsSkeletalMeshEntryPoint = bIsSkeletalMeshEntryPoint;
+			bIsSkeletalMeshEntryPoint = false;
+
+			Generate_Generic(InNode->True.get());
+			
+			bIsSkeletalMeshEntryPoint = bOldIsSkeletalMeshEntryPoint;
+			
+			ConditionContext.Pop();
+		}
+		
+		// False : Will be used when the Condition evaluates to FALSE
+		{
+			// Maybe an AND operation can help here
+				
+			// If the value of the conditional evaluates to false then choose this branch
+			Ptr<ASTOpBoolNot> ParamOp = new ASTOpBoolNot();
+			ParamOp->A = ConditionBoolResult.op;			// The true/false of the condition
+			
+			// Combine the new condition with previous conditions coming from parent objects
+			ConditionContext.Push(ParamOp, true);
+			
+			const bool bOldIsSkeletalMeshEntryPoint = bIsSkeletalMeshEntryPoint;
+			bIsSkeletalMeshEntryPoint = false;
+
+			Generate_Generic(InNode->False.get());
+			
+			bIsSkeletalMeshEntryPoint = bOldIsSkeletalMeshEntryPoint;
+			
+			ConditionContext.Pop();
+		}
+	}
+	
+	
 	void FirstPassGenerator::Generate_SkeletalMeshVariation(const NodeSkeletalMeshVariation* InNode)
 	{
 		AddSkeletalMeshDataForNode(InNode);
@@ -754,6 +967,75 @@ namespace UE::Mutable::Private
 	}
 
 	
+	void FirstPassGenerator::Generate_SkeletalMeshClampLODs(const NodeSkeletalMeshClampLODs* InNode)
+	{
+		AddSkeletalMeshDataForNode(InNode);
+
+		ConditionContext.Push(nullptr, true);
+
+		const bool bOldIsSkeletalMeshEntryPoint = bIsSkeletalMeshEntryPoint;
+		bIsSkeletalMeshEntryPoint = false;
+
+		Generate_Generic(InNode->Source.get());
+
+		bIsSkeletalMeshEntryPoint = bOldIsSkeletalMeshEntryPoint;
+
+		ConditionContext.Pop();
+	}
+
+
+	void FirstPassGenerator::Generate_SkeletalMeshCollapseMeshSections(const NodeSkeletalMeshCollapseMeshSections* InNode)
+	{
+		AddSkeletalMeshDataForNode(InNode);
+
+		ConditionContext.Push(nullptr, true);
+
+		const bool bOldIsSkeletalMeshEntryPoint = bIsSkeletalMeshEntryPoint;
+		bIsSkeletalMeshEntryPoint = false;
+
+		Generate_Generic(InNode->Source.get());
+
+		bIsSkeletalMeshEntryPoint = bOldIsSkeletalMeshEntryPoint;
+
+		ConditionContext.Pop();
+	}
+
+
+	void FirstPassGenerator::Generate_SkeletalMeshRemapUVs(const NodeSkeletalMeshRemapUVs* InNode)
+	{
+		AddSkeletalMeshDataForNode(InNode);
+
+		ConditionContext.Push(nullptr, true);
+
+		const bool bOldIsSkeletalMeshEntryPoint = bIsSkeletalMeshEntryPoint;
+		bIsSkeletalMeshEntryPoint = false;
+
+		Generate_Generic(InNode->Source.get());
+
+		bIsSkeletalMeshEntryPoint = bOldIsSkeletalMeshEntryPoint;
+
+		ConditionContext.Pop();
+	}
+
+
+	void FirstPassGenerator::Generate_SkeletalMeshBakeSkinWeightProfile(const NodeSkeletalMeshBakeSkinWeightProfile* InNode)
+	{
+		AddSkeletalMeshDataForNode(InNode);
+
+		ConditionContext.Push(nullptr, true);
+
+		const bool bOldIsSkeletalMeshEntryPoint = bIsSkeletalMeshEntryPoint;
+		bIsSkeletalMeshEntryPoint = false;
+
+		Generate_Generic(InNode->Source.get());
+
+		bIsSkeletalMeshEntryPoint = bOldIsSkeletalMeshEntryPoint;
+
+		ConditionContext.Pop();
+	}
+
+
+	//---------------------------------------------------------------------------------------------
 	void FirstPassGenerator::Generate_SkeletalMeshTransform(const NodeSkeletalMeshTransform* InNode)
 	{
 		AddSkeletalMeshDataForNode(InNode);
@@ -1015,6 +1297,10 @@ namespace UE::Mutable::Private
 		Generate_Generic(Node->SkeletalMesh.get());
 	}
 
+	void FirstPassGenerator::Generate_SkeletalMeshObjectCast(const NodeSkeletalMeshObjectCast* Node)
+	{
+		Generate_Generic(Node->Object.get());
+	}
 
 	void FirstPassGenerator::Generate_SkeletalMeshMorph(const NodeSkeletalMeshMorph* InNode)
 	{
@@ -1067,9 +1353,23 @@ namespace UE::Mutable::Private
 
 		ConditionContext.Pop();
 		
-		for (const TTuple<FName, Ptr<NodeMaterial>>& Pair : InNode->SlotMaterials)
+		if (InNode->OverlayMaterial)
 		{
-			Generate_Generic(Pair.Value.get());
+			Generate_Generic(InNode->OverlayMaterial.get());
+		}
+
+		for (const NodeSkeletalMeshModify::FSlotMaterial& Slot : InNode->SlotMaterials)
+		{
+			// Either material may be null, which leaves that material of the slot unchanged.
+			if (Slot.Material)
+			{
+				Generate_Generic(Slot.Material.get());
+			}
+
+			if (Slot.OverlayMaterial)
+			{
+				Generate_Generic(Slot.OverlayMaterial.get());
+			}
 		}
 	}
 
@@ -1116,6 +1416,49 @@ namespace UE::Mutable::Private
 	}
 
 
+	void FirstPassGenerator::Generate_SkeletalMeshObjectConditional(const NodeSkeletalMeshObjectConditional* InNode)
+	{
+		// Prepare the condition
+		CodeGenerator::FBoolGenerationResult ConditionBoolResult;
+		if (InNode->Condition)
+		{
+			CodeGenerator::FGenericGenerationOptions Options;
+			Generator->GenerateBool(ConditionBoolResult, Options, InNode->Condition);
+		}
+		else
+		{
+			// This argument is required
+			ConditionBoolResult.op = Generator->GenerateMissingBoolCode(TEXT("Conditional Condition"), true, InNode->GetMessageContext());
+		}
+
+		// true option : Will be used when the Condition evaluates to TRUE
+		{
+			// Combine the new condition with previous conditions coming from parent objects
+			ConditionContext.Push(ConditionBoolResult.op);
+			
+			Generate_Generic(InNode->True.get());
+			
+			ConditionContext.Pop();
+		}
+		
+		// False : Will be used when the Condition evaluates to FALSE
+		{
+			// Maybe an AND operation can help here
+				
+			// If the value of the conditional evaluates to false then choose this branch
+			Ptr<ASTOpBoolNot> ParamOp = new ASTOpBoolNot();
+			ParamOp->A = ConditionBoolResult.op;			// The true/false of the condition
+			
+			// Combine the new condition with previous conditions coming from parent objects
+			ConditionContext.Push(ParamOp);
+			
+			Generate_Generic(InNode->False.get());
+			
+			ConditionContext.Pop();
+		}
+	}
+	
+
 	void FirstPassGenerator::Generate_SkeletalMeshClipSkeletalMesh(const NodeSkeletalMeshClipWithSkeletalMesh* InNode)
 	{
 		AddSkeletalMeshDataForNode(InNode);
@@ -1127,6 +1470,24 @@ namespace UE::Mutable::Private
 
 		Generate_Generic(InNode->SourceSkeletalMesh.get());
 		Generate_Generic(InNode->ClipSkeletalMesh.get());
+
+		bIsSkeletalMeshEntryPoint = bOldIsSkeletalMeshEntryPoint;
+
+		ConditionContext.Pop();
+	}
+
+
+	void FirstPassGenerator::Generate_SkeletalMeshClipWithPrimitive(const NodeSkeletalMeshClipWithPrimitive* InNode)
+	{
+		AddSkeletalMeshDataForNode(InNode);
+
+		ConditionContext.Push(nullptr, true);
+
+		const bool bOldIsSkeletalMeshEntryPoint = bIsSkeletalMeshEntryPoint;
+		bIsSkeletalMeshEntryPoint = false;
+
+		Generate_Generic(InNode->Source.get());
+		Generate_Generic(InNode->ClipPrimitive.get());
 
 		bIsSkeletalMeshEntryPoint = bOldIsSkeletalMeshEntryPoint;
 
@@ -1172,6 +1533,49 @@ namespace UE::Mutable::Private
 		bIsSkeletalMeshEntryPoint = bOldIsSkeletalMeshEntryPoint;      
 	}
 
+
+	void FirstPassGenerator::Generate_MaterialConditional(const NodeMaterialConditional* InNode)
+	{
+		// Prepare the condition
+		CodeGenerator::FBoolGenerationResult ConditionBoolResult;
+		if (InNode->Condition)
+		{
+			CodeGenerator::FGenericGenerationOptions Options;
+			Generator->GenerateBool(ConditionBoolResult, Options, InNode->Condition);
+		}
+		else
+		{
+			// This argument is required
+			ConditionBoolResult.op = Generator->GenerateMissingBoolCode(TEXT("Conditional Condition"), true, InNode->GetMessageContext());
+		}
+
+		// true option : Will be used when the Condition evaluates to TRUE
+		{
+			// Combine the new condition with previous conditions coming from parent objects
+			ConditionContext.Push(ConditionBoolResult.op);
+			
+			Generate_Generic(InNode->True.get());
+			
+			ConditionContext.Pop();
+		}
+		
+		// False : Will be used when the Condition evaluates to FALSE
+		{
+			// Maybe an AND operation can help here
+				
+			// If the value of the conditional evaluates to false then choose this branch
+			Ptr<ASTOpBoolNot> ParamOp = new ASTOpBoolNot();
+			ParamOp->A = ConditionBoolResult.op;			// The true/false of the condition
+			
+			// Combine the new condition with previous conditions coming from parent objects
+			ConditionContext.Push(ParamOp);
+
+			Generate_Generic(InNode->False.get());
+			
+			ConditionContext.Pop();
+		}
+	}
+	
 
 	void FirstPassGenerator::FConditionContext::Push(Ptr<ASTOp> InNewCondition, bool bStartLocalPath)
 	{

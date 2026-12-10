@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "MaterialInstanceDynamicDetails.h"
 
@@ -39,8 +40,6 @@ void FMaterialInstanceDynamicDetails::CustomizeDetails(IDetailLayoutBuilder& Det
 	OverrideSubSurfaceHandle->MarkHiddenByCustomization();
 	TSharedRef<IPropertyHandle> OverrideSpecularProfileHandle = DetailLayout.GetProperty(GET_MEMBER_NAME_CHECKED(UMaterialInstance, bOverrideSpecularProfile), UMaterialInstance::StaticClass());
 	OverrideSpecularProfileHandle->MarkHiddenByCustomization();
-	TSharedRef<IPropertyHandle> OverrideToonProfileHandle = DetailLayout.GetProperty(GET_MEMBER_NAME_CHECKED(UMaterialInstance, bOverrideToonProfile), UMaterialInstance::StaticClass());
-	OverrideToonProfileHandle->MarkHiddenByCustomization();
 	TSharedRef<IPropertyHandle> BasePropertiesHandle = DetailLayout.GetProperty(GET_MEMBER_NAME_CHECKED(UMaterialInstance, BasePropertyOverrides), UMaterialInstance::StaticClass());
 	BasePropertiesHandle->MarkHiddenByCustomization();
 

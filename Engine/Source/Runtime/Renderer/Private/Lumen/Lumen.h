@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -7,6 +8,7 @@
 #include "Math/Vector.h"
 #include "RHIShaderPlatform.h"
 
+class FRDGBuilder;
 class FScene;
 class FSceneView;
 class FSceneViewFamily;
@@ -72,7 +74,6 @@ namespace Lumen
 	float GetMaxTraceDistance(const FViewInfo& View);
 	bool IsLumenFeatureAllowedForView(const FScene* Scene, const FSceneView& View, bool bSkipTracingDataCheck = false, bool bSkipProjectCheck = false);
 	bool ShouldVisualizeScene(const FEngineShowFlags& ShowFlags);
-	bool ShouldVisualizeHardwareRayTracing(const FSceneViewFamily& ViewFamily);
 	bool ShouldHandleSkyLight(const FScene* Scene, const FSceneViewFamily& ViewFamily);
 
 	bool ShouldUpdateLumenSceneViewOrigin();
@@ -95,8 +96,25 @@ namespace Lumen
 	bool IsSurfaceCacheFrozen();
 	bool IsSurfaceCacheUpdateFrameFrozen();
 
+	/**
+	 * The surface cache keeps what its raster passes write (card copies, page resamples, lighting clears) and marks those pages
+	 * as up to date, so none of their draws may be dropped. An RHI that skips draws whose pipeline is still compiling
+	 * (GRHIKeptWorkScopeHook) draws everything between the passes this scope adds, in command order. No passes are added on
+	 * other RHIs.
+	 */
+	class FSurfaceCacheKeptWorkScope
+	{
+	public:
+		explicit FSurfaceCacheKeptWorkScope(FRDGBuilder& InGraphBuilder);
+		~FSurfaceCacheKeptWorkScope();
+
+	private:
+		FRDGBuilder& GraphBuilder;
+		bool bActive;
+	};
+
 	// Software ray tracing
-	bool IsSoftwareRayTracingSupported();
+	bool IsSoftwareRayTracingSupported(EShaderPlatform ShaderPlatform);
 	bool UseMeshSDFTracing(const FEngineShowFlags& EngineShowFlags);
 	bool UseGlobalSDFTracing(const FEngineShowFlags& EngineShowFlags);
 	bool UseGlobalSDFSimpleCoverageBasedExpand();
@@ -109,26 +127,14 @@ namespace Lumen
 
 	// Hardware ray tracing
 	bool AnyLumenHardwareRayTracingPassEnabled(const FScene* Scene, const FViewInfo& View);
-	bool AnyLumenHardwareInlineRayTracingPassEnabled(const FScene* Scene, const FViewInfo& View);
 	bool UseHardwareRayTracing(const FSceneViewFamily& ViewFamily);
-	bool UseHardwareRayTracedSceneLighting(const FSceneViewFamily& ViewFamily);
-	bool UseHardwareRayTracedDirectLighting(const FSceneViewFamily& ViewFamily);
-	bool UseHardwareRayTracedReflections(const FSceneViewFamily& ViewFamily);
 	bool UseReSTIRGather(const FSceneViewFamily& ViewFamily, EShaderPlatform ShaderPlatform);
-	bool UseHardwareRayTracedScreenProbeGather(const FSceneViewFamily& ViewFamily);
 	bool UseHardwareRayTracedShortRangeAO(const FSceneViewFamily& ViewFamily);
-	bool UseHardwareRayTracedRadianceCache(const FSceneViewFamily& ViewFamily);
-	bool UseHardwareRayTracedRadiosity(const FSceneViewFamily& ViewFamily);
-	bool UseHardwareRayTracedVisualize(const FSceneViewFamily& ViewFamily);
 	bool IsUsingRayTracingLightingGrid(const FSceneViewFamily& ViewFamily, const FViewInfo& View, EDiffuseIndirectMethod DiffuseIndirectMethod);
-
-	bool ShouldRenderRadiosityHardwareRayTracing(const FSceneViewFamily& ViewFamily);
-	bool ShouldVisualizeHardwareRayTracing(const FSceneViewFamily& ViewFamily);
 
 	bool ShouldPrecachePSOs(EShaderPlatform Platform);
 	
-	bool UseHardwareInlineRayTracing(const FSceneViewFamily& ViewFamily);
-	bool IsHardwareRayTracedHitLightingSupported();
+	bool IsHardwareRayTracedHitLightingSupported(EShaderPlatform ShaderPlatform);
 
 	enum class ESurfaceCacheSampling
 	{

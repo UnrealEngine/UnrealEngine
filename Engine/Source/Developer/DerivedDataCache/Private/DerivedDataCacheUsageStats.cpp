@@ -2,7 +2,6 @@
 
 #include "DerivedDataCacheUsageStats.h"
 #include "DerivedDataCacheInterface.h"
-#include "DerivedDataBackendInterface.h"
 
 void GatherDerivedDataCacheResourceStats(TArray<FDerivedDataCacheResourceStat>& DDCResourceStats)
 {

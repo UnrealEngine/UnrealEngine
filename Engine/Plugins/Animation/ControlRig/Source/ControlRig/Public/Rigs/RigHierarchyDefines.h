@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -7,6 +8,8 @@
 #include "EulerTransform.h"
 #include "ControlRigObjectVersion.h"
 #include "RigName.h"
+#include "UObject/Stack.h"
+#include "UObject/Class.h"
 #include "RigHierarchyDefines.generated.h"
 
 #define UE_API CONTROLRIG_API
@@ -14,6 +17,15 @@
 class URigHierarchy;
 struct FRigBaseElement;
 struct FRigBaseComponent;
+class UScriptStruct;
+
+namespace UE::ControlRig::Private
+{
+	// Persistent (process-independent) hashes for the topology content hash. GetTypeHash(FName)
+	// uses the ephemeral ComparisonIndex; these hash the string content instead.
+	CONTROLRIG_API uint32 GetPersistentHash(const FName& InName);
+	CONTROLRIG_API uint32 GetPersistentHash(const UScriptStruct* InStruct);
+}
 
 // Debug define which performs a full check on the cache validity for all elements of the hierarchy.
 // This can be useful for debugging cache validity bugs.
@@ -44,6 +56,8 @@ enum class ERigElementType : uint8
 	Last = Socket UMETA(Hidden), 
 	ToResetAfterConstructionEvent = Bone | Control | Curve | Socket UMETA(Hidden),
 	TransformTypes = Bone | Null | Control | Reference | Socket UMETA(Hidden),
+	SingleParentTypes = Bone | Reference | Socket UMETA(Hidden),
+	MultiParentTypes = Null | Control UMETA(Hidden),
 };
 
 UENUM(BlueprintType)
@@ -120,27 +134,6 @@ enum class ERigHierarchyNotification : uint8
 	Max UMETA(Hidden),
 };
 
-/*
- * Used for notifications - the subject can be a variety of things
- */
-struct FRigNotificationSubject
-{
-	FRigNotificationSubject() = default;
-
-	FRigNotificationSubject(const FRigBaseElement* InElement)
-	: Element(InElement)
-	, Component(nullptr)
-	{}
-
-	FRigNotificationSubject(const FRigBaseComponent* InComponent)
-	: Element(nullptr)
-	, Component(InComponent)
-	{}
-	
-	const FRigBaseElement* Element = nullptr;
-	const FRigBaseComponent* Component = nullptr;
-};
-
 UENUM(meta = (RigVMTypeAllowed))
 enum class ERigEvent : uint8
 {
@@ -207,6 +200,8 @@ enum class ERigControlType : uint8
     TransformNoScale UMETA(Hidden),
     EulerTransform,
 	ScaleFloat,
+	Max UMETA(Hidden),
+	Invalid = Max UMETA(Hidden),
 };
 
 UENUM(BlueprintType)
@@ -222,6 +217,23 @@ enum class ERigControlAnimationType : uint8
 	// Visual feedback only - the control is
 	// neither animatable nor selectable.
 	VisualCue
+};
+
+/**
+ * Controls how a layered (additive) rig combines the value coming from sequencer with the value
+ * produced by the backwards solve. This only has an effect while the rig is layered.
+ */
+UENUM(BlueprintType)
+enum class ERigControlLayeredCombineMode : uint8
+{
+	// Combine in the way the value type implies. Bool, enum and proxy controls are overridden.
+	// Every other type is composed as a transform, so translation channels add and scale
+	// channels multiply.
+	Default,
+
+	// The value will be set immediately in layered rigs, assuming the backwards solve will not override it.
+	// It is not an additive value, it will not be added to the backwards solve value
+	Override,
 };
 
 UENUM(BlueprintType)
@@ -518,59 +530,9 @@ public:
 	}
 
 	friend FArchive& operator <<(FArchive& Ar, FRigControlValue& Value);
+	friend uint32 GetTypeHash(const FRigControlValue& Value);
 
-	FString ToPythonString(ERigControlType InControlType) const
-	{
-		FString ValueStr;
-		
-		switch (InControlType)
-		{
-			case ERigControlType::Bool: ValueStr = FString::Printf(TEXT("unreal.RigHierarchy.make_control_value_from_bool(%s)"), Get<bool>() ? TEXT("True") : TEXT("False")); break;							
-			case ERigControlType::Float:
-			case ERigControlType::ScaleFloat:
-				ValueStr = FString::Printf(TEXT("unreal.RigHierarchy.make_control_value_from_float(%.6f)"), Get<float>()); break;
-			case ERigControlType::Integer: ValueStr = FString::Printf(TEXT("unreal.RigHierarchy.make_control_value_from_int(%d)"), Get<int>()); break;
-			case ERigControlType::Position:
-			case ERigControlType::Scale:
-				ValueStr = FString::Printf(TEXT("unreal.RigHierarchy.make_control_value_from_vector(unreal.Vector(%.6f, %.6f, %.6f))"),
-					Get<FVector3f>().X, Get<FVector3f>().Y, Get<FVector3f>().Z); break;
-			case ERigControlType::Rotator: ValueStr = FString::Printf(TEXT("unreal.RigHierarchy.make_control_value_from_rotator(unreal.Rotator(pitch=%.6f, roll=%.6f, yaw=%.6f))"),
-				Get<FVector3f>().X, Get<FVector3f>().Z, Get<FVector3f>().Y); break;
-			case ERigControlType::Transform: ValueStr = FString::Printf(TEXT("unreal.RigHierarchy.make_control_value_from_euler_transform(unreal.EulerTransform(location=[%.6f,%.6f,%.6f],rotation=[%.6f,%.6f,%.6f],scale=[%.6f,%.6f,%.6f]))"),
-				Get<FTransform_Float>().TranslationX,
-				Get<FTransform_Float>().TranslationY,
-				Get<FTransform_Float>().TranslationZ,
-				Get<FTransform_Float>().GetRotation().Rotator().Pitch,
-				Get<FTransform_Float>().GetRotation().Rotator().Yaw,
-				Get<FTransform_Float>().GetRotation().Rotator().Roll,
-				Get<FTransform_Float>().ScaleX,
-				Get<FTransform_Float>().ScaleY,
-				Get<FTransform_Float>().ScaleZ); break;
-			case ERigControlType::EulerTransform: ValueStr = FString::Printf(TEXT("unreal.RigHierarchy.make_control_value_from_euler_transform(unreal.EulerTransform(location=[%.6f,%.6f,%.6f],rotation=[%.6f,%.6f,%.6f],scale=[%.6f,%.6f,%.6f]))"),
-				Get<FEulerTransform_Float>().TranslationX,
-				Get<FEulerTransform_Float>().TranslationY,
-				Get<FEulerTransform_Float>().TranslationZ,
-				Get<FEulerTransform_Float>().RotationPitch,
-				Get<FEulerTransform_Float>().RotationYaw,
-				Get<FEulerTransform_Float>().RotationRoll,
-				Get<FEulerTransform_Float>().ScaleX,
-				Get<FEulerTransform_Float>().ScaleY,
-				Get<FEulerTransform_Float>().ScaleZ); break;
-			case ERigControlType::Vector2D: ValueStr = FString::Printf(TEXT("unreal.RigHierarchy.make_control_value_from_vector2d(unreal.Vector2D(%.6f, %.6f))"),
-				Get<FVector3f>().X, Get<FVector3f>().Y); break;
-			case ERigControlType::TransformNoScale: ValueStr = FString::Printf(TEXT("unreal.RigHierarchy.make_control_value_from_euler_transform(unreal.EulerTransform(location=[%.6f,%.6f,%.6f],rotation=[%.6f,%.6f,%.6f],scale=[%.6f,%.6f,%.6f]))"),
-				FEulerTransform(Get<FTransformNoScale_Float>().ToTransform().ToFTransform()).Location.X,
-				FEulerTransform(Get<FTransformNoScale_Float>().ToTransform().ToFTransform()).Location.Y,
-				FEulerTransform(Get<FTransformNoScale_Float>().ToTransform().ToFTransform()).Location.Z,
-				FEulerTransform(Get<FTransformNoScale_Float>().ToTransform().ToFTransform()).Rotation.Euler().X,
-				FEulerTransform(Get<FTransformNoScale_Float>().ToTransform().ToFTransform()).Rotation.Euler().Y,
-				FEulerTransform(Get<FTransformNoScale_Float>().ToTransform().ToFTransform()).Rotation.Euler().Z,
-				1.f, 1.f, 1.f); break;
-			default: ensure(false);
-		}
-
-		return ValueStr;
-	}
+	UE_API FString ToPythonString(ERigControlType InControlType) const;
 
 	template<class T>
 	static FRigControlValue Make(T InValue)
@@ -704,7 +666,14 @@ public:
 			}
 			default:
 			{
-				ensure(false);
+				if (FFrame::GetThreadLocalTopStackFrame())
+				{
+					FFrame::KismetExecutionMessage(*FString::Printf(TEXT("Cannot get the control value as a transform. InControlType %d is invalid."), static_cast<int32>(InControlType)), ELogVerbosity::Error);
+				}
+				else
+				{
+					ensure(false);
+				}
 				break;
 			}
 		}
@@ -1480,6 +1449,7 @@ struct FRigControlModifiedContext
 	float LocalTime;
 	FName EventName;
 	bool bConstraintUpdate = false;
+	bool bSettingsOrShapeChange = false;
 };
 
 USTRUCT(BlueprintType)
@@ -1741,7 +1711,7 @@ namespace FRigElementTypeHelper
 {
 	static uint32 Add(uint32 InMasks, ERigElementType InType)
 	{
-		return InMasks & (uint32)InType;
+		return InMasks | (uint32)InType;
 	}
 
 	static uint32 Remove(uint32 InMasks, ERigElementType InType)
@@ -1816,7 +1786,7 @@ public:
 
 	void Reset()
 	{
-		Type = ERigElementType::Curve;
+		Type = ERigElementType::None;
 		Name = NAME_None;
 	}
 
@@ -1827,7 +1797,7 @@ public:
 
 	friend uint32 GetTypeHash(const FRigElementKey& Key)
 	{
-		return GetTypeHash(Key.Name) * 10 + (uint32)Key.Type;
+		return UE::ControlRig::Private::GetPersistentHash(Key.Name) * 10 + (uint32)Key.Type;
 	}
 
 	friend uint32 GetTypeHash(const TArrayView<const FRigElementKey>& Keys)
@@ -1857,18 +1827,18 @@ public:
 
 	bool operator <(const FRigElementKey& Other) const
 	{
-		if (Type < Other.Type)
+		if (Type != Other.Type)
 		{
-			return true;
+			return Type < Other.Type;
 		}
 		return Name.LexicalLess(Other.Name);
 	}
 
 	bool operator >(const FRigElementKey& Other) const
 	{
-		if (Type > Other.Type)
+		if (Type != Other.Type)
 		{
-			return true;
+			return Type > Other.Type;
 		}
 		return Other.Name.LexicalLess(Name);
 	}
@@ -1976,7 +1946,7 @@ public:
 
 	friend uint32 GetTypeHash(const FRigComponentKey& Key)
 	{
-		return GetTypeHash(Key.Name) * 15 + GetTypeHash(Key.ElementKey);
+		return UE::ControlRig::Private::GetPersistentHash(Key.Name) * 15 + GetTypeHash(Key.ElementKey);
 	}
 
 	friend uint32 GetTypeHash(const TArrayView<const FRigComponentKey>& Keys)
@@ -2006,18 +1976,18 @@ public:
 
 	bool operator <(const FRigComponentKey& Other) const
 	{
-		if (ElementKey < Other.ElementKey)
+		if (ElementKey != Other.ElementKey)
 		{
-			return true;
+			return ElementKey < Other.ElementKey;
 		}
 		return Name.LexicalLess(Other.Name);
 	}
 
 	bool operator >(const FRigComponentKey& Other) const
 	{
-		if (ElementKey > Other.ElementKey)
+		if (ElementKey != Other.ElementKey)
 		{
-			return true;
+			return ElementKey > Other.ElementKey;
 		}
 		return Other.Name.LexicalLess(Name);
 	}
@@ -2033,6 +2003,47 @@ public:
 
 	UE_API FRigComponentKey ConvertToModuleNameFormat(const TMap<FRigHierarchyModulePath, FName>* InModulePathToModuleName = nullptr) const;
 	UE_API bool ConvertToModuleNameFormatInline(const TMap<FRigHierarchyModulePath, FName>* InModulePathToModuleName = nullptr);
+};
+
+/*
+ * Subject of a hierarchy notification.
+ *
+ * ElementKey / ComponentKey are populated automatically when the subject is
+ * constructed from a pointer; for post-destroy notifications (e.g. ElementRemoved
+ * fired after the element was freed) callers can construct from a key directly.
+ * Listeners should read the keys and resolve via URigHierarchy::Find /
+ * FindComponent if they need the live entity.
+ *
+ * The Element / Component pointer fields are unsafe for destructive notifications
+ * because the element/component may already be freed when the listener runs.
+ * They are deprecated; use ElementKey / ComponentKey instead.
+ */
+struct FRigNotificationSubject
+{
+	FRigNotificationSubject() = default;
+
+	UE_API FRigNotificationSubject(const FRigBaseElement* InElement);
+	UE_API FRigNotificationSubject(const FRigBaseComponent* InComponent);
+
+	explicit FRigNotificationSubject(const FRigElementKey& InElementKey)
+	: ElementKey(InElementKey)
+	{
+	}
+
+	explicit FRigNotificationSubject(const FRigComponentKey& InComponentKey)
+	: ElementKey(InComponentKey.ElementKey)
+	, ComponentKey(InComponentKey)
+	{
+	}
+
+	UE_DEPRECATED(5.9, "Read ElementKey instead. The Element pointer is unsafe across destructive notifications -- use ElementKey + URigHierarchy::Find.")
+	const FRigBaseElement* Element = nullptr;
+
+	UE_DEPRECATED(5.9, "Read ComponentKey instead. The Component pointer is unsafe across destructive notifications -- use ComponentKey + URigHierarchy::FindComponent.")
+	const FRigBaseComponent* Component = nullptr;
+
+	FRigElementKey ElementKey;
+	FRigComponentKey ComponentKey;
 };
 
 USTRUCT(BlueprintType)
@@ -2199,6 +2210,17 @@ private:
 	TOptional<FRigComponentKey> Component;
 };
 
+template<>
+struct TStructOpsTypeTraits<FRigHierarchyKey> : public TStructOpsTypeTraitsBase2<FRigHierarchyKey>
+{
+	enum
+	{
+		WithIdenticalViaEquality = true,
+	};
+};
+
+// As of 5.8 Key and Index are owned values (previously const-refs into live element storage).
+// The struct is now copyable and may be stored in arrays, tuples, and struct members.
 struct FRigElementKeyAndIndex
 {
 public:
@@ -2220,6 +2242,9 @@ public:
 	{
 	}
 
+	FRigElementKeyAndIndex& operator= (const FRigElementKeyAndIndex& InOther) = default;
+	FRigElementKeyAndIndex(const FRigElementKeyAndIndex& InOther) = default;
+
 	bool IsValid() const
 	{
 		return Key.IsValid() && Index != INDEX_NONE;
@@ -2235,8 +2260,8 @@ public:
 		return GetTypeHash(InKeyAndIndex.Index);
 	}
 	
-	const FRigElementKey& Key;
-	const int32& Index;
+	FRigElementKey Key;
+	int32 Index;
 };
 
 USTRUCT(BlueprintType)

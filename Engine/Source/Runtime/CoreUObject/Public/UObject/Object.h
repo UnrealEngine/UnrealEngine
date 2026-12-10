@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -8,6 +9,7 @@
 
 // IWYU pragma: begin_exports
 
+#include "AutoRTFM/Defines.h"
 #include "UObject/Script.h"
 #include "UObject/ObjectMacros.h"
 #include "UObject/UObjectBaseUtility.h"
@@ -15,6 +17,9 @@
 #include "ProfilingDebugging/ResourceSize.h"
 #include "UObject/PrimaryAssetId.h"
 #include "Containers/VersePathFwd.h"
+#if WITH_EDITOR
+#include "UObject/AtomicName.h"
+#endif
 
 #include "Object.generated.h"
 
@@ -25,6 +30,7 @@ namespace UE::ConfigAccessTracking { struct FConfigAccessData; }
 namespace UE::Cook { class FCookEventContext; }
 namespace UE::Cook { enum class ECookEvent : uint32; }
 class FConfigCacheIni;
+class FConfigFile;
 class FCustomPropertyConditionState;
 class FEditPropertyChain;
 class FObjectCollectSaveOverridesContext;
@@ -103,20 +109,20 @@ public:
 	typedef UObject WithinClass;
 
 	/** Default constructor */
-	COREUOBJECT_API UObject();
+	AUTORTFM_OPEN_NO_SANITIZE COREUOBJECT_API UObject();
 
 	/** 
 	 *  Constructor that takes an ObjectInitializer. 
 	 *  Typically not needed, but can be useful for class hierarchies that support
 	 *  optional subobjects or subobject class overriding
 	 */
-	COREUOBJECT_API UObject(const FObjectInitializer& ObjectInitializer);
+	AUTORTFM_OPEN_NO_SANITIZE COREUOBJECT_API UObject(const FObjectInitializer& ObjectInitializer);
 
 	/** DO NOT USE. This constructor is for internal usage only for statically-created objects. */
-	COREUOBJECT_API UObject(EStaticConstructor, EObjectFlags InFlags);
+	AUTORTFM_OPEN COREUOBJECT_API UObject(EStaticConstructor, EObjectFlags InFlags);
 
 	/** DO NOT USE. This constructor is for internal usage only for hot-reload purposes. */
-	COREUOBJECT_API UObject(FVTableHelper& Helper);
+	AUTORTFM_OPEN COREUOBJECT_API UObject(FVTableHelper& Helper);
 
 #if UE_WITH_CONSTINIT_UOBJECT
 	explicit consteval UObject(UE::CodeGen::ConstInit::FObjectParams InParams)
@@ -223,7 +229,7 @@ public:
 	 * Called after the C++ constructor and after the properties have been initialized, including those loaded from config.
 	 * This is called before any serialization, Verse construction, or other setup has occurred.
 	 */
-	COREUOBJECT_API virtual void PostInitProperties();
+	AUTORTFM_OVERRIDE_MAY_DISABLE COREUOBJECT_API virtual void PostInitProperties();
 	
 	/**
 	 * Called after properties are overwritten, including after subobjects initialization from a CDO.
@@ -343,7 +349,7 @@ public:
 	 * Do any object-specific cleanup required immediately after loading an object.
 	 * This is not called for newly-created objects, and by default will always execute on the game thread.
 	 */
-	COREUOBJECT_API virtual void PostLoad();
+	AUTORTFM_OVERRIDE_MAY_DISABLE COREUOBJECT_API virtual void PostLoad();
 
 	/**
 	 * Instances components for objects being loaded from disk, if necessary.  Ensures that component references
@@ -788,7 +794,7 @@ public:
 	/**
 	* Coming from verse, marks the object as Reachable if it's currently marked as MaybeUnreachable by incremental GC.
 	*/
-	COREUOBJECT_API void VerseMarkAsReachable() const;
+	AUTORTFM_OPEN COREUOBJECT_API void VerseMarkAsReachable() const;
 #endif
 
 	/**
@@ -1349,11 +1355,17 @@ public:
 	COREUOBJECT_API FString GetProjectUserConfigFilename() const;
 
 #if WITH_EDITOR
-	/** 
-	 * Delegate to return the current preview platform name, or NAME_None if no preview platform is currently active.
-	 * Used by LoadConfig for CLASS_PerPlatformConfig objects.
+	/**
+	 * Legacy global editor preview INI platform name, or NAME_None when preview is inactive.
+	 * Published by the active editor engine on the game thread; safe to Load from any thread.
+	 * This synchronizes the name only, not per-platform property maps or config reloads.
+	 * Per-window previews must use explicit platform context instead of this global.
 	 */
+	COREUOBJECT_API static FAtomicName ActivePreviewPlatformName;
+
+	/** Compatibility delegate backed by ActivePreviewPlatformName. Do not rebind or unbind. */
 	DECLARE_DELEGATE_RetVal_OneParam(bool, FOnGetPreviewPlatform, FName&);
+	UE_DEPRECATED(6.0, "Use UObject::ActivePreviewPlatformName.Load() and check against NAME_None instead.")
 	COREUOBJECT_API static FOnGetPreviewPlatform OnGetPreviewPlatform;
 #endif
 
@@ -1407,8 +1419,11 @@ public:
 		class FProperty* PropertyToLoad = nullptr;
 		// if this is set, we only track what sections/keys are read from the config system, without modifying the Object at all
 		TArray<UE::ConfigAccessTracking::FConfigAccessData>* AccessedValues = nullptr;
-		// if set, this values will be read from this COnfigFile instead of looking up in ConfigSystem
-		FConfigFile* OverrideFile = nullptr;
+		// If set, values will be read from this FConfigFile instead of being looked up in ConfigSystem.
+		// The `_NoThreadSafety` suffix is a warning, LoadConfig will perform no thread safety, so the caller
+		// must make sure it can not be modified during the call. The usual use case is a locally loaded FConfigFile, so
+		// it is rare that this would be an issue
+		FConfigFile* OverrideFile_NoThreadSafety = nullptr;
 	};
 
 	COREUOBJECT_API void LoadConfig(const FLoadConfigParams& Context);

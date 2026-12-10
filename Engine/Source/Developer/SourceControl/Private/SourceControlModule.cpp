@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "SourceControlModule.h"
 #include "Features/IModularFeatures.h"
@@ -8,7 +9,10 @@
 #include "SourceControlAssetDataCache.h"
 #include "SourceControlFileStatusMonitor.h"
 #include "SourceControlCVars.h"
+#include "SourceControlSubmitOverride.h"
+#include "Misc/CoreDelegates.h"
 #include "Misc/Paths.h"
+#include "UObject/UObjectBase.h"
 
 #if SOURCE_CONTROL_WITH_SLATE
 	#include "Widgets/DeclarativeSyntaxSupport.h"
@@ -33,6 +37,12 @@ DEFINE_LOG_CATEGORY(LogSourceControl);
 #define LOCTEXT_NAMESPACE "SourceControl"
 
 static const FName SourceControlFeatureName("SourceControl");
+
+FSourceControlSubmitOverrides& ISourceControlModule::GetSubmitOverrides()
+{
+	static FSourceControlSubmitOverrides SubmitOverrides;
+	return SubmitOverrides;
+}
 
 namespace SourceControlConstants
 {
@@ -90,10 +100,36 @@ void FSourceControlModule::StartupModule()
 #endif
 	
 	SourceControlFileStatusMonitor = MakeShared<FSourceControlFileStatusMonitor>();
+
+#if WITH_EDITOR
+	if (UObjectInitialized() && !GIsInitialLoad)
+	{
+		RegisterHelpersToolset();
+	}
+	else
+	{
+		PostEngineInitHandle = FCoreDelegates::GetOnPostEngineInit().AddRaw(this, &FSourceControlModule::RegisterHelpersToolset);
+	}
+#endif
 }
+
+#if WITH_EDITOR
+void FSourceControlModule::RegisterHelpersToolset()
+{
+	FCoreDelegates::GetOnPostEngineInit().Remove(PostEngineInitHandle);
+	PostEngineInitHandle.Reset();
+	HelpersToolsetRegistration.Emplace(USourceControlHelpers::StaticClass());
+}
+#endif
 
 void FSourceControlModule::ShutdownModule()
 {
+#if WITH_EDITOR
+	FCoreDelegates::GetOnPostEngineInit().Remove(PostEngineInitHandle);
+	PostEngineInitHandle.Reset();
+	HelpersToolsetRegistration.Reset();
+#endif
+
 	AssetDataCache.Shutdown();
 	// close the current provider
 	GetProvider().Close();

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #if WITH_DEV_AUTOMATION_TESTS
 
@@ -8,9 +9,9 @@
 	#include "TestUtils.h"
 	#include "UtilsAsync.h"
 
-#define NO_TRACK 0
-#define LOCAL_TRACK 1
-#define REMOTE_TRACK 2
+constexpr uint8 NO_TRACK = 0;
+constexpr uint8 LOCAL_TRACK = 1 << 0;
+constexpr uint8 REMOTE_TRACK = 1 << 1;
 
 namespace UE::PixelStreaming2
 {
@@ -148,78 +149,114 @@ namespace UE::PixelStreaming2
 	IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPS2AudioSendOnlyTest, "System.Plugins.PixelStreaming2.FPS2AudioSendOnlyTest", EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext | EAutomationTestFlags::ProductFilter)
 	bool FPS2AudioSendOnlyTest::RunTest(const FString& Parameters)
 	{
-		SetMediaDirection(EMediaType::Audio, EMediaDirection::SendOnly);
+		TArray<TSharedRef<IGuardCVarValue>> Guards = {
+            MakeShared<TGuardCVarValue<FString>>(UPixelStreaming2PluginSettings::CVarEncoderCodec, UE::PixelStreaming2::GetCVarStringFromEnum(EVideoCodec::VP8)),
+            MakeShared<TGuardCVarValue<bool>>(UPixelStreaming2PluginSettings::CVarWebRTCNegotiateCodecs, false)
+        };
+		SetMediaDirection(EMediaType::Audio, EMediaDirection::SendOnly, Guards);
 		DoMediaDirectionTest(EMediaType::Audio, EMediaDirection::SendOnly);
 
+		ADD_LATENT_AUTOMATION_COMMAND(FReleaseScopedGuards(MoveTemp(Guards)))
 		return true;
 	}
 
 	IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPS2AudioRecvOnlyTest, "System.Plugins.PixelStreaming2.FPS2AudioRecvOnlyTest", EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext | EAutomationTestFlags::ProductFilter)
 	bool FPS2AudioRecvOnlyTest::RunTest(const FString& Parameters)
 	{
-		SetMediaDirection(EMediaType::Audio, EMediaDirection::RecvOnly);
+		TArray<TSharedRef<IGuardCVarValue>> Guards = {
+            MakeShared<TGuardCVarValue<FString>>(UPixelStreaming2PluginSettings::CVarEncoderCodec, UE::PixelStreaming2::GetCVarStringFromEnum(EVideoCodec::VP8)),
+            MakeShared<TGuardCVarValue<bool>>(UPixelStreaming2PluginSettings::CVarWebRTCNegotiateCodecs, false)
+        };
+		SetMediaDirection(EMediaType::Audio, EMediaDirection::RecvOnly, Guards);
 		DoMediaDirectionTest(EMediaType::Audio, EMediaDirection::RecvOnly);
 
+		ADD_LATENT_AUTOMATION_COMMAND(FReleaseScopedGuards(MoveTemp(Guards)))
 		return true;
 	}
 
 	IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPS2AudioDisabledTest, "System.Plugins.PixelStreaming2.FPS2AudioDisabledTest", EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext | EAutomationTestFlags::ProductFilter)
 	bool FPS2AudioDisabledTest::RunTest(const FString& Parameters)
 	{
-		SetMediaDirection(EMediaType::Audio, EMediaDirection::Disabled);
+		TArray<TSharedRef<IGuardCVarValue>> Guards = {
+            MakeShared<TGuardCVarValue<FString>>(UPixelStreaming2PluginSettings::CVarEncoderCodec, UE::PixelStreaming2::GetCVarStringFromEnum(EVideoCodec::VP8)),
+            MakeShared<TGuardCVarValue<bool>>(UPixelStreaming2PluginSettings::CVarWebRTCNegotiateCodecs, false)
+        };
+		SetMediaDirection(EMediaType::Audio, EMediaDirection::Disabled, Guards);
 		DoMediaDirectionTest(EMediaType::Audio, EMediaDirection::Disabled);
 
+		ADD_LATENT_AUTOMATION_COMMAND(FReleaseScopedGuards(MoveTemp(Guards)))
 		return true;
 	}
 
 	IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPS2AudioBidirectionalTest, "System.Plugins.PixelStreaming2.FPS2AudioBidirectionalTest", EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext | EAutomationTestFlags::ProductFilter)
 	bool FPS2AudioBidirectionalTest::RunTest(const FString& Parameters)
 	{
-		SetMediaDirection(EMediaType::Audio, EMediaDirection::Bidirectional);
+		TArray<TSharedRef<IGuardCVarValue>> Guards = {
+            MakeShared<TGuardCVarValue<FString>>(UPixelStreaming2PluginSettings::CVarEncoderCodec, UE::PixelStreaming2::GetCVarStringFromEnum(EVideoCodec::VP8)),
+            MakeShared<TGuardCVarValue<bool>>(UPixelStreaming2PluginSettings::CVarWebRTCNegotiateCodecs, false)
+        };
+		SetMediaDirection(EMediaType::Audio, EMediaDirection::Bidirectional, Guards);
 		DoMediaDirectionTest(EMediaType::Audio, EMediaDirection::Bidirectional);
 
+		ADD_LATENT_AUTOMATION_COMMAND(FReleaseScopedGuards(MoveTemp(Guards)))
 		return true;
 	}
 
 	IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPS2VideoSendOnlyTest, "System.Plugins.PixelStreaming2.FPS2VideoSendOnlyTest", EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext | EAutomationTestFlags::ProductFilter)
 	bool FPS2VideoSendOnlyTest::RunTest(const FString& Parameters)
 	{
-		SetMediaDirection(EMediaType::Video, EMediaDirection::SendOnly);
+		TArray<TSharedRef<IGuardCVarValue>> Guards = {
+            MakeShared<TGuardCVarValue<FString>>(UPixelStreaming2PluginSettings::CVarEncoderCodec, UE::PixelStreaming2::GetCVarStringFromEnum(EVideoCodec::VP8)),
+            MakeShared<TGuardCVarValue<bool>>(UPixelStreaming2PluginSettings::CVarWebRTCNegotiateCodecs, false)
+        };
+		SetMediaDirection(EMediaType::Video, EMediaDirection::SendOnly, Guards);
 		DoMediaDirectionTest(EMediaType::Video, EMediaDirection::SendOnly);
 
+		ADD_LATENT_AUTOMATION_COMMAND(FReleaseScopedGuards(MoveTemp(Guards)))
 		return true;
 	}
 
 	IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPS2VideoRecvOnlyTest, "System.Plugins.PixelStreaming2.FPS2VideoRecvOnlyTest", EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext | EAutomationTestFlags::ProductFilter)
 	bool FPS2VideoRecvOnlyTest::RunTest(const FString& Parameters)
 	{
-		SetMediaDirection(EMediaType::Video, EMediaDirection::RecvOnly);
+		TArray<TSharedRef<IGuardCVarValue>> Guards = {
+            MakeShared<TGuardCVarValue<FString>>(UPixelStreaming2PluginSettings::CVarEncoderCodec, UE::PixelStreaming2::GetCVarStringFromEnum(EVideoCodec::VP8)),
+            MakeShared<TGuardCVarValue<bool>>(UPixelStreaming2PluginSettings::CVarWebRTCNegotiateCodecs, false)
+        };
+		SetMediaDirection(EMediaType::Video, EMediaDirection::RecvOnly, Guards);
 		DoMediaDirectionTest(EMediaType::Video, EMediaDirection::RecvOnly);
 
+		ADD_LATENT_AUTOMATION_COMMAND(FReleaseScopedGuards(MoveTemp(Guards)))
 		return true;
 	}
 
 	IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPS2VideoDisabledTest, "System.Plugins.PixelStreaming2.FPS2VideoDisabledTest", EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext | EAutomationTestFlags::ProductFilter)
 	bool FPS2VideoDisabledTest::RunTest(const FString& Parameters)
 	{
-		SetMediaDirection(EMediaType::Video, EMediaDirection::Disabled);
+		TArray<TSharedRef<IGuardCVarValue>> Guards = {
+            MakeShared<TGuardCVarValue<FString>>(UPixelStreaming2PluginSettings::CVarEncoderCodec, UE::PixelStreaming2::GetCVarStringFromEnum(EVideoCodec::VP8)),
+            MakeShared<TGuardCVarValue<bool>>(UPixelStreaming2PluginSettings::CVarWebRTCNegotiateCodecs, false)
+        };
+		SetMediaDirection(EMediaType::Video, EMediaDirection::Disabled, Guards);
 		DoMediaDirectionTest(EMediaType::Video, EMediaDirection::Disabled);
 
+		ADD_LATENT_AUTOMATION_COMMAND(FReleaseScopedGuards(MoveTemp(Guards)))
 		return true;
 	}
 
 	IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPS2VideoBidirectionalTest, "System.Plugins.PixelStreaming2.FPS2VideoBidirectionalTest", EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext | EAutomationTestFlags::ProductFilter)
 	bool FPS2VideoBidirectionalTest::RunTest(const FString& Parameters)
 	{
-		SetMediaDirection(EMediaType::Video, EMediaDirection::Bidirectional);
+		TArray<TSharedRef<IGuardCVarValue>> Guards = {
+            MakeShared<TGuardCVarValue<FString>>(UPixelStreaming2PluginSettings::CVarEncoderCodec, UE::PixelStreaming2::GetCVarStringFromEnum(EVideoCodec::VP8)),
+            MakeShared<TGuardCVarValue<bool>>(UPixelStreaming2PluginSettings::CVarWebRTCNegotiateCodecs, false)
+        };
+		SetMediaDirection(EMediaType::Video, EMediaDirection::Bidirectional, Guards);
 		DoMediaDirectionTest(EMediaType::Video, EMediaDirection::Bidirectional);
 
+		ADD_LATENT_AUTOMATION_COMMAND(FReleaseScopedGuards(MoveTemp(Guards)))
 		return true;
 	}
 } // namespace UE::PixelStreaming2
-
-#undef NO_TRACK
-#undef LOCAL_TRACK
-#undef REMOTE_TRACK
 
 #endif // WITH_DEV_AUTOMATION_TESTS

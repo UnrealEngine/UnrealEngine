@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 	SceneHitProxyRendering.cpp: Scene hit proxy rendering.
@@ -521,7 +522,7 @@ static void DoRenderHitProxies(
 
 
 			// Draw the view's batched simple elements(lines, sprites, etc).
-			View.BatchedViewElements.Draw(RHICmdList, DrawRenderState, FeatureLevel, View, true);
+			View.BatchedViewElements.Draw(RHICmdList, DrawRenderState, View, true);
 
 			// Some elements should never be occluded (e.g. gizmos).
 			// So we render those twice, first to overwrite potentially nearer objects,
@@ -547,7 +548,7 @@ static void DoRenderHitProxies(
 				}
 			});
 
-			View.TopBatchedViewElements.Draw(RHICmdList, DrawRenderState, FeatureLevel, View, true);
+			View.TopBatchedViewElements.Draw(RHICmdList, DrawRenderState, View, true);
 
 			DrawRenderState.SetDepthStencilState(TStaticDepthStencilState<true, CF_DepthNearOrEqual>::GetRHI());
 
@@ -570,7 +571,7 @@ static void DoRenderHitProxies(
 				}
 			});
 
-			View.TopBatchedViewElements.Draw(RHICmdList, DrawRenderState, FeatureLevel, View, true);
+			View.TopBatchedViewElements.Draw(RHICmdList, DrawRenderState, View, true);
 		});
 	}
 
@@ -782,7 +783,8 @@ void FDeferredShadingSceneRenderer::RenderHitProxies(FRDGBuilder& GraphBuilder, 
 
 		Nanite::FSharedContext SharedContext{};
 		SharedContext.FeatureLevel = Scene->GetFeatureLevel();
-		SharedContext.ShaderMap = GetGlobalShaderMap(SharedContext.FeatureLevel);
+		SharedContext.ShaderPlatform = Scene->GetShaderPlatform();
+		SharedContext.ShaderMap = GetGlobalShaderMap(SharedContext.ShaderPlatform);
 		SharedContext.Pipeline = Nanite::ERasterPipeline::HitProxy;
 
 		FIntRect HitProxyTextureRect(0, 0, HitProxyTextureSize.X, HitProxyTextureSize.Y);
@@ -796,6 +798,10 @@ void FDeferredShadingSceneRenderer::RenderHitProxies(FRDGBuilder& GraphBuilder, 
 		{
 			const FViewInfo& View = Views[ViewIndex];
 			CullingConfig.SetViewFlags(View);
+
+			// Translucent geometry has to reach the hit proxy visbuffer to be pickable, under the same view
+			// condition the non-Nanite pass selection uses.
+			CullingConfig.bRasterTranslucency = View.bAllowTranslucentPrimitivesInHitProxy;
 
 			auto NaniteRenderer = Nanite::IRenderer::Create(
 				GraphBuilder,

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -274,7 +275,7 @@ private:
 	EType Type;
 };
 
-struct FTrailLog : FWriteLog<FTrailLogEntry>
+struct AUTORTFM_DISABLE FTrailLog : FWriteLog<FTrailLogEntry>
 {
 	void Add(FAllocationContext Context, VPlaceholder::EMode& Mode)
 	{
@@ -292,7 +293,7 @@ struct FTrailLog : FWriteLog<FTrailLogEntry>
 	}
 };
 
-struct FTrail
+struct AUTORTFM_DISABLE FTrail
 {
 	FTrail(FTrail* Parent)
 		: Parent(Parent)
@@ -309,8 +310,20 @@ struct FTrail
 		if (Parent)
 		{
 			Parent->Log.Append(Context, Log);
+			Log.Empty();
 		}
-		Log.Empty();
+		else
+		{
+			// With no parent trail, wait for EnterVM's transaction to complete.
+			AutoRTFM::OnAbort<AutoRTFM::EOpenBehavior::SameAsClosed>([this] {
+				FAllocationContext Context = FAllocationContextPromise{};
+				Log.Backtrack(Context);
+				Log.Empty();
+			});
+			AutoRTFM::OnCommit<AutoRTFM::EOpenBehavior::SameAsClosed>([this] {
+				Log.Empty();
+			});
+		}
 	}
 
 	void LogBeforeWrite(FAllocationContext Context, VPlaceholder::EMode& Mode)

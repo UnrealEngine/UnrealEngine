@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "NavAgentSelectorCustomization.h"
 
@@ -30,13 +31,6 @@
 
 namespace NavAgentSelectorCustoPrivate
 {
-	const UNavigationSystemV1* GetNavSysCDO()
-	{
-		return (*GEngine->NavigationSystemClass != nullptr && GEngine->NavigationSystemClass->IsChildOf(UNavigationSystemV1::StaticClass()))
-			? GetDefault<UNavigationSystemV1>(GEngine->NavigationSystemClass)
-			: GetDefault<UNavigationSystemV1>();
-	}
-
 	static const FString AgentPrefix = "bSupportsAgent";
 }
 
@@ -87,7 +81,7 @@ void FNavAgentSelectorCustomization::CustomizeChildren(TSharedRef<class IPropert
 	uint32 NumChildren = 0;
 	StructPropertyHandle->GetNumChildren(NumChildren);
 
-	const UNavigationSystemV1* NavSysCDO = NavAgentSelectorCustoPrivate::GetNavSysCDO();
+	const UNavigationSystemV1* NavSysCDO = UNavigationSystemV1::GetProjectSettingsNavigationSystemCDO();
 	if (NavSysCDO == nullptr)
 	{
 		return;
@@ -130,7 +124,7 @@ void FNavAgentSelectorCustomization::CustomizeChildren(TSharedRef<class IPropert
 
 void FNavAgentSelectorCustomization::OnAgentStateChanged()
 {
-	const UNavigationSystemV1* NavSysCDO = NavAgentSelectorCustoPrivate::GetNavSysCDO();
+	const UNavigationSystemV1* NavSysCDO = UNavigationSystemV1::GetProjectSettingsNavigationSystemCDO();
 	if (NavSysCDO == nullptr)
 	{
 		return;
@@ -180,7 +174,7 @@ void FNavAgentSelectorCustomization::OnHeaderCheckStateChanged(ECheckBoxState In
 			return;
 	}
 
-	const UNavigationSystemV1* NavSysCDO = NavAgentSelectorCustoPrivate::GetNavSysCDO();
+	const UNavigationSystemV1* NavSysCDO = UNavigationSystemV1::GetProjectSettingsNavigationSystemCDO();
 	if (!NavSysCDO)
 	{
 		return;
@@ -203,7 +197,7 @@ void FNavAgentSelectorCustomization::OnHeaderCheckStateChanged(ECheckBoxState In
 
 ECheckBoxState FNavAgentSelectorCustomization::IsHeaderChecked() const
 {
-	const UNavigationSystemV1* NavSysCDO = NavAgentSelectorCustoPrivate::GetNavSysCDO();
+	const UNavigationSystemV1* NavSysCDO = UNavigationSystemV1::GetProjectSettingsNavigationSystemCDO();
 	int32 NumAgents, NumSupported, FirstSupportedIdx;
 	if (!ComputeSupportedAgentCount(NavSysCDO, NumAgents, NumSupported, FirstSupportedIdx))
 	{

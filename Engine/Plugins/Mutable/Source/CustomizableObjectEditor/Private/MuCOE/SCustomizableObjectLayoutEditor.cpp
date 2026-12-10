@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "MuCOE/SCustomizableObjectLayoutEditor.h"
 
@@ -109,7 +110,7 @@ void FCustomizableObjectLayoutEditorDetailsBuilder::CustomizeDetails(IDetailLayo
 					[
 						SAssignNew(LayoutEditor->MeshSectionComboBox, STextComboBox)
 							.OptionsSource(&LayoutEditor->MeshSectionNames)
-							.InitiallySelectedItem(LayoutEditor->MeshSectionNames[0])
+							.InitiallySelectedItem(LayoutEditor->InitialMeshSection)
 							.OnSelectionChanged(LayoutEditor.Get(), &SCustomizableObjectLayoutEditor::OnMeshSectionChanged)
 							.Font(IDetailLayoutBuilder::GetDetailFont())
 					]
@@ -144,7 +145,7 @@ void FCustomizableObjectLayoutEditorDetailsBuilder::CustomizeDetails(IDetailLayo
 			.ValueContent()
 			[
 				SAssignNew(LayoutEditor->UVChannelComboBox, STextComboBox)
-					.InitiallySelectedItem(LayoutEditor->UVChannels[0])
+					.InitiallySelectedItem(LayoutEditor->InitialUVChannel)
 					.OptionsSource(&LayoutEditor->UVChannels)
 					.OnSelectionChanged(LayoutEditor.Get(), &SCustomizableObjectLayoutEditor::OnUVChannelChanged)
 					.Font(IDetailLayoutBuilder::GetDetailFont())
@@ -405,6 +406,9 @@ void FCustomizableObjectLayoutEditorDetailsBuilder::CustomizeDetails(IDetailLayo
 }
 
 
+TWeakObjectPtr<UCustomizableObjectLayout> SCustomizableObjectLayoutEditor::DisplayedLayout;
+
+
 SCustomizableObjectLayoutEditor::SCustomizableObjectLayoutEditor() : UICommandList(new FUICommandList())
 {
 }
@@ -440,6 +444,23 @@ void SCustomizableObjectLayoutEditor::Construct(const FArguments& InArgs)
 	for (int32 Index = 0; Index < 4; ++Index)
 	{
 		UVChannels.Add(MakeShareable(new FString(FString::FromInt(Index))));
+	}
+
+	// Start with the displayed layout if it is one of the node's: the details panel rebuilds this editor when it refreshes (e.g. after an undo)
+	InitialMeshSection = NothingSelectedString;
+	InitialUVChannel = UVChannels[0];
+	if (DisplayedLayout.IsValid())
+	{
+		for (const FLayoutEditorMeshSection& MeshSection : MeshSections)
+		{
+			const int32 Index = MeshSection.Layouts.IndexOfByPredicate([](const TWeakObjectPtr<UCustomizableObjectLayout>& Layout) { return Layout == DisplayedLayout; });
+			if (Index != INDEX_NONE && UVChannels.IsValidIndex(Index))
+			{
+				InitialMeshSection = MeshSection.MeshName;
+				InitialUVChannel = UVChannels[Index];
+				break;
+			}
+		}
 	}
 
 	{
@@ -536,6 +557,7 @@ void SCustomizableObjectLayoutEditor::SetLayout( UCustomizableObjectLayout* InLa
 	}
 
 	CurrentLayout = InLayout;
+	DisplayedLayout = InLayout;
 
 	FillLayoutComboBoxOptions();
 
@@ -806,9 +828,11 @@ void SCustomizableObjectLayoutEditor::OnGridSizeChanged(TSharedPtr<FString> NewS
 
 	if (GridSize != CurrentLayout->GetGridSize())
 	{
-		CurrentLayout->SetGridSize(GridSize);
-
+		const FScopedTransaction Transaction(LOCTEXT("OnGridSizeChanged", "Change Layout Grid Size"));
 		Node->Modify();
+		CurrentLayout->Modify();
+
+		CurrentLayout->ResizeGrid(GridSize);
 
 		// Reset to update the UI.
 		UpdateLayout(CurrentLayout);
@@ -828,16 +852,18 @@ void SCustomizableObjectLayoutEditor::OnMaxGridSizeChanged(TSharedPtr<FString> N
 
 	if (CurrentLayout->GetMaxGridSize().X != Size || CurrentLayout->GetMaxGridSize().Y != Size)
 	{
+		const FScopedTransaction Transaction(LOCTEXT("OnMaxGridSizeChanged", "Change Layout Max Grid Size"));
+		Node->Modify();
+		CurrentLayout->Modify();
+
 		CurrentLayout->SetMaxGridSize(FIntPoint(Size));
 
 		// GridSize must be equal or smaller than MaxGridSize.
 		FIntPoint GridSize = CurrentLayout->GetGridSize();
 		GridSize.X = FMath::Clamp(GridSize.X, 1, Size);
 		GridSize.Y = FMath::Clamp(GridSize.Y, 1, Size);
-		CurrentLayout->SetGridSize(GridSize);
+		CurrentLayout->ResizeGrid(GridSize);
 		
-		Node->Modify();
-
 		// Reset to update the UI.
 		UpdateLayout(CurrentLayout);
 	}
@@ -855,9 +881,11 @@ void SCustomizableObjectLayoutEditor::OnAutoBlocksChanged(TSharedPtr<FString> Ne
 	
 	if (CurrentLayout->AutomaticBlocksStrategy != AutoBlocksStrategiesOptions[Selection].Value)
 	{
-		CurrentLayout->AutomaticBlocksStrategy = AutoBlocksStrategiesOptions[Selection].Value;
-
+		const FScopedTransaction Transaction(LOCTEXT("OnAutoBlocksChanged", "Change Layout Automatic Blocks Strategy"));
 		Node->Modify();
+		CurrentLayout->Modify();
+
+		CurrentLayout->AutomaticBlocksStrategy = AutoBlocksStrategiesOptions[Selection].Value;
 
 		// Reset to update the UI.
 		UpdateLayout(CurrentLayout);
@@ -876,10 +904,12 @@ void SCustomizableObjectLayoutEditor::OnAutoBlocksMergeChanged(TSharedPtr<FStrin
 	
 	if (CurrentLayout->AutomaticBlocksMergeStrategy != AutoBlocksMergeStrategiesOptions[Selection].Value)
 	{
+		const FScopedTransaction Transaction(LOCTEXT("OnAutoBlocksMergeChanged", "Change Layout Automatic Blocks Merge Strategy"));
+		Node->Modify();
+		CurrentLayout->Modify();
+
 		CurrentLayout->AutomaticBlocksMergeStrategy = AutoBlocksMergeStrategiesOptions[Selection].Value;
 
-		Node->Modify();
-	
 		// Reset to update the UI.
 		UpdateLayout(CurrentLayout);
 	}
@@ -897,9 +927,11 @@ void SCustomizableObjectLayoutEditor::OnReductionMethodChanged(TSharedPtr<FStrin
 	
 	if (CurrentLayout->BlockReductionMethod != (ECustomizableObjectLayoutBlockReductionMethod)ReductionMethod)
 	{
-		CurrentLayout->BlockReductionMethod = (ECustomizableObjectLayoutBlockReductionMethod)ReductionMethod;
-
+		const FScopedTransaction Transaction(LOCTEXT("OnReductionMethodChanged", "Change Layout Block Reduction Method"));
 		Node->Modify();
+		CurrentLayout->Modify();
+
+		CurrentLayout->BlockReductionMethod = (ECustomizableObjectLayoutBlockReductionMethod)ReductionMethod;
 
 		// Reset to update the UI.
 		UpdateLayout(CurrentLayout);
@@ -917,6 +949,10 @@ void SCustomizableObjectLayoutEditor::OnPackagingStrategyChanged(TSharedPtr<FStr
 	const uint32 Index = LayoutPackingStrategies.IndexOfByKey(NewSelection);
 	if (CurrentLayout->PackingStrategy != LayoutPackingStrategiesOptions[Index].Value)
 	{
+		const FScopedTransaction Transaction(LOCTEXT("OnPackagingStrategyChanged", "Change Layout Packing Strategy"));
+		Node->Modify();
+		CurrentLayout->Modify();
+
 		CurrentLayout->PackingStrategy = LayoutPackingStrategiesOptions[Index].Value;
 		
 		// Update max size when changing strategies
@@ -928,11 +964,9 @@ void SCustomizableObjectLayoutEditor::OnPackagingStrategyChanged(TSharedPtr<FStr
 			FIntPoint GridSize = CurrentLayout->GetGridSize();
 			GridSize.X = FMath::Clamp(GridSize.X, 1, MaxGridSize);
 			GridSize.Y = FMath::Clamp(GridSize.Y, 1, MaxGridSize);
-			CurrentLayout->SetGridSize(GridSize);
+			CurrentLayout->ResizeGrid(GridSize);
 		}
 
-		Node->Modify();
-	
 		// Reset to update the UI.
 		UpdateLayout(CurrentLayout);
 	}
@@ -949,9 +983,11 @@ void SCustomizableObjectLayoutEditor::OnIgnoreErrorsCheckStateChanged(ECheckBoxS
 	const bool bIsChecked = CheckedBoxState == ECheckBoxState::Checked;
 	if (CurrentLayout->GetIgnoreVertexLayoutWarnings() != bIsChecked)
 	{
-		CurrentLayout->SetIgnoreVertexLayoutWarnings(bIsChecked);
-
+		const FScopedTransaction Transaction(LOCTEXT("OnIgnoreErrorsCheckStateChanged", "Change Layout Ignore Vertex Warnings"));
 		Node->Modify();
+		CurrentLayout->Modify();
+
+		CurrentLayout->SetIgnoreVertexLayoutWarnings(bIsChecked);
 
 		// Reset to update the UI.
 		UpdateLayout(CurrentLayout);
@@ -968,9 +1004,11 @@ void SCustomizableObjectLayoutEditor::OnIgnoreErrorsLODBoxValueChanged(int32 Val
 
 	if (CurrentLayout->GetFirstLODToIgnoreWarnings() != Value)
 	{
-		CurrentLayout->SetIgnoreWarningsLOD(Value);
-
+		const FScopedTransaction Transaction(LOCTEXT("OnIgnoreErrorsLODBoxValueChanged", "Change Layout First LOD To Ignore Warnings"));
 		Node->Modify();
+		CurrentLayout->Modify();
+
+		CurrentLayout->SetIgnoreWarningsLOD(Value);
 
 		// Reset to update the UI.
 		UpdateLayout(CurrentLayout);
@@ -1143,6 +1181,12 @@ void SCustomizableObjectLayoutEditor::OnSetBlockMask(UTexture2D* InValue)
 
 void SCustomizableObjectLayoutEditor::UpdateLayout(UCustomizableObjectLayout* Layout)
 {
+	// No layout means the one of the combo boxes' selection: a rebuilt editor starts with the layout displayed before (see Construct)
+	if (!Layout && MeshSectionComboBox.IsValid() && UVChannelComboBox.IsValid())
+	{
+		Layout = FindSelectedLayout(MeshSectionComboBox->GetSelectedItem(), UVChannelComboBox->GetSelectedItem());
+	}
+
 	OnPreUpdateLayoutDelegate.ExecuteIfBound();
 
 	SetLayout(Layout);
@@ -1504,7 +1548,7 @@ void SCustomizableObjectLayoutEditor::FillLayoutComboBoxOptions()
 			{
 				GridSize.X = FMath::Clamp(GridSize.X, 1, MaxGridSize);
 				GridSize.Y = FMath::Clamp(GridSize.Y, 1, MaxGridSize);
-				CurrentLayout->SetGridSize(GridSize);
+				CurrentLayout->ResizeGrid(GridSize);
 			}
 		}
 

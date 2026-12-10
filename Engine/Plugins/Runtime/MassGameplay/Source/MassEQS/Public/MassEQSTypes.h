@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -25,11 +26,24 @@ struct FMassEnvQueryEntityInfo
 	FMassEnvQueryEntityInfo() = default;
 	FMassEnvQueryEntityInfo(int32 Index, int32 SerialNumber, const FTransform& Transform);
 
+	UPROPERTY()
 	FMassEntityHandle EntityHandle;
+
 	/** Cached Transform from time of acquisition allows EnvQueryItemType_MassEntityHandle to implement UEnvQueryItemType_VectorBase */
+	UPROPERTY()
 	FTransform CachedTransform;
 
 	inline bool operator==(const FMassEnvQueryEntityInfo& Other) const { return EntityHandle == Other.EntityHandle; }
+};
+
+/** The same entity at another transform is the same item: reflection-based comparisons (Blueprint Equals, Python) use operator==. */
+template<>
+struct TStructOpsTypeTraits<FMassEnvQueryEntityInfo> : public TStructOpsTypeTraitsBase2<FMassEnvQueryEntityInfo>
+{
+	enum
+	{
+		WithIdenticalViaEquality = true,
+	};
 };
 
 /**

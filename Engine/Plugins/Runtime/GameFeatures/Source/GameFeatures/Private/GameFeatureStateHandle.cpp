@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "GameFeatureStateHandle.h"
 #include "GameFeatureStateHandleInternal.h"
@@ -41,11 +42,8 @@ bool FGameFeatureStateHandle::InitAndRegister(const FString& Owner, EGameFeature
 		return false;
 	}
 
-	if (FGameFeatureStateHandleReferenceController::Get().IsLifetimeControlEnabled())
-	{
-		UniqueId = FGuid::NewGuid();
-		FGameFeatureStateHandleReferenceController::Get().RegisterNewStateHandle(*this, Owner, Options);
-	}
+	UniqueId = FGuid::NewGuid();
+	FGameFeatureStateHandleReferenceController::Get().RegisterNewStateHandle(*this, Owner, Options);
 
 	return true;
 }
@@ -116,7 +114,11 @@ FGameFeatureStateHandleInternal::~FGameFeatureStateHandleInternal()
 
 void FGameFeatureStateHandleInternal::TakeOwnership(FGameFeatureStateHandleInternal& StateHandle)
 {
-	StateHandleData.Append(StateHandle.StateHandleData);
+	for (const TPair<FString, EGameFeaturePluginState>& PluginState : StateHandle.StateHandleData)
+	{
+		AddOrUpdateOwnershipIfHighestDestState(PluginState.Key, PluginState.Value);
+	}
+
 	StateHandle.Empty();
 }
 

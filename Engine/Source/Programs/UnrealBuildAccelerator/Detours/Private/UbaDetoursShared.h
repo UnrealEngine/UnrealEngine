@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -87,7 +88,6 @@ namespace uba
 	extern MappedFileTable& g_mappedFileTable;
 #endif
 	// Stub-build declarations follow further down (after VariableMem is defined).
-	extern bool g_conEnabled[2]; // 0=stderr, 1=stdout
 
 	// TLS-free per-thread suppression state. Goroutine OS threads created via clone() lack a glibc
 	// TCB, so thread_local access crashes them. Tracked via tiny open-addressed array keyed by OS tid.
@@ -158,8 +158,8 @@ namespace uba
 
 	bool CouldBeCompressedFile(const StringView& fileName);
 
-	void Shared_WriteConsole(const char* chars, u32 charCount, bool isError);
-	void Shared_WriteConsole(const wchar_t* chars, u32 charCount, bool isError);
+	void Shared_WriteConsole(const char* chars, u32 charCount, bool isError, bool enabled = true);
+	void Shared_WriteConsole(const wchar_t* chars, u32 charCount, bool isError, bool enabled = true);
 
 	const tchar* Shared_GetFileAttributes(FileAttributes& outAttr, StringView fileName, bool followSymlink = true, bool checkIfDir = false);
 

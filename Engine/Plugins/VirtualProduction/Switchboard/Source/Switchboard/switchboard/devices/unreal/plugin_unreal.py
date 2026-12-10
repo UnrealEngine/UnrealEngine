@@ -1,4 +1,5 @@
 # Copyright Epic Games, Inc. All Rights Reserved.
+# Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 from __future__ import annotations
 
@@ -52,6 +53,19 @@ from .listener_watcher import ListenerWatcher
 from .log_viewer_watcher import log_viewer_watcher
 from .redeploy_dialog import RedeployListenerDialog
 from switchboard.sbcache import SBCache, Asset
+
+
+def engine_python_subdir(platform_dir: str) -> list[str]:
+    ''' sb_utils.python_versions_subdir() for the engine Switchboard runs from:
+    the best guess for a device until its listener sends its own engine's
+    PythonVersions.txt (see DeviceUnreal.python_path). '''
+    engine_dir = pathlib.Path(__file__).resolve().parents[8]
+    versions_file = engine_dir / 'Source' / 'ThirdParty' / 'Python3' / 'PythonVersions.txt'
+    try:
+        versions_text = versions_file.read_text(encoding='utf-8')
+    except OSError:
+        versions_text = None
+    return sb_utils.python_versions_subdir(versions_text, platform_dir)
 
 
 class UnrealJobs(Enum):
@@ -1178,6 +1192,14 @@ class DeviceUnreal(Device):
         self._built_proj_changelist: Optional[int] = None
         self._built_proj_compatible_cl: Optional[int] = None
 
+        # The folders of the device's own engine Python (see python_path),
+        # with the PythonVersions.txt path they were read for; None until
+        # the listener sends that file.
+        self._remote_python_subdir: Optional[tuple[str, list[str]]] = None
+        # Request syncstatus once that file (or its absence) is in, since
+        # syncstatus runs on that Python.
+        self._syncstatus_after_python_versions = False
+
         listener_qt_handler = self.unreal_client.listener_qt_handler
         listener_qt_handler.listener_connecting.connect(
             super().connecting_listener, QtCore.Qt.QueuedConnection)
@@ -1783,15 +1805,70 @@ class DeviceUnreal(Device):
         return self.platform_binary_directory in ('', 'Win64')
 
     @property
+    def _python_platform_dir(self) -> str:
+        if self._remote_path_uses_windows_separators():
+            return self.platform_binary_directory or 'Win64'
+        return self.platform_binary_directory
+
+    @property
     def python_path(self) -> str:
+        ''' The Python that runs sbl_helper.py on the device: its own engine's,
+        which isn't where the engine Switchboard runs from keeps its Python
+        when the two sit on either side of an engine Python upgrade (as while
+        syncing devices across one).
+
+        A sync that takes a device across an upgrade which removes the old
+        Python runs on that Python, the only one the device has, so the sync
+        can't remove the files in use; the next sync, on the new Python,
+        does. A job queued behind such a sync keeps the path it was queued
+        with. '''
+        engine_dir = CONFIG.ENGINE_DIR.get_value(self.name)
+        known = self._remote_python_subdir
+        if known and known[0] == self._path_key(self._python_versions_path):
+            subdir = known[1]
+        else:
+            subdir = engine_python_subdir(self._python_platform_dir)
+        if self._remote_path_uses_windows_separators():
+            return os.path.normpath(os.path.join(
+                engine_dir, 'Binaries', 'ThirdParty', 'Python3', *subdir, 'python.exe'))
+        return posixpath.join(
+            engine_dir, 'Binaries', 'ThirdParty', 'Python3', *subdir, 'bin', 'python3')
+
+    @property
+    def _python_versions_path(self) -> str:
         engine_dir = CONFIG.ENGINE_DIR.get_value(self.name)
         if self._remote_path_uses_windows_separators():
             return os.path.normpath(os.path.join(
-                engine_dir, 'Binaries', 'ThirdParty', 'Python3',
-                self.platform_binary_directory or 'Win64', 'python.exe'))
+                engine_dir, 'Source', 'ThirdParty', 'Python3', 'PythonVersions.txt'))
         return posixpath.join(
-            engine_dir, 'Binaries', 'ThirdParty', 'Python3',
-            self.platform_binary_directory, 'bin', 'python3')
+            engine_dir, 'Source', 'ThirdParty', 'Python3', 'PythonVersions.txt')
+
+    def _request_python_versions(self, then_syncstatus: bool = False):
+        ''' Requests the device engine's PythonVersions.txt, for python_path.
+        With then_syncstatus, requests syncstatus once it is in. '''
+        if then_syncstatus:
+            self._syncstatus_after_python_versions = True
+        _, msg = message_protocol.create_copy_file_from_listener_message(
+            self._python_versions_path)
+        self.unreal_client.send_message(msg)
+
+    @staticmethod
+    def _path_key(path: str) -> str:
+        return os.path.normcase(os.path.normpath(path))
+
+    def _on_receive_python_versions(self, source_path: str, versions_text: Optional[str]):
+        ''' versions_text is None when the device's engine has no
+        PythonVersions.txt. Only engines from before the versioned Python
+        folders lack it: installed and staged engines get it as a runtime
+        dependency of the Python3 module. '''
+        subdir = sb_utils.python_versions_subdir(versions_text, self._python_platform_dir)
+        # Keyed by the file the answer is for, in case the engine folder changed since the request
+        self._remote_python_subdir = (self._path_key(source_path), subdir)
+        LOGGER.debug(f"{self.name}: Engine Python folder is {'/'.join(subdir)}")
+
+        if self._syncstatus_after_python_versions:
+            self._syncstatus_after_python_versions = False
+            self._request_syncstatus()
 
     @property
     def sbl_helper_path(self) -> str:
@@ -2771,6 +2848,7 @@ class DeviceUnreal(Device):
 
     def on_listener_disconnect(self, unexpected=False, exception=None):
         self.program_start_queue.reset()
+        self._remote_python_subdir = None
 
         if unexpected:
             self.device_qt_handler.signal_device_client_disconnected.emit(self)
@@ -2968,6 +3046,12 @@ class DeviceUnreal(Device):
                 # notify of the failure
                 self.device_qt_handler.signal_device_sync_failed.emit(self)
 
+            # The sync, even a failed one, may have moved the engine to
+            # another Python version.
+            for device in self.devices_sharing_workspace():
+                if device.unreal_client.is_connected:
+                    device._request_python_versions()
+
             # If you build and sync the engine, update its CL
             if CONFIG.ENGINE_SYNC_METHOD.get_value() == EngineSyncMethod.Build_Engine.value:
                 self._request_version_files()
@@ -3077,6 +3161,10 @@ class DeviceUnreal(Device):
                 f"Error was '{message['error']}''")
 
     def on_file_received(self, source_path, content):
+        if source_path.endswith('PythonVersions.txt'):
+            self._on_receive_python_versions(source_path, base64.b64decode(content).decode())
+            return
+
         if source_path.endswith('.version') or source_path.endswith('.target'):
             self._on_receive_version_file(source_path, content)
             return
@@ -3137,6 +3225,12 @@ class DeviceUnreal(Device):
         self.device_qt_handler.signal_device_built_changelist_changed.emit(self)
 
     def on_file_receive_failed(self, source_path, error):
+        if source_path.endswith('PythonVersions.txt'):
+            # Expected from engines that predate the file
+            LOGGER.debug(f"{self.name}: No {source_path}: {error}")
+            self._on_receive_python_versions(source_path, None)
+            return
+
         roles_filename = DeviceUnreal.csettings["roles_filename"].get_value(self.name)
         if roles_filename and source_path.endswith(roles_filename):
             # The listener is authoritative: roles seeded from the local
@@ -3336,9 +3430,9 @@ class DeviceUnreal(Device):
         )
         self.unreal_client.send_message(msg)
 
-        # request roles and changelists
+        # request roles and changelists (syncstatus runs the engine's Python)
         self._request_roles_file()
-        self._request_syncstatus()
+        self._request_python_versions(then_syncstatus=True)
 
         if CONFIG.ENGINE_SYNC_METHOD.get_value() == EngineSyncMethod.Build_Engine.value:
             self._request_version_files()

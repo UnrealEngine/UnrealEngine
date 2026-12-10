@@ -1,10 +1,12 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
 #include "CoreMinimal.h"
 #include "EditorUndoClient.h"
 #include "UAF/AbstractSkeleton/AbstractSkeletonSetCollection.h"
+#include "UAF/AbstractSkeleton/SetReference.h"
 #include "Widgets/Views/STreeView.h"
 
 class FUICommandList;
@@ -16,7 +18,7 @@ namespace UE::UAF::Editor
 	
 	struct FSetCollectionTreeItem
 	{
-		FAbstractSkeletonSet Set;
+		FUAFSetReference Set;
 		TArray<FSetCollectionTreeItemPtr> Children;
 		FSimpleDelegate OnRequestRename;
 		bool bVisible = true;
@@ -53,7 +55,7 @@ namespace UE::UAF::Editor
 		void TreeView_OnItemScrolledIntoView(FSetCollectionTreeItemPtr InItem, const TSharedPtr<ITableRow>& InWidget);
 		void TreeView_OnMouseButtonDoubleClick(FSetCollectionTreeItemPtr InItem);
 
-		void RenameSet(const FName OldSetName, const FName NewSetName);
+		void RenameSet(const FUAFSetGuid SetGuid, const FName NewSetName);
 
 		virtual FReply OnDrop(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent) override;
 
@@ -65,7 +67,7 @@ namespace UE::UAF::Editor
 		virtual void OnDragLeave(const FDragDropEvent& DragDropEvent);
 		virtual FReply OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent) override;
 		
-		FSetCollectionTreeItemPtr GetTreeItem(const FName SetName);
+		FSetCollectionTreeItemPtr GetTreeItem(const FUAFSetGuid SetGuid);
 
 		void UpdateTreeItemVisibility();
 		
@@ -73,7 +75,7 @@ namespace UE::UAF::Editor
 
 		TWeakObjectPtr<UAbstractSkeletonSetCollection> SetCollection;
 
-		FName RequestedSetNameToRename;
+		FUAFSetGuid RequestedSetGuidToRename;
 		FSetCollectionTreeItemPtr RequestedSetItemToRename;
 
 		TSharedPtr<FUICommandList> CommandList;

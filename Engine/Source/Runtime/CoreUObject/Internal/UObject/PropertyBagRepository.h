@@ -1,10 +1,12 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
 #include "CoreTypes.h"
 #include "Misc/TransactionallySafeCriticalSection.h"
 #include "Containers/Map.h"
+#include "Containers/Set.h"
 #include "Templates/FunctionFwd.h"
 #include "UObject/ObjectPtr.h"
 #include "UObject/UObjectHash.h"
@@ -60,10 +62,13 @@ private:
 	// Managed within UObjectBase and synced with object lifetime. The repo tracks pointers to bags, not the bags themselves.
 
 	/** Map of objects/subobjects to their top level property bag. */
-	// TODO: Currently will only exist in editor world, but could tracking per world make some sense for teardown in future? We're relying on object destruction to occur properly to free these up. 
+	// TODO: Currently will only exist in editor world, but could tracking per world make some sense for teardown in future? We're relying on object destruction to occur properly to free these up.
 	TMap<const UObject*, FPropertyBagAssociationData> AssociatedData;
-	
+
 	TMap<const UObject*, const UObject*> InstanceDataObjectToOwner;
+
+	friend class FPropertyBagPlaceholderTypeRegistry;
+	TSet<TObjectPtr<const UStruct>> PlaceholderTypes;
 
 	FPropertyBagRepository();
 
@@ -145,6 +150,7 @@ public:
 		int32 NumIDOs;
 		int32 NumIDOsWithLooseProperties;
 		int32 NumPlaceholderTypes;
+		int32 NumPlaceholderObjects;
 	};
 
 	UE_INTERNAL void GatherStats(FPropertyBagRepositoryStats& Stats);
@@ -152,6 +158,7 @@ public:
 
 	UE_INTERNAL void DumpIDOs(FOutputDevice& OutputDevice);
 	UE_INTERNAL void DumpPropertyBagPlaceholderTypes(FOutputDevice& OutputDevice);
+	UE_INTERNAL void DumpPropertyBagPlaceholderObjects(FOutputDevice& OutputDevice, bool bIncludeReferenceChains);
 
 	// query for whether or not the given struct/class is a placeholder type
 	static COREUOBJECT_API bool IsPropertyBagPlaceholderType(const UStruct* Type);

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "MeshGroupPaintTool.h"
 #include "Engine/Engine.h"
@@ -16,6 +17,9 @@
 #include "DynamicMesh/MeshIndexUtil.h"
 #include "Util/BufferUtil.h"
 #include "Util/ColorConstants.h"
+#include "DynamicSubmesh3.h"
+#include "Selection/StoredMeshSelectionUtil.h"
+#include "Selections/GeometrySelectionUtil.h"
 #include "Selections/MeshConnectedComponents.h"
 #include "Selections/MeshFaceSelection.h"
 #include "Selections/MeshVertexSelection.h"
@@ -36,7 +40,10 @@
 #include "SceneView.h"
 #include "ToolTargetManager.h"
 #include "ToolBuilderUtil.h"
+#include "Animation/MirrorDataTable.h"
 #include "Changes/MeshTriangleLabelChange.h"
+#include "PreviewMesh.h"
+#include "BaseGizmos/BrushStampIndicator.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MeshGroupPaintTool)
 
@@ -52,6 +59,8 @@ namespace
 #else
 	static EAsyncExecution GroupPaintToolAsyncExecTarget = EAsyncExecution::ThreadPool;
 #endif
+
+	static const FString GroupPaintMirrorIndicatorGizmoType = TEXT("MeshGroupPaintToolMirrorIndicator");
 }
 
 
@@ -64,6 +73,23 @@ UMeshSurfacePointTool* UMeshGroupPaintToolBuilder::CreateNewTool(const FToolBuil
 	SculptTool->SetWorld(SceneState.World);
 	return SculptTool;
 }
+
+void UMeshGroupPaintToolBuilder::InitializeNewTool(UMeshSurfacePointTool* NewTool, const FToolBuilderState& SceneState) const
+{
+	Super::InitializeNewTool(NewTool, SceneState);
+	
+	UMeshGroupPaintTool* Tool = Cast<UMeshGroupPaintTool>(NewTool);
+	if (ensure(Tool && Tool->GetTarget()))
+	{
+		FGeometrySelection Selection;
+		const bool bHaveSelection = GetCurrentGeometrySelectionForTarget(SceneState, Tool->GetTarget(), Selection);
+		if (bHaveSelection)
+		{
+			Tool->SetGeometrySelection(MoveTemp(Selection));
+		}
+	}
+}
+
 bool UMeshGroupPaintToolBuilder::CanBuildTool(const FToolBuilderState& SceneState) const
 {
 	return UMeshSurfacePointMeshEditingToolBuilder::CanBuildTool(SceneState) &&
@@ -150,11 +176,20 @@ void UMeshGroupPaintTool::Setup()
 
 	// initialize brush radius range interval, brush properties
 	// Base class default is 0.01 which is too coarse for triangle painting at typical mesh scales.
-    MinimumBrushAdaptiveSizeRatio = 0.001;
+	// The minimum adaptive brush size must be small enough to paint the tiniest triangle
+	MinimumBrushAdaptiveSizeRatio = 0.001;                                                      
+	
+	const double MaxDimension = Bounds.MaxDim();                                                             
+	const double MinEdgeLength = TMeshQueries<FDynamicMesh3>::MinEdgeLength(*Mesh);                          
+	if (MaxDimension > 0.0 && MinEdgeLength > 0.0)                                                           
+	{                                                                                                        
+	    MinimumBrushAdaptiveSizeRatio = FMath::Clamp(MinEdgeLength / MaxDimension, UE_DOUBLE_KINDA_SMALL_NUMBER, MinimumBrushAdaptiveSizeRatio);             
+	}                                                                                                        
 	UMeshSculptToolBase::InitializeBrushSizeRange(Bounds);
 
 	FilterProperties = NewObject<UGroupPaintBrushFilterProperties>(this);
-	
+	SymmetryProperties = NewObject<UGroupPaintSymmetryProperties>(this);
+
 	// Set up control points mechanic
 	PolyLassoMechanic = NewObject<UPolyLassoMarqueeMechanic>(this);
 	PolyLassoMechanic->Setup(this);
@@ -181,9 +216,25 @@ void UMeshGroupPaintTool::Setup()
 	FilterProperties->BrushSize = UMeshSculptToolBase::BrushProperties->BrushSize.AdaptiveSize;
 	FilterProperties->bHitBackFaces = UMeshSculptToolBase::BrushProperties->bHitBackFaces;
 	FilterProperties->SetGroup = IsPaintingLabel() ? LabelAdapter->GetMaxGroupID() : ActiveGroupSet->MaxGroupID;
+	FilterProperties->bToolHasSelection = GeometrySelection.IsSet();
 	AddToolPropertySource(FilterProperties);
 
+	SymmetryProperties->RestoreProperties(this);
+	AddToolPropertySource(SymmetryProperties);
+
 	InitializeIndicator();
+
+	// mirror brush indicator (parallels the base brush indicator, shown at the mirrored brush position)
+	ensure(BrushIndicator);
+	if (UInteractiveGizmoManager* GizmoManager = GetToolManager()->GetPairedGizmoManager())
+	{
+		GizmoManager->RegisterGizmoType(GroupPaintMirrorIndicatorGizmoType, NewObject<UBrushStampIndicatorBuilder>());
+		MirrorBrushIndicator = GizmoManager->CreateGizmo<UBrushStampIndicator>(GroupPaintMirrorIndicatorGizmoType, FString(), this);
+		MirrorBrushIndicator->LineThickness = BrushIndicator->LineThickness;
+		MirrorBrushIndicator->bDrawIndicatorLines = BrushIndicator->bDrawIndicatorLines;
+		MirrorBrushIndicator->bDrawRadiusCircle = BrushIndicator->bDrawRadiusCircle;
+		MirrorBrushIndicator->LineColor = BrushIndicator->LineColor;
+	}
 
 	// initialize our properties
 	AddToolPropertySource(UMeshSculptToolBase::BrushProperties);
@@ -193,6 +244,7 @@ void UMeshGroupPaintTool::Setup()
 	CalculateBrushRadius();
 
 	PaintBrushOpProperties = NewObject<UGroupPaintBrushOpProps>(this);
+	PaintBrushOpProperties->GetTriangleGroupLambda = [this](int32 TriangleID) { return GetGroup(TriangleID); };
 	RegisterBrushType((int32)EMeshGroupPaintBrushType::Paint, LOCTEXT("Paint", "Paint"),
 		MakeUnique<FLambdaMeshSculptBrushOpFactory>([this]() { return MakeUnique<FGroupPaintBrushOp>(); }),
 		PaintBrushOpProperties);
@@ -200,6 +252,7 @@ void UMeshGroupPaintTool::Setup()
 	// secondary brushes
 	EraseBrushOpProperties = NewObject<UGroupEraseBrushOpProps>(this);
 	EraseBrushOpProperties->GetCurrentGroupLambda = [this]() { return PaintBrushOpProperties->GetGroup(); };
+	EraseBrushOpProperties->GetTriangleGroupLambda = [this](int32 TriangleID) { return GetGroup(TriangleID); };
 
 	RegisterSecondaryBrushType((int32)EMeshGroupPaintBrushType::Erase, LOCTEXT("Erase", "Erase"),
 		MakeUnique<TBasicMeshSculptBrushOpFactory<FGroupEraseBrushOp>>(),
@@ -232,8 +285,26 @@ void UMeshGroupPaintTool::Setup()
 		MeshElementsDisplay->Settings->RestoreProperties(this, TEXT("MeshGroupPaintTool"));
 		AddToolPropertySource(MeshElementsDisplay->Settings);
 	}
-	MeshElementsDisplay->SetMeshAccessFunction([this](UMeshElementsVisualizer::ProcessDynamicMeshFunc ProcessFunc) {
-		ProcessFunc(*GetSculptMesh());
+	MeshElementsDisplay->SetMeshAccessFunction([this](UMeshElementsVisualizer::ProcessDynamicMeshFunc ProcessFunc)
+	{
+		const FDynamicMesh3* FullMesh = GetSculptMesh();
+		if (ShouldFilterTrianglesBySelection())
+		{
+			FDynamicSubmesh3 Submesh(FullMesh, SelectionTriIds.Array());
+			ProcessFunc(Submesh.GetSubmesh());
+		}
+		else
+		{
+			ProcessFunc(*FullMesh);
+		}
+	});
+	FilterProperties->WatchProperty(FilterProperties->bIsolateGeometrySelection, [this](bool)
+	{
+		DynamicMeshComponent->SetSecondaryBuffersVisibility(!ShouldFilterTrianglesBySelection());
+		if (MeshElementsDisplay)
+		{
+			MeshElementsDisplay->NotifyMeshChanged();
+		}
 	});
 
 	// force colors update... ?
@@ -253,6 +324,8 @@ void UMeshGroupPaintTool::Setup()
 
 	PrecomputeFuture.Wait();
 	OctreeFuture.Wait();
+
+	InitializeSelectionTriIds();
 }
 
 void UMeshGroupPaintTool::Shutdown(EToolShutdownType ShutdownType)
@@ -268,7 +341,10 @@ void UMeshGroupPaintTool::Shutdown(EToolShutdownType ShutdownType)
 	}
 	MeshElementsDisplay->Disconnect();
 
+	GetToolManager()->GetPairedGizmoManager()->DeregisterGizmoType(GroupPaintMirrorIndicatorGizmoType);
+
 	FilterProperties->SaveProperties(this);
+	SymmetryProperties->SaveProperties(this);
 	PolygroupLayerProperties->SaveProperties(this, TEXT("MeshGroupPaintTool"));
 
 	if (PreviewMeshActor != nullptr)
@@ -291,6 +367,15 @@ void UMeshGroupPaintTool::CommitResult(UBaseDynamicMeshComponent* Component, boo
 	GetToolManager()->EndUndoTransaction();
 }
 
+bool UMeshGroupPaintTool::IsInputSelectionValidOnOutput()
+{
+	return true;
+}
+
+void UMeshGroupPaintTool::SetGeometrySelection(const FGeometrySelection& InSelection)
+{
+	GeometrySelection = InSelection;
+}
 
 void UMeshGroupPaintTool::RegisterActions(FInteractiveToolActionSet& ActionSet)
 {
@@ -431,117 +516,21 @@ void UMeshGroupPaintTool::UpdateROI(const FSculptBrushStamp& BrushStamp)
 
 	const int32 SetGroupID = GetInEraseStroke() ? GetGroupToErase() : GetGroupToSet();
 
-	const FVector3d& BrushPos = BrushStamp.LocalFrame.Origin;
 	const FDynamicMesh3* Mesh = GetSculptMesh();
-	float RadiusSqr = GetCurrentBrushRadius() * GetCurrentBrushRadius();
-	FAxisAlignedBox3d BrushBox(
-		BrushPos - GetCurrentBrushRadius() * FVector3d::One(),
-		BrushPos + GetCurrentBrushRadius() * FVector3d::One());
 
+	MirrorTriangleStartIndex = INDEX_NONE;
 	TriangleROI.Reset();
 
-	int32 CenterTID = GetBrushTriangleID();
-	if (Mesh->IsTriangle(CenterTID))
+	const bool bFilterToSelection = ShouldFilterTrianglesBySelection();
+
+	const int32 CenterTID = GetBrushTriangleID();
+	FVector3d CenterNormal = FVector3d::One();		// One so that normal check always passes
+	if (Mesh->IsTriangle(CenterTID) && (!bFilterToSelection || SelectionTriIds.Contains(CenterTID)))
 	{
-		TriangleROI.Add(CenterTID);
+		CenterNormal = TriNormals[CenterTID];
 	}
 
-	FVector3d CenterNormal = Mesh->IsTriangle(CenterTID) ? TriNormals[CenterTID] : FVector3d::One();		// One so that normal check always passes
-
-	bool bVolumetric = (FilterProperties->BrushAreaMode == EMeshGroupPaintBrushAreaType::Volumetric);
-	bool bUseAngleThreshold = (bVolumetric == false) && (FilterProperties->AngleThreshold < 180.0f);
-	double DotAngleThreshold = FMathd::Cos(FilterProperties->AngleThreshold * FMathd::DegToRad);
-	bool bStopAtUVSeams = FilterProperties->bUVSeams;
-	bool bStopAtNormalSeams = FilterProperties->bNormalSeams;
-
-	auto CheckEdgeCriteria = [&](int32 t1, int32 t2) -> bool
-	{
-		if (bUseAngleThreshold == false || CenterNormal.Dot(TriNormals[t2]) > DotAngleThreshold)
-		{
-			int32 eid = Mesh->FindEdgeFromTriPair(t1, t2);
-			if (bStopAtUVSeams == false || UVSeamEdges[eid] == false)
-			{
-				if (bStopAtNormalSeams == false || NormalSeamEdges[eid] == false)
-				{
-					return true;
-				}
-			}
-		}
-		return false;
-	};
-
-	bool bFill = (FilterProperties->SubToolType == EMeshGroupPaintInteractionType::Fill);
-	bool bGroupFill = (FilterProperties->SubToolType == EMeshGroupPaintInteractionType::GroupFill);
-
-	if (bVolumetric)
-	{
-		Octree.RangeQuery(BrushBox,
-			[&](int TriIdx) {
-
-			if ((Mesh->GetTriCentroid(TriIdx) - BrushPos).SquaredLength() < RadiusSqr)
-			{
-				TriangleROI.Add(TriIdx);
-			}
-		});
-	}
-	else
-	{
-		if (Mesh->IsTriangle(CenterTID))
-		{
-			TArray<int32> StartROI;
-			StartROI.Add(CenterTID);
-			FMeshConnectedComponents::GrowToConnectedTriangles(Mesh, StartROI, TriangleROI, &TempROIBuffer,
-				[&](int t1, int t2) 
-			{ 
-				if ((Mesh->GetTriCentroid(t2) - BrushPos).SquaredLength() < RadiusSqr)
-				{
-					return CheckEdgeCriteria(t1, t2);
-				}
-				return false;
-			});
-		}
-	}
-
-	if (bFill)
-	{
-		TArray<int32> StartROI;
-		for (int32 tid : TriangleROI)
-		{
-			StartROI.Add(tid);
-		}
-		FMeshConnectedComponents::GrowToConnectedTriangles(Mesh, StartROI, TriangleROI, &TempROIBuffer,
-														   [&](int t1, int t2)
-		{
-			return CheckEdgeCriteria(t1, t2);
-		});
-	}
-	else if (bGroupFill)
-	{
-		TArray<int32> StartROI;
-		TSet<int32> FillGroups;
-		for (int32 tid : TriangleROI)
-		{
-			const int32 Group = GetGroup(tid);
-			if (Group != SetGroupID)
-			{
-				StartROI.Add(tid);
-				FillGroups.Add(Group);
-			}
-		}
-		FMeshConnectedComponents::GrowToConnectedTriangles(Mesh, StartROI, TriangleROI, &TempROIBuffer,
-			[&](int t1, int t2)
-		{
-			return FillGroups.Contains(GetGroup(t2));
-		});
-	}
-
-
-	// apply visibility filter
-	if (FilterProperties->VisibilityFilter != EMeshGroupPaintVisibilityType::None)
-	{
-		TArray<int32> ResultBuffer;
-		ApplyVisibilityFilter(TriangleROI, TempROIBuffer, ResultBuffer);
-	}
+	GatherBrushAreaTriangles(CenterTID, BrushStamp.LocalFrame.Origin, CenterNormal, GetCurrentBrushRadius(), SetGroupID, TriangleROI);
 
 	// construct ROI vertex set
 	VertexSetBuffer.Reset();
@@ -560,7 +549,230 @@ void UMeshGroupPaintTool::UpdateROI(const FSculptBrushStamp& BrushStamp)
 	{
 		ROITriangleBuffer.Add(tid);
 	}
+	
+	MirrorTriangleStartIndex = ROITriangleBuffer.Num();
+	if (SymmetryProperties->bEnableSymmetry)
+	{
+		TArray<int32> MTriangleBuffer;
+		GatherBrushMirrorTriangles(BrushStamp.LocalFrame, GetCurrentBrushRadius(), SetGroupID, MTriangleBuffer);
+		
+		for (int32 MirrorTID : MTriangleBuffer)
+		{
+			ROITriangleBuffer.Add(MirrorTID);
+			TriangleROI.Add(MirrorTID);
+		}
+	}
+	
 	ROIGroupBuffer.SetNum(ROITriangleBuffer.Num(), EAllowShrinking::No);
+}
+
+void UMeshGroupPaintTool::GatherBrushAreaTriangles(const int32 InSeedTriangleID, const FVector3d& InBrushPos, const FVector3d& InCenterNormal,
+	const double InBrushRadius, const int32 InSetGroupID, TSet<int32>& InOutTriangles)
+{
+	const FDynamicMesh3* Mesh = GetSculptMesh();
+	const double RadiusSqr = InBrushRadius * InBrushRadius;
+	const FAxisAlignedBox3d BrushBox(
+		InBrushPos - InBrushRadius * FVector3d::One(),
+		InBrushPos + InBrushRadius * FVector3d::One());
+
+	const bool bFilterToSelection = ShouldFilterTrianglesBySelection();
+
+	if (Mesh->IsTriangle(InSeedTriangleID) && (!bFilterToSelection || SelectionTriIds.Contains(InSeedTriangleID)))
+	{
+		InOutTriangles.Add(InSeedTriangleID);
+	}
+
+	const bool bVolumetric = (FilterProperties->BrushAreaMode == EMeshGroupPaintBrushAreaType::Volumetric);
+	const bool bUseAngleThreshold = (bVolumetric == false) && (FilterProperties->AngleThreshold < 180.0f);
+	const double DotAngleThreshold = FMathd::Cos(FilterProperties->AngleThreshold * FMathd::DegToRad);
+	const bool bStopAtUVSeams = FilterProperties->bUVSeams;
+	const bool bStopAtNormalSeams = FilterProperties->bNormalSeams;
+
+	auto CheckEdgeCriteria = [this, Mesh, bFilterToSelection, bUseAngleThreshold, DotAngleThreshold, bStopAtUVSeams, bStopAtNormalSeams, &InCenterNormal](int32 t1, int32 t2) -> bool
+	{
+		if (bFilterToSelection && ((!SelectionTriIds.Contains(t1)) || (!SelectionTriIds.Contains(t2))))
+		{
+			return false;
+		}
+		if (bUseAngleThreshold == false || InCenterNormal.Dot(TriNormals[t2]) > DotAngleThreshold)
+		{
+			int32 eid = Mesh->FindEdgeFromTriPair(t1, t2);
+			if (bStopAtUVSeams == false || UVSeamEdges[eid] == false)
+			{
+				if (bStopAtNormalSeams == false || NormalSeamEdges[eid] == false)
+				{
+					return true;
+				}
+			}
+		}
+		return false;
+	};
+
+	if (bVolumetric)
+	{
+		Octree.RangeQuery(BrushBox, [this, Mesh, bFilterToSelection, &InBrushPos, RadiusSqr, &InOutTriangles](int TriIdx)
+		{
+			if (bFilterToSelection && !SelectionTriIds.Contains(TriIdx))
+			{
+				return;
+			}
+			if ((Mesh->GetTriCentroid(TriIdx) - InBrushPos).SquaredLength() < RadiusSqr)
+			{
+				InOutTriangles.Add(TriIdx);
+			}
+		});
+	}
+	else
+	{
+		if (Mesh->IsTriangle(InSeedTriangleID))
+		{
+			TArray<int32> StartROI(InOutTriangles.Array());
+			FMeshConnectedComponents::GrowToConnectedTriangles(Mesh, StartROI, InOutTriangles, &TempROIBuffer,
+				[Mesh, &InBrushPos, RadiusSqr, &CheckEdgeCriteria](int t1, int t2)
+			{
+				if ((Mesh->GetTriCentroid(t2) - InBrushPos).SquaredLength() < RadiusSqr)
+				{
+					return CheckEdgeCriteria(t1, t2);
+				}
+				return false;
+			});
+		}
+	}
+
+	const bool bFill = (FilterProperties->SubToolType == EMeshGroupPaintInteractionType::Fill);
+	const bool bGroupFill = (FilterProperties->SubToolType == EMeshGroupPaintInteractionType::GroupFill);
+
+	if (bFill)
+	{
+		TArray<int32> StartROI(InOutTriangles.Array());
+		FMeshConnectedComponents::GrowToConnectedTriangles(Mesh, StartROI, InOutTriangles, &TempROIBuffer, [&CheckEdgeCriteria](int t1, int t2)
+		{
+			return CheckEdgeCriteria(t1, t2);
+		});
+	}
+	else if (bGroupFill)
+	{
+		TArray<int32> StartROI;
+		TSet<int32> FillGroups;
+		for (int32 tid : InOutTriangles)
+		{
+			const int32 Group = GetGroup(tid);
+			if (Group != InSetGroupID)
+			{
+				StartROI.Add(tid);
+				FillGroups.Add(Group);
+			}
+		}
+		
+		FMeshConnectedComponents::GrowToConnectedTriangles(Mesh, StartROI, InOutTriangles, &TempROIBuffer,
+			[this, bFilterToSelection, &FillGroups](int t1, int t2)
+		{
+			if (bFilterToSelection && ((!SelectionTriIds.Contains(t1)) || (!SelectionTriIds.Contains(t2))))
+			{
+				return false;
+			}
+			return FillGroups.Contains(GetGroup(t2));
+		});
+	}
+
+	// apply visibility filter
+	if (FilterProperties->VisibilityFilter != EMeshGroupPaintVisibilityType::None)
+	{
+		TArray<int32> ResultBuffer;
+		ApplyVisibilityFilter(InOutTriangles, TempROIBuffer, ResultBuffer);
+	}
+}
+
+void UMeshGroupPaintTool::GatherBrushMirrorTriangles(const FFrame3d& InBrushFrame, const double InBrushRadius, const int32 InSetGroupID, TArray<int32>& OutTriangles)
+{
+	OutTriangles.Reset();
+
+	// Mirror across the symmetry plane (local-space X = 0).
+	const FVector3d& InBrushPos = InBrushFrame.Origin;
+	const FVector3d MirrorPos(-InBrushPos.X, InBrushPos.Y, InBrushPos.Z);
+
+	// Seed with the triangle actually under the mirrored brush like the primary side does
+	const FVector3d BrushNormal = InBrushFrame.Z();
+	const FVector3d MirrorNormal(-BrushNormal.X, BrushNormal.Y, BrushNormal.Z);
+	const double Offset = FMath::Max(InBrushRadius, 1.0);
+	const FRay3d MirrorRay(MirrorPos + MirrorNormal * Offset, -MirrorNormal);
+
+	const int32 MirrorHitTID = ShouldFilterTrianglesBySelection() ?
+		Octree.FindNearestHitObject(MirrorRay, [this](int32 Tid) { return SelectionTriIds.Contains(Tid); }, 2.0 * Offset) :
+		Octree.FindNearestHitObject(MirrorRay, 2.0 * Offset);
+
+	// GroupFill paints the group of the mirrored label when one is defined for the label being set
+	int32 MirrorSetGroupID = InSetGroupID;
+	if (FilterProperties->SubToolType == EMeshGroupPaintInteractionType::GroupFill && IsPaintingLabel())
+	{
+		const FName SetLabel = LabelAdapter->GetValueFromGroup(InSetGroupID);
+		const FName MirrorSetLabel = SymmetryProperties->MirrorLabel(SetLabel);
+		if (MirrorSetLabel != SetLabel)
+		{
+			MirrorSetGroupID = LabelAdapter->GetGroupFromValue(MirrorSetLabel);
+		}
+	}
+
+	TSet<int32> MirrorROI;
+	GatherBrushAreaTriangles(MirrorHitTID, MirrorPos, MirrorNormal, InBrushRadius, MirrorSetGroupID, MirrorROI);
+
+	// Triangles the primary stroke already covers must not also be emitted as mirror triangles,
+	// or SyncMeshWithGroupBuffer would re-paint them with the mirrored label
+	OutTriangles.Reserve(MirrorROI.Num());
+	for (int32 MirrorTID : MirrorROI)
+	{
+		if (!TriangleROI.Contains(MirrorTID))
+		{
+			OutTriangles.Add(MirrorTID);
+		}
+	}
+}
+
+void UMeshGroupPaintTool::UpdateMirrorBrushIndicator()
+{
+	if (!MirrorBrushIndicator || !BrushIndicator)
+	{
+		return;
+	}
+
+	const bool bVisible = BrushIndicator->bVisible && SymmetryProperties->bEnableSymmetry;
+	MirrorBrushIndicator->bVisible = bVisible;
+	MirrorBrushIndicator->bDrawRadiusCircle = BrushIndicator->bDrawRadiusCircle;
+	if (!bVisible)
+	{
+		return;
+	}
+
+	// Mirror the hover frame across the fixed local symmetry plane (X = 0): reflect origin and normal.
+	const FFrame3d& HoverFrame = HoverStamp.LocalFrame;
+	FVector3d MirrorOrigin(-HoverFrame.Origin.X, HoverFrame.Origin.Y, HoverFrame.Origin.Z);
+	const FVector3d HoverNormal = HoverFrame.Z();
+	const FVector3d MirrorNormal(-HoverNormal.X, HoverNormal.Y, HoverNormal.Z);
+
+	// Project the mirrored point onto the surface so the disc sits on the mesh.
+	const FDynamicMesh3* SculptMesh = GetSculptMesh();
+	const double Offset = FMath::Max(GetCurrentBrushRadius(), 1.0);
+	const FRay3d Ray(MirrorOrigin + MirrorNormal * Offset, -MirrorNormal);
+	
+	const int32 HitTID = ShouldFilterTrianglesBySelection() ?
+		Octree.FindNearestHitObject(Ray, [this](int32 Tid) { return SelectionTriIds.Contains(Tid); }, 2.0 * Offset) :
+		Octree.FindNearestHitObject(Ray, 2.0 * Offset);
+	
+	if (SculptMesh->IsTriangle(HitTID))
+	{
+		FVector3d A, B, C;
+		SculptMesh->GetTriVertices(HitTID, A, B, C);
+		FVector3d FaceNormal = (B - A).Cross(C - A);
+		if (FaceNormal.Normalize())
+		{
+			MirrorOrigin -= FaceNormal.Dot(MirrorOrigin - A) * FaceNormal;
+		}
+	}
+
+	FTransform MirrorTransform = FFrame3d(MirrorOrigin, MirrorNormal).ToFTransform();
+	MirrorTransform *= (FTransform)CurTargetTransform;
+
+	MirrorBrushIndicator->Update(static_cast<float>(GetCurrentBrushRadius()), MirrorTransform, 1.0f - static_cast<float>(GetCurrentBrushFalloff()));
 }
 
 bool UMeshGroupPaintTool::UpdateStampPosition(const FRay& WorldRay)
@@ -626,39 +838,136 @@ bool UMeshGroupPaintTool::ApplyStamp()
 	return bUpdated;
 }
 
+FName UGroupPaintSymmetryProperties::MirrorLabel(const FName& InLabel) const
+{
+	const FName LeftFindRegex = *FString::Printf(TEXT("([^}]*)%s([^}]*)"), *LeftString);
+	const FName RightReplaceRegex = *FString::Printf(TEXT("$1%s$2"), *RightString);
 
+	const FName RightFindRegex = *FString::Printf(TEXT("([^}]*)%s([^}]*)"), *RightString);
+	const FName LeftReplaceRegex = *FString::Printf(TEXT("$1%s$2"), *LeftString);
 
+	const TArray MirrorFindReplaceExpressions({
+		FMirrorFindReplaceExpression(LeftFindRegex, RightReplaceRegex, EMirrorFindReplaceMethod::RegularExpression),
+		FMirrorFindReplaceExpression(RightFindRegex, LeftReplaceRegex, EMirrorFindReplaceMethod::RegularExpression)
+	});
+
+	TMap<FName, FName> MirroredLabels;
+	const auto FindReplaceFromEnd = [&MirroredLabels](const FName& InLabel, const FString& InFind, const FString& InReplace, FName& OutResult)
+	{
+		if (InLabel.IsNone() || InFind.IsEmpty() || InReplace.IsEmpty() || InReplace == InFind)
+		{
+			OutResult = NAME_None;
+			return true;
+		}
+	
+		if (const FName* Name = MirroredLabels.Find(InLabel))
+		{
+			OutResult = *Name;
+			return true;
+		}
+
+		const FString LabelString = InLabel.ToString();
+
+		const int32 ReplaceIndex = LabelString.Find(InFind, ESearchCase::CaseSensitive, ESearchDir::FromEnd);
+		if (ReplaceIndex != INDEX_NONE)
+		{
+			FString ReplaceLabel = LabelString;
+			ReplaceLabel.RemoveAt(ReplaceIndex, InFind.Len());
+			ReplaceLabel.InsertAt(ReplaceIndex, InReplace);
+
+			OutResult = *ReplaceLabel;
+			MirroredLabels.Add(InLabel, OutResult);
+			return true;
+		}
+
+		return false;
+	};
+
+	FName MirrorLabel;
+	if (!FindReplaceFromEnd(InLabel, LeftString, RightString, MirrorLabel) &&
+		!FindReplaceFromEnd(InLabel, RightString, LeftString, MirrorLabel))
+	{
+		MirrorLabel = UMirrorDataTable::GetMirrorName(InLabel, MirrorFindReplaceExpressions);
+	}
+
+	return MirrorLabel != NAME_None ? MirrorLabel : InLabel;
+}
 
 bool UMeshGroupPaintTool::SyncMeshWithGroupBuffer(FDynamicMesh3* Mesh)
 {
 	int NumModified = 0;
-	const int32 NumT = ROITriangleBuffer.Num();
-	// change update could be async here if we collected array of <idx,orig,new> and dispatched independenlty
-	for ( int32 k = 0; k < NumT; ++k)
+	const int32 NumTriangles = ROITriangleBuffer.Num();
+	const bool bPaintingLabel = IsPaintingLabel();
+
+	// Mirror-side labels ignore the brush op output: its filters test the unmirrored label, and MirrorLabel is not its own
+	// inverse, so a filtered-out pass-through value can't be mirrored back.
+	// Filter and target are evaluated in mirror space instead.
+	int32 MirrorTargetGroupID = INDEX_NONE, MirrorOnlyCurrentGroupID = INDEX_NONE;
+	bool bMirrorOnlyUngrouped = false;
+	if (bPaintingLabel && MirrorTriangleStartIndex < NumTriangles)
 	{
-		int TriIdx = ROITriangleBuffer[k];
-		const int32 CurGroupID = GetGroup(TriIdx);
-		if (FrozenGroups.Contains(CurGroupID))		// skip frozen groups
+		if (GetInEraseStroke())
+		{
+			MirrorTargetGroupID = GetMirroredLabelGroup(EraseBrushOpProperties->GetGroup());
+			if (EraseBrushOpProperties->bOnlyEraseCurrent)
+			{
+				MirrorOnlyCurrentGroupID = GetMirroredLabelGroup(EraseBrushOpProperties->GetCurrentGroupLambda());
+			}
+		}
+		else
+		{
+			MirrorTargetGroupID = GetMirroredLabelGroup(PaintBrushOpProperties->GetGroup());
+			bMirrorOnlyUngrouped = PaintBrushOpProperties->bOnlyPaintUngrouped;
+		}
+	}
+	
+	// change update could be async here if we collected array of <idx,orig,new> and dispatched independently
+	for (int32 Index = 0; Index < NumTriangles; ++Index)
+	{
+		const int32 TriID = ROITriangleBuffer[Index];
+		const int32 CurGroupID = GetGroup(TriID);
+		if (FrozenGroups.Contains(CurGroupID))	// skip frozen groups
 		{
 			continue;
 		}
 
-		if (ROIGroupBuffer[k] != CurGroupID)
+		int32 NewGroupID = ROIGroupBuffer[Index];
+		if (bPaintingLabel)
 		{
-			if (IsPaintingLabel())
+			if (Index < MirrorTriangleStartIndex)
 			{
-				ActiveLabelEditBuilder->SaveTriangle(TriIdx,
-					LabelAdapter->GetValueFromGroup(CurGroupID),
-					LabelAdapter->GetValueFromGroup(ROIGroupBuffer[k]));
+				if (NewGroupID != CurGroupID)
+				{
+					const FName CurLabel = LabelAdapter->GetValueFromGroup(CurGroupID);
+					const FName NewLabel = LabelAdapter->GetValueFromGroup(NewGroupID);
+					ActiveLabelEditBuilder->SaveTriangle(TriID, CurLabel, NewLabel);
+					SetGroup(TriID, NewGroupID, *Mesh);
+					NumModified++;
+				}	
 			}
 			else
 			{
-				ActiveGroupEditBuilder->SaveTriangle(TriIdx, CurGroupID, ROIGroupBuffer[k]);
+				const bool bFilteredOut = (MirrorOnlyCurrentGroupID != INDEX_NONE && CurGroupID != MirrorOnlyCurrentGroupID)
+					|| (bMirrorOnlyUngrouped && CurGroupID != 0);
+				NewGroupID = MirrorTargetGroupID;
+				if (!bFilteredOut && NewGroupID != CurGroupID)
+				{
+					const FName CurLabel = LabelAdapter->GetValueFromGroup(CurGroupID);
+					const FName NewLabelSym = LabelAdapter->GetValueFromGroup(NewGroupID);
+					ActiveLabelEditBuilder->SaveTriangle(TriID, CurLabel, NewLabelSym);
+					SetGroup(TriID, NewGroupID, *Mesh);
+					NumModified++;
+				}
 			}
-			
-			SetGroup(TriIdx, ROIGroupBuffer[k], *Mesh);
-			//ActiveVertexChange->UpdateVertexColor(VertIdx, OrigColor, NewColor);
-			NumModified++;
+		}
+		else
+		{
+			if (NewGroupID != CurGroupID)
+			{
+				ActiveGroupEditBuilder->SaveTriangle(TriID, CurGroupID, NewGroupID);
+				SetGroup(TriID, NewGroupID, *Mesh);
+				NumModified++;
+			}
 		}
 	}
 
@@ -742,8 +1051,18 @@ void UMeshGroupPaintTool::OnPolyLassoFinished(const FCameraPolyLasso& Lasso, boo
 		return;
 	}
 
+	TSet<int32> LassoTriangles = FaceSelection.AsSet();
+	if (ShouldFilterTrianglesBySelection())
+	{
+		LassoTriangles = LassoTriangles.Intersect(SelectionTriIds);
+		if (LassoTriangles.IsEmpty())
+		{
+			return;
+		}
+	}
+
 	const int32 SetGroupID = GetInEraseStroke() ? GetGroupToErase() : GetGroupToSet();
-	SetTrianglesToGroupID(FaceSelection.AsSet(), SetGroupID, GetInEraseStroke());
+	SetTrianglesToGroupID(LassoTriangles, SetGroupID, GetInEraseStroke());
 }
 
 
@@ -811,12 +1130,12 @@ void UMeshGroupPaintTool::ApplyVisibilityFilter(TSet<int32>& Triangles, TArray<i
 	}
 	
 	OutputBuffer.Reset();
-	ApplyVisibilityFilter(TempROIBuffer, OutputBuffer);
+	ApplyVisibilityFilter(ROIBuffer, OutputBuffer);
 
 	Triangles.Reset();
 	for (int32 tid : OutputBuffer)
 	{
-		TriangleROI.Add(tid);
+		Triangles.Add(tid);
 	}
 }
 
@@ -876,8 +1195,16 @@ int32 UMeshGroupPaintTool::FindHitSculptMeshTriangleConst(const FRay3d& LocalRay
 		return IndexConstants::InvalidID;
 	}
 
+	const bool bFilterToSelection = ShouldFilterTrianglesBySelection();
 	if (GetBrushCanHitBackFaces())
 	{
+		if (bFilterToSelection)
+		{
+			return Octree.FindNearestHitObject(LocalRay, [this](int32 Tid)
+			{
+				return SelectionTriIds.Contains(Tid);
+			});
+		}
 		return Octree.FindNearestHitObject(LocalRay);
 	}
 	else
@@ -887,8 +1214,12 @@ int32 UMeshGroupPaintTool::FindHitSculptMeshTriangleConst(const FRay3d& LocalRay
 		FViewCameraState StateOut;
 		GetToolManager()->GetContextQueriesAPI()->GetCurrentViewState(StateOut);
 		FVector3d LocalEyePosition(CurTargetTransform.InverseTransformPosition((FVector3d)StateOut.Position));
-		int HitTID = Octree.FindNearestHitObject(LocalRay,
-			[this, Mesh, &LocalEyePosition](int TriangleID) {
+		int HitTID = Octree.FindNearestHitObject(LocalRay, [this, Mesh, &LocalEyePosition, bFilterToSelection](int TriangleID)
+		{
+			if (bFilterToSelection && !SelectionTriIds.Contains(TriangleID))
+			{
+				return false;
+			}
 			FVector3d Normal, Centroid;
 			double Area;
 			Mesh->GetTriInfo(TriangleID, Normal, Area, Centroid);
@@ -976,7 +1307,10 @@ void UMeshGroupPaintTool::DrawHUD(FCanvas* Canvas, IToolsContextRenderAPI* Rende
 	// draw the group number for the group under the cursor
 	if (FilterProperties->bShowHitGroup)
 	{
-		int CursorHitTID = Octree.FindNearestHitObject(FRay3d(LocalEyePosition, Normalized(HoverStamp.LocalFrame.Origin - LocalEyePosition)));
+		const FRay3d CursorRay(LocalEyePosition, Normalized(HoverStamp.LocalFrame.Origin - LocalEyePosition));
+		int CursorHitTID = ShouldFilterTrianglesBySelection()
+			? Octree.FindNearestHitObject(CursorRay, [this](int32 Tid) { return SelectionTriIds.Contains(Tid); })
+			: Octree.FindNearestHitObject(CursorRay);
 		if (Mesh->IsTriangle(CursorHitTID))
 		{
 			FVector2D CursorPixelPos;
@@ -1030,6 +1364,8 @@ void UMeshGroupPaintTool::OnTick(float DeltaTime)
 
 	ConfigureIndicator(FilterProperties->BrushAreaMode == EMeshGroupPaintBrushAreaType::Volumetric);
 	SetIndicatorVisibility(bIsLasso == false);
+
+	UpdateMirrorBrushIndicator();
 
 	if (bHavePendingAction)
 	{
@@ -1510,9 +1846,40 @@ void UMeshGroupPaintTool::PrecomputeFilterData()
 	}
 }
 
+void UMeshGroupPaintTool::InitializeSelectionTriIds()
+{
+	SelectionTriIds.Reset();
+	
+	if (GeometrySelection.IsSet())
+	{
+		EnumerateSelectionTriangles(GeometrySelection.GetValue(), *GetSculptMesh(), [this](int32 TriangleID)
+		{
+			SelectionTriIds.Add(TriangleID);
+		});
+
+		DynamicMeshComponent->EnableSecondaryTriangleBuffers([this](const FDynamicMesh3*, int32 TriangleID)
+		{
+			return !SelectionTriIds.Contains(TriangleID);
+		});
+		
+		DynamicMeshComponent->SetSecondaryBuffersVisibility(!ShouldFilterTrianglesBySelection());
+	}
+}
+
+bool UMeshGroupPaintTool::ShouldFilterTrianglesBySelection() const
+{
+	return FilterProperties->bIsolateGeometrySelection && !SelectionTriIds.IsEmpty();
+}
+
 int32 UMeshGroupPaintTool::GetGroup(const int32 TriangleID) const
 {
 	return IsPaintingLabel() ? LabelAdapter->GetGroup(TriangleID) : ActiveGroupSet->GetGroup(TriangleID);
+}
+
+int32 UMeshGroupPaintTool::GetMirroredLabelGroup(const int32 GroupID) const
+{
+	const FName MirroredLabel = SymmetryProperties->MirrorLabel(LabelAdapter->GetValueFromGroup(GroupID));
+	return LabelAdapter->GetGroupFromValue(MirroredLabel);
 }
 
 void UMeshGroupPaintTool::SetGroup(const int32 TriangleID, const int32 GroupID, FDynamicMesh3& Mesh) const
@@ -1594,6 +1961,7 @@ void UMeshGroupPaintTool::UpdateActiveGroupLayer()
 	}
 	
 	FilterProperties->bPaintingLabels = IsPaintingLabel();
+	SymmetryProperties->bPaintingLabels = FilterProperties->bPaintingLabels;
 
 	// need to reset everything here...
 	FrozenGroups.Reset();

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 	DistanceFieldAtlas.cpp
@@ -25,8 +26,12 @@
 #include "ObjectCacheContext.h"
 #include "RenderGraphUtils.h"
 #include "Rendering/NaniteResources.h"
+#include "DistanceFieldMipPack.h"
+#include "DistanceFieldMipPackCodec.h"
+#include "Misc/ScopeRWLock.h"
 
 #if WITH_EDITOR
+#include "Compression/OodleDataCompression.h"
 #include "DerivedDataCacheInterface.h"
 #include "DerivedDataCacheKey.h"
 #include "StaticMeshCompiler.h"
@@ -127,6 +132,13 @@ static TAutoConsoleVariable<bool> CVarDistanceFieldsEstimate(
 	ECVF_ReadOnly
 ); 
 
+// Mesh distance field mips cooked in a packed, lossless form (DistanceFieldMipPack.h).
+static TAutoConsoleVariable<int32> CVarDistanceFieldPackedMips(
+	TEXT("r.DistanceFields.PackedMips"),
+	0,
+	TEXT("1: the cook writes each mesh distance field mip in a packed, lossless form (one bit per cell for the indirection table, the bricks' shared planes as copies, every other voxel as a prediction residual; DistanceFieldMipPackCodec.h) that the container's compressor codes several times smaller. A cooked game restores the exact bytes: the always-loaded mip as its package loads, a streamed mip when its read completes, before the upload. 0 (default): raw mips, as before. Read by the cook; a cooked game reads either form."),
+	ECVF_ReadOnly);
+
 TGlobalResource<FLandscapeTextureAtlas> GHeightFieldTextureAtlas(FLandscapeTextureAtlas::SAT_Height);
 TGlobalResource<FLandscapeTextureAtlas> GHFVisibilityTextureAtlas(FLandscapeTextureAtlas::SAT_Visibility);
 
@@ -157,6 +169,15 @@ void AppendDistanceFieldConstantsToClassSchema(FAppendToClassSchemaContext& Cont
 	Context.Update(&PerMeshMax, sizeof(PerMeshMax));
 	Context.Update(&VoxelDensity, sizeof(VoxelDensity));
 	Context.Update(VersionString.GetData(), VersionString.Len() * sizeof(VersionString[0]));
+
+	// Packed mips change the cooked bytes, so they key the class schema, only when on
+	// (a cook with the switch off keeps the unchanged schema)
+	const int32 PackedMips = CVarDistanceFieldPackedMips.GetValueOnAnyThread();
+	if (PackedMips != 0)
+	{
+		const uint32 PackKey[3] = { uint32(PackedMips), DistanceFieldMipPackCodec::Version, DistanceFieldMipPackCodec::EncoderRevision };
+		Context.Update(PackKey, sizeof(PackKey));
+	}
 }
 
 FString BuildDistanceFieldDerivedDataKey(const FString& InMeshKey)
@@ -385,11 +406,218 @@ FDistanceFieldVolumeData::FDistanceFieldVolumeData() :
 	Id = NextDistanceFieldVolumeDataId++;
 }
 
+// Mesh distance field mips cooked in a packed, lossless form (DistanceFieldMipPack.h,
+// DistanceFieldMipPackCodec.h). The cook (r.DistanceFields.PackedMips 1) writes the packed mips; every load recognises a
+// packed always-loaded mip from its bytes and restores it, the streaming restores a packed streamed mip before its upload.
+namespace UE::DistanceFieldMipPack
+{
+	namespace Private
+	{
+		static DistanceFieldMipPackCodec::FMipShape ShapeOf(const FSparseDistanceFieldMip& Mip)
+		{
+			DistanceFieldMipPackCodec::FMipShape Shape;
+			const bool bValid = Mip.IndirectionDimensions.X > 0 && Mip.IndirectionDimensions.Y > 0 && Mip.IndirectionDimensions.Z > 0
+				&& Mip.NumDistanceFieldBricks >= 0;
+			Shape.SizeX = bValid ? uint32(Mip.IndirectionDimensions.X) : 0;
+			Shape.SizeY = bValid ? uint32(Mip.IndirectionDimensions.Y) : 0;
+			Shape.SizeZ = bValid ? uint32(Mip.IndirectionDimensions.Z) : 0;
+			Shape.NumBricks = bValid ? uint32(Mip.NumDistanceFieldBricks) : 0;
+			return Shape;
+		}
+
+		// The volume data loaded with a packed always-loaded mip (HasPackedMips). Ids are never reused, so entries of
+		// unloaded meshes are only a few stale bytes.
+		static FRWLock PackedVolumesLock;
+		static TSet<uint64> PackedVolumes;
+
+		// A packed always-loaded mip, as loaded, back to its raw bytes (the GPU upload and every reader see the raw mip).
+		static void UnpackAlwaysLoadedMip(FDistanceFieldVolumeData& Data)
+		{
+			const FSparseDistanceFieldMip& Mip = Data.Mips[DistanceField::NumMips - 1];
+			if (!IsPacked(Mip, Data.AlwaysLoadedMip.GetData(), Data.AlwaysLoadedMip.Num()))
+			{
+				return;
+			}
+			TArray<uint8> Raw;
+			Raw.SetNumUninitialized(int32(RawSize(Mip)));
+			if (!Unpack(Mip, Data.AlwaysLoadedMip.GetData(), Data.AlwaysLoadedMip.Num(), Raw.GetData(), Raw.Num()))
+			{
+				UE_LOGF(LogStaticMesh, Error, "Distance field of '%ls': the packed always-loaded mip does not decode; the mesh has no distance field at that mip.", *Data.AssetName.ToString());
+			}
+			Data.AlwaysLoadedMip = MoveTemp(Raw);
+			FWriteScopeLock Lock(PackedVolumesLock);
+			PackedVolumes.Add(Data.GetId());
+		}
+
+#if WITH_EDITOR
+		// The cook's ranking of a mip's candidate packings: their size after the container's compressor (each 64 KiB
+		// block alone, Oodle's default compressor) at a fast level, which ranks the candidates as the package's own level does.
+		static uint64_t CookCost(const uint8_t* Data, uint64_t Size, void* /*Context*/)
+		{
+			constexpr int64 BlockBytes = 65536;
+			TArray<uint8> Compressed;
+			Compressed.SetNumUninitialized(int32(FOodleDataCompression::CompressedBufferSizeNeeded(BlockBytes)));
+			uint64_t Total = 0;
+			for (uint64_t Start = 0; Start < Size; Start += BlockBytes)
+			{
+				const int64 Count = int64(FMath::Min<uint64_t>(BlockBytes, Size - Start));
+				const int64 Bytes = FOodleDataCompression::Compress(Compressed.GetData(), Compressed.Num(), Data + Start, Count,
+					FOodleDataCompression::ECompressor::Kraken, FOodleDataCompression::ECompressionLevel::VeryFast);
+				Total += uint64_t(Bytes > 0 && Bytes < Count ? Bytes : Count);
+			}
+			return Total;
+		}
+
+		// Packs one raw mip into Packed; false keeps it raw (the codec found no gain, or not the builder's layout).
+		static bool PackMip(const FSparseDistanceFieldMip& Mip, const uint8* Raw, int64 RawBytes, TArray<uint8>& Packed)
+		{
+			const DistanceFieldMipPackCodec::FMipShape Shape = ShapeOf(Mip);
+			if (Shape.SizeX == 0 || RawBytes != int64(DistanceFieldMipPackCodec::RawBytes(Shape)) || !Raw)
+			{
+				return false;
+			}
+			const uint64 Capacity = DistanceFieldMipPackCodec::MaxPackedBytes(Shape);
+			if (Capacity > uint64(MAX_int32))
+			{
+				return false;
+			}
+			Packed.SetNumUninitialized(int32(Capacity));
+			const DistanceFieldMipPackCodec::FEncodeResult Result = DistanceFieldMipPackCodec::Encode(Raw, uint64(RawBytes), Shape,
+				Packed.GetData(), uint64(Packed.Num()), -1, &CookCost, nullptr);
+			if (Result.PackedSize == 0)
+			{
+				Packed.Reset();
+				return false;
+			}
+			Packed.SetNum(int32(Result.PackedSize), EAllowShrinking::Yes);
+			return true;
+		}
+
+		// The cooked form with packed mips: the same fields in the same order as Serialize, with each mip packed (or kept
+		// raw where the codec declines) and the mip headers' BulkOffset/BulkSize describing the packed StreamableMips.
+		// The in-memory volume data is not changed. False when the streamed mips are not where the headers say (the
+		// caller then writes the raw form).
+		static bool SerializePacked(FDistanceFieldVolumeData& Data, FArchive& Ar, UObject* Owner)
+		{
+			const int64 StreamableBytes = Data.StreamableMips.GetBulkDataSize();
+			TStaticArray<FSparseDistanceFieldMip, DistanceField::NumMips> Mips = Data.Mips;
+			TArray<uint8> Streamable;
+			bool bLayoutOk = true;
+			{
+				const uint8* Source = StreamableBytes > 0 ? static_cast<const uint8*>(Data.StreamableMips.LockReadOnly()) : nullptr;
+				for (int32 MipIndex = 0; MipIndex < DistanceField::NumMips - 1 && bLayoutOk; ++MipIndex)
+				{
+					FSparseDistanceFieldMip& Mip = Mips[MipIndex];
+					if (Mip.BulkSize == 0)
+					{
+						continue;
+					}
+					if (!Source || int64(Mip.BulkOffset) + int64(Mip.BulkSize) > StreamableBytes)
+					{
+						bLayoutOk = false;
+						break;
+					}
+					const uint8* Raw = Source + Mip.BulkOffset;
+					const int32 Offset = Streamable.Num();
+					TArray<uint8> Packed;
+					if (PackMip(Mip, Raw, int64(Mip.BulkSize), Packed))
+					{
+						Streamable.Append(Packed);
+					}
+					else
+					{
+						Streamable.Append(Raw, int32(Mip.BulkSize));
+					}
+					Mip.BulkOffset = uint32(Offset);
+					Mip.BulkSize = uint32(Streamable.Num() - Offset);
+				}
+				if (Source)
+				{
+					Data.StreamableMips.Unlock();
+				}
+			}
+			if (!bLayoutOk)
+			{
+				return false;
+			}
+			TArray<uint8> AlwaysLoaded;
+			if (!PackMip(Data.Mips[DistanceField::NumMips - 1], Data.AlwaysLoadedMip.GetData(), Data.AlwaysLoadedMip.Num(), AlwaysLoaded))
+			{
+				AlwaysLoaded = Data.AlwaysLoadedMip;
+			}
+			// The linker writes a bulk payload when the bulk data is serialized (FLinkerSave::SerializeBulkData), so a
+			// local bulk data with StreamableMips' flags serializes like it.
+			FByteBulkData PackedStreamable;
+			PackedStreamable.Lock(LOCK_READ_WRITE);
+			void* Dest = PackedStreamable.Realloc(Streamable.Num());
+			if (Streamable.Num() > 0)
+			{
+				FMemory::Memcpy(Dest, Streamable.GetData(), Streamable.Num());
+			}
+			PackedStreamable.Unlock();
+			PackedStreamable.ResetBulkDataFlags(Data.StreamableMips.GetBulkDataFlags());
+			Ar << Data.LocalSpaceMeshBounds << Data.bMostlyTwoSided << Mips << AlwaysLoaded;
+			PackedStreamable.Serialize(Ar, Owner, 0);
+			return true;
+		}
+#endif
+	}
+
+	int64 RawSize(const FSparseDistanceFieldMip& Mip)
+	{
+		return int64(DistanceFieldMipPackCodec::RawBytes(Private::ShapeOf(Mip)));
+	}
+
+	bool IsPacked(const FSparseDistanceFieldMip& Mip, const uint8* Data, int64 Size)
+	{
+		return Size > 0 && DistanceFieldMipPackCodec::IsPacked(Data, uint64(Size), Private::ShapeOf(Mip));
+	}
+
+	bool Unpack(const FSparseDistanceFieldMip& Mip, const uint8* Data, int64 Size, uint8* Out, int64 OutSize)
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(DistanceFields.UnpackMip);
+		if (!Out || OutSize != RawSize(Mip) || OutSize <= 0)
+		{
+			return false;
+		}
+		const bool bOk = Size > 0 && DistanceFieldMipPackCodec::Decode(Data, uint64(Size), Private::ShapeOf(Mip), Out, uint64(OutSize));
+		if (!bOk)
+		{
+			// an empty mip: every cell without a brick (0xFFFFFFFF), the bricks far from any surface
+			FMemory::Memset(Out, 0xFF, OutSize);
+		}
+		return bOk;
+	}
+
+	bool HasPackedMips(uint64 VolumeDataId)
+	{
+		FReadScopeLock Lock(Private::PackedVolumesLock);
+		return Private::PackedVolumes.Contains(VolumeDataId);
+	}
+}
+
 void FDistanceFieldVolumeData::Serialize(FArchive& Ar, UObject* Owner)
 {
 	// Note: this is derived data, no need for versioning (bump the DDC guid)
+#if WITH_EDITOR
+	// The cook writes packed mips when r.DistanceFields.PackedMips is on. The save's
+	// harvesting pass (an object reference collector: it skips bulk data and keeps no bytes) gets the raw form, so each
+	// package's mips are packed once, for the linker that writes them.
+	if (Ar.IsCooking() && Ar.IsSaving() && !Ar.IsObjectReferenceCollector() && IsValid()
+		&& CVarDistanceFieldPackedMips.GetValueOnAnyThread() != 0
+		&& UE::DistanceFieldMipPack::Private::SerializePacked(*this, Ar, Owner))
+	{
+		return;
+	}
+#endif
 	Ar << LocalSpaceMeshBounds << bMostlyTwoSided << Mips << AlwaysLoadedMip;
 	StreamableMips.Serialize(Ar, Owner, 0);
+
+	// A packed always-loaded mip is restored to its raw bytes as it loads
+	if (Ar.IsLoading())
+	{
+		UE::DistanceFieldMipPack::Private::UnpackAlwaysLoadedMip(*this);
+	}
 }
 
 int32 GUseAsyncDistanceFieldBuildQueue = 1;
@@ -1383,7 +1611,7 @@ uint32 FLandscapeTextureAtlas::CalculateDownSampleLevel(uint32 SizeX, uint32 Siz
 	return MaxDownSampleLevel;
 }
 
-void FLandscapeTextureAtlas::UpdateAllocations(FRDGBuilder& GraphBuilder, ERHIFeatureLevel::Type InFeatureLevel)
+void FLandscapeTextureAtlas::UpdateAllocations(FRDGBuilder& GraphBuilder, EShaderPlatform InShaderPlatform)
 {
 	// Mask should be set in FSceneRenderer::PrepareDistanceFieldScene before calling this
 	check(GraphBuilder.RHICmdList.GetGPUMask() == FRHIGPUMask::All());
@@ -1515,7 +1743,7 @@ void FLandscapeTextureAtlas::UpdateAllocations(FRDGBuilder& GraphBuilder, ERHIFe
 
 		if (SubAllocType == SAT_Height)
 		{
-			TShaderMapRef<FUploadHeightFieldToAtlasCS> ComputeShader(GetGlobalShaderMap(InFeatureLevel));
+			TShaderMapRef<FUploadHeightFieldToAtlasCS> ComputeShader(GetGlobalShaderMap(InShaderPlatform));
 			for (int32 Idx = 0; Idx < PendingUploads.Num(); ++Idx)
 			{
 				typename FUploadHeightFieldToAtlasCS::FParameters* Parameters = GraphBuilder.AllocParameters<typename FUploadHeightFieldToAtlasCS::FParameters>();
@@ -1526,7 +1754,7 @@ void FLandscapeTextureAtlas::UpdateAllocations(FRDGBuilder& GraphBuilder, ERHIFe
 		}
 		else
 		{
-			TShaderMapRef<FUploadVisibilityToAtlasCS> ComputeShader(GetGlobalShaderMap(InFeatureLevel));
+			TShaderMapRef<FUploadVisibilityToAtlasCS> ComputeShader(GetGlobalShaderMap(InShaderPlatform));
 			for (int32 Idx = 0; Idx < PendingUploads.Num(); ++Idx)
 			{
 				typename FUploadVisibilityToAtlasCS::FParameters* Parameters = GraphBuilder.AllocParameters<typename FUploadVisibilityToAtlasCS::FParameters>();
@@ -1541,7 +1769,7 @@ void FLandscapeTextureAtlas::UpdateAllocations(FRDGBuilder& GraphBuilder, ERHIFe
 void FLandscapeTextureAtlas::UpdateAllocations(FRHICommandListImmediate& RHICmdList, ERHIFeatureLevel::Type InFeatureLevel)
 {
 	FRDGBuilder GraphBuilder(RHICmdList);
-	UpdateAllocations(GraphBuilder, InFeatureLevel);
+	UpdateAllocations(GraphBuilder, GShaderPlatformForFeatureLevel[InFeatureLevel]);
 	GraphBuilder.Execute();
 }
 

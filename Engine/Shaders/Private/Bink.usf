@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "/Engine/Private/Common.ush"
 
@@ -50,10 +51,11 @@ float4 BinkDrawYCbCr(noperspective float4 UV : TEXCOORD0) : SV_Target0
 #if ALPHA
 	p.w = tex3.Sample( samp3, UV.xy ).r;
 #endif
-	p *= consta;
 #if SRGB
 	p.xyz = p.xyz * (p.xyz * (p.xyz * 0.305306011 + 0.682171111) + 0.012522878);
 #endif
+	// the constant alpha goes on after the sRGB decode: a multiplied color is not an sRGB-encoded value
+	p *= consta;
 	return p;
 }
 
@@ -93,6 +95,12 @@ float4 BinkDrawICtCp(noperspective float4 UV : TEXCOORD0) : SV_Target0
 	p.xyz /= p.xyz+1;
 	p.xyz *= hdr.z;
 #endif
+
+	// color conversion (FBinkTextures::SetHDRSettings): hdr.w 0 = the Bink's colors as stored (Rec.2020),
+	//   1 = Rec.2020 to Rec.709, -1 = Rec.709 to Rec.2020 (a Bink made from Rec.709 colors)
+	float3 to709 = float3(dot(p.xyz, float3(1.660491, -0.587641, -0.072850)), dot(p.xyz, float3(-0.124550, 1.132900, -0.008349)), dot(p.xyz, float3(-0.018151, -0.100579, 1.118730)));
+	float3 to2020 = float3(dot(p.xyz, float3(0.627404, 0.329283, 0.043313)), dot(p.xyz, float3(0.069097, 0.919540, 0.011362)), dot(p.xyz, float3(0.016391, 0.088013, 0.895595)));
+	p.xyz += saturate(hdr.w) * (to709 - p.xyz) + saturate(-hdr.w) * (to2020 - p.xyz);
 
 #if ST2084
 	// Convert into PQ space

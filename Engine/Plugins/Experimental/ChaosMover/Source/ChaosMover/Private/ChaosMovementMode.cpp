@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "ChaosMover/ChaosMovementMode.h"
 
@@ -6,6 +7,7 @@
 #include "ChaosMover/ChaosMoverLog.h"
 #if WITH_EDITOR
 #include "ChaosMover/Backends/ChaosMoverBackend.h"
+#include "ChaosMover/Backends/ChaosMoverBackendComponent.h"
 #include "Internationalization/Text.h"
 #include "Misc/DataValidation.h"
 #include "MoverComponent.h"
@@ -35,13 +37,9 @@ void UChaosMovementMode::SetSimulation(UChaosMoverSimulation* InSimulation)
 
 void UChaosMovementMode::CollectSimulationInterfaces(FChaosMoverSimulationInterfaceCache& OutCache)
 {
-	if (IChaosPreSimulationTickInterface* PreSim = Cast<IChaosPreSimulationTickInterface>(this))
+	if (IChaosMoverSimulationTickInterface* SimTick = Cast<IChaosMoverSimulationTickInterface>(this))
 	{
-		OutCache.PreSimInterfaces.AddUnique(PreSim);
-	}
-	if (IChaosPostSimulationTickInterface* PostSim = Cast<IChaosPostSimulationTickInterface>(this))
-	{
-		OutCache.PostSimInterfaces.AddUnique(PostSim);
+		OutCache.SimTickInterfaces.AddUnique(SimTick);
 	}
 }
 

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -6,6 +7,7 @@
 
 #include "AutoRTFM/Defines.h"
 #include "AutoRTFM/Task.h"
+#include "BuildMacros.h"
 #include "CallNest.h"
 #include "IntrusivePool.h"
 #include "Pool.h"
@@ -14,6 +16,8 @@
 #include "ThreadID.h"
 #include "Transaction.h"
 #include "Utils.h"
+
+#include <atomic>
 
 namespace AutoRTFM
 {
@@ -186,7 +190,7 @@ public:
 private:
 	struct FAutoCommitOnException;
 
-	UE_AUTORTFM_API static FContext* Instance;
+	UE_AUTORTFM_API static std::atomic<FContext*> Instance;
 
 	FContext()
 	{

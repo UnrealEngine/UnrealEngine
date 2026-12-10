@@ -1,8 +1,44 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
+#include "CoreTypes.h"
+
+class FMaterial;
+class FMaterialShaderMapId;
+
+/**
+ * Late shader registration (EnableLateShaderRegistration): when ShaderMapId lacks the late Type, queues the material to
+ * recompile with a fresh id and returns true. A material without a UMaterialInterface cannot be recompiled from here and
+ * goes without the type. Only ask for types the material caches. Defined for shader, pipeline and vertex factory types.
+ */
+template<typename RegisteredType>
+bool QueueRecompileIfMissingLateType(const FMaterialShaderMapId& ShaderMapId, const FMaterial* Material, const RegisteredType* Type);
+
+namespace UE::MaterialInterface::Private
+{
+	/** Should we use the new translator or not, controlled by bOverridden and bEnableRestrictiveMaterialMode / r.Material.Translator.EnableNew as to if bIsEnabled is used. */
+	bool ShouldUseNewTranslator(bool bOverridden, bool bIsEnabled);
+} //namespace UE::MaterialInterface::Private
+
 #if WITH_EDITOR
+/** Drops cached material shader map layouts, keeping them alive for existing shader maps. */
+void RetireMaterialShaderMapLayouts();
+int32 GetNumRetiredMaterialShaderMapLayouts();
+
+/** Queues a material whose shader map predates a late type it is asked for; at most once per material per batch. Any thread. */
+void QueueLateShaderMaterialRecompile(const FMaterial* Material);
+
+/** Starts a new batch: materials may be queued once more. Call when late types arrive. */
+void ResetLateShaderMaterialRecompiles();
+
+/** Recompiles the special engine materials, which the renderer falls back to, and waits for them. Game thread. */
+void RecompileSpecialEngineMaterialsForLateTypes();
+
+/** Recompiles queued materials. Game thread, once per frame. Returns the number recompiled. */
+int32 ProcessLateShaderMaterialRecompiles();
+
 #include "Containers/Array.h"
 #include "Containers/ArrayView.h"
 #include "Containers/UnrealString.h"
@@ -33,6 +69,9 @@ void RecordMaterialDependenciesForCook(UE::Cook::FCookEventContext CookContext,
 
 /** Record the cook dependencies that apply to every UMaterialInterface. */
 void HashMaterialStaticClassDependenciesForCook(FAppendToClassSchemaContext& Context);
+
+/** Warn that a material or material function dropped expressions on load because their class could not be found. */
+void LogDroppedMaterialExpressions(const UObject* Owner, int32 NumDropped);
 
 /**
  * A copy of the fields saved from an FMaterialResourceForCooking that includes only the data necessary for
@@ -116,11 +155,53 @@ namespace UE::MaterialTranslatorUtils
 	// separated by periods (for "Identifier.x", OutCompoundTokens would include "x").
 	const TCHAR* FindHlslIdentifierInCode(const TCHAR*& Code, const TCHAR* Identifier, TArray<FStringView>& OutCompoundTokens);
 
+	// A scene-texture reference found while scanning a custom HLSL body for inline scene-texture helper calls.
+	struct FCustomHLSLSceneTextureRef
+	{
+		// Helper id couldn't be resolved statically: force NEEDS_SCENE_TEXTURES on without marking any id used.
+		bool bForceNeedsSceneTextures = false;
+		bool bIsUserSceneTexture = false;
+		ESceneTextureId SceneTextureId = PPI_SceneColor;   // valid when !bForceNeedsSceneTextures && !bIsUserSceneTexture
+		FName UserSceneTexture;                            // valid when bIsUserSceneTexture
+
+		bool operator==(const FCustomHLSLSceneTextureRef& Other) const
+		{
+			if (bForceNeedsSceneTextures != Other.bForceNeedsSceneTextures)
+			{
+				return false;
+			}
+			if (bForceNeedsSceneTextures)
+			{
+				return true; // all force-needs refs are equivalent
+			}
+			if (bIsUserSceneTexture != Other.bIsUserSceneTexture)
+			{
+				return false;
+			}
+			return bIsUserSceneTexture
+				? UserSceneTexture == Other.UserSceneTexture
+				: SceneTextureId == Other.SceneTextureId;
+		}
+	};
+
 	// Fixup for SceneTexture and UserSceneTexture inputs to custom HLSL. See implementation for more info.
-	FString CustomExpressionSceneTextureInputFixup(const UMaterialExpressionCustom* Custom, const TCHAR* Code, TArray<int8>& OutSceneTextureInfo);
+	// OutScannedSceneTextureRefs receives inline scene-texture helper calls found in the (pre-fixup) Code.
+	FString CustomExpressionSceneTextureInputFixup(
+		const UMaterialExpressionCustom* Custom,
+		const TCHAR* Code,
+		TArray<int8>& OutSceneTextureInfo,
+		TArray<FCustomHLSLSceneTextureRef>& OutScannedSceneTextureRefs);
 	
 	// Check for whether development feature with the given name should be enabled (currently just used for editor Selection Color).
 	bool IsDevelopmentFeatureEnabled(const FName& FeatureName, EShaderPlatform Platform, UMaterial* Material);
+
+	// Some root-node material inputs used to support an inline editable constant (FMaterialInput::UseConstant /
+	// Constant). That was removed but stale data can still be serialized in materials that have not been re-saved.
+	// Material translation must ignore the inline constant for these properties so the leftover data is not pulled in.
+	inline bool IsValidPropertyForInlineConst(const EMaterialProperty InProp)
+	{
+		return InProp != MP_WorldPositionOffset && InProp != MP_Anisotropy && InProp != MP_PixelDepthOffset && InProp != MP_Displacement;
+	}
 
 
 } // namespace UE::MaterialTranslatorUtils

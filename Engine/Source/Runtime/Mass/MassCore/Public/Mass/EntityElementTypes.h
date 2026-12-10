@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -81,7 +82,7 @@ namespace UE::Mass
 	template<>
 	inline bool IsA<FMassElement>(const UStruct* Struct)
 	{
-		// @todo check that it's not any of the directly inherited types (that are "abstract" in their nature until inherited from themselves). 
+		// @todo check that it's not any of the directly inherited types (that are "abstract" in their nature until inherited from themselves).
 		return Struct && Struct->IsChildOf(FMassElement::StaticStruct());
 	}
 

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -172,8 +173,13 @@ private:
 
 private:
 	
-	/** The style of the progress bar */
-	const FProgressBarStyle* Style;
+	/**
+	 * The style of the progress bar.
+	 * Owned by value (not a borrowed pointer) so it cannot dangle if the owning UProgressBar - which
+	 * supplies &WidgetStyle via SetStyle() - is garbage-collected while this Slate widget is still
+	 * retained and painted by an invalidation root. See FORT-1096496.
+	 */
+	FProgressBarStyle Style;
 
 	/** The text displayed over the progress bar */
 	TSlateAttribute< TOptional<float> > Percent;

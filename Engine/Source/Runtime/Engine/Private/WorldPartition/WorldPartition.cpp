@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 	WorldPartition.cpp: UWorldPartition implementation
@@ -39,6 +40,7 @@
 #include "HAL/FileManager.h"
 #include "LevelEditorViewport.h"
 #include "ScopedTransaction.h"
+#include "Misc/TransactionObjectEvent.h"
 #include "LocationVolume.h"
 #include "Engine/ExternalObjectAndActorDependencyGatherer.h"
 #include "Engine/LevelScriptBlueprint.h"
@@ -507,13 +509,20 @@ void UWorldPartition::PrepareEditorGameWorld()
 
 void UWorldPartition::ShutdownEditorGameWorld()
 {
-	// No check here since CancelPIE can be called after PrePIEEnded
+	// ShutdownEditorGameWorld clears the bForceExternalActorLevelReferenceForPIE flags using the list RuntimeHash->EditorAlwaysLoadedActor, but
+	// FlushStreaming() will empty that list right below. So this step must be done before the flush.
 	if (bIsPIE)
 	{
-		// ShutdownEditorGameWorld clears the bForceExternalActorLevelReferenceForPIE flags using the list RuntimeHash->EditorAlwaysLoadedActor, but
-		// FlushStreaming() will empty that list right below. So this step must be done before the flush.
 		RuntimeHash->ShutdownEditorGameWorld();
-		FlushStreaming();
+	}
+
+	// Flush streaming for both PIE and Standalone (-game) teardown so that a
+	// subsequent Initialize (e.g. a Standalone LevelInstance being streamed out
+	// and back in) does not hit check(!StreamingPolicy) in GenerateContainerStreaming.
+	FlushStreaming();
+
+	if (bIsPIE)
+	{
 		ExternalDataLayerManager->ShutdownEditorGameWorld();
 		OnShutdownEditorGameWorldForPIE.Broadcast(this);
 		bIsPIE = false;
@@ -539,16 +548,34 @@ bool UWorldPartition::CanEditChange(const FProperty* InProperty) const
 	return true;
 }
 
+void UWorldPartition::PostTransacted(const FTransactionObjectEvent& TransactionEvent)
+{
+	Super::PostTransacted(TransactionEvent);
+
+	// Undo and redo only restore the flag, so the actor descs and always loaded actors must follow it as in SetEnableStreaming
+	if (IsInitialized() && TransactionEvent.GetEventType() == ETransactionObjectEventType::UndoRedo && TransactionEvent.GetChangedProperties().Contains(GET_MEMBER_NAME_CHECKED(UWorldPartition, bEnableStreaming)))
+	{
+		OnEnableStreamingChanged();
+	}
+
+	// Undo and redo only restore the runtime hash pointer, so listeners must be told as in SetRuntimeHashClass
+	if (TransactionEvent.GetEventType() == ETransactionObjectEventType::UndoRedo && TransactionEvent.GetChangedProperties().Contains(GET_MEMBER_NAME_CHECKED(UWorldPartition, RuntimeHash)))
+	{
+		WorldPartitionChangedEvent.Broadcast(GetWorld());
+	}
+}
+
 void UWorldPartition::PostEditChangeChainProperty(FPropertyChangedChainEvent& PropertyChangedEvent)
 {
 	Super::PostEditChangeChainProperty(PropertyChangedEvent);
 
 	static FName NAME_RuntimeCellsTransformerStack("RuntimeCellsTransformerStack");
+	static const FProperty* RuntimeCellsTransformerStackProperty = UWorldPartition::StaticClass()->FindPropertyByName(NAME_RuntimeCellsTransformerStack);
 	FName PropertyName = PropertyChangedEvent.Property ? PropertyChangedEvent.Property->GetFName() : NAME_None;
 
 	if (PropertyName == GET_MEMBER_NAME_CHECKED(FRuntimeCellTransformerInstance, Class))
 	{
-		int32 TransformerIndex = PropertyChangedEvent.GetArrayIndex(NAME_RuntimeCellsTransformerStack.ToString());
+		int32 TransformerIndex = PropertyChangedEvent.GetArrayIndex(RuntimeCellsTransformerStackProperty);
 		check(RuntimeCellsTransformerStack.IsValidIndex(TransformerIndex));
 
 		FRuntimeCellTransformerInstance& TransformerInstance = RuntimeCellsTransformerStack[TransformerIndex];
@@ -1099,8 +1126,7 @@ void UWorldPartition::OnPostBugItGoCalled(const FVector& Loc, const FRotator& Ro
 
 		if (IWorldPartitionEditorModule::Get().GetEnableLoadingInEditor())
 		{
-			UWorldPartitionEditorLoaderAdapter* EditorLoaderAdapter = CreateEditorLoaderAdapter<FLoaderAdapterShape>(World, LoadCellsBox, TEXT("BugItGo"));
-			EditorLoaderAdapter->GetLoaderAdapter()->Load();
+			CreateLoadedEditorRegion(LoadCellsBox, /*bInUserCreated=*/false, LOCTEXT("BugItGoRegionLabel", "BugItGo"));
 		}
 
 		if (WorldPartitionEditor)
@@ -1625,6 +1651,80 @@ void UWorldPartition::SetEnableStreaming(bool bInEnableStreaming)
 		bEnableStreaming = bInEnableStreaming;
 		OnEnableStreamingChanged();
 	}
+}
+
+bool UWorldPartition::CanChangeSetup(FText& OutReason) const
+{
+	const UWorld* OuterWorld = GetTypedOuter<UWorld>();
+
+	// The editor only changes the World Partition setup of an editor world, and not while playing
+	if (!OuterWorld || OuterWorld->WorldType != EWorldType::Editor)
+	{
+		OutReason = FText::Format(LOCTEXT("SetupChangeNotEditorWorld", "World '{0}' isn't an editor world; only an editor world's World Partition setup can be changed."), FText::FromString(GetNameSafe(OuterWorld)));
+		return false;
+	}
+
+	if (GEngine)
+	{
+		for (const FWorldContext& WorldContext : GEngine->GetWorldContexts())
+		{
+			if (WorldContext.WorldType == EWorldType::PIE)
+			{
+				OutReason = LOCTEXT("SetupChangeDuringPIE", "World Partition setup can't be changed during Play In Editor.");
+				return false;
+			}
+		}
+	}
+
+	if (!IsInitialized())
+	{
+		OutReason = FText::Format(LOCTEXT("SetupChangeNotInitialized", "The World Partition of world '{0}' is not initialized."), FText::FromString(OuterWorld->GetName()));
+		return false;
+	}
+
+	return true;
+}
+
+bool UWorldPartition::CanEnableStreaming(FText& OutReason) const
+{
+	if (!SupportsStreaming())
+	{
+		OutReason = FText::Format(LOCTEXT("StreamingNotSupported", "The world settings of '{0}' don't support World Partition streaming."), FText::FromString(GetNameSafe(GetTypedOuter<UWorld>())));
+		return false;
+	}
+
+	return true;
+}
+
+void UWorldPartition::SetRuntimeHashClass(const UClass* InRuntimeHashClass)
+{
+	FText Reason;
+	if (CanSetRuntimeHashClass(InRuntimeHashClass, Reason) && (RuntimeHash->GetClass() != InRuntimeHashClass))
+	{
+		const FScopedTransaction Transaction(LOCTEXT("EditorWorldPartitionSetRuntimeHashClass", "Set WorldPartition Runtime Hash Class"));
+
+		SetFlags(RF_Transactional);
+		Modify();
+		RuntimeHash = UWorldPartitionRuntimeHash::ConvertWorldPartitionHash(RuntimeHash, InRuntimeHashClass);
+		WorldPartitionChangedEvent.Broadcast(GetWorld());
+	}
+}
+
+bool UWorldPartition::CanSetRuntimeHashClass(const UClass* InRuntimeHashClass, FText& OutReason) const
+{
+	if (!RuntimeHash)
+	{
+		OutReason = FText::Format(LOCTEXT("NoRuntimeHashToConvert", "The World Partition of world '{0}' has no runtime hash to convert."), FText::FromString(GetNameSafe(GetTypedOuter<UWorld>())));
+		return false;
+	}
+
+	if (!InRuntimeHashClass || !InRuntimeHashClass->IsChildOf<UWorldPartitionRuntimeHash>() || InRuntimeHashClass->HasAnyClassFlags(CLASS_Abstract))
+	{
+		OutReason = LOCTEXT("RuntimeHashClassNotConcrete", "The runtime hash class must be a non-abstract WorldPartitionRuntimeHash class.");
+		return false;
+	}
+
+	return true;
 }
 
 void UWorldPartition::OnEnableStreamingChanged()
@@ -2422,13 +2522,19 @@ void UWorldPartition::LoadLastLoadedRegions(const TArray<FBox>& EditorLastLoaded
 	{
 		if (EditorLastLoadedRegion.IsValid)
 		{
-			UWorldPartitionEditorLoaderAdapter* EditorLoaderAdapter = CreateEditorLoaderAdapter<FLoaderAdapterShape>(World, EditorLastLoadedRegion, TEXT("Last Loaded Region"));
-			IWorldPartitionActorLoaderInterface::ILoaderAdapter* LoaderAdapter = EditorLoaderAdapter->GetLoaderAdapter();
-			check(LoaderAdapter);
-			LoaderAdapter->SetUserCreated(true);
-			LoaderAdapter->Load();
+			CreateLoadedEditorRegion(EditorLastLoadedRegion, /*bInUserCreated=*/true, LOCTEXT("LastLoadedRegionLabel", "Last Loaded Region"));
 		}
 	}
+}
+
+UWorldPartitionEditorLoaderAdapter* UWorldPartition::CreateLoadedEditorRegion(const FBox& InBox, bool bInUserCreated, const FText& InLabel)
+{
+	UWorldPartitionEditorLoaderAdapter* EditorLoaderAdapter = CreateEditorLoaderAdapter<FLoaderAdapterShape>(World, InBox, (InLabel.IsEmpty() ? LOCTEXT("LoadedRegionLabel", "Loaded Region") : InLabel).ToString());
+	IWorldPartitionActorLoaderInterface::ILoaderAdapter* LoaderAdapter = EditorLoaderAdapter->GetLoaderAdapter();
+	check(LoaderAdapter);
+	LoaderAdapter->SetUserCreated(bInUserCreated);
+	LoaderAdapter->Load();
+	return EditorLoaderAdapter;
 }
 
 void UWorldPartition::LoadLastLoadedRegions()

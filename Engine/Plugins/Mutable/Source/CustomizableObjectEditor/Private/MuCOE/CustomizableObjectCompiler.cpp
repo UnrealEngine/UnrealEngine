@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "MuCOE/CustomizableObjectCompiler.h"
 
@@ -16,7 +17,6 @@
 #include "MuCOE/CustomizableObjectCompileRunnable.h"
 #include "MuCOE/CustomizableObjectEditorLogger.h"
 #include "MuCOE/GraphTraversal.h"
-#include "MuCOE/ICustomizableObjectPopulationModule.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeObjectGroup.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeTable.h"
 #include "MuCOE/CustomizableObjectEditorModule.h"
@@ -46,6 +46,14 @@ class UTexture2D;
 #define UE_MUTABLE_PRELOAD_REGION		TEXT("Mutable Preload")
 #define UE_MUTABLE_SAVEDD_REGION		TEXT("Mutable SaveDD")
 
+/**
+ * Package access scope for work done on behalf of the current compilation: records on the compiled object's package,
+ * or on nothing when there is no current compilation (instead of on whatever package the caller is processing).
+ */
+#define UE_MUTABLE_TRACK_REFERENCING_COMPILED_OBJECT_SCOPED(CompiledObject) \
+	UE_TRACK_REFERENCING_PACKAGE_SCOPED((CompiledObject) ? (CompiledObject)->GetPackage()->GetFName() : FName(), \
+		(CompiledObject) ? PackageAccessTrackingOps::NAME_PostLoad : PackageAccessTrackingOps::NAME_ResetContext)
+
 
 void FCustomizableObjectCompiler::Tick(bool bBlocking)
 {
@@ -72,8 +80,7 @@ void FCustomizableObjectCompiler::Tick(bool bBlocking)
 	{
 		bFinished = false;
 	}
-	FName CurrentPackageName = CurrentObject ? CurrentObject->GetPackage()->GetFName() : NAME_None;
-	UE_TRACK_REFERENCING_PACKAGE_SCOPED(CurrentPackageName, PackageAccessTrackingOps::NAME_PostLoad);
+	UE_MUTABLE_TRACK_REFERENCING_COMPILED_OBJECT_SCOPED(CurrentObject);
 
 	if (LoadModelDataFromDDCEvent.IsValid())
 	{
@@ -375,13 +382,17 @@ void FCustomizableObjectCompiler::Compile(const TSharedRef<FCompilationRequest>&
 
 	// Now that we know for sure that the CO is locked and there are no pending updates of instances using the CO,
 	// destroy any live update instances, as they become invalid when recompiling the CO
-	for (TObjectIterator<UCustomizableObjectInstance> It; It; ++It)
 	{
-		UCustomizableObjectInstance* Instance = *It;
-		if (IsValid(Instance) &&
-			Instance->GetCustomizableObject() == CurrentObject)
+		// Visits only the instances loaded in this process; they are not inputs of the compiled object.
+		UE_TRACK_REFERENCING_OPNAME_SCOPED(PackageAccessTrackingOps::NAME_ResetContext);
+		for (TObjectIterator<UCustomizableObjectInstance> It; It; ++It)
 		{
-			Instance->DestroyLiveUpdateInstance();
+			UCustomizableObjectInstance* Instance = *It;
+			if (IsValid(Instance) &&
+				Instance->GetCustomizableObject() == CurrentObject)
+			{
+				Instance->DestroyLiveUpdateInstance();
+			}
 		}
 	}
 
@@ -788,9 +799,6 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeObject> GenerateMutableRoot(
 	UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeObject> MutableRoot = GenerateMutableSource(RootNodeObject->OutputPin(), GenerationContext);
 	UE_LOGF(LogMutable, Verbose, "PROFILE: [ %16.8f ] GenerateMutableSource end.", FPlatformTime::Seconds());
 
-	// Generate ReferenceSkeletalMeshes data;
-	PopulateReferenceSkeletalMeshesData(GenerationContext);
-
 	// Display warnings for unnamed node objects
 	FText Message = LOCTEXT("Unnamed Node Object", "Unnamed Node Object");
 	for (const UCustomizableObjectNode* It : GenerationContext.NoNameNodeObjectArray)
@@ -871,6 +879,10 @@ void FCustomizableObjectCompiler::ProcessCompileTasks()
 	MUTABLE_CPUPROFILER_SCOPE(CompileTasks);
 
 	check(IsInGameThread());
+
+	// The tasks (mesh conversions and the loads they trigger) belong to the current compilation, not to whatever
+	// package the caller of Tick or ForceFinishCompilation is processing.
+	UE_MUTABLE_TRACK_REFERENCING_COMPILED_OBJECT_SCOPED(CurrentObject);
 
 	// See if there are compile-time tasks to run
 	constexpr double MaxSecondsPerFrame = 0.1;
@@ -967,7 +979,7 @@ void FCustomizableObjectCompiler::CompileInternal(bool bAsync)
 
 		ModelResources->CodeVersion = GetECustomizableObjectVersionEnumHash();
 
-		ModelResources->ReferenceSkeletalMeshesData = MoveTemp(GenerationContext.ReferenceSkeletalMeshesData);
+		ModelResources->ReferenceSkeletalMeshes = MoveTemp(GenerationContext.ReferenceSkeletalMeshes);
 		
 		for (const TPair<TSoftObjectPtr<UTexture2D>, FMutableGraphGenerationContext::FGeneratedReferencedTexture>& Pair : GenerationContext.RuntimeReferencedTextureMap)
 		{
@@ -977,8 +989,10 @@ void FCustomizableObjectCompiler::CompileInternal(bool bAsync)
 
 		ModelResources->TextureParameterDefaultValues = MoveTemp(GenerationContext.TextureParameterDefaultValues);
 		ModelResources->SkeletalMeshParameterDefaultValues = MoveTemp(GenerationContext.SkeletalMeshParameterDefaultValues);
+		ModelResources->AnimClassParameterDefaultValues = MoveTemp(GenerationContext.AnimClassParameterDefaultValues);
 		ModelResources->MaterialParameterDefaultValues = MoveTemp(GenerationContext.MaterialParameterDefaultValues);
 		ModelResources->ExternalTypeParameterDefaultValues = MoveTemp(GenerationContext.ExternalTypeParameterDefaultValues);
+		ModelResources->PrimitiveParameterDefaultValues = MoveTemp(GenerationContext.PrimitiveParameterDefaultValues);
 
 		ModelResources->ExternalTypeParameterTypes = MoveTemp(GenerationContext.ExternalTypeParameterTypes);
 
@@ -1020,11 +1034,12 @@ void FCustomizableObjectCompiler::CompileInternal(bool bAsync)
 
 		ModelResources->bCompiledWithHDTextureCompression = CurrentOptions.TextureCompression == ECustomizableObjectTextureCompression::HighQuality;
 
-#if WITH_EDITORONLY_DATA
+		// Store if the target of this compilation was to precede the baking of a COI.
+		ModelResources->bIsForBaking = CurrentOptions.bIsForBaking;
+		
 		// Cache the tables that are used by more than one param so that CompileOnlySelected can work properly
 		ModelResources->TableToParamNames = MoveTemp(GenerationContext.TableToParamNames);
 		ModelResources->CustomizableObjectPathMap = MoveTemp(GenerationContext.CustomizableObjectPathMap);
-#endif
 
 		ModelResources->ComponentNamesPerObjectComponent = MoveTemp(GenerationContext.ComponentNames);
 
@@ -1077,16 +1092,6 @@ void FCustomizableObjectCompiler::CompileInternal(bool bAsync)
 	for (UCustomizableObjectNode* Node : GenerationContext.GeneratedNodes)
 	{
 		Node->ResetAttachedErrorData();
-	}
-
-	// Population Recompilation
-	if (MutableRoot)
-	{
-		//Checking if there is the population plugin
-		if (FModuleManager::Get().IsModuleLoaded("CustomizableObjectPopulation"))
-		{
-			ICustomizableObjectPopulationModule::Get().RecompilePopulations(CurrentObject);
-		}
 	}
 }
 
@@ -1176,16 +1181,12 @@ void FCustomizableObjectCompiler::CompleteRequest(ECompilationStatePrivate State
 	}
 
 	FCompileCallbackParams Params;
-	Params.bErrors = Result == ECompilationResultPrivate::Errors;
-	Params.bWarnings = Result == ECompilationResultPrivate::Warnings;
-	
-	if (CurrentObject)
-	{
-		Params.bCompiled = CurrentObject->IsCompiled();
-		Params.bErrors |= !CurrentRequest->Errors.IsEmpty();
-		Params.bWarnings |= !CurrentRequest->Warnings.IsEmpty();
-	}
-		
+	Params.ErrorMessages = CurrentRequest->Errors;
+	Params.WarningMessages = CurrentRequest->Warnings;
+	Params.bErrors = Result == ECompilationResultPrivate::Errors || !Params.ErrorMessages.IsEmpty();
+	Params.bWarnings = Result == ECompilationResultPrivate::Warnings || !Params.WarningMessages.IsEmpty();
+	Params.bCompiled = CurrentObject && CurrentObject->IsCompiled();
+
 	CurrentRequest->Callback.ExecuteIfBound(Params);
 	CurrentRequest->CallbackNative.ExecuteIfBound(Params);
 
@@ -1193,6 +1194,7 @@ void FCustomizableObjectCompiler::CompleteRequest(ECompilationStatePrivate State
 	CurrentObject = nullptr;
 	CurrentRequest.Reset();
 	PlatformData.Reset();
+	CompilationContext.Reset();
 	
 
 	UE_LOGF(LogMutable, Verbose, "PROFILE: [ %16.8f ] Completed compile request.", FPlatformTime::Seconds());
@@ -1561,7 +1563,6 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::Node> FCustomizableObjectCompile
 	CompilerOptions.b16BitBoneWeightsEnabled = Object->GetPrivate()->Is16BitBoneWeightsEnabled();
 	CompilerOptions.bSkinWeightProfilesEnabled = Object->GetPrivate()->IsAltSkinWeightProfilesEnabled();
 	CompilerOptions.bPhysicsAssetMergeEnabled = Object->GetPrivate()->IsPhysicsAssetMergeEnabled();
-	CompilerOptions.bAnimBpPhysicsManipulationEnabled = Object->GetPrivate()->IsEnabledAnimBpPhysicsAssetsManipulation();
 	CompilerOptions.bUseLegacyLayouts = Object->GetPrivate()->ShouldUseLegacyLayouts();
 	
 	CompilationContext = MakeShared<FMutableCompilationContext>(Object, SharedThis(this), CompilerOptions);
@@ -1650,9 +1651,7 @@ void FCustomizableObjectCompiler::FinishCompilationTask()
 			const uint32 Version = ExternalOperation.Value.GetPtr<UE::Mutable::FExternalOperation>()->GetVersion();
 			ModelResources->ExternalOperationVersions.Add(ExternalOperation.Value.GetScriptStruct(), Version);
 		}
-		
-		ModelResources->AnimBpOverridePhysiscAssetsInfo = MoveTemp(CompilationContext->AnimBpOverridePhysicsAssetsInfo);
-		
+
 		TSharedPtr<FModelStreamableBulkData> ModelStreamableBulkData = PlatformData->ModelStreamableBulkData;
 	}
 

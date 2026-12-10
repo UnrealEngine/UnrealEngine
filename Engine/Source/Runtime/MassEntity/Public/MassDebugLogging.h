@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -34,7 +35,7 @@ namespace UE::Mass::Debug
 			: DebugFragmentsView(InContext.GetFragmentView<FMassDebugLogFragment>())
 			, EntityListView(InContext.GetEntities())
 			, bLogEverythingWhenRecording(bInLogEverythingWhenRecording)
-		{	
+		{
 		}
 
 		inline bool ShouldLogEntity(int32 EntityIndex, FColor* OutEntityColor = nullptr) const
@@ -72,7 +73,7 @@ namespace UE::Mass::Debug
 #else
 
 		explicit FLoggingContext(const FMassExecutionContext& Context, bool bInCheckVisualLoggerForRecording = true)
-		{	
+		{
 		}
 
 		bool ShouldLogEntity(int32 EntityIndex, FColor* OutEntityColor = nullptr) const

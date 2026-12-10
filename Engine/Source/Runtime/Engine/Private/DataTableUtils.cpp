@@ -1,7 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "DataTableUtils.h"
 #include "UObject/FieldPathProperty.h"
+#include "UObject/PropertyOptional.h"
 #include "UObject/TextProperty.h"
 #include "Engine/DataTable.h"
 #include "Engine/UserDefinedEnum.h"
@@ -26,9 +28,14 @@ FString GetSourceString(const FText& Text)
 
 void AssignStringToPropertyDirect(const FString& InString, const FProperty* InProp, uint8* InData, const int32 InPortFlags, FStringOutputDevice& OutImportError)
 {
-	auto DoImportText = [&](const FString& InStringToImport)
+	// FOptionalProperty forwards its port flags to the wrapped value. Without PPF_Delimited, a string or text value
+	// would read to the end of the buffer and swallow the optional's closing ')'. Arrays and maps set it for their
+	// elements the same way.
+	const int32 ImportPortFlags = InProp->IsA<FOptionalProperty>() ? (InPortFlags | PPF_Delimited) : InPortFlags;
+
+	auto DoImportText = [&InProp, &InData, &OutImportError, ImportPortFlags](const FString& InStringToImport)
 	{
-		InProp->ImportText_Direct(*InStringToImport, InData, nullptr, InPortFlags, &OutImportError);
+		InProp->ImportText_Direct(*InStringToImport, InData, nullptr, ImportPortFlags, &OutImportError);
 	};
 
 	bool bNeedsImport = true;
@@ -211,7 +218,10 @@ void GetPropertyValueAsStringDirect(const FProperty* InProp, const uint8* InData
 		return;
 	}
 
-	InProp->ExportText_Direct(OutString, InData, InData, nullptr, InPortFlags);
+	// See AssignStringToPropertyDirect: an optional needs PPF_Delimited so its string or text value is quoted and
+	// can be read back without consuming the closing ')'.
+	const int32 ExportPortFlags = InProp->IsA<FOptionalProperty>() ? (InPortFlags | PPF_Delimited) : InPortFlags;
+	InProp->ExportText_Direct(OutString, InData, InData, nullptr, ExportPortFlags);
 }
 
 void GetPropertyValueAsString(const FProperty* InProp, const uint8* InData, const int32 InIndex, const int32 InPortFlags, const EDataTableExportFlags InDTExportFlags, FString& OutString)
@@ -422,7 +432,8 @@ bool DataTableUtils::IsSupportedTableProperty(const FProperty* InProp)
 			InProp->IsA(FSetProperty::StaticClass()) ||
 			InProp->IsA(FMapProperty::StaticClass()) ||
 			InProp->IsA(FEnumProperty::StaticClass()) ||
-			InProp->IsA(FFieldPathProperty::StaticClass())
+			InProp->IsA(FFieldPathProperty::StaticClass()) ||
+			InProp->IsA(FOptionalProperty::StaticClass())
 			)
 		
 		);

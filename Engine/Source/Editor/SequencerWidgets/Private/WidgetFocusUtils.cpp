@@ -1,21 +1,61 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "WidgetFocusUtils.h"
 
+#include "Algo/AnyOf.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Framework/Application/SlateUser.h"
+#include "Input/Events.h"
+#include "Widgets/Input/SEditableText.h"
+#include "Widgets/SlateControlledConstruction.h"
+#include "Widgets/SWindow.h"
+#include "Widgets/Text/ISlateEditableTextWidget.h"
+#include "Widgets/Text/SMultiLineEditableText.h"
 
-FPendingWidgetFocus::FPendingWidgetFocus(const TArray<FName>& InTypesKeepingFocus)
-	: KeepingFocus(InTypesKeepingFocus)
+namespace UE::SequencerWidgets::Private
+{
+	bool IsKeyConsumed(const ISlateEditableTextWidget& InEditableText, const FKeyEvent& InKeyEvent)
+	{
+		// Chords are commands rather than text, and a key producing no character (backspace, arrows, enter, ...) still belongs
+		// to the field being edited even though it cannot be typed into it.
+		if (InKeyEvent.IsControlDown() || InKeyEvent.IsAltDown())
+		{
+			return true;
+		}
+
+		const TCHAR Character = static_cast<TCHAR>(InKeyEvent.GetCharacter());
+		return Character == 0 || InEditableText.CanTypeCharacter(Character);
+	}
+
+	template<typename WidgetType>
+	FPendingWidgetFocus::FKeepFocusFilter MakeEditableTextFilter()
+	{
+		return [](const SWidget& InFocusedWidget, const FKeyEvent& InKeyEvent)
+		{
+			if (InFocusedWidget.GetWidgetClass().GetWidgetType() == WidgetType::StaticWidgetClass().GetWidgetType())
+			{
+				return IsKeyConsumed(static_cast<const WidgetType&>(InFocusedWidget), InKeyEvent);
+			}
+			return false;
+		};
+	}
+}
+
+FPendingWidgetFocus::FPendingWidgetFocus(TArray<FKeepFocusFilter> InFiltersKeepingFocus)
+	: KeepingFocus(MoveTemp(InFiltersKeepingFocus))
 {}
 
 FPendingWidgetFocus FPendingWidgetFocus::MakeNoTextEdit()
 {
-	static TArray<FName> EditableTextTypes({"SEditableText"});
-	// NOTE: "SMultiLineEditableText" might be added as well
-	
-	static FPendingWidgetFocus NewPendingFocus(EditableTextTypes);
-	return NewPendingFocus;
+	using namespace UE::SequencerWidgets::Private;
+
+	TArray<FKeepFocusFilter> EditableTextFilters({
+		MakeEditableTextFilter<SEditableText>(),
+		MakeEditableTextFilter<SMultiLineEditableText>()
+	});
+
+	return FPendingWidgetFocus(MoveTemp(EditableTextFilters));
 }
 
 FPendingWidgetFocus::~FPendingWidgetFocus()
@@ -41,6 +81,8 @@ FPendingWidgetFocus::~FPendingWidgetFocus()
 
 void FPendingWidgetFocus::SetPendingFocusIfNeeded(const TWeakPtr<SWidget>& InWidget)
 {
+	PendingFocusWindow.Reset();
+
 	if (!FSlateApplication::IsInitialized())
 	{
 		return;	
@@ -51,12 +93,22 @@ void FPendingWidgetFocus::SetPendingFocusIfNeeded(const TWeakPtr<SWidget>& InWid
 		return;
 	}
 
-	if (!CanFocusBeStolen())
+	const TSharedPtr<SWidget> Widget = InWidget.Pin();
+	if (!Widget)
 	{
 		PendingFocusFunction.Reset();
 		return;
 	}
-	
+
+	const TSharedPtr<SWindow> WidgetWindow = FSlateApplication::Get().FindWidgetWindow(Widget.ToSharedRef());
+	if (!WidgetWindow)
+	{
+		PendingFocusFunction.Reset();
+		return;
+	}
+
+	PendingFocusWindow = WidgetWindow;
+
 	PendingFocusFunction = [WidgetFocus = InWidget]()
 	{
 		if (WidgetFocus.IsValid())
@@ -72,17 +124,20 @@ void FPendingWidgetFocus::SetPendingFocusIfNeeded(const TWeakPtr<SWidget>& InWid
 
 void FPendingWidgetFocus::ResetPendingFocus()
 {
+	PendingFocusWindow.Reset();
 	PendingFocusFunction.Reset();
 }
 
 void FPendingWidgetFocus::Enable(const bool InEnabled)
 {
+	PendingFocusWindow.Reset();
+
 	if (!FSlateApplication::IsInitialized())
 	{
 		PendingFocusFunction.Reset();
 		PreInputKeyDownHandle.Reset();
 		PreInputButtonDownHandle.Reset();
-		return;	
+		return;
 	}
 	
 	FSlateApplication& SlateApplication = FSlateApplication::Get();
@@ -96,9 +151,9 @@ void FPendingWidgetFocus::Enable(const bool InEnabled)
 		SlateApplication.OnApplicationMousePreInputButtonDownListener().Remove(PreInputButtonDownHandle);
 		PreInputButtonDownHandle.Reset();
 	}
-	
+
 	PendingFocusFunction.Reset();
-	
+
 	if (InEnabled)
 	{
 		PreInputKeyDownHandle = SlateApplication.OnApplicationPreInputKeyDownListener().AddRaw(this, &FPendingWidgetFocus::OnPreInputKeyDown);
@@ -111,12 +166,18 @@ bool FPendingWidgetFocus::IsEnabled() const
 	return PreInputKeyDownHandle.IsValid() && PreInputButtonDownHandle.IsValid();
 }
 	
-void FPendingWidgetFocus::OnPreInputKeyDown(const FKeyEvent&)
+void FPendingWidgetFocus::OnPreInputKeyDown(const FKeyEvent& InKeyEvent)
 {
 	if (PendingFocusFunction)
 	{
-		PendingFocusFunction();
-		PendingFocusFunction.Reset();
+		const TSharedPtr<SWindow> PinnedWindow = PendingFocusWindow.Pin();
+		const bool bIsWindowReceivingKeys = PinnedWindow && (PinnedWindow->IsActive() || PinnedWindow->HasActiveChildren());
+		if (bIsWindowReceivingKeys && CanFocusBeStolen(InKeyEvent))
+		{
+			PendingFocusFunction();
+		}
+
+		ResetPendingFocus();
 	}
 }
 
@@ -124,28 +185,29 @@ void FPendingWidgetFocus::OnPreInputButtonDown(const FPointerEvent&)
 {
 	// remove any pending focus as clicking a mouse button will set the focus
 	// so this pending function should not interfere.
-	PendingFocusFunction.Reset();
+	ResetPendingFocus();
 }
 
-bool FPendingWidgetFocus::CanFocusBeStolen() const
+bool FPendingWidgetFocus::CanFocusBeStolen(const FKeyEvent& InKeyEvent) const
 {
-	if (!KeepingFocus.IsEmpty())
+	if (KeepingFocus.IsEmpty() || !FSlateApplication::IsInitialized())
 	{
-		bool bShouldCurrentFocusBeKept = false;
-
-		if (FSlateApplication::IsInitialized())
-		{
-			FSlateApplication::Get().ForEachUser([this, &bShouldCurrentFocusBeKept](const FSlateUser& User)
-		   {
-			   if (TSharedPtr<SWidget> FocusedWidget = User.GetFocusedWidget())
-			   {
-				   bShouldCurrentFocusBeKept = KeepingFocus.Contains(FocusedWidget->GetType());
-			   }
-		   });
-		}
-		
-		return !bShouldCurrentFocusBeKept;
+		return true;
 	}
-	return true;
+
+	bool bShouldCurrentFocusBeKept = false;
+
+	FSlateApplication::Get().ForEachUser([this, &InKeyEvent, &bShouldCurrentFocusBeKept](const FSlateUser& User)
+	{
+		if (const TSharedPtr<SWidget> FocusedWidget = User.GetFocusedWidget())
+		{
+			bShouldCurrentFocusBeKept |= Algo::AnyOf(KeepingFocus, [&FocusedWidget, &InKeyEvent](const FKeepFocusFilter& InFilter)
+			{
+				return InFilter(*FocusedWidget, InKeyEvent);
+			});
+		}
+	});
+
+	return !bShouldCurrentFocusBeKept;
 }
 

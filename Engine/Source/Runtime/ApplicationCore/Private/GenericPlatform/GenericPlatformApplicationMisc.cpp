@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "GenericPlatform/GenericPlatformApplicationMisc.h"
 #include "GenericPlatform/GenericApplication.h"
@@ -9,6 +10,7 @@
 
 #include "HAL/PlatformOutputDevices.h"
 #include "HAL/PlatformApplicationMisc.h"
+#include "Misc/CommandLine.h"
 
 /** Hooks for moving ClipboardCopy and ClipboardPaste into FPlatformApplicationMisc */
 CORE_API extern void (*ClipboardCopyShim)(const TCHAR* Text);
@@ -21,6 +23,21 @@ int32 FGenericPlatformApplicationMisc::CachedPhysicalScreenDensity = 0;
 EScreenPhysicalAccuracy FGenericPlatformApplicationMisc::CachedPhysicalScreenDimensionsAccuracy = EScreenPhysicalAccuracy::Unknown;
 FVector2f FGenericPlatformApplicationMisc::CachedPhysicalScreenDimensions = FVector2f::ZeroVector;
 float FGenericPlatformApplicationMisc::CachedPhysicalScreenSize = 0.f;
+
+namespace UE::ApplicationCore::Private
+{
+	static bool bUseInProcessClipboard = false;
+
+	FAutoConsoleVariableRef CVarUseInProcessClipboard(
+		TEXT("Platform.UseInProcessClipboard"),
+		bUseInProcessClipboard,
+		TEXT("When enabled, clipboard copy/paste operates on an in-process buffer instead of the OS clipboard."),
+		ECVF_Default
+		);
+
+	static FString GInProcessClipboardBuffer;
+	static FCriticalSection GInProcessClipboardBufferMutex;
+}
 
 static int32 bEnableHighDPIAwareness = 1;
 
@@ -40,11 +57,20 @@ FAutoConsoleVariableRef FGenericPlatformApplicationMisc::CVarAllowVirtualKeyboar
 	ECVF_Default
 );
 
+// In the editor, ECVF_Preview lets Preview Platform stomp this to the previewed platform's value, and
+// the absence of ECVF_ReadOnly keeps it runtime-settable (console/tooling). On-device and cooked builds
+// stay read-only because platforms like Android install their gesture detectors at startup.
+#if WITH_EDITOR
+	static constexpr uint32 EnableNativeGestureRecognitionFlags = ECVF_Preview;
+#else
+	static constexpr uint32 EnableNativeGestureRecognitionFlags = ECVF_ReadOnly;
+#endif
+
 TAutoConsoleVariable<bool> FGenericPlatformApplicationMisc::CVarEnableNativeGestureRecognition(
 	TEXT("Input.EnableNativeGestureRecognition"),
 	false,
 	TEXT("Use native platform gesture recognizers instead of the software gesture detection. Enabled via platform ini on supported platforms."),
-	ECVF_Default
+	EnableNativeGestureRecognitionFlags
 );
 
 bool FGenericPlatformApplicationMisc::AreNativeGesturesEnabled()
@@ -124,11 +150,46 @@ bool FGenericPlatformApplicationMisc::IsHighDPIAwarenessEnabled()
 
 void FGenericPlatformApplicationMisc::ClipboardCopy(const TCHAR* Str)
 {
-
+	if (IsUsingInProcessClipboard())
+	{
+		InProcessClipboardCopy(Str);
+	}
 }
-void FGenericPlatformApplicationMisc:: ClipboardPaste(class FString& Dest)
+
+void FGenericPlatformApplicationMisc::ClipboardPaste(class FString& Dest)
 {
+	if (IsUsingInProcessClipboard())
+	{
+		InProcessClipboardPaste(Dest);
+		return;
+	}
 	Dest = FString();
+}
+
+bool FGenericPlatformApplicationMisc::IsUsingInProcessClipboard()
+{
+	struct FLocal
+	{
+		FLocal()
+		{
+			bCommandLineValue = FCommandLine::IsInitialized() && FParse::Param(FCommandLine::Get(), TEXT("UseInProcessClipboard"));
+		}
+		bool bCommandLineValue = false;
+	};
+	static FLocal CachedValue;
+	return CachedValue.bCommandLineValue || UE::ApplicationCore::Private::bUseInProcessClipboard;
+}
+
+void FGenericPlatformApplicationMisc::InProcessClipboardCopy(const TCHAR* Str)
+{
+	UE::TScopeLock Lock(UE::ApplicationCore::Private::GInProcessClipboardBufferMutex);
+	UE::ApplicationCore::Private::GInProcessClipboardBuffer = Str;
+}
+
+void FGenericPlatformApplicationMisc::InProcessClipboardPaste(FString& Dest)
+{
+	UE::TScopeLock Lock(UE::ApplicationCore::Private::GInProcessClipboardBufferMutex);
+	Dest = UE::ApplicationCore::Private::GInProcessClipboardBuffer;
 }
 
 void FGenericPlatformApplicationMisc::ComputePhysicalScreenData()

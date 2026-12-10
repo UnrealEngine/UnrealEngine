@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 
 #include "Sound/SoundEffectPreset.h"
@@ -7,6 +8,7 @@
 #include "Engine/Engine.h"
 #include "AudioDeviceManager.h"
 #include "UObject/ObjectPtr.h"
+#include "UObject/Package.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(SoundEffectPreset)
 
@@ -76,6 +78,24 @@ void USoundEffectPreset::RemoveEffectInstance(TSoundEffectPtr& InEffectPtr)
 {
 	FScopeLock ScopeLock(&InstancesMutationCriticalSection);
 	Instances.RemoveSwap(TSoundEffectWeakPtr(InEffectPtr));
+}
+
+bool USoundEffectPreset::ShouldUpdateSavedSettings() const
+{
+#if WITH_EDITOR
+	// Editor scripts, Python included and in commandlets too, run under FEditorScriptExecutionGuard; game logic in an editor
+	// world doesn't, so it keeps changing only running effects. PIE spawns raise the guard for construction scripts too, so
+	// anything running while GWorld is the PIE world is treated as game logic.
+	if (!GIsEditor || !GAllowActorScriptExecutionInEditor || GIsPlayInEditorWorld || !IsInGameThread())
+	{
+		return false;
+	}
+
+	// A preset duplicated into a PIE level is a throwaway copy; saving belongs to the editor's original.
+	return GetPackage()->GetPIEInstanceID() == INDEX_NONE;
+#else
+	return false;
+#endif
 }
 
 #if WITH_EDITOR

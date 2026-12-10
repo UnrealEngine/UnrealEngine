@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 	UnSkeletalComponent.cpp: Actor component implementation.
@@ -19,7 +20,6 @@
 #include "PhysicsEngine/PhysicsSettings.h"
 #include "PhysicsEngine/SkeletalBodySetup.h"
 #include "Misc/Fork.h"
-#include "Particles/ParticleSystemComponent.h"
 #include "Physics/Experimental/PhysScene_Chaos.h"
 #include "PhysicsEngine/PhysicsAsset.h"
 #include "Animation/AnimBlueprintGeneratedClass.h"
@@ -2298,6 +2298,17 @@ void USkeletalMeshComponent::ComputeValidMeshPoseTransforms(TArray<FBoneIndexTyp
 	check(SkeletalMeshComponent != nullptr);
 	check(SkeletalMesh != nullptr);
 
+#if !UE_BUILD_SHIPPING
+	if (GSkinnedMeshForceShowHiddenBones || UE::Anim::GAlwaysAnimateHiddenBones)
+	{
+		return;
+	}
+#endif
+	if (SkeletalMesh->GetAlwaysAnimateHiddenBones())
+	{
+		return;
+	}
+
 	const TArray<uint8>& EditableBoneVisibilityStates = SkeletalMeshComponent->GetEditableBoneVisibilityStates();
 	if (SkeletalMeshComponent->ShouldUpdateBoneVisibility() && EditableBoneVisibilityStates.Num() > 0)
 	{
@@ -3923,13 +3934,6 @@ void USkeletalMeshComponent::ResetAnimInstanceDynamics(ETeleportType InTeleportT
 
 void USkeletalMeshComponent::NotifySkelControlBeyondLimit( USkelControlLookAt* LookAt ) {}
 
-void USkeletalMeshComponent::SkelMeshCompOnParticleSystemFinished( UParticleSystemComponent* PSC )
-{
-	PSC->DetachFromComponent(FDetachmentTransformRules::KeepRelativeTransform);
-	PSC->UnregisterComponent();
-}
-
-
 void USkeletalMeshComponent::HideBone( int32 BoneIndex, EPhysBodyOp PhysBodyOption)
 {
 	Super::HideBone(BoneIndex, PhysBodyOption);
@@ -4724,11 +4728,9 @@ void USkeletalMeshComponent::ValidateAnimation()
 		{
 			AnimClass = nullptr;
 		}
-		else
-		{
-			// if custom mode, you still can't use the animation instance
-			AnimScriptInstance = nullptr;
-		}
+		
+		// In all cases we've detected an invalid state and should reset any active instances
+		ClearAnimScriptInstance();
 		return;
 	}
 
@@ -4740,6 +4742,7 @@ void USkeletalMeshComponent::ValidateAnimation()
 			{
 				UE_LOGF(LogAnimation, Warning, "Animation %ls is incompatible because it has no skeleton, removing animation from actor.", *AnimationData.AnimToPlay->GetName());
 				AnimationData.AnimToPlay = nullptr;
+				ClearAnimScriptInstance();
 			}
 		}
 	}
@@ -4752,6 +4755,7 @@ void USkeletalMeshComponent::ValidateAnimation()
 			{
 				UE_LOGF(LogAnimation, Warning, "AnimBP %ls is incompatible because mesh %ls has no skeleton, removing AnimBP from actor.", *AnimClass->GetName(), *SkelMesh->GetName());
 				AnimClass = nullptr;
+				ClearAnimScriptInstance();
 			}
 		}
 	}
@@ -5006,17 +5010,14 @@ bool USkeletalMeshComponent::HandleExistingParallelEvaluationTask(bool bBlockOnT
 			// had also taken in the transaction, we'd have caused a deadlock if we didn't have this here.
 			if (AutoRTFM::IsTransactional())
 			{
-				(void)AutoRTFM::Close([&]
+				AutoRTFM::OnRetry<AutoRTFM::EOpenBehavior::SameAsClosed>([strong_this = TObjectPtr<USkeletalMeshComponent>(this), bPerformPostAnimEvaluation]
 					{
-						AutoRTFM::OnRetry([strong_this = TObjectPtr<USkeletalMeshComponent>(this), bPerformPostAnimEvaluation]
-							{
-								UE_LOGF(LogSkeletalMesh, Display, "A call to `HandleExistingParallelEvaluationTask` that is blocking is causing Verse to abort and retry.");
-								const bool bBlockOnTask = true; // Was true from the if block above!
-								strong_this->HandleExistingParallelEvaluationTask(bBlockOnTask, bPerformPostAnimEvaluation);
-								UE_LOGF(LogSkeletalMesh, Display, "`HandleExistingParallelEvaluationTask` has completed after Verse aborted, and we are now retrying.");
-							});
-						AutoRTFM::CascadingRetryTransaction();
+						UE_LOGF(LogSkeletalMesh, Display, "A call to `HandleExistingParallelEvaluationTask` that is blocking is causing Verse to abort and retry.");
+						const bool bBlockOnTask = true; // Was true from the if block above!
+						strong_this->HandleExistingParallelEvaluationTask(bBlockOnTask, bPerformPostAnimEvaluation);
+						UE_LOGF(LogSkeletalMesh, Display, "`HandleExistingParallelEvaluationTask` has completed after Verse aborted, and we are now retrying.");
 					});
+				AutoRTFM::CascadingRetryTransaction();
 				return true;
 			}
 

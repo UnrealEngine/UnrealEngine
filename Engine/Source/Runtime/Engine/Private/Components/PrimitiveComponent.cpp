@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 	PrimitiveComponent.cpp: Primitive component implementation.
@@ -350,6 +351,7 @@ UPrimitiveComponent::UPrimitiveComponent(const FObjectInitializer& ObjectInitial
 	IndirectLightingCacheQuality = ILCQ_Point;
 	bStaticWhenNotMoveable = true;
 	bSelectable = true;
+	bWantsSelectionOutline = true;
 	bWantsEditorEffects = false;
 #if WITH_EDITORONLY_DATA
 	bConsiderForActorPlacementWhenHidden = false;
@@ -1061,6 +1063,11 @@ void UPrimitiveComponent::OnRenderAssetFirstLodChange(const UStreamableRenderAss
 void UPrimitiveComponent::OnUpdateTransform(EUpdateTransformFlags UpdateTransformFlags, ETeleportType Teleport)
 {
 	Super::OnUpdateTransform(UpdateTransformFlags, Teleport);
+
+	if (Teleport == ETeleportType::TeleportPhysics)
+	{
+		GetSceneData().bRenderTransformTeleported = true;
+	}
 
 	// Always send new transform to physics
 	if(bPhysicsStateCreated && !(UpdateTransformFlags & EUpdateTransformFlags::SkipPhysicsUpdate))
@@ -1926,6 +1933,11 @@ void UPrimitiveComponent::PreSave(FObjectPreSaveContext ObjectSaveContext)
 		TSet<const UTexture*> Textures;
 		for (UMaterialInterface* Material : Materials)
 		{
+			while (UMaterialInstanceDynamic* DynamicInstance = Cast<UMaterialInstanceDynamic>(Material))
+			{
+				Material = DynamicInstance->Parent;
+			}
+
 			if (Material)
 			{
 				Material->GetReferencedTexturesAndOverrides(Textures);
@@ -2232,6 +2244,15 @@ void UPrimitiveComponent::SetCastHiddenShadow(bool NewCastHiddenShadow)
 	if (NewCastHiddenShadow != bCastHiddenShadow)
 	{
 		bCastHiddenShadow = NewCastHiddenShadow;
+		MarkRenderStateDirty();
+	}
+}
+
+void UPrimitiveComponent::SetCastFarShadow(bool bNewCastFarShadow)
+{
+	if (bNewCastFarShadow != bCastFarShadow)
+	{
+		bCastFarShadow = bNewCastFarShadow;
 		MarkRenderStateDirty();
 	}
 }
@@ -2960,10 +2981,12 @@ void UPrimitiveComponent::SetupDefaultCustomPrimitiveDataFromMaterials()
 		}
 		else if (Parameter.Type == EMaterialParameterType::Vector)
 		{
-			FVector4 Value(ForceInitToZero);
-			if (Parameter.Material->GetDoubleVectorParameterDefaultValue(Parameter.Info, Value))
+			// Parameters are gathered as EMaterialParameterType::Vector above, so look them up as Vector.
+			// GetDoubleVectorParameterDefaultValue queries EMaterialParameterType::DoubleVector and always fails here.
+			FLinearColor Value(ForceInitToZero);
+			if (Parameter.Material->GetVectorParameterValue(Parameter.Info, Value))
 			{
-				SetDefaultCustomPrimitiveDataVector4(PrimIdx, Value);
+				SetDefaultCustomPrimitiveDataVector4(PrimIdx, FVector4(Value));
 			}
 		}
 		else

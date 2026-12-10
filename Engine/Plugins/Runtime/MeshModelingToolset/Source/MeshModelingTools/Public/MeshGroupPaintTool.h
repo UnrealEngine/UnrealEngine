@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -10,6 +11,8 @@
 #include "Components/DynamicMeshComponent.h"
 #include "PropertySets/PolygroupLayersProperties.h"
 #include "Mechanics/PolyLassoMarqueeMechanic.h"
+#include "Selections/GeometrySelection.h"
+#include "InteractiveToolQueryInterfaces.h"
 
 #include "Sculpting/MeshSculptToolBase.h"
 #include "Sculpting/MeshBrushOpBase.h"
@@ -30,6 +33,8 @@ class FDynamicMeshTriangleLabelEditBuilder;
 class UMeshElementsVisualizer;
 class UGroupEraseBrushOpProps;
 class UGroupPaintBrushOpProps;
+class UPreviewMesh;
+class UBrushStampIndicator;
 namespace UE::Geometry
 {
 	class FTriangleLabelAdapter;
@@ -62,6 +67,8 @@ class UMeshGroupPaintToolBuilder : public UMeshSurfacePointMeshEditingToolBuilde
 
 public:
 	UE_API virtual UMeshSurfacePointTool* CreateNewTool(const FToolBuilderState& SceneState) const override;
+	/** Forwards the active mesh element selection (if any) to the new tool */
+	UE_API virtual void InitializeNewTool(UMeshSurfacePointTool* NewTool, const FToolBuilderState& SceneState) const override;
 	UE_API virtual bool CanBuildTool(const FToolBuilderState& SceneState) const override;
 };
 
@@ -117,9 +124,6 @@ enum class EMeshGroupPaintVisibilityType : uint8
 	Unoccluded
 };
 
-
-
-
 UCLASS(MinimalAPI)
 class UGroupPaintBrushFilterProperties : public UInteractiveToolPropertySet
 {
@@ -151,11 +155,11 @@ public:
 
 	/** The group index that will be assigned to triangles */
 	UPROPERTY(EditAnywhere, Category = ActionType, meta = (UIMin = 0, ClampMin = 0, Delta = 1, LinearDeltaSensitivity = 50,
-		HideEditConditionToggle, EditConditionHides, EditCondition = "bPaintingLabels == false"))
+		HideEditConditionToggle, EditConditionHides, EditCondition = "!bPaintingLabels"))
 	int32 SetGroup = 1;
 	
 	/** The group label that will be assigned to triangles */
-	UPROPERTY(EditAnywhere, Category = ActionType, meta = (HideEditConditionToggle, EditConditionHides, EditCondition = bUseLabel))
+	UPROPERTY(EditAnywhere, Category = ActionType, meta = (HideEditConditionToggle, EditConditionHides, EditCondition = bPaintingLabels))
 	FName SetLabel = NAME_None;
 
 	/** If true, only triangles with no group assigned will be painted */
@@ -164,11 +168,11 @@ public:
 
 	/** Group index to set as Erased value */
 	UPROPERTY(EditAnywhere, Category = ActionType, meta = (UIMin = 0, ClampMin = 0, Delta = 1, LinearDeltaSensitivity = 50,
-		HideEditConditionToggle, EditConditionHides, EditCondition = "bPaintingLabels == false"))
+		HideEditConditionToggle, EditConditionHides, EditCondition = "!bPaintingLabels"))
 	int32 EraseGroup = 0;
 	
 	/** Group label to set as Erased value */
-	UPROPERTY(EditAnywhere, Category = ActionType, meta = (HideEditConditionToggle, EditConditionHides, EditCondition = bUseLabel))
+	UPROPERTY(EditAnywhere, Category = ActionType, meta = (HideEditConditionToggle, EditConditionHides, EditCondition = bPaintingLabels))
 	FName EraseLabel = NAME_None;
 
 	/** When enabled, only the current group configured in the Paint brush is erased */
@@ -191,6 +195,17 @@ public:
 	UPROPERTY(EditAnywhere, Category = Filters)
 	EMeshGroupPaintVisibilityType VisibilityFilter = EMeshGroupPaintVisibilityType::None;
 
+	/**
+	 * If the tool was started with a mesh element selection, this setting hides everything except that selection and restricts painting to it.
+	 * Requires that a mesh element selection exist on tool start.
+	 */
+	UPROPERTY(EditAnywhere, Category = Filters, meta = (EditCondition = "bToolHasSelection", HideEditConditionToggle))
+	bool bIsolateGeometrySelection = true;
+
+	/** Set by the tool when it starts with a mesh element selection. enables editing of bIsolateGeometrySelection */
+	UPROPERTY()
+	bool bToolHasSelection = false;
+
 
 	/** Number of vertices in a triangle the Lasso must hit to be counted as "inside" */
 	UPROPERTY(EditAnywhere, Category = Filters, AdvancedDisplay, meta = (UIMin = 1, UIMax = 3, EditCondition = "SubToolType == EMeshGroupPaintInteractionType::PolyLasso"))
@@ -199,7 +214,7 @@ public:
 
 	/** Display the Group ID of the last triangle under the cursor */
 	UPROPERTY(EditAnywhere, Category = Visualization)
-	bool bShowHitGroup = false;
+	bool bShowHitGroup = true;
 
 	/** Display the Group ID for all visible groups in the mesh */
 	UPROPERTY(EditAnywhere, Category = Visualization)
@@ -208,6 +223,37 @@ public:
 	/** whether the user is painting labels */
 	UPROPERTY()
 	bool bPaintingLabels = false;
+};
+
+
+/** Symmetry settings for the Group Paint tool */
+UCLASS(MinimalAPI)
+class UGroupPaintSymmetryProperties : public UInteractiveToolPropertySet
+{
+	GENERATED_BODY()
+public:
+	/** Enable/Disable symmetric painting. */
+	UPROPERTY(EditAnywhere, Category = Symmetry)
+	bool bEnableSymmetry = false;
+
+	/** Mirror of the tool's painting-labels state. drives the label find/replace edit conditions below. */
+	UPROPERTY()
+	bool bPaintingLabels = false;
+
+	/**
+	 * Substring that tags a label as belonging to the left side. When painting labels with symmetry, the label given to the mirrored triangles
+	 * is derived by swapping LeftString and RightString in the source label (e.g. "Arm_l" becomes "Arm_r").
+	 * Only used when painting labels.
+	 */
+	UPROPERTY(EditAnywhere, Category = "Symmetry", meta = (HideEditConditionToggle, EditConditionHides, EditCondition="bPaintingLabels"))
+	FString LeftString = TEXT("_l");
+
+	/** Substring that tags a label as belonging to the right side (see above). */
+	UPROPERTY(EditAnywhere, Category = "Symmetry", meta = (HideEditConditionToggle, EditConditionHides, EditCondition="bPaintingLabels"))
+	FString RightString = TEXT("_r");
+	
+	/** @return InLabel with LeftString and RightString swapped (e.g. "Arm_l" becomes "Arm_r"), or InLabel if the label has no left/right tag. */
+	FName MirrorLabel(const FName& InLabel) const;
 };
 
 
@@ -311,7 +357,7 @@ public:
  * Mesh Element Paint Tool Class
  */
 UCLASS(MinimalAPI)
-class UMeshGroupPaintTool : public UMeshSculptToolBase
+class UMeshGroupPaintTool : public UMeshSculptToolBase, public IInteractiveToolManageGeometrySelectionAPI
 {
 	GENERATED_BODY()
 
@@ -334,7 +380,12 @@ public:
 
 	UE_API virtual void CommitResult(UBaseDynamicMeshComponent* Component, bool bModifiedTopology) override;
 
+	/** IInteractiveToolManageGeometrySelectionAPI: painting groups never changes topology, so the input selection stays valid on the output */
+	virtual bool IsInputSelectionValidOnOutput() override;
 
+	/** Set the mesh element selection the tool operates on; called by the builder before Setup() */
+	void SetGeometrySelection(const UE::Geometry::FGeometrySelection& InSelection);
+	
 public:
 
 	UPROPERTY()
@@ -344,6 +395,9 @@ public:
 	UPROPERTY()
 	TObjectPtr<UGroupPaintBrushFilterProperties> FilterProperties;
 
+	/** Symmetry settings */
+	UPROPERTY()
+	TObjectPtr<UGroupPaintSymmetryProperties> SymmetryProperties;
 
 private:
 	// This will be of type UGroupPaintBrushOpProps, we keep a ref so we can change active group ID on pick
@@ -441,6 +495,7 @@ protected:
 	FDelegateHandle OnDynamicMeshComponentChangedHandle;
 
 	int32 GetGroup(const int32 TriangleID) const;
+	int32 GetMirroredLabelGroup(const int32 GroupID) const;
 	void SetGroup(const int32 TriangleID, const int32 GroupID, FDynamicMesh3& Mesh) const;
 	
 	int32 GetGroupToSet() const;
@@ -516,12 +571,52 @@ protected:
 	TArray<int32> NormalSeamEdges;
 	UE_API void PrecomputeFilterData();
 
+	// Input mesh-element selection the tool was started with (if any)
+	TOptional<UE::Geometry::FGeometrySelection> GeometrySelection;
+
+	// Flattened triangle set derived from GeometrySelection.
+	// Used to restrict the brush, hit-testing, and lasso to the selected geometry when bIsolateGeometrySelection is enabled.
+	TSet<int32> SelectionTriIds;
+	
+	// Flatten GeometrySelection into SelectionTriIds and set up the render buffers that hide unselected triangles
+	void InitializeSelectionTriIds();
+	
+	// True when painting and hit-testing should be restricted to SelectionTriIds
+	bool ShouldFilterTrianglesBySelection() const;
 
 	bool bDrawGroupsDataValid = false;
 	UE::Geometry::FGroupVisualizationCache GroupVisualizationCache;
 
 protected:
 	virtual bool ShowWorkPlane() const override { return false; }
+
+	// Gather the triangles covered by a brush centered at InBrushPos into InOutTriangles, honoring the active area mode (volumetric or connected),
+	// Fill/GroupFill sub-tool growing, the geometry-selection filter, and the visibility filter.
+	// InSeedTriangleID is the surface triangle under the brush (may be invalid)
+	// InCenterNormal drives the angle-threshold test for connected growing.
+	UE_API void GatherBrushAreaTriangles(
+		const int32 InSeedTriangleID,
+		const FVector3d& InBrushPos,
+		const FVector3d& InCenterNormal,
+		const double InBrushRadius,
+		const int32 InSetGroupID,
+		TSet<int32>& InOutTriangles);
+
+	// Gather triangles under the brush frame mirrored across the symmetry plane
+	UE_API void GatherBrushMirrorTriangles(const UE::Geometry::FFrame3d& InBrushFrame,
+		const double InBrushRadius,
+		const int32 InSetGroupID,
+		TArray<int32>& OutTriangles);
+
+	// Brush indicator shown at the mirrored brush position while symmetry is enabled.
+	UPROPERTY()
+	TObjectPtr<UBrushStampIndicator> MirrorBrushIndicator;
+
+	// Position the mirror brush indicator at the hover position mirrored across the symmetry plane.
+	UE_API void UpdateMirrorBrushIndicator();
+
+	// Index into ROITriangleBuffer at which the mirrored triangles begin (entries before are the directly painted source triangles)
+	int32 MirrorTriangleStartIndex = INDEX_NONE;
 };
 
 

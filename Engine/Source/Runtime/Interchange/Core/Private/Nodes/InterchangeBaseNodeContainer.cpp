@@ -1,7 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 #include "Nodes/InterchangeBaseNodeContainer.h"
 
 #include "CoreMinimal.h"
+#include "InterchangeLogPrivate.h"
 #include "Misc/FileHelper.h"
 #include "Nodes/InterchangeBaseNode.h"
 #include "Serialization/LargeMemoryWriter.h"
@@ -170,7 +172,7 @@ void UInterchangeBaseNodeContainer::GetRoots(TArray<FString>& RootNodes) const
 {
 	for (auto& NodeKeyValue : Nodes)
 	{
-		if (NodeKeyValue.Value->GetParentUid() == UInterchangeBaseNode::InvalidNodeUid())
+		if (NodeKeyValue.Value && NodeKeyValue.Value->GetParentUid() == UInterchangeBaseNode::InvalidNodeUid())
 		{
 			RootNodes.Add(NodeKeyValue.Key);
 		}
@@ -212,7 +214,7 @@ UInterchangeFactoryBaseNode* UInterchangeBaseNodeContainer::GetFactoryNode(const
 	return FactoryNode;
 }
 
-bool UInterchangeBaseNodeContainer::SetNodeParentUid(const FString& NodeUniqueID, const FString& NewParentNodeUid)
+bool UInterchangeBaseNodeContainer::SetNodeParentUid(const FString& NodeUniqueID, const FString& NewParentNodeUid, bool bAllowWeakReference)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(UInterchangeBaseNodeContainer::SetNodeParentUid)
 	const bool bClearParent = NewParentNodeUid == UInterchangeBaseNode::InvalidNodeUid();
@@ -223,7 +225,7 @@ bool UInterchangeBaseNodeContainer::SetNodeParentUid(const FString& NodeUniqueID
 		return false;
 	}
 
-	if (!bClearParent && !Nodes.Contains(NewParentNodeUid))
+	if (!bAllowWeakReference && !bClearParent && !Nodes.Contains(NewParentNodeUid))
 	{
 		return false;
 	}
@@ -249,7 +251,7 @@ bool UInterchangeBaseNodeContainer::SetNodeParentUid(const FString& NodeUniqueID
 
 		//Update the children cache
 		TArray<FString>& Children = ChildrenCache.FindOrAdd(NewParentNodeUid);
-		Children.Add(NodeUniqueID);
+		Children.AddUnique(NodeUniqueID);
 	}
 
 	return true;
@@ -333,6 +335,44 @@ void UInterchangeBaseNodeContainer::SerializeNodeContainerData(FArchive& Ar)
 		Nodes.Reset();
 	}
 	int32 NodeCount = Nodes.Num();
+	if (Ar.IsSaving())
+	{
+		//A node's value can be null (e.g. its class failed to resolve on a previous load, or the UObject was invalidated
+		//by garbage collection) even though its key remains in the map. Count only the valid nodes so NodeCount matches
+		//what we actually write below; otherwise the loader would under-read and trip the serialization sanity check.
+		NodeCount = 0;
+		for (const auto& NodePair : Nodes)
+		{
+			if (NodePair.Value)
+			{
+				++NodeCount;
+			}
+		}
+
+		if (NodeCount != Nodes.Num())
+		{
+			//Dev-facing only: one warning per save is enough to flag the corruption, no need to spam per node.
+			UE_LOGF(LogInterchangeCore, Warning, "UInterchangeBaseNodeContainer::SerializeNodeContainerData: Skipping %d null node(s) during save.", Nodes.Num() - NodeCount);
+			
+			// Parenting might be stale. Fix it
+			for (const auto& NodePair : Nodes)
+			{
+				if (NodePair.Value)
+				{
+					FString ParentUid = NodePair.Value->GetParentUid();
+					if (ParentUid != UInterchangeBaseNode::InvalidNodeUid())
+					{
+						const TObjectPtr<UInterchangeBaseNode>* NodePtr = Nodes.Find(ParentUid);
+						if (!NodePtr || !NodePtr->Get())
+						{
+							NodePair.Value->SetParentUid(UInterchangeBaseNode::InvalidNodeUid());
+						}
+					}
+				}
+			}
+
+		}
+	}
 	Ar << NodeCount;
 
 	if(Ar.IsSaving())
@@ -347,7 +387,10 @@ void UInterchangeBaseNodeContainer::SerializeNodeContainerData(FArchive& Ar)
 
 		for (auto NodePair : Nodes)
 		{
-			SerializeNodePair(NodePair.Value);
+			if (NodePair.Value)
+			{
+				SerializeNodePair(NodePair.Value);
+			}
 		}
 	}
 	else if(Ar.IsLoading())
@@ -544,7 +587,7 @@ void UInterchangeBaseNodeContainer::SetupNode(UInterchangeBaseNode* Node, const 
 
 	if (ParentNodeUID.Len())
 	{
-		SetNodeParentUid(NodeUID, ParentNodeUID);
+		SetNodeParentUid(NodeUID, ParentNodeUID, true /*bAllowWeakReference*/);
 	}
 }
 

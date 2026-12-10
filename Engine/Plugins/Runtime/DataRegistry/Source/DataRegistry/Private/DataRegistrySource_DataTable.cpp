@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "DataRegistrySource_DataTable.h"
 
@@ -93,7 +94,9 @@ void UDataRegistrySource_DataTable::SetCachedTable(bool bForceLoad /*= false*/)
 
 	if (PreloadTable != CachedTable && TableRules.bPrecacheTable)
 	{
-		ensureMsgf(GIsEditor || !PreloadTable, TEXT("Switching a valid PreloadTable to a new table should only happen in the editor!"));
+		ensureMsgf(GIsEditor || !PreloadTable, TEXT("Switching a valid PreloadTable to a new table should only happen in the editor! ct=%s pt=%s")
+			, (CachedTable ? *CachedTable->GetPathName() : TEXT("null"))
+			, (PreloadTable ? *PreloadTable->GetPathName() : TEXT("null")));
 		PreloadTable = CachedTable;
 	}
 

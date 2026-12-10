@@ -1,9 +1,11 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "MuCO/UnrealMutableModelDiskStreamer.h"
 
 #include "Async/AsyncFileHandle.h"
 #include "HAL/PlatformFile.h"
+#include "IO/IoStatus.h"
 #include "MuCO/CustomizableObject.h"
 #include "MuCO/CustomizableObjectSystem.h"
 #include "MuR/Model.h"
@@ -88,8 +90,6 @@ bool FUnrealMutableModelBulkReader::PrepareStreamingForObject(UCustomizableObjec
 		return true;
 	}
 
-	ModelStreamableBulkData->BulkDataFlags.SetNumZeroed(ModelStreamableBulkData->StreamableBulkData.Num());
-
 	const TSharedPtr<const UE::Mutable::Private::FModel>& Model = CustomizableObject->GetPrivate()->GetModel();
 
 	// Is the object already prepared for streaming?
@@ -103,7 +103,6 @@ bool FUnrealMutableModelBulkReader::PrepareStreamingForObject(UCustomizableObjec
 	{
 		FObjectData NewData;
 		NewData.Model = TWeakPtr<const UE::Mutable::Private::FModel>(Model);
-		NewData.ModelStreamableBulkData = TWeakPtr<FModelStreamableBulkData>(ModelStreamableBulkData);
 
 #if WITH_EDITOR
 		FString FullFileName = CustomizableObject->GetPrivate()->GetCompiledDataFileName(nullptr, true);
@@ -198,90 +197,17 @@ FAutoConsoleVariableRef CVarStreamPriority(
 	StreamPriority,
 	TEXT(""));
 
-namespace Private
+
+TSharedPtr<FModelStreamableBulkData> FUnrealMutableModelBulkReader::FObjectData::PinModelStreamableBulkData() const
 {
-FORCEINLINE FString MakeBlockFilePath(const FString& Prefix, const FMutableStreamableBlock& Block)
-{
-	FString Result;
-
-#if WITH_EDITOR
-	Result = Prefix;
-#else
-	Result = FString::Printf(TEXT("%s-%08x.mut"), *Prefix, Block.FileId);
-	if (Block.Flags == uint16(EMutableFileFlags::HighRes))
+	const TSharedPtr<const UE::Mutable::Private::FModel> PinnedModel = Model.Pin();
+	if (!PinnedModel)
 	{
-		Result += TEXT(".high");
-	}
-#endif
-
-	return Result;
-}
-};
-
-bool FUnrealMutableModelBulkReader::DoesBlockExist(const UE::Mutable::Private::FModel* Model, uint32 Key)
-{
-	MUTABLE_CPUPROFILER_SCOPE(FUnrealMutableModelBulkReader::DoesBlockExist)
-
-	FScopeLock Lock(&CriticalSection);
-	
-	FObjectData* ObjectData = Objects.FindByPredicate(
-			[Model](const FObjectData& ObjectData) { return ObjectData.Model.Pin().Get() == Model; });
-
-	if (!ObjectData)
-	{
-		return false;
+		return nullptr;
 	}
 
-	const TSharedPtr<FModelStreamableBulkData> PinnedModelStreamableBulkData = ObjectData->ModelStreamableBulkData.Pin();
-
-	if (!PinnedModelStreamableBulkData)
-	{
-		return false;
-	}
-
-	const FMutableStreamableBlock* Block = PinnedModelStreamableBulkData->ModelStreamables.Find(Key);
-
-	if (!Block)
-	{
-		return false;
-	}
-
-#if !WITH_EDITOR
-	if (ensure(PinnedModelStreamableBulkData->BulkDataFlags.IsValidIndex(Block->FileId)))
-	{	
-		MUTABLE_CPUPROFILER_SCOPE(FUnrealMutableModelBulkReader::DoesBlockExist_Bulk);
-
-		EMutableFileFlags BulkDataFlags = PinnedModelStreamableBulkData->BulkDataFlags[Block->FileId];
-		if (EnumHasAnyFlags(BulkDataFlags, EMutableFileFlags::DoesExistCached))
-		{
-			return EnumHasAnyFlags(BulkDataFlags, EMutableFileFlags::DoesExist);
-		}
-		else
-		{
-			const bool bDoesExist = PinnedModelStreamableBulkData->StreamableBulkData[Block->FileId].DoesExist();
-			EnumAddFlags(BulkDataFlags, bDoesExist ? EMutableFileFlags::DoesExist : EMutableFileFlags::None);
-			EnumAddFlags(BulkDataFlags, EMutableFileFlags::DoesExistCached);
-			PinnedModelStreamableBulkData->BulkDataFlags[Block->FileId] = BulkDataFlags;
-			return bDoesExist;
-		}
-	}
-	else
-	{
-		return false;
-	}
-#else
-	if (PinnedModelStreamableBulkData->bIsStoredInDDC)
-	{
-		MUTABLE_CPUPROFILER_SCOPE(FUnrealMutableModelBulkReader::DoesBlockExist_DDC)
-		return true;
-	}
-	else
-	{
-		MUTABLE_CPUPROFILER_SCOPE(FUnrealMutableModelBulkReader::DoesBlockExist_File)
-		const FString FilePath = Private::MakeBlockFilePath(ObjectData->BulkFilePrefix, *Block);
-		return FPlatformFileManager::Get().GetPlatformFile().FileExists(*FilePath);
-	}
-#endif
+	// The model only ever holds data set by UCustomizableObjectPrivate::SetModel, so the type is known.
+	return StaticCastSharedPtr<FModelStreamableBulkData>(PinnedModel->StreamableData);
 }
 
 
@@ -309,7 +235,7 @@ UE::Mutable::Private::FModelReader::FOperationID FUnrealMutableModelBulkReader::
 		return -1;
 	}
 
-	const TSharedPtr<FModelStreamableBulkData> PinnedModelStreamableBulkData = ObjectData->ModelStreamableBulkData.Pin();	
+	const TSharedPtr<FModelStreamableBulkData> PinnedModelStreamableBulkData = ObjectData->PinModelStreamableBulkData();
 	if (!PinnedModelStreamableBulkData)
 	{
 		UE_LOGF(LogMutable, Error, "Streamable Bulk Data not available!");
@@ -336,16 +262,24 @@ UE::Mutable::Private::FModelReader::FOperationID FUnrealMutableModelBulkReader::
 
 	FOperationID Result = ++LastOperationID;
 
-#if !WITH_EDITOR
-	if (ensure(PinnedModelStreamableBulkData->StreamableBulkData.IsValidIndex(Block->FileId)))
+	if (PinnedModelStreamableBulkData->bIsCooked)
 	{
+		if (!ensure(PinnedModelStreamableBulkData->StreamableBulkData.IsValidIndex(Block->FileId)))
+		{
+			if (CompletionCallback)
+			{
+				(*CompletionCallback)(false);
+			}
+			return -1;
+		}
+
 		FByteBulkData& BulkData = PinnedModelStreamableBulkData->StreamableBulkData[Block->FileId];
 
 		FBulkDataIORequestCallBack IOCallback;
 
 		if (CompletionCallback)
 		{
-			IOCallback = [CompletionCallbackCapture = *CompletionCallback](bool bWasCancelled, IBulkDataIORequest*)
+			IOCallback = [CompletionCallbackCapture = *CompletionCallback](bool bWasCancelled, IBulkDataIORequest*) -> void
 				{
 					CompletionCallbackCapture(!bWasCancelled);
 				};
@@ -360,12 +294,8 @@ UE::Mutable::Private::FModelReader::FOperationID FUnrealMutableModelBulkReader::
 			&IOCallback,
 			reinterpret_cast<uint8*>(Buffer)));
 	}
-	else
-	{
-		return INDEX_NONE;
-	}
-#else
-	if (PinnedModelStreamableBulkData->bIsStoredInDDC)
+#if WITH_EDITOR
+	else if (PinnedModelStreamableBulkData->bIsStoredInDDC)
 	{
 		using namespace UE::DerivedData;
 
@@ -436,12 +366,11 @@ UE::Mutable::Private::FModelReader::FOperationID FUnrealMutableModelBulkReader::
 		
 		if (!FileHandle)
 		{
-			const FString FilePath = Private::MakeBlockFilePath(ObjectData->BulkFilePrefix, *Block);
-			FileHandle = MakeShareable(FPlatformFileManager::Get().GetPlatformFile().OpenAsyncRead(*FilePath));
+			FileHandle = MakeShareable(FPlatformFileManager::Get().GetPlatformFile().OpenAsyncRead(*ObjectData->BulkFilePrefix));
 			
 			if (!FileHandle)
 			{
-				UE_LOGF(LogMutable, Error, "Failed to create AsyncReadFileHandle. File Path [%ls].", *FilePath);
+				UE_LOGF(LogMutable, Error, "Failed to create AsyncReadFileHandle. File Path [%ls].", *ObjectData->BulkFilePrefix);
 				check(false);
 				return -1;
 			}
@@ -452,13 +381,13 @@ UE::Mutable::Private::FModelReader::FOperationID FUnrealMutableModelBulkReader::
 		ReadRequest.FileReadRequest = MakeShareable(FileHandle->ReadRequest(
 			sizeof(MutableCompiledDataStreamHeader) + Block->Offset,
 			Size,
-			(EAsyncIOPriorityAndFlags)StreamPriority,
+			static_cast<EAsyncIOPriorityAndFlags>(StreamPriority),
 			ReadRequest.FileCallback.Get(),
-			reinterpret_cast<uint8*>(Buffer)));
+			static_cast<uint8*>(Buffer)));
 
 		ObjectData->CurrentReadRequests.Add(Result, ReadRequest);
 	}
-#endif
+#endif // WITH_EDITOR
 	
 
 	INC_DWORD_STAT(STAT_MutableStreamingOps);

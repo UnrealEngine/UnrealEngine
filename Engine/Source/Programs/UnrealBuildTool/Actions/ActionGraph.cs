@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 using System;
 using System.Collections.Concurrent;
@@ -15,7 +16,7 @@ using System.Text.Json.Serialization;
 using System.Threading.Tasks;
 using EpicGames.Core;
 using Microsoft.Extensions.Logging;
-using OpenTracing.Util;
+using OpenTelemetry.Trace;
 using UnrealBuildBase;
 using UnrealBuildTool.Executors;
 
@@ -47,7 +48,7 @@ namespace UnrealBuildTool
 		/// <param name="Sort">Optional sorting of actions</param>
 		public static void Link(List<LinkedAction> Actions, ILogger Logger, bool Sort = true)
 		{
-			using ITimelineEvent _ = Timeline.ScopeEvent($"LinkActions");
+			using TelemetrySpan _ = UbtTracer.StartActiveSpan("LinkActions");
 
 			// Build a map from item to its producing action
 			Dictionary<FileItem, LinkedAction> ItemToProducingAction = new (Actions.Count * 3);
@@ -269,7 +270,7 @@ namespace UnrealBuildTool
 		public static List<LinkedAction> GetActionsToExecute(List<LinkedAction> Actions,
 			CppDependencyCache CppDependencies, ActionHistory History, bool bIgnoreOutdatedImportLibraries, ILogger Logger)
 		{
-			using (GlobalTracer.Instance.BuildSpan("ActionGraph.GetActionsToExecute()").StartActive())
+			using (UbtTracer.StartActiveSpan("ActionGraph.GetActionsToExecute()"))
 			{
 				// For all targets, build a set of all actions that are outdated.
 				ConcurrentDictionary<LinkedAction, bool> OutdatedActionDictionary = new ConcurrentDictionary<LinkedAction, bool>();
@@ -364,8 +365,14 @@ namespace UnrealBuildTool
 
 				if (FailPaths.Count > 0)
 				{
+					// A path outside the engine's root (a project's or an external plugin folder's Intermediate) isn't shortened by moving the engine
+					bool bAnyUnderRoot = FailPaths.Any(x => x.IsUnderDirectory(Unreal.RootDirectory));
+					bool bAnyOutsideRoot = FailPaths.Any(x => !x.IsUnderDirectory(Unreal.RootDirectory));
+					string Advice = !bAnyOutsideRoot ? "Please move the engine to a directory with a shorter path."
+						: !bAnyUnderRoot ? "Please move the project (or the plugin folder) these paths are under to a directory with a shorter path."
+						: "Please move the engine, and the project (or the plugin folder) the other paths are under, to directories with shorter paths.";
 					StringBuilder Message = new StringBuilder();
-					Message.Append($"The following action paths are longer than {MAX_PATH} characters. Please move the engine to a directory with a shorter path.");
+					Message.Append($"The following action paths are longer than {MAX_PATH} characters. {Advice}");
 					foreach (FileReference Path in FailPaths.OrderBy(x => x.FullName))
 					{
 						Message.Append($"\n[{Path.FullName.Length.ToString()} characters] {Path}");
@@ -425,7 +432,7 @@ namespace UnrealBuildTool
 
 			// Force an aggressive garbage collection in the background before running actions to free up as much memory as possible as compiling and linking can use a significant amount of memory
 			Task gcTask = Task.Run(() => {
-				using ITimelineEvent _ = Timeline.ScopeEvent("GarbageCollect");
+				using TelemetrySpan _ = UbtTracer.StartActiveSpan("GarbageCollect");
 				GCSettings.LargeObjectHeapCompactionMode = GCLargeObjectHeapCompactionMode.CompactOnce;
 				GC.Collect(GC.MaxGeneration, GCCollectionMode.Aggressive, true, true);
 			});
@@ -516,7 +523,7 @@ namespace UnrealBuildTool
 		/// </summary>
 		static void DetectActionGraphCycles(List<LinkedAction> Actions, Dictionary<FileItem, LinkedAction> ItemToProducingAction, ILogger Logger)
 		{
-			using ITimelineEvent _ = Timeline.ScopeEvent($"DetectActionGraphCycles");
+			using TelemetrySpan _ = UbtTracer.StartActiveSpan("DetectActionGraphCycles");
 
 			// Starting with actions that only depend on non-produced items, iteratively expand a set of actions that are only dependent on
 			// non-cyclical actions.
@@ -646,7 +653,7 @@ namespace UnrealBuildTool
 		/// <returns>Set of prerequisite actions</returns>
 		public static List<LinkedAction> GatherPrerequisiteActions(List<LinkedAction> Actions, HashSet<FileItem> OutputItems)
 		{
-			using ITimelineEvent _ = Timeline.ScopeEvent($"GatherPrerequisiteActions");
+			using TelemetrySpan _ = UbtTracer.StartActiveSpan("GatherPrerequisiteActions");
 
 			HashSet<LinkedAction> PrerequisiteActions = new HashSet<LinkedAction>();
 			foreach (LinkedAction Action in Actions)
@@ -922,16 +929,16 @@ namespace UnrealBuildTool
 			ConcurrentDictionary<LinkedAction, bool> OutdatedActions, CppDependencyCache CppDependencies,
 			bool bIgnoreOutdatedImportLibraries, ILogger Logger)
 		{
-			using ITimelineEvent __ = Timeline.ScopeEvent($"GatherOutdatedActions");
+			using TelemetrySpan __ = UbtTracer.StartActiveSpan("GatherOutdatedActions");
 
-			using (GlobalTracer.Instance.BuildSpan("Cache individual outdated actions").StartActive())
+			using (UbtTracer.StartActiveSpan("Cache individual outdated actions"))
 			{
 				Parallel2.ForEach(Actions,
 					Action => IsIndividualActionOutdated(Action, OutdatedActions,
 						ActionHistory, CppDependencies, bIgnoreOutdatedImportLibraries, Logger));
 			}
 
-			using (GlobalTracer.Instance.BuildSpan("Cache outdated actions based on recursive prerequisites").StartActive())
+			using (UbtTracer.StartActiveSpan("Cache outdated actions based on recursive prerequisites"))
 			{
 				foreach (LinkedAction Action in Actions)
 				{
@@ -947,7 +954,7 @@ namespace UnrealBuildTool
 		/// <param name="Logger">Logger for output</param>
 		public static void DeleteOutdatedProducedItems(List<LinkedAction> OutdatedActions, ILogger Logger)
 		{
-			using ITimelineEvent __ = Timeline.ScopeEvent($"DeleteOutdatedProducedItems");
+			using TelemetrySpan __ = UbtTracer.StartActiveSpan("DeleteOutdatedProducedItems");
 
 			Parallel2.ForEach(OutdatedActions.SelectMany(oa => oa.DeleteItems), DeleteItem =>
 			{
@@ -965,7 +972,7 @@ namespace UnrealBuildTool
 		/// </summary>
 		public static void CreateDirectoriesForProducedItems(List<LinkedAction> OutdatedActions)
 		{
-			using ITimelineEvent __ = Timeline.ScopeEvent($"CreateDirectoriesForProducedItems");
+			using TelemetrySpan __ = UbtTracer.StartActiveSpan("CreateDirectoriesForProducedItems");
 
 			HashSet<DirectoryReference> OutputDirectories = new HashSet<DirectoryReference>();
 			foreach (LinkedAction OutdatedAction in OutdatedActions)

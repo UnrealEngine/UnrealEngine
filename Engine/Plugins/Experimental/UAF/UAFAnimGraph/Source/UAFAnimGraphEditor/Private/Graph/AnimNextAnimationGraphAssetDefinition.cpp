@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "AnimNextAnimationGraphAssetDefinition.h"
 
@@ -7,6 +8,7 @@
 #include "FileHelpers.h"
 #include "IWorkspaceEditorModule.h"
 #include "ToolMenus.h"
+#include "UAFAssetDefinitionUtils.h"
 #include "UncookedOnlyUtils.h"
 #include "Workspace/AnimNextWorkspaceFactory.h"
 
@@ -26,6 +28,11 @@ EAssetCommandResult UAssetDefinition_AnimNextAnimationGraph::OpenAssets(const FA
 	}
 
 	return EAssetCommandResult::Handled;
+}
+
+EAssetCommandResult UAssetDefinition_AnimNextAnimationGraph::PerformAssetDiff(const FAssetDiffArgs& DiffArgs) const
+{
+	return UE::UAF::Editor::PerformUAFAssetDiff(DiffArgs, GetAssetDisplayName());
 }
 
 #undef LOCTEXT_NAMESPACE

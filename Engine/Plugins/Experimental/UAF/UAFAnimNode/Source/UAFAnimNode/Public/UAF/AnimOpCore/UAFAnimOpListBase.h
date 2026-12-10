@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -40,7 +41,7 @@ namespace UE::UAF
 	}
 
 	inline FUAFAnimOpListBase::FUAFAnimOpListBase()
-		: FUAFAnimOp(0)	// Lists have 0 inputs since they are just acting as a proxy
+		: FUAFAnimOp(0, 0)	// Lists have 0 inputs/outputs since they are just acting as a proxy
 	{
 	}
 }

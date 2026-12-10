@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -6,6 +7,7 @@
 
 #include "Containers/Array.h"
 #include "Containers/ContainersFwd.h"
+#include "Math/IntPoint.h"
 #include "Misc/Optional.h"
 #include "Misc/TVariant.h"
 #include "SceneViewExtension.h"
@@ -88,6 +90,9 @@ namespace UE
 
 		/** Returns the underlying integer value for a ResourceId; use for logging only. */
 		constexpr uint32 ToIndex(ResourceId Id) { return static_cast<uint32>(Id); }
+
+		/** Bit 0/1 reconstruct X/Y from decoded point taps; equal-size axes land on texel centers. */
+		UE_API uint32 GetInputReconstructionMask(FIntPoint InputSize, FIntPoint OutputSize, EEncoding Encoding);
 
 		/** Texture resource metadata. */
 		struct FResourceMetadata
@@ -268,7 +273,8 @@ namespace UE
 			/** Post-processing location in the scene view extension pipeline. */
 			ISceneViewExtension::EPostProcessingPass Location = ISceneViewExtension::EPostProcessingPass::BeforeDOF;
 
-			/** Is the current pass expected to output scene color? */
+			/** Deprecated: no longer read by merges or updated by the executor. */
+			UE_DEPRECATED(5.9, "Use FMergePassProxy::OutputMode instead; this context flag is no longer used.")
 			bool bOutputSceneColor = false;
 		};
 
@@ -467,15 +473,35 @@ public:
 		PassDeclaredPrimaryOutputOverride.Reset();
 	}
 
-	/** Convenience function to create an output render target with the specified resolution. */
-	static UE_API FScreenPassRenderTarget CreateOutputRenderTarget(FRDGBuilder& GraphBuilder,
-		const FSceneView& InView, const FIntRect& OutputViewRect, FRDGTextureDesc OutputDesc, const TCHAR* InName);
+	/**
+	 * Creates a zero-based target. PF_Unknown selects scene color; an explicit format preserves caller precision.
+	 * Scene color always has alpha here: compositing requires r.PostProcessing.PropagateAlpha, which forces FloatRGBA or FP32.
+	 */
+	static UE_API FScreenPassRenderTarget CreateOutputRenderTarget(
+		FRDGBuilder& GraphBuilder,
+		const FSceneView& InView,
+		const FIntRect& OutputViewRect,
+		FRDGTextureDesc OutputDesc,
+		const TCHAR* InName,
+		EPixelFormat Format = PF_Unknown);
 
 	/**
 	 * Returns FSceneTexturesConfig::Get().ColorFormat, or Fallback if the config has not been
 	 * initialized for the current view.
 	 */
 	static UE_API EPixelFormat GetSceneColorFormatChecked(EPixelFormat Fallback = PF_FloatRGBA);
+
+	/**
+	 * Format for pass-owned intermediates: FP32 for FP32 input, FP16 otherwise.
+	 * Intermediates may be sampled bilinearly, so FP32 intermediates assume an RHI that
+	 * filters FP32 (D3D12, Vulkan, Metal).
+	 * Decoding can exceed the FP16 range, so shaders that store decoded input in an FP16
+	 * intermediate bound it with CompositeClampToHalf.
+	 */
+	static EPixelFormat GetIntermediateFormat(EPixelFormat InputFormat)
+	{
+		return InputFormat == PF_A32B32G32R32F ? PF_A32B32G32R32F : PF_FloatRGBA;
+	}
 
 protected:
 

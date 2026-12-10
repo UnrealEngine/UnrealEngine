@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================================
 	UnixPlatformProcess.h: Unix platform Process functions
@@ -203,6 +204,18 @@ protected:
 
 	int	PipeDesc;
 	int	PairDesc;
+};
+
+struct FPlatformMemoryHooks : public FGenericMemoryHooks 
+{
+};
+
+template<FPlatformMemoryHooks* StatePtr> 
+struct TAllocatorHooks
+{ 
+	inline static const FPlatformMemoryHooks Value
+	{
+	}; 
 };
 
 /**

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "BuildPatchManifest.h"
 #include "HAL/FileManager.h"
@@ -245,6 +246,11 @@ bool FBuildPatchAppManifest::SaveToFile(const FString& Filename, BuildPatchServi
 		if (bSuccess)
 		{
 			bSuccess = FFileHelper::SaveArrayToFile(ManifestData, *Filename);
+			if (!bSuccess)
+			{
+				// Clean up invalid manifest.
+				IFileManager::Get().Delete(*Filename, false, true);
+			}
 		}
 		// Set the output hash values if desired.
 		if (bSuccess)

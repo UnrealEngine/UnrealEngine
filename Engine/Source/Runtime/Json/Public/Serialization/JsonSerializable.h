@@ -1,7 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
+#include "AutoRTFM/Defines.h"
 #include "Dom/JsonObject.h"
 #include "Policies/CondensedJsonPrintPolicy.h"
 #include "Serialization/JsonWriter.h"
@@ -14,7 +16,7 @@
 /**
  * Base class for a JSON serializable object
  */
-struct FJsonSerializable
+struct AUTORTFM_OVERRIDE_MAY_DISABLE FJsonSerializable
 {
 	/**
 	 *	Virtualize destructor as we provide overridable functions
@@ -87,7 +89,7 @@ struct FJsonSerializable
 	 * @param Serializer the object that will perform serialization in/out of JSON
 	 * @param bFlatObject if true then no object wrapper is used
 	 */
-	virtual void Serialize(FJsonSerializerBase& Serializer, bool bFlatObject) = 0;
+	AUTORTFM_OVERRIDE_MAY_DISABLE virtual void Serialize(FJsonSerializerBase& Serializer, bool bFlatObject) = 0;
 };
 
 template<class CharType, class PrintPolicy, ESPMode SPMode>

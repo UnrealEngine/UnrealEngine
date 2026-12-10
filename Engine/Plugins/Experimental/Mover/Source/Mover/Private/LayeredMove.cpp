@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "LayeredMove.h"
 #include "MoverLog.h"
@@ -41,10 +42,18 @@ FLayeredMoveBase::FLayeredMoveBase() :
 }
 
 
-void FLayeredMoveBase::StartMove(const UMoverComponent* MoverComp, UMoverBlackboard* SimBlackboard, double CurrentSimTimeMs)
+void FLayeredMoveBase::StartMove(const FMoverSimContext& SimContext, UMoverBlackboard* SimBlackboard, const FMoverTime& SimTime)
 {
-	StartSimTimeMs = CurrentSimTimeMs;
-	OnStart(MoverComp, SimBlackboard);
+	StartSimTimeMs = SimTime.TimeMs;
+	const FLayeredMoveOnActivatedParams Params{ SimContext, SimBlackboard, SimTime };
+	OnActivated(Params);
+}
+
+void FLayeredMoveBase::OnActivated(const FLayeredMoveOnActivatedParams& Params)
+{
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	OnStart(Cast<UMoverComponent>(Params.SimContext.SimulationOwner), Params.SimBlackboard);
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 
 void FLayeredMoveBase::StartMove_Async(UMoverBlackboard* SimBlackboard, const FMoverTime& SimTime)
@@ -68,9 +77,25 @@ bool FLayeredMoveBase::IsFinished(double CurrentSimTimeMs) const
 	return bTimeExpired || bDidTickOnceAndExpire;
 }
 
-void FLayeredMoveBase::EndMove(const UMoverComponent* MoverComp, UMoverBlackboard* SimBlackboard, double CurrentSimTimeMs)
+void FLayeredMoveBase::EndMove(const FMoverSimContext& SimContext, UMoverBlackboard* SimBlackboard, const FMoverTime& SimTime)
 {
-	OnEnd(MoverComp, SimBlackboard, CurrentSimTimeMs);
+	const FLayeredMoveOnDeactivatedParams Params{ SimContext, SimBlackboard, SimTime };
+	OnDeactivated(Params);
+}
+
+void FLayeredMoveBase::OnDeactivated(const FLayeredMoveOnDeactivatedParams& Params)
+{
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	OnEnd(Cast<UMoverComponent>(Params.SimContext.SimulationOwner), Params.SimBlackboard, Params.SimTime.TimeMs);
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+}
+
+bool FLayeredMoveBase::GenerateMove(const FLayeredMoveGenerateMoveParams& Params, FProposedMove& OutProposedMove)
+{
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	const bool bGeneratedMove = GenerateMove(Params.StartState, Params.TimeStep, Cast<UMoverComponent>(Params.SimContext.SimulationOwner), Params.SimBlackboard, OutProposedMove);
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	return bGeneratedMove;
 }
 
 void FLayeredMoveBase::EndMove_Async(UMoverBlackboard* SimBlackboard, double CurrentSimTimeMs)
@@ -147,15 +172,16 @@ void FLayeredMoveGroup::CancelMovesByTag(FGameplayTag Tag, bool bRequireExactMat
 	TagCancellationRequests.Add(TPair<FGameplayTag, bool>(Tag, bRequireExactMatch));
 }
 
-TArray<TSharedPtr<FLayeredMoveBase>> FLayeredMoveGroup::GenerateActiveMoves(const FMoverTimeStep& TimeStep, const UMoverComponent* MoverComp, UMoverBlackboard* SimBlackboard)
+TArray<TSharedPtr<FLayeredMoveBase>> FLayeredMoveGroup::GenerateActiveMoves(const FMoverSimContext& SimContext, const FMoverTimeStep& TimeStep, UMoverBlackboard* SimBlackboard, bool bRemoveFinishedMoves)
 {
-	FlushMoveArrays(MoverComp, SimBlackboard, TimeStep.ToStartTime(), /* bIsAsync = */ false);
+	FlushMoveArrays(SimContext, SimBlackboard, TimeStep.ToStartTime(), /* bIsAsync = */ false, bRemoveFinishedMoves);
 	return ActiveLayeredMoves;
 }
 
 TArray<TSharedPtr<FLayeredMoveBase>> FLayeredMoveGroup::GenerateActiveMoves_Async(const FMoverTimeStep& TimeStep, UMoverBlackboard* SimBlackboard)
 {
-	FlushMoveArrays(nullptr, SimBlackboard, TimeStep.ToStartTime(), /* bIsAsync = */ true);
+	const FMoverSimContext AsyncSimContext;
+	FlushMoveArrays(AsyncSimContext, SimBlackboard, TimeStep.ToStartTime(), /* bIsAsync = */ true);
 	return ActiveLayeredMoves;
 }
 
@@ -370,14 +396,8 @@ const FLayeredMoveBase* FLayeredMoveGroup::FindQueuedMove(const UScriptStruct* L
 	return nullptr;
 }
 
-void FLayeredMoveGroup::FlushMoveArrays(const UMoverComponent* MoverComp, UMoverBlackboard* SimBlackboard, const FMoverTime& SimTime, bool bIsAsync)
+void FLayeredMoveGroup::FlushMoveArrays(const FMoverSimContext& SimContext, UMoverBlackboard* SimBlackboard, const FMoverTime& SimTime, bool bIsAsync, bool bRemoveFinishedMoves)
 {
-	if (bIsAsync)
-	{
-		ensureMsgf(MoverComp == nullptr, TEXT("In async mode, no mover Component should be passed in as argument in FLayeredMoveGroup::FlushMoveArrays"));
-		MoverComp = nullptr;
-	}
-
 	const double CurrentSimTimeMs = SimTime.TimeMs;
 
 	bool bResidualVelocityOverridden = false;
@@ -391,7 +411,7 @@ void FLayeredMoveGroup::FlushMoveArrays(const UMoverComponent* MoverComp, UMover
 			const bool bRequireExactMatch = CancelRequest.Value;
 
 			// Only removing active ones because queued ones were cancelled at the time the request was added
-			ActiveLayeredMoves.RemoveAll([MoverComp, SimBlackboard, CurrentSimTimeMs, &bResidualVelocityOverridden, &bClampVelocityOverridden, bIsAsync, TagToMatch, bRequireExactMatch, this] (const TSharedPtr<FLayeredMoveBase>& Move)
+			ActiveLayeredMoves.RemoveAll([&SimContext, SimBlackboard, &SimTime, CurrentSimTimeMs, &bResidualVelocityOverridden, &bClampVelocityOverridden, bIsAsync, TagToMatch, bRequireExactMatch, this] (const TSharedPtr<FLayeredMoveBase>& Move)
 				{
 					if (Move.IsValid() && Move->HasGameplayTag(TagToMatch, bRequireExactMatch))
 					{
@@ -402,7 +422,7 @@ void FLayeredMoveGroup::FlushMoveArrays(const UMoverComponent* MoverComp, UMover
 						}
 						else
 						{
-							Move->EndMove(MoverComp, SimBlackboard, CurrentSimTimeMs);
+							Move->EndMove(SimContext, SimBlackboard, SimTime);
 						}
 						return true;
 					}
@@ -415,13 +435,16 @@ void FLayeredMoveGroup::FlushMoveArrays(const UMoverComponent* MoverComp, UMover
 	}
 
 	
-	// Remove any finished moves
-	ActiveLayeredMoves.RemoveAll([MoverComp, SimBlackboard, CurrentSimTimeMs, &bResidualVelocityOverridden, &bClampVelocityOverridden, bIsAsync, this]
+	// Remove any finished moves. When finished moves are being kept, only those started at this time are kept: one started earlier
+	// that is finished now either was already removed when this time first ran, or finished itself during that run (e.g. by
+	// zeroing its duration). Invalid moves are always dropped.
+	ActiveLayeredMoves.RemoveAll([&SimContext, SimBlackboard, &SimTime, CurrentSimTimeMs, &bResidualVelocityOverridden, &bClampVelocityOverridden, bIsAsync, bRemoveFinishedMoves, this]
 		(const TSharedPtr<FLayeredMoveBase>& Move)
 		{
 			if (Move.IsValid())
 			{
-				if (Move->IsFinished(CurrentSimTimeMs))
+				const bool bMayRemoveFinished = bRemoveFinishedMoves || Move->StartSimTimeMs < CurrentSimTimeMs;
+				if (bMayRemoveFinished && Move->IsFinished(CurrentSimTimeMs))
 				{
 					GatherResidualVelocitySettings(Move, bResidualVelocityOverridden, bClampVelocityOverridden);
 					if (bIsAsync)
@@ -430,7 +453,7 @@ void FLayeredMoveGroup::FlushMoveArrays(const UMoverComponent* MoverComp, UMover
 					}
 					else
 					{
-						Move->EndMove(MoverComp, SimBlackboard, CurrentSimTimeMs);
+						Move->EndMove(SimContext, SimBlackboard, SimTime);
 					}
 					return true;
 				}
@@ -453,7 +476,7 @@ void FLayeredMoveGroup::FlushMoveArrays(const UMoverComponent* MoverComp, UMover
 		}
 		else
 		{
-			QueuedMove->StartMove(MoverComp, SimBlackboard, CurrentSimTimeMs);
+			QueuedMove->StartMove(SimContext, SimBlackboard, SimTime);
 		}
 	}
 

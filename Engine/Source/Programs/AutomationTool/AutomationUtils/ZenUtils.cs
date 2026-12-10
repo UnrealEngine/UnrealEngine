@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 using AutomationTool;
 using EpicGames.Core;
@@ -669,6 +670,16 @@ namespace AutomationUtils
 		public static void ZenLaunch(FileReference SponsorFile)
 		{
 			FileReference ZenLaunchExe = GetZenExeLocation("ZenLaunch");
+
+			if (!FileReference.Exists(ZenLaunchExe))
+			{
+				CommandUtils.RunUBT(CommandUtils.CmdEnv, Unreal.UnrealBuildToolDllPath, CommandUtils.UBTCommandline(null, "ZenLaunch", HostPlatform.Current.HostEditorPlatform, UnrealTargetConfiguration.Development));
+			}
+
+			if (!FileReference.Exists(ZenLaunchExe))
+			{
+				throw new AutomationException("Failed to find ZenLaunch executable");
+			}
 
 			string LaunchArguments = String.Format("{0} -SponsorProcessID={1}", CommandUtils.MakePathSafeToUseWithCommandLine(SponsorFile.FullName), Environment.ProcessId);
 

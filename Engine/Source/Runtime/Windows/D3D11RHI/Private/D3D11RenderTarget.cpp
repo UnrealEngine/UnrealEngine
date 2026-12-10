@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 	D3D11RenderTarget.cpp: D3D render target implementation.
@@ -135,7 +136,7 @@ void FD3D11DynamicRHI::ResolveTextureUsingShader(
 		RHICmdList.SetViewport(0.0f, 0.0f, 0.0f, (float)ResolveTargetDesc.Width, (float)ResolveTargetDesc.Height, 1.0f);
 
 		// Set the vertex and pixel shader
-		auto ShaderMap = GetGlobalShaderMap(GMaxRHIFeatureLevel);
+		auto ShaderMap = GetGlobalShaderMap(GMaxRHIShaderPlatform);
 		TShaderMapRef<FResolveVS> ResolveVertexShader(ShaderMap);
 		TShaderMapRef<TPixelShader> ResolvePixelShader(ShaderMap);
 

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Elements/PCGSaveTextureToAsset.h"
 
@@ -129,7 +130,8 @@ TArray<FPCGPinProperties> UPCGSaveTextureToAssetSettings::InputPinProperties() c
 TArray<FPCGPinProperties> UPCGSaveTextureToAssetSettings::OutputPinProperties() const
 {
 	TArray<FPCGPinProperties> Properties;
-	FPCGPinProperties& Pin = Properties.Emplace_GetRef(PCGSaveTextureToAssetConstants::OutAssetPathLabel, EPCGDataType::Param, /*bInAllowMultipleConnections=*/true, /*bAllowMultipleData=*/false);
+	FPCGPinProperties& Pin = Properties.Emplace_GetRef(PCGSaveTextureToAssetConstants::OutAssetPathLabel, EPCGDataType::Param);
+	Pin.bAllowMultipleData = false; // Must be set after pin properties constructed
 	Pin.AllowedTypes.CustomSubtype = static_cast<int32>(EPCGMetadataTypes::SoftObjectPath);
 
 	return Properties;
@@ -152,6 +154,12 @@ void FPCGSaveTextureToAssetContext::AddExtraStructReferencedObjects(FReferenceCo
 
 bool FPCGSaveTextureToAssetElement::ExecuteInternal(FPCGContext* InContext) const
 {
+	check(InContext);
+	return static_cast<FPCGAssetExportContext*>(InContext)->ExecuteExport(&ExecuteExportInternal);
+}
+
+bool FPCGSaveTextureToAssetElement::ExecuteExportInternal(FPCGContext* InContext)
+{
 	TRACE_CPUPROFILER_EVENT_SCOPE(FPCGSaveTextureToAssetElement::Execute);
 	check(InContext);
 
@@ -160,21 +168,6 @@ bool FPCGSaveTextureToAssetElement::ExecuteInternal(FPCGContext* InContext) cons
 
 	const UPCGSaveTextureToAssetSettings* Settings = Context->GetInputSettings<UPCGSaveTextureToAssetSettings>();
 	check(Settings);
-
-	auto SleepUntilNextFrame = [Context]()
-	{
-		Context->bIsPaused = true;
-		FPCGModule::GetPCGModuleChecked().ExecuteNextTick([ContextHandle = Context->GetOrCreateHandle()]()
-		{
-			if (TSharedPtr<FPCGContextHandle> SharedHandle = ContextHandle.Pin())
-			{
-				if (FPCGContext* ContextPtr = SharedHandle->GetContext())
-				{
-					ContextPtr->bIsPaused = false;
-				}
-			}
-		});
-	};
 
 	if (!Context->InputTextureData)
 	{
@@ -202,7 +195,7 @@ bool FPCGSaveTextureToAssetElement::ExecuteInternal(FPCGContext* InContext) cons
 	// Poll readback of input texture. Sleep each tick until readback is complete.
 	if (!ReadbackInputTexture(Context))
 	{
-		SleepUntilNextFrame();
+		Context->PauseUntilNextFrame();
 		return false;
 	}
 
@@ -258,7 +251,7 @@ bool FPCGSaveTextureToAssetElement::ExecuteInternal(FPCGContext* InContext) cons
 
 	if (Context->ExportedTexture->HasPendingInitOrStreaming())
 	{
-		SleepUntilNextFrame();
+		Context->PauseUntilNextFrame();
 		return false;
 	}
 
@@ -275,7 +268,7 @@ bool FPCGSaveTextureToAssetElement::ExecuteInternal(FPCGContext* InContext) cons
 	return true;
 }
 
-bool FPCGSaveTextureToAssetElement::ReadbackInputTexture(FPCGSaveTextureToAssetContext* InContext) const
+bool FPCGSaveTextureToAssetElement::ReadbackInputTexture(FPCGSaveTextureToAssetContext* InContext)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FPCGSaveTextureToAssetElement::ReadbackInputTexture);
 

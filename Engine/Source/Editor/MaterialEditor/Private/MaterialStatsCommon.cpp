@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 //
 #include "MaterialStatsCommon.h"
 #include "EngineGlobals.h"
@@ -112,11 +113,8 @@ FString FMaterialStatsUtils::GetPlatformTypeName(const EPlatformCategoryType InE
 		case EPlatformCategoryType::Desktop:
 			PlatformName = FString("Desktop");
 		break;
-		case EPlatformCategoryType::Android:
-			PlatformName = FString("Android");
-		break;
-		case EPlatformCategoryType::IOS:
-			PlatformName = FString("IOS");
+		case EPlatformCategoryType::Mobile:
+			PlatformName = FString("Mobile");
 		break;
 		case EPlatformCategoryType::Console:
 			PlatformName = FString("Console");
@@ -248,11 +246,8 @@ FSlateColor FMaterialStatsUtils::PlatformTypeColor(EPlatformCategoryType Platfor
 		case EPlatformCategoryType::Desktop:
 			Color = FStyleColors::AccentBlue;
 		break;
-		case EPlatformCategoryType::Android:
+		case EPlatformCategoryType::Mobile:
 			Color = FStyleColors::AccentGreen;
-		break;
-		case EPlatformCategoryType::IOS:
-			Color = FStyleColors::AccentYellow;
 		break;
 		case EPlatformCategoryType::Console:
 			Color = FStyleColors::AccentPurple;

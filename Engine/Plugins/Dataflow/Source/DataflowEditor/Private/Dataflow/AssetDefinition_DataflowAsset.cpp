@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Dataflow/AssetDefinition_DataflowAsset.h"
 
@@ -500,63 +501,149 @@ namespace UE::DataflowAssetDefinitionHelpers
 		}
 		return false;
 	}
-
+	
 	//////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
-	static void ExecuteCreateDerivedAsset(const TArray<FAssetData> Assets)
+	static void ExecuteRemoveDataflow(const TArray<FAssetData> Assets)
 	{
-		if (Assets.Num() == 1)
+		for (const FAssetData& AssetData: Assets)
 		{
-			if (UObject* SelectedAsset = Assets[0].GetAsset())
+			if (UObject* AssetBase = AssetData.GetAsset())
 			{
-				if (UDataflow* DataflowAsset = UE::Dataflow::InstanceUtils::GetDataflowAssetFromObject(SelectedAsset))
+				if (IInterface_AssetUserData* UserDataInterface = Cast<IInterface_AssetUserData>(AssetBase))
 				{
-					const UClass* const AssetClass = SelectedAsset->GetClass();
-					FSaveAssetDialogConfig NewDataflowAssetDialogConfig;
+					if (UserDataInterface->HasAssetUserDataOfClass(UDataflowAttachment::StaticClass()))
 					{
-						const FString PackageName = SelectedAsset->GetOutermost()->GetName();
-						NewDataflowAssetDialogConfig.DefaultPath = FPackageName::GetLongPackagePath(PackageName);
-						const FString AssetName = SelectedAsset->GetName();
-						NewDataflowAssetDialogConfig.DefaultAssetName = AssetName + "_Derived";
-						NewDataflowAssetDialogConfig.AssetClassNames.Add(AssetClass->GetClassPathName());
-						NewDataflowAssetDialogConfig.ExistingAssetPolicy = ESaveAssetDialogExistingAssetPolicy::Disallow;
-						NewDataflowAssetDialogConfig.DialogTitleOverride = LOCTEXT("SaveDerivedAssetAsDlg_Label", "Save Derived Asset As");
-					}
-
-					FContentBrowserModule& ContentBrowserModule = FModuleManager::LoadModuleChecked<FContentBrowserModule>("ContentBrowser");
-
-					FString NewPackageName;
-					FText OutError;
-					for (bool bFilenameValid = false; !bFilenameValid; bFilenameValid = FFileHelper::IsFilenameValidForSaving(NewPackageName, OutError))
-					{
-						const FString AssetSavePath = ContentBrowserModule.Get().CreateModalSaveAssetDialog(NewDataflowAssetDialogConfig);
-						if (AssetSavePath.IsEmpty())
+						const FScopedTransaction Transaction(LOCTEXT("RemoveDataflowFromAsset", "Remove Dataflow From Asset"));
+						AssetBase->Modify();
+						UserDataInterface->RemoveUserDataOfClass(UDataflowAttachment::StaticClass());
+						
+						if (UAssetEditorSubsystem* AssetEditorSubsystem = GEditor->GetEditorSubsystem<UAssetEditorSubsystem>())
 						{
-							return;
+							TArray<IAssetEditorInstance*> EditorInstances = AssetEditorSubsystem->FindEditorsForAssetAndSubObjects(AssetBase);
+							for (IAssetEditorInstance* EditorInstance : EditorInstances)
+							{
+								EditorInstance->CloseWindow(EAssetEditorCloseReason::CloseAllEditorsForAsset);
+							}
+							AssetEditorSubsystem->OnAssetEditorRequestClose().Broadcast(AssetBase, EAssetEditorCloseReason::CloseAllEditorsForAsset);
 						}
-						NewPackageName = FPackageName::ObjectPathToPackageName(AssetSavePath);
-					}
-
-					const FName NewAssetName(FPackageName::GetLongPackageAssetName(NewPackageName));
-					UPackage* const NewPackage = CreatePackage(*NewPackageName);
-
-					UObject* const NewAsset = DuplicateObject<UObject>(SelectedAsset, NewPackage, NewAssetName);
-					if (NewAsset)
-					{
-						// Make sure the override properties are up to date with the variables set in the Dataflow asset
-						if (IDataflowInstanceInterface* Interface = UE::Dataflow::InstanceUtils::GetDataflowInterfaceFromObject(NewAsset))
-						{
-							Interface->GetDataflowInstance().SyncVariables();
-						}
-						NewAsset->SetFlags(RF_Public | RF_Standalone);
-						NewAsset->MarkPackageDirty();
-
-						// Notify the asset registry
-						FAssetRegistryModule::AssetCreated(NewAsset);
 					}
 				}
 			}
 		}
+	}
+	
+	static bool CanExecuteRemoveDataflow(const TArray<FAssetData> Assets)
+	{
+		if (Assets.Num() == 1)
+		{
+			if (IInterface_AssetUserData* UserDataInterface = Cast<IInterface_AssetUserData>(Assets[0].GetAsset()))
+			{
+				return UserDataInterface->HasAssetUserDataOfClass(UDataflowAttachment::StaticClass());				
+			}
+		}
+		return false;
+	}
+	
+	//////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
+
+	UObject* CreateDerivedAsset(const UObject* SourceAsset, UPackage* NewPackage, FName NewAssetName)
+	{
+		if (!SourceAsset || !NewPackage)
+		{
+			return nullptr;
+		}
+
+		// Precondition mirrors CanCreateDerivedAsset: the source must be its own Dataflow's reference asset.
+		const UDataflow* const DataflowAsset = UE::Dataflow::InstanceUtils::GetDataflowAssetFromObject(SourceAsset);
+		if (!DataflowAsset || !DataflowAsset->IsAsset() || DataflowAsset->ReferenceAsset != SourceAsset)
+		{
+			return nullptr;
+		}
+
+		UObject* const NewAsset = DuplicateObject<UObject>(SourceAsset, NewPackage, NewAssetName);
+		if (!NewAsset)
+		{
+			return nullptr;
+		}
+
+		// Bring the duplicate's variable overrides in line with the Dataflow's current variable set.
+		if (IDataflowInstanceInterface* const Interface = UE::Dataflow::InstanceUtils::GetDataflowInterfaceFromObject(NewAsset))
+		{
+			Interface->GetDataflowInstance().SyncVariables();
+		}
+		NewAsset->SetFlags(RF_Public | RF_Standalone);
+		NewAsset->MarkPackageDirty();
+		FAssetRegistryModule::AssetCreated(NewAsset);
+		return NewAsset;
+	}
+
+	bool SetAsDataflowReferenceAsset(UObject* Asset)
+	{
+		if (!Asset)
+		{
+			return false;
+		}
+
+		UDataflow* const DataflowAsset = UE::Dataflow::InstanceUtils::GetDataflowAssetFromObject(Asset);
+		if (!DataflowAsset)
+		{
+			return false;
+		}
+
+		if (DataflowAsset->ReferenceAsset == Asset)
+		{
+			return true;
+		}
+
+		DataflowAsset->Modify();
+		DataflowAsset->ReferenceAsset = Asset;
+		DataflowAsset->MarkPackageDirty();
+		return true;
+	}
+
+	static void ExecuteCreateDerivedAsset(const TArray<FAssetData> Assets)
+	{
+		if (Assets.Num() != 1)
+		{
+			return;
+		}
+		UObject* const SelectedAsset = Assets[0].GetAsset();
+		if (!SelectedAsset || !UE::Dataflow::InstanceUtils::GetDataflowAssetFromObject(SelectedAsset))
+		{
+			return;
+		}
+
+		const UClass* const AssetClass = SelectedAsset->GetClass();
+		FSaveAssetDialogConfig NewDataflowAssetDialogConfig;
+		{
+			const FString PackageName = SelectedAsset->GetOutermost()->GetName();
+			NewDataflowAssetDialogConfig.DefaultPath = FPackageName::GetLongPackagePath(PackageName);
+			const FString AssetName = SelectedAsset->GetName();
+			NewDataflowAssetDialogConfig.DefaultAssetName = AssetName + "_Derived";
+			NewDataflowAssetDialogConfig.AssetClassNames.Add(AssetClass->GetClassPathName());
+			NewDataflowAssetDialogConfig.ExistingAssetPolicy = ESaveAssetDialogExistingAssetPolicy::Disallow;
+			NewDataflowAssetDialogConfig.DialogTitleOverride = LOCTEXT("SaveDerivedAssetAsDlg_Label", "Save Derived Asset As");
+		}
+
+		FContentBrowserModule& ContentBrowserModule = FModuleManager::LoadModuleChecked<FContentBrowserModule>("ContentBrowser");
+
+		FString NewPackageName;
+		FText OutError;
+		for (bool bFilenameValid = false; !bFilenameValid; bFilenameValid = FFileHelper::IsFilenameValidForSaving(NewPackageName, OutError))
+		{
+			const FString AssetSavePath = ContentBrowserModule.Get().CreateModalSaveAssetDialog(NewDataflowAssetDialogConfig);
+			if (AssetSavePath.IsEmpty())
+			{
+				return;
+			}
+			NewPackageName = FPackageName::ObjectPathToPackageName(AssetSavePath);
+		}
+
+		const FName NewAssetName(FPackageName::GetLongPackageAssetName(NewPackageName));
+		UPackage* const NewPackage = CreatePackage(*NewPackageName);
+
+		CreateDerivedAsset(SelectedAsset, NewPackage, NewAssetName);
 	}
 
 	static bool CanCreateDerivedAsset(const TArray<FAssetData> Assets)
@@ -617,7 +704,7 @@ namespace UE::DataflowAssetDefinitionHelpers
 					MenuBuilder.AddMenuEntry(Params);
 				}
 
-				// Re-evaluate dataflow Dataflow
+				// Re-evaluate Dataflow
 				{
 					FMenuEntryParams Params;
 					Params.DirectActions.ExecuteAction = FExecuteAction::CreateStatic(&ExecuteReEvaluateDataflow, Assets);
@@ -635,6 +722,18 @@ namespace UE::DataflowAssetDefinitionHelpers
 					Params.DirectActions.IsActionVisibleDelegate = FCanExecuteAction::CreateStatic(&CanOpenDataflowEditor, Assets);
 					Params.LabelOverride = LOCTEXT("OpenDataflowEditor_Label", "Edit in Dataflow Editor");
 					Params.ToolTipOverride = LOCTEXT("OpenDataflowEditor_Tooltip", "Open the dataflow editor to edit the corresponding Dataflow graph");
+					Params.IconOverride = FSlateIcon(FAppStyle::GetAppStyleSetName(), "GraphEditor.EventGraph_16x");
+					MenuBuilder.AddMenuEntry(Params);
+				}
+				
+				// Remove Dataflow
+				{
+					FMenuEntryParams Params;
+					Params.DirectActions.ExecuteAction = FExecuteAction::CreateStatic(&ExecuteRemoveDataflow, Assets);
+					Params.DirectActions.CanExecuteAction = FCanExecuteAction::CreateStatic(&CanExecuteRemoveDataflow, Assets);
+					Params.DirectActions.IsActionVisibleDelegate = FIsActionButtonVisible::CreateStatic(&CanExecuteRemoveDataflow, Assets);
+					Params.LabelOverride = LOCTEXT("RemoveDataflow_Label", "Remove Dataflow");
+					Params.ToolTipOverride = LOCTEXT("RemoveDataflow_Tooltip", "Removes the embedded or Dataflow graph reference for this asset.");
 					Params.IconOverride = FSlateIcon(FAppStyle::GetAppStyleSetName(), "GraphEditor.EventGraph_16x");
 					MenuBuilder.AddMenuEntry(Params);
 				}

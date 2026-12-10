@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "VehicleUtility.h"
 #include "HAL/PlatformTime.h"
@@ -194,6 +195,12 @@ namespace Chaos
 
 		if (!Graph.IsEmpty())
 		{
+			// NaN fails every bounds test below and casts to INT_MIN
+			if (!FMath::IsFinite(InX))
+			{
+				return Graph[0].Y;
+			}
+
 			float RangeX = BoundsX.Y - BoundsX.X;
 			float Step = (RangeX) / (Graph.Num() - 1);
 			float Start = (InX - BoundsX.X) / Step;

@@ -1,10 +1,13 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
 #include "Units/Highlevel/RigUnit_HighlevelBase.h"
 #include "Math/ControlRigMathLibrary.h"
 #include "RigUnit_ChainInfo.generated.h"
+
+#define UE_API CONTROLRIG_API
 
 USTRUCT()
 struct FRigUnit_ChainInfo_Segment 
@@ -165,7 +168,7 @@ struct FRigUnit_ChainInfo : public FRigUnit_HighlevelBase
 	{}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	/*
 	* The items to use to interpret the chain
@@ -238,3 +241,5 @@ struct FRigUnit_ChainInfo : public FRigUnit_HighlevelBase
 	TArray<FCachedRigElement> CachedElements;
 
 };
+
+#undef UE_API

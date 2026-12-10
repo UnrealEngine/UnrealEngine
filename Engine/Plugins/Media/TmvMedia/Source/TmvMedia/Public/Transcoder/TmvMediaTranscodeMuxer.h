@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -54,6 +55,12 @@ public:
 	 * @return muxer factory if found, nullptr otherwise.
 	 */
 	UE_API static TSharedPtr<ITmvMediaMuxerFactory, ESPMode::ThreadSafe> FindMuxerFactoryByName(FName InFactoryName);
+
+	/**
+	 * Name of the muxer factory a job uses when it doesn't select one: the TMV container's, whatever the registration
+	 * order. If it isn't registered, the first registered factory, or none.
+	 */
+	UE_API static FName GetDefaultMuxerFactoryName();
 
 protected:
 	/** Stream information */

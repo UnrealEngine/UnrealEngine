@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Debug/DebugDrawService.h"
 #include "Engine/Canvas.h"
@@ -24,12 +25,12 @@ bool FAutoRTFMDebugDrawServiceTest::RunTest(const FString & Parameters)
 
 	//ENGINE_API FCanvas(const FGameTime& Time, ERHIFeatureLevel::Type InFeatureLevel, float InDPIScale = 1.0f);
 
-	struct FMyRenderTarget final : public FRenderTarget
+	struct AUTORTFM_ENABLE FMyRenderTarget final : public FRenderTarget
 	{
 		FIntPoint GetSizeXY() const override { return FIntPoint(128); }
 	} RenderTarget;
 
-	struct FMyHitProxyConsumer final : public FHitProxyConsumer
+	struct AUTORTFM_ENABLE FMyHitProxyConsumer final : public FHitProxyConsumer
 	{
 		void AddHitProxy(HHitProxy*) override {}
 	} HitProxyConsumer;

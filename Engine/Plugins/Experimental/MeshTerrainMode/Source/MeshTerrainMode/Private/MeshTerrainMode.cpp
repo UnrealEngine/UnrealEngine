@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "MeshTerrainMode.h"
 #include "Components/StaticMeshComponent.h"
@@ -471,13 +472,13 @@ bool UMeshTerrainMode::HandleClick(FEditorViewportClient* ViewportClient, HHitPr
 			// Case 2: Present the user with some selection options if MES is enabled and we have a target
 			if (SelectionManager && SelectionManager->HasActiveTargets())
 			{
-				auto BuildMenu = [this, TraceStart, RayDirection](FMenuBuilder& InBuilder)
+				auto BuildMenu = [this, TraceStart, RayDirection, ScreenPos](FMenuBuilder& InBuilder)
 				{
 					const FRay3d WorldRay(TraceStart, RayDirection);
 					FInputRayHit OutResult;
 
 					// Note: This hit test is not against anything in the world, just against the current selection targets.
-					if (SelectionManager->RayHitTest(WorldRay, OutResult))
+					if (SelectionManager->RayHitTest(FInputDeviceRay(WorldRay, ScreenPos), OutResult))
 					{
 						// todo: this should probably be refactored into some shared function which populates a menu with MES options
 						InBuilder.AddMenuEntry(FMeshTerrainModeManagerCommands::Get().MeshSelectionModeAction_NoSelection);
@@ -2068,8 +2069,7 @@ void UMeshTerrainMode::OnToolsContextRender(IToolsContextRenderAPI* RenderAPI)
 
 	if (GetSelectionManager())
 	{
-		// currently relying on debug rendering to visualize selections
-		GetSelectionManager()->DebugRender(RenderAPI);
+		GetSelectionManager()->Render(RenderAPI);
 	}
 }
 

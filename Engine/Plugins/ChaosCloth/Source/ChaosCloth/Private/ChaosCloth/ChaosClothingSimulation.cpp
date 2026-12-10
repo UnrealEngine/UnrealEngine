@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 #include "ChaosCloth/ChaosClothingSimulation.h"
 #include "ChaosCloth/ChaosClothPrivate.h"
 
@@ -469,10 +470,27 @@ void FClothingSimulation::ResetStats()
 	NumCloths = 0;
 	NumKinematicParticles = 0;
 	NumDynamicParticles = 0;
+	NumColliderSpheres = 0;
+	NumColliderSphereConnections = 0;
+	NumColliderConvexes = 0;
+	NumColliderBoxes = 0;
+	NumColliderExtrudedTaperedCapsules = 0;
 	SimulationTime = 0.f;
 	NumSubsteps = Solver->GetNumSubsteps();
 	NumIterations = Solver->GetNumIterations();
 	bHasInvalidReferenceBoneTransforms = false;
+}
+
+FClothCollisionCounts FClothingSimulation::GetColliderCounts() const
+{
+	FClothCollisionCounts Counts;
+	Counts.bIsSupported = true;
+	Counts.NumSpheres = NumColliderSpheres;
+	Counts.NumSphereConnections = NumColliderSphereConnections;
+	Counts.NumConvexes = NumColliderConvexes;
+	Counts.NumBoxes = NumColliderBoxes;
+	Counts.NumExtrudedTaperedCapsules = NumColliderExtrudedTaperedCapsules;
+	return Counts;
 }
 
 void FClothingSimulation::UpdateStats(const FClothingSimulationCloth* Cloth)
@@ -636,6 +654,23 @@ void FClothingSimulation::Simulate_AnyThread(const IClothingSimulationContext* I
 
 		// Keep the actual used number of iterations for the stats
 		NumIterations = Solver->GetNumUsedIterations();
+
+		// Published here with the other stats so a reader gets a value off an atomic rather than walking
+		// collider state this thread is mutating. Counting reads array sizes, so it does not build the
+		// collision data the way GetCollisionData would.
+		FClothCollisionCounts ColliderCounts;
+		for (const TUniquePtr<FClothingSimulationCollider>& Collider : Colliders)
+		{
+			if (Collider)
+			{
+				Collider->AccumulateCollisionCounts(Solver.Get(), ColliderCounts);
+			}
+		}
+		NumColliderSpheres = ColliderCounts.NumSpheres;
+		NumColliderSphereConnections = ColliderCounts.NumSphereConnections;
+		NumColliderConvexes = ColliderCounts.NumConvexes;
+		NumColliderBoxes = ColliderCounts.NumBoxes;
+		NumColliderExtrudedTaperedCapsules = ColliderCounts.NumExtrudedTaperedCapsules;
 
 		// Update simulation time in ms (and provide an instant average instead of the value in real-time)
 		const float CurrSimulationTime = (float)((FPlatformTime::Seconds() - StartTime) * 1000.);

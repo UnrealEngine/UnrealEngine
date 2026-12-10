@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "EditMode/SControlRigOutliner.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
@@ -44,6 +45,7 @@
 #include "Overrides/SOverrideStatusWidget.h"
 #include "Async/TaskGraphInterfaces.h"
 #include "Engine/Texture2D.h"
+#include "Misc/StringBuilder.h"
 
 #define LOCTEXT_NAMESPACE "ControlRigOutliner"
 
@@ -105,7 +107,8 @@ FText FMultiRigData::GetDisplayName(const FRigHierarchyTreeDisplaySettings& InSe
 				{
 					// animation channels should not show their module name if they belong to a control
 					// in the same module.
-					if(ControlElement->Settings.AnimationType == ERigControlAnimationType::AnimationChannel)
+					const FControlSettingsTopology& ControlElementSettings = Hierarchy->GetControlSettingsTopology(ControlElement);
+					if(ControlElementSettings.AnimationType == ERigControlAnimationType::AnimationChannel)
 					{
 						const FRigElementKey ParentElementKey = Hierarchy->GetFirstParent(RigElementKey);
 						if(Hierarchy->GetModuleFName(ParentElementKey) == Hierarchy->GetModuleFName(RigElementKey))
@@ -122,9 +125,10 @@ FText FMultiRigData::GetDisplayName(const FRigHierarchyTreeDisplaySettings& InSe
 				}
 				else if (ControlElement)
 				{
-					if (!ControlElement->Settings.DisplayName.IsNone())
+					const FControlSettingsTopology& ControlElementSettings = Hierarchy->GetControlSettingsTopology(ControlElement);
+					if (!ControlElementSettings.DisplayName.IsNone())
 					{
-						CachedDisplayName = FText::FromName(ControlElement->Settings.DisplayName);
+						CachedDisplayName = FText::FromName(ControlElementSettings.DisplayName);
 					}
 				}
 			}
@@ -230,10 +234,38 @@ FRigModuleInstance* FMultiRigData::GetModuleInstance() const
 /// FMultiRigTreeElement
 ///////////////////////////////////////////////////////////
 
+namespace UE::ControlRigEditor::Private
+{
+	/** Guards the path name walk against a malformed parent chain */
+	static constexpr int32 MaxElementPathDepth = 64;
+
+	static FString MakeElementPathToken(const FMultiRigData& InData)
+	{
+		switch (InData.Type)
+		{
+		case FMultiRigData::EMultiRigDataType_Element:
+		{
+			const FRigElementKey Key = InData.GetElementKey();
+			return FString::Printf(TEXT("E%d:%s"), static_cast<int32>(Key.Type), *Key.Name.ToString());
+		}
+		case FMultiRigData::EMultiRigDataType_Module:
+			return FString::Printf(TEXT("M:%s"), *InData.GetItemName().ToString());
+		case FMultiRigData::EMultiRigDataType_Component:
+			return FString::Printf(TEXT("C:%s"), *InData.GetItemName().ToString());
+		case FMultiRigData::EMultiRigDataType_Actor:
+			return FString::Printf(TEXT("A:%s"), *InData.GetItemName().ToString());
+		default:
+			// Control Rigs are named after their owning track, which outlives the rig instance
+			return FString::Printf(TEXT("R:%s"), *InData.GetName().ToString());
+		}
+	}
+}
+
 FMultiRigTreeElement::FMultiRigTreeElement(const FMultiRigData& InData, TWeakPtr<SMultiRigHierarchyTreeView> InTreeView, ERigTreeFilterResult InFilterResult)
 {
 	Data = InData;
 	FilterResult = InFilterResult;
+	PathToken = UE::ControlRigEditor::Private::MakeElementPathToken(InData);
 
 	if (InTreeView.IsValid() && Data.IsValid())
 	{
@@ -314,6 +346,7 @@ bool FMultiRigTreeElement::AreControlsVisible() const
 /// SMultiRigHierarchyItem
 ///////////////////////////////////////////////////////////
 TMap<FSoftObjectPath, TSharedPtr<FSlateBrush>> SMultiRigHierarchyItem::IconPathToBrush;
+TArray<TStrongObjectPtr<UTexture2D>> SMultiRigHierarchyItem::Icons;
 void SMultiRigHierarchyItem::Construct(const FArguments& InArgs, const TSharedRef<STableViewBase>& OwnerTable, TSharedRef<FMultiRigTreeElement> InRigTreeElement, TSharedPtr<SMultiRigHierarchyTreeView> InTreeView, const FRigHierarchyTreeDisplaySettings& InSettings, bool bPinned)
 {
 	WeakRigTreeElement = InRigTreeElement;
@@ -619,6 +652,7 @@ TSharedRef<SWidget> SMultiRigHierarchyItem::GenerateWidgetForColumn(const FName&
 								{
 									const TSharedPtr<FSlateBrush> NewBrush = MakeShareable(new FSlateBrush(UWidgetBlueprintLibrary::MakeBrushFromTexture(Icon, 16.0f, 16.0f)));
 									IconPathToBrush.FindOrAdd(IconPath) = NewBrush;
+									Icons.Add(TStrongObjectPtr<UTexture2D>(Icon));
 									return NewBrush.Get();
 								}
 							}
@@ -767,8 +801,7 @@ bool SMultiRigHierarchyTreeView::AddElement(const FMultiRigData& InData, const F
 
 	const FRigHierarchyTreeDisplaySettings& Settings = Delegates.GetDisplaySettings();
 
-	const FString FilteredString = Settings.FilterText.ToString();
-	if (FilteredString.IsEmpty() || !InData.IsValid())
+	if (Settings.FilterText.IsEmpty() || !InData.IsValid())
 	{
 		TSharedPtr<FMultiRigTreeElement> NewItem = MakeShared<FMultiRigTreeElement>(InData, SharedThis(this), ERigTreeFilterResult::Shown);
 
@@ -794,8 +827,8 @@ bool SMultiRigHierarchyTreeView::AddElement(const FMultiRigData& InData, const F
 	}
 	else
 	{
-		FString FilteredStringUnderScores = FilteredString.Replace(TEXT(" "), TEXT("_"));
-		if (InData.GetName().ToString().Contains(FilteredString) || InData.GetName().ToString().Contains(FilteredStringUnderScores))
+		TextFilter.SetFilterText(Settings.FilterText);
+		if (TextFilter.TestTextFilter(FBasicStringFilterExpressionContext(InData.GetName().ToString())))
 		{
 			TSharedPtr<FMultiRigTreeElement> NewItem = MakeShared<FMultiRigTreeElement>(InData, SharedThis(this), ERigTreeFilterResult::Shown);
 			ElementMap.Add(InData, NewItem);
@@ -852,7 +885,7 @@ bool SMultiRigHierarchyTreeView::AddElement(UControlRig* InControlRig, const FRi
 
 	const FRigHierarchyTreeDisplaySettings& Settings = Delegates.GetDisplaySettings();
 
-	auto IsElementShown = [Settings](const FRigBaseElement* InElement) -> bool
+	auto IsElementShown = [InControlRig, Settings](const FRigBaseElement* InElement) -> bool
 	{
 		switch (InElement->GetType())
 		{
@@ -881,11 +914,12 @@ bool SMultiRigHierarchyTreeView::AddElement(UControlRig* InControlRig, const FRi
 			case ERigElementType::Control:
 			{
 				const FRigControlElement* ControlElement = CastChecked<FRigControlElement>(InElement);
-				if (!Settings.bShowControls || ControlElement->Settings.AnimationType == ERigControlAnimationType::VisualCue)
+				const FControlSettingsTopology& ControlElementSettings = InControlRig->GetHierarchy()->GetControlSettingsTopology(ControlElement);
+				if (!Settings.bShowControls || ControlElementSettings.AnimationType == ERigControlAnimationType::VisualCue)
 				{
 					return false;
 				}
-				if (ControlElement->Settings.AnimationType == ERigControlAnimationType::AnimationChannel)
+				if (ControlElementSettings.AnimationType == ERigControlAnimationType::AnimationChannel)
 				{
 					return false;
 				}
@@ -1024,7 +1058,8 @@ bool SMultiRigHierarchyTreeView::AddElement(UControlRig* InControlRig, const FRi
 
 					if (const FRigControlElement* ControlElement = Cast<FRigControlElement>(InElement))
 					{
-						if (ControlElement->Settings.AnimationType == ERigControlAnimationType::AnimationControl &&
+						const FControlSettingsTopology& ControlElementSettings = Hierarchy->GetControlSettingsTopology(ControlElement);
+						if (ControlElementSettings.AnimationType == ERigControlAnimationType::AnimationControl &&
 							(ParentKey.Type == ERigElementType::Bone || ParentKey.Type == ERigElementType::Curve))
 						{
 							const FRigElementKey& ElementKey = InElement->GetKey();
@@ -1209,6 +1244,30 @@ void SMultiRigHierarchyTreeView::ScrollToElement(const FMultiRigData& InElement)
 	}
 }
 
+FString SMultiRigHierarchyTreeView::GetElementPathName(const TSharedPtr<FMultiRigTreeElement>& InElement) const
+{
+	TArray<FString, TInlineAllocator<8>> Tokens;
+
+	TSharedPtr<FMultiRigTreeElement> Current = InElement;
+	while (Current.IsValid() && Tokens.Num() < UE::ControlRigEditor::Private::MaxElementPathDepth)
+	{
+		Tokens.Add(Current->PathToken);
+		Current = GetParentElement(Current);
+	}
+
+	TStringBuilder<256> PathBuilder;
+	for (int32 TokenIndex = Tokens.Num() - 1; TokenIndex >= 0; --TokenIndex)
+	{
+		PathBuilder.Append(Tokens[TokenIndex]);
+		if (TokenIndex > 0)
+		{
+			PathBuilder.AppendChar(TEXT('|'));
+		}
+	}
+
+	return PathBuilder.ToString();
+}
+
 void SMultiRigHierarchyTreeView::RequestTreeViewRefresh()
 {
 	if (bRefreshPending)
@@ -1246,10 +1305,10 @@ void SMultiRigHierarchyTreeView::RefreshTreeView()
 	bRefreshPending = false;
 	
 	// store expansion state
-	TMap<FMultiRigData, bool> ExpansionState;
-	for (TPair<FMultiRigData, TSharedPtr<FMultiRigTreeElement>> Pair : ElementMap)
+	TMap<FString, bool> ExpansionState;
+	for (const TPair<FMultiRigData, TSharedPtr<FMultiRigTreeElement>>& Pair : ElementMap)
 	{
-		ExpansionState.FindOrAdd(Pair.Key) = IsItemExpanded(Pair.Value);
+		ExpansionState.FindOrAdd(GetElementPathName(Pair.Value)) = IsItemExpanded(Pair.Value);
 	}
 
 	// internally save expansion states before rebuilding the tree, so the states can be restored later
@@ -1263,6 +1322,15 @@ void SMultiRigHierarchyTreeView::RefreshTreeView()
 	static FMultiRigData EmptyParentData(nullptr, FRigElementKey());
 
 	FControlRigEditMode* EditMode = Delegates.GetEditMode();
+	if (!EditMode)
+	{
+		TGuardValue<bool> Guard(Delegates.bIsChangingRigHierarchy, true);
+		ClearSelection();
+		ScrollToElementAfterRefresh.Reset();
+		RequestTreeRefresh();
+		return;
+	}
+
 	const TWeakPtr<ISequencer>& WeakSequencer = EditMode->GetWeakSequencer();
 	
 	TSharedPtr<ISequencer> Sequencer = WeakSequencer.Pin();
@@ -1289,7 +1357,8 @@ void SMultiRigHierarchyTreeView::RefreshTreeView()
 						// Do not change selected modules because of animation channels or visual cues
 						if (FRigControlElement* ControlElement = Cast<FRigControlElement>(Hierarchy->Find(Control)))
 						{
-							const ERigControlAnimationType& Type = ControlElement->Settings.AnimationType;
+							const FControlSettingsTopology& ControlSettings = Hierarchy->GetControlSettingsTopology(ControlElement);
+							const ERigControlAnimationType& Type = ControlSettings.AnimationType;
 							if (Type == ERigControlAnimationType::AnimationChannel || Type == ERigControlAnimationType::VisualCue)
 							{
 								continue;
@@ -1309,13 +1378,25 @@ void SMultiRigHierarchyTreeView::RefreshTreeView()
 
 	auto GetAscestorName = [Sequencer](UObject* Object, FString& InOutName)
 	{
-		if (Sequencer && Object)
+		if (!Sequencer || !Object)
 		{
-			FGuid Id = Sequencer->FindCachedObjectId(*Object, Sequencer->GetFocusedTemplateID());
-			if (UMovieScene* MovieScene = Sequencer->GetFocusedMovieSceneSequence()->GetMovieScene())
-			{
-				InOutName = MovieScene->GetObjectDisplayName(Id).ToString();
-			}
+			return;
+		}
+
+		UMovieSceneSequence* Sequence = Sequencer->GetFocusedMovieSceneSequence();
+		UMovieScene* MovieScene = Sequence ? Sequence->GetMovieScene() : nullptr;
+		if (!MovieScene)
+		{
+			return;
+		}
+
+		// The binding cache is invalidated around saving and re-evaluating, in which case there is no display name to
+		// be had. Keep the object's own name rather than blanking it out, so the element keeps a consistent identity.
+		const FGuid Id = Sequencer->FindCachedObjectId(*Object, Sequencer->GetFocusedTemplateID());
+		const FString DisplayName = MovieScene->GetObjectDisplayName(Id).ToString();
+		if (!DisplayName.IsEmpty())
+		{
+			InOutName = DisplayName;
 		}
 	};
 	
@@ -1477,7 +1558,7 @@ void SMultiRigHierarchyTreeView::RefreshTreeView()
 	{
 		for (const TPair<FMultiRigData, TSharedPtr<FMultiRigTreeElement>>& Element : ElementMap)
 		{
-			if (!ExpansionState.Contains(Element.Key))
+			if (!ExpansionState.Contains(GetElementPathName(Element.Value)))
 			{
 				SetItemExpansion(Element.Value, true);
 			}
@@ -2244,10 +2325,9 @@ void SControlRigOutliner::HandleHierarchyModified(ERigHierarchyNotification InNo
 	
 	if(InNotification == ERigHierarchyNotification::ControlSettingChanged)
 	{
-		if(const FRigControlElement* ControlElement = Cast<FRigControlElement>(InSubject.Element))
+		if(InSubject.ElementKey.Type == ERigElementType::Control)
 		{
-			const FRigElementKey Key = ControlElement->GetKey();
-			const FMultiRigData Data(ControlRig, Key);
+			const FMultiRigData Data(ControlRig, InSubject.ElementKey);
 
 			for (int32 RootIndex = 0; RootIndex < HierarchyTreeView->GetTreeView()->GetRootElements().Num(); ++RootIndex)
 			{

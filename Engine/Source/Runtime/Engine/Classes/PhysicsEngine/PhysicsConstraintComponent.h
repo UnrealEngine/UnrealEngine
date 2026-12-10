@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 #pragma once
 
 #include "CoreMinimal.h"
@@ -445,6 +446,15 @@ private:
 
 	/** Wrapper that calls our constraint plasticity delegate */
 	ENGINE_API void OnPlasticDeformationWrapper(int32 ConstraintIndex);
+
+#if WITH_EDITOR
+	/**
+	 * True if both frames resolve to the same body of the same component, so the joint would connect a body to itself.
+	 * Two different bones of the same skeletal mesh are a valid joint and do not count.
+	 */
+	bool IsSelfReferencing() const;
+#endif // WITH_EDITOR
+
 #if UE_WITH_REMOTE_OBJECT_HANDLE
 	bool CanReInitConstraintAndApplyPhysicsState() const;
 

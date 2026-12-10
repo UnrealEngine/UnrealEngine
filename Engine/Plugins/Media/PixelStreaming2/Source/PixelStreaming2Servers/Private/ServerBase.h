@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -28,6 +29,7 @@ namespace UE::PixelStreaming2Servers
 		virtual bool IsTickableWhenPaused() const override;
 		virtual bool IsTickableInEditor() const override;
 		virtual void Tick(float DeltaTime) override;
+		UE_DEPRECATED_OVERRIDE(5.5, "Use IsTickable for conditional ticks and SetTickableTickType to change the tick type after initial registration")
 		virtual bool IsAllowedToTick() const override;
 		TStatId GetStatId() const { RETURN_QUICK_DECLARE_CYCLE_STAT(PixelStreaming2Servers, STATGROUP_Tickables); }
 		/* End FTickableGameObject */

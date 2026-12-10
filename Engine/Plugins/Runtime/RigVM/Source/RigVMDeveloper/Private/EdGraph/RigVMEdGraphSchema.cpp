@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "EdGraph/RigVMEdGraphSchema.h"
 #include "EdGraph/RigVMEdGraph.h"
@@ -10,6 +11,7 @@
 #include "EdGraphSchema_K2_Actions.h"
 #include "ScopedTransaction.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
+#include "GraphEditor.h"
 #include "GraphEditorActions.h"
 #include "RigVMHost.h"
 #include "RigVMBlueprintLegacy.h"
@@ -21,6 +23,9 @@
 #include "RigVMModel/Nodes/RigVMCollapseNode.h"
 #include "RigVMModel/Nodes/RigVMFunctionEntryNode.h"
 #include "RigVMModel/Nodes/RigVMFunctionReturnNode.h"
+#include "RigVMModel/Nodes/RigVMVariableNode.h"
+#include "RigVMModel/Nodes/RigVMCommentNode.h"
+#include "GraphEditorSettings.h"
 #include "RigVMCore/RigVMVariableDescription.h"
 #include "Kismet2/Kismet2NameValidators.h"
 #include "Algo/Count.h"
@@ -305,13 +310,16 @@ bool FRigVMEdGraphSchemaAction_LocalVar::IsVariableUsed()
 	return false;
 }
 
-FRigVMEdGraphSchemaAction_PromoteToVariable::FRigVMEdGraphSchemaAction_PromoteToVariable(UEdGraphPin* InEdGraphPin, bool InLocalVariable)
-: FEdGraphSchemaAction(	FText(), 
+FRigVMEdGraphSchemaAction_PromoteToVariable::FRigVMOnPinPromotedToVariable FRigVMEdGraphSchemaAction_PromoteToVariable::OnPinPromotedToVariable;
+
+FRigVMEdGraphSchemaAction_PromoteToVariable::FRigVMEdGraphSchemaAction_PromoteToVariable(UEdGraphPin* InEdGraphPin, bool InLocalVariable, bool InCreateVariableNode)
+: FEdGraphSchemaAction(	FText(),
 						InLocalVariable ? LOCTEXT("PromoteToLocalVariable", "Promote to local variable") : LOCTEXT("PromoteToVariable", "Promote to variable"),
 						InLocalVariable ? LOCTEXT("PromoteToLocalVariable", "Promote to local variable") : LOCTEXT("PromoteToVariable", "Promote to variable"),
 						1)
 , EdGraphPin(InEdGraphPin)
 , bLocalVariable(InLocalVariable)
+, bCreateVariableNode(InCreateVariableNode)
 {
 }
 
@@ -335,6 +343,10 @@ UEdGraphNode* FRigVMEdGraphSchemaAction_PromoteToVariable::PerformAction(UEdGrap
 	}
 	
 	URigVMPin* ModelPin = Model->FindPin(FromPin->GetName());
+	if (!ModelPin)
+	{
+		return nullptr;
+	}
 
 	FName VariableName(NAME_None);
 
@@ -347,22 +359,27 @@ UEdGraphNode* FRigVMEdGraphSchemaAction_PromoteToVariable::PerformAction(UEdGrap
 	bool bSuccess = false;
 	if(bLocalVariable)
 	{
-		bSuccess = Controller->PromotePinToLocalVariable(ModelPin->GetPinPath(), true, FDeprecateSlateVector2D(Location), true, true);
+		bSuccess = Controller->PromotePinToLocalVariable(ModelPin->GetPinPath(), bCreateVariableNode, FDeprecateSlateVector2D(Location), true, true, VariableName);
 	}
 	else
 	{
-		bSuccess = Controller->PromotePinToVariable(ModelPin->GetPinPath(), true, FDeprecateSlateVector2D(Location), true, true);
+		bSuccess = Controller->PromotePinToVariable(ModelPin->GetPinPath(), bCreateVariableNode, FDeprecateSlateVector2D(Location), true, true, VariableName);
 	}
 
 	if(bSuccess)
 	{
-		TArray<URigVMPin*> SourcePins = ModelPin->GetLinkedSourcePins();
+		if (!VariableName.IsNone())
+		{
+			OnPinPromotedToVariable.Broadcast(Blueprint.GetObject(), VariableName, bLocalVariable);
+		}
+
+		const TArray<URigVMPin*> SourcePins = ModelPin->GetLinkedSourcePins();
 		if (!SourcePins.IsEmpty())
 		{
 			return RigGraph->FindNodeForModelNodeName(SourcePins[0]->GetNode()->GetFName());
 		}
 	}
-	
+
 	return nullptr;
 }
 
@@ -455,8 +472,62 @@ UEdGraphNode* FRigVMEdGraphSchemaAction_PromoteToExposedPin::PerformAction(UEdGr
 	}
 
 	Controller->CloseUndoBracket();
-	
+
 	return Result;
+}
+
+FRigVMEdGraphSchemaAction_NewComment::FRigVMEdGraphSchemaAction_NewComment()
+: FEdGraphSchemaAction(	FText(),
+						LOCTEXT("AddComment", "Add Comment..."),
+						LOCTEXT("AddCommentTooltip", "Create a resizable comment box."),
+						1)
+{
+}
+
+UEdGraphNode* FRigVMEdGraphSchemaAction_NewComment::PerformAction(UEdGraph* ParentGraph, UEdGraphPin* FromPin, const FVector2f& Location, bool bSelectNewNode)
+{
+	URigVMEdGraph* RigGraph = Cast<URigVMEdGraph>(ParentGraph);
+	if(RigGraph == nullptr)
+	{
+		return nullptr;
+	}
+
+	URigVMController* Controller = RigGraph->GetController();
+	if(Controller == nullptr)
+	{
+		return nullptr;
+	}
+
+	FVector2D CommentLocation = FDeprecateSlateVector2D(Location);
+	FVector2D CommentSize(400.f, 100.f);
+	if(const TSharedPtr<SGraphEditor> GraphEditor = SGraphEditor::FindGraphEditorForGraph(ParentGraph))
+	{
+		FSlateRect Bounds;
+		if(GraphEditor->GetBoundsForSelectedNodes(Bounds, 50.f))
+		{
+			CommentLocation = Bounds.GetTopLeft();
+			CommentSize = Bounds.GetSize();
+		}
+	}
+
+	const FScopedTransaction Transaction(LOCTEXT("GraphEd_CreateComment", "Create Comment"));
+
+	Controller->OpenUndoBracket(TEXT("Create Comment"));
+	URigVMCommentNode* CommentModelNode = Controller->AddCommentNode(
+		TEXT("Comment"), CommentLocation, CommentSize,
+		GetDefault<UGraphEditorSettings>()->DefaultCommentNodeTitleColor, FString(), true, true);
+	if(CommentModelNode && bSelectNewNode)
+	{
+		Controller->SelectNode(CommentModelNode, true);
+	}
+	Controller->CloseUndoBracket();
+
+	if(CommentModelNode)
+	{
+		return RigGraph->FindNodeForModelNodeName(CommentModelNode->GetFName());
+	}
+
+	return nullptr;
 }
 
 FRigVMEdGraphSchemaAction_Event::FRigVMEdGraphSchemaAction_Event(const FName& InEventName, const FString& InNodePath, const FText& InNodeCategory)
@@ -636,11 +707,28 @@ TSharedRef<FRigVMFunctionDragDropAction> FRigVMFunctionDragDropAction::New(TShar
 	return Action;
 }
 
+int32 URigVMEdGraphSchema::CurrentCacheRefreshID = 0;
+
 URigVMEdGraphSchema::URigVMEdGraphSchema()
 	: UEdGraphSchema()
 	, EditorSettingsClass(URigVMEditorSettings::StaticClass())
 	, bLastPinWasInput(false)
 {
+}
+
+bool URigVMEdGraphSchema::IsCacheVisualizationOutOfDate(int32 InVisualizationCacheID) const
+{
+	return CurrentCacheRefreshID != InVisualizationCacheID;
+}
+
+int32 URigVMEdGraphSchema::GetCurrentVisualizationCacheID() const
+{
+	return CurrentCacheRefreshID;
+}
+
+void URigVMEdGraphSchema::ForceVisualizationCacheClear() const
+{
+	++CurrentCacheRefreshID;
 }
 
 void URigVMEdGraphSchema::GetGraphContextActions(FGraphContextMenuBuilder& ContextMenuBuilder) const
@@ -922,6 +1010,13 @@ void URigVMEdGraphSchema::InsertAdditionalActions(TArray<UBlueprint*> InBlueprin
 void URigVMEdGraphSchema::InsertAdditionalActions(TArray<FRigVMEditorAssetInterfacePtr> InAssets, TArray<UEdGraph*> InGraphs,
 	TArray<UEdGraphPin*> InPins, FGraphActionListBuilderBase& OutAllActions) const
 {
+	if(InPins.Num() == 0 && InAssets.Num() > 0 && InAssets[0] != nullptr && !InAssets[0]->IsBlueprintAsset())
+	{
+		OutAllActions.AddAction(TSharedPtr<FRigVMEdGraphSchemaAction_NewComment>(
+			new FRigVMEdGraphSchemaAction_NewComment()
+		));
+	}
+
 	if(InPins.Num() > 0)
 	{
 		if(const URigVMEdGraphNode* RigNode = Cast<URigVMEdGraphNode>(InPins[0]->GetOwningNode()))
@@ -1581,6 +1676,27 @@ bool URigVMEdGraphSchema::MarkBlueprintDirtyFromNewNode(UBlueprint* InBlueprint,
 	return true;
 }
 
+namespace UE::RigVM::Editor::Private
+{
+	static TSet<const UScriptStruct*>& GetEditableStructs()
+	{
+		static TSet<const UScriptStruct*> EditableStructs;
+		return EditableStructs;
+	}
+}
+
+void URigVMEdGraphSchema::RegisterEditableStruct(TNonNullPtr<const UScriptStruct> InStruct)
+{
+	check(IsInGameThread());
+	UE::RigVM::Editor::Private::GetEditableStructs().Add(InStruct);
+}
+
+void URigVMEdGraphSchema::UnregisterEditableStruct(TNonNullPtr<const UScriptStruct> InStruct)
+{
+	check(IsInGameThread());
+	UE::RigVM::Editor::Private::GetEditableStructs().Remove(InStruct);
+}
+
 bool URigVMEdGraphSchema::IsStructEditable(UStruct* InStruct) const
 {
 	if (InStruct == TBaseStructure<FQuat>::Get())
@@ -1590,6 +1706,13 @@ bool URigVMEdGraphSchema::IsStructEditable(UStruct* InStruct) const
 	if (InStruct == FRuntimeFloatCurve::StaticStruct())
 	{
 		return true;
+	}
+	if (const UScriptStruct* ScriptStruct = Cast<UScriptStruct>(InStruct))
+	{
+		if (UE::RigVM::Editor::Private::GetEditableStructs().Contains(ScriptStruct))
+		{
+			return true;
+		}
 	}
 	return false;
 }
@@ -2352,14 +2475,14 @@ bool URigVMEdGraphSchema::RequestFunctionDropOnPanel(UEdGraph* InGraph, const FR
 		if(URigVMController* TargetController = TargetRigBlueprint->GetController(InGraph))
 		{
 			FRigVMGraphFunctionHeader Header = FRigVMGraphFunctionHeader::FindGraphFunctionHeader(InFunction);
-			if (IRigVMClientHost* SourceClientHost = Cast<IRigVMClientHost>(InFunction.HostObject.ResolveObject()))
+			if (IRigVMClientHost* SourceClientHost = Cast<IRigVMClientHost>(InFunction.GetHostPath().ResolveObject()))
 			{
 				if (TScriptInterface<IRigVMGraphFunctionHost> SourceFunctionHost = SourceClientHost->GetRigVMGraphFunctionHost())
 				{
 					if (FRigVMGraphFunctionStore* SourceStore = SourceFunctionHost->GetRigVMGraphFunctionStore())
 					{
 #if WITH_EDITOR
-						if(InFunction.HostObject != TargetRigBlueprint->GetRigVMClientHost()->GetRigVMGraphFunctionHost().GetObject())
+						if(InFunction.GetHostPath() != TargetRigBlueprint->GetRigVMClientHost()->GetRigVMGraphFunctionHost().GetObject())
 						{
 							if (!SourceStore->IsFunctionPublic(InFunction))
 							{
@@ -2406,8 +2529,11 @@ bool URigVMEdGraphSchema::RequestVariableDropOnPin(UEdGraph* InGraph, FProperty*
 			if (const URigVMPin* ModelPin = Graph->GetModel()->FindPin(InPin->GetName()))
 			{
 				URigVMController* Controller = Graph->GetController();
-				const FRigVMExternalVariable ExternalVariable = Controller->GetVariableByProperty(InVariableToDrop);
-				ensure(ExternalVariable.GetProperty() == InVariableToDrop);
+				FRigVMExternalVariable ExternalVariable = Controller->GetVariableByProperty(InVariableToDrop);
+				if (!ExternalVariable.IsValid(true /* allow nullptr */))
+				{
+					ExternalVariable = Controller->GetVariableByName(InVariableToDrop->GetFName());
+				}
 				return RequestVariableDropOnPin(InGraph, ExternalVariable, InPin, FDeprecateSlateVector2D(InDropPosition), FDeprecateSlateVector2D(InScreenPosition));
 			}
 		}
@@ -2426,6 +2552,38 @@ bool URigVMEdGraphSchema::RequestVariableDropOnPin(UEdGraph* InGraph, const FRig
 		{
 			if (const URigVMPin* ModelPin = Graph->GetModel()->FindPin(InPin->GetName()))
 			{
+				if (ModelPin->GetDirection() == ERigVMPinDirection::Output)
+				{
+					if (InVariableToDrop.IsReadOnly() ||
+						ModelPin->IsExecuteContext() ||
+						!RigVMTypeUtils::AreCompatible(*ModelPin->GetCPPType(), ModelPin->GetCPPTypeObject(), InVariableToDrop.GetExtendedCPPType(), const_cast<UObject*>(InVariableToDrop.GetCPPTypeObject())))
+					{
+						return false;
+					}
+
+					URigVMController* Controller = Graph->GetController();
+					Controller->OpenUndoBracket(TEXT("Set Variable from Pin"));
+					const URigVMVariableNode* VariableNode = Controller->AddVariableNode(InVariableToDrop.GetName(), InVariableToDrop.GetExtendedCPPType().ToString(), const_cast<UObject*>(InVariableToDrop.GetCPPTypeObject()), false, FString(), InDropPosition + FVector2D(50.f, -34.f));
+					if (VariableNode == nullptr || !Controller->AddLink(ModelPin->GetPinPath(), VariableNode->FindPin(TEXT("Value"))->GetPinPath(), true))
+					{
+						Controller->CancelUndoBracket();
+						return false;
+					}
+
+					// A setter off the execution chain never runs, so append it when the source node's chain ends there.
+					// Events and function entries start the chain from an output execute pin, so accept any non-input one.
+					const URigVMPin* SourceExecutePin = ModelPin->GetNode()->FindExecutePin();
+					const URigVMPin* SetterExecutePin = VariableNode->FindExecutePin();
+					if (SourceExecutePin && SetterExecutePin &&
+						SourceExecutePin->GetDirection() != ERigVMPinDirection::Input &&
+						SourceExecutePin->GetTargetLinks().IsEmpty())
+					{
+						Controller->AddLink(SourceExecutePin->GetPinPath(), SetterExecutePin->GetPinPath(), true);
+					}
+					Controller->CloseUndoBracket();
+					return true;
+				}
+
 				if (ModelPin->CanBeBoundToVariable(InVariableToDrop))
 				{
 					const FModifierKeysState KeyState = FSlateApplication::Get().GetModifierKeys();

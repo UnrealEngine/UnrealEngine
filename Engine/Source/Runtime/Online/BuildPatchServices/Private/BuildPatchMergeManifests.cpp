@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "BuildPatchMergeManifests.h"
 #include "HAL/ThreadSafeBool.h"
@@ -87,9 +88,45 @@ namespace MergeHelpers
 		}
 		return true;
 	}
+
+	void MergeManifestMeta(BuildPatchServices::FManifestMeta& Target, const BuildPatchServices::FManifestMeta& Source)
+	{
+		if (Target.LaunchExe.IsEmpty())
+		{
+			Target.LaunchExe = Source.LaunchExe;
+		}
+		if (Target.LaunchCommand.IsEmpty())
+		{
+			Target.LaunchCommand = Source.LaunchCommand;
+		}
+		if (Target.PrereqIds.Num() == 0)
+		{
+			Target.PrereqIds = Source.PrereqIds;
+		}
+		if (Target.PrereqName.IsEmpty())
+		{
+			Target.PrereqName = Source.PrereqName;
+		}
+		if (Target.PrereqPath.IsEmpty())
+		{
+			Target.PrereqPath = Source.PrereqPath;
+		}
+		if (Target.PrereqArgs.IsEmpty())
+		{
+			Target.PrereqArgs = Source.PrereqArgs;
+		}
+		if (Target.UninstallActionPath.IsEmpty())
+		{
+			Target.UninstallActionPath = Source.UninstallActionPath;
+		}
+		if (Target.UninstallActionArgs.IsEmpty())
+		{
+			Target.UninstallActionArgs = Source.UninstallActionArgs;
+		}
+	}
 }
 
-bool FBuildMergeManifests::MergeManifests(const FString& ManifestFilePathA, const FString& ManifestFilePathB, const FString& ManifestFilePathC, const FString& NewVersionString, const FString& SelectionDetailFilePath, const TMap<FGuid, TArray<uint8>>& AvailableEncryptionSecrets)
+bool FBuildMergeManifests::MergeManifests(const FString& ManifestFilePathA, const FString& ManifestFilePathB, const FString& ManifestFilePathC, const FString& NewVersionString, const FString& SelectionDetailFilePath, const TMap<FGuid, TArray<uint8>>& AvailableEncryptionSecrets, const FOnMergedManifestFileWritten& OnFileWritten, bool bInheritUnsetMetadataFromA)
 {
 	using namespace BuildPatchServices;
 
@@ -187,6 +224,24 @@ bool FBuildMergeManifests::MergeManifests(const FString& ManifestFilePathA, cons
 		return false;
 	}
 
+	// Decrypt manifests if they are encrypted, so that file name matching works correctly.
+	if (ManifestA->IsManifestEncrypted())
+	{
+		if (!ManifestA->DecryptData(AvailableEncryptionSecrets))
+		{
+			UE_LOG(LogMergeManifests, Error, TEXT("Failed to decrypt manifest %s"), *ManifestFilePathA);
+			return false;
+		}
+	}
+	if (ManifestB->IsManifestEncrypted())
+	{
+		if (!ManifestB->DecryptData(AvailableEncryptionSecrets))
+		{
+			UE_LOG(LogMergeManifests, Error, TEXT("Failed to decrypt manifest %s"), *ManifestFilePathB);
+			return false;
+		}
+	}
+
 	// Check if the selection detail had an error
 	if (bSelectionDetailSuccess == false)
 	{
@@ -206,7 +261,7 @@ bool FBuildMergeManifests::MergeManifests(const FString& ManifestFilePathA, cons
 		SelectionDetail.Key = SelectionDetail.Key.Difference(SelectionDetail.Value);
 	}
 
-	IBuildManifestPtr Result = MergeManifests(ManifestA.ToSharedRef(), ManifestB.ToSharedRef(), NewVersionString, SelectionDetail.Key, SelectionDetail.Value);
+	IBuildManifestPtr Result = MergeManifests(ManifestA.ToSharedRef(), ManifestB.ToSharedRef(), NewVersionString, SelectionDetail.Key, SelectionDetail.Value, bInheritUnsetMetadataFromA);
 
 	// Save the new manifest out if we didn't register a failure
 	if (Result.IsValid())
@@ -237,15 +292,22 @@ bool FBuildMergeManifests::MergeManifests(const FString& ManifestFilePathA, cons
 		{
 			TUniquePtr<IFileSystem> FileSystem(FFileSystemFactory::Create());
 			const FString TmpManifestFilePathC = ManifestFilePathC + TEXT("tmp");
-			if (!ResultRef->SaveToFile(TmpManifestFilePathC, ResultRef->ManifestMeta.FeatureLevel) || !FileSystem->MoveFile(*ManifestFilePathC, *TmpManifestFilePathC))
+			FMD5Hash MD5Hash;
+			FSHAHash SHAHash;
+
+			if (!ResultRef->SaveToFile(TmpManifestFilePathC, ResultRef->ManifestMeta.FeatureLevel, &SHAHash, &MD5Hash) || !FileSystem->MoveFile(*ManifestFilePathC, *TmpManifestFilePathC))
 			{
 				UE_LOGF(LogMergeManifests, Error, "Failed to save new manifest %ls", *ManifestFilePathC);
 				Result.Reset();
 			}
+			else if (OnFileWritten)
+			{
+				OnFileWritten(ManifestFilePathC, MD5Hash, SHAHash);
+			}
 		}
 		else
 		{
-				Result.Reset();
+			Result.Reset();
 		}
 	}
 	else
@@ -256,7 +318,7 @@ bool FBuildMergeManifests::MergeManifests(const FString& ManifestFilePathA, cons
 	return Result.IsValid();
 }
 
-IBuildManifestPtr FBuildMergeManifests::MergeManifests(const IBuildManifestRef& InManifestA, const IBuildManifestRef& InManifestB, const FString& NewVersionString, const TSet<FString>& FilesFromA, const TSet<FString>& FilesFromB)
+IBuildManifestPtr FBuildMergeManifests::MergeManifests(const IBuildManifestRef& InManifestA, const IBuildManifestRef& InManifestB, const FString& NewVersionString, const TSet<FString>& FilesFromA, const TSet<FString>& FilesFromB, bool bInheritUnsetMetadataFromA)
 {
 	using namespace BuildPatchServices;
 	bool bSuccess = true;
@@ -283,6 +345,12 @@ IBuildManifestPtr FBuildMergeManifests::MergeManifests(const IBuildManifestRef& 
 
 	// Set the new version string
 	MergedManifest->ManifestMeta.BuildVersion = NewVersionString;
+
+	if (bInheritUnsetMetadataFromA)
+	{
+		// Hotfix: fill any FManifestMeta field B left empty from A.
+		MergeHelpers::MergeManifestMeta(MergedManifest->ManifestMeta, ManifestA->ManifestMeta);
+	}
 
 	// Copy the file manifests required from A
 	bSuccess = MergeHelpers::CopyFileDataFromManifestToArray(FilesFromA, ManifestA, MergedManifest->FileManifestList.FileList) && bSuccess;

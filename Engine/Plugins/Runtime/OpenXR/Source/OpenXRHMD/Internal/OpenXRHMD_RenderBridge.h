@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -59,6 +60,16 @@ public:
 		ensure(IsInRenderingThread() || IsInRHIThread());
 		CodeToRun();
 	};
+
+	/**
+	 * Blocks until every callback previously enqueued through RunOnRHISubmissionThread has executed.
+	 * Callers must first guarantee that no new callbacks can be enqueued (i.e. FlushRenderingCommands
+	 * has drained the render and RHI threads). Used during session teardown so no callback can reach
+	 * the OpenXR runtime with a swapchain of a session that is about to be destroyed.
+	 * The default implementation is a no-op because the default RunOnRHISubmissionThread runs
+	 * callbacks synchronously.
+	 */
+	virtual void FlushRHISubmissionThread() {}
 
 	/** FRHICustomPresent */
 	virtual bool Present(FRHIViewport* Viewport, IRHICommandContext& RHICmdContext, int32& InOutSyncInterval) override;

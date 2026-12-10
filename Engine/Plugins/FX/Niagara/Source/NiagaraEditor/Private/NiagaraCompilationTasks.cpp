@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "NiagaraCompilationTasks.h"
+#include "NiagaraEditorCommon.h"
 
 #include "Algo/RemoveIf.h"
 #include "AssetCompilingManager.h"
@@ -71,7 +73,7 @@ namespace NiagaraSystemCookStats
 
 namespace NiagaraCompilationTasksImpl
 {
-	static const FGuid UE_NIAGARA_ASYNC_TASK_COMPILER_VER = FGuid(0x73F57E8B, 0xD0AC44E8, 0xBEE372D4, 0x1CD85A69);
+	static const FGuid UE_NIAGARA_ASYNC_TASK_COMPILER_VER = FGuid(0xA4E29C31, 0x5B1F47DA, 0x9D2C83F0, 0x7E4B612A);
 	
 	static const UE::DerivedData::FCacheBucket NiagaraDDCBucket("NiagaraScript");
 	static const UE::DerivedData::FValueId ScriptDataValue = UE::DerivedData::FValueId::FromName(TEXT("ScriptData"));
@@ -188,11 +190,15 @@ namespace NiagaraCompilationTasksImpl
 		Format.ToString(KeyString);
 		KeyString.Appendf(TEXT("_%d_"), GetTargetPlatformManagerRef().ShaderFormatVersion(Format));
 		ShaderMapAppendKeyString(ShaderPlatform, KeyString);
-		ShaderMapId.AppendKeyString(KeyString);
+		ShaderMapId.AppendKeyString(ShaderPlatform, KeyString);
 		KeyString.AppendChar(TCHAR('_'));
 		KeyString.Append(ScriptPath);
 		KeyString.AppendChar(TCHAR('_'));
 		KeyString.Append(NIAGARASHADERMAP_DERIVEDDATA_VER);
+		// Entries put before FNiagaraShaderMapCompiler::GetShaderMap matched the shader platform can hold another shader platform's
+		// map (same feature level, equal ids); this term leaves them unread
+		KeyString.AppendChar(TCHAR('_'));
+		KeyString.Append(GetNiagaraGpuScriptPlatformMatchVersion().ToString(EGuidFormats::Digits));
 
 		return { NiagaraDDCBucket, FIoHash::HashBuffer(MakeMemoryView(FTCHARToUTF8(KeyString))) };
 	}
@@ -290,46 +296,6 @@ namespace NiagaraCompilationTasksImpl
 		}
 
 		return FSharedBuffer();
-	}
-
-	static FSharedBuffer ShaderMapToBinaryData(FNiagaraShaderMap* ShaderMap)
-	{
-		if (!UNiagaraScript::ShouldUseDDC())
-		{
-			return FSharedBuffer();
-		}
-
-		TArray<uint8> BinaryData;
-		FMemoryWriter Ar(BinaryData, true);
-		FShaderSerializeContext Ctx(Ar);
-		ShaderMap->Serialize(Ctx);
-
-		if (!BinaryData.IsEmpty() && !Ar.IsError())
-		{
-			return MakeSharedBufferFromArray(MoveTemp(BinaryData));
-		}
-
-		return FSharedBuffer();
-	}
-
-	static FNiagaraShaderMapRef BinaryDataToShaderMap(FSharedBuffer SharedBuffer)
-	{
-		if (!UNiagaraScript::ShouldUseDDC() || SharedBuffer.GetSize() == 0)
-		{
-			return nullptr;
-		}
-
-		FMemoryReaderView Ar(SharedBuffer.GetView(), true);
-		FNiagaraShaderMapRef ShaderMap = new FNiagaraShaderMap(FNiagaraShaderMap::WorkerThread);
-		FShaderSerializeContext Ctx(Ar);
-		ShaderMap->Serialize(Ctx);
-
-		if (Ar.IsError())
-		{
-			return nullptr;
-		}
-
-		return ShaderMap;
 	}
 
 	static TArray<FNiagaraVariable> ExtractInputVariablesFromHistory(const TNiagaraParameterMapHistory<FNiagaraCompilationDigestBridge>& History, const FNiagaraCompilationGraph* FunctionGraph)
@@ -1242,7 +1208,7 @@ void FNiagaraSystemCompilationTask::FCompileTaskInfo::ProcessCompilation(FNiagar
 		for (int32 ComputeShaderTaskIndex : ComputeShaderTaskIndices)
 		{
 			FCompileComputeShaderTaskInfo& ShaderTaskInfo = SystemCompileTask->CompileComputeShaderTasks[ComputeShaderTaskIndex];
-			ShaderMapCompiler->GetShaderMap(ShaderTaskInfo.ShaderMapId, ShaderTaskInfo.ShaderMap, ShaderTaskInfo.CompilationErrors);
+			ShaderMapCompiler->GetShaderMap(ShaderTaskInfo.ShaderMapId, ShaderTaskInfo.ShaderPlatform, ShaderTaskInfo.ShaderMap, ShaderTaskInfo.CompilationErrors);
 		}
 	}
 }
@@ -1300,6 +1266,16 @@ void FNiagaraSystemCompilationTask::FDispatchAndProcessDataCacheGetRequests::Lau
 		FNiagaraSystemCompilationTask::FCompileTaskInfo& CompileTask = SystemCompileTask->CompileTasks[CompileTaskIt];
 		if (!CompileTask.ExeData.IsValid())
 		{
+			// Consistency invariant: if the CompileId encodes a platform-pruning token, the task must
+			// have been issued with a non-null TargetPlatform.  A mismatch means ID and bytecode were
+			// produced under different platform assumptions — the DDC entry would be silently wrong.
+			ensureMsgf(
+				SystemCompileTask->TargetPlatform != nullptr ||
+				!CompileTask.CompileId.AdditionalDefines.ContainsByPredicate([](const FString& D) { return D.StartsWith(TEXT("PrunedEmitters=")); }),
+				TEXT("NiagaraDDCKey: CompileId for '%s' contains PrunedEmitters token but TargetPlatform is null — potential ID/bytecode mismatch"),
+				*CompileTask.AssetPath
+			);
+
 			const UE::DerivedData::FCacheKey CacheKey = NiagaraCompilationTasksImpl::BuildNiagaraDDCCacheKey(CompileTask.CompileId, CompileTask.AssetPath);
 
 			if (CacheKey != CompileTask.DDCTaskInfo.DataCacheGetKey)
@@ -1370,12 +1346,17 @@ void FNiagaraSystemCompilationTask::FDispatchAndProcessDataCacheGetRequests::Lau
 
 			if (DDCTaskInfo && Response.Status == EStatus::Ok)
 			{
-				const FValueWithId& ValueWithId = Response.Record.GetValue(NiagaraCompilationTasksImpl::ScriptDataValue);
-				DDCTaskInfo->PendingDDCData = ValueWithId.GetData().Decompress().MoveToUnique();
-
-				if (NiagaraCompilationTasksImpl::GDebugParseCompileMetaDataOnGet)
+				if (Index.bShaderCompileTask)
 				{
-					if (!Index.bShaderCompileTask)
+					// Shader maps are reconstructed via FShaderCacheLoadContext::ReadFromRecord on the game thread queued function below
+					DDCTaskInfo->PendingShaderCacheRecord = MoveTemp(Response.Record);
+				}
+				else
+				{
+					const FValueWithId& ValueWithId = Response.Record.GetValue(NiagaraCompilationTasksImpl::ScriptDataValue);
+					DDCTaskInfo->PendingDDCData = ValueWithId.GetData().Decompress().MoveToUnique();
+
+					if (NiagaraCompilationTasksImpl::GDebugParseCompileMetaDataOnGet)
 					{
 						NiagaraCompilationTasksImpl::ParseScriptCompileMetaData(Response.Record.GetMeta());
 					}
@@ -1413,9 +1394,19 @@ void FNiagaraSystemCompilationTask::FDispatchAndProcessDataCacheGetRequests::Lau
 
 					for (FNiagaraSystemCompilationTask::FCompileComputeShaderTaskInfo& CompileTask : SystemCompileTask->CompileComputeShaderTasks)
 					{
-						if (!CompileTask.DDCTaskInfo.PendingDDCData.IsNull())
+						if (CompileTask.DDCTaskInfo.PendingShaderCacheRecord && UNiagaraScript::ShouldUseDDC())
 						{
-							CompileTask.ShaderMap = NiagaraCompilationTasksImpl::BinaryDataToShaderMap(CompileTask.DDCTaskInfo.PendingDDCData.MoveToShared());
+							FShaderCacheLoadContext LoadCtx;
+							LoadCtx.ReadFromRecord(CompileTask.DDCTaskInfo.PendingShaderCacheRecord.Get());
+							check(LoadCtx.HasData());
+
+							FNiagaraShaderMapRef LoadedShaderMap = new FNiagaraShaderMap(FNiagaraShaderMap::WorkerThread);
+							const bool bSerialized = LoadedShaderMap->Serialize(LoadCtx);
+							check(bSerialized);
+							check(!LoadCtx.GetMainArchive().IsError());
+
+							CompileTask.ShaderMap = LoadedShaderMap;
+							CompileTask.DDCTaskInfo.PendingShaderCacheRecord.Reset();
 						}
 
 						if (CompileTask.DDCTaskInfo.ResolveGet(CompileTask.ShaderMap.IsValid()))
@@ -1480,23 +1471,21 @@ void FNiagaraSystemCompilationTask::FDispatchDataCachePutRequests::Launch(FNiaga
 
 	for (const FNiagaraSystemCompilationTask::FCompileComputeShaderTaskInfo& CompileTask : SystemCompileTask->CompileComputeShaderTasks)
 	{
-		if (CompileTask.ShaderMap.IsValid() && CompileTask.ShaderMap->IsValid() && !CompileTask.DDCTaskInfo.DataCachePutKeys.IsEmpty())
+		if (CompileTask.ShaderMap.IsValid() && CompileTask.ShaderMap->IsValid() && !CompileTask.DDCTaskInfo.DataCachePutKeys.IsEmpty() && UNiagaraScript::ShouldUseDDC())
 		{
 			const FNiagaraSystemCompilationTask::FCompileTaskInfo& ParentCompileTask = SystemCompileTask->CompileTasks[CompileTask.ParentCompileTaskIndex];
 
-			if (FSharedBuffer SharedBuffer = NiagaraCompilationTasksImpl::ShaderMapToBinaryData(CompileTask.ShaderMap.GetReference()))
-			{
-				FValue PutValue = FValue::Compress(SharedBuffer);
-				for (const FCacheKey& CachePutKey : CompileTask.DDCTaskInfo.DataCachePutKeys)
-				{
-					FCacheRecordBuilder RecordBuilder(CachePutKey);
-					RecordBuilder.AddValue(NiagaraCompilationTasksImpl::ScriptDataValue, PutValue);
+			// serialize once, build unique cache record objects per key (serialize is more expensive, and fcacherecord requires the key baked in at construction time)
+			FShaderCacheSaveContext SaveCtx;
+			CompileTask.ShaderMap->Serialize(SaveCtx);
+			check(!SaveCtx.GetMainArchive().IsError());
 
-					FCachePutRequest& PutRequest = PutRequests.AddZeroed_GetRef();
-					PutRequest.Name = ParentCompileTask.AssetPath;
-					PutRequest.Record = RecordBuilder.Build();
-					PutRequest.Policy = ECachePolicy::Default;
-				}
+			for (const FCacheKey& CachePutKey : CompileTask.DDCTaskInfo.DataCachePutKeys)
+			{
+				FCachePutRequest& PutRequest = PutRequests.AddZeroed_GetRef();
+				PutRequest.Name = ParentCompileTask.AssetPath;
+				PutRequest.Record = SaveCtx.BuildCacheRecord(CachePutKey);
+				PutRequest.Policy = ECachePolicy::Default;
 			}
 		}
 	}
@@ -1510,7 +1499,17 @@ void FNiagaraSystemCompilationTask::FDispatchDataCachePutRequests::Launch(FNiaga
 		{
 			if (PendingPutRequestCount.fetch_sub(1, std::memory_order_relaxed) == 1)
 			{
-				CompletionEvent.Trigger();
+				// Releasing the captured TSharedRef on a DDC background worker can cascade
+				// destruction through FNiagaraPrecompileData to FNiagaraCompilationGraphDigested,
+				// which is an FGCObject. Unregistering an FGCObject during a GC marking pass
+				// on the game thread trips a check in UGCObjectReferencer::RemoveObject. Bounce
+				// completion to the game thread so the task is released there, matching the
+				// pattern used by the Get callback above.
+				FNiagaraSystemCompilingManager::Get().QueueGameThreadFunction(
+					[CompletionEvent = this->CompletionEvent, SystemCompileTask]() mutable
+				{
+					CompletionEvent.Trigger();
+				});
 			}
 		});
 	}
@@ -1573,7 +1572,7 @@ void FNiagaraSystemCompilationTask::DigestSystemInfo()
 	for (int32 SourceEmitterIndex = 0; SourceEmitterIndex < SourceEmitterCount; ++SourceEmitterIndex)
 	{
 		const FNiagaraEmitterHandle& Handle = EmitterHandles[SourceEmitterIndex];
-		if (!Handle.GetIsEnabled())
+		if (!Handle.IsEnabledForTargetPlatform(TargetPlatform))
 		{
 			continue;
 		}

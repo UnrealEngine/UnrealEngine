@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -456,6 +457,9 @@ public:
 	
 	/** Calculates which tick group the instance should be in. */
 	NIAGARA_API ETickingGroup CalculateTickGroup() const;
+
+	/** True when a data interface constrains the tick group; the result can change as its sources resolve. */
+	bool HasDataInterfaceTickDependencies() const { return bDataInterfacesHaveTickPrereqs || bDataInterfacesHaveTickPostreqs; }
 
 	/** Gets the current world transform of the system */
 	inline const FTransform& GetWorldTransform() const { return WorldTransform; }

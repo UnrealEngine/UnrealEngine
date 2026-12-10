@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 	PSOPrecache.cpp: 
@@ -209,7 +210,7 @@ FGlobalPSOCollectorManager::FPSOCollectorData FGlobalPSOCollectorManager::PSOCol
 int32 FGlobalPSOCollectorManager::GetIndex(const TCHAR* Name)
 {
 	#if PSO_PRECACHING_VALIDATE
-	if (PSOCollectorStats::IsFullPrecachingValidationEnabled())
+	if (PSOCollectorStats::IsFullPrecachingValidationEnabled() || PSOCollectorStats::IsShaderPreloadingFullValidationEnabled())
 	{
 		for (int32 Index = 0; Index < PSOCollectorCount; ++Index)
 		{

@@ -1,12 +1,15 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "CameraCalibrationSettings.h"
 
 #include "AnamorphicLensDistortionModelHandler.h"
 #include "BrownConradyDULensDistortionModelHandler.h"
 #include "BrownConradyUDLensDistortionModelHandler.h"
+#include "CameraCalibrationCoreLog.h"
 #include "CameraCalibrationSubsystem.h"
 #include "Engine/Engine.h"
+#include "Materials/MaterialInterface.h"
 #include "Misc/CoreDelegates.h"
 #include "SphericalLensDistortionModelHandler.h"
 
@@ -102,11 +105,18 @@ UMaterialInterface* UCameraCalibrationSettings::GetDefaultDistortionDisplacement
 UMaterialInterface* UCameraCalibrationSettings::GetDefaultDistortionMaterial(const TSubclassOf<ULensDistortionModelHandlerBase>& InModelHandler) const
 {
 	const TSoftObjectPtr<UMaterialInterface>* DistortionMaterial = DefaultDistortionMaterials.Find(InModelHandler);
-	if (!DistortionMaterial)
+	UMaterialInterface* LoadedDistortionMaterial = DistortionMaterial ? DistortionMaterial->LoadSynchronous() : nullptr;
+
+	// Handlers parent their distortion MID to this material, and the lens distortion pass skips any MID that does not resolve to a post-process material
+	if (!LoadedDistortionMaterial || !LoadedDistortionMaterial->IsPostProcessMaterial())
 	{
-		return nullptr;
+		UE_LOGF(LogCameraCalibrationCore, Error,
+			"The default distortion material '%ls' for lens distortion handler '%ls' is missing, failed to load or is not a post-process material. Lens distortion will not be applied.",
+			DistortionMaterial ? *DistortionMaterial->ToString() : TEXT("None"),
+			*GetNameSafe(InModelHandler.Get()));
 	}
-	return DistortionMaterial->LoadSynchronous();
+
+	return LoadedDistortionMaterial;
 }
 
 #if WITH_EDITOR

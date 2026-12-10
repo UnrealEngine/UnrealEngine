@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "DisplayClusterFillDerivedDataCacheWorker.h"
 
@@ -30,51 +31,207 @@ const FRegexPattern LoadingProgressPattern(TEXT("Display:\\sLoading\\s\\(([0-9]+
 const FRegexPattern CompileProgressPattern(TEXT("Display:\\sWaiting for\\s([0-9]+)\\s.+ to finish")); // ex. "Waiting for 14163 Shaders to finish"
 
 FDisplayClusterFillDerivedDataCacheWorker::FDisplayClusterFillDerivedDataCacheWorker()
-{	
-	FAsyncTaskNotificationConfig NotificationConfig;
-	NotificationConfig.bCanCancel = true;
-	NotificationConfig.TitleText = EnumeratingAssetsTitle;
-	NotificationConfig.bKeepOpenOnFailure = true;
-	NotificationConfig.bKeepOpenOnSuccess = true;
-	NotificationConfig.ExpireDuration = 1.0f;
-	NotificationConfig.ProgressText = FText::Format(EnumeratingAssetsProgressFormat, FText::AsNumber(0));
-	ProgressNotification = MakeUnique<FAsyncTaskNotification>(NotificationConfig);
-	
-	verify(FPlatformProcess::CreatePipe(ReadPipe, WritePipe));
+	: FDisplayClusterFillDerivedDataCacheWorker(TArray<FString>(), nullptr)
+{
+}
 
+FDisplayClusterFillDerivedDataCacheWorker::FDisplayClusterFillDerivedDataCacheWorker(const TArray<FString>& InPlatforms, FOnCompleted InOnCompleted)
+	: Platforms(InPlatforms)
+	, OnCompleted(MoveTemp(InOnCompleted))
+{
 	CurrentExecutableName = FPlatformProcess::ExecutablePath();
 	const FString ProjectPath = FPaths::SetExtension(
 		FPaths::Combine(FPaths::ProjectDir(), FApp::GetProjectName()),".uproject");
 	Arguments = FString::Printf(TEXT("\"%s\" %s"), *ProjectPath, *GetDdcCommandletParams());
-	
+}
+
+TUniquePtr<FDisplayClusterFillDerivedDataCacheWorker> FDisplayClusterFillDerivedDataCacheWorker::CreateForCommand(const FString& InExecutable, const FString& InArguments, FOnCompleted InOnCompleted)
+{
+	TUniquePtr<FDisplayClusterFillDerivedDataCacheWorker> Worker = MakeUnique<FDisplayClusterFillDerivedDataCacheWorker>(TArray<FString>(), MoveTemp(InOnCompleted));
+	Worker->CurrentExecutableName = InExecutable;
+	Worker->Arguments = InArguments;
+	Worker->bShowNotification = false;
+	return Worker;
+}
+
+FDisplayClusterFillDerivedDataCacheWorker::~FDisplayClusterFillDerivedDataCacheWorker()
+{
+	if (CompletionTickerHandle.IsValid())
+	{
+		FTSTicker::RemoveTicker(CompletionTickerHandle);
+		CompletionTickerHandle.Reset();
+	}
+
+	if (Thread)
+	{
+		// Kill() calls Stop(), which kills the process if it is still running
+		constexpr bool bShouldWait = true;
+		Thread->Kill( bShouldWait );
+		Thread = nullptr;
+	}
+
+	if (bStarted && !bCompleted)
+	{
+		FPlatformProcess::CloseProc(ProcessHandle);
+		FPlatformProcess::ClosePipe(ReadPipe, WritePipe);
+		ReadPipe = nullptr;
+		WritePipe = nullptr;
+	}
+}
+
+TArray<FString> FDisplayClusterFillDerivedDataCacheWorker::GetSupportedPlatforms()
+{
+	TArray<FString> SupportedPlatforms;
+	FProjectStatus ProjectStatus;
+
+	if (IProjectManager::Get().QueryStatusForCurrentProject(ProjectStatus))
+	{
+		for (const FDataDrivenPlatformInfo* DDPI : FDataDrivenPlatformInfoRegistry::GetSortedPlatformInfos(EPlatformInfoType::TruePlatformsOnly))
+		{
+			if (DDPI && ProjectStatus.IsTargetPlatformSupported(DDPI->IniPlatformName))
+			{
+				SupportedPlatforms.Add(DDPI->IniPlatformName.ToString());
+			}
+		}
+	}
+
+	return SupportedPlatforms;
+}
+
+bool FDisplayClusterFillDerivedDataCacheWorker::Start()
+{
+	if (bStarted)
+	{
+		UE_LOGF(LogDisplayClusterFillDerivedDataCache, Warning, "The commandlet worker was already started");
+		return false;
+	}
+
+	if (!FPlatformProcess::CreatePipe(ReadPipe, WritePipe))
+	{
+		UE_LOGF(LogDisplayClusterFillDerivedDataCache, Error, "Failed to create the output pipe of the commandlet");
+		return false;
+	}
+
 	UE_LOGF(LogDisplayClusterFillDerivedDataCache, Display, "Running commandlet: %ls %ls", *CurrentExecutableName, *Arguments);
 
-	uint32 ProcessID;
+	uint32 ProcessID = 0;
 	const bool bLaunchDetached = true;
 	const bool bLaunchHidden = false;
 	const bool bLaunchReallyHidden = false;
 	ProcessHandle = FPlatformProcess::CreateProc(
 		*CurrentExecutableName, *Arguments, bLaunchDetached, bLaunchHidden, bLaunchReallyHidden, &ProcessID,
 		0, nullptr, WritePipe);
-	
+
+	if (!ProcessHandle.IsValid())
+	{
+		UE_LOGF(LogDisplayClusterFillDerivedDataCache, Error, "Failed to start: %ls %ls", *CurrentExecutableName, *Arguments);
+		FPlatformProcess::ClosePipe(ReadPipe, WritePipe);
+		ReadPipe = nullptr;
+		WritePipe = nullptr;
+		return false;
+	}
+
+	bStarted = true;
+
+	if (bShowNotification)
+	{
+		FAsyncTaskNotificationConfig NotificationConfig;
+		NotificationConfig.bCanCancel = true;
+		NotificationConfig.TitleText = EnumeratingAssetsTitle;
+		NotificationConfig.bKeepOpenOnFailure = true;
+		NotificationConfig.bKeepOpenOnSuccess = true;
+		NotificationConfig.ExpireDuration = 1.0f;
+		NotificationConfig.ProgressText = FText::Format(EnumeratingAssetsProgressFormat, FText::AsNumber(0));
+		ProgressNotification = MakeUnique<FAsyncTaskNotification>(NotificationConfig);
+	}
+
+	// Completion is reported on the game thread
+	CompletionTickerHandle = FTSTicker::GetCoreTicker().AddTicker(
+		FTickerDelegate::CreateRaw(this, &FDisplayClusterFillDerivedDataCacheWorker::TickCompletion), 0.1f);
+
 	Thread = TUniquePtr<FRunnableThread>(FRunnableThread::Create(this, TEXT("FDisplayClusterFillDerivedDataCacheWorker")));
+	if (!Thread)
+	{
+		UE_LOGF(LogDisplayClusterFillDerivedDataCache, Error, "Failed to create the thread that watches the commandlet; stopping it");
+		FTSTicker::RemoveTicker(CompletionTickerHandle);
+		CompletionTickerHandle.Reset();
+		FPlatformProcess::TerminateProc(ProcessHandle, true);
+		FPlatformProcess::CloseProc(ProcessHandle);
+		FPlatformProcess::ClosePipe(ReadPipe, WritePipe);
+		ReadPipe = nullptr;
+		WritePipe = nullptr;
+		ProgressNotification.Reset();
+		bStarted = false;
+		return false;
+	}
+
+	return true;
 }
 
-FDisplayClusterFillDerivedDataCacheWorker::~FDisplayClusterFillDerivedDataCacheWorker()
+void FDisplayClusterFillDerivedDataCacheWorker::Cancel()
 {
+	if (!bStarted || bProcessExited)
+	{
+		return;
+	}
+
+	// The reader thread kills the process on its next poll, so only it touches the process handle while running
+	bWasCancelled = true;
+}
+
+bool FDisplayClusterFillDerivedDataCacheWorker::IsRunning() const
+{
+	return bStarted && !bCompleted;
+}
+
+uint32 FDisplayClusterFillDerivedDataCacheWorker::Run()
+{
+	while (PollCommandlet())
+	{
+		FPlatformProcess::Sleep(0.5f);
+	}
+
+	return 0;
+}
+
+bool FDisplayClusterFillDerivedDataCacheWorker::TickCompletion(float DeltaTime)
+{
+	if (!bProcessExited)
+	{
+		return true;
+	}
+
+	// The thread returns right after setting bProcessExited. Kill() joins it once (Stop() does nothing after exit).
 	if (Thread)
 	{
 		constexpr bool bShouldWait = true;
-		Thread->Kill( bShouldWait );
+		Thread->Kill(bShouldWait);
 		Thread = nullptr;
 	}
-}
 
-void FDisplayClusterFillDerivedDataCacheWorker::CancelTask()
-{
-	bWasCancelled = true;
-	FPlatformProcess::TerminateProc(ProcessHandle);
+	FPlatformProcess::GetProcReturnCode(ProcessHandle, &ResultCode);
+	FPlatformProcess::CloseProc(ProcessHandle);
+	FPlatformProcess::ClosePipe(ReadPipe, WritePipe);
+	ReadPipe = nullptr;
+	WritePipe = nullptr;
+
+	bCompleted = true;
+
+	// Reset before the callback, which may destroy this worker
+	CompletionTickerHandle.Reset();
+
 	CompleteCommandletAndShowNotification();
+
+	FOnCompleted Callback = MoveTemp(OnCompleted);
+	OnCompleted = nullptr;
+	const int32 FinalResultCode = ResultCode;
+	const bool bFinalWasCancelled = bWasCancelled;
+	if (Callback)
+	{
+		Callback(FinalResultCode, bFinalWasCancelled);
+	}
+
+	return false;
 }
 
 void FDisplayClusterFillDerivedDataCacheWorker::CompleteCommandletAndShowNotification()
@@ -82,15 +239,17 @@ void FDisplayClusterFillDerivedDataCacheWorker::CompleteCommandletAndShowNotific
 	if (bWasCancelled)
 	{
 		UE_LOGF(LogDisplayClusterFillDerivedDataCache, Display, "#### Commandlet Process Cancelled ####");
-		ProgressNotification->SetComplete(
-			LOCTEXT("ToastCommandletCancelled", "Commandlet Process Cancelled"), FText(), false);
+		if (ProgressNotification)
+		{
+			ProgressNotification->SetComplete(
+				LOCTEXT("ToastCommandletCancelled", "Commandlet Process Cancelled"), FText(), false);
 
-		// Close the notification automatically
-		ProgressNotification->SetKeepOpenOnFailure(false);
+			// Close the notification automatically
+			ProgressNotification->SetKeepOpenOnFailure(false);
+		}
 		return;
 	}
-	
-	FPlatformProcess::GetProcReturnCode(ProcessHandle, &ResultCode);
+
 	const bool bFinishedWithFailures = ResultCode != 0;
 
 	FAsyncNotificationStateData NotificationStateData;
@@ -115,7 +274,10 @@ void FDisplayClusterFillDerivedDataCacheWorker::CompleteCommandletAndShowNotific
 		UE_LOGF(LogDisplayClusterFillDerivedDataCache, Display, "#### Commandlet Finished Without Error ####");
 	}
 
-	ProgressNotification->SetNotificationState(NotificationStateData);
+	if (ProgressNotification)
+	{
+		ProgressNotification->SetNotificationState(NotificationStateData);
+	}
 }
 
 void FDisplayClusterFillDerivedDataCacheWorker::RegexParseForEnumerationCount(const FString& LogString)
@@ -194,28 +356,21 @@ FString FDisplayClusterFillDerivedDataCacheWorker::GetDdcCommandletParams() cons
 
 FString FDisplayClusterFillDerivedDataCacheWorker::GetTargetPlatformParams() const
 {
-	TArray<FString> SupportedPlatforms;
-	FProjectStatus ProjectStatus;
-	
-	if(IProjectManager::Get().QueryStatusForCurrentProject(ProjectStatus))
-	{
-		for (const FDataDrivenPlatformInfo* DDPI : FDataDrivenPlatformInfoRegistry::GetSortedPlatformInfos(EPlatformInfoType::TruePlatformsOnly))
-		{
-			if (ProjectStatus.IsTargetPlatformSupported(DDPI->IniPlatformName))
-			{
-				const FString PlatformName = DDPI->IniPlatformName.ToString();
-				SupportedPlatforms.Add(PlatformName);
+	const TArray<FString> TargetPlatforms = Platforms.IsEmpty() ? GetSupportedPlatforms() : Platforms;
 
-				// Not all platforms have an editor target but they may in the future.
-				// It doesn't hurt to add targets that don't exist as they are ignored.
-				SupportedPlatforms.Add(PlatformName + "Editor");
-			}
-		}
+	TArray<FString> TargetPlatformNames;
+	for (const FString& PlatformName : TargetPlatforms)
+	{
+		TargetPlatformNames.Add(PlatformName);
+
+		// Not all platforms have an editor target but they may in the future.
+		// It doesn't hurt to add targets that don't exist as they are ignored.
+		TargetPlatformNames.Add(PlatformName + TEXT("Editor"));
 	}
 
-	if (SupportedPlatforms.Num() > 0)
+	if (TargetPlatformNames.Num() > 0)
 	{
-		return FString::Printf(TEXT("-TargetPlatform=%s"), *FString::Join(SupportedPlatforms, TEXT("+")));
+		return FString::Printf(TEXT("-TargetPlatform=%s"), *FString::Join(TargetPlatformNames, TEXT("+")));
 	}
 	
 	return FString();
@@ -242,67 +397,80 @@ FString FDisplayClusterFillDerivedDataCacheWorker::GetLastWholeLogBlock(const FS
 	return FString();
 }
 
-void FDisplayClusterFillDerivedDataCacheWorker::ReadCommandletOutputAndUpdateEditorNotification()
+bool FDisplayClusterFillDerivedDataCacheWorker::PollCommandlet()
 {
-	while (FPlatformProcess::IsProcRunning(ProcessHandle))
+	if (bProcessExited)
 	{
-		if (ProgressNotification->GetPromptAction() == EAsyncTaskNotificationPromptAction::Cancel)
-		{
-			UE_LOGF(LogDisplayClusterFillDerivedDataCache, Display, "----------CANCEL BUTTON PRESSED----------");
-			CancelTask();
-			break;
-		}
-
-		const FString LogString = FPlatformProcess::ReadPipe(ReadPipe);
-		if (LogString.TrimStartAndEnd().IsEmpty())
-		{
-			continue;
-		}
-		
-		const FString LastWholeLogBlock = GetLastWholeLogBlock(LogString);
-		if (LastWholeLogBlock.TrimStartAndEnd().IsEmpty())
-		{
-			continue;
-		}
-
-		TArray<FString> EachLineInLogBlock;
-		LastWholeLogBlock.ParseIntoArray(EachLineInLogBlock, TEXT("\n"), true);
-
-		for (const FString& Line : EachLineInLogBlock)
-		{
-			if (Line.TrimStartAndEnd().IsEmpty())
-			{
-				continue;
-			}
-			
-			UE_LOGF(LogDisplayClusterFillDerivedDataCache, Display, "Commandlet Output: %ls", *Line)
-
-			if (LoadingTotal == INDEX_NONE)
-			{			
-				// Try to find total number of assets to load
-				FRegexMatcher LoadingTotalRegex(LoadingTotalPattern, *Line);
-
-				while (LoadingTotalRegex.FindNext())
-				{
-					LoadingTotal = FCString::Atoi(*LoadingTotalRegex.GetCaptureGroup(1));
-				}
-			}
-		
-			// Progress on asset enumeration
-			RegexParseForEnumerationCount(Line);
-		
-			// Progress on asset loading
-			RegexParseForLoadingProgress(Line);
-		
-			// Progress on asset compilation
-			RegexParseForCompilationProgress(Line);
-		}
-
-		FPlatformProcess::Sleep(0.5f);
+		return false;
 	}
+
+	if (bWasCancelled && !bTerminateRequested)
+	{
+		bTerminateRequested = true;
+
+		// The commandlet starts shader compile workers, so kill the whole tree
+		constexpr bool bKillTree = true;
+		FPlatformProcess::TerminateProc(ProcessHandle, bKillTree);
+	}
+
+	const bool bIsRunning = FPlatformProcess::IsProcRunning(ProcessHandle);
+
+	if (bIsRunning && ProgressNotification && ProgressNotification->GetPromptAction() == EAsyncTaskNotificationPromptAction::Cancel)
+	{
+		UE_LOGF(LogDisplayClusterFillDerivedDataCache, Display, "----------CANCEL BUTTON PRESSED----------");
+		Cancel();
+	}
+
+	// Also read once after exit, so the last lines are logged
+	const FString LogString = FPlatformProcess::ReadPipe(ReadPipe);
+	const FString LastWholeLogBlock = LogString.TrimStartAndEnd().IsEmpty() ? FString() : GetLastWholeLogBlock(LogString);
+
+	TArray<FString> EachLineInLogBlock;
+	LastWholeLogBlock.ParseIntoArray(EachLineInLogBlock, TEXT("\n"), true);
+
+	for (const FString& Line : EachLineInLogBlock)
+	{
+		if (Line.TrimStartAndEnd().IsEmpty())
+		{
+			continue;
+		}
+		
+		UE_LOGF(LogDisplayClusterFillDerivedDataCache, Display, "Commandlet Output: %ls", *Line)
+
+		if (!ProgressNotification)
+		{
+			continue;
+		}
+
+		if (LoadingTotal == INDEX_NONE)
+		{			
+			// Try to find total number of assets to load
+			FRegexMatcher LoadingTotalRegex(LoadingTotalPattern, *Line);
+
+			while (LoadingTotalRegex.FindNext())
+			{
+				LoadingTotal = FCString::Atoi(*LoadingTotalRegex.GetCaptureGroup(1));
+			}
+		}
 	
-	UE_LOGF(LogDisplayClusterFillDerivedDataCache, Display, "----------PROC NOT RUNNING----------");
-	CompleteCommandletAndShowNotification();
+		// Progress on asset enumeration
+		RegexParseForEnumerationCount(Line);
+	
+		// Progress on asset loading
+		RegexParseForLoadingProgress(Line);
+	
+		// Progress on asset compilation
+		RegexParseForCompilationProgress(Line);
+	}
+
+	if (!bIsRunning)
+	{
+		UE_LOGF(LogDisplayClusterFillDerivedDataCache, Display, "----------PROC NOT RUNNING----------");
+		bProcessExited = true;
+		return false;
+	}
+
+	return true;
 }
 
 #undef LOCTEXT_NAMESPACE

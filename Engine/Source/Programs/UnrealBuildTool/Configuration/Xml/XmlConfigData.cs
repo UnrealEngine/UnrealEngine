@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 using System;
 using System.Collections.Generic;
@@ -82,7 +83,7 @@ namespace UnrealBuildTool
 		{
 			public override MemberInfo MemberInfo => _propertyInfo;
 			public override Type Type => _propertyInfo.PropertyType;
-			public override bool IsStatic => _propertyInfo.GetGetMethod()!.IsStatic;
+			public override bool IsStatic => _propertyInfo.GetGetMethod(true)!.IsStatic;
 			public override Action<object?, object?> SetValue => _propertyInfo.SetValue;
 			public override Func<object?, object?> GetValue => _propertyInfo.GetValue;
 

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 // uLang Compiler Public API
 
 #pragma once
@@ -232,18 +233,18 @@ namespace EffectSets
     constexpr SEffectSet NoRollback         = EEffect::no_rollback;
     constexpr SEffectSet Decides            = EEffect::decides;
     constexpr SEffectSet Dictates           = EEffect::dictates;
+    constexpr SEffectSet Reads              = EEffect::reads;
+    constexpr SEffectSet Writes             = EEffect::writes;
+    constexpr SEffectSet Allocates          = EEffect::allocates;
 
     // Aggregate effects
-    constexpr SEffectSet Reads              = EEffect::reads | EEffect::dictates;
-    constexpr SEffectSet Writes             = EEffect::writes | EEffect::dictates;
-    constexpr SEffectSet Allocates          = EEffect::allocates | EEffect::dictates;
     constexpr SEffectSet Transacts          = EEffect::diverges | EEffect::reads | EEffect::writes | EEffect::allocates | EEffect::dictates;
     constexpr SEffectSet VariesDeprecated   = Transacts;
 
     // Contextual defaults
     constexpr SEffectSet ClassAndInterfaceDefault = Transacts;
     constexpr SEffectSet FunctionDefault = Transacts | EEffect::no_rollback;
-    constexpr SEffectSet ParametricTypeDefault = Converges;
+    constexpr SEffectSet ParametricTypeDefault = Converges | Dictates;
     constexpr SEffectSet ModuleDefault = EEffect::allocates | EEffect::dictates | EEffect::diverges;
 }
 

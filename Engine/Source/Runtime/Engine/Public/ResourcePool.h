@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
  Resource.h: Template for pooling resources using buckets.
@@ -203,7 +204,7 @@ private:
 		uint32 BucketIndex;
 	};
 
-	uint32 LastSafeFrameNumber = INDEX_NONE;
+	uint32 LastSafeFrameNumber = uint32(INDEX_NONE);
 	UE::FMutex CS;
 	bool bLocked = false;
 

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 	TranslucentLighting.cpp: Translucent lighting implementation.
@@ -194,6 +195,14 @@ static TAutoConsoleVariable<int32> CVarTranslucencyLightingVolumeInjectDirection
 	1,
 	TEXT("Enable sampling of the directional light CSM.\n"),
 	ECVF_RenderThreadSafe | ECVF_Scalability);
+
+static TAutoConsoleVariable<int32> CVarTranslucencyLightingVolumeSliceAtlas(
+	TEXT("r.TranslucencyLightingVolume.SliceAtlas"),
+	1,
+	TEXT("Web desktop shader platform only (it has no layered rendering, so a light drawn into the volume takes one render pass per depth slice).\n")
+	TEXT("1: the lights injected by raster draw into a 2D atlas of the cascade's depth slices, one pass for all slices, and one compute pass per cascade adds the atlas into the volume (default).\n")
+	TEXT("0: they draw into the volume, one pass per depth slice."),
+	ECVF_RenderThreadSafe);
 
 // Adaptation to camera angle is now disabled by default to avoid change on lighting when zoomin in or out.
 // The volume remains around the camera anyway, so the camera angle should not matter when the setup mostly depends on start and end distance for each cascade.
@@ -1030,6 +1039,21 @@ public:
 IMPLEMENT_GLOBAL_SHADER(FFilterTranslucentVolumeCS, "/Engine/Private/TranslucentLightingShaders.usf", "FilterTranslucentVolumeCS", SF_Compute);
 
 /** Shader that adds direct lighting contribution from the given light to the current volume lighting cascade. */
+// UE59 web: the per-face 2D shadows of a point or rect light that has no one-pass cube shadow (WebGPU SM5:
+// FProjectedShadowInfo::CubeFaceShadowIndex), indexed by face, for the cube-face permutation of FTranslucentLightingInjectPS
+BEGIN_SHADER_PARAMETER_STRUCT(FTranslucencyVolumeCubeFaceShadowParameters, )
+	SHADER_PARAMETER_ARRAY(FMatrix44f, CubeFaceTranslatedWorldToShadowMatrix, [6])
+	SHADER_PARAMETER_ARRAY(FVector4f, CubeFaceShadowmapMinMax, [6])
+	SHADER_PARAMETER_ARRAY(FVector4f, CubeFaceDepthBias, [6])
+	SHADER_PARAMETER_RDG_TEXTURE(Texture2D, CubeFaceShadowDepthTexture0)
+	SHADER_PARAMETER_RDG_TEXTURE(Texture2D, CubeFaceShadowDepthTexture1)
+	SHADER_PARAMETER_RDG_TEXTURE(Texture2D, CubeFaceShadowDepthTexture2)
+	SHADER_PARAMETER_RDG_TEXTURE(Texture2D, CubeFaceShadowDepthTexture3)
+	SHADER_PARAMETER_RDG_TEXTURE(Texture2D, CubeFaceShadowDepthTexture4)
+	SHADER_PARAMETER_RDG_TEXTURE(Texture2D, CubeFaceShadowDepthTexture5)
+	SHADER_PARAMETER_SAMPLER(SamplerState, CubeFaceShadowDepthTextureSampler)
+END_SHADER_PARAMETER_STRUCT()
+
 class FTranslucentLightingInjectPS : public FMaterialShader
 {
 	DECLARE_SHADER_TYPE(FTranslucentLightingInjectPS, Material);
@@ -1039,6 +1063,7 @@ class FTranslucentLightingInjectPS : public FMaterialShader
 		SHADER_PARAMETER_STRUCT_INCLUDE(ShaderPrint::FShaderParameters, ShaderPrint)
 		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FDeferredLightUniformStruct, DeferredLight)
 		SHADER_PARAMETER_STRUCT_INCLUDE(FVolumeShadowingShaderParameters, VolumeShadowingParameters)
+		SHADER_PARAMETER_STRUCT_INCLUDE(FTranslucencyVolumeCubeFaceShadowParameters, CubeFaceShadowParameters)
 		SHADER_PARAMETER_STRUCT_INCLUDE(FVirtualShadowMapSamplingParameters, VirtualShadowMapSamplingParameters)
 		SHADER_PARAMETER_STRUCT_INCLUDE(FLightCloudTransmittanceParameters, LightCloudTransmittanceParameters)
 		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FAdaptiveVolumetricShadowMapUniformBufferParameters, AVSM)
@@ -1057,13 +1082,15 @@ class FTranslucentLightingInjectPS : public FMaterialShader
 	class FLightFunction		: SHADER_PERMUTATION_BOOL("APPLY_LIGHT_FUNCTION");
 	class FVirtualShadowMap		: SHADER_PERMUTATION_BOOL("VIRTUAL_SHADOW_MAP");
 	class FAdaptiveVolumetricShadowMap : SHADER_PERMUTATION_BOOL("ADAPTIVE_VOLUMETRIC_SHADOW_MAP");
+	class FCubeFaceShadows		: SHADER_PERMUTATION_BOOL("CUBE_FACE_SHADOWS");
 
 	using FPermutationDomain = TShaderPermutationDomain<
 		FRadialAttenuation,
 		FDynamicallyShadowed,
 		FLightFunction,
 		FVirtualShadowMap,
-		FAdaptiveVolumetricShadowMap >;
+		FAdaptiveVolumetricShadowMap,
+		FCubeFaceShadows >;
 
 public:
 
@@ -1093,9 +1120,18 @@ public:
 			return false;
 		}
 
+		// UE59 web: per-face shadows exist only on WebGPU SM5, for local lights; they replace the cube shadow (DYNAMICALLY_SHADOWED)
+		if (PermutationVector.Get<FCubeFaceShadows>()
+			&& (!IsWebGPUSM5ShaderPlatform(Parameters.Platform) || !PermutationVector.Get<FRadialAttenuation>()
+				|| PermutationVector.Get<FDynamicallyShadowed>() || PermutationVector.Get<FVirtualShadowMap>()))
+		{
+			return false;
+		}
+
 		return (Parameters.MaterialParameters.MaterialDomain == MD_LightFunction || Parameters.MaterialParameters.bIsSpecialEngineMaterial) &&
 			(IsFeatureLevelSupported(Parameters.Platform, ERHIFeatureLevel::SM5) &&
-			(RHISupportsGeometryShaders(Parameters.Platform) || RHISupportsVertexShaderLayer(Parameters.Platform)));
+			// The web platform has neither: its RHI draws a volume pass once per depth slice (WriteToSliceMainVS)
+			(RHISupportsGeometryShaders(Parameters.Platform) || RHISupportsVertexShaderLayer(Parameters.Platform) || IsWebGPUSM5ShaderPlatform(Parameters.Platform)));
 	}
 
 	FTranslucentLightingInjectPS(const ShaderMetaType::CompiledShaderInitializerType& Initializer):
@@ -1239,6 +1275,90 @@ public:
 };
 
 IMPLEMENT_GLOBAL_SHADER(FClearTranslucentLightingVolumeCS, "/Engine/Private/TranslucentLightInjectionShaders.usf", "ClearTranslucentLightingVolumeCS", SF_Compute);
+
+/**
+ * The slice atlas (r.TranslucencyLightingVolume.SliceAtlas): on the web desktop shader platform the raster light injection draws
+ * into a 2D texture that holds a cascade's depth slices as tiles, TilesX to a row, and AddVolumeSliceAtlasCS then adds it into the
+ * cascade's volume textures. Every injection blend is additive, so this matches drawing into the volume slice by slice.
+ */
+namespace TranslucencyVolumeSliceAtlas
+{
+	static constexpr int32 TilesX = 8;
+
+	static bool IsEnabled(const FViewInfo& View)
+	{
+		return IsWebGPUSM5ShaderPlatform(View.GetShaderPlatform()) && CVarTranslucencyLightingVolumeSliceAtlas.GetValueOnRenderThread() != 0;
+	}
+
+	static int32 GetTilesY(int32 VolumeDim)
+	{
+		return FMath::DivideAndRoundUp(VolumeDim, TilesX);
+	}
+
+	static FIntPoint GetExtent(int32 VolumeDim)
+	{
+		return FIntPoint(VolumeDim * TilesX, VolumeDim * GetTilesY(VolumeDim));
+	}
+
+	/** The bounds for WriteToSliceMainVS's parameters: MinZ carries the atlas layout in its upper bits (COMPILER_WGSL) */
+	static FVolumeBounds GetVertexShaderBounds(FVolumeBounds VolumeBounds, int32 VolumeDim)
+	{
+		check(VolumeBounds.MinZ >= 0 && VolumeBounds.MinZ < (1 << 16) && GetTilesY(VolumeDim) < (1 << 7));
+		VolumeBounds.MinZ |= (TilesX << 16) | (GetTilesY(VolumeDim) << 24);
+		return VolumeBounds;
+	}
+
+	/** RasterizeToVolumeTexture for the atlas: the viewport covers the atlas, and the vertex shader places each slice's quad in its tile */
+	static void Rasterize(FRHICommandList& RHICmdList, const FVolumeBounds& VolumeBounds, int32 VolumeDim)
+	{
+		const FIntPoint Extent = GetExtent(VolumeDim);
+		RHICmdList.SetViewport(0, 0, 0, Extent.X, Extent.Y, 0);
+		RHICmdList.SetStreamSource(0, GVolumeRasterizeVertexBuffer.VertexBufferRHI, 0);
+		RHICmdList.DrawPrimitive(0, 2, VolumeBounds.MaxZ - VolumeBounds.MinZ);
+	}
+
+	static FRDGTextureRef CreateTexture(FRDGBuilder& GraphBuilder, int32 VolumeDim, const TCHAR* Name)
+	{
+		EPixelFormat PixelFormat;
+		ETextureCreateFlags CreationFlags;
+		FTranslucencyLightingVolumeTextures::GetTextureFormatAndCreationFlags(PixelFormat, CreationFlags);
+		return GraphBuilder.CreateTexture(FRDGTextureDesc::Create2D(GetExtent(VolumeDim), PixelFormat, FClearValueBinding::Transparent,
+			TexCreate_ShaderResource | TexCreate_RenderTargetable), Name);
+	}
+}
+
+class FAddVolumeSliceAtlasCS : public FGlobalShader
+{
+public:
+	DECLARE_GLOBAL_SHADER(FAddVolumeSliceAtlasCS);
+	SHADER_USE_PARAMETER_STRUCT(FAddVolumeSliceAtlasCS, FGlobalShader)
+
+	static const int32 GroupSize = 4;
+
+	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
+		SHADER_PARAMETER_RDG_TEXTURE(Texture3D<float4>, VolumeAmbient)
+		SHADER_PARAMETER_RDG_TEXTURE(Texture3D<float4>, VolumeDirectional)
+		SHADER_PARAMETER_RDG_TEXTURE(Texture2D<float4>, AtlasAmbient)
+		SHADER_PARAMETER_RDG_TEXTURE(Texture2D<float4>, AtlasDirectional)
+		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture3D<float4>, RWVolumeAmbient)
+		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture3D<float4>, RWVolumeDirectional)
+		SHADER_PARAMETER(FIntVector, VolumeSize)
+		SHADER_PARAMETER(uint32, AtlasTilesX)
+	END_SHADER_PARAMETER_STRUCT()
+
+	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
+	{
+		return IsWebGPUSM5ShaderPlatform(Parameters.Platform);
+	}
+
+	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
+	{
+		FGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
+		OutEnvironment.SetDefine(TEXT("THREADGROUP_SIZE"), GroupSize);
+	}
+};
+
+IMPLEMENT_GLOBAL_SHADER(FAddVolumeSliceAtlasCS, "/Engine/Private/TranslucentLightingShaders.usf", "AddVolumeSliceAtlasCS", SF_Compute);
 
 static bool IsTranslucencyLightingForwardUsingVolume(const FViewInfo& View)
 {
@@ -1870,6 +1990,56 @@ static void InjectTranslucencyLightingVolumeBatch(
 }
 
 
+// UE59 web: fills the per-face shadow parameters of a light whose whole-scene shadow is one 2D shadow per cube face (WebGPU SM5);
+// returns false, with every face empty, for any other light (or none) and on every other platform
+static bool SetupTranslucencyVolumeCubeFaceShadowParameters(FRDGBuilder& GraphBuilder, const FViewInfo& View, const FVisibleLightInfo* VisibleLightInfo, FTranslucencyVolumeCubeFaceShadowParameters& OutParameters)
+{
+	FRDGTextureRef FaceTextures[6] = {};
+	FRDGTextureRef AnyFaceTexture = nullptr;
+	for (int32 FaceIndex = 0; FaceIndex < 6; FaceIndex++)
+	{
+		OutParameters.CubeFaceTranslatedWorldToShadowMatrix[FaceIndex] = FMatrix44f::Identity;
+		// Empty (min > max): no voxel is in a face without a shadow, which leaves it unshadowed
+		OutParameters.CubeFaceShadowmapMinMax[FaceIndex] = FVector4f(1.0f, 1.0f, 0.0f, 0.0f);
+		OutParameters.CubeFaceDepthBias[FaceIndex] = FVector4f(0.0f, 0.0f, 0.0f, 0.0f);
+	}
+
+	if (VisibleLightInfo && IsWebGPUSM5ShaderPlatform(View.GetShaderPlatform()))
+	{
+		const FMatrix TranslatedWorldToWorld = FTranslationMatrix(-View.ViewMatrices.GetPreViewTranslation());
+		for (const FProjectedShadowInfo* ShadowInfo : VisibleLightInfo->ShadowsToProject)
+		{
+			const int32 FaceIndex = ShadowInfo->CubeFaceShadowIndex;
+			if (ShadowInfo->bAllocated
+				&& ShadowInfo->bWholeSceneShadow
+				&& !ShadowInfo->bRayTracedDistanceField
+				&& (ShadowInfo->DependentView == nullptr || ShadowInfo->DependentView == &View)
+				&& FaceIndex >= 0 && FaceIndex < 6
+				&& FaceTextures[FaceIndex] == nullptr)
+			{
+				FVector4f ShadowmapMinMax;
+				const FMatrix WorldToShadowMatrix = ShadowInfo->GetWorldToShadowMatrix(ShadowmapMinMax);
+				OutParameters.CubeFaceTranslatedWorldToShadowMatrix[FaceIndex] = FMatrix44f(TranslatedWorldToWorld * WorldToShadowMatrix);
+				OutParameters.CubeFaceShadowmapMinMax[FaceIndex] = ShadowmapMinMax;
+				OutParameters.CubeFaceDepthBias[FaceIndex] = FVector4f(ShadowInfo->GetShaderDepthBias(), 0.0f, 0.0f, 0.0f);
+				FaceTextures[FaceIndex] = GraphBuilder.RegisterExternalTexture(ShadowInfo->RenderTargets.DepthTarget);
+				AnyFaceTexture = AnyFaceTexture ? AnyFaceTexture : FaceTextures[FaceIndex];
+			}
+		}
+	}
+
+	// A face without a shadow binds another face's depth texture (never sampled), so that every binding is a shadow depth format
+	FRDGTextureRef FallbackTexture = AnyFaceTexture ? AnyFaceTexture : FRDGSystemTextures::Get(GraphBuilder).Black;
+	OutParameters.CubeFaceShadowDepthTexture0 = FaceTextures[0] ? FaceTextures[0] : FallbackTexture;
+	OutParameters.CubeFaceShadowDepthTexture1 = FaceTextures[1] ? FaceTextures[1] : FallbackTexture;
+	OutParameters.CubeFaceShadowDepthTexture2 = FaceTextures[2] ? FaceTextures[2] : FallbackTexture;
+	OutParameters.CubeFaceShadowDepthTexture3 = FaceTextures[3] ? FaceTextures[3] : FallbackTexture;
+	OutParameters.CubeFaceShadowDepthTexture4 = FaceTextures[4] ? FaceTextures[4] : FallbackTexture;
+	OutParameters.CubeFaceShadowDepthTexture5 = FaceTextures[5] ? FaceTextures[5] : FallbackTexture;
+	OutParameters.CubeFaceShadowDepthTextureSampler = TStaticSamplerState<SF_Point, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI();
+	return AnyFaceTexture != nullptr;
+}
+
 BEGIN_SHADER_PARAMETER_STRUCT(FInjectTranslucentLightArrayParameters, )
 	SHADER_PARAMETER_STRUCT_INCLUDE(FTranslucentLightingInjectPS::FParameters, PS)
 	SHADER_PARAMETER_STRUCT_INCLUDE(FVolumetricCloudShadowAOParameters, CloudShadowAO)
@@ -1906,6 +2076,8 @@ void InjectTranslucencyLightingVolume(
 	// When accurate rect lights is disabled we approximate rect lights as spotlights
 	uint32 DeferredLightParameterFlags = CVarTranslucencyLightingVolumeAccurateRectLights.GetValueOnRenderThread() != 0 ?
 		0U : ELightShaderParameterFlags::RectAsSpotLight;
+
+	const bool bSliceAtlas = TranslucencyVolumeSliceAtlas::IsEnabled(View);
 
 	auto InjectBatchedLightsForCascade = [&](uint32 VolumeCascadeIndex)
 	{
@@ -1948,6 +2120,11 @@ void InjectTranslucencyLightingVolume(
 		FRDGTextureRef VolumeAmbientTexture = Textures.Ambient[TextureIndex];
 		FRDGTextureRef VolumeDirectionalTexture = Textures.Directional[TextureIndex];
 
+		// The slice atlas (TranslucencyVolumeSliceAtlas): made for the first light drawn, cleared by its pass, added into the volume after the last
+		const int32 VolumeDim = GetTranslucencyLightingVolumeDim();
+		FRDGTextureRef AtlasAmbientTexture = nullptr;
+		FRDGTextureRef AtlasDirectionalTexture = nullptr;
+
 		for (int32 LightIndex = 0; LightIndex < LightInjectionData.Unbatched.Num(); LightIndex++)
 		{
 			const FTranslucentLightInjectionCollector::FInjectionData& InjectionData = LightInjectionData.Unbatched[LightIndex];
@@ -1964,18 +2141,45 @@ void InjectTranslucencyLightingVolume(
 
 				FRDGTextureRef ShadowDepthTexture = nullptr;
 
-				if (InjectionData.ProjectedShadowInfo)
+				auto* PassParameters = GraphBuilder.AllocParameters< FInjectTranslucentLightArrayParameters >();
+
+				// UE59 web: per-face shadows (no cube shadow) are sampled face by face, in one injection of the light, instead of as a cube
+				const FProjectedShadowInfo* ProjectedShadowInfo = InjectionData.ProjectedShadowInfo;
+				// (other platforms skip the setup and leave the parameters zero: their shaders never read them)
+				const bool bHasCubeFaceShadows = IsWebGPUShaderPlatform(View.GetShaderPlatform()) && SetupTranslucencyVolumeCubeFaceShadowParameters(GraphBuilder, View,
+					ProjectedShadowInfo && ProjectedShadowInfo->CubeFaceShadowIndex >= 0 && !bDirectionalLight ? &VisibleLightInfo : nullptr,
+					PassParameters->PS.CubeFaceShadowParameters);
+				const bool bCubeFaceShadows = bHasCubeFaceShadows && InjectionData.VirtualShadowMapId == INDEX_NONE;
+				if (bCubeFaceShadows)
 				{
-					ShadowDepthTexture = TryRegisterExternalTexture(GraphBuilder, InjectionData.ProjectedShadowInfo->RenderTargets.DepthTarget);
+					ProjectedShadowInfo = nullptr;
 				}
 
-				auto* PassParameters = GraphBuilder.AllocParameters< FInjectTranslucentLightArrayParameters >();
+				if (ProjectedShadowInfo)
+				{
+					ShadowDepthTexture = TryRegisterExternalTexture(GraphBuilder, ProjectedShadowInfo->RenderTargets.DepthTarget);
+				}
+
 				PassParameters->TransmittanceLutTexture = TransmittanceLutTexture;
 				PassParameters->ShadowDepthTexture = ShadowDepthTexture;
 				PassParameters->CloudShadowAO = CloudShadowAOParameters;
 				PassParameters->PS.VirtualShadowMapSamplingParameters = Renderer.VirtualShadowMapArray.GetSamplingParameters(GraphBuilder, ViewIndex);
-				PassParameters->RenderTargets[0] = FRenderTargetBinding(VolumeAmbientTexture, ERenderTargetLoadAction::ELoad);
-				PassParameters->RenderTargets[1] = FRenderTargetBinding(VolumeDirectionalTexture, ERenderTargetLoadAction::ELoad);
+				if (bSliceAtlas)
+				{
+					const ERenderTargetLoadAction LoadAction = AtlasAmbientTexture ? ERenderTargetLoadAction::ELoad : ERenderTargetLoadAction::EClear;
+					if (!AtlasAmbientTexture)
+					{
+						AtlasAmbientTexture = TranslucencyVolumeSliceAtlas::CreateTexture(GraphBuilder, VolumeDim, TEXT("TranslucentVolumeSliceAtlasAmbient"));
+						AtlasDirectionalTexture = TranslucencyVolumeSliceAtlas::CreateTexture(GraphBuilder, VolumeDim, TEXT("TranslucentVolumeSliceAtlasDirectional"));
+					}
+					PassParameters->RenderTargets[0] = FRenderTargetBinding(AtlasAmbientTexture, LoadAction);
+					PassParameters->RenderTargets[1] = FRenderTargetBinding(AtlasDirectionalTexture, LoadAction);
+				}
+				else
+				{
+					PassParameters->RenderTargets[0] = FRenderTargetBinding(VolumeAmbientTexture, ERenderTargetLoadAction::ELoad);
+					PassParameters->RenderTargets[1] = FRenderTargetBinding(VolumeDirectionalTexture, ERenderTargetLoadAction::ELoad);
+				}
 
 				PassParameters->PS.ViewUniformBuffer = View.ViewUniformBuffer;
 
@@ -1983,7 +2187,7 @@ void InjectTranslucencyLightingVolume(
 				*DeferredLightStruct = GetDeferredLightParameters(View, *LightSceneInfo, bUseLightFunctionAtlas, DeferredLightParameterFlags);
 				PassParameters->PS.DeferredLight = GraphBuilder.CreateUniformBuffer(DeferredLightStruct);
 
-				GetVolumeShadowingShaderParameters(GraphBuilder, View, LightSceneInfo, InjectionData.ProjectedShadowInfo, PassParameters->PS.VolumeShadowingParameters);
+				GetVolumeShadowingShaderParameters(GraphBuilder, View, LightSceneInfo, ProjectedShadowInfo, PassParameters->PS.VolumeShadowingParameters);
 
 				PassParameters->PS.VirtualShadowMapId = InjectionData.VirtualShadowMapId;
 				PassParameters->PS.LightFunctionParameters = FLightFunctionSharedParameters::GetLightFunctionSharedParameters(LightSceneInfo, 1.0f);
@@ -2022,11 +2226,11 @@ void InjectTranslucencyLightingVolume(
 					RDG_EVENT_NAME("InjectTranslucencyLightingVolume(VolumeCascade=%d%s%s%s)",
 						VolumeCascadeIndex,
 						InjectionData.VirtualShadowMapId != INDEX_NONE ? TEXT(",VirtualShadowMap") : TEXT(""),
-						InjectionData.ProjectedShadowInfo != nullptr ? TEXT(",ShadowMap") : TEXT(""),
+						bCubeFaceShadows ? TEXT(",CubeFaceShadowMaps") : (InjectionData.ProjectedShadowInfo != nullptr ? TEXT(",ShadowMap") : TEXT("")),
 						InjectionData.bApplyLightFunction ? TEXT(",LightFunction") : TEXT("")),
 					PassParameters,
 					ERDGPassFlags::Raster,
-					[PassParameters, VertexShader, GeometryShader, &View, &Renderer, &InjectionData, LightSceneInfo, bDirectionalLight, VolumeBounds, VolumeCascadeIndex](FRDGAsyncTask, FRHICommandList& RHICmdList)
+					[PassParameters, VertexShader, GeometryShader, &View, &Renderer, &InjectionData, LightSceneInfo, bDirectionalLight, VolumeBounds, VolumeCascadeIndex, bSliceAtlas, VolumeDim, bCubeFaceShadows](FRDGAsyncTask, FRHICommandList& RHICmdList)
 				{
 					FGraphicsPipelineStateInitializer GraphicsPSOInit;
 
@@ -2035,7 +2239,7 @@ void InjectTranslucencyLightingVolume(
 					const FMaterialShaderMap* MaterialShaderMap = Material.GetRenderingThreadShaderMap();
 
 					const bool bUseVSM = InjectionData.VirtualShadowMapId != INDEX_NONE;
-					bool bDynamicShadow = InjectionData.ProjectedShadowInfo != nullptr;
+					bool bDynamicShadow = InjectionData.ProjectedShadowInfo != nullptr && !bCubeFaceShadows;
 
 					if (CVarTranslucencyLightingVolumeInjectDirectionalLightCSM.GetValueOnRenderThread() <= 0 && bDirectionalLight)
 					{
@@ -2048,11 +2252,13 @@ void InjectTranslucencyLightingVolume(
 					PermutationVector.Set< FTranslucentLightingInjectPS::FLightFunction >(InjectionData.bApplyLightFunction);
 					PermutationVector.Set< FTranslucentLightingInjectPS::FVirtualShadowMap >(bUseVSM);
 					PermutationVector.Set< FTranslucentLightingInjectPS::FAdaptiveVolumetricShadowMap >(InjectionData.bUseAdaptiveVolumetricShadowMap);
+					PermutationVector.Set< FTranslucentLightingInjectPS::FCubeFaceShadows >(bCubeFaceShadows);
 
 					auto PixelShader = MaterialShaderMap->GetShader< FTranslucentLightingInjectPS >( PermutationVector );
 
 					SetPSOStateForVolumeInjection(VertexShader, GeometryShader, PixelShader.GetPixelShader(),
-						VolumeBounds, bDirectionalLight, RHICmdList, GraphicsPSOInit);
+						bSliceAtlas ? TranslucencyVolumeSliceAtlas::GetVertexShaderBounds(VolumeBounds, VolumeDim) : VolumeBounds,
+						bDirectionalLight, RHICmdList, GraphicsPSOInit);
 
 #if PSO_PRECACHING_VALIDATE
 					if (PSOCollectorStats::IsFullPrecachingValidationEnabled())
@@ -2065,9 +2271,43 @@ void InjectTranslucencyLightingVolume(
 					SetShaderParametersLegacyPS(RHICmdList, PixelShader, View, InjectionData.LightFunctionMaterialProxy);
 					SetShaderParameters(RHICmdList, PixelShader, PixelShader.GetPixelShader(), PassParameters->PS);
 
-					RasterizeToVolumeTexture(RHICmdList, VolumeBounds);
+					if (bSliceAtlas)
+					{
+						TranslucencyVolumeSliceAtlas::Rasterize(RHICmdList, VolumeBounds, VolumeDim);
+					}
+					else
+					{
+						RasterizeToVolumeTexture(RHICmdList, VolumeBounds);
+					}
 				});
 			}
+		}
+
+		if (AtlasAmbientTexture)
+		{
+			// The volume plus the atlas, into new textures (a volume cannot be read and written as one storage texture)
+			FRDGTextureRef OutputVolumeAmbientTexture = GraphBuilder.CreateTexture(VolumeAmbientTexture->Desc, VolumeAmbientTexture->Name);
+			FRDGTextureRef OutputVolumeDirectionalTexture = GraphBuilder.CreateTexture(VolumeDirectionalTexture->Desc, VolumeDirectionalTexture->Name);
+
+			auto* PassParameters = GraphBuilder.AllocParameters<FAddVolumeSliceAtlasCS::FParameters>();
+			PassParameters->VolumeAmbient = VolumeAmbientTexture;
+			PassParameters->VolumeDirectional = VolumeDirectionalTexture;
+			PassParameters->AtlasAmbient = AtlasAmbientTexture;
+			PassParameters->AtlasDirectional = AtlasDirectionalTexture;
+			PassParameters->RWVolumeAmbient = GraphBuilder.CreateUAV(OutputVolumeAmbientTexture);
+			PassParameters->RWVolumeDirectional = GraphBuilder.CreateUAV(OutputVolumeDirectionalTexture);
+			PassParameters->VolumeSize = FIntVector(VolumeDim);
+			PassParameters->AtlasTilesX = TranslucencyVolumeSliceAtlas::TilesX;
+
+			FComputeShaderUtils::AddPass(
+				GraphBuilder,
+				RDG_EVENT_NAME("AddVolumeSliceAtlas(VolumeCascade=%d)", VolumeCascadeIndex),
+				View.ShaderMap->GetShader<FAddVolumeSliceAtlasCS>(),
+				PassParameters,
+				FComputeShaderUtils::GetGroupCount(FIntVector(VolumeDim), FAddVolumeSliceAtlasCS::GroupSize));
+
+			Textures.Ambient[TextureIndex] = OutputVolumeAmbientTexture;
+			Textures.Directional[TextureIndex] = OutputVolumeDirectionalTexture;
 		}
 	};
 
@@ -2077,7 +2317,8 @@ void InjectTranslucencyLightingVolume(
 	}
 
 	// Move every cascade's UAV->RTV transition ahead of the raster injection passes instead of interleaving them per cascade.
-	if (LightInjectionData.Unbatched.Num() > 0)
+	// With the slice atlas the draws go to the atlas, and its compute pass reads the volumes.
+	if (LightInjectionData.Unbatched.Num() > 0 && !bSliceAtlas)
 	{
 		FRDGTextureAccessArray BatchBarrierTextures;
 
@@ -2119,7 +2360,8 @@ public:
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters) 
 	{ 
-		return IsFeatureLevelSupported(Parameters.Platform, ERHIFeatureLevel::SM5) && (RHISupportsGeometryShaders(Parameters.Platform) || RHISupportsVertexShaderLayer(Parameters.Platform));
+		// The web platform has neither: its RHI draws a volume pass once per depth slice (WriteToSliceMainVS)
+		return IsFeatureLevelSupported(Parameters.Platform, ERHIFeatureLevel::SM5) && (RHISupportsGeometryShaders(Parameters.Platform) || RHISupportsVertexShaderLayer(Parameters.Platform) || IsWebGPUSM5ShaderPlatform(Parameters.Platform));
 	}
 };
 
@@ -2854,7 +3096,7 @@ static void SplitSimpleLightsByView(TConstArrayView<FViewInfo> Views, const FSor
 		const FSortedLightSceneInfo& SortedLightInfo = SortedLights[SortedIndex];
 		const int32 SimpleLightsIndex = SortedLightInfo.SimpleLightIndex;
 
-		check(!SortedLightInfo.SortKey.Fields.bIsNotSimpleLight && !SortedLightInfo.SortKey.Fields.bHandledByMegaLights && !SortedLightInfo.LightSceneInfo);
+		check(!SortedLightInfo.SortKey.Fields.bIsNotSimpleLight && !SortedLightInfo.SortKey.Fields.bStochasticLighting && !SortedLightInfo.LightSceneInfo);
 
 		for (int32 ViewIndex = 0; ViewIndex < Views.Num(); ++ViewIndex)
 		{
@@ -2876,7 +3118,7 @@ static void SplitSimpleLightsByView(TConstArrayView<FViewInfo> Views, const FSor
 
 			if (!SortedLightInfo.SortKey.Fields.bIsNotSimpleLight)
 			{
-				check(SortedLightInfo.SortKey.Fields.bHandledByMegaLights && !SortedLightInfo.LightSceneInfo);
+				check(SortedLightInfo.SortKey.Fields.bStochasticLighting && !SortedLightInfo.LightSceneInfo);
 
 				for (int32 ViewIndex = 0; ViewIndex < Views.Num(); ++ViewIndex)
 				{
@@ -3099,7 +3341,7 @@ void FDeferredShadingSceneRenderer::RenderTranslucencyLightingVolume(FRDGBuilder
 		{
 			const FSortedLightSceneInfo& SortedLightInfo = SortedLights[LightIndex];
 
-			if ((bMegaLightsTranslucencyVolume && SortedLightInfo.SortKey.Fields.bHandledByMegaLights)
+			if ((bMegaLightsTranslucencyVolume && SortedLightInfo.SortKey.Fields.bStochasticLighting)
 				// This is a simple light handled by MegaLights. If MegaLights is enabled for TLV, injection is handled later by
 				// InjectTranslucencyLightingVolumeMegaLights(). Otherwise, it will be injected above along with regular simple lights.
 				|| !SortedLightInfo.SortKey.Fields.bIsNotSimpleLight)
@@ -3313,7 +3555,7 @@ void FTranslucentLightingMaterialPSOCollector::CollectPSOInitializers(
 		return;
 	}
 
-	FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(FeatureLevel);
+	FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(Material.GetShaderPlatform());
 	TShaderMapRef<FWriteToSliceVS> VertexShader(GlobalShaderMap);
 	TOptionalShaderMapRef<FWriteToSliceGS> GeometryShader(GlobalShaderMap);
 	const FMaterialShaderMap* MaterialShaderMap = Material.GetGameThreadShaderMap();

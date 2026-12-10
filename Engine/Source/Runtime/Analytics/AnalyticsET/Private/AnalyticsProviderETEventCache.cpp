@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "AnalyticsProviderETEventCache.h"
 #include "IAnalyticsProviderET.h"
@@ -282,17 +283,27 @@ void FAnalyticsProviderETEventCache::SetDefaultAttributes(TArray<FAnalyticsEvent
 	// store the array so we can return if if the user asks again.
 	CachedDefaultAttributes = MoveTemp(DefaultAttributes);
 
-	// presize the UTF8 stream that will store the pre-serialized default attribute buffer
-	const int32 EstimatedAttributesSize = EventCacheStatic::ComputeAttributeSize(CachedDefaultAttributes) + 10;
-	CachedDefaultAttributeUTF8Stream.Reset(EstimatedAttributesSize);
-	if (CachedDefaultAttributes.Num() > 0)
+	RebuildDefaultAttributeUTF8Stream();
+}
+
+void FAnalyticsProviderETEventCache::AddOrUpdateDefaultValue(FAnalyticsEventAttribute&& DefaultAttribute)
+{
+	UE::TScopeLock ScopeLock(CachedEventsCS);
+
+	const int32 ItemLocation = CachedDefaultAttributes.IndexOfByPredicate([&Name = DefaultAttribute.GetName()](const FAnalyticsEventAttribute& Other) { return Other.GetName().Equals(Name, ESearchCase::CaseSensitive); });
+
+	if (ItemLocation == INDEX_NONE)
 	{
 		EventCacheStatic::FJsonStringBuilder EscapedJsonBuffer;
-		for (const FAnalyticsEventAttribute& Attr : CachedDefaultAttributes)
-		{
-			EventCacheStatic::AppendEventAttribute(CachedDefaultAttributeUTF8Stream, EscapedJsonBuffer, Attr);
-		}
+		EventCacheStatic::AppendEventAttribute(CachedDefaultAttributeUTF8Stream, EscapedJsonBuffer, DefaultAttribute);
+		CachedDefaultAttributes.Add(MoveTemp(DefaultAttribute));
 	}
+	else
+	{
+		CachedDefaultAttributes[ItemLocation] = MoveTemp(DefaultAttribute);
+		RebuildDefaultAttributeUTF8Stream();
+	}
+	
 }
 
 TArray<FAnalyticsEventAttribute> FAnalyticsProviderETEventCache::GetDefaultAttributes() const
@@ -431,6 +442,21 @@ void FAnalyticsProviderETEventCache::QueueFlush()
 	FlushQueue.Add(MoveTemp(CachedEventUTF8Stream));
 	// reset our payload with the empty payload template. This will incure an allocation, which is the only allocation this function makes.
 	EventCacheStatic::InitializePayloadBuffer(CachedEventUTF8Stream, PreallocatedPayloadSize);
+}
+
+void FAnalyticsProviderETEventCache::RebuildDefaultAttributeUTF8Stream()
+{
+	// presize the UTF8 stream that will store the pre-serialized default attribute buffer
+	const int32 EstimatedAttributesSize = EventCacheStatic::ComputeAttributeSize(CachedDefaultAttributes) + 10;
+	CachedDefaultAttributeUTF8Stream.Reset(EstimatedAttributesSize);
+	if (CachedDefaultAttributes.Num() > 0)
+	{
+		EventCacheStatic::FJsonStringBuilder EscapedJsonBuffer;
+		for (const FAnalyticsEventAttribute& Attr : CachedDefaultAttributes)
+		{
+			EventCacheStatic::AppendEventAttribute(CachedDefaultAttributeUTF8Stream, EscapedJsonBuffer, Attr);
+		}
+	}
 }
 
 TSharedRef<FAnalyticsProviderETEventCache> FAnalyticsProviderETEventCache::CloneForImmediateMode() const

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -36,17 +37,6 @@ namespace ToolSelectionUtil
 	 * Change the active selection to the given Actors, via given ToolManager. Replaces existing selection.
 	 */
 	MODELINGCOMPONENTS_API void SetNewActorSelection(UInteractiveToolManager* ToolManager, const TArray<AActor*>& Actors);
-
-	/** Prefer AccumulateSelectionElements with Flags parameter. */
-	UE_DEPRECATED(5.5, "AccumulateSelectionElements which takes a bMapFacesToEdges boolean is deprecated."
-				"Please use the function of the same name which takes EEnumerateSelectionMapping flags instead")
-	MODELINGCOMPONENTS_API bool AccumulateSelectionElements(
-		UE::Geometry::FGeometrySelectionElements& Elements,
-		const UE::Geometry::FGeometrySelection& Selection,
-		const UE::Geometry::FDynamicMesh3& SourceMesh,
-		const UE::Geometry::FGroupTopology* Topology = nullptr,
-		const FTransform* ApplyTransform = nullptr,
-		bool bMapFacesToEdges = false);
 
 	/**
 	 * Add the geometry selection elements corresponding to the given Selection to Elements. This function does not

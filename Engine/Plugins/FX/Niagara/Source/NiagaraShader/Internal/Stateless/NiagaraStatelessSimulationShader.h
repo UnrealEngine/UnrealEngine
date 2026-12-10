@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -44,12 +45,28 @@ namespace NiagaraStateless
 
 	class FSimulationShader : public FGlobalShader
 	{
+		DECLARE_INLINE_TYPE_LAYOUT(FSimulationShader, NonVirtual);
 	public:
 		using FParameters = FCommonShaderParameters;
 		static constexpr uint32 ThreadGroupSize = 64;
 
-		FSimulationShader() {}
-		FSimulationShader(const ShaderMetaType::CompiledShaderInitializerType& Initializer) : FGlobalShader(Initializer) { }
+		FSimulationShader() = default;
+		FSimulationShader(const ShaderMetaType::CompiledShaderInitializerType& Initializer)
+			: FGlobalShader(Initializer)
+		{
+			const FShaderParametersMetadata* Metadata = Initializer.Type ? Initializer.Type->GetRootParametersMetadata() : nullptr;
+			if (Metadata)
+			{
+				for (const FShaderParametersMetadata::FMember& Member : Metadata->GetMembers())
+				{
+					if (FCString::Strcmp(Member.GetName(), TEXT("ParticleOutputComponents")) == 0)
+					{
+						ParticleOutputComponentsByteOffset = Member.GetOffset();
+						break;
+					}
+				}
+			}
+		}
 
 		static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
 		{
@@ -58,5 +75,10 @@ namespace NiagaraStateless
 			OutEnvironment.SetDefine(TEXT("NIAGARA_MAX_GPU_SPAWN_INFOS"), NiagaraStateless::MaxGpuSpawnInfos);
 			OutEnvironment.SetDefine(TEXT("GPU_SIMULATION"), 1);
 		}
+
+		int32 GetParticleOutputComponentsByteOffset() const { return ParticleOutputComponentsByteOffset; }
+
+	private:
+		LAYOUT_FIELD_INITIALIZED(int32, ParticleOutputComponentsByteOffset, INDEX_NONE);
 	};
 }

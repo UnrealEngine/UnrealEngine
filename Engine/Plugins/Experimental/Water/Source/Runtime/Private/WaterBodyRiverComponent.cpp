@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "WaterBodyRiverComponent.h"
 #include "Chaos/CollisionConvexMesh.h"
@@ -551,6 +552,21 @@ void UWaterBodyRiverComponent::UpdateSplineMesh(USplineMeshComponent* MeshComp, 
 		MeshComp->SetStartAndEnd(StartPos, StartTangent, EndPos, EndTangent, bUpdateMesh);
 
 		MeshComp->UpdateMesh();
+
+		// When an external system provides collision (heightfield), destroy any
+		// existing physics state on the spline mesh and skip the convex hack.
+		// This removes previously-created Chaos convex shapes from the broadphase.
+		// Preserve navmesh contribution by setting EvenIfNotCollidable before
+		// destroying physics
+		if (bExternalCollisionActive)
+		{
+			MeshComp->SetCustomNavigableGeometry(EHasCustomNavigableGeometry::EvenIfNotCollidable);
+			if (MeshComp->IsPhysicsStateCreated())
+			{
+				MeshComp->DestroyPhysicsState();
+			}
+			return;
+		}
 
 		//
 		// GROSS HACK to work around the issue above that CreatePhysicsMeshes() doesn't currently work at Runtime.

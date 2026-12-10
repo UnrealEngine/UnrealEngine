@@ -1,4 +1,5 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "RealTimeStylusInterface.h"
 
@@ -20,6 +21,11 @@ using namespace UE::StylusInput::Private;
 
 namespace UE::StylusInput::RealTimeStylus
 {
+	FRealTimeStylusInterface::~FRealTimeStylusInterface()
+	{
+		FTSTicker::RemoveTicker(DestructionTickerHandle);
+	}
+
 	FName FRealTimeStylusInterface::GetName() const
 	{
 		return FRealTimeStylusAPI::GetName();
@@ -73,8 +79,23 @@ namespace UE::StylusInput::RealTimeStylus
 				check(RefCountedInstance.RefCount > 0);
 				if (--RefCountedInstance.RefCount == 0)
 				{
-					// Delete if there are no references left
+					RealTimeStylusInstance->MarkReleased();
+
+					// Destroy from the core ticker, not on the releasing stack.
+					PendingDestruction.Add(MoveTemp(RefCountedInstance.Instance));
 					Instances.Remove(Entry.Key);
+
+					if (!DestructionTickerHandle.IsValid())
+					{
+						DestructionTickerHandle = FTSTicker::GetCoreTicker().AddTicker(TEXT("StylusInputRealTimeStylus"), 0.0f, [this](float)
+						{
+							DestructionTickerHandle.Reset();
+
+							// Destroy from a local variable; the destructors can pump messages that queue new releases.
+							TArray<TUniquePtr<FRealTimeStylusInstance>> InstancesToDestroy = MoveTemp(PendingDestruction);
+							return false;
+						});
+					}
 				}
 
 				return true;

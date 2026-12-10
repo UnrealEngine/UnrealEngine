@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -55,6 +56,9 @@ public:
 	UE_API virtual ~URigVMNode();
 
 	UE_API void Serialize(FArchive& Ar) override;
+
+	/** Refuses a new outer other than the current outer, the graph that lists this node, or an injection info on a pin in that graph. */
+	UE_API virtual bool Rename(const TCHAR* InNewName = nullptr, UObject* InNewOuter = nullptr, ERenameFlags InFlags = REN_None) override;
 
 	// Returns the a . separated string containing all of the
 	// names used to reach this Node within the Graph.
@@ -197,6 +201,12 @@ public:
 	// Returns the color of this node - used for UI.
 	UFUNCTION(BlueprintCallable, Category = RigVMNode)
 	UE_API virtual FLinearColor GetNodeColor() const;
+
+	// Returns whether the node's stored color comes from metadata or from a user operation.
+	ERigVMNodeColorType GetNodeColorType() const
+	{
+		return NodeColorType;
+	}
 
 	// Returns the icon of this node - used for UI.
 	UE_API virtual FSlateIcon GetNodeIcon() const;
@@ -439,6 +449,9 @@ public:
 	// returns the display name within a property
 	static UE_API FName GetDisplayNameForProperty(const FProperty* InProperty, const FString& InRemainingPath);
 
+	// returns the tooltip authored on the UPROPERTY backing a struct member pin
+	static UE_API FText GetToolTipTextForStructMember(const URigVMPin* InPin);
+
 	// returns the category for a pin
 	UE_API virtual FString GetCategoryForPin(const FString& InPinPath) const;
 
@@ -550,6 +563,7 @@ private:
 	friend class URigVMCompiler;
 	friend class FRigVMLexer;
 	friend class URigVMSchema;
+	friend struct FRigVMClient;
 };
 
 #undef UE_API

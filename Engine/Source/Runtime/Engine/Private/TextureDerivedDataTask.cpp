@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 	TextureDerivedDataTask.cpp: Tasks to update texture DDC.
@@ -420,7 +421,7 @@ void FTextureSourceData::GetSourceMips(FTextureSource& Source, IImageWrapperModu
 					{
 						FImageView MipView = ScopedMipData.GetMipDataImageView(BlockIndex, LayerIndex, MipIndex);
 							
-						check(MipView.GammaSpace == LayerData.SourceGammaSpace);
+						checkf(MipView.GammaSpace == LayerData.SourceGammaSpace, TEXT("Texture GammaSpace changed while build was in progress.  Usually this is because Texture->SRGB was changed on another thread without correctly wrapping it in PreEditChange/PostEditChange.  All changes of UTexture properties must be inside a PreEdit/PostEditChange pair.") );
 						check(MipView.Format == LayerData.ImageFormat);
 
 						// allocates the destination FImage and copies into it :

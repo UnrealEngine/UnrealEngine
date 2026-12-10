@@ -1,9 +1,11 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "UbaTest.h"
 #include "UbaBinaryParser.h"
 #include "UbaBinaryReaderWriter.h"
 #include "UbaDefinitions.h"
+#include "UbaEnvironment.h"
 #include "UbaFileAccessor.h"
 #include "UbaFileMappingBuffer.h"
 #include "UbaPathUtils.h"
@@ -18,6 +20,12 @@
 #include "UbaThread.h"
 #include "UbaTimer.h"
 #include "UbaDirectoryIterator.h"
+
+#if !PLATFORM_WINDOWS
+#include <sys/mman.h>
+#include <sys/stat.h>
+#include <unistd.h>
+#endif
 
 UBA_DEFINE_TEST_GROUP(Basic, 10)
 
@@ -37,8 +45,6 @@ namespace uba
 
 namespace uba
 {
-	bool GetCpuTime(u64& outTotalTime, u64& outIdleTime);
-
 	UBA_TEST(Basic, Encodings)
 	{
 		StringBuffer<> buf;
@@ -54,6 +60,53 @@ namespace uba
 		v = ~u64(0);
 		buf.Clear().AppendBase62(v);
 		CHECK_TRUE(v == StringToValueBase62(buf.data, buf.count));
+		return true;
+	}
+
+	UBA_TEST(Basic, BoundedBinaryReads)
+	{
+		// The old TryRead7BitEncoded checked m_pos instead of its advancing local pointer.
+		// A truncated continuation could read outside the declared input and report success.
+		u8 truncated[] = {0x80, 0x01};
+		BinaryReader shortReader(truncated, 0, 1);
+		u64 value = 123;
+		CHECK_TRUE(!shortReader.TryRead7BitEncoded(value));
+		CHECK_TRUE(value == 123 && shortReader.GetPosition() == 0);
+		BinaryReader emptyReader(truncated, 0, 0);
+		CHECK_TRUE(!emptyReader.TryRead7BitEncoded(value));
+
+		u8 overflow[11];
+		memset(overflow, 0x80, sizeof(overflow));
+		overflow[10] = 0;
+		BinaryReader overlongReader(overflow, 0, sizeof(overflow));
+		CHECK_TRUE(!overlongReader.TryRead7BitEncoded(value));
+		overflow[9] = 2; // A terminating tenth byte must not contain bits above bit 63.
+		BinaryReader overflowReader(overflow, 0, 10);
+		CHECK_TRUE(!overflowReader.TryRead7BitEncoded(value));
+
+		u64 values[] = {0, 127, 128, ~u64(0)};
+		for (u64 expected : values)
+		{
+			StackBinaryWriter<16> writer;
+			writer.Write7BitEncoded(expected);
+			BinaryReader reader(writer.GetData(), 0, writer.GetPosition());
+			CHECK_TRUE(reader.TryRead7BitEncoded(value) && value == expected && reader.GetLeft() == 0);
+		}
+
+		StackBinaryWriter<64> writer;
+		writer.WriteString(TC("abc"));
+		StringBuffer<8> text;
+		BinaryReader truncatedString(writer.GetData(), 0, writer.GetPosition() - 1);
+		CHECK_TRUE(!truncatedString.TryReadString(text));
+		StringBuffer<3> tooSmall;
+		BinaryReader oversizedString(writer.GetData(), 0, writer.GetPosition());
+		CHECK_TRUE(!oversizedString.TryReadString(tooSmall));
+		text.Append(TC("12345")); // Room for three characters but not their terminator.
+		BinaryReader oversizedAppend(writer.GetData(), 0, writer.GetPosition());
+		CHECK_TRUE(!oversizedAppend.TryReadString(text));
+		text.Clear().Append(TC("x"));
+		BinaryReader validString(writer.GetData(), 0, writer.GetPosition());
+		CHECK_TRUE(validString.TryReadString(text) && text.Equals(TC("xabc")));
 		return true;
 	}
 
@@ -170,11 +223,79 @@ namespace uba
 
 		auto TestPath = [&](const tchar* path) { return FixPath2(path, ~0u, workingDir, TStrlen(workingDir), buffer, sizeof_array(buffer), &lengthResult); };
 
+		tchar longInput[3000];
+		auto MakeLongInput = [&](const tchar* prefix, u32 length)
+			{
+				u32 prefixLength = u32(TStrlen(prefix));
+				memcpy(longInput, prefix, prefixLength*sizeof(tchar));
+				for (u32 i = prefixLength; i != length; ++i)
+					longInput[i] = i % 32 == 31 ? ',' : 'x';
+				longInput[length] = 0;
+				return longInput;
+			};
+		auto MakeDeepInput = [&](u32 depth)
+			{
+				u32 length = 0;
+				for (u32 i = 0; i != depth; ++i)
+				{
+					longInput[length++] = 'a';
+					longInput[length++] = PathSeparator;
+				}
+				longInput[length++] = '.';
+				longInput[length++] = '.';
+				longInput[length] = 0;
+				return longInput;
+			};
+
 #if PLATFORM_WINDOWS
 		CHECK_TRUEF(FixPath2(TC("\"e:\\temp\""), ~0u, workingDir, TStrlen(workingDir), buffer, sizeof_array(buffer), &lengthResult), TC("FixPath2 (1) failed"));
 		CHECK_TRUEF(!(!FixPath2(TC("\\??\\c:\\windows:::"), 14, workingDir, TStrlen(workingDir), buffer, sizeof_array(buffer), &lengthResult) || lengthResult != 10 || TStrlen(buffer) != 10), TC("FixPath2 (2) failed"));
 		CHECK_TRUEF(!(!FixPath2(TC("Z:/UEVFS/Root/Engine/Binaries/Win64/UnrealEditor-InterchangeCore-Win64-Debug.pdb::"), 80, workingDir, TStrlen(workingDir), buffer, sizeof_array(buffer), &lengthResult) || lengthResult != 80 || TStrlen(buffer) != 80), TC("FixPath2 (2) failed"));
 		CHECK_TRUEF(!FixPath2(TC("'Small vector' optimization: store up to a small number of items on the stack"), ~0u, workingDir, TStrlen(workingDir), buffer, sizeof_array(buffer), &lengthResult), TC("FixPath2 (2) failed"));
+
+		{
+			tchar smallBuffer[512 + 1];
+			smallBuffer[512] = 'S';
+			lengthResult = 1;
+			CHECK_TRUEF(!FixPath2(MakeLongInput(TC(""), 2999), ~0u, workingDir, TStrlen(workingDir), smallBuffer, 512, &lengthResult), TC("FixPath2 should fail when the input does not fit the buffer"));
+			CHECK_TRUEF(smallBuffer[512] == 'S', TC("FixPath2 wrote past the end of the buffer"));
+			CHECK_TRUEF(smallBuffer[511] == 0 && lengthResult == 0, TC("FixPath2 should leave a terminated buffer and a zero length when it fails"));
+			CHECK_TRUEF(FixPath2(MakeLongInput(TC("c:\\"), 511), ~0u, workingDir, TStrlen(workingDir), smallBuffer, 512, &lengthResult) && lengthResult == 511, TC("FixPath2 should fit an absolute path that fills the buffer"));
+			CHECK_TRUEF(!FixPath2(MakeLongInput(TC("c:\\"), 512), ~0u, workingDir, TStrlen(workingDir), smallBuffer, 512, &lengthResult), TC("FixPath2 should fail when the terminator does not fit the buffer"));
+			MakeLongInput(TC("c:\\"), 512)[511] = '\\';
+			CHECK_TRUEF(FixPath2(longInput, ~0u, workingDir, TStrlen(workingDir), smallBuffer, 512, &lengthResult) && lengthResult == 511, TC("FixPath2 should fit a path when only its trailing backslash does not fit the buffer"));
+			MakeLongInput(TC("c:\\"), 512)[510] = '\\';
+			longInput[511] = '.';
+			CHECK_TRUEF(FixPath2(longInput, ~0u, workingDir, TStrlen(workingDir), smallBuffer, 512, &lengthResult) && lengthResult == 510, TC("FixPath2 should fit a path when only its trailing \\. does not fit the buffer"));
+
+			smallBuffer[0] = 'S';
+			CHECK_TRUEF(!FixPath2(TC("\""), ~0u, workingDir, TStrlen(workingDir), smallBuffer, 512, &lengthResult) && smallBuffer[0] == 0, TC("FixPath2 should leave a terminated buffer when it fails before writing"));
+			CHECK_TRUEF(FixPath2(TC("."), ~0u, workingDir, TStrlen(workingDir), smallBuffer, TStrlen(workingDir), &lengthResult) && lengthResult == TStrlen(workingDir) - 1, TC("FixPath2 should fit . when the working dir fills the buffer"));
+			CHECK_TRUEF(!FixPath2(TC("."), ~0u, workingDir, TStrlen(workingDir), smallBuffer, TStrlen(workingDir) - 1, &lengthResult), TC("FixPath2 should fail when the working dir does not fit the buffer"));
+			smallBuffer[3] = 'S';
+			CHECK_TRUEF(!FixPath2(TC("."), ~0u, TC("C:\\"), 3, smallBuffer, 3, &lengthResult) && smallBuffer[3] == 'S', TC("FixPath2 should fail when the backslash of a drive root working dir does not fit the buffer"));
+			CHECK_TRUEF(!FixPath2(TC("c:\\"), ~0u, workingDir, TStrlen(workingDir), smallBuffer, 3, &lengthResult) && smallBuffer[3] == 'S', TC("FixPath2 should fail when the backslash of a drive root does not fit the buffer"));
+			CHECK_TRUEF(FixPath2(TC("."), ~0u, TC("C:\\"), 3, smallBuffer, 4, &lengthResult) && lengthResult == 3 && Equals(smallBuffer, TC("C:\\")), TC("FixPath2 should fit a drive root working dir that fills the buffer"));
+			CHECK_TRUEF(FixPath2(TC("c:\\"), ~0u, workingDir, TStrlen(workingDir), smallBuffer, 4, &lengthResult) && lengthResult == 3 && Equals(smallBuffer, TC("c:\\")), TC("FixPath2 should fit a drive root that fills the buffer"));
+
+			tchar largeBuffer[2048];
+			CHECK_TRUEF(FixPath2(MakeLongInput(TC(""), 1016), ~0u, workingDir, TStrlen(workingDir), largeBuffer, sizeof_array(largeBuffer), &lengthResult) && lengthResult == 1023, TC("FixPath2 should fit a relative path that fills its internal buffer"));
+			CHECK_TRUEF(!FixPath2(MakeLongInput(TC(""), 1017), ~0u, workingDir, TStrlen(workingDir), largeBuffer, sizeof_array(largeBuffer), &lengthResult), TC("FixPath2 should fail when the working dir and input exceed its internal buffer"));
+			CHECK_TRUEF(FixPath2(MakeLongInput(TC(""), 100), ~0u, workingDir, TStrlen(workingDir), largeBuffer, 100 + TStrlen(workingDir) + 1, &lengthResult) && lengthResult == 107, TC("FixPath2 should fit a relative path that fills the buffer"));
+			CHECK_TRUEF(!FixPath2(MakeLongInput(TC(""), 100), ~0u, workingDir, TStrlen(workingDir), largeBuffer, 100 + TStrlen(workingDir), &lengthResult), TC("FixPath2 should fail when a relative path does not fit the buffer"));
+
+			const tchar* driveWorkingDir = TC("C:\\dev\\");
+			CHECK_TRUEF(FixPath2(MakeLongInput(TC("c:"), 1018), ~0u, driveWorkingDir, 7, largeBuffer, sizeof_array(largeBuffer), &lengthResult) && lengthResult == 1023, TC("FixPath2 should fit a drive relative path that fills its internal buffer"));
+			CHECK_TRUEF(!FixPath2(MakeLongInput(TC("c:"), 1019), ~0u, driveWorkingDir, 7, largeBuffer, sizeof_array(largeBuffer), &lengthResult), TC("FixPath2 should fail when a drive relative path exceeds its internal buffer"));
+			CHECK_TRUEF(FixPath2(MakeLongInput(TC("c:"), 100), ~0u, driveWorkingDir, 7, largeBuffer, 106, &lengthResult) && lengthResult == 105, TC("FixPath2 should fit a drive relative path that fills the buffer"));
+			CHECK_TRUEF(!FixPath2(MakeLongInput(TC("c:"), 100), ~0u, driveWorkingDir, 7, largeBuffer, 105, &lengthResult), TC("FixPath2 should fail when a drive relative path does not fit the buffer"));
+
+			CHECK_TRUEF(!FixPath2(MakeLongInput(TC("c:\\x~"), 1500), ~0u, workingDir, TStrlen(workingDir), largeBuffer, sizeof_array(largeBuffer), &lengthResult), TC("FixPath2 should fail when a path with ~ exceeds its internal buffer"));
+
+			CHECK_TRUEF(FixPath2(MakeDeepInput(100), ~0u, workingDir, TStrlen(workingDir), largeBuffer, sizeof_array(largeBuffer), &lengthResult) && lengthResult == 204, TC("FixPath2 should clean up .. in a deep path"));
+			CHECK_TRUEF(!FixPath2(MakeDeepInput(200), ~0u, workingDir, TStrlen(workingDir), largeBuffer, sizeof_array(largeBuffer), &lengthResult), TC("FixPath2 should fail when a path has more folders than it can clean up"));
+		}
+
 		#if 0
 		const tchar longPath[] = TC("c:\\Program Files (x86)\\Microsoft Visual Studio\\Shared\\Entity Framework Tools\\NuGet Packages");
 		tchar shortPath[MAX_PATH];
@@ -195,6 +316,19 @@ namespace uba
 		if (!FixPath2(TC("/usr/bin//clang++"), ~0u, workingDir, TStrlen(workingDir), buffer, sizeof_array(buffer), &lengthResult))
 			return logger.Error(TC("FixPath2 should have failed"));
 		UBA_TEST_CHECK(!Contains(buffer, TC("//")), "Should not contain //");
+
+		u32 overflowLength = u32(sizeof_array(buffer) - TStrlen(workingDir));
+		lengthResult = 1;
+		CHECK_TRUEF(!TestPath(MakeLongInput(TC(""), overflowLength)), TC("FixPath2 should fail when the working dir and input do not fit the buffer"));
+		CHECK_TRUEF(TStrlen(buffer) < u64(sizeof_array(buffer)) && lengthResult == 0, TC("FixPath2 should leave a terminated buffer and a zero length when it fails"));
+		CHECK_TRUEF(TestPath(MakeLongInput(TC(""), overflowLength - 1)) && lengthResult == u32(sizeof_array(buffer) - 1), TC("FixPath2 should fit a relative path that fills the buffer"));
+		MakeLongInput(TC(""), overflowLength)[overflowLength - 1] = '\"';
+		CHECK_TRUEF(TestPath(longInput) && lengthResult == u32(sizeof_array(buffer) - 1), TC("FixPath2 should fit a path when only its trailing quote does not fit the buffer"));
+		buffer[0] = 'S';
+		CHECK_TRUEF(!TestPath(TC("\"")) && buffer[0] == 0, TC("FixPath2 should leave a terminated buffer when it fails before writing"));
+		CHECK_TRUEF(!TestPath(MakeLongInput(TC("~/"), 2999)), TC("FixPath2 should fail when the home dir and input exceed its internal buffer"));
+		CHECK_TRUEF(TestPath(MakeDeepInput(100)) && lengthResult == 206, TC("FixPath2 should clean up .. in a deep path"));
+		CHECK_TRUEF(!TestPath(MakeDeepInput(200)), TC("FixPath2 should fail when a path has more folders than it can clean up"));
 #endif
 
 		CHECK_TRUEF(FixPath2(TC("../Foo"), ~0u, workingDir, TStrlen(workingDir), buffer, sizeof_array(buffer), &lengthResult), TC("FixPath2 (1) failed"));
@@ -208,6 +342,182 @@ namespace uba
 
 		return true;
 	}
+
+	#if PLATFORM_WINDOWS
+	UBA_TEST(Basic, RootedAndDriveRelativePaths)
+	{
+		// Same answers as GetFullPathNameW with the working dir as current dir. Rooted paths (\x) are relative to the root of the
+		// working dir, drive relative paths (X:x) to the working dir when on the same drive and otherwise to the drive root
+		struct PathCase { StringView workingDir; StringView input; StringView expected; };
+		PathCase cases[] = {
+			{ TCV("C:\\base\\dir\\"), TCV("\\"), TCV("C:\\") },
+			{ TCV("C:\\base\\dir\\"), TCV("/"), TCV("C:\\") },
+			{ TCV("C:\\base\\dir\\"), TCV("\\."), TCV("C:\\") },
+			{ TCV("C:\\base\\dir\\"), TCV("\\.."), TCV("C:\\") },
+			{ TCV("C:\\base\\dir\\"), TCV("\\file"), TCV("C:\\file") },
+			{ TCV("C:\\base\\dir\\"), TCV("/folder/../file"), TCV("C:\\file") },
+			{ TCV("C:\\base\\dir\\"), TCV("\"\\file\""), TCV("C:\\file") },
+			{ TCV("C:\\base\\dir\\"), TCV("C:"), TCV("C:\\base\\dir") },
+			{ TCV("C:\\base\\dir\\"), TCV("c:"), TCV("C:\\base\\dir") },
+			{ TCV("C:\\base\\dir\\"), TCV("C:."), TCV("C:\\base\\dir") },
+			{ TCV("C:\\base\\dir\\"), TCV("\"C:.\""), TCV("C:\\base\\dir") },
+			{ TCV("C:\\base\\dir\\"), TCV("C:.."), TCV("C:\\base") },
+			{ TCV("C:\\base\\dir\\"), TCV("C:file"), TCV("C:\\base\\dir\\file") },
+			{ TCV("C:\\base\\dir\\"), TCV("c:folder/../file"), TCV("C:\\base\\dir\\file") },
+			{ TCV("C:\\base\\dir\\"), TCV("C:..\\file"), TCV("C:\\base\\file") },
+			{ TCV("C:\\base\\dir\\"), TCV("D:"), TCV("D:\\") },
+			{ TCV("C:\\base\\dir\\"), TCV("D:."), TCV("D:\\") },
+			{ TCV("C:\\base\\dir\\"), TCV("D:file"), TCV("D:\\file") },
+			{ TCV("C:\\base\\dir\\"), TCV("D:folder\\..\\file"), TCV("D:\\file") },
+			{ TCV("C:\\base\\dir\\"), TCV("file"), TCV("C:\\base\\dir\\file") },
+			{ TCV("C:\\base\\dir\\"), TCV("C:\\file"), TCV("C:\\file") },
+			{ TCV("C:\\base\\dir\\"), TCV("C:\\."), TCV("C:\\") },
+			{ TCV("C:\\base\\dir\\"), TCV("\\\\?\\C:"), TCV("C:\\") }, // Device prefixed X: is the volume, never drive relative
+			{ TCV("C:\\base\\dir\\"), TCV("\\\\.\\C:"), TCV("C:\\") },
+			{ TCV("C:\\base\\dir\\"), TCV("\\??\\C:"), TCV("C:\\") },
+			{ TCV("\\\\server\\share\\dir\\"), TCV("\\file"), TCV("\\\\server\\share\\file") },
+			{ TCV("\\\\server\\share\\dir\\"), TCV("/folder/../file"), TCV("\\\\server\\share\\file") },
+			{ TCV("\\\\server\\share\\dir\\"), TCV("file"), TCV("\\\\server\\share\\dir\\file") },
+			{ TCV("\\\\server\\share\\"), TCV("\\file"), TCV("\\\\server\\share\\file") },
+		};
+		for (auto& test : cases)
+		{
+			StringBuffer<> out;
+			CHECK_TRUEF(FixPath(out, test.input, test.workingDir), TC("FixPath(%.*s) with working dir %s failed"), test.input.count, test.input.data, test.workingDir.data);
+			CHECK_TRUEF(out.Equals(test.expected), TC("FixPath(%.*s) with working dir %s returned %s, expected %s"), test.input.count, test.input.data, test.workingDir.data, out.data, test.expected.data);
+			CHECK_TRUEF(out.count == test.expected.count && out.data[out.count] == 0, TC("FixPath(%.*s) returned wrong length"), test.input.count, test.input.data);
+		}
+		return true;
+	}
+	#endif
+
+	UBA_TEST(Basic, AbsolutePaths)
+	{
+		CHECK_TRUE(!IsAbsolutePath((const tchar*)nullptr));
+		for (StringView path : { TCV(""), TCV("a"), TCV("relative/file"), TCV("."), TCV(".."), TCV("C:"), TCV("C:relative") })
+		{
+			CHECK_TRUE(!IsAbsolutePath(path));
+			CHECK_TRUE(!IsAbsolutePath(path.data));
+		}
+		if constexpr (IsWindows)
+		{
+			for (StringView path : { TCV("C:/"), TCV("C:\\folder"), TCV("\\\\server\\share"), TCV("\\\\?\\C:\\folder") })
+			{
+				CHECK_TRUE(IsAbsolutePath(path));
+				CHECK_TRUE(IsAbsolutePath(path.data));
+			}
+			CHECK_TRUE(!IsAbsolutePath(TCV("\\")));
+			CHECK_TRUE(!IsAbsolutePath(TCV("\\\\")));
+			CHECK_TRUE(!IsAbsolutePath(TCV("/folder")));
+		}
+		else
+		{
+			CHECK_TRUE(IsAbsolutePath(TCV("/")));
+			CHECK_TRUE(IsAbsolutePath(TCV("/folder/file")));
+			CHECK_TRUE(!IsAbsolutePath(TCV("C:/folder")));
+		}
+		return true;
+	}
+
+	UBA_TEST(Basic, BoundedPaths)
+	{
+		constexpr u32 pageSize = 4096;
+		#if PLATFORM_WINDOWS
+		u8* pages = (u8*)VirtualAlloc(nullptr, 2 * pageSize, MEM_RESERVE, PAGE_NOACCESS);
+		CHECK_TRUE(pages);
+		auto free = MakeGuard([&]() { VirtualFree(pages, 0, MEM_RELEASE); });
+		CHECK_TRUE(VirtualAlloc(pages, pageSize, MEM_COMMIT, PAGE_READWRITE));
+		#else
+		u8* pages = (u8*)mmap(nullptr, 2 * pageSize, PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+		CHECK_TRUE(pages != MAP_FAILED);
+		auto free = MakeGuard([&]() { munmap(pages, 2 * pageSize); });
+		CHECK_TRUE(mprotect(pages, pageSize, PROT_READ | PROT_WRITE) == 0);
+		#endif
+		auto Bounded = [&](StringView path)
+		{
+			tchar* input = (tchar*)(pages + pageSize) - path.count; // The next character is inaccessible.
+			memcpy(input, path.data, path.count * sizeof(tchar));
+			return StringView(input, path.count);
+		};
+		for (StringView path : { TCV(""), TCV("a"), TCV("C"), TCV("C:"), TCV("C:/"), TCV("C:relative"), TCV("\\"), TCV("\\\\"), TCV("\\\\s"), TCV("/") })
+		{
+			StringView bounded = Bounded(path);
+			CHECK_TRUE(IsAbsolutePath(bounded) == IsAbsolutePath(path.data));
+			CHECK_TRUE(IsUncPath(bounded) == IsUncPath(path.data));
+		}
+		StringView workingDir = IsWindows ? TCV("C:\\base\\") : TCV("/base/");
+		struct PathCase { StringView input; StringView expected; };
+		PathCase cases[] = {
+			{ TCV("file"), IsWindows ? TCV("C:\\base\\file") : TCV("/base/file") },
+			{ TCV("folder/./child/../file"), IsWindows ? TCV("C:\\base\\folder\\file") : TCV("/base/folder/file") },
+			{ IsWindows ? TCV("C:/folder/../file") : TCV("///folder/../file"), IsWindows ? TCV("C:\\file") : TCV("/file") },
+			{ IsWindows ? TCV("\"C:/folder/file\"") : TCV("\"/folder/file\""), IsWindows ? TCV("C:\\folder\\file") : TCV("/folder/file") },
+			{ IsWindows ? TCV("C:/") : TCV("/"), IsWindows ? TCV("C:\\") : TCV("/") },
+			{ IsWindows ? TCV("\\\\server\\share\\file") : TCV("/server/share/file"), IsWindows ? TCV("\\\\server\\share\\file") : TCV("/server/share/file") },
+			{ IsWindows ? TCV("\\??\\C:\\folder\\file") : TCV("/folder/file"), IsWindows ? TCV("C:\\folder\\file") : TCV("/folder/file") },
+		};
+		for (auto& test : cases)
+		{
+			StringBuffer<> out;
+			CHECK_TRUE(FixPath(out, Bounded(test.input), workingDir));
+			CHECK_TRUE(out.Equals(test.expected));
+			CHECK_TRUE(out.count == test.expected.count);
+			CHECK_TRUE(out.data[out.count] == 0);
+			out.Clear().Append(TCV("prefix:"));
+			CHECK_TRUE(FixPath(out, Bounded(test.input), workingDir));
+			StringBuffer<> expected(TCV("prefix:"));
+			expected.Append(test.expected);
+			CHECK_TRUE(out.Equals(expected));
+		}
+		#if !PLATFORM_WINDOWS
+		{
+			StringBuffer<> out;
+			CHECK_TRUE(FixPath(out, Bounded(TCV("~/file")), workingDir));
+			StringBuffer<> expected(ToView(getenv("HOME")));
+			expected.EnsureEndsWithSlash().Append(TCV("file"));
+			CHECK_TRUE(out.Equals(expected));
+		}
+		#endif
+		return true;
+	}
+
+	#if !PLATFORM_WINDOWS
+	UBA_TEST(Basic, MissingHome)
+	{
+		const char* home = getenv("HOME");
+		bool hadHome = home != nullptr;
+		TString saved = home ? home : "";
+		auto restore = MakeGuard([&]() { if (hadHome) setenv("HOME", saved.c_str(), 1); else unsetenv("HOME"); });
+		unsetenv("HOME");
+		StringBuffer<> path;
+		CHECK_TRUE(!FixPath(path, TCV("~/file"), TCV("/work/")));
+		char buffer[64] = "untouched";
+		CHECK_TRUE(GetFullPathNameW("~/file", sizeof(buffer), buffer, nullptr) == 0);
+		CHECK_TRUE(Equals(buffer, "untouched"));
+		setenv("HOME", "/some/home", 1);
+		CHECK_TRUE(GetFullPathNameW("~/file", 4, buffer, nullptr) == 0);
+		CHECK_TRUE(Equals(buffer, "untouched"));
+		CHECK_TRUE(GetFullPathNameW("~/file", sizeof(buffer), buffer, nullptr) != 0);
+		CHECK_TRUE(Equals(buffer, "/some/home/file"));
+		return true;
+	}
+
+	UBA_TEST_IF(Basic, CreateDirectoryAccessDenied, geteuid() != 0)
+	{
+		StringBuffer<> parentDir(testRootDir);
+		parentDir.Append(TCV("ReadOnlyDir"));
+		CHECK_TRUE(CreateDirectoryW(parentDir.data) || GetLastError() == ERROR_ALREADY_EXISTS);
+		CHECK_TRUE(chmod(parentDir.data, 0555) == 0);
+		auto restore = MakeGuard([&]() { chmod(parentDir.data, 0755); });
+
+		StringBuffer<> childDir(parentDir);
+		childDir.Append(TCV("/Child"));
+		SetLastError(ERROR_SUCCESS);
+		CHECK_TRUEF(!CreateDirectoryW(childDir.data), TC("CreateDirectoryW reported success for %s in a read-only dir"), childDir.data);
+		CHECK_TRUEF(GetLastError() == ERROR_ACCESS_DENIED, TC("Expected ERROR_ACCESS_DENIED, got %u"), GetLastError());
+		return true;
+	}
+	#endif
 
 	UBA_TEST(Basic, Files)
 	{
@@ -338,21 +648,29 @@ namespace uba
 		StringBuffer<> testFileName(testRootDir);
 		testFileName.Append(TCV("UbaTestFile"));
 
-		u64 left = 2*1024*1024;
+		constexpr u64 fileSize = 2*1024*1024 + 123;
+		u64 left = fileSize;
 
 		FileAccessor fileHandle(logger, testFileName.data);
-		CHECK_TRUEF(fileHandle.CreateWrite(false, DefaultAttributes() | FILE_FLAG_OVERLAPPED, left), TC("Failed to create file for write"));
+		CHECK_TRUEF(fileHandle.CreateWrite(false, DefaultAttributes() | FILE_FLAG_OVERLAPPED | FILE_FLAG_NO_BUFFERING, fileSize), TC("Failed to create file for write"));
 
-		constexpr u64 oddSize = 277872ull;
-		u8 buffer[oddSize];
+		constexpr u64 writeSize = 256*1024;
+		alignas(4096) u8 buffer[writeSize];
+		u64 offset = 0;
 
 		while (left)
 		{
-			u64 toWrite = Min(left, oddSize);
-			CHECK_TRUEF(fileHandle.Write(buffer, toWrite), TC("Failed to create file for write"));
+			u64 toWrite = Min(left, writeSize);
+			CHECK_TRUEF(fileHandle.Write(buffer, toWrite, offset, toWrite == left), TC("Failed to write file"));
+			offset += toWrite;
 			left -= toWrite;
 		}
 		CHECK_TRUE(fileHandle.Close());
+
+		FileAccessor readHandle(logger, testFileName.data);
+		CHECK_TRUE(readHandle.OpenMemoryRead());
+		CHECK_TRUE(readHandle.GetSize() == fileSize);
+		CHECK_TRUE(readHandle.Close());
 		return true;
 	}
 
@@ -449,6 +767,29 @@ namespace uba
 		UBA_TEST_CHECK(Equals(arguments12[1].data(), TC("CARGO=Alex d'Antras")), "ParseArguments 12 failed");
 		UBA_TEST_CHECK(Equals(arguments12[2].data(), TC("FOO=bar")), "ParseArguments 12 failed");
 		#endif
+		return true;
+	}
+
+	UBA_TEST(Basic, ParseBytes)
+	{
+		auto Check = [](const tchar* str, u64 expected) { u64 v = ~0ull; return ToView(str).ParseBytes(v) && v == expected; };
+		auto CheckFail = [](const tchar* str) { u64 v; return !ToView(str).ParseBytes(v); };
+
+		UBA_TEST_CHECK(Check(TC("0"), 0), "ParseBytes plain zero failed");
+		UBA_TEST_CHECK(Check(TC("12345"), 12345), "ParseBytes plain number failed");
+		UBA_TEST_CHECK(Check(TC("100b"), 100), "ParseBytes b failed");
+		UBA_TEST_CHECK(Check(TC("2kb"), 2ull * 1024), "ParseBytes kb failed");
+		UBA_TEST_CHECK(Check(TC("100mb"), 100ull * 1024 * 1024), "ParseBytes mb failed");
+		UBA_TEST_CHECK(Check(TC("100MB"), 100ull * 1024 * 1024), "ParseBytes MB failed");
+		UBA_TEST_CHECK(Check(TC("100Mb"), 100ull * 1024 * 1024), "ParseBytes Mb failed");
+		UBA_TEST_CHECK(Check(TC("100m"), 100ull * 1024 * 1024), "ParseBytes m failed");
+		UBA_TEST_CHECK(Check(TC("20gb"), 20ull * 1024 * 1024 * 1024), "ParseBytes gb failed");
+		UBA_TEST_CHECK(Check(TC("2tb"), 2ull * 1024 * 1024 * 1024 * 1024), "ParseBytes tb failed");
+		UBA_TEST_CHECK(CheckFail(TC("")), "ParseBytes empty should fail");
+		UBA_TEST_CHECK(CheckFail(TC("mb")), "ParseBytes suffix only should fail");
+		UBA_TEST_CHECK(CheckFail(TC("100xb")), "ParseBytes bad suffix should fail");
+		UBA_TEST_CHECK(CheckFail(TC("100mbx")), "ParseBytes trailing garbage should fail");
+		UBA_TEST_CHECK(CheckFail(TC("-100mb")), "ParseBytes negative should fail");
 		return true;
 	}
 

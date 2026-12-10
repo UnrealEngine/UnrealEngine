@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Compatibility/TedsActorMobilityQueries.h"
 
@@ -8,6 +9,7 @@
 #include "Columns/TedsActorMobilityColumns.h"
 #include "Columns/TedsActorUncachedLightsColumns.h"
 #include "Elements/Framework/TypedElementQueryBuilder.h"
+#include "TedsActorTableNames.h"
 #include "GameFramework/Actor.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(TedsActorMobilityQueries)
@@ -25,6 +27,7 @@ void UActorMobilityDataStorageFactory::RegisterQueries(UE::Editor::DataStorage::
 void UActorMobilityDataStorageFactory::RegisterActorAddMobilityColumn(UE::Editor::DataStorage::ICoreProvider& DataStorage) const
 {
 	using namespace UE::Editor::DataStorage::Queries;
+	using namespace UE::Editor::DataStorage::ActorCompatibility;
 
 	DataStorage.RegisterQuery(
 		Select(
@@ -46,8 +49,9 @@ void UActorMobilityDataStorageFactory::RegisterActorAddMobilityColumn(UE::Editor
 					}
 				}
 			})
+		.From(StandardActorTableName)
 		.Where()
-			.All<FTypedElementActorTag, FTypedElementSyncFromWorldTag>()
+			.All<FTypedElementSyncFromWorldTag>()
 			.None<FTedsActorMobilityColumn>()
 		.Compile()
 	);
@@ -56,6 +60,7 @@ void UActorMobilityDataStorageFactory::RegisterActorAddMobilityColumn(UE::Editor
 void UActorMobilityDataStorageFactory::RegisterActorMobilityToColumnQuery(UE::Editor::DataStorage::ICoreProvider& DataStorage) const
 {
 	using namespace UE::Editor::DataStorage::Queries;
+	using namespace UE::Editor::DataStorage::ActorCompatibility;
 
 	DataStorage.RegisterQuery(
 		Select(
@@ -80,8 +85,9 @@ void UActorMobilityDataStorageFactory::RegisterActorMobilityToColumnQuery(UE::Ed
 					}
 				}
 			})
+		.From(StandardActorTableName)
 		.Where()
-			.All<FTypedElementActorTag, FTypedElementSyncFromWorldTag>()
+			.All<FTypedElementSyncFromWorldTag>()
 		.Compile()
 	);
 }
@@ -89,6 +95,7 @@ void UActorMobilityDataStorageFactory::RegisterActorMobilityToColumnQuery(UE::Ed
 void UActorMobilityDataStorageFactory::RegisterMobilityColumnToActorQuery(UE::Editor::DataStorage::ICoreProvider& DataStorage) const
 {
 	using namespace UE::Editor::DataStorage::Queries;
+	using namespace UE::Editor::DataStorage::ActorCompatibility;
 
 	DataStorage.RegisterQuery(
 		Select(
@@ -104,8 +111,9 @@ void UActorMobilityDataStorageFactory::RegisterMobilityColumnToActorQuery(UE::Ed
 						}
 				}
 			})
+		.From(StandardActorTableName)
 		.Where()
-			.All<FTypedElementActorTag, FTypedElementSyncBackToWorldTag>()
+			.All<FTypedElementSyncBackToWorldTag>()
 		.Compile()
 	);
 }
@@ -113,6 +121,7 @@ void UActorMobilityDataStorageFactory::RegisterMobilityColumnToActorQuery(UE::Ed
 void UActorMobilityDataStorageFactory::RegisterLockTransformActorToTagQuery(UE::Editor::DataStorage::ICoreProvider& DataStorage) const
 {
 	using namespace UE::Editor::DataStorage::Queries;
+	using namespace UE::Editor::DataStorage::ActorCompatibility;
 
 	// We do this in two queries- one across actor rows without the tag, and across rows with the tag
 
@@ -131,8 +140,9 @@ void UActorMobilityDataStorageFactory::RegisterLockTransformActorToTagQuery(UE::
 					}
 				}
 			})
+		.From(StandardActorTableName)
 		.Where()
-			.All<FTypedElementActorTag, FTypedElementSyncFromWorldTag>()
+			.All<FTypedElementSyncFromWorldTag>()
 			.None<FTypedElementLockTransformTag>()
 		.Compile()
 	);
@@ -151,8 +161,9 @@ void UActorMobilityDataStorageFactory::RegisterLockTransformActorToTagQuery(UE::
 					}
 				}
 			})
+		.From(StandardActorTableName)
 		.Where()
-			.All<FTypedElementActorTag, FTypedElementSyncFromWorldTag, FTypedElementLockTransformTag>()
+			.All<FTypedElementSyncFromWorldTag, FTypedElementLockTransformTag>()
 		.Compile()
 	);
 }
@@ -160,6 +171,7 @@ void UActorMobilityDataStorageFactory::RegisterLockTransformActorToTagQuery(UE::
 void UActorMobilityDataStorageFactory::RegisterLockTransformTagToActorQuery(UE::Editor::DataStorage::ICoreProvider& DataStorage) const
 {
 	using namespace UE::Editor::DataStorage::Queries;
+	using namespace UE::Editor::DataStorage::ActorCompatibility;
 
 	// We do this in two queries- one across actor rows without the tag, and across rows with the tag
 
@@ -175,9 +187,10 @@ void UActorMobilityDataStorageFactory::RegisterLockTransformTagToActorQuery(UE::
 					ActorInstance->SetLockLocation(false);
 				}
 			})
+		.From(StandardActorTableName)
 		.Where()
-		.All<FTypedElementActorTag, FTypedElementSyncBackToWorldTag>()
-		.None<FTypedElementLockTransformTag>()
+			.All<FTypedElementSyncBackToWorldTag>()
+			.None<FTypedElementLockTransformTag>()
 		.Compile()
 	);
 
@@ -193,8 +206,9 @@ void UActorMobilityDataStorageFactory::RegisterLockTransformTagToActorQuery(UE::
 					ActorInstance->SetLockLocation(true);
 				}
 			})
+		.From(StandardActorTableName)
 		.Where()
-			.All<FTypedElementActorTag, FTypedElementSyncBackToWorldTag, FTypedElementLockTransformTag>()
+			.All<FTypedElementSyncBackToWorldTag, FTypedElementLockTransformTag>()
 		.Compile()
 	);
 }

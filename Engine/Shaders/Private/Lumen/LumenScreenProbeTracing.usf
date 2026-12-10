@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "../Common.ush"
 #include "../DeferredShadingCommon.ush"
@@ -11,6 +12,7 @@
 #include "LumenScreenProbeTracingCommon.ush"
 #include "LumenFloatQuantization.ush"
 #include "LumenVisualizeTraces.ush"
+#include "LumenMaterial.ush"
 
 #define IS_SSGI_SHADER 0
 #include "../SHCommon.ush"
@@ -18,6 +20,7 @@
 #include "LumenHairTracing.ush"
 #include "../SceneTextureParameters.ush"
 #include "../HZB.ush"
+#include "../ComputeShaderUtils.ush"
 
 #ifndef THREADGROUP_SIZE
 #define THREADGROUP_SIZE 0
@@ -40,7 +43,6 @@ void ClearTracesCS(
 #endif
 
 float MaxTraceDistance;
-
 float MaxHierarchicalScreenTraceIterations;
 float RelativeDepthThickness;
 float HistoryDepthTestRelativeThickness;
@@ -51,6 +53,7 @@ uint SkipHairHits;
 uint SkipUnlitHits;
 uint bSupportsHairScreenTraces;
 float BiasForTracesFromHairPixels;
+
 #ifdef ScreenProbeTraceScreenTexturesCS
 
 [numthreads(PROBE_THREADGROUP_SIZE_2D, PROBE_THREADGROUP_SIZE_2D, 1)]
@@ -503,6 +506,7 @@ void ScreenProbeCompactTracesCS(
 #ifdef SetupCompactedTracesIndirectArgsCS
 
 RWBuffer<uint> RWScreenProbeCompactTracingIndirectArgs;
+uint3 MaxDispatchThreadGroupsPerDimension;
 
 [numthreads(1, 1, 1)]
 void SetupCompactedTracesIndirectArgsCS(
@@ -510,17 +514,20 @@ void SetupCompactedTracesIndirectArgsCS(
 	uint3 DispatchThreadId : SV_DispatchThreadID,
 	uint3 GroupThreadId : SV_GroupThreadID)
 {
+	// A full screen of misses at high probe density can need more groups than one dimension allows, so the group counts wrap
+	// into Y and Z (the trace shaders index with GetUnWrappedDispatchThreadId)
+
 	// THREADGROUP_SIZE_64
-	WriteDispatchIndirectArgs(RWScreenProbeCompactTracingIndirectArgs, 0, DivideAndRoundUp64(CompactedTraceTexelAllocator[0]), 1, 1);
+	WriteDispatchIndirectArgs(RWScreenProbeCompactTracingIndirectArgs, 0, GetGroupCountWrapped(DivideAndRoundUp64(CompactedTraceTexelAllocator[0]), MaxDispatchThreadGroupsPerDimension.xy));
 
 	// THREADGROUP_SIZE_32
-	WriteDispatchIndirectArgs(RWScreenProbeCompactTracingIndirectArgs, 1, DivideAndRoundUp32(CompactedTraceTexelAllocator[0]), 1, 1);
+	WriteDispatchIndirectArgs(RWScreenProbeCompactTracingIndirectArgs, 1, GetGroupCountWrapped(DivideAndRoundUp32(CompactedTraceTexelAllocator[0]), MaxDispatchThreadGroupsPerDimension.xy));
 
 	// LightSample THREADGROUP_SIZE_64
-	WriteDispatchIndirectArgs(RWScreenProbeCompactTracingIndirectArgs, 2, DivideAndRoundUp64(CompactedTraceTexelAllocator[1]), 1, 1);
+	WriteDispatchIndirectArgs(RWScreenProbeCompactTracingIndirectArgs, 2, GetGroupCountWrapped(DivideAndRoundUp64(CompactedTraceTexelAllocator[1]), MaxDispatchThreadGroupsPerDimension.xy));
 
 	// LightSample THREADGROUP_SIZE_32
-	WriteDispatchIndirectArgs(RWScreenProbeCompactTracingIndirectArgs, 3, DivideAndRoundUp32(CompactedTraceTexelAllocator[1]), 1, 1);
+	WriteDispatchIndirectArgs(RWScreenProbeCompactTracingIndirectArgs, 3, GetGroupCountWrapped(DivideAndRoundUp32(CompactedTraceTexelAllocator[1]), MaxDispatchThreadGroupsPerDimension.xy));
 }
 
 #endif
@@ -696,11 +703,12 @@ void ScreenProbeTraceMeshSDFsCS(
 	uint3 DispatchThreadId : SV_DispatchThreadID,
 	uint3 GroupThreadId : SV_GroupThreadID)
 {
-	if (DispatchThreadId.x < CompactedTraceTexelAllocator[0])
+	const uint TraceIndex = GetUnWrappedDispatchThreadId(GroupId, GroupThreadId.x, PROBE_TRACE_THREADGROUP_SIZE_1D);
+	if (TraceIndex < CompactedTraceTexelAllocator[0])
 	{
 		uint ScreenProbeIndex;
 		uint2 TraceTexelCoord;
-		ReadTraceTexel(DispatchThreadId.x, ScreenProbeIndex, TraceTexelCoord);
+		ReadTraceTexel(TraceIndex, ScreenProbeIndex, TraceTexelCoord);
 
 		uint2 ScreenProbeAtlasCoord = uint2(ScreenProbeIndex % ScreenProbeAtlasViewSize.x, ScreenProbeIndex / ScreenProbeAtlasViewSize.x);
 		TraceMeshSDFs(ScreenProbeAtlasCoord, TraceTexelCoord, ScreenProbeIndex);
@@ -877,11 +885,12 @@ void ScreenProbeTraceVoxelsCS(
 	uint3 DispatchThreadId : SV_DispatchThreadID,
 	uint3 GroupThreadId : SV_GroupThreadID)
 {
-	if (DispatchThreadId.x < CompactedTraceTexelAllocator[0])
+	const uint TraceIndex = GetUnWrappedDispatchThreadId(GroupId, GroupThreadId.x, PROBE_TRACE_THREADGROUP_SIZE_1D);
+	if (TraceIndex < CompactedTraceTexelAllocator[0])
 	{
 		uint ScreenProbeIndex;
 		uint2 TraceTexelCoord;
-		ReadTraceTexel(DispatchThreadId.x, ScreenProbeIndex, TraceTexelCoord);
+		ReadTraceTexel(TraceIndex, ScreenProbeIndex, TraceTexelCoord);
 
 		uint2 ScreenProbeAtlasCoord = uint2(ScreenProbeIndex % ScreenProbeAtlasViewSize.x, ScreenProbeIndex / ScreenProbeAtlasViewSize.x);
 		TraceVoxels(ScreenProbeAtlasCoord, TraceTexelCoord, ScreenProbeIndex);
@@ -900,7 +909,7 @@ void ScreenProbeSetupVisualizeTraces(
 	uint3 DispatchThreadId : SV_DispatchThreadID,
 	uint3 GroupThreadId : SV_GroupThreadID)
 {
-	uint2 QueryProbeScreenPosition = View.CursorPosition.x >= 0 ? View.CursorPosition * View.ViewResolutionFraction : ScreenProbeViewSize / 2 * ScreenProbeDownsampleFactor;
+	uint2 QueryProbeScreenPosition = all(View.CursorPosition >= 0) ? uint2(View.CursorPosition * View.ViewResolutionFraction) : ScreenProbeViewSize / 2 * ScreenProbeDownsampleFactor;
 	uint2 ScreenTileCoord = clamp(GetScreenTileCoord(QueryProbeScreenPosition), (uint2)0, ScreenProbeViewSize - 1);
 
 	uint2 ScreenProbeAtlasCoord = ScreenTileCoord;
@@ -942,14 +951,6 @@ void ScreenProbeSetupVisualizeTraces(
 	}
 	
 	float3 PreViewTranslation = DFDemote(MakeDFVector3(View.PreViewTranslationHigh, View.PreViewTranslationLow));
-
-	{
-		float2 CursorSceneBufferUV = SvPositionToBufferUV(float4(floor((View.CursorPosition) * View.ViewResolutionFraction) + .5f, 0, 0)).xy;
-		float2 CursorScreenPosition = (CursorSceneBufferUV - View.ScreenPositionScaleBias.wz) / View.ScreenPositionScaleBias.xy;
-		float CursorSceneDepth = ConvertFromDeviceZ(Texture2DSampleLevel(SceneTexturesStruct.SceneDepthTexture, SceneTexturesStruct_SceneDepthTextureSampler, CursorSceneBufferUV, 0).r);
-		float3 CursorTranslatedWorldPosition = mul(float4(GetScreenPositionForProjectionType(CursorScreenPosition, CursorSceneDepth), CursorSceneDepth, 1), View.ScreenToTranslatedWorld).xyz;
-		float3 CursorWorldPosition = CursorTranslatedWorldPosition - PreViewTranslation;
-	}
 
 	uint2 TraceTexelCoord = DispatchThreadId.xy;
 

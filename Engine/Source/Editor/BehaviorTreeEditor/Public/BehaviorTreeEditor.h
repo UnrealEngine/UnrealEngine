@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -303,6 +304,9 @@ private:
 
 	/** Push new associated Blackboard data to Blackboard views */
 	UE_API void RefreshBlackboardViewsAssociatedObject();
+
+	/** Updates the Blackboard tracked by this editor and the asset list being edited (EditingObjects) so the editor's Save command persists it. */
+	UE_API void SyncBlackboardEditingObject(UBlackboardData* NewBlackboard);
 
 	TSharedPtr<FDocumentTracker> DocumentManager;
 	TWeakPtr<FDocumentTabFactory> GraphEditorTabFactoryPtr;

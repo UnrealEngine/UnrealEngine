@@ -6,13 +6,13 @@
 #include "Async/UniqueLock.h"
 #include "BatchView.h"
 #include "Containers/AnsiString.h"
-#include "DerivedDataBackendInterface.h"
 #include "DerivedDataCachePrivate.h"
 #include "DerivedDataCacheRecord.h"
+#include "DerivedDataCacheStore.h"
 #include "DerivedDataCacheUsageStats.h"
 #include "DerivedDataChunk.h"
 #include "DerivedDataHttpRequestQueue.h"
-#include "DerivedDataLegacyCacheStore.h"
+#include "DerivedDataPrivate.h"
 #include "DerivedDataRequest.h"
 #include "DerivedDataRequestOwner.h"
 #include "DerivedDataSerialization.h"
@@ -28,6 +28,8 @@
 #include "Misc/App.h"
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/Optional.h"
+#include "Misc/Parse.h"
+#include "Misc/StringBuilder.h"
 #include "ProfilingDebugging/CountersTrace.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "Serialization/CompactBinary.h"
@@ -103,6 +105,7 @@ struct FZenCacheStoreParams
 	bool bNamespacedRpcEndpoint = false;
 	bool bReadyWaitRetry = false;
 	bool bReadyWaitRetryBuildMachine = true;
+	bool bStopStore = false;
 
 	void Parse(const TCHAR* NodeName, const TCHAR* Config);
 };
@@ -138,7 +141,7 @@ private:
 /**
  * Backend for a HTTP based caching service (Zen)
  */
-class FZenCacheStore final : public ILegacyCacheStore
+class FZenCacheStore final : public ICacheStore
 {
 public:
 	
@@ -199,10 +202,6 @@ public:
 		TConstArrayView<FCacheGetChunkRequest> Requests,
 		IRequestOwner& Owner,
 		FOnCacheGetChunkComplete&& OnComplete) final;
-
-	// ILegacyCacheStore
-
-	void LegacyStats(FDerivedDataCacheStatsNode& OutNode) final;
 
 	const Zen::FZenServiceInstance& GetServiceInstance() const { return ZenService.GetInstance(); }
 
@@ -277,6 +276,7 @@ private:
 	UE::Zen::FScopeZenService ZenService;
 	ICacheStoreOwner& StoreOwner;
 	ICacheStoreStats* StoreStats = nullptr;
+	FCacheStoreIndex StoreIndex;
 	THttpUniquePtr<IHttpConnectionPool> ConnectionPool;
 	FHttpRequestQueue RequestQueue;
 	bool bIsUsable = false;
@@ -1630,7 +1630,7 @@ public:
 	}
 
 private:
-	IHttpReceiver* OnCreate(IHttpResponse& Response) final
+	TNotNull<IHttpReceiver*> OnCreate(IHttpResponse& Response) final
 	{
 		return &BodyReceiver;
 	}
@@ -1691,7 +1691,7 @@ private:
 
 	// IHttpReceiver Interface
 
-	IHttpReceiver* OnCreate(IHttpResponse& LocalResponse) final
+	TNotNull<IHttpReceiver*> OnCreate(IHttpResponse& LocalResponse) final
 	{
 		Monitor = LocalResponse.GetMonitor();
 		Owner->Begin(this);
@@ -1787,7 +1787,7 @@ private:
 
 	// IHttpReceiver Interface
 
-	IHttpReceiver* OnCreate(IHttpResponse& LocalResponse) final
+	TNotNull<IHttpReceiver*> OnCreate(IHttpResponse& LocalResponse) final
 	{
 		{
 			TUniqueLock Lock(MonitorMutex);
@@ -1996,11 +1996,17 @@ void FZenCacheStore::Initialize(const FZenCacheStoreParams& Params)
 
 	DeactivateAtMs = Params.DeactivateAtMs;
 
+	if (Params.bWriteOnly && Params.bReadOnly)
+	{
+		UE_LOGF(LogDerivedDataCache, Display, "%ls: Bad configuration. Cache store cannot be both readonly and writeonly.", *GetName());
+	}
+	
 	ECacheStoreFlags Flags = ECacheStoreFlags::None;
 	Flags |= Params.bWriteOnly ? ECacheStoreFlags::None : ECacheStoreFlags::Query;
 	Flags |= Params.bReadOnly ? ECacheStoreFlags::None : ECacheStoreFlags::Store;
 	Flags |= bLocal ? ECacheStoreFlags::Local : ECacheStoreFlags::None;
 	Flags |= bRemote ? ECacheStoreFlags::Remote : ECacheStoreFlags::None;
+	Flags |= Params.bStopStore ? ECacheStoreFlags::StopStore : ECacheStoreFlags::None;
 
 	OperationalFlags = Flags;
 
@@ -2029,7 +2035,7 @@ void FZenCacheStore::Initialize(const FZenCacheStoreParams& Params)
 		bDeactivatedForPerformance.store(true, std::memory_order_relaxed);
 	}
 
-	StoreOwner.Add(NodeName, this, Flags);
+	StoreIndex = StoreOwner.Add(NodeName, this, Flags);
 	TStringBuilder<256> Path(InPlace, ZenService.GetInstance().GetPath(), TEXTVIEW(" ("), Namespace, TEXTVIEW(")"));
 	StoreStats = StoreOwner.CreateStats(this, Flags, TEXT("Zen"), *Params.Name, Path);
 	bTryEvaluatePerformance = !GIsBuildMachine && (StoreStats != nullptr) && (DeactivateAtMs > 0.0f);
@@ -2287,11 +2293,6 @@ void FZenCacheStore::UpdateStatus()
 	}
 }
 
-void FZenCacheStore::LegacyStats(FDerivedDataCacheStatsNode& OutNode)
-{
-	checkNoEntry();
-}
-
 void FZenCacheStore::Put(
 	const TConstArrayView<FCachePutRequest> Requests,
 	IRequestOwner& Owner,
@@ -2403,9 +2404,10 @@ void FZenCacheStoreParams::Parse(const TCHAR* NodeName, const TCHAR* Config)
 	FParse::Value(Config, TEXT("MaxBatchPutKB="), MaxBatchPutKB);
 	FParse::Value(Config, TEXT("RecordBatchSize="), RecordBatchSize);
 	FParse::Value(Config, TEXT("ChunksBatchSize="), ChunksBatchSize);
+	FParse::Bool(Config, TEXT("StopStore="), bStopStore);
 }
 
-ILegacyCacheStore* CreateZenCacheStore(const TCHAR* NodeName, const TCHAR* Config, ICacheStoreOwner& Owner)
+bool CreateZenCacheStore(const TCHAR* NodeName, const TCHAR* Config, ICacheStoreOwner& Owner)
 {
 	FZenCacheStoreParams Params;
 	Params.Parse(NodeName, Config);
@@ -2413,7 +2415,7 @@ ILegacyCacheStore* CreateZenCacheStore(const TCHAR* NodeName, const TCHAR* Confi
 	if (Params.Host == TEXTVIEW("None"))
 	{
 		UE_LOGF(LogDerivedDataCache, Log, "%ls: Disabled because Host is set to 'None'", NodeName);
-		return nullptr;
+		return false;
 	}
 
 	if (Params.Namespace.IsEmpty())
@@ -2441,7 +2443,7 @@ ILegacyCacheStore* CreateZenCacheStore(const TCHAR* NodeName, const TCHAR* Confi
 			// If we have multiple hosts and fail to resolve any, we don't want to supply an arbitrary one to use.  We should just disable this cache storage layer.
 			UE_LOGF(LogDerivedDataCache, Display, "%ls: Disabled due to inability to resolve best host candidate to use, most likely none of the suggested hosts was reachable."
 				" Attempted hosts were: '%ls'.", NodeName, *HostBuilder.GetHostCandidatesString());
-			return nullptr;
+			return false;
 		}
 	}
 
@@ -2454,7 +2456,7 @@ ILegacyCacheStore* CreateZenCacheStore(const TCHAR* NodeName, const TCHAR* Confi
 		if (CachePathOverride == TEXT("None"))
 		{
 			UE_LOGF(LogDerivedDataCache, Log, "%ls: Disabled because path is set to 'None'", NodeName);
-			return nullptr;
+			return false;
 		}
 	}
 
@@ -2468,7 +2470,7 @@ ILegacyCacheStore* CreateZenCacheStore(const TCHAR* NodeName, const TCHAR* Confi
 		if (!DefaultServiceSettings.IsAutoLaunch())
 		{
 			UE_LOGF(LogDerivedDataCache, Warning, "%ls: Attempting to use a sandbox when there is no default autolaunch configured to inherit settings from.  Cache will be disabled.", NodeName);
-			return nullptr;
+			return false;
 		}
 
 		// Make a unique local instance (not the default local instance) of ZenServer
@@ -2527,10 +2529,13 @@ ILegacyCacheStore* CreateZenCacheStore(const TCHAR* NodeName, const TCHAR* Confi
 			UE_LOGF(LogDerivedDataCache, Display, "%ls: Failed to contact the service (%ls), will not use it.", NodeName, *Backend->GetName());
 		}
 		Backend.Reset();
-		return nullptr;
+		return false;
 	}
 
-	return Backend.Release();
+	(void)Backend.Release();
+	return true;
 }
+
+static const TCacheStoreFactory<TEXT("Zen")> ZenFactory(CreateZenCacheStore);
 
 } // namespace UE::DerivedData

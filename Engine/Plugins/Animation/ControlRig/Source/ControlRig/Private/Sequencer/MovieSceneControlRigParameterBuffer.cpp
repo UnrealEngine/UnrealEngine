@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Sequencer/MovieSceneControlRigParameterBuffer.h"
 #include "Sequencer/MovieSceneControlRigParameterSection.h"
@@ -596,7 +597,8 @@ void FControlRigParameterValues::AddCurrentValue(UControlRig* Rig, FRigControlEl
 		return SpaceValue;
 	};
 	
-	switch (ControlElement->Settings.ControlType)
+	const FControlSettingsTopology& TopologyControlSettings = Rig->GetHierarchy()->GetControlSettingsTopology(ControlElement);
+	switch (TopologyControlSettings.ControlType)
 	{
 	case ERigControlType::Bool:
 	{
@@ -615,7 +617,7 @@ void FControlRigParameterValues::AddCurrentValue(UControlRig* Rig, FRigControlEl
 
 	case ERigControlType::Integer:
 	{
-		if (ControlElement->Settings.ControlEnum != nullptr)
+		if (TopologyControlSettings.ControlEnum != nullptr)
 		{
 			const uint8 Val = Rig->GetControlValue(ControlElement, ERigControlValueType::Current).Get<uint8>();
 			Add(ControlName, Val);
@@ -643,7 +645,7 @@ void FControlRigParameterValues::AddCurrentValue(UControlRig* Rig, FRigControlEl
 		Add(ControlName, SpaceValue);
 
 		FVector3f Val = Rig->GetControlValue(ControlElement, ERigControlValueType::Current).Get<FVector3f>();
-		if (ControlElement->Settings.ControlType == ERigControlType::Rotator)
+		if (TopologyControlSettings.ControlType == ERigControlType::Rotator)
 		{
 			FVector Vector = Rig->GetControlSpecifiedEulerAngle(ControlElement);
 			Val = FVector3f(Vector.X, Vector.Y, Vector.Z);
@@ -718,7 +720,7 @@ void FControlRigParameterValues::ApplyTo(UControlRig* Rig) const
 
 void FControlRigParameterValues::PopulateFrom(UControlRig* Rig)
 {
-	for (FRigControlElement* ControlElement : Rig->AvailableControls())
+	for (FRigControlElement* ControlElement : Rig->GetAvailableControls())
 	{
 		AddCurrentValue(Rig, ControlElement);
 	}
@@ -1026,14 +1028,14 @@ void FControlRigParameterValueHeader::Apply(UControlRig* Rig, FName Name, int32 
 
 			FRigControlElement* ControlElement = Rig->FindControl(Name);
 			URigHierarchy* RigHierarchy = Rig->GetHierarchy();
-			if (RigHierarchy && ControlElement && ControlElement->Settings.ControlType == ERigControlType::Rotator)
+			if (RigHierarchy && ControlElement && RigHierarchy->GetControlSettingsTopology(ControlElement).ControlType == ERigControlType::Rotator)
             {
 				const FVector EulerValue(Ptr[Index].X, Ptr[Index].Y, Ptr[Index].Z);
 				const FRotator Rotator(RigHierarchy->GetControlQuaternion(ControlElement, EulerValue));
 				RigHierarchy->SetControlSpecifiedEulerAngle(ControlElement, EulerValue);
 				Rig->SetControlValue<FRotator>(Name, Rotator, bNotify, ModifiedContext, bSetupUndo);
 			}
-			else if (ControlElement && ControlElement->Settings.ControlType == ERigControlType::Vector2D)
+			else if (ControlElement && RigHierarchy && RigHierarchy->GetControlType(ControlElement) == ERigControlType::Vector2D)
 			{
 				// Vector2D controls are stored as FVector3f (X,Y,0) but the rig expects FVector2D
 				Rig->SetControlValue<FVector2D>(Name, FVector2D(Ptr[Index].X, Ptr[Index].Y), bNotify, ModifiedContext, bSetupUndo);
@@ -1058,13 +1060,19 @@ void FControlRigParameterValueHeader::Apply(UControlRig* Rig, FName Name, int32 
 			FRigControlElement* ControlElement = Rig->FindControl(Name);
 			if (ControlElement)
 			{
-				switch (ControlElement->Settings.ControlType)
+				const FControlSettingsTopology& TopologyControlSettings = RigHierarchy->GetControlSettingsTopology(ControlElement);
+				switch (TopologyControlSettings.ControlType)
 				{
 				case ERigControlType::Transform:
 				{
 					FVector EulerAngle(Transform.Rotation.Roll, Transform.Rotation.Pitch, Transform.Rotation.Yaw);
 					RigHierarchy->SetControlSpecifiedEulerAngle(ControlElement, EulerAngle);
-					Rig->SetControlValue<FRigControlValue::FTransform_Float>(Name, Transform.ToFTransform(), bNotify, ModifiedContext, bSetupUndo);
+					// Build the applied rotation from the euler using the control's rotation order (GetControlQuaternion),
+					// like the EulerTransform case below. ToFTransform() alone uses the native FRotator order and ignores
+					// the rotation order override (a no-op for controls with no preferred order).
+					FTransform TransformValue = Transform.ToFTransform();
+					TransformValue.SetRotation(RigHierarchy->GetControlQuaternion(ControlElement, EulerAngle));
+					Rig->SetControlValue<FRigControlValue::FTransform_Float>(Name, TransformValue, bNotify, ModifiedContext, bSetupUndo);
 					break;
 				}
 				case ERigControlType::TransformNoScale:
@@ -1072,6 +1080,7 @@ void FControlRigParameterValueHeader::Apply(UControlRig* Rig, FName Name, int32 
 					FTransformNoScale NoScale = Transform.ToFTransform();
 					FVector EulerAngle(Transform.Rotation.Roll, Transform.Rotation.Pitch, Transform.Rotation.Yaw);
 					RigHierarchy->SetControlSpecifiedEulerAngle(ControlElement, EulerAngle);
+					NoScale.Rotation = RigHierarchy->GetControlQuaternion(ControlElement, EulerAngle);
 					Rig->SetControlValue<FRigControlValue::FTransformNoScale_Float>(Name, NoScale, bNotify, ModifiedContext, bSetupUndo);
 					break;
 				}

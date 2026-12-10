@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 	UObjectClusters.cpp: Unreal UObject Cluster helper functions
@@ -873,7 +874,6 @@ void CreateClustersFromPackage(FLinkerLoad* PackageLinker, TArray<UObject*>& Out
 	}
 }
 
-UE_AUTORTFM_ALWAYS_OPEN
 void UObjectBaseUtility::AddToCluster(UObjectBaseUtility* ClusterRootOrObjectFromCluster, bool bAddAsMutableObject /* = false */)
 {
 	FUObjectCluster* Cluster = GUObjectClusters.GetObjectCluster(ClusterRootOrObjectFromCluster);

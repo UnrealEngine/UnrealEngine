@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -402,10 +403,23 @@ public:
 #if UE_SERVER
 		return false;
 #else
-		static bool bHasNullRHIOnCommandline = FParse::Param(FCommandLine::Get(), TEXT("nullrhi"));
-		return (!IsRunningCommandlet() || IsAllowCommandletRendering()) && !IsRunningDedicatedServer() && !(USE_NULL_RHI || bHasNullRHIOnCommandline);
+		return (!IsRunningCommandlet() || IsAllowCommandletRendering()) && !IsRunningDedicatedServer() && !(USE_NULL_RHI || IsNullRHIRequested());
 #endif // UE_SERVER
 	}
+
+	/** Whether the null RHI is requested: by -nullrhi on the command line, unless SetNullRHIRequested has overridden it. */
+	FORCEINLINE static bool IsNullRHIRequested()
+	{
+		static bool bHasNullRHIOnCommandline = FParse::Param(FCommandLine::Get(), TEXT("nullrhi"));
+		const int8 Override = NullRHIRequestedOverride.load(std::memory_order_relaxed);
+		return Override >= 0 ? Override != 0 : bHasNullRHIOnCommandline;
+	}
+
+	/**
+	 * Overrides -nullrhi for the rest of the process, for a host that starts without rendering and brings an RHI up later.
+	 * Call on the game thread before RHIInit. Code that checked CanEverRender() earlier is not rerun.
+	 */
+	static CORE_API void SetNullRHIRequested(bool bRequested);
 
 	/**
 	 * Checks whether this application can render anything or produce a derived data needed for rednering.
@@ -858,6 +872,9 @@ private:
 
 	/** Holds the name the graphics RHI currently in use*/
 	static CORE_API FString GraphicsRHI;
+
+	/** Set by SetNullRHIRequested; -1 until then, when the command line decides. Read from any thread through CanEverRender. */
+	static CORE_API std::atomic<int8> NullRHIRequestedOverride;
 
 	/** List of authorized session users. */
 	static CORE_API TArray<FString> SessionUsers;

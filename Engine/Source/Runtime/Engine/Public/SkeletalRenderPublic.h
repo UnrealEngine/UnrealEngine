@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 	SkeletalRenderPublic.h: Definitions and inline code for rendering SkeletalMeshComponent
@@ -15,6 +16,7 @@
 #include "Components/SkinnedMeshComponent.h"
 #include "MeshUVChannelInfo.h"
 #include "SkeletalMeshTypes.h"
+#include "Rendering/SkeletalMeshRenderData.h"
 #include "RenderMath.h"
 #include "Async/Mutex.h"
 #include "Matrix3x4.h"
@@ -22,6 +24,7 @@
 
 class FPrimitiveDrawInterface;
 class FVertexFactory;
+class FLocalVertexFactory;
 class UMorphTarget;
 struct FSkelMeshRenderSection;
 struct FCachedGeometry;
@@ -167,6 +170,8 @@ public:
      */
 	virtual const FVertexFactory* GetStaticSkinVertexFactory(int32 LODIndex, int32 ChunkIdx, ESkinVertexFactoryMode VFMode) const = 0;
 
+	virtual const FLocalVertexFactory* GetStaticShadowVertexFactory(int32 LODIndex) const { return nullptr; }
+
 	UE_DEPRECATED(5.5, "This method is no longer in use")
 	virtual const FSkinBatchVertexFactoryUserData* GetVertexFactoryUserData(const int32 LODIndex, int32 ChunkIdx, ESkinVertexFactoryMode VFMode) const { return nullptr; }
 
@@ -276,6 +281,17 @@ public:
 
 	/** Get the LOD to render this mesh at. */
 	virtual int32 GetLOD() const = 0;
+
+	/** Lowest LOD this MeshObject can currently draw, clamped to the streamer's resident floor. */
+	int32 GetMinLOD() const
+	{
+		if (SkeletalMeshRenderData)
+		{
+			return FMath::Max<int32>(MinLODLevel, SkeletalMeshRenderData->CurrentFirstLODIdx);
+		}
+		return MinLODLevel;
+	}
+
 	/** 
 	 * Enable blend weight rendering in the editor
 	 * @param bEnabled - turn on or off the rendering mode

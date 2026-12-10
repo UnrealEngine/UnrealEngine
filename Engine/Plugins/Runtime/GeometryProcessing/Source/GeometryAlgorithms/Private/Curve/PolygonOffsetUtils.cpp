@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Curve/PolygonOffsetUtils.h"
 
@@ -22,9 +23,15 @@ namespace UE::Geometry::Private
 		double MaxStepsPerRadian,
 		double DefaultStepsPerRadianScale)
 	{
-		// Get combined bounds (min, max) of points 
+		// A non-finite offset or miter limit would poison the bounds and reach Clipper's int64 casts
+		if (!FMath::IsFinite(InOffset) || !FMath::IsFinite(InMiterLimit))
+		{
+			return false;
+		}
+
+		// Get combined bounds (min, max) of points
 		UE::Math::TBox2<RealType> InputBounds(EForceInit::ForceInitToZero);
-		for(const TArrayView<TVector2<RealType>>& Polygon : InPolygons) 
+		for(const TArrayView<TVector2<RealType>>& Polygon : InPolygons)
 		{
 			if(!Polygon.IsEmpty())
 			{
@@ -37,19 +44,29 @@ namespace UE::Geometry::Private
 
 		bool bOneSidedOffset = InEndType == EPolygonOffsetEndType::Polygon;
 
+		// At 1 or less, Clipper squares corners turning over 90 degrees; the cap bounds the conversion padding
+		const RealType UseMiterLimit = FMath::Clamp(InMiterLimit, static_cast<RealType>(0), static_cast<RealType>(1000));
+
 		RealType OffsetExpand = bOneSidedOffset ? FMath::Max(0, InOffset) : FMath::Abs(InOffset);
-		RealType MaxMiterExpand = InJoinType == EPolygonOffsetJoinType::Miter ? InMiterLimit : 0;
+		RealType MaxMiterExpand = InJoinType == EPolygonOffsetJoinType::Miter ? UseMiterLimit : 0;
 		InputBounds = InputBounds.ExpandBy(OffsetExpand + MaxMiterExpand); // pad to allow for offset geometry
 		RealType InputRange = FMath::Max(TMathUtil<RealType>::ZeroTolerance, InputBounds.GetSize().GetMax());
+		// Coordinates or offsets near the double limit overflow the padded range
+		if (!FMath::IsFinite(InputRange))
+		{
+			return false;
+		}
 		ClipperOffset.SetRoundScaleFactors(static_cast<double>(InputRange) / static_cast<double>(IntRange), DefaultStepsPerRadianScale, MaxStepsPerRadian);
-		
+
 		const Clipper2Lib::Paths<IntegralType> Paths = ConvertPolygonsToPaths<RealType, IntegralType>(InPolygons, InputBounds.Min, InputRange);
 
 		ClipperOffset.MergeGroups(false); // This disables union clipping so we can perform it later to get a polytree
 		ClipperOffset.AddPaths(Paths, static_cast<Clipper2Lib::JoinType>(InJoinType), static_cast<Clipper2Lib::EndType>(InEndType));
-		ClipperOffset.MiterLimit(InMiterLimit);
+		ClipperOffset.MiterLimit(UseMiterLimit);
 
-		RealType ScaledOffset = FMath::Floor(static_cast<RealType>((InOffset / InputRange) * static_cast<RealType>(IntRange))); // scale to account for value normalization
+		// An inward offset past the whole input range erases it anyway; clamping keeps the scaled offset in int64 range
+		const RealType UseOffset = bOneSidedOffset ? FMath::Max(InOffset, -InputRange) : InOffset;
+		RealType ScaledOffset = FMath::Floor(static_cast<RealType>((UseOffset / InputRange) * static_cast<RealType>(IntRange))); // scale to account for value normalization
 		Clipper2Lib::Paths64 OffsetResultPaths = ClipperOffset.Execute(ScaledOffset);
 
 		if(OffsetResultPaths.size() <= 0)
@@ -98,7 +115,28 @@ namespace UE::Geometry::Private
 		double MaxStepsPerRadian,
 		double DefaultStepsPerRadianScale)
 	{
-		// Get combined bounds (min, max) of points 
+		auto FailWithInputCopy = [&InPolygons, &OutResult, bCopyInputOnFailure]()
+		{
+			if (bCopyInputOnFailure && OutResult.GetData() != InPolygons.GetData())
+			{
+				// Copy before assigning: the input view may overlap OutResult's storage
+				OutResult = TArray<UE::Geometry::TGeneralPolygon2<RealType>>(InPolygons);
+			}
+			return false;
+		};
+
+		// A non-finite offset or miter limit would poison the bounds and reach Clipper's int64 casts
+		bool bAllOffsetsFinite = FMath::IsFinite(InMiterLimit);
+		for (const RealType& Offset : InOffsets)
+		{
+			bAllOffsetsFinite = bAllOffsetsFinite && FMath::IsFinite(Offset);
+		}
+		if (!bAllOffsetsFinite)
+		{
+			return FailWithInputCopy();
+		}
+
+		// Get combined bounds (min, max) of points
 		FAxisAlignedBox2d AccumBounds = FAxisAlignedBox2d::Empty();
 		for (const FGeneralPolygon2d& Polygon : InPolygons)
 		{
@@ -112,9 +150,17 @@ namespace UE::Geometry::Private
 		{
 			MaxExpandBounds = FMath::Max(MaxExpandBounds, bOneSidedOffset ? FMath::Max(0, Offset) : FMath::Abs(Offset));
 		}
-		RealType MaxMiterExpand = InJoinType == EPolygonOffsetJoinType::Miter ? InMiterLimit : 0;
+		// At 1 or less, Clipper squares corners turning over 90 degrees; the cap bounds the conversion padding
+		const RealType UseMiterLimit = FMath::Clamp(InMiterLimit, static_cast<RealType>(0), static_cast<RealType>(1000));
+
+		RealType MaxMiterExpand = InJoinType == EPolygonOffsetJoinType::Miter ? UseMiterLimit : 0;
 		AccumBounds.Expand(MaxExpandBounds + MaxMiterExpand); // pad to allow for offset geometry
 		RealType InputRange = FMath::Max(TMathUtil<RealType>::ZeroTolerance, (AccumBounds.Extents() * 2).GetMax());
+		// Coordinates or offsets near the double limit overflow the padded range
+		if (!FMath::IsFinite(InputRange))
+		{
+			return FailWithInputCopy();
+		}
 
 		Clipper2Lib::Paths64 CurrentPaths;
 		for (const FGeneralPolygon2d& Polygon : InPolygons)
@@ -129,9 +175,11 @@ namespace UE::Geometry::Private
 			ClipperOffset.SetRoundScaleFactors(static_cast<double>(InputRange) / static_cast<double>(IntRange), DefaultStepsPerRadianScale, MaxStepsPerRadian);
 			ClipperOffset.MergeGroups(OffsetIdx + 1 != NumOffsets); // This disables union clipping for the final offset, so we can perform it later to get a polytree
 			ClipperOffset.AddPaths(CurrentPaths, static_cast<Clipper2Lib::JoinType>(InJoinType), static_cast<Clipper2Lib::EndType>(InEndType));
-			ClipperOffset.MiterLimit(InMiterLimit);
+			ClipperOffset.MiterLimit(UseMiterLimit);
 
-			RealType ScaledOffset = FMath::Floor(static_cast<RealType>((InOffsets[OffsetIdx] / InputRange) * static_cast<RealType>(IntRange))); // scale to account for value normalization
+			// An inward offset past the whole input range erases it anyway; clamping keeps the scaled offset in int64 range
+			const RealType UseOffset = bOneSidedOffset ? FMath::Max(InOffsets[OffsetIdx], -InputRange) : InOffsets[OffsetIdx];
+			RealType ScaledOffset = FMath::Floor(static_cast<RealType>((UseOffset / InputRange) * static_cast<RealType>(IntRange))); // scale to account for value normalization
 			CurrentPaths = ClipperOffset.Execute(ScaledOffset);
 
 			if (CurrentPaths.size() <= 0)
@@ -162,11 +210,7 @@ namespace UE::Geometry::Private
 			}
 			else
 			{
-				if (bCopyInputOnFailure && OutResult.GetData() != InPolygons.GetData())
-				{
-					OutResult.Reset();
-					OutResult.Append(InPolygons);
-				}
+				FailWithInputCopy();
 			}
 		}
 		else

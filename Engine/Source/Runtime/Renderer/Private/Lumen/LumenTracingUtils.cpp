@@ -1,10 +1,18 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "LumenTracingUtils.h"
 #include "ScenePrivate.h"
 #include "SceneRendering.h"
 #include "SystemTextures.h"
 #include "TextureFallbacksRDG.h"
+
+TAutoConsoleVariable<float> CVarLumenSkylightPrefilterMipBias(
+	TEXT("r.Lumen.SkylightPrefilterMipBias"),
+	16.0f,
+	TEXT("Mip bias applied to skylight lookup. 0 = use the mip that matches the probe being traced, 1 = sample skylight at 2x higher resolution than probe being traced. Currently only used by World Radiance Cache. Skylight prefiltering is disabled by default to prevent leaking indoors."),
+	ECVF_Scalability | ECVF_RenderThreadSafe
+);
 
 static TAutoConsoleVariable<float> CVarLumenSkylightLeakingRoughness(
 	TEXT("r.Lumen.SkylightLeaking.Roughness"),
@@ -34,16 +42,10 @@ static TAutoConsoleVariable<int32> CVarLumenSampleHeightFogOnGI(
 	ECVF_Scalability | ECVF_RenderThreadSafe
 );
 
-static TAutoConsoleVariable<float> CVarLumenMinDistanceForFoggingSky(
-	TEXT("r.Lumen.HeightFog.MinDistanceForFoggingSky"),
-	100000.0f,
-	TEXT("Provides a minimum distance for fogging ray misses (sky) so that MaxTraceDistance is orthogonal from fog amount"),
-	ECVF_Scalability | ECVF_RenderThreadSafe
-);
-
 void GetLumenCardTracingParameters(
 	FRDGBuilder& GraphBuilder,
-	const FViewInfo& View, 
+	const FViewInfo& View,
+	int32 ViewIndex,
 	const FLumenSceneData& LumenSceneData,
 	const FLumenSceneFrameTemporaries& FrameTemporaries,
 	bool bSurfaceCacheFeedback,
@@ -57,6 +59,7 @@ void GetLumenCardTracingParameters(
 	TracingParameters.ReflectionStruct = CreateReflectionUniformBuffer(GraphBuilder, View);
 	
 	TracingParameters.DiffuseColorBoost = 1.0f / FMath::Max(View.FinalPostProcessSettings.LumenDiffuseColorBoost, 1.0f);
+	TracingParameters.SkylightPrefilterMipBias = FMath::Clamp<float>(CVarLumenSkylightPrefilterMipBias.GetValueOnRenderThread(), 0.0f, 16.0f);
 	TracingParameters.SkylightLeakingColor = FMath::Max(View.FinalPostProcessSettings.LumenSkylightLeaking, 0.0f) * FVector3f(View.FinalPostProcessSettings.LumenSkylightLeakingTint);
 	TracingParameters.ReflectionSkylightLeakingAverageAlbedo = FMath::Max(CVarLumenSkylightLeakingReflectionAverageAlbedo.GetValueOnRenderThread(), 0.0f);
 	TracingParameters.SkylightLeakingRoughness = CVarLumenSkylightLeakingRoughness.GetValueOnRenderThread();
@@ -66,7 +69,6 @@ void GetLumenCardTracingParameters(
 
 	TracingParameters.SampleHeightFog = CVarLumenSampleHeightFog.GetValueOnRenderThread() > 0 ? 1u : 0u;
 	TracingParameters.SampleHeightFogOnGI = CVarLumenSampleHeightFog.GetValueOnRenderThread() > 0 && CVarLumenSampleHeightFogOnGI.GetValueOnRenderThread() > 0 ? 1u : 0u;
-	TracingParameters.MinDistanceForFoggingSky = CVarLumenMinDistanceForFoggingSky.GetValueOnRenderThread();
 	TracingParameters.FogUniformParameters = CreateFogUniformBuffer(GraphBuilder, View);
 
 	const FScene* Scene = ((const FScene*)View.Family->Scene);
@@ -123,6 +125,8 @@ void GetLumenCardTracingParameters(
 	TracingParameters.NormalAtlas = OrBlack2DIfNull(GraphBuilder, FrameTemporaries.NormalAtlas);
 	TracingParameters.EmissiveAtlas = OrBlack2DIfNull(GraphBuilder, FrameTemporaries.EmissiveAtlas);
 	TracingParameters.DepthAtlas = OrBlack2DIfNull(GraphBuilder, FrameTemporaries.DepthAtlas);
+
+	LumenWorldCache::SetSamplingParameters(GraphBuilder, View, ViewIndex, FrameTemporaries, TracingParameters.WorldCache);
 
 	if (View.GlobalDistanceFieldInfo.PageObjectGridBuffer)
 	{

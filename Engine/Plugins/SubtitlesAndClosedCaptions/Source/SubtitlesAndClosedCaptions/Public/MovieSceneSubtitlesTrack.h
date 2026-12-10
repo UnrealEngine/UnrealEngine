@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -8,7 +9,7 @@
 #include "MovieSceneSubtitlesTrack.generated.h"
 
 class UMovieSceneSection;
-class USubtitleAssetUserData;
+class USubtitleAsset;
 
 UCLASS(MinimalAPI)
 class UMovieSceneSubtitlesTrack
@@ -17,8 +18,8 @@ class UMovieSceneSubtitlesTrack
 	GENERATED_UCLASS_BODY()
 
 public:
-	SUBTITLESANDCLOSEDCAPTIONS_API UMovieSceneSection* AddNewSubtitle(const USubtitleAssetUserData& Subtitle, FFrameNumber InStartTime);
-	SUBTITLESANDCLOSEDCAPTIONS_API UMovieSceneSection* AddNewSubtitleOnRow(const USubtitleAssetUserData& Subtitle, FFrameNumber InStartTime, int32 InRowIndex);
+	SUBTITLESANDCLOSEDCAPTIONS_API UMovieSceneSection* AddNewSubtitle(const USubtitleAsset& Subtitle, FFrameNumber InStartTime);
+	SUBTITLESANDCLOSEDCAPTIONS_API UMovieSceneSection* AddNewSubtitleOnRow(const USubtitleAsset& Subtitle, FFrameNumber InStartTime, int32 InRowIndex);
 
 public:
 

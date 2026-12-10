@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "FbxHelper.h"
 
@@ -156,6 +157,23 @@ namespace UE
 					}
 				}
 				return UniqueID;
+			}
+
+			uint32 FFbxHelper::GetNumberOfParents(const FbxNode* Node) const
+			{
+				if (!Node)
+				{
+					return 0;
+				}
+				uint32 ParentCounter = 0;
+				const FbxNode* ParentNode = Node->GetParent();
+				while (ParentNode)
+				{
+					ParentCounter++;
+					ParentNode = ParentNode->GetParent();
+				}
+
+				return ParentCounter;
 			}
 
 			void FFbxHelper::ManageNamespace(FString& ObjectName) const

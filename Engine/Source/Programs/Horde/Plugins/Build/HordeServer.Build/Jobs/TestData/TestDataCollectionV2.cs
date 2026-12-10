@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 using EpicGames.Horde.Commits;
 using EpicGames.Horde.Issues;
@@ -11,10 +12,12 @@ using HordeServer.Auditing;
 using HordeServer.Server;
 using HordeServer.Utilities;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
 using MongoDB.Bson;
 using MongoDB.Bson.Serialization;
 using MongoDB.Bson.Serialization.Attributes;
 using MongoDB.Driver;
+using MongoDB.Driver.Linq;
 using OpenTelemetry.Trace;
 
 namespace HordeServer.Jobs.TestData
@@ -665,6 +668,62 @@ namespace HordeServer.Jobs.TestData
 			}
 		}
 
+		class IssuePhaseEntryDocument : IIssuePhaseEntry
+		{
+			[BsonRequired, BsonElement("t")]
+			public TestId TestId { get; set; }
+
+			[BsonRequired, BsonElement("p")]
+			public TestPhaseId PhaseId { get; set; }
+
+			public IssuePhaseEntryDocument(TestId test, TestPhaseId phase)
+			{
+				TestId = test;
+				PhaseId = phase;
+			}
+		}
+
+		class TestIssueDocument : ITestIssue, ITestExpire
+		{
+			[BsonRequired, BsonId]
+			public TestIssueId Id { get; set; }
+
+			[BsonRequired, BsonElement("f")]
+			public List<string> ErrorFingerprints { get; set; } = new List<string>();
+			IReadOnlyList<string> ITestIssue.ErrorFingerprints =>  ErrorFingerprints;
+
+			[BsonIgnoreIfNull, BsonElement("s")]
+			public string? Summary { get; set; }
+
+			[BsonIgnoreIfNull, BsonElement("n")]
+			public string? Notes { get; set; }
+
+			[BsonRequired, BsonElement("ds")]
+			public DateTime StartUtc { get; set; }
+
+			[BsonRequired, BsonElement("dl")]
+			public DateTime LastSeenUtc { get; set; }
+
+			[BsonRequired, BsonElement("p")]
+			public List<IssuePhaseEntryDocument> Phases { get; set; } = new List<IssuePhaseEntryDocument>();
+			IReadOnlyList<IIssuePhaseEntry> ITestIssue.Phases => Phases;
+
+			[BsonIgnoreIfNull, BsonElement("x")]
+			public string? ExternalIssueKey { get; set; }
+
+			[BsonIgnoreIfNull, BsonElement("ji")]
+			public List<int>? JobIssueIds { get; set; }
+			IReadOnlyList<int>? ITestIssue.JobIssueIds => JobIssueIds;
+
+			public TestIssueDocument(IReadOnlyList<string> fingerprints)
+			{
+				Id = TestIssueId.GenerateNewId();
+				ErrorFingerprints.AddRange(fingerprints);
+				StartUtc = DateTime.UtcNow;
+				LastSeenUtc = StartUtc;
+			}
+		}
+
 		/// <summary>
 		/// Information about a test data document
 		/// </summary>
@@ -731,18 +790,23 @@ namespace HordeServer.Jobs.TestData
 		readonly IMongoCollection<TestSessionStreamDocument> _testStreams;
 		readonly IMongoCollection<TestAuditDocument> _testAudits;
 		readonly IMongoCollection<TestHealthReportDocument> _testHealthReports;
+		readonly IMongoCollection<TestIssueDocument> _testIssues;
+		readonly IOptions<BuildServerConfig> _staticBuildConfig;
 		readonly Tracer _tracer;
 		readonly ILogger _logger;
 		readonly IAuditLog<TestId> _auditLog;
+		readonly IAuditLog<TestIssueId> _issueLog;
 
 		/// <summary>
 		/// Constructor
 		/// </summary>
-		public TestDataCollectionV2(IMongoService mongoService, Tracer tracer, ILogger<TestDataCollection> logger, IAuditLog<TestId> auditLog)
+		public TestDataCollectionV2(IMongoService mongoService, Tracer tracer, ILogger<TestDataCollection> logger, IAuditLog<TestId> auditLog, IAuditLog<TestIssueId> issueLog, IOptions<BuildServerConfig> staticBuildConfig)
 		{
 			_tracer = tracer;
 			_logger = logger;
 			_auditLog = auditLog;
+			_issueLog = issueLog;
+			_staticBuildConfig = staticBuildConfig;
 
 			List<MongoIndex<TestDataDocument>> indexes = new List<MongoIndex<TestDataDocument>>();
 			indexes.Add(keys => keys.Descending(x => x.JobId).Descending(x => x.StepId));
@@ -786,7 +850,11 @@ namespace HordeServer.Jobs.TestData
 
 			List<MongoIndex<TestHealthReportDocument>> healthReporIndexes = new List<MongoIndex<TestHealthReportDocument>>();
 			healthReporIndexes.Add(keys => keys.Ascending(x => x.StreamId).Ascending(x => x.TestId), unique: true);
-			_testHealthReports = mongoService.GetCollection<TestHealthReportDocument>("TestDataV2.TestHealthReports", healthReporIndexes);			
+			_testHealthReports = mongoService.GetCollection<TestHealthReportDocument>("TestDataV2.TestHealthReports", healthReporIndexes);
+
+			List<MongoIndex<TestIssueDocument>> testIssueIndexes = new List<MongoIndex<TestIssueDocument>>();
+			testIssueIndexes.Add(keys => keys.Descending(x => x.LastSeenUtc).Ascending(x => x.ErrorFingerprints));
+			_testIssues = mongoService.GetCollection<TestIssueDocument>("TestDataV2.TestIssues", testIssueIndexes);
 		}
 
 		/// <inheritdoc/>
@@ -1202,7 +1270,7 @@ namespace HordeServer.Jobs.TestData
 				// recipe
 				sessionDoc.Recipe = recipe?.Id;
 				// error fingerprints
-				Dictionary<string, List<string>> errorFingerprints = new();
+				Dictionary<string, List<ITestPhaseRef>> errorFingerprints = new();
 
 				// phase session
 				List<TestPhaseSessionDocument> phaseSessions = new();
@@ -1237,14 +1305,14 @@ namespace HordeServer.Jobs.TestData
 					{
 						if (!errorFingerprints.ContainsKey(phase.ErrorFingerprint))
 						{
-							errorFingerprints.Add(phase.ErrorFingerprint, new List<string>() { phase.Key });
+							errorFingerprints.Add(phase.ErrorFingerprint, new List<ITestPhaseRef>() { phaseRef });
 						}
 						else
 						{
-							List<string>? phases = errorFingerprints.GetValueOrDefault(phase.ErrorFingerprint);
+							List<ITestPhaseRef>? phases = errorFingerprints.GetValueOrDefault(phase.ErrorFingerprint);
 							if (phases != null && phases.Count < 50)
 							{
-								phases.Add(phase.Key);
+								phases.Add(phaseRef);
 							}
 						}
 					}
@@ -1258,10 +1326,25 @@ namespace HordeServer.Jobs.TestData
 
 				if (errorFingerprints.Count > 0)
 				{
-					sessionDoc.ErrorFingerprints = errorFingerprints.Select(e => new TestErrorfingerprintEntry(e.Key, e.Value)).ToList();
+					sessionDoc.ErrorFingerprints = errorFingerprints.Select(e => new TestErrorfingerprintEntry(e.Key, e.Value.Select(p => p.Key).ToList())).ToList();
 				}
 
 				await _testSessions.InsertOneAsync(sessionDoc, null, cancellationToken);
+
+				// Update test issue occurence tracking
+				foreach (KeyValuePair<string, List<ITestPhaseRef>> fingerprint in errorFingerprints)
+				{
+					IReadOnlyList<ITestIssue> issues = await FindTestIssuesAsync(DateTime.UtcNow.AddDays(-1 * _staticBuildConfig.Value.TestHealthHistoryEvaluationDays), [testRef.Id], fingerprint.Value.Select(p => p.Id).ToArray(), [fingerprint.Key], cancellationToken);
+					foreach (ITestPhaseRef phaseRef in fingerprint.Value)
+					{
+						ITestIssue? lastIssue = issues.FirstOrDefault(i => i is not null && i.Phases.Any(p => p.PhaseId == phaseRef.Id), null);
+						if (lastIssue is not null)
+						{
+							GetTestIssueLogger(lastIssue.Id).LogInformation("Issue reproduced during job: {JobId} step: {StepId} test: {Test} phase: {Phase} (id: {PhaseId})", job.Id, step.Id, testRef.Name, phaseRef.Name, phaseRef.Id);
+							await UpdateTestIssueOccurrenceAsync(lastIssue.Id, testRef.Id, [phaseRef.Id], cancellationToken);
+						}
+					}
+				}
 			}
 		}
 
@@ -1667,6 +1750,103 @@ namespace HordeServer.Jobs.TestData
 		}
 
 		/// <inheritdoc/>
+		public async Task<IReadOnlyList<ITestIssue>> FindTestIssuesAsync(DateTime minLastSeenTime, TestId[]? testIds, TestPhaseId[]? phaseIds, string[]? fingerprints, CancellationToken cancellationToken = default)
+		{
+			FilterDefinition<TestIssueDocument> filter = FilterDefinition<TestIssueDocument>.Empty;
+			FilterDefinitionBuilder<TestIssueDocument> filterBuilder = Builders<TestIssueDocument>.Filter;
+			SortDefinition<TestIssueDocument> sortDefinition = Builders<TestIssueDocument>.Sort.Descending(x => x.Id);
+
+			filter &= filterBuilder.Gte(x => x.LastSeenUtc, minLastSeenTime);
+			if (fingerprints is not null)
+			{
+				filter &= filterBuilder.AnyIn(i => i.ErrorFingerprints, fingerprints);
+			}
+			if (testIds is not null || phaseIds is not null)
+			{
+				FilterDefinition<IssuePhaseEntryDocument> filterOccurence = FilterDefinition<IssuePhaseEntryDocument>.Empty;
+				FilterDefinitionBuilder<IssuePhaseEntryDocument> occurenceEntryBuilder = Builders<IssuePhaseEntryDocument>.Filter;
+				if (testIds is not null)
+				{
+					filterOccurence &= occurenceEntryBuilder.In(p => p.TestId, testIds);
+				}
+				if (phaseIds is not null)
+				{
+					filterOccurence &= occurenceEntryBuilder.In(p => p.PhaseId, phaseIds);
+				}
+				filter &= filterBuilder.ElemMatch(i => i.Phases, filterOccurence);
+			}
+
+			return await _testIssues.Find(filter).Sort(sortDefinition).ToListAsync(cancellationToken);
+		}
+
+		/// <inheritdoc/>
+		public async Task<ITestIssue?> FindTestIssueAsync(TestIssueId issueId, CancellationToken cancellationToken = default)
+		{
+			return await _testIssues.Find(Builders<TestIssueDocument>.Filter.Eq(i => i.Id, issueId)).FirstOrDefaultAsync(cancellationToken);
+		}
+
+		/// <inheritdoc/>
+		public async Task UpdateTestIssueOccurrenceAsync(TestIssueId issue, TestId test, TestPhaseId[] phases, CancellationToken cancellationToken = default)
+		{
+			FilterDefinitionBuilder<TestIssueDocument> filterBuilder = Builders<TestIssueDocument>.Filter;
+			UpdateDefinitionBuilder<TestIssueDocument> updateBuilder = Builders<TestIssueDocument>.Update;
+			UpdateDefinition<TestIssueDocument> update = updateBuilder.Set(i => i.LastSeenUtc, DateTime.UtcNow);
+			if (phases.Length > 0)
+			{
+				update = update.AddToSetEach(i => i.Phases, phases.Select(p => new IssuePhaseEntryDocument(test, p)).ToList());
+			}
+
+			await _testIssues.UpdateOneAsync(filterBuilder.Eq(i => i.Id, issue), update, null, cancellationToken);
+		}
+
+		/// <inheritdoc/>
+		public async Task<ITestIssue?> UnlinkTestIssuePhaseAsync(TestIssueId issue, TestPhaseId[] phases, CancellationToken cancellationToken = default)
+		{
+			FilterDefinitionBuilder<TestIssueDocument> filterBuilder = Builders<TestIssueDocument>.Filter;
+			UpdateDefinitionBuilder<TestIssueDocument> updateBuilder = Builders<TestIssueDocument>.Update;
+			FilterDefinitionBuilder<IssuePhaseEntryDocument> occurenceEntryBuilder = Builders<IssuePhaseEntryDocument>.Filter;
+			UpdateDefinition<TestIssueDocument> update = updateBuilder.PullFilter(i => i.Phases, occurenceEntryBuilder.In(o => o.PhaseId, phases));
+
+			FindOneAndUpdateOptions<TestIssueDocument> options = new FindOneAndUpdateOptions<TestIssueDocument> { ReturnDocument = ReturnDocument.After };
+			TestIssueDocument? result = await _testIssues.FindOneAndUpdateAsync(filterBuilder.Eq(i => i.Id, issue), update, options, cancellationToken);
+			if (result is not null && result.Phases.Count == 0)
+			{
+				await _testIssues.DeleteOneAsync(filterBuilder.Eq(i => i.Id, issue), cancellationToken);
+				return null;
+			}
+			return result;
+		}
+
+		/// <inheritdoc/>
+		public async Task<ITestIssue> AddTestIssueAsync(string[] fingerprints, CancellationToken cancellationToken = default)
+		{
+			TestIssueDocument issue = new TestIssueDocument(fingerprints);
+			await _testIssues.InsertOneAsync(issue, null, cancellationToken);
+			return issue;
+		}
+
+		/// <inheritdoc/>
+		public async Task UpdateTestIssueOptionalDataAsync(TestIssueId issue, TestIssueOptionalData data, CancellationToken cancellationToken = default)
+		{
+			FilterDefinitionBuilder<TestIssueDocument> filterBuilder = Builders<TestIssueDocument>.Filter;
+			UpdateDefinitionBuilder<TestIssueDocument> updateBuilder = Builders<TestIssueDocument>.Update;
+			UpdateDefinition<TestIssueDocument> update = updateBuilder
+				.Set(i => i.ErrorFingerprints, data.ErrorFingerprints)
+				.Set(i => i.JobIssueIds, data.JobIssueIds)
+				.Set(i => i.Summary, data.Summary)
+				.Set(i => i.Notes, data.Notes)
+				.Set(i => i.ExternalIssueKey, data.ExternalIssueKey);
+
+			await _testIssues.UpdateOneAsync(filterBuilder.Eq(i => i.Id, issue), update, null, cancellationToken);
+		}
+
+		/// <inheritdoc/>
+		public IAuditLogChannel<TestIssueId> GetTestIssueLogger(TestIssueId issueId)
+		{
+			return _issueLog[issueId];
+		}
+
+		/// <inheritdoc/>
 		public async Task<bool> UpdateAsync(int retainMonths, CancellationToken cancellationToken)
 		{
 			await ExpireTestDataAsync(retainMonths, cancellationToken);
@@ -1699,11 +1879,12 @@ namespace HordeServer.Jobs.TestData
 			long metadataExpired = await ExpireCollectionAsync(_testMeta, expireTime, cancellationToken);
 			long tagsExpired = await ExpireCollectionAsync(_testTags, expireTime, cancellationToken);
 			long recipesExpired = await ExpireCollectionAsync(_testRecipes, expireTime, cancellationToken);
+			long issuesExpired = await ExpireCollectionAsync(_testIssues, expireTime, cancellationToken);
 
 			// Check whether we need to prune
-			if (testsExpired > 0 || phasesExpired > 0 || metadataExpired > 0 || tagsExpired > 0 || recipesExpired > 0)
+			if (testsExpired > 0 || phasesExpired > 0 || metadataExpired > 0 || tagsExpired > 0 || recipesExpired > 0 || issuesExpired > 0)
 			{
-				_logger.LogInformation("Expired {TestsExpired} tests, {PhasesExpired} suites, {MetadataExpired} meta, {TagsExpired} tags, {RecipesExpired} recipes", testsExpired, phasesExpired, metadataExpired, tagsExpired, recipesExpired);
+				_logger.LogInformation("Expired {TestsExpired} tests, {PhasesExpired} suites, {MetadataExpired} meta, {TagsExpired} tags, {RecipesExpired} recipes, {IssuesExpired} issues", testsExpired, phasesExpired, metadataExpired, tagsExpired, recipesExpired, issuesExpired);
 				await PruneDataAsync(cancellationToken);
 			}
 
@@ -1797,6 +1978,14 @@ namespace HordeServer.Jobs.TestData
 				recipeIds.Add(recipeId);
 			}
 			_logger.LogInformation("Test data pruning to {RecipeIdCount} test recipe ids", recipeIds.Count);
+
+			HashSet<TestIssueId> issueIds = new HashSet<TestIssueId>();
+			IAsyncCursor<TestIssueId> distinctIssues = await _testIssues.DistinctAsync(x => x.Id, Builders<TestIssueDocument>.Filter.Empty, null, cancellationToken);
+			foreach (TestIssueId issueId in await distinctIssues.ToListAsync(cancellationToken))
+			{
+				issueIds.Add(issueId);
+			}
+			_logger.LogInformation("Test data pruning to {IssueIdCount} test issue ids", issueIds.Count);
 
 			int testStreamsDeleted = 0;
 

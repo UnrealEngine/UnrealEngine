@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 	D3D12RHI.cpp: Unreal D3D RHI library implementation.
@@ -14,6 +15,10 @@
 
 #include "D3D12AmdExtensions.h"
 #include "D3D12IntelExtensions.h"
+
+#if D3D12RHI_USE_ASD
+#include "ASDPSDBRegistration.h"
+#endif // D3D12RHI_USE_ASD
 
 #include "D3D12Tracing.h"
 
@@ -195,6 +200,20 @@ FD3D12DynamicRHI::~FD3D12DynamicRHI()
 	check(!ChosenAdapter.IsValid());
 }
 
+ASDCore::FShaderCacheRegistration* FD3D12DynamicRHI::GetOrCreateASDShaderCacheRegistration()
+{
+#if D3D12RHI_USE_ASD
+	// Lazy-allocated on first use; freed in Shutdown().
+	if (ASDShaderCacheRegistration == nullptr)
+	{
+		ASDShaderCacheRegistration = new ASDCore::FShaderCacheRegistration();
+	}
+	return ASDShaderCacheRegistration;
+#else
+	return nullptr;
+#endif // D3D12RHI_USE_ASD
+}
+
 void FD3D12DynamicRHI::ForEachQueue(TFunctionRef<void(FD3D12Queue&)> Callback)
 {
 	if (FD3D12Adapter* const Adapter = ChosenAdapter.Get())
@@ -236,6 +255,14 @@ void FD3D12DynamicRHI::Shutdown()
 		// Clean up the AMD extensions and shut down the AMD AGS utility library
 		agsDeInitialize(AmdAgsContext);
 		AmdAgsContext = nullptr;
+	}
+#endif
+
+#if D3D12RHI_USE_ASD
+	if (ASDShaderCacheRegistration)
+	{
+		delete ASDShaderCacheRegistration;
+		ASDShaderCacheRegistration = nullptr;
 	}
 #endif
 
@@ -686,25 +713,25 @@ ID3D12Resource* FD3D12DynamicRHI::RHIGetResource(FRHITexture* InTexture) const
 uint32 FD3D12DynamicRHI::RHIGetResourceDeviceIndex(FRHITexture* InTexture) const
 {
 	FD3D12Texture* D3D12Texture = GetD3D12TextureFromRHITexture(InTexture);
-	return D3D12Texture->GetParentDevice()->GetGPUIndex();
+	return D3D12Texture->GetParentDevice()->GetGPUIndex(); //-V522
 }
 
 int64 FD3D12DynamicRHI::RHIGetResourceMemorySize(FRHITexture* InTexture) const
 {
 	FD3D12Texture* D3D12Texture = GetD3D12TextureFromRHITexture(InTexture);
-	return D3D12Texture->ResourceLocation.GetSize();
+	return D3D12Texture->ResourceLocation.GetSize(); //-V522
 }
 
 bool FD3D12DynamicRHI::RHIIsResourcePlaced(FRHITexture* InTexture) const
 {
 	FD3D12Texture* D3D12Texture = GetD3D12TextureFromRHITexture(InTexture);
-	return D3D12Texture->GetResource()->IsPlacedResource();
+	return D3D12Texture->GetResource()->IsPlacedResource(); //-V522
 }
 
 D3D12_CPU_DESCRIPTOR_HANDLE FD3D12DynamicRHI::RHIGetRenderTargetView(FRHITexture* InTexture, int32 InMipIndex, int32 InArraySliceIndex) const
 {
 	FD3D12Texture* D3D12Texture = GetD3D12TextureFromRHITexture(InTexture);
-	FD3D12RenderTargetView* RTV = D3D12Texture->GetRenderTargetView(InMipIndex, InArraySliceIndex);
+	FD3D12RenderTargetView* RTV = D3D12Texture->GetRenderTargetView(InMipIndex, InArraySliceIndex); //-V522
 	return RTV ? RTV->GetOfflineCpuHandle() : D3D12_CPU_DESCRIPTOR_HANDLE{};
 }
 
@@ -770,7 +797,7 @@ void FD3D12DynamicRHI::RHIUpdateResourceResidency(FRHICommandListBase& RHICmdLis
 	else if (InResource->GetType() == RRT_Texture || InResource->GetType() == RRT_TextureReference)
 	{
 		FD3D12Texture* D3D12Texture = GetD3D12TextureFromRHITexture(static_cast<FRHITexture*>(InResource), InGPUIndex);
-		FD3D12CommandContext::Get(RHICmdList, InGPUIndex).UpdateResidency(D3D12Texture->GetResource());
+		FD3D12CommandContext::Get(RHICmdList, InGPUIndex).UpdateResidency(D3D12Texture->GetResource()); //-V522
 	}
 }
 
@@ -850,7 +877,13 @@ void FD3D12DynamicRHI::RHIGetSupportedResolution(uint32& Width, uint32& Height)
 				return;
 			}
 			DXGI_MODE_DESC* ModeList = new DXGI_MODE_DESC[NumModes];
-			VERIFYD3D12RESULT(Output->GetDisplayModeList(Format, 0, &NumModes, ModeList));
+			HResult = Output->GetDisplayModeList(Format, 0, &NumModes, ModeList);
+			if (FAILED(HResult))
+			{
+				delete[] ModeList;
+				UE_LOGF(LogD3D12RHI, Warning, "RHIGetSupportedResolution failed to read display modes (0x%08X).", HResult);
+				return;
+			}
 
 			for (uint32 m = 0; m < NumModes; m++)
 			{

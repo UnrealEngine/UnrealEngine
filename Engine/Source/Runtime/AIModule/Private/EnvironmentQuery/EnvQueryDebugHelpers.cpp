@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "EnvironmentQuery/EnvQueryDebugHelpers.h"
 #include "Serialization/MemoryWriter.h"
@@ -138,9 +139,9 @@ void  UEnvQueryDebugHelpers::BlobArrayToDebugData(const TArray<uint8>& BlobArray
 	}
 }
 
-#endif //ENABLE_VISUAL_LOG
+#endif // USE_EQS_DEBUGGER
 
-#if ENABLE_VISUAL_LOG && USE_EQS_DEBUGGER
+#if USE_EQS_DEBUGGER && UE_DEBUG_RECORDING_USING_VLOG
 
 #define PRINT_TABLE_ROW(__src__, __dst__, __len__) \
 	{ \
@@ -238,5 +239,5 @@ void UEnvQueryDebugHelpers::LogQueryInternal(FEnvQueryInstance& Query, const FNa
 }
 
 #undef PRINT_TABLE_ROW
-#endif //ENABLE_VISUAL_LOG && USE_EQS_DEBUGGER
+#endif // USE_EQS_DEBUGGER && UE_DEBUG_RECORDING_USING_VLOG
 

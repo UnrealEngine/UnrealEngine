@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "LumenRadiosity.h"
 #include "ScenePrivate.h"
@@ -16,6 +17,7 @@
 #include "ShaderPrintParameters.h"
 #include "DeferredShadingRenderer.h"
 #include "Rendering/NaniteResources.h"
+#include "TextureFallbacksRDG.h"
 
 int32 GLumenRadiosity = 1;
 FAutoConsoleVariableRef CVarLumenRadiosity(
@@ -127,13 +129,6 @@ static TAutoConsoleVariable<float> CVarLumenRadiosityHardwareRayTracingNormalBia
 	ECVF_RenderThreadSafe
 );
 
-static TAutoConsoleVariable<int32> CVarLumenRadiosityHardwareRayTracing(
-	TEXT("r.LumenScene.Radiosity.HardwareRayTracing"),
-	1,
-	TEXT("Enables hardware ray tracing for radiosity (default = 1)."),
-	ECVF_RenderThreadSafe
-);
-
 int32 GLumenRadiosityTemporalAccumulation = 1;
 FAutoConsoleVariableRef CVarLumenRadiosityTemporalAccumulation(
 	TEXT("r.LumenScene.Radiosity.Temporal"),
@@ -242,28 +237,6 @@ bool LumenRadiosity::IsEnabled(const FSceneViewFamily& ViewFamily)
 		&& ViewFamily.EngineShowFlags.LumenSecondaryBounces;
 }
 
-bool Lumen::UseHardwareRayTracedRadiosity(const FSceneViewFamily& ViewFamily)
-{
-#if RHI_RAYTRACING
-	return IsRayTracingEnabled()
-		&& Lumen::UseHardwareRayTracing(ViewFamily)
-		&& (CVarLumenRadiosityHardwareRayTracing.GetValueOnRenderThread() != 0);
-#else
-	return false;
-#endif
-}
-
-bool Lumen::ShouldRenderRadiosityHardwareRayTracing(const FSceneViewFamily& ViewFamily)
-{
-	return UseHardwareRayTracedRadiosity(ViewFamily) && LumenRadiosity::IsEnabled(ViewFamily);
-}
-
-uint32 LumenRadiosity::GetAtlasDownsampleFactor()
-{
-	// Must match RADIOSITY_ATLAS_DOWNSAMPLE_FACTOR
-	return 1;
-}
-
 void LumenRadiosity::ClearSurfaceCacheAtlas(FRDGBuilder& GraphBuilder, const FLumenSceneFrameTemporaries& FrameTemporaries, const FGlobalShaderMap* GlobalShaderMap)
 {
 	if (FrameTemporaries.IndirectLightingAtlas)
@@ -279,7 +252,7 @@ void LumenRadiosity::ClearSurfaceCacheAtlas(FRDGBuilder& GraphBuilder, const FLu
 
 FIntPoint FLumenSceneData::GetRadiosityAtlasSize() const
 {
-	return PhysicalAtlasSize / LumenRadiosity::GetAtlasDownsampleFactor();
+	return PhysicalAtlasSize;
 }
 
 BEGIN_SHADER_PARAMETER_STRUCT(FLumenRadiosityTexelTraceParameters, )
@@ -362,7 +335,6 @@ class FLumenRadiosityIndirectArgsCS : public FGlobalShader
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER_STRUCT_INCLUDE(FLumenRadiosityCommonParameters, RadiosityCommonParameters)
-		SHADER_PARAMETER_RDG_BUFFER_UAV(RWBuffer<uint>, RWDispatchCardTilesIndirectArgs)
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWBuffer<uint>, RWDispatchRadiosityTilesIndirectArgs)
 		SHADER_PARAMETER_STRUCT_INCLUDE(FLumenRadiosityTexelTraceParameters, RadiosityTexelTraceParameters)
 		SHADER_PARAMETER(uint32, HardwareRayTracingThreadGroupSize)
@@ -440,7 +412,6 @@ class FLumenRadiosityHardwareRayTracing : public FLumenHardwareRayTracingShaderB
 		SHADER_PARAMETER_STRUCT_INCLUDE(FLumenHardwareRayTracingShaderBase::FSharedParameters, SharedParameters)
 		RDG_BUFFER_ACCESS(HardwareRayTracingIndirectArgs, ERHIAccess::IndirectArgs | ERHIAccess::SRVCompute)
 		SHADER_PARAMETER_STRUCT_INCLUDE(FLumenRadiosityTexelTraceParameters, RadiosityTexelTraceParameters)
-		SHADER_PARAMETER(uint32, NumThreadsToDispatch)
 		SHADER_PARAMETER(float, MaxTraceDistance)
 		SHADER_PARAMETER(float, RayTracingBias)
 		SHADER_PARAMETER(float, RayTracingNormalBias)
@@ -461,11 +432,6 @@ class FLumenRadiosityHardwareRayTracing : public FLumenHardwareRayTracingShaderB
 		OutEnvironment.SetDefine(TEXT("ENABLE_DYNAMIC_SKY_LIGHT"), 1);
 	}
 
-	static ERayTracingPayloadType GetRayTracingPayloadType(const int32 PermutationId)
-	{
-		return ERayTracingPayloadType::LumenMinimal;
-	}
-		
 	static EShaderPermutationPrecacheRequest ShouldPrecachePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
 		FPermutationDomain PermutationVector(Parameters.PermutationId);
@@ -484,22 +450,10 @@ class FLumenRadiosityHardwareRayTracing : public FLumenHardwareRayTracingShaderB
 	}
 };
 
-IMPLEMENT_LUMEN_RAYGEN_AND_COMPUTE_RAYTRACING_SHADERS(FLumenRadiosityHardwareRayTracing)
+IMPLEMENT_LUMEN_COMPUTE_RAYTRACING_SHADER(FLumenRadiosityHardwareRayTracing)
 
-IMPLEMENT_GLOBAL_SHADER(FLumenRadiosityHardwareRayTracingRGS, "/Engine/Private/Lumen/Radiosity/LumenRadiosityHardwareRayTracing.usf", "LumenRadiosityHardwareRayTracingRGS", SF_RayGen);
 IMPLEMENT_GLOBAL_SHADER(FLumenRadiosityHardwareRayTracingCS, "/Engine/Private/Lumen/Radiosity/LumenRadiosityHardwareRayTracing.usf", "LumenRadiosityHardwareRayTracingCS", SF_Compute);
 
-void FDeferredShadingSceneRenderer::PrepareLumenHardwareRayTracingRadiosityLumenMaterial(const FViewInfo& View, TArray<FRHIRayTracingShader*>& OutRayGenShaders)
-{
-	if (Lumen::ShouldRenderRadiosityHardwareRayTracing(*View.Family) && !Lumen::UseHardwareInlineRayTracing(*View.Family))
-	{
-		FLumenRadiosityHardwareRayTracingRGS::FPermutationDomain PermutationVector;
-		PermutationVector.Set<FLumenRadiosityHardwareRayTracingRGS::FAvoidSelfIntersectionsMode>(LumenHardwareRayTracing::GetAvoidSelfIntersectionsMode());
-		PermutationVector.Set<FLumenRadiosityHardwareRayTracingRGS::FProbeOcclusion>(LumenRadiosity::UseProbeOcclusion());
-		TShaderRef<FLumenRadiosityHardwareRayTracingRGS> RayGenerationShader = View.ShaderMap->GetShader<FLumenRadiosityHardwareRayTracingRGS>(PermutationVector);
-		OutRayGenShaders.Add(RayGenerationShader.GetRayTracingShader());
-	}
-}
 #endif // #if RHI_RAYTRACING
 
 
@@ -586,12 +540,15 @@ class FLumenRadiosityIntegrateCS : public FGlobalShader
 		SHADER_PARAMETER_STRUCT_INCLUDE(FLumenRadiosityCommonParameters, RadiosityCommonParameters)
 		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FLumenCardScene, LumenCardScene)
 		SHADER_PARAMETER_STRUCT_INCLUDE(FLumenRadiosityTexelTraceParameters, RadiosityTexelTraceParameters)
-		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D, RWRadiosityAtlas)
+		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<float3>, RWRadiosityAtlas)
+		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<float3>, RWFinalLightingAtlas)
 		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<UNORM float>, RWRadiosityNumFramesAccumulatedAtlas)
+		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, DirectLightingAtlas)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, RadiosityProbeSHRedAtlas)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, RadiosityProbeSHGreenAtlas)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, RadiosityProbeSHBlueAtlas)
 		SHADER_PARAMETER(float, ProbePlaneWeightingDepthScale)
+		SHADER_PARAMETER(float, DiffuseColorBoost)
 	END_SHADER_PARAMETER_STRUCT()
 
 	class FPlaneWeighting : SHADER_PERMUTATION_BOOL("INTERPOLATION_PLANE_WEIGHTING");
@@ -663,7 +620,7 @@ void LumenRadiosity::InitFrameTemporaries(FRDGBuilder& GraphBuilder, const FLume
 
 		RadiosityFrameTemporaries.bUseProbeOcclusion = LumenRadiosity::UseProbeOcclusion()
 			// Self intersection from grazing angle traces causes noise that breaks probe occlusion
-			&& Lumen::UseHardwareRayTracedRadiosity(*FirstView.Family);
+			&& Lumen::UseHardwareRayTracing(*FirstView.Family);
 
 		if (RadiosityFrameTemporaries.bUseProbeOcclusion)
 		{
@@ -726,17 +683,14 @@ void LumenRadiosity::AddRadiosityPass(
 	const uint32 RadiosityTileSize = RadiosityFrameTemporaries.ProbeSpacing >= 4 ? RadiosityFrameTemporaries.ProbeSpacing : Lumen::CardTileSize;
 	const uint32 MaxRadiosityTiles = MaxCardTiles * FMath::Square(Lumen::CardTileSize / RadiosityTileSize);
 
-	FRDGBufferRef CardTileAllocator = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateStructuredDesc(sizeof(uint32), 1), TEXT("Lumen.CardTileAllocator"));
+	FRDGBufferRef CardTileAllocator = CardUpdateContext.CardTileAllocator;
 	FRDGBufferRef CardTiles = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateStructuredDesc(sizeof(uint32), MaxCardTiles), TEXT("Lumen.CardTiles"));
-	AddClearUAVPass(GraphBuilder, GraphBuilder.CreateUAV(CardTileAllocator), 0, ComputePassFlags);
 
 	FRDGBufferRef RadiosityTileAllocator = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateStructuredDesc(sizeof(uint32), NumViewOrigins), TEXT("Lumen.RadiosityTileAllocator"));
 	FRDGBufferRef RadiosityTiles = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateStructuredDesc(sizeof(uint32), MaxRadiosityTiles * NumViewOrigins), TEXT("Lumen.RadiosityTiles"));
 	AddClearUAVPass(GraphBuilder, GraphBuilder.CreateUAV(RadiosityTileAllocator), 0, ComputePassFlags);
 
-	FRDGBufferRef DispatchCardTilesIndirectArgs = GraphBuilder.CreateBuffer(
-		FRDGBufferDesc::CreateIndirectDesc<FRHIDispatchIndirectParameters>((uint32)ELumenDispatchCardTilesIndirectArgsOffset::Num),
-		TEXT("Lumen.DispatchCardTilesIndirectArgs"));
+	FRDGBufferRef DispatchCardTilesIndirectArgs = CardUpdateContext.DispatchCardTilesIndirectArgs;
 
 	FRDGBufferRef RadiosityIndirectArgs  = GraphBuilder.CreateBuffer(
 		FRDGBufferDesc::CreateIndirectDesc<FRHIDispatchIndirectParameters>((uint32)ERadiosityIndirectArgs::MAX * NumViewOrigins),
@@ -830,13 +784,10 @@ void LumenRadiosity::AddRadiosityPass(
 	{
 		FLumenRadiosityIndirectArgsCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FLumenRadiosityIndirectArgsCS::FParameters>();
 		PassParameters->RadiosityCommonParameters = RadiosityCommonParameters;
-		PassParameters->RWDispatchCardTilesIndirectArgs = GraphBuilder.CreateUAV(DispatchCardTilesIndirectArgs);
 		PassParameters->RWDispatchRadiosityTilesIndirectArgs = GraphBuilder.CreateUAV(RadiosityIndirectArgs);
 		PassParameters->RadiosityTexelTraceParameters = RadiosityTexelTraceParameters;
 #if RHI_RAYTRACING
-		PassParameters->HardwareRayTracingThreadGroupSize = Lumen::UseHardwareInlineRayTracing(*FirstView.Family) ?
-			FLumenRadiosityHardwareRayTracingCS::GetThreadGroupSize(FirstView.GetShaderPlatform()).X :
-			FLumenRadiosityHardwareRayTracingRGS::GetThreadGroupSize().X;
+		PassParameters->HardwareRayTracingThreadGroupSize = FLumenRadiosityHardwareRayTracingCS::GetThreadGroupSize(FirstView.GetShaderPlatform()).X;
 #else
 		PassParameters->HardwareRayTracingThreadGroupSize = 1;
 #endif
@@ -853,20 +804,17 @@ void LumenRadiosity::AddRadiosityPass(
 	}
 
 	FLumenCardTracingParameters TracingParameters;
-	GetLumenCardTracingParameters(GraphBuilder, FirstView, *Scene->GetLumenSceneData(FirstView), FrameTemporaries, /*bSurfaceCacheFeedback*/ false, TracingParameters);
+	GetLumenCardTracingParameters(GraphBuilder, FirstView, /*ViewIndex*/ 0, *Scene->GetLumenSceneData(FirstView), FrameTemporaries, /*bSurfaceCacheFeedback*/ false, TracingParameters);
 
 	// Trace rays from surface cache texels
-	if (Lumen::UseHardwareRayTracedRadiosity(*FirstView.Family))
+	if (Lumen::UseHardwareRayTracing(*FirstView.Family))
 	{
-		const bool bUseMinimalPayload = true;
-		const bool bInlineRayTracing = Lumen::UseHardwareInlineRayTracing(*FirstView.Family);
-
 		for (int32 OriginIndex = 0; OriginIndex < NumViewOrigins; ++OriginIndex)
 		{
 #if RHI_RAYTRACING
 			const FLumenViewOrigin& ViewOrigin = FrameTemporaries.ViewOrigins[OriginIndex];
 
-			FLumenRadiosityHardwareRayTracingRGS::FParameters* PassParameters = GraphBuilder.AllocParameters<FLumenRadiosityHardwareRayTracingRGS::FParameters>();
+			FLumenRadiosityHardwareRayTracingCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FLumenRadiosityHardwareRayTracingCS::FParameters>();
 			SetLumenHardwareRayTracingSharedParameters(
 				GraphBuilder,
 				GetSceneTextureParameters(GraphBuilder, *ViewOrigin.ReferenceView),
@@ -881,8 +829,6 @@ void LumenRadiosity::AddRadiosityPass(
 			PassParameters->RWTraceRadianceAtlas = GraphBuilder.CreateUAV(RadiosityFrameTemporaries.TraceRadianceAtlas);
 			PassParameters->RWTraceHitDistanceAtlas = RadiosityFrameTemporaries.TraceHitDistanceAtlas ? GraphBuilder.CreateUAV(RadiosityFrameTemporaries.TraceHitDistanceAtlas) : nullptr;
 
-			const uint32 NumThreadsToDispatch = GRHIPersistentThreadGroupCount * FLumenRadiosityHardwareRayTracingRGS::GetGroupSize();
-			PassParameters->NumThreadsToDispatch = NumThreadsToDispatch;
 			PassParameters->RayTracingBias = CVarLumenRadiosityHardwareRayTracingBias.GetValueOnRenderThread();
 			PassParameters->RayTracingNormalBias = CVarLumenRadiosityHardwareRayTracingNormalBias.GetValueOnRenderThread();
 			PassParameters->HeightfieldSurfaceBias = Lumen::GetHeightfieldReceiverBias();
@@ -893,41 +839,18 @@ void LumenRadiosity::AddRadiosityPass(
 			PermutationVector.Set<FLumenRadiosityHardwareRayTracing::FAvoidSelfIntersectionsMode>(LumenHardwareRayTracing::GetAvoidSelfIntersectionsMode());
 			PermutationVector.Set<FLumenRadiosityHardwareRayTracing::FProbeOcclusion>(RadiosityFrameTemporaries.bUseProbeOcclusion);
 
-			const FIntPoint DispatchResolution = FIntPoint(NumThreadsToDispatch, 1);
-			FString Resolution = FString::Printf(TEXT("%ux%u"), DispatchResolution.X, DispatchResolution.Y);
-
-			if (bInlineRayTracing)
-			{
-				FLumenRadiosityHardwareRayTracingCS::AddLumenRayTracingDispatchIndirect(
-					GraphBuilder,
-					RDG_EVENT_NAME("HardwareRayTracingCS <indirect> %ux%u probes at %u spacing",
-						RadiosityFrameTemporaries.HemisphereProbeResolution,
-						RadiosityFrameTemporaries.HemisphereProbeResolution,
-						RadiosityFrameTemporaries.ProbeSpacing),
-					*ViewOrigin.ReferenceView,
-					PermutationVector,
-					PassParameters,
-					PassParameters->HardwareRayTracingIndirectArgs,
-					(uint32)ERadiosityIndirectArgs::HardwareRayTracingThreadPerTrace + OriginIndex * (uint32)ERadiosityIndirectArgs::MAX * sizeof(FRHIDispatchIndirectParameters),
-					ComputePassFlags);
-			}
-			else
-			{
-				FLumenRadiosityHardwareRayTracingRGS::AddLumenRayTracingDispatchIndirect(
-					GraphBuilder,
-					RDG_EVENT_NAME("HardwareRayTracingRGS %s %ux%u probes at %u spacing",
-						*Resolution,
-						RadiosityFrameTemporaries.HemisphereProbeResolution,
-						RadiosityFrameTemporaries.HemisphereProbeResolution,
-						RadiosityFrameTemporaries.ProbeSpacing),
-					*ViewOrigin.ReferenceView,
-					PermutationVector,
-					PassParameters,
-					PassParameters->HardwareRayTracingIndirectArgs,
-					(uint32)ERadiosityIndirectArgs::HardwareRayTracingThreadPerTrace + OriginIndex * (uint32)ERadiosityIndirectArgs::MAX * sizeof(FRHIDispatchIndirectParameters),
-					bUseMinimalPayload,
-					ComputePassFlags);
-			}
+			FLumenRadiosityHardwareRayTracingCS::AddLumenRayTracingDispatchIndirect(
+				GraphBuilder,
+				RDG_EVENT_NAME("HardwareRayTracingCS <indirect> %ux%u probes at %u spacing",
+					RadiosityFrameTemporaries.HemisphereProbeResolution,
+					RadiosityFrameTemporaries.HemisphereProbeResolution,
+					RadiosityFrameTemporaries.ProbeSpacing),
+				*ViewOrigin.ReferenceView,
+				PermutationVector,
+				PassParameters,
+				PassParameters->HardwareRayTracingIndirectArgs,
+				(uint32)ERadiosityIndirectArgs::HardwareRayTracingThreadPerTrace + OriginIndex * (uint32)ERadiosityIndirectArgs::MAX * sizeof(FRHIDispatchIndirectParameters),
+				ComputePassFlags);
 #endif
 		}
 	}
@@ -1056,11 +979,14 @@ void LumenRadiosity::AddRadiosityPass(
 		PassParameters->LumenCardScene = FrameTemporaries.LumenCardSceneUniformBuffer;
 		PassParameters->RadiosityTexelTraceParameters = RadiosityTexelTraceParameters;
 		PassParameters->RWRadiosityAtlas = RadiosityAtlasUAV;
+		PassParameters->RWFinalLightingAtlas = GraphBuilder.CreateUAV(FrameTemporaries.FinalLightingAtlas);
 		PassParameters->RWRadiosityNumFramesAccumulatedAtlas = RadiosityNumFramesAccumulatedAtlasUAV;
+		PassParameters->DirectLightingAtlas = OrBlack2DIfNull(GraphBuilder, FrameTemporaries.DirectLightingAtlas);
 		PassParameters->RadiosityProbeSHRedAtlas = RadiosityFrameTemporaries.ProbeSHRedAtlas;
 		PassParameters->RadiosityProbeSHGreenAtlas = RadiosityFrameTemporaries.ProbeSHGreenAtlas;
 		PassParameters->RadiosityProbeSHBlueAtlas = RadiosityFrameTemporaries.ProbeSHBlueAtlas;
 		PassParameters->ProbePlaneWeightingDepthScale = GRadiosityProbePlaneWeightingDepthScale;
+		PassParameters->DiffuseColorBoost = 1.0f / FMath::Max(FirstView.FinalPostProcessSettings.LumenDiffuseColorBoost, 1.0f);
 
 		FLumenRadiosityIntegrateCS::FPermutationDomain PermutationVector;
 		PermutationVector.Set<FLumenRadiosityIntegrateCS::FPlaneWeighting>(GRadiosityFilteringProbePlaneWeighting != 0);
@@ -1114,16 +1040,6 @@ void FDeferredShadingSceneRenderer::RenderRadiosityForLumenScene(
 				LumenSceneData,
 				FrameTemporaries,
 				RadiosityFrameTemporaries,
-				CardUpdateContext,
-				CardTileUpdateContext,
-				ComputePassFlags);
-
-			// Update Final Lighting
-			Lumen::CombineLumenSceneLighting(
-				Scene,
-				Views[0],
-				GraphBuilder,
-				FrameTemporaries,
 				CardUpdateContext,
 				CardTileUpdateContext,
 				ComputePassFlags);

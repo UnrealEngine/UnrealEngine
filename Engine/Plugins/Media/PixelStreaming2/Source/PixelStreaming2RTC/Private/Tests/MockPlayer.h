@@ -1,11 +1,14 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
 #include "EpicRtcDataTrack.h"
+#include "EpicRtcVideoSink.h"
 #include "HAL/ThreadSafeBool.h"
 #include "EpicRtcConferenceUtils.h"
 #include "IPixelStreaming2DataProtocol.h"
+#include "IPixelStreaming2VideoConsumer.h"
 #include "Containers/Utf8String.h"
 
 #include "EpicRtcAudioTrackObserver.h"
@@ -37,22 +40,27 @@ namespace UE::PixelStreaming2
 	{
 		int	  Height;
 		int	  Width;
-		uint8 Y;
-		uint8 U;
-		uint8 V;
+		uint8 B;
+		uint8 G;
+		uint8 R;
 	};
 
-	class FMockVideoSink
+	class FMockVideoConsumer : public IPixelStreaming2VideoConsumer, public TSharedFromThis<FMockVideoConsumer>
 	{
 	public:
-		void									  OnFrame(const EpicRtcVideoFrame& Frame);
-		bool									  HasReceivedFrame() const { return bReceivedFrame; }
-		void									  ResetReceivedFrame();
-		TRefCountPtr<EpicRtcVideoBufferInterface> GetReceivedBuffer() { return VideoBuffer; };
+		// IPixelStreaming2VideoConsumer
+		virtual void ConsumeFrame(FTextureRHIRef Frame) override;
+		virtual void OnVideoConsumerAdded() override {}
+		virtual void OnVideoConsumerRemoved() override {}
+
+		bool		   HasReceivedFrame() const { return bReceivedFrame; }
+		FTextureRHIRef GetReceivedFrame() const { return ReceivedFrame; }
+		void		   ResetReceivedFrame();
 
 	private:
-		TRefCountPtr<EpicRtcVideoBufferInterface> VideoBuffer;
-		FThreadSafeBool							  bReceivedFrame = false;
+		FCriticalSection  ReceivedFrameCS;
+		FTextureRHIRef	  ReceivedFrame;
+		std::atomic<bool> bReceivedFrame = false;
 	};
 
 	struct FMockPlayerConfig
@@ -89,9 +97,11 @@ namespace UE::PixelStreaming2
 			return DataTrack->SendMessage(MessageType, VarArgs...);
 		}
 
-		bool DataChannelAvailable() { return DataTrack.IsValid(); };
+		bool DataChannelAvailable() { return DataTrack.IsValid(); }
+		bool VideoSinkAvailable() { return VideoSink.IsValid(); }
 
-		TSharedPtr<FMockVideoSink>				 GetVideoSink() { return VideoSink; };
+		TSharedPtr<FEpicRtcVideoSink>			 GetVideoSink() { return VideoSink; };
+		TSharedPtr<FMockVideoConsumer>			 GetVideoConsumer() { return VideoConsumer; }
 		TSharedPtr<IPixelStreaming2DataProtocol> GetToStreamerProtocol() { return ToStreamerProtocol; }
 
 		bool GetHasLocalAudioTrack() const { return bHasLocalAudioTrack; };
@@ -159,7 +169,8 @@ namespace UE::PixelStreaming2
 	private:
 		FMockPlayer(FMockPlayerConfig Config);
 
-		TSharedPtr<FMockVideoSink>				   VideoSink;
+		TSharedPtr<FEpicRtcVideoSink>			   VideoSink;
+		TSharedPtr<FMockVideoConsumer>			   VideoConsumer;
 		TSharedPtr<FEpicRtcDataTrack>			   DataTrack;
 		TRefCountPtr<EpicRtcPlatformInterface>	   Platform;
 		TSharedPtr<FEpicRtcTickConferenceTask>     TickConferenceTask;

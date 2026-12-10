@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -28,7 +29,7 @@ using FNiagaraStatelessEmitterDataPtr = TSharedPtr<const FNiagaraStatelessEmitte
 * Editor data for stateless emitters
 * Generates runtime data to be consumed by the game
 */
-UCLASS(MinimalAPI, EditInlineNew, meta = (ShowTopLevelCategories))
+UCLASS(MinimalAPI, EditInlineNew, meta = (ShowTopLevelCategories, PythonType))
 class UNiagaraStatelessEmitter : public UNiagaraEmitterBase
 {
 	GENERATED_BODY()
@@ -162,6 +163,11 @@ public:
 	template<typename TType>
 	const TType* GetModule() const { return (TType*)GetModule(TType::StaticClass()); }
 	NIAGARA_API UNiagaraStatelessModule* GetModule(UClass* Class) const;
+
+#if WITH_EDITORONLY_DATA
+	const FNiagaraEmitterStateData& GetEmitterState() const { return EmitterState; }
+	NIAGARA_API void SetEmitterState(const FNiagaraEmitterStateData& InEmitterState);
+#endif
 
 	FNiagaraPlatformSet& GetPlatformSet() { return Platforms; }
 	FNiagaraEmitterScalabilityOverrides& GetScalabilityOverrides() { return ScalabilityOverrides; }

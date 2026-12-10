@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 	Engine.h: Unreal engine public header file.
@@ -464,7 +465,12 @@ protected:
 	{
 		if (EnumHasAnyFlags(Flags, EActorIteratorFlags::OnlyActiveLevels))
 		{
-			const bool bIsLevelVisibleOrAssociating = (Level->bIsVisible && !Level->bIsBeingRemoved) || Level->bIsAssociatingLevel || Level->bIsDisassociatingLevel;
+			// A world that was loaded but never initialized has bIsVisible false on every level (ULevel::AddToWorld sets it) yet 
+			// its persistent level holds the actors that FActorIteratorState's constructor deliberately collected for this case. Requiring visibility
+			// there would silently yield an empty set, so allow iteration the same way the level-collection test below with no collection
+			const bool bIsWorldUninitialized = Level->OwningWorld && !Level->OwningWorld->IsInitialized();
+
+			const bool bIsLevelVisibleOrAssociating = bIsWorldUninitialized || (Level->bIsVisible && !Level->bIsBeingRemoved) || Level->bIsAssociatingLevel || Level->bIsDisassociatingLevel;
 
 			// Only allow iteration of Level if it's in the currently active level collection of the world, or is a static level.
 			const FLevelCollection* const ActorLevelCollection = Level->GetCachedLevelCollection();

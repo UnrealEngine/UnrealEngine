@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 	PackFactory.cpp: Factory for importing asset and feature packs
@@ -72,6 +73,24 @@ namespace PackFactoryHelper
 		TEXT("PackFactory.AllowSourceCodeImport"),
 		GAllowSourceCodeImport,
 		TEXT("If true, .upack imports may extract C++ source into the project."),
+		ECVF_Default);
+
+	// Gate for extracting Python files from a .upack into the user's project.
+	// Python under the project Content/Python folder is executed by the Python plugin on editor startup.
+	// When true, the user is still prompted with a security warning before any file is written.
+	static bool GAllowPythonImport = false;
+	static FAutoConsoleVariableRef CVarAllowPythonImport(
+		TEXT("PackFactory.AllowPythonImport"),
+		GAllowPythonImport,
+		TEXT("If true, .upack imports may extract Python files into the project."),
+		ECVF_Default);
+
+	// When false, a pack with any destination outside its target folder is rejected before anything is written.
+	static bool GQuarantineUnsafePaths = false;
+	static FAutoConsoleVariableRef CVarQuarantineUnsafePaths(
+		TEXT("PackFactory.QuarantineUnsafePaths"),
+		GQuarantineUnsafePaths,
+		TEXT("If true, .upack entries whose destination escapes the target folder are extracted to a Quarantined folder instead of rejecting the whole pack."),
 		ECVF_Default);
 
 	// Utility function to copy a single pak entry out of the Source archive and in to the Destination archive using Buffer as temporary space
@@ -261,27 +280,202 @@ namespace PackFactoryHelper
 		return DestFilename;
 	}
 
+	// Returns true if RelativePath, once collapsed, cannot resolve outside whatever root it gets appended to.
+	// Matches the containment check MakeSafeDestPath performs, but needs no root, so it can validate source entries
+	// before the destination module exists.
+	bool IsContainedRelativePath(const FString& RelativePath)
+	{
+		FString Path = RelativePath;
+		FPaths::NormalizeFilename(Path);
+		return FPaths::IsRelative(Path) && FPaths::CollapseRelativeDirectories(Path);
+	}
+
+	// Strips everything up to and including the first FolderName directory (e.g. "Content") from Path, if present.
+	FString ChopThroughFolder(const FString& Path, FStringView FolderName)
+	{
+		const FString Prefix = FString(FolderName) + TEXT("/");
+		if (Path.StartsWith(Prefix))
+		{
+			return Path.RightChop(Prefix.Len());
+		}
+
+		const FString Infix = TEXT("/") + Prefix;
+		const int32 FolderIndex = Path.Find(Infix);
+		return FolderIndex != INDEX_NONE ? Path.RightChop(FolderIndex + Infix.Len()) : Path;
+	}
+
+	bool IsSourcePath(const FString& Path)
+	{
+		return Path.StartsWith(TEXT("Source/")) || Path.Contains(TEXT("/Source/"));
+	}
+
+	bool IsConfigPath(const FString& Path)
+	{
+		return Path.StartsWith(TEXT("Config/")) || Path.Contains(TEXT("/Config/"));
+	}
+
+	// Media and manifest files don't get written out as part of the install
+	bool IsIgnoredPath(const FString& Path)
+	{
+		return Path.Contains(TEXT("manifest.json")) || Path.StartsWith(TEXT("Media/")) || Path.Contains(TEXT("/Media/"));
+	}
+
+	// Returns true if Path, or any directory between it and Root, is a symlink or other reparse point, which would let a
+	// lexically contained path resolve outside Root.
+	bool HasSymlinkUnderRoot(const FString& Path, const FString& Root)
+	{
+		FString FullRoot = FPaths::ConvertRelativePathToFull(Root);
+		if (FullRoot.EndsWith(TEXT("/")))
+		{
+			FullRoot.LeftChopInline(1, EAllowShrinking::No);
+		}
+
+		FString Current = FPaths::ConvertRelativePathToFull(Path);
+		while (Current.Len() > FullRoot.Len() && FPaths::IsUnderDirectory(Current, FullRoot))
+		{
+			if (IFileManager::Get().IsSymlink(*Current))
+			{
+				return true;
+			}
+			Current = FPaths::GetPath(Current);
+		}
+		return false;
+	}
+
+	// Strips what Windows ignores when resolving a path component, so checks see the name the file system will create:
+	// anything from a ':' ("name:stream" is a stream of "name", and "name::$DATA" is its main contents) and trailing dots
+	// and spaces.
+	FString GetFileSystemComponentName(const FString& Component)
+	{
+		FString Name = Component;
+		int32 ColonIndex = INDEX_NONE;
+		if (Name.FindChar(TEXT(':'), ColonIndex))
+		{
+			Name.LeftInline(ColonIndex, EAllowShrinking::No);
+		}
+		while (Name.EndsWith(TEXT(" ")) || Name.EndsWith(TEXT(".")))
+		{
+			Name.LeftChopInline(1, EAllowShrinking::No);
+		}
+		return Name;
+	}
+
+	// Checks every component of RelativeDestFilename rather than only its last one: "." and ".." components collapse when the
+	// path is resolved, so "script.py/." or "script.py/x/.." is written as "script.py".
+	bool HasPythonExtension(const FString& RelativeDestFilename)
+	{
+		static const TCHAR* PythonExtensions[] = { TEXT("py"), TEXT("pyc"), TEXT("pyo"), TEXT("pyd"), TEXT("pyw"), TEXT("pyz"), TEXT("pth") };
+		FString Path = RelativeDestFilename;
+		FPaths::NormalizeFilename(Path);
+		TArray<FString> Components;
+		Path.ParseIntoArray(Components, TEXT("/"));
+		for (const FString& Component : Components)
+		{
+			const FString Extension = FPaths::GetExtension(GetFileSystemComponentName(Component));
+			for (const TCHAR* PythonExtension : PythonExtensions)
+			{
+				if (Extension.Equals(PythonExtension, ESearchCase::IgnoreCase))
+				{
+					return true;
+				}
+			}
+		}
+		return false;
+	}
+
+	// Source entries and additional files are full or pack-relative paths; only the part written under the module's
+	// source folder is checked, so engine-root folders cannot match.
+	bool IsPythonSourceFile(const FString& Filename)
+	{
+		return HasPythonExtension(ChopThroughFolder(Filename, TEXTVIEW("Source")));
+	}
+
+	// Python files anywhere, plus anything under Content/Python since the Python plugin puts that folder (and its
+	// site-packages) on sys.path and runs its init_unreal.py at startup.
+	bool IsPythonDestination(const FString& RelativeDestFilename, const FString& ContentDestinationRoot)
+	{
+		if (HasPythonExtension(RelativeDestFilename))
+		{
+			return true;
+		}
+
+		if (!IsContainedRelativePath(RelativeDestFilename))
+		{
+			return false;
+		}
+
+		FString ContentDir = FPaths::ConvertRelativePathToFull(FPaths::ProjectContentDir());
+		ContentDir.RemoveFromEnd(TEXT("/"));
+		const FString FullDestFilename = FPaths::ConvertRelativePathToFull(ContentDestinationRoot / RelativeDestFilename);
+		if (!FPaths::IsUnderDirectory(FullDestFilename, ContentDir))
+		{
+			return false;
+		}
+
+		const FString RelativeToContent = FullDestFilename.RightChop(ContentDir.Len() + 1);
+		int32 SlashIndex = INDEX_NONE;
+		if (!RelativeToContent.FindChar(TEXT('/'), SlashIndex))
+		{
+			return false;
+		}
+
+		// Match the top-level folder the way the file system resolves it: case-insensitively (Windows, default macOS, and the
+		// Unix file layer's case mapping), ignoring what Windows strips, and by its on-disk name, which also resolves Windows
+		// 8.3 short names such as PYTHON~1.
+		const FString TopLevelFolder = RelativeToContent.Left(SlashIndex);
+		if (GetFileSystemComponentName(TopLevelFolder).Equals(TEXT("Python"), ESearchCase::IgnoreCase))
+		{
+			return true;
+		}
+
+		IFileManager& FileManager = IFileManager::Get();
+		return FileManager.GetFilenameOnDisk(*(ContentDir / TopLevelFolder))
+			.Equals(FileManager.GetFilenameOnDisk(*(ContentDir / TEXT("Python"))), ESearchCase::IgnoreCase);
+	}
+
+	// Asks the user to trust a pack before gated files are written. PromptFormat takes {0} pack name, {1} file count, {2} file list.
+	bool ConfirmTrustedImport(const FText& PromptFormat, FName PackName, const TArray<FString>& Files)
+	{
+		constexpr int32 MaxListed = 10;
+		TStringBuilder<512> FileList;
+		const int32 NumToList = FMath::Min(Files.Num(), MaxListed);
+		for (int32 Index = 0; Index < NumToList; ++Index)
+		{
+			FileList.Appendf(TEXT("\n    %s"), *Files[Index]);
+		}
+		if (Files.Num() > MaxListed)
+		{
+			FileList.Appendf(TEXT("\n    ... and %d more"), Files.Num() - MaxListed);
+		}
+
+		const FText WarningText = FText::Format(PromptFormat, FText::FromName(PackName), FText::AsNumber(Files.Num()), FText::FromString(FileList.ToString()));
+		return FMessageDialog::Open(EAppMsgType::YesNo, EAppReturnType::No, WarningText) == EAppReturnType::Yes;
+	}
+
 	struct FPackConfigParameters
 	{
 		FPackConfigParameters()
 			: bContainsSource(false)
 			, bCompileSource(false)
+			, bContainsPython(false)
 		{
 		}
 
 		uint8 bContainsSource:1;
 		uint8 bCompileSource:1;
+		uint8 bContainsPython:1;
 		FString GameName;
 		FString InstallMessage;
 		TArray<FString> AdditionalFilesToAdd;
+		// AdditionalFilesToAdd entries rejected because they resolve outside the engine root or through a symlink
+		TArray<FString> UnsafeAdditionalFiles;
 	};
 
-	// Takes a string that represents the contents of a config file and sets up the supported config properties based on it
-	// Currently we support Action and Axis Mappings and a GameName (for setting up redirects)
-	void ProcessPackConfig(const FString& ConfigString, FPackConfigParameters& ConfigParameters)
+	// Applies the Action and Axis Mappings from a pack config to the project input settings, saving the default config.
+	void ApplyPackInputSettings(const FString& ConfigString)
 	{
 		FConfigFile PackConfig;
-		PackConfig.ProcessInputFileContents(ConfigString, TEXT("Unknown (see PackFactoryHelper::ProcessPackConfig)"));
+		PackConfig.ProcessInputFileContents(ConfigString, TEXT("Unknown (see PackFactoryHelper::ApplyPackInputSettings)"));
 
 		// Input Settings
 		static FArrayProperty* ActionMappingsProp = FindFieldChecked<FArrayProperty>(UInputSettings::StaticClass(), UInputSettings::GetActionMappingsPropertyName());
@@ -348,6 +542,15 @@ namespace PackFactoryHelper
 				InputSettingsCDO->TryUpdateDefaultConfigFile();
 			}
 		}
+	}
+
+	// Takes a string that represents the contents of a config file and sets up the supported config properties based on it.
+	// Currently we support a GameName (for setting up redirects), additional files and feature pack settings.
+	// Has no side effects outside of ConfigParameters; input settings are applied separately by ApplyPackInputSettings.
+	void ProcessPackConfig(const FString& ConfigString, FPackConfigParameters& ConfigParameters)
+	{
+		FConfigFile PackConfig;
+		PackConfig.ProcessInputFileContents(ConfigString, TEXT("Unknown (see PackFactoryHelper::ProcessPackConfig)"));
 
 		const FConfigSection* RedirectsSection = PackConfig.FindSection("Redirects");
 		if (RedirectsSection)
@@ -361,25 +564,42 @@ namespace PackFactoryHelper
 		const FConfigSection* AdditionalFilesSection = PackConfig.FindSection("AdditionalFilesToAdd");
 		if (AdditionalFilesSection)
 		{
+			const FString FullRootDir = FPaths::ConvertRelativePathToFull(FPaths::RootDir());
 			for (auto FilePair : *AdditionalFilesSection)
 			{
 				if (FilePair.Key.ToString().Contains("Files"))
 				{
 					FString Filename = FPaths::GetCleanFilename(FilePair.Value.GetValue());
 					FString Directory = FPaths::RootDir() / FPaths::GetPath(FilePair.Value.GetValue());
+					if (!FPaths::IsUnderDirectory(Directory, FullRootDir))
+					{
+						ConfigParameters.UnsafeAdditionalFiles.Add(FilePair.Value.GetValue());
+						continue;
+					}
 					FPaths::MakeStandardFilename(Directory);
 					FPakFile::MakeDirectoryFromPath(Directory);
 
+					TArray<FString> FoundFiles;
 					if (Filename.Contains(TEXT("*")))
 					{
-						TArray<FString> FoundFiles;
 						IFileManager::Get().FindFilesRecursive(FoundFiles, *Directory, *Filename, true, false);
-						ConfigParameters.AdditionalFilesToAdd.Append(FoundFiles);
-						
 					}
 					else
 					{
-						ConfigParameters.AdditionalFilesToAdd.Add(Directory / Filename);
+						FoundFiles.Add(Directory / Filename);
+					}
+
+					// The recursive search follows linked directories, so every result is checked, not just Directory
+					for (FString& FoundFile : FoundFiles)
+					{
+						if (!FPaths::IsUnderDirectory(FoundFile, FullRootDir) || PackFactoryHelper::HasSymlinkUnderRoot(FoundFile, FullRootDir))
+						{
+							ConfigParameters.UnsafeAdditionalFiles.Add(MoveTemp(FoundFile));
+						}
+						else
+						{
+							ConfigParameters.AdditionalFilesToAdd.Add(MoveTemp(FoundFile));
+						}
 					}
 				}
 			}
@@ -424,6 +644,10 @@ UObject* UPackFactory::FactoryCreateBinary
 		static FString ContentFolder(TEXT("/Content/"));
 		FString ContentDestinationRoot = FPaths::ConvertRelativePathToFull(FPaths::ProjectContentDir());
 
+		// Unless PackFactory.QuarantineUnsafePaths is set, any destination escaping its target folder rejects the whole pack
+		// before anything is written.
+		TArray<FString> UnsafeDestinations;
+
 		const int32 ChopIndex = PakFile.GetMountPoint().Find(ContentFolder);
 		if (ChopIndex != INDEX_NONE)
 		{
@@ -435,10 +659,14 @@ UObject* UPackFactory::FactoryCreateBinary
 			}
 			else
 			{
+				UnsafeDestinations.Add(PakFile.GetMountPoint());
 				ContentDestinationRoot /= TEXT("Quarantined");
-				FMessageLog("AssetTools").Error(FText::Format(
-					NSLOCTEXT("PackFactory", "MountPointPathTraversalDetected", "Path traversal detected for mount point \"{0}\": \"{1}\" is outside the content folder. Quarantined to \"{2}\"."),
-					FText::FromString(PakFile.GetMountPoint()), FText::FromString(NewDestinationRoot), FText::FromString(ContentDestinationRoot)));
+				if (PackFactoryHelper::GQuarantineUnsafePaths)
+				{
+					FMessageLog("AssetTools").Error(FText::Format(
+						NSLOCTEXT("PackFactory", "MountPointPathTraversalDetected", "Path traversal detected for mount point \"{0}\": \"{1}\" is outside the content folder. Quarantined to \"{2}\"."),
+						FText::FromString(PakFile.GetMountPoint()), FText::FromString(NewDestinationRoot), FText::FromString(ContentDestinationRoot)));
+				}
 			}
 		}
 
@@ -455,12 +683,40 @@ UObject* UPackFactory::FactoryCreateBinary
 		TArray<FString> WrittenFiles;
 		TArray<FString> WrittenSourceFiles;
 
-		// Process the config files and identify if we have source files
+		TArray<FString> ConfigStrings;
+		TArray<FString> SourceFilesToWrite;
+		TArray<FString> PythonFilesToWrite;
+
+		auto ValidateDestination = [&UnsafeDestinations, &SourceFilesToWrite, &PythonFilesToWrite, &ContentDestinationRoot](const FString& Filename)
+		{
+			const bool bIsSource = PackFactoryHelper::IsSourcePath(Filename);
+			const FString RelativeDestFilename = PackFactoryHelper::ChopThroughFolder(Filename, bIsSource ? TEXTVIEW("Source") : TEXTVIEW("Content"));
+			if (!PackFactoryHelper::IsContainedRelativePath(RelativeDestFilename))
+			{
+				UnsafeDestinations.Add(Filename);
+			}
+
+			if (bIsSource)
+			{
+				SourceFilesToWrite.Add(Filename);
+			}
+
+			// Python under Source needs both gates
+			const bool bIsPython = bIsSource
+				? PackFactoryHelper::HasPythonExtension(RelativeDestFilename)
+				: PackFactoryHelper::IsPythonDestination(RelativeDestFilename, ContentDestinationRoot);
+			if (bIsPython)
+			{
+				PythonFilesToWrite.Add(Filename);
+			}
+		};
+
+		// Process the config files, validate every destination and identify gated (source and Python) files, all before writing anything
 		for (FPakFile::FPakEntryIterator It(PakFile); It; ++It)
 		{
 			const FString* EntryFilename = It.TryGetFilename();
 			check(EntryFilename);
-			if (EntryFilename->StartsWith(TEXT("Config/")) || EntryFilename->Contains(TEXT("/Config/")))
+			if (PackFactoryHelper::IsConfigPath(*EntryFilename))
 			{
 				const FPakEntry& Entry = It.Info();
 				PakReader.Seek(Entry.Offset);
@@ -472,6 +728,7 @@ UObject* UPackFactory::FactoryCreateBinary
 					FString ConfigString;
 					PackFactoryHelper::ExtractFileToString(Entry, PakReader, CopyBuffer, PersistentCompressionBuffer, ConfigString, PakFile);
 					PackFactoryHelper::ProcessPackConfig(ConfigString, ConfigParameters);
+					ConfigStrings.Add(MoveTemp(ConfigString));
 				}
 				else
 				{
@@ -479,61 +736,89 @@ UObject* UPackFactory::FactoryCreateBinary
 					ErrorCount++;
 				}
 			}
-			else if (EntryFilename->StartsWith(TEXT("Source/")) || EntryFilename->Contains(TEXT("/Source/")))
+			else if (!PackFactoryHelper::IsIgnoredPath(*EntryFilename))
 			{
-				ConfigParameters.bContainsSource = true;
-				// Use written source file list to present to information to user prior to actually writing the files
-				WrittenSourceFiles.Add(*EntryFilename);
+				ValidateDestination(*EntryFilename);
 			}
 		}
 		for (const FString& File : ConfigParameters.AdditionalFilesToAdd)
 		{
-			if (File.StartsWith(TEXT("Source/")) || File.Contains(TEXT("/Source/")))
+			ValidateDestination(File);
+		}
+		for (const FString& File : ConfigParameters.UnsafeAdditionalFiles)
+		{
+			UE_LOGF(LogPackFactory, Error, "Additional file \"%ls\" is outside the engine root or reached through a symlink, and will not be copied.", *File);
+		}
+		UnsafeDestinations.Append(ConfigParameters.UnsafeAdditionalFiles);
+
+		if (UnsafeDestinations.Num() > 0 && !PackFactoryHelper::GQuarantineUnsafePaths)
+		{
+			for (const FString& UnsafeDestination : UnsafeDestinations)
 			{
-				ConfigParameters.bContainsSource = true;
-				WrittenSourceFiles.Add(File);
+				UE_LOGF(LogPackFactory, Error, "Path traversal detected for \"%ls\": destination is outside its target folder.", *UnsafeDestination);
+			}
+			FMessageLog("AssetTools").Error(FText::Format(
+				NSLOCTEXT("PackFactory", "PackRejectedPathTraversal", "Import of \"{0}\" rejected: {1} path(s) resolve outside their target folder (first: \"{2}\"). No files were written."),
+				FText::FromName(Name), FText::AsNumber(UnsafeDestinations.Num()), FText::FromString(UnsafeDestinations[0])));
+			return nullptr;
+		}
+
+		if (PythonFilesToWrite.Num() > 0)
+		{
+			if (!PackFactoryHelper::GAllowPythonImport)
+			{
+				UE_LOGF(LogPackFactory, Warning,
+					"Pack \"%ls\" contains Python files, but PackFactory.AllowPythonImport is disabled. Python entries will be skipped.",
+					*Name.ToString());
+			}
+			else if (PackFactoryHelper::ConfirmTrustedImport(
+				NSLOCTEXT("PackFactory", "PythonImportConfirmPrompt",
+					"The .upack \"{0}\" contains {1} Python file(s) that will be written into your project. Python in the project Content/Python folder runs automatically when the editor starts. Only proceed if you trust the origin of this pack.\n\nFiles to be written:{2}\n\nAllow these Python files to be written into the project?"),
+				Name, PythonFilesToWrite))
+			{
+				ConfigParameters.bContainsPython = true;
+			}
+			else
+			{
+				UE_LOGF(LogPackFactory, Warning,
+					"User declined Python import for pack \"%ls\". Python entries skipped.",
+					*Name.ToString());
 			}
 		}
 
-		if (ConfigParameters.bContainsSource)
+		// Python under Source needs both gates; with Python declined, those files will not be written and must not
+		// count toward the source prompt or trigger source project setup.
+		if (!ConfigParameters.bContainsPython)
+		{
+			SourceFilesToWrite.RemoveAll([](const FString& File) { return PackFactoryHelper::IsPythonSourceFile(File); });
+		}
+
+		if (SourceFilesToWrite.Num() > 0)
 		{
 			if (!PackFactoryHelper::GAllowSourceCodeImport)
 			{
 				UE_LOGF(LogPackFactory, Warning,
 					"Pack \"%ls\" contains C++ source files, but PackFactory.AllowSourceCodeImport is disabled. Source entries will be skipped.",
 					*Name.ToString());
-				ConfigParameters.bContainsSource = false;
+			}
+			else if (PackFactoryHelper::ConfirmTrustedImport(
+				NSLOCTEXT("PackFactory", "SourceImportConfirmPrompt",
+					"The .upack \"{0}\" contains {1} C++ source file(s) that will be written into your project. Only proceed if you trust the origin of this pack.\n\nFiles to be written:{2}\n\nAllow these source files to be written into the project?"),
+				Name, SourceFilesToWrite))
+			{
+				ConfigParameters.bContainsSource = true;
 			}
 			else
 			{
-				constexpr int32 MaxListed = 10;
-				TStringBuilder<512> SourceList;
-				const int32 NumToList = FMath::Min(WrittenSourceFiles.Num(), MaxListed);
-				for (int32 Index = 0; Index < NumToList; ++Index)
-				{
-					SourceList.Appendf(TEXT("\n    %s"), *WrittenSourceFiles[Index]);
-				}
-				if (WrittenSourceFiles.Num() > MaxListed)
-				{
-					SourceList.Appendf(TEXT("\n    ... and %d more"), WrittenSourceFiles.Num() - MaxListed);
-				}
-
-				const FText WarningText = FText::Format(
-					NSLOCTEXT("PackFactory", "SourceImportConfirmPrompt",
-						"The .upack \"{0}\" contains {1} C++ source file(s) that will be written into your project. Only proceed if you trust the origin of this pack.\n\nFiles to be written:{2}\n\nAllow these source files to be written into the project?"),
-					FText::FromName(Name),
-					FText::AsNumber(WrittenSourceFiles.Num()),
-					FText::FromString(SourceList.ToString()));
-
-				if (FMessageDialog::Open(EAppMsgType::YesNo, EAppReturnType::No, WarningText) != EAppReturnType::Yes)
-				{
-					UE_LOGF(LogPackFactory, Warning,
-						"User declined source-code import for pack \"%ls\". Source entries skipped.",
-						*Name.ToString());
-					ConfigParameters.bContainsSource = false;
-				}
+				UE_LOGF(LogPackFactory, Warning,
+					"User declined source-code import for pack \"%ls\". Source entries skipped.",
+					*Name.ToString());
 			}
-			WrittenSourceFiles.Empty();
+		}
+
+		for (const FString& ConfigString : ConfigStrings)
+		{
+			PackFactoryHelper::ApplyPackInputSettings(ConfigString);
 		}
 
 		bool bProjectHadSourceFiles = false;
@@ -615,13 +900,7 @@ UObject* UPackFactory::FactoryCreateBinary
 			const FString* EntryFilename = It.TryGetFilename();
 			check(EntryFilename);
 			// config files already handled
-			if (EntryFilename->StartsWith(TEXT("Config/")) || EntryFilename->Contains(TEXT("/Config/")))
-			{
-				continue;
-			}
-
-			// Media and manifest files don't get written out as part of the install
-			if (EntryFilename->Contains(TEXT("manifest.json")) || EntryFilename->StartsWith(TEXT("Media/")) || EntryFilename->Contains(TEXT("/Media/")))
+			if (PackFactoryHelper::IsConfigPath(*EntryFilename) || PackFactoryHelper::IsIgnoredPath(*EntryFilename))
 			{
 				continue;
 			}
@@ -633,12 +912,19 @@ UObject* UPackFactory::FactoryCreateBinary
 
 			if (EntryInfo.IndexDataEquals(Entry))
 			{
-				if (EntryFilename->StartsWith(TEXT("Source/")) || EntryFilename->Contains(TEXT("/Source/")))
+				if (PackFactoryHelper::IsSourcePath(*EntryFilename))
 				{
 					// if config parameter "contains source" flag is off at this point, source extraction has been denied, so skip entry
 					if (!ConfigParameters.bContainsSource)
 					{
 						UE_LOGF(LogPackFactory, Log, "Skipping source entry \"%ls\": source extraction disabled.", **EntryFilename);
+						++SkipCount;
+						continue;
+					}
+
+					if (!ConfigParameters.bContainsPython && PackFactoryHelper::IsPythonSourceFile(*EntryFilename))
+					{
+						UE_LOGF(LogPackFactory, Log, "Skipping Python entry \"%ls\": Python extraction disabled.", **EntryFilename);
 						++SkipCount;
 						continue;
 					}
@@ -650,21 +936,7 @@ UObject* UPackFactory::FactoryCreateBinary
 						continue;
 					}
 
-					FString DestFilename = *EntryFilename;
-					if (DestFilename.StartsWith(TEXT("Source/")))
-					{
-						DestFilename.RightChopInline(7, EAllowShrinking::No);
-					}
-					else
-					{
-						const int32 SourceIndex = DestFilename.Find(TEXT("/Source/"));
-						if (SourceIndex != INDEX_NONE)
-						{
-							DestFilename.RightChopInline(SourceIndex + 8, EAllowShrinking::No);
-						}
-					}
-
-					DestFilename = PackFactoryHelper::MakeSafeDestPath(NormalizedSourceRoot, DestFilename, *EntryFilename);
+					const FString DestFilename = PackFactoryHelper::MakeSafeDestPath(NormalizedSourceRoot, PackFactoryHelper::ChopThroughFolder(*EntryFilename, TEXTVIEW("Source")), *EntryFilename);
 					UE_LOGF(LogPackFactory, Log, "%ls (%lld) -> %ls", **EntryFilename, Entry.Size, *DestFilename);
 
 					FString SourceContents;
@@ -692,20 +964,15 @@ UObject* UPackFactory::FactoryCreateBinary
 				}
 				else
 				{
-					FString DestFilename = *EntryFilename;
-					if (DestFilename.StartsWith(TEXT("Content/")))
+					const FString RelativeDestFilename = PackFactoryHelper::ChopThroughFolder(*EntryFilename, TEXTVIEW("Content"));
+					if (!ConfigParameters.bContainsPython && PackFactoryHelper::IsPythonDestination(RelativeDestFilename, ContentDestinationRoot))
 					{
-						DestFilename.RightChopInline(8, EAllowShrinking::No);
+						UE_LOGF(LogPackFactory, Log, "Skipping Python entry \"%ls\": Python extraction disabled.", **EntryFilename);
+						++SkipCount;
+						continue;
 					}
-					else
-					{
-						const int32 ContentIndex = DestFilename.Find(ContentFolder);
-						if (ContentIndex != INDEX_NONE)
-						{
-							DestFilename.RightChopInline(ContentIndex + 9, EAllowShrinking::No);
-						}
-					}
-					DestFilename = PackFactoryHelper::MakeSafeDestPath(ContentDestinationRoot, DestFilename, *EntryFilename);
+
+					const FString DestFilename = PackFactoryHelper::MakeSafeDestPath(ContentDestinationRoot, RelativeDestFilename, *EntryFilename);
 					UE_LOGF(LogPackFactory, Log, "%ls (%lld) -> %ls", **EntryFilename, Entry.Size, *DestFilename);
 
 					TUniquePtr<FArchive> FileHandle(IFileManager::Get().CreateFileWriter(*DestFilename));
@@ -735,12 +1002,19 @@ UObject* UPackFactory::FactoryCreateBinary
 
 			for (const FString& FileToCopy : ConfigParameters.AdditionalFilesToAdd)
 			{
-				if (FileToCopy.StartsWith(TEXT("Source/")) || FileToCopy.Contains(TEXT("/Source/")))
+				if (PackFactoryHelper::IsSourcePath(FileToCopy))
 				{
 					// if config parameter "contains source" flag is off at this point, source extraction has been denied, so skip entry
 					if (!ConfigParameters.bContainsSource)
 					{
 						UE_LOGF(LogPackFactory, Log, "Skipping source file \"%ls\": source extraction disabled.", *FileToCopy);
+						++SkipCount;
+						continue;
+					}
+
+					if (!ConfigParameters.bContainsPython && PackFactoryHelper::IsPythonSourceFile(FileToCopy))
+					{
+						UE_LOGF(LogPackFactory, Log, "Skipping Python file \"%ls\": Python extraction disabled.", *FileToCopy);
 						++SkipCount;
 						continue;
 					}
@@ -752,20 +1026,7 @@ UObject* UPackFactory::FactoryCreateBinary
 						continue;
 					}
 
-					FString DestFilename = FileToCopy;
-					if (DestFilename.StartsWith(TEXT("Source/")))
-					{
-						DestFilename.RightChopInline(7, EAllowShrinking::No);
-					}
-					else 
-					{
-						const int32 SourceIndex = DestFilename.Find(TEXT("/Source/"));
-						if (SourceIndex != INDEX_NONE)
-						{
-							DestFilename.RightChopInline(SourceIndex + 8, EAllowShrinking::No);
-						}
-					}
-					DestFilename = PackFactoryHelper::MakeSafeDestPath(NormalizedSourceRoot, DestFilename, FileToCopy);
+					const FString DestFilename = PackFactoryHelper::MakeSafeDestPath(NormalizedSourceRoot, PackFactoryHelper::ChopThroughFolder(FileToCopy, TEXTVIEW("Source")), FileToCopy);
 
 					FString DestDirectory = FPaths::GetPath(DestFilename);
 
@@ -804,20 +1065,15 @@ UObject* UPackFactory::FactoryCreateBinary
 				}
 				else
 				{
-					FString DestFilename = FileToCopy;
-					if (DestFilename.StartsWith(TEXT("Content/")))
+					const FString RelativeDestFilename = PackFactoryHelper::ChopThroughFolder(FileToCopy, TEXTVIEW("Content"));
+					if (!ConfigParameters.bContainsPython && PackFactoryHelper::IsPythonDestination(RelativeDestFilename, ContentDestinationRoot))
 					{
-						DestFilename.RightChopInline(8, EAllowShrinking::No);
+						UE_LOGF(LogPackFactory, Log, "Skipping Python file \"%ls\": Python extraction disabled.", *FileToCopy);
+						++SkipCount;
+						continue;
 					}
-					else
-					{
-						const int32 ContentIndex = DestFilename.Find(ContentFolder);
-						if (ContentIndex != INDEX_NONE)
-						{
-							DestFilename.RightChopInline(ContentIndex + 9, EAllowShrinking::No);
-						}
-					}
-					DestFilename = PackFactoryHelper::MakeSafeDestPath(ContentDestinationRoot, DestFilename, FileToCopy);
+
+					const FString DestFilename = PackFactoryHelper::MakeSafeDestPath(ContentDestinationRoot, RelativeDestFilename, FileToCopy);
 
 					FString DestDirectory = FPaths::GetPath(DestFilename);
 

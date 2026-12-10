@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "MetaHumanCalibrationBatchLibrary.h"
 #include "MetaHumanCalibrationGeneratorConfig.h"
@@ -567,8 +568,9 @@ bool FConstructOptions_AOI_EmptyImageSequenceDir::RunTest(const FString& Paramet
 	UFootageCaptureData* CD = MakeEmptyCaptureData();
 	CD->ImageSequences.Add(Source);
 
-	// GetImageSequenceInfoFromAsset will fail  - expect a warning.
+	// GetImageSequenceInfoFromAsset will fail  - expect a warning, after the one for the empty directory.
 	AddExpectedError(TEXT("Failed to get image sequence info"), EAutomationExpectedErrorFlags::Contains);
+	AddExpectedError(TEXT("No image files found in"), EAutomationExpectedErrorFlags::Contains);
 
 	UMetaHumanCalibrationGeneratorOptions* Options =
 		UMetaHumanCalibrationBatchLibrary::ConstructDefaultOptionsForCaptureData(CD);

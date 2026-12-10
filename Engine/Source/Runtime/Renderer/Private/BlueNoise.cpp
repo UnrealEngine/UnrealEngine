@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 	BlueNoise.cpp: Resources for Blue-Noise vectors on the GPU.
@@ -78,10 +79,12 @@ FBlueNoise GetBlueNoiseGlobalParameters()
 	return Out;
 }
 
-FBlueNoiseParameters GetBlueNoiseParametersForView()
+FBlueNoiseParameters GetBlueNoiseParametersWithFallbackTextures()
 {
 	FBlueNoiseParameters Out;
 	check(GEngine);
+
+	// This function explicitly does not use GSystemTextures as it may not have been initialised yet.
 
 	if (GEngine->BlueNoiseScalarTexture != nullptr && GEngine->BlueNoiseScalarTexture->GetResource() != nullptr)
 	{
@@ -89,9 +92,17 @@ FBlueNoiseParameters GetBlueNoiseParametersForView()
 	}
 	else
 	{
-		Out.ScalarTexture = GBlackVolumeTexture->TextureRHI.GetReference();
+		Out.ScalarTexture = GBlackTexture->TextureRHI.GetReference();
 	}
-	Out.Vec2Texture = GBlackVolumeTexture->TextureRHI.GetReference();
+
+	if (GEngine->BlueNoiseVec2Texture != nullptr && GEngine->BlueNoiseVec2Texture->GetResource() != nullptr)
+	{
+		Out.Vec2Texture = GEngine->BlueNoiseVec2Texture->GetResource()->TextureRHI;
+	}
+	else
+	{
+		Out.Vec2Texture = GBlackTexture->TextureRHI.GetReference();
+	}
 
 	FillUpBlueNoiseParametersFromTexture(Out);
 	return Out;

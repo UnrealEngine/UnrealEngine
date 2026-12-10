@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "ConversionUtils/DynamicMeshViaMeshDescriptionUtil.h"
 
@@ -44,6 +45,7 @@ void UE::Geometry::CommitDynamicMeshViaMeshDescription(
 {
 	FConversionToMeshDescriptionOptions ConversionOptions;
 	ConversionOptions.bSetPolyGroups = CommitInfo.bPolygroupsChanged;
+	ConversionOptions.bSetTriangleGroupsAsPolygons = CommitInfo.bWantPolygonTopology;
 	ConversionOptions.bUpdatePositions = CommitInfo.bPositionsChanged;
 	ConversionOptions.bUpdateNormals = CommitInfo.bNormalsChanged;
 	ConversionOptions.bUpdateTangents = CommitInfo.bTangentsChanged;

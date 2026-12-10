@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 	UObjectHash.cpp: Unreal object name hashes
@@ -708,9 +709,10 @@ public:
 	{
 	}
 
-	UE_AUTORTFM_NOAUTORTFM  // This is not safe to be called from a closed transaction.
 	void ShrinkMaps()
 	{
+		AutoRTFM::UnreachableIfClosed();
+
 		const EParallelForFlags BaseFlags = FTaskGraphInterface::IsRunning() ? EParallelForFlags::None : EParallelForFlags::ForceSingleThread;
 		double StartTime = FPlatformTime::Seconds();
 		constexpr int32 NumHashTables = UE_WITH_REMOTE_OBJECT_HANDLE ? 8 : 7;
@@ -2034,9 +2036,10 @@ bool ClassHasInstancesAsyncLoading(const UClass* ClassToLookFor)
 	return false;
 }
 
-UE_AUTORTFM_NOAUTORTFM  // This is not safe to be called from a closed transaction.
 void HashObject(UObjectBase* Object)
 {
+	AutoRTFM::UnreachableIfClosed();
+
 	FName Name = Object->GetFName();
 	if (!Name.IsNone())
 	{
@@ -2089,9 +2092,10 @@ void HashObject(UObjectBase* Object)
  *
  * @param	Object		Object to remove from the hash tables
  */
-UE_AUTORTFM_NOAUTORTFM  // This is not safe to be called from a closed transaction.
 void UnhashObject(UObjectBase* Object)
 {
+	AutoRTFM::UnreachableIfClosed();
+
 	FName Name = Object->GetFName();
 	if (!Name.IsNone())
 	{

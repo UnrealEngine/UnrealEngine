@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 #pragma once
 
 #include "Memory/MemoryFwd.h"
@@ -26,7 +27,4 @@ public:
 	virtual void ReleaseForStreaming(FRHIResourceReplaceBatcher& Batcher) = 0;
 	virtual void ReleaseBVHForStreaming(FRHIResourceReplaceBatcher& Batcher) = 0;
 	virtual void ReleaseBuffersForStreaming(FRHIResourceReplaceBatcher& Batcher) = 0;
-
-	UE_DEPRECATED(5.8, "Please specify EAsyncIOPriorityAndFlags")
-	virtual void IssueRequest(FBulkDataBatchRequest& Request, FIoBuffer& RequestBuffer, bool bBuffersOnly = false) = 0;
 };

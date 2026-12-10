@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "CoreMinimal.h"
 #include "FbxImporter.h"
@@ -242,6 +243,16 @@ FColor FFbxDataConverter::ConvertColor(FbxDouble3 Color)
 }
 
 FbxVector4 FFbxDataConverter::ConvertToFbxPos(FVector Vector)
+{
+	FbxVector4 Out;
+	Out[0] = Vector[0];
+	Out[1] = -Vector[1];
+	Out[2] = Vector[2];
+	
+	return Out;
+}
+
+FbxVector4 FFbxDataConverter::ConvertToFbxPos(FVector3f Vector)
 {
 	FbxVector4 Out;
 	Out[0] = Vector[0];

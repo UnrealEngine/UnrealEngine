@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Widgets/OutlinerIconWidget.h"
 
@@ -24,50 +25,47 @@ void UOutlinerIconWidgetFactory::RegisterWidgetConstructors(UE::Editor::DataStor
 		TColumn<FTypedElementClassTypeInfoColumn>() || TColumn<FTypedElementScriptStructTypeInfoColumn>());
 }
 
-const FSlateBrush* FOutlinerIconWidgetLogic::GetOverrideBadgeFirstLayer(const UE::Editor::DataStorage::ICoreProvider& Storage,
-	UE::Editor::DataStorage::RowHandle Row) const
+FOverrideBadgeStyle FOutlinerIconWidgetLogic::GetOverrideBadgeStyle(EOverriddenState State)
 {
-	switch (GetOverriddenState(Storage, Row))
+	switch (State)
 	{
 	case EOverriddenState::Added:
-		return FAppStyle::GetBrush("SceneOutliner.OverrideAddedBase");
+		return {
+			FAppStyle::GetBrush("SceneOutliner.OverrideAddedBase"),
+			FAppStyle::GetBrush("SceneOutliner.OverrideAdded")
+		};
 
 	case EOverriddenState::AllOverridden:
-		return FAppStyle::GetBrush("SceneOutliner.OverrideBase");
+		return {
+			FAppStyle::GetBrush("SceneOutliner.OverrideBase"),
+			FAppStyle::GetBrush("SceneOutliner.OverrideHere")
+		};
 
 	case EOverriddenState::HasOverrides:
 	case EOverriddenState::SubObjectsHasOverrides:
-		return FAppStyle::GetBrush("SceneOutliner.OverrideInsideBase");
+		return {
+			FAppStyle::GetBrush("SceneOutliner.OverrideInsideBase"),
+			FAppStyle::GetBrush("SceneOutliner.OverrideInside")
+		};
 
 	case EOverriddenState::NoOverrides:
-		// No icon for no overrides
-		break;
+	default:
+		return {};
 	}
+}
 
-	return FAppStyle::GetBrush("NoBrush");
+const FSlateBrush* FOutlinerIconWidgetLogic::GetOverrideBadgeFirstLayer(const UE::Editor::DataStorage::ICoreProvider& Storage,
+	UE::Editor::DataStorage::RowHandle Row) const
+{
+	const FSlateBrush* Brush = GetOverrideBadgeStyle(GetOverriddenState(Storage, Row)).Backdrop;
+	return Brush ? Brush : FAppStyle::GetBrush("NoBrush");
 }
 
 const FSlateBrush* FOutlinerIconWidgetLogic::GetOverrideBadgeSecondLayer(const UE::Editor::DataStorage::ICoreProvider& Storage,
 	UE::Editor::DataStorage::RowHandle Row) const
 {
-	switch (GetOverriddenState(Storage, Row))
-	{
-	case EOverriddenState::Added:
-		return FAppStyle::GetBrush("SceneOutliner.OverrideAdded");
-
-	case EOverriddenState::AllOverridden:
-		return FAppStyle::GetBrush("SceneOutliner.OverrideHere");
-
-	case EOverriddenState::HasOverrides:
-	case EOverriddenState::SubObjectsHasOverrides:
-		return FAppStyle::GetBrush("SceneOutliner.OverrideInside");
-
-	case EOverriddenState::NoOverrides:
-		// No icon for no overrides
-		break;
-	}
-
-	return FAppStyle::GetBrush("NoBrush");
+	const FSlateBrush* Brush = GetOverrideBadgeStyle(GetOverriddenState(Storage, Row)).Symbol;
+	return Brush ? Brush : FAppStyle::GetBrush("NoBrush");
 }
 
 FText FOutlinerIconWidgetLogic::GetOverrideTooltip(const UE::Editor::DataStorage::ICoreProvider& Storage,

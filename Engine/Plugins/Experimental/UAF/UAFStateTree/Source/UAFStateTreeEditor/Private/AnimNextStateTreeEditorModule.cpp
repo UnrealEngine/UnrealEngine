@@ -1,8 +1,13 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "AnimNextStateTreeEditorModule.h"
 
 #include "AnimNextStateTree.h"
+#include "StateTreeState.h"
+#include "StateTreeViewModel.h"
+#include "TimerManager.h"
+#include "UAFStateTreeNavigationRequest.h"
 #include "ContextObjectStore.h"
 #include "EditorModeManager.h"
 #include "StateTree.h"
@@ -10,6 +15,7 @@
 #include "IAnimNextEditorModule.h"
 #include "IWorkspaceEditor.h"
 #include "IWorkspaceEditorModule.h"
+#include "UAF/Viewport/UAFAnimNodeViewportController.h"
 #include "StateTreeEditorMode.h"
 #include "WorkspaceItemMenuContext.h"
 #include "Toolkits/AssetEditorToolkitMenuContext.h"
@@ -27,8 +33,9 @@
 #include "AnimNextStateTreeSchema.h"
 #include "StateTreeAssetCompilationHandler.h"
 #include "StateTreeEditorModule.h"
+#include "StateTreeEditorWorkspaceTabHost.h"
 #include "UAFStateTreeEditorSchema.h"
-#include "UAFAnimNodeEditor/Public/UAFAnimNodeDataFactory.h"
+#include "UAFAnimNodeEditor/Public/UAFAnimNodeDescFactory.h"
 #include "AnimNode/UAFStateTreeNode.h"
 
 #define LOCTEXT_NAMESPACE "AnimNextStateTreeEditorModule"
@@ -59,6 +66,25 @@ void FAnimNextStateTreeEditorModule::StartupModule()
 
 		FTabManager::FTab DebuggerTab(FTabId(UAssetEditorUISubsystem::TopRightTabID), ETabState::ClosedTab);
 		InLayoutExtender.ExtendLayout(FTabId(Workspace::WorkspaceTabs::BottomMiddleDocumentArea), ELayoutExtensionPosition::After, DebuggerTab);		
+		
+		auto StateCentricViewExtension = [](TSharedRef<FTabManager::FSplitter> InSplitter, TSharedRef<FTabManager::FLayoutNode> InSplitterChild)
+		{
+			for (TSharedRef<FTabManager::FLayoutNode> Child : InSplitter->GetChildNodes())
+			{
+				Child->SetLayoutSizeCoefficient(Child->GetSizeCoefficient() * 0.2f);
+			}
+
+			FTabManager::FTab StateCentricViewTab(FTabId(UE::StateTreeEditor::FWorkspaceTabHost::StateCentricViewTabId), ETabState::OpenedTab);
+
+			InSplitter->InsertAfter(InSplitterChild,
+				FTabManager::NewStack()
+				->SetHideTabWell(false)
+				->AddTab(StateCentricViewTab)
+				->SetSizeCoefficient(0.8f)
+			);
+		};
+
+		InLayoutExtender.ExtendSplitter(FTabId(Workspace::WorkspaceTabs::TopMiddleDocumentArea), ESplitterExtensionOrientation::ParentHorizontalSplitter, StateCentricViewExtension);
 	});
 
 	WorkspaceEditorModule.OnExtendToolMenuContext().AddLambda([](const TWeakPtr<Workspace::IWorkspaceEditor>& InWorkspaceEditor, FToolMenuContext& InContext)
@@ -182,6 +208,65 @@ void FAnimNextStateTreeEditorModule::StartupModule()
 	});
 	
 	WorkspaceEditorModule.RegisterObjectDocumentType(UAnimNextStateTree::StaticClass()->GetClassPathName(), StateTreeDocumentArgs);
+
+	// A state tree only runs through its anim node form; the trait graph its class implies renders nothing
+	WorkspaceEditorModule.RegisterViewportControllerFactory(UAnimNextStateTree::StaticClass(), []()
+	{
+		return MakeUnique<AnimNodeEditor::FUAFAnimNodeViewportController>();
+	});
+
+	Workspace::FDocumentSubObjectArgs StateSubObjectArgs;
+	StateSubObjectArgs.OnGetDocumentForSubObject = Workspace::FOnGetDocumentForSubObject::CreateLambda([](const UObject* InObject) -> UObject*
+	{
+		// Document object to open for an individual State is its owning StateTre
+		if (const UStateTreeState* State = Cast<UStateTreeState>(InObject))
+		{
+			return State->GetTypedOuter<UAnimNextStateTree>();
+		}
+		return nullptr;
+	});
+	StateSubObjectArgs.OnPostDocumentOpenedForSubObject = Workspace::FOnPostDocumentOpenedForSubObject::CreateLambda([](const Workspace::FWorkspaceEditorContext& InContext, TSharedRef<SWidget> InWidget, UObject* InObject)
+	{
+		// Handle workspace navigation for UAF state-trees directly, as StateTree editor itself has no knowledge of the Workspace Editor (and its navigation) at the moment
+
+		UStateTreeState* State = Cast<UStateTreeState>(InObject);
+		UStateTree* StateTree = State ? State->GetTypedOuter<UStateTree>() : nullptr;
+		UStateTreeEditingSubsystem* EditingSubsystem = GEditor ? GEditor->GetEditorSubsystem<UStateTreeEditingSubsystem>() : nullptr;
+		if (!State || !StateTree || !EditingSubsystem)
+		{
+			return;
+		}
+
+		const TSharedRef<FStateTreeViewModel> ViewModel = EditingSubsystem->FindOrAddViewModel(StateTree);
+
+		const FUAFStateTreeNavigationRequest* NavigationRequest = InContext.WorkspaceEditor->GetPendingNavigation<FUAFStateTreeNavigationRequest>();
+		if (NavigationRequest && NavigationRequest->NavigationObject.Get() == State)
+		{
+			const FPropertyBindingPath BindingPath = NavigationRequest->BindingPath;
+			InContext.WorkspaceEditor->ClearPendingNavigationRequest();
+
+			
+			ViewModel->SetSelection(State);
+
+			if (GEditor)
+			{
+				// Previous ::SetSelction call will update the DetailsView, which requires to be populated before ::BringBindingPathToFocus can be called, thus delay until next frame
+				const TWeakPtr<FStateTreeViewModel> WeakViewModel = ViewModel.ToWeakPtr();
+				GEditor->GetTimerManager()->SetTimerForNextTick(FTimerDelegate::CreateLambda([WeakViewModel, BindingPath]()
+				{
+					if (const TSharedPtr<FStateTreeViewModel> PinnedViewModel = WeakViewModel.Pin())
+					{
+						PinnedViewModel->BringBindingPathToFocus(BindingPath);
+					}
+				}));
+			}
+		}
+		else
+		{
+			ViewModel->SetSelection(State);
+		}
+	});
+	WorkspaceEditorModule.RegisterDocumentSubObjectType(UStateTreeState::StaticClass()->GetClassPathName(), StateSubObjectArgs);
 
 	class FStateTreeAssetOutlinerItemDetails : public Workspace::IWorkspaceOutlinerItemDetails
 	{
@@ -347,10 +432,10 @@ void FAnimNextStateTreeEditorModule::StartupModule()
 	StateTreeEditorModule.RegisterEditorDataClass(UStateTreeAnimNextSchema::StaticClass(), UAnimNextStateTreeTreeEditorData::StaticClass());
 	StateTreeEditorModule.RegisterEditorSchemaClass(UStateTreeAnimNextSchema::StaticClass(), UUAFStateTreeEditorSchema::StaticClass());
 
-	StateTreeClassPath = FUAFAnimNodeDataFactory::RegisterAsset<FUAFStateTreeNodeData, UAnimNextStateTree>(
+	StateTreeClassPath = FUAFAnimNodeDataFactory::RegisterAsset<FUAFStateTreeNodeDesc, UAnimNextStateTree>(
 	[](UAnimNextStateTree* StateTree)
 		{
-			FUAFStateTreeNodeData StateTreeNode;
+			FUAFStateTreeNodeDesc StateTreeNode;
 			StateTreeNode.SetStateTree(StateTree);
 			return StateTreeNode;
 		});
@@ -363,8 +448,10 @@ void FAnimNextStateTreeEditorModule::ShutdownModule()
 		if(Workspace::IWorkspaceEditorModule* WorkspaceEditorModule = FModuleManager::Get().GetModulePtr<Workspace::IWorkspaceEditorModule>("WorkspaceEditor"))
 		{
 				WorkspaceEditorModule->UnregisterObjectDocumentType(UAnimNextStateTree::StaticClass()->GetClassPathName());
+				WorkspaceEditorModule->UnregisterDocumentSubObjectType(UStateTreeState::StaticClass()->GetClassPathName());
 				WorkspaceEditorModule->UnregisterWorkspaceItemDetails(Workspace::FOutlinerItemDetailsId(FAnimNextStateTreeOutlinerData::StaticStruct()->GetFName()));
 				WorkspaceEditorModule->UnregisterWorkspaceItemDetails(Workspace::FOutlinerItemDetailsId(FAnimNextStateTreeStateOutlinerData::StaticStruct()->GetFName()));
+				WorkspaceEditorModule->UnregisterViewportControllerFactory(UAnimNextStateTree::StaticClass());
 		}
 	
 		if( Editor::IAnimNextEditorModule* AnimNextEditorModule = FModuleManager::Get().GetModulePtr<Editor::IAnimNextEditorModule>("UAFEditor"))

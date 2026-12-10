@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -137,7 +138,7 @@ namespace EXRSystemFlags
 /**
 * The Spectator Screen Mode controls what the non-vr video device displays on platforms that support one.
 * Not all modes are universal.
-* Modes SingleEyeCroppedToFill, Texture, and MirrorPlusTexture are supported on all.
+* Modes SingleEyeCroppedToFill, Texture, and TexturePlusEye are supported on all.
 */
 UENUM()
 enum class ESpectatorScreenMode : uint8

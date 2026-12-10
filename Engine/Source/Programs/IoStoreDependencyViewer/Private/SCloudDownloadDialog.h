@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -8,33 +9,11 @@
 #include "Widgets/Input/SCheckBox.h"
 #include "Widgets/Input/SComboBox.h"
 #include "Widgets/Input/SEditableTextBox.h"
+#include "IoStoreZenQuery.h"
 #include <atomic>
 
-/** Represents a cloud build */
-struct FCloudBuild
-{
-	FString BuildName;
-	FString BuildId;
-	FString Changelist;
-	FString BucketId;
-	FString Namespace;
-	FDateTime CreatedAt;
-	TArray<FString> Platforms;
-
-	FCloudBuild() = default;
-	FCloudBuild(const FString& InName, const FString& InBuildId, const FString& InCL, const FString& InBucket, const FString& InNamespace, const FDateTime& InDate)
-		: BuildName(InName), BuildId(InBuildId), Changelist(InCL), BucketId(InBucket), Namespace(InNamespace), CreatedAt(InDate) {}
-};
-
-/** Represents a namespace */
-struct FCloudNamespace
-{
-	FString Name;
-	TArray<FString> Buckets;
-
-	FCloudNamespace() = default;
-	FCloudNamespace(const FString& InName) : Name(InName) {}
-};
+// Type alias for convenience (FCloudBuild now lives in IoStoreZenQuery namespace)
+using FCloudBuild = IoStoreZenQuery::FCloudBuild;
 
 /**
  * Dialog for downloading builds from cloud storage
@@ -74,6 +53,9 @@ public:
 	/** Returns proxy URL */
 	FString GetProxyUrl() const { return ProxyUrl; }
 
+	/** Returns the user-specified crypto.json path (empty if user wants auto-search). */
+	FString GetCryptoJsonPath() const { return CryptoJsonPath; }
+
 private:
 	// Configuration reading
 	bool LoadCloudSettings();
@@ -90,6 +72,7 @@ private:
 	FReply OnDownloadClicked();
 	FReply OnCancelClicked();
 	FReply OnBrowseDirectoryClicked();
+	FReply OnBrowseCryptoJsonClicked();
 
 	// Dropdown callbacks
 	TSharedRef<SWidget> OnGenerateNamespaceWidget(TSharedPtr<FString> InItem);
@@ -113,7 +96,22 @@ private:
 	FText GetCurrentBuildText() const;
 
 	void OnDownloadDirectoryChanged(const FText& NewText);
+	void OnCryptoJsonPathChanged(const FText& NewText);
 	void OnBuildFilterTextChanged(const FText& NewText);
+
+	// Crypto.json status — drives the indicator next to the Crypto.json field.
+	enum class ECryptoStatus : uint8
+	{
+		NoBuildSelected,    // Can't search yet (no build picked) and user hasn't typed a path
+		FoundUserPath,      // User-specified path exists on disk
+		FoundSearchPath,    // No user path; search-paths preview found a match for the selected build
+		MissingUserPath,    // User typed a path but the file doesn't exist
+		NotFound,           // No user path and search-paths preview didn't find anything
+	};
+	void RefreshCryptoStatus();
+	FSlateColor GetCryptoStatusColor() const;
+	FText GetCryptoStatusText() const;
+	FText GetCryptoStatusTooltip() const;
 
 	// Helper functions for cascading dropdowns
 	void UpdateAvailableStreams();
@@ -149,6 +147,9 @@ private:
 	FString BuildFilterText;  // Regex filter for build names
 
 	FString DownloadDirectory;
+	// Optional user-specified crypto.json path. When set, this file is copied into each
+	// downloaded platform's Metadata dir. When empty, falls back to configured search paths.
+	FString CryptoJsonPath;
 	bool bDownloadInitiated = false;
 	bool bPartialDownloadUsed = false;
 	std::atomic<bool> bCancelRequested{false};  // Set when user clicks Cancel during download
@@ -161,6 +162,16 @@ private:
 	TSharedPtr<SComboBox<TSharedPtr<FCloudBuild>>> BuildComboBox;
 	TSharedPtr<SEditableTextBox> BuildFilterTextBox;
 	TSharedPtr<SEditableTextBox> DownloadDirectoryTextBox;
+	TSharedPtr<SEditableTextBox> CryptoJsonTextBox;
 	TSharedPtr<SCheckBox> UsePartialDownloadsCheckBox;
 	TSharedPtr<STextBlock> StatusTextBlock;
+
+	// Cached crypto status (refreshed when path/build/platform changes).
+	ECryptoStatus CryptoStatus = ECryptoStatus::NoBuildSelected;
+	FString CryptoStatusResolvedPath;  // The path that was matched (for tooltip), if any
+
+	// Set when a deferred RefreshCryptoStatus is scheduled (debounced text changes).
+	// FPaths::FileExists on a UNC crypto path can be slow per keystroke; debouncing
+	// 250ms after the last keystroke keeps typing responsive.
+	bool bCryptoStatusRefreshPending = false;
 };

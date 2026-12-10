@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Player/ImgMediaPlayer.h"
 
@@ -18,6 +19,7 @@
 #include "ImgMediaSource.h"
 #include "Loader/ImgMediaLoader.h"
 #include "MediaPlayer.h"
+#include "MediaPlayerPlaybackInfo.h"
 #include "MediaPlayerFacade.h"
 #include "MediaTexture.h"
 #include "MediaTextureTracker.h"
@@ -61,7 +63,7 @@ namespace
 		EventAttributes.Add(FAnalyticsEventAttribute(TEXT("ResolutionHeight"), FString::Printf(TEXT("%d"), Resolution.Y)));
 		EventAttributes.Add(FAnalyticsEventAttribute(TEXT("FrameRate"), Loader.GetSequenceFrameRate().ToPrettyText().ToString()));
 
-		FString FileExtension = FPaths::GetExtension(Loader.GetImagePath(0, 0));
+		FString FileExtension = FPaths::GetExtension(Loader.GetSourcePath());
 		EventAttributes.Add(FAnalyticsEventAttribute(TEXT("Format"), FileExtension));
 
 		const FString& LayerName = Loader.GetLayerName();
@@ -206,6 +208,13 @@ FVariant FImgMediaPlayer::GetMediaInfo(FName InfoName) const
 			Variant = TileNum;
 		}
 	}
+	else if (InfoName == UMediaPlayer::MediaInfoNameVideoDecoderProvider.Resolve())
+	{
+		if (Loader.IsValid() && Loader->IsReaderValid())
+		{
+			Variant = Loader->GetReader()->GetDecoderName();
+		}
+	}
 	// Delegate remaining queries to the reader (e.g., container metadata like timecode).
 	else if (Loader.IsValid() && Loader->IsReaderValid())
 	{
@@ -238,6 +247,55 @@ FString FImgMediaPlayer::GetStats() const
 	}
 
 	return StatsString;
+}
+
+
+void FImgMediaPlayer::GetPlaybackInfo(TArray<FMediaPlaybackInfoSection>& OutSections) const
+{
+#if IMGMEDIA_PLAYBACK_STATS
+	// The loader's worker writes the mip and tiling description while the sequence loads.
+	if (IsInitialized())
+	{
+		Loader->GetPlaybackInfo(OutSections.Emplace_GetRef(TEXT("ImgMedia")));
+	}
+#endif
+}
+
+
+uint32 FImgMediaPlayer::GetNumDroppedVideoSamples(bool bInClearToZero)
+{
+#if IMGMEDIA_PLAYBACK_STATS
+	if (IsInitialized())
+	{
+		return Loader->GetNumSkippedFrames(bInClearToZero);
+	}
+#endif
+	return 0;
+}
+
+
+IMediaTiledSequence* FImgMediaPlayer::GetTiledSequence()
+{
+	return this;
+}
+
+
+bool FImgMediaPlayer::GetSequenceInfo(int32 InTrackIndex, FMediaSequenceInfo& OutSequenceInfo) const
+{
+	if (!Loader.IsValid() || !IsInitialized() || (InTrackIndex != 0))
+	{
+		return false;
+	}
+
+	const TSharedPtr<FImgMediaTileVisibilityResolver, ESPMode::ThreadSafe>& Resolver = Loader->GetTileVisibilityResolver();
+	if (!Resolver.IsValid())
+	{
+		return false;
+	}
+
+	OutSequenceInfo = Resolver->GetSequenceInfo();
+
+	return true;
 }
 
 
@@ -808,8 +866,26 @@ IMediaSamples::EFetchBestSampleResult FImgMediaPlayer::FetchBestVideoSampleForTi
 
 	if (Loader.IsValid() && IsInitialized())
 	{
+		// Paused, the frame at the position, which is where the range starts. The facade widens a paused fetch
+		// to a whole display frame, and a display frame longer than a video frame would pick a later one.
+		// Blocking playback asks for exactly the range it wants shown, so it keeps it.
+
+		TRange<FMediaTimeStamp> FetchRange = TimeRange;
+
+		if ((CurrentRate == 0.0f) && !PlaybackIsBlocking && FetchRange.HasLowerBound() && FetchRange.HasUpperBound())
+		{
+			// Look one tick in: most frame starts are not whole ticks (1/30 s is 333333.3), so a position
+			// computed with rounding can sit one tick before the frame it means.
+			const FMediaTimeStamp Start = FetchRange.GetLowerBoundValue() + FTimespan(1);
+			if ((Start < FetchRange.GetUpperBoundValue()) && (Start.Time < CurrentDuration))
+			{
+				FetchRange.SetLowerBoundValue(Start);
+			}
+			FetchRange.SetUpperBoundValue(FMath::Min(FetchRange.GetUpperBoundValue(), FetchRange.GetLowerBoundValue() + FTimespan(1)));
+		}
+
 		// See if we have any samples in the specified time range.
-		SampleResult = Loader->FetchBestVideoSampleForTimeRange(TimeRange, OutSample, ShouldLoop, LastNonZeroRate);
+		SampleResult = Loader->FetchBestVideoSampleForTimeRange(FetchRange, OutSample, ShouldLoop, LastNonZeroRate);
 		Scheduler->TickInput(FTimespan::Zero(), FTimespan::MinValue());
 		if (SampleResult == IMediaSamples::EFetchBestSampleResult::Ok)
 		{
@@ -926,7 +1002,7 @@ bool FImgMediaPlayer::GetVideoTrackFormat(int32 TrackIndex, int32 FormatIndex, F
 	OutFormat.Dim = Loader->GetSequenceDim();
 	OutFormat.FrameRate = Loader->GetSequenceFrameRate().AsDecimal();
 	OutFormat.FrameRates = TRange<float>(OutFormat.FrameRate);
-	OutFormat.TypeName = TEXT("Image"); // @todo gmp: fix me (should be image type)
+	OutFormat.TypeName = Loader->GetSequenceFormat();
 
 	return true;
 }

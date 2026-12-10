@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "RetargetEditor/IKRetargetAnimInstance.h"
 #include "Animation/AnimStats.h"
@@ -180,3 +181,24 @@ FAnimInstanceProxy* UIKRetargetAnimInstance::CreateAnimInstanceProxy()
 	return new FIKRetargetAnimInstanceProxy(this, &PreviewPoseNode, &RetargetNode);
 }
 
+void UIKRetargetAnimInstance::PreUpdateAnimation(float DeltaSeconds)
+{
+	const bool bFixedTicking = RetargetNode.IKRetargeterAsset && RetargetNode.IKRetargeterAsset->bFixedTickingEnabled;
+	const float FixedDt = (bFixedTicking && bFixedTickRequested) ? GetFixedStepDeltaTime() : 0.0f;
+	const float dt = (!bFixedTicking) ? DeltaSeconds : FixedDt;
+	
+	Super::PreUpdateAnimation(dt);
+	
+	bFixedTickRequested = false;
+}
+
+float UIKRetargetAnimInstance::GetFixedStepDeltaTime()
+{
+	// HACK: But it looks to me like this is an oversight on the base UAnimSingleNodeInstance, should have a const version
+	if (const UAnimSequenceBase* SeqBase = Cast<UAnimSequenceBase>(GetCurrentAsset()))
+	{
+		return static_cast<float>(SeqBase->GetSamplingFrameRate().AsInterval());
+	}
+	// fallback for non-seqbase cases
+	return (1.0f / 30.f);
+}

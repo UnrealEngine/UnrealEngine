@@ -1,7 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Chaos/ChaosScene.h"
 
+#include "PhysicsSyncInsights.h"
 #include "Async/AsyncWork.h"
 #include "Async/ParallelFor.h"
 
@@ -384,6 +386,7 @@ void FChaosScene::StartFrame()
 			}
 		}
 	}
+	PHYS_SYNC_BOOKMARK(TEXT("PhysSync GT SimKickoff F:%" UINT64_FMT), GFrameCounter);
 }
 
 void FChaosScene::OnSyncBodies(Chaos::FPhysicsSolverBase* Solver)
@@ -448,7 +451,10 @@ void FChaosScene::SyncBodies(TSolver* Solver)
 {
 	DECLARE_SCOPE_CYCLE_COUNTER(TEXT("SyncBodies"),STAT_SyncBodies,STATGROUP_Physics);
 	CSV_SCOPED_TIMING_STAT_EXCLUSIVE(SyncBodies);
+	PHYS_SYNC_SCOPE("PhysSync_GT_SyncBodies");
+	PHYS_SYNC_BOOKMARK(TEXT("PhysSync GT SyncBodiesBegin F:%" UINT64_FMT), GFrameCounter);
 	OnSyncBodies(Solver);
+	PHYS_SYNC_BOOKMARK(TEXT("PhysSync GT SyncBodiesEnd F:%" UINT64_FMT), GFrameCounter);
 }
 
 // Accumulate all the AABBTree stats

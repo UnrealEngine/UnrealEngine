@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "TedsTypeInfoModule.h"
 
@@ -120,6 +121,29 @@ namespace UE::Editor::DataStorage::TypeInfo
 		ensure(TypeInfoFactory);
 
 		TypeInfoFactory->RefreshAllTypeInfo();
+	}
+
+	void FTedsTypeInfoModule::AddTypeInfo(const UStruct* Type)
+	{
+		using namespace UE::Editor::DataStorage;
+
+		if (!IsValid(Type) || !IsTedsTypeInfoIntegrationEnabled())
+		{
+			return;
+		}
+
+		if (!bDataStorageFeaturesEnabled || !bTypeInfoFactoryEnabled)
+		{
+			return;
+		}
+
+		ICoreProvider* DataStorage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName);
+		checkf(DataStorage, TEXT("DataStorage is not valid"));
+
+		if (UTypeInfoFactory* TypeInfoFactory = DataStorage->FindFactory<UTypeInfoFactory>())
+		{
+			TypeInfoFactory->AddTypeInfo(*DataStorage, Type);
+		}
 	}
 } // namespace UE::Editor::TypeData
 

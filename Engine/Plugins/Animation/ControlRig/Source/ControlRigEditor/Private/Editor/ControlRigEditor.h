@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -37,6 +38,8 @@ class USkeletalMesh;
 class FStructOnScope;
 class UToolMenu;
 class FControlRigBaseEditor;
+class FControlRigPreviewMeshRefreshOverlayModel;
+class UModularRigArrayConnectorBlankRowStore;
 
 struct FControlRigEditorModes
 {
@@ -104,6 +107,8 @@ public:
 	virtual bool& GetSuspendDetailsPanelRefreshFlag() = 0;
 	virtual EControlRigReplayPlaybackMode GetReplayPlaybackMode() const = 0;
 	virtual TArray<FName> GetSelectedModules() const = 0;
+
+	virtual UModularRigArrayConnectorBlankRowStore* GetArrayConnectorBlankRowStore() = 0;
 
 	virtual void RefreshDetailView() = 0;
 	virtual FVector2D ComputePersonaProjectedScreenPos(const FVector& InWorldPos, bool bClampToScreenRectangle = false) = 0;
@@ -194,6 +199,8 @@ public:
 	UE_DEPRECATED(5.7, "Use GetControlRigAssetInterface instead")
 	virtual UControlRigBlueprint* GetControlRigBlueprint() const override;
 	virtual FControlRigAssetInterfacePtr GetControlRigAssetInterface() const override;
+
+	virtual UModularRigArrayConnectorBlankRowStore* GetArrayConnectorBlankRowStore() override;
 
 protected:
 	void InitRigVMEditorImpl(const EToolkitMode::Type Mode, const TSharedPtr< class IToolkitHost >& InitToolkitHost, FRigVMEditorAssetInterfacePtr InRigVMBlueprint);
@@ -319,6 +326,12 @@ protected:
 	const TArray<TSharedPtr<FString>>& GetDirectManipulationTargetTextList() const;
 	bool ClearDirectManipulationSubject() { return SetDirectionManipulationSubject(nullptr); }
 	void RefreshDirectManipulationTextList();
+	void CycleDirectManipulationTargetNext();
+	void CycleDirectManipulationTargetPrev();
+
+
+
+
 	EVisibility GetPreviewingNodeVisibility() const;
 	void OnPreviewingNodeJumpTo();
 	void OnPreviewingNodeCancel();
@@ -345,6 +358,9 @@ protected:
 
 	virtual void SaveAsset_ExecuteImpl();
 	virtual void SaveAssetAs_ExecuteImpl();
+
+	// shared post-save work for both SaveAsset and SaveAssetAs
+	void PostSaveAsset();
 
 	// update the cached modification value
 	void UpdateBoneModification(FName BoneName, const FTransform& Transform);
@@ -373,6 +389,14 @@ protected:
 
 	/** Handle preview scene setup */
 	void HandlePreviewSceneCreated(const TSharedRef<IPersonaPreviewScene>& InPersonaPreviewScene);
+
+
+
+
+
+
+private:
+	void CycleDirectManipulationTargetImpl(int32 Direction);
 public:
 	void HandleViewportCreated(const TSharedRef<class IPersonaViewport>& InViewport);
 protected:
@@ -414,6 +438,12 @@ protected:
 
 	/** Handle switching skeletal meshes */
 	void HandlePreviewMeshChanged(USkeletalMesh* InOldSkeletalMesh, USkeletalMesh* InNewSkeletalMesh);
+
+	/** Re-apply the preview mesh so the viewport and rig re-sync to its current skeleton. */
+	void RefreshPreviewMesh();
+
+	/** Visibility of the viewport notification that offers to re-sync the preview mesh. */
+	EVisibility GetPreviewMeshRefreshNotificationVisibility() const;
 
 	/** Push a newly compiled/opened control rig to the edit mode */
 	virtual void UpdateRigVMHostImpl();
@@ -468,6 +498,9 @@ protected:
 
 	/** preview scene */
 	TSharedPtr<IPersonaPreviewScene> PreviewScene;
+
+	/** Drives the viewport "Refresh Preview Mesh" button when the preview mesh's skeleton changes. */
+	TSharedPtr<FControlRigPreviewMeshRefreshOverlayModel> PreviewMeshRefreshOverlayModel;
 
 	/** preview animation instance */
 	UAnimPreviewInstance* PreviewInstance;
@@ -530,9 +563,11 @@ protected:
 	TArray<FRigConnectorState> ConnectorStates;
 
 	bool bIsConstructionEventRunning;
-	uint32 LastHierarchyHash;
+	uint32 LastHierarchyVersion;
+	uint32 LastDisplayedTopologyHash;
 
 	TStrongObjectPtr<UControlRigReplay> ReplayStrongPtr;
+	TStrongObjectPtr<UModularRigArrayConnectorBlankRowStore> ArrayConnectorBlankRowStore;
 
 	TWeakObjectPtr<const URigVMUnitNode> DirectManipulationSubject;
 	TArray<TSharedPtr<FString>> DirectManipulationTextList;
@@ -543,8 +578,16 @@ protected:
 	FTimerHandle RecordReplayTimerHandle;
 	FRigPose BonePoseFromLastEvaluation;
 
+protected:
+	/** Derives the asset's promises from InConstructedRig's byte code and from what its construction produced. */
+	void DerivePromisesFromConstructedRig(UControlRig* InConstructedRig);
+
+	/** When set to true, derivses promise after compiling. Useful to only derive when compiling via UI or save */
+	TAtomic<bool> bDerivePromisesAfterCompile = false;
+
 public:
 	void SetupTimelineDelegates(FAnimationScrubPanelDelegates& InOutDelegates);
+
 protected:
 	bool ShowReplayOnTimeline() const;
 	TOptional<bool> HandleReplayIsRecordingActive() const;
@@ -579,6 +622,7 @@ protected:
 	friend class FModularRigEditorMode;
 	friend class SControlRigStackView;
 	friend class SRigHierarchy;
+	friend class SRigCurveContainer;
 	friend class SModularRigHierarchy;
 	friend struct FRigHierarchyTabSummoner;
 	friend struct FModularRigModelTabSummoner;

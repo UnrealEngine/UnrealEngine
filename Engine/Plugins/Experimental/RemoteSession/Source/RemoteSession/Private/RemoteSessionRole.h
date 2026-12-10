@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -114,6 +115,9 @@ protected:
 
 	virtual void 	BindEndpoints(TBackChannelSharedPtr<IBackChannelConnection> InConnection);
 
+	/* Register subclass routes after BindEndpoints so rejection and rebinding can remove them too. */
+	void			RegisterAdditionalRouteDelegate(const TCHAR* Path, FBackChannelRouteDelegate::FDelegate InDelegate);
+
 	void 			OnReceiveLegacyVersion(IBackChannelPacket& Message);
 
 	void			SendHello();
@@ -143,6 +147,12 @@ protected:
 
 	/* Children of RemoteSessionRole can use this function to extend the information that a package will carry */
 	virtual void	AppendExtraInfoToBackChannelPacket(TBackChannelSharedPtr<IBackChannelPacket> Packet) {};
+
+	/* Children of RemoteSessionRole can use this function to add extra named pairs to the V2 hello payload. */
+	virtual void	AppendExtraHelloV2Pairs(IBackChannelPacket& /*Packet*/) {}
+
+	/* Push the latest parsed V2 hello pairs to every currently open channel. */
+	void			NotifyChannelsOfRemoteCapabilities();
 
 	/* Queues the next state to be processed on the next tick. It's an error to call this when there is another state pending */
 	void			SetPendingState(const ConnectionState InState);
@@ -182,6 +192,9 @@ protected:
 
 	FString					RemoteBuildInfo;
 
+	/* Latest V2 hello pairs received from the peer. Cached so channels created after V2 arrival still see them. */
+	TMap<FString, FString>	RemoteHelloV2Pairs;
+
 private:
 	void			RemoveRouteDelegates();
 
@@ -210,6 +223,7 @@ private:
 
 	TArray<FBackChannelRouteDelegate::FDelegate> ExternalHelloRouteDelegates;
 	TArray<FDelegateHandle> ExternalHelloRouteDelegateHandles;
+	TArray<TPair<FString, FDelegateHandle>> AdditionalRouteDelegateHandles;
 
 	ConnectionState			CurrentState = ConnectionState::Disconnected;
 

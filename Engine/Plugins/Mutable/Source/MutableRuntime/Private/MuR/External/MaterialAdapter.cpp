@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "MuR/External/MaterialAdapter.h"
 
@@ -113,7 +114,7 @@ namespace UE::Mutable
 			return {};
 		}
 
-		TVariant<Private::FOperation::ADDRESS, Private::TManagedPtr<const Private::FImage>> Variant = Result->ImageParameter;
+		TVariant<Private::FCacheAddress, Private::TManagedPtr<const Private::FImage>> Variant = Result->ImageParameter;
 
 		if (ensure(Variant.IsType<Private::TManagedPtr<const Private::FImage>>()))
 		{
@@ -141,7 +142,7 @@ namespace UE::Mutable
 
 		if (Value)
 		{
-			TVariant<Private::FOperation::ADDRESS, Private::TManagedPtr<const Private::FImage>> Image;
+			TVariant<Private::FCacheAddress, Private::TManagedPtr<const Private::FImage>> Image;
 			Image.Set<Private::TManagedPtr<const Private::FImage>>(Value->Get().Image);
 			
 			Material->ImageParameters.Add(ParameterKey, { Image, ImageData->ImagePropertyIndex });

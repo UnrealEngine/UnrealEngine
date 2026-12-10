@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "PipInstall.h"
 #include "PipRunnable.h"
@@ -206,7 +207,7 @@ FPipInstall::FPipInstall()
 
 // In order to keep editor startup time fast, check directly for this utils version (make sure to match with wheel version in PythonScriptPlugin/Content/Python/Lib/wheels)
 // NOTE: This version must also be changed in PipInstallMode.cs in order to support UBT functionality
-const FString FPipInstall::PipInstallUtilsVer = TEXT("0.1.5");
+const FString FPipInstall::PipInstallUtilsVer = TEXT("0.1.6");
 
 const FString FPipInstall::PluginsListingFilename = TEXT("pyreqs_plugins.list");
 const FString FPipInstall::PluginsSitePackageFilename = TEXT("plugin_site_package.pth");
@@ -732,7 +733,7 @@ bool FPipInstall::SetupPipInstallUtils(FFeedbackContext* Context) const
 bool FPipInstall::CheckPipInstallUtils(FFeedbackContext* Context) const
 {
 	// Verify that correct version of pip install utils is already available
-	const FString Cmd = FString::Printf(TEXT("-c \"import pkg_resources;dist=pkg_resources.working_set.find(pkg_resources.Requirement.parse('ue-pipinstall-utils'));exit(dist.version!='%s' if dist is not None else 1)\""), *PipInstallUtilsVer);
+	const FString Cmd = FString::Printf(TEXT("-c \"import importlib.metadata as m;exit(next((d.version for d in m.distributions(name='ue-pipinstall-utils')),None)!='%s')\""), *PipInstallUtilsVer);
 	return (RunPythonCmd(VenvInterp, Cmd, Context) == 0);
 }
 

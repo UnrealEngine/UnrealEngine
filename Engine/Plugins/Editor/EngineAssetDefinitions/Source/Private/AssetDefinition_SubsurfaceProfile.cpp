@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "AssetDefinition_SubsurfaceProfile.h"
 
@@ -104,7 +105,7 @@ static const TArray<FSubsurfaceProfilePreset> GetSubsurfaceProfilePresets();
 
 struct FPreviewUtil
 {
-	static constexpr float MaxTransmissionDistance = 5.0f; // SSSS_MAX_TRANSMISSION_PROFILE_DISTANCE
+	static constexpr float MaxTransmissionDistance = 5.0f; // SSSS_MAX_TRANSMISSION_PROFILE_OPTICALDEPTH
 	static constexpr float ExtinctionScaleConstant = 1.0f;
 	static constexpr float CmToMm = 10.0f;
 

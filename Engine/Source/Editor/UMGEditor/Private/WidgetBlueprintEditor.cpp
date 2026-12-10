@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "WidgetBlueprintEditor.h"
 #include "MovieSceneBinding.h"
@@ -36,6 +37,7 @@
 
 #include "BlueprintModes/WidgetBlueprintApplicationModes.h"
 #include "Blueprint/WidgetTree.h"
+#include "WidgetBlueprintEditorSubsystem.h"
 #include "WidgetBlueprintEditorUtils.h"
 #include "WorkflowOrientedApp/ApplicationMode.h"
 #include "BlueprintModes/WidgetDesignerApplicationMode.h"
@@ -391,6 +393,10 @@ void FWidgetBlueprintEditor::BindToolkitCommands()
 		FExecuteAction::CreateSP(this, &FWidgetBlueprintEditor::ToggleAnimDrawer)
 	);
 
+	GetToolkitCommands()->MapAction(FUMGEditorCommands::Get().ToggleDesignerGraphMode,
+		FExecuteAction::CreateSP(this, &FWidgetBlueprintEditor::ToggleDesignerGraphMode)
+	);
+
 	auto MapCreateOnCompileAction = [&](const TSharedPtr<FUICommandInfo>& InUICommand, EDisplayOnCompile InCreateOnCompile)
 	{
 		ToolkitCommands->MapAction(
@@ -437,65 +443,23 @@ void FWidgetBlueprintEditor::TakeSnapshot()
 			EFileDialogFlags::None,
 			SaveFilenames
 		);
-		if (SaveFilenames.Num() > 0)
+		if (SaveFilenames.Num() > 0 && !UWidgetBlueprintEditorSubsystem::Get()->ExportWidgetPreviewToPNG(GetWidgetBlueprintObj(), SaveFilenames[0]))
 		{
-			TUniquePtr<FArchive> Ar(IFileManager::Get().CreateFileWriter(*SaveFilenames[0]));
-			if (Ar)
-			{
-				TSharedPtr<SWidget> WindowContent;
-				UUserWidget* PreviewWidget = GetPreview();
-
-				UTextureRenderTarget2D* RenderTarget2D = NewObject<UTextureRenderTarget2D>();
-				TOptional<FWidgetBlueprintEditorUtils::FWidgetThumbnailProperties> ScaleAndOffset = FWidgetBlueprintEditorUtils::DrawSWidgetInRenderTarget(PreviewWidget, RenderTarget2D);
-
-				if (!ScaleAndOffset.IsSet())
-				{
-					FMessageLog("Blueprint").Warning(LOCTEXT("ExportWidgetBlueprint_ImageSourceFailedToCreate", "ExportWidgetBlueprint: Failed to create image source."));
-					return;
-				}
-
-				FBufferArchive Buffer;
-				bool bSuccess = FImageUtils::ExportRenderTarget2DAsPNG(RenderTarget2D, Buffer);
-				if (bSuccess)
-				{
-					Ar->Serialize(const_cast<uint8*>(Buffer.GetData()), Buffer.Num());
-				}
-			}
+			FMessageLog("Blueprint").Warning(FText::Format(
+				LOCTEXT("ExportWidgetBlueprint_Failed", "ExportWidgetBlueprint: Failed to export the preview to '{0}'."),
+				FText::FromString(SaveFilenames[0])));
 		}
 	}
 }
 
 void FWidgetBlueprintEditor::CaptureThumbnail()
 {
-	TSharedPtr<SWidget> WindowContent;
-	UUserWidget* PreviewWidget = GetPreview();
-
-	if (!PreviewWidget)
-	{
-		return;
-	}
-
-	UTextureRenderTarget2D* RenderTarget2D = NewObject<UTextureRenderTarget2D>();
-	TOptional<FWidgetBlueprintEditorUtils::FWidgetThumbnailProperties> ScaleAndOffset = FWidgetBlueprintEditorUtils::DrawSWidgetInRenderTargetForThumbnail(PreviewWidget, RenderTarget2D, FVector2D(256.f, 256.f), TOptional<FVector2D>(), EThumbnailPreviewSizeMode::MatchDesignerMode);
-
-	if (!ScaleAndOffset.IsSet())
-	{
-		return;
-	}
-
-	FImage Image;
-	if ( !FImageUtils::GetRenderTargetImage(RenderTarget2D,Image) )
-	{
-		return;
-	}
-
-	UTexture2D* ThumbnailTexture = FImageUtils::CreateTexture2DFromImage(Image);
-	FWidgetBlueprintEditorUtils::SetTextureAsAssetThumbnail(GetWidgetBlueprintObj(), ThumbnailTexture);
+	UWidgetBlueprintEditorSubsystem::Get()->CaptureWidgetThumbnail(GetWidgetBlueprintObj());
 }
 
 void FWidgetBlueprintEditor::ClearThumbnail() 
 {
-	GetWidgetBlueprintObj()->ThumbnailImage = nullptr;
+	FWidgetBlueprintEditorUtils::SetTextureAsAssetThumbnail(GetWidgetBlueprintObj(), nullptr);
 }
 
 bool FWidgetBlueprintEditor::IsImageUsedAsThumbnail()
@@ -1286,17 +1250,16 @@ void FWidgetBlueprintEditor::MigrateFromChain(const FPropertyChangedEvent* Prope
 						FPropertyChangedEvent ChangeEvent(PropertyChangedEvent->Property, PropertyChangedEvent->ChangeType, CDOArray);
 						ChangeEvent.SetActiveMemberProperty(PropertyChangedEvent->MemberProperty);
 
-						TArray<TMap<FString, int32>> ArrayIndexForProperty;
+						TArray<TMap<FPropertyChangeEventContainerKey, int32>> ArrayIndexForProperty;
 						for (TDoubleLinkedList<FProperty*>::TIterator It(PropertyThatChanged->GetHead()); It; ++It)
 						{
 							FProperty* Property = *It;
 
-							const FString PropertyName = Property->GetName();
-							const int32 ArrayIndex = PropertyChangedEvent->GetArrayIndex(PropertyName);
+							const int32 ArrayIndex = PropertyChangedEvent->GetArrayIndex(Property);
 							if (ArrayIndex != INDEX_NONE)
 							{
 								ArrayIndexForProperty.AddDefaulted();
-								ArrayIndexForProperty.Last().Add(PropertyName, ArrayIndex);
+								ArrayIndexForProperty.Last().Add(Property, ArrayIndex);
 							}
 						}
 						ChangeEvent.ObjectIteratorIndex = 0;
@@ -1471,6 +1434,18 @@ TSharedPtr<SWidget> FWidgetBlueprintEditor::GetExternalEditorWidget(FName ID)
 void FWidgetBlueprintEditor::ToggleAnimDrawer()
 {
 	GEditor->GetEditorSubsystem<UStatusBarSubsystem>()->TryToggleDrawer(FAnimationTabSummoner::WidgetAnimSequencerDrawerID);
+}
+
+void FWidgetBlueprintEditor::ToggleDesignerGraphMode()
+{
+	if (GetCurrentMode() == FWidgetBlueprintApplicationModes::DesignerMode)
+	{
+		SetCurrentMode(FWidgetBlueprintApplicationModes::GraphMode);
+	}
+	else
+	{
+		SetCurrentMode(FWidgetBlueprintApplicationModes::DesignerMode);
+	}
 }
 
 void FWidgetBlueprintEditor::NotifyWidgetAnimListChanged()

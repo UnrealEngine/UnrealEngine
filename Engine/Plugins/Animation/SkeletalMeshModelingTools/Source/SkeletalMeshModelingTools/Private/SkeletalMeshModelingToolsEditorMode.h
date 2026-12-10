@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -7,6 +8,7 @@
 #include "GizmoEdModeInterface.h"
 #include "ModelingSelectionInteraction.h"
 #include "MorphTargetManagerDataSource.h"
+#include "Selection/GeometrySelectionManager.h"
 #include "SkeletalMeshModelingModeToolExtensions.h"
 #include "SkeletalMeshNotifier.h"
 #include "ToolContextInterfaces.h"
@@ -40,6 +42,7 @@ class USkeletonModifier;
 class UGeometrySelectionManager;
 class UModelingSelectionInteraction;
 class UInteractiveCommand;
+class UPersonaEditorModeManagerContext;
 class USkeletalMesh;
 
 namespace UE
@@ -83,8 +86,7 @@ class USkeletalMeshModelingToolsEditorMode :
 	public UBaseLegacyWidgetEdMode,
 	public ISkeletalMeshBackedDynamicMeshComponentProvider,
 	public IGizmoEdModeInterface,
-	public IMorphTargetManagerDataSource,
-	public IHotkeyHintProvider
+	public IMorphTargetManagerDataSource
 {
 	GENERATED_BODY()
 public:
@@ -113,6 +115,7 @@ public:
 	TSharedPtr<FUICommandInfo> FindCommandForTool(const FString& ToolIdentifier) const;
 
 	virtual bool MouseEnter(FEditorViewportClient* ViewportClient, FViewport* Viewport, int32 X, int32 Y) override;
+	virtual bool MouseLeave(FEditorViewportClient* ViewportClient, FViewport* Viewport) override;
 	// virtual bool StartTracking(FEditorViewportClient* InViewportClient, FViewport* InViewport) override;
 	// virtual bool EndTracking(FEditorViewportClient* InViewportClient, FViewport* InViewport) override;
 	virtual bool InputDelta(FEditorViewportClient* InViewportClient, FViewport* InViewport, FVector& InDrag, FRotator& InRot, FVector& InScale) override;
@@ -125,6 +128,7 @@ public:
 	virtual bool GetCustomDrawingCoordinateSystem(FMatrix& InMatrix, void* InData) override;
 	virtual bool GetCustomInputCoordinateSystem(FMatrix& InMatrix, void* InData) override;
 	virtual bool HandleClick(FEditorViewportClient* InViewportClient, HHitProxy *HitProxy, const FViewportClick &Click) override;
+	virtual EEditAction::Type GetActionDragDuplicate() override;
 	virtual bool RequiresLegacyViewportInteractions() const override { return false; }
 
 	virtual void PostUndo() override;
@@ -173,9 +177,13 @@ public:
 	void ShowSkeletonForTool();
 	void ToggleBoneManipulation(bool bEnable);
 	USkeletonModifier* GetSkeletonReader();
+	TWeakObjectPtr<USkeletalMesh> GetEditedSkeletalMesh() const { return SkeletalMesh; }
 	void SetSelectedBones(const TArray<FName>& InSelectedBones);
 	TArray<FName> GetSelectedBones() const;
-	
+
+	/** Returns true if the bone is weighted at currently edited LOD */
+	bool IsBoneWeightedAtEditedLOD(FName BoneName);
+
 	// IMorphTargetManagerDataSource
 	virtual TArray<FName> GetMorphTargets() override;
 	virtual float         GetMorphTargetWeight(FName MorphTarget) override;
@@ -247,6 +255,8 @@ private:
 
 	static ISkeletalMeshEditingInterface* GetSkeletonInterface(UInteractiveTool* InTool);
 
+	UPersonaEditorModeManagerContext* GetPersonaModeManagerContext() const;
+
 	UDebugSkelMeshComponent* GetSkelMeshComponent() const;
 	void ToggleSkeletalMeshBoneManipulation(bool bEnable);
 	bool IsSkeletalMeshBoneManipulationEnabled();
@@ -302,7 +312,8 @@ private:
 	bool bShowHotkeyHints = true;
 
 	void DrawActiveToolHotkeyHints(FViewport* Viewport, FCanvas* Canvas) const;
-	virtual void GetHotkeyHints(TArray<FHotkeyHint>& OutHints) const override;
+
+	void GetHotkeyHints(TArray<IHotkeyHintProvider::FHotkeyHint>& OutHints) const;
 
 	FSimpleMulticastDelegate OnInitializedDelegate;
 	FSimpleMulticastDelegate OnMorphTargetDataChangedDelegate;
@@ -346,6 +357,8 @@ private:
 	bool IsGeometrySelectionActive() const;
 	bool HasActiveGeometrySelection() const;
 	void ToggleGeometrySelectionViewportInteractions(bool bEnable);
+
+	EModelingSelectionInteraction_DragMode SelectionDragMode = EModelingSelectionInteraction_DragMode::RectangleMarqueeInteraction;
 	
 	// Geometry isolation (return false if no-op)
 	bool IsolateSelection();
@@ -353,6 +366,9 @@ private:
 	bool ShowFullMesh();
 
 	FString LastActivatedToolName;
+	FString PreviousActivatedToolName;
+
+	UGeometrySelectionManager::EMeshTopologyMode LastActiveGeometrySelectionTopologyMode = UGeometrySelectionManager::EMeshTopologyMode::Triangle;
 
 	TMap<FString, TSharedPtr<FUICommandInfo>> ToolIdentifierToCommand;
 

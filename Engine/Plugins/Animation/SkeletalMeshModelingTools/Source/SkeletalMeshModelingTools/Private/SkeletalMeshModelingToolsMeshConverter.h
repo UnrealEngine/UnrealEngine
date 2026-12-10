@@ -1,4 +1,5 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -87,16 +88,16 @@ public:
 };
 
 
-UENUM()
-enum class EReferenceSkeletonImportOption
+UENUM(BlueprintType)
+enum class EReferenceSkeletonImportOption : uint8
 {
 	CreateNew UMETA(ToolTip="Create a new skeleton with a single root bone"),
 	UseExistingSkeleton UMETA(ToolTip="Use an already created skeleton asset"),
 	UseExistingSkeletalMesh UMETA(ToolTip="Use a skeleton use by another skeletal mesh asset")
 };
 
-UENUM()
-enum class ERootBonePlacementOptions
+UENUM(BlueprintType)
+enum class ERootBonePlacementOptions : uint8
 {
 	BottomCenter UMETA(DisplayName="Bottom center", ToolTip="Bottom-center of the static mesh's bounding box"),
 	Center UMETA(DisplayName="Center", ToolTip="Center of the static mesh's bounding box"),
@@ -156,3 +157,45 @@ public:
 
 /** Converts a static mesh to a skeletal mesh, creating both a skeletal mesh and a skeleton assets that link up. */
 void ConvertStaticMeshAssetsToSkeletalMeshesInteractive(const TArray<FAssetData>& InStaticMeshAssets);
+
+/**
+ * The packages ConvertSingleMeshToSkeletalMesh would create its assets in, given the assets that exist now.
+ * @param InOptions The conversion options, which name the assets and say whether to create a skeleton.
+ * @param InStaticMesh The mesh to convert, whose name and folder the assets take by default.
+ * @param OutSkeletonPackageName Empty unless the options create a new skeleton.
+ * @param OutSkeletalMeshPackageName The package of the skeletal mesh. The same as OutSkeletonPackageName if the options name both
+ *        assets the same, in which case the conversion adds a number to the name of the skeletal mesh.
+ */
+void GetConvertedAssetPackageNames(
+	const UStaticMeshToSkeletalMeshConvertOptions* InOptions,
+	const UStaticMesh* InStaticMesh,
+	FString& OutSkeletonPackageName,
+	FString& OutSkeletalMeshPackageName
+	);
+
+/**
+ * Converts a static mesh to a skeletal mesh, and creates its skeleton if the options ask for a new one.
+ * @param InOptions The conversion options, as the Convert to Skeletal Mesh dialog sets them.
+ * @param InStaticMesh The mesh to convert.
+ * @param OutObjectsAdded The assets created, also when the conversion fails part way.
+ * @return Whether the conversion succeeded.
+ */
+bool ConvertSingleMeshToSkeletalMesh(
+	const UStaticMeshToSkeletalMeshConvertOptions* InOptions,
+	UStaticMesh* InStaticMesh,
+	TArray<UObject*>& OutObjectsAdded
+	);
+
+/**
+ * Whether a prefix or suffix added to the names of the converted assets has only characters asset names allow.
+ * @param InNamePart The prefix or suffix to check.
+ * @param InNamePartName The option, to name it in OutFailureReason.
+ * @param OutFailureReason Set to why the name part is not valid. Can be null.
+ */
+bool IsValidConvertedAssetNamePart(const FString& InNamePart, FStringView InNamePartName, FText* OutFailureReason);
+
+/**
+ * Deletes the assets a failed conversion created.
+ * @param InObjectsAdded The assets ConvertSingleMeshToSkeletalMesh returned.
+ */
+void DeleteConvertedAssets(const TArray<UObject*>& InObjectsAdded);

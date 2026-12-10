@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Modifiers/MeshPartitionBooleanModifier.h"
 #include "MeshPartitionEditorModule.h"
@@ -365,6 +366,26 @@ void UBooleanModifier::UpdateFromMesh()
 
 	// Trigger megamesh update
 	OnChanged(ComputeBounds(), EChangeType::StateChange);
+}
+
+void UBooleanModifier::SetPreOpSimplifierStrength(const double InPreOpSimplifierStrength)
+{
+	if (!FMath::IsNearlyEqual(PreOpSimplifierStrength, InPreOpSimplifierStrength))
+	{
+		PreOpSimplifierStrength = InPreOpSimplifierStrength;
+		UpdateMeshInstance();
+		OnChanged(ComputeBounds(), EChangeType::StateChange);
+	}
+}
+
+void UBooleanModifier::SetSimplifierConstrainBoundary(const bool bInSimplifierConstrainBoundary)
+{
+	if (bSimplifierConstrainBoundary != bInSimplifierConstrainBoundary)
+	{
+		bSimplifierConstrainBoundary = bInSimplifierConstrainBoundary;
+		UpdateMeshInstance();
+		OnChanged(ComputeBounds(), EChangeType::StateChange);
+	}
 }
 
 TArray<FBox> UBooleanModifier::ComputeBounds() const

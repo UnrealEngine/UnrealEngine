@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -178,6 +179,9 @@ private:
 
 	static void TriangulateRings(const TArray<int32>& PreviousIndices, const TArray<int32>& CurrentIndices, int32& InOutPolyGroupIndex,
 	                             FLocalDynamicMeshData& OutMeshData);
+
+	static void ComputeEffectiveRadiusAttribute(FManagedArrayCollection& Collection,
+		const FManagedArrayCollection& InPlantProfileCollection, const FPVMeshBuilderParams& MeshBuilderParams);
 
 	static float GetProfileMultiplier(const TArray<float>& InProfilePoints, const float ProfileUV_U);
 

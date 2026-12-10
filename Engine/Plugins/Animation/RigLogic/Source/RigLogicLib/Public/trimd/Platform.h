@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -45,7 +46,8 @@ struct CPUFeatures {
 
 }  // namespace trimd
 
-#ifdef TRIMD_ENABLE_RUNTIME_FEATURE_DETECTION
+// UE 5.9 (the large-game web port): runtime detection exists only for x86 and ARM; other CPUs (wasm) take the all-false stub below
+#if defined(TRIMD_ENABLE_RUNTIME_FEATURE_DETECTION) && (defined(TRIMD_PLATFORM_X86) || defined(TRIMD_PLATFORM_ARM))
 
     #ifdef TRIMD_PLATFORM_X86
         #ifdef _MSC_VER

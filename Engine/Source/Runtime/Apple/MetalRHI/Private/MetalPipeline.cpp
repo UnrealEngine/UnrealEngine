@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 	MetalPipeline.cpp: Metal shader pipeline RHI implementation.
@@ -59,6 +60,25 @@ static float RoundUpNearestEven(const float f)
 	const float ret = FMath::CeilToFloat(f);
 	const float isOdd = (float)(((int)ret) & 1);
 	return ret + isOdd;
+}
+
+// Depth/stencil attachment format a PSO is compiled against. Used for both the pipeline cache key and the descriptor so they
+// can't diverge. Must match FMetalStateCache::SetRenderPassInfo, which only attaches depth/stencil when the access uses them.
+static MTL::PixelFormat GetMetalPipelineDepthStencilFormat(const FGraphicsPipelineStateInitializer& Init)
+{
+	switch (Init.DepthStencilTargetFormat)
+	{
+		case PF_X24_G8:
+		case PF_DepthStencil:
+		case PF_ShadowDepth:
+		case PF_D24:
+			if (Init.DepthStencilAccess.IsUsingDepthStencil())
+			{
+				return (MTL::PixelFormat)GPixelFormats[Init.DepthStencilTargetFormat].PlatformFormat;
+			}
+		default:
+			return MTL::PixelFormatInvalid;
+	}
 }
 
 struct FMetalGraphicsPipelineKey
@@ -122,7 +142,6 @@ struct FMetalGraphicsPipelineKey
 		
 		FMemory::Memzero(Key.RenderPipelineHash);
 		
-		bool bHasActiveTargets = false;
 		for (uint32 i = 0; i < NumActiveTargets; i++)
 		{
 			EPixelFormat TargetFormat = (EPixelFormat)Init.RenderTargetFormats[i];
@@ -135,45 +154,15 @@ struct FMetalGraphicsPipelineKey
 			uint8 FormatKey = GetMetalPixelFormatKey(MetalFormat);
 			Key.SetHashValue(RTBitOffsets[i], NumBits_RenderTargetFormat, FormatKey);
 			Key.SetHashValue(BlendBitOffsets[i], NumBits_BlendState, BlendState->RenderTargetStates[i].BlendStateKey);
-			
-			bHasActiveTargets |= true;
 		}
-		
-		uint8 DepthFormatKey = 0;
-		switch(Init.DepthStencilTargetFormat)
-		{
-			case PF_DepthStencil:
-			{
-				MTL::PixelFormat MetalFormat = (MTL::PixelFormat)GPixelFormats[PF_DepthStencil].PlatformFormat;
-				if (Init.DepthTargetLoadAction != ERenderTargetLoadAction::ENoAction || Init.DepthTargetStoreAction != ERenderTargetStoreAction::ENoAction)
-				{
-					DepthFormatKey = GetMetalPixelFormatKey(MetalFormat);
-				}
-				bHasActiveTargets |= true;
-				break;
-			}
-			case PF_ShadowDepth:
-			{
-				DepthFormatKey = GetMetalPixelFormatKey((MTL::PixelFormat)GPixelFormats[PF_ShadowDepth].PlatformFormat);
-				bHasActiveTargets |= true;
-				break;
-			}
-			default:
-			{
-				break;
-			}
-		}
-		
-		// If the pixel shader writes depth then we must compile with depth access, so we may bind the dummy depth.
-		// If the pixel shader writes to UAVs but not target is bound we must also bind the dummy depth.
-		FMetalPixelShader* PixelShader = (FMetalPixelShader*)Init.BoundShaderState.PixelShaderRHI;
-		if ( PixelShader && ( ( PixelShader->Bindings.InOutMask.IsFieldEnabled(CrossCompiler::FShaderBindingInOutMask::DepthStencilMaskIndex) && DepthFormatKey == 0 ) || (bHasActiveTargets == false && PixelShader->Bindings.NumUAVs > 0) ) )
-		{
-			MTL::PixelFormat MetalFormat = (MTL::PixelFormat)GPixelFormats[PF_DepthStencil].PlatformFormat;
-			DepthFormatKey = GetMetalPixelFormatKey(MetalFormat);
-		}
-		
+
+		// Key on the exact format the descriptor will use. Keying on anything else (load/store actions, a dummy depth that
+		// nothing binds) lets a PSO compiled without depth be reused in a pass that has depth, which fails Metal validation.
+		const MTL::PixelFormat DepthStencilFormat = GetMetalPipelineDepthStencilFormat(Init);
+		const uint8 DepthFormatKey = DepthStencilFormat != MTL::PixelFormatInvalid ? GetMetalPixelFormatKey(DepthStencilFormat) : 0;
 		Key.SetHashValue(Offset_DepthFormat, NumBits_DepthFormat, DepthFormatKey);
+
+		FMetalPixelShader* PixelShader = (FMetalPixelShader*)Init.BoundShaderState.PixelShaderRHI;
 
 		Key.SetHashValue(Offset_SampleCount, NumBits_SampleCount, Init.NumSamples);
 
@@ -476,16 +465,22 @@ void FMetalShaderPipeline::InitResourceMask(EMetalShaderFrequency Frequency, uin
                 case MTL::BindingTypeBuffer:
                 {
                     MTL::BufferBinding* BufferBinding = (MTL::BufferBinding*)Binding;
-                    checkf(Binding->index() < ML_MaxBuffers, TEXT("Metal buffer index exceeded!"));
-                    if (NSStringToFString(Binding->name()) != TEXT("BufferSizes") && SideTableBinding != Binding->index())
-                    {
-                        ResourceMask[Frequency].BufferMask |= (1 << Binding->index());
-                        
-                        if(BufferDataSizes[Frequency].Num() < 31)
-                            BufferDataSizes[Frequency].SetNumZeroed(31);
-                        
-                        BufferDataSizes[Frequency][Binding->index()] = BufferBinding->bufferDataSize();
-                    }
+					if (Binding->index() < ML_MaxBuffers)
+					{
+						if (NSStringToFString(Binding->name()) != TEXT("BufferSizes") && SideTableBinding != Binding->index())
+						{
+							ResourceMask[Frequency].BufferMask |= (FMetalBufferMask(1) << FMetalBufferMask(Binding->index()));
+
+							if (BufferDataSizes[Frequency].Num() < 31)
+								BufferDataSizes[Frequency].SetNumZeroed(31);
+
+							BufferDataSizes[Frequency][Binding->index()] = BufferBinding->bufferDataSize();
+						}
+					}
+					else
+					{
+						checkf(false, TEXT("Metal buffer index exceeded!"));
+					}
                     break;
                 }
                 case MTL::BindingTypeThreadgroupMemory:
@@ -495,15 +490,27 @@ void FMetalShaderPipeline::InitResourceMask(EMetalShaderFrequency Frequency, uin
                 case MTL::BindingTypeTexture:
                 {
                     MTL::TextureBinding* TextureBinding = (MTL::TextureBinding*)Bindings->object(i);
-                    checkf(Binding->index() < ML_MaxTextures, TEXT("Metal texture index exceeded!"));
-                    ResourceMask[Frequency].TextureMask |= (FMetalTextureMask(1) << Binding->index());
-                    TextureTypes[Frequency].Add(Binding->index(), (uint8)TextureBinding->textureType());
+					if (Binding->index() < ML_MaxTextures)
+					{
+						ResourceMask[Frequency].TextureMask |= (FMetalTextureMask(1) << FMetalTextureMask(Binding->index()));
+						TextureTypes[Frequency].Add(Binding->index(), (uint8)TextureBinding->textureType());
+					}
+					else
+					{
+						checkf(false, TEXT("Metal texture index exceeded!"));
+					}
                     break;
                 }
                 case MTL::BindingTypeSampler:
                 {
-                    checkf(Binding->index() < ML_MaxSamplers, TEXT("Metal sampler index exceeded!"));
-                    ResourceMask[Frequency].SamplerMask |= (1 << Binding->index());
+					if (Binding->index() < ML_MaxSamplers)
+					{
+						ResourceMask[Frequency].SamplerMask |= (FMetalSamplerMask(1) << FMetalSamplerMask(Binding->index()));
+					}
+					else
+					{
+						checkf(false, TEXT("Metal sampler index exceeded!"));
+					}
                     break;
                 }
                 default:
@@ -554,16 +561,22 @@ void FMetalShaderPipeline::InitResourceMask(EMetalShaderFrequency Frequency, uin
             {
                 case MTL::ArgumentTypeBuffer:
                 {
-                    checkf(Argument->index() < ML_MaxBuffers, TEXT("Metal buffer index exceeded!"));
-                    if (NSStringToFString(Argument->name()) != TEXT("BufferSizes") && SideTableBinding != Argument->index())
-                    {
-                        ResourceMask[Frequency].BufferMask |= (1 << Argument->index());
-                        
-                        if(BufferDataSizes[Frequency].Num() < 31)
-                            BufferDataSizes[Frequency].SetNumZeroed(31);
-                        
-                        BufferDataSizes[Frequency][Argument->index()] = Argument->bufferDataSize();
-                    }
+					if (Argument->index() < ML_MaxBuffers)
+					{
+						if (NSStringToFString(Argument->name()) != TEXT("BufferSizes") && SideTableBinding != Argument->index())
+						{
+							ResourceMask[Frequency].BufferMask |= (FMetalBufferMask(1) << FMetalBufferMask(Argument->index()));
+
+							if (BufferDataSizes[Frequency].Num() < 31)
+								BufferDataSizes[Frequency].SetNumZeroed(31);
+
+							BufferDataSizes[Frequency][Argument->index()] = Argument->bufferDataSize();
+						}
+					}
+					else
+					{
+						checkf(false, TEXT("Metal buffer index exceeded!"));
+					}
                     break;
                 }
                 case MTL::ArgumentTypeThreadgroupMemory:
@@ -572,15 +585,27 @@ void FMetalShaderPipeline::InitResourceMask(EMetalShaderFrequency Frequency, uin
                 }
                 case MTL::ArgumentTypeTexture:
                 {
-                    checkf(Argument->index() < ML_MaxTextures, TEXT("Metal texture index exceeded!"));
-                    ResourceMask[Frequency].TextureMask |= (FMetalTextureMask(1) << Argument->index());
-                    TextureTypes[Frequency].Add(Argument->index(), (uint8)Argument->textureType());
+					if (Argument->index() < ML_MaxTextures)
+					{
+						ResourceMask[Frequency].TextureMask |= (FMetalTextureMask(1) << FMetalTextureMask(Argument->index()));
+						TextureTypes[Frequency].Add(Argument->index(), (uint8)Argument->textureType());
+					}
+					else
+					{
+						checkf(false, TEXT("Metal texture index exceeded!"));
+					}
                     break;
                 }
                 case MTL::ArgumentTypeSampler:
                 {
-                    checkf(Argument->index() < ML_MaxSamplers, TEXT("Metal sampler index exceeded!"));
-                    ResourceMask[Frequency].SamplerMask |= (1 << Argument->index());
+                    if (Argument->index() < ML_MaxSamplers)
+					{
+						ResourceMask[Frequency].SamplerMask |= (FMetalSamplerMask(1) << FMetalSamplerMask(Argument->index()));
+					}
+					else
+					{
+						checkf(false, TEXT("Metal sampler index exceeded!"));
+					}
                     break;
                 }
                 default:
@@ -717,33 +742,10 @@ static bool ConfigureRenderPipelineDescriptor(FMetalDevice& Device, TDescriptorT
 		return false;
 	}
 	
-	switch(Init.DepthStencilTargetFormat)
-	{
-		case PF_X24_G8:
-		case PF_DepthStencil:
-		{
-			MTL::PixelFormat MetalFormat = (MTL::PixelFormat)GPixelFormats[Init.DepthStencilTargetFormat].PlatformFormat;
-			RenderPipelineDesc->setDepthAttachmentPixelFormat(MetalFormat);
-			RenderPipelineDesc->setStencilAttachmentPixelFormat(MetalFormat);
-			break;
-		}
-		case PF_ShadowDepth:
-        case PF_D24:
-        {
-            RenderPipelineDesc->setDepthAttachmentPixelFormat((MTL::PixelFormat)GPixelFormats[Init.DepthStencilTargetFormat].PlatformFormat);
-            break;
-        }
-		case PF_Unknown:
-		{
-			RenderPipelineDesc->setDepthAttachmentPixelFormat(MTL::PixelFormatInvalid);
-			RenderPipelineDesc->setStencilAttachmentPixelFormat(MTL::PixelFormatInvalid);
-			break;
-		}
-		default:
-		{
-			break;
-		}
-	}
+	const MTL::PixelFormat DepthStencilFormat = GetMetalPipelineDepthStencilFormat(Init);
+	const bool bHasStencil = Init.DepthStencilTargetFormat == PF_X24_G8 || Init.DepthStencilTargetFormat == PF_DepthStencil;
+	RenderPipelineDesc->setDepthAttachmentPixelFormat(DepthStencilFormat);
+	RenderPipelineDesc->setStencilAttachmentPixelFormat(bHasStencil ? DepthStencilFormat : MTL::PixelFormatInvalid);
 	
 	if (bIsRenderPipelineDesc)
     {
@@ -853,7 +855,7 @@ enum class CacheMode
 
 static CacheMode GPSOCacheMode = CacheMode::Uninitialized;
 static MTL::BinaryArchive* GPSOBinaryArchive = nullptr;
-static uint32_t GPSOHarvestCount = 0;
+static std::atomic<uint32> GPSOHarvestCount = 0;
 
 static NS::URL* PipelineCacheSaveLocation()
 {
@@ -867,7 +869,7 @@ static NS::URL* PipelineCacheSaveLocation()
 	return NativeURL;
 }
 
-static void InitializeMetalPipelineCache(FMetalDevice& Device)
+void InitializeMetalPipelineCache(FMetalDevice& Device)
 {
 	FString strCacheMode;
 	FParse::Value(FCommandLine::Get(), TEXT("MetalPSOCache="), strCacheMode);
@@ -930,7 +932,7 @@ static void RelatePipelineStateToCache(const MTL::RenderPipelineDescriptor* Pipe
                 GPSOHarvestCount++;
                 if(GMetalBinaryCacheDebugOutput && GPSOHarvestCount % 100)
                 {
-                    UE_LOGF(LogMetal, Log, "Metal Pipeline Cache: Harvested PSO count: %d", GPSOHarvestCount);
+                    UE_LOGF(LogMetal, Log, "Metal Pipeline Cache: Harvested PSO count: %d", GPSOHarvestCount.load());
                 }
             }
 		}
@@ -954,7 +956,7 @@ static void RelatePipelineStateToCache(const MTL::ComputePipelineDescriptor* Pip
                 GPSOHarvestCount++;
                 if(GMetalBinaryCacheDebugOutput && GPSOHarvestCount % 100)
                 {
-                    UE_LOGF(LogMetal, Log, "Metal Pipeline Cache: Harvested PSO count: %d", GPSOHarvestCount);
+                    UE_LOGF(LogMetal, Log, "Metal Pipeline Cache: Harvested PSO count: %d", GPSOHarvestCount.load());
                 }
             }
 		}
@@ -969,7 +971,7 @@ void MetalConsoleCommandSavePipelineFileCache()
 		{
 			NS::URL* url = PipelineCacheSaveLocation();
 			UE_LOGF(LogMetal, Log, "Metal Pipeline Cache: Serialize harvested PSOs to: %ls", *FString(url->fileSystemRepresentation()));
-            UE_LOGF(LogMetal, Log, "Metal Pipeline Cache: Serialized PSO Count: %d", GPSOHarvestCount);
+            UE_LOGF(LogMetal, Log, "Metal Pipeline Cache: Serialized PSO Count: %d", GPSOHarvestCount.load());
             
 			NS::Error* err = nullptr;
 			GPSOBinaryArchive->serializeToURL(url, &err);
@@ -988,28 +990,25 @@ static FAutoConsoleCommand SavePipelineCacheCmd(
 
 static FMetalShaderPipelinePtr CreateMTLRenderPipeline(FMetalDevice& Device, bool const bSync, FMetalGraphicsPipelineKey const& Key, const FGraphicsPipelineStateInitializer& Init, FMetalGraphicsPipelineState const* State)
 {
-	if (GPSOCacheMode == CacheMode::Uninitialized)
-	{
-		InitializeMetalPipelineCache(Device);
-	}
+	check(GPSOCacheMode != CacheMode::Uninitialized);
 
     FMetalVertexShader* VertexShader = (FMetalVertexShader*)Init.BoundShaderState.VertexShaderRHI;
     FMetalPixelShader* PixelShader = (FMetalPixelShader*)Init.BoundShaderState.PixelShaderRHI;
     
-    MTLFunctionPtr vertexFunction = VertexShader ? VertexShader->GetFunction() : MTLFunctionPtr();
-    MTLFunctionPtr fragmentFunction = PixelShader ? PixelShader->GetFunction() : MTLFunctionPtr();
+    MTLFunctionPtr vertexFunction = VertexShader ? VertexShader->GetFunction(Init.BoundShaderState.VertexShaderSpecializationConstants) : MTLFunctionPtr();
+    MTLFunctionPtr fragmentFunction = PixelShader ? PixelShader->GetFunction(Init.BoundShaderState.PixelShaderSpecializationConstants) : MTLFunctionPtr();
     
 #if PLATFORM_SUPPORTS_MESH_SHADERS
     FMetalMeshShader* MeshShader = (FMetalMeshShader*)Init.BoundShaderState.GetMeshShader();
     FMetalAmplificationShader* AmplificationShader = (FMetalAmplificationShader*)Init.BoundShaderState.GetAmplificationShader();
     
-    MTLFunctionPtr meshFunction = MeshShader ? MeshShader->GetFunction() : MTLFunctionPtr();
-    MTLFunctionPtr amplificationFunction = AmplificationShader ? AmplificationShader->GetFunction() : MTLFunctionPtr();
+    MTLFunctionPtr meshFunction = MeshShader ? MeshShader->GetFunction(Init.BoundShaderState.MeshShaderSpecializationConstants) : MTLFunctionPtr();
+    MTLFunctionPtr amplificationFunction = AmplificationShader ? AmplificationShader->GetFunction(Init.BoundShaderState.AmplificationShaderSpecializationConstants) : MTLFunctionPtr();
 #endif
     
 #if PLATFORM_SUPPORTS_GEOMETRY_SHADERS
     FMetalGeometryShader* GeometryShader = (FMetalGeometryShader*)Init.BoundShaderState.GetGeometryShader();
-	MTLFunctionPtr geometryFunction = GeometryShader ? GeometryShader->GetFunction() : MTLFunctionPtr();
+	MTLFunctionPtr geometryFunction = GeometryShader ? GeometryShader->GetFunction(Init.BoundShaderState.GeometryShaderSpecializationConstants) : MTLFunctionPtr();
     
     if (geometryFunction)
     {

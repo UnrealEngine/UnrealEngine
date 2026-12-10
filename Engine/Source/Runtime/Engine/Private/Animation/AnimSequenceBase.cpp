@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Animation/AnimSequenceBase.h"
 #include "Animation/AnimData/CurveIdentifier.h"
@@ -388,17 +389,19 @@ void UAnimSequenceBase::GetAnimNotifies(const float& StartTime, const float& Del
 		return;
 	}
 	
-	bool const bPlayingBackwards = (DeltaTime < 0.f);
-	float PreviousPosition = StartTime;
-	float CurrentPosition = StartTime;
-	float DesiredDeltaMove = DeltaTime;
 	const float PlayLength = GetPlayLength();
+	bool const bPlayingBackwards = (DeltaTime < 0.f);
+	float PreviousPosition = (NotifyContext.TickRecord && NotifyContext.TickRecord->bLooping) ? FMath::Wrap(StartTime, 0.f, PlayLength) : StartTime;
+	float CurrentPosition = PreviousPosition;
+	float DesiredDeltaMove = DeltaTime;
 
 	// previous behaviour could get the same notify multiple times  - support this within reasonable limits
 	uint32_t MaxLoopCount = 2;
 	if (PlayLength > 0.0f && FMath::Abs(DeltaTime) > PlayLength)
 	{
-		MaxLoopCount = FMath::Clamp(uint32_t(DesiredDeltaMove / PlayLength), 2, 1000);
+		// One pass to reach the end of the clip, one per full loop, one for the remainder, plus one spare for float rounding at loop boundaries
+		const uint32_t LoopsDueToDeltaMove = FMath::CeilToInt32(FMath::Abs(DesiredDeltaMove) / PlayLength);
+		MaxLoopCount = FMath::Min<uint32_t>(MaxLoopCount + LoopsDueToDeltaMove, 1000);
 	}
 
 	for (uint32_t i = 0; i < MaxLoopCount; i++)
@@ -417,7 +420,7 @@ void UAnimSequenceBase::GetAnimNotifies(const float& StartTime, const float& Del
 		{
 			const float ActualDeltaMove = (CurrentPosition - PreviousPosition);
 			DesiredDeltaMove -= ActualDeltaMove;
-			PreviousPosition = bPlayingBackwards ? GetPlayLength() : 0.f;
+			PreviousPosition = bPlayingBackwards ? PlayLength : 0.f;
 			CurrentPosition = PreviousPosition;
 		}
 		else

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 using UnrealBuildTool;
 
@@ -15,7 +16,8 @@ public class SequencerAnimTools: ModuleRules
                 "Slate",
                 "SlateCore",
 				"ControlRig",
-				"ControlRigEditor"
+				"ControlRigEditor",
+				"ToolsetCore"
 			}
 		);
 			
@@ -23,10 +25,15 @@ public class SequencerAnimTools: ModuleRules
 		PrivateDependencyModuleNames.AddRange(
 			new string[]
 			{
+				"AppFramework",
 				"CoreUObject",
 				"Constraints",
+				"DeveloperSettings",
+				"EditorSubsystem",
 				"Engine",
 				"InputCore",
+				"RenderCore",
+				"ToolMenus",
 				"UnrealEd",
 				"LevelEditor",
 				
@@ -34,12 +41,16 @@ public class SequencerAnimTools: ModuleRules
                 "EditorInteractiveToolsFramework",
                 "InteractiveToolsFramework",
 
+                "CurveEditor",
                 "MovieScene",
                 "MovieSceneTracks",
                 "MovieSceneTools",
                 "Sequencer",
+                "SequencerCore",
+                "SequencerWidgets",
 				"LevelSequence",
 				"LevelSequenceEditor",
+				"SequencerScripting",
 			}
         );
 	}

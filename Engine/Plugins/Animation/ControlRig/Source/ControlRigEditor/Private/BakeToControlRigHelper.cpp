@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "BakeToControlRigHelper.h"
+#include "BakeToControlRigPicker.h"
 
 #include "ControlRig.h"
 #include "Rigs/FKControlRig.h"
@@ -9,10 +11,12 @@
 #include "Sequencer/MovieSceneControlRigParameterSection.h"
 #include "Units/Execution/RigUnit_InverseExecution.h"
 #include "ControlRigSequencerEditorLibrary.h"
+#include "Sequencer/ControlRigParameterTrackEditor.h"
 #include "IControlRigEditorModule.h"
 #include "SControlRigAssetReferencePicker.h"
 #include "BakeToControlRigSettings.h"
 #include "Exporters/AnimSeqExportOption.h"
+#include "Settings/ControlRigSettings.h"
 
 #include "Animation/AnimSequence.h"
 #include "Animation/Skeleton.h"
@@ -142,8 +146,9 @@ FBakeToControlRigResult InitControlRigFromAnimSequence(
 	UObject* BoundActor,
 	USkeletalMeshComponent* SkelMeshComp,
 	UAnimSequence* AnimSequence,
-	bool bReduceKeys,
-	const FSmartReduceParams& SmartReduceParams)
+	EControlRigReduceKeysType ReduceType,
+	const FSmartReduceParams& SmartReduceParams,
+	FFrameNumber BakeInterval)
 {
 	FBakeToControlRigResult Result;
 
@@ -204,18 +209,98 @@ FBakeToControlRigResult InitControlRigFromAnimSequence(
 	LoadData.bResetControls = true;
 	LoadData.StartFrame = StartFrame;
 
-	ParamSection->LoadAnimSequenceIntoThisSection(AnimSequence, FFrameNumber(0), MovieScene, SkelMeshComp, LoadData, DefaultInterpolation);
+	// Snapshot existing keys so we can reduce/bake only over the keys the import adds.
+	TSet<FFrameNumber> PreLoadKeyTimes;
+	FControlRigParameterTrackEditor::GatherSectionKeyTimes(ParamSection, PreLoadKeyTimes);
 
-	if (bReduceKeys)
+	FControlRigParameterTrackEditor::LoadAnimSequenceIntoSection(ParamSection, AnimSequence, FFrameNumber(0), MovieScene, SkelMeshComp, LoadData, DefaultInterpolation, Sequencer);
+
+	if (Sequencer)
 	{
-		FSmartReduceParams Params = SmartReduceParams;
-		UControlRigSequencerEditorLibrary::SmartReduce(Params, ParamSection);
+		const TOptional<TRange<FFrameNumber>> ImportedRange = FControlRigParameterTrackEditor::GetAddedKeyRange(ParamSection, PreLoadKeyTimes);
+		switch (ReduceType)
+		{
+		case EControlRigReduceKeysType::SmartReduce:
+			FControlRigParameterTrackEditor::SmartReduce(Sequencer, SmartReduceParams, ParamSection, ImportedRange);
+			break;
+		case EControlRigReduceKeysType::Bake:
+			FControlRigParameterTrackEditor::BakeKeys(Sequencer, BakeInterval, ParamSection, ImportedRange);
+			break;
+		default:
+			break;
+		}
 	}
 
 	Result.Track = Track;
 	Result.Section = ParamSection;
 	Result.ControlRig = ControlRig;
 	Result.bSuccess = true;
+	return Result;
+}
+
+FBakeToControlRigResult BakeToControlRig(
+	const FControlRigAssetStrongReference& AssetReference,
+	const TSharedPtr<ISequencer>& Sequencer,
+	UObject* BoundActor,
+	USkeletalMeshComponent* SkelMeshComp,
+	USkeleton* Skeleton,
+	const FPopulateAnimSequenceDelegate& PopulateDelegate,
+	TFunction<UMovieSceneControlRigParameterTrack*(UMovieScene*)> TrackFactory,
+	UAnimSeqExportOption* ExportOptions)
+{
+	FBakeToControlRigResult Result;
+
+	if (!AssetReference.IsValid() || !Sequencer || !SkelMeshComp || !Skeleton || !ExportOptions)
+	{
+		return Result;
+	}
+
+	UMovieSceneSequence* OwnerSequence = Sequencer->GetFocusedMovieSceneSequence();
+	UMovieScene* OwnerMovieScene = OwnerSequence ? OwnerSequence->GetMovieScene() : nullptr;
+	if (!ensure(OwnerMovieScene))
+	{
+		return Result;
+	}
+
+	UAnimSequence* TempAnimSequence = NewObject<UAnimSequence>(GetTransientPackage(), NAME_None);
+	TempAnimSequence->SetSkeleton(Skeleton);
+	ON_SCOPE_EXIT
+	{
+		TempAnimSequence->MarkAsGarbage();
+	};
+
+	// Let registered plugins bracket the recorder playback (e.g. force mixer root motion onto the root bone).
+	TArray<IMovieSceneAnimSequenceBakeScope*> BakeScopes =
+		IModularFeatures::Get().GetModularFeatureImplementations<IMovieSceneAnimSequenceBakeScope>(
+			IMovieSceneAnimSequenceBakeScope::GetModularFeatureName());
+	for (IMovieSceneAnimSequenceBakeScope* Scope : BakeScopes) { if (Scope) { Scope->BeginBakeScope(); } }
+	ON_SCOPE_EXIT { for (IMovieSceneAnimSequenceBakeScope* Scope : BakeScopes) { if (Scope) { Scope->EndBakeScope(); } } };
+
+	if (!PopulateDelegate.IsBound() || !PopulateDelegate.Execute(TempAnimSequence, ExportOptions, SkelMeshComp))
+	{
+		return Result;
+	}
+
+	// Create the track via caller-provided factory
+	OwnerMovieScene->Modify();
+
+	UMovieSceneControlRigParameterTrack* Track = TrackFactory ? TrackFactory(OwnerMovieScene) : nullptr;
+	if (!Track)
+	{
+		return Result;
+	}
+
+	// Initialize the rig and load the animation
+	const UBakeToControlRigSettings* BakeSettings = GetDefault<UBakeToControlRigSettings>();
+	Result = InitControlRigFromAnimSequence(
+		Sequencer, OwnerMovieScene, Track, AssetReference,
+		BoundActor, SkelMeshComp, TempAnimSequence,
+		BakeSettings->ReduceType, BakeSettings->SmartReduce, BakeSettings->BakeInterval);
+
+	if (!Result.bSuccess)
+	{
+		OwnerMovieScene->RemoveTrack(*Track);
+	}
 	return Result;
 }
 
@@ -229,27 +314,18 @@ FBakeToControlRigResult HandleBakeToControlRig(
 	const FPopulateAnimSequenceDelegate& PopulateDelegate,
 	TFunction<UMovieSceneControlRigParameterTrack*(UMovieScene*)> TrackFactory)
 {
-	FBakeToControlRigResult Result;
-
 	FSlateApplication::Get().DismissAllMenus();
 
 	if (!AssetReference.IsValid() || !Sequencer || !SkelMeshComp || !Skeleton)
 	{
-		return Result;
+		return FBakeToControlRigResult();
 	}
-
-	UMovieSceneSequence* OwnerSequence = Sequencer->GetFocusedMovieSceneSequence();
-	UMovieScene* OwnerMovieScene = OwnerSequence ? OwnerSequence->GetMovieScene() : nullptr;
-	if (!ensure(OwnerMovieScene))
-	{
-		return Result;
-	}
-
-	// Create temp anim sequence and export options
-	UAnimSequence* TempAnimSequence = NewObject<UAnimSequence>(GetTransientPackage(), NAME_None);
-	TempAnimSequence->SetSkeleton(Skeleton);
 
 	UAnimSeqExportOption* AnimSeqExportOption = NewObject<UAnimSeqExportOption>(GetTransientPackage(), NAME_None);
+	ON_SCOPE_EXIT
+	{
+		AnimSeqExportOption->MarkAsGarbage();
+	};
 	UBakeToControlRigSettings* BakeSettings = GetMutableDefault<UBakeToControlRigSettings>();
 	AnimSeqExportOption->bTransactRecording = false;
 	AnimSeqExportOption->CustomDisplayRate = Sequencer->GetFocusedDisplayRate();
@@ -279,56 +355,15 @@ FBakeToControlRigResult HandleBakeToControlRig(
 
 	if (!OptionWindow->ShouldExport())
 	{
-		TempAnimSequence->MarkAsGarbage();
-		AnimSeqExportOption->MarkAsGarbage();
-		return Result;
+		return FBakeToControlRigResult();
 	}
 
-	// Let registered plugins bracket the recorder playback (e.g. force mixer root motion onto the root bone).
-	TArray<IMovieSceneAnimSequenceBakeScope*> BakeScopes =
-		IModularFeatures::Get().GetModularFeatureImplementations<IMovieSceneAnimSequenceBakeScope>(
-			IMovieSceneAnimSequenceBakeScope::GetModularFeatureName());
-	for (IMovieSceneAnimSequenceBakeScope* Scope : BakeScopes) { if (Scope) { Scope->BeginBakeScope(); } }
-	ON_SCOPE_EXIT { for (IMovieSceneAnimSequenceBakeScope* Scope : BakeScopes) { if (Scope) { Scope->EndBakeScope(); } } };
-
-	if (!PopulateDelegate.IsBound() || !PopulateDelegate.Execute(TempAnimSequence, AnimSeqExportOption, SkelMeshComp))
-	{
-		TempAnimSequence->MarkAsGarbage();
-		AnimSeqExportOption->MarkAsGarbage();
-		return Result;
-	}
-
-	// Create the track via caller-provided factory
-	OwnerMovieScene->Modify();
-
-	UMovieSceneControlRigParameterTrack* Track = TrackFactory ? TrackFactory(OwnerMovieScene) : nullptr;
-	if (!Track)
-	{
-		TempAnimSequence->MarkAsGarbage();
-		AnimSeqExportOption->MarkAsGarbage();
-		return Result;
-	}
-
-	// Initialize the rig and load the animation
-	Result = InitControlRigFromAnimSequence(
-		Sequencer, OwnerMovieScene, Track, AssetReference,
-		BoundActor, SkelMeshComp, TempAnimSequence,
-		BakeSettings->bReduceKeys, BakeSettings->SmartReduce);
-
-	if (!Result.bSuccess)
-	{
-		OwnerMovieScene->RemoveTrack(*Track);
-	}
-
-	TempAnimSequence->MarkAsGarbage();
-	AnimSeqExportOption->MarkAsGarbage();
-	return Result;
+	return BakeToControlRig(AssetReference, Sequencer, BoundActor, SkelMeshComp, Skeleton, PopulateDelegate, TrackFactory, AnimSeqExportOption);
 }
 
 void BuildBakeToControlRigMenu(
 	FMenuBuilder& MenuBuilder,
 	USkeleton* Skeleton,
-	bool& bFilterAssetBySkeleton,
 	const FPopulateAnimSequenceDelegate& PopulateDelegate,
 	const TSharedPtr<ISequencer>& Sequencer,
 	FGuid ObjectBinding,
@@ -355,51 +390,77 @@ void BuildBakeToControlRigMenu(
 		SubmenuLabel,
 		LOCTEXT("BakeToControlRigTooltip", "Bake to an invertible Control Rig that matches this skeleton"),
 		FNewMenuDelegate::CreateLambda(
-			[&bFilterAssetBySkeleton, Skeleton, PopulateDelegate, Sequencer, ObjectBinding, BoundActor, SkelMeshComp, TrackFactory, OnComplete]
+			[Skeleton, PopulateDelegate, Sequencer, ObjectBinding, BoundActor, SkelMeshComp, TrackFactory, OnComplete]
 			(FMenuBuilder& SubMenuBuilder)
 			{
-				// Filter Asset By Skeleton toggle (scoped to this submenu so it sits next to the picker it controls)
-				SubMenuBuilder.AddMenuEntry(
-					LOCTEXT("FilterAssetBySkeleton", "Filter Asset By Skeleton"),
-					LOCTEXT("FilterAssetBySkeletonTooltip", "Filters Control Rig assets to match current skeleton"),
-					FSlateIcon(),
-					FUIAction(
-						FExecuteAction::CreateLambda([&bFilterAssetBySkeleton]() { bFilterAssetBySkeleton = !bFilterAssetBySkeleton; }),
-						FCanExecuteAction(),
-						FIsActionChecked::CreateLambda([&bFilterAssetBySkeleton]() { return bFilterAssetBySkeleton; })),
-					NAME_None,
-					EUserInterfaceActionType::ToggleButton);
+				BuildBakeToControlRigPicker(SubMenuBuilder, Skeleton,
+					[PopulateDelegate, Sequencer, ObjectBinding, BoundActor, SkelMeshComp, Skeleton, TrackFactory, OnComplete]
+					(const FControlRigAssetSoftReference& InReference)
+					{
+						FScopedTransaction Transaction(LOCTEXT("BakeToControlRig_Transaction", "Bake To Control Rig"));
+						FBakeToControlRigResult Result = HandleBakeToControlRig(
+							InReference.LoadStrongReference(), Sequencer, ObjectBinding,
+							BoundActor, SkelMeshComp, Skeleton,
+							PopulateDelegate, TrackFactory);
 
-				const TSharedPtr<FControlRigClassFilter> ClassFilter = MakeShareable(
-					new FControlRigClassFilter(bFilterAssetBySkeleton, false, true, Skeleton));
-				TArray<FControlRigAssetSoftReference> ExtraAssets = { UFKControlRig::StaticClass() };
-
-				SubMenuBuilder.AddWidget(
-					SNew(SControlRigAssetReferencePicker)
-					.OnSelectionChanged_Lambda(
-						[PopulateDelegate, Sequencer, ObjectBinding, BoundActor, SkelMeshComp, Skeleton, TrackFactory, OnComplete]
-						(FControlRigAssetSoftReference InReference)
+						if (Result.bSuccess && OnComplete)
 						{
-							FScopedTransaction Transaction(LOCTEXT("BakeToControlRig_Transaction", "Bake To Control Rig"));
-							FBakeToControlRigResult Result = HandleBakeToControlRig(
-								InReference.LoadStrongReference(), Sequencer, ObjectBinding,
-								BoundActor, SkelMeshComp, Skeleton,
-								PopulateDelegate, TrackFactory);
-
-							if (Result.bSuccess && OnComplete)
-							{
-								OnComplete(Result);
-							}
-							if (Result.bSuccess == false)
-							{
-								Transaction.Cancel();
-							}
-						})
-					.Filter(ClassFilter)
-					.ExtraAssets(ExtraAssets)
-					.SortPredicate(BakeHelperAssetSortPredicate),
-					FText::GetEmpty());
+							OnComplete(Result);
+						}
+						if (Result.bSuccess == false)
+						{
+							Transaction.Cancel();
+						}
+					});
 			}));
+}
+
+void BuildBakeToControlRigPicker(
+	FMenuBuilder& SubMenuBuilder,
+	USkeleton* Skeleton,
+	TFunction<void(const FControlRigAssetSoftReference&)> OnPicked)
+{
+	// Build the filter and picker up front so the "Filter Asset By Skeleton" toggle below
+	// can update the shared filter and refresh the picker in place. Otherwise the picker
+	// keeps showing the asset set captured when the submenu was first opened.
+	const TSharedPtr<FControlRigClassFilter> ClassFilter = MakeShareable(
+		new FControlRigClassFilter(UControlRigEditorSettings::Get()->bFilterAssetBySkeleton, false, true, Skeleton));
+	TArray<FControlRigAssetSoftReference> ExtraAssets = { UFKControlRig::StaticClass() };
+
+	const TSharedRef<SControlRigAssetReferencePicker> AssetPicker =
+		SNew(SControlRigAssetReferencePicker)
+		.OnSelectionChanged_Lambda([OnPicked = MoveTemp(OnPicked)](FControlRigAssetSoftReference InReference)
+			{
+				if (OnPicked)
+				{
+					OnPicked(InReference);
+				}
+			})
+		.Filter(ClassFilter)
+		.ExtraAssets(ExtraAssets)
+		.SortPredicate(BakeHelperAssetSortPredicate);
+
+	// Filter Asset By Skeleton toggle (scoped to this submenu so it sits next to the picker it controls).
+	// Toggling updates the shared filter and refreshes the picker immediately, so the asset list
+	// reflects the new setting without needing to reopen the menu.
+	SubMenuBuilder.AddMenuEntry(
+		LOCTEXT("FilterAssetBySkeleton", "Filter Asset By Skeleton"),
+		LOCTEXT("FilterAssetBySkeletonTooltip", "Filters Control Rig assets to match current skeleton"),
+		FSlateIcon(),
+		FUIAction(
+			FExecuteAction::CreateLambda([ClassFilter, AssetPicker]()
+				{
+					UControlRigEditorSettings* Settings = UControlRigEditorSettings::Get();
+					Settings->SetFilterAssetBySkeleton(!Settings->bFilterAssetBySkeleton);
+					ClassFilter->SetFilterAssetBySkeleton(Settings->bFilterAssetBySkeleton);
+					AssetPicker->RefreshAssetList();
+				}),
+			FCanExecuteAction(),
+			FIsActionChecked::CreateLambda([]() { return UControlRigEditorSettings::Get()->bFilterAssetBySkeleton; })),
+		NAME_None,
+		EUserInterfaceActionType::ToggleButton);
+
+	SubMenuBuilder.AddWidget(AssetPicker, FText::GetEmpty());
 }
 
 } // namespace UE::ControlRig

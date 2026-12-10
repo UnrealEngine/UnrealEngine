@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -7,6 +8,8 @@
 #include "EulerTransform.h"
 #include "RigVMFunctions/RigVMFunctionDefines.h"
 #include "RigVMMathLibrary.generated.h"
+
+struct FRigVMExecuteContext;
 
 UENUM(meta = (RigVMTypeAllowed))
 enum class ERigVMAnimEasingType : uint8
@@ -169,6 +172,23 @@ public:
 	static RIGVM_API void FourPointBezier(const FRigVMFourPointBezier& Bezier, float T, FVector& OutPosition, FVector& OutTangent);
 	static RIGVM_API float EaseFloat(float Value, ERigVMAnimEasingType Type);
 	static RIGVM_API FTransform LerpTransform(const FTransform& A, const FTransform& B, float T);
+
+	// FTransform::ToMatrixWithScale checks that the rotation is normalized only in builds with editor-only data, so these functions exist only in those builds.
+#if WITH_EDITORONLY_DATA
+	/** Returns InTransform with a normalized rotation. Reports a warning through ExecuteContext when the rotation of InTransform is not normalized. */
+	static FTransform GetTransformWithNormalizedRotation(const FRigVMExecuteContext& ExecuteContext, const FTransform& InTransform)
+	{
+		if (!InTransform.IsRotationNormalized())
+		{
+			return NormalizeTransformRotation(ExecuteContext, InTransform);
+		}
+
+		return InTransform;
+	}
+
+	/** Returns InTransform with its rotation normalized, and reports a warning through ExecuteContext. */
+	static RIGVM_API FTransform NormalizeTransformRotation(const FRigVMExecuteContext& ExecuteContext, const FTransform& InTransform);
+#endif
 	static RIGVM_API FVector ClampSpatially(const FVector& Value, EAxis::Type Axis, ERigVMClampSpatialMode::Type Type, float Minimum, float Maximum, FTransform Space);
 	static RIGVM_API FQuat FindQuatBetweenVectors(const FVector& A, const FVector& B);
 	static RIGVM_API FQuat FindQuatBetweenNormals(const FVector& A, const FVector& B);

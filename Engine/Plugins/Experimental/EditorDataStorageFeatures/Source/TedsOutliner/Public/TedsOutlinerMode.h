@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -59,6 +60,8 @@ public:
 	UE_API virtual FFolder::FRootObject GetRootObject() const override;
 	UE_API virtual bool CanCustomizeToolbar() const override;
 	UE_API virtual void CustomAddToToolbar(TSharedPtr<class SHorizontalBox> Toolbar) override;
+	UE_API virtual bool CanCustomizeBanner() const override;
+	UE_API virtual void CustomAddToBanner(TSharedPtr<class SVerticalBox> Banner) override;
 	/* end ISceneOutlinerMode interface */
 
 	UE_API int32 GetFilteredRowCount() const;
@@ -118,12 +121,16 @@ protected:
 	FOnExtendViewMenu OnInitializeViewMenuExtender;
 	// Delegate for injecting entries into the "Options" section of the View Menu
 	FOnExtendOptionsMenu OnExtendOptionsMenu;
+	// Delegate for getting the SceneOutlinerMenuContext for the Outliner to allow hooks to accept this ContextMenu
+	FOnGetSceneOutlinerMenuContext OnGetSceneOutlinerMenuContext;
 	// Delegate called before the default double-click behavior. Return true if handled.
 	FOnOutlinerItemDoubleClick OnItemDoubleClickDelegate;
 	// Delegate called in CanPopulate if there is logic needed to disable populating (i.e during PIE)
 	FOnCanPopulate OnCanPopulateDelegate;
 	// Delegate that adds widgets to the outliner toolbar.
 	FOnCustomAddToToolbar OnCustomAddToToolbarDelegate;
+	// Delegate that adds widgets to the outliner top banner area.
+	FOnCustomAddToBanner OnCustomAddToBannerDelegate;
 	// The actual model for the TEDS Outliner
 	TSharedPtr<FTedsOutlinerImpl> TedsOutlinerImpl;
 

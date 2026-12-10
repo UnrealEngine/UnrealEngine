@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #ifndef UE_TMAP_PREFIX
 #error "Map.h.inl should only be included after defining UE_TMAP_PREFIX"
@@ -243,7 +244,7 @@ public:
 	{
 		OutKeys.Reset();
 
-		TSet<KeyType> VisitedKeys;
+		TSet<KeyType, TMapKeyKeyFuncs<KeyFuncs>> VisitedKeys;
 		VisitedKeys.Reserve(Num());
 
 		// Presize the array if we know there are supposed to be no duplicate keys

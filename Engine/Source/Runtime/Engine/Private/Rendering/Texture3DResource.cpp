@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 	Texture3DResource.cpp: Implementation of FTexture3DResource used  by streamable UVolumeTexture.
@@ -226,6 +227,7 @@ void FTexture3DResource::InitRHI(FRHICommandListBase& RHICmdList)
 {
 	if (ProxiedResource)
 	{
+		ResolvePendingTextureReference();
 		TextureRHI = ProxiedResource->TextureRHI;
 		RHICmdList.UpdateTextureReference(TextureReferenceRHI, TextureRHI);
 		SamplerStateRHI = ProxiedResource->SamplerStateRHI;

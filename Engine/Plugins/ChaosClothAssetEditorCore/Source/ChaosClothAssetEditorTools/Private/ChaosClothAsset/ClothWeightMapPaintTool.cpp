@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "ChaosClothAsset/ClothWeightMapPaintTool.h"
 #include "Engine/World.h"
@@ -957,8 +958,34 @@ void UClothEditorWeightMapPaintTool::OnEndStroke()
 
 void UClothEditorWeightMapPaintTool::OnCancelStroke()
 {
+	if (!ActiveWeightMap)
+	{
+		return;
+	}
+
 	GetActiveBrushOp()->CancelStroke();
-	ActiveChangeBuilder.Reset();
+
+	// unhide triangles the cancelled stroke hid but OnEndStroke never committed
+	if (PendingHiddenTriangles.Num() > 0)
+	{
+		PendingHiddenTriangles.Reset();
+		MeshElementsDisplay->NotifyMeshChanged();
+		DynamicMeshComponent->FastNotifySecondaryTrianglesChanged();
+	}
+
+	// roll back the stroke's applied stamps and discard its change record, so an interrupted
+	// stroke leaves no trace; a cancel can also arrive without a begin (missed hit test) and
+	// must not close a transaction it never opened
+	if (ActiveChangeBuilder)
+	{
+		const TUniquePtr<FNodeBufferWeightChange> StrokeChange = ActiveChangeBuilder->ExtractResult();
+		ActiveChangeBuilder.Reset();
+		if (StrokeChange && !StrokeChange->Indices.IsEmpty())
+		{
+			UpdateMapValuesFromNodeValues(StrokeChange->Indices, StrokeChange->OldValues);
+		}
+		LongTransactions.Close(GetToolManager());
+	}
 }
 
 

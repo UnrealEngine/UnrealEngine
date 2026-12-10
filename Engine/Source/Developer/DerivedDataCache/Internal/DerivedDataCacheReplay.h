@@ -17,8 +17,8 @@ class FCbWriter;
 
 namespace UE::DerivedData { class FCacheKeyFilter; }
 namespace UE::DerivedData { class FCacheMethodFilter; }
+namespace UE::DerivedData { class ICache; }
 namespace UE::DerivedData { class ICacheStoreOwner; }
-namespace UE::DerivedData { class ILegacyCacheStore; }
 namespace UE::DerivedData { enum class ECachePolicy : uint32; }
 namespace UE::DerivedData { enum class EPriority : uint8; }
 
@@ -61,7 +61,18 @@ public:
  * @param Ar   Archive to serialize to, and delete when the writer is deleted.
  * @param CompressionBlockSize   Power-of-two block size or zero to disable compression.
  */
-UE_API TUniquePtr<ICacheReplayWriter> CreateReplayArchiveWriter(TNotNull<TUniquePtr<FArchive>> Ar, uint64 CompressionBlockSize = 256 * 1024);
+UE_API TNotNull<TUniquePtr<ICacheReplayWriter>> CreateReplayArchiveWriter(TNotNull<TUniquePtr<FArchive>> Ar, uint64 CompressionBlockSize = 256 * 1024);
+
+/**
+ * Create a cache replay writer that serializes to a file.
+ *
+ * Logs each batch at Verbose. Worker processes write to separate files that are merged
+ * into the target file by the main process on destruction.
+ *
+ * @param Path   Path of the replay file to write.
+ * @param CompressionBlockSize   Power-of-two block size or zero to disable compression.
+ */
+UE_API TNotNull<TUniquePtr<ICacheReplayWriter>> CreateReplayFileWriter(const TCHAR* Path, uint64 CompressionBlockSize = 256 * 1024);
 
 /**
  * Reads a replay from an archive that was created by CreateReplayArchiveWriter.
@@ -116,7 +127,7 @@ class FCacheReplayReader
 public:
 	static constexpr uint64 DefaultScratchSize = 1024;
 
-	UE_API explicit FCacheReplayReader(ILegacyCacheStore* TargetCache);
+	UE_API explicit FCacheReplayReader(ICache* TargetCache);
 
 	UE_API void SetKeyFilter(FCacheKeyFilter KeyFilter);
 	UE_API void SetMethodFilter(FCacheMethodFilter MethodFilter);

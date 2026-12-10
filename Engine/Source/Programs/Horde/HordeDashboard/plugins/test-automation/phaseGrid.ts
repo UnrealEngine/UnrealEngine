@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 import { ContextualMenuItemType } from "@fluentui/react";
 import { TestDataHandler, TestPhaseStatus, MetadataRef, TestPhaseRef, TestMetaStatus, TestNameRef, defaultQueryWeeks, consecutivePassesThreshold } from "./testData";
@@ -47,8 +48,8 @@ export class PhaseStatusGroup implements IPhaseFilter {
         return this.metadata.entries().filter(([metaItem,]) => metaItem.visible).some(([,status]) => status.outcome === TestPhaseOutcome.Success && status.hasWarning);
     }
 
-    isMatch(names: string[], outcomes?: Set<TestPhaseOutcome>, tags?: string[]): boolean {
-        return this.metadata.entries().filter(([metaItem,]) => metaItem.visible).some(([,status]) => status.isMatch(names, outcomes, tags));
+    isMatch(names: string[], outcomes?: Set<TestPhaseOutcome>, tags?: string[], errorFingerprints?: string[]): boolean {
+        return this.metadata.entries().filter(([metaItem,]) => metaItem.visible).some(([,status]) => status.isMatch(names, outcomes, tags, errorFingerprints));
     }
 
     getMetadataWithOutcome(outcome: TestPhaseOutcome): MetadataRef[] {

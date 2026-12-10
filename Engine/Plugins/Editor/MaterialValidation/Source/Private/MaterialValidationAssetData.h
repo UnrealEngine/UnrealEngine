@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -145,4 +146,6 @@ namespace MaterialValidation
 		TConstArrayView<uint32> InComponentMaskValues,
 		uint32 InMaterialLayerHash
 	);
+
+	uint32 BuildPermutationHash(const FMaterialValidationAssetData_MaterialInstance& InData);
 }

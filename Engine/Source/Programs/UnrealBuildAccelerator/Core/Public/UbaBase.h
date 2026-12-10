@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -67,6 +68,19 @@ namespace uba
 	inline constexpr bool IsArmBinary = false;
 	#endif
 
+	// Forms of the constants above that can describe a machine other than the one this binary was built for.
+	// The helpers over these live in UbaPlatform.h, which external code does not include.
+	// Values are sent on the wire as raw bytes, so only ever append. Appending an architecture also widens the
+	// capability bit stride below, which reindexes every existing bit and must move with the layout in Utils.cs.
+	enum class OperatingSystem : u8 { Any, Windows, Linux, Mac };
+	enum class ProcessorArchitecture : u8 { Any, X64, Arm64 };
+
+	inline constexpr OperatingSystem LastOperatingSystem = OperatingSystem::Mac;
+
+	// Set of machine kinds a process can run on, one bit per (os, arch). An empty set means the caller uses an api
+	// that has none, so the kind a helper reports is not filtered against it.
+	using CrossCapabilities = u8;
+
 	#if PLATFORM_WINDOWS && defined(UBA_BUILD)
 	#pragma warning(disable:4100) // This is needed because of single header compiles where AdditionalCompilerArguments is not included
 	#endif
@@ -106,4 +120,4 @@ namespace uba
 	#define UBA_ANALYZER_SUPPRESS
 #endif
 
-#define UBA_USE_PARKINGLOT !PLATFORM_MAC
+#define UBA_USE_PARKINGLOT !PLATFORM_MAC // Off on Mac: its os_sync wait-on-address APIs need macOS 14.4, and 5.9 targets macOS 14.0

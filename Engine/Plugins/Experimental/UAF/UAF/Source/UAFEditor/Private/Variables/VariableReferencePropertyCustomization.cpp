@@ -1,4 +1,5 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "VariableReferencePropertyCustomization.h"
 
@@ -9,6 +10,8 @@
 #include "UncookedOnlyUtils.h"
 #include "RigVMCore/RigVMRegistry.h"
 #include "Variables/AnimNextVariableReference.h"
+#include "Variables/UAFInputVariableReference.h"
+#include "Variables/UAFOutputVariableReference.h"
 #include "Variables/VariablePickerArgs.h"
 #include "AnimNextRigVMAsset.h"
 #include "ScopedTransaction.h"
@@ -32,8 +35,19 @@ void FVariableReferencePropertyCustomization::CustomizeHeader(TSharedRef<IProper
 
 	bIsContextSensitive = PropertyHandle->GetMetaData("ShowAll") != TEXT("true");
 
-	// Grab the objects from the details view itself as we will often be customizing traits, which have no object associated with their property handle
-	TArray<TWeakObjectPtr<UObject>> Objects = InCustomizationUtils.GetPropertyUtilities()->GetSelectedObjects();
+	// Prefer grabbing objects from the details view itself if possible, otherwise try falling back to the property handles outers
+	TArray<TWeakObjectPtr<UObject>> Objects;
+	if (const TSharedPtr<IPropertyUtilities> PropertyUtilities = InCustomizationUtils.GetPropertyUtilities())
+	{
+		Objects = PropertyUtilities->GetSelectedObjects();
+	}
+	else
+	{
+		TArray<UObject*> OuterObjects;
+		PropertyHandle->GetOuterObjects(OuterObjects);
+		Objects.Append(OuterObjects);
+	}
+
 	for (TWeakObjectPtr<UObject> WeakObject : Objects)
 	{
 		if (UObject* Object = WeakObject.Get())
@@ -125,19 +139,32 @@ void FVariableReferencePropertyCustomization::CustomizeHeader(TSharedRef<IProper
 		return EFilterVariableResult::Include;
 	});
 
-	if (FilterAssets.Num() > 0)
+	const FStructProperty* StructProperty = CastField<FStructProperty>(PropertyHandle->GetProperty());
+	const bool bInputVariablesOnly = StructProperty != nullptr && StructProperty->Struct->IsChildOf(FUAFInputVariableReference::StaticStruct());
+	Args.SetExcludedScopesFromMetadata(PropertyHandle->GetMetaData("ExcludeScope"), bInputVariablesOnly);
+
+	const bool bOutputVariablesOnly = StructProperty != nullptr && StructProperty->Struct->IsChildOf(FUAFOutputVariableReference::StaticStruct());
+
+	if (bInputVariablesOnly || bOutputVariablesOnly)
 	{
-		OnIsContextSensitiveDelegate = FOnIsContextSensitive::CreateLambda([this]()
+		Args.OnGetIncludeExcludeFilter = FOnGetIncludeExcludeFilter::CreateLambda([bOutputVariablesOnly](EAnimNextExportedVariableFlags& OutFlagInclusionFilter, EAnimNextExportedVariableFlags& OutFlagExclusionFilter)
+		{
+			OutFlagInclusionFilter = EAnimNextExportedVariableFlags::Declared
+				| (bOutputVariablesOnly ? EAnimNextExportedVariableFlags::Output : EAnimNextExportedVariableFlags::Input);
+			OutFlagExclusionFilter = EAnimNextExportedVariableFlags::Referenced;
+		});
+	}
+	else if (FilterAssets.Num() > 0)
+	{
+		Args.OnIsContextSensitive = FOnIsContextSensitive::CreateLambda([this]()
 		{
 			return bIsContextSensitive;
 		});
-
-		Args.OnIsContextSensitive = &OnIsContextSensitiveDelegate;
 		Args.OnContextSensitivityChanged = FOnContextSensitivityChanged::CreateLambda([this](bool bInIsContextSensitive)
 		{
 			bIsContextSensitive = bInIsContextSensitive;
 		});
-		
+
 		Args.OnGetIncludeExcludeFilter = FOnGetIncludeExcludeFilter::CreateLambda([this](EAnimNextExportedVariableFlags& OutFlagInclusionFilter, EAnimNextExportedVariableFlags& OutFlagExclusionFilter)
 		{
 			// If we are context-sensitive and we have filter assets, we allow private variable references from those assets
@@ -161,19 +188,7 @@ void FVariableReferencePropertyCustomization::CustomizeHeader(TSharedRef<IProper
 			return EFilterVariableResult::Include;
 		}
 
-		for (TWeakObjectPtr<const UUAFRigVMAsset> WeakFilterAsset : FilterAssets)
-		{
-			if (const UUAFRigVMAsset* FilterAsset = WeakFilterAsset.Get())
-			{
-				FSoftObjectPath FilterAssetPath(FilterAsset);
-				if (InVariableReference.GetSoftObjectPath() == FilterAssetPath)
-				{
-					return EFilterVariableResult::Include;
-				}
-			}
-		}
-
-		return EFilterVariableResult::Exclude;
+		return IsVariableOwnedByAssets(InVariableReference, FilterAssets) ? EFilterVariableResult::Include : EFilterVariableResult::Exclude;
 	});
 
 	InHeaderRow
@@ -231,6 +246,13 @@ void FVariableReferencePropertyCustomization::UpdateCachedData()
 	TOptional<FAnimNextSoftVariableReference> CommonVariableReference;
 	PropertyHandle->EnumerateConstRawData([this, &CommonType, &CommonVariableReference](const void* RawData, const int32 DataIndex, const int32 NumDatas)
 	{
+		if (RawData == nullptr)
+		{
+			CommonVariableReference = FAnimNextSoftVariableReference();
+			CommonType = FAnimNextParamType();
+			return true;
+		}
+		
 		FAnimNextSoftVariableReference VariableReference = GetValue(RawData);
 		if(!CommonVariableReference.IsSet())
 		{

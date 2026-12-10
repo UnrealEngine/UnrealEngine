@@ -1,4 +1,5 @@
 # Copyright Epic Games, Inc. All Rights Reserved.
+# Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 $Working = [IO.Path]::Combine($env:LOCALAPPDATA, "ushell\.working")
 if (![String]::IsNullOrEmpty($env:flow_working_dir)) {

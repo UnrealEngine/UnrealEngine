@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 import { FunctionalTest, P4Client, P4Util, RobomergeBranchSpec, Stream } from '../framework'
 
 export const streams: Stream[] = [
@@ -14,10 +15,10 @@ const COLLECTION_FILENAME = 'fake.collection'
 export class ConfirmBinaryStomp extends FunctionalTest {
 
 	// per user list
-	mainClient: P4Client[]
+	mainClient!: P4Client[]
 
 	// per dev branch list
-	devClient: P4Client[]
+	devClient!: P4Client[]
 
 	async setup() {
 		// Set up depot

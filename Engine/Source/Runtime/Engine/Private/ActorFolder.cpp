@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
  * UActorFolder implementation
@@ -11,9 +12,10 @@
 
 #if WITH_EDITOR
 
+#include "ActorFolderDesc.h"
 #include "Engine/Level.h"
 #include "ExternalPackageHelper.h"
-#include "ActorFolderDesc.h"
+#include "Misc/AssetRegistryInterface.h"
 #include "UObject/AssetRegistryTagsContext.h"
 
 UActorFolder* UActorFolder::Create(ULevel* InLevel, const FString& InFolderLabel, UActorFolder* InParent)
@@ -91,7 +93,7 @@ FActorFolderDesc UActorFolder::GetAssetRegistryInfoFromPackage(FName ActorFolder
 	if (Assets.Num() == 1)
 	{
 		const FAssetData& Asset = Assets[0];
-		static const FTopLevelAssetPath NAME_ActorFolder(TEXT("/Script/Engine"), TEXT("ActorFolder"));
+		static const FTopLevelAssetPath NAME_ActorFolder(NAME_EnginePackage, TEXT("ActorFolder"));
 		check(Asset.AssetClassPath == NAME_ActorFolder);
 		{
 			FString Value;

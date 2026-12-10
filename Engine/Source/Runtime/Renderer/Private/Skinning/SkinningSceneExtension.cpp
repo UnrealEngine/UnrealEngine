@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "SkinningSceneExtension.h"
 #include "ViewDefinitions.h"
@@ -111,6 +112,17 @@ static FAutoConsoleVariableRef CVarSkinningTransformProviders(
 );
 
 static float GSkinningDefaultAnimationMinScreenSize = 0.1f;
+
+static int32 GSkinningBatchAnimSlotUsage = 1;
+static FAutoConsoleVariableRef CVarSkinningBatchAnimSlotUsage(
+	TEXT("r.Skinning.BatchAnimSlotUsage"),
+	GSkinningBatchAnimSlotUsage,
+	TEXT("0 = animation-slot usage producer off (identity).\n"
+	     "1 (default) = enable per-primitive animation-slot usage mask in the Nanite view-data pass, consumed\n"
+	     "    by batched Providers to cull unreferenced shared animations.\n"
+	     "Requires the DIM_ANIM_SLOT_USAGE permutation on the view-data compute shader."),
+	ECVF_RenderThreadSafe);
+
 static FAutoConsoleVariableRef CVarSkinningDefaultAnimationMinScreenSize(
 	TEXT("r.Skinning.DefaultAnimationMinScreenSize"),
 	GSkinningDefaultAnimationMinScreenSize,
@@ -235,18 +247,6 @@ static void GetDefaultSkinningParameters(FSkinningSceneParameters& OutParameters
 
 IMPLEMENT_SCENE_EXTENSION(FSkinningSceneExtension);
 
-FSkeletonBatchKey FSkinningSceneExtension::FHeaderData::GetSkeletonBatchKey() const
-{
-	return FSkeletonBatchKey
-	{
-	#if ENABLE_SKELETON_DEBUG_NAME
-		.SkeletonName = Proxy->GetSkinnedAsset()->GetSkeleton()->GetFName(),
-	#endif
-		.SkeletonGuid = Proxy->GetSkinnedAsset()->GetSkeleton()->GetGuid(),
-		.TransformProviderId = Proxy->GetTransformProviderId(),
-		.bNanite = bIsNanite != 0
-	};
-}
 
 bool FSkinningSceneExtension::ShouldCreateExtension(FScene& InScene)
 {
@@ -318,10 +318,13 @@ void FSkinningSceneExtension::SetEnabled(bool bEnabled)
 			BoneHierarchyAllocator.Reset();
 			ObjectSpaceAllocator.Reset();
 			TransformAllocator.Reset();
+			BatchIndexAllocator.Reset();
 			HeaderDatas.Reset();
 			BatchHeaderDatas.Reset();
 			AllocatedHeaderDataIndices.Reset();
-			InstancedHeaderDataIndices.Reset();
+			UnbatchedInstancedHeaderDataIndices.Reset();
+			RefPoseFallbackHeaderDataIndices.Empty();
+			bBufferSpaceFreed = false;
 		}
 	}
 }
@@ -344,6 +347,7 @@ void FSkinningSceneExtension::FinishSkinningBufferUpload(FRDGBuilder& GraphBuild
 	}
 
 	FRDGBufferRef HeaderBuffer = nullptr;
+	FRDGBufferRef PrimitiveToBatchBuffer = nullptr;
 	FRDGBufferRef BoneMapBuffer = nullptr;
 	FRDGBufferRef BoneHierarchyBuffer = nullptr;
 	FRDGBufferRef BoneObjectSpaceBuffer = nullptr;
@@ -376,6 +380,12 @@ void FSkinningSceneExtension::FinishSkinningBufferUpload(FRDGBuilder& GraphBuild
 			MinHeaderDataSize
 		);
 
+		PrimitiveToBatchBuffer = Uploader->PrimitiveToBatchUploader.ResizeAndUploadTo(
+			GraphBuilder,
+			Buffers->PrimitiveToBatchBuffer,
+			MinHeaderDataSize
+		);
+
 		BoneMapBuffer = Uploader->BoneMapUploader.ResizeAndUploadTo(
 			GraphBuilder,
 			Buffers->BoneMapBuffer,
@@ -405,6 +415,7 @@ void FSkinningSceneExtension::FinishSkinningBufferUpload(FRDGBuilder& GraphBuild
 	else
 	{
 		HeaderBuffer			= Buffers->HeaderDataBuffer.ResizeBufferIfNeeded(GraphBuilder, MinHeaderDataSize);
+		PrimitiveToBatchBuffer	= Buffers->PrimitiveToBatchBuffer.ResizeBufferIfNeeded(GraphBuilder, MinHeaderDataSize);
 		BoneMapBuffer			= Buffers->BoneMapBuffer.ResizeBufferIfNeeded(GraphBuilder, MinBoneMapDataSize);
 		BoneHierarchyBuffer		= Buffers->BoneHierarchyBuffer.ResizeBufferIfNeeded(GraphBuilder, MinBoneHierarchyDataSize);
 		BoneObjectSpaceBuffer	= Buffers->BoneObjectSpaceBuffer.ResizeBufferIfNeeded(GraphBuilder, MinObjectSpaceDataSize);
@@ -443,10 +454,14 @@ void FSkinningSceneExtension::FinishSkinningBufferUpload(FRDGBuilder& GraphBuild
 	}
 }
 
-void FSkinningSceneExtension::PerformSkinning(FSkinningSceneParameters& Parameters, FRDGBuilder& GraphBuilder, const FGameTime& CurrentTime)
+bool FSkinningSceneExtension::HasProvidersForPhase(ESkinningProviderPhase Phase)
 {
-	RDG_EVENT_SCOPE(GraphBuilder, "Skinning");
+	const FSkinningTransformProvider* TransformProvider = Scene.GetExtensionPtr<FSkinningTransformProvider>();
+	return TransformProvider != nullptr && TransformProvider->HasProviders(Phase);
+}
 
+void FSkinningSceneExtension::PerformSkinning(FSkinningSceneParameters& Parameters, FRDGBuilder& GraphBuilder, const FGameTime& CurrentTime, FRDGBufferSRVRef InBatchAnimSlotUsageSRV, ESkinningProviderPhase Phase)
+{
 	FRDGScatterUploadBuilder& ScatterUploadBuilder = *FRDGScatterUploadBuilder::Create(GraphBuilder);
 
 	ON_SCOPE_EXIT
@@ -455,7 +470,10 @@ void FSkinningSceneExtension::PerformSkinning(FSkinningSceneParameters& Paramete
 		// technically be part of the updater but a command list task is expensive, so it's batched together with other skinning work.
 		if (!VertexFactoryUpdateList.IsEmpty() || bVertexFactoryFullUpload)
 		{
-			ScatterUploadBuilder.AddFunction([this, TaskVertexFactoryUpdateList = MoveTemp(VertexFactoryUpdateList)] (FRHICommandListBase& RHICmdList)
+			const bool bFullUpload = bVertexFactoryFullUpload;
+			bVertexFactoryFullUpload = false;
+
+			ScatterUploadBuilder.AddFunction([this, bFullUpload, TaskVertexFactoryUpdateList = MoveTemp(VertexFactoryUpdateList)] (FRHICommandListBase& RHICmdList)
 			{
 				const auto UpdateVertexFactory = [&](FHeaderData& Data)
 				{
@@ -463,7 +481,7 @@ void FSkinningSceneExtension::PerformSkinning(FSkinningSceneParameters& Paramete
 					Data.bVertexFactoryDirty = false;
 				};
 
-				if (bVertexFactoryFullUpload)
+				if (bFullUpload)
 				{
 					for (FHeaderData& Data : HeaderDatas)
 					{
@@ -477,9 +495,9 @@ void FSkinningSceneExtension::PerformSkinning(FSkinningSceneParameters& Paramete
 						UpdateVertexFactory(HeaderDatas[HeaderDataIndex]);
 					}
 				}
-
-				bVertexFactoryFullUpload = false;
 			});
+
+			VertexFactoryUpdateList.Reset();
 		}
 
 		RDG_EVENT_SCOPE(GraphBuilder, "ScatterUpload");
@@ -498,8 +516,15 @@ void FSkinningSceneExtension::PerformSkinning(FSkinningSceneParameters& Paramete
 			return;
 		}
 
-		const TArray<FGuid> SkeletonProviderIds = TransformProvider->GetSkeletonProviderIds();
-		const TArray<FGuid> PrimitiveProviderIds = TransformProvider->GetPrimitiveProviderIds();
+		// Nothing to broadcast for this phase (e.g. Renderer phase when no dynamic-wind provider is registered).
+		// The ON_SCOPE_EXIT above still runs any pending vertex-factory header update for the SceneUpdate phase.
+		if (!TransformProvider->HasProviders(Phase))
+		{
+			return;
+		}
+
+		const TArray<FGuid> SkeletonProviderIds = TransformProvider->GetSkeletonProviderIds(Phase);
+		const TArray<FGuid> PrimitiveProviderIds = TransformProvider->GetPrimitiveProviderIds(Phase);
 
 		checkf((SkeletonProviderIds.Num() + PrimitiveProviderIds.Num()) < 256, TEXT("The number of provider ids exceeds storage capacity for PrimitivesToRangeIndex."));
 
@@ -543,7 +568,13 @@ void FSkinningSceneExtension::PerformSkinning(FSkinningSceneParameters& Paramete
 			for (auto& [BatchKey, BatchEntry] : BatchHeaderDatas)
 			{
 				const FHeaderData& Header = BatchEntry.HeaderData;
-				const FGuid ProviderId = BatchKey.TransformProviderId;
+				const FGuid ProviderId = BatchEntry.HeaderData.ProviderId;
+
+				if (!SkeletonProviderIds.Contains(ProviderId))
+				{
+					continue;
+				}
+
 				for (FSkinningTransformProvider::FProviderRange& Range : SkeletonRanges)
 				{
 					if (ProviderId == Range.Id)
@@ -555,18 +586,16 @@ void FSkinningSceneExtension::PerformSkinning(FSkinningSceneParameters& Paramete
 
 				Batches[TotalBatches] = FSkeletonBatch
 				{
-				#if ENABLE_SKELETON_DEBUG_NAME
-					.SkeletonName = BatchKey.SkeletonName,
-				#endif
-					.SkeletonGuid = BatchKey.SkeletonGuid,
-					.MaxBoneTransforms = Header.MaxTransformCount,
-					.UniqueAnimationCount = Header.UniqueAnimationCount
+					.BatchKey             = BatchKey,
+					.MaxBoneTransforms    = Header.MaxTransformCount,
+					.UniqueAnimationCount = Header.UniqueAnimationCount,
+					.BatchIndex           = BatchEntry.BatchIndex
 				};
 
 				Offsets[TotalBatches].CurrentTransformOffset  = Header.TransformBufferOffset + ( Header.CurrentTransformSlot * Header.MaxTransformCount);
 				Offsets[TotalBatches].PreviousTransformOffset = Header.TransformBufferOffset + (!Header.CurrentTransformSlot * Header.MaxTransformCount);
 				Offsets[TotalBatches].BoneMapOffset = Header.BoneMapBufferOffset;
-				Offsets[TotalBatches].DirtyBoneTransforms = EDirtyBoneTransforms::All;
+				Offsets[TotalBatches].DirtyBoneTransforms = Header.DirtyBoneTransforms;
 
 				++TotalBatches;
 			}
@@ -585,7 +614,14 @@ void FSkinningSceneExtension::PerformSkinning(FSkinningSceneParameters& Paramete
 			TArrayView<FSkinningTransformProvider::FProviderIndirection> BatchIndices = GraphBuilder.AllocPODArrayView<FSkinningTransformProvider::FProviderIndirection>(IndirectionCount);
 			for (auto& [HeaderDataCacheKey, BatchEntry] : BatchHeaderDatas)
 			{
-				const FGuid ProviderId = HeaderDataCacheKey.TransformProviderId;
+				const FGuid ProviderId = BatchEntry.HeaderData.ProviderId;
+
+				if (!SkeletonProviderIds.Contains(ProviderId))
+				{
+					continue;
+				}
+
+				BatchEntry.HeaderData.DirtyBoneTransforms = EDirtyBoneTransforms::None;
 
 				for (FSkinningTransformProvider::FProviderRange& Range : SkeletonRanges)
 				{
@@ -620,7 +656,8 @@ void FSkinningSceneExtension::PerformSkinning(FSkinningSceneParameters& Paramete
 				GraphBuilder,
 				ScatterUploadBuilder,
 				Parameters.BoneTransforms->GetParent(),
-				Parameters.BoneMap
+				Parameters.BoneMap,
+				InBatchAnimSlotUsageSRV
 			);
 
 			TransformProvider->Broadcast(SkeletonRanges, Context);
@@ -651,6 +688,11 @@ void FSkinningSceneExtension::PerformSkinning(FSkinningSceneParameters& Paramete
 				int32 RangeIndex = 0;
 
 				if (!EnumHasAnyFlags(Header.DirtyBoneTransforms, EDirtyBoneTransforms::All))
+				{
+					continue;
+				}
+
+				if (!PrimitiveProviderIds.Contains(Header.ProviderId))
 				{
 					continue;
 				}
@@ -721,8 +763,116 @@ void FSkinningSceneExtension::PerformSkinning(FSkinningSceneParameters& Paramete
 	}
 }
 
+void FSkinningSceneExtension::RegisterUniqueAnimationCountOverride(const FSkinningAssetBatchKey& Key, uint32 NewCount)
+{
+	check(IsInRenderingThread());
+	UniqueAnimationCountOverrides.Add(Key, NewCount);
+}
+
+void FSkinningSceneExtension::UnregisterUniqueAnimationCountOverride(const FSkinningAssetBatchKey& Key)
+{
+	check(IsInRenderingThread());
+	UniqueAnimationCountOverrides.Remove(Key);
+}
+
+uint32 FSkinningSceneExtension::GetUniqueAnimationCount(const FSkinningAssetBatchKey& Key) const
+{
+	check(IsInRenderingThread());
+	// The batch's currently-applied count (what the transform region actually resized to). Absent
+	// until the batch is built; callers gate on this so they never lead the region's resize.
+	if (const FBatchHeaderEntry* Entry = BatchHeaderDatas.Find(Key))
+	{
+		return Entry->HeaderData.UniqueAnimationCount;
+	}
+	return 0u;
+}
+
+void FSkinningSceneExtension::ResizeBatchAnimationCount(FBatchHeaderEntry& Entry, uint32 NewCount)
+{
+	NewCount = FMath::Max(1u, NewCount);
+
+	FHeaderData& BatchHeader = Entry.HeaderData;
+	if (BatchHeader.UniqueAnimationCount == NewCount)
+	{
+		return;
+	}
+
+	const uint32 NewTransformCount = NewCount * BatchHeader.MaxTransformCount * 2u;
+
+	// Allocate the new range BEFORE freeing the old one. FSpanAllocator::Allocate may run
+	// Consolidate() internally on a free-list miss, which would migrate the just-freed span
+	// into FreeSpans and let it be returned by the second SearchFreeList — producing a
+	// new offset that aliases (or coalesces with) the old range. PreGPUSceneUpdate's copy
+	// pass would then either skip the migration (equality guard) or issue a self-overlapping
+	// Src→Dst copy on the same buffer. Holding both spans live across Allocate makes
+	// disjointness a structural invariant.
+	const uint32 OldOffset = BatchHeader.TransformBufferOffset;
+	const uint32 OldCount  = BatchHeader.TransformBufferCount;
+
+	const uint32 NewOffset = NewTransformCount > 0 ? TransformAllocator.Allocate(NewTransformCount) : INDEX_NONE;
+
+	if (NewOffset != INDEX_NONE && NewOffset > SKINNING_BUFFER_TRANSFORM_OFFSET_MAX)
+	{
+		TransformAllocator.Free(NewOffset, NewTransformCount);
+		const ESkinningBufferOverflow NewlyOverflowed = ESkinningBufferOverflow::Transform & ~(OverflowedBuffers | PreviousOverflowedBuffers);
+		OverflowedBuffers |= ESkinningBufferOverflow::Transform;
+
+		if (EnumHasAnyFlags(NewlyOverflowed, ESkinningBufferOverflow::Transform))
+		{
+			UE_LOGF(LogSkinningSceneExtension, Error, "Transform skinning buffer reached max capacity while resizing a skeleton batch. Dynamic animation slots will remain at the previous count.");
+		}
+
+		return;
+	}
+
+	if (OldCount > 0)
+	{
+		TransformAllocator.Free(OldOffset, OldCount);
+		bBufferSpaceFreed = true;
+	}
+
+	// Stash the existing allocation in Previous* on the batch header. PreGPUSceneUpdate's
+	// copy pass iterates BatchHeaderDatas and migrates the buffer contents from the old
+	// allocation to the new one so motion-vector-relevant prior-frame data survives.
+	if (BatchHeader.PreviousTransformBufferOffset == INDEX_NONE)
+	{
+		BatchHeader.PreviousTransformBufferOffset = OldOffset;
+		BatchHeader.PreviousTransformBufferCount  = OldCount;
+	}
+
+	BatchHeader.TransformBufferOffset = NewOffset;
+	BatchHeader.TransformBufferCount  = NewTransformCount;
+	BatchHeader.UniqueAnimationCount  = NewCount;
+	BatchHeader.DirtyBoneTransforms |= EDirtyBoneTransforms::Current;
+
+
+	// Propagate the new offsets to every primitive in this batch + sync each proxy's stored count so a
+	// later BatchCreate/AllocSpaceForPrimitive reads the grown size. The caller's batch loop Emplaces
+	// these primitives into the update list, so we don't here.
+	for (int32 PrimitiveIndex : Entry.PrimitiveIndices)
+	{
+		FHeaderData& Data = HeaderDatas[PrimitiveIndex];
+
+		Data.TransformBufferOffset = BatchHeader.TransformBufferOffset;
+		Data.TransformBufferCount  = BatchHeader.TransformBufferCount;
+		Data.UniqueAnimationCount  = BatchHeader.UniqueAnimationCount;
+		Data.MaxTransformCount     = BatchHeader.MaxTransformCount;
+		Data.DirtyBoneTransforms   = EDirtyBoneTransforms::All;
+
+		if (Data.Proxy && Data.Proxy->UseInstancing())
+		{
+			static_cast<FInstancedSkinningSceneExtensionProxy*>(Data.Proxy)->SetUniqueAnimationCount(NewCount);
+		}
+	}
+}
+
 bool FSkinningSceneExtension::ProcessBufferDefragmentation()
 {
+    if (HasUpdatedThisFrame())
+    {
+        return false;
+    }
+
 	// Consolidate spans
 	ObjectSpaceAllocator.Consolidate();
 	BoneMapAllocator.Consolidate();
@@ -781,14 +931,12 @@ bool FSkinningSceneExtension::ProcessBufferDefragmentation()
 	BoneMapAllocator.Reset();
 	BoneHierarchyAllocator.Reset();
 	TransformAllocator.Reset();
+	BatchIndexAllocator.Reset();
 	BatchHeaderDatas.Reset();
 	AllocatedHeaderDataIndices.Reset();
 
 	for (auto& Data : HeaderDatas)
 	{
-		// BatchHeaderDatas was just emptied, so no primitive holds a batch reference until it re-allocates below.
-		Data.bHoldsBatchReference = false;
-
 		if (Data.TransformBufferOffset != INDEX_NONE)
 		{
 			Data.PreviousTransformBufferOffset = Data.TransformBufferOffset;
@@ -815,6 +963,8 @@ bool FSkinningSceneExtension::ProcessBufferDefragmentation()
 			Data.ObjectSpaceBufferOffset = INDEX_NONE;
 			Data.ObjectSpaceBufferCount = 0;
 		}
+
+		Data.CurrentTransformSlot = !Data.CurrentTransformSlot;
 	}
 
 	return true;
@@ -868,6 +1018,7 @@ void FSkinningSceneExtension::WaitForHeaderDataUpdateTasks() const
 
 FSkinningSceneExtension::FBuffers::FBuffers()
 : HeaderDataBuffer(GSkinningBuffersHeaderDataMinSizeBytes >> 2u, TEXT("Skinning.HeaderData"))
+, PrimitiveToBatchBuffer(GSkinningBuffersHeaderDataMinSizeBytes >> 2u, TEXT("Skinning.PrimitiveToBatch"))
 , BoneMapBuffer(GSkinningBuffersTransformDataMinSizeBytes >> 2u, TEXT("Skinning.BoneMap"))
 , BoneHierarchyBuffer(GSkinningBuffersTransformDataMinSizeBytes >> 2u, TEXT("Skinning.BoneHierarchy"))
 , BoneObjectSpaceBuffer(GSkinningBuffersTransformDataMinSizeBytes >> 2u, TEXT("Skinning.BoneObjectSpace"))
@@ -884,9 +1035,7 @@ FSkinningSceneExtension::FUpdater::FUpdater(FSkinningSceneExtension& InSceneData
 
 void FSkinningSceneExtension::FUpdater::End()
 {
-	// Ensure these tasks finish before we fall out of scope.
-	// NOTE: This should be unnecessary if the updater shares the graph builder's lifetime but we don't enforce that
-	SceneData->SyncAllTasks();
+	UE::Tasks::Wait(TaskHandles);
 }
 
 void FSkinningSceneExtension::FUpdater::PreSceneUpdate(FRDGBuilder& GraphBuilder, const FScenePreUpdateChangeSet& ChangeSet)
@@ -899,7 +1048,7 @@ void FSkinningSceneExtension::FUpdater::PreSceneUpdate(FRDGBuilder& GraphBuilder
 	TRACE_CPUPROFILER_EVENT_SCOPE(FSkinningSceneExtension::FUpdater::PreSceneUpdate);
 	CSV_SCOPED_TIMING_STAT_EXCLUSIVE(STAT_SkinningSceneExtension);
 
-	SceneData->TaskHandles[FreeBufferSpaceTask] = GraphBuilder.AddSetupTask(
+	SetTaskHandle(FreeBufferSpaceTask, GraphBuilder.AddSetupTask(
 		[this, RemovedList = ChangeSet.RemovedPrimitiveIds]
 		{
 			TRACE_CPUPROFILER_EVENT_SCOPE(Skinning::FreeBufferSpace);
@@ -914,6 +1063,9 @@ void FSkinningSceneExtension::FUpdater::PreSceneUpdate(FRDGBuilder& GraphBuilder
 
 					auto FreeAllocatorSlots = [this](const FHeaderData& FreeData)
 					{
+						const bool bOwnsBufferSpace = FreeData.ObjectSpaceBufferCount > 0 || FreeData.BoneMapBufferCount > 0 || FreeData.HierarchyBufferCount > 0 || FreeData.TransformBufferCount > 0;
+						SceneData->bBufferSpaceFreed |= bOwnsBufferSpace;
+
 						if (FreeData.ObjectSpaceBufferOffset != INDEX_NONE)
 						{
 							SceneData->ObjectSpaceAllocator.Free(FreeData.ObjectSpaceBufferOffset, FreeData.ObjectSpaceBufferCount);
@@ -935,17 +1087,18 @@ void FSkinningSceneExtension::FUpdater::PreSceneUpdate(FRDGBuilder& GraphBuilder
 						}
 					};
 
-					if (Data.bHoldsBatchReference)
+					if (Data.bIsBatched)
 					{
-						const FSkeletonBatchKey BatchKey = Data.GetSkeletonBatchKey();
+						const FSkinningAssetBatchKey BatchKey = Data.GetBatchKey();
 
 						if (FBatchHeaderEntry* BatchEntry = SceneData->BatchHeaderDatas.Find(BatchKey))
 						{
-							check(BatchEntry->RefCount > 0);
-							BatchEntry->RefCount--;
+							check(BatchEntry->PrimitiveIndices.Num() > 0);
+							BatchEntry->PrimitiveIndices.RemoveSingleSwap(PersistentIndex.Index);
 
-							if (BatchEntry->RefCount == 0)
+							if (BatchEntry->PrimitiveIndices.IsEmpty())
 							{
+								SceneData->BatchIndexAllocator.Free(BatchEntry->BatchIndex, 1);
 								FreeAllocatorSlots(BatchEntry->HeaderData);
 								SceneData->BatchHeaderDatas.Remove(BatchKey);
 							}
@@ -959,8 +1112,13 @@ void FSkinningSceneExtension::FUpdater::PreSceneUpdate(FRDGBuilder& GraphBuilder
 
 						if (Data.bIsInstanced)
 						{
-							SceneData->InstancedHeaderDataIndices.Remove(PersistentIndex.Index);
+							SceneData->UnbatchedInstancedHeaderDataIndices.Remove(PersistentIndex.Index);
 						}
+					}
+
+					if (Data.bRefPoseFallback)
+					{
+						SceneData->RefPoseFallbackHeaderDataIndices[PersistentIndex.Index] = false;
 					}
 
 					if (Data.bVertexFactoryDirty)
@@ -985,7 +1143,7 @@ void FSkinningSceneExtension::FUpdater::PreSceneUpdate(FRDGBuilder& GraphBuilder
 		},
 		UE::Tasks::ETaskPriority::Normal,
 		bEnableAsync
-	);
+	));
 }
 
 void FSkinningSceneExtension::FUpdater::PostSceneUpdate(FRDGBuilder& GraphBuilder, const FScenePostUpdateChangeSet& ChangeSet)
@@ -1004,7 +1162,7 @@ void FSkinningSceneExtension::FUpdater::PostSceneUpdate(FRDGBuilder& GraphBuilde
 	// Kick off a task to initialize added transform ranges
 	if (AddedList.Num() > 0)
 	{
-		SceneData->TaskHandles[InitHeaderDataTask] = GraphBuilder.AddSetupTask(
+		SetTaskHandle(InitHeaderDataTask, GraphBuilder.AddSetupTask(
 			[this]
 			{
 				TRACE_CPUPROFILER_EVENT_SCOPE(Skinning::InitHeaderData);
@@ -1045,20 +1203,33 @@ void FSkinningSceneExtension::FUpdater::PostSceneUpdate(FRDGBuilder& GraphBuilde
 					NewHeader.bHasScale                   = Proxy->HasScale();
 					NewHeader.bIsNanite                   = MeshObject->IsNaniteMesh();
 
+					if (NewHeader.bIsBatched)
+					{
+						FInstancedSkinningSceneExtensionProxy* InstancedProxy = static_cast<FInstancedSkinningSceneExtensionProxy*>(Proxy);
+						NewHeader.BatchKey = InstancedProxy->GetBatchKey();
+
+						if (const uint32* Override = SceneData->UniqueAnimationCountOverrides.Find(NewHeader.BatchKey))
+						{
+							NewHeader.UniqueAnimationCount = *Override;
+							InstancedProxy->SetUniqueAnimationCount(*Override);
+						}
+
+					}
+
 					MeshObject->SkinningSceneExtensionPrivateData.CachedPrimitiveIndex = PersistentIndex;
 
 					SceneData->HeaderDatas.EmplaceAt(PersistentIndex, NewHeader);
 
 					if (NewHeader.bIsInstanced && !NewHeader.bIsBatched)
 					{
-						SceneData->InstancedHeaderDataIndices.Emplace(PersistentIndex);
+						SceneData->UnbatchedInstancedHeaderDataIndices.Emplace(PersistentIndex);
 					}
 				}
 			},
-			SceneData->TaskHandles[FreeBufferSpaceTask],
+			TaskHandles[FreeBufferSpaceTask],
 			UE::Tasks::ETaskPriority::Normal,
 			bEnableAsync
-		);
+		));
 	}
 }
 
@@ -1103,7 +1274,7 @@ void FSkinningSceneExtension::FUpdater::PostMeshUpdate(FRDGBuilder& GraphBuilder
 
 	check(SkeletalMeshSubmitData);
 
-	SceneData->TaskHandles[InitUpdateListTask] = GraphBuilder.AddSetupTask([this, UpdatedSceneInfoList, SkeletalMeshSubmitData]
+	SetTaskHandle(InitUpdateListTask, GraphBuilder.AddSetupTask([this, UpdatedSceneInfoList, SkeletalMeshSubmitData]
 		{
 			TRACE_CPUPROFILER_EVENT_SCOPE(Skinning::InitUpdateList);
 
@@ -1156,31 +1327,57 @@ void FSkinningSceneExtension::FUpdater::PostMeshUpdate(FRDGBuilder& GraphBuilder
 				}
 			}
 
-			const auto GetFirstUpdateLOD = [] (const FHeaderData& HeaderData)
-			{
-				// We only need to pull the LOD on first update if the skeletal mesh updater failed to send a mesh object update event
-				// alongside the primitive AddToScene request. Technically it should always have an update queued but this relies on the high
-				// level code managing mesh object updates and scene attachment to be ordered perfectly and enforcing this is impossible.
-				// Instead, we allow for attachment without a mesh update event and instead pull the current LOD on the mesh object if no
-				// update event was provided. That way, if the mesh object was updated and then the AttachToScene call occurs later, it pulls
-				// the correct LOD and doesn't crash.
-
-				return HeaderData.IsFirstUpdate() ? HeaderData.MeshObject->GetLOD() : INDEX_NONE;
-			};
-
 			// Update all unbatched instanced meshes that didn't otherwise receive an LOD update. These don't receive update events
 			// from the skeletal mesh updater in the same fashion, so they are manually ticked. Only do this once per frame as we might
 			// received multiple back-to-back scene updates from the high level.
 			if (!SceneData->HasUpdatedThisFrame())
 			{
-				for (int32 PrimitiveIndex : SceneData->InstancedHeaderDataIndices)
+				for (int32 PrimitiveIndex : SceneData->UnbatchedInstancedHeaderDataIndices)
 				{
 					FHeaderData& HeaderData = SceneData->HeaderDatas[PrimitiveIndex];
 
 					if (HeaderData.UpdateCounter != SceneData->UpdateCounter)
 					{
 						const bool bFlipTransformSlots = true;
-						UpdateLambda(HeaderData, PrimitiveIndex, GetFirstUpdateLOD(HeaderData), bFlipTransformSlots);
+
+						// Instanced proxies on the GPU-instance-LOD path have their component tick disabled, so they
+						// never receive LOD update events from the skeletal mesh updater - the proxy LOD would otherwise
+						// freeze at its first-update value. Pull the current LOD straight off the mesh object instead.
+						// GetLOD() is render-thread-derived under bUseGpuLodSelection, and Proxy->SetLOD() no-ops when the
+						// LOD is unchanged (and is allocation-free under unified bone maps), so this only does work on an
+						// actual LOD transition. On first update this also seeds a valid LOD so GetLOD() readers don't assert.
+						UpdateLambda(HeaderData, PrimitiveIndex, HeaderData.MeshObject->GetLOD(), bFlipTransformSlots);
+					}
+				}
+
+				for (auto& BatchPair : SceneData->BatchHeaderDatas)
+				{
+					FBatchHeaderEntry& Entry = BatchPair.Value;
+					FHeaderData& BatchHeader = Entry.HeaderData;
+
+					if (BatchHeader.UpdateCounter == SceneData->UpdateCounter)
+					{
+						continue;
+					}
+
+					if (const uint32* Override = SceneData->UniqueAnimationCountOverrides.Find(BatchPair.Key))
+					{
+						if (*Override != BatchHeader.UniqueAnimationCount)
+						{
+							SceneData->ResizeBatchAnimationCount(Entry, *Override);
+						}
+					}
+
+					BatchHeader.CurrentTransformSlot = !BatchHeader.CurrentTransformSlot;
+					BatchHeader.DirtyBoneTransforms |= EDirtyBoneTransforms::Current;
+					BatchHeader.UpdateCounter        = SceneData->UpdateCounter;
+
+					for (int32 PrimitiveIndex : Entry.PrimitiveIndices)
+					{
+						FHeaderData& Data = SceneData->HeaderDatas[PrimitiveIndex];
+						Data.CurrentTransformSlot = BatchHeader.CurrentTransformSlot;
+						Data.UpdateCounter        = SceneData->UpdateCounter;
+						HeaderDataUpdateList.Emplace(PrimitiveIndex);
 					}
 				}
 			}
@@ -1196,7 +1393,11 @@ void FSkinningSceneExtension::FUpdater::PostMeshUpdate(FRDGBuilder& GraphBuilder
 					if (HeaderData.UpdateCounter != SceneData->UpdateCounter)
 					{
 						const bool bFlipTransformSlots = false;
-						UpdateLambda(HeaderData, PrimitiveIndex, GetFirstUpdateLOD(HeaderData), bFlipTransformSlots);
+
+						// Pull the current LOD from the mesh object. Only primitives that received no updater event
+						// this frame reach here (the UpdateCounter check skips the rest), and SetLOD no-ops when the
+						// LOD is unchanged, so this is cheap. On first update it also seeds a valid LOD.
+						UpdateLambda(HeaderData, PrimitiveIndex, HeaderData.MeshObject->GetLOD(), bFlipTransformSlots);
 					}
 				}
 			}
@@ -1206,14 +1407,14 @@ void FSkinningSceneExtension::FUpdater::PostMeshUpdate(FRDGBuilder& GraphBuilder
 		},
 		MakeArrayView(
 			{
-				SceneData->TaskHandles[FreeBufferSpaceTask],
-				SceneData->TaskHandles[InitHeaderDataTask],
+				TaskHandles[FreeBufferSpaceTask],
+				TaskHandles[InitHeaderDataTask],
 				SkeletalMeshSubmitData->GetFilterTask()
 			}
 		),
 		UE::Tasks::ETaskPriority::Normal,
 		bEnableAsync
-	);
+	));
 
 	// Gets the information needed from the primitive for skinning and allocates the appropriate space in the buffer
 	// for the primitive's bone transforms
@@ -1221,22 +1422,24 @@ void FSkinningSceneExtension::FUpdater::PostMeshUpdate(FRDGBuilder& GraphBuilder
 	{
 		FHeaderData& Data = SceneData->HeaderDatas[HeaderDataIndex];
 		Data.DirtyBoneTransforms = Data.bIsInstanced ? EDirtyBoneTransforms::Current : EDirtyBoneTransforms::All;
+
+		if (Data.bRefPoseFallback)
+		{
+			SceneData->RefPoseFallbackHeaderDataIndices[HeaderDataIndex] = false;
+		}
+
 		Data.bRefPoseFallback = false; // Re-set below only if this allocation overflows.
 
 		if (Data.Proxy->UseSkeletonBatching())
 		{
-			const FSkeletonBatchKey BatchKey = Data.GetSkeletonBatchKey();
+			const FSkinningAssetBatchKey BatchKey = Data.GetBatchKey();
 
 			if (FBatchHeaderEntry* BatchEntry = SceneData->BatchHeaderDatas.Find(BatchKey))
 			{
 				check(Data.bIsBatched == Data.Proxy->UseSkeletonBatching());
 
 				const FHeaderData& SrcHeaderData = BatchEntry->HeaderData;
-				if (!Data.bHoldsBatchReference)
-				{
-					BatchEntry->RefCount++;
-					Data.bHoldsBatchReference = true;
-				}
+				BatchEntry->PrimitiveIndices.AddUnique(HeaderDataIndex);
 				Data.bRefPoseFallback			= SrcHeaderData.bRefPoseFallback;
 				Data.ObjectSpaceBufferOffset	= SrcHeaderData.ObjectSpaceBufferOffset;
 				Data.ObjectSpaceBufferCount		= SrcHeaderData.ObjectSpaceBufferCount;
@@ -1246,6 +1449,8 @@ void FSkinningSceneExtension::FUpdater::PostMeshUpdate(FRDGBuilder& GraphBuilder
 				Data.HierarchyBufferCount		= SrcHeaderData.HierarchyBufferCount;
 				Data.TransformBufferOffset		= SrcHeaderData.TransformBufferOffset;
 				Data.TransformBufferCount		= SrcHeaderData.TransformBufferCount;
+				Data.UniqueAnimationCount		= SrcHeaderData.UniqueAnimationCount;
+				Data.MaxTransformCount			= SrcHeaderData.MaxTransformCount;
 
 			#if DO_CHECK
 				{
@@ -1288,6 +1493,7 @@ void FSkinningSceneExtension::FUpdater::PostMeshUpdate(FRDGBuilder& GraphBuilder
 			if (Data.ObjectSpaceBufferCount > 0)
 			{
 				SceneData->ObjectSpaceAllocator.Free(Data.ObjectSpaceBufferOffset, Data.ObjectSpaceBufferCount);
+				SceneData->bBufferSpaceFreed = true;
 			}
 
 			Data.ObjectSpaceBufferOffset = ObjectSpaceNeededSize > 0 ? SceneData->ObjectSpaceAllocator.Allocate(ObjectSpaceNeededSize) : INDEX_NONE;
@@ -1305,6 +1511,7 @@ void FSkinningSceneExtension::FUpdater::PostMeshUpdate(FRDGBuilder& GraphBuilder
 			if (Data.BoneMapBufferCount > 0)
 			{
 				SceneData->BoneMapAllocator.Free(Data.BoneMapBufferOffset, Data.BoneMapBufferCount);
+				SceneData->bBufferSpaceFreed = true;
 			}
 
 			Data.BoneMapBufferOffset = BoneMapNeededSize > 0 ? SceneData->BoneMapAllocator.Allocate(BoneMapNeededSize) : INDEX_NONE;
@@ -1322,6 +1529,7 @@ void FSkinningSceneExtension::FUpdater::PostMeshUpdate(FRDGBuilder& GraphBuilder
 			if (Data.HierarchyBufferCount > 0)
 			{
 				SceneData->BoneHierarchyAllocator.Free(Data.HierarchyBufferOffset, Data.HierarchyBufferCount);
+				SceneData->bBufferSpaceFreed = true;
 			}
 
 			Data.HierarchyBufferOffset = HierarchyNeededSize > 0 ? SceneData->BoneHierarchyAllocator.Allocate(HierarchyNeededSize) : INDEX_NONE;
@@ -1336,20 +1544,26 @@ void FSkinningSceneExtension::FUpdater::PostMeshUpdate(FRDGBuilder& GraphBuilder
 		const uint32 TransformNeededSize = Data.UniqueAnimationCount * Data.MaxTransformCount * 2u; // Current and Previous
 		if (bRequireUpload || (TransformNeededSize != Data.TransformBufferCount))
 		{
+			const uint32 OldOffset = Data.TransformBufferOffset;
+			const uint32 OldCount  = Data.TransformBufferCount;
+
+			const uint32 NewOffset = TransformNeededSize > 0 ? SceneData->TransformAllocator.Allocate(TransformNeededSize) : INDEX_NONE;
+
+			if (OldCount > 0)
+			{
+				SceneData->TransformAllocator.Free(OldOffset, OldCount);
+				SceneData->bBufferSpaceFreed = true;
+			}
+
 			// Don't overwrite if already set (e.g. by ProcessBufferDefragmentation)
 			if (Data.PreviousTransformBufferOffset == INDEX_NONE)
 			{
-				Data.PreviousTransformBufferOffset = Data.TransformBufferOffset;
-				Data.PreviousTransformBufferCount  = Data.TransformBufferCount;
+				Data.PreviousTransformBufferOffset = OldOffset;
+				Data.PreviousTransformBufferCount  = OldCount;
 			}
 
-			if (Data.TransformBufferCount > 0)
-			{
-				SceneData->TransformAllocator.Free(Data.TransformBufferOffset, Data.TransformBufferCount);
-			}
-
-			Data.TransformBufferOffset = TransformNeededSize > 0 ? SceneData->TransformAllocator.Allocate(TransformNeededSize) : INDEX_NONE;
-			Data.TransformBufferCount = TransformNeededSize;
+			Data.TransformBufferOffset = NewOffset;
+			Data.TransformBufferCount  = TransformNeededSize;
 
 			// First allocation — no previous data to copy, provider must write both slots
 			if (Data.PreviousTransformBufferOffset == INDEX_NONE)
@@ -1367,9 +1581,20 @@ void FSkinningSceneExtension::FUpdater::PostMeshUpdate(FRDGBuilder& GraphBuilder
 
 		// A packed offset past its bitfield limit would index garbage on the GPU; release the allocations and fall back to ref pose.
 		ESkinningBufferOverflow Overflowed = ESkinningBufferOverflow::None;
-		if (Data.ObjectSpaceBufferOffset != INDEX_NONE && Data.ObjectSpaceBufferOffset > SKINNING_BUFFER_OBJECT_SPACE_OFFSET_MAX) { Overflowed |= ESkinningBufferOverflow::ObjectSpace; }
-		if (Data.HierarchyBufferOffset   != INDEX_NONE && Data.HierarchyBufferOffset   > SKINNING_BUFFER_HIERARCHY_OFFSET_MAX)   { Overflowed |= ESkinningBufferOverflow::Hierarchy; }
-		if (Data.TransformBufferOffset   != INDEX_NONE && Data.TransformBufferOffset   > SKINNING_BUFFER_TRANSFORM_OFFSET_MAX)   { Overflowed |= ESkinningBufferOverflow::Transform; }
+		if (Data.ObjectSpaceBufferOffset != INDEX_NONE && Data.ObjectSpaceBufferOffset > SKINNING_BUFFER_OBJECT_SPACE_OFFSET_MAX)
+		{
+			Overflowed |= ESkinningBufferOverflow::ObjectSpace;
+		}
+
+		if (Data.HierarchyBufferOffset != INDEX_NONE && Data.HierarchyBufferOffset > SKINNING_BUFFER_HIERARCHY_OFFSET_MAX)
+		{
+			Overflowed |= ESkinningBufferOverflow::Hierarchy;
+		}
+
+		if (Data.TransformBufferOffset != INDEX_NONE && Data.TransformBufferOffset > SKINNING_BUFFER_TRANSFORM_OFFSET_MAX)
+		{
+			Overflowed |= ESkinningBufferOverflow::Transform;
+		}
 
 		if (Overflowed != ESkinningBufferOverflow::None)
 		{
@@ -1379,10 +1604,12 @@ void FSkinningSceneExtension::FUpdater::PostMeshUpdate(FRDGBuilder& GraphBuilder
 			{
 				UE_LOGF(LogSkinningSceneExtension, Error, "Object-space skinning buffer reached max capacity. Some skinned meshes may render in ref pose until space becomes available.");
 			}
+
 			if (EnumHasAnyFlags(NewlyOverflowed, ESkinningBufferOverflow::Hierarchy))
 			{
 				UE_LOGF(LogSkinningSceneExtension, Error, "Bone hierarchy skinning buffer reached max capacity. Some skinned meshes may render in ref pose until space becomes available.");
 			}
+
 			if (EnumHasAnyFlags(NewlyOverflowed, ESkinningBufferOverflow::Transform))
 			{
 				UE_LOGF(LogSkinningSceneExtension, Error, "Transform skinning buffer reached max capacity. Some skinned meshes may render in ref pose until space becomes available.");
@@ -1390,22 +1617,43 @@ void FSkinningSceneExtension::FUpdater::PostMeshUpdate(FRDGBuilder& GraphBuilder
 
 			SceneData->OverflowedBuffers |= Overflowed;
 
-			if (Data.ObjectSpaceBufferCount > 0) { SceneData->ObjectSpaceAllocator.Free(Data.ObjectSpaceBufferOffset, Data.ObjectSpaceBufferCount); }
-			if (Data.BoneMapBufferCount > 0)     { SceneData->BoneMapAllocator.Free(Data.BoneMapBufferOffset, Data.BoneMapBufferCount); }
-			if (Data.HierarchyBufferCount > 0)   { SceneData->BoneHierarchyAllocator.Free(Data.HierarchyBufferOffset, Data.HierarchyBufferCount); }
-			if (Data.TransformBufferCount > 0)   { SceneData->TransformAllocator.Free(Data.TransformBufferOffset, Data.TransformBufferCount); }
+			if (Data.ObjectSpaceBufferCount > 0)
+			{
+				SceneData->ObjectSpaceAllocator.Free(Data.ObjectSpaceBufferOffset, Data.ObjectSpaceBufferCount);
+			}
 
-			Data.ObjectSpaceBufferOffset       = INDEX_NONE; Data.ObjectSpaceBufferCount = 0;
-			Data.BoneMapBufferOffset           = INDEX_NONE; Data.BoneMapBufferCount     = 0;
-			Data.HierarchyBufferOffset         = INDEX_NONE; Data.HierarchyBufferCount   = 0;
-			Data.TransformBufferOffset         = INDEX_NONE; Data.TransformBufferCount   = 0;			
-			Data.PreviousTransformBufferOffset = INDEX_NONE; Data.PreviousTransformBufferCount = 0;
+			if (Data.BoneMapBufferCount > 0)
+			{
+				SceneData->BoneMapAllocator.Free(Data.BoneMapBufferOffset, Data.BoneMapBufferCount);
+			}
+
+			if (Data.HierarchyBufferCount > 0)
+			{
+				SceneData->BoneHierarchyAllocator.Free(Data.HierarchyBufferOffset, Data.HierarchyBufferCount);
+			}
+
+			if (Data.TransformBufferCount > 0)
+			{
+				SceneData->TransformAllocator.Free(Data.TransformBufferOffset, Data.TransformBufferCount);
+			}
+
+			Data.ObjectSpaceBufferOffset       = INDEX_NONE;
+			Data.ObjectSpaceBufferCount        = 0;
+			Data.BoneMapBufferOffset           = INDEX_NONE;
+			Data.BoneMapBufferCount            = 0;
+			Data.HierarchyBufferOffset         = INDEX_NONE;
+			Data.HierarchyBufferCount          = 0;
+			Data.TransformBufferOffset         = INDEX_NONE;
+			Data.TransformBufferCount          = 0;
+			Data.PreviousTransformBufferOffset = INDEX_NONE;
+			Data.PreviousTransformBufferCount  = 0;
 			Data.DirtyBoneTransforms           = EDirtyBoneTransforms::None;
-			Data.bRefPoseFallback             = true;
-			// This primitive never joined BatchHeaderDatas, so removal must not decrement a shared entry.
-			Data.bHoldsBatchReference          = false;
+			Data.bRefPoseFallback              = true;
 
-			// Drop from the skinning sets so no provider runs against the released allocations.
+			SceneData->RefPoseFallbackHeaderDataIndices.PadToNum(HeaderDataIndex + 1, false);
+			SceneData->RefPoseFallbackHeaderDataIndices[HeaderDataIndex] = true;
+
+			// Drop from the allocated set so no provider runs against the released allocations.
 			SceneData->AllocatedHeaderDataIndices.Remove(HeaderDataIndex);
 
 			return;
@@ -1413,10 +1661,13 @@ void FSkinningSceneExtension::FUpdater::PostMeshUpdate(FRDGBuilder& GraphBuilder
 
 		if (Data.Proxy->UseSkeletonBatching())
 		{
-			const FSkeletonBatchKey BatchKey = Data.GetSkeletonBatchKey();
+			const FSkinningAssetBatchKey BatchKey = Data.GetBatchKey();
 
-			Data.bHoldsBatchReference = true;
-			SceneData->BatchHeaderDatas.Add(BatchKey, FBatchHeaderEntry{ Data, 1 });
+			FBatchHeaderEntry NewEntry;
+			NewEntry.HeaderData = Data;
+			NewEntry.PrimitiveIndices.Add(HeaderDataIndex);
+			NewEntry.BatchIndex = SceneData->BatchIndexAllocator.Allocate(1);
+			SceneData->BatchHeaderDatas.Add(BatchKey, MoveTemp(NewEntry));
 		}
 		else
 		{
@@ -1425,11 +1676,14 @@ void FSkinningSceneExtension::FUpdater::PostMeshUpdate(FRDGBuilder& GraphBuilder
 	};
 
 	// Kick off the allocate task (synced just prior to header uploads)
-	SceneData->TaskHandles[AllocBufferSpaceTask] = GraphBuilder.AddSetupTask(
+	SetTaskHandle(AllocBufferSpaceTask, GraphBuilder.AddSetupTask(
 		[this, AllocSpaceForPrimitive]
 		{
 			TRACE_CPUPROFILER_EVENT_SCOPE(Skinning::AllocBufferSpace);
 			bool bHasUpdates = false;
+
+			const bool bRetryRefPoseFallbacks = SceneData->bBufferSpaceFreed;
+			SceneData->bBufferSpaceFreed = false;
 
 			if (bDefragging)
 			{
@@ -1444,6 +1698,31 @@ void FSkinningSceneExtension::FUpdater::PostMeshUpdate(FRDGBuilder& GraphBuilder
 			}
 			else
 			{
+				if (bRetryRefPoseFallbacks)
+				{
+					TBitArray<> RetryHeaderDataIndices(SceneData->RefPoseFallbackHeaderDataIndices);
+					for (int32 PersistentIndex : AllocationUpdateList)
+					{
+						if (RetryHeaderDataIndices.IsValidIndex(PersistentIndex))
+						{
+							RetryHeaderDataIndices[PersistentIndex] = false;
+						}
+					}
+
+					for (TConstSetBitIterator<> BitIt(RetryHeaderDataIndices); BitIt; ++BitIt)
+					{
+						const int32 PersistentIndex = BitIt.GetIndex();
+						AllocationUpdateList.Emplace(PersistentIndex);
+
+						FHeaderData& Data = SceneData->HeaderDatas[PersistentIndex];
+						if (Data.UpdateCounter != SceneData->UpdateCounter)
+						{
+							Data.UpdateCounter = SceneData->UpdateCounter;
+							HeaderDataUpdateList.Emplace(PersistentIndex);
+						}
+					}
+				}
+
 				// Only check to reallocate space for primitives that have requested an update
 				for (int32 PersistentIndex : AllocationUpdateList)
 				{
@@ -1460,12 +1739,12 @@ void FSkinningSceneExtension::FUpdater::PostMeshUpdate(FRDGBuilder& GraphBuilder
 		},
 		MakeArrayView(
 			{
-				SceneData->TaskHandles[InitUpdateListTask]
+				TaskHandles[InitUpdateListTask]
 			}
 		),
 		UE::Tasks::ETaskPriority::Normal,
 		bEnableAsync
-	);
+	));
 
 	auto UploadHeaderData = [this](FHeaderData& Data)
 	{
@@ -1478,6 +1757,16 @@ void FSkinningSceneExtension::FUpdater::PostMeshUpdate(FRDGBuilder& GraphBuilder
 		check(SceneData->Uploader.IsValid()); // Sanity check
 		SceneData->Uploader->HeaderDataUploader.Add(Data.Pack(), PersistentIndex);
 
+		uint32 BatchIdx = 0xFFFFFFFFu;
+		if (Data.bIsBatched)
+		{
+			if (auto* BatchEntry = SceneData->BatchHeaderDatas.Find(Data.GetBatchKey()))
+			{
+				BatchIdx = BatchEntry->BatchIndex;
+			}
+		}
+		SceneData->Uploader->PrimitiveToBatchUploader.Add(BatchIdx, PersistentIndex);
+
 		if (!Data.bVertexFactoryDirty)
 		{
 			Data.bVertexFactoryDirty = 1;
@@ -1486,7 +1775,7 @@ void FSkinningSceneExtension::FUpdater::PostMeshUpdate(FRDGBuilder& GraphBuilder
 	};
 
 	// Kick off the header data upload task (synced when accessing the buffer)
-	SceneData->TaskHandles[UploadHeaderDataTask] = GraphBuilder.AddSetupTask(
+	SetTaskHandle(UploadHeaderDataTask, GraphBuilder.AddSetupTask(
 		[this, UploadHeaderData]
 		{
 			TRACE_CPUPROFILER_EVENT_SCOPE(Skinning::UploadHeaderData);
@@ -1513,12 +1802,12 @@ void FSkinningSceneExtension::FUpdater::PostMeshUpdate(FRDGBuilder& GraphBuilder
 		},
 		MakeArrayView(
 			{
-				SceneData->TaskHandles[AllocBufferSpaceTask]
+				TaskHandles[AllocBufferSpaceTask]
 			}
 		),
 		UE::Tasks::ETaskPriority::Normal,
 		bEnableAsync
-	);
+	));
 
 	auto UploadHierarchyData = [this](const FHeaderData& Data)
 	{
@@ -1630,7 +1919,7 @@ void FSkinningSceneExtension::FUpdater::PostMeshUpdate(FRDGBuilder& GraphBuilder
 	};
 
 	// Kick off the hierarchy data upload task (synced when accessing the buffer)
-	SceneData->TaskHandles[UploadHierarchyDataTask] = GraphBuilder.AddSetupTask(
+	SetTaskHandle(UploadHierarchyDataTask, GraphBuilder.AddSetupTask(
 		[this, UploadHierarchyData]
 		{
 			TRACE_CPUPROFILER_EVENT_SCOPE(Skinning::UploadHierarchyData);
@@ -1650,13 +1939,13 @@ void FSkinningSceneExtension::FUpdater::PostMeshUpdate(FRDGBuilder& GraphBuilder
 				}
 			}
 		},
-		MakeArrayView({ SceneData->TaskHandles[AllocBufferSpaceTask] }),
+		MakeArrayView({ TaskHandles[AllocBufferSpaceTask] }),
 		UE::Tasks::ETaskPriority::Normal,
 		bEnableAsync
-	);
+	));
 
 	// Kick off the transform data upload task (synced when accessing the buffer)
-	SceneData->TaskHandles[UploadTransformDataTask] = GraphBuilder.AddSetupTask(
+	SetTaskHandle(UploadTransformDataTask, GraphBuilder.AddSetupTask(
 		[this, UploadTransformData]
 		{
 			TRACE_CPUPROFILER_EVENT_SCOPE(Skinning::UploadTransformData);
@@ -1678,10 +1967,10 @@ void FSkinningSceneExtension::FUpdater::PostMeshUpdate(FRDGBuilder& GraphBuilder
 				}
 			}
 		},
-		MakeArrayView({ SceneData->TaskHandles[AllocBufferSpaceTask] }),
+		MakeArrayView({ TaskHandles[AllocBufferSpaceTask] }),
 		UE::Tasks::ETaskPriority::Normal,
 		bEnableAsync
-	);
+	));
 
 	GraphBuilder.AddPostExecuteCallback([SceneData = SceneData]
 	{
@@ -1694,14 +1983,19 @@ class FNaniteSkinningUpdateViewDataCS : public FGlobalShader
 	DECLARE_GLOBAL_SHADER(FNaniteSkinningUpdateViewDataCS);
 	SHADER_USE_PARAMETER_STRUCT(FNaniteSkinningUpdateViewDataCS, FGlobalShader)
 
+	class FAnimSlotUsageDim : SHADER_PERMUTATION_BOOL("DIM_ANIM_SLOT_USAGE");
+	using FPermutationDomain = TShaderPermutationDomain<FAnimSlotUsageDim>;
+
 public:
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER_STRUCT_INCLUDE(FGPUSceneResourceParameters, GPUScene)
 		SHADER_PARAMETER_STRUCT_INCLUDE(RendererViewData::FWriterParameters, ViewDataParametersWriter)
-		SHADER_PARAMETER_STRUCT_INCLUDE( FInstanceHierarchyParameters, InstanceHierarchyParameters )
-		SHADER_PARAMETER_RDG_BUFFER_SRV( StructuredBuffer< FUintVector2 >, InstanceWorkGroups )
-		SHADER_PARAMETER(float, DefaultAnimationMinScreenSize)		
-		RDG_BUFFER_ACCESS( IndirectArgs,	ERHIAccess::IndirectArgs )
+		SHADER_PARAMETER_STRUCT_INCLUDE(FInstanceHierarchyParameters, InstanceHierarchyParameters)
+		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<FUintVector2>, InstanceWorkGroups)
+		SHADER_PARAMETER(float, DefaultAnimationMinScreenSize)
+		SHADER_PARAMETER_RDG_BUFFER_SRV(ByteAddressBuffer, PrimitiveToBatch)
+		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<uint>, OutBatchAnimSlotUsage)
+		RDG_BUFFER_ACCESS(IndirectArgs, ERHIAccess::IndirectArgs)
 	END_SHADER_PARAMETER_STRUCT()
 
 	static constexpr int ThreadGroupSize = 64;
@@ -1788,7 +2082,7 @@ void FSkinningSceneExtension::FRenderer::UpdateViewData(FRDGBuilder& GraphBuilde
 		PassParameters->OutInstanceWorkArgs = GraphBuilder.CreateUAV(InstanceWorkArgsRDG);
 		PassParameters->ViewDataParametersWriter = ViewDataManager.GetWriterShaderParameters(GraphBuilder);
 
-		auto ComputeShader = GetGlobalShaderMap(FeatureLevel)->GetShader<FNaniteSkinningUpdateChunkCullCS>();
+		auto ComputeShader = GetGlobalShaderMap(SceneData->Scene.GetShaderPlatform())->GetShader<FNaniteSkinningUpdateChunkCullCS>();
 		FComputeShaderUtils::AddPass(
 			GraphBuilder,
 			RDG_EVENT_NAME( "NaniteSkinningUpdateViewDataChunks" ),
@@ -1799,6 +2093,8 @@ void FSkinningSceneExtension::FRenderer::UpdateViewData(FRDGBuilder& GraphBuilde
 	}
 
 	{
+		const bool bAnimSlotUsageEnabled = GSkinningBatchAnimSlotUsage != 0;
+
 		FNaniteSkinningUpdateViewDataCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FNaniteSkinningUpdateViewDataCS::FParameters>();
 		PassParameters->GPUScene = SceneData->Scene.GPUScene.GetShaderParameters(GraphBuilder);
 		PassParameters->ViewDataParametersWriter = ViewDataManager.GetWriterShaderParameters(GraphBuilder);
@@ -1807,7 +2103,28 @@ void FSkinningSceneExtension::FRenderer::UpdateViewData(FRDGBuilder& GraphBuilde
 		PassParameters->IndirectArgs = InstanceWorkArgsRDG;
 		PassParameters->InstanceWorkGroups = GraphBuilder.CreateSRV(InstanceWorkGroupsRDG);
 
-		auto ComputeShader = GetGlobalShaderMap(SceneData->Scene.GetShaderPlatform())->GetShader<FNaniteSkinningUpdateViewDataCS>();
+		if (bAnimSlotUsageEnabled)
+		{
+			SceneData->FinishSkinningBufferUpload(GraphBuilder, nullptr, /*bUpdateStats*/false);
+
+			const uint32 NumBatches = FMath::Max(1u, uint32(SceneData->BatchIndexAllocator.GetMaxSize()));
+			FRDGBufferRef OutBatchAnimSlotUsage = GraphBuilder.CreateBuffer(
+				FRDGBufferDesc::CreateStructuredDesc(sizeof(uint32), NumBatches),
+				TEXT("Skinning.OutBatchAnimSlotUsage"));
+
+			FRDGBufferUAVRef OutBatchAnimSlotUsageUAV = GraphBuilder.CreateUAV(OutBatchAnimSlotUsage);
+			AddClearUAVPass(GraphBuilder, OutBatchAnimSlotUsageUAV, 0u);
+
+			PassParameters->OutBatchAnimSlotUsage = OutBatchAnimSlotUsageUAV;
+			BatchAnimSlotUsageSRV = GraphBuilder.CreateSRV(OutBatchAnimSlotUsage);
+
+			FRDGBufferRef PrimitiveToBatchRDG = SceneData->Buffers->PrimitiveToBatchBuffer.Register(GraphBuilder);
+			PassParameters->PrimitiveToBatch = GraphBuilder.CreateSRV(PrimitiveToBatchRDG);
+		}
+
+		FNaniteSkinningUpdateViewDataCS::FPermutationDomain PermutationVector;
+		PermutationVector.Set<FNaniteSkinningUpdateViewDataCS::FAnimSlotUsageDim>(bAnimSlotUsageEnabled);
+		auto ComputeShader = GetGlobalShaderMap(SceneData->Scene.GetShaderPlatform())->GetShader<FNaniteSkinningUpdateViewDataCS>(PermutationVector);
 
 		FComputeShaderUtils::AddPass(
 			GraphBuilder,
@@ -1820,40 +2137,45 @@ void FSkinningSceneExtension::FRenderer::UpdateViewData(FRDGBuilder& GraphBuilde
 	}
 }
 
-void FSkinningSceneExtension::FUpdater::PreGPUSceneUpdate(FRDGBuilder& GraphBuilder, const FGameTime* CurrentTime)
+void FSkinningSceneExtension::FUpdater::PostGPUSceneUpdate(FRDGBuilder& GraphBuilder)
 {
 	if (!SceneData->IsEnabled())
 	{
 		return;
 	}
 
-	SCOPED_NAMED_EVENT(FSkinningSceneExtension_FUpdater_PreGPUSceneUpdate, FColor::Silver);
+	SCOPED_NAMED_EVENT(FSkinningSceneExtension_FUpdater_PostGPUSceneUpdate, FColor::Silver);
 	CSV_SCOPED_TIMING_STAT_EXCLUSIVE(STAT_SkinningSceneExtension);
 
-	// Wait on dependent tasks before iterating InstancedHeaderDataIndices.
-	SceneData->TaskHandles[AllocBufferSpaceTask].Wait();
+	// Wait on dependent tasks before iterating UnbatchedInstancedHeaderDataIndices.
+	TaskHandles[AllocBufferSpaceTask].Wait();
 
-	int32 NumCopies = 0;
-	for (int32 PersistentIndex : SceneData->InstancedHeaderDataIndices)
+	auto CountIfMoved = [](const FHeaderData& Data, int32& InOutCount)
 	{
-		FHeaderData& Data = SceneData->HeaderDatas[PersistentIndex];
-
 		if (Data.PreviousTransformBufferOffset != INDEX_NONE && Data.PreviousTransformBufferOffset != Data.TransformBufferOffset)
 		{
-			NumCopies++;
+			InOutCount++;
 		}
+	};
+
+	int32 NumCopies = 0;
+	for (int32 PersistentIndex : SceneData->UnbatchedInstancedHeaderDataIndices)
+	{
+		CountIfMoved(SceneData->HeaderDatas[PersistentIndex], NumCopies);
+	}
+	for (auto& BatchPair : SceneData->BatchHeaderDatas)
+	{
+		CountIfMoved(BatchPair.Value.HeaderData, NumCopies);
 	}
 
-	// Build copy commands for instanced meshes whose transform allocations moved. Collect before FinishSkinningBufferUpload since defrag may shrink the buffer.
+	// Build copy commands for entries whose transform allocations moved. Collect before FinishSkinningBufferUpload since defrag may shrink the buffer.
 	FRDGBufferRef DefragStagingBuffer = nullptr;
 	TArrayView<FCopyTransformsHeader> CopyHeaders = GraphBuilder.AllocPODArrayView<FCopyTransformsHeader>(NumCopies);
 	uint32 MaxElementsPerCopy = 0;
 	int32 CopyIndex = 0;
 
-	for (int32 PersistentIndex : SceneData->InstancedHeaderDataIndices)
+	auto EmitCopyIfMoved = [&](FHeaderData& Data)
 	{
-		FHeaderData& Data = SceneData->HeaderDatas[PersistentIndex];
-
 		if (Data.PreviousTransformBufferOffset != INDEX_NONE && Data.PreviousTransformBufferOffset != Data.TransformBufferOffset)
 		{
 			const uint32 CopyCount = FMath::Min(Data.PreviousTransformBufferCount, Data.TransformBufferCount);
@@ -1869,6 +2191,15 @@ void FSkinningSceneExtension::FUpdater::PreGPUSceneUpdate(FRDGBuilder& GraphBuil
 
 		Data.PreviousTransformBufferOffset = INDEX_NONE;
 		Data.PreviousTransformBufferCount = 0;
+	};
+
+	for (int32 PersistentIndex : SceneData->UnbatchedInstancedHeaderDataIndices)
+	{
+		EmitCopyIfMoved(SceneData->HeaderDatas[PersistentIndex]);
+	}
+	for (auto& BatchPair : SceneData->BatchHeaderDatas)
+	{
+		EmitCopyIfMoved(BatchPair.Value.HeaderData);
 	}
 
 	// For defrag, snapshot the transform buffer before FinishSkinningBufferUpload shrinks it.
@@ -1931,7 +2262,7 @@ void FSkinningSceneExtension::FUpdater::PreGPUSceneUpdate(FRDGBuilder& GraphBuil
 
 		FCopyPreviousTransformsCS::FPermutationDomain PermutationVector;
 		PermutationVector.Set<FCopyPreviousTransformsCS::FUseStagingBuffer>(bUseStagingBuffer);
-		TShaderMapRef<FCopyPreviousTransformsCS> ComputeShader(GetGlobalShaderMap(GMaxRHIFeatureLevel), PermutationVector);
+		TShaderMapRef<FCopyPreviousTransformsCS> ComputeShader(GetGlobalShaderMap(GMaxRHIShaderPlatform), PermutationVector);
 
 		const uint32 GroupSize = FCopyPreviousTransformsCS::ThreadGroupSize;
 		const uint32 NumElementGroups = FMath::DivideAndRoundUp(MaxElementsPerCopy, GroupSize);
@@ -1943,21 +2274,22 @@ void FSkinningSceneExtension::FUpdater::PreGPUSceneUpdate(FRDGBuilder& GraphBuil
 			FIntVector(NumElementGroups, NumCopies, 1)
 		);
 	}
-
-	if (CurrentTime)
-	{
-		SceneData->PerformSkinning(Parameters, GraphBuilder, *CurrentTime);
-	}
 }
 
-void FSkinningSceneExtension::FUpdater::ResolveAttachments(FRDGBuilder& GraphBuilder, const FGPUSceneWriteDelegateParams& Params)
+void FSkinningSceneExtension::FUpdater::PerformSkinningSceneUpdate(FRDGBuilder& GraphBuilder, const FGameTime* CurrentTime)
 {
 	if (!SceneData->IsEnabled())
 	{
 		return;
 	}
 
-	SceneData->ResolveAttachments(GraphBuilder, Params);
+	const FGameTime ResolvedTime = SceneData->SkinningTimeTracker.ResolveCurrentTime(CurrentTime);
+
+	FSkinningSceneParameters Parameters;
+	SceneData->FinishSkinningBufferUpload(GraphBuilder, &Parameters, /*bUpdateStats*/false);
+
+	RDG_EVENT_SCOPE(GraphBuilder, "Skinning");
+	SceneData->PerformSkinning(Parameters, GraphBuilder, ResolvedTime, nullptr, ESkinningProviderPhase::SceneUpdate);
 }
 
 void FSkinningSceneExtension::FRenderer::UpdateSceneUniformBuffer(FRDGBuilder& GraphBuilder, FSceneUniformBuffer& SceneUniformBuffer)
@@ -1968,6 +2300,14 @@ void FSkinningSceneExtension::FRenderer::UpdateSceneUniformBuffer(FRDGBuilder& G
 	FSkinningSceneParameters Parameters;
 	const bool bUpdateStats = false;
 	SceneData->FinishSkinningBufferUpload(GraphBuilder, &Parameters, bUpdateStats);
+	{
+		RDG_EVENT_SCOPE(GraphBuilder, "Skinning");
+		if (SceneData->HasProvidersForPhase(ESkinningProviderPhase::Renderer))
+		{
+			SceneData->PerformSkinning(Parameters, GraphBuilder, ViewFamily.Time, BatchAnimSlotUsageSRV, ESkinningProviderPhase::Renderer);
+		}
+		SceneData->ResolveAttachments(GraphBuilder);
+	}
 	SceneUniformBuffer.Set(SceneUB::Skinning, Parameters);
 }
 
@@ -2071,7 +2411,7 @@ void FSkinningSceneExtension::ProvideRefPoseTransforms(FSkinningTransformProvide
 	PassParameters->TransformBuffer = GetCompressedBoneTransformUAV(GraphBuilder, Context.TransformBuffer);
 	PassParameters->HeaderBuffer = GraphBuilder.CreateSRV(BlockHeaderBuffer);
 
-	auto ComputeShader = GetGlobalShaderMap(GMaxRHIFeatureLevel)->GetShader<FRefPoseTransformProviderCS>();
+	auto ComputeShader = GetGlobalShaderMap(GMaxRHIShaderPlatform)->GetShader<FRefPoseTransformProviderCS>();
 	FComputeShaderUtils::AddPass(
 		GraphBuilder,
 		RDG_EVENT_NAME("RefPoseProvider"),
@@ -2249,7 +2589,7 @@ public:
 };
 IMPLEMENT_GLOBAL_SHADER(FResolveAttachmentsCS, "/Engine/Private/Skinning/ResolveAttachments.usf", "ResolveAttachmentsCS", SF_Compute);
 
-void FSkinningSceneExtension::ResolveAttachments(FRDGBuilder& GraphBuilder, const FGPUSceneWriteDelegateParams& Params)
+void FSkinningSceneExtension::ResolveAttachments(FRDGBuilder& GraphBuilder)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FSkinningSceneExtension::ResolveAttachments);
 
@@ -2257,6 +2597,11 @@ void FSkinningSceneExtension::ResolveAttachments(FRDGBuilder& GraphBuilder, cons
 	{
 		return;
 	}
+
+	FGPUSceneWriteDelegateParams Params;
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	Params.GPUSceneWriterUB = Scene.GPUScene.GetWriteParameters(GraphBuilder, &Params.GPUWriteParams);
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	// Collect all attachments across all child instanced primitives.
 	uint32 NumTotalAttachments = 0;
@@ -2421,10 +2766,12 @@ void FSkinningSceneExtension::ResolveAttachments(FRDGBuilder& GraphBuilder, cons
 				const uint32 ParentInstanceId = ParentHeader.InstanceSceneDataOffset + ParentInstanceIndex;
 				const uint32 ChildGPUSceneInstanceId = ChildHeader.InstanceSceneDataOffset + ChildInstanceIndex;
 
+				const uint16 TransformBoneIndex = ParentHeader.bRefPoseFallback ? INVALID_BONE_INDEX : Resolved.TransformBoneIndex;
+
 				UE::HLSL::FResolveAttachmentBlockHeader& BlockHeader = RawHeaderData[AttachmentIndex++];
 				BlockHeader.ParentTransformBufferOffset = ParentHeader.TransformBufferOffset;
 				SetMaxTransformCount(BlockHeader, ParentHeader.MaxTransformCount);
-				SetBoneIndex(BlockHeader, Resolved.TransformBoneIndex);
+				SetBoneIndex(BlockHeader, TransformBoneIndex);
 				SetCurrentTransformSlot(BlockHeader, ParentHeader.CurrentTransformSlot);
 				SetParentInstanceId(BlockHeader, ParentInstanceId);
 				BlockHeader.ChildInstanceId = ChildGPUSceneInstanceId;
@@ -2460,7 +2807,7 @@ void FSkinningSceneExtension::ResolveAttachments(FRDGBuilder& GraphBuilder, cons
 	PassParameters->GPUSceneWriterParameters = Params.GPUWriteParams;
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
-	TShaderMapRef<FResolveAttachmentsCS> ComputeShader(GetGlobalShaderMap(GMaxRHIFeatureLevel));
+	TShaderMapRef<FResolveAttachmentsCS> ComputeShader(GetGlobalShaderMap(GMaxRHIShaderPlatform));
 
 	FComputeShaderUtils::AddPass(
 		GraphBuilder,

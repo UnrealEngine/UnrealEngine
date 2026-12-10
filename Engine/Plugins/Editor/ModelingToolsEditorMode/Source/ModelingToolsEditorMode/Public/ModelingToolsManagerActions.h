@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -197,12 +198,15 @@ public:
 
 	TSharedPtr<FUICommandInfo> SelectionDragMode_None;
 	TSharedPtr<FUICommandInfo> SelectionDragMode_Path;
+	TSharedPtr<FUICommandInfo> SelectionDragMode_RectangleMarquee;
+	TSharedPtr<FUICommandInfo> SelectionDragMode_PolyLassoMarquee;
 	TSharedPtr<FUICommandInfo> SelectionLocalFrameMode_Geometry;
 	TSharedPtr<FUICommandInfo> SelectionLocalFrameMode_Object;
 	TSharedPtr<FUICommandInfo> SelectionMeshTypes_Volumes;
 	TSharedPtr<FUICommandInfo> SelectionMeshTypes_StaticMeshes;
 	TSharedPtr<FUICommandInfo> SelectionLocking;
 	TSharedPtr<FUICommandInfo> SelectionHitBackFaces;
+	TSharedPtr<FUICommandInfo> SelectionIncludeOccluded;
 	TSharedPtr<FUICommandInfo> SelectionEnableSoftSelection;
 
 	TSharedPtr<FUICommandInfo> AddToFavorites;

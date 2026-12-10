@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -6,10 +7,14 @@
 #include "UObject/Object.h"
 
 #include "CineCameraComponent.h"
+#include "Containers/EnumAsByte.h"
 #include "CoreTypes.h"
+#include "Curves/RealCurve.h"
+#include "Curves/RichCurve.h"
 #include "Engine/Texture.h"
 #include "ICalibratedMapProcessor.h"
 #include "LensData.h"
+#include "LensCalibrationCurveKey.h"
 #include "Misc/Optional.h"
 #include "Tables/DistortionParametersTable.h"
 #include "Tables/EncodersTable.h"
@@ -57,6 +62,22 @@ enum class ELensDataCategory : uint8
 	ImageCenter,
 	STMap,
 	NodalOffset,
+};
+
+/** Readiness of an STMap sample's derived displacement maps. */
+UENUM(meta = (PythonType))
+enum class ELensSTMapDerivedDataStatus : uint8
+{
+	/** No stored sample matches the inputs. */
+	NotFound,
+	/** STMap mode is disabled. */
+	Inactive,
+	/** Derived maps need ticking or have outstanding processing jobs. */
+	Pending,
+	/** Derived maps are ready for distortion evaluation. */
+	Ready,
+	/** The source texture is missing or processing failed. */
+	Failed,
 };
 
 
@@ -125,6 +146,60 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Utility")
 	UE_API float EvaluateNormalizedIris(float InNormalizedValue) const;
 
+	/** Copies focus or iris encoder keys, including tangents and weights. */
+	UFUNCTION(meta = (PythonCallable), Category = "Lens Table")
+	UE_API void GetEncoderCurveKeys(ELensDataCategory InDataCategory, TArray<FLensCalibrationCurveKey>& OutKeys) const;
+
+	/** Replaces focus or iris encoder keys; an empty array clears the mapping. */
+	UFUNCTION(meta = (PythonCallable), Category = "Lens Table")
+	UE_API void SetEncoderCurveKeys(ELensDataCategory InDataCategory, const TArray<FLensCalibrationCurveKey>& InKeys);
+
+	/** Gets focus or iris behavior before the first and after the last encoder key. */
+	UFUNCTION(meta = (PythonCallable), Category = "Lens Table")
+	UE_API void GetEncoderCurveExtrapolation(
+		ELensDataCategory InDataCategory,
+		TEnumAsByte<ERichCurveExtrapolation>& OutPreInfinityExtrapolation,
+		TEnumAsByte<ERichCurveExtrapolation>& OutPostInfinityExtrapolation) const;
+
+	/** Sets focus or iris extrapolation without changing encoder keys. */
+	UFUNCTION(meta = (PythonCallable), Category = "Lens Table")
+	UE_API void SetEncoderCurveExtrapolation(
+		ELensDataCategory InDataCategory,
+		TEnumAsByte<ERichCurveExtrapolation> InPreInfinityExtrapolation,
+		TEnumAsByte<ERichCurveExtrapolation> InPostInfinityExtrapolation);
+
+	/** Copies stored zoom-curve keys at a fixed focus, including tangents and weights. */
+	UFUNCTION(meta = (PythonCallable), Category = "Lens Table")
+	UE_API void GetCalibrationCurveKeysAtFocus(
+		ELensDataCategory InDataCategory,
+		float InFocus,
+		int32 InParameterIndex,
+		TArray<FLensCalibrationCurveKey>& OutKeys) const;
+
+	/** Copies stored focus-curve keys at a fixed zoom, including tangents and weights. */
+	UFUNCTION(meta = (PythonCallable), Category = "Lens Table")
+	UE_API void GetCalibrationCurveKeysAtZoom(
+		ELensDataCategory InDataCategory,
+		float InZoom,
+		int32 InParameterIndex,
+		TArray<FLensCalibrationCurveKey>& OutKeys) const;
+
+	/** Sets zoom-curve attributes at a fixed focus without changing key times or values. */
+	UFUNCTION(meta = (PythonCallable), Category = "Lens Table")
+	UE_API void SetCalibrationCurveKeyAttributesAtFocus(
+		ELensDataCategory InDataCategory,
+		float InFocus,
+		int32 InParameterIndex,
+		const TArray<FLensCalibrationCurveKey>& InKeys);
+
+	/** Sets focus-curve attributes at a fixed zoom without changing key times or values. */
+	UFUNCTION(meta = (PythonCallable), Category = "Lens Table")
+	UE_API void SetCalibrationCurveKeyAttributesAtZoom(
+		ELensDataCategory InDataCategory,
+		float InZoom,
+		int32 InParameterIndex,
+		const TArray<FLensCalibrationCurveKey>& InKeys);
+
 	/** Callbacked when stmap derived data has completed */
 	UE_API void OnDistortionDerivedDataJobCompleted(const FDerivedDistortionDataJobOutput& JobOutput);
 
@@ -162,6 +237,22 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Lens Table")
 	UE_API bool GetFocalLengthPoint(float InFocus, float InZoom, FFocalLengthInfo& OutFocalLengthInfo) const;
 
+	/** Gets the stored focal sample and calibration flag at full precision. */
+	UFUNCTION(meta = (PythonCallable), Category = "Lens Table")
+	UE_API void GetStoredFocalLengthPoint(
+		float InFocus,
+		float InZoom,
+		FFocalLengthInfo& OutFocalLengthInfo,
+		bool& OutIsCalibrationPoint) const;
+
+	/** Adds or replaces a focal sample and its calibration flag. */
+	UFUNCTION(meta = (PythonCallable), Category = "Lens Table")
+	UE_API void AddFocalLengthPointWithCalibrationFlag(
+		float InFocus,
+		float InZoom,
+		const FFocalLengthInfo& InFocalLengthInfo,
+		bool bIsCalibrationPoint);
+
 	/** Gets a Image Center point by given focus and zoom, if point does not exists returns false */
 	UFUNCTION(BlueprintPure, Category = "Lens Table")
 	UE_API bool GetImageCenterPoint(float InFocus, float InZoom, FImageCenterInfo& OutImageCenterInfo) const;
@@ -193,6 +284,10 @@ public:
 	/** Adds an STMap point in our map. If a point already exist at the location, it is updated */
 	UFUNCTION(BlueprintCallable, Category = "Lens Table")
 	UE_API void AddSTMapPoint(float NewFocus, float NewZoom, const FSTMapInfo& NewPoint);
+
+	/** Returns STMap sample readiness; nonfinite focus or zoom raises a script error. */
+	UFUNCTION(meta = (PythonCallable), Category = "Lens Table")
+	UE_API ELensSTMapDerivedDataStatus GetSTMapDerivedDataStatus(float InFocus, float InZoom) const;
 
 	/** Removes a focus point */
 	UFUNCTION(BlueprintCallable, Category = "Lens Table")
@@ -247,10 +342,16 @@ public:
 	/** Returns the delegate that is triggered when the LensModel changes */
 	FOnLensFileModelChanged& OnLensFileModelChanged() { return OnLensFileModelChangedDelegate; }
 
-	/** Returns the distortion state and blend paramters for input focus and zoom */
+	/** Returns the distortion state and blend parameters for input focus and zoom */
 	UE_API void GetBlendState(float InFocus, float InZoom, FVector2D InFilmback, FDisplacementMapBlendingParams& OutBlendState);
 
 protected:
+	/** Returns the focus or iris encoder curve, or nullptr for other categories. */
+	const FRichCurve* GetEncoderCurve(ELensDataCategory InDataCategory) const;
+
+	/** Returns a mutable focus or iris encoder curve. */
+	FRichCurve* GetEncoderCurve(ELensDataCategory InDataCategory);
+
 	/** Updates derived data entries to make sure it matches what is assigned in map points based on data mode */
 	UE_API void UpdateDerivedData();
 
@@ -332,6 +433,19 @@ public:
 #endif // WITH_EDITORONLY_DATA
 
 protected:
+	/** Returns the stored focus or zoom curve within InputTolerance, or nullptr if missing. */
+	const FRichCurve* GetCalibrationCurve(
+		ELensDataCategory InDataCategory,
+		float InFocusOrZoom,
+		int32 InParameterIndex,
+		bool bAtFocus) const;
+
+	/** Returns a mutable stored curve using the same lookup tolerance. */
+	FRichCurve* GetCalibrationCurve(
+		ELensDataCategory InDataCategory,
+		float InFocusOrZoom,
+		int32 InParameterIndex,
+		bool bAtFocus);
 
 	/** Derived data compute jobs we are waiting on */
 	int32 DerivedDataInFlightCount = 0;

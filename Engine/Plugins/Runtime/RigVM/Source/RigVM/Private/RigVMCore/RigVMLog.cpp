@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "RigVMCore/RigVMLog.h"
 
@@ -36,7 +37,7 @@ void FRigVMLog::Report(const FRigVMLogSettings& InLogSettings, const FName& InFu
 		}
 	}
 
-	int32 EntryIndex = Entries.Add(FLogEntry(InLogSettings.Severity, InFunctionName, InInstructionIndex, InMessage));
+	int32 EntryIndex = Entries.Add(FLogEntry(InLogSettings.Severity, InFunctionName, InInstructionIndex, InMessage, InLogSettings.bLogOnce));
 
 	if(InLogSettings.bLogOnce)
 	{
@@ -60,25 +61,29 @@ void FRigVMLog::RemoveRedundantEntries()
 	// find a single entry for each severity index per instruction.
 	// this prefers the latest (most recent) entries over old entries.
 	TMap<int32, FIntVector3> EntriesPerInstruction;
+
+	TArray<int32> KeptEntryIndices;
+
 	for(int32 EntryIndex = 0; EntryIndex < OldEntries.Num(); EntryIndex++)
 	{
 		const FLogEntry& OldEntry = OldEntries[EntryIndex];
-		if(OldEntry.InstructionIndex == INDEX_NONE)
+
+		if(OldEntry.InstructionIndex == INDEX_NONE || (!OldEntry.bLogOnce && !OldEntry.bReported))
 		{
-			Entries.Add(OldEntry);
+			KeptEntryIndices.Add(EntryIndex);
 			continue;
 		}
-		
+
 		const int32 SeverityIndex = OldEntry.Severity == EMessageSeverity::Error ? 2 :
 			(OldEntry.Severity == EMessageSeverity::Warning ? 1 : 0);
-		
+
 		FIntVector3& EntryPerInstruction =
 			EntriesPerInstruction.FindOrAdd(OldEntry.InstructionIndex, {INDEX_NONE, INDEX_NONE, INDEX_NONE});
 
 		EntryPerInstruction[SeverityIndex] = EntryIndex;
 	}
 
-	// add the entries back - culling redundant / least recent entries
+	// gather the entries to keep - culling redundant / least recent entries
 	for(const TPair<int32, FIntVector3>& Pair : EntriesPerInstruction)
 	{
 		for(int32 SeverityIndex = 0; SeverityIndex < 3; SeverityIndex++)
@@ -86,9 +91,25 @@ void FRigVMLog::RemoveRedundantEntries()
 			const int32 EntryIndex = Pair.Value[SeverityIndex];
 			if(EntryIndex != INDEX_NONE)
 			{
-				Entries.Add(OldEntries[EntryIndex]);
+				KeptEntryIndices.Add(EntryIndex);
 			}
 		}
+	}
+
+	KeptEntryIndices.Sort();
+
+	Entries.Reserve(KeptEntryIndices.Num());
+	for(const int32 EntryIndex : KeptEntryIndices)
+	{
+		Entries.Add(MoveTemp(OldEntries[EntryIndex]));
+	}
+}
+
+void FRigVMLog::ClearReportedFlags()
+{
+	for(FLogEntry& Entry : Entries)
+	{
+		Entry.bReported = false;
 	}
 }
 

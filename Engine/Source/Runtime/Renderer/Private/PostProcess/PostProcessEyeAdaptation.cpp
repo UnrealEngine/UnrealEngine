@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "PostProcess/PostProcessEyeAdaptation.h"
 #include "CoreMinimal.h"
@@ -61,6 +62,7 @@
 #include "UObject/ObjectPtr.h"
 #include "UObject/UnrealType.h"
 #include "SceneViewState.h"
+#include "LumenPT/LumenPT.h"
 
 bool IsMobileEyeAdaptationEnabled(const FViewInfo& View);
 
@@ -263,7 +265,7 @@ namespace EyeAdaptation
 			&& !View.bIsPlanarReflection
 			&& !View.bIsSceneCapture
 			&& !View.bIsSceneCaptureCube
-			&& View.FinalPostProcessSettings.DynamicGlobalIlluminationMethod == EDynamicGlobalIlluminationMethod::Lumen)
+			&& (View.FinalPostProcessSettings.DynamicGlobalIlluminationMethod == EDynamicGlobalIlluminationMethod::Lumen || LumenPT::IsEnabled(*View.Family)))
 		{
 			bShowCachedLightingWarning = ExposureEV < CachedLightingPreExposureMin || ExposureEV > CachedLightingPreExposureMax;
 		}
@@ -1512,10 +1514,10 @@ void FViewInfo::UpdatePreExposure()
 	const float FixedExposure = GetEyeAdaptationFixedExposure(*this);
 
 	/** Whether PreExposure is supported at all for a output code path.
-	 *  Mobile LDR renders directly into low bitdepth back buffer. So there the final exposure is directly applied in
-	 *  BasePassPixelShader.usf, and ruse the View.PreExposure code path for code maintenance reason.
+	 *  Mobile LDR renders directly into low bitdepth back buffer, and the mobile tonemap subpass doesn't apply eye adaptation. So there the final
+	 *  exposure is directly applied in BasePassPixelShader.usf, and reuse the View.PreExposure code path for code maintenance reason.
 	 */
-	const bool bSupportPreExposureDifferentThanGlobalExposure = !(bMobilePlatform && !IsMobileHDR());
+	const bool bSupportPreExposureDifferentThanGlobalExposure = !(bMobilePlatform && (!IsMobileHDR() || IsMobileTonemapSubpassEnabled(GetShaderPlatform(), ViewFamily.bRequireMultiView)));
 
 	// One could use the IsRichView functionality to check if we need to update pre-exposure, 
 	// but this is too limiting for certain view. For instance shader preview doesn't have 
@@ -1533,7 +1535,7 @@ void FViewInfo::UpdatePreExposure()
 	}
 	else if (!bSupportPreExposureDifferentThanGlobalExposure)
 	{
-		// Mobile LDR does not have post-processing and instead directly draws to back buffer. There want to apply the exposure as if it was PreExposure
+		// Mobile LDR and the mobile tonemap subpass don't apply eye adaptation in post-processing. There want to apply the exposure as if it was PreExposure
 		PreExposure = FixedExposure;
 	}
 	else if (!bIsPreExposureRelevant)

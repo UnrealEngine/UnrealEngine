@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Windows/WindowsPlatformProcess.h"
 
@@ -17,6 +18,7 @@
 #include "Logging/LogMacros.h"
 #include "Misc/AssertionMacros.h"
 #include "Misc/CommandLine.h"
+#include "Misc/AgentMode.h"
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/CoreDelegates.h"
 #include "Misc/CoreStats.h"
@@ -26,6 +28,7 @@
 #include "Misc/ScopeExit.h"
 #include "Misc/SingleThreadEvent.h"
 #include "Misc/PathViews.h"
+#include "String/Find.h"
 #include "Misc/TrackedActivity.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "ProfilingDebugging/CsvProfiler.h"
@@ -42,6 +45,9 @@
 	#include <LM.h>
 	#include <Psapi.h>
 	#include <TlHelp32.h>
+#if !UE_BUILD_SHIPPING || USING_INSTRUMENTATION
+	#include <detours/detours.h>
+#endif
 #include "Windows/HideWindowsPlatformTypes.h"
 #include "Windows/WindowsPlatformMisc.h"
 
@@ -60,6 +66,140 @@ TArray<FString> FWindowsPlatformProcess::DllDirectories;
 TMap<FName, TArray<FString>> FWindowsPlatformProcess::SearchPathDllCache;
 bool IsJobObjectSet = false;
 HANDLE GhJob = NULL;
+
+#include "Windows/AllowWindowsPlatformTypes.h"
+namespace UE::DllAllocHook
+{
+	struct FWalkCtx
+	{
+		FPlatformMemoryHooks* Hooks;
+		int32				  Count;
+	};
+
+	static void PatchSlot(void** Slot, void* NewValue)
+	{
+		DWORD OldProtect = 0;
+		VirtualProtect(Slot, sizeof(void*), PAGE_READWRITE, &OldProtect);
+		*Slot = NewValue;
+		VirtualProtect(Slot, sizeof(void*), OldProtect, &OldProtect);
+	}
+
+	// Install-side swap for one typed field:
+	//   - move the thunk (currently in Field) into the IAT slot,
+	//   - move the real fn (currently in the IAT slot) into Field.
+	template <typename TFn>
+	static FORCEINLINE void InstallSwap(FWalkCtx* Ctx, PVOID* IATSlot, const char* Name, TFn& Field)
+	{
+		TFn ThunkPtr = Field;
+		TFn OrigPtr = reinterpret_cast<TFn>(*IATSlot);
+		PatchSlot(reinterpret_cast<void**>(IATSlot), reinterpret_cast<void*>(ThunkPtr));
+		Field = OrigPtr;
+		++Ctx->Count;
+		UE_LOGF(LogWindows, Log, "Hooked %hs (tag=%ls)", Name, *Ctx->Hooks->Tag.ToString());
+	}
+
+	template <typename TFn>
+	static FORCEINLINE void UninstallRestore(FWalkCtx* Ctx, PVOID* IATSlot, const char* Name, TFn Field)
+	{
+		if (!Field)
+		{
+			return;
+		}
+		PatchSlot(reinterpret_cast<void**>(IATSlot), reinterpret_cast<void*>(Field));
+		++Ctx->Count;
+		UE_LOGF(LogWindows, Log, "Unhooked %hs (tag=%ls)", Name, *Ctx->Hooks->Tag.ToString());
+	}
+
+	// Install: SWAP — the state enters holding thunk pointers. After the
+	// walk, the state holds captured originals.
+	static BOOL CALLBACK OnImport_Install(PVOID C, DWORD, LPCSTR Name, PVOID* IATSlot)
+	{
+		if (!Name || !IATSlot)
+		{
+			return TRUE;
+		}
+		auto* Ctx = static_cast<FWalkCtx*>(C);
+		auto& S = *Ctx->Hooks;
+
+#define INSTALL_SWAP(FuncName, FuncPtr)                  \
+	if (FCStringAnsi::Strcmp(Name, #FuncName) == 0)      \
+	{                                                    \
+		InstallSwap(Ctx, IATSlot, #FuncName, S.FuncPtr); \
+		return TRUE;                                     \
+	}
+
+		// The CRT/Heap functions we care about. Note that some of these
+		// may not be present in a given module, and that's ok.
+		INSTALL_SWAP(malloc, malloc_fn);
+		INSTALL_SWAP(calloc, calloc_fn);
+		INSTALL_SWAP(realloc, realloc_fn);
+		INSTALL_SWAP(free, free_fn);
+		INSTALL_SWAP(_msize, msize_fn);
+		INSTALL_SWAP(_recalloc, recalloc_fn);
+		INSTALL_SWAP(_expand, expand_fn);
+		INSTALL_SWAP(_aligned_malloc, aligned_malloc_fn);
+		INSTALL_SWAP(_aligned_free, aligned_free_fn);
+		INSTALL_SWAP(_aligned_realloc, aligned_realloc_fn);
+		INSTALL_SWAP(_aligned_msize, aligned_msize_fn);
+		INSTALL_SWAP(_aligned_recalloc, aligned_recalloc_fn);
+		INSTALL_SWAP(_aligned_offset_malloc, aligned_offset_malloc_fn);
+		INSTALL_SWAP(_aligned_offset_realloc, aligned_offset_realloc_fn);
+		INSTALL_SWAP(_aligned_offset_recalloc, aligned_offset_recalloc_fn);
+		INSTALL_SWAP(HeapAlloc, HeapAlloc_fn);
+		INSTALL_SWAP(HeapFree, HeapFree_fn);
+		INSTALL_SWAP(HeapReAlloc, HeapReAlloc_fn);
+		INSTALL_SWAP(HeapSize, HeapSize_fn);
+
+#undef INSTALL_SWAP
+
+		return TRUE;
+	}
+
+	// Uninstall: the state holds captured originals. Restore each matched
+	// IAT slot from its typed Field. Unconditional — we no longer have the
+	// thunk addresses to verify, and the shutdown contract says no one else
+	// should be layered over us.
+	static BOOL CALLBACK OnImport_Uninstall(PVOID C, DWORD, LPCSTR Name, PVOID* IATSlot)
+	{
+		if (!Name || !IATSlot)
+		{
+			return TRUE;
+		}
+		auto* Ctx = static_cast<FWalkCtx*>(C);
+		auto& S = *Ctx->Hooks;
+
+#define UNINSTALL_RESTORE(FuncName, FuncPtr)                  \
+	if (FCStringAnsi::Strcmp(Name, #FuncName) == 0)           \
+	{                                                         \
+		UninstallRestore(Ctx, IATSlot, #FuncName, S.FuncPtr); \
+		return TRUE;                                          \
+	}
+
+		UNINSTALL_RESTORE(malloc, malloc_fn);
+		UNINSTALL_RESTORE(calloc, calloc_fn);
+		UNINSTALL_RESTORE(realloc, realloc_fn);
+		UNINSTALL_RESTORE(free, free_fn);
+		UNINSTALL_RESTORE(_msize, msize_fn);
+		UNINSTALL_RESTORE(_recalloc, recalloc_fn);
+		UNINSTALL_RESTORE(_expand, expand_fn);
+		UNINSTALL_RESTORE(_aligned_malloc, aligned_malloc_fn);
+		UNINSTALL_RESTORE(_aligned_free, aligned_free_fn);
+		UNINSTALL_RESTORE(_aligned_realloc, aligned_realloc_fn);
+		UNINSTALL_RESTORE(_aligned_msize, aligned_msize_fn);
+		UNINSTALL_RESTORE(_aligned_recalloc, aligned_recalloc_fn);
+		UNINSTALL_RESTORE(_aligned_offset_malloc, aligned_offset_malloc_fn);
+		UNINSTALL_RESTORE(_aligned_offset_realloc, aligned_offset_realloc_fn);
+		UNINSTALL_RESTORE(_aligned_offset_recalloc, aligned_offset_recalloc_fn);
+		UNINSTALL_RESTORE(HeapAlloc, HeapAlloc_fn);
+		UNINSTALL_RESTORE(HeapFree, HeapFree_fn);
+		UNINSTALL_RESTORE(HeapReAlloc, HeapReAlloc_fn);
+		UNINSTALL_RESTORE(HeapSize, HeapSize_fn);
+
+#undef UNINSTALL_RESTORE
+		return TRUE;
+	}
+} // namespace UE::DllAllocHook
+#include "Windows/HideWindowsPlatformTypes.h"
 
 namespace WindowsPlatformProcess
 {
@@ -319,6 +459,57 @@ void* FWindowsPlatformProcess::GetDllExport( void* DllHandle, const TCHAR* ProcN
 	return (void*)::GetProcAddress( (HMODULE)DllHandle, TCHAR_TO_ANSI(ProcName) );
 }
 
+int32 FWindowsPlatformProcess::HookDllAllocators(void* DllHandle, FName Tag, FPlatformMemoryHooks& Hooks)
+{
+	// Detours is only linked in non-Shipping builds (or when instrumentation is enabled).
+	// See Core.Build.cs. In the excluded path we fall back to no-op stubs so
+	// FPlatformProcess::HookDllAllocators / UnhookDllAllocators still have linkable
+	// definitions everywhere.
+#if UE_BUILD_SHIPPING && !USING_INSTRUMENTATION
+	return 0;
+#else
+	using namespace UE::DllAllocHook;
+	if (!DllHandle) 
+	{
+		return 0;
+	}
+
+	Hooks.Tag = Tag;
+
+	FWalkCtx Ctx{ &Hooks, 0 };
+	DetourEnumerateImportsEx(static_cast<HMODULE>(DllHandle), &Ctx, /*pfImportFile=*/ nullptr, &OnImport_Install);
+
+	if (Ctx.Count == 0)
+	{
+		UE_LOGF(LogWindows, Warning, "HookDllAllocators: no CRT/Heap imports matched in module @ %p (tag=%ls)", DllHandle, *Tag.ToString());
+	}
+	return Ctx.Count;
+#endif // !UE_BUILD_SHIPPING || USING_INSTRUMENTATION
+}
+
+int32 FWindowsPlatformProcess::UnhookDllAllocators(void* DllHandle, FPlatformMemoryHooks& Hooks)
+{
+	// Detours is only linked in non-Shipping builds (or when instrumentation is enabled).
+	// See Core.Build.cs. In the excluded path we fall back to no-op stubs so
+	// FPlatformProcess::HookDllAllocators / UnhookDllAllocators still have linkable
+	// definitions everywhere.
+#if UE_BUILD_SHIPPING && !USING_INSTRUMENTATION
+	return 0;
+#else
+	using namespace UE::DllAllocHook;
+	if (!DllHandle) 
+	{
+		return 0;
+	}
+
+	FWalkCtx Ctx{ &Hooks, 0 };
+	DetourEnumerateImportsEx(static_cast<HMODULE>(DllHandle), &Ctx, /*pfImportFile=*/ nullptr, &OnImport_Uninstall);
+
+	Hooks = {};   // reset so the caller can re-Hook with the same struct
+	return Ctx.Count;	
+#endif
+}
+
 void FWindowsPlatformProcess::PushDllDirectory(const TCHAR* Directory)
 {
 	// set the directory in windows
@@ -508,6 +699,62 @@ void FWindowsPlatformProcess::LaunchURLInternal(const TCHAR* URL, const TCHAR* P
 	}
 }
 
+#include "Windows/AllowWindowsPlatformTypes.h"
+namespace UE::AgentMode::Private
+{
+	/**
+	 * UE 5.9: the kill-on-close Job Object for children in agent mode (nullptr when off). Created once; its handle is
+	 * never closed, so the system closes it when this process ends and every child still in the job ends with it.
+	 * JOB_OBJECT_LIMIT_BREAKAWAY_OK lets a child start its own detached service with CREATE_BREAKAWAY_FROM_JOB.
+	 */
+	static HANDLE GetChildJob()
+	{
+		static HANDLE Job = []() -> HANDLE
+		{
+			if (!UE::AgentMode::IsEnabled() || FParse::Param(FCommandLine::Get(), TEXT("NoAgentChildJob")))
+			{
+				return nullptr;
+			}
+			HANDLE NewJob = ::CreateJobObjectW(nullptr, nullptr);
+			if (!NewJob)
+			{
+				return nullptr;
+			}
+			JOBOBJECT_EXTENDED_LIMIT_INFORMATION Limits = {};
+			Limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE | JOB_OBJECT_LIMIT_BREAKAWAY_OK;
+			uint64 MemoryMB = 0;
+			if (FParse::Value(FCommandLine::Get(), TEXT("AgentChildMemoryMB="), MemoryMB) && MemoryMB > 0)
+			{
+				Limits.BasicLimitInformation.LimitFlags |= JOB_OBJECT_LIMIT_PROCESS_MEMORY;
+				Limits.ProcessMemoryLimit = SIZE_T(MemoryMB) * 1024 * 1024;
+			}
+			if (!::SetInformationJobObject(NewJob, JobObjectExtendedLimitInformation, &Limits, sizeof(Limits)))
+			{
+				::CloseHandle(NewJob);
+				return nullptr;
+			}
+			UE_LOGF(LogWindows, Log, "AgentMode: child processes run in a kill-on-close job%ls", MemoryMB ? *FString::Printf(TEXT(" (memory cap %llu MB each)"), MemoryMB) : TEXT(""));
+			return NewJob;
+		}();
+		return Job;
+	}
+
+	/** Shared services that must outlive this process even when started attached (other processes use them). */
+	static bool IsSharedService(const TCHAR* URL)
+	{
+		const FStringView Name = FPathViews::GetCleanFilename(URL);
+		for (const TCHAR* Service : { TEXT("zenserver"), TEXT("zen.exe"), TEXT("CrashReportClient"), TEXT("UnrealTraceServer"), TEXT("UnrealInsights"), TEXT("UbaAgent") })
+		{
+			if (UE::String::FindFirst(Name, Service, ESearchCase::IgnoreCase) != INDEX_NONE)
+			{
+				return true;
+			}
+		}
+		return false;
+	}
+}
+#include "Windows/HideWindowsPlatformTypes.h"
+
 FProcHandle FWindowsPlatformProcess::CreateProc(const TCHAR* URL, const TCHAR* Parms, bool bLaunchDetached, bool bLaunchHidden, bool bLaunchReallyHidden, uint32* OutProcessID, int32 PriorityModifier, const TCHAR* OptionalWorkingDirectory, void* PipeWriteChild, void* PipeReadChild)
 {
 	PipeWriteChild	= VerifyHandleIsInheritable(PipeWriteChild, "PipeWriteChild");
@@ -590,6 +837,14 @@ FProcHandle FWindowsPlatformProcess::CreateProcInternal(const TCHAR* URL, const 
 	if (bBreakawayFromJob)
 	{
 		CreationFlags |= CREATE_BREAKAWAY_FROM_JOB;
+	}
+
+	// UE 5.9: agent mode puts attached children in the kill-on-close job; started suspended so that nothing the child
+	// starts escapes before it is in the job
+	HANDLE AgentChildJob = (!bLaunchDetached && !bBreakawayFromJob && !UE::AgentMode::Private::IsSharedService(URL)) ? UE::AgentMode::Private::GetChildJob() : nullptr;
+	if (AgentChildJob)
+	{
+		CreationFlags |= CREATE_SUSPENDED;
 	}
 
 	DWORD Flags;
@@ -687,6 +942,14 @@ FProcHandle FWindowsPlatformProcess::CreateProcInternal(const TCHAR* URL, const 
 		return {};
 	}
 
+	if (AgentChildJob)
+	{
+		if (!::AssignProcessToJobObject(AgentChildJob, ProcessInformation.hProcess))
+		{
+			UE_LOGF(LogWindows, Warning, "AgentMode: could not put child %u (%ls) in the kill-on-close job (0x%08x); it may outlive this process", uint32(ProcessInformation.dwProcessId), URL, uint32(::GetLastError()));
+		}
+		::ResumeThread(ProcessInformation.hThread);
+	}
 	CloseHandle(ProcessInformation.hThread);
 
 	if (OutProcessID)
@@ -1173,6 +1436,11 @@ bool FWindowsPlatformProcess::ExecProcess(const TCHAR* URL, const TCHAR* Params,
 				UE_LOGF(LogWindows, Warning, "AssignProcessToObject failed.");
 			}
 		}
+		else if (HANDLE AgentChildJob = UE::AgentMode::Private::GetChildJob())
+		{
+			// UE 5.9: ExecProcess children (p4, git, platform tools) are in the agent job too
+			::AssignProcessToJobObject(AgentChildJob, ProcInfo.hProcess);
+		}
 		if (hStdOutRead != NULL)
 		{
 			HANDLE ReadablePipes[2] = { hStdOutRead, hStdErrRead };
@@ -1614,7 +1882,20 @@ const TCHAR* FWindowsPlatformProcess::ComputerName()
 	if( !Result[0] )
 	{
 		uint32 Size=UE_ARRAY_COUNT(Result);
-		GetComputerName( Result, (::DWORD*)&Size );
+		// Up to 63 chars in some cases
+		if (!GetComputerNameEx(ComputerNameDnsHostname, Result, (::DWORD*)&Size))
+		{
+			ensureMsgf(GetLastError() != ERROR_MORE_DATA, TEXT("FWindowsPlatformProcess::ComputerName() Does not currently support names longer than 255 characters. Saw size: %u"), Size);
+		
+			// Up to 15 chars in some cases
+			Size = UE_ARRAY_COUNT(Result);
+			if (!GetComputerNameEx(ComputerNameNetBIOS, Result, (::DWORD*)&Size))
+			{
+				// Up to 15 chars in some cases
+				Size = UE_ARRAY_COUNT(Result);
+				GetComputerName(Result, (::DWORD*)&Size);
+			}
+		}
 	}
 	return Result;
 }

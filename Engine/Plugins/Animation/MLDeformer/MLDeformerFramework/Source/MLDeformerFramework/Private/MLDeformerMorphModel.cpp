@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "MLDeformerMorphModel.h"
 #include "MLDeformerMorphModelInstance.h"
@@ -151,10 +152,13 @@ void UMLDeformerMorphModel::PostLoad()
 	if (CurrentInputInfo && !CurrentInputInfo->IsA<UMLDeformerMorphModelInputInfo>())
 	{
 		UMLDeformerMorphModelInputInfo* MorphInputInfo = Cast<UMLDeformerMorphModelInputInfo>(CreateInputInfo());
-		MorphInputInfo->CopyMembersFrom(CurrentInputInfo);
-		CurrentInputInfo->ConditionalBeginDestroy();
 		check(MorphInputInfo); // The input info class should be inherited from the UMLDeformerMorphModelInputInfo class.
-		SetInputInfo(MorphInputInfo);
+		if (MorphInputInfo)
+		{
+			MorphInputInfo->CopyMembersFrom(CurrentInputInfo);
+			CurrentInputInfo->MarkAsGarbage();
+			SetInputInfo(MorphInputInfo);
+		}
 	}
 
 	UpdateStatistics();

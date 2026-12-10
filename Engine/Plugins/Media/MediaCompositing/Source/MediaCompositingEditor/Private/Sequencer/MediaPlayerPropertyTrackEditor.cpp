@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "MediaPlayerPropertyTrackEditor.h"
 
@@ -34,6 +35,7 @@ struct FMediaPlayerPropertySection : FSequencerSection
 		return FMargin(8.0f, 15.0f);
 	}
 
+	UE_DEPRECATED_OVERRIDE(5.4, "Please call GetSectionHeight(const FViewDensityInfo& ViewDensity) instead.")
 	virtual float GetSectionHeight() const override
 	{
 		const float InnerHeight = FAppStyle::GetFontStyle("NormalFont").Size + 8.f;
@@ -235,7 +237,7 @@ void FMediaPlayerPropertyTrackEditor::AddNewSection(const FAssetData& AssetData,
 		NewSection->InitialPlacement(MediaTrack->GetAllSections(), GetSequencer()->GetLocalTime().Time.FrameNumber, DurationToUse.FrameNumber.Value, false);
 		NewSection->MediaSource = MediaSource;
 
-		MediaTrack->AddSection(*NewSection);
+		MediaTrack->UMovieSceneTrack::AddSection(*NewSection);
 
 		GetSequencer()->EmptySelection();
 		GetSequencer()->SelectSection(NewSection);

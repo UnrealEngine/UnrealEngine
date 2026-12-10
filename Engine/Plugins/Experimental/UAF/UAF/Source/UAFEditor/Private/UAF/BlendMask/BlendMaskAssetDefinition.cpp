@@ -1,9 +1,12 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "BlendMaskAssetDefinition.h"
 
-#include "UAF/BlendMask/UAFBlendMask.h"
-#include "UAF/BlendMask/BlendMaskEditorToolkit.h"
+#include "UAF/BlendMask/UAFAbstractBlendMask.h"
+#include "UAF/BlendMask/UAFSkeletonBlendMask.h"
+#include "UAF/BlendMask/BlendMaskEditorToolkit_Abstract.h"
+#include "UAF/BlendMask/BlendMaskEditorToolkit_Skeleton.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(BlendMaskAssetDefinition)
 
@@ -28,8 +31,19 @@ EAssetCommandResult UAssetDefinition_UAFBlendMask::OpenAssets(const FAssetOpenAr
 {
 	if (OpenArgs.OpenMethod == EAssetOpenMethod::Edit)
 	{
-		TArray<UObject*> Assets = OpenArgs.LoadObjects<UObject>();
-		MakeShared<UE::UAF::FBlendMaskEditorToolkit>()->InitEditor(Assets);
+		// Each toolkit can edit only one asset.
+		// This definition serves both mask classes, so a direct caller can give a list with both types.
+		for (UUAFBlendMask* Asset : OpenArgs.LoadObjects<UUAFBlendMask>())
+		{
+			if (UUAFSkeletonBlendMask* SkeletonBlendMask = Cast<UUAFSkeletonBlendMask>(Asset))
+			{
+				MakeShared<UE::UAF::FBlendMaskEditorToolkit_Skeleton>()->InitEditor(SkeletonBlendMask);
+			}
+			else
+			{
+				MakeShared<UE::UAF::FBlendMaskEditorToolkit_Abstract>()->InitEditor(CastChecked<UUAFAbstractBlendMask>(Asset));
+			}
+		}
 	}
 
 	return EAssetCommandResult::Handled;

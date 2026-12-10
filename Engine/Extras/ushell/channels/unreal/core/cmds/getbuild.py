@@ -1,4 +1,5 @@
 # Copyright Epic Games, Inc. All Rights Reserved.
+# Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 import sys
 import unrealcmd
@@ -6,6 +7,7 @@ import unreal
 import tempfile
 import json
 import os
+import zen.cmd
 from peafour import P4
 import string
 import fzf
@@ -363,11 +365,11 @@ class GetBuild(unrealcmd.Cmd):
                 raise Exception(f"Unable to map choice {line} back to selected build")
 
     def run_zen(self, args, include_passthrough_args = True):
-        override = os.environ.get("UE_ZEN_BINARY_PATH")
+        override, source = zen.cmd._get_zen_binary_override(self)
         if override:
             from pathlib import Path
             bin_path = Path(override)
-            self.print_info(f"Using zen binary from UE_ZEN_BINARY_PATH: {bin_path}")
+            self.print_info(f"Using zen binary from {source}: {bin_path}")
         else:
             ue_context = self.get_unreal_context()
             engine = ue_context.get_engine()

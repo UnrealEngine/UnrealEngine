@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Camera/PlayerCameraManager.h"
 #include "GameFramework/Pawn.h"
@@ -11,7 +12,6 @@
 #include "GameFramework/PlayerController.h"
 #include "GameFramework/WorldSettings.h"
 #include "AudioDevice.h"
-#include "Particles/EmitterCameraLensEffectBase.h"
 #include "Camera/CameraComponent.h"
 #include "Camera/CameraModifier_CameraShake.h"
 #include "Camera/CameraModularFeature.h"

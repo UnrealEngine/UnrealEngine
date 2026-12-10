@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /**
  * Definition and helpers for debug view modes
@@ -35,6 +36,7 @@ enum EDebugViewShaderMode
 	DVSM_VisualizeGPUSkinCache,		// Visualize various properties of Skin Cache.
 	DVSM_LWCComplexity,				// Visualize usage of LWC functions in materials.
 	DVSM_ShadowCasters,				// Visualize shadow casters
+	DVSM_FarShadowCasters,			// Visualize far shadow casters
 	DVSM_StreamingDeficit,			// Visualize asset streaming deficit (texture mips or mesh LODs)
 	DVSM_MAX
 };
@@ -49,6 +51,8 @@ UE_DEPRECATED(5.8, "SupportDebugViewModes is deprecated, please use ForceEnableD
 ENGINE_API bool SupportDebugViewModes();
 /** Returns true if a specific debug view supported for a platform. Can be used as input for shader cooking. */
 ENGINE_API bool SupportDebugViewShaderMode(EDebugViewShaderMode ShaderMode, EShaderPlatform Platform);
+/** Returns true if the quad overdraw debug views keep their per-quad data in a structured buffer instead of a texture (platforms without 32-bit texture atomics). */
+ENGINE_API bool DebugViewModeUsesQuadOverdrawBuffer(EShaderPlatform Platform);
 /** Returns true if a specific debug view can be displayed at runtime. */
 ENGINE_API bool AllowDebugViewShaderMode(EDebugViewShaderMode ShaderMode, EShaderPlatform Platform, ERHIFeatureLevel::Type FeatureLevel);
 /** Returns true if we are forcing debug view support even for non editor or ODSC use cases. */
@@ -62,6 +66,7 @@ inline bool IsDebugViewShaderModeODSCOnly() { return false; }
 UE_DEPRECATED(5.8, "SupportDebugViewModes is deprecated, please use ForceEnableDebugViewSupport/ForceDisableDebugViewSupport instead.")
 inline bool SupportDebugViewModes() { return false; }
 inline bool SupportDebugViewShaderMode(EDebugViewShaderMode ShaderMode, EShaderPlatform Platform) { return false; }
+inline bool DebugViewModeUsesQuadOverdrawBuffer(EShaderPlatform Platform) { return false; }
 inline bool AllowDebugViewShaderMode(EDebugViewShaderMode ShaderMode, EShaderPlatform Platform, ERHIFeatureLevel::Type FeatureLevel) { return false; }
 inline bool ForceEnableDebugViewSupport(EShaderPlatform Platform) { return false; }
 inline bool ForceDisableDebugViewSupport(EShaderPlatform Platform) { return false; }

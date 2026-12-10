@@ -1,4 +1,5 @@
-// Copyright Epic Games, Inc. All Rights Reserved.
+﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "ModularRig.h"
 #include "Units/Execution/RigUnit_BeginExecution.h"
@@ -163,8 +164,8 @@ const FRigConnectorElement* FRigModuleInstance::FindPrimaryConnector() const
 				return Cast<FRigConnectorElement>(PrimaryConnector.GetElement());
 			}
 
-			const TArray<FRigConnectorElement*> AllConnectors = Hierarchy->GetConnectors();
-			for(const FRigConnectorElement* Connector : AllConnectors)
+			const TArray<FRigConnectorElement*>& ConnectorElements = Hierarchy->GetConnectorElements();
+			for (const FRigConnectorElement* Connector : ConnectorElements)
 			{
 				if(Connector->IsPrimary())
 				{
@@ -191,8 +192,8 @@ TArray<const FRigConnectorElement*> FRigModuleInstance::FindConnectors() const
 	{
 		if(const URigHierarchy* Hierarchy = Rig->GetHierarchy())
 		{
-			const TArray<FRigConnectorElement*> AllConnectors = Hierarchy->GetConnectors();
-			for(const FRigConnectorElement* Connector : AllConnectors)
+			const TArray<FRigConnectorElement*>& ConnectorElements = Hierarchy->GetConnectorElements();
+			for (const FRigConnectorElement* Connector : ConnectorElements)
 			{
 				const FName ConnectorModuleName = Hierarchy->GetModuleFName(Connector->GetKey());
 				if(!ConnectorModuleName.IsNone())
@@ -293,7 +294,7 @@ void UModularRig::GetPreloadDependencies(TArray<UObject*>& OutDeps)
 
 	ModularRigModel.ForEachModule([&OutDeps](const FRigModuleReference* Module) -> bool
 	{
-		OutDeps.AddUnique(Module->ControlRigAssetReference.Get());
+		OutDeps.AddUnique(Module->GetModuleAsset().Get());
 		return true;
 	});
 }
@@ -391,12 +392,12 @@ void UModularRig::UpdateModuleHierarchyFromCDO()
 		Model.ForEachModule([this, &Model](const FRigModuleReference* InModuleReference) -> bool
 		{
 			check(InModuleReference);
-			FControlRigAssetStrongReference AssetReference = InModuleReference->ControlRigAssetReference.Get();
-			if (IsInGameThread() && !AssetReference.IsValid())
-			{
-				AssetReference = InModuleReference->ControlRigAssetReference.LoadStrongReference(/*bForceLoad=*/true);
-			}
-			
+			// Only the game thread may load; elsewhere take what is already in memory
+			constexpr bool bForceLoad = true;
+			const FControlRigAssetStrongReference AssetReference = IsInGameThread()
+				? InModuleReference->GetModuleAsset(bForceLoad)
+				: FControlRigAssetStrongReference(InModuleReference->GetModuleAssetPath().ResolveObject());
+
 			if (AssetReference.IsValid())
 			{
 				(void)AddModuleInstance(
@@ -442,6 +443,11 @@ bool UModularRig::Execute_Internal(const FName& InEventName)
 {
 	if (VM)
 	{
+#if WITH_EDITOR
+		// Taken before the queue is built so the rig's own per-event work lands in the total.
+		const uint64 ExecutionStartCycles = FPlatformTime::Cycles64();
+#endif
+
 		FRigVMExtendedExecuteContext& ModularRigContext = GetRigVMExtendedExecuteContext();
 		const FControlRigExecuteContext& PublicContext = ModularRigContext.GetPublicDataSafe<FControlRigExecuteContext>();
 		const FRigUnitContext& UnitContext = PublicContext.UnitContext;
@@ -480,6 +486,7 @@ bool UModularRig::Execute_Internal(const FName& InEventName)
 		if (EventQueueToRun.IsEmpty() || EventQueueToRun[0] == InEventName)
 		{
 			LastExecutedElements.Reset();
+			AccumulatedExecutionMicroSeconds = 0.0;
 		}
 #endif
 
@@ -491,11 +498,15 @@ bool UModularRig::Execute_Internal(const FName& InEventName)
 		}
 
 #if WITH_EDITOR
+		// An evaluation calls this once per event, so accrue here and let the last one publish.
+		AccumulatedExecutionMicroSeconds += static_cast<double>(FPlatformTime::Cycles64() - ExecutionStartCycles) * FPlatformTime::GetSecondsPerCycle() * 1000.0 * 1000.0;
+
 		// copy the elements over while applying a lock
 		if (EventQueueToRun.IsEmpty() || EventQueueToRun.Last() == InEventName)
 		{
 			UE::TWriteScopeLock WriteLock(LastExecutionQueueLock);
 			LastExecutionQueue.Elements = LastExecutedElements;
+			LastExecutionQueue.TotalDurationInMicroSeconds = AccumulatedExecutionMicroSeconds;
 			LastExecutedElements.Reset();
 		}
 #endif
@@ -524,6 +535,67 @@ const TArray<FName>& UModularRig::GetSupportedEvents() const
 	}
 	return SupportedEvents;
 }
+
+void UModularRig::GetNativizedExecutionStatus(int32& OutNativizedCount, int32& OutTotalCount) const
+{
+	OutNativizedCount = 0;
+	OutTotalCount = 0;
+
+	// A module with no rig yet still counts towards the total; omitting it would overstate the result.
+	ForEachModule([&OutNativizedCount, &OutTotalCount](const FRigModuleInstance* InModule) -> bool
+	{
+		if (InModule == nullptr)
+		{
+			return true;
+		}
+
+		// Delegated rather than read off the module's VM, so this never calls GetVM() and constructs
+		// one from what is only a status query.
+		int32 ModuleNativizedCount = 0;
+		int32 ModuleTotalCount = 1;
+		if (const UControlRig* ModuleRig = InModule->GetRig())
+		{
+			ModuleRig->GetNativizedExecutionStatus(ModuleNativizedCount, ModuleTotalCount);
+		}
+
+		OutNativizedCount += ModuleNativizedCount;
+		OutTotalCount += ModuleTotalCount;
+		return true;
+	});
+}
+
+bool UModularRig::CanSwapVMToNativized() const
+{
+	bool bAnyModuleCanSwap = false;
+	ForEachModule([&bAnyModuleCanSwap](const FRigModuleInstance* InModule) -> bool
+	{
+		const UControlRig* ModuleRig = InModule ? InModule->GetRig() : nullptr;
+		if (ModuleRig && ModuleRig->CanSwapVMToNativized())
+		{
+			bAnyModuleCanSwap = true;
+			return false;
+		}
+		return true;
+	});
+	return bAnyModuleCanSwap;
+}
+
+#if WITH_EDITOR
+
+void UModularRig::EnableNativizedVM(bool bEnable)
+{
+	ForEachModule([bEnable](const FRigModuleInstance* InModule) -> bool
+	{
+		if (UControlRig* ModuleRig = InModule ? InModule->GetRig() : nullptr)
+		{
+			ModuleRig->EnableNativizedVM(bEnable);
+		}
+		return true;
+	});
+	Super::EnableNativizedVM(bEnable);
+}
+
+#endif
 
 void UModularRig::GetControlsInOrder(TArray<FRigControlElement*>& SortedControls) const
 {
@@ -685,7 +757,7 @@ void UModularRig::ExecuteQueue()
 					// put the variable defaults back
 					if(const FRigModuleReference* ModuleReference = GetModularRigModel().FindModule(ExecutionElement.ModuleName))
 					{
-						(void) ModuleReference->ConfigOverrides.CopyToSubject(ModuleRig->GetVariablesMemory(), ModuleRig->GetVariablesStruct(), ModuleRig->GetFName());
+						(void) ModuleReference->ConfigOverrides.CopyToSubject(ModuleRig->GetOverrideSubjectMemory(), ModuleRig->GetOverrideOwnerStruct(), ModuleRig->GetFName());
 					}
 				}
 
@@ -926,7 +998,11 @@ TArray<FString> UModularRig::GetModulePaths() const
 	{
 		// don't need to use AddUnique since module paths are
 		// guaranteed to be unique already.
-		Paths.Add(Module->GetModuleReference()->GetModulePath());
+		const FRigModuleReference* Ref = Module->GetModuleReference();
+		if (Ref)
+		{
+			Paths.Add(Ref->GetModulePath());
+		}
 		return true;
 	});
 	return Paths;
@@ -945,24 +1021,32 @@ TArray<FName> UModularRig::GetModuleNames() const
 	return Names;
 }
 
-void UModularRig::GenerateRequiredPluginsData(FRigVMExtendedExecuteContext& Context)
+void UModularRig::GenerateRequiredPluginsData(bool bFilterSelfReferences)
 {
-	Super::GenerateRequiredPluginsData(Context);
+	Super::GenerateRequiredPluginsData(false /* filtering self references at the end */);
 
 	ForEachModule([this](const FRigModuleInstance* Module) -> bool
 	{
 		if(UControlRig* ModuleRig = Module->GetRig())
 		{
-			ModuleRig->GenerateRequiredPluginsData(ModuleRig->GetRigVMExtendedExecuteContext());
+			ModuleRig->GenerateRequiredPluginsData(false);
 
 			const TArray<FString>& RequiredPluginsForModule = ModuleRig->GetRequiredPlugins();
 			for (const FString& RequiredPluginForModule : RequiredPluginsForModule)
 			{
 				RequiredPlugins.AddUnique(RequiredPluginForModule);
 			}
+			
+			const FString ModulePluginName = RigVMTypeUtils::GetPluginName(ModuleRig);
+			if (!ModulePluginName.IsEmpty())
+			{
+				RequiredPlugins.AddUnique(ModulePluginName);
+			}
 		}
 		return true;
 	});
+	
+	RemoveSelfReferenceInRequiredPluginsData(bFilterSelfReferences);
 }
 
 FRigModuleInstance* UModularRig::AddModuleInstance(const FName& InModuleName, FControlRigAssetStrongReference InModuleSource, const FRigModuleInstance* InParent,
@@ -998,8 +1082,8 @@ FRigModuleInstance* UModularRig::AddModuleInstance(const FName& InModuleName, FC
 		return nullptr;
 	}
 
-	// after this add_getref we shouldn't access the InParent directly
-	// since the pointer likely is garbage at this point.
+	// After Add_GetRef, InParent pointer is invalid (array may have reallocated).
+	const int32 NewModuleIndex = Modules.Num();
 	FRigModuleInstance& NewModule = Modules.Add_GetRef(FRigModuleInstance());
 	NewModule.Name = InModuleName;
 	NewModule.ParentModuleName = ParentName;
@@ -1058,6 +1142,13 @@ FRigModuleInstance* UModularRig::AddModuleInstance(const FName& InModuleName, FC
 	
 	NewModule.SetRig(NewModuleRig);
 
+	if (NewModule.GetRig() == nullptr)
+	{
+		UE_LOGF(LogControlRig, Warning, "AddModuleInstance: failed to create rig instance for module '%ls' - asset may not be loaded.", *InModuleName.ToString());
+		Modules.RemoveAt(NewModuleIndex);
+		UpdateCachedChildren();
+		return nullptr;
+	}
 	UpdateCachedChildren();
 	const TArray<FName> NewModuleSupportedEvents = NewModule.GetRig()->GetSupportedEvents();
 	for (const FName& EventName : NewModuleSupportedEvents)
@@ -1080,7 +1171,7 @@ FRigModuleInstance* UModularRig::AddModuleInstance(const FName& InModuleName, FC
 		NewModuleRig->SetElementKeyRedirector(FRigElementKeyRedirector(InConnectionMap, Hierarchy));
 
 		UControlRig* ModuleRig = NewModule.GetRig();
-		InConfigValues.CopyToSubject(ModuleRig->GetVariablesMemory(), ModuleRig->GetVariablesStruct(), ModuleRig->GetFName());
+		InConfigValues.CopyToSubject(ModuleRig->GetOverrideSubjectMemory(), ModuleRig->GetOverrideOwnerStruct(), ModuleRig->GetFName());
 	}
 
 	return &NewModule;

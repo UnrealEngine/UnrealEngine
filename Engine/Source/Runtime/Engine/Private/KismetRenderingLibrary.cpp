@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Kismet/KismetRenderingLibrary.h"
 #include "Camera/CameraTypes.h"
@@ -84,6 +85,8 @@ UTextureRenderTarget2D* UKismetRenderingLibrary::CreateRenderTarget2D(UObject* W
 		UTextureRenderTarget2D* NewRenderTarget2D = NewObject<UTextureRenderTarget2D>(WorldContextObject);
 		check(NewRenderTarget2D);
 		NewRenderTarget2D->RenderTargetFormat = Format;
+		// Match UTextureRenderTarget2D::IsSRGB() and PostEditChangeProperty().
+		NewRenderTarget2D->bForceLinearGamma = Format != RTF_RGBA8_SRGB;
 		NewRenderTarget2D->ClearColor = ClearColor;
 		NewRenderTarget2D->bAutoGenerateMips = bAutoGenerateMipMaps;
 		NewRenderTarget2D->bCanCreateUAV = bSupportUAVs;

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "MotionTrailTool.h"
 #include "BaseBehaviors/InputBehaviorModifierStates.h"
@@ -18,6 +19,9 @@
 #include "EditorInteractiveGizmoManager.h"
 #include "ScopedTransaction.h"
 #include "EditorModeManager.h"
+#include "ILevelEditor.h"
+#include "LevelEditor.h"
+#include "Tools/EdModeInteractiveToolsContext.h"
 #include "UnrealClient.h"
 #include "EditorGizmos/EditorTransformGizmoUtil.h"
 #include "EditorGizmos/TransformGizmo.h"
@@ -70,6 +74,20 @@ bool UMotionTrailTool::IsHierarchyActive(const UE::SequencerAnimTools::FTrailHie
 void UMotionTrailTool::AddTrailHierarchy(TSharedPtr<UE::SequencerAnimTools::FTrailHierarchy> InHierarchy)
 {
 	TrailHierarchies.Add(MoveTemp(InHierarchy));
+}
+
+UInteractiveToolManager* UMotionTrailTool::GetLevelEditorToolManager()
+{
+	FLevelEditorModule* LevelEditorModule = FModuleManager::GetModulePtr<FLevelEditorModule>(TEXT("LevelEditor"));
+	const TSharedPtr<ILevelEditor> LevelEditor = LevelEditorModule ? LevelEditorModule->GetLevelEditorInstance().Pin() : nullptr;
+	const UEditorInteractiveToolsContext* ToolsContext = LevelEditor.IsValid() ? LevelEditor->GetEditorModeManager().GetInteractiveToolsContext() : nullptr;
+	return ToolsContext ? ToolsContext->ToolManager.Get() : nullptr;
+}
+
+UMotionTrailTool* UMotionTrailTool::GetActiveTool()
+{
+	UInteractiveToolManager* ToolManager = GetLevelEditorToolManager();
+	return ToolManager ? Cast<UMotionTrailTool>(ToolManager->GetActiveTool(EToolSide::Left)) : nullptr;
 }
 
 void UMotionTrailTool::Setup()

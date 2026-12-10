@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "OptimusNodeGraphActions.h"
 
@@ -911,7 +912,7 @@ bool FOptimusNodeGraphAction_PackageKernelFunction::Do(
 
 	UOptimusNode *Node = Graph->CreateNodeDirect(PackagedNodeClass, NodeName, 
 		[NodePosition=NodePosition](UOptimusNode *InNode) {
-			return InNode->SetGraphPositionDirect(NodePosition);
+			return UOptimusNodeGraph::SetNewNodeGraphPosition(InNode, NodePosition);
 		});
 	if (!Node)
 	{
@@ -1012,7 +1013,7 @@ bool FOptimusNodeGraphAction_UnpackageKernelFunction::Do(
 			KernelNode->InputBindingArray = Class->InputBindings;
 			KernelNode->OutputBindingArray = Class->OutputBindings;
 			KernelNode->ShaderSource.ShaderText = Class->ShaderSource;
-			return InNode->SetGraphPositionDirect(NodePosition);
+			return UOptimusNodeGraph::SetNewNodeGraphPosition(InNode, NodePosition);
 		});
 	if (!Node)
 	{

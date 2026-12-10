@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "FrameAnimationData.h"
 #include "MetaHumanCoreCustomVersion.h"
@@ -22,7 +23,7 @@ bool FFrameAnimationData::ContainsData(EFrameAnimationDataType InDataType) const
 
 	if (EnumHasAnyFlags(InDataType, EFrameAnimationDataType::Body))
 	{
-		bContainsData |= !BodyAnimationData.IsEmpty();
+		bContainsData |= !SMPLFNPose.IsEmpty();
 	}
 
 	return bContainsData;
@@ -41,16 +42,32 @@ void FFrameAnimationData::Serialize(FArchive& Ar)
 		Ar << AudioProcessingMode;
 	}
 
-	if (Ar.CustomVer(FMetaHumanCoreCustomVersion::GUID) >= FMetaHumanCoreCustomVersion::AddBodyAnimationToFrameData)
+	const int32 Version = Ar.CustomVer(FMetaHumanCoreCustomVersion::GUID);
+
+	if (Version >= FMetaHumanCoreCustomVersion::ReplaceBodyAnimationWithSMPLFN)
 	{
-		Ar << BodyAnimationData;
+		Ar << SMPLFNShape;
+		Ar << SMPLFNPose;
+		Ar << SMPLFNTranslation;
 	}
-	
-	if (Ar.CustomVer(FMetaHumanCoreCustomVersion::GUID) >= FMetaHumanCoreCustomVersion::AddRawBodyAnimationSMPLXToFrameData && !BodyAnimationData.IsEmpty())
+	else if (Version >= FMetaHumanCoreCustomVersion::AddBodyAnimationToFrameData)
 	{
-		Ar << RawBodyAnimationSMPLXShape;
-		Ar << RawBodyAnimationSMPLXPose;
-		Ar << RawBodyAnimationSMPLXTranslation;
-		Ar << RawBodyAnimationSMPLXData;
+		// the older body formats are read past to keep the archive aligned, then discarded
+		TMap<FString, FTransform> LegacyBodyAnimation;
+		Ar << LegacyBodyAnimation;
+
+		if (Version >= FMetaHumanCoreCustomVersion::AddRawBodyAnimationSMPLXToFrameData && !LegacyBodyAnimation.IsEmpty())
+		{
+			TArray<float> LegacyShape;
+			TArray<float> LegacyPose;
+			FVector LegacyTranslation;
+			TMap<FString, FTransform> LegacyBones;
+			Ar << LegacyShape;
+			Ar << LegacyPose;
+			Ar << LegacyTranslation;
+			Ar << LegacyBones;
+		}
+
+		bDiscardedLegacyBody = !LegacyBodyAnimation.IsEmpty();
 	}
 }

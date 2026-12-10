@@ -1,4 +1,5 @@
-// Copyright Epic Games, Inc. All Rights Reserved.
+﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -13,6 +14,46 @@
 #define UE_API RIGVMDEVELOPER_API
 
 struct FRigVMClient;
+
+namespace RigVMPathUtils
+{
+	/**
+	 * ReplaceInline that skips occurrences of Key already remapped to NewValue, so running it again changes nothing: a
+	 * suffix-preserving layout ("<Dest>/<Name>" + "/Game/X") would otherwise be re-prefixed by every later pass.
+	 */
+	UE_API bool ReplacePaths(FString& InOutValue, const FString& Key, const FString& NewValue);
+
+	/**
+	 * Hot-loop variant: PrefixLen and bSuffixPreserving are per-pair invariants callers precompute once. bAnchored accepts a match only
+	 * when a path delimiter or the end of the value follows it, so a package path cannot rewrite a sibling that extends its name.
+	 */
+	UE_API bool ReplacePaths(FString& InOutValue, const FString& Key, const FString& NewValue, int32 PrefixLen, bool bSuffixPreserving,
+		bool bAnchored = false);
+
+	/** Visits every function-reference node reachable from the models, including those inside function-library contained graphs. */
+	UE_API void ForEachFunctionReferenceNode(const TArray<URigVMGraph*>& InModels, TFunctionRef<void(URigVMFunctionReferenceNode&)> InVisitor);
+
+	/** One old->new path pair with its idempotency invariants resolved once (see ReplacePaths). */
+	struct FPathReplacement
+	{
+		FString Key;
+		FString Value;
+		int32 PrefixLen = 0;
+		bool bSuffixPreserving = false;
+
+		// Package-level keys: "/Pkg/A" must not rewrite "/Pkg/AB.AB" or "/Pkg/A/Sub.Sub" when those packages are not in the copy.
+		bool bAnchored = false;
+	};
+
+	/**
+	 * Builds the replacement set once per copy batch: longest key first (a prefix cannot rewrite a longer match), subobject keys
+	 * dropped (the asset prefix covers them), one package-level pair per package.
+	 */
+	UE_API void BuildPathReplacements(const TMap<FSoftObjectPath, FSoftObjectPath>& Redirects, TArray<FPathReplacement>& OutReplacements);
+
+	/** Rewrites every relocated path inside one value. InSourceRoots is the cheap reject test. Returns true when OutValue differs. */
+	UE_API bool ApplyPathReplacements(const FString& InValue, const TArray<FPathReplacement>& InReplacements, const TArray<FString>& InSourceRoots, FString& OutValue);
+}
 
 UINTERFACE(MinimalAPI)
 class URigVMClientHost : public UInterface
@@ -89,6 +130,36 @@ public:
 	// Given a type name for a user-defined type, either struct or an enum, returns a pointer to the object definition
 	// or nullptr if the client host has no knowledge of such a type.
 	UE_API virtual UObject* ResolveUserDefinedTypeById(const FString& InTypeName) const;
+
+	/**
+	 * Remaps cached function identifier paths after this host's asset was renamed, moved or duplicated (call from PostRename).
+	 * bNewFunctionGuids: false for rename/move (paths only; re-GUID'ing would corrupt a rename), true for duplication (also mint
+	 * fresh function and argument Guids and re-aim internal references, so a duplicate never aliases the source).
+	 */
+
+	/** Returns true when any stored identifier actually changed. */
+	UE_API virtual bool RemapFunctionIdentifiers(
+		const FString& OldFunctionHostPath, const FString& NewFunctionHostPath,
+		const FString& OldFunctionLibraryPath, const FString& NewFunctionLibraryPath,
+		bool bNewFunctionGuids);
+
+	/**
+	 * Remaps this host's cross-asset references after an Advanced Copy. Redirects: old -> new object path for every asset copied
+	 * in the batch. The default handles function identifiers, UDS/UDE maps and exported-text paths; layered hosts (UAF) add their
+	 * own. Returns true when anything was rewritten, so callers only re-save assets the remap touched.
+	 */
+	UE_API virtual bool OnAdvancedCopyComplete(const TMap<FSoftObjectPath, FSoftObjectPath>& Redirects);
+
+	/**
+	 * Rewrites relocated object paths embedded in exported text (pin and trait defaults), which no archive or property sweep
+	 * reaches. Returns true if anything changed.
+	 */
+	UE_API bool RemapObjectPathsInExportedText(const TMap<FSoftObjectPath, FSoftObjectPath>& Redirects);
+
+	/** Rewrites the FSoftObjectPath values of an FString -> FSoftObjectPath map against Old -> New redirects. Returns true if any changed. */
+	static UE_API bool RemapUserDefinedTypePathMap(
+		TMap<FString, FSoftObjectPath>& InOutMap,
+		const TMap<FSoftObjectPath, FSoftObjectPath>& Redirects);
 
 	// Recompiles the VM if not already being compiled
 	virtual void RecompileVM() = 0;
@@ -264,6 +335,27 @@ public:
 	UE_API URigVMController* GetControllerByName(const FString InGraphName) const;
 	UE_API bool RemoveController(const URigVMGraph* InModel);
 	URigVMFunctionLibrary* GetFunctionLibrary() const { return FunctionLibrary; }
+
+	/**
+	 * Gives this client's functions a fresh identity after the owning asset was duplicated: new function and argument Guids on
+	 * every definition, internal references re-aimed; references to OTHER assets are left untouched. The optional maps collect
+	 * the old -> new Guids minted, so a batch copy can re-aim cross-asset references later.
+	 */
+	UE_API void ReassignDuplicatedFunctionGuids(TMap<FGuid, FGuid>* OutFunctionGuidOldToNew = nullptr, TMap<FGuid, FGuid>* OutArgumentGuidOldToNew = nullptr);
+
+	/** The old -> new function Guids this client's own duplication minted; what a plain duplicate re-aims its host's references with. */
+	const TMap<FGuid, FGuid>& GetLastDuplicateFunctionGuidRemap() const { return LastDuplicateFunctionGuidRemap; }
+
+	/**
+	 * Union of every remap HandlePostDuplicate performed since the last reset: an asset can reference a function in a sibling
+	 * duplicated later, which its own PostDuplicate cannot resolve; the end-of-copy pass uses this. The Advanced Copy customization
+	 * resets it when a copy starts and when it ends; nothing reads it outside a copy.
+	 */
+	static UE_API const TMap<FGuid, FGuid>& GetAccumulatedDuplicateFunctionGuidRemap();
+	static UE_API void ResetAccumulatedDuplicateFunctionGuidRemap();
+
+	/** Headers for the identities minted above, keyed by the new function Guid. */
+	static UE_API const TMap<FGuid, FRigVMGraphFunctionHeader>& GetAccumulatedDuplicateFunctionHeaders();
 	UE_API void SetGetFunctionHostObjectPathDelegate(URigVMFunctionLibrary* FunctionLibrary);
 	UE_API URigVMFunctionLibrary* GetOrCreateFunctionLibrary(bool bSetupUndoRedo, const FObjectInitializer* ObjectInitializer = nullptr, bool bCreateController = true);
 	UE_API URigVMFunctionLibrary* GetOrCreateFunctionLibrary(TSubclassOf<URigVMSchema> InSchemaClass, bool bSetupUndoRedo, const FObjectInitializer* ObjectInitializer = nullptr, bool bCreateController = true);
@@ -309,9 +401,63 @@ public:
 
 	// backwards compatibility
 	UE_API FRigVMClientPatchResult PatchModelsOnLoad();
-	UE_API void PatchFunctionReferencesOnLoad();
+	// Stamps a deterministic FunctionGuid (from Host+Node path) on definitions saved without one; doesn't dirty the package.
+	// Also gives functions sharing a FunctionGuid (pasted copies) a new deterministic one, which does dirty the package.
+	UE_API FRigVMClientPatchResult PatchFunctionGuidsOnLoad();
+	UE_API FRigVMClientPatchResult PatchFunctionReferencesOnLoad();
+	// Re-aims references in other, already loaded assets that point at a function this client had to re-guid in
+	// PatchFunctionGuidsOnLoad. Call once the function store has been rebuilt.
+	UE_API void PatchExternalReferencesToReGuidedFunctions();
 	UE_API void PatchFunctionsOnLoad(IRigVMGraphFunctionHost* FunctionHost, TArray<FName>& BackwardsCompatiblePublicFunctions, TMap<URigVMLibraryNode*, FRigVMGraphFunctionHeader>& OldHeaders);
+
+	/**
+	 * Re-points every function reference node whose header still names a relocated host, across all models including library
+	 * contained graphs, then refreshes each from the new host's store. In a dual-mount project the load-time heal and
+	 * RefreshFunctionReferences both miss these. Returns the number re-pointed.
+	 */
+	UE_API int32 RepairFunctionReferenceHostsAfterDuplication(const TMap<FSoftObjectPath, FSoftObjectPath>& Redirects);
+
+	/**
+	 * Rewrites every node's trait default values (the property bag a trait root pin stores its default in) through the given
+	 * replacement; SetPinDefaultValue on the root pin reaches the sub-pins but not the bag. The replacement also receives the
+	 * trait's struct so it can import the text rather than parse it. Returns how many values changed.
+	 */
+	UE_API int32 RemapTraitDefaultValues(TFunctionRef<bool(const UScriptStruct* InTraitStruct, const FString& InValue, FString& OutValue)> InApplyReplacements);
+
+	/**
+	 * Clears the resolved template and dispatch caches of every template node across all models. A template node resolves from
+	 * its ResolvedFunctionName only while the cache is empty, so after a type token was rewritten this is what makes the next
+	 * compile pick up the new type (the in-place form of deleting and re-adding the node). Returns how many were cleared.
+	 */
+	UE_API int32 InvalidateTemplateNodeCaches();
+
+	/**
+	 * Rebuilds the pins of every reference node to each local library function from that function's current header. The
+	 * refresh is in place, so same-named pins keep their links and defaults. Returns the number of functions refreshed.
+	 */
+	UE_API int32 RefreshLocalFunctionReferencePins();
+
+	/**
+	 * Points a stored function identifier at a relocated host. Both stored fields are rewritten together, since a half-updated pair
+	 * (host on the copy, node path on the source) resolves to nothing. Returns true when the identifier changed.
+	 */
+	static UE_API bool RelocateFunctionIdentifierPaths(FRigVMGraphFunctionIdentifier& Identifier, const FString& OldHostPath, const FString& NewHostPath,
+		const FString& OldFunctionLibraryPath, const FString& NewFunctionLibraryPath);
 	UE_API FRigVMClientPatchResult PatchPinDefaultValues();
+
+	// Shared duplicate/rename entry points for all client hosts.
+	// Only a Blueprint host needs this: call on the COPY before PostDuplicateSuper empties its function
+	// store. Hosts that skip it keep a populated store for HandlePostDuplicate to derive from.
+	UE_API void CaptureDuplicateSourceLibraryPath();
+	// On the COPY, after duplication: re-GUIDs functions and remaps stored identifier paths. No-op for PIE.
+	UE_API void HandlePostDuplicate(bool bDuplicateForPIE);
+	// After rename/move: remaps stored identifier paths only; function identities are preserved.
+	UE_API void HandlePostRename(const FString& OldAssetPath, const FString& NewAssetPath, const FString& OldName, const FString& NewName);
+
+	bool IsRemappingFunctionIdentifiers() const { return bIsRemappingFunctionIdentifiers; }
+
+	// The outer host's graph function host; null when unavailable.
+	UE_API TScriptInterface<IRigVMGraphFunctionHost> GetRigVMGraphFunctionHost() const;
 
 	// try to reattach detached links and delete remaining ones
 	UE_API void ProcessDetachedLinks();
@@ -408,6 +554,26 @@ public:
 	bool bDefaultModelCanBeRemoved;
 	bool bSuspendModelNotificationsForOthers;
 private:
+	// Written and consumed on the COPY inside HandlePostDuplicate; no UPROPERTY so it never travels with a duplicate (PIE).
+	TMap<FGuid, FGuid> LastDuplicateFunctionGuidRemap;
+
+	// Argument Guid mapping from the same duplication, needed when re-aiming a reference node after the fact.
+	TMap<FGuid, FGuid> LastDuplicateArgumentGuidRemap;
+
+	// The source's function library path, captured on the copy and consumed by HandlePostDuplicate.
+	// Not a UPROPERTY: duplication drops transient members anyway (see FDuplicateDataWriter).
+	FSoftObjectPath DuplicateSourceLibraryPath;
+
+	// While true an identifier remap is in progress; function reference repairs must not run.
+	bool bIsRemappingFunctionIdentifiers = false;
+
+	// Guids that several functions of this client shared before PatchFunctionGuidsOnLoad split them; the keeper
+	// retains the Guid, so references elsewhere are still registered under it. Not serialized.
+	TArray<FGuid> ReGuidedSharedFunctionGuids;
+
+	// True between a split in PatchFunctionGuidsOnLoad and the store rebuild in PatchFunctionsOnLoad.
+	bool bFunctionStoreRebuildPending = false;
+
 	TWeakObjectPtr<UObject> OuterClientHost;
 	FName OuterClientPropertyName;
 

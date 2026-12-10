@@ -1,8 +1,14 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Materials/MaterialExpressionLandscapeLayerCoords.h"
+
 #include "LandscapePrivate.h"
+#include "LandscapeUtilsPrivate.h"
 #include "MaterialCompiler.h"
+#include "Materials/MaterialExpressionsToMIRCommon.h"
+#include "Materials/MIR/MIREmitter.h"
+#include "Materials/MIR/MIRTypes.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MaterialExpressionLandscapeLayerCoords)
 
@@ -85,6 +91,77 @@ int32 UMaterialExpressionLandscapeLayerCoords::Compile(class FMaterialCompiler* 
 	return TransformedUV;
 }
 
+void UMaterialExpressionLandscapeLayerCoords::Build(MIR::FEmitter& Em)
+{
+	if (CustomUVType != LCCT_None)
+	{
+		switch (CustomUVType)
+		{
+		case LCCT_CustomUV0:
+		{
+			Em.Output(0, MaterialToMIR::EmitTexCoord(Em, 0));
+		}
+		break;
+		case LCCT_CustomUV1:
+		{
+			Em.Output(0, MaterialToMIR::EmitTexCoord(Em, 1));
+		}
+		break;
+		case LCCT_CustomUV2:
+		{
+			Em.Output(0, MaterialToMIR::EmitTexCoord(Em, 2));
+		}
+		break;
+		case LCCT_WeightMapUV:
+		{
+			Em.Output(0, MaterialToMIR::EmitTexCoord(Em, 3));
+		}
+		break;
+		default:
+			checkNoEntry();
+		}
+
+		return;
+	}
+
+	MIR::FValueRef BaseUVRef;
+
+	switch (MappingType)
+	{
+	case TCMT_Auto:
+	case TCMT_XY:
+	{
+		BaseUVRef = MaterialToMIR::EmitTexCoord(Em, 0);
+	}
+	break;
+	case TCMT_XZ:
+	{
+		BaseUVRef = MaterialToMIR::EmitTexCoord(Em, 1);
+	}
+	break;
+	case TCMT_YZ:
+	{
+		const MIR::FValueRef YRef = Em.Subscript(MaterialToMIR::EmitTexCoord(Em, 0), 1);
+		const MIR::FValueRef ZRef = Em.Subscript(MaterialToMIR::EmitTexCoord(Em, 1), 1);
+		BaseUVRef = Em.Vector2(YRef, ZRef);
+	}
+	break;
+	default:
+		checkNoEntry();
+	};
+
+	const float Scale = (MappingScale == 0.0f) ? 1.0f : 1.0f / MappingScale;
+	const float RotX = FMath::Cos(MappingRotation * PI / 180.0f) * Scale;
+	const float RotY = FMath::Sin(MappingRotation * PI / 180.0f) * Scale;
+
+	const MIR::FValueRef TransformedUVRef = Em.Add(
+		Em.Vector2(
+			Em.Dot(BaseUVRef, Em.ConstantFloat2(FVector2f(+RotX, +RotY))),
+			Em.Dot(BaseUVRef, Em.ConstantFloat2(FVector2f(-RotY, +RotX)))),
+		Em.ConstantFloat2(FVector2f(MappingPanU, MappingPanV)));
+
+	Em.Output(0, TransformedUVRef);
+}
 
 void UMaterialExpressionLandscapeLayerCoords::GetCaption(TArray<FString>& OutCaptions) const
 {

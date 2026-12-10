@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "DetailPoseEditorModel.h"
+#include "DetailPoseResidual.h"
 #include "DetailPoseModel.h"
 #include "DetailPoseModelInstance.h"
 #include "DetailPoseModelInputInfo.h"
@@ -23,6 +25,34 @@
 #include "Async/ParallelFor.h"
 
 #define LOCTEXT_NAMESPACE "DetailPoseEditorModel"
+
+namespace UE::DetailPoseModel::Private
+{
+	void CalculateDetailPoseResiduals(
+		TConstArrayView<FVector3f> RawMorphDeltas,
+		TConstArrayView<float> MorphWeights,
+		TConstArrayView<float> GroundTruthDeltas,
+		TArrayView<FVector3f> OutDeltas)
+	{
+		const int32 NumVertices = OutDeltas.Num();
+		const int32 NumMorphTargets = MorphWeights.Num() + 1;
+		check(int64(NumVertices) * NumMorphTargets == RawMorphDeltas.Num());
+		check(int64(NumVertices) * 3 == GroundTruthDeltas.Num());
+		ParallelFor(TEXT("CalcDetailPoseResiduals"), NumVertices, 500, [RawMorphDeltas, MorphWeights, GroundTruthDeltas, OutDeltas, NumVertices, NumMorphTargets](int32 VertexIndex)
+		{
+			FVector3f PredictedDelta = FVector3f::ZeroVector;
+			for (int32 MorphIndex = 0; MorphIndex < NumMorphTargets; ++MorphIndex)
+			{
+				const int32 MorphVertexOffset = MorphIndex * NumVertices;
+				const float MorphWeight = MorphIndex > 0 ? MorphWeights[MorphIndex - 1] : 1.0f;
+				PredictedDelta += RawMorphDeltas[MorphVertexOffset + VertexIndex] * MorphWeight;
+			}
+			const int32 GroundTruthVertexOffset = VertexIndex * 3;
+			const FVector3f GroundTruthDelta(GroundTruthDeltas[GroundTruthVertexOffset], GroundTruthDeltas[GroundTruthVertexOffset + 1], GroundTruthDeltas[GroundTruthVertexOffset + 2]);
+			OutDeltas[VertexIndex] = GroundTruthDelta - PredictedDelta;
+		});
+	}
+}
 
 namespace UE::DetailPoseModel
 {
@@ -140,22 +170,30 @@ namespace UE::DetailPoseModel
 		OutDeltas.Empty();
 		OutDetailPoses.Empty();
 
-		const UGeometryCache* DetailPosesGeomCache = GetDetailPoseModel()->GetDetailPosesGeomCache();
-		const UAnimSequence* DetailPosesAnimSequence= GetDetailPoseModel()->GetDetailPosesAnimSequence();
+		UDetailPoseModel* DetailPoseModel = GetDetailPoseModel();
+		if (!DetailPoseModel)
+		{
+			return;
+		}
+		const UGeometryCache* DetailPosesGeomCache = DetailPoseModel->GetDetailPosesGeomCache();
+		const UAnimSequence* DetailPosesAnimSequence = DetailPoseModel->GetDetailPosesAnimSequence();
 		if (!DetailPosesGeomCache || !DetailPosesAnimSequence)
 		{
 			return;
 		}
 
-		const int32 NumDetailPoses = DetailPosesGeomCache->GetEndFrame() - DetailPosesGeomCache->GetStartFrame() + 1;
-		if (NumDetailPoses == 0)
+		const int64 NumDetailPoses64 = int64(DetailPosesGeomCache->GetEndFrame()) - DetailPosesGeomCache->GetStartFrame() + 1;
+		const int32 NumVerts = DetailPoseModel->GetNumBaseMeshVerts();
+		if (NumDetailPoses64 <= 0 || NumVerts <= 0 || NumDetailPoses64 > MAX_int32 / NumVerts)
 		{
 			return;
 		}
 
-		UDetailPoseModel* DetailPoseModel = GetDetailPoseModel();
+		const int32 NumDetailPoses = static_cast<int32>(NumDetailPoses64);
 		UNeuralMorphNetwork* MorphNetwork = DetailPoseModel->GetNeuralMorphNetwork();
-		if (!MorphNetwork)
+		const UMLDeformerInputInfo* InputInfo = DetailPoseModel->GetInputInfo();
+		if (!MorphNetwork || MorphNetwork->IsEmpty() || !InputInfo ||
+			InputInfo->CalcNumNeuralNetInputs(DetailPoseModel->GetNumFloatsPerBone(), DetailPoseModel->GetNumFloatsPerCurve()) != MorphNetwork->GetNumMainInputs())
 		{
 			return;
 		}
@@ -185,7 +223,6 @@ namespace UE::DetailPoseModel
 		check(NumDeformerAssetInputs == NumNeuralNetworkInputs);
 
 		// Calculate the deltas for each detail pose.
-		const int32 NumVerts = Model->GetNumBaseMeshVerts();
 		OutDeltas.SetNumZeroed(NumVerts * NumDetailPoses);
 		OutDetailPoses.Reset();
 		OutDetailPoses.SetNum(NumDetailPoses);
@@ -195,11 +232,17 @@ namespace UE::DetailPoseModel
 
 			TArrayView<FVector3f> DetailPoseDeltas(&OutDeltas[DetailPoseIndex * NumVerts], NumVerts);
 			CalculateDetailPoseDeltas(DetailPoseIndex, Sampler, ModelInstance, DetailPoseDeltas, OutDetailPoses[DetailPoseIndex]);
+			if (OutDetailPoses[DetailPoseIndex].PoseValues.IsEmpty())
+			{
+				OutDeltas.Reset();
+				OutDetailPoses.Reset();
+				break;
+			}
 			Task.EnterProgressFrame();
 		}
 
-		SkelMeshComponent->ConditionalBeginDestroy();
-		ModelInstance->ConditionalBeginDestroy();
+		SkelMeshComponent->MarkAsGarbage();
+		ModelInstance->MarkAsGarbage();
 	}
 
 	void FDetailPoseEditorModel::CalculateDetailPoseDeltas(
@@ -209,18 +252,39 @@ namespace UE::DetailPoseModel
 		TArrayView<FVector3f> OutDeltas,
 		FDetailPoseModelDetailPose& OutDetailPose)
 	{
+		OutDetailPose.PoseValues.Reset();
+		UDetailPoseModel* DetailPoseModel = GetDetailPoseModel();
+		if (!DetailPoseModel || !ModelInstance)
+		{
+			return;
+		}
+		UNeuralMorphNetworkInstance* NetworkInstance = ModelInstance->GetNetworkInstance();
+		UNeuralMorphNetwork* MorphNetwork = DetailPoseModel->GetNeuralMorphNetwork();
+		if (!NetworkInstance || !MorphNetwork || MorphNetwork->IsEmpty() || NetworkInstance->GetOuter() != MorphNetwork)
+		{
+			return;
+		}
+		const int32 NumVertices = DetailPoseModel->GetNumBaseMeshVerts();
+		const int64 NumRawDeltas = int64(NumVertices) * (int64(NetworkInstance->GetOutputs().Num()) + 1);
+		const int64 NumInputs = int64(Sampler.GetBoneRotations().Num()) + Sampler.GetCurveValues().Num();
+		if (NumVertices <= 0 || NumVertices != OutDeltas.Num() || NumVertices != Sampler.GetNumImportedVertices() ||
+			int64(NumVertices) * 3 != Sampler.GetVertexDeltas().Num() || NumRawDeltas > DetailPoseModel->GetMorphTargetDeltas().Num() ||
+			NumInputs != MorphNetwork->GetNumMainInputs() || NumInputs != NetworkInstance->GetInputs().Num() ||
+			NumInputs != MorphNetwork->GetInputMeans().Num() || NumInputs != MorphNetwork->GetInputStds().Num() ||
+			NetworkInstance->GetOutputs().Num() != MorphNetwork->GetNumOutputs())
+		{
+			return;
+		}
+
 		// Calculate ground truth deltas.
 		const TArray<float>& GroundTruthDeltas = Sampler.GetVertexDeltas();
 
 		// Init the bone inputs.
-		UDetailPoseModel* DetailPoseModel = GetDetailPoseModel();
 		const TArray<float>& BoneInputFloats = Sampler.GetBoneRotations();
 		const TArray<float>& CurveInputFloats= Sampler.GetCurveValues();
 		const int32 NumBoneFloats = BoneInputFloats.Num();
 
-		UNeuralMorphNetworkInstance* NetworkInstance = ModelInstance->GetNetworkInstance();
 		TArrayView<float> NetworkInputBuffer = NetworkInstance->GetInputs();
-		UNeuralMorphNetwork* MorphNetwork = DetailPoseModel->GetNeuralMorphNetwork();
 		check(NumBoneFloats + CurveInputFloats.Num() == MorphNetwork->GetNumMainInputs());
 
 		const TConstArrayView<float> Means = MorphNetwork->GetInputMeans();
@@ -251,36 +315,10 @@ namespace UE::DetailPoseModel
 		}
 
 		// Blend the raw vertex deltas with the morph weights that the neural network has output, to get the predicted deltas.
-		const int32 NumVertices = Model->GetNumBaseMeshVerts();
-		const TConstArrayView<FVector3f> RawMorphDeltas(DetailPoseModel->GetMorphTargetDeltas().GetData(), NumVertices * (MorphWeights.Num() + 1));
+		const TConstArrayView<FVector3f> RawMorphDeltas(DetailPoseModel->GetMorphTargetDeltas().GetData(), static_cast<int32>(NumRawDeltas));
 		check(RawMorphDeltas.Num() % NumVertices == 0);
 		check(Sampler.GetNumImportedVertices() == NumVertices);
-		TArray<FVector3f> PredictedDeltas;
-		PredictedDeltas.SetNumZeroed(NumVertices);
-		const int32 NumMorphTargets = RawMorphDeltas.Num() / NumVertices;
-		check(MorphWeights.Num() + 1 == NumMorphTargets);
-
-		ParallelFor(TEXT("CalcPredictedDetailPoseDeltas"), NumVertices, 500, [&PredictedDeltas, NumMorphTargets, NumVertices, &RawMorphDeltas, &MorphWeights](int32 VertexIndex)
-		{
-			for (int32 MorphIndex = 0; MorphIndex < NumMorphTargets; ++MorphIndex)
-			{
-				const int32 MorphVertexOffset = MorphIndex * NumVertices;
-				const float MorphWeight = MorphIndex > 0 ? MorphWeights[MorphIndex - 1] : 1.0f;	// The first morph target contains the means that we should add, use a weight of 1 there.
-				PredictedDeltas[VertexIndex] += RawMorphDeltas[MorphVertexOffset + VertexIndex] * MorphWeight;
-			}
-		});
-
-		// Calculate and output the difference between the ground truth and predicted deltas.
-		check(PredictedDeltas.Num() * 3 == Sampler.GetVertexDeltas().Num());
-		check(PredictedDeltas.Num() == OutDeltas.Num());
-		check(OutDeltas.Num() == NumVertices);
-		for (int32 VertexIndex = 0; VertexIndex < NumVertices; ++VertexIndex)
-		{
-			const int32 GroundTruthVertexOffset = VertexIndex * 3;
-			const FVector3f GroundTruthDelta(GroundTruthDeltas[GroundTruthVertexOffset], GroundTruthDeltas[GroundTruthVertexOffset+1], GroundTruthDeltas[GroundTruthVertexOffset+2]);
-			const FVector3f PredictedDelta = PredictedDeltas[VertexIndex];
-			OutDeltas[VertexIndex] = GroundTruthDelta - PredictedDelta;	
-		}
+		Private::CalculateDetailPoseResiduals(RawMorphDeltas, MorphWeights, GroundTruthDeltas, OutDeltas);
 	}
 
 	FDetailPoseModelEditorActor* FDetailPoseEditorModel::CreateDetailPoseActor(UWorld* World) const
@@ -294,6 +332,10 @@ namespace UE::DetailPoseModel
 		FActorSpawnParameters SpawnParams;
 		SpawnParams.Name = MakeUniqueObjectName(World, AActor::StaticClass(), ActorName);
 		AActor* Actor = World->SpawnActor<AActor>(SpawnParams);
+		if (!Actor)
+		{
+			return nullptr;
+		}
 		Actor->SetFlags(RF_Transient);
 		
 		// Create the Geometry Cache Component.
@@ -384,37 +426,54 @@ namespace UE::DetailPoseModel
 			{
 				World->DestroyActor(DetailPoseActor->GetActor(), true);
 			}
+			delete DetailPoseActor;
+			DetailPoseActor = nullptr;
 		}
 		DetailPoseActor = CreateDetailPoseActor(World);
+		if (!DetailPoseActor)
+		{
+			return;
+		}
 		UpdateDetailPoseActor(*DetailPoseActor);
 
 		EditorActors.Add(DetailPoseActor);
 	}
 
+	void FDetailPoseEditorModel::ClearWorld()
+	{
+		DetailPoseActor = nullptr;
+		FNeuralMorphEditorModel::ClearWorld();
+	}
+
 	void FDetailPoseEditorModel::InitEngineMorphTargets(const TArray<FVector3f>& Deltas)
 	{
-		TArray<FVector3f> FinalDeltas = Deltas;
-
-		// Add the deltas for all the detail pose morph targets.
-		// We can only do this when we actually trained the model.
-		// Also skip calculating them if we already have them calculated, unless there is some vertex count mismatch.
-		if (IsTrained() && (DetailPosesDeltas.IsEmpty() || DetailPosesDeltas.Num() % Model->GetNumBaseMeshVerts() != 0))
+		UDetailPoseModel* DetailPoseModel = GetDetailPoseModel();
+		if (!DetailPoseModel)
 		{
-			TArray<FDetailPoseModelDetailPose>& DetailPoses = GetDetailPoseModel()->GetDetailPoses();
-			CalculateDetailPoseDeltas(DetailPosesDeltas, DetailPoses);
+			return;
 		}
-
-		// Strip the existing detail pose deltas if we have a trained network.
-		const UNeuralMorphNetwork* MorphNetwork = GetDetailPoseModel()->GetNeuralMorphNetwork();
-		if (MorphNetwork)
+		const UNeuralMorphNetwork* MorphNetwork = DetailPoseModel->GetNeuralMorphNetwork();
+		const UMLDeformerInputInfo* InputInfo = DetailPoseModel->GetInputInfo();
+		const int32 NumVertices = InputInfo ? InputInfo->GetNumBaseMeshVertices() : 0;
+		const int64 NumMainDeltas = MorphNetwork ? (int64(MorphNetwork->GetNumOutputs()) + 1) * NumVertices : 0;
+		if (NumVertices <= 0 || !MorphNetwork || MorphNetwork->IsEmpty() || NumMainDeltas <= 0 || NumMainDeltas > Deltas.Num())
 		{
-			const int32 NumTrainedMorphTargets = MorphNetwork->GetNumOutputs() + 1;	// Add one to add the means morph target.
-			const TConstArrayView<FVector3f> MainMorphs(Deltas.GetData(), NumTrainedMorphTargets * Model->GetInputInfo()->GetNumBaseMeshVertices());
-			FinalDeltas = MainMorphs;
+			return;
 		}
+		if (IsTrained() && (DetailPosesDeltas.IsEmpty() || DetailPosesDeltas.Num() % NumVertices != 0))
+		{
+			CalculateDetailPoseDeltas(DetailPosesDeltas, DetailPoseModel->GetDetailPoses());
+		}
+		if (int64(DetailPosesDeltas.Num()) != int64(NumVertices) * DetailPoseModel->GetDetailPoses().Num() ||
+			NumMainDeltas + DetailPosesDeltas.Num() > MAX_int32)
+		{
+			DetailPosesDeltas.Reset();
+			DetailPoseModel->GetDetailPoses().Reset();
+		}
+		const TConstArrayView<FVector3f> MainMorphs(Deltas.GetData(), static_cast<int32>(NumMainDeltas));
+		TArray<FVector3f> FinalDeltas(MainMorphs);
 		FinalDeltas += DetailPosesDeltas;
-		GetMorphModel()->SetMorphTargetDeltas(FinalDeltas);
-
+		DetailPoseModel->SetMorphTargetDeltas(FinalDeltas);
 		FNeuralMorphEditorModel::InitEngineMorphTargets(FinalDeltas);
 	}
 

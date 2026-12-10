@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once 
 
@@ -2113,7 +2114,7 @@ public:
 	FManagedArrayCollection Collection;
 
 	/** Attribute for the selection */
-	UPROPERTY(EditAnywhere, Category = "Selection")
+	UPROPERTY(EditAnywhere, Category = "Selection", meta = (DataflowInput))
 	FString Attribute = FString("Internal");
 
 	/** Operation */
@@ -2121,7 +2122,7 @@ public:
 	ESelectionByAttrOperation Operation = ESelectionByAttrOperation::Equal;
 
 	/** Attribute value for the operation */
-	UPROPERTY(EditAnywhere, Category = "Selection")
+	UPROPERTY(EditAnywhere, Category = "Selection", meta = (DataflowInput))
 	FString Value = FString("true");
 
 	/** Selection output. To set the selection type rt mouse click on the Selection output */

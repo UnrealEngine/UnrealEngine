@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "InstancedActorsManager.h"
 #include "InstancedActorsData.h"
@@ -587,10 +588,7 @@ void AInstancedActorsManager::SerializeInstancePersistenceData(FStructuredArchiv
 				return;
 			}
 
-			if (InstanceData)
-			{
-				InstanceData->InstanceDeltas.SetInstanceDestroyed(DestroyedInstanceIndex);
-			}
+			InstanceData->InstanceDeltas.SetInstanceDestroyed(DestroyedInstanceIndex);
 		}
 	}
 	else
@@ -815,8 +813,12 @@ UInstancedActorsData& AInstancedActorsManager::GetOrCreateActorInstanceData(TSub
 
 		// Create stand-in 'editor only' ISMC's to preview instances in the level editor. These will be stripped
 		// out at cook time and in PostLoad for game worlds (PIE)
-		FInstancedActorsVisualizationDesc DefaultVisualiation = EditorInstancedActorSubsystem->CreateVisualDescriptionFromActor(*ExemplarActor);
-		CreateISMComponents(DefaultVisualiation, NewInstanceData->SharedSettings, NewInstanceData->EditorPreviewISMComponents, /*bEditorPreviewISMCs*/ true);
+		FInstancedActorsVisualizationDesc DefaultVisualization = EditorInstancedActorSubsystem->CreateVisualDescriptionFromActor(*ExemplarActor);
+		CreateISMComponents(DefaultVisualization, NewInstanceData->SharedSettings, NewInstanceData->EditorPreviewISMComponents, /*bEditorPreviewISMCs*/ true);
+
+		// In editor, register the default visualization so the preview ISM components can access relative transform info.
+		// This visualization info is only used for editor preview. At runtime, all visualization descriptions are reconstructed.
+		NewInstanceData->SetEditorPreviewVisualization(DefaultVisualization);
 
 		// Add EditorPreviewISMComponents to the known ISMComponent-to-InstanceData map (ISMComponentToInstanceDataMap)
 		// so that we can identify Instanced Actors instances by ISM instance id coming from one of the EditorPreviewISMComponents
@@ -1343,13 +1345,8 @@ void AInstancedActorsManager::CompactInstances(FOutputDevice& Ar)
 
 			InstanceData->NumValidInstances = InstanceData->InstanceTransforms.Num();
 
-#if WITH_EDITORONLY_DATA
-			// Modify the ISMCs here since the components might have been serialized before this change.
-			for (TObjectPtr<UInstancedStaticMeshComponent> ISMComponent : InstanceData->EditorPreviewISMComponents)
-			{
-				ISMComponent->ClearInstances();
-				ISMComponent->AddInstances(InstanceData->InstanceTransforms, false, false, false);
-			}
+#if WITH_EDITOR
+			InstanceData->RepopulateEditorInstancePreviews();
 #endif
 		}
 	}
@@ -1812,16 +1809,16 @@ AActor* AInstancedActorsManager::FindOrCreateActor(const FActorInstanceHandle& H
 			const int32 CompositeIndex = Handle.GetInstanceIndex();
 			const int32 InstancedActorDataIndex = FInstancedActorsInstanceIndex::ExtractInstanceDataID(CompositeIndex);
 			const FInstancedActorsInstanceIndex InternalInstanceIndex = FInstancedActorsInstanceIndex(FInstancedActorsInstanceIndex::ExtractInternalInstanceIndex(CompositeIndex));
-			const UInstancedActorsData* InstanceData = PerActorClassInstanceData.IsValidIndex(InstancedActorDataIndex) ? PerActorClassInstanceData[InstancedActorDataIndex] : nullptr;
+			const UInstancedActorsData* InstanceData = PerActorClassInstanceData.IsValidIndex(InstancedActorDataIndex) ? PerActorClassInstanceData[InstancedActorDataIndex].Get() : nullptr;
 			ensureMsgf(InstanceData && InstanceData->CanHydrate()
 				, TEXT("We're about to spawn an actor while the relevant IAD %s has been configured to not hydrate its instances")
 				, InstanceData ? *InstanceData->GetDebugName() : TEXT("NONE"));
 		}
 #endif // WITH_INSTANCEDACTORS_DEBUG
 
-		UMassRepresentationSubsystem* RepresentationSubsystem = EntityView.GetSharedFragmentData<FMassRepresentationSubsystemSharedFragment>().RepresentationSubsystem;
+		UMassRepresentationSubsystem* RepresentationSubsystem = EntityView.GetSharedFragmentData<FMassRepresentationSubsystemSharedFragment>().GetRepresentationSubsystem();
 		const FMassRepresentationParameters& RepresentationParams = EntityView.GetConstSharedFragmentData<FMassRepresentationParameters>();
-		UInstancedActorsRepresentationActorManagement* RepresentationActorManagement = Cast<UInstancedActorsRepresentationActorManagement>(RepresentationParams.CachedRepresentationActorManagement);
+		UInstancedActorsRepresentationActorManagement* RepresentationActorManagement = CastChecked<UInstancedActorsRepresentationActorManagement>(RepresentationParams.GetCachedRepresentationActorManagement());
 
 		Actor = RepresentationActorManagement->FindOrInstantlySpawnActor(*RepresentationSubsystem, GetMassEntityManagerChecked(), EntityView);
 

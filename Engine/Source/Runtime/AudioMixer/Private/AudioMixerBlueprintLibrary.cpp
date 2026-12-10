@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "AudioMixerBlueprintLibrary.h"
 
@@ -9,15 +10,237 @@
 #include "AudioDevice.h"
 #include "AudioDeviceManager.h"
 #include "AudioMixerDevice.h"
+#include "AudioMixerOutputDevicePrivate.h"
 #include "AudioMixerSubmix.h"
 #include "ContentStreaming.h"
+#include "Containers/Ticker.h"
 #include "CoreMinimal.h"
 #include "DSP/ConstantQ.h"
+#include "DSP/FloatArrayMath.h"
 #include "DSP/SpectrumAnalyzer.h"
 #include "Engine/World.h"
+#include "HAL/IConsoleManager.h"
+#include "HAL/PlatformTime.h"
+#include "Kismet/KismetSystemLibrary.h"
+#include "Sound/SampleBufferIO.h"
 #include "Sound/SoundEffectPreset.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(AudioMixerBlueprintLibrary)
+
+static_assert(static_cast<uint8>(Audio::EDeviceRenderMode::Realtime) == static_cast<uint8>(EAudioDeviceRenderMode::Realtime), "EAudioDeviceRenderMode must match Audio::EDeviceRenderMode");
+static_assert(static_cast<uint8>(Audio::EDeviceRenderMode::NonRealtime) == static_cast<uint8>(EAudioDeviceRenderMode::NonRealtime), "EAudioDeviceRenderMode must match Audio::EDeviceRenderMode");
+static_assert(static_cast<uint8>(Audio::EDeviceRenderMode::Deterministic) == static_cast<uint8>(EAudioDeviceRenderMode::Deterministic), "EAudioDeviceRenderMode must match Audio::EDeviceRenderMode");
+
+namespace UE::Audio::MixerBlueprintLibraryPrivate
+{
+	// Logs for callers with no script frame, and raises for Blueprint and Python callers.
+	static void RaiseError(const ANSICHAR* FunctionName, const FString& Reason)
+	{
+		const FString Message = FString::Printf(TEXT("%hs: %s"), FunctionName, *Reason);
+		UE_LOGF(LogAudioMixer, Warning, "%ls", *Message);
+		UKismetSystemLibrary::RaiseScriptError(Message);
+	}
+
+	static bool ValidateSubmixArgument(const ANSICHAR* FunctionName, const USoundSubmix* SoundSubmix)
+	{
+		if (!SoundSubmix)
+		{
+			RaiseError(FunctionName, TEXT("SoundSubmix must not be None"));
+			return false;
+		}
+		return true;
+	}
+
+	// The chain itself changes on the audio render thread, so only an index that can never be valid is caught here.
+	static bool ValidateChainIndex(const ANSICHAR* FunctionName, int32 SubmixChainIndex)
+	{
+		if (SubmixChainIndex < 0)
+		{
+			RaiseError(FunctionName, FString::Printf(TEXT("SubmixChainIndex %d must not be negative"), SubmixChainIndex));
+			return false;
+		}
+		return true;
+	}
+
+	// Only for calls meant to apply something. Clearing or removing from a submix that isn't running is already done,
+	// and callers do it defensively, for example while a submix's registration is still queued.
+	static bool ValidateSubmixIsRunning(const ANSICHAR* FunctionName, const ::Audio::FMixerDevice& MixerDevice, const USoundSubmix& SoundSubmix)
+	{
+		if (!MixerDevice.GetSubmixInstance(&SoundSubmix).IsValid())
+		{
+			RaiseError(FunctionName, FString::Printf(TEXT("'%s' isn't running on this audio device"), *SoundSubmix.GetPathName()));
+			return false;
+		}
+		return true;
+	}
+
+	// Recording failures are already logged where they're found, so this only raises. USoundSubmix's recording functions, in
+	// Engine, define the killswitch; it's looked up each time rather than cached, so a re-registered variable is still found.
+	static void RaiseRecordingError(const ANSICHAR* FunctionName, const FString& Reason)
+	{
+		const IConsoleVariable* RaiseErrors = IConsoleManager::Get().FindConsoleVariable(TEXT("au.SubmixRecording.RaiseScriptErrors"));
+		if (!RaiseErrors || RaiseErrors->GetBool())
+		{
+			UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("%hs: %s"), FunctionName, *Reason));
+		}
+	}
+
+	static FString GetRecordedSubmixName(const USoundSubmix* SoundSubmix)
+	{
+		return SoundSubmix ? FString::Printf(TEXT("'%s'"), *SoundSubmix->GetPathName()) : FString(TEXT("the Main Submix"));
+	}
+
+	// The device reads the Main Submix's analysis in place of one it doesn't have, which would pass off Main's results as that
+	// Submix's, so only None means Main here.
+	static bool ValidateAnalyzedSubmix(const ANSICHAR* FunctionName, const ::Audio::FMixerDevice& MixerDevice, const USoundSubmix* SoundSubmix)
+	{
+		return !SoundSubmix || ValidateSubmixIsRunning(FunctionName, MixerDevice, *SoundSubmix);
+	}
+}
+
+namespace UE::Audio::OutputDevicePrivate
+{
+	void MarkCurrentOutputDevice(TArray<FAudioOutputDeviceInfo>& InOutDevices, const FString& CurrentDeviceId)
+	{
+		for (FAudioOutputDeviceInfo& Device : InOutDevices)
+		{
+			Device.bIsCurrentDevice = (Device.DeviceId == CurrentDeviceId);
+		}
+	}
+
+	bool IsOnRequestedOutputDevice(const TArray<FString>& AcceptedDeviceIds, const ::Audio::FAudioPlatformDeviceInfo& CurrentDevice)
+	{
+		if (AcceptedDeviceIds.IsEmpty())
+		{
+			return CurrentDevice.bIsSystemDefault;
+		}
+		return AcceptedDeviceIds.Contains(CurrentDevice.DeviceId);
+	}
+
+	// Audio thread only. Unset when the platform's device cache doesn't know the id: backends with a cache accept such
+	// a swap, close the current device and fall back to the null renderer, so it must never be requested.
+	static TOptional<TArray<FString>> ResolveAcceptedDeviceIds(::Audio::IAudioMixerPlatformInterface& MixerPlatform, const FString& RequestedDeviceId)
+	{
+		::Audio::IAudioPlatformDeviceInfoCache* DeviceInfoCache = MixerPlatform.GetDeviceInfoCache();
+		if (!DeviceInfoCache)
+		{
+			return RequestedDeviceId.IsEmpty() ? TArray<FString>() : TArray<FString>({ RequestedDeviceId });
+		}
+
+		if (RequestedDeviceId.IsEmpty())
+		{
+			// The current device's bIsSystemDefault is a snapshot from when it opened, so ask the cache instead.
+			TOptional<::Audio::FAudioPlatformDeviceInfo> DefaultDevice = DeviceInfoCache->FindDefaultOutputDevice();
+			return DefaultDevice.IsSet() ? TArray<FString>({ DefaultDevice->DeviceId }) : TArray<FString>();
+		}
+
+		const FName RequestedDeviceName(*RequestedDeviceId);
+		if (DeviceInfoCache->IsAggregateHardwareDeviceId(RequestedDeviceName))
+		{
+			// While an aggregate is open, the platform reports its first logical device as the current one.
+			TArray<FString> AcceptedDeviceIds;
+			for (const ::Audio::FAudioPlatformDeviceInfo& LogicalDevice : DeviceInfoCache->GetLogicalAggregateDevices(RequestedDeviceName, ::Audio::EDeviceEndpointType::Render))
+			{
+				AcceptedDeviceIds.Add(LogicalDevice.DeviceId);
+			}
+			return AcceptedDeviceIds.IsEmpty() ? TOptional<TArray<FString>>() : TOptional<TArray<FString>>(MoveTemp(AcceptedDeviceIds));
+		}
+
+		if (!DeviceInfoCache->FindActiveOutputDevice(RequestedDeviceName).IsSet())
+		{
+			return {};
+		}
+		return TArray<FString>({ RequestedDeviceId });
+	}
+
+	// Long enough for a slow device to open. A swap still in flight at the timeout, or replaced by a swap the
+	// platform started itself, reports Failure.
+	static constexpr double DeviceSwapTimeoutSeconds = 10.0;
+	static constexpr float DeviceSwapPollIntervalSeconds = 0.05f;
+
+	struct FPendingDeviceSwap
+	{
+		::Audio::FDeviceId AudioDeviceId = INDEX_NONE;
+		FString RequestedDeviceId;
+		TArray<FString> AcceptedDeviceIds;
+		FOnCompletedDeviceSwap OnCompletedDeviceSwap;
+		double TimeoutTime = 0.0;
+
+		// Game thread only.
+		bool bCheckInFlight = false;
+		bool bFinished = false;
+	};
+
+	static FSwapAudioOutputResult MakeDeviceSwapResult(const FString& RequestedDeviceId, const FString& CurrentDeviceId, ESwapAudioOutputDeviceResultState Result)
+	{
+		FSwapAudioOutputResult SwapResult;
+		SwapResult.CurrentDeviceId = CurrentDeviceId;
+		SwapResult.RequestedDeviceId = RequestedDeviceId;
+		SwapResult.Result = Result;
+		return SwapResult;
+	}
+
+	// Audio thread only.
+	static void ReportDeviceSwapResult(const FOnCompletedDeviceSwap& OnCompletedDeviceSwap, const FString& RequestedDeviceId, const FString& CurrentDeviceId, ESwapAudioOutputDeviceResultState Result)
+	{
+		FAudioThread::RunCommandOnGameThread([OnCompletedDeviceSwap, SwapResult = MakeDeviceSwapResult(RequestedDeviceId, CurrentDeviceId, Result)]()
+		{
+			OnCompletedDeviceSwap.ExecuteIfBound(SwapResult);
+		});
+	}
+
+	// Device swaps finish later on the audio render side, and the platform's current device can only be read on the
+	// audio thread, so each check hops there and back. The platform doesn't expose whether a swap is still running, so
+	// a request for the device already in use (or an aggregate's first logical device) can report Success while that
+	// device is being reopened.
+	static void WaitForDeviceSwap(const TSharedRef<FPendingDeviceSwap>& PendingSwap)
+	{
+		FTSTicker::GetCoreTicker().AddTicker(TEXT("SwapAudioOutputDevice"), DeviceSwapPollIntervalSeconds, [PendingSwap](float)
+		{
+			if (!PendingSwap->bFinished && !PendingSwap->bCheckInFlight)
+			{
+				PendingSwap->bCheckInFlight = true;
+				const bool bTimedOut = FPlatformTime::Seconds() >= PendingSwap->TimeoutTime;
+				FAudioThread::RunCommandOnAudioThread([PendingSwap, bTimedOut]()
+				{
+					TOptional<FString> CurrentDeviceId;
+					bool bIsComplete = false;
+
+					FAudioDeviceManager* DeviceManager = FAudioDeviceManager::Get();
+					if (FAudioDevice* AudioDevice = DeviceManager ? DeviceManager->GetAudioDeviceRaw(PendingSwap->AudioDeviceId) : nullptr)
+					{
+						if (::Audio::IAudioMixerPlatformInterface* MixerPlatform = static_cast<::Audio::FMixerDevice*>(AudioDevice)->GetAudioMixerPlatform())
+						{
+							const ::Audio::FAudioPlatformDeviceInfo CurrentDevice = MixerPlatform->GetPlatformDeviceInfo();
+							CurrentDeviceId = CurrentDevice.DeviceId;
+							bIsComplete = IsOnRequestedOutputDevice(PendingSwap->AcceptedDeviceIds, CurrentDevice);
+						}
+					}
+
+					FAudioThread::RunCommandOnGameThread([PendingSwap, CurrentDeviceId = MoveTemp(CurrentDeviceId), bIsComplete, bTimedOut]()
+					{
+						PendingSwap->bCheckInFlight = false;
+						if (!CurrentDeviceId.IsSet())
+						{
+							UE_LOGF(LogAudioMixer, Warning, "SwapAudioOutputDevice: the audio device went away before the swap to '%ls' finished.", *PendingSwap->RequestedDeviceId);
+							PendingSwap->bFinished = true;
+							PendingSwap->OnCompletedDeviceSwap.ExecuteIfBound(MakeDeviceSwapResult(PendingSwap->RequestedDeviceId, FString(), ESwapAudioOutputDeviceResultState::Failure));
+						}
+						else if (bIsComplete || bTimedOut)
+						{
+							UE_CLOGF(!bIsComplete, LogAudioMixer, Warning, "SwapAudioOutputDevice: still on '%ls' %.0f s after requesting '%ls'.",
+								**CurrentDeviceId, DeviceSwapTimeoutSeconds, *PendingSwap->RequestedDeviceId);
+							PendingSwap->bFinished = true;
+							PendingSwap->OnCompletedDeviceSwap.ExecuteIfBound(MakeDeviceSwapResult(PendingSwap->RequestedDeviceId, CurrentDeviceId.GetValue(),
+								bIsComplete ? ESwapAudioOutputDeviceResultState::Success : ESwapAudioOutputDeviceResultState::Failure));
+						}
+					});
+				});
+			}
+			return !PendingSwap->bFinished;
+		});
+	}
+}
 
 // This is our global recording task:
 static TUniquePtr<Audio::FAudioRecordingData> RecordingData;
@@ -126,13 +349,26 @@ void UAudioMixerBlueprintLibrary::ClearMasterSubmixEffects(const UObject* WorldC
 
 int32 UAudioMixerBlueprintLibrary::AddSubmixEffect(const UObject* WorldContextObject, USoundSubmix* InSoundSubmix, USoundEffectSubmixPreset* SubmixEffectPreset)
 {
-	if (!SubmixEffectPreset || !InSoundSubmix)
+	using namespace UE::Audio::MixerBlueprintLibraryPrivate;
+
+	const ANSICHAR* FunctionName = "AddSubmixEffect";
+	if (!ValidateSubmixArgument(FunctionName, InSoundSubmix))
 	{
+		return 0;
+	}
+	if (!SubmixEffectPreset)
+	{
+		RaiseError(FunctionName, TEXT("SubmixEffectPreset must not be None"));
 		return 0;
 	}
 
 	if (Audio::FMixerDevice* MixerDevice = FAudioDeviceManager::GetAudioMixerDeviceFromWorldContext(WorldContextObject))
 	{
+		if (!ValidateSubmixIsRunning(FunctionName, *MixerDevice, *InSoundSubmix))
+		{
+			return 0;
+		}
+
 		FSoundEffectSubmixInitData InitData;
 		InitData.DeviceID = MixerDevice->DeviceID;
 		InitData.SampleRate = MixerDevice->GetSampleRate();
@@ -154,10 +390,22 @@ void UAudioMixerBlueprintLibrary::RemoveSubmixEffectPreset(const UObject* WorldC
 
 void UAudioMixerBlueprintLibrary::RemoveSubmixEffect(const UObject* WorldContextObject, USoundSubmix* InSoundSubmix, USoundEffectSubmixPreset* InSubmixEffectPreset)
 {
+	using namespace UE::Audio::MixerBlueprintLibraryPrivate;
+
+	const ANSICHAR* FunctionName = "RemoveSubmixEffect";
+	if (!ValidateSubmixArgument(FunctionName, InSoundSubmix))
+	{
+		return;
+	}
+	if (!InSubmixEffectPreset)
+	{
+		RaiseError(FunctionName, TEXT("SubmixEffectPreset must not be None"));
+		return;
+	}
+
 	if (Audio::FMixerDevice* MixerDevice = FAudioDeviceManager::GetAudioMixerDeviceFromWorldContext(WorldContextObject))
 	{
-		uint32 SubmixPresetUniqueId = InSubmixEffectPreset->GetUniqueID();
-		MixerDevice->RemoveSubmixEffect(InSoundSubmix, SubmixPresetUniqueId);
+		MixerDevice->RemoveSubmixEffect(InSoundSubmix, InSubmixEffectPreset->GetUniqueID());
 	}
 }
 
@@ -168,6 +416,14 @@ void UAudioMixerBlueprintLibrary::RemoveSubmixEffectPresetAtIndex(const UObject*
 
 void UAudioMixerBlueprintLibrary::RemoveSubmixEffectAtIndex(const UObject* WorldContextObject, USoundSubmix* InSoundSubmix, int32 SubmixChainIndex)
 {
+	using namespace UE::Audio::MixerBlueprintLibraryPrivate;
+
+	const ANSICHAR* FunctionName = "RemoveSubmixEffectAtIndex";
+	if (!ValidateSubmixArgument(FunctionName, InSoundSubmix) || !ValidateChainIndex(FunctionName, SubmixChainIndex))
+	{
+		return;
+	}
+
 	if (Audio::FMixerDevice* MixerDevice = FAudioDeviceManager::GetAudioMixerDeviceFromWorldContext(WorldContextObject))
 	{
 		MixerDevice->RemoveSubmixEffectAtIndex(InSoundSubmix, SubmixChainIndex);
@@ -181,15 +437,31 @@ void UAudioMixerBlueprintLibrary::ReplaceSoundEffectSubmix(const UObject* WorldC
 
 void UAudioMixerBlueprintLibrary::ReplaceSubmixEffect(const UObject* WorldContextObject, USoundSubmix* InSoundSubmix, int32 SubmixChainIndex, USoundEffectSubmixPreset* SubmixEffectPreset)
 {
-	if (!SubmixEffectPreset || !InSoundSubmix)
+	using namespace UE::Audio::MixerBlueprintLibraryPrivate;
+
+	const ANSICHAR* FunctionName = "ReplaceSubmixEffect";
+	if (!ValidateSubmixArgument(FunctionName, InSoundSubmix) || !ValidateChainIndex(FunctionName, SubmixChainIndex))
 	{
+		return;
+	}
+	if (!SubmixEffectPreset)
+	{
+		RaiseError(FunctionName, TEXT("SubmixEffectPreset must not be None"));
 		return;
 	}
 
 	if (Audio::FMixerDevice* MixerDevice = FAudioDeviceManager::GetAudioMixerDeviceFromWorldContext(WorldContextObject))
 	{
+		if (!ValidateSubmixIsRunning(FunctionName, *MixerDevice, *InSoundSubmix))
+		{
+			return;
+		}
+
+		// RemoveSubmixEffect finds an effect by its preset id, so the replacement needs one as AddSubmixEffect's effects do.
 		FSoundEffectSubmixInitData InitData;
+		InitData.DeviceID = MixerDevice->DeviceID;
 		InitData.SampleRate = MixerDevice->GetSampleRate();
+		InitData.ParentPresetUniqueId = SubmixEffectPreset->GetUniqueID();
 
 		TSoundEffectSubmixPtr SoundEffectSubmix = USoundEffectPreset::CreateInstance<FSoundEffectSubmixInitData, FSoundEffectSubmix>(InitData, *SubmixEffectPreset);
 		SoundEffectSubmix->SetEnabled(true);
@@ -200,6 +472,14 @@ void UAudioMixerBlueprintLibrary::ReplaceSubmixEffect(const UObject* WorldContex
 
 void UAudioMixerBlueprintLibrary::ClearSubmixEffects(const UObject* WorldContextObject, USoundSubmix* InSoundSubmix)
 {
+	using namespace UE::Audio::MixerBlueprintLibraryPrivate;
+
+	const ANSICHAR* FunctionName = "ClearSubmixEffects";
+	if (!ValidateSubmixArgument(FunctionName, InSoundSubmix))
+	{
+		return;
+	}
+
 	if (Audio::FMixerDevice* MixerDevice = FAudioDeviceManager::GetAudioMixerDeviceFromWorldContext(WorldContextObject))
 	{
 		MixerDevice->ClearSubmixEffects(InSoundSubmix);
@@ -208,8 +488,26 @@ void UAudioMixerBlueprintLibrary::ClearSubmixEffects(const UObject* WorldContext
 
 void UAudioMixerBlueprintLibrary::SetSubmixEffectChainOverride(const UObject* WorldContextObject, USoundSubmix* InSoundSubmix, TArray<USoundEffectSubmixPreset*> InSubmixEffectPresetChain, float InFadeTimeSec)
 {
+	using namespace UE::Audio::MixerBlueprintLibraryPrivate;
+
+	const ANSICHAR* FunctionName = "SetSubmixEffectChainOverride";
+	if (!ValidateSubmixArgument(FunctionName, InSoundSubmix))
+	{
+		return;
+	}
+	if (!InSubmixEffectPresetChain.ContainsByPredicate([](const USoundEffectSubmixPreset* Preset) { return Preset != nullptr; }))
+	{
+		RaiseError(FunctionName, TEXT("SubmixEffectPresetChain must contain at least one preset"));
+		return;
+	}
+
 	if (Audio::FMixerDevice* MixerDevice = FAudioDeviceManager::GetAudioMixerDeviceFromWorldContext(WorldContextObject))
 	{
+		if (!ValidateSubmixIsRunning(FunctionName, *MixerDevice, *InSoundSubmix))
+		{
+			return;
+		}
+
 		TArray<FSoundEffectSubmixPtr> NewSubmixEffectPresetChain;
 
 		for (USoundEffectSubmixPreset* SubmixEffectPreset : InSubmixEffectPresetChain)
@@ -227,16 +525,21 @@ void UAudioMixerBlueprintLibrary::SetSubmixEffectChainOverride(const UObject* Wo
 				NewSubmixEffectPresetChain.Add(SoundEffectSubmix);
 			}
 		}
-		
-		if (NewSubmixEffectPresetChain.Num() > 0)
-		{
-			MixerDevice->SetSubmixEffectChainOverride(InSoundSubmix, NewSubmixEffectPresetChain, InFadeTimeSec);
-		}
+
+		MixerDevice->SetSubmixEffectChainOverride(InSoundSubmix, NewSubmixEffectPresetChain, InFadeTimeSec);
 	}
 }
 
 void UAudioMixerBlueprintLibrary::ClearSubmixEffectChainOverride(const UObject* WorldContextObject, USoundSubmix* InSoundSubmix, float InFadeTimeSec)
 {
+	using namespace UE::Audio::MixerBlueprintLibraryPrivate;
+
+	const ANSICHAR* FunctionName = "ClearSubmixEffectChainOverride";
+	if (!ValidateSubmixArgument(FunctionName, InSoundSubmix))
+	{
+		return;
+	}
+
 	if (Audio::FMixerDevice* MixerDevice = FAudioDeviceManager::GetAudioMixerDeviceFromWorldContext(WorldContextObject))
 	{
 		MixerDevice->ClearSubmixEffectChainOverride(InSoundSubmix, InFadeTimeSec);
@@ -252,11 +555,38 @@ void UAudioMixerBlueprintLibrary::StartRecordingOutput(const UObject* WorldConte
 	else
 	{
 		UE_LOGF(LogAudioMixer, Error, "Output recording is an audio mixer only feature.");
+		UE::Audio::MixerBlueprintLibraryPrivate::RaiseRecordingError("StartRecordingOutput",
+			FString::Printf(TEXT("'%s' has no audio device"), *GetNameSafe(WorldContextObject)));
 	}
 }
 
 USoundWave* UAudioMixerBlueprintLibrary::StopRecordingOutput(const UObject* WorldContextObject, EAudioRecordingExportType ExportType, const FString& Name, FString Path, USoundSubmix* SubmixToRecord, USoundWave* ExistingSoundWaveToOverwrite)
 {
+	// Name and Path come from Blueprint, so the file has to stay in the bounce folder.
+	if (ExportType == EAudioRecordingExportType::WavFile && !Audio::CanWriteBouncedWavFile(Name, Path))
+	{
+		if (Audio::FMixerDevice* MixerDevice = FAudioDeviceManager::GetAudioMixerDeviceFromWorldContext(WorldContextObject))
+		{
+			float SampleRate = 0.0f;
+			float ChannelCount = 0.0f;
+			MixerDevice->StopRecording(SubmixToRecord, ChannelCount, SampleRate);
+		}
+		UE::Audio::MixerBlueprintLibraryPrivate::RaiseRecordingError("StopRecordingOutput", FString::Printf(
+			TEXT("can't write wav file '%s' in '%s': Name must be a plain file name, and Path a folder relative to Saved/BouncedWavFiles without '..'"),
+			*Name, *Path));
+		return nullptr;
+	}
+
+	return StopRecordingOutputToAnyPath(WorldContextObject, ExportType, Name, Path, SubmixToRecord, ExistingSoundWaveToOverwrite);
+}
+
+USoundWave* UAudioMixerBlueprintLibrary::StopRecordingOutputToAnyPath(const UObject* WorldContextObject, EAudioRecordingExportType ExportType, const FString& Name, const FString& Path, USoundSubmix* SubmixToRecord, USoundWave* ExistingSoundWaveToOverwrite)
+{
+	using namespace UE::Audio::MixerBlueprintLibraryPrivate;
+
+	// Scripts reach this through StopRecordingOutput, so the errors carry that name.
+	constexpr const ANSICHAR* ScriptFunctionName = "StopRecordingOutput";
+
 	if (RecordingData.IsValid())
 	{
 		UE_LOGF(LogAudioMixer, Warning, "Abandoning existing write operation. If you'd like to export multiple submix recordings at the same time, use Start/Finish Recording Submix Output instead.");
@@ -272,8 +602,16 @@ USoundWave* UAudioMixerBlueprintLibrary::StopRecordingOutput(const UObject* Worl
 
 		if (RecordedBuffer.Num() == 0)
 		{
-			UE_LOGF(LogAudioMixer, Warning, "No audio data. Did you call Start Recording Output?");
+			UE_LOGF(LogAudioMixer, Warning, "No audio data. Did you call Start Recording Output? Audio is only recorded while the device renders, and a non-realtime device renders only when the engine ticks, so starting and stopping a recording without letting a frame pass (for example within one synchronous script) records nothing.");
+			RaiseRecordingError(ScriptFunctionName, FString::Printf(
+				TEXT("nothing was recorded from %s. Call StartRecordingOutput first, and let the engine tick before stopping: audio is recorded only as the device renders"),
+				*GetRecordedSubmixName(SubmixToRecord)));
 			return nullptr;
+		}
+
+		if (Audio::ArrayMaxAbsValue(RecordedBuffer) == 0.0f)
+		{
+			UE_LOGF(LogAudioMixer, Display, "The recorded output is silent (%d samples, all zero). Likely causes: the app focus volume muted a realtime device (see au.DisableAppVolume, or render with -NonRealtimeAudio), the game isn't ticking so non-UI sounds never started, or nothing was playing.", RecordedBuffer.Num());
 		}
 
 		// Pack output data into a TSampleBuffer and record out:
@@ -286,11 +624,15 @@ USoundWave* UAudioMixerBlueprintLibrary::StopRecordingOutput(const UObject* Worl
 		{
 			USoundWave* ResultingSoundWave = RecordingData->Writer.SynchronouslyWriteSoundWave(RecordingData->InputBuffer, &Name, &Path);
 			RecordingData.Reset();
+			if (!ResultingSoundWave)
+			{
+				RaiseRecordingError(ScriptFunctionName, FString::Printf(TEXT("couldn't write Sound Wave '%s' in '%s'"), *Name, *Path));
+			}
 			return ResultingSoundWave;
 		}
 		case EAudioRecordingExportType::WavFile:
 		{
-			RecordingData->Writer.BeginWriteToWavFile(RecordingData->InputBuffer, Name, Path, [SubmixToRecord]()
+			const bool bWriting = RecordingData->Writer.BeginWriteToWavFile(RecordingData->InputBuffer, Name, Path, [SubmixToRecord]()
 			{
 				if (SubmixToRecord && SubmixToRecord->OnSubmixRecordedFileDone.IsBound())
 				{
@@ -300,15 +642,22 @@ USoundWave* UAudioMixerBlueprintLibrary::StopRecordingOutput(const UObject* Worl
 				// I'm gonna try this, but I do not feel great about it.
 				RecordingData.Reset();
 			});
+			// The callback only runs for a write that started.
+			if (!bWriting)
+			{
+				RecordingData.Reset();
+				RaiseRecordingError(ScriptFunctionName, FString::Printf(TEXT("couldn't write wav file '%s' in '%s'"), *Name, *Path));
+			}
 			break;
 		}
 		default:
 			break;
-		}	
+		}
 	}
 	else
 	{
 		UE_LOGF(LogAudioMixer, Error, "Output recording is an audio mixer only feature.");
+		RaiseRecordingError(ScriptFunctionName, FString::Printf(TEXT("'%s' has no audio device"), *GetNameSafe(WorldContextObject)));
 	}
 
 	return nullptr;
@@ -338,10 +687,31 @@ void UAudioMixerBlueprintLibrary::ResumeRecordingOutput(const UObject* WorldCont
 	}
 }
 
+EAudioDeviceRenderMode UAudioMixerBlueprintLibrary::GetAudioDeviceRenderMode(const UObject* WorldContextObject)
+{
+	const FAudioDevice* AudioDevice = FAudioDeviceManager::GetAudioDeviceFromWorldContext(WorldContextObject);
+	if (!AudioDevice)
+	{
+		UE::Audio::MixerBlueprintLibraryPrivate::RaiseError("GetAudioDeviceRenderMode",
+			FString::Printf(TEXT("'%s' has no audio device"), *GetNameSafe(WorldContextObject)));
+		return EAudioDeviceRenderMode::Realtime;
+	}
+
+	return static_cast<EAudioDeviceRenderMode>(AudioDevice->GetRenderMode());
+}
+
 void UAudioMixerBlueprintLibrary::StartAnalyzingOutput(const UObject* WorldContextObject, USoundSubmix* SubmixToAnalyze, EFFTSize FFTSize, EFFTPeakInterpolationMethod InterpolationMethod, EFFTWindowType WindowType, float HopSize, EAudioSpectrumType AudioSpectrumType)
 {
+	using namespace UE::Audio::MixerBlueprintLibraryPrivate;
+
 	if (Audio::FMixerDevice* MixerDevice = FAudioDeviceManager::GetAudioMixerDeviceFromWorldContext(WorldContextObject))
 	{
+		// A separate audio thread runs the start behind any queued registration, so the device checks it then and logs.
+		if (IsInAudioThread() && !ValidateAnalyzedSubmix("StartAnalyzingOutput", *MixerDevice, SubmixToAnalyze))
+		{
+			return;
+		}
+
 		FSoundSpectrumAnalyzerSettings Settings = USoundSubmix::GetSpectrumAnalyzerSettings(FFTSize, InterpolationMethod, WindowType, HopSize, AudioSpectrumType);
 		MixerDevice->StartSpectrumAnalysis(SubmixToAnalyze, Settings);
 	}
@@ -471,9 +841,14 @@ TArray<FSoundSubmixSpectralAnalysisBandSettings> UAudioMixerBlueprintLibrary::Ma
 
 void UAudioMixerBlueprintLibrary::GetMagnitudeForFrequencies(const UObject* WorldContextObject, const TArray<float>& Frequencies, TArray<float>& Magnitudes, USoundSubmix* SubmixToAnalyze /*= nullptr*/)
 {
+	using namespace UE::Audio::MixerBlueprintLibraryPrivate;
+
 	if (Audio::FMixerDevice* MixerDevice = FAudioDeviceManager::GetAudioMixerDeviceFromWorldContext(WorldContextObject))
 	{
-		MixerDevice->GetMagnitudesForFrequencies(SubmixToAnalyze, Frequencies, Magnitudes);
+		if (ValidateAnalyzedSubmix("GetMagnitudeForFrequencies", *MixerDevice, SubmixToAnalyze))
+		{
+			MixerDevice->GetMagnitudesForFrequencies(SubmixToAnalyze, Frequencies, Magnitudes);
+		}
 	}
 	else
 	{
@@ -483,13 +858,18 @@ void UAudioMixerBlueprintLibrary::GetMagnitudeForFrequencies(const UObject* Worl
 
 void UAudioMixerBlueprintLibrary::GetPhaseForFrequencies(const UObject* WorldContextObject, const TArray<float>& Frequencies, TArray<float>& Phases, USoundSubmix* SubmixToAnalyze /*= nullptr*/)
 {
+	using namespace UE::Audio::MixerBlueprintLibraryPrivate;
+
 	if (Audio::FMixerDevice* MixerDevice = FAudioDeviceManager::GetAudioMixerDeviceFromWorldContext(WorldContextObject))
 	{
-		MixerDevice->GetPhasesForFrequencies(SubmixToAnalyze, Frequencies, Phases);
+		if (ValidateAnalyzedSubmix("GetPhaseForFrequencies", *MixerDevice, SubmixToAnalyze))
+		{
+			MixerDevice->GetPhasesForFrequencies(SubmixToAnalyze, Frequencies, Phases);
+		}
 	}
 	else
 	{
-		UE_LOGF(LogAudioMixer, Error, "Output recording is an audio mixer only feature.");
+		UE_LOGF(LogAudioMixer, Error, "Getting phase for frequencies is an audio mixer only feature.");
 	}
 }
 
@@ -729,20 +1109,9 @@ void UAudioMixerBlueprintLibrary::RegisterAudioBusToSubmix(const UObject* WorldC
 
 	if (Audio::FMixerDevice* MixerDevice = FAudioDeviceManager::GetAudioMixerDeviceFromWorldContext(WorldContextObject))
 	{
-		Audio::FMixerSubmixPtr MixerSubmixPtr = MixerDevice->GetSubmixInstance(SoundSubmix).Pin();
-
-		if (MixerSubmixPtr.IsValid())
-		{
-			UAudioBusSubsystem* AudioBusSubsystem = MixerDevice->GetSubsystem<UAudioBusSubsystem>();
-			check(AudioBusSubsystem);
-
-			const Audio::FAudioBusKey AudioBusKey = Audio::FAudioBusKey(AudioBus->GetUniqueID());
-			MixerSubmixPtr->RegisterAudioBus(AudioBusKey, AudioBusSubsystem->AddPatchInputForAudioBus(AudioBusKey, MixerDevice->GetNumOutputFrames(), AudioBus->GetNumChannels()));
-		}
-		else
-		{
-			UE_LOGF(LogAudioMixer, Error, "Submix not found in audio mixer.");
-		}
+		UAudioBusSubsystem* AudioBusSubsystem = MixerDevice->GetSubsystem<UAudioBusSubsystem>();
+		check(AudioBusSubsystem);
+		AudioBusSubsystem->RegisterAudioBusToSubmix(*SoundSubmix, *AudioBus);
 	}
 	else
 	{
@@ -777,16 +1146,10 @@ void UAudioMixerBlueprintLibrary::UnregisterAudioBusFromSubmix(const UObject* Wo
 
 	if (Audio::FMixerDevice* MixerDevice = FAudioDeviceManager::GetAudioMixerDeviceFromWorldContext(WorldContextObject))
 	{
-		Audio::FMixerSubmixPtr MixerSubmixPtr = MixerDevice->GetSubmixInstance(SoundSubmix).Pin();
-
-		if (MixerSubmixPtr.IsValid())
+		// Unregistering never needed the subsystem before, so don't assert on one that isn't created, as on a dedicated server.
+		if (UAudioBusSubsystem* AudioBusSubsystem = MixerDevice->GetSubsystem<UAudioBusSubsystem>())
 		{
-			const Audio::FAudioBusKey AudioBusKey(AudioBus->GetUniqueID());
-			MixerSubmixPtr->UnregisterAudioBus(AudioBusKey);
-		}
-		else
-		{
-			UE_LOGF(LogAudioMixer, Error, "Submix not found in audio mixer.");
+			AudioBusSubsystem->UnregisterAudioBusFromSubmix(*SoundSubmix, *AudioBus);
 		}
 	}
 	else
@@ -815,36 +1178,33 @@ void UAudioMixerBlueprintLibrary::GetAvailableAudioOutputDevices(const UObject* 
 
 	TArray<FAudioOutputDeviceInfo> OutputDeviceInfos; //The array of audio device info to return
 
-	//Verifies its safe to access the audio mixer device interface
 	Audio::FMixerDevice* AudioMixerDevice = FAudioDeviceManager::GetAudioMixerDeviceFromWorldContext(WorldContextObject);
-	if (AudioMixerDevice)
+	if (Audio::IAudioMixerPlatformInterface* MixerPlatform = AudioMixerDevice ? AudioMixerDevice->GetAudioMixerPlatform() : nullptr)
 	{
-		if (Audio::IAudioMixerPlatformInterface* MixerPlatform = AudioMixerDevice->GetAudioMixerPlatform())
+		if (Audio::IAudioPlatformDeviceInfoCache* DeviceInfoCache = MixerPlatform->GetDeviceInfoCache())
 		{
-			if (Audio::IAudioPlatformDeviceInfoCache* DeviceInfoCache = MixerPlatform->GetDeviceInfoCache())
+			TArray<Audio::FAudioPlatformDeviceInfo> AllDevices = DeviceInfoCache->GetAllActiveOutputDevices();
+			Algo::Transform(AllDevices, OutputDeviceInfos, [](auto& i) -> FAudioOutputDeviceInfo { return { i }; });
+		}
+		else
+		{
+			uint32 NumOutputDevices = 0;
+			MixerPlatform->GetNumOutputDevices(NumOutputDevices);
+			OutputDeviceInfos.Reserve(NumOutputDevices);
+
+			for (uint32 i = 0; i < NumOutputDevices; ++i)
 			{
-				TArray<Audio::FAudioPlatformDeviceInfo> AllDevices = DeviceInfoCache->GetAllActiveOutputDevices();
-				Algo::Transform(AllDevices, OutputDeviceInfos, [](auto& i) -> FAudioOutputDeviceInfo { return { i }; });
-			}
-			else 
-			{
-				uint32 NumOutputDevices = 0;
-				MixerPlatform->GetNumOutputDevices(NumOutputDevices);
-				OutputDeviceInfos.Reserve(NumOutputDevices);
-				FAudioOutputDeviceInfo CurrentOutputDevice = MixerPlatform->GetPlatformDeviceInfo();
-
-				for (uint32 i = 0; i < NumOutputDevices; ++i)
-				{
-					Audio::FAudioPlatformDeviceInfo DeviceInfo;
-					MixerPlatform->GetOutputDeviceInfo(i, DeviceInfo);
-
-					FAudioOutputDeviceInfo NewInfo(DeviceInfo);
-					NewInfo.bIsCurrentDevice = (NewInfo.DeviceId == CurrentOutputDevice.DeviceId);
-
-					OutputDeviceInfos.Emplace(MoveTemp(NewInfo));
-				}
+				Audio::FAudioPlatformDeviceInfo DeviceInfo;
+				MixerPlatform->GetOutputDeviceInfo(i, DeviceInfo);
+				OutputDeviceInfos.Emplace(DeviceInfo);
 			}
 		}
+
+		UE::Audio::OutputDevicePrivate::MarkCurrentOutputDevice(OutputDeviceInfos, MixerPlatform->GetPlatformDeviceInfo().DeviceId);
+	}
+	else
+	{
+		UE_LOGF(LogAudioMixer, Warning, "GetAvailableAudioOutputDevices: no audio mixer device for the world context, reporting no devices.");
 	}
 
 	//Send data through delegate on game thread
@@ -872,24 +1232,16 @@ void UAudioMixerBlueprintLibrary::GetCurrentAudioOutputDeviceName(const UObject*
 		return;
 	}
 
-	TArray<FAudioOutputDeviceInfo> toReturn; //The array of audio device info to return
-
-	//Verifies its safe to access the audio mixer device interface
 	Audio::FMixerDevice* AudioMixerDevice = FAudioDeviceManager::GetAudioMixerDeviceFromWorldContext(WorldContextObject);
-	if (AudioMixerDevice)
-	{
-		Audio::IAudioMixerPlatformInterface* MixerPlatform = AudioMixerDevice->GetAudioMixerPlatform();
-		if (MixerPlatform)
-		{
-			//Send data through delegate on game thread
-			FString CurrentDeviceName = MixerPlatform->GetCurrentDeviceName();
-			FAudioThread::RunCommandOnGameThread([OnObtainCurrentDeviceEvent, CurrentDeviceName]()
-			{
-				OnObtainCurrentDeviceEvent.ExecuteIfBound(CurrentDeviceName);
-			});
-		}
-	}
+	Audio::IAudioMixerPlatformInterface* MixerPlatform = AudioMixerDevice ? AudioMixerDevice->GetAudioMixerPlatform() : nullptr;
+	UE_CLOGF(!MixerPlatform, LogAudioMixer, Warning, "GetCurrentAudioOutputDeviceName: no audio mixer device for the world context, reporting an empty name.");
 
+	// Callers wait on this event, so it fires even when there's no device to ask.
+	FString CurrentDeviceName = MixerPlatform ? MixerPlatform->GetCurrentDeviceName() : FString();
+	FAudioThread::RunCommandOnGameThread([OnObtainCurrentDeviceEvent, CurrentDeviceName = MoveTemp(CurrentDeviceName)]()
+	{
+		OnObtainCurrentDeviceEvent.ExecuteIfBound(CurrentDeviceName);
+	});
 }
 
 void UAudioMixerBlueprintLibrary::SwapAudioOutputDevice(const UObject* WorldContextObject, const FString& NewDeviceId, const FOnCompletedDeviceSwap& OnCompletedDeviceSwap)
@@ -910,27 +1262,42 @@ void UAudioMixerBlueprintLibrary::SwapAudioOutputDevice(const UObject* WorldCont
 		return;
 	}
 
-	//Verifies its safe to access the audio mixer device interface
+	using namespace UE::Audio::OutputDevicePrivate;
+
 	Audio::FMixerDevice* AudioMixerDevice = FAudioDeviceManager::GetAudioMixerDeviceFromWorldContext(WorldContextObject);
-	if (AudioMixerDevice)
+	Audio::IAudioMixerPlatformInterface* MixerPlatform = AudioMixerDevice ? AudioMixerDevice->GetAudioMixerPlatform() : nullptr;
+	if (!MixerPlatform)
 	{
-		Audio::IAudioMixerPlatformInterface* MixerPlatform = AudioMixerDevice->GetAudioMixerPlatform();
-
-		//Send message to swap device
-		if (MixerPlatform)
-		{
-			bool result = MixerPlatform->RequestDeviceSwap(NewDeviceId, /*force*/ false, TEXT("UAudioMixerBlueprintLibrary::SwapAudioOutputDevice"));
-			FAudioOutputDeviceInfo CurrentOutputDevice = MixerPlatform->GetPlatformDeviceInfo();
-
-			//Send data through delegate on game thread
-			FSwapAudioOutputResult SwapResult;
-			SwapResult.CurrentDeviceId = CurrentOutputDevice.DeviceId;
-			SwapResult.RequestedDeviceId = NewDeviceId;
-			SwapResult.Result = result ? ESwapAudioOutputDeviceResultState::Success : ESwapAudioOutputDeviceResultState::Failure;
-			FAudioThread::RunCommandOnGameThread([OnCompletedDeviceSwap, SwapResult]()
-			{
-				OnCompletedDeviceSwap.ExecuteIfBound(SwapResult);
-			});
-		}
+		UE_LOGF(LogAudioMixer, Warning, "SwapAudioOutputDevice: no audio mixer device for the world context, can't swap to '%ls'.", *NewDeviceId);
+		ReportDeviceSwapResult(OnCompletedDeviceSwap, NewDeviceId, FString(), ESwapAudioOutputDeviceResultState::Failure);
+		return;
 	}
+
+	const FString PreviousDeviceId = MixerPlatform->GetPlatformDeviceInfo().DeviceId;
+	TOptional<TArray<FString>> AcceptedDeviceIds = ResolveAcceptedDeviceIds(*MixerPlatform, NewDeviceId);
+	if (!AcceptedDeviceIds.IsSet())
+	{
+		UE_LOGF(LogAudioMixer, Warning, "SwapAudioOutputDevice: '%ls' isn't an active output device.", *NewDeviceId);
+		ReportDeviceSwapResult(OnCompletedDeviceSwap, NewDeviceId, PreviousDeviceId, ESwapAudioOutputDeviceResultState::Failure);
+		return;
+	}
+
+	if (!MixerPlatform->RequestDeviceSwap(NewDeviceId, /*force*/ false, TEXT("UAudioMixerBlueprintLibrary::SwapAudioOutputDevice")))
+	{
+		UE_LOGF(LogAudioMixer, Warning, "SwapAudioOutputDevice: the %ls audio backend refused the swap to '%ls' (unsupported, not initialized, or another swap is running).",
+			*MixerPlatform->GetPlatformApi(), *NewDeviceId);
+		ReportDeviceSwapResult(OnCompletedDeviceSwap, NewDeviceId, PreviousDeviceId, ESwapAudioOutputDeviceResultState::Failure);
+		return;
+	}
+
+	TSharedRef<FPendingDeviceSwap> PendingSwap = MakeShared<FPendingDeviceSwap>();
+	PendingSwap->AudioDeviceId = AudioMixerDevice->DeviceID;
+	PendingSwap->RequestedDeviceId = NewDeviceId;
+	PendingSwap->AcceptedDeviceIds = MoveTemp(*AcceptedDeviceIds);
+	PendingSwap->OnCompletedDeviceSwap = OnCompletedDeviceSwap;
+	PendingSwap->TimeoutTime = FPlatformTime::Seconds() + DeviceSwapTimeoutSeconds;
+	FAudioThread::RunCommandOnGameThread([PendingSwap]()
+	{
+		WaitForDeviceSwap(PendingSwap);
+	});
 }

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "MVVM/Views/OutlinerColumns/SLockColumnWidget.h"
 
@@ -55,20 +56,13 @@ void SLockColumnWidget::SetIsActive(const bool bInIsActive)
 		// modify all selected items
 		for (FViewModelPtr OutlinerNode : *Editor->GetSelection()->GetOutlinerSelection())
 		{
-			for (TSharedPtr<ILockableExtension> Lockable : OutlinerNode->GetDescendantsOfType<ILockableExtension>(true))
-			{
-				Lockable->SetIsLocked(bInIsActive);
-			}
+			SetOutlinerItemLocked(OutlinerNode, bInIsActive);
 		}
 	}
 	else
 	{
 		// only one unselected item was toggled, toggle just that node
-		FViewModelPtr Item = OutlinerItem;
-		for (TSharedPtr<ILockableExtension> Lockable : Item->GetDescendantsOfType<ILockableExtension>(true))
-		{
-			Lockable->SetIsLocked(bInIsActive);
-		}
+		SetOutlinerItemLocked(OutlinerItem.AsModel(), bInIsActive);
 	}
 }
 

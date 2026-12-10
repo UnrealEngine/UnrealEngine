@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Widgets/STakeRecorderCockpit.h"
 #include "Widgets/SOverlay.h"
@@ -156,12 +157,6 @@ namespace UE::TakeRecorder::Private
 	/** Property name of the RootTakeSaveDir. */
 	const FName RootTakeSaveDirPropertyName(GET_MEMBER_NAME_CHECKED(FTakeRecorderProjectParameters, RootTakeSaveDir));
 
-	/** Verify the token key is allowed to be user defined. */
-	bool CanTokenBeUserDefined(const FString& InTokenKey)
-	{
-		return !InTokenKey.Equals(TokenKeySlate, ESearchCase::IgnoreCase) && !InTokenKey.Equals(TokenKeyTake, ESearchCase::IgnoreCase);
-	}
-	
 	/** The token provided matches our own tokens exactly. */
 	bool IsExplicitlyOurToken(const FString& InTokenKey)
 	{
@@ -378,7 +373,7 @@ void STakeRecorderCockpit::Construct(const FArguments& InArgs)
 					[
 						SNew(SNonThrottledButton)
 						.ButtonStyle(FAppStyle::Get(), "HoverHintOnly")
-						.ToolTipText(LOCTEXT("AddMarkedFrame", "Click to add a marked frame while recording"))
+						.ToolTipText(LOCTEXT("AddMarkedFrame", "Click to add a mark while recording"))
 						.IsEnabled_Lambda([this]() { return IsRecording() == ECheckBoxState::Checked; })
 						.OnClicked(this, &STakeRecorderCockpit::OnAddMarkedFrame)
 						.ForegroundColor(FSlateColor::UseForeground())
@@ -761,7 +756,7 @@ void STakeRecorderCockpit::NotifyPropertyUpdated(const FPropertyChangedEvent& In
 			{
 				bool bForce = false;
 				const void* Container = Object;
-				TMap<FString, int32> ArrayIndicesPerObject;
+				TMap<FPropertyChangeEventContainerKey, int32> ArrayIndicesPerObject;
 				if (InPropertyChangedEvent.MemberProperty && InPropertyChangedEvent.MemberProperty != InPropertyChangedEvent.Property)
 				{
 					// This could be a member of a struct, which has its own metadata and container.
@@ -774,7 +769,7 @@ void STakeRecorderCockpit::NotifyPropertyUpdated(const FPropertyChangedEvent& In
 						// @todo NamingTokens - If we move to a more global system, we need a more robust way of checking for meta specifiers on FDirectoryPaths.
 						// @note: The PresetSaveLocation we use doesn't have this issue and the MemberProperty is correct.
 						(InPropertyChangedEvent.GetArrayIndicesPerObject(0, ArrayIndicesPerObject)
-							&& ArrayIndicesPerObject.Contains(UE::TakeRecorder::Private::RootTakeSaveDirPropertyName.ToString())))
+							&& ArrayIndicesPerObject.Contains(FTakeRecorderProjectParameters::StaticStruct()->FindPropertyByName(UE::TakeRecorder::Private::RootTakeSaveDirPropertyName))))
 					{
 						bForce = true;
 					}
@@ -1239,7 +1234,7 @@ void STakeRecorderCockpit::SetCustomTokenTextValue(const FText& InNewText, EText
 		FScopedTransaction Transaction(LOCTEXT("SetCustomTokenTextValue_Transaction", "Set Custom Token Text"));
 		const FNamingTokenData CustomToken(InTokenKey);
 		GetNamingTokensData()->Modify();
-		if (UE::TakeRecorder::Private::CanTokenBeUserDefined(InTokenKey))
+		if (UTakeRecorderNamingTokensData::CanTokenBeUserDefined(InTokenKey))
 		{
 			GetNamingTokensData()->UserDefinedTokens.FindOrAdd(CustomToken) = InNewText;
 		}
@@ -1525,7 +1520,7 @@ void STakeRecorderCockpit::CreateUserTokensUI()
 				bool bUserTokenAdded = false;
 				FNamingTokenData UndefinedToken(UndefinedTokenStr);
 				if (!ActiveUserTokens.Contains(UndefinedToken)
-					&& UE::TakeRecorder::Private::CanTokenBeUserDefined(UndefinedTokenStr))
+					&& UTakeRecorderNamingTokensData::CanTokenBeUserDefined(UndefinedTokenStr))
 				{
 					// Check for existence so we don't overwrite the user defined value.
 					ActiveUserTokens.Add(UndefinedToken);

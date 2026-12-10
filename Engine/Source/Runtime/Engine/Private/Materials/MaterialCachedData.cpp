@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "MaterialCachedData.h"
 #include "MaterialExpressionIO.h"
@@ -8,7 +9,9 @@
 #include "Materials/MaterialExpressionCollectionParameter.h"
 #include "Materials/MaterialExpressionCollectionTransform.h"
 #include "Materials/MaterialExpressionDynamicParameter.h"
+#include "Materials/MaterialExpressionFeatureLevelSwitch.h"
 #include "Materials/MaterialExpressionQualitySwitch.h"
+#include "Materials/MaterialExpressionShadingPathSwitch.h"
 #include "Materials/MaterialExpressionMakeMaterialAttributes.h"
 #include "Materials/MaterialExpressionPerInstanceCustomData.h"
 #include "Materials/MaterialExpressionPerInstanceRandom.h"
@@ -20,7 +23,6 @@
 #include "Materials/MaterialExpressionMotionVectorWorldOffsetOutput.h"
 #include "Materials/MaterialExpressionLandscapeGrassOutput.h"
 #include "Materials/MaterialExpressionSetMaterialAttributes.h"
-#include "Materials/MaterialExpressionMakeMaterialAttributes.h"
 #include "Materials/MaterialExpressionMaterialAttributeLayers.h"
 #include "Materials/MaterialExpressionLayerStack.h"
 #include "Materials/MaterialExpressionMaterialFunctionCall.h"
@@ -30,7 +32,6 @@
 #include "Materials/MaterialExpressionNamedReroute.h"
 #include "Materials/MaterialExpressionFunctionInput.h"
 #include "Materials/MaterialExpressionStaticBool.h"
-#include "Materials/MaterialExpressionLandscapeGrassOutput.h"
 #include "Materials/MaterialExpressionUserSceneTexture.h"
 #include "Materials/MaterialExpressionMeshPaintTextureObject.h"
 #include "Materials/MaterialExpressionWorldPosition.h"
@@ -41,6 +42,7 @@
 #include "VT/RuntimeVirtualTexture.h"
 #include "SparseVolumeTexture/SparseVolumeTexture.h"
 #include "Engine/Font.h"
+#include "Engine/ToonProfile.h"
 #include "LandscapeGrassType.h"
 #include "Logging/LogScopedVerbosityOverride.h"
 #include "Curves/CurveLinearColor.h"
@@ -250,6 +252,9 @@ FString FMaterialCachedExpressionData::GetParameterValueAsText(const FMaterialPa
 	case EMaterialParameterType::SparseVolumeTexture:
 		return TSoftObjectPtr<USparseVolumeTexture>(ParameterMeta.Value.SparseVolumeTexture).ToString();
 
+	case EMaterialParameterType::ToonProfile:
+		return TSoftObjectPtr<UToonProfile>(ParameterMeta.Value.ToonProfile).ToString();
+
 	case EMaterialParameterType::StaticSwitch:
 		return FString::Printf(TEXT("%s%s"), ParameterMeta.Value.AsStaticSwitch() ? TEXT("true") : TEXT("false"), 
 			ParameterMeta.bDynamicSwitchParameter ? TEXT("(dynamic)") : TEXT(""));
@@ -300,6 +305,9 @@ bool FMaterialCachedExpressionData::CheckDuplicateParameterValuesEqual(const int
 
 	case EMaterialParameterType::SparseVolumeTexture:
 		return SparseVolumeTextureValues[InExistingParamIdx] == DuplicateParameterMeta.Value.SparseVolumeTexture;
+
+	case EMaterialParameterType::ToonProfile:
+		return ToonProfileValues[InExistingParamIdx] == DuplicateParameterMeta.Value.ToonProfile;
 
 	case EMaterialParameterType::StaticSwitch:
 		return (StaticSwitchValues[InExistingParamIdx] == DuplicateParameterMeta.Value.AsStaticSwitch()) && (DynamicSwitchValues[InExistingParamIdx] == DuplicateParameterMeta.bDynamicSwitchParameter);
@@ -378,6 +386,11 @@ void FMaterialCachedExpressionData::InsertParameterValue(const FMaterialParamete
 	case EMaterialParameterType::SparseVolumeTexture:
 		SparseVolumeTextureValues.Insert(ParameterMeta.Value.SparseVolumeTexture, Index);
 		OutReferencedTexture = ParameterMeta.Value.SparseVolumeTexture;
+		break;
+
+	case EMaterialParameterType::ToonProfile:
+		ToonProfileValues.Insert(ParameterMeta.Value.ToonProfile, Index);
+		OutReferencedTexture = ParameterMeta.Value.ToonProfile;
 		break;
 
 	case EMaterialParameterType::StaticSwitch:
@@ -637,6 +650,38 @@ void FMaterialCachedExpressionData::UpdateForExpressions(const FMaterialCachedEx
 				}
 			}
 		}
+		else if (UMaterialExpressionFeatureLevelSwitch* FeatureLevelSwitchNode = Cast<UMaterialExpressionFeatureLevelSwitch>(Expression))
+		{
+			if (GetMaterialSimulateMobileForLowQuality())
+			{
+				const FExpressionInput DefaultInput = FeatureLevelSwitchNode->Default.GetTracedInput();
+				const FExpressionInput& ES31Input = FeatureLevelSwitchNode->Inputs[ERHIFeatureLevel::ES3_1];
+				if (ES31Input.IsConnected())
+				{
+					const FExpressionInput TracedInput = ES31Input.GetTracedInput();
+					if ((TracedInput.Expression != DefaultInput.Expression) || (TracedInput.OutputIndex != DefaultInput.OutputIndex))
+					{
+						QualityLevelsUsed[EMaterialQualityLevel::Low] = true;
+					}
+				}
+			}
+		}
+		else if (UMaterialExpressionShadingPathSwitch* ShadingPathSwitchNode = Cast<UMaterialExpressionShadingPathSwitch>(Expression))
+		{
+			if (GetMaterialSimulateMobileForLowQuality())
+			{
+				const FExpressionInput DefaultInput = ShadingPathSwitchNode->Default.GetTracedInput();
+				const FExpressionInput& MobileInput = ShadingPathSwitchNode->Inputs[ERHIShadingPath::Mobile];
+				if (MobileInput.IsConnected())
+				{
+					const FExpressionInput TracedInput = MobileInput.GetTracedInput();
+					if ((TracedInput.Expression != DefaultInput.Expression) || (TracedInput.OutputIndex != DefaultInput.OutputIndex))
+					{
+						QualityLevelsUsed[EMaterialQualityLevel::Low] = true;
+					}
+				}
+			}
+		}
 		else if (Expression->IsA(UMaterialExpressionRuntimeVirtualTextureOutput::StaticClass()))
 		{
 			bHasRuntimeVirtualTextureOutput = true;
@@ -855,66 +900,25 @@ void FMaterialCachedExpressionData::DoPostAnalyzeChecks(const UMaterial& BaseMat
 	static const IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(TEXT("r.Material.PedanticErrorChecksEnabled"));
 	const bool bPedanticErrorChecksEnabled = CVar && CVar->GetBool();
 
+	// This should be extended if more Post Analyze checks get added
+	if (!bPedanticErrorChecksEnabled)
+	{
+		return;
+	}
+
 	for (const FParsedExpressionData& ParameterData : ParsedExpressions)
 	{
-		// Legacy materials may have a static switch with MaterialAttributes on one branch
-		// and a non-MaterialAttributes value (e.g. scalar constant) on the other.
-		// During translation, the non-MaterialAttributes branch gets broadcast to ALL material properties, causing
-		// IsMaterialPropertyUsed() to report them as used, which leads to wrong shader parameters.
-		// To fix this, detect the mismatch here and conservatively mark all properties as connected for those legacy materials.
+		if (ParameterData.ParameterIdx == INDEX_NONE)
 		{
-			auto MarkAllPropertiesConnectedForMismatchedMaterialAttributesSwitch = [&](const FExpressionInput& InputA, const FExpressionInput& InputB)
-			{
-				const FExpressionInput TracedA = InputA.GetTracedInput();
-				const FExpressionInput TracedB = InputB.GetTracedInput();
-
-				if (!TracedA.IsConnected() || !TracedB.IsConnected())
-				{
-					return;
-				}
-
-				const bool bAIsMaterialAttributes = TracedA.Expression->IsResultMaterialAttributes(TracedA.OutputIndex);
-				const bool bBIsMaterialAttributes = TracedB.Expression->IsResultMaterialAttributes(TracedB.OutputIndex);
-				const bool bAIsSubstrateAttributes = TracedA.Expression->IsResultSubstrateMaterial(TracedA.OutputIndex);
-				const bool bBIsSubstrateAttributes = TracedB.Expression->IsResultSubstrateMaterial(TracedB.OutputIndex);
-
-				if (bAIsMaterialAttributes != bBIsMaterialAttributes)
-				{
-					for (int32 PropertyIndex = 0; PropertyIndex < MP_MaterialAttributes; ++PropertyIndex)
-					{
-						// Substrate specific property handled separately.
-						if (PropertyIndex != MP_FrontMaterial || bAIsSubstrateAttributes != bBIsSubstrateAttributes)
-						{
-							SetPropertyConnected((EMaterialProperty)PropertyIndex);
-						}
-					}
-				}
-			};
-
-			if (UMaterialExpressionStaticSwitch* StaticSwitch = Cast<UMaterialExpressionStaticSwitch>(ParameterData.Expression))
-			{
-				MarkAllPropertiesConnectedForMismatchedMaterialAttributesSwitch(StaticSwitch->A, StaticSwitch->B);
-			}
-			else if (UMaterialExpressionStaticSwitchParameter* StaticSwitchParam = Cast<UMaterialExpressionStaticSwitchParameter>(ParameterData.Expression))
-			{
-				MarkAllPropertiesConnectedForMismatchedMaterialAttributesSwitch(StaticSwitchParam->A, StaticSwitchParam->B);
-			}
+			continue;
 		}
 
-		if (bPedanticErrorChecksEnabled)
-		{
-			if (ParameterData.ParameterIdx == INDEX_NONE)
-			{
-				continue;
-			}
+		const bool bEqualValues = CheckDuplicateParameterValuesEqual(ParameterData.ParameterIdx, ParameterData.ParameterMeta);
+		const FString CurrentParamValueText = GetParameterValueAsText(ParameterData.ParameterMeta);
 
-			const bool bEqualValues = CheckDuplicateParameterValuesEqual(ParameterData.ParameterIdx, ParameterData.ParameterMeta);
-			const FString CurrentParamValueText = GetParameterValueAsText(ParameterData.ParameterMeta);
-
-			FParamExpressionsValues& ParamExpressionsValues = ParameterExpressionsAndValues.FindOrAdd(ParameterData.ParameterName);
-			ParamExpressionsValues.ExpressionsValues.AddUnique({ ParameterData.Expression,  CurrentParamValueText });
-			ParamExpressionsValues.bHasDuplicatesWithDifferentValues |= !bEqualValues;
-		}
+		FParamExpressionsValues& ParamExpressionsValues = ParameterExpressionsAndValues.FindOrAdd(ParameterData.ParameterName);
+		ParamExpressionsValues.ExpressionsValues.AddUnique({ ParameterData.Expression,  CurrentParamValueText });
+		ParamExpressionsValues.bHasDuplicatesWithDifferentValues |= !bEqualValues;
 	}
 }
 #endif
@@ -1097,6 +1101,9 @@ void FMaterialCachedExpressionData::FillParameterValueByIndex(EMaterialParameter
 		break;
 	case EMaterialParameterType::SparseVolumeTexture:
 		OutResult.Value = SparseVolumeTextureValues[ParameterIndex].LoadSynchronous();
+		break;
+	case EMaterialParameterType::ToonProfile:
+		OutResult.Value = ToonProfileValues[ParameterIndex].LoadSynchronous();
 		break;
 	case EMaterialParameterType::Font:
 		OutResult.Value = FMaterialParameterValue(FontValues[ParameterIndex].LoadSynchronous(), FontPageValues[ParameterIndex]);

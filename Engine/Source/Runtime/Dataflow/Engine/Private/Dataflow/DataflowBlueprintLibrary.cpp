@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Dataflow/DataflowBlueprintLibrary.h"
 
@@ -60,8 +61,13 @@ bool UDataflowBlueprintLibrary::EvaluateDataflow(UDataflow* Dataflow, UObject* A
 					UE_LOGF(LogChaosDataflow, Error, "EvaluateDataflow : (%ls) %ls", *NodeString, *Message.Text.ToString());
 				}
 			});
-		Context.EvaluateGraph<FDataflowDirectEvaluator>(Dataflow, {});
-		return bHasError;
+		// A null evaluator means evaluation never started (e.g. graph compilation failed), which is not reported through the context log
+		if (!Context.EvaluateGraph<FDataflowDirectEvaluator>(Dataflow, {}))
+		{
+			UE_LOGF(LogChaosDataflow, Error, "EvaluateDataflow : Failed to start evaluation of Dataflow Asset : %ls", *Dataflow->GetFName().ToString());
+			return false;
+		}
+		return !bHasError;
 	}
 	UE_LOGF(LogChaosDataflow, Error, "EvaluateDataflow : Invalid Dataflow Asset : %ls", *(Dataflow? Dataflow->GetFName().ToString(): FString(TEXT("null"))));
 	return false;
@@ -157,7 +163,12 @@ TArray<FDataflowVariable>  UDataflowBlueprintLibrary::GetDataflowVariableList(UO
 	if (IDataflowInstanceInterface* DataflowInterface = UE::Dataflow::InstanceUtils::GetDataflowInterfaceFromObject(Asset))
 	{
 		FInstancedPropertyBag& AssetBag = DataflowInterface->GetDataflowInstance().GetVariableOverrides().GetVariables();
-		TConstArrayView<FPropertyBagPropertyDesc> Descs = AssetBag.GetPropertyBagStruct()->GetPropertyDescs();
+		const UPropertyBag* BagStruct = AssetBag.GetPropertyBagStruct();
+		if (!BagStruct)
+		{
+			return PropArray;
+		}
+		TConstArrayView<FPropertyBagPropertyDesc> Descs = BagStruct->GetPropertyDescs();
 		for (FPropertyBagPropertyDesc desc : Descs)
 		{
 			FDataflowVariable NewPropVar;
@@ -225,7 +236,8 @@ TArray<FDataflowVariable>  UDataflowBlueprintLibrary::GetDataflowVariableList(UO
 				const TValueOrError<UObject*, EPropertyBagResult> res = AssetBag.GetValueObject(desc.Name, UObject::StaticClass());
 				if (res.HasValue())
 				{
-					NewPropVar.Value = res.GetValue()->GetOutermost()->GetName();
+					const UObject* ObjectValue = res.GetValue();
+					NewPropVar.Value = ObjectValue ? ObjectValue->GetOutermost()->GetName() : FString();
 					PropArray.Add(NewPropVar);
 				}
 				else

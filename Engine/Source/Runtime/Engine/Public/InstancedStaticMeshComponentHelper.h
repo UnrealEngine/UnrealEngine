@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -32,19 +33,6 @@ public:
 	template<class T>
 	static FBox GetInstanceNavigationBounds(const T& Component);
 
-private:
-	// Dummy instance buffer used for PSO pre-caching
-	class FDummyStaticMeshInstanceBuffer : public FStaticMeshInstanceBuffer
-	{
-	public:
-		FDummyStaticMeshInstanceBuffer()
-			: FStaticMeshInstanceBuffer(GMaxRHIFeatureLevel, false /*InRequireCPUAccess*/)
-		{
-			InstanceData = MakeShared<FStaticMeshInstanceData, ESPMode::ThreadSafe>(GVertexElementTypeSupport.IsSupported(VET_Half2));
-		}
-	};
-
-	static TGlobalResource<FDummyStaticMeshInstanceBuffer> DummyStaticMeshInstanceBuffer;
 };
 
 template<class T>
@@ -57,21 +45,18 @@ void FInstancedStaticMeshComponentHelper::CollectPSOPrecacheData(const T& Compon
 			return;
 		}
 
-		const bool bCanUseGPUScene = UseGPUScene(GMaxRHIShaderPlatform);
-		FStaticMeshInstanceBuffer* InstanceBuffer = bCanUseGPUScene ? nullptr : &FInstancedStaticMeshComponentHelper::DummyStaticMeshInstanceBuffer;
 		int32 LightMapCoordinateIndex = Component.GetStaticMesh()->GetLightMapCoordinateIndex();
 
-		auto ISMC_GetElements = [LightMapCoordinateIndex, InstanceBuffer, &Component](const FStaticMeshLODResources& LODRenderData, int32 LODIndex, bool bSupportsManualVertexFetch, FVertexDeclarationElementList& Elements)
+		auto ISMC_GetElements = [LightMapCoordinateIndex, &Component](const FStaticMeshLODResources& LODRenderData, int32 LODIndex, bool bSupportsManualVertexFetch, FVertexDeclarationElementList& Elements)
 		{
-			FInstancedStaticMeshDataType InstanceData;
 			FInstancedStaticMeshVertexFactory::FDataType Data;
 			const FColorVertexBuffer* ColorVertexBuffer = LODRenderData.bHasColorVertexData ? &(LODRenderData.VertexBuffers.ColorVertexBuffer) : nullptr;
 			if (Component.LODData.IsValidIndex(LODIndex) && Component.LODData[LODIndex].OverrideVertexColors)
 			{
 				ColorVertexBuffer = Component.LODData[LODIndex].OverrideVertexColors;
 			}
-			FInstancedStaticMeshVertexFactory::InitInstancedStaticMeshVertexFactoryComponents(LODRenderData.VertexBuffers, ColorVertexBuffer, InstanceBuffer, nullptr /*VertexFactory*/, LightMapCoordinateIndex, bSupportsManualVertexFetch, Data, InstanceData);
-			FInstancedStaticMeshVertexFactory::GetVertexElements(GMaxRHIFeatureLevel, EVertexInputStreamType::Default, bSupportsManualVertexFetch, Data, InstanceData, Elements);
+			FInstancedStaticMeshVertexFactory::InitInstancedStaticMeshVertexFactoryComponents(LODRenderData.VertexBuffers, ColorVertexBuffer, nullptr /*VertexFactory*/, LightMapCoordinateIndex, bSupportsManualVertexFetch, Data);
+			FInstancedStaticMeshVertexFactory::GetVertexElements(GMaxRHIFeatureLevel, EVertexInputStreamType::Default, bSupportsManualVertexFetch, Data, Elements);
 		};
 
 		Nanite::FMaterialAudit NaniteMaterials{};
@@ -97,15 +82,51 @@ void FInstancedStaticMeshComponentHelper::GetNavigationData(const T& Component, 
 
 	// Navigation data will get refreshed once async compilation finishes
 	UStaticMesh* StaticMesh = Component.GetStaticMesh();
-	if (StaticMesh && !StaticMesh->IsCompiling() && StaticMesh->GetNavCollision())
+	if (StaticMesh && !StaticMesh->IsCompiling())
 	{
 		UNavCollisionBase* NavCollision = StaticMesh->GetNavCollision();
-		if (Component.ShouldExportAsObstacle(*NavCollision))
+		const bool bIsObstacle = NavCollision && Component.ShouldExportAsObstacle(*NavCollision);
+		const bool bAssetHasSurfaceArea = NavCollision && NavCollision->HasSurfaceAreaClass();
+		bool bComponentHasOverride = false;
+		if constexpr (HasNavAreaClassOverrideMembers<T>)
+		{
+			bComponentHasOverride = !bIsObstacle && Component.HasOverrideNavAreaClass();
+		}
+
+		if (bIsObstacle || bAssetHasSurfaceArea || bComponentHasOverride)
 		{
 			Data.Modifiers.MarkAsPerInstanceModifier();
-			NavCollision->GetNavigationModifier(Data.Modifiers, FTransform::Identity);
 
-			// Hook per instance transform delegate
+			const int32 NumAreasBefore = Data.Modifiers.GetAreas().Num();
+			if (NavCollision && (bIsObstacle || bAssetHasSurfaceArea))
+			{
+				NavCollision->GetNavigationModifier(Data.Modifiers, FTransform::Identity);
+			}
+
+			if constexpr (HasNavAreaClassOverrideMembers<T>)
+			{
+				if (bComponentHasOverride)
+				{
+					// Component override wins: stamp our class onto whatever area modifiers the asset emitted,
+					// or append a bare one if none were added.
+					const TSubclassOf<UNavAreaBase> OverrideClass = Component.GetOverrideNavAreaClass();
+					TArray<FAreaNavModifier>& Areas = Data.Modifiers.GetMutableAreas();
+					if (Areas.Num() > NumAreasBefore)
+					{
+						for (int32 Idx = NumAreasBefore; Idx < Areas.Num(); ++Idx)
+						{
+							Areas[Idx].SetAreaClass(OverrideClass);
+						}
+					}
+					else
+					{
+						FAreaNavModifier AreaModifier;
+						AreaModifier.SetAreaClass(OverrideClass);
+						Data.Modifiers.Add(AreaModifier);
+					}
+				}
+			}
+
 			Data.NavDataPerInstanceTransformDelegate = Delegate;
 		}
 	}

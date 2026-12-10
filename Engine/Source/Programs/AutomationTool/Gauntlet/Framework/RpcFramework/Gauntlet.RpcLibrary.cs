@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 using AutomationTool;
 using EpicGames.Core;
@@ -557,7 +558,7 @@ namespace Gauntlet
 
 			if (DateTime.UtcNow >= TimeoutEnd)
 			{
-				string NamesMissing = string.Join(", ", InTargets.Where(Target => !Target.HasSentMessage).Select(Target => Target.TargetName));
+				string NamesMissing = string.Join(", ", InTargets.Where(Target => !Target.IsDeferStart && !Target.HasSentMessage).Select(Target => Target.TargetName));
 				string ErrorMsg = $"Hang detected waiting for targets to send requested '{MessageCategory}' message. {TotalMatches} targets reported ready within {TimeoutInSeconds}sec.";
 				if (NamesMissing.Length > 0)
 				{

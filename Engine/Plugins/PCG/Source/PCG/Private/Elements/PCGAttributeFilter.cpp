@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Elements/PCGAttributeFilter.h"
 
@@ -135,7 +136,7 @@ namespace PCGAttributeFilterHelpers
 		else if (InOutThresholdInfo.bNeedDifferentAccessorsPerData)
 		{
 			check(InOutThresholdInfo.ThresholdSpatialData != nullptr || !InOutThresholdInfo.FilterData.IsEmpty());
-			const UPCGData* FilterData = InOutThresholdInfo.FilterData.IsEmpty() ? InOutThresholdInfo.ThresholdSpatialData : InOutThresholdInfo.FilterData[DataIndex].Data;
+			const UPCGData* FilterData = InOutThresholdInfo.FilterData.IsEmpty() ? InOutThresholdInfo.ThresholdSpatialData : InOutThresholdInfo.FilterData[DataIndex].Data.Get();
 			
 			if (const UPCGSpatialData* SpatialData = Cast<const UPCGSpatialData>(FilterData); SpatialData && (!SpatialData->IsA<UPCGBasePointData>() || InOutThresholdInfo.bUseSpatialQuery))
 			{
@@ -736,7 +737,10 @@ bool FPCGAttributeFilterElementBase::DoFiltering(FPCGContext* Context, EPCGAttri
 				// Need to reset the skip tests to False
 				if (bShouldSample)
 				{
-					FMemory::Memzero(SkipTests.GetData(), SkipTests.Num() * sizeof(bool));
+					if (bool* SkipTestsData = SkipTests.GetData())
+					{
+						FMemory::Memzero(SkipTestsData, SkipTests.Num() * sizeof(bool));
+					}
 				}
 
 				// Sampling the points if needed

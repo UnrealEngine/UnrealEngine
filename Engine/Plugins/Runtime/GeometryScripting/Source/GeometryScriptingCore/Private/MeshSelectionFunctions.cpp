@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "GeometryScript/MeshSelectionFunctions.h"
 #include "GeometryScript/GeometryScriptSelectionTypes.h"
@@ -352,7 +353,7 @@ UDynamicMesh* UGeometryScriptLibrary_MeshSelectionFunctions::SelectMeshElementsB
 {
 	if (TargetMesh == nullptr)
 	{
-		UE_LOGF(LogGeometry, Warning, "CreateMeshSelectionByPolygroup: TargetMesh is Null");
+		UE_LOGF(LogGeometry, Warning, "SelectMeshElementsByPolygroup: TargetMesh is Null");
 		return TargetMesh;
 	}
 
@@ -367,9 +368,9 @@ UDynamicMesh* UGeometryScriptLibrary_MeshSelectionFunctions::SelectMeshElementsB
 		}
 		else
 		{
-			if (!ReadMesh.HasAttributes() || ReadMesh.Attributes()->NumPolygroupLayers() <= GroupLayer.ExtendedLayerIndex)
+			if (!GroupLayer.CheckExists(ReadMesh))
 			{
-				UE_LOGF(LogGeometry, Warning, "CreateMeshSelectionByPolygroup: Requested Polygroup Layer (%d) not found", GroupLayer.ExtendedLayerIndex);
+				UE_LOGF(LogGeometry, Warning, "SelectMeshElementsByPolygroup: Requested Polygroup Layer (%d) not found", GroupLayer.ExtendedLayerIndex);
 				return;
 			}
 
@@ -697,10 +698,13 @@ UDynamicMesh* UGeometryScriptLibrary_MeshSelectionFunctions::ConvertIndexArrayTo
 		{
 			for (int32 EID : IndexArray)
 			{
-				Mesh.EnumerateTriEdgeIDsFromEdgeID(EID, [&GeoSelection](FMeshTriEdgeID TriEdgeID)
+				if (Mesh.IsEdge(EID))
 				{
-					GeoSelection.Selection.Add(TriEdgeID.Encoded());
-				});
+					Mesh.EnumerateTriEdgeIDsFromEdgeID(EID, [&GeoSelection](FMeshTriEdgeID TriEdgeID)
+					{
+						GeoSelection.Selection.Add(TriEdgeID.Encoded());
+					});
+				}
 			}
 		});
 		break;
@@ -765,10 +769,13 @@ UDynamicMesh* UGeometryScriptLibrary_MeshSelectionFunctions::ConvertIndexSetToMe
 		{
 			for (int32 EID : IndexSet)
 			{
-				Mesh.EnumerateTriEdgeIDsFromEdgeID(EID, [&GeoSelection](FMeshTriEdgeID TriEdgeID)
+				if (Mesh.IsEdge(EID))
 				{
-					GeoSelection.Selection.Add(TriEdgeID.Encoded());
-				});
+					Mesh.EnumerateTriEdgeIDsFromEdgeID(EID, [&GeoSelection](FMeshTriEdgeID TriEdgeID)
+					{
+						GeoSelection.Selection.Add(TriEdgeID.Encoded());
+					});
+				}
 			}
 		});
 		break;
@@ -1222,7 +1229,7 @@ UDynamicMesh* UGeometryScriptLibrary_MeshSelectionFunctions::SelectMeshPolyGroup
 		}
 		else
 		{
-			if (!Mesh.HasAttributes() || Mesh.Attributes()->NumPolygroupLayers() <= GroupLayer.ExtendedLayerIndex)
+			if (!GroupLayer.CheckExists(Mesh))
 			{
 				UE_LOGF(LogGeometry, Warning, "SelectMeshPolyGroupBoundaryEdges: Requested Polygroup Layer (%d) not found", GroupLayer.ExtendedLayerIndex);
 				return;

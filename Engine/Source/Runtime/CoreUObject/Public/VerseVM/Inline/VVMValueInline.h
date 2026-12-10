@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -34,6 +35,7 @@ V_FORCEINLINE VValue VRestValue::GetTransactionally(FAllocationContext Context)
 {
 	if (UNLIKELY(Value.Get().IsRoot()))
 	{
+		AutoRTFM::UnreachableIfClosed("#jira SOL-8415");
 		return GetSlowTransactionally(Context);
 	}
 	return Value.Get().Follow();
@@ -185,7 +187,7 @@ inline uint32 GetTypeHash(VValue Value)
 	}
 }
 
-inline uint32 GetTypeHash(const VPlaceholder& Placeholder)
+AUTORTFM_DISABLE inline uint32 GetTypeHash(const VPlaceholder& Placeholder)
 {
 	// We're `const_cast`-ing here because `Follow` is non-const for the case where
 	// eventually we want to do path compression on the `VValue` within. In that case, the
@@ -193,7 +195,7 @@ inline uint32 GetTypeHash(const VPlaceholder& Placeholder)
 	return GetTypeHash(const_cast<VPlaceholder&>(Placeholder).Follow());
 }
 
-inline uint32 GetTypeHash(VRestValue RestValue)
+AUTORTFM_DISABLE inline uint32 GetTypeHash(VRestValue RestValue)
 {
 	return GetTypeHash(RestValue.Value.Follow());
 }

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "ZenDashboard.h"
 #include "Experimental/ZenServerInterface.h"
@@ -470,8 +471,8 @@ class FZenDashboardApp
 		MenuBuilder.BeginSection(NAME_None, LOCTEXT("Workspace", "Workspace"));
 		{
 			MenuBuilder.AddMenuEntry(
-				LOCTEXT("LaunchUtilityCommandPrompt", "Manage workspaces"),
-				LOCTEXT("LaunchUtilityCommandPrompt_ToolTip", "Manage Zen workspaces: list, create, delete"),
+				LOCTEXT("ManageWorkspaces", "Manage workspaces"),
+				LOCTEXT("ManageWorkspaces_ToolTip", "Manage Zen workspaces: list, create, delete"),
 				FSlateIcon(),
 				FUIAction(
 					FExecuteAction::CreateRaw(this, &FZenDashboardApp::LaunchUtilityCommandPrompt),

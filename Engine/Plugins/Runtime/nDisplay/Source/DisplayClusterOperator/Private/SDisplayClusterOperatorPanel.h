@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -52,6 +53,18 @@ public:
 	/** Forces the operator panel to dismiss any open drawers */
 	void ForceDismissDrawers();
 
+	/**
+	 * Opens the drawer with the specified ID on a later tick, unless it is already open. A drawer can only open once the
+	 * status bar is in a window and a newly opened panel's tab activation closes drawers, so it retries until the drawer stays open.
+	 */
+	void OpenDrawer(const FName DrawerId);
+
+	/** Gets whether the drawer with the specified ID is open */
+	bool IsDrawerOpen(const FName DrawerId) const;
+
+	/** Gets the IDs of the drawers registered with the status bar */
+	TArray<FName> GetRegisteredDrawerIds() const;
+
 private:
 	/** Binds any commands to the operator panel's command list, as well as allowing any external modules to register their own commands */
 	void BindCommands();
@@ -89,6 +102,9 @@ private:
 
 	/** A reference to the operator panel's status bar widget */
 	TSharedPtr<SDisplayClusterOperatorStatusBar> StatusBar;
+
+	/** Changes when a drawer open is requested or drawers are dismissed, so a pending open stops retrying */
+	uint32 DrawerRequestSerial = 0;
 
 	/** A command list for processing commands for the window */
 	TSharedPtr<FUICommandList> CommandList;

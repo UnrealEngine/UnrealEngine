@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 	ReflectionEnvironmentComputeShaders - functionality to apply local cubemaps.
@@ -172,6 +173,8 @@ float3 GatherRadiance(float3 RayDirection, float Roughness, uint2 PixelPosition,
 
 		float3 DiffuseLighting = 0;
 		float3 SpecularLighting = 0;
+		FShaderPrintContext DebugContext;
+		DebugContext.bIsActive = false;
 		GetIrradianceFieldInterpolatedLighting(
 			PixelPosition,
 			TranslatedWorldPosition,
@@ -181,7 +184,8 @@ float3 GatherRadiance(float3 RayDirection, float Roughness, uint2 PixelPosition,
 			false /*bHasBackfaceDiffuse*/,
 			false /*bPixelShouldProcessFeedback*/,
 			DiffuseLighting, 
-			SpecularLighting);
+			SpecularLighting,
+			DebugContext);
 		return SpecularLighting;
 	}
 #else
@@ -706,7 +710,7 @@ float3 ReflectionEnvironmentUniformSampling(
 
 		if (Result.Visibility > 0 && bScreenTrace)
 		{
-			Result.Visibility *= GetRayVisibility(TranslatedWorldPosition, PixelSceneDepth, SampleL, PixelPosition, SampleIt, SampleCount, VirtualVoxel.JitterMode > 0);
+			Result.Visibility *= GetRayVisibility(FurthestHZBTexture, FurthestHZBTextureSampler, TranslatedWorldPosition, PixelSceneDepth, SampleL, PixelPosition, SampleIt, SampleCount, VirtualVoxel.JitterMode > 0);
 		}
 
 		const float Area = 0;	
@@ -782,7 +786,7 @@ float3 ReflectionEnvironmentSH(
 
 	if (bScreenTrace)
 	{
-		Lighting *= GetRayVisibility(TranslatedWorldPosition, GBuffer.Depth, L, SvPosition, 0, 1, VirtualVoxel.JitterMode > 0);
+		Lighting *= GetRayVisibility(FurthestHZBTexture, FurthestHZBTextureSampler, TranslatedWorldPosition, GBuffer.Depth, L, SvPosition, 0, 1, VirtualVoxel.JitterMode > 0);
 	}
 
 #else // PERMUTATION_LUMEN

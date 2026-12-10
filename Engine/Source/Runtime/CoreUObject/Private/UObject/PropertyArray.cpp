@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "UObject/UnrealType.h"
 
@@ -6,6 +7,7 @@
 #include "Templates/Greater.h"
 #include "UObject/LinkerLoad.h"
 #include "UObject/ObjectInstancingGraph.h"
+#include "UObject/OverridableManager.h"
 #include "UObject/OverriddenPropertySet.h"
 #include "UObject/OverriddenObjectsExternalHandler.h"
 #include "UObject/PropertyHelper.h"
@@ -15,6 +17,26 @@
 #if UE_WITH_REMOTE_OBJECT_HANDLE
 #include "UObject/RemoteExecutor.h"
 #endif
+
+namespace PropertyArray_Private
+{
+	/** Returns the override operation of the instance for the given array element. */
+	static EOverriddenPropertyOperation GetElementOverride(const uint8* Value, const FProperty* ElementProperty, const FOverriddenPropertyNode* Node)
+	{
+		if (Value && ElementProperty && Node && !Node->GetSubPropertyNodes().IsEmpty())
+		{
+			if (const FObjectPropertyBase* ObjectElementProperty = CastField<FObjectPropertyBase>(ElementProperty)) // Currently, only object elements are supported.
+			{
+				FOverriddenPropertyNodeID NodeID = FOverriddenPropertyNodeID::FromArrayElement(ObjectElementProperty, Value);
+				if (const FOverriddenPropertyNode* SubNode = Node->GetSubPropertyNodes().FindByKey(NodeID))
+				{
+					return SubNode->GetOperation();
+				}
+			}
+		}
+		return EOverriddenPropertyOperation::None;
+	}
+}
 
 /*-----------------------------------------------------------------------------
 	FArrayProperty.
@@ -84,7 +106,7 @@ void FArrayProperty::LinkInternal(FArchive& Ar)
 	//Ar.Preload(Inner);
 	Inner->Link(Ar);
 
-	SetElementSize(TTypeFundamentals::CPPSize);
+	Super::LinkInternal(Ar);
 }
 bool FArrayProperty::Identical(TNotNull<const void*> A, const void* B, uint32 PortFlags) const
 {
@@ -1373,6 +1395,8 @@ void FArrayProperty::FinishDestroyInternal( void* Data ) const
  */
 void FArrayProperty::InstanceSubobjects(void* Data, void const* DefaultData, TNotNull<UObject*> InOwner, FObjectInstancingGraph* InstanceGraph)
 {
+	using namespace PropertyArray_Private;
+	
 	if (Data
 		&& (Inner->ContainsInstancedObjectProperty() || InOwner->GetClass()->ShouldUseDynamicSubobjectInstancing()))
 	{
@@ -1382,14 +1406,34 @@ void FArrayProperty::InstanceSubobjects(void* Data, void const* DefaultData, TNo
 		int32 InnerElementSize = Inner->GetElementSize();
 		void* TempElement = FMemory_Alloca(InnerElementSize);
 
+		// We might have to consider overrides.
+		const FOverriddenPropertyNode* OverrideNode = nullptr;
+		EOverriddenPropertyOperation OverrideOperation = DefaultData ? FOverridableSerializationLogic::GetCurrentOverriddenPropertyOperation(InOwner, nullptr, &OverrideNode) : EOverriddenPropertyOperation::None;
+		
+		int32 DefaultElementIndex = 0;
 		for (int32 ElementIndex = 0; ElementIndex < ArrayHelper.Num(); ElementIndex++)
 		{
-			uint8* DefaultValue = (DefaultData && ElementIndex < DefaultArrayHelper.Num()) ? DefaultArrayHelper.GetRawPtr(ElementIndex) : nullptr;
-			FMemory::Memmove(TempElement, ArrayHelper.GetRawPtr(ElementIndex), InnerElementSize);
+			uint8* Value = ArrayHelper.GetRawPtr(ElementIndex);
+			uint8* DefaultValue = nullptr;
+			if (DefaultData && OverrideOperation != EOverriddenPropertyOperation::Replace &&
+				GetElementOverride(Value, Inner, OverrideNode) != EOverriddenPropertyOperation::Add)
+			{
+				do // If this default element is override-removed in the instance, iterate until one is found that isn't.
+				{
+					DefaultValue = DefaultElementIndex < DefaultArrayHelper.Num() ? DefaultArrayHelper.GetRawPtr(DefaultElementIndex) : nullptr;
+					++DefaultElementIndex;
+				} while (GetElementOverride(DefaultValue, Inner, OverrideNode) == EOverriddenPropertyOperation::Remove);
+			}
+
+			FMemory::Memmove(TempElement, Value, InnerElementSize);
+			FOverridablePropertyPathScope PropertyPathScope(Inner, ElementIndex, EPropertyVisitorInfoType::ContainerIndex);
 			Inner->InstanceSubobjects(TempElement, DefaultValue, InOwner, InstanceGraph);
 			if (ElementIndex < ArrayHelper.Num())
 			{
-				FMemory::Memmove(ArrayHelper.GetRawPtr(ElementIndex), TempElement, InnerElementSize);
+				// Get a new value in case the array has changed during subobject instancing.
+				Value = ArrayHelper.GetRawPtr(ElementIndex);
+				
+				FMemory::Memmove(Value, TempElement, InnerElementSize);
 			}
 			else
 			{

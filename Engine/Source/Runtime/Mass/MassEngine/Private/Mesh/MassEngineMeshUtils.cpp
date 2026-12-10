@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 #include "Mesh/MassEngineMeshUtils.h"
 #include "Mesh/MassEngineMeshFragments.h"
 #include "InstancedStaticMeshComponentHelper.h"
@@ -134,6 +135,7 @@ namespace UE::MassEngine::Mesh
 		StaticMeshSceneProxyDesc.bRenderCustomDepth = MeshFragment.RenderCustomDepth;
 		StaticMeshSceneProxyDesc.CustomDepthStencilValue = (int32)MeshFragment.CustomDepthStencilValue;
 		StaticMeshSceneProxyDesc.LightingChannels = MeshFragment.LightingChannels;
+		StaticMeshSceneProxyDesc.bVisibleInReflections = MeshFragment.VisibleInReflections;
 
 		if (MeshFragment.NeverDistanceCull)
 		{

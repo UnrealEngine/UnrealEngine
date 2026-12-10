@@ -1,8 +1,10 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
 #include "Framework/DelayedDrag.h"
+#include "Input/Events.h"
 #include "Math/MathFwd.h"
 #include "Misc/FrameTime.h"
 #include "Misc/Optional.h"
@@ -62,6 +64,7 @@ public:
 	void ResetAccumulatedDelta();
 	void AccumulateDrag(const FMouseInputData& InMouseInput);
 
+	const FPointerEvent& GetInitialPointerEvent() const;
 	const FFrameTime& GetInitialTickTime() const;
 
 	FFrameTime GetAccumulatedDelta(const FMouseInputData& InMouseInput, const bool bInSnapEnabled) const;
@@ -123,6 +126,9 @@ public:
 private:
 	bool IsMouseInsideWidget(const FMouseInputData& InMouseInput) const;
 	bool IsMouseInsideHorizontalBounds(const FMouseInputData& InMouseInput) const;
+
+	/** Immutable pointer event captured when the mouse-down operation was created. */
+	FPointerEvent InitialPointerEvent;
 
 	/**
 	 * Specifies the mode of accumulation for deltas during drag operations.

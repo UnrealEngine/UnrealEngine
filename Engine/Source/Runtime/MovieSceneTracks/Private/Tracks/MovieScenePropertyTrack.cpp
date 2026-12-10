@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Tracks/MovieScenePropertyTrack.h"
 
@@ -131,6 +132,7 @@ FName UMovieScenePropertyTrack::GetTrackName() const
 
 void UMovieScenePropertyTrack::RemoveAllAnimationData()
 {
+	NotifyAllSectionsRemoved();
 	Sections.Empty();
 	SectionToKey = nullptr;
 }
@@ -352,7 +354,7 @@ UMovieSceneSection* UMovieScenePropertyTrack::FindOrAddSection(FFrameNumber Time
 	NewSection->SetFlags(RF_Transactional);
 	NewSection->SetRange(TRange<FFrameNumber>::Inclusive(Time, Time));
 
-	UMovieSceneTrack::AddSection(FSectionParameter(*NewSection));
+	UMovieSceneTrack::AddSection(*NewSection);
 	
 	bSectionAdded = true;
 

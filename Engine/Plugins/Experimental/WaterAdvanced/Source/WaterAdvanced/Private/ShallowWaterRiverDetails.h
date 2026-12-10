@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -27,6 +28,15 @@ protected:
 
 	FReply OnResetSelectedSystem();
 	FReply OnBakeSelectedSystem();
+	FReply OnPaintInputs();
+
+	/** False while the EM_WaterInputPaint editor mode is active - used to grey out Render State and Bake
+	 *  during painting. Keys off the mode-active state (not the per-component preview flag) so multi-select
+	 *  can't make it report the wrong river; see the implementation. */
+	bool IsNotPainting() const;
+
+	/** "Paint Inputs" when idle, "Stop Painting" while the paint mode is active. */
+	FText GetPaintButtonText() const;
 	
 private:
 	TWeakObjectPtr<UShallowWaterRiverComponent> Component;

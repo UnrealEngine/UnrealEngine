@@ -1,7 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
-#include "Modules/ModuleInterface.h"
-#include "Modules/ModuleManager.h"
+#include "DisplayClusterMessageInterceptionModule.h"
 
 #include "Cluster/DisplayClusterClusterEvent.h"
 #include "Cluster/IDisplayClusterClusterManager.h"
@@ -90,7 +90,7 @@ private:
  * Intercept a specified set of message bus messages that are received across all the display nodes
  * to process them in sync across the cluster.
  */
-class FDisplayClusterMessageInterceptionModule : public IModuleInterface
+class FDisplayClusterMessageInterceptionModule : public IDisplayClusterMessageInterceptionModule
 {
 public:
 	virtual void StartupModule() override
@@ -373,9 +373,10 @@ private:
 
 			//Start with interception enabled
 			bStartInterceptionRequested = true;
+			bIsInClusterSession = true;
 
 			// Register cluster session events
-			IDisplayCluster::Get().GetCallbacks().OnDisplayClusterEndSession().AddRaw(this, &FDisplayClusterMessageInterceptionModule::StopInterception);
+			IDisplayCluster::Get().GetCallbacks().OnDisplayClusterEndSession().AddRaw(this, &FDisplayClusterMessageInterceptionModule::OnDisplayClusterEndSession);
 			IDisplayCluster::Get().GetCallbacks().OnDisplayClusterPreTick().AddRaw(this, &FDisplayClusterMessageInterceptionModule::HandleClusterPreTick);
 			IDisplayCluster::Get().GetCallbacks().OnDisplayClusterFailoverNodeDown().AddRaw(this, &FDisplayClusterMessageInterceptionModule::HandleClusterNodeFailed);
 
@@ -432,18 +433,55 @@ private:
 		CanFinalizeWorkspace.UpdateOnPreTick();
 	}
 
-	void StartInterception()
+public:
+	//~ Begin IDisplayClusterMessageInterceptionModule interface
+	virtual bool IsInClusterSession() const override
 	{
-		bStartInterceptionRequested = true;
+		return bIsInClusterSession && Interceptor.IsValid();
 	}
 
-	void StopInterception()
+	virtual bool IsInterceptionActive() const override
 	{
+		return Interceptor.IsValid() && Interceptor->IsIntercepting();
+	}
+
+	virtual int32 GetQueuedMessageCount() const override
+	{
+		return Interceptor.IsValid() ? Interceptor->GetQueuedMessageCount() : 0;
+	}
+
+	virtual void StartInterception() override
+	{
+		bStartInterceptionRequested = true;
+
+		// The settings synchronization this start waits for may have been lost while no start was requested (a stop
+		// cancels the request, and a new scene only resends the settings while one is pending)
+		IDisplayClusterClusterManager* ClusterManager = IDisplayCluster::Get().GetClusterMgr();
+		if (!bSettingsSynchronizationDone && ClusterManager && ListenerDelegate.IsBound())
+		{
+			ResendSyncEvent(ClusterManager);
+		}
+	}
+
+	virtual void StopInterception() override
+	{
+		// A stop also cancels a start that is still waiting for the settings synchronization
+		bStartInterceptionRequested = false;
+
 		if (Interceptor)
 		{
 			Interceptor->Stop();
 		}
 	}
+	//~ End IDisplayClusterMessageInterceptionModule interface
+
+private:
+	void OnDisplayClusterEndSession()
+	{
+		StopInterception();
+		bIsInClusterSession = false;
+	}
+
 
 	void HandleClusterNodeFailed(const FString& NodeId)
 	{
@@ -599,7 +637,10 @@ private:
 	TUniquePtr<FAutoConsoleCommand> ResetMultiUserSyncCommand;
 
 	/** Request to start interception. Cached to be done once synchronization is done. */
-	bool bStartInterceptionRequested;
+	bool bStartInterceptionRequested = false;
+
+	/** Whether a cluster session runs (between the start and end session callbacks) */
+	bool bIsInClusterSession = false;
 
 	/** Flag to check if synchronization was done */
 	bool bSettingsSynchronizationDone = false;

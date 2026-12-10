@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -71,6 +72,26 @@ public:
 	 * This is expected to be an archive for only the access unit (not the whole container).
 	 */
 	virtual FArchive* GetUnderlyingArchive() const = 0;
+
+	/**
+	 * Returns a pointer to the whole access unit if its bytes are already addressable
+	 * (for example a memory mapped file), or nullptr if they are only reachable through
+	 * Tell/Seek/Read.
+	 *
+	 * When this returns non-null it points at the first byte of the access unit, the same
+	 * position Seek(0) would reach, and GetTotalSize() bytes are readable from it. The
+	 * memory must stay valid and unmodified for as long as the decoder is reading it,
+	 * which for an async decode means until the decode completes rather than until the
+	 * decode call returns.
+	 *
+	 * A decoder may use this to avoid copying the encoded bytes before decoding them.
+	 * Reading through it can fault pages in synchronously on the reading thread, so it is
+	 * only appropriate off latency-sensitive threads.
+	 */
+	virtual const uint8* GetMappedData() const
+	{
+		return nullptr;
+	}
 };
 
 /**

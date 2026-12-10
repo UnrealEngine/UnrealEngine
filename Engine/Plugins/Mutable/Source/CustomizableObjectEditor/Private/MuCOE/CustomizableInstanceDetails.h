@@ -1,8 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
 #include "IDetailCustomization.h"
+#include "MuCO/CustomizableObjectParameterTypeDefinitions.h"
 #include "UObject/ObjectPtr.h"
 #include "UObject/WeakObjectPtr.h"
 #include "GameplayTagContainer.h"
@@ -14,7 +16,7 @@ class FTransactionObjectEvent;
 class ICustomizableObjectInstanceEditor;
 class IDetailCategoryBuilder;
 class IDetailGroup;
-class IDetailLayoutBuilder; 
+class IDetailLayoutBuilder;
 class SWidget;
 class UCustomizableObject;
 class UCustomizableObjectInstance;
@@ -87,7 +89,6 @@ private:
 
 	// Function to determine if a parameter widget should be generated
 	bool IsVisible(int32 ParamIndexInObject);
-	bool IsMultidimensionalProjector(int32 ParamIndexInObject);
 
 	// @return true if the parameter doesn't match the current filter.
 	bool IsIntParameterFilteredOut(const UCustomizableObject& CustomizableObject, const FString& ParamName, const FString& ParamOption) const;
@@ -104,17 +105,31 @@ private:
 	
 	// Float FParameters Functions
 	TSharedRef<SWidget> GenerateFloatWidget(const UCustomizableObject& CustomizableObject, const FString& ParamName);
-	float GetFloatParameterValue(const FString ParamName, int32 RangeIndex) const;
-	void OnFloatParameterChanged(float Value, const FString ParamName, int32 RangeIndex);
-	void OnFloatParameterSliderBegin(const FString ParamName, int32 RangeIndex);
-	void OnFloatParameterSliderEnd(const FString ParamName, int32 RangeIndex);
-	void OnFloatParameterCommited(float Value, ETextCommit::Type Type, const FString ParamName, int32 RangeIndex);	// Needed to have undo/redo
+	float GetFloatParameterValue(const FString ParamName) const;
+	void OnFloatParameterChanged(float Value, const FString ParamName);
+	void OnFloatParameterSliderBegin(const FString ParamName);
+	void OnFloatParameterSliderEnd(const FString ParamName);
+	void OnFloatParameterCommited(float Value, ETextCommit::Type Type, const FString ParamName);	// Needed to have undo/redo
 
 	// Texture FParameters Functions
 	void OnTextureParameterSelected(const FAssetData& AssetData, const FString ParamName);
 	
 	// Skeletal Mesh FParameters Functions
 	void OnSkeletalMeshParameterSelected(const FAssetData& AssetData, const FString ParamName);
+
+	// Anim Class FParameters Functions
+	TSharedRef<SWidget> GenerateAnimClassWidget(const FString& ParamName);
+	void OnAnimClassParameterSelected(const UClass* SelectedClass, const FString ParamName);
+	/** Asset the selected class can be shown as in the Content Browser, null if there is nothing to browse to. */
+	UObject* GetAnimClassParameterBrowseTarget(const FString& ParamName) const;
+	bool CanBrowseToAnimClassParameter(const FString ParamName) const;
+	void OnAnimClassParameterUseSelected(const FString ParamName);
+	void OnAnimClassParameterBrowse(const FString ParamName);
+	void OnAnimClassParameterNewBlueprint(const FString ParamName);
+	void OnAnimClassParameterCleared(const FString ParamName);
+	void OnCopyAnimClassParameter(const FString ParamName);
+	bool CanPasteAnimClassParameter() const;
+	void OnPasteAnimClassParameter(const FString ParamName);
 
 	// Material FParameters Functions
 	void OnMaterialParameterSelected(const FAssetData& AssetData, const FString ParamName);
@@ -138,21 +153,39 @@ private:
 
 	// Projector FParameters Functions
 	TSharedRef<SWidget> GenerateSimpleProjector(const FString& ParamName);
-	TSharedRef<SWidget> GenerateMultidimensionalProjector(const UCustomizableObject& CustomizableObject, const FString& ParamName, const int32 ParamIndexInObject);
 	TSharedPtr<ICustomizableObjectInstanceEditor> GetEditorChecked() const;
-	FReply OnProjectorSelectChanged(const FString ParamName, const int32 RangeIndex) const;
-	FReply OnProjectorCopyTransform(const FString ParamName, const int32 RangeIndex) const;
-	FReply OnProjectorPasteTransform(const FString ParamName, const int32 RangeIndex);
-	FReply OnProjectorResetTransform(const FString ParamName, const int32 RangeIndex);
-	FReply OnProjectorLayerAdded(const FString ParamName);
-	FReply OnProjectorLayerRemoved(const FString ParamName, const int32 RangeIndex);
-	void OnProjectorTextureParameterComboBoxChanged(TSharedPtr<FString> Selection, ESelectInfo::Type SelectInfo, const FString ParamName, int32 RangeIndex);
+	FReply OnProjectorSelectChanged(const FString ParamName) const;
+	FReply OnProjectorCopyTransform(const FString ParamName) const;
+	FReply OnProjectorPasteTransform(const FString ParamName);
+	FReply OnProjectorResetTransform(const FString ParamName);
 	TSharedRef<SWidget> MakeTextureComboEntryWidget(TSharedPtr<FString> InItem) const;
 	TSharedRef<SWidget> OnGenerateWidgetProjectorParameter(TSharedPtr<FString> InItem) const;
 
-	// External Type FParmeter Functions
-	void OnExternalTypeParameterChanged(const FPropertyChangedEvent& PropertyChangedEvent, TSharedPtr<FStructOnScope> StructOnScope, FString ParamName, const int32 RangeIndex);
-	
+	// Instanced Struct Parameter Functions
+
+	/** Parameters carrying an instanced struct are rendered as a property row instead of a custom widget, so that
+	  * the stock instanced struct widget provides the type picker and the properties of the selected struct. */
+	bool IsInstancedStructParameter(int32 ParamIndexInObject) const;
+
+	/** Adds the parameter value under its group. Does nothing for other parameter types. */
+	void GenerateInstancedStructValueRow(IDetailGroup& ParameterGroup, const FString& ParamName, int32 ParamIndexInObject);
+
+	void OnInstancedStructParameterValueChanged(const FPropertyChangedEvent& PropertyChangedEvent, TSharedPtr<FStructOnScope> StructOnScope, FString ParamName, int32 ParamIndexInObject);
+
+	/** The struct the picker may offer, and whether that struct itself is a valid choice. Varies per parameter and
+	  * is only known once the object is compiled, so the row receives it as instance metadata. */
+	const UScriptStruct* GetInstancedStructParameterBaseStruct(const FString& ParamName, int32 ParamIndexInObject, bool& bOutExcludeBaseStruct) const;
+
+	/** The parameter value property the row stands in for, and takes its name from. Null for other parameter types. */
+	const FProperty* GetInstancedStructParameterSourceProperty(int32 ParamIndexInObject) const;
+
+	FInstancedStruct GetInstancedStructParameterValue(const FString& ParamName, int32 ParamIndexInObject) const;
+
+	void SetInstancedStructParameterValue(const FString& ParamName, int32 ParamIndexInObject, const FInstancedStruct& Value);
+
+	/** Value from before an interactive edit started, so the whole drag collapses into a single undo step. */
+	FInstancedStruct InstancedStructSliderStartValue;
+
 	// Parameter Functions
 	FReply OnCopyAllParameters();
 	FReply OnPasteAllParameters();

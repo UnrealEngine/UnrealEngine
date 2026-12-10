@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 // dlsym forwarders into libUbaDetours.so. TestApp is EXEC + -z now so weak undef refs to
 // LD_PRELOAD'd symbols don't bind; dlsym(RTLD_DEFAULT) walks global scope including the preload.
@@ -9,9 +10,13 @@ typedef int (*uba_AddVfsEntry_fn)(const char*, unsigned int, const char*, unsign
 #endif
 
 #include <iostream>
+#include "../UbaTestAppVisibility.h"
 #include <fcntl.h>
 #include <unistd.h>
 #include <sys/stat.h>
+#include <atomic>
+#include <pthread.h>
+#include <sys/mman.h>
 #include <sys/syscall.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -27,7 +32,11 @@ typedef int (*uba_AddVfsEntry_fn)(const char*, unsigned int, const char*, unsign
 #include <wait.h>
 #include <signal.h>
 #include <sys/mount.h>
+#include <sys/prctl.h>
+#include <sys/xattr.h>
 extern "C" int pivot_root(const char* new_root, const char* put_old); // no glibc wrapper
+extern "C" ssize_t __readlink_chk(const char*, char*, size_t, size_t);
+extern "C" ssize_t __readlinkat_chk(int, const char*, char*, size_t, size_t);
 #else
 #include <mach-o/dyld.h>
 extern char** environ;
@@ -249,7 +258,121 @@ static int VRunVerb(const char* arg)
 		long long want = atoll(n);
 		return (long long)st.st_size == want ? 0 : VErr("size %s got=%lld want=%lld", p, (long long)st.st_size, want);
 	}
+	if (VEq(arg,nL,"filecmp"))
+	{
+		// Compares a file against a reference using fstat, read, pread, lseek and mmap, and checks that two fds have their own file position
+		char p[512], ref[512]; VSplit(v, p, 512, ref, 512);
+		int rfd = open(ref, O_RDONLY);
+		if (rfd < 0) return VErr("filecmp open ref %s", ref);
+		struct stat rst; if (fstat(rfd, &rst) != 0) { close(rfd); return VErr("filecmp fstat ref %s", ref); }
+		size_t size = (size_t)rst.st_size;
+		char* expected = (char*)malloc(size + 1);
+		char* actual = (char*)malloc(size + 1);
+		size_t got = 0;
+		while (got < size) { ssize_t r = read(rfd, expected + got, size - got); if (r <= 0) break; got += (size_t)r; }
+		close(rfd);
+		if (got != size) { free(expected); free(actual); return VErr("filecmp read ref %s got=%zu want=%zu", ref, got, size); }
+
+		auto fail = [&](const char* what) { free(expected); free(actual); return VErr("filecmp %s: %s", what, p); };
+
+		int fd = open(p, O_RDONLY | O_CLOEXEC);
+		if (fd < 0) return fail("open");
+		struct stat st;
+		if (fstat(fd, &st) != 0) { close(fd); return fail("fstat"); }
+		if ((size_t)st.st_size != size) { close(fd); printf("fstat size=%lld want=%zu\n", (long long)st.st_size, size); return fail("fstat size"); }
+		struct stat st2;
+		if (stat(p, &st2) != 0 || (size_t)st2.st_size != size) { close(fd); printf("stat size=%lld want=%zu\n", (long long)st2.st_size, size); return fail("stat size"); }
+		int fd2 = open(p, O_RDONLY);
+		if (fd2 < 0) { close(fd); return fail("open second"); }
+		// Both fds should read the beginning of the file
+		char head1[64], head2[64];
+		size_t headLen = size < 64 ? size : 64;
+		if (read(fd, head1, headLen) != (ssize_t)headLen || read(fd2, head2, headLen) != (ssize_t)headLen) { close(fd); close(fd2); return fail("read heads"); }
+		if (memcmp(head1, expected, headLen) != 0 || memcmp(head2, expected, headLen) != 0) { close(fd); close(fd2); return fail("head content (shared file position?)"); }
+		close(fd2);
+		if (lseek(fd, 0, SEEK_END) != (off_t)size) { close(fd); return fail("lseek end"); }
+		if (lseek(fd, 0, SEEK_SET) != 0) { close(fd); return fail("lseek set"); }
+		got = 0;
+		while (got < size) { ssize_t r = read(fd, actual + got, size - got); if (r <= 0) break; got += (size_t)r; }
+		if (got != size) { close(fd); printf("read got=%zu want=%zu\n", got, size); return fail("read size"); }
+		char extra;
+		if (read(fd, &extra, 1) != 0) { close(fd); return fail("read past end should return 0"); }
+		if (memcmp(actual, expected, size) != 0) { close(fd); return fail("read content"); }
+		size_t mid = size / 2;
+		memset(actual, 0, size);
+		if ((size_t)pread(fd, actual, size - mid, (off_t)mid) != size - mid) { close(fd); return fail("pread"); }
+		if (memcmp(actual, expected + mid, size - mid) != 0) { close(fd); return fail("pread content"); }
+		if (size)
+		{
+			void* mem = mmap(nullptr, size, PROT_READ, MAP_PRIVATE, fd, 0);
+			if (mem == MAP_FAILED) { close(fd); return fail("mmap"); }
+			bool same = memcmp(mem, expected, size) == 0;
+			munmap(mem, size);
+			if (!same) { close(fd); return fail("mmap content"); }
+		}
+		if (close(fd) != 0) return fail("close");
+		free(expected); free(actual);
+		return 0;
+	}
 	if (VEq(arg,nL,"stat"))      { struct stat st; return stat(v, &st) == 0 ? 0 : VErr("stat %s", v); }
+	#if PLATFORM_LINUX
+	if (VEq(arg,nL,"statxcheck"))
+	{
+		char path[512], kinds[8];
+		VSplit(v, path, sizeof(path), kinds, sizeof(kinds)); // Followed and nofollow types: file, directory, link, missing.
+		if (strlen(kinds) != 2) return VErr("statxcheck requires two expected types");
+		int fd = open(".", O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+		if (fd < 0) return VErr("statxcheck open directory");
+		for (int dirfd : {AT_FDCWD, fd})
+			for (int nofollow = 0; nofollow != 2; ++nofollow)
+				for (int raw = 0; raw != 2; ++raw)
+				{
+					int flags = nofollow ? AT_SYMLINK_NOFOLLOW : 0;
+					struct statx st = {};
+					int result = raw ? (int)syscall(SYS_statx, dirfd, path, flags, STATX_TYPE, &st)
+						: statx(dirfd, path, flags, STATX_TYPE, &st);
+					int error = errno;
+					char kind = kinds[nofollow];
+					int expected = kind == 'f' ? S_IFREG : kind == 'd' ? S_IFDIR : kind == 'l' ? S_IFLNK : 0;
+					bool passed = kind == 'm' ? result == -1 && error == ENOENT
+						: result == 0 && (st.stx_mask & STATX_TYPE) && (st.stx_mode & S_IFMT) == expected;
+					if (!passed)
+					{
+						close(fd);
+						return VErr("statxcheck %s dirfd=%d nofollow=%d syscall=%d: result=%d errno=%d mode=%o expected=%c",
+							path, dirfd, nofollow, raw, result, error, st.stx_mode, kind);
+					}
+				}
+		return close(fd) == 0 ? 0 : VErr("statxcheck close directory");
+	}
+	#endif
+	if (VEq(arg,nL,"fileidentity"))
+	{
+		char target[512], alias[512];
+		VSplit(v, target, sizeof(target), alias, sizeof(alias));
+		struct stat expected, followed, leaf;
+		if (stat(target, &expected) != 0 || stat(alias, &followed) != 0 || lstat(alias, &leaf) != 0)
+			return VErr("fileidentity stat %s,%s", target, alias);
+		auto sameIdentity = [](const struct stat& a, const struct stat& b)
+		{
+			return a.st_dev == b.st_dev && a.st_ino == b.st_ino;
+		};
+		if (!sameIdentity(expected, followed))
+			return VErr("fileidentity stat differs for %s,%s", target, alias);
+		if (S_ISLNK(leaf.st_mode) ? sameIdentity(expected, leaf) : !sameIdentity(expected, leaf))
+			return VErr("fileidentity lstat differs for %s,%s", target, alias);
+		for (const char* path : {target, alias})
+		{
+			int fd = open(path, O_RDONLY);
+			if (fd < 0) return VErr("fileidentity open %s", path);
+			struct stat opened;
+			int result = fstat(fd, &opened);
+			close(fd);
+			if (result != 0 || !sameIdentity(expected, opened))
+				return VErr("fileidentity fstat differs for %s", path);
+		}
+		return 0;
+	}
 	if (VEq(arg,nL,"notexists")) { struct stat st; return stat(v, &st) != 0 ? 0 : VErr("notexists %s", v); }
 	if (VEq(arg,nL,"isdir"))     { struct stat st; return (stat(v, &st) == 0 && S_ISDIR(st.st_mode)) ? 0 : VErr("isdir %s", v); }
 	if (VEq(arg,nL,"isfile"))    { struct stat st; return (stat(v, &st) == 0 && S_ISREG(st.st_mode)) ? 0 : VErr("isfile %s", v); }
@@ -318,6 +441,72 @@ static int VRunVerb(const char* arg)
 		return 0;
 	}
 	if (VEq(arg,nL,"chdir"))     return chdir(v) == 0 ? 0 : VErr("chdir %s", v);
+	if (VEq(arg,nL,"fchdir"))
+	{
+		int fd = open(v, O_RDONLY | O_DIRECTORY);
+		if (fd < 0) return VErr("fchdir open %s", v);
+		int rc = fchdir(fd), error = errno;
+		close(fd);
+		return rc == 0 ? 0 : VErr("fchdir %s errno=%d", v, error);
+	}
+	if (VEq(arg,nL,"chdirerrors") || VEq(arg,nL,"fchdirerrors"))
+	{
+		char original[4096];
+		if (!getcwd(original, sizeof(original))) return VErr("chdirerrors getcwd");
+		const char* pwd = getenv("PWD");
+		bool hadPwd = pwd != nullptr;
+		std::string originalPwd = pwd ? pwd : "";
+		auto unchanged = [&]()
+		{
+			char current[4096];
+			const char* currentPwd = getenv("PWD");
+			return getcwd(current, sizeof(current)) && strcmp(current, original) == 0
+				&& (currentPwd != nullptr) == hadPwd && (!currentPwd || originalPwd == currentPwd);
+		};
+		if (VEq(arg,nL,"chdirerrors"))
+		{
+			char tooLong[4097]; memset(tooLong, 'x', sizeof(tooLong) - 1); tooLong[sizeof(tooLong) - 1] = 0;
+			const char* paths[] = { "missing", "file", "dangling", "", tooLong };
+			int errors[] = { ENOENT, ENOTDIR, ENOENT, ENOENT, ENAMETOOLONG };
+			for (unsigned i = 0; i < sizeof(paths) / sizeof(paths[0]); ++i)
+			{
+				errno = 0;
+				int rc = chdir(paths[i]);
+				if (rc != -1 || errno != errors[i]) return VErr("chdir case %u rc=%d errno=%d want=%d", i, rc, errno, errors[i]);
+				if (!unchanged()) return VErr("failed chdir case %u changed cwd/PWD", i);
+			}
+#if PLATFORM_LINUX
+			// /proc uses kernel metadata rather than the shared directory table.
+			if (chdir("/proc/self/uba-missing-directory") != -1 || errno != ENOENT || !unchanged()) return VErr("chdir missing proc entry");
+			if (chdir("/proc/self/status") != -1 || errno != ENOTDIR || !unchanged()) return VErr("chdir proc file");
+			if (chdir("/proc/self") != 0 || chdir(original) != 0) return VErr("chdir proc directory/restore");
+#endif
+			if (chdir("dir") != 0) return VErr("chdir dir");
+			char current[4096];
+			if (!getcwd(current, sizeof(current)) || std::string(original) + "/dir" != current) return VErr("chdir dir cwd");
+			if (chdir("..") != 0) return VErr("chdir parent");
+			if (chdir("/") != 0 || chdir(original) != 0) return VErr("chdir root/restore");
+			return getcwd(current, sizeof(current)) && strcmp(current, original) == 0 ? 0 : VErr("chdir parent cwd");
+		}
+		int file = open("file", O_RDONLY);
+		if (file < 0) return VErr("fchdir open file");
+		errno = 0;
+		int rc = fchdir(file), error = errno;
+		close(file);
+		if (rc != -1 || error != ENOTDIR || !unchanged()) return VErr("fchdir file rc=%d errno=%d or cwd/PWD changed", rc, error);
+		errno = 0;
+		if (fchdir(-1) != -1 || errno != EBADF || !unchanged()) return VErr("fchdir invalid fd");
+		int root = open(".", O_RDONLY | O_DIRECTORY);
+		int dir = open("dir", O_RDONLY | O_DIRECTORY);
+		if (root < 0 || dir < 0) return VErr("fchdir open directories");
+		// An open directory remains usable even after its name has been removed.
+		rc = rmdir("dir");
+		if (rc == 0) rc = fchdir(dir);
+		if (rc == 0) rc = fchdir(root);
+		close(dir); close(root);
+		char current[4096];
+		return rc == 0 && getcwd(current, sizeof(current)) && strcmp(current, original) == 0 ? 0 : VErr("fchdir unlinked directory/restore");
+	}
 	if (VEq(arg,nL,"cwd"))       { char cur[1024]; if (!getcwd(cur, 1024)) return VErr("cwd get"); return strcmp(cur, v) == 0 ? 0 : VErr("cwd got=%s want=%s", cur, v); }
 	if (VEq(arg,nL,"listdir"))
 	{
@@ -366,6 +555,65 @@ static int VRunVerb(const char* arg)
 		closedir(d); // closes fd too per POSIX
 		return found ? 0 : VErr("fdopendir_readdir %s missing in %s", wantName, p);
 	}
+	#if PLATFORM_LINUX
+	if (VEq(arg,nL,"sessiontagowner"))
+	{
+		const char* tag = getenv("UBA_SESSION_PROCESS");
+		char* suffix = nullptr;
+		long owner = tag ? strtol(tag, &suffix, 10) : 0;
+		if (owner != getppid() || !suffix || *suffix != ':' || !suffix[1]) return VErr("invalid owner lifetime tag: %s", tag ? tag : "<missing>");
+		int count = 0;
+		for (char** entry = environ; *entry; ++entry) if (strncmp(*entry, "UBA_SESSION_PROCESS=", 20) == 0) ++count;
+		if (count != 1) return VErr("duplicate session tags: %d", count);
+		printf("session owner: %s\n", tag);
+		return 0;
+	}
+	if (VEq(arg,nL,"sessiontagcheck"))
+	{
+		const char* tag = getenv("UBA_SESSION_PROCESS");
+		return tag && *tag && strcmp(tag, v) == 0 ? 0 : VErr("session tag changed: expected %s, got %s", v, tag ? tag : "<missing>");
+	}
+	if (VEq(arg,nL,"sessiontag"))
+	{
+		const char* tag = getenv("UBA_SESSION_PROCESS");
+		if (!tag || !*tag) return VErr("missing initial session tag");
+		char check[128], app[1024] {};
+		if (snprintf(check, sizeof(check), "sessiontagcheck=%s", tag) >= int(sizeof(check))) return VErr("session tag too long");
+		ssize_t length = readlink("/proc/self/exe", app, sizeof(app) - 1);
+		if (length <= 0 || length >= ssize_t(sizeof(app) - 1)) return VErr("sessiontag readlink errno=%d", errno);
+		char* args[] = {app, check, nullptr};
+		char* empty[] = {nullptr};
+		char* spoofed[] = {(char*)"UBA_SESSION_PROCESS=1:unrelated", nullptr};
+		char** env = empty;
+		if (strcmp(v, "inherit") == 0) env = environ;
+		else if (strcmp(v, "spoof") == 0) env = spoofed;
+		else if (strcmp(v, "mutate") == 0)
+		{
+			if (setenv("UBA_SESSION_PROCESS", "1:unrelated", 1) != 0) return VErr("sessiontag setenv");
+			env = environ;
+		}
+		else if (strcmp(v, "clear") == 0)
+		{
+			if (clearenv() != 0) return VErr("sessiontag clearenv");
+		}
+		else if (strcmp(v, "empty") != 0 && strcmp(v, "exec") != 0) return VErr("unknown sessiontag mode %s", v);
+		pid_t pid;
+		if (strcmp(v, "exec") == 0)
+		{
+			pid = fork();
+			if (pid < 0) return VErr("sessiontag fork errno=%d", errno);
+			if (pid == 0) { execve(app, args, env); _exit(99); }
+		}
+		else
+		{
+			int error = posix_spawn(&pid, app, nullptr, nullptr, args, env);
+			if (error) return VErr("sessiontag posix_spawn=%d", error);
+		}
+		int status;
+		while (waitpid(pid, &status, 0) == -1) if (errno != EINTR) return VErr("sessiontag waitpid errno=%d", errno);
+		return WIFEXITED(status) && WEXITSTATUS(status) == 0 ? 0 : VErr("sessiontag %s child status=%d", v, status);
+	}
+	#endif
 	if (VEq(arg,nL,"sleep"))
 	{
 		int ms = atoi(v); struct timespec ts{ ms/1000, (ms%1000)*1000000 };
@@ -652,6 +900,204 @@ static int VRunVerb(const char* arg)
 		if (!S_ISREG(st.st_mode) || (size_t)st.st_size != n) return VErr("forkredirectexecclose %s mode=0%o size=%lld want=%zu", p, st.st_mode, (long long)st.st_size, n);
 		return 0;
 	}
+	#if PLATFORM_LINUX
+	if (VEq(arg,nL,"clonenamespace"))
+	{
+		// clone_args VER0. Exercise the namespace path without nsjail or an SDK header dependency.
+		struct { uint64_t flags, pidfd, childTid, parentTid, exitSignal, stack, stackSize, tls; } args = {};
+		args.flags = 0x10000000 | 0x04000000; // CLONE_NEWUSER | CLONE_NEWUTS
+		args.exitSignal = SIGCHLD;
+		bool failure = strcmp(v, "failure") == 0;
+		if (failure)
+		{
+			// Reject before creating a child. Subsequent RPCs and a spawn must still work.
+			errno = 0;
+			long pid = syscall(435, &args, 8, 0, 0, 0, 0);
+			if (pid == -1 && errno == ENOSYS)
+			{
+				printf("SKIP clone3 invalid size: syscall unavailable\n");
+				return 0;
+			}
+			return pid == -1 && errno == EINVAL ? 0 : VErr("clone3 invalid size returned %ld", pid);
+		}
+		char hostname[256];
+		if (gethostname(hostname, sizeof(hostname))) return VErr("clone3 gethostname");
+		// getuid is virtualized by the detours, getresuid is not
+		uid_t parentUid, parentEuid, parentSuid;
+		if (getresuid(&parentUid, &parentEuid, &parentSuid)) return VErr("clone3 getresuid");
+		unsigned overflowUid = 65534;
+		if (FILE* overflowFile = fopen("/proc/sys/kernel/overflowuid", "r"))
+		{
+			if (fscanf(overflowFile, "%u", &overflowUid) != 1)
+				overflowUid = 65534;
+			fclose(overflowFile);
+		}
+		int fd = open("clone-output", O_WRONLY|O_CREAT|O_TRUNC, 0600);
+		if (fd < 0) return VErr("clone3 output open");
+		alarm(15);
+		long pid = syscall(435, &args, sizeof(args), 0, 0, 0, 0);
+		if (pid < 0)
+		{
+			int error = errno;
+			close(fd);
+			alarm(0);
+			// Restricted workers may disallow user namespaces or clone3 entirely.
+			if (error == EPERM || error == ENOSYS)
+			{
+				printf("SKIP clone3 namespace creation: errno=%d\n", error);
+				return 0;
+			}
+			return VErr("clone3 failed with errno=%d", error);
+		}
+		if (!pid)
+		{
+			struct stat st;
+			uid_t uid = parentUid, euid, suid;
+			auto fail = [&uid, parentUid, overflowUid](int exitCode, const char* step, int error)
+				{
+					fprintf(stderr, "clonenamespace child: %s failed errno=%d uid=%u (parent %u, overflow %u)\n", step, error, unsigned(uid), unsigned(parentUid), overflowUid);
+					_exit(exitCode);
+				};
+			if (getresuid(&uid, &euid, &suid)) fail(95, "getresuid", errno);
+			// The EPERM accepted below needs proof of a new user namespace, where the unmapped uid reads as the overflow uid. A parent already running as that uid cannot be told apart.
+			if (parentUid != overflowUid && uid != overflowUid) fail(94, "new user namespace check", 0);
+			// Ubuntu 23.10+ lets unprivileged processes create a user namespace but denies every capability inside it (apparmor_restrict_unprivileged_userns).
+			bool noCapabilities = sethostname("uba-clone", 9) != 0;
+			if (noCapabilities && errno != EPERM) fail(90, "sethostname", errno);
+			if (stat("/etc/hosts", &st)) fail(92, "stat", errno);
+			if (write(fd, "child", 5) != 5) fail(93, "write", errno);
+			if (close(fd)) fail(91, "close", errno);
+			_exit(noCapabilities ? 89 : 0);
+		}
+		struct stat st;
+		bool ok = stat("/etc/hosts", &st) == 0;
+		int status = 0;
+		pid_t waited;
+		do { waited = waitpid(pid, &status, 0); } while (waited < 0 && errno == EINTR);
+		ok = close(fd) == 0 && ok;
+		alarm(0);
+		char after[256];
+		bool noCapabilities = WIFEXITED(status) && WEXITSTATUS(status) == 89;
+		if (!ok || waited != pid || !WIFEXITED(status) || (WEXITSTATUS(status) && !noCapabilities) ||
+			gethostname(after, sizeof(after)) || strcmp(hostname, after))
+			return VErr("clone3 bookkeeping or namespace isolation failed: status=%d", status);
+		if (noCapabilities)
+			printf("SKIP clone3 hostname isolation: no capabilities in the new user namespace\n");
+		else
+			printf("PASS clone3 namespace child I/O and parent isolation\n");
+		return VRunVerb("read=clone-output,child");
+	}
+	if (VEq(arg,nL,"parentdeathowner"))
+	{
+		const char* tag = getenv("UBA_SESSION_PROCESS");
+		int signal = 0;
+		return tag && atoi(tag) == getppid() && prctl(PR_GET_PDEATHSIG, &signal) == 0 && signal == SIGHUP
+			? 0 : VErr("session-owner parent-death signal: %d", signal);
+	}
+	if (VEq(arg,nL,"parentexitflush"))
+	{
+		bool exec = strcmp(v, "exec") == 0;
+		if (!exec && strcmp(v, "fork") != 0) return VErr("parentexitflush mode");
+		ssize_t n;
+		int ready[2];
+		if (pipe(ready)) return VErr("parentexitflush pipe");
+		alarm(15);
+		char childArg[128], app[1024] {};
+		snprintf(childArg, sizeof(childArg), "parentexitflushchild=%d,%d", ready[1], getpid());
+		if (exec)
+		{
+			ssize_t length = readlink("/proc/self/exe", app, sizeof(app) - 1);
+			if (length <= 0 || length >= ssize_t(sizeof(app) - 1)) return VErr("parentexitflush readlink");
+		}
+		pid_t pid = fork();
+		if (pid < 0) return VErr("parentexitflush fork");
+		if (!pid)
+		{
+			close(ready[0]);
+			if (!exec) return VRunVerb(childArg);
+			char* args[] = {app, childArg, nullptr};
+			execve(app, args, environ);
+			_exit(90);
+		}
+		close(ready[1]);
+		char value;
+		do { n = read(ready[0], &value, 1); } while (n < 0 && errno == EINTR);
+		close(ready[0]);
+		_exit(n == 1 && value == 'r' ? 0 : 91); // Exit only after the child's fork/exec setup completes.
+	}
+	if (VEq(arg,nL,"parentexitflushchild"))
+	{
+		int ready, parent;
+		if (sscanf(v, "%d,%d", &ready, &parent) != 2) return VErr("parentexitflushchild args");
+		alarm(15);
+		if (write(ready, "r", 1) != 1) _exit(92);
+		close(ready);
+		while (getppid() == parent) usleep(1000);
+		for (unsigned i = 0; i < 30000; ++i)
+		{
+			int fd = open("early-parent-input", O_RDONLY);
+			if (fd < 0) _exit(93);
+			close(fd);
+		}
+		int fd = open("late-child-output", O_WRONLY|O_CREAT|O_TRUNC, 0600);
+		if (fd < 0) _exit(94);
+		ssize_t n = write(fd, "done", 4);
+		close(fd);
+		_exit(n == 4 ? 0 : 95);
+	}
+	if (VEq(arg,nL,"exitinputstress"))
+	{
+		char path[512], delay[32]; VSplit(v, path, sizeof(path), delay, sizeof(delay));
+		struct State { char path[512]; std::atomic<unsigned> count{0}; };
+		auto* state = new State;
+		snprintf(state->path, sizeof(state->path), "%s", path);
+		auto worker = [](void* ptr) -> void*
+			{
+				auto& s = *static_cast<State*>(ptr);
+				for (;;)
+				{
+					int f = open(s.path, O_RDONLY);
+					if (f >= 0) close(f);
+					++s.count;
+				}
+			};
+		alarm(15);
+		for (unsigned i = 0; i < 8; ++i)
+		{
+			pthread_t thread;
+			if (pthread_create(&thread, nullptr, worker, state)) _exit(91);
+			pthread_detach(thread);
+		}
+		while (state->count < 30000) usleep(100);
+		usleep(unsigned(atoi(delay)));
+		_exit(0); // Other threads may still be flushing tracked inputs.
+	}
+	#endif
+	#if PLATFORM_LINUX
+	if (VEq(arg,nL,"anonymous_tmpfile"))
+	{
+		int fd = open(v, O_TMPFILE|O_RDWR|O_CLOEXEC, 0600);
+		if (fd < 0)
+		{
+			if (errno != EOPNOTSUPP) return VErr("anonymous_tmpfile errno=%d", errno);
+			char name[512];
+			snprintf(name, sizeof(name), "%s/anon.XXXXXX", v);
+			fd = mkstemp(name);
+			if (fd < 0) return VErr("anonymous_tmpfile mkstemp");
+			if (unlink(name)) { close(fd); return VErr("anonymous_tmpfile unlink"); }
+		}
+		if (ftruncate(fd, 4096)) { close(fd); return VErr("anonymous_tmpfile truncate"); }
+		void* writable = mmap(nullptr, 4096, PROT_READ|PROT_WRITE, MAP_SHARED, fd, 0);
+		if (writable == MAP_FAILED) { close(fd); return VErr("anonymous_tmpfile mmap write"); }
+		memcpy(writable, "UBA", 3);
+		void* executable = mmap(nullptr, 4096, PROT_READ|PROT_EXEC, MAP_SHARED, fd, 0);
+		bool ok = executable != MAP_FAILED && memcmp(executable, "UBA", 3) == 0;
+		if (executable != MAP_FAILED) munmap(executable, 4096);
+		munmap(writable, 4096);
+		close(fd);
+		return ok ? 0 : VErr("anonymous_tmpfile executable view");
+	}
+	#endif
 	if (VEq(arg,nL,"spawn"))
 	{
 		char self[1024]; ssize_t sl = readlink("/proc/self/exe", self, sizeof(self)-1);
@@ -672,6 +1118,79 @@ static int VRunVerb(const char* arg)
 	// Match uba::MaxPath on Linux/Mac. Same cap as UBA's path buffers — anything longer asserts in UBA.
 	#define UBA_TEST_MAX_PATH 2048
 	if (VEq(arg,nL,"symlink"))   { char t[UBA_TEST_MAX_PATH], l[UBA_TEST_MAX_PATH]; VSplit(v, t, UBA_TEST_MAX_PATH, l, UBA_TEST_MAX_PATH); return symlink(t, l) == 0 ? 0 : VErr("symlink %s,%s", t, l); }
+	#if PLATFORM_LINUX
+	if (VEq(arg,nL,"symlinkcreate"))
+	{
+		// libc symlinkat, syscall(SYS_symlinkat), or syscall(SYS_symlink); optional fixture root.
+		char api[16], root[1024]; VSplit(v, api, sizeof(api), root, sizeof(root));
+		bool libc = strcmp(api, "libc") == 0, legacy = strcmp(api, "legacy") == 0;
+		if (!libc && !legacy && strcmp(api, "syscall")) return VErr("symlinkcreate unknown API %s", api);
+		#ifndef SYS_symlink
+		if (legacy) return VErr("SYS_symlink unavailable");
+		#endif
+		std::string base = *root ? root : ".";
+		char cwd[UBA_TEST_MAX_PATH];
+		if (!getcwd(cwd, sizeof(cwd))) return VErr("symlinkcreate getcwd");
+		std::string absolute = base[0] == '/' ? base : (base == "." ? std::string(cwd) : std::string(cwd) + "/" + base);
+		int dir = open((base + "/dir").c_str(), O_RDONLY | O_DIRECTORY);
+		int file = open((base + "/file").c_str(), O_RDONLY);
+		const char* caseName = "setup";
+		auto finish = [&](const char* failure)
+		{
+			if (dir >= 0) close(dir);
+			if (file >= 0) close(file);
+			return failure ? VErr("symlinkcreate %s %s: %s", api, caseName, failure) : 0;
+		};
+		if (dir < 0 || file < 0) return finish("open fixtures");
+		const struct { const char* name; std::string target, path; int fd, error; } cases[] = {
+			{ "cwd", "file", base + "/created", AT_FDCWD, 0 },
+			{ "dirfd", "../file", "dirfd", dir, 0 },
+			{ "absolute", std::string(cwd) + "/file", absolute + "/absolute", legacy ? AT_FDCWD : -1, 0 },
+			{ "parent", "../file", base + "/alias/parent", AT_FDCWD, 0 },
+			{ "dangling", "missing", base + "/created-dangling", AT_FDCWD, 0 },
+			{ "existing-file", "missing", base + "/file", AT_FDCWD, EEXIST },
+			{ "existing-link", "missing", base + "/alias", AT_FDCWD, EEXIST },
+			{ "existing-dangling", "file", base + "/dangling", AT_FDCWD, EEXIST },
+			{ "missing-parent", "file", base + "/missing/new", AT_FDCWD, ENOENT },
+			{ "file-parent", "file", base + "/file/new", AT_FDCWD, ENOTDIR },
+			{ "invalid-fd", "file", "new", -1, EBADF },
+			{ "file-fd", "file", "new", file, ENOTDIR },
+			{ "empty-target", "", base + "/empty-target", AT_FDCWD, ENOENT },
+			{ "empty-path", "file", "", AT_FDCWD, ENOENT },
+		};
+		for (const auto& c : cases)
+		{
+			if (legacy && c.fd != AT_FDCWD) continue;
+			caseName = c.name;
+			errno = 0;
+			long rc;
+			#ifdef SYS_symlink
+			if (legacy) rc = syscall(SYS_symlink, c.target.c_str(), c.path.c_str());
+			else
+			#endif
+			if (libc) rc = symlinkat(c.target.c_str(), c.fd, c.path.c_str());
+			else rc = syscall(SYS_symlinkat, c.target.c_str(), c.fd, c.path.c_str());
+			if (rc != (c.error ? -1 : 0) || (c.error && errno != c.error))
+			{
+				VErr("symlinkcreate %s %s rc=%ld errno=%d want=%d", api, c.name, rc, errno, c.error);
+				return finish("return value/errno");
+			}
+			if (c.error) continue;
+			std::string path = c.fd == dir ? base + "/dir/" + c.path : c.path;
+			char content[UBA_TEST_MAX_PATH];
+			ssize_t len = readlink(path.c_str(), content, sizeof(content));
+			if (len != ssize_t(c.target.size()) || memcmp(content, c.target.data(), c.target.size())) return finish("readlink contents");
+			struct stat st;
+			if (lstat(path.c_str(), &st) || !S_ISLNK(st.st_mode) || st.st_size != len) return finish("lstat metadata");
+			if (strcmp(c.name, "dangling") == 0) continue;
+			int fd = open(path.c_str(), O_RDONLY);
+			if (fd < 0) return finish("open through link");
+			len = read(fd, content, sizeof(content)); close(fd);
+			if (len != 7 || memcmp(content, "payload", 7)) return finish("read through link");
+		}
+		return finish(nullptr);
+	}
+	#endif
 	if (VEq(arg,nL,"symlinkrep"))
 	{
 		// linkname,N,pattern — symlink to (pattern repeated N times). Tests long readlink targets.
@@ -704,6 +1223,217 @@ static int VRunVerb(const char* arg)
 		if (r < 0) return VErr("readlink %s", p);
 		buf[r] = 0;
 		return strcmp(buf, expect) == 0 ? 0 : VErr("readlink %s got=%s want=%s", p, buf, expect);
+	}
+	#if PLATFORM_LINUX
+	if (VEq(arg,nL,"existingwrite"))
+	{
+		char path[UBA_TEST_MAX_PATH], mode[16]; VSplit(v, path, sizeof(path), mode, sizeof(mode));
+		bool append = !strcmp(mode, "append"), truncate = !strcmp(mode, "truncate"), empty = !strcmp(mode, "empty");
+		bool writeOnly = append || !strcmp(mode, "wronly");
+		int flags = (writeOnly ? O_WRONLY : O_RDWR) | O_CREAT | O_CLOEXEC | (append ? O_APPEND : 0) | (truncate ? O_TRUNC : 0);
+		int fd = open(path, flags, 0644);
+		if (fd < 0) return VErr("existingwrite open %s", path);
+		auto fail = [&](const char* reason) { int error = VErr("existingwrite %s %s: %s", path, mode, reason); close(fd); return error; };
+		if (lseek(fd, 0, SEEK_CUR) != 0) return fail("initial offset");
+		if (!writeOnly)
+		{
+			char data[8];
+			ssize_t size = read(fd, data, sizeof(data));
+			if (empty || truncate ? size != 0 : size != 6 || memcmp(data, "012345", 6)) return fail("initial contents");
+		}
+		if (lseek(fd, 0, SEEK_SET) != 0 || write(fd, append ? "X" : "Z", 1) != 1) return fail("write");
+		if (close(fd)) return VErr("existingwrite close");
+		fd = open(path, O_RDONLY | O_CLOEXEC);
+		if (fd < 0) return VErr("existingwrite reopen");
+		char data[8]; ssize_t size = read(fd, data, sizeof(data));
+		const char* expected = append ? "012345X" : empty || truncate ? "Z" : "Z12345";
+		if (size != ssize_t(strlen(expected)) || memcmp(data, expected, size)) return fail("final contents");
+		return close(fd) == 0 ? 0 : VErr("existingwrite final close");
+	}
+	if (VEq(arg,nL,"xattr"))
+	{
+		char path[UBA_TEST_MAX_PATH], kind[16]; VSplit(v, path, sizeof(path), kind, sizeof(kind));
+		bool dangling = !strcmp(kind, "dangling"), link = dangling || !strcmp(kind, "symlink");
+		bool present = !strcmp(kind, "present") || (link && !dangling);
+		int fd = present ? open(path, O_RDONLY | O_CLOEXEC) : -1;
+		if (present && fd < 0) return VErr("xattr open %s", path);
+		char longName[257]; memset(longName, 'x', sizeof(longName)); longName[256] = 0;
+		const char* names[] = { "user.uba_missing", "system.posix_acl_access", "", longName };
+		for (int api = 0; api != (present ? 3 : 2); ++api)
+			for (int n = 0; n != 4; ++n)
+				for (size_t size : {size_t(0), size_t(8)})
+				{
+					char buffer[8]; memset(buffer, 'Z', sizeof(buffer));
+					errno = 0;
+					ssize_t result = api == 0 ? getxattr(path, names[n], size ? buffer : nullptr, size)
+						: api == 1 ? lgetxattr(path, names[n], size ? buffer : nullptr, size) : fgetxattr(fd, names[n], size ? buffer : nullptr, size);
+					int want = n >= 2 ? ERANGE : present || (dangling && api == 1) ? ENODATA : ENOENT;
+					// Linux filesystems may report unsupported ACLs on a symlink instead of absence.
+					bool unsupported = link && api == 1 && n == 1 && errno == EOPNOTSUPP;
+					if (result != -1 || (errno != want && !unsupported))
+					{
+						int error = VErr("xattr %s api=%d name=%d size=%zu got=%zd expected errno=%d", path, api, n, size, result, want);
+						if (fd >= 0) close(fd);
+						return error;
+					}
+					for (char c : buffer)
+						if (c != 'Z') { if (fd >= 0) close(fd); return VErr("xattr buffer changed"); }
+				}
+		if (fd >= 0) close(fd);
+		return 0;
+	}
+	if (VEq(arg,nL,"xattrkernel"))
+	{
+		// /proc remains kernel-backed, including after UBA-only chdir. Compare directly with syscalls.
+		if (chdir("/proc")) return VErr("xattrkernel chdir");
+		std::string padded = "/proc/";
+		for (int i = 0; i != 300; ++i) padded += "./";
+		padded += "self/cmdline";
+		std::string tooLong(4096, 'x');
+		for (const char* path : {"/proc/self/cmdline", "self/cmdline", "self/root/../proc/self/cmdline", padded.c_str(), tooLong.c_str()})
+			for (int api = 0; api != 2; ++api)
+			{
+				const char* absolute = path == tooLong.c_str() ? path : "/proc/self/cmdline";
+				errno = 0; long expected = syscall(api ? SYS_lgetxattr : SYS_getxattr, absolute, "user.uba_missing", nullptr, 0);
+				int error = errno;
+				errno = 0; ssize_t result = api ? lgetxattr(path, "user.uba_missing", nullptr, 0) : getxattr(path, "user.uba_missing", nullptr, 0);
+				if (result != expected || errno != error) return VErr("xattrkernel %s api=%d expected=%ld errno=%d", path, api, expected, error);
+			}
+		for (int flags : {O_RDONLY, O_PATH})
+		{
+			int fd = open("/proc/self/cmdline", flags | O_CLOEXEC);
+			if (fd < 0) return VErr("xattrkernel open");
+			errno = 0; long expected = syscall(SYS_fgetxattr, fd, "user.uba_missing", nullptr, 0);
+			int error = errno;
+			errno = 0; ssize_t result = fgetxattr(fd, "user.uba_missing", nullptr, 0);
+			bool match = result == expected && errno == error;
+			close(fd);
+			if (!match) return VErr("xattrkernel fd flags=%d", flags);
+		}
+		return fgetxattr(-1, "user.uba_missing", nullptr, 0) == -1 && errno == EBADF ? 0 : VErr("xattrkernel invalid fd");
+	}
+	if (VEq(arg,nL,"readlinkatproc"))
+	{
+		char expected[256] = {};
+		ssize_t length = readlink("/proc/self/ns/mnt", expected, sizeof(expected));
+		if (length <= 0) return VErr("readlinkatproc reference");
+		int fd = -1;
+		const char* prefix = "/proc/";
+		if (!strcmp(v, "cwd"))
+		{
+			if (chdir("/proc")) return VErr("readlinkatproc chdir");
+			fd = AT_FDCWD;
+			prefix = "";
+		}
+		else if (strcmp(v, "absolute"))
+		{
+			bool root = !strcmp(v, "rootfd");
+			fd = open(root ? "/" : "/proc", O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+			if (fd < 0) return VErr("readlinkatproc open");
+			prefix = root ? "proc/" : "";
+		}
+		auto fail = [&](const char* path, ssize_t result) { if (fd >= 0) close(fd); return VErr("readlinkatproc %s: %s returned %zd", v, path, result); };
+		const char* leaves[] = { "self/ns/mnt", "self/cmdline", "self/uba_missing_readlink", "self/root/../proc/self/ns/mnt" };
+		for (int i = 0; i != 4; ++i)
+			for (size_t size : {size_t(0), size_t(1), size_t(4), sizeof(expected)})
+				for (bool fortified : {false, true})
+				{
+					char path[128], buffer[256];
+					snprintf(path, sizeof(path), "%s%s", prefix, leaves[i]);
+					memset(buffer, 'Z', sizeof(buffer));
+					ssize_t result = fortified ? __readlinkat_chk(fd, path, buffer, size, sizeof(buffer)) : readlinkat(fd, path, buffer, size);
+					size_t count = 0;
+					if (!size || i == 1 || i == 2)
+					{
+						int error = !size || i == 1 ? EINVAL : ENOENT;
+						if (result != -1 || errno != error) return fail(path, result);
+					}
+					else
+					{
+						count = size < size_t(length) ? size : size_t(length);
+						if (result != ssize_t(count) || memcmp(buffer, expected, count)) return fail(path, result);
+					}
+					for (size_t j = count; j != sizeof(buffer); ++j)
+						if (buffer[j] != 'Z') return fail(path, result);
+				}
+		if (fd >= 0) close(fd);
+		return 0;
+	}
+	if (VEq(arg,nL,"procfdlink"))
+	{
+		int fd = open(v, O_RDONLY | O_CLOEXEC);
+		if (fd < 0) return VErr("procfdlink open %s", v);
+		auto fail = [&](const char* reason) { close(fd); return VErr("procfdlink %s: %s", v, reason); };
+		char cwd[1024], expected[2048];
+		if (!getcwd(cwd, sizeof(cwd))) return fail("getcwd");
+		snprintf(expected, sizeof(expected), "%s/%s", cwd, v);
+		char paths[7][64];
+		snprintf(paths[0], sizeof(paths[0]), "/proc/self/fd/%d", fd);
+		snprintf(paths[1], sizeof(paths[1]), "/proc/self/fd/0%d", fd);
+		snprintf(paths[2], sizeof(paths[2]), "/proc/self/fd/+%d", fd);
+		snprintf(paths[3], sizeof(paths[3]), "/proc/self/fd/%dx", fd);
+		snprintf(paths[4], sizeof(paths[4]), "/proc/self/fd/%llu", (unsigned long long)fd + (1ull << 32));
+		strcpy(paths[5], "/proc/self/fd/2147483648");
+		strcpy(paths[6], "/proc/self/fd/-1");
+		for (int i = 0; i != 7; ++i)
+			for (int at = 0; at != 2; ++at)
+			{
+				char buffer[2048];
+				ssize_t size = at ? readlinkat(AT_FDCWD, paths[i], buffer, sizeof(buffer)) : readlink(paths[i], buffer, sizeof(buffer));
+				if (i ? size != -1 || errno != ENOENT : size != ssize_t(strlen(expected)) || memcmp(buffer, expected, strlen(expected)))
+					return fail(paths[i]);
+			}
+		return close(fd) == 0 ? 0 : VErr("procfdlink close");
+	}
+	if (VEq(arg,nL,"readlinkchk"))
+	{
+		char path[UBA_TEST_MAX_PATH], expected[UBA_TEST_MAX_PATH];
+		VSplit(v, path, sizeof(path), expected, sizeof(expected));
+		int fd = open(".", O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+		if (fd < 0) return VErr("readlinkchk open directory");
+		auto fail = [&](const char* reason) { close(fd); return VErr("readlinkchk %s: %s", path, reason); };
+		char buffer[UBA_TEST_MAX_PATH];
+		size_t sizes[] = { sizeof(buffer), 4, 0 };
+		for (size_t size : sizes)
+			for (int at = 0; at != 2; ++at)
+			{
+				memset(buffer, 'Z', sizeof(buffer));
+				ssize_t result = at ? __readlinkat_chk(fd, path, buffer, size, sizeof(buffer))
+					: __readlink_chk(path, buffer, size, sizeof(buffer));
+				size_t want = strlen(expected) < size ? strlen(expected) : size;
+				if (!size)
+				{
+					if (result != -1 || errno != EINVAL) return fail("zero size must fail with EINVAL");
+				}
+				else if (result != ssize_t(want) || memcmp(buffer, expected, want))
+					return fail("incorrect link contents or length");
+				for (size_t i = want; i != sizeof(buffer); ++i)
+					if (buffer[i] != 'Z') return fail("unexpected terminator or overwrite");
+			}
+		close(fd);
+		return 0;
+	}
+	#endif
+	if (VEq(arg,nL,"realpath"))
+	{
+		char path[UBA_TEST_MAX_PATH], expected[UBA_TEST_MAX_PATH];
+		VSplit(v, path, sizeof(path), expected, sizeof(expected));
+		if (expected[0] != '/')
+		{
+			char cwd[UBA_TEST_MAX_PATH];
+			if (!getcwd(cwd, sizeof(cwd))) return VErr("realpath getcwd");
+			char relative[UBA_TEST_MAX_PATH]; strcpy(relative, expected);
+			snprintf(expected, sizeof(expected), "%s/%s", cwd, relative);
+		}
+		for (bool allocate : {false, true})
+		{
+			char buffer[UBA_TEST_MAX_PATH];
+			char* result = realpath(path, allocate ? nullptr : buffer);
+			int error = !result || strcmp(result, expected) ? VErr("realpath %s got %s, expected %s", path, result ? result : "(null)", expected) : 0;
+			if (allocate) free(result);
+			if (error) return error;
+		}
+		return 0;
 	}
 	// readlink MUST fail with the named errno. IsVfsParentDir synthesized dirs must return EINVAL for `readlink -f`.
 	if (VEq(arg,nL,"readlinkerr"))
@@ -837,6 +1567,17 @@ static int VRunVerb(const char* arg)
 		return 0;
 	}
 	if (VEq(arg,nL,"bindmount")) { char s[512],d[512]; VSplit(v,s,512,d,512); return mount(s, d, nullptr, MS_BIND, nullptr) == 0 ? 0 : VErr("bindmount %s,%s", s, d); }
+	if (VEq(arg,nL,"fchdirroot"))
+	{
+		// Keep the descriptor across the root binding to test an exact reverse-root match.
+		int fd = open(v, O_RDONLY | O_DIRECTORY);
+		if (fd < 0) return VErr("fchdirroot open %s", v);
+		int rc = mount(v, "/", nullptr, MS_BIND, nullptr);
+		if (rc == 0) rc = fchdir(fd);
+		int error = errno;
+		close(fd);
+		return rc == 0 ? 0 : VErr("fchdirroot %s errno=%d", v, error);
+	}
 	if (VEq(arg,nL,"umount"))    { return umount(v) == 0 ? 0 : VErr("umount %s", v); }
 	if (VEq(arg,nL,"umount2"))   { char p[512],fs[16]; VSplit(v,p,512,fs,16); return umount2(p, atoi(fs)) == 0 ? 0 : VErr("umount2 %s,%s", p, fs); }
 	if (VEq(arg,nL,"pivot"))     { char nr[512],po[512]; VSplit(v,nr,512,po,512); return pivot_root(nr, po) == 0 ? 0 : VErr("pivot %s,%s", nr, po); }
@@ -976,6 +1717,12 @@ static int VRunVerb(const char* arg)
 // UbaTestSession.h
 int main(int argc, char* argv[])
 {
+	// Native fixture for watchdog tests that need a real exec environment without detours.
+	if (argc == 2 && strcmp(argv[1], "-orphanwait") == 0)
+	{
+		sleep(30);
+		return 0;
+	}
 	bool runningRemote = false;
 	char* tmp = getenv("UBA_REMOTE");
 	if (tmp && tmp[0] == '1')
@@ -1228,6 +1975,24 @@ int main(int argc, char* argv[])
 			return -6;
 		pclose(file);
 		return 0;
+	}
+	else if (strncmp(argv[1], "-visibilityReuse=", 17) == 0)
+	{
+		using NextProcess = bool(unsigned int, char*, unsigned int);
+		auto requestNext = (NextProcess*)dlsym(RTLD_DEFAULT, "UbaRequestNextProcess");
+		return RunVisibilityReuse(argv[1], requestNext, VRunVerb);
+	}
+	else if (strncmp(argv[1], "-requestNextOnce=", 17) == 0)
+	{
+		using NextProcess = bool(unsigned int, char*, unsigned int);
+		auto requestNext = (NextProcess*)dlsym(RTLD_DEFAULT, "UbaRequestNextProcess");
+		return RunRequestNextOnce(argv[1], requestNext, VRunVerb);
+	}
+	else if (strncmp(argv[1], "-reuseAny=", 10) == 0)
+	{
+		using NextProcess = bool(unsigned int, char*, unsigned int);
+		auto requestNext = (NextProcess*)dlsym(RTLD_DEFAULT, "UbaRequestNextProcess");
+		return RunReuseAny(argv[1], requestNext, VRunVerb);
 	}
 	else if (strncmp(argv[1], "-file=", 6) == 0)
 	{

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "STransformGizmoNumericalUIOverlay.h"
 
@@ -116,9 +117,9 @@ SNumericEntryBox<double>::FArguments STransformGizmoNumericalUIOverlay::CreateCo
 {
 	// Can be indexed via ComponentIndex:
 	const EAxisList::Type Axes[3] {
-		EAxisList::X,
-		EAxisList::Y,
-		EAxisList::Z
+		EAxisList::Forward,
+		EAxisList::Left,
+		EAxisList::Up
 	};
 
 	SNumericEntryBox<double>::FArguments Args;
@@ -330,31 +331,29 @@ TSharedRef<SWidget> STransformGizmoNumericalUIOverlay::CreateWidgetForGizmo(ETra
 			.ColorAndOpacity(FSlateColor::UseForeground())
 		];
 
-		bool bHaveXComponent = (GizmoElements & ETransformGizmoSubElements::TranslateAxisX) != ETransformGizmoSubElements::None
+		bool bHaveComponent[3];
+		bHaveComponent[0] = (GizmoElements & ETransformGizmoSubElements::TranslateAxisX) != ETransformGizmoSubElements::None
 			|| (GizmoElements & ETransformGizmoSubElements::TranslatePlaneXY) != ETransformGizmoSubElements::None
 			|| (GizmoElements & ETransformGizmoSubElements::TranslatePlaneXZ) != ETransformGizmoSubElements::None
 			|| (GizmoElements & ETransformGizmoSubElements::FreeTranslate) != ETransformGizmoSubElements::None;
-		bool bHaveYComponent = (GizmoElements & ETransformGizmoSubElements::TranslateAxisY) != ETransformGizmoSubElements::None
+		bHaveComponent[1] = (GizmoElements & ETransformGizmoSubElements::TranslateAxisY) != ETransformGizmoSubElements::None
 			|| (GizmoElements & ETransformGizmoSubElements::TranslatePlaneXY) != ETransformGizmoSubElements::None
 			|| (GizmoElements & ETransformGizmoSubElements::TranslatePlaneYZ) != ETransformGizmoSubElements::None
 			|| (GizmoElements & ETransformGizmoSubElements::FreeTranslate) != ETransformGizmoSubElements::None;
-		bool bHaveZComponent = (GizmoElements & ETransformGizmoSubElements::TranslateAxisZ) != ETransformGizmoSubElements::None
+		bHaveComponent[2] = (GizmoElements & ETransformGizmoSubElements::TranslateAxisZ) != ETransformGizmoSubElements::None
 			|| (GizmoElements & ETransformGizmoSubElements::TranslatePlaneXZ) != ETransformGizmoSubElements::None
 			|| (GizmoElements & ETransformGizmoSubElements::TranslatePlaneYZ) != ETransformGizmoSubElements::None
 			|| (GizmoElements & ETransformGizmoSubElements::FreeTranslate) != ETransformGizmoSubElements::None;
 
-		Row->AddSlot()
-		[
-			CreateTranslationComponent(0, bHaveXComponent)
-		];
-		Row->AddSlot()
-		[
-			CreateTranslationComponent(1, bHaveYComponent)
-		];
-		Row->AddSlot()
-		[
-			CreateTranslationComponent(2, bHaveZComponent)
-		];
+		const FIntVector4 TranslateSwizzle = AxisDisplayInfo::GetTransformAxisSwizzle();
+		for (int32 i = 0; i < 3; ++i)
+		{
+			const int32 ComponentIndex = TranslateSwizzle[i];
+			Row->AddSlot()
+			[
+				CreateTranslationComponent(ComponentIndex, bHaveComponent[ComponentIndex])
+			];
+		}
 	}
 
 	// Add rotate row
@@ -378,25 +377,23 @@ TSharedRef<SWidget> STransformGizmoNumericalUIOverlay::CreateWidgetForGizmo(ETra
 			.ColorAndOpacity(FSlateColor::UseForeground())
 		];
 
-		bool bHaveXComponent = (GizmoElements & ETransformGizmoSubElements::RotateAxisX) != ETransformGizmoSubElements::None
+		bool bHaveRotComponent[3];
+		bHaveRotComponent[0] = (GizmoElements & ETransformGizmoSubElements::RotateAxisX) != ETransformGizmoSubElements::None
 			|| (GizmoElements & ETransformGizmoSubElements::FreeRotate) != ETransformGizmoSubElements::None;
-		bool bHaveYComponent = (GizmoElements & ETransformGizmoSubElements::RotateAxisY) != ETransformGizmoSubElements::None
+		bHaveRotComponent[1] = (GizmoElements & ETransformGizmoSubElements::RotateAxisY) != ETransformGizmoSubElements::None
 			|| (GizmoElements & ETransformGizmoSubElements::FreeRotate) != ETransformGizmoSubElements::None;
-		bool bHaveZComponent = (GizmoElements & ETransformGizmoSubElements::RotateAxisZ) != ETransformGizmoSubElements::None
+		bHaveRotComponent[2] = (GizmoElements & ETransformGizmoSubElements::RotateAxisZ) != ETransformGizmoSubElements::None
 			|| (GizmoElements & ETransformGizmoSubElements::FreeRotate) != ETransformGizmoSubElements::None;
 
-		Row->AddSlot()
-		[
-			CreateRotationComponent(0, bHaveXComponent)
-		];
-		Row->AddSlot()
-		[
-			CreateRotationComponent(1, bHaveYComponent)
-		];
-		Row->AddSlot()
-		[
-			CreateRotationComponent(2, bHaveZComponent)
-		];
+		const FIntVector4 RotateSwizzle = AxisDisplayInfo::GetTransformAxisSwizzle();
+		for (int32 i = 0; i < 3; ++i)
+		{
+			const int32 ComponentIndex = RotateSwizzle[i];
+			Row->AddSlot()
+			[
+				CreateRotationComponent(ComponentIndex, bHaveRotComponent[ComponentIndex])
+			];
+		}
 	}
 
 	// Scale row
@@ -421,32 +418,30 @@ TSharedRef<SWidget> STransformGizmoNumericalUIOverlay::CreateWidgetForGizmo(ETra
 			.ColorAndOpacity(FSlateColor::UseForeground())
 		];
 
-		bool bHaveXComponent = (GizmoElements & ETransformGizmoSubElements::ScaleAxisX) != ETransformGizmoSubElements::None
+		bool bHaveScaleComponent[3];
+		bHaveScaleComponent[0] = (GizmoElements & ETransformGizmoSubElements::ScaleAxisX) != ETransformGizmoSubElements::None
 			|| (GizmoElements & ETransformGizmoSubElements::ScalePlaneXY) != ETransformGizmoSubElements::None
 			|| (GizmoElements & ETransformGizmoSubElements::ScalePlaneXZ) != ETransformGizmoSubElements::None
 			// Alternatively, create this component if the only scaling we have is uniform
 			|| ((GizmoElements & ETransformGizmoSubElements::ScaleUniform) != ETransformGizmoSubElements::None
 				&& (GizmoElements & ETransformGizmoSubElements::ScaleAllAxes) == ETransformGizmoSubElements::None
 				&& (GizmoElements & ETransformGizmoSubElements::ScaleAllPlanes) == ETransformGizmoSubElements::None);
-		bool bHaveYComponent = (GizmoElements & ETransformGizmoSubElements::ScaleAxisY) != ETransformGizmoSubElements::None
+		bHaveScaleComponent[1] = (GizmoElements & ETransformGizmoSubElements::ScaleAxisY) != ETransformGizmoSubElements::None
 			|| (GizmoElements & ETransformGizmoSubElements::ScalePlaneXY) != ETransformGizmoSubElements::None
 			|| (GizmoElements & ETransformGizmoSubElements::ScalePlaneYZ) != ETransformGizmoSubElements::None;
-		bool bHaveZComponent = (GizmoElements & ETransformGizmoSubElements::ScaleAxisZ) != ETransformGizmoSubElements::None
+		bHaveScaleComponent[2] = (GizmoElements & ETransformGizmoSubElements::ScaleAxisZ) != ETransformGizmoSubElements::None
 			|| (GizmoElements & ETransformGizmoSubElements::ScalePlaneXZ) != ETransformGizmoSubElements::None
 			|| (GizmoElements & ETransformGizmoSubElements::ScalePlaneYZ) != ETransformGizmoSubElements::None;
 
-		Row->AddSlot()
-		[
-			CreateScaleComponent(0, bHaveXComponent)
-		];
-		Row->AddSlot()
-		[
-			CreateScaleComponent(1, bHaveYComponent)
-		];
-		Row->AddSlot()
-		[
-			CreateScaleComponent(2, bHaveZComponent)
-		];
+		const FIntVector4 ScaleSwizzle = AxisDisplayInfo::GetTransformAxisSwizzle();
+		for (int32 i = 0; i < 3; ++i)
+		{
+			const int32 ComponentIndex = ScaleSwizzle[i];
+			Row->AddSlot()
+			[
+				CreateScaleComponent(ComponentIndex, bHaveScaleComponent[ComponentIndex])
+			];
+		}
 	}
 
 	return WidgetToReturn;

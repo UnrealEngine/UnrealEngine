@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 #pragma once
 
 #include "Chaos/Evolution/SolverBody.h"
@@ -54,6 +55,13 @@ namespace Chaos
 		{
 			SolverBodies.Reset();
 			Particles.Reset(MaxBodies);
+			// fast body binding (p.Chaos.Solver.FastBodyBinding): forget the direct-table bindings of the last tick (only the
+			// slots that were set, so the table itself is never cleared or reallocated).
+			for (const int32 BoundIdx : BoundUniqueIdx)
+			{
+				UniqueIdxToIndex[BoundIdx] = INDEX_NONE;
+			}
+			BoundUniqueIdx.Reset();
 			ParticleToIndexMap.Reset();
 			bLocked = false;
 		}
@@ -93,7 +101,14 @@ namespace Chaos
 		// (or as close as we can get, given most constraints access 2 bodies so there is no perfect order)
 		// NOTE: This does not populate the solver body with any data from the particle - we must also call
 		// GatherInput for that to happen (GatherInput is highly parallizable but FindOrAdd is not)
-		FSolverBody* FindOrAdd(FGenericParticleHandle InParticle);
+		// Exported, so a project's constraint container can bind its own solver bodies
+		CHAOS_API FSolverBody* FindOrAdd(FGenericParticleHandle InParticle);
+
+		// parallel body binding (p.Chaos.Solver.ParallelBodyBindingMin): FindOrAdd of every particle in order, with the same results
+		// and the same solver body order as calling FindOrAdd on each in turn; the particle reads (solver body cookie, dynamic and
+		// awake, UniqueIdx) run in parallel first, so the serial pass touches only flat arrays and direct tables.
+		// Requires p.Chaos.Solver.FastBodyBinding (the non-dynamic table).
+		void FindOrAddBatch(const TArrayView<FGeometryParticleHandle* const> InParticles, TArray<FSolverBody*>& OutBodies);
 
 		// Collect all the data we need from the particles represented by our SolverBodies
 		void GatherInput(const FReal Dt, const int32 BeginIndex, const int32 EndIndex);
@@ -123,6 +138,8 @@ namespace Chaos
 			Dest.SolverBodies = SolverBodies;
 			Dest.Particles = Particles;
 			Dest.ParticleToIndexMap = ParticleToIndexMap;
+			Dest.UniqueIdxToIndex = UniqueIdxToIndex;
+			Dest.BoundUniqueIdx = BoundUniqueIdx;
 			Dest.bLocked = bLocked;
 		}
 
@@ -139,6 +156,21 @@ namespace Chaos
 		// Dynamic bodies are not in this map - the particle stores its index in this case because
 		// dynamic bodies can only be in one island whereas non-dynamics may be const-referenced in many.
 		TMap<FGenericParticleHandle, int32> ParticleToIndexMap;
+
+		// fast body binding (p.Chaos.Solver.FastBodyBinding): the same lookup as ParticleToIndexMap for non-dynamic (and sleeping)
+		// particles, as a direct table indexed by the particle's UniqueIdx (INDEX_NONE = not in this container this tick), and the
+		// slots set this tick, cleared in Reset. Per container, so a kinematic shared by several island groups has one slot per
+		// group, as it had one map entry per group.
+		TArray<int32> UniqueIdxToIndex;
+		TArray<int32> BoundUniqueIdx;
+
+		// parallel body binding: FindOrAddBatch's per-particle reads, and its direct table of the dynamic particles added in one batch
+		// (cleared at the end of each batch).
+		TArray<int32> BatchCookie;
+		TArray<int32> BatchUniqueIdx;
+		TArray<uint8> BatchDynamic;
+		TArray<int32> BatchDynamicIndex;
+		TArray<int32> BatchDynamicBound;
 
 		// To trap incorrect use of the solve bodies. We do not support adding bodies once we have started
 		// to call GatherInput because GatherInput is parallelized but FindOrAdd is not

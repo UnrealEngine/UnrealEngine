@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Components/SplineComponent.h"
 #include "Curves/Splines/TangentSpline.h"
@@ -20,10 +21,12 @@
 #include "LocalVertexFactory.h"
 #include "SceneInterface.h"
 #include "Materials/Material.h"
+#include "Materials/MaterialInstanceDynamic.h"
 #include "DynamicMeshBuilder.h"
 #include "StaticMeshResources.h"
 #include "Misc/TransactionObjectEvent.h"
 #include "UObject/ICookInfo.h"
+#include "UObject/UObjectIterator.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(SplineComponent)
 
@@ -49,11 +52,25 @@ FAutoConsoleVariableRef CVarUseSplineCurves(
 	TEXT("When true, SplineCurves is the authoritative backing data.")
 );
 
-bool GValidateOnChange = false;
-FAutoConsoleVariableRef CVarValidateOnChange(
-	TEXT("SplineComponent.ValidateOnChange"),
-	GValidateOnChange,
-	TEXT("When true, the non-authoritative backing data is validated against the authoritative backing data when changing any data.")
+bool GValidateConsistencyOnChange = false;
+FAutoConsoleVariableRef CVarValidateConsistencyOnChange(
+	TEXT("SplineComponent.ValidateConsistencyOnChange"),
+	GValidateConsistencyOnChange,
+	TEXT("When true, cross-structure consistency between FSplineCurves and FTangentSpline is validated after every mutation.")
+);
+
+bool GValidatePointCountOnChange = true;
+FAutoConsoleVariableRef CVarValidatePointCountOnChange(
+	TEXT("SplineComponent.ValidatePointCountOnChange"),
+	GValidatePointCountOnChange,
+	TEXT("When true, validates that Position, Rotation, and Scale point counts match after every mutation. Disable to hotfix if causing issues.")
+);
+
+bool GValidateMonotonicityOnChange = false;
+FAutoConsoleVariableRef CVarValidateMonotonicityOnChange(
+	TEXT("SplineComponent.ValidateMonotonicityOnChange"),
+	GValidateMonotonicityOnChange,
+	TEXT("When true, validates that Position input keys are strictly ascending after every mutation.")
 );
 
 bool GValidateOnLoad = false;
@@ -135,6 +152,34 @@ bool ShouldUseSplineCurvesStatic()
 	return GUseSplineCurves || FSpline::GetDefaultImplementation() != UE::Spline::ESplineType::Tangent;
 }
 
+#if WITH_EDITOR
+static void MarkAllSplineComponentsRenderStateDirty()
+{
+	for (TObjectIterator<USplineComponent> It; It; ++It)
+	{
+		if (IsValid(*It) && It->IsRegistered())
+		{
+			It->MarkRenderStateDirty();
+		}
+	}
+}
+
+/** Spline line thickness is baked into the mesh proxy at build time, so rebuild all spline proxies when that editor preference changes. */
+static void EnsureViewportSettingChangedHookRegistered()
+{
+	static FDelegateHandle Handle;
+	if (!Handle.IsValid())
+	{
+		Handle = GetMutableDefault<ULevelEditorViewportSettings>()->OnSettingChanged().AddLambda([](FName PropertyName)
+		{
+			if (PropertyName == GET_MEMBER_NAME_CHECKED(ULevelEditorViewportSettings, SplineLineThicknessAdjustment) || PropertyName.IsNone())
+			{
+				MarkAllSplineComponentsRenderStateDirty();
+			}
+		});
+	}
+}
+#endif
 }
 
 USplineMetadata::USplineMetadata(const FObjectInitializer& ObjectInitializer)
@@ -142,7 +187,7 @@ USplineMetadata::USplineMetadata(const FObjectInitializer& ObjectInitializer)
 {
 }
 
-bool USplineComponent::Validate() const
+bool USplineComponent::ValidateConsistency() const
 {
 	if (Spline.GetCurrentImplementation() != UE::Spline::ESplineType::Tangent)
 	{
@@ -310,6 +355,87 @@ bool USplineComponent::Validate() const
 	return bValid;
 }
 
+bool USplineComponent::ValidateNumPoints() const
+{
+#if WITH_EDITOR
+	// Belt-and-suspenders: ensure the owner name is stamped before any validator fires a warning.
+	const_cast<USplineComponent*>(this)->StampDebugOwnerName();
+#endif
+
+	bool bValid = true;
+
+	if (ShouldUseSplineCurves())
+	{
+		bValid = WarninglessSplineCurves().ValidateRotScale();
+	}
+	else if (Spline.GetCurrentImplementation() == UE::Spline::ESplineType::Tangent)
+	{
+		if (const FTangentSpline* TangentSpline = Spline.Get<UE::Spline::ESplineType::Tangent>())
+		{
+			bValid = TangentSpline->ValidateRotScale(/*bValidateParameterMapping=*/false) && bValid;
+		}
+	}
+
+	return bValid;
+}
+
+bool USplineComponent::ValidateMonotonicity() const
+{
+#if WITH_EDITOR
+	// Belt-and-suspenders: ensure the owner name is stamped before any validator fires a warning.
+	const_cast<USplineComponent*>(this)->StampDebugOwnerName();
+#endif
+
+	bool bValid = true;
+
+	if (ShouldUseSplineCurves())
+	{
+		bValid = WarninglessSplineCurves().ValidateMonotonicity();
+	}
+	else if (Spline.GetCurrentImplementation() == UE::Spline::ESplineType::Tangent)
+	{
+		if (const FTangentSpline* TangentSpline = Spline.Get<UE::Spline::ESplineType::Tangent>())
+		{
+			const int32 NumPoints = TangentSpline->GetNumberOfPoints();
+			for (int32 Index = 1; Index < NumPoints; Index++)
+			{
+				const float Prev = TangentSpline->GetParameterAtIndex(Index - 1);
+				const float Curr = TangentSpline->GetParameterAtIndex(Index);
+				if (Prev >= Curr)
+				{
+					UE_LOGF(LogSplineComponent, Warning, "%ls: FTangentSpline knot vector not strictly ascending at index %d (%f >= %f)",
+						*GetPathName(), Index, Prev, Curr);
+					bValid = false;
+				}
+			}
+		}
+	}
+
+	return bValid;
+}
+
+void USplineComponent::PostSplineChanged()
+{
+#if WITH_EDITOR
+	if (UE::SplineComponent::GValidatePointCountOnChange)
+	{
+		ValidateNumPoints();
+	}
+
+	if (UE::SplineComponent::GValidateMonotonicityOnChange)
+	{
+		ValidateMonotonicity();
+	}
+
+	if (UE::SplineComponent::GValidateConsistencyOnChange)
+	{
+		ValidateConsistency();
+	}
+#endif
+
+	OnSplineChanged.Broadcast();
+}
+
 FName USplineComponent::GetSplinePropertyName()
 {
 	if (UE::SplineComponent::ShouldUseSplineCurvesStatic())
@@ -404,11 +530,6 @@ void USplineComponent::ResetToDefault()
 	bShouldVisualizeScale = false;
 	ScaleVisualizationWidth = 30.0f;
 #endif
-
-	if (UE::SplineComponent::GValidateOnChange)
-	{
-		Validate();
-	}
 }
 
 bool USplineComponent::CanResetToDefault() const
@@ -421,8 +542,23 @@ FSpline USplineComponent::GetDefaultSpline()
 	return StaticClass()->GetDefaultObject<USplineComponent>()->Spline;
 }
 
+#if WITH_EDITOR
+void USplineComponent::StampDebugOwnerName()
+{
+	const FString PathName = GetPathName();
+	WarninglessSplineCurves().SetDebugOwnerName(PathName);
+	if (FTangentSpline* TangentSpline = Spline.Get<UE::Spline::ESplineType::Tangent>())
+	{
+		TangentSpline->SetDebugOwnerName(PathName);
+	}
+}
+#endif
+
 void USplineComponent::SetDefaultSpline()
 {
+	// This lets us make assumptions about default implementation state of FSpline regardless of
+	// the value of `Spline.Implementation` which dictates the default implementation. This is important
+	// for Serialize and UpdateSpline logic.
 	if (UE::SplineComponent::GUseSplineCurves)
 	{
 		Spline = FSpline(UE::Spline::ESplineType::Unimplemented);
@@ -456,12 +592,7 @@ void USplineComponent::SetDefaultSpline()
 		TangentSpline->AddPoint(FSplinePoint(EndParam, EndPoint));
 	}
 
-	OnSplineChanged.Broadcast();
-
-	if (UE::SplineComponent::GValidateOnChange)
-	{
-		Validate();
-	}
+	PostSplineChanged();
 }
 
 void USplineComponent::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
@@ -510,6 +641,12 @@ void USplineComponent::Serialize(FArchive& Ar)
 	
 	Super::Serialize(Ar);
 
+#if WITH_EDITOR
+	// Stamp the owning pathname into SplineCurves / FTangentSpline so any warnings fired by the
+	// load-time fixups below (Synchronize, Reparameterize, UpdateSpline) can identify the asset.
+	StampDebugOwnerName();
+#endif
+
 	Ar.UsingCustomVersion(FEditorObjectVersion::GUID);
 	Ar.UsingCustomVersion(FFortniteMainBranchObjectVersion::GUID);
 
@@ -534,6 +671,7 @@ void USplineComponent::Serialize(FArchive& Ar)
 		if (Spline.GetPreviousImplementation() == UE::Spline::ESplineType::Unimplemented && !UE::SplineComponent::GUseSplineCurves)
 		{
 			Spline = WarninglessSplineCurves();
+			StampDebugOwnerName();
 			bHasSynchronized = true;
 		}
 #endif
@@ -545,12 +683,15 @@ void USplineComponent::Serialize(FArchive& Ar)
 			case ELastAuthority::Unset:	// Intentional fallthrough - at the time this property was added, the authority had been Spline for some time.
 			case ELastAuthority::Spline:
 				UE_LOGF(LogSplineComponent, Display, "Populating SplineCurves from Spline...")
-					WarninglessSplineCurves() = FSplineCurves::FromSplineInterface(Spline);
+				WarninglessSplineCurves() = FSplineCurves::FromSplineInterface(Spline);
+#if WITH_EDITOR
+				StampDebugOwnerName();
+#endif
 				break;
 
 			case ELastAuthority::SplineCurves:
 				UE_LOGF(LogSplineComponent, Display, "Populating Spline from SplineCurves...")
-					SetSpline(WarninglessSplineCurves());
+				SetSpline(WarninglessSplineCurves());
 				break;
 			}
 
@@ -597,14 +738,14 @@ void USplineComponent::Serialize(FArchive& Ar)
 		if (!bHasSynchronized
 			&& UE::SplineComponent::GSynchronizeOnLoad
 			&& Spline.GetCurrentImplementation() == UE::Spline::ESplineType::Tangent
-			&& !Validate())
+			&& !ValidateConsistency())
 		{
 			UE_LOGF(LogSplineComponent, Display, "Internally inconsistent SplineComponent (%ls) at load time!", *GetPathName())
 
 			Synchronize();
-			
+
 			// see if we got it right...
-			if (!Validate())
+			if (!ValidateConsistency())
 			{
 				UE_LOGF(LogSplineComponent, Warning, "Internally inconsistent SplineComponent (%ls) after synchronization on load!", *GetPathName())
 			}
@@ -613,7 +754,7 @@ void USplineComponent::Serialize(FArchive& Ar)
 				UE_LOGF(LogSplineComponent, Display, "Successfully synchronized SplineComponent (%ls) on load.", *GetPathName())
 			}
 		}
-		else if (UE::SplineComponent::GValidateOnLoad && Spline.GetCurrentImplementation() == UE::Spline::ESplineType::Tangent && !Validate())
+		else if (UE::SplineComponent::GValidateOnLoad && Spline.GetCurrentImplementation() == UE::Spline::ESplineType::Tangent && !ValidateConsistency())
 		{
 			UE_LOGF(LogSplineComponent, Warning, "Internally inconsistent spline data at load time!")
 		}
@@ -622,7 +763,7 @@ void USplineComponent::Serialize(FArchive& Ar)
 
 	if (Ar.IsSaving())
 	{
-		if (UE::SplineComponent::GValidateOnSave && !Validate())
+		if (UE::SplineComponent::GValidateOnSave && !ValidateConsistency())
 		{
 			UE_LOGF(LogSplineComponent, Display, "Internally inconsistent spline data at save time!")
 		}
@@ -669,9 +810,38 @@ void USplineComponent::Serialize(FArchive& Ar)
 	}
 }
 
-void USplineComponent::PostLoad()
+void USplineComponent::PostEditImport()
 {
-	Super::PostLoad();
+	Super::PostEditImport();
+
+#if WITH_EDITOR
+	// This implies the spline is in a default state. This is analagous to the
+	// logic we use to deterministically set the implementation state in SetDefaultSpline.
+	if (Spline.GetPreviousImplementation() == UE::Spline::ESplineType::Unimplemented)
+	{
+		Spline = FSpline(UE::SplineComponent::GUseSplineCurves
+			? UE::Spline::ESplineType::Unimplemented
+			: UE::Spline::ESplineType::Tangent);
+	}
+
+	// Imported without FSpline data (pre-FSpline source, or rejected by the version gate in
+	// FSpline::ImportTextItem), but the environment has an FSpline implementation. Must populate here
+	// rather than defer — once the user saves, PreviousImpl gets overwritten and this signal is lost.
+	const bool bLoadedWithoutFSplineData =
+		Spline.GetPreviousImplementation() == UE::Spline::ESplineType::Unimplemented &&
+		Spline.GetCurrentImplementation() != UE::Spline::ESplineType::Unimplemented;
+
+	// CVar configuration requires Spline to be authoritative, but it's not in a Tangent state. Force
+	// it to a usable state now rather than relying on a later UpdateSpline.
+	const bool bSplineShouldBeAuthoritative =
+		!UE::SplineComponent::GUseSplineCurves &&
+		Spline.GetCurrentImplementation() != UE::Spline::ESplineType::Tangent;
+
+	if (bLoadedWithoutFSplineData || bSplineShouldBeAuthoritative)
+	{
+		Spline = WarninglessSplineCurves();
+	}
+#endif
 }
 
 void USplineComponent::OnRegister()
@@ -730,18 +900,47 @@ FSplineCurves FSplineCurves::FromSplineInterface(const FSpline& InProxy)
 	return NewCurve;
 }
 
+bool FSplineCurves::ValidateRotScale() const
+{
+	const int32 N = Position.Points.Num();
+	return ensureMsgf(Rotation.Points.Num() == N && Scale.Points.Num() == N,
+		TEXT("%s: FSplineCurves point count mismatch: Position=%d Rotation=%d Scale=%d"),
+		GetDebugOwnerNameForLog(), N, Rotation.Points.Num(), Scale.Points.Num());
+}
+
+bool FSplineCurves::ValidateMonotonicity() const
+{
+	bool bValid = true;
+	for (int32 Index = 1; Index < Position.Points.Num(); Index++)
+	{
+		bValid &= ensureMsgf(Position.Points[Index - 1].InVal < Position.Points[Index].InVal,
+			TEXT("%s: FSplineCurves position input keys not strictly ascending at index %d (%f >= %f)"),
+			GetDebugOwnerNameForLog(), Index, Position.Points[Index - 1].InVal, Position.Points[Index].InVal);
+	}
+	return bValid;
+}
+
 void FSplineCurves::UpdateSpline(bool bClosedLoop, bool bStationaryEndpoints, int32 ReparamStepsPerSegment, bool bLoopPositionOverride, float LoopPosition, const FVector& Scale3D)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FSplineCurves::UpdateSpline);
 
 	const int32 NumPoints = Position.Points.Num();
-	check(Rotation.Points.Num() == NumPoints && Scale.Points.Num() == NumPoints);
+
+	if (!ensureMsgf(Rotation.Points.Num() == NumPoints && Scale.Points.Num() == NumPoints,
+		TEXT("%s: FSplineCurves::UpdateSpline: point count mismatch (Position=%d Rotation=%d Scale=%d). Skipping update."),
+		GetDebugOwnerNameForLog(), NumPoints, Rotation.Points.Num(), Scale.Points.Num()))
+	{
+		return;
+	}
 
 #if DO_CHECK
-	// Ensure input keys are strictly ascending
+	// Input keys must be strictly ascending. If not, bail rather than produce a malformed reparam table.
 	for (int32 Index = 1; Index < NumPoints; Index++)
 	{
-		ensureAlways(Position.Points[Index - 1].InVal < Position.Points[Index].InVal);
+		if (!ensure(Position.Points[Index - 1].InVal < Position.Points[Index].InVal))
+		{
+			return;
+		}
 	}
 #endif
 
@@ -791,7 +990,16 @@ void USplineComponent::UpdateSpline()
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(USplineComponent::UpdateSpline);
 
+#if WITH_EDITOR
+	// Belt-and-suspenders: any validator warning fired from within UpdateSpline's chain must see a
+	// stamped owner name. Idempotent, cheap string copy.
+	StampDebugOwnerName();
+#endif
+
 	// If SplineComponent.UseSplineCurves is false and FSpline is not implemented, initialize it from SplineCurves.
+	// Because FSpline initial implementation type solely depends on GUseSplineCurves, this can only happen if the CVar has changed
+	// since construction (specifically if GUseSplineCurves was true at construction time but has since become false)
+	// This lets us enable FSpline without requring a save-then-reload.
 	if (UE::SplineComponent::GUseSplineCurves == false && Spline.GetCurrentImplementation() != UE::Spline::ESplineType::Tangent)
 	{
 		Spline = WarninglessSplineCurves();
@@ -840,10 +1048,7 @@ void USplineComponent::UpdateSpline()
 
 	OnSplineUpdated.Broadcast();
 
-	if (UE::SplineComponent::GValidateOnChange)
-	{
-		Validate();
-	}
+	PostSplineChanged();
 }
 
 void USplineComponent::SetOverrideConstructionScript(bool bInOverride)
@@ -1267,6 +1472,18 @@ bool CreatePropertyChannel(const USplineMetadata* Metadata, FSpline& Spline, FNa
 					NewAttrChannel->SetPreInfinityMode(UE::Geometry::Spline::EOutOfBoundsHandlingMode::Constant);
 					NewAttrChannel->SetPostInfinityMode(UE::Geometry::Spline::EOutOfBoundsHandlingMode::Constant);
 
+					/**
+					 * Match parent's closed state so that channels created at runtime on an already-closed
+					 * parent behave the same as channels that pre-existed a SetClosedLoop(true) transition.
+					 * LoopKnotDelta derivation has nothing to work with at zero anchors and is left at the
+					 * struct default; the first AddAttributeValue past the two-anchor threshold will refine
+					 * it if the channel transitions through SetLoopKnotDelta again.
+					 */
+					if (TangentSpline->IsClosedLoop())
+					{
+						NewAttrChannel->SetLoopKnotDelta();
+					}
+
 					return true;
 				}
 			}
@@ -1468,12 +1685,7 @@ void USplineComponent::SetClosedLoop(bool bInClosedLoop, bool bUpdateSpline)
 		UpdateSpline();
 	}
 
-	OnSplineChanged.Broadcast();
-
-	if (UE::SplineComponent::GValidateOnChange)
-	{
-		Validate();
-	}
+	PostSplineChanged();
 }
 
 void USplineComponent::SetClosedLoopAtPosition(bool bInClosedLoop, float Key, bool bUpdateSpline)
@@ -1487,12 +1699,7 @@ void USplineComponent::SetClosedLoopAtPosition(bool bInClosedLoop, float Key, bo
 		UpdateSpline();
 	}
 
-	OnSplineChanged.Broadcast();
-
-	if (UE::SplineComponent::GValidateOnChange)
-	{
-		Validate();
-	}
+	PostSplineChanged();
 }
 
 bool USplineComponent::IsClosedLoop() const
@@ -1546,10 +1753,7 @@ void USplineComponent::ClearSplinePoints(bool bUpdateSpline)
 		UpdateSpline();
 	}
 
-	if (UE::SplineComponent::GValidateOnChange)
-	{
-		Validate();
-	}
+	PostSplineChanged();
 }
 
 static int32 UpperBound(const TArray<FInterpCurvePoint<FVector>>& SplinePoints, float Value)
@@ -1636,12 +1840,7 @@ void USplineComponent::AddPoint(const FSplinePoint& InSplinePoint, bool bUpdateS
 		UpdateSpline();
 	}
 
-	if (UE::SplineComponent::GValidateOnChange)
-	{
-		Validate();
-	}
-
-	OnSplineChanged.Broadcast();
+	PostSplineChanged();
 }
 
 void USplineComponent::AddPoints(const TArray<FSplinePoint>& InSplinePoints, bool bUpdateSpline)
@@ -1662,12 +1861,7 @@ void USplineComponent::AddPoints(const TArray<FSplinePoint>& InSplinePoints, boo
 		UpdateSpline();
 	}
 
-	if (UE::SplineComponent::GValidateOnChange)
-	{
-		Validate();
-	}
-	
-	OnSplineChanged.Broadcast();
+	PostSplineChanged();
 }
 
 
@@ -1720,12 +1914,7 @@ void USplineComponent::AddSplinePoint(const FVector& Position, ESplineCoordinate
 		UpdateSpline();
 	}
 
-	if (UE::SplineComponent::GValidateOnChange)
-	{
-		Validate();
-	}
-	
-	OnSplineChanged.Broadcast();
+	PostSplineChanged();
 }
 
 void USplineComponent::AddSplinePointAtIndex(const FVector& Position, int32 Index, ESplineCoordinateSpace::Type CoordinateSpace, bool bUpdateSpline)
@@ -1787,12 +1976,7 @@ void USplineComponent::AddSplinePointAtIndex(const FVector& Position, int32 Inde
 		UpdateSpline();
 	}
 
-	if (UE::SplineComponent::GValidateOnChange)
-	{
-		Validate();
-	}
-	
-	OnSplineChanged.Broadcast();
+	PostSplineChanged();
 }
 
 void USplineComponent::RemoveSplinePoint(int32 Index, bool bUpdateSpline)
@@ -1867,12 +2051,7 @@ void USplineComponent::RemoveSplinePoint(int32 Index, bool bUpdateSpline)
 		UpdateSpline();
 	}
 
-	if (UE::SplineComponent::GValidateOnChange)
-	{
-		Validate();
-	}
-	
-	OnSplineChanged.Broadcast();
+	PostSplineChanged();
 }
 
 void USplineComponent::SetSplinePoints(const TArray<FVector>& Points, ESplineCoordinateSpace::Type CoordinateSpace, bool bUpdateSpline)
@@ -1930,12 +2109,7 @@ void USplineComponent::SetSplinePoints(const TArray<FVector>& Points, ESplineCoo
 		UpdateSpline();
 	}
 
-	if (UE::SplineComponent::GValidateOnChange)
-	{
-		Validate();
-	}
-
-	OnSplineChanged.Broadcast();
+	PostSplineChanged();
 }
 
 void USplineComponent::SetLocationAtSplinePoint(int32 PointIndex, const FVector& InLocation, ESplineCoordinateSpace::Type CoordinateSpace, bool bUpdateSpline)
@@ -1959,12 +2133,7 @@ void USplineComponent::SetLocationAtSplinePoint(int32 PointIndex, const FVector&
 			UpdateSpline();
 		}
 
-		if (UE::SplineComponent::GValidateOnChange)
-		{
-			Validate();
-		}
-		
-		OnSplineChanged.Broadcast();
+		PostSplineChanged();
 	}
 }
 
@@ -1999,12 +2168,7 @@ void USplineComponent::SetTangentsAtSplinePoint(int32 PointIndex, const FVector&
 			UpdateSpline();
 		}
 
-		if (UE::SplineComponent::GValidateOnChange)
-		{
-			Validate();
-		}
-
-		OnSplineChanged.Broadcast();
+		PostSplineChanged();
 	}
 }
 
@@ -2031,12 +2195,7 @@ void USplineComponent::SetUpVectorAtSplinePoint(int32 PointIndex, const FVector&
 			UpdateSpline();
 		}
 
-		if (UE::SplineComponent::GValidateOnChange)
-		{
-			Validate();
-		}
-		
-		OnSplineChanged.Broadcast();
+		PostSplineChanged();
 	}
 }
 
@@ -2079,9 +2238,7 @@ void USplineComponent::SetQuaternionAtSplinePoint(int32 PointIndex, const FQuat&
 			UpdateSpline();
 		}
 
-		// no need to validate, handled by SetTangentsAtSplinePoint
-		
-		OnSplineChanged.Broadcast();
+		PostSplineChanged();
 	}
 }
 
@@ -2103,12 +2260,7 @@ void USplineComponent::SetScaleAtSplinePoint(int32 PointIndex, const FVector& In
 			UpdateSpline();
 		}
 
-		if (UE::SplineComponent::GValidateOnChange)
-		{
-			Validate();
-		}
-
-		OnSplineChanged.Broadcast();
+		PostSplineChanged();
 	}
 }
 
@@ -2157,12 +2309,7 @@ void USplineComponent::SetSplinePointType(int32 PointIndex, ESplinePointType::Ty
 			UpdateSpline();
 		}
 
-		if (UE::SplineComponent::GValidateOnChange)
-		{
-			Validate();
-		}
-		
-		OnSplineChanged.Broadcast();
+		PostSplineChanged();
 	}
 }
 
@@ -2547,7 +2694,7 @@ void USplineComponent::SetDefaultUpVector(const FVector& UpVector, ESplineCoordi
 
 	UpdateSpline();
 
-	OnSplineChanged.Broadcast();
+	PostSplineChanged();
 }
 
 FVector USplineComponent::GetDefaultUpVector(ESplineCoordinateSpace::Type CoordinateSpace) const
@@ -3336,8 +3483,27 @@ FVector USplineComponent::GetVectorPropertyAtSplinePoint(int32 Index, FName Prop
 #if UE_ENABLE_DEBUG_DRAWING
 void USplineComponent::GetUsedMaterials(TArray<UMaterialInterface*>& OutMaterials, bool bGetDebugMaterials) const
 {
-	if (LineMaterial) { OutMaterials.Add(LineMaterial.Get()); }
-	if (PointMaterial) { OutMaterials.Add(PointMaterial.Get()); }
+	// The line/point materials are editor debug visualization materials, so per the base-class contract only
+	// report them when debug materials are requested (the scene-proxy used-material verification requests them).
+	// Reporting them unconditionally also made cooked output non-deterministic: they load asynchronously, and
+	// UPrimitiveComponent::PreSave's cook-time bHasNoStreamableTextures computation calls GetUsedMaterials
+	// without debug materials - whether these had finished loading by then decided the serialized flag.
+	if (!bGetDebugMaterials)
+	{
+		return;
+	}
+
+	// Report the runtime pointers (the line one is a MID) so they match what FSplineMeshSceneProxy renders with; fall back to the base materials before they finish loading.
+	
+	if (UMaterialInterface* LineMat = LineMaterialLifetimePtr ? LineMaterialLifetimePtr.Get() : LineMaterial.Get())
+	{
+		OutMaterials.Add(LineMat);
+	}
+
+	if (UMaterialInterface* PointMat = PointMaterialLifetimePtr ? PointMaterialLifetimePtr.Get() : PointMaterial.Get())
+	{
+		OutMaterials.Add(PointMat);
+	}
 }
 
 FPrimitiveSceneProxy* USplineComponent::CreateSceneProxy()
@@ -3582,7 +3748,9 @@ FPrimitiveSceneProxy* USplineComponent::CreateSceneProxy()
 					// lines by default.
 					float SegmentLineThickness = 1.4f;
 #if WITH_EDITOR
-					SegmentLineThickness += GetDefault<ULevelEditorViewportSettings>()->SplineLineThicknessAdjustment;
+					// adj 0 -> 1.4 screen-space default (mirrors PDI 0-thickness); nonzero adj -> world thickness directly.
+					const float ThicknessAdjustment = GetDefault<ULevelEditorViewportSettings>()->SplineLineThicknessAdjustment;
+					SegmentLineThickness = (ThicknessAdjustment == 0.0f) ? 1.4f : ThicknessAdjustment;
 #endif
 					
 					// For constant interpolation - don't draw ticks - just draw dotted line.
@@ -3792,13 +3960,18 @@ FPrimitiveSceneProxy* USplineComponent::CreateSceneProxy()
 		return Super::CreateSceneProxy();
 	}
 
+#if WITH_EDITOR
+	UE::SplineComponent::EnsureViewportSettingChangedHookRegistered();
+#endif
+
 	if (!LineMaterialLifetimePtr && LineMaterialLoadID == INDEX_NONE)
 	{
 		LineMaterialLoadID = LineMaterial.LoadAsync(FLoadSoftObjectPathAsyncDelegate::CreateWeakLambda(this, [this](const FSoftObjectPath&, UObject* LoadedObject) -> void
 		{
 			if (UMaterialInterface* LoadedMaterial = Cast<UMaterialInterface>(LoadedObject))
 			{
-				LineMaterialLifetimePtr = LoadedMaterial;
+				// Wrap in a MID so CreateSceneProxy can toggle the material's ScreenSpace param per build.
+				LineMaterialLifetimePtr = UMaterialInstanceDynamic::Create(LoadedMaterial, this);
 				MarkRenderStateDirty();
 			}
 
@@ -3819,13 +3992,21 @@ FPrimitiveSceneProxy* USplineComponent::CreateSceneProxy()
 			// We do not revert PointMaterialLoadID to INDEX_NONE to prevent multiple async load attempts
 		}));
 	}
-	
+
 	if (!LineMaterialLifetimePtr || !PointMaterialLifetimePtr)
 	{
 		return new FSplinePDISceneProxy(this);
 	}
 	else
 	{
+#if WITH_EDITOR
+		// At exactly 0 thickness adjustment, draw the line in screen space to mirror the legacy PDI 0-thickness behaviour; any nonzero adjustment uses world space.
+		if (UMaterialInstanceDynamic* LineMID = Cast<UMaterialInstanceDynamic>(LineMaterialLifetimePtr))
+		{
+			const float ThicknessAdjustment = GetDefault<ULevelEditorViewportSettings>()->SplineLineThicknessAdjustment;
+			LineMID->SetScalarParameterValue(TEXT("ScreenSpace"), (ThicknessAdjustment == 0.0f) ? 1.0f : 0.0f);
+		}
+#endif
 		return new FSplineMeshSceneProxy(this);
 	}
 }
@@ -4041,12 +4222,7 @@ void USplineComponent::SetSpline(const FSpline& InSpline)
 	WarninglessSplineCurves() = FSplineCurves::FromSplineInterface(InSpline);
 	Spline = InSpline;
 
-	if (UE::SplineComponent::GValidateOnChange)
-	{
-		Validate();
-	}
-	
-	OnSplineChanged.Broadcast();
+	PostSplineChanged();
 }
 
 void USplineComponent::SetSpline(const FSplineCurves& InSplineCurves)
@@ -4060,12 +4236,7 @@ void USplineComponent::SetSpline(const FSplineCurves& InSplineCurves)
 		Spline = InSplineCurves;
 	}
 
-	if (UE::SplineComponent::GValidateOnChange)
-	{
-		Validate();
-	}
-	
-	OnSplineChanged.Broadcast();
+	PostSplineChanged();
 }
 
 int32 USplineComponent::GetVersion() const
@@ -4259,7 +4430,7 @@ void USplineComponent::PostEditChangeChainProperty(FPropertyChangedChainEvent& P
 		{
 			UpdateSpline();
 
-			OnSplineChanged.Broadcast();
+			PostSplineChanged();
 		}
 
 		static const FName EditorUnselectedSplineSegmentColorName = GET_MEMBER_NAME_CHECKED(USplineComponent, EditorUnselectedSplineSegmentColor);
@@ -4293,12 +4464,7 @@ void USplineComponent::PostTransacted(const FTransactionObjectEvent& Transaction
 	// Notify listeners that the spline data may now be invalid.
 	if (TransactionEvent.GetEventType() == ETransactionObjectEventType::UndoRedo)
 	{
-		if (UE::SplineComponent::GValidateOnChange)
-		{
-			Validate();
-		}
-		
-		OnSplineChanged.Broadcast();
+		PostSplineChanged();
 	}
 }
 #endif

@@ -1,4 +1,4 @@
-// Copyright Epic Games Tools, LLC. All Rights Reserved. Global types header file
+// (C)2026 Epic Games, Inc. All rights reserved. Global types header file
 
 #if !defined(__RADRR_CORE2H__)
 #define __RADRR_CORE2H__
@@ -726,7 +726,8 @@ RR_PRAGMA_MESSAGE - message dealy, use with #pragma in MSVC
   #define RR_GET64_BE(ptr)        _byteswap_uint64(*((U64 *)(ptr)))
   #define RR_PUT64_BE(ptr,val)    *((U64 *)(ptr)) = _byteswap_uint64(val)
 
-#elif defined(__clang__) && defined(__RADARM64__)
+#elif defined(__clang__) && (defined(__RADARM64__) || defined(__RADEMSCRIPTEN__))
+  // Emscripten (WebAssembly): little endian, unaligned loads allowed, clang builtins
   #define RR_BSWAP16 __builtin_bswap16
   #define RR_BSWAP32 __builtin_bswap32
   #define RR_BSWAP64 __builtin_bswap64

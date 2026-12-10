@@ -1,4 +1,5 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
  
 #include "Helpers/PVUtilities.h"
 #include "Helpers/PVAttributesHelper.h"
@@ -12,7 +13,9 @@
 #include "AssetRegistry/AssetData.h"
 #include "Facades/PVBranchFacade.h"
 #include "Facades/PVPointFacade.h"
+#include "Facades/PVTreeFacade.h"
 #include "Implementations/PVFoliage.h"
+#include "Utils/PCGLogErrors.h"
 #include "Misc/FileHelper.h"
 #include "Nodes/PVPresetLoaderSettings.h"
 #include "Rendering/SkeletalMeshRenderData.h"
@@ -209,6 +212,29 @@ namespace PV::Utilities
 		Facades::FBranchFacade BranchFacade = Facades::FBranchFacade(Collection);
 	
 		return PointFacade.IsValid() && BranchFacade.IsValid();
+	}
+
+	const FManagedArrayCollection& RepairBranchStructure(const FManagedArrayCollection& Collection, const bool bKeepSeeds,
+		FManagedArrayCollection& OutRepaired, const FPCGContext* Context)
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(PV::Utilities::RepairBranchStructure);
+
+		if (!Facades::FTreeFacade::HasDegenerateBranches(Collection, bKeepSeeds))
+		{
+			return Collection;
+		}
+
+		OutRepaired = Collection;
+		const int32 NumRemovedBranches = Facades::FTreeFacade::RemoveDegenerateBranches(OutRepaired, bKeepSeeds);
+
+		const FText Warning = NumRemovedBranches > 0
+			? FText::Format(NSLOCTEXT("PVUtilities", "RemovedBrokenBranches",
+				"Input has broken branches. Removed {0} branches that have fewer than 2 points or are not attached to their parent, including their child branches."),
+				NumRemovedBranches)
+			: NSLOCTEXT("PVUtilities", "RemovedMissingBranchNumbers", "Input lists child or parent branches that do not exist. Removed them from the lists.");
+		PCGLog::LogWarningOnGraph(Warning, Context);
+
+		return OutRepaired;
 	}
 
 	template <typename T>

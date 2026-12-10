@@ -1,10 +1,11 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "ApvMediaTmvEncoder.h"
 
+#include "Apv/ApvDecoderConfiguration.h"
 #include "Apv/ApvEncoder.h"
 #include "Apv/ApvMipBufferUtils.h"
-#include "ApvMediaSettings.h"
 #include "ImageCoreUtils.h"
 #include "SampleConverter/TmvMediaFrameMipBuffer.h"
 #include "Utils/TmvMediaMessageContext.h"
@@ -152,6 +153,7 @@ ETmvMediaEncoderResult FApvMediaTmvEncoder::RequestMipInfos(
 
 ETmvMediaEncoderResult FApvMediaTmvEncoder::Encode(
 	const FTmvMediaFrameTimeInfo& InTimeInfo,
+	const FTmvMediaFrameSourceInfo& InSourceInfo,
 	ITmvMediaEncoderAccessUnit& InAccessUnit,
 	TArrayView<FTmvMediaEncoderMipRequest> InMipRequests,
 	FTmvMediaMessageContext* OutMessageContext)
@@ -159,6 +161,14 @@ ETmvMediaEncoderResult FApvMediaTmvEncoder::Encode(
 	if (InMipRequests.IsEmpty()) 
 	{ 
 		return ETmvMediaEncoderResult::Fail; 
+	}
+
+	// OpenApv fixes its thread count when the encoder is created, so a new budget means a new encoder. The budget
+	// settles once the job knows how many frames it keeps in flight.
+	const int32 NumThreads = EncoderOptions.NumThreads > 0 ? EncoderOptions.NumThreads : ThreadBudget;
+	if (EncoderContext && EncoderContextNumThreads != NumThreads)
+	{
+		EncoderContext.Reset();
 	}
 
 	if (!EncoderContext)
@@ -170,7 +180,11 @@ ETmvMediaEncoderResult FApvMediaTmvEncoder::Encode(
 			EncoderMipInfo.Height = MipBuffer->GetMipInfoRef().Height;
 			EncoderMipInfo.ColorInfo = MipBuffer->GetMipInfoRef().ColorInfo;
 			EncoderMipInfo.bEnableMips = InMipRequests.Num() > 1 ? true : false;
-			EncoderContext = MakeUnique<UE::ApvMedia::FApvEncoderContext>(EncoderOptions, EncoderMipInfo, InTimeInfo, OutMessageContext);
+
+			FApvMediaTmvEncoderOptions ContextOptions = EncoderOptions;
+			ContextOptions.NumThreads = NumThreads;
+			EncoderContext = MakeUnique<UE::ApvMedia::FApvEncoderContext>(ContextOptions, EncoderMipInfo, InTimeInfo, OutMessageContext);
+			EncoderContextNumThreads = NumThreads;
 		}
 		else 
 		{
@@ -211,9 +225,10 @@ ETmvMediaEncoderResult FApvMediaTmvEncoder::Encode(
 	}
 	
 	// Bitstream buffer
-	if (BitStreamBuffer.IsEmpty())
+	if (BitStreamBuffer.Num() != EncoderContext->MaxBitStreamBytes)
 	{
-		BitStreamBuffer.SetNumUninitialized(GetDefault<UApvMediaSettings>()->MaxEncoderBitStreamBufferSize);
+		BitStreamBuffer.Empty(EncoderContext->MaxBitStreamBytes);
+		BitStreamBuffer.SetNumUninitialized(EncoderContext->MaxBitStreamBytes);
 	}
 
 	oapv_bitb_t BitStream;
@@ -249,6 +264,16 @@ ETmvMediaEncoderResult FApvMediaTmvEncoder::Encode(
 	// All encoded frames are in a single access unit.
 	InAccessUnit.Write(BitStreamBuffer.GetData(), EncodeStat.write);
 	return ETmvMediaEncoderResult::Success;
+}
+
+bool FApvMediaTmvEncoder::GetCodecConfiguration(TConstArrayView64<uint8> InAccessUnit, FTmvMediaCodecConfiguration& OutConfiguration) const
+{
+	return UE::ApvMedia::MakeDecoderConfiguration(InAccessUnit, OutConfiguration);
+}
+
+void FApvMediaTmvEncoder::SetThreadBudget(int32 InNumThreads)
+{
+	ThreadBudget = FMath::Max(0, InNumThreads);
 }
 
 #undef LOCTEXT_NAMESPACE

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -43,6 +44,7 @@ public:
 		// Get our stamp information from the pre-stroke mesh
 		return ESculptBrushOpTargetType::TargetMesh;
 	}
+	UE_DEPRECATED_OVERRIDE(5.7, "Deprecated in favor of SupportsStrokeType to provide more fine grained description of what strokes brushes support.")
 	virtual bool SupportsVariableSpacing() const override
 	{
 		return true;
@@ -110,6 +112,7 @@ public:
 	{
 		return ESculptBrushOpTargetType::TargetMesh;
 	}
+	UE_DEPRECATED_OVERRIDE(5.7, "Deprecated in favor of SupportsStrokeType to provide more fine grained description of what strokes brushes support.")
 	virtual bool SupportsVariableSpacing() const override
 	{
 		return true;
@@ -213,6 +216,7 @@ public:
 	{
 		return true;
 	}
+	UE_DEPRECATED_OVERRIDE(5.7, "Deprecated in favor of SupportsStrokeType to provide more fine grained description of what strokes brushes support.")
 	virtual bool SupportsVariableSpacing() const override
 	{
 		return true;
@@ -384,6 +388,7 @@ public:
 	{
 		return ESculptBrushOpTargetType::TargetMesh;
 	}
+	UE_DEPRECATED_OVERRIDE(5.7, "Deprecated in favor of SupportsStrokeType to provide more fine grained description of what strokes brushes support.")
 	virtual bool SupportsVariableSpacing() const override
 	{
 		return true;

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -14,6 +15,8 @@
 
 namespace UE::IoStore
 {
+
+using FSharedOnDemandResolvedChunkEntries = TSharedPtr<struct FOnDemandResolvedChunkEntries>;
 
 ///////////////////////////////////////////////////////////////////////////////
 struct FOnDemandWeakContentHandle
@@ -65,7 +68,10 @@ public:
 
 private:
 	friend class FOnDemandContentInstaller;
-	FWeakOnDemandIoStore	IoStore; // This needs additional syncronization if its read outside the destructor
+	friend class FOnDemandContentTracker;
+
+	FWeakOnDemandIoStore				IoStore; // This needs additional syncronization if its read outside the destructor
+	FSharedOnDemandResolvedChunkEntries	ResolvedChunkEntries;
 };
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -92,6 +98,7 @@ public:
 	virtual void GetRecvKiBps(uint32 (&Out)[SAMPLE_COUNT]) const = 0;
 	virtual uint32 GetTotalRecvKiB() const = 0;
 	virtual uint32 GetTimeToFirstByteMs() const = 0;
+	virtual int32 GetRateLimitKiBPerSecond() const = 0;
 };
 
 } // namespace UE::IoStore

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -88,6 +89,10 @@ UCLASS(abstract)
 class UNetObjectGridFilter : public UNetObjectFilter
 {
 	GENERATED_BODY()
+
+public:
+	/** Returns whether the filter's config defines a profile with this name. */
+	IRISCORE_API bool HasFilterProfile(FName ProfileName) const;
 
 protected:
 	// UNetObjectFilter interface

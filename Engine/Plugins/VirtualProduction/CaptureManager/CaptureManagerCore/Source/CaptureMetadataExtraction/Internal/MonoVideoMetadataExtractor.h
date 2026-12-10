@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -10,11 +11,14 @@
 namespace UE::CaptureManager
 {
 
+class FStopToken;
+
 enum class EMonoVideoExtractionError : uint8
 {
 	VideoFileNotFound,
 	UnsupportedVideoFormat,
 	AudioFileNotFound,
+	Canceled,
 };
 
 struct FMonoVideoDescriptor
@@ -25,10 +29,12 @@ struct FMonoVideoDescriptor
 	int32 TakeNumber = 1;           // clamped to 1 if < 1
 };
 
-// Media probing (timecodes, frame rate, orientation) is best-effort.
-// Probe failure is non-fatal - extraction succeeds with missing values.
+// Media probing is best-effort; failure leaves optional metadata unset.
+//
+// A canceled extraction returns EMonoVideoExtractionError::Canceled rather than
+// incomplete metadata. Pass nullptr to disable cancellation.
 UE_API TValueOrError<FTakeMetadata, EMonoVideoExtractionError>
-ExtractMonoVideoMetadata(FMonoVideoDescriptor InDescriptor, const FExtractionConfig& InConfig);
+ExtractMonoVideoMetadata(FMonoVideoDescriptor InDescriptor, const FExtractionConfig& InConfig, const FStopToken* InStopToken = nullptr);
 
 } // namespace UE::CaptureManager
 

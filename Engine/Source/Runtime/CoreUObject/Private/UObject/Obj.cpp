@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 	UnObj.cpp: Unreal object manager.
@@ -27,6 +28,7 @@
 #include "UObject/UObjectArchetypeHelper.h"
 #include "UObject/Object.h"
 #include "Serialization/ArchiveUObject.h"
+#include "Serialization/SerializationHooksInternal.h"
 #include "UObject/GarbageCollectionHistory.h"
 #include "UObject/Class.h"
 #include "UObject/UObjectPartials.h"
@@ -71,6 +73,7 @@
 #include "Misc/ExclusiveLoadPackageTimeTracker.h"
 #include "Serialization/DeferredMessageLog.h"
 #include "UObject/CoreRedirects.h"
+#include "UObject/LazyObjectPathResolver.h"
 #include "HAL/FileManager.h"
 #include "HAL/LowLevelMemTracker.h"
 #include "HAL/LowLevelMemStats.h"
@@ -114,6 +117,10 @@ namespace
 /*-----------------------------------------------------------------------------
 	Globals.
 -----------------------------------------------------------------------------*/
+
+#if defined(USE_SERIALIZE_HOOKS)
+COREUOBJECT_API bool (*GSerializeOverride)(const FSerializeOverrideContext&) = nullptr;
+#endif
 
 // Object manager internal variables.
 /** Transient package.													*/
@@ -174,17 +181,31 @@ static UPackage*			GObjTransientPkg								= NULL;
 	UObject::FAssetRegistryTag::FOnGetExtendedAssetRegistryTagsForSave UObject::FAssetRegistryTag::OnGetExtendedAssetRegistryTagsForSave;
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS;
 	UObject::FAssetRegistryTag::FOnGetObjectAssetRegistryTagsWithContext UObject::FAssetRegistryTag::OnGetExtraObjectTagsWithContext;
-	UObject::FOnGetPreviewPlatform UObject::OnGetPreviewPlatform;
+	FAtomicName UObject::ActivePreviewPlatformName;
+
+	// This delegate was always assumed to be bound/unbound only by the editor, not by user code.
+	// Preserve compatibility for legacy readers, not custom preview-platform providers.
+	// Bind once for legacy callers; this callback never accesses editor-engine state.
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	UObject::FOnGetPreviewPlatform UObject::OnGetPreviewPlatform = UObject::FOnGetPreviewPlatform::CreateLambda([](FName& OutName)
+	{
+		const FName PreviewPlatformName = UObject::ActivePreviewPlatformName.Load();
+		if (!PreviewPlatformName.IsNone())
+		{
+			OutName = PreviewPlatformName;
+			return true;
+		}
+		return false;
+	});
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 #endif // WITH_EDITOR
 
-UE_AUTORTFM_ALWAYS_OPEN
 UObject::UObject( EStaticConstructor, EObjectFlags InFlags )
 : UObjectBaseUtility(InFlags | (RF_MarkAsNative | RF_MarkAsRootSet))
 {
 	EnsureNotRetrievingVTablePtr();
 }
 
-UE_AUTORTFM_ALWAYS_OPEN
 UObject::UObject(FVTableHelper& Helper)
 {
 	EnsureRetrievingVTablePtrDuringCtor(TEXT("UObject(FVTableHelper& Helper)"));
@@ -616,16 +637,15 @@ void UObject::PostEditChangeChainProperty(FPropertyChangedChainEvent& PropertyCh
 	FPropertyChangedEvent PropertyEvent(PropertyBeingEdited, PropertyChangedEvent.ChangeType);
 
 	// Set up array index per object map so that GetArrayIndex returns a valid result
-	TArray<TMap<FString, int32>> ArrayIndexForProperty;
+	TArray<TMap<FPropertyChangeEventContainerKey, int32>> ArrayIndexForProperty;
 	if (PropertyChangedEvent.Property)
 	{
-		const FString PropertyName = PropertyChangedEvent.Property->GetName();
-		const int32 ArrayIndex = PropertyChangedEvent.GetArrayIndex(PropertyName);
+		const int32 ArrayIndex = PropertyChangedEvent.GetArrayIndex(PropertyChangedEvent.Property);
 		if (ArrayIndex != INDEX_NONE)
 		{
 			PropertyEvent.ObjectIteratorIndex = 0;
 			ArrayIndexForProperty.AddDefaulted();
-			ArrayIndexForProperty.Last().Add(PropertyName, ArrayIndex);
+			ArrayIndexForProperty.Last().Add(PropertyChangedEvent.Property, ArrayIndex);
 			PropertyEvent.SetArrayIndexPerObject(ArrayIndexForProperty);
 		}
 	}
@@ -2091,6 +2111,7 @@ void UObject::SerializeScriptProperties( FStructuredArchive::FSlot Slot ) const
 #else 
 		const bool bBreakSerializationRecursion = false;
 #endif
+		UE_SERIALIZE_INTERNAL(PROPERTIES, .Object=ThisObject, .Archive=&UnderlyingArchive)
 		ObjClass->SerializeTaggedProperties(Slot, (uint8*)ThisObject, DiffClass, (uint8*)DiffObject, bBreakSerializationRecursion ? ThisObject : nullptr);
 	}
 	else if (UnderlyingArchive.GetPortFlags() != 0 && !UnderlyingArchive.ArUseCustomPropertyList )
@@ -2865,54 +2886,6 @@ void UObject::ReloadConfig( UClass* ConfigClass/*=NULL*/, const TCHAR* InFilenam
 #endif // WITH_EDITOR
 }
 
-/** Checks if a section specified as a long package name can be found as short name in ini. */
-#if !UE_BUILD_SHIPPING
-void CheckMissingSection(const FString& SectionName, const FString& IniFilename)
-{
-	// Apply lock striping to reduce contention.
-	constexpr int32 MISSINGSECTIONS_BUCKETS = 31; /* prime number for best distribution using modulo */
-
-	struct FMissingSections
-	{
-		FRWLock Lock;
-		TSet<FString> Sections;
-	};
-	static FMissingSections MissingSections[MISSINGSECTIONS_BUCKETS];
-
-	const FConfigSection* Sec = GConfig->GetSection(*SectionName, false, *IniFilename);
-
-	if (Sec == nullptr)
-	{
-		const uint32 SectionNameHash = GetTypeHash(SectionName);
-		FMissingSections& Bucket = MissingSections[SectionNameHash % MISSINGSECTIONS_BUCKETS];
-
-		{
-			FReadScopeLock ScopeLock(Bucket.Lock);
-			if (Bucket.Sections.ContainsByHash(SectionNameHash, SectionName))
-			{
-				return;
-			}
-		}
-
-		FWriteScopeLock ScopeLock(Bucket.Lock);
-
-		if (Bucket.Sections.ContainsByHash(SectionNameHash, SectionName) == false)
-		{
-			FString ShortSectionName = FPackageName::GetShortName(SectionName);
-			if (ShortSectionName != SectionName)
-			{
-				Sec = GConfig->GetSection(*ShortSectionName, false, *IniFilename);
-				if (Sec != nullptr)
-				{
-					UE_LOGF(LogObj, Fatal, "Short class section names (%ls) are not supported, please use long name: %ls", *ShortSectionName, *SectionName);
-				}
-			}
-			Bucket.Sections.AddByHash(SectionNameHash, SectionName);
-		}
-	}
-}
-#endif
-
 #if WITH_EDITOR
 static FName GConsoleVariableFName("ConsoleVariable");
 #endif
@@ -2923,14 +2896,14 @@ void UObject::LoadConfig(UClass* ConfigClass/*=nullptr*/, const TCHAR* InFilenam
 	uint32 PropagationFlags/*=LCPF_None*/, FProperty* PropertyToLoad/*=nullptr*/,
 	TArray<UE::ConfigAccessTracking::FConfigAccessData>* OutAccessedValues/*=nullptr*/)
 {
-	FLoadConfigParams Context;
-	Context.ConfigClass = ConfigClass;
-	Context.Filename = InFilename;
-	Context.PropagationFlags = PropagationFlags;
-	Context.PropertyToLoad = PropertyToLoad;
-	Context.AccessedValues = OutAccessedValues;
+	FLoadConfigParams Params;
+	Params.ConfigClass = ConfigClass;
+	Params.Filename = InFilename;
+	Params.PropagationFlags = PropagationFlags;
+	Params.PropertyToLoad = PropertyToLoad;
+	Params.AccessedValues = OutAccessedValues;
 
-	LoadConfig(Context);
+	LoadConfig(Params);
 }
 
 class FPropertyLoadConfigContext
@@ -2940,7 +2913,7 @@ public:
 		: LoadParams(InLoadParams)
 		, ConfigSystem(LoadParams.ConfigSystem ? LoadParams.ConfigSystem : GConfig)
 		, ActiveObject(InObject)
-		, bTrackingAccessOnly(LoadParams.AccessedValues != nullptr) // if we are tracking, we don't acutally LoadConfig onto properties
+		, bTrackingAccessOnly(LoadParams.AccessedValues != nullptr) // if we are tracking, we don't actually LoadConfig onto properties
 	{
 	}
 	
@@ -2952,12 +2925,12 @@ public:
 			if (LoadParams.PropertyToLoad == nullptr)
 			{
 				UE_LOGF(LogConfig, VeryVerbose, "(%ls) '%ls' loading configuration from %ls",
-					*ConfigClass->GetName(), *ActiveObject->GetName(), *Filename);
+					*ConfigClass->GetName(), *ActiveObject->GetName(), *ConfigFilename);
 			}
 			else
 			{
 				UE_LOGF(LogConfig, VeryVerbose, "(%ls) '%ls' loading configuration for property %ls from %ls",
-					*ConfigClass->GetName(), *ActiveObject->GetName(), *LoadParams.PropertyToLoad->GetName(), *Filename);
+					*ConfigClass->GetName(), *ActiveObject->GetName(), *LoadParams.PropertyToLoad->GetName(), *ConfigFilename);
 			}
 
 			return true;
@@ -2980,46 +2953,51 @@ public:
 		}
 		
 		const bool bGlobalConfig = EnumHasAnyFlags(Property->PropertyFlags, CPF_GlobalConfig);
-		FString ModifiedConfigFilename;
-		
-		// if the property is GlobalConfig, then the class to load the property from is the class that owns the property
-		// so we may need to look in a different section
-		if (bGlobalConfig && Property->GetOwnerClass() != ConfigClass)
+
+		// If the property is GlobalConfig and from a different class, use the owner class for section/file resolution.
+		const UClass* OwnerClass = (bGlobalConfig && Property->GetOwnerClass() != ConfigClass)
+			? Property->GetOwnerClass()
+			: ConfigClass;
+
+		// update cached info when the class that owns the property is different from the previous
+		// property. this will reduce a lot of churn on strings, and reduce need to look up multiple
+		// sections for each property (when dealing with PerObjectConfig classes)
+		if (OwnerClass != LastOwnerClass)
 		{
-			const UClass* OwnerClass = Property->GetOwnerClass();
+			LastOwnerClass = OwnerClass;
 			
-			if (!bPerObject)
+			// when the owner class is different from current class, always use the ConfigSystem, even if
+			// an OverrideConfigFile was specified - this matches long-term functionality
+			// @todo: should we try looking to see if the OverrideFile has the section for the OwnerClass
+			// before falling to ConfigSystem? we could throw an ensure in to track if it would ever make a difference
+			if (OwnerClass != ConfigClass && LoadParams.Filename.IsEmpty())
 			{
-				ClassSection = OwnerClass->GetPathName();
-			}
-			// if we forced a filename, then we will use the ConfigFile already found for the class
-			if (LoadParams.Filename.IsEmpty())
-			{
-				// look up in the owning class' branch, which in rare cases is different than this class's branch
-				// however, to see if it's different is a slowish function call and a string compare, so just always look up
-				ModifiedConfigFilename = OwnerClass->GetConfigName();
-				ConfigFile = ConfigSystem->Find(ModifiedConfigFilename);				
+				bUseConfigSystemForProperty = true;
+				ConfigFilenameForProperty = OwnerClass->GetConfigName();
 			}
 			else
 			{
-				ConfigFile = ClassConfigFile;
+				// reset to context defaults
+				bUseConfigSystemForProperty = bUseConfigSystem;
+				ConfigFilenameForProperty = ConfigFilename;
 			}
-//			
-		}
-		else
-		{
-			// @todo precalc this in the PrepConfig above?
+
 			if (!bPerObject)
 			{
-				ClassSection = ConfigClass->GetPathName();
+				// in normal non-POC case, just reset our section name to the current class' pathname
+				ClassSection = OwnerClass->GetPathName();
+				// allow the class to override the expected section name
+				ActiveObject->OverrideConfigSection(ClassSection);
 			}
-			ConfigFile = ClassConfigFile;
-		}
-		
-		if (!bPerObject)
-		{
-			// allow the class to override the expected section name
-			ActiveObject->OverrideConfigSection(ClassSection);
+			else if (PerObjectFullPathSection.Len())
+			{
+				// when we have a bPerObject "FullPath" section name, if the standard name doesn't exist
+				// then fallback to the FullPath section
+				const bool bShortNameExists = bUseConfigSystemForProperty
+					? ConfigSystem->DoesSectionExist(*PerObjectShortSection, ConfigFilenameForProperty)
+					: OverrideConfigFile->DoesSectionExist(*PerObjectShortSection);
+				ClassSection = bShortNameExists ? PerObjectShortSection : PerObjectFullPathSection;
+			}
 		}
 
 		Key = Property->GetName();
@@ -3027,7 +3005,7 @@ public:
 
 #if WITH_EDITOR
 		const FString& CVarName = Property->GetMetaData(GConsoleVariableFName);
-		if (!CVarName.IsEmpty())
+		if (!CVarName.IsEmpty()) 
 		{
 			Key = CVarName;
 			PortFlags |= PPF_ConsoleVariable;
@@ -3035,224 +3013,190 @@ public:
 
 		if (bTrackingAccessOnly)
 		{
-			const FString& PropFileName = ModifiedConfigFilename.IsEmpty() ? Filename : ModifiedConfigFilename;
 			LoadParams.AccessedValues->Add(UE::ConfigAccessTracking::FConfigAccessData(
-				UE::ConfigAccessTracking::ELoadType::ConfigSystem, ConfigPlatform, FName(*PropFileName),
+				UE::ConfigAccessTracking::ELoadType::ConfigSystem, ConfigPlatform, FName(*ConfigFilenameForProperty),
 				FName(*ClassSection), FName(*Key), nullptr /* InRequestingPlatform */));
 			
 			return false;
 		}
 #endif
 
-		ConfigSection = ConfigFile->FindSection(ClassSection);
-		// look in alternate section name for POC
-		if (ConfigSection == nullptr && bPerObject && ClassPathSection.Len())
-		{
-			ConfigSection = ConfigFile->FindSection(ClassPathSection);
-		}
-
-#if !UE_BUILD_SHIPPING
-		if (ConfigSection == nullptr && !FPlatformProperties::RequiresCookedData())
-		{
-			const FString& PropFileName = ModifiedConfigFilename.IsEmpty() ? Filename : ModifiedConfigFilename;
-			CheckMissingSection(ClassSection, PropFileName);
-		}
-#endif
-
 		UE_LOGF(LogConfig, VeryVerbose, "   Loading value for %ls from [%ls]", *Key, *ClassSection);
-
-		// if we didn't find a section, no need to process this property - 
-		// @todo: can we actually return false? some code may want to empty the property then skip if no Section was found
-//		return ConfigSection == nullptr;
 		return true;
 	}
 
+private:
+	bool FindArrayValues(TArray<FString>& Values)
+	{
+		bool bEmptyInit = false;
+		bool bFound = false;
+		if (bUseConfigSystemForProperty)
+		{
+			bFound = ConfigSystem->GetArray(*ClassSection, *Key, Values, ConfigFilenameForProperty, &bEmptyInit) != 0;
+		}
+		else
+		{
+			bFound = OverrideConfigFile->GetArray(*ClassSection, *Key, Values, &bEmptyInit) != 0;
+		}
+		// we treat bEmptyInit has having "found values" even if the array is empty. this is because will overwrite the
+		// array property with Values if this returns true, which does exactly what bEmptyInit wants
+		return bFound || bEmptyInit;
+	}
+
+	bool FindSingleValue(const TCHAR* InKey, FString& Value)
+	{
+		if (bUseConfigSystemForProperty)
+		{
+			return ConfigSystem->GetString(*ClassSection, InKey, Value, ConfigFilenameForProperty) != 0;
+		}
+		return OverrideConfigFile->GetString(*ClassSection, InKey, Value) != 0;
+	}
+
+public:
 	bool ProcessArrayProperty(const FArrayProperty* ArrayProperty)
 	{
 		FScriptArrayHelper_InContainer ArrayHelper(ArrayProperty, ActiveObject);
 
-#if WITH_EDITOR
-		// Empty out any array properties if this is a PerPlatformConfig class
-		// as we are replacing the values with the Platform's version when entering
-		// a new preview platform.
+		// with per-platform config, empty the host platform's settings, in case the platform has no settings to replace with below
 		if (bIsPerPlatformConfig)
 		{
 			ArrayHelper.EmptyValues();
 		}
-#endif
-		if (ConfigSection)
+
+		// get the value - if marked as found, even if empty, then we clear existing and apply
+		TArray<FString> List;
+		if (FindArrayValues(List))
 		{
-			TArray<FConfigValue> List;
-			const FName KeyName(*Key, FNAME_Find);
-			ConfigSection->MultiFind(KeyName, List);
-
-			const int32 Size = ArrayProperty->Inner->GetElementSize();
-
-			// Only override default properties if there is something to override them with, or
-			// if the config system had a "initialize to empty" entry
-			if (!List.IsEmpty() || ConfigSection->EmptyInitializedKeys.Contains(KeyName))
+			ArrayHelper.EmptyAndAddValues(List.Num());
+			for (int32 Index = 0; Index < List.Num(); Index++)
 			{
-				ArrayHelper.EmptyAndAddValues(List.Num());
-				for (int32 i = List.Num() - 1, c = 0; i >= 0; i--, c++)
-				{
-					ArrayProperty->Inner->ImportText_Direct(*List[i].GetValue(), ArrayHelper.GetRawPtr(c), ActiveObject, PortFlags);
-				}
+				ArrayProperty->Inner->ImportText_Direct(*List[Index], ArrayHelper.GetRawPtr(Index), ActiveObject, PortFlags);
 			}
-			else
-			{
-				int32 Index = 0;
-				const FConfigValue* ElementValue = nullptr;
-				do
-				{
-					// Add array index number to end of key
-					FString IndexedKey = FString::Printf(TEXT("%s[%i]"), *Key, Index);
-
-					// Try to find value of key
-					const FName IndexedName(*IndexedKey, FNAME_Find);
-					if (IndexedName == NAME_None)
-					{
-						break;
-					}
-					ElementValue = ConfigSection->Find(IndexedName);
-
-					// If found, import the element
-					if (ElementValue != nullptr)
-					{
-						// expand the array if necessary so that Index is a valid element
-						ArrayHelper.ExpandForIndex(Index);
-						ArrayProperty->Inner->ImportText_Direct(*ElementValue->GetValue(), ArrayHelper.GetRawPtr(Index), ActiveObject, PortFlags);
-					}
-
-					Index++;
-				} while (ElementValue || Index < ArrayHelper.Num());
-			}
+			return true;
 		}
-		
+
+		// try the indexed array notation for array properties
+		int32 Index = 0;
+		bool bFoundThisIter = false;
+		do
+		{
+			FString IndexedKey = FString::Printf(TEXT("%s[%i]"), *Key, Index);
+			FString Value;
+			bFoundThisIter = FindSingleValue(*IndexedKey, Value);
+			if (bFoundThisIter)
+			{
+				ArrayHelper.ExpandForIndex(Index);
+				ArrayProperty->Inner->ImportText_Direct(*Value, ArrayHelper.GetRawPtr(Index), ActiveObject, PortFlags);
+			}
+			++Index;
+		}
+		while (bFoundThisIter || Index < ArrayHelper.Num());
+
 		return true;
 	}
-	
-	bool ProcessSetProperty(const FSetProperty* SetProperty)
-	{
-		bool bProcessedProperty = true;
 
+	bool ProcessSetProperty(FSetProperty* SetProperty)
+	{
 		FScriptSetHelper_InContainer SetHelper(SetProperty, ActiveObject);
 
-#if WITH_EDITOR
-		// Empty out any set properties if this is a PerPlatformConfig class
-		// as we are replacing the values with the Platform's version when entering
-		// a new preview platform.
+		// with per-platform config, empty the host platform's settings, in case the platform has no settings to replace with below
 		if (bIsPerPlatformConfig)
 		{
 			SetHelper.EmptyElements();
 		}
-#endif
 
-		if (ConfigSection)
+		TArray<FString> List;
+		// get the value - if marked as found, even if empty, then we will clear existing and apply - if nothing found, escape
+		if (!FindArrayValues(List))
 		{
-			TArray<FConfigValue> List;
-			const FName KeyName(*Key, FNAME_Find);
-			ConfigSection->MultiFind(KeyName, List);
+			return false;
+		}
 
-			bool bSingleSetEntry = false;
-			if (List.Num() == 1)
+		// single-line set entry w/ parens detection. If the only list entry is a parenthesised tuple, treat
+		// it as a single standard-property value rather than a set element — return false so the
+		// caller falls through to ProcessStandardProperty.
+		if (List.Num() == 1)
+		{
+			const FString& SingleListValue = List[0];
+			// check for tuple-ness
+			if (SingleListValue.Len() > 1
+				&& SingleListValue[0] == TEXT('(')
+				&& SingleListValue[SingleListValue.Len() - 1] == TEXT(')'))
 			{
-				const FString& SingleListValue = List[0].GetValue();
-				if (SingleListValue.Len() > 1
-					&& SingleListValue[0] == TEXT('(')
-					&& SingleListValue[SingleListValue.Len() - 1] == TEXT(')'))
-				{
-					// If we have a single entry in the set that is surrounded with parentheses, fall back to
-					// the old processing method
-					bSingleSetEntry = true;
-				}
-			}
-
-			// Only override default properties if there is something to override them with.
-			if (!bSingleSetEntry && !List.IsEmpty())
-			{
-				bProcessedProperty = true;
-				SetHelper.EmptyElements(List.Num());
-
-				// Each config value entry can possibly specify multiple set elements - create a temporary
-				// set here that we can import to and add its elements to the object's property
-				void* TempSet = FMemory::Malloc(SetProperty->GetSize(), SetProperty->GetMinAlignment());
-				SetProperty->InitializeValue(TempSet);
-
-				// Importing elements to the set inline does not check for duplicates - create a temporary
-				// element that we can import to add uniquely to the set
-				void* TempElement = FMemory::Malloc(SetProperty->ElementProp->GetSize(),
-					SetProperty->ElementProp->GetMinAlignment());
-				SetProperty->ElementProp->InitializeValue(TempElement);
-
-				for (const FConfigValue& ListValue : List)
-				{
-					const FString& ListString = ListValue.GetValue();
-
-					// Try to import the config value as an entire set first
-					const TCHAR* SetImportResult =
-						SetProperty->ImportText_Direct(*ListString, TempSet, ActiveObject, PortFlags);
-
-					if (SetImportResult && SetImportResult != *ListString)
-					{
-						FScriptSetHelper TempSetHelper(SetProperty, TempSet);
-						for (FScriptSetHelper::FIterator Itr = TempSetHelper.CreateIterator(); Itr; ++Itr)
-						{
-							SetHelper.AddElement(TempSetHelper.GetElementPtr(Itr));
-						}
-					}
-					else
-					{
-						// If we failed to import the value as an entire set, try to import it as a single
-						// element
-						const TCHAR* ElementImportResult =
-						SetProperty->ElementProp->ImportText_Direct(*ListString, TempElement, ActiveObject, PortFlags);
-
-						if (ElementImportResult && ElementImportResult != *ListString)
-						{
-							SetHelper.AddElement(TempElement);
-						}
-					}
-
-				}
-
-				SetProperty->DestroyAndFreeValue(TempSet);
-				SetProperty->ElementProp->DestroyAndFreeValue(TempElement);
-				SetHelper.Rehash();
-				
-				return true;
+				return false;
 			}
 		}
-		
-		// if we get here, we didn't process the property as a Set, so return false, and we will try again 
-		// with ProcessStandardProperty
-		return false;
+
+		// empty the set and re-add
+		SetHelper.EmptyElements(List.Num());
+
+		// Each config value entry can possibly specify multiple set elements - create a temporary
+		// set here that we can import to and add its elements to the object's property
+		void* TempSet = FMemory::Malloc(SetProperty->GetSize(), SetProperty->GetMinAlignment());
+		SetProperty->InitializeValue(TempSet);
+
+		// Importing elements to the set inline does not check for duplicates - create a temporary
+		// element that we can import to add uniquely to the set
+		void* TempElement = FMemory::Malloc(SetProperty->ElementProp->GetSize(),
+			SetProperty->ElementProp->GetMinAlignment());
+		SetProperty->ElementProp->InitializeValue(TempElement);
+
+		for (const FString& ListString : List)
+		{
+			// Try to import the config value as an entire set first
+			const TCHAR* SetImportResult =
+				SetProperty->ImportText_Direct(*ListString, TempSet, ActiveObject, PortFlags);
+
+			if (SetImportResult && SetImportResult != *ListString)
+			{
+				FScriptSetHelper TempSetHelper(SetProperty, TempSet);
+				for (FScriptSetHelper::FIterator Itr = TempSetHelper.CreateIterator(); Itr; ++Itr)
+				{
+					SetHelper.AddElement(TempSetHelper.GetElementPtr(Itr));
+				}
+			}
+			else
+			{
+				// If we failed to import the value as an entire set, try to import it as a single element
+				const TCHAR* ElementImportResult =
+					SetProperty->ElementProp->ImportText_Direct(*ListString, TempElement, ActiveObject, PortFlags);
+
+				if (ElementImportResult && ElementImportResult != *ListString)
+				{
+					SetHelper.AddElement(TempElement);
+				}
+			}
+		}
+
+		SetProperty->DestroyAndFreeValue(TempSet);
+		SetProperty->ElementProp->DestroyAndFreeValue(TempElement);
+		SetHelper.Rehash();
+
+		return true;
 	}
-	
+
+	// the basic single property, Key=Value case, as well as indexed static arrays, like SomeIntArray[0]=5
 	void ProcessStandardProperty(FProperty* Property)
 	{
 		for (int32 i = 0; i < Property->ArrayDim; i++)
 		{
-			// @todo can we optimize this somehow?
 			if (Property->ArrayDim != 1)
 			{
 				Key = FString::Printf(TEXT("%s[%i]"), *Property->GetName(), i);
 			}
-
-			if (ConfigSection)
+			FString Value;
+			if (FindSingleValue(*Key, Value))
 			{
-				FString Value;
-				if (ConfigSection->GetString(*Key, Value))
+				if (Property->ImportText_Direct(*Value, Property->ContainerPtrToValuePtr<uint8>(ActiveObject, i), ActiveObject, PortFlags) == nullptr)
 				{
-					if (Property->ImportText_Direct(*Value, Property->ContainerPtrToValuePtr<uint8>(ActiveObject, i), ActiveObject, PortFlags) == nullptr)
-					{
-						// this should be an error as the properties from the .ini / .int file are not correctly being read in and probably are affecting things in subtle ways
-						UE_LOGF(LogObj, Error, "LoadConfig (%ls): import failed for %ls in: %ls", *ActiveObject->GetPathName(), *Property->GetName(), *Value);
-					}
+					// this should be an error as the properties from the .ini / .int file are not correctly being read in and probably are affecting things in subtle ways
+					UE_LOGF(LogObj, Error, "LoadConfig (%ls): import failed for %ls in: %ls", *ActiveObject->GetPathName(), *Property->GetName(), *Value);
 				}
 			}
-		}		
+		}
 	}
-private:	
+
+private:
 	
 	bool PrepareObject()
 	{
@@ -3272,8 +3216,8 @@ private:
 		}
 		CheckEarlyAccess();
 		
-		// we only support tracking values in with the editor
 #if !WITH_EDITOR
+		// we only support tracking values with the editor
 		if (bTrackingAccessOnly)
 		{
 			return false;
@@ -3285,15 +3229,20 @@ private:
 	
 	bool PrepareConfig()
 	{
-		if (LoadParams.OverrideFile != nullptr)
+		// by default, use ConfigSystem to lookup from
+		bUseConfigSystem = true;
+
+		if (LoadParams.OverrideFile_NoThreadSafety != nullptr)
 		{
-			checkf(LoadParams.Filename.IsEmpty(), TEXT("Cannot have FLoadConfigParams::OverrideFile and FLoadConfigParams::Filename both set, it indicates a logic issue."));
-			ClassConfigFile = LoadParams.OverrideFile;
+			checkf(LoadParams.Filename.IsEmpty(), TEXT("Cannot have FLoadConfigParams::OverrideFile_NoThreadSafety and FLoadConfigParams::Filename both set, it indicates a logic issue."));
+			OverrideConfigFile = LoadParams.OverrideFile_NoThreadSafety;
+			// Caller-owned file; not in GConfig. Use direct ConfigSection access with no thread safety
+			bUseConfigSystem = false;
 			return true;
 		}
-		
+
 		// if a filename was specified, load all properties from that file no matter which class they come from
-		Filename = LoadParams.Filename.IsEmpty() ? GetConfigFilename(ActiveObject) : LoadParams.Filename;
+		ConfigFilename = LoadParams.Filename.IsEmpty() ? GetConfigFilename(ActiveObject) : LoadParams.Filename;
 
 		// does the class want to override the platform hierarchy (ignored if we passed in a specific ini file),
 		// and if the name isn't the current running platform (no need to load extra files if already in GConfig)
@@ -3307,37 +3256,39 @@ private:
 #endif
 			if (!bTrackingAccessOnly)
 			{
-				ClassConfigFile = FConfigCacheIni::FindOrLoadPlatformConfig(PlatformOverrideConfig,
+				OverrideConfigFile = FConfigCacheIni::FindOrLoadPlatformConfig(PlatformOverrideConfig,
 					*ActiveObject->GetClass()->ClassConfigName.ToString(), ConfigOverridePlatform);
-//				bUseConfigOverride = true;
+				// PlatformOverrideConfig is a local FConfigFile, so we don't want to use the ConfigSystem
+				bUseConfigSystem = false;
 			}
 		}
 #if WITH_EDITOR
-		else if (bIsPerPlatformConfig && UObject::OnGetPreviewPlatform.IsBound())
+		else if (bIsPerPlatformConfig)
 		{
-			FName PreviewPlatform;
-			if (UObject::OnGetPreviewPlatform.Execute(PreviewPlatform))
+			const FName PreviewPlatform = UObject::ActivePreviewPlatformName.Load();
+			if (PreviewPlatform != NAME_None)
 			{
 				FString PreviewPlatformStr = PreviewPlatform.ToString();
 				ConfigPlatform = FName(*PreviewPlatformStr);
 				if (!bTrackingAccessOnly)
 				{
-					ClassConfigFile = FConfigCacheIni::FindOrLoadPlatformConfig(PlatformOverrideConfig,
+					OverrideConfigFile = FConfigCacheIni::FindOrLoadPlatformConfig(PlatformOverrideConfig,
 						*ActiveObject->GetClass()->ClassConfigName.ToString(), *PreviewPlatformStr);
-//					bUseConfigOverride = true;
+					// PlatformOverrideConfig is a local FConfigFile, so we don't want to use the ConfigSystem
+					bUseConfigSystem = false;
 				}
 			}
 		}
 #endif
-		
-		// if we didn't have one specified already, we will use the ConfigSystem's branch for this class 
-		if (ClassConfigFile == nullptr)
-		{
-			ClassConfigFile = ConfigSystem->Find(Filename);
-		}
-		
+
 		// if we can't find the branch, nothing to do here (unless tracking, then let it continue tracking what would have been read)
-		return ClassConfigFile != nullptr || bTrackingAccessOnly;
+		// if we are using a OverrideFile, then we don't look in ConfigSystem
+		if (bUseConfigSystem && !bTrackingAccessOnly && ConfigSystem->Find(ConfigFilename) == nullptr)
+		{
+			return false;
+		}
+
+		return true;
 	}
 
 
@@ -3504,12 +3455,14 @@ private:
 		{
 			// If a we got a section name override no need to perform short class name checks
 			ClassSection = MoveTemp(OverrideClassSection);
-			// Keep ClassPathSection empty so that we don't check for it when the section name has been overridden
+			// Keep PerObjectFullPathSection empty so that we don't check for it when the section name has been overridden
 		}
 		else
 		{
-			// Cache both version of per object config section name
-			ClassPathSection = PathNameString + TEXT(" ") + ActiveObject->GetClass()->GetPathName();
+			// Cache both versions of the per-object config section name; InitForProperty re-derives
+			// ClassSection between them at each class change as the target file may differ.
+			PerObjectShortSection = ClassSection;
+			PerObjectFullPathSection = PathNameString + TEXT(" ") + ActiveObject->GetClass()->GetPathName();
 		}
 	}
 
@@ -3591,28 +3544,43 @@ private:
 	UObject* ActiveObject = nullptr;
 	bool bPerObject = false;
 	bool bIsPerPlatformConfig = false;
-	// the default section for the class, but each property can potentially override it when setting ConfigSection
+	// when true, config values will be looked up through ConfigSystem, which has thread safety internally.
+	// when false, OverrideConfigFile will be used, without any thread safety, which should be okay because
+	// OverrideConfigFile would only be set when it is some sort of special locally-loaded file to pull 
+	// config values from. 
+	bool bUseConfigSystem = true;
+	// the default section name for the class, but each property can potentially override it (per-class GlobalConfig owner)
+	// for PerObjectClasses, this will be [InstanceName MyClass]
 	FString ClassSection;
-	FString ClassPathSection;
-	// the filename to look up in ConfigSystem,
-	FString Filename;
+	// for POCs without a section-name override, the short form [InstanceName ShortClassName].
+	// kept across the whole LoadConfig so we can re-derive ClassSection (between the short and
+	// full-path forms) at each class change as the target file may differ.
+	FString PerObjectShortSection;
+	// for POCs without a section-name override, the full-path form [InstanceName /Script/Package.MyClass].
+	FString PerObjectFullPathSection;
+	// the filename to pass to ConfigSystem->GetString()
+	FString ConfigFilename;
 	// storage for a local file when loading another platform's config
 	FConfigFile PlatformOverrideConfig;
-	// the config file for the class, but it can change per property (rarely)
-	const FConfigFile* ClassConfigFile = nullptr;
+	// if non-null, this will be used instead of querying GConfig
+	const FConfigFile* OverrideConfigFile = nullptr;
 
 	///// per-property settings
 
 	// flags to control the text import
 	int32 PortFlags = 0;
-	// the final file to load from
-	const FConfigFile* ConfigFile = nullptr;
-	// the final Section to read Key from
-	const FConfigSection* ConfigSection = nullptr;
-	// the key to use to look in ConfigSection
+	// the key to use when looking up the property's value
 	FString Key;
+	// per-property version of bUseConfigSystem
+	bool bUseConfigSystemForProperty = true;
+	// per-property version of ConfigFilename
+	FString ConfigFilenameForProperty;
+	// track the owning class from the previous property, used to reset cached variables that change
+	// when the class changes (due to globalconfig)
+	const UClass* LastOwnerClass = nullptr;
 
-	
+	///// editor settings
+
 	// the ConfigPlatform is only used for tracking
 	bool bTrackingAccessOnly = false;
 #if WITH_EDITOR
@@ -3622,7 +3590,7 @@ private:
 
 void UObject::LoadConfig(const FLoadConfigParams& Params)
 {
-	SCOPE_CYCLE_COUNTER(STAT_LoadConfig);
+	TRACE_CPUPROFILER_EVENT_SCOPE(LoadConfig);
 
 	// make the local context that manages the complexity
 	FPropertyLoadConfigContext PropertyContext(Params, this);
@@ -4147,6 +4115,8 @@ void UObject::InstanceSubobjectTemplates( FObjectInstancingGraph* InstanceGraph 
 	UClass *ObjClass = GetClass();
 	if (ObjClass->HasAnyClassFlags(CLASS_HasInstancedReference) )
 	{
+		FEnableOverridablePropertyScope OverrideScope(true, FOverridableManager::Get().GetOverriddenProperties(this));
+		
 		UObject *Archetype = GetArchetype();
 		if (InstanceGraph)
 		{
@@ -5651,7 +5621,7 @@ bool StaticExec( UWorld* InWorld, const TCHAR* Cmd, FOutputDevice& Ar )
 			if( Class )
 			{
 				/** Helper class for only finding object references we "care" about. See operator << for details. */
-				struct FArchiveListRefs : public FArchiveUObject
+				struct AUTORTFM_ENABLE FArchiveListRefs : public FArchiveUObject
 				{
 					/** Set of objects ex and implicitly referenced by root based on criteria in << operator. */
 					TSet<UObject*> ReferencedObjects;
@@ -5869,6 +5839,9 @@ void InitUObject()
 		FLinkerLoad::CreateActiveRedirectsMap(Filename);
 	}
 
+	// Load the GUID -> SoftObjectPath mapping used to migrate TLazyObjectPtr values to TSoftObjectPtr if needed.
+	FLazyObjectPathResolver::Initialize();
+
 	FCoreDelegates::OnShutdownAfterError.AddStatic(StaticShutdownAfterError);
 	FCoreDelegates::OnExit.AddStatic(StaticExit);
 
@@ -5969,6 +5942,10 @@ void StaticExit()
 	// Shutdown asset read logger and write output file
 	FAssetReadLogger::Get().Shutdown();
 #endif
+
+	// Async loading needs to be shut down before calling DeleteLoaders and tearing down UObjects
+	void ShutdownAsyncThread();
+	ShutdownAsyncThread();
 
 	// Delete all linkers are pending destroy
 	DeleteLoaders();

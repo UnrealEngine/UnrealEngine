@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "FastGeoContainer.h"
 #include "FastGeoComponentCluster.h"
@@ -83,7 +84,7 @@ namespace FastGeo::Private
 			{
 				int32 Index;
 				*this << Index;
-				Obj = UniqueAssetsArray.IsValidIndex(Index) ? UniqueAssetsArray[Index] : nullptr;
+				Obj = UniqueAssetsArray.IsValidIndex(Index) ? UniqueAssetsArray[Index].Get() : nullptr;
 			}
 			else if (IsSaving())
 			{

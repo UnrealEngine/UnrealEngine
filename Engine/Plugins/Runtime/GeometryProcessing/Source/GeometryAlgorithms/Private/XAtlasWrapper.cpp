@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 
 #include "XAtlasWrapper.h"
@@ -57,6 +58,11 @@ namespace XAtlasWrapper
 	{
 		xatlas::ChartOptions ChartOptions = ConvertChartOptions(InChartOptions);
 		xatlas::PackOptions PackOptions = ConvertPackOptions(InPackOptions);		
+		// The packer turns a chart by swapping its U and V, which mirrors it and undoes the winding fix
+		if (ChartOptions.fixWinding)
+		{
+			PackOptions.rotateCharts = false;
+		}
 
 		xatlas::Atlas* Atlas = xatlas::Create();
 		xatlas::MeshDecl XAtlasMesh;

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -9,10 +10,10 @@
 #define UE_API MASSENTITY_API
 
 
-/** 
+/**
  * The sole responsibility of this world subsystem class is to host the default instance of FMassEntityManager
- * for a given UWorld. All the gameplay-related use cases of Mass (found in MassGameplay and related plugins) 
- * use this by default. 
+ * for a given UWorld. All the gameplay-related use cases of Mass (found in MassGameplay and related plugins)
+ * use this by default.
  */
 UCLASS(MinimalAPI)
 class UMassEntitySubsystem : public UMassSubsystemBase

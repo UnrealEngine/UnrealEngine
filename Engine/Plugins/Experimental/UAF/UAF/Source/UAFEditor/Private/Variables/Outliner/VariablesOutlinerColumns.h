@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -43,7 +44,7 @@ public:
 	static FName GetID();
 
 	FVariablesOutlinerValueColumn(ISceneOutliner& SceneOutliner)
-		: WeakSceneOutliner(StaticCastSharedRef<ISceneOutliner>(SceneOutliner.AsShared())) 
+		: WeakSceneOutliner(StaticCastSharedRef<ISceneOutliner>(SceneOutliner.AsShared()))
 		{}
 
 	// ISceneOutlinerColumn interface
@@ -56,6 +57,45 @@ private:
 	TWeakPtr<ISceneOutliner> WeakSceneOutliner;
 };
 
+// Column exposing a variable's declared scope (Input/Internal/Local) via a dropdown.
+class FVariablesOutlinerScopeColumn : public ISceneOutlinerColumn
+{
+public:
+	static FName GetID();
 
+	FVariablesOutlinerScopeColumn(ISceneOutliner& SceneOutliner)
+		: WeakSceneOutliner(StaticCastSharedRef<ISceneOutliner>(SceneOutliner.AsShared()))
+		{}
+
+	// ISceneOutlinerColumn interface
+	virtual FName GetColumnID() override { return GetID(); }
+	virtual SHeaderRow::FColumn::FArguments ConstructHeaderRowColumn() override;
+	virtual const TSharedRef<SWidget> ConstructRowWidget(FSceneOutlinerTreeItemRef TreeItem, const STableRow<FSceneOutlinerTreeItemPtr>& Row) override;
+	virtual bool SupportsSorting() const override { return false; }
+
+private:
+	TWeakPtr<ISceneOutliner> WeakSceneOutliner;
+};
+
+// Hidden-by-default column displaying the variable's stable GUID. Useful for debugging
+// rename/identity issues. Toggle visibility via the outliner header's column menu.
+class FVariablesOutlinerGuidColumn : public ISceneOutlinerColumn
+{
+public:
+	static FName GetID();
+
+	FVariablesOutlinerGuidColumn(ISceneOutliner& SceneOutliner)
+		: WeakSceneOutliner(StaticCastSharedRef<ISceneOutliner>(SceneOutliner.AsShared()))
+		{}
+
+	// ISceneOutlinerColumn interface
+	virtual FName GetColumnID() override { return GetID(); }
+	virtual SHeaderRow::FColumn::FArguments ConstructHeaderRowColumn() override;
+	virtual const TSharedRef<SWidget> ConstructRowWidget(FSceneOutlinerTreeItemRef TreeItem, const STableRow<FSceneOutlinerTreeItemPtr>& Row) override;
+	virtual bool SupportsSorting() const override { return false; }
+
+private:
+	TWeakPtr<ISceneOutliner> WeakSceneOutliner;
+};
 
 }

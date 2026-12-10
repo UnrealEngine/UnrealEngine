@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -40,9 +41,6 @@ struct FAudioEventLogVisibleColumns : public FVisibleColumnsSettings
 	bool bCacheStatus = true;
 
 	UPROPERTY(EditAnywhere, config, Category = EventLog)
-	bool bMessageID = false;
-
-	UPROPERTY(EditAnywhere, config, Category = EventLog)
 	bool bTimestamp = true;
 
 	UPROPERTY(EditAnywhere, config, Category = EventLog)
@@ -74,9 +72,9 @@ struct FAudioEventLogSettings
 {
 	GENERATED_BODY()
 
-	/** Which event types are being filtered by in the Event Log - hidden in the Editor Preferences */
+	/** Which event types are being disabled in the Event Log - hidden in the Editor Preferences */
 	UPROPERTY(config, meta = (HideInDetailPanel))
-	TSet<FString> EventFilters;
+	TSet<FString> DisabledEventFilters;
 
 	/** 
 	* Categories for custom events being sent to the Audio Insights Event Log.

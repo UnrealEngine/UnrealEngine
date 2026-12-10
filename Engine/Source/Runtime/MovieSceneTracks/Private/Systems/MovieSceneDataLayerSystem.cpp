@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Systems/MovieSceneDataLayerSystem.h"
 #include "EntitySystem/MovieSceneEntitySystemTask.h"
@@ -37,6 +38,16 @@ namespace UE
 {
 namespace MovieScene
 {
+
+// Rollback toggle: when true, a data layer track that requests a synchronous streaming flush while the world is
+// already inside UWorld::UpdateLevelStreaming will skip the flush rather than re-enter (and fatally assert).
+// Set to false to restore the previous (crashing) behavior.
+static bool GSkipDataLayerFlushDuringLevelStreamingUpdate = true;
+static FAutoConsoleVariableRef CVarSkipDataLayerFlushDuringLevelStreamingUpdate(
+	TEXT("MovieScene.DataLayer.SkipFlushDuringLevelStreamingUpdate"),
+	GSkipDataLayerFlushDuringLevelStreamingUpdate,
+	TEXT("When true, data layer tracks skip a synchronous level streaming flush if evaluated from within UWorld::UpdateLevelStreaming, avoiding a fatal re-entrancy. The data layer state still resolves over subsequent frames."),
+	ECVF_Default);
 
 enum class EDataLayerUpdateFlags : uint8
 {
@@ -525,6 +536,17 @@ void UMovieSceneDataLayerSystem::OnRun(FSystemTaskPrerequisites& InPrerequisites
 		else
 		{
 			EDataLayerUpdateFlags UpdateFlags = DesiredLayerStates->Apply(WeakPreAnimatedStorage.Pin().Get());
+
+			// A data layer track can be evaluated synchronously from within UWorld::UpdateLevelStreaming - for
+			// example when a Sequence is started from a level's OnLevelAddedToWorld delegate during AddToWorld.
+			// Flushing level streaming here would re-enter UpdateLevelStreaming and trip its fatal re-entrancy
+			// guard, so skip the synchronous flush in that case. The desired runtime state has already been
+			// requested by Apply() above and will be resolved by streaming over subsequent frames.
+			if (GSkipDataLayerFlushDuringLevelStreamingUpdate && UpdateFlags != EDataLayerUpdateFlags::None && World->GetIsInUpdateLevelStreaming())
+			{
+				UE_LOGF(LogMovieScene, Warning, "[UMovieSceneDataLayerSystem] Skipping synchronous level streaming flush requested from within UWorld::UpdateLevelStreaming; data layer state will resolve asynchronously.");
+				UpdateFlags = EDataLayerUpdateFlags::None;
+			}
 
 			const double StartTime = FPlatformTime::Seconds();
 			const TCHAR* FlushTypeString = nullptr;

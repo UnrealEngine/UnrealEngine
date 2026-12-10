@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "MuCOE/Nodes/CustomizableObjectNodeMeshMorph.h"
 
@@ -14,6 +15,7 @@
 #include "MuCOE/Nodes/CustomizableObjectNodeMeshReshapeCommon.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeSkeletalMesh.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeMeshReshape.h"
+#include "ScopedTransaction.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(CustomizableObjectNodeMeshMorph)
 
@@ -72,7 +74,7 @@ bool UCustomizableObjectNodeMeshMorph::IsNodeOutDatedAndNeedsRefresh()
 
 	const UCustomizableObjectNodeSkeletalMesh* SkeletalMeshNode = GetSourceSkeletalMesh();
 
-	if (SkeletalMeshNode && SkeletalMeshNode->SkeletalMesh)
+	if (SkeletalMeshNode && SkeletalMeshNode->SkeletalMesh.IsLoaded())
 	{
 		bool bOutdated = true;
 		for (int m = 0; m < SkeletalMeshNode->SkeletalMesh->GetMorphTargets().Num(); ++m)
@@ -165,7 +167,11 @@ void UCustomizableObjectNodeMeshMorph::SetPinEditableName(const UEdGraphPin& Pin
 {
 	if (CanRenamePin(Pin))
 	{
+		FScopedTransaction LocalTransaction(LOCTEXT("CustomizableObjectNodeMeshMorph_SetMorphTargetNameTransaction", "Change Morph Target Name"));
+		Modify();
+
 		MorphTargetName = Value.ToString();
+		PinEditableNameChangedDelegate.Broadcast(Pin, Value);
 	}
 }
 
@@ -237,7 +243,7 @@ void UCustomizableObjectNodeMeshMorph::BackwardsCompatibleFixup(int32 Customizab
 		UCustomizableObjectNodeMeshReshape* NewReshape = NewObject<UCustomizableObjectNodeMeshReshape>(OwningGraph);
 		NewReshape->SetFlags(RF_Transactional);
 		OwningGraph->AddNode(NewReshape, /*bUserAction=*/false, /*bSelectNewNode=*/false);
-		NewReshape->CreateNewGuid();
+		UE::Mutable::Private::CreateNewNodeGuid(*NewReshape);
 		NewReshape->PostPlacedNewNode();
 		NewReshape->BeginConstruct();
 		NewReshape->PostBackwardsCompatibleFixup();

@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
-// Copyright (c) Epic Games Tools
+// (C)2026 Epic Games, Inc. All rights reserved
 // Licensed under the MIT license (https://opensource.org/license/mit/)
 
 #ifndef RADDBG_MARKUP_H

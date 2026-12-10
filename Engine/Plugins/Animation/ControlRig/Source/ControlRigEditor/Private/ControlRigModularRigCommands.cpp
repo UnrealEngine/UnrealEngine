@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "ControlRigModularRigCommands.h"
 
@@ -18,6 +19,7 @@ void FControlRigModularRigCommands::RegisterCommands()
 	UI_COMMAND(ToggleShowSecondaryContectors, "Secondary Connectors", "Toggles the visibility of secondary connectors in the module hierarchy.", EUserInterfaceActionType::ToggleButton, FInputChord(EModifierKey::Control | EModifierKey::Shift, EKeys::One));
 	UI_COMMAND(ToggleShowOptionalContectors, "Optional Connectors", "Toggles the visibility of optional connectors in the module hierarchy.", EUserInterfaceActionType::ToggleButton, FInputChord(EModifierKey::Control | EModifierKey::Shift, EKeys::Two));
 	UI_COMMAND(ToggleShowUnresolvedContectors, "Unresolved Connectors", "Toggles the visibility of unresolved connectors in the module hierarchy.", EUserInterfaceActionType::ToggleButton, FInputChord(EModifierKey::Control | EModifierKey::Shift, EKeys::Three));
+	UI_COMMAND(ToggleShowNativizedColumn, "Nativized", "Toggles the visibility of the column marking which modules run nativized C++ rather than the bytecode VM.", EUserInterfaceActionType::ToggleButton, FInputChord());
 }
 
 #undef LOCTEXT_NAMESPACE

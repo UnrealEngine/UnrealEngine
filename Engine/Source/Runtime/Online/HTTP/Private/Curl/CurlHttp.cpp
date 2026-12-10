@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #if WITH_CURL
 
@@ -14,6 +15,7 @@
 #include "Misc/ScopeLock.h"
 #include "HAL/IConsoleManager.h"
 #include "Internationalization/Regex.h"
+
 
 #if WITH_SSL
 #include "Ssl.h"
@@ -36,17 +38,10 @@ TAutoConsoleVariable<bool> CVarHttpAlwaysSetContentLengthEnabled(
 
 extern TAutoConsoleVariable<bool> CVarHttpReuseConnectionEnabled;
 
-TAutoConsoleVariable<bool> CVarHttpCurlResetRequestCompletedOnRetryEnabled(
-	TEXT("http.CurlResetRequestCompletedOnRetryEnabled"),
+TAutoConsoleVariable<bool> CVarHttpCurlDebugCallbackSkipDataEventsEnabled(
+	TEXT("http.CurlDebugCallbackSkipDataEventsEnabled"),
 	true,
-	TEXT("When enabled, bCurlRequestCompleted is reset to false in ClearInCaseOfRetry so the request can be reused for retrying."),
-	ECVF_SaveForNextBoot
-);
-
-TAutoConsoleVariable<bool> CVarHttpCurlDeferEasyHandleLifetime(
-	TEXT("http.CurlDeferEasyHandleLifetime"),
-	true,
-	TEXT("When enabled, the curl easy handle is created in SetupRequest and destroyed in CleanupRequest rather than in the constructor/destructor. This prevents the handle from outliving the curl library during shutdown."),
+	TEXT("When enabled (default), FCurlHttpRequest::DebugCallback early-returns for CURLINFO_DATA_IN/OUT and CURLINFO_SSL_DATA_IN/OUT. These events fire once per network/TLS buffer (thousands of times per burst upload); their per-buffer UE_LOG + OnAnyActivityOccur lock+timer work was starving curl's HTTP thread (UE-374968). Trade-off: with this enabled, FHttpRequestCommon::ActivityTimeout is no longer reset by body-phase data transfer - only by HEADER_IN/HEADER_OUT. Callers relying on fine-grained body-activity stall detection (long streaming downloads/uploads exceeding HttpActivityTimeout between header events) should disable this."),
 	ECVF_SaveForNextBoot
 );
 
@@ -111,12 +106,6 @@ FCurlHttpRequest::FCurlHttpRequest()
 {
 	InfoMessageCache.AddDefaulted(NumberOfInfoMessagesToCache);
 
-	if (!CVarHttpCurlDeferEasyHandleLifetime.GetValueOnAnyThread())
-	{
-		checkf(FCurlHttpManager::IsInit(), TEXT("Curl request was created while the library is shutdown"));
-		InitEasyHandle();
-	}
-
 	// Add default headers
 	const TMap<FString, FString>& DefaultHeaders = FHttpModule::Get().GetDefaultHeaders();
 	for (TMap<FString, FString>::TConstIterator It(DefaultHeaders); It; ++It)
@@ -129,10 +118,6 @@ FCurlHttpRequest::FCurlHttpRequest()
 
 FCurlHttpRequest::~FCurlHttpRequest()
 {
-	if (!CVarHttpCurlDeferEasyHandleLifetime.GetValueOnAnyThread())
-	{
-		DestroyEasyHandle();
-	}
 }
 
 bool FCurlHttpRequest::InitEasyHandle()
@@ -702,6 +687,27 @@ int FCurlHttpRequest::SeekCallback(curl_off_t Offset, int Origin)
 size_t FCurlHttpRequest::DebugCallback(CURL * Handle, curl_infotype DebugInfoType, char * DebugInfo, size_t DebugInfoSize)
 {
 	check(Handle == EasyHandle);	// make sure it's us
+
+	// UE-374968: the DATA_IN/DATA_OUT/SSL_DATA_IN/SSL_DATA_OUT events fire once per network/TLS buffer - thousands
+	// of times per burst upload. Both the UE_LOG calls below and the OnAnyActivityOccur lock/timer work add up to
+	// meaningful HTTP-thread CPU cost that competes with curl_multi_perform, causing CURLE_OPERATION_TIMEDOUT errors
+	// under analytics-style burst workloads. Short-circuit here matches the minimal C reproducer's callback (which
+	// only processes CURLINFO_TEXT). CVar-gated so callers that rely on body-phase activity timer resets can opt
+	// out.
+	if (CVarHttpCurlDebugCallbackSkipDataEventsEnabled.GetValueOnAnyThread())
+	{
+		switch (DebugInfoType)
+		{
+		case CURLINFO_DATA_IN:
+		case CURLINFO_DATA_OUT:
+		case CURLINFO_SSL_DATA_IN:
+		case CURLINFO_SSL_DATA_OUT:
+			return 0;
+		default:
+			break;
+		}
+	}
+
 #if CURL_ENABLE_DEBUG_CALLBACK
 	switch(DebugInfoType)
 	{
@@ -862,14 +868,11 @@ bool FCurlHttpRequest::SetupRequest()
 {
 	QUICK_SCOPE_CYCLE_COUNTER(STAT_FCurlHttpRequest_SetupRequest);
 
-	if (CVarHttpCurlDeferEasyHandleLifetime.GetValueOnAnyThread())
-	{
-		checkf(FCurlHttpManager::IsInit(), TEXT("Curl request was created while the library is shutdown"));
+	checkf(FCurlHttpManager::IsInit(), TEXT("Curl request was created while the library is shutdown"));
 
-		if (!InitEasyHandle())
-		{
-			return false;
-		}
+	if (!InitEasyHandle())
+	{
+		return false;
 	}
 
 	check(EasyHandle);
@@ -1156,10 +1159,7 @@ void FCurlHttpRequest::ClearInCaseOfRetry()
 	LastReportedBytesRead = 0;
 	TotalBytesRead = 0;
 	bAnyHttpActivity = false;
-	if (CVarHttpCurlResetRequestCompletedOnRetryEnabled.GetValueOnAnyThread())
-	{
-		bCurlRequestCompleted = false;
-	}
+	bCurlRequestCompleted = false;
 
 	// Clear the info cache log so we don't output messages from previous requests when reusing/retrying a request
 	{
@@ -1367,10 +1367,7 @@ void FCurlHttpRequest::CleanupRequest()
 {
 	CloseRequestPayloadDefaultImpl();
 
-	if (CVarHttpCurlDeferEasyHandleLifetime.GetValueOnAnyThread())
-	{
-		DestroyEasyHandle();
-	}
+	DestroyEasyHandle();
 }
 
 FHttpResponsePtr FCurlHttpRequest::CreateResponse()

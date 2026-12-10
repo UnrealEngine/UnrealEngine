@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "MuT/ASTOpConditional.h"
 
@@ -88,8 +89,13 @@ namespace UE::Mutable::Private
 		case EOpType::ED_CONDITIONAL:
 		case EOpType::MI_CONDITIONAL:
 		case EOpType::SK_CONDITIONAL:
+		case EOpType::AC_CONDITIONAL:
 		case EOpType::LD_CONDITIONAL:
+		case EOpType::MA_CONDITIONAL:
+		case EOpType::PR_CONDITIONAL:
 		case EOpType::IS_CONDITIONAL:
+		case EOpType::PE_CONDITIONAL:
+		case EOpType::HO_CONDITIONAL:
 			break;
 		default:
 			// Unexpected type
@@ -175,11 +181,11 @@ namespace UE::Mutable::Private
 			FImageDesc noDesc;
 			FImageDesc yesDesc;
 
-			if (no.child())
+			if (no)
 			{
 				noDesc = no->GetImageDesc(returnBestOption, context);
 			}
-			if (yes.child())
+			if (yes)
 			{
 				yesDesc = yes->GetImageDesc(returnBestOption, context);
 			}
@@ -217,9 +223,12 @@ namespace UE::Mutable::Private
 	{
 		if (type == EOpType::IM_CONDITIONAL)
 		{
+			if (yes)
+			{
 			yes->GetLayoutBlockSize(pBlockX, pBlockY);
+			}
 
-			if (!*pBlockX)
+			if (!*pBlockX && no)
 			{
 				no->GetLayoutBlockSize(pBlockX, pBlockY);
 			}
@@ -236,9 +245,12 @@ namespace UE::Mutable::Private
 	{
 		if (type == EOpType::LA_CONDITIONAL)
 		{
+			if (yes)
+			{
 			yes->GetBlockLayoutSizeCached(BlockId, pBlockX, pBlockY, cache);
+			}
 
-			if (*pBlockX == 0)
+			if (*pBlockX == 0 && no)
 			{
 				no->GetBlockLayoutSizeCached(BlockId, pBlockX, pBlockY, cache);
 			}
@@ -364,16 +376,30 @@ namespace UE::Mutable::Private
 	//-------------------------------------------------------------------------------------------------
 	UE::Mutable::Private::Ptr<ImageSizeExpression> ASTOpConditional::GetImageSizeExpression() const
 	{
-		Ptr<ImageSizeExpression> pRes = new ImageSizeExpression;
-		pRes->type = ImageSizeExpression::ISET_CONDITIONAL;
-		pRes->yes = yes->GetImageSizeExpression();
-		pRes->no = no->GetImageSizeExpression();
-
-		if (*pRes->yes == *pRes->no)
+		Ptr<ImageSizeExpression> YesExpr = yes ? yes->GetImageSizeExpression() : nullptr;
+		if (!YesExpr)
 		{
-			pRes = pRes->yes;
+			YesExpr = new ImageSizeExpression;
+			YesExpr->type = ImageSizeExpression::ISET_CONSTANT;
+		}
+		
+		Ptr<ImageSizeExpression> NoExpr = no ? no->GetImageSizeExpression() : nullptr;
+		if (!NoExpr)
+		{
+			NoExpr = new ImageSizeExpression;
+			NoExpr->type = ImageSizeExpression::ISET_CONSTANT;
+		}
+		
+		// if both branches resolve to the same size the condition is irrelevant.
+		if (*YesExpr == *NoExpr)
+		{
+			return YesExpr;
 		}
 
+		Ptr<ImageSizeExpression> pRes = new ImageSizeExpression;
+		pRes->type = ImageSizeExpression::ISET_CONDITIONAL;
+		pRes->yes = YesExpr;
+		pRes->no = NoExpr;
 		return pRes;
 	}
 

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Player/RtspMediaPlayer.h"
 #include "RtspMediaConstants.h"
@@ -29,6 +30,7 @@ public:
 	virtual FName GetPlayerName() const override;
 	virtual FGuid GetPlayerPluginGUID() const override;
 	virtual const TArray<FString>& GetSupportedPlatforms() const override;
+	virtual TArray<FString> GetSupportedUriSchemes() const override;
 	virtual bool SupportsFeature(EMediaFeature Feature) const override;
 	//~ End IMediaPlayerFactory
 
@@ -124,6 +126,11 @@ FGuid FRtspMediaModule::GetPlayerPluginGUID() const
 const TArray<FString>& FRtspMediaModule::GetSupportedPlatforms() const
 {
 	return SupportedPlatforms;
+}
+
+TArray<FString> FRtspMediaModule::GetSupportedUriSchemes() const
+{
+	return { TEXT("rtsp") };
 }
 
 bool FRtspMediaModule::SupportsFeature(EMediaFeature Feature) const

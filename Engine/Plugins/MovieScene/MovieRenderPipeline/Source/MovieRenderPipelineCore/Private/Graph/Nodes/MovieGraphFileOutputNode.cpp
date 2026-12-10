@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Graph/Nodes/MovieGraphFileOutputNode.h"
 
@@ -42,9 +43,15 @@ namespace UE::MovieGraphFileOutputNode
 		const UE::MovieGraph::FMovieGraphSampleState* ThisPayload = InRenderData.Value->GetPayload<UE::MovieGraph::FMovieGraphSampleState>();
 		if (ThisPayload && !ThisPayload->CameraNameTokenOverrides.IsEmpty())
 		{
+			// If the user already placed at least one override token, the remaining ones are injected silently.
+			const bool bAnyOverrideTokenPresent = ThisPayload->CameraNameTokenOverrides.ContainsByPredicate([&InOutFilenameFormatString](const FString& Token)
+			{
+				return InOutFilenameFormatString.Contains(Token, ESearchCase::IgnoreCase);
+			});
+
 			for (const FString& TokenIt : ThisPayload->CameraNameTokenOverrides)
 			{
-				UE::MoviePipeline::ConformOutputFormatStringToken(InOutFilenameFormatString, *TokenIt, InNodeName, InRenderData.Key.RootBranchName);
+				UE::MoviePipeline::ConformOutputFormatStringToken(InOutFilenameFormatString, *TokenIt, InNodeName, InRenderData.Key.RootBranchName, !bAnyOverrideTokenPresent);
 			}
 		}
 		// We only add the camera name token if there are more than one cameras for the active branch

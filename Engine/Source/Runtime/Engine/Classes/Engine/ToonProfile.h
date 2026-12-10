@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 #pragma once
 
 #include "CoreMinimal.h"
@@ -17,7 +18,14 @@ class UTexture2D;
 class FRDGBuilder;
 class FTextureReference;
 
+struct IPooledRenderTarget;
 
+UENUM()
+enum class EToonProfileSpecularIndirectReflectionCubemapTextureMode : uint8
+{
+	World,
+	View,
+};
 
 // Struct with all the settings we want in UToonProfile, separate to make it easer to pass this data around in the engine.
 USTRUCT(BlueprintType)
@@ -119,14 +127,34 @@ struct FToonProfileStruct
 	UPROPERTY(Category = "Global Illumination", EditAnywhere, meta = (DisplayName = "Specular Indirect Scale", UIMin = 0.0, UIMax = 1.0, ClampMin = 0.0))
 	float SpecularIndirectScale;
 
+	/** Cubemap to use for extra reflection control. */
+	UPROPERTY(Category = "Global Illumination", EditAnywhere, meta = (DisplayName = "Specular Indirect Reflection Cubemap"))
+	TObjectPtr<class UTextureCube> SpecularIndirectReflectionCubemapTexture;
+
+	/** Whether the cubemap uses World or view aligned reflections. */
+	UPROPERTY(Category = "Global Illumination", EditAnywhere, meta = (DisplayName = "Specular Indirect Reflection Cubemap Mode", UIMin = 0.0, UIMax = 1.0, ClampMin = 0.0, ClampMax = 1.0))
+	EToonProfileSpecularIndirectReflectionCubemapTextureMode SpecularIndirectReflectionCubemapTextureMode;
+
+	/** 2D texture to use for extra reflection control. The texture should use spherical mapping */
+	UPROPERTY(Category = "Global Illumination", EditAnywhere, meta = (DisplayName = "Specular Indirect Reflection 2D Texture"))
+	TObjectPtr<class UTexture2D> SpecularIndirectReflection2DTexture;
+
+	/** Make the Specular Indirect Reflection Texture weight the regular GI contribution when 0 or additive when 1. */
+	UPROPERTY(Category = "Global Illumination", EditAnywhere, meta = (DisplayName = "Specular Indirect Reflection Texture Additive", UIMin = 0.0, UIMax = 1.0, ClampMin = 0.0, ClampMax = 1.0))
+	float SpecularIndirectReflectionTextureAdditive;
+
+	/** Scale the Specular Indirect Reflection Texture contribution.*/
+	UPROPERTY(Category = "Global Illumination", EditAnywhere, meta = (DisplayName = "Specular Indirect Reflection Texture Color", UIMin = 0.0, ClampMin = 0.0))
+	FLinearColor SpecularIndirectReflectionTextureColor;
+
 	/**
-	* Defines the specular global illumination ramp that can be used to quantise the specular indirect reflections. Requires r.Substrate.Experimental.ToonReflectionQuantizationEnabled=1.
+	* Defines the specular global illumination ramp that can be used to quantise the specular indirect reflections. Requires r.Substrate.Experimental.ToonGIReflection=1.
 	*/
 	UPROPERTY(Category = "Global Illumination", EditAnywhere, meta = (DisplayName = "Specular Indirect Ramp", AllowZoomOutput = "false", ShowZoomButtons = "false", ViewMinInput = "0", ViewMaxInput = "1", ViewMinOutput = "0", ViewMaxOutput = "1", TimelineLength = "1", ShowInputGridNumbers = "false", ShowOutputGridNumbers = "false"))
 	FRuntimeFloatCurve SpecularIndirectRamp;
 
 	/**
-	 * The scale of the the specular indirect ramp application over the range of luminance. When 0, the ramp is not applied to specular indirect reflections. Requires r.Substrate.Experimental.ToonReflectionQuantizationEnabled=1.
+	 * The scale of the the specular indirect ramp application over the range of luminance. When 0, the ramp is not applied to specular indirect reflections. Requires r.Substrate.Experimental.ToonGIReflection=1.
 	 */
 	UPROPERTY(Category = "Global Illumination", EditAnywhere, meta = (UIMin = 0.0, UIMax = 1.0, ClampMin = 0.0))
 	float SpecularIndirectRampRepetition;
@@ -168,12 +196,27 @@ class UToonProfile : public UObject
 
 	//~ Begin UObject Interface
 	virtual void BeginDestroy();
+	virtual void PostLoad();
 	virtual void PostDuplicate(EDuplicateMode::Type DuplicateMode);
 #if WITH_EDITOR
 	virtual void PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent);
 	virtual bool CanEditChange(const FProperty* InProperty) const override;
 #endif
 	//~ End UObject Interface
+
+#if WITH_EDITOR
+	struct FCurveBinding
+	{
+		FDelegateHandle OnUpdateCurveDelegateHandle;
+		TWeakObjectPtr<UCurveBase> Curve; // Keep a weak pointer to the curve to know from which curve we should remove the delegate.
+	};
+	FCurveBinding DiffuseRampCurveBinding;
+	FCurveBinding SpecularRampCurveBinding;
+	FCurveBinding ShadowHatchingRampCurveBinding;
+	FCurveBinding SpecularIndirectRampCurveBinding;
+	void RemoveCurveDelegateHandle();
+	void UpdateCurveDelegateHandle();
+#endif
 };
 
 namespace ToonProfile
@@ -190,12 +233,20 @@ ENGINE_API FRHITexture* GetToonProfileTextureAtlasWithFallback();
 // Profile - Initializes or updates the contents of the toon profile texture.
 ENGINE_API int32 AddOrUpdateProfile(const UToonProfile* InProfile, const FGuid& InGuid, const FToonProfileStruct InSettings);
 
-// Profile - Returns the toon profile ID shader parameter name
-ENGINE_API FName GetToonProfileParameterName(const UToonProfile* InProfile);
-
 // Profile - Returns the toon profile ID for a given toon Profile object in [0, 255]
 ENGINE_API float GetToonProfileId(const UToonProfile* In);
 
-// Profile - Returns the shader parameter name for a toon profile.
-ENGINE_API FName CreateToonProfileParameterName(UToonProfile* InProfile);
+struct FToonProfileAtlasVisualizationData
+{
+	struct FToonProfileAtlasEntry
+	{
+		FString AssetName;
+		uint32 SliceIndex;
+	};
+	TArray<FToonProfileAtlasEntry> ToonProfileEntries;
+	TRefCountPtr<IPooledRenderTarget> ToonProfileAtlasTexture;
+	uint32 ToonProfileCountUpdateThisFrame = 0;
+};
+ENGINE_API FToonProfileAtlasVisualizationData GetToonProfileAtlasVisualizationData();
+
 }

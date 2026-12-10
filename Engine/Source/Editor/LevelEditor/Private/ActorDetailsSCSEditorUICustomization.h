@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -25,6 +26,11 @@ public:
 	virtual bool HideBlueprintButtons(TArrayView<UObject*> Context) const override;
 
 	virtual const FSlateBrush* GetIconBrush(const FSubobjectData&) const override;
+	virtual TArray<SLayeredImage::ImageLayer> GetIconOverlay(const FSubobjectData&) const override;
+	virtual FSlateColor GetIconColorAndOpacity(const FSubobjectData&) const override;
+	virtual FSlateColor GetRowNameColorAndOpacity(const FSubobjectData&) const override;
+	virtual FSlateFontInfo GetRowNameFont(const FSubobjectData&) const override;
+	virtual bool IsRowSelectable(const FSubobjectData&) const override;
 	virtual TSharedPtr<SWidget> GetControlsWidget(TSharedRef<SSubobjectEditor>&, const FSubobjectData&) const override;
 	virtual bool OverrideDesiredVisibility(const UE::Editor::FSubobjectEditorContext& Context, EVisibility& VisibilityOut) const;
 

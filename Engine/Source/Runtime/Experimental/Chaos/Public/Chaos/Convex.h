@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 #pragma once
 
 #include "Chaos/ImplicitObject.h"
@@ -204,11 +205,13 @@ namespace Chaos
 			return ImplicitObjectType::Convex;
 		}
 
+		UE_DEPRECATED_OVERRIDE(5.6, "Please use GetMarginf instead.")
 		virtual FReal GetMargin() const override
 		{
 			return Margin;
 		}
 
+		UE_DEPRECATED_OVERRIDE(5.6, "Please use GetRadiusf instead.")
 		virtual FReal GetRadius() const override
 		{
 			return 0.0f;
@@ -820,7 +823,9 @@ namespace Chaos
 		// A one-line summary of the convex
 		FString ToStringSummary() const
 		{
+			PRAGMA_DISABLE_DEPRECATION_WARNINGS
 			return FString::Printf(TEXT("Convex: Verts: %d, Edges %d, Planes: %d, Margin %f"), NumVertices(), NumEdges(), NumPlanes(), GetMargin());
+			PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		}
 
 		// Print all the datas

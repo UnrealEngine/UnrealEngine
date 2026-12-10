@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 #include "BSpline.h"
@@ -18,7 +19,7 @@ namespace Private
 }
 
 template<typename ValueType> class UE_EXPERIMENTAL(5.7, "New spline APIs are experimental.") TPolyBezierSpline;
-	
+
 /* Augments B-Spline interface */
 template<typename InValueType>
 class TPolyBezierSpline :
@@ -282,7 +283,7 @@ public:
 	    }
 	    
 	    // Set as closed loop
-	    Result.SetClosedLoop(true);
+	    Result.SetLoopKnotDelta();
 	            
         // Apply consistent parameterization
         Result.Reparameterize(EParameterizationPolicy::Centripetal);
@@ -610,13 +611,60 @@ public:
 		const float Min = Base::PairKnots[0].Value;
 		const float LastKnot = Base::PairKnots.Last().Value;
 
-		if (!HasClosingSegment())
-		{
-			return FInterval1f(Min, LastKnot);
-		}
-
 		// Closed: closing boundary is last real knot + LoopKnotDelta
-		return FInterval1f(Min, LastKnot + LoopKnotDelta);
+		return FInterval1f(Min, LastKnot + (HasClosingSegment() ? LoopKnotDelta : 0.f));
+	}
+
+	virtual TArray<float> GetClosingSegmentParameterizations() const override
+	{
+		TArray<float> Result;
+		if (HasClosingSegment())
+		{
+			Result.Add(LoopKnotDelta);
+		}
+		return Result;
+	}
+
+	/** Closes the spline (or updates its closing-segment delta) with an explicit, non-negative value. */
+	void SetLoopKnotDelta(float NewDelta)
+	{
+		LoopKnotDelta = FMath::Max(NewDelta, 0.0f);
+		if (!Base::GetClosedLoopFlag())
+		{
+			Base::bIsClosedLoop = true;
+			ApplyClampedKnotsMultiplicity();
+			ApplyInternalKnotsMultiplicity();
+		}
+		// The virtual closing knot's position depends on LoopKnotDelta, so the flat knots cache
+		// is stale whenever LoopKnotDelta changes.
+		Base::MarkFlatKnotsCacheDirty();
+	}
+
+	/**
+	 * Closes the spline (or updates its closing-segment delta) with an auto-derived value: the segment
+	 * length between the last and first anchors under ParameterizationPolicy. With fewer than two
+	 * anchors the existing LoopKnotDelta is left intact (the struct default is 1.0f), so that closing
+	 * an empty spline and then adding anchors does not leave the knot vector degenerate.
+	 */
+	void SetLoopKnotDelta(EParameterizationPolicy ParameterizationPolicy = EParameterizationPolicy::Centripetal)
+	{
+		const int32 NumAnchors = GetNumAnchorPoints();
+		const float NewDelta = (NumAnchors >= 2)
+			? ComputeSegmentLength(GetAnchorPoint(NumAnchors - 1), GetAnchorPoint(0), ParameterizationPolicy)
+			: LoopKnotDelta;
+		SetLoopKnotDelta(NewDelta);
+	}
+
+	/** Opens the spline. No-op if already open. */
+	void RemoveClosingSegment()
+	{
+		if (!Base::GetClosedLoopFlag())
+		{
+			return;
+		}
+		Base::bIsClosedLoop = false;
+		ApplyClampedKnotsMultiplicity();
+		ApplyInternalKnotsMultiplicity();
 	}
 
 	/**
@@ -947,21 +995,6 @@ public:
 		return SegmentIndex;
 	}
 	
-	virtual void SetClosedLoop(bool bShouldClose) override
-	{
-		// Skip if state isn't changing
-		if (bShouldClose == Base::IsClosedLoop())
-		{
-			return;
-		}
-        
-		// Just flip the topology flag; do not add/remove any control points.
-		Base::SetClosedLoop(bShouldClose);
-
-		// Update knot multiplicities.
-		ApplyClampedKnotsMultiplicity();
-		ApplyInternalKnotsMultiplicity();
-	}
 
 	/**
 	 * Maps a local segment parameter [0,1] to global parameter space
@@ -1337,7 +1370,7 @@ public:
 		}
 		else if (NumAnchors == 1)
 		{
-			if (Base::IsClosedLoop())
+			if (Base::GetClosedLoopFlag())
 			{
 				return 3;
 			}
@@ -1529,7 +1562,7 @@ private:
 	    checkf(NumValues % 4 == 0,
 	        TEXT("Legacy PolyBezier layout mismatch (NumValues = %d)"), NumValues);
 
-		const bool bClosed = Base::IsClosedLoop();
+		const bool bClosed = Base::GetClosedLoopFlag();
 
 	    const int32 NumSegments = NumValues / 4;
 
@@ -1898,7 +1931,7 @@ private:
 	 */
 	bool HasClosingSegment() const
 	{
-		return Base::IsClosedLoop() && GetNumAnchorPoints() > 1;
+		return Base::GetClosedLoopFlag() && GetNumAnchorPoints() > 1;
 	}
 
 	/**
@@ -1928,7 +1961,7 @@ private:
 	float ComputeSegmentLength(
 		const ValueType& P0,
 		const ValueType& P3,
-		EParameterizationPolicy ParameterizationPolicy)
+		EParameterizationPolicy ParameterizationPolicy) const
     {
     	switch (ParameterizationPolicy)
     	{

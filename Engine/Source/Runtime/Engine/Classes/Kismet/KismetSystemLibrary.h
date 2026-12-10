@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -2326,6 +2327,21 @@ class UKismetSystemLibrary : public UBlueprintFunctionLibrary
 		bool& bIncludeOnlyOnDiskAssets
 		);
 
+	/**
+	 * Sets the operating system clipboard ("copies").
+	 *
+	 * @param Value	The string to place on the clipboard.
+	 */
+	UFUNCTION(BlueprintCallable, Category="Utilities|Text|Clipboard", meta=(NotBlueprintThreadSafe))
+	static ENGINE_API void ClipboardCopy(const FString& Value);
+
+	/**
+	 * Reads from the operating system clipboard ("pastes").
+	 *
+	 * @return The clipboard contents, or an empty string if the clipboard is empty or does not hold text.
+	 */
+	UFUNCTION(BlueprintCallable, Category="Utilities|Text|Clipboard", meta=(NotBlueprintThreadSafe))
+	static ENGINE_API FString ClipboardPaste();
 };
 
 

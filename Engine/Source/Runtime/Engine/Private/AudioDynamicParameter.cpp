@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 #include "AudioDynamicParameter.h"
 
 FDynamicParameter::FDynamicParameter(float Value)
@@ -35,6 +36,13 @@ void FDynamicParameter::Set(float Value, float InDuration)
 
 void FDynamicParameter::Update(float DeltaTime)
 {
+	// The value lags CurrTimeSec by one update, so even a zero delta would move it. An audio device that rendered nothing
+	// since its previous update passes 0, and the value it renders next must not depend on how many such updates ran.
+	if (DeltaTime <= 0.0f)
+	{
+		return;
+	}
+
 	if (DurationSec > 0.0f)
 	{
 		float TimeFraction = CurrTimeSec / DurationSec;

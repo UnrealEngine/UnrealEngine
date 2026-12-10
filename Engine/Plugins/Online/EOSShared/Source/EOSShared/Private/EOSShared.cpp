@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #if WITH_EOS_SDK
 
@@ -24,7 +25,6 @@
 DEFINE_LOG_CATEGORY(LogEOSSDK);
 DEFINE_LOG_CATEGORY(LogEOSShared);
 
-UE_AUTORTFM_ALWAYS_OPEN
 const char* LexToUtf8String(const EOS_EResult EosResult)
 {
 	return EOS_EResult_ToString(EosResult);
@@ -35,7 +35,7 @@ FString LexToString(const EOS_EResult EosResult)
 	return FString(UTF8_TO_TCHAR(LexToUtf8String(EosResult)));
 }
 
-UE_AUTORTFM_ALWAYS_OPEN
+AUTORTFM_OPEN
 static bool ProductUserIdToUtf8String(const EOS_ProductUserId UserId, char* ProductIdString, int32_t BufferSize)
 {
 	return 
@@ -58,7 +58,7 @@ FString LexToString(const EOS_ProductUserId UserId)
 	return Result;
 }
 
-UE_AUTORTFM_ALWAYS_OPEN
+AUTORTFM_OPEN
 EOS_ProductUserId ProductUserIdFromUtf8String(const char* Utf8String)
 {
 	return EOS_ProductUserId_FromString(Utf8String);
@@ -69,7 +69,7 @@ void LexFromString(EOS_ProductUserId& UserId, const TCHAR* String)
 	UserId = ProductUserIdFromUtf8String(TCHAR_TO_UTF8(String));
 }
 
-UE_AUTORTFM_ALWAYS_OPEN
+AUTORTFM_OPEN
 static bool EpicAccountIdToUtf8String(const EOS_EpicAccountId AccountId, char* AccountIdString, int32_t BufferSize)
 {
 	return 
@@ -92,7 +92,7 @@ FString LexToString(const EOS_EpicAccountId AccountId)
 	return Result;
 }
 
-UE_AUTORTFM_ALWAYS_OPEN
+AUTORTFM_OPEN
 EOS_EpicAccountId EpicAccountIdFromUtf8String(const char* Utf8String)
 {
 	return EOS_EpicAccountId_FromString(Utf8String);

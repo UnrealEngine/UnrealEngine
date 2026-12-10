@@ -1,13 +1,20 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 #pragma once
 
 #include "Internationalization/Internationalization.h"
+#include "Graph/MovieGraphPin.h"
+#include "Graph/Nodes/MovieGraphSetCVarValueNode.h"
 #include "Misc/DefaultValueHelper.h"
+#include "MoviePipelineConsoleVariableUtils.h"
 #include "MoviePipelineConsoleVariableSetting.h"
 #include "PropertyCustomizationHelpers.h"
+#include "Styling/AppStyle.h"
+#include "Styling/CoreStyle.h"
 #include "Views/Widgets/SConsoleVariablesEditorCustomConsoleInputBox.h"
-#include "Widgets/Input/SEditableTextBox.h"
+#include "Widgets/Images/SImage.h"
 #include "Widgets/Input/SNumericEntryBox.h"
+#include "Widgets/Layout/SWidgetSwitcher.h"
 
 #define LOCTEXT_NAMESPACE "SMoviePipelineEditor"
 
@@ -27,6 +34,18 @@ protected:
 		const TSharedRef<IPropertyHandle> NameProp = InStructPropertyHandle->GetChildHandle(GET_MEMBER_NAME_CHECKED(FMoviePipelineConsoleVariableEntry, Name)).ToSharedRef();
 		const TSharedRef<IPropertyHandle> ValueProp = InStructPropertyHandle->GetChildHandle(GET_MEMBER_NAME_CHECKED(FMoviePipelineConsoleVariableEntry, Value)).ToSharedRef();
 		const TSharedRef<IPropertyHandle> IsEnabledProp = InStructPropertyHandle->GetChildHandle(GET_MEMBER_NAME_CHECKED(FMoviePipelineConsoleVariableEntry, bIsEnabled)).ToSharedRef();
+		const TSharedRef<IPropertyHandle> ValueTypeProp = InStructPropertyHandle->GetChildHandle(GET_MEMBER_NAME_CHECKED(FMoviePipelineConsoleVariableEntry, ValueType)).ToSharedRef();
+		const TSharedRef<IPropertyHandle> IntValueProp = InStructPropertyHandle->GetChildHandle(GET_MEMBER_NAME_CHECKED(FMoviePipelineConsoleVariableEntry, IntValue)).ToSharedRef();
+		const TSharedRef<IPropertyHandle> BoolValueProp = InStructPropertyHandle->GetChildHandle(GET_MEMBER_NAME_CHECKED(FMoviePipelineConsoleVariableEntry, bBoolValue)).ToSharedRef();
+		const TSharedRef<IPropertyHandle> StringValueProp = InStructPropertyHandle->GetChildHandle(GET_MEMBER_NAME_CHECKED(FMoviePipelineConsoleVariableEntry, StringValue)).ToSharedRef();
+
+		TArray<UObject*> OuterObjects;
+		InStructPropertyHandle->GetOuterObjects(OuterObjects);
+		const bool bIsMovieGraphSetCVarNode = OuterObjects.Num() == 1 && Cast<UMovieGraphSetCVarValueNode>(OuterObjects[0]) != nullptr;
+		const TSharedRef<FString> LastCommittedName = MakeShared<FString>();
+		NameProp->GetValue(*LastCommittedName);
+
+		HeaderRow.OverrideResetToDefault(FResetToDefaultOverride::Hide());
 
 		// Action for deleting a cvar from the parent array
 		const FExecuteAction DeleteAction = FExecuteAction::CreateLambda([InStructPropertyHandle]
@@ -39,12 +58,44 @@ protected:
 			}
 		});
 
+		TSharedRef<SWidget> ValueWidget = SNew(SSpinBox<float>)
+			.IsEnabled(this, &FConsoleVariablesDetailsCustomization::IsValueEnabled, IsEnabledProp, InStructPropertyHandle)
+			.MaxFractionalDigits(3)
+			.Font(CustomizationUtils.GetRegularFont())
+			.Value(this, &FConsoleVariablesDetailsCustomization::GetConsoleVariableValue, ValueProp)
+			.OnValueChanged(this, &FConsoleVariablesDetailsCustomization::OnConsoleVariableValueChanged, ValueProp)
+			.OnValueCommitted(this, &FConsoleVariablesDetailsCustomization::OnConsoleVariableValueCommitted, ValueProp)
+			.ToolTipText(this, &FConsoleVariablesDetailsCustomization::GetConsoleVariableTooltip, InStructPropertyHandle);
+
+		if (bIsMovieGraphSetCVarNode)
+		{
+			ValueWidget = SNew(SWidgetSwitcher)
+				.WidgetIndex(this, &FConsoleVariablesDetailsCustomization::GetValueWidgetIndex, ValueTypeProp)
+				.IsEnabled(this, &FConsoleVariablesDetailsCustomization::IsValueEnabled, IsEnabledProp, InStructPropertyHandle)
+				+ SWidgetSwitcher::Slot()
+				[
+					ValueProp->CreatePropertyValueWidget(false)
+				]
+				+ SWidgetSwitcher::Slot()
+				[
+					IntValueProp->CreatePropertyValueWidget(false)
+				]
+				+ SWidgetSwitcher::Slot()
+				[
+					BoolValueProp->CreatePropertyValueWidget(false)
+				]
+				+ SWidgetSwitcher::Slot()
+				[
+					StringValueProp->CreatePropertyValueWidget(false)
+				];
+		}
+
 		HeaderRow
 		.WholeRowContent()
 		[
 			SNew(SHorizontalBox)
 			+ SHorizontalBox::Slot()
-			.Padding(0, 2)
+			.Padding(0.f, bIsMovieGraphSetCVarNode ? 0.f : 2.f)
 			.AutoWidth()
 			.HAlign(HAlign_Left)
 			[
@@ -54,35 +105,49 @@ protected:
 			]
 
 			+ SHorizontalBox::Slot()
-			.Padding(5, 2)
+			.Padding(5.f, bIsMovieGraphSetCVarNode ? 0.f : 2.f)
 			.FillWidth(0.75f)
 			[
-				SNew(SConsoleVariablesEditorCustomConsoleInputBox)
-				.IsEnabled(this, &FConsoleVariablesDetailsCustomization::IsEnabled, IsEnabledProp)
-				.Font(CustomizationUtils.GetRegularFont())
-				.Text(this, &FConsoleVariablesDetailsCustomization::GetConsoleVariableText, NameProp)
-				.HideOnFocusLost(false)
-				.ClearOnCommit(false)
-				.HintText(LOCTEXT("ConsoleVariableInputHintText", "Enter Console Variable"))
-				.OnTextChanged(this, &FConsoleVariablesDetailsCustomization::OnConsoleVariableNameTextChanged, NameProp)
+				SNew(SHorizontalBox)
+
+				+ SHorizontalBox::Slot()
+				.FillWidth(1.f)
+				.VAlign(bIsMovieGraphSetCVarNode ? VAlign_Center : VAlign_Fill)
+				[
+					SNew(SConsoleVariablesEditorCustomConsoleInputBox)
+					.IsEnabled(this, &FConsoleVariablesDetailsCustomization::IsEnabled, IsEnabledProp)
+					.Font(CustomizationUtils.GetRegularFont())
+					.Padding(this, &FConsoleVariablesDetailsCustomization::GetNameWidgetPadding, ValueTypeProp, bIsMovieGraphSetCVarNode)
+					.Text(this, &FConsoleVariablesDetailsCustomization::GetConsoleVariableText, NameProp)
+					.HideOnFocusLost(false)
+					.CommitOnFocusLost(true)
+					.ClearOnCommit(false)
+					.HintText(LOCTEXT("ConsoleVariableInputHintText", "Enter Console Variable"))
+					.OnTextChanged(this, &FConsoleVariablesDetailsCustomization::OnConsoleVariableNameTextChanged, NameProp)
+					.OnTextCommitted(this, &FConsoleVariablesDetailsCustomization::OnConsoleVariableNameTextCommitted, NameProp, ValueTypeProp, bIsMovieGraphSetCVarNode, LastCommittedName)
+				]
+
+				+ SHorizontalBox::Slot()
+				.Padding(4.f, 0.f, 0.f, 0.f)
+				.AutoWidth()
+				.VAlign(VAlign_Center)
+				[
+					SNew(SImage)
+					.Image(FAppStyle::GetBrush("Icons.WarningWithColor"))
+					.Visibility(this, &FConsoleVariablesDetailsCustomization::GetUnregisteredCVarWarningVisibility, NameProp, bIsMovieGraphSetCVarNode)
+					.ToolTipText(this, &FConsoleVariablesDetailsCustomization::GetUnregisteredCVarWarningText, NameProp, ValueTypeProp)
+				]
 			]
 
 			+ SHorizontalBox::Slot()
-			.Padding(0, 2)
+			.Padding(0.f, bIsMovieGraphSetCVarNode ? 0.f : 2.f)
 			.FillWidth(0.25f)
 			[
-				SNew(SSpinBox<float>)
-				.IsEnabled(this, &FConsoleVariablesDetailsCustomization::IsEnabled, IsEnabledProp)
-				.MaxFractionalDigits(3)
-				.Font(CustomizationUtils.GetRegularFont())
-				.Value(this, &FConsoleVariablesDetailsCustomization::GetConsoleVariableValue, ValueProp)
-				.OnValueChanged(this, &FConsoleVariablesDetailsCustomization::OnConsoleVariableValueChanged, ValueProp)
-				.OnValueCommitted(this, &FConsoleVariablesDetailsCustomization::OnConsoleVariableValueCommitted, ValueProp)
-				.ToolTipText(this, &FConsoleVariablesDetailsCustomization::GetConsoleVariableTooltip, InStructPropertyHandle)
+				ValueWidget
 			]
 
 			+ SHorizontalBox::Slot()
-			.Padding(5, 2)
+			.Padding(5.f, bIsMovieGraphSetCVarNode ? 0.f : 2.f)
 			.AutoWidth()
 			[
 				PropertyCustomizationHelpers::MakeInsertDeleteDuplicateButton({}, DeleteAction, {})
@@ -174,6 +239,32 @@ protected:
 		return false;
 	}
 
+	bool IsValueEnabled(TSharedRef<IPropertyHandle> InIsEnabledPropertyHandle, TSharedRef<IPropertyHandle> InStructPropertyHandle) const
+	{
+		if (!IsEnabled(InIsEnabledPropertyHandle))
+		{
+			return false;
+		}
+
+		// Disable the Value field if the associated cvar is 1) exposed as a pin on the cvar node, and 2) connected.
+		TArray<UObject*> OuterObjects;
+		InStructPropertyHandle->GetOuterObjects(OuterObjects);
+		if (OuterObjects.Num() == 1)
+		{
+			if (const UMovieGraphSetCVarValueNode* SetCVarNode = Cast<UMovieGraphSetCVarValueNode>(OuterObjects[0]))
+			{
+				if (const FMoviePipelineConsoleVariableEntry* Entry = GetEntryForHandle(InStructPropertyHandle))
+				{
+					const FName CVarName(Entry->Name.TrimStartAndEnd());
+					const UMovieGraphPin* ValuePin = SetCVarNode->GetInputPin(CVarName);
+					return !ValuePin || !ValuePin->IsConnected();
+				}
+			}
+		}
+
+		return true;
+	}
+
 	FText GetConsoleVariableText(TSharedRef<IPropertyHandle> PropertyHandle) const
 	{
 		FString Value;
@@ -189,8 +280,90 @@ protected:
 	{
 		if (PropertyHandle->IsValidHandle())
 		{
-			PropertyHandle->SetValue(NewText.ToString());
+			PropertyHandle->SetValue(NewText.ToString(), EPropertyValueSetFlags::InteractiveChange);
 		}
+	}
+
+	void OnConsoleVariableNameTextCommitted(
+		const FText& NewText,
+		TSharedRef<IPropertyHandle> PropertyHandle,
+		TSharedRef<IPropertyHandle> ValueTypePropertyHandle,
+		const bool bInferType,
+		TSharedRef<FString> LastCommittedName)
+	{
+		if (PropertyHandle->IsValidHandle())
+		{
+			PropertyHandle->SetValue(NewText.ToString());
+
+			const FString NewName = NewText.ToString().TrimStartAndEnd();
+			if (bInferType && !LastCommittedName->TrimStartAndEnd().Equals(NewName, ESearchCase::CaseSensitive))
+			{
+				const TOptional<EMoviePipelineConsoleVariableType> ValueType =
+					UE::MovieRenderPipeline::FindConsoleVariableType(NewName);
+				if (ValueType.IsSet())
+				{
+					ValueTypePropertyHandle->SetValue(static_cast<uint8>(ValueType.GetValue()));
+				}
+			}
+			*LastCommittedName = NewText.ToString();
+		}
+	}
+
+	int32 GetValueWidgetIndex(TSharedRef<IPropertyHandle> ValueTypePropertyHandle) const
+	{
+		uint8 ValueType = static_cast<uint8>(EMoviePipelineConsoleVariableType::Float);
+		ValueTypePropertyHandle->GetValue(ValueType);
+		return FMath::Clamp<int32>(ValueType, 0, 3);
+	}
+
+	FMargin GetNameWidgetPadding(
+		TSharedRef<IPropertyHandle> ValueTypePropertyHandle,
+		const bool bUseTypedValue) const
+	{
+		if (bUseTypedValue)
+		{
+			uint8 ValueType = static_cast<uint8>(EMoviePipelineConsoleVariableType::Float);
+			ValueTypePropertyHandle->GetValue(ValueType);
+			if (ValueType == static_cast<uint8>(EMoviePipelineConsoleVariableType::Float)
+				|| ValueType == static_cast<uint8>(EMoviePipelineConsoleVariableType::Int))
+			{
+				return FCoreStyle::Get().GetWidgetStyle<FSpinBoxStyle>("NumericEntrySpinBox").TextPadding;
+			}
+		}
+
+		return FCoreStyle::Get().GetWidgetStyle<FEditableTextBoxStyle>("NormalEditableTextBox").Padding;
+	}
+
+	EVisibility GetUnregisteredCVarWarningVisibility(
+		TSharedRef<IPropertyHandle> NamePropertyHandle,
+		const bool bIsMovieGraphSetCVarNode) const
+	{
+		if (!bIsMovieGraphSetCVarNode)
+		{
+			return EVisibility::Collapsed;
+		}
+
+		FString Name;
+		NamePropertyHandle->GetValue(Name);
+		Name.TrimStartAndEndInline();
+		return !Name.IsEmpty() && !UE::MovieRenderPipeline::FindConsoleVariableType(Name).IsSet()
+			? EVisibility::Visible
+			: EVisibility::Collapsed;
+	}
+
+	FText GetUnregisteredCVarWarningText(
+		TSharedRef<IPropertyHandle> NamePropertyHandle,
+		TSharedRef<IPropertyHandle> ValueTypePropertyHandle) const
+	{
+		FString Name;
+		NamePropertyHandle->GetValue(Name);
+
+		uint8 ValueType = static_cast<uint8>(EMoviePipelineConsoleVariableType::Float);
+		ValueTypePropertyHandle->GetValue(ValueType);
+		return FText::Format(
+			LOCTEXT("UnregisteredConsoleVariableWarning", "Console variable '{0}' is not registered, so its type cannot be inferred. The current type ({1}) will be used; new entries default to Float."),
+			FText::FromString(Name.TrimStartAndEnd()),
+			UEnum::GetDisplayValueAsText(static_cast<EMoviePipelineConsoleVariableType>(ValueType)));
 	}
 
 	float GetConsoleVariableValue(TSharedRef<IPropertyHandle> PropertyHandle) const

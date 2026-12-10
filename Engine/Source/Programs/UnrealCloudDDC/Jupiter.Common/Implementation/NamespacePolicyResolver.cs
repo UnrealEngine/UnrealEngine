@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 using System;
 using System.Collections.Generic;
@@ -21,6 +22,8 @@ namespace Jupiter.Common
 
 	public class NamespacePolicy
 	{
+		public const string DefaultStoragePoolName = "default";
+
 		[System.Diagnostics.CodeAnalysis.SuppressMessage("Usage", "CA2227:Collection properties should be read only", Justification = "Used by the configuration system")]
 		public List<AclEntry> Acls { get; set; } = new List<AclEntry>();
 		public string StoragePool { get; set; } = "";
@@ -112,7 +115,7 @@ namespace Jupiter.Common
 				return _internalNamespacePolicy;
 			}
 
-			throw new NamespaceNotFoundException(ns, $"Unable to find a valid policy for namespace {ns}");
+			throw new NamespaceNotFoundException(ns, $"Unable to find a valid policy for namespace \"{ns}\"");
 		}
 	}
 }

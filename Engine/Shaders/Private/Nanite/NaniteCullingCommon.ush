@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -206,6 +207,23 @@ float2 GetProjectedEdgeScales_Offscreen(FNaniteView NaniteView, FInstanceSceneDa
 float GetGlobalClipPlaneDistance(FNaniteView NaniteView, float3 TranslatedWorldPosition)
 {
 	return dot(NaniteView.TranslatedGlobalClipPlane, float4(TranslatedWorldPosition, 1.0f));
+}
+
+bool IsComplexNodeClass(FPrimitiveSceneData PrimitiveData, FInstanceSceneData InstanceData, bool bWPOEnabled)
+{
+#if VIRTUAL_TEXTURE_TARGET
+	const bool bComplexWPO = PrimitiveData.MaxWPOExtent > 0.0f;
+#else
+	const bool bAlwaysEvaluateWPO = (PrimitiveData.Flags & PRIMITIVE_SCENE_DATA_FLAG_HAS_ALWAYS_EVALUATE_WPO_MATERIALS) != 0;
+	const bool bComplexWPO = (bWPOEnabled || bAlwaysEvaluateWPO) && PrimitiveData.MaxWPOExtent > 0.0f;
+#endif
+
+	return (InstanceData.Flags & INSTANCE_SCENE_DATA_FLAG_HAS_DYNAMIC_DATA) != 0 ||
+		(PrimitiveData.Flags & (PRIMITIVE_SCENE_DATA_FLAG_SPLINE_MESH | PRIMITIVE_SCENE_DATA_FLAG_SKINNED_MESH | PRIMITIVE_SCENE_DATA_FLAG_IS_FIRST_PERSON)) != 0 ||
+		PrimitiveData.NaniteAssemblyTransformOffset != 0xFFFFFFFFu ||
+		bComplexWPO ||
+		GetAbsMaxMaterialDisplacement(PrimitiveData) > 0.0f ||
+		InstanceData.LastUpdateSceneFrameNumber == GetSceneData().FrameNumber;
 }
 
 void ApplyFirstPersonTransformToBounds(FNaniteView NaniteView, FInstanceSceneData InstanceData, inout float3 BoundsCenter, inout float3 BoundsExtent)

@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Mac/CocoaThread.h"
+#include "Mac/CocoaThreadDiagnostics.h"
 #include "Apple/ScopeAutoreleasePool.h"
 
 #include "Containers/LockFreeList.h"
@@ -94,6 +96,11 @@ public:
 	{
 		check(GameRunLoopSource);
 		return *GameRunLoopSource;
+	}
+
+	bool IsMainRunLoopSource() const
+	{
+		return this == MainRunLoopSource;
 	}
 	
 	void Schedule(dispatch_block_t InBlock, NSArray* InModes)
@@ -409,9 +416,77 @@ FCocoaRunLoopSource* FCocoaRunLoopSource::GameRunLoopSource = nullptr;
 // Store the WaitMode of the thread that scheduled the execution block on the thread that is going to process it
 thread_local NSString* GThreadInstigatorWaitMode = nullptr;
 
+static UE::Mac::Private::ECocoaThreadWaitMode GetCocoaThreadWaitMode(NSString* WaitMode)
+{
+	using namespace UE::Mac::Private;
+	if (WaitMode == UnrealNilEventMode)
+	{
+		return ECocoaThreadWaitMode::UnrealNil;
+	}
+	if (WaitMode == UnrealShowEventMode)
+	{
+		return ECocoaThreadWaitMode::UnrealShow;
+	}
+	if (WaitMode == UnrealResizeEventMode)
+	{
+		return ECocoaThreadWaitMode::UnrealResize;
+	}
+	if (WaitMode == UnrealFullscreenEventMode)
+	{
+		return ECocoaThreadWaitMode::UnrealFullscreen;
+	}
+	if (WaitMode == UnrealCloseEventMode)
+	{
+		return ECocoaThreadWaitMode::UnrealClose;
+	}
+	if (WaitMode == UnrealIMEEventMode)
+	{
+		return ECocoaThreadWaitMode::UnrealIME;
+	}
+	if ([WaitMode isEqualToString:NSDefaultRunLoopMode])
+	{
+		return ECocoaThreadWaitMode::Default;
+	}
+	if ([WaitMode isEqualToString:NSModalPanelRunLoopMode])
+	{
+		return ECocoaThreadWaitMode::Modal;
+	}
+	if ([WaitMode isEqualToString:NSEventTrackingRunLoopMode])
+	{
+		return ECocoaThreadWaitMode::EventTracking;
+	}
+	if ([WaitMode isEqualToString:UnrealNilEventMode])
+	{
+		return ECocoaThreadWaitMode::UnrealNil;
+	}
+	if ([WaitMode isEqualToString:UnrealShowEventMode])
+	{
+		return ECocoaThreadWaitMode::UnrealShow;
+	}
+	if ([WaitMode isEqualToString:UnrealResizeEventMode])
+	{
+		return ECocoaThreadWaitMode::UnrealResize;
+	}
+	if ([WaitMode isEqualToString:UnrealFullscreenEventMode])
+	{
+		return ECocoaThreadWaitMode::UnrealFullscreen;
+	}
+	if ([WaitMode isEqualToString:UnrealCloseEventMode])
+	{
+		return ECocoaThreadWaitMode::UnrealClose;
+	}
+	if ([WaitMode isEqualToString:UnrealIMEEventMode])
+	{
+		return ECocoaThreadWaitMode::UnrealIME;
+	}
+	return ECocoaThreadWaitMode::Other;
+}
+
 static void PerformBlockOnThread(FCocoaRunLoopSource& ThreadSource, dispatch_block_t Block, NSArray* SendModes, NSString* WaitMode, bool const bWait)
 {
-	
+	using namespace UE::Mac::Private;
+	FCocoaThreadCallScope CallScope(ThreadSource.IsMainRunLoopSource(), bWait, bWait ? GetCocoaThreadWaitMode(WaitMode) : ECocoaThreadWaitMode::None);
+
 	if ( bWait )
 	{
 		// We need to copy this block because it's going to be within the block in the task.
@@ -441,17 +516,24 @@ static void PerformBlockOnThread(FCocoaRunLoopSource& ThreadSource, dispatch_blo
 			ThreadSource.Schedule(ExecuteBlock, SendModes);
 		}
 		
-		do {
+		do
+		{
+			CallScope.SetPhase(ECocoaThreadCallPhase::Waking);
 			ThreadSource.Wake();
+			CallScope.SetPhase(ECocoaThreadCallPhase::Pumping);
 			CFRunLoopRunInMode((CFStringRef)WaitMode, 0, true);
-		} while (dispatch_semaphore_wait(Semaphore, dispatch_time(0, 100000ull)));
+			CallScope.SetPhase(ECocoaThreadCallPhase::Waiting);
+		}
+		while (dispatch_semaphore_wait(Semaphore, dispatch_time(0, 100000ull)));
 		
+		CallScope.SetPhase(ECocoaThreadCallPhase::Completing);
 		Block_release(CopiedBlock);
 		dispatch_release(Semaphore);
 	}
 	else
 	{
 		ThreadSource.Schedule(Block, SendModes);
+		CallScope.SetPhase(ECocoaThreadCallPhase::Waking);
 		ThreadSource.Wake();
 	}
 }

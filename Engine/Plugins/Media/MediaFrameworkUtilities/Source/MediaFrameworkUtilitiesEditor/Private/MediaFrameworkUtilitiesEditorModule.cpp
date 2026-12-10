@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 
 #include "MediaFrameworkUtilitiesEditorModule.h"
@@ -19,6 +20,7 @@
 #include "Profile/MediaProfileBlueprintLibrary.h"
 #include "Profile/MediaProfileSettings.h"
 #include "Subsystems/PlacementSubsystem.h"
+#include "Templates/UniquePtr.h"
 #include "VideoInputTab/SMediaFrameworkVideoInput.h"
 #include "UI/MediaProfileMenuEntry.h"
 #include "WorkspaceMenuStructure.h"
@@ -55,7 +57,7 @@ public:
 				PlacementSubsystem->RegisterAssetFactory(ActorFactoryMediaBundle.Get());
 			}
 
-			FMediaFrameworkUtilitiesPlacement::RegisterPlacement();
+			Placement = MakeUnique<FMediaFrameworkUtilitiesPlacement>();
 
 			// register detail panel customization
 			FPropertyEditorModule& PropertyModule = FModuleManager::GetModuleChecked<FPropertyEditorModule>("PropertyEditor");
@@ -119,7 +121,7 @@ public:
 			PropertyModule.UnregisterCustomClassLayout(UMediaProfile::StaticClass()->GetFName());
 			PropertyModule.UnregisterCustomClassLayout(AMediaBundleActorBase::StaticClass()->GetFName());
 
-			FMediaFrameworkUtilitiesPlacement::UnregisterPlacement();
+			Placement.Reset();
 
 			GEditor->ActorFactories.RemoveAll([](const UActorFactory* ActorFactory) { return ActorFactory->IsA<UActorFactoryMediaBundle>(); });
 
@@ -146,6 +148,7 @@ private:
 private:
 
 	TStrongObjectPtr<UActorFactoryMediaBundle> ActorFactoryMediaBundle;
+	TUniquePtr<FMediaFrameworkUtilitiesPlacement> Placement;
 };
 
 

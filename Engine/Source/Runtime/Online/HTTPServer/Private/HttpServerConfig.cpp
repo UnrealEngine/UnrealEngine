@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "HttpServerConfig.h"
 #include "CoreMinimal.h"
@@ -25,6 +26,19 @@ namespace FHttpServerConfigCache
 	static TArray<FString> CacheListenerConfigs;
 	static const FString IniSectionNameHTTPServerConnections("HTTPServer.Connections");
 	static const FString IniSectionNameHTTPServerListeners("HTTPServer.Listeners");
+	static TMap<uint32, FString> RuntimeBindAddresses; // UE 5.9; game thread
+}
+
+void FHttpServerConfig::SetRuntimeBindAddress(uint32 Port, const FString& BindAddress)
+{
+	if (BindAddress.IsEmpty())
+	{
+		FHttpServerConfigCache::RuntimeBindAddresses.Remove(Port);
+	}
+	else
+	{
+		FHttpServerConfigCache::RuntimeBindAddresses.Add(Port, BindAddress);
+	}
 }
 
 void FHttpServerConfig::OnConfigSectionsChanged(const FString& IniFilename, const TSet<FString>& SectionNames)
@@ -101,6 +115,16 @@ const FHttpServerListenerConfig FHttpServerConfig::GetListenerConfig(uint32 Port
 			FParse::Bool(*ListenerConfigStr, TEXT("ReuseAddressAndPort="), Config.bReuseAddressAndPort);
 			break;
 		}
+	}
+	// UE 5.9: a module that must stay on loopback (the MCP server) pins its port's bind address at run time.
+	if (const FString* RuntimeBindAddress = RuntimeBindAddresses.Find(Port))
+	{
+		Config.BindAddress = *RuntimeBindAddress;
+#if PLATFORM_WINDOWS
+		// SO_REUSEADDR on Windows lets a second process bind the same port; on POSIX it only allows a bind beside
+		// TIME_WAIT connections, which a quick restart on a fixed port needs, so POSIX keeps the ini value.
+		Config.bReuseAddressAndPort = false;
+#endif
 	}
 	return Config;
 }

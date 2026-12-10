@@ -107,8 +107,8 @@ namespace Catch {
 
         bool lastAssertionPassed() override;
 
-		void testsStarting(std::set<StringRef> filteredGroups);
-		void testsFinished(std::set<StringRef> filteredGroups);
+		void testsStarting();
+		void testsFinished();
 
 	public: // IRunCapture
 		const TestCaseInfo* getCurrentTest() const override;
@@ -125,8 +125,8 @@ namespace Catch {
         void invokeActiveTestCase();
         void invokeGroupLevelEvents();
 
-		void invokeAllGroupsBeforeGlobalEvents(std::set<StringRef> filteredGroups);
-		void invokeAllGroupsAfterGlobalEvents(std::set<StringRef> filteredGroups);
+		void invokeAllGroupsBeforeGlobalEvents();
+		void invokeAllGroupsAfterGlobalEvents();
         bool testForMissingAssertions( Counts& assertions );
 
         void assertionEnded( AssertionResult&& result );

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "D3D12RayTracing.h"
 
@@ -26,6 +27,7 @@
 #include "RHIUniformBufferUtilities.h"
 #include "RHIResourceUtils.h"
 #include "D3D12TextureReference.h"
+#include "Misc/MemStackUtility.h"
 
 #include "NaniteRayTracingDefinitions.h"
 
@@ -102,14 +104,16 @@ static FAutoConsoleVariableRef CVarD3D12RayTracingGPUValidation(
 	TEXT("Whether to perform validation of ray tracing geometry and other structures on the GPU. Requires Shader Model 6. (default = 0)")
 );
 
+static const D3D12_GPU_VIRTUAL_ADDRESS DummyAddress = 0x100ULL;
+
 // This is required to avoid redundant code static analysis warnings
 // If the static_assert fires the assumptions it is predicated on have been
 // violated and the code should be revisited
 #if WITH_MGPU
-#define FOREACH_GPU(Condition, Function) for (uint32 GPUIndex = 0; Condition; ++GPUIndex) Function
+#define FOREACH_GPU(Condition) for (uint32 GPUIndex = 0; Condition; ++GPUIndex)
 #else
 static_assert(MAX_NUM_GPUS == 1 && GNumExplicitGPUsForRendering == 1);
-#define FOREACH_GPU(Condition, Function) { constexpr uint32 GPUIndex = 0; Function }
+#define FOREACH_GPU(Condition) if constexpr (constexpr uint32 GPUIndex = 0; true)
 #endif
 
 // Ray tracing stat counters
@@ -129,6 +133,10 @@ DECLARE_DWORD_COUNTER_STAT(TEXT("Built BL AS (per frame)"), STAT_D3D12RayTracing
 DECLARE_DWORD_COUNTER_STAT(TEXT("Updated BL AS (per frame)"), STAT_D3D12RayTracingUpdatedBLAS, STATGROUP_D3D12RayTracing);
 DECLARE_DWORD_COUNTER_STAT(TEXT("Built TL AS (per frame)"), STAT_D3D12RayTracingBuiltTLAS, STATGROUP_D3D12RayTracing);
 DECLARE_DWORD_COUNTER_STAT(TEXT("Updated TL AS (per frame)"), STAT_D3D12RayTracingUpdatedTLAS, STATGROUP_D3D12RayTracing);
+
+DECLARE_DWORD_COUNTER_STAT(TEXT("Built OMM (per frame)"), STAT_D3D12RayTracingBuiltOMM, STATGROUP_D3D12RayTracing);
+
+DECLARE_MEMORY_STAT(TEXT("OMM Memory"), STAT_D3D12RayTracingMemoryOMM, STATGROUP_D3D12RayTracing);
 
 DECLARE_DWORD_COUNTER_STAT(TEXT("UniformBuffer Record Updates (per frame)"), STAT_D3D12RayTracingUBRecordUpdate, STATGROUP_D3D12RayTracing);
 
@@ -151,6 +159,58 @@ DECLARE_CYCLE_STAT(TEXT("DispatchRays"), STAT_D3D12DispatchRays, STATGROUP_D3D12
 DECLARE_CYCLE_STAT(TEXT("ClusterOperation"), STAT_D3D12ClusterOperation, STATGROUP_D3D12RayTracing);
 
 static ERayTracingAccelerationStructureFlags GetRayTracingAccelerationStructureBuildFlags(const FRayTracingGeometryInitializer& Initializer);
+
+static FORCEINLINE void IncrementBLASMemoryStats(uint64 Size, bool bDynamic)
+{
+	INC_MEMORY_STAT_BY(STAT_D3D12RayTracingUsedVideoMemory, Size);
+	INC_MEMORY_STAT_BY(STAT_D3D12RayTracingBLASMemory, Size);
+	if (bDynamic)
+	{
+		INC_MEMORY_STAT_BY(STAT_D3D12RayTracingDynamicBLASMemory, Size);
+	}
+	else
+	{
+		INC_MEMORY_STAT_BY(STAT_D3D12RayTracingStaticBLASMemory, Size);
+	}
+}
+
+static FORCEINLINE void DecrementBLASMemoryStats(uint64 Size, bool bDynamic)
+{
+	DEC_MEMORY_STAT_BY(STAT_D3D12RayTracingUsedVideoMemory, Size);
+	DEC_MEMORY_STAT_BY(STAT_D3D12RayTracingBLASMemory, Size);
+	if (bDynamic)
+	{
+		DEC_MEMORY_STAT_BY(STAT_D3D12RayTracingDynamicBLASMemory, Size);
+	}
+	else
+	{
+		DEC_MEMORY_STAT_BY(STAT_D3D12RayTracingStaticBLASMemory, Size);
+	}
+}
+
+static FORCEINLINE void IncrementOMMMemoryStats(uint64 Size)
+{
+	INC_MEMORY_STAT_BY(STAT_D3D12RayTracingUsedVideoMemory, Size);
+	INC_MEMORY_STAT_BY(STAT_D3D12RayTracingMemoryOMM, Size);
+}
+
+static FORCEINLINE void DecrementOMMMemoryStats(uint64 Size)
+{
+	DEC_MEMORY_STAT_BY(STAT_D3D12RayTracingUsedVideoMemory, Size);
+	DEC_MEMORY_STAT_BY(STAT_D3D12RayTracingMemoryOMM, Size);
+}
+
+static FORCEINLINE void IncrementTLASMemoryStats(uint64 Size)
+{
+	INC_MEMORY_STAT_BY(STAT_D3D12RayTracingUsedVideoMemory, Size);
+	INC_MEMORY_STAT_BY(STAT_D3D12RayTracingTLASMemory, Size);
+}
+
+static FORCEINLINE void DecrementTLASMemoryStats(uint64 Size)
+{
+	DEC_MEMORY_STAT_BY(STAT_D3D12RayTracingUsedVideoMemory, Size);
+	DEC_MEMORY_STAT_BY(STAT_D3D12RayTracingTLASMemory, Size);
+}
 
 #if WITH_NVAPI
 DEFINE_ENUM_FLAG_OPERATORS(NVAPI_D3D12_RAYTRACING_ACCELERATION_STRUCTURE_BUILD_FLAGS_EX);
@@ -540,12 +600,14 @@ static TRefCountPtr<ID3D12StateObject> CreateRayTracingStateObject(
 	const TArrayView<LPCWSTR>& Exports,
 	uint32 MaxAttributeSizeInBytes,
 	uint32 MaxPayloadSizeInBytes,
+	bool bAllowOpacityMicromaps,
 	const TArrayView<const D3D12_HIT_GROUP_DESC>& HitGroups,
 	const ID3D12RootSignature* GlobalRootSignature,
 	const TArrayView<ID3D12RootSignature*>& LocalRootSignatures,
 	const TArrayView<uint32>& LocalRootSignatureAssociations, // indices into LocalRootSignatures, one per export (may be empty, which assumes single root signature used for everything)
 	const TArrayView<D3D12_EXISTING_COLLECTION_DESC>& ExistingCollections,
-	D3D12_STATE_OBJECT_TYPE StateObjectType // Full RTPSO or a Collection
+	D3D12_STATE_OBJECT_TYPE StateObjectType, // Full RTPSO or a Collection
+	const TCHAR* DebugName
 )
 {
 	checkf((LocalRootSignatureAssociations.Num() == 0 && LocalRootSignatures.Num() == 1)
@@ -553,6 +615,8 @@ static TRefCountPtr<ID3D12StateObject> CreateRayTracingStateObject(
 		TEXT("There must be exactly one local root signature association per export."));
 
 	TRefCountPtr<ID3D12StateObject> Result;
+
+	checkf(!bAllowOpacityMicromaps || GRHIGlobals.RayTracing.SupportsOpacityMicromaps, TEXT("Can't create ray tracing pipeline with OMM support if device doesn't support it."));
 
 	// There are several pipeline sub-objects that are always required:
 	// 1) D3D12_RAYTRACING_SHADER_CONFIG
@@ -611,11 +675,16 @@ static TRefCountPtr<ID3D12StateObject> CreateRayTracingStateObject(
 	}
 
 	// Pipeline config
-
-	D3D12_RAYTRACING_PIPELINE_CONFIG PipelineConfig = {};
+	D3D12_RAYTRACING_PIPELINE_CONFIG1 PipelineConfig = {};
 	PipelineConfig.MaxTraceRecursionDepth = RAY_TRACING_MAX_ALLOWED_RECURSION_DEPTH;
+#if D3D12RHI_SUPPORTS_OPACITY_MICROMAPS
+	if (bAllowOpacityMicromaps)
+	{
+		PipelineConfig.Flags |= D3D12_RAYTRACING_PIPELINE_FLAG_ALLOW_OPACITY_MICROMAPS;
+	}
+#endif
 	const uint32 PipelineConfigIndex = Index;
-	Subobjects[Index++] = D3D12_STATE_SUBOBJECT{ D3D12_STATE_SUBOBJECT_TYPE_RAYTRACING_PIPELINE_CONFIG, &PipelineConfig };
+	Subobjects[Index++] = D3D12_STATE_SUBOBJECT{ D3D12_STATE_SUBOBJECT_TYPE_RAYTRACING_PIPELINE_CONFIG1, &PipelineConfig };
 
 	// State object config
 
@@ -693,7 +762,11 @@ static TRefCountPtr<ID3D12StateObject> CreateRayTracingStateObject(
 	{
 		// Failed state objects are not fatal if it's coming from partial/non-required RTPSO 
 		// Will be fatal when it's actually needed for rendering
-		UE_LOGF(LogD3D12RHI, Warning, "Failed to create raytracing RTPSO - add '-d3ddebug' to the command line to get more info on RTPSO compilation errors from the debug device");
+		UE_LOGF(LogD3D12RHI, Warning, 
+			"Failed to create raytracing %ls for %ls. "
+			"Add '-d3ddebug' to the command line to get more info on compilation errors from the debug device.",
+			StateObjectType == D3D12_STATE_OBJECT_TYPE_COLLECTION ? TEXT("collection") : TEXT("pipeline state object"),
+			DebugName);
 
 		// Catch GPU crashes explicitly.
 		if (hr == DXGI_ERROR_DEVICE_REMOVED || hr == DXGI_ERROR_DEVICE_HUNG)
@@ -717,6 +790,13 @@ static TRefCountPtr<ID3D12StateObject> CreateRayTracingStateObject(
 	return Result;
 }
 
+// Returns a human-readable name for a ray tracing shader, for diagnostics only.
+// Shader debug names are compiled out in Test and Shipping, so fall back to the DXIL entry point, which is always present because RTPSO creation requires it.
+inline const TCHAR* GetRayTracingShaderDebugName(const FD3D12RayTracingShader* Shader)
+{
+	return Shader->HasShaderName() ? Shader->GetShaderName() : *(Shader->EntryPoint);
+}
+
 inline uint64 GetShaderHash64(FRHIRayTracingShader* ShaderRHI)
 {
 	return ShaderRHI->GetHash().Hash;
@@ -724,16 +804,13 @@ inline uint64 GetShaderHash64(FRHIRayTracingShader* ShaderRHI)
 
 // Generates a stable symbol name for a ray tracing shader, used for RT PSO creation.
 
-inline FString GenerateShaderName(const TCHAR* Prefix, uint64 Hash)
+inline FString GenerateShaderName(const TCHAR* Prefix, const TCHAR* EntryPoint, uint64 Hash)
 {
-	return FString::Printf(TEXT("%s_%016llx"), Prefix, Hash);
-}
-
-inline FString GenerateShaderName(FRHIRayTracingShader* ShaderRHI)
-{
-	const FD3D12RayTracingShader* Shader = FD3D12DynamicRHI::ResourceCast(ShaderRHI);
-	uint64 ShaderHash = GetShaderHash64(ShaderRHI);
-	return GenerateShaderName(*(Shader->EntryPoint), ShaderHash);
+#if UE_BUILD_SHIPPING
+	return FString::Printf(TEXT("%s_%016llX"), Prefix, Hash);
+#else
+	return FString::Printf(TEXT("%s_%s_%016llX"), Prefix, EntryPoint, Hash);
+#endif
 }
 
 static FD3D12ShaderIdentifier GetShaderIdentifier(ID3D12StateObjectProperties* PipelineProperties, const TCHAR* ExportName)
@@ -954,6 +1031,7 @@ public:
 		uint64 ShaderHash = 0;
 		uint32 MaxAttributeSizeInBytes = 0;
 		uint32 MaxPayloadSizeInBytes = 0;
+		bool bAllowOpacityMicromaps = false;
 		ID3D12RootSignature* GlobalRootSignature = nullptr;
 		ID3D12RootSignature* LocalRootSignature = nullptr;
 
@@ -962,6 +1040,7 @@ public:
 			return ShaderHash == Other.ShaderHash
 				&& MaxAttributeSizeInBytes == Other.MaxAttributeSizeInBytes
 				&& MaxPayloadSizeInBytes == Other.MaxPayloadSizeInBytes
+				&& bAllowOpacityMicromaps == Other.bAllowOpacityMicromaps
 				&& GlobalRootSignature == Other.GlobalRootSignature
 				&& LocalRootSignature == Other.LocalRootSignature;
 		}
@@ -1008,7 +1087,7 @@ public:
 
 		const TCHAR* GetPrimaryExportNameChars()
 		{
-			checkf(ExportNames.Num()!=0, TEXT("This ray tracing shader collection does not export any symbols."));
+			checkf(ExportNames.Num() != 0, TEXT("This ray tracing shader collection does not export any symbols."));
 			return *(ExportNames[0]);
 		}
 
@@ -1093,6 +1172,7 @@ public:
 			const uint32 DefaultLocalRootSignatureIndex = 0;
 			uint32 MaxAttributeSizeInBytes = CacheKey.MaxAttributeSizeInBytes;
 			uint32 MaxPayloadSizeInBytes = CacheKey.MaxPayloadSizeInBytes;
+			bool bAllowOpacityMicromaps = CacheKey.bAllowOpacityMicromaps;
 
 			D3D12_HIT_GROUP_DESC HitGroupDesc = {};
 
@@ -1102,7 +1182,7 @@ public:
 				HitGroupDesc.Type = Shader->IntersectionEntryPoint.IsEmpty() ? D3D12_HIT_GROUP_TYPE_TRIANGLES : D3D12_HIT_GROUP_TYPE_PROCEDURAL_PRIMITIVE;
 
 				{
-					const FString& ExportName = Entry.ExportNames.Add_GetRef(GenerateShaderName(TEXT("CHS"), ShaderHash));
+					const FString& ExportName = Entry.ExportNames.Add_GetRef(GenerateShaderName(TEXT("CHS"), *(Shader->EntryPoint), ShaderHash));
 
 					HitGroupDesc.ClosestHitShaderImport = *ExportName;
 
@@ -1112,7 +1192,7 @@ public:
 
 				if (!Shader->AnyHitEntryPoint.IsEmpty())
 				{
-					const FString& ExportName = Entry.ExportNames.Add_GetRef(GenerateShaderName(TEXT("AHS"), ShaderHash));
+					const FString& ExportName = Entry.ExportNames.Add_GetRef(GenerateShaderName(TEXT("AHS"), *(Shader->AnyHitEntryPoint), ShaderHash));
 
 					HitGroupDesc.AnyHitShaderImport = *ExportName;
 
@@ -1122,7 +1202,7 @@ public:
 
 				if (!Shader->IntersectionEntryPoint.IsEmpty())
 				{
-					const FString& ExportName = Entry.ExportNames.Add_GetRef(GenerateShaderName(TEXT("IS"), ShaderHash));
+					const FString& ExportName = Entry.ExportNames.Add_GetRef(GenerateShaderName(TEXT("IS"), *(Shader->IntersectionEntryPoint), ShaderHash));
 
 					HitGroupDesc.IntersectionShaderImport = *ExportName;
 
@@ -1153,15 +1233,19 @@ public:
 				RenamedEntryPoints,
 				MaxAttributeSizeInBytes,
 				MaxPayloadSizeInBytes,
+				bAllowOpacityMicromaps,
 				MakeArrayView(&HitGroupDesc, NumHitGroups),
 				GlobalRootSignature,
 				MakeArrayView(&LocalRootSignature, 1),
 				{}, // LocalRootSignatureAssociations (single RS will be used for all exports since this is null)
 				{}, // ExistingCollections
-				D3D12_STATE_OBJECT_TYPE_COLLECTION);
+				D3D12_STATE_OBJECT_TYPE_COLLECTION,
+				GetRayTracingShaderDebugName(Shader));
 
 			if (Entry.StateObject)
 			{
+				SetD3D12ObjectName(Entry.StateObject, Entry.GetPrimaryExportNameChars());
+
 				Device->GetRayTracingPipelineInfo(Entry.StateObject, &Entry.PipelineInfo);
 
 				// Retrieve the identifier from the library
@@ -1169,7 +1253,7 @@ public:
 			}
 			else if (bRequired)
 			{
-				UE_LOGF(LogD3D12RHI, Fatal, "Failed to create a required RTPSO pipeline state collection");
+				UE_LOGF(LogD3D12RHI, Fatal, "Failed to create a required RTPSO pipeline state collection for %ls.", GetRayTracingShaderDebugName(Shader));
 			}
 			
 			CompileTimeCycles += FPlatformTime::Cycles64();
@@ -1207,6 +1291,7 @@ public:
 		ID3D12RootSignature* GlobalRootSignature,
 		uint32 MaxAttributeSizeInBytes,
 		uint32 MaxPayloadSizeInBytes,
+		bool bAllowOpacityMicromaps,
 		bool bRequired,
 		ECollectionType CollectionType,
 		FGraphEventArray& CompletionList,
@@ -1234,6 +1319,7 @@ public:
 		CacheKey.MaxPayloadSizeInBytes = MaxPayloadSizeInBytes;
 		CacheKey.GlobalRootSignature = GlobalRootSignature;
 		CacheKey.LocalRootSignature = LocalRootSignature;
+		CacheKey.bAllowOpacityMicromaps = bAllowOpacityMicromaps;
 
 		FEntry*& FindResult = Cache.FindOrAdd(CacheKey);
 
@@ -1273,7 +1359,7 @@ public:
 			else
 			{
 				// Generate primary export name, which is immediately required on the PSO creation thread.
-				Entry.ExportNames.Add(GenerateShaderName(GetCollectionTypeName(CollectionType), ShaderHash));
+				Entry.ExportNames.Add(GenerateShaderName(GetCollectionTypeName(CollectionType), *(Shader->EntryPoint), ShaderHash));
 				checkf(Entry.ExportNames.Num() == 1, TEXT("Primary export name must always be first."));
 
 				// Defer actual compilation to another task, as there may be many shaders that may be compiled in parallel.
@@ -1301,7 +1387,9 @@ public:
 			// RTPSO collection and wasn't fatal during precaching, but did fill the cache)
 			if (bRequired && FindResult->StateObject == nullptr)
 			{
-				UE_LOGF(LogD3D12RHI, Fatal, "Failed to create a required RTPSO collection");
+				UE_LOGF(LogD3D12RHI, Fatal, "Failed to create a required RTPSO collection for %ls shader '%ls'",
+					GetCollectionTypeName(CollectionType),
+					GetRayTracingShaderDebugName(Shader));
 			}
 		}
 
@@ -2373,7 +2461,7 @@ public:
 #if ENABLE_RESIDENCY_MANAGEMENT
 		if (BindingType == ERayTracingLocalShaderBindingType::Transient || Lifetime != ERayTracingShaderBindingTableLifetime::Persistent)
 		{
-			AddDynamicReferencedResource(WorkerIndex, ShaderResource->GetResource());
+			AddDynamicReferencedResource(WorkerIndex, ShaderResource->GetResource()); //-V522
 		}
 		else if (BindingType == ERayTracingLocalShaderBindingType::Persistent)
 		{
@@ -2401,7 +2489,7 @@ public:
 		if (BindingType == ERayTracingLocalShaderBindingType::Transient || Lifetime != ERayTracingShaderBindingTableLifetime::Persistent)
 		{
 			FD3D12Texture* Texture = FD3D12CommandContext::RetrieveTexture(RHITexture, Device->GetGPUIndex());			
-			AddDynamicReferencedResource(WorkerIndex, Texture->ResourceLocation.GetResource());
+			AddDynamicReferencedResource(WorkerIndex, Texture->ResourceLocation.GetResource()); //-V522
 		}
 		else if (BindingType == ERayTracingLocalShaderBindingType::Persistent)
 		{			
@@ -2732,6 +2820,7 @@ static void CreateSpecializedStateObjects(
 	ID3D12RootSignature* GlobalRootSignature,
 	uint32 MaxAttributeSizeInBytes,
 	uint32 MaxPayloadSizeInBytes,
+	bool bAllowOpacityMicromaps,
 	const FD3D12RayTracingShaderLibrary& RayGenShaders,
 	const TArray<FD3D12RayTracingPipelineCache::FEntry*>& UniqueShaderCollections,
 	const TMap<FShaderHash, int32>& RayGenShaderIndexByHash,
@@ -2840,18 +2929,27 @@ static void CreateSpecializedStateObjects(
 			OutSpecializationIndices[Specialization.ShaderIndex] = SpecializationIndex;
 		}
 
+		const TCHAR* DebugName = TEXT("SpecializedPSO");
+
 		TRefCountPtr<ID3D12StateObject> SpecializedPSO = CreateRayTracingStateObject(
 			RayTracingDevice,
 			{}, // Libraries,
 			{}, // LibraryExports,
 			MaxAttributeSizeInBytes,
 			MaxPayloadSizeInBytes,
+			bAllowOpacityMicromaps,
 			{}, // HitGroups
 			GlobalRootSignature,
 			{}, // LocalRootSignatures
 			{}, // LocalRootSignatureAssociations,
 			ShaderCollectionDescs,
-			D3D12_STATE_OBJECT_TYPE_RAYTRACING_PIPELINE);
+			D3D12_STATE_OBJECT_TYPE_RAYTRACING_PIPELINE,
+			DebugName);
+
+		if (SpecializedPSO)
+		{
+			SetD3D12ObjectName(SpecializedPSO, DebugName);
+		}
 
 		OutSpecializedStateObjects.Add(SpecializedPSO);
 
@@ -2860,9 +2958,10 @@ static void CreateSpecializedStateObjects(
 	}
 }
 
-FD3D12RayTracingPipelineState::FD3D12RayTracingPipelineState(FD3D12Device* Device, const FRayTracingPipelineStateInitializer& Initializer) :
-	FRHIRayTracingPipelineState(Initializer),
-	Device(Device)
+FD3D12RayTracingPipelineState::FD3D12RayTracingPipelineState(FD3D12Device* Device, const FRayTracingPipelineStateInitializer& Initializer)
+	: FRHIRayTracingPipelineState(Initializer)
+	, Device(Device)
+	, bAllowOpacityMicromaps(Initializer.bAllowOpacityMicromaps)
 {
 	SCOPE_CYCLE_COUNTER(STAT_RTPSO_CreatePipeline);
 	TRACE_CPUPROFILER_EVENT_SCOPE(RTPSO_CreatePipeline);
@@ -2901,6 +3000,11 @@ FD3D12RayTracingPipelineState::FD3D12RayTracingPipelineState(FD3D12Device* Devic
 
 	if (BasePipeline)
 	{
+		checkf(BasePipeline->bAllowOpacityMicromaps == Initializer.bAllowOpacityMicromaps, 
+			TEXT("Cannot extend an RTPSO with a different bAllowOpacityMicromaps than its base (base=%d, requested=%d)."),
+			BasePipeline->bAllowOpacityMicromaps,
+			Initializer.bAllowOpacityMicromaps);
+
 		PipelineShaderHashes = BasePipeline->PipelineShaderHashes;
 	}
 	PipelineShaderHashes.Reserve(MaxTotalShaders);
@@ -2939,6 +3043,7 @@ FD3D12RayTracingPipelineState::FD3D12RayTracingPipelineState(FD3D12Device* Devic
 			Device, Shader, GlobalRootSignature,
 			Initializer.MaxAttributeSizeInBytes,
 			Initializer.MaxPayloadSizeInBytes,
+			Initializer.bAllowOpacityMicromaps,
 			!Initializer.bPartial, //< partial PSOs are not required
 			CollectionType, CompileCompletionList,
 			&bCacheHit);
@@ -3115,22 +3220,30 @@ FD3D12RayTracingPipelineState::FD3D12RayTracingPipelineState(FD3D12Device* Devic
 	}
 	else
 	{
+		const TCHAR* DebugName = TEXT("Linked RTPSO");
+
 		StateObject = CreateRayTracingStateObject(
 			RayTracingDevice,
 			{}, // Libraries,
 			{}, // LibraryExports,
 			Initializer.MaxAttributeSizeInBytes,
 			Initializer.MaxPayloadSizeInBytes,
+			Initializer.bAllowOpacityMicromaps,
 			{}, // HitGroups
 			GlobalRootSignature,
 			{}, // LocalRootSignatures
 			{}, // LocalRootSignatureAssociations,
 			UniqueShaderCollectionDescs,
-			D3D12_STATE_OBJECT_TYPE_RAYTRACING_PIPELINE);
+			D3D12_STATE_OBJECT_TYPE_RAYTRACING_PIPELINE,
+			DebugName);
 
 		if (StateObject == nullptr)
 		{
-			UE_LOGF(LogD3D12RHI, Fatal, "Failed to a create raytracing pipeline state");
+			UE_LOGF(LogD3D12RHI, Fatal, "Failed to create a ray tracing pipeline state object for %ls", DebugName);
+		}
+		else
+		{
+			SetD3D12ObjectName(StateObject, DebugName);
 		}
 	}
 
@@ -3141,6 +3254,7 @@ FD3D12RayTracingPipelineState::FD3D12RayTracingPipelineState(FD3D12Device* Devic
 			GlobalRootSignature,
 			Initializer.MaxAttributeSizeInBytes,
 			Initializer.MaxPayloadSizeInBytes,
+			Initializer.bAllowOpacityMicromaps,
 			RayGenShaders,
 			UniqueShaderCollections,
 			RayGenShaderIndexByHash,
@@ -3393,7 +3507,23 @@ static bool GeometryUsesLinearSweptSpheres(const FRayTracingGeometryInitializer&
 	return Initializer.GeometryType == RTGT_LinearSweptSpheres;
 }
 
-static void TranslateRayTracingGeometryDescs(const FRayTracingGeometryInitializer& Initializer, TArrayView<D3D12_RAYTRACING_GEOMETRY_DESC> Output)
+static bool AnySegmentUsesOpacityMicromaps(const FRayTracingGeometryInitializer& Initializer)
+{
+	if (GRHIGlobals.RayTracing.SupportsOpacityMicromaps && (Initializer.Type != ERayTracingGeometryInitializerType::StreamingDestination))
+	{
+		for (const FRHIRayTracingGeometryOpacityMicromapLink& OmmLink : Initializer.SegmentsOpacityMicromaps)
+		{
+			if (OmmLink.MicromapArray.IsValid() || OmmLink.IndexBuffer.IsValid())
+			{
+				return true;
+			}
+		}
+	}
+
+	return false;
+}
+
+static void TranslateRayTracingGeometryDescs(const FRayTracingGeometryInitializer& Initializer, TArrayView<D3D12_RAYTRACING_GEOMETRY_DESC> Output, bool bForSizing = false)
 {
 	check(Output.Num() == Initializer.Segments.Num());
 	check(!GeometryUsesLinearSweptSpheres(Initializer));
@@ -3430,13 +3560,13 @@ static void TranslateRayTracingGeometryDescs(const FRayTracingGeometryInitialize
 
 			if (Initializer.IndexBuffer)
 			{
-				uint32 IndexStride = Initializer.IndexBuffer->GetStride();
-				check(Initializer.IndexBuffer->GetSize() >=
+				uint32 IndexStride = Initializer.GetIndexBufferStride();
+				// Only validate against the live index buffer during an actual build (RHI thread, buffers resident).
+				// During the sizing pass the index buffer may be a streaming placeholder and not yet valid.
+				check(bForSizing || Initializer.IndexBuffer->GetSize() >=
 					  (Segment.FirstPrimitive + Segment.NumPrimitives) * FD3D12RayTracingGeometry::IndicesPerTriangle * IndexStride + Initializer.IndexBufferOffset);
 
-				// In some cases the geometry is created with 16 bit index buffer, but it's 32 bit at build time.
-				// We conservatively set this to 32 bit to allocate acceleration structure memory.
-				Desc.Triangles.IndexFormat = DXGI_FORMAT_R32_UINT;
+				Desc.Triangles.IndexFormat = IndexStride == 4 ? DXGI_FORMAT_R32_UINT : DXGI_FORMAT_R16_UINT;
 				Desc.Triangles.IndexCount = Segment.NumPrimitives * FD3D12RayTracingGeometry::IndicesPerTriangle;
 				Desc.Triangles.VertexCount = Segment.MaxVertices;
 			}
@@ -3462,12 +3592,22 @@ static void TranslateRayTracingGeometryDescs(const FRayTracingGeometryInitialize
 
 		ComputedPrimitiveCountForValidation += Segment.NumPrimitives;
 	}
-	check(ComputedPrimitiveCountForValidation == Initializer.TotalPrimitiveCount);
+
+	checkf(ComputedPrimitiveCountForValidation == Initializer.TotalPrimitiveCount,
+		TEXT("FRayTracingGeometryInitializer.TotalPrimitiveCount for '%s' (owner '%s') is different than the sum of Segment.NumPrimitives (%u vs %u)."),
+		Initializer.DebugName.IsNone() ? TEXT("UNKNOWN") : *Initializer.DebugName.ToString(),
+		Initializer.OwnerName.IsNone() ? TEXT("UNKNOWN") : *Initializer.OwnerName.ToString(),
+		Initializer.TotalPrimitiveCount,
+		ComputedPrimitiveCountForValidation);
 }
 #if WITH_NVAPI
-static void TranslateRayTracingGeometryDescsEx(const FRayTracingGeometryInitializer& Initializer, TArrayView<NVAPI_D3D12_RAYTRACING_GEOMETRY_DESC_EX> Output)
+static void TranslateRayTracingGeometryDescsEx(const FRayTracingGeometryInitializer& Initializer, TArrayView<NVAPI_D3D12_RAYTRACING_GEOMETRY_DESC_EX> Output, bool bForSizing = false)
 {
 	check(GeometryUsesLinearSweptSpheres(Initializer)); // This function is only for LSS primitives, otherwise use main D3D path
+
+	const uint32 IndexBufferStride = Initializer.GetIndexBufferStride();
+	
+	checkf(Initializer.IndexBuffer, TEXT("LSS ray tracing geometry requires an index buffer."));
 	check(Output.Num() == Initializer.Segments.Num());
 
 	uint32 ComputedPrimitiveCountForValidation = 0;
@@ -3495,9 +3635,10 @@ static void TranslateRayTracingGeometryDescsEx(const FRayTracingGeometryInitiali
 
 			checkf(Segment.VertexBufferStride >= sizeof(FVector4f), TEXT("LSS vertex buffer must contain at least float4 that defines control point."));
 
-			uint32 IndexStride = Initializer.IndexBuffer->GetStride();
-			check(Initializer.IndexBuffer->GetSize() >=
-				(Segment.FirstPrimitive + Segment.NumPrimitives) * FD3D12RayTracingGeometry::IndicesPerLinearSweptSphere * IndexStride + Initializer.IndexBufferOffset);
+			// Only validate against the live index buffer during an actual build (RHI thread, buffers resident).
+			// During the sizing pass the index buffer may be a streaming placeholder and not yet valid.
+			check(bForSizing || Initializer.IndexBuffer->GetSize() >=
+				(Segment.FirstPrimitive + Segment.NumPrimitives) * FD3D12RayTracingGeometry::IndicesPerLinearSweptSphere * IndexBufferStride + Initializer.IndexBufferOffset);
 
 			Desc.lss = {};
 			Desc.lss.vertexCount = Segment.MaxVertices;
@@ -3509,9 +3650,9 @@ static void TranslateRayTracingGeometryDescsEx(const FRayTracingGeometryInitiali
 			Desc.lss.vertexRadiusBuffer.StartAddress = 3 * sizeof(float);
 			Desc.lss.vertexRadiusBuffer.StrideInBytes = 4 * sizeof(float);
 			Desc.lss.vertexRadiusFormat = DXGI_FORMAT_R32_FLOAT;
-			Desc.lss.indexFormat = DXGI_FORMAT_R32_UINT;
+			Desc.lss.indexFormat = (IndexBufferStride == 4 ? DXGI_FORMAT_R32_UINT : DXGI_FORMAT_R16_UINT);
 			Desc.lss.indexBuffer.StartAddress = 0;
-			Desc.lss.indexBuffer.StrideInBytes = sizeof(uint32);
+			Desc.lss.indexBuffer.StrideInBytes = IndexBufferStride;
 			Desc.lss.endcapMode = NVAPI_D3D12_RAYTRACING_LSS_ENDCAP_MODE_NONE;
 			Desc.lss.primitiveFormat = NVAPI_D3D12_RAYTRACING_LSS_PRIMITIVE_FORMAT_LIST;
 		}
@@ -3519,13 +3660,77 @@ static void TranslateRayTracingGeometryDescsEx(const FRayTracingGeometryInitiali
 		ComputedPrimitiveCountForValidation += Segment.NumPrimitives;
 	}
 
-	check(ComputedPrimitiveCountForValidation == Initializer.TotalPrimitiveCount);
+	checkf(ComputedPrimitiveCountForValidation == Initializer.TotalPrimitiveCount,
+		TEXT("FRayTracingGeometryInitializer.TotalPrimitiveCount for '%s' (owner '%s') is different than the sum of Segment.NumPrimitives (%u vs %u)."),
+		Initializer.DebugName.IsNone() ? TEXT("UNKNOWN") : *Initializer.DebugName.ToString(),
+		Initializer.OwnerName.IsNone() ? TEXT("UNKNOWN") : *Initializer.OwnerName.ToString(),
+		Initializer.TotalPrimitiveCount,
+		ComputedPrimitiveCountForValidation);
 }
 #endif // WITH_NVAPI
 
+#if D3D12RHI_SUPPORTS_OPACITY_MICROMAPS
+
+static DXGI_FORMAT TranslateOpacityMicromapIndexFormat(ERHIOpacityMicromapIndexFormat IndexFormat)
+{
+	switch (IndexFormat)
+	{
+	case ERHIOpacityMicromapIndexFormat::Uint8:  return DXGI_FORMAT_R8_UINT;
+	case ERHIOpacityMicromapIndexFormat::Uint16: return DXGI_FORMAT_R16_UINT;
+	case ERHIOpacityMicromapIndexFormat::Uint32: return DXGI_FORMAT_R32_UINT;
+	default: checkNoEntry(); return DXGI_FORMAT_UNKNOWN;
+	}
+}
+
+static void TranslateRayTracingGeometryDescsOmm(
+	const FRayTracingGeometryInitializer& Initializer,
+	TArrayView<D3D12_RAYTRACING_GEOMETRY_TRIANGLES_DESC> TriangleDescs,
+	TArrayView<D3D12_RAYTRACING_GEOMETRY_DESC> GeometryDescs,
+	TArrayView<D3D12_RAYTRACING_GEOMETRY_OMM_LINKAGE_DESC> OmmLinkageDescs)
+{
+	for (int32 Index = 0; Index < GeometryDescs.Num(); Index++)
+	{
+		D3D12_RAYTRACING_GEOMETRY_DESC& GeometryDesc = GeometryDescs[Index];
+
+		const FRHIRayTracingGeometryOpacityMicromapLink* OmmLink = Initializer.GetSegmentOpacityMicromap(Index);
+
+		if (GeometryDesc.Type == D3D12_RAYTRACING_GEOMETRY_TYPE_TRIANGLES && OmmLink && (OmmLink->MicromapArray.IsValid() || OmmLink->IndexBuffer.IsValid()))
+		{
+			// Since GeometryDesc.Triangles and GeometryDesc.OmmTriangles are in the same union their storage is aliased, 
+			// so we need to copy GeometryDesc.Triangles before writing to GeometryDesc.OmmTriangles below.
+			TriangleDescs[Index] = GeometryDesc.Triangles;
+
+			GeometryDesc.Type = D3D12_RAYTRACING_GEOMETRY_TYPE_OMM_TRIANGLES;
+
+			D3D12_RAYTRACING_GEOMETRY_OMM_LINKAGE_DESC& OMMLinkageDesc = OmmLinkageDescs[Index];
+			OMMLinkageDesc = {};
+
+			// Use dummy address for presize info, the virtual address will be patched in later during BVH create
+			if (OmmLink->IndexBuffer.IsValid())
+			{
+				OMMLinkageDesc.OpacityMicromapIndexBuffer.StartAddress = DummyAddress;
+				OMMLinkageDesc.OpacityMicromapIndexBuffer.StrideInBytes = GetOpacityMicromapIndexFormatStride(OmmLink->IndexFormat);
+				OMMLinkageDesc.OpacityMicromapIndexFormat = TranslateOpacityMicromapIndexFormat(OmmLink->IndexFormat);
+			}
+
+			if (OmmLink->MicromapArray.IsValid())
+			{
+				OMMLinkageDesc.OpacityMicromapArray = DummyAddress;
+				OMMLinkageDesc.OpacityMicromapBaseLocation = OmmLink->BaseLocation;
+			}
+
+			GeometryDesc.OmmTriangles.pOmmLinkage = &OMMLinkageDesc;
+			GeometryDesc.OmmTriangles.pTriangles = &TriangleDescs[Index];
+		}
+	}
+}
+
+#endif // D3D12RHI_SUPPORTS_OPACITY_MICROMAPS
 
 FRayTracingAccelerationStructureSize FD3D12DynamicRHI::RHICalcRayTracingGeometrySize(const FRayTracingGeometryInitializer& Initializer)
 {
+	FMemMark Mark(FMemStack::Get());
+
 	{
 		const bool bHasOfflineMetadata = Initializer.OfflineDataHeader.IsValid();
 
@@ -3544,23 +3749,34 @@ FRayTracingAccelerationStructureSize FD3D12DynamicRHI::RHICalcRayTracingGeometry
 	
 	ERayTracingAccelerationStructureFlags BuildFlags = GetRayTracingAccelerationStructureBuildFlags(Initializer);
 
-	D3D12_BUILD_RAYTRACING_ACCELERATION_STRUCTURE_INPUTS PrebuildDescInputs = {};
-
 	TArray<D3D12_RAYTRACING_GEOMETRY_DESC, TInlineAllocator<32>> GeometryDescs;
 #if WITH_NVAPI
 	TArray<NVAPI_D3D12_RAYTRACING_GEOMETRY_DESC_EX, TInlineAllocator<1>> GeometryDescsEx;
 	if (GeometryUsesLinearSweptSpheres(Initializer))
 	{
 		GeometryDescsEx.SetNumUninitialized(Initializer.Segments.Num());
-		TranslateRayTracingGeometryDescsEx(Initializer, GeometryDescsEx);
+		TranslateRayTracingGeometryDescsEx(Initializer, GeometryDescsEx, /*bForSizing*/ true);
 	}
 	else
 #endif
 	{
 		GeometryDescs.SetNumUninitialized(Initializer.Segments.Num());
-		TranslateRayTracingGeometryDescs(Initializer, GeometryDescs);
+		TranslateRayTracingGeometryDescs(Initializer, GeometryDescs, /*bForSizing*/ true);
 	}
 
+#if D3D12RHI_SUPPORTS_OPACITY_MICROMAPS
+	if (AnySegmentUsesOpacityMicromaps(Initializer))
+	{
+		const int32 NumDescs = GeometryDescs.Num();
+
+		TArrayView<D3D12_RAYTRACING_GEOMETRY_OMM_LINKAGE_DESC> OmmLinkageDescs = UE::MemStack::AllocateArrayView<D3D12_RAYTRACING_GEOMETRY_OMM_LINKAGE_DESC>(FMemStack::Get(), NumDescs);
+		TArrayView<D3D12_RAYTRACING_GEOMETRY_TRIANGLES_DESC> OmmTriangleDescs = UE::MemStack::AllocateArrayView<D3D12_RAYTRACING_GEOMETRY_TRIANGLES_DESC>(FMemStack::Get(), NumDescs);
+
+		TranslateRayTracingGeometryDescsOmm(Initializer, OmmTriangleDescs, GeometryDescs, OmmLinkageDescs);
+	}
+#endif // D3D12RHI_SUPPORTS_OPACITY_MICROMAPS
+
+	D3D12_BUILD_RAYTRACING_ACCELERATION_STRUCTURE_INPUTS PrebuildDescInputs = {};
 	PrebuildDescInputs.Type = D3D12_RAYTRACING_ACCELERATION_STRUCTURE_TYPE_BOTTOM_LEVEL;
 	PrebuildDescInputs.DescsLayout = D3D12_ELEMENTS_LAYOUT_ARRAY;
 	PrebuildDescInputs.NumDescs = GeometryDescs.Num();
@@ -3569,68 +3785,41 @@ FRayTracingAccelerationStructureSize FD3D12DynamicRHI::RHICalcRayTracingGeometry
 
 	FD3D12Adapter& Adapter = GetAdapter();
 
-	// We don't know the final index buffer format, so take maximum of 16 and 32 bit.
-
-	static const DXGI_FORMAT ValidIndexBufferFormats[] = { DXGI_FORMAT_R16_UINT, DXGI_FORMAT_R32_UINT };
-	static const DXGI_FORMAT NullIndexBufferFormats[] = { DXGI_FORMAT_UNKNOWN };
-
-	TArrayView<const DXGI_FORMAT> IndexFormats = Initializer.IndexBuffer.IsValid() 
-		? MakeArrayView(ValidIndexBufferFormats)
-		: MakeArrayView(NullIndexBufferFormats);
-
-	for (DXGI_FORMAT IndexFormat : IndexFormats)
+	// Get maximum buffer sizes for all GPUs in the system
+	for (uint32 GPUIndex = 0; GPUIndex < GNumExplicitGPUsForRendering; ++GPUIndex)
 	{
-		for (D3D12_RAYTRACING_GEOMETRY_DESC& GeometryDesc : GeometryDescs)
-		{
-			if (GeometryDesc.Type == D3D12_RAYTRACING_GEOMETRY_TYPE_TRIANGLES)
-			{
-				GeometryDesc.Triangles.IndexFormat = IndexFormat;
-			}
-		}
-#if WITH_NVAPI
-		for (NVAPI_D3D12_RAYTRACING_GEOMETRY_DESC_EX& GeometryDescEx : GeometryDescsEx)
-		{
-			check(GeometryDescEx.type == NVAPI_D3D12_RAYTRACING_GEOMETRY_TYPE_LSS_EX);
-			GeometryDescEx.lss.indexFormat = IndexFormat;
-		}
-#endif
-
-		// Get maximum buffer sizes for all GPUs in the system
-		for (uint32 GPUIndex = 0; GPUIndex < GNumExplicitGPUsForRendering; ++GPUIndex)
-		{
-			D3D12_RAYTRACING_ACCELERATION_STRUCTURE_PREBUILD_INFO PrebuildInfo = {};
+		D3D12_RAYTRACING_ACCELERATION_STRUCTURE_PREBUILD_INFO PrebuildInfo = {};
 
 #if WITH_NVAPI
-			if (GeometryUsesLinearSweptSpheres(Initializer))
-			{
-				NVAPI_D3D12_BUILD_RAYTRACING_ACCELERATION_STRUCTURE_INPUTS_EX InputsEx = {};
-				InputsEx.type = PrebuildDescInputs.Type;
-				InputsEx.flags = static_cast<NVAPI_D3D12_RAYTRACING_ACCELERATION_STRUCTURE_BUILD_FLAGS_EX>(PrebuildDescInputs.Flags);
-				InputsEx.descsLayout = PrebuildDescInputs.DescsLayout;
-				InputsEx.geometryDescStrideInBytes = sizeof(NVAPI_D3D12_RAYTRACING_GEOMETRY_DESC_EX);
-				InputsEx.instanceDescs = 0ULL;
-				InputsEx.numDescs = GeometryDescsEx.Num();
-				InputsEx.pGeometryDescs = GeometryDescsEx.GetData();
+		if (GeometryUsesLinearSweptSpheres(Initializer))
+		{
+			NVAPI_D3D12_BUILD_RAYTRACING_ACCELERATION_STRUCTURE_INPUTS_EX InputsEx = {};
+			InputsEx.type = PrebuildDescInputs.Type;
+			InputsEx.flags = static_cast<NVAPI_D3D12_RAYTRACING_ACCELERATION_STRUCTURE_BUILD_FLAGS_EX>(PrebuildDescInputs.Flags);
+			InputsEx.descsLayout = PrebuildDescInputs.DescsLayout;
+			InputsEx.geometryDescStrideInBytes = sizeof(NVAPI_D3D12_RAYTRACING_GEOMETRY_DESC_EX);
+			InputsEx.instanceDescs = 0ULL;
+			InputsEx.numDescs = GeometryDescsEx.Num();
+			InputsEx.pGeometryDescs = GeometryDescsEx.GetData();
 
-				NVAPI_GET_RAYTRACING_ACCELERATION_STRUCTURE_PREBUILD_INFO_EX_PARAMS PrebuildParams = {};
-				PrebuildParams.version = NVAPI_GET_RAYTRACING_ACCELERATION_STRUCTURE_PREBUILD_INFO_EX_PARAMS_VER;
-				PrebuildParams.pDesc = &InputsEx;
-				PrebuildParams.pInfo = &PrebuildInfo;
+			NVAPI_GET_RAYTRACING_ACCELERATION_STRUCTURE_PREBUILD_INFO_EX_PARAMS PrebuildParams = {};
+			PrebuildParams.version = NVAPI_GET_RAYTRACING_ACCELERATION_STRUCTURE_PREBUILD_INFO_EX_PARAMS_VER;
+			PrebuildParams.pDesc = &InputsEx;
+			PrebuildParams.pInfo = &PrebuildInfo;
 
-				ID3D12Device5* RayTracingDevice = Adapter.GetD3DDevice5();
-				NvAPI_Status status = NvAPI_D3D12_GetRaytracingAccelerationStructurePrebuildInfoEx(RayTracingDevice, &PrebuildParams);
-				check(status == NVAPI_OK);
-			}
-			else
-#endif
-			{
-				Adapter.GetDevice(GPUIndex)->GetRaytracingAccelerationStructurePrebuildInfo(&PrebuildDescInputs, &PrebuildInfo);
-			}
-
-			SizeInfo.ResultSize = FMath::Max(SizeInfo.ResultSize, PrebuildInfo.ResultDataMaxSizeInBytes);
-			SizeInfo.BuildScratchSize = FMath::Max(SizeInfo.BuildScratchSize, PrebuildInfo.ScratchDataSizeInBytes);
-			SizeInfo.UpdateScratchSize = FMath::Max(SizeInfo.UpdateScratchSize, PrebuildInfo.UpdateScratchDataSizeInBytes);
+			ID3D12Device5* RayTracingDevice = Adapter.GetD3DDevice5();
+			NvAPI_Status status = NvAPI_D3D12_GetRaytracingAccelerationStructurePrebuildInfoEx(RayTracingDevice, &PrebuildParams);
+			check(status == NVAPI_OK);
 		}
+		else
+#endif
+		{
+			Adapter.GetDevice(GPUIndex)->GetRaytracingAccelerationStructurePrebuildInfo(&PrebuildDescInputs, &PrebuildInfo);
+		}
+
+		SizeInfo.ResultSize = FMath::Max(SizeInfo.ResultSize, PrebuildInfo.ResultDataMaxSizeInBytes);
+		SizeInfo.BuildScratchSize = FMath::Max(SizeInfo.BuildScratchSize, PrebuildInfo.ScratchDataSizeInBytes);
+		SizeInfo.UpdateScratchSize = FMath::Max(SizeInfo.UpdateScratchSize, PrebuildInfo.UpdateScratchDataSizeInBytes);
 	}
 
 	SizeInfo.ResultSize = Align(SizeInfo.ResultSize, GRHIRayTracingAccelerationStructureAlignment);
@@ -3756,6 +3945,198 @@ static TRefCountPtr<FD3D12Buffer> CreateRayTracingBuffer(FD3D12Adapter* Adapter,
 	return Result;
 }
 
+#if D3D12RHI_SUPPORTS_OPACITY_MICROMAPS
+
+static D3D12_RAYTRACING_OPACITY_MICROMAP_FORMAT TranslateOpacityMicromapFormat(ERHIOpacityMicromapFormat Format)
+{
+	switch (Format)
+	{
+	case ERHIOpacityMicromapFormat::TwoState:
+		return D3D12_RAYTRACING_OPACITY_MICROMAP_FORMAT_OC1_2_STATE;
+	case ERHIOpacityMicromapFormat::FourState:
+		return D3D12_RAYTRACING_OPACITY_MICROMAP_FORMAT_OC1_4_STATE;
+	default:
+		checkf(false, TEXT("Unexpected ERHIOpacityMicromapFormat."));
+		return D3D12_RAYTRACING_OPACITY_MICROMAP_FORMAT_OC1_2_STATE;
+	}
+}
+
+static void TranslateOpacityMicromapHistogramEntries(TConstArrayView<FRHIOpacityMicromapHistogramEntry> Input, TArrayView<D3D12_RAYTRACING_OPACITY_MICROMAP_HISTOGRAM_ENTRY> Output)
+{
+	check(Output.Num() == Input.Num());
+
+	for (int32 Index = 0; Index < Input.Num(); ++Index)
+	{
+		const FRHIOpacityMicromapHistogramEntry& InEntry = Input[Index];
+		check(InEntry.SubdivisionLevel <= D3D12_RAYTRACING_OPACITY_MICROMAP_OC1_MAX_SUBDIVISION_LEVEL);
+
+		D3D12_RAYTRACING_OPACITY_MICROMAP_HISTOGRAM_ENTRY& OutEntry = Output[Index];
+		OutEntry.Count = InEntry.Num;
+		OutEntry.SubdivisionLevel = InEntry.SubdivisionLevel;
+		OutEntry.Format = TranslateOpacityMicromapFormat(InEntry.Format);
+	}
+}
+
+static void TranslateOpacityMicromapDescs(TConstArrayView<FRHIOpacityMicromapDesc> InDescs, TArrayView<D3D12_RAYTRACING_OPACITY_MICROMAP_DESC> OutDescs)
+{
+	check(InDescs.Num() == OutDescs.Num());
+
+	for (int32 Index = 0; Index < InDescs.Num(); ++Index)
+	{
+		const FRHIOpacityMicromapDesc& InDesc = InDescs[Index];
+		check(InDesc.SubdivisionLevel <= D3D12_RAYTRACING_OPACITY_MICROMAP_OC1_MAX_SUBDIVISION_LEVEL);
+
+		D3D12_RAYTRACING_OPACITY_MICROMAP_DESC& OutDesc = OutDescs[Index];
+		OutDesc.ByteOffset = InDesc.ByteOffset;
+		OutDesc.SubdivisionLevel = InDesc.SubdivisionLevel;
+		OutDesc.Format = TranslateOpacityMicromapFormat(InDesc.Format);
+	}
+}
+
+FRHIOpacityMicromapArraySize FD3D12DynamicRHI::RHICalcOpacityMicromapArraySize(const FRHIOpacityMicromapArrayDesc& Initializer)
+{
+	FRHIOpacityMicromapArraySize SizeInfo = {};
+
+	TArray<D3D12_RAYTRACING_OPACITY_MICROMAP_HISTOGRAM_ENTRY, TInlineAllocator<8>> OmmHistogram;
+	OmmHistogram.AddDefaulted(Initializer.HistogramDesc.Num());
+
+	TranslateOpacityMicromapHistogramEntries(Initializer.HistogramDesc, OmmHistogram);
+
+	D3D12_RAYTRACING_OPACITY_MICROMAP_ARRAY_DESC OmmArrayDesc = {};
+	OmmArrayDesc.NumOmmHistogramEntries = OmmHistogram.Num();
+	OmmArrayDesc.pOmmHistogram = OmmHistogram.GetData();
+	OmmArrayDesc.InputBuffer = DummyAddress;
+	OmmArrayDesc.PerOmmDescs.StartAddress = DummyAddress;
+	OmmArrayDesc.PerOmmDescs.StrideInBytes = sizeof(D3D12_RAYTRACING_OPACITY_MICROMAP_DESC);
+
+	D3D12_BUILD_RAYTRACING_ACCELERATION_STRUCTURE_INPUTS OmmPrebuildDescInputs = {};
+	OmmPrebuildDescInputs.Type = D3D12_RAYTRACING_ACCELERATION_STRUCTURE_TYPE_OPACITY_MICROMAP_ARRAY;
+	OmmPrebuildDescInputs.NumDescs = 1;
+	OmmPrebuildDescInputs.DescsLayout = D3D12_ELEMENTS_LAYOUT_ARRAY;
+	OmmPrebuildDescInputs.pOpacityMicromapArrayDesc = &OmmArrayDesc;
+
+	FD3D12Adapter& Adapter = GetAdapter();
+
+	for (uint32 GPUIndex = 0; GPUIndex < GNumExplicitGPUsForRendering; ++GPUIndex)
+	{
+		D3D12_RAYTRACING_ACCELERATION_STRUCTURE_PREBUILD_INFO PrebuildInfo = {};
+		Adapter.GetDevice(GPUIndex)->GetRaytracingAccelerationStructurePrebuildInfo(&OmmPrebuildDescInputs, &PrebuildInfo);
+
+		SizeInfo.ResultSize = FMath::Max(SizeInfo.ResultSize, PrebuildInfo.ResultDataMaxSizeInBytes);
+		SizeInfo.BuildScratchSize = FMath::Max(SizeInfo.BuildScratchSize, PrebuildInfo.ScratchDataSizeInBytes);
+	}
+
+	SizeInfo.ResultSize = Align(FMath::Max(1ULL, SizeInfo.ResultSize), GRHIGlobals.RayTracing.OpacityMicromapAlignment);
+	SizeInfo.BuildScratchSize = Align(FMath::Max(1ULL, SizeInfo.BuildScratchSize), GRHIGlobals.RayTracing.ScratchBufferAlignment);
+
+	return SizeInfo;
+}
+
+FOpacityMicromapArrayRHIRef FD3D12DynamicRHI::RHICreateOpacityMicromapArray(FRHICommandListBase& RHICmdList, const FRHIOpacityMicromapArrayDesc& Initializer)
+{
+	FD3D12Adapter& Adapter = GetAdapter();
+	return new FD3D12OpacityMicromapArray(RHICmdList, &Adapter, Initializer);
+}
+
+FD3D12OpacityMicromapArray::FD3D12OpacityMicromapArray(FRHICommandListBase& RHICmdList, FD3D12Adapter* Adapter, const FRHIOpacityMicromapArrayDesc& InInitializer)
+	: FD3D12AdapterChild(Adapter)
+	, Initializer(InInitializer)
+{
+	static const FName NAME_OMM("OpacityMicromapArray");
+
+	DebugName = !Initializer.DebugName.IsNone() ? Initializer.DebugName : NAME_OMM;
+	OwnerName = Initializer.OwnerName;
+
+	PerGPUData.SetNum(GNumExplicitGPUsForRendering);
+
+	SizeInfo = RHICalcOpacityMicromapArraySize(Initializer);
+
+	checkf(SizeInfo.ResultSize != 0, TEXT("Unexpected micromap array buffer size (0)."));
+
+	SetDirty(FRHIGPUMask::All(), true);
+
+	// Allocate the built micromap array acceleration structure buffer for each GPU.
+	FOREACH_GPU(GPUIndex < (uint32)PerGPUData.Num())
+	{
+		FPerGPUState& PerGPUState = PerGPUData[GPUIndex];
+
+		PerGPUState.ArrayDataBuffer = CreateRayTracingBuffer(Adapter, GPUIndex, SizeInfo.ResultSize, ERayTracingBufferType::AccelerationStructure, FDebugName(TEXT("OpacityMicromapArrayDataBuffer")));
+		PerGPUState.ArrayDataBuffer->SetOwnerName(OwnerName);
+
+		IncrementOMMMemoryStats(PerGPUState.ArrayDataBuffer->GetSize());
+	}
+}
+
+FD3D12OpacityMicromapArray::~FD3D12OpacityMicromapArray()
+{
+	ReleaseUnderlyingResource();
+}
+
+void FD3D12OpacityMicromapArray::ReleaseUnderlyingResource()
+{
+	for (FPerGPUState& GPUState : PerGPUData)
+	{
+		if (GPUState.ArrayDataBuffer)
+		{
+			DecrementOMMMemoryStats(GPUState.ArrayDataBuffer->GetSize());
+			GPUState.ArrayDataBuffer.SafeRelease();
+		}
+	}
+
+	Initializer = {};
+}
+
+void FD3D12OpacityMicromapArray::UpdateResidency(FD3D12CommandContext& CommandContext)
+{
+	const uint32 GPUIndex = CommandContext.GetGPUIndex();
+	FPerGPUState& PerGPUState = PerGPUData[GPUIndex];
+
+	if (PerGPUState.ArrayDataBuffer.IsValid())
+	{
+		CommandContext.UpdateResidency(PerGPUState.ArrayDataBuffer->GetResource());
+	}
+}
+
+void FD3D12OpacityMicromapArray::CreateOpacityMicromapArrayDesc(
+	uint32 GPUIndex,
+	const FD3D12Buffer* InputBuffer,
+	const FD3D12ResourceLocation& DescsResourceLocation,
+	D3D12_RAYTRACING_ACCELERATION_STRUCTURE_BUILD_FLAGS BuildFlags,
+	D3D12_GPU_VIRTUAL_ADDRESS ScratchBufferAddress,
+	TArray<D3D12_RAYTRACING_OPACITY_MICROMAP_HISTOGRAM_ENTRY>& OutOmmHistogram,
+	D3D12_RAYTRACING_OPACITY_MICROMAP_ARRAY_DESC* const OpacityMicromapArrayDesc,
+	D3D12_BUILD_RAYTRACING_ACCELERATION_STRUCTURE_DESC& OutAccelDesc)
+{
+	FPerGPUState& GPUState = PerGPUData[GPUIndex];
+
+	check(Initializer.HistogramDesc.Num() > 0);
+
+	OutOmmHistogram.Reset();
+	OutOmmHistogram.AddDefaulted(Initializer.HistogramDesc.Num());
+
+	TranslateOpacityMicromapHistogramEntries(Initializer.HistogramDesc, OutOmmHistogram);
+
+	OpacityMicromapArrayDesc->NumOmmHistogramEntries = OutOmmHistogram.Num();
+	OpacityMicromapArrayDesc->pOmmHistogram = OutOmmHistogram.GetData();
+	OpacityMicromapArrayDesc->PerOmmDescs.StartAddress = DescsResourceLocation.GetGPUVirtualAddress();
+	OpacityMicromapArrayDesc->PerOmmDescs.StrideInBytes = sizeof(D3D12_RAYTRACING_OPACITY_MICROMAP_DESC);
+	OpacityMicromapArrayDesc->InputBuffer = InputBuffer->ResourceLocation.GetGPUVirtualAddress();
+
+	// OMM updates are currently not supported in the RHI -- they are not needed for most use cases
+	check((BuildFlags & D3D12_RAYTRACING_ACCELERATION_STRUCTURE_BUILD_FLAG_PERFORM_UPDATE) == 0);
+
+	OutAccelDesc.Inputs.Flags = BuildFlags;
+	OutAccelDesc.Inputs.Type = D3D12_RAYTRACING_ACCELERATION_STRUCTURE_TYPE_OPACITY_MICROMAP_ARRAY;
+	OutAccelDesc.Inputs.NumDescs = 1;
+	OutAccelDesc.Inputs.DescsLayout = D3D12_ELEMENTS_LAYOUT_ARRAY;
+	OutAccelDesc.Inputs.pOpacityMicromapArrayDesc = OpacityMicromapArrayDesc;
+
+	OutAccelDesc.DestAccelerationStructureData = GPUState.ArrayDataBuffer->ResourceLocation.GetGPUVirtualAddress();
+	OutAccelDesc.ScratchAccelerationStructureData = ScratchBufferAddress;
+}
+
+#endif // D3D12RHI_SUPPORTS_OPACITY_MICROMAPS
+
 FString GetGeometryInitializerDebugString(const FRayTracingGeometryInitializer& Initializer)
 {
 	TStringBuilder<128> Result;
@@ -3765,7 +4146,7 @@ FString GetGeometryInitializerDebugString(const FRayTracingGeometryInitializer& 
 	Result << " NumPrims=" << Initializer.TotalPrimitiveCount;
 	if (Initializer.IndexBuffer)
 	{
-		Result << " IndexStride=" << Initializer.IndexBuffer->GetStride();
+		Result << " IndexStride=" << Initializer.GetIndexBufferStride();
 	}
 	else
 	{
@@ -3796,6 +4177,10 @@ FD3D12RayTracingGeometry::FD3D12RayTracingGeometry(FRHICommandListBase& RHICmdLi
 
 	checkf(Initializer.Segments.Num() > 0, TEXT("Ray tracing geometry must be initialized with at least one segment."));
 
+#if DO_CHECK
+	Initializer.ValidateOpacityMicromapLinks();
+#endif
+
 	SetDirty(FRHIGPUMask::All(), true);
 
 	const bool bHasOfflineMetadata = Initializer.OfflineDataHeader.IsValid();
@@ -3816,6 +4201,8 @@ FD3D12RayTracingGeometry::FD3D12RayTracingGeometry(FRHICommandListBase& RHICmdLi
 
 		const uint32 SourceDataSize = Initializer.OfflineData->GetResourceDataSize();
 		checkf(SourceDataSize >= OfflineBvhMetadata.SerializedSize, TEXT("OfflineData provided in Initializer has %u bytes but FD3D12RayTracingGeometry expected %u bytes."), SourceDataSize, OfflineBvhMetadata.SerializedSize);
+
+		check(!AnySegmentUsesOpacityMicromaps(Initializer));
 	}
 
 	if (SourceData != nullptr)
@@ -3854,24 +4241,15 @@ FD3D12RayTracingGeometry::FD3D12RayTracingGeometry(FRHICommandListBase& RHICmdLi
 	}
 
 	// Allocate acceleration structure buffer
-	FOREACH_GPU(GPUIndex < (uint32)PerGPUData.Num(),
+	FOREACH_GPU(GPUIndex < (uint32)PerGPUData.Num())
 	{
 		FPerGPUState& PerGPUState = PerGPUData[GPUIndex];
 
 		PerGPUState.AccelerationStructureBuffer = CreateRayTracingBuffer(Adapter, GPUIndex, SizeInfo.ResultSize, ERayTracingBufferType::AccelerationStructure, DebugName);
 		PerGPUState.AccelerationStructureBuffer->SetOwnerName(OwnerName);
 
-		INC_MEMORY_STAT_BY(STAT_D3D12RayTracingUsedVideoMemory, PerGPUState.AccelerationStructureBuffer->GetSize());
-		INC_MEMORY_STAT_BY(STAT_D3D12RayTracingBLASMemory, PerGPUState.AccelerationStructureBuffer->GetSize());
-		if (Initializer.bAllowUpdate)
-		{
-			INC_MEMORY_STAT_BY(STAT_D3D12RayTracingDynamicBLASMemory, PerGPUState.AccelerationStructureBuffer->GetSize());
-		}
-		else
-		{
-			INC_MEMORY_STAT_BY(STAT_D3D12RayTracingStaticBLASMemory, PerGPUState.AccelerationStructureBuffer->GetSize());
-		}
-	});
+		IncrementBLASMemoryStats(PerGPUState.AccelerationStructureBuffer->GetSize(), Initializer.bAllowUpdate);
+	}
 
 	switch (Initializer.GeometryType)
 	{
@@ -3891,7 +4269,7 @@ FD3D12RayTracingGeometry::FD3D12RayTracingGeometry(FRHICommandListBase& RHICmdLi
 
 		RHICmdList.EnqueueLambda([this, SrcResourceLoc = MoveTemp(SrcResourceLoc), bForRendering](FRHICommandListBase& ExecutingCmdList)
 		{
-			FOREACH_GPU(GPUIndex < (uint32)PerGPUData.Num(),
+			FOREACH_GPU(GPUIndex < (uint32)PerGPUData.Num())
 			{
 				FD3D12CommandContext& Context = FD3D12CommandContext::Get(ExecutingCmdList, GPUIndex);
 				FPerGPUState& PerGPUState = PerGPUData[GPUIndex];
@@ -3913,7 +4291,7 @@ FD3D12RayTracingGeometry::FD3D12RayTracingGeometry(FRHICommandListBase& RHICmdLi
 					RegisterAsRenameListener(GPUIndex);
 					SetupHitGroupSystemParameters(GPUIndex);
 				}
-			});
+			}
 
 			SetDirty(FRHIGPUMask::All(), false);
 		});
@@ -3923,26 +4301,26 @@ FD3D12RayTracingGeometry::FD3D12RayTracingGeometry(FRHICommandListBase& RHICmdLi
 	else
 	{
 		// Offline data already registered via FD3D12RHICommandInitializeRayTracingGeometry
-		FOREACH_GPU(GPUIndex < (uint32)PerGPUData.Num(),
+		FOREACH_GPU(GPUIndex < (uint32)PerGPUData.Num())
 		{
 			RegisterAsRenameListener(GPUIndex);
-		});
+		}
 	}
 }
 
 void FD3D12RayTracingGeometry::Swap(FD3D12RayTracingGeometry& Other)
 {
-	FOREACH_GPU(GPUIndex < (uint32)PerGPUData.Num(),
+	FOREACH_GPU(GPUIndex < (uint32)PerGPUData.Num())
 	{
 		::Swap(PerGPUData[GPUIndex].AccelerationStructureBuffer, Other.PerGPUData[GPUIndex].AccelerationStructureBuffer);
 		::Swap(PerGPUData[GPUIndex].bIsAccelerationStructureDirty, Other.PerGPUData[GPUIndex].bIsAccelerationStructureDirty);
-	});
+	}
 	::Swap(AccelerationStructureCompactedSize, Other.AccelerationStructureCompactedSize);
 
-	FOREACH_GPU(GPUIndex < (uint32)PerGPUData.Num(),
+	FOREACH_GPU(GPUIndex < (uint32)PerGPUData.Num())
 	{
 		UnregisterAsRenameListener(GPUIndex);
-	});
+	}
 
 	Initializer = Other.Initializer;
 
@@ -3950,11 +4328,11 @@ void FD3D12RayTracingGeometry::Swap(FD3D12RayTracingGeometry& Other)
 
 	checkf(Initializer.Segments.Num() > 0, TEXT("Ray tracing geometry must be initialized with at least one segment."));
 
-	FOREACH_GPU(GPUIndex < (uint32)PerGPUData.Num(),
+	FOREACH_GPU(GPUIndex < (uint32)PerGPUData.Num())
 	{
 		RegisterAsRenameListener(GPUIndex);
 		SetupHitGroupSystemParameters(GPUIndex);
-	});
+	}
 
 #if ENABLE_RESIDENCY_MANAGEMENT
 	++ResourceGeneration;
@@ -3966,7 +4344,7 @@ void FD3D12RayTracingGeometry::ReleaseUnderlyingResource()
 	UnregisterD3D12RayTracingGeometry(this);
 
 	// Remove compaction request if still pending
-	FOREACH_GPU(GPUIndex < (uint32)PerGPUData.Num(),
+	FOREACH_GPU(GPUIndex < (uint32)PerGPUData.Num())
 	{
 		FPerGPUState& PerGPUState = PerGPUData[GPUIndex];
 		if (PerGPUState.bHasPendingCompactionRequests)
@@ -3977,34 +4355,23 @@ void FD3D12RayTracingGeometry::ReleaseUnderlyingResource()
 			check(bRequestFound);
 			PerGPUState.bHasPendingCompactionRequests = false;
 		}
-	});
+	}
 
 	// Unregister as dependent resource on vertex and index buffers & clear the SRVs
-	FOREACH_GPU(GPUIndex < (uint32)PerGPUData.Num(),
+	FOREACH_GPU(GPUIndex < (uint32)PerGPUData.Num())
 	{
 		FPerGPUState& PerGPUState = PerGPUData[GPUIndex];
 		PerGPUState.HitGroupSystemIndexBufferSRV.Reset();
 		PerGPUState.HitGroupSystemSegmentVertexBufferSRVs.Empty();
 
 		UnregisterAsRenameListener(GPUIndex);
-	});
+	}
 
 	for (FPerGPUState& GPUState : PerGPUData)
 	{
 		if (GPUState.AccelerationStructureBuffer)
 		{
-			DEC_MEMORY_STAT_BY(STAT_D3D12RayTracingUsedVideoMemory, GPUState.AccelerationStructureBuffer->GetSize());
-			DEC_MEMORY_STAT_BY(STAT_D3D12RayTracingBLASMemory, GPUState.AccelerationStructureBuffer->GetSize());
-
-			ERayTracingAccelerationStructureFlags BuildFlags = GetRayTracingAccelerationStructureBuildFlags(Initializer);
-			if (EnumHasAllFlags(BuildFlags, ERayTracingAccelerationStructureFlags::AllowUpdate))
-			{
-				DEC_MEMORY_STAT_BY(STAT_D3D12RayTracingDynamicBLASMemory, GPUState.AccelerationStructureBuffer->GetSize());
-			}
-			else
-			{
-				DEC_MEMORY_STAT_BY(STAT_D3D12RayTracingStaticBLASMemory, GPUState.AccelerationStructureBuffer->GetSize());
-			}
+			DecrementBLASMemoryStats(GPUState.AccelerationStructureBuffer->GetSize(), Initializer.bAllowUpdate);
 		}
 	}
 
@@ -4083,7 +4450,7 @@ bool FD3D12RayTracingGeometry::AllocateBufferSRVs(uint32 InGPUIndex)
 		SRVDesc.Format = DXGI_FORMAT_R32_TYPELESS;
 		SRVDesc.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
 		SRVDesc.Buffer.FirstElement = (Initializer.IndexBufferOffset + IndexBuffer->ResourceLocation.GetOffsetFromBaseOfResource()) >> 2u;
-		SRVDesc.Buffer.NumElements = FMath::Max((uint32)1, ((MaxPrimitiveCount * PerPrimitiveIndexCount * IndexBuffer->GetStride()) + 3) >> 2u);
+		SRVDesc.Buffer.NumElements = FMath::Max((uint32)1, ((MaxPrimitiveCount * PerPrimitiveIndexCount * Initializer.GetIndexBufferStride()) + 3) >> 2u);
 		SRVDesc.Buffer.Flags = D3D12_BUFFER_SRV_FLAG_RAW;
 		SRVDesc.Buffer.StructureByteStride = 0;
 
@@ -4292,11 +4659,29 @@ void FD3D12RayTracingGeometry::UpdateResidency(FD3D12CommandContext& CommandCont
 		CommandContext.UpdateResidency(IndexBuffer->GetResource());
 	}
 
-	for (const FRayTracingGeometrySegment& Segment : Initializer.Segments)
+	for (int32 SegmentIndex = 0; SegmentIndex < Initializer.Segments.Num(); ++SegmentIndex)
 	{
+		const FRayTracingGeometrySegment& Segment = Initializer.Segments[SegmentIndex];
 		const FBufferRHIRef& RHIVertexBuffer = Segment.VertexBuffer;
-		FD3D12Buffer* VertexBuffer = CommandContext.RetrieveObject<FD3D12Buffer>(RHIVertexBuffer.GetReference());		
+		FD3D12Buffer* VertexBuffer = CommandContext.RetrieveObject<FD3D12Buffer>(RHIVertexBuffer.GetReference());
 		CommandContext.UpdateResidency(VertexBuffer->ResourceLocation.GetResource());
+
+#if D3D12RHI_SUPPORTS_OPACITY_MICROMAPS
+		if (const FRHIRayTracingGeometryOpacityMicromapLink* OmmLink = Initializer.GetSegmentOpacityMicromap(SegmentIndex))
+		{
+			if (OmmLink->IndexBuffer.IsValid())
+			{
+				FD3D12Buffer* IndexBuffer = CommandContext.RetrieveObject<FD3D12Buffer>(OmmLink->IndexBuffer.GetReference());
+				CommandContext.UpdateResidency(IndexBuffer->GetResource());
+			}
+
+			if (OmmLink->MicromapArray.IsValid())
+			{
+				FD3D12OpacityMicromapArray* MicromapArray = static_cast<FD3D12OpacityMicromapArray*>(OmmLink->MicromapArray.GetReference());
+				MicromapArray->UpdateResidency(CommandContext);
+			}
+		}
+#endif // D3D12RHI_SUPPORTS_OPACITY_MICROMAPS
 	}
 
 	const uint32 GPUIndex = CommandContext.GetGPUIndex();
@@ -4322,8 +4707,9 @@ void FD3D12RayTracingGeometry::SetupHitGroupSystemParameters(uint32 InGPUIndex)
 		HitGroupSystemParametersForThisGPU.Reset(Initializer.Segments.Num());
 
 		FD3D12Buffer* IndexBuffer = FD3D12DynamicRHI::ResourceCast(Initializer.IndexBuffer.GetReference(), InGPUIndex);
-		const uint32 IndexStride = IndexBuffer ? IndexBuffer->GetStride() : 0;
+		const uint32 IndexStride = IndexBuffer ? Initializer.GetIndexBufferStride() : 0;
 		const uint32 LocalIndicesPerPrimitive = Initializer.GeometryType == RTGT_LinearSweptSpheres ? IndicesPerLinearSweptSphere : IndicesPerTriangle;
+
 		for (int32 SegmentIndex = 0; SegmentIndex < Initializer.Segments.Num(); ++SegmentIndex)
 		{
 			const FRayTracingGeometrySegment& Segment = Initializer.Segments[SegmentIndex];
@@ -4362,17 +4748,38 @@ void FD3D12RayTracingGeometry::SetupHitGroupSystemParameters(uint32 InGPUIndex)
 	}
 }
 
+#if DO_CHECK
+void FD3D12RayTracingGeometry::ValidateAccelerationStructureSize(FD3D12CommandContext& CommandContext, EAccelerationStructureBuildMode BuildMode, const D3D12_BUILD_RAYTRACING_ACCELERATION_STRUCTURE_INPUTS& InAccelerationStructureInputs) const
+{
+	D3D12_RAYTRACING_ACCELERATION_STRUCTURE_PREBUILD_INFO PrebuildInfo = {};
+
+	CommandContext.GetParentDevice()->GetRaytracingAccelerationStructurePrebuildInfo(&InAccelerationStructureInputs, &PrebuildInfo);
+
+	// Must make sure that values computed in the constructor are valid.
+	check(PrebuildInfo.ResultDataMaxSizeInBytes <= SizeInfo.ResultSize);
+
+	if (BuildMode == EAccelerationStructureBuildMode::Update)
+	{
+		check(PrebuildInfo.UpdateScratchDataSizeInBytes <= SizeInfo.UpdateScratchSize);
+	}
+	else
+	{
+		check(PrebuildInfo.ScratchDataSizeInBytes <= SizeInfo.BuildScratchSize);
+	}
+}
+#endif // DO_CHECK
+
 void FD3D12RayTracingGeometry::CreateAccelerationStructureBuildDesc(FD3D12CommandContext& CommandContext, EAccelerationStructureBuildMode BuildMode, D3D12_GPU_VIRTUAL_ADDRESS ScratchBufferAddress, D3D12_BUILD_RAYTRACING_ACCELERATION_STRUCTURE_DESC& OutDesc, TArrayView<D3D12_RAYTRACING_GEOMETRY_DESC>& OutGeometryDescs) const
 {
 	check(!GeometryUsesLinearSweptSpheres(Initializer));
 
 	if (Initializer.IndexBuffer)
 	{
-		checkf(Initializer.IndexBuffer->GetStride() == 2 || Initializer.IndexBuffer->GetStride() == 4, TEXT("Index buffer must be 16 or 32 bit."));
+		checkf(Initializer.GetIndexBufferStride() == 2 || Initializer.GetIndexBufferStride() == 4, TEXT("Index buffer must be 16 or 32 bit."));
 	}
 
 	const uint32 GPUIndex = CommandContext.GetGPUIndex();
-	const uint32 IndexStride = Initializer.IndexBuffer ? Initializer.IndexBuffer->GetStride() : 0;
+	const uint32 IndexStride = Initializer.IndexBuffer ? Initializer.GetIndexBufferStride() : 0;
 	const bool bIsUpdate = BuildMode == EAccelerationStructureBuildMode::Update;
 
 	// Make sure we have the right amount of space reserved
@@ -4380,6 +4787,9 @@ void FD3D12RayTracingGeometry::CreateAccelerationStructureBuildDesc(FD3D12Comman
 	checkf(BuffersValid(GPUIndex), TEXT("Index & vertex buffers should be valid (not streamed out) when building the acceleration structure '%s' (owner '%s')"),
 		DebugName.IsNone() ? TEXT("UNKNOWN") : *DebugName.ToString(),
 		OwnerName.IsNone() ? TEXT("UNKNOWN") : *OwnerName.ToString());
+
+	// Buffers are resident at build time, so the captured stride must match the live buffer.
+	ValidateIndexBufferStride();
 
 	FD3D12Buffer* IndexBuffer = CommandContext.RetrieveObject<FD3D12Buffer>(Initializer.IndexBuffer.GetReference());
 		
@@ -4466,22 +4876,21 @@ void FD3D12RayTracingGeometry::CreateAccelerationStructureBuildDesc(FD3D12Comman
 	PrebuildDescInputs.pGeometryDescs = OutGeometryDescs.GetData();
 	PrebuildDescInputs.Flags = LocalBuildFlags;
 
+#if D3D12RHI_SUPPORTS_OPACITY_MICROMAPS
+	if (AnySegmentUsesOpacityMicromaps(Initializer))
+	{
+		const int32 NumDescs = OutGeometryDescs.Num();
+
+		TArrayView<D3D12_RAYTRACING_GEOMETRY_OMM_LINKAGE_DESC> LocalOmmLinkageDescs = UE::MemStack::AllocateArrayView<D3D12_RAYTRACING_GEOMETRY_OMM_LINKAGE_DESC>(FMemStack::Get(), NumDescs);
+		TArrayView<D3D12_RAYTRACING_GEOMETRY_TRIANGLES_DESC> LocalOmmTriangleDescs = UE::MemStack::AllocateArrayView<D3D12_RAYTRACING_GEOMETRY_TRIANGLES_DESC>(FMemStack::Get(), NumDescs);
+
+		TranslateRayTracingGeometryDescsOmm(Initializer, LocalOmmTriangleDescs, OutGeometryDescs, LocalOmmLinkageDescs);
+		CreateLocalGeometryDescOmm(GPUIndex, LocalOmmTriangleDescs, OutGeometryDescs, LocalOmmLinkageDescs);
+	}
+#endif // D3D12RHI_SUPPORTS_OPACITY_MICROMAPS
+
 #if DO_CHECK
-	D3D12_RAYTRACING_ACCELERATION_STRUCTURE_PREBUILD_INFO PrebuildInfo = {};
-
-	CommandContext.GetParentDevice()->GetRaytracingAccelerationStructurePrebuildInfo(&PrebuildDescInputs, &PrebuildInfo);
-
-	// Must make sure that values computed in the constructor are valid.
-	check(PrebuildInfo.ResultDataMaxSizeInBytes <= SizeInfo.ResultSize);
-
-	if (bIsUpdate)
-	{
-		check(PrebuildInfo.UpdateScratchDataSizeInBytes <= SizeInfo.UpdateScratchSize);
-	}
-	else
-	{
-		check(PrebuildInfo.ScratchDataSizeInBytes <= SizeInfo.BuildScratchSize);
-	}
+	ValidateAccelerationStructureSize(CommandContext, BuildMode, PrebuildDescInputs);
 #endif // DO_CHECK
 
 	D3D12_BUILD_RAYTRACING_ACCELERATION_STRUCTURE_DESC BuildDesc = {};
@@ -4499,13 +4908,13 @@ void FD3D12RayTracingGeometry::CreateAccelerationStructureBuildDesc(FD3D12Comman
 void FD3D12RayTracingGeometry::CreateAccelerationStructureBuildDescEx(FD3D12CommandContext& CommandContext, EAccelerationStructureBuildMode BuildMode, D3D12_GPU_VIRTUAL_ADDRESS ScratchBufferAddress, NVAPI_D3D12_BUILD_RAYTRACING_ACCELERATION_STRUCTURE_DESC_EX& OutDescEx, TArrayView<NVAPI_D3D12_RAYTRACING_GEOMETRY_DESC_EX>& OutGeometryDescsEx) const
 {
 	check(GeometryUsesLinearSweptSpheres(GetInitializer()));
-	if (Initializer.IndexBuffer)
-	{
-		checkf(Initializer.IndexBuffer->GetStride() == 2 || Initializer.IndexBuffer->GetStride() == 4, TEXT("Index buffer must be 16 or 32 bit."));
-	}
+
+	const uint32 IndexBufferStride = Initializer.GetIndexBufferStride();
+
+	checkf(Initializer.IndexBuffer, TEXT("LSS ray tracing geometry requires an index buffer."));
+	checkf(IndexBufferStride == 2 || IndexBufferStride == 4, TEXT("Index buffer must be 16 or 32 bit."));
 
 	const uint32 GPUIndex = CommandContext.GetGPUIndex();
-	const uint32 IndexStride = Initializer.IndexBuffer ? Initializer.IndexBuffer->GetStride() : 0;
 	const bool bIsUpdate = BuildMode == EAccelerationStructureBuildMode::Update;
 
 	// Make sure we've reserved the right amount of space
@@ -4514,7 +4923,11 @@ void FD3D12RayTracingGeometry::CreateAccelerationStructureBuildDescEx(FD3D12Comm
 		DebugName.IsNone() ? TEXT("UNKNOWN") : *DebugName.ToString(),
 		OwnerName.IsNone() ? TEXT("UNKNOWN") : *OwnerName.ToString());
 
+	// Buffers are resident at build time, so the captured stride must match the live buffer.
+	ValidateIndexBufferStride();
+
 	FD3D12Buffer* IndexBuffer = CommandContext.RetrieveObject<FD3D12Buffer>(Initializer.IndexBuffer.GetReference());
+	check(IndexBuffer != nullptr);
 		
 	const TArray<FD3D12HitGroupSystemParameters>& HitGroupSystemParametersForThisGPU = PerGPUData[GPUIndex].HitGroupSystemParameters;
 	check(HitGroupSystemParametersForThisGPU.Num() == Initializer.Segments.Num());
@@ -4533,12 +4946,9 @@ void FD3D12RayTracingGeometry::CreateAccelerationStructureBuildDescEx(FD3D12Comm
 		check(Desc.type == NVAPI_D3D12_RAYTRACING_GEOMETRY_TYPE_LSS_EX);
 
 		Desc.lss.indexCount = Segment.bEnabled ? Segment.NumPrimitives * IndicesPerLinearSweptSphere : 0;
-
-		check(IndexBuffer != nullptr);
-		
-		Desc.lss.indexFormat = (IndexStride == 4 ? DXGI_FORMAT_R32_UINT : DXGI_FORMAT_R16_UINT);
+		Desc.lss.indexFormat = (IndexBufferStride == 4 ? DXGI_FORMAT_R32_UINT : DXGI_FORMAT_R16_UINT);
 		Desc.lss.indexBuffer.StartAddress = IndexBuffer->ResourceLocation.GetGPUVirtualAddress() + SystemParameters.RootConstants.IndexBufferOffsetInBytes;
-		Desc.lss.indexBuffer.StrideInBytes = sizeof(uint32);
+		Desc.lss.indexBuffer.StrideInBytes = IndexBufferStride;
 		Desc.lss.vertexPositionBuffer.StartAddress = VertexBuffer->ResourceLocation.GetGPUVirtualAddress() + Segment.VertexBufferOffset;
 		Desc.lss.vertexPositionBuffer.StrideInBytes = Segment.VertexBufferStride;
 		Desc.lss.vertexRadiusBuffer.StartAddress = Desc.lss.vertexPositionBuffer.StartAddress + 3 * sizeof(float);
@@ -4604,6 +5014,49 @@ void FD3D12RayTracingGeometry::CreateAccelerationStructureBuildDescEx(FD3D12Comm
 }
 #endif
 
+#if D3D12RHI_SUPPORTS_OPACITY_MICROMAPS
+
+void FD3D12RayTracingGeometry::CreateLocalGeometryDescOmm(
+	const uint32 GPUIndex,
+	TConstArrayView<D3D12_RAYTRACING_GEOMETRY_TRIANGLES_DESC> TriangleDescs,
+	TArrayView<D3D12_RAYTRACING_GEOMETRY_DESC> GeometryDescs,
+	TArrayView<D3D12_RAYTRACING_GEOMETRY_OMM_LINKAGE_DESC> OmmLinkageDescs
+) const
+{
+	for (int32 SegmentIndex = 0; SegmentIndex < Initializer.Segments.Num(); SegmentIndex++)
+	{
+		D3D12_RAYTRACING_GEOMETRY_DESC& GeometryDesc = GeometryDescs[SegmentIndex];
+
+		// Patch OmmLinkageDesc with the actual addresses of the resources
+		const FRHIRayTracingGeometryOpacityMicromapLink* OmmLink = Initializer.GetSegmentOpacityMicromap(SegmentIndex);
+		if (GeometryDesc.Type == D3D12_RAYTRACING_GEOMETRY_TYPE_OMM_TRIANGLES && OmmLink)
+		{
+			D3D12_RAYTRACING_GEOMETRY_OMM_LINKAGE_DESC& OmmLinkageDesc = OmmLinkageDescs[SegmentIndex];
+
+			if (OmmLink->MicromapArray.IsValid())
+			{
+				FD3D12OpacityMicromapArray* MicromapArray = FD3D12DynamicRHI::ResourceCast(OmmLink->MicromapArray.GetReference());
+				FD3D12Buffer* OutputBuffer = MicromapArray->GetArrayDataBuffer(GPUIndex);
+				OmmLinkageDesc.OpacityMicromapArray = OutputBuffer->ResourceLocation.GetGPUVirtualAddress();
+			}
+
+			if (OmmLink->IndexBuffer.IsValid())
+			{
+				checkf(OmmLink->IndexBufferOffset % GetOpacityMicromapIndexFormatStride(OmmLink->IndexFormat) == 0,
+					TEXT("OMM IndexBufferOffset %u not aligned to stride %u"), OmmLink->IndexBufferOffset, GetOpacityMicromapIndexFormatStride(OmmLink->IndexFormat));
+
+				FD3D12Buffer* IndexBuffer = FD3D12DynamicRHI::ResourceCast(OmmLink->IndexBuffer.GetReference(), GPUIndex);
+				OmmLinkageDesc.OpacityMicromapIndexBuffer.StartAddress = IndexBuffer->ResourceLocation.GetGPUVirtualAddress() + OmmLink->IndexBufferOffset;
+			}
+
+			GeometryDesc.OmmTriangles.pTriangles = &TriangleDescs[SegmentIndex];
+			GeometryDesc.OmmTriangles.pOmmLinkage = &OmmLinkageDesc;
+		}
+	}
+}
+
+#endif // D3D12RHI_SUPPORTS_OPACITY_MICROMAPS
+
 static bool ShouldCompactAfterBuild(ERayTracingAccelerationStructureFlags BuildFlags)
 {
 	return EnumHasAllFlags(BuildFlags, ERayTracingAccelerationStructureFlags::AllowCompaction | ERayTracingAccelerationStructureFlags::FastTrace)
@@ -4626,9 +5079,7 @@ void FD3D12RayTracingGeometry::CompactAccelerationStructure(FD3D12CommandContext
 		return;
 	}
 
-	DEC_MEMORY_STAT_BY(STAT_D3D12RayTracingUsedVideoMemory, PerGPUState.AccelerationStructureBuffer->GetSize());
-	DEC_MEMORY_STAT_BY(STAT_D3D12RayTracingBLASMemory, PerGPUState.AccelerationStructureBuffer->GetSize());
-	DEC_MEMORY_STAT_BY(STAT_D3D12RayTracingStaticBLASMemory, PerGPUState.AccelerationStructureBuffer->GetSize());
+	DecrementBLASMemoryStats(PerGPUState.AccelerationStructureBuffer->GetSize(), /*bDynamic=*/ false);
 
 	UnregisterD3D12RayTracingGeometry(this);
 
@@ -4638,9 +5089,7 @@ void FD3D12RayTracingGeometry::CompactAccelerationStructure(FD3D12CommandContext
 	PerGPUState.AccelerationStructureBuffer = CreateRayTracingBuffer(CommandContext.GetParentAdapter(), InGPUIndex, InSizeAfterCompaction, ERayTracingBufferType::AccelerationStructure, DebugName);
 	PerGPUState.AccelerationStructureBuffer->SetOwnerName(OwnerName);
 
-	INC_MEMORY_STAT_BY(STAT_D3D12RayTracingUsedVideoMemory, PerGPUState.AccelerationStructureBuffer->GetSize());
-	INC_MEMORY_STAT_BY(STAT_D3D12RayTracingBLASMemory, PerGPUState.AccelerationStructureBuffer->GetSize());
-	INC_MEMORY_STAT_BY(STAT_D3D12RayTracingStaticBLASMemory, PerGPUState.AccelerationStructureBuffer->GetSize());
+	IncrementBLASMemoryStats(PerGPUState.AccelerationStructureBuffer->GetSize(), /*bDynamic=*/ false);
 
 	CommandContext.UpdateResidency(OldAccelerationStructure->GetResource());
 	CommandContext.UpdateResidency(PerGPUState.AccelerationStructureBuffer->GetResource());
@@ -4686,8 +5135,7 @@ void FD3D12RayTracingScene::ReleaseBuffer()
 	{
 		if (GPUState.AccelerationStructureBuffer)
 		{
-			DEC_MEMORY_STAT_BY(STAT_D3D12RayTracingUsedVideoMemory, GPUState.AccelerationStructureBuffer->GetSize());
-			DEC_MEMORY_STAT_BY(STAT_D3D12RayTracingTLASMemory, GPUState.AccelerationStructureBuffer->GetSize());
+			DecrementTLASMemoryStats(GPUState.AccelerationStructureBuffer->GetSize());
 		}
 
 		GPUState.AccelerationStructureBuffer = nullptr;
@@ -4698,21 +5146,19 @@ void FD3D12RayTracingScene::BindBuffer(FRHIBuffer* InBuffer, uint32 InBufferOffs
 {
 	check(SizeInfo.ResultSize + InBufferOffset <= InBuffer->GetSize());
 
-	FOREACH_GPU(GPUIndex < (uint32)PerGPUData.Num(),
+	FOREACH_GPU(GPUIndex < (uint32)PerGPUData.Num())
 	{
 		FPerGPUState& PerGPUState = PerGPUData[GPUIndex];
 
 		if (PerGPUState.AccelerationStructureBuffer)
 		{
-			DEC_MEMORY_STAT_BY(STAT_D3D12RayTracingUsedVideoMemory, PerGPUState.AccelerationStructureBuffer->GetSize());
-			DEC_MEMORY_STAT_BY(STAT_D3D12RayTracingTLASMemory, PerGPUState.AccelerationStructureBuffer->GetSize());
+			DecrementTLASMemoryStats(PerGPUState.AccelerationStructureBuffer->GetSize());
 		}
 
 		PerGPUState.AccelerationStructureBuffer = FD3D12CommandContext::RetrieveObject<FD3D12Buffer>(InBuffer, GPUIndex);
 
-		INC_MEMORY_STAT_BY(STAT_D3D12RayTracingUsedVideoMemory, PerGPUState.AccelerationStructureBuffer->GetSize());
-		INC_MEMORY_STAT_BY(STAT_D3D12RayTracingTLASMemory, PerGPUState.AccelerationStructureBuffer->GetSize());
-	});
+		IncrementTLASMemoryStats(PerGPUState.AccelerationStructureBuffer->GetSize());
+	}
 
 	BufferOffset = InBufferOffset;
 }
@@ -4791,6 +5237,19 @@ void FD3D12RayTracingScene::UpdateResidencyTracking(FD3D12CommandContext& Comman
 					}
 				}
 			}
+
+#if D3D12RHI_SUPPORTS_OPACITY_MICROMAPS
+			for (const FRHIRayTracingGeometryOpacityMicromapLink& OmmLink : Geometry->Initializer.SegmentsOpacityMicromaps)
+			{
+				if (OmmLink.MicromapArray.IsValid())
+				{
+					FD3D12OpacityMicromapArray* MicromapArray = FD3D12DynamicRHI::ResourceCast(OmmLink.MicromapArray.GetReference());
+
+					// Segments commonly link the same micromap array; dedupe within the geometry.
+					OutResidencyInfo.CachedDispatchResources.AddUnique(MicromapArray->GetArrayDataBuffer(GPUIndex)->GetResource());
+				}
+			}
+#endif // D3D12RHI_SUPPORTS_OPACITY_MICROMAPS
 		};
 
 	// Process additions and mutations
@@ -5083,6 +5542,11 @@ void FD3D12CommandContext::BuildAccelerationStructuresInternal(TConstArrayView<D
 	}
 }
 
+void FD3D12CommandContext::DispatchRaysInternal(const D3D12_DISPATCH_RAYS_DESC& DispatchDesc)
+{
+	RayTracingCommandList()->DispatchRays(&DispatchDesc);
+}
+
 #if WITH_NVAPI
 void FD3D12CommandContext::BuildAccelerationStructuresInternalEx(const TArrayView<NVAPI_D3D12_BUILD_RAYTRACING_ACCELERATION_STRUCTURE_DESC_EX> DescArray)
 {
@@ -5165,7 +5629,7 @@ void FD3D12CommandContext::RHIBuildAccelerationStructures(TConstArrayView<FRayTr
 	BuildDescs.Reserve(Params.Num());
 
 #if WITH_NVAPI
-	TArray<NVAPI_D3D12_BUILD_RAYTRACING_ACCELERATION_STRUCTURE_DESC_EX, TInlineAllocator<32>> BuildDescsEx;
+	TArray<NVAPI_D3D12_BUILD_RAYTRACING_ACCELERATION_STRUCTURE_DESC_EX, TInlineAllocator<1>> BuildDescsEx;
 	BuildDescsEx.Reserve(Params.Num());
 #endif
 
@@ -5176,7 +5640,7 @@ void FD3D12CommandContext::RHIBuildAccelerationStructures(TConstArrayView<FRayTr
 		ScratchBufferRange.Size, ScratchBufferRange.Offset, ScratchBufferRange.Buffer->GetSize());
 
 
-	const uint64 ScratchAlignment = GRHIRayTracingAccelerationStructureAlignment;
+	const uint64 ScratchAlignment = GRHIGlobals.RayTracing.ScratchBufferAlignment;
 	FD3D12Buffer* ScratchBuffer = FD3D12DynamicRHI::ResourceCast(ScratchBufferRange.Buffer, GPUIndex);
 	uint32 ScratchBufferOffset = ScratchBufferRange.Offset;
 
@@ -5205,20 +5669,17 @@ void FD3D12CommandContext::RHIBuildAccelerationStructures(TConstArrayView<FRayTr
 				TEXT("BLAS scratch buffer size is %d bytes with offset %d (%d bytes available), but the build requires %lld bytes. "),
 				ScratchBufferSize, ScratchBufferOffset, ScratchBufferSize - ScratchBufferOffset, ScratchBufferRequiredSize);
 
-			D3D12_GPU_VIRTUAL_ADDRESS ScratchBufferAddress = ScratchBuffer->ResourceLocation.GetGPUVirtualAddress() + ScratchBufferOffset;
+			const D3D12_GPU_VIRTUAL_ADDRESS ScratchBufferAddress = ScratchBuffer->ResourceLocation.GetGPUVirtualAddress() + ScratchBufferOffset;
+			checkf(ScratchBufferAddress % ScratchAlignment == 0, TEXT("BLAS scratch buffer (plus offset) must be aligned to %llu bytes."), ScratchAlignment);
 
 			ScratchBufferOffset = Align(ScratchBufferOffset + ScratchBufferRequiredSize, ScratchAlignment);
-
-			checkf(ScratchBufferAddress % GRHIRayTracingAccelerationStructureAlignment == 0,
-				TEXT("BLAS scratch buffer (plus offset) must be aligned to %d bytes."),
-				GRHIRayTracingAccelerationStructureAlignment);
 
 #if WITH_NVAPI
 			if (GeometryUsesLinearSweptSpheres(Geometry->GetInitializer()))
 			{
+				// We need to keep NVAPI_D3D12_RAYTRACING_GEOMETRY_DESC_EX that are used in NVAPI_D3D12_BUILD_RAYTRACING_ACCELERATION_STRUCTURE_DESC_EX alive.
 				const uint32 NumGeometryDescs = Geometry->GetInitializer().Segments.Num();
-				NVAPI_D3D12_RAYTRACING_GEOMETRY_DESC_EX* LocalGeometryDescsMemoryEx = (NVAPI_D3D12_RAYTRACING_GEOMETRY_DESC_EX*)FMemStack::Get().Alloc(NumGeometryDescs * sizeof(NVAPI_D3D12_RAYTRACING_GEOMETRY_DESC_EX), alignof(NVAPI_D3D12_RAYTRACING_GEOMETRY_DESC_EX));
-				TArrayView<NVAPI_D3D12_RAYTRACING_GEOMETRY_DESC_EX> LocalGeometryDescsEx = MakeArrayView(LocalGeometryDescsMemoryEx, NumGeometryDescs);
+				TArrayView<NVAPI_D3D12_RAYTRACING_GEOMETRY_DESC_EX> LocalGeometryDescsEx = UE::MemStack::AllocateArrayView<NVAPI_D3D12_RAYTRACING_GEOMETRY_DESC_EX>(FMemStack::Get(), NumGeometryDescs);
 
 				NVAPI_D3D12_BUILD_RAYTRACING_ACCELERATION_STRUCTURE_DESC_EX& BuildDescEx = BuildDescsEx.AddZeroed_GetRef();
 				Geometry->CreateAccelerationStructureBuildDescEx(*this, P.BuildMode, ScratchBufferAddress, BuildDescEx, LocalGeometryDescsEx);
@@ -5227,9 +5688,8 @@ void FD3D12CommandContext::RHIBuildAccelerationStructures(TConstArrayView<FRayTr
 #endif
 			{
 				// We need to keep D3D12_RAYTRACING_GEOMETRY_DESCs that are used in D3D12_BUILD_RAYTRACING_ACCELERATION_STRUCTURE_DESC alive.
-			const uint32 NumGeometryDescs = Geometry->GetInitializer().Segments.Num();
-				D3D12_RAYTRACING_GEOMETRY_DESC* LocalGeometryDescsMemory = (D3D12_RAYTRACING_GEOMETRY_DESC*)FMemStack::Get().Alloc(NumGeometryDescs * sizeof(D3D12_RAYTRACING_GEOMETRY_DESC), alignof(D3D12_RAYTRACING_GEOMETRY_DESC));
-				TArrayView<D3D12_RAYTRACING_GEOMETRY_DESC> LocalGeometryDescs = MakeArrayView(LocalGeometryDescsMemory, NumGeometryDescs);
+				const uint32 NumGeometryDescs = Geometry->GetInitializer().Segments.Num();
+				TArrayView<D3D12_RAYTRACING_GEOMETRY_DESC> LocalGeometryDescs = UE::MemStack::AllocateArrayView<D3D12_RAYTRACING_GEOMETRY_DESC>(FMemStack::Get(), NumGeometryDescs);
 
 				D3D12_BUILD_RAYTRACING_ACCELERATION_STRUCTURE_DESC& BuildDesc = BuildDescs.AddZeroed_GetRef();			
 				Geometry->CreateAccelerationStructureBuildDesc(*this, P.BuildMode, ScratchBufferAddress, BuildDesc, LocalGeometryDescs);
@@ -5259,10 +5719,16 @@ void FD3D12CommandContext::RHIBuildAccelerationStructures(TConstArrayView<FRayTr
 		}
 	}
 
+	if (BuildDescs.Num() > 0)
+	{
+		BuildAccelerationStructuresInternal(BuildDescs);
+	}
 
-	BuildAccelerationStructuresInternal(BuildDescs);
 #if WITH_NVAPI
-	BuildAccelerationStructuresInternalEx(BuildDescsEx);
+	if (BuildDescsEx.Num() > 0)
+	{
+		BuildAccelerationStructuresInternalEx(BuildDescsEx);
+	}
 #endif
 
 	for (const FRayTracingGeometryBuildParams& P : Params)
@@ -5292,6 +5758,104 @@ void FD3D12CommandContext::RHIBuildAccelerationStructures(TConstArrayView<FRayTr
 
 	AddGlobalBarrier(ED3D12Access::BVHWrite, ED3D12Access::BVHRead);
 }
+
+#if D3D12RHI_SUPPORTS_OPACITY_MICROMAPS
+void FD3D12CommandContext::RHIBuildAccelerationStructures(TConstArrayView<FRHIOpacityMicromapBuildParams> Params, const FRHIBufferRange& ScratchBufferRange)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(BuildAccelerationStructure_Micromap);
+	SCOPE_CYCLE_COUNTER(STAT_D3D12BuildBLAS);
+	LLM_SCOPE_BYNAME(TEXT("FD3D12RT/OMM"));
+
+	checkf(ScratchBufferRange.Buffer != nullptr, TEXT("BuildAccelerationStructures (micromap) requires valid scratch buffer"));
+
+	FlushResourceBarriers();
+
+	const uint32 GPUIndex = GetGPUIndex();
+
+	TArray<D3D12_RAYTRACING_OPACITY_MICROMAP_ARRAY_DESC, TInlineAllocator<4>> OpacityMicromapArrayDescs;
+	TArray<D3D12_BUILD_RAYTRACING_ACCELERATION_STRUCTURE_DESC, TInlineAllocator<4>> OmmBuildDescs;
+	TArray<TArray<D3D12_RAYTRACING_OPACITY_MICROMAP_HISTOGRAM_ENTRY>, TInlineAllocator<4>> OmmHistograms;
+	OpacityMicromapArrayDescs.Reserve(Params.Num());
+	OmmBuildDescs.Reserve(Params.Num());
+	OmmHistograms.Reserve(Params.Num());
+
+	const uint64 ScratchBufferSize = ScratchBufferRange.Size ? ScratchBufferRange.Size : ScratchBufferRange.Buffer->GetSize();
+
+	checkf(ScratchBufferSize + ScratchBufferRange.Offset <= ScratchBufferRange.Buffer->GetSize(),
+		TEXT("Micromap scratch buffer range size is %lld bytes with offset %lld, but the buffer only has %d bytes. "),
+		ScratchBufferRange.Size, ScratchBufferRange.Offset, ScratchBufferRange.Buffer->GetSize());
+
+	const uint64 ScratchAlignment = GRHIGlobals.RayTracing.ScratchBufferAlignment;
+	FD3D12Buffer* ScratchBuffer = FD3D12DynamicRHI::ResourceCast(ScratchBufferRange.Buffer, GPUIndex);
+	uint64 ScratchBufferOffset = ScratchBufferRange.Offset;
+
+	UpdateResidency(ScratchBuffer->GetResource());
+
+	for (const FRHIOpacityMicromapBuildParams& P : Params)
+	{
+		FD3D12OpacityMicromapArray* MicromapArray = FD3D12DynamicRHI::ResourceCast(P.MicromapArray);
+		const FD3D12Buffer* InputBuffer = RetrieveObject<FD3D12Buffer>(P.InputBuffer);
+
+		TArray<D3D12_RAYTRACING_OPACITY_MICROMAP_DESC> OmmDescs;
+		OmmDescs.SetNum(P.Descs.Num());
+		TranslateOpacityMicromapDescs(P.Descs, OmmDescs);
+
+		FD3D12ResourceLocation DescsResourceLocation(Device);
+		{
+			void* MappedUploadOMMDescMemory = GetParentAdapter()->GetUploadHeapAllocator(Device->GetGPUIndex()).AllocUploadResource(OmmDescs.NumBytes(), alignof(D3D12_RAYTRACING_OPACITY_MICROMAP_DESC), DescsResourceLocation);
+			FMemory::Memcpy(MappedUploadOMMDescMemory, OmmDescs.GetData(), OmmDescs.NumBytes());
+		}
+
+		check(MicromapArray);
+		check(InputBuffer);
+
+		if (!MicromapArray->IsDirty(GPUIndex))
+		{
+			continue;
+		}
+
+		const uint64 ScratchBufferRequiredSize = MicromapArray->GetSizeInfo().BuildScratchSize;
+		checkf(ScratchBufferRequiredSize + ScratchBufferOffset <= ScratchBufferSize,
+			TEXT("Micromap scratch buffer size is %lld bytes with offset %lld (%lld bytes available), but the build requires %lld bytes. "),
+			ScratchBufferSize, ScratchBufferOffset, ScratchBufferSize - ScratchBufferOffset, ScratchBufferRequiredSize);
+
+		const D3D12_GPU_VIRTUAL_ADDRESS ScratchBufferAddress = ScratchBuffer->ResourceLocation.GetGPUVirtualAddress() + ScratchBufferOffset;
+		checkf(ScratchBufferAddress % ScratchAlignment == 0, TEXT("Micromap scratch buffer (plus offset) must be aligned to %llu bytes."), ScratchAlignment);
+
+		ScratchBufferOffset = Align(ScratchBufferOffset + ScratchBufferRequiredSize, ScratchAlignment);
+
+		const ERayTracingAccelerationStructureFlags BuildFlags = ERayTracingAccelerationStructureFlags::FastTrace;
+		const D3D12_RAYTRACING_ACCELERATION_STRUCTURE_BUILD_FLAGS D3DBuildFlags = TranslateRayTracingAccelerationStructureFlags(BuildFlags);
+
+		D3D12_RAYTRACING_OPACITY_MICROMAP_ARRAY_DESC* const OpacityMicromapArrayDesc = &OpacityMicromapArrayDescs.AddZeroed_GetRef();
+		D3D12_BUILD_RAYTRACING_ACCELERATION_STRUCTURE_DESC& OmmBuildDesc = OmmBuildDescs.AddZeroed_GetRef();
+		TArray<D3D12_RAYTRACING_OPACITY_MICROMAP_HISTOGRAM_ENTRY>& OmmHistogram = OmmHistograms.AddDefaulted_GetRef();
+
+		MicromapArray->CreateOpacityMicromapArrayDesc(GPUIndex, InputBuffer, DescsResourceLocation, D3DBuildFlags, ScratchBufferAddress, OmmHistogram, OpacityMicromapArrayDesc, OmmBuildDesc);
+
+		MicromapArray->UpdateResidency(*this);
+		UpdateResidency(InputBuffer->GetResource());
+		UpdateResidency(DescsResourceLocation.GetResource());
+
+		INC_DWORD_STAT(STAT_D3D12RayTracingBuiltOMM);
+	}
+
+	if (OmmBuildDescs.Num() > 0)
+	{
+		BuildAccelerationStructuresInternal(OmmBuildDescs);
+	}
+
+	for (const FRHIOpacityMicromapBuildParams& P : Params)
+	{
+		FD3D12OpacityMicromapArray* MicromapArray = FD3D12DynamicRHI::ResourceCast(P.MicromapArray);
+		MicromapArray->SetDirty(GetGPUMask(), false);
+	}
+
+	// Ensure all micromap array builds complete before they are referenced by BLAS builds (or ray tracing).
+	// #dxr_todo: these barriers should ideally be inserted by the high level code to allow more overlapped execution
+	AddGlobalBarrier(ED3D12Access::BVHWrite, ED3D12Access::BVHRead);
+}
+#endif // D3D12RHI_SUPPORTS_OPACITY_MICROMAPS
 
 void FD3D12CommandContext::RHIBuildAccelerationStructures(TConstArrayView<FRayTracingSceneBuildParams> Params)
 {
@@ -5409,7 +5973,7 @@ struct FD3D12RayTracingGlobalResourceBinder
 	void AddReferencedTexture(FRHITexture* RHITexture)
 	{
 		FD3D12Texture* Texture = FD3D12CommandContext::RetrieveTexture(RHITexture, CommandContext.GetGPUIndex());
-		CommandContext.UpdateResidency(Texture->ResourceLocation.GetResource());
+		CommandContext.UpdateResidency(Texture->ResourceLocation.GetResource()); //-V522
 	}
 	
 	void AddReferencedUniformBuffer(uint32 BaseSlotIndex, uint32 DescriptorIndex, FD3D12UniformBuffer* UniformBuffer)
@@ -5688,10 +6252,10 @@ static bool SetRayTracingShaderResources(
 
 		void SetTexture(FRHITexture* RHITexture, uint8 Index)
 		{
-			FD3D12ShaderResourceView* SRV = FD3D12CommandContext::RetrieveTexture(RHITexture, GPUIndex)->GetShaderResourceView();
+			FD3D12ShaderResourceView* SRV = FD3D12CommandContext::RetrieveTexture(RHITexture, GPUIndex)->GetShaderResourceView(); //-V522
 			if (!ensure(SRV))
 			{
-				SRV = FD3D12CommandContext::RetrieveTexture(GBlackTexture->TextureRHI, GPUIndex)->GetShaderResourceView();
+				SRV = FD3D12CommandContext::RetrieveTexture(GBlackTexture->TextureRHI, GPUIndex)->GetShaderResourceView(); //-V522
 			}
 			check(SRV != nullptr);
 
@@ -6263,7 +6827,7 @@ static void DispatchRays(FD3D12CommandContext& CommandContext,
 		}
 		else
 		{
-			CommandContext.RayTracingCommandList()->DispatchRays(&DispatchDesc);
+			CommandContext.DispatchRaysInternal(DispatchDesc);
 		}
 	}
 
@@ -6976,5 +7540,7 @@ void FD3D12CommandContext::RHIExecuteMultiIndirectClusterOperation(const FRayTra
 	checkNoEntry();
 #endif // WITH_NVAPI
 }
+
+#undef FOREACH_GPU
 
 #endif // D3D12_RHI_RAYTRACING

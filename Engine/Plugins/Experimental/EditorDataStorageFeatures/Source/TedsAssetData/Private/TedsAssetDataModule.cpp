@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "TedsAssetDataModule.h"
 
@@ -8,6 +9,7 @@
 #include "HAL/IConsoleManager.h"
 #include "Modules/ModuleManager.h"
 #include "TedsAssetData.h"
+#include "TedsAssetDataStyle.h"
 
 IMPLEMENT_MODULE(UE::Editor::AssetData::FTedsAssetDataModule, TedsAssetData);
 
@@ -35,6 +37,8 @@ TAutoConsoleVariable<bool> CVarTEDSAssetDataStorage(TEXT("TEDS.AssetDataStorage"
 
 void FTedsAssetDataModule::StartupModule()
 {
+	UE::TedsAssetData::FTedsAssetDataStyle::Register();
+
 	if (Private::CVarTEDSAssetDataStorage.GetValueOnGameThread())
 	{
 		EnableTedsAssetRegistryStorage();
@@ -44,6 +48,8 @@ void FTedsAssetDataModule::StartupModule()
 void FTedsAssetDataModule::ShutdownModule()
 {
 	UE::Editor::DataStorage::OnEditorDataStorageFeaturesEnabled().RemoveAll(this);
+
+	UE::TedsAssetData::FTedsAssetDataStyle::Unregister();
 }
 
 FTedsAssetDataModule* FTedsAssetDataModule::Get()

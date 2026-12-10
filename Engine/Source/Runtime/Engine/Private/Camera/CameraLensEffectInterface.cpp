@@ -1,10 +1,11 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Camera/CameraLensEffectInterface.h"
 
 #include "GameFramework/Actor.h"
+#include "FXSystemComponent.h"
 #include "Logging/MessageLog.h"
-#include "Particles/ParticleSystemComponent.h"
 #include "UObject/ScriptInterface.h"
 #include "UObject/Stack.h"
 

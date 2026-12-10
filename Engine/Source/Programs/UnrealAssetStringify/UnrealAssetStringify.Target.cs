@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 using UnrealBuildTool;
 
@@ -23,6 +24,11 @@ public class UnrealAssetStringifyTarget : TargetRules
 		bCompileAgainstCoreUObject = true;
 
 		bIsBuildingConsoleApplication = true;
+		// Stdout is reserved for the structured JSON that UnrealAssetStringify emits.
+		// Opting out of engine stdio output stops FFeedbackContextAnsi from mirroring
+		// log lines onto stdout; the dedicated FStderrOutput device (installed in main)
+		// surfaces all log/diagnostic output on stderr instead.
+		bAllowEngineStdioOutput = false;
 		bEnableTrace = true;
 
 		// We need full package paths.. making these explicit...

@@ -1,17 +1,20 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
 #include "Mass/EntityHandle.h"
 #include "MassArchetypeTypes.h"
 #include "Mass/ArchetypeGroup.h"
+#include "MassEntityTrace.h"
 #include "Misc/MTTransactionallySafeAccessDetector.h"
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
-#include "MassEntityManager.h"
-#endif // UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
 #include "MassRequirements.h"
 #include "MassSparseElementsStorage.h"
 #include "HAL/LowLevelMemTracker.h"
+
+#if UE_MASS_TRACE_ENABLED
+#include <atomic>
+#endif
 
 struct FMassEntityQuery;
 struct FMassExecutionContext;
@@ -68,7 +71,7 @@ namespace UE::Mass
 		{
 			for (int32 Index = 0; Index < Num; ++Index)
 			{
-				if (PerEntityElements.IsValidIndex(IndexWithinChunk + Index) 
+				if (PerEntityElements.IsValidIndex(IndexWithinChunk + Index)
 					&& PerEntityElements[IndexWithinChunk + Index].IsEmpty() == false)
 				{
 					return true;
@@ -170,18 +173,26 @@ private:
 	SIZE_T AllocSize = 0;
 	int32 NumInstances = 0;
 	int32 SerialModificationNumber = 0;
+	/**
+	 * Runtime-only per-chunk direct-contention gate for the Mass processing queue (not serialized). Each
+	 * concurrently-runnable pair of queries with direct chunk contention shares a "color" bit; while a query
+	 * is processing this chunk its colors are OR'd in here so a conflicting query can detect it and defer.
+	 * Plain int64 (accessed atomically via FPlatformAtomics) rather than std::atomic so FMassArchetypeChunk
+	 * stays relocatable inside TArray. Always 0 outside a processing phase (acquire/release are balanced).
+	 */
+	int64 ActiveContentionMask = 0;
 	TArray<FInstancedStruct> ChunkFragmentData;
 	FMassArchetypeSharedFragmentValues SharedFragmentValues;
 	TArray<uint16, TInlineAllocator<256>> ElementTypeCounts;
 	UE::Mass::FChunkSparseElements SparseElements;
-	
+
 public:
 	explicit FMassArchetypeChunk(const SIZE_T InAllocSize, TConstArrayView<FInstancedStruct> InChunkFragmentTemplates, const FMassArchetypeSharedFragmentValues& InSharedFragmentValues)
 		: AllocSize(InAllocSize)
 		, ChunkFragmentData(InChunkFragmentTemplates)
 		, SharedFragmentValues(InSharedFragmentValues)
 	{
-		
+
 		LLM_SCOPE_BYNAME(TEXT("Mass/ArchetypeChunk"));
 		RawMemory = static_cast<uint8*>(FMemory::Malloc(AllocSize));
 	}
@@ -309,6 +320,51 @@ public:
 		return SerialModificationNumber;
 	}
 
+	/**
+	 * Try to claim this chunk for a query whose direct-contention color mask is Mask. Lock-free.
+	 * Mask == 0 (the query conflicts with no concurrently-runnable query) is the common case and takes no
+	 * atomic at all. Returns true on success - the caller MUST later call ReleaseContention(Mask); returns
+	 * false if a conflicting query is currently processing this chunk (caller should defer and retry).
+	 */
+	bool TryAcquireContention(uint64 Mask)
+	{
+		if (Mask == 0)
+		{
+			return true;
+		}
+		for (;;)
+		{
+			const int64 Current = FPlatformAtomics::AtomicRead(&ActiveContentionMask);
+			if ((static_cast<uint64>(Current) & Mask) != 0)
+			{
+				return false;
+			}
+			const int64 Desired = static_cast<int64>(static_cast<uint64>(Current) | Mask);
+			if (FPlatformAtomics::InterlockedCompareExchange(&ActiveContentionMask, Desired, Current) == Current)
+			{
+				return true;
+			}
+		}
+	}
+
+	/** Releases the color bits previously claimed by TryAcquireContention(Mask). */
+	void ReleaseContention(uint64 Mask)
+	{
+		if (Mask == 0)
+		{
+			return;
+		}
+		for (;;)
+		{
+			const int64 Current = FPlatformAtomics::AtomicRead(&ActiveContentionMask);
+			const int64 Desired = static_cast<int64>(static_cast<uint64>(Current) & ~Mask);
+			if (FPlatformAtomics::InterlockedCompareExchange(&ActiveContentionMask, Desired, Current) == Current)
+			{
+				return;
+			}
+		}
+	}
+
 	FStructView GetMutableChunkFragmentViewChecked(const int32 Index)
 	{
 		return FStructView(ChunkFragmentData[Index]);
@@ -326,9 +382,12 @@ public:
 	{
 		checkf(NumInstances == 0, TEXT("Recycling a chunk that is not empty."));
 		SerialModificationNumber++;
+		// Plain (non-atomic) store: safe only because NumInstances == 0 guarantees no query is processing this
+		// chunk, so nothing is concurrently touching ActiveContentionMask via the atomic acquire/release path.
+		ActiveContentionMask = 0;
 		ChunkFragmentData = InChunkFragmentsTemplate;
 		SharedFragmentValues = InSharedFragmentValues;
-		
+
 		// If this chunk previously had entity and it does not anymore, we might have to reallocate the memory as it was freed to save memory
 		if (RawMemory == nullptr)
 		{
@@ -378,19 +437,22 @@ private:
 	// One-stop-shop variable describing composition of entities hosted by the archetype
 	FMassElementBitSet CompositionBitSet;
 	mutable FMassElementBitSet CachedSparseElementsBitSet;
-	
+
+	/** OR-folded 64-bit signature of CompositionBitSet for fast pre-filtering in query matching. */
+	uint64 CompositionSignature = 0;
+
 	// Pre-created default chunk fragment templates
 	TArray<FInstancedStruct> ChunkFragmentsTemplate;
 
 	TArray<FMassArchetypeFragmentConfig, TInlineAllocator<16>> FragmentConfigs;
-	
+
 	TArray<FMassArchetypeChunk> Chunks;
 
 	// Entity ID to index within archetype
 	//@TODO: Could be folded into FEntityData in the entity manager at the expense of a bit
 	// of loss of encapsulation and extra complexity during archetype changes
 	TMap<int32, int32> EntityMap;
-	
+
 	TMap<const UScriptStruct*, int32> FragmentIndexMap;
 
 	UE::Mass::FArchetypeGroups Groups;
@@ -404,7 +466,7 @@ private:
 	 * Note that it's set once and never changed afterward.
 	 */
 	uint32 CreatedArchetypeDataVersion = 0;
-	
+
 	/**
 	 * The current version of this archetype, this value is incremented whenever an entity is added to or removed from this archetype and when
 	 * any operation modifies the order of hosted entities (e.g compaction). This value can be checked to see if the archetype has changed in
@@ -439,12 +501,23 @@ private:
 
 	/**
 	 * Color to be used when representing this archetype. If not set with FMassArchetypeCreationParams
-	 * will be deterministically set based on archetype's composition. Can be overridden at any point 
+	 * will be deterministically set based on archetype's composition. Can be overridden at any point
 	 * via SetDebugColor.
 	 */
 	FColor DebugColor;
 #endif // WITH_MASSENTITY_DEBUG
-	
+
+#if UE_MASS_TRACE_ENABLED
+	/**
+	 * Trace-session generation at which this archetype was last emitted as a RegisterMassArchetype event.
+	 * Compared against the global UE::Mass::Trace::GRegistrationGeneration in FMassTrace::RegisterArchetype
+	 * to dedupe per-session registrations and guarantee every entity event that references this archetype
+	 * is preceded by at least one registration in the stream. Mutable because trace emission is a
+	 * conceptually const observation of the archetype.
+	 */
+	mutable std::atomic<uint64> LastTraceRegistrationGeneration{0};
+#endif // UE_MASS_TRACE_ENABLED
+
 	friend FMassEntityQuery;
 	friend FMassArchetypeEntityCollection;
 	friend FMassDebugger;
@@ -457,10 +530,33 @@ public:
 		return FragmentConfigs;
 	}
 	const FMassElementBitSet& GetCompositionBitSet() const;
+	FORCEINLINE uint64 GetCompositionSignature() const
+	{
+		return CompositionSignature;
+	}
 	FMassArchetypeCompositionDescriptor GetCompositionDescriptor() const;
 
+#if UE_MASS_TRACE_ENABLED
+	/**
+	 * Acquire-load of the per-session trace registration stamp. Paired with SetTraceRegistrationGeneration
+	 * so that any trace emit released before the matching store happens-before an observing acquire-load here.
+	 */
+	uint64 GetTraceRegistrationGeneration() const
+	{
+		return LastTraceRegistrationGeneration.load(std::memory_order_acquire);
+	}
+	/**
+	 * Release-store of the per-session trace registration stamp. See GetTraceRegistrationGeneration.
+	 * const-qualified because the member is mutable - trace emission is a conceptually const observation.
+	 */
+	void SetTraceRegistrationGeneration(uint64 Generation) const
+	{
+		LastTraceRegistrationGeneration.store(Generation, std::memory_order_release);
+	}
+#endif // UE_MASS_TRACE_ENABLED
+
 	FORCEINLINE const FMassArchetypeSharedFragmentValues& GetSharedFragmentValues(int32 EntityIndex) const
-	{ 
+	{
 		const int32 AbsoluteIndex = EntityMap.FindChecked(EntityIndex);
 		const int32 ChunkIndex = AbsoluteIndex / NumEntitiesPerChunk;
 
@@ -483,7 +579,7 @@ public:
 	 */
 	bool HasFragmentType(const UScriptStruct* FragmentType) const
 	{
-		return UE::Mass::IsA<FMassFragment>(FragmentType) 
+		return UE::Mass::IsA<FMassFragment>(FragmentType)
 			&& CompositionBitSet.Contains(FragmentType);
 	}
 
@@ -514,7 +610,7 @@ public:
 	void Initialize(const FMassEntityManager& EntityManager, const FMassElementBitSet& InCompositionBitSet
 		, const uint32 ArchetypeDataVersion, UE::Mass::FSparseElementsStorage& InSparseElementsStorage);
 
-	/** 
+	/**
 	 * A special way of initializing an archetype resulting in a copy of BaseArchetype's setup with OverrideTags
 	 * replacing original tags of BaseArchetype
 	 */
@@ -595,7 +691,7 @@ public:
 	{
 		return EntityRange.Length > 0
 			? EntityRange.Length
-			: (Chunk.GetNumInstances() - EntityRange.SubchunkStart);	
+			: (Chunk.GetNumInstances() - EntityRange.SubchunkStart);
 	}
 
 	int32 CalculateRangeLength(FMassArchetypeEntityCollection::FArchetypeEntityRange EntityRange) const
@@ -610,12 +706,27 @@ public:
 	uint32 GetArchetypeVersion() const;
 
 	void ExecuteFunction(FMassExecutionContext& RunContext, const FMassExecuteFunction& Function, const FMassQueryRequirementIndicesMapping& RequirementMapping
-		, FMassArchetypeEntityCollection::FConstEntityRangeArrayView EntityRangeContainer, const FMassChunkConditionFunction& ChunkCondition);
+		, FMassArchetypeEntityCollection::FConstEntityRangeArrayView EntityRangeContainer, const FMassQueryExecutionFilter& Filter = {});
 	void ExecuteFunction(FMassExecutionContext& RunContext, const FMassExecuteFunction& Function, const FMassQueryRequirementIndicesMapping& RequirementMapping
-		, const FMassChunkConditionFunction& ChunkCondition, UE::Mass::FExecutionLimiter* ExecutionLimiter = nullptr);
+		, const FMassQueryExecutionFilter& Filter = {}, UE::Mass::FExecutionLimiter* ExecutionLimiter = nullptr);
 
 	void ExecutionFunctionForChunk(FMassExecutionContext& RunContext, const FMassExecuteFunction& Function, const FMassQueryRequirementIndicesMapping& RequirementMapping
-		, const FMassArchetypeEntityCollection::FArchetypeEntityRange& EntityRange, const FMassChunkConditionFunction& ChunkCondition = FMassChunkConditionFunction());
+		, const FMassArchetypeEntityCollection::FArchetypeEntityRange& EntityRange, const FMassQueryExecutionFilter& Filter = {});
+
+	/**
+	 * Processing-queue per-chunk direct-contention gate. Forwards to the chunk's lock-free color-mask check
+	 * (see FMassArchetypeChunk::TryAcquireContention). ChunkIndex is the same index used by EntityRange.
+	 */
+	bool TryAcquireChunkContention(int32 ChunkIndex, uint64 ColorMask)
+	{
+		checkSlow(Chunks.IsValidIndex(ChunkIndex));
+		return Chunks[ChunkIndex].TryAcquireContention(ColorMask);
+	}
+	void ReleaseChunkContention(int32 ChunkIndex, uint64 ColorMask)
+	{
+		checkSlow(Chunks.IsValidIndex(ChunkIndex));
+		Chunks[ChunkIndex].ReleaseContention(ColorMask);
+	}
 
 	/**
 	 * Compacts entities to fill up chunks as much as possible
@@ -675,7 +786,7 @@ public:
 
 	/** Copies debug names from another archetype data. */
 	void CopyDebugNamesFrom(const FMassArchetypeData& Other)
-	{ 
+	{
 #if WITH_MASSENTITY_DEBUG
 		DebugNames = Other.DebugNames;
 #endif // WITH_MASSENTITY_DEBUG
@@ -714,7 +825,7 @@ public:
 	void DebugPrintArchetype(FOutputDevice& Ar);
 
 	/**
-	 * Prints out fragment's values for the specified entity. 
+	 * Prints out fragment's values for the specified entity.
 	 * @param Entity The entity for which we want to print fragment values
 	 * @param Ar The output device
 	 * @param InPrefix Optional prefix to remove from fragment names
@@ -759,13 +870,13 @@ public:
 	{
 		const int32 AbsoluteIndex = EntityMap.FindChecked(EntityIndex);
 		const int32 ChunkIndex = AbsoluteIndex / NumEntitiesPerChunk;
-	
+
 		return FMassRawEntityInChunkData(Chunks[ChunkIndex].GetRawMemory(), AbsoluteIndex - (NumEntitiesPerChunk * ChunkIndex));
 	}
 
 	FORCEINLINE FMassRawEntityInChunkData MakeRawEntityHandle(const FMassEntityHandle Entity) const
 	{
-		return MakeRawEntityHandle(Entity.Index); 
+		return MakeRawEntityHandle(Entity.Index);
 	}
 
 	FORCEINLINE FMassEntityInChunkDataHandle MakeEntityHandle(int32 EntityIndex) const
@@ -781,7 +892,7 @@ public:
 
 	FORCEINLINE FMassEntityInChunkDataHandle MakeEntityHandle(const FMassEntityHandle Entity) const
 	{
-		return MakeEntityHandle(Entity.Index); 
+		return MakeEntityHandle(Entity.Index);
 	}
 
 	bool IsInitialized() const
@@ -794,7 +905,7 @@ public:
 	void BatchDestroyEntityChunks(FMassArchetypeEntityCollection::FConstEntityRangeArrayView EntityRangeContainer, TArray<FMassEntityHandle>& OutEntitiesRemoved);
 	void BatchAddEntities(TConstArrayView<FMassEntityHandle> Entities, const FMassArchetypeSharedFragmentValues& SharedFragmentValues
 		, TArray<FMassArchetypeEntityCollection::FArchetypeEntityRange>& OutNewRanges);
-	/** 
+	/**
 	 * @param SharedFragmentValuesOverride if provided will override shared fragment values for the entities being moved
 	 */
 	void BatchMoveEntitiesToAnotherArchetype(const FMassArchetypeEntityCollection& EntityCollection, FMassArchetypeData& NewArchetype
@@ -806,6 +917,14 @@ public:
 
 	/** Works with all sparse element types (fragments and tags). */
 	void BatchAddSparseElementToEntities(const FMassArchetypeEntityCollection& EntityCollection, TNotNull<const UScriptStruct*> ElementType);
+
+	/**
+	 * Adds a sparse fragment with a per-entity payload. Payload size must equal the number of entities in EntityCollection
+	 * and elements must be ordered consistently with the entity ranges produced by FMassArchetypeEntityCollectionWithPayload.
+	 * Tag types are not allowed (use the no-payload overload).
+	 */
+	void BatchAddSparseElementToEntities(const FMassArchetypeEntityCollection& EntityCollection, TNotNull<const UScriptStruct*> ElementType, FStructArrayView&& Payload);
+
 	/** Works with all sparse element types (fragments and tags). */
 	void BatchRemoveSparseElementFromEntities(const FMassArchetypeEntityCollection& EntityCollection, TNotNull<const UScriptStruct*> ElementType);
 
@@ -867,8 +986,23 @@ protected:
 	void BindSharedFragmentRequirements(FMassExecutionContext& RunContext, FMassArchetypeSharedFragmentValues& SharedFragmentValues, const FMassFragmentIndicesMapping& ChunkFragmentsMapping);
 
 	FMassArchetypeChunk& GetOrAddChunk(const FMassArchetypeSharedFragmentValues& SharedFragmentValues, int32& OutAbsoluteIndex, int32& OutIndexWithinChunk);
-	
+
 private:
+	/** Handles per-chunk bind/check/execute for a single subchunk range.
+	 *  Returns the number of entities actually executed (for limiter budget).
+	 *  @param InOutPrevSharedHash non-null = hash-optimize shared binding; null = always bind. */
+	int32 ExecuteForSubchunk(FMassExecutionContext& RunContext, const FMassExecuteFunction& Function
+		, const FMassQueryRequirementIndicesMapping& RequirementMapping
+		, int32 ChunkIndex, int32 SubchunkStart, int32 SubchunkLength
+		, const FMassQueryExecutionFilter& Filter, uint32* InOutPrevSharedHash);
+
+	/** Evaluates EntityFilter, finds contiguous runs of passing entities, executes each.
+	 *  Returns total passing entity count. */
+	int32 ExecuteFilteredSubranges(FMassExecutionContext& RunContext, const FMassExecuteFunction& Function
+		, const FMassFragmentIndicesMapping& EntityFragmentsMapping
+		, FMassArchetypeChunk& Chunk, int32 SubchunkStart, int32 SubchunkLength
+		, const FMassEntityFilterFunction& EntityFilter);
+
 	int32 AddEntityInternal(FMassEntityHandle Entity, const FMassArchetypeSharedFragmentValues& InSharedFragmentValues);
 	void RemoveEntityInternal(const int32 AbsoluteIndex);
 };
@@ -995,7 +1129,7 @@ void FMassArchetypeData::SetFragmentData(FMassArchetypeEntityCollection::FConstE
 			const int32 FragmentTypeSize = FragmentType->GetStructureSize();
 			const uint8* FragmentSourceMemory = FragmentSource.GetMemory();
 			check(FragmentSourceMemory);
-	
+
 			for (FMassArchetypeChunkIterator ChunkIterator(EntityRangeContainer); ChunkIterator; ++ChunkIterator)
 			{
 				uint8* FragmentMemory = static_cast<uint8*>(FragmentConfigs[*FragmentIndex].GetFragmentData(Chunks[ChunkIterator->ChunkIndex].GetRawMemory(), ChunkIterator->SubchunkStart));

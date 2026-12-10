@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Render/Viewport/Preview/DisplayClusterViewportPreviewMesh.h"
 #include "Render/Viewport/DisplayClusterViewport.h"
@@ -21,7 +22,7 @@ namespace UE::DisplayCluster::ViewportPreviewMesh
 			if (const UMeshComponent* MeshArchetype = Cast<UMeshComponent>(InMeshComponent->GetArchetype()))
 			{
 				// Retrieve material on the preview mesh from an archetype or OrigMaterial.
-				if (UMaterialInterface* OrigMaterial = MeshArchetype->OverrideMaterials.IsValidIndex(0) ? MeshArchetype->OverrideMaterials[0] : nullptr)
+				if (UMaterialInterface* OrigMaterial = MeshArchetype->OverrideMaterials.IsValidIndex(0) ? MeshArchetype->OverrideMaterials[0].Get() : nullptr)
 				{
 					InMeshComponent->SetMaterial(0, OrigMaterial);
 

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "OutputEnumColumnEditor.h"
 #include "EnumColumnEditor.h"
@@ -45,7 +46,7 @@ public:
 				if (const UEnum* Enum = OutputEnumColumnPointer->InputValue.template Get<FChooserParameterEnumBase>().GetEnum())
 				{
 					return SNew(SEnumComboBox, Enum)
-						.bForceBitFlags(Enum->HasAnyEnumFlags(EEnumFlags::Flags) || Enum->HasMetaData(TEXT("Bitflags")))
+						.bForceBitFlags(FOutputEnumColumn::IsBitflagsEnum(Enum))
 						.IsEnabled_Lambda([this](){ return IsEnabled(); } )
 						.CurrentValue(EnumValue)
 						.OnEnumSelectionChanged_Lambda([this](int32 InEnumValue, ESelectInfo::Type)
@@ -53,6 +54,7 @@ public:
 							const FScopedTransaction Transaction(LOCTEXT("Edit RHS", "Edit Enum Value"));
 							TransactionObject->Modify(true);
 							OnValueSet.ExecuteIfBound(InEnumValue);
+							TransactionObject->PostEditChange();
 						});
 				}
 			}
@@ -152,7 +154,7 @@ TSharedRef<SWidget> CreateOutputEnumColumnWidget(UChooserTable* Chooser, FChoose
 									{
 										if (const UEnum* Enum = OutputEnumColumn->GetEnum())
 										{
-											if (!Enum->HasAnyEnumFlags(EEnumFlags::Flags) && !Enum->HasMetaData(TEXT("Bitflags")))
+											if (!FOutputEnumColumn::IsBitflagsEnum(Enum))
 											{
 												return Enum->GetDisplayNameTextByValue(OutputEnumColumn->TestValue);
 											}
@@ -175,7 +177,7 @@ TSharedRef<SWidget> CreateOutputEnumColumnWidget(UChooserTable* Chooser, FChoose
 		return SNew(SOutputEnumCell).TransactionObject(Chooser).OutputEnumColumn(OutputEnumColumn)
        			.OnValueSet_Lambda([OutputEnumColumn](int Value)
        			{
-       				OutputEnumColumn->FallbackValue.Value = static_cast<uint32>(Value);
+       				OutputEnumColumn->SetValue(static_cast<uint8>(Value), ChooserColumn_SpecialIndex_Fallback);
        			})
        			.EnumValue_Lambda([OutputEnumColumn, Row]()
        			{
@@ -190,7 +192,7 @@ TSharedRef<SWidget> CreateOutputEnumColumnWidget(UChooserTable* Chooser, FChoose
 			{
 				if (OutputEnumColumn->RowValues.IsValidIndex(Row))
 				{
-					OutputEnumColumn->RowValues[Row].Value = static_cast<uint32>(Value);
+					OutputEnumColumn->SetValue(static_cast<uint8>(Value), Row);
 				}
 			})
 			.EnumValue_Lambda([OutputEnumColumn, Row]()

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 using System;
 using System.Collections.Generic;
@@ -14,7 +15,7 @@ using Microsoft.Extensions.Options;
 
 namespace Jupiter.DataStore;
 
-internal class FilesystemDataStoreTableLog : IDataStoreTableLog, IDisposable
+public class FilesystemDataStoreTableLog : IDataStoreTableLog, IDisposable
 {
 	private readonly IOptionsMonitor<DataStoreSettings> _settings;
 	private readonly IOptionsMonitor<GCSettings> _gcSettings;
@@ -25,9 +26,8 @@ internal class FilesystemDataStoreTableLog : IDataStoreTableLog, IDisposable
 	private readonly string _prefix;
 	private readonly ReaderWriterLockSlim _rwLock;
 
-	//private CbObjectId _currentGeneration;
-	private DataStoreSegmentId _currentSegmentId;
-	private FileStream? _currentLogWriter;
+	private FilesystemTableWriter? _currentLogWriter;
+	private readonly string _remotePathBase;
 
 	internal const int MaxObjectSize = 65536;
 		
@@ -40,34 +40,39 @@ internal class FilesystemDataStoreTableLog : IDataStoreTableLog, IDisposable
 		_keyspaceId = keyspaceId;
 		_type = type;
 		_prefix = prefix;
-		_currentSegmentId = DataStoreSegmentId.NewId();
+		SegmentId = DataStoreSegmentId.NewId();
 		_rwLock = new ReaderWriterLockSlim();
+		_remotePathBase = $"Objects/{_type}/{_keyspaceId}/{_prefix}/";
+
+	}
+
+	protected virtual void Dispose(bool disposing)
+	{
+		if (disposing)
+		{
+			_rwLock.Dispose();
+			_currentLogWriter?.Dispose();
+		}
 	}
 
 	public void Dispose()
 	{
-		_rwLock.Dispose();
-		_currentLogWriter?.Dispose();
+		Dispose(true);
+		GC.SuppressFinalize(this);
 	}
 
-	private FileStream GetLogFileStream()
+	private FilesystemTableWriter GetFileWriter()
 	{
 		if (_currentLogWriter != null)
 		{
 			return _currentLogWriter;
 		}
 
-		FileInfo currentLogFile = GetFilePath(_currentSegmentId);
-
-		if (!currentLogFile.Directory!.Exists)
-		{
-			Directory.CreateDirectory(currentLogFile.Directory.FullName);
-		}
-		_currentLogWriter = currentLogFile.Open(FileMode.OpenOrCreate, FileAccess.Write, FileShare.Read);
-		CbObjectStreamHeader header = new CbObjectStreamHeader();
-		header.WriteToStream(_currentLogWriter);
+		FilesystemTableWriter writer = new FilesystemTableWriter(GetStateDirectory(), SegmentId);
+		_currentLogWriter = writer;
 		return _currentLogWriter;
 	}
+
 	public Task InsertAsync(DataStorePartitionKey key, byte[] data, CancellationToken cancellationToken = default)
 	{
 		if (data.Length > MaxObjectSize)
@@ -79,16 +84,8 @@ internal class FilesystemDataStoreTableLog : IDataStoreTableLog, IDisposable
 		{
 			_rwLock.EnterWriteLock();
 
-			FileStream logWriter = GetLogFileStream();
-
-			WriteObjectEntry(logWriter, key, data);
-			// TODO: It is slow to flush on every insert but if we do not there is risk of data loss...
-#pragma warning disable CA1849
-			logWriter.Flush();
-#pragma warning restore CA1849
-			//IndexEntry index = new IndexEntry(key, (uint)data.Length, offset);
-
-			// TODO: Write index to index file
+			FilesystemTableWriter writer = GetFileWriter();
+			writer.Insert(key, data);
 		}
 		finally
 		{
@@ -98,53 +95,12 @@ internal class FilesystemDataStoreTableLog : IDataStoreTableLog, IDisposable
 		return Task.CompletedTask;
 	}
 
-	private static void WriteObjectEntry(Stream s, DataStorePartitionKey key, byte[] data)
-	{
-		using BinaryWriter bw = new BinaryWriter(s, Encoding.ASCII, leaveOpen: true);
-		if (key.Bytes.Length != 20)
-		{
-			throw new Exception("Keys are assumed to be 20 bytes");
-		}
-		bw.Write(key.Bytes);
-		bw.Write(data.Length);
-		bw.Write(data);
-	}
-
-	/*[StructLayout(LayoutKind.Explicit)]
-	internal record struct IndexEntry
-	{
-		// 32 byte record
-		// 20 byte key
-		[FieldOffset(0)] private uint _keyA;
-		[FieldOffset(4)] private ulong _keyB;
-		[FieldOffset(12)] private ulong _keyC;
-		// 4 byte length
-		[FieldOffset(20)] private uint _length;
-		// 8 byte offset
-		[FieldOffset(24)] private ulong _offset;
-
-		public IndexEntry(DataStorePartitionKey key, uint length, ulong offset)
-		{
-			byte[] keyBytes = key.Bytes;
-			Debug.Assert(keyBytes.Length == 20);
-			_keyA = BitConverter.ToUInt32(keyBytes.AsSpan(0, 4));
-			_keyB = BitConverter.ToUInt64(keyBytes.AsSpan(4, 8));
-			_keyC = BitConverter.ToUInt64(keyBytes.AsSpan(12, 8));
-			_length = length;
-			_offset = offset;
-		}
-
-		public uint Length => _length;
-
-		public ulong Offset => _offset;
-	}*/
-
 	private static string GetRootDir(IOptionsMonitor<DataStoreSettings> settings)
 	{
 		return PathUtil.ResolvePath(settings.CurrentValue.RootDir);
 	}
 
-	private DirectoryInfo GetStateDirectory()
+	internal DirectoryInfo GetStateDirectory()
 	{
 		return new DirectoryInfo(Path.Combine(GetRootDir(_settings), _type.ToString(), _keyspaceId.ToString(), _prefix));
 	}
@@ -209,7 +165,7 @@ internal class FilesystemDataStoreTableLog : IDataStoreTableLog, IDisposable
 				continue;
 			}
 
-			await using DataStoreObjectStreamReader streamReader = new DataStoreObjectStreamReader(fs, FilesystemDataStoreTableLog.MaxObjectSize * 2);
+			await using DataStoreObjectStreamReader streamReader = new DataStoreObjectStreamReader(fs, FilesystemDataStoreTableLog.MaxObjectSize * 2, _keyspaceId, _type, _prefix, segmentId);
 
 			if (cancellationToken.IsCancellationRequested)
 			{
@@ -225,40 +181,76 @@ internal class FilesystemDataStoreTableLog : IDataStoreTableLog, IDisposable
 		}
 	}
 
-	public async Task FlushAsync(CancellationToken cancellationToken)
+	public Task<byte[]?> ReadRecentValueAsync(DataStorePartitionKey key)
 	{
-		FileInfo oldLogFilePath = GetFilePath(_currentSegmentId);
+		// file system table does not track recent values
+		return Task.FromResult<byte[]?>(null);
+	}
+
+	public async Task FlushAsync()
+	{
+		DataStoreSegmentId oldSegment = SegmentId;
 
 		try
 		{
 			_rwLock.EnterWriteLock();
 
-			if (_currentLogWriter == null || _currentLogWriter.Position == 0L)
-			{
-				// nothing written to this log yet so no need to flush it
-				return;
-			}
-
-			_currentSegmentId = DataStoreSegmentId.NewId();
-
-			await _currentLogWriter.DisposeAsync();
+			_currentLogWriter?.Flush();
+			_currentLogWriter?.Dispose();
 			_currentLogWriter = null;
+
+			// if we attempt to write more data we should use a new segment, allocating the id now but not actually creating it until we have data
+			SegmentId = DataStoreSegmentId.NewId();
 		}
 		finally
 		{
 			_rwLock.ExitWriteLock();
 		}
 
-		// upload to object store for backup
-		string remotePath = $"Objects/{_type}/{_keyspaceId}/{_prefix}/{oldLogFilePath.Name}";
-		await _objectStore.PutFileAsync(_keyspaceId, oldLogFilePath, remotePath, cancellationToken);
+		await UploadLogSegmentAsync(oldSegment, CancellationToken.None);
 	}
 
-	public async Task ReconcileLogEntriesAsync(CancellationToken cancellationToken)
+	public async Task DownloadLogSegmentAsync(DataStoreSegmentId segmentId, CancellationToken cancellationToken)
 	{
-		string remotePath = $"Objects/{_type}/{_keyspaceId}/{_prefix}/";
+		string s = segmentId.ToString() + ".bulk";
+
+		DirectoryInfo stateDirectory = GetStateDirectory();
+		if (!stateDirectory.Exists)
+		{
+			Directory.CreateDirectory(stateDirectory.FullName);
+		}
+
+		FileInfo fi = new FileInfo(Path.Combine(stateDirectory.FullName, s));
+		string remotePath = _remotePathBase + s;
+		if (!await _objectStore.GetFileAsync(_keyspaceId, remotePath, fi, cancellationToken))
+		{
+			throw new Exception($"Failed to download missing remote file {fi.Name} from location {remotePath}");
+		}
+	}
+
+	public async Task UploadLogSegmentAsync(DataStoreSegmentId segmentId, CancellationToken cancellationToken)
+	{
+		string s = segmentId.ToString() + ".bulk";
+
+		DirectoryInfo stateDirectory = GetStateDirectory();
+		if (!stateDirectory.Exists)
+		{
+			Directory.CreateDirectory(stateDirectory.FullName);
+		}
+
+		FileInfo fi = new FileInfo(Path.Combine(stateDirectory.FullName, s));
+
+		if (fi.Exists && fi.Length != 0)
+		{
+			// upload to object store for backup
+			await _objectStore.PutFileAsync(_keyspaceId, fi, _remotePathBase + fi.Name, CancellationToken.None);
+		}
+	}
+
+	public async Task ReconcileLogEntriesAsync(bool allowUploads = true, CancellationToken cancellationToken = default)
+	{
 		Dictionary<string, long> knownRemoteFiles = new Dictionary<string, long>(StringComparer.OrdinalIgnoreCase);
-		await foreach (DataStoreFile file in _objectStore.EnumerateFilesAsync(_keyspaceId, remotePath, cancellationToken))
+		await foreach (DataStoreFile file in _objectStore.EnumerateFilesAsync(_keyspaceId, _remotePathBase, cancellationToken))
 		{
 			knownRemoteFiles.Add(file.Path, file.Size);
 		}
@@ -279,12 +271,12 @@ internal class FilesystemDataStoreTableLog : IDataStoreTableLog, IDisposable
 			}
 		}
 
-		if (stateDirectory.Exists)
+		if (stateDirectory.Exists && allowUploads)
 		{
 			foreach (FileInfo localFile in stateDirectory.EnumerateFiles())
 			{
 				// skip uploading the log file we are currently writing to
-				if (localFile.FullName == GetFilePath(_currentSegmentId).FullName)
+				if (string.Equals(Path.GetFileNameWithoutExtension(localFile.FullName), SegmentId.ToString(), StringComparison.OrdinalIgnoreCase))
 				{
 					continue;
 				}
@@ -331,14 +323,15 @@ internal class FilesystemDataStoreTableLog : IDataStoreTableLog, IDisposable
 		}
 		Task uploadTask = Parallel.ForEachAsync(filesToUpload, cancellationToken, async (fi, token) =>
 		{
-			await _objectStore.PutFileAsync(_keyspaceId, fi, remotePath + fi.Name, token);
+			await _objectStore.PutFileAsync(_keyspaceId, fi, _remotePathBase + fi.Name, token);
 		});
 
 		Task downloadTask = Parallel.ForEachAsync(filesToDownload, cancellationToken, async (fi, token) =>
 		{
-			if (!await _objectStore.GetFileAsync(_keyspaceId, remotePath + fi.Name, fi, token))
+			string remotePath = _remotePathBase + fi.Name;
+			if (!await _objectStore.GetFileAsync(_keyspaceId, remotePath, fi, token))
 			{
-				throw new Exception($"Failed to download missing remote file {fi.Name}");
+				throw new Exception($"Failed to download missing remote file {fi.Name} from location {remotePath}");
 			}
 		});
 
@@ -352,16 +345,18 @@ internal class FilesystemDataStoreTableLog : IDataStoreTableLog, IDisposable
 
 		// drop the local state
 		DirectoryInfo stateDirectory = GetStateDirectory();
-		stateDirectory.Delete(true);
+		if (stateDirectory.Exists)
+		{
+			stateDirectory.Delete(true);
+		}
 
 		// drop the state from the object store
-		string remotePath = $"Objects/{_type}/{_keyspaceId}/{_prefix}/";
-		await _objectStore.DeleteFilesAsync(_keyspaceId, remotePath, cancellationToken);
+		await _objectStore.DeleteFilesAsync(_keyspaceId, _remotePathBase, cancellationToken);
 	}
 
 	public async Task<bool> RunGarbageCollectionAsync(CancellationToken cancellationToken)
 	{
-		bool gcHappened = false;
+		int countOfDeletedSegments = 0;
 		{
 			// check the local storage for files to GC
 			DirectoryInfo stateDirectory = GetStateDirectory();
@@ -375,36 +370,43 @@ internal class FilesystemDataStoreTableLog : IDataStoreTableLog, IDisposable
 						continue;
 					}
 
+					_logger.LogInformation("Garbage collected local segment {Type} {Keyspace} {Prefix} {Path} {CreationTimeUtc}", Type, Keyspace, Prefix, localFile.Name, localFile.LastWriteTimeUtc);
 					localFile.Delete();
-					gcHappened = true;
+					Interlocked.Increment(ref countOfDeletedSegments);
 				}
 			}
 		}
 
 		{
 			// check the object store for files to GC
-			string remotePath = $"Objects/{_type}/{_keyspaceId}/{_prefix}/";
-
 			// check out of date files in the object store and trigger clean up of them
-			await foreach (DataStoreFile file in _objectStore.EnumerateFilesAsync(_keyspaceId, remotePath, cancellationToken))
+			await foreach (DataStoreFile file in _objectStore.EnumerateFilesAsync(_keyspaceId, _remotePathBase, cancellationToken))
 			{
 				if (IsLocalFileAlive(file.LastModifiedUtc))
 				{
 					continue;
 				}
 
-				await _objectStore.DeleteFilesAsync(_keyspaceId, remotePath + file.Path, cancellationToken);
-				gcHappened = true;
+				_logger.LogInformation("Garbage collected object store segment {Type} {Keyspace} {Prefix} {Path} {CreationTimeUtc}", Type, Keyspace, Prefix, file.Path, file.LastModifiedUtc);
+				await _objectStore.DeleteFilesAsync(_keyspaceId, _remotePathBase + file.Path, cancellationToken);
+				Interlocked.Increment(ref countOfDeletedSegments);
 			}
 		}
 
-		return gcHappened;
+		if (countOfDeletedSegments != 0)
+		{
+			_logger.LogInformation("Garbage collect ran on table {Type} {Keyspace} {Prefix} and removed {Count} segments", Type, Keyspace, Prefix, countOfDeletedSegments);
+		}
+
+		return countOfDeletedSegments != 0;
 	}
 
 	public TableType Type => _type;
 
 	public KeyspaceId Keyspace => _keyspaceId;
 	public string Prefix => _prefix;
+	public bool ReadRecentValueSupported { get; } = false;
+	public DataStoreSegmentId SegmentId { get; set; }
 
 	private bool IsLocalFileAlive(DateTime lastAccessTimeUtc)
 	{
@@ -450,5 +452,119 @@ internal class FilesystemDataStoreTableLog : IDataStoreTableLog, IDisposable
 				yield return (ns, prefixDirectory.Name);
 			}
 		}
+	}
+}
+
+internal class FilesystemTableWriter : IDisposable
+{
+	private FileStream? _currentLogWriter;
+	private readonly DataStoreSegmentId _segmentId;
+	private readonly DirectoryInfo _baseDirectory;
+
+	public FilesystemTableWriter(DirectoryInfo baseDirectory, DataStoreSegmentId segmentId)
+	{
+		_baseDirectory = baseDirectory;
+		_segmentId = segmentId;
+	}
+
+	public void Dispose()
+	{
+		_currentLogWriter?.Dispose();
+	}
+
+	private FileStream GetLogFileStream()
+	{
+		if (_currentLogWriter != null)
+		{
+			return _currentLogWriter;
+		}
+
+		FileInfo currentLogFile = new FileInfo(Path.Combine(_baseDirectory.FullName, _segmentId.ToString() + ".bulk"));
+
+		if (!currentLogFile.Directory!.Exists)
+		{
+			Directory.CreateDirectory(currentLogFile.Directory.FullName);
+		}
+		_currentLogWriter = currentLogFile.Open(FileMode.Create, FileAccess.Write, FileShare.Read);
+		CbObjectStreamHeader header = new CbObjectStreamHeader();
+		header.WriteToStream(_currentLogWriter);
+		return _currentLogWriter;
+	}
+
+	public void Insert(DataStorePartitionKey key, byte[] data, bool forceFlush = true)
+	{
+		FileStream logWriter = GetLogFileStream();
+
+		WriteObjectEntry(logWriter, key, data);
+		// TODO: It is slow to flush on every insert but if we do not there is risk of data loss...
+#pragma warning disable CA1849
+		if (forceFlush)
+		{
+			logWriter.Flush();
+		}
+#pragma warning restore CA1849
+		//IndexEntry index = new IndexEntry(key, (uint)data.Length, offset);
+
+		// TODO: Write index to index file
+	}
+
+	private static void WriteObjectEntry(Stream s, DataStorePartitionKey key, byte[] data)
+	{
+		using BinaryWriter bw = new BinaryWriter(s, Encoding.ASCII, leaveOpen: true);
+		if (key.Bytes.Length != 20)
+		{
+			throw new Exception("Keys are assumed to be 20 bytes");
+		}
+		bw.Write(key.Bytes);
+		bw.Write(data.Length);
+		bw.Write(data);
+	}
+
+	/*[StructLayout(LayoutKind.Explicit)]
+	internal record struct IndexEntry
+	{
+		// 32 byte record
+		// 20 byte key
+		[FieldOffset(0)] private uint _keyA;
+		[FieldOffset(4)] private ulong _keyB;
+		[FieldOffset(12)] private ulong _keyC;
+		// 4 byte length
+		[FieldOffset(20)] private uint _length;
+		// 8 byte offset
+		[FieldOffset(24)] private ulong _offset;
+
+		public IndexEntry(DataStorePartitionKey key, uint length, ulong offset)
+		{
+			byte[] keyBytes = key.Bytes;
+			Debug.Assert(keyBytes.Length == 20);
+			_keyA = BitConverter.ToUInt32(keyBytes.AsSpan(0, 4));
+			_keyB = BitConverter.ToUInt64(keyBytes.AsSpan(4, 8));
+			_keyC = BitConverter.ToUInt64(keyBytes.AsSpan(12, 8));
+			_length = length;
+			_offset = offset;
+		}
+
+		public uint Length => _length;
+
+		public ulong Offset => _offset;
+	}*/
+
+	public void Flush()
+	{
+		if (_currentLogWriter == null || _currentLogWriter.Position == 0L)
+		{
+			// nothing written to this log yet so no need to flush it
+			return;
+		}
+
+		_currentLogWriter.Dispose();
+		_currentLogWriter = null;
+	}
+
+	public void Close()
+	{
+		_currentLogWriter?.Close();
+		_currentLogWriter?.Dispose();
+		_currentLogWriter = null;
 	}
 }

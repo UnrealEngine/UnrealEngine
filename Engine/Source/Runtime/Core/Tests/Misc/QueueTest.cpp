@@ -1,9 +1,11 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #if WITH_TESTS
 
 #include "CoreTypes.h"
 #include "Containers/Queue.h"
+#include "Containers/SpscQueue.h"
 #include "Tests/TestHarnessAdapter.h"
 #if WITH_LOW_LEVEL_TESTS
 #include "TestCommon/Expectations.h"
@@ -60,6 +62,58 @@ TEST_CASE_NAMED(FQueueTest, "System::Core::Misc::Queue", "[ApplicationContextMas
 		Queue.Empty();
 
 		CHECK_MESSAGE(TEXT("An emptied queue must be empty"), Queue.IsEmpty());
+	}
+}
+
+TEST_CASE_NAMED(FSpscQueueTest, "System::Core::Misc::SpscQueue", "[ApplicationContextMask][SmokeFilter]")
+{
+	// empty queue
+	{
+		TSpscQueue<int32> Queue;
+		int32 OutItem = 0;
+
+		CHECK_MESSAGE(TEXT("A new queue must be empty"), Queue.IsEmpty());
+		CHECK_FALSE_MESSAGE(TEXT("Dequeue must return false on an empty queue"), Queue.Dequeue(OutItem));
+	}
+
+	// insertion & removal
+	{
+		TSpscQueue<int32> Queue;
+		const int32 Item1 = 1;
+		const int32 Item2 = 2;
+		const int32 Item3 = 3;
+		int32 OutItem = 0;
+
+		Queue.Enqueue(Item1);
+		Queue.Enqueue(Item2);
+		Queue.Enqueue(Item3);
+
+		CHECK_MESSAGE(TEXT("Dequeue must succeed on a queue with three items"), Queue.Dequeue(OutItem));
+		CHECK_EQUALS(TEXT("Dequeue must return the first item"), OutItem, Item1);
+		CHECK_MESSAGE(TEXT("Dequeue must succeed on a queue with two items"), Queue.Dequeue(OutItem));
+		CHECK_EQUALS(TEXT("Dequeue must return the second item"), OutItem, Item2);
+		CHECK_MESSAGE(TEXT("Dequeue must succeed on a queue with one item"), Queue.Dequeue(OutItem));
+		CHECK_EQUALS(TEXT("Dequeue must return the third item"), OutItem, Item3);
+
+		CHECK_MESSAGE(TEXT("After removing all items, the queue must be empty"), Queue.IsEmpty());
+	}
+
+	// bulk fill + drain
+	{
+		TSpscQueue<int32> Queue;
+		constexpr int32 NumItems = 1000;
+
+		for (int32 Index = 0; Index < NumItems; ++Index)
+		{
+			Queue.Enqueue(Index);
+		}
+
+		int32 OutItem = 0;
+		while (Queue.Dequeue(OutItem))
+		{
+		}
+
+		CHECK_MESSAGE(TEXT("After draining, the queue must be empty"), Queue.IsEmpty());
 	}
 }
 

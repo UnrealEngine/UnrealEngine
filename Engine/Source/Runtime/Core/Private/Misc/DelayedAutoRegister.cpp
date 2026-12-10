@@ -1,17 +1,83 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Misc/DelayedAutoRegister.h"
 
+#include "Containers/Array.h"
 #include "Containers/Set.h"
+#include "CoreGlobals.h"
 #include "Delegates/Delegate.h"
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/AssertionMacros.h"
+#include "Misc/CoreDelegates.h"
 #include "Modules/ModuleManager.h"
 #include "Templates/Function.h"
+#include "Templates/Tuple.h"
 
 DECLARE_MULTICAST_DELEGATE_OneParam(FDelayedAutoRegisterDelegate, EDelayedRegisterRunPhase);
 
 static TSet<EDelayedRegisterRunPhase> GPhasesAlreadyRun;
+
+// UE59 (FN 59620382, 59818276): the Unreal Console host's registration rules, off unless SetHostRegistrationRules(true).
+// With them, a registration for a phase that already ran, made on the game thread from a module library's static
+// initialization, is held until the module manager has processed that library's objects, so it doesn't run before the
+// library's classes exist; and a run-once phase is marked run before its functions are called.
+namespace UE::DelayedAutoRegister::Private
+{
+	static bool GHostRegistrationRules = false;
+	static int32 GModuleLibraryLoadDepth = 0;
+	static TArray<TTuple<EDelayedRegisterRunPhase, TFunction<void(const EDelayedRegisterRunPhase)>>> GRegistrationsDeferredByLibraryLoad;
+
+	// Counted on the game thread only (library loads from other threads never hold registrations), and from static
+	// initialization on, so the depth is right whenever the rules are switched on.
+	static void OnModuleLibraryLoadStarting(FName ModuleName)
+	{
+		if (IsInGameThread())
+		{
+			++GModuleLibraryLoadDepth;
+		}
+	}
+
+	static void OnModuleLibraryObjectsProcessed(FName ModuleName)
+	{
+		if (!IsInGameThread())
+		{
+			return;
+		}
+		if (!ensureMsgf(GModuleLibraryLoadDepth > 0, TEXT("Module library load tracking is unbalanced at %s"), *ModuleName.ToString()))
+		{
+			GModuleLibraryLoadDepth = 0;
+		}
+		else if (--GModuleLibraryLoadDepth > 0)
+		{
+			return;
+		}
+		// A registration may load another module, which can queue more
+		while (!GRegistrationsDeferredByLibraryLoad.IsEmpty())
+		{
+			TArray<TTuple<EDelayedRegisterRunPhase, TFunction<void(const EDelayedRegisterRunPhase)>>> Deferred = MoveTemp(GRegistrationsDeferredByLibraryLoad);
+			for (TTuple<EDelayedRegisterRunPhase, TFunction<void(const EDelayedRegisterRunPhase)>>& Registration : Deferred)
+			{
+				Registration.Value(Registration.Key);
+			}
+		}
+	}
+
+	static struct FModuleLibraryLoadTracker
+	{
+		FModuleLibraryLoadTracker()
+		{
+			FCoreDelegates::GetOnModuleLibraryLoadStarting().AddStatic(&OnModuleLibraryLoadStarting);
+			FCoreDelegates::GetOnModuleLibraryObjectsProcessed().AddStatic(&OnModuleLibraryObjectsProcessed);
+		}
+	} GModuleLibraryLoadTracker;
+}
+
+void FDelayedAutoRegisterHelper::SetHostRegistrationRules(bool bEnable)
+{
+	check(IsInGameThread());
+	UE::DelayedAutoRegister::Private::GHostRegistrationRules = bEnable;
+}
 
 static FDelayedAutoRegisterDelegate& GetDelayedAutoRegisterDelegate(EDelayedRegisterRunPhase Phase)
 {
@@ -40,10 +106,18 @@ FDelayedAutoRegisterHelper::FDelayedAutoRegisterHelper(
 	}
 #endif
 
-	// if the phase has already passed, we just run the function immediately
+	// if the phase has already passed, we just run the function immediately - or, under the host registration rules, from
+	// the static initialization of a module library being loaded, once the module manager has processed its objects
 	if (Phase < EDelayedRegisterRunPhase::NumRunOncePhases && GPhasesAlreadyRun.Contains(Phase))
 	{
-		RegistrationFunction(Phase);
+		if (UE::DelayedAutoRegister::Private::GHostRegistrationRules && UE::DelayedAutoRegister::Private::GModuleLibraryLoadDepth > 0 && IsInGameThread())
+		{
+			UE::DelayedAutoRegister::Private::GRegistrationsDeferredByLibraryLoad.Emplace(Phase, MoveTemp(RegistrationFunction));
+		}
+		else
+		{
+			RegistrationFunction(Phase);
+		}
 	}
 	else
 	{
@@ -68,6 +142,7 @@ namespace
 		case EDelayedRegisterRunPhase::PreObjectSystemReady: return TEXT("PreObjectSystemReady");
 		case EDelayedRegisterRunPhase::ObjectSystemReady: return TEXT("ObjectSystemReady");
 		case EDelayedRegisterRunPhase::DeviceProfileManagerReady: return TEXT("DeviceProfileManagerReady");
+		case EDelayedRegisterRunPhase::PostEngineInit: return TEXT("PostEngineInit");
 		case EDelayedRegisterRunPhase::EndOfEngineInit: return TEXT("EndOfEngineInit");
 		case EDelayedRegisterRunPhase::LiveCodingReload: return TEXT("LiveCodingReload");
 
@@ -132,12 +207,24 @@ void FDelayedAutoRegisterHelper::RunAndClearDelayedAutoRegisterDelegates(EDelaye
 	}
 
 
+	// Under the host registration rules the phase is marked before its own functions run, so a function registered by one
+	// of them is called right away (a broadcast doesn't call bindings added during it, and the Clear below drops them).
+	// Otherwise 5.8's order.
+	const bool bMarkBeforeBroadcast = UE::DelayedAutoRegister::Private::GHostRegistrationRules;
+	if (bIsRunOncePhase && bMarkBeforeBroadcast)
+	{
+		GPhasesAlreadyRun.Add(RunPhase);
+	}
+
 	// run all the delayed functions!
 	GetDelayedAutoRegisterDelegate(RunPhase).Broadcast(RunPhase);
 
 	if (bIsRunOncePhase)
 	{
 		GetDelayedAutoRegisterDelegate(RunPhase).Clear();
-		GPhasesAlreadyRun.Add(RunPhase);
+		if (!bMarkBeforeBroadcast)
+		{
+			GPhasesAlreadyRun.Add(RunPhase);
+		}
 	}
 }

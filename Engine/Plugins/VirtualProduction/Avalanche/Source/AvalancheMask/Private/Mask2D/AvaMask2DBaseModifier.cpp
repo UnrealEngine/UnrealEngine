@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Mask2D/AvaMask2DBaseModifier.h"
 
@@ -7,6 +8,7 @@
 #include "AvaMaskUtilities.h"
 #include "Components/BillboardComponent.h"
 #include "Components/PrimitiveComponent.h"
+#include "FXSystemComponent.h"
 #include "Engine/CanvasRenderTarget2D.h"
 #include "Engine/Engine.h"
 #include "Engine/Level.h"
@@ -25,7 +27,6 @@
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Modifiers/ActorModifierCoreStack.h"
 #include "Modifiers/Utilities/ActorModifierCoreUtilities.h"
-#include "Particles/ParticleSystemComponent.h"
 #include "Subsystems/ActorModifierCoreSubsystem.h"
 #include "Text3DComponent.h"
 

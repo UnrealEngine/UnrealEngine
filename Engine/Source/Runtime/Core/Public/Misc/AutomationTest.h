@@ -1,9 +1,11 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
 #include "Async/Async.h"
 #include "Async/Future.h"
+#include "AutoRTFM/Defines.h"
 #include "Containers/Array.h"
 #include "Containers/Map.h"
 #include "Containers/Queue.h"
@@ -114,6 +116,12 @@ enum class EAutomationTestFlags
 	// and within another transaction that aborts. (The test will also execute non-transactionally.)
 	SupportsAutoRTFM = 0x00020000,
 
+	// Enables AutoRTFM instrumentation for the test function, but does not
+	// automatically execute the test within transactions. This is useful for
+	// tests that hold inner classes which need to be AutoRTFM-enabled - for
+	// example inner classes that override AutoRTFM-enabled virtual functions.
+	EnableAutoRTFM = 0x00040000,
+
 	//~ Priority of the test
 	// The highest priority possible. Showstopper/blocker.
 	CriticalPriority			= 0x00100000,
@@ -147,6 +155,47 @@ inline constexpr EAutomationTestFlags EAutomationTestFlags_HighPriorityAndAbove 
 inline constexpr EAutomationTestFlags EAutomationTestFlags_MediumPriorityAndAbove = EAutomationTestFlags::CriticalPriority | EAutomationTestFlags::HighPriority | EAutomationTestFlags::MediumPriority;
 inline constexpr EAutomationTestFlags EAutomationTestFlags_PriorityMask           = EAutomationTestFlags::CriticalPriority | EAutomationTestFlags::HighPriority | EAutomationTestFlags::MediumPriority | EAutomationTestFlags::LowPriority;
 inline constexpr EAutomationTestFlags EAutomationTestFlags_FilterMask             = EAutomationTestFlags::SmokeFilter | EAutomationTestFlags::EngineFilter | EAutomationTestFlags::ProductFilter | EAutomationTestFlags::PerfFilter | EAutomationTestFlags::StressFilter | EAutomationTestFlags::NegativeFilter;
+
+/**
+ * A mapping of a single automation test flag name to EAutomationTestFlags value.
+ */
+struct FAutomationTestFlagEntry
+{
+	FAnsiStringView Name;
+	EAutomationTestFlags Flag;
+};
+
+/**
+ * Table of all automation test flag names to EAutomationTestFlags values.
+ */
+inline constexpr FAutomationTestFlagEntry AutomationTestFlagEntries[] = {
+	{ANSITEXTVIEW("EditorContext"),          EAutomationTestFlags::EditorContext},
+	{ANSITEXTVIEW("ClientContext"),          EAutomationTestFlags::ClientContext},
+	{ANSITEXTVIEW("ServerContext"),          EAutomationTestFlags::ServerContext},
+	{ANSITEXTVIEW("CommandletContext"),      EAutomationTestFlags::CommandletContext},
+	{ANSITEXTVIEW("ProgramContext"),         EAutomationTestFlags::ProgramContext},
+	{ANSITEXTVIEW("SupportsAutoRTFM"),       EAutomationTestFlags::SupportsAutoRTFM},
+	{ANSITEXTVIEW("EnableAutoRTFM"),         EAutomationTestFlags::EnableAutoRTFM},
+	{ANSITEXTVIEW("ApplicationContextMask"), EAutomationTestFlags_ApplicationContextMask},
+	{ANSITEXTVIEW("NonNullRHI"),             EAutomationTestFlags::NonNullRHI},
+	{ANSITEXTVIEW("RequiresUser"),           EAutomationTestFlags::RequiresUser},
+	{ANSITEXTVIEW("FeatureMask"),            EAutomationTestFlags_FeatureMask},
+	{ANSITEXTVIEW("Disabled"),               EAutomationTestFlags::Disabled},
+	{ANSITEXTVIEW("CriticalPriority"),       EAutomationTestFlags::CriticalPriority},
+	{ANSITEXTVIEW("HighPriority"),           EAutomationTestFlags::HighPriority},
+	{ANSITEXTVIEW("HighPriorityAndAbove"),   EAutomationTestFlags_HighPriorityAndAbove},
+	{ANSITEXTVIEW("MediumPriority"),         EAutomationTestFlags::MediumPriority},
+	{ANSITEXTVIEW("MediumPriorityAndAbove"), EAutomationTestFlags_MediumPriorityAndAbove},
+	{ANSITEXTVIEW("LowPriority"),            EAutomationTestFlags::LowPriority},
+	{ANSITEXTVIEW("PriorityMask"),           EAutomationTestFlags_PriorityMask},
+	{ANSITEXTVIEW("SmokeFilter"),            EAutomationTestFlags::SmokeFilter},
+	{ANSITEXTVIEW("EngineFilter"),           EAutomationTestFlags::EngineFilter},
+	{ANSITEXTVIEW("ProductFilter"),          EAutomationTestFlags::ProductFilter},
+	{ANSITEXTVIEW("PerfFilter"),             EAutomationTestFlags::PerfFilter},
+	{ANSITEXTVIEW("StressFilter"),           EAutomationTestFlags::StressFilter},
+	{ANSITEXTVIEW("NegativeFilter"),         EAutomationTestFlags::NegativeFilter},
+	{ANSITEXTVIEW("FilterMask"),             EAutomationTestFlags_FilterMask},
+};
 
 CORE_API const TMap<FString, EAutomationTestFlags>& EAutomationTestFlags_GetTestFlagsMap();
 
@@ -460,6 +509,11 @@ public:
 		return NumParticipantsRequired;
 	}
 
+	/** Get the sort priority for dispatch ordering. Lower runs earlier. Default 0 and 0 means fall back to using names */
+	int32 GetSortPriority() const
+	{
+		return SortPriority;
+	}
 
 	/**
 	 * Set the display name of the child node.
@@ -479,6 +533,16 @@ public:
 	void SetNumParticipantsRequired( int32 NumRequired )
 	{
 		NumParticipantsRequired = NumRequired;
+	}
+
+	/**
+	 * Set the sort priority for dispatch ordering. Lower runs earlier.
+	 *
+	 * @Param InSortPriority - the new sort priority value
+	 */
+	void SetSortPriority( int32 InSortPriority )
+	{
+		SortPriority = InSortPriority;
 	}
 
 private:
@@ -516,6 +580,9 @@ private:
 
 	/** The number of devices which have been given this test to run */
 	uint32 NumDevicesCurrentlyRunningTest = 0;
+
+	/** Sort priority for dispatch ordering. Lower runs earlier. */
+	int32 SortPriority = 0;
 };
 
 
@@ -532,6 +599,33 @@ public:
 	 * Updates the current command and will only return TRUE when it has fulfilled its role (Load map has completed and wait time has expired)
 	 */
 	virtual bool Update() = 0;
+
+	/**
+	 * If true, ExecuteLatentCommands will continue processing commands at higher indices in the
+	 * queue rather than stalling on this command. This allows latent commands enqueued from
+	 * within this command's lambda (e.g. via ADD_LATENT_AUTOMATION_COMMAND inside a
+	 * LatentBeforeEach body) to run and ultimately fire the DoneDelegate, unblocking this command.
+	 *
+	 * Only FUntilDoneLatentCommand overrides this — its predicate runs on the game thread, so
+	 * it is safe for that predicate to enqueue further latent commands. FAsyncUntilDoneLatentCommand
+	 * does NOT override this: its predicate runs on a background thread and cannot safely enqueue
+	 * game-thread latent commands, so it blocks normally.
+	 */
+	virtual bool IsYielding() const { return false; }
+
+	/**
+	 * Called by ExecuteLatentCommands when a command is enqueued while this command's
+	 * Update() is executing. Yielding commands (e.g. FUntilDoneLatentCommand) use this
+	 * to track how many owned commands are still pending, so IsYielding() can return
+	 * false once they have all completed regardless of whether DoneDelegate was called.
+	 */
+	virtual void OnOwnedCommandEnqueued() { /* base class no-op */ }
+
+	/**
+	 * Called by ExecuteLatentCommands when a command that was enqueued by this command
+	 * completes and is removed from the queue. Paired with OnOwnedCommandEnqueued().
+	 */
+	virtual void OnOwnedCommandCompleted() { /* base class no-op */ }
 
 private:
 	/**
@@ -607,7 +701,7 @@ protected:
 /**
  * Simple abstract base class for networked, multi-participant tests
  */
-class IAutomationNetworkCommand : public TSharedFromThis<IAutomationNetworkCommand>
+class AUTORTFM_OVERRIDE_MAY_DISABLE IAutomationNetworkCommand : public TSharedFromThis<IAutomationNetworkCommand>
 {
 public:
 	/* virtual destructor */
@@ -942,6 +1036,30 @@ DECLARE_DELEGATE_OneParam(FBeforeTagMappingConfigSaved, const FString& /*ConfigP
 
 DECLARE_DELEGATE_OneParam(FAfterTagMappingConfigSaved, const FString& /*ConfigPath*/);
 
+/** Fires on the game thread when an IAutomationTestExecutor finishes a test. */
+DECLARE_DELEGATE_TwoParams(FOnExecutorTestComplete, const FString& /*FullTestPath*/, const FAutomationTestExecutionInfo& /*Results*/);
+
+/**
+ * Custom test executor that owns discovery and execution for a set of tests. Register
+ * via FAutomationTestFramework::RegisterExecutor. Executors drive their own async work.
+ * All methods are called on the game thread. Executor lifetime must exceed any in-flight
+ * flow — call Cleanup() before destruction.
+ */
+class IAutomationTestExecutor
+{
+public:
+	virtual ~IAutomationTestExecutor() = default;
+
+	/** Append tests owned by this executor. Must be stable across calls and must not mutate framework state. */
+	virtual void GetTests(TArray<FAutomationTestInfo>& OutTests) const = 0;
+
+	/** Run FullTestPath; invoke OnComplete exactly once when done. Only one call is active at a time. */
+	virtual void ExecuteTest(const FString& FullTestPath, FOnExecutorTestComplete OnComplete) = 0;
+
+	/** Release any state the executor is holding. Any in-flight OnComplete is abandoned. Executor stays reusable. */
+	virtual void Cleanup() = 0;
+};
+
 
 /** Class representing the main framework for running automation tests */
 class FAutomationTestFramework
@@ -1147,6 +1265,14 @@ public:
 	 * Dequeue all latent and network commands
 	 */
 	CORE_API void DequeueAllCommands();
+
+	/** Register an executor. Framework holds a weak ref; caller owns lifetime via TSharedRef. Idempotent.
+	 *  GetTests is called once at registration to build the dispatch map — register after the executor's
+	 *  test set is finalized, or re-register to refresh the cache. */
+	CORE_API void RegisterExecutor(TSharedRef<IAutomationTestExecutor> Executor);
+
+	/** Return the executor owning FullTestPath, or nullptr. Prunes expired weak refs on miss. */
+	CORE_API TSharedPtr<IAutomationTestExecutor> FindExecutorFor(const FString& FullTestPath);
 
 	/**
 	 * Whether there is no latent command in queue
@@ -1494,8 +1620,16 @@ private:
 	 */
 	TMap<FString, TSet<FString>> ImmutableTags;
 
-	/** Queue of deferred commands */
-	TQueue<TSharedPtr<IAutomationLatentCommand>, EQueueMode::SingleThreaded> LatentCommands;
+	/** Ordered list of latent commands to execute. Commands are normally appended via
+	 *  EnqueueLatentCommand. When called from within a running command, EnqueueLatentCommand
+	 *  inserts at PrependInsertionIndex instead, so new commands run before any already
+	 *  waiting — supporting correct FIFO ordering within a depth and LIFO ordering across
+	 *  depths (depth-N commands run before the remaining depth-(N-1) commands). */
+	TArray<TSharedPtr<IAutomationLatentCommand>> LatentCommands;
+
+	/** Insertion cursor. -1 = not executing a command (append mode).
+	 *  >= 0 = index at which the next EnqueueLatentCommand call will insert, then increment. */
+	int32 PrependInsertionIndex = -1;
 
 	/** Queue of deferred commands */
 	TQueue<TSharedPtr<IAutomationNetworkCommand>, EQueueMode::SingleThreaded> NetworkCommands;
@@ -1537,6 +1671,12 @@ private:
 
 	TMap<FString, FOnTestSectionEvent> OnEnteringTestSectionEvent;
 	TMap<FString, FOnTestSectionEvent> OnLeavingTestSectionEvent;
+
+	/** Registered executors — weak refs for GetTests queries during discovery */
+	TArray<TWeakPtr<IAutomationTestExecutor>> RegisteredExecutors;
+
+	/** Cached map: FullTestPath -> executor that owns it. Built from GetTests on registration. */
+	TMap<FString, TWeakPtr<IAutomationTestExecutor>> TestPathToExecutor;
 
 	/**
 	 * Evaluate whether a tag string matches the pattern string
@@ -1655,7 +1795,7 @@ public:
 	 *
 	 * @param	InError	Error message to add to this test
 	 */
-	CORE_API virtual void AddError( const FString& InError, int32 StackOffset = 0 );
+	AUTORTFM_OPEN CORE_API virtual void AddError( const FString& InError, int32 StackOffset = 0 );
 
 	/**
 	 * Adds an error message to this test if the condition is false
@@ -1664,35 +1804,35 @@ public:
 	 * @param   InError	   Error message to add to this test
 	 * @return	False if there was an error
 	 */
-	CORE_API virtual bool AddErrorIfFalse( bool bCondition, const FString& InError, int32 StackOffset = 0 );
+	AUTORTFM_OPEN CORE_API virtual bool AddErrorIfFalse( bool bCondition, const FString& InError, int32 StackOffset = 0 );
 
 	/**
 	 * Adds a warning to this test
 	 *
 	 * @param	InWarning	Warning message to add to this test
 	 */
-	CORE_API virtual void AddWarning( const FString& InWarning, int32 StackOffset = 0);
+	AUTORTFM_OPEN CORE_API virtual void AddWarning( const FString& InWarning, int32 StackOffset = 0);
 
 	/**
 	 * Adds a log item to this test
 	 *
 	 * @param	InLogItem	Log item to add to this test
 	 */
-	CORE_API virtual void AddInfo( const FString& InLogItem, int32 StackOffset = 0, bool bCaptureStack = false);
+	AUTORTFM_OPEN CORE_API virtual void AddInfo( const FString& InLogItem, int32 StackOffset = 0, bool bCaptureStack = false);
 
 	/**
 	 * Adds an automation event directly into the execution log.
 	 *
 	 * @param	InLogItem	Log item to add to this test
 	 */
-	CORE_API virtual void AddEvent(const FAutomationEvent& InEvent, int32 StackOffset = 0, bool bCaptureStack = false);
+	AUTORTFM_OPEN CORE_API virtual void AddEvent(const FAutomationEvent& InEvent, int32 StackOffset = 0, bool bCaptureStack = false);
 
 	/**
 	 * Adds a analytics string to parse later
 	 *
 	 * @param	InLogItem	Log item to add to this test
 	 */
-	CORE_API virtual void AddAnalyticsItem(const FString& InAnalyticsItem);
+	AUTORTFM_OPEN CORE_API virtual void AddAnalyticsItem(const FString& InAnalyticsItem);
 
 	/**
 	 * Adds a telemetry data point measurement
@@ -1701,7 +1841,7 @@ public:
 	 * @param	Measurement	Value to associate to the data point
 	 * @param	Context		optional context associated with the data point
 	 */
-	CORE_API virtual void AddTelemetryData(const FString& DataPoint, double Measurement, const FString& Context = TEXT(""));
+	AUTORTFM_OPEN CORE_API virtual void AddTelemetryData(const FString& DataPoint, double Measurement, const FString& Context = TEXT(""));
 
 	/**
 	 * Adds several telemetry data point measurements
@@ -1709,7 +1849,7 @@ public:
 	 * @param	ValuePairs	value pair of Name and Measurement of several Data points
 	 * @param	Context		optional context associated with the data point
 	 */
-	CORE_API virtual void AddTelemetryData(const TMap<FString, double>& ValuePairs, const FString& Context = TEXT(""));
+	AUTORTFM_OPEN CORE_API virtual void AddTelemetryData(const TMap<FString, double>& ValuePairs, const FString& Context = TEXT(""));
 
 	/**
 	 * Set telemetry storage name
@@ -2446,6 +2586,7 @@ public:
 	 * @see TestNull
 	 */
 	template<typename ValueType>
+	UE_RETURN_TRUE_IMPLIES_NON_NULL(Pointer)
 	inline bool TestNotNull(const TCHAR* What, const ValueType* Pointer)
 	{
 		if (Pointer == nullptr)
@@ -2456,7 +2597,9 @@ public:
 		return true;
 	}
 
-	template<typename ValueType> bool TestNotNull(const FString& What, const ValueType* Pointer)
+	template<typename ValueType>
+	UE_RETURN_TRUE_IMPLIES_NON_NULL(Pointer)
+	bool TestNotNull(const FString& What, const ValueType* Pointer)
 	{
 		return TestNotNull(*What, Pointer);
 	}
@@ -2650,13 +2793,38 @@ protected:
 	 * @param Parameters - Parameter list for the test (but it will be empty for simple tests)
 	 * @return TRUE if the test was run successfully; FALSE otherwise
 	 */
-	virtual bool RunTest(const FString& Parameters)=0;
+	AUTORTFM_OVERRIDE_MAY_DISABLE virtual bool RunTest(const FString& Parameters)=0;
 
 	/** Sets the parameter context of the test. */
 	virtual void SetTestContext(FString Context) { TestParameterContext = Context; }
 
 	/** Extracts a combined EAutomationTestFlags value from a string representation using tag notation "[Filter_1]...[Filter_n][Tag_1]...[Tag_m]" */
+	UE_DEPRECATED(5.9, "Use ParseFlags instead.")
 	CORE_API EAutomationTestFlags ExtractAutomationTestFlags(FString InTagNotation);
+
+	/** static and constexpr form of ExtractAutomationTestFlags() that takes a FAnsiStringView */
+	static constexpr EAutomationTestFlags ParseFlags(FAnsiStringView InTagNotation)
+	{
+		EAutomationTestFlags Result = EAutomationTestFlags::None;
+		int32 Pos = 0;
+		while (Pos < InTagNotation.Len())
+		{
+			int32 Open = AnsiStringViewFind(InTagNotation, '[', Pos);
+			if (Open == INDEX_NONE)
+			{
+				break;
+			}
+			int32 Close = AnsiStringViewFind(InTagNotation, ']', Open + 1);
+			if (Close == INDEX_NONE)
+			{
+				break;
+			}
+			FAnsiStringView Tag(InTagNotation.GetData() + Open + 1, Close - Open - 1);
+			Result |= LookupAutomationTestFlag(Tag);
+			Pos = Close + 1;
+		}
+		return Result;
+	}
 
 protected:
 
@@ -2696,6 +2864,66 @@ private:
 	 * @param	bSuccessful	true to mark the test successful, false to mark the test as failed
 	 */
 	CORE_API void InternalSetSuccessState(bool bSuccessful);
+
+	// AnsiStringViewFind() and AnsiStringViewEquals() exist because
+	// FAnsiStringView::Find() and FAnsiStringView::Equals() are not constexpr,
+	// and these are used by the constexpr ParseFlags() function.
+	// They can be removed once FAnsiStringView has been made more constexpr-friendly.
+
+	/**
+	 * Constexpr single-char find.
+	 * Returns INDEX_NONE if not found.
+	 */
+	static constexpr int32 AnsiStringViewFind(FAnsiStringView Str, ANSICHAR Ch, int32 StartPos)
+	{
+		const ANSICHAR* Data = Str.GetData();
+		for (int32 I = StartPos; I < Str.Len(); ++I)
+		{
+			if (Data[I] == Ch)
+			{
+				return I;
+			}
+		}
+		return INDEX_NONE;
+	}
+
+	/**
+	 * Constexpr character-by-character equality.
+	 * Returns true if the two string views are equal, false otherwise.
+	 */
+	static constexpr bool AnsiStringViewEquals(FAnsiStringView A, FAnsiStringView B)
+	{
+		if (A.Len() != B.Len())
+		{
+			return false;
+		}
+		const ANSICHAR* AData = A.GetData();
+		const ANSICHAR* BData = B.GetData();
+		for (int32 I = 0; I < A.Len(); ++I)
+		{
+			if (AData[I] != BData[I])
+			{
+				return false;
+			}
+		}
+		return true;
+	}
+
+	/**
+	 * Looks up a single tag name.
+	 * Returns None for unrecognized tags.
+	 */
+	static constexpr EAutomationTestFlags LookupAutomationTestFlag(FAnsiStringView Tag)
+	{
+		for (const FAutomationTestFlagEntry& Entry : AutomationTestFlagEntries)
+		{
+			if (AnsiStringViewEquals(Entry.Name, Tag))
+			{
+				return Entry.Flag;
+			}
+		}
+		return EAutomationTestFlags::None;
+	}
 
 	/**
 	 * Returns a string description of the value stored in the passed string view in a form suitable for error messages.
@@ -2896,7 +3124,7 @@ private:
 
 DECLARE_DELEGATE(FDoneDelegate);
 
-class FAutomationSpecBase 
+class FAutomationSpecBase
 	: public FAutomationTestBase
 	, public TSharedFromThis<FAutomationSpecBase>
 {
@@ -2946,6 +3174,11 @@ private:
 
 		virtual ~FUntilDoneLatentCommand() = default;
 
+		virtual bool IsYielding() const override { return bIsRunning && !bDone && PendingOwnedCommandCount > 0; }
+
+		virtual void OnOwnedCommandEnqueued() override { ++PendingOwnedCommandCount; }
+		virtual void OnOwnedCommandCompleted() override { if (PendingOwnedCommandCount > 0) { --PendingOwnedCommandCount; } }
+
 		virtual bool Update() override
 		{
 			if (!bIsRunning)
@@ -2959,6 +3192,12 @@ private:
 				bIsRunning = true;
 				StartedRunning = FDateTime::UtcNow();
 				Predicate(FDoneDelegate::CreateSP(this, &FUntilDoneLatentCommand::Done));
+				// PendingOwnedCommandCount is incremented by ExecuteLatentCommands via
+				// OnOwnedCommandEnqueued() for each command inserted during this Update()
+				// call. It is decremented via OnOwnedCommandCompleted() each time one of
+				// those commands finishes. IsYielding() returns true only while the count
+				// is > 0, so the loop never advances past AfterEach once all owned
+				// commands have run regardless of whether DoneDelegate was called.
 			}
 
 			if (bDone)
@@ -2991,6 +3230,7 @@ private:
 			// Reset the done for the next potential run of this command
 			bDone = false;
 			bIsRunning = false;
+			PendingOwnedCommandCount = 0;
 		}
 
 	private:
@@ -3003,6 +3243,12 @@ private:
 		bool bIsRunning;
 		FDateTime StartedRunning;
 		FThreadSafeBool bDone;
+		// Incremented by ExecuteLatentCommands (via OnOwnedCommandEnqueued) for each
+		// command this instance enqueued during its predicate. Decremented (via
+		// OnOwnedCommandCompleted) when each such command finishes. IsYielding()
+		// returns true only while this is > 0, ensuring the loop never skips past
+		// AfterEach once all owned commands have run.
+		int32 PendingOwnedCommandCount = 0;
 	};
 
 	class FAsyncUntilDoneLatentCommand : public IAutomationLatentCommand
@@ -3176,6 +3422,7 @@ private:
 		FString Id;
 		FString Filename;
 		int32 LineNumber;
+		FString Tags;
 		TSharedRef<IAutomationLatentCommand> Command;
 
 		FSpecIt(FString InDescription, FString InId, FString InFilename, int32 InLineNumber, TSharedRef<IAutomationLatentCommand> InCommand)
@@ -3192,12 +3439,18 @@ private:
 	public:
 
 		FString Description;
+		FString Tags;
 
 		TArray<TSharedRef<IAutomationLatentCommand>> BeforeEach;
 		TArray<TSharedRef<FSpecIt>> It;
 		TArray<TSharedRef<IAutomationLatentCommand>> AfterEach;
 
 		TArray<TSharedRef<FSpecDefinitionScope>> Children;
+
+		// Empty unless BeforeAll()/AfterAll() was called on this scope, which keeps the feature
+		// a no-op everywhere else.
+		TArray<TFunction<void()>> BeforeAll;
+		TArray<TFunction<void()>> AfterAll;
 	};
 
 	struct FSpec
@@ -3213,14 +3466,20 @@ private:
 
 public:
 
-	FAutomationSpecBase(const FString& InName, const bool bInComplexTask)
+	FAutomationSpecBase(const FString& InName, const bool bInComplexTask, const FString& InSpecClassTags = TEXT(""))
 		: FAutomationTestBase(InName, bInComplexTask)
 		, DefaultTimeout(FTimespan::FromSeconds(30))
 		, bEnableSkipIfError(true)
+		, SpecClassTags(InSpecClassTags)
 		, RootDefinitionScope(MakeShareable(new FSpecDefinitionScope()))
 		, bHasBeenDefined(false)
 	{
 		DefinitionScopeStack.Push(RootDefinitionScope.ToSharedRef());
+	}
+
+	virtual ~FAutomationSpecBase() override
+	{
+		UnbindAllHooks();
 	}
 
 	virtual bool RunTest(const FString& InParameters) override
@@ -3323,7 +3582,7 @@ public:
 		//disabled
 	}
 
-	void Describe(const TArray<FString> InDescriptions, TFunction<void(int32 /*Iteration*/)> DoWork)
+	void Describe(const TArray<FString> InDescriptions, TFunction<void(int32 /*Iteration*/)> DoWork, const FString& InTags = TEXT(""))
 	{
 		LLM_SCOPE_BYNAME(TEXT("AutomationTest/Framework"));
 
@@ -3332,15 +3591,25 @@ public:
 			const TSharedRef<FSpecDefinitionScope> ParentScope = DefinitionScopeStack.Last();
 			const TSharedRef<FSpecDefinitionScope> NewScope = MakeShareable(new FSpecDefinitionScope());
 			NewScope->Description = InDescriptions[It];
+			NewScope->Tags = InTags;
 			ParentScope->Children.Push(NewScope);
 
 			DefinitionScopeStack.Push(NewScope);
 			PushDescription(InDescriptions[It]);
 			DoWork(It);
+
+			// A scope without BeforeAll/AfterAll costs just these two Num() reads, no call. A
+			// pruned scope (no executable Its) shouldn't bind either - nothing would reach it.
+			const bool bScopeIsEmpty = NewScope->It.Num() == 0 && NewScope->Children.Num() == 0;
+			if (!bScopeIsEmpty && (NewScope->BeforeAll.Num() > 0 || NewScope->AfterAll.Num() > 0))
+			{
+				BindAllHooks(NewScope);
+			}
+
 			PopDescription(InDescriptions[It]);
 			DefinitionScopeStack.Pop();
 
-			if (NewScope->It.Num() == 0 && NewScope->Children.Num() == 0)
+			if (bScopeIsEmpty)
 			{
 				ParentScope->Children.Remove(NewScope);
 			}
@@ -3350,6 +3619,11 @@ public:
 	void Describe(const FString& InDescription, TFunction<void()> DoWork)
 	{
 		Describe({InDescription}, [DoWork](int32){DoWork();});
+	}
+
+	void Describe(const FString& InDescription, const FString& InTags, TFunction<void()> DoWork)
+	{
+		Describe({InDescription}, [DoWork](int32){ DoWork(); }, InTags);
 	}
 
 	void xIt(const FString& InDescription, TFunction<void()> DoWork)
@@ -3447,6 +3721,83 @@ public:
 
 		PushDescription(InDescription);
 		CurrentScope->It.Push(MakeShareable(new FSpecIt(GetDescription(), GetId(), Location.GetFileName(), Location.GetLine(), MakeShareable(new FAsyncUntilDoneLatentCommand(this, Execution, DoWork, Timeout, bEnableSkipIfError)))));
+		PopDescription(InDescription);
+	}
+
+	void It(const FString& InDescription, const FString& InTags, TFunction<void()> DoWork, UE::FSourceLocation Location = UE::FSourceLocation::Current())
+	{
+		const TSharedRef<FSpecDefinitionScope> CurrentScope = DefinitionScopeStack.Last();
+
+		PushDescription(InDescription);
+		TSharedRef<FSpecIt> NewIt = MakeShareable(new FSpecIt(GetDescription(), GetId(), Location.GetFileName(), Location.GetLine(), MakeShareable(new FSingleExecuteLatentCommand(this, DoWork, bEnableSkipIfError))));
+		NewIt->Tags = InTags;
+		CurrentScope->It.Push(NewIt);
+		PopDescription(InDescription);
+	}
+
+	void It(const FString& InDescription, const FString& InTags, EAsyncExecution Execution, TFunction<void()> DoWork, UE::FSourceLocation Location = UE::FSourceLocation::Current())
+	{
+		const TSharedRef<FSpecDefinitionScope> CurrentScope = DefinitionScopeStack.Last();
+
+		PushDescription(InDescription);
+		TSharedRef<FSpecIt> NewIt = MakeShareable(new FSpecIt(GetDescription(), GetId(), Location.GetFileName(), Location.GetLine(), MakeShareable(new FAsyncLatentCommand(this, Execution, DoWork, DefaultTimeout, bEnableSkipIfError))));
+		NewIt->Tags = InTags;
+		CurrentScope->It.Push(NewIt);
+		PopDescription(InDescription);
+	}
+
+	void It(const FString& InDescription, const FString& InTags, EAsyncExecution Execution, const FTimespan& Timeout, TFunction<void()> DoWork, UE::FSourceLocation Location = UE::FSourceLocation::Current())
+	{
+		const TSharedRef<FSpecDefinitionScope> CurrentScope = DefinitionScopeStack.Last();
+
+		PushDescription(InDescription);
+		TSharedRef<FSpecIt> NewIt = MakeShareable(new FSpecIt(GetDescription(), GetId(), Location.GetFileName(), Location.GetLine(), MakeShareable(new FAsyncLatentCommand(this, Execution, DoWork, Timeout, bEnableSkipIfError))));
+		NewIt->Tags = InTags;
+		CurrentScope->It.Push(NewIt);
+		PopDescription(InDescription);
+	}
+
+	void LatentIt(const FString& InDescription, const FString& InTags, TFunction<void(const FDoneDelegate&)> DoWork, UE::FSourceLocation Location = UE::FSourceLocation::Current())
+	{
+		const TSharedRef<FSpecDefinitionScope> CurrentScope = DefinitionScopeStack.Last();
+
+		PushDescription(InDescription);
+		TSharedRef<FSpecIt> NewIt = MakeShareable(new FSpecIt(GetDescription(), GetId(), Location.GetFileName(), Location.GetLine(), MakeShareable(new FUntilDoneLatentCommand(this, DoWork, DefaultTimeout, bEnableSkipIfError))));
+		NewIt->Tags = InTags;
+		CurrentScope->It.Push(NewIt);
+		PopDescription(InDescription);
+	}
+
+	void LatentIt(const FString& InDescription, const FString& InTags, const FTimespan& Timeout, TFunction<void(const FDoneDelegate&)> DoWork, UE::FSourceLocation Location = UE::FSourceLocation::Current())
+	{
+		const TSharedRef<FSpecDefinitionScope> CurrentScope = DefinitionScopeStack.Last();
+
+		PushDescription(InDescription);
+		TSharedRef<FSpecIt> NewIt = MakeShareable(new FSpecIt(GetDescription(), GetId(), Location.GetFileName(), Location.GetLine(), MakeShareable(new FUntilDoneLatentCommand(this, DoWork, Timeout, bEnableSkipIfError))));
+		NewIt->Tags = InTags;
+		CurrentScope->It.Push(NewIt);
+		PopDescription(InDescription);
+	}
+
+	void LatentIt(const FString& InDescription, const FString& InTags, EAsyncExecution Execution, TFunction<void(const FDoneDelegate&)> DoWork, UE::FSourceLocation Location = UE::FSourceLocation::Current())
+	{
+		const TSharedRef<FSpecDefinitionScope> CurrentScope = DefinitionScopeStack.Last();
+
+		PushDescription(InDescription);
+		TSharedRef<FSpecIt> NewIt = MakeShareable(new FSpecIt(GetDescription(), GetId(), Location.GetFileName(), Location.GetLine(), MakeShareable(new FAsyncUntilDoneLatentCommand(this, Execution, DoWork, DefaultTimeout, bEnableSkipIfError))));
+		NewIt->Tags = InTags;
+		CurrentScope->It.Push(NewIt);
+		PopDescription(InDescription);
+	}
+
+	void LatentIt(const FString& InDescription, const FString& InTags, EAsyncExecution Execution, const FTimespan& Timeout, TFunction<void(const FDoneDelegate&)> DoWork, UE::FSourceLocation Location = UE::FSourceLocation::Current())
+	{
+		const TSharedRef<FSpecDefinitionScope> CurrentScope = DefinitionScopeStack.Last();
+
+		PushDescription(InDescription);
+		TSharedRef<FSpecIt> NewIt = MakeShareable(new FSpecIt(GetDescription(), GetId(), Location.GetFileName(), Location.GetLine(), MakeShareable(new FAsyncUntilDoneLatentCommand(this, Execution, DoWork, Timeout, bEnableSkipIfError))));
+		NewIt->Tags = InTags;
+		CurrentScope->It.Push(NewIt);
 		PopDescription(InDescription);
 	}
 
@@ -3604,6 +3955,20 @@ public:
 		CurrentScope->AfterEach.Push(MakeShareable(new FAsyncUntilDoneLatentCommand(this, Execution, DoWork, Timeout)));
 	}
 
+	/** Like BeforeEach, but once per scope - on whichever covered It runs first. */
+	void BeforeAll(TFunction<void()> DoWork)
+	{
+		const TSharedRef<FSpecDefinitionScope> CurrentScope = DefinitionScopeStack.Last();
+		CurrentScope->BeforeAll.Push(MoveTemp(DoWork));
+	}
+
+	/** Like AfterEach, but once per scope, after every enabled It it covers finishes. */
+	void AfterAll(TFunction<void()> DoWork)
+	{
+		const TSharedRef<FSpecDefinitionScope> CurrentScope = DefinitionScopeStack.Last();
+		CurrentScope->AfterAll.Push(MoveTemp(DoWork));
+	}
+
 protected:
 
 	/* The timespan for how long a block should be allowed to execute before giving up and failing the test */
@@ -3621,15 +3986,101 @@ protected:
 		}
 	}
 
-	virtual void Define() = 0;
+	AUTORTFM_OVERRIDE_MAY_DISABLE virtual void Define() = 0;
+
+private:
+
+	/** Binds Scope's BeforeAll/AfterAll to the named test section the real dispatch loop
+	 *  already tracks. Callers must confirm Scope has such work before calling. */
+	void BindAllHooks(const TSharedRef<FSpecDefinitionScope>& Scope)
+	{
+		// An empty Description contributes nothing to the section path, silently colliding with
+		// an ancestor's section - only the true root is allowed to have none of its own. Skip
+		// rather than bind at the wrong granularity.
+		if (!ensureMsgf(&Scope.Get() == RootDefinitionScope.Get() || !Scope->Description.IsEmpty(),
+			TEXT("BeforeAll/AfterAll on a Describe with an empty description collapses into its ")
+			TEXT("parent's section - skipping rather than firing at the wrong granularity.")))
+		{
+			return;
+		}
+
+		// Root-level BeforeAll/AfterAll has no Description pushed for it - its section is just
+		// the spec class's own beautified name.
+		const FString ScopeDescription = GetDescription();
+		const FString SectionName = ScopeDescription.IsEmpty() ? GetBeautifiedTestName() : GetBeautifiedTestName() + TEXT(".") + ScopeDescription;
+
+		// Binding anyway would alias this scope's fixtures with whichever other scope already
+		// claimed this section - skip rather than let both fire for each other's Its.
+		if (!ensureMsgf(!BoundSectionNames.Contains(SectionName),
+			TEXT("Another scope already bound BeforeAll/AfterAll to section \"%s\" - skipping this ")
+			TEXT("one rather than aliasing its fixtures with the other scope's."), *SectionName))
+		{
+			return;
+		}
+		BoundSectionNames.Add(SectionName);
+
+		if (Scope->BeforeAll.Num() > 0)
+		{
+			const TArray<TFunction<void()>> Work = Scope->BeforeAll;
+			const FDelegateHandle Handle = FAutomationTestFramework::Get().GetOnEnteringTestSection(SectionName).AddLambda([Work](const FString&)
+			{
+				for (const TFunction<void()>& DoWork : Work)
+				{
+					DoWork();
+				}
+			});
+			EnteringHandles.Add(TPair<FString, FDelegateHandle>(SectionName, Handle));
+		}
+
+		if (Scope->AfterAll.Num() > 0)
+		{
+			const TArray<TFunction<void()>> Work = Scope->AfterAll;
+			const FDelegateHandle Handle = FAutomationTestFramework::Get().GetOnLeavingTestSection(SectionName).AddLambda([Work](const FString&)
+			{
+				for (int32 Index = Work.Num() - 1; Index >= 0; --Index)
+				{
+					Work[Index]();
+				}
+			});
+			LeavingHandles.Add(TPair<FString, FDelegateHandle>(SectionName, Handle));
+		}
+	}
+
+	/** Unbinds every hook BindAllHooks registered for this instance. */
+	void UnbindAllHooks()
+	{
+		FAutomationTestFramework& Framework = FAutomationTestFramework::Get();
+		for (const TPair<FString, FDelegateHandle>& NameAndHandle : EnteringHandles)
+		{
+			Framework.GetOnEnteringTestSection(NameAndHandle.Key).Remove(NameAndHandle.Value);
+		}
+		for (const TPair<FString, FDelegateHandle>& NameAndHandle : LeavingHandles)
+		{
+			Framework.GetOnLeavingTestSection(NameAndHandle.Key).Remove(NameAndHandle.Value);
+		}
+		EnteringHandles.Empty();
+		LeavingHandles.Empty();
+		BoundSectionNames.Empty();
+	}
+
+protected:
 
 	void PostDefine()
 	{
+		// Root-level BeforeAll/AfterAll never goes through Describe(), so it's bound here
+		// instead, guarded the same way: no hooks, or nothing to cover, means no dead registration.
+		if ((RootDefinitionScope->BeforeAll.Num() > 0 || RootDefinitionScope->AfterAll.Num() > 0)
+			&& (RootDefinitionScope->It.Num() > 0 || RootDefinitionScope->Children.Num() > 0))
+		{
+			BindAllHooks(RootDefinitionScope.ToSharedRef());
+		}
+
 		TArray<TSharedRef<FSpecDefinitionScope>> Stack;
 		Stack.Push(RootDefinitionScope.ToSharedRef());
 
 		TArray<TSharedRef<IAutomationLatentCommand>> BeforeEach;
 		TArray<TSharedRef<IAutomationLatentCommand>> AfterEach;
+		TArray<FString> AccumulatedScopeTags;
 
 		while (Stack.Num() > 0)
 		{
@@ -3637,6 +4088,7 @@ protected:
 
 			BeforeEach.Append(Scope->BeforeEach);
 			AfterEach.Append(Scope->AfterEach); // iterate in reverse
+			AccumulatedScopeTags.Add(Scope->Tags);
 
 			for (int32 ItIndex = 0; ItIndex < Scope->It.Num(); ItIndex++)
 			{
@@ -3647,6 +4099,7 @@ protected:
 				Spec->Description = It->Description;
 				Spec->Filename = It->Filename;
 				Spec->LineNumber = It->LineNumber;
+
 				Spec->Commands.Append(BeforeEach);
 				Spec->Commands.Add(It->Command);
 
@@ -3657,6 +4110,17 @@ protected:
 
 				check(!IdToSpecMap.Contains(Spec->Id));
 				IdToSpecMap.Add(Spec->Id, Spec);
+
+				FString CombinedTags = SpecClassTags;
+				for (const FString& ScopeTag : AccumulatedScopeTags)
+				{
+					CombinedTags += ScopeTag;
+				}
+				CombinedTags += It->Tags;
+				if (!CombinedTags.IsEmpty())
+				{
+					FAutomationTestFramework::Get().RegisterAutomationTestTags(Spec->Id, CombinedTags);
+				}
 			}
 			Scope->It.Empty();
 
@@ -3680,6 +4144,8 @@ protected:
 					{
 						AfterEach.RemoveAt(AfterEach.Num() - PoppedScope->AfterEach.Num(), PoppedScope->AfterEach.Num());
 					}
+
+					AccumulatedScopeTags.Pop();
 				}
 			}
 		}
@@ -3696,6 +4162,7 @@ protected:
 		RootDefinitionScope.Reset();
 		DefinitionScopeStack.Empty();
 		bHasBeenDefined = false;
+		UnbindAllHooks();
 
 		RootDefinitionScope = MakeShareable(new FSpecDefinitionScope());
 		DefinitionScopeStack.Push(RootDefinitionScope.ToSharedRef());
@@ -3781,12 +4248,23 @@ private:
 		return CompleteId;
 	}
 
+protected:
+	FString SpecClassTags;
+
 private:
 	TArray<FString> Description;
 	TMap<FString, TSharedRef<FSpec>> IdToSpecMap;
 	TSharedPtr<FSpecDefinitionScope> RootDefinitionScope;
 	TArray<TSharedRef<FSpecDefinitionScope>> DefinitionScopeStack;
 	bool bHasBeenDefined;
+
+	// Every GetOnEnteringTestSection()/GetOnLeavingTestSection() hook this instance has bound,
+	// for UnbindAllHooks to remove by name.
+	TArray<TPair<FString, FDelegateHandle>> EnteringHandles;
+	TArray<TPair<FString, FDelegateHandle>> LeavingHandles;
+
+	// Section names already bound this pass, so BindAllHooks can catch two scopes aliasing.
+	TSet<FString> BoundSectionNames;
 };
 
 
@@ -4144,7 +4622,7 @@ public: \
 			OutBeautifiedNames.Add(PrettyName); \
 			OutTestCommands.Add(FString()); \
 		} \
-		AUTORTFM_DISABLE_IF(!EnumHasAnyFlags(TFlags, EAutomationTestFlags::SupportsAutoRTFM)) \
+		AUTORTFM_DISABLE_IF(!EnumHasAnyFlags(TFlags, EAutomationTestFlags::SupportsAutoRTFM | EAutomationTestFlags::EnableAutoRTFM)) \
 		virtual bool RunTest(const FString& Parameters) override; \
 		virtual FString GetBeautifiedTestName() const override { return PrettyName; } \
 	};
@@ -4173,7 +4651,7 @@ public: \
 		virtual int32 GetTestSourceFileLine() const override { return LineNumber; } \
 	protected: \
 		virtual void GetTests(TArray<FString>& OutBeautifiedNames, TArray <FString>& OutTestCommands) const override; \
-		AUTORTFM_DISABLE_IF(!EnumHasAnyFlags(TFlags, EAutomationTestFlags::SupportsAutoRTFM)) \
+		AUTORTFM_DISABLE_IF(!EnumHasAnyFlags(TFlags, EAutomationTestFlags::SupportsAutoRTFM | EAutomationTestFlags::EnableAutoRTFM)) \
 		virtual bool RunTest(const FString& Parameters) override; \
 		virtual FString GetBeautifiedTestName() const override { return PrettyName; } \
 	};
@@ -4203,7 +4681,7 @@ public: \
 			OutBeautifiedNames.Add(PrettyName); \
 			OutTestCommands.Add(FString()); \
 		} \
-		AUTORTFM_DISABLE_IF(!EnumHasAnyFlags(TFlags, EAutomationTestFlags::SupportsAutoRTFM)) \
+		AUTORTFM_DISABLE_IF(!EnumHasAnyFlags(TFlags, EAutomationTestFlags::SupportsAutoRTFM | EAutomationTestFlags::EnableAutoRTFM)) \
 		virtual bool RunTest(const FString& Parameters) override; \
 		virtual FString GetBeautifiedTestName() const override { return PrettyName; } \
 	};
@@ -4229,7 +4707,7 @@ public: \
 		virtual FString GetTestSourceFileName() const override { return FileName; } \
 		virtual int32 GetTestSourceFileLine() const override { return LineNumber; } \
 	protected: \
-		AUTORTFM_DISABLE_IF(!EnumHasAnyFlags(TFlags, EAutomationTestFlags::SupportsAutoRTFM)) \
+		AUTORTFM_DISABLE_IF(!EnumHasAnyFlags(TFlags, EAutomationTestFlags::SupportsAutoRTFM | EAutomationTestFlags::EnableAutoRTFM)) \
 		virtual bool RunTest(const FString& Parameters) override; \
 		virtual FString GetBeautifiedTestName() const override { return PrettyName; } \
 	private: \
@@ -4263,8 +4741,8 @@ public: \
 		virtual void Define() override; \
 	};
 
-#define BEGIN_DEFINE_SPEC_PRIVATE( TClass, PrettyName, TFlags, FileName, LineNumber ) \
-	class AUTORTFM_DISABLE_IF(!EnumHasAnyFlags(TFlags, EAutomationTestFlags::SupportsAutoRTFM)) TClass : public FAutomationSpecBase \
+#define BEGIN_DEFINE_SPEC_PRIVATE( TClass, PrettyName, TFlags, FileName, LineNumber, ... ) \
+	class TClass : public FAutomationSpecBase \
 	{ \
 	public: \
 		TClass( const FString& InName ) \
@@ -4277,6 +4755,7 @@ public: \
 							!!(((TFlags) & EAutomationTestFlags_FilterMask) == EAutomationTestFlags::StressFilter) || \
 							!!(((TFlags) & EAutomationTestFlags_FilterMask) == EAutomationTestFlags::NegativeFilter), \
 							"All AutomationTests must have exactly 1 filter type specified.  See AutomationTest.h."); \
+			__VA_OPT__(SpecClassTags = TEXT(__VA_ARGS__);) \
 		} \
 		virtual EAutomationTestFlags GetTestFlags() const override { return TFlags; } \
 		using FAutomationSpecBase::GetTestSourceFileName; \
@@ -4285,6 +4764,7 @@ public: \
 		virtual int32 GetTestSourceFileLine() const override { return LineNumber; } \
 	protected: \
 		virtual FString GetBeautifiedTestName() const override { return PrettyName; } \
+		AUTORTFM_DISABLE_IF(!EnumHasAnyFlags(TFlags, EAutomationTestFlags::SupportsAutoRTFM | EAutomationTestFlags::EnableAutoRTFM)) \
 		virtual void Define() override;
 
 #define REGISTER_SIMPLE_AUTOMATION_TEST_TAGS( TClass, PrettyName, TagsString ) \
@@ -4343,8 +4823,8 @@ public: \
 			TClass TClass##AutomationSpecInstance( TEXT(#TClass) );\
 		}
 
-	#define BEGIN_DEFINE_SPEC( TClass, PrettyName, TFlags ) \
-		BEGIN_DEFINE_SPEC_PRIVATE(TClass, PrettyName, TFlags, __FILE__, __LINE__) 
+	#define BEGIN_DEFINE_SPEC( TClass, PrettyName, TFlags, ... ) \
+		BEGIN_DEFINE_SPEC_PRIVATE(TClass, PrettyName, TFlags, __FILE__, __LINE__, ##__VA_ARGS__)
 
 	#define END_DEFINE_SPEC( TClass ) \
 		};\
@@ -4379,8 +4859,8 @@ public: \
 		IMPLEMENT_BDD_AUTOMATION_TEST_PRIVATE(TClass, PrettyName, TFlags, __FILE__, __LINE__)
 	#define DEFINE_SPEC(TClass, PrettyName, TFlags) \
 		DEFINE_SPEC_PRIVATE(TClass, PrettyName, TFlags, __FILE__, __LINE__)
-	#define BEGIN_DEFINE_SPEC(TClass, PrettyName, TFlags) \
-		BEGIN_DEFINE_SPEC_PRIVATE(TClass, PrettyName, TFlags, __FILE__, __LINE__)
+	#define BEGIN_DEFINE_SPEC(TClass, PrettyName, TFlags, ...) \
+		BEGIN_DEFINE_SPEC_PRIVATE(TClass, PrettyName, TFlags, __FILE__, __LINE__, ##__VA_ARGS__)
 	#define END_DEFINE_SPEC(TClass) \
 		}; \
 

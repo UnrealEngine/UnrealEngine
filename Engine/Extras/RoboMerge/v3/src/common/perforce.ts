@@ -1,14 +1,17 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 import { execFile, ExecFileOptions } from 'child_process';
 import * as fs from 'fs';
 import * as path from 'path';
 // should really separate out RM-specific operations, but no real gain at the moment
 import { isUserAKnownBot, isUserSlackGroup, postToRobomergeAlerts } from '../robo/notifications';
 import { roboAnalytics } from '../robo/roboanalytics';
-import { ContextualLogger, NpmLogLevel } from './logger';
+import { ContextualLogger, NpmLogLevel, sanitizeError } from './logger';
 import { Vault } from '../robo/vault'
 import { VersionReader } from './version';
 import { makeRegexFromPerforcePath } from './p4util';
+import { allSettledOrThrow } from './helper';
+import { buildViewMapper, P4ViewMapper } from './p4-view-mapper';
 
 type Type = 'string' | 'integer' | 'boolean'
 
@@ -85,7 +88,7 @@ export interface ExclusiveFileDetails {
 	client: string
 }
 
-interface DescribeEntry {
+export interface DescribeEntry {
 	depotFile: string
 	action: string
 	rev: number
@@ -99,6 +102,7 @@ export interface DescribeResult {
 	path: string
 	entries: DescribeEntry[]
 	date: Date | null
+	changeType?: string // 'public' or 'restricted', as p4 describe reports it
 }
 
 export interface EdgeServer {
@@ -219,6 +223,17 @@ class CommandRecord {
 }
 
 
+export interface IntegratedRecord {
+	change: number
+	how: string
+	toFile: string
+	fromFile: string
+	startFromRev: string
+	endFromRev: string
+	startToRev: string
+	endToRev: string
+}
+
 export interface Change {
 	// from Perforce (ztag)
 	change: number;
@@ -232,12 +247,15 @@ export interface Change {
 	isUserRequest?: boolean;
 	ignoreExcludedAuthors?: boolean
 	forceCreateAShelf?: boolean
+	skipAfterShelf?: boolean // 'Shelve & Skip': once the shelf is successfully created, skip the conflicting CL and unblock the edge
 	sendNoShelfNotification?: boolean // Used for requesting stomps for internal RM usage, such as stomp changes
 	commandOverride?: string
 	accumulateCommandOverride?: boolean
 
 	// Stomp Changes support
 	forceStompChanges?: boolean
+	forceApproved?: boolean
+	resolverShelf?: { cl: number, resolvedBy: string, description?: string } // submit_shelf: submit this shelf as the merge
 	additionalDescriptionText?: string // Used for '#fyi' string to notify stomped authors
 }
 
@@ -281,6 +299,8 @@ interface ExecOpts {
 	numRetries?: number
 	trace?: boolean
 	serverAddress?: string
+	// Kill the p4 process if it runs longer than this
+	timeoutMs?: number
 }
 
 interface ExecZtagOpts extends ExecOpts {
@@ -308,14 +328,30 @@ export interface EditChangeOpts {
 
 export interface IntegrateOpts {
 	edgeServerAddress?: string
-	virtual?: boolean
 	nullMerge?: boolean
+	changelist?: number	// destination CL the opened files go into; omit for a preview (-n opens nothing)
+	maxFiles?: number	// -m: stop after this many files (with preview, a cheap "does anything map" probe)
+	preview?: boolean	// -n: report what would integrate without opening files
+	virtual?: boolean       // -v: do the integrate as virtual
+	pendingExpected?: boolean // the change is meant to be integrated in a pending changelist on this client already
 }
 
 export interface IntegratedOpts {
 	intoOnly?: boolean
 	startCL?: number
 	quiet?: boolean
+}
+
+export interface FstatOpts {
+	quiet?: boolean
+	includeDigest?: boolean // -Ol: include headDigest in the output
+}
+
+export interface DescribeOpts {
+	maxFiles?: number		// -m: stop after this many files (bounds a huge/populate CL)
+	includeShelved?: boolean	// -S: include shelved files
+	summaryOnly?: boolean		// -s: omit per-file diffs (cheaper; enough for counting files)
+	originalNumber?: boolean	// -O: find the changelist by the number it had before a submit renumbered it
 }
 
 export interface SyncParams {
@@ -428,7 +464,7 @@ export class ResolveResult {
 		}
 		catch (err) {
 			this.rResultLogger.printException(err, 'Error processing \'resolve -N\' output')
-			this.parsingError = err.toString()
+			this.parsingError = String(err)
 			this.successfullyParsedRemainingConflicts = false
 			return
 		}
@@ -540,7 +576,21 @@ export class PerforceContext {
 			loginArgs.push('-s')
 		}
 
-		const output = await PerforceContext.execAndParse(logger, null, loginArgs, opts);
+		// Sanitize errors: opts.stdin holds the password and _execP4 includes stdin in the
+		// thrown Error's message on failure. Strip it to the cleaned stderr before letting
+		// the error propagate to the caller (the main retry loop in robo.ts logs `err` via
+		// printException). Mirrors the credential-refresh handling further down.
+		let output
+		try {
+			output = await PerforceContext.execAndParse(logger, null, loginArgs, opts);
+		}
+		catch (reason) {
+			if (!isExecP4Error(reason)) {
+				throw reason
+			}
+			const [_, stderrOutput] = reason
+			throw new Error(`Failed to login to ${serverID} (${serverAddress || 'server'}): ${stderrOutput}`)
+		}
 		let resp = output[0];
 	
 		if (resp && resp.User) {
@@ -551,7 +601,7 @@ export class PerforceContext {
 				PerforceContext._execP4(logger, null, ["-u", resp.User, "-ztag", "-F", "%value%", "property", "-l", "-n", "P4.Swarm.URL"], { serverAddress })
 			])
 
-			const match = rawServerVersion.match(/.*\/(\d+\.\d+)\/.*/)
+			const match = rawServerVersion.match(/.*\/(\d+\.\d+)(?:\.[^\/]+)?\/.*/)
 			if (!match) {
 				throw new Error(`Unable to parse server version from ${rawServerVersion}`)
 			}
@@ -674,15 +724,18 @@ export class PerforceContext {
 	 * Get a list of changes in a path since a specific CL
 	 * @return Promise to list of changelists
 	 */
-	changes(path_in: string, opts?: ChangesOpts): Promise<Change[]> {
+	changes(path_in: string | string[], opts?: ChangesOpts): Promise<Change[]> {
+		const paths = typeof path_in === 'string' ? [path_in] : path_in
+		if (paths.length === 0) {
+			return Promise.resolve([])
+		}
 		opts = opts || {}
 		const rangeStr = opts.since ? (opts.until ? `${opts.since},${opts.until}` : `${opts.since},now`) : (opts.until ? `${opts.until}` : '')
 		const range = rangeStr ? '@' + rangeStr : ''
-		const path = path_in + range
 		const args = ['changes', '-l',
 			(opts.status ? `-s${opts.status}` : '-ssubmitted'),
 			...(opts.limit ? [`-m${opts.limit}`] : []),
-			path];
+			...paths.map(p => p + range)];
 
 		return this.execAndParse(null, args, {quiet: opts.quiet||true}, {
 			expected: {change: 'integer', client: 'string', user: 'string', desc: 'string'},
@@ -797,6 +850,12 @@ export class PerforceContext {
 		else {
 			return []
 		}
+	}
+
+	// View lines of a branch spec, e.g. ["//src/... //tgt/...", "-//src/x/... //tgt/x/..."]
+	async branchView(branchName: string): Promise<string[]> {
+		const result = (await this.execAndParseArray(null, ['branch', '-o', branchName]))[0]
+		return result.entries.filter((e: any) => e.View).map((e: any) => e.View)
 	}
 
 	async branchExists(branchName: string) {
@@ -966,23 +1025,48 @@ export class PerforceContext {
 			depotPath = [depotPath]
 		}
 		const args = ['sync', ...(params && params.opts || []), ...depotPath]
-		try {
-			return await this.execAndParse(roboWorkspace, args, {serverAddress: params?.edgeServerAddress, quiet: params?.quiet})
-		}
-		catch (reason) {
-			if (!isExecP4Error(reason)) {
-				throw reason
-			}
-			if (!params || !params.okToFail) {
-				const [err, output] = reason
-				// this is an acceptable non-error case for us
-				if (!output || typeof output !== "string" || !output.trim().endsWith("up-to-date.")) {
-					throw err
-				}
-			}
-		}
 
-		return []
+		// Workaround client-side bug unsyncing a file if the file does not exist on disk
+		// Recover by dropping just that file from the have list with sync -k and rerunning.
+		const clearedFiles = new Set<string>()
+		while (true) {
+			try {
+				return await this.execAndParse(roboWorkspace, args, {serverAddress: params?.edgeServerAddress, quiet: params?.quiet})
+			}
+			catch (reason) {
+				if (!isExecP4Error(reason)) {
+					throw reason
+				}
+				const [err, output] = reason
+
+				// check for "chmod: <path>: No such file or directory"
+				const fatalMatch = typeof output === "string" && output.indexOf('Fatal client error') >= 0
+					? output.match(/(?:chmod|unlink): (.+?): No such file or directory/)
+					: null
+				const missingFile = fatalMatch && fatalMatch[1]
+				if (missingFile && !clearedFiles.has(missingFile)) {
+					clearedFiles.add(missingFile)
+					this.logger.warn(`sync @0 failed for ${missingFile}: No such file or directory; clearing from the have list with sync -k and retrying`)
+					try {
+						await this.execAndParse(roboWorkspace, ['sync', '-k', missingFile + '#0'], {serverAddress: params?.edgeServerAddress, quiet: true})
+					}
+					catch (kReason) {
+						this.logger.warn(`sync -k of ${missingFile} failed: ${isExecP4Error(kReason) ? kReason[0] : kReason}`)
+						throw err
+					}
+					continue
+				}
+
+				if (!params || !params.okToFail) {
+					// this is an acceptable non-error case for us
+					if (!output || typeof output !== "string" || !output.trim().endsWith("up-to-date.")) {
+						throw err
+					}
+				}
+
+				return []
+			}
+		}
 	}
 
 	newWorkspace(workspaceName: string, params: any, edgeServer?: EdgeServer) {
@@ -1059,13 +1143,31 @@ export class PerforceContext {
 		return this.newWorkspace(workspace.name, params);
 	}
 
+	async newWorkspaceForPath(workspaceName: string, depotPath: string, extraParams?: any) {
+		const streamName = await this.getStreamName(depotPath)
+		const params: any = { ...(extraParams || {}) }
+		if (typeof streamName === 'string') {
+			if (!(await this.stream(streamName))) {
+				throw new Error(`Stream ${streamName} not found`)
+			}
+			params.Stream = streamName
+		}
+		else {
+			// classic depot: map the whole depot into the client
+			const depotEnd = depotPath.indexOf('/', 2)
+			const depotRoot = depotEnd === -1 ? depotPath : depotPath.substring(0, depotEnd)
+			params.View = `${depotRoot}/... //${workspaceName}/...`
+		}
+		return this.newWorkspace(workspaceName, params)
+	}
+
 
 	// create a new CL with a specific description
 	// output format is just CL number
-	async new_cl(roboWorkspace: RoboWorkspace, description: string, files?: string[], edgeServerAddress?: string) {
+	async new_cl(roboWorkspace: RoboWorkspace, description: string, files?: string[], edgeServerAddress?: string, changeType: 'public' | 'restricted' = 'public') {
 		const workspace = coercePerforceWorkspace(roboWorkspace);
 		// build the minimal form
-		let form = 'Change:\tnew\nStatus:\tnew\nType:\tpublic\n';
+		let form = `Change:\tnew\nStatus:\tnew\nType:\t${changeType}\n`;
 		if (workspace)
 			form += `Client:\t${workspace.name}\n`;
 
@@ -1109,9 +1211,21 @@ export class PerforceContext {
 	async transfer(targetP4: PerforceContext, roboWorkspace: RoboWorkspace, source: IntegrationSource, dest_changelist: number, target: IntegrationTarget, printIfFailures: boolean)
 	: Promise<string[]> {
 
-		// TODO: support branchspecs
+		// The branchspec lives on the target server and maps source depot paths to
+		// target depot paths, honoring the view's inclusions/exclusions and remaps.
+		// Reverse branchspecs are not supported here.
+		let viewMapper: P4ViewMapper | null = null
 		if (source.branchspec) {
-			return ["Branchspecs not yet supported for transfers."]
+			if (source.branchspec.reverse) {
+				return [`Reversed branchspec '${source.branchspec.name}' is not supported for cross-server transfer.`]
+			}
+			try {
+				viewMapper = buildViewMapper(await targetP4.branchView(source.branchspec.name))
+			}
+			catch (reason) {
+				const msg = reason instanceof Error ? reason.message : `${reason}`
+				return [`Branchspec '${source.branchspec.name}' cannot be used for transfer: ${msg}`]
+			}
 		}
 
 		const files = await this.files(`${source.path_from}@=${source.changelist}`)
@@ -1151,6 +1265,28 @@ export class PerforceContext {
 			targetFilter = buildFilter([target.path_to])
 		}
 
+		// Map a source depot path to its target path, honoring (in order) the
+		// branchspec view then the target stream view as a safety net. Branchspec
+		// first so a file remapped INTO the target stream is judged on its remapped
+		// path. Returns null when the file is not in the view and should be skipped.
+		const mapToTarget = (sourceDepotFile: string): string | null => {
+			let targetDepotFile: string
+			if (viewMapper) {
+				const r = viewMapper.map(sourceDepotFile)
+				if (!r.included) {
+					return null
+				}
+				targetDepotFile = r.targetPath!
+			}
+			else {
+				targetDepotFile = target.stream! + sourceDepotFile.substring(sourceStreamLength)
+			}
+			if (targetFilter && evaluateFilter(targetFilter, targetDepotFile)) {
+				return null
+			}
+			return targetDepotFile
+		}
+
 		let sortedFiles = new Map<string, any[]>()
 		const addSortedFile = (key: string, file: any) => {
 			if (!sortedFiles.has(key)) {
@@ -1160,9 +1296,19 @@ export class PerforceContext {
 		}
 
 		files.forEach(file => {
-			const targetDepotFile = target.stream! + file.depotFile.substring(sourceStreamLength)
-			if (targetFilter && evaluateFilter(targetFilter, targetDepotFile)) {
-				// filter out files that don't match the target.path_to
+			// Moves are resolved as pairs in the 'move' handler: each half may map
+			// differently, so don't apply the per-file skip here.
+			if (file.action === 'move/delete') {
+				addSortedFile('move', [file])
+				return
+			}
+			if (file.action === 'move/add') {
+				return // handled from the move/delete half via the integrated record
+			}
+
+			const targetDepotFile = mapToTarget(file.depotFile)
+			if (targetDepotFile === null) {
+				// filter out files that aren't in the (branchspec and/or stream) view
 				return
 			}
 			switch(file.action) {
@@ -1180,12 +1326,6 @@ export class PerforceContext {
 					addSortedFile('delete', [file, targetDepotFile])
 					break
 				}
-				case 'move/delete': {
-					addSortedFile('move', [file, targetDepotFile])
-					break
-				}
-				case 'move/add': break // move/add is handled from the move/delete portion of the pair
-
 				default: {
 					failures.push(`Unhandled transfer action ${file.action} for ${file.depotFile} in CL# ${source.changelist}`)
 				}
@@ -1211,15 +1351,45 @@ export class PerforceContext {
 			failures.push(...reasons)
 		}
 
+		const buildPrintCommands = (
+			results: any[],
+			sourceByTarget: Map<string, string>,
+			cmdLabel: string
+		) => {
+			const seen = new Set<string>()
+			for (const r of results) {
+				const sourceDepotFile = sourceByTarget.get(r.depotFile)
+				if (!sourceDepotFile) {
+					failures.push(`p4 ${cmdLabel} returned unexpected target file ${r.depotFile} for CL# ${source.changelist}`)
+					continue
+				}
+				if (seen.has(r.depotFile)) {
+					failures.push(`p4 ${cmdLabel} returned duplicate entry for ${r.depotFile} in CL# ${source.changelist}`)
+					continue
+				}
+				seen.add(r.depotFile)
+				printCommands.push([`${sourceDepotFile}@${source.changelist}`, r.clientFile])
+			}
+			if (seen.size < sourceByTarget.size) {
+				for (const targetDepotFile of sourceByTarget.keys()) {
+					if (!seen.has(targetDepotFile)) {
+						failures.push(`p4 ${cmdLabel} did not return result for target file ${targetDepotFile} in CL# ${source.changelist}`)
+					}
+				}
+			}
+		}
+
 		sortedFiles.forEach((files, action) => {
 			if (action.startsWith('add')) {
 				const fileType = action.slice(4)
 				for (let i=0; i < files.length; i += FILES_PER_ACTION) {
 					const filesSlice = files.slice(i,i+FILES_PER_ACTION)
 					const targetDepotFiles = filesSlice.map(([_, targetDepotFile]) => targetDepotFile)
+					const sourceByTarget = new Map<string, string>(
+						filesSlice.map(([file, targetDepotFile]) => [targetDepotFile, file.depotFile]))
 					promises.push(
 						targetP4.add(roboWorkspace, dest_changelist, targetDepotFiles, fileType, p4quiet)
-						        .then(adds => adds.forEach((add, index) => printCommands.push([`${filesSlice[index][0].depotFile}@${source.changelist}`, add.clientFile])))
+						        .then(adds => buildPrintCommands(adds, sourceByTarget, 'add'))
 						        .catch(reason => HandleCaughtError(reason))
 					)
 				}
@@ -1229,10 +1399,12 @@ export class PerforceContext {
 				for (let i=0; i < files.length; i += FILES_PER_ACTION) {
 					const filesSlice = files.slice(i,i+FILES_PER_ACTION)
 					const targetDepotFiles = filesSlice.map(([_, targetDepotFile]) => targetDepotFile)
+					const sourceByTarget = new Map<string, string>(
+						filesSlice.map(([file, targetDepotFile]) => [targetDepotFile, file.depotFile]))
 					promises.push(
 						targetP4.sync(roboWorkspace, targetDepotFiles, {opts: ['-k'], quiet: p4quiet})
-						        .then(syncs => { 
-									syncs.forEach((sync, index) => printCommands.push([`${filesSlice[index][0].depotFile}@${source.changelist}`, sync.clientFile]))
+						        .then(syncs => {
+									buildPrintCommands(syncs, sourceByTarget, 'sync -k')
 									return targetP4.edit(roboWorkspace, dest_changelist, targetDepotFiles, ['-k', '-t', fileType], p4quiet)
 									               .catch(reason => HandleCaughtError(reason))
 						        })
@@ -1249,31 +1421,59 @@ export class PerforceContext {
 				}
 			}
 			else if (action === 'move') {
-				promises.push(...files.map(([file, targetDepotFile]) => {
-					return this.integrated(null, file.depotFile, {intoOnly: true, startCL: source.changelist, quiet: p4quiet})
-					.then(integrated => {
-						const integ = integrated.find(integ => parseInt(integ.change) == source.changelist)
-						if (integ) {
-							const targetMoveAddDepotFile = target.stream! + integ.fromFile.substring(sourceStreamLength)
-							return targetP4.sync(roboWorkspace, targetDepotFile, {quiet: p4quiet})
-							.then(() => { return targetP4.edit(roboWorkspace, dest_changelist, targetDepotFile, undefined, p4quiet) })
-							.then(() => { return targetP4.move(roboWorkspace, dest_changelist, targetDepotFile, targetMoveAddDepotFile, ['-f'], p4quiet) })
-							.then(move => printCommands.push([`${integ.fromFile}@${source.changelist}`, move[0].path]))
-							.catch(reason => HandleCaughtError(reason))
+				promises.push(...files.map(([file]) => (async () => {
+					const integrated = await this.integrated(null, file.depotFile, {intoOnly: true, startCL: source.changelist, quiet: p4quiet})
+					const integ = integrated.find(integ => integ.change == source.changelist)
+					if (!integ) {
+						failures.push(`Unable to look up integrated record for ${file.depotFile} in CL# ${source.changelist}`)
+						return
+					}
+
+					// A move may straddle the view boundary, so map both halves
+					// (old = move/delete = file.depotFile, new = move/add = integ.fromFile)
+					// and pick the operation. integ.fromFile is the move destination.
+					const oldTarget = mapToTarget(file.depotFile)
+					const newTarget = mapToTarget(integ.fromFile)
+
+					if (oldTarget !== null && newTarget !== null) {
+						// both sides in view: reconstruct the move
+						try {
+							await targetP4.sync(roboWorkspace, oldTarget, {quiet: p4quiet})
+							await targetP4.edit(roboWorkspace, dest_changelist, oldTarget, undefined, p4quiet)
+							const move = await targetP4.move(roboWorkspace, dest_changelist, oldTarget, newTarget, ['-f'], p4quiet)
+							printCommands.push([`${integ.fromFile}@${source.changelist}`, move[0].path])
 						}
-						else {
-							failures.push(`Unable to look up integrated record for ${file.depotFile} in CL# ${source.changelist}`)
-							return
+						catch (reason) { HandleCaughtError(reason) }
+					}
+					else if (newTarget !== null) {
+						// new side only: file enters the view via a move from outside; add it
+						try {
+							const adds = await targetP4.add(roboWorkspace, dest_changelist, [newTarget], file.type, p4quiet)
+							for (const r of adds) {
+								if (r.clientFile) {
+									printCommands.push([`${integ.fromFile}@${source.changelist}`, r.clientFile])
+								}
+							}
 						}
-					})
-				}))
+						catch (reason) { HandleCaughtError(reason) }
+					}
+					else if (oldTarget !== null) {
+						// old side only: file leaves the view; delete it on the target
+						try {
+							await targetP4.delete(roboWorkspace, dest_changelist, [oldTarget], p4quiet)
+						}
+						catch (reason) { HandleCaughtError(reason, s => s.endsWith("file(s) not on client.")) }
+					}
+					// neither side in view: nothing to transfer
+				})()))
 			}
 			else {
 				throw new Error(`Unexpected action ${action} in sortedFiles map`)
 			}
 		})
 
-		await Promise.all(promises)
+		// these open files in the client, so all must stop before an error releases it
+		await allSettledOrThrow(promises)
 
 		const MAX_PRINT_FAILURES = 10
 		let failedPrints = 0
@@ -1296,7 +1496,8 @@ export class PerforceContext {
 					}
 				}
 			}
-			await Promise.all(Array.from(Array(PARALLEL_PRINTS).keys()).map(n => doPrints(n)))
+			// prints write into the client, so all must stop before an error releases it
+			await allSettledOrThrow(Array.from(Array(PARALLEL_PRINTS).keys()).map(n => doPrints(n)))
 		}
 		if (failedPrints == MAX_PRINT_FAILURES) {
 			failures.push(`Failed p4 print ${MAX_PRINT_FAILURES} times. Aborting. See log for failures.`)
@@ -1308,7 +1509,7 @@ export class PerforceContext {
 	// integrate a CL from source to destination, resolve, and place the results in a new CL
 	// output format is true if the integration resolved or false if the integration wasn't necessary (still considered a success)
 	// failure to resolve is treated as an error condition
-	async integrate(roboWorkspace: RoboWorkspace, source: IntegrationSource, dest_changelist: number, target: IntegrationTarget, opts?: IntegrateOpts)
+	async integrate(roboWorkspace: RoboWorkspace, source: IntegrationSource, target: IntegrationTarget, opts?: IntegrateOpts)
 		: Promise<[string, (Change | string)[]]> {
 
 		opts = opts || {};
@@ -1317,9 +1518,17 @@ export class PerforceContext {
 		let cmdList = [
 			"integrate",
 			"-Ob",
-			"-Or",
-			"-c" + dest_changelist
+			"-Or"
 		];
+		if (opts.preview) {
+			cmdList.push("-n")
+		}
+		else if (opts.changelist !== undefined) {
+			cmdList.push("-c" + opts.changelist)
+		}
+		if (opts.maxFiles) {
+			cmdList.push("-m", opts.maxFiles.toString())
+		}
 		const range = `@${source.changelist},${source.changelist}`
 
 		if (opts.virtual) {
@@ -1383,6 +1592,11 @@ export class PerforceContext {
 				return ["already_integrated", []];
 			}
 			else if (output.match(/already integrated in pending changelist\./)) {
+				if (opts.pendingExpected) {
+					return ["integration_already_in_progress", []];
+				}
+				const wsName = coercePerforceWorkspace(roboWorkspace)?.name || String(roboWorkspace)
+				this.logger.warn(sanitizeError(`integrate hit 'already integrated in pending changelist' for CL ${opts.changelist} on client ${wsName} -- a prior integration is still open on this client (likely a stranded changelist). p4 output: ${('' + output).trim()}`))
 				return ["integration_already_in_progress", []];
 			}
 			else if (output.match(/No file\(s\) at that changelist number\.\n/)) {
@@ -1479,11 +1693,11 @@ export class PerforceContext {
 
 		// Clobber remaining files after first merge, if requested
 		if (resolution === 'clobber') {
-			// If resolveHelper() returned a string, we have nothing to clobber due to no files remaining or an error being thrown.
-			// Either case is a bad clobber request. Throw an error.
+			// resolveHelper() returns a string when there was nothing to resolve or p4 errored.
+			// Nothing left to resolve means there is nothing to clobber, which is success; anything else is an error.
 			if (typeof fileInfo === 'string') {
-				if (fileInfo === 'success') {
-					return new ResolveResult(null, fileInfo, this.logger)
+				if (fileInfo.startsWith('No file(s) to resolve.')) {
+					return new ResolveResult(null, 'success', this.logger)
 				}
 				throw new Error(`Cannot continue with clobber request -- merge attempt before clobber returned "${fileInfo}"`)
 			}
@@ -1531,23 +1745,27 @@ export class PerforceContext {
 
 	// submit a CL
 	// output format is final CL number or false if changes need more resolution
-	async submit(roboWorkspace: RoboWorkspace, changelist: number, edgeServerAddress?: string): Promise<number | string> {
+	// reportConflicts: a changelist that must be submitted as it is (a resolver's shelf) gets Perforce's own
+	// message back: when the target has moved on (rather than 0 for the caller to resolve again), and for a
+	// lock or a trigger (rather than the whole error, which carries RoboMerge's command line and server)
+	async submit(roboWorkspace: RoboWorkspace, changelist: number, edgeServerAddress?: string, opts?: { reportConflicts?: boolean }): Promise<number | string> {
 		let rawOutput: string
 		try {
 			rawOutput = await this._execP4(roboWorkspace, ['-ztag', 'submit', '-f', 'submitunchanged', '-c', changelist.toString()], {serverAddress: edgeServerAddress})
 		}
-		catch ([errArg, output]) {
-			const err = errArg.toString().trim()
+		catch (caught) {
+			const [errArg, output] = caught as [unknown, string]
+			const err = String(errArg).trim()
 			const out: string = output.trim()
 			if (out.startsWith('Merges still pending --')) {
 				// concurrent edits (try again)
-				this.logger.info(`=== SUBMIT FAIL === \nERR:${err}\nOUT:${out}`);
-				return 0
+				this.logger.info(sanitizeError(`=== SUBMIT FAIL === \nERR:${err}\nOUT:${out}`));
+				return opts && opts.reportConflicts ? out : 0
 			}
 			else if (out.startsWith('Out of date files must be resolved or reverted')) {
 				// concurrent edits (try again)
-				this.logger.info(`=== SUBMIT FAIL === \nERR:${err}\nOUT:${out}`);
-				return 0
+				this.logger.info(sanitizeError(`=== SUBMIT FAIL === \nERR:${err}\nOUT:${out}`));
+				return opts && opts.reportConflicts ? out : 0
 			}
 			else if (out.search(/Change \d+ unknown/) >= 0 || out.search(/Change \d+ is already committed./) >= 0)
 			{
@@ -1556,23 +1774,23 @@ export class PerforceContext {
  				 * By returning zero, RM will waste a little time resolving again but should find no needed changes,
 				 * handling this issue gracefully.
 				 */
-				this.logger.info(`=== SUBMIT FAIL === \nERR:${err}\nOUT:${out}`);
+				this.logger.info(sanitizeError(`=== SUBMIT FAIL === \nERR:${err}\nOUT:${out}`));
 				return 0
 			}
 			else if (out.indexOf('File(s) couldn\'t be locked.') >= 0)
 			{
-				this.logger.info(`=== SUBMIT FAIL === \nERR:${err}\nOUT:${out}`);
-				return err.toString()
+				this.logger.info(sanitizeError(`=== SUBMIT FAIL === \nERR:${err}\nOUT:${out}`));
+				return opts && opts.reportConflicts ? out : err.toString()
 			}
 			else if (out.startsWith('No files to submit.')) {
-				this.logger.info(`=== SUBMIT FAIL === \nERR:${err}\nOUT:${out}`);
-				await this.deleteCl(roboWorkspace, changelist)
+				this.logger.info(sanitizeError(`=== SUBMIT FAIL === \nERR:${err}\nOUT:${out}`));
+				await this.deleteCl(roboWorkspace, changelist, edgeServerAddress)
 				return 0
 			}
 			else if (out.startsWith('Submit validation failed')) {
 				// unable to submit due to validation trigger
-				this.logger.info(`=== SUBMIT FAIL === \nERR:${err}\nOUT:${out}`);
-				return err.toString()
+				this.logger.info(sanitizeError(`=== SUBMIT FAIL === \nERR:${err}\nOUT:${out}`));
+				return opts && opts.reportConflicts ? out : err.toString()
 			}
 			throw err
 		}
@@ -1594,7 +1812,7 @@ export class PerforceContext {
 			}
 		}
 
-		this.logger.error(`=== SUBMIT FAIL === \nOUT:${rawOutput}`)
+		this.logger.error(sanitizeError(`=== SUBMIT FAIL === \nOUT:${rawOutput}`))
 		throw new Error(`Unable to find submittedChange in P4 results:\n${rawOutput}`)
 	}
 
@@ -1655,17 +1873,28 @@ export class PerforceContext {
 	}
 
 	// run p4 'opened' command: lists files in changelist with details of edit state (e.g. if a copy, provides source path)
-	opened(roboWorkspace: RoboWorkspace | null, arg: number | string, exclusive?: boolean) {
-		const args = ['opened']
+	opened(roboWorkspace: RoboWorkspace | null, arg: number | string | string[], exclusive?: boolean): Promise<OpenedFileRecord[]> {
 		if (typeof arg === 'number') {
 			// see what files are open in the given changelist
-			args.push('-c', arg.toString())
+			return this.execAndParse(roboWorkspace, ['opened', '-c', arg.toString()]) as Promise<OpenedFileRecord[]>
 		}
-		else {
-			// see which workspace has a file checked out/added
-			args.push(exclusive && this.multiServerEnvironment ? '-x' : '-a', arg)
+		if (Array.isArray(arg)) {
+			// which workspace(s) have each of these files open, in one batch.
+			if (exclusive) {
+				if (this.multiServerEnvironment) {
+					return this.execAndParse(roboWorkspace, ['opened', '-x', ...arg]) as Promise<OpenedFileRecord[]>
+				}
+				return (this.execAndParse(roboWorkspace, ['opened', '-a', ...arg]) as Promise<OpenedFileRecord[]>)
+					.then(all => all.filter(rec => {
+						const plus = rec.type.indexOf('+')
+						return plus >= 0 && rec.type.slice(plus + 1).includes('l')
+					}))
+			}
+			return this.execAndParse(roboWorkspace, ['opened', '-a', ...arg]) as Promise<OpenedFileRecord[]>
 		}
-		return this.execAndParse(roboWorkspace, args) as Promise<OpenedFileRecord[]>
+		// single file: see which workspace has it checked out/added
+		return this.execAndParse(roboWorkspace,
+			['opened', exclusive && this.multiServerEnvironment ? '-x' : '-a', arg]) as Promise<OpenedFileRecord[]>
 	}
 
 	async revertFiles(files: string[], client: string, opts?: string[]) {
@@ -1748,7 +1977,7 @@ export class PerforceContext {
 			return await this.execAndParse(roboWorkspace, ['resolve', '-n', '-c', changelist.toString()]);
 		}
 		catch (err) {
-			if (err.toString().toLowerCase().includes('no file(s) to resolve')) {
+			if (String(err).toLowerCase().includes('no file(s) to resolve')) {
 				return [];
 			}
 			throw (err);
@@ -1793,9 +2022,9 @@ export class PerforceContext {
 
 	// shelve a CL
 	// output format is just error or not
-	async unshelve(roboWorkspace: RoboWorkspace, changelist: number) {
+	async unshelve(roboWorkspace: RoboWorkspace, changelist: number, intoChangelist = changelist) {
 		try {
-			await this._execP4(roboWorkspace, ['unshelve', '-s', changelist.toString(), '-f', '-c', changelist.toString()])
+			await this._execP4(roboWorkspace, ['unshelve', '-s', changelist.toString(), '-f', '-c', intoChangelist.toString()])
 		}
 		catch (reason) {
 			if (!isExecP4Error(reason)) {
@@ -1812,8 +2041,8 @@ export class PerforceContext {
 	}
 
 	// delete shelved files from a CL
-	delete_shelved(roboWorkspace: RoboWorkspace, changelist: number) {
-		return this._execP4(roboWorkspace, ["shelve", "-d", "-c", changelist.toString(), "-f"]);
+	delete_shelved(roboWorkspace: RoboWorkspace, changelist: number, edgeServerAddress?: string) {
+		return this._execP4(roboWorkspace, ["shelve", "-d", "-c", changelist.toString(), "-f"], {serverAddress: edgeServerAddress});
 	}
 
 	getGroup(groupname: string) {
@@ -1837,20 +2066,141 @@ export class PerforceContext {
 					throw reason
 				}
 	
-				let [err, output] = reason
-				if (output.includes('no such user')) {
-					return null
+				let [, output] = reason
+				// Best-effort lookup (only used to fetch an email for DMs). Any P4
+				// failure -- no such user, or a restricted account denied 'p4 users'
+				// entirely -- degrades to null rather than crashing the bot. Warn
+				// on anything other than the routine no-such-user case.
+				if (!output.includes('no such user')) {
+					this.logger.warn(sanitizeError(`Cannot look up P4 user '${username}': ${output.trim()}`))
 				}
-				throw err
+				return null
 			}
 		}
 		return null
+	}
+
+	// Like getUser, but null only means there is no such user; any other failure throws.
+	// Includes service and operator users.
+	async getUserStrict(username: string, numRetries?: number) {
+		try {
+			return (await this.execAndParse(null, ['users', '-a', username], {quiet:true, timeoutMs: 10 * 1000, numRetries}))[0] || null
+		}
+		catch (reason) {
+			if (!isExecP4Error(reason)) {
+				throw reason
+			}
+			const [, output] = reason
+			if (output.toLowerCase().includes('no such user')) {
+				return null
+			}
+			throw new Error(`Cannot look up P4 user: ${output.trim()}`)
+		}
 	}
 
 	// get the email (according to P4) for a specific user
 	async getEmail(username: string) {
 		const user = await this.getUser(username)
 		return user && user.Email
+	}
+
+	// Reverse of getEmail: the P4 username whose email matches. Scans the full user
+	// list, so cached per server (10 min). Used to map a Slack user (who authenticates
+	// by Slack handle) to their P4 identity for approver checks.
+	private static usersByEmailCache = new Map<string, { at: number, map: Map<string, string> | null }>()
+
+	// null: no P4 user has that email. undefined: the lookup failed, so callers that aren't
+	// making an authorization decision should keep whatever name they already had instead of
+	// blocking.
+	async getUserByEmail(email: string): Promise<string | null | undefined> {
+		const emailLower = (email || '').trim().toLowerCase()
+		if (!emailLower) {
+			return null
+		}
+		const CACHE_MS = 10 * 60 * 1000
+		// A failed listing is retried soon, not after the full cache time
+		const FAILURE_CACHE_MS = 30 * 1000
+		let cache = PerforceContext.usersByEmailCache.get(this.serverID)
+		if (!cache || (Date.now() - cache.at) > (cache.map ? CACHE_MS : FAILURE_CACHE_MS)) {
+			// concurrent callers share one listing
+			let loading = PerforceContext.usersByEmailLoading.get(this.serverID)
+			if (!loading) {
+				loading = this.loadUsersByEmail()
+				PerforceContext.usersByEmailLoading.set(this.serverID, loading)
+				const done = () => PerforceContext.usersByEmailLoading.delete(this.serverID)
+				loading.then(done, done)
+			}
+			cache = await loading
+		}
+		return cache.map ? (cache.map.get(emailLower) || null) : undefined
+	}
+
+	private static usersByEmailLoading = new Map<string, Promise<{ at: number, map: Map<string, string> | null }>>()
+
+	private async loadUsersByEmail() {
+		let map: Map<string, string> | null = new Map<string, string>()
+		try {
+			const rows = await this.execAndParse(null, ['users', '-a'], {quiet: true})
+			for (const row of rows) {
+				if (row.Email && row.User) {
+					map.set((row.Email as string).toLowerCase(), row.User as string)
+				}
+			}
+		}
+		catch (reason) {
+			const output = isExecP4Error(reason) ? reason[1] : `${reason}`
+			this.logger.warn(sanitizeError(`Cannot map email to P4 user (users -a failed): ${output.trim()}`))
+			map = null
+		}
+		const cache = { at: Date.now(), map }
+		PerforceContext.usersByEmailCache.set(this.serverID, cache)
+		return cache
+	}
+
+	// A user's own maximum access level on a path ('none', 'read', 'write', ...), as
+	// `p4 protects -M -u`. Needs super on the service account (or admin with
+	// dm.protects.allow.admin). Does NOT check the user
+	// exists: an unknown name still matches `user *` protections, so check that first.
+	// Returns null when the level could not be read at all, so an authorization caller can
+	// fall back instead of reading a failure as a denial.
+	async maxProtectionLevel(user: string, path: string, numRetries?: number): Promise<string | null> {
+		if (!user || !path) {
+			return null
+		}
+		try {
+			const rows = await this.execAndParse(null, ['protects', '-M', '-u', user, path], {quiet: true, timeoutMs: 10 * 1000, numRetries})
+			const level = rows.length > 0 ? rows[0].permMax : undefined
+			return typeof level === 'string' ? level : null
+		}
+		catch (reason) {
+			// Dev only: the output can name the path, which is not for the prod log.
+			if (PerforceContext.devMode) {
+				const output = isExecP4Error(reason) ? reason[1] : `${reason}`
+				this.logger.warn(sanitizeError(`Could not read protections for ${user}: ${output.trim()}`))
+			}
+			return null
+		}
+	}
+
+	// Same as maxProtectionLevel, for a group: lines naming the group, its parent groups and
+	// `group *`, but not `user *` lines. A group that does not exist still matches
+	// `group *` protections, so check groupExists first.
+	async maxGroupProtectionLevel(group: string, path: string, numRetries?: number): Promise<string | null> {
+		try {
+			const rows = await this.execAndParse(null, ['protects', '-M', '-g', group, path], {quiet: true, timeoutMs: 10 * 1000, numRetries})
+			const level = rows.length > 0 ? rows[0].permMax : undefined
+			return typeof level === 'string' ? level : null
+		}
+		catch {
+			return null
+		}
+	}
+
+	// A group with no members is reported as missing. Without -v, groups lists the groups that
+	// contain the name instead of the group itself.
+	async groupExists(group: string, numRetries?: number): Promise<boolean> {
+		const rows = await this.execAndParse(null, ['groups', '-v', '-m', '1', group], {quiet: true, timeoutMs: 10 * 1000, numRetries})
+		return rows.some(row => typeof row.group === 'string' && row.group.toLowerCase() === group.toLowerCase())
 	}
 
 	/** Check out a file into a specific changelist ** ASYNC ** */
@@ -1888,7 +2238,7 @@ export class PerforceContext {
 			filePath = [filePath]
 		}
 		const args = [
-			'delete', 
+			'delete',
 			'-c', cl.toString(),
 			'-v',
 			...filePath
@@ -1896,10 +2246,34 @@ export class PerforceContext {
 		return this.execAndParse(roboWorkspace, args, {quiet});
 	}
 
-	async describe(cl: number, maxFiles?: number, includeShelved?: boolean) {
+	// Reverse the given file revisions into a changelist (p4 undo). filespec
+	// entries are normally '//depot/path@=<cl>' to undo a specific change.
+	async undo(roboWorkspace: RoboWorkspace, cl: number, filespec: string|string[],
+			opts?: {okToFail?: boolean, edgeServerAddress?: string}) {
+		if (typeof filespec === "string") {
+			filespec = [filespec]
+		}
+		const args = ['undo', '-c', cl.toString(), ...filespec]
+		try {
+			return await this.execAndParse(roboWorkspace, args,
+				{quiet: true, serverAddress: opts && opts.edgeServerAddress})
+		}
+		catch (reason) {
+			if (opts && opts.okToFail && isExecP4Error(reason)) {
+				const [, output] = reason
+				this.logger.info(sanitizeError(`p4 undo on CL ${cl} reported: ${output}`))
+				return []
+			}
+			throw reason
+		}
+	}
+
+	async describe(cl: number, opts?: DescribeOpts) {
 		const args = ['describe',
-			...(maxFiles ? ['-m', maxFiles.toString()] : []),
-			...(includeShelved ? ['-S'] : []),
+			...(opts?.summaryOnly ? ['-s'] : []),
+			...(opts?.maxFiles ? ['-m', opts.maxFiles.toString()] : []),
+			...(opts?.includeShelved ? ['-S'] : []),
+			...(opts?.originalNumber ? ['-O'] : []),
 			cl.toString()]
 		let result = (await this.execAndParseArray(null, args, undefined, undefined, describeEntryExpectedShape))[0]
 		result.user = result.user || ''
@@ -1999,11 +2373,23 @@ export class PerforceContext {
 	}
 
 	async filelog(roboWorkspace: RoboWorkspace, depotPath: string, beginRev: string, endRev: string, longOutput = false) {
+		return this.filelogMany(roboWorkspace, [`${depotPath}#${beginRev},${endRev}`], longOutput)
+	}
+
+	// Multi-file filelog. Each entry in pathsWithRevs is a fully-formed
+	// "//depot/path#begin,end" argument; per-file revision ranges can differ.
+	// Returned records are in the same order as the input. Returns [] if every
+	// file in the batch is out of range (the same fallback as the single-file
+	// path).
+	async filelogMany(roboWorkspace: RoboWorkspace, pathsWithRevs: string[], longOutput = false) {
+		if (pathsWithRevs.length === 0) {
+			return []
+		}
 		let args = ['filelog', '-i']
 		if (longOutput) {
 			args.push('-l')
 		}
-		args.push(`${depotPath}#${beginRev},${endRev}`)
+		args.push(...pathsWithRevs)
 
 		try {
 			return await this.execAndParse(roboWorkspace, args, {quiet:true})
@@ -2028,12 +2414,17 @@ export class PerforceContext {
 		return result.length == 0
 	}
 
-	async fstat(roboWorkspace: RoboWorkspace, depotPath: string|string[], quiet?: boolean) {
+	async fstat(roboWorkspace: RoboWorkspace, depotPath: string|string[], opts?: FstatOpts) {
 		if (typeof depotPath === "string") {
 			depotPath = [depotPath]
 		}
+		const args = ['fstat']
+		if (opts?.includeDigest) {
+			args.push('-Ol')
+		}
+		args.push(...depotPath)
 		try {
-			return await this.execAndParse(roboWorkspace, ['fstat', ...depotPath], {quiet})
+			return await this.execAndParse(roboWorkspace, args, {quiet: opts?.quiet})
 		}
 		catch (reason) {
 			if (!isExecP4Error(reason)) {
@@ -2041,15 +2432,24 @@ export class PerforceContext {
 			}
 
 			let [err, output] = reason
-			if (output.includes('no such file')) {
+			if (output.includes('no such file') || output.includes('must refer to client')) {
 				return []
 			}
 			throw err
 		}
 	}
 
-	async integrated(roboWorkspace: RoboWorkspace, depotPath: string, opts?: IntegratedOpts)
+	// Pass one or more depot paths. When multiple are passed, records come back as a
+	// single stream — caller demultiplexes by the toFile field on each record. Paths
+	// with no integration history emit a warning record (no toFile); we filter those
+	// out internally so callers get a typed IntegratedRecord[]. If all paths fail,
+	// p4 exits non-zero and we return [].
+	async integrated(roboWorkspace: RoboWorkspace, depotPath: string | string[], opts?: IntegratedOpts): Promise<IntegratedRecord[]>
 	{
+		const paths = typeof depotPath === 'string' ? [depotPath] : depotPath
+		if (paths.length === 0) {
+			return []
+		}
 		let args = ['integrated']
 		if (opts) {
 			if (opts.intoOnly) {
@@ -2060,10 +2460,11 @@ export class PerforceContext {
 				args.push(opts.startCL.toString())
 			}
 		}
-		args.push(depotPath)
+		args.push(...paths)
 
 		try {
-			return await this.execAndParse(roboWorkspace, args, {quiet: opts?.quiet})
+			const records = await this.execAndParse(roboWorkspace, args, {quiet: opts?.quiet})
+			return (records as any[]).filter(r => r && typeof r.toFile === 'string') as IntegratedRecord[]
 		}
 		catch (reason) {
 			if (!isExecP4Error(reason)) {
@@ -2123,6 +2524,20 @@ export class PerforceContext {
 		return args
 	}
 
+	// Cap stdout/stderr embedded in Error messages so they exceed max string length
+	// We keep the head and tail of the section: the head usually contains the actual error banner,
+	// the tail usually contains the summary.
+	static _truncateErrorMessage(s: string | Buffer | null | undefined): string {
+		if (!s) return ''
+		const str = typeof s === 'string' ? s : s.toString()
+		const MAX_SECTION = 32 * 1024
+		if (str.length <= MAX_SECTION * 2) return str
+		const omitted = str.length - MAX_SECTION * 2
+		return str.substring(0, MAX_SECTION) +
+			`\n... (truncated, ${omitted} bytes omitted) ...\n` +
+			str.substring(str.length - MAX_SECTION)
+	}
+
 	static _execP4(logger: ContextualLogger, roboWorkspace: RoboWorkspace, args: string[], optsIn?: ExecOpts) {
 		// We have some special behavior regarding Robomerge being in verbose mode (able to be set through the IPC) --
 		// basically 'debug' is for local development and these messages are really spammy
@@ -2145,6 +2560,9 @@ export class PerforceContext {
 
 		// we need to run within the workspace directory so p4 selects the correct AltRoot
 		let options: ExecFileOptions = { maxBuffer: 500 * 1024 * 1024 };
+		if (opts.timeoutMs) {
+			options.timeout = opts.timeoutMs;
+		}
 		if (workspace && workspace.directory && !opts.noCwd) {
 			if (!fs.existsSync(workspace.directory)) {
 				fs.mkdirSync(workspace.directory, {recursive: true});
@@ -2175,10 +2593,10 @@ export class PerforceContext {
 					// run the callback
 					if (stderr) {
 						let errstr = "P4 Error: " + cmd_rec.cmd + "\n";
-						errstr += "STDERR:\n" + stderr + "\n";
-						errstr += "STDOUT:\n" + stdout + "\n";
+						errstr += "STDERR:\n" + PerforceContext._truncateErrorMessage(stderr) + "\n";
+						errstr += "STDOUT:\n" + PerforceContext._truncateErrorMessage(stdout) + "\n";
 						if (opts.stdin)
-							errstr += "STDIN:\n" + opts.stdin + "\n";
+							errstr += "STDIN:\n" + PerforceContext._truncateErrorMessage(opts.stdin) + "\n";
 						fail([new Error(errstr), stderr.toString().replace(newline_rex, '\n')]);
 					}
 					else if (err) {
@@ -2186,13 +2604,13 @@ export class PerforceContext {
 
 						if (stdout || stderr) {
 							if (stdout)
-								errstr += "STDOUT:\n" + stdout + "\n";
+								errstr += "STDOUT:\n" + PerforceContext._truncateErrorMessage(stdout) + "\n";
 							if (stderr)
-								errstr += "STDERR:\n" + stderr + "\n";
+								errstr += "STDERR:\n" + PerforceContext._truncateErrorMessage(stderr) + "\n";
 						}
 
 						if (opts.stdin)
-							errstr += "STDIN:\n" + opts.stdin + "\n";
+							errstr += "STDIN:\n" + PerforceContext._truncateErrorMessage(opts.stdin) + "\n";
 
 						fail([new Error(errstr), stdout ? stdout.toString() : '']);
 					}
@@ -2353,17 +2771,20 @@ export class PerforceContext {
 			startIndex = endIndex + 2
 		}
 
-		let error = result
-						.filter((r) => Object.hasOwn(r,'data') && (Object.hasOwn(r,'generic') && Object.hasOwn(r,'severity')) || (Object.hasOwn(r,'level')))
-						.map((r) => r.data)
-						.join('')
-
-		if (error.length > 0) {
+		// Untagged info lines at level 0 are failures (e.g. "can't add existing file"); deeper
+		// levels are continuations of the line above (e.g. "also opened by") and are not.
+		// Continuations stay in the error text (they name who holds a lock) but are never returned.
+		const failed = result.some((r) => Object.hasOwn(r,'data') && ((Object.hasOwn(r,'generic') && Object.hasOwn(r,'severity')) || r.level === 0))
+		if (failed) {
+			const error = result
+							.filter((r) => Object.hasOwn(r,'data') && ((Object.hasOwn(r,'generic') && Object.hasOwn(r,'severity')) || Object.hasOwn(r,'level')))
+							.map((r) => r.data)
+							.join('')
 			const cmd = `p4 ${PerforceContext._getP4Cmd(roboWorkspace, args, execOptions).join(' ')}`
 			throw [new Error(`P4 Error: ${cmd}\n${error}`), error.replace(newline_rex, '\n')]
 		}
 
-		return result
+		return result.filter((r) => !Object.hasOwn(r,'level'))
 	}
 
 	async execAndParse(roboWorkspace: RoboWorkspace, args: string[], execOptions?: ExecOpts, parseOptions?: ParseOptions) {

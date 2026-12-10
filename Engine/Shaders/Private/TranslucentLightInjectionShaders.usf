@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /**
  * TranslucentLightInjectionShaders.usf: Shaders for calculating lighting in a volume to use on translucency
@@ -19,6 +20,18 @@
 
 #define SUPPORT_CONTACT_SHADOWS 0
 #include "DeferredLightingCommon.ush"
+
+#if COMPILER_WGSL
+// WebGPU has neither geometry shaders nor a layer output: the pixel shaders read the slice index from WriteToSliceMainVS's
+// output (FWriteToSliceVertexOutput, TranslucentLightingShaders.usf)
+struct FWriteToSlicePixelInput
+{
+	FScreenVertexOutput Vertex;
+	nointerpolation uint LayerIndex : TEXCOORD1;
+};
+#else
+#define FWriteToSlicePixelInput FWriteToSliceGeometryOutput
+#endif
 
 uint VolumeCascadeIndex;
 float4 SimpleLightPositionAndRadius;
@@ -89,7 +102,7 @@ float CalcSimpleLightAttenuation(float3 TranslatedWorldPosition)
 
 /** Pixel shader that calculates direct lighting for a simple light (unshadowed point light) for all the affected voxels of a volume texture. */
 void SimpleLightInjectMainPS(
-	FWriteToSliceGeometryOutput Input,
+	FWriteToSlicePixelInput Input,
 	out float4 OutColor0 : SV_Target0,
 	out float4 OutColor1 : SV_Target1
 	)
@@ -162,9 +175,55 @@ float GetLightFunctionShadowFactor(float3 TranslatedWorldPositionForLighting)
 
 int VirtualShadowMapId;
 
+#if CUBE_FACE_SHADOWS
+// The whole-scene shadow of a point or rect light as one 2D perspective shadow per cube face, where the platform cannot render
+// a one-pass cube shadow (WebGPU SM5). A face without a shadow has an empty min/max and leaves its voxels unshadowed.
+float4x4 CubeFaceTranslatedWorldToShadowMatrix[6];
+float4 CubeFaceShadowmapMinMax[6];
+// .x: depth bias
+float4 CubeFaceDepthBias[6];
+Texture2D CubeFaceShadowDepthTexture0;
+Texture2D CubeFaceShadowDepthTexture1;
+Texture2D CubeFaceShadowDepthTexture2;
+Texture2D CubeFaceShadowDepthTexture3;
+Texture2D CubeFaceShadowDepthTexture4;
+Texture2D CubeFaceShadowDepthTexture5;
+SamplerState CubeFaceShadowDepthTextureSampler;
+
+/** One face, sampled as ComputeVolumeShadowing samples a spot light shadow; 1 outside the face. */
+float SampleCubeFaceShadow(Texture2D ShadowDepthTexture, uint FaceIndex, float3 TranslatedWorldPosition)
+{
+	float4 HomogeneousShadowPosition = mul(float4(TranslatedWorldPosition, 1), CubeFaceTranslatedWorldToShadowMatrix[FaceIndex]);
+	float2 ShadowUVs = HomogeneousShadowPosition.xy / HomogeneousShadowPosition.w;
+	float SceneDepth = 1.0f - HomogeneousShadowPosition.z;
+	float4 ShadowmapMinMax = CubeFaceShadowmapMinMax[FaceIndex];
+
+	float ShadowFactor = 1.0f;
+	// A position behind the face (w <= 0) projects mirrored into the face's rectangle: it is not in this face
+	if (HomogeneousShadowPosition.w > 0 && all(ShadowUVs >= ShadowmapMinMax.xy) && all(ShadowUVs <= ShadowmapMinMax.zw))
+	{
+		float ShadowDepth = Texture2DSampleLevel(ShadowDepthTexture, CubeFaceShadowDepthTextureSampler, ShadowUVs, 0).x;
+		ShadowFactor = SceneDepth < ShadowDepth - CubeFaceDepthBias[FaceIndex].x;
+	}
+	return ShadowFactor;
+}
+
+/** Neighbouring faces overlap slightly: the darkest face wins, as with the min blend of the faces' screen-space projections. */
+float ComputeCubeFaceShadowing(float3 TranslatedWorldPosition)
+{
+	float ShadowFactor = SampleCubeFaceShadow(CubeFaceShadowDepthTexture0, 0, TranslatedWorldPosition);
+	ShadowFactor = min(ShadowFactor, SampleCubeFaceShadow(CubeFaceShadowDepthTexture1, 1, TranslatedWorldPosition));
+	ShadowFactor = min(ShadowFactor, SampleCubeFaceShadow(CubeFaceShadowDepthTexture2, 2, TranslatedWorldPosition));
+	ShadowFactor = min(ShadowFactor, SampleCubeFaceShadow(CubeFaceShadowDepthTexture3, 3, TranslatedWorldPosition));
+	ShadowFactor = min(ShadowFactor, SampleCubeFaceShadow(CubeFaceShadowDepthTexture4, 4, TranslatedWorldPosition));
+	ShadowFactor = min(ShadowFactor, SampleCubeFaceShadow(CubeFaceShadowDepthTexture5, 5, TranslatedWorldPosition));
+	return ShadowFactor;
+}
+#endif // CUBE_FACE_SHADOWS
+
 /** Pixel shader that calculates direct lighting for all the affected voxels of a volume texture. */
 void InjectMainPS(
-	FWriteToSliceGeometryOutput Input,
+	FWriteToSlicePixelInput Input,
 	out float4 OutColor0 : SV_Target0,
 	out float4 OutColor1 : SV_Target1
 	)
@@ -241,6 +300,10 @@ void InjectMainPS(
 				LightData.bSpotLight,
 				bUnused);
 		}
+
+#if CUBE_FACE_SHADOWS
+		ShadowFactor *= ComputeCubeFaceShadowing(TranslatedWorldPositionForLighting);
+#endif
 
 #if VIRTUAL_SHADOW_MAP
 		FVirtualShadowMapSampleResult VirtualShadowMapSample = SampleVirtualShadowMapTranslatedWorld(VirtualShadowMapId, TranslatedWorldPositionForLighting);
@@ -340,15 +403,11 @@ void InjectBatchMainCS(
 	uint GroupIndex : SV_GroupIndex)
 {
 #if INDIRECT_VOXEL_DISPATCH
-	const uint VoxelIndex = GetUnWrappedDispatchThreadId(GroupId, GroupIndex, THREADGROUP_SIZE_X);
-
-	if (VoxelIndex >= VoxelAllocator[0])
+	uint3 VolumeCoord;
+	if (!LoadTranslucencyVolumeMarkedVoxelCoord(VoxelAllocator, VoxelData, GroupId, GroupIndex, THREADGROUP_SIZE_X, VolumeCoord))
 	{
 		return;
 	}
-
-	const uint PackedVolumeCoord = VoxelData[VoxelIndex];
-	const uint3 VolumeCoord = uint3(PackedVolumeCoord & 0x3FF, (PackedVolumeCoord >> 10) & 0x3FF, (PackedVolumeCoord >> 20) & 0x3FF);
 #else
 	const uint3 VolumeCoord = DispatchThreadId.xyz;
 

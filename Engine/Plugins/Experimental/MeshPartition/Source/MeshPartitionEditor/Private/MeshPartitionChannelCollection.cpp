@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "MeshPartitionChannelCollection.h"
 
@@ -49,7 +50,7 @@ namespace UE::MeshPartition
 void ApplyChannels(ACompiledSection* InSection, const FSectionChannels& InChannels, const float InMaterialCacheTexelSize)
 {
 	InSection->SetChannelTexture(InChannels.Texture.Get());
-	InSection->SetChannelData(InChannels.Table, InChannels.TexcoordMetrics);
+	InSection->SetChannelData(InChannels.Table, InChannels.TexcoordMetrics, InChannels.TexcoordROIMax);
 
 	if (InChannels.Domain.AreaUV > 0)
 	{
@@ -79,7 +80,7 @@ static TAutoConsoleVariable<int32> CVarMeshPartition_UnwrapUVsMethod(
 	TEXT("MeshPartition.Channels.UnwrapUVsMethod"),
 	-1,
 	TEXT("Override for the UV unwrap method. -1 (default): use the value from the MeshPartitionDefinition asset. ")
-	TEXT("1: Fast Box Project. 2: Reference Box Project. 3: Volume Encoded (VEUV). 4: Plane Project."),
+	TEXT("1: Fast Box Project. 2: Reference Box Project. 3: Volume Encoded (VEUV). 4: Plane Project. 5: Keep Source."),
 	FConsoleVariableDelegate::CreateStatic(&RebuildAllSectionsOnCVarChange)
 );
 
@@ -117,7 +118,7 @@ static TOptional<EChannelCollectionUVLayoutMethod> GetUVLayoutMethodCVarOverride
 {
 	const int32 UVMethodCVar = CVarMeshPartition_UnwrapUVsMethod.GetValueOnAnyThread();
 	if (UVMethodCVar >= static_cast<int32>(EChannelCollectionUVLayoutMethod::FastBoxProject) &&
-		UVMethodCVar <= static_cast<int32>(EChannelCollectionUVLayoutMethod::PlaneProject))
+		UVMethodCVar <= static_cast<int32>(EChannelCollectionUVLayoutMethod::KeepSource))
 	{
 		return static_cast<EChannelCollectionUVLayoutMethod>(UVMethodCVar);
 	}
@@ -222,6 +223,7 @@ Tasks::TTask<MeshPartition::FSectionChannels> FChannelTextureRenderer::LaunchRen
 			MeshPartition::FSectionChannels Result {
 				.Table = MoveTemp(ChannelOffsetTable),
 				.TexcoordMetrics = TexcoordMetrics,
+				.TexcoordROIMax = Section.TexcoordROIMax,
 			};
 
 			if (bInExtractSectionMeshData)
@@ -706,7 +708,7 @@ void FChannelTextureRenderer::RenderSectionChannels(UTexture* InOutSectionTextur
 			TRACE_CPUPROFILER_EVENT_MANUAL_END();
 
 			// Pass Shaders
-			FGlobalShaderMap* ShaderMap = GetGlobalShaderMap(GMaxRHIFeatureLevel);
+			FGlobalShaderMap* ShaderMap = GetGlobalShaderMap(GMaxRHIShaderPlatform);
 			// Shader with Permutation : auto VertexShader = GlobalShaderMap->GetShader<FRasterizeToRectsVS>(PermutationVector);
 			auto VertexShader = ShaderMap->GetShader<FMeshPartition_DrawUVDomainVS>();
 			auto PixelShader = ShaderMap->GetShader<FMeshPartition_DrawUVDomainPS>();

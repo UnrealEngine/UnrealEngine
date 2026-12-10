@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -262,7 +263,7 @@ protected:
 	FSelectedTangent HitTestTangentHandles(const FGeometry& InMyGeometry, const FPointerEvent& InMouseEvent) const;
 	bool HitTestKey(const FGeometry& InMyGeometry, const FPointerEvent& InMouseEvent, const FVector2D& InInputPosition) const;
 
-	TSharedPtr<FEaseCurveTool> Tool;
+	TWeakPtr<FEaseCurveTool> WeakTool;
 	TObjectPtr<UEaseCurve> EaseCurve;
 
 	/** Minimum/Maximum input of data range  */

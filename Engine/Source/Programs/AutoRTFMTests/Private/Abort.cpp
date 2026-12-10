@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "AutoRTFM.h"
 #include "AutoRTFM/Testing.h"
@@ -10,10 +11,12 @@
 #include "Catch2Includes.h"
 #include "Containers/MpscQueue.h"
 #include "Containers/SpscQueue.h"
+#include "HAL/PlatformAtomics.h"
 #include "Misc/StringOutputDevice.h"
 #include "Misc/OutputDeviceRedirector.h"
 #include "Logging/LogScopedVerbosityOverride.h"
 
+#include <atomic>
 #include <map>
 #include <vector>
 
@@ -104,149 +107,6 @@ TEST_CASE("Abort.NestedAbortOrder")
 	});
 
 	REQUIRE(4 == Orderer);
-}
-
-TEST_CASE("Abort.TransactionInOnCommit")
-{
-	AutoRTFM::Testing::Commit([&]
-	{
-		AutoRTFM::OnCommit([&]
-		{
-			bool bDidSomething = false;
-
-			AutoRTFM::ETransactionResult Result = AutoRTFM::Transact([&]
-			{
-				bDidSomething = true;
-			});
-
-			REQUIRE(AutoRTFM::ETransactionResult::RejectedTransactDuringCommit == Result);
-			REQUIRE(false == bDidSomething);
-		});
-	});
-
-}
-
-TEST_CASE("Abort.TransactionInOnAbort")
-{
-	AutoRTFM::ETransactionResult Result = AutoRTFM::Transact([&]
-	{
-		AutoRTFM::OnAbort([&]
-		{
-			bool bDidSomething = false;
-
-			AutoRTFM::ETransactionResult InnerResult = AutoRTFM::Transact([&]
-			{
-				bDidSomething = true;
-			});
-
-			REQUIRE(AutoRTFM::ETransactionResult::RejectedTransactDuringAbort == InnerResult);
-			REQUIRE(false == bDidSomething);
-		});
-
-		AutoRTFM::AbortTransaction();
-	});
-
-	REQUIRE(AutoRTFM::ETransactionResult::AbortedByRequest == Result);
-}
-
-TEST_CASE("Abort.TransactionInOnPreAbort")
-{
-	AutoRTFM::ETransactionResult Result = AutoRTFM::Transact([&]
-	{
-		AutoRTFM::OnPreAbort([&]
-		{
-			bool bDidSomething = false;
-
-			AutoRTFM::ETransactionResult InnerResult = AutoRTFM::Transact([&]
-			{
-				bDidSomething = true;
-			});
-
-			REQUIRE(AutoRTFM::ETransactionResult::RejectedTransactDuringAbort == InnerResult);
-			REQUIRE(false == bDidSomething);
-		});
-
-		AutoRTFM::AbortTransaction();
-	});
-
-	REQUIRE(AutoRTFM::ETransactionResult::AbortedByRequest == Result);
-}
-
-TEST_CASE("Abort.TransactionInAbortedOnComplete")
-{
-	AutoRTFM::Testing::Abort([&]
-	{
-		AutoRTFM::OnComplete([&]
-		{
-			bool bDidSomething = false;
-
-			AutoRTFM::ETransactionResult InnerResult = AutoRTFM::Transact([&]
-			{
-				bDidSomething = true;
-			});
-
-			REQUIRE(InnerResult == AutoRTFM::ETransactionResult::RejectedTransactDuringCompletion);
-			REQUIRE(!bDidSomething);
-		});
-
-		AutoRTFM::AbortTransaction();
-	});
-}
-
-TEST_CASE("Abort.TransactionInOnComplete")
-{
-	AUTORTFM_SCOPED_DISABLE_RETRY();
-
-	size_t CallCount = 0;
-	AutoRTFM::Testing::Commit([&]
-	{
-		AutoRTFM::OnComplete([&]
-		{
-			CallCount++;
-
-			bool bDidSomething = false;
-
-			AutoRTFM::ETransactionResult InnerResult = AutoRTFM::Transact([&]
-			{
-				bDidSomething = true;
-			});
-
-			REQUIRE(!bDidSomething);
-			REQUIRE(InnerResult == AutoRTFM::ETransactionResult::RejectedTransactDuringCompletion);
-		});
-	});
-	REQUIRE(CallCount == 1);
-}
-
-TEST_CASE("Abort.TransactionInOnRetry")
-{
-	AUTORTFM_SCOPED_DISABLE_RETRY();
-
-	size_t CallCount = 0;
-	AutoRTFM::Testing::Commit([&]
-	{
-		AutoRTFM::OnRetry([&]
-		{
-			CallCount++;
-
-			bool bDidSomething = false;
-
-			AutoRTFM::ETransactionResult InnerResult = AutoRTFM::Transact([&]
-			{
-				bDidSomething = true;
-			});
-
-			REQUIRE(!bDidSomething);
-			REQUIRE(InnerResult == AutoRTFM::ETransactionResult::RejectedTransactDuringRetry);
-		});
-		
-		if (CallCount == 0)
-		{
-			AutoRTFM::CascadingRetryTransaction();
-		}
-	});
-
-	REQUIRE(CallCount == 1);
 }
 
 TEST_CASE("Abort.AbortInInnerTransaction")
@@ -508,16 +368,6 @@ TEST_CASE("Abort.CascadeWithOnCompleteThroughFunctionAttribute")
 			CallCloseTransactCascadingAbort();
 		}
 
-		UE_AUTORTFM_ALWAYS_OPEN void UEAutoRTFMAlwaysOpen()
-		{
-			CallCloseTransactCascadingAbort();
-		}
-
-		UE_AUTORTFM_ALWAYS_OPEN_NO_MEMORY_VALIDATION void UEAutoRTFMAlwaysOpenNoMemoryValidation()
-		{
-			CallCloseTransactCascadingAbort();
-		}
-
 		void CallCloseTransactCascadingAbort()
 		{
 			const AutoRTFM::ETransactionStatus Status = AutoRTFM::Close([&]
@@ -557,24 +407,6 @@ TEST_CASE("Abort.CascadeWithOnCompleteThroughFunctionAttribute")
 			State.bTouched = true;
 			State.AutoRTFMOpenNoValidation();
 			FAIL("AUTORTFM_OPEN_NO_VALIDATION function failed to throw after an abort");
-		});
-	}
-	SECTION("UE_AUTORTFM_ALWAYS_OPEN")
-	{
-		Result = AutoRTFM::Transact([&]
-		{
-			State.bTouched = true;
-			State.UEAutoRTFMAlwaysOpen();
-			FAIL("UE_AUTORTFM_ALWAYS_OPEN function failed to throw after an abort");
-		});
-	}
-	SECTION("UE_AUTORTFM_ALWAYS_OPEN_NO_MEMORY_VALIDATION")
-	{
-		Result = AutoRTFM::Transact([&]
-		{
-			State.bTouched = true;
-			State.UEAutoRTFMAlwaysOpenNoMemoryValidation();
-			FAIL("UE_AUTORTFM_ALWAYS_OPEN_NO_MEMORY_VALIDATION function failed to throw after an abort");
 		});
 	}
 	REQUIRE(Result == AutoRTFM::ETransactionResult::AbortedByCascadingAbort);
@@ -1295,7 +1127,7 @@ TEST_CASE("Abort.PushOnAbortOrdering")
 TEST_CASE("Abort.CallbackModifiesTransactionalMemory")
 {
 	AUTORTFM_SCOPED_SANITIZER_MODE_WARN();
-	AutoRTFMTestUtils::FCaptureWarningContext WarningContext;
+	FCaptureWarningContext WarningContext;
 
 	int Memory = 0;
 
@@ -1412,7 +1244,7 @@ class FScopedErrorHintTest
 TEST_CASE("Abort.Language.ErrorHints.CriticalSection")
 {
 	FScopedErrorHintTest ScopedTest;
-    AutoRTFMTestUtils::FCaptureWarningContext WarningContext;
+    FCaptureWarningContext WarningContext;
 	AutoRTFM::ETransactionResult Result;
 
 	SECTION("InitializeCriticalSection")
@@ -1436,15 +1268,15 @@ TEST_CASE("Abort.Language.ErrorHints.CriticalSection")
 	REQUIRE(AutoRTFM::ETransactionResult::AbortedByLanguage == Result);
 
 	// Did we print our detailed error message?
-	REQUIRE(WarningContext.HasWarningSubstring("A critical section was accessed while inside an AutoRTFM transaction."));
-	REQUIRE(WarningContext.HasWarningSubstring("AutoRTFM/Documentation/README.md"));
-	REQUIRE(WarningContext.HasWarningSubstring("Use the call stack below to find the FCriticalSection"));
+	REQUIRE(WarningContext.HasWarningSubstring(TEXT("A critical section was accessed while inside an AutoRTFM transaction.")));
+	REQUIRE(WarningContext.HasWarningSubstring(TEXT("AutoRTFM/Documentation/README.md")));
+	REQUIRE(WarningContext.HasWarningSubstring(TEXT("Use the call stack below to find the FCriticalSection")));
 }
 
 TEST_CASE("Abort.Language.ErrorHints.RWLock")
 {
 	FScopedErrorHintTest ScopedTest;
-    AutoRTFMTestUtils::FCaptureWarningContext WarningContext;
+    FCaptureWarningContext WarningContext;
 
 	FRWLock RW;
 	AutoRTFM::ETransactionResult Result;
@@ -1468,13 +1300,13 @@ TEST_CASE("Abort.Language.ErrorHints.RWLock")
 	REQUIRE(AutoRTFM::ETransactionResult::AbortedByLanguage == Result);
 
 	// Did we print our message?
-	REQUIRE(WarningContext.HasWarningSubstring("A read-write lock was accessed while inside an AutoRTFM transaction."));
+	REQUIRE(WarningContext.HasWarningSubstring(TEXT("A read-write lock was accessed while inside an AutoRTFM transaction.")));
 }
 
 TEST_CASE("Abort.Language.ErrorHints.Mutex")
 {
 	FScopedErrorHintTest ScopedTest;
-    AutoRTFMTestUtils::FCaptureWarningContext WarningContext;
+    FCaptureWarningContext WarningContext;
 
 	UE::FMutex Mutex;
 	AutoRTFM::ETransactionResult Result;
@@ -1498,13 +1330,13 @@ TEST_CASE("Abort.Language.ErrorHints.Mutex")
 	REQUIRE(AutoRTFM::ETransactionResult::AbortedByLanguage == Result);
 
 	// Did we print our message?
-	REQUIRE(WarningContext.HasWarningSubstring("A mutex was accessed while inside an AutoRTFM transaction."));
+	REQUIRE(WarningContext.HasWarningSubstring(TEXT("A mutex was accessed while inside an AutoRTFM transaction.")));
 }
 
 TEST_CASE("Abort.Language.ErrorHints.SharedMutex")
 {
 	FScopedErrorHintTest ScopedTest;
-    AutoRTFMTestUtils::FCaptureWarningContext WarningContext;
+    FCaptureWarningContext WarningContext;
 
 	UE::FSharedMutex Mutex;
 	AutoRTFM::ETransactionResult Result;
@@ -1528,13 +1360,13 @@ TEST_CASE("Abort.Language.ErrorHints.SharedMutex")
 	REQUIRE(AutoRTFM::ETransactionResult::AbortedByLanguage == Result);
 
 	// Did we print our message?
-	REQUIRE(WarningContext.HasWarningSubstring("A shared mutex was accessed while inside an AutoRTFM transaction."));
+	REQUIRE(WarningContext.HasWarningSubstring(TEXT("A shared mutex was accessed while inside an AutoRTFM transaction.")));
 }
 
 TEST_CASE("Abort.Language.ErrorHints.RecursiveMutex")
 {
 	FScopedErrorHintTest ScopedTest;
-    AutoRTFMTestUtils::FCaptureWarningContext WarningContext;
+    FCaptureWarningContext WarningContext;
 
 	UE::FRecursiveMutex Mutex;
 	AutoRTFM::ETransactionResult Result;
@@ -1558,7 +1390,122 @@ TEST_CASE("Abort.Language.ErrorHints.RecursiveMutex")
 	REQUIRE(AutoRTFM::ETransactionResult::AbortedByLanguage == Result);
 
 	// Did we print our message?
-	REQUIRE(WarningContext.HasWarningSubstring("A recursive mutex was accessed while inside an AutoRTFM transaction."));
+	REQUIRE(WarningContext.HasWarningSubstring(TEXT("A recursive mutex was accessed while inside an AutoRTFM transaction.")));
+}
+
+TEST_CASE("Abort.Language.ErrorHints.Atomic")
+{
+	FScopedErrorHintTest ScopedTest;
+    FCaptureWarningContext WarningContext;
+
+	std::atomic<int> Counter{0};
+
+	SECTION("FetchAdd")
+	{
+		const AutoRTFM::ETransactionResult Result = AutoRTFM::Transact([&]
+		{
+			Counter.fetch_add(1, std::memory_order_seq_cst);
+		});
+
+		REQUIRE(Result == AutoRTFM::ETransactionResult::AbortedByLanguage);
+		REQUIRE(WarningContext.HasWarningSubstring(TEXT("An atomic memory operation was attempted while inside an AutoRTFM transaction.")));
+	}
+
+	SECTION("CompareExchange")
+	{
+		const AutoRTFM::ETransactionResult Result = AutoRTFM::Transact([&]
+		{
+			int Expected = 0;
+			Counter.compare_exchange_strong(Expected, 1, std::memory_order_seq_cst);
+		});
+
+		REQUIRE(Result == AutoRTFM::ETransactionResult::AbortedByLanguage);
+		REQUIRE(WarningContext.HasWarningSubstring(TEXT("An atomic memory operation was attempted while inside an AutoRTFM transaction.")));
+	}
+
+	SECTION("FetchAddInOpen")
+	{
+		// Atomics are allowed from the open, so this should commit cleanly with no hazard report.
+		const AutoRTFM::ETransactionResult Result = AutoRTFM::Transact([&]
+		{
+			AutoRTFM::Open([&]
+			{
+				Counter.fetch_add(1, std::memory_order_seq_cst);
+			});
+		});
+
+		REQUIRE(Result == AutoRTFM::ETransactionResult::Committed);
+		REQUIRE(!WarningContext.HasWarningSubstring(TEXT("An atomic memory operation was attempted while inside an AutoRTFM transaction.")));
+	}
+}
+
+TEST_CASE("Abort.Language.ErrorHints.PlatformAtomics")
+{
+	FScopedErrorHintTest ScopedTest;
+    FCaptureWarningContext WarningContext;
+
+	int32 Counter = 0;
+
+	SECTION("InterlockedIncrement")
+	{
+		const AutoRTFM::ETransactionResult Result = AutoRTFM::Transact([&]
+		{
+			FPlatformAtomics::InterlockedIncrement(&Counter);
+		});
+
+		REQUIRE(Result == AutoRTFM::ETransactionResult::AbortedByLanguage);
+		REQUIRE(WarningContext.HasWarningSubstring(TEXT("An atomic memory operation was attempted while inside an AutoRTFM transaction.")));
+	}
+
+	SECTION("InterlockedCompareExchange")
+	{
+		const AutoRTFM::ETransactionResult Result = AutoRTFM::Transact([&]
+		{
+			FPlatformAtomics::InterlockedCompareExchange(&Counter, 1, 0);
+		});
+
+		REQUIRE(Result == AutoRTFM::ETransactionResult::AbortedByLanguage);
+		REQUIRE(WarningContext.HasWarningSubstring(TEXT("An atomic memory operation was attempted while inside an AutoRTFM transaction.")));
+	}
+
+	SECTION("AtomicStore")
+	{
+		const AutoRTFM::ETransactionResult Result = AutoRTFM::Transact([&]
+		{
+			FPlatformAtomics::AtomicStore(&Counter, 42);
+		});
+
+		REQUIRE(Result == AutoRTFM::ETransactionResult::AbortedByLanguage);
+		REQUIRE(WarningContext.HasWarningSubstring(TEXT("An atomic memory operation was attempted while inside an AutoRTFM transaction.")));
+	}
+
+	SECTION("AtomicRead")
+	{
+		// Atomic reads are not flagged as hazards. Verify they commit cleanly.
+		Counter = 7;
+		const AutoRTFM::ETransactionResult Result = AutoRTFM::Transact([&]
+		{
+			REQUIRE(FPlatformAtomics::AtomicRead(&Counter) == 7);
+		});
+
+		REQUIRE(Result == AutoRTFM::ETransactionResult::Committed);
+		REQUIRE(!WarningContext.HasWarningSubstring(TEXT("An atomic memory operation was attempted while inside an AutoRTFM transaction.")));
+	}
+
+	SECTION("InterlockedIncrementInOpen")
+	{
+		// Atomics are allowed from the open, so this should commit cleanly with no hazard report.
+		const AutoRTFM::ETransactionResult Result = AutoRTFM::Transact([&]
+		{
+			AutoRTFM::Open([&]
+			{
+				FPlatformAtomics::InterlockedIncrement(&Counter);
+			});
+		});
+
+		REQUIRE(Result == AutoRTFM::ETransactionResult::Committed);
+		REQUIRE(!WarningContext.HasWarningSubstring(TEXT("An atomic memory operation was attempted while inside an AutoRTFM transaction.")));
+	}
 }
 
 #if 0
@@ -1568,7 +1515,7 @@ TEST_CASE("Abort.Language.ErrorHints.RecursiveMutex")
 TEST_CASE("Abort.Language.ErrorHints.MallocOpenFree")
 {
 	FScopedErrorHintTest ScopedTest;
-    AutoRTFMTestUtils::FCaptureWarningContext WarningContext;
+    FCaptureWarningContext WarningContext;
 
 	const AutoRTFM::ETransactionResult Result = AutoRTFM::Transact([&]
 	{
@@ -1583,7 +1530,7 @@ TEST_CASE("Abort.Language.ErrorHints.MallocOpenFree")
 	REQUIRE(AutoRTFM::ETransactionResult::AbortedByLanguage == Result);
 
 	// Did we print our message?
-	REQUIRE(WarningContext.HasWarningSubstring("Memory has been freed from the open while inside an AutoRTFM transaction."));
+	REQUIRE(WarningContext.HasWarningSubstring(TEXT("Memory has been freed from the open while inside an AutoRTFM transaction.")));
 }
 #endif
 
@@ -1628,7 +1575,7 @@ TEMPLATE_TEST_CASE("Abort.Language.SpscMpscQueue.SafeCtorDtor", "", TSpscQueue<i
 TEMPLATE_TEST_CASE("Abort.Language.ErrorHints.SpscMpscQueue", "", TSpscQueue<int>, TMpscQueue<int>)
 {
 	FScopedErrorHintTest ScopedTest;
-    AutoRTFMTestUtils::FCaptureWarningContext WarningContext;
+    FCaptureWarningContext WarningContext;
 
 	TestType Queue;
 	AutoRTFM::ETransactionResult Result;
@@ -1675,14 +1622,14 @@ TEMPLATE_TEST_CASE("Abort.Language.ErrorHints.SpscMpscQueue", "", TSpscQueue<int
 	REQUIRE(AutoRTFM::ETransactionResult::AbortedByLanguage == Result);
 
 	// Did we print our message?
-	const char* ExpectedMessage = "???";
+	const TCHAR* ExpectedMessage = nullptr;
 	if constexpr (std::is_same_v<TestType, TSpscQueue<int>>)
 	{
-		ExpectedMessage = "An SPSC queue was accessed while inside an AutoRTFM transaction.";
+		ExpectedMessage = TEXT("An SPSC queue was accessed while inside an AutoRTFM transaction.");
 	}
 	else if constexpr (std::is_same_v<TestType, TMpscQueue<int>>)
 	{
-		ExpectedMessage = "An MPSC queue was accessed while inside an AutoRTFM transaction.";
+		ExpectedMessage = TEXT("An MPSC queue was accessed while inside an AutoRTFM transaction.");
 	}
 	else
 	{

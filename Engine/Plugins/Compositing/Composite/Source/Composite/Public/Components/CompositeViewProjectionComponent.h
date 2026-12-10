@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -39,26 +40,66 @@ public:
 
 public:
 	/** Whether or not the component activates the view-projection matrix Material Parameter Collection update. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Interp, Category = "CameraProjection")
+	UPROPERTY(EditAnywhere, BlueprintGetter = GetIsEnabled, BlueprintSetter = SetIsEnabled, Interp, Category = "CameraProjection")
 	bool bIsEnabled = true;
 
 	/** The Material Parameter Collection in which the view-projection matrix should be stored. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Interp, Category = "CameraProjection")
+	UPROPERTY(EditAnywhere, BlueprintGetter = GetMaterialParameterCollection, BlueprintSetter = SetMaterialParameterCollection, Interp, Category = "CameraProjection")
 	TObjectPtr<UMaterialParameterCollection> MaterialParameterCollection;
 
 	/** Parameter name of the first element of the view projection matrix in the Material Parameter Collection set above.  Requires space for 4 vectors. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Interp, Category = "CameraProjection")
+	UPROPERTY(EditAnywhere, BlueprintGetter = GetViewProjectionMatrixParameter, BlueprintSetter = SetViewProjectionMatrixParameter, Interp, Category = "CameraProjection")
 	FName ViewProjectionMatrixParameter;
 
 	/** Parameter name of the first element of the inverse view projection matrix in the Material Parameter Collection set above.  Requires space for 4 vectors. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Interp, Category = "CameraProjection", AdvancedDisplay)
+	UPROPERTY(EditAnywhere, BlueprintGetter = GetClipToWorldMatrixParameter, BlueprintSetter = SetClipToWorldMatrixParameter, Interp, Category = "CameraProjection", AdvancedDisplay)
 	FName ClipToWorldMatrixParameter;
 
 	/** Parameter name of the first element of the screen to clip matrix in the Material Parameter Collection set above.  Requires space for 4 vectors. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Interp, Category = "CameraProjection", AdvancedDisplay)
+	UPROPERTY(EditAnywhere, BlueprintGetter = GetScreenToClipMatrixParameter, BlueprintSetter = SetScreenToClipMatrixParameter, Interp, Category = "CameraProjection", AdvancedDisplay)
 	FName ScreenToClipMatrixParameter;
 
 public:
+	/** Get whether projection updates are enabled. */
+	UFUNCTION(BlueprintGetter)
+	UE_API bool GetIsEnabled() const { return bIsEnabled; }
+
+	/** Set whether projection updates are enabled and update dependent state. */
+	UFUNCTION(BlueprintSetter)
+	UE_API void SetIsEnabled(bool InValue);
+
+	/** Get the destination material parameter collection. */
+	UFUNCTION(BlueprintGetter)
+	UE_API UMaterialParameterCollection* GetMaterialParameterCollection() const { return MaterialParameterCollection; }
+
+	/** Set the destination material parameter collection and update dependent state. */
+	UFUNCTION(BlueprintSetter)
+	UE_API void SetMaterialParameterCollection(UMaterialParameterCollection* InValue);
+
+	/** Get the view projection matrix parameter. */
+	UFUNCTION(BlueprintGetter)
+	UE_API FName GetViewProjectionMatrixParameter() const { return ViewProjectionMatrixParameter; }
+
+	/** Set the view projection matrix parameter and update dependent state. */
+	UFUNCTION(BlueprintSetter)
+	UE_API void SetViewProjectionMatrixParameter(FName InValue);
+
+	/** Get the clip-to-world matrix parameter. */
+	UFUNCTION(BlueprintGetter)
+	UE_API FName GetClipToWorldMatrixParameter() const { return ClipToWorldMatrixParameter; }
+
+	/** Set the clip-to-world matrix parameter and update dependent state. */
+	UFUNCTION(BlueprintSetter)
+	UE_API void SetClipToWorldMatrixParameter(FName InValue);
+
+	/** Get the screen-to-clip matrix parameter. */
+	UFUNCTION(BlueprintGetter)
+	UE_API FName GetScreenToClipMatrixParameter() const { return ScreenToClipMatrixParameter; }
+
+	/** Set the screen-to-clip matrix parameter and update dependent state. */
+	UFUNCTION(BlueprintSetter)
+	UE_API void SetScreenToClipMatrixParameter(FName InValue);
+
 	/** Force update the Material Parameter Collection this frame. */
 	UFUNCTION(BlueprintCallable, Category = "CameraProjection")
 	UE_API void ForceUpdate();

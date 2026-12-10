@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "RCAssetPathElementCustomization.h"
 
@@ -293,8 +294,8 @@ FReply FRCAssetPathElementCustomization::OnCreateControllerButtonClicked()
 		FPropertyChangedEvent Event(ArrayEntryHandle->GetProperty(), EPropertyChangeType::ValueSet);
 		Event.MemberProperty = ArrayEntryHandle->GetProperty();
 
-		TMap<FString, int32> ArrayIndexPerObject;
-		ArrayIndexPerObject.Add(Event.GetMemberPropertyName().ToString(), ArrayEntryHandle->GetArrayIndex());
+		TMap<FPropertyChangeEventContainerKey, int32> ArrayIndexPerObject;
+		ArrayIndexPerObject.Add(Event.MemberProperty, ArrayEntryHandle->GetArrayIndex());
 
 		Event.SetArrayIndexPerObject(MakeArrayView(&ArrayIndexPerObject, 1));
 		Event.ObjectIteratorIndex = 0;

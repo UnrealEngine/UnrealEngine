@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 #include "Chaos/Deformable/GaussSeidelMainConstraint.h"
 #include "Chaos/Math/Krylov.h"
 #include "ChaosLog.h"
@@ -516,10 +517,12 @@ namespace Chaos::Softs
 
 		CurrentIt ++;
 
+		LastFailureCount = ParticleFailureCounter.load(std::memory_order_relaxed);
+
 	#if WITH_EDITOR
-		if (ParticleFailureCounter.load(std::memory_order_relaxed) > 0)
+		if (LastFailureCount > 0)
 		{
-			UE_LOGF(LogDeformableGaussSeidelMainConstraint, Warning, "%d Particle(s) are skipped because of too large dx size", ParticleFailureCounter.load(std::memory_order_relaxed));
+			UE_LOGF(LogDeformableGaussSeidelMainConstraint, Warning, "%d Particle(s) are skipped because of too large dx size", LastFailureCount);
 		}
 #endif
 	}

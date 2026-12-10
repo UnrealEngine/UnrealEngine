@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -23,6 +24,10 @@ namespace UE::HAL::Private
 class FGenericPlatformManualResetEvent
 {
 public:
+	// Signals that this is expensive to create/destroy and that persistent instances
+	// are preferred to temporary instances.
+	static constexpr bool bAvoidTemporaryInstances = true;
+
 	FGenericPlatformManualResetEvent() = default;
 	FGenericPlatformManualResetEvent(const FGenericPlatformManualResetEvent&) = delete;
 	FGenericPlatformManualResetEvent& operator=(const FGenericPlatformManualResetEvent&) = delete;

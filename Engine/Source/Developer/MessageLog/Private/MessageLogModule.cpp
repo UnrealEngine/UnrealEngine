@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "MessageLogModule.h"
 #include "Logging/IMessageLog.h"
@@ -132,6 +133,11 @@ TSharedRef<SWidget> FMessageLogModule::CreateLogListingWidget(const TSharedRef<I
 void FMessageLogModule::OpenMessageLog(const FName& LogName)
 {
 	if (GDisableMessageLogPopup)
+	{
+		return;
+	}
+	// There's no Slate application in commandlets/-NullRHI, and the root window check below doesn't apply on Mac
+	if (!FSlateApplication::IsInitialized())
 	{
 		return;
 	}

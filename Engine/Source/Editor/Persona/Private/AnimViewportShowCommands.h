@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -87,6 +88,9 @@ public:
 	/** Show Morphtarget */
 	TSharedPtr< FUICommandInfo > ShowMorphTargets;
 
+	/** Show polygon edges on the mesh, rather than the triangulation edges */
+	TSharedPtr< FUICommandInfo> ShowPolygonEdges;
+	
 	/** Hide all bones */
 	TSharedPtr< FUICommandInfo > ShowBoneDrawNone;
 

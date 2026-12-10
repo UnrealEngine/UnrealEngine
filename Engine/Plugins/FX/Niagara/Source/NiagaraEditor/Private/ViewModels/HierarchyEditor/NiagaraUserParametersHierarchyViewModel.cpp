@@ -1,6 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "ViewModels/HierarchyEditor/NiagaraUserParametersHierarchyViewModel.h"
+
+#include "NiagaraTrace.h"
+#include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "NiagaraEditorUtilities.h"
 #include "NiagaraEmitterEditorData.h"
 #include "NiagaraNodeFunctionCall.h"
@@ -17,6 +21,8 @@
 
 void UNiagaraHierarchyUserParameter::Initialize(UNiagaraScriptVariable& InUserParameterScriptVariable)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(UNiagaraHierarchyUserParameter::Initialize, NiagaraChannel);
+
 	UserParameterScriptVariable = &InUserParameterScriptVariable;
 	SetIdentity(FHierarchyElementIdentity({InUserParameterScriptVariable.Metadata.GetVariableGuid()}, {}));
 }
@@ -47,6 +53,8 @@ TSharedRef<FNiagaraSystemViewModel> UNiagaraUserParametersHierarchyViewModel::Ge
 
 void UNiagaraUserParametersHierarchyViewModel::Initialize(TSharedRef<FNiagaraSystemViewModel> InSystemViewModel)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(UNiagaraUserParametersHierarchyViewModel::Initialize, NiagaraChannel);
+
 	SystemViewModelWeak = InSystemViewModel;
 	UDataHierarchyViewModelBase::Initialize();
 
@@ -61,6 +69,8 @@ void UNiagaraUserParametersHierarchyViewModel::Initialize(TSharedRef<FNiagaraSys
 
 void UNiagaraUserParametersHierarchyViewModel::FinalizeInternal()
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(UNiagaraUserParametersHierarchyViewModel::FinalizeInternal, NiagaraChannel);
+
 	TSharedPtr<FNiagaraSystemViewModel> SystemViewModel = SystemViewModelWeak.Pin();
 	if(SystemViewModel.IsValid())
 	{

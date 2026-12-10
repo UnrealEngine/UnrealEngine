@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -518,6 +519,10 @@ namespace Audio
 
 		/** Whether this is an interface for a non-realtime renderer. If true, synch events will behave differently to avoid deadlocks. */
 		virtual bool IsNonRealtime() const { return false; }
+
+		/** Whether mixing runs on a thread of its own, so the mixer hands commands to it through its threaded queues: by default when
+		 *  the engine is multithreaded. A platform that mixes on a thread it made under -nothreading (its Tick then does not mix) says so */
+		AUDIOMIXERCORE_API virtual bool RendersOnOwnThread() const;
 
 		/** Return any optional device name defined in platform configuratio. */
 		virtual FString GetDefaultDeviceName() = 0;

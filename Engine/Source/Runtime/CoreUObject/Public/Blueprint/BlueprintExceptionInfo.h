@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -20,6 +21,25 @@ namespace EBlueprintExceptionType
 		AbortExecution,
 		UserRaisedError,
 	};
+}
+
+// Name for a script exception type worth reporting to a caller, or nullptr for a
+// debugging-only signal (Breakpoint/Tracepoint/WireTracepoint) that isn't a real failure.
+inline const TCHAR* LexBlueprintExceptionType(EBlueprintExceptionType::Type InType)
+{
+	switch (InType)
+	{
+	case EBlueprintExceptionType::Breakpoint: return nullptr;
+	case EBlueprintExceptionType::Tracepoint: return nullptr;
+	case EBlueprintExceptionType::WireTracepoint: return nullptr;
+	case EBlueprintExceptionType::AccessViolation: return TEXT("AccessViolation");
+	case EBlueprintExceptionType::InfiniteLoop: return TEXT("InfiniteLoop");
+	case EBlueprintExceptionType::NonFatalError: return TEXT("NonFatalError");
+	case EBlueprintExceptionType::FatalError: return TEXT("FatalError");
+	case EBlueprintExceptionType::AbortExecution: return TEXT("AbortExecution");
+	case EBlueprintExceptionType::UserRaisedError: return TEXT("UserRaisedError");
+	}
+	return nullptr;
 }
 
 // Information about a blueprint exception

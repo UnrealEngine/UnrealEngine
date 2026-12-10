@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 	AnimSequence.cpp: Skeletal mesh animation functions.
@@ -1422,7 +1423,7 @@ bool UAnimSequence::IsCachedCookedPlatformDataLoaded(const ITargetPlatform* Targ
 	const FIoHash KeyHash = GetDerivedDataKeyHash(TargetPlatform);
 	if (KeyHash.IsZero())
 	{
-		UE_LOGF(LogAnimation, Warning, "Zero key hash compressed animation data for %ls requested platform %ls", *GetName(), *TargetPlatform->PlatformName());
+		UE_LOGF(LogAnimation, Warning, "IsCachedCookedPlatformDataLoaded: Zero key hash compressed animation data for %ls requested platform %ls", *GetName(), *TargetPlatform->PlatformName());
 		return true;
 	}
 
@@ -1564,41 +1565,43 @@ FTransform UAnimSequence::ExtractRootTrackTransform(const FAnimExtractContext& E
 FTransform UAnimSequence::ExtractRootMotion(const FAnimExtractContext& ExtractionContext) const
 {
 	FRootMotionMovementParams RootMotionParams;
+	float DeltaTime = ExtractionContext.DeltaTimeRecord.Delta;
+	const float Duration = GetPlayLength();
 
-	if (ExtractionContext.DeltaTimeRecord.Delta != 0.f)
+	if (!FMath::IsFinite(ExtractionContext.CurrentTime) || !FMath::IsFinite(DeltaTime))
 	{
-		const bool bPlayingBackwards = (ExtractionContext.DeltaTimeRecord.Delta < 0.f);
-
-		float PreviousPosition = ExtractionContext.CurrentTime;
-		float CurrentPosition = ExtractionContext.CurrentTime;
-		float DesiredDeltaMove = ExtractionContext.DeltaTimeRecord.Delta;
-
-		do
-		{
-			// Disable looping here. Advance to desired position, or beginning / end of animation 
-			const ETypeAdvanceAnim AdvanceType = FAnimationRuntime::AdvanceTime(false, DesiredDeltaMove, CurrentPosition, GetPlayLength());
-
-			// Verify position assumptions
-			ensureMsgf(bPlayingBackwards ? (CurrentPosition <= PreviousPosition) : (CurrentPosition >= PreviousPosition), TEXT("in Animation %s(Skeleton %s) : bPlayingBackwards(%d), PreviousPosition(%0.2f), Current Position(%0.2f)"),
-				*GetName(), *GetNameSafe(GetSkeleton()), bPlayingBackwards, PreviousPosition, CurrentPosition);
-
-			RootMotionParams.Accumulate(ExtractRootMotionFromRange(PreviousPosition, CurrentPosition, ExtractionContext));
-
-			// If we've hit the end of the animation, and we're allowed to loop, keep going.
-			if ((AdvanceType == ETAA_Finished) && ExtractionContext.bLooping)
-			{
-				const double ActualDeltaMove = (CurrentPosition - PreviousPosition);
-				DesiredDeltaMove -= ActualDeltaMove;
-
-				PreviousPosition = bPlayingBackwards ? GetPlayLength() : 0.f;
-				CurrentPosition = PreviousPosition;
-			}
-			else
-			{
-				break;
-			}
-		} while (true);
+		return RootMotionParams.GetRootMotionTransform();
+	}	
+	if (Duration <= UE_SMALL_NUMBER || DeltaTime == 0.0f)
+	{
+		return RootMotionParams.GetRootMotionTransform();
 	}
+
+	const bool bPlayingBackwards = DeltaTime < 0.f;
+	float PreviousPosition = ExtractionContext.bLooping ? FMath::Wrap(static_cast<float>(ExtractionContext.CurrentTime), 0.f, Duration) : ExtractionContext.CurrentTime;
+	float CurrentPosition = PreviousPosition;
+	float DesiredDeltaMove = DeltaTime;
+	do
+	{
+		// Disable looping here. Advance to desired position, or beginning / end of animation 
+		const ETypeAdvanceAnim AdvanceType = FAnimationRuntime::AdvanceTime(false, DesiredDeltaMove, CurrentPosition, Duration);
+
+		// Verify position assumptions
+		ensureMsgf(bPlayingBackwards ? (CurrentPosition <= PreviousPosition) : (CurrentPosition >= PreviousPosition), TEXT("in Animation %s(Skeleton %s) : bPlayingBackwards(%d), PreviousPosition(%0.2f), Current Position(%0.2f)"),
+			*GetName(), *GetNameSafe(GetSkeleton()), bPlayingBackwards, PreviousPosition, CurrentPosition);
+
+		RootMotionParams.Accumulate(ExtractRootMotionFromRange(PreviousPosition, CurrentPosition, ExtractionContext));
+
+		// If we've hit the end of the animation, and we're allowed to loop, keep going.
+		if ((AdvanceType != ETAA_Finished) || !ExtractionContext.bLooping)
+		{
+			break;
+		}
+
+		DesiredDeltaMove -= (CurrentPosition - PreviousPosition);
+		PreviousPosition = bPlayingBackwards ? Duration : 0.f;
+		CurrentPosition = PreviousPosition;
+	} while (DesiredDeltaMove != 0.0f);
 
 	return RootMotionParams.GetRootMotionTransform();
 }
@@ -2169,6 +2172,11 @@ FCompressedAnimSequence& UAnimSequence::GetPlatformCompressedData(const ITargetP
 		check(InTargetPlatform);
 		
 		const FIoHash Hash = GetDerivedDataKeyHash(InTargetPlatform);
+
+		// Callers of this overload write through the returned reference. SerializeCompressedData on the
+		// load path would fill the shared thread_local default. Every later zero hash reader on this
+		// thread would then see another sequence's data. The const overload carries the guard instead,
+		// because that is the read path the editor UI uses.
 		check(!Hash.IsZero());
 
 		if (const TUniquePtr<FCompressedAnimSequence>* PlatformData = DataByPlatformKeyHash.Find(Hash))
@@ -2193,7 +2201,13 @@ const FCompressedAnimSequence& UAnimSequence::GetPlatformCompressedData(const IT
 		check(InTargetPlatform);
 		
 		const FIoHash Hash = GetDerivedDataKeyHash(InTargetPlatform);
-		check(!Hash.IsZero());
+		if (Hash.IsZero())
+		{
+			// The key cannot be built yet, most often because a newly created sequence has no skeleton or no
+			// compression settings. Editor UI can request the data before ValidateCompressionSettings runs.
+			UE_LOGF(LogAnimation, Warning, "GetPlatformCompressedData: Zero key hash compressed animation data for %ls requested platform %ls", *GetName(), *InTargetPlatform->PlatformName());
+			return DefaultCompressedAnimSequence;
+		}
 
 		if (const TUniquePtr<FCompressedAnimSequence>* PlatformData = DataByPlatformKeyHash.Find(Hash))
 		{
@@ -2560,6 +2574,11 @@ void UAnimSequence::FlagDependentAnimationsAsRawDataOnly() const
 		/** Ignore self, as data will already be recompressed at higher-level callsite */
 		if (Seq->HasAllFlags(RF_LoadCompleted) && Seq != this && Seq->RefPoseSeq == this)
 		{
+			// Cancel in-flight compression (stale now that its additive base has changed) before
+			// BeginCacheDerivedDataForCurrentPlatform blocks on it: its worker may be spinning on this
+			// sequence's model evaluation lock, which is held for the duration of the model-modified
+			// notify that got us here.
+			Seq->CancelNonResidentAsyncTasks();
 			Seq->ClearAllCompressionData();
 			Seq->BeginCacheDerivedDataForCurrentPlatform();
 		}
@@ -4683,6 +4702,13 @@ void UAnimSequence::OnModelModified(const EAnimDataModelNotifyType& NotifyType, 
 		RawDataGuid = bForceNewRawDataGuid ? FGuid::NewGuid() : Model->GenerateGuid();
 		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
+		// The raw data has changed, so any in-flight compression of this sequence is stale. Cancel it
+		// rather than block on it: this notify can be broadcast with the model's evaluation lock still
+		// held (UAnimSequencerController::CloseBracket notifies before unlocking), and compression
+		// workers acquire that same lock in FCompressibleAnimData::BakeOutAdditiveIntoRawData, so
+		// waiting on an uncancelled task below (FinishCompilation via BeginCacheDerivedData) deadlocks.
+		CancelNonResidentAsyncTasks();
+
 		FlagDependentAnimationsAsRawDataOnly();
 		UpdateDependentStreamingAnimations();
 	};
@@ -5533,6 +5559,21 @@ bool UAnimSequence::TryCancelAsyncTasks()
 	}
 
 	return CacheTasksByKeyHash.IsEmpty();
+}
+
+void UAnimSequence::CancelNonResidentAsyncTasks()
+{
+	UE::TScopeLock LockGuard(CacheTasksMutex);
+	for (auto It = CacheTasksByKeyHash.CreateIterator(); It; ++It)
+	{
+		// A cancelled task's data is discarded by FinishAsyncTasks and cannot be re-requested while the
+		// hash requires residency (BeginCacheDerivedData bails out), so residency-held tasks must be
+		// left to complete when requested (see ClearAllCompressionData for the same contract).
+		if (!RequiresResidency(It->Key))
+		{
+			It->Value->Cancel();
+		}
+	}
 }
 
 bool UAnimSequence::WaitForAsyncTasks(float TimeLimitSeconds)

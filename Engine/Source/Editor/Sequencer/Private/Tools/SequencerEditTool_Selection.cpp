@@ -1,7 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Tools/SequencerEditTool_Selection.h"
 #include "Application/ThrottleManager.h"
+#include "Framework/Application/SlateApplication.h"
 #include "Styling/AppStyle.h"
 #include "SequencerCommonHelpers.h"
 #include "SequencerTimeSliderController.h"
@@ -136,12 +138,9 @@ public:
 	{
 		FSlateThrottleManager::Get().DisableThrottle(true);
 
-		// Start a new marquee selection
-		InitialPosition = CurrentPosition = VirtualTrackArea.PhysicalToVirtual(LocalMousePos);
-		CurrentMousePos = LocalMousePos;
 		NextPlayerStatus = (Sequencer.GetPlaybackStatus() == EMovieScenePlayerStatus::Playing) ? EMovieScenePlayerStatus::Playing :
 			 EMovieScenePlayerStatus::Stopped;
-		
+
 		Sequencer.SetPlaybackStatus(EMovieScenePlayerStatus::Scrubbing);
 		SequencerStartTime = Sequencer.GetLocalTime();
 		InitialTime = VirtualTrackArea.PixelToSeconds(LocalMousePos.X);
@@ -153,10 +152,42 @@ public:
 		FFrameTime FrameTime = CalculateScrubTime();
 
 		Sequencer.SnapSequencerTime(FrameTime);
-		Sequencer.SetLocalTimeDirectly(FrameTime, true);
+
+		Sequencer.QueuePendingScrubPosition(FrameTime);
 	}
 
 	virtual void OnEndDrag(const FPointerEvent& MouseEvent, FVector2D LocalMousePos, const UE::Sequencer::FVirtualTrackArea& VirtualTrackArea) override
+	{
+		// Set the time at the release position without evaluating
+		CurrentTime = VirtualTrackArea.PixelToSeconds(LocalMousePos.X);
+
+		FFrameTime ReleaseTime = CalculateScrubTime();
+		Sequencer.SnapSequencerTime(ReleaseTime);
+		Sequencer.SetLocalTimeDirectly(ReleaseTime, /*bEvaluate=*/false);
+
+		// Discard any evaluation an earlier OnDrag queued this frame, the status change below evaluates
+		Sequencer.DiscardPendingScrubPosition();
+
+		EndScrub();
+	}
+
+	virtual void OnDragAbandoned() override
+	{
+		// There is no drag result to commit, discard any queued evaluation and restore the scrub state
+		Sequencer.DiscardPendingScrubPosition();
+
+		EndScrub();
+	}
+
+	virtual int32 OnPaint(const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId) const override
+	{
+		return LayerId;
+	}
+
+private:
+
+	/** Shared end path for a released or abandoned scrub */
+	void EndScrub()
 	{
 		FSlateThrottleManager::Get().DisableThrottle(false);
 		if (NextPlayerStatus == EMovieScenePlayerStatus::Stopped)
@@ -171,13 +202,6 @@ public:
 		}
 	}
 
-	virtual int32 OnPaint(const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId) const override
-	{
-		return LayerId;
-	}
-
-private:
-
 	FFrameTime CalculateScrubTime()
 	{
 		double Diff = CurrentTime - InitialTime;
@@ -188,10 +212,6 @@ private:
 
 	/** The sequencer itself */
 	FSequencer& Sequencer;
-
-	FVector2D InitialPosition;
-	FVector2D CurrentPosition;
-	FVector2D CurrentMousePos;
 
 	FQualifiedFrameTime SequencerStartTime;
 	double InitialTime;
@@ -256,10 +276,9 @@ public:
 		const FVector2D MouseDelta = MouseEvent.GetCursorDelta();
 
 		// Handle virtual scrolling when at the vertical extremes of the widget (performed before we clamp the mouse pos)
+		if (const TSharedPtr<SOutlinerView> TreeView = TrackArea.GetOutliner().Pin())
 		{
 			const float ScrollThresholdV = VirtualTrackArea.GetPhysicalSize().Y * 0.025f;
-
-			TSharedPtr<SOutlinerView> TreeView = TrackArea.GetOutliner().Pin();
 
 			float Difference = LocalMousePos.Y - ScrollThresholdV;
 			if (Difference < 0 && MouseDelta.Y < 0)
@@ -331,6 +350,13 @@ public:
 		// finish dragging the marquee selection
 		FSequencerSelection& Selection = *Sequencer.GetViewModel()->GetSelection();
 		FSequencerSelectionPreview& SelectionPreview = Sequencer.GetSelectionPreview();
+		
+		// Intention: Unless user wants to add to (shift) or subtract from (alt) the selection, we should clear most selection items, like marked frames - not just keys.
+		if (!MouseEvent.IsShiftDown() && PreviewState != ESelectionPreviewState::NotSelected)
+		{
+			// Viewport selection should remain so don't clear outliner (clearing outliner would cause external selection to be synced to Sequencer).
+			Selection.Empty(~ESelectionTypeFlags::Outliner);
+		}
 
 		// Patch everything from the selection preview into the actual selection
 		for (const TPair<FKeyHandle, ESelectionPreviewState>& Pair : SelectionPreview.GetDefinedKeyStates())
@@ -349,13 +375,25 @@ public:
 		{
 			if (TSharedPtr<FViewModel> Model = Pair.Key.Pin())
 			{
+				const bool bSelect = Pair.Value == ESelectionPreviewState::Selected;
 				if (TViewModelPtr<IOutlinerExtension> OutlinerItem = CastViewModel<IOutlinerExtension>(Model))
 				{
-					Selection.Outliner.Select(OutlinerItem);
+					if (bSelect)
+					{
+						Selection.Outliner.Select(OutlinerItem);
+					}
+					else
+					{
+						Selection.Outliner.Deselect(OutlinerItem);
+					}
+				}
+				else if (bSelect)
+				{
+					Selection.TrackArea.Select(Model);
 				}
 				else
 				{
-					Selection.TrackArea.Select(Model);
+					Selection.TrackArea.Deselect(Model);
 				}
 			}
 		}
@@ -365,6 +403,14 @@ public:
 
 		// We're done with this now
 		SelectionPreview.Empty();
+	}
+
+	virtual void OnDragAbandoned() override
+	{
+		// Discard the preview rather than committing it like OnEndDrag does, then release the
+		// event suppressor
+		Sequencer.GetSelectionPreview().Empty();
+		EventSuppressor = nullptr;
 	}
 
 	virtual int32 OnPaint(const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId) const override
@@ -444,7 +490,6 @@ const FName FSequencerEditTool_Selection::Identifier = "Selection";
 FSequencerEditTool_Selection::FSequencerEditTool_Selection(FSequencer& InSequencer, UE::Sequencer::STrackAreaView& InTrackArea)
 	: FSequencerEditTool(InSequencer)
 	, TrackArea(InTrackArea)
-	, CursorDecorator(nullptr)
 { }
 
 
@@ -489,7 +534,8 @@ static FFrameTime ComputeFrameTimeFromMouse(const FSequencer& Sequencer, const F
 	FVector2D CursorPos = Geometry.AbsoluteToLocal(ScreenSpacePosition);
 	double    MouseValue = RangeToScreen.LocalXToInput(CursorPos.X);
 
-	if (bCheckSnapping && Sequencer.GetSequencerSettings()->GetForceWholeFrames())
+	const USequencerSettings* const SequencerSettings = Sequencer.GetSequencerSettings();
+	if (bCheckSnapping && SequencerSettings && SequencerSettings->GetForceWholeFrames())
 	{
 		FFrameNumber        SnappedFrameNumber = (MouseValue * Sequencer.GetFocusedDisplayRate()).FloorToFrame();
 		FQualifiedFrameTime RoundedPlayFrame = FQualifiedFrameTime(SnappedFrameNumber, Sequencer.GetFocusedDisplayRate());
@@ -505,6 +551,9 @@ FReply FSequencerEditTool_Selection::OnMouseButtonDown(SWidget& OwnerWidget, con
 {
 	using namespace UE::Sequencer;
 
+	// A new interaction owns the drag state now
+	BeginDragInteraction();
+
 	++ThrottleSlateCounter;
 	FSlateThrottleManager::Get().DisableThrottle(true);
 
@@ -515,7 +564,8 @@ FReply FSequencerEditTool_Selection::OnMouseButtonDown(SWidget& OwnerWidget, con
 
 	if (MouseEvent.GetEffectingButton() == EKeys::LeftMouseButton)
 	{
-		if (bIsScrubbingTime && Sequencer.GetSequencerSettings()->GetScrubTimeStartFromCursor())
+		const USequencerSettings* const SequencerSettings = Sequencer.GetSequencerSettings();
+		if (bIsScrubbingTime && SequencerSettings && SequencerSettings->GetScrubTimeStartFromCursor())
 		{
 
 			FSequencerTimeSliderController::FScrubRangeToScreen RangeToScreen = FSequencerTimeSliderController::FScrubRangeToScreen(Sequencer.GetViewRange(), MyGeometry.Size);
@@ -559,8 +609,12 @@ FReply FSequencerEditTool_Selection::OnMouseMove(SWidget& OwnerWidget, const FGe
 
 		if (DragOperation.IsValid())
 		{
-			FVector2D LocalPosition = MyGeometry.AbsoluteToLocal(MouseEvent.GetScreenSpacePosition());
-			DragOperation->OnDrag(MouseEvent, LocalPosition, VirtualTrackArea);
+			// A capture-lost drag must not keep updating while its cleanup is deferred
+			if (OwnerWidget.HasMouseCapture())
+			{
+				FVector2D LocalPosition = MyGeometry.AbsoluteToLocal(MouseEvent.GetScreenSpacePosition());
+				DragOperation->OnDrag(MouseEvent, LocalPosition, VirtualTrackArea);
+			}
 		}
 		else if (DelayedDrag->AttemptDragStart(MouseEvent))
 		{
@@ -577,11 +631,11 @@ FReply FSequencerEditTool_Selection::OnMouseMove(SWidget& OwnerWidget, const FGe
 			{
 				if (bIsScrubbingTime)
 				{
-					DragOperation = MakeShareable(new FScrubTimeDragOperation(Sequencer, EventTrackArea));
+					DragOperation = MakeShared<FScrubTimeDragOperation>(Sequencer, EventTrackArea);
 				}
 				else
 				{
-					DragOperation = MakeShareable(new FMarqueeDragOperation(Sequencer, EventTrackArea));
+					DragOperation = MakeShared<FMarqueeDragOperation>(Sequencer, EventTrackArea);
 				}
 			}
 
@@ -663,16 +717,16 @@ void FSequencerEditTool_Selection::OnMouseLeave(SWidget& OwnerWidget, const FPoi
 }
 
 
-void FSequencerEditTool_Selection::OnMouseCaptureLost()
+void FSequencerEditTool_Selection::OnAbandonedDragCleanedUp()
 {
-	// Delaying nulling out until next tick because this could be invoked during OnMouseMove()
-	GEditor->GetTimerManager()->SetTimerForNextTick([this]()
+	bIsScrubbingTime = false;
+
+	// The abandoned interaction's remaining mouse ups never arrive, so release every count it holds
+	while (ThrottleSlateCounter > 0)
 	{
-		DelayedDrag.Reset();
-		DragOperation = nullptr;
-		CursorDecorator = nullptr;
-		bIsScrubbingTime = false;
-	});
+		--ThrottleSlateCounter;
+		FSlateThrottleManager::Get().DisableThrottle(false);
+	}
 }
 
 PRAGMA_DISABLE_DEPRECATION_WARNINGS

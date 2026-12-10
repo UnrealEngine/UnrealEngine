@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -53,9 +54,10 @@ enum class EDisplayClusterMoviePipelineStereoMode : uint8
 };
 
 /**
- * Controls how nDisplay warp-blend is composited during Movie Pipeline rendering.
+ * Deprecated: replaced by the bApplyWarpBlend property on the nDisplay Movie Graph render pass nodes.
+ * Kept only so that WarpBlendMode values saved by older assets can be loaded and migrated.
  */
-UENUM(BlueprintType)
+UENUM()
 enum class EDisplayClusterMoviePipelineWarpBlendMode : uint8
 {
 	/** Warp-blend is disabled; the raw render target is passed through unchanged. */

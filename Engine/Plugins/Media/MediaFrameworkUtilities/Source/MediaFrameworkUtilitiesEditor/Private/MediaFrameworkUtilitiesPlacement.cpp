@@ -1,214 +1,114 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "MediaFrameworkUtilitiesPlacement.h"
 
-#include "AssetThumbnail.h"
-#include "Framework/Views/TableViewMetadata.h"
-#include "SlateOptMacros.h"
-#include "Widgets/Layout/SScrollBorder.h"
-#include "Widgets/Views/SListView.h"
-
-#include "AssetRegistry/AssetRegistryModule.h"
-#include "DragAndDrop/AssetDragDropOp.h"
-#include "IPlacementModeModule.h"
-
+#include "AssetRegistry/AssetData.h"
+#include "AssetRegistry/IAssetRegistry.h"
 #include "MediaBundle.h"
-#include "MediaSource.h"
-#include "ThumbnailRendering/ThumbnailManager.h"
+#include "Styling/AppStyle.h"
 
 
 #define LOCTEXT_NAMESPACE "MediaFrameworkEditor"
 
-/** The asset of the asset view */
-struct FMediaPlacementListItem
+namespace UE::MediaFrameworkUtilities::Private
 {
-	FMediaPlacementListItem() = default;
+	/** Also registered by the Media Plate editor, whichever loads first: keep both definitions identical. */
+	static const FName MediaPlacementCategory("Media");
 
-	bool IsValid() const
+	bool FindOrRegisterMediaPlacementCategory()
 	{
-		return MediaBundle.IsUAsset();
-	}
-
-	FText DisplayName;
-	FAssetData MediaBundle;
-};
-
-/** The list view mode of the asset view */
-class SMediaPlacementListView : public SListView<TSharedPtr<FMediaPlacementListItem>>
-{
-public:
-	virtual bool SupportsKeyboardFocus() const override
-	{
-		return false;
-	}
-	virtual FReply OnKeyDown(const FGeometry& InGeometry, const FKeyEvent& InKeyEvent) override
-	{
-		return FReply::Unhandled();
-	}
-};
-
-/** The Placement compound widget */
-class SMediaPlacementPalette : public SCompoundWidget
-{
-public:
-	SLATE_BEGIN_ARGS(SMediaPlacementPalette) {}
-	SLATE_END_ARGS();
-
-	BEGIN_SLATE_FUNCTION_BUILD_OPTIMIZATION
-	void Construct(const FArguments& InArgs)
-	{
-		BuildList();
-
-		TSharedRef<SMediaPlacementListView> ListViewWidget =
-			SNew(SMediaPlacementListView)
-			.SelectionMode(ESelectionMode::Single)
-			.ListItemsSource(&PlacementList)
-			.OnGenerateRow(this, &SMediaPlacementPalette::MakeListViewWidget)
-			.OnSelectionChanged(this, &SMediaPlacementPalette::OnSelectionChanged);
-
-		ChildSlot
-		[
-			SNew(SScrollBorder, ListViewWidget)
-			[
-				ListViewWidget
-			]
-		];
-	}
-	END_SLATE_FUNCTION_BUILD_OPTIMIZATION
-
-	TSharedRef<ITableRow> MakeListViewWidget(TSharedPtr<FMediaPlacementListItem> MediaPlacement, const TSharedRef<STableViewBase>& OwnerTable)
-	{
-		if (!MediaPlacement.IsValid() || !MediaPlacement->IsValid())
+		IPlacementModeModule& PlacementModeModule = IPlacementModeModule::Get();
+		if (PlacementModeModule.GetRegisteredPlacementCategory(MediaPlacementCategory))
 		{
-			return SNew(STableRow<TSharedPtr<FMediaPlacementListItem>>, OwnerTable);
+			return true;
 		}
 
-		TSharedRef< STableRow<TSharedPtr<FMediaPlacementListItem>> > TableRowWidget =
-			SNew(STableRow<TSharedPtr<FMediaPlacementListItem>>, OwnerTable)
-			.Style(FAppStyle::Get(), "PlacementBrowser.PlaceableItemRow")
-			.OnDragDetected(this, &SMediaPlacementPalette::OnDraggingListViewWidget);
-
-		// Get the MediaSource thumbnail or the MediaBundle is not loaded
-		FAssetData ThumbnailAssetData = MediaPlacement->MediaBundle;
-		if (MediaPlacement->MediaBundle.IsAssetLoaded())
-		{
-			UMediaBundle* MediaBundle = Cast<UMediaBundle>(MediaPlacement->MediaBundle.GetAsset());
-			if (MediaBundle)
-			{
-				ThumbnailAssetData = FAssetData(MediaBundle->MediaSource);
-			}
-		}
-		TSharedPtr<FAssetThumbnail> Thumbnail = MakeShareable(new FAssetThumbnail(ThumbnailAssetData, 32, 32, UThumbnailManager::Get().GetSharedThumbnailPool()));
-
-		// Create the TableRow content
-		TSharedRef<SWidget> Content =
-			SNew(SBorder)
-			.BorderImage(FCoreStyle::Get().GetBrush("NoBorder"))
-			.Padding(0)
-			.Cursor(EMouseCursor::GrabHand)
-			[
-				SNew(SHorizontalBox)
-				// Icon
-				+ SHorizontalBox::Slot()
-				.Padding(0)
-				.AutoWidth()
-				[
-					SNew(SBorder)
-					.Padding(4.0f)
-					.BorderImage(FAppStyle::GetBrush("ContentBrowser.ThumbnailShadow"))
-					[
-						SNew(SBox)
-						.WidthOverride(35.0f)
-						.HeightOverride(35.0f)
-						[
-							SNew(SBorder)
-							.BorderImage(FAppStyle::GetBrush("ContentBrowser.ThumbnailShadow"))
-							.HAlign(HAlign_Center)
-							.VAlign(VAlign_Center)
-							[
-								Thumbnail->MakeThumbnailWidget()
-							]
-						]
-					]
-				]
-
-				+ SHorizontalBox::Slot()
-				.VAlign(VAlign_Center)
-				.Padding(2, 0, 4, 0)
-				[
-					SNew(SVerticalBox)
-					+ SVerticalBox::Slot()
-					.Padding(0, 0, 0, 1)
-					.AutoHeight()
-					[
-						SNew(STextBlock)
-						.TextStyle(FAppStyle::Get(), "PlacementBrowser.Asset.Name")
-						.Text(MediaPlacement->DisplayName)
-					]
-				]
-			];
-
-		TableRowWidget->SetContent(Content);
-
-		return TableRowWidget;
-
+		const FPlacementCategoryInfo CategoryInfo(
+			LOCTEXT("PlacementMode_Media", "Media"),
+			FSlateIcon(FAppStyle::GetAppStyleSetName(), "ClassIcon.MediaPlayer"),
+			MediaPlacementCategory,
+			TEXT("PMMedia"),
+			26);
+		return PlacementModeModule.RegisterPlacementCategory(CategoryInfo);
 	}
-
-	void OnSelectionChanged(TSharedPtr<FMediaPlacementListItem> MediaPlacement, ESelectInfo::Type SelectionType)
-	{
-		SelectedMediaPlacement = MediaPlacement;
-	}
-
-	FReply OnDraggingListViewWidget(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
-	{
-		if (MouseEvent.IsMouseButtonDown(EKeys::LeftMouseButton))
-		{
-			if (SelectedMediaPlacement.IsValid())
-			{
-				// We have an active brush builder, start a drag-drop
-				TArray<FAssetData> InAssetData;
-				InAssetData.Add(SelectedMediaPlacement->MediaBundle);
-				return FReply::Handled().BeginDragDrop(FAssetDragDropOp::New(InAssetData));
-			}
-		}
-
-		return FReply::Unhandled();
-	}
-
-	void BuildList()
-	{
-		FAssetRegistryModule& AssetRegistryModule = FModuleManager::LoadModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry"));
-
-		TArray<FAssetData> AssetDatas;
-		AssetRegistryModule.Get().GetAssetsByClass(FTopLevelAssetPath(TEXT("/Script/MediaFrameworkUtilities"), TEXT("MediaBundle")), AssetDatas, true);
-		PlacementList.Reset(AssetDatas.Num());
-
-		for (const FAssetData& AssetData : AssetDatas)
-		{
-			TSharedPtr<FMediaPlacementListItem> NewItem = MakeShared<FMediaPlacementListItem>();
-			NewItem->DisplayName = FText::FromName(AssetData.AssetName);
-			NewItem->MediaBundle = AssetData;
-			PlacementList.Add(NewItem);
-		}
-	}
-
-	TSharedPtr<FMediaPlacementListItem> SelectedMediaPlacement;
-	TArray<TSharedPtr<FMediaPlacementListItem>> PlacementList;
-};
-
-void FMediaFrameworkUtilitiesPlacement::RegisterPlacement()
-{
-	IPlacementModeModule& PlacementModeModule = IPlacementModeModule::Get();
-	FName CategoryName = "Media";
-	FPlacementCategoryInfo CategoryInfo(LOCTEXT("PlacementMode_Media", "Media"), FSlateIcon(FAppStyle::Get().GetStyleSetName(), TEXT("SequenceRecorder.TabIcon")), CategoryName, TEXT("PMMedia"), 35);
-	CategoryInfo.CustomGenerator = []() -> TSharedRef<SWidget> { return SNew(SMediaPlacementPalette); };
-	PlacementModeModule.RegisterPlacementCategory(CategoryInfo);
 }
 
-void FMediaFrameworkUtilitiesPlacement::UnregisterPlacement()
+FMediaFrameworkUtilitiesPlacement::FMediaFrameworkUtilitiesPlacement()
 {
-	IPlacementModeModule& PlacementModeModule = IPlacementModeModule::Get();
-	PlacementModeModule.UnregisterPlacementCategory(TEXT("PMMedia"));
+	if (!UE::MediaFrameworkUtilities::Private::FindOrRegisterMediaPlacementCategory())
+	{
+		return;
+	}
+
+	IAssetRegistry& AssetRegistry = IAssetRegistry::GetChecked();
+
+	TArray<FAssetData> Bundles;
+	AssetRegistry.GetAssetsByClass(UMediaBundle::StaticClass()->GetClassPathName(), Bundles, true);
+	for (const FAssetData& Bundle : Bundles)
+	{
+		AddBundle(Bundle);
+	}
+
+	AssetAddedHandle = AssetRegistry.OnAssetAdded().AddRaw(this, &FMediaFrameworkUtilitiesPlacement::AddBundle);
+	AssetRemovedHandle = AssetRegistry.OnAssetRemoved().AddLambda([this](const FAssetData& InAssetData)
+		{
+			RemoveBundle(InAssetData.GetSoftObjectPath());
+		});
+	AssetRenamedHandle = AssetRegistry.OnAssetRenamed().AddRaw(this, &FMediaFrameworkUtilitiesPlacement::OnAssetRenamed);
+}
+
+FMediaFrameworkUtilitiesPlacement::~FMediaFrameworkUtilitiesPlacement()
+{
+	if (IAssetRegistry* AssetRegistry = IAssetRegistry::Get())
+	{
+		AssetRegistry->OnAssetAdded().Remove(AssetAddedHandle);
+		AssetRegistry->OnAssetRemoved().Remove(AssetRemovedHandle);
+		AssetRegistry->OnAssetRenamed().Remove(AssetRenamedHandle);
+	}
+
+	// The category is shared with the Media Plate editor, so only the bundle items are removed.
+	if (IPlacementModeModule::IsAvailable())
+	{
+		IPlacementModeModule& PlacementModeModule = IPlacementModeModule::Get();
+		for (const TPair<FSoftObjectPath, FPlacementModeID>& BundleItem : BundleItems)
+		{
+			PlacementModeModule.UnregisterPlaceableItem(BundleItem.Value);
+		}
+	}
+}
+
+void FMediaFrameworkUtilitiesPlacement::AddBundle(const FAssetData& InAssetData)
+{
+	if (!InAssetData.IsInstanceOf<UMediaBundle>() || BundleItems.Contains(InAssetData.GetSoftObjectPath()))
+	{
+		return;
+	}
+
+	// No factory: entries ask their factory for a default actor, which would load every bundle. A drop finds the
+	// Media Bundle factory from the asset instead.
+	const TOptional<FPlacementModeID> ItemId = IPlacementModeModule::Get().RegisterPlaceableItem(
+		UE::MediaFrameworkUtilities::Private::MediaPlacementCategory,
+		MakeShared<FPlaceableItem>(static_cast<UActorFactory*>(nullptr), InAssetData));
+	if (ItemId.IsSet())
+	{
+		BundleItems.Add(InAssetData.GetSoftObjectPath(), ItemId.GetValue());
+	}
+}
+
+void FMediaFrameworkUtilitiesPlacement::RemoveBundle(const FSoftObjectPath& InObjectPath)
+{
+	if (const FPlacementModeID* ItemId = BundleItems.Find(InObjectPath))
+	{
+		IPlacementModeModule::Get().UnregisterPlaceableItem(*ItemId);
+		BundleItems.Remove(InObjectPath);
+	}
+}
+
+void FMediaFrameworkUtilitiesPlacement::OnAssetRenamed(const FAssetData& InAssetData, const FString& InOldObjectPath)
+{
+	RemoveBundle(FSoftObjectPath(InOldObjectPath));
+	AddBundle(InAssetData);
 }
 
 #undef LOCTEXT_NAMESPACE

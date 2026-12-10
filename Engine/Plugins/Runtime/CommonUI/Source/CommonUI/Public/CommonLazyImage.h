@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -43,7 +44,7 @@ public:
 	
 	/** Set the brush from a string asset ref only - expects the referenced asset to be a texture or material. */
 	UFUNCTION(BlueprintCallable, Category = LazyImage)
-	UE_API void SetBrushFromLazyDisplayAsset(const TSoftObjectPtr<UObject>& LazyObject, bool bMatchTextureSize = false);
+	UE_API virtual void SetBrushFromLazyDisplayAsset(const TSoftObjectPtr<UObject>& LazyObject, bool bMatchTextureSize = false);
 
 	UFUNCTION(BlueprintCallable, Category = LazyImage)
 	UE_API bool IsLoading() const;

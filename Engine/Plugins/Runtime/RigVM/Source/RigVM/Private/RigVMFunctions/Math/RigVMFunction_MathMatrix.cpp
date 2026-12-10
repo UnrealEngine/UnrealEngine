@@ -1,13 +1,19 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "RigVMFunctions/Math/RigVMFunction_MathMatrix.h"
 #include "RigVMFunctions/Math/RigVMFunction_MathTransform.h"
+#include "RigVMFunctions/Math/RigVMMathLibrary.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(RigVMFunction_MathMatrix)
 
 FRigVMFunction_MathMatrixFromTransform_Execute()
 {
+#if WITH_EDITORONLY_DATA
+	Result = FRigVMMathLibrary::GetTransformWithNormalizedRotation(ExecuteContext, Transform).ToMatrixWithScale();
+#else
 	Result = Transform.ToMatrixWithScale();
+#endif
 }
 
 FRigVMStructUpgradeInfo FRigVMFunction_MathMatrixFromTransform::GetUpgradeInfo() const
@@ -22,7 +28,11 @@ FRigVMStructUpgradeInfo FRigVMFunction_MathMatrixFromTransform::GetUpgradeInfo()
 
 FRigVMFunction_MathMatrixFromTransformV2_Execute()
 {
+#if WITH_EDITORONLY_DATA
+	Result = FRigVMMathLibrary::GetTransformWithNormalizedRotation(ExecuteContext, Value).ToMatrixWithScale();
+#else
 	Result = Value.ToMatrixWithScale();
+#endif
 }
 
 FRigVMFunction_MathMatrixToTransform_Execute()

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -202,6 +203,12 @@ struct FLandscapeToolTarget
 	TArray<ULandscapeLayerInfoObject*> GetLayerInfos() const
 	{
 		return { LayerInfo.Get() };
+	}
+
+	/** Returns false if this is a weightmap target with no target layer selected (e.g. no target layer exists or the selected one was deleted) */
+	bool HasTargetLayer() const
+	{
+		return (TargetType != ELandscapeToolTargetType::Weightmap) || !LayerName.IsNone();
 	}
 
 	FLandscapeToolTarget()

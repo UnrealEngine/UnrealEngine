@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -12,6 +13,7 @@ namespace uba
 {
 	class Logger;
 	class ProcessHandle;
+	struct BinaryReader;
 
 	// Parsed view of a previous run's .ninja_log (v5) and .ninja_deps (v4) files.
 	//
@@ -33,21 +35,18 @@ namespace uba
 		struct DepsEntry
 		{
 			u64 outMtime  = 0; // mtime of the output when these deps were captured
-			u32 depOffset = 0; // index into flatDepKeys
+			u32 depOffset = 0; // index into flatDeps
 			u32 depCount  = 0;
 		};
 
 		UnorderedMap<StringKey, LogEntry>  logByOutputKey;
 		UnorderedMap<StringKey, DepsEntry> depsByOutputKey;
-		// referenced by DepsEntry.depOffset/depCount
-		Vector<StringKey>                  flatDepKeys;
-		// tchar buffer holding absolute paths for each entry in flatDepKeys.
-		// flatDepPathOffsets[i]..[i]+len covers bytes in flatDepPathBuf for dep i.
-		// We keep the paths because phase 1 of the up-to-date check needs them
-		// to register parent directories for the stat pass.
-		Vector<tchar>                      flatDepPathBuf;
-		Vector<u32>                        flatDepPathOffset;
-		Vector<u32>                        flatDepPathLen;
+		struct DepPath { StringKey key; u32 offset; u32 len; };
+		// Keep path metadata once per Ninja path ID, not once per consumer.
+		Vector<DepPath> depPaths;
+		Vector<u32> flatDeps;
+		Vector<tchar> depPathBuf;
+		const DepPath& GetDep(u32 index) const { return depPaths[flatDeps[index]]; }
 
 		// Parse .ninja_log and .ninja_deps from ninjaDir. Missing files are treated
 		// as "no prior build" and return true with empty maps — not an error.
@@ -61,7 +60,7 @@ namespace uba
 	//
 	// Usage:
 	//   NinjaDepsLog log;
-	//   log.Init(workingDir, buildStartTime);
+	//   log.Init(workingDir, ninjaDir, buildStartTime);
 	//   // In process-finished callback (for each successful process):
 	//   log.RecordResult(logger, handle);
 	//   // After build completes:
@@ -73,23 +72,10 @@ namespace uba
 		~NinjaDepsLog();
 
 		// Call before any RecordResult calls.
-		// workingDir must end with a path separator.
-		void Init(StringView workingDir, u64 buildStartTime);
+		// Paths in records are relative to workingDir, not the log directory.
+		void Init(StringView workingDir, StringView ninjaDir, u64 buildStartTime);
 
-		// Add handle.GetTrackedOutputs() to cross-edge written-set. MUST be
-		// called synchronously from the exit callback before any async
-		// RecordResult dispatch — producer-before-consumer ordering relies on it.
-		void RegisterOutputs(const ProcessHandle& handle);
-
-		// Register one statically-declared edge output (absolute path) into the
-		// cross-edge set. Called from EnqueueCommands BEFORE any edge runs, so
-		// the set is complete the moment RecordResult executes — independent of
-		// run order, cache state, or partial-build failures.
-		void RegisterStaticOutput(StringView absPath);
-
-		// Walk kept deps records and drop dep_ids whose path is in m_outputKeys.
-		// Belt-and-braces for anything that slipped past the per-call filter.
-		void FilterDepsForOutputs(Logger& logger);
+		bool HasErrors() const { return m_recordingFailed.load(std::memory_order_acquire); }
 
 		// Record deps + timing for a successful process (exit code == 0).
 		// primaryOutputAbsPath, when non-null, is the edge's declared primary
@@ -109,6 +95,10 @@ namespace uba
 		bool Save(Logger& logger, StringView ninjaDir);
 
 	private:
+		bool ReadTrackedPath(Logger& logger, BinaryReader& reader, StringBufferBase& path,
+			const ProcessHandle& process, const tchar* kind);
+		Atomic<bool> m_recordingFailed = false;
+
 		// Returns the path ID; writes a path record to m_pathBuf if new.
 		u32 GetOrAddPath(StringView absPath);
 
@@ -120,7 +110,7 @@ namespace uba
 		// Path records appended to m_pathBuf under write lock BEFORE id is
 		// inserted into m_pathIds — any reader observing the id sees the record.
 		ReaderWriterLock  m_pathLock;
-		UnorderedMap<TString, u32> m_pathIds;
+		UnorderedMap<StringKey, u32> m_pathIds;
 		Vector<u8>        m_pathBuf;
 		u32               m_nextPathId = 0;
 
@@ -129,12 +119,6 @@ namespace uba
 
 		ReaderWriterLock  m_logLock;
 		Vector<u8>        m_logBuf;
-
-		// Absolute paths (lowercased on case-insensitive FS) of every file any
-		// edge in this build produces. RecordResult consults this to drop
-		// intermediate-artifact inputs (*.mojom-shared.h etc.).
-		ReaderWriterLock        m_outputKeysLock;
-		UnorderedSet<TString>   m_outputKeys;
 
 		u64               m_buildStart = 0;
 	};

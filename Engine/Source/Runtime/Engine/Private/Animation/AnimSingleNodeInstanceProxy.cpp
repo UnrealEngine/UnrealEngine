@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Animation/AnimSingleNodeInstanceProxy.h"
 #include "Animation/AnimMontageEvaluationState.h"
@@ -218,6 +219,9 @@ void FAnimSingleNodeInstanceProxy::SetAnimationAsset(class UAnimationAsset* NewA
 	BlendSpacePosition = FVector::ZeroVector;
 	BlendSampleData.Reset();
 	MarkerTickRecord.Reset();
+	// CurrentAsset is only supposed to be valid between PreUpdate and PostEvaluate
+	// so only update CurrentAsset if it is valid
+	CurrentAsset = CurrentAsset ? NewAsset : nullptr;
 	ResetSync();
 	UpdateBlendspaceSamples(BlendSpacePosition);
 
@@ -539,6 +543,7 @@ void FAnimNode_SingleNode::Evaluate_AnyThread(FPoseContext& Output)
 						}
 
 						// once we get it, we have to blend by weight
+						Output.CustomAttributes.Empty();
 						FAnimationPoseData AnimationPoseData = { Output.Pose, Output.Curve, Output.CustomAttributes };
 
 						const FAnimationPoseData SourceAnimationPoseData(LocalSourcePose);

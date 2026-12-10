@@ -13,7 +13,7 @@ public class CEF3 : ModuleRules
 		/** Mark the current version of the library */
 		string CEFVersion = "";
 		string CEFPlatform = "";
-		bool bUseExperimentalVersion = false;
+		bool bUseExperimentalVersion = true;
 
 		string RuntimePlatform = Target.Platform.ToString();
 
@@ -24,13 +24,13 @@ public class CEF3 : ModuleRules
 		{
 			if (Target.Architecture == UnrealArch.Arm64)
 			{
-				CEFVersion = bUseExperimentalVersion ? "147.1.5+g68529a5+chromium-147.0.7727.49" : "128.4.13+ge76af7e+chromium-128.0.6613.138";
+				CEFVersion = bUseExperimentalVersion ? "147.0.14+g76d2442+chromium-147.0.7727.138" : "128.4.13+ge76af7e+chromium-128.0.6613.138";
 				CEFPlatform = "windowsarm64";
 				RuntimePlatform = "WinArm64";
 			}
 			else
 			{
-				CEFVersion = bUseExperimentalVersion ? "147.1.5+g68529a5+chromium-147.0.7727.49" : "128.4.13+ge76af7e+chromium-128.0.6613.138+v2";
+				CEFVersion = bUseExperimentalVersion ? "147.0.14+g76d2442+chromium-147.0.7727.138" : "128.4.13+ge76af7e+chromium-128.0.6613.138+v2";
 				CEFPlatform = "windows64";
 			}
 		}
@@ -42,7 +42,7 @@ public class CEF3 : ModuleRules
 		}
 		else if(Target.Platform == UnrealTargetPlatform.Linux)
 		{
-			CEFVersion = bUseExperimentalVersion ? "147.1.5+g68529a5+chromium-147.0.7727.49" : "128.4.13+ge76af7e+chromium-128.0.6613.138";
+			CEFVersion = bUseExperimentalVersion ? "147.0.14+g76d2442+chromium-147.0.7727.138" : "128.4.13+ge76af7e+chromium-128.0.6613.138";
 			CEFPlatform = "linux64";
 		}
 

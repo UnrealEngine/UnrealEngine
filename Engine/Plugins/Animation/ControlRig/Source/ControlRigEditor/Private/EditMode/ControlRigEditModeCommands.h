@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -83,6 +84,15 @@ public:
 	/** Save a pose of selected Controls*/
 	TSharedPtr< FUICommandInfo > SavePose;
 
+	/** Save the whole pose of the rig, both local and world */
+	TSharedPtr< FUICommandInfo > SaveWholePose;
+
+	/** Paste the saved world-space pose */
+	TSharedPtr< FUICommandInfo > PasteSelectedWorldPose;
+
+	/** Paste the saved world-space pose relative to the last selected Control */
+	TSharedPtr< FUICommandInfo > PasteSelectedWorldPoseRelative;
+
 	/** Select Controls in saved Pose*/
 	TSharedPtr< FUICommandInfo > SelectPose;
 
@@ -133,12 +143,6 @@ public:
 	
 	/** Opens the snapper tab in the constrain window. */
 	TSharedPtr< FUICommandInfo > OpenSnapperTab;
-
-	/** Cycle to the next direct manipulation target on the selected node */
-	TSharedPtr< FUICommandInfo > CycleDirectManipulationTargetNext;
-
-	/** Cycle to the previous direct manipulation target on the selected node */
-	TSharedPtr< FUICommandInfo > CycleDirectManipulationTargetPrev;
 
 	/** Isolate linked anim tracks for every binding in the current Sequencer */
 	TSharedPtr< FUICommandInfo > IsolateLinkedAnimTracks;

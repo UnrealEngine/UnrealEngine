@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 using System;
 using System.Collections.Generic;
@@ -8,6 +9,7 @@ using System.Text;
 using System.Threading.Tasks;
 using EpicGames.Core;
 using Microsoft.Extensions.Logging;
+using OpenTelemetry.Trace;
 using UnrealBuildBase;
 
 namespace UnrealBuildTool
@@ -246,7 +248,7 @@ namespace UnrealBuildTool
 			WorkspaceSettingsContent.Append("\t<string>Default</string>" + ProjectFileGenerator.NewLine);
 			WorkspaceSettingsContent.Append("</dict>" + ProjectFileGenerator.NewLine);
 			WorkspaceSettingsContent.Append("</plist>" + ProjectFileGenerator.NewLine);
-			return WriteFileIfChanged(Path, WorkspaceSettingsContent.ToString(), Logger, new UTF8Encoding());
+			return WriteFileIfChanged(Path, WorkspaceSettingsContent.ToString(), Logger);
 		}
 
 		private static bool WriteWorkspaceSharedSettingsFile(string Path, ILogger Logger)
@@ -265,7 +267,7 @@ namespace UnrealBuildTool
 			WorkspaceSettingsContent.Append("\t<false/>" + ProjectFileGenerator.NewLine);
 			WorkspaceSettingsContent.Append("</dict>" + ProjectFileGenerator.NewLine);
 			WorkspaceSettingsContent.Append("</plist>" + ProjectFileGenerator.NewLine);
-			return WriteFileIfChanged(Path, WorkspaceSettingsContent.ToString(), Logger, new UTF8Encoding());
+			return WriteFileIfChanged(Path, WorkspaceSettingsContent.ToString(), Logger);
 		}
 
 		private string PrimaryProjectNameForPlatform(UnrealTargetPlatform? Platform)
@@ -416,7 +418,7 @@ namespace UnrealBuildTool
 				string ProjectName = PrimaryProjectNameForPlatform(Platform);
 				string WorkspaceDataFilePath = PrimaryProjectPath + "/" + ProjectName + ".xcworkspace/contents.xcworkspacedata";
 				Logger.LogInformation("Writing xcode workspace {WorkspaceDataPath}", Path.GetDirectoryName(WorkspaceDataFilePath));
-				bSuccess = WriteFileIfChanged(WorkspaceDataFilePath, WorkspaceDataContent.ToString(), Logger, new UTF8Encoding());
+				bSuccess = WriteFileIfChanged(WorkspaceDataFilePath, WorkspaceDataContent.ToString(), Logger);
 				if (bSuccess)
 				{
 					string WorkspaceSettingsFilePath = PrimaryProjectPath + "/" + ProjectName + ".xcworkspace/xcuserdata/" + Environment.UserName + ".xcuserdatad/WorkspaceSettings.xcsettings";
@@ -530,7 +532,7 @@ namespace UnrealBuildTool
 
 		protected override void AddAdditionalNativeTargetInformation(PlatformProjectGeneratorCollection PlatformProjectGenerators, List<(ProjectFile, ProjectTarget)> Targets, ILogger Logger)
 		{
-			using ITimelineEvent Timer = Timeline.ScopeEvent("Adding additional Xcode project info", Logger);
+			using TelemetrySpan Timer = UbtTracer.StartActiveSpan("Adding additional Xcode project info");
 			DateTime MainStart = DateTime.UtcNow;
 
 			ParallelOptions Options = new ParallelOptions
@@ -631,7 +633,6 @@ namespace UnrealBuildTool
 					Logger.LogDebug("GettingNativeInfo [{Project} / {Platform}] {TimeMs}ms", TargetProjectFile.ProjectFilePath.GetFileNameWithoutAnyExtensions(), Platform, (DateTime.UtcNow - Start).TotalMilliseconds);
 				}
 			});
-			Timer.Finish();
 		}
 	}
 }

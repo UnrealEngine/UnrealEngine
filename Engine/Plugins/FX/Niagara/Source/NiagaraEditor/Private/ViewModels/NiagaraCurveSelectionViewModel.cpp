@@ -1,6 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "ViewModels/NiagaraCurveSelectionViewModel.h"
+
+#include "NiagaraTrace.h"
+#include "ProfilingDebugging/CpuProfilerTrace.h"
 
 #include "EdGraphSchema_Niagara.h"
 #include "Misc/AxisDisplayInfo.h"
@@ -316,6 +320,8 @@ void FNiagaraCurveSelectionTreeNode::NotifyCurveChanged()
 
 void UNiagaraCurveSelectionViewModel::Initialize(TSharedRef<FNiagaraSystemViewModel> InSystemViewModel)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(UNiagaraCurveSelectionViewModel::Initialize, NiagaraChannel);
+
 	SystemViewModelWeak = InSystemViewModel;
 	InSystemViewModel->GetSystem().GetExposedParameters().AddOnChangedHandler(
 		FNiagaraParameterStore::FOnChanged::FDelegate::CreateUObject(this, &UNiagaraCurveSelectionViewModel::UserParametersChanged));
@@ -326,6 +332,8 @@ void UNiagaraCurveSelectionViewModel::Initialize(TSharedRef<FNiagaraSystemViewMo
 
 void UNiagaraCurveSelectionViewModel::Finalize()
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(UNiagaraCurveSelectionViewModel::Finalize, NiagaraChannel);
+
 	TSharedPtr<FNiagaraSystemViewModel> SystemViewModel = SystemViewModelWeak.Pin();
 	if (SystemViewModel.IsValid())
 	{
@@ -903,6 +911,8 @@ TSharedPtr<FNiagaraCurveSelectionTreeNode> UNiagaraCurveSelectionViewModel::Crea
 
 void UNiagaraCurveSelectionViewModel::Refresh()
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(UNiagaraCurveSelectionViewModel::Refresh, NiagaraChannel);
+
 	if (bHandlingInternalCurveChanged)
 	{
 		return;
@@ -946,11 +956,15 @@ void UNiagaraCurveSelectionViewModel::Refresh()
 
 void UNiagaraCurveSelectionViewModel::RefreshDeferred()
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(UNiagaraCurveSelectionViewModel::RefreshDeferred, NiagaraChannel);
+
 	bRefreshPending = true;
 }
 
 void UNiagaraCurveSelectionViewModel::Tick()
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(UNiagaraCurveSelectionViewModel::Tick, NiagaraChannel);
+
 	if (bRefreshPending)
 	{
 		Refresh();

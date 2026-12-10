@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -50,7 +51,7 @@ public:
 	static UE_API void RegisterReferencesFromAsset(const FAssetData& AssetData);
 	static UE_API void RegisterPublicFunctionsFromAsset(const FAssetData& AssetData);
 
-	// Returns the list of references for a given function definition
+	// Returns the list of references for a given function definition (keyed by InFunction.GetGuid()).
 	UE_API const FRigVMFunctionReferenceArray* FindFunctionReferences(const FRigVMGraphFunctionIdentifier& InFunction) const;
 
 	/**
@@ -59,7 +60,7 @@ public:
 	 * @param PerReferenceFunction The function to invoke for each reference
 	 * @param bLoadIfNecessary If true, will load packages if necessary
 	 */
-	UE_API void ForEachFunctionReference(const FRigVMGraphFunctionIdentifier& InFunction, TFunction<void(URigVMFunctionReferenceNode*)> PerReferenceFunction, bool bLoadIfNecessary = true) const;
+	UE_API void ForEachFunctionReference(const FRigVMGraphFunctionIdentifier& InFunction, TFunction<void(URigVMFunctionReferenceNode*)> PerReferenceFunction, bool bLoadIfNecessary) const;
 
 	/**
 	* Iterator function to invoke a lambda / TFunction for each reference of a function
@@ -186,13 +187,19 @@ private:
 	UPROPERTY(meta=(DeprecatedProperty))
 	TMap< TSoftObjectPtr<URigVMLibraryNode>, FRigVMFunctionReferenceArray > FunctionReferences_DEPRECATED;
 
+	// Keyed by function identity Guid; value is the nodes referencing that function (public and private).
 	UPROPERTY(VisibleAnywhere, Category = "BuildData")
-	TMap< FRigVMGraphFunctionIdentifier, FRigVMFunctionReferenceArray > GraphFunctionReferences;
-	
+	TMap< FGuid, FRigVMFunctionReferenceArray > GraphFunctionReferences;
+
+	// Keyed by function identity Guid; value is the function's public header.
 	UPROPERTY(VisibleAnywhere, Category = "BuildData")
-	TMap<FRigVMGraphFunctionIdentifier, FRigVMGraphFunctionHeader> PublicGraphFunctions;
+	TMap<FGuid, FRigVMGraphFunctionHeader> PublicGraphFunctions;
 
 	bool bIsRunningUnitTest;
+
+	// Transient and /Temp/ references are only registered while running unit tests. ClearInvalidReferences
+	// skips its sweep over every reference until one has been.
+	bool bMayContainTransientReferences;
 
 	friend class URigVMController;
 	friend struct FRigVMClient;

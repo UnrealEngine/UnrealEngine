@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 #include "MetasoundBuilderSubsystem.h"
 
 #include "Algo/Find.h"
@@ -142,6 +143,11 @@ void UMetaSoundPatchBuilder::OnRemovingAssetReference(TScriptInterface<IMetaSoun
 
 void UMetaSoundSourceBuilder::Audition(UObject* Parent, UAudioComponent* AudioComponent, FOnCreateAuditionGeneratorHandleDelegate CreateGenerator, bool bLiveUpdatesEnabled)
 {
+	Audition(Parent, AudioComponent, CreateGenerator, bLiveUpdatesEnabled, 0.0f);
+}
+
+void UMetaSoundSourceBuilder::Audition(UObject* Parent, UAudioComponent* AudioComponent, FOnCreateAuditionGeneratorHandleDelegate CreateGenerator, bool bLiveUpdatesEnabled, float StartTime)
+{
 	using namespace Metasound;
 	using namespace Metasound::DynamicGraph;
 	using namespace Metasound::Engine;
@@ -177,7 +183,7 @@ void UMetaSoundSourceBuilder::Audition(UObject* Parent, UAudioComponent* AudioCo
 		LiveComponentHandle = AudioComponent->OnAudioFinishedNative.AddUObject(this, &UMetaSoundSourceBuilder::OnLiveComponentFinished);
 	}
 
-	AudioComponent->Play();
+	AudioComponent->Play(StartTime);
 }
 
 void UMetaSoundSourceBuilder::OnLiveComponentFinished(UAudioComponent* AudioComponent)
@@ -998,6 +1004,8 @@ void UMetaSoundSourceBuilder::OnRemovingOutput(int32 OutputIndex) const
 
 void UMetaSoundSourceBuilder::SetBlockRateOverride(float BlockRate)
 {
+	ModifyDocumentAsset();
+
 #if WITH_EDITORONLY_DATA
 	GetMetaSoundSource().BlockRateOverride.Default = BlockRate;
 #endif //WITH_EDITORONLY_DATA
@@ -1007,6 +1015,8 @@ void UMetaSoundSourceBuilder::SetFormat(EMetaSoundOutputAudioFormat OutputFormat
 {
 	using namespace Metasound::Engine;
 	using namespace Metasound::Frontend;
+
+	ModifyDocumentAsset();
 
 	// Clear template since interface data is being altered
 	Builder.SetTemplate({ });
@@ -1050,17 +1060,23 @@ void UMetaSoundSourceBuilder::SetFormat(EMetaSoundOutputAudioFormat OutputFormat
 #if WITH_EDITORONLY_DATA
 void UMetaSoundSourceBuilder::SetPlatformBlockRateOverride(const FPerPlatformFloat& PlatformBlockRate)
 {
+	ModifyDocumentAsset();
+
 	GetMetaSoundSource().BlockRateOverride = PlatformBlockRate;
 }
 
 void UMetaSoundSourceBuilder::SetPlatformSampleRateOverride(const FPerPlatformInt& PlatformSampleRate)
 {
+	ModifyDocumentAsset();
+
 	GetMetaSoundSource().SampleRateOverride = PlatformSampleRate;
 }
 #endif // WITH_EDITORONLY_DATA
 
 void UMetaSoundSourceBuilder::SetQuality(FName Quality)
 {
+	ModifyDocumentAsset();
+
 #if WITH_EDITORONLY_DATA
 	GetMetaSoundSource().QualitySetting = Quality;
 #endif //WITH_EDITORONLY_DATA	
@@ -1068,6 +1084,8 @@ void UMetaSoundSourceBuilder::SetQuality(FName Quality)
 
 void UMetaSoundSourceBuilder::SetSampleRateOverride(int32 SampleRate)
 {
+	ModifyDocumentAsset();
+
 #if WITH_EDITORONLY_DATA
 	GetMetaSoundSource().SampleRateOverride.Default = SampleRate;
 #endif //WITH_EDITORONLY_DATA	
@@ -1477,6 +1495,11 @@ void UMetaSoundBuilderSubsystem::RegisterSourceBuilder(FName BuilderName, UMetaS
 	{
 		NamedBuilders.FindOrAdd(BuilderName) = Builder;
 	}
+}
+
+FName UMetaSoundBuilderSubsystem::GetTargetPage() const
+{
+	return GetDefault<UMetaSoundSettings>()->GetTargetPageName();
 }
 
 bool UMetaSoundBuilderSubsystem::SetTargetPage(FName PageName)

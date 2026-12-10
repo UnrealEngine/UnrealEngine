@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "SLevelEditor.h"
 #include "DataDrivenShaderPlatformInfo.h"
@@ -56,7 +57,6 @@
 #include "HierarchicalLODOutlinerModule.h"
 #include "EditorViewportCommands.h"
 #include "IPlacementModeModule.h"
-#include "StatusBarSubsystem.h"
 #include "Widgets/Colors/SColorPicker.h"
 #include "SourceCodeNavigation.h"
 #include "EnvironmentLightingModule.h"
@@ -383,8 +383,6 @@ void SLevelEditor::Initialize( const TSharedRef<SDockTab>& OwnerTab, const TShar
 
 	FLevelEditorModule& LevelEditorModule = FModuleManager::GetModuleChecked< FLevelEditorModule >(LevelEditorModuleName);
 
-	FModuleManager::Get().LoadModuleChecked("StatusBar");
-
 	LevelEditorModule.OnElementSelectionChanged().AddSP(this, &SLevelEditor::OnElementSelectionChanged);
 	LevelEditorModule.OnActorSelectionChanged().AddSP(this, &SLevelEditor::OnActorSelectionChanged);
 	LevelEditorModule.OnOverridePropertyEditorSelection().AddSP(this, &SLevelEditor::OnOverridePropertyEditorSelection);
@@ -396,18 +394,7 @@ void SLevelEditor::Initialize( const TSharedRef<SDockTab>& OwnerTab, const TShar
 
 	ChildSlot
 	[
-		SNew(SVerticalBox)
-		+SVerticalBox::Slot()
-		.FillHeight(1.0f)
-		[
-			ContentArea
-		]
-		+SVerticalBox::Slot()
-		.Padding(0.0f, 2.0f, 0.0f, 0.0f)
-		.AutoHeight()
-		[
-			GEditor->GetEditorSubsystem<UStatusBarSubsystem>()->MakeStatusBarWidget(GetStatusBarName(), OwnerTab)
-		]
+		ContentArea
 	];
 	
 	RegisterStatusBarTools();
@@ -443,7 +430,8 @@ void SLevelEditor::ConstructTitleBarMessages()
 
 SLevelEditor::~SLevelEditor()
 {
-	// Clean up the scope row
+	// Clean up the level editor scope row. Per-panel scope rows are cleaned up via each
+	// tab's OnTabClosed callback (see SummonDetailsPanel).
 	{
 		using namespace UE::Editor::DataStorage;
 		if (ICoreProvider* Storage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName))
@@ -886,6 +874,17 @@ TSharedPtr<ISceneOutliner> SLevelEditor::GetMostRecentlyUsedSceneOutliner()
 
 TSharedRef<SDockTab> SLevelEditor::SummonDetailsPanel( FName TabIdentifier )
 {
+	using namespace UE::Editor::DataStorage;
+	using namespace UE::Editor::DataStorage::Scope;
+
+	RowHandle PanelScopeRow = InvalidRowHandle;
+	if (ICoreProvider* Storage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName))
+	{
+		PanelScopeRow = Storage->AddScopeRow(TEXT("Level Editor Details Panel"));
+		Storage->SetParentScope(PanelScopeRow, LevelEditorScopeRow);
+	}
+	FPushScopeGuard PushScopeGuard(PanelScopeRow);
+
 	TSharedRef<SActorDetails> ActorDetails = StaticCastSharedRef<SActorDetails>( CreateActorDetails( TabIdentifier ) );
 
 	TWeakPtr<SActorDetails> ActorDetailsWeakPtr = ActorDetails;
@@ -914,6 +913,15 @@ TSharedRef<SDockTab> SLevelEditor::SummonDetailsPanel( FName TabIdentifier )
 				ActorDetails
 			]
 		];
+
+	DocTab->SetOnTabClosed(SDockTab::FOnTabClosedCallback::CreateLambda(
+		[PanelScopeRow](TSharedRef<SDockTab>)
+		{
+			if (ICoreProvider* Storage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName))
+			{
+				Storage->RemoveScopeRow(PanelScopeRow);
+			}
+		}));
 
 	return DocTab;
 }
@@ -1477,8 +1485,9 @@ TSharedRef<SWidget> SLevelEditor::RestoreContentArea( const TSharedRef<SDockTab>
 
 	FLevelEditorModule& LevelEditorModule = FModuleManager::GetModuleChecked<FLevelEditorModule>( LevelEditorModuleName );
 	LevelEditorModule.SetLevelEditorTabManager(OwnerTab);
-	
+
 	TSharedPtr<FTabManager> LevelEditorTabManager = LevelEditorModule.GetLevelEditorTabManager();
+	LevelEditorTabManager->SetStatusBarName(GetStatusBarName());
 
 	// Register Level Editor tab spawners
 	{
@@ -1850,16 +1859,11 @@ TSharedRef<SWidget> SLevelEditor::RestoreContentArea( const TSharedRef<SDockTab>
 			SecondaryModeToolbarWidget.ToSharedRef()
 		]
 		+ SVerticalBox::Slot()
-		.Padding(4.0f, 2.f, 4.f, 2.f)
+		.Padding(4.0f, 2.f, 4.f, 0.f)
 		.FillHeight(1.0f)
 		[
 			ContentAreaWidget.ToSharedRef()
 		];
-
-	if (TSharedPtr<SWidget> PanelDrawer = LevelEditorTabManager->RestorePanelDrawer(LevelEditorContent, OwnerWindow))
-	{
-		LevelEditorContent = PanelDrawer.ToSharedRef();
-	}
 
 	return LevelEditorContent;
 }
@@ -2163,8 +2167,12 @@ void SLevelEditor::HandleEditorMapChange( uint32 MapChangeFlags )
 				FEditingVerseScope Scope;
 				if (UWorld* EditorWorld = GetWorld())
 				{
-					UE::Core::FVersePath VersePath = EditorWorld->GetVersePath();
-					Scope.EditingScopeVersePath = VersePath.ToString();
+					// The level itself is not a registered Verse path, so the leaf segment
+					// of GetVersePath() is meaningless. Drop it so the editing scope is the
+					// enclosing module instead.
+					FString PathString = FPaths::GetPath(EditorWorld->GetVersePath().ToString());
+
+					Scope.EditingScopeVersePath = MoveTemp(PathString);
 				}
 				Storage->SetScopeData<FEditingVerseScope>(LevelEditorScopeRow, MoveTemp(Scope));
 			}
@@ -2227,6 +2235,12 @@ void SLevelEditor::OnIsmInstanceRemoving(const FSMInstanceElementId& SMInstanceE
 
 void SLevelEditor::OnElementSelectionChanged(const UTypedElementSelectionSet* SelectionSet, bool bForceRefresh)
 {
+	// FIXME: Technically we should be having the SActorDetails itself keep track of their own
+	// scope row - doable but requires deprecation.  This workaround is also not quite right
+	// as each SActorDetails have their own individual scope row. However, given usage patterns this will
+	// work in a pinch. 
+	UE::Editor::DataStorage::Scope::FPushScopeGuard EditorScope(LevelEditorScopeRow);
+	
 	for (TSharedRef<SActorDetails> ActorDetails : GetAllActorDetails())
 	{
 		if (ActorDetails->IsObservingSelectionSet(SelectionSet))
@@ -2358,20 +2372,28 @@ void SLevelEditor::RegisterStatusBarTools()
 		// Only create the Zen Status Bar tool if it is enabled. This should be the default
 		FToolMenuSection& ZenSection = Menu->AddSection("Zen", FText::GetEmpty(), FToolMenuInsert("Compile", EToolMenuInsertType::Before));
 
-		ZenSection.AddEntry(
-			FToolMenuEntry::InitWidget("ZentatusBar", ZenEditor.CreateStatusBarWidget(), FText::GetEmpty(), true, false)
-		);
+		ZenSection.AddDynamicEntry("ZentatusBar", FNewToolMenuSectionDelegate::CreateLambda(
+			[](FToolMenuSection& InSection)
+			{
+				FZenEditor& ZenEditor = FModuleManager::LoadModuleChecked<FZenEditor>("ZenEditor");
+				InSection.AddEntry(
+					FToolMenuEntry::InitWidget("ZentatusBar", ZenEditor.CreateStatusBarWidget(), FText::GetEmpty(), true, false)
+				);
+			}));
 	}
 	else
 	{
 		// Optionally create the Derived Data Status Bar tool
-		FDerivedDataEditor& DerivedDataEditor = FModuleManager::LoadModuleChecked<FDerivedDataEditor>("DerivedDataEditor");
-
 		FToolMenuSection& DerivedDataSection = Menu->AddSection("DDC", FText::GetEmpty(), FToolMenuInsert("Compile", EToolMenuInsertType::Before));
 
-		DerivedDataSection.AddEntry(
-			FToolMenuEntry::InitWidget("DerivedDatatatusBar", DerivedDataEditor.CreateStatusBarWidget(), FText::GetEmpty(), true, false)
-		);
+		DerivedDataSection.AddDynamicEntry("DerivedDatatatusBar", FNewToolMenuSectionDelegate::CreateLambda(
+			[](FToolMenuSection& InSection)
+			{
+				FDerivedDataEditor& DerivedDataEditor = FModuleManager::LoadModuleChecked<FDerivedDataEditor>("DerivedDataEditor");
+				InSection.AddEntry(
+					FToolMenuEntry::InitWidget("DerivedDatatatusBar", DerivedDataEditor.CreateStatusBarWidget(), FText::GetEmpty(), true, false)
+				);
+			}));
 	}
 }
 

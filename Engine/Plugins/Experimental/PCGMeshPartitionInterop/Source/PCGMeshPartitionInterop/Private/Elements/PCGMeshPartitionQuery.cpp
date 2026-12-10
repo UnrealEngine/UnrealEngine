@@ -1,8 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "PCGMeshPartitionQuery.h"
 
 #include "PCGComponent.h"
+#include "PCGGraphExecutionStateInterface.h"
 #include "PCGSubsystem.h"
 #include "Elements/PCGActorSelector.h"
 #include "PCGContext.h"
@@ -158,12 +160,12 @@ bool FPCGMeshPartitionQueryElement::ExecuteInternal(FPCGContext* InContext) cons
 
 	MeshPartition::FPCGQueryParams QueryParams = Settings->QueryParams;
 
-	UPCGComponent* SourceComponent = Cast<UPCGComponent>(Context->ExecutionSource.Get());
-	check(SourceComponent);
-	UWorld* World = SourceComponent->GetWorld();
+	IPCGGraphExecutionSource* ExecutionSource = Context->ExecutionSource.Get();
+	check(ExecutionSource);
+	UWorld* World = ExecutionSource->GetExecutionState().GetWorld();
 
-	UPCGComponent* OriginalComponent = SourceComponent->GetOriginalComponent();
-	AActor* Owner = OriginalComponent ? OriginalComponent->GetOwner() : nullptr;
+	IPCGGraphExecutionSource* OriginalSource = ExecutionSource->GetExecutionState().GetOriginalSource();
+	AActor* Owner = OriginalSource ? OriginalSource->GetExecutionState().GetTypedTarget<AActor>() : nullptr;
 	const FTransform Transform = Owner ? Owner->GetTransform() : FTransform::Identity;
 
 	FBox Bounds; // Will be grown to contain sections
@@ -176,7 +178,7 @@ bool FPCGMeshPartitionQueryElement::ExecuteInternal(FPCGContext* InContext) cons
 	}
 	else
 	{
-		InputBounds = PCGHelpers::GetGridBounds(Owner, SourceComponent);
+		InputBounds = PCGHelpers::GetGridBounds(Owner, ExecutionSource);
 	}
 	Bounds = InputBounds;
 	const FBox LocalBounds = Owner ? Bounds.InverseTransformBy(Owner->GetTransform()) : Bounds;
@@ -247,7 +249,7 @@ bool FPCGMeshPartitionQueryElement::ExecuteInternal(FPCGContext* InContext) cons
 			} 
 			else
 			{
-				FoundMegaMeshActors = PCGActorSelector::FindActors(ActorSelector, SourceComponent, BoundsCheck, SelfIgnoreCheck);
+				FoundMegaMeshActors = PCGActorSelector::FindActors(ActorSelector, ExecutionSource, BoundsCheck, SelfIgnoreCheck);
 				DynamicTracking.EnableAndInitialize(InContext, NumMegaMeshKeys * FoundMegaMeshActors.Num());
 			}
 
@@ -357,7 +359,7 @@ bool FPCGMeshPartitionQueryElement::ExecuteInternal(FPCGContext* InContext) cons
 			{
 				ActorSelector.ActorSelectionClass = MeshPartition::ACompiledSection::StaticClass();
 
-				TArray<AActor*> FoundCompiledSections = PCGActorSelector::FindActors(ActorSelector, SourceComponent, BoundsCheck, SelfIgnoreCheck);
+				TArray<AActor*> FoundCompiledSections = PCGActorSelector::FindActors(ActorSelector, ExecutionSource, BoundsCheck, SelfIgnoreCheck);
 				for (AActor* CompiledSectionActor : FoundCompiledSections)
 				{
 					if (MeshPartition::ACompiledSection* CompiledSection = Cast<MeshPartition::ACompiledSection>(CompiledSectionActor))
@@ -381,7 +383,7 @@ bool FPCGMeshPartitionQueryElement::ExecuteInternal(FPCGContext* InContext) cons
 
 		Context->SurfaceData= FPCGContext::NewObject_AnyThread<MeshPartition::UPCGMeshPartitionData>(Context);
 		Context->SurfaceData->QueryParams = QueryParams;
-		Context->SurfaceData->OriginatingComponent = SourceComponent;
+		Context->SurfaceData->OriginatingComponent = Cast<UPCGComponent>(ExecutionSource);
 
 		Context->bSectionDataGathered = true;
 	}

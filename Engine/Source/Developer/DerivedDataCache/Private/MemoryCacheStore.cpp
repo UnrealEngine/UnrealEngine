@@ -6,12 +6,16 @@
 #include "Algo/AllOf.h"
 #include "Algo/BinarySearch.h"
 #include "Algo/NoneOf.h"
-#include "DerivedDataBackendInterface.h"
+#include "Containers/Map.h"
 #include "DerivedDataCachePrivate.h"
 #include "DerivedDataCacheRecord.h"
+#include "DerivedDataPrivate.h"
 #include "DerivedDataValue.h"
+#include "Logging/StructuredLog.h"
+#include "Misc/Parse.h"
 #include "Misc/ScopeExit.h"
 #include "Misc/ScopeRWLock.h"
+#include "Misc/StringBuilder.h"
 #include "Serialization/CompactBinary.h"
 
 namespace UE::DerivedData
@@ -53,10 +57,6 @@ public:
 		IRequestOwner& Owner,
 		FOnCacheGetChunkComplete&& OnComplete) final;
 
-	// ILegacyCacheStore Interface
-
-	void LegacyStats(FDerivedDataCacheStatsNode& OutNode) final;
-
 	// IMemoryCacheStore Interface
 
 	void Delete(const FCacheKey& Key, const FSharedString& Name) final;
@@ -76,6 +76,7 @@ private:
 
 	ICacheStoreOwner& StoreOwner;
 	ICacheStoreStats* StoreStats = nullptr;
+	FCacheStoreIndex StoreIndex;
 
 	/** Set of records in this cache. */
 	TMap<FCacheKey, FCacheRecordComponents> CacheRecords;
@@ -139,6 +140,10 @@ FMemoryCacheStore::FMemoryCacheStore(
 	MaxCacheSize = SignedMaxCacheSize < 0 ? 0 : SignedMaxCacheSize * 1024 * 1024;
 
 	ECacheStoreFlags Flags = ECacheStoreFlags::Local | ECacheStoreFlags::Query;
+	if (FParse::Param(InConfig, TEXT("LocalOrRemote")))
+	{
+		Flags |= ECacheStoreFlags::Remote;
+	}
 	if (!FParse::Param(InConfig, TEXT("ReadOnly")))
 	{
 		Flags |= ECacheStoreFlags::Store;
@@ -147,7 +152,8 @@ FMemoryCacheStore::FMemoryCacheStore(
 	{
 		Flags |= ECacheStoreFlags::StopGetStore;
 	}
-	StoreOwner.Add(Name, this, Flags);
+	StoreIndex = StoreOwner.Add(Name, this, Flags);
+
 	if (!FParse::Param(InConfig, TEXT("NoStats")))
 	{
 		StoreStats = StoreOwner.CreateStats(this, Flags, TEXTVIEW("Memory"), Name);
@@ -172,11 +178,6 @@ void FMemoryCacheStore::Disable()
 	CacheRecords.Empty();
 	CacheValues.Empty();
 	CurrentCacheSize = 0;
-}
-
-void FMemoryCacheStore::LegacyStats(FDerivedDataCacheStatsNode& OutNode)
-{
-	checkNoEntry();
 }
 
 void FMemoryCacheStore::Put(
@@ -735,11 +736,13 @@ void CreateMemoryCacheStore(IMemoryCacheStore*& OutCache, const TCHAR* Name, con
 	new FMemoryCacheStore(OutCache, Name, Config, Owner);
 }
 
-ILegacyCacheStore* CreateMemoryCacheStore(const TCHAR* Name, const TCHAR* Config, ICacheStoreOwner& Owner)
+bool CreateMemoryCacheStore(const TCHAR* Name, const TCHAR* Config, ICacheStoreOwner& Owner)
 {
 	IMemoryCacheStore* Cache = nullptr;
 	CreateMemoryCacheStore(Cache, Name, Config, Owner);
-	return Cache;
+	return !!Cache;
 }
+
+static const TCacheStoreFactory<TEXT("Memory")> MemoryFactory(CreateMemoryCacheStore);
 
 } // UE::DerivedData

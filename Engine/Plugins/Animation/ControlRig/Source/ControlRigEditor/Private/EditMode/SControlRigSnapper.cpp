@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "EditMode/SControlRigSnapper.h"
+#include "ControlRigEditorStyle.h"
 #include "EditMode/SComponentPickerPopup.h"
 #include "Framework/Notifications/NotificationManager.h"
 #include "Widgets/Notifications/SNotificationList.h"
@@ -27,6 +29,7 @@
 #include "Widgets/Views/SListView.h"
 #include "Widgets/Text/STextBlock.h"
 #include "Widgets/Views/STableRow.h"
+#include "Widgets/Images/SImage.h"
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Layout/SScrollBox.h"
 #include "Tools/ControlRigSnapSettings.h"
@@ -82,6 +85,7 @@ void SControlRigSnapper::Construct(const FArguments& InArgs)
 	DetailsViewArgs.bAllowFavoriteSystem = false;
 	DetailsViewArgs.NameAreaSettings = FDetailsViewArgs::HideNameArea;
 	DetailsViewArgs.ViewIdentifier = "ControlRigSnapper";
+	DetailsViewArgs.bShowScrollBar = false;
 
 	SnapperDetailsView = PropertyEditor.CreateDetailView(DetailsViewArgs);
 	SnapperDetailsView->SetObject(SnapperSettings);
@@ -90,6 +94,7 @@ void SControlRigSnapper::Construct(const FArguments& InArgs)
 	ChildSlot
 		[
 		SNew(SScrollBox)
+		.ScrollBarRightClickDragAllowed(true)
 		+ SScrollBox::Slot()
 		[
 			SNew(SVerticalBox)
@@ -136,6 +141,40 @@ void SControlRigSnapper::Construct(const FArguments& InArgs)
 						]
 
 					]
+					+ SHorizontalBox::Slot()
+						.AutoWidth()
+						.VAlign(VAlign_Center)
+						[
+							SNew(SVerticalBox)
+							+ SVerticalBox::Slot()
+							.AutoHeight()
+							[
+								SNew(STextBlock)
+								.Visibility(EVisibility::Hidden)
+								.Text(LOCTEXT("Parent", "Parent"))
+							]
+							+ SVerticalBox::Slot()
+							.AutoHeight()
+							[
+								SNew(SButton)
+								.ButtonStyle(FAppStyle::Get(), "SimpleButton")
+								.HAlign(HAlign_Center)
+								.VAlign(VAlign_Center)
+								.IsEnabled(this, &SControlRigSnapper::CanSwapChildrenAndParent)
+								.ToolTipText_Lambda([this]()
+									{
+										return CanSwapChildrenAndParent()
+											? LOCTEXT("SwapChildrenAndParentTooltip", "Swap the child and parent selections. When there are multiple children, the last child is swapped with the parent.")
+											: LOCTEXT("SwapChildrenAndParentDisabledTooltip", "Select both a child and a parent to swap them.");
+									})
+								.OnClicked(this, &SControlRigSnapper::OnSwapChildrenAndParentClicked)
+								[
+									SNew(SImage)
+									.Image(FControlRigEditorStyle::Get().GetBrush("ControlRig.Constraints.Swap"))
+									.ColorAndOpacity(FSlateColor::UseForeground())
+								]
+							]
+						]
 					+ SHorizontalBox::Slot()
 						.AutoWidth()
 						.VAlign(VAlign_Center)
@@ -303,17 +342,21 @@ void SControlRigSnapper::OnActivateSequenceChanged(FMovieSceneSequenceIDRef ID)
 FReply SControlRigSnapper::OnActorToSnapClicked()
 {
 	ActorToSnap = GetSelection(true);
+	ActorToSnapBindings.Reset();
 	return FReply::Handled();
 }
 
 FReply SControlRigSnapper::OnParentToSnapToClicked()
 {
 	ParentToSnap = GetSelection(false);
+	ParentToSnapBindings.Reset();
 	return FReply::Handled();
 }
 
 FText SControlRigSnapper::GetActorToSnapText()
 {
+	RefreshActorBindings();
+
 	if (ActorToSnap.IsValid())
 	{
 		return (ActorToSnap.GetName());
@@ -324,6 +367,8 @@ FText SControlRigSnapper::GetActorToSnapText()
 
 FText SControlRigSnapper::GetParentToSnapText()
 {
+	RefreshActorBindings();
+
 	if (ParentToSnap.IsValid())
 	{
 		return (ParentToSnap.GetName());
@@ -332,6 +377,98 @@ FText SControlRigSnapper::GetParentToSnapText()
 	return LOCTEXT("World", "World");
 }
 
+
+static bool RemoveLastPicked(FControlRigSnapperSelection& InOutSelection, FControlRigSnapperSelection& OutRemoved)
+{
+	for (int32 ActorIndex = InOutSelection.Actors.Num() - 1; ActorIndex >= 0; --ActorIndex)
+	{
+		if (InOutSelection.Actors[ActorIndex].Actor.IsValid())
+		{
+			OutRemoved.Actors.Add(InOutSelection.Actors[ActorIndex]);
+			InOutSelection.Actors.RemoveAt(ActorIndex);
+			return true;
+		}
+	}
+
+	for (int32 ControlRigIndex = InOutSelection.ControlRigs.Num() - 1; ControlRigIndex >= 0; --ControlRigIndex)
+	{
+		FControlRigForWorldTransforms& ControlRigAndSelection = InOutSelection.ControlRigs[ControlRigIndex];
+		if (ControlRigAndSelection.ControlRig.IsValid() && ControlRigAndSelection.ControlNames.Num() > 0)
+		{
+			FControlRigForWorldTransforms RemovedControlRig;
+			RemovedControlRig.ControlRig = ControlRigAndSelection.ControlRig;
+			RemovedControlRig.ControlNames.Add(ControlRigAndSelection.ControlNames.Last());
+			OutRemoved.ControlRigs.Add(MoveTemp(RemovedControlRig));
+
+			ControlRigAndSelection.ControlNames.Pop();
+			if (ControlRigAndSelection.ControlNames.Num() == 0)
+			{
+				InOutSelection.ControlRigs.RemoveAt(ControlRigIndex);
+			}
+			return true;
+		}
+	}
+
+	return false;
+}
+
+static void AppendSelection(FControlRigSnapperSelection& InOutSelection, const FControlRigSnapperSelection& InSelection)
+{
+	for (const FActorForWorldTransforms& ActorSelection : InSelection.Actors)
+	{
+		if (ActorSelection.Actor.IsValid())
+		{
+			InOutSelection.Actors.AddUnique(ActorSelection);
+		}
+	}
+
+	for (const FControlRigForWorldTransforms& ControlRigAndSelection : InSelection.ControlRigs)
+	{
+		if (ControlRigAndSelection.ControlRig.IsValid() == false || ControlRigAndSelection.ControlNames.Num() == 0)
+		{
+			continue;
+		}
+
+		FControlRigForWorldTransforms* ExistingControlRig = InOutSelection.ControlRigs.FindByPredicate(
+			[&ControlRigAndSelection](const FControlRigForWorldTransforms& InExistingControlRig)
+			{
+				return InExistingControlRig.ControlRig == ControlRigAndSelection.ControlRig;
+			});
+
+		if (ExistingControlRig)
+		{
+			for (const FName& ControlName : ControlRigAndSelection.ControlNames)
+			{
+				ExistingControlRig->ControlNames.AddUnique(ControlName);
+			}
+		}
+		else
+		{
+			InOutSelection.ControlRigs.Add(ControlRigAndSelection);
+		}
+	}
+}
+
+bool SControlRigSnapper::CanSwapChildrenAndParent() const
+{
+	return ActorToSnap.IsValid() && ParentToSnap.IsValid();
+}
+
+FReply SControlRigSnapper::OnSwapChildrenAndParentClicked()
+{
+	if (CanSwapChildrenAndParent())
+	{
+		FControlRigSnapperSelection NewParent;
+		if (RemoveLastPicked(ActorToSnap, NewParent))
+		{
+			AppendSelection(ActorToSnap, ParentToSnap);
+			ParentToSnap = MoveTemp(NewParent);
+			ActorToSnapBindings.Reset();
+			ParentToSnapBindings.Reset();
+		}
+	}
+	return FReply::Handled();
+}
 
 FReply SControlRigSnapper::OnStartFrameClicked()
 {
@@ -359,6 +496,8 @@ FReply SControlRigSnapper::OnEndFrameClicked()
 
 FReply SControlRigSnapper::OnSnapAnimationClicked()
 {
+	RefreshActorBindings();
+
 	const UControlRigSnapSettings* SnapSettings = GetDefault<UControlRigSnapSettings>();
 	Snapper.SnapIt(StartFrame, EndFrame, ActorToSnap, ParentToSnap,SnapSettings);
 	return FReply::Handled();
@@ -390,6 +529,70 @@ void SControlRigSnapper::ClearActors()
 {
 	ActorToSnap.Clear();
 	ParentToSnap.Clear();
+	ActorToSnapBindings.Reset();
+	ParentToSnapBindings.Reset();
+}
+
+static void RefreshActorBindings(ISequencer* InSequencer, FControlRigSnapperSelection& InOutSelection,
+	TArray<FControlRigSnapperActorBinding>& InOutBindings)
+{
+	InOutBindings.SetNum(InOutSelection.Actors.Num());
+
+	const FMovieSceneSequenceID FocusedSequenceID = InSequencer->GetFocusedTemplateID();
+
+	for (int32 ActorIndex = 0; ActorIndex < InOutSelection.Actors.Num(); ++ActorIndex)
+	{
+		FActorForWorldTransforms& ActorSelection = InOutSelection.Actors[ActorIndex];
+		FControlRigSnapperActorBinding& Binding = InOutBindings[ActorIndex];
+
+		if (AActor* Actor = ActorSelection.Actor.Get())
+		{
+			Binding.ObjectBindingID = InSequencer->FindCachedObjectId(*Actor, FocusedSequenceID);
+			Binding.SequenceID = FocusedSequenceID;
+			Binding.ComponentName = ActorSelection.Component.IsValid() ? ActorSelection.Component->GetFName() : NAME_None;
+			continue;
+		}
+
+		if (!Binding.ObjectBindingID.IsValid())
+		{
+			continue;
+		}
+
+		//the actor is gone, but if it was a spawnable it will have been re-spawned as a new object that the binding now resolves to.
+		for (TWeakObjectPtr<> WeakBoundObject : InSequencer->FindBoundObjects(Binding.ObjectBindingID, Binding.SequenceID))
+		{
+			AActor* BoundActor = Cast<AActor>(WeakBoundObject.Get());
+			if (BoundActor == nullptr)
+			{
+				continue;
+			}
+
+			ActorSelection.Actor = BoundActor;
+			ActorSelection.Component = nullptr;
+			if (Binding.ComponentName != NAME_None)
+			{
+				TInlineComponentArray<USceneComponent*> Components(BoundActor);
+				for (USceneComponent* Component : Components)
+				{
+					if (Component->GetFName() == Binding.ComponentName)
+					{
+						ActorSelection.Component = Component;
+						break;
+					}
+				}
+			}
+			break;
+		}
+	}
+}
+
+void SControlRigSnapper::RefreshActorBindings()
+{
+	if (TSharedPtr<ISequencer> SequencerPtr = Snapper.GetSequencer().Pin())
+	{
+		::RefreshActorBindings(SequencerPtr.Get(), ActorToSnap, ActorToSnapBindings);
+		::RefreshActorBindings(SequencerPtr.Get(), ParentToSnap, ParentToSnapBindings);
+	}
 }
 
 void SControlRigSnapper::SetStartEndFrames()
@@ -428,7 +631,8 @@ FControlRigSnapperSelection SControlRigSnapper::GetSelection(bool bGetAll)
 						{
 							if (const FRigControlElement* ControlElement = Hierarchy->Find<FRigControlElement>(FRigElementKey(ControlName, ERigElementType::Control)))
 							{
-								if (ControlElement->Settings.SupportsShape())
+								const FControlSettingsTopology& ControlElementSettings = Hierarchy->GetControlSettingsTopology(ControlElement);
+								if (ControlElementSettings.SupportsShape())
 								{
 									ControlRigAndSelection.ControlNames.Add(ControlName);
 									break;
@@ -444,7 +648,8 @@ FControlRigSnapperSelection SControlRigSnapper::GetSelection(bool bGetAll)
 						{
 							if (const FRigControlElement* ControlElement = Hierarchy->Find<FRigControlElement>(FRigElementKey(ControlName, ERigElementType::Control)))
 							{
-								if (ControlElement->Settings.SupportsShape())
+								const FControlSettingsTopology& ControlElementSettings = Hierarchy->GetControlSettingsTopology(ControlElement);
+								if (ControlElementSettings.SupportsShape())
 								{
 									ControlRigAndSelection.ControlNames.Add(ControlName);
 								}
@@ -498,6 +703,7 @@ void SControlRigSnapper::ActorParentSocketPicked(const FName SocketPicked, FActo
 	ParentToSnap.Actors.SetNum(0);
 	Selection.SocketName = SocketPicked;
 	ParentToSnap.Actors.Add(Selection);
+	ParentToSnapBindings.Reset();
 	//ParentToSnap
 }
 

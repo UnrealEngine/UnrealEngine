@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 	LightGridCommon.ush
@@ -85,7 +86,10 @@ uint PackCulledLightsGridHeader0(uint NumVisibleLights, uint NumVisibleMegaLight
 
 uint PackCulledLightsGridHeader1(uint CulledLightDataStart, bool bHasRectLight, bool bHasTexturedLight)
 {
-	return (bHasTexturedLight ? 0x80000000 : 0) | (bHasRectLight ? 0x40000000 : 0) | (CulledLightDataStart & 0x3FFFFFFF);
+	// Unsigned literals on purpose: with int literals the selects are typed int and become select(0i, i32(-2147483648), ...) in WGSL,
+	// which a WGSL-to-Metal backend can write as a bare -2147483648 (a 64-bit long in Metal), so the select is ambiguous and the
+	// light grid injection shader fails to compile. The packed bits are unchanged.
+	return (bHasTexturedLight ? 0x80000000u : 0u) | (bHasRectLight ? 0x40000000u : 0u) | (CulledLightDataStart & 0x3FFFFFFFu);
 }
 
 void UnpackCulledLightsGridHeader0(uint PackedData0, out uint NumVisibleLights, out uint NumVisibleMegaLights)
@@ -118,7 +122,7 @@ FCulledLightsGridHeader GetCulledLightsGridHeader(uint GridIndex)
 	const uint PackedData0 = ForwardLightStruct.NumCulledLightsGrid[GridIndex * NUM_CULLED_LIGHTS_GRID_STRIDE + 0];
 	UnpackCulledLightsGridHeader0(PackedData0, Result.NumLights, Result.NumMegaLights);
 	Result.NumLights = min(Result.NumLights, ForwardLightStruct.NumLocalLights);
-	Result.NumMegaLights = min(Result.NumMegaLights, ForwardLightStruct.NumLocalLights);
+	Result.NumMegaLights = min(Result.NumMegaLights, Result.NumLights);
 
 	const uint PackedData1 = ForwardLightStruct.NumCulledLightsGrid[GridIndex * NUM_CULLED_LIGHTS_GRID_STRIDE + 1];
 	UnpackCulledLightsGridHeader1(PackedData1, Result.DataStartIndex, Result.bHasRectLight, Result.bHasTexturedLight);
@@ -157,7 +161,7 @@ FDirectionalLightData GetDirectionalLightData()
 	Result.DirectionalLightDiffuseScale				= ForwardLightStruct.DirectionalLightDiffuseScale;
 	Result.LightFunctionAtlasLightIndex				= ForwardLightStruct.DirectionalLightLightFunctionAtlasLightIndex;
 	Result.bAffectsTranslucentLighting				= ForwardLightStruct.DirectionalLightAffectsTranslucentLighting;
-	Result.bHandledByMegaLights                     = ForwardLightStruct.DirectionalLightHandledByMegaLights;
+	Result.bStochasticLighting                      = ForwardLightStruct.DirectionalLightStochasticLighting;
 	return Result;
 }
 
@@ -176,7 +180,7 @@ FForwardLightData GetForwardLightData_Internal(
 	// See PackVirtualShadowMapIdAndPrevLocalLightIndex
 	Out.VirtualShadowMapId                             = int(asuint(InData5.w) >> 16U) - 1;
 	Out.PrevLocalLightIndex                            = int(asuint(InData5.w) & 0xFFFF) - 1;
-	Out.LightSceneId                                   = int(Out.LightColorAndIdAndFalloffExponentAndRayEndBias.z);
+	Out.DebugLightSceneId                              = UnpackDebugLightSceneId(Out);
 
 #if (INSTANCED_STEREO || MOBILE_MULTI_VIEW)
 	if (EyeIndex != 0)
@@ -236,6 +240,74 @@ FLightViewData GetLightViewData(int LightId, uint EyeIndex)
 	return Out;
 }
 
+struct FCulledWorldLightList
+{
+	uint NumLights;
+	uint LightGridOffset;
+
+	uint GetNumLights()
+	{
+		return NumLights;
+	}
+
+	uint GetForwardLightIndex(uint LightNum)
+	{
+		return ForwardLightStruct.WorldLightDataGrid[LightGridOffset + LightNum];
+	}
+};
+
+float GetWorldLightGridClipmapExtent(uint ClipmapIndex)
+{
+	return ForwardLightStruct.WorldLightGridFirstClipmapExtent * float(1u << ClipmapIndex);
+}
+
+uint GetWorldLightGridClipmapIndex(float3 TranslatedWorldPosition)
+{
+	const float3 Distance3 = abs(TranslatedWorldPosition);
+	const float Distance = max3(Distance3.x, Distance3.y, Distance3.z);
+	const float Extent0 = ForwardLightStruct.WorldLightGridFirstClipmapExtent;
+	return Distance <= Extent0 ? 0u : uint(ceil(log2(Distance / Extent0)));
+}
+
+int3 GetWorldLightGridCellCoord(float3 TranslatedWorldPosition, uint ClipmapIndex)
+{
+	const int Resolution = ForwardLightStruct.WorldLightGridResolution;
+	const float ClipmapExtent = GetWorldLightGridClipmapExtent(ClipmapIndex);
+	return clamp(int3(floor(Resolution * (TranslatedWorldPosition + ClipmapExtent) / (2.0 * ClipmapExtent))), 0, Resolution - 1);
+}
+
+uint ComputeWorldLightGridCellIndex(int3 CellCoordinate, uint ClipmapIndex)
+{
+	const uint Resolution = ForwardLightStruct.WorldLightGridResolution;
+	return CellCoordinate.x + Resolution * (CellCoordinate.y + Resolution * (CellCoordinate.z + Resolution * ClipmapIndex));
+}
+
+/**
+ * Returns list of local lights affecting given TranslatedWorldPosition using WorldLightGrid
+ */
+FCulledWorldLightList GetCulledWorldLightList(float3 TranslatedWorldPosition)
+{
+	FCulledWorldLightList Result = (FCulledWorldLightList)0;
+	Result.NumLights = 0;
+	Result.LightGridOffset = ~0u;
+
+	const uint ClipmapIndex = GetWorldLightGridClipmapIndex(TranslatedWorldPosition);
+	if (ClipmapIndex >= ForwardLightStruct.WorldLightGridNumClipmaps)
+	{
+		return Result;
+	}
+
+	const uint Resolution = ForwardLightStruct.WorldLightGridResolution;
+	const int3 CellCoordinate = GetWorldLightGridCellCoord(TranslatedWorldPosition, ClipmapIndex);
+	const uint LightGridN = ForwardLightStruct.WorldLightGrid.Load(int4(CellCoordinate.xy, CellCoordinate.z + ClipmapIndex * Resolution, 0));
+	const uint LightGridMaxCount = ForwardLightStruct.WorldLightGridMaxCount;
+
+	Result.LightGridOffset = LightGridMaxCount * ComputeWorldLightGridCellIndex(CellCoordinate, ClipmapIndex);
+	Result.NumLights = min(LightGridN, LightGridMaxCount);
+
+	return Result;
+}
+
 /**
  * Helpers to pack/unpack the shadow mask for cluster shading and virtual shadow map
  * Currently hard-coded for 4 bits per light, up to 32 lights per pixel in a uint4
@@ -279,3 +351,34 @@ float UnpackShadowMask(uint4 InShadowMask, uint InLightIndex, float Dither)
 	return ShadowFactor;
 }
 
+// Wrapper on ConvertToDeferredLight(GetForwardLightData(ForwardLightIndex)) for lights handled by ray traced lighting
+FDeferredLightData GetRayTracedLightData(uint ForwardLightIndex, bool bApplyIndirectLightScale)
+{
+	FForwardLightData ForwardLightData = GetForwardLightData(ForwardLightIndex, /*EyeIndex*/ 0);
+	FDeferredLightData LightData = ConvertToDeferredLight(ForwardLightData);
+
+	if (bApplyIndirectLightScale)
+	{
+		LightData.Color *= UnpackLightIndirectLightScale(ForwardLightData);
+	}
+
+	// Ray traced lights don't use contact shadows, shadow maps or precomputed shadows
+	LightData.ShadowMapChannelMask = float4(0, 0, 0, 0);
+	LightData.ShadowedBits = 0;
+	LightData.ContactShadowLength = 0.0;
+	LightData.ContactShadowLengthInWS = false;
+	LightData.ContactShadowCastingIntensity = 1.0;
+	LightData.ContactShadowNonCastingIntensity = 0.0;
+
+	return LightData;
+}
+
+// Same as above, but forcing light data to a directional light so that compiler can simplify computations
+FDeferredLightData GetRayTracedDirectionalLightData(uint ForwardLightIndex, bool bApplyIndirectLightScale)
+{
+	FDeferredLightData LightData = GetRayTracedLightData(ForwardLightIndex, bApplyIndirectLightScale);
+	LightData.bRadialLight = false;
+	LightData.bInverseSquared = false;
+
+	return LightData;
+}

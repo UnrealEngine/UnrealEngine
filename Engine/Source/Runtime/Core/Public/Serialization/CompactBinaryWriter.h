@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -277,6 +278,12 @@ private:
 		uint64 Count{};
 	};
 
+public:
+	static constexpr uint32 InlineDataBufferSize = 512;
+	using FDataArray = TArray<uint8, TInlineAllocator64<InlineDataBufferSize>>;
+	static constexpr uint32 InlineStatesBufferSize = 2;
+	using FStatesArray = TArray<FState, TInlineAllocator<InlineStatesBufferSize>>;
+
 private:
 	// This is a prototype-quality format for the writer. Using an array of bytes is inefficient,
 	// and will lead to many unnecessary copies and moves of the data to resize the array, insert
@@ -285,8 +292,8 @@ private:
 	// provided externally, such as on the stack. That format will store the offsets that require
 	// object or array sizes to be inserted and field types to be removed, and will perform those
 	// operations only when saving to a buffer.
-	TArray64<uint8> Data;
-	TArray<FState> States;
+	FDataArray Data;
+	FStatesArray States;
 
 public:
 	/** Write the field name if valid in this state, otherwise write the string value. */
@@ -386,8 +393,8 @@ public:
 		return *this;
 	}
 
-#if PLATFORM_LINUX || PLATFORM_APPLE
-	// On Unix-like platforms, size_t is an unsigned long, whereas UE defines uint64 as unsigned long long,
+#if PLATFORM_LINUX || PLATFORM_APPLE || PLATFORM_WASM
+	// On Unix-like platforms (and wasm64: UE 5.9, the large-game web port), size_t is an unsigned long, whereas UE defines uint64 as unsigned long long,
 	// making the two types immiscible for template resolution. However, SSIZE_T is currently defined as
 	// int64 (see FGenericPlatformTypes) and so no special overload is required for that type.
 	inline FCbWriter& operator<<(SIZE_T Value)
@@ -481,9 +488,11 @@ public:
 	TCbWriter& operator=(const TCbWriter&) = delete;
 
 private:
-	// Reserve the inline buffer now even though we are unable to use it. This will avoid causing
+	// Reserve the remaining inline buffer now even though we are unable to use it. This will avoid causing
 	// new stack overflows when this functionality is properly implemented in the future.
-	uint8 Buffer[InlineBufferSize];
+	static constexpr uint32 RemainingReservedInlineBufferSize = InlineBufferSize - FMath::Min<uint32>(InlineBufferSize, FCbWriter::InlineDataBufferSize);
+	static constexpr uint32 ReservedInlineBufferSize = FMath::Max<uint32>(1, RemainingReservedInlineBufferSize);
+	uint8 Buffer[ReservedInlineBufferSize];
 };
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////

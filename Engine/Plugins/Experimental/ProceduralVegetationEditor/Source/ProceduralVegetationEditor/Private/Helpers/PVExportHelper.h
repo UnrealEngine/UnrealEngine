@@ -1,9 +1,12 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 #pragma once
 
 #include "NaniteAssemblyDataBuilder.h"
 #include "Facades/PVBoneFacade.h"
 #include "Engine/EngineTypes.h"
+#include "Misc/OutputDevice.h"
+#include "Params/PVExportParams.h"
 
 #include "Exporter/PVExporter.h"
 
@@ -12,10 +15,14 @@ enum class EPVCollisionGeneration : uint8;
 class UDynamicMesh;
 class UInstancedStaticMeshComponent;
 class UMaterialInterface;
+class UPCGDefaultExecutionSource;
+class UPCGNode;
 class UPVExportEntry;
+class UPVMeshData;
 class UPVWindSettings;
 class UPackage;
 class UProceduralVegetation;
+class UProceduralVegetationGraph;
 class USkeletalMesh;
 class UStaticMesh;
 
@@ -117,4 +124,86 @@ namespace PV::Export::Internal
 		FDynamicMesh3& Mesh,
 		const TArray<TObjectPtr<UMaterialInterface>>& Materials
 	);
+}
+
+/** For exports run without the PVE editor (UProceduralVegetationEditorSubsystem): finding Export nodes, checking destinations, and messages. */
+namespace PV::Export::Internal
+{
+	struct FExportTarget
+	{
+		FString NodeName;
+		FPVExportParams Params;
+	};
+
+	/** The Export nodes of the main graph only, in graph order, like the editor's Export. */
+	TArray<UPCGNode*> GetExportNodes(const UProceduralVegetationGraph& Graph);
+
+	/** Lists the Export nodes for error messages, or says there are none. */
+	FString DescribeExportNodes(const TArray<UPCGNode*>& ExportNodes);
+
+	/** The packages an export writes: the mesh, and for a skeletal mesh its skeleton and, with collision, its physics asset. */
+	TArray<FString> GetExportPackageNames(const FPVExportParams& Params);
+
+	/** The packages an export will write: GetExportPackageNames, with the names Append gives destinations that already exist. */
+	TArray<FString> PredictWrittenPackageNames(const FPVExportParams& Params);
+
+	/** Refuses engine content, engine plugins, and folders this editor may not write to. Project content and project plugins pass. */
+	bool CanExportTo(const FString& FolderPath, FString& OutReason);
+
+	/** The packages that already exist, in memory or on disk. */
+	TArray<FString> FindExistingPackages(const TArray<FString>& PackageNames);
+
+	/** Stands in for the editor's overwrite dialog: refuses to replace existing assets unless bOverwriteExisting is set. */
+	bool CheckOverwrite(const FExportTarget& Target, bool bOverwriteExisting, FString& OutError);
+
+	/**
+	 * The checks to pass before anything is written: folder guard, path length, valid destination, existing assets, and
+	 * two targets writing the same asset. Returns false with OutError at the first failure.
+	 */
+	bool CheckExportTargets(const TArray<FExportTarget>& Targets, bool bOverwriteExisting, FString& OutError);
+
+	/** The mesh on an Export node's input in an execution's inspection data, or null when it has none. */
+	const UPVMeshData* FindExportNodeMesh(UPCGDefaultExecutionSource& ExecutionSource, UPCGNode& Node);
+
+	/** Which Nanite features this project's exports can use. Each needs the editor restarted to change. */
+	struct FNaniteExportSupport
+	{
+		bool bNaniteSupported = false;
+
+		/** Nanite Foliage or Nanite Assemblies is enabled: foliage is kept as Nanite Assembly parts, even without Nanite support. */
+		bool bNaniteFoliageSupported = false;
+
+		bool bNaniteVoxelsSupported = false;
+	};
+
+	FNaniteExportSupport GetNaniteExportSupport();
+
+	/**
+	 * Warnings for where an export differs from its settings because of what the project can use (the rules
+	 * ExportCollectionAsMesh and the mesh builders apply): written without Nanite, with the foliage merged or kept as
+	 * Nanite Assembly parts on a mesh without Nanite, or built without Voxelize shape preservation.
+	 */
+	TArray<FString> GatherNaniteWarnings(const FPVExportParams& Params, const FNaniteExportSupport& Support, bool bHasFoliage);
+
+	/**
+	 * Collects what the export logs on the creating thread while it exists: errors from any category, and warnings from
+	 * LogProceduralVegetationEditor, where ExportCollectionAsMesh reports its problems instead of returning them.
+	 */
+	class FExportErrorCapture : public FOutputDevice
+	{
+	public:
+		FExportErrorCapture();
+		virtual ~FExportErrorCapture() override;
+
+		virtual bool CanBeUsedOnMultipleThreads() const override;
+		virtual void Serialize(const TCHAR* Message, ELogVerbosity::Type Verbosity, const FName& Category) override;
+
+		TArray<FString> Errors;
+		TArray<FString> Warnings;
+
+	private:
+		static constexpr int32 MaxErrors = 10;
+		static constexpr int32 MaxWarnings = 10;
+		const uint32 ThreadId;
+	};
 }

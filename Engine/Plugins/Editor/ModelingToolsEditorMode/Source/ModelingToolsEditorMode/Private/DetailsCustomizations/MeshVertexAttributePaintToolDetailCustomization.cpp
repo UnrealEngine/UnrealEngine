@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "DetailsCustomizations/MeshVertexAttributePaintToolDetailCustomization.h"
 
@@ -7,7 +8,6 @@
 #include "DetailCategoryBuilder.h"
 #include "DetailLayoutBuilder.h"
 #include "DetailWidgetRow.h"
-#include "ModelingToolsEditorModeStyle.h"
 #include "SColorGradientEditor.h"
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Input/SComboButton.h"
@@ -62,13 +62,6 @@ namespace UE::MeshVertexAttributePaintToolBase
 
 	static TSharedRef<SToolTip> MakeTooltipWithShortcut(const FText& TooltipText, const FInputChord& InputChord)
 	{
-		//return FText::Format(LOCTEXT("TooltipWithShorcut", "{0} {1}"), { TooltipText, InputChord.GetInputText() });
-
-		//FFormatNamedArguments Args;
-		//Args.Add(TEXT("ToolTipDescription"), TooltipText);
-		//Args.Add(TEXT("Keybinding"), InputChord.GetInputText());
-		//return FText::Format(NSLOCTEXT("ToolBar", "ToolTip + Keybinding", "{ToolTipDescription} ({Keybinding})"), Args);
-
 		return IDocumentation::Get()->CreateToolTip(TooltipText, nullptr, FString(), FString(), InputChord.GetInputText());
 	}
 
@@ -89,7 +82,6 @@ namespace UE::MeshVertexAttributePaintToolBase
 
 		VisibilityFilterNames.Add(VisibilityFilterNone);
 		VisibilityFilterNames.Add(VisibilityFilterUnoccluded);
-
 	}
 
 	///////////////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -575,6 +567,37 @@ namespace UE::MeshVertexAttributePaintToolBase
 							}
 						})
 			];
+
+
+		MeshDisplayCategory.AddCustomRow(LOCTEXT("ValuesDisplay_FontSize_Row", "Values Display - Font Size"), false)
+			.NameContent()
+			[
+				SNew(STextBlock)
+					.Text(LOCTEXT("ValuesDisplay_FontSize_Label", "Font Size"))
+					.Font(FAppStyle::GetFontStyle(TEXT("PropertyWindow.NormalFont")))
+					.ToolTipText(LOCTEXT("ValuesDisplay_FontSize_Tooltip", "Font size to use when displaying values"))
+			]
+			.ValueContent()
+			[
+				SNew(SNumericEntryBox<int32>)
+					.MinValue(2)
+					.MaxValue(20)
+					.IsEnabled_Lambda([ToolProperties = ToolProperties]()
+						{
+							return (ToolProperties.IsValid() && ToolProperties->DisplayProperties.bShowValues);
+						})
+					.Value_Lambda([ToolProperties = ToolProperties]()
+						{
+							return ToolProperties.IsValid() ? ToolProperties->DisplayProperties.ValueFontSize: 0;
+						})
+					.OnValueChanged_Lambda([ToolProperties = ToolProperties](int32 Value)
+						{
+							if (ToolProperties.IsValid())
+							{
+								ToolProperties->DisplayProperties.ValueFontSize= Value;
+							}
+						})
+			];
 	}
 
 	///////////////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -819,7 +842,6 @@ namespace UE::MeshVertexAttributePaintToolBase
 
 	void FVertexAttributePaintToolDetailCustomization::AddBrushValueRow(IDetailCategoryBuilder& BrushCategory) const
 	{
-		// All brushes has the same default range, use Ctrl to invert the brush for full range
 		auto GetMinValue = [this]() -> float
 			{
 				return 0.0f;
@@ -827,7 +849,7 @@ namespace UE::MeshVertexAttributePaintToolBase
 
 		auto GetMaxValue = [this]() -> float
 			{
-				return 1.0f;
+				return ToolProperties.IsValid() ? ToolProperties->BrushProperties.GetBrushModeValueMax() : 1.0f;
 			};
 
 
@@ -1301,334 +1323,6 @@ namespace UE::MeshVertexAttributePaintToolBase
 	}
 
 	///////////////////////////////////////////////////////////////////////////////////////////////////////////////
-
-	TSharedRef<SWidget> FVertexAttributePaintToolDetailCustomization::MakeDragToolToolbar() const
-	{
-		FSlimHorizontalToolBarBuilder ToolbarBuilder(MakeShared<FUICommandList>(), FMultiBoxCustomization::None);
-		ToolbarBuilder.SetStyle(FModelingToolsEditorModeStyle::Get().Get(), "PolyEd.SelectionToolbar");
-		ToolbarBuilder.SetLabelVisibility(EVisibility::Collapsed);
-
-		ToolbarBuilder.BeginSection("SelectionDragTool");
-		ToolbarBuilder.BeginBlockGroup();
-
-		auto AddToggleButtonForBool = [&ToolbarBuilder, this](EMeshSelectorTool SelectionTool, const FText& Label, const FText& Tooltip, const FName IconName)
-			{
-				ToolbarBuilder.AddToolBarButton(FUIAction(
-					FExecuteAction::CreateLambda([this, SelectionTool]()
-						{
-							if (Tool.IsValid())
-							{
-								Tool->SetMeshSelectionTool(SelectionTool);
-							}
-						}),
-					FCanExecuteAction::CreateLambda([this]()
-						{
-							return ToolProperties.IsValid() ? ToolProperties->EditingMode == EMeshVertexAttributePaintToolEditMode::Mesh : false;
-						}),
-					FIsActionChecked::CreateLambda([this, SelectionTool]()
-						{
-							return Tool.IsValid() ? (Tool->GetMeshSelectionTool() == SelectionTool) : false;
-						})),
-					NAME_None,	// Extension hook
-					Label,		// Label
-					Tooltip,	// Tooltip
-					FSlateIcon(FAppStyle::GetAppStyleSetName(), IconName),
-					EUserInterfaceActionType::ToggleButton);
-			};
-
-
-
-
-		ToolbarBuilder.EndBlockGroup();
-		ToolbarBuilder.EndSection();
-
-		return ToolbarBuilder.MakeWidget();
-	}
-
-	TSharedRef<SWidget> FVertexAttributePaintToolDetailCustomization::MakeSelectionElementsToolbar() const
-	{
-		FSlimHorizontalToolBarBuilder ToolbarBuilder(MakeShared<FUICommandList>(), FMultiBoxCustomization::None);
-		ToolbarBuilder.SetStyle(FModelingToolsEditorModeStyle::Get().Get(), "PolyEd.SelectionToolbar");
-		ToolbarBuilder.SetLabelVisibility(EVisibility::Collapsed);
-
-		ToolbarBuilder.BeginSection("SelectionFilter");
-		ToolbarBuilder.BeginBlockGroup();
-
-		auto AddToggleButtonSelectionTool = [&ToolbarBuilder, this](EMeshSelectorTool SelectionTool, const FText& Label, const FText& Tooltip, const FSlateIcon& Icon)
-			{
-				ToolbarBuilder.AddToolBarButton(FUIAction(
-					FExecuteAction::CreateLambda([this, SelectionTool]()
-						{
-							if (Tool.IsValid())
-							{
-								Tool->SetMeshSelectionTool(SelectionTool);
-							}
-						}),
-					FCanExecuteAction::CreateLambda([this]()
-						{
-							return ToolProperties.IsValid() ? ToolProperties->EditingMode == EMeshVertexAttributePaintToolEditMode::Mesh : false;
-						}),
-					FIsActionChecked::CreateLambda([this, SelectionTool]()
-						{
-							return Tool.IsValid() ? (Tool->GetMeshSelectionTool() == SelectionTool) : false;
-						})),
-					NAME_None,	// Extension hook
-					Label,		// Label
-					Tooltip,	// Tooltip
-					Icon,
-					EUserInterfaceActionType::ToggleButton);
-			};
-
-		AddToggleButtonSelectionTool(
-			EMeshSelectorTool::Marquee,
-			LOCTEXT("RectangleSelectionToolLabel", "Rectangle"),
-			LOCTEXT("RectangleSelectionToolTooltip", "Use rectangle selection tool on click and drag."),
-			FSlateIcon(FAppStyle::GetAppStyleSetName(), "LevelEditor.StrictBoxSelect")
-		);
-		AddToggleButtonSelectionTool(
-			EMeshSelectorTool::Lasso,
-			LOCTEXT("LassoSelectionToolLabel", "Lasso"),
-			LOCTEXT("LassoSelectionToolTooltip", "Use lasso selection tool on click and drag."),
-			FSlateIcon(FAppStyle::GetAppStyleSetName(), "FoliageEditMode.SetLassoSelect")
-		);
-
-		auto AddToggleButtonComponentMode = [&ToolbarBuilder, this](EComponentSelectionMode Mode, const FText& Label, const FText& Tooltip, const FSlateIcon& Icon)
-			{
-				ToolbarBuilder.AddToolBarButton(FUIAction(
-					FExecuteAction::CreateLambda([this, Mode]()
-						{
-							if (Tool.IsValid())
-							{
-								Tool->SetComponentSelectionMode(Mode);
-							}
-						}),
-					FCanExecuteAction::CreateLambda([this]()
-						{
-							return ToolProperties.IsValid() ? ToolProperties->EditingMode == EMeshVertexAttributePaintToolEditMode::Mesh : false;
-						}),
-					FIsActionChecked::CreateLambda([this, Mode]()
-						{
-							return ToolProperties.IsValid() ? (ToolProperties->SelectionProperties.ComponentSelectionMode == Mode) : false;
-						})),
-					NAME_None,	// Extension hook
-					Label,		// Label
-					Tooltip,	// Tooltip
-					Icon,
-					EUserInterfaceActionType::ToggleButton);
-			};
-
-		ToolbarBuilder.AddSeparator();
-		AddToggleButtonComponentMode(
-			EComponentSelectionMode::Vertices,
-			LOCTEXT("VerticesLabel", "Vertices"),
-			LOCTEXT("VerticesTooltip", "Select mesh vertices."),
-			FSlateIcon(FModelingToolsEditorModeStyle::Get()->GetStyleSetName(), "PolyEd.SelectCorners")
-		);
-		AddToggleButtonComponentMode(
-			EComponentSelectionMode::Edges,
-			LOCTEXT("EdgesLabel", "Edges"),
-			LOCTEXT("EdgesTooltip", "Select mesh edges."),
-			FSlateIcon(FModelingToolsEditorModeStyle::Get()->GetStyleSetName(), "PolyEd.SelectEdges")
-		);
-		AddToggleButtonComponentMode(
-			EComponentSelectionMode::Faces,
-			LOCTEXT("FacesLabel", "Faces"),
-			LOCTEXT("FacesTooltip", "Select mesh faces."),
-			FSlateIcon(FModelingToolsEditorModeStyle::Get()->GetStyleSetName(), "PolyEd.SelectFaces")
-		);
-
-		ToolbarBuilder.EndBlockGroup();
-		ToolbarBuilder.EndSection();
-
-		return ToolbarBuilder.MakeWidget();
-	}
-
-	TSharedRef<SWidget> FVertexAttributePaintToolDetailCustomization::MakeSelectionIsolationWidget() const
-	{
-#if 0
-		return SNew(SCheckBox)
-		.Style(FAppStyle::Get(), "ToggleButtonCheckbox")
-		.HAlign(HAlign_Center)
-		.ToolTipText(LOCTEXT("IsolateSelectedTooltip",
-			"Shows only the selected faces in the viewport.\n"
-			"Weight editing operations will not affect hidden vertices.\n"
-			"NOTE: This only works on the target (main) mesh."))
-		.IsEnabled_Lambda([this]()
-			{
-				if (Tool.IsValid())
-				{
-					// isolated selection only available on main mesh (for now)
-					const bool bHasSelection = Tool->GetMainMeshSelector()->IsAnyComponentSelected();
-					const bool bAlreadyIsolatingSelection = Tool->GetSelectionIsolator()->IsSelectionIsolated();
-					return bHasSelection || bAlreadyIsolatingSelection;
-				}
-				return false;
-			})
-		.IsChecked_Lambda([this]()
-			{
-				if (Tool.IsValid())
-				{
-					const bool bAlreadyIsolatingSelection = Tool->GetSelectionIsolator()->IsSelectionIsolated();
-					return bAlreadyIsolatingSelection ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
-				}
-				return ECheckBoxState::Unchecked;
-			})
-		.OnCheckStateChanged_Lambda([this](ECheckBoxState InCheckBoxState)
-			{
-				if (UWeightToolSelectionIsolator* SelectionIsolator = Tool.IsValid() ? Tool->GetSelectionIsolator() : nullptr)
-				{
-					if (InCheckBoxState == ECheckBoxState::Checked)
-					{
-						SelectionIsolator->IsolateSelectionAsTransaction();
-					}
-					else
-					{
-						SelectionIsolator->UnIsolateSelectionAsTransaction();
-					}
-				}
-			})
-		[
-			SNew(STextBlock)
-				.Text_Lambda([this]()
-					{
-						if (!Tool.IsValid() || Tool->GetSelectionIsolator()->IsSelectionIsolated())
-						{
-							return LOCTEXT("ShowAllButtonLabel", "Show Full Mesh");
-						}
-
-						return LOCTEXT("IsolateButtonLabel", "Isolate Selected");
-					})
-		];
-
-#else //0
-		return SNullWidget::NullWidget;
-
-#endif //0
-	}
-
-	TSharedRef<SWidget> FVertexAttributePaintToolDetailCustomization::MakeSelectionEditActionsToolbar() const
-	{
-		auto MakeButton = [this](const FText& InText, const FText& InTooltip, const FInputChord& InChord, TFunction<void()> OnClicked)
-			{
-				return SNew(SButton)
-					.IsEnabled_Lambda([this]
-						{
-							return Tool.IsValid() ? Tool->HasSelection() : false;
-						})
-					.HAlign(HAlign_Center)
-					.VAlign(VAlign_Center)
-					.Text(InText)
-					.ToolTip(MakeTooltipWithShortcut(InTooltip, InChord))
-					.OnClicked_Lambda([OnClicked]()
-						{
-							OnClicked();
-							return FReply::Handled();
-						});
-			};
-
-		// [ GROW / SHRINK / FLOOD ]
-		return SNew(SVerticalBox)
-			+ SVerticalBox::Slot()
-			.AutoHeight()
-			[
-				SNew(SHorizontalBox)
-				+ SHorizontalBox::Slot()
-				.Padding(2.f, WeightEditVerticalPadding)
-				[
-					MakeButton(
-						LOCTEXT("GrowSelectionButtonLabel", "Grow"),
-						LOCTEXT("GrowSelectionTooltip", "Grow the current selection by adding connected neighbors to current selection."),
-						UMeshVertexAttributePaintToolBase::GrowSelectionInputChord,
-						[this]() { if (Tool.IsValid()) { Tool->GrowSelection(); } }
-					)
-				]
-				+ SHorizontalBox::Slot()
-				.Padding(2.f, WeightEditVerticalPadding)
-				[
-					MakeButton(
-						LOCTEXT("ShrinkSelectionButtonLabel", "Shrink"),
-						LOCTEXT("ShrinkSelectionTooltip", "Shrink the current selection by removing components on the border of the current selection."),
-						UMeshVertexAttributePaintToolBase::ShrinkSelectionInputChord,
-						[this]() { if (Tool.IsValid()) { Tool->ShrinkSelection(); } }
-					)
-				]
-				+ SHorizontalBox::Slot()
-					.Padding(2.f, WeightEditVerticalPadding)
-					[
-						MakeButton(
-							LOCTEXT("InvertSelectionButtonLabel", "Invert"),
-							LOCTEXT("InvertSelectionTooltip", "Invert the current selection."),
-							FInputChord(),
-							[this]() { if (Tool.IsValid()) { Tool->InvertSelection(); } }
-						)
-					]
-			]
-			+ SVerticalBox::Slot()
-			.AutoHeight()
-			[
-				SNew(SHorizontalBox)
-				+ SHorizontalBox::Slot()
-				.Padding(2.f, WeightEditVerticalPadding)
-				[
-					MakeButton(
-						LOCTEXT("FloodSelectionButtonLabel", "Flood"),
-						LOCTEXT("FloodSelectionTooltip", "Flood the current selection by adding all connected components to the current selection."),
-						UMeshVertexAttributePaintToolBase::FloodSelectionInputChord,
-						[this]() { if (Tool.IsValid()) { Tool->FloodSelection(); } }
-					)
-				]
-				+ SHorizontalBox::Slot()
-				.Padding(2.f, WeightEditVerticalPadding)
-				[
-					MakeButton(
-						LOCTEXT("BorderSelectionButtonLabel", "Convert to Border"),
-						LOCTEXT("BorderSelectionTooltip", "Select vertices on the border of the current selection."),
-						FInputChord(),
-						[this]() { if (Tool.IsValid()) { Tool->SelectBorder(); } }
-					)
-				]
-			];
-	}
-
-	void FVertexAttributePaintToolDetailCustomization::AddSelectionElementsRow(IDetailCategoryBuilder& EditSelectionCategory) const
-	{
-		TSharedRef<SWidget> ElementsToolBar = MakeSelectionElementsToolbar();
-		TSharedRef<SWidget> IsolationWidget = MakeSelectionIsolationWidget();
-		TSharedRef<SWidget> SelectionEditActionsToolBar = MakeSelectionEditActionsToolbar();
-
-		EditSelectionCategory.AddCustomRow(LOCTEXT("EditSelectionRow", "Edit Selection"), false)
-		.WholeRowContent()
-		[
-			SNew(SVerticalBox)
-			+ SVerticalBox::Slot()
-			.AutoHeight()
-			[
-				SNew(SHorizontalBox)
-				+ SHorizontalBox::Slot()
-				.HAlign(HAlign_Center)
-				.VAlign(VAlign_Center)
-				.Padding(2.0f, WeightEditVerticalPadding)
-				[
-					SNew(SHorizontalBox)
-					+ SHorizontalBox::Slot()
-					[
-						ElementsToolBar
-					]
-					+ SHorizontalBox::Slot()
-					.AutoWidth()
-					.VAlign(VAlign_Center)
-					[
-						IsolationWidget
-					]
-				]
-			]
-			+ SVerticalBox::Slot()
-			.AutoHeight()
-			[
-				SelectionEditActionsToolBar
-			]
-		];
-	}
 
 	void FVertexAttributePaintToolDetailCustomization::AddEmptySelectionWarningRow( IDetailCategoryBuilder& EditValuesCategory) const
 	{
@@ -2262,14 +1956,6 @@ namespace UE::MeshVertexAttributePaintToolBase
 
 	void FVertexAttributePaintToolDetailCustomization::AddSelectionUI(IDetailLayoutBuilder& DetailBuilder) const
 	{
-		// custom display of selection editing tools
-		IDetailCategoryBuilder& EditSelectionCategory = DetailBuilder.EditCategory("Edit Selection", FText::GetEmpty(), ECategoryPriority::Important);
-		EditSelectionCategory.InitiallyCollapsed(false);
-		{
-			// create a toolbar for the selection filter [ Vtx |  Edges | Faces ] (Isolate)
-			AddSelectionElementsRow(EditSelectionCategory);
-		}
-	
 		IDetailCategoryBuilder& EditValuesCategory = DetailBuilder.EditCategory("Edit Values", FText::GetEmpty(), ECategoryPriority::Important);
 		EditValuesCategory.InitiallyCollapsed(false);
 		{

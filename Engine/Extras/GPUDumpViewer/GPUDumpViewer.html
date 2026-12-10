@@ -1,4 +1,5 @@
 <!-- Copyright Epic Games, Inc. All Rights Reserved. -->
+<!-- Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use. -->
 <html>
 <title>GPU Dump Viewer</title>
 
@@ -28,6 +29,9 @@ var g_referenced_structs = {};
 var g_descs = {};
 
 var g_view = null;
+
+// Pipeline filter: 'all', 'graphics', 'asynccompute'
+var g_pipeline_filter = 'all';
 
 
 // -------------------------------------------------------------------- GLOBALS
@@ -721,6 +725,42 @@ function analyses_passes()
 }
 
 
+// -------------------------------------------------------------------- PIPELINE FILTER
+
+function get_pass_pipeline(pass_data)
+{
+	if (pass_data['Pipeline'])
+	{
+		return pass_data['Pipeline'].toLowerCase() === 'asynccompute' ? 'asynccompute' : 'graphics';
+	}
+
+	// Fallback: check FlagAsyncCompute or IsAsyncCompute
+	if (pass_data['FlagAsyncCompute'] || pass_data['IsAsyncCompute'])
+	{
+		return 'asynccompute';
+	}
+	return 'graphics';
+}
+
+function is_pass_visible_by_pipeline(pass_data)
+{
+	if (g_pipeline_filter === 'all') return true;
+	return get_pass_pipeline(pass_data) === g_pipeline_filter;
+}
+
+function set_pipeline_filter(filter)
+{
+	g_pipeline_filter = filter;
+
+	document.querySelectorAll('.pipe-filter-btn').forEach(function(btn) {
+		btn.classList.remove('active');
+	});
+	document.getElementById('pipe_' + filter).classList.add('active');
+
+	// Refresh the pass hierarchy display
+	display_pass_hierarchy();
+}
+
 // -------------------------------------------------------------------- DISPLAY PASS
 
 function display_pass_hierarchy()
@@ -764,7 +804,10 @@ function display_pass_hierarchy()
 
 		var has_input_or_outputs = pass_data['InputResources'].length > 0 || pass_data['OutputResources'].length > 0;
 
-		if (show_pass && show_resource && has_input_or_outputs)
+		// Check pipeline filter
+		var show_pipeline = is_pass_visible_by_pipeline(pass_data);
+
+		if (show_pass && show_resource && has_input_or_outputs && show_pipeline)
 		{
 			var shared_scope = 0;
 			for (var i = 0; i < Math.min(parent_event_scopes.length, pass_event_scopes.length); i++)
@@ -788,7 +831,12 @@ function display_pass_hierarchy()
 				parent_event_scopes.push(scope);
 			}
 
-			html += `<a style="padding-left: ${10 + 16 * pass_event_scopes.length}px;" href="#display_pass;${pass_id}">${pass_data['EventName']}</a>`;
+			var timing_str = '';
+			if (pass_data['GPUDurationMs'] != null)
+			{
+				timing_str = `<span style="float:right; margin-right:8px; color:var(--a-txt-color-disabled);">${pass_data['GPUDurationMs'].toFixed(4)}ms</span>`;
+			}
+			html += `<a style="padding-left: ${10 + 16 * pass_event_scopes.length}px;" href="#display_pass;${pass_id}">${pass_data['EventName']}${timing_str}</a>`;
 		}
 	});
 	document.getElementById('pass_hierarchy').innerHTML = html;
@@ -841,7 +889,7 @@ class PassView extends IView
 		parent_dom.innerHTML = `
 			<div class="pass_title main_div">
 				<div id="pass_frame_list" style="display:none;"></div>
-				${this.pass_data['EventName']}
+				${this.pass_data['EventName']}${this.pass_data['GPUDurationMs'] != null ? `<span style="margin-left:16px; font-weight:normal; font-size:14px; color:var(--a-txt-color-disabled);">${this.pass_data['GPUDurationMs'].toFixed(4)} ms</span>` : ''}
 				<div class="button_list" style="display:inline-block;"><a href="#display_pass_parameters;${this.pass_id}">PassParameters</a></div>
 			</div>
 			<table width="100%">
@@ -5910,6 +5958,7 @@ function init_page()
 		for (var pass_id = 0; pass_id < g_passes.length; pass_id++)
 		{
 			g_passes[pass_id]['DrawCount'] = 0;
+			g_passes[pass_id]['GPUDurationMs'] = null;
 			if (!g_passes[pass_id]['EventName'])
 			{
 				g_passes[pass_id]['EventName'] = 'Unnamed pass';
@@ -5929,6 +5978,72 @@ function init_page()
 					}
 				}
 			});
+		}
+
+		if (does_file_exists('Base/PassTimings.json'))
+		{
+			try {
+				var pass_timings = load_json('Base/PassTimings.json');
+				if (pass_timings)
+				{
+					// Build two lookup structures:
+					//  - timing_by_path: exact full-path match (FNode tree path from the profiler)
+					//  - timings_by_name_queue: FIFO queue of timings per EventName, for passes whose
+					//    full path can't be reconstructed from ParentEventScopes (non-RDG breadcrumbs
+					//    in the chain get into the FNode tree but not into ParentEventScopes).
+					var timing_by_path = {};
+					var timings_by_name_queue = {};
+					pass_timings.forEach(function(timing) {
+						if (timing['FullPath'] != null)
+						{
+							timing_by_path[timing['FullPath']] = timing['GPUDurationMs'];
+						}
+						var name = timing['EventName'];
+						if (name)
+						{
+							if (!timings_by_name_queue[name]) { timings_by_name_queue[name] = []; }
+							timings_by_name_queue[name].push(timing['GPUDurationMs']);
+						}
+					});
+
+					for (var pass_id = 0; pass_id < g_passes.length; pass_id++)
+					{
+						var pass = g_passes[pass_id];
+						// Try exact full-path match first. ParentEventScopes is innermost-first with a
+						// synthetic "Frame N (Delta=Xs)" entry at the end; reverse and strip it.
+						var scopes = (pass['ParentEventScopes'] || []).slice().reverse();
+						if (scopes.length > 0 && typeof scopes[0] === 'string' && scopes[0].indexOf('Frame ') === 0)
+						{
+							scopes.shift();
+						}
+						var pass_path = scopes.concat([pass['EventName']]).join('/');
+						if (timing_by_path[pass_path] != null)
+						{
+							pass['GPUDurationMs'] = timing_by_path[pass_path];
+							// Also consume from the name queue so the fallback path stays aligned.
+							var queue = timings_by_name_queue[pass['EventName']];
+							if (queue)
+							{
+								var idx = queue.indexOf(timing_by_path[pass_path]);
+								if (idx >= 0) { queue.splice(idx, 1); }
+							}
+						}
+						else
+						{
+							// Fallback: consume the next timing that matches by EventName (FIFO).
+							// Works because both Passes.json and PassTimings.json are pre-order.
+							var queue = timings_by_name_queue[pass['EventName']];
+							if (queue && queue.length > 0)
+							{
+								pass['GPUDurationMs'] = queue.shift();
+							}
+						}
+					}
+				}
+			}
+			catch (e) {
+				add_console_event('log', 'PassTimings.json found but could not be parsed.');
+			}
 		}
 	}
 
@@ -6051,7 +6166,8 @@ function onresize_body()
 	}
 
 	{
-		const search_h = (30 + 2 * 5) * 2;
+		// Height for pipeline filter buttons (25px) + two search inputs (30px each) + padding
+		const search_h = 25 + (30 + 2 * 5) * 2;
 
 		document.getElementById('pass_hierarchy').style.width = `${body_left_width - k_style_padding_size * 2}px`;
 		document.getElementById('pass_hierarchy').style.height = `${body_height - search_h - k_style_padding_size * 2 - k_style_scroll_width}px`;
@@ -6794,6 +6910,36 @@ input::placeholder
 	color: var(--button-txt-color-hover);
 }
 
+/* Pipeline filter buttons */
+.pipe-filter
+{
+	display: flex;
+	align-items: center;
+}
+
+.pipe-filter-btn
+{
+	padding: 3px 8px;
+	margin-right: 4px;
+	border: 1px solid var(--border-color);
+	border-radius: 3px;
+	background: var(--button-bg-color);
+	color: var(--button-txt-color);
+	cursor: pointer;
+	font-size: 11px;
+}
+
+.pipe-filter-btn:hover
+{
+	background: var(--button-bg-color-hover);
+}
+
+.pipe-filter-btn.active
+{
+	background: var(--button-bg-color-selected);
+	color: var(--button-txt-color-selected);
+}
+
 </style>
 
 
@@ -6809,7 +6955,13 @@ input::placeholder
 		<tr>
 			<td valign="top" id="onresize_body_left">
 				<div class="main_div">
-					<div id="pass_hierarchy_search" style="padding: 5px; height: 70px;">
+					<div id="pass_hierarchy_search" style="padding: 5px; height: 100px;">
+						<div class="pipe-filter" style="margin-bottom: 8px;">
+							<span style="margin-right: 8px; font-size: 11px; color: #888;">Pipeline:</span>
+							<button id="pipe_all" class="pipe-filter-btn active" onclick="set_pipeline_filter('all');">All</button>
+							<button id="pipe_graphics" class="pipe-filter-btn" onclick="set_pipeline_filter('graphics');">Graphics</button>
+							<button id="pipe_asynccompute" class="pipe-filter-btn" onclick="set_pipeline_filter('asynccompute');">Async</button>
+						</div>
 						<input type="search" id="pass_search_input" oninput="display_pass_hierarchy();" onchange="display_pass_hierarchy();" style="width: 100%;" placeholder="Search pass..." />
 						<input type="search" id="resource_search_input" oninput="display_pass_hierarchy();" onchange="display_pass_hierarchy();" style="width: 100%; margin-top: 10px;" placeholder="Search resource..." />
 					</div>

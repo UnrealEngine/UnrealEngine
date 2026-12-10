@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "NiagaraDataInterfaceWater.h"
 
@@ -357,7 +358,7 @@ bool UNiagaraDataInterfaceWater::PerInstanceTick(void* PerInstanceData, FNiagara
 	bool bCalcDepth = bEvaluateSystemDepth && bEvaluateSystemDepthPerFrame;
 
 	// Do we need to update the water body component?
-	if (InstData->WaterBodyChangeId != SourceBodyChangeId)
+	if ((InstData->WaterBodyChangeId != SourceBodyChangeId) || !InstData->WaterBodyComponent.IsValid())
 	{
 		// If the search for closest was enabled, perform the search
 		// Note: we do this here rather than in Init as the system might be auto activate and the user parameter not set until after the spawn

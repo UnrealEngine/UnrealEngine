@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "MetasoundGeneratorHandle.h"
 
@@ -206,6 +207,16 @@ namespace Metasound
 		}
 
 		return 0;
+	}
+
+	float FMetasoundGeneratorHandle::GetRelativeRenderCost() const
+	{
+		if (const TSharedPtr<FMetasoundGenerator> PinnedGenerator = Generator.Pin())
+		{
+			return PinnedGenerator->GetRelativeRenderCost();
+		}
+
+		return 0.f;
 	}
 
 	FString FMetasoundGeneratorHandle::ToString() const
@@ -867,6 +878,16 @@ double UMetasoundGeneratorHandle::GetCPUCoreUtilization() const
 	}
 
 	return 0;
+}
+
+float UMetasoundGeneratorHandle::GetRelativeRenderCost() const
+{
+	if (IsValid())
+	{
+		return GeneratorHandle->GetRelativeRenderCost();
+	}
+
+	return 0.f;
 }
 
 bool UMetasoundGeneratorHandle::InitGeneratorHandle(TWeakObjectPtr<UAudioComponent>&& AudioComponent)

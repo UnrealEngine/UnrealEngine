@@ -1,4 +1,5 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Engine/SkeletalMeshSourceModel.h"
 
@@ -32,6 +33,64 @@ void USkeletalMeshDescriptionBulkData::Initialize()
 	(void)AtomicallyClearInternalFlags(EInternalObjectFlags::Async);
 #if WITH_EDITOR	
 	(void)PreallocatedMeshDescription->AtomicallyClearInternalFlags(EInternalObjectFlags::Async);
+#endif
+}
+
+
+#if WITH_EDITOR
+namespace UE::SkeletalMeshSourceModel::Private
+{
+	/** Converts morph targets from the old FVector3f[2] storage to position deltas per vertex, if needed. */
+	void UpgradeMorphTargets(FMeshDescription& InOutMeshDescription)
+	{
+		TArray<FName> AttributeNames;
+		InOutMeshDescription.VertexAttributes().GetAttributeNames(AttributeNames);
+
+		TArray<FVector3f> SavedPointDelta;
+		for (const FName AttributeName: AttributeNames)
+		{
+			if (!FSkeletalMeshAttributes::IsMorphTargetAttribute(AttributeName))
+			{
+				continue;
+			}
+		
+			TVertexAttributesConstRef<TArrayView<FVector3f>> OldMorphTarget = InOutMeshDescription.VertexAttributes().GetAttributesRef<TArrayView<FVector3f>>(AttributeName);
+
+			if (!OldMorphTarget.IsValid())
+			{
+				continue;
+			}
+			// Grab all the points and store them away. We then re-register the attribute(s) with the correct details. We only
+			// need the point deltas, since that's all that was stored before the storage change.
+			SavedPointDelta.SetNumUninitialized(InOutMeshDescription.Vertices().GetArraySize());
+
+			for (FVertexID VertexID: InOutMeshDescription.Vertices().GetElementIDs())
+			{
+				SavedPointDelta[VertexID.GetValue()] = OldMorphTarget.Get(VertexID)[0];
+			}
+
+			TVertexAttributesRef<FVector3f> PointDelta = InOutMeshDescription.VertexAttributes().RegisterAttribute<FVector3f>(AttributeName, 1, FVector3f::ZeroVector, EMeshAttributeFlags::None);
+			for (FVertexID VertexID: InOutMeshDescription.Vertices().GetElementIDs())
+			{
+				PointDelta.Set(VertexID, SavedPointDelta[VertexID.GetValue()]);
+			}
+		}
+	}
+}
+#endif
+
+
+void USkeletalMeshDescriptionBulkData::Serialize(FArchive& Ar)
+{
+	Super::Serialize(Ar);
+
+#if WITH_EDITOR
+	// Super re-caches the mesh description directly from the bulk data, which may still hold morph targets in the old FVector3f[2] format.
+	// Apply the same upgrade LoadMeshDescriptionFromBulkData does.
+	if (Ar.IsLoading() && MeshDescription)
+	{
+		UE::SkeletalMeshSourceModel::Private::UpgradeMorphTargets(MeshDescription->GetMeshDescription());
+	}
 #endif
 }
 
@@ -344,42 +403,9 @@ bool FSkeletalMeshSourceModel::LoadMeshDescriptionFromBulkData(
 	return true;
 }
 
-void FSkeletalMeshSourceModel::UpgradeMorphTargets(
-	FMeshDescription& InOutMeshDescription
-	)	
+void FSkeletalMeshSourceModel::UpgradeMorphTargets(FMeshDescription& InOutMeshDescription)	
 {
-	TArray<FName> AttributeNames;
-	InOutMeshDescription.VertexAttributes().GetAttributeNames(AttributeNames);
-
-	TArray<FVector3f> SavedPointDelta;
-	for (const FName AttributeName: AttributeNames)
-	{
-		if (!FSkeletalMeshAttributes::IsMorphTargetAttribute(AttributeName))
-		{
-			continue;
-		}
-		
-		TVertexAttributesConstRef<TArrayView<FVector3f>> OldMorphTarget = InOutMeshDescription.VertexAttributes().GetAttributesRef<TArrayView<FVector3f>>(AttributeName);
-
-		if (!OldMorphTarget.IsValid())
-		{
-			continue;
-		}
-		// Grab all the points and store them away. We then re-register the attribute(s) with the correct details. We only
-		// need the point deltas, since that's all that was stored before the storage change.
-		SavedPointDelta.SetNumUninitialized(InOutMeshDescription.Vertices().GetArraySize());
-
-		for (FVertexID VertexID: InOutMeshDescription.Vertices().GetElementIDs())
-		{
-			SavedPointDelta[VertexID.GetValue()] = OldMorphTarget.Get(VertexID)[0];
-		}
-
-		TVertexAttributesRef<FVector3f> PointDelta = InOutMeshDescription.VertexAttributes().RegisterAttribute<FVector3f>(AttributeName, 1, FVector3f::ZeroVector, EMeshAttributeFlags::None);
-		for (FVertexID VertexID: InOutMeshDescription.Vertices().GetElementIDs())
-		{
-			PointDelta.Set(VertexID, SavedPointDelta[VertexID.GetValue()]);
-		}
-	}
+	UE::SkeletalMeshSourceModel::Private::UpgradeMorphTargets(InOutMeshDescription);
 }
 
 
